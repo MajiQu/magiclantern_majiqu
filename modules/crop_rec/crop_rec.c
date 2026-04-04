@@ -670,10 +670,15 @@ static void FAST cmos_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
                 /* 1x3 binning (read every line, bin every 3 columns) */
             case CROP_PRESET_1x3:
                 /* start/stop scanning line, very large increments */
+                /* PACK12(7,14) → top ~55% of scene. PACK12(0,21) → even less (worse).
+                 * Testing Canon passthrough (cmos_new[1]=-1) to see Canon default for portrait. */
+                /* cmos_new[1] = -1; (intentional passthrough — observe Canon default) */
                 cmos_new[1] =
-                (set_25fps != 0x1) ? PACK12(7,14)  :
-                (set_25fps == 0x1) ? PACK12(8,14)  :
+                (set_25fps != 0x1) ? PACK12(7,14) :
+                (set_25fps == 0x1) ? PACK12(7,14) :
                 (uint32_t) -1 ;
+                /* PACK12(7,7)  → res_y=1280, full scene, white strip 20%
+                 * PACK12(7,14) → res_y=2340, middle of scene, full LCD (114434 state) */
                 
                 cmos_new[6] = 0x170;    /* pink highlights without this */
                 break;
@@ -1991,21 +1996,16 @@ static inline uint32_t reg_override_40_fps(uint32_t reg, uint32_t old_val)
     return reg_override_bits(reg, old_val);
 }
 
+extern int get_global_draw(void);  /* zebra.c — needed for GD=OFF portrait scaler override */
+
 static inline uint32_t reg_override_1x3(uint32_t reg, uint32_t old_val)
 {
-    
     switch (reg)
     {
         case 0xC0F06804:
-            return (set_25fps && ratios) ? 0x8d6011b + reg_6804_width + (reg_6804_height << 16):
-        (set_25fps && !ratios) ? 0x8f8011b + reg_6804_width + (reg_6804_height << 16):
-        (!set_25fps && !ratios) ? 0x962011b + reg_6804_width + (reg_6804_height << 16):
-        0x93a011b + reg_6804_width + (reg_6804_height << 16);
+            return 0x962011b;
         case 0xC0F0713c:
-            return (set_25fps && ratios) ? 0x8d6 + reg_713c:
-        (set_25fps && !ratios) ? 0x8f8 + reg_713c:
-        (!set_25fps && !ratios) ? 0x94a + reg_713c:
-        0x93a + reg_713c;
+            return 0x94a + reg_713c;
             
         case 0xC0F06014:
             return set_25fps ? 0x9bd + reg_6014: 0xa27 + reg_6014;
@@ -2014,8 +2014,20 @@ static inline uint32_t reg_override_1x3(uint32_t reg, uint32_t old_val)
             return 0x1800180 + reg_6008 + (reg_6008 << 16);
         case 0xC0F06010:
             return 0x180 + reg_6008;
+        case 0xC0F08184:
+            /* FHD display pipeline for GD=OFF preview (same as FHD mode) */
+            return 0x0525;
+        case 0xC0F26810:
+            return 0x05250010;
+        case 0xC0F04210:
+            /* FHD scaler: portrait sensor data → FHD display output.
+             * GD=ON: FP engine provides data, so no override needed.
+             * GD=OFF: override to FHD scaler so display gets FHD-format YUV. */
+            if (!get_global_draw())
+                return 0x018A06F0;
+            return 0;
     }
-    
+
     return reg_override_bits(reg, old_val);
 }
 
@@ -2025,10 +2037,10 @@ static inline uint32_t reg_override_anamorph_fullres(uint32_t reg, uint32_t old_
     {
         case 0xC0F06804:
             return 0xeee011b + reg_6804_width + (reg_6804_height << 16); /* 1920x3240(perfect 1920x1080) */
-            
+
         case 0xC0F0713c:
             return 0xeee + reg_713c;
-            
+
         case 0xC0F06014:
             return 0x103a + reg_6014;
         case 0xC0F06008:
@@ -2037,7 +2049,7 @@ static inline uint32_t reg_override_anamorph_fullres(uint32_t reg, uint32_t old_
         case 0xC0F06010:
             return 0x180 + reg_6008;
     }
-    
+
     return reg_override_bits(reg, old_val);
 }
 
@@ -2194,7 +2206,8 @@ static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
             {
                 engio_vidmode_ok = (crop_preset == CROP_PRESET_CENTER_Z || crop_preset == CROP_PRESET_33K)
                 ? (old == 0x56601EB)                        /* x5 zoom */
-                : (old == 0x528011B || old == 0x2B6011B);   /* 1080p or 720p */
+                : (old == 0x528011B || old == 0x2B6011B     /* 1080p or 720p */
+                   || (crop_preset == CROP_PRESET_1x3 && old == 0x0962011B)); /* 5.7K anamorphic */
             }
             
         }
@@ -2220,6 +2233,50 @@ static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
     }
 }
 
+extern int get_global_draw(void);  /* zebra.c / zebra-5dc.c — not in headers */
+
+/* ICU function writing ALL display pipeline regs from config struct (only ROM reference to C0F383D4).
+ * Hook modifies struct fields before Canon writes them to hardware.
+ * Guard: only active when Global Draw is OFF (covers both kill_gd and manual GD-off). */
+#define DISPLAY_WINDOW_FUNC     0xFF68DF68  /* channel 0: writes 8064-80A4, 83D4, 83DC */
+#define DISPLAY_WINDOW_FUNC2    0xFF68E0D8  /* channel 1: writes 8864-88A4 (same struct offsets) */
+#define MEM_DISPLAY_WINDOW_FUNC 0xE92D4010  /* PUSH {R4,LR} — same for both */
+
+/* Struct field → hardware register mapping (both DF68 and DEB0, R4=struct base):
+ *   s[0x28] | (s[0x2C]<<16) → C0F383D4 (83D4, H_start | V_start)
+ *   s[0x38] | (s[0x3C]<<16) → C0F383DC (83DC, H_end | V_end)
+ *   s[0x94] | (s[0x98]<<16) → C0F38070 (8070, H-1 | V-1)
+ *   s[0xA4] | (s[0xA8]<<16) → C0F38078 (8078)
+ *   s[0xAC] | (s[0xB0]<<16) → C0F3807C (807C)
+ *   s[0xB4] | (s[0xB8]<<16) → C0F38080 (8080)
+ *   s[0xE4] | (s[0xE8]<<16) → C0F38094 (8094)
+ *   s[0xEC] | (s[0xF0]<<16) → C0F380A0 (80A0)
+ */
+static void FAST display_window_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
+{
+    if (!is_movie_mode() || !lv || crop_preset != CROP_PRESET_1x3) return;
+    if (get_global_draw()) return;  /* only portrait-display context: GD off or kill_gd */
+
+    uint32_t* s = (uint32_t*) regs[0];  /* R0 = struct base (confirmed: MOV R4, R0 after PUSH) */
+
+    /* 83D4: H_start=0 (full window from left), V_start=0 */
+    s[0x28/4] = 0x0000;  s[0x2C/4] = 0x0000;
+    /* 83DC: H_end=0x0770 (1904=full HD width, diagnostic), V_end=hd_h=0x04fa */
+    s[0x38/4] = 0x0770;  s[0x3C/4] = 0x04fa;
+    /* 8070: portrait H-1=281 (0x119), V-1=2347 (0x92B) = full portrait height */
+    s[0x94/4] = 0x0119;  s[0x98/4] = 0x092B;
+    /* 8078: portrait 0x011A0001 */
+    s[0xA4/4] = 0x0001;  s[0xA8/4] = 0x011A;
+    /* 807C: portrait 0x01190000 */
+    s[0xAC/4] = 0x0000;  s[0xB0/4] = 0x0119;
+    /* 8080: 0x05050002 (same landscape/portrait) */
+    s[0xB4/4] = 0x0002;  s[0xB8/4] = 0x0505;
+    /* 8094: 0x05080000 */
+    s[0xE4/4] = 0x0000;  s[0xE8/4] = 0x0508;
+    /* 80A0: portrait 0x011B0000 */
+    s[0xEC/4] = 0x0000;  s[0xF0/4] = 0x011B;
+}
+
 static int patch_active = 0;
 
 static void update_patch()
@@ -2239,7 +2296,13 @@ static void update_patch()
             {
                 patch_hook_function(ENGIO_WRITE, MEM_ENGIO_WRITE, engio_write_hook, "crop_rec: video timers hook");
             }
-            
+            /* Hook ch0 (0xFF68DF68) — ROM1 confirms this is the active LCD display-window writer.
+             * Ch1 (0xFF68E0D8) is the HDMI path; hooking it had no effect on LCD preview. */
+            if (is_5D3 && MEM(DISPLAY_WINDOW_FUNC) == MEM_DISPLAY_WINDOW_FUNC)
+            {
+                patch_hook_function(DISPLAY_WINDOW_FUNC, MEM_DISPLAY_WINDOW_FUNC,
+                    display_window_hook, "crop_rec: portrait display ch0");
+            }
             patch_active = 1;
         }
     }
@@ -2253,6 +2316,10 @@ static void update_patch()
             if (ENGIO_WRITE)
             {
                 unpatch_memory(ENGIO_WRITE);
+            }
+            if (is_5D3)
+            {
+                unpatch_memory(DISPLAY_WINDOW_FUNC);
             }
             patch_active = 0;
             crop_preset = 0;
