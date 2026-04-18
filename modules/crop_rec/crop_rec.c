@@ -12,6 +12,7 @@
 #include <fps.h>
 #include <shoot.h>
 #include <lens.h>
+#include <zebra.h>
 
 #undef CROP_DEBUG
 
@@ -158,6 +159,9 @@ static uint32_t ADTG_WRITE      = 0;
 static uint32_t MEM_ADTG_WRITE  = 0;
 static uint32_t ENGIO_WRITE     = 0;
 static uint32_t MEM_ENGIO_WRITE = 0;
+static uint32_t DISPLAY_WINDOW_FUNC     = 0;  /* CH0: LCD display-window writer (ROM1-confirmed) */
+static uint32_t MEM_DISPLAY_WINDOW_FUNC = 0;
+static uint32_t ENG_DRV_OUT             = 0;  /* EngDrvOut — single-register writer (Bilal-style hook) */
 
 /* from SENSOR_TIMING_TABLE (fps-engio.c) or FPS override submenu */
 static int fps_main_clock = 0;
@@ -670,15 +674,10 @@ static void FAST cmos_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
                 /* 1x3 binning (read every line, bin every 3 columns) */
             case CROP_PRESET_1x3:
                 /* start/stop scanning line, very large increments */
-                /* PACK12(7,14) → top ~55% of scene. PACK12(0,21) → even less (worse).
-                 * Testing Canon passthrough (cmos_new[1]=-1) to see Canon default for portrait. */
-                /* cmos_new[1] = -1; (intentional passthrough — observe Canon default) */
                 cmos_new[1] =
-                (set_25fps != 0x1) ? PACK12(7,14) :
-                (set_25fps == 0x1) ? PACK12(7,14) :
+                (set_25fps != 0x1) ? PACK12(7,14)  :
+                (set_25fps == 0x1) ? PACK12(8,14)  :
                 (uint32_t) -1 ;
-                /* PACK12(7,7)  → res_y=1280, full scene, white strip 20%
-                 * PACK12(7,14) → res_y=2340, middle of scene, full LCD (114434 state) */
                 
                 cmos_new[6] = 0x170;    /* pink highlights without this */
                 break;
@@ -1996,16 +1995,21 @@ static inline uint32_t reg_override_40_fps(uint32_t reg, uint32_t old_val)
     return reg_override_bits(reg, old_val);
 }
 
-extern int get_global_draw(void);  /* zebra.c — needed for GD=OFF portrait scaler override */
-
 static inline uint32_t reg_override_1x3(uint32_t reg, uint32_t old_val)
 {
+    
     switch (reg)
     {
         case 0xC0F06804:
-            return 0x962011b;
+            return (set_25fps && ratios) ? 0x8d6011b + reg_6804_width + (reg_6804_height << 16):
+        (set_25fps && !ratios) ? 0x8f8011b + reg_6804_width + (reg_6804_height << 16):
+        (!set_25fps && !ratios) ? 0x962011b + reg_6804_width + (reg_6804_height << 16):
+        0x93a011b + reg_6804_width + (reg_6804_height << 16);
         case 0xC0F0713c:
-            return 0x94a + reg_713c;
+            return (set_25fps && ratios) ? 0x8d6 + reg_713c:
+        (set_25fps && !ratios) ? 0x8f8 + reg_713c:
+        (!set_25fps && !ratios) ? 0x94a + reg_713c:
+        0x93a + reg_713c;
             
         case 0xC0F06014:
             return set_25fps ? 0x9bd + reg_6014: 0xa27 + reg_6014;
@@ -2014,18 +2018,15 @@ static inline uint32_t reg_override_1x3(uint32_t reg, uint32_t old_val)
             return 0x1800180 + reg_6008 + (reg_6008 << 16);
         case 0xC0F06010:
             return 0x180 + reg_6008;
-        case 0xC0F08184:
-            /* FHD display pipeline for GD=OFF preview (same as FHD mode) */
-            return 0x0525;
-        case 0xC0F26810:
-            return 0x05250010;
-        case 0xC0F04210:
-            /* FHD scaler: portrait sensor data → FHD display output.
-             * GD=ON: FP engine provides data, so no override needed.
-             * GD=OFF: override to FHD scaler so display gets FHD-format YUV. */
-            if (!get_global_draw())
-                return 0x018A06F0;
-            return 0;
+
+        /* v16y/v16z RESULT: HIV[0x184]=0x4FA and 383DC=0x4FA both confirmed
+         * in log pt0001_009_R (v16z), but NO visual effect on LCD squeeze.
+         * These are post-scaler output dims — they don't control how HD buffer
+         * content maps to VRAM. Squeeze is baked into HD buffer itself
+         * (2340 raw lines → 1274 HD lines, vs FHD 1290→1274).
+         *
+         * HIV[0x184] change also caused FPS drop (HIV/CH0 timing mismatch).
+         * Removed. Display aspect fix moved to display_window_hook V_end crop. */
     }
 
     return reg_override_bits(reg, old_val);
@@ -2037,10 +2038,10 @@ static inline uint32_t reg_override_anamorph_fullres(uint32_t reg, uint32_t old_
     {
         case 0xC0F06804:
             return 0xeee011b + reg_6804_width + (reg_6804_height << 16); /* 1920x3240(perfect 1920x1080) */
-
+            
         case 0xC0F0713c:
             return 0xeee + reg_713c;
-
+            
         case 0xC0F06014:
             return 0x103a + reg_6014;
         case 0xC0F06008:
@@ -2049,7 +2050,7 @@ static inline uint32_t reg_override_anamorph_fullres(uint32_t reg, uint32_t old_
         case 0xC0F06010:
             return 0x180 + reg_6008;
     }
-
+    
     return reg_override_bits(reg, old_val);
 }
 
@@ -2184,6 +2185,70 @@ static void * get_engio_reg_override_func()
     return reg_override_func;
 }
 
+/* Portrait vertical size for 5D3 1x3 mode.
+ * GD=ON:  sensor in portrait timing (06804 high = 0x0962 = 2402) → pv = 2402-25 = 0x0949
+ * GD=OFF: Canon switches sensor to FHD (06804 high = 0x0528); portrait data lives in
+ *         HD buffer (1274 lines). Use 1A00C high word + 1 to get hd_h = 0x04fa = 1274.
+ *
+ * NOTE: 06804 can show 0x0962 even when GD=OFF (Canon may switch sensor timing mid-frame
+ * after our geometry hooks fire). Use get_global_draw() as primary branch, not 06804. */
+
+/* Returns 1 when Canon has portrait sensor timing active (06804 high word = 0x0962).
+ * Used as a gate for 04908 redirect: portrait data is only valid in HD buffer when
+ * the sensor is actually running portrait timing. During LV reinit or GD toggle,
+ * 06804 may temporarily show 0x0528 (landscape) — skip redirect in that window. */
+static inline int portrait_sensor_active(void)
+{
+    return (shamem_read(0xC0F06804) >> 16) == 0x0962;
+}
+
+static inline uint32_t portrait_lv_v(void)
+{
+    if (!get_global_draw()) {
+        /* GD=OFF: portrait data lives in HD buffer regardless of 06804 value */
+        uint32_t hd_v = (shamem_read(0xC0F1A00C) >> 16) + 1;
+        if (hd_v > 100 && hd_v < 0x0800)
+            return hd_v;                            /* = hd_h = 0x04fa = 1274 */
+        return 0;
+    }
+    /* GD=ON: use native portrait sensor timing from 06804 */
+    uint32_t raw_v = shamem_read(0xC0F06804) >> 16;
+    if (raw_v >= 0x0800 && raw_v <= 0x1400)
+        return raw_v - 25;                          /* = 0x0949 = 2377 */
+    return 0;
+}
+
+/* EngDrvOut hook.
+ *
+ * v16x (2026-04-15): intercept H1st scaler INPUT stage. Ghidra decompile of
+ * LVx1_StartPreproPath (FUN_00491720 @ 0xFF491720) confirms Canon writes:
+ *
+ *   FUN_00290c80(uRam00491be8, iVar5 + param_1[9] & 0x7fff);   // 0xC0F08038
+ *
+ * where iVar5 = 0x800 and param_1[9] = raw readout height. This is the single
+ * EngDrvOut writer (FUN_00290C80 = 0xFF290C80), so patch_hook_function on
+ * ENG_DRV_OUT catches it here.
+ *
+ * Canon reuses FHD table 0x95c000 for portrait, so param_1[9] = 1317 even in
+ * portrait mode whose actual raw readout is 1274 lines. Override:
+ *   FHD:      0xC0F08038 = 0x800 | 1317 = 0xD25
+ *   portrait: 0xC0F08038 = 0x800 | 1274 = 0xCFA
+ *
+ * This is the *input* stage — before downsample. Prior v12/v13 HIV[0x184]
+ * attempts targeted post-downsample output and had no effect.
+ *
+ * Old v10/v11/v12 38070 (CH0 V_output) substitution: removed — CH0 scaler
+ * mismatch with HIV caused Canon LV re-init → EDMAC chain halt + pink ghost. */
+static void FAST EngDrvOut_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
+{
+    /* v16y: 0xC0F08038 hook removed. Log pt0001_011_C confirms H1ST_IN
+     * 08038=0x800 (V_count=0) during video LV — Canon never writes the
+     * 0xD25 pattern in this code path, so LVx1_StartPreproPath isn't the
+     * video LV init path. Override moved to HIV[0x184] via reg_override_1x3
+     * batch hook. Leaving this hook installed in case a single-writer path
+     * is discovered later. */
+}
+
 static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
     uint32_t (*reg_override_func)(uint32_t, uint32_t) =
@@ -2207,87 +2272,109 @@ static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
                 engio_vidmode_ok = (crop_preset == CROP_PRESET_CENTER_Z || crop_preset == CROP_PRESET_33K)
                 ? (old == 0x56601EB)                        /* x5 zoom */
                 : (old == 0x528011B || old == 0x2B6011B     /* 1080p or 720p */
-                   || (crop_preset == CROP_PRESET_1x3 && old == 0x0962011B)); /* 5.7K anamorphic */
+                   || (crop_preset == CROP_PRESET_1x3 && old == 0x0962011B)); /* portrait anamorphic */
             }
             
         }
     }
     
+    /* v9: no portrait display hacks. Canon handles 1x3 display natively.
+     * Desqueeze done via 38070 in polling_cbr. */
+
     if (!is_supported_mode() || !engio_vidmode_ok)
     {
-        /* don't patch other video modes */
         return;
     }
-    
+
     for (uint32_t * buf = (uint32_t *) regs[0]; *buf != 0xFFFFFFFF; buf += 2)
     {
         uint32_t reg = *buf;
         uint32_t old = *(buf+1);
-        
+
         int new = reg_override_func(reg, old);
         if (new)
         {
             dbg_printf("[%x] %x: %x -> %x\n", regs[0], reg, old, new);
             *(buf+1) = new;
         }
+
+        /* v16: YUV stretch (11B8C/BCC) tested — registers accept writes but have
+         * NO visual effect on 5D3 DIGIC5+. Confirmed in both portrait and landscape
+         * dumps. These registers are likely unused on 5D3 display pipeline. */
     }
 }
 
-extern int get_global_draw(void);  /* zebra.c / zebra-5dc.c — not in headers */
-
-/* ICU function writing ALL display pipeline regs from config struct (only ROM reference to C0F383D4).
- * Hook modifies struct fields before Canon writes them to hardware.
- * Guard: only active when Global Draw is OFF (covers both kill_gd and manual GD-off). */
-#define DISPLAY_WINDOW_FUNC     0xFF68DF68  /* channel 0: writes 8064-80A4, 83D4, 83DC */
-#define DISPLAY_WINDOW_FUNC2    0xFF68E0D8  /* channel 1: writes 8864-88A4 (same struct offsets) */
-#define MEM_DISPLAY_WINDOW_FUNC 0xE92D4010  /* PUSH {R4,LR} — same for both */
-
-/* Struct field → hardware register mapping (both DF68 and DEB0, R4=struct base):
- *   s[0x28] | (s[0x2C]<<16) → C0F383D4 (83D4, H_start | V_start)
- *   s[0x38] | (s[0x3C]<<16) → C0F383DC (83DC, H_end | V_end)
- *   s[0x94] | (s[0x98]<<16) → C0F38070 (8070, H-1 | V-1)
- *   s[0xA4] | (s[0xA8]<<16) → C0F38078 (8078)
- *   s[0xAC] | (s[0xB0]<<16) → C0F3807C (807C)
- *   s[0xB4] | (s[0xB8]<<16) → C0F38080 (8080)
- *   s[0xE4] | (s[0xE8]<<16) → C0F38094 (8094)
- *   s[0xEC] | (s[0xF0]<<16) → C0F380A0 (80A0)
- */
+/* CH0 LCD display-window hook: intercepts Canon's CH0 init function (0xFF68DF68).
+ * Active only in 1x3 portrait, GD=OFF.
+ *
+ * v15 (2026-04-12) — Ghidra-confirmed struct→register mapping. Override CH0
+ * scaler input dimensions from FHD (1317×519) to portrait (1904×1274).
+ *
+ * Struct field → hardware register mapping (confirmed via Ghidra decompilation
+ * of FUN_0068df68 / FUN_0068deb0 in 5D3.123 ROM1.BIN):
+ *   s[0x28] | (s[0x2C]<<16) → C0F383D4 (scaler window start: H_start | V_start)
+ *   s[0x38] | (s[0x3C]<<16) → C0F383DC (scaler window end:   H_end   | V_end)
+ *   s[0x94] | (s[0x98]<<16) → C0F38070 (CH0 H-V dimensions)
+ *   s[0xA4] | (s[0xA8]<<16) → C0F38078
+ *   s[0xAC] | (s[0xB0]<<16) → C0F3807C
+ *   s[0xB4] | (s[0xB8]<<16) → C0F38080
+ *   s[0xE4] | (s[0xE8]<<16) → C0F38094
+ *   s[0xEC] | (s[0xF0]<<16) → C0F380A0
+ *
+ * Canon sets 383DC=0x05250207 (FHD 1317×519) even in portrait mode.
+ * Portrait HD buffer is 1904×1274. Override to fix display aspect ratio.
+ *
+ * v15c: 383DC V_end desqueeze with corrected ratio.
+ *
+ * Lessons learned:
+ *   v15:  383DC H=1904 → pink noise (HIV_H=519 mismatch)
+ *   v15a: 383DC V=439 (3×) → correct proportions but 70% freeze (too aggressive)
+ *   v15b: 38024 V=439 → pink stripe, no aspect effect (wrong register)
+ *
+ * Correct desqueeze ratio from raw sensor data:
+ *   FHD raw_ah=1290, Portrait raw_ah=2340, both → same 1274-line HD buffer
+ *   Squish = 2340/1290 = 1.814×  (NOT 3×)
+ *   V_end = 1317 / 1.814 = 726 (0x02D6)
+ *
+ * With V_end=726: active display ≈ 57%, freeze ≈ 43% bottom.
+ * Frozen area shows stale frame data — acceptable for preview. */
 static void FAST display_window_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
-    if (!is_movie_mode() || !lv || crop_preset != CROP_PRESET_1x3) return;
-    if (get_global_draw()) return;  /* only portrait-display context: GD off or kill_gd */
-
-    uint32_t* s = (uint32_t*) regs[0];  /* R0 = struct base (confirmed: MOV R4, R0 after PUSH) */
-
-    /* 83D4: H_start=0 (full window from left), V_start=0 */
-    s[0x28/4] = 0x0000;  s[0x2C/4] = 0x0000;
-    /* 83DC: H_end=0x0770 (1904=full HD width, diagnostic), V_end=hd_h=0x04fa */
-    s[0x38/4] = 0x0770;  s[0x3C/4] = 0x04fa;
-    /* 8070: portrait H-1=281 (0x119), V-1=2347 (0x92B) = full portrait height */
-    s[0x94/4] = 0x0119;  s[0x98/4] = 0x092B;
-    /* 8078: portrait 0x011A0001 */
-    s[0xA4/4] = 0x0001;  s[0xA8/4] = 0x011A;
-    /* 807C: portrait 0x01190000 */
-    s[0xAC/4] = 0x0000;  s[0xB0/4] = 0x0119;
-    /* 8080: 0x05050002 (same landscape/portrait) */
-    s[0xB4/4] = 0x0002;  s[0xB8/4] = 0x0505;
-    /* 8094: 0x05080000 */
-    s[0xE4/4] = 0x0000;  s[0xE8/4] = 0x0508;
-    /* 80A0: portrait 0x011B0000 */
-    s[0xEC/4] = 0x0000;  s[0xF0/4] = 0x011B;
+    /* v17a (2026-04-16): portrait LCD desqueeze via CH0 V_end crop.
+     *
+     * Canon's display_window function (FUN_0068df68) reads struct:
+     *   s[0x38] | (s[0x3C]<<16) → C0F383DC (scaler window end: H_end | V_end)
+     *
+     * Canon sets V_end = 0x0525 (1317, FHD) for portrait too. The portrait
+     * squeeze ratio is 2340/1290 = 1.814× (raw_ah portrait / raw_ah FHD).
+     * Correct V_end = 1317 / 1.814 = 726 (0x02D6).
+     *
+     * This crops the scaler input to use fewer vertical lines → correct
+     * aspect ratio on LCD. Bottom ~43% of LCD will show stale frame data
+     * (not blanked by hardware). Acceptable for preview.
+     *
+     * History:
+     *   v15a: V_end=439 (3× ratio, wrong) → correct proportions, 70% freeze
+     *   v15c: V_end=726 (1.814×, correct) → 57% active, 43% stale bottom
+     *   v16z: V_end=0x4FA (match HIV) → no visual effect (wrong approach)
+     *
+     * DON'T touch s[0x38] (H_end = 0x207) — width mismatch causes pink. */
+    /* v17c RESULT: 38070.V=709 confirmed in log, but NO aspect change + pink line
+     * at line 709 (mismatch with 38080.V=1285, 38094.V=1288).
+     * 38070 is NOT part of the scaler ratio formula. */
 }
 
-static int patch_active = 0;
+static int patch_active    = 0;
+static int ch0_hook_active = 0;
 
 static void update_patch()
 {
-    
     if (CROP_PRESET_MENU)
     {
         /* update preset */
         crop_preset = CROP_PRESET_MENU;
-        
-        /* install our hooks, if we haven't already do so */
+
+        /* install CMOS/ADTG/ENGIO hooks once */
         if (!patch_active)
         {
             patch_hook_function(CMOS_WRITE, MEM_CMOS_WRITE, &cmos_hook, "crop_rec: CMOS[1,2,6] parameters hook");
@@ -2296,14 +2383,29 @@ static void update_patch()
             {
                 patch_hook_function(ENGIO_WRITE, MEM_ENGIO_WRITE, engio_write_hook, "crop_rec: video timers hook");
             }
-            /* Hook ch0 (0xFF68DF68) — ROM1 confirms this is the active LCD display-window writer.
-             * Ch1 (0xFF68E0D8) is the HDMI path; hooking it had no effect on LCD preview. */
-            if (is_5D3 && MEM(DISPLAY_WINDOW_FUNC) == MEM_DISPLAY_WINDOW_FUNC)
+            if (is_5D3 && ENG_DRV_OUT)
             {
-                patch_hook_function(DISPLAY_WINDOW_FUNC, MEM_DISPLAY_WINDOW_FUNC,
-                    display_window_hook, "crop_rec: portrait display ch0");
+                patch_hook_function(ENG_DRV_OUT, MEM(ENG_DRV_OUT), EngDrvOut_hook, "crop_rec: portrait CH0 geometry");
             }
             patch_active = 1;
+        }
+
+        /* CH0 hook: install/uninstall independently based on current preset.
+         * Checked every update_patch() call so preset switches mid-LV work correctly. */
+        if (is_5D3 && DISPLAY_WINDOW_FUNC)
+        {
+            if (crop_preset == CROP_PRESET_1x3 && !ch0_hook_active &&
+                MEM(DISPLAY_WINDOW_FUNC) == MEM_DISPLAY_WINDOW_FUNC)
+            {
+                patch_hook_function(DISPLAY_WINDOW_FUNC, MEM_DISPLAY_WINDOW_FUNC,
+                    display_window_hook, "crop_rec: CH0 display ch0");
+                ch0_hook_active = 1;
+            }
+            else if (crop_preset != CROP_PRESET_1x3 && ch0_hook_active)
+            {
+                unpatch_memory(DISPLAY_WINDOW_FUNC);
+                ch0_hook_active = 0;
+            }
         }
     }
     else
@@ -2317,12 +2419,17 @@ static void update_patch()
             {
                 unpatch_memory(ENGIO_WRITE);
             }
-            if (is_5D3)
+            if (is_5D3 && ENG_DRV_OUT)
             {
-                unpatch_memory(DISPLAY_WINDOW_FUNC);
+                unpatch_memory(ENG_DRV_OUT);
             }
             patch_active = 0;
             crop_preset = 0;
+        }
+        if (is_5D3 && DISPLAY_WINDOW_FUNC && ch0_hook_active)
+        {
+            unpatch_memory(DISPLAY_WINDOW_FUNC);
+            ch0_hook_active = 0;
         }
     }
 }
@@ -3104,16 +3211,78 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
 if (CROP_PRESET_MENU == CROP_PRESET_1x3 || CROP_PRESET_MENU == CROP_PRESET_anamorph_fullres)
 {
     int fpz = fps_get_current_x1000();
-    
+
     if (fpz == 0x6b09 && CROP_PRESET_MENU == CROP_PRESET_1x3)
     {
         EngDrvOutLV(0xC0F06014, 0xa27);
     }
-    
+
     if (fpz == 0x6b09 && CROP_PRESET_MENU == CROP_PRESET_anamorph_fullres)
     {
         EngDrvOutLV(0xC0F06014, 0x103a);
     }
+
+    /* v16p: 383DC scaler + HIV H1st INPUT V register (0xC0F08038).
+     *
+     * v16k–o ABANDONED. HIV[0x184]/0x188 and CH0_CFG 38024 all reach
+     * shadow but have zero effect on DMA sizing. Root cause finally found
+     * via Ghidra decompile of LVx1_StartPreproPath (FUN_00491720 @ 0x491720):
+     *
+     *   FUN_00290c80(uRam00491be8, iVar5 + param_1[9] & 0x7fff);
+     *
+     * Literal pool @ 0x491be8 = 0xC0F08038 (the REAL H1st V input register).
+     * Literal pool @ 0x491bec = 0xC0F08030 (H1st H input register).
+     * iVar5 = 0x800 (normal) or 0x400 (when H > 0x1fff).
+     *
+     * So Canon writes 0xC0F08038 = 0x800 | V_count (raw, no value-1 encoding).
+     * In FHD: 0x800 | 1317 = 0xD25. In portrait: we want 0x800 | 1274 = 0xCFA.
+     * This is the H1st scaler *input* stage — before our old HIV[0x184]
+     * (which was the *output* stage) — which is why all prior writes were
+     * ineffective. We were tweaking post-downsample dims, not pre.
+     *
+     * H register (0xC0F08030) value is raw 1904 = 0x770, same in both modes,
+     * so no override needed there.
+     * Flags (0xC0F08024) = 0x1008, same in both modes. Skip. */
+    /* v16w RESULT: 0xC0F04210=0x015006f0 override holds, Canon even
+     * recomputed 04218 pitch and 0421C addr offset — but NO visual
+     * effect on LCD. That shadow register is not on the LCD display
+     * path. Dead end. Need to hook HIV pipeline directly (LVx1_StartPreproPath).
+     *
+     * v16x (2026-04-15): HIV pipeline hook implemented in EngDrvOut_hook.
+     * See that function for 0xC0F08038 = 0xD25→0xCFA override. polling_cbr
+     * stays clean — the substitution happens at write-time via the ML hook,
+     * not post-write polling.
+     *
+     * v17b RESULT: H_end crop (383DC H=419, centered) → pink noise top, freeze bottom.
+     * Confirms: ANY H change in 383DC causes HIV_H mismatch → pink. Same as v15/v16c.
+     * H_end < HIV_H still breaks because the scaler line size must match HIV output width.
+     *
+     * Summary of ALL display-path approaches tried and failed:
+     *   v12/v13: HIV width (0x188) → EDMAC pitch break → freeze+pink
+     *   v15:     383DC H=1904 → read past HIV_H → pink noise
+     *   v15a:    383DC V_end=439 → same aspect, just cropped + stale bottom
+     *   v16c:    struct H_end=194 → 38024 corruption → pink+freeze
+     *   v16y:    HIV[0x184]=0x4FA → no visual effect, FPS drop
+     *   v16z:    HIV+383DC+38024 height sync → no visual effect
+     *   v17a:    383DC V_end=726 → same aspect, just cropped + stale bottom
+     *   v17b:    383DC H_end=419 centered → pink noise + freeze
+     *
+     * Conclusion: individual register overrides cannot fix aspect because Canon's
+     * display scaler uses FIXED ratio (set at LV init from 38070). V_end crop
+     * reduces input but output proportionally smaller. H changes break HIV/EDMAC.
+     *
+     * Next approach: EDMAC line-skip or software buffer manipulation.
+     *
+     * v17d RESULT: DISP B054/B070 writes don't stick (Canon rewrites every frame).
+     *
+     * v18a (2026-04-16): Ghidra found PREPRO resize pipeline:
+     *   FUN_0057f448 → EngDrvOuts to 0xC0F11508..0xC0F11524 (stage 1, 8 regs)
+     *   FUN_0057f650 → EngDrvOuts to 0xC0F11548..0xC0F11564 (stage 2, 8 regs)
+     *   0xC0F1150C = stage 1 ratio (input | output<<16 for downscale)
+     *   0xC0F1154C = stage 2 ratio
+     *   Called from RSZ_RequestResizeYuv (FUN_003c1608) at LV init.
+     *   HD buffer dims set by FUN_0057ae64 → reg 0xC0F1A00C.
+     * Diagnostic reads moved to cam_dump module (r[121..138]). */
 }
 
     //NotifyBox(2000, "lens_info.raw_iso_auto 0x%x", lens_info.raw_iso_auto);
@@ -3475,6 +3644,11 @@ static unsigned int crop_rec_init()
         
         ENGIO_WRITE = is_camera("5D3", "1.2.3") ? 0xFF290F98 : 0xFF28CC3C;
         MEM_ENGIO_WRITE = 0xE51FC15C;
+        /* CH0 LCD display-window writer (ROM1-confirmed, same on 1.1.3 and 1.2.3) */
+        DISPLAY_WINDOW_FUNC     = 0xFF68DF68;
+        MEM_DISPLAY_WINDOW_FUNC = 0xE92D4010;  /* PUSH {R4,LR} */
+        /* EngDrvOut: single-register writer, STR r1,[r0] */
+        ENG_DRV_OUT = 0xFF290C80;
         
         is_5D3 = 1;
         crop_presets                = crop_presets_5d3;
