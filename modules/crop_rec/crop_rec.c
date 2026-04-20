@@ -162,6 +162,15 @@ static uint32_t MEM_ENGIO_WRITE = 0;
 static uint32_t DISPLAY_WINDOW_FUNC     = 0;  /* CH0: LCD display-window writer (ROM1-confirmed) */
 static uint32_t MEM_DISPLAY_WINDOW_FUNC = 0;
 static uint32_t ENG_DRV_OUT             = 0;  /* EngDrvOut — single-register writer (Bilal-style hook) */
+/* Bilal-style HIV Vertical buffer ptr load inside LVx5_StartPreproPath (FUN_00494248).
+ * v22 pivot: target moved from LVx1_Ta10 (0xFF493378) to LVx5 (0xFF494888) because
+ * dump 014 showed Canon only reinit pipeline in LVx5 mode (d=5), not LVx1 1x3 switch.
+ * At 0xFF494888: ldr r1, [r4, #0x34] = load param_1[0xd] (HIV vertical buffer). Canon
+ * then UNCONDITIONALLY calls func_0x010125f8(0x18, r1, cfg, 0x40000000) = EDMAC#24 setup.
+ * Bilal EOSM analog: 0xFF500D04 (Change_HIV_V_Address hook).
+ * v22 DIAGNOSTIC: capture r1 + r4 (param_1 struct ptr) + hit count, no modification. */
+static uint32_t HIV_V_ADDR_HOOK         = 0;
+static uint32_t MEM_HIV_V_ADDR_HOOK     = 0;
 
 /* from SENSOR_TIMING_TABLE (fps-engio.c) or FPS override submenu */
 static int fps_main_clock = 0;
@@ -2338,6 +2347,13 @@ static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
  *
  * With V_end=726: active display ≈ 57%, freeze ≈ 43% bottom.
  * Frozen area shows stale frame data — acceptable for preview. */
+/* v20-B ROLLED BACK 2026-04-19 07:10:
+ * Hook na 0xFF57D698 (str r2, [r0, #0x184]) NEFIRED — Canon nevolá
+ * FUN_0xFF57D620 během ML 1x3 force-override. WTRACE v test dump 009
+ * ukázal POUZE 4908/4a08 writes, nic HIV. Hook byl installed but
+ * Canon path execution never reaches the instruction. Next: option 3
+ * (direct atomic EngDrvOuts batch write on 0x525→portrait). */
+
 static void FAST display_window_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
     /* v17a (2026-04-16): portrait LCD desqueeze via CH0 V_end crop.
@@ -2366,6 +2382,202 @@ static void FAST display_window_hook(uint32_t* regs, uint32_t* stack, uint32_t p
 
 static int patch_active    = 0;
 static int ch0_hook_active = 0;
+
+/* v22 (2026-04-19): HIV V-addr diagnostic hook state — pivot to LVx5_StartPreproPath.
+ * v21 hook on LVx1_Ta10 (0xFF493378) deployed but dump 014 revealed Canon only reinit
+ * pipeline in LVx5 zoom mode (d=5 → 08184/04910/26810 all changed). In LVx1 1x3 preset
+ * Canon leaves pipeline frozen FHD. Bilal's EOSM trick works same way — only in
+ * PathDriveMode->zoom==5. Pivot: 0xFF494888 inside FUN_00494248 (LVx5_StartPreproPath).
+ * Test: enter LV → 1x3 preset → press ZOOM (half-shutter + magnify or Q menu) to LVx5
+ * → hook fires → NotifyBox reports r1 (HIV V buffer addr), r4 (param_1 struct ptr). */
+static int hiv_v_hook_active = 0;
+static volatile int       hiv_v_hook_hits = 0;
+static volatile uint32_t  hiv_v_hook_r1   = 0;
+static volatile uint32_t  hiv_v_hook_r4   = 0;
+static volatile uint32_t  hiv_v_hook_pc   = 0;
+/* v25: dump all hook state to log file (no more NotifyBox transcription errors).
+ * Atomic first-hit snapshot + min/max + ring buffer of first 32 hits. */
+static volatile uint32_t  hiv_v_hook_struct[16] = {0};
+static volatile int       hiv_v_hook_struct_captured = 0;
+static volatile uint32_t  hiv_v_hook_first_r1  = 0;
+static volatile uint32_t  hiv_v_hook_first_r4  = 0;
+static volatile uint32_t  hiv_v_hook_r4_min    = 0xFFFFFFFF;
+static volatile uint32_t  hiv_v_hook_r4_max    = 0;
+static volatile uint32_t  hiv_v_hook_r1_min    = 0xFFFFFFFF;
+static volatile uint32_t  hiv_v_hook_r1_max    = 0;
+#define HIV_RING_N 32
+static volatile uint32_t  hiv_v_hook_ring_r1[HIV_RING_N] = {0};
+static volatile uint32_t  hiv_v_hook_ring_r4[HIV_RING_N] = {0};
+static volatile int       hiv_v_hook_ring_idx = 0;
+
+/* v27: override mechanism — replace regs[1] with our own allocated buffer.
+ * Goal: verify Canon HIV hardware honors the redirected DMA dest address.
+ * Readback: after override fires, check if buffer contains non-zero data (= HIV wrote).
+ * Gate: HIV_OVERRIDE_ENABLE compile-time. Keep OFF unless testing.
+ * v28 (2026-04-20): override DISABLED — v27b proved regs[1] override doesn't reach
+ * HW (override_count=36 but readback all 0). Switch to diagnostic: dump Canon's
+ * original buffer (first_r1=0x41C07930) and cfg_ptr target (*0x494960) to find
+ * where HIV really reads buffer addr from. */
+#define HIV_OVERRIDE_ENABLE   0
+#define HIV_OVERRIDE_SIZE     (16 * 1024 * 1024)
+#define HIV_CFG_PTR_SRC       0x494960    /* ROM literal loaded to r2 at 0x494884 */
+
+/* v33: HIV V_SIZE active override via EngDrvOutLV from hook callback.
+ * Canon writes HIV[0x184]=0x563 every LVx5 frame. Our post-hook write @25 Hz
+ * wins the race (last write before bl 0x010125f8 EDMAC trigger).
+ * Baseline 0x563=1379 rows; SMALL test: +80 rows → 0x5B3. Larger steps later. */
+#define HIV_VSIZE_OVERRIDE_ENABLE  1
+/* v35: BIG BUMP test 0x5B3 (+80) → 0x7E0 (+637 = 2016 rows).
+ * v34 potvrdil: HIV[184]+EDMAC24[26810] override funguje (polling=target, cam_dump match),
+ * ALE display regs (38070/383DC/11450) zůstaly FHD → scaler crop/scale drží původní geometrii.
+ * Pokud +637 rows je též neviditelných → display path je fixní, musíme override scaler.
+ * Pokud +637 rows produce vizuální změnu → HIV/EDMAC size má nějaký display impact. */
+#define HIV_VSIZE_OVERRIDE_VAL     0x7E0   /* 2016 rows (+637 over Canon's 0x563) */
+/* modules use __mem_malloc (wrapped by fio_malloc/tmp_malloc macros). mlv_lite uses same symbol. */
+extern void* __mem_malloc(size_t size, unsigned int flags, const char* file, unsigned int line);
+extern void  __mem_free(void* buf);
+/* v32: shadow memory read — DIGIC 5+ MMIO 0xC0FxxXXX is write-only or protected
+ * readback. ML's ENGIO layer tracks all EngDrvOut writes and shamem_read returns
+ * the last-written value. Direct MEM() returns 0x02000200 garbage. Cam_dump
+ * proves shamem_read works correctly (pt0001_003_R.log HIV184=0x563). */
+extern uint32_t shamem_read(uint32_t addr);
+#ifndef MEM_DMA
+#define MEM_DMA        1
+#define MEM_TEMPORARY  2
+#define MEM_SRM        4
+#endif
+/* 16 MB is under the 20 MB threshold where fio_malloc switches to SRM, but HIV DMA
+ * benefits from uncacheable SRM-like memory. Use SRM | DMA explicitly (same as srm_malloc). */
+#define hiv_alloc(len) __mem_malloc((len), MEM_SRM | MEM_DMA, __FILE__, __LINE__)
+#define hiv_free(p)    __mem_free(p)
+static void*              hiv_override_buf      = NULL;
+static volatile int       hiv_override_count    = 0;
+static volatile int       hiv_alloc_tried       = 0;
+static volatile uint32_t  hiv_alloc_addr        = 0;
+static volatile uint32_t  hiv_readback[8]       = {0};
+/* v28: diagnostic dumps — Canon's original HIV V buffer + cfg_ptr target.
+ * v28 result: *(0x494960) = 0x00120026 (CONSTANT bits, not pointer) → cfg_ptr is dead path.
+ * v28 result: *(first_r1=0x41C07930) ALL ZERO → r1 is NOT HIV pixel destination.
+ * v29: peek all 4 buffer-like addresses in struct@r4 ([c] horizontal, [d] vertical/r1,
+ * [e] unknown, [f] EDMAC channel B). Find which one contains live pixel data.
+ * v29 result: struct[c] HAS pixel data (~0x1FE-0x201 10-bit gray), struct[d] ZERO,
+ *   struct[e] = 0x28F constants (metadata), struct[f] = EDMAC descriptor words.
+ * v30: read HIV MMIO regs directly from callback to see live config at hit time.
+ *   Cam_dump confirms LVx5+1x3: HIV[0x184]=0x563 (V_SIZE), HIV[0x188]=0x3A7 (H_SIZE). */
+static volatile uint32_t  hiv_buf_c_peek[16] = {0};  /* struct[c]=0x41b67398 (horizontal) */
+static volatile uint32_t  hiv_buf_d_peek[16] = {0};  /* struct[d]=0x41c07930 (r1/vertical) */
+static volatile uint32_t  hiv_buf_e_peek[16] = {0};  /* struct[e]=0x41b31a30 (unknown) */
+static volatile uint32_t  hiv_buf_f_peek[16] = {0};  /* struct[f]=0x41df8288 (EDMAC ch B) */
+/* v30: HIV MMIO reg snapshots at first hit and latest hit. Read is side-effect-safe
+ * from hook context (sync with ROM flow, not async polling). */
+static volatile uint32_t  hiv_reg_180_first = 0;   /* HIV_ENB */
+static volatile uint32_t  hiv_reg_184_first = 0;   /* HIV V_SIZE */
+static volatile uint32_t  hiv_reg_188_first = 0;   /* HIV H_SIZE */
+static volatile uint32_t  hiv_reg_194_first = 0;
+static volatile uint32_t  hiv_reg_198_first = 0;
+static volatile uint32_t  hiv_reg_1A0_first = 0;
+static volatile uint32_t  hiv_reg_240_first = 0;   /* HIV commit */
+static volatile uint32_t  hiv_reg_180_last = 0;
+static volatile uint32_t  hiv_reg_184_last = 0;
+static volatile uint32_t  hiv_reg_188_last = 0;
+static volatile uint32_t  hiv_reg_194_last = 0;
+static volatile uint32_t  hiv_reg_198_last = 0;
+static volatile uint32_t  hiv_reg_1A0_last = 0;
+static volatile uint32_t  hiv_reg_240_last = 0;
+/* v31: HIV MMIO read from polling_cbr context (not hook callback). If hook returns
+ * 0x02000200 but polling returns 0x563, hook context can't read MMIO (sync barrier
+ * or prefetch issue). Also read extra addresses (08000, 0818C, 08194) for validation. */
+static volatile uint32_t  hiv_reg_180_poll = 0;
+static volatile uint32_t  hiv_reg_184_poll = 0;
+static volatile uint32_t  hiv_reg_188_poll = 0;
+static volatile uint32_t  hiv_reg_18C_poll = 0;
+static volatile uint32_t  hiv_reg_194_poll = 0;
+static volatile uint32_t  hiv_reg_198_poll = 0;
+static volatile uint32_t  hiv_reg_1A0_poll = 0;
+static volatile uint32_t  hiv_reg_240_poll = 0;
+/* EDMAC MMIO 0xC0F04900 (ch 9 area) — cam_dump showed 04910=0x00be0200 in LVx5+1x3 */
+static volatile uint32_t  edmac_4910_poll = 0;
+static volatile uint32_t  edmac_4908_poll = 0;
+/* v34: EDMAC#24 (ch 0x18) Size B — cam_dump v33 showed 26810=0x05630008 despite HIV[184]=0x5B3 */
+static volatile uint32_t  edmac_26810_poll = 0;
+static volatile uint32_t  edmac_26808_poll = 0;
+/* v33: count of HIV V_SIZE override writes from hook callback */
+static volatile int       hiv_vsize_override_count = 0;
+/* strided peek of struct[c] to confirm geometry (LVx5 claims 3584×1320 per mlv_lite).
+ * If buffer is 3584 cols × 2 bytes/col = 7168 B/row = word offset 0x700, peek at
+ * offsets 0x000, 0x700, 0x1C00 (row 4), 0xE000 (row 32), 0x38700 (row 128). */
+static volatile uint32_t  hiv_c_stride[5] = {0};
+
+static void FAST hiv_v_diag_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
+{
+    /* DIAGNOSTIC ONLY: capture r1 (param_1[0xd] = HIV vertical buffer ptr),
+     * r4 (param_1 struct pointer), pc. No register modification.
+     * r4 lets us explore the PathDriveMode-like struct fields offline via memory dump. */
+    hiv_v_hook_r1 = regs[1];
+    hiv_v_hook_r4 = regs[4];
+    hiv_v_hook_pc = pc;
+    hiv_v_hook_hits++;
+
+    /* track min/max across hits to see if Canon cycles buffers/structs */
+    if (regs[1] < hiv_v_hook_r1_min) hiv_v_hook_r1_min = regs[1];
+    if (regs[1] > hiv_v_hook_r1_max) hiv_v_hook_r1_max = regs[1];
+    if (regs[4] < hiv_v_hook_r4_min) hiv_v_hook_r4_min = regs[4];
+    if (regs[4] > hiv_v_hook_r4_max) hiv_v_hook_r4_max = regs[4];
+
+    /* v25: ring buffer of first 32 hits to expose buffer-cycle pattern */
+    if (hiv_v_hook_ring_idx < HIV_RING_N)
+    {
+        hiv_v_hook_ring_r1[hiv_v_hook_ring_idx] = regs[1];
+        hiv_v_hook_ring_r4[hiv_v_hook_ring_idx] = regs[4];
+        hiv_v_hook_ring_idx++;
+    }
+
+    /* atomic first-hit snapshot (r1/r4/struct captured together for consistency) */
+    if (!hiv_v_hook_struct_captured && regs[4])
+    {
+        volatile uint32_t* p = (volatile uint32_t*)regs[4];
+        int i;
+        hiv_v_hook_first_r1 = regs[1];
+        hiv_v_hook_first_r4 = regs[4];
+        for (i = 0; i < 16; i++) hiv_v_hook_struct[i] = p[i];
+        /* v32: use shamem_read for ENGIO MMIO (MEM direct returns 0x02000200 garbage) */
+        hiv_reg_180_first = shamem_read(0xC0F08180);
+        hiv_reg_184_first = shamem_read(0xC0F08184);
+        hiv_reg_188_first = shamem_read(0xC0F08188);
+        hiv_reg_194_first = shamem_read(0xC0F08194);
+        hiv_reg_198_first = shamem_read(0xC0F08198);
+        hiv_reg_1A0_first = shamem_read(0xC0F081A0);
+        hiv_reg_240_first = shamem_read(0xC0F08240);
+        hiv_v_hook_struct_captured = 1;
+    }
+    /* v32: also capture latest HIV MMIO values (every hit) to catch Canon rewrites */
+    hiv_reg_180_last = shamem_read(0xC0F08180);
+    hiv_reg_184_last = shamem_read(0xC0F08184);
+    hiv_reg_188_last = shamem_read(0xC0F08188);
+    hiv_reg_194_last = shamem_read(0xC0F08194);
+    hiv_reg_198_last = shamem_read(0xC0F08198);
+    hiv_reg_1A0_last = shamem_read(0xC0F081A0);
+    hiv_reg_240_last = shamem_read(0xC0F08240);
+
+#if HIV_OVERRIDE_ENABLE
+    /* v27: override regs[1] with our buffer so Canon DMAs HIV output there */
+    if (hiv_override_buf)
+    {
+        regs[1] = (uint32_t)hiv_override_buf;
+        hiv_override_count++;
+    }
+#endif
+
+#if HIV_VSIZE_OVERRIDE_ENABLE
+    /* v34: hook now fires AFTER `bl 0x010125f8` (EDMAC#24 setup). Canon just wrote
+     * 0xC0F26810 = 0x05630008 (EDMAC ch 0x18 Size B, V=0x563 pull from config struct).
+     * We overwrite to 0x05B30008 so EDMAC transfers +80 extra rows, matching HIV[184].
+     * Also refresh HIV[184] for consistency (idempotent). */
+    EngDrvOutLV(0xC0F08184, HIV_VSIZE_OVERRIDE_VAL);
+    EngDrvOutLV(0xC0F26810, (HIV_VSIZE_OVERRIDE_VAL << 16) | 0x0008);
+    hiv_vsize_override_count++;
+#endif
+}
 
 static void update_patch()
 {
@@ -2407,6 +2619,34 @@ static void update_patch()
                 ch0_hook_active = 0;
             }
         }
+
+        /* v22 HIV V-addr diagnostic: install hook whenever ML preset active.
+         * Hook fires when Canon calls FUN_00494248 (LVx5_StartPreproPath) —
+         * i.e., when user zooms to LVx5 (confirmed via dump 014 pipeline reinit). */
+        if (is_5D3 && HIV_V_ADDR_HOOK && !hiv_v_hook_active &&
+            MEM(HIV_V_ADDR_HOOK) == MEM_HIV_V_ADDR_HOOK)
+        {
+            patch_hook_function(HIV_V_ADDR_HOOK, MEM_HIV_V_ADDR_HOOK,
+                hiv_v_diag_hook, "crop_rec: HIV V+EDMAC24 override (0xFF494898 post-EDMAC LVx5)");
+            hiv_v_hook_active = 1;
+        }
+
+#if HIV_OVERRIDE_ENABLE
+        /* v27: allocate override buffer once when 1x3 preset becomes active.
+         * Must be allocated BEFORE user zooms into LVx5 (hook can then use it). */
+        if (is_5D3 && crop_preset == CROP_PRESET_1x3 && !hiv_alloc_tried)
+        {
+            hiv_override_buf = hiv_alloc(HIV_OVERRIDE_SIZE);
+            if (hiv_override_buf)
+            {
+                /* zero buffer so we can detect Canon HIV DMA writes later */
+                memset(hiv_override_buf, 0, HIV_OVERRIDE_SIZE);
+                hiv_alloc_addr = (uint32_t)hiv_override_buf;
+            }
+            hiv_alloc_tried = 1;
+        }
+#endif
+
     }
     else
     {
@@ -2430,6 +2670,11 @@ static void update_patch()
         {
             unpatch_memory(DISPLAY_WINDOW_FUNC);
             ch0_hook_active = 0;
+        }
+        if (is_5D3 && HIV_V_ADDR_HOOK && hiv_v_hook_active)
+        {
+            unpatch_memory(HIV_V_ADDR_HOOK);
+            hiv_v_hook_active = 0;
         }
     }
 }
@@ -3194,6 +3439,187 @@ static void iso()
 /* when closing ML menu, check whether we need to refresh the LiveView */
 static unsigned int crop_rec_polling_cbr(unsigned int unused)
 {
+    /* v25 HIV V-hook: dump all captured state to log file after ~2 s of hits.
+     * One-shot write to ML/LOGS/hivhook.log, then short NotifyBox confirms save.
+     * Avoids NotifyBox transcription errors. */
+    {
+        static int hiv_log_written = 0;
+        static int hiv_wait_ticks = 0;
+
+        if (!hiv_log_written && hiv_v_hook_ring_idx >= HIV_RING_N)
+        {
+            /* ring buffer full (collected 32 hits) — safe to dump */
+            hiv_wait_ticks++;
+            if (hiv_wait_ticks >= 2)  /* let latest regs[1]/regs[4] settle */
+            {
+                /* v27: sample override buffer at scattered offsets to check if
+                 * Canon HIV HW wrote to it (non-zero data = success). */
+                if (hiv_override_buf && hiv_override_count > 0)
+                {
+                    volatile uint32_t* b = (volatile uint32_t*)hiv_override_buf;
+                    hiv_readback[0] = b[0];
+                    hiv_readback[1] = b[0x400];
+                    hiv_readback[2] = b[0x1000];
+                    hiv_readback[3] = b[0x4000];
+                    hiv_readback[4] = b[0x10000];
+                    hiv_readback[5] = b[0x40000];
+                    hiv_readback[6] = b[0x100000];
+                    hiv_readback[7] = b[0x3FFFFE];
+                }
+
+                /* v29: peek all 4 buffer-like addresses in struct@r4 (via uncacheable
+                 * alias). Ghidra labels: [c]=horizontal, [d]=vertical (hook target,
+                 * zero in v28), [e]=unknown, [f]=EDMAC ch B. Non-zero = live data. */
+                if (hiv_v_hook_struct_captured)
+                {
+                    int k;
+                    #define PEEK_BUF(idx, dst) do { \
+                        uint32_t a = hiv_v_hook_struct[idx]; \
+                        if (a) { \
+                            volatile uint32_t* p = (volatile uint32_t*)((a & ~0x40000000) | 0x40000000); \
+                            for (k = 0; k < 16; k++) dst[k] = p[k]; \
+                        } \
+                    } while(0)
+                    PEEK_BUF(0xc, hiv_buf_c_peek);
+                    PEEK_BUF(0xd, hiv_buf_d_peek);
+                    PEEK_BUF(0xe, hiv_buf_e_peek);
+                    PEEK_BUF(0xf, hiv_buf_f_peek);
+                    #undef PEEK_BUF
+
+                    /* v30: strided peek of struct[c] to verify 3584-wide buffer layout.
+                     * Offsets in 32-bit words: 0, 0x700 (row1@3584×2B), 0x1C00, 0xE000, 0x38700. */
+                    uint32_t a = hiv_v_hook_struct[0xc];
+                    if (a)
+                    {
+                        volatile uint32_t* p = (volatile uint32_t*)((a & ~0x40000000) | 0x40000000);
+                        hiv_c_stride[0] = p[0];
+                        hiv_c_stride[1] = p[0x700];
+                        hiv_c_stride[2] = p[0x1C00];
+                        hiv_c_stride[3] = p[0xE000];
+                        hiv_c_stride[4] = p[0x38700];
+                    }
+                }
+
+                /* v32: use shamem_read (cam_dump proved this works for HIV regs).
+                 * Direct MEM() on 0xC0F08XXX returns 0x02000200 on DIGIC 5+. */
+                hiv_reg_180_poll = shamem_read(0xC0F08180);
+                hiv_reg_184_poll = shamem_read(0xC0F08184);
+                hiv_reg_188_poll = shamem_read(0xC0F08188);
+                hiv_reg_18C_poll = shamem_read(0xC0F0818C);
+                hiv_reg_194_poll = shamem_read(0xC0F08194);
+                hiv_reg_198_poll = shamem_read(0xC0F08198);
+                hiv_reg_1A0_poll = shamem_read(0xC0F081A0);
+                hiv_reg_240_poll = shamem_read(0xC0F08240);
+                edmac_4910_poll = shamem_read(0xC0F04910);
+                edmac_4908_poll = shamem_read(0xC0F04908);
+                /* v34: EDMAC#24 (ch 0x18) — ground truth pro V geometry po naší override */
+                edmac_26810_poll = shamem_read(0xC0F26810);
+                edmac_26808_poll = shamem_read(0xC0F26808);
+
+                char path[64];
+                snprintf(path, sizeof(path), "B:/ML/LOGS/hivhook.log");
+                FILE *f = FIO_CreateFile(path);
+                if (!f) {
+                    snprintf(path, sizeof(path), "A:/ML/LOGS/hivhook.log");
+                    f = FIO_CreateFile(path);
+                }
+                if (f)
+                {
+                    char ln[160];
+                    #define HL(fmt, ...) do { \
+                        snprintf(ln, sizeof(ln), fmt "\n", ##__VA_ARGS__); \
+                        FIO_WriteFile(f, ln, strlen(ln)); \
+                    } while(0)
+
+                    HL("=== HIV V-hook dump (crop_rec v35) ===");
+                    HL("hits=%d  hook_pc=%08x", hiv_v_hook_hits, hiv_v_hook_pc);
+                    HL("first_r1=%08x  first_r4=%08x",
+                       hiv_v_hook_first_r1, hiv_v_hook_first_r4);
+                    HL("latest_r1=%08x  latest_r4=%08x",
+                       hiv_v_hook_r1, hiv_v_hook_r4);
+                    HL("r1_min=%08x  r1_max=%08x",
+                       hiv_v_hook_r1_min, hiv_v_hook_r1_max);
+                    HL("r4_min=%08x  r4_max=%08x",
+                       hiv_v_hook_r4_min, hiv_v_hook_r4_max);
+                    HL("-- v27 override state --");
+                    HL("override_enable=%d  alloc_tried=%d  alloc_addr=%08x  size=%08x",
+                       HIV_OVERRIDE_ENABLE, hiv_alloc_tried,
+                       hiv_alloc_addr, HIV_OVERRIDE_SIZE);
+                    HL("override_count=%d", hiv_override_count);
+                    HL("-- readback @ override buffer (zero = HIV didn't write; nonzero = success) --");
+                    HL("  [off     0]=%08x  [off   400]=%08x", hiv_readback[0], hiv_readback[1]);
+                    HL("  [off  1000]=%08x  [off  4000]=%08x", hiv_readback[2], hiv_readback[3]);
+                    HL("  [off 10000]=%08x  [off 40000]=%08x", hiv_readback[4], hiv_readback[5]);
+                    HL("  [off100000]=%08x  [off 3FFFFE]=%08x", hiv_readback[6], hiv_readback[7]);
+                    HL("-- struct @ first_r4 (param_1[0..15]) --");
+                    int i;
+                    for (i = 0; i < 16; i += 4) {
+                        HL("  [%x]=%08x [%x]=%08x [%x]=%08x [%x]=%08x",
+                           i,   hiv_v_hook_struct[i],
+                           i+1, hiv_v_hook_struct[i+1],
+                           i+2, hiv_v_hook_struct[i+2],
+                           i+3, hiv_v_hook_struct[i+3]);
+                    }
+                    HL("-- v29: peek 4 struct buffers (non-zero = live HIV pixel data) --");
+                    #define DUMP_BUF(label, idx, arr) do { \
+                        HL("  [%s] struct[%x]=%08x", label, idx, hiv_v_hook_struct[idx]); \
+                        for (i = 0; i < 16; i += 4) { \
+                            HL("    [%x]=%08x [%x]=%08x [%x]=%08x [%x]=%08x", \
+                               i,   arr[i],   i+1, arr[i+1], \
+                               i+2, arr[i+2], i+3, arr[i+3]); \
+                        } \
+                    } while(0)
+                    DUMP_BUF("c-horizontal", 0xc, hiv_buf_c_peek);
+                    DUMP_BUF("d-vertical",   0xd, hiv_buf_d_peek);
+                    DUMP_BUF("e-unknown",    0xe, hiv_buf_e_peek);
+                    DUMP_BUF("f-EDMAC_chB",  0xf, hiv_buf_f_peek);
+                    #undef DUMP_BUF
+                    HL("-- v30: HIV MMIO @ hook time (FIRST hit) --");
+                    HL("  [180 ENB]=%08x [184 V_SIZE]=%08x [188 H_SIZE]=%08x",
+                       hiv_reg_180_first, hiv_reg_184_first, hiv_reg_188_first);
+                    HL("  [194]    =%08x [198]       =%08x [1A0]      =%08x [240 CMT]=%08x",
+                       hiv_reg_194_first, hiv_reg_198_first, hiv_reg_1A0_first, hiv_reg_240_first);
+                    HL("-- v30: HIV MMIO @ LAST hit (hit %d) --", hiv_v_hook_hits);
+                    HL("  [180 ENB]=%08x [184 V_SIZE]=%08x [188 H_SIZE]=%08x",
+                       hiv_reg_180_last, hiv_reg_184_last, hiv_reg_188_last);
+                    HL("  [194]    =%08x [198]       =%08x [1A0]      =%08x [240 CMT]=%08x",
+                       hiv_reg_194_last, hiv_reg_198_last, hiv_reg_1A0_last, hiv_reg_240_last);
+                    HL("-- v30: strided peek struct[c] (confirms 3584×2B row stride) --");
+                    HL("  [row0  w0]=%08x  [row1  w0]=%08x  [row4  w0]=%08x",
+                       hiv_c_stride[0], hiv_c_stride[1], hiv_c_stride[2]);
+                    HL("  [row32 w0]=%08x  [row128 w0]=%08x",
+                       hiv_c_stride[3], hiv_c_stride[4]);
+                    HL("-- v34: HIV V_SIZE + EDMAC#24 Size override state --");
+                    HL("  vsize_override_enable=%d  target=0x%04x  fired=%d",
+                       HIV_VSIZE_OVERRIDE_ENABLE, HIV_VSIZE_OVERRIDE_VAL, hiv_vsize_override_count);
+                    HL("  hook moved 0xFF49488C -> 0xFF494898 (POST-EDMAC setup call)");
+                    HL("  callback writes BOTH: HIV[184]=0x%04x AND EDMAC#24[26810]=0x%04x0008",
+                       HIV_VSIZE_OVERRIDE_VAL, HIV_VSIZE_OVERRIDE_VAL);
+                    HL("  (if polling shows both = target, override dominated Canon writes)");
+                    HL("-- v31: HIV MMIO from POLLING context (stable LVx5 state) --");
+                    HL("  [180 ENB]=%08x [184 V_SIZE]=%08x [188 H_SIZE]=%08x [18C]=%08x",
+                       hiv_reg_180_poll, hiv_reg_184_poll, hiv_reg_188_poll, hiv_reg_18C_poll);
+                    HL("  [194]    =%08x [198]       =%08x [1A0]      =%08x [240 CMT]=%08x",
+                       hiv_reg_194_poll, hiv_reg_198_poll, hiv_reg_1A0_poll, hiv_reg_240_poll);
+                    HL("  EDMAC9 [04910]=%08x  [04908]=%08x", edmac_4910_poll, edmac_4908_poll);
+                    HL("  EDMAC24[26810]=%08x  [26808]=%08x  <- v34 ground truth", edmac_26810_poll, edmac_26808_poll);
+                    HL("  (cam_dump v33 LVx5+1x3: 26810=0x05630008 for V=0x563;  target 0x%04x0008)", HIV_VSIZE_OVERRIDE_VAL);
+                    HL("-- ring buffer (first %d hits, r1/r4 per frame) --", HIV_RING_N);
+                    for (i = 0; i < HIV_RING_N; i++) {
+                        HL("  hit[%02d]: r1=%08x  r4=%08x",
+                           i, hiv_v_hook_ring_r1[i], hiv_v_hook_ring_r4[i]);
+                    }
+                    HL("=== END ===");
+                    FIO_CloseFile(f);
+                    NotifyBox(4000, "HIV log: %s", path);
+                } else {
+                    NotifyBox(4000, "HIV log: FIO_CreateFile FAIL");
+                }
+                hiv_log_written = 1;
+            }
+        }
+    }
+
     if (CROP_PRESET_MENU == CROP_PRESET_OFF && bitdepth && !gui_menu_shown())
     {
         bitdepth = 0;
@@ -3221,6 +3647,13 @@ if (CROP_PRESET_MENU == CROP_PRESET_1x3 || CROP_PRESET_MENU == CROP_PRESET_anamo
     {
         EngDrvOutLV(0xC0F06014, 0x103a);
     }
+
+    /* v19-exp2 ROLLED BACK 2026-04-19 06:55:
+     * force-call LVx1_SetPreproPath @0xFF491470 → BLACKOUT CRASH na entry
+     * do 1x3 (confirmed 2× by user). ResLock konflikt — Canon už drží
+     * Prepro/Ltkids resources během LV, naše call = NG path → unlock
+     * aktivního streamu → kompletní stream break → reset bateriou.
+     * Next: option B (Bilal patch_hook_function on HIV_Vertical_Address). */
 
     /* v16p: 383DC scaler + HIV H1st INPUT V register (0xC0F08038).
      *
@@ -3649,6 +4082,19 @@ static unsigned int crop_rec_init()
         MEM_DISPLAY_WINDOW_FUNC = 0xE92D4010;  /* PUSH {R4,LR} */
         /* EngDrvOut: single-register writer, STR r1,[r0] */
         ENG_DRV_OUT = 0xFF290C80;
+        /* HIV V-addr diagnostic hook: ldr r1, [r4, #0x34] in FUN_00494248 (LVx5_StartPreproPath).
+         * r1 = param_1[0xd] = HIV vertical DMA buffer ptr; Canon UNCONDITIONALLY calls
+         * func_0x010125f8(0x18, r1, cfg, 0x40000000) at 0xFF494894 (EDMAC#24 setup).
+         * v22 pivot: LVx5 hook (0xFF494888) instead of LVx1_Ta10 (0xFF493378). Bilal EOSM
+         * analog = 0xFF500D04 (Change_HIV_V_Address). Same instruction pattern, same bytes. */
+        /* v34: hook moved to AFTER `bl 0x010125f8` (EDMAC#24 setup) returns.
+         * v33 cam_dump showed 26810=0x05630008 (EDMAC#24 Size B) despite HIV[184]=0x5B3.
+         * Canon setup fn reads size from config struct, not HIV MMIO → EDMAC is set to
+         * 0x563 always. v34 post-hook overwrites EDMAC#24 Size AFTER setup fn returns.
+         * Hook addr: 0xFF494898 (after bl return). Orig instr: mov r1, #0x2 (arg setup
+         * for next call at 0xFF4948A0). LE bytes: 02 10 a0 e3 → u32 0xE3A01002. */
+        HIV_V_ADDR_HOOK     = 0xFF494898;
+        MEM_HIV_V_ADDR_HOOK = 0xE3A01002;  /* mov r1, #0x2 (LE bytes: 02 10 A0 E3) */
         
         is_5D3 = 1;
         crop_presets                = crop_presets_5d3;
