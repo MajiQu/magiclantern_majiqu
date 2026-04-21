@@ -181,11 +181,11 @@ static CONFIG_INT("raw.preview", preview_mode, 2);
 #define PREVIEW_ML     (preview_mode == 2)
 #define PREVIEW_HACKED (preview_mode == 3)
 
-/* RealLiveView: show Canon's native LV unmodified (no framed preview overwriting it).
- * Gives correct, real-time preview of the actual recording area.
- * Use together with Kill Global Draw for smooth, overlay-free WYSIWYG preview. */
-static CONFIG_INT("raw.real_lv_mode", real_lv_mode, 0);
-
+/* v42: weak function — crop_rec exports this; when 1x3 portrait preset is
+ * active + LV, mlv_lite must yield its CBR_DISPLAY_FILTER so crop_rec's YUV
+ * V-stretch handler can win the module_display_filter_enabled() race.
+ * Function form (not variable) so check is always-fresh, no polling lag. */
+extern int __attribute__((weak)) crop_rec_1x3_active(void);
 
 static CONFIG_INT("raw.framed-preview-engine", framed_preview_engine, FRAMED_PREVIEW_PARAM__ENGINE__LEGACY);
 static CONFIG_INT("raw.framed-preview-idle-style", framed_preview_idle_style, FRAMED_PREVIEW_PARAM__STYLE__COLORED);
@@ -2051,459 +2051,9 @@ void show_recording_status()
     }
 }
 
-/* =====================================================================
- * COMPREHENSIVE REGISTER DUMPER
- *
- * Pipeline:
- *   portrait_display_task  →  pt_tq  →  VSYNC captures  →  pt_dq  →  polling_cbr writes file
- *
- * Dump reasons (single char in filename and header):
- *   R = RATE button (manual)
- *   T = preset transition (0↔1)
- *   G = GD ON→OFF
- *   g = GD OFF→ON
- *   S = 8864 sweep step (sweep_val = value written)
- *   P = periodic (every 60s while in 1x3)
- *
- * Register layout (64 entries, r[]):
- *   [0-1]   lv_dispsize, video_mode_fps
- *   [2-11]  sensor/timing: 06800 06804 06808 0680C 1A00C 04210 04214 06014 0713C 04000
- *   [12-17] ch0 config:    38000 38004 38008 3800C 38024 38064(enable)
- *   [18-23] ch0 H/V:       38070 38078 3807C 38080 38094 380A0
- *   [24-27] ch0 scaler:    383D4 383DC 383E0 383E4
- *   [28-31] ch0 extended:  38934 38960 389A4 389B4
- *   [32-37] display comp:  B000 B004 B054 B058 B064 B070
- *   [38-43] ch1 config:    38800 38804 38808 3880C 38824 38864(enable/CRITICAL)
- *   [44-49] ch1 H/V:       38870 38878 3887C 38880 38894 388A0
- *   [50-53] ch1 scaler:    388D4 388DC 38BD4(tent.) 38BDC(tent.)
- *   [54-57] ch1 extended:  39134(tent.) 39160(tent.) 391A4(tent.) 391B4(tent.)
- *   [58-59] code:          EngDrvOut_instr engio_write_instr
- *   [60-63] buffers/rb:    BufBase PortBuf 38064_rb 38864_rb
- * ===================================================================== */
-#define PT_NREGS   118   /* +Bilal 5D3 YUV-HD path: EDMAC#10:04A00(95)04A10(96) EDMAC#21:26500(97)26508(98)26510(99) EDMAC#28:26C00(100)26C08(101)26C10(102) +Canon display struct: P+0(103) P+8(104) P+12(105) P+16(106) +YUV_LV_S_V:11ACC(107) +EDMAC_B: e9(108)e10(109)e21(110)e28(111) +HIV_ext:08194(112)08198(113)0819C(114)081A0(115) +YUV_LV_ext:04218(116)0421C(117) */
-#define PT_DQSIZE    8
-#define PT_TQSIZE    8
-
-struct pt_dump_entry {
-    uint32_t r[PT_NREGS];
-    uint32_t sweep_val;
-    char     reason;
-    uint8_t  gd;
-    uint8_t  preset;
-    uint8_t  pad;
-};
-
-struct pt_trig_entry {
-    char     reason;
-    uint32_t sweep_val;
-};
-
-static struct pt_dump_entry  pt_dq[PT_DQSIZE];
-static volatile int          pt_dq_w   = 0;
-static volatile int          pt_dq_r   = 0;
-static volatile int          pt_dump_seq = 0;
-static uint32_t              pt_session_id = 0;    /* seconds-clock at task start, avoids overwrite on restart */
-static volatile int          pt_write_allowed = 0; /* 1 only while solidly in 1x3 LV mode; guards polling_cbr */
-static volatile int          pt_running       = 0; /* cleared by deinit to stop portrait task */
-static volatile uint32_t     pt_last_fp_buf   = 0; /* last FP-processed portrait buffer addr; written by vsync */
-static volatile int          pt_gd_off        = 0; /* 1 when GD=OFF in portrait */
-static uint32_t              pt_p4_prev       = 0; /* previous P+4 for Canon buffer-change detection */
-static int                   pt_p4_dumps      = 0; /* C-dump counter; max 2 per portrait session */
-
-/* SW prescale buffer: full-scene portrait preview for GD=OFF display.
- * 519(HIV_H) × 1274(hd_h) × 2(UYVY) = 1.26 MB in BSS.
- * CPU fills via UNCACHEABLE alias; EDMAC#9 reads from plain physical address. */
-static uint8_t               pt_prescale_buf[519 * 1274 * 2];
-static volatile int          pt_prescale_ready = 0;
-
-static struct pt_trig_entry  pt_tq[PT_TQSIZE];
-static volatile int          pt_tq_w   = 0;
-static volatile int          pt_tq_r   = 0;
-
-static volatile int          pt_sweep_req  = 0;
-static volatile int          pt_rate_time  = 0;  /* ms timestamp of last RATE press */
-static volatile uint32_t     pt_08184_gdoff = 0x0437;  /* HIV_V_SIZE GD=OFF portrait (sweep target, 0x0437=1079=04210 h) */
-static volatile uint32_t     pt_08184_gdon  = 0x0525;  /* HIV_V_SIZE GD=ON  FHD (fixed, was working) */
-
-static inline void pt_tq_push(char reason, uint32_t sweep_val)
-{
-    int next = (pt_tq_w + 1) % PT_TQSIZE;
-    if (next == pt_tq_r) return;  /* queue full, drop */
-    pt_tq[pt_tq_w].reason    = reason;
-    pt_tq[pt_tq_w].sweep_val = sweep_val;
-    pt_tq_w = next;
-}
-
-/* 5D3.123: access Canon's displayed YUV422 buffer pointer (from platform/5D3.123/consts.h).
- * Double-pointer, simplified for non-HDMI (hdmi_code < 5). */
-#define PORTRAIT_DISP_BUF_ADDR (*(uint32_t*)(*(uint32_t*)(0x24758) + 4))
-
-/* Portrait display override task for 5.7K anamorphic (1x3) mode.
- *
- * Root cause: zebra_should_run()=0 in GD OFF → display_filter_enabled()=0 →
- *   display_filter_step() returns early → FP engine not called → display_filter_buffer
- *   freed → ch1 shows last frozen FP frame → then reverts to bayer.
- *
- * Strategy:
- *   1. While GD is ON: FP engine runs normally via zebra loop, processes portrait frames
- *      into display_filter_buffer; save the last valid frame address.
- *   2. On GD OFF transition: redirect PORTRAIT_DISP_BUF_ADDR to our saved portrait buffer
- *      to prevent revert to bayer. Write ch1 portrait geometry registers.
- *
- * NOTE: raw_preview_fast_ex2 must NOT be called directly from this task — calling it
- *   outside the display filter CBR context causes race conditions and crashes on startup.
- *
- * Auto-dump triggers: preset transition, GD transition, periodic (60s), sweep test.
- * Sweep triggered by double RATE press within 2s while in 1x3 mode. */
-
-/* SW prescale: decimate HD buffer 1904px → 476px (4:1), center in 519px HIV window.
- * Reads every 4th UYVY pixel from source row (step=8 source bytes = 4 pixels).
- * Output row: 21 black px | 476 decimated px | 22 black px = 519 px = 1038 bytes.
- * Writes via UNCACHEABLE alias so DMA (EDMAC#9) sees CPU writes without cache flush. */
-static void portrait_fill_prescale(void)
-{
-    uint32_t hd_addr = shamem_read(0xC0F04A08);
-    if (!hd_addr) return;
-    const uint8_t *src_base  = (const uint8_t *)hd_addr;
-    uint8_t       *dst_base  = (uint8_t *)UNCACHEABLE(pt_prescale_buf);
-    const uint32_t hd_h      = 1274;
-    const uint32_t in_pitch  = 3808;   /* 1904 px × 2 bytes/px */
-    const uint32_t out_w     = 519;    /* HIV_H */
-    const uint32_t out_pitch = out_w * 2;
-    const uint32_t dec_w     = 476;    /* 1904/4, even */
-    const uint32_t pad_l     = (out_w - dec_w) / 2;   /* 21 px */
-    const uint32_t pad_r     = out_w - dec_w - pad_l;  /* 22 px */
-
-    for (uint32_t y = 0; y < hd_h; y++) {
-        const uint8_t *s = src_base + y * in_pitch;
-        uint8_t       *d = dst_base + y * out_pitch;
-        /* Left black padding */
-        for (uint32_t i = 0; i < pad_l; i++) { *d++ = 0x80; *d++ = 0x10; }
-        /* Decimated UYVY: step=16 source bytes = 8 source pixels → 1 output UYVY pair (2 px).
-         * U and V must come from the same chroma site; take pair 0, Y from px 0 and px 4. */
-        for (uint32_t sx = 0; sx < in_pitch; sx += 16) {
-            *d++ = s[sx    ];   /* U  from pair 0 */
-            *d++ = s[sx + 1];   /* Y0 from pixel 0 */
-            *d++ = s[sx + 2];   /* V  from pair 0 (same chroma site as U) */
-            *d++ = s[sx + 9];   /* Y1 from pixel 4 (better luma spread) */
-        }
-        /* Right black padding */
-        for (uint32_t i = 0; i < pad_r; i++) { *d++ = 0x80; *d++ = 0x10; }
-    }
-    pt_prescale_ready = 1;
-}
-
-static void portrait_display_task(void* unused)
-{
-    pt_session_id = (uint32_t)(get_seconds_clock() & 0xFFFF);
-    static int prev_gd     = -1;
-    static int prev_preset = -1;
-    static int periodic_ctr = 0;
-
-    /* 08184 sweep: binary-search HIV_V_SIZE to find correct portrait vertical scaling
-     * Range: 0x03B7(951)=384 LCD lines ... 0x0949(2377)=480 LCD lines full squeeze */
-    static int sweep_step = -1;
-    static int sweep_wait = 0;
-    static const uint32_t sweep_vals[] = {
-        0x000003B7, 0x00000437, 0x000004A5, 0x00000525,
-        0x000005A0, 0x00000640, 0x00000700, 0x00000949
-    };
-    #define N_SWEEP_VALS 8
-
-    while (pt_running)
-    {
-        int cur_preset = crop_preset_index;
-        int cur_gd     = get_global_draw();
-
-        /* --- Auto-trigger: preset transition (captures "nice startup" state) --- */
-        if (lv && prev_preset != -1 && prev_preset != cur_preset)
-        {
-            pt_tq_push('T', (uint32_t)cur_preset);
-        }
-
-        /* --- Auto-trigger: GD transition --- */
-        if (lv && prev_gd != -1 && cur_gd != prev_gd)
-        {
-            pt_tq_push(cur_gd ? 'g' : 'G', 0);
-        }
-
-        prev_preset = cur_preset;
-        prev_gd     = cur_gd;
-
-        if (is_movie_mode() && lv && cur_preset == 1)
-        {
-            pt_write_allowed = 1;
-            pt_gd_off = !cur_gd;
-
-            /* --- Periodic dump every 60s while in 1x3 mode --- */
-            if (++periodic_ctr >= 6000)
-            {
-                periodic_ctr = 0;
-                pt_tq_push('P', 0);
-            }
-
-            /* --- 08184 sweep state machine ---
-             * Entry: pt_sweep_req=1 (set by double RATE press in key handler)
-             * Each step: set pt_08184_gdoff → vsync GD=OFF branch applies it → wait 500ms → dump → next */
-            if (pt_sweep_req && sweep_step < 0)
-            {
-                pt_sweep_req = 0;
-                sweep_step   = 0;
-                sweep_wait   = 50;
-                pt_08184_gdoff = sweep_vals[0];
-                pt_tq_push('S', sweep_vals[0]);  /* dump immediately before wait */
-            }
-            if (sweep_step >= 0 && sweep_step < N_SWEEP_VALS)
-            {
-                if (sweep_wait > 0)
-                {
-                    sweep_wait--;
-                }
-                else
-                {
-                    /* Settled — dump then advance to next value */
-                    pt_tq_push('S', sweep_vals[sweep_step]);
-                    sweep_step++;
-                    if (sweep_step < N_SWEEP_VALS)
-                    {
-                        pt_08184_gdoff = sweep_vals[sweep_step];
-                        sweep_wait = 50;
-                    }
-                    else
-                    {
-                        /* Sweep done — restore portrait default */
-                        pt_08184_gdoff = 0x00000437;
-                        sweep_step = -1;
-                    }
-                }
-            }
-
-            /* Display pipeline register writes moved to hack_liveview_vsync()
-             * for VSYNC-aligned updates (vertical blanking) to avoid tearing. */
-
-            /* --- Buffer management (GD ON/OFF) --- */
-            if (cur_gd)
-            {
-                /* GD ON: FP engine is running — save current display buffer addr for debug. */
-                uint32_t cur = PORTRAIT_DISP_BUF_ADDR;
-                if (cur) pt_last_fp_buf = cur;
-            }
-            else
-            {
-                /* GD OFF: Canon manages P+4 with its own portrait buffer.
-                 * Track changes for diagnostics — log 'C' dump when Canon switches buffers. */
-                static int p4_cooldown = 0;
-                uint32_t actual_p4 = PORTRAIT_DISP_BUF_ADDR;
-                if (pt_p4_prev && actual_p4 != pt_p4_prev && p4_cooldown == 0 && pt_p4_dumps < 2)
-                {
-                    pt_tq_push('C', actual_p4);
-                    p4_cooldown = 100;
-                    pt_p4_dumps++;
-                }
-                pt_p4_prev = actual_p4;
-                if (p4_cooldown > 0) p4_cooldown--;
-                /* Fill SW prescale buffer: full-scene 1904→476px downscale for EDMAC#9 */
-                portrait_fill_prescale();
-            }
-        }
-        else
-        {
-            /* Register restore handled by hack_liveview_vsync() when pt_vsync_portrait_active clears */
-
-            pt_last_fp_buf = 0;
-            pt_gd_off      = 0;
-            pt_p4_prev     = 0;
-            pt_p4_dumps    = 0;
-            /* Not in 1x3 LV — disable auto-writes; manual 'R' dumps still flow through
-             * (polling_cbr gates non-R entries when pt_write_allowed=0) */
-            pt_write_allowed = 0;
-            periodic_ctr = 0;
-        }
-        msleep(10);
-    }
-    #undef N_SWEEP_VALS
-}
-
 static REQUIRES(ShootTask) EXCLUDES(settings_sem)
 unsigned int raw_rec_polling_cbr(unsigned int unused)
 {
-    /* Write all pending capture entries to individual log files.
-     * If LV is off (camera shutting down), drain queue silently — never write during shutdown. */
-    while (pt_dq_r != pt_dq_w)
-    {
-        pt_dump_seq++;
-        struct pt_dump_entry *d = &pt_dq[pt_dq_r];
-
-        if (!pt_write_allowed && !(lv && d->reason == 'R'))
-        {
-            /* Not in active 1x3 LV state — drain silently, never risk FIO during shutdown.
-             * Exception: manual RATE dump ('R') is always written when LV is live. */
-            pt_dq_r = (pt_dq_r + 1) % PT_DQSIZE;
-            continue;
-        }
-        uint32_t *r = d->r;
-
-        char path[64];
-        char _rsc[2] = {d->reason, '\0'};
-        snprintf(path, sizeof(path), "B:/ML/LOGS/pt%04X_%03d_%s.log", pt_session_id, pt_dump_seq, _rsc);
-        FILE *f = FIO_CreateFile(path);
-        if (!f)
-        {
-            snprintf(path, sizeof(path), "A:/ML/LOGS/pt%04X_%03d_%s.log", pt_session_id, pt_dump_seq, _rsc);
-            f = FIO_CreateFile(path);
-        }
-
-        if (f)
-        {
-            /* Write in small lines (128B each) to avoid large stack buffers */
-            char ln[192];
-            #define WL(fmt, ...) do { \
-                snprintf(ln, sizeof(ln), fmt "\n", ##__VA_ARGS__); \
-                FIO_WriteFile(f, ln, strlen(ln)); \
-            } while(0)
-
-            char _rs[2] = {d->reason, '\0'};
-            WL("=== DUMP %03d R=%s GD=%d PRESET=%d SWEEP=%08x ===",
-               pt_dump_seq, _rs, (int)d->gd, (int)d->preset, d->sweep_val);
-            WL("SENSOR:  d=%d f=%d 06800=%08x 06804=%08x 06808=%08x 0680C=%08x",
-               (int)r[0], (int)r[1], r[2], r[3], r[4], r[5]);
-            WL("SENSOR2: 1A00C=%08x 04210=%08x 04214=%08x 06014=%08x 0713C=%08x 04000=%08x",
-               r[6], r[7], r[8], r[9], r[10], r[11]);
-            WL("CH0_CFG: 38000=%08x 38004=%08x 38008=%08x 3800C=%08x 38024=%08x 38064=%08x",
-               r[12], r[13], r[14], r[15], r[16], r[17]);
-            WL("CH0_HV:  38070=%08x 38078=%08x 3807C=%08x 38080=%08x 38094=%08x 380A0=%08x",
-               r[18], r[19], r[20], r[21], r[22], r[23]);
-            WL("CH0_SC:  383D4=%08x 383DC=%08x 383E0=%08x 383E4=%08x",
-               r[24], r[25], r[26], r[27]);
-            WL("CH0_EX:  38934=%08x 38960=%08x 389A4=%08x 389B4=%08x",
-               r[28], r[29], r[30], r[31]);
-            WL("DISP:    B000=%08x B004=%08x B054=%08x B058=%08x B064=%08x B070=%08x",
-               r[32], r[33], r[34], r[35], r[36], r[37]);
-            WL("CH1_CFG: 38800=%08x 38804=%08x 38808=%08x 3880C=%08x 38824=%08x 38864=%08x",
-               r[38], r[39], r[40], r[41], r[42], r[43]);
-            WL("CH1_HV:  38870=%08x 38878=%08x 3887C=%08x 38880=%08x 38894=%08x 388A0=%08x",
-               r[44], r[45], r[46], r[47], r[48], r[49]);
-            WL("CH1_SC:  388D4=%08x 388DC=%08x 38BD4=%08x 38BDC=%08x",
-               r[50], r[51], r[52], r[53]);
-            WL("CH1_EX:  39134=%08x 39160=%08x 391A4=%08x 391B4=%08x",
-               r[54], r[55], r[56], r[57]);
-            WL("META:    EngOut=%08x EngWr=%08x BufBase=%08x PortBuf=%08x 64_rb=%08x 864_rb=%08x",
-               r[58], r[59], r[60], r[61], r[62], r[63]);
-            WL("VRAM:    w=%d h=%d pitch=%d (ffmpeg: -f rawvideo -pix_fmt uyvy422 -s %dx%d)",
-               vram_lv.width, vram_lv.height, vram_lv.pitch,
-               vram_lv.pitch / 2, vram_lv.height);
-            WL("PBUF:    P+0=%08x P+4=%08x P+8=%08x P+12=%08x P+16=%08x",
-               r[103], r[61], r[104], r[105], r[106]);
-            WL("SOFT:    res_x=%d res_y=%d max_x=%d max_y=%d skip_x=%d skip_y=%d raw_aw=%d raw_ah=%d",
-               (int)r[64], (int)r[65], (int)r[66], (int)r[67],
-               (int)r[68], (int)r[69], (int)r[70], (int)r[71]);
-            WL("YUV_S:   11BCC=%08x 11B8C=%08x 11BC8=%08x 11ACC=%08x",
-               r[72], r[73], r[74], r[107]);
-            WL("DISP_EX: B074=%08x B0DC=%08x 11B9C=%08x",
-               r[75], r[76], r[77]);
-            WL("EDMAC:   08184=%08x 08000=%08x 04908=%08x B074_rb=%08x",
-               r[78], r[79], r[80], r[81]);
-            WL("EDMAC9+: 04910=%08x 04900=%08x HIVenb=%08x HIV_H=%08x",
-               r[82], r[83], r[87], r[84]);
-            WL("HIV_POS: V_ofst=%08x H_ofst=%08x",
-               r[85], r[86]);
-            WL("EDMAC24: 26808=%08x 26810=%08x 04208=%08x 04A08=%08x YUV_LV=%08x",
-               r[88], r[89], r[90], r[91], r[92]);
-            WL("BARS:    3B038=%08x 3B088=%08x",
-               r[93], r[94]);
-            WL("EDMAC10: st=%08x sz=%08x addr=%08x",
-               r[95], r[96], r[91]);
-            WL("EDMAC21: st=%08x addr=%08x sz=%08x",
-               r[97], r[98], r[99]);
-            WL("EDMAC28: st=%08x addr=%08x sz=%08x",
-               r[100], r[101], r[102]);
-            WL("EDMAC_B: e9=%08x e10=%08x e21=%08x e28=%08x",
-               r[108], r[109], r[110], r[111]);
-            WL("HIV_EXT: 194=%08x 198=%08x 19C=%08x 1A0=%08x",
-               r[112], r[113], r[114], r[115]);
-            WL("YUV_EXT: 04218=%08x 0421C=%08x",
-               r[116], r[117]);
-            WL("LVSRC:   addr=%08x w_bytes=%04x h=%04x (ffmpeg: -pix_fmt uyvy422 -s %dx%d)",
-               r[90], r[92] & 0xFFFF, r[92] >> 16,
-               (r[92] & 0xFFFF) / 2, r[92] >> 16);
-            WL("HD:      addr=%08x w=%d h=%d pitch=%d",
-               r[91], (int)vram_hd.width, (int)vram_hd.height, (int)vram_hd.pitch);
-            WL("=== END %03d ===", pt_dump_seq);
-
-            #undef WL
-            FIO_CloseFile(f);
-
-            /* Save raw YUV display buffer for visual analysis.
-             * Convert on PC: ffmpeg -f rawvideo -pix_fmt uyvy422 -s WxH -i file.yuv out.png
-             * (W and H from VRAM: line in the .log file) */
-            uint32_t disp_addr = r[61];  /* PortBuf captured at VSYNC */
-            uint32_t yuv_size  = (uint32_t)vram_lv.height * (uint32_t)vram_lv.pitch;
-            if (disp_addr && yuv_size)
-            {
-                char yuv_path[64];
-                snprintf(yuv_path, sizeof(yuv_path), "B:/ML/LOGS/pt%04X_%03d_%s.yuv",
-                         pt_session_id, pt_dump_seq, _rsc);
-                FILE *fy = FIO_CreateFile(yuv_path);
-                if (fy)
-                {
-                    FIO_WriteFile(fy, (void*)disp_addr, yuv_size);
-                    FIO_CloseFile(fy);
-                }
-            }
-
-            /* Dump LV YUV source buffer (what HIV reads via EDMAC#9 / 04908).
-             * Dimensions from 04210: high=lines, low=bytes/line → W=low/2 pixels, H=lines.
-             * Portrait: ~150x1079, FHD: ~888x394. */
-            {
-                uint32_t lv_src_addr = r[90];   /* 04208 = EDMAC_WRITE_LV_ADDR */
-                uint32_t lv_yuv_w_bytes = r[92] & 0xFFFF;   /* 04210 low word */
-                uint32_t lv_yuv_h       = r[92] >> 16;      /* 04210 high word */
-                uint32_t lv_src_size    = lv_yuv_h * lv_yuv_w_bytes;
-                if (lv_src_addr && lv_src_size && lv_src_size < 4*1024*1024)
-                {
-                    char lv_path[64];
-                    snprintf(lv_path, sizeof(lv_path), "B:/ML/LOGS/pt%04X_%03d_%s_lvsrc.yuv",
-                             pt_session_id, pt_dump_seq, _rsc);
-                    FILE *fl = FIO_CreateFile(lv_path);
-                    if (fl)
-                    {
-                        FIO_WriteFile(fl, (void*)lv_src_addr, lv_src_size);
-                        FIO_CloseFile(fl);
-                    }
-                }
-            }
-
-            /* Dump HD YUV buffer (EDMAC_WRITE_HD_ADDR = 04A08).
-             * Use vram_hd dimensions as ML tracks them. */
-            {
-                uint32_t hd_addr = r[91];  /* 04A08 */
-                uint32_t hd_size = (uint32_t)vram_hd.height * (uint32_t)vram_hd.pitch;
-                if (hd_addr && hd_size && hd_size < 8*1024*1024)
-                {
-                    char hd_path[64];
-                    snprintf(hd_path, sizeof(hd_path), "B:/ML/LOGS/pt%04X_%03d_%s_hd.yuv",
-                             pt_session_id, pt_dump_seq, _rsc);
-                    FILE *fh = FIO_CreateFile(hd_path);
-                    if (fh)
-                    {
-                        FIO_WriteFile(fh, (void*)hd_addr, hd_size);
-                        FIO_CloseFile(fh);
-                    }
-                }
-            }
-
-            NotifyBox(2000, "Dump #%d(%s)\n38064=%08x 38864=%08x\n06804=%08x",
-                pt_dump_seq, _rs, r[17], r[43], r[3]);
-        }
-        else
-        {
-            NotifyBox(3000, "Dump #%d FAIL!\n%s", pt_dump_seq, path);
-        }
-
-        /* Advance consumer index after file write is complete */
-        pt_dq_r = (pt_dq_r + 1) % PT_DQSIZE;
-    }
-
     if (!compress_mq) return 0;
 
     raw_lv_request_update();
@@ -2574,340 +2124,20 @@ unsigned int raw_rec_polling_cbr(unsigned int unused)
 }
 
 static void unhack_liveview_vsync(int unused);
-/* Set to 1 while portrait registers are applied; cleared when leaving 1x3 mode */
-static volatile int pt_vsync_portrait_active = 0;
-
 static REQUIRES(LiveViewTask)
 void FAST hack_liveview_vsync()
 {
 
-/* Portrait display pipeline — VSYNC-aligned writes for tear-free display.
- * Writes here happen during vertical blanking (display not reading), not mid-frame.
- *
- * Two code paths depending on GD state:
- *   GD=ON  (pt_gd_off==0): FP engine generates FHD-format frame in P+4.
- *                           Keep display pipeline in FHD mode so P+4 is read correctly.
- *                           FP engine "Framing" preview shows 2.46:1 crop with stolek.
- *   GD=OFF (pt_gd_off==1): Canon portrait pipeline writes portrait data to display buffer.
- *                           Use portrait pipeline values + 00DB scaler for correct scale.
- */
-if (is_movie_mode() && lv && crop_preset_index == 1)
+/* Finding regs
+if (get_halfshutter_pressed())
+{ 
+         NotifyBox(5000, "shamem_read(0xc0f383d4) 0x%x", shamem_read(0xc0f383d4));
+ }
+else
 {
-    if (!pt_gd_off)
-    {
-        /* GD=ON: FP engine is active — force FHD display pipeline so FHD-format P+4 is
-         * read correctly. Canon's portrait-mode register writes would corrupt the FHD frame. */
-        EngDrvOutLV(0xC0F38070, 0x050701E6);
-        EngDrvOutLV(0xC0F38080, 0x05050002);
-        EngDrvOutLV(0xC0F38094, 0x05080000);
-        EngDrvOutLV(0xC0F38024, 0x05250207);
-        EngDrvOutLV(0xC0F383DC, 0x05250207);
-        EngDrvOutLV(0xC0F1A00C, 0x04F9076F);
-        EngDrvOutLV(0xC0F3B054, 0x04FF0777);
-        EngDrvOutLV(0xC0F3B070, 0x04FF07C7);
-        EngDrvOutLV(0xC0F3B074, 0x04F907C7);
-        EngDrvOutLV(0xC0F3B0DC, 0x04F907BF);
-        EngDrvOutLV(0xC0F08184, pt_08184_gdon);
-        EngDrvOutLV(0xC0F26810, (pt_08184_gdon << 16) | 0x0010);
-        /* Undo any prior GD=OFF redirect of EDMAC#9 back to Canon's LV source. */
-        EngDrvOutLV(0xC0F04908, shamem_read(0xC0F04208));
-        EngDrvOutLV(0xC0F04914, 0x00000000);
-        /* Restore EDMAC#9 size_b low word to Canon's narrow baseline. */
-        EngDrvOutLV(0xC0F04910, (shamem_read(0xC0F04910) & 0xFFFF0000) | 0x0200);
-        EngDrvOutLV(0xC0F38870, 0x00000000);  /* CH1 disabled (FHD mode) */
-        EngDrvOutLV(0xC0F38880, 0x00000000);
-        EngDrvOutLV(0xC0F38894, 0x00000000);
-        EngDrvOutLV(0xC0F388DC, 0x00000000);
-        EngDrvOutLV(0xC0F04210, 0x018A06F0);  /* FHD scaler — full 720x480 frame */
-        EngDrvOutLV(0xC0F04214, 0x000006F0);
-        /* P+4 is managed by FP engine — do not override */
-    }
-    else
-    {
-        /* GD=OFF: portrait CH0 pipeline, all registers derived from hd_h.
-         * All CH0 registers follow fixed offsets from 08184 (verified across FHD and portrait):
-         *   38070 high = 08184 - 30,  38080 high = 08184 - 32,  38094 high = 08184 - 29
-         *   38024/383DC high = 08184, 1A00C high = 08184 - 48
-         *   3B054/3B070 high = 08184 - 38,  3B074/3B0DC high = 08184 - 48
-         * Using hd_h (1274) fills the full portrait frame from valid HD data.
-         * Anamorphic aspect ratio (1:3) is not preserved (shows as ~2:3) — correct framing
-         * requires a 2377-line source; to be addressed once full-frame display is confirmed.
-         * RAW capture (EDMAC21/28, CMOS/ADTG) is unaffected. */
-        {
-            uint32_t hd_addr   = shamem_read(0xC0F04A08);    /* HD buffer addr (dynamic) */
-            uint32_t hd_h      = (uint32_t)vram_hd.height;   /* 1274 — valid HD lines */
-            uint32_t hd_pitch  = (uint32_t)vram_hd.pitch;    /* 3808 bytes */
-            uint32_t hiv_h     = 0x0207;                     /* Canon native HIV_H = 519px */
-            uint32_t hiv_bytes = hiv_h * 2;                  /* 1038 bytes/line (UYVY) */
-            uint32_t h_offset  = (hd_pitch / 2 > hiv_h)
-                                  ? ((hd_pitch / 2 - hiv_h) / 2 * 2) : 0;
-            uint32_t hd_skip   = hd_pitch - hiv_bytes;
-
-            EngDrvOutLV(0xC0F38070, ((hd_h - 30) << 16) | 0x01E6);
-            EngDrvOutLV(0xC0F38080, ((hd_h - 32) << 16) | 0x0002);
-            EngDrvOutLV(0xC0F38094, ((hd_h - 29) << 16) | 0x0000);
-            EngDrvOutLV(0xC0F38024, (hd_h        << 16) | 0x0207);
-            EngDrvOutLV(0xC0F383DC, (hd_h        << 16) | 0x0207);
-            EngDrvOutLV(0xC0F1A00C, ((hd_h - 48) << 16) | 0x076F);
-            EngDrvOutLV(0xC0F3B054, ((hd_h - 38) << 16) | 0x0777);
-            EngDrvOutLV(0xC0F3B070, ((hd_h - 38) << 16) | 0x07C7);
-            EngDrvOutLV(0xC0F3B074, ((hd_h - 48) << 16) | 0x07C7);
-            EngDrvOutLV(0xC0F3B0DC, ((hd_h - 48) << 16) | 0x07BF);
-
-            /* Point EDMAC#9 at prescale buffer (filled by portrait task, not here). */
-            EngDrvOutLV(0xC0F04908, (uint32_t)pt_prescale_buf);
-            EngDrvOutLV(0xC0F04910, (shamem_read(0xC0F04910) & 0xFFFF0000) | 0x0200);
-            EngDrvOutLV(0xC0F04914, 0x00000000);
-            EngDrvOutLV(0xC0F08184, hd_h);
-            EngDrvOutLV(0xC0F08190, 0x00000000);
-            EngDrvOutLV(0xC0F26810, (hd_h << 16) | 0x0010);
-            EngDrvOutLV(0xC0F04210, (hd_h << 16) | 0x06F0);  /* portrait YUV_LV: hd_h × landscape width */
-            EngDrvOutLV(0xC0F04214, 0x000006F0);
-
-            /* Bilal: YUV HD stretch registers — 11B9C same format as 1A00C (PV<<16|PH-1),
-             * 11B8C = horizontal stretch, formula: (0x0105<<16)|(hd_pitch/8+8).
-             * Both are 0 in Canon 5D3 baseline; writing may expand display H if HW supports it.
-             * 11B8C low = hd_pitch/8+8 = hd_w/4+8 (Bilal: Preview_H/4+~8 for other cameras). */
-            EngDrvOutLV(0xC0F11B9C, shamem_read(0xC0F1A00C));
-            EngDrvOutLV(0xC0F11B8C, (0x0105u << 16) | (hd_pitch / 8 + 8));
-        }
-        EngDrvOutLV(0xC0F38870, 0x00000000);  /* CH1 disabled */
-        EngDrvOutLV(0xC0F38880, 0x00000000);
-        EngDrvOutLV(0xC0F38894, 0x00000000);
-        EngDrvOutLV(0xC0F388DC, 0x00000000);
-    }
-    pt_vsync_portrait_active = 1;
+    NotifyBox(5000, "shamem_read(0xc0f383dc) 0x%x", shamem_read(0xc0f383dc));
 }
-else if (pt_vsync_portrait_active)
-{
-    /* Leaving 1x3 — restore Canon FHD values at vsync boundary */
-    EngDrvOutLV(0xC0F38070, 0x050701E6);
-    EngDrvOutLV(0xC0F38080, 0x05050002);
-    EngDrvOutLV(0xC0F38094, 0x05080000);
-    EngDrvOutLV(0xC0F38024, 0x05250207);
-    EngDrvOutLV(0xC0F383DC, 0x05250207);
-    EngDrvOutLV(0xC0F1A00C, 0x04F9076F);
-    EngDrvOutLV(0xC0F3B054, 0x04FF0777);
-    EngDrvOutLV(0xC0F3B070, 0x04FF07C7);
-    EngDrvOutLV(0xC0F3B074, 0x04F907C7);
-    EngDrvOutLV(0xC0F3B0DC, 0x04F907BF);
-    EngDrvOutLV(0xC0F08184, 0x00000525);
-    EngDrvOutLV(0xC0F08190, 0x00000000);  /* H_ofst = 0 */
-    EngDrvOutLV(0xC0F26810, 0x05250010);
-    EngDrvOutLV(0xC0F04908, shamem_read(0xC0F04208));
-    EngDrvOutLV(0xC0F04910, (shamem_read(0xC0F04910) & 0xFFFF0000) | 0x0200);
-    EngDrvOutLV(0xC0F04914, 0x00000000);  /* restore EDMAC#9 skip to 0 */
-    EngDrvOutLV(0xC0F04210, 0x018A06F0);
-    EngDrvOutLV(0xC0F04214, 0x000006F0);
-    EngDrvOutLV(0xC0F38870, 0x00000000);
-    EngDrvOutLV(0xC0F38878, 0x00000000);
-    EngDrvOutLV(0xC0F3887C, 0x00000000);
-    EngDrvOutLV(0xC0F38880, 0x00000000);
-    EngDrvOutLV(0xC0F38894, 0x00000000);
-    EngDrvOutLV(0xC0F388A0, 0x00000000);
-    EngDrvOutLV(0xC0F388D4, 0x00000000);
-    EngDrvOutLV(0xC0F388DC, 0x00000000);
-    EngDrvOutLV(0xC0F11B9C, 0x00000000);  /* restore Bilal stretch regs to Canon default (0) */
-    EngDrvOutLV(0xC0F11B8C, 0x00000000);
-    pt_vsync_portrait_active = 0;
-}
-
-/* Display pipeline register logger — process pending capture requests from pt_tq.
- * Runs at VSYNC (frame boundary) for stable register values. */
-while (pt_tq_r != pt_tq_w)
-{
-    int next_dq = (pt_dq_w + 1) % PT_DQSIZE;
-    if (next_dq == pt_dq_r) break;  /* output queue full — try next VSYNC */
-
-    struct pt_trig_entry *trig = &pt_tq[pt_tq_r];
-    pt_tq_r = (pt_tq_r + 1) % PT_TQSIZE;
-
-    struct pt_dump_entry *d = &pt_dq[pt_dq_w];
-    uint32_t *r = d->r;
-    d->reason    = trig->reason;
-    d->sweep_val = trig->sweep_val;
-    d->gd        = get_global_draw();
-    d->preset    = crop_preset_index;
-
-    /* Sensor / timing */
-    r[0]  = lv_dispsize;
-    r[1]  = video_mode_fps;
-    r[2]  = shamem_read(0xC0F06800);
-    r[3]  = shamem_read(0xC0F06804);   /* display pipeline timing — CRITICAL */
-    r[4]  = shamem_read(0xC0F06808);
-    r[5]  = shamem_read(0xC0F0680C);
-    r[6]  = shamem_read(0xC0F1A00C);
-    r[7]  = shamem_read(0xC0F04210);
-    r[8]  = shamem_read(0xC0F04214);
-    r[9]  = shamem_read(0xC0F06014);   /* FPS timer B */
-    r[10] = shamem_read(0xC0F0713C);   /* timing5 override target */
-    r[11] = shamem_read(0xC0F04000);
-
-    /* ch0 pipeline config */
-    r[12] = shamem_read(0xC0F38000);
-    r[13] = shamem_read(0xC0F38004);
-    r[14] = shamem_read(0xC0F38008);
-    r[15] = shamem_read(0xC0F3800C);
-    r[16] = shamem_read(0xC0F38024);
-    r[17] = shamem_read(0xC0F38064);   /* ch0 pipeline enable (= 0x21) */
-
-    /* ch0 H/V timing */
-    r[18] = shamem_read(0xC0F38070);
-    r[19] = shamem_read(0xC0F38078);
-    r[20] = shamem_read(0xC0F3807C);
-    r[21] = shamem_read(0xC0F38080);
-    r[22] = shamem_read(0xC0F38094);
-    r[23] = shamem_read(0xC0F380A0);
-
-    /* ch0 scaler / crop */
-    r[24] = shamem_read(0xC0F383D4);
-    r[25] = shamem_read(0xC0F383DC);
-    r[26] = shamem_read(0xC0F383E0);
-    r[27] = shamem_read(0xC0F383E4);
-
-    /* ch0 extended */
-    r[28] = shamem_read(0xC0F38934);
-    r[29] = shamem_read(0xC0F38960);
-    r[30] = shamem_read(0xC0F389A4);
-    r[31] = shamem_read(0xC0F389B4);
-
-    /* Display composite */
-    r[32] = shamem_read(0xC0F3B000);
-    r[33] = shamem_read(0xC0F3B004);
-    r[34] = shamem_read(0xC0F3B054);
-    r[35] = shamem_read(0xC0F3B058);
-    r[36] = shamem_read(0xC0F3B064);
-    r[37] = shamem_read(0xC0F3B070);
-
-    /* ch1 pipeline config */
-    r[38] = shamem_read(0xC0F38800);
-    r[39] = shamem_read(0xC0F38804);
-    r[40] = shamem_read(0xC0F38808);
-    r[41] = shamem_read(0xC0F3880C);
-    r[42] = shamem_read(0xC0F38824);
-    r[43] = shamem_read(0xC0F38864);   /* ch1 pipeline enable — CRITICAL (= 0x00) */
-
-    /* ch1 H/V timing */
-    r[44] = shamem_read(0xC0F38870);
-    r[45] = shamem_read(0xC0F38878);
-    r[46] = shamem_read(0xC0F3887C);
-    r[47] = shamem_read(0xC0F38880);
-    r[48] = shamem_read(0xC0F38894);
-    r[49] = shamem_read(0xC0F388A0);
-
-    /* ch1 scaler / crop */
-    r[50] = shamem_read(0xC0F388D4);
-    r[51] = shamem_read(0xC0F388DC);
-    r[52] = shamem_read(0xC0F38BD4);   /* ch1 equiv of 383D4 (+0x800, tentative) */
-    r[53] = shamem_read(0xC0F38BDC);   /* ch1 equiv of 383DC (+0x800, tentative) */
-
-    /* ch1 extended (+0x800 offsets, tentative) */
-    r[54] = shamem_read(0xC0F39134);
-    r[55] = shamem_read(0xC0F39160);
-    r[56] = shamem_read(0xC0F391A4);
-    r[57] = shamem_read(0xC0F391B4);
-
-    /* Code analysis: first instructions of EngDrvOut / engio_write */
-    r[58] = *(volatile uint32_t*)0xFF290C80;
-    r[59] = *(volatile uint32_t*)0xFF290F98;
-
-    /* Buffer addresses — Canon display struct: *(0x24758) = P_LCD, *(P+4) = display buffer */
-    {
-        uint32_t base = *(volatile uint32_t*)0x24758;
-        r[60] = base;
-        r[61] = base ? *(volatile uint32_t*)(base + 4) : 0;
-        /* Extra: log surrounding struct fields to detect double-buffering */
-        r[103] = base ? *(volatile uint32_t*)(base + 0)  : 0;   /* P+0  */
-        r[104] = base ? *(volatile uint32_t*)(base + 8)  : 0;   /* P+8  */
-        r[105] = base ? *(volatile uint32_t*)(base + 12) : 0;   /* P+12 */
-        r[106] = base ? *(volatile uint32_t*)(base + 16) : 0;   /* P+16 */
-    }
-
-    /* Explicit readbacks (confirm values persist) */
-    r[62] = shamem_read(0xC0F38064);   /* ch0 enable readback */
-    r[63] = shamem_read(0xC0F38864);   /* ch1 enable readback */
-
-    /* Software variables — recording geometry and FP engine context */
-    r[64] = (uint32_t)res_x;          /* active recording width */
-    r[65] = (uint32_t)res_y;          /* active recording height */
-    r[66] = (uint32_t)max_res_x;
-    r[67] = (uint32_t)max_res_y;
-    r[68] = (uint32_t)skip_x;         /* recording area offset in raw frame */
-    r[69] = (uint32_t)skip_y;
-    r[70] = (uint32_t)(raw_info.active_area.x2 - raw_info.active_area.x1);
-    r[71] = (uint32_t)(raw_info.active_area.y2 - raw_info.active_area.y1);
-
-    /* YUV scaler registers (EOSM-style — expected 0 on 5D3) */
-    r[72] = shamem_read(0xC0F11BCC);   /* YUV_HD_S_V */
-    r[73] = shamem_read(0xC0F11B8C);   /* YUV_HD_S_H */
-    r[74] = shamem_read(0xC0F11BC8);   /* YUV_HD_S_V_E */
-    r[107] = shamem_read(0xC0F11ACC);  /* YUV_LV_S_V (Bilal: LV vertical stretch) */
-
-    /* Composite display extra — needed to track FP engine source height */
-    r[75] = shamem_read(0xC0F3B074);   /* B074: PV<<16 + PH+0x57 (Bilal formula) */
-    r[76] = shamem_read(0xC0F3B0DC);   /* B0DC: PV<<16 + PH+0x4f (Bilal formula) */
-    r[77] = shamem_read(0xC0F11B9C);   /* source dims (Bilal: PV<<16 + PH-1) */
-
-    /* EDMAC registers — Bilal: 08184 = RAW_V-1+Recover (vertical size control) */
-    r[78] = shamem_read(0xC0F08184);   /* HIV_V_SIZE: EDMAC#9 vertical size (key on EOSM!) */
-    r[79] = shamem_read(0xC0F08000);   /* DARK_ENB: darkframe enable */
-    r[80] = shamem_read(0xC0F04908);   /* EDMAC#9 address (darkframe data, Bilal redirects) */
-    r[81] = shamem_read(0xC0F3B074);   /* B074 readback (verify our write sticks) */
-
-    /* EDMAC#9 Size B — Bilal sets this alongside 08184 (EDMAC_9_Vertical_1 = 0xC0F04910) */
-    r[82] = shamem_read(0xC0F04910);   /* EDMAC#9 Size B (Bilal: same value as 08184) */
-    r[83] = shamem_read(0xC0F04900);   /* EDMAC#9 channel state */
-
-    /* HIV engine geometry — H_SIZE and position offsets */
-    r[84] = shamem_read(0xC0F08188);   /* HIV_H_SIZE: horizontal size */
-    r[85] = shamem_read(0xC0F0818C);   /* HIV_POS_V_OFST: vertical position offset */
-    r[86] = shamem_read(0xC0F08190);   /* HIV_POS_H_OFST: horizontal position offset */
-    r[87] = shamem_read(0xC0F08180);   /* HIV_ENB: HIV engine enable */
-
-    /* EDMAC#24 — Bilal: required before increasing 08184 on EOSM (may differ on 5D3) */
-    r[88] = shamem_read(0xC0F26808);   /* EDMAC#24 buffer address */
-    r[89] = shamem_read(0xC0F26810);   /* EDMAC#24 size */
-    r[90] = shamem_read(0xC0F04208);   /* EDMAC_WRITE_LV_ADDR: LV YUV buffer address */
-    r[91] = shamem_read(0xC0F04A08);   /* EDMAC_WRITE_HD_ADDR: HD YUV buffer address */
-    r[92] = shamem_read(0xC0F04210);   /* YUV_LV_Buf: LV buffer size */
-
-    /* Black bar edges — Bilal: 0xC0F3B038/3B088 control pillarbox width */
-    r[93] = shamem_read(0xC0F3B038);   /* Black bar left edge */
-    r[94] = shamem_read(0xC0F3B088);   /* Black bar right edge */
-
-    /* Bilal 5D3 YUV-HD path: EDMAC#10, #21, #28
-     * EDMAC#10 = Block0 ch10 = 0xC0F04Axx (HD YUV write — addr already in r[91]) */
-    r[95] = shamem_read(0xC0F04A00);   /* EDMAC#10 state */
-    r[96] = shamem_read(0xC0F04A10);   /* EDMAC#10 size */
-    /* EDMAC#21 = Block1 ch5 (21-16=5) = 0xC0F265xx */
-    r[97] = shamem_read(0xC0F26500);   /* EDMAC#21 state */
-    r[98] = shamem_read(0xC0F26508);   /* EDMAC#21 address */
-    r[99] = shamem_read(0xC0F26510);   /* EDMAC#21 size */
-    /* EDMAC#28 = Block1 ch12 (28-16=12) = 0xC0F26Cxx */
-    r[100] = shamem_read(0xC0F26C00);  /* EDMAC#28 state */
-    r[101] = shamem_read(0xC0F26C08);  /* EDMAC#28 address */
-    r[102] = shamem_read(0xC0F26C10);  /* EDMAC#28 size */
-
-    /* EDMAC size_b (+0x14 = skip/stride bytes) — key for line skipping investigation */
-    r[108] = shamem_read(0xC0F04914);  /* EDMAC#9  size_b (display input skip) */
-    r[109] = shamem_read(0xC0F04A14);  /* EDMAC#10 size_b */
-    r[110] = shamem_read(0xC0F26514);  /* EDMAC#21 size_b */
-    r[111] = shamem_read(0xC0F26C14);  /* EDMAC#28 size_b */
-
-    /* HIV scaler extended registers — may contain output dimensions / scale ratios */
-    r[112] = shamem_read(0xC0F08194);  /* HIV +14 */
-    r[113] = shamem_read(0xC0F08198);  /* HIV +18 */
-    r[114] = shamem_read(0xC0F0819C);  /* HIV +1C */
-    r[115] = shamem_read(0xC0F081A0);  /* HIV +20 */
-
-    /* YUV_LV_Buf extended — registers after 04210/04214 */
-    r[116] = shamem_read(0xC0F04218);  /* YUV_LV +8 */
-    r[117] = shamem_read(0xC0F0421C);  /* YUV_LV +C */
-
-    pt_dq_w = next_dq;
-}
-
-/* portrait_display_task handles Kill GD ON override at 100Hz */
+*/
         
     if (RAW_IS_RECORDING && PREVIEW_HACKED && frame_count == 0)
     {
@@ -4869,16 +4099,6 @@ static struct menu_entry raw_video_menu[] =
                             "Autoselects preview modes,framing GRAY_ULTRA_FAST.\n",
                 },
                 {
-                    .name = "RealLiveView",
-                    .priv = &real_lv_mode,
-                    .max = 1,
-                    .choices = CHOICES("OFF", "ON"),
-                    .help = "Show Canon native LV as WYSIWYG preview (no framed preview).",
-                    .help2 = "OFF: normal framed preview (may show scrambled image in crop modes)\n"
-                             "ON:  Canon LV passes through unmodified - correct framing always.\n"
-                             "     Use with Kill Global Draw for smooth, overlay-free recording.\n",
-                },
-                {
                     .name = "Framed preview",
                     .select = menu_open_submenu,
                     .icon_type = IT_ACTION,
@@ -5094,22 +4314,6 @@ unsigned int raw_rec_keypress_cbr(unsigned int key)
     if (!RAW_IS_IDLE && key == MODULE_KEY_PRESS_ZOOMIN)
         return 0;
 
-    /* RATE button: single press = manual dump, double press within 2s in 1x3 = start 8864 sweep */
-    if (key == MODULE_KEY_RATE)
-    {
-        int now = (int)get_ms_clock();
-        if (crop_preset_index == 1 && (now - pt_rate_time) < 600)
-        {
-            pt_sweep_req = 1;  /* double RATE (<600ms) → sweep 8864 values */
-        }
-        else
-        {
-            pt_tq_push('R', 0);  /* single RATE → manual dump */
-        }
-        pt_rate_time = now;
-        return 1;
-    }
-
     /* start/stop recording with the LiveView key */
     int rec_key_pressed = (key == MODULE_KEY_LV || key == MODULE_KEY_REC);
     
@@ -5260,8 +4464,9 @@ static int raw_rec_should_preview(void)
     if (!raw_video_enabled) return 0;
     if (!is_movie_mode()) return 0;
 
-    /* RealLiveView: skip framed preview entirely, let Canon's LV pass through */
-    if (real_lv_mode) return 0;
+    /* v42: if crop_rec signals 1x3 portrait preset is active, yield the
+     * display_filter slot so crop_rec's YUV V-stretch can run. */
+    if (&crop_rec_1x3_active && crop_rec_1x3_active()) return 0;
 
     /* keep x10 mode unaltered, for focusing */
     if (lv_dispsize == 10) return 0;
@@ -5366,7 +4571,6 @@ unsigned int raw_rec_update_preview(unsigned int ctx)
             raw_set_dirty();
             preview_dirty = 0;
         }
-
         return enabled;
     }
 
@@ -5387,7 +4591,7 @@ unsigned int raw_rec_update_preview(unsigned int ctx)
 
     take_semaphore(settings_sem, 0);
     raw_set_preview_rect(skip_x, skip_y, res_x, res_y, 1);
-    raw_force_aspect_ratio(0, 0);
+    raw_force_aspect_ratio(0, 0);  
 
     /* when recording, preview both full-size buffers,
      * to make sure it's not recording every other frame */
@@ -5402,8 +4606,10 @@ unsigned int raw_rec_update_preview(unsigned int ctx)
             -1,
             -1,
             need_for_speed ? RAW_PREVIEW_GRAY_ULTRA_FAST :
+                           /*(shamem_read(0xC0F06804) == 0x93a011b || shamem_read(0xC0F06804) == 0x8d6011b || shamem_read(0xC0F06804) == 0x962011b || shamem_read(0xC0F06804) == 0x8f8011b) && */
                 (RAW_IS_RECORDING && prevmode) ? RAW_PREVIEW_GRAY_ULTRA_FAST
-                                               : RAW_PREVIEW_COLOR_HALFRES,
+                                               : /* 1x3 binning mode test */
+                RAW_PREVIEW_COLOR_HALFRES,
             raw_recording_state == RAW_RECORDING);
     }
     // ultrafast engine:
@@ -5417,7 +4623,6 @@ unsigned int raw_rec_update_preview(unsigned int ctx)
             RAW_PREVIEW_ADAPTIVE,
             raw_recording_state == RAW_RECORDING);
     }
-
     give_semaphore(settings_sem);
 
     // legacy timing method:
@@ -5537,8 +4742,6 @@ static unsigned int raw_rec_init()
     if (cam_dualcard) queue_sem = create_named_semaphore("queue_sem", 1);
 
     ASSERT(((uint32_t)task_create("compress_task", 0x0F, 0x1000, compress_task, (void *)0) & 1) == 0);
-    pt_running = 1;
-    task_create("portrait_disp", 0x1e, 0x400, portrait_display_task, (void*)0);
 
     // reinject previously saved preview default values:
     set_framed_preview_param(FRAMED_PREVIEW_PARAM__ENGINE, framed_preview_engine);
@@ -5554,10 +4757,6 @@ static unsigned int raw_rec_init()
 
 static unsigned int raw_rec_deinit()
 {
-    /* Signal portrait task to stop, then wait for it to exit its 10ms sleep cycle.
-     * Prevents EngDrvOutLV calls on hardware that Canon is powering down. */
-    pt_running = 0;
-    msleep(30);
     return 0;
 }
 
@@ -5590,7 +4789,6 @@ MODULE_CONFIGS_START()
     MODULE_CONFIG(movie_restart)
     MODULE_CONFIG(preview_mode)
     MODULE_CONFIG(prevmode)
-    MODULE_CONFIG(real_lv_mode)
     MODULE_CONFIG(framed_preview_engine)
     MODULE_CONFIG(framed_preview_idle_style)
     MODULE_CONFIG(framed_preview_idle_resolution)

@@ -13,6 +13,7 @@
 #include <shoot.h>
 #include <lens.h>
 #include <zebra.h>
+#include <imgconv.h>
 
 #undef CROP_DEBUG
 
@@ -82,6 +83,36 @@ static enum crop_preset * crop_presets = 0;
 
 /* current menu selection (*/
 #define CROP_PRESET_MENU crop_presets[crop_preset_index]
+
+/* v41: cross-module flag — when set, mlv_lite should NOT run its CBR_DISPLAY_FILTER
+ * so our crop_rec YUV V-stretch handler can win. Referenced via weak extern in mlv_lite. */
+int crop_rec_1x3_preview_takeover = 0;
+
+/* v42: weak-callable function — always-fresh takeover check (no polling_cbr sync lag).
+ * mlv_lite/mlv_rec call this directly on every raw_rec_should_preview() invocation. */
+int crop_rec_1x3_active(void);
+int crop_rec_1x3_active(void)
+{
+    return (crop_preset == CROP_PRESET_1x3 && lv) ? 1 : 0;
+}
+
+/* v43: forward decls for trace ring (full definitions below near CBR_VSYNC handler).
+ * polling_cbr (defined earlier in file) dumps the ring to /ML/LOGS/v43_trace.log. */
+#define V43_TRACE_N 768
+struct v43_event {
+    uint32_t t_ms;
+    uint8_t  kind;
+    uint8_t  active;
+    uint8_t  preset;
+    uint8_t  reserved;
+    uint32_t a;
+    uint32_t b;
+    uint32_t c;
+};
+extern struct v43_event v43_trace[V43_TRACE_N];
+extern int      v43_trace_idx;
+extern int      v43_trace_written;
+extern uint32_t v43_trace_t0;
 
 /* menu choices for 5D3 */
 static enum crop_preset crop_presets_5d3[] = {
@@ -2426,13 +2457,16 @@ static volatile int       hiv_v_hook_ring_idx = 0;
  * Canon writes HIV[0x184]=0x563 every LVx5 frame. Our post-hook write @25 Hz
  * wins the race (last write before bl 0x010125f8 EDMAC trigger).
  * Baseline 0x563=1379 rows; SMALL test: +80 rows → 0x5B3. Larger steps later. */
-#define HIV_VSIZE_OVERRIDE_ENABLE  1
-/* v35: BIG BUMP test 0x5B3 (+80) → 0x7E0 (+637 = 2016 rows).
- * v34 potvrdil: HIV[184]+EDMAC24[26810] override funguje (polling=target, cam_dump match),
- * ALE display regs (38070/383DC/11450) zůstaly FHD → scaler crop/scale drží původní geometrii.
- * Pokud +637 rows je též neviditelných → display path je fixní, musíme override scaler.
- * Pokud +637 rows produce vizuální změnu → HIV/EDMAC size má nějaký display impact. */
-#define HIV_VSIZE_OVERRIDE_VAL     0x7E0   /* 2016 rows (+637 over Canon's 0x563) */
+/* v36: DISABLED override. v22-v35 empirically confirmed LVx5 hook path is dead end:
+ *  - Mechanism works (v33/v34/v35 polling + cam_dump confirm overrides dominate)
+ *  - HIV[184] + EDMAC#24[26810] successfully set to target → pipeline transfers +N rows
+ *  - BUT display path (CH0 scaler 38070, preview area 383DC, IPIPE 11450) is INDEPENDENT
+ *  - 0x7E0 (+637 rows) → ZERO visual change on LCD → display scaler fixed-FHD
+ *  - User confirmed 2026-04-20: LVx5 recording produces 3584×1320 (different sensor mode
+ *    from LVx1 1x3 which is 1920×2234) → LVx5 path cannot help LVx1 portrait squeeze.
+ * Override disabled, diagnostic hook retained for future reference. */
+#define HIV_VSIZE_OVERRIDE_ENABLE  0
+#define HIV_VSIZE_OVERRIDE_VAL     0x563   /* Canon default, no-op if enabled */
 /* modules use __mem_malloc (wrapped by fio_malloc/tmp_malloc macros). mlv_lite uses same symbol. */
 extern void* __mem_malloc(size_t size, unsigned int flags, const char* file, unsigned int line);
 extern void  __mem_free(void* buf);
@@ -3439,6 +3473,46 @@ static void iso()
 /* when closing ML menu, check whether we need to refresh the LiveView */
 static unsigned int crop_rec_polling_cbr(unsigned int unused)
 {
+    /* v42: keep variable in sync (bez !RECORDING_RAW — recording není teď priorita,
+     * viz project_priority_desqueeze_first.md). Hlavní check dělá crop_rec_1x3_active(). */
+    crop_rec_1x3_preview_takeover = (crop_preset == CROP_PRESET_1x3 && lv) ? 1 : 0;
+
+    /* v43 trace dump: after 3s of trace activity, write to /ML/LOGS/v43_trace.log once. */
+    if (!v43_trace_written && v43_trace_t0 != 0 &&
+        (v43_trace_idx >= V43_TRACE_N || (get_ms_clock() - v43_trace_t0) > 3000))
+    {
+        char path[64];
+        snprintf(path, sizeof(path), "B:/ML/LOGS/v43_trace.log");
+        FILE *f = FIO_CreateFile(path);
+        if (!f) {
+            snprintf(path, sizeof(path), "A:/ML/LOGS/v43_trace.log");
+            f = FIO_CreateFile(path);
+        }
+        if (f) {
+            char ln[160];
+            int n = snprintf(ln, sizeof(ln),
+                "=== v44 trace (n=%d, 1x3=%d) ===\n"
+                "kind: 2=FLT_Q 3=FLT_BUF 4=VSYNC(monitor) 6=DRIFT 7=RESTORE 8=ALLOC\n"
+                "VSYNC: a=DISP_ADDR b=EDMAC_LV c=cond_bits[0:dfe 1:lv 2:1x3 3:zsr 4:zoom 5:gd]\n"
+                "FLT_Q: a=returned(1=we-say-yes) FLT_BUF: a=src b=dst\n"
+                "cols: idx t_ms kind act pre a b c\n",
+                v43_trace_idx, crop_preset == CROP_PRESET_1x3);
+            FIO_WriteFile(f, ln, n);
+            for (int i = 0; i < v43_trace_idx; i++) {
+                struct v43_event *e = &v43_trace[i];
+                n = snprintf(ln, sizeof(ln), "%3d %6d %d %d %d %08x %08x %08x\n",
+                             i, (int)e->t_ms, (int)e->kind, (int)e->active, (int)e->preset,
+                             e->a, e->b, e->c);
+                FIO_WriteFile(f, ln, n);
+            }
+            FIO_CloseFile(f);
+            NotifyBox(3000, "v44 trace: %s (%d evt)", path, v43_trace_idx);
+        } else {
+            NotifyBox(3000, "v44 trace: FIO_CreateFile FAIL");
+        }
+        v43_trace_written = 1;
+    }
+
     /* v25 HIV V-hook: dump all captured state to log file after ~2 s of hits.
      * One-shot write to ML/LOGS/hivhook.log, then short NotifyBox confirms save.
      * Avoids NotifyBox transcription errors. */
@@ -3531,7 +3605,7 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
                         FIO_WriteFile(f, ln, strlen(ln)); \
                     } while(0)
 
-                    HL("=== HIV V-hook dump (crop_rec v35) ===");
+                    HL("=== HIV V-hook dump (crop_rec v49 — V-compression 3x inverted) ===");
                     HL("hits=%d  hook_pc=%08x", hiv_v_hook_hits, hiv_v_hook_pc);
                     HL("first_r1=%08x  first_r4=%08x",
                        hiv_v_hook_first_r1, hiv_v_hook_first_r4);
@@ -3779,7 +3853,11 @@ if (CROP_PRESET_MENU == CROP_PRESET_1x3 || CROP_PRESET_MENU == CROP_PRESET_anamo
          * (H.264 should tolerate this pretty well, except maybe 50D) */
         return CBR_RET_CONTINUE;
     }
-    
+
+    /* v38: skutečný V-stretch přesunut do dedikovaného tasku yuv_stretch_task()
+     * pro 100 Hz tick (polling_cbr běží jen ~20-50 Hz → způsobovalo flicker
+     * při 30 Hz Canon display refresh). */
+
     if (lv_dirty)
     {
         /* do we need to refresh LiveView? */
@@ -4061,6 +4139,157 @@ static unsigned int raw_info_update_cbr(unsigned int unused)
     return 0;
 }
 
+/* v40: YUV V-stretch via ML display_filter framework (zero flicker).
+ *
+ * v37-v39 pokusy s přímým zápisem do YUV LV bufferu způsobovaly flicker, protože
+ * Canon quad-bufferuje a bez sync s vsync Canon přepíše naše data. Řešení:
+ * ML má `display_filter` framework (tweaks.c:3153+) navržený přesně pro tohle:
+ *   1. Canon alokuje náš vlastní dst_buf (720*480*2 B)
+ *   2. Framework voláním display_filter_lv_vsync (state-object.c) ATOMICKY swap-ne
+ *      V43_DISP_ADDR_PTR = dst_buf v přesný moment mezi frames
+ *   3. Náš CBR dostane (src_buf=poslední hotový Canon frame, dst_buf=náš alloc buffer)
+ *   4. Čteme src, aplikujeme transform, zapíšeme do dst → Canon to zobrazí bez flickeru
+ *
+ * Vzor: `anamorphic_squeeze()` (tweaks.c:2893) — stejná geometrická operace, jen
+ * s konfigurovatelným num/den poměrem. Pro 1x3 portrait: num=4, den=7 → 1.75x stretch. */
+
+#include <vram.h>
+
+#define YUV_STRETCH_NUM  1
+#define YUV_STRETCH_DEN  3
+
+/* v43: module scope doesn't see platform consts — inline 5D3.123 LV buffer addrs.
+ * Match /ml_5d/magiclantern_asintes/platform/5D3.123/consts.h:41-45. */
+#define V43_YUV_LV_B1 0x4715E000u
+#define V43_YUV_LV_B2 0x470AF000u
+#define V43_YUV_LV_B3 0x47000000u
+#define V43_YUV_LV_B4 0x4B546800u
+#define V43_REG_EDMAC_WRITE_LV_ADDR 0xc0f04508u
+/* V43_DISP_ADDR_PTR on 5D3: pointer chain at 0x24758 (+4 for HDMI) → +4 */
+extern int hdmi_code;
+#define V43_DISP_ADDR_PTR (*(uint32_t*)(*(uint32_t*)(0x24758 + (hdmi_code >= 5 ? 4 : 0)) + 4))
+
+/* ============================================================================
+ * v43 trace ring — capture detailed per-frame state for diagnosis.
+ * One-shot: fills N events, polling_cbr dumps to /ML/LOGS/v43_trace.log after ~3s.
+ * (struct + V43_TRACE_N declared above, near crop_rec_1x3_active.)
+ * ============================================================================ */
+
+enum {
+    V43_EVT_INIT    = 1,  /* trace start marker */
+    V43_EVT_FLT_Q   = 2,  /* CBR_DISPLAY_FILTER ctx=0 (a = returned value) */
+    V43_EVT_FLT_BUF = 3,  /* CBR_DISPLAY_FILTER ctx!=0 (a=src, b=dst) — shouldn't fire in v43 */
+    V43_EVT_VSYNC   = 4,  /* CBR_VSYNC called (a=edmac, b=disp_before, c=disp_after) */
+    V43_EVT_SWAP    = 5,  /* we wrote DISPLAY_ADDR=our_buf (a=our_buf, b=src_canon) */
+    V43_EVT_DRIFT   = 6,  /* DISPLAY_ADDR changed to sth other than ours since last tick (a=new, b=our) */
+    V43_EVT_RESTORE = 7,  /* restored Canon DISPLAY_ADDR (a=restored_to) */
+    V43_EVT_ALLOC   = 8,  /* our_buf allocated (a=our_buf) */
+};
+
+struct v43_event v43_trace[V43_TRACE_N];
+int      v43_trace_idx = 0;
+int      v43_trace_written = 0;
+uint32_t v43_trace_t0 = 0;
+static uint32_t v43_last_wrote_disp = 0;  /* last DISPLAY_ADDR value WE wrote */
+
+static inline void v43_push(uint8_t kind, uint8_t active, uint32_t a, uint32_t b, uint32_t c)
+{
+    if (v43_trace_written) return;
+    if (v43_trace_idx >= V43_TRACE_N) return;
+    if (v43_trace_t0 == 0) v43_trace_t0 = get_ms_clock();
+    struct v43_event * e = &v43_trace[v43_trace_idx++];
+    e->t_ms = get_ms_clock() - v43_trace_t0;
+    e->kind = kind;
+    e->active = active;
+    e->preset = (uint8_t) crop_preset;
+    e->reserved = 0;
+    e->a = a; e->b = b; e->c = c;
+}
+
+/* v44: restored framework CBR_DISPLAY_FILTER path (v42 approach).
+ * v43 trace prokázal: CBR_VSYNC fires v nesprávný state transition (POSLE Canon
+ * DISPLAY_ADDR write) → naše swap přežije jen 4-5 framů. Framework's vsync hook
+ * visí na DISPLAY_STATE+INPUT_ENABLE_IMAGE_PHYSICAL_SCREEN_PARAMETER (PŘED Canon
+ * vykoná state transition) → override-ne Canon atomicky. */
+static unsigned int crop_rec_display_filter_cbr(unsigned int ctx)
+{
+    if (ctx == 0) {
+        int active = (crop_preset == CROP_PRESET_1x3 && lv);
+        v43_push(V43_EVT_FLT_Q, active, active ? 1 : 0, 0, 0);
+        return active ? 1 : 0;
+    }
+    struct display_filter_buffers * buffers = (struct display_filter_buffers *) ctx;
+    uint32_t * src = CACHEABLE(buffers->src_buf);
+    uint32_t * dst = CACHEABLE(buffers->dst_buf);
+    v43_push(V43_EVT_FLT_BUF, 1, (uint32_t) src, (uint32_t) dst, 0);
+    if (!src || !dst) return 0;
+
+    /* v49: obrácený směr — vertical COMPRESSION 3×.
+     * User reported v48 stretch direction je "naopak" (Canon už V-stretchuje kvůli
+     * 1x3 = 3× menší vertical data). Správná korekce je tedy vertical SQUEEZE:
+     * 480 src rows → 160 středových dst rows, nahoře + dole letterbox (černé pásy). */
+    int h = 480, pitch_b = 1440, ym = h / 2;
+    int band = h / 3;           /* ~160 rows center band */
+    int y0 = ym - band / 2;
+    int y1 = ym + band / 2;
+    for (int y = 0; y < h; y++) {
+        if (y < y0 || y >= y1) {
+            memset((uint8_t*)dst + y * pitch_b, 0, pitch_b);
+        } else {
+            int ya = (y - y0) * h / band;      /* 0..479 when y in [y0..y1) */
+            if (ya < 0) ya = 0;
+            if (ya >= h) ya = h - 1;
+            memcpy((uint8_t*)dst + y * pitch_b, (uint8_t*)src + ya * pitch_b, pitch_b);
+        }
+    }
+    return 0;
+}
+
+/* v43 own-buffer state — alokujeme vlastní 720x480x2 buffer, ručně swap-ujeme
+ * DISPLAY_ADDR z vsync tick. Mimics `display_filter_get_buffers` + `display_filter_lv_vsync`
+ * ale bez jakéhokoli enable check / voting. */
+static void*    v43_buf_unaligned = 0;
+static void*    v43_buf = 0;
+static uint32_t v43_saved_canon_disp = 0;   /* original Canon DISPLAY_ADDR (pre-takeover) */
+static void*    v43_prev_edmac_snap = 0;
+static void*    v43_last_complete_canon = 0;
+
+/* v44: CBR_VSYNC je teď MONITORING-ONLY — žádný swap, jen tracer.
+ * Zaznamená per-frame DISPLAY_ADDR a EDMAC aby viděl, jestli framework's
+ * hook to drží. Bity v "c" = framework condition mask (viz v43_push volání). */
+static unsigned int crop_rec_vsync_cbr(unsigned int ctx)
+{
+    int active = (crop_preset == CROP_PRESET_1x3 && lv);
+    if (!active) return 0;
+
+    uint32_t disp_now = V43_DISP_ADDR_PTR;
+    uint32_t edmac = shamem_read(V43_REG_EDMAC_WRITE_LV_ADDR);
+
+    /* "c" field = bit-packed framework condition snapshot:
+     *   bit 0 : display_filter_enabled() (core function)
+     *   bit 1 : lv
+     *   bit 2 : (crop_preset == 1x3)
+     *   bit 3 : zebra_should_run()
+     *   bit 4 : should_draw_zoom_overlay()
+     *   bit 5 : get_global_draw()
+     * Populates via extern-weak calls where possible. */
+    extern int __attribute__((weak)) display_filter_enabled(void);
+    extern int __attribute__((weak)) zebra_should_run(void);
+    extern int __attribute__((weak)) should_draw_zoom_overlay(void);
+    extern int __attribute__((weak)) get_global_draw(void);
+
+    uint32_t cond = 0;
+    if (&display_filter_enabled   && display_filter_enabled())   cond |= 1u << 0;
+    cond |= (lv ? 1 : 0) << 1;
+    cond |= ((crop_preset == CROP_PRESET_1x3) ? 1 : 0) << 2;
+    if (&zebra_should_run         && zebra_should_run())         cond |= 1u << 3;
+    if (&should_draw_zoom_overlay && should_draw_zoom_overlay()) cond |= 1u << 4;
+    if (&get_global_draw          && get_global_draw())          cond |= 1u << 5;
+
+    v43_push(V43_EVT_VSYNC, active, disp_now, edmac, cond);
+    return 0;
+}
+
 static unsigned int crop_rec_init()
 {
     is_digic4 = is_camera("DIGIC", "4");
@@ -4155,7 +4384,7 @@ static unsigned int crop_rec_init()
     menu_add("Movie", bitdepth_menu, COUNT(bitdepth_menu));
     menu_add("Movie", ratios_menu, COUNT(ratios_menu));
     lvinfo_add_items (info_items, COUNT(info_items));
-    
+
     return 0;
 }
 
@@ -4188,6 +4417,8 @@ MODULE_CBRS_START()
 MODULE_CBR(CBR_SHOOT_TASK, crop_rec_polling_cbr, 0)
 MODULE_CBR(CBR_RAW_INFO_UPDATE, raw_info_update_cbr, 0)
 MODULE_CBR(CBR_KEYPRESS, crop_rec_keypress_cbr, 0)
+MODULE_CBR(CBR_DISPLAY_FILTER, crop_rec_display_filter_cbr, 0)
+MODULE_CBR(CBR_VSYNC, crop_rec_vsync_cbr, 0)
 MODULE_CBRS_END()
 
 MODULE_PROPHANDLERS_START()
