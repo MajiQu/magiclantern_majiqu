@@ -2560,6 +2560,20 @@ static volatile int       hiv_vsize_override_count = 0;
  * offsets 0x000, 0x700, 0x1C00 (row 4), 0xE000 (row 32), 0x38700 (row 128). */
 static volatile uint32_t  hiv_c_stride[5] = {0};
 
+/* v82 (2026-04-23): READ-ONLY diagnostic — verify Thumb-engio shadow infrastructure.
+ * ROM walk found FUN_008d1040 (Thumb engio writer) uses shadow at:
+ *   shadow_addr = (mmio_addr & 0x7FFFF) + *(uint32_t*)0x01e80140
+ * IF shadow exists & matches MMIO state → safe to override IPIPE regs (v83+).
+ * IF shadow read crashes / gives garbage → need different strategy.
+ * v82 NEPÍŠE NIC — jen čte a loguje. */
+static volatile uint32_t  v82_thumb_shadow_base_ptr = 0;  /* raw value at 0x01e80140 */
+static volatile uint32_t  v82_thumb_shadow_11394   = 0;  /* shadow read of IPIPE2 V-crop */
+static volatile uint32_t  v82_thumb_shadow_113BC   = 0;  /* shadow read of IPIPE2 reg neighbor */
+static volatile uint32_t  v82_thumb_shadow_11388   = 0;  /* shadow read of IPIPE2 reg neighbor */
+static volatile uint32_t  v82_mmio_11394           = 0;  /* MMIO read of same — match check */
+static volatile uint32_t  v82_mmio_113BC           = 0;
+static volatile uint32_t  v82_mmio_11388           = 0;
+
 static void FAST hiv_v_diag_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
     /* DIAGNOSTIC ONLY: capture r1 (param_1[0xd] = HIV vertical buffer ptr),
@@ -3513,6 +3527,163 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
     crop_ovr_pre++;
     if (crop_preset == CROP_PRESET_1x3 && lv) crop_ovr_post++;
 
+    /* v82b (2026-04-23): Standalone Thumb-shadow probe — fires v LV1+1x3 (NEvyžaduje LVx5).
+     * Po 50 polls v 1x3+lv state: read shadow + MMIO, dump do v82shadow.log, NotifyBox.
+     * READ-ONLY, žádné writy. Logged jednou per session. */
+    {
+        static int v82_log_written = 0;
+        static int v82_poll_cnt    = 0;
+        if (!v82_log_written && crop_preset == CROP_PRESET_1x3 && lv) {
+            v82_poll_cnt++;
+            if (v82_poll_cnt >= 50) {
+                v82_thumb_shadow_base_ptr = MEM(0x01E80140);
+                if (v82_thumb_shadow_base_ptr) {
+                    uint32_t sb = v82_thumb_shadow_base_ptr;
+                    v82_thumb_shadow_11394 = MEM((0xC0F11394 & 0x7FFFF) + sb);
+                    v82_thumb_shadow_113BC = MEM((0xC0F113BC & 0x7FFFF) + sb);
+                    v82_thumb_shadow_11388 = MEM((0xC0F11388 & 0x7FFFF) + sb);
+                }
+                v82_mmio_11394 = shamem_read(0xC0F11394);
+                v82_mmio_113BC = shamem_read(0xC0F113BC);
+                v82_mmio_11388 = shamem_read(0xC0F11388);
+
+                char path[64];
+                snprintf(path, sizeof(path), "B:/ML/LOGS/v82shadow.log");
+                FILE *vf = FIO_CreateFile(path);
+                if (!vf) {
+                    snprintf(path, sizeof(path), "A:/ML/LOGS/v82shadow.log");
+                    vf = FIO_CreateFile(path);
+                }
+                if (vf) {
+                    char ln[160];
+                    #define VL(fmt, ...) do { \
+                        snprintf(ln, sizeof(ln), fmt "\n", ##__VA_ARGS__); \
+                        FIO_WriteFile(vf, ln, strlen(ln)); \
+                    } while(0)
+                    VL("=== v82 Thumb-engio shadow probe (LV1+1x3, READ-ONLY) ===");
+                    VL("polls=%d  pre=%d  post=%d", v82_poll_cnt, crop_ovr_pre, crop_ovr_post);
+                    VL("shadow_base_ptr @ 0x01E80140 = %08x", v82_thumb_shadow_base_ptr);
+                    VL("");
+                    VL("reg=0xC0F11394  MMIO=%08x  shadow=%08x  match=%d  shadow_addr=%08x",
+                       v82_mmio_11394, v82_thumb_shadow_11394,
+                       (v82_mmio_11394 == v82_thumb_shadow_11394),
+                       (0xC0F11394 & 0x7FFFF) + v82_thumb_shadow_base_ptr);
+                    VL("reg=0xC0F113BC  MMIO=%08x  shadow=%08x  match=%d  shadow_addr=%08x",
+                       v82_mmio_113BC, v82_thumb_shadow_113BC,
+                       (v82_mmio_113BC == v82_thumb_shadow_113BC),
+                       (0xC0F113BC & 0x7FFFF) + v82_thumb_shadow_base_ptr);
+                    VL("reg=0xC0F11388  MMIO=%08x  shadow=%08x  match=%d  shadow_addr=%08x",
+                       v82_mmio_11388, v82_thumb_shadow_11388,
+                       (v82_mmio_11388 == v82_thumb_shadow_11388),
+                       (0xC0F11388 & 0x7FFFF) + v82_thumb_shadow_base_ptr);
+                    VL("");
+                    VL("ROM ref: FUN_008d1040 (Thumb engio writer):");
+                    VL("  *((reg & 0x7FFFF) + *0x01E80140) = val");
+                    VL("  *reg = val");
+                    VL("Pokud match=1 pro vsechny: v83 muze override BOTH MMIO + shadow safely.");
+                    VL("=== END v82 ===");
+                    #undef VL
+                    FIO_CloseFile(vf);
+                    NotifyBox(3000, "v82 shadow log: %s", path);
+                } else {
+                    NotifyBox(3000, "v82 log: FIO_CreateFile FAIL");
+                }
+                v82_log_written = 1;
+            }
+        }
+    }
+
+    /* v83 (2026-04-23): DISABLED — one-shot write v polling_cbr. Log: hold=0 pro oba, Canon
+     * přepisuje každý frame. Náhrada = v84 v vsync_cbr (continuous). Ponecháno v historii. */
+    #if 0
+    {
+        static int      v83_phase      = 0;  /* 0=arming, 1=written waiting, 2=done */
+        static int      v83_arm_cnt    = 0;
+        static int      v83_post_cnt   = 0;
+        static uint32_t v83_target     = ((uint32_t)0x05F9 << 16) | 0x076F;
+        static uint32_t v83_pre_mmio   = 0;
+        static uint32_t v83_pre_shadow = 0;
+        static uint32_t v83_post_mmio_v   = 0;
+        static uint32_t v83_post_shadow_v = 0;
+        static uint32_t v83_used_sb    = 0;
+        static int      v83_aborted    = 0;
+
+        if (v83_phase < 2 && crop_preset == CROP_PRESET_1x3 && lv) {
+            if (v83_phase == 0) {
+                v83_arm_cnt++;
+                if (v83_arm_cnt >= 50) {
+                    uint32_t sb = MEM(0x01E80140);
+                    if (sb) {
+                        v83_used_sb    = sb;
+                        v83_pre_mmio   = shamem_read(0xC0F11394);
+                        v83_pre_shadow = MEM((0xC0F11394 & 0x7FFFF) + sb);
+                        if (v83_pre_mmio == v83_pre_shadow) {
+                            /* safe to override — write both sides atomically-ish */
+                            MEM(0xC0F11394) = v83_target;
+                            MEM((0xC0F11394 & 0x7FFFF) + sb) = v83_target;
+                            v83_phase = 1;
+                            NotifyBox(2000, "v83 override written");
+                        } else {
+                            v83_aborted = 1;
+                            v83_phase   = 2;
+                            NotifyBox(3000, "v83 ABORT: pre-shadow divergence");
+                        }
+                    }
+                    /* pokud sb==0, retry příští poll (nezvýšit phase) */
+                }
+            } else if (v83_phase == 1) {
+                v83_post_cnt++;
+                if (v83_post_cnt >= 30) {
+                    uint32_t sb = v83_used_sb;
+                    v83_post_mmio_v   = shamem_read(0xC0F11394);
+                    v83_post_shadow_v = sb ? MEM((0xC0F11394 & 0x7FFFF) + sb) : 0;
+
+                    char path[64];
+                    snprintf(path, sizeof(path), "B:/ML/LOGS/v83override.log");
+                    FILE *vf = FIO_CreateFile(path);
+                    if (!vf) {
+                        snprintf(path, sizeof(path), "A:/ML/LOGS/v83override.log");
+                        vf = FIO_CreateFile(path);
+                    }
+                    if (vf) {
+                        char ln[160];
+                        #define VL(fmt, ...) do { \
+                            snprintf(ln, sizeof(ln), fmt "\n", ##__VA_ARGS__); \
+                            FIO_WriteFile(vf, ln, strlen(ln)); \
+                        } while(0)
+                        VL("=== v83 IPIPE 11394 active override (LV1+1x3) ===");
+                        VL("shadow_base=%08x", sb);
+                        VL("pre_mmio=%08x  pre_shadow=%08x  match=%d",
+                           v83_pre_mmio, v83_pre_shadow,
+                           (v83_pre_mmio == v83_pre_shadow));
+                        VL("target=%08x  V=0x%04x  H=0x%04x",
+                           v83_target, v83_target >> 16, v83_target & 0xFFFF);
+                        VL("post_mmio=%08x  post_shadow=%08x  shadow_addr=%08x",
+                           v83_post_mmio_v, v83_post_shadow_v,
+                           (0xC0F11394 & 0x7FFFF) + sb);
+                        VL("hold_mmio=%d  hold_shadow=%d",
+                           (v83_post_mmio_v   == v83_target),
+                           (v83_post_shadow_v == v83_target));
+                        VL("");
+                        VL("Interpretace:");
+                        VL("  hold_mmio=1 & hold_shadow=1 → override DRŽÍ, v84 = trvalý loop");
+                        VL("  hold_mmio=0 & hold_shadow=0 → Canon přepsal (needed continuous)");
+                        VL("  hold_mmio=1 & hold_shadow=0 → Thumb engio reloaded z elsewhere");
+                        VL("=== END v83 ===");
+                        #undef VL
+                        FIO_CloseFile(vf);
+                        NotifyBox(3000, "v83 log: %s", path);
+                    } else {
+                        NotifyBox(3000, "v83 log: FIO_CreateFile FAIL");
+                    }
+                    v83_phase = 2;
+                }
+            }
+        }
+        (void)v83_aborted;
+    }
+    #endif
+
     /* v81 (2026-04-22): V_offset REVERTED — user PNG analysis showed scaler DUPLICATES
      * middle section (not reveals bottom). IPIPE cropuje sensor 2402→1279 rows PŘED HD
      * bufferem, takže V_offset jen shifts window v top 53% obsahu (vidět ale duplikuje).
@@ -3594,6 +3765,25 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
                 /* v34: EDMAC#24 (ch 0x18) — ground truth pro V geometry po naší override */
                 edmac_26810_poll = shamem_read(0xC0F26810);
                 edmac_26808_poll = shamem_read(0xC0F26808);
+
+                /* v82: READ-ONLY Thumb-shadow probe.
+                 * 1) Read pointer-to-pointer at 0x01e80140 → shadow base ptr.
+                 * 2) For each IPIPE register set by FUN_008d5aae, compute shadow
+                 *    addr = (reg & 0x7FFFF) + shadow_base, then dereference.
+                 * 3) Compare with shamem_read of same MMIO. If shadow == MMIO at
+                 *    each tick, infrastructure is healthy → v83 can write both.
+                 * SAFETY: if shadow base is bogus, dereference may DataAbort.
+                 * Wrap reads in MEM() (uncacheable) and check non-null first. */
+                v82_thumb_shadow_base_ptr = MEM(0x01E80140);
+                if (v82_thumb_shadow_base_ptr) {
+                    uint32_t sb = v82_thumb_shadow_base_ptr;
+                    v82_thumb_shadow_11394 = MEM((0xC0F11394 & 0x7FFFF) + sb);
+                    v82_thumb_shadow_113BC = MEM((0xC0F113BC & 0x7FFFF) + sb);
+                    v82_thumb_shadow_11388 = MEM((0xC0F11388 & 0x7FFFF) + sb);
+                }
+                v82_mmio_11394 = shamem_read(0xC0F11394);
+                v82_mmio_113BC = shamem_read(0xC0F113BC);
+                v82_mmio_11388 = shamem_read(0xC0F11388);
 
                 char path[64];
                 snprintf(path, sizeof(path), "B:/ML/LOGS/hivhook.log");
@@ -3683,6 +3873,18 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
                     HL("  EDMAC9 [04910]=%08x  [04908]=%08x", edmac_4910_poll, edmac_4908_poll);
                     HL("  EDMAC24[26810]=%08x  [26808]=%08x  <- v34 ground truth", edmac_26810_poll, edmac_26808_poll);
                     HL("  (cam_dump v33 LVx5+1x3: 26810=0x05630008 for V=0x563;  target 0x%04x0008)", HIV_VSIZE_OVERRIDE_VAL);
+                    HL("-- v82: Thumb-engio shadow probe (READ-ONLY, no writes) --");
+                    HL("  shadow_base_ptr @ 0x01E80140 = %08x", v82_thumb_shadow_base_ptr);
+                    HL("  IPIPE2 reg=0xC0F11394  MMIO=%08x  shadow=%08x  match=%d",
+                       v82_mmio_11394, v82_thumb_shadow_11394,
+                       (v82_mmio_11394 == v82_thumb_shadow_11394));
+                    HL("  IPIPE2 reg=0xC0F113BC  MMIO=%08x  shadow=%08x  match=%d",
+                       v82_mmio_113BC, v82_thumb_shadow_113BC,
+                       (v82_mmio_113BC == v82_thumb_shadow_113BC));
+                    HL("  IPIPE2 reg=0xC0F11388  MMIO=%08x  shadow=%08x  match=%d",
+                       v82_mmio_11388, v82_thumb_shadow_11388,
+                       (v82_mmio_11388 == v82_thumb_shadow_11388));
+                    HL("  (if all match=1: v83 lze override BOTH MMIO + (reg&0x7FFFF)+shadow_base)");
                     HL("-- ring buffer (first %d hits, r1/r4 per frame) --", HIV_RING_N);
                     for (i = 0; i < HIV_RING_N; i++) {
                         HL("  hit[%02d]: r1=%08x  r4=%08x",
@@ -4223,14 +4425,97 @@ static unsigned int crop_rec_vsync_cbr(unsigned int ctx)
     int active = (crop_preset == CROP_PRESET_1x3 && lv);
     if (!active) return 0;
 
-    /* v78 (2026-04-22): VSYNC CBR no-op. Preview fix pivot:
-     *   - RAW pipeline & CMOS intact (user testuje via menu CMOS 7,14 pro "schody")
-     *   - Canon LV display untouched → asintes_orig baseline behavior
-     *   - display_filter_cbr (v49) zachován pro GD=ON případy
-     *   - Žádné VSYNC buffer writes → žádný crash risk
-     *
-     * User next: test CMOS hodnoty + raw record. Pokud raw OK, další kroky budou na
-     * display-only transform (ne pipeline). */
+    /* v84 (2026-04-23): DISABLED — continuous vsync override dosáhl hold_ratio 66%,
+     * final_mmio=final_shadow=target, ale vizuálně ŽÁDNÁ ZMĚNA. Prokázalo že IPIPE
+     * override funguje technicky ale nemění display — bottom 45% scény není v IPIPE
+     * input vůbec (viz v81 komment). IPIPE path = CLOSED. Pivot na BMP stretch overlay. */
+    #if 0
+    {
+        static int      v84_phase       = 0;   /* 0=arming, 1=active-logging, 2=active-post-log */
+        static int      v84_arm_cnt     = 0;
+        static int      v84_tick        = 0;
+        static int      v84_writes      = 0;
+        static int      v84_holds       = 0;
+        static int      v84_overwrites  = 0;
+        static uint32_t v84_target      = ((uint32_t)0x05F9 << 16) | 0x076F;
+        static uint32_t v84_sb          = 0;
+
+        if (v84_phase == 0) {
+            v84_arm_cnt++;
+            if (v84_arm_cnt >= 50) {
+                uint32_t sb = MEM(0x01E80140);
+                if (sb) {
+                    uint32_t m = shamem_read(0xC0F11394);
+                    uint32_t s = MEM((0xC0F11394 & 0x7FFFF) + sb);
+                    if (m == s) {
+                        v84_sb    = sb;
+                        v84_phase = 1;
+                        NotifyBox(2000, "v84 vsync override ON");
+                    } else {
+                        v84_phase = 2;
+                        NotifyBox(3000, "v84 ABORT: shadow divergence");
+                    }
+                }
+            }
+        } else if (v84_phase == 1 || v84_phase == 2) {
+            uint32_t sb = v84_sb;
+            if (sb && v84_writes < 10000) {
+                uint32_t cur = shamem_read(0xC0F11394);
+                if (cur == v84_target) {
+                    v84_holds++;
+                } else {
+                    /* race Canon: write both MMIO and Thumb shadow */
+                    MEM(0xC0F11394) = v84_target;
+                    MEM((0xC0F11394 & 0x7FFFF) + sb) = v84_target;
+                    v84_writes++;
+                    v84_overwrites++;
+                }
+            }
+            v84_tick++;
+            if (v84_phase == 1 && v84_tick >= 500) {
+                /* one-shot log dump */
+                uint32_t final_mmio   = shamem_read(0xC0F11394);
+                uint32_t final_shadow = sb ? MEM((0xC0F11394 & 0x7FFFF) + sb) : 0;
+
+                char path[64];
+                snprintf(path, sizeof(path), "B:/ML/LOGS/v84cont.log");
+                FILE *vf = FIO_CreateFile(path);
+                if (!vf) {
+                    snprintf(path, sizeof(path), "A:/ML/LOGS/v84cont.log");
+                    vf = FIO_CreateFile(path);
+                }
+                if (vf) {
+                    char ln[160];
+                    #define VL(fmt, ...) do { \
+                        snprintf(ln, sizeof(ln), fmt "\n", ##__VA_ARGS__); \
+                        FIO_WriteFile(vf, ln, strlen(ln)); \
+                    } while(0)
+                    VL("=== v84 CONTINUOUS vsync override (LV1+1x3) ===");
+                    VL("ticks=%d  writes=%d  holds=%d  overwrites=%d",
+                       v84_tick, v84_writes, v84_holds, v84_overwrites);
+                    VL("shadow_base=%08x  target=%08x  V=0x%04x H=0x%04x",
+                       sb, v84_target, v84_target >> 16, v84_target & 0xFFFF);
+                    VL("final_mmio=%08x  final_shadow=%08x",
+                       final_mmio, final_shadow);
+                    VL("hold_ratio=%d%%",
+                       v84_tick ? (v84_holds * 100 / v84_tick) : 0);
+                    VL("");
+                    VL("Interpretace:");
+                    VL("  holds > overwrites → naše write vyhrává race, override drží");
+                    VL("  holds < overwrites → Canon stále wins, i vsync_cbr je moc pozdě");
+                    VL("  final_mmio=target → aktuální frame má override aplikovaný");
+                    VL("=== END v84 ===");
+                    #undef VL
+                    FIO_CloseFile(vf);
+                    NotifyBox(3000, "v84 log: writes=%d holds=%d", v84_writes, v84_holds);
+                } else {
+                    NotifyBox(3000, "v84 log: FIO_CreateFile FAIL");
+                }
+                v84_phase = 2;  /* continue overriding, log dumped */
+            }
+        }
+    }
+    #endif
     return 0;
 }
 
