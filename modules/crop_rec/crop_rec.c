@@ -96,24 +96,6 @@ int crop_rec_1x3_active(void)
     return (crop_preset == CROP_PRESET_1x3 && lv) ? 1 : 0;
 }
 
-/* v43: forward decls for trace ring (full definitions below near CBR_VSYNC handler).
- * polling_cbr (defined earlier in file) dumps the ring to /ML/LOGS/v43_trace.log. */
-#define V43_TRACE_N 768
-struct v43_event {
-    uint32_t t_ms;
-    uint8_t  kind;
-    uint8_t  active;
-    uint8_t  preset;
-    uint8_t  reserved;
-    uint32_t a;
-    uint32_t b;
-    uint32_t c;
-};
-extern struct v43_event v43_trace[V43_TRACE_N];
-extern int      v43_trace_idx;
-extern int      v43_trace_written;
-extern uint32_t v43_trace_t0;
-
 /* menu choices for 5D3 */
 static enum crop_preset crop_presets_5d3[] = {
     CROP_PRESET_OFF,
@@ -2059,14 +2041,26 @@ static inline uint32_t reg_override_1x3(uint32_t reg, uint32_t old_val)
         case 0xC0F06010:
             return 0x180 + reg_6008;
 
-        /* v16y/v16z RESULT: HIV[0x184]=0x4FA and 383DC=0x4FA both confirmed
-         * in log pt0001_009_R (v16z), but NO visual effect on LCD squeeze.
-         * These are post-scaler output dims — they don't control how HD buffer
-         * content maps to VRAM. Squeeze is baked into HD buffer itself
-         * (2340 raw lines → 1274 HD lines, vs FHD 1290→1274).
+        /* v61 (2026-04-22): IPIPE2 output height override.
          *
-         * HIV[0x184] change also caused FPS drop (HIV/CH0 timing mismatch).
-         * Removed. Display aspect fix moved to display_window_hook V_end crop. */
+         * Diagnostic finding from cam_dump logs (FHD vs 1x3):
+         *   FHD:  11394 = 0x04f9076f  (height 1273, width 1903)
+         *   1x3:  11394 = 0x04f9076f  (UNCHANGED — this is the bug)
+         *   RSZ_S1b/S2b upper halves in 1x3 already show 0x0922 = 2338
+         *
+         * Canon updates CMOS (06804 → 0x0962011B) and RSZ scalers (0x0922 input)
+         * for portrait mode but leaves IPIPE output height at FHD 1273. Pipeline
+         * mismatch: IPIPE downsamples tall CMOS to 1273 rows; RSZ tries to map
+         * short IPIPE output across 2338-row scaler → narrow content strip on LV.
+         *
+         * Fix attempt: Rewrite 11394 to 0x0922076f (height 2338) so IPIPE passes
+         * full-height image through. If hook fires during Canon re-init batches,
+         * pipeline becomes consistent end-to-end at 2338 rows.
+         *
+         * Safe vs v59 spam: this goes through Canon's engio_write batch path, not
+         * direct MMIO spam, so timing respects Canon's own pipeline state transitions. */
+        case 0xC0F11394:
+            return 0x0922076f;
     }
 
     return reg_override_bits(reg, old_val);
@@ -2279,21 +2273,36 @@ static inline uint32_t portrait_lv_v(void)
  *
  * Old v10/v11/v12 38070 (CH0 V_output) substitution: removed — CH0 scaler
  * mismatch with HIV caused Canon LV re-init → EDMAC chain halt + pink ghost. */
+/* Forward decls for v63 interceptor (defined below). */
+extern volatile uint32_t crop_ovr_writes;
+extern volatile uint32_t crop_ovr_pre;
+extern volatile uint32_t crop_ovr_post;
+
 static void FAST EngDrvOut_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
-    /* v16y: 0xC0F08038 hook removed. Log pt0001_011_C confirms H1ST_IN
-     * 08038=0x800 (V_count=0) during video LV — Canon never writes the
-     * 0xD25 pattern in this code path, so LVx1_StartPreproPath isn't the
-     * video LV init path. Override moved to HIV[0x184] via reg_override_1x3
-     * batch hook. Leaving this hook installed in case a single-writer path
-     * is discovered later. */
+    /* v68 (2026-04-22): hook ponechán pro případné 11394 via EngDrvOut (v66 writes=0 —
+     * Canon using FUN_008d1040 Thumb writer místo toho). Pokud Canon někdy přepne,
+     * zachytíme to. Diagnostic countery přesunuty do polling_cbr. */
+    if (crop_preset != CROP_PRESET_1x3) return;
+
+    uint32_t reg = regs[0];
+    if (reg == 0xC0F11394)
+    {
+        regs[1] = 0x0922076f;
+    }
+    else if (reg == 0xC0F1124C)
+    {
+        regs[1] = 0x0922077f;
+    }
 }
 
 static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
+    /* v68: engio_write_hook pre-pass disabled. */
+
     uint32_t (*reg_override_func)(uint32_t, uint32_t) =
     get_engio_reg_override_func();
-    
+
     if (!reg_override_func)
     {
         return;
@@ -2475,6 +2484,15 @@ extern void  __mem_free(void* buf);
  * the last-written value. Direct MEM() returns 0x02000200 garbage. Cam_dump
  * proves shamem_read works correctly (pt0001_003_R.log HIV184=0x563). */
 extern uint32_t shamem_read(uint32_t addr);
+
+/* v58 diagnostic: override trace for scaler S2b input-height register.
+ * FHD/1x3 pipeline regs were identical → squeeze not in mode flags.
+ * But scaler input height = 1279 (FHD) in 1x3 too — sensor outputs 2234 rows,
+ * scaler processes only top 1279. Override to 2338 → full content into LV. */
+volatile uint32_t crop_ovr_pre = 0;
+volatile uint32_t crop_ovr_post = 0;
+volatile uint32_t crop_ovr_writes = 0;
+
 #ifndef MEM_DMA
 #define MEM_DMA        1
 #define MEM_TEMPORARY  2
@@ -3477,43 +3495,30 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
      * viz project_priority_desqueeze_first.md). Hlavní check dělá crop_rec_1x3_active(). */
     crop_rec_1x3_preview_takeover = (crop_preset == CROP_PRESET_1x3 && lv) ? 1 : 0;
 
-    /* v43 trace dump: after 3s of trace activity, write to /ML/LOGS/v43_trace.log once. */
-    if (!v43_trace_written && v43_trace_t0 != 0 &&
-        (v43_trace_idx >= V43_TRACE_N || (get_ms_clock() - v43_trace_t0) > 3000))
-    {
-        char path[64];
-        snprintf(path, sizeof(path), "B:/ML/LOGS/v43_trace.log");
-        FILE *f = FIO_CreateFile(path);
-        if (!f) {
-            snprintf(path, sizeof(path), "A:/ML/LOGS/v43_trace.log");
-            f = FIO_CreateFile(path);
-        }
-        if (f) {
-            char ln[160];
-            int n = snprintf(ln, sizeof(ln),
-                "=== v44 trace (n=%d, 1x3=%d) ===\n"
-                "kind: 2=FLT_Q 3=FLT_BUF 4=VSYNC(monitor) 6=DRIFT 7=RESTORE 8=ALLOC\n"
-                "VSYNC: a=DISP_ADDR b=EDMAC_LV c=cond_bits[0:dfe 1:lv 2:1x3 3:zsr 4:zoom 5:gd]\n"
-                "FLT_Q: a=returned(1=we-say-yes) FLT_BUF: a=src b=dst\n"
-                "cols: idx t_ms kind act pre a b c\n",
-                v43_trace_idx, crop_preset == CROP_PRESET_1x3);
-            FIO_WriteFile(f, ln, n);
-            for (int i = 0; i < v43_trace_idx; i++) {
-                struct v43_event *e = &v43_trace[i];
-                n = snprintf(ln, sizeof(ln), "%3d %6d %d %d %d %08x %08x %08x\n",
-                             i, (int)e->t_ms, (int)e->kind, (int)e->active, (int)e->preset,
-                             e->a, e->b, e->c);
-                FIO_WriteFile(f, ln, n);
-            }
-            FIO_CloseFile(f);
-            NotifyBox(3000, "v44 trace: %s (%d evt)", path, v43_trace_idx);
-        } else {
-            NotifyBox(3000, "v44 trace: FIO_CreateFile FAIL");
-        }
-        v43_trace_written = 1;
-    }
+    /* v68 (2026-04-22): isolated diagnostic counters for one-shot logic.
+     *
+     * v67 shown writes=0 → hook counter conflict OR condition never passed 100.
+     * v68 reclaims crop_ovr_* for polling-only semantics:
+     *   crop_ovr_pre    = polling_cbr total call count (sanity: CBR running?)
+     *   crop_ovr_post   = current ipipe_poll_cnt snapshot (did gate reset?)
+     *   crop_ovr_writes = one-shot fires (0 or 1 per 1x3 session)
+     *
+     * Expected post=0, pre>0 → crop_preset/lv condition never true
+     * Expected post<100, pre>>post → condition passing only intermittently
+     * Expected post>=100, writes=0 → impossible (logic bug)
+     * Expected post>=100, writes=1 → fired, check IPIPE2 in dump */
+    /* v69: one-shot direct MMIO REMOVED — způsobil freeze v pipeline kvůli
+     * nekonzistenci (11394=2338 ale RSZ/HIV=FHD). Pipeline-level override
+     * fundamentálně nejde bez Thumb hooku na FUN_008d1040. Pivot na LV postprocess. */
+    crop_ovr_pre++;
+    if (crop_preset == CROP_PRESET_1x3 && lv) crop_ovr_post++;
 
-    /* v25 HIV V-hook: dump all captured state to log file after ~2 s of hits.
+    /* v81 (2026-04-22): V_offset REVERTED — user PNG analysis showed scaler DUPLICATES
+     * middle section (not reveals bottom). IPIPE cropuje sensor 2402→1279 rows PŘED HD
+     * bufferem, takže V_offset jen shifts window v top 53% obsahu (vidět ale duplikuje).
+     * Bottom 45% scény není v HD buffer vůbec — je v LVSRC (0x04208=15617800, raw path). */
+
+/* v25 HIV V-hook: dump all captured state to log file after ~2 s of hits.
      * One-shot write to ML/LOGS/hivhook.log, then short NotifyBox confirms save.
      * Avoids NotifyBox transcription errors. */
     {
@@ -3605,7 +3610,7 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
                         FIO_WriteFile(f, ln, strlen(ln)); \
                     } while(0)
 
-                    HL("=== HIV V-hook dump (crop_rec v49 — V-compression 3x inverted) ===");
+                    HL("=== HIV V-hook dump (crop_rec v60 — spam reverted, ghidra hunt pending) ===");
                     HL("hits=%d  hook_pc=%08x", hiv_v_hook_hits, hiv_v_hook_pc);
                     HL("first_r1=%08x  first_r4=%08x",
                        hiv_v_hook_first_r1, hiv_v_hook_first_r4);
@@ -3957,6 +3962,14 @@ if (CROP_PRESET_MENU == CROP_PRESET_1x3 || CROP_PRESET_MENU == CROP_PRESET_anamo
         info_led_off();
         set_lv_zoom(5);
     }
+
+    /* v60: Scaler spam REVERTED — v59 proved spam win race after ~120 polls BUT Canon FW
+     * triggers full-pipeline reprogramming ~2s later, writing FHD dims back. That moment
+     * pipeline is mid-flow with 2338-row config → inconsistent state → freeze.
+     * Correct path: Ghidra stub hunt — find Canon routine that programs 0xC0F1155C,
+     * identify RAM state struct field that sources the dim value, patch source.
+     * Then FW itself writes our value each frame → consistent state, no spam needed. */
+
     return CBR_RET_CONTINUE;
 }
 
@@ -4169,43 +4182,6 @@ static unsigned int raw_info_update_cbr(unsigned int unused)
 extern int hdmi_code;
 #define V43_DISP_ADDR_PTR (*(uint32_t*)(*(uint32_t*)(0x24758 + (hdmi_code >= 5 ? 4 : 0)) + 4))
 
-/* ============================================================================
- * v43 trace ring — capture detailed per-frame state for diagnosis.
- * One-shot: fills N events, polling_cbr dumps to /ML/LOGS/v43_trace.log after ~3s.
- * (struct + V43_TRACE_N declared above, near crop_rec_1x3_active.)
- * ============================================================================ */
-
-enum {
-    V43_EVT_INIT    = 1,  /* trace start marker */
-    V43_EVT_FLT_Q   = 2,  /* CBR_DISPLAY_FILTER ctx=0 (a = returned value) */
-    V43_EVT_FLT_BUF = 3,  /* CBR_DISPLAY_FILTER ctx!=0 (a=src, b=dst) — shouldn't fire in v43 */
-    V43_EVT_VSYNC   = 4,  /* CBR_VSYNC called (a=edmac, b=disp_before, c=disp_after) */
-    V43_EVT_SWAP    = 5,  /* we wrote DISPLAY_ADDR=our_buf (a=our_buf, b=src_canon) */
-    V43_EVT_DRIFT   = 6,  /* DISPLAY_ADDR changed to sth other than ours since last tick (a=new, b=our) */
-    V43_EVT_RESTORE = 7,  /* restored Canon DISPLAY_ADDR (a=restored_to) */
-    V43_EVT_ALLOC   = 8,  /* our_buf allocated (a=our_buf) */
-};
-
-struct v43_event v43_trace[V43_TRACE_N];
-int      v43_trace_idx = 0;
-int      v43_trace_written = 0;
-uint32_t v43_trace_t0 = 0;
-static uint32_t v43_last_wrote_disp = 0;  /* last DISPLAY_ADDR value WE wrote */
-
-static inline void v43_push(uint8_t kind, uint8_t active, uint32_t a, uint32_t b, uint32_t c)
-{
-    if (v43_trace_written) return;
-    if (v43_trace_idx >= V43_TRACE_N) return;
-    if (v43_trace_t0 == 0) v43_trace_t0 = get_ms_clock();
-    struct v43_event * e = &v43_trace[v43_trace_idx++];
-    e->t_ms = get_ms_clock() - v43_trace_t0;
-    e->kind = kind;
-    e->active = active;
-    e->preset = (uint8_t) crop_preset;
-    e->reserved = 0;
-    e->a = a; e->b = b; e->c = c;
-}
-
 /* v44: restored framework CBR_DISPLAY_FILTER path (v42 approach).
  * v43 trace prokázal: CBR_VSYNC fires v nesprávný state transition (POSLE Canon
  * DISPLAY_ADDR write) → naše swap přežije jen 4-5 framů. Framework's vsync hook
@@ -4215,29 +4191,24 @@ static unsigned int crop_rec_display_filter_cbr(unsigned int ctx)
 {
     if (ctx == 0) {
         int active = (crop_preset == CROP_PRESET_1x3 && lv);
-        v43_push(V43_EVT_FLT_Q, active, active ? 1 : 0, 0, 0);
         return active ? 1 : 0;
     }
     struct display_filter_buffers * buffers = (struct display_filter_buffers *) ctx;
-    uint32_t * src = CACHEABLE(buffers->src_buf);
     uint32_t * dst = CACHEABLE(buffers->dst_buf);
-    v43_push(V43_EVT_FLT_BUF, 1, (uint32_t) src, (uint32_t) dst, 0);
-    if (!src || !dst) return 0;
+    uint32_t * src = CACHEABLE(buffers->src_buf);
+    if (!dst || !src) return 0;
 
-    /* v49: obrácený směr — vertical COMPRESSION 3×.
-     * User reported v48 stretch direction je "naopak" (Canon už V-stretchuje kvůli
-     * 1x3 = 3× menší vertical data). Správná korekce je tedy vertical SQUEEZE:
-     * 480 src rows → 160 středových dst rows, nahoře + dole letterbox (černé pásy). */
+    /* v78 (2026-04-22): RESTORED v49 LV-src compress desqueeze.
+     * 480 src rows → center band 160 dst rows (3:1 vertical compression), letterbox
+     * top/bottom. Proporce scény správně bounded do aspect-matching středového pásu.
+     * Fires jen s GD=ON (framework gate). */
     int h = 480, pitch_b = 1440, ym = h / 2;
-    int band = h / 3;           /* ~160 rows center band */
-    int y0 = ym - band / 2;
-    int y1 = ym + band / 2;
+    int band = h / 3, y0 = ym - band/2, y1 = ym + band/2;
     for (int y = 0; y < h; y++) {
         if (y < y0 || y >= y1) {
             memset((uint8_t*)dst + y * pitch_b, 0, pitch_b);
         } else {
-            int ya = (y - y0) * h / band;      /* 0..479 when y in [y0..y1) */
-            if (ya < 0) ya = 0;
+            int ya = (y - y0) * h / band;
             if (ya >= h) ya = h - 1;
             memcpy((uint8_t*)dst + y * pitch_b, (uint8_t*)src + ya * pitch_b, pitch_b);
         }
@@ -4245,48 +4216,21 @@ static unsigned int crop_rec_display_filter_cbr(unsigned int ctx)
     return 0;
 }
 
-/* v43 own-buffer state — alokujeme vlastní 720x480x2 buffer, ručně swap-ujeme
- * DISPLAY_ADDR z vsync tick. Mimics `display_filter_get_buffers` + `display_filter_lv_vsync`
- * ale bez jakéhokoli enable check / voting. */
-static void*    v43_buf_unaligned = 0;
-static void*    v43_buf = 0;
-static uint32_t v43_saved_canon_disp = 0;   /* original Canon DISPLAY_ADDR (pre-takeover) */
-static void*    v43_prev_edmac_snap = 0;
-static void*    v43_last_complete_canon = 0;
-
-/* v44: CBR_VSYNC je teď MONITORING-ONLY — žádný swap, jen tracer.
- * Zaznamená per-frame DISPLAY_ADDR a EDMAC aby viděl, jestli framework's
- * hook to drží. Bity v "c" = framework condition mask (viz v43_push volání). */
+/* CBR_VSYNC monitoring-only (no swap). Framework's display_filter_lv_vsync
+ * drží DISPLAY_ADDR swap; tento CBR je no-op, drží jen aby modul inzeroval VSYNC cbr. */
 static unsigned int crop_rec_vsync_cbr(unsigned int ctx)
 {
     int active = (crop_preset == CROP_PRESET_1x3 && lv);
     if (!active) return 0;
 
-    uint32_t disp_now = V43_DISP_ADDR_PTR;
-    uint32_t edmac = shamem_read(V43_REG_EDMAC_WRITE_LV_ADDR);
-
-    /* "c" field = bit-packed framework condition snapshot:
-     *   bit 0 : display_filter_enabled() (core function)
-     *   bit 1 : lv
-     *   bit 2 : (crop_preset == 1x3)
-     *   bit 3 : zebra_should_run()
-     *   bit 4 : should_draw_zoom_overlay()
-     *   bit 5 : get_global_draw()
-     * Populates via extern-weak calls where possible. */
-    extern int __attribute__((weak)) display_filter_enabled(void);
-    extern int __attribute__((weak)) zebra_should_run(void);
-    extern int __attribute__((weak)) should_draw_zoom_overlay(void);
-    extern int __attribute__((weak)) get_global_draw(void);
-
-    uint32_t cond = 0;
-    if (&display_filter_enabled   && display_filter_enabled())   cond |= 1u << 0;
-    cond |= (lv ? 1 : 0) << 1;
-    cond |= ((crop_preset == CROP_PRESET_1x3) ? 1 : 0) << 2;
-    if (&zebra_should_run         && zebra_should_run())         cond |= 1u << 3;
-    if (&should_draw_zoom_overlay && should_draw_zoom_overlay()) cond |= 1u << 4;
-    if (&get_global_draw          && get_global_draw())          cond |= 1u << 5;
-
-    v43_push(V43_EVT_VSYNC, active, disp_now, edmac, cond);
+    /* v78 (2026-04-22): VSYNC CBR no-op. Preview fix pivot:
+     *   - RAW pipeline & CMOS intact (user testuje via menu CMOS 7,14 pro "schody")
+     *   - Canon LV display untouched → asintes_orig baseline behavior
+     *   - display_filter_cbr (v49) zachován pro GD=ON případy
+     *   - Žádné VSYNC buffer writes → žádný crash risk
+     *
+     * User next: test CMOS hodnoty + raw record. Pokud raw OK, další kroky budou na
+     * display-only transform (ne pipeline). */
     return 0;
 }
 
