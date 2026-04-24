@@ -65,6 +65,12 @@
  * Declared weak so cam_dump loads even without crop_rec. */
 extern int __attribute__((weak)) crop_preset_index;
 
+/* v58 diagnostic: crop_rec override trace (currently scaler S2b = 0xC0F1155C).
+ * pre/post/writes exposed by crop_rec via volatile globals. */
+extern volatile uint32_t __attribute__((weak)) crop_ovr_pre;
+extern volatile uint32_t __attribute__((weak)) crop_ovr_post;
+extern volatile uint32_t __attribute__((weak)) crop_ovr_writes;
+
 /* mlv_lite internal vars — weak, address is 0 if mlv_lite not loaded */
 extern int __attribute__((weak)) res_x;
 extern int __attribute__((weak)) res_y;
@@ -93,8 +99,9 @@ extern int __attribute__((weak)) skip_y;
  * -------------------------------------------------------------------------*/
 
 static const uint32_t wtrace_regs[] = {
-    0xC0F04908,  /* EDMAC#9  src  — display source (main suspect)   */
-    0xC0F04A08,  /* EDMAC#10 dst  — HD buffer write address          */
+    /* v62 note: 0xC0F04908 / 0xC0F04A08 dočasně removed — per-VSYNC writes
+     * zaplnily WTRACE_N=512 ring a přepsaly všechny 1394/124C/151C/155C entries.
+     * Přidat zpět až po vyřešení IPIPE overwrite zdroje. */
     0xC0F04900,  /* EDMAC#9  ctrl — channel enable/mode              */
     0xC0F04208,  /* EDMAC#24 src  — LVSRC address                   */
     0xC0F06804,  /* sensor timing — portrait vs landscape indicator  */
@@ -102,10 +109,24 @@ static const uint32_t wtrace_regs[] = {
     0xC0F383DC,  /* CH0 scaler end                                   */
     0xC0F0818C,  /* HIV_H — horizontal scaler width                  */
     0xC0F04910,  /* EDMAC#9 size — lines×bytes_per_line              */
+    0xC0F38434,  /* layer 3 packed write (FUN_0xFF690080 always)     */
+    0xC0F38444,  /* layer 3 packed write (FUN_0xFF690080 always)     */
+    0xC0F08184,  /* HIV_V_SIZE — Bilal warning reg                   */
+    0xC0F08188,  /* HIV aux config                                   */
+    0xC0F08190,  /* HIV aux config                                   */
+    0xC0F0814C,  /* HIV mode/control                                 */
+    0xC0F37AE4,  /* StartPreproPath 37A (Codex)                      */
+    0xC0F37B08,  /* StartPreproPath 37B (Codex)                      */
+    0xC0F38070,  /* CH0 H/V timing (pipeline geometry)               */
+    0xC0F38078,  /* CH0 H/V timing                                   */
+    0xC0F11394,  /* IPIPE2 output dim  FHD=04f9076f, 1x3-target=0922076f */
+    0xC0F1124C,  /* IPIPE1 input dim   FHD=04ff077f (1279×1919)       */
+    0xC0F1151C,  /* RSZ_S1b input dim  FHD=04ff076f, portrait=0922076f */
+    0xC0F1155C,  /* RSZ_S2b input dim  FHD=04f9076f, portrait=0922076f */
 };
 #define WTRACE_NREGS (sizeof(wtrace_regs) / sizeof(wtrace_regs[0]))
 
-#define WTRACE_N 256
+#define WTRACE_N 512
 struct wtrace_entry {
     int32_t  ms_rel;  /* ms since wtrace_init(), negative = before init */
     uint16_t reg;     /* low 16 bits of 0xC0Fxxxx register address     */
@@ -170,15 +191,25 @@ static const struct { uint32_t base; int count; } sen_blocks[] = {
     {0xC0F06800,  64},  /* sensor mode: 06800..068FC (0x06800-0x0680C) */
     {0xC0F07100,  64},  /* pixel clock / timing: 07100..071FC (0x0713C) */
     {0xC0F38000, 256},  /* CH0 pipeline full sweep: 38000..383FC */
+    {0xC0F38400,  80},  /* CH0 layer 3 follow-up: 38400..3853C (Codex: 0xFF690080) */
+    {0xC0F37AE0,  16},  /* StartPreproPath 37A/B: 37AE4, 37AF0, 37AFC, 37B08 (Codex) */
+    {0xC0F08D70,   8},  /* StartPreproPath 08Dxx: 08D70..08D8C (Codex) */
     {0xC0F3B000, 128},  /* Display composite full: 3B000..3B1FC */
+    {0xC0F26800,  32},  /* EDMAC channel #24 (HIV input): 26800..2687C (v20 2026-04-19) */
+    /* 2026-04-22: full C0F1 sweep — find 1x3 signature registers (EEKO range).
+     * FPS timers (C0F06000-06024) excluded, already covered by C0F06000 block. */
+    {0xC0F10000, 1024}, /* C0F1 sweep 0: low range 10000..10FFC (EEKO candidates) */
+    {0xC0F11000, 1024}, /* C0F1 sweep 1: PREPRO/IPIPE full 11000..11FFC */
+    {0xC0F12000, 1024}, /* C0F1 sweep 2: inter-stage 12000..12FFC */
+    {0xC0F13000, 1024}, /* C0F1 sweep 3: display feeds 13000..13FFC */
 };
 #define SEN_BLOCKS_N  (sizeof(sen_blocks)/sizeof(sen_blocks[0]))
 
 /* ---- Dump queue definitions ---- */
 
-#define PT_NREGS   157
+#define PT_NREGS   162
 #define PT_HIV_N   256   /* 256 slots × 4 bytes = 0xC0F08000..0xC0F083FC (HIV H1st+H2nd) */
-#define PT_SEN_N   768   /* sensor/EDMAC blocks: 128+64+64+64+64+256+128 */
+#define PT_SEN_N   5000  /* sensor/EDMAC + C0F1 sweep: 904 + 4×1024 = 5000 (2026-04-22) */
 #define PT_DQSIZE    8
 #define PT_TQSIZE    8
 
@@ -186,6 +217,17 @@ struct pt_dump_entry {
     uint32_t r[PT_NREGS];
     uint32_t hiv[PT_HIV_N];
     uint32_t sen[PT_SEN_N];
+    /* Option C1a: LVx5/LVx1 PreproPath state struct snapshots (256 B each).
+     * DAT_00494074 @ 0xFF494074 -> 0x00032958 (LVx5 path state)
+     * DAT_00491544 @ 0xFF491544 -> 0x00032570 (LVx1 path state) */
+    uint32_t lvx5_state[64];
+    uint32_t lvx1_state[64];
+    /* v20 2026-04-19: EDMAC#24 (HIV input DMA) config struct area.
+     * Covers LVx1_Ta10_StartPreproPath RAM configs:
+     *   0x000327B4 (DAT_0049308c), 0x000327E0 (DAT_0049347c cfg),
+     *   0x0003280C (DAT_00493474), 0x00032838 (DAT_00493088), 0x00032880,
+     *   0x000328B8. Plus tail for 60fps variant at 0x00032F30+. */
+    uint32_t edmac24_cfg[128];   /* 512 B: 0x000327B0..0x000329AC */
     uint32_t sweep_val;
     int      wtrace_snap;  /* wtrace_w at time of capture → print last N entries */
     char     reason;
@@ -512,10 +554,65 @@ static unsigned int cam_dump_vsync_cbr(unsigned int unused)
         r[116] = shamem_read(0xC0F04218);
         r[117] = shamem_read(0xC0F0421C);
 
-        /* r[118..156] DISABLED 2026-04-18: shamem_read na 0xC0F08xxx/0xC0F11xxx
-         * má side-effect → tint v horní části portrait LV.
-         * Keeping r[] layout = 0 aby log format zůstal stejný. */
-        for (int _i = 118; _i <= 156; _i++) r[_i] = 0;
+        /* H1st scaler INPUT stage (found via LVx1_StartPreproPath decompile):
+         *   0xC0F08024 = flags (0x1008/0x1108)
+         *   0xC0F08030 = H input (raw sensor width)
+         *   0xC0F08038 = V input (0x800|V_count raw) */
+        r[118] = shamem_read(0xC0F08024);
+        r[119] = shamem_read(0xC0F08030);
+        r[120] = shamem_read(0xC0F08038);
+
+        /* PREPRO resize stage 1: 0xC0F11508..0xC0F11524 */
+        r[121] = shamem_read(0xC0F11508);
+        r[122] = shamem_read(0xC0F1150C);  /* ratio: input|output<<16 */
+        r[123] = shamem_read(0xC0F11510);
+        r[124] = shamem_read(0xC0F11514);
+        r[125] = shamem_read(0xC0F11518);
+        r[126] = shamem_read(0xC0F1151C);
+        r[127] = shamem_read(0xC0F11520);
+        r[128] = shamem_read(0xC0F11524);
+
+        /* PREPRO resize stage 2: 0xC0F11548..0xC0F11564 */
+        r[129] = shamem_read(0xC0F11548);
+        r[130] = shamem_read(0xC0F1154C);  /* ratio: input|output<<16 */
+        r[131] = shamem_read(0xC0F11550);
+        r[132] = shamem_read(0xC0F11554);
+        r[133] = shamem_read(0xC0F11558);
+        r[134] = shamem_read(0xC0F1155C);
+        r[135] = shamem_read(0xC0F11560);
+        r[136] = shamem_read(0xC0F11564);
+
+        /* PREPRO mode + input path */
+        r[137] = shamem_read(0xC0F11110);
+        r[138] = shamem_read(0xC0F11114);
+
+        /* Image pipeline key registers (from FHD scan analysis) */
+        r[139] = shamem_read(0xC0F1124C);  /* output dims? FHD=04ff077f (1280x1920) */
+        r[140] = shamem_read(0xC0F11254);  /* input dims? FHD=049b077f */
+        r[141] = shamem_read(0xC0F11310);  /* LCD V out: FHD=01df0000 (480) */
+        r[142] = shamem_read(0xC0F11314);  /* LCD dims: FHD=027f02cf (640x720) */
+        r[143] = shamem_read(0xC0F11348);  /* scale coeff? FHD=00026b77 */
+        r[144] = shamem_read(0xC0F11354);  /* dims? FHD=04770770 (1144x1904) */
+        r[145] = shamem_read(0xC0F11394);  /* HD buffer: FHD=04f9076f (1274x1904) */
+        r[146] = shamem_read(0xC0F11448);  /* input flags: FHD=00001000 */
+        r[147] = shamem_read(0xC0F11450);  /* INPUT DIMS: FHD=0437077f (1080x1920) */
+        r[148] = shamem_read(0xC0F11594);  /* stage3? FHD=027f03bf (640x960) */
+        r[149] = shamem_read(0xC0F118B0);  /* LCD repeat: FHD=01df02cf (480x720) */
+        r[150] = shamem_read(0xC0F118D4);  /* HD buf copy1 */
+        r[151] = shamem_read(0xC0F118D8);  /* HD buf copy2 */
+        r[152] = shamem_read(0xC0F1192C);  /* preview dims: FHD=02ff047f (768x1152) */
+        r[153] = shamem_read(0xC0F11A88);  /* resize ctrl: FHD=80000000 (1:1) */
+        r[154] = shamem_read(0xC0F11A9C);  /* resize in: FHD=0437077f (1080x1920) */
+        r[155] = shamem_read(0xC0F11AC8);  /* resize ctrl2: FHD=80000000 (1:1) */
+        r[156] = shamem_read(0xC0F11ADC);  /* resize in2: FHD=0437077f (1080x1920) */
+
+        /* StartPreproPath HIV direct writes (Codex 2026-04-16): singletons
+         * that nejsou v 0xC0F08000..83FC HIV sweep. */
+        r[157] = shamem_read(0xC0F0814C);  /* HIV control/mode */
+        r[158] = shamem_read(0xC0F081E4);  /* HIV fallback write */
+        r[159] = shamem_read(0xC0F081E8);  /* HIV fallback write */
+        r[160] = shamem_read(0xC0F081F0);  /* HIV fallback write */
+        r[161] = shamem_read(0xC0F081F4);  /* HIV fallback write */
 
         /* Full HIV block sweep 0xC0F08000..0xC0F083FC (256 regs × 4 bytes).
          * Covers HIV H1st + H2nd. FHD↔portrait diff analysis. */
@@ -533,6 +630,21 @@ static unsigned int cam_dump_vsync_cbr(unsigned int unused)
                     d->sen[idx++] = shamem_read(sen_blocks[b].base + i * 4);
                 }
             }
+        }
+
+        /* Option C1a: LVx5/LVx1 PreproPath state struct (256 B each).
+         * Direct RAM reads — no MMIO side-effects. */
+        for (int i = 0; i < 64; i++) {
+            d->lvx5_state[i] = *(volatile uint32_t *)(0x00032958 + i * 4);
+            d->lvx1_state[i] = *(volatile uint32_t *)(0x00032570 + i * 4);
+        }
+
+        /* v20 2026-04-19: EDMAC#24 HIV-input DMA config area (512 B RAM dump).
+         * Direct memory read (no shamem) — these are DMA descriptor structs
+         * pointed to by DAT_0049308c..0049309c in LVx1_Ta10_StartPreproPath.
+         * FHD↔portrait diff reveals whether Canon reconfigures input transfer dims. */
+        for (int i = 0; i < 128; i++) {
+            d->edmac24_cfg[i] = *(volatile uint32_t *)(0x000327B0 + i * 4);
         }
 
         pt_dq_w = next_dq;
@@ -635,6 +747,19 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                r[108], r[109], r[110], r[111]);
             WL("HIV_EXT: 194=%08x 198=%08x 19C=%08x 1A0=%08x",
                r[112], r[113], r[114], r[115]);
+            /* v89: expose HIV enable/mode regs already read but not emitted */
+            WL("HIV_CTL: 08180=%08x 0814C=%08x 081E4=%08x 081E8=%08x",
+               r[87], r[157], r[158], r[159]);
+            /* v59: scaler chain spam visibility — 3 regs overridden every poll.
+             * pre/post track 0xC0F1155C (S2b, main indicator). Also show S1b + S2 current. */
+            WL("OVR_TRACE: pre=%08x post=%08x writes=%08x",
+               (&crop_ovr_pre    ? crop_ovr_pre    : 0),
+               (&crop_ovr_post   ? crop_ovr_post   : 0),
+               (&crop_ovr_writes ? crop_ovr_writes : 0));
+            WL("OVR_CURR: S1b(1151C)=%08x S2(11558)=%08x S2b(1155C)=%08x",
+               shamem_read(0xC0F1151C),
+               shamem_read(0xC0F11558),
+               shamem_read(0xC0F1155C));
             WL("YUV_EXT: 04218=%08x 0421C=%08x",
                r[116], r[117]);
             WL("H1ST_IN: 08024=%08x 08030=%08x 08038=%08x",
@@ -659,6 +784,8 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                r[151], r[152], r[153], r[154]);
             WL("IPIPE5:  1AC8=%08x 1AD8=%08x",
                r[155], r[156]);
+            WL("HIV_SGL: 0814C=%08x 081E4=%08x 081E8=%08x 081F0=%08x 081F4=%08x",
+               r[157], r[158], r[159], r[160], r[161]);
 
             /* Full HIV block 0xC0F08000..0xC0F081FC, 4 regs per line.
              * For FHD↔portrait diff analysis. Nonzero filter. */
@@ -666,6 +793,35 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                 if (d->hiv[i] | d->hiv[i+1] | d->hiv[i+2] | d->hiv[i+3]) {
                     WL("HIV%03x: %08x %08x %08x %08x",
                        i*4, d->hiv[i], d->hiv[i+1], d->hiv[i+2], d->hiv[i+3]);
+                }
+            }
+
+            /* Option C1a: LVx5/LVx1 PreproPath state structs — nonzero-filtered. */
+            WL("LVx5_STATE @0x32958 (DAT_00494074):");
+            for (int i = 0; i < 64; i += 4) {
+                if (d->lvx5_state[i] | d->lvx5_state[i+1] |
+                    d->lvx5_state[i+2] | d->lvx5_state[i+3]) {
+                    WL("  L5+%02x: %08x %08x %08x %08x",
+                       i*4, d->lvx5_state[i],   d->lvx5_state[i+1],
+                            d->lvx5_state[i+2], d->lvx5_state[i+3]);
+                }
+            }
+            WL("LVx1_STATE @0x32570 (DAT_00491544):");
+            for (int i = 0; i < 64; i += 4) {
+                if (d->lvx1_state[i] | d->lvx1_state[i+1] |
+                    d->lvx1_state[i+2] | d->lvx1_state[i+3]) {
+                    WL("  L1+%02x: %08x %08x %08x %08x",
+                       i*4, d->lvx1_state[i],   d->lvx1_state[i+1],
+                            d->lvx1_state[i+2], d->lvx1_state[i+3]);
+                }
+            }
+            WL("EDMAC24_CFG @0x327B0 (512 B — LVx1_Ta10 HIV-input DMA structs):");
+            for (int i = 0; i < 128; i += 4) {
+                if (d->edmac24_cfg[i] | d->edmac24_cfg[i+1] |
+                    d->edmac24_cfg[i+2] | d->edmac24_cfg[i+3]) {
+                    WL("  E24+%03x: %08x %08x %08x %08x",
+                       i*4, d->edmac24_cfg[i],   d->edmac24_cfg[i+1],
+                            d->edmac24_cfg[i+2], d->edmac24_cfg[i+3]);
                 }
             }
 

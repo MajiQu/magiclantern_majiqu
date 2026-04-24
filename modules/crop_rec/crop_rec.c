@@ -3527,6 +3527,139 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
     crop_ovr_pre++;
     if (crop_preset == CROP_PRESET_1x3 && lv) crop_ovr_post++;
 
+    /* v85 (2026-04-23): LV PIPELINE SWITCH TIMELINE CAPTURE.
+     * User insight: po boot se na 2s ukáže FHD (normal), pak přepnutí do 1x3 → stretch.
+     * IPIPE override (v82-v84) přepisuje JEDEN registr, ale Canon během switch mění
+     * více registrů najednou. Potřebujeme zmapovat CELÝ set pro Bilal-style multi-override.
+     *
+     * Workflow (read-only, žádné writy):
+     *   1) Pre-phase: crop_preset != 1x3 && lv → sample všech regs → keep latest snapshot
+     *   2) Detect přechod !1x3 → 1x3 → freeze pre_snap, start transient log
+     *   3) Next 30 polls: log každý změněný registr (delta vs previous poll)
+     *   4) Post: snapshot final state, dump vše do v85switch.log
+     *
+     * User instrukce:
+     *   Boot → LV bez presetu (FHD) → 2s → Q → preset=1x3 → 3s → NotifyBox s log path. */
+    {
+        #define V85_REG_N 30
+        static const uint32_t v85_regs[V85_REG_N] = {
+            0xC0F11344, 0xC0F11348, 0xC0F1134C, 0xC0F11350, 0xC0F11354,
+            0xC0F11388, 0xC0F11394, 0xC0F113BC, 0xC0F11450, 0xC0F11454,
+            0xC0F1154C,
+            0xC0F08180, 0xC0F08184, 0xC0F08188, 0xC0F0818C, 0xC0F08194,
+            0xC0F08198, 0xC0F081A0, 0xC0F08240,
+            0xC0F04908, 0xC0F04910, 0xC0F26808, 0xC0F26810,
+            0xC0F38070, 0xC0F38080, 0xC0F383DC, 0xC0F38434,
+            0xC0F0B054, 0xC0F0B070, 0xC0F0B074
+        };
+        static int      v85_state         = 0;  /* 0=pre-sampling, 1=post-transient, 2=done */
+        static uint32_t v85_pre[V85_REG_N];
+        static uint32_t v85_last[V85_REG_N];
+        static uint32_t v85_post[V85_REG_N];
+        static int      v85_pre_captured  = 0;
+        static int      v85_trans_poll    = 0;
+        static struct { unsigned short poll; unsigned short ridx; uint32_t oldv; uint32_t newv; } v85_ev[100];
+        static int      v85_ev_n          = 0;
+
+        if (v85_state < 2 && lv) {
+            uint32_t snap[V85_REG_N];
+            int i;
+            for (i = 0; i < V85_REG_N; i++) {
+                snap[i] = shamem_read(v85_regs[i]);
+            }
+
+            if (v85_state == 0) {
+                if (crop_preset != CROP_PRESET_1x3) {
+                    /* rolling baseline capture */
+                    for (i = 0; i < V85_REG_N; i++) v85_pre[i] = snap[i];
+                    v85_pre_captured = 1;
+                } else if (v85_pre_captured) {
+                    /* transition caught */
+                    for (i = 0; i < V85_REG_N; i++) v85_last[i] = snap[i];
+                    v85_state       = 1;
+                    v85_trans_poll  = 1;
+                    NotifyBox(1500, "v85 switch caught");
+                } else {
+                    /* booted directly in 1x3 — no baseline available */
+                    v85_state = 2;
+                    NotifyBox(3000, "v85 ABORT: preset=1x3 at entry, no baseline");
+                }
+            } else if (v85_state == 1) {
+                for (i = 0; i < V85_REG_N; i++) {
+                    if (snap[i] != v85_last[i]) {
+                        if (v85_ev_n < 100) {
+                            v85_ev[v85_ev_n].poll = v85_trans_poll;
+                            v85_ev[v85_ev_n].ridx = i;
+                            v85_ev[v85_ev_n].oldv = v85_last[i];
+                            v85_ev[v85_ev_n].newv = snap[i];
+                            v85_ev_n++;
+                        }
+                        v85_last[i] = snap[i];
+                    }
+                }
+                v85_trans_poll++;
+                if (v85_trans_poll >= 30) {
+                    for (i = 0; i < V85_REG_N; i++) v85_post[i] = snap[i];
+
+                    char path[64];
+                    snprintf(path, sizeof(path), "B:/ML/LOGS/v85switch.log");
+                    FILE *vf = FIO_CreateFile(path);
+                    if (!vf) {
+                        snprintf(path, sizeof(path), "A:/ML/LOGS/v85switch.log");
+                        vf = FIO_CreateFile(path);
+                    }
+                    if (vf) {
+                        char ln[160];
+                        #define VL(fmt, ...) do { \
+                            snprintf(ln, sizeof(ln), fmt "\n", ##__VA_ARGS__); \
+                            FIO_WriteFile(vf, ln, strlen(ln)); \
+                        } while(0)
+                        VL("=== v85 LV pipeline switch timeline ===");
+                        VL("transient polls=%d  events=%d  reg_count=%d",
+                           v85_trans_poll, v85_ev_n, V85_REG_N);
+                        VL("");
+                        VL("=== pre-switch snapshot (preset != 1x3, LV) ===");
+                        for (i = 0; i < V85_REG_N; i++) {
+                            VL("  %08x = %08x", v85_regs[i], v85_pre[i]);
+                        }
+                        VL("");
+                        VL("=== transient events (poll# since switch, reg, old -> new) ===");
+                        for (i = 0; i < v85_ev_n; i++) {
+                            VL("  poll+%u  %08x : %08x -> %08x",
+                               v85_ev[i].poll, v85_regs[v85_ev[i].ridx],
+                               v85_ev[i].oldv, v85_ev[i].newv);
+                        }
+                        VL("");
+                        VL("=== post-switch stable (1x3 after %d polls) ===", v85_trans_poll);
+                        for (i = 0; i < V85_REG_N; i++) {
+                            VL("  %08x = %08x", v85_regs[i], v85_post[i]);
+                        }
+                        VL("");
+                        VL("=== delta pre -> post (changed regs) ===");
+                        int changed = 0;
+                        for (i = 0; i < V85_REG_N; i++) {
+                            if (v85_post[i] != v85_pre[i]) {
+                                VL("  %08x : %08x -> %08x",
+                                   v85_regs[i], v85_pre[i], v85_post[i]);
+                                changed++;
+                            }
+                        }
+                        VL("");
+                        VL("changed_regs=%d of %d", changed, V85_REG_N);
+                        VL("=== END v85 ===");
+                        #undef VL
+                        FIO_CloseFile(vf);
+                        NotifyBox(3000, "v85 log: %s ev=%d", path, v85_ev_n);
+                    } else {
+                        NotifyBox(3000, "v85 log: FIO_CreateFile FAIL");
+                    }
+                    v85_state = 2;
+                }
+            }
+        }
+        #undef V85_REG_N
+    }
+
     /* v82b (2026-04-23): Standalone Thumb-shadow probe — fires v LV1+1x3 (NEvyžaduje LVx5).
      * Po 50 polls v 1x3+lv state: read shadow + MMIO, dump do v82shadow.log, NotifyBox.
      * READ-ONLY, žádné writy. Logged jednou per session. */
@@ -4516,6 +4649,131 @@ static unsigned int crop_rec_vsync_cbr(unsigned int ctx)
         }
     }
     #endif
+
+    /* v88 (2026-04-24): HIV V_OFFSET=0x214 + DIAGNOSTIC CONTEXT READ.
+     * v87 result: růžová zmizela (Bayer OK), ale stále spodní freeze + GAP mezi
+     * live-top a freeze-bottom. Gap = HIV output končí v row N = current V_SIZE.
+     * v88 = read HIV V_SIZE, H_SIZE, H_OFFSET, reg180, reg240, EDMAC#24 Size B
+     * v arming phase (před override) + dump do logu. Target zůstává 0x214 pro
+     * visual continuity. Po v88 log → v89 cíleně override V_SIZE. */
+    #if 1
+    {
+        static int      v86_phase      = 0;   /* 0=arming, 1=active-logging, 2=done */
+        static int      v86_arm_cnt    = 0;
+        static int      v86_tick       = 0;
+        static int      v86_writes     = 0;
+        static int      v86_holds      = 0;
+        static int      v86_overwrites = 0;
+        static uint32_t v86_target     = 0x00000214;  /* v87 EVEN offset (532 rows) */
+        static uint32_t v86_sb         = 0;
+        static uint32_t v86_pre_mmio   = 0;
+        static uint32_t v86_pre_shadow = 0;
+        /* v88 HIV/EDMAC context snapshot (pre-override) */
+        static uint32_t v88_hiv_180    = 0;
+        static uint32_t v88_hiv_184    = 0;  /* V_SIZE */
+        static uint32_t v88_hiv_188    = 0;  /* H_SIZE */
+        static uint32_t v88_hiv_190    = 0;  /* H_OFFSET */
+        static uint32_t v88_hiv_240    = 0;
+        static uint32_t v88_edmac_26810 = 0; /* EDMAC#24 Size B */
+
+        if (v86_phase == 0) {
+            v86_arm_cnt++;
+            if (v86_arm_cnt >= 50) {
+                uint32_t sb = MEM(0x01E80140);
+                if (sb) {
+                    uint32_t m = shamem_read(0xC0F0818C);
+                    uint32_t s = MEM((0xC0F0818C & 0x7FFFF) + sb);
+                    v86_pre_mmio   = m;
+                    v86_pre_shadow = s;
+                    /* v88: grab HIV + EDMAC context BEFORE override starts */
+                    v88_hiv_180     = shamem_read(0xC0F08180);
+                    v88_hiv_184     = shamem_read(0xC0F08184);
+                    v88_hiv_188     = shamem_read(0xC0F08188);
+                    v88_hiv_190     = shamem_read(0xC0F08190);
+                    v88_hiv_240     = shamem_read(0xC0F08240);
+                    v88_edmac_26810 = shamem_read(0xC0F26810);
+                    if (m == s) {
+                        v86_sb    = sb;
+                        v86_phase = 1;
+                        NotifyBox(2000, "v88 HIV ctx probe ON");
+                    } else {
+                        v86_phase = 2;
+                        NotifyBox(3000, "v88 ABORT: shadow divergence");
+                    }
+                }
+            }
+        } else if (v86_phase == 1) {
+            uint32_t sb = v86_sb;
+            if (sb && v86_writes < 10000) {
+                uint32_t cur = shamem_read(0xC0F0818C);
+                if (cur == v86_target) {
+                    v86_holds++;
+                } else {
+                    MEM(0xC0F0818C) = v86_target;
+                    MEM((0xC0F0818C & 0x7FFFF) + sb) = v86_target;
+                    v86_writes++;
+                    v86_overwrites++;
+                }
+            }
+            v86_tick++;
+            if (v86_tick >= 500) {
+                uint32_t final_mmio   = shamem_read(0xC0F0818C);
+                uint32_t final_shadow = sb ? MEM((0xC0F0818C & 0x7FFFF) + sb) : 0;
+
+                char path[64];
+                snprintf(path, sizeof(path), "B:/ML/LOGS/v88ctx.log");
+                FILE *vf = FIO_CreateFile(path);
+                if (!vf) {
+                    snprintf(path, sizeof(path), "A:/ML/LOGS/v88ctx.log");
+                    vf = FIO_CreateFile(path);
+                }
+                if (vf) {
+                    char ln[160];
+                    #define VL(fmt, ...) do { \
+                        snprintf(ln, sizeof(ln), fmt "\n", ##__VA_ARGS__); \
+                        FIO_WriteFile(vf, ln, strlen(ln)); \
+                    } while(0)
+                    VL("=== v88 HIV V_OFFSET=0x214 + CONTEXT PROBE (LV+1x3) ===");
+                    VL("target=0x%08x  (V_offset = %d rows)", v86_target, v86_target);
+                    VL("ticks=%d writes=%d holds=%d overwrites=%d",
+                       v86_tick, v86_writes, v86_holds, v86_overwrites);
+                    VL("shadow_base=%08x", sb);
+                    VL("pre_mmio=%08x pre_shadow=%08x match=%d",
+                       v86_pre_mmio, v86_pre_shadow,
+                       (v86_pre_mmio == v86_pre_shadow));
+                    VL("final_mmio=%08x final_shadow=%08x",
+                       final_mmio, final_shadow);
+                    VL("hold_ratio=%d%%",
+                       v86_tick ? (v86_holds * 100 / v86_tick) : 0);
+                    VL("");
+                    VL("HIV/EDMAC context (pre-override, preset=1x3, LV):");
+                    VL("  reg180        = %08x", v88_hiv_180);
+                    VL("  V_SIZE (184)  = %08x  (lo=%d hi=%d)",
+                       v88_hiv_184, v88_hiv_184 & 0xFFFF, v88_hiv_184 >> 16);
+                    VL("  H_SIZE (188)  = %08x  (lo=%d hi=%d)",
+                       v88_hiv_188, v88_hiv_188 & 0xFFFF, v88_hiv_188 >> 16);
+                    VL("  H_OFFSET(190) = %08x", v88_hiv_190);
+                    VL("  reg240        = %08x", v88_hiv_240);
+                    VL("  EDMAC24(26810)= %08x", v88_edmac_26810);
+                    VL("");
+                    VL("Interpretace GAP artefaktu:");
+                    VL("  N = HIV output end row = V_SIZE.lo ?");
+                    VL("  gap begin ~ V_SIZE.lo → display_height");
+                    VL("  freeze = stale VRAM content z pre-1x3 FHD framu");
+                    VL("=== END v88 ===");
+                    #undef VL
+                    FIO_CloseFile(vf);
+                    NotifyBox(3000, "v88 log: V=%08x H=%08x",
+                              v88_hiv_184, v88_hiv_188);
+                } else {
+                    NotifyBox(3000, "v88 log: FIO_CreateFile FAIL");
+                }
+                v86_phase = 2;
+            }
+        }
+    }
+    #endif
+
     return 0;
 }
 
