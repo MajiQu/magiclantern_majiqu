@@ -261,6 +261,9 @@ static int32_t  reg_83d4 = 0;
 static int32_t  reg_83dc = 0;
 static int32_t  reg_8024 = 0;
 static uint32_t cmos1_lo = 0, cmos1_hi = 0;
+/* v110 (2026-04-25): diagnostika — zaznamená poslední cmos_new[1] hodnotu aplikovanou
+ * v cmos_hook. Pomůže rozlišit zda 1x3 baseline (PACK12(7,14)=0x387) je aktivní. */
+static volatile uint32_t cmos1_last_applied = 0;
 static uint32_t cmos0 = 0;
 static uint32_t cmos1 = 0;
 static uint32_t cmos2 = 0;
@@ -801,10 +804,15 @@ static void FAST cmos_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
     
     
     /* menu overrides */
-    if (cmos1_lo || cmos1_hi)
+    /* v110 (2026-04-25): user request — pro 1x3 NIKDY nepřepsat menu cmos1
+     * (memory cmos_hi_yoffset: PACK12(7,14)=0x387 baseline = raw_ah 2340).
+     * Menu cmos1_lo/hi override zachován jen pro non-1x3 preset experimenty. */
+    if ((cmos1_lo || cmos1_hi) && crop_preset != CROP_PRESET_1x3)
     {
         cmos_new[1] = PACK12(cmos1_lo,cmos1_hi);
     }
+    /* v110: zaznamenat poslední cmos[1] hodnotu pro diagnostiku */
+    cmos1_last_applied = cmos_new[1];
     
     if (cmos2)
     {
@@ -2017,9 +2025,29 @@ static inline uint32_t reg_override_40_fps(uint32_t reg, uint32_t old_val)
     return reg_override_bits(reg, old_val);
 }
 
+extern volatile int v95_hits_11450;
+extern volatile int v95_hits_11394;
+extern volatile int v95_hits_06804;
+extern volatile int v97_hits_08184;
+extern volatile int v98_hits_0818c;
+extern volatile int v101_hits_b0dc;
+extern volatile int v101_hits_04908;
+extern volatile int v101_hits_04910;
+extern volatile int v104_hits_b070;
+
 static inline uint32_t reg_override_1x3(uint32_t reg, uint32_t old_val)
 {
-    
+    /* v95/v97/v98/v101: count fired hits per reg — diagnostika dispatch flow */
+    if (reg == 0xC0F11450) v95_hits_11450++;
+    else if (reg == 0xC0F11394) v95_hits_11394++;
+    else if (reg == 0xC0F06804) v95_hits_06804++;
+    else if (reg == 0xC0F08184) v97_hits_08184++;
+    else if (reg == 0xC0F0818C) v98_hits_0818c++;
+    else if (reg == 0xC0F0B0DC) v101_hits_b0dc++;
+    else if (reg == 0xC0F04908) v101_hits_04908++;
+    else if (reg == 0xC0F04910) v101_hits_04910++;
+    else if (reg == 0xC0F0B070) v104_hits_b070++;
+
     switch (reg)
     {
         case 0xC0F06804:
@@ -2061,6 +2089,19 @@ static inline uint32_t reg_override_1x3(uint32_t reg, uint32_t old_val)
          * direct MMIO spam, so timing respects Canon's own pipeline state transitions. */
         case 0xC0F11394:
             return 0x0922076f;
+
+        /* v111 (2026-04-25): BACKED OUT v94-v106 trio overrides — způsobovaly raw
+         * regression (06804 → 0x0528011B = 1080p mode, raw_ah 2340 → 1258).
+         * v85-era reg_override_1x3 (jen 06804/713c/6014/6008/6010) = stable raw 2340.
+         * Trio nedosahoval desqueeze stejně, ale konflikt s EDMAC10 buffer size
+         * způsobil Canon fallback na safe 1080p sensor mode.
+         *
+         * Backed out cases (zachovány komentem pro budoucí experiment):
+         *   case 0xC0F11450: return 0x0922012b;  -- v94/96, IPIPE3 src size
+         *   case 0xC0F08184: return 0x00000922;  -- v97, HIV V_SIZE=2338
+         *   case 0xC0F0818C: return 0x00000000;  -- v106, V_OFFSET=0 (was no-op anyway)
+         *   case 0xC0F0B0DC: return 0x092107bf;  -- v106, display compositor formula
+         * Counter dispatch (řádky 2032-2040) zachován jako read-only diagnostic. */
     }
 
     return reg_override_bits(reg, old_val);
@@ -2294,11 +2335,70 @@ static void FAST EngDrvOut_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
     {
         regs[1] = 0x0922077f;
     }
+    /* v90 (2026-04-24): LV destination size override — test display-path letterbox.
+     * v91 (2026-04-25) DISABLED: Hook fired (logy 002-011: 04214=0x06f0 vs
+     * baseline 0x12c=300), value 0x06f0=1776 byla 4× větší než LCD render
+     * height → top stretch, bottom freeze (overrun přes LCD framebuffer).
+     * Mechanismus funguje, ale samotná hodnota destination height není
+     * správná páka pro desqueeze. Návrat na clean baseline pro nový plán. */
+    /* else if (reg == 0xC0F04214) { regs[1] = 0x012006f0; } */
 }
 
 static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
     /* v68: engio_write_hook pre-pass disabled. */
+
+    /* v92/v93 (2026-04-25): READ-ONLY engio batch capture s filtrem.
+     * v92 capturoval prvních 12 batches → 272 entries, ale 06804 (mode trigger)
+     * a c0f04xxx (LV dest) se v nich neobjevily — engio_vidmode_ok nikdy
+     * nesepne, override neactivuje. v93: filter na display/HIV/IPIPE banky
+     * + extend cap na 40 batches (zachytí celou init sekvenci). */
+    extern volatile int      v92_phase;
+    extern volatile int      v92_batches;
+    extern volatile int      v92_entries;
+    extern uint32_t          v92_buf_r[];
+    extern uint32_t          v92_buf_v[];
+    if (v92_phase < 2 && crop_preset == CROP_PRESET_1x3 && lv)
+    {
+        if (v92_phase == 0) v92_phase = 1;
+        v92_batches++;
+
+        uint32_t *p = (uint32_t *) regs[0];
+        int batch_n = 0;
+        while (*p != 0xFFFFFFFF && batch_n < 200 && v92_entries < 800)
+        {
+            uint32_t r = *p;
+            /* Filter: sensor/timer (06xxx), HIV (08xxx), display (0Bxxx),
+             * IPIPE (11xxx), LV/EDMAC (04xxx), EDMAC24 (26xxx), CH0 (38xxx) */
+            int keep = 0;
+            uint32_t bank = r & 0xFFFFFF00;
+            if ((r & 0xFFFFF000) == 0xC0F11000) keep = 1;          /* IPIPE all */
+            else if ((r & 0xFFFFF000) == 0xC0F08000) keep = 1;     /* HIV all */
+            else if ((r & 0xFFFFF000) == 0xC0F04000) keep = 1;     /* LV/EDMAC */
+            else if ((r & 0xFFFFFF00) == 0xC0F0B000 ||
+                     (r & 0xFFFFFF00) == 0xC0F0B100) keep = 1;     /* display */
+            else if (r == 0xC0F06804 || r == 0xC0F0713C ||
+                     r == 0xC0F06014 || r == 0xC0F06010 ||
+                     r == 0xC0F06008 || r == 0xC0F0600C) keep = 1; /* mode triggers */
+            else if ((r & 0xFFFFF000) == 0xC0F26000) keep = 1;     /* EDMAC24 */
+            else if ((r & 0xFFFFF000) == 0xC0F38000) keep = 1;     /* CH0 */
+            (void)bank;
+
+            if (keep)
+            {
+                v92_buf_r[v92_entries] = r;
+                v92_buf_v[v92_entries] = *(p + 1);
+                v92_entries++;
+            }
+            batch_n++;
+            p += 2;
+        }
+
+        if (v92_batches >= 40 || v92_entries >= 800)
+        {
+            v92_phase = 3;  /* phase 3 = ready-to-dump (polling_cbr writes file) */
+        }
+    }
 
     uint32_t (*reg_override_func)(uint32_t, uint32_t) =
     get_engio_reg_override_func();
@@ -2323,10 +2423,24 @@ static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
                 : (old == 0x528011B || old == 0x2B6011B     /* 1080p or 720p */
                    || (crop_preset == CROP_PRESET_1x3 && old == 0x0962011B)); /* portrait anamorphic */
             }
-            
+
         }
     }
-    
+
+    /* v96 (2026-04-25): vidmode_ok early gate fix.
+     *
+     * v95 evidence: hits_11450=0 hits_06804=4. reg_override_1x3 dispatch fired
+     * pouze pro batch obsahující 06804, ale 11450 přichází v PŘEDCHOZÍM batchi
+     * (v92batch.log: 11450 na ř.18, 06804 na ř.32+38). engio_vidmode_ok=0
+     * v té chvíli → bail PŘED Smyčkou 2 → 11450 dispatch nikdy nefired.
+     *
+     * Fix: v 1x3 + LV je preset switch explicit user akce — vidmode je
+     * portrait anamorphic. Gate přes 06804 detekci je redundant. Force ON. */
+    if (crop_preset == CROP_PRESET_1x3 && lv)
+    {
+        engio_vidmode_ok = 1;
+    }
+
     /* v9: no portrait display hacks. Canon handles 1x3 display natively.
      * Desqueeze done via 38070 in polling_cbr. */
 
@@ -2474,8 +2588,15 @@ static volatile int       hiv_v_hook_ring_idx = 0;
  *  - User confirmed 2026-04-20: LVx5 recording produces 3584×1320 (different sensor mode
  *    from LVx1 1x3 which is 1920×2234) → LVx5 path cannot help LVx1 portrait squeeze.
  * Override disabled, diagnostic hook retained for future reference. */
+/* v107 → v109 (2026-04-25): DISABLED — empirické testy v108 prokázaly:
+ *   - hiv_v_hook_hits=5, hiv_vsize_override_count=5 → hook fires OK v 1x3 LV preview
+ *   - shamem(0xC0F26810) = 0x05250010 (Canon default) i po našem EngDrvOutLV(0x09220008)
+ *   - EDMAC#24 ch 0x18 26810 je Canon Thumb-enforced (jako 11450/11394) → engio path no-op
+ *   - Navíc RAW recording přepíše VŠECHNY naše override (06804/08184/B0DC) na Canon defaults
+ *     (raw mode má samostatný sensor config; pipeline reset při rec start)
+ * Zachováno disabled aby neaktivoval overhead per-frame EngDrvOutLV calls. */
 #define HIV_VSIZE_OVERRIDE_ENABLE  0
-#define HIV_VSIZE_OVERRIDE_VAL     0x563   /* Canon default, no-op if enabled */
+#define HIV_VSIZE_OVERRIDE_VAL     0x922   /* documented value (no-op when ENABLE=0) */
 /* modules use __mem_malloc (wrapped by fio_malloc/tmp_malloc macros). mlv_lite uses same symbol. */
 extern void* __mem_malloc(size_t size, unsigned int flags, const char* file, unsigned int line);
 extern void  __mem_free(void* buf);
@@ -2492,6 +2613,48 @@ extern uint32_t shamem_read(uint32_t addr);
 volatile uint32_t crop_ovr_pre = 0;
 volatile uint32_t crop_ovr_post = 0;
 volatile uint32_t crop_ovr_writes = 0;
+
+/* v92 batch capture buffer. Engio_write_hook fills, polling_cbr dumps.
+ * 800 × 8 B = 6.4 KB BSS — pod limitem (v75 přetekl na 675 KB). */
+volatile int      v92_phase   = 0;   /* 0=idle, 1=capturing, 2=dumped, 3=ready-to-dump */
+volatile int      v92_batches = 0;
+volatile int      v92_entries = 0;
+uint32_t          v92_buf_r[800];
+uint32_t          v92_buf_v[800];
+
+/* v94: streaming tracker pro 0xC0F11450 (IPIPE3 source).
+ * Sampling 1×poll v 1x3+LV; po 64 samples polling_cbr dumpne timeline.
+ * v103 (2026-04-25): rozšířeno na 4 regy per sample (08184/0818C/B070/B0DC) —
+ * ground truth shamem chování pro HIV banku vs display Bxxx range. */
+#define V94_N 64
+volatile int      v94_phase   = 0;   /* 0=idle, 1=sampling, 2=dumped */
+volatile int      v94_idx     = 0;
+uint32_t          v94_t_ms[V94_N];
+uint32_t          v94_val[V94_N];     /* legacy; v103 zachováno pro 08184 */
+uint32_t          v94_val2[V94_N];    /* v103: 0818C */
+uint32_t          v94_val3[V94_N];    /* v103: B070 */
+uint32_t          v94_val4[V94_N];    /* v103: B0DC */
+uint32_t          v94_val5[V94_N];    /* v108: 0xC0F26810 EDMAC#24 ch 0x18 Size B */
+
+/* v95/v97/v98: counters per-reg pro reg_override_1x3 dispatch.
+ * v96: hits_11450=1, stream 64/64 = 0x077f → fired ale Canon Thumb wins.
+ * v97: hits_08184=3, stream 64/64 = 0x922 → PROPAGUJE (HIV banka má override autoritu),
+ *      ale způsobil tearing (V_SIZE bez V_OFFSET → display overrun).
+ * v98: backout 08184 override; diagnostika 0818C (V_OFFSET) propagation. */
+volatile int      v95_hits_11450 = 0;
+volatile int      v95_hits_11394 = 0;
+volatile int      v95_hits_06804 = 0;
+volatile int      v97_hits_08184 = 0;
+volatile int      v98_hits_0818c = 0;
+/* v101 (2026-04-25): passive counters pro display compositor + EDMAC kandidáty.
+ * Cíl: zjistit zda B0DC (display HIV)/04908/04910 (EDMAC9 ctl) vůbec projdou
+ * engio batch dispatch. Pokud ano → kandidáti pro trio override (V_SIZE+V_OFFSET+sync).
+ * Pokud ne (jako 11394) → musí přes Thumb hook = neúčinné. */
+volatile int      v101_hits_b0dc = 0;
+volatile int      v101_hits_04908 = 0;
+volatile int      v101_hits_04910 = 0;
+/* v104 (2026-04-25): hit counter pro B070 sentinel override (0x0237002a → 0x0237002b). */
+volatile int      v104_hits_b070 = 0;
 
 #ifndef MEM_DMA
 #define MEM_DMA        1
@@ -2637,11 +2800,17 @@ static void FAST hiv_v_diag_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 #if HIV_VSIZE_OVERRIDE_ENABLE
     /* v34: hook now fires AFTER `bl 0x010125f8` (EDMAC#24 setup). Canon just wrote
      * 0xC0F26810 = 0x05630008 (EDMAC ch 0x18 Size B, V=0x563 pull from config struct).
-     * We overwrite to 0x05B30008 so EDMAC transfers +80 extra rows, matching HIV[184].
-     * Also refresh HIV[184] for consistency (idempotent). */
-    EngDrvOutLV(0xC0F08184, HIV_VSIZE_OVERRIDE_VAL);
-    EngDrvOutLV(0xC0F26810, (HIV_VSIZE_OVERRIDE_VAL << 16) | 0x0008);
-    hiv_vsize_override_count++;
+     * We overwrite to (VAL<<16)|0x0008 so EDMAC transfers VAL rows, matching HIV[184].
+     * Also refresh HIV[184] for consistency (idempotent vs reg_override_1x3 case).
+     *
+     * v107 (2026-04-25): Re-enabled pro 1x3 mode. Runtime guard zabraňuje aplikaci
+     * v FHD/LVx5/jiných módech (LVx5 dead end memory v36). */
+    if (crop_preset == CROP_PRESET_1x3 && lv)
+    {
+        EngDrvOutLV(0xC0F08184, HIV_VSIZE_OVERRIDE_VAL);
+        EngDrvOutLV(0xC0F26810, (HIV_VSIZE_OVERRIDE_VAL << 16) | 0x0008);
+        hiv_vsize_override_count++;
+    }
 #endif
 }
 
@@ -3526,6 +3695,103 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
      * fundamentálně nejde bez Thumb hooku na FUN_008d1040. Pivot na LV postprocess. */
     crop_ovr_pre++;
     if (crop_preset == CROP_PRESET_1x3 && lv) crop_ovr_post++;
+
+    /* v103 (2026-04-25): multi-reg shamem ground-truth tracker.
+     * v102 evidence: shamem_read(B0DC) 64/64 = 0x00000000 stable. Three options:
+     *   (a) engio batch posledni writer → runtime opravdu 0 (display path nepouzit?)
+     *   (b) Canon Thumb pise B0DC mimo shamem mirror → engio override no-op
+     *   (c) shamem selektivne nemirroruje Bxxx
+     * v103 ground truth: stream 4 regy soucasne (08184 control, 0818C control,
+     * B070 jako referenci pro Bxxx mirror, B0DC). Pokud B070 vraci 0x04ff07c7
+     * (memory hand-off hodnota) → shamem mirror funguje pro Bxxx → B0DC opravdu 0.
+     * Pokud B070=0 taky → shamem selektivni; potreba direct MMIO read. */
+    if (v94_phase < 2 && crop_preset == CROP_PRESET_1x3 && lv)
+    {
+        if (v94_phase == 0) v94_phase = 1;
+        if (v94_idx < V94_N)
+        {
+            v94_t_ms[v94_idx] = get_ms_clock();
+            v94_val[v94_idx]  = shamem_read(0xC0F08184);
+            v94_val2[v94_idx] = shamem_read(0xC0F0818C);
+            v94_val3[v94_idx] = shamem_read(0xC0F0B070);
+            v94_val4[v94_idx] = shamem_read(0xC0F0B0DC);
+            v94_val5[v94_idx] = shamem_read(0xC0F26810);
+            v94_idx++;
+        }
+        else
+        {
+            FILE *vf = FIO_CreateFile("B:/ML/LOGS/v94_11450.log");
+            if (!vf) vf = FIO_CreateFile("A:/ML/LOGS/v94_11450.log");
+            if (vf)
+            {
+                char ln[192];
+                int n;
+                n = snprintf(ln, sizeof(ln),
+                             "=== v111 backout trio overrides (raw recovery) — only diag counters ===\n");
+                FIO_WriteFile(vf, ln, n);
+                n = snprintf(ln, sizeof(ln),
+                             "samples=%d hits_06804=%d hits_11394=%d hits_11450=%d hits_08184=%d\n",
+                             V94_N, v95_hits_06804, v95_hits_11394, v95_hits_11450,
+                             v97_hits_08184);
+                FIO_WriteFile(vf, ln, n);
+                n = snprintf(ln, sizeof(ln),
+                             "hits_0818c=%d hits_b0dc=%d hits_b070=%d hits_04908=%d hits_04910=%d\n",
+                             v98_hits_0818c, v101_hits_b0dc, v104_hits_b070,
+                             v101_hits_04908, v101_hits_04910);
+                FIO_WriteFile(vf, ln, n);
+                n = snprintf(ln, sizeof(ln),
+                             "hiv_v_hook_hits=%d  hiv_vsize_override_count=%d (kde HIV_VSIZE_OVERRIDE_VAL=0x%x)\n",
+                             hiv_v_hook_hits, hiv_vsize_override_count,
+                             HIV_VSIZE_OVERRIDE_VAL);
+                FIO_WriteFile(vf, ln, n);
+                n = snprintf(ln, sizeof(ln),
+                             "cmos1_lo=%d cmos1_hi=%d cmos1_last_applied=0x%x (1x3 baseline = PACK12(7,14)=0x387 → raw_ah 2340)\n\n",
+                             (int)cmos1_lo, (int)cmos1_hi, (unsigned)cmos1_last_applied);
+                FIO_WriteFile(vf, ln, n);
+                for (int i = 0; i < V94_N; i++)
+                {
+                    n = snprintf(ln, sizeof(ln),
+                                 "t=%d ms  08184=%08x 0818c=%08x b070=%08x b0dc=%08x 26810=%08x\n",
+                                 (int)v94_t_ms[i], (unsigned)v94_val[i],
+                                 (unsigned)v94_val2[i], (unsigned)v94_val3[i],
+                                 (unsigned)v94_val4[i], (unsigned)v94_val5[i]);
+                    FIO_WriteFile(vf, ln, n);
+                }
+                FIO_CloseFile(vf);
+                NotifyBox(2000, "v111 trio off OK");
+            }
+            v94_phase = 2;
+        }
+    }
+
+    /* v92 (2026-04-25): dump engio batch capture když engio_write_hook nasignalizoval
+     * (phase 3). File I/O zde safe — polling_cbr je pomalá, mimo Canon resource locks. */
+    if (v92_phase == 3)
+    {
+        FILE *vf = FIO_CreateFile("B:/ML/LOGS/v92batch.log");
+        if (!vf) vf = FIO_CreateFile("A:/ML/LOGS/v92batch.log");
+        if (vf)
+        {
+            char ln[96];
+            int n;
+            n = snprintf(ln, sizeof(ln),
+                         "=== v92 engio batch capture (preset=1x3, LV) ===\n");
+            FIO_WriteFile(vf, ln, n);
+            n = snprintf(ln, sizeof(ln),
+                         "batches=%d entries=%d\n\n",
+                         v92_batches, v92_entries);
+            FIO_WriteFile(vf, ln, n);
+            for (int i = 0; i < v92_entries; i++)
+            {
+                n = snprintf(ln, sizeof(ln), "%08x %08x\n",
+                             v92_buf_r[i], v92_buf_v[i]);
+                FIO_WriteFile(vf, ln, n);
+            }
+            FIO_CloseFile(vf);
+            NotifyBox(2000, "v92 batch log: %d ent", v92_entries);
+        }
+        v92_phase = 2;  /* done */
+    }
 
     /* v85 (2026-04-23): LV PIPELINE SWITCH TIMELINE CAPTURE.
      * User insight: po boot se na 2s ukáže FHD (normal), pak přepnutí do 1x3 → stretch.
@@ -4655,8 +4921,13 @@ static unsigned int crop_rec_vsync_cbr(unsigned int ctx)
      * live-top a freeze-bottom. Gap = HIV output končí v row N = current V_SIZE.
      * v88 = read HIV V_SIZE, H_SIZE, H_OFFSET, reg180, reg240, EDMAC#24 Size B
      * v arming phase (před override) + dump do logu. Target zůstává 0x214 pro
-     * visual continuity. Po v88 log → v89 cíleně override V_SIZE. */
-    #if 1
+     * visual continuity. Po v88 log → v89 cíleně override V_SIZE.
+     *
+     * v91 (2026-04-25): DISABLED — tento blok byl zdroj "spodní freeze"
+     * regrese. HIV V_OFFSET=0x214 přesune HIV read window 532 rows dolů,
+     * output přejede LCD buffer → spodní část display zamrzlá. User explicitně
+     * žádal návrat na pre-regression baseline před dalším desqueeze pokusem. */
+    #if 0
     {
         static int      v86_phase      = 0;   /* 0=arming, 1=active-logging, 2=done */
         static int      v86_arm_cnt    = 0;
