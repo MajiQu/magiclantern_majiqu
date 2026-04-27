@@ -70,6 +70,15 @@ extern int __attribute__((weak)) crop_preset_index;
 extern volatile uint32_t __attribute__((weak)) crop_ovr_pre;
 extern volatile uint32_t __attribute__((weak)) crop_ovr_post;
 extern volatile uint32_t __attribute__((weak)) crop_ovr_writes;
+extern volatile int      __attribute__((weak)) v129_c0f3b_writes;
+/* v127: compositor cfg hook diagnostic */
+extern volatile uint32_t __attribute__((weak)) compositor_module_sig;
+extern volatile int      __attribute__((weak)) compositor_hook_hits;
+extern volatile uint32_t __attribute__((weak)) compositor_hook_param1;
+extern volatile uint32_t __attribute__((weak)) compositor_hook_p4_orig;
+extern volatile uint32_t __attribute__((weak)) compositor_hook_p6_orig;
+extern volatile uint32_t __attribute__((weak)) compositor_hook_p1e_orig;
+extern volatile uint32_t __attribute__((weak)) compositor_hook_p1f_orig;
 
 /* mlv_lite internal vars — weak, address is 0 if mlv_lite not loaded */
 extern int __attribute__((weak)) res_x;
@@ -710,6 +719,18 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                r[28], r[29], r[30], r[31]);
             WL("DISP:    B000=%08x B004=%08x B054=%08x B058=%08x B064=%08x B070=%08x",
                r[32], r[33], r[34], r[35], r[36], r[37]);
+            /* v125: dual-read C0F0B write port (vedle C0F3B mirror banky) — verifikuje
+             * ML override propagaci po Ghidra finding že B054 v ROM neexistuje (B05C správný). */
+            WL("DISP_W:  0B05C=%08x 0B070=%08x 0B074=%08x 0B0DC=%08x (3B054=%08x 3B070=%08x)",
+               shamem_read(0xC0F0B05C), shamem_read(0xC0F0B070),
+               shamem_read(0xC0F0B074), shamem_read(0xC0F0B0DC),
+               r[34], r[37]);
+            /* v127c: compositor cfg hook diagnostic — sig=C127BEEF znamená v127 modul
+             * loaded; sig=0 znamená cam_dump weak symbol unresolved (ne v127). */
+            WL("HOOK_C:  sig=%08x hits=%d p1=%08x p4=%08x p6=%08x p1e=%08x p1f=%08x",
+               compositor_module_sig, compositor_hook_hits, compositor_hook_param1,
+               compositor_hook_p4_orig, compositor_hook_p6_orig,
+               compositor_hook_p1e_orig, compositor_hook_p1f_orig);
             WL("CH1_CFG: 38800=%08x 38804=%08x 38808=%08x 3880C=%08x 38824=%08x 38864=%08x",
                r[38], r[39], r[40], r[41], r[42], r[43]);
             WL("CH1_HV:  38870=%08x 38878=%08x 3887C=%08x 38880=%08x 38894=%08x 388A0=%08x",
@@ -757,10 +778,11 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                r[87], r[157], r[158], r[159]);
             /* v59: scaler chain spam visibility — 3 regs overridden every poll.
              * pre/post track 0xC0F1155C (S2b, main indicator). Also show S1b + S2 current. */
-            WL("OVR_TRACE: pre=%08x post=%08x writes=%08x",
+            WL("OVR_TRACE: pre=%08x post=%08x writes=%08x c0f3b_w=%08x",
                (&crop_ovr_pre    ? crop_ovr_pre    : 0),
                (&crop_ovr_post   ? crop_ovr_post   : 0),
-               (&crop_ovr_writes ? crop_ovr_writes : 0));
+               (&crop_ovr_writes ? crop_ovr_writes : 0),
+               (&v129_c0f3b_writes ? (uint32_t)v129_c0f3b_writes : 0));
             WL("OVR_CURR: S1b(1151C)=%08x S2(11558)=%08x S2b(1155C)=%08x",
                shamem_read(0xC0F1151C),
                shamem_read(0xC0F11558),
