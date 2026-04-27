@@ -184,6 +184,12 @@ static uint32_t ENG_DRV_OUT             = 0;  /* EngDrvOut — single-register w
  * v22 DIAGNOSTIC: capture r1 + r4 (param_1 struct ptr) + hit count, no modification. */
 static uint32_t HIV_V_ADDR_HOOK         = 0;
 static uint32_t MEM_HIV_V_ADDR_HOOK     = 0;
+/* v127 (2026-04-27): display compositor cfg writer FUN_008d75a8 @ 0xFF8D75A8.
+ * Píše C0F3B054/070/074/0DC + 16 sourozenců přes FUN_008d1040 (NE EngDrvOut),
+ * proto naše engio/EngDrvOut hooky je nezachytí. Hook strategie: deep-copy
+ * cfg_struct → ML buffer, mutate pole, R1 → buffer (původní struct nedotčen). */
+static uint32_t COMPOSITOR_CFG_FUNC     = 0;
+static uint32_t MEM_COMPOSITOR_CFG_FUNC = 0;
 
 /* from SENSOR_TIMING_TABLE (fps-engio.c) or FPS override submenu */
 static int fps_main_clock = 0;
@@ -2034,6 +2040,27 @@ extern volatile int v101_hits_b0dc;
 extern volatile int v101_hits_04908;
 extern volatile int v101_hits_04910;
 extern volatile int v104_hits_b070;
+/* v112 (2026-04-26) passive scan kandidátů "missing piece" pro desqueeze trio.
+ * Žádný override — jen counters + stream. Cíl: zjistit které z 5 kandidátů
+ * fakticky procházejí engio batch dispatch v 1x3 LV preset.
+ *   08038 = HIV H1st input height (Ghidra-doc'ed, NEjvyšší priorita)
+ *   08578 = display crop/scale (orientation reg, untested batch status)
+ *   3B028 = display crop/scale (3Bxxx range = úplně neznámý batch status)
+ *   1114C = IPIPE display scale (11xxx range = pravděpodobně Thumb-only)
+ *   08188 = HIV stride / H_SIZE (companion register k 08184) */
+extern volatile int v112_hits_08038;
+extern volatile int v112_hits_08578;
+extern volatile int v112_hits_3B028;
+extern volatile int v112_hits_1114C;
+extern volatile int v112_hits_08188;
+/* Bilal-Basic core trio + Preview Window — z deep-read Bilal crop_rec.c.
+ * 38024 = Basic core scaler V (single-write hook, žádný big-batch konflikt)
+ * 38070 = Preview Window (POZOR: nepsát direct MMIO bez ROM timing guidance)
+ * 383D4 / 383DC = scaler regs companion */
+extern volatile int v112_hits_38024;
+extern volatile int v112_hits_38070;
+extern volatile int v112_hits_383D4;
+extern volatile int v112_hits_383DC;
 
 static inline uint32_t reg_override_1x3(uint32_t reg, uint32_t old_val)
 {
@@ -2047,6 +2074,16 @@ static inline uint32_t reg_override_1x3(uint32_t reg, uint32_t old_val)
     else if (reg == 0xC0F04908) v101_hits_04908++;
     else if (reg == 0xC0F04910) v101_hits_04910++;
     else if (reg == 0xC0F0B070) v104_hits_b070++;
+    /* v112 passive counters — žádný case override v switch dole */
+    else if (reg == 0xC0F08038) v112_hits_08038++;
+    else if (reg == 0xC0F08578) v112_hits_08578++;
+    else if (reg == 0xC0F3B028) v112_hits_3B028++;
+    else if (reg == 0xC0F1114C) v112_hits_1114C++;
+    else if (reg == 0xC0F08188) v112_hits_08188++;
+    else if (reg == 0xC0F38024) v112_hits_38024++;
+    else if (reg == 0xC0F38070) v112_hits_38070++;
+    else if (reg == 0xC0F383D4) v112_hits_383D4++;
+    else if (reg == 0xC0F383DC) v112_hits_383DC++;
 
     switch (reg)
     {
@@ -2090,18 +2127,88 @@ static inline uint32_t reg_override_1x3(uint32_t reg, uint32_t old_val)
         case 0xC0F11394:
             return 0x0922076f;
 
-        /* v111 (2026-04-25): BACKED OUT v94-v106 trio overrides — způsobovaly raw
-         * regression (06804 → 0x0528011B = 1080p mode, raw_ah 2340 → 1258).
-         * v85-era reg_override_1x3 (jen 06804/713c/6014/6008/6010) = stable raw 2340.
-         * Trio nedosahoval desqueeze stejně, ale konflikt s EDMAC10 buffer size
-         * způsobil Canon fallback na safe 1080p sensor mode.
+        /* v113 (2026-04-26): HIV H1st input HEIGHT override.
          *
-         * Backed out cases (zachovány komentem pro budoucí experiment):
-         *   case 0xC0F11450: return 0x0922012b;  -- v94/96, IPIPE3 src size
-         *   case 0xC0F08184: return 0x00000922;  -- v97, HIV V_SIZE=2338
-         *   case 0xC0F0818C: return 0x00000000;  -- v106, V_OFFSET=0 (was no-op anyway)
-         *   case 0xC0F0B0DC: return 0x092107bf;  -- v106, display compositor formula
-         * Counter dispatch (řádky 2032-2040) zachován jako read-only diagnostic. */
+         * v112 passive scan evidence (B:/ML/LOGS/v112scan.log):
+         *   hits_08038 = 3 (z 64 samplů) → reg JE v engio batch dispatch path
+         *   shamem 64/64 stable: 08038 = 0x00000800 (height bits = 0!)
+         *
+         * Per crop_rec.c řádek 2333 Ghidra dokumentace:
+         *   FUN_00290c80(reg_0xC0F08038, iVar5 + param_1[9] & 0x7fff);
+         *   kde iVar5=0x800 a param_1[9]=raw readout height (mask 15-bit)
+         * Canon FHD: 0x800 | 1317 = 0xD25
+         * Canon portrait: 0x800 | 1274 = 0xCFA
+         * Náš stav 1x3+LV: 0x800 | 0 = 0x800 → height NEzapsaná → HIV H1st thinks input=0
+         *
+         * Hypotéza ("missing piece"): když H1st vidí input height=0, IPIPE downsamples
+         * pipeline default na FHD 1317 → V_SIZE 0x525 (squeezed). Override na full
+         * frame height 0x922 (2338) by měl pipeline dimensions sjednotit a pustit
+         * desqueeze.
+         *
+         * Risk mitigation: !RECORDING guard. Trio v94-v106 ukázal že override v 1x3
+         * může způsobit Canon safety fallback na 1080p sensor mode (raw_ah 2340 → 1258).
+         * Override jen mimo recording → raw rec dál na 2340. Test postup:
+         *   1. LV preview 1x3 — visual check zda desqueeze
+         *   2. Pokud ano, zkusit krátký rec → ověřit raw 2340 stable (override muted)
+         *   3. Pokud raw stable → odstranit guard a otestovat override i během rec */
+        case 0xC0F08038:
+            return RECORDING ? old_val : 0x00000922;
+
+        /* v122 (2026-04-26): Bilal koherentní CH0 H1st group (engio leg).
+         * BACKED OUT 04210, 04214 single-reg. Záměrně PONECHÁNO 38024=0x09220207
+         * (proven stable v117-v121; low half 0x207=HIV_H stable napříč FHD i 1x3
+         * → 5D3 38024 low není raw width, je HIV-related; Bilal 650D formula
+         * (RAW_H-0x11) by HIV_H rozbila). 383D4 neoverridujem — pro 5D3 chybí
+         * Bilal entry a Ghidra ROM scan neposkytl 5D3-specific formuli.
+         *
+         * Bilal formula (z magiclantern_bilal/.../crop_rec.c:3836-3846)
+         * applied to 9 well-defined H1st regs:
+         *   38070 = ((Preview_V + 0x9)  << 16) | (Preview_H/4 + 5)
+         *   38078 = ((Preview_H/4 + 6)  << 16) | 1
+         *   3807C =  (Preview_H/4 + 5)  << 16
+         *   38080 = ((Preview_V + 0x7)  << 16) | 2
+         *   38084 =  (Preview_H/4 + 7)  << 16
+         *   38094 =  (Preview_V + 0xa)  << 16
+         *   380A0 =  (Preview_H/4 + 7)  << 16
+         *   380A4 =  (Preview_H/4 + 7)  << 16
+         *   383DC = ((Preview_V + 0x1c) << 16) | (Preview_H/4 + 0x48)
+         *
+         * 5D3+1x3 hodnoty: Preview_H=1928 (raw_aw 1932 - 4), Preview_V=2338 (=0x922
+         * match s 38024 stable high; v122 použil 0x924/2340 → mismatch 2 řádky
+         * mezi 38024 a ostatními regs → mixer image. v123 sjednocuje grupu).
+         *
+         * Dual-path: protože 38070 byl Thumb-only (v119), všechny H1st regs
+         * paralelně overridujeme i v EngDrvOut_hook. !RECORDING guard ponechán. */
+        case 0xC0F38024: return RECORDING ? old_val : 0x09220207;
+        case 0xC0F38070: return RECORDING ? old_val : 0x092B01E7;
+        case 0xC0F38078: return RECORDING ? old_val : 0x01E80001;
+        case 0xC0F3807C: return RECORDING ? old_val : 0x01E70000;
+        case 0xC0F38080: return RECORDING ? old_val : 0x09290002;
+        case 0xC0F38084: return RECORDING ? old_val : 0x01E90000;
+        case 0xC0F38094: return RECORDING ? old_val : 0x092C0000;
+        case 0xC0F380A0: return RECORDING ? old_val : 0x01E90000;
+        case 0xC0F380A4: return RECORDING ? old_val : 0x01E90000;
+        case 0xC0F383DC: return RECORDING ? old_val : 0x093E022A;
+
+        /* v126 (2026-04-27): C0F3B bank přidána. v125 log důkaz:
+         *   DISP_W: 0B070=092807df 0B074=092207df 0B0DC=092207d7  ← naše override v C0F0B
+         *   ALE        3B070=04ff07c7  3B054=04ff0777            ← Canon stock v C0F3B
+         * → C0F3B je SEPARATE bank (ne mirror), display ji používá. Override musí být
+         *   na C0F3B; C0F0B zachováno (harmless pokud reg neexistuje).
+         * Bilal formula (Preview_V=0x922, Preview_H=0x788):
+         *   B054/B05C = ((Preview_V+6)<<16) | (Preview_H+7)    = 0x0928078F
+         *   B070      = ((Preview_V+6)<<16) | (Preview_H+0x57) = 0x092807DF
+         *   B074      =  (Preview_V<<16)    | (Preview_H+0x57) = 0x092207DF
+         *   B0DC      =  (Preview_V<<16)    | (Preview_H+0x4f) = 0x092207D7
+         */
+        case 0xC0F0B05C: return RECORDING ? old_val : 0x0928078F;
+        case 0xC0F0B070: return RECORDING ? old_val : 0x092807DF;
+        case 0xC0F0B074: return RECORDING ? old_val : 0x092207DF;
+        case 0xC0F0B0DC: return RECORDING ? old_val : 0x092207D7;
+        case 0xC0F3B054: return RECORDING ? old_val : 0x0928078F;
+        case 0xC0F3B070: return RECORDING ? old_val : 0x092807DF;
+        case 0xC0F3B074: return RECORDING ? old_val : 0x092207DF;
+        case 0xC0F3B0DC: return RECORDING ? old_val : 0x092207D7;
     }
 
     return reg_override_bits(reg, old_val);
@@ -2318,6 +2425,12 @@ static inline uint32_t portrait_lv_v(void)
 extern volatile uint32_t crop_ovr_writes;
 extern volatile uint32_t crop_ovr_pre;
 extern volatile uint32_t crop_ovr_post;
+/* v116: forward decls pro EngDrvOut path counters */
+extern volatile int v116_edo_26810;
+extern volatile int v116_edo_38024;
+extern volatile int v116_edo_38070;
+extern volatile int v116_edo_383D4;
+extern volatile int v116_edo_383DC;
 
 static void FAST EngDrvOut_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
@@ -2335,6 +2448,55 @@ static void FAST EngDrvOut_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
     {
         regs[1] = 0x0922077f;
     }
+    /* v114 (2026-04-26): HIV H1st input height — second writer path.
+     *
+     * v113 evidence (B:/ML/LOGS/v112scan.log run #2):
+     *   reg_override_1x3 hits_08038=3 (engio batch override fired and returned 0x922)
+     *   shamem 64/64 stable: 08038 = 0x00000800 (zero-height STILL)
+     *
+     * Diagnosis: Canon's EngDrvOut writer path (FUN_00290C80 = 0xFF290C80) is the
+     * DOMINANT writer of 08038 in 1x3 preset. Per Ghidra LVx1_StartPreproPath:
+     *   FUN_00290c80(0xC0F08038, 0x800 + (param_1[9] & 0x7fff))
+     * In 1x3 preset Canon's portrait param_1[9] = 0 (table reuse bug or different
+     * field mapping) → writes 0x800. Override v engio batche je přepsán touto
+     * single-reg cestou ihned po batchi.
+     *
+     * Fix: druhý override v EngDrvOut_hook → catch FUN_00290C80(0xC0F08038, *).
+     * Společně s engio batch override (case v reg_override_1x3) zajistí, že
+     * obě writer cesty zapisují 0x922 → shamem stable, MMIO konzistentní.
+     *
+     * !RECORDING guard zachován (jako v reg_override_1x3) pro raw 2340 safety. */
+    else if (reg == 0xC0F08038)
+    {
+        if (!RECORDING) regs[1] = 0x00000922;
+    }
+    /* v122 (2026-04-26): Bilal koherentní CH0 H1st group (EngDrvOut leg).
+     * Pár k engio leg v reg_override_1x3. 38024 ponechán na 0x09220207
+     * (proven stable, low half = HIV_H 0x207). 383D4 neoverridujem (Ghidra
+     * scan: 5D3 nemá Bilal entry; Canon FHD default 0x001D0020 jeví se OK).
+     *
+     * !RECORDING guard pro raw 2340 safety. */
+    else if (reg == 0xC0F38024) { if (!RECORDING) regs[1] = 0x09220207; v116_edo_38024++; }
+    else if (reg == 0xC0F38070) { if (!RECORDING) regs[1] = 0x092B01E7; v116_edo_38070++; }
+    else if (reg == 0xC0F38078) { if (!RECORDING) regs[1] = 0x01E80001; }
+    else if (reg == 0xC0F3807C) { if (!RECORDING) regs[1] = 0x01E70000; }
+    else if (reg == 0xC0F38080) { if (!RECORDING) regs[1] = 0x09290002; }
+    else if (reg == 0xC0F38084) { if (!RECORDING) regs[1] = 0x01E90000; }
+    else if (reg == 0xC0F38094) { if (!RECORDING) regs[1] = 0x092C0000; }
+    else if (reg == 0xC0F380A0) { if (!RECORDING) regs[1] = 0x01E90000; }
+    else if (reg == 0xC0F380A4) { if (!RECORDING) regs[1] = 0x01E90000; }
+    else if (reg == 0xC0F383DC) { if (!RECORDING) regs[1] = 0x093E022A; v116_edo_383DC++; }
+    /* v126 display compositor — pár k engio leg, BOTH banks (C0F0B + C0F3B) */
+    else if (reg == 0xC0F0B05C) { if (!RECORDING) regs[1] = 0x0928078F; }
+    else if (reg == 0xC0F0B070) { if (!RECORDING) regs[1] = 0x092807DF; }
+    else if (reg == 0xC0F0B074) { if (!RECORDING) regs[1] = 0x092207DF; }
+    else if (reg == 0xC0F0B0DC) { if (!RECORDING) regs[1] = 0x092207D7; }
+    else if (reg == 0xC0F3B054) { if (!RECORDING) regs[1] = 0x0928078F; }
+    else if (reg == 0xC0F3B070) { if (!RECORDING) regs[1] = 0x092807DF; }
+    else if (reg == 0xC0F3B074) { if (!RECORDING) regs[1] = 0x092207DF; }
+    else if (reg == 0xC0F3B0DC) { if (!RECORDING) regs[1] = 0x092207D7; }
+    else if (reg == 0xC0F383D4) v116_edo_383D4++;
+    else if (reg == 0xC0F26810) v116_edo_26810++;
     /* v90 (2026-04-24): LV destination size override — test display-path letterbox.
      * v91 (2026-04-25) DISABLED: Hook fired (logy 002-011: 04214=0x06f0 vs
      * baseline 0x12c=300), value 0x06f0=1776 byla 4× větší než LCD render
@@ -2537,6 +2699,67 @@ static void FAST display_window_hook(uint32_t* regs, uint32_t* stack, uint32_t p
 static int patch_active    = 0;
 static int ch0_hook_active = 0;
 
+/* v127 compositor cfg hook state — non-static = exported pro cam_dump diag */
+static int compositor_hook_active = 0;
+volatile uint32_t compositor_module_sig = 0xC127BEEF;  /* v127c: deploy verifier */
+volatile int      compositor_hook_hits     = 0;
+volatile uint32_t compositor_hook_param1   = 0;
+volatile uint32_t compositor_hook_p4_orig  = 0;
+volatile uint32_t compositor_hook_p6_orig  = 0;
+volatile uint32_t compositor_hook_p1e_orig = 0;
+volatile uint32_t compositor_hook_p1f_orig = 0;
+static uint32_t compositor_cfg_override[64];
+
+static void FAST compositor_cfg_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
+{
+    /* v127: hook FUN_008d75a8 @ 0xFF8D75A8 (display compositor configurator).
+     * Píše C0F3B054/070/074/0DC + 16 sourozenců přes FUN_008d1040 (mimo
+     * engio_write/EngDrvOut → naše dosavadní hooky to neviděly).
+     *
+     * cfg_struct → Bxxx mapping (z decompile FUN_008d75a8):
+     *   p[4]    = source pro B054/B070/B074 low (stock 0x0778)
+     *   p[6]    = source pro B054/B070/B074 high (stock 0x0500)
+     *   p[1]    = určuje iVar7 (1→6, 0→8, jinak→4) pro B074 high diff
+     *   p[1e]   = source pro B0DC low (stock 0x0778)
+     *   p[1f]   = source pro B0DC high (stock 0x04FA)
+     *   B054 = (p[4]-1) | (p[6]-1)<<16
+     *   B070 = (p[4]+0x50-1) | (p[6]-1)<<16
+     *   B074 = (p[4]+0x50-1) | (p[6]-iVar7-1)<<16
+     *   B0DC = (p[1e]+0x47) | (p[1f]-1)<<16
+     *
+     * Bilal targets (Preview_H=0x788, Preview_V=0x922):
+     *   p[4]=0x790, p[6]=0x929 → B054=0928078F, B070=092807DF, B074=092207DF (s p[1]=1)
+     *   p[1e]=0x790, p[1f]=0x923 → B0DC=092207D7
+     *
+     * Strategy: deep-copy cfg → static ML buffer, mutate pole, regs[1]→buffer.
+     * Subcalls FUN_008d77a0/7720/747c v původní funkci sdílí p2 → consistent override.
+     * param_1 (regs[0]): 0=primary bank (override), 0x220=mirror bank (skip). */
+    compositor_hook_hits++;
+    compositor_hook_param1 = regs[0];
+
+    if (regs[0] != 0) return;
+    if (!crop_rec_1x3_active) return;
+    if (RECORDING) return;
+
+    uint32_t *src = (uint32_t*)regs[1];
+    if (!src) return;
+
+    /* snapshot diagnostic */
+    compositor_hook_p4_orig  = src[4];
+    compositor_hook_p6_orig  = src[6];
+    compositor_hook_p1e_orig = src[0x1e];
+    compositor_hook_p1f_orig = src[0x1f];
+
+    for (int i = 0; i < 64; i++) compositor_cfg_override[i] = src[i];
+
+    compositor_cfg_override[4]    = 0x0790;
+    compositor_cfg_override[6]    = 0x0929;
+    compositor_cfg_override[0x1e] = 0x0790;
+    compositor_cfg_override[0x1f] = 0x0923;
+
+    regs[1] = (uint32_t)compositor_cfg_override;
+}
+
 /* v22 (2026-04-19): HIV V-addr diagnostic hook state — pivot to LVx5_StartPreproPath.
  * v21 hook on LVx1_Ta10 (0xFF493378) deployed but dump 014 revealed Canon only reinit
  * pipeline in LVx5 zoom mode (d=5 → 08184/04910/26810 all changed). In LVx1 1x3 preset
@@ -2635,6 +2858,16 @@ uint32_t          v94_val2[V94_N];    /* v103: 0818C */
 uint32_t          v94_val3[V94_N];    /* v103: B070 */
 uint32_t          v94_val4[V94_N];    /* v103: B0DC */
 uint32_t          v94_val5[V94_N];    /* v108: 0xC0F26810 EDMAC#24 ch 0x18 Size B */
+/* v112: 9 missing-piece kandidátů — shamem ground truth každý sample */
+uint32_t          v112_val_08038[V94_N];
+uint32_t          v112_val_08578[V94_N];
+uint32_t          v112_val_3B028[V94_N];
+uint32_t          v112_val_1114C[V94_N];
+uint32_t          v112_val_08188[V94_N];
+uint32_t          v112_val_38024[V94_N];
+uint32_t          v112_val_38070[V94_N];
+uint32_t          v112_val_383D4[V94_N];
+uint32_t          v112_val_383DC[V94_N];
 
 /* v95/v97/v98: counters per-reg pro reg_override_1x3 dispatch.
  * v96: hits_11450=1, stream 64/64 = 0x077f → fired ale Canon Thumb wins.
@@ -2655,6 +2888,38 @@ volatile int      v101_hits_04908 = 0;
 volatile int      v101_hits_04910 = 0;
 /* v104 (2026-04-25): hit counter pro B070 sentinel override (0x0237002a → 0x0237002b). */
 volatile int      v104_hits_b070 = 0;
+/* v112 (2026-04-26): passive scan counters pro "missing piece" kandidáty.
+ * Žádný override → bezpečné při raw recording. Pokud counter > 0 → reg prochází
+ * engio batch dispatch a je kandidát na informed override v v113. */
+volatile int      v112_hits_08038 = 0;
+volatile int      v112_hits_08578 = 0;
+volatile int      v112_hits_3B028 = 0;
+volatile int      v112_hits_1114C = 0;
+volatile int      v112_hits_08188 = 0;
+/* Bilal-Basic core trio + Preview Window */
+volatile int      v112_hits_38024 = 0;
+volatile int      v112_hits_38070 = 0;
+volatile int      v112_hits_383D4 = 0;
+volatile int      v112_hits_383DC = 0;
+/* v116 (2026-04-26): EngDrvOut path counters — discriminator EngDrvOut vs Thumb
+ * pro registry co engio batch nezachytil (hits=0 v reg_override_1x3 dispatch).
+ * Pokud EngDrvOut hits>0 → můžeme přidat override v EngDrvOut_hook (jako 08038).
+ * Pokud =0 → reg jde Thumb path (FUN_008d1040), vyžaduje Thumb hook. */
+volatile int      v116_edo_26810 = 0;
+volatile int      v116_edo_38024 = 0;
+volatile int      v116_edo_38070 = 0;
+volatile int      v116_edo_383D4 = 0;
+volatile int      v116_edo_383DC = 0;
+
+/* v129 (2026-04-27): Cesta C — polling-based C0F3B compositor override.
+ * Canon's compositor writer FUN_008d1040 (Thumb-2) bypasses both engio batch
+ * (reg_override_1x3) and ENG_DRV_OUT writer (EngDrvOut_hook). patch_hook_function
+ * ARM-only (viz feedback_patch_hook_arm_only) → Thumb hook nelze.
+ * Strategie: re-write přes EngDrvOutLV každý polling tick (~20-50 Hz) →
+ * outpace Canon's writer → display compositor source = our 1x3 values.
+ * EngDrvOutLV NE direct MEM (viz feedback_pink_freeze).
+ * Counter sleduje kolikrát jsme zapsali. */
+volatile int      v129_c0f3b_writes = 0;
 
 #ifndef MEM_DMA
 #define MEM_DMA        1
@@ -2855,6 +3120,19 @@ static void update_patch()
             }
         }
 
+        /* v128 (2026-04-27): COMPOSITOR HOOK DISABLED — silent landmine.
+         * patch_hook_function (src/patch.c:927) is ARM-only — reloc_instr uses
+         * ARM-only LOAD_MASK=0x0C000000, REG_PC=15, generates ARM B_INSTR.
+         * FUN_008d75a8 first instr is Thumb-2 wide (PUSH bytes 2D E9 F3 4F).
+         * Install in v127c returned success but if Canon ever called the function,
+         * the patched ARM B-branch would execute as garbage Thumb → crash.
+         * v127c hits=0 (Canon doesn't call in 1x3) saved the camera by accident.
+         * Removed install to eliminate the landmine. compositor_cfg_hook function
+         * body kept as documentation of the cfg→Bxxx formulas. */
+        (void)compositor_cfg_hook;  /* unused */
+        (void)compositor_hook_active;
+        (void)compositor_module_sig;
+
         /* v22 HIV V-addr diagnostic: install hook whenever ML preset active.
          * Hook fires when Canon calls FUN_00494248 (LVx5_StartPreproPath) —
          * i.e., when user zooms to LVx5 (confirmed via dump 014 pipeline reinit). */
@@ -2911,6 +3189,7 @@ static void update_patch()
             unpatch_memory(HIV_V_ADDR_HOOK);
             hiv_v_hook_active = 0;
         }
+        /* v128: compositor cfg hook never installed (ARM-only patch infra). */
     }
 }
 
@@ -3696,6 +3975,24 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
     crop_ovr_pre++;
     if (crop_preset == CROP_PRESET_1x3 && lv) crop_ovr_post++;
 
+    /* v129 (2026-04-27): Cesta C polling C0F3B override DISABLED v v130.
+     * Test (logy 002-010): override technicky drží (3B054=0928078f stable,
+     * c0f3b_w=1130), ALE pink mixer trvá. Důvod: Bilal formula = 5D2 (LV buf
+     * 2338×1928); 5D3 má LV buf 888×394 (portrait letterbox v landscape LCD,
+     * 04210=018a06f0). Compositor source spec mismatch s aktuálním buffer →
+     * čte garbage = pink mixer. Bilal hodnoty NELZE 1:1 přenést na 5D3 — jiný
+     * model, jiné rozlišení. Backout pro clean baseline. */
+    /*
+    if (crop_preset == CROP_PRESET_1x3 && lv && !RECORDING)
+    {
+        EngDrvOutLV(0xC0F3B054, 0x0928078F);
+        EngDrvOutLV(0xC0F3B070, 0x092807DF);
+        EngDrvOutLV(0xC0F3B074, 0x092207DF);
+        EngDrvOutLV(0xC0F3B0DC, 0x092207D7);
+        v129_c0f3b_writes++;
+    }
+    */
+
     /* v103 (2026-04-25): multi-reg shamem ground-truth tracker.
      * v102 evidence: shamem_read(B0DC) 64/64 = 0x00000000 stable. Three options:
      *   (a) engio batch posledni writer → runtime opravdu 0 (display path nepouzit?)
@@ -3716,18 +4013,29 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
             v94_val3[v94_idx] = shamem_read(0xC0F0B070);
             v94_val4[v94_idx] = shamem_read(0xC0F0B0DC);
             v94_val5[v94_idx] = shamem_read(0xC0F26810);
+            /* v112 missing-piece kandidáti — HIV/IPIPE/display banks */
+            v112_val_08038[v94_idx] = shamem_read(0xC0F08038);
+            v112_val_08578[v94_idx] = shamem_read(0xC0F08578);
+            v112_val_3B028[v94_idx] = shamem_read(0xC0F3B028);
+            v112_val_1114C[v94_idx] = shamem_read(0xC0F1114C);
+            v112_val_08188[v94_idx] = shamem_read(0xC0F08188);
+            /* v112 Bilal-Basic core trio + Preview Window */
+            v112_val_38024[v94_idx] = shamem_read(0xC0F38024);
+            v112_val_38070[v94_idx] = shamem_read(0xC0F38070);
+            v112_val_383D4[v94_idx] = shamem_read(0xC0F383D4);
+            v112_val_383DC[v94_idx] = shamem_read(0xC0F383DC);
             v94_idx++;
         }
         else
         {
-            FILE *vf = FIO_CreateFile("B:/ML/LOGS/v94_11450.log");
-            if (!vf) vf = FIO_CreateFile("A:/ML/LOGS/v94_11450.log");
+            FILE *vf = FIO_CreateFile("B:/ML/LOGS/v112scan.log");
+            if (!vf) vf = FIO_CreateFile("A:/ML/LOGS/v112scan.log");
             if (vf)
             {
-                char ln[192];
+                char ln[224];
                 int n;
                 n = snprintf(ln, sizeof(ln),
-                             "=== v111 backout trio overrides (raw recovery) — only diag counters ===\n");
+                             "=== v112 passive scan: missing-piece kandidáti pro desqueeze ===\n");
                 FIO_WriteFile(vf, ln, n);
                 n = snprintf(ln, sizeof(ln),
                              "samples=%d hits_06804=%d hits_11394=%d hits_11450=%d hits_08184=%d\n",
@@ -3740,12 +4048,25 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
                              v101_hits_04908, v101_hits_04910);
                 FIO_WriteFile(vf, ln, n);
                 n = snprintf(ln, sizeof(ln),
-                             "hiv_v_hook_hits=%d  hiv_vsize_override_count=%d (kde HIV_VSIZE_OVERRIDE_VAL=0x%x)\n",
+                             "v112 passive: hits_08038=%d hits_08578=%d hits_3B028=%d hits_1114C=%d hits_08188=%d\n",
+                             v112_hits_08038, v112_hits_08578, v112_hits_3B028,
+                             v112_hits_1114C, v112_hits_08188);
+                FIO_WriteFile(vf, ln, n);
+                n = snprintf(ln, sizeof(ln),
+                             "v112 Bilal: hits_38024=%d hits_38070=%d hits_383D4=%d hits_383DC=%d\n",
+                             v112_hits_38024, v112_hits_38070, v112_hits_383D4, v112_hits_383DC);
+                FIO_WriteFile(vf, ln, n);
+                n = snprintf(ln, sizeof(ln),
+                             "v116 EngDrvOut: edo_26810=%d edo_38024=%d edo_38070=%d edo_383D4=%d edo_383DC=%d\n",
+                             v116_edo_26810, v116_edo_38024, v116_edo_38070, v116_edo_383D4, v116_edo_383DC);
+                FIO_WriteFile(vf, ln, n);
+                n = snprintf(ln, sizeof(ln),
+                             "hiv_v_hook_hits=%d  hiv_vsize_override_count=%d (HIV_VSIZE_OVERRIDE_VAL=0x%x)\n",
                              hiv_v_hook_hits, hiv_vsize_override_count,
                              HIV_VSIZE_OVERRIDE_VAL);
                 FIO_WriteFile(vf, ln, n);
                 n = snprintf(ln, sizeof(ln),
-                             "cmos1_lo=%d cmos1_hi=%d cmos1_last_applied=0x%x (1x3 baseline = PACK12(7,14)=0x387 → raw_ah 2340)\n\n",
+                             "cmos1_lo=%d cmos1_hi=%d cmos1_last_applied=0x%x (1x3 baseline = PACK12(7,14)=0x387)\n\n",
                              (int)cmos1_lo, (int)cmos1_hi, (unsigned)cmos1_last_applied);
                 FIO_WriteFile(vf, ln, n);
                 for (int i = 0; i < V94_N; i++)
@@ -3756,9 +4077,20 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
                                  (unsigned)v94_val2[i], (unsigned)v94_val3[i],
                                  (unsigned)v94_val4[i], (unsigned)v94_val5[i]);
                     FIO_WriteFile(vf, ln, n);
+                    n = snprintf(ln, sizeof(ln),
+                                 "         08038=%08x 08578=%08x 3B028=%08x 1114C=%08x 08188=%08x\n",
+                                 (unsigned)v112_val_08038[i], (unsigned)v112_val_08578[i],
+                                 (unsigned)v112_val_3B028[i], (unsigned)v112_val_1114C[i],
+                                 (unsigned)v112_val_08188[i]);
+                    FIO_WriteFile(vf, ln, n);
+                    n = snprintf(ln, sizeof(ln),
+                                 "         38024=%08x 38070=%08x 383D4=%08x 383DC=%08x\n",
+                                 (unsigned)v112_val_38024[i], (unsigned)v112_val_38070[i],
+                                 (unsigned)v112_val_383D4[i], (unsigned)v112_val_383DC[i]);
+                    FIO_WriteFile(vf, ln, n);
                 }
                 FIO_CloseFile(vf);
-                NotifyBox(2000, "v111 trio off OK");
+                NotifyBox(2000, "v112 scan OK");
             }
             v94_phase = 2;
         }
@@ -3816,7 +4148,7 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
             0xC0F08198, 0xC0F081A0, 0xC0F08240,
             0xC0F04908, 0xC0F04910, 0xC0F26808, 0xC0F26810,
             0xC0F38070, 0xC0F38080, 0xC0F383DC, 0xC0F38434,
-            0xC0F0B054, 0xC0F0B070, 0xC0F0B074
+            0xC0F0B05C, 0xC0F0B070, 0xC0F0B074
         };
         static int      v85_state         = 0;  /* 0=pre-sampling, 1=post-transient, 2=done */
         static uint32_t v85_pre[V85_REG_N];
@@ -5082,6 +5414,12 @@ static unsigned int crop_rec_init()
          * for next call at 0xFF4948A0). LE bytes: 02 10 a0 e3 → u32 0xE3A01002. */
         HIV_V_ADDR_HOOK     = 0xFF494898;
         MEM_HIV_V_ADDR_HOOK = 0xE3A01002;  /* mov r1, #0x2 (LE bytes: 02 10 A0 E3) */
+        /* v128: COMPOSITOR_CFG_FUNC zeroed out — install path now dead.
+         * patch_hook_function is ARM-only, FUN_008d75a8 is Thumb-2.
+         * v127c install was silent landmine (success returned, would crash if
+         * Canon ever called the patched function). Hits=0 saved camera. */
+        COMPOSITOR_CFG_FUNC     = 0;
+        MEM_COMPOSITOR_CFG_FUNC = 0;
         
         is_5D3 = 1;
         crop_presets                = crop_presets_5d3;
@@ -5142,6 +5480,23 @@ static unsigned int crop_rec_init()
     menu_add("Movie", bitdepth_menu, COUNT(bitdepth_menu));
     menu_add("Movie", ratios_menu, COUNT(ratios_menu));
     lvinfo_add_items (info_items, COUNT(info_items));
+
+    /* v127c: version stamp file na SD — disambiguace deploy/never-deployed.
+     * Soubor přepisuje sám sebe každý boot s aktuální build verzí. */
+    {
+        FILE *vf = FIO_CreateFile("B:/ML/LOGS/CROP_VER.txt");
+        if (!vf) vf = FIO_CreateFile("A:/ML/LOGS/CROP_VER.txt");
+        if (vf)
+        {
+            const char *ver = "crop_rec v130 (2026-04-27)\n"
+                              "build: v129 polling C0F3B BACKOUT. Bilal formula = 5D2-only,\n"
+                              "       5D3 LV buf 888x394 (portrait letterbox v landscape LCD)\n"
+                              "       NE 2338x1928 → mismatch = pink mixer.\n"
+                              "diag: c0f3b_w should stay at 0 (polling DISABLED).\n";
+            FIO_WriteFile(vf, ver, strlen(ver));
+            FIO_CloseFile(vf);
+        }
+    }
 
     return 0;
 }

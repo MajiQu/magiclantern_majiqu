@@ -196,6 +196,11 @@ static const struct { uint32_t base; int count; } sen_blocks[] = {
     {0xC0F08D70,   8},  /* StartPreproPath 08Dxx: 08D70..08D8C (Codex) */
     {0xC0F3B000, 128},  /* Display composite full: 3B000..3B1FC */
     {0xC0F26800,  32},  /* EDMAC channel #24 (HIV input): 26800..2687C (v20 2026-04-19) */
+    /* 2026-04-24: post-HIV gap coverage — fill 0xC0F08400..0xC0F0FFFC hole.
+     * Untouched until now; may contain YUV formatter source-rect regs relevant
+     * to crop_lo 0 vs 14 schody diff. */
+    {0xC0F08400, 512},  /* post-HIV area: 08400..09BFC (candidate: YUV fmt crop) */
+    {0xC0F0F000, 256},  /* sensor/YUV scaler: 0F000..0F3FC */
     /* 2026-04-22: full C0F1 sweep — find 1x3 signature registers (EEKO range).
      * FPS timers (C0F06000-06024) excluded, already covered by C0F06000 block. */
     {0xC0F10000, 1024}, /* C0F1 sweep 0: low range 10000..10FFC (EEKO candidates) */
@@ -209,7 +214,7 @@ static const struct { uint32_t base; int count; } sen_blocks[] = {
 
 #define PT_NREGS   162
 #define PT_HIV_N   256   /* 256 slots × 4 bytes = 0xC0F08000..0xC0F083FC (HIV H1st+H2nd) */
-#define PT_SEN_N   5000  /* sensor/EDMAC + C0F1 sweep: 904 + 4×1024 = 5000 (2026-04-22) */
+#define PT_SEN_N   5768  /* 5000 + 512 (08400) + 256 (0F000) = 5768 (2026-04-24 post-HIV gap) */
 #define PT_DQSIZE    8
 #define PT_TQSIZE    8
 
