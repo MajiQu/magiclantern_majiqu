@@ -2014,8 +2014,22 @@ static inline uint32_t reg_override_1x3(uint32_t reg, uint32_t old_val)
             return 0x1800180 + reg_6008 + (reg_6008 << 16);
         case 0xC0F06010:
             return 0x180 + reg_6008;
+        /* v140A: single-reg test cestou Canon engio_write_hook (no extra MMIO push).
+         * v138 stejný target přes cam_dump EngDrvOutLV/100ms = display freeze; v139
+         * passive ověřilo cause. Tato cesta modifikuje values v Canon vlastním engio
+         * batch writu → no race, no freeze risk. Pokud raw_ah klesne pod 2340 →
+         * backout (memory v111 trio dead-end). */
+        case 0xC0F11450:
+            return 0x0922077F;  /* IPIPE3 input height 2338 (FHD: 0x0437077F) */
+        /* v140C: 08038 case BACKED OUT. adtg.log Canon symbol odhalil že
+         * 0xC0F08038 = SHAD_POSTSETUP_14_12 (sensor shadow correction
+         * pro 14-to-12 bit conversion), ne H1st display height. Sousedí
+         * v engio batch s SHAD_GAIN (08030) a SHAD_MODE (08024). Override
+         * 0x800→0x922 by přepsal sensor shadow parametr → riziko pink
+         * tint (v114 symptom) nebo broken raw. Nový target pro display
+         * height: 0xC0F08548 "LV resolution * downsize factor" — TODO. */
     }
-    
+
     return reg_override_bits(reg, old_val);
 }
 
@@ -2149,6 +2163,14 @@ static inline uint32_t reg_override_zoom_fps_33k(uint32_t reg, uint32_t old_val)
 
 static int engio_vidmode_ok = 0;
 
+/* v140A2: one-shot bootstrap flag — Canon zapíše IPIPE init regs (11450 atd.)
+ * přes direct MMIO mimo engio_write během LV init, BEFORE crop_rec hook
+ * installs. Náš engio_write_hook je tedy nikdy nevidí. Single shot
+ * EngDrvOutLV po preset toggle injektuje hodnotu do engio queue → Canon
+ * engio_write zpracuje → náš hook intercept → reg_override_1x3 přepíše →
+ * shamem updated. Žádné cadence (memory: cam_dump v138 8 regs/100ms = freeze). */
+static int v140a_bootstrap_done = 0;
+
 static void * get_engio_reg_override_func()
 {
     uint32_t (*reg_override_func)(uint32_t, uint32_t) =
@@ -2205,12 +2227,23 @@ static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
         /* don't patch other video modes */
         return;
     }
-    
+
+    /* v140A2: one-shot bootstrap pro IPIPE regs co Canon píše přímo MMIO
+     * mimo engio_write (= náš hook je nikdy nevidí v batch). Po prvním
+     * úspěšném vstupu do hooku v 1x3 módu jednou injektujeme 11450 do
+     * engio queue, Canon engio_write zpracuje, hook potom přemapuje
+     * přes reg_override_1x3. Single shot → no freeze risk. */
+    if (!v140a_bootstrap_done && crop_preset == CROP_PRESET_1x3)
+    {
+        EngDrvOutLV(0xC0F11450, 0x0922077F);
+        v140a_bootstrap_done = 1;
+    }
+
     for (uint32_t * buf = (uint32_t *) regs[0]; *buf != 0xFFFFFFFF; buf += 2)
     {
         uint32_t reg = *buf;
         uint32_t old = *(buf+1);
-        
+
         int new = reg_override_func(reg, old);
         if (new)
         {
@@ -2228,8 +2261,11 @@ static void update_patch()
     if (CROP_PRESET_MENU)
     {
         /* update preset */
+        if (crop_preset != CROP_PRESET_MENU) {
+            v140a_bootstrap_done = 0;  /* re-bootstrap on preset change */
+        }
         crop_preset = CROP_PRESET_MENU;
-        
+
         /* install our hooks, if we haven't already do so */
         if (!patch_active)
         {
@@ -2256,6 +2292,7 @@ static void update_patch()
             }
             patch_active = 0;
             crop_preset = 0;
+            v140a_bootstrap_done = 0;
         }
     }
 }

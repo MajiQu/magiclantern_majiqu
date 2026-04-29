@@ -272,6 +272,51 @@ static volatile int          pt_tq_r   = 0;
 static volatile int          pt_sweep_req  = 0;
 static volatile int          pt_rate_time  = 0;
 
+/* ---- v132 (2026-04-27): Bilal H1st group HW override ---------------------
+ *
+ * Visual test ported from crop_rec v122 (kde produkoval "raw 2340 stable +
+ * image mixer"). crop_rec je nyní clean asintes_orig (žádný override) —
+ * experiment přesunut sem aby šlo zapnout/vypnout disablem cam_dump modulu
+ * bez dotyku raw recording cesty.
+ *
+ * Cíl: zachytit YUV "mixer" obrazu pro vizuální analýzu. Dle obsahu pak
+ * rozhodnout zda HW-only Bilal-style cesta má smysl pokračovat.
+ *
+ * Mechanism: EngDrvOutLV (Canon ENGIO command queue) — bezpečnější než
+ * direct MMIO writy v VSYNC/polling (memory: pink top+bottom freeze v88).
+ * Volá se z cam_dump_task každých ~100ms (10 iterací 10ms loopu).
+ *
+ * Guards: lv && is_movie_mode() && crop_preset_index==1 && !RECORDING.
+ * Recording start → stop pushing (Canon vrátí natural FHD-style hodnoty,
+ * raw zůstává stable).
+ *
+ * Bilal H1st group (10 regs, hodnoty z crop_rec v122 snapshotu) +
+ * RSZ V step pair. v134: VŠECHNY páry high/low byte-swapped (test
+ * hypotézy stride mismatch / orientation flip).
+ * --------------------------------------------------------------------------*/
+
+/* v138: kompletní IPIPE V-dim coverage v 0x11xxx bank. v137 dokázalo:
+ * 11394+1151C+1155C propagují v shamem ale display = baseline → pipeline
+ * read source jinde. Doplňuji 11254 (IPIPE1) + 11354 (IPIPE2.a) =
+ * end-to-end V dim 2338 napříč celým IPIPE/RSZ řetězcem. Pokud i tohle
+ * = baseline, definitivně potvrzeno: 0x11xxx je shamem-mirror display-inert,
+ * další pivot na HIV bank (08xxx) nebo EDMAC infra. */
+static const uint32_t h1st_override_regs[][2] = {
+    { 0xC0F11254, 0x0922077F },  /* IPIPE1 V dim 2338 (FHD: 0x049B077F) NEW */
+    { 0xC0F11354, 0x0922076F },  /* IPIPE2.a V dim 2338 (FHD: 0x04770770) NEW */
+    { 0xC0F11394, 0x0922076F },  /* IPIPE2.b V dim 2338 (FHD: 0x04F9076F) */
+    { 0xC0F11450, 0x0922077F },  /* IPIPE3 input height 2338 (FHD: 0x0437077F) */
+    { 0xC0F1151C, 0x0922076F },  /* RSZ_S1b V dim 2338 (FHD: 0x04FF076F) */
+    { 0xC0F1155C, 0x0922076F },  /* RSZ_S2b V dim 2338 (FHD: 0x04F9076F) */
+    { 0xC0F11510, 0x000603C9 },  /* RSZ_S1 V step 5.94× (FHD: 0x00060222) */
+    { 0xC0F11550, 0x000905AE },  /* RSZ_S2 V step 5.94× (FHD: 0x00090333) */
+};
+#define H1ST_NREGS (sizeof(h1st_override_regs)/sizeof(h1st_override_regs[0]))
+
+static volatile int h1st_override_active  = 0;  /* 1 = pushing each ~100ms     */
+static volatile int h1st_override_pushes  = 0;  /* total push iterations       */
+static volatile int h1st_pending_dump     = 0;  /* >0 = countdown to auto-dump */
+
 static inline void pt_tq_push(char reason, uint32_t sweep_val)
 {
     int next = (pt_tq_w + 1) % PT_TQSIZE;
@@ -323,6 +368,33 @@ static void cam_dump_task(void* unused)
         {
             pt_write_allowed = 1;
 
+            /* v139 PASSIVE MODE: aktivní EngDrvOutLV push DISABLED.
+             * v138 push 8 IPIPE regs každých 100ms způsobil display freeze
+             * (testováno 28.4 18:35-18:36, log pt0001_007_H 42 push iterací =
+             * raw stable ALE LV freeze). Cam_dump teď JEN passive observer:
+             * zaznamená shamem/MMIO state, ale neinjectuje žádné registers.
+             * Pokud freeze zmizí → viník byl push mechanism. */
+            static int h1st_push_ctr = 0;
+            if (!RECORDING) {
+                if (++h1st_push_ctr >= 10) {
+                    h1st_push_ctr = 0;
+                    /* DISABLED: for (int i = 0; i < (int)H1ST_NREGS; i++)
+                     *               EngDrvOutLV(h1st_override_regs[i][0],
+                     *                           h1st_override_regs[i][1]); */
+                    h1st_override_pushes++;
+                    if (!h1st_override_active) {
+                        h1st_override_active = 1;
+                        h1st_pending_dump    = 80;  /* ~800ms → auto YUV dump */
+                    }
+                }
+                if (h1st_pending_dump > 0 && --h1st_pending_dump == 0) {
+                    pt_tq_push('H', (uint32_t)h1st_override_pushes);
+                }
+            } else if (h1st_override_active) {
+                h1st_override_active = 0;
+                h1st_push_ctr        = 0;
+            }
+
             /* Periodic dump every 60s while in 1x3 mode */
             if (++periodic_ctr >= 6000) {
                 periodic_ctr = 0;
@@ -371,6 +443,9 @@ static void cam_dump_task(void* unused)
             pt_p4_prev   = 0;
             pt_p4_dumps  = 0;
             periodic_ctr = 0;
+            /* v132: opustili jsme 1x3+LV → zastavit override, Canon vrátí natural */
+            h1st_override_active = 0;
+            h1st_pending_dump    = 0;
         }
         msleep(10);
     }
