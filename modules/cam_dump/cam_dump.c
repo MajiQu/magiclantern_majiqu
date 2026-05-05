@@ -58,6 +58,7 @@
 #include <vram.h>
 #include <raw.h>
 #include <zebra.h>
+#include <patch.h>
 
 /* ---- External symbols resolved at runtime ---- */
 
@@ -71,6 +72,14 @@ extern volatile uint32_t __attribute__((weak)) crop_ovr_pre;
 extern volatile uint32_t __attribute__((weak)) crop_ovr_post;
 extern volatile uint32_t __attribute__((weak)) crop_ovr_writes;
 extern volatile int      __attribute__((weak)) v129_c0f3b_writes;
+/* v148 engio batch list audit (defined in crop_rec.c) */
+extern volatile uint32_t __attribute__((weak)) engio_audit_total;
+extern volatile uint32_t __attribute__((weak)) engio_audit_3b_count;
+extern volatile uint32_t __attribute__((weak)) engio_audit_3b_last_buf;
+extern volatile uint32_t __attribute__((weak)) engio_audit_3b_last_reg;
+extern volatile uint32_t __attribute__((weak)) engio_audit_3b_last_val;
+extern volatile uint32_t __attribute__((weak)) engio_audit_b070_count;
+extern volatile uint32_t __attribute__((weak)) engio_audit_b070_last_buf;
 /* v127: compositor cfg hook diagnostic */
 extern volatile uint32_t __attribute__((weak)) compositor_module_sig;
 extern volatile int      __attribute__((weak)) compositor_hook_hits;
@@ -317,6 +326,112 @@ static volatile int h1st_override_active  = 0;  /* 1 = pushing each ~100ms     *
 static volatile int h1st_override_pushes  = 0;  /* total push iterations       */
 static volatile int h1st_pending_dump     = 0;  /* >0 = countdown to auto-dump */
 
+/* ---- WBITG hook (FUN_00499870) ---------------------------------------------
+ *
+ * 2026-05-03 STEP 1: zachytit fire-rate master B0xx writer během 1x3 LV.
+ * Per project_b0xx_writer_fun499870.md: ARM funkce @ 0xFF499870, sig
+ *   `void FUN_00499870(ushort *p1)` — bere ptr na 16-bit struct, packuje
+ *   pole (low | hi<<16) s mask 0xfff0fff a volá EngDrvOut.
+ *
+ * Mapping struct→reg z decompile:
+ *   0xC0F0B070 = (p1[0x1d] | p1[0x1e]<<16) & 0xfff0fff
+ *
+ * Hook = passive: jen čte regs[0] = R0 = ptr; loguje hits + struct fields.
+ * STEP 2 (jiný build) = modifikovat *(ushort*)(regs[0]+0x3a) PŘED call.
+ * --------------------------------------------------------------------------*/
+
+static volatile int      wbitg_hook_hits  = 0;
+static volatile uint32_t wbitg_struct_p1  = 0;
+static volatile uint32_t wbitg_b070_lo    = 0;  /* struct[0x1d] @ off 0x3a */
+static volatile uint32_t wbitg_b070_hi    = 0;  /* struct[0x1e] @ off 0x3c */
+static volatile uint32_t wbitg_caller_pc  = 0;  /* PATCH_HOOK_CALLER() snap  */
+static volatile int      wbitg_install_ret = -1; /* patch_hook_function rc   */
+static volatile int32_t  wbitg_last_ms    = 0;  /* time of last hit (ms_rel) */
+
+/* Alternate writer FUN_00499E14: (short *p1, int p2, uint p3). Per memory
+ * project_b0xx_writer_fun499870 — stejné B0xx range, jiný struct path.
+ *
+ * 2026-05-03 v144 decompile mapping (DAT pool 0x499af0..0x499b38):
+ *   B070 = (p1[2]  | p1[3]<<16)  & 0xfff0fff   ← p1[2]=src_lo, p1[3]=src_hi
+ *   B074 = (p1[4]  | p1[5]<<16)  & 0xfff0fff
+ *   B078 = (p1[6]  | p1[7]<<16)  & 0xfff0fff
+ *   B07C = (p1[8]  | p1[9]<<16)  & 0xfff0fff
+ *   B080 = (p1[10] | p1[11]<<16) & 0xfff0fff
+ *   B06C = (p1[0]  | p1[1]<<16)  & 0xfff0fff   ← driven from struct head
+ *   ... (B020..B068 v jiných polích, ne LV display dim)
+ *
+ * Hook reads p1[2]/[3] (B070 src), p1[4]/[5] (B074 src) → potvrzení mappingu.
+ */
+static volatile int      wbitg2_hook_hits  = 0;
+static volatile uint32_t wbitg2_r0         = 0;
+static volatile uint32_t wbitg2_r1         = 0;
+static volatile uint32_t wbitg2_r2         = 0;
+static volatile uint32_t wbitg2_caller_pc  = 0;
+static volatile int      wbitg2_install_ret = -1;
+static volatile int32_t  wbitg2_last_ms    = 0;
+static volatile uint32_t wbitg2_b070_src   = 0;  /* (p1[3]<<16)|p1[2] before mask */
+static volatile uint32_t wbitg2_b074_src   = 0;
+
+/* STEP 2 (2026-05-03 v145): aktivní override struct[2]/[3] PŘED FUN_00499E14
+ * call. Pokud lo|hi != 0 → hook píše hodnoty do struct → funkce pak EngDrvOut
+ * upraveným B070 = (lo | hi<<16) & 0xfff0fff. Default OFF (= passive observe).
+ *
+ * Toggle: 3× RATE press <600ms apart v 1x3 LV → ON/OFF flip.
+ * Default test value: 0x0922 / 0x077F (desqueeze target V=2338, H=1919).
+ *
+ * Per memory project_display_chain_invariant: engio batch path se ukázal
+ * INVARIANT pro display dim. FUN_00499E14 je nezávislá per-frame EngDrvOut
+ * cesta — nemusí být pod stejným ban. Pokud display změní = breakthrough.
+ * Pokud změna jen WB metering (špatná exp) = WBITG je opravdu jen WB.
+ */
+static volatile int      wbitg2_override_active = 0;
+static volatile uint16_t wbitg2_override_lo  = 0x077F;  /* B070 H end target */
+static volatile uint16_t wbitg2_override_hi  = 0x0922;  /* B070 V end target */
+static volatile int      wbitg2_override_writes = 0;
+
+static void wbitg_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
+{
+    uint32_t p = regs[0];           /* R0 = ushort *p1 (struct ptr)    */
+    wbitg_struct_p1 = p;
+    if (p) {
+        /* struct fields are 16-bit; 0x1d index → byte offset 0x3a, 0x1e → 0x3c */
+        wbitg_b070_lo = *(volatile uint16_t*)(p + 0x3a);
+        wbitg_b070_hi = *(volatile uint16_t*)(p + 0x3c);
+    }
+    wbitg_caller_pc = (uint32_t)PATCH_HOOK_CALLER();
+    wbitg_last_ms   = (int32_t)get_ms_clock() - wtrace_t0;
+    wbitg_hook_hits++;
+}
+
+static void wbitg2_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
+{
+    uint32_t p = regs[0];
+    wbitg2_r0 = p;
+    wbitg2_r1 = regs[1];
+    wbitg2_r2 = regs[2];
+    if (p) {
+        /* Read fields BEFORE override (so log shows what struct held). */
+        uint16_t lo70 = *(volatile uint16_t*)(p + 4);
+        uint16_t hi70 = *(volatile uint16_t*)(p + 6);
+        uint16_t lo74 = *(volatile uint16_t*)(p + 8);
+        uint16_t hi74 = *(volatile uint16_t*)(p + 10);
+        wbitg2_b070_src = ((uint32_t)hi70 << 16) | lo70;
+        wbitg2_b074_src = ((uint32_t)hi74 << 16) | lo74;
+
+        /* STEP 2 override: pokud aktivní, přepíše struct[2]/[3] před call.
+         * Funkce pak provede EngDrvOut(B070, (new_lo | new_hi<<16) & 0xfff0fff).
+         * NE-přepisuju p1[4]/[5] (B074) — kdybych zlomil V scaling, fast backout. */
+        if (wbitg2_override_active) {
+            *(volatile uint16_t*)(p + 4) = wbitg2_override_lo;
+            *(volatile uint16_t*)(p + 6) = wbitg2_override_hi;
+            wbitg2_override_writes++;
+        }
+    }
+    wbitg2_caller_pc = (uint32_t)PATCH_HOOK_CALLER();
+    wbitg2_last_ms   = (int32_t)get_ms_clock() - wtrace_t0;
+    wbitg2_hook_hits++;
+}
+
 static inline void pt_tq_push(char reason, uint32_t sweep_val)
 {
     int next = (pt_tq_w + 1) % PT_TQSIZE;
@@ -367,6 +482,14 @@ static void cam_dump_task(void* unused)
         if (is_movie_mode() && lv && cur_preset == 1)
         {
             pt_write_allowed = 1;
+
+            /* v147 BACKOUT auto-enable. Empirický důkaz z v146:
+             * MMIO C0F0B070 = naše override 0x0922077F propaguje, ALE
+             * shamem C0F3B070 = 0x04ff07c7 (display chain mirror) NEZMĚNĚNO.
+             * 0xC0F3B0xx není psáno žádnou ROM instrukcí (0 literal hits) →
+             * read-only HW status reflecting display chain compute, nelze
+             * ovlivnit cestou FUN_00499E14. Zachován jen manual triple-RATE
+             * toggle pro debugging; default OFF. */
 
             /* v139 PASSIVE MODE: aktivní EngDrvOutLV push DISABLED.
              * v138 push 8 IPIPE regs každých 100ms způsobil display freeze
@@ -446,6 +569,8 @@ static void cam_dump_task(void* unused)
             /* v132: opustili jsme 1x3+LV → zastavit override, Canon vrátí natural */
             h1st_override_active = 0;
             h1st_pending_dump    = 0;
+            /* v146: leave 1x3+LV → disable WBITG override, Canon resume native */
+            wbitg2_override_active = 0;
         }
         msleep(10);
     }
@@ -806,6 +931,43 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                compositor_module_sig, compositor_hook_hits, compositor_hook_param1,
                compositor_hook_p4_orig, compositor_hook_p6_orig,
                compositor_hook_p1e_orig, compositor_hook_p1f_orig);
+            /* WBITG hooks (B0xx writers):
+             * primary  = FUN_00499870 (sig: ushort *p1)         → struct[0x1d]/[0x1e] = B070
+             * alternate= FUN_00499E14 (sig: short *p1, int, uint) → odlišný struct
+             * install_ret == 0 → hook ok; ostatní = patch.h chyba.
+             * hits=0 v obou → funkce dead-code/unreachable v 1x3 LV → pivot.
+             * pack = (hi<<16|lo)&0xfff0fff (mask z FUN_00499870 decompile). */
+            WL("HOOK_W:  ir=%d hits=%d last=%+dms p1=%08x 1d=%04x 1e=%04x pack=%08x caller=%08x",
+               wbitg_install_ret, wbitg_hook_hits, (int)wbitg_last_ms,
+               wbitg_struct_p1, wbitg_b070_lo, wbitg_b070_hi,
+               ((wbitg_b070_hi << 16) | wbitg_b070_lo) & 0x0fff0fff,
+               wbitg_caller_pc);
+            WL("HOOK_W2: ir=%d hits=%d last=%+dms r0=%08x r1=%08x r2=%08x caller=%08x",
+               wbitg2_install_ret, wbitg2_hook_hits, (int)wbitg2_last_ms,
+               wbitg2_r0, wbitg2_r1, wbitg2_r2, wbitg2_caller_pc);
+            /* B070/B074 src ze struct (před & 0xfff0fff). Pokud match shamem
+             * po masku → mapping confirmed → STEP 2 modifikuje p1[2]/[3] resp.
+             * p1[4]/[5] PŘED FUN_00499E14 call. */
+            WL("HOOK_W2S: b070_src=%08x (& fff0fff = %08x) b074_src=%08x (& = %08x)",
+               wbitg2_b070_src, wbitg2_b070_src & 0x0fff0fff,
+               wbitg2_b074_src, wbitg2_b074_src & 0x0fff0fff);
+            WL("HOOK_W2OV: act=%d writes=%d target=%04x%04x (lo=%04x hi=%04x)",
+               wbitg2_override_active, wbitg2_override_writes,
+               wbitg2_override_hi, wbitg2_override_lo,
+               wbitg2_override_lo, wbitg2_override_hi);
+            /* v148 engio audit: KDO píše 0xC0F3Bxxx přes engio_write batch.
+             * Pokud cnt>0 → tabulka existuje v RAM, lze ji najít přes last_buf
+             * a patchnout. Pokud cnt=0 napříč LV start+běh → 0xC0F3Bxxx jen
+             * HW alias (auto-computed), final dead-end pro register-level path. */
+            WL("ENGIO_AUDIT: total=%u 3b_cnt=%u 3b_buf=%08x 3b_reg=%08x 3b_val=%08x",
+               (&engio_audit_total ? engio_audit_total : 0),
+               (&engio_audit_3b_count ? engio_audit_3b_count : 0),
+               (&engio_audit_3b_last_buf ? engio_audit_3b_last_buf : 0),
+               (&engio_audit_3b_last_reg ? engio_audit_3b_last_reg : 0),
+               (&engio_audit_3b_last_val ? engio_audit_3b_last_val : 0));
+            WL("ENGIO_B070: cnt=%u buf=%08x",
+               (&engio_audit_b070_count ? engio_audit_b070_count : 0),
+               (&engio_audit_b070_last_buf ? engio_audit_b070_last_buf : 0));
             WL("CH1_CFG: 38800=%08x 38804=%08x 38808=%08x 3880C=%08x 38824=%08x 38864=%08x",
                r[38], r[39], r[40], r[41], r[42], r[43]);
             WL("CH1_HV:  38870=%08x 38878=%08x 3887C=%08x 38880=%08x 38894=%08x 388A0=%08x",
@@ -1057,11 +1219,22 @@ static unsigned int cam_dump_keypress_cbr(unsigned int key)
     if (key == MODULE_KEY_RATE)
     {
         int now = (int)get_ms_clock();
+        static int prev_rate_time = 0;  /* for triple-press detection */
         if ((now - pt_rate_time) < 50) return 1; /* debounce: same press via both CBRs */
-        if (crop_preset_index == 1 && (now - pt_rate_time) < 600)
+        if (crop_preset_index == 1 && (now - pt_rate_time) < 400 &&
+            (now - prev_rate_time) < 800) {
+            /* Triple RATE (<400ms + prev <800ms) v 1x3 → toggle WBITG override */
+            wbitg2_override_active = !wbitg2_override_active;
+            NotifyBox(2000, "WBITG override: %s\nB070=%04x%04x",
+                      wbitg2_override_active ? "ON" : "OFF",
+                      wbitg2_override_hi, wbitg2_override_lo);
+            pt_tq_push('W', wbitg2_override_active);
+        } else if (crop_preset_index == 1 && (now - pt_rate_time) < 600) {
             pt_sweep_req = 1;   /* double RATE (<600ms) in 1x3 → start sweep */
-        else
+        } else {
             pt_tq_push('R', 0); /* single RATE → manual dump */
+        }
+        prev_rate_time = pt_rate_time;
         pt_rate_time = now;
         return 0;
     }
@@ -1074,6 +1247,14 @@ static unsigned int cam_dump_init(void)
 {
     pt_session_id = (uint32_t)(get_seconds_clock() & 0xFFFF);
     pt_running = 1;
+    /* STEP 1 hook: passive observer master B0xx writer. ARM mode verified
+     * (e92d4070 STMDB at 0xFF499870). Per feedback_patch_hook_arm_only.
+     * Both 0x499870 (primary) and 0x499E14 (alternate, different struct sig)
+     * captured — pokud caller chain dead-end (vtable) jen jeden firne. */
+    wbitg_install_ret  = patch_hook_function(0xFF499870, 0xe92d4070, &wbitg_hook,
+                                             "cam_dump: WBITG primary B0xx writer");
+    wbitg2_install_ret = patch_hook_function(0xFF499E14, 0xe92d4070, &wbitg2_hook,
+                                             "cam_dump: WBITG alternate B0xx writer");
     task_create("cam_dump", 0x1e, 0x800, cam_dump_task, (void*)0);
     return 0;
 }

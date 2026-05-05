@@ -2021,13 +2021,13 @@ static inline uint32_t reg_override_1x3(uint32_t reg, uint32_t old_val)
          * backout (memory v111 trio dead-end). */
         case 0xC0F11450:
             return 0x0922077F;  /* IPIPE3 input height 2338 (FHD: 0x0437077F) */
-        /* v140C: 08038 case BACKED OUT. adtg.log Canon symbol odhalil že
-         * 0xC0F08038 = SHAD_POSTSETUP_14_12 (sensor shadow correction
-         * pro 14-to-12 bit conversion), ne H1st display height. Sousedí
-         * v engio batch s SHAD_GAIN (08030) a SHAD_MODE (08024). Override
-         * 0x800→0x922 by přepsal sensor shadow parametr → riziko pink
-         * tint (v114 symptom) nebo broken raw. Nový target pro display
-         * height: 0xC0F08548 "LV resolution * downsize factor" — TODO. */
+        /* v141 BACKED OUT (2026-04-29): case 0xC0F04214 → 0x020806F0 propagoval
+         * v shamem (override v engio batch funguje), raw_ah zůstal 2340 stable,
+         * ALE display chain (B0xx, IPIPE 11xxx, HIV) bit-identický s FHD baseline,
+         * obraz unchanged. Confirms project_display_chain_invariant — Canon
+         * scalne sensor input na fixed FHD před LCD bez ohledu na 04214.
+         * 04214 = další silently invariant lever. Per feedback_no_raw_test
+         * pipeline regs = riziko long-term raw breakage → backout. */
     }
 
     return reg_override_bits(reg, old_val);
@@ -2163,6 +2163,19 @@ static inline uint32_t reg_override_zoom_fps_33k(uint32_t reg, uint32_t old_val)
 
 static int engio_vidmode_ok = 0;
 
+/* v148 (2026-05-03): engio batch list audit — log addresses které contain
+ * 0xC0F3Bxxx registry (display chain mirror bank). Memory `wbitg_path_dead_end`
+ * findings: ROM grep 0 hits pro 0xC0F3B070/074/0DC. Pokud engio_write přesto
+ * provádí batch s těmihle adresami → seznam je v RAM/computed, ne ROM literal.
+ * Pokud nikdy → potvrzeno že path ve fundamentu jiný (HW/DMA). */
+volatile uint32_t engio_audit_total       = 0;  /* count všech engio_write calls */
+volatile uint32_t engio_audit_3b_count    = 0;  /* batches obsahující C0F3Bxxx */
+volatile uint32_t engio_audit_3b_last_buf = 0;  /* poslední batch ptr s C0F3Bxxx */
+volatile uint32_t engio_audit_3b_last_reg = 0;
+volatile uint32_t engio_audit_3b_last_val = 0;
+volatile uint32_t engio_audit_b070_count  = 0;  /* engio batches obsahující C0F0B070 */
+volatile uint32_t engio_audit_b070_last_buf = 0;
+
 /* v140A2: one-shot bootstrap flag — Canon zapíše IPIPE init regs (11450 atd.)
  * přes direct MMIO mimo engio_write během LV init, BEFORE crop_rec hook
  * installs. Náš engio_write_hook je tedy nikdy nevidí. Single shot
@@ -2196,14 +2209,36 @@ static void * get_engio_reg_override_func()
 
 static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
+    /* v148 audit: log batch list addresses obsahující 0xC0F3Bxxx (display
+     * chain mirror) nebo 0xC0F0B070 (WB integration). Unguarded — runs
+     * pred reg_override_func fast-exit i pred engio_vidmode_ok check. */
+    {
+        engio_audit_total++;
+        uint32_t buf_addr = regs[0];
+        uint32_t * buf = (uint32_t *) buf_addr;
+        for (int i = 0; i < 256 && buf[i] != 0xFFFFFFFF; i += 2) {
+            uint32_t reg = buf[i];
+            if ((reg & 0xFFFFF000) == 0xC0F3B000) {
+                engio_audit_3b_count++;
+                engio_audit_3b_last_buf = buf_addr;
+                engio_audit_3b_last_reg = reg;
+                engio_audit_3b_last_val = buf[i+1];
+            }
+            if (reg == 0xC0F0B070) {
+                engio_audit_b070_count++;
+                engio_audit_b070_last_buf = buf_addr;
+            }
+        }
+    }
+
     uint32_t (*reg_override_func)(uint32_t, uint32_t) =
     get_engio_reg_override_func();
-    
+
     if (!reg_override_func)
     {
         return;
     }
-    
+
     /* cmos_vidmode_ok doesn't help;
      * we can identify the current video mode from 0xC0F06804 */
     for (uint32_t * buf = (uint32_t *) regs[0]; *buf != 0xFFFFFFFF; buf += 2)
