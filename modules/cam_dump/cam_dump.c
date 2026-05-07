@@ -80,6 +80,31 @@ extern volatile uint32_t __attribute__((weak)) engio_audit_3b_last_reg;
 extern volatile uint32_t __attribute__((weak)) engio_audit_3b_last_val;
 extern volatile uint32_t __attribute__((weak)) engio_audit_b070_count;
 extern volatile uint32_t __attribute__((weak)) engio_audit_b070_last_buf;
+
+/* v150/v151 LVx1_StartPreproPath passive hook (FUN_00491720) — captures
+ * path_param[0,8,10,14,16] + dereferences pp[14] (bulk-copy to FIFO 0xC0F08204)
+ * and pp[16] (8 dwords to regs 0xC0F08D70..0xC0F08D8C). */
+extern volatile uint32_t __attribute__((weak)) lvx1_hits;
+extern volatile uint32_t __attribute__((weak)) lvx1_last_param0;
+extern volatile uint32_t __attribute__((weak)) lvx1_last_param8;
+extern volatile uint32_t __attribute__((weak)) lvx1_last_param10;
+extern volatile uint32_t __attribute__((weak)) lvx1_last_param14;
+extern volatile uint32_t __attribute__((weak)) lvx1_last_param16;
+extern volatile uint32_t __attribute__((weak)) lvx1_p16_d0; extern volatile uint32_t __attribute__((weak)) lvx1_p16_d1;
+extern volatile uint32_t __attribute__((weak)) lvx1_p16_d2; extern volatile uint32_t __attribute__((weak)) lvx1_p16_d3;
+extern volatile uint32_t __attribute__((weak)) lvx1_p16_d4; extern volatile uint32_t __attribute__((weak)) lvx1_p16_d5;
+extern volatile uint32_t __attribute__((weak)) lvx1_p16_d6; extern volatile uint32_t __attribute__((weak)) lvx1_p16_d7;
+extern volatile uint32_t __attribute__((weak)) lvx1_p14_d0; extern volatile uint32_t __attribute__((weak)) lvx1_p14_d1;
+extern volatile uint32_t __attribute__((weak)) lvx1_p14_d2; extern volatile uint32_t __attribute__((weak)) lvx1_p14_d3;
+extern volatile uint32_t __attribute__((weak)) lvx1_p14_d4; extern volatile uint32_t __attribute__((weak)) lvx1_p14_d5;
+extern volatile uint32_t __attribute__((weak)) lvx1_p14_d6; extern volatile uint32_t __attribute__((weak)) lvx1_p14_d7;
+/* v152 α: Bilal-style preview override counters */
+extern volatile uint32_t __attribute__((weak)) v152_check_calls;
+extern volatile uint32_t __attribute__((weak)) v152_writes;
+extern volatile uint32_t __attribute__((weak)) v152_last_3b074_pre;
+extern volatile uint32_t __attribute__((weak)) v152_last_3b074_target;
+extern volatile uint32_t __attribute__((weak)) v152_last_383d4_pre;
+
 /* v127: compositor cfg hook diagnostic */
 extern volatile uint32_t __attribute__((weak)) compositor_module_sig;
 extern volatile int      __attribute__((weak)) compositor_hook_hits;
@@ -968,6 +993,37 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
             WL("ENGIO_B070: cnt=%u buf=%08x",
                (&engio_audit_b070_count ? engio_audit_b070_count : 0),
                (&engio_audit_b070_last_buf ? engio_audit_b070_last_buf : 0));
+            /* v150/v151 LVx1 passive hook — hits>0 = hook fires;
+             * P16D0..7 = 8 dwords destined for 0xC0F08D70..8C (UNEXPLORED bank).
+             * P14D0..7 = first 8 of 136 dwords streamed to 0xC0F08204 FIFO.
+             * Diff napříč PRESET=0/1 = display path lever. Bit-identical = invariant. */
+            WL("LVX1:    hits=%d p0=%08x p8=%08x p10=%08x p14=%08x p16=%08x",
+               (&lvx1_hits ? lvx1_hits : 0),
+               (&lvx1_last_param0 ? lvx1_last_param0 : 0),
+               (&lvx1_last_param8 ? lvx1_last_param8 : 0),
+               (&lvx1_last_param10 ? lvx1_last_param10 : 0),
+               (&lvx1_last_param14 ? lvx1_last_param14 : 0),
+               (&lvx1_last_param16 ? lvx1_last_param16 : 0));
+            WL("LVX1_P16: %08x %08x %08x %08x %08x %08x %08x %08x",
+               (&lvx1_p16_d0 ? lvx1_p16_d0 : 0), (&lvx1_p16_d1 ? lvx1_p16_d1 : 0),
+               (&lvx1_p16_d2 ? lvx1_p16_d2 : 0), (&lvx1_p16_d3 ? lvx1_p16_d3 : 0),
+               (&lvx1_p16_d4 ? lvx1_p16_d4 : 0), (&lvx1_p16_d5 ? lvx1_p16_d5 : 0),
+               (&lvx1_p16_d6 ? lvx1_p16_d6 : 0), (&lvx1_p16_d7 ? lvx1_p16_d7 : 0));
+            WL("LVX1_P14: %08x %08x %08x %08x %08x %08x %08x %08x",
+               (&lvx1_p14_d0 ? lvx1_p14_d0 : 0), (&lvx1_p14_d1 ? lvx1_p14_d1 : 0),
+               (&lvx1_p14_d2 ? lvx1_p14_d2 : 0), (&lvx1_p14_d3 ? lvx1_p14_d3 : 0),
+               (&lvx1_p14_d4 ? lvx1_p14_d4 : 0), (&lvx1_p14_d5 ? lvx1_p14_d5 : 0),
+               (&lvx1_p14_d6 ? lvx1_p14_d6 : 0), (&lvx1_p14_d7 ? lvx1_p14_d7 : 0));
+            /* v152 α: Bilal preview override diag — calls=count of polling check,
+             * writes=count of EngDrvOutLV bursts (= calls when shamem diverged),
+             * 3b074_pre = shamem před zápisem (Canon hodnota v x5 default),
+             * 3b074_target = computed (V<<16)+H+0x57. Když writes>0 + log B074
+             * mění se z pre → target → mechanism living. */
+            WL("V152: calls=%d writes=%d 383d4_pre=%08x 3b074_pre=%08x 3b074_tgt=%08x",
+               (int)WEAK_READ(v152_check_calls), (int)WEAK_READ(v152_writes),
+               WEAK_READ(v152_last_383d4_pre),
+               WEAK_READ(v152_last_3b074_pre),
+               WEAK_READ(v152_last_3b074_target));
             WL("CH1_CFG: 38800=%08x 38804=%08x 38808=%08x 3880C=%08x 38824=%08x 38864=%08x",
                r[38], r[39], r[40], r[41], r[42], r[43]);
             WL("CH1_HV:  38870=%08x 38878=%08x 3887C=%08x 38880=%08x 38894=%08x 388A0=%08x",

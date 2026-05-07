@@ -158,6 +158,8 @@ static uint32_t ADTG_WRITE      = 0;
 static uint32_t MEM_ADTG_WRITE  = 0;
 static uint32_t ENGIO_WRITE     = 0;
 static uint32_t MEM_ENGIO_WRITE = 0;
+static uint32_t LVX1_PATH       = 0;
+static uint32_t MEM_LVX1_PATH   = 0;
 
 /* from SENSOR_TIMING_TABLE (fps-engio.c) or FPS override submenu */
 static int fps_main_clock = 0;
@@ -1991,9 +1993,151 @@ static inline uint32_t reg_override_40_fps(uint32_t reg, uint32_t old_val)
     return reg_override_bits(reg, old_val);
 }
 
+/* v154 β-full: Bilal-style 34-reg coordinated preview override.
+ * Source-of-truth values derived from EOSM 5.2K @ 2.39:1 preset (řádek 2935-2966
+ * v Bilalově crop_rec.c) adaptováno na 5D3 1x3 raw 1920×2340.
+ *
+ * v153a result: 06804 force in x5 zoom WORKS (sensor → 1932×2340) ALE
+ * Canon HD pipeline ZŮSTAL na x5 default compositor (B074=030904df) →
+ * display: pink noise top + white bottom (sensor data v menším bufferu).
+ *
+ * v154 strategy: poll-side EngDrvOutLV pro 34 regs (z Bilala 35 minus 38024
+ * = model-specific, my hodnotu pro 5D3 nemáme).
+ *
+ * Gate: lv && CROP_PRESET_1x3 && lv_dispsize == 5 && !RECORDING.
+ */
+static unsigned int v152_preview_h = 1912;       /* = 1920 active - 8 (mv1080 pattern) */
+static unsigned int v152_preview_v = 2340;       /* full anamorphic V */
+static unsigned int v152_preview_r = 0x1D000E;   /* EOSM 5.2K starting point */
+
+/* YUV stretch — initial values from EOSM 5.2K, will tune iteratively */
+static unsigned int v154_yuv_hd_s_h    = 0x10501B5;
+static unsigned int v154_yuv_hd_s_v    = 0x1050336;
+static unsigned int v154_yuv_hd_s_v_e  = 0;
+static unsigned int v154_yuv_lv_s_v    = 0;          /* unknown, leave 0 */
+static unsigned int v154_yuv_lv_buf    = 0x000006f0; /* current 5D3 04210 value (z logu) */
+
+/* diagnostic counters — exported jako weak extern do cam_dump */
+unsigned int v152_check_calls = 0;
+unsigned int v152_writes = 0;
+unsigned int v152_last_3b074_pre = 0;
+unsigned int v152_last_3b074_target = 0;
+unsigned int v152_last_383d4_pre = 0;
+
+static void check_preview_regs_5d3(void)
+{
+    if (!lv) return;
+    if (RECORDING) return;
+    if (CROP_PRESET_MENU != CROP_PRESET_1x3) return;
+    if (lv_dispsize != 5) return;
+
+    v152_check_calls++;
+
+    unsigned int H  = v152_preview_h;
+    unsigned int V  = v152_preview_v;
+    unsigned int R  = v152_preview_r;
+    unsigned int H4 = H >> 2;  /* H/4 — repeated pattern v Bilal formulích */
+
+    /* Bilal targets — 34 regs derivovaných z H, V, R + YUV_* */
+    unsigned int t_38070 = ((V + 0x9)  << 16) + H4 + 5;
+    unsigned int t_38078 = ((H4 + 6)   << 16) + 1;
+    unsigned int t_3807c = ((H4 + 5)   << 16);
+    unsigned int t_38080 = ((V + 0x7)  << 16) + 2;
+    unsigned int t_38084 = ((H4 + 7)   << 16);
+    unsigned int t_38094 = ((V + 0xa)  << 16);
+    unsigned int t_380a0 = ((H4 + 7)   << 16);
+    unsigned int t_380a4 = ((H4 + 7)   << 16);
+    unsigned int t_383d4 = R;
+    unsigned int t_383dc = ((V + 0x1c) << 16) + H4 + 0x48;
+    unsigned int t_38934 = ((V + 0x6)  << 16) + H4 + 5;
+    unsigned int t_38960 = ((V + 0x6)  << 16);
+    unsigned int t_389a4 = ((V + 0x6)  << 16) + H4 + 5;
+    unsigned int t_389b4 = ((V + 0x7)  << 16) + H4 + 6;
+    unsigned int t_389d4 = ((V + 0x6)  << 16) + H4 + 5;
+    unsigned int t_389e4 = ((V + 0x7)  << 16) + H4 + 7;
+    unsigned int t_389ec = ((H4 + 6)   << 16) + 1;
+    unsigned int t_42014 = ((V + 0x9)  << 16) + H4 + 5;
+    unsigned int t_4204c = ((V + 0x9)  << 16) + H4 + 5;
+    unsigned int t_42194 = H4 + 5;
+    unsigned int t_3a04c = ((V + 0x6)  << 16) + H4 + 5;
+    unsigned int t_3a0a0 = ((V + 0xa)  << 16) + H + 0xb;
+    unsigned int t_3a0b0 = ((V + 0xa)  << 16) + H + 0x8;
+    unsigned int t_3b054 = ((V + 0x6)  << 16) + H + 0x7;
+    unsigned int t_3b070 = ((V + 0x6)  << 16) + H + 0x57;
+    unsigned int t_3b074 = (V          << 16) + H + 0x57;
+    unsigned int t_3b0dc = (V          << 16) + H + 0x4f;
+    unsigned int t_1a00c = (V          << 16) + H - 0x1;
+    unsigned int t_11b9c = (V          << 16) + H - 0x1;
+
+    /* snapshot pre-write pro log diff */
+    v152_last_383d4_pre = shamem_read(0xC0F383D4);
+    v152_last_3b074_pre = shamem_read(0xC0F3B074);
+    v152_last_3b074_target = t_3b074;
+
+    /* v159 RESTORE: v158 ukázal že 13 regs nedostatek — Canon přepisuje compositor
+     * zpět (writes=37 na 37 calls = každý poll mismatch). v156 s 29 regs měl
+     * "lock in" kompletní 1x3-shape config → Canon respektoval.
+     * v159 = full 28-reg (v156 minus broken 04210) + Preview_R změna na
+     * 0x001D0020 (Canon x1+1x3 native, NE EOSM 0x1D000E).
+     * Drop pouze: YUV stretch (4) + 04210 = známé bugs/EOSM-incompatible.
+     */
+    (void)v154_yuv_lv_buf;
+    (void)v154_yuv_hd_s_h; (void)v154_yuv_hd_s_v;
+    (void)v154_yuv_hd_s_v_e; (void)v154_yuv_lv_s_v;
+
+    /* v159: try Canon's x1+1x3 native Preview_R value */
+    unsigned int t_383d4_v159 = 0x001D0020;
+    (void)t_383d4;  /* keep variable for ref */
+
+    if (shamem_read(0xC0F3B074) != t_3b074 ||
+        shamem_read(0xC0F383D4) != t_383d4_v159)
+    {
+        /* v162 REVERT: v161 04210=0x018A06F0 zápis regressed na v153a (pink/white).
+         * v159 (= NO 04210 write) měl image visible + freeze = best state.
+         * Skip 04210 úplně, Canon ho spravuje. */
+        /* Preview_R — try x1+1x3 native */
+        EngDrvOutLV(0xC0F383D4, t_383d4_v159);
+        EngDrvOutLV(0xC0F383DC, t_383dc);
+        /* CH0 H/V */
+        EngDrvOutLV(0xC0F38070, t_38070);
+        EngDrvOutLV(0xC0F38078, t_38078);
+        EngDrvOutLV(0xC0F3807C, t_3807c);
+        EngDrvOutLV(0xC0F38080, t_38080);
+        EngDrvOutLV(0xC0F38084, t_38084);
+        EngDrvOutLV(0xC0F38094, t_38094);
+        EngDrvOutLV(0xC0F380A0, t_380a0);
+        EngDrvOutLV(0xC0F380A4, t_380a4);
+        /* CH0 EX */
+        EngDrvOutLV(0xC0F38934, t_38934);
+        EngDrvOutLV(0xC0F38960, t_38960);
+        EngDrvOutLV(0xC0F389A4, t_389a4);
+        EngDrvOutLV(0xC0F389B4, t_389b4);
+        EngDrvOutLV(0xC0F389D4, t_389d4);
+        EngDrvOutLV(0xC0F389E4, t_389e4);
+        EngDrvOutLV(0xC0F389EC, t_389ec);
+        /* Buffer (no 04210 — broken) */
+        EngDrvOutLV(0xC0F42014, t_42014);
+        EngDrvOutLV(0xC0F4204C, t_4204c);
+        EngDrvOutLV(0xC0F42194, t_42194);
+        /* Bank 3A */
+        EngDrvOutLV(0xC0F3A04C, t_3a04c);
+        EngDrvOutLV(0xC0F3A0A0, t_3a0a0);
+        EngDrvOutLV(0xC0F3A0B0, t_3a0b0);
+        /* Compositor */
+        EngDrvOutLV(0xC0F3B054, t_3b054);
+        EngDrvOutLV(0xC0F3B070, t_3b070);
+        EngDrvOutLV(0xC0F3B074, t_3b074);
+        EngDrvOutLV(0xC0F3B0DC, t_3b0dc);
+        /* IPIPE */
+        EngDrvOutLV(0xC0F1A00C, t_1a00c);
+        EngDrvOutLV(0xC0F11B9C, t_11b9c);
+        v152_writes++;
+    }
+}
+
 static inline uint32_t reg_override_1x3(uint32_t reg, uint32_t old_val)
 {
-    
+
     switch (reg)
     {
         case 0xC0F06804:
@@ -2176,6 +2320,26 @@ volatile uint32_t engio_audit_3b_last_val = 0;
 volatile uint32_t engio_audit_b070_count  = 0;  /* engio batches obsahující C0F0B070 */
 volatile uint32_t engio_audit_b070_last_buf = 0;
 
+/* v150/v151 (2026-05-05): LVx1_StartPreproPath passive recon hook
+ * (FUN_00491720, ARM, fires PER-FRAME per v150 test ~30 Hz). Decompile reveals:
+ *   param_1[8]  → reg 0xC0F08030 (H1st, INVARIANT per memory)
+ *   param_1[10] → reg 0xC0F0814C (HIV_CTL, INVARIANT)
+ *   param_1[14] → ptr to 0x88-dword bulk → FIFO 0xC0F08204 (UNEXPLORED)
+ *   param_1[16] → ptr to 8-dword table → regs 0xC0F08D70..0xC0F08D8C (UNEXPLORED)
+ * v151 expansion: capture pp[14] + dereference 8 dwords at pp[16] + 8 at pp[14]. */
+volatile uint32_t lvx1_hits          = 0;
+volatile uint32_t lvx1_last_param0   = 0;
+volatile uint32_t lvx1_last_param8   = 0;
+volatile uint32_t lvx1_last_param10  = 0;
+volatile uint32_t lvx1_last_param14  = 0;  /* v151: bulk-copy source ptr */
+volatile uint32_t lvx1_last_param16  = 0;
+/* v151: dereferenced data tables — what gets written to 0xC0F08D70..8C
+ * (from pp[16]) and first 8 of 136 dwords streamed to 0xC0F08204 (from pp[14]). */
+volatile uint32_t lvx1_p16_d0 = 0, lvx1_p16_d1 = 0, lvx1_p16_d2 = 0, lvx1_p16_d3 = 0;
+volatile uint32_t lvx1_p16_d4 = 0, lvx1_p16_d5 = 0, lvx1_p16_d6 = 0, lvx1_p16_d7 = 0;
+volatile uint32_t lvx1_p14_d0 = 0, lvx1_p14_d1 = 0, lvx1_p14_d2 = 0, lvx1_p14_d3 = 0;
+volatile uint32_t lvx1_p14_d4 = 0, lvx1_p14_d5 = 0, lvx1_p14_d6 = 0, lvx1_p14_d7 = 0;
+
 /* v140A2: one-shot bootstrap flag — Canon zapíše IPIPE init regs (11450 atd.)
  * přes direct MMIO mimo engio_write během LV init, BEFORE crop_rec hook
  * installs. Náš engio_write_hook je tedy nikdy nevidí. Single shot
@@ -2249,11 +2413,18 @@ static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
         {
             if (is_5D3)
             {
+                /* v153a: extend gate aby reg_override_1x3 fired i v x5 zoom
+                 * (06804 old = 0x56601EB) když crop_preset == 1x3.
+                 * reg_override_1x3 case 0xC0F06804 vrátí 0x962011b → sensor
+                 * v x5 zoom přepne do 1x3 anamorphic readout (1920×2340).
+                 * Bilal-style: x5 zoom path tehdy renderuje 1x3 preview. */
                 engio_vidmode_ok = (crop_preset == CROP_PRESET_CENTER_Z || crop_preset == CROP_PRESET_33K)
                 ? (old == 0x56601EB)                        /* x5 zoom */
+                : (crop_preset == CROP_PRESET_1x3)
+                ? (old == 0x528011B || old == 0x2B6011B || old == 0x56601EB)  /* v153a: +x5 */
                 : (old == 0x528011B || old == 0x2B6011B);   /* 1080p or 720p */
             }
-            
+
         }
     }
     
@@ -2288,6 +2459,44 @@ static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
     }
 }
 
+/* v150/v151 LVx1_StartPreproPath passive hook — entry of FUN_00491720.
+ * r0 = path_param*. PASSIVE: counter + snapshot, NO modification. */
+static void FAST lvx1_path_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
+{
+    lvx1_hits++;
+
+    uint32_t * pp = (uint32_t *) regs[0];
+    if (pp)
+    {
+        lvx1_last_param0  = pp[0];
+        lvx1_last_param8  = pp[8];
+        lvx1_last_param10 = pp[10];
+        lvx1_last_param14 = pp[14];
+        lvx1_last_param16 = pp[16];
+
+        /* v151: dereference pp[16] = ptr to 8 dwords → 0xC0F08D70..8C config */
+        if (pp[16] >= 0x1000 && pp[16] < 0xFF000000)
+        {
+            uint32_t * p16 = (uint32_t *) pp[16];
+            lvx1_p16_d0 = p16[0]; lvx1_p16_d1 = p16[1];
+            lvx1_p16_d2 = p16[2]; lvx1_p16_d3 = p16[3];
+            lvx1_p16_d4 = p16[4]; lvx1_p16_d5 = p16[5];
+            lvx1_p16_d6 = p16[6]; lvx1_p16_d7 = p16[7];
+        }
+
+        /* v151: dereference pp[14] = ptr to 0x88-dword bulk → 0xC0F08204 FIFO.
+         * Capture first 8 dwords as sample. */
+        if (pp[14] >= 0x1000 && pp[14] < 0xFF000000)
+        {
+            uint32_t * p14 = (uint32_t *) pp[14];
+            lvx1_p14_d0 = p14[0]; lvx1_p14_d1 = p14[1];
+            lvx1_p14_d2 = p14[2]; lvx1_p14_d3 = p14[3];
+            lvx1_p14_d4 = p14[4]; lvx1_p14_d5 = p14[5];
+            lvx1_p14_d6 = p14[6]; lvx1_p14_d7 = p14[7];
+        }
+    }
+}
+
 static int patch_active = 0;
 
 static void update_patch()
@@ -2310,7 +2519,11 @@ static void update_patch()
             {
                 patch_hook_function(ENGIO_WRITE, MEM_ENGIO_WRITE, engio_write_hook, "crop_rec: video timers hook");
             }
-            
+            if (LVX1_PATH)
+            {
+                patch_hook_function(LVX1_PATH, MEM_LVX1_PATH, &lvx1_path_hook, "crop_rec: v150 LVx1 passive recon");
+            }
+
             patch_active = 1;
         }
     }
@@ -2324,6 +2537,10 @@ static void update_patch()
             if (ENGIO_WRITE)
             {
                 unpatch_memory(ENGIO_WRITE);
+            }
+            if (LVX1_PATH)
+            {
+                unpatch_memory(LVX1_PATH);
             }
             patch_active = 0;
             crop_preset = 0;
@@ -3092,6 +3309,9 @@ static void iso()
 /* when closing ML menu, check whether we need to refresh the LiveView */
 static unsigned int crop_rec_polling_cbr(unsigned int unused)
 {
+    /* v152 α: Bilal-style preview override (gate: x5 zoom + 1x3 + !RECORDING) */
+    check_preview_regs_5d3();
+
     if (CROP_PRESET_MENU == CROP_PRESET_OFF && bitdepth && !gui_menu_shown())
     {
         bitdepth = 0;
@@ -3480,6 +3700,11 @@ static unsigned int crop_rec_init()
         
         ENGIO_WRITE = is_camera("5D3", "1.2.3") ? 0xFF290F98 : 0xFF28CC3C;
         MEM_ENGIO_WRITE = 0xE51FC15C;
+
+        /* v150 LVx1_StartPreproPath — Ghidra base=0 verified pro 5D3.1.2.3.
+         * 1.1.3 addr neověřena → skip (LVX1_PATH=0 → install branch fall-through). */
+        LVX1_PATH     = is_camera("5D3", "1.2.3") ? 0xFF491720 : 0;
+        MEM_LVX1_PATH = 0xE92D47F0;
         
         is_5D3 = 1;
         crop_presets                = crop_presets_5d3;
