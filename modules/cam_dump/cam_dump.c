@@ -104,6 +104,38 @@ extern volatile uint32_t __attribute__((weak)) v152_writes;
 extern volatile uint32_t __attribute__((weak)) v152_last_3b074_pre;
 extern volatile uint32_t __attribute__((weak)) v152_last_3b074_target;
 extern volatile uint32_t __attribute__((weak)) v152_last_383d4_pre;
+/* v163: passive ping-pong recon counters */
+extern volatile uint32_t __attribute__((weak)) v163_04908_changes;
+extern volatile uint32_t __attribute__((weak)) v163_04A08_changes;
+extern volatile uint32_t __attribute__((weak)) v163_04A10_changes;
+extern volatile uint32_t __attribute__((weak)) v163_04908_last;
+extern volatile uint32_t __attribute__((weak)) v163_04A08_last;
+extern volatile uint32_t __attribute__((weak)) v163_04A10_last;
+/* v170 zoom_lock dual A+B PathDrive hijack — passive diagnostic */
+extern volatile unsigned int __attribute__((weak)) v170_A_hits;
+extern volatile unsigned int __attribute__((weak)) v170_A_overrides;
+extern volatile unsigned int __attribute__((weak)) v170_A_last_canon;
+extern volatile unsigned int __attribute__((weak)) v170_A_last_forced;
+extern volatile unsigned int __attribute__((weak)) v170_B_hits;
+extern volatile unsigned int __attribute__((weak)) v170_B_overrides;
+extern volatile unsigned int __attribute__((weak)) v170_B_last_in;
+extern volatile unsigned int __attribute__((weak)) v170_B_last_outptr;
+extern volatile unsigned int __attribute__((weak)) v170_B_last_forced;
+extern volatile unsigned int __attribute__((weak)) v175_writes;
+extern volatile unsigned int __attribute__((weak)) v175_skips;
+extern volatile uint32_t __attribute__((weak)) v163_04908_first;
+extern volatile uint32_t __attribute__((weak)) v163_04A08_first;
+extern volatile uint32_t __attribute__((weak)) v163_04A10_first;
+extern volatile uint32_t __attribute__((weak)) v163_polls;
+/* v164: per-stage write counters */
+extern volatile uint32_t __attribute__((weak)) v164_writes_A;
+extern volatile uint32_t __attribute__((weak)) v164_writes_B;
+extern volatile uint32_t __attribute__((weak)) v164_writes_C;
+extern volatile uint32_t __attribute__((weak)) v164_writes_D;
+extern volatile uint32_t __attribute__((weak)) v164_writes_E;
+extern volatile uint32_t __attribute__((weak)) v164_writes_F;
+extern volatile uint32_t __attribute__((weak)) v164_writes_G;
+extern volatile uint32_t __attribute__((weak)) v164_stage_seen;
 
 /* v127: compositor cfg hook diagnostic */
 extern volatile uint32_t __attribute__((weak)) compositor_module_sig;
@@ -180,6 +212,33 @@ struct wtrace_entry {
 
 static struct wtrace_entry wtrace_buf[WTRACE_N];
 static volatile int        wtrace_w       = 0;   /* monotonic write counter */
+
+/* v168 ring buffer — captures every vt_ptr / dispsize change at VSYNC rate (~30Hz).
+ * 32-entry circular buffer dumped on each cam_dump frame. */
+#define V168_RING_SIZE 32
+static volatile uint32_t v168_frame_ctr = 0;
+static volatile uint32_t v168_ring_seq[V168_RING_SIZE];      /* frame ordinal */
+static volatile uint32_t v168_ring_vtptr[V168_RING_SIZE];
+static volatile uint32_t v168_ring_vtslot[V168_RING_SIZE];   /* vtable[+0x14] = current HW configurator */
+static volatile int      v168_ring_disp[V168_RING_SIZE];
+static volatile int      v168_ring_idx = 0;
+static volatile uint32_t v168_last_vtptr = 0xDEADBEEF;
+static volatile int      v168_last_disp  = -1;
+
+/* v174 per-VSYNC shadow change counters + last-seen values.
+ * Tracks how aggressively EEKO re-emits values to known mode-dependent
+ * preview registers. High change rate = EEKO writes per frame; low = on
+ * mode transitions only. Helps decide hooking timing strategy. */
+static volatile uint32_t v174_vsync_count   = 0;
+static volatile uint32_t v174_shadow_base   = 0;
+static volatile uint32_t v174_last_11354    = 0xFFFFFFFF;
+static volatile uint32_t v174_last_11394    = 0xFFFFFFFF;
+static volatile uint32_t v174_last_11450    = 0xFFFFFFFF;
+static volatile uint32_t v174_last_04210    = 0xFFFFFFFF;
+static volatile uint32_t v174_chg_11354     = 0;
+static volatile uint32_t v174_chg_11394     = 0;
+static volatile uint32_t v174_chg_11450     = 0;
+static volatile uint32_t v174_chg_04210     = 0;
 static uint32_t            wtrace_hw [WTRACE_NREGS];
 static uint32_t            wtrace_sha[WTRACE_NREGS];
 static int32_t             wtrace_t0  = 0;        /* ms timestamp at init    */
@@ -608,6 +667,46 @@ static unsigned int cam_dump_vsync_cbr(unsigned int unused)
 {
     wtrace_poll();  /* sample HW registers for write detection */
 
+    /* v174 per-VSYNC shadow timing.
+     * Sample EEKO shadow values for mode-dependent preview registers.
+     * Counts change events to quantify EEKO write rate. */
+    {
+        v174_vsync_count++;
+        uint32_t base_ptr = MEM(0x01E02AD0);
+        if (base_ptr >= 0x01000000 && base_ptr < 0xC0000000)
+        {
+            uint32_t base = MEM(base_ptr);
+            if (base >= 0x01000000 && base < 0xC0000000)
+            {
+                v174_shadow_base = base;
+                uint32_t v;
+                v = MEM(base + 0x11354); if (v != v174_last_11354) { v174_last_11354 = v; v174_chg_11354++; }
+                v = MEM(base + 0x11394); if (v != v174_last_11394) { v174_last_11394 = v; v174_chg_11394++; }
+                v = MEM(base + 0x11450); if (v != v174_last_11450) { v174_last_11450 = v; v174_chg_11450++; }
+                v = MEM(base + 0x04210); if (v != v174_last_04210) { v174_last_04210 = v; v174_chg_04210++; }
+            }
+        }
+    }
+
+    /* v168 ring — track vt_ptr / dispsize transitions every vsync */
+    {
+        v168_frame_ctr++;
+        uint32_t cur_vtptr = MEM(0x000263CC);  /* PathDrive obj+0x18 = vtable_ptr */
+        int cur_disp = lv_dispsize;
+        if (cur_vtptr != v168_last_vtptr || cur_disp != v168_last_disp)
+        {
+            int idx = v168_ring_idx;
+            v168_ring_seq[idx]    = v168_frame_ctr;
+            v168_ring_vtptr[idx]  = cur_vtptr;
+            v168_ring_vtslot[idx] = (cur_vtptr >= 0xFF000000 && cur_vtptr < 0xFFFFFF00)
+                                    ? MEM(cur_vtptr + 0x14) : 0;
+            v168_ring_disp[idx]   = cur_disp;
+            v168_ring_idx = (idx + 1) % V168_RING_SIZE;
+            v168_last_vtptr = cur_vtptr;
+            v168_last_disp  = cur_disp;
+        }
+    }
+
     while (pt_tq_r != pt_tq_w)
     {
         int next_dq = (pt_dq_w + 1) % PT_DQSIZE;
@@ -1024,6 +1123,230 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                WEAK_READ(v152_last_383d4_pre),
                WEAK_READ(v152_last_3b074_pre),
                WEAK_READ(v152_last_3b074_target));
+            /* v163: ping-pong recon — když polls>0 a *_changes==0 → vsync STUCK
+             * (frame freeze cause). Když changes vysoké → ping-pong alive,
+             * freeze je elsewhere. first/last odhalí kolem jakých hodnot oscilují. */
+            WL("V163_PP: polls=%d 04908_chg=%d 04A08_chg=%d 04A10_chg=%d",
+               (int)WEAK_READ(v163_polls),
+               (int)WEAK_READ(v163_04908_changes),
+               (int)WEAK_READ(v163_04A08_changes),
+               (int)WEAK_READ(v163_04A10_changes));
+            WL("V163_F:  04908_first=%08x 04A08_first=%08x 04A10_first=%08x",
+               WEAK_READ(v163_04908_first),
+               WEAK_READ(v163_04A08_first),
+               WEAK_READ(v163_04A10_first));
+            WL("V163_L:  04908_last=%08x 04A08_last=%08x 04A10_last=%08x",
+               WEAK_READ(v163_04908_last),
+               WEAK_READ(v163_04A08_last),
+               WEAK_READ(v163_04A10_last));
+            /* v164: per-stage write counters — A=PreviewR, B=CH0_HV, C=CH0_EX,
+             * D=Buffer, E=Bank3A, F=Compositor, G=IPIPE. stage = aktuální menu. */
+            WL("V164_ST: stage=%d A=%d B=%d C=%d D=%d E=%d F=%d G=%d",
+               (int)WEAK_READ(v164_stage_seen),
+               (int)WEAK_READ(v164_writes_A),
+               (int)WEAK_READ(v164_writes_B),
+               (int)WEAK_READ(v164_writes_C),
+               (int)WEAK_READ(v164_writes_D),
+               (int)WEAK_READ(v164_writes_E),
+               (int)WEAK_READ(v164_writes_F),
+               (int)WEAK_READ(v164_writes_G));
+            /* v170 zoom_lock telemetry — dual A+B PathDrive hijack.
+             *   A_hits = classifier (FUN_00180dec EXIT) fires (= mode lookups via dispatcher)
+             *   B_hits = lookup    (FUN_0033bbbc ENTRY) fires (= mode -> record translations)
+             * If A_hits stays flat across REW press but B_hits jumps -> REW bypasses
+             * classifier; B is the right hijack point. If both jump -> A or B works.
+             * If neither jumps -> REW writes vt_ptr directly (need new recon). */
+            WL("V170_A:  hits=%d ovr=%d last_canon=%d last_forced=%d",
+               (int)WEAK_READ(v170_A_hits),
+               (int)WEAK_READ(v170_A_overrides),
+               (int)WEAK_READ(v170_A_last_canon),
+               (int)WEAK_READ(v170_A_last_forced));
+            WL("V170_B:  hits=%d ovr=%d last_in=%d last_outptr=%08x last_forced=%d",
+               (int)WEAK_READ(v170_B_hits),
+               (int)WEAK_READ(v170_B_overrides),
+               (int)WEAK_READ(v170_B_last_in),
+               (unsigned int)WEAK_READ(v170_B_last_outptr),
+               (int)WEAK_READ(v170_B_last_forced));
+            /* v171 EEKO shared-RAM probe.
+             * Hypothesis (per Bilal qemu 5D3eeko model): 0x01E00000 is shared
+             * between ICU and EEKO. EekoBltDmac copies ROM 0xFF8CE640..+0x4F684
+             * into 0x01E00000 at boot. If ICU can read 0x01E00000, we should see
+             * the same first 16 bytes as the ROM source.
+             * ROM bytes @ 0xFF8CE640 are KNOWN: 38 B5 16 A0 20 F0 F8 F8 05 1E 4F F0 FF 34 21 DB
+             * As 32-bit LE: A016B538 F8F8F020 F04F1E05 DB2134FF
+             * If RAM read matches → shared RAM confirmed → EEKO patchable from ICU.
+             * If RAM read differs → EEKO has self-modified, OR RAM isn't shared. */
+            {
+                uint32_t eeko_w0 = MEM(0x01E00000);
+                uint32_t eeko_w1 = MEM(0x01E00004);
+                uint32_t eeko_w2 = MEM(0x01E00008);
+                uint32_t eeko_w3 = MEM(0x01E0000C);
+                uint32_t rom_w0  = MEM(0xFF8CE640);
+                uint32_t rom_w1  = MEM(0xFF8CE644);
+                uint32_t rom_w2  = MEM(0xFF8CE648);
+                uint32_t rom_w3  = MEM(0xFF8CE64C);
+                int match = (eeko_w0 == rom_w0) && (eeko_w1 == rom_w1)
+                         && (eeko_w2 == rom_w2) && (eeko_w3 == rom_w3);
+                WL("V171_EEKO_RAM: eeko[0..f]=%08x %08x %08x %08x  match_rom=%d",
+                   eeko_w0, eeko_w1, eeko_w2, eeko_w3, match);
+                WL("V171_EEKO_ROM: rom [0..f]=%08x %08x %08x %08x",
+                   rom_w0, rom_w1, rom_w2, rom_w3);
+                /* Probe also the data region (per Bilal qemu also shared) */
+                WL("V171_EEKO_DATA: 0x01e80000=%08x 0x01e80004=%08x",
+                   MEM(0x01E80000), MEM(0x01E80004));
+                /* NOTE: 0xD028xxxx skipped — EEKO-side MMIO, may trap on ICU. */
+
+                /* v172 EEKO RAM write probe (CONFIRMED: wr_ok=1 rs_ok=1).
+                 * One-shot test at 0x01E50000 (safe gap region).
+                 * v172 result: ICU CAN write to EEKO shared RAM, restore works. */
+                {
+                    static int v172_probed = 0;
+                    static uint32_t v172_orig = 0;
+                    static uint32_t v172_after_write = 0;
+                    static uint32_t v172_after_restore = 0;
+                    if (!v172_probed)
+                    {
+                        v172_probed = 1;
+                        v172_orig          = MEM(0x01E50000);
+                        MEM(0x01E50000)    = 0xDEADBE17;
+                        v172_after_write   = MEM(0x01E50000);
+                        MEM(0x01E50000)    = v172_orig;
+                        v172_after_restore = MEM(0x01E50000);
+                    }
+                    int wr_ok  = (v172_after_write   == 0xDEADBE17);
+                    int rs_ok  = (v172_after_restore == v172_orig);
+                    WL("V172_WR: orig=%08x after_w=%08x after_r=%08x  wr_ok=%d rs_ok=%d",
+                       v172_orig, v172_after_write, v172_after_restore, wr_ok, rs_ok);
+                }
+
+                /* v173 EEKO shadow buffer reader.
+                 * EEKO_EngDrvOut @ 0x01E02A00 disasm shows it writes EVERY MMIO
+                 * register write to a shadow buffer (state cache). Reading the
+                 * shadow buffer tells us EXACTLY what EEKO believes each register
+                 * should be set to — even when MMIO read shows different value.
+                 *
+                 * Chain:
+                 *   0x01E02AD0 contains a pointer (= base_ptr_addr)
+                 *   *(base_ptr_addr) = shadow_base
+                 *   shadow_base + (reg_addr & 0x7FFFF) = shadow location for register
+                 *
+                 * Read shadow for known preview registers, log per dump.
+                 * User cycles x1/x5/x10 + RATE — diff between modes = EEKO's
+                 * mode-specific values we need to override.
+                 *
+                 * Defensive: only deref if pointers look sane. */
+                {
+                    uint32_t base_ptr_addr = MEM(0x01E02AD0);  /* literal in EEKO_EngDrvOut */
+                    WL("V173_SBP:  base_ptr_addr=%08x  (raw value at 0x01E02AD0)", base_ptr_addr);
+                    /* Sanity: any RAM address < 0xC0000000, excluding MMIO 0xC0xxxxxx */
+                    if (base_ptr_addr >= 0x01000000 && base_ptr_addr < 0xC0000000)
+                    {
+                        uint32_t shadow_base = MEM(base_ptr_addr);
+                        WL("V173_SHB:  shadow_base=%08x  (deref of base_ptr_addr)", shadow_base);
+                        /* v173.1: relaxed range — observed shadow_base=0x01700000 (in main DRAM
+                         * but outside EEKO range). Accept any RAM addr < 0xC0000000. */
+                        if (shadow_base >= 0x01000000 && shadow_base < 0xC0000000)
+                        {
+                            /* For each preview reg, compute shadow address:
+                             * shadow_base + (reg & 0x7FFFF) per ubfx instruction */
+                            uint32_t target_regs[] = {
+                                0xC0F11104, 0xC0F1110C, 0xC0F11354, 0xC0F11394,
+                                0xC0F11450, 0xC0F11580, 0xC0F08038, 0xC0F04210,
+                            };
+                            for (int i = 0; i < 8; i++)
+                            {
+                                uint32_t reg     = target_regs[i];
+                                uint32_t offset  = reg & 0x7FFFF;
+                                uint32_t shadow_addr = shadow_base + offset;
+                                uint32_t shadow_val  = MEM(shadow_addr);
+                                uint32_t mmio_val    = shamem_read(reg);
+                                WL("V173_R%d: reg=%08x sh_addr=%08x sh_val=%08x mmio=%08x",
+                                   i, reg, shadow_addr, shadow_val, mmio_val);
+                            }
+
+                            /* v174 — per-VSYNC change counters (EEKO write rate).
+                             * vsync_count grows ~30/sec. chg_XXX increments only
+                             * when shadow value changes between consecutive vsyncs.
+                             * Low ratio = EEKO writes rarely (mode transitions);
+                             * high ratio = EEKO writes per frame. */
+                            WL("V174_TM:  vsync=%d chg_11354=%d chg_11394=%d chg_11450=%d chg_04210=%d",
+                               (int)v174_vsync_count,
+                               (int)v174_chg_11354, (int)v174_chg_11394,
+                               (int)v174_chg_11450, (int)v174_chg_04210);
+
+                            /* v175 active override — counts ICU writes to EEKO shadow+MMIO.
+                             * If v175_writes is rising and shadow R2/R3/R4 (V_SIZE etc)
+                             * shows our override value (0x023B0480) → persistence works.
+                             * If shadow value reverts despite our writes → EEKO/Canon
+                             * overwrites at higher rate than we expected. */
+                            WL("V175_OV:  writes=%d skips=%d  (target shadow R2 expect 023B0480 if active)",
+                               (int)WEAK_READ(v175_writes),
+                               (int)WEAK_READ(v175_skips));
+
+                            /* v174 — EEKO data block hex dump.
+                             * base_ptr_addr was 0x01E80140 (pointer to shadow_base).
+                             * Surrounding area likely holds related state pointers
+                             * and EEKO mode/state structures. Dump 8 lines × 16 B
+                             * from 0x01E80100 to look for patterns. */
+                            for (uint32_t a = 0x01E80100; a < 0x01E80180; a += 16)
+                            {
+                                WL("V174_D%03X: %08x %08x %08x %08x",
+                                   a & 0xFFF,
+                                   MEM(a + 0), MEM(a + 4),
+                                   MEM(a + 8), MEM(a + 12));
+                            }
+                        }
+                        else
+                        {
+                            WL("V173_SHB:  shadow_base out of range, skipping reads");
+                        }
+                    }
+                    else
+                    {
+                        WL("V173_SBP:  base_ptr_addr out of range, skipping deref");
+                    }
+                }
+            }
+            /* v168 PathDrive dumper — global PathDrive obj lives AT RAM 0x000263B4
+             * (ROM literal at FF180B44 holds 0x000263B4 = obj_addr, not obj_ptr).
+             * obj+0x18 (= 0x000263CC) holds active vtable_ptr = 0xFF93F198 + mode * 0x98.
+             * vtable+0x14 = current HW configurator (LVx{1,5,10}_SetPreproPath).
+             * Defensive: only deref vt_ptr if it's a sane ROM pointer (>= 0xFF000000). */
+            {
+                uint32_t vt_ptr  = MEM(0x000263CC);   /* = obj+0x18 */
+                uint32_t vt_slot = 0;
+                if (vt_ptr >= 0xFF000000 && vt_ptr < 0xFFFFFF00)
+                {
+                    vt_slot = MEM(vt_ptr + 0x14);
+                }
+                uint32_t mode2_slot = MEM(0xFF93F2DC); /* LVx5 slot — FF4954D0 if patched */
+                uint32_t mode3_slot = MEM(0xFF93F374); /* LVx10 slot — control */
+                int dispsize = lv_dispsize;
+                /* mode index from vt_ptr: (vt_ptr - 0xFF93F198) / 0x98 */
+                int mode_idx = -1;
+                if (vt_ptr >= 0xFF93F198 && vt_ptr <= 0xFF93F600)
+                {
+                    mode_idx = ((int)vt_ptr - (int)0xFF93F198) / 0x98;
+                }
+                WL("V168_PD: vt_ptr=%08x mode=%d vt+14=%08x dispsize=%d",
+                   vt_ptr, mode_idx, vt_slot, dispsize);
+                WL("V168_VT: mode2[+14]=%08x mode3[+14]=%08x  (patch ok if mode2==FF4954D0)",
+                   mode2_slot, mode3_slot);
+                /* v168 ring dump — last 32 vtable transitions in chronological order. */
+                WL("V168_RING: frame_ctr=%d ring_idx=%d (oldest -> newest)",
+                   (int)v168_frame_ctr, v168_ring_idx);
+                for (int i = 0; i < V168_RING_SIZE; i++)
+                {
+                    int idx = (v168_ring_idx + i) % V168_RING_SIZE;
+                    if (v168_ring_seq[idx] == 0) continue;
+                    int m = -1;
+                    if (v168_ring_vtptr[idx] >= 0xFF93F198 && v168_ring_vtptr[idx] <= 0xFF93F600)
+                        m = ((int)v168_ring_vtptr[idx] - (int)0xFF93F198) / 0x98;
+                    WL("  R[%02d] f=%d vt=%08x mode=%d slot+14=%08x ds=%d",
+                       idx, (int)v168_ring_seq[idx], v168_ring_vtptr[idx], m,
+                       v168_ring_vtslot[idx], v168_ring_disp[idx]);
+                }
+            }
             WL("CH1_CFG: 38800=%08x 38804=%08x 38808=%08x 3880C=%08x 38824=%08x 38864=%08x",
                r[38], r[39], r[40], r[41], r[42], r[43]);
             WL("CH1_HV:  38870=%08x 38878=%08x 3887C=%08x 38880=%08x 38894=%08x 388A0=%08x",
