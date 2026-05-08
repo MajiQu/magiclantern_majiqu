@@ -123,6 +123,8 @@ extern volatile unsigned int __attribute__((weak)) v170_B_last_outptr;
 extern volatile unsigned int __attribute__((weak)) v170_B_last_forced;
 extern volatile unsigned int __attribute__((weak)) v175_writes;
 extern volatile unsigned int __attribute__((weak)) v175_skips;
+extern volatile unsigned int __attribute__((weak)) v182_hits;
+extern volatile unsigned int __attribute__((weak)) v182_subst;
 extern volatile uint32_t __attribute__((weak)) v163_04908_first;
 extern volatile uint32_t __attribute__((weak)) v163_04A08_first;
 extern volatile uint32_t __attribute__((weak)) v163_04A10_first;
@@ -1250,18 +1252,34 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                             /* For each preview reg, compute shadow address:
                              * shadow_base + (reg & 0x7FFFF) per ubfx instruction */
                             uint32_t target_regs[] = {
+                                /* v173 IPIPE original 8 */
                                 0xC0F11104, 0xC0F1110C, 0xC0F11354, 0xC0F11394,
                                 0xC0F11450, 0xC0F11580, 0xC0F08038, 0xC0F04210,
+                                /* v177 compositor + display side */
+                                0xC0F0B13C, 0xC0F0B040, 0xC0F0B0DC, 0xC0F08548,
+                                0xC0F08578, 0xC0F3B028, 0xC0F3B070, 0xC0F11254,
+                                /* v180 BILAL CheckPreviewRegsValuesAndForce reg set
+                                 * (35 regs from 700D port — find 5D3 equivalents) */
+                                0xC0F38024, 0xC0F38070, 0xC0F38078, 0xC0F3807C,
+                                0xC0F38080, 0xC0F38084, 0xC0F38094, 0xC0F380A0,
+                                0xC0F380A4, 0xC0F383D4, 0xC0F383DC, 0xC0F38934,
+                                0xC0F38960, 0xC0F389A4, 0xC0F389B4, 0xC0F389D4,
+                                0xC0F389E4, 0xC0F389EC, 0xC0F42014, 0xC0F4204C,
+                                0xC0F42194, 0xC0F3A04C, 0xC0F3A0A0, 0xC0F3A0B0,
+                                0xC0F3B054, 0xC0F3B074, 0xC0F3B0DC, 0xC0F1A00C,
+                                0xC0F11B9C, 0xC0F11B8C, 0xC0F11BCC, 0xC0F11BC8,
+                                0xC0F11ACC,
                             };
-                            for (int i = 0; i < 8; i++)
+                            int n_regs = sizeof(target_regs)/sizeof(target_regs[0]);
+                            for (int i = 0; i < n_regs; i++)
                             {
                                 uint32_t reg     = target_regs[i];
                                 uint32_t offset  = reg & 0x7FFFF;
                                 uint32_t shadow_addr = shadow_base + offset;
                                 uint32_t shadow_val  = MEM(shadow_addr);
                                 uint32_t mmio_val    = shamem_read(reg);
-                                WL("V173_R%d: reg=%08x sh_addr=%08x sh_val=%08x mmio=%08x",
-                                   i, reg, shadow_addr, shadow_val, mmio_val);
+                                WL("V173_R%d: reg=%08x sh_val=%08x mmio=%08x",
+                                   i, reg, shadow_val, mmio_val);
                             }
 
                             /* v174 — per-VSYNC change counters (EEKO write rate).
@@ -1282,6 +1300,9 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                             WL("V175_OV:  writes=%d skips=%d  (target shadow R2 expect 023B0480 if active)",
                                (int)WEAK_READ(v175_writes),
                                (int)WEAK_READ(v175_skips));
+                            WL("V182_DRV: hits=%d subst=%d  (Canon EngDrvOut intercepts when mode 6)",
+                               (int)WEAK_READ(v182_hits),
+                               (int)WEAK_READ(v182_subst));
 
                             /* v174 — EEKO data block hex dump.
                              * base_ptr_addr was 0x01E80140 (pointer to shadow_base).

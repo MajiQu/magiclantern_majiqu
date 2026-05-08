@@ -30,14 +30,27 @@ CONFIG_INT("crop.preset", crop_preset_index, 1);
 /* v170 zoom_lock — dual A+B PathDrive hijack (5D3 1.2.3 only).
  * 0=OFF 1=diag 2=A_x5 3=A_x10 4=B_x5 5=B_x10. See globals block ~line 169. */
 static CONFIG_INT("crop.zoom_lock", zoom_lock, 0);
-/* v175 eeko_override — ACTIVE write to EEKO shadow+MMIO from ICU side.
- * Per-mode values measured in v173/v174:
- *   x1/x10:  C0F11354=04770770, C0F11394=04F9076F, C0F11450=0437077F
- *   x5:      C0F11354=023B0480, C0F11394=02FF047F, C0F11450=04370653
- * v174 timing: EEKO writes these regs RARE (~7×/30sec, only on zoom toggle).
- * Strategy: polling write our value to shadow_base + offset AND MMIO.
- * Shadow_base measured from EEKO data block: 0x01700000 (deref of 0x01E80140).
- * Choices: 0=OFF, 1=force x5 V_SIZE only (test if persistence works). */
+/* v175..v179 eeko_override — ACTIVE write to EEKO shadow+MMIO from ICU side.
+ * Per-mode values measured (v173/v174 + v177 expanded reader):
+ *   IPIPE  x1/x10: 11354=04770770, 11394=04F9076F, 11450=0437077F
+ *   IPIPE  x5:     11354=023B0480, 11394=02FF047F, 11450=04370653
+ *   04210: x1/x5=018A06F0, x10=0437012C
+ *   COMPOSITOR x1: 08578=00000100, 3B028=00000030, 3B070=04FF07C7
+ *   COMPOSITOR x5: 08578=00000000, 3B028=00000020, 3B070=030F04DF
+ *
+ * v179 BREAKTHROUGH: v178 test in x5→x1 transition showed mode 2 freeze in
+ * fresh-boot x1 was caused by COMPOSITOR mismatch (x1 compositor vs x5 IPIPE),
+ * NOT dispsize PROP. When all 6 regs (IPIPE+compositor) are coherent x5,
+ * display renders OK even with dispsize=1. Bilal April 2024 problem fully
+ * resolved at functional level.
+ *
+ * v179 modes:
+ *   0 = OFF
+ *   1 = v175 single 11354 (diag, kept for history)
+ *   2 = FULL coherent x5 (IPIPE + compositor, 6 regs) — primary working mode
+ *   3 = x10 04210 only (history)
+ *   4 = compositor only (history — useful as building block)
+ *   5 = experimental desqueeze (custom V/H for 1x3 anamorphic full-frame) */
 static CONFIG_INT("crop.eeko_override", eeko_override, 0);
 volatile uint32_t v175_shadow_base   = 0x01700000;  /* known from v173/v174 */
 volatile unsigned int v175_writes    = 0;  /* total ICU write count */
@@ -173,6 +186,12 @@ static uint32_t ADTG_WRITE      = 0;
 static uint32_t MEM_ADTG_WRITE  = 0;
 static uint32_t ENGIO_WRITE     = 0;
 static uint32_t MEM_ENGIO_WRITE = 0;
+/* v182: ENG_DRV_OUT (single-reg writes) hook — Bilal port for filtering Canon
+ * main task's per-frame writes to mode-dep regs (e.g. C0F42014 chain).
+ * 5D3 1.2.3 = 0xFF290C80 = AJ_EngDrvOut_1xVar_to_ShadowStruct. */
+static uint32_t ENG_DRV_OUT     = 0;
+volatile unsigned int v182_hits  = 0;  /* hook fire count */
+volatile unsigned int v182_subst = 0;  /* writes substituted */
 
 /* v170 zoom_lock — dual-strategy A+B passive diagnostic.
  *   A = EXIT hook on FUN_00180dec (PATH_SelectPathDriveMode classifier)
@@ -2219,6 +2238,64 @@ static void * get_engio_reg_override_func()
     return reg_override_func;
 }
 
+/* v182 EngDrvOut_hook — port from Bilal crop_rec.c:3569.
+ * Hook fires BEFORE Canon's EngDrvOut function executes. We modify regs[1]
+ * (the value being written) for our 28 mode-dep regs to force x5 values
+ * even when Canon is in x1 mode. Fixes the "Canon writes 42014 per-frame
+ * faster than our polling can override" problem from v181 log 008. */
+static void FAST EngDrvOut_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
+{
+    extern int eeko_override;
+    v182_hits++;
+    if (eeko_override == 6
+        && lv && !RECORDING
+        && CROP_PRESET_MENU == CROP_PRESET_1x3
+        && lv_dispsize == 1)
+    {
+        uint32_t reg = regs[0];
+        uint32_t* val = &regs[1];
+        switch (reg)
+        {
+            /* IPIPE chain */
+            case 0xC0F11354: *val = 0x023B0480; v182_subst++; break;
+            case 0xC0F11394: *val = 0x02FF047F; v182_subst++; break;
+            case 0xC0F11450: *val = 0x04370653; v182_subst++; break;
+            case 0xC0F11580: *val = 0x00000001; v182_subst++; break;
+            /* Display crop */
+            case 0xC0F08578: *val = 0x00000000; v182_subst++; break;
+            /* Preview chain 38xxx */
+            case 0xC0F38024: *val = 0x056303A7; v182_subst++; break;
+            case 0xC0F38070: *val = 0x0317012A; v182_subst++; break;
+            case 0xC0F38078: *val = 0x012B0001; v182_subst++; break;
+            case 0xC0F3807C: *val = 0x012A0000; v182_subst++; break;
+            case 0xC0F38080: *val = 0x03150002; v182_subst++; break;
+            case 0xC0F38084: *val = 0x012C0000; v182_subst++; break;
+            case 0xC0F38094: *val = 0x03180000; v182_subst++; break;
+            case 0xC0F380A0: *val = 0x012C0000; v182_subst++; break;
+            case 0xC0F380A4: *val = 0x012C0000; v182_subst++; break;
+            /* Preview_R + offset */
+            case 0xC0F383D4: *val = 0x02080261; v182_subst++; break;
+            case 0xC0F383DC: *val = 0x0520038C; v182_subst++; break;
+            /* YUV path 42xxx (the v181 problem regs) */
+            case 0xC0F42014: *val = 0x0317012A; v182_subst++; break;
+            case 0xC0F4204C: *val = 0x0316012A; v182_subst++; break;
+            case 0xC0F42194: *val = 0x0000012A; v182_subst++; break;
+            /* Mid compositor 3A0xx */
+            case 0xC0F3A04C: *val = 0x030F04AB; v182_subst++; break;
+            case 0xC0F3A0A0: *val = 0x03130490; v182_subst++; break;
+            case 0xC0F3A0B0: *val = 0x03130490; v182_subst++; break;
+            /* Main compositor 3B0xx */
+            case 0xC0F3B054: *val = 0x030F048F; v182_subst++; break;
+            case 0xC0F3B070: *val = 0x030F04DF; v182_subst++; break;
+            case 0xC0F3B074: *val = 0x030904DF; v182_subst++; break;
+            case 0xC0F3B0DC: *val = 0x030404D3; v182_subst++; break;
+            /* YUV resize finalize */
+            case 0xC0F1A00C: *val = 0x02FF047F; v182_subst++; break;
+            case 0xC0F11ACC: *val = 0x0020002D; v182_subst++; break;
+        }
+    }
+}
+
 static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
     uint32_t (*reg_override_func)(uint32_t, uint32_t) =
@@ -2334,7 +2411,12 @@ static void update_patch()
             {
                 patch_hook_function(ENGIO_WRITE, MEM_ENGIO_WRITE, engio_write_hook, "crop_rec: video timers hook");
             }
-            
+            /* v182: install ENG_DRV_OUT hook for per-frame reg filtering */
+            if (ENG_DRV_OUT)
+            {
+                patch_hook_function(ENG_DRV_OUT, MEM(ENG_DRV_OUT), EngDrvOut_hook, "crop_rec: v182 EngDrvOut filter");
+            }
+
             patch_active = 1;
         }
     }
@@ -2348,6 +2430,10 @@ static void update_patch()
             if (ENGIO_WRITE)
             {
                 unpatch_memory(ENGIO_WRITE);
+            }
+            if (ENG_DRV_OUT)
+            {
+                unpatch_memory(ENG_DRV_OUT);
             }
             patch_active = 0;
             crop_preset = 0;
@@ -2431,12 +2517,12 @@ static struct menu_entry crop_rec_menu[] =
             {
                 .name   = "EEKO override",
                 .priv   = &eeko_override,
-                .max    = 1,
-                .choices = CHOICES("OFF", "x5 V_SIZE in x1"),
-                .help   = "v175 active EEKO shadow+MMIO override (5D3 1.2.3)",
-                .help2  = "Writes x5's V_SIZE (0x023B0480) to C0F11354 + shadow.\n"
-                          "Gated: LV + 1x3 preset + !RECORDING + x1 zoom.\n"
-                          "EXPERIMENTAL — may freeze. Power off to recover.\n",
+                .max    = 6,
+                .choices = CHOICES("OFF", "x5 V_SIZE", "x5 FULL", "x10 04210", "x5 compos", "desqueeze", "x5 25-reg"),
+                .help   = "v181 25-reg Bilal-style x5 force (5D3-measured values)",
+                .help2  = "6=x5 25-reg (full mode-dep set) — Bilal foundation port.\n"
+                          "Skips invariant 3B028 + 5D3-unused 389xx. Gate dispsize=1.\n"
+                          "Toggle OFF / power off to recover.\n",
             },
             {
                 .name   = "set 25fps",
@@ -3152,23 +3238,130 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
             v170_B_patched = 1;
         }
 
-        /* v175 EEKO override — write our value to shadow+MMIO from ICU.
-         * Strict gate: only LV + 1x3 + !RECORDING + x1 zoom mode (lv_dispsize==1).
-         * Per v174 measurement EEKO writes preview regs only on mode change,
-         * so our polling re-writes should persist. Both shadow and MMIO touched
-         * to mimic EEKO_EngDrvOut's atomic write pattern. */
-        if (eeko_override == 1
+        /* v175..v179 EEKO override — write our values to shadow+MMIO from ICU.
+         * Common gate: LV + 1x3 preset + !RECORDING + shadow_base resolved.
+         * Per-mode additional gate inside.
+         * v179 mode 2 = FULL 6-reg coherent x5 (IPIPE + compositor) — primary fix.
+         * v179 mode 5 = experimental desqueeze: full x5 + stretched 3B070 H. */
+        if (eeko_override
             && lv && !RECORDING
             && CROP_PRESET_MENU == CROP_PRESET_1x3
-            && lv_dispsize == 1
             && v175_shadow_base != 0)
         {
-            uint32_t target_value = 0x023B0480;  /* x5's V_SIZE — testing persistence */
-            MEM(0xC0F11354)              = target_value;
-            MEM(v175_shadow_base+0x11354) = target_value;
-            v175_writes++;
+            int wrote = 0;
+            if (eeko_override == 1 && lv_dispsize == 1)
+            {
+                MEM(0xC0F11354)               = 0x023B0480;
+                MEM(v175_shadow_base+0x11354) = 0x023B0480;
+                wrote = 1;
+            }
+            else if (eeko_override == 2 && (lv_dispsize == 1 || lv_dispsize == 5))
+            {
+                /* v179: FULL coherent x5 — IPIPE (3) + compositor (3) = 6 regs */
+                MEM(0xC0F11354)               = 0x023B0480;
+                MEM(v175_shadow_base+0x11354) = 0x023B0480;
+                MEM(0xC0F11394)               = 0x02FF047F;
+                MEM(v175_shadow_base+0x11394) = 0x02FF047F;
+                MEM(0xC0F11450)               = 0x04370653;
+                MEM(v175_shadow_base+0x11450) = 0x04370653;
+                MEM(0xC0F08578)               = 0x00000000;
+                MEM(v175_shadow_base+0x08578) = 0x00000000;
+                MEM(0xC0F3B028)               = 0x00000020;
+                MEM(v175_shadow_base+0x3B028) = 0x00000020;
+                MEM(0xC0F3B070)               = 0x030F04DF;
+                MEM(v175_shadow_base+0x3B070) = 0x030F04DF;
+                wrote = 1;
+            }
+            else if (eeko_override == 3 && lv_dispsize == 1)
+            {
+                MEM(0xC0F04210)               = 0x0437012C;
+                MEM(v175_shadow_base+0x04210) = 0x0437012C;
+                wrote = 1;
+            }
+            else if (eeko_override == 4 && lv_dispsize == 1)
+            {
+                MEM(0xC0F08578)               = 0x00000000;
+                MEM(v175_shadow_base+0x08578) = 0x00000000;
+                MEM(0xC0F3B028)               = 0x00000020;
+                MEM(v175_shadow_base+0x3B028) = 0x00000020;
+                MEM(0xC0F3B070)               = 0x030F04DF;
+                MEM(v175_shadow_base+0x3B070) = 0x030F04DF;
+                wrote = 1;
+            }
+            else if (eeko_override == 5 && (lv_dispsize == 1 || lv_dispsize == 5))
+            {
+                /* v179 experimental DESQUEEZE: full coherent x5 BUT 3B070 H
+                 * doubled (0x04DF → 0x09BE). If display width follows H field,
+                 * image will render twice as wide → potential 1x3 desqueeze.
+                 * Risk: out-of-buffer write if H mapping is direct. */
+                MEM(0xC0F11354)               = 0x023B0480;
+                MEM(v175_shadow_base+0x11354) = 0x023B0480;
+                MEM(0xC0F11394)               = 0x02FF047F;
+                MEM(v175_shadow_base+0x11394) = 0x02FF047F;
+                MEM(0xC0F11450)               = 0x04370653;
+                MEM(v175_shadow_base+0x11450) = 0x04370653;
+                MEM(0xC0F08578)               = 0x00000000;
+                MEM(v175_shadow_base+0x08578) = 0x00000000;
+                MEM(0xC0F3B028)               = 0x00000020;
+                MEM(v175_shadow_base+0x3B028) = 0x00000020;
+                MEM(0xC0F3B070)               = 0x030F09BE;  /* x5 V × 2*H */
+                MEM(v175_shadow_base+0x3B070) = 0x030F09BE;
+                wrote = 1;
+            }
+            else if (eeko_override == 6 && lv_dispsize == 1)
+            {
+                /* v181: full Bilal-style x5 force — 25 mode-dep regs on 5D3.
+                 * Values measured from native x5 zoom on 5D3 1.2.3 (log pt0001_005_R).
+                 * Skips invariant 3B028 (always 0x30) and 5D3-unused 389xx + 11B8/9/Cxx.
+                 * Goal: bring full coherent x5 register state into x1 zoom for 1x3 preset.
+                 * Each reg both MMIO and shadow write, mimicking EEKO_EngDrvOut. */
+                #define WBOTH(addr, val) do { \
+                    MEM((addr)) = (val); \
+                    MEM(v175_shadow_base + ((addr) & 0x7FFFF)) = (val); \
+                } while(0)
+                /* IPIPE chain (4) */
+                WBOTH(0xC0F11354, 0x023B0480);
+                WBOTH(0xC0F11394, 0x02FF047F);
+                WBOTH(0xC0F11450, 0x04370653);
+                WBOTH(0xC0F11580, 0x00000001);
+                /* Display crop (1) */
+                WBOTH(0xC0F08578, 0x00000000);
+                /* Preview chain 38xxx (10) */
+                WBOTH(0xC0F38024, 0x056303A7);
+                WBOTH(0xC0F38070, 0x0317012A);
+                WBOTH(0xC0F38078, 0x012B0001);
+                WBOTH(0xC0F3807C, 0x012A0000);
+                WBOTH(0xC0F38080, 0x03150002);
+                WBOTH(0xC0F38084, 0x012C0000);
+                WBOTH(0xC0F38094, 0x03180000);
+                WBOTH(0xC0F380A0, 0x012C0000);
+                WBOTH(0xC0F380A4, 0x012C0000);
+                /* Preview_R + offset (2) */
+                WBOTH(0xC0F383D4, 0x02080261);
+                WBOTH(0xC0F383DC, 0x0520038C);
+                /* YUV path 42xxx (3) */
+                WBOTH(0xC0F42014, 0x0317012A);
+                WBOTH(0xC0F4204C, 0x0316012A);
+                WBOTH(0xC0F42194, 0x0000012A);
+                /* Mid compositor 3A0xx (3) */
+                WBOTH(0xC0F3A04C, 0x030F04AB);
+                WBOTH(0xC0F3A0A0, 0x03130490);
+                WBOTH(0xC0F3A0B0, 0x03130490);
+                /* Main compositor 3B0xx (4 — 3B028 invariant, skip) */
+                WBOTH(0xC0F3B054, 0x030F048F);
+                WBOTH(0xC0F3B070, 0x030F04DF);
+                WBOTH(0xC0F3B074, 0x030904DF);
+                WBOTH(0xC0F3B0DC, 0x030404D3);
+                /* YUV resize finalize (2) */
+                WBOTH(0xC0F1A00C, 0x02FF047F);
+                WBOTH(0xC0F11ACC, 0x0020002D);
+                #undef WBOTH
+                wrote = 1;
+            }
+            if (wrote) v175_writes++;
+            else       v175_skips++;
         }
-        else if (eeko_override == 1)
+        else if (eeko_override)
         {
             v175_skips++;
         }
@@ -3562,6 +3755,13 @@ static unsigned int crop_rec_init()
         
         ENGIO_WRITE = is_camera("5D3", "1.2.3") ? 0xFF290F98 : 0xFF28CC3C;
         MEM_ENGIO_WRITE = 0xE51FC15C;
+
+        /* v182: ENG_DRV_OUT hook for filtering Canon main task's single-reg writes.
+         * 5D3 1.2.3 _EngDrvOut = 0xFF290C80 (AJ_EngDrvOut_1xVar_to_ShadowStruct). */
+        if (is_camera("5D3", "1.2.3"))
+        {
+            ENG_DRV_OUT = 0xFF290C80;
+        }
 
         /* v170 zoom_lock — only 5D3 1.2.3 verified */
         if (is_camera("5D3", "1.2.3"))
