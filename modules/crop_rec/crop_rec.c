@@ -51,7 +51,132 @@ static CONFIG_INT("crop.zoom_lock", zoom_lock, 0);
  *   3 = x10 04210 only (history)
  *   4 = compositor only (history — useful as building block)
  *   5 = experimental desqueeze (custom V/H for 1x3 anamorphic full-frame) */
+/* v194 — clean numbering after refactor.
+ *   0 = OFF
+ *   1 = PROP zoom5  (was 7) — Canon-coordinated, no freeze
+ *   2 = PROP zoom10 (was 8) — Canon-coordinated, no freeze
+ *   3 = 3B baseline (was 11) — 3B054/070/074 1.5× H stretch, no freeze, no display change
+ * Old modes 1-6, 9, 10, 12, 14 deleted (dead-ends from prior sessions).
+ * New per-test toggles below as separate CONFIG_INT items. */
 static CONFIG_INT("crop.eeko_override", eeko_override, 0);
+/* v194 — separate ON/OFF test toggles. Apply only when eeko_override == 3.
+ * Each toggle adds one register to mode 3's coherent compositor set.
+ * Default OFF = no risk during menu scrolling. */
+static CONFIG_INT("crop.test_3B028", test_3B028, 0);  /* v193 found = freeze trigger */
+static CONFIG_INT("crop.test_08578", test_08578, 0);  /* v193 found = safe */
+static CONFIG_INT("crop.test_3B0DC", test_3B0DC, 0);  /* v195 — v105 confirmed visual effect */
+static CONFIG_INT("crop.stretch_zoom5", stretch_zoom5, 0);  /* v196 — combo PROP zoom5 + 3B0xx stretch */
+static CONFIG_INT("crop.bilal_full_z5", bilal_full_z5, 0);  /* v197/198 — kept for backward compat */
+/* v199 — group bisect Bilal compositor in zoom5 (each group independent ON/OFF).
+ * v198 NATIVE freeze suggests one group has 5D3-incompatible reg.
+ * Per memory `project_h1st_group_inert.md`: 38xxx range is 5D3-INERT
+ * (writes propagate but downstream ignores). Group g38 likely culprit. */
+static CONFIG_INT("crop.bilal_g3B", bilal_g3B, 0);  /* main compositor 3B054/070/074/0DC */
+static CONFIG_INT("crop.bilal_g3A", bilal_g3A, 0);  /* mid compositor 3A04C/0A0/0B0 */
+static CONFIG_INT("crop.bilal_g38", bilal_g38, 0);  /* preview chain 38070-380A4 (8) — likely 5D3-inert/dangerous */
+static CONFIG_INT("crop.bilal_g42", bilal_g42, 0);  /* YUV path 42014/4204C/42194 */
+static CONFIG_INT("crop.bilal_g1A", bilal_g1A, 0);  /* YUV resize finalize 1A00C */
+/* v203 — IPIPE2/IPIPE3 polling override (11354/11394/11450).
+ * Memory project_eeko_ssraw_yuvlvpathcore_breakthrough.md identified
+ * FUN_008e37b8 → FUN_008e300e → FUN_008d3ed4 as the active 11354 writer chain.
+ * Logs (v202 pt0002_008) show chg_11354=14 over 6809 vsync (~1×/16sec),
+ * confirming Canon writes IPIPE only on mode change → polling easily wins.
+ * Native zoom5: 11354=0x023B0480, 11394=0x02FF047F, 11450=0x04370653.
+ * H stretch via bilal_h_stretch slider (low 16 bits). V high stays native. */
+static CONFIG_INT("crop.bilal_ipipe", bilal_ipipe, 0);
+/* v204 — Preview_Control RAM modification (path B).
+ * v203 result: ICU writing 11354 with non-native H = freeze (downstream cascade
+ * inconsistency). Path B targets the SOURCE: 0x01e81c88 = Preview_Control[5][1]
+ * = H value used by FUN_008d3ed4 when computing 11354.
+ * Modify input → Canon's own writer cascades naturally to all downstream regs.
+ * EEKO RAM area (0x01e80000+) — writability per project_eeko_writes_rare.md.
+ * If EEKO re-reads per-frame: change takes effect each frame.
+ * If EEKO caches at mode-change: need re-trigger via set_lv_zoom toggle. */
+static CONFIG_INT("crop.bilal_preview_h", bilal_preview_h, 0);
+volatile unsigned int v204_pv_writes  = 0;
+volatile unsigned int v204_pv_skips   = 0;
+volatile uint32_t     v204_pv_last_w  = 0;
+volatile uint32_t     v204_pv_readback = 0;
+/* v205 — LV destination override (0xC0F04210/04214).
+ * Native zoom5 (per log v202): 04210 = 0x018A06F0 (V=394, H=1776 = LCD related).
+ * 04210 is ZOOM-INVARIANT (zoom1/5/10 all 0x018A06F0) — set once during LV init.
+ * V174_TM chg_04210=12 over 6809 vsync = polling-friendly.
+ * If 04210 is the actual LV destination buffer dim → modifying it controls
+ * display geometry rendering. Per init table @ 0x00a1bf30 in ROM1. */
+static CONFIG_INT("crop.bilal_lv_dest", bilal_lv_dest, 0);
+volatile unsigned int v205_dest_writes  = 0;
+volatile unsigned int v205_dest_skips   = 0;
+volatile uint32_t     v205_dest_last    = 0;
+/* v206 — FB scaler 0xC0F08548 + LCD compositor 0xC0F0B074.
+ * Native log values: 08548=0x0F6F1854, B074=0x0DAD0D91.
+ * 0x0F6F1854: high=0x0F6F=3951, low=0x1854=6228 (LCD scaler dim?)
+ * 0x0DAD0D91: high=0x0DAD=3501, low=0x0D91=3473 (LCD compositor dim?)
+ * Both have engio_write tables in ROM — runtime-set values not init defaults.
+ * H stretch slider applies to LOW 16 bits (assumed H). */
+static CONFIG_INT("crop.bilal_fb_8548", bilal_fb_8548, 0);
+static CONFIG_INT("crop.bilal_lcd_b074", bilal_lcd_b074, 0);
+volatile unsigned int v206_writes  = 0;
+volatile unsigned int v206_skips   = 0;
+/* v207 — 0xC0F0Dxxx range polling (40 unique addrs in ROM, untried).
+ * Init values: D014=0x000D0270 (V=13, H=624), D01C=0x000D0288 (V=13, H=648).
+ * 624/648 are close to LCD scanout widths. Worth trying. */
+static CONFIG_INT("crop.bilal_d014", bilal_d014, 0);
+volatile unsigned int v207_writes  = 0;
+volatile unsigned int v207_skips   = 0;
+/* v208 — RAM struct dumper for Bilal-style coherent cascade analysis.
+ * Reads:
+ *   Preview_Control @ 0x01E81C70 (16 words = 64 bytes)
+ *   Preview state @ 0x01E81A80 (sample fields)
+ *   Mode-table[2] entry @ 0x01E4C2DC (0x38 = 14 words = 56 bytes)
+ * Stores into volatile vars cam_dump can read via shamem-style reader.
+ * No MMIO write — pure observation. */
+static CONFIG_INT("crop.bilal_dump", bilal_dump, 0);
+volatile uint32_t v208_pc[16];   /* Preview_Control 0x01E81C70..C9C, 16 words */
+volatile uint32_t v208_ps[8];    /* Preview state samples */
+volatile uint32_t v208_mt[14];   /* Mode-table[2] 0x01E4C2DC..0x01E4C314, 14 words */
+volatile unsigned int v208_dumps = 0;
+/* v210 — Coherent multi-source H stretch (Bilal-style atomic cascade).
+ * Per v209 dumps + decompile of FUN_008d31d4 / FUN_008d3ed4 / FUN_008e3216:
+ *   0x01E81C88 = H primary (→ 11354 low, 11394 low, V cascade input)
+ *   0x01E81C94 = V primary (→ 11354 high, 11394 high)
+ *   0x01E81CA0 = H secondary (→ RSZ S1 dim via FUN_008e3216)
+ *   0x01E81CA8 = V secondary (→ RSZ S1 V)
+ * Modify ALL 4 atomically per polling tick. Native zoom5: H=0x0480, V=0x0300.
+ * H stretch slider × native. V stays native (only H stretch). */
+static CONFIG_INT("crop.bilal_coherent_h", bilal_coherent_h, 0);
+volatile unsigned int v210_writes  = 0;
+volatile unsigned int v210_skips   = 0;
+volatile uint32_t     v210_h_target = 0;
+/* v211 — Coherent H + mode_idx lock to 5 (counter Canon classifier). */
+static CONFIG_INT("crop.bilal_lock5", bilal_lock5, 0);
+/* v212 — Uniform proportional stretch test.
+ * If Canon's safety check is ratio-based (H/V == 1.5 in zoom5), uniform
+ * stretch of both H and V preserves ratio → may survive validator.
+ * If freezes anyway → safety isn't ratio, must find validator function.
+ * For h_stretch=110: H 0x0480→0x04F3, V 0x0300→0x0349 (both ×1.10). */
+static CONFIG_INT("crop.bilal_uniform", bilal_uniform, 0);
+/* v213 — Modify preview_state TRUE source values (EEKO computes from these).
+ * Per EEKO FUN_00015178 decompile:
+ *   Preview_Control[+0x30] (H sec) = (mode-table[mode][0] * piVar1[0x57]) / mode-table[mode][1]
+ *   Preview_Control[+0x38] (V sec) = (mode-table[mode][2] * piVar1[0x59]) / mode-table[mode][3]
+ * For zoom5: mode-table values all 1, so
+ *   Preview_Control[+0x30] = piVar1[0x57] = preview_state[+0x15C] @ 0x01E81BDC
+ *   Preview_Control[+0x38] = piVar1[0x59] = preview_state[+0x164] @ 0x01E81BE4
+ * Modify these → EEKO recomputes Preview_Control on next mode change. */
+static CONFIG_INT("crop.bilal_pstate_src", bilal_pstate_src, 0);
+volatile uint32_t v213_h_target = 0;
+volatile unsigned int v213_writes = 0;
+/* v200/v201 — Preview_V/H stretch sliders (per-cent of Bilal native).
+ * V native = 0x0309 (777). H native = 0x0488 (1160).
+ * 100 = native (baseline). >100 = stretch. Recomputes V_eff/H_eff/H4
+ * for all active Bilal groups in zoom5 polling. */
+static CONFIG_INT("crop.bilal_h_stretch", bilal_h_stretch, 100);
+static CONFIG_INT("crop.bilal_v_stretch", bilal_v_stretch, 100);
+/* v201 — generic offset pad sliders for the +N constants in Bilal formula.
+ * v_pad added to all (V+x) constants (+6, +9, +a, +7). h_pad added to all
+ * H/H4 trailing constants (+57, +4f, +07, +05, +06). Default 0 = unchanged. */
+static CONFIG_INT("crop.bilal_v_pad", bilal_v_pad, 0);
+static CONFIG_INT("crop.bilal_h_pad", bilal_h_pad, 0);
 volatile uint32_t v175_shadow_base   = 0x01700000;  /* known from v173/v174 */
 volatile unsigned int v175_writes    = 0;  /* total ICU write count */
 volatile unsigned int v175_skips     = 0;  /* gate-rejected attempts */
@@ -192,6 +317,18 @@ static uint32_t MEM_ENGIO_WRITE = 0;
 static uint32_t ENG_DRV_OUT     = 0;
 volatile unsigned int v182_hits  = 0;  /* hook fire count */
 volatile unsigned int v182_subst = 0;  /* writes substituted */
+
+/* v191 — engio_write_hook batch substitution diagnostics.
+ * Counts batches scanned, batches that contained any 3B054/070/074,
+ * and individual register substitutions performed via the batch path.
+ * Complements v182 (single _EngDrvOut path) — together they cover both
+ * channels Canon uses to write 3B0xx. */
+volatile unsigned int v191_batch_hits   = 0;  /* engio_write_hook fire count */
+volatile unsigned int v191_batch_3b_seen = 0; /* batches containing 3B054/070/074 */
+volatile unsigned int v191_batch_subst  = 0;  /* individual reg writes substituted */
+volatile unsigned int v191_last_3b054   = 0;  /* last seen Canon value for 3B054 */
+volatile unsigned int v191_last_3b070   = 0;
+volatile unsigned int v191_last_3b074   = 0;
 
 /* v170 zoom_lock — dual-strategy A+B passive diagnostic.
  *   A = EXIT hook on FUN_00180dec (PATH_SelectPathDriveMode classifier)
@@ -2247,60 +2384,127 @@ static void FAST EngDrvOut_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
     extern int eeko_override;
     v182_hits++;
-    if (eeko_override == 6
+    /* v189 mode 11 — substitute Canon's per-frame 3B0xx writes with stretched
+     * values. Without this the polling-EngDrvOutLV approach loses race
+     * (Canon writes 24Hz vs our poll 10Hz). Hook intercepts Canon's writes
+     * at SOURCE → every Canon-emitted write carries our values. */
+    if (eeko_override == 3
         && lv && !RECORDING
         && CROP_PRESET_MENU == CROP_PRESET_1x3
         && lv_dispsize == 1)
     {
         uint32_t reg = regs[0];
         uint32_t* val = &regs[1];
+        /* v194 — 3B baseline + per-toggle extension.
+         * 1.5× H stretch — Pv=0x04F9, Ph_s=0x0B28
+         * 3B0xx always substituted; toggles via separate ON/OFF menu items. */
         switch (reg)
         {
-            /* IPIPE chain */
-            case 0xC0F11354: *val = 0x023B0480; v182_subst++; break;
-            case 0xC0F11394: *val = 0x02FF047F; v182_subst++; break;
-            case 0xC0F11450: *val = 0x04370653; v182_subst++; break;
-            case 0xC0F11580: *val = 0x00000001; v182_subst++; break;
-            /* Display crop */
-            case 0xC0F08578: *val = 0x00000000; v182_subst++; break;
-            /* Preview chain 38xxx */
-            case 0xC0F38024: *val = 0x056303A7; v182_subst++; break;
-            case 0xC0F38070: *val = 0x0317012A; v182_subst++; break;
-            case 0xC0F38078: *val = 0x012B0001; v182_subst++; break;
-            case 0xC0F3807C: *val = 0x012A0000; v182_subst++; break;
-            case 0xC0F38080: *val = 0x03150002; v182_subst++; break;
-            case 0xC0F38084: *val = 0x012C0000; v182_subst++; break;
-            case 0xC0F38094: *val = 0x03180000; v182_subst++; break;
-            case 0xC0F380A0: *val = 0x012C0000; v182_subst++; break;
-            case 0xC0F380A4: *val = 0x012C0000; v182_subst++; break;
-            /* Preview_R + offset */
-            case 0xC0F383D4: *val = 0x02080261; v182_subst++; break;
-            case 0xC0F383DC: *val = 0x0520038C; v182_subst++; break;
-            /* YUV path 42xxx (the v181 problem regs) */
-            case 0xC0F42014: *val = 0x0317012A; v182_subst++; break;
-            case 0xC0F4204C: *val = 0x0316012A; v182_subst++; break;
-            case 0xC0F42194: *val = 0x0000012A; v182_subst++; break;
-            /* Mid compositor 3A0xx */
-            case 0xC0F3A04C: *val = 0x030F04AB; v182_subst++; break;
-            case 0xC0F3A0A0: *val = 0x03130490; v182_subst++; break;
-            case 0xC0F3A0B0: *val = 0x03130490; v182_subst++; break;
-            /* Main compositor 3B0xx */
-            case 0xC0F3B054: *val = 0x030F048F; v182_subst++; break;
-            case 0xC0F3B070: *val = 0x030F04DF; v182_subst++; break;
-            case 0xC0F3B074: *val = 0x030904DF; v182_subst++; break;
-            case 0xC0F3B0DC: *val = 0x030404D3; v182_subst++; break;
-            /* YUV resize finalize */
-            case 0xC0F1A00C: *val = 0x02FF047F; v182_subst++; break;
-            case 0xC0F11ACC: *val = 0x0020002D; v182_subst++; break;
+            case 0xC0F3B054: *val = 0x04FF0B2F; v182_subst++; break;
+            case 0xC0F3B070: *val = 0x04FF0B7F; v182_subst++; break;
+            case 0xC0F3B074: *val = 0x04F90B7F; v182_subst++; break;
+            case 0xC0F3B028:
+                if (test_3B028) { *val = 0x00000020; v182_subst++; }
+                break;
+            case 0xC0F08578:
+                if (test_08578) { *val = 0x00000000; v182_subst++; }
+                break;
+            case 0xC0F3B0DC:
+                if (test_3B0DC) { *val = 0x030404D3; v182_subst++; }
+                break;
+        }
+    }
+    /* v202 — source-side substitution for 3B0xx. Polling lost race vs Canon
+     * (24Hz Canon writes vs 10Hz polling). Hook fires INSIDE Canon's EngDrvOut
+     * → guaranteed substitution at write moment. Activates with bilal_g3B
+     * (matches polling activation condition). Uses live slider values. */
+    else if (eeko_override == 1
+             && bilal_g3B
+             && lv && !RECORDING
+             && CROP_PRESET_MENU == CROP_PRESET_1x3
+             && lv_dispsize == 5)
+    {
+        uint32_t reg = regs[0];
+        uint32_t* val = &regs[1];
+        const uint32_t V_n = 0x0309;
+        const uint32_t H_n = 0x0488;
+        uint32_t V = (bilal_v_stretch >= 90 && bilal_v_stretch <= 130)
+                     ? (V_n * bilal_v_stretch) / 100 : V_n;
+        uint32_t H = (bilal_h_stretch >= 100 && bilal_h_stretch <= 200)
+                     ? (H_n * bilal_h_stretch) / 100 : H_n;
+        uint32_t VP = bilal_v_pad;
+        uint32_t HP = bilal_h_pad;
+        switch (reg)
+        {
+            case 0xC0F3B054:
+                *val = ((V + 0x6 + VP) << 16) + H + 0x07 + HP;
+                v182_subst++;
+                break;
+            case 0xC0F3B070:
+                *val = ((V + 0x6 + VP) << 16) + H + 0x57 + HP;
+                v182_subst++;
+                break;
+            case 0xC0F3B074:
+                *val = ((V       + VP) << 16) + H + 0x57 + HP;
+                v182_subst++;
+                break;
+            case 0xC0F3B0DC:
+                *val = ((V       + VP) << 16) + H + 0x4F + HP;
+                v182_subst++;
+                break;
         }
     }
 }
 
 static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
+    extern int eeko_override;
+    v191_batch_hits++;
+
+    /* v191 — mode 11 (3B0xx 1.5× H stretch) batch substitution.
+     * Runs BEFORE the preset-specific reg_override_func path because it
+     * targets a different write channel (engio batch) than the v182
+     * EngDrvOut_hook (single-reg). Same gates as v182 mode 11 branch.
+     * Walks the batch array: counts 3B0xx occurrences for diagnostics,
+     * and overwrites the value slot with our stretched targets. */
+    if (eeko_override == 3
+        && lv && !RECORDING
+        && CROP_PRESET_MENU == CROP_PRESET_1x3
+        && lv_dispsize == 1)
+    {
+        int saw_3b = 0;
+        for (uint32_t * b = (uint32_t *) regs[0]; *b != 0xFFFFFFFF; b += 2)
+        {
+            uint32_t r = *b;
+            uint32_t * vp = b + 1;
+            switch (r)
+            {
+                case 0xC0F3B054:
+                    v191_last_3b054 = *vp;
+                    *vp = 0x04FF0B2F;
+                    v191_batch_subst++;
+                    saw_3b = 1;
+                    break;
+                case 0xC0F3B070:
+                    v191_last_3b070 = *vp;
+                    *vp = 0x04FF0B7F;
+                    v191_batch_subst++;
+                    saw_3b = 1;
+                    break;
+                case 0xC0F3B074:
+                    v191_last_3b074 = *vp;
+                    *vp = 0x04F90B7F;
+                    v191_batch_subst++;
+                    saw_3b = 1;
+                    break;
+            }
+        }
+        if (saw_3b) v191_batch_3b_seen++;
+    }
+
     uint32_t (*reg_override_func)(uint32_t, uint32_t) =
     get_engio_reg_override_func();
-    
+
     if (!reg_override_func)
     {
         return;
@@ -2517,12 +2721,193 @@ static struct menu_entry crop_rec_menu[] =
             {
                 .name   = "EEKO override",
                 .priv   = &eeko_override,
-                .max    = 6,
-                .choices = CHOICES("OFF", "x5 V_SIZE", "x5 FULL", "x10 04210", "x5 compos", "desqueeze", "x5 25-reg"),
-                .help   = "v181 25-reg Bilal-style x5 force (5D3-measured values)",
-                .help2  = "6=x5 25-reg (full mode-dep set) — Bilal foundation port.\n"
-                          "Skips invariant 3B028 + 5D3-unused 389xx. Gate dispsize=1.\n"
-                          "Toggle OFF / power off to recover.\n",
+                .max    = 2,
+                .choices = CHOICES("OFF", "PROP zoom5", "PROP zoom10"),
+                .help   = "Canon-coordinated zoom transition (real x5/x10 sensor mode).",
+                .help2  = "Use with Bilal groups + V/H sliders for desqueeze in zoom5.\n",
+            },
+            {
+                .name   = "  +Bilal g3B (4)",
+                .priv   = &bilal_g3B,
+                .max    = 1,
+                .choices = CHOICES("OFF", "ON"),
+                .help   = "v199 — main compositor 3B054/070/074/0DC NATIVE x5",
+                .help2  = "Should be safe (v195 3B0DC alone OK, 3B baseline OK).\n",
+            },
+            {
+                .name   = "  +Bilal g3A (3)",
+                .priv   = &bilal_g3A,
+                .max    = 1,
+                .choices = CHOICES("OFF", "ON"),
+                .help   = "v199 — mid compositor 3A04C/0A0/0B0",
+                .help2  = "Risk: mode 10 (3A0xx 1.5x) freezed in 1x3 mode.\n"
+                          "But here NATIVE x5 in already-x5 mode — should be no-op.\n",
+            },
+            {
+                .name   = "  +Bilal g38 (8)",
+                .priv   = &bilal_g38,
+                .max    = 1,
+                .choices = CHOICES("OFF", "ON"),
+                .help   = "v199 — preview chain 38070-380A4 — DANGEROUS",
+                .help2  = "Per memory: 38xxx is 5D3-INERT (writes propagate but ignored).\n"
+                          "Most likely freeze culprit in v198. Test last.\n",
+            },
+            {
+                .name   = "  +Bilal g42 (3)",
+                .priv   = &bilal_g42,
+                .max    = 1,
+                .choices = CHOICES("OFF", "ON"),
+                .help   = "v199 — YUV path 42014/4204C/42194",
+                .help2  = "Memory v181: Canon overrides 42014 per-frame.\n"
+                          "Polling vs Canon race likely.\n",
+            },
+            {
+                .name   = "  +Bilal g1A (1)",
+                .priv   = &bilal_g1A,
+                .max    = 1,
+                .choices = CHOICES("OFF", "ON"),
+                .help   = "v199 — YUV resize finalize 1A00C single",
+                .help2  = "Smallest group. Safe to test.\n",
+            },
+            {
+                .name   = "  +Bilal IPIPE (3)",
+                .priv   = &bilal_ipipe,
+                .max    = 1,
+                .choices = CHOICES("OFF", "ON"),
+                .help   = "v203 — IPIPE 11354/11394/11450 polling H stretch",
+                .help2  = "v203 RESULT: freeze at h_stretch=101+. ICU writes do\n"
+                          "not propagate to consumer cascade. Use bilal_preview_h\n"
+                          "(path B) instead for cascade-coherent stretch.\n",
+            },
+            {
+                .name   = "  +Preview_H RAM (B)",
+                .priv   = &bilal_preview_h,
+                .max    = 1,
+                .choices = CHOICES("OFF", "ON"),
+                .help   = "v204 — modify Preview_Control[5][1] @ 0x01E81C88 in RAM",
+                .help2  = "v204 RESULT: cascade WORKS but freeze at 101+ (HW safety).\n"
+                          "Same threshold as path A. Use bilal_lv_dest instead.\n",
+            },
+            {
+                .name   = "  +LV dest 4210 (v205)",
+                .priv   = &bilal_lv_dest,
+                .max    = 1,
+                .choices = CHOICES("OFF", "ON"),
+                .help   = "v205 — LV destination buffer 04210/04214 H stretch",
+                .help2  = "v205 RESULT: writes propagate (no freeze) ALE jen YUV.\n"
+                          "Tedy chroma-only path, ne display master.\n",
+            },
+            {
+                .name   = "  +FB 8548 (v206)",
+                .priv   = &bilal_fb_8548,
+                .max    = 1,
+                .choices = CHOICES("OFF", "ON"),
+                .help   = "v206 — 0xC0F08548 FB scaler H stretch",
+                .help2  = "Native runtime 0x0F6F1854. Untested candidate.\n"
+                          "ROM table @ 0xEB5D60. Possibly LCD framebuffer config.\n",
+            },
+            {
+                .name   = "  +LCD B074 (v206)",
+                .priv   = &bilal_lcd_b074,
+                .max    = 1,
+                .choices = CHOICES("OFF", "ON"),
+                .help   = "v206 — 0xC0F0B074 LCD compositor H stretch",
+                .help2  = "v206 RESULT: writes lost race vs Canon 42Hz WBITG.\n"
+                          "B074 = WBITG WB integer, ne display master.\n",
+            },
+            {
+                .name   = "  +D014 LCD (v207)",
+                .priv   = &bilal_d014,
+                .max    = 1,
+                .choices = CHOICES("OFF", "ON"),
+                .help   = "v207 — 0xC0F0D014/D01C LCD scanout candidates",
+                .help2  = "Init values D014=0x000D0270 H=624 + D01C=0x000D0288 H=648.\n"
+                          "Untried 0xC0F0Dxxx range, possibly LCD scanout master.\n",
+            },
+            {
+                .name   = "  +RAM Dump (v208)",
+                .priv   = &bilal_dump,
+                .max    = 1,
+                .choices = CHOICES("OFF", "ON"),
+                .help   = "v208 — Dump Preview_Control + Preview state + mode-table[2]",
+                .help2  = "Reads 0x01E81C70/A80, 0x01E4C2DC into v208_pc/ps/mt arrays.\n"
+                          "No MMIO write. cam_dump must add readers for these vars.\n",
+            },
+            {
+                .name   = "  +Coherent H (v210)",
+                .priv   = &bilal_coherent_h,
+                .max    = 1,
+                .choices = CHOICES("OFF", "ON"),
+                .help   = "v210 — Coherent H stretch (FROZEN @ h=110)",
+                .help2  = "Cascade WORKS (11354/94 stretched) but Canon flipl\n"
+                          "PSA80[0] z 5 na 1 = mode_idx safety classifier fired.\n"
+                          "Use v211 lock5 instead.\n",
+            },
+            {
+                .name   = "  +Coherent+Lock5 (v211)",
+                .priv   = &bilal_lock5,
+                .max    = 1,
+                .choices = CHOICES("OFF", "ON"),
+                .help   = "v211 — Coherent H + force PSA80[0]=5 (RESULT: 1 frame YUV → freeze)",
+                .help2  = "Race partial win (1 frame visible) but classifier still triggered.\n"
+                          "Try v212 uniform zoom (preserves H/V ratio).\n",
+            },
+            {
+                .name   = "  +Uniform Zoom (v212)",
+                .priv   = &bilal_uniform,
+                .max    = 1,
+                .choices = CHOICES("OFF", "ON"),
+                .help   = "v212 — Proportional H+V stretch (ratio FALSIFIED)",
+                .help2  = "Even uniform 1.5 ratio FREEZES. Safety NOT ratio-based.\n"
+                          "Try v213 preview_state TRUE source modification.\n",
+            },
+            {
+                .name   = "  +Pstate Src (v213)",
+                .priv   = &bilal_pstate_src,
+                .max    = 1,
+                .choices = CHOICES("OFF", "ON"),
+                .help   = "v213 — Modify preview_state[+0x15C] = TRUE H source",
+                .help2  = "EEKO computes Preview_Control[+0x30] = piVar1[0x57] = "
+                          "preview_state[+0x15C] @ 0x01E81BDC.\n"
+                          "Modify deepest source. + Preview_Control + mode_idx lock.\n",
+            },
+            {
+                .name   = "  Bilal H stretch %",
+                .priv   = &bilal_h_stretch,
+                .min    = 100,
+                .max    = 200,
+                .unit   = UNIT_DEC,
+                .help   = "Preview_H stretch (100=native 0x0488, 150=1.5x desqueeze)",
+                .help2  = "Recomputes H_eff for ALL active Bilal groups in zoom5.\n"
+                          "For visible stretch, enable g3B + g38 + g42 (all three).\n",
+            },
+            {
+                .name   = "  Bilal V stretch %",
+                .priv   = &bilal_v_stretch,
+                .min    = 90,
+                .max    = 130,
+                .unit   = UNIT_DEC,
+                .help   = "Preview_V stretch (100=native 0x0309). Tune bottom alignment.",
+                .help2  = "Bottom pink lemy at 100% suggest V slightly less than HW expects.\n"
+                          "Try 102-105 to fill bottom strip.\n",
+            },
+            {
+                .name   = "  Bilal V pad",
+                .priv   = &bilal_v_pad,
+                .min    = -16,
+                .max    = 32,
+                .unit   = UNIT_DEC,
+                .help   = "Additive pad for all (V+x) constants in Bilal formula.",
+                .help2  = "Adjusts +6/+9/+a/+7 offsets uniformly. 0 = native Bilal.\n",
+            },
+            {
+                .name   = "  Bilal H pad",
+                .priv   = &bilal_h_pad,
+                .min    = -64,
+                .max    = 128,
+                .unit   = UNIT_DEC,
+                .help   = "Additive pad for all H/H4 trailing constants.",
+                .help2  = "Adjusts +57/+4f/+07/+05/+06 offsets uniformly. 0 = native.\n",
             },
             {
                 .name   = "set 25fps",
@@ -3238,124 +3623,413 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
             v170_B_patched = 1;
         }
 
-        /* v175..v179 EEKO override — write our values to shadow+MMIO from ICU.
-         * Common gate: LV + 1x3 preset + !RECORDING + shadow_base resolved.
-         * Per-mode additional gate inside.
-         * v179 mode 2 = FULL 6-reg coherent x5 (IPIPE + compositor) — primary fix.
-         * v179 mode 5 = experimental desqueeze: full x5 + stretched 3B070 H. */
-        if (eeko_override
+        /* v194 — PROP zoom edge trigger.
+         * mode 1 = x5, mode 2 = x10. Calls set_lv_zoom() → Canon's PROP
+         * handler runs full coordinated dispatch. Edge-triggered to avoid
+         * PROP queue spam. */
+        extern void set_lv_zoom(int zoom);
+        static int prev_eeko_override = 0;
+        if (eeko_override != prev_eeko_override && lv && !RECORDING
+            && CROP_PRESET_MENU == CROP_PRESET_1x3)
+        {
+            int curr = eeko_override;
+            int was_prop = (prev_eeko_override == 1 || prev_eeko_override == 2);
+            int is_prop  = (curr == 1 || curr == 2);
+            if (is_prop)
+            {
+                set_lv_zoom((curr == 2) ? 10 : 5);
+            }
+            else if (was_prop)
+            {
+                set_lv_zoom(1);
+            }
+            prev_eeko_override = curr;
+        }
+
+        /* v194 — mode 3 polling: 3B0xx 1.5× H stretch baseline + per-toggle ext.
+         * 3B054/070/074 always written; 3B028 / 08578 added only when their
+         * separate menu toggles are ON.
+         * v193 finding: 3B028 toggle = Canon mode reclass + freeze.
+         * v193 finding: 08578 toggle = safe (no freeze, no display change yet). */
+        if (eeko_override == 3
             && lv && !RECORDING
             && CROP_PRESET_MENU == CROP_PRESET_1x3
-            && v175_shadow_base != 0)
+            && v175_shadow_base != 0
+            && lv_dispsize == 1)
         {
             int wrote = 0;
-            if (eeko_override == 1 && lv_dispsize == 1)
+            const uint32_t Pv = 0x04F9;
+            const uint32_t Ph_s = 0x0B28;
+            const uint32_t t_054 = ((Pv + 0x06) << 16) | (Ph_s + 0x07);
+            const uint32_t t_070 = ((Pv + 0x06) << 16) | (Ph_s + 0x57);
+            const uint32_t t_074 = ( Pv          << 16) | (Ph_s + 0x57);
+            const uint32_t t_028 = 0x00000020;
+            const uint32_t t_578 = 0x00000000;
+            const uint32_t t_0DC = 0x030404D3;  /* v195 — x5 native from v178 */
+
+            int mismatch = (shamem_read(0xC0F3B054) != t_054 ||
+                            shamem_read(0xC0F3B070) != t_070 ||
+                            shamem_read(0xC0F3B074) != t_074 ||
+                            (test_3B028 && shamem_read(0xC0F3B028) != t_028) ||
+                            (test_08578 && shamem_read(0xC0F08578) != t_578) ||
+                            (test_3B0DC && shamem_read(0xC0F3B0DC) != t_0DC));
+
+            if (mismatch)
             {
-                MEM(0xC0F11354)               = 0x023B0480;
-                MEM(v175_shadow_base+0x11354) = 0x023B0480;
+                EngDrvOutLV(0xC0F3B054, t_054);
+                EngDrvOutLV(0xC0F3B070, t_070);
+                EngDrvOutLV(0xC0F3B074, t_074);
+                MEM(v175_shadow_base + 0x3B054) = t_054;
+                MEM(v175_shadow_base + 0x3B070) = t_070;
+                MEM(v175_shadow_base + 0x3B074) = t_074;
+                if (test_3B028)
+                {
+                    EngDrvOutLV(0xC0F3B028, t_028);
+                    MEM(v175_shadow_base + 0x3B028) = t_028;
+                }
+                if (test_08578)
+                {
+                    EngDrvOutLV(0xC0F08578, t_578);
+                    MEM(v175_shadow_base + 0x08578) = t_578;
+                }
+                if (test_3B0DC)
+                {
+                    EngDrvOutLV(0xC0F3B0DC, t_0DC);
+                    MEM(v175_shadow_base + 0x3B0DC) = t_0DC;
+                }
                 wrote = 1;
             }
-            else if (eeko_override == 2 && (lv_dispsize == 1 || lv_dispsize == 5))
+            if (wrote) v175_writes++;
+            else       v175_skips++;
+        }
+        else if (eeko_override == 1
+                 && (bilal_g3B || bilal_g3A || bilal_g38 || bilal_g42 || bilal_g1A || bilal_ipipe || bilal_preview_h || bilal_lv_dest || bilal_fb_8548 || bilal_lcd_b074 || bilal_d014 || bilal_dump || bilal_coherent_h || bilal_lock5 || bilal_uniform || bilal_pstate_src || bilal_full_z5)
+                 && lv && !RECORDING
+                 && CROP_PRESET_MENU == CROP_PRESET_1x3
+                 && v175_shadow_base != 0
+                 && lv_dispsize == 5)
+        {
+            /* v199 — group bisect. v198 freeze with all 19 regs (NATIVE values).
+             * Each group toggleable separately. bilal_full_z5 acts as master
+             * (all groups). 38xxx group flagged dangerous (5D3-inert per memory).
+             * NATIVE x5 values: V=0x0309, H=0x0488 (HW-derived, no stretch). */
+            int wrote = 0;
+            const uint32_t V_native = 0x0309;
+            const uint32_t H_native = 0x0488;
+            /* v200/v201 — V/H stretch sliders + offset pads. pct=100 = native. */
+            uint32_t V = V_native;
+            uint32_t H = H_native;
+            if (bilal_v_stretch >= 90 && bilal_v_stretch <= 130)
+                V = (V_native * bilal_v_stretch) / 100;
+            if (bilal_h_stretch >= 100 && bilal_h_stretch <= 200)
+                H = (H_native * bilal_h_stretch) / 100;
+            const uint32_t H4 = H >> 2;
+            const uint32_t VP = bilal_v_pad;   /* additive pad for V+x constants */
+            const uint32_t HP = bilal_h_pad;   /* additive pad for H/H4 trailing constants */
+
+            #define WBOTH(R, V) do { \
+                EngDrvOutLV((R), (V)); \
+                MEM(v175_shadow_base + ((R) & 0x7FFFF)) = (V); \
+            } while(0)
+
+            if (bilal_g3B || bilal_full_z5)
             {
-                /* v179: FULL coherent x5 — IPIPE (3) + compositor (3) = 6 regs */
-                MEM(0xC0F11354)               = 0x023B0480;
-                MEM(v175_shadow_base+0x11354) = 0x023B0480;
-                MEM(0xC0F11394)               = 0x02FF047F;
-                MEM(v175_shadow_base+0x11394) = 0x02FF047F;
-                MEM(0xC0F11450)               = 0x04370653;
-                MEM(v175_shadow_base+0x11450) = 0x04370653;
-                MEM(0xC0F08578)               = 0x00000000;
-                MEM(v175_shadow_base+0x08578) = 0x00000000;
-                MEM(0xC0F3B028)               = 0x00000020;
-                MEM(v175_shadow_base+0x3B028) = 0x00000020;
-                MEM(0xC0F3B070)               = 0x030F04DF;
-                MEM(v175_shadow_base+0x3B070) = 0x030F04DF;
-                wrote = 1;
+                WBOTH(0xC0F3B054, ((V + 0x6 + VP) << 16) + H + 0x07 + HP);
+                WBOTH(0xC0F3B070, ((V + 0x6 + VP) << 16) + H + 0x57 + HP);
+                WBOTH(0xC0F3B074, ((V       + VP) << 16) + H + 0x57 + HP);
+                WBOTH(0xC0F3B0DC, ((V       + VP) << 16) + H + 0x4F + HP);
             }
-            else if (eeko_override == 3 && lv_dispsize == 1)
+            if (bilal_g3A || bilal_full_z5)
             {
-                MEM(0xC0F04210)               = 0x0437012C;
-                MEM(v175_shadow_base+0x04210) = 0x0437012C;
-                wrote = 1;
+                WBOTH(0xC0F3A04C, ((V + 0x6 + VP) << 16) + H4 + 0x05 + HP);
+                WBOTH(0xC0F3A0A0, ((V + 0xa + VP) << 16) + H + 0x0B + HP);
+                WBOTH(0xC0F3A0B0, ((V + 0xa + VP) << 16) + H + 0x08 + HP);
             }
-            else if (eeko_override == 4 && lv_dispsize == 1)
+            if (bilal_g38 || bilal_full_z5)
             {
-                MEM(0xC0F08578)               = 0x00000000;
-                MEM(v175_shadow_base+0x08578) = 0x00000000;
-                MEM(0xC0F3B028)               = 0x00000020;
-                MEM(v175_shadow_base+0x3B028) = 0x00000020;
-                MEM(0xC0F3B070)               = 0x030F04DF;
-                MEM(v175_shadow_base+0x3B070) = 0x030F04DF;
-                wrote = 1;
+                WBOTH(0xC0F38070, ((V + 0x9 + VP) << 16) + H4 + 0x05 + HP);
+                WBOTH(0xC0F38078, ((H4 + 0x6 + HP) << 16) + 0x01);
+                WBOTH(0xC0F3807C, (H4 + 0x05 + HP) << 16);
+                WBOTH(0xC0F38080, ((V + 0x7 + VP) << 16) + 0x02);
+                WBOTH(0xC0F38084, (H4 + 0x07 + HP) << 16);
+                WBOTH(0xC0F38094, (V + 0xa + VP) << 16);
+                WBOTH(0xC0F380A0, (H4 + 0x07 + HP) << 16);
+                WBOTH(0xC0F380A4, (H4 + 0x07 + HP) << 16);
             }
-            else if (eeko_override == 5 && (lv_dispsize == 1 || lv_dispsize == 5))
+            if (bilal_g42 || bilal_full_z5)
             {
-                /* v179 experimental DESQUEEZE: full coherent x5 BUT 3B070 H
-                 * doubled (0x04DF → 0x09BE). If display width follows H field,
-                 * image will render twice as wide → potential 1x3 desqueeze.
-                 * Risk: out-of-buffer write if H mapping is direct. */
-                MEM(0xC0F11354)               = 0x023B0480;
-                MEM(v175_shadow_base+0x11354) = 0x023B0480;
-                MEM(0xC0F11394)               = 0x02FF047F;
-                MEM(v175_shadow_base+0x11394) = 0x02FF047F;
-                MEM(0xC0F11450)               = 0x04370653;
-                MEM(v175_shadow_base+0x11450) = 0x04370653;
-                MEM(0xC0F08578)               = 0x00000000;
-                MEM(v175_shadow_base+0x08578) = 0x00000000;
-                MEM(0xC0F3B028)               = 0x00000020;
-                MEM(v175_shadow_base+0x3B028) = 0x00000020;
-                MEM(0xC0F3B070)               = 0x030F09BE;  /* x5 V × 2*H */
-                MEM(v175_shadow_base+0x3B070) = 0x030F09BE;
-                wrote = 1;
+                WBOTH(0xC0F42014, ((V + 0x9 + VP) << 16) + H4 + 0x05 + HP);
+                WBOTH(0xC0F4204C, ((V + 0x9 + VP) << 16) + H4 + 0x05 + HP);
+                WBOTH(0xC0F42194, H4 + 0x05 + HP);
             }
-            else if (eeko_override == 6 && lv_dispsize == 1)
+            if (bilal_g1A || bilal_full_z5)
             {
-                /* v181: full Bilal-style x5 force — 25 mode-dep regs on 5D3.
-                 * Values measured from native x5 zoom on 5D3 1.2.3 (log pt0001_005_R).
-                 * Skips invariant 3B028 (always 0x30) and 5D3-unused 389xx + 11B8/9/Cxx.
-                 * Goal: bring full coherent x5 register state into x1 zoom for 1x3 preset.
-                 * Each reg both MMIO and shadow write, mimicking EEKO_EngDrvOut. */
-                #define WBOTH(addr, val) do { \
-                    MEM((addr)) = (val); \
-                    MEM(v175_shadow_base + ((addr) & 0x7FFFF)) = (val); \
-                } while(0)
-                /* IPIPE chain (4) */
-                WBOTH(0xC0F11354, 0x023B0480);
-                WBOTH(0xC0F11394, 0x02FF047F);
-                WBOTH(0xC0F11450, 0x04370653);
-                WBOTH(0xC0F11580, 0x00000001);
-                /* Display crop (1) */
-                WBOTH(0xC0F08578, 0x00000000);
-                /* Preview chain 38xxx (10) */
-                WBOTH(0xC0F38024, 0x056303A7);
-                WBOTH(0xC0F38070, 0x0317012A);
-                WBOTH(0xC0F38078, 0x012B0001);
-                WBOTH(0xC0F3807C, 0x012A0000);
-                WBOTH(0xC0F38080, 0x03150002);
-                WBOTH(0xC0F38084, 0x012C0000);
-                WBOTH(0xC0F38094, 0x03180000);
-                WBOTH(0xC0F380A0, 0x012C0000);
-                WBOTH(0xC0F380A4, 0x012C0000);
-                /* Preview_R + offset (2) */
-                WBOTH(0xC0F383D4, 0x02080261);
-                WBOTH(0xC0F383DC, 0x0520038C);
-                /* YUV path 42xxx (3) */
-                WBOTH(0xC0F42014, 0x0317012A);
-                WBOTH(0xC0F4204C, 0x0316012A);
-                WBOTH(0xC0F42194, 0x0000012A);
-                /* Mid compositor 3A0xx (3) */
-                WBOTH(0xC0F3A04C, 0x030F04AB);
-                WBOTH(0xC0F3A0A0, 0x03130490);
-                WBOTH(0xC0F3A0B0, 0x03130490);
-                /* Main compositor 3B0xx (4 — 3B028 invariant, skip) */
-                WBOTH(0xC0F3B054, 0x030F048F);
-                WBOTH(0xC0F3B070, 0x030F04DF);
-                WBOTH(0xC0F3B074, 0x030904DF);
-                WBOTH(0xC0F3B0DC, 0x030404D3);
-                /* YUV resize finalize (2) */
-                WBOTH(0xC0F1A00C, 0x02FF047F);
-                WBOTH(0xC0F11ACC, 0x0020002D);
-                #undef WBOTH
+                WBOTH(0xC0F1A00C, (V << 16) + H - 0x01 + HP);
+            }
+            /* v203 — IPIPE2/IPIPE3 H stretch. V_high stays native (different
+             * processed dims per stage, scaling them risks freeze). Apply
+             * bilal_h_stretch only to low 16 bits (H source dim).
+             * Native zoom5: 11354=0x023B0480, 11394=0x02FF047F, 11450=0x04370653. */
+            if (bilal_ipipe)
+            {
+                const uint32_t H_11354_n = 0x0480;
+                const uint32_t H_11394_n = 0x047F;
+                const uint32_t H_11450_n = 0x0653;
+                uint32_t H_11354 = (bilal_h_stretch >= 100 && bilal_h_stretch <= 200)
+                                   ? (H_11354_n * bilal_h_stretch) / 100 : H_11354_n;
+                uint32_t H_11394 = (bilal_h_stretch >= 100 && bilal_h_stretch <= 200)
+                                   ? (H_11394_n * bilal_h_stretch) / 100 : H_11394_n;
+                uint32_t H_11450 = (bilal_h_stretch >= 100 && bilal_h_stretch <= 200)
+                                   ? (H_11450_n * bilal_h_stretch) / 100 : H_11450_n;
+                WBOTH(0xC0F11354, (0x023B << 16) | (H_11354 + HP));
+                WBOTH(0xC0F11394, (0x02FF << 16) | (H_11394 + HP));
+                WBOTH(0xC0F11450, (0x0437 << 16) | (H_11450 + HP));
+            }
+            /* v204 — path B: modify Preview_Control[5][1] @ 0x01e81c88 in EEKO RAM.
+             * 5D3 source value for FUN_008d3ed4's `param_5[1]` → 11354 low 16 bits.
+             * RAM write only (NOT MMIO) → no race with EEKO/HW pipeline.
+             * Either EEKO re-reads each frame (cascade auto) OR caches (need
+             * re-trigger). Diagnostic counter tracks writes + read-back. */
+            if (bilal_preview_h)
+            {
+                const uint32_t H_native = 0x0480;
+                uint32_t H_target = (bilal_h_stretch >= 100 && bilal_h_stretch <= 200)
+                                    ? (H_native * bilal_h_stretch) / 100 : H_native;
+                /* Read current value */
+                uint32_t curr = MEM(0x01E81C88);
+                v204_pv_readback = curr;
+                if (curr != H_target)
+                {
+                    MEM(0x01E81C88) = H_target;
+                    v204_pv_last_w = H_target;
+                    v204_pv_writes++;
+                }
+                else
+                {
+                    v204_pv_skips++;
+                }
+            }
+            /* v205 — LV destination 04210/04214 override (zoom-invariant LCD dest).
+             * Native: 04210=0x018A06F0 (V=394, H=1776), 04214=0x000006F0 (H=1776).
+             * H stretch slider scales H. V stays native. */
+            if (bilal_lv_dest)
+            {
+                const uint32_t V_4210_n = 0x018A;
+                const uint32_t H_n      = 0x06F0;
+                uint32_t H = (bilal_h_stretch >= 100 && bilal_h_stretch <= 200)
+                             ? (H_n * bilal_h_stretch) / 100 : H_n;
+                uint32_t v04210 = (V_4210_n << 16) | (H + HP);
+                uint32_t v04214 = (H + HP);
+                if (shamem_read(0xC0F04210) != v04210 || shamem_read(0xC0F04214) != v04214)
+                {
+                    EngDrvOutLV(0xC0F04210, v04210);
+                    EngDrvOutLV(0xC0F04214, v04214);
+                    MEM(v175_shadow_base + 0x04210) = v04210;
+                    MEM(v175_shadow_base + 0x04214) = v04214;
+                    v205_dest_last = v04210;
+                    v205_dest_writes++;
+                }
+                else
+                {
+                    v205_dest_skips++;
+                }
+            }
+            /* v206 — FB scaler 0xC0F08548 (0x0F6F1854 native).
+             * Stretch low 16 bits (assumed H portion). */
+            if (bilal_fb_8548)
+            {
+                const uint32_t V_n = 0x0F6F;
+                const uint32_t H_n = 0x1854;
+                uint32_t H = (bilal_h_stretch >= 100 && bilal_h_stretch <= 200)
+                             ? (H_n * bilal_h_stretch) / 100 : H_n;
+                uint32_t v8548 = (V_n << 16) | H;
+                if (shamem_read(0xC0F08548) != v8548)
+                {
+                    EngDrvOutLV(0xC0F08548, v8548);
+                    MEM(v175_shadow_base + 0x08548) = v8548;
+                    v206_writes++;
+                }
+                else v206_skips++;
+            }
+            /* v206 — LCD compositor 0xC0F0B074 (0x0DAD0D91 native).
+             * Stretch low 16 bits. */
+            if (bilal_lcd_b074)
+            {
+                const uint32_t V_n = 0x0DAD;
+                const uint32_t H_n = 0x0D91;
+                uint32_t H = (bilal_h_stretch >= 100 && bilal_h_stretch <= 200)
+                             ? (H_n * bilal_h_stretch) / 100 : H_n;
+                uint32_t vB074 = (V_n << 16) | H;
+                if (shamem_read(0xC0F0B074) != vB074)
+                {
+                    EngDrvOutLV(0xC0F0B074, vB074);
+                    MEM(v175_shadow_base + 0x0B074) = vB074;
+                    v206_writes++;
+                }
+                else v206_skips++;
+            }
+            /* v210 — coherent multi-source H stretch. Modify ALL 4 RAM source
+             * locations atomically (within single polling tick). Avoids cascade
+             * incoherence that caused v204 freeze. */
+            if (bilal_coherent_h)
+            {
+                const uint32_t H_n = 0x0480;
+                uint32_t H = (bilal_h_stretch >= 100 && bilal_h_stretch <= 200)
+                             ? (H_n * bilal_h_stretch) / 100 : H_n;
+                v210_h_target = H;
+                /* Read all 4, only write if any differs (avoid race rewrites) */
+                if (MEM(0x01E81C88) != H || MEM(0x01E81CA0) != H)
+                {
+                    /* Atomic-ish: 4 writes in tight sequence */
+                    MEM(0x01E81C88) = H;       /* H primary → 11354/11394 low */
+                    MEM(0x01E81CA0) = H;       /* H secondary → RSZ S1 H */
+                    /* V left native (no V stretch in this toggle) */
+                    v210_writes++;
+                }
+                else
+                {
+                    v210_skips++;
+                }
+            }
+            /* v211 — Coherent H + force mode_idx lock to 5 (counter Canon's
+             * safety classifier flip to 1). Per v210 freeze analysis:
+             * Canon's classifier writes PSA80[0] = 1 when cascade detected.
+             * If we force mode_idx back to 5 in polling, race may resolve
+             * before downstream X1 init writes complete. */
+            if (bilal_lock5)
+            {
+                const uint32_t H_n = 0x0480;
+                uint32_t H = (bilal_h_stretch >= 100 && bilal_h_stretch <= 200)
+                             ? (H_n * bilal_h_stretch) / 100 : H_n;
+                /* Write all 4 H sources + force PSA80[0] = 5 atomically */
+                MEM(0x01E81C88) = H;             /* H primary */
+                MEM(0x01E81CA0) = H;             /* H secondary */
+                MEM(0x01E81A80) = 5;             /* mode_idx lock (PSA80[0]) */
+                v210_writes++;
+            }
+            /* v213 — Modify preview_state TRUE source values.
+             * EEKO computes Preview_Control[+0x30/+0x38] from preview_state[+0x15C/+0x164].
+             * Modifying preview_state directly is the BEDROCK source modification.
+             * If EEKO recomputes Preview_Control on next mode change with our values,
+             * full coherent cascade follows. */
+            if (bilal_pstate_src)
+            {
+                const uint32_t H_n = 0x0480;
+                uint32_t H = (bilal_h_stretch >= 100 && bilal_h_stretch <= 200)
+                             ? (H_n * bilal_h_stretch) / 100 : H_n;
+                v213_h_target = H;
+                /* Modify TRUE source: preview_state +0x15C (H) and +0x164 (V left native) */
+                MEM(0x01E81BDC) = H;        /* preview_state[+0x15C] H true source */
+                /* ALSO modify Preview_Control directly for instant effect */
+                MEM(0x01E81C88) = H;        /* H primary */
+                MEM(0x01E81CA0) = H;        /* H secondary */
+                /* Lock mode_idx to 5 (defensive) */
+                MEM(0x01E81A80) = 5;
+                v213_writes++;
+            }
+            /* v212 — Uniform proportional H+V stretch test (preserves H/V ratio).
+             * Native zoom5 H=0x0480, V=0x0300, ratio = 1.5.
+             * Modify both H and V by same percentage = ratio stays 1.5.
+             * If validator checks ratio → passes. If checks absolute values → fails. */
+            if (bilal_uniform)
+            {
+                const uint32_t H_n = 0x0480;
+                const uint32_t V_n = 0x0300;
+                int pct = bilal_h_stretch;
+                if (pct < 100 || pct > 200) pct = 100;
+                uint32_t H = (H_n * pct) / 100;
+                uint32_t V = (V_n * pct) / 100;
+                /* All 4 source locations + mode_idx lock */
+                MEM(0x01E81C88) = H;       /* H primary */
+                MEM(0x01E81C94) = V;       /* V primary */
+                MEM(0x01E81CA0) = H;       /* H secondary */
+                MEM(0x01E81CA8) = V;       /* V secondary */
+                MEM(0x01E81A80) = 5;       /* mode_idx lock */
+                v210_writes++;
+            }
+            /* v208 — RAM dumper: Preview_Control + Preview state + mode-table[2]. */
+            if (bilal_dump)
+            {
+                int i;
+                /* Preview_Control 0x01E81C70..0x01E81CAC (16 words) */
+                for (i = 0; i < 16; i++) v208_pc[i] = MEM(0x01E81C70 + i*4);
+                /* Preview state samples - selected fields per FUN_008e3380/364a/34d2 reads */
+                v208_ps[0] = MEM(0x01E81A98);   /* +0x18 */
+                v208_ps[1] = MEM(0x01E81A9C);   /* +0x1C */
+                v208_ps[2] = MEM(0x01E81AA4);   /* +0x24 */
+                v208_ps[3] = MEM(0x01E81AC0);   /* +0x40 ushort field area */
+                v208_ps[4] = MEM(0x01E81AC4);   /* +0x44 ushort field area */
+                v208_ps[5] = MEM(0x01E81BD8);   /* +0x158 ushort */
+                v208_ps[6] = MEM(0x01E81BF4);   /* +0x174 dim positions */
+                v208_ps[7] = MEM(0x01E81BF8);   /* +0x178 */
+                /* Mode-table[2] 0x01E4C2DC..0x01E4C314 (14 words = 0x38 bytes) */
+                for (i = 0; i < 14; i++) v208_mt[i] = MEM(0x01E4C2DC + i*4);
+                v208_dumps++;
+            }
+            /* v207 — 0xC0F0D014 + 0xC0F0D01C (LCD scanout? init 0x000D0270/0x000D0288).
+             * Both V=0x000D=13, H=624/648. Close to LCD widths.
+             * Stretch low 16 bits. */
+            if (bilal_d014)
+            {
+                const uint32_t V_n = 0x000D;
+                const uint32_t H_n_14 = 0x0270;  /* D014 native H */
+                const uint32_t H_n_1C = 0x0288;  /* D01C native H */
+                uint32_t H_14 = (bilal_h_stretch >= 100 && bilal_h_stretch <= 200)
+                                ? (H_n_14 * bilal_h_stretch) / 100 : H_n_14;
+                uint32_t H_1C = (bilal_h_stretch >= 100 && bilal_h_stretch <= 200)
+                                ? (H_n_1C * bilal_h_stretch) / 100 : H_n_1C;
+                uint32_t v_d014 = (V_n << 16) | H_14;
+                uint32_t v_d01c = (V_n << 16) | H_1C;
+                if (shamem_read(0xC0F0D014) != v_d014 || shamem_read(0xC0F0D01C) != v_d01c)
+                {
+                    EngDrvOutLV(0xC0F0D014, v_d014);
+                    EngDrvOutLV(0xC0F0D01C, v_d01c);
+                    MEM(v175_shadow_base + 0x0D014) = v_d014;
+                    MEM(v175_shadow_base + 0x0D01C) = v_d01c;
+                    v207_writes++;
+                }
+                else v207_skips++;
+            }
+            #undef WBOTH
+
+            wrote = 1;
+            if (wrote) v175_writes++;
+            else       v175_skips++;
+        }
+        else if (eeko_override == 1
+                 && stretch_zoom5
+                 && !bilal_full_z5 && !bilal_g3B && !bilal_g3A
+                 && !bilal_g38 && !bilal_g42 && !bilal_g1A
+                 && !bilal_ipipe && !bilal_preview_h
+                 && !bilal_lv_dest && !bilal_fb_8548 && !bilal_lcd_b074 && !bilal_d014
+                 && !bilal_dump && !bilal_coherent_h && !bilal_lock5
+                 && !bilal_uniform && !bilal_pstate_src  /* v213 mutex */
+                 && lv && !RECORDING
+                 && CROP_PRESET_MENU == CROP_PRESET_1x3
+                 && v175_shadow_base != 0
+                 && lv_dispsize == 5)
+        {
+            /* v196 — combo: PROP zoom5 (Canon-coordinated x5) + 3B0xx stretch.
+             * In x5 mode Canon sets 3B028=0x20 (mode tag), so compositor
+             * reads our stretched 3B054/070/074 (no need to touch 3B028).
+             * Formula uses x5-base: Pv_5=0x0309, Ph_s_5=0x06F6 (1.5× x5 H). */
+            int wrote = 0;
+            const uint32_t Pv_5   = 0x0309;
+            const uint32_t Ph_s_5 = 0x06F6;
+            const uint32_t t_054 = ((Pv_5 + 0x06) << 16) | (Ph_s_5 + 0x07);
+            const uint32_t t_070 = ((Pv_5 + 0x06) << 16) | (Ph_s_5 + 0x57);
+            const uint32_t t_074 = ( Pv_5         << 16) | (Ph_s_5 + 0x57);
+
+            if (shamem_read(0xC0F3B054) != t_054 ||
+                shamem_read(0xC0F3B070) != t_070 ||
+                shamem_read(0xC0F3B074) != t_074)
+            {
+                EngDrvOutLV(0xC0F3B054, t_054);
+                EngDrvOutLV(0xC0F3B070, t_070);
+                EngDrvOutLV(0xC0F3B074, t_074);
+                MEM(v175_shadow_base + 0x3B054) = t_054;
+                MEM(v175_shadow_base + 0x3B070) = t_070;
+                MEM(v175_shadow_base + 0x3B074) = t_074;
                 wrote = 1;
             }
             if (wrote) v175_writes++;
@@ -3363,6 +4037,7 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
         }
         else if (eeko_override)
         {
+            /* PROP zoom modes (1/2) without stretch toggle — count skips */
             v175_skips++;
         }
     }

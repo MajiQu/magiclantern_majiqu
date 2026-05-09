@@ -125,6 +125,12 @@ extern volatile unsigned int __attribute__((weak)) v175_writes;
 extern volatile unsigned int __attribute__((weak)) v175_skips;
 extern volatile unsigned int __attribute__((weak)) v182_hits;
 extern volatile unsigned int __attribute__((weak)) v182_subst;
+extern volatile unsigned int __attribute__((weak)) v191_batch_hits;
+extern volatile unsigned int __attribute__((weak)) v191_batch_3b_seen;
+extern volatile unsigned int __attribute__((weak)) v191_batch_subst;
+extern volatile unsigned int __attribute__((weak)) v191_last_3b054;
+extern volatile unsigned int __attribute__((weak)) v191_last_3b070;
+extern volatile unsigned int __attribute__((weak)) v191_last_3b074;
 extern volatile uint32_t __attribute__((weak)) v163_04908_first;
 extern volatile uint32_t __attribute__((weak)) v163_04A08_first;
 extern volatile uint32_t __attribute__((weak)) v163_04A10_first;
@@ -516,6 +522,154 @@ static void wbitg2_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
     wbitg2_caller_pc = (uint32_t)PATCH_HOOK_CALLER();
     wbitg2_last_ms   = (int32_t)get_ms_clock() - wtrace_t0;
     wbitg2_hook_hits++;
+}
+
+/* === v183 SetEDmac chokepoint logger (Strategy A — DMA writer recon) ===
+ *
+ * Hook 0xFFA02DB8 = SetEDmac dispatcher (publicly stubbed in 5D3.123).
+ * Entry: e92d40fe (STMFD SP!,{R1-R7,LR}). ARM mode.
+ * Args (per project_setedmac_chokepoint): R0=chan, R1=addr, R2=geom*, R3=flags.
+ * Geom layout: geom[0]=H, geom[12]=step, geom[24]=yn (yn/yb counters).
+ *
+ * Goal: see whether Canon reconfigures DMA channels on zoom transitions
+ * (x1↔x5↔x10) and whether our 28-reg force makes Canon STILL issue x5
+ * SetEDmac calls. If native x5 differs from forced-x5 → invisible state
+ * found. Passive only — record + count, no modification.
+ */
+
+extern int lv_dispsize;
+
+#define V183_RING 32  /* power-of-2 for & mask wrap */
+#define V183_HIST 32  /* channels 0..31 cover named EDMAC slots */
+
+typedef struct {
+    int32_t  ms;
+    uint8_t  chan;
+    uint8_t  dispsize;
+    uint16_t pad;
+    uint32_t addr;
+    uint32_t geom_ptr;
+    uint32_t flags;
+    uint32_t geom_h;
+    uint32_t geom_step;
+    uint32_t geom_yn;
+    uint32_t caller_pc;
+} v183_entry_t;
+
+static volatile v183_entry_t v183_ring[V183_RING];
+static volatile uint32_t     v183_ring_w     = 0;
+static volatile uint32_t     v183_total      = 0;
+static volatile uint32_t     v183_hist[V183_HIST];
+static volatile int          v183_install_ret = -1;
+
+static void setedmac_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
+{
+    uint32_t chan = regs[0];
+    if (chan < V183_HIST) v183_hist[chan]++;
+    v183_total++;
+
+    uint32_t idx = v183_ring_w & (V183_RING - 1);
+    v183_ring_w = (v183_ring_w + 1) & (V183_RING - 1);
+
+    v183_ring[idx].ms        = (int32_t)get_ms_clock() - wtrace_t0;
+    v183_ring[idx].chan      = (uint8_t)(chan & 0xff);
+    v183_ring[idx].dispsize  = (uint8_t)lv_dispsize;
+    v183_ring[idx].addr      = regs[1];
+    v183_ring[idx].geom_ptr  = regs[2];
+    v183_ring[idx].flags     = regs[3];
+    v183_ring[idx].caller_pc = (uint32_t)PATCH_HOOK_CALLER();
+
+    uint32_t gp = regs[2];
+    /* Defensive: skip null/garbage/MMIO-ish addrs. RAM is typically
+     * 0x00000000..0x80000000 on 5D3 but we exclude very low (<0x1000)
+     * and ban 0xC0xxxxxx MMIO. Aligned 4. */
+    if (gp >= 0x1000 && gp < 0xC0000000 && (gp & 3) == 0) {
+        v183_ring[idx].geom_h    = MEM(gp + 0);
+        v183_ring[idx].geom_step = MEM(gp + 12);
+        v183_ring[idx].geom_yn   = MEM(gp + 24);
+    } else {
+        v183_ring[idx].geom_h    = 0;
+        v183_ring[idx].geom_step = 0;
+        v183_ring[idx].geom_yn   = 0;
+    }
+}
+
+/* === v185 EngDrvOuts batch hook (Bilal 3rd tier — found on 5D3 2026-05-09) ===
+ *
+ * Hook 0xFF290F28 = EngDrvOuts. ROM-resident (below RAM_OFFSET).
+ * Entry: e92d407c (STMFD SP!,{R2-R6,LR}). ARM mode.
+ * Signature: EngDrvOuts(base_reg, val_array, num)
+ *   R0 = base register addr (e.g. 0xC0F3A048)
+ *   R1 = uint32_t* val array
+ *   R2 = number of sequential registers from base
+ *
+ * Found via ROM string scan for "EngDrvOuts\0\0\0" preceding code @ 0xFF290F1B.
+ * Bilal's repo doesn't have 5D3 ENG_DRV_OUTS — first time anyone has this.
+ *
+ * Why this matters: Canon writes 3A0xx mid-compositor regs through batch
+ * (NOT single-reg engio), explaining why our v178/179 compositor overrides
+ * were unstable. With this hook we can substitute val_array[i] BEFORE
+ * function executes — exactly Bilal's preview lock approach.
+ *
+ * Passive logger first: identify which base addresses Canon uses during
+ * x1↔x5↔x10 transitions (which 3A0xx and other ranges).
+ */
+
+#define V185_RING 32  /* power of 2 */
+typedef struct {
+    int32_t  ms;
+    uint32_t base;
+    uint32_t num;
+    uint8_t  dispsize;
+    uint8_t  pad[3];
+    uint32_t v0, v1, v2, v3;  /* first 4 dwords of val_array */
+    uint32_t caller_pc;
+} v185_entry_t;
+
+static volatile v185_entry_t v185_ring[V185_RING];
+static volatile uint32_t     v185_ring_w     = 0;
+static volatile uint32_t     v185_total      = 0;
+static volatile uint32_t     v185_3axxx_count = 0;  /* hits where base in 0xC0F3A0xx */
+static volatile uint32_t     v185_38xxx_count = 0;  /* hits where base in 0xC0F38xxx */
+static volatile uint32_t     v185_11xxx_count = 0;  /* hits where base in 0xC0F11xxx */
+static volatile int          v185_install_ret = -1;
+
+static void engdrvouts_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
+{
+    uint32_t base = regs[0];
+    uint32_t* vals = (uint32_t*)regs[1];
+    uint32_t num   = regs[2];
+
+    v185_total++;
+    /* Range buckets — 0xC0F3Axxx mid-compositor (Bilal lever),
+     * 0xC0F38xxx preview chain (5D3), 0xC0F11xxx IPIPE input */
+    uint32_t hi = base & 0xFFFFF000;
+    if (hi == 0xC0F3A000) v185_3axxx_count++;
+    else if (hi == 0xC0F38000) v185_38xxx_count++;
+    else if (hi == 0xC0F11000) v185_11xxx_count++;
+
+    uint32_t idx = v185_ring_w & (V185_RING - 1);
+    v185_ring_w = (v185_ring_w + 1) & (V185_RING - 1);
+
+    v185_ring[idx].ms        = (int32_t)get_ms_clock() - wtrace_t0;
+    v185_ring[idx].base      = base;
+    v185_ring[idx].num       = num;
+    v185_ring[idx].dispsize  = (uint8_t)lv_dispsize;
+    v185_ring[idx].caller_pc = (uint32_t)PATCH_HOOK_CALLER();
+
+    /* Defensive: read val_array[0..3] only if pointer looks sane */
+    uint32_t va = (uint32_t)vals;
+    if (va >= 0x1000 && va < 0xC0000000 && (va & 3) == 0) {
+        v185_ring[idx].v0 = vals[0];
+        v185_ring[idx].v1 = (num > 1) ? vals[1] : 0;
+        v185_ring[idx].v2 = (num > 2) ? vals[2] : 0;
+        v185_ring[idx].v3 = (num > 3) ? vals[3] : 0;
+    } else {
+        v185_ring[idx].v0 = 0;
+        v185_ring[idx].v1 = 0;
+        v185_ring[idx].v2 = 0;
+        v185_ring[idx].v3 = 0;
+    }
 }
 
 static inline void pt_tq_push(char reason, uint32_t sweep_val)
@@ -1152,6 +1306,50 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                (int)WEAK_READ(v164_writes_E),
                (int)WEAK_READ(v164_writes_F),
                (int)WEAK_READ(v164_writes_G));
+            /* v183 SetEDmac dispatcher logger (Strategy A — DMA writer recon).
+             * ir = patch_hook_function rc (0=ok). total = call count.
+             * HIST 0..1f = per-channel call count (chan 0x12 = HD path EDMAC10).
+             * R0..R7 = last 8 ring entries newest first (chan, dispsize, geom).
+             * Trigger zoom transitions x1↔x5↔x10, then RATE key snapshot. */
+            WL("V183_DMA: ir=%d total=%d w=%d",
+               v183_install_ret, (int)v183_total, (int)v183_ring_w);
+            WL("V183_H00: %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d",
+               (int)v183_hist[0],  (int)v183_hist[1],  (int)v183_hist[2],  (int)v183_hist[3],
+               (int)v183_hist[4],  (int)v183_hist[5],  (int)v183_hist[6],  (int)v183_hist[7],
+               (int)v183_hist[8],  (int)v183_hist[9],  (int)v183_hist[10], (int)v183_hist[11],
+               (int)v183_hist[12], (int)v183_hist[13], (int)v183_hist[14], (int)v183_hist[15]);
+            WL("V183_H10: %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d",
+               (int)v183_hist[16], (int)v183_hist[17], (int)v183_hist[18], (int)v183_hist[19],
+               (int)v183_hist[20], (int)v183_hist[21], (int)v183_hist[22], (int)v183_hist[23],
+               (int)v183_hist[24], (int)v183_hist[25], (int)v183_hist[26], (int)v183_hist[27],
+               (int)v183_hist[28], (int)v183_hist[29], (int)v183_hist[30], (int)v183_hist[31]);
+            for (int _v183i = 0; _v183i < 8; _v183i++) {
+                int _ridx = ((int)v183_ring_w - 1 - _v183i + V183_RING) & (V183_RING - 1);
+                volatile v183_entry_t* _e = &v183_ring[_ridx];
+                WL("V183_R%d: ms=%+d ch=%02x ds=%d ad=%08x gp=%08x fl=%08x H=%08x st=%08x yn=%08x ca=%08x",
+                   _v183i, (int)_e->ms, _e->chan, _e->dispsize,
+                   _e->addr, _e->geom_ptr, _e->flags,
+                   _e->geom_h, _e->geom_step, _e->geom_yn, _e->caller_pc);
+            }
+            /* v185 EngDrvOuts batch hook (Bilal 3rd tier — found 2026-05-09).
+             * ir = patch rc (0=ok). total = call count.
+             * Range bucket counts: 3A = mid-compositor (Bilal preview lever),
+             * 38 = preview chain 5D3, 11 = IPIPE input.
+             * R0..R7 = last 8 calls newest first (base, num, val[0..3]).
+             * If 3A hits>0 during natural zoom transition → confirms Bilal
+             * preview lock applies on 5D3 same way as DIGIC 5 cams. */
+            WL("V185_DRV: ir=%d total=%d 3A=%d 38=%d 11=%d",
+               v185_install_ret, (int)v185_total,
+               (int)v185_3axxx_count, (int)v185_38xxx_count, (int)v185_11xxx_count);
+            for (int _v185i = 0; _v185i < 8; _v185i++) {
+                int _ridx = ((int)v185_ring_w - 1 - _v185i + V185_RING) & (V185_RING - 1);
+                volatile v185_entry_t* _e = &v185_ring[_ridx];
+                WL("V185_R%d: ms=%+d ds=%d base=%08x num=%d v=[%08x %08x %08x %08x] ca=%08x",
+                   _v185i, (int)_e->ms, _e->dispsize,
+                   _e->base, (int)_e->num,
+                   _e->v0, _e->v1, _e->v2, _e->v3,
+                   _e->caller_pc);
+            }
             /* v170 zoom_lock telemetry — dual A+B PathDrive hijack.
              *   A_hits = classifier (FUN_00180dec EXIT) fires (= mode lookups via dispatcher)
              *   B_hits = lookup    (FUN_0033bbbc ENTRY) fires (= mode -> record translations)
@@ -1303,6 +1501,14 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                             WL("V182_DRV: hits=%d subst=%d  (Canon EngDrvOut intercepts when mode 6)",
                                (int)WEAK_READ(v182_hits),
                                (int)WEAK_READ(v182_subst));
+                            WL("V191_BAT: hits=%d 3b_seen=%d subst=%d  (engio batch path, mode 11)",
+                               (int)WEAK_READ(v191_batch_hits),
+                               (int)WEAK_READ(v191_batch_3b_seen),
+                               (int)WEAK_READ(v191_batch_subst));
+                            WL("V191_LST: 3B054=%08x 3B070=%08x 3B074=%08x  (last Canon batch values)",
+                               (unsigned)WEAK_READ(v191_last_3b054),
+                               (unsigned)WEAK_READ(v191_last_3b070),
+                               (unsigned)WEAK_READ(v191_last_3b074));
 
                             /* v174 — EEKO data block hex dump.
                              * base_ptr_addr was 0x01E80140 (pointer to shadow_base).
@@ -1315,6 +1521,62 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                                    a & 0xFFF,
                                    MEM(a + 0), MEM(a + 4),
                                    MEM(a + 8), MEM(a + 12));
+                            }
+                            /* v208 — Bilal-style coherent cascade source struct dumps:
+                             *   Preview_Control @ 0x01E81C70 (16 words / 64 B)
+                             *     [5][1] @ +0x18 (0x01E81C88) = H source for 11354
+                             *   Preview state @ 0x01E81A80 (sample first 64 B)
+                             *   Mode-table[2] @ 0x01E4C2DC (14 words / 56 B)
+                             *     +0x00 = RSZ scale numerator
+                             *     +0x04 = RSZ scale denominator
+                             *     +0x10..0x18 = position offsets */
+                            WL("V208_PC: dumping Preview_Control 0x01E81C70..0x01E81CAC");
+                            for (uint32_t a = 0x01E81C70; a < 0x01E81CB0; a += 16)
+                            {
+                                WL("V208_PC%03X: %08x %08x %08x %08x",
+                                   a & 0xFFF,
+                                   MEM(a + 0), MEM(a + 4),
+                                   MEM(a + 8), MEM(a + 12));
+                            }
+                            WL("V208_PS: dumping Preview state 0x01E81A80..0x01E81AC0");
+                            for (uint32_t a = 0x01E81A80; a < 0x01E81AC0; a += 16)
+                            {
+                                WL("V208_PS%03X: %08x %08x %08x %08x",
+                                   a & 0xFFF,
+                                   MEM(a + 0), MEM(a + 4),
+                                   MEM(a + 8), MEM(a + 12));
+                            }
+                            /* v209 — correct mode-table indexing.
+                             * mode_index = *DAT_008e3264 = MEM(0x01E81A80) = PSA80[0]
+                             *  zoom1 → 1, zoom5 → 5, zoom10 → 6
+                             * entry addr = 0x01E4C284 + mode_index * 0x38 */
+                            uint32_t mode_idx = MEM(0x01E81A80);
+                            uint32_t mt_base = 0x01E4C284 + mode_idx * 0x38;
+                            WL("V209_MTI: mode_idx=%d mt_base=0x%08x", (int)mode_idx, (unsigned)mt_base);
+                            for (uint32_t a = mt_base; a < mt_base + 0x40; a += 16)
+                            {
+                                WL("V209_MT%03X: %08x %08x %08x %08x",
+                                   a & 0xFFF,
+                                   MEM(a + 0), MEM(a + 4),
+                                   MEM(a + 8), MEM(a + 12));
+                            }
+                            /* Also dump entries 1, 2, 5, 6 fixed - to compare across modes */
+                            for (uint32_t mi = 1; mi <= 6; mi++)
+                            {
+                                if (mi == 4) continue;
+                                uint32_t base = 0x01E4C284 + mi * 0x38;
+                                WL("V209_E%d_%03X: %08x %08x %08x %08x  (entry %d)",
+                                   mi, base & 0xFFF,
+                                   MEM(base + 0), MEM(base + 4),
+                                   MEM(base + 8), MEM(base + 12), mi);
+                                WL("V209_E%d_%03X: %08x %08x %08x %08x",
+                                   mi, (base + 16) & 0xFFF,
+                                   MEM(base + 16), MEM(base + 20),
+                                   MEM(base + 24), MEM(base + 28));
+                                WL("V209_E%d_%03X: %08x %08x %08x %08x",
+                                   mi, (base + 32) & 0xFFF,
+                                   MEM(base + 32), MEM(base + 36),
+                                   MEM(base + 40), MEM(base + 44));
                             }
                         }
                         else
@@ -1655,6 +1917,20 @@ static unsigned int cam_dump_init(void)
                                              "cam_dump: WBITG primary B0xx writer");
     wbitg2_install_ret = patch_hook_function(0xFF499E14, 0xe92d4070, &wbitg2_hook,
                                              "cam_dump: WBITG alternate B0xx writer");
+    /* v183 SetEDmac dispatcher hook (Strategy A — DMA writer recon).
+     * 5D3 1.2.3 ROM addr 0xFFA02DB8 is RAM-relocated (above RAM_OFFSET
+     * 0xFF9F07C0). Real callable addr = 0xFFA02DB8 - 0xFF9F07C0 = 0x125F8.
+     * Per stubs.S comment: "copied to RAM... have to be called from RAM".
+     * Entry e92d40fe (STMFD SP!,{R1-R7,LR}) preserved in RAM copy.
+     * Args: R0=chan, R1=addr, R2=geom*, R3=flags. Passive only. */
+    v183_install_ret   = patch_hook_function(0x000125F8, 0xe92d40fe, &setedmac_hook,
+                                             "cam_dump v183: SetEDmac dispatcher");
+    /* v185 EngDrvOuts batch hook (Bilal 3rd tier — 5D3 first time found).
+     * 0xFF290F28 < RAM_OFFSET (0xFF9F07C0) → ROM-resident, hook directly.
+     * Entry e92d407c (STMFD SP!,{R2-R6,LR}). ARM mode.
+     * Args: R0=base reg, R1=val_array*, R2=num. Passive logger first. */
+    v185_install_ret   = patch_hook_function(0xFF290F28, 0xe92d407c, &engdrvouts_hook,
+                                             "cam_dump v185: EngDrvOuts batch logger");
     task_create("cam_dump", 0x1e, 0x800, cam_dump_task, (void*)0);
     return 0;
 }
