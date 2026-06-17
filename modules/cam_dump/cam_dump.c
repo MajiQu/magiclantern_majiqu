@@ -123,6 +123,321 @@ extern volatile unsigned int __attribute__((weak)) v170_B_last_outptr;
 extern volatile unsigned int __attribute__((weak)) v170_B_last_forced;
 extern volatile unsigned int __attribute__((weak)) v175_writes;
 extern volatile unsigned int __attribute__((weak)) v175_skips;
+extern volatile unsigned int __attribute__((weak)) v210_writes;
+extern volatile unsigned int __attribute__((weak)) v210_skips;
+extern volatile unsigned int __attribute__((weak)) v213_writes;
+extern volatile uint32_t __attribute__((weak)) v213_h_target;
+extern volatile unsigned int __attribute__((weak)) v214_afframe_centers;
+extern volatile unsigned int __attribute__((weak)) v215_writes;
+extern volatile unsigned int __attribute__((weak)) v215_skips;
+extern volatile uint32_t __attribute__((weak)) v215_h_target;
+extern volatile unsigned int __attribute__((weak)) v217_writes;
+extern volatile unsigned int __attribute__((weak)) v217_skips;
+extern volatile unsigned int __attribute__((weak)) v217_gate_blocks;
+extern volatile uint32_t __attribute__((weak)) v217_h_target;
+extern volatile unsigned int __attribute__((weak)) v218_writes;
+extern volatile unsigned int __attribute__((weak)) v218_skips;
+extern volatile unsigned int __attribute__((weak)) v218_gate_blocks;
+extern volatile uint32_t __attribute__((weak)) v218_h_target;
+extern volatile unsigned int __attribute__((weak)) v219_writes;
+extern volatile unsigned int __attribute__((weak)) v219_skips;
+extern volatile unsigned int __attribute__((weak)) v219_gate_blocks;
+extern volatile uint32_t __attribute__((weak)) v219_h_target;
+extern volatile unsigned int __attribute__((weak)) v220_writes;
+extern volatile unsigned int __attribute__((weak)) v220_skips;
+extern volatile unsigned int __attribute__((weak)) v220_gate_blocks;
+extern volatile uint32_t __attribute__((weak)) v220_h_target;
+extern volatile unsigned int __attribute__((weak)) v233_writes;
+extern volatile unsigned int __attribute__((weak)) v233_skips;
+extern volatile unsigned int __attribute__((weak)) v233_gate_blocks;
+extern volatile uint32_t __attribute__((weak)) v233_h_target;
+extern volatile unsigned int __attribute__((weak)) v222_writes;
+extern volatile unsigned int __attribute__((weak)) v222_skips;
+extern volatile unsigned int __attribute__((weak)) v222_restores;
+extern volatile uint32_t __attribute__((weak)) v222_h_target;
+extern volatile unsigned int __attribute__((weak)) v223_h_writes;
+extern volatile unsigned int __attribute__((weak)) v223_v_writes;
+extern volatile unsigned int __attribute__((weak)) v223_skips;
+extern volatile unsigned int __attribute__((weak)) v223_restores;
+extern volatile uint32_t __attribute__((weak)) v223_h_target;
+extern volatile uint32_t __attribute__((weak)) v223_v_target;
+/* v224 — research snapshot */
+typedef struct { uint32_t base; uint32_t count; const char *tag; } v224_range_t;
+extern const v224_range_t __attribute__((weak)) v224_ranges[];
+extern volatile uint32_t __attribute__((weak)) v224_snap_x1[];
+extern volatile uint32_t __attribute__((weak)) v224_snap_x5[];
+extern volatile uint32_t __attribute__((weak)) v224_snap_x10[];
+extern volatile uint8_t  __attribute__((weak)) v224_captured;
+extern volatile unsigned int __attribute__((weak)) v224_capture_evts;
+extern volatile unsigned int __attribute__((weak)) v224_skips;
+extern volatile uint32_t __attribute__((weak)) v224_last_dispsize;
+extern volatile unsigned int __attribute__((weak)) v224_stable_frames;
+extern volatile unsigned int __attribute__((weak)) v224_total_dwords;
+/* v225 (v226) — wide windowed RATE-trace */
+extern volatile uint8_t __attribute__((weak)) v225_active;
+extern volatile uint8_t __attribute__((weak)) v225_arm_pending;
+extern volatile uint32_t __attribute__((weak)) v225_tick;
+extern volatile uint32_t __attribute__((weak)) v225_evt_count;
+extern volatile uint32_t __attribute__((weak)) v225_overflow;
+extern volatile uint32_t __attribute__((weak)) v225_window_remaining;
+extern volatile uint32_t __attribute__((weak)) v225_window_opens;
+extern volatile uint32_t __attribute__((weak)) v225_addr_capped;
+extern volatile uint8_t  __attribute__((weak)) v225_flush_request;
+extern volatile uint32_t __attribute__((weak)) v225_max_disp_seen;
+extern volatile uint32_t __attribute__((weak)) v225_disp_seq[];
+extern volatile uint32_t __attribute__((weak)) v225_disp_seq_idx;
+typedef struct {
+    uint32_t addr;
+    uint32_t new_val;
+    uint32_t old_val;
+    uint16_t tick;
+    uint8_t  mode;
+    uint8_t  reserved;
+} v225_evt_t;
+extern volatile v225_evt_t __attribute__((weak)) v225_evts[];
+/* v228 — EEKO chokepoint hook (firmware patch). 65536-slot ring co-armed
+ * with v225 by double-RATE. Event = (addr, val, caller_pc, mode, ts).
+ * ts = 20-bit us timer (0xC0242014) — MUST match crop_rec.c v228_evt_t. */
+typedef struct {
+    uint32_t addr;
+    uint32_t val;
+    uint32_t caller;
+    uint32_t mode;
+    uint32_t ts;          /* GET_DIGIC_TIMER() 20-bit us, wraps ~1.05s */
+} v228_evt_t;
+extern volatile uint8_t  __attribute__((weak)) v228_active;
+extern volatile uint8_t  __attribute__((weak)) v228_installed;
+extern volatile uint8_t  __attribute__((weak)) v228_flush_request;
+extern volatile uint32_t __attribute__((weak)) v228_evt_count;
+extern volatile uint32_t __attribute__((weak)) v228_overflow;
+extern volatile uint32_t __attribute__((weak)) v228_install_calls;
+extern volatile uint32_t __attribute__((weak)) v228_uninstall_calls;
+extern volatile uint32_t __attribute__((weak)) v228_orig_word;
+extern volatile v228_evt_t __attribute__((weak)) v228_evts[];
+/* v228 install fn — exposed non-static z crop_rec.c. Weak guard chrání
+ * load-order race (cam_dump_init může běžet PŘED crop_rec module load).
+ * Per [[project-v250-empirical-3way-2026-05-21]] root cause fix. */
+extern void __attribute__((weak)) v228_install(void);
+
+/* v257 substitution diagnostic (2026-05-24) — hook increments v257_subst_count
+ * on each v257_table match; v257_mode = OFF/20reg-noSIZE/FULL24. Lets a test log
+ * report whether substitution fired + which mode (was previously logging-invisible,
+ * since the chokepoint logs the NATIVE value before substitution). */
+extern volatile uint32_t __attribute__((weak)) v257_subst_count;
+extern volatile int      __attribute__((weak)) v257_mode;
+
+/* v258 EDMAC line-count stretch (anti-tearing). Control vars live in crop_rec;
+ * substitution applied inside setedmac_hook (which is the v183 hook on
+ * SetEDmac 0xFFA02DB8). Counter local to cam_dump. */
+extern volatile int __attribute__((weak)) v258_mode;
+extern volatile int __attribute__((weak)) v258_chan;
+extern volatile int __attribute__((weak)) v258_yfactor;
+extern volatile int __attribute__((weak)) ch19_skip;  /* BUILD 55 — CH19(0x19) off1b 2:1 row-skip (decisive: does CH19 feed preview?) */
+/* BUILD 58 — CH19 develop READ decimation, staged armed micro-test (record-safe confirmed wf_f4bed673).
+ * ch19_arm: 0=off, 1=passthrough(intercept+native writeback), 2=mild(yb-=ch19_yb_sub), 3=full 2:1(off1b+yb). */
+extern volatile int __attribute__((weak)) ch19_arm;
+extern volatile int __attribute__((weak)) ch19_yb_sub;
+/* BUILD 61 — COHERENT develop decimate: C0F13068 (count, engio hook) + CH19 yb (setedmac) together. */
+extern volatile int __attribute__((weak)) dev_dec_arm;
+extern volatile int __attribute__((weak)) dev_dec_sub;
+/* BUILD 64 — TIER1 Priority A: develop source-window Y-shift (C0F383D0/D4/DC). win_yoff = rows to shift DOWN. */
+extern volatile int __attribute__((weak)) win_yoff;
+/* vBILAL preview-height recover (C0F08184 + C0F04910) diag. */
+extern volatile int      __attribute__((weak)) vbilal_mode;
+extern volatile int      __attribute__((weak)) vbilal_recover;
+extern volatile uint32_t __attribute__((weak)) vbilal_live_8184;
+extern volatile uint32_t __attribute__((weak)) vbilal_live_4910;
+extern volatile int      __attribute__((weak)) vbilal_writes;
+/* vPVCTL Preview_Control V source (0x01E81C88/C94 — real fn_05894 input) diag. */
+extern volatile int      __attribute__((weak)) vpvctl_mode;
+extern volatile int      __attribute__((weak)) vpvctl_addr_sel;
+extern volatile int      __attribute__((weak)) vpvctl_vpct;
+extern volatile uint32_t __attribute__((weak)) vpvctl_live_c88;
+extern volatile uint32_t __attribute__((weak)) vpvctl_live_c94;
+extern volatile uint32_t __attribute__((weak)) vpvctl_base;
+extern volatile uint32_t __attribute__((weak)) vpvctl_wrote;
+extern volatile int      __attribute__((weak)) vpvctl_writes;
+/* vEEKO_SRC g_config+0x44 V-dimension source patch diag. */
+extern volatile int      __attribute__((weak)) veeko_mode;
+extern volatile int      __attribute__((weak)) veeko_vpct;
+extern volatile uint32_t __attribute__((weak)) veeko_base_v;
+extern volatile uint32_t __attribute__((weak)) veeko_wrote_v;
+extern volatile int      __attribute__((weak)) veeko_writes;
+static volatile uint32_t v258_subst_count = 0;
+static volatile uint32_t v258_last_ya = 0, v258_last_yb = 0;  /* diag: base (pre-mult) */
+/* base-tracking to defeat in-place struct reuse runaway: store Canon's original
+ * ya/yb per channel + what we last wrote; only re-capture base when the incoming
+ * value differs from our last write (= Canon refreshed it). */
+static volatile uint32_t v258_base_ya[32], v258_base_yb[32];   /* [V183_HIST] */
+static volatile uint32_t v258_wrote_ya[32], v258_wrote_yb[32];
+/* BUILD 55 — CH19 off1b 2:1 row-skip experiment counters */
+static volatile uint32_t ch19_seen = 0, ch19_applied = 0;
+static volatile uint32_t ch19_base_yb = 0, ch19_new_off1b = 0, ch19_new_yb = 0;
+/* BUILD 58/59 — staged armed micro-test diagnostics */
+static volatile uint32_t ch19_gate_ok = 0;     /* passed Canon-develop scope gate (src 0d3 + full-FOV) */
+static volatile uint32_t ch19_caller_pc = 0;   /* SetEDmac caller of LAST gated CH19 */
+static volatile uint32_t ch19_src = 0;         /* src addr of LAST gated CH19 */
+static volatile uint32_t ch19_base_off1b = 0;  /* native off1b of LAST gated CH19 */
+/* BUILD 59 — capture the MAX-yb gated CH19 = the develop CH19 (yb~2339), with its true src/caller,
+ * so we see WHY the scope gate failed (BUILD58 caller>=0xFF000000 gate was wrong = blocked everything). */
+static volatile uint32_t ch19_max_yb  = 0;
+static volatile uint32_t ch19_max_src = 0;
+static volatile uint32_t ch19_max_cpc = 0;
+static volatile uint32_t ch19_c13seen = 0;   /* BUILD62 — C0F13068 patched-val the CH19 mirror used */
+/* BUILD 61 — engio hook (FUN_00290c80) C0F13068 develop-count diagnostics + patch */
+#define ENGIO_HOOK_ADDR 0xFF290C80
+#define ENGIO_HOOK_ORIG 0xE5801000   /* str r1,[r0,#0x0] (FUN_00290c80 first insn) */
+static volatile int      engio_install_ret = -1;
+static volatile uint32_t engio_total   = 0;   /* total engio writes seen (hot-path rate) */
+static volatile uint32_t c13068_seen   = 0;   /* C0F13068 writes (gated 1x3 X1) */
+static volatile uint32_t c13068_last   = 0;   /* last incoming val */
+static volatile uint32_t c13068_new    = 0;   /* last patched val */
+static volatile uint32_t c13068_patched= 0;   /* patches applied */
+static volatile uint32_t c13068_maxhi  = 0;   /* max high16 seen (=the count, ~2339) */
+/* BUILD 64 — develop source-window Y-shift diagnostics (C0F383D0/D4/DC) */
+static volatile uint32_t win_seen    = 0;
+static volatile uint32_t win_applied = 0;
+static volatile uint32_t win_d0n = 0xffff, win_d4n = 0xffff, win_dcn = 0xffff;  /* native hi16 (Y-start/start/end) */
+
+/* BUILD 66 — LESRSZ V-ratio BUILDER hook (FUN_0068b1f8 @0xFF68B1F8) = THE settable downscaler.
+ * [[project_downscaler_FOUND_lesrsz_2026_06_09]] + [[project_yuv_lv_scaler_reversed_2026_05_17]]:
+ * builder computes the 8-reg resize cluster (dir@+0, ratio@+4 -> EngDrvOuts block) AND the
+ * downstream out-dims (param_2[3]/[4] -> next-stage configs) from param_5=denom (stack[0]),
+ * param_6=num (stack[1]), param_7=in-dims ptr (stack[2]).  output = input*num/denom;
+ * num<denom -> dir=0 SHRINK, ratio=denom|num<<16; num==denom -> dir=0x80000000 BYPASS
+ * (= the 1x3 X1 bug: V never resampled -> top-window crop). Substituting num/denom HERE
+ * makes the builder derive MMIO cluster + out-dims COHERENTLY (BUILD62 lesson: all counters
+ * must agree; single-reg C0F11ACC pokes failed in May exactly because AC8 stayed bypass).
+ * 4 caller units (PATCH_HOOK_CALLER=call-site): 0xFF68B734=HD-V (C0F11BC8 cluster, primary
+ * visible path), 0xFF68B8D0=LV-V (C0F11AC8), 0xFF68B7B0=U2 (C0F11B48), 0xFF68B94C=U3
+ * (C0F11548). Patch HD/LV only, log all. Empirical May: X1 bypass, X5 enlarge 45/32,
+ * X10 45/16 -> hook also answers U1 (in-dims p7) + U2 (call rate) from the handoff.
+ * Cache set 0x0F (0xB1F8>>5 & 0x3F) = FREE vs 7 active ROM hooks (0x0B/0x39/0x14/0x3D/
+ * 0x3A/0x00/0x24). Apply via reconfigure (zoom-bounce X5->X1), never live-toggle in X1. */
+#define LESRSZ_HOOK_ADDR 0xFF68B1F8
+#define LESRSZ_HOOK_ORIG 0xE92D47F0   /* stmdb sp!,{r4-r10,lr} (Ghidra memory-read confirmed) */
+extern volatile int __attribute__((weak)) lesrsz_arm;  /* crop_rec menu: 0=off 1=log 2=mildHD 3=mildLV 4=mild both 5=2:1 both */
+static volatile int      lesrsz_install_ret = -1;
+static volatile uint32_t lesrsz_hits = 0;
+static volatile uint32_t lesz_cnt[5] = {0};            /* calls per unit (4=unknown caller) */
+static volatile uint32_t lesz_den[5] = {0};            /* last native param_5 (denom) per unit */
+static volatile uint32_t lesz_num[5] = {0};            /* last native param_6 (num) per unit */
+static volatile uint8_t  lesz_ds[5]  = {0};            /* lv_dispsize at last call per unit */
+static volatile uint32_t lesz_cpc_other = 0;           /* caller of last unit-4 call */
+static volatile uint32_t lesz_in[2][6] = {{0}};        /* param_7[0..5] in-dims, HD/LV (U1 answer) */
+static volatile uint32_t lesz_patched = 0;
+static volatile uint32_t lesz_nden = 0, lesz_nnum = 0; /* last substituted denom/num */
+/* BUILD 67 — RCA BUILD66: builder hook hits=0 -> ICU configurator family does NOT run in movie
+ * LV (B5 precedent "our mode = FUN_00512c14"); the LV resize cluster is EEKO-programmed: AC0/AC4
+ * per-frame kicks (v250E pc=01e06d21/01e179cb, c1=3462), AC8(dir)/ACC(ratio) STATIC after init
+ * (no per-frame writer seen) -> a one-shot ICU write may HOLD (C0F13068 class). Native 1x3 X1:
+ * AC8=0x80000000 BYPASS (bug confirmed live), input C0F1A00C=1904x1274 (develop OUT, not full FOV
+ * -> U1: clamped upstream; this poke = squeeze PROBE, uncrop needs input fix too).
+ * DIRECT POKE (vsync cbr, one-shot per arm change, gated 1x3 X1): AC8=0(SHRINK)+ACC=ratio+AD0=step
+ * together (May lesson: v241/v246 ACC-only failed because AC8 stayed bypass). EngDrvOut = Canon
+ * single-write (MMIO+shadow). Restore on arm 0/5. Per-vsync clobber detect on AC8 (measures U2:
+ * does EEKO rewrite, when?). NO auto-reassert (async reassert vs EEKO = proven deadlock class). */
+static volatile int      lesz_pk_arm_applied = 1;  /* last arm value acted on (1=log default) */
+static volatile uint32_t lesz_pk_saved = 0;
+static volatile uint32_t lesz_pk_nat_ac8 = 0, lesz_pk_nat_acc = 0, lesz_pk_nat_ad0 = 0;
+static volatile uint32_t lesz_pk_applied = 0, lesz_pk_restored = 0;
+static volatile uint32_t lesz_pk_wrote_acc = 0, lesz_pk_wrote_ad0 = 0;
+static volatile uint32_t lesz_pk_clob = 0;         /* vsyncs where AC8 != our 0 while engaged */
+static volatile uint32_t lesz_pk_clob_val = 0, lesz_pk_clob_acc = 0;
+/* BUILD 68 — id=67 RCA: (a) MMIO C0F11xxx reads from vsync CBR return 0 (V173 dump-task reads OK)
+ * -> natives + clobber detect now read EEKO SHADOW (base from 0x01E02AD0 deref, +reg&0x3ffff,
+ * v174-proven readable from CBR). (b) freeze X10->X1 = apply #2 fired on FIRST vsync of X1 entry
+ * (user toggled arm through menu) = mid-reconfigure write -> X1 path init consumed shrink without
+ * coherent downstream -> hang. FIX: settle guard, apply only after LESZ_SETTLE consecutive stable
+ * X1 vsyncs. (c) X5 native AC8=1/ACC=0x0020002D(45/32)/AD0=0x000502d8 - step matches builder formula
+ * exactly ((0x2800<<5)/45+5)/10=728 => EEKO mirrors builder; cluster REWRITTEN at every mode entry;
+ * unit ACTIVE in X5; X1 stable poke = no effect (latch at path init only); consumption at X1 init
+ * proven by the freeze. (d) V_OV_LESRSZ2 line was truncated -> split. */
+#define LESZ_SETTLE 60
+static volatile uint32_t lesz_pk_x1streak = 0;
+/* BUILD 67 — engio_hook counter: does ICU single-write path (FUN_00290c80) EVER write the
+ * dir/ratio regs (mode init)? Note: includes our own EngDrvOut pokes (lesz_pk_applied*3). */
+static volatile uint32_t icu_rsz_seen = 0;
+static volatile uint32_t icu_rsz_last_reg = 0, icu_rsz_last_val = 0;
+
+/* === BUILD 69 — FULL-SET OVERRIDE ENGINE (Bilal parametric method, [[project_bilal_parametric_method_2026_06_09]]).
+ * The visible 1x3 crop is a COHERENT ~18-reg output-window set (scaler C0F1D + develop C0F38/C0F383Dx +
+ * compositor C0F3A/3B), all ~1274 X1 ([[project_output_window_regset_2026_06_09]] BUILD63 scan). Single-reg
+ * pokes desync (the rest of the set stays native) -> freeze/no-visual = the whole 720-build failure mode.
+ * Bilal writes the WHOLE set as f(2 masters Preview_V/H)+fixed offsets, atomically by RIDING Canon's engio
+ * (substitute each reg's value AS Canon writes it during reconfigure -> inherits Canon's order+atomicity),
+ * + mirror-guard. We ride the SAME engio chokepoint FUN_00290c80 (where C0F13068 already held, BUILD62).
+ * SELF-CALIBRATING (no hardcoded values per CLAUDE.md rule 4): arm=1 captures each reg's native as Canon
+ * writes it + derives master_V from anchor C0F38070 (hi16-9, Bilal formula) -> offset[i]=nat_hi[i]-master_V.
+ * arm=2 re-asserts VERBATIM (write captured native back = proves whole-set interception+atomicity holds).
+ * arm=3 re-asserts PARAMETRIC (hi=target_V+offset[i]; target_V defaults to master_V_native => reproduces
+ * natives => proves the offset model is correct). COHERENCE PROOF = arm 2/3 keep preview NORMAL, no freeze/
+ * tear across reconfigure. Only THEN (B70) move ov_target_v. Mirror-guard: substitute only AFTER first
+ * capture (ov_seen) — first write per reg passes through. Band-gate (hi16 in V-band) auto-filters mode +
+ * constants. Gate 1x3 X1. */
+#define OV_N 18
+static const uint32_t ov_set[OV_N] = {
+    0xC0F1D050, 0xC0F1D064,                                  /* scaler */
+    0xC0F38070, 0xC0F38080, 0xC0F38094, 0xC0F38134, 0xC0F38144, 0xC0F3844C, /* develop window */
+    0xC0F383D0, 0xC0F383D4, 0xC0F383DC,                      /* develop SOURCE window (BUILD64 = live visible) */
+    0xC0F3A04C, 0xC0F3A0A0, 0xC0F3A0B0,                      /* compositor */
+    0xC0F3B054, 0xC0F3B070, 0xC0F3B074, 0xC0F3B0DC,          /* compositor out */
+};
+#define OV_ANCHOR 0xC0F38070   /* Preview_V = anchor hi16 - 9 (Bilal C0F38070 formula) */
+#define OV_ANCHOR_OFF 9
+extern volatile int __attribute__((weak)) ov_arm;       /* crop_rec menu: 0=off 1=calib 2=verb 3=param 4=shift */
+extern volatile int __attribute__((weak)) ov_target_v;  /* B70 master V; <=0 => use captured native master */
+extern volatile int __attribute__((weak)) ov_shift;     /* B70 arm=4 develop source-window down-shift rows */
+static volatile uint32_t ov_nat[OV_N]  = {0};           /* captured native full word */
+static volatile uint16_t ov_nat_hi[OV_N]= {0};
+static volatile uint8_t  ov_seen[OV_N] = {0};
+static volatile uint32_t ov_master_v   = 0;             /* derived native Preview_V (anchor) */
+static volatile uint32_t ov_seen_cnt   = 0;             /* distinct regs captured */
+static volatile uint32_t ov_appl_cnt   = 0;             /* substitutions applied */
+static volatile uint32_t ov_last_arm   = 0;
+static volatile uint32_t ov_freeze_guard = 0;           /* writes skipped (band/seen guard) */
+
+static inline int ov_idx(uint32_t reg)
+{
+    for (int i = 0; i < OV_N; i++) if (ov_set[i] == reg) return i;
+    return -1;
+}
+
+/* v255 — EEKO IPC cmd-dispatch logger (fn_1B938 hook). Event = (cmd,param,mode,ts).
+ * MUST match crop_rec.c v255_evt_t. Captures which IPC cmd code each dispsize
+ * sends → empirical X1-vs-X5 differentiator per [[project-eeko-ipc-dispatcher-chain-2026-05-23]]. */
+typedef struct {
+    uint32_t cmd;
+    uint32_t param;
+    uint32_t mode;
+    uint32_t ts;
+} v255_evt_t;
+extern volatile uint8_t  __attribute__((weak)) v255_active;
+extern volatile uint8_t  __attribute__((weak)) v255_installed;
+extern volatile uint32_t __attribute__((weak)) v255_evt_count;
+extern volatile uint32_t __attribute__((weak)) v255_overflow;
+extern volatile uint32_t __attribute__((weak)) v255_install_calls;
+extern volatile uint32_t __attribute__((weak)) v255_orig_word;
+extern volatile v255_evt_t __attribute__((weak)) v255_evts[];
+extern void __attribute__((weak)) v255_install(void);
+
+/* v256 — fn_12d2c YUV-coef override (desqueeze attempt). Passive until
+ * v256_mode menu set. Boot-install hook (B.W passthrough when OFF). */
+extern volatile uint8_t  __attribute__((weak)) v256_installed;
+extern volatile uint32_t __attribute__((weak)) v256_orig_word;
+extern void __attribute__((weak)) v256_install(void);
+
+/* v260 — fn_153e6 entry hook (sync-coherent V raise architecture, 2026-05-28). */
+extern volatile int      __attribute__((weak)) v260_mode;
+extern volatile int      __attribute__((weak)) v260_v_target;
+extern volatile uint32_t __attribute__((weak)) v260_writes;
+extern volatile uint8_t  __attribute__((weak)) v260_installed;
+extern volatile uint32_t __attribute__((weak)) v260_install_calls;
+extern volatile uint32_t __attribute__((weak)) v260_orig_word;
+extern volatile uint32_t __attribute__((weak)) v260_orig_check;
+extern volatile uint32_t __attribute__((weak)) v260_build_tag;
+extern void __attribute__((weak)) v260_install(void);
+
 extern volatile unsigned int __attribute__((weak)) v182_hits;
 extern volatile unsigned int __attribute__((weak)) v182_subst;
 extern volatile unsigned int __attribute__((weak)) v191_batch_hits;
@@ -247,6 +562,875 @@ static volatile uint32_t v174_chg_11354     = 0;
 static volatile uint32_t v174_chg_11394     = 0;
 static volatile uint32_t v174_chg_11450     = 0;
 static volatile uint32_t v174_chg_04210     = 0;
+/* BUILD 57 (2026-06-09) — DEVELOP EDMAC clobber detector. CH18 (Hiv ingest) +
+ * CH19 (develop READ from capture, record-safe) size+off1b live in EEKO shadow at
+ * base+0x26810/0x26910 (size: yb<<16|xb) and +0x2681c/0x2691c (off1b/stride).
+ * Per-vsync change-count answers THE wall question: does EEKO rewrite the develop
+ * EDMAC every frame (chg ~= vsync => clobber => CH18/CH19 yb lever DEAD) or only on
+ * mode-switch (chg ~0 => HELD => record-safe EDMAC decimation lever LIVES, BUILD55
+ * crash was init-desync only). PASSIVE — read-only shadow sample. [[project_record_safe_develop_downscale_2026_06_09]] */
+static volatile uint32_t v174_last_ch18sz   = 0xFFFFFFFF;
+static volatile uint32_t v174_last_ch19sz   = 0xFFFFFFFF;
+static volatile uint32_t v174_last_ch18o1b  = 0xFFFFFFFF;
+static volatile uint32_t v174_last_ch19o1b  = 0xFFFFFFFF;
+static volatile uint32_t v174_chg_ch18sz    = 0;
+static volatile uint32_t v174_chg_ch19sz    = 0;
+static volatile uint32_t v174_chg_ch18o1b   = 0;
+static volatile uint32_t v174_chg_ch19o1b   = 0;
+static volatile uint32_t v174_val_ch18sz    = 0;  /* last-seen held value (for print) */
+static volatile uint32_t v174_val_ch19sz    = 0;
+static volatile uint32_t v174_val_ch18o1b   = 0;
+static volatile uint32_t v174_val_ch19o1b   = 0;
+
+/* v229 (2026-05-11) — passive RAM watcher for C0F11394 SIZE source.
+ *
+ * Per project_eeko_size_source_verified_2026_05_11: disasm chain
+ * fn_15178/fn_153E6 → fn_149CE → fn_05894 confirms C0F11394 SIZE write reads
+ * MEM(r5 + 0x4) - 1 where r5 = literal 0x01E81C84 = 0x01E81C70 + 0x14.
+ * Therefore MEM(0x01E81C88) holds the packed (V<<16)|H source, written ONCE
+ * per mode change by an upstream EEKO function we haven't yet identified.
+ *
+ * Trace pt0002_006_X.log derived prediction:
+ *   m=1: MEM(0x01E81C88) = 0x04F90770 (C0F11394 = 0x04F9076F)
+ *   m=5: MEM(0x01E81C88) = 0x02FF0480 (C0F11394 = 0x02FF047F)
+ *
+ * This watcher samples per-vsync, captures changes into a 32-entry ring with
+ * { frame_ctr, lv_dispsize, value }. Purpose:
+ *  (1) confirm runtime value matches disasm prediction,
+ *  (2) measure transition timing on mode change (single-shot? burst?),
+ *  (3) detect any concealed re-writer (chg > N_modes_visited).
+ * NO writes. Zero risk. Foundation for v230 active override.
+ */
+#define V229_RING_SIZE 32
+static volatile uint32_t v229_last_val      = 0xFFFFFFFF;
+static volatile uint32_t v229_sample_count  = 0;       /* total vsync samples */
+static volatile uint32_t v229_chg_count     = 0;       /* total value changes */
+static volatile uint32_t v229_ring_seq  [V229_RING_SIZE];  /* frame_ctr */
+static volatile uint32_t v229_ring_mode [V229_RING_SIZE];  /* lv_dispsize */
+static volatile uint32_t v229_ring_val  [V229_RING_SIZE];  /* MEM(0x01E81C88) */
+static volatile uint32_t v229_ring_idx      = 0;
+static volatile uint32_t v229_ring_wrap     = 0;       /* 1 = ring wrapped */
+
+/* v230 (2026-05-11) — V source (0x01E81C94) sampler + write probe + override.
+ *
+ * v229 probe confirmed MEM(0x01E81C88) = H_raw (low 16). Disasm of fn_05894
+ * 0x05A48..0x05A52 reveals V_raw is composed from MEM(r5+0x10) = MEM(0x01E81C94).
+ * Therefore C0F11394 SIZE write = ((V-1)<<16) | (H-1), both from RAM struct.
+ *
+ * Three layers, each menu-gated:
+ *  (1) V sampler — always-on, mirror of v229 H sampler (passive).
+ *  (2) Write probe (v230_mode = 1) — single-shot write-and-restore of
+ *      MEM(0x01E81C88), records pre/post values + interrupt trap flag.
+ *      Verifies ICU writability of EEKO RAM area at this address.
+ *  (3) Active override (v230_mode = 2) — polling-mode H stretch. Every
+ *      cam_dump_task iteration (~10 ms in 1x3+LV), writes target H to
+ *      MEM(0x01E81C88). Target = native_H_raw * v230_h_pct / 100. V stays.
+ *
+ * Gate: lv && is_movie_mode() && crop_preset_index == 1 (only 1x3 LV).
+ * v230_h_pct slider: 100..200 (% of native H). Default 100 = no-op even
+ * when override active = safe to toggle and confirm before stretching. */
+extern volatile int      __attribute__((weak)) v230_mode;        /* 0=off,1=probe,2=override */
+extern volatile int      __attribute__((weak)) v230_h_pct;       /* 100..200 */
+extern volatile int      __attribute__((weak)) preview_h_x5;     /* direct Hs target (1152=native) */
+extern volatile int      __attribute__((weak)) preview_v_x5;     /* direct V target (768=native, info-only) */
+/* v232 — share Bilal's stretch slider with v230 EEKO RAM patch for
+ * coherent Bilal ICU + EEKO override. If non-zero (and != 100), v230 uses
+ * THIS pct instead of v230_h_pct → single slider drives ALL 13 ICU regs
+ * (v218 EngDrvOutLV) AND 11394 EEKO RAM source (v230). */
+extern volatile int      __attribute__((weak)) bilal_h_stretch;  /* 50..200 */
+
+static volatile uint32_t v230_v_last_val    = 0xFFFFFFFF;
+static volatile uint32_t v230_v_chg_count   = 0;
+static volatile uint32_t v230_v_ring_seq  [V229_RING_SIZE];
+static volatile uint32_t v230_v_ring_mode [V229_RING_SIZE];
+static volatile uint32_t v230_v_ring_val  [V229_RING_SIZE];
+static volatile uint32_t v230_v_ring_idx    = 0;
+static volatile uint32_t v230_v_ring_wrap   = 0;
+
+/* Probe state */
+static volatile uint32_t v230_probe_runs     = 0;     /* completed probe cycles */
+static volatile uint32_t v230_probe_pre_val  = 0;     /* MEM(0x01E81C88) before write */
+static volatile uint32_t v230_probe_post_val = 0;     /* MEM(0x01E81C88) immediately after restore */
+static volatile uint32_t v230_probe_post_us  = 0;     /* re-read after ~few hundred us */
+
+/* Override state */
+static volatile uint32_t v230_ov_writes      = 0;     /* total writes performed */
+static volatile uint32_t v230_ov_h_native    = 0;     /* native H captured on first poll per mode */
+static volatile uint32_t v230_ov_h_target    = 0;     /* last H value we wrote */
+static volatile uint32_t v230_ov_last_seen   = 0;     /* last MEM(0x01E81C88) read after our write */
+static volatile uint32_t v230_ov_drift       = 0;     /* count of mismatches between our write and readback */
+static volatile uint32_t v230_ov_mode_seen   = 0;     /* lv_dispsize at last override write */
+
+/* v231 (2026-05-11) — full struct snapshot to find non-dimension fields.
+ *
+ * Per architectural wall test: C0F11394 H/V SIZE has freeze in BOTH directions.
+ * Struct @ 0x01E81C84 has more fields than just +0x4 (H) and +0x10 (V) —
+ * helper fn_04B94 reads +0x0, +0x8, +0x14 too. Some of those may be scaler
+ * ratios that DON'T trigger DMA mismatch when changed.
+ *
+ * This dumper snapshots 16 words (64 B) of struct on EVERY field change.
+ * Ring of 16 snapshots. From data, derive which fields are H/V dims (mode-
+ * tracking obvious values) vs which are ratios (constants or different
+ * scaling pattern). */
+#define V231_NWORDS    16
+#define V231_RING_SIZE 16
+static volatile uint32_t v231_last_snap[V231_NWORDS];
+static volatile uint32_t v231_chg_count  = 0;
+static volatile uint32_t v231_ring_seq  [V231_RING_SIZE];
+static volatile uint32_t v231_ring_mode [V231_RING_SIZE];
+static volatile uint32_t v231_ring_snap [V231_RING_SIZE][V231_NWORDS];
+static volatile uint32_t v231_ring_idx   = 0;
+static volatile uint32_t v231_ring_wrap  = 0;
+
+/* v234 (2026-05-12) — c0f1a00c source patcher.
+ *
+ * Per project_eeko_1a00c_source_verified_2026_05_12: disasm of EEKO
+ * lr=0x01E1535B (writer of c0f1a00c, fn_0F8B2) shows formula
+ *   c0f1a00c = ((V-1) << 16) | (H-1)
+ * with H,V sourced from r8=0x01E81A80 struct:
+ *   H = MEM(0x01E81BDC)
+ *   V = MEM(0x01E81BE4)
+ * (For mode 5 the ROM-table scaling entries are all 1 → unscaled.)
+ * Branch condition: MEM(0x01E81A84). Non-zero = path-2 (always r4=r5=r6=r7=1
+ * hardcoded). Zero = path-1 (uses mode-table entries — also all 1 for m=5).
+ *
+ * Layers (mirror v230 design):
+ *  (1) Passive samplers — always-on; capture changes of all four RAM
+ *      addresses (0x01E81BDC, 0x01E81BE4, 0x01E81A80, 0x01E81A84) per vsync.
+ *  (2) Active patch (v234_mode = 1) — when v230 override is active AND a
+ *      coherent m=5 state is detected (lv_dispsize==5 && cur_h_lo==0x480
+ *      && cur_v_lo==0x300), write target H to MEM(0x01E81BDC) so the
+ *      1A00C writer chain produces the same stretched geometry. V stays
+ *      unchanged (the H slider does not change vertical).
+ *
+ * Goal: eliminate the 11394↔1A00C divergence that caused v232/v233 freezes. */
+extern volatile int      __attribute__((weak)) v234_mode;          /* 0=passive, 1=RAM patch, 2=RAM+MMIO */
+static volatile uint32_t v234_h_last_val   = 0xFFFFFFFF;   /* MEM(0x01E81BDC) */
+static volatile uint32_t v234_v_last_val   = 0xFFFFFFFF;   /* MEM(0x01E81BE4) */
+static volatile uint32_t v234_a80_last_val = 0xFFFFFFFF;   /* MEM(0x01E81A80) */
+static volatile uint32_t v234_a84_last_val = 0xFFFFFFFF;   /* MEM(0x01E81A84) */
+static volatile uint32_t v234_h_chg_count   = 0;
+static volatile uint32_t v234_v_chg_count   = 0;
+static volatile uint32_t v234_a80_chg_count = 0;
+static volatile uint32_t v234_a84_chg_count = 0;
+/* per-mode last-seen snapshots for cross-check */
+static volatile uint32_t v234_m1_h  = 0, v234_m1_v  = 0;
+static volatile uint32_t v234_m5_h  = 0, v234_m5_v  = 0;
+static volatile uint32_t v234_m10_h = 0, v234_m10_v = 0;
+/* patch counters */
+static volatile uint32_t v234_writes        = 0;
+static volatile uint32_t v234_h_native      = 0;   /* MEM(0x01E81BDC) just before patch */
+static volatile uint32_t v234_h_target      = 0;   /* value we wrote */
+static volatile uint32_t v234_h_last_seen   = 0;   /* readback */
+static volatile uint32_t v234_drift         = 0;
+/* v234 mode=2 direct MMIO write counters */
+static volatile uint32_t v234_mmio_writes   = 0;   /* total direct c0f1a00c writes */
+static volatile uint32_t v234_mmio_native   = 0;   /* c0f1a00c before write */
+static volatile uint32_t v234_mmio_target   = 0;   /* value composed and written */
+static volatile uint32_t v234_mmio_last     = 0;   /* readback */
+static volatile uint32_t v234_mmio_drift    = 0;
+
+/* === v251 (2026-05-22) — EEKO g_config @ 0x01E81A80 passive sampler.
+ *
+ * Per [[project-eeko-yuv-pipeline-writers-2026-05-21]] (capstone disasm):
+ *   g_config @ 0x01E81A80 = EEKO geometry config block. fn_153e6 (called via
+ *   fn_1a6ea→fn_1b938→{15178|153E6} chain) fills it from caller-struct, then
+ *   fn_12d2c iterates count channels writing C0F39/3A pipeline regs via
+ *   reg_lut indexed thunk (fn_1153c).
+ *
+ * Block layout (reversed):
+ *   +0x28           count    (loop bound for fn_12d2c iterations)
+ *   +0x38 + i*0x34  group A value (channel i)  → C0F3ABD8/F10/ACA8/E40/EA8...
+ *   +0x3c + i*0x34  group B value (channel i)  → C0F3AC0C/F44/ACDC/E74/EDC...
+ *   +0x15C          C0F1A00C H source           (v234 already patches)
+ *   +0x208          C0F11394 SIZE source        (v230 already patches)
+ *
+ * v251 Fáze A goal: capture per-dispsize native (X1/X5/X10) of count +
+ * group A/B per channel → derive empirical override for v251 PATCH (next
+ * build). Same idea jako v230 probe before override.
+ *
+ * Read-only. Passive. Auto-armed. Gates: lv && crop_preset_index == 1 (1x3). */
+#define V251_GCFG_BASE     0x01E81A80
+#define V251_GCFG_COUNT    0x28
+#define V251_GCFG_GA_OFS   0x38
+#define V251_GCFG_GB_OFS   0x3C
+#define V251_GCFG_STRIDE   0x34
+#define V251_MAX_CH        12        /* safety clamp on count read from RAM */
+#define V251_NUM_SLOTS     3         /* slot 0=X1, 1=X5, 2=X10 */
+
+/* v251 build 5 (2026-05-22) — extension: EEKO state struct dumps.
+ * Per [[project-eeko-swap-pair-full-chain-2026-05-22]]:
+ *   fn_188b8 swap orchestrator literal r4 = MEM(0x01e18a6c) = 0x01E8053C
+ *   = SAME jako v249 multi-region state2.
+ * Dyn skip gate @ +0x90, mi1 @ +0x10, mi2 @ +0x14.
+ * Also dump v249 g_state2 @ 0x01E80390 (per session save 2026-05-21).
+ * Goal: resolve kontradikce (build 3 swap pair sample X1=0/1 vs cbnz-skip-logic). */
+#define V251_STATE_BASE    0x01E8053C    /* fn_188b8 state struct */
+#define V251_STATE2_BASE   0x01E80390    /* v249 g_state (alt) */
+#define V251_STATE_DWORDS  0x28          /* 0..+0xA0 inclusive = 41 dwords; round to 40 */
+
+static volatile uint32_t v251_seen[V251_NUM_SLOTS];     /* nonzero = captured */
+static volatile uint32_t v251_count[V251_NUM_SLOTS];    /* clamped count per slot */
+static volatile uint32_t v251_groupA[V251_NUM_SLOTS][V251_MAX_CH];
+static volatile uint32_t v251_groupB[V251_NUM_SLOTS][V251_MAX_CH];
+static volatile uint32_t v251_state[V251_NUM_SLOTS][V251_STATE_DWORDS];   /* full dump 0x01E8053C+0..+0xA0 */
+static volatile uint32_t v251_state2[V251_NUM_SLOTS][V251_STATE_DWORDS];  /* full dump 0x01E80390+0..+0xA0 */
+/* 2026-05-24: FULL g_config header [0x00..0x68] per dispsize. Per
+ * [[project-eeko-full-chain-payload-2026-05-24]]: fn_153e6 copies IPC payload
+ * msg+0x00..+0x68 here; X1<->X5 differentiator lives in this header (v251 only
+ * sampled +0x38 group A/B = X1==X5). Diff of this = the desqueeze payload. */
+#define V251_GCFG_HDR_DW   124   /* 0x1F0/4 = FULL descriptor (2026-06-01: was 26=0x68). EEKO COMPUTES every
+                                  * stage V from this one descriptor; need +0x15c(dw0x57) scaler-V src,
+                                  * +0x1bc/+0x1c0(dw0x6f/0x70) SIZE-V src, +0x40/+0x44 H/V, +0x174 margin.
+                                  * Per project_eeko_stage_v_dataflow_2026_06_01. */
+static volatile uint32_t v251_gcfg_full[V251_NUM_SLOTS][V251_GCFG_HDR_DW];
+/* 2026-06-01: Preview_Control @0x01E81C70 = EEKO COMPUTED OUTPUTS (per-stage V/H) +
+ * static ratio table @0x01E4C284 (per-mode scaler ratios). With full g_config this maps
+ * the input->output V flow in ONE camera cycle (confirms single-seed + native value). */
+#define V251_PCTRL_BASE    0x01E81C70
+#define V251_PCTRL_DW      16        /* +0x00..+0x40: SIZE-V@+0x24, scaler-V@+0x30, H@+0x18/+0x38 */
+#define V251_RATIO_BASE    0x01E4C284
+#define V251_RATIO_DW      20        /* first dwords of ~4 records (stride 0x38; n0/n4 ratio @+0x00/+0x04) */
+static volatile uint32_t v251_pctrl[V251_NUM_SLOTS][V251_PCTRL_DW];
+static volatile uint32_t v251_ratio[V251_NUM_SLOTS][V251_RATIO_DW];
+static volatile uint32_t v251_count_raw_last = 0;       /* last raw MEM read (pre-clamp) */
+static volatile uint32_t v251_ticks      = 0;           /* idle task iterations */
+static volatile uint32_t v251_captures   = 0;           /* total snapshots taken */
+static volatile int      v251_last_ds    = -1;          /* last dispsize sampled */
+
+static void v251_idle_task(void *unused)
+{
+    extern int lv;
+
+    while (1) {
+        msleep(200);  /* 5 Hz — passive, no need for 10Hz */
+        v251_ticks++;
+        if (!lv) continue;
+        if (WEAK_READ(crop_preset_index) != 1) continue;
+
+        int ds = lv_dispsize;
+        int slot;
+        if      (ds == 1)  slot = 0;
+        else if (ds == 5)  slot = 1;
+        else if (ds == 10) slot = 2;
+        else continue;
+
+        v251_last_ds = ds;
+
+        /* (1) g_config @ 0x01E81A80 — fn_12d2c batch writer source */
+        uint32_t cnt_raw = MEM(V251_GCFG_BASE + V251_GCFG_COUNT);
+        v251_count_raw_last = cnt_raw;
+        uint32_t cnt = cnt_raw;
+        if (cnt > V251_MAX_CH) cnt = V251_MAX_CH;  /* clamp untrusted RAM */
+
+        for (uint32_t i = 0; i < cnt; i++) {
+            v251_groupA[slot][i] = MEM(V251_GCFG_BASE + V251_GCFG_GA_OFS + i * V251_GCFG_STRIDE);
+            v251_groupB[slot][i] = MEM(V251_GCFG_BASE + V251_GCFG_GB_OFS + i * V251_GCFG_STRIDE);
+        }
+        v251_count[slot] = cnt;
+
+        /* (1b) FULL g_config descriptor [0x00..0x1F0] — the IPC payload the EEKO computes all stages from */
+        for (uint32_t i = 0; i < V251_GCFG_HDR_DW; i++)
+            v251_gcfg_full[slot][i] = MEM(V251_GCFG_BASE + i * 4);
+
+        /* (1c) Preview_Control computed OUTPUTS + ratio table (2026-06-01 input->output V map) */
+        for (uint32_t i = 0; i < V251_PCTRL_DW; i++)
+            v251_pctrl[slot][i] = MEM(V251_PCTRL_BASE + i * 4);
+        for (uint32_t i = 0; i < V251_RATIO_DW; i++)
+            v251_ratio[slot][i] = MEM(V251_RATIO_BASE + i * 4);
+
+        /* (2) state struct @ 0x01E8053C — fn_188b8 swap orchestrator state.
+         *     Per v249 baseline: mi1@+0x10, mi2@+0x14, dyn@+0x90.
+         *     Build 3 swap pair X1=0/1 vs X5/X10=1/0 needs cross-check vs dyn. */
+        for (uint32_t i = 0; i < V251_STATE_DWORDS; i++) {
+            v251_state[slot][i]  = MEM(V251_STATE_BASE  + i * 4);
+            v251_state2[slot][i] = MEM(V251_STATE2_BASE + i * 4);
+        }
+
+        v251_seen[slot]  = 1;
+        v251_captures++;
+    }
+}
+
+/* === v235 (2026-05-12) — Multi-mode LV geometry + MMIO sampler (PASSIVE).
+ * Captures per-LV-mode (x1, x5, x10) snapshots of:
+ *   - 23-word geometry @ MEM(0x00056910) (= uRam00344e08 dest, FUN_00508dfc input)
+ *   - 8-word secondary head @ MEM(0x000567C8) (= iRam00344da4 dest)
+ *   - 12× C0F42xxx MMIO (FUN_00508dfc output set)
+ *   - 16× C0F38xxx MMIO (FUN_0068df68 output set)
+ * Reference: project_42xxx_lv_path_caller_chain_2026_05_12,
+ *            project_38xxx_lv_field_mapping_2026_05_12.
+ * Gate on v235_enable (CONFIG_INT, default 0). When 0, sampler is no-op and
+ * emit lines show empty/zero. When 1, captures on first observation of each
+ * mode, refreshes on mode change. No writes. */
+extern volatile int __attribute__((weak)) v235_enable;
+#define V235_NUM_MODES 3
+#define V235_GEO_W     23
+#define V235_SEC_W     8
+#define V235_42_N      39    /* expanded 2026-05-14 — 4 ICU writers full coverage */
+#define V235_38_N      24    /* 16 known + 8 untraced (Phase 4a ext 2026-05-16) */
+#define V235_EEKO_N    3     /* EEKO preview pipeline regs */
+static volatile uint32_t v235_seen[V235_NUM_MODES];
+static volatile uint32_t v235_geo[V235_NUM_MODES][V235_GEO_W];
+static volatile uint32_t v235_sec[V235_NUM_MODES][V235_SEC_W];
+static volatile uint32_t v235_42 [V235_NUM_MODES][V235_42_N];
+static volatile uint32_t v235_38 [V235_NUM_MODES][V235_38_N];
+static volatile uint32_t v235_eeko[V235_NUM_MODES][V235_EEKO_N];
+static volatile int      v235_ts_ms[V235_NUM_MODES];    /* ms since arm at capture */
+static volatile int      v235_last_mode = -1;
+
+/* === BILAL-TIMING RECON (2026-06-02) — scan-period / V-blank / V_total ========
+ * Bilal-EOSM workflow (wvesvdr9j) result: his ENGIO_WRITE hook (= 5D3 FUN_00290F98
+ * @0xFF290F98, byte-identical) forces TimerA/TimerB scan-timing AND scaler in ONE
+ * batch; the project only ever ported his SCALER half (v218/241/256/257), NEVER the
+ * TIMING half (= the "full package" gap the user flagged). EEKO recomputes preview
+ * GEOMETRY from g_config but does NOT re-derive sensor scan-PERIOD → this family is
+ * upstream-of-EEKO + the documented tear-wall root (extra desqueezed lines need
+ * V-period to scan out). Registers verbatim from Bilal crop_rec.c reg_override_fps
+ * (L1439-1494, TimerA/TimerB) + reg_override_HEAD34 (L1410-1426, HEAD3/4 YRES).
+ * shamem_read = engio shadow = last value FUN_00290F98 batch wrote. PURE RECON. */
+static const uint32_t tmg_addrs[] = {
+    0xC0F06008, 0xC0F0600C, 0xC0F06010,   /* TimerA packed/line scan-period */
+    0xC0F06014,                            /* TimerB — vertical/frame period (V_total key) */
+    0xC0F06824, 0xC0F06828, 0xC0F0682C, 0xC0F06830,  /* TimerA cluster */
+    0xC0F06804,                            /* RAW geometry (RAW_V<<16)|RAW_H */
+    0xC0F0713C, 0xC0F07150,                /* HEAD3/4 (RAW vertical resolution, YRES) */
+};
+#define TMG_N (sizeof(tmg_addrs)/sizeof(tmg_addrs[0]))
+static volatile uint32_t v_tmg[3][TMG_N] = {{0}};
+static volatile uint32_t v_tmg_seen[3]   = {0,0,0};
+
+/* YTV state sampler (BUILD 12) — EekoYuvToVram state @*(0xFF693948) is ZEROED between
+ * conversions; sample every vsync + keep last NON-ZERO = the completion target/count
+ * during an active conversion. tgt54=rows EEKO waits for, cnt74=segment count. */
+static volatile uint32_t ytv_tgt54 = 0, ytv_cnt74 = 0, ytv_accum = 0, ytv_tbl = 0, ytv_ed48 = 0;
+static volatile uint32_t ytv_seen = 0, ytv_last_ptr = 0;
+static volatile uint8_t  v235_armed     = 0;       /* 0=idle, 1=arming window active */
+static volatile int      v235_arm_t0    = 0;       /* arm start in ms */
+#define V235_ARM_MS 15000                          /* 15s capture window */
+/* v235_42_addrs — full 39-reg coverage of ICU 42xxx writers in LV pipeline:
+ *   FUN_00508dfc (12, hooked by v236): 42010, 14, 18, 40, 44, 48, 4C, 50, 60, 64, 194, 198
+ *   FUN_00507c24 (7):                  42070, F0, 124, 204, 240, 260, 2A0
+ *   FUN_00509088 (10):                 42108, 114, 128, 12C, 144, 148, 14C, 150, 158, 164
+ *   FUN_005089cc (10):                 42020, 24, 28, 2C, 30, 34, 730, 734, 738, 73C
+ * Per [[project-42xxx-full-writers-map-2026-05-14]]. Sorted ascending. */
+static const uint32_t v235_42_addrs[V235_42_N] = {
+    0xC0F42010, 0xC0F42014, 0xC0F42018, 0xC0F42020,
+    0xC0F42024, 0xC0F42028, 0xC0F4202C, 0xC0F42030,
+    0xC0F42034, 0xC0F42040, 0xC0F42044, 0xC0F42048,
+    0xC0F4204C, 0xC0F42050, 0xC0F42060, 0xC0F42064,
+    0xC0F42070, 0xC0F420F0, 0xC0F42108, 0xC0F42114,
+    0xC0F42124, 0xC0F42128, 0xC0F4212C, 0xC0F42144,
+    0xC0F42148, 0xC0F4214C, 0xC0F42150, 0xC0F42158,
+    0xC0F42164, 0xC0F42194, 0xC0F42198, 0xC0F42204,
+    0xC0F42240, 0xC0F42260, 0xC0F422A0, 0xC0F42730,
+    0xC0F42734, 0xC0F42738, 0xC0F4273C,
+};
+static const uint32_t v235_38_addrs[V235_38_N] = {
+    0xC0F38064, 0xC0F38068, 0xC0F3806C, 0xC0F38070,
+    0xC0F38074, 0xC0F38078, 0xC0F3807C, 0xC0F38080,
+    0xC0F38084, 0xC0F38088, 0xC0F3808C, 0xC0F38090,
+    0xC0F38094, 0xC0F380A0, 0xC0F380A4, 0xC0F38864,
+    /* Phase 4a ext 2026-05-16 — FUN_0068deb0 post-hook + FUN_0068df68 packed flags */
+    0xC0F38020, 0xC0F38024, 0xC0F38028, 0xC0F3802C,
+    0xC0F383D0, 0xC0F383D4, 0xC0F383D8, 0xC0F383DC,
+};
+/* EEKO preview pipeline regs — non-ICU writer path (writes via EEKO core).
+ * shamem_read reflects last seen value since shadow shared across cores. */
+static const uint32_t v235_eeko_addrs[V235_EEKO_N] = {
+    0xC0F11354, 0xC0F11394, 0xC0F1A00C,
+};
+
+/* === v236 (2026-05-12) — FUN_00508dfc input hook (42xxx geometry override).
+ *
+ * patch_hook_function na 0xFF508DFC entry. Když Canon volá FUN_00508dfc se
+ * staged geometry pointer (uRam00344e08 = 0x00056910), náš hook modifikuje
+ * ptr[8] (padded_H) a ptr[15] (padded_H repeat). Canon pak píše 12× C0F42xxx
+ * koherentně s naším padded_H_stretched.
+ *
+ * Modes:
+ *   0 = OFF — hook fires but does nothing
+ *   1 = LOG — hook reads ptr[8], logs, no write
+ *   2 = PATCH — hook writes stretched padded_H, no V change
+ *
+ * Stretch factor: bilal_h_stretch slider (sdílený s v230 / v218 / v219).
+ * 100 = no-op even when mode=2. 130 = +30% desqueeze H. 150 = 1.5× anam.
+ *
+ * Pre-flight method check: project_42xxx_lv_path_caller_chain_2026_05_12,
+ * project_42xxx_writer_full_2026_05_12. */
+extern volatile int __attribute__((weak)) v236_mode;
+static volatile int      v236_hook_hits     = 0;
+static volatile int      v236_install_ret   = -1;
+static volatile uint32_t v236_last_ptr      = 0;
+static volatile uint32_t v236_last_caller   = 0;
+static volatile int      v236_patches       = 0;   /* mode=2 write count */
+static volatile int      v236_skips_pct100  = 0;   /* mode=2 but bilal=100 → no-op */
+/* Per-LV-mode storage (0=x1, 1=x5, 2=x10) — avoid race condition kde
+ * dump emise zachytí jen LAST mode entered. Each slot = native + target. */
+static volatile uint32_t v236_native_8[3];         /* native padded_H per slot */
+static volatile uint32_t v236_native_9[3];         /* native padded_V per slot */
+static volatile uint32_t v236_target_8[3];         /* target padded_H (mode=2 only) */
+static volatile uint32_t v236_hits_slot[3];        /* per-slot hit count */
+
+/* === v237 (2026-05-12) — FUN_0068df68 input hook (38xxx geometry override).
+ *
+ * Hook 0xFF68DF68 entry. R0 = auStack_100 (63-word stack buffer built by
+ * FUN_0050a688). Modify H-related slots → all 16 C0F38xxx writes use
+ * stretched H coherently. Fires BEFORE v236 (FUN_0068df68 called před
+ * FUN_00508dfc v FUN_00344BD0). Stretches by bilal_h_stretch slider — same
+ * source jako v236, so 38xxx + 42xxx end up coherent.
+ *
+ * H-slot list from [[project-38xxx-lv-field-mapping-2026-05-12]]:
+ * {0x25, 0x2A, 0x2B, 0x2C, 0x2F, 0x30, 0x3B, 0x3C, 0x3D, 0x3E}.
+ *
+ * native_H_pad read from MEM(0x00056910)[8] (42xxx buffer, freshly memcpy'd
+ * by FUN_00344BD0 just before FUN_0068df68 fires; untouched by FUN_00508dfc
+ * yet, so it's the native value for current mode).
+ *
+ * Modes: 0=OFF, 1=LOG only, 2=PATCH (apply delta to H slots). */
+extern volatile int __attribute__((weak)) v237_mode;
+static volatile int      v237_hook_hits     = 0;
+static volatile int      v237_install_ret   = -1;
+static volatile uint32_t v237_last_ptr      = 0;
+static volatile uint32_t v237_last_caller   = 0;
+static volatile int      v237_patches       = 0;
+static volatile int      v237_skips         = 0;
+static volatile int      v237_pdm_skips     = 0;    /* PATCH suppressed by PDM zoom!=5 */
+static volatile uint32_t v237_native_H[3];          /* native padded_H per slot */
+static volatile uint32_t v237_target_H[3];          /* target padded_H */
+static volatile uint32_t v237_hits_slot[3];
+static volatile int      v237_fields_patched[3];   /* count of slots actually changed */
+static const int v237_h_slots[] = {
+    0x25, 0x2A, 0x2B, 0x2C, 0x2F, 0x30, 0x3B, 0x3C, 0x3D, 0x3E
+};
+#define V237_H_SLOTS_N (sizeof(v237_h_slots) / sizeof(v237_h_slots[0]))
+
+/* === v238 (2026-05-14) — Bilal-style EARLY hook FUN_00344BD0 entry.
+ *
+ * Substituuje regs[2] (= R2 = param_3 = geometry source ptr) PŘED memcpy do
+ * uRam00344e08. Canon's body pak memcpys z NAŠÍ stretched geometry → všechny
+ * downstream functions (incl. case buffer alloc) vidí stretched padded_H →
+ * coherent override bez DMA overrun.
+ *
+ * Bilal equivalent na EOSM = Shift_x5_LCD ROM patch (timing před buffer alloc).
+ * Na 5D3 ekvivalent = RAM substitute hook (ROM neumíme přepsat).
+ *
+ * Scope: pouze X5 mode (DAT_0049453c = ROM 0xFF960060). X1 RAM-resolved
+ * (iRam00491a2c) — defer next iteration.
+ *
+ * Modes:
+ *   0 = OFF — hook fires but passthrough
+ *   1 = LOG — hook reads regs[2], logs match/no-match
+ *   2 = PATCH — substitute regs[2] = v238_x5_geom RAM struct
+ *
+ * Stretch source: bilal_h_stretch slider (sdílený s v236/v237/v230). */
+#define V238_LVX5_GEOM_ROM 0xFF960060u  /* DAT_0049453c value = LVx5 ROM static */
+#define V238_GEOM_WORDS    23           /* 0x5C bytes / 4 = 23 uint32 */
+extern volatile int __attribute__((weak)) v238_mode;
+static volatile int      v238_hook_hits     = 0;
+static volatile int      v238_install_ret   = -1;
+static volatile uint32_t v238_last_r2       = 0;
+static volatile int      v238_subst_count   = 0;
+static volatile int      v238_passthru_count = 0;
+static volatile int      v238_last_pct      = 0;
+static volatile uint32_t v238_target_H      = 0;
+static volatile uint32_t v238_x5_geom[V238_GEOM_WORDS] __attribute__((aligned(4)));
+static volatile int      v238_geom_inited   = 0;
+
+/* === BUILD 51 (2026-06-09) — PASSIVE SSLT READ-geometry recon @ FUN_00344BD0 ==
+ * RECON-1 follow-up [[project_recon1_sslt_lever_synthesis_2026_06_09]]: develop/SSLT
+ * runs ~1:1 on a ~1318 top-window (SSDEV 1318/1288, te2 1:1) so the 0x41 develop
+ * intermediate is PRE-CROPPED; full FOV (2339/2399) lives only in the capture EDMAC
+ * (CH04/CH19). DECISIVE missing datum = the SSLT geometry SOURCE that FUN_00344BD0
+ * processes: does it configure a FULL-FOV read (>=2339, downscalable 2:1) or already-
+ * cropped (~1318)? FUN_00344bd0(r0=master cfg, r2=geom src). v238 hook re-purposed
+ * PASSIVE: dump r0/r2 + their descriptor words per dispsize. PURE READ, no MMIO write
+ * => cannot freeze; worst case install ret!=0 (no data, no crash). Decode from camera
+ * data: any word ~0x923/0x94a/0x95f (2339/2378/2399) in the source desc => SSLT reads
+ * full FOV => fix at SSLT (downscale). All <=0x526 (1318) => crop is upstream of SSLT. */
+#define V238_RD_W2  23   /* r2 geom-source words (= V238_GEOM_WORDS, 0x5c) */
+#define V238_RD_W0  32   /* r0 master-cfg words (0x11c/4=71; first 32 cover geom) */
+static volatile uint32_t v238_rd_r0[3]             = {0,0,0};
+static volatile uint32_t v238_rd_r2[3]             = {0,0,0};
+static volatile uint32_t v238_rd_d2[3][V238_RD_W2] = {{0}};
+static volatile uint32_t v238_rd_d0[3][V238_RD_W0] = {{0}};
+static volatile uint8_t  v238_rd_ds[3]             = {0,0,0};
+static volatile uint32_t v238_rd_hits             = 0;
+static int b3_slot_for(int ds);  /* fwd decl — definition in the B3 block below */
+
+/* === v239 (2026-05-16) — Bilal-style SOURCE hook FUN_0050a688 entry.
+ *
+ * Modifies auStack_240 (= param_1, 160 B, 40 words) BEFORE FUN_0050a688 reads
+ * H fields. Stretches param_1[9], [10], [0x13] proportionally. Downstream:
+ *
+ *  - param_1[9]/[10] → auStack_100 slots [0x25,0x2A,0x2B,0x2C,0x3D,0x3E]
+ *                      = C0F38070,38078,3807C,380A4 — luma H stride
+ *  - param_1[0x13]   → auStack_100 slots [0xA] (=C0F383D4 low)
+ *                      + [0xE] together with [10] (=C0F383DC low)
+ *                      = chroma plane stride (Ghidra: param_2[0x13] =
+ *                        param_1[10] + DAT_0050add4[mode*4+0x84/4] in
+ *                        FUN_0050aafc → encodes UV stride raw).
+ *
+ * Per [[project-fun-0068df68-full-writer-set-2026-05-16]] Stage 5G empirical:
+ * C0F383D4/383DC stale post-v237+v238 → green stripes. v239 patches source
+ * so ALL H slots vč. chroma jsou coherent (replaces v237 patches).
+ *
+ * PDM zoom == 5 gate (Bilal Shift_x5 equivalent timing).
+ *
+ * Hook 0xFF50A688 entry, prologue 0xe92d4ff8 (STMFD SP!,{R3-R11,LR}, ARM). */
+extern volatile int __attribute__((weak)) v239_mode;
+/* v240 — consolidated Bilal-style hybrid (2026-05-17). Master flag driving
+ * BOTH v239 source-stretch (FUN_0050a688) AND v237 force-zero of slots
+ * [0x3B][0x3C] @ FUN_0068df68 (Stage 6B noise source). Single user toggle. */
+extern volatile int __attribute__((weak)) v240_mode;
+extern volatile int __attribute__((weak)) v241_mode;
+extern volatile int __attribute__((weak)) v241_writes;
+extern volatile int __attribute__((weak)) v241_skips;
+extern volatile int __attribute__((weak)) v241_last_h;
+extern volatile int __attribute__((weak)) v241_last_v;
+static volatile int      v240_v237_zeroes   = 0;  /* count of force-zero patches via v237 path */
+static volatile int      v240_v239_stretch  = 0;  /* count of source-stretch patches via v239 path */
+static volatile int      v240_pdm_skips     = 0;
+static volatile uint32_t v240_last_3b_native = 0;
+static volatile uint32_t v240_last_3c_native = 0;
+static volatile uint32_t v240_last_0e_pre   = 0;  /* p[0xE] post-FUN_0050a688, pre-restore */
+static volatile uint32_t v240_last_0f_pre   = 0;
+static volatile int      v240_chroma_restores = 0;
+/* X5 native chroma stride values for C0F383DC = p[0xE] | p[0xF]<<16.
+ * Source: project_fun_0068df68_full_writer_set_2026_05_16 + SESSION_SAVE_2026_05_16
+ * empirical Stage 5F native baseline table (X5 native = 0x0520 038C, X10 identical). */
+#define V240_X5_NATIVE_0E  0x038Cu
+#define V240_X5_NATIVE_0F  0x0520u
+static volatile int      v239_hook_hits     = 0;
+static volatile int      v239_install_ret   = -1;
+static volatile uint32_t v239_last_p1       = 0;
+static volatile uint32_t v239_last_caller   = 0;
+static volatile int      v239_patches       = 0;
+static volatile int      v239_skips         = 0;
+static volatile int      v239_pdm_skips     = 0;
+static volatile uint32_t v239_native[2][3];   /* [slot 0=X1, 1=X5][9,10,0x13] */
+static volatile uint32_t v239_target[2][3];
+static volatile uint32_t v239_hits_slot[2];
+
+/* === v243 (2026-05-17) — LVGMT VRAM path sampler (PASSIVE, always-on). ===
+ *
+ * Hook FUN_0016F844 = gmtUpdateAvailableArea @ 0xFF16F844 (ARM).
+ * Prologue e92d4010 (STMFD SP!,{R4,LR}).
+ *
+ * Per [[project-lvgmt-vrampath-2026-05-17]] this fn submits LV_VRAMPATH_PARAM_T
+ * (0x7C bytes @ param_1+0x61C) to downstream VRAM compositor. KEY field =
+ * VisibleParam 6×u32 @ +0x64c controlling LCD visible area dimensions.
+ *
+ * Captures per-LV-mode slot (lv_dispsize): X1=0, X5=1, X10=2. Overwritten
+ * every call — last value per mode shown in dump output.
+ *
+ * NO CONFIG gate — always captures when hook installed. Per user "kazde
+ * uprdnuti" (see every event). Hits counter tracks total fires regardless. */
+#define V243_NUM_SLOTS  3
+static volatile int      v243_install_ret = -1;
+static volatile int      v243_hook_hits   = 0;
+static volatile uint32_t v243_last_p1     = 0;
+static volatile uint32_t v243_last_caller = 0;
+static volatile int      v243_last_slot   = -1;
+static volatile uint32_t v243_seen   [V243_NUM_SLOTS];
+static volatile uint32_t v243_state  [V243_NUM_SLOTS];          /* +0x4fc state machine */
+static volatile uint32_t v243_flags  [V243_NUM_SLOTS][4];       /* +0x110, +0xad4, +0xb84, +0xe0 */
+static volatile uint32_t v243_avail  [V243_NUM_SLOTS][6];       /* +0x634..+0x648 AvailableParam */
+static volatile uint32_t v243_visible[V243_NUM_SLOTS][6];       /* +0x64c..+0x660 VisibleParam ★ */
+static volatile uint32_t v243_outfl  [V243_NUM_SLOTS][3];       /* +0x66c, +0x670, +0x674 */
+static volatile uint32_t v243_caller [V243_NUM_SLOTS];
+static volatile int32_t  v243_ts_ms  [V243_NUM_SLOTS];
+/* Path B extension (2026-05-17): full 0x7C packet @ +0x61c (31 u32) + live
+ * ICU snap per call. Goal: locate hidden source-V awareness field
+ * (1278 native vs 2340 1x3 stretched) for primary scaling lever. */
+#define V243_PACKET_W  31    /* 0x7C / 4 = 31 u32 covering +0x61c..+0x697 */
+static volatile uint32_t v243_packet [V243_NUM_SLOTS][V243_PACKET_W];
+static volatile uint32_t v243_icu_38070[V243_NUM_SLOTS];        /* live C0F38070 at hook */
+static volatile uint32_t v243_icu_42014[V243_NUM_SLOTS];        /* live C0F42014 */
+static volatile uint32_t v243_marv_30 [V243_NUM_SLOTS];          /* live C0F08030 */
+
+/* === v244 (2026-05-17 PM7) — LVGMT active override extension of v243 hook.
+ *
+ * Re-uses v243 install on FUN_0016F844 entry (single hook fn, no double-patch).
+ * After passive sample, modifies param_1+0x628 (P0[3] CROP_H) and
+ * param_1+0x630 (P0[5] TARGET_H) BEFORE Canon submits LV_VRAMPATH_PARAM_T
+ * via thunk_FUN_001237cc.
+ *
+ * P0[3]/P0[5] are at +0x628/+0x630 which is OUTSIDE the func_0x0101c364
+ * copy ranges (+0x634/+0x64c get overwritten by local→struct copies, but
+ * +0x628/+0x630 are not touched). Override at entry → propagates to submit.
+ *
+ * Empirical native P0 (pt0002_007_R 2026-05-17 14:09, 1x3 binning ON):
+ *   X1: P0[3]=1536 CROP_H, P0[5]=768 TARGET_H (ratio 2:1)
+ *   X5: P0[3]=1728, P0[5]=384
+ *   X10: P0[3]=1536, P0[5]=768
+ *
+ * Mismatch: ICU real V=791 (3× binning) vs P0[3]=1536 = 2× overrun.
+ *
+ * Modes:
+ *   0 = OFF (passive sampler only)
+ *   1 = LOG (count would-fire, no write)
+ *   2 = PATCH_A (match real ICU: P0[3]=791, P0[5]=263, ratio 3:1 = anamorphic)
+ *   3 = PATCH_B (anamorphic full: P0[3]=2340, P0[5]=780, ratio 3:1)
+ *
+ * Gate: crop_preset_index == 1 (1x3) && lv_dispsize == 1 (X1 only).
+ *
+ * Per [[pipeline-master-5d3]] + [[project-lvgmt-vrampath-2026-05-17]].
+ * Risk: invalid P0 may cause downstream freeze. v246 PATCH=0x4FE (MARV)
+ * is independent and should remain active. */
+extern volatile int __attribute__((weak)) v244_mode;
+static volatile int      v244_patches  = 0;
+static volatile int      v244_skips    = 0;
+static volatile uint32_t v244_p3_native = 0;   /* last seen native P0[3] */
+static volatile uint32_t v244_p5_native = 0;   /* last seen native P0[5] */
+static volatile uint32_t v244_p3_written= 0;   /* last value we wrote */
+static volatile uint32_t v244_p5_written= 0;
+
+/* === v246: LVx1_StartPreproPath V-size override hook ===
+ *
+ * Hook ROM 0xFF491988 = CMP r5, #0x4000 inside FUN_00491720 V-clamp block.
+ * Original instruction word: 0xE3550901.
+ *
+ * By this PC, r5 is already loaded (LDR r5, [r4, #0x20] at 0xFF491980 →
+ * r5 = param_1[8] = V size). We override regs[5] before relocated CMP fires,
+ * so V-clamp logic + downstream MMIO writes process our value.
+ *
+ * Effect: C0F08030 (MARV V SIZE MMIO @ end of V-clamp block, EngDrvOut call
+ * at 0xFF4919C4) receives our substituted V → pipeline reads sensor-actual
+ * row count → bottom-garbage eliminated.
+ *
+ * Gate: crop_preset_index == 1 (1x3) && lv_dispsize == 1 (X1 zoom).
+ * Modes: 0=OFF, 1=LOG (sample only), 2=PATCH (override).
+ * Target V (PATCH mode): 0x924 = 2340 (sensor 1x3 binned output rows).
+ *
+ * See [[project-lvx1-hiv-hook-target-2026-05-17]] for full ROM analysis. */
+extern volatile int __attribute__((weak)) v246_mode;
+static volatile int      v246_install_ret = -1;
+static volatile int      v246_hook_hits   = 0;
+static volatile int      v246_writes      = 0;
+static volatile int      v246_skips       = 0;
+static volatile uint32_t v246_native_v    = 0;
+static volatile uint32_t v246_mmio_pre    = 0;   /* C0F08030 at hook entry */
+static volatile uint32_t v246_last_caller = 0;
+
+/* === v247 (2026-05-17) — MARV write tracer (Phase 3 frequency+order). ===
+ *
+ * Hook _EngDrvOut entry @ 0xFF290C80 — Canon single-reg writer chokepoint.
+ * Sig: void _EngDrvOut(uint32_t reg, uint32_t val); r0=reg, r1=val.
+ * Ghidra ROM disasm: first instr is `str r1, [r0, #0]` (shadow write),
+ * word = 0xe5801000. Function inlined (no STMDB prologue) — patch the
+ * single instr (same approach as v246 mid-body CMP hook).
+ *
+ * Filter at hook entry:
+ *   - MARV range C0F08000..C0F08FFF  (display compositor, our target)
+ *   - EEKO 0xC0F11394 (preview SIZE)
+ *   - EEKO 0xC0F1A00C (preview chroma)
+ * Records (ms, reg, val, caller LR, dispsize) into 64-entry ring.
+ *
+ * Goal: empirically map per-frame retrigger sequence on C0F08030 in 1x3 X1
+ * mode. v246 PATCH writes 0x924 (proven to propagate in pt0001_008_C);
+ * subsequent frames see C0F08030=0x11d2/0x11e0/0x1239 — find WHO and WHEN.
+ *
+ * Catches our own v241/v246/v218 writes too (different caller LR), so trace
+ * shows full picture: our writes interleaved with Canon's.
+ *
+ * Passive — zero functional change. Per [[project-marv-writers-2026-05-17]]
+ * + [[bilal-playbook-5d3]] Layer 9. */
+#define V247_RING 256  /* general MARV+EEKO ring (~0.4s at typical write rate) */
+
+typedef struct {
+    int32_t  ms;            /* ms since wtrace_t0 */
+    uint8_t  reg_idx;       /* 0..4 named, 0xff = MARV other */
+    uint8_t  dispsize;
+    uint16_t flags;
+    uint32_t reg;           /* full MMIO addr (helps for unnamed) */
+    uint32_t val;
+    uint32_t caller_pc;
+} v247_entry_t;
+
+static volatile v247_entry_t v247_ring[V247_RING];
+static volatile uint32_t v247_ring_w     = 0;
+static volatile uint32_t v247_total      = 0;     /* all filtered hits */
+static volatile uint32_t v247_marv_count = 0;     /* all MARV writes */
+static volatile uint32_t v247_per_reg[5];          /* named regs counter */
+static volatile uint32_t v247_skipped_self = 0;    /* dropped self-flood */
+static volatile int      v247_install_ret = -1;
+
+/* Named regs we surface in summary (other MARV writes still ring-logged). */
+static const uint32_t v247_named_regs[5] = {
+    0xC0F08030,  /* MARV V SIZE  — main target  */
+    0xC0F08024,  /* MARV mode flag             */
+    0xC0F08038,  /* MARV H offset              */
+    0xC0F11394,  /* EEKO preview SIZE          */
+    0xC0F1A00C,  /* EEKO preview chroma        */
+};
+
+/* Per-reg dedicated rings for the load-bearing MARV trio (V/mode/H offset).
+ * Empirical (pt0001 dumps 2026-05-17): all 3 incremented in lock-step → always
+ * written together by same writer. Dedicated rings ensure last writes are
+ * visible regardless of main-ring overflow from other MARV regs.
+ * Ring depth = ~10s of history at 24Hz frame rate. */
+#define V247_M30_RING 256 /* C0F08030 (V SIZE) — most critical, ~10s @ 24Hz */
+#define V247_M24_RING 128 /* C0F08024 (mode)  ~5s */
+#define V247_M38_RING 128 /* C0F08038 (H ofs) ~5s */
+typedef struct {
+    int32_t  ms;
+    uint8_t  dispsize;
+    uint8_t  preset;
+    uint16_t pad;
+    uint32_t val;
+    uint32_t caller_pc;
+} v247_pr_entry_t;
+static volatile v247_pr_entry_t v247_m30[V247_M30_RING];
+static volatile v247_pr_entry_t v247_m24[V247_M24_RING];
+static volatile v247_pr_entry_t v247_m38[V247_M38_RING];
+static volatile uint32_t v247_m30_w = 0;
+static volatile uint32_t v247_m24_w = 0;
+static volatile uint32_t v247_m38_w = 0;
+
+/* === v250 (2026-05-21) — Full-chokepoint snapshot mapper. ============== */
+/* User idea: don't filter — capture EVERY MMIO write that passes both
+ * chokepoints (ICU _EngDrvOut + EEKO_EngDrvOut), dedupe into per-reg
+ * snapshot with last-value-per-dispsize. Goal: emit a 3-way diff
+ * X1/X5/X10 in single log so we can identify the COMPLETE mode-dependent
+ * reg set. Bilal's 22-reg list was derived this way on EOSM; we've never
+ * done it on 5D3 independently. Phase 3 inventory-completeness check.
+ *
+ * Architecture:
+ *   - ICU map: fed continuously by v247_hook (chokepoint=0xFF290C80)
+ *   - EEKO map: built at dump-time by aggregating v228_evts[] (firmware
+ *     patch chokepoint=0x01E02A00 emits to ring; we drain into snapshot)
+ *
+ * Map: open-addressed hashtable, linear probe N=16. Slot = (reg, val per
+ * dispsize, count per dispsize, seen-bitmask, first_pc). Empty slot iff
+ * reg==0 (no real MMIO reg is at 0x00000000). 1024 slots × 36 B = 36 KB
+ * each = 72 KB total BSS.
+ *
+ * IRQ safety: hook fires in IRQ. Probe-and-claim races on slot insert are
+ * idempotent for the SAME reg (same address → same slot → same data
+ * regardless of which IRQ writes first). flags is a per-byte field; each
+ * dispsize writes a different bit-byte (cnt fields likewise). Worst race:
+ * cnt under-count by 1, val_xN sees last writer. Acceptable for snapshot.
+ *
+ * Output: V_OV_250I_HDR / V_OV_250I rows / V_OV_250I_END (ICU side),
+ *         V_OV_250E_HDR / V_OV_250E rows / V_OV_250E_END (EEKO side).
+ * Workflow: power-cycle, 1x3 X1 + idle + 2× RATE, zoom X5 + idle + 2× RATE,
+ * zoom X10 + idle + 2× RATE. Map accumulates → final dump has full 3-way.
+ *
+ * Per [[bilal-playbook-5d3]] Phase 1 inventory + Phase 2 mode-delta. */
+#define V250_MAP_SIZE   1024     /* slots per chokepoint, must be power of 2 */
+#define V250_PROBE_MAX  16
+#define V250_DS_X1      0x01
+#define V250_DS_X5      0x02
+#define V250_DS_X10     0x04
+#define V250_DS_OTHER   0x08
+
+typedef struct {
+    uint32_t reg;          /* 0 = empty slot                 */
+    uint32_t val_x1;
+    uint32_t val_x5;
+    uint32_t val_x10;
+    uint32_t first_pc;     /* caller PC of first write       */
+    uint32_t cnt_x1;
+    uint32_t cnt_x5;
+    uint32_t cnt_x10;
+    uint8_t  flags;        /* bit0..3 dispsize-seen bitmask  */
+    uint8_t  pad[3];
+} v250_slot_t;
+
+static volatile v250_slot_t v250_icu_map[V250_MAP_SIZE];
+static volatile v250_slot_t v250_eeko_map[V250_MAP_SIZE];
+static volatile uint32_t v250_icu_unique  = 0;
+static volatile uint32_t v250_eeko_unique = 0;
+static volatile uint32_t v250_icu_drops   = 0;   /* probe-exhaust */
+static volatile uint32_t v250_eeko_drops  = 0;
+static volatile uint32_t v250_icu_total   = 0;
+static volatile uint32_t v250_eeko_total  = 0;
+
+static inline uint32_t v250_hash(uint32_t reg) {
+    uint32_t x = reg >> 2;       /* MMIO regs are 4-aligned */
+    x ^= x >> 10;
+    x ^= x >> 5;
+    return x & (V250_MAP_SIZE - 1);
+}
+
+static void v250_record(volatile v250_slot_t* map,
+                        volatile uint32_t* unique_ctr,
+                        volatile uint32_t* drops_ctr,
+                        volatile uint32_t* total_ctr,
+                        uint32_t reg, uint32_t val, uint32_t pc, int ds)
+{
+    if (reg == 0) return;        /* collides with empty marker */
+    (*total_ctr)++;
+
+    uint32_t h = v250_hash(reg);
+    for (int probe = 0; probe < V250_PROBE_MAX; probe++) {
+        uint32_t idx = (h + probe) & (V250_MAP_SIZE - 1);
+        volatile v250_slot_t* slot = &map[idx];
+        uint32_t cur_reg = slot->reg;
+
+        if (cur_reg == reg) {
+            /* found, fall through to update */
+        } else if (cur_reg == 0) {
+            /* claim (race: 2 IRQs may both claim same reg → idempotent) */
+            slot->reg = reg;
+            slot->first_pc = pc;
+            (*unique_ctr)++;
+        } else {
+            continue;            /* probe next */
+        }
+
+        if (ds == 1) {
+            slot->val_x1 = val;
+            slot->cnt_x1++;
+            slot->flags = (uint8_t)(slot->flags | V250_DS_X1);
+        } else if (ds == 5) {
+            slot->val_x5 = val;
+            slot->cnt_x5++;
+            slot->flags = (uint8_t)(slot->flags | V250_DS_X5);
+        } else if (ds == 10) {
+            slot->val_x10 = val;
+            slot->cnt_x10++;
+            slot->flags = (uint8_t)(slot->flags | V250_DS_X10);
+        } else {
+            slot->flags = (uint8_t)(slot->flags | V250_DS_OTHER);
+        }
+        return;
+    }
+    (*drops_ctr)++;
+}
+
+static void v250_record_icu(uint32_t reg, uint32_t val, uint32_t pc, int ds) {
+    v250_record(v250_icu_map, &v250_icu_unique, &v250_icu_drops,
+                &v250_icu_total, reg, val, pc, ds);
+}
+
+static void v250_record_eeko(uint32_t reg, uint32_t val, uint32_t pc, int ds) {
+    v250_record(v250_eeko_map, &v250_eeko_unique, &v250_eeko_drops,
+                &v250_eeko_total, reg, val, pc, ds);
+}
+
+/* Re-compute v238_x5_geom from ROM source + current slider. Called from hook
+ * (lazy init / re-init on slider change). */
+static void v238_recompute_geom(int pct)
+{
+    /* Snapshot ROM → RAM, modify [8] and [15] = padded_H */
+    for (int i = 0; i < V238_GEOM_WORDS; i++) {
+        v238_x5_geom[i] = MEM(V238_LVX5_GEOM_ROM + i * 4);
+    }
+    uint32_t native_H = v238_x5_geom[8];   /* should be 0x4AC for X5 native */
+    uint32_t new_H = (native_H * (uint32_t)pct) / 100u;
+    if (new_H < 0x100 || new_H > 0x1000) {
+        /* Out-of-range guard — keep native */
+        return;
+    }
+    v238_x5_geom[8]  = new_H;       /* padded_H */
+    v238_x5_geom[15] = new_H;       /* padded_H repeat */
+    v238_target_H    = new_H;
+    v238_last_pct    = pct;
+    v238_geom_inited = 1;
+}
+
 static uint32_t            wtrace_hw [WTRACE_NREGS];
 static uint32_t            wtrace_sha[WTRACE_NREGS];
 static int32_t             wtrace_t0  = 0;        /* ms timestamp at init    */
@@ -304,6 +1488,13 @@ static const struct { uint32_t base; int count; } sen_blocks[] = {
     {0xC0F38400,  80},  /* CH0 layer 3 follow-up: 38400..3853C (Codex: 0xFF690080) */
     {0xC0F37AE0,  16},  /* StartPreproPath 37A/B: 37AE4, 37AF0, 37AFC, 37B08 (Codex) */
     {0xC0F08D70,   8},  /* StartPreproPath 08Dxx: 08D70..08D8C (Codex) */
+    /* 2026-05-17 PM8b: passive shadow snapshot of FUN_0057897C output range.
+     * WBITG bank (likely WB-only per 2026-05-03 v143-v147 dead-end), but full
+     * 47-reg mapping is now reversed (per [[project-fun-0057897c-full-mmio-map-2026-05-17]])
+     * → captured to derive mode-delta across X1/X5/X10 + preset cycle.
+     * Covers C0F0B000..C0F0B1FC (128 regs) — includes all 47 fields plus
+     * adjacent slots in case more writers exist. */
+    {0xC0F0B000, 128},  /* WBITG / FUN_0057897C output range */
     {0xC0F3B000, 128},  /* Display composite full: 3B000..3B1FC */
     {0xC0F26800,  32},  /* EDMAC channel #24 (HIV input): 26800..2687C (v20 2026-04-19) */
     /* 2026-04-24: post-HIV gap coverage — fill 0xC0F08400..0xC0F0FFFC hole.
@@ -324,7 +1515,7 @@ static const struct { uint32_t base; int count; } sen_blocks[] = {
 
 #define PT_NREGS   162
 #define PT_HIV_N   256   /* 256 slots × 4 bytes = 0xC0F08000..0xC0F083FC (HIV H1st+H2nd) */
-#define PT_SEN_N   5768  /* 5000 + 512 (08400) + 256 (0F000) = 5768 (2026-04-24 post-HIV gap) */
+#define PT_SEN_N   5896  /* 5768 + 128 (C0F0B000 WBITG block, 2026-05-17 PM8b) */
 #define PT_DQSIZE    8
 #define PT_TQSIZE    8
 
@@ -343,6 +1534,23 @@ struct pt_dump_entry {
      *   0x0003280C (DAT_00493474), 0x00032838 (DAT_00493088), 0x00032880,
      *   0x000328B8. Plus tail for 60fps variant at 0x00032F30+. */
     uint32_t edmac24_cfg[128];   /* 512 B: 0x000327B0..0x000329AC */
+    /* v249 — EEKO YuvToVramPathForMulExp mode-table snapshot (2026-05-18).
+     * Per [[project-eeko-yuvtovram-mulexp-full-reverse-2026-05-18]]:
+     *   - mode_idx       @ RAM 0x01E80600
+     *   - mode_table     @ RAM 0x01E4E694, stride 0x8C, current entry at idx*0x8C
+     *   - scaler_table   @ RAM 0x01E4A6E4 (16 entries × 0xC = 192 B EDMAC registry)
+     * Sampled passively per dump → X1/X5/X10 baseline + AC8 scaler NUMER/DENOM. */
+    uint32_t v249_mode_idx;
+    uint32_t v249_table[35];        /* 35 dwords = 0x8C bytes = one mode-table entry */
+    uint32_t v249_scaler_tbl[48];   /* 16 EDMAC channel entries × 3 dwords */
+    /* Secondary state struct + multi-region table (FUN_008e5a8c/57c6 path).
+     * X5/X10 zoom scaler uses this path, not FUN_008e73e2. */
+    uint32_t v249_state2_hdr[16];   /* 0x40 B from 0x01E8053C: idx1@+0x10, idx2@+0x14, dyn@+0x90 incomplete */
+    uint32_t v249_state2_mid[16];   /* 0x40 B from 0x01E8057C: covers dyn_offset @ +0x90 */
+    uint32_t v249_mr_idx1;          /* MEM(0x01E8053C + 0x10) */
+    uint32_t v249_mr_idx2;          /* MEM(0x01E8053C + 0x14) */
+    uint32_t v249_mr_dyn;           /* MEM(0x01E8053C + 0x90) */
+    uint32_t v249_te2[64];          /* table entry head @ DAT_008e5b80 + idx1*0x488 + idx2*0xE8 */
     uint32_t sweep_val;
     int      wtrace_snap;  /* wtrace_w at time of capture → print last N entries */
     char     reason;
@@ -524,6 +1732,1572 @@ static void wbitg2_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
     wbitg2_hook_hits++;
 }
 
+/* v236 hook — FUN_00508dfc entry (0xFF508DFC). param_1 (R0) = staged
+ * 23-word geometry buffer. We modify ptr[8] = padded_H and ptr[15] = repeat
+ * BEFORE Canon's writer reads them. Mode 1 = log only, Mode 2 = patch.
+ *
+ * Stretch source = bilal_h_stretch slider. native[8]=0x4AC v x5, 0x79C v x1.
+ * Pre-flight per [[project-42xxx-lv-path-caller-chain-2026-05-12]]. */
+static void v236_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
+{
+    uint32_t p = regs[0];
+    v236_hook_hits++;
+    v236_last_caller = (uint32_t)PATCH_HOOK_CALLER();
+    v236_last_ptr = p;
+    if (!p) return;
+    int mode = WEAK_READ(v236_mode);
+    if (mode == 0) return;
+    volatile uint32_t* buf = (volatile uint32_t*)p;
+    uint32_t native_8 = buf[8];
+    uint32_t native_9 = buf[9];
+    /* Slot inference from value (avoids lv_dispsize race at mode transition).
+     * 0x79C = X1 padded_H, 0x4AC = X5/X10 padded_H. */
+    int slot = -1;
+    if (native_8 == 0x79C) slot = 0;          /* X1 */
+    else if (native_8 == 0x4AC) slot = 1;     /* X5 (or X10 — share buffer) */
+    if (slot >= 0) {
+        v236_native_8[slot] = native_8;
+        v236_native_9[slot] = native_9;
+        v236_hits_slot[slot]++;
+    }
+    if (mode < 2) return;       /* log only */
+    int pct = WEAK_READ(bilal_h_stretch);
+    if (pct < 50 || pct > 250) { v236_skips_pct100++; return; }
+    if (pct == 100) { v236_skips_pct100++; return; }   /* no-op */
+    uint32_t new_8 = (native_8 * (uint32_t)pct) / 100u;
+    if (new_8 < 0x100 || new_8 > 0x1000) { v236_skips_pct100++; return; }
+    buf[8]  = new_8;
+    buf[15] = new_8;
+    if (slot >= 0) v236_target_8[slot] = new_8;
+    v236_patches++;
+}
+
+/* v237 hook — FUN_0068df68 entry (0xFF68DF68). Modify H slots v auStack_100
+ * (63-word stack buffer). Adds delta = (new_quarter - native_quarter) to
+ * each H slot in v237_h_slots[]. Native H read z MEM(0x00056910)[8]. */
+static void v237_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
+{
+    uint32_t p = regs[0];
+    v237_hook_hits++;
+    v237_last_caller = (uint32_t)PATCH_HOOK_CALLER();
+    v237_last_ptr = p;
+    if (!p) return;
+    /* v240 consolidated path: when v240_mode == PATCH, override v237's legacy
+     * delta loop with force-zero of slots [0x3B][0x3C] only.
+     * Per [[session-save-2026-05-16-v239-source-hook]] Stage 6B: stretched
+     * p[10] (v239 source patch) activates auStack_100[0x3C] via Ghidra-derived
+     * formula func_0101c798((iVar1+1)*14, table[mode]) — native X5 result=0,
+     * stretched X5 result=0x149 → C0F380A0 = 0x01490000 = NOISE.
+     * Zeroing both slots restores native X5 downstream state. PDM gate. */
+    int v240m = WEAK_READ(v240_mode);
+    if (v240m == 2) {
+        uint16_t pdm_zoom = (uint16_t)((MEM(0x56424) >> 16) & 0xFFFF);
+        if (pdm_zoom != 5) { v240_pdm_skips++; return; }
+        int pct = WEAK_READ(bilal_h_stretch);
+        if (pct < 50 || pct > 800 || pct == 100) return;  /* no-op @ 100%; slider max 800 */
+        volatile uint32_t* buf = (volatile uint32_t*)p;
+        /* Capture pre-restore values (post-FUN_0050a688 population) */
+        v240_last_3b_native = buf[0x3B];
+        v240_last_3c_native = buf[0x3C];
+        v240_last_0e_pre    = buf[0x0E];
+        v240_last_0f_pre    = buf[0x0F];
+        /* Force-zero downstream 60fps luma slots (kill C0F380A0 noise) */
+        buf[0x3B] = 0;
+        buf[0x3C] = 0;
+        /* Restore native X5 chroma stride C0F383DC = p[0xE] | p[0xF]<<16.
+         * Stretched p[10] propagated to p[0xE] = (p[0x13]+p[10])>>2 via
+         * FUN_0050a688 → C0F383DC drift = chroma plane stride mismatch.
+         * Restoring native breaks coherence with stretched preview H BUT
+         * eliminates noise. Trade-off documented in v240 session save. */
+        buf[0x0E] = V240_X5_NATIVE_0E;
+        buf[0x0F] = V240_X5_NATIVE_0F;
+        v240_v237_zeroes++;
+        v240_chroma_restores++;
+        return;
+    }
+    int mode = WEAK_READ(v237_mode);
+    if (mode == 0) return;
+    /* Read native padded_H from 42xxx staging buffer — should be untouched
+     * at this point (FUN_00508dfc has not run yet for this mode change). */
+    uint32_t native_H = MEM(0x00056910 + 8 * 4);
+    int slot = -1;
+    if (native_H == 0x79C) slot = 0;
+    else if (native_H == 0x4AC) slot = 1;
+    if (slot >= 0) {
+        v237_native_H[slot] = native_H;
+        v237_hits_slot[slot]++;
+    }
+    if (mode < 2) return;       /* log only */
+    /* PDM zoom gate — only PATCH in X5 zoom (Bilal Shift_x5 equivalent).
+     * X1/X10 left native; X5/X10 share native_H=0x4AC so value-slot inference
+     * alone can't distinguish — PDM->zoom field @ +0x12 is post-transition
+     * stable per [[project-pathdrivemode-stability-gate]]. */
+    uint16_t pdm_zoom = (uint16_t)((MEM(0x56424) >> 16) & 0xFFFF);
+    if (pdm_zoom != 5) { v237_pdm_skips++; return; }
+    int pct = WEAK_READ(bilal_h_stretch);
+    if (pct < 50 || pct > 250 || pct == 100) { v237_skips++; return; }
+    uint32_t new_H = (native_H * (uint32_t)pct) / 100u;
+    if (new_H < 0x100 || new_H > 0x1000) { v237_skips++; return; }
+    int delta = (int)(new_H / 4) - (int)(native_H / 4);
+    volatile uint32_t* buf = (volatile uint32_t*)p;
+    int patched_cnt = 0;
+    for (unsigned int j = 0; j < V237_H_SLOTS_N; j++) {
+        int idx = v237_h_slots[j];
+        uint32_t v = buf[idx];
+        if (v == 0) continue;       /* slot inactive in this mode */
+        int nv = (int)v + delta;
+        if (nv <= 0 || nv > 0xFFFF) continue;
+        buf[idx] = (uint32_t)nv;
+        patched_cnt++;
+    }
+    if (slot >= 0) {
+        v237_target_H[slot] = new_H;
+        v237_fields_patched[slot] = patched_cnt;
+    }
+    v237_patches++;
+}
+
+/* v238 hook — FUN_00344BD0 entry (0xFF344BD0). Substitute R2 (= param_3 =
+ * geometry source ptr) when caller passes LVx5 ROM static. Per Bilal-style
+ * EARLY-hook timing — patches BEFORE buffer alloc/setup. */
+static void v238_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
+{
+    v238_hook_hits++;
+    uint32_t r2 = regs[2];
+    v238_last_r2 = r2;
+    /* BUILD 51 — PASSIVE SSLT read-geometry capture (always-on, pure read, gateless). */
+    {
+        uint32_t r0 = regs[0];
+        int slot = b3_slot_for(lv_dispsize);
+        v238_rd_ds[slot] = (uint8_t)lv_dispsize;
+        v238_rd_r0[slot] = r0;
+        v238_rd_r2[slot] = r2;
+        v238_rd_hits++;
+        if (r2 >= 0x1000 && r2 < 0xC0000000 && (r2 & 3) == 0)
+            for (int _i = 0; _i < V238_RD_W2; _i++) v238_rd_d2[slot][_i] = MEM(r2 + _i * 4);
+        if (r0 >= 0x1000 && r0 < 0xC0000000 && (r0 & 3) == 0)
+            for (int _i = 0; _i < V238_RD_W0; _i++) v238_rd_d0[slot][_i] = MEM(r0 + _i * 4);
+    }
+    int mode = WEAK_READ(v238_mode);
+    if (mode == 0) return;
+    /* Match X5 source only — DAT_0049453c value = 0xFF960060 ROM static */
+    if (r2 != V238_LVX5_GEOM_ROM) {
+        v238_passthru_count++;
+        return;
+    }
+    if (mode < 2) {
+        /* LOG mode — count matches, no substitute */
+        v238_subst_count++;        /* reuse counter as "would-substitute" count */
+        return;
+    }
+    /* PATCH mode — recompute geom from current slider, swap R2 */
+    int pct = WEAK_READ(bilal_h_stretch);
+    if (pct < 50 || pct > 250) return;
+    if (pct == 100) {
+        /* no-op — passthrough native */
+        v238_passthru_count++;
+        return;
+    }
+    if (!v238_geom_inited || pct != v238_last_pct) {
+        v238_recompute_geom(pct);
+    }
+    if (v238_geom_inited) {
+        regs[2] = (uint32_t)&v238_x5_geom[0];
+        v238_subst_count++;
+    }
+}
+
+/* v239 hook — FUN_0050a688 entry (0xFF50A688). param_1 (R0) = auStack_240
+ * (160 B = 40 words). Modify p[9], p[10], p[0x13] BEFORE FUN_0050a688 reads.
+ * Downstream coherent stretch ALL H slots in auStack_100 (vč. chroma 0xA/0xE).
+ *
+ * X1 slot: p[10] == 0x79C. X5 slot: p[10] == 0x4AC.
+ * PDM zoom == 5 gate = X5 only (Bilal Shift_x5 equivalent). */
+static void v239_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
+{
+    uint32_t p1 = regs[0];
+    v239_hook_hits++;
+    v239_last_caller = (uint32_t)PATCH_HOOK_CALLER();
+    v239_last_p1 = p1;
+    if (!p1) return;
+    /* v240 consolidated path: v240_mode==PATCH overrides standalone v239_mode.
+     * Same source-stretch logic; user flips one toggle instead of two. */
+    int mode = WEAK_READ(v239_mode);
+    int v240m = WEAK_READ(v240_mode);
+    int v240_active = (v240m == 2);
+    if (v240_active) mode = 2;
+    if (mode == 0) return;
+    volatile uint32_t* p = (volatile uint32_t*)p1;
+    uint32_t native_10 = p[10];
+    int slot = -1;
+    if (native_10 == 0x79C) slot = 0;          /* X1 */
+    else if (native_10 == 0x4AC) slot = 1;     /* X5/X10 share */
+    if (slot >= 0) {
+        v239_native[slot][0] = p[9];
+        v239_native[slot][1] = p[10];
+        v239_native[slot][2] = p[0x13];
+        v239_hits_slot[slot]++;
+    }
+    if (mode < 2) return;       /* log only */
+    uint16_t pdm_zoom = (uint16_t)((MEM(0x56424) >> 16) & 0xFFFF);
+    if (pdm_zoom != 5) { v239_pdm_skips++; return; }
+    int pct = WEAK_READ(bilal_h_stretch);
+    if (pct < 50 || pct > 800 || pct == 100) { v239_skips++; return; }
+    uint32_t new_9  = (p[9]  * (uint32_t)pct) / 100u;
+    uint32_t new_10 = (p[10] * (uint32_t)pct) / 100u;
+    /* p[0x13] = preview_H + per-mode_table_offset (FUN_0050aafc:
+     * param_2[0x13] = param_1[10] + DAT_0050add4[base+0x84]).
+     * Empirical X1 [0x13]=0x80 vs X5 [0x13]=0x984 = INVERSE to preview H.
+     * Likely crop/center offset, NOT chroma stride. Additive shift only
+     * (downstream p[0xe] = ([0x13]+[10])>>2 picks up [10] delta automatically). */
+    uint32_t new_13 = p[0x13];   /* leave native */
+    /* Guard: sanity range on the preview H field */
+    if (new_10 < 0x100 || new_10 > 0x2600) { v239_skips++; return; }  /* 800% × 0x4AC = 0x2560 < 0x2600 */
+    p[9]    = new_9;
+    p[10]   = new_10;
+    /* p[0x13] left native intentionally */
+    if (slot >= 0) {
+        v239_target[slot][0] = new_9;
+        v239_target[slot][1] = new_10;
+        v239_target[slot][2] = new_13;
+    }
+    v239_patches++;
+    if (v240_active) v240_v239_stretch++;
+}
+
+/* v243 hook — FUN_0016F844 gmtUpdateAvailableArea entry (0xFF16F844).
+ * R0 = VRAM state struct ptr. Read at known offsets, store per LV-mode slot.
+ * NO override — pure passive sampler for empirical baseline.
+ * Per [[project-lvgmt-vrampath-2026-05-17]]. */
+static void v243_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
+{
+    uint32_t p = regs[0];
+    v243_hook_hits++;
+    v243_last_caller = (uint32_t)PATCH_HOOK_CALLER();
+    v243_last_p1 = p;
+    if (!p) return;
+    int slot;
+    switch (lv_dispsize) {
+        case  1: slot = 0; break;
+        case  5: slot = 1; break;
+        case 10: slot = 2; break;
+        default: return;
+    }
+    volatile uint8_t* base = (volatile uint8_t*)p;
+    v243_seen[slot]++;
+    v243_state[slot]    = *(volatile uint32_t*)(base + 0x4fc);
+    v243_flags[slot][0] = *(volatile uint32_t*)(base + 0x110);
+    v243_flags[slot][1] = *(volatile uint32_t*)(base + 0xad4);
+    v243_flags[slot][2] = *(volatile uint32_t*)(base + 0xb84);
+    v243_flags[slot][3] = *(volatile uint32_t*)(base + 0xe0);
+    for (int i = 0; i < 6; i++) {
+        v243_avail  [slot][i] = *(volatile uint32_t*)(base + 0x634 + i*4);
+        v243_visible[slot][i] = *(volatile uint32_t*)(base + 0x64c + i*4);
+    }
+    v243_outfl[slot][0] = *(volatile uint32_t*)(base + 0x66c);
+    v243_outfl[slot][1] = *(volatile uint32_t*)(base + 0x670);
+    v243_outfl[slot][2] = *(volatile uint32_t*)(base + 0x674);
+    v243_caller[slot] = (uint32_t)PATCH_HOOK_CALLER();
+    v243_ts_ms[slot]  = (int32_t)get_ms_clock();
+    /* Path B: full 124B packet @ +0x61c (31 u32) + live ICU/MARV snap */
+    for (int i = 0; i < V243_PACKET_W; i++) {
+        v243_packet[slot][i] = *(volatile uint32_t*)(base + 0x61c + i*4);
+    }
+    v243_icu_38070[slot] = shamem_read(0xC0F38070);
+    v243_icu_42014[slot] = shamem_read(0xC0F42014);
+    v243_marv_30  [slot] = shamem_read(0xC0F08030);
+    v243_last_slot = slot;
+
+    /* v244 ACTIVE override extension. Reads v244_mode (extern weak). */
+    int v244 = WEAK_READ(v244_mode);
+    if (v244 == 0) return;                                  /* OFF */
+    if (WEAK_READ(crop_preset_index) != 1) { v244_skips++; return; }
+    if (lv_dispsize != 1)                  { v244_skips++; return; }
+    /* Capture native (pre-override) values */
+    v244_p3_native = *(volatile uint32_t*)(base + 0x628);
+    v244_p5_native = *(volatile uint32_t*)(base + 0x630);
+    if (v244 == 1) return;                                  /* LOG */
+    uint32_t new_p3, new_p5;
+    if (v244 == 2) {           /* PATCH_A: match real ICU, ratio 3:1 */
+        new_p3 = 791; new_p5 = 263;
+    } else /* v244 == 3 */ {   /* PATCH_B: anamorphic full, ratio 3:1 */
+        new_p3 = 2340; new_p5 = 780;
+    }
+    *(volatile uint32_t*)(base + 0x628) = new_p3;
+    *(volatile uint32_t*)(base + 0x630) = new_p5;
+    v244_p3_written = new_p3;
+    v244_p5_written = new_p5;
+    v244_patches++;
+}
+
+/* v246 hook — LVx1_StartPreproPath V-clamp CMP (0xFF491988).
+ * PM5-V3: reverted to CMP-hook (entry hook had install conflict with v150/v151).
+ * Empirically proven (pt0001_008_C shows MMIO 08030=0x924): patch_hook_function
+ * regs[5] override DOES propagate. Canon's frame-rate retrigger overwrites
+ * back to native, so visible LCD change requires idle reassert (NEXT SESSION).
+ *
+ * Hook fires right after LDR r5, [r4, #0x20] = param_1[8] V size load.
+ * Override regs[5] → relocated CMP runs with our value → V-clamp passes
+ * through (2340 < 0x2000 = no halve) → C0F08030 EngDrvOut writes 2340. */
+static void v246_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
+{
+    v246_hook_hits++;
+    v246_native_v = regs[5];
+    v246_mmio_pre = shamem_read(0xC0F08030);   /* diagnostic — MMIO at hook fire */
+    v246_last_caller = (uint32_t)PATCH_HOOK_CALLER();
+    int mode = WEAK_READ(v246_mode);
+    if (mode == 0) return;       /* OFF */
+    if (WEAK_READ(crop_preset_index) != 1 || lv_dispsize != 1) {
+        v246_skips++;
+        return;
+    }
+    if (mode < 2) return;        /* LOG */
+    /* PATCH: substitute V = ICU virtual height. Strategy A (2026-05-17 PM6).
+     * Empirical (pt0002_016_X): ICU 38070=050701e6 → V=1278 (FHD virtual).
+     * Match MARV to ICU output = no garbage, FHD-virtual quality preview. */
+    regs[5] = 0x4FE;   /* 1278 = ICU virtual V (matches 38070 high half) */
+    v246_writes++;
+
+    /* Strategy A+ desqueeze test: force C0F11ACC YUV_LV_S_V aspect-on-screen.
+     * Native 1x3 X1 = 0 (no scale). EOSM X5 native = 0x0020002D (Bilal).
+     * Try 0x00C00280 = anamorphic 1:2 vertical scale ratio. Fires every
+     * v246 hit = 24Hz, matches Bilal CheckPreviewRegsValuesAndForce cadence
+     * but inside V-clamp block (no separate idle task needed). */
+    EngDrvOut(0xC0F11ACC, 0x00C00280);
+}
+
+/* vSSDEV hook — ATOMIC EEKO payload V substitute @ 0xFF3432F8.
+ * SSDEV_StartSsDevelopPath stores V (param_2[6], V<<16) to stack struct buffer+0x44
+ * here; struct is then memcpy'd+sent atomically. Override r0 BEFORE the relocated
+ * `str r0,[sp,#0x50]` -> EEKO receives consistent payload (no async race / safe-mode).
+ * NO clamp -> propagates to C0F11394. V>1280 overruns OUT1 YUV buffer -> safe-mode (ramp). */
+extern volatile int __attribute__((weak)) vssdev_mode;
+extern volatile int __attribute__((weak)) vssdev_vpct;
+/* BUILD 13 — vssdev coordinates with B4 (declared later); forward externs here */
+extern volatile int __attribute__((weak)) b4_arm;
+extern volatile int __attribute__((weak)) b4_target;
+extern volatile int __attribute__((weak)) b4_disp;   /* BUILD 18: raise LIVE g_config display window */
+extern int          __attribute__((weak)) crop_preset;
+static volatile int      vssdev_install_ret = -1;
+static volatile int      vssdev_hits        = 0;
+static volatile uint32_t vssdev_native_v    = 0;   /* r0 = STRUCT PTR (NOT V<<16 — corrected 2026-05-24) */
+static volatile uint32_t vssdev_wrote_v     = 0;
+static volatile uint32_t vssdev_disp_wrote  = 0;   /* BUILD 18: LIVE g_config display lo16 written */
+static volatile uint32_t vsync_disp_holds   = 0;   /* BUILD 19: per-VSYNC display-hold re-asserts */
+static volatile uint32_t vssdev_preread_c   = 0;   /* B47: p[0xc] at hook entry AFTER first armed write — native(0x508)=clobbered/fresh-each-frame, t+14=held */
+static volatile uint32_t vssdev_postwrite_c = 0;   /* B47: p[0xc] re-read immediately AFTER our write (=t+14 if store landed) */
+/* Struct dump: r0 -> param block. H slots [9][10][0x13] (v239-proven), V slots
+ * [7][8][0xb][0xc][0x14] (convergence memory). Capture to find which holds V (~1274/1287). */
+static volatile uint32_t vssdev_slot[8]     = {0}; /* [0]=p[7] [1]=p[8] [2]=p[0xb] [3]=p[0xc] [4]=p[0x14] [5]=p[9] [6]=p[10] [7]=p[0x13] */
+static void vssdev_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
+{
+    vssdev_hits++;
+    uint32_t p1 = regs[0];
+    vssdev_native_v = p1;               /* r0 = struct ptr */
+    int mode = WEAK_READ(vssdev_mode);
+    (void)mode;
+    if (WEAK_READ(crop_preset_index) != 1 || lv_dispsize != 1) return;
+    if (!p1 || (p1 & 3)) return;
+    volatile uint32_t* p = (volatile uint32_t*)p1;
+    /* LOG always-on: native develop crop V slots (p[0xc]=active~1288, p[8]=window~1318) */
+    vssdev_slot[0] = p[7];   vssdev_slot[1] = p[8];   vssdev_slot[2] = p[0xb];
+    vssdev_slot[3] = p[0xc]; vssdev_slot[4] = p[0x14];
+    vssdev_slot[5] = p[9];   vssdev_slot[6] = p[10];  vssdev_slot[7] = p[0x13];
+    /* PRODUCER PATCH (BUILD 13) — coordinated with B4 g_config V (b4_arm): raise the
+     * develop CROP V so EEKO has enough SSRAW input rows. EEKO scaler is downscale-only;
+     * if develop delivers 1274 while g_config preview asks 1450 -> EEKO can't upscale
+     * -> YuvToVram never completes -> crash. Native p[0xc]=1288=preview1280+8, p[8]=1318=+38
+     * (keep deltas). = the missing PRODUCER (zeď #4), coordinated with vBUF(buffer)+B4(preview). */
+    if (WEAK_READ(b4_arm) == 1 && WEAK_READ(crop_preset_index) == 1 /* B46: was crop_preset==17 — enum .bss@0x4 collides w/ index .data@0x4 in .sym => cam_dump weak-reads wrong value (b4w=0). index is reliably exported (CONFIG_INT). [[project_coherent_state_verified_2026_06_05]] */ && lv_dispsize == 1) {
+        int t = WEAK_READ(b4_target);
+        uint32_t v_c = p[0xc];
+        /* B47 persistence probe: entry-read of p[0xc] AFTER we've armed at least once.
+         * Native 0x508 here = descriptor reset between frames (fresh re-init OR clobber);
+         * our t+14 value here = our write held across the frame. */
+        if (vssdev_wrote_v) vssdev_preread_c = v_c;
+        if (t >= 1280 && t <= 1664 && v_c >= 0x200 && v_c <= 0x800) {
+            /* B47 MARGIN FIX: native deltas are p[0xc]=V-out+14, p[8]=V-out+44 (1288/1318
+             * @V-out 1274), NOT preview+8. Prior build wrote t+8/t+38 -> producer↔read-window
+             * margin shrank from native 8 to 2 -> converter under-runs last rows -> assert
+             * 0x474 / cancel timeout = freeze. Restore native deltas. [[project_coherent_state_verified_2026_06_05]] */
+            p[0xc] = (uint32_t)(t + 14);  /* develop active V = V-out + native +14 */
+            p[8]   = (uint32_t)(t + 44);  /* develop window V = V-out + native +44 */
+            vssdev_postwrite_c = p[0xc];  /* re-read: confirms store landed = t+14 */
+            vssdev_wrote_v = (uint32_t)(t + 14);
+            /* BUILD 18 — LIVE g_config DISPLAY window raise (gated b4_disp). FUN_008e37b8
+             * (@0xFF8E37B8) reads LIVE g_config @0x01E81A80 each frame: +0x164 = V scaler-
+             * multiplicand (X1 1:1 -> display V = this), +0x188 = compositor V (gated +0x1b8).
+             * Patch the LIVE copy here (synchronous, coordinated with the producer), NOT
+             * FUN_00510fb8 (==0 setup branch — that write CRASHED in BUILD 14). Producer
+             * already raised to t+8 so display window <= produced rows = no over-read. */
+            if (WEAK_READ(b4_disp) == 1) {
+                uint32_t lo = (uint32_t)t & 0xFFFF;
+                MEM(0x01E81BE4) = (MEM(0x01E81BE4) & 0xFFFF0000) | lo;  /* g_config +0x164 */
+                MEM(0x01E81C08) = (MEM(0x01E81C08) & 0xFFFF0000) | lo;  /* g_config +0x188 */
+                vssdev_disp_wrote = lo;
+            }
+        }
+    }
+}
+
+/* === BUILD 3 (2026-06-02) — develop MAIN-V recon hook @ 0x00183FE0 ============
+ * ssdevProcessJob FUN_00183F58 fills OUT struct @0x46690 from the dequeued job:
+ *   0x183FD8 ldr r1,[r0,#0x44]   (r0 = job ptr; r1 = MAIN develop V = job+0x44)
+ *   0x183FE0 str r1,[r4,#0x04]   (r4 = OUT base 0x46690; OUT+0x04 = V)  <- HOOK
+ *   0x183FE4 ldr r1,[r0,#0x48]   (next field)  word@FE0 = 0xE5841004
+ * Ghidra-confirmed (rom5d3ff): OUT+0x04 = param_2[1] of the SOLE marshaller
+ * caller FUN_0034310C; marshaller reads it into BOTH payload V slots (P+0x24
+ * base, P+0x28 base+ROM-delta) -> g_config per-record region V family
+ * (gc+0x144/+0x164/+0x188; EEKO scaler multiplicand gc+0x164). So OUT+0x04 is
+ * the single UPSTREAM funnel for the develop/region 1274-V family. Different
+ * from vssdev (@0xFF3432F8 patches the per-region WINDOW V p[0xc]/p[8]); this
+ * is the MAIN V one stage upstream.
+ *
+ * LOG-FIRST per 3-lens adversarial verdict (wf wzjdm3f7r): develop-V alone
+ * leaves the compositor 1280-family (gc+0x44/+0x46) + EEKO ratio table native
+ * -> predicted desync freeze. So BUILD 3 = recon ONLY (pure reads, zero side
+ * effect, auto-on per feedback_auto_arm_default). Captures native main-V + job
+ * geometry (job+0x40/44/48/4c/50) + OUT base + crop_preset(enum)/index per
+ * dispsize X1/X5/X10. PATCH path present but NOT menu-reachable (build3_arm
+ * default 0, no menu entry) -> cannot raise V until a g_config dump diff proves
+ * the V families track. PATCH gate = crop_preset==17 (runtime) && X1, clamp
+ * <=1664 (verdict: <1950 empirical-clean). ========================== */
+/* FIX 2026-06-02 (pt0001 ir=8 = E_PATCH_OLD_VALUE_MISMATCH): FUN_00183F58 is
+ * ROM-RESIDENT (Ghidra low addr 0x00183F58 → runtime ROM = +0xFF000000 =
+ * 0xFF183F58, < RAM_OFFSET 0xFF9F07C0). Patch the ROM addr like the other
+ * develop hooks (v246 0xFF491988, vSRC 0xFF492390, vssdev 0xFF3432F8), NOT the
+ * Ghidra low addr. First build used 0x00183FE0 → mismatch → install failed. */
+#define B3_HOOK_ADDR  0xFF183FE0   /* = Ghidra 0x00183FE0 + 0xFF000000 (ROM-resident) */
+#define B3_HOOK_ORIG  0xE5841004   /* str r1,[r4,#0x04] (Ghidra+memory-read confirmed) */
+#define B3_VMAX       1664         /* hard clamp ceiling */
+
+extern int __attribute__((weak)) crop_preset;   /* crop_rec enum, =17 for CROP_PRESET_1x3 */
+
+volatile int      build3_arm     = 0;   /* 0 = recon-only (NO patch). 2 = PATCH (not menu-exposed in B3). */
+volatile int      build3_target  = 0;   /* PATCH target V; only raises if >native and <=B3_VMAX */
+static volatile int      build3_install_ret = -1;
+static volatile uint32_t build3_hits       = 0;
+static volatile uint32_t build3_writes     = 0;
+static volatile uint32_t build3_last_caller = 0;
+static volatile uint32_t build3_out_base   = 0;   /* regs[4]; expect 0x46690 */
+/* per-dispsize last-value capture (X1=0, X5=1, X10/other=2) */
+static volatile uint32_t b3_seen[3]    = {0,0,0}; /* native main V (=job+0x44) */
+static volatile uint8_t  b3_ds[3]      = {0,0,0};
+static volatile uint8_t  b3_cp[3]      = {0,0,0}; /* crop_preset enum (expect 17 in 1x3) */
+static volatile uint8_t  b3_cpi[3]     = {0,0,0}; /* crop_preset_index */
+static volatile uint32_t b3_geom[3][6] = {{0}};   /* job+0x40,+0x44(V),+0x48,+0x4c,+0x50(H), OUTbase */
+
+static int b3_slot_for(int ds)
+{
+    if (ds <= 1) return 0;             /* X1 */
+    if (ds >= 2 && ds <= 4) return 1;  /* X5 region */
+    return 2;                          /* X10 / other */
+}
+
+static void build3_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
+{
+    build3_hits++;
+    uint32_t job = regs[0];            /* job descriptor ptr (local_14) */
+    uint32_t v   = regs[1];            /* MAIN V about to store to OUT+0x04 */
+    build3_out_base    = regs[4];
+    build3_last_caller = (uint32_t)PATCH_HOOK_CALLER();
+    int ds   = lv_dispsize;
+    int slot = b3_slot_for(ds);
+    /* --- recon (pure reads) — always on, zero camera side-effect --- */
+    b3_seen[slot] = v;
+    b3_ds[slot]   = (uint8_t)ds;
+    b3_cp[slot]   = (uint8_t)WEAK_READ(crop_preset);
+    b3_cpi[slot]  = (uint8_t)WEAK_READ(crop_preset_index);
+    if (job && !(job & 3)) {
+        volatile uint32_t* j = (volatile uint32_t*)job;
+        b3_geom[slot][0] = j[0x40/4];
+        b3_geom[slot][1] = j[0x44/4];   /* = v */
+        b3_geom[slot][2] = j[0x48/4];
+        b3_geom[slot][3] = j[0x4c/4];
+        b3_geom[slot][4] = j[0x50/4];   /* H */
+    }
+    b3_geom[slot][5] = regs[4];         /* OUT base */
+    /* --- PATCH (NOT menu-reachable in BUILD 3; build3_arm stays 0) --- */
+    if (WEAK_READ(build3_arm) == 2 &&
+        WEAK_READ(crop_preset_index) == 1 /* B46: was crop_preset==17 — enum .bss@0x4 collides w/ index .data@0x4 in .sym => cam_dump weak-reads wrong value (b4w=0). index is reliably exported (CONFIG_INT). [[project_coherent_state_verified_2026_06_05]] */ && ds == 1) {
+        int t = WEAK_READ(build3_target);
+        if (t > (int)v && t <= B3_VMAX) {   /* RAISE only, clamp ceiling */
+            regs[1] = (uint32_t)t;
+            build3_writes++;
+        }
+    }
+}
+
+/* === BUILD 3c (2026-06-02) — marshaller GEOMETRY recon @0xFF34310C ===========
+ * B3 (ssdevProcessJob OUT+0x04) was empirically BUFFER POINTERS (0x4xxxxxxx),
+ * NOT V. The GEOMETRY is filled into the SAME OUT struct (0x46690) by a DIFFERENT
+ * fn — ssdevProcessPath FUN_00184068 — at OUT+0x40/+0x44/+0x48 from a MODE-INDEXED
+ * table (modebase + 0x28a0/0x28a4/0x28a8, modebase=FUN_0016a09c(job+0x14)) + the
+ * window sub-struct at OUT+0x4c (&local_30 via FUN_003426f4). Then it calls the
+ * marshaller FUN_0034310C(param_1, param_2=0x46690). Hook the marshaller ENTRY
+ * (ROM 0xFF34310C = Ghidra 0x0034310C +0xFF000000; prologue stmdb {r4,r5,r6,lr}
+ * = 0xE92D4070; vssdev hooks the same fn at +0x1EC) where param_2 geometry is
+ * fully populated, and DUMP OUT+0x40..0x6c + the window sub-struct WIDE per
+ * dispsize; scan for V=1274(0x4fa)/1280(0x500), H=1904(0x770). PURE RECON. */
+#define B3M_HOOK_ADDR 0xFF34310C
+#define B3M_HOOK_ORIG 0xE92D4070   /* stmdb sp!,{r4,r5,r6,lr} (memory-read confirmed) */
+static volatile int      b3m_install_ret = -1;
+static volatile uint32_t b3m_hits  = 0;
+static volatile uint32_t b3m_p2    = 0;            /* param_2 base (expect 00046690) */
+static volatile uint32_t b3m_out[3][12] = {{0}};   /* OUT+0x40..0x6c per dispsize */
+static volatile uint32_t b3m_win[3][8]  = {{0}};   /* *(OUT+0x4c) window sub-struct +0x00..0x1c */
+static volatile uint8_t  b3m_ds[3]   = {0,0,0};
+static volatile uint32_t b3m_p183[3] = {0,0,0};    /* param_1[0x83] mode idx */
+static volatile uint32_t b3m_p185[3] = {0,0,0};    /* param_1[0x85] stage (0=init,1=run) */
+/* OMNIBUS-B disambiguation: dump OUT+0x00..0x1c (incl OUT+0x04) at marshaller entry
+ * per dispsize, + a DEDICATED capture of the [0x85]==0 INIT/reconfigure call (where
+ * geometry handle[0x1d]=param_2[1] is set). Resolves "OUT+0x04 = buffer vs V". */
+static volatile uint32_t b3m_lo[3][8]   = {{0}};   /* OUT+0x00..0x1c per dispsize */
+static volatile uint8_t  b3m_init_seen  = 0;
+static volatile uint8_t  b3m_init_ds    = 0;
+static volatile uint32_t b3m_init_lo[8] = {0};     /* OUT+0x00..0x1c on the [0x85]==0 init call */
+/* BUILD 30 (2026-06-03) — does the LIVE conversion handle (param_1 of FUN_0034310c,
+ * the 1303-hit branch) hold the per-mode preview V (1280@X1/784@X5)? Resolver claimed
+ * handle+0x6c/+0x70 carry the conversion V (= G2 gap, never captured: B3M reads only
+ * param_2=OUT). Empirically OUT+0x40/+0x44=0 + OUT+0x04=buffer-ptr → V is NOT in OUT.
+ * So scan param_1[0..0x218] for any word whose lo16 or hi16 in [780,1290] (covers
+ * 784/1146/1152/1274/1280/1287/1288), record off+val per dispsize + explicit slots. */
+static volatile uint16_t b3m_p1off[3][12] = {{0}};
+static volatile uint32_t b3m_p1val[3][12] = {{0}};
+static volatile uint8_t  b3m_p1n[3]       = {0,0,0};
+static volatile uint32_t b3m_p1v[3][4]    = {{0}}; /* explicit +0x6c,+0x70,+0x15c,+0x164 */
+
+static void b3m_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
+{
+    b3m_hits++;
+    uint32_t p1 = regs[0];
+    uint32_t p2 = regs[1];            /* = 0x46690 OUT struct */
+    b3m_p2 = p2;
+    int ds = lv_dispsize;
+    int slot = b3_slot_for(ds);
+    b3m_ds[slot] = (uint8_t)ds;
+    if (p2 && !(p2 & 3)) {
+        volatile uint32_t* o = (volatile uint32_t*)p2;
+        for (int i = 0; i < 8; i++)  b3m_lo[slot][i]  = o[i];            /* OUT+0x00..0x1c */
+        for (int i = 0; i < 12; i++) b3m_out[slot][i] = o[(0x40/4) + i]; /* OUT+0x40..0x6c */
+        uint32_t win = o[0x4c/4];     /* window sub-struct ptr (param_2[0x13]) */
+        if (win && !(win & 3)) {
+            volatile uint32_t* w = (volatile uint32_t*)win;
+            for (int i = 0; i < 8; i++) b3m_win[slot][i] = w[i];
+        }
+    }
+    if (p1 && !(p1 & 3)) {
+        volatile uint32_t* pp = (volatile uint32_t*)p1;
+        b3m_p183[slot] = pp[0x83];
+        b3m_p185[slot] = pp[0x85];
+        /* BUILD 30 — explicit resolver-claimed conversion-V slots + full V-field scan */
+        b3m_p1v[slot][0] = pp[0x6c/4];
+        b3m_p1v[slot][1] = pp[0x70/4];
+        b3m_p1v[slot][2] = pp[0x15c/4];
+        b3m_p1v[slot][3] = pp[0x164/4];
+        {
+            int n = 0;
+            for (int off = 0; off < 0x218 && n < 12; off += 4) {
+                uint32_t v = pp[off >> 2];
+                uint32_t lo = v & 0xFFFF, hi = (v >> 16) & 0xFFFF;
+                if ((lo >= 780 && lo <= 1290) || (hi >= 780 && hi <= 1290)) {
+                    b3m_p1off[slot][n] = (uint16_t)off;
+                    b3m_p1val[slot][n] = v;
+                    n++;
+                }
+            }
+            b3m_p1n[slot] = (uint8_t)n;
+        }
+        /* dedicated INIT-call capture ([0x85]==0 = full path setup = reconfigure) */
+        if (pp[0x85] == 0) {
+            b3m_init_seen = 1;
+            b3m_init_ds   = (uint8_t)ds;
+            if (p2 && !(p2 & 3)) {
+                volatile uint32_t* o = (volatile uint32_t*)p2;
+                for (int i = 0; i < 8; i++) b3m_init_lo[i] = o[i];
+            }
+        }
+    }
+}
+
+/* === BUILD 34 (2026-06-03) — producer ARM sync hook @0xFF693DF4 (FUN_00693DF4) ==
+ * Passive recon: passive reads (V_OV_EYTV/CTRL) saw the producer obj 0x389f4 + target
+ * counter ZEROED (transient — only live mid-conversion). This hook fires AT the arm
+ * point, so obj holds the populated Σ-size (obj+0x6c=deliverable), seg count (+0x74),
+ * delivered (+0x7c), mode (+0x10), and the target ptr (+0x54 → deref = rows EEKO waits).
+ * Plus incoming arg regs (r0..r3) for the seg-table/target-ptr. Per dispsize. Gives the
+ * real per-mode suite/target NUMBERS for the master-switch. Entry = stmdb {r0-r11,lr}. */
+#define B5_HOOK_ADDR 0xFF693DF4
+#define B5_HOOK_ORIG 0xE92D4FFF
+static volatile int      b5_install_ret = -1;
+static volatile uint32_t b5_hits = 0;
+static volatile uint32_t b5_obj[3][6]  = {{0}}; /* 6c sum,74 segN,7c deliv,10 mode,*54 tgt,48 edm */
+static volatile uint32_t b5_args[3][4] = {{0}}; /* r0..r3 = param_1..4 at entry */
+static volatile uint8_t  b5_ds[3] = {0,0,0};
+/* BUILD 37 — develop-PLANE enlarge patch state (gated by b4_arm MASTER switch).
+ * class8 size 0x280000(1280r)->0x300000(1536r) + class9/10 offsets relocated lockstep.
+ * = BUFFER half of the coherent set (V>1280 needs taller plane else err70). */
+static volatile int plane_patch_ret = -2;   /* -2=not-attempted; else (r1)|(r2<<8)|(r3<<16) */
+static volatile int plane_patched   = 0;
+
+static void b5_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
+{
+    b5_hits++;
+    int slot = b3_slot_for(lv_dispsize);
+    b5_ds[slot]     = (uint8_t)lv_dispsize;
+    b5_args[slot][0] = regs[0];  b5_args[slot][1] = regs[1];
+    b5_args[slot][2] = regs[2];  b5_args[slot][3] = regs[3];
+    uint32_t obj = *(volatile uint32_t*)0xFF693948;
+    if (obj >= 0x1000 && !(obj & 3)) {
+        volatile uint32_t* o = (volatile uint32_t*)obj;
+        b5_obj[slot][0] = o[0x6c/4];
+        b5_obj[slot][1] = o[0x74/4];
+        b5_obj[slot][2] = o[0x7c/4];
+        b5_obj[slot][3] = o[0x10/4];
+        uint32_t t54 = o[0x54/4];
+        b5_obj[slot][4] = (t54 >= 0x1000 && !(t54 & 3)) ? *(volatile uint32_t*)t54 : t54;
+        b5_obj[slot][5] = o[0x48/4];
+    }
+}
+
+/* === BUILD 38 (2026-06-03) — PRODUCER read-height hook @0xFF491720 (LVx1_StartPreproPath) ==
+ * ROOT CAUSE (abort trace FUN_00511248): the conversion HANGS waiting for rows the
+ * producer never delivers = DELIVERY-TIMEOUT, not overrun. We raised the CONSUMER
+ * (g_config content-V via b4) but the PRODUCER read-height stayed native 1274. This
+ * is the missing coherent half: param_1[8] (=*(param_1+0x20)) = develop ingest read V
+ * → C0F08030 via FUN_00290c80 (binning select >0x1fff). Recon: log native per ds.
+ * PATCH (gated b4_arm + 1x3 X1): raise param_1[8] to b4_target so delivered==expected.
+ * Couples with the b4 consumer raise on the SAME reconfigure (engio FUN_00290f98). */
+/* BUILD 40 — hook relocated 0xFF491720→0xFF491744 to dodge cache-set collision:
+ * entry 0xFF491720 = set 0x39 = COLLIDES with vbuf_w 0xFF165F24 (also set 0x39,
+ * index=(addr&0x7E0)>>5). 0xFF491744 = set 0x3A = FREE. There r4=param_1 (after
+ * cpy r4,r0 @0xFF491728), and it's before the param_1[8]→C0F08030 read @~491bec. */
+#define B6_HOOK_ADDR 0xFF491744
+#define B6_HOOK_ORIG 0xE594303C   /* ldr r3,[r4,#0x3c]  (bytes 3c3094e5) */
+static volatile int      b6_install_ret = -1;
+static volatile uint32_t b6_hits        = 0;
+static volatile uint32_t b6_native[3]   = {0,0,0};  /* native param_1[8] read-height */
+static volatile uint32_t b6_set[3]      = {0,0,0};  /* value we wrote */
+/* BUILD 56 — develop-IN param_1 descriptor fields: [8]height,[9]off,[0xc]0x41buf, [0x13..0x1c]SSLT geom (10), [0xa7..0xaa] VRAM_ClearVramPath guards */
+static volatile uint32_t b6_fld[3][17]  = {{0}};
+static volatile uint8_t  b6_ds[3]       = {0,0,0};
+
+static void b6_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
+{
+    b6_hits++;
+    uint32_t p1 = regs[4];          /* param_1 (in r4 after cpy r4,r0 @0xFF491728) */
+    if (!p1 || (p1 & 3)) return;
+    int slot = b3_slot_for(lv_dispsize);
+    b6_ds[slot] = (uint8_t)lv_dispsize;
+    volatile uint32_t* pp = (volatile uint32_t*)p1;
+    uint32_t nativev = pp[8];                 /* param_1[8] = read-height V */
+    b6_native[slot] = nativev;
+    /* BUILD 56 — passive dump of the develop-IN param_1 descriptor field set (the coherent lever +
+     * the VRAM_ClearVramPath guard fields BUILD55 tripped). Pure read. */
+    {
+        static const uint8_t fo[17] = {8,9,0xc, 0x13,0x14,0x15,0x16,0x17,0x18,0x19,0x1a,0x1b,0x1c, 0xa7,0xa8,0xa9,0xaa};
+        for (int _i = 0; _i < 17; _i++) b6_fld[slot][_i] = pp[fo[_i]];
+    }
+    if (WEAK_READ(b4_arm) == 1 && WEAK_READ(crop_preset_index) == 1 /* B46: was crop_preset==17 — enum .bss@0x4 collides w/ index .data@0x4 in .sym => cam_dump weak-reads wrong value (b4w=0). index is reliably exported (CONFIG_INT). [[project_coherent_state_verified_2026_06_05]] */ && lv_dispsize == 1) {
+        int t = WEAK_READ(b4_target);
+        if (t > (int)nativev && t <= 1536) {
+            pp[8] = (uint32_t)t;
+            b6_set[slot] = (uint32_t)t;
+        }
+    }
+}
+
+/* === BUILD 61 — engio write hook (FUN_00290c80 @0xFF290C80) = the engio chokepoint (Bilal method).
+ * FUN_00290c80(r0=reg, r1=val) first insn = str r1,[r0]. Hook entry, EARLY-RETURN unless reg==0xC0F13068
+ * (= develop EXPECTED-COUNT register; high16 = per-mode height 2339 X1/1079 X10, the value BUILD59 missed).
+ * dev_dec_arm: 1=log-only (rate/clobber + val), 2=mild (high16 -= dev_dec_sub), 3=full (high16 >> 1 ~1170).
+ * Gated 1x3 X1 + high16 in count band [0x900,0x960] (only patch the count write, not other C0F13068 writes).
+ * Modifies regs[1] (arg substitution — precedent: v238/vbuf hooks). CH19 setedmac hook does the matching
+ * EDMAC decimation under the SAME dev_dec_arm => coherent. [[project_record_safe_develop_downscale_2026_06_09]] */
+static void engio_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
+{
+    engio_total++;
+    uint32_t r = regs[0];
+    /* BUILD 67 — does ICU single-write path ever touch resize dir/ratio (AC8/ACC/BC8/BCC)?
+     * mask ~0x104 folds the 4 regs onto AC8. Counts our own pokes too (3 per apply). */
+    if ((r & ~0x104u) == 0xC0F11AC8) {
+        icu_rsz_seen++; icu_rsz_last_reg = r; icu_rsz_last_val = regs[1];
+    }
+    /* === BUILD 64 — TIER1 Priority A: develop SOURCE-window Y-shift (buffer-SAFE diagnostic) ===
+     * C0F383D0/D4 hi16 = Y-START (native ~0), C0F383DC hi16 = Y-END (native Y-start+~1288). Shift the
+     * window DOWN by win_yoff (self-adapting: add to current hi16, no native assumption) keeping span =>
+     * pure window MOVE, output size unchanged => cannot hit YUV wall / EDMAC#24 / desync. Reveals: visible
+     * band shows lower scene => full FOV IS in develop + C0F38 source window is the crop & holds vs EEKO.
+     * Always captures native hi16 (even win_yoff=0). Gated 1x3 X1. [[project_record_safe_develop_downscale_2026_06_09]] */
+    if ((r == 0xC0F383D0 || r == 0xC0F383D4 || r == 0xC0F383DC) &&
+        lv_dispsize == 1 && WEAK_READ(crop_preset_index) == 1) {
+        uint32_t v = regs[1];
+        uint32_t lo16 = v & 0xFFFF;
+        uint32_t cur_hi = (v >> 16) & 0xFFFF;
+        win_seen++;
+        if (r == 0xC0F383D0) win_d0n = cur_hi;
+        else if (r == 0xC0F383D4) win_d4n = cur_hi;
+        else win_dcn = cur_hi;
+        int wy = WEAK_READ(win_yoff);
+        if (wy > 0 && cur_hi < 0x1000) {            /* shift window down, clamp to stay within FOV */
+            uint32_t nhi = cur_hi + (uint32_t)wy;
+            if (nhi > 0x940) nhi = 0x940;           /* ~2368 < FOV ~2378 */
+            regs[1] = (nhi << 16) | lo16;
+            win_applied++;
+        }
+    }
+    /* === BUILD 69 — FULL-SET OVERRIDE ENGINE: ride Canon's engio for the ~18-reg output-window set.
+     * Self-calibrating + mirror-guard (substitute only after first capture). Band-gate auto-filters
+     * mode/constants. arm 1=calib, 2=reassert verbatim, 3=reassert parametric (target_v). */
+    {
+        int oarm = WEAK_READ(ov_arm);
+        if (oarm >= 1 && lv_dispsize == 1 && WEAK_READ(crop_preset_index) == 1) {
+            if (oarm != (int)ov_last_arm) {          /* arm change: reset captures (fresh calibration) */
+                for (int i = 0; i < OV_N; i++) ov_seen[i] = 0;
+                ov_seen_cnt = 0; ov_master_v = 0; ov_last_arm = (uint32_t)oarm;
+            }
+            int oi = ov_idx(r);
+            if (oi >= 0) {
+                uint32_t v  = regs[1];
+                uint32_t hi = (v >> 16) & 0xFFFF;
+                /* BUILD 70 — source-window Y-START regs (C0F383D0/D4) carry POSITION (hi16~0), not height.
+                 * id=69 band-gate [1240,1320] wrongly rejected them (11 missed incl these 2). Position band
+                 * [0,1320] for those; height band [1240,1320] for the rest. */
+                int is_ystart = (r == 0xC0F383D0 || r == 0xC0F383D4);
+                int is_srcwin = (is_ystart || r == 0xC0F383DC);   /* full develop source window */
+                int in_band = is_ystart ? (hi <= 1320) : (hi >= 1240 && hi <= 1320);
+                if (in_band) {
+                    if (!ov_seen[oi]) {              /* first write = capture, pass through (mirror-guard) */
+                        ov_nat[oi] = v; ov_nat_hi[oi] = (uint16_t)hi; ov_seen[oi] = 1; ov_seen_cnt++;
+                        if (r == OV_ANCHOR) ov_master_v = hi - OV_ANCHOR_OFF;
+                    } else if (oarm >= 2) {          /* re-assert the whole set as Canon re-writes it */
+                        uint32_t nv;
+                        if (oarm == 2) {             /* verbatim: prove interception+atomicity holds */
+                            nv = ov_nat[oi];
+                        } else if (oarm == 3) {      /* parametric: hi = target_V + offset[i] */
+                            int tv = WEAK_READ(ov_target_v);
+                            uint32_t base = (ov_master_v ? ov_master_v : (uint32_t)ov_nat_hi[oi]);
+                            uint32_t tgt  = (tv > 0) ? (uint32_t)tv : base;
+                            uint32_t off  = (uint32_t)ov_nat_hi[oi] - base;   /* per-reg fixed offset */
+                            uint32_t nhi  = tgt + off;
+                            nv = (nhi << 16) | (ov_nat[oi] & 0xFFFF);
+                        } else {                     /* arm>=4: COHERENT develop source-window SHIFT down.
+                                                      * Shift Y-start+Y-end by ov_shift (read a lower band),
+                                                      * develop OUTPUT window held native => band-select,
+                                                      * buffer-safe. Decisive: does EEKO compositor follow? */
+                            int sh = WEAK_READ(ov_shift);
+                            if (is_srcwin && sh != 0) {
+                                int nhi = (int)ov_nat_hi[oi] + sh;
+                                if (nhi < 0) nhi = 0;
+                                if (nhi > 0x940) nhi = 0x940;       /* clamp < FOV ~2378 */
+                                nv = ((uint32_t)nhi << 16) | (ov_nat[oi] & 0xFFFF);
+                            } else {
+                                nv = ov_nat[oi];     /* output window + scaler held native */
+                            }
+                        }
+                        regs[1] = nv;
+                        ov_appl_cnt++;
+                    }
+                } else {
+                    ov_freeze_guard++;               /* out-of-band write to a set reg (skipped) */
+                }
+            }
+        }
+    }
+    if (r != 0xC0F13068) return;                /* tight early-return = minimal hot-path cost */
+    int arm = WEAK_READ(dev_dec_arm);
+    if (arm < 1) return;
+    if (lv_dispsize != 1 || WEAK_READ(crop_preset_index) != 1) return;
+    uint32_t val = regs[1];
+    uint32_t hi  = (val >> 16) & 0xFFFF;
+    uint32_t lo  = val & 0xFFFF;
+    c13068_seen++;
+    c13068_last = val;
+    if (hi > c13068_maxhi) c13068_maxhi = hi;
+    /* only the count write (high16 ~2339) — leave other C0F13068 writes untouched */
+    if (hi >= 0x900 && hi <= 0x960) {
+        if (arm >= 2) {
+            uint32_t nhi;
+            if (arm == 2) {                      /* mild: high16 -= sub */
+                uint32_t sub = (uint32_t)WEAK_READ(dev_dec_sub);
+                nhi = (sub >= hi) ? hi : (hi - sub);
+            } else {                             /* arm>=3 full 2:1 */
+                nhi = hi >> 1;
+            }
+            uint32_t nval = (nhi << 16) | lo;
+            regs[1] = nval;                      /* arg substitution -> committed by the displaced str */
+            c13068_new = nval;
+            c13068_patched++;
+        }
+    }
+}
+
+/* === BUILD 66 — LESRSZ V-ratio builder num/denom substitute (see decl block for full spec) ===
+ * patch.c trampoline passes regs=&saved r0..r12,lr and stack=ORIGINAL sp at entry -> stack[0]/
+ * stack[1] ARE the caller's outgoing param_5/param_6 in memory, read by the builder body via
+ * ldr [sp,#0x20/0x24] after its push -> writing them here = clean arg substitution (same
+ * mechanism class as engio_hook regs[1], just stack-side). */
+static void lesrsz_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
+{
+    lesrsz_hits++;
+    uint32_t cpc = (uint32_t)PATCH_HOOK_CALLER();
+    int unit;
+    if      (cpc == 0xFF68B734) unit = 0;  /* HD-V writer FUN_0068b704 -> C0F11BC8 cluster */
+    else if (cpc == 0xFF68B8D0) unit = 1;  /* LV-V writer FUN_0068b8a0 -> C0F11AC8 cluster */
+    else if (cpc == 0xFF68B7B0) unit = 2;  /* FUN_0068b780 -> C0F11B48 cluster */
+    else if (cpc == 0xFF68B94C) unit = 3;  /* FUN_0068b91c -> C0F11548 cluster */
+    else                      { unit = 4; lesz_cpc_other = cpc; }
+    lesz_cnt[unit]++;
+    lesz_den[unit] = stack[0];             /* param_5 = denom (native) */
+    lesz_num[unit] = stack[1];             /* param_6 = num   (native) */
+    lesz_ds[unit]  = (uint8_t)lv_dispsize;
+    if (unit <= 1) {
+        uint32_t p7 = stack[2];            /* param_7 = in-dims struct (24B from FUN_0068b3d4/b4f4) */
+        if (p7 && !(p7 & 3)) {
+            volatile uint32_t* d = (volatile uint32_t*)p7;
+            for (int i = 0; i < 6; i++) lesz_in[unit][i] = d[i];
+        }
+    }
+    int arm = WEAK_READ(lesrsz_arm);
+    if (arm < 2 || unit > 1) return;
+    if (lv_dispsize != 1 || WEAK_READ(crop_preset_index) != 1) return;
+    /* substitute num/denom -> builder derives dir=0(SHRINK) + ratio + out-dims coherently.
+     * mild = 261/290 ~ 0.90 (visible squeeze probe, output < native = under YUV wall);
+     * 2:1  = 261/513 ~ 0.509 (the real uncrop ratio, = Bilal's 0x1050201 class value). */
+    if ((unit == 0 && (arm == 2 || arm >= 4)) ||
+        (unit == 1 && (arm == 3 || arm >= 4))) {
+        uint32_t nd = (arm >= 5) ? 513 : 290;
+        stack[0] = nd;                     /* param_5 = denom */
+        stack[1] = 261;                    /* param_6 = num   */
+        lesz_nden = nd; lesz_nnum = 261;
+        lesz_patched++;
+    }
+}
+
+/* === BUILD 41 (2026-06-03) — dump the 0x6c EEKO SsrawToYuv CONVERSION DESCRIPTOR ==
+ * FUN_00511004 (0xFF511004, PathDrvWrap_EekoSsrawToYuvLvPath): malloc(0x6c)+memcpy(dst,
+ * param_1, 0x6c) then posts to EEKO. param_1 (r0 @entry) = the EXACT 0x6c block EEKO
+ * consumes — the conversion's expected geometry. Agent map: 0x18/0x1c X-window, 0x24/
+ * 0x28 Y-window (Y_end-Y_start = expected row count = the deliverable that timed out),
+ * 0x5c/0x60/0x64 te2 sub-dims. Dump all 27 words per X1/X5/X10 → REAL numbers, no
+ * upstream-struct guessing. Set 0x00 = free (no cache collision). Pure read. */
+#define B7_HOOK_ADDR 0xFF511004
+#define B7_HOOK_ORIG 0xE92D4070   /* stmdb sp!,{r4,r5,r6,lr} */
+static volatile int      b7_install_ret = -1;
+static volatile uint32_t b7_hits = 0;
+static volatile uint32_t b7_desc[3][27] = {{0}};  /* 0x6c = 27 words */
+static volatile uint8_t  b7_ds[3] = {0,0,0};
+
+static void b7_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
+{
+    b7_hits++;
+    uint32_t p1 = regs[0];
+    if (!p1 || (p1 & 3)) return;
+    int slot = b3_slot_for(lv_dispsize);
+    b7_ds[slot] = (uint8_t)lv_dispsize;
+    volatile uint32_t* d = (volatile uint32_t*)p1;
+    for (int i = 0; i < 27; i++) b7_desc[slot][i] = d[i];
+}
+
+/* === BUILD 4 (2026-06-02) — coherent g_config V-input recon/patch @0xFF510FB8 ==
+ * CONVERGENCE [[project_final_display_convergence_2026_06_02]]: FUN_00510fb8 (ICU,
+ * ROM 0xFF510FB8) allocs the 0x1F0 "__PathDrvWrap_EekoSsrawToYuvLvPa" msg and
+ * memcpy(msg, param_1, 0x1F0); msg → IPC cmd3 → fn_153e6 memcpy → g_config
+ * @0x01E81A80. So param_1 (=r0 at entry) IS the 0x1F0 g_config SOURCE, byte-1:1.
+ * The EEKO compositor FUN_008e34d2 (emits the 1280 window→C0F3B0xx that the LCD
+ * scans out) is REBUILT from g_config every reconfigure — so patching the SOURCE
+ * here BEFORE the memcpy makes EEKO recompute the whole compositor coherently
+ * (native-style mode change), NOT an output-force (those are dead). Coherent V-set
+ * (g_config dump offsets, X1 native): +0x44/+0x114 high16=1280, +0x144/+0x164/+0x188
+ * low16=1274. RAISE ALL TOGETHER (FUN_008d2940 ratio assert freezes on partial);
+ * keep H words (+0x40/+0x110/+0x15c=1904) + te2 ratio NATIVE (vertical only).
+ * patch_hook_function = SAFE (no EEKO hand-asm). LOG-FIRST: confirm param_1 carries
+ * the V at these offsets before arming (b4_arm exposed via crop_rec menu in next build). */
+#define B4_HOOK_ADDR  0xFF510FB8
+#define B4_HOOK_ORIG  0xE92D4070   /* stmdb sp!,{r4,r5,r6,lr} (memory-read confirmed) */
+#define B4_VMAX       1664
+extern volatile int __attribute__((weak)) b4_arm;     /* 0 = LOG/recon only. 1 = PATCH. crop_rec menu. */
+extern volatile int __attribute__((weak)) b4_target;  /* staged target V (crop_rec menu). */
+extern volatile int __attribute__((weak)) b4_diag;    /* BUILD 45 — 1 = write DISTINCT sentinels (propagation probe). */
+/* BUILD 45 readback of the SOURCE buffer right after sentinel write (confirms RMW stuck). */
+static volatile uint32_t b4_sent_rb[5] = {0};
+static volatile int      b4_install_ret = -1;
+static volatile uint32_t b4_hits   = 0;
+static volatile uint32_t b4_writes = 0;
+static volatile uint32_t b4_p1     = 0;
+/* per-dispsize native words: [0]=+0x44 [1]=+0x114 [2]=+0x144 [3]=+0x164 [4]=+0x188 [5]=+0x40(H) [6]=+0x15c(H) */
+static volatile uint32_t b4_w[3][7] = {{0}};
+static volatile uint8_t  b4_ds[3]   = {0,0,0};
+/* BUILD 24 — scan the g_config SOURCE msg for ALL fields ~1274 (the INPUT READ-EXTENT
+ * set: per-record +0x3c + +0x174/+0x178, separate from +0x164 output — workflow wr7f31mbx).
+ * Find every offset whose low16 OR high16 is in [1268,1282] = the V-bearing fields. */
+static volatile uint16_t b4_scan_off[20] = {0};
+static volatile uint32_t b4_scan_val[20] = {0};
+static volatile int      b4_scan_n        = 0;
+
+static void b4_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
+{
+    b4_hits++;
+    uint32_t p1 = regs[0];
+    b4_p1 = p1;
+    if (!p1 || (p1 & 3)) return;
+    volatile uint32_t* p = (volatile uint32_t*)p1;
+    int ds   = lv_dispsize;
+    int slot = b3_slot_for(ds);
+    /* recon — always-on, pure read (validates the coherent V-set patch target) */
+    b4_ds[slot]   = (uint8_t)ds;
+    b4_w[slot][0] = p[0x44/4];
+    b4_w[slot][1] = p[0x114/4];
+    b4_w[slot][2] = p[0x144/4];
+    b4_w[slot][3] = p[0x164/4];
+    b4_w[slot][4] = p[0x188/4];
+    b4_w[slot][5] = p[0x40/4];
+    b4_w[slot][6] = p[0x15c/4];
+    /* BUILD 24 — scan source for ALL ~1274 V-fields (X1 only). Finds the INPUT
+     * read-extent set (per-record +0x3c, +0x174/+0x178) we never patched. */
+    if (ds == 1) {
+        int n = 0;
+        for (int off = 0; off < 0x1f0 && n < 20; off += 4) {
+            uint32_t v = p[off >> 2];
+            uint32_t lo = v & 0xFFFF, hi = (v >> 16) & 0xFFFF;
+            if ((lo >= 1268 && lo <= 1282) || (hi >= 1268 && hi <= 1282)) {
+                b4_scan_off[n] = (uint16_t)off;
+                b4_scan_val[n] = v;
+                n++;
+            }
+        }
+        b4_scan_n = n;
+    }
+    /* PATCH — coherent V-set at the SOURCE before the memcpy. NOT armable in this
+     * build (b4_arm stays 0). RMW preserves the non-V half of each word. */
+    if (WEAK_READ(b4_arm) == 1 && WEAK_READ(crop_preset_index) == 1 /* B46: was crop_preset==17 — enum .bss@0x4 collides w/ index .data@0x4 in .sym => cam_dump weak-reads wrong value (b4w=0). index is reliably exported (CONFIG_INT). [[project_coherent_state_verified_2026_06_05]] */ && ds == 1) {
+        int t = WEAK_READ(b4_target);
+        if (t >= 1280 && t <= B4_VMAX) {
+            uint32_t hi = ((uint32_t)t) << 16;
+            uint32_t lo = (uint32_t)t & 0xFFFF;
+            /* BUILD 25 (2026-06-02) — STATIC TEMPLATE @0xFF93FAA0 (SSDEV_CON 1x3 g_config
+             * template, DAT_00342fe8+0x1f0) decoded: V=1274 has THREE copies +0x144/+0x164/
+             * +0x188 (+0x174/+0x178 are NOT V = workflow axis error). b4 raised +0x164/+0x188
+             * but NEVER +0x144 → HYPOTHESIS: +0x144 = the INPUT read-extent that stayed 1274
+             * → caused err70 (output raised, input clamped). Raise ALL THREE coherently +
+             * vBUF (b4_arm master enlarges YUV buffer). te2 UNTOUCHED (X1 1:1 PATH B, no freeze). */
+            /* BUILD 26 — CLAMP to the develop PLANE ceiling 1280 (o04->o08 span =
+             * 0x280000/0x800). BUILD 25 wrote 1290 = OVERRAN the plane by 10 rows ->
+             * err70 (NOT proof the input-read lever fails). Retest at 1280 (native+6,
+             * fits plane + vBUF-enlarged YUV buffer) to ISOLATE whether raising the 3
+             * V copies actually completes the conversion. If 1280 holds, the lever
+             * works and the plane span is the next ceiling to reconstruct. */
+            /* BUILD 37 — clamp raised 1280 -> plane ceiling 1536 (the develop plane is
+             * now enlarged to 0x300000=1536 rows by the gated patch above). Staged test
+             * = b4_target 1290 (the prior err70 point) now fits the enlarged plane → if
+             * the conversion COMPLETES, the plane was the ceiling and the lever works. */
+            uint32_t pv = (t > 1536) ? 1536u : (uint32_t)t;
+            uint32_t plo = pv & 0xFFFF;
+            /* BUILD 44 (2026-06-05) — THE MISSING FIELD: +0x46 = V READ-WINDOW source
+             * height. id=43 recon + Ghidra (FUN_008e3380/364a) PROVED: +0x46 native =
+             * 1280 = V-out(+0x164=1274)+6. Converter reads up to +0x46 source rows, writes
+             * +0x164 output rows. Raising +0x164 ALONE (all prior builds) left +0x46=1280
+             * → V-out>read-window → converter waits for rows that the window says don't
+             * exist → DELIVERY HANG = err70 (NOT an overrun). This is why BUILD 4/5/25/26
+             * "crashed": INCOMPLETE SET (missing +0x46), not a wrong branch. Scaling law
+             * (Ghidra-verified): producer p[0xc]=t+8 >= +0x46=t+6 >= +0x164=t. +0x46 is the
+             * high16 of the dword at +0x44 (native 0x05000000). +0x178 hi16 = read-window
+             * CENTER = (+0x46)/2 (cosmetic re-center, else off-center/clip; +0x178 read in
+             * g08==0 / X1 branch). te2/H/+0x168/+0x16c UNTOUCHED. [[project_coherent_state_verified_2026_06_05]] */
+            uint32_t rw = pv + 6;                 /* read-window = V-out + native 6-row margin */
+            if (rw > 1536) rw = 1536;             /* keep within develop plane ceiling */
+            if (WEAK_READ(b4_diag) == 1) {
+                /* BUILD 45 (2026-06-05) — DISTINCT per-field SENTINELS (offset-encoded) to
+                 * trace SOURCE->working-copy propagation. id=44 showed +0x164/+0x178 reached
+                 * the working copy but +0x144/+0x188/+0x46 stayed native; 2 Ghidra agents
+                 * conflict (no write-back found, yet revert observed). These sentinels +
+                 * V_OV_RWSCAN (full 0x1f0 scan) tell us per-field whether each write reaches,
+                 * and AT WHAT OFFSET (rules out offset-shift vs overwrite). */
+                p[0x144/4] = (p[0x144/4] & 0xFFFF0000) | 1444u;
+                p[0x164/4] = (p[0x164/4] & 0xFFFF0000) | 1464u;
+                p[0x188/4] = (p[0x188/4] & 0xFFFF0000) | 1488u;
+                p[0x44/4]  = (p[0x44/4]  & 0x0000FFFF) | (1446u << 16);
+                p[0x178/4] = (p[0x178/4] & 0x0000FFFF) | (1478u << 16);
+                b4_sent_rb[0] = p[0x144/4]; b4_sent_rb[1] = p[0x164/4];
+                b4_sent_rb[2] = p[0x188/4]; b4_sent_rb[3] = p[0x44/4];
+                b4_sent_rb[4] = p[0x178/4];
+            } else {
+                p[0x144/4] = (p[0x144/4] & 0xFFFF0000) | plo;        /* V-out twin */
+                p[0x164/4] = (p[0x164/4] & 0xFFFF0000) | plo;        /* V-out -> EDMAC -> C0F11394 */
+                p[0x188/4] = (p[0x188/4] & 0xFFFF0000) | plo;        /* compositor window V */
+                p[0x44/4]  = (p[0x44/4]  & 0x0000FFFF) | (rw << 16); /* +0x46 = V READ-WINDOW (THE FIX) */
+                p[0x178/4] = (p[0x178/4] & 0x0000FFFF) | ((rw >> 1) << 16); /* +0x17a = read-window center = rw/2 */
+            }
+            (void)hi; (void)lo;
+            b4_writes++;
+        }
+    }
+    if (0) {  /* BUILD 17 dead block retained for history */
+        int t = 0; if (t) {
+            uint32_t hi = 0, lo = 0;
+            /* BUILD 17 — g_config DISPLAY writes DISABLED (producer-isolation test).
+             * FUN_00510fb8 = the WRONG (==0 setup) branch per workflow + these raise
+             * the DISPLAY window (FUN_008e37b8 reads g_config +0x164) → display asks
+             * 1450 while conversion still writes 1274 → over-read. Disable to isolate
+             * the producer (vssdev). Re-enable in BUILD 18 once producer is validated. */
+            (void)hi;
+            /* BUILD 23 — re-enable ONLY +0x164 (V = scaler-V mult, FUN_008e37b8 -> C0F11394).
+             * Clean staged test of the DISPLAY-SIZE lever in isolation: does C0F11394 follow
+             * b4_target, and does the conversion hang (err70) or have slack? FUN_00510fb8 runs
+             * on each LV reconfigure (==0 path setup), so this g_config build carries +0x164=T
+             * -> FUN_008e37b8 computes C0F11394 V=T. Start T=1290 (+16 rows). +0x44/+0x188
+             * stay native (compositor) — test SIZE alone first to read C0F11394 cleanly. */
+            p[0x164/4] = (p[0x164/4] & 0xFFFF0000) | lo;
+            b4_writes++;
+        }
+    }
+}
+
+/* === VERIFY (2026-06-17, id=73) — FUN_00511358 0x2ec EEKO-payload block recon =======
+ * [[project_icu_eeko_ipc_payload_path_2026_06_17]]: the EEKO config family copies
+ * payload+0x180 (0x5b dwords = 0x16c B; 0x180+0x16c = 0x2ec = whole block). ICU
+ * FUN_00511358(blk,0) (called from FUN_0034310c = SSDEV_StartSsDevelopPath) registers
+ * 0x2ec blocks and cache-flushes the RAM ones (FUN_000c13f0 size 0x2ec) for the
+ * coprocessor -> the FLUSHED RAM block is the live EEKO-payload candidate. Two static
+ * call sites: ROM template (DAT_00343984+idx*0x2ec = 0xFF943D3C+.., bit30 SET -> flush
+ * skipped) and RAM block (param_2[0xb]+0x478, bit30 CLEAR -> flushed). Static read of
+ * the ROM template showed +0x180 IDENTICAL across idx0..7 (const 8192/4096) = NOT
+ * per-mode -> the per-mode resize geometry, if it exists at +0x180, must live in the
+ * RAM block. THIS HOOK captures the runtime param_1 class (ROM/RAM via bit30) + its
+ * +0x180 region per dispsize + scans 0x180..0x2ec of the X1 RAM block for dim-like
+ * values (1274/2339/784) = decisive: does the live EEKO payload carry resize geometry
+ * we could substitute here (hook FUN_00511358 before the cache flush, upstream of EEKO
+ * recompute, persists vs B68 MMIO clobber)? PASSIVE, read-only, bounds-checked.
+ * Cache set (0x511358>>5)&0x3f = 0x1A = FREE (b4=0x3D b6=0x3A b7=0x00 engio=0x24
+ * lesrsz=0x0F vBUF-W=0x39). */
+#define B8_HOOK_ADDR 0xFF511358
+#define B8_HOOK_ORIG 0xE92D40F8   /* stmdb sp!,{r3,r4,r5,r6,r7,lr} (ROM-read confirmed) */
+static volatile int      b8_install_ret = -1;
+static volatile uint32_t b8_hits = 0;
+static volatile uint32_t b8_p1   = 0;
+static volatile uint32_t b8_nrom = 0, b8_nram = 0;   /* call counts by class */
+static volatile uint32_t b8_ptr [3][2]    = {{0}};   /* [dispsize-slot][0=ROM,1=RAM] block base */
+static volatile uint32_t b8_w180[3][2][8] = {{{0}}}; /* +0x180..+0x19c per slot/class */
+static volatile uint16_t b8_soff[12] = {0};          /* X1 RAM-block dim scan: offsets */
+static volatile uint32_t b8_sval[12] = {0};          /* X1 RAM-block dim scan: values  */
+static volatile int      b8_sn = 0;
+static volatile uint8_t  b8_ds[3] = {0,0,0};
+
+static void b8_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
+{
+    b8_hits++;
+    uint32_t p1 = regs[0];
+    b8_p1 = p1;
+    if (!p1 || (p1 & 3)) return;
+    /* sanity: shared RAM (<0x10000000) or ROM (>=0xFF000000) only */
+    if (!(p1 < 0x10000000u || p1 >= 0xFF000000u)) return;
+    int cls = (p1 & 0x40000000u) ? 0 : 1;   /* bit30 SET = ROM/cached (flush skipped); CLEAR = RAM/flushed */
+    if (cls) b8_nram++; else b8_nrom++;
+    int ds   = lv_dispsize;
+    int slot = b3_slot_for(ds);
+    b8_ds[slot] = (uint8_t)ds;
+    volatile uint32_t* p = (volatile uint32_t*)p1;
+    if (b8_ptr[slot][cls] == 0) {                 /* first of each class per dispsize */
+        b8_ptr[slot][cls] = p1;
+        for (int i = 0; i < 8; i++) b8_w180[slot][cls][i] = p[(0x180/4) + i];
+    }
+    if (ds == 1 && cls == 1) {                     /* scan the live X1 RAM block 0x180..0x2ec */
+        int n = 0;
+        for (int off = 0x180; off < 0x2ec && n < 12; off += 4) {
+            uint32_t v  = p[off >> 2];
+            uint32_t lo = v & 0xFFFF, hi = (v >> 16) & 0xFFFF;
+            if ((lo >= 780 && lo <= 2400) || (hi >= 780 && hi <= 2400)) {
+                b8_soff[n] = (uint16_t)off;
+                b8_sval[n] = v;
+                n++;
+            }
+        }
+        b8_sn = n;
+    }
+}
+
+/* ========================================================================
+ * BUILD 49 (2026-06-06) — FUN_008e37b8 post-memcpy THUMB ROM hook (THE coherent node).
+ * Ghidra-verified [[project_hook_point_verified_2026_06_06]]: FUN_008e37b8 (0xFF8E37B8,
+ * THUMB) does memcpy(g_config 0x01E81A80, param_1, 0x1f0) @0xFF8E37C6, THEN computes
+ * C(source height @0x01E81C9C+0xc) + producer(Preview_Control 0x01E81C70) + EDMAC
+ * (C0F11394) all from g_config[0x164] (=MASTER V). Every prior b4 build patched
+ * FUN_00510fb8 = the SETUP branch (param_1[0x85]==0); the live per-frame path
+ * re-memcpys native values -> +0x164 reverted (only +0x188 stuck, compositor-only ->
+ * black bars gone but starve/hang). Patching the g_config DEST HERE (after memcpy,
+ * before all consumers) is coherent every reconfigure: FUN_008e37b8 recomputes
+ * C/producer/EDMAC from our raised value -> no delivery-hang. patch_hook_function is
+ * ARM-only (can't hook Thumb), and there is NO ARM caller / no static dispatch ptr
+ * (two Ghidra agents), so this is a hand-assembled Thumb trampoline + 3-word RMW ROM
+ * patch (keystone-assembled, capstone-verified — /tmp/e37_build2.py).
+ * Hook @0xFF8E37CA: `ldr.w pc,[pc,#4]` -> e37_tramp (RMW because the 4-byte strd @D2
+ * blocks any clean 4-aligned 8-byte window; CA-D1 = 4 clean 2-byte instrs). Trampoline
+ * calls e37_patch_gconfig (C), re-execs the 4 displaced Thumb instrs (ldr r7=0x01E80390,
+ * movs r5#0, ldr r4=0x01E81A80, movs r0#0x11, strd r5,r0,[r7,#0x58]) then returns to
+ * 0xFF8E37D6. Gate crop_preset_index==1 && X1. e37_arm(=b4_arm)==0 => passthrough
+ * (trampoline runs, patch skipped) = integrity test isolating asm from logic (v260
+ * protocol). Install gated by e37_install (crop_rec menu, default 0). Trampoline lives
+ * in module memory (ICU-executable, proven by patch_hook_function's logging_hooks). */
+#define E37_GCFG   0x01E81A80
+#define E37_VMAX   1664
+extern volatile int __attribute__((weak)) e37_install;   /* crop_rec menu: 1 = plant ROM hook */
+/* b4_arm (PATCH vs passthrough) + b4_target (target V) reused — declared above. */
+
+static volatile uint32_t e37_fires      = 0;   /* trampoline C-handler invocations */
+static volatile uint32_t e37_writes     = 0;   /* times g_config actually patched */
+static volatile int      e37_patched    = 0;   /* ROM hook planted */
+static volatile int      e37_ret        = -1;  /* install rc (3 patch_memory packed) */
+static volatile uint32_t e37_tramp_addr = 0;
+
+/* 48-byte Thumb-2 trampoline. keystone-assembled + capstone round-trip verified.
+ * cfunc_lit @ +0x28 = 0 (patched at install -> &e37_patch_gconfig). ret_lit @+0x2C =
+ * 0xFF8E37D7 (return into FUN_008e37b8 @0xFF8E37D6 | Thumb). DO NOT EDIT BYTES BY HAND. */
+static __attribute__((aligned(4))) uint8_t e37_tramp[48] = {
+    0x2D,0xE9,0x0F,0x50,  /* +00 push.w {r0-r3,r12,lr}      */
+    0x08,0x48,            /* +04 ldr   r0,[pc,#0x20]=cfunc  */
+    0x80,0x47,            /* +06 blx   r0                   */
+    0xBD,0xE8,0x0F,0x50,  /* +08 pop.w {r0-r3,r12,lr}       */
+    0x40,0xF2,0x90,0x37,  /* +0C movw  r7,#0x0390           */
+    0xC0,0xF2,0xE8,0x17,  /* +10 movt  r7,#0x01E8 (=0x01E80390) */
+    0x00,0x25,            /* +14 movs  r5,#0                */
+    0x41,0xF6,0x80,0x24,  /* +16 movw  r4,#0x1A80           */
+    0xC0,0xF2,0xE8,0x14,  /* +1A movt  r4,#0x01E8 (=0x01E81A80) */
+    0x11,0x20,            /* +1E movs  r0,#0x11             */
+    0xC7,0xE9,0x16,0x50,  /* +20 strd  r5,r0,[r7,#0x58]     */
+    0xDF,0xF8,0x04,0xF0,  /* +24 ldr.w pc,[pc,#4]=ret_lit   */
+    0x00,0x00,0x00,0x00,  /* +28 cfunc_lit (install-patched)*/
+    0xD7,0x37,0x8E,0xFF   /* +2C ret_lit = 0xFF8E37D7       */
+};
+
+/* Trampoline C handler (no args). Patches g_config DEST after the memcpy, before
+ * FUN_008e37b8's C/producer/EDMAC computations. MUST be fast + non-blocking. */
+static void e37_patch_gconfig(void)
+{
+    e37_fires++;
+    if (WEAK_READ(b4_arm) != 1) return;                 /* passthrough = integrity test */
+    if (WEAK_READ(crop_preset_index) != 1) return;      /* 1x3 only */
+    if (lv_dispsize != 1) return;                       /* X1 only */
+    int t = WEAK_READ(b4_target);
+    if (t < 1280 || t > E37_VMAX) return;
+    uint32_t lo = (uint32_t)t & 0xFFFF;
+    uint32_t rw = (uint32_t)t + 6;                      /* +0x46 read-window = V+6 (native delta) */
+    volatile uint32_t* g = (volatile uint32_t*)E37_GCFG;
+    g[0x144/4] = (g[0x144/4] & 0xFFFF0000) | lo;        /* V twin */
+    g[0x164/4] = (g[0x164/4] & 0xFFFF0000) | lo;        /* MASTER V -> C/producer/EDMAC->C0F11394 */
+    g[0x188/4] = (g[0x188/4] & 0xFFFF0000) | lo;        /* compositor window V */
+    g[0x44/4]  = (g[0x44/4]  & 0x0000FFFF) | (rw << 16);/* +0x46 read-window V */
+    g[0x178/4] = (g[0x178/4] & 0x0000FFFF) | ((rw >> 1) << 16); /* +0x17a center = rw/2 */
+    e37_writes++;
+}
+
+/* === OMNIBUS RECON A (2026-06-02) — PROPERTY 0x80000039 (movie-param) capture ==
+ * The untouched UPSTREAM config-block layer (consolidation w7m3e3fef). FUN_002e9664
+ * @0xFF2E9664 reads a 6-word block {mode,size,framerate,type,zoom,+1} from PROP
+ * 0x80000039 and pushes it to WinSystem; the WHOLE LV reconfigure (develop->g_config
+ * ->EEKO) derives from it. = Bilal "per-preset source globals" at the Canon PROPERTY
+ * layer the project never reached. Capture per dispsize to see if 'size'/'framerate'
+ * carry the per-preset geometry/timing. buf[0]=mode buf[1]=size buf[2]=framerate
+ * buf[3]=type buf[4]=zoom. PURE RECON (read-only PROP_HANDLER). */
+#define PROP_MOVIE_PARAM_5D3 0x80000039
+static volatile uint32_t pmv[3][6]  = {{0}};   /* per-dispsize movie-param words */
+static volatile uint8_t  pmv_ds[3]  = {0,0,0};
+static volatile uint32_t pmv_hits   = 0;
+static volatile uint32_t pmv_len    = 0;
+
+PROP_HANDLER(PROP_MOVIE_PARAM_5D3)
+{
+    pmv_hits++;
+    pmv_len = len;
+    int slot = b3_slot_for(lv_dispsize);
+    pmv_ds[slot] = (uint8_t)lv_dispsize;
+    int n = (int)(len >> 2);
+    if (n > 6) n = 6;
+    if (n < 0) n = 0;
+    for (int i = 0; i < n; i++) pmv[slot][i] = buf[i];
+}
+
+/* vBUF hook — YUV develop buffer redirect @ 0xFF166170 (str r2,[r0,#0] in
+ * mnavLvAllocateWriteMemory FUN_00166080). r2=base, r5=size, r0/r1=out ptrs.
+ * When base==0x4EE00000 (type-0xd LV YUV) && armed && 1x3: redirect base->Ext1
+ * (0x4A000000) + size->0xE00000. = Bilal recipe step 3 (bigger buffer before V).
+ * Build1: redirect only (native V) to validate Ext1 free + consumers follow. */
+extern volatile int      __attribute__((weak)) vbuf_arm;
+extern volatile uint32_t __attribute__((weak)) vbuf_ext1_base;
+extern volatile uint32_t __attribute__((weak)) vbuf_ext1_size;
+/* vFINAL coherent ingest-raise. te2 V_in raised in crop_rec idle; C0F08030 (ingest row
+ * count) raised HERE via FUN_00491720 hook (param_1[8] = regs[5] @ 0xFF491988). */
+extern volatile int      __attribute__((weak)) vfinal_mode;
+extern volatile int      __attribute__((weak)) vfinal_vin;
+extern volatile int      __attribute__((weak)) vfinal_writes;
+extern volatile uint32_t __attribute__((weak)) vfinal_te2[];
+extern volatile int      __attribute__((weak)) vcrop_mode;
+extern volatile int      __attribute__((weak)) vcrop_writes;
+extern volatile uint32_t __attribute__((weak)) vcrop_native_5c;
+extern volatile uint32_t __attribute__((weak)) vcrop_native_64;
+extern volatile int      __attribute__((weak)) vat_mode;
+extern volatile uint32_t __attribute__((weak)) vat_iv4;
+extern volatile uint32_t __attribute__((weak)) vat_ent0_live;
+extern volatile uint32_t __attribute__((weak)) vat_ent1_live;
+extern volatile int      __attribute__((weak)) vat_writes;
+extern volatile uint32_t __attribute__((weak)) vat_ent1;
+extern volatile uint32_t __attribute__((weak)) vfinal_iv4;
+extern volatile uint32_t __attribute__((weak)) vfinal_idx[];
+extern volatile uint32_t __attribute__((weak)) vfinal_ent[];
+extern volatile int      __attribute__((weak)) vfb_mode;
+extern volatile int      __attribute__((weak)) vfb_v;
+extern volatile int      __attribute__((weak)) vfb_denom;
+extern volatile int      __attribute__((weak)) vfb_edmac_en;
+extern volatile int      __attribute__((weak)) vfb_writes;
+extern volatile int      __attribute__((weak)) vfb_applied;
+extern volatile uint32_t __attribute__((weak)) vfb_te2_vin_live;
+extern volatile uint32_t __attribute__((weak)) vfb_size_live;
+extern volatile uint32_t __attribute__((weak)) vfb_edmac_live;
+extern volatile int      __attribute__((weak)) ved_mode;
+extern volatile int      __attribute__((weak)) ved_chan;
+extern volatile int      __attribute__((weak)) ved_ya;
+extern volatile int      __attribute__((weak)) vsrc_mode;
+extern volatile int      __attribute__((weak)) vsrc_v;
+extern volatile uint32_t __attribute__((weak)) vsrc_state;
+extern volatile uint32_t __attribute__((weak)) vsrc_rec;
+extern volatile uint32_t __attribute__((weak)) vsrc_native_v;
+extern volatile uint32_t __attribute__((weak)) vsrc_native_h;
+extern volatile int      __attribute__((weak)) vsrc_is_ram;
+extern volatile int      __attribute__((weak)) vsrc_writes;
+/* vTE2T — te2 entry+0x08 (preview V) change-tracker (crop_rec idle, recon). */
+extern volatile int      __attribute__((weak)) vte2t_mode;
+extern volatile int      __attribute__((weak)) vte2t_v;
+extern volatile int      __attribute__((weak)) vte2t_ring_idx;
+extern volatile int      __attribute__((weak)) vte2t_changes;
+extern volatile int      __attribute__((weak)) vte2t_writes;
+extern volatile uint32_t __attribute__((weak)) vte2t_h;
+extern volatile uint32_t __attribute__((weak)) vte2t_v_cur;
+extern volatile uint32_t __attribute__((weak)) vte2t_30;
+extern volatile uint32_t __attribute__((weak)) vte2t_40;
+extern volatile uint32_t __attribute__((weak)) vte2t_44;
+extern volatile uint32_t __attribute__((weak)) vte2t_50;
+extern volatile uint32_t __attribute__((weak)) vte2t_54;
+extern volatile uint32_t __attribute__((weak)) vte2t_d0;
+extern volatile uint32_t __attribute__((weak)) vte2t_v_first;
+extern volatile uint32_t __attribute__((weak)) vte2t_v_min;
+extern volatile uint32_t __attribute__((weak)) vte2t_v_max;
+extern volatile uint32_t __attribute__((weak)) vte2t_mi1;
+extern volatile uint32_t __attribute__((weak)) vte2t_mi2;
+extern volatile uint32_t __attribute__((weak)) vte2t_active;
+extern volatile uint32_t __attribute__((weak)) vte2t_active_v;
+extern volatile uint32_t __attribute__((weak)) vte2t_req;
+extern volatile uint32_t __attribute__((weak)) vte2t_app;
+extern volatile uint32_t __attribute__((weak)) vte2t_ring_ms[];
+extern volatile uint32_t __attribute__((weak)) vte2t_ring_v[];
+extern volatile uint32_t __attribute__((weak)) vte2t_ring_src[];
+/* vED — SetEDmac WORKER (FUN_ffa02c84, RAM-reloc @0x000124C4) ya-substitute.
+ * regs: r0=chan r1=addr r2=EDMAC_INFO* r3=flags. Worker packs size=(ya<<16)|xa
+ * from [r2+0x1c]=ya later -> modifying it at entry takes effect. LOG counts +
+ * captures native ya/addr for the target channel; PATCH writes ved_ya (gated). */
+static volatile int      ved_install_ret  = -1;
+static volatile uint32_t ved_hits         = 0;   /* total worker calls seen */
+static volatile uint32_t ved_chan_hits    = 0;   /* calls matching ved_chan */
+static volatile int      ved_writes       = 0;
+static volatile uint32_t ved_last_addr    = 0;
+static volatile uint32_t ved_last_info    = 0;
+static volatile uint32_t ved_last_native_ya = 0;
+static volatile uint32_t ved_last_native_xa = 0;
+static void ved_worker_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
+{
+    ved_hits++;
+    /* recon ALWAYS runs when hook installed (read-only, cheap) — independent of
+     * ved_mode so we don't miss the channel if menu left OFF. Only PATCH is gated. */
+    uint32_t chan = regs[0];
+    if (chan != (uint32_t)WEAK_READ(ved_chan)) return;
+    uint32_t addr = regs[1], info = regs[2];
+    ved_chan_hits++;
+    ved_last_addr = addr;
+    ved_last_info = info;
+    if (info >= 0x1000 && info < 0x40000000 && (info & 3) == 0) {
+        ved_last_native_ya = MEM(info + 0x1c);
+        ved_last_native_xa = MEM(info + 0x14);
+        if (WEAK_READ(ved_mode) >= 2 && lv && lv_dispsize == 1 && WEAK_READ(crop_preset_index) == 1) {
+            MEM(info + 0x1c) = (uint32_t)WEAK_READ(ved_ya);   /* in-flow line-count substitute */
+            ved_writes++;
+        }
+    }
+    (void)stack; (void)pc;
+}
+/* vSRC prepro V-load hook (FUN_ff492274 @0xFF492390 = `ldr r1,[r0,#0x10]`, r0=rec).
+ * Runs DURING reconfigure when LVx1_STATE is live (idle reads garbage). regs[0]=rec
+ * (per-mode geometry record). PATCH source MEM(rec+0x10)=vsrc_v if RAM+sane -> the
+ * re-executed ldr + all consumers (MARV/buffer/EEKO) reading rec this reconfigure get
+ * raised V coherently. LOG resolves reconfigure-time rec ROM/RAM + confirms native=1274. */
+static volatile int      vsrch_install_ret = -1;
+static volatile uint32_t vsrch_hits = 0, vsrch_writes = 0;
+static volatile uint32_t vsrch_last_rec = 0, vsrch_last_v = 0;
+static void vsrc_vload_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
+{
+    vsrch_hits++;
+    uint32_t rec = regs[0];
+    vsrch_last_rec = rec;
+    if (rec >= 0x1000 && rec < 0xFFFFFFF0 && (rec & 3) == 0) {
+        uint32_t v = MEM(rec + 0x10);
+        vsrch_last_v = v;
+        if (WEAK_READ(vsrc_mode) >= 2 && rec < 0xE0000000 &&
+            v >= 512 && v <= 2400 &&
+            lv && lv_dispsize == 1 && WEAK_READ(crop_preset_index) == 1) {
+            MEM(rec + 0x10) = (uint32_t)WEAK_READ(vsrc_v);   /* coherent source substitute */
+            vsrch_writes++;
+        }
+    }
+    (void)stack; (void)pc;
+}
+static volatile int      vfinal_v_install_ret = -1;
+static volatile int      vfinal_v_hits        = 0;
+static volatile uint32_t vfinal_v_native      = 0;
+/* vRECON (2026-05-27): the vfinal hook @0xFF491988 fires DURING the 1x3 X1 prepro
+ * reconfigure (confirmed: vfinal_v_hits>0). r4 = work-struct base (param_1), r5 = V
+ * (work+0x20). At THIS firing moment the LVx1_STATE @0x00032570 is live (unlike idle,
+ * where vSRC v2 read garbage). Capture the work-struct + the live per-mode geometry
+ * record (state[0x10] -> record, record+0x10 = the COHERENT source V that fans out to
+ * MARV+EEKO+buffer). If rec is RAM + rec+0x10==1274 HERE, this firing site is a valid
+ * coherent-source patch point. Passive, guarded reads only. */
+static volatile uint32_t vrecon_work   = 0;   /* r4 = work-struct base                */
+static volatile uint32_t vrecon_w20    = 0;   /* MEM(work+0x20) = V (==regs[5])        */
+static volatile uint32_t vrecon_w24    = 0;   /* MEM(work+0x24) = H offset (param_1[9])*/
+static volatile uint32_t vrecon_state0 = 0;   /* MEM(0x00032570) = state[0] (sub-buf)  */
+static volatile uint32_t vrecon_rec    = 0;   /* MEM(0x00032570+0x10) = record ptr     */
+static volatile uint32_t vrecon_rec_v  = 0;   /* MEM(rec+0x10) = coherent source V     */
+static volatile uint32_t vrecon_rec_h  = 0;   /* MEM(rec+0x08) = source H              */
+static volatile int      vrecon_rec_isram = 0;/* rec in RAM (<0xE0000000) = patchable  */
+static void vfinal_v_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
+{
+    vfinal_v_hits++;
+    vfinal_v_native = regs[5];          /* native V (param_1[8]) = C0F08030 ingest (4562). LOG-only.
+                                         * First PATCH isolates te2 V_in (scaler ingest); C0F08030
+                                         * native=4562 already >2340, so don't touch yet. */
+    /* vRECON: work-struct + live per-mode record capture (passive). */
+    uint32_t work = regs[4];
+    vrecon_work = work;
+    if (work >= 0x1000 && work < 0xFFFFFFF0 && (work & 3) == 0) {
+        vrecon_w20 = MEM(work + 0x20);
+        vrecon_w24 = MEM(work + 0x24);
+    }
+    vrecon_state0 = MEM(0x00032570);
+    uint32_t rec = MEM(0x00032570 + 0x10);   /* state[0x10] = active per-mode record ptr */
+    vrecon_rec = rec;
+    if (rec >= 0x1000 && rec < 0xFFFFFFF0 && (rec & 3) == 0) {
+        vrecon_rec_v = MEM(rec + 0x10);
+        vrecon_rec_h = MEM(rec + 0x08);
+        vrecon_rec_isram = (rec < 0xE0000000) ? 1 : 0;
+    }
+    (void)regs; (void)stack; (void)pc;
+}
+static volatile int      vbuf_install_ret = -1;
+static volatile int      vbuf_calls       = 0;
+static volatile int      vbuf_hit_4ee     = 0;
+static volatile int      vbuf_redir       = 0;
+static volatile int      vbuf_last_preset = -1;
+static volatile uint32_t vbuf_last_base   = 0;
+static void vbuf_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
+{
+    vbuf_calls++;
+    uint32_t base = regs[2];
+    vbuf_last_base = base;
+    if (base == 0x4EE00000u) {            /* type-0xd LV YUV buffer */
+        vbuf_hit_4ee++;
+        vbuf_last_preset = (int)WEAK_READ(crop_preset_index);
+        /* BUILD 14 — b4_arm is the MASTER coherent switch. Base-relocate engages
+         * on EITHER vbuf_arm (standalone, proven-safe native-size test) OR b4_arm
+         * (full coherent set). This way flipping B4=PATCH alone brings up the
+         * WHOLE set (buffer+V+producer) on ONE reconfigure — no isolated-component
+         * arming (that froze: see feedback_deadend_incomplete_set_lens). */
+        int master = WEAK_READ(b4_arm);
+        if ((WEAK_READ(vbuf_arm) || master) && WEAK_READ(crop_preset_index) == 1) {
+            regs[2] = WEAK_READ(vbuf_ext1_base);   /* base -> 0x4A000000 (Ext1) */
+            /* SIZE redirect ONLY with b4_arm (coherent with the V raise). The
+             * oversized buffer is a GEOMETRY SIGNAL (consumers derive rows from
+             * size) → arming it WITHOUT the matching g_config/producer V froze
+             * (BUILD 13 logs: vBUF size armed alone = freeze, b4 never fired).
+             * Native-size relocate (b4 off) = proven no-freeze. */
+            if (master && WEAK_READ(b4_target) > 1280) {
+                /* +96 rows margin: vssdev raises develop window to b4_target+38; the
+                 * conversion buffer must hold the LARGER (window), so size for
+                 * b4_target+96 to avoid an 8-38 row overflow. */
+                uint32_t t  = (uint32_t)WEAK_READ(b4_target) + 96u;
+                uint32_t sz = (t * 3808u + 0xFFFu) & ~0xFFFu;
+                if (sz > 0x4A2000u && sz <= WEAK_READ(vbuf_ext1_size)) regs[5] = sz;
+            }
+            vbuf_redir++;
+        }
+    }
+}
+
+/* vBUF-W hook — YUV WRITE allocator redirect @ 0xFF165F24 (str r3,[r0,#0] in
+ * mnavLvAllocateWriteMemory FUN_00165E30, type-0xd). Agent proved reader (FUN_00166080,
+ * hooked @0xFF166170) and WRITER (this, FUN_00165E30) are SEPARATE functions -> we only
+ * redirected the reader -> writer wrote native 0x4EE00000 while reader read Ext1 -> flicker.
+ * Redirect r3 (write base) -> Ext1 too, so reader+writer agree. Keep native size. */
+static volatile int vbuf_w_install_ret = -1;
+static volatile int vbuf_w_redir       = 0;
+static volatile int vbuf_w_hit         = 0;
+static void vbuf_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
+{
+    if (regs[3] == 0x4EE00000u) {            /* type-0xd LV YUV write base */
+        vbuf_w_hit++;
+        /* BUILD 14 — match reader: engage on vbuf_arm OR b4_arm (master). Writer
+         * must agree with reader on base or reader-Ext1/writer-native split tears. */
+        if ((WEAK_READ(vbuf_arm) || WEAK_READ(b4_arm)) && WEAK_READ(crop_preset_index) == 1) {
+            regs[3] = WEAK_READ(vbuf_ext1_base);   /* -> 0x4A000000, native size kept (r5) */
+            vbuf_w_redir++;
+        }
+    }
+}
+
+/* v247 hook — _EngDrvOut entry @ 0xFF290C80. Filter MARV + EEKO targets,
+ * push into ring for post-cycle write-order analysis. PASSIVE.
+ *
+ * v2 (2026-05-17 PM6 update): Drop self-flood from our own crop_rec.c
+ * (line 2160-2180 writes 0xC0F0815C as part of reg_override_1x3 every
+ * frame, 60%+ of ring entries). Empirical pt0001_001..018: ring
+ * dominated by ca=0x16014f34 reg=0xC0F0815C — useless for retrigger
+ * analysis. Plus dedicated rings for the V/mode/H trio (08030/24/38)
+ * empirically written in lock-step by FUN_00345xxx (pt0001 init dump). */
+static void v247_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
+{
+    /* v250 (2026-05-21) — UNFILTERED snapshot at chokepoint entry. Captures
+     * every ICU _EngDrvOut write (incl. self-flood) for completeness. Map
+     * accumulates across LV session → final RATE dump emits 3-way diff. */
+    v250_record_icu(regs[0], regs[1],
+                    (uint32_t)PATCH_HOOK_CALLER(), (int)lv_dispsize);
+
+    uint32_t reg = regs[0];
+
+    /* Self-flood drop — crop_rec.c:2160 reg_override path. Useless for
+     * MARV retrigger analysis, dominates ring otherwise. */
+    if (reg == 0xC0F0815Cu) { v247_skipped_self++; return; }
+
+    /* Fast range check — most _EngDrvOut calls miss. */
+    int is_marv = ((reg & 0xFFFFF000u) == 0xC0F08000u);
+    int is_eeko_size   = (reg == 0xC0F11394u);
+    int is_eeko_chroma = (reg == 0xC0F1A00Cu);
+    int is_lvscale     = (reg == 0xC0F11ACCu);  /* YUV_LV_S_V aspect on screen */
+    if (!is_marv && !is_eeko_size && !is_eeko_chroma && !is_lvscale) return;
+
+    int named = -1;
+    for (int i = 0; i < 5; i++) {
+        if (reg == v247_named_regs[i]) { named = i; break; }
+    }
+    if (named >= 0) v247_per_reg[named]++;
+    if (is_marv)    v247_marv_count++;
+    v247_total++;
+
+    int32_t ms = (int32_t)get_ms_clock() - wtrace_t0;
+    uint8_t ds = (uint8_t)lv_dispsize;
+    uint8_t pr = (uint8_t)(WEAK_READ(crop_preset_index) & 0xff);
+    uint32_t lr = (uint32_t)PATCH_HOOK_CALLER();
+    uint32_t val = regs[1];
+
+    /* Per-reg dedicated rings for V/mode/H trio (always visible). */
+    if (reg == 0xC0F08030u) {
+        uint32_t w = v247_m30_w & (V247_M30_RING - 1);
+        v247_m30_w = (v247_m30_w + 1) & (V247_M30_RING - 1);
+        v247_m30[w].ms = ms; v247_m30[w].dispsize = ds;
+        v247_m30[w].preset = pr; v247_m30[w].val = val;
+        v247_m30[w].caller_pc = lr;
+    } else if (reg == 0xC0F08024u) {
+        uint32_t w = v247_m24_w & (V247_M24_RING - 1);
+        v247_m24_w = (v247_m24_w + 1) & (V247_M24_RING - 1);
+        v247_m24[w].ms = ms; v247_m24[w].dispsize = ds;
+        v247_m24[w].preset = pr; v247_m24[w].val = val;
+        v247_m24[w].caller_pc = lr;
+    } else if (reg == 0xC0F08038u) {
+        uint32_t w = v247_m38_w & (V247_M38_RING - 1);
+        v247_m38_w = (v247_m38_w + 1) & (V247_M38_RING - 1);
+        v247_m38[w].ms = ms; v247_m38[w].dispsize = ds;
+        v247_m38[w].preset = pr; v247_m38[w].val = val;
+        v247_m38[w].caller_pc = lr;
+    }
+
+    /* Main ring captures everything that passes the filter. */
+    uint32_t w = v247_ring_w & (V247_RING - 1);
+    v247_ring_w = (v247_ring_w + 1) & (V247_RING - 1);
+
+    v247_ring[w].ms        = ms;
+    v247_ring[w].reg_idx   = (uint8_t)(named >= 0 ? named : 0xff);
+    v247_ring[w].dispsize  = ds;
+    v247_ring[w].flags     = pr;
+    v247_ring[w].reg       = reg;
+    v247_ring[w].val       = val;
+    v247_ring[w].caller_pc = lr;
+}
+
+/* === v248 (2026-05-17 PM8b) — YUV LV scaler arg tracer (PASSIVE). ===
+ *
+ * Hook FUN_0068B8A0 @ 0xFF68B8A0 entry. ROM-verified writer of 8-reg cluster
+ * C0F11AC8..C0F11AE4 via FUN_0068B1F8 (struct builder) → FUN_00290DA4
+ * (EngDrvOuts batch). NOTE: batch writer FUN_00290DA4 does direct *ptr=val
+ * loop — BYPASSES _EngDrvOut → v247 hook MISSES these writes entirely.
+ * v248 is the only way to see when this cluster is reconfigured.
+ *
+ * Entry prologue: stmdb sp!,{r4,r5,lr} = 0xE92D4030
+ *
+ * Args at entry (AAPCS, r0..r3 + stack):
+ *   r0 = p1 (struct output ptr or alike)
+ *   r1 = p2 (other reg value — written to DAT_0068C584)
+ *   r2 = p3 (stride shift byte)
+ *   r3 = p4 (mode: 1/2/other)
+ *   [sp+0] = p5 (NUMERATOR — uVar6 from FUN_006935D4)
+ *   [sp+4] = p6 (DENOMINATOR — uVar4)
+ *   [sp+8] = p7 (upstream geom struct ptr — auStack_38)
+ *
+ * Formula reversed (per [[project-yuv-lv-scaler-reversed-2026-05-17]]):
+ *   C0F11AC8 = (p5==p6) ? 0x80000000 : ((p6<p5) ? 0 : 1)
+ *   C0F11ACC = (p5==p6) ? 0 : (p5<p6 ? (p6|p5<<16) : (p5|p6<<16))
+ *
+ * Empirical natives (sweep 2026-05-17):
+ *   X1 1x3:  AC8=0x80000000, ACC=0           (bypass)
+ *   X5:      AC8=0x1,        ACC=0x0020002D  (ratio 32/45)
+ *   X10:     AC8=0x1,        ACC=0x0010002D  (ratio 16/45)
+ *
+ * Target: confirm fn fires on mode transitions; capture native args to
+ * derive correct p5/p6 for 1x3 desqueeze. */
+#define V248_RING 16  /* mode transitions are rare; small ring sufficient */
+typedef struct {
+    int32_t  ms;
+    uint8_t  dispsize;
+    uint8_t  preset;
+    uint16_t pad;
+    uint32_t p1;   /* r0 */
+    uint32_t p2;   /* r1 */
+    uint32_t p3;   /* r2 */
+    uint32_t p4;   /* r3 */
+    uint32_t p5;   /* [sp+0] */
+    uint32_t p6;   /* [sp+4] */
+    uint32_t p7;   /* [sp+8] */
+    uint32_t caller_pc;
+} v248_entry_t;
+static volatile v248_entry_t v248_ring[V248_RING];
+static volatile uint32_t v248_ring_w     = 0;
+static volatile uint32_t v248_total      = 0;
+static volatile int      v248_install_ret = -1;
+
+static void v248_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
+{
+    v248_total++;
+    uint32_t w = v248_ring_w & (V248_RING - 1);
+    v248_ring_w = (v248_ring_w + 1) & (V248_RING - 1);
+
+    v248_ring[w].ms        = (int32_t)get_ms_clock() - wtrace_t0;
+    v248_ring[w].dispsize  = (uint8_t)lv_dispsize;
+    v248_ring[w].preset    = (uint8_t)(WEAK_READ(crop_preset_index) & 0xff);
+    v248_ring[w].p1        = regs[0];
+    v248_ring[w].p2        = regs[1];
+    v248_ring[w].p3        = regs[2];
+    v248_ring[w].p4        = regs[3];
+    /* Stack args — sp at hook entry == sp before prologue (regs[13]). */
+    uint32_t *sp = (uint32_t*)regs[13];
+    v248_ring[w].p5        = sp[0];  /* numerator */
+    v248_ring[w].p6        = sp[1];  /* denominator */
+    v248_ring[w].p7        = sp[2];  /* upstream geom struct ptr */
+    v248_ring[w].caller_pc = (uint32_t)PATCH_HOOK_CALLER();
+}
+
 /* === v183 SetEDmac chokepoint logger (Strategy A — DMA writer recon) ===
  *
  * Hook 0xFFA02DB8 = SetEDmac dispatcher (publicly stubbed in 5D3.123).
@@ -562,6 +3336,25 @@ static volatile uint32_t     v183_total      = 0;
 static volatile uint32_t     v183_hist[V183_HIST];
 static volatile int          v183_install_ret = -1;
 
+/* 2026-05-24: per-channel EDMAC geometry snapshot (last call per channel) for
+ * the anti-tearing stride hunt. SetEDmac info struct (param_3 @ regs[2]) layout
+ * per FUN_00a02c84 reverse: [0]=xa(line width B), [2]=off1a(stride A, +0x24),
+ * [3]=off1b(stride B, +0x1C), [6]=h. off1a/off1b = the pitch lever for the
+ * LV YUV->VRAM output. Goal: identify LV display channel (cand 0x0B/0x12) +
+ * its current stride in 1x3 X1 -> derive 3x-stretch stride for v258. */
+/* 2026-05-24 v2: my param_3[] offset guess gave zeros for active 1x3-X1 chans
+ * (off fields wrong). Capture RAW 11 dwords (gp+0..+0x28) = full classic Canon
+ * EDMAC_INFO (off1a@+0,off1b@+4,off2a@+8,off2b@+c,off3@+10,xa@+14,xb@+18,
+ * xn@+1c,ya@+20,yb@+24,yn@+28). Lets us read the TRUE layout from the log. */
+typedef struct {
+    uint32_t d[11];   /* raw struct dwords gp+0..gp+0x28 */
+    uint32_t addr;    /* regs[1] buffer base */
+    uint32_t flags;   /* regs[3] */
+    uint32_t n;       /* calls seen */
+    uint8_t  ds;      /* last dispsize */
+} v183_chsnap_t;
+static volatile v183_chsnap_t v183_chsnap[V183_HIST];
+
 static void setedmac_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
     uint32_t chan = regs[0];
@@ -587,6 +3380,133 @@ static void setedmac_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
         v183_ring[idx].geom_h    = MEM(gp + 0);
         v183_ring[idx].geom_step = MEM(gp + 12);
         v183_ring[idx].geom_yn   = MEM(gp + 24);
+        /* per-channel RAW EDMAC_INFO snapshot (stride hunt) */
+        if (chan < V183_HIST) {
+            for (int _k = 0; _k < 11; _k++)
+                v183_chsnap[chan].d[_k] = MEM(gp + _k * 4);
+            v183_chsnap[chan].addr  = regs[1];
+            v183_chsnap[chan].flags = regs[3];
+            v183_chsnap[chan].ds    = (uint8_t)lv_dispsize;
+            v183_chsnap[chan].n++;
+        }
+        /* === v258 EDMAC line-count stretch (anti-tearing, NON-EEKO) ===
+         * For the LV display channel in 1x3 X1, multiply ya(+0x1c)/yb(+0x20)
+         * line counts by yfactor so the output DMA transfers all the lines the
+         * v257 YUV stretch produces. y fields are 15-bit (&0x7FFF) -> cap. */
+        if (WEAK_READ(v258_mode) && lv_dispsize == 1 &&
+            (int)chan == WEAK_READ(v258_chan)) {
+            uint32_t f  = (uint32_t)WEAK_READ(v258_yfactor); if (f < 1) f = 1;
+            uint32_t cya = MEM(gp + 0x1c);
+            uint32_t cyb = MEM(gp + 0x20);
+            /* re-capture base only when Canon refreshed (incoming != our write) */
+            if (cya != v258_wrote_ya[chan]) v258_base_ya[chan] = cya;
+            if (cyb != v258_wrote_yb[chan]) v258_base_yb[chan] = cyb;
+            uint32_t nya = v258_base_ya[chan] * f;
+            uint32_t nyb = v258_base_yb[chan] * f;
+            if (nya > 0x7ffe) nya = 0x7ffe;   /* 15-bit ceiling safety */
+            if (nyb > 0x7ffe) nyb = 0x7ffe;
+            MEM(gp + 0x1c) = nya;  v258_wrote_ya[chan] = nya;
+            MEM(gp + 0x20) = nyb;  v258_wrote_yb[chan] = nyb;
+            v258_last_ya = v258_base_ya[chan];   /* diag: true base */
+            v258_last_yb = v258_base_yb[chan];
+            v258_subst_count++;
+        }
+        /* === BUILD 55 — CH19 (0x19) off1b 2:1 ROW-SKIP experiment (DECISIVE: does CH19 feed preview?) ===
+         * CH19 reads the full-FOV ~2339 capture (0d3). Read every OTHER row: off1b += one source
+         * pitch (xb+off1b) so each transfer advances 2 rows; yb /= 2. Spans full FOV at half-V-res.
+         * Gate: ch==0x19, full-FOV yb in [2048,4096) (NOT the small/neg RAM-clear use of ch 0x19),
+         * 1x3 (crop_preset_index==1), X1. Idempotent: off1b<xb = native (not yet skipped). Pure preview-
+         * time EDMAC desc edit (same mechanism as v258), gated, reversible (power-cycle). off1b=gp+0x04,
+         * xb=gp+0x18, yb=gp+0x20 (confirmed vs V183 CH19 chsnap: xb=0xd20, yb=0x923, off1b=0x118). */
+        /* === BUILD 58 — CH19 develop READ decimation, STAGED armed micro-test ===
+         * Record-safety PROVEN (wf_f4bed673, 3 traces+adversarial ALL SAFE): CH19 = Canon develop
+         * SSRAW read (0d3) -> EekoSsrawToYuv -> YUV -> EekoYuvToVram -> VRAM = preview-only. Raw 5.7K
+         * record reads 0d3 INDEPENDENTLY via CH04 slurp (CONFIG_EDMAC_RAW_SLURP); geom from sensor
+         * C0F06800/6804. A read channel reading fewer rows cannot corrupt the buffer the record taps.
+         * SCOPE (load-bearing safety): ONLY ch0x19-local regs (off1b +0x04 / yb +0x20). Robust gate
+         * targets Canon develop, NOT ML edmac_copy_rectangle (uncompressed-record copy reuses ch0x19):
+         *   chan==0x19 & lv_dispsize==1 & crop_preset_index==1 & src in [0d300000,0d400000) (=0d34f62a)
+         *   & caller in Canon ROM (>=0xFF000000, ML loads in RAM) & yb in [0x800,0x1000) (full-FOV ~2339).
+         * TEST in LOSSLESS (no ch0x19 collision). Staged ch19_arm: 1=passthrough(native writeback=
+         * confirm interception harmless+record intact), 2=mild(yb-=ch19_yb_sub=crop-boundary/crash probe),
+         * 3=full 2:1(off1b+=pitch,yb/=2=BUILD55 repro). Idempotent (Canon writes native each SetEDmac;
+         * off1b<xb guard). Reversible (volatile, power-cycle). [[project_record_safe_develop_downscale_2026_06_09]] */
+        /* BUILD 59 — caller>=0xFF000000 gate REMOVED (it blocked ALL CH19 in BUILD58 → applied=0,
+         * never tested, never crashed). Scope now = develop CH19 signature: src in 0d3 capture region
+         * + full-FOV yb (~2339). Values captured PRE-scope (last + max-yb event) to stay diagnosable.
+         * ⚠️ caller no longer distinguishes ML edmac_copy_rectangle (uncompressed-record CH19 reuse) →
+         * TEST IN LOSSLESS ONLY for arm>=2 (lossless never touches ch0x19). */
+        /* BUILD 61 — CH19 decimation driven by dev_dec_arm (COHERENT w/ C0F13068) OR ch19_arm (manual).
+         * dev_dec_arm==1 = log-only => CH19 NOT touched (engio_hook just logs C0F13068). */
+        int _ddarm = WEAK_READ(dev_dec_arm);
+        int _ch19arm, _ch19sub;
+        if (_ddarm >= 2) { _ch19arm = _ddarm; _ch19sub = WEAK_READ(dev_dec_sub); }  /* coherent path */
+        else { _ch19arm = WEAK_READ(ch19_arm); _ch19sub = WEAK_READ(ch19_yb_sub); } /* manual CH19-only */
+        if (_ch19arm >= 1 && chan == 0x19 && lv_dispsize == 1 &&
+            WEAK_READ(crop_preset_index) == 1) {
+            uint32_t c_off1b = MEM(gp + 0x04);
+            uint32_t c_xb    = MEM(gp + 0x18);
+            uint32_t c_yb    = MEM(gp + 0x20);
+            uint32_t c_src   = regs[1];
+            uint32_t c_cpc   = (uint32_t)PATCH_HOOK_CALLER();
+            ch19_seen++;
+            /* PRE-scope capture (diagnostic — always, even if scope fails) */
+            ch19_src = c_src; ch19_caller_pc = c_cpc;
+            ch19_base_yb = c_yb; ch19_base_off1b = c_off1b;
+            if (c_yb > ch19_max_yb) { ch19_max_yb = c_yb; ch19_max_src = c_src; ch19_max_cpc = c_cpc; }
+            /* develop CH19 scope: reads capture 0d3 + full-FOV (~2339) */
+            if (c_src >= 0x0d300000 && c_src < 0x0d400000 && c_yb >= 0x800 && c_yb < 0x1000) {
+                ch19_gate_ok++;
+                if (_ddarm >= 2) {
+                    /* === BUILD 62 — COHERENT MIRROR-GUARD (crash-safe by construction) ===
+                     * BUILD61 RCA (wf_48c34882, HIGH): C0F13068 (engine count) is written ONLY at develop
+                     * reconfigure (FUN_00492274->FUN_00512b20->FUN_004205c0->FUN_00290c80), CH19 is re-issued
+                     * per-frame. Toggling arm mid-stable patched CH19 but NOT C0F13068 => CH19<count => engine
+                     * waits for missing rows => err70 (=BUILD59). FIX: CH19 yb MIRRORS the engio-hook's patched
+                     * C0F13068 high16 (c13068_new). Patch CH19 ONLY when C0F13068 is actually decimated
+                     * (in [0x200,0x900)). => CH19 can NEVER be < count (dangerous/hang direction); worst case
+                     * CH19=native>count (engine completes early = safe). Mid-stable (C0F13068 native) => CH19 native
+                     * => NO desync, NO crash. After zoom-bounce reconfigure: engio patches C0F13068 -> per-frame
+                     * CH19 mirrors it -> coherent. Protocol: arm in X5, zoom-bounce X5->X1. */
+                    uint32_t thi = (c13068_new >> 16) & 0xFFFF;   /* engio-hook's last patched C0F13068 count */
+                    ch19_c13seen = c13068_new;
+                    if (thi >= 0x200 && thi < 0x900) {           /* C0F13068 IS decimated -> mirror it */
+                        MEM(gp + 0x20) = thi;                     /* CH19 yb := C0F13068 count (coherent) */
+                        if (_ddarm >= 3 && c_off1b < c_xb) {      /* arm3: 2:1 row-skip = read full FOV decimated */
+                            uint32_t pitch = c_xb + c_off1b;
+                            MEM(gp + 0x04) = c_off1b + pitch;
+                            ch19_new_off1b = c_off1b + pitch;
+                        } else {                                  /* arm2: top-window (no skip) */
+                            ch19_new_off1b = c_off1b;
+                        }
+                        ch19_new_yb = thi;
+                        ch19_applied++;
+                    } else {                                      /* C0F13068 still native -> DO NOT patch (safe) */
+                        ch19_new_yb = c_yb; ch19_new_off1b = c_off1b;
+                    }
+                } else if (_ch19arm == 1) {                       /* manual passthrough: native writeback (safe) */
+                    MEM(gp + 0x04) = c_off1b;
+                    MEM(gp + 0x20) = c_yb;
+                    ch19_new_off1b = c_off1b; ch19_new_yb = c_yb;
+                    ch19_applied++;
+                } else if (_ch19arm == 2) {                       /* manual mild: yb -= sub */
+                    uint32_t sub = (uint32_t)_ch19sub;
+                    if (sub >= c_yb) sub = 0;
+                    uint32_t nyb = c_yb - sub;
+                    MEM(gp + 0x20) = nyb;
+                    ch19_new_off1b = c_off1b; ch19_new_yb = nyb;
+                    ch19_applied++;
+                } else if (_ch19arm >= 3) {                       /* manual full 2:1 row-skip */
+                    if (c_off1b < c_xb) {
+                        uint32_t pitch = c_xb + c_off1b;
+                        MEM(gp + 0x04) = c_off1b + pitch;
+                        MEM(gp + 0x20) = c_yb >> 1;
+                        ch19_new_off1b = c_off1b + pitch; ch19_new_yb = c_yb >> 1;
+                        ch19_applied++;
+                    }
+                }
+            }
+        }
     } else {
         v183_ring[idx].geom_h    = 0;
         v183_ring[idx].geom_step = 0;
@@ -664,6 +3584,15 @@ static void engdrvouts_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
         v185_ring[idx].v1 = (num > 1) ? vals[1] : 0;
         v185_ring[idx].v2 = (num > 2) ? vals[2] : 0;
         v185_ring[idx].v3 = (num > 3) ? vals[3] : 0;
+        /* v250 (2026-05-21) — also feed snapshot map. EngDrvOuts batch
+         * writes vals[0..num-1] to (base, base+4, ..., base+(num-1)*4).
+         * Per existing v185 logger pattern. Cap num to defensive 64. */
+        uint32_t cap = (num > 64) ? 64 : num;
+        uint32_t pc = (uint32_t)PATCH_HOOK_CALLER();
+        int ds = (int)lv_dispsize;
+        for (uint32_t i = 0; i < cap; i++) {
+            v250_record_icu(base + i * 4u, vals[i], pc, ds);
+        }
     } else {
         v185_ring[idx].v0 = 0;
         v185_ring[idx].v1 = 0;
@@ -719,9 +3648,229 @@ static void cam_dump_task(void* unused)
         prev_preset = cur_preset;
         prev_gd     = cur_gd;
 
+        /* BUILD 37 — gated develop-PLANE enlarge, coupled to b4_arm MASTER switch.
+         * Applied in TASK context (patch_memory needs it). Takes effect on the NEXT
+         * allocation → user must zoom-bounce after arming to force reconfigure (Bilal
+         * native reconfigure). Global ROM patch but harmless to other modes (bigger
+         * buffer, native content). unpatch on disarm. The V-raise itself is gated to
+         * 1x3 X1 in the b4 hook; this plane patch is the matching BUFFER half. */
+        {
+            /* BUILD 38 — plane patch DISABLED: root-cause = delivery-timeout, NOT
+             * overrun (abort trace FUN_00511248). Plane was the WRONG lever; the
+             * producer read-height (FUN_00491720 param_1[8], b6 hook) is the real
+             * missing half. want=0 forces unpatch if previously applied. */
+            int want = 0;
+            if (want && !plane_patched) {
+                int r1 = patch_memory(0xFF166108, 0xE3A0070A, 0xE3A0070C, "cam_dump B37: dev plane class8 1280->1536");
+                int r2 = patch_memory(0xFF166114, 0xE28C270A, 0xE28C270C, "cam_dump B37: dev plane class9 reloc");
+                int r3 = patch_memory(0xFF166124, 0xE28C2832, 0xE28C283A, "cam_dump B37: dev plane class10 reloc");
+                plane_patch_ret = (r1 & 0xFF) | ((r2 & 0xFF) << 8) | ((r3 & 0xFF) << 16);
+                plane_patched = 1;
+            } else if (!want && plane_patched) {
+                unpatch_memory(0xFF166108);
+                unpatch_memory(0xFF166114);
+                unpatch_memory(0xFF166124);
+                plane_patch_ret = -2;
+                plane_patched = 0;
+            }
+        }
+
+        /* BUILD 49 — install/uninstall the FUN_008e37b8 Thumb ROM hook (gated e37_install).
+         * 3-word RMW ROM patch plants `ldr.w pc,[pc,#4]` @0xFF8E37CA -> e37_tramp. Each
+         * patch_memory validates the old word (=Ghidra ROM bytes) -> built-in sanity: a
+         * mismatch errors out and does NOT plant. Arm e37_install during STABLE X1 (no
+         * zoom) so no reconfigure runs FUN_008e37b8 mid-3-write; then zoom-bounce to fire
+         * the armed hook (Bilal native reconfigure). cfunc_lit set + sync before plant. */
+        {
+            int want = (&e37_install) ? (WEAK_READ(e37_install) == 1) : 0;
+            if (want && !e37_patched) {
+                *(volatile uint32_t*)&e37_tramp[0x28] = (uint32_t)&e37_patch_gconfig; /* Thumb bit via fn-ptr cast */
+                e37_tramp_addr = (uint32_t)&e37_tramp[0];
+                sync_caches();
+                /* BUILD 50 FIX: patch_instruction (is_instruction=1 -> I-CACHE), NOT patch_memory
+                 * (=D-cache only -> CPU fetched original -> id=49 fires=0). patch_hook_function
+                 * uses patch_instruction; that's why b4 fired but our patch_memory didn't. All 3
+                 * words share cache line 0xFF8E37C0 (set 0x3E, free). */
+                int r1 = patch_instruction(0xFF8E37C8, 0x4FFFEDD2, 0xF8DFEDD2,        "cam_dump E37: jmp word0 (ldr.w pc lo)");
+                int r2 = patch_instruction(0xFF8E37CC, 0x4CFD2500, 0x4CFDF004,        "cam_dump E37: jmp word1 (ldr.w pc hi)");
+                int r3 = patch_instruction(0xFF8E37D0, 0xE9C72011, (e37_tramp_addr | 1), "cam_dump E37: jmp target .word");
+                e37_ret = (r1 & 0xFF) | ((r2 & 0xFF) << 8) | ((r3 & 0xFF) << 16);
+                sync_caches();
+                e37_patched = 1;
+            } else if (!want && e37_patched) {
+                unpatch_memory(0xFF8E37C8);
+                unpatch_memory(0xFF8E37CC);
+                unpatch_memory(0xFF8E37D0);
+                sync_caches();
+                e37_ret = -2;
+                e37_patched = 0;
+            }
+        }
+
         if (is_movie_mode() && lv && cur_preset == 1)
         {
             pt_write_allowed = 1;
+
+            /* v230 EEKO RAM write probe + active H override.
+             * Per project_eeko_size_source_verified: MEM(0x01E81C88) = H_raw.
+             * Mode 1 (probe): write-and-restore once per toggle (idempotent
+             *   write of same value back). Detects ICU writability vs trap.
+             * Mode 2 (override): write target H = native_H * h_pct / 100.
+             *   Captures native_H on first poll per mode change. */
+            uint8_t  mode    = WEAK_READ(v230_mode);
+            uint32_t h_pct   = WEAK_READ(v230_h_pct);
+            /* v232: if Bilal slider is non-default, prefer it (shared coherent control) */
+            uint32_t bilal_pct = WEAK_READ(bilal_h_stretch);
+            if (bilal_pct >= 50 && bilal_pct <= 250 && bilal_pct != 100)
+                h_pct = bilal_pct;
+            if (mode == 1)
+            {
+                /* Single-shot probe. After one cycle, force mode=0 to disarm.
+                 * Even if camera traps, we have logs showing pre-state. */
+                if (v230_probe_runs == 0)
+                {
+                    uint32_t pre = MEM(0x01E81C88);
+                    v230_probe_pre_val = pre;
+                    /* Write same value back — idempotent. If the address is
+                     * read-only or non-mapped, this will trap or be ignored. */
+                    MEM(0x01E81C88) = pre;
+                    /* Re-read immediately to verify the write succeeded
+                     * (or was masked / mirrored to backing store). */
+                    uint32_t post = MEM(0x01E81C88);
+                    v230_probe_post_val = post;
+                    /* Wait one cam_dump tick (~10 ms) and re-read to see if
+                     * EEKO overwrote our write during the gap. */
+                    msleep(10);
+                    v230_probe_post_us  = MEM(0x01E81C88);
+                    v230_probe_runs++;
+                    /* Auto-disarm — disable mode after one probe cycle. */
+                    /* (Cannot directly write to a CONFIG_INT from another
+                     *  module; v230_mode is global and set by user via menu.
+                     *  We just stop doing work — guard with v230_probe_runs.) */
+                }
+            }
+            else if (mode == 2)
+            {
+                /* Active override v231 fix: H↔V coherence gate + EEKO-follow.
+                 *
+                 * v230 bug: cached native + unconditional write suppressed
+                 * EEKO mode-change writes (H_chg=1 vs V_chg=13 in pt0002_016).
+                 * EEKO updates H→0x480 (m=5), we instantly overwrite back to
+                 * 0x770 (cached m=1). V meanwhile flips to 0x300 → composed
+                 * C0F11394 = (V_m5)|(H_m1) mismatch → DMA freeze.
+                 *
+                 * Fix: every poll, re-read BOTH H and V from RAM. Only
+                 * override if (H,V) is a known coherent pair AND target
+                 * differs from current. At h_pct=100, target==current
+                 * always = zero writes = pure no-op = passive.
+                 *
+                 * Known coherent pairs (from v229+v230 probe ground truth):
+                 *   m=1   : H_raw=0x770, V_raw=0x4FA
+                 *   m=5/10: H_raw=0x480, V_raw=0x300
+                 */
+                uint32_t cur_h = MEM(0x01E81C88);
+                uint32_t cur_v = MEM(0x01E81C94);
+                uint32_t cur_h_lo = cur_h & 0xFFFF;
+                uint32_t cur_v_lo = cur_v & 0xFFFF;
+
+                /* Coherence gate: m=5 ONLY. lv_dispsize check + RAM source match.
+                 * v214 baseline: m=5 AND m=10 share Preview source 0x480/0x300, so
+                 * RAM-only gate would propose writes in m=10 too. Add explicit
+                 * lv_dispsize==5 to truly restrict to zoom 5×. */
+                int coherent = (lv_dispsize == 5)
+                            && (cur_h_lo == 0x480 && cur_v_lo == 0x300);
+
+                /* preview_h_x5 (if set) overrides h_pct path: direct target. */
+                uint32_t ph_direct = (uint32_t)WEAK_READ(preview_h_x5);
+
+                if (coherent && (h_pct >= 50 && h_pct <= 250 ||
+                                 (ph_direct >= 0x300 && ph_direct <= 0x600)))
+                {
+                    uint32_t tgt_h_lo;
+                    if (ph_direct >= 0x300 && ph_direct <= 0x600 && ph_direct != 0x480)
+                        tgt_h_lo = ph_direct;            /* direct user H value */
+                    else
+                        tgt_h_lo = cur_h_lo * h_pct / 100;
+                    if (tgt_h_lo > 0xFFFF) tgt_h_lo = 0xFFFF;
+                    uint32_t composed = (cur_h & 0xFFFF0000) | tgt_h_lo;
+                    v230_ov_h_native = cur_h;       /* live EEKO value */
+                    v230_ov_h_target = composed;
+                    v230_ov_mode_seen = (uint32_t)lv_dispsize;
+                    /* Write ONLY if our target differs from RAM. This is the
+                     * key fix: at h_pct=100, target==current → skip write →
+                     * EEKO mode writes are NOT suppressed → V/H stay coherent. */
+                    if (composed != cur_h)
+                    {
+                        MEM(0x01E81C88) = composed;
+                        v230_ov_writes++;
+                        uint32_t back = MEM(0x01E81C88);
+                        v230_ov_last_seen = back;
+                        if (back != composed) v230_ov_drift++;
+
+                        /* v234 fan-out — patch 1A00C H source so EEKO 1A00C
+                         * write stays coherent with 11394.
+                         * mode 1: RAM patch only (MEM(0x01E81BDC) — relies on
+                         *         EEKO re-running fn_15178, which doesn't
+                         *         happen per-vsync; only on mode change).
+                         * mode 2: RAM patch + direct MMIO write c0f1a00c
+                         *         (bypasses EEKO trigger requirement).
+                         * Verified: log pt0001_010_R shows mode=1 patches RAM
+                         * but c0f1a00c MMIO stays at 02ff047f (native) →
+                         * 11394↔1A00C divergence → freeze. */
+                        int v234m = WEAK_READ(v234_mode);
+                        if (v234m >= 1)
+                        {
+                            uint32_t cur_1a_h = MEM(0x01E81BDC);
+                            v234_h_native = cur_1a_h;
+                            v234_h_target = tgt_h_lo;
+                            if (cur_1a_h != tgt_h_lo)
+                            {
+                                MEM(0x01E81BDC) = tgt_h_lo;
+                                v234_writes++;
+                                uint32_t back_h = MEM(0x01E81BDC);
+                                v234_h_last_seen = back_h;
+                                if (back_h != tgt_h_lo) v234_drift++;
+                            }
+                            else
+                            {
+                                v234_h_last_seen = cur_1a_h;
+                            }
+                        }
+                        if (v234m >= 2)
+                        {
+                            /* Direct c0f1a00c MMIO write — formula
+                             * ((V-1)<<16)|(H-1). V_lo from 11394 source
+                             * (cur_v_lo, native 0x300 in m=5). H = tgt_h_lo. */
+                            uint32_t cur_mmio = MEM(0xc0f1a00c);
+                            uint32_t mmio_composed = ((cur_v_lo - 1) << 16) | (tgt_h_lo - 1);
+                            v234_mmio_native = cur_mmio;
+                            v234_mmio_target = mmio_composed;
+                            if (cur_mmio != mmio_composed)
+                            {
+                                MEM(0xc0f1a00c) = mmio_composed;
+                                v234_mmio_writes++;
+                                uint32_t back_mmio = MEM(0xc0f1a00c);
+                                v234_mmio_last = back_mmio;
+                                if (back_mmio != mmio_composed) v234_mmio_drift++;
+                            }
+                            else
+                            {
+                                v234_mmio_last = cur_mmio;
+                            }
+                        }
+                    }
+                    else
+                    {
+                        v230_ov_last_seen = cur_h;
+                    }
+                }
+                /* Non-coherent (mode-change transition) or out-of-range h_pct:
+                 * do NOTHING. Let EEKO settle. Avoids the m=1/m=5 mismatch race. */
+            }
+            else
+            {
+                v230_ov_mode_seen = 0;
+            }
 
             /* v147 BACKOUT auto-enable. Empirický důkaz z v146:
              * MMIO C0F0B070 = naše override 0x0922077F propaguje, ALE
@@ -758,8 +3907,11 @@ static void cam_dump_task(void* unused)
                 h1st_push_ctr        = 0;
             }
 
-            /* Periodic dump every 60s while in 1x3 mode */
-            if (++periodic_ctr >= 6000) {
+            /* Periodic dump every ~12s while in 1x3 mode (BUILD 14: was 60s; the
+             * dump task SURVIVES the LCD freeze — logs ran to +143s — so a faster
+             * cadence captures armed-fire counters BEFORE the user power-cycles,
+             * which resets all statics. Lets us see which component actually fired). */
+            if (++periodic_ctr >= 3000) {   /* BUILD 19: 30s (was 12s) — stable now, less log noise */
                 periodic_ctr = 0;
                 pt_tq_push('P', 0);
             }
@@ -812,6 +3964,25 @@ static void cam_dump_task(void* unused)
             /* v146: leave 1x3+LV → disable WBITG override, Canon resume native */
             wbitg2_override_active = 0;
         }
+        /* v225 + v228 auto-stop: polling fires both flush_requests at the
+         * same tick (they're co-armed via double-RATE). A single 'X' dump
+         * already emits V_OV_228 + V228_E lines (full v228 telemetry in
+         * the same WL stream), so pushing a second 'Y' trigger would
+         * redundantly re-write the same ~500 KB log file — wasted SD I/O
+         * and prolonged LED activity. Clear v228_flush_request silently. */
+        if (WEAK_READ(v225_flush_request) || WEAK_READ(v228_flush_request)) {
+            int v225_was = WEAK_READ(v225_flush_request);
+            int v228_was = WEAK_READ(v228_flush_request);
+            v225_flush_request = 0;
+            v228_flush_request = 0;
+            NotifyBox(3000, "trace DONE\nv225 evts=%d ovf=%d\nv228 evts=%d ovf=%d",
+                      (int)WEAK_READ(v225_evt_count),
+                      (int)WEAK_READ(v225_overflow),
+                      (int)WEAK_READ(v228_evt_count),
+                      (int)WEAK_READ(v228_overflow));
+            pt_tq_push('X', WEAK_READ(v225_evt_count));
+            (void)v225_was; (void)v228_was;
+        }
         msleep(10);
     }
     #undef N_SWEEP_VALS
@@ -821,6 +3992,93 @@ static void cam_dump_task(void* unused)
 
 static unsigned int cam_dump_vsync_cbr(unsigned int unused)
 {
+    /* BUILD 19 — DISPLAY-window HOLD (per-VSYNC, beats the g_config clobber).
+     * BUILD 18 proved the LIVE g_config +0x164/+0x188 display write (done once in
+     * vssdev at develop setup) reverts to native 1274 by dump time → FUN_008e37b8
+     * recomputes the display from a per-frame-refreshed g_config → the window tears
+     * (race 1450<->1274). Re-assert it EVERY VSYNC so FUN_008e37b8 reads the raised
+     * value each frame. Gate b4_disp + b4_arm + 1x3 + X1. Producer (vssdev p[0xc])
+     * already holds at setup; this holds the display to match. te2 untouched. */
+    if (WEAK_READ(b4_disp) == 1 && WEAK_READ(b4_arm) == 1 && lv &&
+        lv_dispsize == 1 && WEAK_READ(crop_preset_index) == 1) {
+        uint32_t t = (uint32_t)WEAK_READ(b4_target);
+        if (t > 1280 && t <= 1664) {
+            uint32_t lo = t & 0xFFFF;
+            /* BUILD 21 REVERT — +0x44 (compositor seed) async hold = FREEZE (compositor
+             * window 1450 vs EEKO SIZE C0F11394 1274 MISMATCH). The real SIZE lever is
+             * g_config +0x164 read by FUN_008e37b8 BEFORE its 0x1f0 memcpy (V_out =
+             * gconfig[+0x164] in X1) — but that's a THUMB fn, patch_hook_function is
+             * ARM-only → needs a hand-assembled Thumb/EEKO-RAM trampoline (next build).
+             * Keep +0x164/+0x188 (inert in X1 bypass but harmless) so this build = stable
+             * BUILD 19 (producer + buffer hold, no freeze). */
+            MEM(0x01E81BE4) = (MEM(0x01E81BE4) & 0xFFFF0000) | lo;  /* g_config +0x164 */
+            MEM(0x01E81C08) = (MEM(0x01E81C08) & 0xFFFF0000) | lo;  /* g_config +0x188 */
+            vsync_disp_holds++;
+        }
+    }
+
+    /* BUILD 67 — LESRSZ LV-unit DIRECT POKE (one-shot per arm change) + per-vsync clobber detect.
+     * See lesz_pk_* decl block for the full RCA/derivation. arm: 2=mild 0.9 (261/290), 3=2:1
+     * (261/513), 4=mild WITHOUT AD0 step (diagnostic if step formula wrong), 0|5=restore natives.
+     * Write order: ratio, step, dir LAST (engage after config set). AD0 step self-adapts: keep
+     * native p3 (high16), low10 = ((0x2800<<p3)/num+5)/10 per builder FUN_0068b1f8 decompile. */
+    {
+        int parm = WEAK_READ(lesrsz_arm);
+        /* settle guard: only count stable 1x3 X1 vsyncs; any other state resets the streak.
+         * Prevents the id=67 freeze (apply landing on the first vsync of X1 entry = mid-reconfigure). */
+        if (lv && lv_dispsize == 1 && WEAK_READ(crop_preset_index) == 1) {
+            if (lesz_pk_x1streak < 0xFFFFFFF0) lesz_pk_x1streak++;
+        } else {
+            lesz_pk_x1streak = 0;
+        }
+        /* shadow base (v174 method — MMIO C0F11xxx reads return 0 from this context, id=67 proven) */
+        uint32_t sh_base = 0;
+        {
+            uint32_t bp = MEM(0x01E02AD0);
+            if (bp >= 0x01000000 && bp < 0xC0000000) {
+                uint32_t b = MEM(bp);
+                if (b >= 0x01000000 && b < 0xC0000000) sh_base = b;
+            }
+        }
+        if (parm != lesz_pk_arm_applied && lesz_pk_x1streak >= LESZ_SETTLE && sh_base) {
+            if (parm >= 2 && parm <= 4) {
+                if (!lesz_pk_saved) {
+                    lesz_pk_nat_ac8 = MEM(sh_base + 0x11AC8);
+                    lesz_pk_nat_acc = MEM(sh_base + 0x11ACC);
+                    lesz_pk_nat_ad0 = MEM(sh_base + 0x11AD0);
+                    lesz_pk_saved = 1;
+                }
+                uint32_t den   = (parm == 3) ? 513u : 290u;
+                uint32_t ratio = den | (261u << 16);          /* shrink: denom | num<<16 */
+                uint32_t p3    = (lesz_pk_nat_ad0 >> 16) & 0xFFFF;
+                uint32_t step  = (((0x2800u << p3) / 261u) + 5u) / 10u;
+                uint32_t ad0   = (step & 0x3FF) | (p3 << 16);
+                EngDrvOut(0xC0F11ACC, ratio);
+                if (parm != 4) { EngDrvOut(0xC0F11AD0, ad0); lesz_pk_wrote_ad0 = ad0; }
+                EngDrvOut(0xC0F11AC8, 0);                     /* dir=SHRINK, engage last */
+                lesz_pk_wrote_acc = ratio;
+                lesz_pk_applied++;
+            } else if ((parm == 0 || parm == 5) && lesz_pk_saved && lesz_pk_arm_applied >= 2) {
+                EngDrvOut(0xC0F11AC8, lesz_pk_nat_ac8);       /* bypass back FIRST (disengage) */
+                EngDrvOut(0xC0F11AD0, lesz_pk_nat_ad0);
+                EngDrvOut(0xC0F11ACC, lesz_pk_nat_acc);
+                lesz_pk_restored++;
+            }
+            lesz_pk_arm_applied = parm;
+        }
+        /* clobber detect while engaged (SHADOW read): AC8 should stay 0 (ours). != 0 => Canon/EEKO
+         * rewrote (id=67: every mode entry rewrites the cluster; LV reinit restores bypass).
+         * Count + capture only, do NOT reassert (async-reassert = deadlock class). */
+        if (lesz_pk_arm_applied >= 2 && lesz_pk_arm_applied <= 4 && lesz_pk_applied && sh_base) {
+            uint32_t cur = MEM(sh_base + 0x11AC8);
+            if (cur != 0) {
+                lesz_pk_clob++;
+                lesz_pk_clob_val = cur;
+                lesz_pk_clob_acc = MEM(sh_base + 0x11ACC);
+            }
+        }
+    }
+
     wtrace_poll();  /* sample HW registers for write detection */
 
     /* v174 per-VSYNC shadow timing.
@@ -840,7 +4098,167 @@ static unsigned int cam_dump_vsync_cbr(unsigned int unused)
                 v = MEM(base + 0x11394); if (v != v174_last_11394) { v174_last_11394 = v; v174_chg_11394++; }
                 v = MEM(base + 0x11450); if (v != v174_last_11450) { v174_last_11450 = v; v174_chg_11450++; }
                 v = MEM(base + 0x04210); if (v != v174_last_04210) { v174_last_04210 = v; v174_chg_04210++; }
+                /* BUILD 57 — develop EDMAC CH18/CH19 clobber detector (size yb<<16|xb, off1b) */
+                v = MEM(base + 0x26810); v174_val_ch18sz  = v; if (v != v174_last_ch18sz)  { v174_last_ch18sz  = v; v174_chg_ch18sz++;  }
+                v = MEM(base + 0x26910); v174_val_ch19sz  = v; if (v != v174_last_ch19sz)  { v174_last_ch19sz  = v; v174_chg_ch19sz++;  }
+                v = MEM(base + 0x2681c); v174_val_ch18o1b = v; if (v != v174_last_ch18o1b) { v174_last_ch18o1b = v; v174_chg_ch18o1b++; }
+                v = MEM(base + 0x2691c); v174_val_ch19o1b = v; if (v != v174_last_ch19o1b) { v174_last_ch19o1b = v; v174_chg_ch19o1b++; }
             }
+        }
+    }
+
+    /* v229 — passive sampler of MEM(0x01E81C88) = C0F11394 H source. */
+    {
+        v229_sample_count++;
+        uint32_t cur = MEM(0x01E81C88);
+        if (cur != v229_last_val)
+        {
+            v229_last_val = cur;
+            v229_chg_count++;
+            uint32_t idx = v229_ring_idx;
+            v229_ring_seq [idx] = v174_vsync_count;
+            v229_ring_mode[idx] = (uint32_t)lv_dispsize;
+            v229_ring_val [idx] = cur;
+            uint32_t next = idx + 1;
+            if (next >= V229_RING_SIZE) { next = 0; v229_ring_wrap = 1; }
+            v229_ring_idx = next;
+        }
+    }
+
+    /* v230 — passive sampler of MEM(0x01E81C94) = C0F11394 V source. */
+    {
+        uint32_t cur = MEM(0x01E81C94);
+        if (cur != v230_v_last_val)
+        {
+            v230_v_last_val = cur;
+            v230_v_chg_count++;
+            uint32_t idx = v230_v_ring_idx;
+            v230_v_ring_seq [idx] = v174_vsync_count;
+            v230_v_ring_mode[idx] = (uint32_t)lv_dispsize;
+            v230_v_ring_val [idx] = cur;
+            uint32_t next = idx + 1;
+            if (next >= V229_RING_SIZE) { next = 0; v230_v_ring_wrap = 1; }
+            v230_v_ring_idx = next;
+        }
+    }
+
+    /* v234 — passive samplers for c0f1a00c RAM sources.
+     * Track changes of MEM(0x01E81BDC)=H_1a00c, MEM(0x01E81BE4)=V_1a00c,
+     * MEM(0x01E81A80)=struct base, MEM(0x01E81A84)=branch condition.
+     * Also keep per-mode snapshots when mode changes. */
+    {
+        uint32_t cur_h   = MEM(0x01E81BDC);
+        uint32_t cur_v   = MEM(0x01E81BE4);
+        uint32_t cur_a80 = MEM(0x01E81A80);
+        uint32_t cur_a84 = MEM(0x01E81A84);
+        if (cur_h   != v234_h_last_val)   { v234_h_last_val   = cur_h;   v234_h_chg_count++;   }
+        if (cur_v   != v234_v_last_val)   { v234_v_last_val   = cur_v;   v234_v_chg_count++;   }
+        if (cur_a80 != v234_a80_last_val) { v234_a80_last_val = cur_a80; v234_a80_chg_count++; }
+        if (cur_a84 != v234_a84_last_val) { v234_a84_last_val = cur_a84; v234_a84_chg_count++; }
+        switch (lv_dispsize) {
+            case  1: v234_m1_h  = cur_h; v234_m1_v  = cur_v; break;
+            case  5: v234_m5_h  = cur_h; v234_m5_v  = cur_v; break;
+            case 10: v234_m10_h = cur_h; v234_m10_v = cur_v; break;
+            default: break;
+        }
+    }
+
+    /* BILAL-TIMING recon — ALWAYS-ON (auto-arm per feedback_auto_arm_default),
+     * gated only by valid dispsize. Captures scan-period/V-blank per X1/X5/X10. */
+    {
+        int tslot = -1;
+        switch (lv_dispsize) {
+            case  1: tslot = 0; break;
+            case  5: tslot = 1; break;
+            case 10: tslot = 2; break;
+            default: tslot = -1; break;
+        }
+        if (tslot >= 0) {
+            for (int i = 0; i < (int)TMG_N; i++) v_tmg[tslot][i] = shamem_read(tmg_addrs[i]);
+            v_tmg_seen[tslot]++;
+        }
+    }
+
+    /* YTV state sampler (BUILD 12) — capture EekoYuvToVram completion target/count
+     * when populated (state @*(0xFF693948) is zeroed between conversions). */
+    {
+        uint32_t ytvp = MEM(0xFF693948);
+        ytv_last_ptr = ytvp;
+        if (ytvp && !(ytvp & 3)) {
+            volatile uint32_t* st = (volatile uint32_t*)ytvp;
+            uint32_t t54 = st[0x54/4], c74 = st[0x74/4];
+            if (t54 || c74) {            /* non-zero = active conversion */
+                ytv_tgt54 = t54;  ytv_cnt74 = c74;
+                ytv_accum = st[0x7c/4];  ytv_tbl = st[0x70/4];  ytv_ed48 = st[0x48/4];
+                ytv_seen++;
+            }
+        }
+    }
+
+    /* v235 — per-LV-mode geometry + MMIO snapshot. Gated by v235_enable. */
+    if (WEAK_READ(v235_enable))
+    {
+        /* auto-disarm 15s arm window + push 'X' for auto-dump */
+        if (v235_armed) {
+            int now_ms = (int)get_ms_clock();
+            if ((now_ms - v235_arm_t0) > V235_ARM_MS) {
+                v235_armed = 0;
+                pt_tq_push('X', 0);
+            }
+        }
+        int slot = -1;
+        switch (lv_dispsize) {
+            case  1: slot = 0; break;
+            case  5: slot = 1; break;
+            case 10: slot = 2; break;
+            default: slot = -1; break;
+        }
+        if (slot >= 0)
+        {
+            int do_capture = (v235_seen[slot] == 0) || (v235_last_mode != slot);
+            v235_seen[slot]++;
+            if (do_capture)
+            {
+                /* Probe-read first word; if address is unmapped this will trap.
+                 * If it lands here, full read is safe.
+                 * Address provenance: ROM literal at 0x00344e08 read as
+                 * 0x00056910 — Ghidra inferred as RAM target of memcpy in
+                 * FUN_00344bd0 (per project_42xxx_lv_path_caller_chain). */
+                volatile uint32_t probe = MEM(0x00056910);
+                (void)probe;
+                for (int i = 0; i < V235_GEO_W;  i++) v235_geo [slot][i] = MEM(0x00056910 + i*4);
+                for (int i = 0; i < V235_SEC_W;  i++) v235_sec [slot][i] = MEM(0x000567C8 + i*4);
+                for (int i = 0; i < V235_42_N;   i++) v235_42  [slot][i] = shamem_read(v235_42_addrs[i]);
+                for (int i = 0; i < V235_38_N;   i++) v235_38  [slot][i] = shamem_read(v235_38_addrs[i]);
+                for (int i = 0; i < V235_EEKO_N; i++) v235_eeko[slot][i] = shamem_read(v235_eeko_addrs[i]);
+                v235_ts_ms[slot] = (int)get_ms_clock() - v235_arm_t0;
+            }
+            v235_last_mode = slot;
+        }
+    }
+
+    /* v231 — full struct snapshot 16 words from 0x01E81C84. On ANY field
+     * change, push 64 B snapshot to ring. */
+    {
+        int any_chg = 0;
+        uint32_t snap[V231_NWORDS];
+        for (int i = 0; i < V231_NWORDS; i++)
+        {
+            uint32_t v = MEM(0x01E81C84 + i * 4);
+            snap[i] = v;
+            if (v != v231_last_snap[i]) any_chg = 1;
+        }
+        if (any_chg)
+        {
+            v231_chg_count++;
+            for (int i = 0; i < V231_NWORDS; i++) v231_last_snap[i] = snap[i];
+            uint32_t idx = v231_ring_idx;
+            v231_ring_seq [idx] = v174_vsync_count;
+            v231_ring_mode[idx] = (uint32_t)lv_dispsize;
+            for (int i = 0; i < V231_NWORDS; i++) v231_ring_snap[idx][i] = snap[i];
+            uint32_t next = idx + 1;
+            if (next >= V231_RING_SIZE) { next = 0; v231_ring_wrap = 1; }
+            v231_ring_idx = next;
         }
     }
 
@@ -1141,6 +4559,38 @@ static unsigned int cam_dump_vsync_cbr(unsigned int unused)
             d->edmac24_cfg[i] = *(volatile uint32_t *)(0x000327B0 + i * 4);
         }
 
+        /* v249 — EEKO mode-table snapshot.
+         * Per [[project-eeko-yuvtovram-mulexp-full-reverse-2026-05-18]].
+         * Cap mode_idx to 0x3F for safety (table size unknown). */
+        {
+            uint32_t mi = *(volatile uint32_t *)0x01E80600;
+            d->v249_mode_idx = mi;
+            uint32_t safe_idx = (mi > 0x3F) ? 0 : mi;
+            uint32_t te = 0x01E4E694 + safe_idx * 0x8C;
+            for (int i = 0; i < 35; i++)
+                d->v249_table[i] = *(volatile uint32_t *)(te + i * 4);
+            for (int i = 0; i < 48; i++)
+                d->v249_scaler_tbl[i] = *(volatile uint32_t *)(0x01E4A6E4 + i * 4);
+
+            /* Multi-region scheduler state2 + table head (X5/X10 zoom path).
+             * DAT_008e5b7c = 0x01E8053C, DAT_008e5b80 = 0x01E4C52C, stride 0x488×0xE8. */
+            for (int i = 0; i < 16; i++)
+                d->v249_state2_hdr[i] = *(volatile uint32_t *)(0x01E8053C + i * 4);
+            for (int i = 0; i < 16; i++)
+                d->v249_state2_mid[i] = *(volatile uint32_t *)(0x01E8057C + i * 4);
+            uint32_t mr_idx1 = *(volatile uint32_t *)(0x01E8053C + 0x10);
+            uint32_t mr_idx2 = *(volatile uint32_t *)(0x01E8053C + 0x14);
+            uint32_t mr_dyn  = *(volatile uint32_t *)(0x01E8053C + 0x90);
+            d->v249_mr_idx1 = mr_idx1;
+            d->v249_mr_idx2 = mr_idx2;
+            d->v249_mr_dyn  = mr_dyn;
+            uint32_t s1 = (mr_idx1 > 0xF) ? 0 : mr_idx1;
+            uint32_t s2 = (mr_idx2 > 0xF) ? 0 : mr_idx2;
+            uint32_t te2 = 0x01E4C52C + s1 * 0x488 + s2 * 0xE8;
+            for (int i = 0; i < 64; i++)
+                d->v249_te2[i] = *(volatile uint32_t *)(te2 + i * 4);
+        }
+
         pt_dq_w = next_dq;
     }
 
@@ -1177,9 +4627,28 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
         if (f)
         {
             char ln[192];
+            /* Batched WL: accumulate up to 4 KB before FIO_WriteFile.
+             * ~80× fewer SD round-trips for V228_E (32K lines) and V225_E
+             * (8K lines) loops → X dump LED from ~3 min to ~2 s. */
+            static char wl_buf[4096];
+            int wl_pos = 0;
+            #define WL_FLUSH() do { \
+                if (wl_pos > 0) { \
+                    FIO_WriteFile(f, wl_buf, wl_pos); \
+                    wl_pos = 0; \
+                } \
+            } while(0)
             #define WL(fmt, ...) do { \
-                snprintf(ln, sizeof(ln), fmt "\n", ##__VA_ARGS__); \
-                FIO_WriteFile(f, ln, strlen(ln)); \
+                int _n = snprintf(ln, sizeof(ln), fmt "\n", ##__VA_ARGS__); \
+                if (_n < 0) break; \
+                if (_n > (int)sizeof(ln) - 1) _n = (int)sizeof(ln) - 1; \
+                if (wl_pos + _n > (int)sizeof(wl_buf)) WL_FLUSH(); \
+                if (_n > (int)sizeof(wl_buf)) { \
+                    FIO_WriteFile(f, ln, _n); \
+                } else { \
+                    for (int _i = 0; _i < _n; _i++) wl_buf[wl_pos + _i] = ln[_i]; \
+                    wl_pos += _n; \
+                } \
             } while(0)
 
             char _rs[2] = {d->reason, '\0'};
@@ -1239,13 +4708,13 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
              * Pokud cnt>0 → tabulka existuje v RAM, lze ji najít přes last_buf
              * a patchnout. Pokud cnt=0 napříč LV start+běh → 0xC0F3Bxxx jen
              * HW alias (auto-computed), final dead-end pro register-level path. */
-            WL("ENGIO_AUDIT: total=%u 3b_cnt=%u 3b_buf=%08x 3b_reg=%08x 3b_val=%08x",
+            WL("ENGIO_AUDIT: total=%d 3b_cnt=%d 3b_buf=%08x 3b_reg=%08x 3b_val=%08x",
                (&engio_audit_total ? engio_audit_total : 0),
                (&engio_audit_3b_count ? engio_audit_3b_count : 0),
                (&engio_audit_3b_last_buf ? engio_audit_3b_last_buf : 0),
                (&engio_audit_3b_last_reg ? engio_audit_3b_last_reg : 0),
                (&engio_audit_3b_last_val ? engio_audit_3b_last_val : 0));
-            WL("ENGIO_B070: cnt=%u buf=%08x",
+            WL("ENGIO_B070: cnt=%d buf=%08x",
                (&engio_audit_b070_count ? engio_audit_b070_count : 0),
                (&engio_audit_b070_last_buf ? engio_audit_b070_last_buf : 0));
             /* v150/v151 LVx1 passive hook — hits>0 = hook fires;
@@ -1330,6 +4799,21 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                    _v183i, (int)_e->ms, _e->chan, _e->dispsize,
                    _e->addr, _e->geom_ptr, _e->flags,
                    _e->geom_h, _e->geom_step, _e->geom_yn, _e->caller_pc);
+            }
+            /* v183 per-channel EDMAC geometry snapshot (anti-tearing stride hunt
+             * 2026-05-24). For each channel that fired: xa=line width,
+             * off1a/off1b = output line STRIDE (the pitch lever for LV YUV->VRAM,
+             * decoupled from EEKO scheduler). Identify LV display ch (cand 0x0B/0x12)
+             * + baseline stride in 1x3 X1 -> derive 3x-stretch stride for v258. */
+            for (int _c = 0; _c < V183_HIST; _c++) {
+                if (v183_chsnap[_c].n == 0) continue;
+                /* raw EDMAC_INFO: classic layout d0=off1a d1=off1b d2=off2a
+                 * d3=off2b d4=off3 d5=xa d6=xb d7=xn d8=ya d9=yb d10=yn */
+                volatile v183_chsnap_t* _s = &v183_chsnap[_c];
+                WL("V183_CH%02x: n=%d ds=%d fl=%08x ad=%08x | %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x",
+                   _c, (int)_s->n, _s->ds, _s->flags, _s->addr,
+                   _s->d[0], _s->d[1], _s->d[2], _s->d[3], _s->d[4], _s->d[5],
+                   _s->d[6], _s->d[7], _s->d[8], _s->d[9], _s->d[10]);
             }
             /* v185 EngDrvOuts batch hook (Bilal 3rd tier — found 2026-05-09).
              * ir = patch rc (0=ok). total = call count.
@@ -1453,6 +4937,40 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                                 /* v173 IPIPE original 8 */
                                 0xC0F11104, 0xC0F1110C, 0xC0F11354, 0xC0F11394,
                                 0xC0F11450, 0xC0F11580, 0xC0F08038, 0xC0F04210,
+                                /* BUILD 52 — raw/MARV ingest V chain: resolve C0F08030 axis
+                                 * (V vs H — internal label conflict) + does MARV read full ~2340 FOV?
+                                 * The whole develop+EEKO chain is ~1288 (live MMIO); the crop is at the
+                                 * raw->develop boundary. [[project_full_fov_never_enters_develop_2026_06_09]] */
+                                0xC0F08030, 0xC0F08024, 0xC0F08184, 0xC0F0815C, 0xC0F08188,
+                                /* BUILD 54 — SSLT in/out + develop-ingest EDMAC channel MMIO (zero-hook).
+                                 * ch base = C0F26000 + (ch-16)*0x100; +0x0c flags, +0x10 ADDR (source: full
+                                 * 0d3 capture or top-windowed?), +0x14/+0x18 size, +0x1c stride/off1b-equiv.
+                                 * ch 0x13=SSLT input (THE read window), 0x14=SSLT output, 0x18=develop ingest.
+                                 * [[project_armed_plan_sslt_template_2026_06_09]] off1b read-skip lever recon. */
+                                0xC0F2630C, 0xC0F26310, 0xC0F26314, 0xC0F26318, 0xC0F2631C, 0xC0F26320, 0xC0F26324, 0xC0F26328,
+                                0xC0F2640C, 0xC0F26410, 0xC0F26414, 0xC0F26418, 0xC0F2641C, 0xC0F26420,
+                                0xC0F2680C, 0xC0F26810, 0xC0F26814, 0xC0F26818, 0xC0F2681C, 0xC0F26820,
+                                /* BUILD 57 — CH19 (develop READ from capture, record-safe) live MMIO block.
+                                 * +0x10 = (yb<<16|xb), +0x1c = off1b. Compare to setedmac CH19 (yb=2339,off1b=280
+                                 * X1) => held vs clobbered. CH04 (raw producer) for record-boundary cross-check. */
+                                0xC0F2690C, 0xC0F26910, 0xC0F26914, 0xC0F26918, 0xC0F2691C, 0xC0F26920, 0xC0F26924,
+                                0xC0F0440C, 0xC0F04410, 0xC0F04418, 0xC0F0441C,
+                                /* BUILD 65 — EEKO YUV resize (LESRSZ) = the V-DOWNSCALER (wf wdoz3bcvo). Native dump:
+                                 * BC8/AC8=dir flag (0x80000000=1:1 bypass=the 1x3 bug, 0=shrink). BCC/ACC=ratio(denom|num<<16).
+                                 * A00C/B9C=resize INPUT dims (V<<16|H-1) => U1 ANSWER: V=2339 full FOV reaches resize, or 1317 clamped?
+                                 * 04210=YUV_LV buffer size. 110E4/110F4=LV/HD enables. [[project_downscaler_FOUND_lesrsz_2026_06_09]] */
+                                0xC0F11BC8, 0xC0F11BCC, 0xC0F11AC8, 0xC0F11ACC,
+                                0xC0F1A00C, 0xC0F11B9C, 0xC0F11B8C, 0xC0F04210, 0xC0F110E4, 0xC0F110F4,
+                                /* BUILD 67 — full resize cluster rest (builder words [2..7]): AD0/BD0=coeff step,
+                                 * AD4..AE4 = geometry-derived. Read per-mode natives (X5 = active enlarge unit
+                                 * reference) to compute coherent poke values + reverse p7 in-dims. */
+                                0xC0F11AD0, 0xC0F11AD4, 0xC0F11AD8, 0xC0F11ADC, 0xC0F11AE0, 0xC0F11AE4,
+                                0xC0F11BD0, 0xC0F11BD4, 0xC0F11BD8, 0xC0F11BDC, 0xC0F11BE0, 0xC0F11BE4,
+                                /* BUILD 68 — LV unit neighborhood: A80/A88 = EEKO-written pair (May memory),
+                                 * A8C/A9C = candidate LV input dims (analog of B8C/B9C), AC0/AC4 = per-frame
+                                 * kicks (v250E). Per-mode X1/X5/X10 map of the ACTIVE unit. */
+                                0xC0F11A80, 0xC0F11A84, 0xC0F11A88, 0xC0F11A8C, 0xC0F11A90, 0xC0F11A94,
+                                0xC0F11A98, 0xC0F11A9C, 0xC0F11AA0, 0xC0F11AC0, 0xC0F11AC4,
                                 /* v177 compositor + display side */
                                 0xC0F0B13C, 0xC0F0B040, 0xC0F0B0DC, 0xC0F08548,
                                 0xC0F08578, 0xC0F3B028, 0xC0F3B070, 0xC0F11254,
@@ -1480,6 +4998,43 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                                    i, reg, shadow_val, mmio_val);
                             }
 
+                            /* BUILD 60 — broad shadow scan for develop EXPECTED-COUNT register.
+                             * SAFE: reads EEKO shadow (RAM via MEM), NOT raw MMIO (no side effects).
+                             * Hunt C0F1xxxx (develop/IPIPE) + C0F26xxx (EDMAC) for a word whose lo16
+                             * or hi16 is in the count band: ~2339 (0x923, X1) or ~1079 (0x437, X10).
+                             * The develop expected-count register (if MMIO-shadowed) = the addr that
+                             * shows ~2339 in X1 AND ~1079 in X10 (cross-ref the two dumps). If nothing
+                             * besides CH19 (C0F26910) → count is RAM/EEKO-internal (not ICU-reachable).
+                             * [[project_record_safe_develop_downscale_2026_06_09]] */
+                            {
+                                /* BUILD 63 — OUTPUT-WINDOW scan: hunt develop+compositor OUTPUT V register
+                                 * (the visible crop ~1274 X1 / ~784 X10). BUILD62 proved input decimation
+                                 * (CH19+C0F13068) applies coherently w/o crash but does NOT change the visible
+                                 * crop => crop is the OUTPUT window (downstream). Find a per-mode reg = 1274 X1
+                                 * AND 784 X10 (cross-ref dumps). Band OUT=[0x4e0,0x520]=1248-1312, [0x300,0x330]=
+                                 * 768-816. Scan develop/IPIPE + C0F38(develop) + C0F3A/3B(compositor) + C0F42. */
+                                #define _SCANBAND(x) ( ((x)>=0x4e0 && (x)<=0x520) || ((x)>=0x300 && (x)<=0x330) )
+                                int nf = 0;
+                                static const uint32_t _sr[][2] = {
+                                    {0x10000,0x20000},   /* C0F1xxxx develop/IPIPE */
+                                    {0x38000,0x39000},   /* C0F38xxx develop window/pack */
+                                    {0x3A000,0x3C000},   /* C0F3Axxx/C0F3Bxxx compositor */
+                                    {0x42000,0x43000},   /* C0F42xxx develop */
+                                };
+                                for (int r = 0; r < 4 && nf < 90; r++) {
+                                    for (uint32_t off = _sr[r][0]; off < _sr[r][1] && nf < 90; off += 4) {
+                                        uint32_t v  = MEM(shadow_base + off);
+                                        uint32_t lo = v & 0xFFFF, hi = (v >> 16) & 0xFFFF;
+                                        if (_SCANBAND(lo) || _SCANBAND(hi)) {
+                                            WL("V_OV_SCAN: reg=%08x val=%08x", (unsigned)(0xC0F00000 + off), (unsigned)v);
+                                            nf++;
+                                        }
+                                    }
+                                }
+                                WL("V_OV_SCAN_S: ds=%d found=%d (OUT band 1274/784; out-window reg = matches X1 AND X10)", lv_dispsize, nf);
+                                #undef _SCANBAND
+                            }
+
                             /* v174 — per-VSYNC change counters (EEKO write rate).
                              * vsync_count grows ~30/sec. chg_XXX increments only
                              * when shadow value changes between consecutive vsyncs.
@@ -1489,12 +5044,1912 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                                (int)v174_vsync_count,
                                (int)v174_chg_11354, (int)v174_chg_11394,
                                (int)v174_chg_11450, (int)v174_chg_04210);
+                            /* BUILD 57 — develop EDMAC clobber: chg vs vsync. ~vsync=EEKO per-frame clobber (lever DEAD);
+                             * ~0 (mode-switch only)=HELD (record-safe EDMAC decimation lever LIVES). val=last held (size yb<<16|xb). */
+                            WL("V174_EDM: vsync=%d | CH18 szchg=%d o1bchg=%d sz=%08x o1b=%08x | CH19 szchg=%d o1bchg=%d sz=%08x o1b=%08x",
+                               (int)v174_vsync_count,
+                               (int)v174_chg_ch18sz, (int)v174_chg_ch18o1b,
+                               (unsigned)v174_val_ch18sz, (unsigned)v174_val_ch18o1b,
+                               (int)v174_chg_ch19sz, (int)v174_chg_ch19o1b,
+                               (unsigned)v174_val_ch19sz, (unsigned)v174_val_ch19o1b);
 
                             /* v175 active override — counts ICU writes to EEKO shadow+MMIO.
                              * If v175_writes is rising and shadow R2/R3/R4 (V_SIZE etc)
                              * shows our override value (0x023B0480) → persistence works.
                              * If shadow value reverts despite our writes → EEKO/Canon
                              * overwrites at higher rate than we expected. */
+                            WL("V_OV_214: af_ctr=%d   V_OV_218: w=%d s=%d g=%d h=%04x   V_OV_219: w=%d s=%d g=%d h=%04x   V_OV_222: w=%d s=%d r=%d h=%04x",
+                               (int)WEAK_READ(v214_afframe_centers),
+                               (int)WEAK_READ(v218_writes),
+                               (int)WEAK_READ(v218_skips),
+                               (int)WEAK_READ(v218_gate_blocks),
+                               (unsigned)WEAK_READ(v218_h_target),
+                               (int)WEAK_READ(v219_writes),
+                               (int)WEAK_READ(v219_skips),
+                               (int)WEAK_READ(v219_gate_blocks),
+                               (unsigned)WEAK_READ(v219_h_target),
+                               (int)WEAK_READ(v222_writes),
+                               (int)WEAK_READ(v222_skips),
+                               (int)WEAK_READ(v222_restores),
+                               (unsigned)WEAK_READ(v222_h_target));
+                            WL("V_OV_233: w=%d s=%d g=%d h=%04x  ph=%d pv=%d",
+                               (int)WEAK_READ(v233_writes),
+                               (int)WEAK_READ(v233_skips),
+                               (int)WEAK_READ(v233_gate_blocks),
+                               (unsigned)WEAK_READ(v233_h_target),
+                               (int)WEAK_READ(preview_h_x5),
+                               (int)WEAK_READ(preview_v_x5));
+                            WL("V_OV_223: hw=%d vw=%d s=%d r=%d h=%04x v=%04x",
+                               (int)WEAK_READ(v223_h_writes),
+                               (int)WEAK_READ(v223_v_writes),
+                               (int)WEAK_READ(v223_skips),
+                               (int)WEAK_READ(v223_restores),
+                               (unsigned)WEAK_READ(v223_h_target),
+                               (unsigned)WEAK_READ(v223_v_target));
+                            WL("V_OV_224: cap=%d evts=%d skips=%d frames=%d disp=%d tot=%d",
+                               (int)WEAK_READ(v224_captured),
+                               (int)WEAK_READ(v224_capture_evts),
+                               (int)WEAK_READ(v224_skips),
+                               (int)WEAK_READ(v224_stable_frames),
+                               (int)WEAK_READ(v224_last_dispsize),
+                               (int)WEAK_READ(v224_total_dwords));
+                            /* v224 delta diff — emit only regs that change between modes */
+                            if (WEAK_READ(v224_captured) == 0x07 && v224_ranges)
+                            {
+                                int idx = 0;
+                                int emitted = 0;
+                                int total_diff = 0;
+                                for (int r = 0; v224_ranges[r].count != 0; r++)
+                                {
+                                    uint32_t cnt = v224_ranges[r].count;
+                                    uint32_t base = v224_ranges[r].base;
+                                    const char *tag = v224_ranges[r].tag;
+                                    for (uint32_t i = 0; i < cnt; i++, idx++)
+                                    {
+                                        uint32_t v1  = v224_snap_x1[idx];
+                                        uint32_t v5  = v224_snap_x5[idx];
+                                        uint32_t v10 = v224_snap_x10[idx];
+                                        if (v1 != v5 || v5 != v10)
+                                        {
+                                            total_diff++;
+                                            if (emitted < 400)
+                                            {
+                                                WL("V224_D %s %08x: %08x | %08x | %08x",
+                                                   tag, (unsigned)(base + i*4),
+                                                   (unsigned)v1, (unsigned)v5, (unsigned)v10);
+                                                emitted++;
+                                            }
+                                        }
+                                    }
+                                }
+                                WL("V224_D_END: total_diff=%d emitted=%d (cap=400)",
+                                   total_diff, emitted);
+                            }
+                            /* v225 (v226) wide windowed trace — emitted every dump */
+                            WL("V_OV_225: active=%d arm=%d tick=%d evts=%d ovf=%d win_rem=%d wins=%d capped=%d",
+                               (int)WEAK_READ(v225_active),
+                               (int)WEAK_READ(v225_arm_pending),
+                               (int)WEAK_READ(v225_tick),
+                               (int)WEAK_READ(v225_evt_count),
+                               (int)WEAK_READ(v225_overflow),
+                               (int)WEAK_READ(v225_window_remaining),
+                               (int)WEAK_READ(v225_window_opens),
+                               (int)WEAK_READ(v225_addr_capped));
+                            /* Diagnostic: lv_dispsize observed during trace */
+                            {
+                                int n = (int)WEAK_READ(v225_disp_seq_idx);
+                                if (n > 16) n = 16;
+                                if (v225_disp_seq) {
+                                    WL("V225_DISP: max=%d n=%d seq=%d %d %d %d %d %d %d %d (now=%d)",
+                                       (int)WEAK_READ(v225_max_disp_seen), n,
+                                       n>0 ? (int)v225_disp_seq[0] : 0,
+                                       n>1 ? (int)v225_disp_seq[1] : 0,
+                                       n>2 ? (int)v225_disp_seq[2] : 0,
+                                       n>3 ? (int)v225_disp_seq[3] : 0,
+                                       n>4 ? (int)v225_disp_seq[4] : 0,
+                                       n>5 ? (int)v225_disp_seq[5] : 0,
+                                       n>6 ? (int)v225_disp_seq[6] : 0,
+                                       n>7 ? (int)v225_disp_seq[7] : 0,
+                                       (int)lv_dispsize);
+                                }
+                            }
+                            /* Ring contents emit ONLY on explicit trace flush
+                             * ('X' reason). Periodic 'P' dumps (60s) and other
+                             * triggers (R, S, C, ...) skip the ~1.6 MB log
+                             * payload — otherwise LED blinks every minute
+                             * re-writing the same captured events. */
+                            if (d->reason == 'X' &&
+                                v225_evts && WEAK_READ(v225_evt_count) > 0)
+                            {
+                                int n = (int)WEAK_READ(v225_evt_count);
+                                int cap = (n > 8000) ? 8000 : n;
+                                for (int i = 0; i < cap; i++)
+                                {
+                                    WL("V225_E t=%04d m=%d %08x: %08x -> %08x",
+                                       (int)v225_evts[i].tick,
+                                       (int)v225_evts[i].mode,
+                                       (unsigned)v225_evts[i].addr,
+                                       (unsigned)v225_evts[i].old_val,
+                                       (unsigned)v225_evts[i].new_val);
+                                }
+                                WL("V225_E_END: emitted=%d total=%d (cap=8000)",
+                                   cap, n);
+                            }
+                            /* v228 EEKO chokepoint hook telemetry — header on every dump */
+                            WL("V_OV_228: active=%d installed=%d evts=%d ovf=%d inst=%d uninst=%d orig=%08x",
+                               (int)WEAK_READ(v228_active),
+                               (int)WEAK_READ(v228_installed),
+                               (int)WEAK_READ(v228_evt_count),
+                               (int)WEAK_READ(v228_overflow),
+                               (int)WEAK_READ(v228_install_calls),
+                               (int)WEAK_READ(v228_uninstall_calls),
+                               (unsigned)WEAK_READ(v228_orig_word));
+                            /* v257 substitution diagnostic — was logging-invisible
+                             * before (chokepoint logs native value pre-subst).
+                             * mode: 0=OFF 1=20reg-noSIZE 2=FULL24. subst>0 = fired. */
+                            WL("V_OV_257_S: mode=%d subst=%d",
+                               (int)WEAK_READ(v257_mode),
+                               (int)WEAK_READ(v257_subst_count));
+                            /* v258 EDMAC line-count stretch diag: subst>0 = fired;
+                             * last_ya/yb = the line-count we multiplied (pre-mult). */
+                            WL("V_OV_258_S: mode=%d chan=%02x yf=%d subst=%d last_ya=%08x last_yb=%08x",
+                               (int)WEAK_READ(v258_mode), (int)WEAK_READ(v258_chan),
+                               (int)WEAK_READ(v258_yfactor), (int)v258_subst_count,
+                               v258_last_ya, v258_last_yb);
+                            /* vBILAL preview-height recover: live C0F08184/C0F04910.
+                             * live!=0 => reg exists/active on 5D3. */
+                            WL("V_OV_BILAL: mode=%d rec=%d writes=%d live_8184=%08x live_4910=%08x",
+                               (int)WEAK_READ(vbilal_mode), (int)WEAK_READ(vbilal_recover),
+                               (int)WEAK_READ(vbilal_writes),
+                               (unsigned)WEAK_READ(vbilal_live_8184),
+                               (unsigned)WEAK_READ(vbilal_live_4910));
+                            /* vEEKO_SRC: EEKO payload V-dim source patch (g_config+0x44).
+                             * base_v = captured native V<<16; wrote_v = our scaled write. */
+                            WL("V_OV_VEEKO: mode=%d vpct=%d writes=%d base_v=%08x wrote_v=%08x",
+                               (int)WEAK_READ(veeko_mode), (int)WEAK_READ(veeko_vpct),
+                               (int)WEAK_READ(veeko_writes),
+                               (unsigned)WEAK_READ(veeko_base_v),
+                               (unsigned)WEAK_READ(veeko_wrote_v));
+                            /* vSSDEV atomic payload V substitute @0xFF3432F8.
+                             * native_v = V<<16 at fire; wrote_v = our scaled value.
+                             * install=0 ok. After test: check C0F11394 changed = atomic propagated. */
+                            WL("V_OV_SSDEV: mode=%d vpct=%d inst=%d hits=%d ptr=%08x | V?[7]=%d [8]=%d [b]=%d [c]=%d [14]=%d | H[9]=%d [10]=%d [13]=%d",
+                               (int)WEAK_READ(vssdev_mode), (int)WEAK_READ(vssdev_vpct),
+                               (int)vssdev_install_ret, (int)vssdev_hits,
+                               (unsigned)vssdev_native_v,
+                               (int)vssdev_slot[0], (int)vssdev_slot[1], (int)vssdev_slot[2],
+                               (int)vssdev_slot[3], (int)vssdev_slot[4],
+                               (int)vssdev_slot[5], (int)vssdev_slot[6], (int)vssdev_slot[7]);
+                            /* vPVCTL: real Preview_Control V source. live_c88/c94: one==1273=V,
+                             * ==1903=H. After PATCH: check if C0F11394 changed = propagated. */
+                            WL("V_OV_PVCTL: mode=%d sel=%d vpct=%d writes=%d c88=%08x c94=%08x base=%08x wrote=%08x",
+                               (int)WEAK_READ(vpvctl_mode), (int)WEAK_READ(vpvctl_addr_sel),
+                               (int)WEAK_READ(vpvctl_vpct), (int)WEAK_READ(vpvctl_writes),
+                               (unsigned)WEAK_READ(vpvctl_live_c88), (unsigned)WEAK_READ(vpvctl_live_c94),
+                               (unsigned)WEAK_READ(vpvctl_base), (unsigned)WEAK_READ(vpvctl_wrote));
+                            /* vBUF: YUV buffer redirect. hit_4ee>0 confirms live type-0xd==0x4EE00000.
+                             * redir>0 = redirect fired (in 1x3). preset = crop_preset at alloc time. */
+                            WL("V_OV_BUF: arm=%d r_inst=%d r_redir=%d | w_inst=%d w_hit=%d w_redir=%d | preset=%d ext1=%08x",
+                               (int)WEAK_READ(vbuf_arm), (int)vbuf_install_ret, (int)vbuf_redir,
+                               (int)vbuf_w_install_ret, (int)vbuf_w_hit, (int)vbuf_w_redir,
+                               (int)vbuf_last_preset, (unsigned)WEAK_READ(vbuf_ext1_base));
+                            /* vFINAL: te2[X1] key fields (native V_in @+0x00/+0x08 = the unknown)
+                             * + C0F08030 ingest hook state. */
+                            WL("V_OV_FINAL: mode=%d vin=%d writes=%d | vh_inst=%d vh_hits=%d vh_native=%08x",
+                               (int)WEAK_READ(vfinal_mode), (int)WEAK_READ(vfinal_vin),
+                               (int)WEAK_READ(vfinal_writes),
+                               (int)vfinal_v_install_ret, (int)vfinal_v_hits, (unsigned)vfinal_v_native);
+                            /* vRECON: captured at the CONFIRMED-FIRING prepro hook (vfinal @0xFF491988)
+                             * during 1x3 X1 reconfigure. work = work-struct base (param_1); w20=V w24=H-ofs.
+                             * rec = live state[0x10] per-mode record; rec_v=MEM(rec+0x10)=coherent source V.
+                             * KEY READ: if rec_isram=1 AND rec_v==1274 here -> this firing site is a valid
+                             * coherent-source patch point (record live at reconfigure, unlike idle garbage). */
+                            WL("V_OV_VRECON: hits=%d work=%08x w20=%d w24=%d | state0=%08x rec=%08x rec_isram=%d rec_v=%d rec_h=%d",
+                               (int)vfinal_v_hits, (unsigned)vrecon_work,
+                               (int)vrecon_w20, (int)vrecon_w24,
+                               (unsigned)vrecon_state0, (unsigned)vrecon_rec,
+                               (int)vrecon_rec_isram, (int)vrecon_rec_v, (int)vrecon_rec_h);
+                            WL("V_OV_VCROP: mode=%d writes=%d native_5c=%d native_64=%d (te2 stage-3 Y-start/height)",
+                               (int)WEAK_READ(vcrop_mode), (int)WEAK_READ(vcrop_writes),
+                               (int)WEAK_READ(vcrop_native_5c), (int)WEAK_READ(vcrop_native_64));
+                            if (vfinal_te2) {
+                                WL("V_OV_FINAL_TE2: +00=%08x +08=%08x +30=%08x +48=%08x +4c=%08x +50=%08x +54=%08x +d0=%08x",
+                                   (unsigned)vfinal_te2[0x00/4], (unsigned)vfinal_te2[0x08/4],
+                                   (unsigned)vfinal_te2[0x30/4], (unsigned)vfinal_te2[0x48/4],
+                                   (unsigned)vfinal_te2[0x4c/4], (unsigned)vfinal_te2[0x50/4],
+                                   (unsigned)vfinal_te2[0x54/4], (unsigned)vfinal_te2[0xd0/4]);
+                                /* producer chain: IPIPE div(+0x30), stage-1(+0x34), RSZ H(+0x38/+0x3c)
+                                 * V(+0x40/+0x44), stage-3 dims(+0x58..+0x64) */
+                                WL("V_OV_FINAL_TE2B: +34=%08x +38=%08x +3c=%08x +40=%08x +44=%08x +58=%08x +5c=%08x +60=%08x +64=%08x",
+                                   (unsigned)vfinal_te2[0x34/4], (unsigned)vfinal_te2[0x38/4],
+                                   (unsigned)vfinal_te2[0x3c/4], (unsigned)vfinal_te2[0x40/4],
+                                   (unsigned)vfinal_te2[0x44/4], (unsigned)vfinal_te2[0x58/4],
+                                   (unsigned)vfinal_te2[0x5c/4], (unsigned)vfinal_te2[0x60/4],
+                                   (unsigned)vfinal_te2[0x64/4]);
+                            }
+                            /* vAT: RAM areaTable redirect (buffer enlarge step1). ent1_live should
+                             * read back our 0x46000000 (-> 0xd-bufB @ Ext1 0x4A000000) when PATCH. */
+                            WL("V_OV_VAT: mode=%d writes=%d iv4=%08x ent0=%08x ent1=%08x (tgt=%08x)",
+                               (int)WEAK_READ(vat_mode), (int)WEAK_READ(vat_writes),
+                               (unsigned)WEAK_READ(vat_iv4), (unsigned)WEAK_READ(vat_ent0_live),
+                               (unsigned)WEAK_READ(vat_ent1_live), (unsigned)WEAK_READ(vat_ent1));
+                            /* vFB: FINAL coherent atomic ingest-raise. live=natives read this
+                             * loop; applied=FUN_008e6ef8 trigger count (mode 3 one-shot). */
+                            WL("V_OV_VFB: mode=%d v=%d denom=%d edmac_en=%d writes=%d applied=%d | te2vin=%08x size=%08x edmac=%08x",
+                               (int)WEAK_READ(vfb_mode), (int)WEAK_READ(vfb_v),
+                               (int)WEAK_READ(vfb_denom), (int)WEAK_READ(vfb_edmac_en),
+                               (int)WEAK_READ(vfb_writes), (int)WEAK_READ(vfb_applied),
+                               (unsigned)WEAK_READ(vfb_te2_vin_live), (unsigned)WEAK_READ(vfb_size_live),
+                               (unsigned)WEAK_READ(vfb_edmac_live));
+                            /* vED SetEDmac worker ya-substitute. inst=0 OK / 16=cache collision w/ v183.
+                             * chan_hits>0 = worker sees ved_chan; native_ya = line count to compare vs V. */
+                            WL("V_OV_VED: mode=%d chan=%02x ya=%d inst=%d hits=%d chan_hits=%d writes=%d | addr=%08x info=%08x nat_ya=%08x nat_xa=%08x",
+                               (int)WEAK_READ(ved_mode), (int)WEAK_READ(ved_chan), (int)WEAK_READ(ved_ya),
+                               (int)ved_install_ret, (int)ved_hits, (int)ved_chan_hits, (int)ved_writes,
+                               (unsigned)ved_last_addr, (unsigned)ved_last_info,
+                               (unsigned)ved_last_native_ya, (unsigned)ved_last_native_xa);
+                            /* vSRC per-mode geom record V (THE coherent source). rec in ROM
+                             * (0xFF91..) = can't RAM-patch; rec in RAM (is_ram=1) = patchable.
+                             * native_v should read 1274; writes>0 = patching. Effect on zoom toggle. */
+                            WL("V_OV_VSRC: mode=%d v=%d state=%08x rec=%08x is_ram=%d native_v=%d native_h=%d writes=%d",
+                               (int)WEAK_READ(vsrc_mode), (int)WEAK_READ(vsrc_v),
+                               (unsigned)WEAK_READ(vsrc_state), (unsigned)WEAK_READ(vsrc_rec),
+                               (int)WEAK_READ(vsrc_is_ram), (int)WEAK_READ(vsrc_native_v),
+                               (int)WEAK_READ(vsrc_native_h), (int)WEAK_READ(vsrc_writes));
+                            /* vSRCH = prepro V-load hook (reconfigure-time, state live).
+                             * hits>0 = FUN_ff492274 ran; last_rec ROM(0xFF91..)/RAM; last_v should
+                             * be 1274 at reconfigure (vs idle garbage); writes>0 = patched source. */
+                            WL("V_OV_VSRCH: inst=%d hits=%d writes=%d last_rec=%08x last_v=%d",
+                               (int)vsrch_install_ret, (int)vsrch_hits, (int)vsrch_writes,
+                               (unsigned)vsrch_last_rec, (int)vsrch_last_v);
+                            /* vTE2T: te2 X1 entry+0x08 (preview V_in) lifecycle tracker.
+                             * v_cur=live X1-entry V, first/min/max over session, changes=# of +0x08
+                             * transitions seen. active_v = per-dispsize active entry V (mi1/mi2 index).
+                             * write-once -> changes small/0 (stable); churned -> changes grows. */
+                            WL("V_OV_TE2T: mode=%d chg=%d wr=%d | X1: h=%d v=%d first=%d min=%d max=%d | 30=%08x 40=%08x 44=%08x 50=%08x 54=%08x d0=%08x",
+                               (int)WEAK_READ(vte2t_mode), (int)WEAK_READ(vte2t_changes),
+                               (int)WEAK_READ(vte2t_writes), (int)WEAK_READ(vte2t_h),
+                               (int)WEAK_READ(vte2t_v_cur), (int)WEAK_READ(vte2t_v_first),
+                               (int)WEAK_READ(vte2t_v_min), (int)WEAK_READ(vte2t_v_max),
+                               (unsigned)WEAK_READ(vte2t_30), (unsigned)WEAK_READ(vte2t_40),
+                               (unsigned)WEAK_READ(vte2t_44), (unsigned)WEAK_READ(vte2t_50),
+                               (unsigned)WEAK_READ(vte2t_54), (unsigned)WEAK_READ(vte2t_d0));
+                            WL("V_OV_TE2T_ACT: mi1=%d mi2=%d active=%08x active_v=%d | REQ=%08x APP=%08x",
+                               (int)WEAK_READ(vte2t_mi1), (int)WEAK_READ(vte2t_mi2),
+                               (unsigned)WEAK_READ(vte2t_active), (int)WEAK_READ(vte2t_active_v),
+                               (unsigned)WEAK_READ(vte2t_req), (unsigned)WEAK_READ(vte2t_app));
+                            /* change-ring: chronological +0x08 transitions (src 0=X1entry 1=active). */
+                            if (&vte2t_ring_v[0] && WEAK_READ(vte2t_ring_idx) > 0) {
+                                int ri = (int)WEAK_READ(vte2t_ring_idx);
+                                int cap = (ri > 32) ? 32 : ri;
+                                for (int i = 0; i < cap; i++) {
+                                    WL("V_OV_TE2T_R: i=%d src=%d ms=%d v=%d",
+                                       i, (int)vte2t_ring_src[i],
+                                       (int)vte2t_ring_ms[i], (int)vte2t_ring_v[i]);
+                                }
+                            }
+                            /* areaTable dedication: type 0xc(idx0) 0xd(idx1) 0xe(idx2).
+                             * If idx(0xd) unique -> RAM-patch ent(0xd) redirects both read+write
+                             * getters (no cache collision). ent(0xd)+0x4000000 = 0x4EE00000 buffer. */
+                            if (vfinal_idx && vfinal_ent) {
+                                WL("V_OV_AT: iv4=%08x | 0xc idx=%d ent=%08x | 0xd idx=%d ent=%08x | 0xe idx=%d ent=%08x",
+                                   (unsigned)WEAK_READ(vfinal_iv4),
+                                   (int)vfinal_idx[0], (unsigned)vfinal_ent[0],
+                                   (int)vfinal_idx[1], (unsigned)vfinal_ent[1],
+                                   (int)vfinal_idx[2], (unsigned)vfinal_ent[2]);
+                            }
+                            if (d->reason == 'X' &&
+                                v228_evts && WEAK_READ(v228_evt_count) > 0)
+                            {
+                                int n = (int)WEAK_READ(v228_evt_count);
+                                int cap = (n > 64000) ? 64000 : n;
+                                for (int i = 0; i < cap; i++)
+                                {
+                                    WL("V228_E m=%d %08x = %08x  lr=%08x ts=%d",
+                                       (int)v228_evts[i].mode,
+                                       (unsigned)v228_evts[i].addr,
+                                       (unsigned)v228_evts[i].val,
+                                       (unsigned)v228_evts[i].caller,
+                                       (int)v228_evts[i].ts);
+                                }
+                                WL("V228_E_END: emitted=%d total=%d (cap=64000)",
+                                   cap, n);
+                            }
+                            /* v255 — EEKO IPC cmd-dispatch logger (fn_1B938).
+                             * Captures cmd code per dispsize. cmd<<: 0x23/0x37/0x3d
+                             * etc. select tbb branch → idx 0x300+n. X1-vs-X5 diff
+                             * = which cmd each mode sends (the missing fact). */
+                            WL("V_OV_255: active=%d installed=%d evts=%d ovf=%d inst=%d orig=%08x",
+                               (int)WEAK_READ(v255_active),
+                               (int)WEAK_READ(v255_installed),
+                               (int)WEAK_READ(v255_evt_count),
+                               (int)WEAK_READ(v255_overflow),
+                               (int)WEAK_READ(v255_install_calls),
+                               (unsigned)WEAK_READ(v255_orig_word));
+                            if (d->reason == 'X' &&
+                                v255_evts && WEAK_READ(v255_evt_count) > 0)
+                            {
+                                int n = (int)WEAK_READ(v255_evt_count);
+                                int cap = (n > 8000) ? 8000 : n;
+                                for (int i = 0; i < cap; i++)
+                                {
+                                    WL("V255_C m=%d cmd=%x param=%x ts=%d",
+                                       (int)v255_evts[i].mode,
+                                       (unsigned)v255_evts[i].cmd,
+                                       (unsigned)v255_evts[i].param,
+                                       (int)v255_evts[i].ts);
+                                }
+                                WL("V255_C_END: emitted=%d total=%d", cap, n);
+                                /* drain so each window starts fresh */
+                                if (&v255_evt_count) v255_evt_count = 0;
+                            }
+                            /* v256 — YUV-coef override install status */
+                            WL("V_OV_256: installed=%d orig=%08x",
+                               (int)WEAK_READ(v256_installed),
+                               (unsigned)WEAK_READ(v256_orig_word));
+                            /* v260 — fn_153e6 entry hook status + sync-write counter */
+                            WL("V_OV_V260: mode=%d v=%d writes=%d installed=%d inst_calls=%d orig=%08x check=%08x tag=%08x",
+                               (int)WEAK_READ(v260_mode),
+                               (int)WEAK_READ(v260_v_target),
+                               (int)WEAK_READ(v260_writes),
+                               (int)WEAK_READ(v260_installed),
+                               (int)WEAK_READ(v260_install_calls),
+                               (unsigned)WEAK_READ(v260_orig_word),
+                               (unsigned)WEAK_READ(v260_orig_check),
+                               (unsigned)WEAK_READ(v260_build_tag));
+                            /* === v254 (2026-05-23) — Live ORDER+INTERVAL capture pro v253 target subset.
+                             * User-asked: "potrebuju ziva data pro spravnou analyzu" — sbírat
+                             * native EEKO write sekvenci na 63 target regs = derive order/interval.
+                             * Walks v228_evts[] in arrival order BEFORE drain, emits subset filter
+                             * V_OV_254 line per match. ord index = sequential evt# v ringu.
+                             * No reason gate, no count cap (subset typically <500/dump). */
+                            if (v228_evts && WEAK_READ(v228_evt_count) > 0)
+                            {
+                                /* Target regs = full v253 override table (kept in-sync manually).
+                                 * Sorted for binary search; 63 entries. */
+                                static const uint32_t v254_targets[] = {
+                                    0xC0F04600, 0xC0F04A00,
+                                    0xC0F11008,
+                                    0xC0F111C0, 0xC0F111C4, 0xC0F111C8,
+                                    0xC0F11340, 0xC0F11380, 0xC0F11388, 0xC0F11394,
+                                    0xC0F11400, 0xC0F11404,
+                                    0xC0F116A0, 0xC0F116A4,
+                                    0xC0F118D0, 0xC0F118D4,
+                                    0xC0F1A000, 0xC0F1A004,
+                                    0xC0F1D040, 0xC0F1D04C, 0xC0F1D050, 0xC0F1D064,
+                                    0xC0F26500, 0xC0F26508, 0xC0F26A00, 0xC0F26B00,
+                                    0xC0F2C004,
+                                    0xC0F2E100, 0xC0F2E110,
+                                    0xC0F39000, 0xC0F39018, 0xC0F39054,
+                                    0xC0F39480, 0xC0F394AC,
+                                    0xC0F39900, 0xC0F3992C,
+                                    0xC0F39D80, 0xC0F39DB0, 0xC0F39DB4, 0xC0F39DB8,
+                                    0xC0F3A05C,
+                                    0xC0F3A700, 0xC0F3A72C,
+                                    0xC0F3AB80, 0xC0F3ABB0, 0xC0F3ABB4, 0xC0F3ABB8,
+                                    0xC0F3AD80, 0xC0F3AEC0,
+                                    0xC0F3B000, 0xC0F3B014, 0xC0F3B01C,
+                                    0xC0F3B054, 0xC0F3B070, 0xC0F3B074,
+                                    0xC0F3B0A8, 0xC0F3B0AC, 0xC0F3B0B0,
+                                    0xC0F3B0B8, 0xC0F3B0BC, 0xC0F3B0D8, 0xC0F3B0DC,
+                                    0xC0F3D000,
+                                };
+                                const int v254_n_targets = sizeof(v254_targets)/sizeof(v254_targets[0]);
+                                int n = (int)WEAK_READ(v228_evt_count);
+                                int matched = 0;
+                                WL("V_OV_254_HDR: evts=%d targets=%d  (subset ORDER capture for v253 set)",
+                                   n, v254_n_targets);
+                                for (int i = 0; i < n; i++) {
+                                    uint32_t addr = (uint32_t)v228_evts[i].addr;
+                                    /* Linear scan — target small (63) so ~O(n*63) fine for n<32k */
+                                    for (int t = 0; t < v254_n_targets; t++) {
+                                        if (v254_targets[t] == addr) {
+                                            WL("V_OV_254: ord=%05d m=%d %08x = %08x  lr=%08x ts=%d",
+                                               i,
+                                               (int)v228_evts[i].mode,
+                                               (unsigned)addr,
+                                               (unsigned)v228_evts[i].val,
+                                               (unsigned)v228_evts[i].caller,
+                                               (int)v228_evts[i].ts);
+                                            matched++;
+                                            break;
+                                        }
+                                    }
+                                }
+                                WL("V_OV_254_END: matched=%d of %d total", matched, n);
+                            }
+                            /* === v250 (2026-05-21) — Full-chokepoint snapshot dump. ====
+                             * ICU map fed continuously by v247_hook. EEKO map built
+                             * at dump time by draining v228_evts[] (firmware patch
+                             * fires for every EEKO_EngDrvOut → ring → drain here).
+                             * Both maps PERSIST across dumps (no clear) so user can
+                             * cycle X1/X5/X10, 2× RATE each, final dump has 3-way. */
+                            if (v228_evts && WEAK_READ(v228_evt_count) > 0)
+                            {
+                                int n = (int)WEAK_READ(v228_evt_count);
+                                int cap = (n > 64000) ? 64000 : n;
+                                /* Use per-event mode captured at write time
+                                 * (v228 firmware patch grabs dispsize into
+                                 * evt.mode). Current lv_dispsize would be
+                                 * wrong if user zoomed between writes. */
+                                for (int i = 0; i < cap; i++) {
+                                    v250_record_eeko((uint32_t)v228_evts[i].addr,
+                                                     (uint32_t)v228_evts[i].val,
+                                                     (uint32_t)v228_evts[i].caller,
+                                                     (int)v228_evts[i].mode);
+                                }
+                                /* Reset ring head — v228 stub fills from 0.
+                                 * Race: a write between us reading n and
+                                 * resetting drops at most a few events; v228
+                                 * auto-armed so next dump catches up. */
+                                if (&v228_evt_count) v228_evt_count = 0;
+                            }
+                            WL("V_OV_250I_HDR: unique=%d drops=%d total=%d ds_now=%d",
+                               (int)v250_icu_unique, (int)v250_icu_drops,
+                               (int)v250_icu_total, (int)lv_dispsize);
+                            {
+                                int emitted = 0;
+                                for (int i = 0; i < V250_MAP_SIZE; i++) {
+                                    if (v250_icu_map[i].reg == 0) continue;
+                                    WL("V_OV_250I: r=%08x v1=%08x v5=%08x v10=%08x "
+                                       "c1=%d c5=%d c10=%d s=%x pc=%08x",
+                                       (unsigned)v250_icu_map[i].reg,
+                                       (unsigned)v250_icu_map[i].val_x1,
+                                       (unsigned)v250_icu_map[i].val_x5,
+                                       (unsigned)v250_icu_map[i].val_x10,
+                                       (int)v250_icu_map[i].cnt_x1,
+                                       (int)v250_icu_map[i].cnt_x5,
+                                       (int)v250_icu_map[i].cnt_x10,
+                                       (int)v250_icu_map[i].flags,
+                                       (unsigned)v250_icu_map[i].first_pc);
+                                    emitted++;
+                                }
+                                WL("V_OV_250I_END: emitted=%d unique=%d",
+                                   emitted, (int)v250_icu_unique);
+                            }
+                            WL("V_OV_250E_HDR: unique=%d drops=%d total=%d ds_now=%d",
+                               (int)v250_eeko_unique, (int)v250_eeko_drops,
+                               (int)v250_eeko_total, (int)lv_dispsize);
+                            {
+                                int emitted = 0;
+                                for (int i = 0; i < V250_MAP_SIZE; i++) {
+                                    if (v250_eeko_map[i].reg == 0) continue;
+                                    WL("V_OV_250E: r=%08x v1=%08x v5=%08x v10=%08x "
+                                       "c1=%d c5=%d c10=%d s=%x pc=%08x",
+                                       (unsigned)v250_eeko_map[i].reg,
+                                       (unsigned)v250_eeko_map[i].val_x1,
+                                       (unsigned)v250_eeko_map[i].val_x5,
+                                       (unsigned)v250_eeko_map[i].val_x10,
+                                       (int)v250_eeko_map[i].cnt_x1,
+                                       (int)v250_eeko_map[i].cnt_x5,
+                                       (int)v250_eeko_map[i].cnt_x10,
+                                       (int)v250_eeko_map[i].flags,
+                                       (unsigned)v250_eeko_map[i].first_pc);
+                                    emitted++;
+                                }
+                                WL("V_OV_250E_END: emitted=%d unique=%d",
+                                   emitted, (int)v250_eeko_unique);
+                            }
+                            /* v229 — passive watcher of MEM(0x01E81C88) (C0F11394 SIZE source).
+                             * Header on every dump. Ring contents on 'P'/'X' dumps. */
+                            WL("V_OV_229: samples=%d chg=%d last=%08x ring_idx=%d wrap=%d  (target: m=1 04F90770, m=5 02FF0480)",
+                               (int)WEAK_READ(v229_sample_count),
+                               (int)WEAK_READ(v229_chg_count),
+                               (unsigned)WEAK_READ(v229_last_val),
+                               (int)WEAK_READ(v229_ring_idx),
+                               (int)WEAK_READ(v229_ring_wrap));
+                            if ((d->reason == 'X' || d->reason == 'P') &&
+                                WEAK_READ(v229_chg_count) > 0)
+                            {
+                                int n = (int)WEAK_READ(v229_ring_wrap)
+                                        ? V229_RING_SIZE
+                                        : (int)WEAK_READ(v229_ring_idx);
+                                for (int i = 0; i < n; i++)
+                                {
+                                    WL("V229_S vsync=%d  m=%d  MEM(01E81C88)=%08x",
+                                       (int)v229_ring_seq[i],
+                                       (int)v229_ring_mode[i],
+                                       (unsigned)v229_ring_val[i]);
+                                }
+                                WL("V229_S_END: emitted=%d", n);
+                            }
+                            /* v230 — V source sampler + write probe + override telemetry.
+                             * Split into 3 short lines to avoid WL buffer truncation
+                             * (single 250-char line got cut in pt0002_016 logs). */
+                            WL("V_OV_230_A: mode=%d h_pct=%d v_chg=%d v_last=%08x",
+                               (int)WEAK_READ(v230_mode),
+                               (int)WEAK_READ(v230_h_pct),
+                               (int)WEAK_READ(v230_v_chg_count),
+                               (unsigned)WEAK_READ(v230_v_last_val));
+                            WL("V_OV_230_B: probe_runs=%d pre=%08x post=%08x post_us=%08x",
+                               (int)WEAK_READ(v230_probe_runs),
+                               (unsigned)WEAK_READ(v230_probe_pre_val),
+                               (unsigned)WEAK_READ(v230_probe_post_val),
+                               (unsigned)WEAK_READ(v230_probe_post_us));
+                            WL("V_OV_230_C: ov_writes=%d native=%08x target=%08x last=%08x drift=%d mode_seen=%d",
+                               (int)WEAK_READ(v230_ov_writes),
+                               (unsigned)WEAK_READ(v230_ov_h_native),
+                               (unsigned)WEAK_READ(v230_ov_h_target),
+                               (unsigned)WEAK_READ(v230_ov_last_seen),
+                               (int)WEAK_READ(v230_ov_drift),
+                               (int)WEAK_READ(v230_ov_mode_seen));
+                            /* v234 — c0f1a00c source watcher + patcher
+                             * H@01E81BDC V@01E81BE4 A80@01E81A80 A84@01E81A84
+                             * Expected m=5 native: H=0480 V=0300; m=1: H=0770 V=04FA. */
+                            WL("V_OV_234_S: mode=%d chg{h=%d v=%d a80=%d a84=%d}  last{h=%08x v=%08x a80=%08x a84=%08x}",
+                               (int)WEAK_READ(v234_mode),
+                               (int)WEAK_READ(v234_h_chg_count),
+                               (int)WEAK_READ(v234_v_chg_count),
+                               (int)WEAK_READ(v234_a80_chg_count),
+                               (int)WEAK_READ(v234_a84_chg_count),
+                               (unsigned)WEAK_READ(v234_h_last_val),
+                               (unsigned)WEAK_READ(v234_v_last_val),
+                               (unsigned)WEAK_READ(v234_a80_last_val),
+                               (unsigned)WEAK_READ(v234_a84_last_val));
+                            WL("V_OV_234_M: m1{h=%04x v=%04x} m5{h=%04x v=%04x} m10{h=%04x v=%04x}",
+                               (unsigned)WEAK_READ(v234_m1_h),
+                               (unsigned)WEAK_READ(v234_m1_v),
+                               (unsigned)WEAK_READ(v234_m5_h),
+                               (unsigned)WEAK_READ(v234_m5_v),
+                               (unsigned)WEAK_READ(v234_m10_h),
+                               (unsigned)WEAK_READ(v234_m10_v));
+                            WL("V_OV_234_P: w=%d native=%08x target=%08x last=%08x drift=%d",
+                               (int)WEAK_READ(v234_writes),
+                               (unsigned)WEAK_READ(v234_h_native),
+                               (unsigned)WEAK_READ(v234_h_target),
+                               (unsigned)WEAK_READ(v234_h_last_seen),
+                               (int)WEAK_READ(v234_drift));
+                            WL("V_OV_234_M2: w=%d native=%08x target=%08x last=%08x drift=%d",
+                               (int)WEAK_READ(v234_mmio_writes),
+                               (unsigned)WEAK_READ(v234_mmio_native),
+                               (unsigned)WEAK_READ(v234_mmio_target),
+                               (unsigned)WEAK_READ(v234_mmio_last),
+                               (int)WEAK_READ(v234_mmio_drift));
+                            /* v235 — multi-mode geometry+MMIO snapshot */
+                            WL("V_OV_236_S: mode=%d hits=%d install=%d ptr=%08x patches=%d skips=%d caller=%08x",
+                               (int)WEAK_READ(v236_mode),
+                               (int)v236_hook_hits,
+                               (int)v236_install_ret,
+                               (unsigned)v236_last_ptr,
+                               (int)v236_patches,
+                               (int)v236_skips_pct100,
+                               (unsigned)v236_last_caller);
+                            WL("V_OV_236_X1: hits=%d native[8]=%04x [9]=%04x target[8]=%04x",
+                               (int)v236_hits_slot[0],
+                               (unsigned)v236_native_8[0] & 0xFFFF,
+                               (unsigned)v236_native_9[0] & 0xFFFF,
+                               (unsigned)v236_target_8[0] & 0xFFFF);
+                            WL("V_OV_236_X5: hits=%d native[8]=%04x [9]=%04x target[8]=%04x",
+                               (int)v236_hits_slot[1],
+                               (unsigned)v236_native_8[1] & 0xFFFF,
+                               (unsigned)v236_native_9[1] & 0xFFFF,
+                               (unsigned)v236_target_8[1] & 0xFFFF);
+                            WL("V_OV_237_S: mode=%d hits=%d install=%d ptr=%08x patches=%d skips=%d pdm_skips=%d caller=%08x",
+                               (int)WEAK_READ(v237_mode),
+                               (int)v237_hook_hits,
+                               (int)v237_install_ret,
+                               (unsigned)v237_last_ptr,
+                               (int)v237_patches,
+                               (int)v237_skips,
+                               (int)v237_pdm_skips,
+                               (unsigned)v237_last_caller);
+                            WL("V_OV_237_X1: hits=%d native=%04x target=%04x fields=%d",
+                               (int)v237_hits_slot[0],
+                               (unsigned)v237_native_H[0] & 0xFFFF,
+                               (unsigned)v237_target_H[0] & 0xFFFF,
+                               (int)v237_fields_patched[0]);
+                            WL("V_OV_237_X5: hits=%d native=%04x target=%04x fields=%d",
+                               (int)v237_hits_slot[1],
+                               (unsigned)v237_native_H[1] & 0xFFFF,
+                               (unsigned)v237_target_H[1] & 0xFFFF,
+                               (int)v237_fields_patched[1]);
+                            WL("V_OV_238_S: mode=%d install=%d hits=%d subst=%d passthru=%d last_r2=%08x pct=%d target_H=%04x inited=%d",
+                               (int)WEAK_READ(v238_mode),
+                               (int)v238_install_ret,
+                               (int)v238_hook_hits,
+                               (int)v238_subst_count,
+                               (int)v238_passthru_count,
+                               (unsigned)v238_last_r2,
+                               (int)v238_last_pct,
+                               (unsigned)v238_target_H & 0xFFFF,
+                               (int)v238_geom_inited);
+                            /* BUILD 51 — passive SSLT read-geometry recon @ FUN_00344BD0.
+                             * r2 = geom SOURCE descriptor (23 words), r0 = master cfg.
+                             * Decode: any word ~0x923/0x94a/0x95f (2339/2378/2399) => SSLT
+                             * reads FULL FOV (fixable at SSLT downscale); all <=0x526 (1318)
+                             * => crop is upstream of SSLT. inst=v238_install_ret (0=ok). */
+                            WL("V_OV_SSLTRD_S: inst=%d hits=%d", (int)v238_install_ret, (int)v238_rd_hits);
+                            for (int _s = 0; _s < 3; _s++) {
+                                WL("V_OV_SSLTRD%d: ds=%d r0=%08x r2=%08x", _s,
+                                   (int)v238_rd_ds[_s], (unsigned)v238_rd_r0[_s], (unsigned)v238_rd_r2[_s]);
+                                WL("V_OV_SSLTRD%d_2A: %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x", _s,
+                                   (unsigned)v238_rd_d2[_s][0],(unsigned)v238_rd_d2[_s][1],(unsigned)v238_rd_d2[_s][2],
+                                   (unsigned)v238_rd_d2[_s][3],(unsigned)v238_rd_d2[_s][4],(unsigned)v238_rd_d2[_s][5],
+                                   (unsigned)v238_rd_d2[_s][6],(unsigned)v238_rd_d2[_s][7],(unsigned)v238_rd_d2[_s][8],
+                                   (unsigned)v238_rd_d2[_s][9],(unsigned)v238_rd_d2[_s][10],(unsigned)v238_rd_d2[_s][11]);
+                                WL("V_OV_SSLTRD%d_2B: %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x", _s,
+                                   (unsigned)v238_rd_d2[_s][12],(unsigned)v238_rd_d2[_s][13],(unsigned)v238_rd_d2[_s][14],
+                                   (unsigned)v238_rd_d2[_s][15],(unsigned)v238_rd_d2[_s][16],(unsigned)v238_rd_d2[_s][17],
+                                   (unsigned)v238_rd_d2[_s][18],(unsigned)v238_rd_d2[_s][19],(unsigned)v238_rd_d2[_s][20],
+                                   (unsigned)v238_rd_d2[_s][21],(unsigned)v238_rd_d2[_s][22]);
+                                WL("V_OV_SSLTRD%d_0A: %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x", _s,
+                                   (unsigned)v238_rd_d0[_s][0],(unsigned)v238_rd_d0[_s][1],(unsigned)v238_rd_d0[_s][2],
+                                   (unsigned)v238_rd_d0[_s][3],(unsigned)v238_rd_d0[_s][4],(unsigned)v238_rd_d0[_s][5],
+                                   (unsigned)v238_rd_d0[_s][6],(unsigned)v238_rd_d0[_s][7],(unsigned)v238_rd_d0[_s][8],
+                                   (unsigned)v238_rd_d0[_s][9],(unsigned)v238_rd_d0[_s][10],(unsigned)v238_rd_d0[_s][11]);
+                                WL("V_OV_SSLTRD%d_0B: %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x", _s,
+                                   (unsigned)v238_rd_d0[_s][12],(unsigned)v238_rd_d0[_s][13],(unsigned)v238_rd_d0[_s][14],
+                                   (unsigned)v238_rd_d0[_s][15],(unsigned)v238_rd_d0[_s][16],(unsigned)v238_rd_d0[_s][17],
+                                   (unsigned)v238_rd_d0[_s][18],(unsigned)v238_rd_d0[_s][19],(unsigned)v238_rd_d0[_s][20],
+                                   (unsigned)v238_rd_d0[_s][21],(unsigned)v238_rd_d0[_s][22],(unsigned)v238_rd_d0[_s][23]);
+                            }
+                            WL("V_OV_239_S: mode=%d hits=%d install=%d p1=%08x patches=%d skips=%d pdm_skips=%d caller=%08x",
+                               (int)WEAK_READ(v239_mode),
+                               (int)v239_hook_hits,
+                               (int)v239_install_ret,
+                               (unsigned)v239_last_p1,
+                               (int)v239_patches,
+                               (int)v239_skips,
+                               (int)v239_pdm_skips,
+                               (unsigned)v239_last_caller);
+                            WL("V_OV_239_X1: hits=%d  p1[9]=%04x [10]=%04x [13]=%04x  → target [9]=%04x [10]=%04x [13]=%04x",
+                               (int)v239_hits_slot[0],
+                               (unsigned)v239_native[0][0] & 0xFFFF,
+                               (unsigned)v239_native[0][1] & 0xFFFF,
+                               (unsigned)v239_native[0][2] & 0xFFFF,
+                               (unsigned)v239_target[0][0] & 0xFFFF,
+                               (unsigned)v239_target[0][1] & 0xFFFF,
+                               (unsigned)v239_target[0][2] & 0xFFFF);
+                            WL("V_OV_239_X5: hits=%d  p1[9]=%04x [10]=%04x [13]=%04x  → target [9]=%04x [10]=%04x [13]=%04x",
+                               (int)v239_hits_slot[1],
+                               (unsigned)v239_native[1][0] & 0xFFFF,
+                               (unsigned)v239_native[1][1] & 0xFFFF,
+                               (unsigned)v239_native[1][2] & 0xFFFF,
+                               (unsigned)v239_target[1][0] & 0xFFFF,
+                               (unsigned)v239_target[1][1] & 0xFFFF,
+                               (unsigned)v239_target[1][2] & 0xFFFF);
+                            WL("V_OV_241_S: mode=%d writes=%d skips=%d last_H=%d last_V=%d",
+                               (int)WEAK_READ(v241_mode),
+                               (int)WEAK_READ(v241_writes),
+                               (int)WEAK_READ(v241_skips),
+                               (int)WEAK_READ(v241_last_h),
+                               (int)WEAK_READ(v241_last_v));
+                            /* v249 — EEKO te2 table data-patch diag. Reads X1 entry
+                             * @ 0x01E4CD54+0x48..0x54 LIVE so we can see if our
+                             * writes stick or are overwritten by EEKO between cycles. */
+                            {
+                                extern volatile int      __attribute__((weak)) v249_mode;
+                                extern volatile int      __attribute__((weak)) v249_writes;
+                                extern volatile int      __attribute__((weak)) v249_skips;
+                                extern volatile uint32_t __attribute__((weak)) v249_te2_base;
+                                extern volatile uint32_t __attribute__((weak)) v249_numer;
+                                extern volatile uint32_t __attribute__((weak)) v249_denom;
+                                extern volatile uint32_t __attribute__((weak)) v249_te2_pre_numer;
+                                extern volatile uint32_t __attribute__((weak)) v249_te2_pre_denom;
+                                uint32_t v249_base = WEAK_READ(v249_te2_base);
+                                if (v249_base == 0) v249_base = 0x01E4CD54;
+                                WL("V_OV_249P_S: mode=%d writes=%d skips=%d base=%08x ovr=%x/%x pre_n=%x pre_d=%x",
+                                   (int)WEAK_READ(v249_mode),
+                                   (int)WEAK_READ(v249_writes),
+                                   (int)WEAK_READ(v249_skips),
+                                   (unsigned)v249_base,
+                                   (unsigned)WEAK_READ(v249_numer),
+                                   (unsigned)WEAK_READ(v249_denom),
+                                   (unsigned)WEAK_READ(v249_te2_pre_numer),
+                                   (unsigned)WEAK_READ(v249_te2_pre_denom));
+                                WL("V_OV_249P_TE2: A88_D=%08x A88_N=%08x AC8_D=%08x AC8_N=%08x  AC8mmio=%08x ACCmmio=%08x",
+                                   (unsigned)MEM(v249_base + 0x48),
+                                   (unsigned)MEM(v249_base + 0x4C),
+                                   (unsigned)MEM(v249_base + 0x50),
+                                   (unsigned)MEM(v249_base + 0x54),
+                                   (unsigned)shamem_read(0xC0F11AC8),
+                                   (unsigned)shamem_read(0xC0F11ACC));
+                                /* Field-by-field audit: X1 (current, possibly patched) vs X5
+                                 * (proven-working X5 entry). Print only offsets where they
+                                 * differ — locates ALL fields that vary between modes. */
+                                {
+                                    volatile uint32_t *x1 = (volatile uint32_t *)0x01E4CD54;
+                                    volatile uint32_t *x5 = (volatile uint32_t *)0x01E4DBD4;
+                                    int n_diff = 0;
+                                    for (int i = 0; i < 0xE8 / 4; i++) {
+                                        if (x1[i] != x5[i]) {
+                                            WL("V_OV_249P_DIFF: +%02x  X1=%08x  X5=%08x",
+                                               i * 4, (unsigned)x1[i], (unsigned)x5[i]);
+                                            n_diff++;
+                                            if (n_diff >= 30) break;  /* cap log spam */
+                                        }
+                                    }
+                                    WL("V_OV_249P_DIFF_TOTAL: n_diff=%d (of 58 dwords in te2 entry)",
+                                       n_diff);
+                                }
+                            }
+                            /* v252 — EEKO stage 4 enable (11920/24) — falsified empiricky
+                             * (same value all modes) ale telemetry zachovaná pro diag. */
+                            {
+                                extern volatile int __attribute__((weak)) v252_mode;
+                                extern volatile int __attribute__((weak)) v252_writes;
+                                extern volatile int __attribute__((weak)) v252_skips;
+                                WL("V_OV_252_S: mode=%d writes=%d skips=%d  11920=%08x 11924=%08x",
+                                   (int)WEAK_READ(v252_mode),
+                                   (int)WEAK_READ(v252_writes),
+                                   (int)WEAK_READ(v252_skips),
+                                   (unsigned)shamem_read(0xC0F11920),
+                                   (unsigned)shamem_read(0xC0F11924));
+                            }
+                            /* v253 — EEKO swap-pair flip / full 63-reg coherent override.
+                             * mode 0=OFF 1=LOG 2=8reg-round2 3=FULL-63reg
+                             * Live diag = post-write MMIO read of 4 swap pair regs. */
+                            {
+                                extern volatile int      __attribute__((weak)) v253_mode;
+                                extern volatile int      __attribute__((weak)) v253_writes;
+                                extern volatile int      __attribute__((weak)) v253_skips;
+                                extern volatile uint32_t __attribute__((weak)) v253_live_118d0;
+                                extern volatile uint32_t __attribute__((weak)) v253_live_118d4;
+                                extern volatile uint32_t __attribute__((weak)) v253_live_1a000;
+                                extern volatile uint32_t __attribute__((weak)) v253_live_1a004;
+                                WL("V_OV_253_S: mode=%d writes=%d skips=%d  live{118D0=%08x 118D4=%08x 1A000=%08x 1A004=%08x}",
+                                   (int)WEAK_READ(v253_mode),
+                                   (int)WEAK_READ(v253_writes),
+                                   (int)WEAK_READ(v253_skips),
+                                   (unsigned)WEAK_READ(v253_live_118d0),
+                                   (unsigned)WEAK_READ(v253_live_118d4),
+                                   (unsigned)WEAK_READ(v253_live_1a000),
+                                   (unsigned)WEAK_READ(v253_live_1a004));
+                                /* Extended SIZE + dim block live snapshot (post-cycle) */
+                                WL("V_OV_253_SIZE: 11394=%08x 1D04C=%08x 1D050=%08x 1D064=%08x",
+                                   (unsigned)shamem_read(0xC0F11394),
+                                   (unsigned)shamem_read(0xC0F1D04C),
+                                   (unsigned)shamem_read(0xC0F1D050),
+                                   (unsigned)shamem_read(0xC0F1D064));
+                                /* Sample 6 cluster heads of 63-reg table → confirms FULL mode reaching MMIO */
+                                WL("V_OV_253_FULL: 11008=%08x 111C4=%08x 11388=%08x 1D040=%08x 2C004=%08x 39000=%08x 3B000=%08x",
+                                   (unsigned)shamem_read(0xC0F11008),
+                                   (unsigned)shamem_read(0xC0F111C4),
+                                   (unsigned)shamem_read(0xC0F11388),
+                                   (unsigned)shamem_read(0xC0F1D040),
+                                   (unsigned)shamem_read(0xC0F2C004),
+                                   (unsigned)shamem_read(0xC0F39000),
+                                   (unsigned)shamem_read(0xC0F3B000));
+                            }
+                            /* v251 — EEKO g_config @ 0x01E81A80 passive sampler.
+                             * Per [[project-eeko-yuv-pipeline-writers-2026-05-21]]:
+                             * dumps count + group A/B per channel pro každý seen dispsize.
+                             * X5/X10 native = override candidate pro X1 v251 PATCH (Fáze B). */
+                            WL("V_OV_251_S: ticks=%d captures=%d last_ds=%d raw_cnt_last=%d seen{x1=%d x5=%d x10=%d}",
+                               (int)v251_ticks,
+                               (int)v251_captures,
+                               (int)v251_last_ds,
+                               (int)v251_count_raw_last,
+                               (int)v251_seen[0],
+                               (int)v251_seen[1],
+                               (int)v251_seen[2]);
+                            {
+                                static const char * const v251_names[V251_NUM_SLOTS] = { "X1", "X5", "X10" };
+                                for (int s = 0; s < V251_NUM_SLOTS; s++) {
+                                    if (!v251_seen[s]) {
+                                        WL("V_OV_251_%s: not-seen", v251_names[s]);
+                                        continue;
+                                    }
+                                    uint32_t cnt = v251_count[s];
+                                    if (cnt > V251_MAX_CH) cnt = V251_MAX_CH;
+                                    WL("V_OV_251_%s: count=%d", v251_names[s], (int)cnt);
+                                    for (uint32_t i = 0; i < cnt; i++) {
+                                        WL("V_OV_251_%s_C%d: A=%08x B=%08x",
+                                           v251_names[s], (int)i,
+                                           (unsigned)v251_groupA[s][i],
+                                           (unsigned)v251_groupB[s][i]);
+                                    }
+                                    /* FULL g_config descriptor [0x00..0x1F0] = IPC payload region.
+                                     * EEKO computes ALL stage V from this. Key: GC40/44=H/V,
+                                     * GC158/15c=scaler-V src, GC1b8/1bc=SIZE-V src, GC170/174=margin.
+                                     * Diff X1 vs X5 = the desqueeze seed. Per project_eeko_stage_v_dataflow_2026_06_01. */
+                                    for (int row = 0; row < 16; row++) {
+                                        int b = row * 8;
+                                        WL("V_OV_251_%s_GC%02x: %08x %08x %08x %08x %08x %08x %08x %08x",
+                                           v251_names[s], b * 4,
+                                           (unsigned)v251_gcfg_full[s][b+0],
+                                           (unsigned)(b+1<V251_GCFG_HDR_DW?v251_gcfg_full[s][b+1]:0),
+                                           (unsigned)(b+2<V251_GCFG_HDR_DW?v251_gcfg_full[s][b+2]:0),
+                                           (unsigned)(b+3<V251_GCFG_HDR_DW?v251_gcfg_full[s][b+3]:0),
+                                           (unsigned)(b+4<V251_GCFG_HDR_DW?v251_gcfg_full[s][b+4]:0),
+                                           (unsigned)(b+5<V251_GCFG_HDR_DW?v251_gcfg_full[s][b+5]:0),
+                                           (unsigned)(b+6<V251_GCFG_HDR_DW?v251_gcfg_full[s][b+6]:0),
+                                           (unsigned)(b+7<V251_GCFG_HDR_DW?v251_gcfg_full[s][b+7]:0));
+                                    }
+                                    /* Preview_Control computed OUTPUTS @0x01E81C70: SIZE-V@+0x24 (PC20 col1),
+                                     * scaler-V@+0x30 (PC30 col0). Track g_config V seed iff EEKO recomputed. */
+                                    for (int row = 0; row < 4; row++) {
+                                        int b = row * 4;
+                                        WL("V_OV_251_%s_PC%02x: %08x %08x %08x %08x",
+                                           v251_names[s], b * 4,
+                                           (unsigned)v251_pctrl[s][b+0],
+                                           (unsigned)v251_pctrl[s][b+1],
+                                           (unsigned)v251_pctrl[s][b+2],
+                                           (unsigned)v251_pctrl[s][b+3]);
+                                    }
+                                    /* ratio table @0x01E4C284 (per-mode scaler n0/n4 @ rec+0x00/+0x04,
+                                     * stride 0x38=14dw); confirm X1 runtime entry = 1:1 bypass. */
+                                    WL("V_OV_251_%s_RAT: %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x",
+                                       v251_names[s],
+                                       (unsigned)v251_ratio[s][0],(unsigned)v251_ratio[s][1],
+                                       (unsigned)v251_ratio[s][2],(unsigned)v251_ratio[s][3],
+                                       (unsigned)v251_ratio[s][4],(unsigned)v251_ratio[s][5],
+                                       (unsigned)v251_ratio[s][6],(unsigned)v251_ratio[s][7],
+                                       (unsigned)v251_ratio[s][8],(unsigned)v251_ratio[s][9]);
+                                    /* State struct dump @ 0x01E8053C (fn_188b8 state =
+                                     * v249 state2). Key offsets: mi1@+0x10, mi2@+0x14,
+                                     * dyn@+0x90. Per [[project-eeko-swap-pair-full-chain-2026-05-22]]. */
+                                    WL("V_OV_251_%s_STKEY: mi1=%08x mi2=%08x dyn90=%08x p2c=%08x",
+                                       v251_names[s],
+                                       (unsigned)v251_state[s][0x10/4],
+                                       (unsigned)v251_state[s][0x14/4],
+                                       (unsigned)v251_state[s][0x90/4],
+                                       (unsigned)v251_state[s][0x2c/4]);
+                                    /* Full dump 0..+0xA0 of state struct (40 dwords, 5 lines × 8 dwords) */
+                                    for (int row = 0; row < 5; row++) {
+                                        int b = row * 8;
+                                        WL("V_OV_251_%s_ST%02x: %08x %08x %08x %08x %08x %08x %08x %08x",
+                                           v251_names[s], b * 4,
+                                           (unsigned)v251_state[s][b+0],
+                                           (unsigned)v251_state[s][b+1],
+                                           (unsigned)v251_state[s][b+2],
+                                           (unsigned)v251_state[s][b+3],
+                                           (unsigned)v251_state[s][b+4],
+                                           (unsigned)v251_state[s][b+5],
+                                           (unsigned)v251_state[s][b+6],
+                                           (unsigned)v251_state[s][b+7]);
+                                    }
+                                    /* g_state2 @ 0x01E80390 (v249) — separate region */
+                                    for (int row = 0; row < 5; row++) {
+                                        int b = row * 8;
+                                        WL("V_OV_251_%s_S2%02x: %08x %08x %08x %08x %08x %08x %08x %08x",
+                                           v251_names[s], b * 4,
+                                           (unsigned)v251_state2[s][b+0],
+                                           (unsigned)v251_state2[s][b+1],
+                                           (unsigned)v251_state2[s][b+2],
+                                           (unsigned)v251_state2[s][b+3],
+                                           (unsigned)v251_state2[s][b+4],
+                                           (unsigned)v251_state2[s][b+5],
+                                           (unsigned)v251_state2[s][b+6],
+                                           (unsigned)v251_state2[s][b+7]);
+                                    }
+                                }
+                            }
+                            WL("V_OV_246_S: mode=%d hits=%d writes=%d skips=%d native_v=%08x mmio_pre=%08x install=%d caller=%08x",
+                               (int)WEAK_READ(v246_mode),
+                               (int)v246_hook_hits,
+                               (int)v246_writes,
+                               (int)v246_skips,
+                               (unsigned)v246_native_v,
+                               (unsigned)v246_mmio_pre,
+                               (int)v246_install_ret,
+                               (unsigned)v246_last_caller);
+                            /* BUILD 3 — develop MAIN-V recon @0x00183FE0. Per
+                             * dispsize: native main V (=job+0x44=OUT+0x04), full
+                             * job geom block, crop_preset(enum)/index. Confirms
+                             * OUT base==46690, main-V per X1/X5/X10, and whether
+                             * crop_preset==17 holds at fire (BUILD 4 gate). */
+                            WL("V_OV_B3_S: ir=%d hits=%d writes=%d arm=%d tgt=%d out=%08x caller=%08x",
+                               (int)build3_install_ret,
+                               (int)build3_hits,
+                               (int)build3_writes,
+                               (int)WEAK_READ(build3_arm),
+                               (int)WEAK_READ(build3_target),
+                               (unsigned)build3_out_base,
+                               (unsigned)build3_last_caller);
+                            for (int s = 0; s < 3; s++) {
+                                WL("V_OV_B3_%d: ds=%d cp=%d cpi=%d V=%d(%08x) | g40=%08x g44=%08x g48=%08x g4c=%08x H=%08x out=%08x",
+                                   s,
+                                   (int)b3_ds[s],
+                                   (int)b3_cp[s],
+                                   (int)b3_cpi[s],
+                                   (int)b3_seen[s], (unsigned)b3_seen[s],
+                                   (unsigned)b3_geom[s][0],
+                                   (unsigned)b3_geom[s][1],
+                                   (unsigned)b3_geom[s][2],
+                                   (unsigned)b3_geom[s][3],
+                                   (unsigned)b3_geom[s][4],
+                                   (unsigned)b3_geom[s][5]);
+                            }
+                            /* BUILD 4 — g_config V-source @ FUN_00510fb8 param_1.
+                             * Confirm 44/114 high16=1280, 144/164/188 low16=1274
+                             * (=g_config V-set), changing X1→X5(784/768). Validates
+                             * the coherent patch target before arming. */
+                            WL("V_OV_B4_S: ir=%d hits=%d writes=%d arm=%d tgt=%d p1=%08x",
+                               (int)b4_install_ret, (int)b4_hits, (int)b4_writes,
+                               (int)WEAK_READ(b4_arm), (int)WEAK_READ(b4_target),
+                               (unsigned)b4_p1);
+                            for (int s = 0; s < 3; s++) {
+                                WL("V_OV_B4_%d: ds=%d 44=%08x 114=%08x 144=%08x 164=%08x 188=%08x | H40=%08x H15c=%08x",
+                                   s, (int)b4_ds[s],
+                                   (unsigned)b4_w[s][0], (unsigned)b4_w[s][1],
+                                   (unsigned)b4_w[s][2], (unsigned)b4_w[s][3],
+                                   (unsigned)b4_w[s][4], (unsigned)b4_w[s][5],
+                                   (unsigned)b4_w[s][6]);
+                            }
+                            /* BUILD 24 — g_config ~1274 field SCAN (find the INPUT
+                             * READ-EXTENT set: per-record +0x3c + +0x174/+0x178). Each
+                             * pair = offset:value. The V-fields beyond +0x144/+0x164/+0x188
+                             * are the missing input-window we must raise WITH +0x164. */
+                            {
+                                char sb[200]; int sp = 0; sb[0] = 0;
+                                for (int i = 0; i < (int)b4_scan_n && i < 20; i++) {
+                                    sp += snprintf(sb + sp, sizeof(sb) - sp, "%x=%08x ",
+                                                   (unsigned)b4_scan_off[i], (unsigned)b4_scan_val[i]);
+                                    if (sp > (int)sizeof(sb) - 20) break;
+                                }
+                                WL("V_OV_B4SCAN: n=%d | %s", (int)b4_scan_n, sb);
+                            }
+                            /* VERIFY id=73 — B8 (FUN_00511358) 0x2ec EEKO-payload +0x180 recon.
+                             * nrom/nram = calls by class (RAM = flushed = live payload). For each
+                             * dispsize: ROM-block ptr+w180 (expect const, 0xFF9xxxxx) vs RAM-block
+                             * ptr+w180 (0x0xxxxxxx, the live EEKO payload). DECISIVE = does the X1
+                             * RAM-block +0x180..+0x2ec scan carry per-mode dims (1274/2339/784)?
+                             * If yes -> hook FUN_00511358 (patch +0x180 pre-flush) is the ICU lever. */
+                            WL("V_OV_B8: ir=%d hits=%d nrom=%d nram=%d p1=%08x",
+                               (int)b8_install_ret, (int)b8_hits,
+                               (int)b8_nrom, (int)b8_nram, (unsigned)b8_p1);
+                            for (int s = 0; s < 3; s++) {
+                                WL("V_OV_B8_ROM%d: ds=%d ptr=%08x | %08x %08x %08x %08x %08x %08x %08x %08x",
+                                   s, (int)b8_ds[s], (unsigned)b8_ptr[s][0],
+                                   (unsigned)b8_w180[s][0][0], (unsigned)b8_w180[s][0][1],
+                                   (unsigned)b8_w180[s][0][2], (unsigned)b8_w180[s][0][3],
+                                   (unsigned)b8_w180[s][0][4], (unsigned)b8_w180[s][0][5],
+                                   (unsigned)b8_w180[s][0][6], (unsigned)b8_w180[s][0][7]);
+                                WL("V_OV_B8_RAM%d: ds=%d ptr=%08x | %08x %08x %08x %08x %08x %08x %08x %08x",
+                                   s, (int)b8_ds[s], (unsigned)b8_ptr[s][1],
+                                   (unsigned)b8_w180[s][1][0], (unsigned)b8_w180[s][1][1],
+                                   (unsigned)b8_w180[s][1][2], (unsigned)b8_w180[s][1][3],
+                                   (unsigned)b8_w180[s][1][4], (unsigned)b8_w180[s][1][5],
+                                   (unsigned)b8_w180[s][1][6], (unsigned)b8_w180[s][1][7]);
+                            }
+                            {
+                                char sb8[200]; int sp8 = 0; sb8[0] = 0;
+                                for (int i = 0; i < (int)b8_sn && i < 12; i++) {
+                                    sp8 += snprintf(sb8 + sp8, sizeof(sb8) - sp8, "%x=%08x ",
+                                                    (unsigned)b8_soff[i], (unsigned)b8_sval[i]);
+                                    if (sp8 > (int)sizeof(sb8) - 20) break;
+                                }
+                                WL("V_OV_B8SCAN: n=%d | %s", (int)b8_sn, sb8);
+                            }
+                            /* BUILD 6 — vBUF buffer-redirect recon (component #1).
+                             * Confirm BOTH allocator hooks install (r_ir/w_ir=0, not
+                             * cache-collision) + fire (calls>0) + see the type-0xd
+                             * YUV alloc (hit4ee>0). Unlocks buffer→Ext1 for V raise. */
+                            WL("V_OV_VBUF: r_ir=%d calls=%d hit4ee=%d redir=%d last_base=%08x preset=%d | w_ir=%d w_hit=%d w_redir=%d arm=%d",
+                               (int)vbuf_install_ret, (int)vbuf_calls, (int)vbuf_hit_4ee,
+                               (int)vbuf_redir, (unsigned)vbuf_last_base, (int)vbuf_last_preset,
+                               (int)vbuf_w_install_ret, (int)vbuf_w_hit, (int)vbuf_w_redir,
+                               (int)WEAK_READ(vbuf_arm));
+                            /* BUILD 9 — EekoYuvToVram state recon (producer/completion).
+                             * state ptr @ DAT_00693948=0x00693948; FUN_00693998 dispatcher:
+                             * +0x54 = completion TARGET (rows EEKO waits for), +0x74 =
+                             * segment COUNT, +0x7c = accum, +0x70 = seg table, +0x48 = EDMAC.
+                             * Does the target follow g_config V (raised) or stay native 1274
+                             * (= producer wall)? Pure read. */
+                            {
+                                /* BUILD 12 — print vsync-SAMPLED YTV (live state @0xFF693948 ptr
+                                 * is zeroed between conversions; ytv_* statics hold last non-zero
+                                 * captured during an active conversion). tgt54 in decimal to
+                                 * compare vs native 1274/preview-V directly. */
+                                /* BUILD 56 — develop-IN param_1 descriptor (FUN_00491720) fields per ds.
+                                 * f8=height(param_1[8]), f9=offset, fc=0x41 buf, a7/a8/a9/aa=VRAM_ClearVramPath
+                                 * guards (a9 should=0x26, aa=0x10000 on NORMAL branch), 13..1c=SSLT geom. */
+                                for (int _s = 0; _s < 3; _s++) {
+                                    WL("V_OV_PP%d: ds=%d ir=%d hits=%d | f8=%d f9=%d fc=%08x | a7=%08x a8=%08x a9=%08x aa=%08x",
+                                       _s, (int)b6_ds[_s], (int)b6_install_ret, (int)b6_hits,
+                                       (int)b6_fld[_s][0], (int)b6_fld[_s][1], (unsigned)b6_fld[_s][2],
+                                       (unsigned)b6_fld[_s][13], (unsigned)b6_fld[_s][14], (unsigned)b6_fld[_s][15], (unsigned)b6_fld[_s][16]);
+                                    WL("V_OV_PP%d_S: 13..1c: %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x", _s,
+                                       (unsigned)b6_fld[_s][3],(unsigned)b6_fld[_s][4],(unsigned)b6_fld[_s][5],(unsigned)b6_fld[_s][6],(unsigned)b6_fld[_s][7],
+                                       (unsigned)b6_fld[_s][8],(unsigned)b6_fld[_s][9],(unsigned)b6_fld[_s][10],(unsigned)b6_fld[_s][11],(unsigned)b6_fld[_s][12]);
+                                }
+                                WL("V_OV_CH19: arm=%d sub=%d seen=%d gate_ok=%d applied=%d | LAST src=%08x cpc=%08x yb=%d o1b=%08x | MAXyb=%d src=%08x cpc=%08x | new_yb=%d new_o1b=%08x",
+                                   (int)WEAK_READ(ch19_arm), (int)WEAK_READ(ch19_yb_sub),
+                                   (int)ch19_seen, (int)ch19_gate_ok, (int)ch19_applied,
+                                   (unsigned)ch19_src, (unsigned)ch19_caller_pc,
+                                   (int)ch19_base_yb, (unsigned)ch19_base_off1b,
+                                   (int)ch19_max_yb, (unsigned)ch19_max_src, (unsigned)ch19_max_cpc,
+                                   (int)ch19_new_yb, (unsigned)ch19_new_off1b);
+                                /* BUILD 62 — CH19 mirror: c13seen = C0F13068 value CH19 mirrored (coherent proof) */
+                                WL("V_OV_CH19M: ddarm=%d | ch19_c13seen=%08x (mirror src) -> ch19_new_yb=%d",
+                                   (int)WEAK_READ(dev_dec_arm), (unsigned)ch19_c13seen, (int)ch19_new_yb);
+                                /* BUILD 61 — engio C0F13068 develop-count: ir/total(rate)/seen/maxhi(=count ~2339)/patched/last/new */
+                                WL("V_OV_DEVCNT: arm=%d sub=%d ir=%d engio_total=%d | c13068 seen=%d maxhi=%d patched=%d | last=%08x new=%08x",
+                                   (int)WEAK_READ(dev_dec_arm), (int)WEAK_READ(dev_dec_sub),
+                                   (int)engio_install_ret, (int)engio_total,
+                                   (int)c13068_seen, (int)c13068_maxhi, (int)c13068_patched,
+                                   (unsigned)c13068_last, (unsigned)c13068_new);
+                                /* BUILD 64 — develop source-window Y-shift: native Y-start(D0/D4)/Y-end(DC) + shift state */
+                                WL("V_OV_WIN: yoff=%d seen=%d applied=%d | D0n=%d D4n=%d DCn=%d (native hi16: Y-start/start/Y-end)",
+                                   (int)WEAK_READ(win_yoff), (int)win_seen, (int)win_applied,
+                                   (int)win_d0n, (int)win_d4n, (int)win_dcn);
+                                /* BUILD 66 — LESRSZ builder hook: ir(0=installed)/hits(fires from ROM?)/per-unit
+                                 * native den/num (num==den = bypass bug confirmed; HD/LV expected per-mode) +
+                                 * in-dims p7 (U1: V-in 2339 full FOV vs 1317 clamped) + patched/substituted pair. */
+                                WL("V_OV_LESRSZ: arm=%d ir=%d hits=%d patched=%d nd=%d nn=%d | HD n=%d ds=%d den=%d num=%d | LV n=%d ds=%d den=%d num=%d | U2 n=%d den=%d num=%d | U3 n=%d den=%d num=%d | Uo n=%d cpc=%08x",
+                                   (int)WEAK_READ(lesrsz_arm), (int)lesrsz_install_ret, (int)lesrsz_hits,
+                                   (int)lesz_patched, (int)lesz_nden, (int)lesz_nnum,
+                                   (int)lesz_cnt[0], (int)lesz_ds[0], (int)lesz_den[0], (int)lesz_num[0],
+                                   (int)lesz_cnt[1], (int)lesz_ds[1], (int)lesz_den[1], (int)lesz_num[1],
+                                   (int)lesz_cnt[2], (int)lesz_den[2], (int)lesz_num[2],
+                                   (int)lesz_cnt[3], (int)lesz_den[3], (int)lesz_num[3],
+                                   (int)lesz_cnt[4], (unsigned)lesz_cpc_other);
+                                WL("V_OV_LESRSZ_IN: HD p7: %d %d %d %d %d %d | LV p7: %d %d %d %d %d %d",
+                                   (int)lesz_in[0][0], (int)lesz_in[0][1], (int)lesz_in[0][2],
+                                   (int)lesz_in[0][3], (int)lesz_in[0][4], (int)lesz_in[0][5],
+                                   (int)lesz_in[1][0], (int)lesz_in[1][1], (int)lesz_in[1][2],
+                                   (int)lesz_in[1][3], (int)lesz_in[1][4], (int)lesz_in[1][5]);
+                                /* BUILD 67 — direct-poke diag: applied/restored/wrote + clobber rate (clob vs
+                                 * vsync = U2 answer) + live AC8/ACC/AD0 now + ICU single-write counter. */
+                                WL("V_OV_LESRSZ2: arm=%d appliedarm=%d applied=%d restored=%d streak=%d | nat ac8=%08x acc=%08x ad0=%08x | wrote acc=%08x ad0=%08x",
+                                   (int)WEAK_READ(lesrsz_arm), (int)lesz_pk_arm_applied,
+                                   (int)lesz_pk_applied, (int)lesz_pk_restored, (int)lesz_pk_x1streak,
+                                   (unsigned)lesz_pk_nat_ac8, (unsigned)lesz_pk_nat_acc, (unsigned)lesz_pk_nat_ad0,
+                                   (unsigned)lesz_pk_wrote_acc, (unsigned)lesz_pk_wrote_ad0);
+                                WL("V_OV_LESRSZ3: clob=%d val=%08x acc=%08x | LIVE ac8=%08x acc=%08x ad0=%08x | icu_rsz n=%d last r=%08x v=%08x",
+                                   (int)lesz_pk_clob, (unsigned)lesz_pk_clob_val, (unsigned)lesz_pk_clob_acc,
+                                   (unsigned)MEM(0xC0F11AC8), (unsigned)MEM(0xC0F11ACC), (unsigned)MEM(0xC0F11AD0),
+                                   (int)icu_rsz_seen, (unsigned)icu_rsz_last_reg, (unsigned)icu_rsz_last_val);
+                                /* BUILD 69 — full-set override engine: seen/applied/master + per-reg native+offset.
+                                 * Coherence proof: arm 2/3 keep preview normal => whole-set re-assert holds. */
+                                WL("V_OV_FULLSET: arm=%d seen=%d/%d applied=%d master_V=%d tgt=%d guard=%d",
+                                   (int)WEAK_READ(ov_arm), (int)ov_seen_cnt, (int)OV_N, (int)ov_appl_cnt,
+                                   (int)ov_master_v, (int)WEAK_READ(ov_target_v), (int)ov_freeze_guard);
+                                for (int _i = 0; _i < OV_N; _i++) {
+                                    int off = ov_master_v ? ((int)ov_nat_hi[_i] - (int)ov_master_v) : 0;
+                                    WL("V_OV_FS%d: reg=%08x seen=%d nat=%08x hi=%d off=%+d",
+                                       _i, (unsigned)ov_set[_i], (int)ov_seen[_i],
+                                       (unsigned)ov_nat[_i], (int)ov_nat_hi[_i], off);
+                                }
+                                WL("V_OV_BUILD: id=73 b4w=%d b4arm=%d cpIdx=%d tgt=%d | C0F11394=%08x | LIVE164=%08x | b7_hits=%d",
+                                   (int)b4_writes,
+                                   (int)WEAK_READ(b4_arm), (int)WEAK_READ(crop_preset_index), (int)WEAK_READ(b4_target),
+                                   (unsigned)MEM(0xC0F11394), (unsigned)MEM(0x01E81BE4),
+                                   (int)b7_hits);
+                                /* BUILD 49 — FUN_008e37b8 Thumb ROM hook diag.
+                                 * e37inst=menu(1=plant), e37p=ROM-patched, e37ret=3x patch_memory rc
+                                 * (0x000000=all OK; nonzero byte=patch_memory error/sanity-fail),
+                                 * fires=trampoline ran (asm OK if >0 & no freeze), wr=g_config patched,
+                                 * tramp=trampoline addr. g164/g188/g44 = LIVE g_config values. */
+                                WL("V_OV_E37: id=50 inst=%d p=%d ret=%08x fires=%d wr=%d tramp=%08x | g144=%08x g164=%08x g188=%08x g44=%08x g178=%08x",
+                                   (int)((&e37_install)?WEAK_READ(e37_install):-9), (int)e37_patched, (unsigned)e37_ret,
+                                   (int)e37_fires, (int)e37_writes, (unsigned)e37_tramp_addr,
+                                   (unsigned)MEM(0x01E81A80+0x144), (unsigned)MEM(0x01E81A80+0x164),
+                                   (unsigned)MEM(0x01E81A80+0x188), (unsigned)MEM(0x01E81A80+0x44),
+                                   (unsigned)MEM(0x01E81A80+0x178));
+                            }
+                            /* BUILD 43 (2026-06-04) — VERIFIED complete display read-window recon.
+                             * Opus 11-agent fresh decompose + Ghidra-verify (EekoSsrawToYuvLvPath
+                             * Core.c): FUN_008e37b8 @0xFF8E37B8 memcpy's param_1 (0x1f0) into
+                             * g_config @0x01E81A80 then in ONE pass recomputes display window,
+                             * output EDMAC line-count (+0x164) AND the source READ-WINDOW
+                             * (+0x42/+0x46/+0x174/+0x178). The old display "V-set" {+0x144/+0x164/
+                             * +0x188} was INCOMPLETE — missing the read-window fields that MUST
+                             * scale with V or the converter waits for lines that never arrive =
+                             * err70 hang (= some past "err70" were THIS, not the producer). Dump
+                             * the full field set per mode (ds=lv_dispsize) to learn native values
+                             * + their delta vs +0x164, BEFORE arming a complete-payload raise.
+                             * PURE PASSIVE read of the live working copy (zero risk, no hook).
+                             * G=0x01E81A80: +0x04=ratio-gate(!=0 X1) +0x08=resample-gate
+                             * +0x28=rec-count | +0x40(lo)/+0x42(hi),+0x44(lo)/+0x46(hi)=read-win
+                             * | +0x144=Vtwin +0x15c=Hpartner(KEEP native) +0x164=Vout
+                             * +0x168/+0x16c=0-invariants | +0x174/+0x178=read-win
+                             * +0x184/+0x188=compositor window. */
+                            {
+                                uint32_t G = 0x01E81A80;
+                                WL("V_OV_RWA: ds=%d | g04=%08x g08=%08x g28=%08x | g40=%08x g44=%08x",
+                                   (int)lv_dispsize, (unsigned)MEM(G+0x04), (unsigned)MEM(G+0x08),
+                                   (unsigned)MEM(G+0x28), (unsigned)MEM(G+0x40), (unsigned)MEM(G+0x44));
+                                WL("V_OV_RWB: ds=%d | g144=%08x g15c=%08x g164=%08x g168=%08x g16c=%08x | g174=%08x g178=%08x g184=%08x g188=%08x",
+                                   (int)lv_dispsize, (unsigned)MEM(G+0x144), (unsigned)MEM(G+0x15c),
+                                   (unsigned)MEM(G+0x164), (unsigned)MEM(G+0x168), (unsigned)MEM(G+0x16c),
+                                   (unsigned)MEM(G+0x174), (unsigned)MEM(G+0x178),
+                                   (unsigned)MEM(G+0x184), (unsigned)MEM(G+0x188));
+                                /* BUILD 71 (2026-06-10) — COMPOSITOR descriptor recon
+                                 * (passive). Ghidra FUN_008e34d2 (live 1x3 compositor, EEKO
+                                 * twin; emits C0F3B window): the visible-band geometry is built
+                                 * from this g_config region, NOT reachable via ICU engio (B70:
+                                 * EEKO compositor does NOT follow the develop-side set; v127c/
+                                 * v140/v165 proved C0F3B direct/engio DEAD). g_config-source is
+                                 * the only path. Field map from decompile (param_1 = G):
+                                 *   iVar5 = base + g[+0x1b0]*2 + 4  -> +0x1b0 = VERT POSITION
+                                 *           (band-select Y-offset, the C0F383Dx analog) <== KEY
+                                 *   +0x1b4==0 ? src=(+0x1c0 * +0x1bc), v=+0x1c4
+                                 *             : src=iVar5,            v=+0x184   (gate flag)
+                                 *   +0x1b8==0 ? h=+0x1d0, w=+0x1cc
+                                 *             : h=+0x188(=black-bar V), w=g[+0xc-of-DAT] (gate)
+                                 *   +0x1c8/+0x1d4 = +1 increment flags
+                                 *   +0x194/+0x19c/+0x1a4/+0x1aa = window-param ptrs into builder
+                                 *     FUN_008d2940 (Y-origin may resolve HERE, not +0x1b0).
+                                 * Per-mode (ds=lv_dispsize X1/X5/X10) delta identifies which
+                                 * field carries the crop offset = the true band-select lever. */
+                                WL("V_OV_COMP: ds=%d | g1b0=%08x g1b4=%08x g1b8=%08x | g1bc=%08x g1c0=%08x g1c4=%08x g1c8=%08x | g1cc=%08x g1d0=%08x g1d4=%08x",
+                                   (int)lv_dispsize, (unsigned)MEM(G+0x1b0), (unsigned)MEM(G+0x1b4),
+                                   (unsigned)MEM(G+0x1b8), (unsigned)MEM(G+0x1bc), (unsigned)MEM(G+0x1c0),
+                                   (unsigned)MEM(G+0x1c4), (unsigned)MEM(G+0x1c8), (unsigned)MEM(G+0x1cc),
+                                   (unsigned)MEM(G+0x1d0), (unsigned)MEM(G+0x1d4));
+                                WL("V_OV_COMPW: ds=%d | g184=%08x g190=%08x g194=%08x g198=%08x g19c=%08x g1a0=%08x g1a4=%08x g1a8=%08x g1aa=%08x",
+                                   (int)lv_dispsize, (unsigned)MEM(G+0x184), (unsigned)MEM(G+0x190),
+                                   (unsigned)MEM(G+0x194), (unsigned)MEM(G+0x198), (unsigned)MEM(G+0x19c),
+                                   (unsigned)MEM(G+0x1a0), (unsigned)MEM(G+0x1a4), (unsigned)MEM(G+0x1a8),
+                                   (unsigned)MEM(G+0x1aa));
+                                /* BUILD 72 (2026-06-10) — EEKO LESRSZ per-mode ratio TABLE recon
+                                 * (passive). Ghidra: EEKO configurator FUN_01e149ce -> FUN_01e05894
+                                 * (writes C0F11xxx resize regs via _DAT_01e05e6c+0x44..) sources the
+                                 * resize dim-struct (param_6 = the num/denom that set dir/ratio;
+                                 * num<denom->shrink, ==->0x80000000 bypass) from a PER-MODE TABLE:
+                                 *   base = MEM(0x01e14c2c) ; idx = MEM(MEM(0x01e14c24)) ;
+                                 *   entry = base + idx*0x38 ; dim struct @ entry+0x20 (param_6[0..5])
+                                 *   + entry+0x30/+0x34 = next-stage (func_0x01e050d6/01e05442) params.
+                                 * LESRSZ ratio is NOT a g_config field = this table. KEY UNKNOWNS:
+                                 * (1) is `base` EEKO RAM (patchable) or ROM? (2) per-mode dim struct
+                                 * X1(=bypass) vs X5/X10(=downscale) = empirical ratio lever values.
+                                 * Pointer-GUARDED deref (skip if base/idxptr not plausible). */
+                                {
+                                    uint32_t tbl_base = MEM(0x01e14c2c);
+                                    uint32_t idx_ptr  = MEM(0x01e14c24);
+                                    int valid_ip = (idx_ptr >= 0x01000000 && idx_ptr < 0x02000000);
+                                    uint32_t idx = valid_ip ? MEM(idx_ptr) : 0xFFFFFFFFu;
+                                    int valid_tb = ((tbl_base >= 0x01000000 && tbl_base < 0x02000000) ||
+                                                    (tbl_base >= 0xFE000000u));
+                                    int idx_ok = valid_ip && idx < 0x40;   /* sane mode index */
+                                    uint32_t entry = (valid_tb && idx_ok) ? (tbl_base + idx*0x38) : 0;
+                                    WL("V_OV_LESTBL: ds=%d | base=%08x idxp=%08x idx=%d ramTB=%d ramIP=%d entry=%08x",
+                                       (int)lv_dispsize, (unsigned)tbl_base, (unsigned)idx_ptr, (int)idx,
+                                       (int)valid_tb, (int)valid_ip, (unsigned)entry);
+                                    if (entry) {
+                                        WL("V_OV_LESDIM: ds=%d | d20=%08x d24=%08x d28=%08x d2c=%08x d30=%08x d34=%08x",
+                                           (int)lv_dispsize, (unsigned)MEM(entry+0x20), (unsigned)MEM(entry+0x24),
+                                           (unsigned)MEM(entry+0x28), (unsigned)MEM(entry+0x2c),
+                                           (unsigned)MEM(entry+0x30), (unsigned)MEM(entry+0x34));
+                                    }
+                                }
+                                /* BUILD 48 (2026-06-06) — assert-margin + live-producer recon
+                                 * per Ghidra RCA [[project_ghidra_rca_injection_point_2026_06_06]].
+                                 * Strip/buffer-geom @0x01E81C9C: A=+4, C=+0xc feed asserts
+                                 * 0x472 (A<((g[0x42]+0x10-2*g[0x174])-A+8)>>1) and
+                                 * 0x474 (C<((g[0x46]-C)>>1)-3 i.e. g[0x46]>~3C+6). If C is too
+                                 * small for target T, the strip geom is a NEW lever. Producer
+                                 * Preview_Control @0x01E81C70: +0xc/+0xe = (numer*g[0x15c|0x164])/denom
+                                 * = the LIVE recomputed producer line counts (clobber source). */
+                                {
+                                    uint32_t SG = 0x01E81C9C;   /* strip/buffer geom */
+                                    uint32_t PC = 0x01E81C70;   /* Preview_Control producer */
+                                    WL("V_OV_MARGIN: ds=%d | SG+0=%08x A(+4)=%08x SG+8=%08x C(+0xc)=%08x SG+10=%08x | PCc(+0xc)=%08x PCe(+0xe?)=%08x PC10=%08x",
+                                       (int)lv_dispsize, (unsigned)MEM(SG+0x00), (unsigned)MEM(SG+0x04),
+                                       (unsigned)MEM(SG+0x08), (unsigned)MEM(SG+0x0c), (unsigned)MEM(SG+0x10),
+                                       (unsigned)MEM(PC+0x0c), (unsigned)MEM(PC+0x10), (unsigned)MEM(PC+0x14));
+                                }
+                                /* BUILD 45 — SENTINEL PROPAGATION SCAN. With DIAG on, b4_hook
+                                 * writes distinct sentinels 1444/1464/1488/(+0x46)1446/(+0x178)1478
+                                 * into the SOURCE. Scan the whole working copy [0..0x1f0] for any
+                                 * 16-bit half in [1440,1495] and report offset:half. Reveals per
+                                 * field whether each write reached + AT WHAT OFFSET (shift vs lost).
+                                 * b4_sent_rb = readback of SOURCE right after write (RMW stuck?). */
+                                WL("V_OV_SENTRB: ds=%d src144=%08x src164=%08x src188=%08x src44=%08x src178=%08x",
+                                   (int)lv_dispsize, (unsigned)b4_sent_rb[0], (unsigned)b4_sent_rb[1],
+                                   (unsigned)b4_sent_rb[2], (unsigned)b4_sent_rb[3], (unsigned)b4_sent_rb[4]);
+                                for (int off = 0; off < 0x1f0; off += 2) {
+                                    uint32_t w = MEM(G + (off & ~3));
+                                    uint32_t hw = (off & 2) ? ((w >> 16) & 0xFFFF) : (w & 0xFFFF);
+                                    if (hw >= 1440 && hw <= 1495)
+                                        WL("V_OV_RWSCAN: ds=%d off=0x%x val=%d", (int)lv_dispsize, (unsigned)off, (int)hw);
+                                }
+                            }
+                            /* BUILD 41 — the 0x6c EEKO conversion descriptor per mode. KEY (agent
+                             * map): w6/w7(0x18/0x1c)=X-window, w9/w10(0x24/0x28)=Y-window
+                             * (w10-w9 = expected rows), w23/24/25(0x5c/60/64)=te2 sub-dims. */
+                            for (int s = 0; s < 3; s++) {
+                                WL("V_OV_B7K_%d: ds=%d | X[6]=%08x X[7]=%08x | Y[9]=%08x Y[10]=%08x | te2[23]=%08x [24]=%08x [25]=%08x",
+                                   s, (int)b7_ds[s],
+                                   (unsigned)b7_desc[s][6], (unsigned)b7_desc[s][7],
+                                   (unsigned)b7_desc[s][9], (unsigned)b7_desc[s][10],
+                                   (unsigned)b7_desc[s][23], (unsigned)b7_desc[s][24], (unsigned)b7_desc[s][25]);
+                                WL("V_OV_B7A_%d: %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x",
+                                   s, (unsigned)b7_desc[s][0],(unsigned)b7_desc[s][1],(unsigned)b7_desc[s][2],
+                                   (unsigned)b7_desc[s][3],(unsigned)b7_desc[s][4],(unsigned)b7_desc[s][5],
+                                   (unsigned)b7_desc[s][6],(unsigned)b7_desc[s][7],(unsigned)b7_desc[s][8],
+                                   (unsigned)b7_desc[s][9],(unsigned)b7_desc[s][10],(unsigned)b7_desc[s][11],
+                                   (unsigned)b7_desc[s][12],(unsigned)b7_desc[s][13]);
+                                WL("V_OV_B7B_%d: %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x",
+                                   s, (unsigned)b7_desc[s][14],(unsigned)b7_desc[s][15],(unsigned)b7_desc[s][16],
+                                   (unsigned)b7_desc[s][17],(unsigned)b7_desc[s][18],(unsigned)b7_desc[s][19],
+                                   (unsigned)b7_desc[s][20],(unsigned)b7_desc[s][21],(unsigned)b7_desc[s][22],
+                                   (unsigned)b7_desc[s][23],(unsigned)b7_desc[s][24],(unsigned)b7_desc[s][25],
+                                   (unsigned)b7_desc[s][26]);
+                            }
+                            /* BUILD 27 — RESOLUTION DIFFERENTIAL SCAN (user's idea): find ALL
+                             * addresses holding the per-mode preview V (X1=1274/0x4fa or 1273/0x4f9).
+                             * In X5 the resolution fields become 784(0x310); the addresses that are
+                             * 1274 in X1 but NOT in X5 = the mode-dependent RESOLUTION-setting fields
+                             * (filters out constants/unrelated). Scan EEKO/g_config/te2 RAM +
+                             * develop-struct RAM. Pure read. Capture X1 then X5 (+X10), diff offline. */
+                            {
+                                /* BUILD 28 — FOCUSED regions + record VALUE (range 700..1320) so we
+                                 * see the per-mode value DIRECTLY (1274@X1 -> 784@X5 = a resolution
+                                 * field). r0=g_config+Preview_Control (un-truncated), r1=develop
+                                 * around 0x567e4 (the mode-dep field found in BUILD 27). */
+                                static const uint32_t scan_lo[3] = {0x01E81980, 0x00056400, 0x01E81C00};
+                                static const uint32_t scan_hi[3] = {0x01E81E00, 0x00056C00, 0x01E81E80};
+                                for (int r = 0; r < 3; r++) {
+                                    char sb[440]; int sp = 0, n = 0; sb[0] = 0;
+                                    for (uint32_t a = scan_lo[r]; a < scan_hi[r] && sp < 420; a += 4) {
+                                        uint32_t v = MEM(a);
+                                        if ((v & 0xFFFF) >= 700 && (v & 0xFFFF) <= 1320 && (v >> 16) == 0) {
+                                            sp += snprintf(sb + sp, sizeof(sb) - sp, "%08x:%d ",
+                                                           (unsigned)a, (unsigned)(v & 0xffff));
+                                            n++;
+                                        }
+                                    }
+                                    WL("V_OV_RESSCAN%d: ds=%d region=%08x n=%d | %s",
+                                       r, (int)lv_dispsize, (unsigned)scan_lo[r], n, sb);
+                                }
+                            }
+                            /* BUILD 53 — SSLT state struct full dump (the resampler config) — ZERO HOOK.
+                             * iRam00344da4 (ptr @0x00344DA4) -> SSLT staging ~0x567c8 (RESSCAN region).
+                             * FUN_00344bd0 memcpy(0x11c) builds it; FUN_00345010 sets +0x54=WinOffsetY.
+                             * Fields: +0x50/+0x54 = WinOffsetX/Y (top-window position), +0x90../+0xa4.. =
+                             * the two 5-tap resampler ratio/phase arrays (= the DOWNSCALE lever), +0xb8..0xdc
+                             * = resampler coeffs, +0x00..0x28 = input/output geom. Pure read.
+                             * DECODE: is ratio 1:1 (top-window) or downscale? WinOffY=0 (top-aligned)? input vs output V. */
+                            {
+                                uint32_t sb = MEM(0x00344DA4);   /* live SSLT-state base ptr */
+                                uint32_t df = MEM(0x00344DF4);
+                                if (!(sb >= 0x1000 && sb < 0x40000000 && (sb & 3) == 0)) sb = 0x000567C8;
+                                volatile uint32_t* S = (volatile uint32_t*)sb;
+                                WL("V_OV_SSLT_S: ds=%d base=%08x df=%08x", (int)lv_dispsize, (unsigned)sb, (unsigned)df);
+                                WL("V_OV_SSLT_GEOM: +00=%08x +04=%08x +08=%08x +0c=%08x +10=%08x +14=%08x +18=%08x +1c=%08x +20=%08x +24=%08x +28=%08x",
+                                   (unsigned)S[0],(unsigned)S[1],(unsigned)S[2],(unsigned)S[3],(unsigned)S[4],(unsigned)S[5],(unsigned)S[6],(unsigned)S[7],(unsigned)S[8],(unsigned)S[9],(unsigned)S[10]);
+                                WL("V_OV_SSLT_WIN: +50=%08x +54=%08x (WinOffX/Y)", (unsigned)S[0x50/4],(unsigned)S[0x54/4]);
+                                WL("V_OV_SSLT_RV: +90=%08x +94=%08x +98=%08x +9c=%08x +a0=%08x | +a4=%08x +a8=%08x +ac=%08x +b0=%08x +b4=%08x",
+                                   (unsigned)S[0x90/4],(unsigned)S[0x94/4],(unsigned)S[0x98/4],(unsigned)S[0x9c/4],(unsigned)S[0xa0/4],(unsigned)S[0xa4/4],(unsigned)S[0xa8/4],(unsigned)S[0xac/4],(unsigned)S[0xb0/4],(unsigned)S[0xb4/4]);
+                                WL("V_OV_SSLT_CF: +b8=%08x +bc=%08x +c0=%08x +c4=%08x +c8=%08x +cc=%08x +d0=%08x +d4=%08x +d8=%08x +dc=%08x",
+                                   (unsigned)S[0xb8/4],(unsigned)S[0xbc/4],(unsigned)S[0xc0/4],(unsigned)S[0xc4/4],(unsigned)S[0xc8/4],(unsigned)S[0xcc/4],(unsigned)S[0xd0/4],(unsigned)S[0xd4/4],(unsigned)S[0xd8/4],(unsigned)S[0xdc/4]);
+                            }
+                            /* BUILD 31 — EekoYuvToVram producer object @*(0xFF693948), read in
+                             * the RATE block (active LV) since the periodic V_OV_YTV sampler reads
+                             * it idle/zeroed. Confirms err70 = TARGET(*(obj+0x54)→controller[0xa5])
+                             * vs DELIVERABLE(obj+0x6c=Σ suite bytes); decoupled (Ghidra-verified
+                             * FUN_00693df4: obj+0x6c never copied to obj+0x54). Per-mode (RATE per
+                             * zoom): deliverable, delivered(0x7c), target value, seg count, mode. */
+                            {
+                                uint32_t op = MEM(0xFF693948);
+                                uint32_t p54 = (op>=0x1000 && !(op&3)) ? MEM(op+0x54) : 0;
+                                uint32_t p58 = (op>=0x1000 && !(op&3)) ? MEM(op+0x58) : 0;
+                                WL("V_OV_EYTV: ds=%d obj=%08x | sum6c=%d deliv7c=%d cur78=%d segN=%d | t54=%08x *t54=%d t58=%08x *t58=%d | mode10=%08x edm48=%08x",
+                                   (int)lv_dispsize, (unsigned)op,
+                                   (int)(op>=0x1000 && !(op&3) ? MEM(op+0x6c):0),
+                                   (int)(op>=0x1000 && !(op&3) ? MEM(op+0x7c):0),
+                                   (int)(op>=0x1000 && !(op&3) ? MEM(op+0x78):0),
+                                   (int)(op>=0x1000 && !(op&3) ? MEM(op+0x74):0),
+                                   (unsigned)p54, (int)((p54>=0x1000 && !(p54&3)) ? MEM(p54):0),
+                                   (unsigned)p58, (int)((p58>=0x1000 && !(p58&3)) ? MEM(p58):0),
+                                   (unsigned)(op>=0x1000 && !(op&3) ? MEM(op+0x10):0),
+                                   (unsigned)(op>=0x1000 && !(op&3) ? MEM(op+0x48):0));
+                            }
+                            /* BUILD 32 — VRAM controller (PERSISTENT, unlike transient obj 0x389f4).
+                             * ctrl = *(0x00026430) (=DAT_00184ae8). FUN_00185548: dims block @ctrl+0x20
+                             * (=param_2 for FUN_003444cc: [1]=ctrl+0x24..[8]=ctrl+0x40, [0xb]=ctrl+0x4c
+                             * =memory-suite handle). Target counter base = *(ctrl+0x14); target value =
+                             * base[0xa5] (ctrl[0xa5]→controller[0xa5] in producer obj+0x54). Look for
+                             * a dim = 1280(0x500)@X1 / 784(0x310)@X5 = the per-mode V driving suite+desc.
+                             * Pure guarded reads. Per-mode via RATE. */
+                            {
+                                uint32_t ct = MEM(0x00026430);
+                                uint32_t tb = (ct>=0x1000 && !(ct&3)) ? MEM(ct+0x14) : 0;
+                                int a5 = (tb>=0x1000 && !(tb&3)) ? (int)MEM(tb+0xa5*4) : -1;
+                                int a6 = (tb>=0x1000 && !(tb&3)) ? (int)MEM(tb+0xa6*4) : -1;
+                                /* BUILD 33 — split off the target/suite tail (WL truncated it in b32).
+                                 * tb=*(ct+0x14)=target counter base; a5/a6 = the row-count gate EEKO
+                                 * waits for (controller[0xa5]). suite handle ct+0x4c → deref first 4
+                                 * words: a MemorySuite struct usually holds size/count near the head. */
+                                uint32_t sh = (ct>=0x1000 && !(ct&3)) ? MEM(ct+0x4c) : 0;
+                                WL("V_OV_CTRLT: ds=%d ct=%08x | tb=%08x a5=%d(%08x) a6=%d(%08x) | suite=%08x s0=%08x s4=%08x s8=%08x sc=%08x",
+                                   (int)lv_dispsize, (unsigned)ct, (unsigned)tb,
+                                   a5, (unsigned)(a5<0?0:a5), a6, (unsigned)(a6<0?0:a6),
+                                   (unsigned)sh,
+                                   (unsigned)(sh>=0x1000 && !(sh&3) ? MEM(sh+0x00):0),
+                                   (unsigned)(sh>=0x1000 && !(sh&3) ? MEM(sh+0x04):0),
+                                   (unsigned)(sh>=0x1000 && !(sh&3) ? MEM(sh+0x08):0),
+                                   (unsigned)(sh>=0x1000 && !(sh&3) ? MEM(sh+0x0c):0));
+                                WL("V_OV_CTRL: ds=%d ct=%08x | 20=%08x 24=%08x 28=%08x 2c=%08x 30=%08x 34=%08x 38=%08x 3c=%08x 40=%08x 44=%08x suite4c=%08x 60=%08x 64=%08x",
+                                   (int)lv_dispsize, (unsigned)ct,
+                                   (unsigned)(ct>=0x1000 && !(ct&3) ? MEM(ct+0x20):0),
+                                   (unsigned)(ct>=0x1000 && !(ct&3) ? MEM(ct+0x24):0),
+                                   (unsigned)(ct>=0x1000 && !(ct&3) ? MEM(ct+0x28):0),
+                                   (unsigned)(ct>=0x1000 && !(ct&3) ? MEM(ct+0x2c):0),
+                                   (unsigned)(ct>=0x1000 && !(ct&3) ? MEM(ct+0x30):0),
+                                   (unsigned)(ct>=0x1000 && !(ct&3) ? MEM(ct+0x34):0),
+                                   (unsigned)(ct>=0x1000 && !(ct&3) ? MEM(ct+0x38):0),
+                                   (unsigned)(ct>=0x1000 && !(ct&3) ? MEM(ct+0x3c):0),
+                                   (unsigned)(ct>=0x1000 && !(ct&3) ? MEM(ct+0x40):0),
+                                   (unsigned)(ct>=0x1000 && !(ct&3) ? MEM(ct+0x44):0),
+                                   (unsigned)(ct>=0x1000 && !(ct&3) ? MEM(ct+0x4c):0),
+                                   (unsigned)(ct>=0x1000 && !(ct&3) ? MEM(ct+0x60):0),
+                                   (unsigned)(ct>=0x1000 && !(ct&3) ? MEM(ct+0x64):0));
+                            }
+                            /* BUILD 34 — producer ARM sync hook capture (obj populated mid-arm). */
+                            WL("V_OV_B5_S: ir=%d hits=%d", (int)b5_install_ret, (int)b5_hits);
+                            for (int s = 0; s < 3; s++) {
+                                WL("V_OV_B5_%d: ds=%d | sum6c=%d segN=%d deliv7c=%d mode=%08x *t54=%d edm48=%08x | a0=%08x a1=%08x a2=%08x a3=%08x",
+                                   s, (int)b5_ds[s],
+                                   (int)b5_obj[s][0], (int)b5_obj[s][1], (int)b5_obj[s][2],
+                                   (unsigned)b5_obj[s][3], (int)b5_obj[s][4], (unsigned)b5_obj[s][5],
+                                   (unsigned)b5_args[s][0], (unsigned)b5_args[s][1],
+                                   (unsigned)b5_args[s][2], (unsigned)b5_args[s][3]);
+                            }
+                            /* BUILD 35 — develop PLANE allocator state (mnavLvAllocateWriteMemory
+                             * FUN_00166080). state = *(*(0x00165ddc)); per class C the slot base =
+                             * *(state + *(u8*)(state + C*2 + 0x48)*4 + 0xc). class7 plane=base+0x2000000,
+                             * class8 (1280-row Y plane, OUT+0x04)=base+0 sz0x280000, class9=base+0x280000.
+                             * GOAL: pin per-mode class-8 base B (expect X1=0x46000000) = the redirect
+                             * lever target. State PERSISTS (map config, not per-frame). Pure read. */
+                            {
+                                uint32_t mp  = MEM(0xFF165DDC);   /* ROM literal = 0x00025e50 (state ptr) */
+                                uint32_t iv4 = (mp>=0x1000 && !(mp&3)) ? MEM(mp) : 0;
+                                if (iv4>=0x1000 && !(iv4&3)) {
+                                    volatile uint8_t* sb = (volatile uint8_t*)iv4;
+                                    uint8_t s7 = sb[0x48 + 7*2];
+                                    uint8_t s8 = sb[0x48 + 8*2];
+                                    uint8_t s9 = sb[0x48 + 9*2];
+                                    uint32_t b7 = MEM(iv4 + s7*4 + 0xc);
+                                    uint32_t b8 = MEM(iv4 + s8*4 + 0xc);
+                                    uint32_t b9 = MEM(iv4 + s9*4 + 0xc);
+                                    WL("V_OV_MNAV: ds=%d st=%08x cnt=%08x | s7=%d b7=%08x | s8=%d c8plane=%08x sz=00280000 | s9=%d b9=%08x | ext2=49200000 ext1=4a000000",
+                                       (int)lv_dispsize, (unsigned)iv4, (unsigned)MEM(iv4+0xd4),
+                                       (int)s7, (unsigned)(b7+0x2000000),
+                                       (int)s8, (unsigned)b8,
+                                       (int)s9, (unsigned)(b9+0x280000));
+                                } else {
+                                    WL("V_OV_MNAV: ds=%d state INVALID mp=%08x iv4=%08x", (int)lv_dispsize, (unsigned)mp, (unsigned)iv4);
+                                }
+                            }
+                            /* BUILD 15 — develop-OUT struct geometry RECON (zero-risk, no hook).
+                             * OUT base = *(0x00184200) = 0x46690 (RAM, persists after a develop job).
+                             * FUN_0034310c reads V/H geometry from it: OUT+0x40/+0x44/+0x48 (from ROM
+                             * mode table DAT_000028a0+, via FUN_00184068) + OUT+0x4c = ptr to window
+                             * sub-struct (FUN_003426f4-filled: +4 sel, +8/+0c/+10/+14/+18 = dims).
+                             * OUT+0x00/+0x04 = job+0x40/+0x44 = BUFFER POINTERS (0x4xxxxxxx), NOT V
+                             * (proven by B3 recon — workflow Agent A was wrong). GOAL: find which
+                             * field == native preview V (~1274/0x4fa or 1280/0x500) = the EEKO
+                             * conversion target to raise for desqueeze. Pure reads, guarded. */
+                            {
+                                uint32_t outp = MEM(0xFF184200);  /* ROM literal pool slot (runtime 0xFF+); holds OUT base 0x46690 */
+                                WL("V_OV_OUTGEOM: out=%08x | +00=%08x +04=%08x +40=%08x +44=%08x +48=%08x +4c=%08x +50=%08x +54=%08x +20=%08x +24=%08x +14=%08x",
+                                   (unsigned)outp,
+                                   (unsigned)(outp>=0x1000 && !(outp&3) ? MEM(outp+0x00):0),
+                                   (unsigned)(outp>=0x1000 && !(outp&3) ? MEM(outp+0x04):0),
+                                   (unsigned)(outp>=0x1000 && !(outp&3) ? MEM(outp+0x40):0),
+                                   (unsigned)(outp>=0x1000 && !(outp&3) ? MEM(outp+0x44):0),
+                                   (unsigned)(outp>=0x1000 && !(outp&3) ? MEM(outp+0x48):0),
+                                   (unsigned)(outp>=0x1000 && !(outp&3) ? MEM(outp+0x4c):0),
+                                   (unsigned)(outp>=0x1000 && !(outp&3) ? MEM(outp+0x50):0),
+                                   (unsigned)(outp>=0x1000 && !(outp&3) ? MEM(outp+0x54):0),
+                                   (unsigned)(outp>=0x1000 && !(outp&3) ? MEM(outp+0x20):0),
+                                   (unsigned)(outp>=0x1000 && !(outp&3) ? MEM(outp+0x24):0),
+                                   (unsigned)(outp>=0x1000 && !(outp&3) ? MEM(outp+0x14):0));
+                                uint32_t sub = (outp>=0x1000 && !(outp&3)) ? MEM(outp+0x4c) : 0;
+                                WL("V_OV_OUTSUB: sub=%08x | +00=%08x +04=%08x +08=%08x +0c=%08x +10=%08x +14=%08x +18=%08x",
+                                   (unsigned)sub,
+                                   (unsigned)(sub>=0x1000 && !(sub&3) ? MEM(sub+0x00):0),
+                                   (unsigned)(sub>=0x1000 && !(sub&3) ? MEM(sub+0x04):0),
+                                   (unsigned)(sub>=0x1000 && !(sub&3) ? MEM(sub+0x08):0),
+                                   (unsigned)(sub>=0x1000 && !(sub&3) ? MEM(sub+0x0c):0),
+                                   (unsigned)(sub>=0x1000 && !(sub&3) ? MEM(sub+0x10):0),
+                                   (unsigned)(sub>=0x1000 && !(sub&3) ? MEM(sub+0x14):0),
+                                   (unsigned)(sub>=0x1000 && !(sub&3) ? MEM(sub+0x18):0));
+                            }
+                            /* BUILD 13 — vSSDEV develop-crop producer (component #4).
+                             * slot[3]=p[0xc] native active V (~1288), slot[1]=p[8] window (~1318);
+                             * wrote_v = what we forced (=b4_target+8 when armed). */
+                            WL("V_OV_VSSDEV: ir=%d hits=%d wrote=%d dispw=%d | active(c)=%08x window(8)=%08x | LIVE 164=%08x 188=%08x disp=%d",
+                               (int)vssdev_install_ret, (int)vssdev_hits, (int)vssdev_wrote_v,
+                               (int)vssdev_disp_wrote,
+                               (unsigned)vssdev_slot[3], (unsigned)vssdev_slot[1],
+                               (unsigned)MEM(0x01E81BE4), (unsigned)MEM(0x01E81C08),
+                               (int)WEAK_READ(b4_disp));
+                            /* B47 producer-persistence probe: postwrite=p[0xc] re-read right
+                             * after our store (=t+14 if landed); preread=p[0xc] at NEXT fire's
+                             * entry (native 0x5c8≈1480? no — t+14; native 0x508=1288 => reset
+                             * between frames). preread==postwrite => write holds across frame;
+                             * preread==native(0x508) => descriptor re-init/clobber each frame. */
+                            WL("V_OV_VSSPERS: postwrite_c=%08x(%d) preread_c=%08x(%d)",
+                               (unsigned)vssdev_postwrite_c, (int)vssdev_postwrite_c,
+                               (unsigned)vssdev_preread_c, (int)vssdev_preread_c);
+                            {
+                                WL("V_OV_YTV: tgt54=%08x(%d) cnt74=%08x accum7c=%08x tbl70=%08x ed48=%08x",
+                                   (unsigned)ytv_tgt54, (int)ytv_tgt54, (unsigned)ytv_cnt74,
+                                   (unsigned)ytv_accum, (unsigned)ytv_tbl, (unsigned)ytv_ed48);
+                            }
+                            /* BUILD 3c — marshaller geometry. OUT+0x40..0x6c +
+                             * window sub-struct per dispsize. Look for V=0x4fa/
+                             * 0x500, H=0x770 to locate the develop geometry V. */
+                            WL("V_OV_B3M_S: ir=%d hits=%d p2=%08x",
+                               (int)b3m_install_ret, (int)b3m_hits, (unsigned)b3m_p2);
+                            for (int s = 0; s < 3; s++) {
+                                WL("V_OV_B3M_%d: ds=%d p183=%08x p185=%08x | o40=%08x o44=%08x o48=%08x o4c=%08x o50=%08x o54=%08x o58=%08x o5c=%08x o60=%08x o64=%08x o68=%08x o6c=%08x",
+                                   s, (int)b3m_ds[s],
+                                   (unsigned)b3m_p183[s], (unsigned)b3m_p185[s],
+                                   (unsigned)b3m_out[s][0], (unsigned)b3m_out[s][1],
+                                   (unsigned)b3m_out[s][2], (unsigned)b3m_out[s][3],
+                                   (unsigned)b3m_out[s][4], (unsigned)b3m_out[s][5],
+                                   (unsigned)b3m_out[s][6], (unsigned)b3m_out[s][7],
+                                   (unsigned)b3m_out[s][8], (unsigned)b3m_out[s][9],
+                                   (unsigned)b3m_out[s][10], (unsigned)b3m_out[s][11]);
+                                WL("V_OV_B3MW_%d: w0=%08x w4=%08x w8=%08x wc=%08x w10=%08x w14=%08x w18=%08x w1c=%08x",
+                                   s,
+                                   (unsigned)b3m_win[s][0], (unsigned)b3m_win[s][1],
+                                   (unsigned)b3m_win[s][2], (unsigned)b3m_win[s][3],
+                                   (unsigned)b3m_win[s][4], (unsigned)b3m_win[s][5],
+                                   (unsigned)b3m_win[s][6], (unsigned)b3m_win[s][7]);
+                                /* OMNIBUS-B: OUT+0x00..0x1c — disambiguate OUT+0x04
+                                 * (buffer 0x4xxxxxxx vs V 0x4fa/0x500). */
+                                WL("V_OV_B3ML_%d: o00=%08x o04=%08x o08=%08x o0c=%08x o10=%08x o14=%08x o18=%08x o1c=%08x",
+                                   s,
+                                   (unsigned)b3m_lo[s][0], (unsigned)b3m_lo[s][1],
+                                   (unsigned)b3m_lo[s][2], (unsigned)b3m_lo[s][3],
+                                   (unsigned)b3m_lo[s][4], (unsigned)b3m_lo[s][5],
+                                   (unsigned)b3m_lo[s][6], (unsigned)b3m_lo[s][7]);
+                                /* BUILD 30 — handle (param_1) inner V scan: live conversion-V
+                                 * location. Look for a field = 1280(0x500)@X1 / 784(0x310)@X5. */
+                                {
+                                    char p1sb[260]; int p1sp = 0; p1sb[0] = 0;
+                                    for (int i = 0; i < (int)b3m_p1n[s] && p1sp < 240; i++) {
+                                        p1sp += snprintf(p1sb + p1sp, sizeof(p1sb) - p1sp, "%x=%08x ",
+                                                         (unsigned)b3m_p1off[s][i], (unsigned)b3m_p1val[s][i]);
+                                    }
+                                    WL("V_OV_B3MP1_%d: ds=%d n=%d v6c=%08x v70=%08x v15c=%08x v164=%08x | %s",
+                                       s, (int)b3m_ds[s], (int)b3m_p1n[s],
+                                       (unsigned)b3m_p1v[s][0], (unsigned)b3m_p1v[s][1],
+                                       (unsigned)b3m_p1v[s][2], (unsigned)b3m_p1v[s][3], p1sb);
+                                }
+                            }
+                            /* OMNIBUS-B: the [0x85]==0 INIT/reconfigure call OUT+0x00..0x1c */
+                            WL("V_OV_B3MINIT: seen=%d ds=%d o00=%08x o04=%08x o08=%08x o0c=%08x o10=%08x o14=%08x o18=%08x o1c=%08x",
+                               (int)b3m_init_seen, (int)b3m_init_ds,
+                               (unsigned)b3m_init_lo[0], (unsigned)b3m_init_lo[1],
+                               (unsigned)b3m_init_lo[2], (unsigned)b3m_init_lo[3],
+                               (unsigned)b3m_init_lo[4], (unsigned)b3m_init_lo[5],
+                               (unsigned)b3m_init_lo[6], (unsigned)b3m_init_lo[7]);
+                            /* OMNIBUS-A: PROPERTY 0x80000039 movie-param per dispsize */
+                            WL("V_OV_PMV_S: hits=%d len=%d", (int)pmv_hits, (int)pmv_len);
+                            for (int s = 0; s < 3; s++) {
+                                WL("V_OV_PMV_%d: ds=%d mode=%08x size=%08x fr=%08x type=%08x zoom=%08x x5=%08x",
+                                   s, (int)pmv_ds[s],
+                                   (unsigned)pmv[s][0], (unsigned)pmv[s][1], (unsigned)pmv[s][2],
+                                   (unsigned)pmv[s][3], (unsigned)pmv[s][4], (unsigned)pmv[s][5]);
+                            }
+                            /* BILAL-TIMING: scan-period/V-blank/V_total per dispsize.
+                             * B14 (C0F06014 TimerB) = vertical/frame period (V_total
+                             * key); A08/A0C/A10 + A824-830 = TimerA line scan-period;
+                             * RAW804 = (RAW_V<<16)|RAW_H; H713C/7150 = HEAD3/4 YRES.
+                             * Compare X1 vs X5: how does Canon scale the V-period when
+                             * preview V drops 1280→784? Is there V_total headroom? */
+                            WL("V_OV_TMG_S: seen{x1=%d x5=%d x10=%d}",
+                               (int)v_tmg_seen[0], (int)v_tmg_seen[1], (int)v_tmg_seen[2]);
+                            for (int s = 0; s < 3; s++) {
+                                WL("V_OV_TMG_%d: A08=%08x A0C=%08x A10=%08x B14=%08x A824=%08x A828=%08x A82C=%08x A830=%08x RAW804=%08x H713C=%08x H7150=%08x",
+                                   s,
+                                   (unsigned)v_tmg[s][0], (unsigned)v_tmg[s][1], (unsigned)v_tmg[s][2],
+                                   (unsigned)v_tmg[s][3], (unsigned)v_tmg[s][4], (unsigned)v_tmg[s][5],
+                                   (unsigned)v_tmg[s][6], (unsigned)v_tmg[s][7], (unsigned)v_tmg[s][8],
+                                   (unsigned)v_tmg[s][9], (unsigned)v_tmg[s][10]);
+                            }
+                            /* v247 — _EngDrvOut tracer. Per-named-reg counts +
+                             * ring of last 64 filtered writes. Read newest→oldest
+                             * (R00 = most recent). Caller PC tells WHO writes;
+                             * dispsize+preset gates fingerprint mode. */
+                            WL("V_OV_247_S: ir=%d total=%d marv=%d skip815C=%d 08030=%d 08024=%d 08038=%d 11394=%d 1A00C=%d",
+                               (int)v247_install_ret,
+                               (int)v247_total,
+                               (int)v247_marv_count,
+                               (int)v247_skipped_self,
+                               (int)v247_per_reg[0],
+                               (int)v247_per_reg[1],
+                               (int)v247_per_reg[2],
+                               (int)v247_per_reg[3],
+                               (int)v247_per_reg[4]);
+                            /* Per-reg dedicated rings — always visible regardless
+                             * of main-ring overflow. Newest first. */
+                            for (int _i = 0; _i < V247_M30_RING; _i++) {
+                                int _ri = ((int)v247_m30_w - 1 - _i + V247_M30_RING) & (V247_M30_RING - 1);
+                                volatile v247_pr_entry_t* _e = &v247_m30[_ri];
+                                if (_e->caller_pc == 0 && _e->val == 0 && _e->ms == 0) continue;
+                                WL("V247_30_%02d: ms=%+d ds=%d pre=%d val=%08x ca=%08x",
+                                   _i, (int)_e->ms, (int)_e->dispsize, (int)_e->preset,
+                                   (unsigned)_e->val, (unsigned)_e->caller_pc);
+                            }
+                            for (int _i = 0; _i < V247_M24_RING; _i++) {
+                                int _ri = ((int)v247_m24_w - 1 - _i + V247_M24_RING) & (V247_M24_RING - 1);
+                                volatile v247_pr_entry_t* _e = &v247_m24[_ri];
+                                if (_e->caller_pc == 0 && _e->val == 0 && _e->ms == 0) continue;
+                                WL("V247_24_%02d: ms=%+d ds=%d pre=%d val=%08x ca=%08x",
+                                   _i, (int)_e->ms, (int)_e->dispsize, (int)_e->preset,
+                                   (unsigned)_e->val, (unsigned)_e->caller_pc);
+                            }
+                            for (int _i = 0; _i < V247_M38_RING; _i++) {
+                                int _ri = ((int)v247_m38_w - 1 - _i + V247_M38_RING) & (V247_M38_RING - 1);
+                                volatile v247_pr_entry_t* _e = &v247_m38[_ri];
+                                if (_e->caller_pc == 0 && _e->val == 0 && _e->ms == 0) continue;
+                                WL("V247_38_%02d: ms=%+d ds=%d pre=%d val=%08x ca=%08x",
+                                   _i, (int)_e->ms, (int)_e->dispsize, (int)_e->preset,
+                                   (unsigned)_e->val, (unsigned)_e->caller_pc);
+                            }
+                            for (int _v247i = 0; _v247i < V247_RING; _v247i++) {
+                                int _ridx = ((int)v247_ring_w - 1 - _v247i + V247_RING) & (V247_RING - 1);
+                                volatile v247_entry_t* _e = &v247_ring[_ridx];
+                                if (_e->caller_pc == 0 && _e->reg == 0) continue;
+                                WL("V247_R%02d: ms=%+d ds=%d pre=%d reg=%08x val=%08x ca=%08x",
+                                   _v247i, (int)_e->ms, (int)_e->dispsize,
+                                   (int)_e->flags,
+                                   (unsigned)_e->reg, (unsigned)_e->val,
+                                   (unsigned)_e->caller_pc);
+                            }
+                            /* v241 LIVE MMIO read — porovnání s v235 cached snapshot */
+                            WL("V_OV_241_LIVE: 38070=%08x 38080=%08x 38094=%08x 42014=%08x 4204C=%08x 42194=%08x 11ACC=%08x",
+                               (unsigned)shamem_read(0xC0F38070),
+                               (unsigned)shamem_read(0xC0F38080),
+                               (unsigned)shamem_read(0xC0F38094),
+                               (unsigned)shamem_read(0xC0F42014),
+                               (unsigned)shamem_read(0xC0F4204C),
+                               (unsigned)shamem_read(0xC0F42194),
+                               (unsigned)shamem_read(0xC0F11ACC));
+                            /* v248 — YUV LV scaler arg tracer ring.
+                             * Per [[project-yuv-lv-scaler-reversed-2026-05-17]]. */
+                            WL("V_OV_248_S: ir=%d total=%d 11AC8=%08x 11ACC=%08x 11AD0=%08x 11AD4=%08x",
+                               (int)v248_install_ret,
+                               (int)v248_total,
+                               (unsigned)shamem_read(0xC0F11AC8),
+                               (unsigned)shamem_read(0xC0F11ACC),
+                               (unsigned)shamem_read(0xC0F11AD0),
+                               (unsigned)shamem_read(0xC0F11AD4));
+                            for (int _vi = 0; _vi < V248_RING; _vi++) {
+                                int _ri = ((int)v248_ring_w - 1 - _vi + V248_RING) & (V248_RING - 1);
+                                volatile v248_entry_t* _e = &v248_ring[_ri];
+                                if (_e->caller_pc == 0 && _e->p1 == 0 && _e->ms == 0) continue;
+                                WL("V248_R%02d: ms=%+d ds=%d pre=%d p1=%08x p2=%08x p3=%08x p4=%08x p5=%08x p6=%08x p7=%08x ca=%08x",
+                                   _vi, (int)_e->ms, (int)_e->dispsize, (int)_e->preset,
+                                   (unsigned)_e->p1, (unsigned)_e->p2,
+                                   (unsigned)_e->p3, (unsigned)_e->p4,
+                                   (unsigned)_e->p5, (unsigned)_e->p6, (unsigned)_e->p7,
+                                   (unsigned)_e->caller_pc);
+                            }
+                            /* v249 — EEKO YuvToVramPathForMulExp mode-table snapshot.
+                             * Per [[project-eeko-yuvtovram-mulexp-full-reverse-2026-05-18]].
+                             * Field map (offsets within entry @ table+idx*0x8C):
+                             *   [0]=geom_root_a    (table+0x00, read by FUN_008e74dc)
+                             *   [1]=geom_root_b    (table+0x04, read by FUN_008e74dc)
+                             *   [2]=geom_blob#1    (table+0x08, read by FUN_008e7492)
+                             *   [3]=geom_blob#2    (table+0x0C, read by FUN_008e744c)
+                             *   [8]=A88 geom_a     (table+0x20, read by FUN_008e73e2)
+                             *   [9]=A88 geom_b     (table+0x24)
+                             *   [10]=AC8 DENOM (p6)(table+0x28)    ← AC8 scaler ratio source
+                             *   [11]=AC8 NUMER (p5)(table+0x2C)    ← AC8 scaler ratio source
+                             *   [18..21]=dual-region geom (table+0x48/4C/50/54, FUN_008e57c6)
+                             *   [31]=mode_flag     (table+0x7C, branch direct/2-stage) */
+                            WL("V_OV_249_S: mi=%d mi_hex=%08x te_base=%08x",
+                               (int)d->v249_mode_idx,
+                               (unsigned)d->v249_mode_idx,
+                               (unsigned)(0x01E4E694 + ((d->v249_mode_idx > 0x3F) ? 0 : d->v249_mode_idx) * 0x8C));
+                            for (int _i = 0; _i < 35; _i += 4) {
+                                uint32_t _v0 = d->v249_table[_i];
+                                uint32_t _v1 = (_i+1 < 35) ? d->v249_table[_i+1] : 0;
+                                uint32_t _v2 = (_i+2 < 35) ? d->v249_table[_i+2] : 0;
+                                uint32_t _v3 = (_i+3 < 35) ? d->v249_table[_i+3] : 0;
+                                WL("V249_T_+%02x: %08x %08x %08x %08x",
+                                   _i*4, (unsigned)_v0, (unsigned)_v1, (unsigned)_v2, (unsigned)_v3);
+                            }
+                            for (int _i = 0; _i < 16; _i++) {
+                                WL("V249_S%02x: id=%08x mmio=%08x init=%08x",
+                                   _i,
+                                   (unsigned)d->v249_scaler_tbl[_i*3+0],
+                                   (unsigned)d->v249_scaler_tbl[_i*3+1],
+                                   (unsigned)d->v249_scaler_tbl[_i*3+2]);
+                            }
+                            /* v249 secondary multi-region scheduler state.
+                             * Used by X5/X10 zoom path (FUN_008e5a8c → FUN_008e57c6 → FUN_008d451a).
+                             * State2 @ RAM 0x01E8053C. Table @ RAM 0x01E4C52C stride 0x488×0xE8.
+                             * Field map: state2+0x10=idx1, +0x14=idx2, +0x90=dyn_offset_field. */
+                            WL("V_OV_249_S2: mi1=%d mi2=%d dyn=%d te2_base=%08x",
+                               (int)d->v249_mr_idx1,
+                               (int)d->v249_mr_idx2,
+                               (int)d->v249_mr_dyn,
+                               (unsigned)(0x01E4C52C
+                                          + ((d->v249_mr_idx1 > 0xF) ? 0 : d->v249_mr_idx1) * 0x488
+                                          + ((d->v249_mr_idx2 > 0xF) ? 0 : d->v249_mr_idx2) * 0xE8));
+                            for (int _i = 0; _i < 16; _i += 4) {
+                                WL("V249_ST2H_+%02x: %08x %08x %08x %08x",
+                                   _i*4,
+                                   (unsigned)d->v249_state2_hdr[_i+0],
+                                   (unsigned)d->v249_state2_hdr[_i+1],
+                                   (unsigned)d->v249_state2_hdr[_i+2],
+                                   (unsigned)d->v249_state2_hdr[_i+3]);
+                            }
+                            for (int _i = 0; _i < 16; _i += 4) {
+                                WL("V249_ST2M_+%02x: %08x %08x %08x %08x",
+                                   (_i + 16)*4,
+                                   (unsigned)d->v249_state2_mid[_i+0],
+                                   (unsigned)d->v249_state2_mid[_i+1],
+                                   (unsigned)d->v249_state2_mid[_i+2],
+                                   (unsigned)d->v249_state2_mid[_i+3]);
+                            }
+                            for (int _i = 0; _i < 64; _i += 4) {
+                                WL("V249_T2_+%02x: %08x %08x %08x %08x",
+                                   _i*4,
+                                   (unsigned)d->v249_te2[_i+0],
+                                   (unsigned)d->v249_te2[_i+1],
+                                   (unsigned)d->v249_te2[_i+2],
+                                   (unsigned)d->v249_te2[_i+3]);
+                            }
+                            /* v249 LIVE MMIO read — AC8/A88 cluster snapshot (current frame).
+                             * If v249_table[10/11] = DENOM/NUMER, then C0F11AC8/ACC reflect
+                             * direction flag + packed ratio per FUN_008d42d0 formula. */
+                            WL("V_OV_249_LIVE: A80=%08x A88=%08x AC0=%08x AC8=%08x ACC=%08x AD0=%08x AD4=%08x AD8=%08x ADC=%08x AE0=%08x AE4=%08x 110E0=%08x 110E4=%08x",
+                               (unsigned)shamem_read(0xC0F11A80),
+                               (unsigned)shamem_read(0xC0F11A88),
+                               (unsigned)shamem_read(0xC0F11AC0),
+                               (unsigned)shamem_read(0xC0F11AC8),
+                               (unsigned)shamem_read(0xC0F11ACC),
+                               (unsigned)shamem_read(0xC0F11AD0),
+                               (unsigned)shamem_read(0xC0F11AD4),
+                               (unsigned)shamem_read(0xC0F11AD8),
+                               (unsigned)shamem_read(0xC0F11ADC),
+                               (unsigned)shamem_read(0xC0F11AE0),
+                               (unsigned)shamem_read(0xC0F11AE4),
+                               (unsigned)shamem_read(0xC0F110E0),
+                               (unsigned)shamem_read(0xC0F110E4));
+                            /* v243 — LVGMT gmtUpdateAvailableArea sampler dump.
+                             * Per [[project-lvgmt-vrampath-2026-05-17]]. Per-LV-mode
+                             * VRAM state captured at hook entry. VisibleParam @ +0x64c
+                             * is primary LCD visible area dimension target. */
+                            WL("V_OV_243_S: hits=%d install=%d last_p1=%08x last_caller=%08x last_slot=%d",
+                               (int)v243_hook_hits,
+                               (int)v243_install_ret,
+                               (unsigned)v243_last_p1,
+                               (unsigned)v243_last_caller,
+                               (int)v243_last_slot);
+                            /* v244 LVGMT override stats */
+                            WL("V_OV_244: mode=%d patches=%d skips=%d p3nat=%d p3wr=%d p5nat=%d p5wr=%d",
+                               (int)WEAK_READ(v244_mode),
+                               (int)v244_patches,
+                               (int)v244_skips,
+                               (int)v244_p3_native, (int)v244_p3_written,
+                               (int)v244_p5_native, (int)v244_p5_written);
+                            for (int v243_s = 0; v243_s < V243_NUM_SLOTS; v243_s++) {
+                                const char* v243_m = (v243_s==0)?"X1":((v243_s==1)?"X5":"X10");
+                                WL("V_OV_243_%s_S: seen=%d state=%08x f110=%08x fad4=%08x fb84=%08x fe0=%08x caller=%08x ts=%d",
+                                   v243_m,
+                                   (int)v243_seen[v243_s],
+                                   (unsigned)v243_state[v243_s],
+                                   (unsigned)v243_flags[v243_s][0],
+                                   (unsigned)v243_flags[v243_s][1],
+                                   (unsigned)v243_flags[v243_s][2],
+                                   (unsigned)v243_flags[v243_s][3],
+                                   (unsigned)v243_caller[v243_s],
+                                   (int)v243_ts_ms[v243_s]);
+                                WL("V_OV_243_%s_AV: %08x %08x %08x %08x %08x %08x",
+                                   v243_m,
+                                   (unsigned)v243_avail[v243_s][0], (unsigned)v243_avail[v243_s][1],
+                                   (unsigned)v243_avail[v243_s][2], (unsigned)v243_avail[v243_s][3],
+                                   (unsigned)v243_avail[v243_s][4], (unsigned)v243_avail[v243_s][5]);
+                                WL("V_OV_243_%s_VIS: %08x %08x %08x %08x %08x %08x",
+                                   v243_m,
+                                   (unsigned)v243_visible[v243_s][0], (unsigned)v243_visible[v243_s][1],
+                                   (unsigned)v243_visible[v243_s][2], (unsigned)v243_visible[v243_s][3],
+                                   (unsigned)v243_visible[v243_s][4], (unsigned)v243_visible[v243_s][5]);
+                                WL("V_OV_243_%s_OUT: f66c=%08x f670=%08x f674=%08x",
+                                   v243_m,
+                                   (unsigned)v243_outfl[v243_s][0],
+                                   (unsigned)v243_outfl[v243_s][1],
+                                   (unsigned)v243_outfl[v243_s][2]);
+                                WL("V_OV_243_%s_LIVE: 38070=%08x 42014=%08x 08030=%08x",
+                                   v243_m,
+                                   (unsigned)v243_icu_38070[v243_s],
+                                   (unsigned)v243_icu_42014[v243_s],
+                                   (unsigned)v243_marv_30[v243_s]);
+                                /* Full 124B packet dump = 31 u32 (4 lines of 8/8/8/7) */
+                                WL("V_OV_243_%s_P0: %08x %08x %08x %08x %08x %08x %08x %08x",
+                                   v243_m,
+                                   (unsigned)v243_packet[v243_s][0], (unsigned)v243_packet[v243_s][1],
+                                   (unsigned)v243_packet[v243_s][2], (unsigned)v243_packet[v243_s][3],
+                                   (unsigned)v243_packet[v243_s][4], (unsigned)v243_packet[v243_s][5],
+                                   (unsigned)v243_packet[v243_s][6], (unsigned)v243_packet[v243_s][7]);
+                                WL("V_OV_243_%s_P1: %08x %08x %08x %08x %08x %08x %08x %08x",
+                                   v243_m,
+                                   (unsigned)v243_packet[v243_s][8], (unsigned)v243_packet[v243_s][9],
+                                   (unsigned)v243_packet[v243_s][10],(unsigned)v243_packet[v243_s][11],
+                                   (unsigned)v243_packet[v243_s][12],(unsigned)v243_packet[v243_s][13],
+                                   (unsigned)v243_packet[v243_s][14],(unsigned)v243_packet[v243_s][15]);
+                                WL("V_OV_243_%s_P2: %08x %08x %08x %08x %08x %08x %08x %08x",
+                                   v243_m,
+                                   (unsigned)v243_packet[v243_s][16],(unsigned)v243_packet[v243_s][17],
+                                   (unsigned)v243_packet[v243_s][18],(unsigned)v243_packet[v243_s][19],
+                                   (unsigned)v243_packet[v243_s][20],(unsigned)v243_packet[v243_s][21],
+                                   (unsigned)v243_packet[v243_s][22],(unsigned)v243_packet[v243_s][23]);
+                                WL("V_OV_243_%s_P3: %08x %08x %08x %08x %08x %08x %08x",
+                                   v243_m,
+                                   (unsigned)v243_packet[v243_s][24],(unsigned)v243_packet[v243_s][25],
+                                   (unsigned)v243_packet[v243_s][26],(unsigned)v243_packet[v243_s][27],
+                                   (unsigned)v243_packet[v243_s][28],(unsigned)v243_packet[v243_s][29],
+                                   (unsigned)v243_packet[v243_s][30]);
+                            }
+                            /* Phase 3 MARV native sampler (read-only) — Layer 8 (LCD output compositor).
+                             * Source: FUN_00491720 LVx1_StartPreproPath, project_marv_writers_2026_05_17.
+                             * C0F08024 = mode flag, C0F08030 = V size, C0F08038 = H ofs+base.
+                             * C0F081E4/E8/F0/F4 = enable. C0F08D70..D8C = 9-dword latch (param_1[16]).
+                             * C0F0814C = DEFM count, C0F37AE4/AF0/AFC/B08 = ICU mirror. */
+                            WL("V_OV_MARV_LIVE: 08024=%08x 08030=%08x 08038=%08x 0814C=%08x 081E4=%08x 081E8=%08x 081F0=%08x 081F4=%08x",
+                               (unsigned)shamem_read(0xC0F08024),
+                               (unsigned)shamem_read(0xC0F08030),
+                               (unsigned)shamem_read(0xC0F08038),
+                               (unsigned)shamem_read(0xC0F0814C),
+                               (unsigned)shamem_read(0xC0F081E4),
+                               (unsigned)shamem_read(0xC0F081E8),
+                               (unsigned)shamem_read(0xC0F081F0),
+                               (unsigned)shamem_read(0xC0F081F4));
+                            WL("V_OV_MARV_LATCH: D70=%08x D74=%08x D78=%08x D7C=%08x D80=%08x D84=%08x D88=%08x D8C=%08x",
+                               (unsigned)shamem_read(0xC0F08D70),
+                               (unsigned)shamem_read(0xC0F08D74),
+                               (unsigned)shamem_read(0xC0F08D78),
+                               (unsigned)shamem_read(0xC0F08D7C),
+                               (unsigned)shamem_read(0xC0F08D80),
+                               (unsigned)shamem_read(0xC0F08D84),
+                               (unsigned)shamem_read(0xC0F08D88),
+                               (unsigned)shamem_read(0xC0F08D8C));
+                            WL("V_OV_MARV_ICU: 37AE4=%08x 37AF0=%08x 37AFC=%08x 37B08=%08x",
+                               (unsigned)shamem_read(0xC0F37AE4),
+                               (unsigned)shamem_read(0xC0F37AF0),
+                               (unsigned)shamem_read(0xC0F37AFC),
+                               (unsigned)shamem_read(0xC0F37B08));
+                            WL("V_OV_240_S: mode=%d pct=%d v239_stretch=%d v237_zeroes=%d chroma_restores=%d pdm_skips=%d last_3b=%08x last_3c=%08x last_0e_pre=%08x last_0f_pre=%08x",
+                               (int)WEAK_READ(v240_mode),
+                               (int)WEAK_READ(bilal_h_stretch),
+                               (int)v240_v239_stretch,
+                               (int)v240_v237_zeroes,
+                               (int)v240_chroma_restores,
+                               (int)v240_pdm_skips,
+                               (unsigned)v240_last_3b_native,
+                               (unsigned)v240_last_3c_native,
+                               (unsigned)v240_last_0e_pre,
+                               (unsigned)v240_last_0f_pre);
+                            WL("V_OV_235_S: en=%d armed=%d x1=%d x5=%d x10=%d last=%d arm_age=%d",
+                               (int)WEAK_READ(v235_enable),
+                               (int)v235_armed,
+                               (int)v235_seen[0], (int)v235_seen[1], (int)v235_seen[2],
+                               (int)v235_last_mode,
+                               v235_armed ? ((int)get_ms_clock() - v235_arm_t0) : -1);
+                            for (int mm = 0; mm < V235_NUM_MODES; mm++)
+                            {
+                                if (v235_seen[mm] == 0) continue;
+                                const char *tag = (mm == 0) ? "X1" : (mm == 1) ? "X5" : "X10";
+                                WL("V_235_GEO_%s_A: %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x",
+                                   tag,
+                                   (unsigned)v235_geo[mm][0],  (unsigned)v235_geo[mm][1],
+                                   (unsigned)v235_geo[mm][2],  (unsigned)v235_geo[mm][3],
+                                   (unsigned)v235_geo[mm][4],  (unsigned)v235_geo[mm][5],
+                                   (unsigned)v235_geo[mm][6],  (unsigned)v235_geo[mm][7],
+                                   (unsigned)v235_geo[mm][8],  (unsigned)v235_geo[mm][9],
+                                   (unsigned)v235_geo[mm][10], (unsigned)v235_geo[mm][11]);
+                                WL("V_235_GEO_%s_B: %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x",
+                                   tag,
+                                   (unsigned)v235_geo[mm][12], (unsigned)v235_geo[mm][13],
+                                   (unsigned)v235_geo[mm][14], (unsigned)v235_geo[mm][15],
+                                   (unsigned)v235_geo[mm][16], (unsigned)v235_geo[mm][17],
+                                   (unsigned)v235_geo[mm][18], (unsigned)v235_geo[mm][19],
+                                   (unsigned)v235_geo[mm][20], (unsigned)v235_geo[mm][21],
+                                   (unsigned)v235_geo[mm][22]);
+                                WL("V_235_SEC_%s:   %08x %08x %08x %08x %08x %08x %08x %08x",
+                                   tag,
+                                   (unsigned)v235_sec[mm][0], (unsigned)v235_sec[mm][1],
+                                   (unsigned)v235_sec[mm][2], (unsigned)v235_sec[mm][3],
+                                   (unsigned)v235_sec[mm][4], (unsigned)v235_sec[mm][5],
+                                   (unsigned)v235_sec[mm][6], (unsigned)v235_sec[mm][7]);
+                                /* 42xxx — 39 regs across 4 ICU writers. Labels match v235_42_addrs[] indexing. */
+                                WL("V_235_42_%s_A: %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x   /* 42010,14,18,20,24,28,2C,30,34,40 */",
+                                   tag,
+                                   (unsigned)v235_42[mm][0],  (unsigned)v235_42[mm][1],
+                                   (unsigned)v235_42[mm][2],  (unsigned)v235_42[mm][3],
+                                   (unsigned)v235_42[mm][4],  (unsigned)v235_42[mm][5],
+                                   (unsigned)v235_42[mm][6],  (unsigned)v235_42[mm][7],
+                                   (unsigned)v235_42[mm][8],  (unsigned)v235_42[mm][9]);
+                                WL("V_235_42_%s_B: %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x   /* 42044,48,4C,50,60,64,70,F0,108,114 */",
+                                   tag,
+                                   (unsigned)v235_42[mm][10], (unsigned)v235_42[mm][11],
+                                   (unsigned)v235_42[mm][12], (unsigned)v235_42[mm][13],
+                                   (unsigned)v235_42[mm][14], (unsigned)v235_42[mm][15],
+                                   (unsigned)v235_42[mm][16], (unsigned)v235_42[mm][17],
+                                   (unsigned)v235_42[mm][18], (unsigned)v235_42[mm][19]);
+                                WL("V_235_42_%s_C: %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x   /* 42124,128,12C,144,148,14C,150,158,164,194 */",
+                                   tag,
+                                   (unsigned)v235_42[mm][20], (unsigned)v235_42[mm][21],
+                                   (unsigned)v235_42[mm][22], (unsigned)v235_42[mm][23],
+                                   (unsigned)v235_42[mm][24], (unsigned)v235_42[mm][25],
+                                   (unsigned)v235_42[mm][26], (unsigned)v235_42[mm][27],
+                                   (unsigned)v235_42[mm][28], (unsigned)v235_42[mm][29]);
+                                WL("V_235_42_%s_D: %08x %08x %08x %08x %08x %08x %08x %08x %08x   /* 42198,204,240,260,2A0,730,734,738,73C */",
+                                   tag,
+                                   (unsigned)v235_42[mm][30], (unsigned)v235_42[mm][31],
+                                   (unsigned)v235_42[mm][32], (unsigned)v235_42[mm][33],
+                                   (unsigned)v235_42[mm][34], (unsigned)v235_42[mm][35],
+                                   (unsigned)v235_42[mm][36], (unsigned)v235_42[mm][37],
+                                   (unsigned)v235_42[mm][38]);
+                                WL("V_235_38_%s_A: %08x %08x %08x %08x %08x %08x %08x %08x",
+                                   tag,
+                                   (unsigned)v235_38[mm][0],  (unsigned)v235_38[mm][1],
+                                   (unsigned)v235_38[mm][2],  (unsigned)v235_38[mm][3],
+                                   (unsigned)v235_38[mm][4],  (unsigned)v235_38[mm][5],
+                                   (unsigned)v235_38[mm][6],  (unsigned)v235_38[mm][7]);
+                                WL("V_235_38_%s_C: %08x %08x %08x %08x %08x %08x %08x %08x   /* 38020,24,28,2C, 383D0,D4,D8,DC */",
+                                   tag,
+                                   (unsigned)v235_38[mm][16], (unsigned)v235_38[mm][17],
+                                   (unsigned)v235_38[mm][18], (unsigned)v235_38[mm][19],
+                                   (unsigned)v235_38[mm][20], (unsigned)v235_38[mm][21],
+                                   (unsigned)v235_38[mm][22], (unsigned)v235_38[mm][23]);
+                                WL("V_235_38_%s_B: %08x %08x %08x %08x %08x %08x %08x %08x",
+                                   tag,
+                                   (unsigned)v235_38[mm][8],  (unsigned)v235_38[mm][9],
+                                   (unsigned)v235_38[mm][10], (unsigned)v235_38[mm][11],
+                                   (unsigned)v235_38[mm][12], (unsigned)v235_38[mm][13],
+                                   (unsigned)v235_38[mm][14], (unsigned)v235_38[mm][15]);
+                                WL("V_235_EEKO_%s: 11354=%08x 11394=%08x 1A00C=%08x  ts_ms=%d",
+                                   tag,
+                                   (unsigned)v235_eeko[mm][0], (unsigned)v235_eeko[mm][1],
+                                   (unsigned)v235_eeko[mm][2], v235_ts_ms[mm]);
+                            }
+                            if ((d->reason == 'X' || d->reason == 'P') &&
+                                WEAK_READ(v230_v_chg_count) > 0)
+                            {
+                                int nv = (int)WEAK_READ(v230_v_ring_wrap)
+                                         ? V229_RING_SIZE
+                                         : (int)WEAK_READ(v230_v_ring_idx);
+                                for (int i = 0; i < nv; i++)
+                                {
+                                    WL("V230_V vsync=%d  m=%d  MEM(01E81C94)=%08x",
+                                       (int)v230_v_ring_seq[i],
+                                       (int)v230_v_ring_mode[i],
+                                       (unsigned)v230_v_ring_val[i]);
+                                }
+                                WL("V230_V_END: emitted=%d", nv);
+                            }
+                            /* v231 — full 64 B struct snapshot ring */
+                            WL("V_OV_231: chg=%d ring_idx=%d wrap=%d  (struct @0x01E81C84..+0x40, 16 words)",
+                               (int)WEAK_READ(v231_chg_count),
+                               (int)WEAK_READ(v231_ring_idx),
+                               (int)WEAK_READ(v231_ring_wrap));
+                            if ((d->reason == 'X' || d->reason == 'P' || d->reason == 'R') &&
+                                WEAK_READ(v231_chg_count) > 0)
+                            {
+                                int n231 = (int)WEAK_READ(v231_ring_wrap)
+                                           ? V231_RING_SIZE
+                                           : (int)WEAK_READ(v231_ring_idx);
+                                for (int i = 0; i < n231; i++)
+                                {
+                                    WL("V231_SS vsync=%d m=%d  +00=%08x +04=%08x +08=%08x +0C=%08x +10=%08x +14=%08x +18=%08x +1C=%08x",
+                                       (int)v231_ring_seq[i],
+                                       (int)v231_ring_mode[i],
+                                       (unsigned)v231_ring_snap[i][0],
+                                       (unsigned)v231_ring_snap[i][1],
+                                       (unsigned)v231_ring_snap[i][2],
+                                       (unsigned)v231_ring_snap[i][3],
+                                       (unsigned)v231_ring_snap[i][4],
+                                       (unsigned)v231_ring_snap[i][5],
+                                       (unsigned)v231_ring_snap[i][6],
+                                       (unsigned)v231_ring_snap[i][7]);
+                                    WL("V231_SH vsync=%d m=%d  +20=%08x +24=%08x +28=%08x +2C=%08x +30=%08x +34=%08x +38=%08x +3C=%08x",
+                                       (int)v231_ring_seq[i],
+                                       (int)v231_ring_mode[i],
+                                       (unsigned)v231_ring_snap[i][8],
+                                       (unsigned)v231_ring_snap[i][9],
+                                       (unsigned)v231_ring_snap[i][10],
+                                       (unsigned)v231_ring_snap[i][11],
+                                       (unsigned)v231_ring_snap[i][12],
+                                       (unsigned)v231_ring_snap[i][13],
+                                       (unsigned)v231_ring_snap[i][14],
+                                       (unsigned)v231_ring_snap[i][15]);
+                                }
+                                WL("V231_SS_END: emitted=%d", n231);
+                            }
                             WL("V175_OV:  writes=%d skips=%d  (target shadow R2 expect 023B0480 if active)",
                                (int)WEAK_READ(v175_writes),
                                (int)WEAK_READ(v175_skips));
@@ -1578,6 +7033,211 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                                    MEM(base + 32), MEM(base + 36),
                                    MEM(base + 40), MEM(base + 44));
                             }
+                            /* v214 — EXPANDED diagnostic dump for full pipeline trace.
+                             * Goal: per-mode (x1/x5/x10) baseline of EVERY register that
+                             * v213 cascade left "stranded". Identify whether stranded regs
+                             * are mode-variant (=> source exists somewhere) or invariant
+                             * (=> hardcoded display target buffer dimensions).
+                             *
+                             * 1) preview_state full struct +0x100..+0x180 (covers +0x15C
+                             *    TRUE H source @ 0x01E81BDC and +0x164 TRUE V @ 0x01E81BE4
+                             *    plus surrounding piVar1[0x40..0x60] fields read by EEKO/ICU).
+                             * 2) Preview_Control extended 0x01E81C70..0x01E81D00 (covers
+                             *    +0x30/+0x38 secondary H/V plus downstream slots). */
+                            WL("V214_PS: expanded preview_state 0x01E81B40..0x01E81C00");
+                            for (uint32_t a = 0x01E81B40; a < 0x01E81C00; a += 16)
+                            {
+                                WL("V214_PS%03X: %08x %08x %08x %08x",
+                                   a & 0xFFF,
+                                   MEM(a + 0), MEM(a + 4),
+                                   MEM(a + 8), MEM(a + 12));
+                            }
+                            WL("V214_PC: extended Preview_Control 0x01E81CB0..0x01E81D00");
+                            for (uint32_t a = 0x01E81CB0; a < 0x01E81D00; a += 16)
+                            {
+                                WL("V214_PC%03X: %08x %08x %08x %08x",
+                                   a & 0xFFF,
+                                   MEM(a + 0), MEM(a + 4),
+                                   MEM(a + 8), MEM(a + 12));
+                            }
+                            /* 3) IPIPE2 stage full dump 0xC0F11300..0xC0F11400
+                             * (covers 11354/11394 + neighbors).
+                             * 4) IPIPE3 stage dump 0xC0F11440..0xC0F114C0
+                             * (covers 11450 stranded + neighbors).
+                             * 5) Post-RSZ 0xC0F11580..0xC0F115A0 + chroma 0xC0F1A000-0x100
+                             * + final stages 0xC0F1AC0..0xC0F1AE0. */
+                            /* shadow_base is in scope here. Helper: SHRD(reg) =
+                             * MEM(shadow_base + (reg & 0x7FFFF)) — what EEKO/ICU last
+                             * intended (vs raw MMIO which can race with HW state). */
+                            #define SHRD(R) MEM(shadow_base + ((R) & 0x7FFFF))
+                            WL("V214_IP2: IPIPE2 0xC0F11300..0xC0F11400");
+                            for (uint32_t a = 0xC0F11300; a < 0xC0F11400; a += 16)
+                            {
+                                WL("V214_IP2%03X: %08x %08x %08x %08x",
+                                   a & 0xFFF,
+                                   SHRD(a + 0), SHRD(a + 4),
+                                   SHRD(a + 8), SHRD(a + 12));
+                            }
+                            WL("V214_IP3: IPIPE3 0xC0F11440..0xC0F114C0");
+                            for (uint32_t a = 0xC0F11440; a < 0xC0F114C0; a += 16)
+                            {
+                                WL("V214_IP3%03X: %08x %08x %08x %08x",
+                                   a & 0xFFF,
+                                   SHRD(a + 0), SHRD(a + 4),
+                                   SHRD(a + 8), SHRD(a + 12));
+                            }
+                            WL("V214_PRSZ580: %08x %08x %08x %08x %08x %08x %08x %08x",
+                               SHRD(0xC0F11580), SHRD(0xC0F11584),
+                               SHRD(0xC0F11588), SHRD(0xC0F1158C),
+                               SHRD(0xC0F11590), SHRD(0xC0F11594),
+                               SHRD(0xC0F11598), SHRD(0xC0F1159C));
+                            WL("V214_IP4_A088: %08x %08x %08x %08x  (IPIPE4 0xC0F1A080..)",
+                               SHRD(0xC0F1A080), SHRD(0xC0F1A088),
+                               SHRD(0xC0F1A090), SHRD(0xC0F1A098));
+                            WL("V214_IP5_AC8: %08x %08x %08x %08x  (IPIPE5 0xC0F1AC0..)",
+                               SHRD(0xC0F1AC0), SHRD(0xC0F1AC8),
+                               SHRD(0xC0F1AD0), SHRD(0xC0F1AD8));
+                            WL("V214_192C: 0x1192C=%08x  0x11AC8=%08x  0x1A00C=%08x",
+                               SHRD(0xC0F1192C),
+                               SHRD(0xC0F11AC8),
+                               SHRD(0xC0F1A00C));
+                            WL("V214_LV: 0x04210=%08x  0x04214=%08x  (LV dest)",
+                               SHRD(0xC0F04210), SHRD(0xC0F04214));
+                            #undef SHRD
+                            /* v216 — RESEARCH DIAGNOSTIC. No override. Captures:
+                             *
+                             * 1) PathDriveMode struct @ 0x56414 (5D3.123 verified by Bilal).
+                             *    Contains REAL Canon pipeline state (post-transition).
+                             *    Layout: SM/fps_mode/S/resolution_idx (4×u32),
+                             *            zoom_lo/zoom (2×u16), unk_14, DZ, ...
+                             *    +0x12 (u16) = zoom — KEY field for stability gate.
+                             *    Compare PathDriveMode->zoom vs lv_dispsize. They differ
+                             *    DURING transition (lv_dispsize updates first, ->zoom later). */
+                            WL("V216_PDM: PathDriveMode @ 0x56414 (5D3.123)");
+                            for (uint32_t a = 0x56414; a < 0x56414 + 0x40; a += 16)
+                            {
+                                WL("V216_PDM%03X: %08x %08x %08x %08x",
+                                   a & 0xFFF,
+                                   MEM(a + 0), MEM(a + 4),
+                                   MEM(a + 8), MEM(a + 12));
+                            }
+                            /* Decoded: zoom field is u16 at +0x12.
+                             * Memory layout: SM(0)|fps(4)|S(8)|res_idx(0xC)|zoom_lo(0x10 u16)|zoom(0x12 u16)... */
+                            uint32_t pdm_word_10 = MEM(0x56424);  /* +0x10 */
+                            uint16_t pdm_zoom    = (pdm_word_10 >> 16) & 0xFFFF;
+                            uint16_t pdm_zoom_lo = pdm_word_10 & 0xFFFF;
+                            uint32_t pdm_SM      = MEM(0x56414);
+                            uint32_t pdm_S       = MEM(0x5641C);  /* +0x08 */
+                            uint32_t pdm_res     = MEM(0x56420);  /* +0x0C */
+                            WL("V216_PDM_DEC: SM=%d S=%d res=%d zoom=%d zoom_lo=%d  (vs lv_dispsize=%d)",
+                               (int)pdm_SM, (int)pdm_S, (int)pdm_res,
+                               (int)pdm_zoom, (int)pdm_zoom_lo,
+                               (int)lv_dispsize);
+                            /* 2) Bilal's CheckPreviewRegsValuesAndForce formula match.
+                             * Compute Bilal expected values from current Preview_V/H
+                             * (read from Preview_Control directly: PCC80=H, PCC90=V).
+                             * Compare with actual MMIO (shadow). Tells us per-reg if
+                             * Bilal's formula is consistent on 5D3 (per memory: it
+                             * holds for ~25 of his regs — confirm now).
+                             *
+                             * Note: Bilal's Preview_V/H are SHIFTED relative to ours.
+                             * Per memory project_bilal_check_preview_formula.md:
+                             *   Bilal Preview_V = our V_field
+                             *   Bilal Preview_H = our H_field
+                             * Use Preview_Control[+0x18] = H, +0x24 = V (PCC80, PCC90). */
+                            uint32_t prev_h = MEM(0x01E81C88);   /* H primary */
+                            uint32_t prev_v = MEM(0x01E81C94);   /* V primary */
+                            WL("V216_PVH: Preview_H=0x%x Preview_V=0x%x  (slot @ Preview_Control+0x18/+0x24)",
+                               (unsigned)prev_h, (unsigned)prev_v);
+                            /* For each Bilal reg, compute expected & compare actual.
+                             * Format: regname expected actual delta
+                             * delta=0 → formula matches; non-zero → 5D3-specific or stretched. */
+                            #define BILALC(name, addr, formula) do { \
+                                uint32_t exp = (formula); \
+                                uint32_t act = SHRD(addr); \
+                                int dlt = (int)(act - exp); \
+                                WL("V216_BFM: %s addr=%08x exp=%08x act=%08x delta=%+d", \
+                                   name, (unsigned)(addr), (unsigned)exp, (unsigned)act, dlt); \
+                            } while(0)
+                            #define SHRD(R) MEM(shadow_base + ((R) & 0x7FFFF))
+                            BILALC("38070", 0xC0F38070, ((prev_v + 0x9) << 16) + prev_h/4 + 5);
+                            BILALC("38078", 0xC0F38078, (((prev_h/4) + 6) << 16) + 1);
+                            BILALC("3807C", 0xC0F3807C, ((prev_h/4) + 5) << 16);
+                            BILALC("38080", 0xC0F38080, ((prev_v + 0x7) << 16) + 2);
+                            BILALC("38084", 0xC0F38084, ((prev_h/4) + 7) << 16);
+                            BILALC("38094", 0xC0F38094, (prev_v + 0xa) << 16);
+                            BILALC("380A0", 0xC0F380A0, ((prev_h/4) + 7) << 16);
+                            BILALC("380A4", 0xC0F380A4, ((prev_h/4) + 7) << 16);
+                            BILALC("3A04C", 0xC0F3A04C, ((prev_v + 0x6) << 16) + prev_h/4 + 5);
+                            BILALC("3A0A0", 0xC0F3A0A0, ((prev_v + 0xa) << 16) + prev_h + 0xb);
+                            BILALC("3A0B0", 0xC0F3A0B0, ((prev_v + 0xa) << 16) + prev_h + 0x8);
+                            BILALC("3B054", 0xC0F3B054, ((prev_v + 0x6) << 16) + prev_h + 0x7);
+                            BILALC("3B070", 0xC0F3B070, ((prev_v + 0x6) << 16) + prev_h + 0x57);
+                            BILALC("3B074", 0xC0F3B074, (prev_v << 16) + prev_h + 0x57);
+                            BILALC("3B0DC", 0xC0F3B0DC, (prev_v << 16) + prev_h + 0x4f);
+                            BILALC("1A00C", 0xC0F1A00C, (prev_v << 16) + prev_h - 1);
+                            #undef BILALC
+                            /* 3) IPIPE2/3 cascade match check.
+                             * Per FUN_008d3ed4 (ICU IPIPE2 writer), formula:
+                             *   11354 = (V_max - 1) << 16 | H
+                             *   11394 = (V - 1) << 16 | (H - 1)
+                             * Where V/H come from Preview_Control[+0x18/+0x24]. */
+                            uint32_t exp_11354 = ((prev_v - 1) << 16) | prev_h;  /* V_max may differ */
+                            uint32_t exp_11394 = ((prev_v - 1) << 16) | (prev_h - 1);
+                            WL("V216_IP2_CHK: 11354 exp=%08x act=%08x  11394 exp=%08x act=%08x",
+                               (unsigned)exp_11354, (unsigned)SHRD(0xC0F11354),
+                               (unsigned)exp_11394, (unsigned)SHRD(0xC0F11394));
+                            #undef SHRD
+                            /* 4) lv_dispsize vs PathDriveMode->zoom DURING TRANSITION.
+                             * Use historic ring (V168_RING) as transition witness. */
+                            WL("V216_TRANS: lv_dispsize=%d PDM_zoom=%d match=%d  (== required for stable override)",
+                               (int)lv_dispsize, (int)pdm_zoom,
+                               (int)(lv_dispsize == pdm_zoom ? 1 : 0));
+                            /* 6) EEKO firmware deeper data probes — extra mode-table
+                             * areas + EEKO state. Look for 11450 source RAM. */
+                            WL("V214_EE_E04: EEKO @ 0x01E04000..0x01E04080");
+                            for (uint32_t a = 0x01E04000; a < 0x01E04080; a += 16)
+                            {
+                                WL("V214_EE%03X: %08x %08x %08x %08x",
+                                   a & 0xFFF,
+                                   MEM(a + 0), MEM(a + 4),
+                                   MEM(a + 8), MEM(a + 12));
+                            }
+                            /* 7) preview_state piVar1[0x40..0x57] area —
+                             * fields just BEFORE +0x15C TRUE source. EEKO reads piVar1[0x57]
+                             * but maybe also piVar1[0x40-0x55] for output dims. */
+                            WL("V214_PSP100: 0x01E81B80..0x01E81BD8 (preview_state +0x100..+0x158)");
+                            for (uint32_t a = 0x01E81B80; a < 0x01E81BD8; a += 16)
+                            {
+                                WL("V214_PSP%03X: %08x %08x %08x %08x",
+                                   a & 0xFFF,
+                                   MEM(a + 0), MEM(a + 4),
+                                   MEM(a + 8), MEM(a + 12));
+                            }
+                            /* v221 — EEKO preview path constants table.
+                             * Offline scan: 28× 0x480 + 28× 0x300 distributed across
+                             * 0x01E4DBD4..0x01E4E3D0 (1532 B). Earlier dump truncated at DD80
+                             * caught only 8 — extending range to capture all 28+28.
+                             * If runtime matches offline (cnt=28+28) → static constants
+                             * → patchable in v222 for coherent EEKO recompute. */
+                            WL("V221_PPT: EEKO preview path table 0x01E4DBD0..0x01E4E400 (2096 B)");
+                            for (uint32_t a = 0x01E4DBD0; a < 0x01E4E400; a += 16)
+                            {
+                                WL("V221_PPT%04X: %08x %08x %08x %08x",
+                                   a & 0xFFFF,
+                                   MEM(a + 0), MEM(a + 4),
+                                   MEM(a + 8), MEM(a + 12));
+                            }
+                            /* v221 — count occurrences of 0x480/0x300 in extended scan range */
+                            uint32_t cnt_480 = 0, cnt_300 = 0;
+                            for (uint32_t a = 0x01E4DBD0; a < 0x01E4E400; a += 4)
+                            {
+                                uint32_t w = MEM(a);
+                                if (w == 0x00000480) cnt_480++;
+                                else if (w == 0x00000300) cnt_300++;
+                            }
+                            WL("V221_CNT: 0x480_occurrences=%d 0x300_occurrences=%d (offline expects 28+28)",
+                               (int)cnt_480, (int)cnt_300);
                         }
                         else
                         {
@@ -1668,6 +7328,39 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                r[97], r[98], r[99]);
             WL("EDMAC28: st=%08x addr=%08x sz=%08x",
                r[100], r[101], r[102]);
+            /* V_OV_ED21X — resolve channel 0x15 (21 = preview YUV write @0x4EE00000)
+             * EDMAC manager state → runtime EDMAC_INFO struct + ya(+0x1c) RAM addr.
+             * Globals from rom5d3ff SetEDmac trace (subagent 2026-05-25):
+             *   regtbl @0x00022A54 (controller→MMIO base), perch @0x0004EDA0 stride 0x20,
+             *   mgr @0x00029B74. ch21: ctrl=0x15>>4=1, sub=0x15&0xf=5. size reg=base+0x14,
+             *   ya=size>>16=line count (native 0x2ff=767). Find the per-channel state words
+             *   (one = EDMAC_INFO ptr → ya RAM addr to patch). Read-only, sanity-gated. */
+            {
+                uint32_t regtbl = MEM(0x00022A54);
+                uint32_t perch  = 0x0004EDA0 + 0x15 * 0x20;   /* = 0x0004F040 */
+                uint32_t s0=0,s1=0,s2=0,s3=0,s4=0,s5=0,mmio=0,sz21=0;
+                if (perch >= 0x1000 && perch < 0x40000000) {
+                    s0=MEM(perch); s1=MEM(perch+4); s2=MEM(perch+8);
+                    s3=MEM(perch+0xc); s4=MEM(perch+0x10); s5=MEM(perch+0x14);
+                }
+                if (regtbl >= 0x1000 && regtbl < 0x40000000 && (regtbl & 3)==0) {
+                    uint32_t ctrl1 = MEM(regtbl + 4);
+                    if (ctrl1 >= 0xC0000000) { mmio = ctrl1 + 5*0x100; sz21 = MEM(mmio + 0x14); }
+                }
+                WL("V_OV_ED21X: regtbl=%08x perch=%08x st=%08x %08x %08x %08x %08x %08x | mmio=%08x sz=%08x ya=%d",
+                   regtbl, perch, s0, s1, s2, s3, s4, s5, mmio, sz21, (int)(sz21>>16));
+                /* If one of s0..s5 is a RAM ptr (0x000xxxxx/0x01Exxxxx, word-aligned),
+                 * deref it as a candidate EDMAC_INFO struct and show its +0x1c (ya). */
+                uint32_t cand[6] = {s0,s1,s2,s3,s4,s5};
+                for (int _i=0; _i<6; _i++) {
+                    uint32_t p = cand[_i];
+                    if (p >= 0x1000 && p < 0x40000000 && (p & 3)==0) {
+                        WL("V_OV_ED21X_D%d: ptr=%08x +14(xa)=%08x +1c(ya)=%08x +20(yb)=%08x +28(yn)=%08x",
+                           _i, p, (unsigned)MEM(p+0x14), (unsigned)MEM(p+0x1c),
+                           (unsigned)MEM(p+0x20), (unsigned)MEM(p+0x28));
+                    }
+                }
+            }
             WL("EDMAC_B: e9=%08x e10=%08x e21=%08x e28=%08x",
                r[108], r[109], r[110], r[111]);
             WL("HIV_EXT: 194=%08x 198=%08x 19C=%08x 1A0=%08x",
@@ -1788,7 +7481,9 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
 
             WL("=== END %03d ===", pt_dump_seq);
 
+            WL_FLUSH();
             #undef WL
+            #undef WL_FLUSH
             FIO_CloseFile(f);
 
             /* Save raw YUV display buffer */
@@ -1881,22 +7576,39 @@ static unsigned int cam_dump_keypress_cbr(unsigned int key)
     if (key == MODULE_KEY_RATE)
     {
         int now = (int)get_ms_clock();
-        static int prev_rate_time = 0;  /* for triple-press detection */
         if ((now - pt_rate_time) < 50) return 1; /* debounce: same press via both CBRs */
-        if (crop_preset_index == 1 && (now - pt_rate_time) < 400 &&
-            (now - prev_rate_time) < 800) {
-            /* Triple RATE (<400ms + prev <800ms) v 1x3 → toggle WBITG override */
-            wbitg2_override_active = !wbitg2_override_active;
-            NotifyBox(2000, "WBITG override: %s\nB070=%04x%04x",
-                      wbitg2_override_active ? "ON" : "OFF",
-                      wbitg2_override_hi, wbitg2_override_lo);
-            pt_tq_push('W', wbitg2_override_active);
-        } else if (crop_preset_index == 1 && (now - pt_rate_time) < 600) {
-            pt_sweep_req = 1;   /* double RATE (<600ms) in 1x3 → start sweep */
+
+        if ((now - pt_rate_time) < 600) {
+            /* Double RATE semantics:
+             *   v235_enable=1, !armed  → ARM 15s window (no dump — sampler
+             *                            fills during cycle, dump auto-fires
+             *                            at 15s timeout in vsync_cbr).
+             *   v235_enable=1, armed   → STOP + DUMP (manual end).
+             *   v235_enable=0          → IMMEDIATE DUMP (anytime, per user
+             *                            request 2026-05-17 — no arming
+             *                            sequence required).
+             * Single RATE → push 'R' dump (always). */
+            if (WEAK_READ(v235_enable)) {
+                if (!v235_armed) {
+                    for (int s = 0; s < V235_NUM_MODES; s++) v235_seen[s] = 0;
+                    v235_last_mode = -1;
+                    v235_armed     = 1;
+                    v235_arm_t0    = now;
+                    NotifyBox(4000, "v235 ARMED 15s\nCycle LV x1/x5/x10 NOW");
+                    pt_tq_push('A', 1); /* arm marker, no full dump yet */
+                } else {
+                    v235_armed = 0;
+                    NotifyBox(4000, "v235 STOP\nx1=%d x5=%d x10=%d -> dump",
+                              (int)v235_seen[0], (int)v235_seen[1], (int)v235_seen[2]);
+                    pt_tq_push('X', 0);
+                }
+            } else {
+                NotifyBox(1000, "DUMP X");
+                pt_tq_push('X', 0);
+            }
         } else {
-            pt_tq_push('R', 0); /* single RATE → manual dump */
+            pt_tq_push('R', 0); /* single RATE — manual dump */
         }
-        prev_rate_time = pt_rate_time;
         pt_rate_time = now;
         return 0;
     }
@@ -1913,10 +7625,8 @@ static unsigned int cam_dump_init(void)
      * (e92d4070 STMDB at 0xFF499870). Per feedback_patch_hook_arm_only.
      * Both 0x499870 (primary) and 0x499E14 (alternate, different struct sig)
      * captured — pokud caller chain dead-end (vtable) jen jeden firne. */
-    wbitg_install_ret  = patch_hook_function(0xFF499870, 0xe92d4070, &wbitg_hook,
-                                             "cam_dump: WBITG primary B0xx writer");
-    wbitg2_install_ret = patch_hook_function(0xFF499E14, 0xe92d4070, &wbitg2_hook,
-                                             "cam_dump: WBITG alternate B0xx writer");
+    /* DISABLED 2026-05-24 (dead experiment; free ICACHE slots for vbuf_w hook):
+     * wbitg/wbitg2 (WBITG B0xx compositor — confirmed dead end). */
     /* v183 SetEDmac dispatcher hook (Strategy A — DMA writer recon).
      * 5D3 1.2.3 ROM addr 0xFFA02DB8 is RAM-relocated (above RAM_OFFSET
      * 0xFF9F07C0). Real callable addr = 0xFFA02DB8 - 0xFF9F07C0 = 0x125F8.
@@ -1925,12 +7635,180 @@ static unsigned int cam_dump_init(void)
      * Args: R0=chan, R1=addr, R2=geom*, R3=flags. Passive only. */
     v183_install_ret   = patch_hook_function(0x000125F8, 0xe92d40fe, &setedmac_hook,
                                              "cam_dump v183: SetEDmac dispatcher");
+    /* vED SetEDmac WORKER hook (FUN_ffa02c84 @0xFFA02C84, RAM-reloc to 0x000124C4;
+     * RAM_OFFSET 0xFF9F07C0 same as v183). First instr stmdb {r4-r9,lr}=0xe92d43f0.
+     * In-flow ya (line-count) substitute for ved_chan. ret=16 (E_PATCH_CACHE_COLLISION)
+     * would mean it shares a cache set with the v183 dispatcher hook (0x125F8). */
+    ved_install_ret    = patch_hook_function(0x000124C4, 0xe92d43f0, &ved_worker_hook,
+                                             "cam_dump vED: SetEDmac worker ya-subst");
+    /* vSRC prepro V-load hook: FUN_ff492274 @0xFF492390 = ldr r1,[r0,#0x10] (V load,
+     * r0=rec). ROM-resident (0xFF492.. < RAM_OFFSET 0xFF9F07C0) → hook ROM addr directly.
+     * Runs during reconfigure when state live → patch MEM(rec+0x10)=vsrc_v coherently. */
+    /* vSRC DISABLED 2026-06-02 — free cache-lock slot for vBUF-writer (w_ir=16). */
     /* v185 EngDrvOuts batch hook (Bilal 3rd tier — 5D3 first time found).
      * 0xFF290F28 < RAM_OFFSET (0xFF9F07C0) → ROM-resident, hook directly.
      * Entry e92d407c (STMFD SP!,{R2-R6,LR}). ARM mode.
      * Args: R0=base reg, R1=val_array*, R2=num. Passive logger first. */
-    v185_install_ret   = patch_hook_function(0xFF290F28, 0xe92d407c, &engdrvouts_hook,
-                                             "cam_dump v185: EngDrvOuts batch logger");
+    /* v185 DISABLED 2026-06-02 — free cache-lock slot for vBUF-writer. */
+    /* v236 — FUN_00508dfc input hook (42xxx geometry override).
+     * Entry e92d41f0 (STMFD SP!,{R4-R8,LR}). ARM. Gated by v236_mode.
+     * Per [[project-42xxx-lv-path-caller-chain-2026-05-12]]. */
+    /* v236 DISABLED 2026-05-24 (dead experiment; free cache slot). */
+    /* v237 — FUN_0068df68 input hook (38xxx geometry override).
+     * Entry e92d4010 (STMFD SP!,{R4,LR}). ARM. Gated by v237_mode.
+     * Per [[project-38xxx-lv-field-mapping-2026-05-12]]. */
+    /* v237 DISABLED 2026-05-24 (dead experiment; free cache slot). */
+    /* v238 — FUN_00344BD0 entry hook (Bilal-style early geometry substitute).
+     * Entry e92d5fff (STMDB SP!,{R0-R12,LR}). ARM. Gated by v238_mode.
+     * Per [[project-fun-00344bd0-call-order-38xxx-before-42xxx-2026-05-14]]. */
+    /* v238 DISABLED 2026-05-24 (dead experiment; free cache slot). */
+    /* v239 — FUN_0050a688 entry hook (Bilal-style source struct H stretch).
+     * Entry e92d4ff8 (STMFD SP!,{R3-R11,LR}). ARM. Gated by v239_mode.
+     * Modifies auStack_240[9,10,0x13] → coherent stretch downstream incl chroma.
+     * Per [[project-fun-0068df68-full-writer-set-2026-05-16]]. */
+    /* v239 DISABLED 2026-05-24 (dead experiment; free cache slot). */
+    /* v243 — FUN_0016F844 entry hook (LVGMT gmtUpdateAvailableArea sampler).
+     * Entry e92d4010 (STMFD SP!,{R4,LR}). ARM. Always-on passive capture.
+     * Per [[project-lvgmt-vrampath-2026-05-17]]. */
+    /* v243 DISABLED 2026-05-24 (dead experiment; free cache slot). */
+    /* v246 PM5-V3: REVERT to CMP-hook @ 0xFF491988 (PM5-V2 entry conflict with
+     * existing v150/v151 hook on same address → install=16 ERROR).
+     * Empirical from PM5-V1: pt0001_008_C V_OV_243_X1_LIVE 08030=0x924 ⇒
+     * regs[5] override DOES propagate to MMIO. Canon retrigger overwrites
+     * each frame — idle reassert needed for stable LCD (NEXT SESSION work).
+     * Original instr word: 0xE3550901 (CMP r5, #0x4000). */
+    /* v246 DISABLED 2026-05-24 (dead experiment; free cache slot). */
+    /* vSSDEV — atomic EEKO payload V substitute @ 0xFF3432F8.
+     * Orig instr word 0xE58D0050 (str r0,[sp,#0x50]) — Ghidra-verified. */
+    /* vSSDEV DISABLED 2026-05-24 (dead — wrong store; free cache slot). */
+    /* vBUF — YUV buffer redirect @ 0xFF166170 (str r2,[r0,#0], ARM word 0xE5802000). */
+    vbuf_install_ret   = patch_hook_function(0xFF166170, 0xE5802000, &vbuf_hook,
+                                             "cam_dump vBUF: YUV read redirect");
+    /* vBUF-W — YUV WRITE allocator redirect @ 0xFF165F24 (str r3,[r0,#0], 0xE5803000). */
+    vbuf_w_install_ret = patch_hook_function(0xFF165F24, 0xE5803000, &vbuf_write_hook,
+                                             "cam_dump vBUF-W: YUV write redirect");
+    /* vFINAL — C0F08030 ingest V via FUN_00491720 CMP @0xFF491988 (orig 0xE3550901),
+     * override regs[5]=V (like old v246 but value from vfinal_vin). */
+    /* vFINAL DISABLED 2026-06-02 — free cache-lock slot for vBUF-writer. */
+    /* vSSDEV — SSLT field builder FUN_0050a688 entry @0xFF50A688, prologue
+     * 0xe92d4ff8 (STMFD SP!,{R3-R11,LR}). r0 = param_2[6] = V<<16. LOG: capture
+     * native SSLT V (the 4562->1274 crop output). PATCH(mode>=2): scale by vpct.
+     * This is the SSLT V-crop-widen lever for desqueeze (Step 2b). */
+    /* vSSDEV RE-ENABLED 2026-06-02 (BUILD 13) — develop crop V PRODUCER, coordinated
+     * with B4 (b4_arm/b4_target). 4th ROM cache-fake hook (vbuf-r/w + B4 + this); fits
+     * after the 7-hook free-up. SSLT field builder FUN_0050a688 @0xFF50A688. */
+    vssdev_install_ret = patch_hook_function(0xFF50A688, 0xe92d4ff8, &vssdev_hook,
+                                             "cam_dump vSSDEV: develop crop V producer");
+    /* v247 — _EngDrvOut chokepoint MARV+EEKO write tracer (passive).
+     * Ghidra-verified: 0xFF290C80 first instr = `str r1,[r0,#0]` word
+     * 0xe5801000. Single-instr hook (same mechanism as v246 CMP hook —
+     * empirically proven to fire reliably in PM5-V1). Per
+     * [[project-marv-writers-2026-05-17]] Phase 3 frequency+order. */
+    /* v247 DISABLED 2026-06-02 — free cache-lock slot for vBUF-writer. */
+    /* BUILD 3 (2026-06-02) — develop MAIN-V recon hook (RAM-resident low addr,
+     * like v183/vED). 0x00183FE0 = str r1,[r4,#0x04] (word 0xE5841004), OUT+0x04
+     * = develop main V = job+0x44. Recon-only (build3_arm=0 default); PATCH path
+     * present but no menu entry this build. patch_hook_function validates orig. */
+    /* B3 DISABLED 2026-06-02 — develop-OUT confirmed dead; free cache slot. */
+    /* BUILD 3c — marshaller GEOMETRY recon entry hook (ROM-resident 0xFF34310C).
+     * B3 found OUT+0x04 = buffer ptr; geometry is at OUT+0x40.. (mode table) +
+     * window sub-struct, finalized before this marshaller call. PURE RECON. */
+    /* B3c install DISABLED 2026-06-02 (marshaller geom dead; free cache slot). */
+    /* BUILD 4 (2026-06-02) — coherent g_config V-source recon/patch @0xFF510FB8
+     * (the 0x1F0 "__PathDrvWrap_EekoSsrawToYuvLvPa" msg builder = g_config source).
+     * LOG-first; PATCH path present, b4_arm=0 default (armed via crop_rec menu next). */
+    /* B3M RE-ENABLED 2026-06-02 (BUILD 22) — workflow wbpkgb5uy: the PRODUCER (EEKO
+     * SSRAW->YUV conversion delivery count) lives in the develop-OUT geometry @0x46690,
+     * written by ARM code, seeded at this marshaller FUN_0034310c. Synthesis had axis
+     * confusion (claimed OUT+0x1c=V, but +0x15c=H empirically) -> LOG-recon to pin the
+     * exact develop-OUT word == 1274 (0x4fa = V) BEFORE patching. Captures OUT+0x00..0x1c
+     * (incl param_2[7]=+0x1c) + OUT+0x40..0x6c + window sub-struct, LIVE at dispatch
+     * (OUT+0x40+ are written by FUN_00184068 just before this call, so non-zero here). */
+    /* BUILD 39 — B3M (marshaller recon) DISABLED to free its ROM cache-lock slot for
+     * B6 (b6_ir=16 = E_PATCH_CACHE_COLLISION). B3M recon data already captured. */
+    /* BUILD 48 (2026-06-06) — RE-ENABLE B3M (marshaller FUN_0034310c, ARM, set 0x08),
+     * SWAP for B6 (sensor read-height = known 3514, recon done). B3M captures the
+     * develop-OUT param_2[0]/[1]/[7] (=OUT+0/4/0x1c) + conversion-handle [0x85] branch
+     * + [0x6c/0x70/0x15c/0x164] = the LIVE per-frame geometry source per Ghidra RCA
+     * [[project_ghidra_rca_injection_point_2026_06_06]]. b6↔b3m cache-collide (BUILD 39),
+     * so only one. This recon: b3m ON, b6 OFF, b4_arm should be OFF (native capture). */
+    /* BUILD 51 — B3M DISABLED (develop-OUT cropped geom already captured) to free its
+     * ROM cache-lock slot for v238 PASSIVE SSLT read-geometry recon (FUN_00344BD0).
+     * [[project_recon1_sslt_lever_synthesis_2026_06_09]] */
+    (void)B3M_HOOK_ADDR; (void)B3M_HOOK_ORIG; (void)&b3m_hook; b3m_install_ret = -3;
+    /* BUILD 56 — v238 (SSLT FUN_00344BD0) DISABLED (read-geom recon done) to free its slot for
+     * b6 re-enable (FUN_00491720 develop-IN param_1 descriptor recon = the coherent lever). */
+    (void)&v238_hook; v238_install_ret = -3;
+    b4_install_ret     = patch_hook_function(B4_HOOK_ADDR, B4_HOOK_ORIG, &b4_hook,
+                                             "cam_dump B4: g_config V-source patch");
+    /* B5 (FUN_00693DF4) DISABLED — wrong producer branch (hits=0, our mode = FUN_00512c14). */
+    (void)B5_HOOK_ADDR; (void)B5_HOOK_ORIG; (void)b5_hook;
+    /* BUILD 56 — B6 RE-ENABLED (FUN_00491720 @0xFF491744, set 0x3A FREE) = PASSIVE develop-IN
+     * param_1 descriptor recon (the ONE descriptor develop init re-derives geometry from + validates;
+     * CH19 off1b refuted). b4_arm=OFF = pure dump. [[project_ch19_off1b_test_result_2026_06_09]] */
+    b6_install_ret     = patch_hook_function(B6_HOOK_ADDR, B6_HOOK_ORIG, &b6_hook,
+                                             "cam_dump b6: develop-IN param_1 descriptor recon");
+    b7_install_ret     = patch_hook_function(B7_HOOK_ADDR, B7_HOOK_ORIG, &b7_hook,
+                                             "cam_dump B7: 0x6c EEKO conversion descriptor dump");
+    /* VERIFY id=73 — B8 (FUN_00511358 0x2ec EEKO-payload +0x180 recon). Cache set 0x1A = free. PASSIVE. */
+    b8_install_ret     = patch_hook_function(B8_HOOK_ADDR, B8_HOOK_ORIG, &b8_hook,
+                                             "cam_dump B8: 0x2ec EEKO payload +0x180 recon");
+    /* BUILD 61 — engio chokepoint hook (FUN_00290c80) for C0F13068 develop-count (coherent w/ CH19).
+     * Set 0x24 (no collision). Tight early-return gate (reg!=0xC0F13068). dev_dec_arm default=1 log-only. */
+    engio_install_ret  = patch_hook_function(ENGIO_HOOK_ADDR, ENGIO_HOOK_ORIG, &engio_hook,
+                                             "cam_dump B61: engio C0F13068 develop-count coherent patch");
+    /* BUILD 66 — LESRSZ V-ratio builder hook (the downscaler lever). Cache set 0x0F = free. */
+    lesrsz_install_ret = patch_hook_function(LESRSZ_HOOK_ADDR, LESRSZ_HOOK_ORIG, &lesrsz_hook,
+                                             "cam_dump B66: LESRSZ V-ratio num/denom substitute");
+    /* v248 (2026-05-17 PM8b): YUV LV scaler arg tracer. PASSIVE entry hook
+     * on FUN_0068B8A0 to capture native p5/p6 ratio per mode + verify fn
+     * fires on zoom transitions. Per [[project-yuv-lv-scaler-reversed-2026-05-17]].
+     * Entry prologue: stmdb sp!,{r4,r5,lr} = 0xE92D4030. */
+    /* v248 DISABLED 2026-05-24 (dead experiment; free cache slot). */
+    /* v250 build 3 (2026-05-21) — full v228 boot-time install.
+     * Build 2 root cause: v228_active=1 alone NEDOSTAČUJÍCÍ — install fn
+     * (firmware asm patch) musí být explicitně zavolán. Předchozí gate
+     * v crop_rec.c:4116 byl (v225_arm_pending AND v228_enable=0 default).
+     *
+     * Fix scope (per [[project-v250-empirical-3way-2026-05-21]]):
+     *  1) crop_rec.c:304 — v228_enable default 0→1 (gate 2)
+     *  2) crop_rec.c:637 — static void v228_install → void (expose)
+     *  3) Zde — weak-extern invoke z cam_dump_init (gate 1 bypass)
+     *
+     * Boot-time install ⇒ B.W patch live od chvíle kdy crop_rec loaded.
+     * Hook asm pass-through když v228_active=0 (benign do user arm).
+     * Setting v228_active=1 zde dělá install OKAMŽITĚ aktivní pro
+     * EEKO capture coverage — žádné čekání na 2× RATE. */
+    if (&v228_install) {
+        v228_install();
+    }
+    if (&v228_active) {
+        v228_active = 1;
+    }
+    /* v255 — boot-time install of IPC cmd-dispatch logger (fn_1B938).
+     * Same rationale as v228: B.W patch live from crop_rec load, passive
+     * pass-through until armed. Captures cmd-code stream for X1/X5/X10. */
+    if (&v255_install) {
+        v255_install();
+    }
+    if (&v255_active) {
+        v255_active = 1;
+    }
+    /* v256 — boot-install YUV-coef override hook. Passthrough until v256_mode set. */
+    if (&v256_install) {
+        v256_install();
+    }
+    /* v260 — boot-install fn_153e6 entry hook (sync-coherent V raise architecture).
+     * Trampoline plants B.W as no-op passthrough until v260_mode=1.
+     * Per-target sanity check inside v260_install aborts if MEM mismatch. */
+    if (&v260_install) {
+        v260_install();
+    }
+    /* v251 — EEKO g_config @ 0x01E81A80 passive sampler (Fáze A — dump only).
+     * Per [[project-eeko-yuv-pipeline-writers-2026-05-21]]. Auto-armed, no menu,
+     * read-only. Captures per-dispsize (X1/X5/X10) native count + group A/B
+     * per channel → enables empirical override derivation for v251 PATCH. */
+    task_create("v251_gcfg_sample", 0x1e, 0x800, v251_idle_task, 0);
     task_create("cam_dump", 0x1e, 0x800, cam_dump_task, (void*)0);
     return 0;
 }
@@ -1953,3 +7831,7 @@ MODULE_CBRS_START()
     MODULE_CBR(CBR_KEYPRESS,     cam_dump_keypress_cbr, 0)
     MODULE_CBR(CBR_SHOOT_TASK,   cam_dump_polling_cbr,  0)
 MODULE_CBRS_END()
+
+MODULE_PROPHANDLERS_START()
+    MODULE_PROPHANDLER(PROP_MOVIE_PARAM_5D3)   /* OMNIBUS-A: movie-param 0x80000039 recon */
+MODULE_PROPHANDLERS_END()
