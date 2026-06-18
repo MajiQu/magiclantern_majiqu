@@ -2778,10 +2778,16 @@ static volatile uint32_t b8_p1   = 0;
 static volatile uint32_t b8_nrom = 0, b8_nram = 0;   /* call counts by class */
 static volatile uint32_t b8_ptr [3][2]    = {{0}};   /* [dispsize-slot][0=ROM,1=RAM] block base */
 static volatile uint32_t b8_w180[3][2][8] = {{{0}}}; /* +0x180..+0x19c per slot/class */
-static volatile uint16_t b8_soff[12] = {0};          /* X1 RAM-block dim scan: offsets */
-static volatile uint32_t b8_sval[12] = {0};          /* X1 RAM-block dim scan: values  */
+static volatile uint16_t b8_soff[32] = {0};          /* id=75: full-struct dim scan offsets */
+static volatile uint32_t b8_sval[32] = {0};          /* id=75: full-struct dim scan values  */
 static volatile int      b8_sn = 0;
 static volatile uint8_t  b8_ds[3] = {0,0,0};
+/* id=76: id=75 refuted the CLAUDE.md V-set offsets (0x44/0x114/0x144/0x164/0x188 = const
+ * across X1/X5/X10, non-dim). The REAL dim cluster (full-struct scan) sits at 0x68..0x78
+ * (800/720, 960/880, 1168/1056, 1200/1200) + 0x98. Retarget per-slot capture there to
+ * compare across zoom -> if these differ per mode, this is the live per-mode geometry. */
+static const uint16_t    b8_vset_off[6] = {0x68, 0x6c, 0x70, 0x74, 0x78, 0x98};
+static volatile uint32_t b8_vset[3][6] = {{0}};      /* [slot][k] first-seen word at b8_vset_off[k] */
 
 static void b8_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
@@ -2789,8 +2795,13 @@ static void b8_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
     uint32_t p1 = regs[0];
     b8_p1 = p1;
     if (!p1 || (p1 & 3)) return;
-    /* sanity: shared RAM (<0x10000000) or ROM (>=0xFF000000) only */
-    if (!(p1 < 0x10000000u || p1 >= 0xFF000000u)) return;
+    /* id=74 FIX: id=73 captured real payload ptr p1=0x4069xxxx (CACHED ALIAS, bit30
+     * set = physical 0x0069xxxx + 0x40000000) but the old guard rejected the whole
+     * 0x40000000 range -> nrom=nram=0, B8SCAN n=0 on every dump. Accept the cached
+     * alias too. Reading +0x180 dims via the cached alias is fine for passive recon. */
+    if (!(p1 < 0x10000000u ||
+          (p1 >= 0x40000000u && p1 < 0x50000000u) ||
+          p1 >= 0xFF000000u)) return;
     int cls = (p1 & 0x40000000u) ? 0 : 1;   /* bit30 SET = ROM/cached (flush skipped); CLEAR = RAM/flushed */
     if (cls) b8_nram++; else b8_nrom++;
     int ds   = lv_dispsize;
@@ -2800,10 +2811,11 @@ static void b8_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
     if (b8_ptr[slot][cls] == 0) {                 /* first of each class per dispsize */
         b8_ptr[slot][cls] = p1;
         for (int i = 0; i < 8; i++) b8_w180[slot][cls][i] = p[(0x180/4) + i];
+        for (int k = 0; k < 6; k++) b8_vset[slot][k] = p[b8_vset_off[k] >> 2];  /* id=75 */
     }
-    if (ds == 1 && cls == 1) {                     /* scan the live X1 RAM block 0x180..0x2ec */
+    if (ds == 1) {                     /* id=75: scan WHOLE struct 0x00..0x2ec for dim-like halves */
         int n = 0;
-        for (int off = 0x180; off < 0x2ec && n < 12; off += 4) {
+        for (int off = 0x00; off < 0x2ec && n < 32; off += 4) {
             uint32_t v  = p[off >> 2];
             uint32_t lo = v & 0xFFFF, hi = (v >> 16) & 0xFFFF;
             if ((lo >= 780 && lo <= 2400) || (hi >= 780 && hi <= 2400)) {
@@ -6002,10 +6014,17 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                                    (unsigned)b8_w180[s][1][2], (unsigned)b8_w180[s][1][3],
                                    (unsigned)b8_w180[s][1][4], (unsigned)b8_w180[s][1][5],
                                    (unsigned)b8_w180[s][1][6], (unsigned)b8_w180[s][1][7]);
+                                /* id=75: per-mode V-set from LOW half [0..0x188]. Compare X1/X5/X10
+                                 * -> if these differ per zoom, this is the live per-mode geometry. */
+                                WL("V_OV_B8VSET%d: ds=%d | 68=%08x 6c=%08x 70=%08x 74=%08x 78=%08x 98=%08x",
+                                   s, (int)b8_ds[s],
+                                   (unsigned)b8_vset[s][0], (unsigned)b8_vset[s][1],
+                                   (unsigned)b8_vset[s][2], (unsigned)b8_vset[s][3],
+                                   (unsigned)b8_vset[s][4], (unsigned)b8_vset[s][5]);
                             }
                             {
-                                char sb8[200]; int sp8 = 0; sb8[0] = 0;
-                                for (int i = 0; i < (int)b8_sn && i < 12; i++) {
+                                char sb8[420]; int sp8 = 0; sb8[0] = 0;
+                                for (int i = 0; i < (int)b8_sn && i < 32; i++) {
                                     sp8 += snprintf(sb8 + sp8, sizeof(sb8) - sp8, "%x=%08x ",
                                                     (unsigned)b8_soff[i], (unsigned)b8_sval[i]);
                                     if (sp8 > (int)sizeof(sb8) - 20) break;
@@ -6102,7 +6121,7 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                                        _i, (unsigned)ov_set[_i], (int)ov_seen[_i],
                                        (unsigned)ov_nat[_i], (int)ov_nat_hi[_i], off);
                                 }
-                                WL("V_OV_BUILD: id=73 b4w=%d b4arm=%d cpIdx=%d tgt=%d | C0F11394=%08x | LIVE164=%08x | b7_hits=%d",
+                                WL("V_OV_BUILD: id=76 b4w=%d b4arm=%d cpIdx=%d tgt=%d | C0F11394=%08x | LIVE164=%08x | b7_hits=%d",
                                    (int)b4_writes,
                                    (int)WEAK_READ(b4_arm), (int)WEAK_READ(crop_preset_index), (int)WEAK_READ(b4_target),
                                    (unsigned)MEM(0xC0F11394), (unsigned)MEM(0x01E81BE4),
