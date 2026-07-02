@@ -166,11 +166,1264 @@ static CONFIG_INT("crop.bilal_uniform", bilal_uniform, 0);
 static CONFIG_INT("crop.bilal_pstate_src", bilal_pstate_src, 0);
 volatile uint32_t v213_h_target = 0;
 volatile unsigned int v213_writes = 0;
+/* v214 — Lock AF box to center. Bilal note (crop_rec.c:3128, 3653):
+ * focus box position changes trigger Canon to reconfigure preview pipeline
+ * (compositor pos, IPIPE crop), can blacken preview or destabilize cascade.
+ * When ON, polling task calls center_lv_afframe() to keep box centered.
+ * Lower freeze risk during desqueeze tests. */
+static CONFIG_INT("crop.bilal_lock_afframe", bilal_lock_afframe, 0);
+volatile unsigned int v214_afframe_centers = 0;
+/* v215 — OUTPUT stretch (the cleanest path forward).
+ * v213 baseline showed cascade through preview_state inertness without mode change.
+ * v214 baseline showed 11450/11588/1A00C ARE per-mode (sources exist in EEKO/ICU).
+ * Strategy: leave 11354/11394 native (INPUT — DMA reads source buffer correctly),
+ * polling-override OUTPUT regs at scaler exit:
+ *   0xC0F11450 H field   (1619 native → stretch for 1.5× desqueeze)
+ *   0xC0F11588 (post-RSZ output dimensions)
+ *   0xC0F1A00C (chroma sample output)
+ * HW interpretation: scaler upscales H by ratio H_out/H_in (UPSAMPLE supported).
+ * Slider 100=native; 150=1.5× desqueeze. */
+static CONFIG_INT("crop.bilal_out_stretch", bilal_out_stretch, 0);
+volatile uint32_t v215_h_target = 0;
+volatile unsigned int v215_writes = 0;
+volatile unsigned int v215_skips = 0;
+/* v217 — Bilal CheckPreviewRegsValuesAndForce port s 5D3-kalibrovanýma values.
+ * Empirické native values měřeny v216 2026-05-10 (clean orig baseline x5).
+ * Stretch formula: H field škálovaná by slider %, V kept native.
+ * Gate: lv_dispsize==5 AND PathDriveMode->zoom==5 (post-transition only).
+ * Avoids IPIPE2/3 ENTIRELY (HW DMA freeze path).
+ *
+ * Per-reg native x5 ground truth (Preview_H=0x480, Preview_V=0x300):
+ * Each entry: native_value | mask_for_H_part (16-bit lower for stretch)
+ *
+ * For stretch by pct:
+ *   new_value = (native & 0xFFFF0000) | scale_H(native & 0xFFFF, pct)
+ * Where scale_H respects sub-format (some regs use H/4, some H direct). */
+static CONFIG_INT("crop.bilal_v217", bilal_v217, 0);
+volatile uint32_t v217_h_target = 0;
+volatile unsigned int v217_writes = 0;
+volatile unsigned int v217_skips = 0;
+volatile unsigned int v217_gate_blocks = 0;
+/* v218 — Safe subset: drop 3A0xx + 1A00C (v199 g3A/g1A = freeze).
+ * Keep 38xxx (g38=SAFE per v199) + 3B0xx (g3B=OK per v199) = 13 regs.
+ * Same PDM gate + 5D3 calibrated values + slider H stretch as v217. */
+static CONFIG_INT("crop.bilal_v218", bilal_v218, 0);
+volatile uint32_t v218_h_target = 0;
+volatile unsigned int v218_writes = 0;
+volatile unsigned int v218_skips = 0;
+volatile unsigned int v218_gate_blocks = 0;
+/* v219 — v218 + Bilal full INPUT-side path (extended 38xxx + 42xxx).
+ * Per Bilal CheckPreviewRegsValuesAndForce: completes 38xxx subsystem
+ * with 38934/38960/389A4/389B4/389D4/389E4/389EC (downstream). Adds 42xxx
+ * group (42014/4204C/42194 — v199 g42=SAFE+green = cancels with g38 pink?).
+ * Skips 3A0xx + 1A00C + 11Bxx (freeze triggers). Skips 04210 (v211 regress).
+ * 22 regs total. Uses Preview_V/H from Preview_Control read live. */
+static CONFIG_INT("crop.bilal_v219", bilal_v219, 0);
+volatile uint32_t v219_h_target = 0;
+volatile unsigned int v219_writes = 0;
+volatile unsigned int v219_skips = 0;
+volatile unsigned int v219_gate_blocks = 0;
+/* v220 — REMOVED. Tried to add IPIPE2/3 output (11354/11394/11450) but hit
+ * Bilal April 2024 HW wall: non-native 11354 H = HW DMA size mismatch =
+ * Canon safety mode = freeze. Same pattern as v203/v211. Memory entry
+ * SESSION_SAVE_2026_05_09_EEKO_COMPLETE explains: TRUE H/V source drives
+ * DMA SIZE → non-native value = HW error. Cannot override via ICU/EngDrvOut.
+ * Path forward = EEKO_EngDrvOut hook OR BMP overlay OR HDMI scaling.
+ * v220 telemetry vars kept for backward compat (always 0). */
+volatile uint32_t v220_h_target = 0;
+volatile unsigned int v220_writes = 0;
+volatile unsigned int v220_skips = 0;
+volatile unsigned int v220_gate_blocks = 0;
+
+/* v233 — stripped: v218 12-reg path + direct user H/V controls (Bilal EOSM style).
+ * Drops 38934-389EC writes (Canon záměrně 0 v x5 = "disabled compositor stage")
+ * and 42xxx writes (Canon píše geometry-coherent, raw Bilal formula rozbije).
+ * Per Ghidra disasm FUN_0068FA0C + FUN_00508DFC 2026-05-11.
+ *
+ * Uses preview_h_x5 + preview_v_x5 directly as Preview_H / Preview_V inputs
+ * (no % math). Default 0x480 / 0x300 = native x5 = no-op.
+ *
+ * Must be paired with cam_dump v230 mode=ACTIVE (EEKO RAM patch) for full
+ * geometry coherence — v233 handles downstream ICU side, v230 handles
+ * upstream EEKO/IPIPE side. */
+static CONFIG_INT("crop.bilal_v233", bilal_v233, 0);
+/* Non-static — sharable with cam_dump v230 via WEAK_READ */
+CONFIG_INT("crop.preview_h_x5", preview_h_x5, 1152);  /* 0x480 native */
+CONFIG_INT("crop.preview_v_x5", preview_v_x5, 768);   /* 0x300 native */
+volatile uint32_t v233_h_target = 0;
+volatile unsigned int v233_writes = 0;
+volatile unsigned int v233_skips = 0;
+volatile unsigned int v233_gate_blocks = 0;
+/* v222 — EEKO preview path table SOURCE PATCH.
+ * Bilal-style: namisto override downstream MMIO (HW wall freeze) modifikujeme
+ * source constants v EEKO data section. EEKO recompute 11354/11394/11450 etc.
+ * coherently → no HW DMA mismatch.
+ * Confirmed v221: 28× 0x480 + 28× 0x300 v 0x01E4DBD0..0x01E4E400 jsou STATIC
+ * (zoom1/5/10 invariant) a writable (v172 confirmed).
+ * Sensor wall: ROM H=0x4AC, safe stretch ceiling ~104%. Beyond freeze. */
+static CONFIG_INT("crop.bilal_v222", bilal_v222, 0);
+volatile uint32_t v222_h_target = 0;
+volatile unsigned int v222_writes = 0;
+volatile unsigned int v222_skips = 0;
+volatile unsigned int v222_restores = 0;
+static int v222_active_prev = 0;
+
+static const uint32_t v222_h_sites[28] = {
+    0x01E4DBD4, 0x01E4DBD8, 0x01E4DBFC, 0x01E4DC84,
+    0x01E4DCBC, 0x01E4DCC0, 0x01E4DCE4, 0x01E4DD6C,
+    0x01E4DDA4, 0x01E4DDA8, 0x01E4DDCC, 0x01E4DE54,
+    0x01E4DE8C, 0x01E4DE90, 0x01E4DEB4, 0x01E4DF3C,
+    0x01E4E05C, 0x01E4E060, 0x01E4E10C, 0x01E4E144,
+    0x01E4E148, 0x01E4E1F4, 0x01E4E22C, 0x01E4E230,
+    0x01E4E2DC, 0x01E4E314, 0x01E4E318, 0x01E4E3C4,
+};
+/* v223 — preview_state TRUE source patch.
+ * Per memory project_eeko_lv_pipeline_reverse: EEKO recomputes Preview_Control
+ * from preview_state[+0x15C/+0x164] @ 0x01E81BDC/E4 on mode change.
+ * v222 confirmed 0x01E4DBD0+ table is dead (init-time only). preview_state
+ * is the live runtime source — patch here propagates through EEKO recompute. */
+static CONFIG_INT("crop.bilal_v223", bilal_v223, 0);
+volatile uint32_t v223_h_target = 0;
+volatile uint32_t v223_v_target = 0;
+volatile unsigned int v223_h_writes = 0;
+volatile unsigned int v223_v_writes = 0;
+volatile unsigned int v223_skips = 0;
+volatile unsigned int v223_restores = 0;
+static int v223_active_prev = 0;
+#define V223_H_SITE 0x01E81BDC
+#define V223_V_SITE 0x01E81BE4
+#define V223_H_NATIVE 0x00000480
+#define V223_V_NATIVE 0x00000300
+
+/* v224 — research snapshot. Capture LV pipeline state per zoom mode (1/5/10),
+ * cam_dump emits delta-filtered diff (only regs that change between modes).
+ * Broad sweeps; delta filter handles noise. User cycles modes; each mode
+ * captured once after V224_STABLE_REQ frames in same dispsize.
+ * NO writes — pure read snapshot. Safe to run in all modes/preview modes. */
+static CONFIG_INT("crop.bilal_v224", bilal_v224, 0);
+static CONFIG_INT("crop.v228_enable", v228_enable, 1);  /* v228 EEKO chokepoint — default ON for v250 sweep coverage */
+
+/* v230 H override (2026-05-11): RAM patch MEM(0x01E81C88) = H_raw → C0F11394.
+ * 0=off, 1=write-probe (single-shot write-restore), 2=active override.
+ * Non-static for cross-module access from cam_dump polling task. */
+volatile int v230_mode  = 0;
+volatile int v230_h_pct = 100;
+/* v234 — fan-out 1A00C H source patch (MEM(0x01E81BDC)). Active only when
+ * v230 ACTIVE writes the 11394 H source. 0=passive sampler only. */
+volatile int v234_mode  = 0;
+/* v235 — multi-mode LV geometry+MMIO sampler enable (cam_dump side, PASSIVE).
+ * 0=disabled (sampler no-op, dump lines empty),
+ * 1=enabled (capture per-mode: 23-word geo @ 0x00056910, 12× 42xxx, 16× 38xxx).
+ * Reference: project_42xxx_lv_path_caller_chain_2026_05_12,
+ *            project_38xxx_lv_field_mapping_2026_05_12. */
+volatile int v235_enable = 0;
+/* v236 — FUN_00508dfc input hook for C0F42xxx geometry override.
+ * 0=OFF (hook installed but no work),
+ * 1=LOG only (read native ptr[8]/[9], no write — verify hook fires),
+ * 2=PATCH (write padded_H_stretched = native * bilal_h_stretch / 100).
+ * Coherent override 12× C0F42xxx via Canon's own writer. Pair with v230
+ * mode=2 for 11394 EEKO RAM patch (same bilal_h_stretch slider). */
+volatile int v236_mode = 0;
+/* v237 — FUN_0068df68 input hook for C0F38xxx geometry override.
+ * Coherent 16× 38xxx — pair s v236 pro full 28-reg override (Stage 4). */
+volatile int v237_mode = 0;
+/* v238 — Bilal-style EARLY hook FUN_00344BD0 entry. Substitute R2 = geometry
+ * source ptr → coherent override BEFORE buffer alloc. Use ALONE (disable
+ * v236+v237 when testing v238). */
+volatile int v238_mode = 0;
+volatile int v239_mode = 0;
+/* v240 — CONSOLIDATED Bilal-style hybrid (2026-05-17).
+ * Single mode flag driving BOTH:
+ *   (a) v239 source hook FUN_0050a688 entry → stretch p[10] = preview H field
+ *       → coherent downstream luma + chroma slots in auStack_100.
+ *   (b) v237 noise-suppression on FUN_0068df68 entry → force-zero
+ *       auStack_100[0x3B][0x3C] (these activate C0F380A0=0x149 under
+ *       stretched p[10], native=0 → empirical noise source Stage 6B).
+ * Replaces 8-toggle matrix (v236+v237+v238+v239+v230+v234+v218+v233).
+ * Slider = bilal_h_stretch. PDM zoom==5 gate.
+ *   0=OFF, 1=LOG, 2=PATCH. */
+volatile int v240_mode = 0;
+/* v241 — Bilal CheckPreviewRegsValuesAndForce port pro 5D3 1x3 X1.
+ * Idle task 10Hz píše 11 active regs s Preview_V=2340 (true 1x3 capture V)
+ * místo native Canon Preview_V=1278. Display compositor pak ukáže celý
+ * 1920×2340 frame místo top 65% (bottom 35% momentálně chybí — viz
+ * [[project-1x3-visible-diagnosis-2026-05-17]] cmp image).
+ * Gate: lv && crop_preset==CROP_PRESET_1x3 && lv_dispsize==1 (X1 zoom).
+ *   0=OFF, 1=LOG (count would-write), 2=PATCH (actual EngDrvOutLV) */
+volatile int v241_mode = 0;
+volatile int v241_writes = 0;
+volatile int v241_skips  = 0;
+volatile int v241_last_h = 0;
+volatile int v241_last_v = 0;
+
+/* === vBILAL — Bilal preview-HEIGHT-recover port (2026-05-24) ===
+ * Bilal's ACTUAL anamorphic preview-height lever (magiclantern_bilal crop_rec.c
+ * ~line 2037): "increase EDMAC_9_Vertical and C0F08184 *more than actual RAW_V*
+ * to recover preview height". NOT EEKO scheduler SIZE (freeze), NOT YUV coef
+ * (tear) — a different, never-tried register pair:
+ *   0xC0F08184 = RAW_V-1 (EDMAC#9 vertical-related); increase to recover height
+ *   0xC0F04910 = EDMAC#9 Size B; set to (RAW_V-1)+Preview_V_Recover
+ * mode 0=OFF, 1=LOG (read+log live values only — verify regs exist on 5D3),
+ * 2=PATCH (write live+recover). Gate 1x3 X1. Non-static for cam_dump V_OV log. */
+volatile int vbilal_mode = 0;
+volatile int vbilal_recover = 200;   /* Preview_V_Recover (trial/error, tunable) */
+volatile uint32_t vbilal_live_8184 = 0;   /* = captured native base (not runaway read) */
+volatile uint32_t vbilal_live_4910 = 0;   /* LOG-only diag; address-like on 5D3 (NOT written) */
+volatile int vbilal_writes = 0;
+/* base-tracking (defeat C0F08184 read-back runaway, same as v258): capture
+ * Canon's native value, always write base+recover, never compound our own write. */
+volatile uint32_t vbilal_base_8184  = 0;
+volatile uint32_t vbilal_wrote_8184 = 0;
+
+/* === vEEKO_SRC — patch EEKO payload SOURCE g_config @0x01E81A80 (2026-05-24) ===
+ * REAL camera dump (V_OV_251_*_GC) proved X1<->X5 differentiator = the DIMENSION
+ * fields, NOT YUV coef (+0x38/+0x3C identical all modes -> v256 tore because it
+ * forced wrong dedup-noise values). Dimension source:
+ *   g_config+0x40 = H<<16 (X1 0x0770=1904 / X5 0x0480=1152)
+ *   g_config+0x44 = V<<16 (X1 0x0500=1280 / X5 0x0310=784)   <- desqueeze axis
+ * fn_05894 reads these -> C0F11394 SIZE. Patching the SOURCE (not output C0F11394
+ * which froze in v249/253/257) should let EEKO recompute SIZE+timing COHERENTLY.
+ * mode 0=OFF 1=PATCH. veeko_vpct = V scale percent (300 = 3x desqueeze). Gate 1x3 X1.
+ * Base-track to avoid g_config RAM read-back runaway. */
+#define VEEKO_GCFG_V   (0x01E81A80 + 0x44)
+volatile int veeko_mode = 0;         /* OFF 2026-05-28 — FALSIFIED: g_config+0x44 async write = FREEZE (3rd EEKO struct, same pattern). All idle reassert targets exhausted; pivot to FUN_008e6ef8 entry hook. */
+volatile int veeko_vpct = 110;       /* Unused while mode=0. */
+volatile uint32_t veeko_base_v  = 0; /* captured native g_config+0x44 */
+volatile uint32_t veeko_wrote_v = 0;
+volatile int veeko_writes = 0;
+
+/* === vSSDEV — ATOMIC payload V substitute @ ROM 0xFF3432F8 (2026-05-24) ===
+ * Agent reverse: SSDEV_StartSsDevelopPath (FUN_0034310C) marshals EEKO LV payload
+ * 0x6c struct on stack; V dim stored at 0xFF3432F8 `str r0,[sp,#0x50]` (r0=param_2[6]).
+ * The whole struct is then memcpy'd+sent ATOMICALLY -> overriding r0 here gives EEKO
+ * a CONSISTENT payload (no async race like vEEKO_SRC -> no safe-mode from torn struct).
+ * NO clamp exists -> V propagates to C0F11394. CAVEAT: V>1280 overruns upstream OUT1
+ * YUV develop buffer (param_2[7]) -> safe-mode. So ramp vpct to find buffer ceiling.
+ * Hook handler in cam_dump (patch_hook_function, v246-style). 0=OFF 1=LOG 2=PATCH. */
+volatile int vssdev_mode = 0;        /* OFF — SSLT V-widen EMPIRICALLY NO preview effect (C0F38=develop, NOT LV preview path). Lever = te2 producer chain. */
+volatile int vssdev_vpct = 130;      /* V scale % (unused while mode=0). */
+
+/* === vPVCTL — patch EEKO Preview_Control V source (2026-05-24) ===
+ * Agent reverse: fn_05894 (SIZE->C0F11394) reads V from struct @0x01E81C84, NOT
+ * g_config+0x44 (= why vEEKO_SRC didn't propagate, wrong addr). Candidate V field
+ * = 0x01E81C88 or 0x01E81C94 (agent vs v241 label conflict). This idle task READS+LOGS
+ * BOTH (the one ==1273 is V, ==1903 is H) and PATCHES the menu-selected one scaled.
+ * C0F11394 written ~10Hz (TS phase3) => if we patch the real V source, the periodic
+ * SIZE writer re-reads it -> C0F11394 updates coherently. Modest V<=1664 fits buffer.
+ * Stable EEKO state struct (0x01E81C70+, already touched by v230/v234/v241).
+ * 0=OFF 1=LOG 2=PATCH. addr_sel: 0=0x01E81C88, 1=0x01E81C94. Base-tracked. Gate 1x3 X1. */
+#define VPVCTL_C88   0x01E81C88
+#define VPVCTL_C94   0x01E81C94
+/* === vFINAL — coherent ingest-raise desqueeze (2026-05-24) ===
+ * BREAKTHROUGH: scaler FUN_008d42d0 is DOWNSCALE-ONLY. Desqueeze = feed MORE input
+ * rows (V_in) + downscale to LCD, NOT upscale. Capture (ch 0x04) already has ~2340
+ * rows; preview ingests only ~1280. Raise V_in (te2[X1]+0x00/+0x08) + C0F08030
+ * (FUN_00491720 param_1[8]) TOGETHER, set te2 V ratio (+0x50/+0x54) to downscale
+ * V_in->LCD, let FUN_008e6ef8 re-apply. te2[X1] entry base = 0x01E4CD54.
+ * mode 0=OFF, 1=LOG (read+log full te2[X1] — get native V_in we don't know), 2=PATCH.
+ * Default LOG (safe diagnostic first — no guessing native). Gate 1x3 X1. */
+#define VFINAL_TE2_X1   0x01E4CD54   /* X1 te2 entry base (v249) */
+#define VFINAL_TE2_DW   56           /* dwords to dump (0x00..0xDC, incl +0xd0 mode_flag) */
+/* === vAT — RAM areaTable redirect (buffer enlarge step 1, 2026-05-24) ===
+ * Buffer enlarge needs redirect, but dual instruction hooks (read FUN_00166080 +
+ * write FUN_00165E30) share a cache set (E_PATCH_CACHE_COLLISION). RAM-patch the
+ * areaTable entry instead: BOTH getters read MEM(iv4 + idx*4 + 0xc), so ONE RAM
+ * write redirects both (no cache). iv4 = MEM(0x00025E50). type-0xd double-buffered:
+ * idx=0 → ent[0]@iv4+0xc (SHARED w/ 0xe/0xc), idx=1 → ent[1]@iv4+0x10 (dedicated).
+ * base = ent + 0x4000000. STEP 1: redirect ONLY ent[1] (dedicated 0xd-bufB) to
+ * Ext1 (0x4A000000): ent[1] = 0x4A000000 - 0x4000000 = 0x46000000. Native size
+ * (validate redirect safe + Ext1 free + double-buffer survives). 0=OFF 1=PATCH.
+ * Idle reassert, gate 1x3 X1. V_OV_VAT logs iv4 + ent readback. */
+volatile int vat_mode = 1;           /* AUTO-ARM Step 1 (clean). mode2 ent0-redirect=TEARING (0xc/0xe collide). 0=OFF 1=ent1 only(VALIDATED) 2=both(TEARS) */
+volatile uint32_t vat_ent1 = 0x46000000;  /* -> 0xd-bufB base 0x4A000000 (Ext1) */
+volatile uint32_t vat_ent0 = 0x45200000;  /* -> 0xd-bufA base 0x49200000 (Ext2); 0xe follows to 0x496a2000 */
+volatile uint32_t vat_iv4 = 0;
+volatile uint32_t vat_ent0_live = 0, vat_ent1_live = 0;
+volatile int vat_writes = 0;
+
+volatile int vfinal_mode  = 1;       /* default LOG (SAFE — read-only te2 dump, no patch, no crash).
+                                      * Captures producer-chain te2 fields (+0x30 IPIPE div, +0x40/+0x44
+                                      * RSZ V, +0x58..+0x64) for the coherent build. PATCH(2) over-reads
+                                      * -> error 70 until producer raised first. */
+volatile int vfinal_vin   = 2340;    /* target V_in (full 1x3 capture height; native +0x08=1274) */
+volatile int vfinal_denom = 1274;    /* V scaler DENOM = LCD V_out (keep native 1274) */
+volatile int vfinal_numer = 2340;    /* V scaler NUMER = V_in -> downscale 2340->1274 */
+volatile uint32_t vfinal_te2[VFINAL_TE2_DW];   /* captured native te2[X1] */
+volatile int vfinal_writes = 0;
+volatile uint32_t vfinal_iv4 = 0;              /* MEM(0x25E50) = MEMNAVI map struct */
+volatile uint32_t vfinal_idx[12];              /* idx bytes for types 0xc..0x17 */
+volatile uint32_t vfinal_ent[12];              /* areaTable entries for those types */
+/* vCROP — te2 stage-3 crop window un-offset (Ghidra-confirmed: te2+0x5c=Y-start=100,
+ * +0x64=V height=1080, in mode=3 X1 the ONLY active V lever). BOUNDED: set +0x5c=0,
+ * +0x64=V_in(1274) → stays within valid buffer → NO over-read → crash-safe (unlike vFINAL 2340).
+ * Tests if the bottom-cut is recoverable within the 1274 preview space. */
+volatile int vcrop_mode = 0;                   /* OFF — stage-3 crop EMPIRICALLY no preview effect (preview locked upstream @1274). */
+volatile int vcrop_writes = 0;
+volatile uint32_t vcrop_native_5c = 0, vcrop_native_64 = 0;
+
+/* === vFB — FINAL coherent atomic ingest-raise (2026-05-25) ==================
+ * Convergence build (per [[project-final-convergence-2026-05-24]]): patch ALL
+ * preview-V sources TOGETHER at a MODEST V (<=1664, fits native buffer 0x4A2000
+ * ~1664 rows -> NO over-read) and apply ATOMICALLY via Ghidra-verified
+ * FUN_008e6ef8 @0xFF8E6EF8 (thumb push{r4,r5,r6,lr}=0x70b5, no param). That fn:
+ *   - clears APPLIED state[+0x2c]=0  (forces re-apply)
+ *   - recomputes te2 entry = 0x01E4C52C + state[+0x10]*0x488 + state[+0x14]*0xe8
+ *     = 0x01E4CD54 for X1 (mi1=1, mi2=4)  -- matches our reversed addr
+ *   - runs the path-switch gate (te2+0x14 < te2+0x10) and re-runs ALL stage
+ *     inits coherently. This is why it bypasses the v249/vpvctl async freeze:
+ *     those flipped ONE gate while downstream stayed in the other path -> desync.
+ *
+ * Coherent set (3 RAM sources, ALL at the same modest V):
+ *   1. te2 @0x01E4CD54: +0x08 V_in, +0x50 DENOM(=LCD V_out 1274), +0x54 NUMER(=V_in -> downscale)
+ *   2. EEKO SIZE src @0x01E81C94 (plain V; fn_05894 packs -> C0F11394 = (V-1)<<16|(H-1))
+ *   3. Mem1 EDMAC line count @0x00032618 (preview YUV write fills buffer to V rows)
+ *   4. (mode 3) trigger FUN_008e6ef8 once -> atomic apply.
+ *
+ *   0=OFF, 1=LOG (read natives, no write), 2=async (patch all 3 @10Hz, NO trigger
+ *   -- tests over-read + natural-reconfigure freeze, option (a)),
+ *   3=ATOMIC one-shot (patch all 3 + FUN_008e6ef8, re-armed on menu toggle, option (b)). */
+#define VFB_TE2_X1     0x01E4CD54
+#define VFB_EEKO_SIZE  0x01E81C94   /* = VPVCTL_C94, plain V value (native 1274) */
+#define VFB_MEM1_EDMAC 0x00032618   /* Mem1 EDMAC_INFO line count (logical ch 0x12) */
+#define VFB_RECONFIG   0xFF8E6EF8   /* atomic stage reconfigure (thumb -> call with |1) */
+volatile int vfb_mode  = 1;         /* AUTO-ARM LOG (read-only recon of SIZE/EDMAC live values, paired with vTE2T PATCH 2026-05-28). */
+volatile int vfb_v     = 1600;      /* target preview V (<=1664 fits buffer, ~125% desqueeze) */
+volatile int vfb_denom = 1274;      /* LCD V_out (native) */
+volatile int vfb_edmac_en = 1;      /* 1 = also patch Mem1 EDMAC line count; 0 = te2+SIZE only */
+volatile uint32_t vfb_te2_vin_live = 0, vfb_size_live = 0, vfb_edmac_live = 0;
+volatile int vfb_writes = 0, vfb_applied = 0, vfb_trig_done = 0;
+
+/* === vED — SetEDmac WORKER in-flow ya (line-count) substitute (2026-05-25) ====
+ * Per subagent SetEDmac reverse: worker FUN_ffa02c84 @0xFFA02C84 packs
+ * size = (ya<<16)|xa from EDMAC_INFO; ya=[r2+0x1c]=vertical line count. The
+ * preview YUV write = logical channel 0x15 (21) -> buffer 0x4EE00000, native
+ * ya=767. The EDMAC_INFO is runtime-allocated (RAM addr not statically
+ * determinable) -> patch IN-FLOW at the worker entry instead (Bilal-style
+ * register substitute). Worker is RAM-relocated: RAM addr = 0xFFA02C84 -
+ * 0xFF9F07C0 = 0x000124C4; first instr stmdb {r4-r9,lr} = 0xe92d43f0.
+ * Hook (cam_dump side): if r0==ved_chan, LOG native ya; if PATCH + 1x3 X1,
+ * MEM(r2+0x1c)=ved_ya. LOG first (reveals native ya + addr per channel).
+ *   0=OFF, 1=LOG, 2=PATCH. ved_chan default 0x15, ved_ya target line count. */
+volatile int ved_mode = 0;
+volatile int ved_chan = 0x15;     /* target EDMAC channel (0x15=21 preview write) */
+volatile int ved_ya   = 1600;     /* PATCH target line count (native ch21=767) */
+
+/* === vSRC — per-mode geometry RECORD V substitute (THE coherent source, 2026-05-25) ==
+ * Subagent + verified: static ROM per-mode geom table @0xFF91AFEC (5 recs stride 0xE8,
+ * all V@+0x10=1274 / H@+0x08=1904). LV state holder @0x00032570; state[+0x10] = pointer
+ * to the ACTIVE per-mode record. ALL consumers deref state[+0x10]: FUN_ff491720 (MARV V
+ * ->C0F08030 via work+0x20), FUN_ff492274 (buffer alloc + FUN_ff5128a8 path cfg), and the
+ * EEKO IPC payload build -> C0F11394. So record+0x10 (V) is the SINGLE per-mode source
+ * fanning out to MARV + buffer + EEKO. patch_memory on ROM = TOXIC (v168/v169, DO NOT).
+ * Instead: if state[+0x10] points to a RAM COPY of the record (not ROM 0xFF91..), write
+ * MEM(rec+0x10)=V_target (plain RAM write, NOT patch_memory) -> next reconfigure (zoom
+ * toggle) rebuilds MARV+buffer+EEKO coherently with raised V. Recon ALWAYS runs (resolves
+ * ROM-vs-RAM live); PATCH only if rec is writable RAM + native V sane. Auto-armed, 1x3 X1.
+ *   0=OFF, 1=LOG (recon only), 2=PATCH (re-assert rec+0x10). Effect needs a zoom toggle. */
+#define VSRC_STATE  0x00032570
+volatile int vsrc_mode = 0;        /* OFF: idle-patch DEAD (2026-05-27). rec=0x32704 is NOT the
+                                    * geom record (rec+0x10=ROM ptr 0xFF95C454, not 1274) — confirmed
+                                    * at firing too via vRECON. Record-chain lead falsified. */
+volatile int vsrc_v    = 1600;     /* target preview V (native rec+0x10 = 1274) */
+volatile uint32_t vsrc_state = 0, vsrc_rec = 0, vsrc_native_v = 0, vsrc_native_h = 0;
+volatile int vsrc_is_ram = 0, vsrc_writes = 0;
+
+/* === vTE2T — te2 entry change-tracker (recon, auto-armed 1x3 any-zoom, 2026-05-27) ===
+ * GOAL: te2 X1 entry @0x01E4CD54 +0x08 = preview V_in (=1274, the real desqueeze lever).
+ * Its WRITER (table builder) is not statically findable (computed-indexed/memcpy, geom table
+ * 0x91AFEC has 0 literal refs). This passive 10Hz poll tracks +0x08 (and the ACTIVE per-dispsize
+ * entry) across zoom toggles to answer: is +0x08 write-once per reconfigure (=patch-window exists)
+ * or churned? Plus logs active-entry V per dispsize (mi1/mi2 indexed) — data we never cleanly had.
+ * te2 cascade (ALL read te2, none write +0x08): 0x008e5xxx appliers (57c6 SCALER +0x50/54 ratio,
+ * 58de RSZ, 5894 stage-3, 59c6 IPIPE) + 0x008e6xxx scheduler (6bf2 reads +0xd4 gate + state bitmask).
+ * mode: 0=OFF, 1=LOG (recon, default), 2=PATCH (write vte2t_v to X1 entry+0x08 = test-if-clobbered). */
+#define VTE2T_BASE     0x01E4CD54u   /* te2 X1 entry (mi1=1, mi2=4) */
+#define VTE2T_TBLBASE  0x01E4C52Cu   /* te2 table base */
+#define VTE2T_STATE    0x01E8053Cu   /* EEKO state base: mi1@+0x10, mi2@+0x14, REQ@+0x28, APP@+0x2c */
+#define VTE2T_RING     32
+#define VTE2T_EEKO_SIZE  0x01E81C94u  /* EEKO preview SIZE V (producer dword, native 1274). */
+#define VTE2T_MEM1_EDMAC 0x00032618u  /* Mem1 EDMAC_INFO line count (logical ch 0x12). */
+volatile int      vte2t_mode = 1;    /* AUTO-ARM LOG (recon during vEEKO_SRC test 2026-05-28). */
+volatile int      vte2t_v    = 1290; /* PATCH target (unused while LOG). */
+volatile uint32_t vte2t_ring_ms[VTE2T_RING];
+volatile uint32_t vte2t_ring_v[VTE2T_RING];
+volatile uint32_t vte2t_ring_src[VTE2T_RING];   /* 0 = X1 entry, 1 = active entry */
+volatile int      vte2t_ring_idx = 0;
+volatile int      vte2t_changes  = 0;
+volatile int      vte2t_writes   = 0;
+/* last-seen X1 entry snapshot (0x01E4CD54) */
+volatile uint32_t vte2t_h=0, vte2t_v_cur=0, vte2t_30=0, vte2t_40=0, vte2t_44=0, vte2t_50=0, vte2t_54=0, vte2t_d0=0;
+volatile uint32_t vte2t_v_first=0, vte2t_v_min=0xffffffff, vte2t_v_max=0;
+/* active (per-dispsize) entry */
+volatile uint32_t vte2t_mi1=0, vte2t_mi2=0, vte2t_active=0, vte2t_active_v=0;
+volatile uint32_t vte2t_req=0, vte2t_app=0;   /* state REQUESTED/APPLIED bitmask */
+static uint32_t vte2t_last_v = 0xdeadbeef;
+static uint32_t vte2t_last_active_v = 0xdeadbeef;
+
+/* === vBUF — YUV develop buffer REDIRECT (Bilal recipe step 3, 2026-05-24) ===
+ * Bilal's working EOSM fix redirects the LV dest buffer to a BIGGER one BEFORE
+ * raising V (else overrun->safe-mode = our wall). 5D3: FUN_00166080 @0xFF166170
+ * (mnavLvAllocateWriteMemory) type-0xd YUV buffer = base 0x4EE00000 size 0x4A2000.
+ * Redirect to SSDevelopExt1 (base 0x4A000000, size 0xE00000=14.7MB ~= 3x). Single
+ * getter -> all LV consumers follow. Gate r2==0x4EE00000 (isolates 0xd from 0xe).
+ * BUILD 1 = redirect ONLY, native V (de-risk: validate Ext1 free + consumers follow
+ * before raising V). Auto-armed (default ON), gated crop_preset 1x3. Hook in cam_dump.
+ * V_OV_BUF logs calls/redir/bases. CAVEAT: if Ext1 claimed by RAW rec -> crash -> Ext2. */
+volatile int vbuf_arm = 0;            /* DISABLED 2026-05-24: dual read+write instr hooks share
+                                       * cache set (E_PATCH_CACHE_COLLISION) -> can't install both;
+                                       * + modest V<=1664 fits native buffer so redirect not needed.
+                                       * Pivot to coherent in-flow V raise instead. */
+volatile uint32_t vbuf_ext1_base = 0x4A000000;
+volatile uint32_t vbuf_ext1_size = 0x00E00000;
+
+volatile int vpvctl_mode = 0;
+volatile int vpvctl_addr_sel = 1;    /* 0=C88, 1=C94 (v241 says C94=Preview_V) */
+volatile int vpvctl_vpct = 125;      /* V scale % (<=130 keeps V<=1664 in buffer) */
+volatile uint32_t vpvctl_live_c88 = 0;
+volatile uint32_t vpvctl_live_c94 = 0;
+volatile uint32_t vpvctl_base = 0;
+volatile uint32_t vpvctl_wrote = 0;
+volatile int vpvctl_writes = 0;
+/* v246: LVx1_StartPreproPath V-clamp register substitute hook (cam_dump side).
+ * Single-instruction patch_hook_function @ 0xFF491988 (CMP r5, #0x4000).
+ * 0=OFF, 1=LOG, 2=PATCH. PATCH writes regs[5]=0x924 (=2340) in 1x3 X1 mode.
+ * Effect: MARV C0F08030 V SIZE = 2340 (sensor binned rows) instead of native 4665.
+ * See [[project-lvx1-hiv-hook-target-2026-05-17]]. */
+volatile int v246_mode = 0;
+/* v244: LVGMT gmtUpdateAvailableArea active override (cam_dump side).
+ * Re-uses v243 hook on FUN_0016F844, extends with active P0[3]/P0[5] override.
+ * 0=OFF (passive v243 only), 1=LOG (count would-fire), 2=PATCH_A match ICU,
+ * 3=PATCH_B anamorphic full. Gate: 1x3 + X1.
+ * Per [[pipeline-master-5d3]] + [[project-lvgmt-vrampath-2026-05-17]]. */
+volatile int v244_mode = 0;
+/* True 1x3 capture dims (user empirical: 1920×2340) */
+#define V241_PREVIEW_H 1924   /* keep native pad 1924 (close to true 1920) */
+#define V241_PREVIEW_V 2340   /* true 1x3 capture V — fix bottom-cut */
+
+/* v249 — EEKO multi-region table data patch pro 1x3 X1 desqueeze.
+ * Per [[project-v249-empirical-x1x5x10-baseline-2026-05-18]] +
+ * [[project-eeko-yuvtovram-mulexp-full-reverse-2026-05-18]]:
+ *   EEKO FUN_008d451a (RAM 0x01E05EDA) is the AC8 cluster writer. It reads
+ *   NUMER/DENOM from te2 table entry per LV event via FUN_008e57c6/8e5894/8e73e2.
+ *   X1 native: NUMER=DENOM=1 → FUN_008d42d0 produces AC8=0x80000000 (bypass).
+ *   Override NUMER=0x0F, DENOM=0x2D → AC8=1, ACC=0x000F002D = 1:3 V stretch.
+ *
+ * Multi-region table base: 0x01E4C52C, stride 0x488 × 0xE8.
+ * X1 entry (mi1=1, mi2=4): te2_base = 0x01E4C52C + 1*0x488 + 4*0xE8 = 0x01E4CD54.
+ * Field offsets in te2 entry:
+ *   +0x48 DENOM_A88  (A88 cluster — keep matching AC8 for coherence)
+ *   +0x4C NUMER_A88
+ *   +0x50 DENOM_AC8  (AC8 cluster — primary V scaler)
+ *   +0x54 NUMER_AC8
+ *
+ * Tier 1 strategy (DATA patch, no code modification): idle task @ 10Hz writes
+ * override values to te2 entry RAM cells. Next FUN_008d451a invocation picks
+ * up new values. If EEKO caches values internally at LV init → Tier 2 fallback
+ * = B.W trampoline on FUN_008d451a entry (Thumb-2 shim needed).
+ *
+ * Why not just hook ICU AC8 write: v241 ICU EngDrvOutLV writes overwritten by
+ * EEKO_EngDrvOuts batch within ms (PM8b empirical). Must patch EEKO source.
+ *   0=OFF, 1=LOG (count would-write), 2=PATCH (active te2 write) */
+volatile int v249_mode = 0;
+volatile int v249_writes = 0;
+volatile int v249_skips  = 0;
+volatile uint32_t v249_te2_base = 0x01E4CD54;  /* X1 multi-region table entry */
+volatile uint32_t v249_numer    = 0x0F;        /* override NUMER → 1:3 V stretch */
+volatile uint32_t v249_denom    = 0x2D;        /* native denom (from X5/X10 empirical) */
+volatile uint32_t v249_te2_pre_numer = 0;      /* sampled before write */
+volatile uint32_t v249_te2_pre_denom = 0;
+
+/* v252 — EEKO stage 4 enable replicated v X1 1x3 LV (Ghidra FUN_008d47be).
+ * STATUS: empirically FALSIFIED jako desqueeze target. EEKO chokepoint sample
+ * (pt0002_011_X) ukázal že C0F11920/24 mají VALUE STEJNOU napříč všemi módy
+ * (1, 0). Liší se jen FREKVENCE writes (X1 5×, X5 387×, X10 417×). Naše
+ * EngDrvOutLV(11920, 1) = redundant no-op (X1 init už nastaví). Ponecháno
+ * pro dokumentaci + diag. PATCH stále možné zapnout (harmless).
+ *   0=OFF, 1=LOG (count would-write), 2=PATCH (no-op write) */
+volatile int v252_mode   = 0;
+volatile int v252_writes = 0;
+volatile int v252_skips  = 0;
+
+/* v253 — EEKO scaler-enable swap pair X1→X5 inversion (1x3 desqueeze).
+ * Per pt0002_011_X empirical 3-mode sweep (61 regs s X1 != X5 VALUE):
+ *   C0F118D0: X1=0  X5=1   ← FLIP
+ *   C0F118D4: X1=1  X5=0   ← FLIP
+ *   C0F1A000: X1=0  X5=1   ← FLIP
+ *   C0F1A004: X1=1  X5=0   ← FLIP
+ * Tohle je SKUTEČNÝ Bilal-style swap pair (na rozdíl od 11500/504 atd. které
+ * jsou mode-INDEPENDENT). EEKO RAM writers @ pc 0x01e06dbb/0x01e156fb/
+ * 0x01e0f883/0x01e15733 — krátké stub fns "movs r1,#X; bl EngDrvOut" pattern.
+ * Override = idle reassert na X5-pattern (1,0,1,0).
+ * Risk: EEKO ~24Hz race vs náš 10Hz. Pokud lost → next iter EEKO RAM patch
+ * v230-style.
+ * Gate: lv && crop_preset==CROP_PRESET_1x3 && lv_dispsize==1.
+ *   0=OFF, 1=LOG, 2=PATCH (active 4-reg flip) */
+volatile int v253_mode   = 0;
+volatile int v253_writes = 0;
+volatile int v253_skips  = 0;
+volatile uint32_t v253_live_118d0 = 0;   /* shamem post-write diag */
+volatile uint32_t v253_live_118d4 = 0;
+volatile uint32_t v253_live_1a000 = 0;
+volatile uint32_t v253_live_1a004 = 0;
+
+/* v253 FULL mode (mode==3) — coherent Bilal-style override.
+ * Source: pt0002_017_X.log empirical 3-mode V_OV_250E sweep (v228 EEKO chokepoint).
+ * Filter applied: 74 mode-dep regs → 63 safe regs
+ *   - SKIP C0F04008/4508/4A08 (ALL! frame buffer ptrs — write = freeze/black)
+ *   - SKIP C0F11044, C0F15080/150C0, C0F16008/600C/6010/6014/6018
+ *     (X10=0 init-only, c5 sporadic — not steady-state LV regs)
+ * Override = X5 value forced in X1 idle reassert @ 10Hz.
+ * NOTE: X10 col often = X5 col → writing X5 vals replicates X5/X10 path in X1. */
+static const struct { uint32_t reg; uint32_t x5_val; } v253_full_table[] = {
+    { 0xC0F04600, 0x00000004 },  /* per-mode counter   X1n=0x1         */
+    { 0xC0F04A00, 0x00000004 },  /* per-mode counter   X1n=0x1         */
+    { 0xC0F11008, 0x00000000 },  /* enable             X1n=0x1         */
+    { 0xC0F111C0, 0x00000001 },  /* mode flag          X1n=0x0         */
+    { 0xC0F111C4, 0x00000001 },  /* mode flag          X1n=0x3         */
+    { 0xC0F111C8, 0x00000000 },  /* mode data          X1n=0x10000778  */
+    { 0xC0F11340, 0x00000001 },  /* mode flag          X1n=0x0         */
+    { 0xC0F11380, 0x00000001 },  /* mode flag          X1n=0x0         */
+    { 0xC0F11388, 0x00008fc0 },  /* per-mode           X1n=0x2c31      */
+    { 0xC0F11394, 0x02ff047f },  /* EEKO SIZE 767×1151  X1n=0x04f9076f */
+    { 0xC0F11400, 0x00000001 },  /* mode flag          X1n=0x0         */
+    { 0xC0F11404, 0x00000000 },  /* mode flag          X1n=0x1         */
+    { 0xC0F116A0, 0x00000001 },  /* mode flag          X1n=0x0         */
+    { 0xC0F116A4, 0x00000000 },  /* mode flag          X1n=0x1         */
+    { 0xC0F118D0, 0x00000001 },  /* scaler enable A    X1n=0x0  (round1) */
+    { 0xC0F118D4, 0x00000000 },  /* scaler enable A'   X1n=0x1  (round1) */
+    { 0xC0F1A000, 0x00000001 },  /* scaler enable B    X1n=0x0  (round1) */
+    { 0xC0F1A004, 0x00000000 },  /* scaler enable B'   X1n=0x1  (round1) */
+    { 0xC0F1D040, 0x80000000 },  /* mode signal        X1n=0x1         */
+    { 0xC0F1D04C, 0x02ff047f },  /* SIZE mirror        X1n=0x04f9076f  */
+    { 0xC0F1D050, 0x030004a1 },  /* dim chain          X1n=0x04fa0791  */
+    { 0xC0F1D064, 0x030104a0 },  /* dim chain          X1n=0x04fb0790  */
+    { 0xC0F26500, 0x00000004 },  /* per-mode counter   X1n=0x1         */
+    { 0xC0F26508, 0x14000000 },  /* inverse pair       X1n=0x0ee00000  */
+    { 0xC0F26A00, 0x00000004 },  /* per-mode counter   X1n=0x1         */
+    { 0xC0F26B00, 0x00000004 },  /* per-mode counter   X1n=0x1         */
+    { 0xC0F2C004, 0x80000000 },  /* mode signal        X1n=0x1         */
+    { 0xC0F2E100, 0x80000000 },  /* mode signal        X1n=0x1         */
+    { 0xC0F2E110, 0x00000001 },  /* mode flag          X1n=0x0         */
+    { 0xC0F39000, 0x80000000 },  /* RSZ S2 stage       X1n=0x1         */
+    { 0xC0F39018, 0x00000000 },  /* RSZ S2 sub         X1n=0x4         */
+    { 0xC0F39054, 0xffffffff },  /* RSZ S2 mask        X1n=0x0         */
+    { 0xC0F39480, 0x80000000 },  /* RSZ S2 stage       X1n=0x1         */
+    { 0xC0F394AC, 0xffffffff },  /* RSZ S2 mask        X1n=0x0         */
+    { 0xC0F39900, 0x80000000 },  /* RSZ S2 stage       X1n=0x1         */
+    { 0xC0F3992C, 0xffffffff },  /* RSZ S2 mask        X1n=0x0         */
+    { 0xC0F39D80, 0x80000000 },  /* RSZ S2 enable      X1n=0x1         */
+    { 0xC0F39DB0, 0x000000ff },  /* RSZ S2 cfg         X1n=0x0         */
+    { 0xC0F39DB4, 0x000000ff },  /* RSZ S2 cfg         X1n=0x0         */
+    { 0xC0F39DB8, 0x00000000 },  /* RSZ S2 cfg         X1n=0x000f0001  */
+    { 0xC0F3A05C, 0xffffffff },  /* mid YUV mask       X1n=0x0         */
+    { 0xC0F3A700, 0x80000000 },  /* mid YUV stage      X1n=0x1         */
+    { 0xC0F3A72C, 0xffffffff },  /* mid YUV mask       X1n=0x0         */
+    { 0xC0F3AB80, 0x80000000 },  /* mid YUV stage      X1n=0x1         */
+    { 0xC0F3ABB0, 0x0000003f },  /* mid YUV cfg        X1n=0x0         */
+    { 0xC0F3ABB4, 0x0000003f },  /* mid YUV cfg        X1n=0x0         */
+    { 0xC0F3ABB8, 0x00000000 },  /* mid YUV cfg        X1n=0x00070001  */
+    { 0xC0F3AD80, 0x80000000 },  /* mid YUV stage      X1n=0x1         */
+    { 0xC0F3AEC0, 0x80000000 },  /* mid YUV stage      X1n=0x1         */
+    { 0xC0F3B000, 0x80000000 },  /* disp comp enable   X1n=0x0         */
+    { 0xC0F3B014, 0x00000001 },  /* disp comp flag     X1n=0x0         */
+    { 0xC0F3B01C, 0x00000000 },  /* disp comp flag     X1n=0x1         */
+    { 0xC0F3B054, 0x030f048f },  /* disp comp dim      X1n=0x04ff0777  */
+    { 0xC0F3B070, 0x030f04df },  /* disp comp dim      X1n=0x04ff07c7  */
+    { 0xC0F3B074, 0x030904df },  /* disp comp dim      X1n=0x04f907c7  */
+    { 0xC0F3B0A8, 0x0000000a },  /* disp comp cfg      X1n=0x6         */
+    { 0xC0F3B0AC, 0xffff048d },  /* disp comp cfg      X1n=0xffff0779  */
+    { 0xC0F3B0B0, 0x00050000 },  /* disp comp cfg      X1n=0x0         */
+    { 0xC0F3B0B8, 0x0005000a },  /* disp comp cfg      X1n=0x6         */
+    { 0xC0F3B0BC, 0x0304048d },  /* disp comp cfg      X1n=0x04f90779  */
+    { 0xC0F3B0D8, 0x00050054 },  /* disp comp cfg      X1n=0x50        */
+    { 0xC0F3B0DC, 0x030404d3 },  /* disp comp cfg      X1n=0x04f907bf  */
+    { 0xC0F3D000, 0x80000000 },  /* C0F3D enable       X1n=0x0         */
+};
+#define V253_FULL_COUNT (sizeof(v253_full_table)/sizeof(v253_full_table[0]))
+
+typedef struct { uint32_t base; uint32_t count; const char *tag; } v224_range_t;
+const v224_range_t v224_ranges[] = {
+    /* MMIO sweeps - all confirmed mapped per ROM strings */
+    { 0xC0F03000, 1024, "EDMAC_TOP" },     /* CH0..CH7 scheduler 4 KB (was 1 KB) */
+    { 0xC0F04000, 128,  "LV_DEST" },       /* sensor/LV dest 0x200 */
+    { 0xC0F06800, 64,   "SENSOR_TIM" },    /* sensor mode/timing */
+    { 0xC0F08000, 1024, "MARV_FULL" },     /* full MARV display compositor 4 KB (was 64-dword sub) */
+    { 0xC0F0C000, 256,  "C0F0C" },         /* speculative display path */
+    { 0xC0F11000, 1024, "IPIPE2_3" },      /* IPIPE2/3 4 KB */
+    { 0xC0F12000, 256,  "C0F12" },         /* between IPIPE and CH25 */
+    { 0xC0F13000, 64,   "CH25" },          /* CH25 area undocumented */
+    { 0xC0F1C000, 256,  "C0F1C" },         /* speculative ext */
+    { 0xC0F38000, 256,  "SENS_PREV" },     /* sensor preview compositor 1 KB */
+    { 0xC0F3A000, 64,   "MID_COMP" },      /* mid YUV compositor */
+    { 0xC0F3B000, 128,  "DISP_COMP" },     /* display compositor 0x200 */
+    { 0xC0F42000, 128,  "CANON_OV" },      /* Canon override area */
+    /* RAM: preview_state + Preview_Control + EEKO + shadow */
+    { 0x01700000, 256,  "EEKO_SHADOW" },   /* shadow buffer base (per v172) */
+    { 0x01E80000, 1024, "EEKO_STATE" },    /* EEKO data section 4 KB (was 1 KB) */
+    { 0x01E81800, 256,  "PREV_BACK" },     /* before preview_state */
+    { 0x01E81A00, 128,  "PREV_STATE" },    /* preview_state struct */
+    { 0x01E81C00, 128,  "PREV_CTRL" },     /* Preview_Control */
+    { 0x01E81E00, 256,  "PREV_FWD" },      /* after Preview_Control */
+    { 0,          0,    0 },               /* sentinel */
+};
+#define V224_TOTAL 6720  /* sum of counts above; statically allocated 3 modes */
+volatile uint32_t v224_snap_x1[V224_TOTAL];
+volatile uint32_t v224_snap_x5[V224_TOTAL];
+volatile uint32_t v224_snap_x10[V224_TOTAL];
+volatile uint8_t  v224_captured = 0;             /* bit0=x1, bit1=x5, bit2=x10 */
+volatile unsigned int v224_capture_evts = 0;
+volatile unsigned int v224_skips = 0;
+volatile uint32_t v224_last_dispsize = 0;
+volatile unsigned int v224_stable_frames = 0;
+volatile unsigned int v224_total_dwords = V224_TOTAL;
+#define V224_STABLE_REQ 30  /* polling ticks (~3 sec at 10 Hz) before capture */
+
+/* v225 (v226 design) — wide windowed RATE-trace.
+ * Wider scan than v224 (full C0F0xxxx + key DRAM). Events recorded ONLY during
+ * a window opened on each lv_dispsize transition. Per-addr soft cap dampens
+ * per-frame noise. 1st double-RATE arms baseline; 2nd disarms. PURE READ. */
+typedef struct { uint32_t base; uint32_t count; const char *tag; } v225_range_t;
+/* SAFE-ONLY coverage: identical to v224's confirmed-safe ranges. Wider
+ * blanket sweep (0xC0F00000+16K) caused polling task hang on unmapped
+ * MMIO. Probes will be added incrementally in future iterations. */
+const v225_range_t v225_ranges[] = {
+    { 0xC0F03000, 1024, "C0F03" },     /* EDMAC top */
+    { 0xC0F04000, 128,  "C0F04" },     /* LV dest */
+    { 0xC0F06800, 64,   "C0F068" },    /* sensor timing */
+    { 0xC0F08000, 1024, "C0F08" },     /* MARV */
+    { 0xC0F0C000, 256,  "C0F0C" },     /* speculative display */
+    { 0xC0F11000, 1024, "C0F11" },     /* IPIPE2/3 */
+    { 0xC0F12000, 256,  "C0F12" },
+    { 0xC0F13000, 64,   "C0F13" },     /* CH25 */
+    { 0xC0F1C000, 256,  "C0F1C" },
+    { 0xC0F38000, 256,  "C0F38" },     /* sensor preview */
+    { 0xC0F3A000, 64,   "C0F3A" },
+    { 0xC0F3B000, 128,  "C0F3B" },     /* display compositor */
+    { 0xC0F42000, 128,  "C0F42" },     /* Canon override */
+    { 0x01700000, 256,  "SHDW" },      /* EEKO shadow */
+    { 0x01E80000, 1024, "EEKO" },      /* EEKO state */
+    { 0x01E81800, 1024, "PSTATE" },    /* preview_state + Preview_Control + neighbors */
+    { 0,          0,    0 },
+};
+#define V225_TOTAL 7168     /* sum of counts: 4672 + 2304 + 192 padding */
+#define V225_MAX_EVTS 8192        /* big buffer for 10s auto-trace */
+#define V225_PER_ADDR_CAP 4       /* max events per addr per mode (cap resets on mode change) */
+#define V225_AUTO_STOP_MS 15000   /* 15 sec real time (polling Hz unknown) */
+
+volatile uint8_t  v225_active = 0;
+volatile uint8_t  v225_arm_pending = 0;
+volatile uint32_t v225_tick = 0;
+volatile uint32_t v225_evt_count = 0;
+volatile uint32_t v225_overflow = 0;
+volatile uint32_t v225_window_remaining = 0;
+volatile uint32_t v225_prev_disp = 0;
+volatile uint32_t v225_window_opens = 0;
+volatile uint32_t v225_addr_capped = 0;
+volatile uint8_t  v225_flush_request = 0;  /* set by polling on auto-stop, cleared by cam_dump */
+volatile uint32_t v225_arm_ms = 0;         /* get_ms_clock() at arm time for realtime auto-stop */
+volatile uint32_t v225_max_disp_seen = 0;  /* diagnostic: max lv_dispsize observed in polling */
+volatile uint32_t v225_disp_seq[16];        /* diagnostic: ring of distinct dispsize values seen */
+volatile uint32_t v225_disp_seq_idx = 0;
+volatile uint32_t v225_last_seen[V225_TOTAL];
+volatile uint8_t  v225_addr_count[V225_TOTAL];
+typedef struct {
+    uint32_t addr;
+    uint32_t new_val;
+    uint32_t old_val;
+    uint16_t tick;
+    uint8_t  mode;
+    uint8_t  reserved;
+} v225_evt_t;
+volatile v225_evt_t v225_evts[V225_MAX_EVTS];
+
+/* ============================================================================
+ * v228 — EEKO_EngDrvOut chokepoint hook (Thumb-2 firmware patch)
+ *
+ * Patches EEKO firmware @ 0x01E02A00 with B.W → custom Thumb hook code
+ * loaded into safe shared-RAM gap @ 0x01E50000 (v172 verified writable).
+ *
+ * Hook captures every (addr, val, caller_pc, lv_dispsize) tuple that EEKO
+ * routes through EEKO_EngDrvOut — 1006 BL callers across EEKO firmware.
+ *
+ * Arming: tied to v225 RATE arm (double-RATE installs both v225 polling
+ *         sweep AND v228 chokepoint hook for the same 15 s window).
+ * Output: dedicated 8192-event ring, flushed by cam_dump WL task.
+ *
+ * NOTE: First version. Risk profile: if hook crashes inside EEKO context,
+ *       camera locks. Install/uninstall is gated by v228_enable menu flag
+ *       so user can disable on next boot via menu in safe mode.
+ * ========================================================================== */
+#define V228_MAX_EVTS     65536  /* must match movw+movt limit in hook template (0x10000) */
+#define V228_HOOK_ADDR    0x01E50000      /* EEKO RAM gap, v172 confirmed safe */
+#define V228_PATCH_TGT    0x01E02A00      /* EEKO_EngDrvOut entry */
+
+typedef struct {
+    uint32_t addr;        /* MMIO addr (caller r0)                      */
+    uint32_t val;         /* value written (caller r1)                  */
+    uint32_t caller;      /* LR snapshot = caller PC + 1 (Thumb bit)    */
+    uint32_t mode;        /* lv_dispsize at capture time                */
+    uint32_t ts;          /* GET_DIGIC_TIMER() 20-bit us @ 0xC0242014   */
+} v228_evt_t;
+
+volatile uint8_t  v228_active     = 0;     /* 1 = log events, 0 = pass-through */
+volatile uint32_t v228_evt_count  = 0;
+volatile uint32_t v228_overflow   = 0;
+volatile v228_evt_t v228_evts[V228_MAX_EVTS];
+
+/* v257 — coherent SIZE+YUV substitution at EEKO_EngDrvOut chokepoint.
+ * When v257_subst_active && lv_dispsize==1, the hook looks up each written
+ * MMIO addr in v257_table and substitutes the X5 value → forces the full
+ * coherent dimension+YUV set (fixes v256 partial-set tearing). Default OFF.
+ * 24 entries: 10 YUV (C0F39/3A) + 14 SIZE/geometry (C0F11394/C0F1D/C0F3B0xx).
+ * Values = empirical X5 native from V228_E logs. Hook scans N=24 (baked).
+ * Hook SLOT6 reads &v257_mode LSB (0=OFF,1=PATCH) — menu var below. */
+volatile uint32_t v257_table[24][2] = {
+    /* [0..9] YUV resampler coef (chan A/B), via fn_12d2c — proven NO freeze (v256) */
+    { 0xC0F39E40, 0x10320000 }, { 0xC0F39E74, 0x10320000 },
+    { 0xC0F39EA8, 0x10348000 }, { 0xC0F39EDC, 0x10348000 },
+    { 0xC0F39F10, 0x10000000 }, { 0xC0F39F44, 0x10000800 },
+    { 0xC0F3ABD8, 0x12000000 }, { 0xC0F3AC0C, 0x12000800 },
+    { 0xC0F3ACA8, 0x10280000 }, { 0xC0F3ACDC, 0x10280000 },
+    /* [10..19] C0F3B0xx compositor geometry/stride (NOT scheduler-coupled) */
+    { 0xC0F3B054, 0x030F048F }, { 0xC0F3B070, 0x030F04DF },
+    { 0xC0F3B074, 0x030904DF }, { 0xC0F3B0A8, 0x0000000A },
+    { 0xC0F3B0AC, 0xFFFF048D }, { 0xC0F3B0B0, 0x00050000 },
+    { 0xC0F3B0B8, 0x0005000A }, { 0xC0F3B0BC, 0x0304048D },
+    { 0xC0F3B0D8, 0x00050054 }, { 0xC0F3B0DC, 0x030404D3 },
+    /* [20..23] scheduler-coupled SIZE — FROZE in v257 FULL; only scanned in mode 2 */
+    { 0xC0F11394, 0x02FF047F }, { 0xC0F1D04C, 0x02FF047F },
+    { 0xC0F1D050, 0x030004A1 }, { 0xC0F1D064, 0x030104A0 },
+};
+CONFIG_INT("crop.v257_mode", v257_mode, 0);  /* 0=OFF, 1=PATCH. Non-static so cam_dump V_OV_257_S can read it. */
+
+/* v257 diagnostic: hook increments this on every v257_table match (substituted
+ * write). cam_dump reads via weak extern -> V_OV_257_S line. Lets a test log
+ * report HOW MANY substitutions fired + (implicitly) which mode was active.
+ * Reset to 0 at install (boot) so each power-cycle window starts clean. */
+volatile uint32_t v257_subst_count = 0;
+
+/* === v258 — EDMAC line-count stretch (anti-tearing, NON-EEKO layer) ===
+ * Hook SetEDmac dispatcher 0xFFA02DB8 (already hooked passively by v183 in
+ * cam_dump). When v258_mode && lv_dispsize==1 && channel==v258_chan, multiply
+ * the EDMAC_INFO line-count fields ya(+0x1C) and yb(+0x20) by v258_yfactor in
+ * the caller's r2 struct BEFORE the worker packs them. The YUV resampler (v257
+ * YUV-only) produces v258_yfactor× lines; this makes the output DMA transfer
+ * all of them → fixes the tearing without touching EEKO scheduler regs.
+ * EDMAC_INFO layout (Ghidra FUN_00a02db8/c84): off1a@0,off1b@4,off2a@8,off2b@c,
+ * off3@10, xa@14,xb@18, ya@1c,yb@20, xn@24,yn@28. y fields mask &0x7FFF (15-bit).
+ * Cand channels (V183_CH 1x3 X1): 0x0B (ad=41dd9b00) / 0x04 (ad=0d31a000). */
+/* Non-static: cam_dump setedmac_hook reads these via weak extern. */
+CONFIG_INT("crop.v258_mode",    v258_mode, 0);     /* 0=OFF, 1=PATCH */
+CONFIG_INT("crop.v258_chan",    v258_chan, 0x0B);  /* target EDMAC channel */
+CONFIG_INT("crop.v258_yfactor", v258_yfactor, 3);  /* line-count multiplier */
+
+volatile uint8_t  v228_installed  = 0;     /* B.W patch is in place */
+volatile uint8_t  v228_flush_request = 0;  /* set on auto-stop, cleared by cam_dump */
+volatile uint32_t v228_install_calls = 0;  /* diagnostic: install attempts */
+volatile uint32_t v228_uninstall_calls = 0;
+volatile uint32_t v228_orig_word  = 0;     /* backup of MEM(0x01E02A00) before patch */
+
+/* Hook template — assembled offline (see /tmp/v228_hook.S).
+ * Placeholders 0xABABCDEF (split as movw r? #0xCDEF / movt r? #0xABAB pair)
+ * are runtime-patched at install via patch_movw_movt(). 138 bytes total.
+ *
+ * 2026-05-23 dumper P1+P2: event struct grew 16->20 B (+ts), ring limit
+ * raised 32768->65536 (movw+movt 0x10000 baked at 0x1a/0x1e), per-event
+ * timestamp captured from 20-bit us timer 0xC0242014 (movw/movt @ 0x4a/0x4e).
+ * Stride = count*20 via two adds (lsl#4 + lsl#2) @ 0x2e/0x32.
+ * Patch-slot movw offsets shifted: SLOT3=0x26 SLOT4=0x3e SLOT5=0x60. */
+/* 2026-05-23 eve: extended to v228 logging + v257 substitution (204 B,
+ * /tmp/v257_hook.S). First 5 slots IDENTICAL to old v228 (0x02/0x10/0x26/
+ * 0x3e/0x60) → logging byte-identical, all V228/v250/v254 diagnostics intact.
+ * New slots: SLOT6(&v257_mode)=0x70 SLOT7(&lv_dispsize)=0x7e SLOT8(&v257_table)=0x98.
+ * Scan count by mode (2026-05-24): v257_mode==1 → 10 (YUV-only = v256 proven
+ * no-freeze stretch), else → 20 (YUV+C0F3B0xx = documents freeze). Scheduler
+ * SIZE [20..23] never scanned (froze in FULL). Table order MUST stay
+ * [YUV10][C0F3B0xx10][scheduler SIZE 4]. */
+/* 2026-05-24: +SLOT9 substitution counter (v257_subst_count++ on table match,
+ * offset 0xaa). Template grew 204->218 B. Logging slots (0x02..0x98) unchanged;
+ * only 3 forward-branch displacement bytes (0x7c/0x8a/0xa4) shifted +14 B.
+ * Round-trip verified: arm-none-eabi-as v257_hook.S == this array. */
+static const uint8_t v228_hook_template[218] = {
+    0x1f,0xb5,0x4c,0xf6,0xef,0x52,0xca,0xf6,0xab,0x32,0x13,0x78,
+    0x00,0x2b,0x2f,0xd0,0x4c,0xf6,0xef,0x52,0xca,0xf6,0xab,0x32,
+    0x13,0x68,0x40,0xf2,0x00,0x04,0xc0,0xf2,0x01,0x04,0xa3,0x42,
+    0x1c,0xda,0x4c,0xf6,0xef,0x54,0xca,0xf6,0xab,0x34,0x04,0xeb,
+    0x03,0x14,0x04,0xeb,0x83,0x04,0x20,0x60,0x61,0x60,0x05,0x9b,
+    0xa3,0x60,0x4c,0xf6,0xef,0x53,0xca,0xf6,0xab,0x33,0x1b,0x68,
+    0xe3,0x60,0x42,0xf2,0x14,0x03,0xcc,0xf2,0x24,0x03,0x1b,0x68,
+    0x23,0x61,0x13,0x68,0x03,0xf1,0x01,0x03,0x13,0x60,0x07,0xe0,
+    0x4c,0xf6,0xef,0x52,0xca,0xf6,0xab,0x32,0x13,0x68,0x03,0xf1,
+    0x01,0x03,0x13,0x60,0x4c,0xf6,0xef,0x52,0xca,0xf6,0xab,0x32,
+    0x14,0x68,0x00,0x2c,0x20,0xd0,0x4c,0xf6,0xef,0x53,0xca,0xf6,
+    0xab,0x33,0x1b,0x68,0x01,0x2b,0x19,0xd1,0x01,0x2c,0x01,0xd1,
+    0x0a,0x23,0x00,0xe0,0x14,0x23,0x00,0x98,0x4c,0xf6,0xef,0x52,
+    0xca,0xf6,0xab,0x32,0x14,0x68,0x84,0x42,0x09,0xd1,0x54,0x68,
+    0x01,0x94,0x4c,0xf6,0xef,0x52,0xca,0xf6,0xab,0x32,0x14,0x68,
+    0x01,0x34,0x14,0x60,0x02,0xe0,0x08,0x32,0x01,0x3b,0xef,0xd1,
+    0xbd,0xe8,0x1f,0x40,0x42,0xf6,0xd0,0x23,0xc0,0xf2,0xe0,0x13,
+    0x1b,0x68,0x1b,0x68,0xc0,0xf3,0x12,0x02,0xd1,0x50,0x01,0x60,
+    0x70,0x47,
+};
+
+/* Patch a 4-byte Thumb-2 MOVW (Rd, imm16) at hook_base + offset. */
+static void v228_patch_movw(uint8_t *p, uint8_t rd, uint16_t imm16)
+{
+    uint32_t imm4 = (imm16 >> 12) & 0xF;
+    uint32_t i    = (imm16 >> 11) & 0x1;
+    uint32_t imm3 = (imm16 >> 8)  & 0x7;
+    uint32_t imm8 = imm16 & 0xFF;
+    uint16_t hw1 = 0xF240 | (i << 10) | imm4;
+    uint16_t hw2 = (imm3 << 12) | ((uint16_t)rd << 8) | imm8;
+    p[0] = hw1 & 0xFF;  p[1] = (hw1 >> 8) & 0xFF;
+    p[2] = hw2 & 0xFF;  p[3] = (hw2 >> 8) & 0xFF;
+}
+
+static void v228_patch_movt(uint8_t *p, uint8_t rd, uint16_t imm16)
+{
+    uint32_t imm4 = (imm16 >> 12) & 0xF;
+    uint32_t i    = (imm16 >> 11) & 0x1;
+    uint32_t imm3 = (imm16 >> 8)  & 0x7;
+    uint32_t imm8 = imm16 & 0xFF;
+    uint16_t hw1 = 0xF2C0 | (i << 10) | imm4;
+    uint16_t hw2 = (imm3 << 12) | ((uint16_t)rd << 8) | imm8;
+    p[0] = hw1 & 0xFF;  p[1] = (hw1 >> 8) & 0xFF;
+    p[2] = hw2 & 0xFF;  p[3] = (hw2 >> 8) & 0xFF;
+}
+
+static void v228_patch_pair(uint8_t *base, uint32_t off, uint8_t rd, uint32_t abs_addr)
+{
+    v228_patch_movw(base + off,       rd, (uint16_t)(abs_addr        & 0xFFFF));
+    v228_patch_movt(base + off + 4,   rd, (uint16_t)((abs_addr >> 16) & 0xFFFF));
+}
+
+/* Encode Thumb-2 B.W (unconditional wide branch) from src to tgt.
+ * tgt should be Thumb-bit-clear (caller adds | 1 only for BX/BLX targets). */
+static uint32_t v228_encode_b_w(uint32_t src, uint32_t tgt)
+{
+    int32_t offset = (int32_t)(tgt - (src + 4));     /* PC = src + 4 */
+    uint32_t u   = (uint32_t)offset;
+    uint32_t S   = (u >> 24) & 1;
+    uint32_t I1  = (u >> 23) & 1;
+    uint32_t I2  = (u >> 22) & 1;
+    uint32_t imm10 = (u >> 12) & 0x3FF;
+    uint32_t imm11 = (u >> 1)  & 0x7FF;
+    uint32_t J1 = (~(I1 ^ S)) & 1;
+    uint32_t J2 = (~(I2 ^ S)) & 1;
+    uint16_t hw1 = 0xF000 | (S << 10) | imm10;
+    uint16_t hw2 = 0x9000 | (J1 << 13) | (J2 << 11) | imm11;
+    return ((uint32_t)hw2 << 16) | hw1;
+}
+
+void v228_install(void)
+{
+    if (v228_installed) return;
+    v228_install_calls++;
+
+    /* Safety: verify the EEKO firmware bytes at 0x01E02A00 match what we
+     * expect (LDR r3, [pc, #0xCC] = 0x4B33 + UBFX HW1 = 0xF3C0).
+     * If they don't, we may be re-entering a patched state from a prior
+     * module load — skip patching to avoid clobbering our own B.W as
+     * "original". */
+    uint32_t expected_orig = 0xF3C04B33;   /* (HW1 of UBFX << 16) | LDR */
+    uint32_t current = MEM(V228_PATCH_TGT);
+    if (current != expected_orig) return;   /* not in clean state, abort */
+
+    /* 1. Copy hook template to EEKO RAM gap */
+    uint8_t *hook = (uint8_t *)V228_HOOK_ADDR;
+    for (uint32_t i = 0; i < sizeof(v228_hook_template); i++)
+        hook[i] = v228_hook_template[i];
+
+    /* 2. Patch 5 MOVW/MOVT pairs with real global addresses */
+    v228_patch_pair(hook, 0x02, /*r2*/ 2, (uint32_t)&v228_active);
+    v228_patch_pair(hook, 0x10, /*r2*/ 2, (uint32_t)&v228_evt_count);
+    v228_patch_pair(hook, 0x26, /*r4*/ 4, (uint32_t)&v228_evts[0]);
+    v228_patch_pair(hook, 0x3e, /*r3*/ 3, (uint32_t)&lv_dispsize);
+    v228_patch_pair(hook, 0x60, /*r2*/ 2, (uint32_t)&v228_overflow);
+    /* v257 substitution slots */
+    v228_patch_pair(hook, 0x70, /*r2*/ 2, (uint32_t)&v257_mode);
+    v228_patch_pair(hook, 0x7e, /*r3*/ 3, (uint32_t)&lv_dispsize);
+    v228_patch_pair(hook, 0x98, /*r2*/ 2, (uint32_t)&v257_table[0][0]);
+    v228_patch_pair(hook, 0xaa, /*r2*/ 2, (uint32_t)&v257_subst_count);
+    v257_subst_count = 0;   /* clean window per boot */
+
+    /* 3. Backup orig 4 bytes at EEKO_EngDrvOut entry, then patch B.W */
+    v228_orig_word = MEM(V228_PATCH_TGT);
+    uint32_t branch = v228_encode_b_w(V228_PATCH_TGT, V228_HOOK_ADDR);
+    MEM(V228_PATCH_TGT) = branch;
+
+    /* 4. Sync caches (best effort — EEKO has its own I-cache we can't reach) */
+    sync_caches();
+
+    v228_installed = 1;
+}
+
+static void v228_uninstall(void)
+{
+    if (!v228_installed) return;
+    v228_uninstall_calls++;
+    /* Restore orig 4 bytes — deactivates hook for new callers immediately.
+     * Hook RAM at 0x01E50000 stays populated; harmless when not branched to. */
+    MEM(V228_PATCH_TGT) = v228_orig_word;
+    sync_caches();
+    v228_installed = 0;
+    v228_active    = 0;
+}
+
+/* ============================================================================
+ * v255 — EEKO IPC cmd-dispatch logger (Thumb-2 firmware patch)
+ *
+ * Hooks fn_1B938 entry (0x01E1B938) = EEKO IPC command dispatcher (tbb on cmd
+ * code). Reversed 2026-05-23: fn_1A6EA message-pump → type 3 → fn_1B938; the
+ * cmd code (msg[1]) lands in r0 and selects the tbb branch (0x23→idx 0x300,
+ * 0x25→0x301, ...). The dispatcher-chain memory says the X1-vs-X5 mode
+ * differentiator IS this cmd code (per [[project-eeko-ipc-dispatcher-chain-2026-05-23]]).
+ * This logger captures (cmd=r0, param=r1, lv_dispsize, ts) per dispatch so we
+ * can EMPIRICALLY learn which cmd code each dispsize sends — the one missing
+ * fact blocking the architectural fix (substitute X5 cmd in X1). NO GUESSING.
+ *
+ * Same B.W-trampoline mechanism as v228, separate RAM gap @ 0x01E50100
+ * (v228 hook is 138 B @ 0x01E50000, ends 0x01E5008A — no overlap).
+ * Trampoline re-executes the displaced original push.w then B.W to tgt+4
+ * (fn_1B938 is too large to inline-replicate like EEKO_EngDrvOut). PASSIVE.
+ * ========================================================================== */
+#define V255_MAX_EVTS     8192            /* cmd dispatch is infrequent (reconfig events) */
+#define V255_HOOK_ADDR    0x01E50100      /* EEKO RAM gap, above v228 hook */
+#define V255_PATCH_TGT    0x01E1B938      /* fn_1B938 entry */
+
+typedef struct {
+    uint32_t cmd;         /* dispatch index = r0 at fn_1B938 entry (msg[1]) */
+    uint32_t param;       /* r1 (msg[2])                                    */
+    uint32_t mode;        /* lv_dispsize at capture time                    */
+    uint32_t ts;          /* GET_DIGIC_TIMER() 20-bit us @ 0xC0242014       */
+} v255_evt_t;
+
+volatile uint8_t  v255_active     = 0;
+volatile uint32_t v255_evt_count  = 0;
+volatile uint32_t v255_overflow   = 0;
+volatile v255_evt_t v255_evts[V255_MAX_EVTS];
+volatile uint8_t  v255_installed  = 0;
+volatile uint32_t v255_install_calls = 0;
+volatile uint32_t v255_orig_word  = 0;
+
+/* Hook template — assembled offline (see /tmp/v255_hook.S). 112 bytes.
+ * Placeholders 0xABABCDEF (movw #0xCDEF / movt #0xABAB) runtime-patched.
+ * movw slot offsets: SLOT1=0x02 SLOT2=0x10 SLOT3=0x22 SLOT4=0x32 SLOT5=0x54.
+ * Displaced orig push.w @ 0x68, final B.W placeholder @ 0x6c. */
+static const uint8_t v255_hook_template[112] = {
+    0x1f,0xb5,0x4c,0xf6,0xef,0x52,0xca,0xf6,0xab,0x32,0x13,0x78,
+    0x00,0x2b,0x29,0xd0,0x4c,0xf6,0xef,0x52,0xca,0xf6,0xab,0x32,
+    0x13,0x68,0x42,0xf2,0x00,0x04,0xa3,0x42,0x18,0xda,0x4c,0xf6,
+    0xef,0x54,0xca,0xf6,0xab,0x34,0x04,0xeb,0x03,0x14,0x20,0x60,
+    0x61,0x60,0x4c,0xf6,0xef,0x53,0xca,0xf6,0xab,0x33,0x1b,0x68,
+    0xa3,0x60,0x42,0xf2,0x14,0x03,0xcc,0xf2,0x24,0x03,0x1b,0x68,
+    0xe3,0x60,0x13,0x68,0x03,0xf1,0x01,0x03,0x13,0x60,0x07,0xe0,
+    0x4c,0xf6,0xef,0x52,0xca,0xf6,0xab,0x32,0x13,0x68,0x03,0xf1,
+    0x01,0x03,0x13,0x60,0xbd,0xe8,0x1f,0x40,0x2d,0xe9,0xf0,0x47,
+    0xff,0xf7,0xfe,0xbf,
+};
+
+void v255_install(void)
+{
+    if (v255_installed) return;
+    v255_install_calls++;
+
+    /* fn_1B938 first instruction = push.w {r4-r8,sb,sl,lr} = bytes 2d e9 f0 47
+     * → MEM() little-endian = 0x47F0E92D. Abort if not clean. */
+    uint32_t expected_orig = 0x47F0E92D;
+    uint32_t current = MEM(V255_PATCH_TGT);
+    if (current != expected_orig) return;
+
+    uint8_t *hook = (uint8_t *)V255_HOOK_ADDR;
+    for (uint32_t i = 0; i < sizeof(v255_hook_template); i++)
+        hook[i] = v255_hook_template[i];
+
+    v228_patch_pair(hook, 0x02, /*r2*/ 2, (uint32_t)&v255_active);
+    v228_patch_pair(hook, 0x10, /*r2*/ 2, (uint32_t)&v255_evt_count);
+    v228_patch_pair(hook, 0x22, /*r4*/ 4, (uint32_t)&v255_evts[0]);
+    v228_patch_pair(hook, 0x32, /*r3*/ 3, (uint32_t)&lv_dispsize);
+    v228_patch_pair(hook, 0x54, /*r2*/ 2, (uint32_t)&v255_overflow);
+
+    /* Patch the trailing B.W to continue at fn_1B938 + 4 (after displaced push.w) */
+    uint32_t back = v228_encode_b_w(V255_HOOK_ADDR + 0x6c, V255_PATCH_TGT + 4);
+    *(volatile uint32_t *)(hook + 0x6c) = back;
+
+    /* Backup orig word, then patch entry B.W → hook */
+    v255_orig_word = MEM(V255_PATCH_TGT);
+    uint32_t branch = v228_encode_b_w(V255_PATCH_TGT, V255_HOOK_ADDR);
+    MEM(V255_PATCH_TGT) = branch;
+
+    sync_caches();
+    v255_installed = 1;
+}
+
+static void v255_uninstall(void)
+{
+    if (!v255_installed) return;
+    MEM(V255_PATCH_TGT) = v255_orig_word;
+    sync_caches();
+    v255_installed = 0;
+    v255_active    = 0;
+}
+
+/* ============================================================================
+ * v256 — fn_12d2c YUV-coefficient override (desqueeze attempt, 2026-05-23 eve)
+ *
+ * fn_12d2c @ 0x01E12D2C = EEKO C0F39/C0F3A dual-channel YUV writer (reversed
+ * this session: cmd 0x3 → fn_153e6 → g_config @ 0x1E81A80 → fn_12d2c).
+ * Writes 5 chanA + 5 chanB regs from valuesA[]/valuesB[] arrays via reg_lut
+ * @ 0x1E4C224 → fn_1153c → reg_lut 0x1E4C1EC → C0F39/3A.
+ *
+ * 10 regs = self-contained group, DOWNSTREAM of mi1/mi2 region scheduler
+ * (the X1 dual-pass that froze in v249) → forcing the coefficients does NOT
+ * touch the path-switch → should not trigger v249-style freeze.
+ *
+ * Hook substitutes valuesA[0..4]/valuesB[0..4] with empirical X5 native values
+ * (from pt0002 V228_E logs) when lv_dispsize==1. Wins the per-frame race because
+ * it runs INSIDE the writer. Menu-gated via v256_mode (default OFF).
+ *
+ * X5 values in reg_lut i-order:
+ *   chanA: i0 C0F3ABD8=12000000  i1 C0F39F10=10000000  i2 C0F3ACA8=10280000
+ *          i3 C0F39E40=10320000  i4 C0F39EA8=10348000
+ *   chanB: i0 C0F3AC0C=12000800  i1 C0F39F44=10000800  i2 C0F3ACDC=10280000
+ *          i3 C0F39E74=10320000  i4 C0F39EDC=10348000
+ * ========================================================================== */
+#define V256_HOOK_ADDR    0x01E50200      /* EEKO RAM gap, above v255 (ends 0x01E50170) */
+#define V256_PATCH_TGT    0x01E12D2C      /* fn_12d2c entry */
+
+volatile uint32_t v256_tableA[5] = { 0x12000000, 0x10000000, 0x10280000, 0x10320000, 0x10348000 };
+volatile uint32_t v256_tableB[5] = { 0x12000800, 0x10000800, 0x10280000, 0x10320000, 0x10348000 };
+volatile uint8_t  v256_installed = 0;
+volatile uint32_t v256_install_calls = 0;
+volatile uint32_t v256_orig_word = 0;
+
+/* v256_mode menu var (CONFIG_INT). Hook SLOT1 reads its LSB (0=OFF,1=PATCH). */
+static CONFIG_INT("crop.v256_mode", v256_mode, 0);
+
+/* Hook template — assembled offline (/tmp/v256_hook.S). 86 bytes.
+ * movw slots: SLOT1(=&v256_mode)=0x02 SLOT2(=&lv_dispsize)=0x10
+ *             SLOT3(=&v256_tableA)=0x22 SLOT4(=&v256_tableB)=0x2a.
+ * Displaced push.w @ 0x4e, B.W placeholder @ 0x52. */
+static const uint8_t v256_hook_template[86] = {
+    0x3f,0xb5,0x4c,0xf6,0xef,0x53,0xca,0xf6,0xab,0x33,0x1c,0x78,
+    0x00,0x2c,0x1c,0xd0,0x4c,0xf6,0xef,0x53,0xca,0xf6,0xab,0x33,
+    0x1c,0x68,0x01,0x2c,0x15,0xd1,0x00,0x98,0x01,0x99,0x4c,0xf6,
+    0xef,0x54,0xca,0xf6,0xab,0x34,0x4c,0xf6,0xef,0x55,0xca,0xf6,
+    0xab,0x35,0x00,0x22,0x54,0xf8,0x22,0x30,0x40,0xf8,0x22,0x30,
+    0x55,0xf8,0x22,0x30,0x41,0xf8,0x22,0x30,0x01,0x32,0x05,0x2a,
+    0xf4,0xdb,0xbd,0xe8,0x3f,0x40,0x2d,0xe9,0xf0,0x47,0xff,0xf7,
+    0xfe,0xbf,
+};
+
+void v256_install(void)
+{
+    if (v256_installed) return;
+    v256_install_calls++;
+
+    /* fn_12d2c first instr = push.w {r4-r8,sb,sl,lr} = 2d e9 f0 47 → MEM = 0x47F0E92D */
+    uint32_t expected_orig = 0x47F0E92D;
+    if (MEM(V256_PATCH_TGT) != expected_orig) return;
+
+    uint8_t *hook = (uint8_t *)V256_HOOK_ADDR;
+    for (uint32_t i = 0; i < sizeof(v256_hook_template); i++)
+        hook[i] = v256_hook_template[i];
+
+    v228_patch_pair(hook, 0x02, /*r3*/ 3, (uint32_t)&v256_mode);
+    v228_patch_pair(hook, 0x10, /*r3*/ 3, (uint32_t)&lv_dispsize);
+    v228_patch_pair(hook, 0x22, /*r4*/ 4, (uint32_t)&v256_tableA[0]);
+    v228_patch_pair(hook, 0x2a, /*r5*/ 5, (uint32_t)&v256_tableB[0]);
+
+    uint32_t back = v228_encode_b_w(V256_HOOK_ADDR + 0x52, V256_PATCH_TGT + 4);
+    *(volatile uint32_t *)(hook + 0x52) = back;
+
+    v256_orig_word = MEM(V256_PATCH_TGT);
+    uint32_t branch = v228_encode_b_w(V256_PATCH_TGT, V256_HOOK_ADDR);
+    MEM(V256_PATCH_TGT) = branch;
+
+    sync_caches();
+    v256_installed = 1;
+}
+
+/* ============================================================================
+ * v260 — fn_153e6 ENTRY hook (Thumb EEKO RAM trampoline, 2026-05-28)
+ *
+ * Architectural pivot after empirical proof: ALL EEKO struct async writes from
+ * idle task = FREEZE (te2+SIZE combo, EEKO SIZE C94 alone, g_config+0x44 alone
+ * — 3 different addresses, same outcome). Only async-safe lever is te2+0x08
+ * alone (cosmetic only — producer fills only 1274 rows, ingest >1274 = noise).
+ *
+ * Solution: intercept fn_153e6 (EEKO IPC cmd 3 = LV reconfigure event) ENTRY,
+ * pre-write target V to all 3 EEKO sources BEFORE fn_153e6 reads them = sync
+ * timing with Canon's natural reconfigure = coherent dispatch downstream.
+ *
+ * Fires on every cmd 3 dispatch (= zoom toggle X1↔X5 = user's existing protocol).
+ * Stable X1 idle = NO fires = no clobber risk.
+ *
+ * Sources patched (all derived from prior reverse, see HANDOFF):
+ *   1. te2 X1 +0x08 @ 0x01E4CD5C    (te2 ingest V, proven async-safe lever)
+ *   2. EEKO SIZE     @ 0x01E81C94   (producer V → C0F11394 SIZE via fn_05894)
+ *   3. scaler-V      @ 0x01E81CA0   (EEKO RSZ engine V → C0F1D04C/050/064 high=V-1;
+ *                                    was g_config+0x44, repurposed 2026-06-01 — this is the
+ *                                    intra-EEKO V field that v260 left native and froze@1290.
+ *                                    NOTE crop_rec.c:142 mislabels 0x01E81CA0 as 'H secondary'; it is V.)
+ *
+ * Risk: hand-assembled Thumb-2 EEKO RAM trampoline. Any byte wrong = brick.
+ * Default v260_mode=0 (=hook installed as no-op pass-through). User enables
+ * PATCH mode via menu AFTER verifying boot. Hook installs via target-byte
+ * sanity check (abort if MEM(0x01E153E6) != 0x4D67B5F0; the earlier
+ * 0x674DB5F0 was a byte-swap error fixed in build #2 — see install code).
+ *
+ * Template asm @ /tmp/v260_hook.S, 148 bytes. Slot offsets:
+ *   0x02=&v260_mode  0x12=&lv_dispsize  0x22=&crop_preset
+ *   0x32=&v260_v_target  0x72=&v260_writes  0x90=B.W back-jump
+ * Displaced originals: push {r4,r5,r6,r7,lr} @ 0x86, movw/movt r5=0x01E80390 @ 0x88-0x8F.
+ * ========================================================================== */
+#define V260_HOOK_ADDR    0x01E50300      /* EEKO RAM gap, above v256 (ends ~0x01E50256) */
+#define V260_PATCH_TGT    0x01E153E6      /* fn_153e6 entry (Thumb) */
+#define V260_BACK_TARGET  0x01E153EA      /* = +4 (post displaced push+ldr) */
+
+volatile int v260_mode     = 0;   /* SAFE BOOT (reverted 2026-06-01): auto-arm froze on boot LV-init.
+                                   * Every working V-patch freezes until MARV/EDMAC downstream follows
+                                   * (structural desync confirmed). Manual menu arm only; coherent multi-
+                                   * branch solution is the real fix in progress. */
+volatile int v260_v_target = 1290;/* producer ceiling (1274+16); = the V already proven coherent for
+                                   * te2+SIZE → isolates the new scaler-V (0x01E81CA0) write as the only var. */
+
+/* BUILD 4/5 (2026-06-02) — coherent g_config V-INPUT patch at the SOURCE.
+ * Hook = cam_dump patch_hook_function @0xFF510FB8 (FUN_00510fb8, the 0x1F0
+ * "__PathDrvWrap_EekoSsrawToYuvLvPa" msg builder = g_config source, byte-1:1).
+ * Patches param_1 V-words BEFORE the memcpy → g_config raised → EEKO recomputes
+ * the WHOLE compositor (FUN_008e34d2, 1280 window→C0F3B0xx) coherently = native-
+ * style mode change, NOT output-force. SAFE (no EEKO hand-asm). Coherent set
+ * (LOG-confirmed B4): +0x44 high16 + +0x144/+0x164/+0x188 low16 = V. H + te2 ratio
+ * untouched. See [[project_final_display_convergence_2026_06_02]]. */
+volatile int b4_arm    = 0;        /* 0 = OFF. 1 = PRODUCER (vssdev develop V + vBUF buffer + g_config source patch). */
+volatile int b4_target = 1290;     /* staged target V; native 1280/1274. 1290→1456→1664 (<=1664). */
+volatile int b4_disp   = 0;        /* DEAD (clobbered live-poke); menu entry removed BUILD 45, var kept for code refs. */
+volatile int b4_diag   = 0;        /* BUILD 45 — 1 = write DISTINCT sentinels (propagation probe), needs b4_arm=1. */
+volatile int e37_install = 0;      /* BUILD 49 — 1 = plant FUN_008e37b8 Thumb ROM hook (the coherent node). Arm during STABLE X1, then zoom-bounce. b4_arm=PATCH/passthrough, b4_target=V. */
+volatile int ch19_skip   = 0;      /* BUILD 55 — 1 = CH19(0x19) off1b 2:1 row-skip (read every other row of full FOV). DECISIVE test: does CH19 feed preview? gated 1x3 X1, full-FOV yb only, reversible (power-cycle). */
+/* BUILD 58 — CH19 develop READ decimation, STAGED armed micro-test (record-safe confirmed wf_f4bed673).
+ * 0=off, 1=passthrough (intercept Canon develop CH19 + native writeback = confirm interception harmless),
+ * 2=mild (yb -= ch19_yb_sub = crop-boundary / crash-boundary probe), 3=full 2:1 (off1b+=pitch, yb/=2).
+ * Gated 1x3 X1 + src 0d3 + Canon ROM caller + full-FOV yb. TEST IN LOSSLESS. Reversible (power-cycle). */
+volatile int ch19_arm    = 0;      /* BUILD 60 — manual CH19-only arm (left for diagnostics). Coherent test uses dev_dec_arm. */
+volatile int ch19_yb_sub = 64;     /* rows subtracted from CH19 yb in ch19_arm=2 (manual) */
+/* BUILD 61 — COHERENT develop decimate: patch BOTH C0F13068 (develop expected-count, high16 = per-mode
+ * height 2339 X1 / 1079 X10, via engio FUN_00290c80 hook) AND CH19 yb (via setedmac hook) together.
+ * BUILD59 proved CH19-alone -> err70 because C0F13068 count stayed 2339. dev_dec_arm: 0=off,
+ * 1=log-only (PASSIVE: confirm engio hook stable + C0F13068 write rate/clobber, NO patch),
+ * 2=mild coherent (both -= dev_dec_sub, no off1b = does matching count avoid err70?),
+ * 3=full 2:1 coherent (C0F13068 high16 -> ~1170 + CH19 off1b 2:1 + yb -> 1170 = real uncrop).
+ * Gated 1x3 X1. TEST LOSSLESS. Reversible (volatile, power-cycle). */
+volatile int dev_dec_arm = 0;      /* BUILD 63 — OFF for clean native OUTPUT-window scan (no decimation interference) */
+volatile int dev_dec_sub = 256;    /* rows subtracted in arm=2 (mild coherent probe) */
+/* BUILD 66 — LESRSZ V-ratio shrink (EEKO YUV resize = THE settable downscaler,
+ * [[project_downscaler_FOUND_lesrsz_2026_06_09]]). Hook = builder FUN_0068b1f8 num/denom
+ * substitute (cam_dump) -> 8-reg cluster + out-dims derived coherently. 0=off, 1=log-only
+ * (PRE-ARMED default per [[feedback_always_prearm_and_warn]] — captures native ratios +
+ * in-dims + call rate, patches NOTHING), 2=mild 0.9 HD (C0F11BCC), 3=mild 0.9 LV (C0F11ACC),
+ * 4=mild both, 5=~2:1 both (261/513). Gated 1x3 X1. APPLY VIA ZOOM-BOUNCE X5->X1! */
+volatile int lesrsz_arm = 1;
+/* BUILD 77 (2026-07-02) — RSZ quad path activation. [[project_rsz_quad_path_reversed_2026_07_02]]
+ * cam_dump b4 hook flips g_config payload word[1] 1->0 (enables the EEKO quad/scaler
+ * path in 1x3 X1) + patches EEKO table 0x01E4C2BC V num/denom in the same reconfigure.
+ * PRE-ARMED log-only per [[feedback_always_prearm_and_warn]]. */
+volatile int rsz_arm = 1;
+/* BUILD 69 — FULL-SET override engine (Bilal parametric method). The visible 1x3 crop = coherent
+ * ~18-reg output-window set; single-reg pokes desync. Engine rides Canon engio (FUN_00290c80),
+ * self-calibrates (no hardcode), mirror-guard, gate 1x3 X1. 0=off, 1=calibrate (capture natives +
+ * derive master/offsets, write nothing — PRE-ARMED), 2=re-assert verbatim (proof: whole-set
+ * interception holds), 3=re-assert parametric (proof: offset model reproduces natives). COHERENCE
+ * PROOF = arm 2/3 keep preview NORMAL (no freeze/tear). Then B70 moves ov_target_v. [[project_bilal_parametric_method_2026_06_09]] */
+volatile int ov_arm = 1;
+volatile int ov_target_v = 0;   /* <=0 => parametric uses captured native master (no-op proof) */
+volatile int ov_shift = 300;    /* BUILD 70 arm=4: develop source-window down-shift rows (band-select) */
+/* BUILD 64 — TIER1 Priority A: shift develop SOURCE window down by N rows (C0F383D0/D4/DC).
+ * Buffer-safe (no size change). 0=off (just logs native Y-start/end). >0 = shift visible band DOWN.
+ * Reveals if full FOV is in develop + if C0F38 source window is the crop & holds vs EEKO. Gated 1x3 X1. */
+volatile int win_yoff = 0;
+volatile uint32_t v260_writes = 0;
+volatile uint8_t  v260_installed = 0;
+volatile uint32_t v260_install_calls = 0;
+volatile uint32_t v260_orig_word = 0;
+volatile uint32_t v260_orig_check = 0;   /* diag: what MEM read at install time */
+volatile uint32_t v260_build_tag  = 0x26052828;  /* 2026-05-28 build #2 (post byte-order fix) */
+
+/* forward decl: crop_preset is defined later in this file (line ~1406) */
+enum crop_preset;
+extern enum crop_preset crop_preset;
+
+/* Hook template — assembled offline (see /tmp/v260_hook.S, 148 bytes).
+ * Placeholders 0xABABCDEF (movw #0xCDEF / movt #0xABAB) runtime-patched. */
+static const uint8_t v260_hook_template[148] = {
+    0x1f,0xb5,0x4c,0xf6,0xef,0x52,0xca,0xf6,0xab,0x32,0x13,0x68,
+    0x01,0x2b,0x40,0xf0,0x38,0x80,0x4c,0xf6,0xef,0x52,0xca,0xf6,
+    0xab,0x32,0x13,0x68,0x01,0x2b,0x40,0xf0,0x30,0x80,0x4c,0xf6,
+    0xef,0x52,0xca,0xf6,0xab,0x32,0x13,0x68,0x01,0x2b,0x40,0xf0,
+    0x28,0x80,0x4c,0xf6,0xef,0x52,0xca,0xf6,0xab,0x32,0x14,0x68,
+    0x40,0xf2,0x00,0x42,0x94,0x42,0xc0,0xf0,0x1e,0x80,0x40,0xf6,
+    0x60,0x12,0x94,0x42,0x00,0xf2,0x19,0x80,0x4c,0xf6,0x5c,0x52,
+    0xc0,0xf2,0xe4,0x12,0x14,0x60,0x41,0xf6,0x94,0x42,0xc0,0xf2,
+    0xe8,0x12,0x14,0x60,0x41,0xf6,0xa0,0x42,0xc0,0xf2,0xe8,0x12,
+    0x14,0x60,0x00,0xbf,0x00,0xbf,0x4c,0xf6,0xef,0x52,0xca,0xf6,
+    0xab,0x32,0x13,0x68,0x03,0xf1,0x01,0x03,0x13,0x60,0xbd,0xe8,
+    0x1f,0x40,0xf0,0xb5,0x40,0xf2,0x90,0x35,0xc0,0xf2,0xe8,0x15,
+    0xff,0xf8,0x00,0xf0,
+};
+
+void v260_install(void)
+{
+    if (v260_installed) return;
+    v260_install_calls++;
+
+    /* Sanity: fn_153e6 entry MUST match expected push+ldr signature.
+     * push {r4,r5,r6,r7,lr} = 0xB5F0, ldr r5,[pc,#0x19c] T1: imm8=0x67 → 16-bit = 0x4D67.
+     * MEM(0x01E153E6) little-endian = 0x4D67_B5F0. (Empirically confirmed via V_OV_V260
+     * check field pt0001_*; previous 0x674DB5F0 expectation was byte-swap error.) */
+    uint32_t expected_orig = 0x4D67B5F0;
+    uint32_t current = MEM(V260_PATCH_TGT);
+    v260_orig_check = current;  /* diag for V_OV_V260 */
+    if (current != expected_orig) return;
+
+    uint8_t *hook = (uint8_t *)V260_HOOK_ADDR;
+    for (uint32_t i = 0; i < sizeof(v260_hook_template); i++)
+        hook[i] = v260_hook_template[i];
+
+    v228_patch_pair(hook, 0x02, /*r2*/ 2, (uint32_t)&v260_mode);
+    v228_patch_pair(hook, 0x12, /*r2*/ 2, (uint32_t)&lv_dispsize);
+    v228_patch_pair(hook, 0x22, /*r2*/ 2, (uint32_t)&crop_preset);
+    v228_patch_pair(hook, 0x32, /*r2*/ 2, (uint32_t)&v260_v_target);
+    v228_patch_pair(hook, 0x72, /*r2*/ 2, (uint32_t)&v260_writes);
+
+    /* FIX 2026-06-01 (Phase 2 writes=0 root cause): the asm template bakes
+     * `cmp r3,#1` for the crop_preset gate @ +0x2c, but CROP_PRESET_1x3 = 17
+     * (enum), NOT 1 → gate never opened in 1x3 (crop_preset==17 at runtime,
+     * confirmed: crop_preset=CROP_PRESET_MENU @3790, all other gates use the
+     * symbol). NOTE literal 17 — enum body is defined later (@1384) so the
+     * symbol CROP_PRESET_1x3 is not visible here; keep in sync if enum reorders. */
+    hook[0x2c] = 17;  /* = CROP_PRESET_1x3 */
+
+    /* Patch trailing B.W to continue at fn_153e6+4 (post-displaced push+ldr) */
+    uint32_t back = v228_encode_b_w(V260_HOOK_ADDR + 0x90, V260_BACK_TARGET);
+    *(volatile uint32_t *)(hook + 0x90) = back;
+
+    /* Backup orig word, then patch entry B.W → hook */
+    v260_orig_word = MEM(V260_PATCH_TGT);
+    uint32_t branch = v228_encode_b_w(V260_PATCH_TGT, V260_HOOK_ADDR);
+    MEM(V260_PATCH_TGT) = branch;
+
+    sync_caches();
+    v260_installed = 1;
+}
+
 /* v200/v201 — Preview_V/H stretch sliders (per-cent of Bilal native).
  * V native = 0x0309 (777). H native = 0x0488 (1160).
  * 100 = native (baseline). >100 = stretch. Recomputes V_eff/H_eff/H4
  * for all active Bilal groups in zoom5 polling. */
-static CONFIG_INT("crop.bilal_h_stretch", bilal_h_stretch, 100);
+/* v232 (2026-05-11): bilal_h_stretch non-static — sharable with cam_dump
+ * for synchronized Bilal ICU + EEKO RAM coherent override. */
+CONFIG_INT("crop.bilal_h_stretch", bilal_h_stretch, 100);
 static CONFIG_INT("crop.bilal_v_stretch", bilal_v_stretch, 100);
 /* v201 — generic offset pad sliders for the +N constants in Bilal formula.
  * v_pad added to all (V+x) constants (+6, +9, +a, +7). h_pad added to all
@@ -227,7 +1480,7 @@ extern int AeWbTask_Disabled();
 /* presets are not enabled right away (we need to go to play mode and back)
  * so we keep two variables: what's selected in menu and what's actually used.
  * note: the menu choices are camera-dependent */
-static enum crop_preset crop_preset = 0;
+enum crop_preset crop_preset = 0;   /* non-static: v260 hook addr-takes for gate */
 
 /* must be assigned in crop_rec_init */
 static enum crop_preset * crop_presets = 0;
@@ -2727,187 +3980,170 @@ static struct menu_entry crop_rec_menu[] =
                 .help2  = "Use with Bilal groups + V/H sliders for desqueeze in zoom5.\n",
             },
             {
-                .name   = "  +Bilal g3B (4)",
-                .priv   = &bilal_g3B,
+                .name   = "  Lock AF box",
+                .priv   = &bilal_lock_afframe,
                 .max    = 1,
                 .choices = CHOICES("OFF", "ON"),
-                .help   = "v199 — main compositor 3B054/070/074/0DC NATIVE x5",
-                .help2  = "Should be safe (v195 3B0DC alone OK, 3B baseline OK).\n",
+                .help   = "Keep focus box centered (Bilal: pos changes break preview)",
+                .help2  = "Polling calls center_lv_afframe() in zoom modes.\n"
+                          "Recommended ON during desqueeze tests.\n",
             },
             {
-                .name   = "  +Bilal g3A (3)",
-                .priv   = &bilal_g3A,
+                .name   = "  v235 geo+MMIO sampler",
+                .priv   = (int*)&v235_enable,
                 .max    = 1,
-                .choices = CHOICES("OFF", "ON"),
-                .help   = "v199 — mid compositor 3A04C/0A0/0B0",
-                .help2  = "Risk: mode 10 (3A0xx 1.5x) freezed in 1x3 mode.\n"
-                          "But here NATIVE x5 in already-x5 mode — should be no-op.\n",
+                .choices = CHOICES("OFF", "CAPTURE"),
+                .help   = "Sampler: 23-word geo @ 0x00056910 + 12x C0F42xxx + 16x C0F38xxx per LV mode.",
+                .help2  = "OFF: lines emitted but counts=0. CAPTURE: per-mode\n"
+                          "snapshot on first observation. PASSIVE — no writes.\n"
+                          "Test seq: ON, LV x1 (5s), x5 (5s), x10 (5s), dump.\n",
             },
             {
-                .name   = "  +Bilal g38 (8)",
-                .priv   = &bilal_g38,
+                .name   = "Desqueeze: ARM master",
+                .priv   = (int*)&b4_arm,
                 .max    = 1,
-                .choices = CHOICES("OFF", "ON"),
-                .help   = "v199 — preview chain 38070-380A4 — DANGEROUS",
-                .help2  = "Per memory: 38xxx is 5D3-INERT (writes propagate but ignored).\n"
-                          "Most likely freeze culprit in v198. Test last.\n",
+                .choices = CHOICES("OFF", "ON (producer+buffer+g_config)"),
+                .help   = "Master switch: producer p[0xc] (FUN_0050a688) + YUV buffer Ext1 +",
+                .help2  = "g_config source patch (+0x144/+0x164/+0x188/+0x46 read-window/+0x178).\n"
+                          "Gate 1x3 + X1. te2/H untouched. Set 'Desqueeze: target height' first.\n",
             },
             {
-                .name   = "  +Bilal g42 (3)",
-                .priv   = &bilal_g42,
-                .max    = 1,
-                .choices = CHOICES("OFF", "ON"),
-                .help   = "v199 — YUV path 42014/4204C/42194",
-                .help2  = "Memory v181: Canon overrides 42014 per-frame.\n"
-                          "Polling vs Canon race likely.\n",
+                .name   = "Desqueeze: target height (V)",
+                .priv   = (int*)&b4_target,
+                .min    = 1024,
+                .max    = 1664,
+                .unit   = UNIT_DEC,
+                .help   = "Free entry: SET=edit, LEFT/RIGHT=move digit, UP/DOWN=change digit.",
+                .help2  = "Target V rows. Native 1274/1280. Code patches t>1280 (<=1280 = no-op).",
             },
             {
-                .name   = "  +Bilal g1A (1)",
-                .priv   = &bilal_g1A,
+                .name   = "Desqueeze: DIAG sentinel probe",
+                .priv   = (int*)&b4_diag,
                 .max    = 1,
-                .choices = CHOICES("OFF", "ON"),
-                .help   = "v199 — YUV resize finalize 1A00C single",
-                .help2  = "Smallest group. Safe to test.\n",
+                .choices = CHOICES("OFF (real patch)", "ON (sentinel probe)"),
+                .help   = "Debug only: with ARM=ON, writes DISTINCT per-field sentinels instead of",
+                .help2  = "real V (1444/1464/1488/+0x46=1446/+0x178=1478). Read V_OV_RWSCAN +\n"
+                          "V_OV_SENTRB in log to see which source writes reach the working copy.\n",
             },
             {
-                .name   = "  +Bilal IPIPE (3)",
-                .priv   = &bilal_ipipe,
+                .name   = "Desqueeze: E37 ROM hook (install)",
+                .priv   = (int*)&e37_install,
                 .max    = 1,
-                .choices = CHOICES("OFF", "ON"),
-                .help   = "v203 — IPIPE 11354/11394/11450 polling H stretch",
-                .help2  = "v203 RESULT: freeze at h_stretch=101+. ICU writes do\n"
-                          "not propagate to consumer cascade. Use bilal_preview_h\n"
-                          "(path B) instead for cascade-coherent stretch.\n",
+                .choices = CHOICES("OFF", "ON (plant FUN_008e37b8 hook)"),
+                .help   = "BUILD 49: plant Thumb ROM hook @0xFF8E37CA (THE coherent node, after",
+                .help2  = "g_config memcpy). ARM during STABLE X1 then ZOOM-BOUNCE. ARM master=passthrough\n"
+                          "(integrity) / ON=patch. Read V_OV_E37: fires>0+no-freeze=asm OK. RECOVER=power-cycle.\n",
             },
             {
-                .name   = "  +Preview_H RAM (B)",
-                .priv   = &bilal_preview_h,
+                .name   = "Desqueeze: CH19 off1b 2:1 skip",
+                .priv   = (int*)&ch19_skip,
                 .max    = 1,
-                .choices = CHOICES("OFF", "ON"),
-                .help   = "v204 — modify Preview_Control[5][1] @ 0x01E81C88 in RAM",
-                .help2  = "v204 RESULT: cascade WORKS but freeze at 101+ (HW safety).\n"
-                          "Same threshold as path A. Use bilal_lv_dest instead.\n",
+                .choices = CHOICES("OFF (passthrough)", "ON (every-other-row)"),
+                .help   = "BUILD 55: CH19(0x19) read-side 2:1 row-skip (off1b+=pitch, yb/=2) = read every",
+                .help2  = "other row of full ~2339 FOV. DECISIVE: preview FOV grows = CH19 feeds preview.\n"
+                          "Gate 1x3+X1+full-FOV. ARM during STABLE X1. Read V_OV_CH19. RECOVER=power-cycle.\n",
             },
             {
-                .name   = "  +LV dest 4210 (v205)",
-                .priv   = &bilal_lv_dest,
-                .max    = 1,
-                .choices = CHOICES("OFF", "ON"),
-                .help   = "v205 — LV destination buffer 04210/04214 H stretch",
-                .help2  = "v205 RESULT: writes propagate (no freeze) ALE jen YUV.\n"
-                          "Tedy chroma-only path, ne display master.\n",
+                .name   = "CH19 develop decimate (arm)",
+                .priv   = (int*)&ch19_arm,
+                .max    = 3,
+                .choices = CHOICES("OFF", "1 passthrough", "2 mild (yb-sub)", "3 full 2:1"),
+                .help   = "BUILD 58: CH19 develop READ decimate (record-safe confirmed). STAGED, gate 1x3+X1+",
+                .help2  = "src0d3+ROMcaller+fullFOV. 1=intercept+native(confirm safe+record intact in LOSSLESS),\n"
+                          "2=yb-=sub(crash/crop probe), 3=full 2:1. TEST LOSSLESS. Read V_OV_CH19. RECOVER=power-cycle.\n",
             },
             {
-                .name   = "  +FB 8548 (v206)",
-                .priv   = &bilal_fb_8548,
-                .max    = 1,
-                .choices = CHOICES("OFF", "ON"),
-                .help   = "v206 — 0xC0F08548 FB scaler H stretch",
-                .help2  = "Native runtime 0x0F6F1854. Untested candidate.\n"
-                          "ROM table @ 0xEB5D60. Possibly LCD framebuffer config.\n",
+                .name   = "CH19 yb subtract (arm=2)",
+                .priv   = (int*)&ch19_yb_sub,
+                .min    = 0,
+                .max    = 1280,
+                .unit   = UNIT_DEC,
+                .help   = "BUILD 58: rows subtracted from CH19 yb when arm=2 (crop/crash-boundary probe).",
+                .help2  = "Start small (64). Increase to find where develop-init breaks (BUILD55 full 2:1 crashed).\n",
             },
             {
-                .name   = "  +LCD B074 (v206)",
-                .priv   = &bilal_lcd_b074,
-                .max    = 1,
-                .choices = CHOICES("OFF", "ON"),
-                .help   = "v206 — 0xC0F0B074 LCD compositor H stretch",
-                .help2  = "v206 RESULT: writes lost race vs Canon 42Hz WBITG.\n"
-                          "B074 = WBITG WB integer, ne display master.\n",
+                .name   = "Develop COHERENT decimate (arm)",
+                .priv   = (int*)&dev_dec_arm,
+                .max    = 3,
+                .choices = CHOICES("OFF", "1 log-only", "2 mild coherent", "3 full 2:1"),
+                .help   = "BUILD 61: patch BOTH C0F13068 count + CH19 yb together (BUILD59 desync fix).",
+                .help2  = "1=PASSIVE log (engio hook stable? C0F13068 rate?), 2=both-=sub (matching count avoids\n"
+                          "err70?), 3=full 2:1 -> real uncrop. Gate 1x3+X1. TEST LOSSLESS. Read V_OV_DEVCNT. RECOVER=power-cycle.\n",
             },
             {
-                .name   = "  +D014 LCD (v207)",
-                .priv   = &bilal_d014,
-                .max    = 1,
-                .choices = CHOICES("OFF", "ON"),
-                .help   = "v207 — 0xC0F0D014/D01C LCD scanout candidates",
-                .help2  = "Init values D014=0x000D0270 H=624 + D01C=0x000D0288 H=648.\n"
-                          "Untried 0xC0F0Dxxx range, possibly LCD scanout master.\n",
+                .name   = "Develop dec subtract (arm=2)",
+                .priv   = (int*)&dev_dec_sub,
+                .min    = 0,
+                .max    = 1280,
+                .unit   = UNIT_DEC,
+                .help   = "BUILD 61: rows subtracted from BOTH C0F13068 high16 + CH19 yb when arm=2.",
+                .help2  = "Start 256. If arm=2 avoids err70 -> coherent mechanism works -> go arm=3 (full 2:1).\n",
             },
             {
-                .name   = "  +RAM Dump (v208)",
-                .priv   = &bilal_dump,
-                .max    = 1,
-                .choices = CHOICES("OFF", "ON"),
-                .help   = "v208 — Dump Preview_Control + Preview state + mode-table[2]",
-                .help2  = "Reads 0x01E81C70/A80, 0x01E4C2DC into v208_pc/ps/mt arrays.\n"
-                          "No MMIO write. cam_dump must add readers for these vars.\n",
+                .name   = "Win Y-shift (TIER1 probe)",
+                .priv   = (int*)&win_yoff,
+                .min    = 0,
+                .max    = 1050,
+                .unit   = UNIT_DEC,
+                .help   = "BUILD 64: shift develop SOURCE window DOWN by N rows (C0F383D0/D4/DC). Buffer-safe.",
+                .help2  = "0=off (logs native Y-start/end). ~600=middle band, ~1050=bottom. If preview shows LOWER\n"
+                          "scene -> full FOV is in develop + C0F38 source window=crop & holds. Read V_OV_WIN. Gate 1x3 X1.\n",
             },
             {
-                .name   = "  +Coherent H (v210)",
-                .priv   = &bilal_coherent_h,
-                .max    = 1,
-                .choices = CHOICES("OFF", "ON"),
-                .help   = "v210 — Coherent H stretch (FROZEN @ h=110)",
-                .help2  = "Cascade WORKS (11354/94 stretched) but Canon flipl\n"
-                          "PSA80[0] z 5 na 1 = mode_idx safety classifier fired.\n"
-                          "Use v211 lock5 instead.\n",
+                .name   = "Full-set override (arm)",
+                .priv   = (int*)&ov_arm,
+                .max    = 4,
+                .choices = CHOICES("OFF", "1 calibrate", "2 reassert verb", "3 reassert param", "4 shift band"),
+                .help   = "BUILD 70: Bilal full-set override engine (develop set, rides Canon engio).",
+                .help2  = "1=calib. 2/3=proof (preview NORMAL=ok). 4=shift develop source-window DOWN by ov_shift\n"
+                          "(band-select, buffer-safe): does visible band move + EEKO follow? Gate 1x3 X1. V_OV_FULLSET. RECOVER=power-cycle.\n",
             },
             {
-                .name   = "  +Coherent+Lock5 (v211)",
-                .priv   = &bilal_lock5,
-                .max    = 1,
-                .choices = CHOICES("OFF", "ON"),
-                .help   = "v211 — Coherent H + force PSA80[0]=5 (RESULT: 1 frame YUV → freeze)",
-                .help2  = "Race partial win (1 frame visible) but classifier still triggered.\n"
-                          "Try v212 uniform zoom (preserves H/V ratio).\n",
+                .name   = "Override shift rows (arm=4)",
+                .priv   = (int*)&ov_shift,
+                .min    = 0,
+                .max    = 1050,
+                .unit   = UNIT_DEC,
+                .help   = "BUILD 70: rows to shift develop source-window DOWN in arm=4 (coherent band-select).",
+                .help2  = "~300=show middle band, ~1050=bottom. Coherent set (Y-start+Y-end together) vs BUILD64\n"
+                          "single shift: does compositor follow cleanly (no doubling/tear)? = decisive EEKO test.\n",
             },
             {
-                .name   = "  +Uniform Zoom (v212)",
-                .priv   = &bilal_uniform,
-                .max    = 1,
-                .choices = CHOICES("OFF", "ON"),
-                .help   = "v212 — Proportional H+V stretch (ratio FALSIFIED)",
-                .help2  = "Even uniform 1.5 ratio FREEZES. Safety NOT ratio-based.\n"
-                          "Try v213 preview_state TRUE source modification.\n",
+                .name   = "LESRSZ V-shrink (arm)",
+                .priv   = (int*)&lesrsz_arm,
+                .max    = 5,
+                .choices = CHOICES("OFF/restore", "1 log-only", "2 mild 0.9 LV", "3 2:1 LV", "4 mild noAD0", "5 restore"),
+                .help   = "BUILD 67: DIRECT poke LV resize AC8=shrink+ACC=ratio+AD0=step (one-shot, vsync).",
+                .help2  = "BUILD66 RCA: writer=EEKO, AC8/ACC static after init -> poke may HOLD. 2=0.9 squeeze\n"
+                          "probe, 3=2:1, 4=no-AD0 diag, 0/5=restore. Gate 1x3+X1. V_OV_LESRSZ2 (clob=EEKO rewrite). RECOVER=power-cycle.\n",
             },
             {
-                .name   = "  +Pstate Src (v213)",
-                .priv   = &bilal_pstate_src,
+                .name   = "RSZ quad V (arm)",
+                .priv   = (int*)&rsz_arm,
+                .max    = 4,
+                .choices = CHOICES("OFF/restore", "1 log-only", "2 path-switch", "3 V 1/2 squash", "4 V 0.89 mild"),
+                .help   = "BUILD 77: enable EEKO quad/RSZ path in 1x3 X1 (payload w1->0 + tbl V ratio).",
+                .help2  = "1=log (default). 2=switch only (expect NO visual change = path OK). 3=half-V\n"
+                          "squash proof, 4=mild 0.89. Apply via zoom-bounce X5->X1. Gate 1x3 X1. Read V_OV_RSZ. RECOVER=power-cycle.\n",
+            },
+            {
+                .name   = "vBUF YUV buffer redirect",
+                .priv   = (int*)&vbuf_arm,
                 .max    = 1,
-                .choices = CHOICES("OFF", "ON"),
-                .help   = "v213 — Modify preview_state[+0x15C] = TRUE H source",
-                .help2  = "EEKO computes Preview_Control[+0x30] = piVar1[0x57] = "
-                          "preview_state[+0x15C] @ 0x01E81BDC.\n"
-                          "Modify deepest source. + Preview_Control + mode_idx lock.\n",
+                .choices = CHOICES("OFF", "ON (auto)"),
+                .help   = "Redirect LV YUV buf -> Ext1 (0x4A000000). Bilal step 3 (buffer before V).",
+                .help2  = "Build1: redirect only, native V (de-risk). Auto-armed default ON.\n"
+                          "Hook FUN_00166080 type-0xd. V_OV_BUF logs. OFF if 1x3 LV crashes.\n",
             },
             {
                 .name   = "  Bilal H stretch %",
                 .priv   = &bilal_h_stretch,
                 .min    = 100,
-                .max    = 200,
+                .max    = 800,
                 .unit   = UNIT_DEC,
-                .help   = "Preview_H stretch (100=native 0x0488, 150=1.5x desqueeze)",
-                .help2  = "Recomputes H_eff for ALL active Bilal groups in zoom5.\n"
-                          "For visible stretch, enable g3B + g38 + g42 (all three).\n",
-            },
-            {
-                .name   = "  Bilal V stretch %",
-                .priv   = &bilal_v_stretch,
-                .min    = 90,
-                .max    = 130,
-                .unit   = UNIT_DEC,
-                .help   = "Preview_V stretch (100=native 0x0309). Tune bottom alignment.",
-                .help2  = "Bottom pink lemy at 100% suggest V slightly less than HW expects.\n"
-                          "Try 102-105 to fill bottom strip.\n",
-            },
-            {
-                .name   = "  Bilal V pad",
-                .priv   = &bilal_v_pad,
-                .min    = -16,
-                .max    = 32,
-                .unit   = UNIT_DEC,
-                .help   = "Additive pad for all (V+x) constants in Bilal formula.",
-                .help2  = "Adjusts +6/+9/+a/+7 offsets uniformly. 0 = native Bilal.\n",
-            },
-            {
-                .name   = "  Bilal H pad",
-                .priv   = &bilal_h_pad,
-                .min    = -64,
-                .max    = 128,
-                .unit   = UNIT_DEC,
-                .help   = "Additive pad for all H/H4 trailing constants.",
-                .help2  = "Adjusts +57/+4f/+07/+05/+06 offsets uniformly. 0 = native.\n",
+                .help   = "Preview_H stretch 100..800% (8x). 200=2:1 anamorphic.",
+                .help2  = "v240 path. 700-800 = empirical pink-mixer 'unwind' test.\n"
+                          "800% × 0x4AC = 0x2560 < 0x2600 guard. Risk: EDMAC overrun.\n",
             },
             {
                 .name   = "set 25fps",
@@ -3605,6 +4841,193 @@ static void iso()
 /* when closing ML menu, check whether we need to refresh the LiveView */
 static unsigned int crop_rec_polling_cbr(unsigned int unused)
 {
+    /* v224 — research snapshot. Runs FIRST, unconditional on toggle.
+     * No gates beyond toggle + lv. Captures each zoom mode once when stable. */
+    if (bilal_v224 && lv && !RECORDING)
+    {
+        if (lv_dispsize == v224_last_dispsize)
+        {
+            v224_stable_frames++;
+        }
+        else
+        {
+            v224_stable_frames = 0;
+            v224_last_dispsize = lv_dispsize;
+        }
+
+        int slot = -1;
+        uint8_t bit = 0;
+        if      (lv_dispsize == 1)  { slot = 0; bit = 0x01; }
+        else if (lv_dispsize == 5)  { slot = 1; bit = 0x02; }
+        else if (lv_dispsize == 10) { slot = 2; bit = 0x04; }
+
+        if (slot >= 0
+            && v224_stable_frames >= V224_STABLE_REQ
+            && !(v224_captured & bit))
+        {
+            volatile uint32_t *dst = (slot == 0) ? v224_snap_x1
+                                  : (slot == 1) ? v224_snap_x5
+                                                : v224_snap_x10;
+            int idx = 0;
+            for (int r = 0; v224_ranges[r].count; r++)
+            {
+                uint32_t base = v224_ranges[r].base;
+                uint32_t cnt  = v224_ranges[r].count;
+                for (uint32_t i = 0; i < cnt && idx < V224_TOTAL; i++)
+                {
+                    dst[idx++] = MEM(base + i * 4);
+                }
+            }
+            v224_captured |= bit;
+            v224_capture_evts++;
+        }
+        else if (slot < 0 || (v224_captured & bit))
+        {
+            v224_skips++;
+        }
+    }
+    else if (!bilal_v224 && v224_captured != 0)
+    {
+        /* Toggle OFF: reset captured mask so next ON cycle starts fresh */
+        v224_captured = 0;
+        v224_stable_frames = 0;
+        v224_last_dispsize = 0;
+    }
+
+    /* v225 (v226 v3) — always-on recording + per-mode cap reset.
+     * On arm: populate last_seen, no events. While active: record diffs,
+     * per-addr cap 4. On lv_dispsize change: reset addr_count[] so each
+     * mode gets fresh 4-event budget per addr. wins counter tracks
+     * detected transitions (sanity check). */
+    /* arm_pending fires baseline UNCONDITIONALLY — no lv gate so user can
+     * arm before entering LV without getting stuck. Event capture below
+     * still requires lv. */
+    if (v225_arm_pending)
+    {
+        /* Baseline: populate last_seen, NO events recorded. */
+        int idx = 0;
+        for (int r = 0; v225_ranges[r].count; r++)
+        {
+            uint32_t base = v225_ranges[r].base;
+            uint32_t cnt  = v225_ranges[r].count;
+            for (uint32_t i = 0; i < cnt && idx < V225_TOTAL; i++, idx++)
+            {
+                v225_last_seen[idx]  = MEM(base + i * 4);
+                v225_addr_count[idx] = 0;
+            }
+        }
+        v225_arm_pending      = 0;
+        v225_active           = 1;
+        v225_tick             = 0;
+        v225_evt_count        = 0;
+        v225_overflow         = 0;
+        v225_window_opens     = 0;
+        v225_addr_capped      = 0;
+        v225_window_remaining = 0;
+        v225_prev_disp        = (uint32_t)lv_dispsize;
+        v225_arm_ms           = (uint32_t)get_ms_clock();
+
+        /* v228 chokepoint hook — co-arm with v225 polling sweep.
+         * Reset ring, install firmware patch, then enable logging. Install
+         * order matters: patch placeholders must resolve to live globals
+         * BEFORE the B.W goes live (handled inside v228_install). */
+        if (v228_enable)
+        {
+            v228_evt_count = 0;
+            v228_overflow  = 0;
+            v228_install();
+            v228_active    = 1;
+            /* v255 — co-arm IPC cmd-dispatch logger (fn_1B938). Reset + active. */
+            v255_evt_count = 0;
+            v255_overflow  = 0;
+            v255_install();
+            v255_active    = 1;
+        }
+    }
+    else if (v225_active && lv && !RECORDING)
+    {
+        {
+            v225_tick++;
+
+            /* Auto-stop after fixed real-time duration */
+            uint32_t now_ms = (uint32_t)get_ms_clock();
+            if ((now_ms - v225_arm_ms) >= V225_AUTO_STOP_MS)
+            {
+                v225_active = 0;
+                v225_flush_request = 1;  /* cam_dump task will push 'X' */
+                /* Co-stop v228 chokepoint capture */
+                if (v228_installed)
+                {
+                    v228_active = 0;
+                    v228_uninstall();
+                    v228_flush_request = 1;
+                }
+                if (v255_installed)
+                {
+                    v255_active = 0;
+                    v255_uninstall();
+                }
+            }
+
+            /* Diagnostic: track lv_dispsize even if no transition detected */
+            uint32_t cur_disp = (uint32_t)lv_dispsize;
+            if (cur_disp > v225_max_disp_seen) v225_max_disp_seen = cur_disp;
+
+            /* Mode change: reset per-addr cap so each mode gets fresh budget */
+            if (cur_disp != v225_prev_disp)
+            {
+                v225_prev_disp = cur_disp;
+                /* Record distinct dispsize sequence for diagnostic */
+                if (v225_disp_seq_idx < 16)
+                {
+                    v225_disp_seq[v225_disp_seq_idx++] = cur_disp;
+                }
+                for (int i = 0; i < V225_TOTAL; i++)
+                {
+                    v225_addr_count[i] = 0;
+                }
+                v225_window_opens++;
+            }
+
+            int idx = 0;
+            uint8_t mode = (uint8_t)lv_dispsize;
+            for (int r = 0; v225_ranges[r].count; r++)
+            {
+                uint32_t base = v225_ranges[r].base;
+                uint32_t cnt  = v225_ranges[r].count;
+                for (uint32_t i = 0; i < cnt && idx < V225_TOTAL; i++, idx++)
+                {
+                    uint32_t v = MEM(base + i * 4);
+                    if (v != v225_last_seen[idx])
+                    {
+                        if (v225_addr_count[idx] < V225_PER_ADDR_CAP)
+                        {
+                            if (v225_evt_count < V225_MAX_EVTS)
+                            {
+                                v225_evts[v225_evt_count].addr    = base + i * 4;
+                                v225_evts[v225_evt_count].new_val = v;
+                                v225_evts[v225_evt_count].old_val = v225_last_seen[idx];
+                                v225_evts[v225_evt_count].tick    = (uint16_t)v225_tick;
+                                v225_evts[v225_evt_count].mode    = mode;
+                                v225_evt_count++;
+                                v225_addr_count[idx]++;
+                            }
+                            else
+                            {
+                                v225_overflow++;
+                            }
+                        }
+                        else
+                        {
+                            v225_addr_capped++;
+                        }
+                        v225_last_seen[idx] = v;
+                    }
+                }
+            }
+        }
+    }
+
     /* v170 zoom_lock — install A and B hooks once on first non-zero zoom_lock.
      * Hooks are benign when their gate fails (passive count only). No polling
      * patch (Strategy C/v168/v169 was patch_memory toxic — DO NOT REPEAT). */
@@ -3703,7 +5126,7 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
             else       v175_skips++;
         }
         else if (eeko_override == 1
-                 && (bilal_g3B || bilal_g3A || bilal_g38 || bilal_g42 || bilal_g1A || bilal_ipipe || bilal_preview_h || bilal_lv_dest || bilal_fb_8548 || bilal_lcd_b074 || bilal_d014 || bilal_dump || bilal_coherent_h || bilal_lock5 || bilal_uniform || bilal_pstate_src || bilal_full_z5)
+                 && (bilal_g3B || bilal_g3A || bilal_g38 || bilal_g42 || bilal_g1A || bilal_ipipe || bilal_preview_h || bilal_lv_dest || bilal_fb_8548 || bilal_lcd_b074 || bilal_d014 || bilal_dump || bilal_coherent_h || bilal_lock5 || bilal_uniform || bilal_pstate_src || bilal_lock_afframe || bilal_out_stretch || bilal_v217 || bilal_v218 || bilal_v219 || bilal_v222 || bilal_v223 || bilal_v233 || bilal_full_z5)
                  && lv && !RECORDING
                  && CROP_PRESET_MENU == CROP_PRESET_1x3
                  && v175_shadow_base != 0
@@ -3926,6 +5349,628 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
                 /* Lock mode_idx to 5 (defensive) */
                 MEM(0x01E81A80) = 5;
                 v213_writes++;
+            }
+            /* v214 — Lock AF box centered. Bilal note: focus box pos changes
+             * trigger Canon preview reconfig (compositor pos, IPIPE crop) which
+             * can break our cascade and produce black/frozen preview.
+             * Calling center_lv_afframe() once per polling tick (every 100ms)
+             * counter-acts user accidental input or Canon auto-positioning.
+             * Only effective in zoom modes where AF box concept exists. */
+            if (bilal_lock_afframe && lv_dispsize >= 5)
+            {
+                center_lv_afframe();
+                v214_afframe_centers++;
+            }
+            /* v215 — OUTPUT stretch (post-cascade scaler upscale).
+             * Targets x5 (lv_dispsize == 5). Native:
+             *   11450 = 0x04370653 (V=1079, H=1619)
+             *   11588 = 0x02FF047F (V=767, H=1151)
+             *   1A00C = 0x02FF047F
+             * Slider 100=native; 150 = 1.5× desqueeze.
+             * Write both shadow and MMIO (Bilal EngDrvOut pattern). */
+            if (bilal_out_stretch && lv_dispsize == 5)
+            {
+                int pct = bilal_h_stretch;
+                if (pct < 100 || pct > 200) pct = 100;
+                /* H_native: 11450=0x0653 (1619), 11588/1A00C=0x047F (1151) */
+                uint32_t h_11450 = (0x0653 * pct) / 100;
+                uint32_t h_other = (0x047F * pct) / 100;
+                /* Cap at native HD bounds (0x077F = 1919 max for 11450 H field) */
+                if (h_11450 > 0x077F) h_11450 = 0x077F;
+                if (h_other > 0x077F) h_other = 0x077F;
+                uint32_t v_11450 = 0x0437;       /* keep V native */
+                uint32_t v_other = 0x02FF;
+                uint32_t target_11450 = (v_11450 << 16) | h_11450;
+                uint32_t target_11588 = (v_other << 16) | h_other;
+                uint32_t target_1A00C = (v_other << 16) | h_other;
+                v215_h_target = h_11450;
+                /* Read current and skip if already match (avoid race rewrites) */
+                if (shamem_read(0xC0F11450) != target_11450 ||
+                    shamem_read(0xC0F11588) != target_11588 ||
+                    shamem_read(0xC0F1A00C) != target_1A00C)
+                {
+                    /* Bilal pattern: shadow_base + offset = ICU shadow,
+                     * EngDrvOutLV = MMIO + EEKO sync */
+                    EngDrvOutLV(0xC0F11450, target_11450);
+                    EngDrvOutLV(0xC0F11588, target_11588);
+                    EngDrvOutLV(0xC0F1A00C, target_1A00C);
+                    /* Also poke shadow buffer so reads stay coherent */
+                    MEM(v175_shadow_base + 0x11450) = target_11450;
+                    MEM(v175_shadow_base + 0x11588) = target_11588;
+                    MEM(v175_shadow_base + 0x1A00C) = target_1A00C;
+                    v215_writes++;
+                }
+                else
+                {
+                    v215_skips++;
+                }
+            }
+            /* v217 — Bilal port with 5D3 calibrated values + PDM stability gate.
+             * Targets only x5 mode. Avoids IPIPE2/3 (HW DMA freeze path).
+             * Modifies 16 downstream regs (38xxx CH0 + 3A0xx YUV + 3B0xx
+             * compositor + 1A00C chroma) with empirically-measured native x5
+             * values, scaling H field by slider %.
+             *
+             * Stability gate: lv_dispsize==5 AND PathDriveMode->zoom==5
+             * (PDM @ 0x56424 >> 16 = u16 zoom field).
+             * Skips all writes during transition window. */
+            if (bilal_v217)
+            {
+                /* Stability gate */
+                uint32_t pdm_zoom = (MEM(0x56424) >> 16) & 0xFFFF;
+                if (lv_dispsize != 5 || pdm_zoom != 5)
+                {
+                    v217_gate_blocks++;
+                }
+                else
+                {
+                    int pct = bilal_h_stretch;
+                    if (pct < 100 || pct > 200) pct = 100;
+
+                    /* Native x5 H = 0x480 (1152). H_stretched = (0x480*pct)/100. */
+                    uint32_t H = 0x480;
+                    uint32_t Hs = (H * pct) / 100;
+                    uint32_t H4 = H / 4;          /* used in 38078/7C/84/A0/A4 */
+                    uint32_t H4s = Hs / 4;
+                    v217_h_target = Hs;
+
+                    /* Compute targets per Bilal-pattern with 5D3 native deltas.
+                     * For each reg: take native VALUE, replace H component with
+                     * stretched H. V keeps native (no V stretch in this toggle).
+                     *
+                     * Native x5 (all at H=0x480):
+                     *   38070 = 0x0317 012A   →  V_part=0x317, H_part=0x12A=H/4+0xA
+                     *   38078 = 0x012B 0001   →  H_part=0x12B=H/4+0xB
+                     *   3807C = 0x012A 0000   →  H_part=0x12A=H/4+0xA
+                     *   38080 = 0x0315 0002   →  V_part=0x315, no H
+                     *   38084 = 0x012C 0000   →  H_part=0x12C=H/4+0xC
+                     *   38094 = 0x0318 0000   →  V_part=0x318, no H
+                     *   380A0 = 0x012C 0000   →  H_part=0x12C
+                     *   380A4 = 0x012C 0000   →  H_part=0x12C
+                     *   3A04C = 0x030F 04AB   →  V_part=0x30F, H_part=0x4AB
+                     *   3A0A0 = 0x0313 0490   →  V_part=0x313, H_part=0x490=H+0x10
+                     *   3A0B0 = 0x0313 0490   →  V_part=0x313, H_part=0x490
+                     *   3B054 = 0x030F 048F   →  V_part=0x30F, H_part=0x48F=H+0xF
+                     *   3B070 = 0x030F 04DF   →  V_part=0x30F, H_part=0x4DF=H+0x5F
+                     *   3B074 = 0x0309 04DF   →  V_part=0x309, H_part=0x4DF
+                     *   3B0DC = 0x0304 04D3   →  V_part=0x304, H_part=0x4D3=H+0x53
+                     *   1A00C = 0x02FF 047F   →  V_part=0x2FF, H_part=0x47F=H-1
+                     *
+                     * H_part is computed from H (current Hs after stretch).
+                     * V_part stays at native (we don't stretch V here). */
+
+                    /* H_part computations (5D3 calibrated) */
+                    uint32_t hp_38070 = H4s + 0xA;       /* H/4 + 0xA */
+                    uint32_t hp_38078 = H4s + 0xB;
+                    uint32_t hp_3807C = H4s + 0xA;
+                    uint32_t hp_38084 = H4s + 0xC;
+                    uint32_t hp_380A0 = H4s + 0xC;
+                    uint32_t hp_3A04C = Hs * 0x4AB / H;  /* preserve scale ratio */
+                    /* Actually 0x4AB doesn't fit clean H+const. Use proportional: */
+                    if (hp_3A04C > 0x07FF) hp_3A04C = 0x07FF;
+                    uint32_t hp_3A0A0 = Hs + 0x10;
+                    uint32_t hp_3A0B0 = Hs + 0x10;
+                    uint32_t hp_3B054 = Hs + 0xF;
+                    uint32_t hp_3B070 = Hs + 0x5F;
+                    uint32_t hp_3B074 = Hs + 0x5F;
+                    uint32_t hp_3B0DC = Hs + 0x53;
+                    uint32_t hp_1A00C = Hs - 1;
+
+                    /* Targets: V_part native | H_part computed */
+                    uint32_t t_38070 = (0x0317 << 16) | hp_38070;
+                    uint32_t t_38078 = (hp_38078 << 16) | 1;
+                    uint32_t t_3807C = (hp_3807C << 16);
+                    uint32_t t_38080 = (0x0315 << 16) | 2;
+                    uint32_t t_38084 = (hp_38084 << 16);
+                    uint32_t t_38094 = (0x0318 << 16);
+                    uint32_t t_380A0 = (hp_380A0 << 16);
+                    uint32_t t_380A4 = (hp_380A0 << 16);
+                    uint32_t t_3A04C = (0x030F << 16) | hp_3A04C;
+                    uint32_t t_3A0A0 = (0x0313 << 16) | hp_3A0A0;
+                    uint32_t t_3A0B0 = (0x0313 << 16) | hp_3A0B0;
+                    uint32_t t_3B054 = (0x030F << 16) | hp_3B054;
+                    uint32_t t_3B070 = (0x030F << 16) | hp_3B070;
+                    uint32_t t_3B074 = (0x0309 << 16) | hp_3B074;
+                    uint32_t t_3B0DC = (0x0304 << 16) | hp_3B0DC;
+                    uint32_t t_1A00C = (0x02FF << 16) | hp_1A00C;
+
+                    /* Skip if all match (no-op slider 100%) */
+                    if (shamem_read(0xC0F38070) != t_38070 ||
+                        shamem_read(0xC0F3B054) != t_3B054 ||
+                        shamem_read(0xC0F1A00C) != t_1A00C)
+                    {
+                        EngDrvOutLV(0xC0F38070, t_38070);
+                        EngDrvOutLV(0xC0F38078, t_38078);
+                        EngDrvOutLV(0xC0F3807C, t_3807C);
+                        EngDrvOutLV(0xC0F38080, t_38080);
+                        EngDrvOutLV(0xC0F38084, t_38084);
+                        EngDrvOutLV(0xC0F38094, t_38094);
+                        EngDrvOutLV(0xC0F380A0, t_380A0);
+                        EngDrvOutLV(0xC0F380A4, t_380A4);
+                        EngDrvOutLV(0xC0F3A04C, t_3A04C);
+                        EngDrvOutLV(0xC0F3A0A0, t_3A0A0);
+                        EngDrvOutLV(0xC0F3A0B0, t_3A0B0);
+                        EngDrvOutLV(0xC0F3B054, t_3B054);
+                        EngDrvOutLV(0xC0F3B070, t_3B070);
+                        EngDrvOutLV(0xC0F3B074, t_3B074);
+                        EngDrvOutLV(0xC0F3B0DC, t_3B0DC);
+                        EngDrvOutLV(0xC0F1A00C, t_1A00C);
+                        v217_writes++;
+                    }
+                    else
+                    {
+                        v217_skips++;
+                    }
+                }
+            }
+            /* v218 — Safe subset of v217. Drops 3A0xx + 1A00C (per v199 bisect:
+             * g3A and g1A = freeze triggers). Keeps only 38xxx (g38=SAFE per
+             * v199 = pink lines but no freeze) + 3B0xx (g3B=OK no-change).
+             * 13 regs total. Same PDM gate, same slider H stretch logic. */
+            if (bilal_v218)
+            {
+                uint32_t pdm_zoom = (MEM(0x56424) >> 16) & 0xFFFF;
+                if (lv_dispsize != 5 || pdm_zoom != 5)
+                {
+                    v218_gate_blocks++;
+                }
+                else
+                {
+                    int pct = bilal_h_stretch;
+                    if (pct < 100 || pct > 200) pct = 100;
+
+                    uint32_t H = 0x480;
+                    uint32_t Hs = (H * pct) / 100;
+                    uint32_t H4s = Hs / 4;
+                    v218_h_target = Hs;
+
+                    /* H_part computations (5D3 calibrated, 38xxx + 3B0xx only) */
+                    uint32_t hp_38070 = H4s + 0xA;
+                    uint32_t hp_38078 = H4s + 0xB;
+                    uint32_t hp_3807C = H4s + 0xA;
+                    uint32_t hp_38084 = H4s + 0xC;
+                    uint32_t hp_380A0 = H4s + 0xC;
+                    uint32_t hp_3B054 = Hs + 0xF;
+                    uint32_t hp_3B070 = Hs + 0x5F;
+                    uint32_t hp_3B074 = Hs + 0x5F;
+                    uint32_t hp_3B0DC = Hs + 0x53;
+
+                    uint32_t t_38070 = (0x0317 << 16) | hp_38070;
+                    uint32_t t_38078 = (hp_38078 << 16) | 1;
+                    uint32_t t_3807C = (hp_3807C << 16);
+                    uint32_t t_38080 = (0x0315 << 16) | 2;
+                    uint32_t t_38084 = (hp_38084 << 16);
+                    uint32_t t_38094 = (0x0318 << 16);
+                    uint32_t t_380A0 = (hp_380A0 << 16);
+                    uint32_t t_380A4 = (hp_380A0 << 16);
+                    uint32_t t_3B054 = (0x030F << 16) | hp_3B054;
+                    uint32_t t_3B070 = (0x030F << 16) | hp_3B070;
+                    uint32_t t_3B074 = (0x0309 << 16) | hp_3B074;
+                    uint32_t t_3B0DC = (0x0304 << 16) | hp_3B0DC;
+
+                    if (shamem_read(0xC0F38070) != t_38070 ||
+                        shamem_read(0xC0F3B054) != t_3B054 ||
+                        shamem_read(0xC0F3B070) != t_3B070)
+                    {
+                        EngDrvOutLV(0xC0F38070, t_38070);
+                        EngDrvOutLV(0xC0F38078, t_38078);
+                        EngDrvOutLV(0xC0F3807C, t_3807C);
+                        EngDrvOutLV(0xC0F38080, t_38080);
+                        EngDrvOutLV(0xC0F38084, t_38084);
+                        EngDrvOutLV(0xC0F38094, t_38094);
+                        EngDrvOutLV(0xC0F380A0, t_380A0);
+                        EngDrvOutLV(0xC0F380A4, t_380A4);
+                        EngDrvOutLV(0xC0F3B054, t_3B054);
+                        EngDrvOutLV(0xC0F3B070, t_3B070);
+                        EngDrvOutLV(0xC0F3B074, t_3B074);
+                        EngDrvOutLV(0xC0F3B0DC, t_3B0DC);
+                        v218_writes++;
+                    }
+                    else
+                    {
+                        v218_skips++;
+                    }
+                }
+            }
+            /* v219 — v218 + extended 38xxx + 42xxx (Bilal full input path).
+             * Hypothesis: pink-on-left from v218 38xxx is because compositor
+             * downstream (38934..389EC) and OUTPUT scaler (42xxx) still see
+             * native H. Adding them coherent should eliminate offset.
+             * Uses Preview_H/V read live (0x300/0x480 in x5).
+             * Stretches H proportionally. V kept native. */
+            if (bilal_v219)
+            {
+                uint32_t pdm_zoom = (MEM(0x56424) >> 16) & 0xFFFF;
+                if (lv_dispsize != 5 || pdm_zoom != 5)
+                {
+                    v219_gate_blocks++;
+                }
+                else
+                {
+                    int pct = bilal_h_stretch;
+                    if (pct < 100 || pct > 200) pct = 100;
+
+                    /* Read live Preview_V/H from Preview_Control RAM */
+                    uint32_t Preview_H = MEM(0x01E81C88);
+                    uint32_t Preview_V = MEM(0x01E81C94);
+                    if (Preview_H == 0 || Preview_V == 0)
+                    {
+                        v219_gate_blocks++;
+                    }
+                    else
+                    {
+                        uint32_t Hs = (Preview_H * pct) / 100;
+                        uint32_t H4s = Hs / 4;
+                        uint32_t V = Preview_V;  /* keep V native */
+                        v219_h_target = Hs;
+
+                        /* v218 base — 5D3 calibrated values for 38xxx + 3B0xx */
+                        uint32_t t_38070 = (0x0317 << 16) | (H4s + 0xA);
+                        uint32_t t_38078 = ((H4s + 0xB) << 16) | 1;
+                        uint32_t t_3807C = ((H4s + 0xA) << 16);
+                        uint32_t t_38080 = (0x0315 << 16) | 2;
+                        uint32_t t_38084 = ((H4s + 0xC) << 16);
+                        uint32_t t_38094 = (0x0318 << 16);
+                        uint32_t t_380A0 = ((H4s + 0xC) << 16);
+                        uint32_t t_380A4 = ((H4s + 0xC) << 16);
+                        uint32_t t_3B054 = (0x030F << 16) | (Hs + 0xF);
+                        uint32_t t_3B070 = (0x030F << 16) | (Hs + 0x5F);
+                        uint32_t t_3B074 = (0x0309 << 16) | (Hs + 0x5F);
+                        uint32_t t_3B0DC = (0x0304 << 16) | (Hs + 0x53);
+
+                        /* NEW v219 — extended 38xxx (Bilal formulas, downstream of preview) */
+                        uint32_t t_38934 = ((V + 0x6) << 16) + H4s + 5;
+                        uint32_t t_38960 = (V + 0x6) << 16;
+                        uint32_t t_389A4 = ((V + 0x6) << 16) + H4s + 5;
+                        uint32_t t_389B4 = ((V + 0x7) << 16) + H4s + 6;
+                        uint32_t t_389D4 = ((V + 0x6) << 16) + H4s + 5;
+                        uint32_t t_389E4 = ((V + 0x7) << 16) + H4s + 7;
+                        uint32_t t_389EC = ((H4s + 6) << 16) + 1;
+
+                        /* NEW v219 — 42xxx group (g42 = SAFE+green per v199) */
+                        uint32_t t_42014 = ((V + 0x9) << 16) + H4s + 5;
+                        uint32_t t_4204C = ((V + 0x9) << 16) + H4s + 5;
+                        uint32_t t_42194 = H4s + 5;
+
+                        if (shamem_read(0xC0F38070) != t_38070 ||
+                            shamem_read(0xC0F38934) != t_38934 ||
+                            shamem_read(0xC0F42014) != t_42014)
+                        {
+                            EngDrvOutLV(0xC0F38070, t_38070);
+                            EngDrvOutLV(0xC0F38078, t_38078);
+                            EngDrvOutLV(0xC0F3807C, t_3807C);
+                            EngDrvOutLV(0xC0F38080, t_38080);
+                            EngDrvOutLV(0xC0F38084, t_38084);
+                            EngDrvOutLV(0xC0F38094, t_38094);
+                            EngDrvOutLV(0xC0F380A0, t_380A0);
+                            EngDrvOutLV(0xC0F380A4, t_380A4);
+                            EngDrvOutLV(0xC0F38934, t_38934);
+                            EngDrvOutLV(0xC0F38960, t_38960);
+                            EngDrvOutLV(0xC0F389A4, t_389A4);
+                            EngDrvOutLV(0xC0F389B4, t_389B4);
+                            EngDrvOutLV(0xC0F389D4, t_389D4);
+                            EngDrvOutLV(0xC0F389E4, t_389E4);
+                            EngDrvOutLV(0xC0F389EC, t_389EC);
+                            EngDrvOutLV(0xC0F42014, t_42014);
+                            EngDrvOutLV(0xC0F4204C, t_4204C);
+                            EngDrvOutLV(0xC0F42194, t_42194);
+                            EngDrvOutLV(0xC0F3B054, t_3B054);
+                            EngDrvOutLV(0xC0F3B070, t_3B070);
+                            EngDrvOutLV(0xC0F3B074, t_3B074);
+                            EngDrvOutLV(0xC0F3B0DC, t_3B0DC);
+                            v219_writes++;
+                        }
+                        else
+                        {
+                            v219_skips++;
+                        }
+                    }
+                }
+            }
+            /* v233 — stripped path: v218 12-reg write driven by preview_h_x5
+             * direct value (no % math). 38xxx + 3B0xx only; explicitly skips
+             * 38934-389EC (Canon záměrně 0 v x5) and 42xxx (Canon píše
+             * geometry-coherent; raw Bilal formula rozbije pipeline).
+             *
+             * Pair with v230 mode=ACTIVE (cam_dump.c) for IPIPE2/3 upstream
+             * coherence — bilal_h_stretch slider already shared with v230.
+             * v233 uses preview_h_x5 directly so menu can drive both with one
+             * source of truth. */
+            if (bilal_v233)
+            {
+                uint32_t pdm_zoom = (MEM(0x56424) >> 16) & 0xFFFF;
+                if (lv_dispsize != 5 || pdm_zoom != 5)
+                {
+                    v233_gate_blocks++;
+                }
+                else
+                {
+                    uint32_t Hs = preview_h_x5;
+                    if (Hs < 0x300 || Hs > 0x600) Hs = 0x480;   /* clamp safety */
+                    uint32_t V  = preview_v_x5;
+                    if (V  < 0x200 || V  > 0x400) V  = 0x300;
+                    uint32_t H4s = Hs / 4;
+                    v233_h_target = Hs;
+
+                    /* 5D3-calibrated deltas from v216 empirical table:
+                     *   38xxx V-part hardcoded (0x317/0x315/0x318 = Preview_V + 0x17)
+                     *   3Bxxx V-part = V + 0xF (delta +9 over Bilal)
+                     *   3Bxxx H-part = H + offset (constant per reg) */
+                    uint32_t v_38_hi = V + 0x17;
+                    uint32_t v_38_lo = V + 0x15;
+                    uint32_t v_38_x  = V + 0x18;
+                    uint32_t v_3B_hi = V + 0x0F;
+                    uint32_t v_3B_lo = V + 0x09;
+                    uint32_t v_3B0DC = V + 0x04;
+
+                    uint32_t t_38070 = (v_38_hi << 16) | (H4s + 0xA);
+                    uint32_t t_38078 = ((H4s + 0xB) << 16) | 1;
+                    uint32_t t_3807C = ((H4s + 0xA) << 16);
+                    uint32_t t_38080 = (v_38_lo << 16) | 2;
+                    uint32_t t_38084 = ((H4s + 0xC) << 16);
+                    uint32_t t_38094 = (v_38_x << 16);
+                    uint32_t t_380A0 = ((H4s + 0xC) << 16);
+                    uint32_t t_380A4 = ((H4s + 0xC) << 16);
+                    uint32_t t_3B054 = (v_3B_hi << 16) | (Hs + 0x0F);
+                    uint32_t t_3B070 = (v_3B_hi << 16) | (Hs + 0x5F);
+                    uint32_t t_3B074 = (v_3B_lo << 16) | (Hs + 0x5F);
+                    uint32_t t_3B0DC = (v_3B0DC << 16) | (Hs + 0x53);
+
+                    /* 1A00C — chroma sample. 5D3 Pattern A delta: V-1 systematic.
+                     * Must match 11394 H (= Hs-1) — EEKO doesn't auto-update this. */
+                    uint32_t t_1A00C = ((V - 1) << 16) | (Hs - 1);
+
+                    if (shamem_read(0xC0F38070) != t_38070 ||
+                        shamem_read(0xC0F3B054) != t_3B054 ||
+                        shamem_read(0xC0F3B070) != t_3B070 ||
+                        shamem_read(0xC0F1A00C) != t_1A00C)
+                    {
+                        EngDrvOutLV(0xC0F38070, t_38070);
+                        EngDrvOutLV(0xC0F38078, t_38078);
+                        EngDrvOutLV(0xC0F3807C, t_3807C);
+                        EngDrvOutLV(0xC0F38080, t_38080);
+                        EngDrvOutLV(0xC0F38084, t_38084);
+                        EngDrvOutLV(0xC0F38094, t_38094);
+                        EngDrvOutLV(0xC0F380A0, t_380A0);
+                        EngDrvOutLV(0xC0F380A4, t_380A4);
+                        EngDrvOutLV(0xC0F3B054, t_3B054);
+                        EngDrvOutLV(0xC0F3B070, t_3B070);
+                        EngDrvOutLV(0xC0F3B074, t_3B074);
+                        EngDrvOutLV(0xC0F3B0DC, t_3B0DC);
+                        EngDrvOutLV(0xC0F1A00C, t_1A00C);
+                        v233_writes++;
+                    }
+                    else
+                    {
+                        v233_skips++;
+                    }
+                }
+            }
+            /* v222 — Patch EEKO preview path table source constants.
+             * 28 sites of 0x00000480 in 0x01E4DBD0..0x01E4E400 (confirmed v221).
+             * Slider 100..104%: write Hs = 0x480 * pct/100 to all sites.
+             * Slider 100% or toggle OFF: restore native 0x480.
+             * EEKO recompute downstream coherently → IPIPE2/3 + 38xxx + 3B0xx
+             * all see same source → no HW mismatch (within sensor 0x4AC ceiling).
+             * NO MMIO writes here — pure RAM data patch (no ICache, no race). */
+            int v222_should_active = bilal_v222 && lv_dispsize == 5
+                                     && bilal_h_stretch >= 101 && bilal_h_stretch <= 104;
+            if (v222_active_prev && !v222_should_active)
+            {
+                /* Transition active→inactive: restore native 0x480 */
+                for (int i = 0; i < 28; i++)
+                {
+                    MEM(v222_h_sites[i]) = 0x00000480;
+                }
+                v222_restores++;
+                v222_h_target = 0x480;
+            }
+            v222_active_prev = v222_should_active;
+
+            if (v222_should_active)
+            {
+                int pct = bilal_h_stretch;
+                uint32_t Hs = (0x00000480 * pct) / 100;
+                v222_h_target = Hs;
+
+                /* Check first site as proxy for state */
+                if (MEM(v222_h_sites[0]) != Hs)
+                {
+                    for (int i = 0; i < 28; i++)
+                    {
+                        MEM(v222_h_sites[i]) = Hs;
+                    }
+                    v222_writes++;
+                }
+                else
+                {
+                    v222_skips++;
+                }
+            }
+            /* v223 — Patch preview_state TRUE source (H @ 0x01E81BDC, V @ 0x01E81BE4).
+             * Per memory: EEKO recomputes Preview_Control from these on mode change.
+             * H slider 101..104% scales 0x480 native; V slider 101..104% scales 0x300 native.
+             * Slider 100 + toggle ON = no-op. OFF = restore native and stop.
+             * Pure RAM data patch (same primitive as v222 — confirmed safe). */
+            int v223_h_active = bilal_v223 && lv_dispsize == 5
+                                && bilal_h_stretch >= 101 && bilal_h_stretch <= 104;
+            int v223_v_active = bilal_v223 && lv_dispsize == 5
+                                && bilal_v_stretch >= 101 && bilal_v_stretch <= 104;
+            int v223_should_active = v223_h_active || v223_v_active;
+
+            if (v223_active_prev && !v223_should_active)
+            {
+                /* Transition active→inactive: restore native both axes */
+                MEM(V223_H_SITE) = V223_H_NATIVE;
+                MEM(V223_V_SITE) = V223_V_NATIVE;
+                v223_restores++;
+                v223_h_target = V223_H_NATIVE;
+                v223_v_target = V223_V_NATIVE;
+            }
+            v223_active_prev = v223_should_active;
+
+            if (v223_should_active)
+            {
+                if (v223_h_active)
+                {
+                    uint32_t Hs = (V223_H_NATIVE * bilal_h_stretch) / 100;
+                    v223_h_target = Hs;
+                    if (MEM(V223_H_SITE) != Hs)
+                    {
+                        MEM(V223_H_SITE) = Hs;
+                        v223_h_writes++;
+                    }
+                    else
+                    {
+                        v223_skips++;
+                    }
+                }
+                if (v223_v_active)
+                {
+                    uint32_t Vs = (V223_V_NATIVE * bilal_v_stretch) / 100;
+                    v223_v_target = Vs;
+                    if (MEM(V223_V_SITE) != Vs)
+                    {
+                        MEM(V223_V_SITE) = Vs;
+                        v223_v_writes++;
+                    }
+                    else
+                    {
+                        v223_skips++;
+                    }
+                }
+            }
+            /* v220 — REMOVED 2026-05-10. Block disabled (always false).
+             * Tried 11354/11394/11450 + EEKO shadow → freeze at slider 101%.
+             * Repeated v203 pattern. HW wall on DMA SIZE registers per memory
+             * SESSION_SAVE_2026_05_09_EEKO_COMPLETE.
+             * Path forward = EEKO_EngDrvOut hook (1006 callers) NOT ICU side. */
+            if (0)
+            {
+                uint32_t pdm_zoom = (MEM(0x56424) >> 16) & 0xFFFF;
+                if (lv_dispsize != 5 || pdm_zoom != 5)
+                {
+                    v220_gate_blocks++;
+                }
+                else
+                {
+                    int pct = bilal_h_stretch;
+                    if (pct < 100 || pct > 200) pct = 100;
+
+                    uint32_t Preview_H = MEM(0x01E81C88);
+                    uint32_t Preview_V = MEM(0x01E81C94);
+                    if (Preview_H == 0 || Preview_V == 0)
+                    {
+                        v220_gate_blocks++;
+                    }
+                    else
+                    {
+                        uint32_t Hs   = (Preview_H * pct) / 100;
+                        uint32_t H4s  = Hs / 4;
+                        uint32_t V    = Preview_V;
+                        v220_h_target = Hs;
+
+                        /* v218 base — input + compositor (38xxx + 3B0xx) */
+                        uint32_t t_38070 = (0x0317 << 16) | (H4s + 0xA);
+                        uint32_t t_38078 = ((H4s + 0xB) << 16) | 1;
+                        uint32_t t_3807C = ((H4s + 0xA) << 16);
+                        uint32_t t_38080 = (0x0315 << 16) | 2;
+                        uint32_t t_38084 = ((H4s + 0xC) << 16);
+                        uint32_t t_38094 = (0x0318 << 16);
+                        uint32_t t_380A0 = ((H4s + 0xC) << 16);
+                        uint32_t t_380A4 = ((H4s + 0xC) << 16);
+                        uint32_t t_3B054 = (0x030F << 16) | (Hs + 0xF);
+                        uint32_t t_3B070 = (0x030F << 16) | (Hs + 0x5F);
+                        uint32_t t_3B074 = (0x0309 << 16) | (Hs + 0x5F);
+                        uint32_t t_3B0DC = (0x0304 << 16) | (Hs + 0x53);
+
+                        /* v219 — extended 38xxx + 42xxx */
+                        uint32_t t_38934 = ((V + 0x6) << 16) + H4s + 5;
+                        uint32_t t_38960 = (V + 0x6) << 16;
+                        uint32_t t_389A4 = ((V + 0x6) << 16) + H4s + 5;
+                        uint32_t t_389B4 = ((V + 0x7) << 16) + H4s + 6;
+                        uint32_t t_389D4 = ((V + 0x6) << 16) + H4s + 5;
+                        uint32_t t_389E4 = ((V + 0x7) << 16) + H4s + 7;
+                        uint32_t t_389EC = ((H4s + 6) << 16) + 1;
+                        uint32_t t_42014 = ((V + 0x9) << 16) + H4s + 5;
+                        uint32_t t_4204C = ((V + 0x9) << 16) + H4s + 5;
+                        uint32_t t_42194 = H4s + 5;
+
+                        /* NEW v220 — IPIPE2/IPIPE3 output (V high stays native) */
+                        const uint32_t H_11354_n = 0x0480;
+                        const uint32_t H_11394_n = 0x047F;
+                        const uint32_t H_11450_n = 0x0653;
+                        uint32_t H_11354 = (H_11354_n * pct) / 100;
+                        uint32_t H_11394 = (H_11394_n * pct) / 100;
+                        uint32_t H_11450 = (H_11450_n * pct) / 100;
+                        uint32_t t_11354 = (0x023B << 16) | H_11354;
+                        uint32_t t_11394 = (0x02FF << 16) | H_11394;
+                        uint32_t t_11450 = (0x0437 << 16) | H_11450;
+
+                        if (shamem_read(0xC0F38070) != t_38070 ||
+                            shamem_read(0xC0F11450) != t_11450 ||
+                            shamem_read(0xC0F11354) != t_11354)
+                        {
+                            EngDrvOutLV(0xC0F38070, t_38070);
+                            EngDrvOutLV(0xC0F38078, t_38078);
+                            EngDrvOutLV(0xC0F3807C, t_3807C);
+                            EngDrvOutLV(0xC0F38080, t_38080);
+                            EngDrvOutLV(0xC0F38084, t_38084);
+                            EngDrvOutLV(0xC0F38094, t_38094);
+                            EngDrvOutLV(0xC0F380A0, t_380A0);
+                            EngDrvOutLV(0xC0F380A4, t_380A4);
+                            EngDrvOutLV(0xC0F38934, t_38934);
+                            EngDrvOutLV(0xC0F38960, t_38960);
+                            EngDrvOutLV(0xC0F389A4, t_389A4);
+                            EngDrvOutLV(0xC0F389B4, t_389B4);
+                            EngDrvOutLV(0xC0F389D4, t_389D4);
+                            EngDrvOutLV(0xC0F389E4, t_389E4);
+                            EngDrvOutLV(0xC0F389EC, t_389EC);
+                            EngDrvOutLV(0xC0F42014, t_42014);
+                            EngDrvOutLV(0xC0F4204C, t_4204C);
+                            EngDrvOutLV(0xC0F42194, t_42194);
+                            EngDrvOutLV(0xC0F3B054, t_3B054);
+                            EngDrvOutLV(0xC0F3B070, t_3B070);
+                            EngDrvOutLV(0xC0F3B074, t_3B074);
+                            EngDrvOutLV(0xC0F3B0DC, t_3B0DC);
+                            /* IPIPE2/3 output — MMIO + EEKO shadow */
+                            EngDrvOutLV(0xC0F11354, t_11354);
+                            EngDrvOutLV(0xC0F11394, t_11394);
+                            EngDrvOutLV(0xC0F11450, t_11450);
+                            if (v175_shadow_base != 0)
+                            {
+                                MEM(v175_shadow_base + 0x11354) = t_11354;
+                                MEM(v175_shadow_base + 0x11394) = t_11394;
+                                MEM(v175_shadow_base + 0x11450) = t_11450;
+                            }
+                            v220_writes++;
+                        }
+                        else
+                        {
+                            v220_skips++;
+                        }
+                    }
+                }
             }
             /* v212 — Uniform proportional H+V stretch test (preserves H/V ratio).
              * Native zoom5 H=0x0480, V=0x0300, ratio = 1.5.
@@ -4414,11 +6459,464 @@ static unsigned int raw_info_update_cbr(unsigned int unused)
     return 0;
 }
 
+/* === v241 — Bilal CheckPreviewRegsValuesAndForce port pro 5D3 1x3 X1 ===
+ *
+ * Per [[project-1x3-visible-diagnosis-2026-05-17]]: native Canon ICU drží
+ * Preview_V=1278 v 1x3 mode, ale true 1x3 capture V=2340 → LCD compositor
+ * cropne dolní ~35% framu. Override 11 active regs s Preview_V=2340 +
+ * Preview_H=1924 → compositor pak scaluje celý frame na LCD.
+ *
+ * 22-reg active set per [[project-bilal-35reg-5d3-survey-2026-05-12]]:
+ *   - 38xxx (8): 38070,78,7C,80,84,94,A0,A4 — píšeme
+ *   - 42xxx (3): 42014,4204C,42194 — píšeme
+ *   - 38024/383D4/383DC = per-mode const, NEPISAT
+ *   - 38934-389EC = DEAD na 5D3, NEPISAT
+ *   - 3A04C/A0/B0, 3B054/070/074/0DC = HW derived, NEPISAT
+ *   - 11ACC = per-mode const, NEPISAT
+ *   - 1A00C = EEKO-written, separate path (v230)
+ *
+ * Bilal formula: (V+offset)<<16 | (H/4 + offset). */
+static void CheckPreviewRegsValuesAndForce_5D3(void)
+{
+    int H = V241_PREVIEW_H;
+    int V = V241_PREVIEW_V;
+    int H4 = H / 4;
+
+    EngDrvOutLV(0xC0F38070, ((V + 0x9) << 16) | (H4 + 5));
+    EngDrvOutLV(0xC0F38078, ((H4 + 6) << 16) | 1);
+    EngDrvOutLV(0xC0F3807C, (H4 + 5) << 16);
+    EngDrvOutLV(0xC0F38080, ((V + 0x7) << 16) | 2);
+    EngDrvOutLV(0xC0F38084, (H4 + 7) << 16);
+    EngDrvOutLV(0xC0F38094, (V + 0xa) << 16);
+    EngDrvOutLV(0xC0F380A0, (H4 + 7) << 16);
+    EngDrvOutLV(0xC0F380A4, (H4 + 7) << 16);
+    EngDrvOutLV(0xC0F42014, ((V + 0x9) << 16) | (H4 + 5));
+    EngDrvOutLV(0xC0F4204C, ((V + 0x8) << 16) | (H4 + 5));
+    EngDrvOutLV(0xC0F42194, H4 + 5);
+    /* PM8b 2026-05-17: COHERENT YUV LV scaler enable for 1x3 X1 desqueeze.
+     * Per [[project-yuv-lv-scaler-reversed-2026-05-17]] ROM-verified formula
+     * (FUN_0068B1F8 @ 0xFF68B1F8):
+     *   AC8 = direction flag (0x80000000 = bypass when p5==p6, 0x1 when p5<p6)
+     *   ACC = (p5<p6) ? p6|p5<<16 : (...)
+     *
+     * Empirical natives (sweep 1x3 mode):
+     *   X1:  AC8=0x80000000, ACC=0           (bypass, no scaling)
+     *   X5:  AC8=0x00000001, ACC=0x0020002d  (p5=0x20=32, p6=0x2D=45, ratio 32/45)
+     *   X10: AC8=0x00000001, ACC=0x0010002d  (p5=0x10=16, p6=0x2D=45)
+     *
+     * For 1x3 anamorphic 3:1 vertical sensor binning → need display V stretch 3×
+     * to desqueeze. p5=0x0F (15), p6=0x2D (45 = native denom) → ratio 15/45 = 1/3.
+     * Packed: 0x2D | (0x0F<<16) = 0x000F002D.
+     *
+     * Previous tests (v241 0x01050244, v246A+ 0x00C00280) wrote ONLY ACC and left
+     * AC8 at X1-native 0x80000000 (bypass) → pipeline ignored ACC. = no visual.
+     * This is the FIRST coherent (AC8+ACC) test. */
+    EngDrvOutLV(0xC0F11AC8, 0x00000001);
+    EngDrvOutLV(0xC0F11ACC, 0x000F002D);
+
+    /* v242 2026-05-17 — REVERTED. MARV override C0F08030=V=2340 EMPIRICKY DRŽEL JEN BLBĚ:
+     * pt0002_005 log: mode=2 writes=69 ALE live 08030=00001239 (= Canon native).
+     * Canon přepisuje C0F08030 mezi naším write a sample read = race condition.
+     * Symptomatika: black blink 30-60% náhodně = buffer underrun při našem rare-win
+     * (stride 2340 čte z bufferu alokovaného pro 1239 → black bands).
+     * MARV writer family (16 fns identifikováno) má více writerů než FUN_00491720.
+     * Per [[project-marv-writers-2026-05-17]]: real frontier = ROM shift table
+     * (Bilal Shift_x5_LCD analog na 5D3) nebo LVx1_STATE populator hunt. */
+#if 0
+    EngDrvOutLV(0xC0F08024, 0x00001008);
+    EngDrvOutLV(0xC0F08030, (uint32_t)V);
+    EngDrvOutLV(0xC0F08038, 0x00000801);
+    EngDrvOutLV(0xC0F0814C, 0x00000005);
+#endif
+
+    v241_last_h = H;
+    v241_last_v = V;
+    v241_writes++;
+}
+
+static void v241_idle_task(void *unused)
+{
+    extern int lv;
+    extern int lv_dispsize;
+
+    while (1) {
+        msleep(100);  /* 10 Hz */
+
+        int in_1x3_x1 = (lv && crop_preset == CROP_PRESET_1x3 && lv_dispsize == 1);
+
+        /* v252 piggybacked here (independent mode gate) to avoid task-table
+         * exhaustion (3rd task_create v crop_rec → mlv_lite raw_rec_init
+         * compress_task assert). EEKO stage 4 (X5/X10 bit 4 init) primitive
+         * replikovaný v X1 1x3 LV — Ghidra-verified FUN_008d47be writes
+         * 0xC0F11920=1 + 0xC0F11924=0. Per
+         * [[project-eeko-stage-scheduler-2026-05-22]]. */
+        if (v252_mode != 0 && in_1x3_x1) {
+            if (v252_mode >= 2) {
+                EngDrvOutLV(0xC0F11920, 1);
+                EngDrvOutLV(0xC0F11924, 0);
+                v252_writes++;
+            } else {
+                v252_skips++;
+            }
+        }
+
+        /* vTE2T — te2 entry change-tracker. Gated to 1x3 (any dispsize) to catch
+         * zoom-toggle reconfigure transitions. Passive read; mode 2 = test-patch. */
+        if (vte2t_mode && lv && crop_preset == CROP_PRESET_1x3) {
+            uint32_t ms = MEM(0xC0242014);          /* 20-bit us timer (like v228) */
+            /* --- X1 entry snapshot (0x01E4CD54) --- */
+            uint32_t v = MEM(VTE2T_BASE + 0x08);
+            vte2t_h  = MEM(VTE2T_BASE + 0x00);
+            vte2t_v_cur = v;
+            vte2t_30 = MEM(VTE2T_BASE + 0x30);
+            vte2t_40 = MEM(VTE2T_BASE + 0x40);
+            vte2t_44 = MEM(VTE2T_BASE + 0x44);
+            vte2t_50 = MEM(VTE2T_BASE + 0x50);
+            vte2t_54 = MEM(VTE2T_BASE + 0x54);
+            vte2t_d0 = MEM(VTE2T_BASE + 0xd0);
+            if (v && v < 0x4000) {
+                if (!vte2t_v_first) vte2t_v_first = v;
+                if (v < vte2t_v_min) vte2t_v_min = v;
+                if (v > vte2t_v_max) vte2t_v_max = v;
+            }
+            if (v != vte2t_last_v) {
+                int i = vte2t_ring_idx % VTE2T_RING;
+                vte2t_ring_ms[i]  = ms;
+                vte2t_ring_v[i]   = v;
+                vte2t_ring_src[i] = 0;
+                vte2t_ring_idx++;
+                vte2t_changes++;
+                vte2t_last_v = v;
+            }
+            /* --- active (per-dispsize) entry: base + mi1*0x488 + mi2*0xe8 --- */
+            uint32_t mi1 = MEM(VTE2T_STATE + 0x10);
+            uint32_t mi2 = MEM(VTE2T_STATE + 0x14);
+            vte2t_mi1 = mi1; vte2t_mi2 = mi2;
+            vte2t_req = MEM(VTE2T_STATE + 0x28);
+            vte2t_app = MEM(VTE2T_STATE + 0x2c);
+            if (mi1 < 16 && mi2 < 16) {
+                uint32_t ae = VTE2T_TBLBASE + mi1 * 0x488u + mi2 * 0xe8u;
+                vte2t_active = ae;
+                uint32_t av = MEM(ae + 0x08);
+                vte2t_active_v = av;
+                if (av != vte2t_last_active_v) {
+                    int i = vte2t_ring_idx % VTE2T_RING;
+                    vte2t_ring_ms[i]  = ms;
+                    vte2t_ring_v[i]   = av;
+                    vte2t_ring_src[i] = 1;
+                    vte2t_ring_idx++;
+                    vte2t_changes++;
+                    vte2t_last_active_v = av;
+                }
+            }
+            /* mode 2 — coherent producer-side patch (2026-05-28).
+             * EMPIRICAL: te2+0x08 alone propagates to V=1950 without freeze, but bottom
+             * rows render as B&W noise — producer fills only ~1274 (native+slack 16).
+             * Hranice noise = 1290 (tested by user). To reach desqueeze, raise PRODUCER:
+             *   - EEKO SIZE @0x01E81C94 = producer V (native 1274)
+             *   - Mem1 EDMAC_INFO @0x00032618 = line count of buffer write
+             * KEEP +0x50/+0x54 untouched (=1/1 bypass) — avoids FUN_008e57c6 PATH A/B
+             * switch (= v249 freeze). Idle reassert @10Hz survives any single-frame
+             * Canon clobber (proven by vte2t_writes counter @ V=1950 hold).
+             * Mem1 EDMAC sanity-gate: write only if currently looks like a row count. */
+            /* DIFF TEST 2026-05-28: drop EEKO SIZE write — empirically froze (wr=175
+             * before freeze + size=1290 in last snapshot). Keep te2+0x08 + EDMAC only
+             * to test if EDMAC alone is async-safe (vs full-triple freeze). */
+            if (vte2t_mode >= 2 && lv_dispsize == 1 && v >= 512 && v <= 2400) {
+                MEM(VTE2T_BASE + 0x08) = (uint32_t)vte2t_v;
+                uint32_t edmac_live = MEM(VTE2T_MEM1_EDMAC);
+                if (edmac_live >= 480 && edmac_live <= 2400)
+                    MEM(VTE2T_MEM1_EDMAC) = (uint32_t)vte2t_v;
+                vte2t_writes++;
+            }
+        }
+
+        /* v253 — EEKO scaler-enable swap pair + preview SIZE coherent override.
+         *
+         * Round 1 (4 regs only) PROVED swap pair flip propagates (X1: 118D0/D4
+         * forced 1/0, 1A000/A004 forced 1/0 — v228 chokepoint confirms last
+         * value matches X5-pattern) BUT image froze v X1. Hypothesis: scaler
+         * "enabled" bez coherent SIZE → pipeline desync.
+         *
+         * Round 2 (this build) extends to 8 regs — add preview SIZE block z X5
+         * (per pt0002_011_X empirical):
+         *   C0F11394: X1=0x04f9076f → force X5 0x02ff047f (V=767, H=1151)
+         *   C0F1D04C: X1=0x04f9076f → 0x02ff047f (mirror of 11394)
+         *   C0F1D050: X1=0x04fa0791 → 0x030004a1
+         *   C0F1D064: X1=0x04fb0790 → 0x030104a0
+         *
+         * Pokud round 2 = OK desqueeze: enable + dims = sufficient coherent set.
+         * Pokud freeze: další mode-dep regs need (C0F11008, 118D0..D4 broader,
+         * C0F2C004, C0F2E100, C0F111C4/C8, C0F11388, C0F1D040, ~50 more). */
+        if (v253_mode != 0 && in_1x3_x1) {
+            if (v253_mode == 3) {
+                /* FULL 63-reg Bilal-style coherent override */
+                for (unsigned i = 0; i < V253_FULL_COUNT; i++) {
+                    EngDrvOutLV(v253_full_table[i].reg, v253_full_table[i].x5_val);
+                }
+                v253_live_118d0 = shamem_read(0xC0F118D0);
+                v253_live_118d4 = shamem_read(0xC0F118D4);
+                v253_live_1a000 = shamem_read(0xC0F1A000);
+                v253_live_1a004 = shamem_read(0xC0F1A004);
+                v253_writes++;
+            } else if (v253_mode == 2) {
+                /* round 2 — 8 regs (legacy, freezes) */
+                EngDrvOutLV(0xC0F118D0, 1);
+                EngDrvOutLV(0xC0F118D4, 0);
+                EngDrvOutLV(0xC0F1A000, 1);
+                EngDrvOutLV(0xC0F1A004, 0);
+                EngDrvOutLV(0xC0F11394, 0x02ff047f);
+                EngDrvOutLV(0xC0F1D04C, 0x02ff047f);
+                EngDrvOutLV(0xC0F1D050, 0x030004a1);
+                EngDrvOutLV(0xC0F1D064, 0x030104a0);
+                v253_live_118d0 = shamem_read(0xC0F118D0);
+                v253_live_118d4 = shamem_read(0xC0F118D4);
+                v253_live_1a000 = shamem_read(0xC0F1A000);
+                v253_live_1a004 = shamem_read(0xC0F1A004);
+                v253_writes++;
+            } else {
+                v253_skips++;
+            }
+        }
+
+        /* vBILAL — Bilal preview-height recover (C0F08184 + C0F04910). */
+        if (vbilal_mode && in_1x3_x1) {
+            uint32_t v8184 = shamem_read(0xC0F08184);
+            uint32_t v4910 = shamem_read(0xC0F04910);
+            vbilal_live_4910 = v4910;   /* diag only — address-like on 5D3, NOT written */
+            /* base-track C0F08184: read-back compounds (runaway -> freeze in first
+             * test). Re-capture native only when Canon refreshed (read != our write). */
+            if (v8184 != vbilal_wrote_8184) vbilal_base_8184 = v8184;
+            vbilal_live_8184 = vbilal_base_8184;   /* report true native, not runaway */
+            if (vbilal_mode >= 2) {
+                uint32_t n8184 = vbilal_base_8184 + (uint32_t)vbilal_recover;
+                /* C0F08184 = GHIDRA-VERIFIED real 5D3 MARV reg (engio table native 0x525).
+                 * Bilal: increase beyond RAW_V to recover preview height. */
+                EngDrvOutLV(0xC0F08184, n8184);
+                vbilal_wrote_8184 = n8184;
+                /* C0F04910 NOT written: reads address-like 0x009fxxxx on 5D3 (buffer
+                 * pointer, NOT EDMAC#9 size) -> writing corrupts DMA. EOSM-only reg. */
+                vbilal_writes++;
+            }
+        }
+
+        /* vEEKO_SRC — patch EEKO payload SOURCE g_config+0x44 (V dimension).
+         * Source-patch -> EEKO recomputes C0F11394 SIZE+timing coherently. */
+        if (veeko_mode && in_1x3_x1) {
+            uint32_t cur = MEM(VEEKO_GCFG_V);
+            if (cur != veeko_wrote_v) veeko_base_v = cur;   /* Canon refreshed payload */
+            if (veeko_mode >= 1) {
+                uint32_t vhi = (veeko_base_v >> 16) & 0xFFFF;
+                uint32_t nvhi = (vhi * (uint32_t)veeko_vpct) / 100;
+                if (nvhi > 0xFFFF) nvhi = 0xFFFF;
+                uint32_t nv = (nvhi << 16) | (veeko_base_v & 0xFFFF);
+                MEM(VEEKO_GCFG_V) = nv;
+                veeko_wrote_v = nv;
+                veeko_writes++;
+            }
+        }
+
+        /* vPVCTL — patch real Preview_Control V source (0x01E81C88/C94) that
+         * fn_05894 reads -> C0F11394. Reads both for V/H identification. */
+        if (vpvctl_mode && in_1x3_x1) {
+            vpvctl_live_c88 = MEM(VPVCTL_C88);
+            vpvctl_live_c94 = MEM(VPVCTL_C94);
+            if (vpvctl_mode >= 2) {
+                uint32_t addr = vpvctl_addr_sel ? VPVCTL_C94 : VPVCTL_C88;
+                uint32_t cur  = MEM(addr);
+                if (cur != vpvctl_wrote) vpvctl_base = cur;   /* re-capture native */
+                uint32_t nv = (vpvctl_base * (uint32_t)vpvctl_vpct) / 100;
+                MEM(addr) = nv;
+                vpvctl_wrote = nv;
+                vpvctl_writes++;
+            }
+        }
+
+        /* vAT — RAM areaTable redirect (buffer enlarge step 1): redirect ent[1]
+         * (dedicated 0xd-bufB slot) to Ext1. Both getters read this RAM entry. */
+        if (vat_mode && in_1x3_x1) {
+            uint32_t iv4 = MEM(0x00025E50);
+            vat_iv4 = iv4;
+            if (iv4 >= 0x1000 && iv4 < 0xC0000000 && (iv4 & 3) == 0) {
+                vat_ent0_live = MEM(iv4 + 0x0c);
+                vat_ent1_live = MEM(iv4 + 0x10);
+                if (vat_mode >= 1) {
+                    MEM(iv4 + 0x10) = vat_ent1;   /* ent[1] -> Ext1 (0xd-bufB base 0x4A000000) */
+                    if (vat_mode >= 2)
+                        MEM(iv4 + 0x0c) = vat_ent0; /* ent[0] -> Ext2 (0xd-bufA+0xe relocated) */
+                    vat_writes++;
+                }
+            }
+        }
+
+        /* vFINAL — coherent ingest-raise. LOG: capture full te2[X1] (get native V_in).
+         * PATCH: raise V_in (+0x00/+0x08) + set V downscale ratio (+0x50/+0x54). C0F08030
+         * (ingest row count) is raised separately by the FUN_00491720 hook in cam_dump. */
+        if (vfinal_mode && in_1x3_x1) {
+            for (int i = 0; i < VFINAL_TE2_DW; i++)
+                vfinal_te2[i] = MEM(VFINAL_TE2_X1 + i * 4);
+            /* idx_byte dedication check: intermediate buffer = SsDevelop type-0xd
+             * (0x4EE00000, holds ~1274 rows). Dump areaTable indirection to see if
+             * type 0xd has a DEDICATED slot -> RAM-patch entry = redirect both
+             * read(FUN_00166080)+write(FUN_00165E30) getters w/o cache collision.
+             * iVar4 = MEM(DAT_00165ddc=0x00025E50); idx(t)=s8(iVar4+t*2+0x48);
+             * entry(t)=MEM(iVar4+idx*4+0xc); base(0xd)=entry+0x4000000=0x4EE00000. */
+            {
+                uint32_t iv4 = MEM(0x00025E50);
+                vfinal_iv4 = iv4;
+                if (iv4 >= 0x1000 && iv4 < 0xC0000000 && (iv4 & 3) == 0) {
+                    for (int t = 0; t < 12; t++) {  /* types 0xc..0x17 idx bytes + entries */
+                        int ty = 0xc + t;
+                        int8_t ix = (int8_t)(MEM(iv4 + ty * 2 + 0x48) & 0xff);
+                        vfinal_idx[t] = (uint32_t)(uint8_t)ix;
+                        vfinal_ent[t] = MEM(iv4 + ((int)ix) * 4 + 0xc);
+                    }
+                }
+            }
+            if (vfinal_mode >= 2) {
+                /* LOG confirmed: +0x00=H(1904), +0x08=V_in(1274). Raise ONLY V_in. */
+                MEM(VFINAL_TE2_X1 + 0x08) = (uint32_t)vfinal_vin;   /* V_in 1274 -> 2340 */
+                MEM(VFINAL_TE2_X1 + 0x50) = (uint32_t)vfinal_denom; /* V DENOM = LCD V_out (1274) */
+                MEM(VFINAL_TE2_X1 + 0x54) = (uint32_t)vfinal_numer; /* V NUMER = V_in (2340) -> downscale */
+                vfinal_writes++;
+            }
+        }
+
+        /* vFB — FINAL coherent atomic ingest-raise. See header @ VFB_TE2_X1. */
+        if (vfb_mode && in_1x3_x1) {
+            int V = vfb_v;
+            if (V < 768)  V = 768;
+            if (V > 1664) V = 1664;       /* hard ceiling: stay in native buffer (no over-read) */
+            vfb_te2_vin_live = MEM(VFB_TE2_X1 + 0x08);
+            vfb_size_live    = MEM(VFB_EEKO_SIZE);
+            vfb_edmac_live   = MEM(VFB_MEM1_EDMAC);
+            if (vfb_mode < 3) vfb_trig_done = 0;   /* re-arm trigger when not in atomic mode */
+            if (vfb_mode >= 2) {
+                /* 1. te2 producer: raise V_in + set V downscale ratio (NUMER>DENOM) */
+                MEM(VFB_TE2_X1 + 0x08) = (uint32_t)V;
+                MEM(VFB_TE2_X1 + 0x50) = (uint32_t)vfb_denom;  /* DENOM = LCD V_out (1274) */
+                MEM(VFB_TE2_X1 + 0x54) = (uint32_t)V;          /* NUMER = V_in -> downscale to 1274 */
+                /* 2. EEKO SIZE source (plain V; fn_05894 recomputes C0F11394) */
+                MEM(VFB_EEKO_SIZE) = (uint32_t)V;
+                /* 3. Mem1 EDMAC line count (sanity-gated to avoid corrupting wrong cell) */
+                if (vfb_edmac_en && vfb_edmac_live >= 480 && vfb_edmac_live <= 2400)
+                    MEM(VFB_MEM1_EDMAC) = (uint32_t)V;
+                vfb_writes++;
+                /* 4. ATOMIC apply (mode 3 only): one-shot, re-armed on menu toggle.
+                 * Clears APPLIED + re-runs all stage inits coherently -> bypasses
+                 * the async path-switch freeze. RAM patched ABOVE, then trigger. */
+                if (vfb_mode >= 3 && !vfb_trig_done) {
+                    void (*reconfigure)(void) = (void (*)(void))(VFB_RECONFIG | 1);
+                    reconfigure();
+                    vfb_trig_done = 1;
+                    vfb_applied++;
+                }
+            }
+        }
+
+        /* vSRC — per-mode geometry record V substitute (THE coherent source).
+         * recon ALWAYS runs in 1x3 X1 (auto, read-only); PATCH if RAM + sane. */
+        if (in_1x3_x1) {
+            /* 0x00032570 is the LVx1_STATE struct BASE (constant), not a pointer holder.
+             * state[0]=MEM(0x32570) = transient sub-buffer ptr (0 at idle = freed) — diag only.
+             * state[0x10]=MEM(0x32580) = the per-mode RECORD pointer (read directly, base const). */
+            vsrc_state = MEM(VSRC_STATE);                 /* state[0], diag (0 at idle = state freed) */
+            uint32_t rec = MEM(VSRC_STATE + 0x10);        /* state[0x10] = record ptr */
+            vsrc_rec = rec;
+            int rec_ok  = (rec >= 0x1000 && rec < 0xFFFFFFF0 && (rec & 3) == 0);
+            vsrc_is_ram = (rec >= 0x1000 && rec < 0xE0000000 && (rec & 3) == 0) ? 1 : 0;
+            if (rec_ok) {
+                uint32_t cur_v = MEM(rec + 0x10);
+                if (cur_v != (uint32_t)vsrc_v) vsrc_native_v = cur_v;  /* true native */
+                vsrc_native_h = MEM(rec + 0x08);
+                /* PATCH only if rec is WRITABLE RAM (not ROM 0xFF../MMIO 0xC0F..) and the
+                 * native V is sane. Re-assert; effect shows on next reconfigure (zoom toggle). */
+                if (vsrc_mode >= 2 && vsrc_is_ram &&
+                    vsrc_native_v >= 512 && vsrc_native_v <= 2400) {
+                    MEM(rec + 0x10) = (uint32_t)vsrc_v;
+                    vsrc_writes++;
+                }
+            }
+        }
+
+        if (vcrop_mode && in_1x3_x1) {
+            uint32_t vin = MEM(VFINAL_TE2_X1 + 0x08);     /* current V_in (1274) */
+            vcrop_native_5c = MEM(VFINAL_TE2_X1 + 0x5c);
+            vcrop_native_64 = MEM(VFINAL_TE2_X1 + 0x64);
+            if (vin >= 0x200 && vin <= 0x960) {            /* sanity 512..2400 */
+                MEM(VFINAL_TE2_X1 + 0x5c) = 0;             /* Y-start 100 -> 0 (show top rows) */
+                MEM(VFINAL_TE2_X1 + 0x64) = vin;           /* height 1080 -> full V_in (bounded, no over-read) */
+                vcrop_writes++;
+            }
+        }
+
+        int mode = v241_mode;
+        if (mode == 0) continue;
+        if (!in_1x3_x1) continue;
+        if (mode < 2) { v241_skips++; continue; }   /* LOG mode = no write */
+        CheckPreviewRegsValuesAndForce_5D3();
+    }
+}
+
+/* v249 — EEKO te2 table DATA patch.
+ *   mode=2 PATCH_RATIO : write 4 dwords (A88_D/N, AC8_D/N) — narrow ratio override
+ *   mode=3 PATCH_COPY_X5 : block-copy entire X5 te2 entry (0xE8 bytes) to X1 slot —
+ *     proof-of-coverage: if X1 then behaves like X5 mode, we know te2 entry holds
+ *     ALL relevant scaler state.
+ * te2 entry length = 0xE8 bytes (stride from multi-region table layout). */
+#define V249_TE2_X1   0x01E4CD54  /* mi1=1 mi2=4 (1x3 X1 LV) */
+#define V249_TE2_X5   0x01E4DBD4  /* mi1=5 mi2=0 (5× zoom)   */
+#define V249_TE2_LEN  0xE8        /* one te2 entry, 58 dwords */
+
+static void v249_idle_task(void *unused)
+{
+    extern int lv;
+    extern int lv_dispsize;
+
+    while (1) {
+        msleep(100);  /* 10 Hz */
+        int mode = v249_mode;
+        if (mode == 0) continue;
+        if (!lv) continue;
+        if (crop_preset != CROP_PRESET_1x3) continue;
+        if (lv_dispsize != 1) continue;
+        if (mode < 2) { v249_skips++; continue; }
+
+        uint32_t base  = v249_te2_base;
+        uint32_t numer = v249_numer;
+        uint32_t denom = v249_denom;
+
+        /* sample pre-write values (first run only — cheap diagnostic) */
+        if (v249_writes == 0) {
+            v249_te2_pre_numer = MEM(base + 0x54);
+            v249_te2_pre_denom = MEM(base + 0x50);
+        }
+
+        if (mode == 2) {
+            /* PATCH_RATIO: 4-dword narrow override */
+            MEM(base + 0x48) = denom;  /* DENOM_A88 */
+            MEM(base + 0x4C) = numer;  /* NUMER_A88 */
+            MEM(base + 0x50) = denom;  /* DENOM_AC8 */
+            MEM(base + 0x54) = numer;  /* NUMER_AC8 */
+        } else if (mode == 3) {
+            /* PATCH_COPY_X5: block-copy entire X5 te2 entry into X1 slot.
+             * 58 dwords. If freeze disappears and X1 looks like X5, we proved
+             * te2 entry contains ALL relevant scaler state for the mode. */
+            volatile uint32_t *src = (volatile uint32_t *)V249_TE2_X5;
+            volatile uint32_t *dst = (volatile uint32_t *)V249_TE2_X1;
+            for (int i = 0; i < V249_TE2_LEN / 4; i++) {
+                dst[i] = src[i];
+            }
+        }
+        v249_writes++;
+    }
+}
+
 static unsigned int crop_rec_init()
 {
     is_digic4 = is_camera("DIGIC", "4");
     is_digic5 = is_camera("DIGIC", "5");
-    
+
     if (is_camera("5D3",  "1.1.3") || is_camera("5D3", "1.2.3"))
     {
         /* same addresses on both 1.1.3 and 1.2.3 */
@@ -4506,7 +7004,16 @@ static unsigned int crop_rec_init()
     menu_add("Movie", bitdepth_menu, COUNT(bitdepth_menu));
     menu_add("Movie", ratios_menu, COUNT(ratios_menu));
     lvinfo_add_items (info_items, COUNT(info_items));
-    
+
+    /* v241 — idle reassert task pro 1x3 preview V fix.
+     * Bilal commit 6cdc6c419: "always check preview regs while idle". */
+    task_create("preview_assert_5d3", 0x1A, 0x800, v241_idle_task, 0);
+
+    /* v249 — EEKO te2 table data-patch idle task (1x3 X1 desqueeze, Tier 1).
+     * Note: v252 logika piggybacked v v241_idle_task (NE nová task — 5D3 task
+     * table limit / mlv_lite raw_rec_init compress_task assert). */
+    task_create("v249_te2_assert", 0x1A, 0x800, v249_idle_task, 0);
+
     return 0;
 }
 

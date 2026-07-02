@@ -2635,6 +2635,37 @@ static volatile uint16_t b4_scan_off[20] = {0};
 static volatile uint32_t b4_scan_val[20] = {0};
 static volatile int      b4_scan_n        = 0;
 
+/* === BUILD 77 (2026-07-02) — RSZ quad path activation (Option B, source-coherent) ==
+ * [[project_rsz_quad_path_reversed_2026_07_02]] — full Ghidra consumer trace of EEKO
+ * table 0x01E4C284 (idx=g_config[0], stride 0x38):
+ *   entry +0x00/+0x04 = H scale num/denom, +0x08/+0x0c = V scale num/denom.
+ *   FUN_01e15178 (cmd2): IF g_config[1]==0 -> scaledV = q2*g[+0x164]/q3 (work[0xe]
+ *   @0x01E81CA8 -> C0F1A00C) AND FUN_01e14bd6 programs the HW RSZ S1/S2 polyphase
+ *   units (coef C0F11508+/C0F11548+, enables C0F11110/C0F11114 = EDMAC CH23/24)
+ *   FROM THE SAME table words -> crop stage 14a30 -> work[9]@0x01E81C94 ->
+ *   C0F11394 = (work[6]-1)|(work[9]-1)<<16. Everything downstream is recomputed
+ *   by EEKO from the table + g_config = coherent by construction (Bilal source rule).
+ * CRITICAL GATE: 1x3 X1 native payload word[1] (+0x04) == 1 -> quad path OFF and
+ *   fn15178 else-branch ASSERTS table quad == {1,1,1,1} (0x10a..0x110). So the set is:
+ *   flip payload word[1] 1->0 (here, pre-memcpy = cache-coherent) + patch table V pair.
+ *   NEVER patch the table without the flip in the same reconfigure. X5/X10 use entries
+ *   5/6 (untouched); restore branch runs on every un-gated hit + power-cycle reloads
+ *   the EEKO image (table is static data in eeko_main.bin, no runtime writer).
+ * e2 entry proves the path scales V=107/120 natively in another LV mode; asserts
+ *   0x472/0x474 (scaledV vs read-win 1280) hold for V>=~425 -> 1/2 (637) is safe.
+ * arm: 0=off/restore, 1=log-only (PRE-ARMED), 2=flip w1 only (path-switch proof,
+ *   quad native 1/1 -> expect NO visual change), 3=flip + V 1/2 (squash proof),
+ *   4=flip + V 107/120 (mild 0.89). Apply/restore both INSIDE this hook =
+ *   synchronous with the reconfigure that consumes them (zoom-bounce protocol). */
+#define RSZ_TBL_E1_VNUM  0x01E4C2C4   /* 0x01E4C284 + 1*0x38 + 0x08 (X1 entry V num) */
+#define RSZ_TBL_E1_VDEN  0x01E4C2C8   /* 0x01E4C284 + 1*0x38 + 0x0c (X1 entry V denom) */
+extern volatile int __attribute__((weak)) rsz_arm;   /* crop_rec menu */
+static volatile uint32_t rsz_applied   = 0;   /* armed flips (w1 1->0) done */
+static volatile uint32_t rsz_restored  = 0;   /* table restore events */
+static volatile uint32_t rsz_w1_seen   = 0xEE; /* payload word[1] native, per last X1 hit */
+static volatile uint32_t rsz_tbl[4]    = {0}; /* live entry1 +0x00..0x0c at last hit */
+static volatile uint32_t rsz_tbl_state = 1;   /* current entry1 V denom we left in RAM (1=native) */
+
 static void b4_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
     b4_hits++;
@@ -2667,6 +2698,43 @@ static void b4_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
             }
         }
         b4_scan_n = n;
+    }
+    /* BUILD 77 — RSZ quad path (see block comment above the state vars).
+     * Runs BEFORE FUN_00510fb8 body = before the 0x1F0 memcpy + IPC send, so both
+     * the payload flip and the EEKO-RAM table write land in the same reconfigure
+     * that EEKO consumes. Table reads are always-on recon (validates static map). */
+    {
+        int ra = WEAK_READ(rsz_arm);
+        rsz_tbl[0] = MEM(0x01E4C2BC);          /* entry1 +0x00 H num  (expect 1) */
+        rsz_tbl[1] = MEM(0x01E4C2C0);          /* entry1 +0x04 H den  (expect 1) */
+        rsz_tbl[2] = MEM(RSZ_TBL_E1_VNUM);     /* entry1 +0x08 V num */
+        rsz_tbl[3] = MEM(RSZ_TBL_E1_VDEN);     /* entry1 +0x0c V den */
+        if (ds == 1) rsz_w1_seen = p[1];
+        if (ra >= 2 && ds == 1 && WEAK_READ(crop_preset_index) == 1) {
+            /* coherent pair: flip THIS payload's word[1] + set table V ratio.
+             * Only act on a native w1==1 payload (mirror-guard: never double-flip,
+             * never touch an already-0 mode). */
+            if (p[1] == 1) {
+                uint32_t num = 1, den = 1;
+                if      (ra == 3) { num = 1;   den = 2;   }  /* V 1/2 squash proof  */
+                else if (ra == 4) { num = 107; den = 120; }  /* e2-mild 0.89        */
+                p[1] = 0;                                    /* enable quad path    */
+                MEM(RSZ_TBL_E1_VNUM) = num;
+                MEM(RSZ_TBL_E1_VDEN) = den;
+                rsz_tbl_state = den;
+                rsz_applied++;
+            }
+        } else {
+            /* any un-gated hit (disarm, other preset, other dispsize): make sure the
+             * table is native BEFORE this payload is sent — a w1==1 payload meeting a
+             * patched entry1 would trip the fn15178 {1,1,1,1} asserts. */
+            if (rsz_tbl_state != 1) {
+                MEM(RSZ_TBL_E1_VNUM) = 1;
+                MEM(RSZ_TBL_E1_VDEN) = 1;
+                rsz_tbl_state = 1;
+                rsz_restored++;
+            }
+        }
     }
     /* PATCH — coherent V-set at the SOURCE before the memcpy. NOT armable in this
      * build (b4_arm stays 0). RMW preserves the non-V half of each word. */
@@ -5992,6 +6060,33 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                                 }
                                 WL("V_OV_B4SCAN: n=%d | %s", (int)b4_scan_n, sb);
                             }
+                            /* BUILD 77 — RSZ quad path status. w1 = payload word[1] native at
+                             * last X1 hit (expect 1 unarmed / logs pre-flip value when armed).
+                             * tbl = live EEKO entry1 {Hn,Hd,Vn,Vd} (native {1,1,1,1}).
+                             * Verification chain (armed, post zoom-bounce): wkE=scaledV
+                             * (0x01E81CA8, expect 637 @arm3), wk9=croppedV (0x01E81C94, =wkE
+                             * here, crop margins 0), then shadow C0F1A00C V / C0F11394 hi16 /
+                             * RSZ V enable C0F11114 + first coef word C0F11548. */
+                            {
+                                uint32_t rb = 0, r94 = 0, rA0C = 0, rEn = 0, rCf = 0;
+                                uint32_t bp = MEM(0x01E02AD0);
+                                if (bp >= 0x01000000 && bp < 0xC0000000) {
+                                    uint32_t b = MEM(bp);
+                                    if (b >= 0x01000000 && b < 0xC0000000) {
+                                        rb   = MEM(b + 0x11394);
+                                        rA0C = MEM(b + 0x1A00C);
+                                        rEn  = MEM(b + 0x11114);
+                                        rCf  = MEM(b + 0x11548);
+                                    }
+                                }
+                                r94 = MEM(0x01E81C94);
+                                WL("V_OV_RSZ: arm=%d app=%d rst=%d w1=%d st=%d | tbl=%d/%d %d/%d | wkE=%d wk9=%d | 11394=%08x 1A00C=%08x en=%08x cf=%08x",
+                                   (int)WEAK_READ(rsz_arm), (int)rsz_applied, (int)rsz_restored,
+                                   (int)rsz_w1_seen, (int)rsz_tbl_state,
+                                   (int)rsz_tbl[0], (int)rsz_tbl[1], (int)rsz_tbl[2], (int)rsz_tbl[3],
+                                   (int)MEM(0x01E81CA8), (int)r94,
+                                   (unsigned)rb, (unsigned)rA0C, (unsigned)rEn, (unsigned)rCf);
+                            }
                             /* VERIFY id=73 — B8 (FUN_00511358) 0x2ec EEKO-payload +0x180 recon.
                              * nrom/nram = calls by class (RAM = flushed = live payload). For each
                              * dispsize: ROM-block ptr+w180 (expect const, 0xFF9xxxxx) vs RAM-block
@@ -6121,7 +6216,7 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                                        _i, (unsigned)ov_set[_i], (int)ov_seen[_i],
                                        (unsigned)ov_nat[_i], (int)ov_nat_hi[_i], off);
                                 }
-                                WL("V_OV_BUILD: id=76 b4w=%d b4arm=%d cpIdx=%d tgt=%d | C0F11394=%08x | LIVE164=%08x | b7_hits=%d",
+                                WL("V_OV_BUILD: id=77 b4w=%d b4arm=%d cpIdx=%d tgt=%d | C0F11394=%08x | LIVE164=%08x | b7_hits=%d",
                                    (int)b4_writes,
                                    (int)WEAK_READ(b4_arm), (int)WEAK_READ(crop_preset_index), (int)WEAK_READ(b4_target),
                                    (unsigned)MEM(0xC0F11394), (unsigned)MEM(0x01E81BE4),
