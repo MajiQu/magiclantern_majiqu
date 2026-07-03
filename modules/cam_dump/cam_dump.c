@@ -798,6 +798,12 @@ static volatile uint32_t v251_ticks      = 0;           /* idle task iterations 
 static volatile uint32_t v251_captures   = 0;           /* total snapshots taken */
 static volatile int      v251_last_ds    = -1;          /* last dispsize sampled */
 
+/* BUILD 78 — RSZP settled X1 snapshot (filled by v251_idle_task below, printed
+ * as V_OV_RSZP; see the BUILD 77/78 RSZ block near the b4 hook for context). */
+static volatile uint32_t rszp_seen   = 0;   /* settled X1 snapshots captured */
+static volatile uint32_t rszp[8]     = {0}; /* g0,g1,wkE,wk9,11394,1A00C,en,cf */
+static volatile uint32_t rszp_streak = 0;   /* consecutive 5Hz ticks in X1 */
+
 static void v251_idle_task(void *unused)
 {
     extern int lv;
@@ -849,6 +855,33 @@ static void v251_idle_task(void *unused)
 
         v251_seen[slot]  = 1;
         v251_captures++;
+
+        /* BUILD 78 — RSZP settled X1 snapshot: after the camera SITS in X1 for
+         * >= 10 ticks (~2 s, past any bounce transient), capture the settled
+         * pipeline state once per X1 visit. Overwrites each visit -> the dump
+         * shows the LAST settled X1 state even if dumped later from X5/X10. */
+        if (ds == 1) {
+            rszp_streak++;
+            if (rszp_streak == 10) {
+                rszp[0] = MEM(0x01E81A80);         /* g_config[0] mode idx */
+                rszp[1] = MEM(0x01E81A84);         /* g_config[1] quad gate */
+                rszp[2] = MEM(0x01E81CA8);         /* work[0xe] scaledV */
+                rszp[3] = MEM(0x01E81C94);         /* work[9] croppedV */
+                uint32_t bp = MEM(0x01E02AD0);
+                if (bp >= 0x01000000 && bp < 0xC0000000) {
+                    uint32_t b = MEM(bp);
+                    if (b >= 0x01000000 && b < 0xC0000000) {
+                        rszp[4] = MEM(b + 0x11394);
+                        rszp[5] = MEM(b + 0x1A00C);
+                        rszp[6] = MEM(b + 0x11114);
+                        rszp[7] = MEM(b + 0x11548);
+                    }
+                }
+                rszp_seen++;
+            }
+        } else {
+            rszp_streak = 0;
+        }
     }
 }
 
@@ -2140,6 +2173,68 @@ static void vssdev_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
     }
 }
 
+/* === BUILD 79 (2026-07-03) — SSDEV selector recon hook @ FUN_00342df4 =========
+ * [[project_rom_template_family_2026_07_03]]: SSDEV_SetSsDevelopPathParam picks
+ * WHICH 0x1F0 ROM template record (base 0xFF93F8B0, stride 0x1F0, idx=word[0]) to
+ * memcpy into the develop handle, from selector-struct fields param_2[1..5], and
+ * coherently sets margin idx (handle[0x83]), class (handle[0x84]), aux ptr
+ * (handle[0x7e]). 1x3 X1 -> record 1 (bypass, w1=1); FHD -> record 4 (quad, w1=0,
+ * develop 1280->1080 native downscale). GOAL of this passive dump: read the live
+ * selector struct per mode (1x3 X1 vs normal 1080p LV with preset OFF) -> learn
+ * exactly which param_2 field(s) differ = the Bilal-style lever to switch records.
+ * r0 = handle (param_1), r1 = selector struct (param_2). PASSIVE — read only. */
+#define SEL_HOOK_ADDR  0xFF342DF4
+#define SEL_HOOK_ORIG  0xE92D4FF8   /* stmdb sp!,{r3,r4,r5,r6,r7,r8,r9,r10,r11,lr} */
+extern volatile int __attribute__((weak)) sel_arm;   /* crop_rec menu: 0=passive, 1=switch rec4 */
+static volatile int      sel_install_ret = -1;
+static volatile uint32_t sel_hits        = 0;
+static volatile uint32_t sel_applied     = 0;   /* BUILD 80: rec1->rec4 switches done */
+static volatile uint32_t sel_last_p1_pre = 0xEE;/* p2[1] seen before switch on the gated call */
+/* per-record-of-interest capture: keyed by observed record index (word[0] of
+ * the picked record), not by dispsize — a mode may not be X1/X5/X10. We keep the
+ * last few DISTINCT selector structs seen. */
+#define SEL_NSLOT 6
+static volatile uint32_t sel_seen[SEL_NSLOT]  = {0};      /* nonzero = filled */
+static volatile uint32_t sel_ds[SEL_NSLOT]    = {0};      /* lv_dispsize at capture */
+static volatile uint32_t sel_p2[SEL_NSLOT][12] = {{0}};   /* selector struct [0..0xb] */
+static volatile uint32_t sel_handle[SEL_NSLOT] = {0};     /* param_1 handle ptr (for settled read) */
+static void sel_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
+{
+    sel_hits++;
+    uint32_t h  = regs[0];   /* param_1 = develop handle */
+    uint32_t s  = regs[1];   /* param_2 = selector struct */
+    if (!s || (s & 3)) return;
+    volatile uint32_t* p2 = (volatile uint32_t*)s;
+    /* selector decision fields: p2[3]=primary, p2[1],p2[4],p2[2],p2[5]. Key = a
+     * signature of the decision inputs so distinct modes land in distinct slots. */
+    uint32_t sig = (p2[3] & 0xF) | ((p2[1] & 0xF) << 4) | ((p2[4] & 0xF) << 8)
+                 | ((p2[2] & 0xF) << 12) | ((p2[5] & 0xFF) << 16);
+    int slot = (int)(sig % SEL_NSLOT);
+    /* linear probe to reduce collisions between the few live signatures */
+    for (int k = 0; k < SEL_NSLOT; k++) {
+        int j = (slot + k) % SEL_NSLOT;
+        if (!sel_seen[j] || (sel_p2[j][3] == p2[3] && sel_p2[j][1] == p2[1]
+                             && sel_p2[j][4] == p2[4] && sel_p2[j][5] == p2[5])) {
+            slot = j; break;
+        }
+    }
+    sel_ds[slot]     = (uint32_t)lv_dispsize;
+    sel_handle[slot] = h;
+    for (int i = 0; i < 12; i++) sel_p2[slot][i] = p2[i];
+    sel_seen[slot]   = 1;
+    /* BUILD 80 — RECORD SWITCH rec1->rec4. Gate = the 1x3 LV develop-setup call ONLY
+     * (p2[3]==0 && p2[1]==1 && p2[5]==0x10000 = SEL2 signature) + 1x3 X1 + armed.
+     * Setting p2[1]=0 makes FUN_00342df4 take LAB_00342e88 -> memcpy base+0x7c0 (rec4,
+     * scaler w1=0) + margin idx 4 + class -> Canon builds the whole scaler topology.
+     * EARLY (at setup, pre buffer-alloc) unlike the DEAD late B78 payload flip. */
+    if (WEAK_READ(sel_arm) == 1 && WEAK_READ(crop_preset_index) == 1 && lv_dispsize == 1
+        && p2[3] == 0 && p2[1] == 1 && p2[5] == 0x10000) {
+        sel_last_p1_pre = p2[1];
+        p2[1] = 0;                 /* 1x3 develop -> rec4 (scaler) */
+        sel_applied++;
+    }
+}
+
 /* === BUILD 3 (2026-06-02) — develop MAIN-V recon hook @ 0x00183FE0 ============
  * ssdevProcessJob FUN_00183F58 fills OUT struct @0x46690 from the dequeued job:
  *   0x183FD8 ldr r1,[r0,#0x44]   (r0 = job ptr; r1 = MAIN develop V = job+0x44)
@@ -2665,6 +2760,22 @@ static volatile uint32_t rsz_restored  = 0;   /* table restore events */
 static volatile uint32_t rsz_w1_seen   = 0xEE; /* payload word[1] native, per last X1 hit */
 static volatile uint32_t rsz_tbl[4]    = {0}; /* live entry1 +0x00..0x0c at last hit */
 static volatile uint32_t rsz_tbl_state = 1;   /* current entry1 V denom we left in RAM (1=native) */
+/* BUILD 78 (2026-07-03) — B77 RCA [[project_b77_rsz_test_analysis_2026_07_03]]:
+ * flip gate lv_dispsize == WRONG (flips early in zoom-bounce; hook flipped/skipped
+ * TRANSITION payloads with foreign content -> g_config settled on X5 record while
+ * sensor ran 1x3 X1 = user's "mixer"). Fixes:
+ *   (a) CONTENT gate: only the real X1 record (p[0]==1 && p[+0x164] lo16==0x4fa).
+ *   (b) table stays patched for the WHOLE armed period (restore only on disarm /
+ *       preset exit) -> no apply/restore flip-flop inside one bounce.
+ *   (c) diag: 8-event ring (what the hook saw+did) + V_OV_RSZP settled snapshot
+ *       (v251 idle task, after camera sits in X1) so we get the settled armed
+ *       state even if the user dumps later from X5/X10. */
+#define RSZ_X1_V_NATIVE 0x4fa   /* 1274 = X1 develop V low16 @ payload +0x164 */
+static volatile uint32_t rsz_ring[8][5] = {{0}};  /* [i] = {ds, p0, p1, p164lo, act} */
+static volatile uint32_t rsz_ring_n     = 0;      /* total events (ring idx = n & 7) */
+/* act: 0=unarmed pass, 1=flip+patch, 2=restore, 3=armed skip (foreign content),
+ *      4=armed X1-content but w1 already 0, 5=armed non-1x3 X1 record -> tbl guard
+ * (rszp settled-snapshot statics live above v251_idle_task, which fills them) */
 
 static void b4_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
@@ -2699,42 +2810,54 @@ static void b4_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
         }
         b4_scan_n = n;
     }
-    /* BUILD 77 — RSZ quad path (see block comment above the state vars).
+    /* BUILD 77/78 — RSZ quad path (see block comments above the state vars).
      * Runs BEFORE FUN_00510fb8 body = before the 0x1F0 memcpy + IPC send, so both
      * the payload flip and the EEKO-RAM table write land in the same reconfigure
-     * that EEKO consumes. Table reads are always-on recon (validates static map). */
+     * that EEKO consumes. Table reads are always-on recon (validates static map).
+     * B78: gate on payload CONTENT, not lv_dispsize (transition race = B77 mixer). */
     {
         int ra = WEAK_READ(rsz_arm);
         rsz_tbl[0] = MEM(0x01E4C2BC);          /* entry1 +0x00 H num  (expect 1) */
         rsz_tbl[1] = MEM(0x01E4C2C0);          /* entry1 +0x04 H den  (expect 1) */
         rsz_tbl[2] = MEM(RSZ_TBL_E1_VNUM);     /* entry1 +0x08 V num */
         rsz_tbl[3] = MEM(RSZ_TBL_E1_VDEN);     /* entry1 +0x0c V den */
-        if (ds == 1) rsz_w1_seen = p[1];
-        if (ra >= 2 && ds == 1 && WEAK_READ(crop_preset_index) == 1) {
-            /* coherent pair: flip THIS payload's word[1] + set table V ratio.
-             * Only act on a native w1==1 payload (mirror-guard: never double-flip,
-             * never touch an already-0 mode). */
-            if (p[1] == 1) {
-                uint32_t num = 1, den = 1;
-                if      (ra == 3) { num = 1;   den = 2;   }  /* V 1/2 squash proof  */
-                else if (ra == 4) { num = 107; den = 120; }  /* e2-mild 0.89        */
-                p[1] = 0;                                    /* enable quad path    */
-                MEM(RSZ_TBL_E1_VNUM) = num;
-                MEM(RSZ_TBL_E1_VDEN) = den;
-                rsz_tbl_state = den;
-                rsz_applied++;
+        uint32_t p164lo = p[0x164/4] & 0xFFFF;
+        int is_x1_payload = (p[0] == 1 && p164lo == RSZ_X1_V_NATIVE);
+        if (is_x1_payload) rsz_w1_seen = p[1];
+        uint32_t act = 0;
+        /* BUILD 79 — RSZ WRITE PATH FULLY NEUTRALIZED (recon/log-only). Both levers
+         * this block used are DEAD & dangerous now: (1) w1 flip = EEKO cmd2 freeze
+         * [[project_b78_w1flip_dead_verdict_2026_07_03]]; (2) table patch WITHOUT the
+         * flip = fn15178 else-branch {1,1,1,1} assert-brick. So we never write the
+         * payload or the table here — a persisted menu arm=2/3 is now inert. The
+         * coherent lever moved to the SSDEV record selector (sel_hook). We still
+         * classify `act` for the ring so the log shows what WOULD have happened. */
+        if (ra >= 2 && WEAK_READ(crop_preset_index) == 1) {
+            if (p[0] == 1 && p[1] == 1 && !is_x1_payload) {
+                act = 5;                                 /* non-1x3 mode-1 record */
+            } else if (is_x1_payload) {
+                act = (p[1] == 1) ? 1 : 4;               /* 1=would-flip 4=already-0 */
+            } else {
+                act = 3;                                 /* foreign content */
             }
         } else {
-            /* any un-gated hit (disarm, other preset, other dispsize): make sure the
-             * table is native BEFORE this payload is sent — a w1==1 payload meeting a
-             * patched entry1 would trip the fn15178 {1,1,1,1} asserts. */
+            /* UNARMED: if a stale patched table somehow persists (shouldn't in B79),
+             * restore it defensively — but B79 never patches, so this is a no-op. */
             if (rsz_tbl_state != 1) {
                 MEM(RSZ_TBL_E1_VNUM) = 1;
                 MEM(RSZ_TBL_E1_VDEN) = 1;
                 rsz_tbl_state = 1;
                 rsz_restored++;
+                act = 2;
             }
         }
+        uint32_t ri = rsz_ring_n & 7;
+        rsz_ring[ri][0] = (uint32_t)ds;
+        rsz_ring[ri][1] = p[0];
+        rsz_ring[ri][2] = p[1];
+        rsz_ring[ri][3] = p164lo;
+        rsz_ring[ri][4] = act;
+        rsz_ring_n++;
     }
     /* PATCH — coherent V-set at the SOURCE before the memcpy. NOT armable in this
      * build (b4_arm stays 0). RMW preserves the non-V half of each word. */
@@ -6086,6 +6209,54 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                                    (int)rsz_tbl[0], (int)rsz_tbl[1], (int)rsz_tbl[2], (int)rsz_tbl[3],
                                    (int)MEM(0x01E81CA8), (int)r94,
                                    (unsigned)rb, (unsigned)rA0C, (unsigned)rEn, (unsigned)rCf);
+                                /* BUILD 78 — hook event ring (chronological, oldest first) +
+                                 * settled X1 snapshot. act: 1=flip+patch 2=restore 3=foreign
+                                 * 4=X1 w1 already 0, 5=non-1x3 X1 tbl-guard. RSZP = state after
+                                 * sitting >=2s in X1 (the settled armed truth, transition-free). */
+                                {
+                                    uint32_t n = rsz_ring_n;
+                                    uint32_t cnt = (n > 8) ? 8 : n;
+                                    for (uint32_t i = 0; i < cnt; i++) {
+                                        uint32_t ri = (n - cnt + i) & 7;
+                                        WL("V_OV_RSZR%d: ds=%d p0=%d w1=%d v164=%d act=%d",
+                                           (int)i, (int)rsz_ring[ri][0], (int)rsz_ring[ri][1],
+                                           (int)rsz_ring[ri][2], (int)rsz_ring[ri][3],
+                                           (int)rsz_ring[ri][4]);
+                                    }
+                                    WL("V_OV_RSZP: seen=%d | g0=%d g1=%d wkE=%d wk9=%d | 11394=%08x 1A00C=%08x en=%08x cf=%08x",
+                                       (int)rszp_seen,
+                                       (int)rszp[0], (int)rszp[1], (int)rszp[2], (int)rszp[3],
+                                       (unsigned)rszp[4], (unsigned)rszp[5],
+                                       (unsigned)rszp[6], (unsigned)rszp[7]);
+                                }
+                                /* BUILD 79 — SSDEV selector recon. Per captured slot:
+                                 * selector struct fields p2[0..9] (p2[3]=primary decision,
+                                 * p2[1]/[2]/[4]/[5]=sub) + ds at capture + the picked record
+                                 * idx read live from the handle (h[0x83]=margin idx, h[0x84]=
+                                 * class, h[0x85]=phase, h[2]=record idx). Compare 1x3 X1 slot
+                                 * vs 1080p LV (preset OFF) slot -> which p2 field flips rec1->rec4. */
+                                WL("V_OV_SEL_S: ir=%d hits=%d | arm=%d applied=%d pre_p1=%d",
+                                   (int)sel_install_ret, (int)sel_hits,
+                                   (int)WEAK_READ(sel_arm), (int)sel_applied, (int)sel_last_p1_pre);
+                                for (int s = 0; s < SEL_NSLOT; s++) {
+                                    if (!sel_seen[s]) continue;
+                                    uint32_t hh = sel_handle[s];
+                                    uint32_t idx = 0, marg = 0, cls = 0, ph = 0;
+                                    if (hh >= 0x1000 && hh < 0x40000000) {
+                                        idx  = MEM(hh + 0x08);      /* handle[2] = record idx */
+                                        marg = MEM(hh + 0x83*4);    /* margin-table idx */
+                                        cls  = MEM(hh + 0x84*4);    /* class */
+                                        ph   = MEM(hh + 0x85*4);    /* phase (0 after selector) */
+                                    }
+                                    WL("V_OV_SEL%d: ds=%d | p2: 0=%x 1=%x 2=%x 3=%x 4=%x 5=%x 6=%x 7=%x 8=%x 9=%x | recIdx=%d marg=%d cls=%d ph=%d",
+                                       s, (int)sel_ds[s],
+                                       (unsigned)sel_p2[s][0], (unsigned)sel_p2[s][1],
+                                       (unsigned)sel_p2[s][2], (unsigned)sel_p2[s][3],
+                                       (unsigned)sel_p2[s][4], (unsigned)sel_p2[s][5],
+                                       (unsigned)sel_p2[s][6], (unsigned)sel_p2[s][7],
+                                       (unsigned)sel_p2[s][8], (unsigned)sel_p2[s][9],
+                                       (int)idx, (int)marg, (int)cls, (int)ph);
+                                }
                             }
                             /* VERIFY id=73 — B8 (FUN_00511358) 0x2ec EEKO-payload +0x180 recon.
                              * nrom/nram = calls by class (RAM = flushed = live payload). For each
@@ -6216,7 +6387,7 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                                        _i, (unsigned)ov_set[_i], (int)ov_seen[_i],
                                        (unsigned)ov_nat[_i], (int)ov_nat_hi[_i], off);
                                 }
-                                WL("V_OV_BUILD: id=77 b4w=%d b4arm=%d cpIdx=%d tgt=%d | C0F11394=%08x | LIVE164=%08x | b7_hits=%d",
+                                WL("V_OV_BUILD: id=80 b4w=%d b4arm=%d cpIdx=%d tgt=%d | C0F11394=%08x | LIVE164=%08x | b7_hits=%d",
                                    (int)b4_writes,
                                    (int)WEAK_READ(b4_arm), (int)WEAK_READ(crop_preset_index), (int)WEAK_READ(b4_target),
                                    (unsigned)MEM(0xC0F11394), (unsigned)MEM(0x01E81BE4),
@@ -7813,6 +7984,9 @@ static unsigned int cam_dump_init(void)
      * after the 7-hook free-up. SSLT field builder FUN_0050a688 @0xFF50A688. */
     vssdev_install_ret = patch_hook_function(0xFF50A688, 0xe92d4ff8, &vssdev_hook,
                                              "cam_dump vSSDEV: develop crop V producer");
+    /* BUILD 79 — SSDEV selector recon (passive). [[project_rom_template_family_2026_07_03]] */
+    sel_install_ret = patch_hook_function(SEL_HOOK_ADDR, SEL_HOOK_ORIG, &sel_hook,
+                                          "cam_dump SEL: SSDEV SetSsDevelopPathParam selector");
     /* v247 — _EngDrvOut chokepoint MARV+EEKO write tracer (passive).
      * Ghidra-verified: 0xFF290C80 first instr = `str r1,[r0,#0]` word
      * 0xe5801000. Single-instr hook (same mechanism as v246 CMP hook —

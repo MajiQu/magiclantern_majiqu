@@ -1330,6 +1330,15 @@ volatile int lesrsz_arm = 1;
  * path in 1x3 X1) + patches EEKO table 0x01E4C2BC V num/denom in the same reconfigure.
  * PRE-ARMED log-only per [[feedback_always_prearm_and_warn]]. */
 volatile int rsz_arm = 1;
+/* BUILD 80 (2026-07-03) — SSDEV record selector switch. [[project_rec4_capture_geom_photobuffer_2026_07_03]]
+ * cam_dump sel_hook (FUN_00342df4 entry) substitutes the selector-struct field
+ * param_2[1] (1->0) for the 1x3 develop-setup call -> Canon copies the WHOLE rec4
+ * (scaler-enabled, w1=0) instead of rec1 (bypass) + sets margin idx 4 + allocates
+ * the develop topology coherently. Tests whether the EARLY selector switch (vs the
+ * late B78 payload flip) allocates the RSZ scaler buffers -> no freeze. Pure record
+ * switch, NO manual dim edits yet (B81 adds read-win 2340 + out ~1170 if this holds).
+ * 0 = OFF (passive recon, DEFAULT/safe), 1 = switch to rec4. [[feedback_always_prearm_and_warn]] */
+volatile int sel_arm = 0;
 /* BUILD 69 — FULL-SET override engine (Bilal parametric method). The visible 1x3 crop = coherent
  * ~18-reg output-window set; single-reg pokes desync. Engine rides Canon engio (FUN_00290c80),
  * self-calibrates (no hardcode), mirror-guard, gate 1x3 X1. 0=off, 1=calibrate (capture natives +
@@ -4125,6 +4134,15 @@ static struct menu_entry crop_rec_menu[] =
                 .help   = "BUILD 77: enable EEKO quad/RSZ path in 1x3 X1 (payload w1->0 + tbl V ratio).",
                 .help2  = "1=log (default). 2=switch only (expect NO visual change = path OK). 3=half-V\n"
                           "squash proof, 4=mild 0.89. Apply via zoom-bounce X5->X1. Gate 1x3 X1. Read V_OV_RSZ. RECOVER=power-cycle.\n",
+            },
+            {
+                .name   = "SSDEV rec4 switch (arm)",
+                .priv   = (int*)&sel_arm,
+                .max    = 1,
+                .choices = CHOICES("OFF (passive)", "1 switch rec4"),
+                .help   = "BUILD 80: switch 1x3 develop record rec1(bypass)->rec4(scaler) at SSDEV selector.",
+                .help2  = "Tests if early selector switch allocates scaler buffers (no freeze) unlike B78 flip.\n"
+                          "Set to 1, then zoom-bounce X5->X1. Gate 1x3 X1. Read V_OV_SEL_S applied. RECOVER=power-cycle.\n",
             },
             {
                 .name   = "vBUF YUV buffer redirect",
