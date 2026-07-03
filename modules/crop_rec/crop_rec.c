@@ -1366,6 +1366,17 @@ volatile int sslt_out_v   = 0;   /* 0=native, else write +0x1c V-out (e.g. 1170)
  * Crop lokalizován: 1x3 C0F08030=3514 vs Hiv okno 1317. 2:1 bin C0F08030→1757 + flags → FOV
  * se vejde do okna = uncrop. ⚠️ RECORD-DESTRUCTIVE (raw taky binován) = PROOF only. Gate 1x3 X1. */
 volatile int bin_arm   = 0;   /* 0=off, 1=2:1 sensor bin (record-destructive proof) */
+/* BUILD 90 (2026-07-03) — EEKO LV-S vertical SQUEEZE via SOURCE table (not MMIO = no clobber).
+ * [[project_coherent_set_spec_2026_07_03]] + [[project_eeko_c0f3a_c0f11acc_sources_2026_07_03]].
+ * C0F11ACC (YUV_LV_S_V) is built by EEKO FUN_00017186 from the per-mode table 0x01E4C52C,
+ * active entry in 1x3 X1 = idx1/sub4 @ 0x01E4CD54 (dump-verified, mi1=1 mi2=4). Native
+ * te[0x50]/te[0x54] = 1/1 = bypass (ACC=0, live-verified). Vertical scale = te[0x50]/te[0x54]
+ * (FUN_00005c90: out_V = in_V * te[0x50]/te[0x54]). Shrink when te[0x50]<te[0x54]. Derived
+ * 2:1 target (fits full FOV ~2378 under YUV wall 1280, matches B62/B89 2:1) = te[0x50]=16,
+ * te[0x54]=32 -> ACC=0x00100020, AC8=0(shrink). PREVIEW-ONLY (doesn't touch raw). Source-table
+ * write = EEKO recompute READS our ratio (vs lesrsz_arm MMIO poke = EEKO clobber). B77 precedent:
+ * ARM write to sibling tbl 0x01E4C284 reached EEKO. Gate 1x3 X1. Reboot resets. */
+volatile int eeko_sq_arm = 0; /* 0=off/restore, 1=log-only, 2=2:1 shrink, 3=mild 1.5:1 */
 volatile int poke_arm  = 0;   /* 0=off, 1=poke per-tick */
 volatile int poke_base = 0;   /* 0=SSLT 0x567c8, 1=g_config 0x01E81A80 */
 volatile int poke_off  = 0x28;/* byte offset into base */
@@ -4109,6 +4120,15 @@ static struct menu_entry crop_rec_menu[] =
                 .help   = "B89: 2:1 sensor bin C0F08030 3514->1757 -> FOV fits Hiv 1317 = UNCROP proof.",
                 .help2  = "RECORD-DESTRUCTIVE (raw binned too) = PROOF only. zoom-bounce X5->X1. V_OV_BIN.\n"
                           "Vrátil se spodek? = jádro vyřešeno. Reboot resets. Gate 1x3 X1.\n",
+            },
+            {
+                .name   = "EEKO LV-S squeeze (arm)",
+                .priv   = (int*)&eeko_sq_arm,
+                .max    = 3,
+                .choices = CHOICES("OFF/restore", "1 log-only", "2 =2:1 shrink", "3 mild 1.5:1"),
+                .help   = "B90: EEKO source-table squeeze (0x01E4CD54 te[0x50]/[0x54]) -> C0F11ACC. NOT MMIO=no clobber.",
+                .help2  = "2=2:1 vert shrink (te50=16/te54=32, ACC=00100020). Source-patch = EEKO recompute reads it.\n"
+                          "Preview-only (raw untouched). zoom-bounce X5->X1. V_OV_SQ (nat/wr/ACC-follow/clob). Reboot resets. Gate 1x3 X1.\n",
             },
             {
                 .name   = "POKE arm",

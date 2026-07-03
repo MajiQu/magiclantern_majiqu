@@ -2591,6 +2591,28 @@ static volatile uint32_t bin_hits30 = 0, bin_hits24 = 0, bin_hits38 = 0;  /* eng
 static volatile uint32_t bin_nat30 = 0, bin_new30 = 0;                     /* native/patched C0F08030 */
 static volatile uint32_t bin_applied = 0;
 
+/* === BUILD 90 — EEKO LV-S vertical SQUEEZE via SOURCE table (0x01E4C52C), not MMIO ==========
+ * C0F11ACC (YUV_LV_S_V) is built by EEKO FUN_00017186 from per-mode table 0x01E4C52C, indexed
+ * by state 0x01E8053C: base = 0x01E4C52C + [0x10]*0x488 + [0x14]*0xE8. Dump-verified active in
+ * 1x3 X1 = idx1/sub4 @ 0x01E4CD54 (mi1=1 mi2=4, stable 3 dumps). Vertical scale (FUN_00005c90):
+ * out_V = in_V * te[0x50]/te[0x54]; shrink when te[0x50] < te[0x54]; AC8=0(shrink),
+ * ACC = te[0x54] | te[0x50]<<16. Native 1/1 = bypass (ACC=0, live-verified). Derived 2:1 target
+ * te[0x50]=16 te[0x54]=32 -> ACC=0x00100020 (fits full FOV ~2378 under YUV wall 1280; matches
+ * B62/B89 2:1). Leave te[0x48]/[0x4c]=1/1 (horizontal bypass). SOURCE-table patch (EEKO recompute
+ * READS it) vs lesrsz_arm MMIO poke (EEKO clobber). Write in b4_hook (per reconfigure, B77 pattern:
+ * ARM write to sibling 0x01E4C284 reached EEKO). PREVIEW-ONLY (raw untouched). Gate 1x3 X1. */
+extern volatile int __attribute__((weak)) eeko_sq_arm;  /* 0=off/restore 1=log 2=2:1 3=mild1.5 */
+#define SQ_STATE_BASE   0x01E8053C
+#define SQ_TBL_BASE     0x01E4C52C
+static volatile uint32_t sq_base    = 0;   /* active entry addr (0x01E4CD54 expected) */
+static volatile uint32_t sq_idx1    = 0xFFFFFFFF, sq_idx2 = 0xFFFFFFFF;
+static volatile uint32_t sq_nat50   = 0xFFFFFFFF, sq_nat54 = 0xFFFFFFFF;  /* captured native */
+static volatile uint32_t sq_wr50    = 0, sq_wr54 = 0;                     /* last written */
+static volatile uint32_t sq_applied = 0, sq_restored = 0;
+static volatile uint32_t sq_acc_live = 0, sq_ac8_live = 0;               /* C0F11ACC/AC8 follow */
+static volatile uint32_t sq_paddr   = 0;   /* addr we actually patched (restore target, not live sb) */
+static volatile int      sq_patched = 0;                                  /* 1 if tbl currently patched */
+
 static void engio_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
     engio_total++;
@@ -2974,6 +2996,38 @@ static void b4_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
         rsz_ring[ri][3] = p164lo;
         rsz_ring[ri][4] = act;
         rsz_ring_n++;
+    }
+    /* BUILD 90 — EEKO LV-S vertical squeeze via SOURCE table 0x01E4C52C (see decl block above).
+     * Synchronous: b4_hook fires on ICU develop-path setup, ahead of EEKO's YuvToVram table read
+     * (B77 precedent: ARM write to sibling 0x01E4C284 reached EEKO). Restore uses the STORED
+     * patched address (not the freshly-computed sb) so a transient mode change can't corrupt a
+     * different mode's entry. Native captured once (static table). Live ACC/AC8 = clobber check. */
+    {
+        int sqa = WEAK_READ(eeko_sq_arm);
+        uint32_t s1 = MEM(SQ_STATE_BASE + 0x10);
+        uint32_t s2 = MEM(SQ_STATE_BASE + 0x14);
+        uint32_t sb = SQ_TBL_BASE + ((s1 > 0xF) ? 0 : s1) * 0x488 + ((s2 > 0xF) ? 0 : s2) * 0xE8;
+        sq_idx1 = s1; sq_idx2 = s2; sq_base = sb;
+        if (sqa >= 1 && WEAK_READ(crop_preset_index) == 1 && lv_dispsize == 1) {
+            if (sq_nat50 == 0xFFFFFFFF) { sq_nat50 = MEM(sb + 0x50); sq_nat54 = MEM(sb + 0x54); }
+            if (sqa >= 2) {
+                uint32_t h = 16, v = 32;             /* arm2 = 2:1 shrink (out_V = 16/32 = 0.5) */
+                if (sqa == 3) { h = 32; v = 48; }    /* arm3 = mild 1.5:1 (32/48 = 0.667) */
+                MEM(sb + 0x50) = h;                  /* te[0x50] = H_factor (denom of vert scale) */
+                MEM(sb + 0x54) = v;                  /* te[0x54] = V_factor (num) -> ACC=v|h<<16 */
+                sq_wr50 = h; sq_wr54 = v; sq_paddr = sb; sq_patched = 1; sq_applied++;
+            } else if (sq_patched && sq_paddr && sq_nat50 != 0xFFFFFFFF) {  /* arm==1: restore */
+                MEM(sq_paddr + 0x50) = sq_nat50; MEM(sq_paddr + 0x54) = sq_nat54;
+                sq_patched = 0; sq_restored++;
+            }
+        } else {
+            if (sq_patched && sq_paddr && sq_nat50 != 0xFFFFFFFF) {
+                MEM(sq_paddr + 0x50) = sq_nat50; MEM(sq_paddr + 0x54) = sq_nat54;
+                sq_patched = 0; sq_restored++;
+            }
+        }
+        sq_acc_live = shamem_read(0xC0F11ACC);
+        sq_ac8_live = shamem_read(0xC0F11AC8);
     }
     /* BUILD 81 — rec4 read-window raise. ONLY on the rec4 payload (p[0]==4, i.e. the
      * sel_hook record switch is active), gated rw_arm + 1x3 X1. Raise +0x46 (hi16 of
@@ -6390,6 +6444,19 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                                        (unsigned)rszp[4], (unsigned)rszp[5],
                                        (unsigned)rszp[6], (unsigned)rszp[7]);
                                 }
+                                /* BUILD 90 — EEKO LV-S squeeze status. idx1/idx2 = active state
+                                 * 0x01E8053C[0x10]/[0x14] (expect 1/4 in 1x3 X1), base=0x01E4CD54.
+                                 * nat50/54 = captured native te[0x50]/[0x54] (expect 1/1). wr50/54 =
+                                 * last written (arm2=16/32). ACC/AC8 = live C0F11ACC/AC8: if source
+                                 * patch reached EEKO, ACC follows te (16/32 -> 0x00100020, AC8=0);
+                                 * if ACC stays 0 = EEKO didn't read our tbl write (D-cache stale).
+                                 * clob = restore count (unexpected disarms). */
+                                WL("V_OV_SQ: arm=%d idx1=%d idx2=%d base=%08x | nat50=%d nat54=%d wr50=%d wr54=%d | appl=%d rest=%d patched=%d | ACC=%08x AC8=%08x",
+                                   (int)WEAK_READ(eeko_sq_arm),
+                                   (int)sq_idx1, (int)sq_idx2, (unsigned)sq_base,
+                                   (int)sq_nat50, (int)sq_nat54, (int)sq_wr50, (int)sq_wr54,
+                                   (int)sq_applied, (int)sq_restored, (int)sq_patched,
+                                   (unsigned)sq_acc_live, (unsigned)sq_ac8_live);
                                 /* BUILD 79 — SSDEV selector recon. Per captured slot:
                                  * selector struct fields p2[0..9] (p2[3]=primary decision,
                                  * p2[1]/[2]/[4]/[5]=sub) + ds at capture + the picked record
@@ -6624,7 +6691,7 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                                        _i, (unsigned)ov_set[_i], (int)ov_seen[_i],
                                        (unsigned)ov_nat[_i], (int)ov_nat_hi[_i], off);
                                 }
-                                WL("V_OV_BUILD: id=89 b4w=%d b4arm=%d cpIdx=%d tgt=%d | C0F11394=%08x | LIVE164=%08x | b7_hits=%d",
+                                WL("V_OV_BUILD: id=90 b4w=%d b4arm=%d cpIdx=%d tgt=%d | C0F11394=%08x | LIVE164=%08x | b7_hits=%d",
                                    (int)b4_writes,
                                    (int)WEAK_READ(b4_arm), (int)WEAK_READ(crop_preset_index), (int)WEAK_READ(b4_target),
                                    (unsigned)MEM(0xC0F11394), (unsigned)MEM(0x01E81BE4),
