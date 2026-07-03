@@ -798,6 +798,19 @@ static volatile uint32_t v251_ticks      = 0;           /* idle task iterations 
 static volatile uint32_t v251_captures   = 0;           /* total snapshots taken */
 static volatile int      v251_last_ds    = -1;          /* last dispsize sampled */
 
+/* BUILD 86 — GENERIC PER-FRAME POKER (debug superstructure v2). Poke base+off=val
+ * every idle tick when armed (beats downstream recompute that killed B85's +0x28
+ * source-patch). Auto-revert: capture native on first poke, restore on disarm. */
+extern volatile int __attribute__((weak)) poke_arm;
+extern volatile int __attribute__((weak)) poke_base;
+extern volatile int __attribute__((weak)) poke_off;
+extern volatile int __attribute__((weak)) poke_val;
+static volatile uint32_t poke_native   = 0;   /* value at base+off before we poked */
+static volatile uint32_t poke_saved     = 0;  /* 1 = native captured */
+static volatile uint32_t poke_addr_last = 0;  /* base+off resolved */
+static volatile uint32_t poke_live      = 0;  /* live read-back after poke */
+static volatile uint32_t poke_count     = 0;  /* pokes done */
+
 /* BUILD 78 — RSZP settled X1 snapshot (filled by v251_idle_task below, printed
  * as V_OV_RSZP; see the BUILD 77/78 RSZ block near the b4 hook for context). */
 static volatile uint32_t rszp_seen   = 0;   /* settled X1 snapshots captured */
@@ -811,6 +824,24 @@ static void v251_idle_task(void *unused)
     while (1) {
         msleep(200);  /* 5 Hz — passive, no need for 10Hz */
         v251_ticks++;
+        /* BUILD 86 — generic per-frame poker (runs before the sampling gates). */
+        {
+            int parm = WEAK_READ(poke_arm);
+            uint32_t base = (WEAK_READ(poke_base) == 1) ? 0x01E81A80u : 0x000567c8u;
+            uint32_t off  = (uint32_t)WEAK_READ(poke_off) & 0x1FF;
+            uint32_t addr = base + off;
+            poke_addr_last = addr;
+            if (parm == 1 && lv && WEAK_READ(crop_preset_index) == 1 && lv_dispsize == 1) {
+                if (!poke_saved) { poke_native = MEM(addr); poke_saved = 1; }
+                MEM(addr) = (uint32_t)WEAK_READ(poke_val);
+                poke_live = MEM(addr);
+                poke_count++;
+            } else if (poke_saved) {           /* disarm -> restore native once */
+                MEM(addr) = poke_native;
+                poke_live = MEM(addr);
+                poke_saved = 0;
+            }
+        }
         if (!lv) continue;
         if (WEAK_READ(crop_preset_index) != 1) continue;
 
@@ -2235,6 +2266,47 @@ static void sel_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
     }
 }
 
+/* === BUILD 85 (2026-07-03) — DEBUG SUPERSTRUCTURE v1: SSLT live-probe ==========
+ * [[project_sslt_readextent_0x28_lever_2026_07_03]] SSLT dispatcher FUN_00344bd0
+ * memcpy's r0(param_1, 0x11c) -> 0x000567c8 (SSLT geom). Hooking entry + patching
+ * r0[+0x28] (READ-EXTENT: X1 native 0 = top-crop 1280; X5 = 2436 full) and r0[+0x1c]
+ * (V-OUT) tests the SSLT-decimation uncrop lever LIVE, no build per hypothesis.
+ * Source patch = producer stage, UPSTREAM of EEKO -> holds (unlike EEKO-recomputed
+ * +0x164). Committed by FUN_00490f98 sync already in the caller FUN_00491470. */
+#define SSLT_HOOK_ADDR 0xFF344BD0
+#define SSLT_HOOK_ORIG 0xE92D5FFF   /* stmdb sp!,{r0-r12,lr} */
+extern volatile int __attribute__((weak)) sslt_re_arm;   /* crop_rec: 0/1=2436/2=2340/3=full */
+extern volatile int __attribute__((weak)) sslt_out_v;    /* crop_rec: 0=native, else +0x1c V-out */
+static volatile int      sslt_install_ret = -1;
+static volatile uint32_t sslt_hits    = 0;
+static volatile uint32_t sslt_applied = 0;
+static volatile uint32_t sslt_nat_re  = 0;   /* native +0x28 read-extent seen */
+static volatile uint32_t sslt_nat_out = 0;   /* native +0x1c V-out seen */
+static volatile uint32_t sslt_wr_re   = 0;   /* value written to +0x28 */
+static volatile uint32_t sslt_wr_out  = 0;   /* value written to +0x1c */
+static void sslt_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
+{
+    sslt_hits++;
+    uint32_t s = regs[0];                     /* param_1 = SSLT source struct */
+    if (!s || (s & 3)) return;
+    volatile uint32_t* p = (volatile uint32_t*)s;
+    sslt_nat_re  = p[0x28/4];
+    sslt_nat_out = p[0x1c/4];
+    if (WEAK_READ(crop_preset_index) != 1 || lv_dispsize != 1) return;
+    int rea = WEAK_READ(sslt_re_arm);
+    int outv = WEAK_READ(sslt_out_v);
+    if (rea >= 1) {
+        uint32_t re = (rea == 2) ? 2340u : 2436u;   /* 1/3=2436 full, 2=2340 */
+        p[0x28/4] = re;
+        sslt_wr_re = re;
+    }
+    if (outv > 0) {
+        p[0x1c/4] = (uint32_t)outv;
+        sslt_wr_out = (uint32_t)outv;
+    }
+    if (rea >= 1 || outv > 0) sslt_applied++;
+}
+
 /* === BUILD 3 (2026-06-02) — develop MAIN-V recon hook @ 0x00183FE0 ============
  * ssdevProcessJob FUN_00183F58 fills OUT struct @0x46690 from the dequeued job:
  *   0x183FD8 ldr r1,[r0,#0x44]   (r0 = job ptr; r1 = MAIN develop V = job+0x44)
@@ -2509,10 +2581,37 @@ static void b6_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
  * Gated 1x3 X1 + high16 in count band [0x900,0x960] (only patch the count write, not other C0F13068 writes).
  * Modifies regs[1] (arg substitution — precedent: v238/vbuf hooks). CH19 setedmac hook does the matching
  * EDMAC decimation under the SAME dev_dec_arm => coherent. [[project_record_safe_develop_downscale_2026_06_09]] */
+/* BUILD 89 (2026-07-03) — 2:1 SENSOR BIN proof. [[project_b86_88_develop_ruled_out_2026_07_03]]
+ * V_CASCADE lokalizoval crop: 1x3 C0F08030 sensor read=3514, Hiv window=1317 → čte 3514, okno
+ * bere top 1317 = crop. 2:1 bin (C0F08030 3514→1757 + C0F08024|=0x100 + C0F08038=0x400) → full
+ * active ~2378→1189 < 1317 → full FOV se vejde do okna = uncrop. Ride Canon engio (coherent).
+ * ⚠️ RECORD-DESTRUCTIVE proof (C0F08030 shared s raw); finál = preview-only tap. Gate 1x3 X1. */
+extern volatile int __attribute__((weak)) bin_arm;
+static volatile uint32_t bin_hits30 = 0, bin_hits24 = 0, bin_hits38 = 0;  /* engio wrote each reg? */
+static volatile uint32_t bin_nat30 = 0, bin_new30 = 0;                     /* native/patched C0F08030 */
+static volatile uint32_t bin_applied = 0;
+
 static void engio_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
     engio_total++;
     uint32_t r = regs[0];
+    /* BUILD 89 — 2:1 sensor bin (gated bin_arm + 1x3 X1), ride Canon engio write. */
+    if (WEAK_READ(bin_arm) >= 1 && lv_dispsize == 1 && WEAK_READ(crop_preset_index) == 1) {
+        uint32_t v = regs[1];
+        if (r == 0xC0F08030) {
+            bin_hits30++; bin_nat30 = v;
+            if (v >= 0xC00 && v <= 0x1000) {          /* full 1x3 read ~3514 (0xdba) */
+                regs[1] = v >> 1;                      /* halve = 2:1 bin */
+                bin_new30 = regs[1]; bin_applied++;
+            }
+        } else if (r == 0xC0F08024) {
+            bin_hits24++;
+            regs[1] = v | 0x100;                        /* bin-enable flag */
+        } else if (r == 0xC0F08038) {
+            bin_hits38++;
+            regs[1] = 0x400;
+        }
+    }
     /* BUILD 67 — does ICU single-write path ever touch resize dir/ratio (AC8/ACC/BC8/BCC)?
      * mask ~0x104 folds the 4 regs onto AC8. Counts our own pokes too (3 per apply). */
     if ((r & ~0x104u) == 0xC0F11AC8) {
@@ -6306,6 +6405,71 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                                 WL("V_OV_RW: arm=%d applied=%d tgt=%d | seen_p0=%d seen_rwin=%d",
                                    (int)WEAK_READ(rw_arm), (int)rw_applied, (int)rw_tgt,
                                    (int)rw_seen_p0, (int)rw_seen_rwin);
+                                /* BUILD 85 — SSLT producer live-probe status. nat_re/out = native
+                                 * SSLT +0x28 read-extent / +0x1c V-out (X1 crop: re=0 out=1280).
+                                 * wr = values written when armed. */
+                                /* BUILD 89 — 2:1 bin proof status: were 08030/024/038 written via
+                                 * engio (hits>0)? nat/new 08030 = 3514->1757 if applied. */
+                                WL("V_OV_BIN: arm=%d applied=%d | hits 30=%d 24=%d 38=%d | nat30=%08x new30=%08x",
+                                   (int)WEAK_READ(bin_arm), (int)bin_applied,
+                                   (int)bin_hits30, (int)bin_hits24, (int)bin_hits38,
+                                   (unsigned)bin_nat30, (unsigned)bin_new30);
+                                /* BUILD 86 — generic poker status: addr, native, live (=val if held). */
+                                WL("V_OV_POKE: arm=%d base=%d off=0x%x val=%d | addr=%08x native=%d live=%d count=%d",
+                                   (int)WEAK_READ(poke_arm), (int)WEAK_READ(poke_base),
+                                   (unsigned)((uint32_t)WEAK_READ(poke_off) & 0x1FF), (int)WEAK_READ(poke_val),
+                                   (unsigned)poke_addr_last, (int)poke_native, (int)poke_live, (int)poke_count);
+                                WL("V_OV_SSLTP: ir=%d hits=%d applied=%d | nat re(+28)=%d out(+1c)=%d | wr re=%d out=%d | arm=%d outv=%d",
+                                   (int)sslt_install_ret, (int)sslt_hits, (int)sslt_applied,
+                                   (int)sslt_nat_re, (int)sslt_nat_out,
+                                   (int)sslt_wr_re, (int)sslt_wr_out,
+                                   (int)WEAK_READ(sslt_re_arm), (int)WEAK_READ(sslt_out_v));
+                                /* BUILD 85 — V-CASCADE: row-count V at each pipeline stage IN ORDER
+                                 * so the crop (2340->1280 drop) is visible in one line. RAM structs
+                                 * direct; MMIO via EEKO shadow (0x01E02AD0 deref). */
+                                {
+                                    uint32_t shb = 0, bp = MEM(0x01E02AD0);
+                                    if (bp >= 0x01000000 && bp < 0xC0000000) {
+                                        uint32_t b = MEM(bp);
+                                        if (b >= 0x01000000 && b < 0xC0000000) shb = b;
+                                    }
+                                    (void)shb;
+                                    /* B88 — upstream via shamem_read (MARV/sensor regs not in EEKO
+                                     * shadow -> B87 read 0). Full sensor-to-LCD V cascade so the
+                                     * 2340->1274 drop stage is visible. */
+                                    uint32_t s08_30 = shamem_read(0xC0F08030);   /* sensor read (full=~3514/2 or 2340) */
+                                    uint32_t s08_84 = shamem_read(0xC0F08184);   /* Hiv window (crop ~1317) */
+                                    uint32_t s08_08 = shamem_read(0xC0F08008);   /* MARV size */
+                                    uint32_t sz11 = shamem_read(0xC0F11394);
+                                    uint32_t a00c = shamem_read(0xC0F1A00C);
+                                    uint32_t sslt_re  = MEM(0x000567c8 + 0x28) & 0xFFFF;
+                                    uint32_t sslt_out = MEM(0x000567c8 + 0x1c) & 0xFFFF;
+                                    uint32_t g164 = MEM(0x01E81A80 + 0x164) & 0xFFFF;
+                                    WL("V_CASCADE: 08030=%08x Hiv(08184)=%08x MARV(08008)=%08x | SSLT rdext(+28)=%d out(+1c)=%d | gcfg164=%d 1A00C=%08x EEKO(11394)=%08x",
+                                       (unsigned)s08_30, (unsigned)s08_84, (unsigned)s08_08,
+                                       (int)sslt_re, (int)sslt_out,
+                                       (int)g164, (unsigned)a00c, (unsigned)sz11);
+                                }
+                                /* BUILD 87 — FULL SSLT struct (0x567c8, 71 dw) + staged geom
+                                 * (0x56910, 23 dw) raw hex. Dump in X5 (has read-extent 2436) AND
+                                 * X1 (crop) -> diff to pinpoint the read-extent field offset exactly,
+                                 * no more blind poking. */
+                                for (int r = 0; r < 72; r += 8) {
+                                    WL("V_SSLTFULL_%02x: %08x %08x %08x %08x %08x %08x %08x %08x",
+                                       r * 4,
+                                       (unsigned)MEM(0x000567c8 + (r+0)*4), (unsigned)MEM(0x000567c8 + (r+1)*4),
+                                       (unsigned)MEM(0x000567c8 + (r+2)*4), (unsigned)MEM(0x000567c8 + (r+3)*4),
+                                       (unsigned)MEM(0x000567c8 + (r+4)*4), (unsigned)MEM(0x000567c8 + (r+5)*4),
+                                       (unsigned)MEM(0x000567c8 + (r+6)*4), (unsigned)MEM(0x000567c8 + (r+7)*4));
+                                }
+                                for (int r = 0; r < 24; r += 8) {
+                                    WL("V_STAGED_%02x: %08x %08x %08x %08x %08x %08x %08x %08x",
+                                       r * 4,
+                                       (unsigned)MEM(0x00056910 + (r+0)*4), (unsigned)MEM(0x00056910 + (r+1)*4),
+                                       (unsigned)MEM(0x00056910 + (r+2)*4), (unsigned)MEM(0x00056910 + (r+3)*4),
+                                       (unsigned)MEM(0x00056910 + (r+4)*4), (unsigned)MEM(0x00056910 + (r+5)*4),
+                                       (unsigned)MEM(0x00056910 + (r+6)*4), (unsigned)MEM(0x00056910 + (r+7)*4));
+                                }
                                 /* BUILD 82 — coherent decimation OUTPUT-window half status.
                                  * dda=dev_dec_arm (3=full set: C0F13068 count + CH19 read + this
                                  * output V-set all ~1170). applied=output V-set writes, tgt=1170. */
@@ -6460,7 +6624,7 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                                        _i, (unsigned)ov_set[_i], (int)ov_seen[_i],
                                        (unsigned)ov_nat[_i], (int)ov_nat_hi[_i], off);
                                 }
-                                WL("V_OV_BUILD: id=84 b4w=%d b4arm=%d cpIdx=%d tgt=%d | C0F11394=%08x | LIVE164=%08x | b7_hits=%d",
+                                WL("V_OV_BUILD: id=89 b4w=%d b4arm=%d cpIdx=%d tgt=%d | C0F11394=%08x | LIVE164=%08x | b7_hits=%d",
                                    (int)b4_writes,
                                    (int)WEAK_READ(b4_arm), (int)WEAK_READ(crop_preset_index), (int)WEAK_READ(b4_target),
                                    (unsigned)MEM(0xC0F11394), (unsigned)MEM(0x01E81BE4),
@@ -8060,6 +8224,9 @@ static unsigned int cam_dump_init(void)
     /* BUILD 79 — SSDEV selector recon (passive). [[project_rom_template_family_2026_07_03]] */
     sel_install_ret = patch_hook_function(SEL_HOOK_ADDR, SEL_HOOK_ORIG, &sel_hook,
                                           "cam_dump SEL: SSDEV SetSsDevelopPathParam selector");
+    /* BUILD 85 — SSLT producer live-probe (debug superstructure v1) */
+    sslt_install_ret = patch_hook_function(SSLT_HOOK_ADDR, SSLT_HOOK_ORIG, &sslt_hook,
+                                           "cam_dump SSLT: producer read-extent probe");
     /* v247 — _EngDrvOut chokepoint MARV+EEKO write tracer (passive).
      * Ghidra-verified: 0xFF290C80 first instr = `str r1,[r0,#0]` word
      * 0xe5801000. Single-instr hook (same mechanism as v246 CMP hook —

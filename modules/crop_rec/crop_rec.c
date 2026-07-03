@@ -1348,6 +1348,28 @@ volatile int sel_arm = 0;
  * MILD FIRST per user: 1=1600 (small), 2=1800, 3=2100, 4=2340 (full FOV). Gate rec4
  * payload (p[0]==4) + 1x3 X1. Needs sel_arm=1 first. [[feedback_always_prearm_and_warn]] */
 volatile int rw_arm = 0;
+/* BUILD 85 (2026-07-03) — DEBUG SUPERSTRUCTURE v1: SSLT live-probe. [[project_sslt_readextent_0x28_lever_2026_07_03]]
+ * cam_dump sslt_hook (FUN_00344bd0 entry) patches the SSLT producer source struct
+ * (r0=param_1 -> memcpy'd to 0x567c8) BEFORE it reaches the develop pipeline:
+ *   +0x28 = READ-EXTENT (X1 native=0 = reads only top-window 1280 = CROP; X5=2436 full).
+ *   +0x1c = V-OUT.  Setting +0x28=full + +0x1c=decimated -> SSLT reads full FOV + decimates.
+ * Live probe = test the +0x28 uncrop lever + variants WITHOUT a build per hypothesis.
+ * Reboot resets to 0 (menu non-persistent, user 2026-07-03). Gate 1x3 X1. */
+volatile int sslt_re_arm  = 0;   /* 0=off, 1=2436, 2=2340, 3=2436(full sensor) — read-extent +0x28 */
+volatile int sslt_out_v   = 0;   /* 0=native, else write +0x1c V-out (e.g. 1170) */
+/* BUILD 86 (2026-07-03) — GENERIC PER-FRAME POKER (debug superstructure v2). B85 proved
+ * source-patch of +0x1c holds but +0x28 is recomputed downstream. A per-frame direct poke
+ * to the DEST struct beats the recompute -> lets us bisect ANY field live, no build per
+ * hypothesis. base 0=SSLT 0x567c8, 1=g_config 0x01E81A80. off/val settable. Gate 1x3 X1.
+ * Auto-revert on disarm (native captured on first poke). Reboot resets. */
+/* BUILD 89 (2026-07-03) — 2:1 sensor bin proof. [[project_b86_88_develop_ruled_out_2026_07_03]]
+ * Crop lokalizován: 1x3 C0F08030=3514 vs Hiv okno 1317. 2:1 bin C0F08030→1757 + flags → FOV
+ * se vejde do okna = uncrop. ⚠️ RECORD-DESTRUCTIVE (raw taky binován) = PROOF only. Gate 1x3 X1. */
+volatile int bin_arm   = 0;   /* 0=off, 1=2:1 sensor bin (record-destructive proof) */
+volatile int poke_arm  = 0;   /* 0=off, 1=poke per-tick */
+volatile int poke_base = 0;   /* 0=SSLT 0x567c8, 1=g_config 0x01E81A80 */
+volatile int poke_off  = 0x28;/* byte offset into base */
+volatile int poke_val  = 2436;/* value to write */
 /* BUILD 69 — FULL-SET override engine (Bilal parametric method). The visible 1x3 crop = coherent
  * ~18-reg output-window set; single-reg pokes desync. Engine rides Canon engio (FUN_00290c80),
  * self-calibrates (no hardcode), mirror-guard, gate 1x3 X1. 0=off, 1=calibrate (capture natives +
@@ -4078,6 +4100,64 @@ static struct menu_entry crop_rec_menu[] =
                 .unit   = UNIT_DEC,
                 .help   = "BUILD 58: rows subtracted from CH19 yb when arm=2 (crop/crash-boundary probe).",
                 .help2  = "Start small (64). Increase to find where develop-init breaks (BUILD55 full 2:1 crashed).\n",
+            },
+            {
+                .name   = "2:1 BIN proof",
+                .priv   = (int*)&bin_arm,
+                .max    = 1,
+                .choices = CHOICES("OFF", "ON (raw bins!)"),
+                .help   = "B89: 2:1 sensor bin C0F08030 3514->1757 -> FOV fits Hiv 1317 = UNCROP proof.",
+                .help2  = "RECORD-DESTRUCTIVE (raw binned too) = PROOF only. zoom-bounce X5->X1. V_OV_BIN.\n"
+                          "Vrátil se spodek? = jádro vyřešeno. Reboot resets. Gate 1x3 X1.\n",
+            },
+            {
+                .name   = "POKE arm",
+                .priv   = (int*)&poke_arm,
+                .max    = 1,
+                .choices = CHOICES("OFF", "ON per-frame"),
+                .help   = "B86 generic poker: write base+off=val every tick (beats recompute). Gate 1x3 X1.",
+                .help2  = "Bisect any field live. Auto-revert on OFF. V_OV_POKE shows native/live. Reboot resets.\n",
+            },
+            {
+                .name   = "POKE base",
+                .priv   = (int*)&poke_base,
+                .max    = 1,
+                .choices = CHOICES("SSLT 567c8", "gcfg 1E81A80"),
+                .help   = "B86: which struct to poke.",
+            },
+            {
+                .name   = "POKE off",
+                .priv   = (int*)&poke_off,
+                .min    = 0,
+                .max    = 0x1f0,
+                .unit   = UNIT_HEX,
+                .help   = "B86: byte offset into base (e.g. 0x28 read-extent, 0x1c out, 0x14, 0x24).",
+            },
+            {
+                .name   = "POKE val",
+                .priv   = (int*)&poke_val,
+                .min    = 0,
+                .max    = 4096,
+                .unit   = UNIT_DEC,
+                .help   = "B86: value to write (e.g. 2436 full, 1170 decim). 0=write 0.",
+            },
+            {
+                .name   = "SSLT rd-ext",
+                .priv   = (int*)&sslt_re_arm,
+                .max    = 3,
+                .choices = CHOICES("OFF", "1 =2436", "2 =2340", "3 full"),
+                .help   = "B85 SSLT probe: read-extent +0x28 (X1 native 0=top-crop 1280; X5=2436 full).",
+                .help2  = "Set 2436 -> SSLT reads full FOV. Pair w/ 'SSLT out V'=1170 to decimate. zoom-bounce.\n"
+                          "Live uncrop test, no rebuild. V_OV_SSLTP. Reboot resets. Gate 1x3 X1.\n",
+            },
+            {
+                .name   = "SSLT out V",
+                .priv   = (int*)&sslt_out_v,
+                .min    = 0,
+                .max    = 1280,
+                .unit   = UNIT_DEC,
+                .help   = "B85: SSLT +0x1c V-out (0=native 1280). 1170=decimate full FOV to fit buffer.",
+                .help2  = "Use with 'SSLT rd-ext'=2436: reads 2436, outputs this = full FOV squeezed.\n",
             },
             {
                 .name   = "decim in",
