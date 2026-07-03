@@ -1339,6 +1339,15 @@ volatile int rsz_arm = 1;
  * switch, NO manual dim edits yet (B81 adds read-win 2340 + out ~1170 if this holds).
  * 0 = OFF (passive recon, DEFAULT/safe), 1 = switch to rec4. [[feedback_always_prearm_and_warn]] */
 volatile int sel_arm = 0;
+/* BUILD 81 (2026-07-03) — rec4 read-window raise. [[project_b80_record_switch_verdict_2026_07_03]]
+ * B80 proved rec4 (scaler) runs in 1x3 but crops (reads read-win 1280 of 2340 capture).
+ * With rec4 ACTIVE (sel_arm=1), cam_dump b4 hook raises ONLY the read-window (+0x46 = V
+ * read-height) on the rec4 payload -> develop reads MORE of the 2340 capture rows -> the
+ * scaler downscales to rec4 out (~1080) -> FOV grows, crop shrinks, out stays <=1280
+ * (scaler absorbs the raise = why raise+scaler works where raise on rec1-bypass froze).
+ * MILD FIRST per user: 1=1600 (small), 2=1800, 3=2100, 4=2340 (full FOV). Gate rec4
+ * payload (p[0]==4) + 1x3 X1. Needs sel_arm=1 first. [[feedback_always_prearm_and_warn]] */
+volatile int rw_arm = 0;
 /* BUILD 69 — FULL-SET override engine (Bilal parametric method). The visible 1x3 crop = coherent
  * ~18-reg output-window set; single-reg pokes desync. Engine rides Canon engio (FUN_00290c80),
  * self-calibrates (no hardcode), mirror-guard, gate 1x3 X1. 0=off, 1=calibrate (capture natives +
@@ -4071,13 +4080,13 @@ static struct menu_entry crop_rec_menu[] =
                 .help2  = "Start small (64). Increase to find where develop-init breaks (BUILD55 full 2:1 crashed).\n",
             },
             {
-                .name   = "Develop COHERENT decimate (arm)",
+                .name   = "decim in",
                 .priv   = (int*)&dev_dec_arm,
                 .max    = 3,
                 .choices = CHOICES("OFF", "1 log-only", "2 mild coherent", "3 full 2:1"),
-                .help   = "BUILD 61: patch BOTH C0F13068 count + CH19 yb together (BUILD59 desync fix).",
-                .help2  = "1=PASSIVE log (engio hook stable? C0F13068 rate?), 2=both-=sub (matching count avoids\n"
-                          "err70?), 3=full 2:1 -> real uncrop. Gate 1x3+X1. TEST LOSSLESS. Read V_OV_DEVCNT. RECOVER=power-cycle.\n",
+                .help   = "B82 FULL SET: C0F13068 count + CH19 read 2:1 + g_config OUTPUT window -> all ~1170.",
+                .help2  = "3=full coherent decimation (input+count+output all 1170 = full FOV decimated fits window\n"
+                          "= UNCROP). Gate 1x3+X1, zoom-bounce X5->X1. TEST LOSSLESS. Read V_OV_DEC+DEVCNT+CH19. Power-cycle recover.\n",
             },
             {
                 .name   = "Develop dec subtract (arm=2)",
@@ -4136,13 +4145,22 @@ static struct menu_entry crop_rec_menu[] =
                           "squash proof, 4=mild 0.89. Apply via zoom-bounce X5->X1. Gate 1x3 X1. Read V_OV_RSZ. RECOVER=power-cycle.\n",
             },
             {
-                .name   = "SSDEV rec4 switch (arm)",
+                .name   = "rec4 out",
                 .priv   = (int*)&sel_arm,
                 .max    = 1,
                 .choices = CHOICES("OFF (passive)", "1 switch rec4"),
                 .help   = "BUILD 80: switch 1x3 develop record rec1(bypass)->rec4(scaler) at SSDEV selector.",
                 .help2  = "Tests if early selector switch allocates scaler buffers (no freeze) unlike B78 flip.\n"
                           "Set to 1, then zoom-bounce X5->X1. Gate 1x3 X1. Read V_OV_SEL_S applied. RECOVER=power-cycle.\n",
+            },
+            {
+                .name   = "readwin+",
+                .priv   = (int*)&rw_arm,
+                .max    = 4,
+                .choices = CHOICES("OFF", "1 mild 1600", "2 1800", "3 2100", "4 full 2340"),
+                .help   = "BUILD 81: raise rec4 read-window V (read more of 2340 capture) -> scaler->uncrop.",
+                .help2  = "NEEDS SSDEV rec4 switch=1 first. Start 1 (mild), zoom-bounce X5->X1, watch FOV grow\n"
+                          "no freeze. Then 2/3/4. Gate rec4 payload + 1x3 X1. V_OV_RW. RECOVER=power-cycle.\n",
             },
             {
                 .name   = "vBUF YUV buffer redirect",

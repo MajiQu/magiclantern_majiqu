@@ -2773,6 +2773,23 @@ static volatile uint32_t rsz_tbl_state = 1;   /* current entry1 V denom we left 
 #define RSZ_X1_V_NATIVE 0x4fa   /* 1274 = X1 develop V low16 @ payload +0x164 */
 static volatile uint32_t rsz_ring[8][5] = {{0}};  /* [i] = {ds, p0, p1, p164lo, act} */
 static volatile uint32_t rsz_ring_n     = 0;      /* total events (ring idx = n & 7) */
+/* BUILD 81 — rec4 read-window raise (see crop_rec block). Fires in b4_hook on the
+ * rec4 payload (p[0]==4), gated rw_arm + 1x3 X1. Raises ONLY +0x46 (read V) so the
+ * scaler maps a bigger read to rec4's out. [[project_b80_record_switch_verdict_2026_07_03]] */
+extern volatile int __attribute__((weak)) rw_arm;   /* crop_rec: 0=off,1=1600,2=1800,3=2100,4=2340 */
+static volatile uint32_t rw_applied   = 0;   /* read-win raises done */
+static volatile uint32_t rw_tgt       = 0;   /* last target V written */
+static volatile uint32_t rw_seen_p0   = 0;   /* last payload record idx seen at b4 */
+static volatile uint32_t rw_seen_rwin = 0;   /* +0x46 read-win V seen pre-raise on rec4 */
+/* BUILD 82 — COHERENT DECIMATION output-window half. dev_dec_arm>=3 already decimates
+ * C0F13068 (engine count) + CH19 (read 2:1) [B62, held-no-crash but no visual = crop is
+ * the OUTPUT window]. This b4 half lowers the g_config OUTPUT V-set to ~1170 at the SOURCE
+ * so EEKO recomputes the output window coherently. FULL set = input+count+output all ~1170
+ * = 1170 decimated rows span full FOV, output window 1170 shows them = uncrop.
+ * [[project_b82_direction_synthesis_2026_07_03]] Target 1170 (~2339>>1, matches count). */
+extern volatile int __attribute__((weak)) dev_dec_arm;
+static volatile uint32_t dec_vset_applied = 0;  /* B82 output-window V-set writes */
+static volatile uint32_t dec_vset_tgt     = 0;  /* last target written */
 /* act: 0=unarmed pass, 1=flip+patch, 2=restore, 3=armed skip (foreign content),
  *      4=armed X1-content but w1 already 0, 5=armed non-1x3 X1 record -> tbl guard
  * (rszp settled-snapshot statics live above v251_idle_task, which fills them) */
@@ -2858,6 +2875,51 @@ static void b4_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
         rsz_ring[ri][3] = p164lo;
         rsz_ring[ri][4] = act;
         rsz_ring_n++;
+    }
+    /* BUILD 81 — rec4 read-window raise. ONLY on the rec4 payload (p[0]==4, i.e. the
+     * sel_hook record switch is active), gated rw_arm + 1x3 X1. Raise +0x46 (hi16 of
+     * the +0x44 dword = V read-window height) so develop reads MORE of the 2340 capture
+     * rows; rec4's scaler downscales to its out (~1080) -> FOV grows, out stays <=1280.
+     * Leave out fields (+0x144/+0x164) NATIVE = rec4's 1080 -> scaler ratio = readwin/1080. */
+    {
+        int rwa = WEAK_READ(rw_arm);
+        rw_seen_p0 = p[0];
+        if (p[0] == 4) rw_seen_rwin = (p[0x44/4] >> 16) & 0xFFFF;
+        if (rwa >= 1 && WEAK_READ(crop_preset_index) == 1 && lv_dispsize == 1 && p[0] == 4) {
+            uint32_t t = 0;
+            if      (rwa == 1) t = 1600;
+            else if (rwa == 2) t = 1800;
+            else if (rwa == 3) t = 2100;
+            else if (rwa == 4) t = 2340;
+            if (t) {
+                p[0x44/4] = (p[0x44/4] & 0x0000FFFF) | (t << 16);  /* +0x46 = read-win V */
+                rw_tgt = t;
+                rw_applied++;
+            }
+        }
+    }
+    /* BUILD 83 — CONVERGENCE B80(rec4 output) + B62(CH19 input decimation). B82 froze
+     * because g_config OUTPUT +0x164 is EEKO-recomputed (reverted 1170->1274 while input
+     * decimated to 1169 = mismatch). [[project_b82_output_eeko_revert_2026_07_03]] FIX:
+     * DON'T force the output — let rec4 (sel_arm=1) provide a coherent EEKO-recomputed
+     * output (1080, holds/runs per B80). Here we ONLY match rec4's read-window (+0x46 =
+     * input-side field, holds like +0x144) to the decimated count so the develop engine
+     * expects exactly the 1169 rows CH19 delivers (no err70). Gate rec4 payload (p[0]==4)
+     * + dev_dec_arm>=3 (CH19+C0F13068 already 2:1). NO +0x164/+0x144/+0x188 force. */
+    /* BUILD 84 — match read-window (+0x46) to the decimated count on WHICHEVER record is
+     * active: rec1 (p[0]==1, bypass, NO scaler ratio to break — cleanest) OR rec4 (p[0]==4,
+     * scaler, for comparison). User toggles rec4 via sel_arm. B83 froze on rec4 because its
+     * scaler ratio is baked 1280->1080; rec1 bypass has no ratio -> decimated 1169 full-FOV
+     * rows display 1:1 in the native 1274 window = full FOV + minor letterbox, no mismatch. */
+    {
+        int dda = WEAK_READ(dev_dec_arm);
+        if (dda >= 3 && WEAK_READ(crop_preset_index) == 1 && lv_dispsize == 1
+            && (p[0] == 1 || p[0] == 4)) {
+            uint32_t t = 1169;                                  /* = 2339>>1 = CH19 delivered rows */
+            p[0x44/4] = (p[0x44/4] & 0x0000FFFF) | (t << 16);   /* +0x46 read-win = decimated count */
+            dec_vset_tgt = t;
+            dec_vset_applied++;
+        }
     }
     /* PATCH — coherent V-set at the SOURCE before the memcpy. NOT armable in this
      * build (b4_arm stays 0). RMW preserves the non-V half of each word. */
@@ -6238,6 +6300,17 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                                 WL("V_OV_SEL_S: ir=%d hits=%d | arm=%d applied=%d pre_p1=%d",
                                    (int)sel_install_ret, (int)sel_hits,
                                    (int)WEAK_READ(sel_arm), (int)sel_applied, (int)sel_last_p1_pre);
+                                /* BUILD 81 — rec4 read-window raise status. seen_p0=last b4
+                                 * payload record idx (4=rec4 active), seen_rwin=+0x46 read-V
+                                 * seen on rec4 pre-raise (native 1280), tgt=written target. */
+                                WL("V_OV_RW: arm=%d applied=%d tgt=%d | seen_p0=%d seen_rwin=%d",
+                                   (int)WEAK_READ(rw_arm), (int)rw_applied, (int)rw_tgt,
+                                   (int)rw_seen_p0, (int)rw_seen_rwin);
+                                /* BUILD 82 — coherent decimation OUTPUT-window half status.
+                                 * dda=dev_dec_arm (3=full set: C0F13068 count + CH19 read + this
+                                 * output V-set all ~1170). applied=output V-set writes, tgt=1170. */
+                                WL("V_OV_DEC: dda=%d rec4_rwin_applied=%d tgt=%d | (B83: rec4 output + CH19/count input; V_OV_DEVCNT/CH19/SEL)",
+                                   (int)WEAK_READ(dev_dec_arm), (int)dec_vset_applied, (int)dec_vset_tgt);
                                 for (int s = 0; s < SEL_NSLOT; s++) {
                                     if (!sel_seen[s]) continue;
                                     uint32_t hh = sel_handle[s];
@@ -6387,7 +6460,7 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                                        _i, (unsigned)ov_set[_i], (int)ov_seen[_i],
                                        (unsigned)ov_nat[_i], (int)ov_nat_hi[_i], off);
                                 }
-                                WL("V_OV_BUILD: id=80 b4w=%d b4arm=%d cpIdx=%d tgt=%d | C0F11394=%08x | LIVE164=%08x | b7_hits=%d",
+                                WL("V_OV_BUILD: id=84 b4w=%d b4arm=%d cpIdx=%d tgt=%d | C0F11394=%08x | LIVE164=%08x | b7_hits=%d",
                                    (int)b4_writes,
                                    (int)WEAK_READ(b4_arm), (int)WEAK_READ(crop_preset_index), (int)WEAK_READ(b4_target),
                                    (unsigned)MEM(0xC0F11394), (unsigned)MEM(0x01E81BE4),
