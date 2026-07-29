@@ -6537,6 +6537,66 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                                        (unsigned)MEM(0x00056910 + (r+4)*4), (unsigned)MEM(0x00056910 + (r+5)*4),
                                        (unsigned)MEM(0x00056910 + (r+6)*4), (unsigned)MEM(0x00056910 + (r+7)*4));
                                 }
+                                /* BUILD 92 (2026-07-29) — V_PREPRO FIXED. B91 used
+                                 * mem[0x2D0F8] which is NULL at idle -> sel=0, no deref (dead
+                                 * per pt0001_004/006/007_R). Correct LIVE source: SetPrepro/
+                                 * StartPrepro use RAM globals *(0xFF491544)=0x00032570 (active
+                                 * prepro descriptor ptr) and *(0xFF491A64)=0x00032644 (Hiv
+                                 * engine). Walk root -> deref -> engio (addr=val) pair-lists =
+                                 * per-mode source. Also dump sensor read-mode timing (C0F06xxx)
+                                 * to settle record-safe: photo LV full-FOV @3514 = full-res +
+                                 * downstream downsample (safe) vs line-skip (destructive)?
+                                 * Diff 1x3 vs mv1080 vs photo LV. PASSIVE reads only. */
+                                {
+                                    uint32_t pp_desc = MEM(0x00032570);
+                                    uint32_t pp_heng = MEM(0x00032644);
+                                    WL("V92_PREPRO_G: desc(32570)=%08x heng(32644)=%08x",
+                                       (unsigned)pp_desc, (unsigned)pp_heng);
+                                    uint32_t roots[2] = { pp_desc, pp_heng };
+                                    for (int ri = 0; ri < 2; ri++) {
+                                        uint32_t root = roots[ri];
+                                        if (root < 0x1000 || root >= 0x40000000) continue;
+                                        for (int r = 0; r < 24; r += 8) {
+                                            WL("V92_R%d_%02x: %08x %08x %08x %08x %08x %08x %08x %08x",
+                                               ri, (unsigned)(r*4),
+                                               (unsigned)MEM(root+(r+0)*4), (unsigned)MEM(root+(r+1)*4),
+                                               (unsigned)MEM(root+(r+2)*4), (unsigned)MEM(root+(r+3)*4),
+                                               (unsigned)MEM(root+(r+4)*4), (unsigned)MEM(root+(r+5)*4),
+                                               (unsigned)MEM(root+(r+6)*4), (unsigned)MEM(root+(r+7)*4));
+                                        }
+                                        /* deref each RAM ptr; if target[0]=C0Fxxxxx -> engio
+                                         * (addr=val) pair-list until 0xFFFFFFFF, else first 8 dw. */
+                                        for (int i = 0; i < 24; i++) {
+                                            uint32_t p = MEM(root + i*4);
+                                            if (p < 0x1000 || p >= 0x40000000 || (p & 3)) continue;
+                                            if ((MEM(p) & 0xFFF00000) == 0xC0F00000) {
+                                                for (int q = 0; q < 42; q += 3) {
+                                                    uint32_t a0 = MEM(p+q*8),     v0 = MEM(p+q*8+4);
+                                                    uint32_t a1 = MEM(p+(q+1)*8), v1 = MEM(p+(q+1)*8+4);
+                                                    uint32_t a2 = MEM(p+(q+2)*8), v2 = MEM(p+(q+2)*8+4);
+                                                    WL("V92_P%d_%02d_%02d: %08x=%08x %08x=%08x %08x=%08x",
+                                                       ri, i, q, (unsigned)a0,(unsigned)v0,
+                                                       (unsigned)a1,(unsigned)v1,(unsigned)a2,(unsigned)v2);
+                                                    if (a0==0xFFFFFFFF||a1==0xFFFFFFFF||a2==0xFFFFFFFF) break;
+                                                }
+                                            } else {
+                                                WL("V92_D%d_%02d: %08x %08x %08x %08x %08x %08x %08x %08x",
+                                                   ri, i,
+                                                   (unsigned)MEM(p+0),(unsigned)MEM(p+4),(unsigned)MEM(p+8),(unsigned)MEM(p+12),
+                                                   (unsigned)MEM(p+16),(unsigned)MEM(p+20),(unsigned)MEM(p+24),(unsigned)MEM(p+28));
+                                            }
+                                        }
+                                    }
+                                    /* sensor read-mode timing: photo LV vs 1x3 at SAME C0F08030
+                                     * -> if line-time/V-total differ, photo uses skip (destructive). */
+                                    WL("V92_SENSOR: 06008=%08x 0600C=%08x 06010=%08x 06014=%08x 06084=%08x 06088=%08x 0608C=%08x | 08030=%08x 08184=%08x 08024=%08x",
+                                       (unsigned)shamem_read(0xC0F06008), (unsigned)shamem_read(0xC0F0600C),
+                                       (unsigned)shamem_read(0xC0F06010), (unsigned)shamem_read(0xC0F06014),
+                                       (unsigned)shamem_read(0xC0F06084), (unsigned)shamem_read(0xC0F06088),
+                                       (unsigned)shamem_read(0xC0F0608C),
+                                       (unsigned)shamem_read(0xC0F08030), (unsigned)shamem_read(0xC0F08184),
+                                       (unsigned)shamem_read(0xC0F08024));
+                                }
                                 /* BUILD 82 — coherent decimation OUTPUT-window half status.
                                  * dda=dev_dec_arm (3=full set: C0F13068 count + CH19 read + this
                                  * output V-set all ~1170). applied=output V-set writes, tgt=1170. */
@@ -6691,7 +6751,7 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                                        _i, (unsigned)ov_set[_i], (int)ov_seen[_i],
                                        (unsigned)ov_nat[_i], (int)ov_nat_hi[_i], off);
                                 }
-                                WL("V_OV_BUILD: id=90 b4w=%d b4arm=%d cpIdx=%d tgt=%d | C0F11394=%08x | LIVE164=%08x | b7_hits=%d",
+                                WL("V_OV_BUILD: id=93 b4w=%d b4arm=%d cpIdx=%d tgt=%d | C0F11394=%08x | LIVE164=%08x | b7_hits=%d",
                                    (int)b4_writes,
                                    (int)WEAK_READ(b4_arm), (int)WEAK_READ(crop_preset_index), (int)WEAK_READ(b4_target),
                                    (unsigned)MEM(0xC0F11394), (unsigned)MEM(0x01E81BE4),
@@ -7582,8 +7642,13 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                                    MEM(a + 0), MEM(a + 4),
                                    MEM(a + 8), MEM(a + 12));
                             }
-                            WL("V208_PS: dumping Preview state 0x01E81A80..0x01E81AC0");
-                            for (uint32_t a = 0x01E81A80; a < 0x01E81AC0; a += 16)
+                            /* BUILD 93 (2026-07-29): full g_config 0x1F0 (124 dw) live.
+                             * Dump X1 vs X5 -> diff = coherent resize-on template
+                             * (Bilal-style working-vs-broken). Gates [1]/[3]/[5]/[6]/[7]/[9]
+                             * at dw<16; inH[0x57]/inV[0x59] dw 0x57/0x59; out-window
+                             * [0x1dc..0x1e8] dw 0x77..0x7a. All in this range. */
+                            WL("V208_PS: dumping Preview state 0x01E81A80..0x01E81C70 (full 0x1F0)");
+                            for (uint32_t a = 0x01E81A80; a < 0x01E81C70; a += 16)
                             {
                                 WL("V208_PS%03X: %08x %08x %08x %08x",
                                    a & 0xFFF,
