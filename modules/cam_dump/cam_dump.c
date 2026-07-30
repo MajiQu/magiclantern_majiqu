@@ -805,6 +805,14 @@ extern volatile int __attribute__((weak)) poke_arm;
 extern volatile int __attribute__((weak)) poke_base;
 extern volatile int __attribute__((weak)) poke_off;
 extern volatile int __attribute__((weak)) poke_val;
+/* BUILD 96 — E24 direct-write status (see block in v251_idle_task) */
+extern volatile int __attribute__((weak)) e24_arm;   /* crop_rec menu (redeclared below) */
+/* BUILD 97 — E24 substitution at the single-reg engio chokepoint (engio_hook) */
+static volatile uint32_t e24_eng_hits = 0;   /* C0F26808 writes seen at 0xFF290C80 */
+static volatile uint32_t e24_eng_subs = 0;   /* values substituted -> 0x4188F800 */
+static volatile uint32_t e24_dw_writes  = 0;
+static volatile uint32_t e24_dw_reverts = 0;
+static volatile uint32_t e24_dw_last    = 0;
 static volatile uint32_t poke_native   = 0;   /* value at base+off before we poked */
 static volatile uint32_t poke_saved     = 0;  /* 1 = native captured */
 static volatile uint32_t poke_addr_last = 0;  /* base+off resolved */
@@ -840,6 +848,29 @@ static void v251_idle_task(void *unused)
                 MEM(addr) = poke_native;
                 poke_live = MEM(addr);
                 poke_saved = 0;
+            }
+        }
+        /* BUILD 96 — E24 direct write (crop_rec menu arm=2). C0F26808 is programmed
+         * ONCE at LV init (constant across every dump; no per-frame recompute writer
+         * -> not the EEKO output-forcing dead class) and the StartPreproPath siblings
+         * never re-run on zoom-bounce/menu-reinit in movie (B95d hits=0/0/0). So
+         * substitute directly via Canon EngDrvOut (0xFF290C80) = same engio path,
+         * shadow stays coherent. Rewrite only if reverted (revert counter = live
+         * clobber detector); restore LV native 0x01bd2c78 once on disarm. */
+        {
+            if (WEAK_READ(e24_arm) == 2 && lv && WEAK_READ(crop_preset_index) == 1
+                && lv_dispsize == 1) {
+                uint32_t cur = shamem_read(0xC0F26808);
+                e24_dw_last = cur;
+                if (cur != 0x4188F800u) {
+                    if (e24_dw_writes) e24_dw_reverts++;
+                    EngDrvOut(0xC0F26808, 0x4188F800u);
+                    e24_dw_writes++;
+                }
+            } else if (e24_dw_writes) {        /* disarm -> restore LV native once */
+                EngDrvOut(0xC0F26808, 0x01bd2c78u);
+                e24_dw_last = shamem_read(0xC0F26808);
+                e24_dw_writes = 0;
             }
         }
         if (!lv) continue;
@@ -2266,6 +2297,53 @@ static void sel_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
     }
 }
 
+/* === BUILD 94 (2026-07-30) — photo darkframe (Hiv V) buffer capture ============
+ * [[project_bilal_photo_buffer_redirect_2026_07_29]] Bilal redirects C0F26808 /
+ * C0F04908 to HIV_Vertical_Photo_Address (photo-mode darkframe, full RAW_V height)
+ * captured from the photo StartPreproPath. 5D3 equivalent (Ghidra 2026-07-30):
+ * FUN_003a98bc @0xFF3A98BC (CaptureImagePath.c, HivshdVReadEDmac* strings) does
+ * SetEDmac(0x18, *(param_1+0x3c), geom@0x2EBB8, 0x40000000) during STILL capture.
+ * ch 0x18 = the Hiv shading EDMAC whose addr reg is C0F26808 (LV modes program it
+ * from LVxN_StartPreproPath param_1[0xd] = 0x01bd2c78, sized C0F26810=0x0525xxxx
+ * = 1317 rows = the redirect target). *(param_1+0x3c) = 5D3 photo darkframe V
+ * buffer = Bilal's 0x1595b00 equivalent. PASSIVE hook — fires on still capture:
+ * user takes 1 photo, then dumps. Also snapshots geom@0x2EBB8 (photo Hiv V
+ * geometry -> darkframe height) at hook time. */
+/* BUILD 95: E24 redirect counters live in crop_rec (prepro_x1_hook) — weak-read. */
+extern volatile int      __attribute__((weak)) e24_arm;
+extern volatile int      __attribute__((weak)) e24_install_ret;
+extern volatile int      __attribute__((weak)) e24_install2_ret;
+extern volatile int      __attribute__((weak)) e24_install3_ret;
+extern volatile uint32_t __attribute__((weak)) e24_hits_t;
+extern volatile uint32_t __attribute__((weak)) e24_hits_6;
+extern volatile uint32_t __attribute__((weak)) e24_lst_hits;
+extern volatile uint32_t __attribute__((weak)) e24_lst_subs;
+extern volatile uint32_t __attribute__((weak)) e24_hits;
+extern volatile uint32_t __attribute__((weak)) e24_applied;
+extern volatile uint32_t __attribute__((weak)) e24_nat_0;
+extern volatile uint32_t __attribute__((weak)) e24_nat_c;
+extern volatile uint32_t __attribute__((weak)) e24_nat_d;
+#define HIVPH_HOOK_ADDR 0xFF3A98BC
+#define HIVPH_HOOK_ORIG 0xE92D4010   /* stmdb sp!,{r4,lr} */
+static volatile int      hivph_install_ret = -1;
+static volatile uint32_t hivph_hits       = 0;
+static volatile uint32_t hivph_p1         = 0;
+static volatile uint32_t hivph_addr       = 0;  /* *(param_1+0x3c) = photo darkframe V buf */
+static volatile uint32_t hivph_addr_first = 0;
+static volatile uint32_t hivph_geom[6]    = {0}; /* geom@0x2EBB8 snapshot at capture */
+static void hivph_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
+{
+    hivph_hits++;
+    uint32_t p1 = regs[0];
+    if (!p1 || (p1 & 3)) return;
+    hivph_p1 = p1;
+    uint32_t a = *(volatile uint32_t*)(p1 + 0x3c);
+    hivph_addr = a;
+    if (!hivph_addr_first && a) hivph_addr_first = a;
+    volatile uint32_t* g = (volatile uint32_t*)0x0002EBB8;
+    for (int i = 0; i < 6; i++) hivph_geom[i] = g[i];
+}
+
 /* === BUILD 85 (2026-07-03) — DEBUG SUPERSTRUCTURE v1: SSLT live-probe ==========
  * [[project_sslt_readextent_0x28_lever_2026_07_03]] SSLT dispatcher FUN_00344bd0
  * memcpy's r0(param_1, 0x11c) -> 0x000567c8 (SSLT geom). Hooking entry + patching
@@ -2632,6 +2710,19 @@ static void engio_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
         } else if (r == 0xC0F08038) {
             bin_hits38++;
             regs[1] = 0x400;
+        }
+    }
+    /* BUILD 97 — E24 photo darkframe substitution at the single-reg engio chokepoint
+     * (Bilal method proper): B96 direct write proved a RECURRING writer re-asserts
+     * C0F26808=0x01bd2c78 faster than 5Hz (reverts ≈ every tick) and it updates the
+     * ICU shadow too -> the writer flows through the ICU engio path -> substitute
+     * inline on every write. e24_eng_hits (unconditional) = writer rate diagnostic. */
+    if (r == 0xC0F26808) {
+        e24_eng_hits++;
+        if (WEAK_READ(e24_arm) >= 1 && lv_dispsize == 1
+            && WEAK_READ(crop_preset_index) == 1 && regs[1] == 0x01bd2c78u) {
+            regs[1] = 0x4188F800u;
+            e24_eng_subs++;
         }
     }
     /* BUILD 67 — does ICU single-write path ever touch resize dir/ratio (AC8/ACC/BC8/BCC)?
@@ -6751,7 +6842,7 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                                        _i, (unsigned)ov_set[_i], (int)ov_seen[_i],
                                        (unsigned)ov_nat[_i], (int)ov_nat_hi[_i], off);
                                 }
-                                WL("V_OV_BUILD: id=93 b4w=%d b4arm=%d cpIdx=%d tgt=%d | C0F11394=%08x | LIVE164=%08x | b7_hits=%d",
+                                WL("V_OV_BUILD: id=98 b4w=%d b4arm=%d cpIdx=%d tgt=%d | C0F11394=%08x | LIVE164=%08x | b7_hits=%d",
                                    (int)b4_writes,
                                    (int)WEAK_READ(b4_arm), (int)WEAK_READ(crop_preset_index), (int)WEAK_READ(b4_target),
                                    (unsigned)MEM(0xC0F11394), (unsigned)MEM(0x01E81BE4),
@@ -7974,6 +8065,34 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                r[85], r[86]);
             WL("EDMAC24: 26808=%08x 26810=%08x 04208=%08x 04A08=%08x YUV_LV=%08x",
                r[88], r[89], r[90], r[91], r[92]);
+            /* BUILD 95: E24 photo darkframe redirect status (hook lives in crop_rec,
+             * prepro_x1_hook @0xFF491720; weak-read counters — names unique per
+             * [[feedback_module_symbol_collision_gotcha]], verify via nm). */
+            WL("V95_E24: arm=%d ir=%d/%d/%d hits=%d/%d/%d appl=%d | nat0=%08x natC=%08x natD=%08x | 26808=%08x",
+               (int)WEAK_READ(e24_arm), (int)WEAK_READ(e24_install_ret),
+               (int)WEAK_READ(e24_install2_ret), (int)WEAK_READ(e24_install3_ret),
+               (int)WEAK_READ(e24_hits), (int)WEAK_READ(e24_hits_t),
+               (int)WEAK_READ(e24_hits_6), (int)WEAK_READ(e24_applied),
+               WEAK_READ(e24_nat_0), WEAK_READ(e24_nat_c), WEAK_READ(e24_nat_d),
+               r[88]);
+            WL("V96_E24DW: writes=%d reverts=%d last=%08x | eng=%d/%d lst=%d/%d",
+               (int)e24_dw_writes, (int)e24_dw_reverts, e24_dw_last,
+               (int)e24_eng_hits, (int)e24_eng_subs,
+               (int)WEAK_READ(e24_lst_hits), (int)WEAK_READ(e24_lst_subs));
+            /* BUILD 94: photo darkframe capture + Hiv V geom structs (photo@0x2EBB8,
+             * LVx1@0x325EC) — height fields identify darkframe row counts. */
+            WL("V94_HIVPH: ir=%d hits=%d p1=%08x dfV=%08x first=%08x",
+               (int)hivph_install_ret, (int)hivph_hits, hivph_p1,
+               hivph_addr, hivph_addr_first);
+            WL("V94_HIVGEO_CAP: %08x %08x %08x %08x %08x %08x",
+               hivph_geom[0], hivph_geom[1], hivph_geom[2],
+               hivph_geom[3], hivph_geom[4], hivph_geom[5]);
+            {
+                volatile uint32_t* gp = (volatile uint32_t*)0x0002EBB8;
+                volatile uint32_t* gl = (volatile uint32_t*)0x000325EC;
+                WL("V94_HIVGEO_NOW: ph=%08x %08x %08x %08x | lv=%08x %08x %08x %08x",
+                   gp[0], gp[1], gp[2], gp[3], gl[0], gl[1], gl[2], gl[3]);
+            }
             WL("BARS:    3B038=%08x 3B088=%08x",
                r[93], r[94]);
             WL("EDMAC10: st=%08x sz=%08x addr=%08x",
@@ -8359,6 +8478,9 @@ static unsigned int cam_dump_init(void)
     /* BUILD 85 — SSLT producer live-probe (debug superstructure v1) */
     sslt_install_ret = patch_hook_function(SSLT_HOOK_ADDR, SSLT_HOOK_ORIG, &sslt_hook,
                                            "cam_dump SSLT: producer read-extent probe");
+    /* BUILD 94 — photo Hiv V darkframe address capture (passive, fires on still shot) */
+    hivph_install_ret = patch_hook_function(HIVPH_HOOK_ADDR, HIVPH_HOOK_ORIG, &hivph_hook,
+                                            "cam_dump HIVPH: photo Hiv V darkframe addr");
     /* v247 — _EngDrvOut chokepoint MARV+EEKO write tracer (passive).
      * Ghidra-verified: 0xFF290C80 first instr = `str r1,[r0,#0]` word
      * 0xe5801000. Single-instr hook (same mechanism as v246 CMP hook —

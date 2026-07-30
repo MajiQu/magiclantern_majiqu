@@ -3760,10 +3760,29 @@ static void FAST EngDrvOut_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
     }
 }
 
+/* B97 fwd decls — definitions live in the B95 E24 block below */
+extern volatile int e24_arm;
+extern volatile uint32_t e24_lst_hits, e24_lst_subs;
+
 static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
     extern int eeko_override;
     v191_batch_hits++;
+
+    /* B97 — E24 photo darkframe substitution in the engio LIST path (Bilal
+     * EngDrvOuts pattern): the C0F26808 re-writer may commit via addr/val pair
+     * lists (FUN_00290F98) instead of the single-reg 0xFF290C80 path (cam_dump
+     * engio_hook covers that one). Gate first, walk only when armed. */
+    if (e24_arm >= 1 && lv && crop_preset == CROP_PRESET_1x3 && lv_dispsize == 1)
+    {
+        for (uint32_t * b = (uint32_t *) regs[0]; *b != 0xFFFFFFFF; b += 2)
+        {
+            if (*b == 0xC0F26808) {
+                e24_lst_hits++;
+                if (b[1] == 0x01bd2c78u) { b[1] = 0x4188F800u; e24_lst_subs++; }
+            }
+        }
+    }
 
     /* v191 — mode 11 (3B0xx 1.5× H stretch) batch substitution.
      * Runs BEFORE the preset-specific reg_override_func path because it
@@ -3902,6 +3921,85 @@ static void FAST v170_B_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
     v170_B_overrides++;
 }
 
+/* === BUILD 95 (2026-07-30) — EDMAC#24 photo darkframe redirect =================
+ * [[project_hivph_photo_darkframe_capture_2026_07_30]] Bilal's "enlarge" prereq:
+ * point the Hiv V shading/darkframe EDMAC (ch 0x18 -> C0F26808, LV buffer
+ * 0x01bd2c78 sized 1317 rows) at the PHOTO-mode darkframe buffer (full RAW_V
+ * height). 5D3 photo address captured by cam_dump B94 HIVPH hook = 0x4188F800
+ * (phys 0x0188F800). Method = Bilal-style synchronous inline substitution at the
+ * SOURCE: hook LVx1_StartPreproPath (FUN_00491720 @0xFF491720) entry, patch
+ * param_1[0xd] (Hiv V darkframe addr -> SetEDmac(0x18,..,0x40000000) -> C0F26808)
+ * BEFORE Canon programs it. Upstream of everything incl. EEKO -> no clobber;
+ * Canon's own path commits it (engio shadow coherent). Geometry untouched in B95:
+ * Canon still reads 1317 rows, just from the photo buffer top = valid darkframe
+ * data; the height raise comes later with the coherent set. Fires on LV path
+ * (re)start -> apply via zoom-bounce X5->X1. Gate: e24_arm==1 && lv &&
+ * crop_preset==CROP_PRESET_1x3 && lv_dispsize==1 && native!=0 (never flip the
+ * [0xd]==0 Hiv-bypass branch to enabled). LOG-FIRST: default 0 = passive capture
+ * of native param_1[0]/[0xc]/[0xd]. [[feedback_always_prearm_and_warn]] */
+#define E24_PHOTO_DF_ADDR 0x4188F800  /* B94 captured; phys 0x0188F800 */
+/* B95b: entry 0xFF491720 (index 0x720) = I-cache set COLLISION with vbuf_w hook
+ * 0xFF165F24 (ir=16, pt0001_011_R) -> moved 9 instr in: 0xFF491744 `ldr r3,[r4,#0x3c]`
+ * (index 0x740 free, reg-based = relocatable, param_1 already in r4 via
+ * `mov r4,r0` @+8, and it is PAST the active-gate beq -> hits = real path starts). */
+#define PPX1_HOOK_ADDR 0xFF491744     /* inside LVx1_StartPreproPath (also photo modes 5/7) */
+#define PPX1_HOOK_ORIG 0xE594303C    /* ldr r3,[r4,#0x3c] — verified ROM 0x491744 */
+/* B95d: LVx1 hook was live but hits=0 through real zoom-bounces (pt0001_013_P) —
+ * movie 1x3 does NOT run body of LVx1_StartPreproPath. PathDrive tbl 0x93f198
+ * +mode*0x98+0x18 mapping (ROM-verified): mode0/5/7=LVx1 0xFF491720,
+ * mode1/6=LVx1_60fps 0xFF49A678, mode2=LVx5, mode3=LVx10, mode4=LVx1_Ta10
+ * 0xFF492CF0. Movie 1x3 = mode 1/4/6 -> hook the byte-parallel siblings too
+ * (same prologue, mov r4,r0 @+8, same [0xd] Hiv V pattern cmp r1/beq/ch 0x18
+ * BL, verified @0x49337c/0x49ad08). Ta10 body-start 0xFF492D0C idx 0x500 free;
+ * 60fps body-start 0x49a69c idx 0x680 COLLIDES with vssdev -> +8: 0xFF49A6A4
+ * `str r3,[sp]` idx 0x6A0 free, reg-based, r4 still param_1. */
+#define PPTA_HOOK_ADDR 0xFF492D0C     /* inside LVx1_Ta10_StartPreproPath (mode 4) */
+#define PPTA_HOOK_ORIG 0xE594303C    /* ldr r3,[r4,#0x3c] — verified ROM 0x492d0c */
+#define PP60_HOOK_ADDR 0xFF49A6A4     /* inside LVx1_60fps_StartPreproPath (modes 1/6) */
+#define PP60_HOOK_ORIG 0xE58D3000    /* str r3,[sp] — verified ROM 0x49a6a4 */
+volatile int e24_arm = 0;             /* menu: 0=passive log, 1=redirect */
+volatile int      e24_install_ret = -1;   /* LVx1 hook  */
+volatile int      e24_install2_ret = -1;  /* Ta10 hook  */
+volatile int      e24_install3_ret = -1;  /* 60fps hook */
+volatile uint32_t e24_hits    = 0;        /* LVx1 body entries  */
+volatile uint32_t e24_hits_t  = 0;        /* Ta10 body entries  */
+volatile uint32_t e24_hits_6  = 0;        /* 60fps body entries */
+volatile uint32_t e24_applied = 0;
+volatile uint32_t e24_lst_hits = 0;   /* B97: C0F26808 seen in engio pair lists   */
+volatile uint32_t e24_lst_subs = 0;   /* B97: list values substituted             */
+volatile uint32_t e24_nat_0   = 0xEE; /* native param_1[0]   (Mem1 addr)          */
+volatile uint32_t e24_nat_c   = 0xEE; /* native param_1[0xc] (Hiv H darkframe)    */
+volatile uint32_t e24_nat_d   = 0xEE; /* native param_1[0xd] (Hiv V darkframe)    */
+static void e24_core(uint32_t p)
+{
+    if (!p || (p & 3)) return;
+    volatile uint32_t* q = (volatile uint32_t*)p;
+    e24_nat_0 = q[0];
+    e24_nat_c = q[0xc];
+    e24_nat_d = q[0xd];
+    if (e24_arm == 1 && lv && crop_preset == CROP_PRESET_1x3 && lv_dispsize == 1
+        && q[0xd] != 0 && q[0xd] != E24_PHOTO_DF_ADDR)
+    {
+        q[0xd] = E24_PHOTO_DF_ADDR;
+        e24_applied++;
+    }
+}
+static void FAST prepro_x1_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
+{
+    e24_hits++;
+    e24_core(regs[4]);   /* param_1 in r4 (mov r4,r0 @entry+8) */
+}
+static void FAST prepro_ta10_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
+{
+    e24_hits_t++;
+    e24_core(regs[4]);
+}
+static void FAST prepro_60_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
+{
+    e24_hits_6++;
+    e24_core(regs[4]);
+}
+
 static void update_patch()
 {
     
@@ -3919,10 +4017,32 @@ static void update_patch()
             {
                 patch_hook_function(ENGIO_WRITE, MEM_ENGIO_WRITE, engio_write_hook, "crop_rec: video timers hook");
             }
-            /* v182: install ENG_DRV_OUT hook for per-frame reg filtering */
-            if (ENG_DRV_OUT)
+            /* v182 EngDrvOut install REMOVED (B95): 0xFF290C80 is already held by
+             * cam_dump's BUILD 61 engio hook, so this install always failed with
+             * already_patched + full-screen ML error console. EngDrvOut_hook stays
+             * compiled for possible standalone (cam_dump-less) use. */
+            (void)&EngDrvOut_hook;
+            /* BUILD 95 — EDMAC#24 photo darkframe redirect @ LVx1_StartPreproPath.
+             * B95c: idempotent — preset off->on used to re-install (ir=2
+             * ALREADY_PATCHED masking the live hook, pt0001_013_P); install once,
+             * unpatch symmetrically in the else branch below. */
+            if (e24_install_ret != 0)
             {
-                patch_hook_function(ENG_DRV_OUT, MEM(ENG_DRV_OUT), EngDrvOut_hook, "crop_rec: v182 EngDrvOut filter");
+                e24_install_ret = patch_hook_function(PPX1_HOOK_ADDR, PPX1_HOOK_ORIG,
+                                                      prepro_x1_hook,
+                                                      "crop_rec: B95 E24 photo darkframe redirect");
+            }
+            if (e24_install2_ret != 0)
+            {
+                e24_install2_ret = patch_hook_function(PPTA_HOOK_ADDR, PPTA_HOOK_ORIG,
+                                                       prepro_ta10_hook,
+                                                       "crop_rec: B95d E24 Ta10 sibling");
+            }
+            if (e24_install3_ret != 0)
+            {
+                e24_install3_ret = patch_hook_function(PP60_HOOK_ADDR, PP60_HOOK_ORIG,
+                                                       prepro_60_hook,
+                                                       "crop_rec: B95d E24 60fps sibling");
             }
 
             patch_active = 1;
@@ -3942,6 +4062,22 @@ static void update_patch()
             if (ENG_DRV_OUT)
             {
                 unpatch_memory(ENG_DRV_OUT);
+            }
+            /* B95c: unpatch the E24 prepro hooks symmetrically */
+            if (e24_install_ret == 0)
+            {
+                unpatch_memory(PPX1_HOOK_ADDR);
+                e24_install_ret = -1;
+            }
+            if (e24_install2_ret == 0)
+            {
+                unpatch_memory(PPTA_HOOK_ADDR);
+                e24_install2_ret = -1;
+            }
+            if (e24_install3_ret == 0)
+            {
+                unpatch_memory(PP60_HOOK_ADDR);
+                e24_install3_ret = -1;
             }
             patch_active = 0;
             crop_preset = 0;
@@ -4261,6 +4397,16 @@ static struct menu_entry crop_rec_menu[] =
                 .help   = "BUILD 81: raise rec4 read-window V (read more of 2340 capture) -> scaler->uncrop.",
                 .help2  = "NEEDS SSDEV rec4 switch=1 first. Start 1 (mild), zoom-bounce X5->X1, watch FOV grow\n"
                           "no freeze. Then 2/3/4. Gate rec4 payload + 1x3 X1. V_OV_RW. RECOVER=power-cycle.\n",
+            },
+            {
+                .name   = "E24 photo darkfrm",
+                .priv   = (int*)&e24_arm,
+                .max    = 2,
+                .choices = CHOICES("OFF (log native)", "1 hook redirect", "2 direct write"),
+                .help   = "B95/96: Hiv V darkframe C0F26808 -> photo buf 0x4188F800 (Bilal EDMAC#24).",
+                .help2  = "1=hook StartPreproPath p[0xd] (needs path restart: mode-bounce movie<->photo).\n"
+                          "2=direct EngDrvOut write from 5Hz task (26808 is set once at LV init; revert ctr).\n"
+                          "Gate 1x3 X1. Read V95_E24 + V96_E24DW. RECOVER=power-cycle.\n",
             },
             {
                 .name   = "vBUF YUV buffer redirect",
