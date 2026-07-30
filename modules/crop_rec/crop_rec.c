@@ -3965,6 +3965,39 @@ volatile uint32_t e24_hits    = 0;        /* LVx1 body entries  */
 volatile uint32_t e24_hits_t  = 0;        /* Ta10 body entries  */
 volatile uint32_t e24_hits_6  = 0;        /* 60fps body entries */
 volatile uint32_t e24_applied = 0;
+/* BUILD 98 — EEKO ratio desqueeze without the HW-RSZ enable. Patch site lives in
+ * cam_dump b4_hook (g_config source, pre-memcpy) + EEKO RAM code/table writes:
+ * NOP of `BL fn14bd6` @0x01E15368 (the B78 freeze site) + g_config[1]=0 + entry1
+ * H ratio. outH = Hnum*1904/Hden; V untouched (V*3 would blow the ~1280 wall).
+ * 2 = gate proof (ratios 1/1 -> geometry must NOT change; proves g1=0+NOP survives)
+ * 3 = desqueeze H/3 (1904 -> 634). Unarmed = self-healing restore, table before
+ * code (g1=1 with ratios != 1/1 = EEKO assert = brick). [[feedback_always_prearm_and_warn]] */
+volatile int dsq_arm = 0;
+/* BUILD 99 — desqueeze via the g_config formula INPUT (+0x15c = inH). In the native
+ * X1 bypass EEKO forces the ratios to 1/1, so outH = inH: writing inH moves the
+ * compositor/te2 output width with the resize branch still OFF. No g1 flip (B78), no
+ * table write (assert/brick), no EEKO code patch (B98 I-cache dead end). Same field
+ * also feeds FUN_01e14acc + the compositor => one source, coherent recompute.
+ * 2 = H/2 (1904->952, mild proof), 3 = H/3 (1904->634, the 1x3 desqueeze ratio). */
+volatile int inh_arm = 0;
+/* BUILD 100 — display-stage (VRAM path) vertical resizer. This is the only out!=in
+ * stage AFTER EEKO, so it cannot desync from the data stream the way B78/B98/B99 did.
+ * cam_dump hooks EngDrvOuts (FUN_00290DA4) and rewrites the 8-dword descriptor that
+ * FUN_0068B8A0 commits to 0xC0F11AC8 (its +0x04 = C0F11ACC = Bilal's YUV_LV_S_V).
+ * Passive capture is always on (gives Canon's working X5 descriptor verbatim);
+ * 2/3 arm a vertical shrink expressed as 32/(32*N) so the filter phase stays in the
+ * same regime as Canon's own X5 config (32/45). 1x3 = 3 binned columns, so shrinking
+ * V is the desqueeze. */
+volatile int vrz_arm = 0;
+/* BUILD 101 — LESRSZ display V-resize written as a COMPLETE source entry.
+ * B100 proved neither ICU writer touches C0F11AC8/ACC (EngDrvOuts never sees the base,
+ * icu_rsz n=0) => EEKO owns them, and its source is the table B90 already reached.
+ * B90 only wrote one ratio pair (reversed) while the entry's out dims stayed 0 and the
+ * bypass flags stayed 1, so the block never left 1:1. Here the whole entry is written
+ * (out dims, second out pair, flags, taps, both den/num pairs), mirroring the structure
+ * of Canon's own working X5 entry but with our numbers. 2 = V/2, 3 = V/3 (the 1x3
+ * desqueeze: 3 binned columns => vertical shrink restores the aspect). */
+volatile int sqf_arm = 0;
 volatile uint32_t e24_lst_hits = 0;   /* B97: C0F26808 seen in engio pair lists   */
 volatile uint32_t e24_lst_subs = 0;   /* B97: list values substituted             */
 volatile uint32_t e24_nat_0   = 0xEE; /* native param_1[0]   (Mem1 addr)          */
@@ -4397,6 +4430,46 @@ static struct menu_entry crop_rec_menu[] =
                 .help   = "BUILD 81: raise rec4 read-window V (read more of 2340 capture) -> scaler->uncrop.",
                 .help2  = "NEEDS SSDEV rec4 switch=1 first. Start 1 (mild), zoom-bounce X5->X1, watch FOV grow\n"
                           "no freeze. Then 2/3/4. Gate rec4 payload + 1x3 X1. V_OV_RW. RECOVER=power-cycle.\n",
+            },
+            {
+                .name   = "LESRSZ full entry",
+                .priv   = (int*)&sqf_arm,
+                .max    = 3,
+                .choices = CHOICES("OFF (restore)", "1 log", "2 V/2", "3 V/3 (desqueeze)"),
+                .help   = "B101: write the COMPLETE EEKO source entry (out dims+flags+taps+ratios).",
+                .help2  = "B90 wrote one ratio pair only -> out dims stayed 0 -> block kept 1:1.\n"
+                          "Success = AC8 flips 80000000 -> 0 BY ITSELF (we write no MMIO) + shorter image.\n"
+                          "Gate 1x3 X1, zoom-bounce to apply. Read V101_SQF/ENT/HW. RECOVER=power-cycle.\n",
+            },
+            {
+                .name   = "display desqueeze",
+                .priv   = (int*)&vrz_arm,
+                .max    = 3,
+                .choices = CHOICES("OFF (log only)", "1 log", "2 V/2", "3 V/3 (desqueeze)"),
+                .help   = "B100: display-stage V resizer (C0F11AC8 block) at the EngDrvOuts commit.",
+                .help2  = "AFTER EEKO -> no data-stream mismatch (unlike B78/B98/B99).\n"
+                          "Dump in X1 AND in X5 first: V100_V0/V1 give Canon's working reference.\n"
+                          "Then 2 (mild) / 3 (1x3 desqueeze). Gate 1x3 X1. RECOVER=power-cycle.\n",
+            },
+            {
+                .name   = "desqueeze inH",
+                .priv   = (int*)&inh_arm,
+                .max    = 3,
+                .choices = CHOICES("OFF (restore)", "1 log", "2 H/2 (952)", "3 H/3 (634)"),
+                .help   = "B99: g_config +0x15c (inH) at source -> outH = inH (ratios are 1/1 in X1).",
+                .help2  = "No g1 flip, no table write, no code patch = avoids all 3 known freezes.\n"
+                          "2 = mild proof (H/2), 3 = 1x3 desqueeze (H/3). Zoom-bounce X5->X1 to apply.\n"
+                          "Gate 1x3 X1 payload, idempotent. Read V99_INH. RECOVER=power-cycle.\n",
+            },
+            {
+                .name   = "EEKO desqueeze",
+                .priv   = (int*)&dsq_arm,
+                .max    = 3,
+                .choices = CHOICES("OFF (restore)", "1 log", "2 gate proof", "3 desqueeze H/3"),
+                .help   = "B98: g1=0 + NOP of BL fn14bd6 @0x01E15368 (B78 freeze site) + entry1 H ratio.",
+                .help2  = "2 = ratios 1/1 -> image must stay IDENTICAL (proves gate+NOP survive).\n"
+                          "3 = H/3 (1904->634) = anamorphic desqueeze. Zoom-bounce X5->X1 to apply.\n"
+                          "Gate 1x3 X1 payload. Read V98_DSQ. Freeze = EEKO I-cache -> power-cycle.\n",
             },
             {
                 .name   = "E24 photo darkfrm",

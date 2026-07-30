@@ -2679,6 +2679,91 @@ static volatile uint32_t bin_applied = 0;
  * B62/B89 2:1). Leave te[0x48]/[0x4c]=1/1 (horizontal bypass). SOURCE-table patch (EEKO recompute
  * READS it) vs lesrsz_arm MMIO poke (EEKO clobber). Write in b4_hook (per reconfigure, B77 pattern:
  * ARM write to sibling 0x01E4C284 reached EEKO). PREVIEW-ONLY (raw untouched). Gate 1x3 X1. */
+/* === BUILD 100 (2026-07-30) — DISPLAY-STAGE resizer (VRAM path), the out!=in stage
+ * that lives AFTER EEKO. [[project_display_stage_vram_resizer_2026_07_30]]
+ * Chain: VRAM_StartVramPath -> EekoYuvToVramPath core FUN_00694300 -> FUN_0068B8A0 (V)
+ * which builds an 8-dword descriptor (FUN_0068B1F8) and commits it with
+ *     EngDrvOuts(0xC0F11AC8, desc, 8)      <- FUN_00290DA4(r0=base, r1=buf, r2=count)
+ * The H twin uses base 0xC0F11A88. This commit is NOT the {addr,val} pair-list API
+ * FUN_00290F98, which is why crop_rec's engio_write_hook never saw these writes.
+ * Descriptor layout (from the builder):
+ *   +0x00 dir: 0 = DOWN(out<in), 1 = UP, 0x80000000 = 1:1 BYPASS  (X1 sits here)
+ *   +0x04 ratio pack = (num << 16) | den, out = in * num/den      (= C0F11ACC)
+ *   +0x08 phase/step = (((0x2800 << shift)/num + 5)/10) & 0x3ff | shift << 16
+ *   +0x10 out-1     +0x14 (in_H-1) | (in_V-1) << 16
+ * Measured live: X5 runs dir=1 ratio=0x0020002d (32/45); X1 dir=0x80000000 ratio=0.
+ * Desqueeze for 1x3 (3 columns binned => image compressed horizontally) = shrink V,
+ * and we express it as 32/(32*N) so the phase/step stays in the same numeric regime
+ * as Canon's own working X5 config instead of an untested extreme.
+ * PASSIVE half is always on: captures both blocks' descriptors per zoom level, so one
+ * dump in X1 + one in X5 hands us Canon's working reference verbatim. */
+#define VRZ_HOOK_ADDR 0xFF290DA4      /* EngDrvOuts; cache idx 0x5A0 = free */
+#define VRZ_HOOK_ORIG 0xE92D47FC      /* stmdb sp!,{r2-r10,lr} — verified ROM 0x290da4 */
+#define VRZ_BASE_V    0xC0F11AC8u
+#define VRZ_BASE_H    0xC0F11A88u
+extern volatile int __attribute__((weak)) vrz_arm;   /* 0=off 1=log 2=V/2 3=V/3 */
+static volatile int      vrz_install_ret = -1;
+static volatile uint32_t vrz_hits    = 0;   /* EngDrvOuts calls seen (any base) */
+static volatile uint32_t vrz_seen_v  = 0;   /* calls with base == C0F11AC8      */
+static volatile uint32_t vrz_seen_h  = 0;
+static volatile uint32_t vrz_applied = 0;
+static volatile uint32_t vrz_dv[3][8] = {{0}};  /* V descriptor per slot x1/x5/x10 */
+static volatile uint32_t vrz_dh[3][8] = {{0}};  /* H descriptor per slot           */
+static volatile uint8_t  vrz_ds[3]    = {0,0,0};
+static volatile uint32_t vrz_wr[8]    = {0};    /* what we substituted, last time  */
+static void FAST vrz_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
+{
+    vrz_hits++;
+    uint32_t base = regs[0];
+    if (base != VRZ_BASE_V && base != VRZ_BASE_H) return;   /* cheap early-out */
+    uint32_t* buf = (uint32_t*)regs[1];
+    if (!buf || ((uint32_t)buf & 3)) return;
+    int slot = b3_slot_for(lv_dispsize);
+    vrz_ds[slot] = (uint8_t)lv_dispsize;
+    if (base == VRZ_BASE_H) {
+        vrz_seen_h++;
+        for (int i = 0; i < 8; i++) vrz_dh[slot][i] = buf[i];
+        return;
+    }
+    vrz_seen_v++;
+    for (int i = 0; i < 8; i++) vrz_dv[slot][i] = buf[i];
+    int a = WEAK_READ(vrz_arm);
+    if (a < 2 || WEAK_READ(crop_preset_index) != 1 || lv_dispsize != 1) return;
+    /* substitute a vertical DOWN-scale in place, before EngDrvOuts copies it out */
+    uint32_t n   = (a == 2) ? 2 : 3;
+    uint32_t num = 32, den = 32 * n;
+    uint32_t in_v = ((buf[5] >> 16) & 0xFFFF) + 1;
+    buf[0] = 0;                                   /* DIR_DOWN (was 0x80000000)   */
+    buf[1] = (num << 16) | den;                   /* C0F11ACC ratio pack         */
+    buf[2] = (buf[2] & 0xFFFF0000u) | 0x20u;      /* phase for num=32, keep shift */
+    if (in_v > n) buf[4] = (in_v / n) - 1;        /* out-1                        */
+    for (int i = 0; i < 8; i++) vrz_wr[i] = buf[i];
+    vrz_applied++;
+}
+
+/* BUILD 101 — LESRSZ complete-entry write (block lives in b4_hook) */
+extern volatile int __attribute__((weak)) sqf_arm;   /* 0=off/restore 1=log 2=V/2 3=V/3 */
+static volatile uint32_t sqf_nat[14]  = {0};
+static volatile uint32_t sqf_saved    = 0;
+static volatile uint32_t sqf_addr     = 0;
+static volatile uint32_t sqf_base     = 0;
+static volatile uint32_t sqf_out_v    = 0;
+static volatile uint32_t sqf_applied  = 0;
+static volatile uint32_t sqf_restored = 0;
+/* BUILD 99 — desqueeze via g_config inH (+0x15c); block lives in b4_hook */
+extern volatile int __attribute__((weak)) inh_arm;   /* 0=off/restore 1=log 2=H/2 3=H/3 */
+static volatile uint32_t inh_applied  = 0;
+static volatile uint32_t inh_restores = 0;
+static volatile uint32_t inh_live     = 0;
+static volatile uint32_t inh_wr       = 0;
+/* BUILD 98 — EEKO ratio desqueeze w/o HW-RSZ enable (block lives in b4_hook) */
+extern volatile int __attribute__((weak)) dsq_arm;   /* 0=off/restore 1=log 2=gate proof 3=H/3 */
+static volatile uint32_t dsq_applied   = 0;
+static volatile uint32_t dsq_nop_w     = 0;
+static volatile uint32_t dsq_restores  = 0;
+static volatile uint32_t dsq_bl_live   = 0;
+static volatile uint32_t dsq_g1_seen   = 0xEE;
+static volatile uint32_t dsq_tbl_live[4] = {0,0,0,0};
 extern volatile int __attribute__((weak)) eeko_sq_arm;  /* 0=off/restore 1=log 2=2:1 3=mild1.5 */
 #define SQ_STATE_BASE   0x01E8053C
 #define SQ_TBL_BASE     0x01E4C52C
@@ -3087,6 +3172,145 @@ static void b4_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
         rsz_ring[ri][3] = p164lo;
         rsz_ring[ri][4] = act;
         rsz_ring_n++;
+    }
+    /* === BUILD 98 (2026-07-30) — EEKO RATIO DESQUEEZE without the HW-RSZ enable ==========
+     * [[project_eeko_blob_rom_mapping_2026_07_30]] + [[project_gconfig_x1_x5_resize_template_2026_07_30]]
+     * B78 proved g_config[1]=0 (resize branch ON) freezes in X1 — the death was inside
+     * FUN_01e14bd6 (HW RSZ unit enable with no ICU-side RSZ topology in the X1 graph).
+     * Decoded call order inside the EEKO master recompute FUN_01e15178:
+     *    0x01E152CA BL fn1500a  (C0F3A/YUV writer)
+     *    0x01E15356 BL fn0f8b2  (outH/outV -> te2 -> compositor)   <-- ratio math LANDS HERE
+     *    0x01E15368 BL fn14bd6  (HW RSZ enable, bytes ff f7 35 fc) <-- the B78 killer
+     *    0x01E1538A BL fn14acc  (C0F11ACC/LESRSZ)
+     * The ratio result reaches te2/compositor BEFORE the RSZ enable => NOP'ing that one BL
+     * (Thumb-2, 4 B -> two 16-bit NOPs) keeps the geometry math and skips the unit that froze.
+     * EEKO code lives in RAM at 0x01E00000 (ROM 0x8CE640.. is only the boot image), and ARM
+     * writes into EEKO RAM are a proven path (B77/B90 tables). Code patch is new though: if
+     * EEKO holds an I-cache copy, the NOP won't take -> expect B78-like freeze (power-cycle).
+     * Ratios: outH = Hnum*inH/Hden, outV = Vnum*inV/Vden (inH=+0x15c=1904, inV=+0x164=1274).
+     * 1x3 desqueeze needs V*3 (=3822, over the ~1280 YUV wall => impossible) or the equivalent
+     * H/3 (1904->634, well under any wall) — so arm 3 squeezes H.
+     * ORDERING IS SAFETY-CRITICAL: g_config[1]=1 with tbl != {1,1,1,1} hits the EEKO assert
+     * (0x10a..0x110) = brick. So the unarmed path restores the table on EVERY hook call (which
+     * runs before each 0x1F0 memcpy/IPC), guaranteeing EEKO never sees ratios without the gate. */
+#define DSQ_BL_ADDR   0x01E15368u
+#define DSQ_BL_ORIG   0xFC35F7FFu   /* bytes ff f7 35 fc = BL fn14bd6 */
+#define DSQ_BL_NOP    0xBF00BF00u   /* bytes 00 bf 00 bf = NOP16 ; NOP16 */
+#define DSQ_TBL_HNUM  0x01E4C2BC    /* entry1 +0x00 */
+#define DSQ_TBL_HDEN  0x01E4C2C0    /* entry1 +0x04 */
+    {
+        int dq = WEAK_READ(dsq_arm);
+        dsq_bl_live = MEM(DSQ_BL_ADDR);
+        dsq_tbl_live[0] = MEM(DSQ_TBL_HNUM);
+        dsq_tbl_live[1] = MEM(DSQ_TBL_HDEN);
+        dsq_tbl_live[2] = MEM(RSZ_TBL_E1_VNUM);
+        dsq_tbl_live[3] = MEM(RSZ_TBL_E1_VDEN);
+        dsq_g1_seen     = p[1];
+        /* Gate on payload CONTENT (B78 lesson: lv_dispsize races the transition). */
+        int x1_payload = (p[0] == 1 && (p[0x164/4] & 0xFFFF) == RSZ_X1_V_NATIVE);
+        if (dq >= 2 && WEAK_READ(crop_preset_index) == 1 && ds == 1 && x1_payload) {
+            if (MEM(DSQ_BL_ADDR) == DSQ_BL_ORIG) { MEM(DSQ_BL_ADDR) = DSQ_BL_NOP; dsq_nop_w++; }
+            MEM(DSQ_TBL_HNUM)    = 1;
+            MEM(DSQ_TBL_HDEN)    = (dq >= 3) ? 3 : 1;   /* 2 = gate proof (1/1), 3 = H/3 */
+            MEM(RSZ_TBL_E1_VNUM) = 1;
+            MEM(RSZ_TBL_E1_VDEN) = 1;
+            p[1] = 0;                                    /* g1 gate: resize branch ON */
+            dsq_applied++;
+        } else {
+            /* self-healing restore — table FIRST (assert safety), then the code byte */
+            if (MEM(DSQ_TBL_HDEN) != 1 || MEM(DSQ_TBL_HNUM) != 1) {
+                MEM(DSQ_TBL_HNUM) = 1; MEM(DSQ_TBL_HDEN) = 1;
+                MEM(RSZ_TBL_E1_VNUM) = 1; MEM(RSZ_TBL_E1_VDEN) = 1;
+                dsq_restores++;
+            }
+            if (MEM(DSQ_BL_ADDR) == DSQ_BL_NOP) { MEM(DSQ_BL_ADDR) = DSQ_BL_ORIG; dsq_restores++; }
+        }
+    }
+    /* === BUILD 101 (2026-07-30) — LESRSZ display V-resize via the COMPLETE source entry ====
+     * B100 settled the write path empirically: EngDrvOuts saw 65294 calls but NEVER base
+     * C0F11AC8/A88 (V=0/H=0), and the single-reg path reports icu_rsz n=0 -> neither ICU
+     * writer ever touches the display resizer => EEKO programs it, from its own table.
+     * That table is 0x01E4C52C (stride 0x488 / 0xE8), the one B90 already reached: B90's
+     * write to the ratio field DID show up in C0F11ACC, so the path works.
+     * Static diff of the active entries (both live in the EEKO blob):
+     *   X1 0x01E4CD54 (bypass)          X5 0x01E4DBD4 (resize ON)
+     *   +0x04/+0x0c out_H/out_V = 0/0   1152/768      <- ZERO is why X1 stays bypassed
+     *   +0x28/+0x2c second out  = 0/0   1152/768
+     *   +0x30/+0x34 flags       = 1/1   0/0
+     *   +0x38..+0x44 taps       = 3,4,3,4   5,8,5,8
+     *   +0x48/+0x4c, +0x50/+0x54 den/num = 1/1   45/32
+     * The builder FUN_0068B1F8 sets dir = 0x80000000 (bypass) exactly when num == den,
+     * which is precisely what X1's 1/1 produces — so B90 failed because it wrote ONE ratio
+     * pair (reversed) while out dims stayed 0 and the flags stayed at 1.
+     * Here we write the WHOLE entry, mirroring X5's structure with our own numbers:
+     * out_H = in_H (H untouched), out_V = in_V/N, ratio = 32/(32*N) (num=32 keeps the
+     * filter phase in Canon's proven regime), flags 0, taps 5,8,5,8.
+     * 1x3 bins 3 columns => the image is compressed horizontally => shrinking V is the
+     * desqueeze, and it stays far below the ~1280 YUV wall.
+     * EEKO then derives C0F11AC8 (dir) and C0F11ACC (ratio) itself — success is visible
+     * as AC8 flipping from 0x80000000 to 0 WITHOUT us writing any MMIO. */
+    {
+        static const uint16_t sqf_off[14] = {0x04,0x0c,0x28,0x2c,0x30,0x34,
+                                             0x38,0x3c,0x40,0x44,0x48,0x4c,0x50,0x54};
+        int fa = WEAK_READ(sqf_arm);
+        uint32_t f1 = MEM(SQ_STATE_BASE + 0x10), f2 = MEM(SQ_STATE_BASE + 0x14);
+        uint32_t fb = SQ_TBL_BASE + ((f1 > 0xF) ? 0 : f1) * 0x488 + ((f2 > 0xF) ? 0 : f2) * 0xE8;
+        sqf_base = fb;
+        if (fa >= 2 && WEAK_READ(crop_preset_index) == 1 && ds == 1) {
+            uint32_t in_h = MEM(fb + 0x00), in_v = MEM(fb + 0x08);
+            uint32_t n = (fa == 2) ? 2 : 3;
+            if (in_h > 64 && in_v > 64 && in_h < 4096 && in_v < 4096) {
+                if (!sqf_saved) {
+                    for (int i = 0; i < 14; i++) sqf_nat[i] = MEM(fb + sqf_off[i]);
+                    sqf_addr = fb; sqf_saved = 1;
+                }
+                uint32_t out_v = in_v / n;
+                MEM(fb + 0x04) = in_h;   MEM(fb + 0x0c) = out_v;   /* out pair 1 */
+                MEM(fb + 0x28) = in_h;   MEM(fb + 0x2c) = out_v;   /* out pair 2 */
+                MEM(fb + 0x30) = 0;      MEM(fb + 0x34) = 0;       /* clear bypass flags */
+                MEM(fb + 0x38) = 5;      MEM(fb + 0x3c) = 8;
+                MEM(fb + 0x40) = 5;      MEM(fb + 0x44) = 8;       /* taps, X5 regime */
+                MEM(fb + 0x48) = 32 * n; MEM(fb + 0x4c) = 32;      /* den / num */
+                MEM(fb + 0x50) = 32 * n; MEM(fb + 0x54) = 32;
+                sqf_out_v = out_v; sqf_applied++;
+            }
+        } else if (sqf_saved && sqf_addr) {                        /* disarm -> restore */
+            for (int i = 0; i < 14; i++) MEM(sqf_addr + sqf_off[i]) = sqf_nat[i];
+            sqf_saved = 0; sqf_restored++;
+        }
+    }
+    /* === BUILD 99 (2026-07-30) — DESQUEEZE via g_config inH (+0x15c), no gate, no code patch ===
+     * [[project_eeko_blob_rom_mapping_2026_07_30]] B98 proved the EEKO code patch never executes
+     * (I-cache) and that g_config[1] drives EXACTLY two things in FUN_01e15178: the ratio source
+     * and the fn14bd6 call. In the native bypass (g1=1) the ratios are forced to 1/1, so:
+     *     outH = 1 * g_config[0x57] / 1   (0x57 = dword 87 = +0x15c = inH)
+     *     outV = 1 * g_config[0x59] / 1   (0x59 = dword 89 = +0x164 = inV)
+     * => writing +0x15c changes the compositor/te2 output width DIRECTLY, with the resize branch
+     * still off: no g1 flip (B78), no table write (assert/brick), no EEKO code patch (I-cache).
+     * The same field feeds FUN_01e14acc (C0F11ACC/LESRSZ) and the compositor FUN_01e14e92, so one
+     * source field => EEKO recomputes the whole chain coherently in one pass. Canon itself varies
+     * this field per mode (X1 1904 -> X5 1152), so it is a legitimate per-mode input, not a poke.
+     * 1x3 anamorphic desqueeze = shrink H (V*3 would exceed the ~1280 YUV wall): 1904/3 = 634.
+     * Idempotent: only patches when the field still holds the X1 native 1904, so a reused struct
+     * can't be divided twice. Restore writes 1904 back if we are the ones who changed it. */
+#define DSQ_INH_NATIVE 1904
+    {
+        int ia = WEAK_READ(inh_arm);
+        uint32_t cur = p[0x15c/4];
+        inh_live = cur;
+        int x1_payload = (p[0] == 1 && (p[0x164/4] & 0xFFFF) == RSZ_X1_V_NATIVE);
+        if (ia >= 2 && WEAK_READ(crop_preset_index) == 1 && ds == 1 && x1_payload) {
+            if (cur == DSQ_INH_NATIVE) {
+                uint32_t tgt = (ia == 2) ? (DSQ_INH_NATIVE / 2) : (DSQ_INH_NATIVE / 3);
+                p[0x15c/4] = tgt;
+                inh_wr = tgt;
+                inh_applied++;
+            }
+        } else if (inh_wr && x1_payload && cur == inh_wr) {
+            p[0x15c/4] = DSQ_INH_NATIVE;      /* disarm -> put the native width back */
+            inh_wr = 0;
+            inh_restores++;
+        }
     }
     /* BUILD 90 — EEKO LV-S vertical squeeze via SOURCE table 0x01E4C52C (see decl block above).
      * Synchronous: b4_hook fires on ICU develop-path setup, ahead of EEKO's YuvToVram table read
@@ -6842,7 +7066,7 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                                        _i, (unsigned)ov_set[_i], (int)ov_seen[_i],
                                        (unsigned)ov_nat[_i], (int)ov_nat_hi[_i], off);
                                 }
-                                WL("V_OV_BUILD: id=98 b4w=%d b4arm=%d cpIdx=%d tgt=%d | C0F11394=%08x | LIVE164=%08x | b7_hits=%d",
+                                WL("V_OV_BUILD: id=101 b4w=%d b4arm=%d cpIdx=%d tgt=%d | C0F11394=%08x | LIVE164=%08x | b7_hits=%d",
                                    (int)b4_writes,
                                    (int)WEAK_READ(b4_arm), (int)WEAK_READ(crop_preset_index), (int)WEAK_READ(b4_target),
                                    (unsigned)MEM(0xC0F11394), (unsigned)MEM(0x01E81BE4),
@@ -8075,6 +8299,50 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                (int)WEAK_READ(e24_hits_6), (int)WEAK_READ(e24_applied),
                WEAK_READ(e24_nat_0), WEAK_READ(e24_nat_c), WEAK_READ(e24_nat_d),
                r[88]);
+            /* BUILD 100 — display-stage (VRAM path) resizer descriptors, per zoom slot.
+             * dir 0x80000000 = 1:1 bypass, 0 = DOWN, 1 = UP; +0x04 = (num<<16)|den. */
+            /* BUILD 101 — LESRSZ complete-entry write; AC8 must flip 0x80000000 -> 0 by
+             * EEKO itself (we never touch MMIO). Entry fields shown live. */
+            WL("V101_SQF: arm=%d appl=%d rest=%d saved=%d base=%08x out_v=%d",
+               (int)WEAK_READ(sqf_arm), (int)sqf_applied, (int)sqf_restored,
+               (int)sqf_saved, sqf_base, (int)sqf_out_v);
+            if (sqf_base) {
+                WL("V101_ENT: in=%d/%d out=%d/%d o2=%d/%d fl=%d/%d taps=%d,%d,%d,%d den/num=%d/%d,%d/%d",
+                   (int)MEM(sqf_base+0x00), (int)MEM(sqf_base+0x08),
+                   (int)MEM(sqf_base+0x04), (int)MEM(sqf_base+0x0c),
+                   (int)MEM(sqf_base+0x28), (int)MEM(sqf_base+0x2c),
+                   (int)MEM(sqf_base+0x30), (int)MEM(sqf_base+0x34),
+                   (int)MEM(sqf_base+0x38), (int)MEM(sqf_base+0x3c),
+                   (int)MEM(sqf_base+0x40), (int)MEM(sqf_base+0x44),
+                   (int)MEM(sqf_base+0x48), (int)MEM(sqf_base+0x4c),
+                   (int)MEM(sqf_base+0x50), (int)MEM(sqf_base+0x54));
+            }
+            WL("V101_HW: AC8=%08x ACC=%08x AD0=%08x AD8=%08x | A88=%08x A8C=%08x",
+               shamem_read(0xC0F11AC8), shamem_read(0xC0F11ACC), shamem_read(0xC0F11AD0),
+               shamem_read(0xC0F11AD8), shamem_read(0xC0F11A88), shamem_read(0xC0F11A8C));
+            WL("V100_VRZ: arm=%d ir=%d hits=%d V=%d H=%d appl=%d",
+               (int)WEAK_READ(vrz_arm), (int)vrz_install_ret, (int)vrz_hits,
+               (int)vrz_seen_v, (int)vrz_seen_h, (int)vrz_applied);
+            for (int _s = 0; _s < 3; _s++) {
+                if (!vrz_ds[_s]) continue;
+                WL("V100_V%d: ds=%d dir=%08x ratio=%08x ph=%08x fmt=%08x out=%08x in=%08x w0=%08x w1=%08x",
+                   _s, (int)vrz_ds[_s], vrz_dv[_s][0], vrz_dv[_s][1], vrz_dv[_s][2],
+                   vrz_dv[_s][3], vrz_dv[_s][4], vrz_dv[_s][5], vrz_dv[_s][6], vrz_dv[_s][7]);
+                WL("V100_H%d: ds=%d dir=%08x ratio=%08x ph=%08x fmt=%08x out=%08x in=%08x",
+                   _s, (int)vrz_ds[_s], vrz_dh[_s][0], vrz_dh[_s][1], vrz_dh[_s][2],
+                   vrz_dh[_s][3], vrz_dh[_s][4], vrz_dh[_s][5]);
+            }
+            WL("V100_WR: dir=%08x ratio=%08x ph=%08x out=%08x | live AC8=%08x ACC=%08x",
+               vrz_wr[0], vrz_wr[1], vrz_wr[2], vrz_wr[4],
+               shamem_read(0xC0F11AC8), shamem_read(0xC0F11ACC));
+            WL("V99_INH: arm=%d appl=%d rest=%d | +0x15c live=%d wrote=%d (native 1904) | +0x164=%d",
+               (int)WEAK_READ(inh_arm), (int)inh_applied, (int)inh_restores,
+               (int)inh_live, (int)inh_wr, (int)(MEM(0x01E81A80 + 0x164) & 0xFFFF));
+            WL("V98_DSQ: arm=%d appl=%d nopw=%d rest=%d | BL@15368=%08x (orig fc35f7ff/nop bf00bf00)"
+               " | tbl e1={%d,%d,%d,%d} | g1seen=%d",
+               (int)WEAK_READ(dsq_arm), (int)dsq_applied, (int)dsq_nop_w, (int)dsq_restores,
+               dsq_bl_live, (int)dsq_tbl_live[0], (int)dsq_tbl_live[1],
+               (int)dsq_tbl_live[2], (int)dsq_tbl_live[3], (int)dsq_g1_seen);
             WL("V96_E24DW: writes=%d reverts=%d last=%08x | eng=%d/%d lst=%d/%d",
                (int)e24_dw_writes, (int)e24_dw_reverts, e24_dw_last,
                (int)e24_eng_hits, (int)e24_eng_subs,
@@ -8481,6 +8749,9 @@ static unsigned int cam_dump_init(void)
     /* BUILD 94 — photo Hiv V darkframe address capture (passive, fires on still shot) */
     hivph_install_ret = patch_hook_function(HIVPH_HOOK_ADDR, HIVPH_HOOK_ORIG, &hivph_hook,
                                             "cam_dump HIVPH: photo Hiv V darkframe addr");
+    /* BUILD 100 — display-stage resizer descriptors at the EngDrvOuts commit */
+    vrz_install_ret = patch_hook_function(VRZ_HOOK_ADDR, VRZ_HOOK_ORIG, &vrz_hook,
+                                          "cam_dump VRZ: EngDrvOuts display resizer");
     /* v247 — _EngDrvOut chokepoint MARV+EEKO write tracer (passive).
      * Ghidra-verified: 0xFF290C80 first instr = `str r1,[r0,#0]` word
      * 0xe5801000. Single-instr hook (same mechanism as v246 CMP hook —
