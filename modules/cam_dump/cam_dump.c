@@ -2743,13 +2743,15 @@ static void FAST vrz_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 
 /* BUILD 101 — LESRSZ complete-entry write (block lives in b4_hook) */
 extern volatile int __attribute__((weak)) sqf_arm;   /* 0=off/restore 1=log 2=V/2 3=V/3 */
-static volatile uint32_t sqf_nat[14]  = {0};
+static volatile uint32_t sqf_nat[18]  = {0};
 static volatile uint32_t sqf_saved    = 0;
 static volatile uint32_t sqf_addr     = 0;
 static volatile uint32_t sqf_base     = 0;
 static volatile uint32_t sqf_out_v    = 0;
 static volatile uint32_t sqf_applied  = 0;
 static volatile uint32_t sqf_restored = 0;
+static volatile uint32_t sqf_skipped  = 0;   /* B103: armed b4 calls blocked by content gate */
+static volatile uint32_t sqf_gc       = 0;   /* B105: payload +0x164 (g_config V) patches */
 /* BUILD 99 — desqueeze via g_config inH (+0x15c); block lives in b4_hook */
 extern volatile int __attribute__((weak)) inh_arm;   /* 0=off/restore 1=log 2=H/2 3=H/3 */
 static volatile uint32_t inh_applied  = 0;
@@ -3249,34 +3251,76 @@ static void b4_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
      * desqueeze, and it stays far below the ~1280 YUV wall.
      * EEKO then derives C0F11AC8 (dir) and C0F11ACC (ratio) itself — success is visible
      * as AC8 flipping from 0x80000000 to 0 WITHOUT us writing any MMIO. */
+    /* === BUILD 102 (2026-08-01) — three fixes on the B101 block, no new hypothesis ====
+     * B101 result: the block DID engage (AC8 80000000->1, ACC=our 0x00200040, zero MMIO
+     * written by us) but visually the image was only CROPPED, not scaled down: AD8 went
+     * 0x437 (=1080-1) -> 0x86f (=2160-1) = x2 ENLARGE. So with +0x48=64/+0x4c=32 the block
+     * computed out = in * (+0x48/+0x4c), i.e. the OPPOSITE orientation of what the X5 entry
+     * (45/32 shrinking 1080->768 = x32/45) suggested. Semantics are not derivable statically
+     * — this build is the empirical A/B:
+     *   (0) ratio pairs SWAPPED: +0x48=+0x50=32 (was 32*n), +0x4c=+0x54=32*n (was 32).
+     *       Verdict at the dump: AC8=0 + AD8 < 0x437 = shrink OK; AC8=1 + AD8 > 0x437 = still
+     *       enlarge -> neither orientation shrinks -> scaling is driven elsewhere (+0x10.. / AD0).
+     *   (a) gate on entry CONTENT (in=1904/1274), not just ds==1: B101 logs 009-011 show the
+     *       write leaking into the X5 entry 0x01E4DBD4 during zoom transition (base is computed
+     *       from live state while ds still reads 1).
+     * ==== BUILD 103 (2026-08-01) — two corrections from the B102 camera test ====
+     * B102 VERDICT (logs pt0002_005..012): the swap IS the right orientation — log 010 shows
+     * AC8=0 (DOWN), ACC=0x00200040, AD8=0x21b (539 < 0x437) = the shrink criterion met, first
+     * real downscale ever. Two problems it also exposed:
+     *   (1) B102 restored the entry on ANY gate miss ("self-healing") — but zoom-bounce fires
+     *       b4 several times in transition states, so every apply was undone immediately
+     *       (log 007: appl=1 rest=1 saved=0 => "nothing happened"). Restore is now back to
+     *       DISARM ONLY (B101 semantics); the table is static data, nothing else rewrites it.
+     *   (2) menu 4/5 zeroed +0x10..+0x1c "X5-mirror window" — result: V block forced BYPASS
+     *       (AC8=80000000, ACC=0) and the H block went insane (A88=1, A8C=0x00010020 = H 1/32),
+     *       ending in Err70 (log 012). Those fields are NOT a window mirror: in X1 they feed a
+     *       second path (likely the H block). DEAD until the EEKO consumer is decompiled —
+     *       the whole fa>=4 branch is removed, menu is back to 0..3.
+     * Remaining visual defect at stable shrink = per-line garbage/flicker: LESRSZ outputs
+     * out_V lines while the compositor window (g_config +0x184/+0x188, log 012 shows native
+     * 0x1de/0x4fa untouched) still presents 1274 => downstream partner is the NEXT recon
+     * (semantics first: X5 has +0x188=0x47a=1146, not its out_V 768 — do not guess). */
     {
-        static const uint16_t sqf_off[14] = {0x04,0x0c,0x28,0x2c,0x30,0x34,
-                                             0x38,0x3c,0x40,0x44,0x48,0x4c,0x50,0x54};
+        static const uint16_t sqf_off[18] = {0x04,0x0c,0x28,0x2c,0x30,0x34,
+                                             0x38,0x3c,0x40,0x44,0x48,0x4c,0x50,0x54,
+                                             0x10,0x14,0x18,0x1c};
         int fa = WEAK_READ(sqf_arm);
         uint32_t f1 = MEM(SQ_STATE_BASE + 0x10), f2 = MEM(SQ_STATE_BASE + 0x14);
         uint32_t fb = SQ_TBL_BASE + ((f1 > 0xF) ? 0 : f1) * 0x488 + ((f2 > 0xF) ? 0 : f2) * 0xE8;
         sqf_base = fb;
-        if (fa >= 2 && WEAK_READ(crop_preset_index) == 1 && ds == 1) {
-            uint32_t in_h = MEM(fb + 0x00), in_v = MEM(fb + 0x08);
-            uint32_t n = (fa == 2) ? 2 : 3;
-            if (in_h > 64 && in_v > 64 && in_h < 4096 && in_v < 4096) {
-                if (!sqf_saved) {
-                    for (int i = 0; i < 14; i++) sqf_nat[i] = MEM(fb + sqf_off[i]);
-                    sqf_addr = fb; sqf_saved = 1;
-                }
-                uint32_t out_v = in_v / n;
-                MEM(fb + 0x04) = in_h;   MEM(fb + 0x0c) = out_v;   /* out pair 1 */
-                MEM(fb + 0x28) = in_h;   MEM(fb + 0x2c) = out_v;   /* out pair 2 */
-                MEM(fb + 0x30) = 0;      MEM(fb + 0x34) = 0;       /* clear bypass flags */
-                MEM(fb + 0x38) = 5;      MEM(fb + 0x3c) = 8;
-                MEM(fb + 0x40) = 5;      MEM(fb + 0x44) = 8;       /* taps, X5 regime */
-                MEM(fb + 0x48) = 32 * n; MEM(fb + 0x4c) = 32;      /* den / num */
-                MEM(fb + 0x50) = 32 * n; MEM(fb + 0x54) = 32;
-                sqf_out_v = out_v; sqf_applied++;
+        if (fa >= 2 && WEAK_READ(crop_preset_index) == 1 && ds == 1
+            && MEM(fb + 0x00) == 1904 && MEM(fb + 0x08) == 1274)   /* content gate (a) */
+        {
+            uint32_t n = (fa == 2 || fa == 4) ? 2 : 3;
+            if (!sqf_saved) {
+                for (int i = 0; i < 18; i++) sqf_nat[i] = MEM(fb + sqf_off[i]);
+                sqf_addr = fb; sqf_saved = 1;
             }
-        } else if (sqf_saved && sqf_addr) {                        /* disarm -> restore */
-            for (int i = 0; i < 14; i++) MEM(sqf_addr + sqf_off[i]) = sqf_nat[i];
+            uint32_t out_v = 1080 / n;   /* actual block output (canvas 1080 based), info only */
+            /* ==== BUILD 109 (2026-08-01) — mode-3 resize template derived from Canon's OWN
+             * table siblings (full-entry dumps of tbl 0x01E4C52C):
+             *   (1,4) X1 LCD  = bypass:  out dims 0/0, flags 1/1, pairs 1/1,1/1, +0xd0=3
+             *   (2,4) 720p dev = mode-3 WITH V-only resize: out = PADDED IN dims (1280/720),
+             *         +0x28/+0x2c stay 0, device quad +0x38..+0x44 untouched, rA=1/1,
+             *         rB = 3/4  <- Canon's own V-only shrink in the SAME graph
+             *   (1,0) X1 HDMI = resize-active: out dims = padded in (1920/1280 for 1904/1274)
+             * => B101-108 wrote out dims as the REDUCED output (637) and clobbered the device
+             * quad — that is the derived cause of the pitch mess. Minimal correct diff vs the
+             * native bypass entry is SIX fields:
+             *   +0x04/+0x0c = 1920/1280 (padded input dims), +0x30/+0x34 = 0 (resize regime),
+             *   +0x50 = 1, +0x54 = N (V ratio 1/N; (2,4) precedent has 3/4 here).
+             * Everything else (unit-select 120/119/640/637, device quad 3,4,3,4, rA 1/1,
+             * +0x28/+0x2c, canvas 1920x1080, +0x5c=100) stays NATIVE. */
+            MEM(fb + 0x04) = 1920;   MEM(fb + 0x0c) = 1280;    /* padded IN dims, not output! */
+            MEM(fb + 0x30) = 0;      MEM(fb + 0x34) = 0;       /* resize regime flags */
+            MEM(fb + 0x50) = 1;      MEM(fb + 0x54) = n;       /* V ratio 1/N ((2,4): 3/4) */
+            sqf_out_v = out_v; sqf_applied++;
+        } else if (fa < 2 && sqf_saved && sqf_addr) {          /* DISARM ONLY -> restore */
+            for (int i = 0; i < 18; i++) MEM(sqf_addr + sqf_off[i]) = sqf_nat[i];
             sqf_saved = 0; sqf_restored++;
+        } else if (fa >= 2 && sqf_saved) {
+            sqf_skipped++;                       /* armed, gate miss: keep entry written */
         }
     }
     /* === BUILD 99 (2026-07-30) — DESQUEEZE via g_config inH (+0x15c), no gate, no code patch ===
@@ -7066,7 +7110,7 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                                        _i, (unsigned)ov_set[_i], (int)ov_seen[_i],
                                        (unsigned)ov_nat[_i], (int)ov_nat_hi[_i], off);
                                 }
-                                WL("V_OV_BUILD: id=101 b4w=%d b4arm=%d cpIdx=%d tgt=%d | C0F11394=%08x | LIVE164=%08x | b7_hits=%d",
+                                WL("V_OV_BUILD: id=109 b4w=%d b4arm=%d cpIdx=%d tgt=%d | C0F11394=%08x | LIVE164=%08x | b7_hits=%d",
                                    (int)b4_writes,
                                    (int)WEAK_READ(b4_arm), (int)WEAK_READ(crop_preset_index), (int)WEAK_READ(b4_target),
                                    (unsigned)MEM(0xC0F11394), (unsigned)MEM(0x01E81BE4),
@@ -8301,13 +8345,13 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                r[88]);
             /* BUILD 100 — display-stage (VRAM path) resizer descriptors, per zoom slot.
              * dir 0x80000000 = 1:1 bypass, 0 = DOWN, 1 = UP; +0x04 = (num<<16)|den. */
-            /* BUILD 101 — LESRSZ complete-entry write; AC8 must flip 0x80000000 -> 0 by
-             * EEKO itself (we never touch MMIO). Entry fields shown live. */
-            WL("V101_SQF: arm=%d appl=%d rest=%d saved=%d base=%08x out_v=%d",
+            /* BUILD 103 — proven shrink orientation, restore on disarm only, no window
+             * writes (menu 4/5 removed — Err70). skip = armed b4 calls the gate blocked. */
+            WL("V109_SQF: arm=%d appl=%d rest=%d skip=%d gc=%d saved=%d base=%08x out_v=%d",
                (int)WEAK_READ(sqf_arm), (int)sqf_applied, (int)sqf_restored,
-               (int)sqf_saved, sqf_base, (int)sqf_out_v);
+               (int)sqf_skipped, (int)sqf_gc, (int)sqf_saved, sqf_base, (int)sqf_out_v);
             if (sqf_base) {
-                WL("V101_ENT: in=%d/%d out=%d/%d o2=%d/%d fl=%d/%d taps=%d,%d,%d,%d den/num=%d/%d,%d/%d",
+                WL("V109_ENT: in=%d/%d out=%d/%d o2=%d/%d fl=%d/%d taps=%d,%d,%d,%d den/num=%d/%d,%d/%d",
                    (int)MEM(sqf_base+0x00), (int)MEM(sqf_base+0x08),
                    (int)MEM(sqf_base+0x04), (int)MEM(sqf_base+0x0c),
                    (int)MEM(sqf_base+0x28), (int)MEM(sqf_base+0x2c),
@@ -8316,10 +8360,23 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                    (int)MEM(sqf_base+0x40), (int)MEM(sqf_base+0x44),
                    (int)MEM(sqf_base+0x48), (int)MEM(sqf_base+0x4c),
                    (int)MEM(sqf_base+0x50), (int)MEM(sqf_base+0x54));
+                WL("V109_WIN: w10=%d w14=%d w18=%d w1c=%d w5c=%d",
+                   (int)MEM(sqf_base+0x10), (int)MEM(sqf_base+0x14),
+                   (int)MEM(sqf_base+0x18), (int)MEM(sqf_base+0x1c),
+                   (int)MEM(sqf_base+0x5c));
             }
-            WL("V101_HW: AC8=%08x ACC=%08x AD0=%08x AD8=%08x | A88=%08x A8C=%08x",
+            WL("V109_HW: AC8=%08x ACC=%08x AD0=%08x AD8=%08x | A88=%08x A8C=%08x",
                shamem_read(0xC0F11AC8), shamem_read(0xC0F11ACC), shamem_read(0xC0F11AD0),
                shamem_read(0xC0F11AD8), shamem_read(0xC0F11A88), shamem_read(0xC0F11A8C));
+            /* B107 recon: VRAM-path context struct @0x01E81FA4 (= _DAT_01e17960, the global
+             * the fn_17186 command wrappers use). Looking for the in_V=1080 geometry source
+             * (builder param_12). Dump X1 vs X5 to identify per-mode fields. */
+            for (int _q = 0; _q < 24; _q += 6) {
+                WL("V109_VP%02x: %08x %08x %08x %08x %08x %08x", _q*4,
+                   MEM(0x01E81FA4 + _q*4),      MEM(0x01E81FA4 + _q*4 + 4),
+                   MEM(0x01E81FA4 + _q*4 + 8),  MEM(0x01E81FA4 + _q*4 + 12),
+                   MEM(0x01E81FA4 + _q*4 + 16), MEM(0x01E81FA4 + _q*4 + 20));
+            }
             WL("V100_VRZ: arm=%d ir=%d hits=%d V=%d H=%d appl=%d",
                (int)WEAK_READ(vrz_arm), (int)vrz_install_ret, (int)vrz_hits,
                (int)vrz_seen_v, (int)vrz_seen_h, (int)vrz_applied);
