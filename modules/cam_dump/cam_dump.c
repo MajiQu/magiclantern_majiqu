@@ -3292,7 +3292,24 @@ static void b4_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
         if (fa >= 2 && WEAK_READ(crop_preset_index) == 1 && ds == 1
             && MEM(fb + 0x00) == 1904 && MEM(fb + 0x08) == 1274)   /* content gate (a) */
         {
-            uint32_t n = (fa == 2 || fa == 4) ? 2 : 3;
+            /* ==== BUILD 736 (2026-08-02) — B735 verdict: COHERENT SET ACHIEVED. quad 3/8
+             * gave stage-2 out 720/480 (law (a) confirmed: out = pad(in +0x00/+0x08) x quad,
+             * resize regime only) and the image was CLEAN native-looking with V/2 AND V/3
+             * active (canvas 540/360, no scramble, no freeze). "No visual change" is exact:
+             * stage-2 FITS any canvas V to the full LCD (native 1080->480, ours 540->480)
+             * => LESRSZ shrink is cancelled by the fit. The on-LCD desqueeze lever is the
+             * stage-2 OUT V itself = quad V, Canon precedent (2,4): out 404<480 letterbox.
+             * Visual V-compress x k vs native needs quad V = 3/(8k).
+             * Multi-variant build (user: test several per card pull); fa = menu index. */
+            static const struct { uint8_t rbn, rbd, qvn, qvd; } sqf_var[] = {
+                /* fa=2 */ {1,2, 3,8},    /* B735 ref: V/2 + fit  = no visual change     */
+                /* fa=3 */ {1,2, 3,16},   /* V/2 letterbox proof: canvas 540, out 240    */
+                /* fa=4 */ {1,3, 1,8},    /* V/3 DESQUEEZE target: canvas 360, out 160   */
+                /* fa=5 */ {1,1, 3,16},   /* no-RSZ probe: canvas 1080, out 240          */
+                /* fa=6 */ {1,3, 3,16},   /* V/3 canvas + out 240 (stage independence)   */
+            };
+            int vi = fa - 2; if (vi > 4) vi = 4;
+            uint32_t n = sqf_var[vi].rbd;   /* legacy: sqf_out_v = canvas V below */
             if (!sqf_saved) {
                 for (int i = 0; i < 18; i++) sqf_nat[i] = MEM(fb + sqf_off[i]);
                 sqf_addr = fb; sqf_saved = 1;
@@ -3312,9 +3329,22 @@ static void b4_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
              *   +0x50 = 1, +0x54 = N (V ratio 1/N; (2,4) precedent has 3/4 here).
              * Everything else (unit-select 120/119/640/637, device quad 3,4,3,4, rA 1/1,
              * +0x28/+0x2c, canvas 1920x1080, +0x5c=100) stays NATIVE. */
-            MEM(fb + 0x04) = 1920;   MEM(fb + 0x0c) = 1280;    /* padded IN dims, not output! */
+            /* ==== BUILD 735 (2026-08-02) — B734 verdict: VP stage-2 out stayed 1440x960 with
+             * padded 960/640 too => +0x04/+0x0c is NOT the quad input (it only changed the
+             * read-side banding 3->2). Blob dump of ALL table entries pins the model:
+             *   (5,0) X5 : in 1152/768, quad 5/8  -> 720x480 (LCD full, resize ACTIVE, works)
+             *   (2,4)    : in 1280/720, quad 9/16 & 101/180 -> 720x404 (16:9 letterbox)
+             * Two candidate causes of our 1440x960, both matching exactly:
+             *   (a) pad(in +0x00/+0x08: 1904/1274 -> 1920/1280) x native X1 quad 3/4
+             *   (b) stale stage-2 of entry (6,0) X10: 1152x5/4=1440, 768x5/4=960 (bounce
+             *       passes X10; B109 X5 dumps kept 1440x960 => only mode-3 rewrites VP+0x1c)
+             * B735 discriminates with ONE change vs B109: device quad = 3/8 (X5 pattern:
+             * quad = LCD/input). (a) -> VP18=720/480 + clean; (b) -> VP18 stays 1440/960. */
+            MEM(fb + 0x04) = 1920;   MEM(fb + 0x0c) = 1280;    /* padded in (B109/B735 proven) */
             MEM(fb + 0x30) = 0;      MEM(fb + 0x34) = 0;       /* resize regime flags */
-            MEM(fb + 0x50) = 1;      MEM(fb + 0x54) = n;       /* V ratio 1/N ((2,4): 3/4) */
+            MEM(fb + 0x38) = 3;      MEM(fb + 0x3c) = 8;                    /* quad H: 1920*3/8=720 */
+            MEM(fb + 0x40) = sqf_var[vi].qvn; MEM(fb + 0x44) = sqf_var[vi].qvd; /* quad V: out = 1280*qv */
+            MEM(fb + 0x50) = sqf_var[vi].rbn; MEM(fb + 0x54) = sqf_var[vi].rbd; /* rB: canvas 1080*rb */
             sqf_out_v = out_v; sqf_applied++;
         } else if (fa < 2 && sqf_saved && sqf_addr) {          /* DISARM ONLY -> restore */
             for (int i = 0; i < 18; i++) MEM(sqf_addr + sqf_off[i]) = sqf_nat[i];
@@ -7110,7 +7140,7 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                                        _i, (unsigned)ov_set[_i], (int)ov_seen[_i],
                                        (unsigned)ov_nat[_i], (int)ov_nat_hi[_i], off);
                                 }
-                                WL("V_OV_BUILD: id=109 b4w=%d b4arm=%d cpIdx=%d tgt=%d | C0F11394=%08x | LIVE164=%08x | b7_hits=%d",
+                                WL("V_OV_BUILD: id=736 b4w=%d b4arm=%d cpIdx=%d tgt=%d | C0F11394=%08x | LIVE164=%08x | b7_hits=%d",
                                    (int)b4_writes,
                                    (int)WEAK_READ(b4_arm), (int)WEAK_READ(crop_preset_index), (int)WEAK_READ(b4_target),
                                    (unsigned)MEM(0xC0F11394), (unsigned)MEM(0x01E81BE4),
@@ -8347,11 +8377,11 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
              * dir 0x80000000 = 1:1 bypass, 0 = DOWN, 1 = UP; +0x04 = (num<<16)|den. */
             /* BUILD 103 — proven shrink orientation, restore on disarm only, no window
              * writes (menu 4/5 removed — Err70). skip = armed b4 calls the gate blocked. */
-            WL("V109_SQF: arm=%d appl=%d rest=%d skip=%d gc=%d saved=%d base=%08x out_v=%d",
+            WL("V736_SQF: arm=%d appl=%d rest=%d skip=%d gc=%d saved=%d base=%08x out_v=%d",
                (int)WEAK_READ(sqf_arm), (int)sqf_applied, (int)sqf_restored,
                (int)sqf_skipped, (int)sqf_gc, (int)sqf_saved, sqf_base, (int)sqf_out_v);
             if (sqf_base) {
-                WL("V109_ENT: in=%d/%d out=%d/%d o2=%d/%d fl=%d/%d taps=%d,%d,%d,%d den/num=%d/%d,%d/%d",
+                WL("V736_ENT: in=%d/%d out=%d/%d o2=%d/%d fl=%d/%d taps=%d,%d,%d,%d den/num=%d/%d,%d/%d",
                    (int)MEM(sqf_base+0x00), (int)MEM(sqf_base+0x08),
                    (int)MEM(sqf_base+0x04), (int)MEM(sqf_base+0x0c),
                    (int)MEM(sqf_base+0x28), (int)MEM(sqf_base+0x2c),
@@ -8360,19 +8390,19 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                    (int)MEM(sqf_base+0x40), (int)MEM(sqf_base+0x44),
                    (int)MEM(sqf_base+0x48), (int)MEM(sqf_base+0x4c),
                    (int)MEM(sqf_base+0x50), (int)MEM(sqf_base+0x54));
-                WL("V109_WIN: w10=%d w14=%d w18=%d w1c=%d w5c=%d",
+                WL("V736_WIN: w10=%d w14=%d w18=%d w1c=%d w5c=%d",
                    (int)MEM(sqf_base+0x10), (int)MEM(sqf_base+0x14),
                    (int)MEM(sqf_base+0x18), (int)MEM(sqf_base+0x1c),
                    (int)MEM(sqf_base+0x5c));
             }
-            WL("V109_HW: AC8=%08x ACC=%08x AD0=%08x AD8=%08x | A88=%08x A8C=%08x",
+            WL("V736_HW: AC8=%08x ACC=%08x AD0=%08x AD8=%08x | A88=%08x A8C=%08x",
                shamem_read(0xC0F11AC8), shamem_read(0xC0F11ACC), shamem_read(0xC0F11AD0),
                shamem_read(0xC0F11AD8), shamem_read(0xC0F11A88), shamem_read(0xC0F11A8C));
             /* B107 recon: VRAM-path context struct @0x01E81FA4 (= _DAT_01e17960, the global
              * the fn_17186 command wrappers use). Looking for the in_V=1080 geometry source
              * (builder param_12). Dump X1 vs X5 to identify per-mode fields. */
             for (int _q = 0; _q < 24; _q += 6) {
-                WL("V109_VP%02x: %08x %08x %08x %08x %08x %08x", _q*4,
+                WL("V736_VP%02x: %08x %08x %08x %08x %08x %08x", _q*4,
                    MEM(0x01E81FA4 + _q*4),      MEM(0x01E81FA4 + _q*4 + 4),
                    MEM(0x01E81FA4 + _q*4 + 8),  MEM(0x01E81FA4 + _q*4 + 12),
                    MEM(0x01E81FA4 + _q*4 + 16), MEM(0x01E81FA4 + _q*4 + 20));

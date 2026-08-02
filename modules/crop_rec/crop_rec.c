@@ -4209,14 +4209,14 @@ static struct menu_entry crop_rec_menu[] =
                           "Recommended ON during desqueeze tests.\n",
             },
             {
-                .name   = "B109 LESRSZ entry",
+                .name   = "B736 LESRSZ entry",
                 .priv   = (int*)&sqf_arm,
-                .max    = 3,
-                .choices = CHOICES("OFF (restore)", "1 log", "2 V/2", "3 V/3 (desqueeze)"),
-                .help   = "B109: Canon-faithful mode-3 resize template (from (2,4)/(1,0) table siblings).",
-                .help2  = "6-field diff only: out=PADDED IN dims 1920/1280 (B101-108 wrote reduced=BUG),\n"
-                          "flags 0/0, V ratio 1/N. Device quad+unit-select+rA stay native. No gcfg touch.\n"
-                          "Gate 1x3 X1, zoom-bounce. V109_SQF/ENT/HW/VP. RECOVER=power-cycle.\n",
+                .max    = 6,
+                .choices = CHOICES("OFF (restore)", "1 log", "2 ref fit (no change)", "3 V/2 letterbox", "4 V/3 DESQUEEZE", "5 no-RSZ out240", "6 V/3+out240"),
+                .help   = "B736 multi-variant: B735 coherent set + quad V letterbox (out < 480).",
+                .help2  = "B735 proven: stage2 fits canvas to LCD => shrink cancelled. Lever = quad V.\n"
+                          "3: canvas540 out240 | 4: canvas360 out160 (cil) | 5: canvas1080 out240 | 6: 360/240.\n"
+                          "Per variant: set, zoom-bounce, dump. Gate 1x3 X1. V736_*. RECOVER=power-cycle.\n",
             },
             {
                 .name   = "B97 E24 photo darkfrm",
