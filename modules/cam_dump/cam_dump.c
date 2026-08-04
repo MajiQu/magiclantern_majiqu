@@ -273,6 +273,21 @@ static volatile uint32_t v258_wrote_ya[32], v258_wrote_yb[32];
 /* BUILD 55 — CH19 off1b 2:1 row-skip experiment counters */
 static volatile uint32_t ch19_seen = 0, ch19_applied = 0;
 static volatile uint32_t ch19_base_yb = 0, ch19_new_off1b = 0, ch19_new_yb = 0;
+/* B747 — atomic readwin: g_config dest +0x44 hi16 patched in the same CH19 pass */
+static volatile uint32_t dd_g44_applied = 0, dd_g44_restores = 0, dd_g44_live = 0;
+/* B749 — the REST of the coherent g_config V-set (ŘÍDÍCÍ SMĚR fields): B748 proved
+ * the input trio (count+CH19+readwin=1169) holds coherently, yet develop stalled
+ * after ~7 jobs and LIVE164 stayed 0x4fa => develop OUT/compositor counts still
+ * promised 1274 rows while only 1169 exist => flow-law starvation one link down
+ * (CRASH00 semaphore again). Patch +0x114 hi16 and +0x144/+0x164/+0x188 low16
+ * to the same decimated count, value-matched on the X1 natives (0x0500 / 0x04FA). */
+static volatile uint32_t dd_gset_applied = 0, dd_gset_restores = 0;
+static volatile uint32_t dd_g164_live = 0, dd_g114_live = 0;
+/* B751 — V2 rec4 set: atomic DEST half of the read-win raise (payload half = B81
+ * rw block). Early weak decls (the full ones live further down, C allows both). */
+extern volatile int __attribute__((weak)) sel_arm;
+extern volatile int __attribute__((weak)) rw_arm;
+static volatile uint32_t rw_dest_applied = 0, rw_dest_restores = 0, rw_dest_live = 0;
 /* BUILD 58/59 — staged armed micro-test diagnostics */
 static volatile uint32_t ch19_gate_ok = 0;     /* passed Canon-develop scope gate (src 0d3 + full-FOV) */
 static volatile uint32_t ch19_caller_pc = 0;   /* SetEDmac caller of LAST gated CH19 */
@@ -810,6 +825,20 @@ extern volatile int __attribute__((weak)) e24_arm;   /* crop_rec menu (redeclare
 /* BUILD 97 — E24 substitution at the single-reg engio chokepoint (engio_hook) */
 static volatile uint32_t e24_eng_hits = 0;   /* C0F26808 writes seen at 0xFF290C80 */
 static volatile uint32_t e24_eng_subs = 0;   /* values substituted -> 0x4188F800 */
+/* BUILD 741 — HIV window raise, single-reg path counters (list-path twins live in crop_rec) */
+extern volatile int __attribute__((weak)) hivw_arm;   /* 0=off 1=log 2=1600 3=2000 4=2339 */
+extern volatile uint32_t __attribute__((weak)) hivw_seen_184, hivw_subs_184;
+extern volatile uint32_t __attribute__((weak)) hivw_seen_810, hivw_subs_810;
+static volatile uint32_t hivw_e_seen184 = 0, hivw_e_subs184 = 0;
+static volatile uint32_t hivw_e_seen810 = 0, hivw_e_subs810 = 0;
+/* B744 — EDMAC#24 (ch 0x18) size raise via setedmac_hook */
+extern volatile uint32_t __attribute__((weak)) hivw_sight[4];
+extern volatile uint32_t __attribute__((weak)) hivw_sight_n;
+static volatile uint32_t hivw_ed_seen = 0, hivw_ed_subs = 0, hivw_ed_nat_yb = 0;
+/* B745 — C0F13068 patched on the LIST path in crop_rec; this is the mirror source
+ * for the B62 CH19 guard and the (now guarded) B84 readwin block. */
+extern volatile uint32_t __attribute__((weak)) hivw_c13_seen, hivw_c13_subs, hivw_c13_new;
+extern volatile uint32_t __attribute__((weak)) hivw_c13_last;
 static volatile uint32_t e24_dw_writes  = 0;
 static volatile uint32_t e24_dw_reverts = 0;
 static volatile uint32_t e24_dw_last    = 0;
@@ -848,6 +877,107 @@ static void v251_idle_task(void *unused)
                 MEM(addr) = poke_native;
                 poke_live = MEM(addr);
                 poke_saved = 0;
+            }
+        }
+        /* B747/B748 — readwin dest restore on disarm. B748 FIX: the B747 range check
+         * [0x200,0x900) also matched NATIVE values (X1 1280=0x500, X5 heights) => in
+         * X5 with dda<2 this force-fed X1's 0x0500 into the X5 g_config at 5 Hz =
+         * immediate X5 freeze + dead zoom. Restore now matches EXACTLY the one value
+         * the CH19 pass writes (0x491=1169) and only in the 1x3 preset. */
+        if (WEAK_READ(dev_dec_arm) < 2 && WEAK_READ(crop_preset_index) == 1) {
+            uint32_t g44r = MEM(0x01E81A80 + 0x44);
+            if ((g44r >> 16) == 0x0491u) {
+                MEM(0x01E81A80 + 0x44) = (0x0500u << 16) | (g44r & 0xFFFFu);
+                dd_g44_restores++;
+            }
+            /* B749 — restore the rest of the V-set (exact-match our 0x0491 only) */
+            uint32_t gr;
+            gr = MEM(0x01E81A80 + 0x114);
+            if ((gr >> 16) == 0x0491u) {
+                MEM(0x01E81A80 + 0x114) = (0x0500u << 16) | (gr & 0xFFFFu);
+                dd_gset_restores++;
+            }
+            gr = MEM(0x01E81A80 + 0x144);
+            if ((gr & 0xFFFFu) == 0x0491u) {
+                MEM(0x01E81A80 + 0x144) = (gr & 0xFFFF0000u) | 0x04FAu;
+                dd_gset_restores++;
+            }
+            gr = MEM(0x01E81A80 + 0x164);
+            if ((gr & 0xFFFFu) == 0x0491u) {
+                MEM(0x01E81A80 + 0x164) = (gr & 0xFFFF0000u) | 0x04FAu;
+                dd_gset_restores++;
+            }
+            gr = MEM(0x01E81A80 + 0x188);
+            if ((gr & 0xFFFFu) == 0x0491u) {
+                MEM(0x01E81A80 + 0x188) = (gr & 0xFFFF0000u) | 0x04FAu;
+                dd_gset_restores++;
+            }
+        }
+        /* === B751 — V2 rec4 set: DEST read-win raise (5 Hz) ===
+         * Why this is flow-coherent BY DIRECTION (unlike every dev-dec attempt):
+         * capture natively emits 2339 rows (CH19 yb), develop just reads MORE of
+         * them, and the rec4 SCALER absorbs the raise into its native out (B80:
+         * real V-scale 1274->1080 ran alive) => no count changes downstream.
+         * Prereqs handled elsewhere: correction stream must cover the raise =>
+         * E24=1 (photo darkframe) + hivw (C0F08184/26810 -> same target).
+         * B81's payload-only raise was "ignored" — B748 proved the dest half is
+         * what EEKO recompute actually reads (g44 dest held and acted). Gates:
+         * rec4 MUST be active (sel_arm=1; raise on rec1 bypass = B78 overflow).
+         * Value-matched both ways (native 0x0500 <-> our exact targets). */
+        {
+            int rwa2 = WEAK_READ(rw_arm);
+            uint32_t rwt = 0;
+            if      (rwa2 == 1) rwt = 1600;
+            else if (rwa2 == 2) rwt = 1800;
+            else if (rwa2 == 3) rwt = 2100;
+            else if (rwa2 == 4) rwt = 2339;
+            if (WEAK_READ(crop_preset_index) == 1) {
+                uint32_t g44v = MEM(0x01E81A80 + 0x44);
+                uint32_t g44h = g44v >> 16;
+                /* MEM(0x01E81A80+0x00) == 4 = the LIVE g_config really carries the
+                 * rec4 record (sel_arm armed is not enough — the switch lands only
+                 * at the next reconfigure; raising read-win on the rec1 BYPASS
+                 * would be the B78 overflow). */
+                if (rwt && lv && lv_dispsize == 1 && WEAK_READ(sel_arm) == 1
+                    && MEM(0x01E81A80) == 4) {
+                    if (g44h == 0x0500u) {
+                        MEM(0x01E81A80 + 0x44) = (rwt << 16) | (g44v & 0xFFFFu);
+                        rw_dest_applied++;
+                    }
+                } else if (g44h == 1600u || g44h == 1800u || g44h == 2100u || g44h == 2339u) {
+                    MEM(0x01E81A80 + 0x44) = (0x0500u << 16) | (g44v & 0xFFFFu);
+                    rw_dest_restores++;
+                }
+                rw_dest_live = MEM(0x01E81A80 + 0x44);
+            }
+        }
+        /* === B746 — BLACK BOX ===
+         * Every crash so far wiped the evidence: the power-cycle resets every
+         * counter, so the post-crash dumps only ever show arm=0. While ANYTHING
+         * is armed, overwrite a tiny status file on the card every 2 s — after a
+         * crash the last pre-crash state survives on disk (ML/LOGS/BBOX.TXT gets
+         * pulled by the user's log script). */
+        {
+            static int bbox_div = 0;
+            if (++bbox_div >= 10) {
+                bbox_div = 0;
+                int bb_dda = WEAK_READ(dev_dec_arm), bb_ha = WEAK_READ(hivw_arm);
+                int bb_ea = WEAK_READ(e24_arm);
+                if (bb_dda || bb_ha || bb_ea) {
+                    char bb[256];
+                    int n = snprintf(bb, sizeof(bb),
+                        "id=751 dda=%d hivw=%d e24=%d sel=%d rw=%d | rec=%d g44=%08x rwd=%d/%d | "
+                        "ed18=%d/%d 184=%d/%d | ds=%d\n",
+                        bb_dda, bb_ha, bb_ea,
+                        (int)WEAK_READ(sel_arm), (int)WEAK_READ(rw_arm),
+                        (int)MEM(0x01E81A80), (unsigned)MEM(0x01E81A80 + 0x44),
+                        (int)rw_dest_applied, (int)rw_dest_restores,
+                        (int)hivw_ed_seen, (int)hivw_ed_subs,
+                        (int)WEAK_READ(hivw_seen_184), (int)WEAK_READ(hivw_subs_184),
+                        (int)lv_dispsize);
+                    FILE *bf = FIO_CreateFile("ML/LOGS/BBOX.TXT");
+                    if (bf) { FIO_WriteFile(bf, bb, n); FIO_CloseFile(bf); }
+                }
             }
         }
         /* BUILD 96 — E24 direct write (crop_rec menu arm=2). C0F26808 is programmed
@@ -2812,6 +2942,26 @@ static void engio_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
             e24_eng_subs++;
         }
     }
+    /* B741 — HIV develop-ingest window raise, single-reg path (twin of the crop_rec
+     * engio_write_hook list block; the seen counters decide which path the ROM tbl
+     * 0x0095c028 commit actually uses). Value-matched on the native 1317 forms. */
+    if (r == 0xC0F08184 || r == 0xC0F26810) {
+        int ha = WEAK_READ(hivw_arm);
+        if (ha >= 1 && lv_dispsize == 1 && WEAK_READ(crop_preset_index) == 1) {
+            uint32_t tgt = 0;
+            switch (ha) { case 2: tgt = 1600; break; case 3: tgt = 2000; break; case 4: tgt = 2339; break; }
+            if (r == 0xC0F08184) {
+                hivw_e_seen184++;
+                if (tgt && regs[1] == 0x525u) { regs[1] = tgt; hivw_e_subs184++; }
+            } else {
+                hivw_e_seen810++;
+                if (tgt && (regs[1] >> 16) == 0x525u) {
+                    regs[1] = (tgt << 16) | (regs[1] & 0xFFFFu);
+                    hivw_e_subs810++;
+                }
+            }
+        }
+    }
     /* BUILD 67 — does ICU single-write path ever touch resize dir/ratio (AC8/ACC/BC8/BCC)?
      * mask ~0x104 folds the 4 regs onto AC8. Counts our own pokes too (3 per apply). */
     if ((r & ~0x104u) == 0xC0F11AC8) {
@@ -3475,7 +3625,8 @@ static void b4_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
             if      (rwa == 1) t = 1600;
             else if (rwa == 2) t = 1800;
             else if (rwa == 3) t = 2100;
-            else if (rwa == 4) t = 2340;
+            else if (rwa == 4) t = 2339;   /* B751: == darkframe/capture rows (2340 would
+                                            * starve the Hiv correction stream by 1 row) */
             if (t) {
                 p[0x44/4] = (p[0x44/4] & 0x0000FFFF) | (t << 16);  /* +0x46 = read-win V */
                 rw_tgt = t;
@@ -3498,11 +3649,20 @@ static void b4_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
      * rows display 1:1 in the native 1274 window = full FOV + minor letterbox, no mismatch. */
     {
         int dda = WEAK_READ(dev_dec_arm);
+        /* B745 MIRROR-GUARD (RCA of B741-step3 + B744-step1 crashes): this block used
+         * to fire on dda>=3 ALONE, while the C0F13068/CH19 decimation half was silently
+         * dead (count commits via the LIST path, DEVCNT single-reg hook saw 0) => read-win
+         * 1169 vs count 2339 => develop semaphore timeout (CRASH72 EekoSsrawToYuvLvPath:617).
+         * Now the read-win only follows an ACTUALLY decimated count (same guard as B62's
+         * CH19 mirror): no partner fired => nothing patched => native = safe. */
+        uint32_t c13g = WEAK_READ(hivw_c13_new);
+        if (!c13g) c13g = c13068_new;
+        uint32_t ghi = (c13g >> 16) & 0xFFFF;
         if (dda >= 3 && WEAK_READ(crop_preset_index) == 1 && lv_dispsize == 1
-            && (p[0] == 1 || p[0] == 4)) {
-            uint32_t t = 1169;                                  /* = 2339>>1 = CH19 delivered rows */
-            p[0x44/4] = (p[0x44/4] & 0x0000FFFF) | (t << 16);   /* +0x46 read-win = decimated count */
-            dec_vset_tgt = t;
+            && (p[0] == 1 || p[0] == 4)
+            && ghi >= 0x200 && ghi < 0x900) {                   /* count IS decimated */
+            p[0x44/4] = (p[0x44/4] & 0x0000FFFF) | (ghi << 16); /* +0x46 read-win = the count itself */
+            dec_vset_tgt = ghi;
             dec_vset_applied++;
         }
     }
@@ -4261,6 +4421,26 @@ static void setedmac_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
             v258_last_yb = v258_base_yb[chan];
             v258_subst_count++;
         }
+        /* === B744 — EDMAC#24 (ch 0x18, Hiv V darkframe) size raise. B741 proved
+         * C0F26810 is NOT engio-committed (0 sightings on both engio paths) — it is
+         * this channel's transfer geometry, programmed via SetEDmac. Raise yb/ya
+         * (value-match on the native 1317 = 0x525) so the darkframe correction
+         * covers the raised C0F08184 window. Needs E24=1 (photo buffer capacity). */
+        if ((int)chan == 0x18) {
+            int ha = WEAK_READ(hivw_arm);
+            hivw_ed_seen++;
+            hivw_ed_nat_yb = MEM(gp + 0x20);
+            if (ha >= 2 && WEAK_READ(crop_preset_index) == 1
+                && (ha == 5 || lv_dispsize == 1)) {
+                uint32_t t = 0;
+                switch (ha) { case 2: case 5: t = 1600; break;
+                              case 3: t = 2000; break; case 4: t = 2339; break; }
+                if (t) {
+                    if (MEM(gp + 0x20) == 0x525u) { MEM(gp + 0x20) = t; hivw_ed_subs++; }
+                    if (MEM(gp + 0x1c) == 0x525u) { MEM(gp + 0x1c) = t; }
+                }
+            }
+        }
         /* === BUILD 55 — CH19 (0x19) off1b 2:1 ROW-SKIP experiment (DECISIVE: does CH19 feed preview?) ===
          * CH19 reads the full-FOV ~2339 capture (0d3). Read every OTHER row: off1b += one source
          * pitch (xb+off1b) so each transfer advances 2 rows; yb /= 2. Spans full FOV at half-V-res.
@@ -4318,8 +4498,13 @@ static void setedmac_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
                      * CH19=native>count (engine completes early = safe). Mid-stable (C0F13068 native) => CH19 native
                      * => NO desync, NO crash. After zoom-bounce reconfigure: engio patches C0F13068 -> per-frame
                      * CH19 mirrors it -> coherent. Protocol: arm in X5, zoom-bounce X5->X1. */
-                    uint32_t thi = (c13068_new >> 16) & 0xFFFF;   /* engio-hook's last patched C0F13068 count */
-                    ch19_c13seen = c13068_new;
+                    /* B745: the count is now patched on the LIST path (crop_rec) — the
+                     * single-reg DEVCNT hook never sees C0F13068 (0 of 2.1M writes). Use
+                     * whichever source actually fired. */
+                    uint32_t c13src = WEAK_READ(hivw_c13_new);
+                    if (!c13src) c13src = c13068_new;
+                    uint32_t thi = (c13src >> 16) & 0xFFFF;       /* last patched C0F13068 count */
+                    ch19_c13seen = c13src;
                     if (thi >= 0x200 && thi < 0x900) {           /* C0F13068 IS decimated -> mirror it */
                         MEM(gp + 0x20) = thi;                     /* CH19 yb := C0F13068 count (coherent) */
                         if (_ddarm >= 3 && c_off1b < c_xb) {      /* arm3: 2:1 row-skip = read full FOV decimated */
@@ -4331,6 +4516,48 @@ static void setedmac_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
                         }
                         ch19_new_yb = thi;
                         ch19_applied++;
+                        /* === B747 — ATOMIC READWIN (RCA of the B744-746 chain): the b4
+                         * payload pass runs only at reconfigure and BEFORE the engio count
+                         * commit, so the guarded readwin never fired => count=1169 +
+                         * readwin=native 1280 => develop queue died after ~7 jobs ("nic se
+                         * nestalo" = frozen preview), next zoom asserted hJpegMemSuite.
+                         * Fix: the SAME per-job pass that mirrors CH19 also fixes the live
+                         * g_config dest +0x44 hi16 (develop read-win V, native 0x0500=1280)
+                         * to the decimated count — EEKO recompute picks it up immediately,
+                         * so count/CH19/readwin change within one job. Value-matched. */
+                        {
+                            uint32_t g44 = MEM(0x01E81A80 + 0x44);
+                            if ((g44 >> 16) == 0x0500u) {
+                                MEM(0x01E81A80 + 0x44) = (thi << 16) | (g44 & 0xFFFFu);
+                                dd_g44_applied++;
+                            }
+                            dd_g44_live = MEM(0x01E81A80 + 0x44);
+                            /* B749 — complete the V-set: OUT counts must equal what
+                             * develop actually produces.
+                             * B750 CORRECTION (test: set held, LIVE164=0x491, CH19 ran
+                             * past 7 jobs, "a second alive" — then display froze):
+                             *  - +0x114 native hi16 is 0x0050, NOT 0x0500 => B749 never
+                             *    touched it; semantics unknown => stays OUT of the set.
+                             *  - +0x188 is NOT a V-count (B103 warning proven: X5 has
+                             *    1146 there, not its out 768) — patching it to 1169
+                             *    broke the compositor window => the ~1s freeze. REMOVED
+                             *    until fn_01e14e92 semantics are derived in Ghidra.
+                             * Applied set = derived-semantics fields only:
+                             * +0x44 (readwin, B84), +0x144/+0x164 (V out, X5=768 ✓). */
+                            uint32_t gv;
+                            gv = MEM(0x01E81A80 + 0x144);
+                            if ((gv & 0xFFFFu) == 0x04FAu) {
+                                MEM(0x01E81A80 + 0x144) = (gv & 0xFFFF0000u) | thi;
+                                dd_gset_applied++;
+                            }
+                            gv = MEM(0x01E81A80 + 0x164);
+                            if ((gv & 0xFFFFu) == 0x04FAu) {
+                                MEM(0x01E81A80 + 0x164) = (gv & 0xFFFF0000u) | thi;
+                                dd_gset_applied++;
+                            }
+                            dd_g164_live = MEM(0x01E81A80 + 0x164);
+                            dd_g114_live = MEM(0x01E81A80 + 0x114);
+                        }
                     } else {                                      /* C0F13068 still native -> DO NOT patch (safe) */
                         ch19_new_yb = c_yb; ch19_new_off1b = c_off1b;
                     }
@@ -7183,7 +7410,7 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                                        _i, (unsigned)ov_set[_i], (int)ov_seen[_i],
                                        (unsigned)ov_nat[_i], (int)ov_nat_hi[_i], off);
                                 }
-                                WL("V_OV_BUILD: id=740 b4w=%d b4arm=%d cpIdx=%d tgt=%d | C0F11394=%08x | LIVE164=%08x | b7_hits=%d",
+                                WL("V_OV_BUILD: id=751 b4w=%d b4arm=%d cpIdx=%d tgt=%d | C0F11394=%08x | LIVE164=%08x | b7_hits=%d",
                                    (int)b4_writes,
                                    (int)WEAK_READ(b4_arm), (int)WEAK_READ(crop_preset_index), (int)WEAK_READ(b4_target),
                                    (unsigned)MEM(0xC0F11394), (unsigned)MEM(0x01E81BE4),
@@ -8416,6 +8643,43 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                (int)WEAK_READ(e24_hits_6), (int)WEAK_READ(e24_applied),
                WEAK_READ(e24_nat_0), WEAK_READ(e24_nat_c), WEAK_READ(e24_nat_d),
                r[88]);
+            /* B741 — HIV window raise status: seen/subs on both engio paths + live regs.
+             * KEY: which seen counter grows = the commit path; subs>0 = raise landed;
+             * live 08184 > 0x525 = holding. */
+            WL("V750_DD: c13 lst=%d/%d last=%08x new=%08x | dec_vset appl=%d tgt=%d | g44 ap=%d rs=%d live=%08x",
+               (int)WEAK_READ(hivw_c13_seen), (int)WEAK_READ(hivw_c13_subs),
+               WEAK_READ(hivw_c13_last), WEAK_READ(hivw_c13_new),
+               (int)dec_vset_applied, (int)dec_vset_tgt,
+               (int)dd_g44_applied, (int)dd_g44_restores, MEM(0x01E81A80 + 0x44));
+            WL("V750_GS: set ap=%d rs=%d | g114=%08x g144=%08x g164=%08x g188=%08x",
+               (int)dd_gset_applied, (int)dd_gset_restores,
+               MEM(0x01E81A80 + 0x114), MEM(0x01E81A80 + 0x144),
+               MEM(0x01E81A80 + 0x164), MEM(0x01E81A80 + 0x188));
+            /* B751 — V2 rec4 set status: rec = live record id (4 = rec4 active),
+             * rwd = dest read-win raise applied/restored, plus B81 payload ctrs. */
+            WL("V751_RW: sel=%d rw=%d | rec=%d g44=%08x rwd=%d/%d | pay p0=%d rwin=%d appl=%d tgt=%d | sel_appl=%d",
+               (int)WEAK_READ(sel_arm), (int)WEAK_READ(rw_arm),
+               (int)MEM(0x01E81A80), rw_dest_live,
+               (int)rw_dest_applied, (int)rw_dest_restores,
+               (int)rw_seen_p0, (int)rw_seen_rwin, (int)rw_applied, (int)rw_tgt,
+               (int)sel_applied);
+            WL("V744_HIVW: arm=%d lst184=%d/%d lst810=%d/%d eng184=%d/%d ed18=%d/%d natyb=%d | 08184=%08x 26810=%08x 26808=%08x 13068=%08x",
+               (int)WEAK_READ(hivw_arm),
+               (int)WEAK_READ(hivw_seen_184), (int)WEAK_READ(hivw_subs_184),
+               (int)WEAK_READ(hivw_seen_810), (int)WEAK_READ(hivw_subs_810),
+               (int)hivw_e_seen184, (int)hivw_e_subs184,
+               (int)hivw_ed_seen, (int)hivw_ed_subs, (int)hivw_ed_nat_yb,
+               shamem_read(0xC0F08184), shamem_read(0xC0F26810),
+               shamem_read(0xC0F26808), shamem_read(0xC0F13068));
+            /* sighting ring: each = (ds<<28)|(preset<<24)|(committed val) — shows the
+             * ds/preset context of every C0F08184 list commit = the race, empirically */
+            {
+                volatile uint32_t * sr = &hivw_sight[0];   /* weak: NULL if crop_rec absent */
+                if (sr) {
+                    WL("V744_SIGHT: n=%d %08x %08x %08x %08x",
+                       (int)WEAK_READ(hivw_sight_n), sr[0], sr[1], sr[2], sr[3]);
+                }
+            }
             /* BUILD 100 — display-stage (VRAM path) resizer descriptors, per zoom slot.
              * dir 0x80000000 = 1:1 bypass, 0 = DOWN, 1 = UP; +0x04 = (num<<16)|den. */
             /* BUILD 103 — proven shrink orientation, restore on disarm only, no window

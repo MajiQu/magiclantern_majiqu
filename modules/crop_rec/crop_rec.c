@@ -3764,6 +3764,51 @@ static void FAST EngDrvOut_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 extern volatile int e24_arm;
 extern volatile uint32_t e24_lst_hits, e24_lst_subs;
 
+/* BUILD 741 (2026-08-04) — HIV develop-ingest window raise (producer half of the
+ * coherent uncrop set). Display-side letterbox is CLOSED (B736-740: any device out
+ * != 480 stalls the TFT LV pacing, even Canon's own 404), so the desqueeze must be
+ * born in CONTENT upstream, with every downstream count native:
+ *   E24 redirect (B97, proven holds)      -> darkframe buffer with capacity (0x4188F800)
+ *   C0F26810 size high16 1317 -> target   -> darkframe correction covers the raise
+ *   C0F08184 0x525(1317) -> target        -> develop ingests more capture rows
+ *   dev_dec_arm=3 (B61/B84, proven holds) -> CH19+C0F13068 2:1 => develop out 1169 rows
+ *   B84 readwin match (+0x46=1169)        -> develop expects exactly what CH19 delivers
+ * => full-FOV content 1169 rows inside the native 1274 emission = flow-law safe
+ * (producer >= consumer at every link), record untouched (CH04 raw independent).
+ * Both new substitutions are VALUE-MATCHED (only the native 1317 forms are replaced)
+ * on the same engio list walker as B97 — static ROM tbl 0x0095c028 commits this way.
+ * hivw_arm: 0=off, 1=log-only (count sightings), 2=1600, 3=2000, 4=2339 (full).
+ * ORDER (Bilal): E24=1 FIRST, then hivw, then dev_dec=3. [[project_develop_ingest_gate_c0f08184_2026_07_03]] */
+/* B744 addendum — B741 verdict: commit path = LIST ✓, but the raise never HELD:
+ * subst fired once (lst184 6/1) and a later commit re-wrote native 0x525 — the
+ * one-shot SetPreproPath commit races lv_dispsize during the zoom-bounce return
+ * (B78 lesson), so the ds==1 gate misses the real commit. Also C0F26810 is NOT
+ * engio at all (0 sightings both paths) => it is the EDMAC#24 (ch 0x18) size,
+ * raised in cam_dump setedmac_hook instead. B744: (a) sighting ring logs the
+ * gate context (ds/preset) of EVERY 0xC0F08184 commit -> derive the race
+ * empirically; (b) arm=5 = value-match subst WITHOUT the ds gate (preset gate
+ * kept; 0x525 only exists as the 1317 window value). */
+volatile int hivw_arm = 0;
+volatile uint32_t hivw_seen_184 = 0, hivw_subs_184 = 0;
+volatile uint32_t hivw_seen_810 = 0, hivw_subs_810 = 0;
+volatile uint32_t hivw_sight[4] = {0};   /* ring: (ds<<28)|(preset&0xF)<<24|(val&0xFFFFFF) */
+volatile uint32_t hivw_sight_n  = 0;
+/* B745 — dev_dec's C0F13068 (develop count) commits via the LIST path too (the
+ * single-reg DEVCNT hook saw 0 of 2.1M writes => both B741-step3 and B744-step1
+ * crashes were the B84 readwin patch firing with NO decimation partner: read-win
+ * 1169 vs count 2339 => develop semaphore timeout, CRASH72). This patches the
+ * count at its real commit point; cam_dump's B62 CH19 mirror + the (now guarded)
+ * B84 readwin block key off hivw_c13_new => the whole chain is coherent again. */
+volatile uint32_t hivw_c13_seen = 0, hivw_c13_subs = 0;
+volatile uint32_t hivw_c13_new  = 0;     /* last patched C0F13068 value (0 = none) */
+volatile uint32_t hivw_c13_last = 0;     /* B746: last SEEN value (always-on recon) */
+static inline uint32_t hivw_target(void)
+{
+    switch (hivw_arm) { case 2: return 1600; case 3: return 2000; case 4: return 2339;
+                        case 5: return 1600; }
+    return 0;
+}
+
 static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
     extern int eeko_override;
@@ -3780,6 +3825,64 @@ static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
             if (*b == 0xC0F26808) {
                 e24_lst_hits++;
                 if (b[1] == 0x01bd2c78u) { b[1] = 0x4188F800u; e24_lst_subs++; }
+            }
+        }
+    }
+
+    /* B741/B744 — HIV window raise on the list path (see block at hivw_arm decl).
+     * B744: logging is UNGATED (any commit while armed is recorded with its ds and
+     * preset context = race diagnosis); the substitution itself is value-matched and
+     * gated: arm 2-4 = preset+ds (original), arm 5 = preset only (ds race bypass). */
+    if (hivw_arm >= 1 && lv)
+    {
+        uint32_t tgt = hivw_target();
+        int in13 = (crop_preset == CROP_PRESET_1x3);
+        int sub_ok = tgt && in13 && (hivw_arm == 5 || lv_dispsize == 1);
+        for (uint32_t * b = (uint32_t *) regs[0]; *b != 0xFFFFFFFF; b += 2)
+        {
+            if (*b == 0xC0F08184) {
+                hivw_seen_184++;
+                hivw_sight[hivw_sight_n & 3] =
+                    ((uint32_t)(lv_dispsize & 0xF) << 28) |
+                    ((uint32_t)(crop_preset & 0xF) << 24) |
+                    (b[1] & 0xFFFFFFu);
+                hivw_sight_n++;
+                if (sub_ok && b[1] == 0x525u) { b[1] = tgt; hivw_subs_184++; }
+            }
+            else if (*b == 0xC0F26810) {
+                hivw_seen_810++;
+                if (sub_ok && (b[1] >> 16) == 0x525u) {
+                    b[1] = (tgt << 16) | (b[1] & 0xFFFFu);
+                    hivw_subs_810++;
+                }
+            }
+        }
+    }
+
+    /* B745/B746 — C0F13068 develop-count decimation on the LIST path (see
+     * hivw_c13_new decl). B746 changes after the immediate-Err70 on arming:
+     *  - SEEN counting is ALWAYS ON (no arm) => baseline dumps measure how often
+     *    13068 commits in STABLE LV (0 = only at reconfigure => ordering solvable;
+     *    >0 = per-frame commits => mid-stable arming can never be safe).
+     *  - the walk is BOUNDED (256 pairs) and also stops on a 0 address — my B745
+     *    walk was the only NEW code running in that crash and it walked contexts
+     *    the older (dispsize-gated) walkers never touched.
+     *  - subst kept value-matched + gated dev_dec>=3 && preset && dispsize==1. */
+    {
+        int _n = 0;
+        int _sub = (dev_dec_arm >= 3 && lv && crop_preset == CROP_PRESET_1x3
+                    && lv_dispsize == 1);
+        for (uint32_t * b = (uint32_t *) regs[0];
+             *b != 0xFFFFFFFF && *b != 0 && _n < 256; b += 2, _n++)
+        {
+            if (*b == 0xC0F13068) {
+                hivw_c13_seen++;
+                hivw_c13_last = b[1];
+                if (_sub && b[1] == 0x0923077fu) {
+                    b[1] = (1169u << 16) | 0x077fu;
+                    hivw_c13_new = b[1];
+                    hivw_c13_subs++;
+                }
             }
         }
     }
@@ -4227,6 +4330,48 @@ static struct menu_entry crop_rec_menu[] =
                 .help2  = "1=hook StartPreproPath p[0xd] (needs path restart: mode-bounce movie<->photo).\n"
                           "2=direct EngDrvOut write from 5Hz task (26808 is set once at LV init; revert ctr).\n"
                           "Gate 1x3 X1. Read V95_E24 + V96_E24DW. RECOVER=power-cycle.\n",
+            },
+            {
+                .name   = "B744 HIV V window",
+                .priv   = (int*)&hivw_arm,
+                .max    = 5,
+                .choices = CHOICES("OFF", "1 log", "2 raise 1600", "3 raise 2000", "4 raise 2339 full", "5 raise1600 anyDS"),
+                .help   = "B744: okno C0F08184 1317->N (engio list) + EDMAC#24 size yb (setedmac).",
+                .help2  = "B741: raise never held (ds gate races the one-shot commit) + 26810 is NOT engio.\n"
+                          "5 = subst without ds gate (val-match only). Sighting ring V744_HIVW logs ds/preset.\n"
+                          "ORDER: E24=1 first, then this. Gate 1x3. RECOVER=power-cycle.\n",
+            },
+            {
+                .name   = "B750 dev-dec CH19 2:1",
+                .priv   = (int*)&dev_dec_arm,
+                .max    = 3,
+                .choices = CHOICES("OFF", "1 log", "2 mild -256", "3 full 2:1"),
+                .help   = "B747: count (DEVCNT) + CH19 + readwin g44 ATOMIC per develop job.",
+                .help2  = "B746 RCA: readwin never followed (b4 runs pre-commit) => count/readwin\n"
+                          "mismatch killed the develop queue (~7 jobs) => frozen preview + zoom assert.\n"
+                          "Now the CH19 pass also fixes g_config+0x44 hi16 live. ARM IN X5 -> go X1.\n"
+                          "NEVER zoom while armed: OFF first, wait 1 s, then zoom. RECOVER=power-cycle.\n",
+            },
+            {
+                .name   = "B751 rec4 switch",
+                .priv   = (int*)&sel_arm,
+                .max    = 1,
+                .choices = CHOICES("OFF (rec1 native)", "1 switch rec4"),
+                .help   = "V2 set 1/3: record selector rec1->rec4 (real develop V-scaler, B80 proven).",
+                .help2  = "Apply via zoom-bounce (sel_appl>0 in V751_RW, rec=4 = live).\n"
+                          "Order: this FIRST, then E24=1 + HIV window, then readwin raise.\n"
+                          "dev-dec stays OFF (closed branch). Gate 1x3 X1.\n",
+            },
+            {
+                .name   = "B751 rec4 readwin",
+                .priv   = (int*)&rw_arm,
+                .max    = 4,
+                .choices = CHOICES("OFF", "1 raise 1600", "2 raise 1800", "3 raise 2100", "4 raise 2339 full"),
+                .help   = "V2 set 3/3: develop read-win 1280->N; rec4 scaler absorbs -> out stays native.",
+                .help2  = "B81 payload + B751 atomic DEST write (only while rec=4 live!).\n"
+                          "PAIR with HIV window: rw=1 <-> HIV=2 (1600); rw=4 <-> HIV=4 (2339). E24=1 first.\n"
+                          "Direction is flow-coherent: capture emits 2339, we just read more of it.\n"
+                          "Expect: FOV grows downward, V-compressed. RECOVER=power-cycle.\n",
             },
             {
                 .name   = "set 25fps",
