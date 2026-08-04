@@ -2743,7 +2743,7 @@ static void FAST vrz_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 
 /* BUILD 101 — LESRSZ complete-entry write (block lives in b4_hook) */
 extern volatile int __attribute__((weak)) sqf_arm;   /* 0=off/restore 1=log 2=V/2 3=V/3 */
-static volatile uint32_t sqf_nat[18]  = {0};
+static volatile uint32_t sqf_nat[19]  = {0};
 static volatile uint32_t sqf_saved    = 0;
 static volatile uint32_t sqf_addr     = 0;
 static volatile uint32_t sqf_base     = 0;
@@ -3282,13 +3282,32 @@ static void b4_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
      * 0x1de/0x4fa untouched) still presents 1274 => downstream partner is the NEXT recon
      * (semantics first: X5 has +0x188=0x47a=1146, not its out_V 768 — do not guess). */
     {
-        static const uint16_t sqf_off[18] = {0x04,0x0c,0x28,0x2c,0x30,0x34,
+        static const uint16_t sqf_off[19] = {0x04,0x0c,0x28,0x2c,0x30,0x34,
                                              0x38,0x3c,0x40,0x44,0x48,0x4c,0x50,0x54,
-                                             0x10,0x14,0x18,0x1c};
+                                             0x10,0x14,0x18,0x1c,0x64};
         int fa = WEAK_READ(sqf_arm);
         uint32_t f1 = MEM(SQ_STATE_BASE + 0x10), f2 = MEM(SQ_STATE_BASE + 0x14);
         uint32_t fb = SQ_TBL_BASE + ((f1 > 0xF) ? 0 : f1) * 0x488 + ((f2 > 0xF) ? 0 : f2) * 0xE8;
         sqf_base = fb;
+        static const struct { uint16_t rbn, rbd, qvn, qvd, g164; uint32_t cvh; } sqf_var[] = {
+            /* fa=2 */ {1,2,     3,8,    0,    1080},  /* ref = B735 (fit cancel, control) */
+            /* fa=3 */ {540,637, 3,8,    0,    1274},  /* FULL FOV: read == compositor emit */
+            /* fa=4 */ {1,2,     3,8,    2160, 2160},  /* pad probe: gcfg164 raised with read */
+            /* fa=5 */ {270,637, 3,8,    2548, 2548},  /* full FOV x2 compress = DSQ target */
+            /* fa=6 */ {1,2,     101,320,0,    1080},  /* out=404 contract probe */
+        };
+        int vi = (fa < 2) ? 0 : fa - 2; if (vi > 4) vi = 4;
+        /* B739 gcfg164 payload patch — OWN gate (B105 lesson: the b4 call carrying the X1
+         * payload never simultaneously has the selector on the X1 entry; B106 decoupling
+         * made gc fire). Patches the compositor out-count at the SOURCE, pre-memcpy, so
+         * the same reconfigure consumes a coherent producer==consumer pair. Idempotent
+         * (only rewrites the native 1274); disarm needs no restore — an unpatched pass
+         * carries the ROM-template 1274 again. */
+        if (fa >= 2 && WEAK_READ(crop_preset_index) == 1 && ds == 1
+            && sqf_var[vi].g164 && p[0] == 1 && (p[0x164/4] & 0xFFFF) == 1274) {
+            p[0x164/4] = (p[0x164/4] & 0xFFFF0000) | sqf_var[vi].g164;
+            sqf_gc++;
+        }
         if (fa >= 2 && WEAK_READ(crop_preset_index) == 1 && ds == 1
             && MEM(fb + 0x00) == 1904 && MEM(fb + 0x08) == 1274)   /* content gate (a) */
         {
@@ -3301,20 +3320,42 @@ static void b4_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
              * stage-2 OUT V itself = quad V, Canon precedent (2,4): out 404<480 letterbox.
              * Visual V-compress x k vs native needs quad V = 3/(8k).
              * Multi-variant build (user: test several per card pull); fa = menu index. */
-            static const struct { uint8_t rbn, rbd, qvn, qvd; } sqf_var[] = {
-                /* fa=2 */ {1,2, 3,8},    /* B735 ref: V/2 + fit  = no visual change     */
-                /* fa=3 */ {1,2, 3,16},   /* V/2 letterbox proof: canvas 540, out 240    */
-                /* fa=4 */ {1,3, 1,8},    /* V/3 DESQUEEZE target: canvas 360, out 160   */
-                /* fa=5 */ {1,1, 3,16},   /* no-RSZ probe: canvas 1080, out 240          */
-                /* fa=6 */ {1,3, 3,16},   /* V/3 canvas + out 240 (stage independence)   */
-            };
-            int vi = fa - 2; if (vi > 4) vi = 4;
-            uint32_t n = sqf_var[vi].rbd;   /* legacy: sqf_out_v = canvas V below */
+            /* ==== BUILD 737 (2026-08-02) — B736 verdict: ALL letterbox variants applied in
+             * HW (VP out 240/160 as designed) and the DESQUEEZE RENDERED for the first time
+             * (PNG: clean V-compressed band, x2 and x3) — but every out<480 variant = LV
+             * STALL after 1-2 frames (B735 out=480 never stalled) => stage-2 out has a 480
+             * contract with the ICU VRAM path (VRAM_StartVramPath OUT1 TFT expects full
+             * 720x480 frame completion; LV twin runs in EEKO so no ICU hook sees it). */
+            /* ==== BUILD 738 (2026-08-04) — B737 verdict: o2 FALSIFIED (dead in mode-3),
+             * lever moved to fn_17254's +0x64 (canvas V of the ch 0xb/0xc read DMA;
+             * B737 measured AD8 = +0x64 * rB - 1). B738 = read overscan (+0x64=2160,
+             * rB=1/2 => downstream bit-identical native). */
+            /* ==== BUILD 739 (2026-08-04) — B738 verdict: mechanism EXACT (cv held,
+             * AD8=0x437 native, VP canvas 1080, VP out 720/480) yet IMMEDIATE LV stall.
+             * => UNIFIED FLOW LAW (explains every stall so far): the VRAM path is a
+             * handshaked producer->consumer chain; a consumer asking for MORE lines than
+             * its producer emits deadlocks the LV (B738: read 2160 > compositor 1274;
+             * B107: read 1080 > compositor 540; B736: TFT 480 > device out 240), while
+             * a consumer taking FEWER lines is alive-with-artifacts (B734: 640 < 1274;
+             * native X1: reads 1080 of the emitted 1274 = the known preview crop!).
+             * X5 native runs exactly at equality (emit 768 == read 768).
+             * B739 exploits the law instead of fighting it:
+             *   fa=3 FULL-FOV: read EXACTLY what the compositor emits (+0x64=1274,
+             *        LIVE164=0x4fa native), rB=540/637 -> 1080 -> native downstream.
+             *        Shows the WHOLE develop V (the cropped bottom appears), mild 1.18x
+             *        V-compress. Count-coherent at every link => no stall expected.
+             *   fa=4 PAD PROBE: gcfg164 (compositor out count, patched AT SOURCE in this
+             *        same payload pre-memcpy, B106 mechanism) = 2160 + read 2160 + rB=1/2.
+             *        Decides: does the compositor emit gcfg164 lines (padding after its
+             *        1274 content -> visible V/2 band) or only content lines (-> stall)?
+             *   fa=5 TARGET: gcfg164=2548 + read 2548 + rB=270/637 -> full FOV in a x2
+             *        V-compressed top band (the real desqueeze, if fa=4 proves padding).
+             *   fa=6 out404 probe (Canon LCD letterbox entry (2,4)) — still untested. */
             if (!sqf_saved) {
-                for (int i = 0; i < 18; i++) sqf_nat[i] = MEM(fb + sqf_off[i]);
+                for (int i = 0; i < 19; i++) sqf_nat[i] = MEM(fb + sqf_off[i]);
                 sqf_addr = fb; sqf_saved = 1;
             }
-            uint32_t out_v = 1080 / n;   /* actual block output (canvas 1080 based), info only */
+            uint32_t out_v = sqf_var[vi].cvh * sqf_var[vi].rbn / sqf_var[vi].rbd; /* device-stage in V, info only */
             /* ==== BUILD 109 (2026-08-01) — mode-3 resize template derived from Canon's OWN
              * table siblings (full-entry dumps of tbl 0x01E4C52C):
              *   (1,4) X1 LCD  = bypass:  out dims 0/0, flags 1/1, pairs 1/1,1/1, +0xd0=3
@@ -3341,13 +3382,15 @@ static void b4_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
              * B735 discriminates with ONE change vs B109: device quad = 3/8 (X5 pattern:
              * quad = LCD/input). (a) -> VP18=720/480 + clean; (b) -> VP18 stays 1440/960. */
             MEM(fb + 0x04) = 1920;   MEM(fb + 0x0c) = 1280;    /* padded in (B109/B735 proven) */
+            MEM(fb + 0x28) = 0;      MEM(fb + 0x2c) = 0;       /* o2 back to native 0/0 (dead in mode-3, B737) */
             MEM(fb + 0x30) = 0;      MEM(fb + 0x34) = 0;       /* resize regime flags */
             MEM(fb + 0x38) = 3;      MEM(fb + 0x3c) = 8;                    /* quad H: 1920*3/8=720 */
             MEM(fb + 0x40) = sqf_var[vi].qvn; MEM(fb + 0x44) = sqf_var[vi].qvd; /* quad V: out = 1280*qv */
-            MEM(fb + 0x50) = sqf_var[vi].rbn; MEM(fb + 0x54) = sqf_var[vi].rbd; /* rB: canvas 1080*rb */
+            MEM(fb + 0x50) = sqf_var[vi].rbn; MEM(fb + 0x54) = sqf_var[vi].rbd; /* rB: canvas V * rb */
+            MEM(fb + 0x64) = sqf_var[vi].cvh;                  /* canvas V for the ch 0xb/0xc read side (fn_17254) */
             sqf_out_v = out_v; sqf_applied++;
         } else if (fa < 2 && sqf_saved && sqf_addr) {          /* DISARM ONLY -> restore */
-            for (int i = 0; i < 18; i++) MEM(sqf_addr + sqf_off[i]) = sqf_nat[i];
+            for (int i = 0; i < 19; i++) MEM(sqf_addr + sqf_off[i]) = sqf_nat[i];
             sqf_saved = 0; sqf_restored++;
         } else if (fa >= 2 && sqf_saved) {
             sqf_skipped++;                       /* armed, gate miss: keep entry written */
@@ -7140,7 +7183,7 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                                        _i, (unsigned)ov_set[_i], (int)ov_seen[_i],
                                        (unsigned)ov_nat[_i], (int)ov_nat_hi[_i], off);
                                 }
-                                WL("V_OV_BUILD: id=736 b4w=%d b4arm=%d cpIdx=%d tgt=%d | C0F11394=%08x | LIVE164=%08x | b7_hits=%d",
+                                WL("V_OV_BUILD: id=740 b4w=%d b4arm=%d cpIdx=%d tgt=%d | C0F11394=%08x | LIVE164=%08x | b7_hits=%d",
                                    (int)b4_writes,
                                    (int)WEAK_READ(b4_arm), (int)WEAK_READ(crop_preset_index), (int)WEAK_READ(b4_target),
                                    (unsigned)MEM(0xC0F11394), (unsigned)MEM(0x01E81BE4),
@@ -8377,11 +8420,11 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
              * dir 0x80000000 = 1:1 bypass, 0 = DOWN, 1 = UP; +0x04 = (num<<16)|den. */
             /* BUILD 103 — proven shrink orientation, restore on disarm only, no window
              * writes (menu 4/5 removed — Err70). skip = armed b4 calls the gate blocked. */
-            WL("V736_SQF: arm=%d appl=%d rest=%d skip=%d gc=%d saved=%d base=%08x out_v=%d",
+            WL("V739_SQF: arm=%d appl=%d rest=%d skip=%d gc=%d saved=%d base=%08x out_v=%d",
                (int)WEAK_READ(sqf_arm), (int)sqf_applied, (int)sqf_restored,
                (int)sqf_skipped, (int)sqf_gc, (int)sqf_saved, sqf_base, (int)sqf_out_v);
             if (sqf_base) {
-                WL("V736_ENT: in=%d/%d out=%d/%d o2=%d/%d fl=%d/%d taps=%d,%d,%d,%d den/num=%d/%d,%d/%d",
+                WL("V739_ENT: in=%d/%d out=%d/%d o2=%d/%d fl=%d/%d taps=%d,%d,%d,%d den/num=%d/%d,%d/%d cv=%d/%d",
                    (int)MEM(sqf_base+0x00), (int)MEM(sqf_base+0x08),
                    (int)MEM(sqf_base+0x04), (int)MEM(sqf_base+0x0c),
                    (int)MEM(sqf_base+0x28), (int)MEM(sqf_base+0x2c),
@@ -8389,23 +8432,53 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                    (int)MEM(sqf_base+0x38), (int)MEM(sqf_base+0x3c),
                    (int)MEM(sqf_base+0x40), (int)MEM(sqf_base+0x44),
                    (int)MEM(sqf_base+0x48), (int)MEM(sqf_base+0x4c),
-                   (int)MEM(sqf_base+0x50), (int)MEM(sqf_base+0x54));
-                WL("V736_WIN: w10=%d w14=%d w18=%d w1c=%d w5c=%d",
+                   (int)MEM(sqf_base+0x50), (int)MEM(sqf_base+0x54),
+                   (int)MEM(sqf_base+0x60), (int)MEM(sqf_base+0x64));
+                WL("V739_WIN: w10=%d w14=%d w18=%d w1c=%d w5c=%d w58=%d",
                    (int)MEM(sqf_base+0x10), (int)MEM(sqf_base+0x14),
                    (int)MEM(sqf_base+0x18), (int)MEM(sqf_base+0x1c),
-                   (int)MEM(sqf_base+0x5c));
+                   (int)MEM(sqf_base+0x5c), (int)MEM(sqf_base+0x58));
             }
-            WL("V736_HW: AC8=%08x ACC=%08x AD0=%08x AD8=%08x | A88=%08x A8C=%08x",
+            WL("V739_HW: AC8=%08x ACC=%08x AD0=%08x AD8=%08x | A88=%08x A8C=%08x",
                shamem_read(0xC0F11AC8), shamem_read(0xC0F11ACC), shamem_read(0xC0F11AD0),
                shamem_read(0xC0F11AD8), shamem_read(0xC0F11A88), shamem_read(0xC0F11A8C));
             /* B107 recon: VRAM-path context struct @0x01E81FA4 (= _DAT_01e17960, the global
              * the fn_17186 command wrappers use). Looking for the in_V=1080 geometry source
              * (builder param_12). Dump X1 vs X5 to identify per-mode fields. */
             for (int _q = 0; _q < 24; _q += 6) {
-                WL("V736_VP%02x: %08x %08x %08x %08x %08x %08x", _q*4,
+                WL("V739_VP%02x: %08x %08x %08x %08x %08x %08x", _q*4,
                    MEM(0x01E81FA4 + _q*4),      MEM(0x01E81FA4 + _q*4 + 4),
                    MEM(0x01E81FA4 + _q*4 + 8),  MEM(0x01E81FA4 + _q*4 + 12),
                    MEM(0x01E81FA4 + _q*4 + 16), MEM(0x01E81FA4 + _q*4 + 20));
+            }
+            /* ==== BUILD 740 (2026-08-04) — PASSIVE recon of the ICU VramController.
+             * B739 closed the VRAM-path-internal levers structurally (fit cancels shrink,
+             * read>canvas 1080 = stall, out<480 = TFT stall, gcfg164 raise = Err70). The
+             * remaining lever is the 480 CONTRACT itself, and it is ICU-side data:
+             * VRAM_SetVramPathParam FUN_00343F98 maps VramType/ZoomRatio to the SAME
+             * (idx,sub) selectors as the EEKO tbl 0x01E4C52C ((1,4) X1 LCD, (5,0) X5,
+             * (6,0) X10), and VRAM_StartVramPath FUN_003444CC (caller vramProcessPath
+             * FUN_00185548) prints "OUT1 (TFT)" dims from inst+0x2c/+0x30 where
+             * inst = MEM(0x00026430) (literal piRam00184ae8). Canon's own (2,4) entry
+             * runs out=404 => the expected height is per-config data, not hardwired.
+             * This dump identifies the 720/480 fields per zoom mode; the future coherent
+             * pair = EEKO entry out<480 + this ICU field, same reconfigure. */
+            {
+                uint32_t vc = MEM(0x00026430);
+                WL("V740_VC: cell=%08x", vc);
+                if (vc && !(vc & 3) && vc < 0x50000000) {
+                    for (int _q = 0; _q < 32; _q += 8) {
+                        WL("V740_VC%02x: %08x %08x %08x %08x %08x %08x %08x %08x", _q*4,
+                           MEM(vc + _q*4),      MEM(vc + _q*4 + 4),
+                           MEM(vc + _q*4 + 8),  MEM(vc + _q*4 + 12),
+                           MEM(vc + _q*4 + 16), MEM(vc + _q*4 + 20),
+                           MEM(vc + _q*4 + 24), MEM(vc + _q*4 + 28));
+                    }
+                }
+                WL("V740_ST: %08x %08x %08x %08x %08x %08x %08x %08x",
+                   MEM(0x000389F4),      MEM(0x000389F4 + 4),  MEM(0x000389F4 + 8),
+                   MEM(0x000389F4 + 12), MEM(0x000389F4 + 16), MEM(0x000389F4 + 20),
+                   MEM(0x000389F4 + 24), MEM(0x000389F4 + 28));
             }
             WL("V100_VRZ: arm=%d ir=%d hits=%d V=%d H=%d appl=%d",
                (int)WEAK_READ(vrz_arm), (int)vrz_install_ret, (int)vrz_hits,

@@ -4209,14 +4209,14 @@ static struct menu_entry crop_rec_menu[] =
                           "Recommended ON during desqueeze tests.\n",
             },
             {
-                .name   = "B736 LESRSZ entry",
+                .name   = "B740 LESRSZ entry",
                 .priv   = (int*)&sqf_arm,
                 .max    = 6,
-                .choices = CHOICES("OFF (restore)", "1 log", "2 ref fit (no change)", "3 V/2 letterbox", "4 V/3 DESQUEEZE", "5 no-RSZ out240", "6 V/3+out240"),
-                .help   = "B736 multi-variant: B735 coherent set + quad V letterbox (out < 480).",
-                .help2  = "B735 proven: stage2 fits canvas to LCD => shrink cancelled. Lever = quad V.\n"
-                          "3: canvas540 out240 | 4: canvas360 out160 (cil) | 5: canvas1080 out240 | 6: 360/240.\n"
-                          "Per variant: set, zoom-bounce, dump. Gate 1x3 X1. V736_*. RECOVER=power-cycle.\n",
+                .choices = CHOICES("OFF (restore)", "1 log", "2 ref fit (no change)", "3 FULL FOV 1274", "4 pad probe 2160", "5 FULLFOV x2 DSQ", "6 out404 probe"),
+                .help   = "B739: flow law — consumer lines must == producer lines, else stall (B738 proof).",
+                .help2  = "3: read 1274 = exactly compositor emit => WHOLE develop V visible (crop gone), no stall.\n"
+                          "4: gcfg164=2160+read 2160: does compositor pad? | 5: 2548 = full FOV x2 band | 6: Canon 404.\n"
+                          "Per variant: set, zoom-bounce, dump. Gate 1x3 X1. V739_* (gc>0 u 4/5!). RECOVER=power-cycle.\n",
             },
             {
                 .name   = "B97 E24 photo darkfrm",
