@@ -3805,7 +3805,7 @@ volatile uint32_t hivw_c13_last = 0;     /* B746: last SEEN value (always-on rec
 static inline uint32_t hivw_target(void)
 {
     switch (hivw_arm) { case 2: return 1600; case 3: return 2000; case 4: return 2339;
-                        case 5: return 1600; }
+                        case 5: return 1600; case 6: return 2339; }   /* 5/6 = anyDS */
     return 0;
 }
 
@@ -3833,11 +3833,15 @@ static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
      * B744: logging is UNGATED (any commit while armed is recorded with its ds and
      * preset context = race diagnosis); the substitution itself is value-matched and
      * gated: arm 2-4 = preset+ds (original), arm 5 = preset only (ds race bypass). */
-    if (hivw_arm >= 1 && lv)
+    /* B754: `lv` gate REMOVED — the reverting native commits arrive during LV
+     * re-init while lv is still 0 (B753 logs: window back to 0x525 with subs
+     * blocked). The val-match IS the identity: 0x525=1317 exists only as the X1
+     * window value (X5=0x563, X10 differs), so catching it anywhere is correct. */
+    if (hivw_arm >= 1)
     {
         uint32_t tgt = hivw_target();
         int in13 = (crop_preset == CROP_PRESET_1x3);
-        int sub_ok = tgt && in13 && (hivw_arm == 5 || lv_dispsize == 1);
+        int sub_ok = tgt && in13 && (hivw_arm >= 5 || lv_dispsize == 1);
         for (uint32_t * b = (uint32_t *) regs[0]; *b != 0xFFFFFFFF; b += 2)
         {
             if (*b == 0xC0F08184) {
@@ -4332,14 +4336,14 @@ static struct menu_entry crop_rec_menu[] =
                           "Gate 1x3 X1. Read V95_E24 + V96_E24DW. RECOVER=power-cycle.\n",
             },
             {
-                .name   = "B744 HIV V window",
+                .name   = "B754 HIV V window",
                 .priv   = (int*)&hivw_arm,
-                .max    = 5,
-                .choices = CHOICES("OFF", "1 log", "2 raise 1600", "3 raise 2000", "4 raise 2339 full", "5 raise1600 anyDS"),
-                .help   = "B744: okno C0F08184 1317->N (engio list) + EDMAC#24 size yb (setedmac).",
-                .help2  = "B741: raise never held (ds gate races the one-shot commit) + 26810 is NOT engio.\n"
-                          "5 = subst without ds gate (val-match only). Sighting ring V744_HIVW logs ds/preset.\n"
-                          "ORDER: E24=1 first, then this. Gate 1x3. RECOVER=power-cycle.\n",
+                .max    = 6,
+                .choices = CHOICES("OFF", "1 log", "2 raise 1600", "3 raise 2000", "4 raise 2339 full", "5 raise1600 anyDS", "6 raise2339 anyDS"),
+                .help   = "B752: okno C0F08184 1317->N (engio list) + EDMAC#24 size yb (setedmac).",
+                .help2  = "USE 5/6 (anyDS): the one-shot commit races ds (B751 proof: reverted to 1317).\n"
+                          "PAIR: hivw=5 <-> readwin=1 (1600); hivw=6 <-> readwin=4 (2339). E24=1 FIRST.\n"
+                          "Gate 1x3 (val-match 0x525). RECOVER=power-cycle.\n",
             },
             {
                 .name   = "B750 dev-dec CH19 2:1",
@@ -4353,7 +4357,7 @@ static struct menu_entry crop_rec_menu[] =
                           "NEVER zoom while armed: OFF first, wait 1 s, then zoom. RECOVER=power-cycle.\n",
             },
             {
-                .name   = "B751 rec4 switch",
+                .name   = "B752 rec4 switch",
                 .priv   = (int*)&sel_arm,
                 .max    = 1,
                 .choices = CHOICES("OFF (rec1 native)", "1 switch rec4"),
@@ -4363,13 +4367,13 @@ static struct menu_entry crop_rec_menu[] =
                           "dev-dec stays OFF (closed branch). Gate 1x3 X1.\n",
             },
             {
-                .name   = "B751 rec4 readwin",
+                .name   = "B753 rec4 readwin",
                 .priv   = (int*)&rw_arm,
                 .max    = 4,
                 .choices = CHOICES("OFF", "1 raise 1600", "2 raise 1800", "3 raise 2100", "4 raise 2339 full"),
                 .help   = "V2 set 3/3: develop read-win 1280->N; rec4 scaler absorbs -> out stays native.",
                 .help2  = "B81 payload + B751 atomic DEST write (only while rec=4 live!).\n"
-                          "PAIR with HIV window: rw=1 <-> HIV=2 (1600); rw=4 <-> HIV=4 (2339). E24=1 first.\n"
+                          "PAIR: rw=1 <-> HIV=5 (1600); rw=4 <-> HIV=6 (2339, anyDS). E24=1 FIRST.\n"
                           "Direction is flow-coherent: capture emits 2339, we just read more of it.\n"
                           "Expect: FOV grows downward, V-compressed. RECOVER=power-cycle.\n",
             },

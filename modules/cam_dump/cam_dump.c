@@ -288,6 +288,10 @@ static volatile uint32_t dd_g164_live = 0, dd_g114_live = 0;
 extern volatile int __attribute__((weak)) sel_arm;
 extern volatile int __attribute__((weak)) rw_arm;
 static volatile uint32_t rw_dest_applied = 0, rw_dest_restores = 0, rw_dest_live = 0;
+/* B756 — payload ordering ring (see rw payload block) */
+static volatile uint32_t rwring[8] = {0};
+static volatile uint32_t rwring_n  = 0;
+static volatile uint32_t rw_out_fixes = 0;   /* B757: stale-768 out field fixes */
 /* BUILD 58/59 — staged armed micro-test diagnostics */
 static volatile uint32_t ch19_gate_ok = 0;     /* passed Canon-develop scope gate (src 0d3 + full-FOV) */
 static volatile uint32_t ch19_caller_pc = 0;   /* SetEDmac caller of LAST gated CH19 */
@@ -550,6 +554,15 @@ struct wtrace_entry {
 
 static struct wtrace_entry wtrace_buf[WTRACE_N];
 static volatile int        wtrace_w       = 0;   /* monotonic write counter */
+
+/* B758 — clean-boot reconfigure-loop counters (passive, derived from the
+ * pt0002_010_R empirical signature: teardown burst = 08184<-0x02000200,
+ * sensor restart-loop = 06804 toggling). Counted in wtrace_poll (VSYNC),
+ * reported via the (now always-on) BBOX line => answers whether the LV
+ * reconfigure loop runs on a CLEAN boot with nothing armed. */
+static volatile uint32_t bb_teardown_ct   = 0;   /* 08184 = 0x02000200 events */
+static volatile int32_t  bb_teardown_last = 0;   /* ms_rel of last teardown   */
+static volatile uint32_t bb_6804_ct       = 0;   /* 06804 change events       */
 
 /* v168 ring buffer — captures every vt_ptr / dispsize change at VSYNC rate (~30Hz).
  * 32-entry circular buffer dumped on each cam_dump frame. */
@@ -822,6 +835,9 @@ extern volatile int __attribute__((weak)) poke_off;
 extern volatile int __attribute__((weak)) poke_val;
 /* BUILD 96 — E24 direct-write status (see block in v251_idle_task) */
 extern volatile int __attribute__((weak)) e24_arm;   /* crop_rec menu (redeclared below) */
+/* B758 — crop_rec-side E24 list-path counters (own gate in crop_rec, no weak-read
+ * of the ARM value involved) => independent proof whether E24 actually ran. */
+extern volatile uint32_t __attribute__((weak)) e24_lst_hits, e24_lst_subs;
 /* BUILD 97 — E24 substitution at the single-reg engio chokepoint (engio_hook) */
 static volatile uint32_t e24_eng_hits = 0;   /* C0F26808 writes seen at 0xFF290C80 */
 static volatile uint32_t e24_eng_subs = 0;   /* values substituted -> 0x4188F800 */
@@ -938,13 +954,41 @@ static void v251_idle_task(void *unused)
                  * rec4 record (sel_arm armed is not enough — the switch lands only
                  * at the next reconfigure; raising read-win on the rec1 BYPASS
                  * would be the B78 overflow). */
+                /* B754 — COHERENCE INTERLOCK: apply the read-win raise ONLY when the
+                 * HIV window register already holds the SAME target (the window is
+                 * the piece that keeps reverting via gate races; readwin > window
+                 * = the mismatch class behind the X1 freezes). Pairing enforced in
+                 * code, not by menu discipline. */
                 if (rwt && lv && lv_dispsize == 1 && WEAK_READ(sel_arm) == 1
-                    && MEM(0x01E81A80) == 4) {
-                    if (g44h == 0x0500u) {
+                    && MEM(0x01E81A80) == 4
+                    && shamem_read(0xC0F08184) == rwt) {
+                    /* B756: also accept 0x310 (784 = X5/rec5 readwin) — in X1 with the
+                     * rec4 record loaded it can only be a STALE leftover of the bounce
+                     * memcpy (B755 proof: g_config[0]=4 with +0x44=784 = hybrid); with
+                     * the window interlock already satisfied, replacing it is the fix. */
+                    if (g44h == 0x0500u || g44h == 0x0310u) {
                         MEM(0x01E81A80 + 0x44) = (rwt << 16) | (g44v & 0xFFFFu);
                         rw_dest_applied++;
                     }
-                } else if (g44h == 1600u || g44h == 1800u || g44h == 2100u || g44h == 2339u) {
+                    /* B757 — SAME hybrid class on the OUT field: B756 ring proved the
+                     * final memcpy is rec4/X1 with our readwin, yet LIVE164 stayed
+                     * 0x300 (768 = X5 out) => post-bounce g_config is a PATCHWORK and
+                     * every stale X5 field is a freeze candidate. rec4/X1 out is 0x438
+                     * (1080, dump-proven); 0x300 here is provably stale => replace.
+                     * B749 proved a +0x164 dest write HOLDS in X1 (EEKO recompute is
+                     * identity at ratio 1/1). Exact val-match both sides. */
+                    {
+                        uint32_t g164v = MEM(0x01E81A80 + 0x164);
+                        if ((g164v & 0xFFFFu) == 0x0300u) {
+                            MEM(0x01E81A80 + 0x164) = (g164v & 0xFFFF0000u) | 0x0438u;
+                            rw_out_fixes++;
+                        }
+                    }
+                } else if (rwa2 == 0 &&    /* B753: restore ONLY on explicit disarm —
+                    * B752 restored on ANY transient gate miss (menu open flips lv/ds)
+                    * => readwin flapped 1600<->1280 at 5 Hz => develop got inconsistent
+                    * geometry => the LV-exit freeze. B102 lesson, third offence. */
+                    (g44h == 1600u || g44h == 1800u || g44h == 2100u || g44h == 2339u)) {
                     MEM(0x01E81A80 + 0x44) = (0x0500u << 16) | (g44v & 0xFFFFu);
                     rw_dest_restores++;
                 }
@@ -953,28 +997,43 @@ static void v251_idle_task(void *unused)
         }
         /* === B746 — BLACK BOX ===
          * Every crash so far wiped the evidence: the power-cycle resets every
-         * counter, so the post-crash dumps only ever show arm=0. While ANYTHING
-         * is armed, overwrite a tiny status file on the card every 2 s — after a
-         * crash the last pre-crash state survives on disk (ML/LOGS/BBOX.TXT gets
-         * pulled by the user's log script). */
+         * counter, so the post-crash dumps only ever show arm=0. Overwrite a tiny
+         * status file on the card every 2 s — after a crash the last pre-crash
+         * state survives on disk (ML/LOGS/BBOX.TXT gets pulled by the user's log
+         * script).
+         * B758: the armed-only gate is REMOVED — user reports stutter on a CLEAN
+         * boot (nothing armed => B746 BBOX never wrote => zero data). Always-on
+         * BBOX + the wtrace loop-signature counters (td/s68, see wtrace_poll)
+         * answer whether the LV reconfigure loop runs unarmed. Also: e24 is now
+         * reported from THREE independent sources (weak e24_arm + weak
+         * e24_lst_hits/subs from crop_rec + local e24_dw_writes) because B757
+         * BBOX showed e24=0 while the user DID arm it =>
+         * [[feedback_module_symbol_collision_gotcha]] suspect on the weak read. */
         {
             static int bbox_div = 0;
             if (++bbox_div >= 10) {
                 bbox_div = 0;
                 int bb_dda = WEAK_READ(dev_dec_arm), bb_ha = WEAK_READ(hivw_arm);
                 int bb_ea = WEAK_READ(e24_arm);
-                if (bb_dda || bb_ha || bb_ea) {
-                    char bb[256];
+                {
+                    char bb[320];
                     int n = snprintf(bb, sizeof(bb),
-                        "id=751 dda=%d hivw=%d e24=%d sel=%d rw=%d | rec=%d g44=%08x rwd=%d/%d | "
-                        "ed18=%d/%d 184=%d/%d | ds=%d\n",
-                        bb_dda, bb_ha, bb_ea,
+                        "id=758 up=%d lv=%d ds=%d | td=%d tdl=%d s68=%d | "
+                        "dda=%d hivw=%d e24=%d/%d/%d/%d sel=%d rw=%d | "
+                        "rec=%d g44=%08x g164=%08x rwd=%d/%d of=%d | "
+                        "ed18=%d/%d 184=%d/%d\n",
+                        (int)(get_ms_clock() / 1000), lv, (int)lv_dispsize,
+                        (int)bb_teardown_ct, (int)(bb_teardown_last / 1000),
+                        (int)bb_6804_ct,
+                        bb_dda, bb_ha,
+                        bb_ea, (int)WEAK_READ(e24_lst_hits),
+                        (int)WEAK_READ(e24_lst_subs), (int)e24_dw_writes,
                         (int)WEAK_READ(sel_arm), (int)WEAK_READ(rw_arm),
                         (int)MEM(0x01E81A80), (unsigned)MEM(0x01E81A80 + 0x44),
-                        (int)rw_dest_applied, (int)rw_dest_restores,
+                        (unsigned)MEM(0x01E81A80 + 0x164),
+                        (int)rw_dest_applied, (int)rw_dest_restores, (int)rw_out_fixes,
                         (int)hivw_ed_seen, (int)hivw_ed_subs,
-                        (int)WEAK_READ(hivw_seen_184), (int)WEAK_READ(hivw_subs_184),
-                        (int)lv_dispsize);
+                        (int)WEAK_READ(hivw_seen_184), (int)WEAK_READ(hivw_subs_184));
                     FILE *bf = FIO_CreateFile("ML/LOGS/BBOX.TXT");
                     if (bf) { FIO_WriteFile(bf, bb, n); FIO_CloseFile(bf); }
                 }
@@ -1696,6 +1755,18 @@ static void wtrace_poll(void)
             wtrace_buf[idx].src = 'S';   /* shadow only   → unexpected         */
 
         wtrace_w++;
+
+        /* B758 — loop-signature counters (see decl at wtrace_buf) */
+        {
+            uint16_t rlo = (uint16_t)(wtrace_regs[i] & 0xFFFF);
+            if (rlo == 0x8184 && hw == 0x02000200u) {
+                bb_teardown_ct++;
+                bb_teardown_last = now - wtrace_t0;
+            } else if (rlo == 0x6804) {
+                bb_6804_ct++;
+            }
+        }
+
         wtrace_hw [i] = hw;
         wtrace_sha[i] = sha;
     }
@@ -2419,7 +2490,12 @@ static void sel_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
      * Setting p2[1]=0 makes FUN_00342df4 take LAB_00342e88 -> memcpy base+0x7c0 (rec4,
      * scaler w1=0) + margin idx 4 + class -> Canon builds the whole scaler topology.
      * EARLY (at setup, pre buffer-alloc) unlike the DEAD late B78 payload flip. */
-    if (WEAK_READ(sel_arm) == 1 && WEAK_READ(crop_preset_index) == 1 && lv_dispsize == 1
+    /* B752 — lv_dispsize gate REMOVED: the X1 develop-setup call arrives with
+     * transitional ds (=10 in the B751 logs) during zoom-bounce, so the ds gate
+     * randomly missed it and Canon fell back to rec1 (rec=1, LIVE164=0x4fa).
+     * The content signature below is the call's real identity (p2[5]=0x10000 =
+     * X1 zoom ratio) and is unique to this call — B105/B78 lesson applied. */
+    if (WEAK_READ(sel_arm) == 1 && WEAK_READ(crop_preset_index) == 1
         && p2[3] == 0 && p2[1] == 1 && p2[5] == 0x10000) {
         sel_last_p1_pre = p2[1];
         p2[1] = 0;                 /* 1x3 develop -> rec4 (scaler) */
@@ -3620,6 +3696,15 @@ static void b4_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
         int rwa = WEAK_READ(rw_arm);
         rw_seen_p0 = p[0];
         if (p[0] == 4) rw_seen_rwin = (p[0x44/4] >> 16) & 0xFFFF;
+        /* B756 — payload ORDERING ring (the B755 mystery: final g_config readwin
+         * ended 0x310=784=X5/rec5 value while window held 1600 => a LATER memcpy
+         * carries the X5 readwin into the X1 state). Record EVERY payload pass:
+         * (p0<<28)|(ds<<24)|(rwin<<12)|window — who delivers what, in what order. */
+        rwring[rwring_n & 7] = ((p[0] & 0xFu) << 28)
+                             | (((uint32_t)lv_dispsize & 0xFu) << 24)
+                             | (((p[0x44/4] >> 16) & 0xFFFu) << 12)
+                             | (shamem_read(0xC0F08184) & 0xFFFu);
+        rwring_n++;
         if (rwa >= 1 && WEAK_READ(crop_preset_index) == 1 && lv_dispsize == 1 && p[0] == 4) {
             uint32_t t = 0;
             if      (rwa == 1) t = 1600;
@@ -3627,7 +3712,10 @@ static void b4_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
             else if (rwa == 3) t = 2100;
             else if (rwa == 4) t = 2339;   /* B751: == darkframe/capture rows (2340 would
                                             * starve the Hiv correction stream by 1 row) */
-            if (t) {
+            /* B755 — INTERLOCK also on the PAYLOAD half (B754 hole: dest was
+             * interlocked but this block fired regardless => readwin 1600 with
+             * window 1317 = the mismatch freeze, bounce could not clear it). */
+            if (t && shamem_read(0xC0F08184) == t) {
                 p[0x44/4] = (p[0x44/4] & 0x0000FFFF) | (t << 16);  /* +0x46 = read-win V */
                 rw_tgt = t;
                 rw_applied++;
@@ -4431,10 +4519,11 @@ static void setedmac_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
             hivw_ed_seen++;
             hivw_ed_nat_yb = MEM(gp + 0x20);
             if (ha >= 2 && WEAK_READ(crop_preset_index) == 1
-                && (ha == 5 || lv_dispsize == 1)) {
+                && (ha >= 5 || lv_dispsize == 1)) {
                 uint32_t t = 0;
                 switch (ha) { case 2: case 5: t = 1600; break;
-                              case 3: t = 2000; break; case 4: t = 2339; break; }
+                              case 3: t = 2000; break;
+                              case 4: case 6: t = 2339; break; }
                 if (t) {
                     if (MEM(gp + 0x20) == 0x525u) { MEM(gp + 0x20) = t; hivw_ed_subs++; }
                     if (MEM(gp + 0x1c) == 0x525u) { MEM(gp + 0x1c) = t; }
@@ -7410,7 +7499,7 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                                        _i, (unsigned)ov_set[_i], (int)ov_seen[_i],
                                        (unsigned)ov_nat[_i], (int)ov_nat_hi[_i], off);
                                 }
-                                WL("V_OV_BUILD: id=751 b4w=%d b4arm=%d cpIdx=%d tgt=%d | C0F11394=%08x | LIVE164=%08x | b7_hits=%d",
+                                WL("V_OV_BUILD: id=758 b4w=%d b4arm=%d cpIdx=%d tgt=%d | C0F11394=%08x | LIVE164=%08x | b7_hits=%d",
                                    (int)b4_writes,
                                    (int)WEAK_READ(b4_arm), (int)WEAK_READ(crop_preset_index), (int)WEAK_READ(b4_target),
                                    (unsigned)MEM(0xC0F11394), (unsigned)MEM(0x01E81BE4),
@@ -8663,6 +8752,14 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                (int)rw_dest_applied, (int)rw_dest_restores,
                (int)rw_seen_p0, (int)rw_seen_rwin, (int)rw_applied, (int)rw_tgt,
                (int)sel_applied);
+            WL("V757_OUT: g164=%08x outfix=%d", MEM(0x01E81A80 + 0x164), (int)rw_out_fixes);
+            /* B756 — payload ordering ring: each = (p0<<28)|(ds<<24)|(rwin<<12)|win.
+             * Read newest-last (index n&7 wraps). Decodes who delivered which readwin
+             * in what order relative to the window commits during a bounce. */
+            WL("V756_RING: n=%d %08x %08x %08x %08x %08x %08x %08x %08x",
+               (int)rwring_n,
+               rwring[0], rwring[1], rwring[2], rwring[3],
+               rwring[4], rwring[5], rwring[6], rwring[7]);
             WL("V744_HIVW: arm=%d lst184=%d/%d lst810=%d/%d eng184=%d/%d ed18=%d/%d natyb=%d | 08184=%08x 26810=%08x 26808=%08x 13068=%08x",
                (int)WEAK_READ(hivw_arm),
                (int)WEAK_READ(hivw_seen_184), (int)WEAK_READ(hivw_subs_184),
