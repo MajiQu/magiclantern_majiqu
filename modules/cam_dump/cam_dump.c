@@ -240,6 +240,10 @@ extern volatile int __attribute__((weak)) ch19_yb_sub;
 /* BUILD 61 — COHERENT develop decimate: C0F13068 (count, engio hook) + CH19 yb (setedmac) together. */
 extern volatile int __attribute__((weak)) dev_dec_arm;
 extern volatile int __attribute__((weak)) dev_dec_sub;
+/* B773 — decoder V-count 1080 substitution arm (own flag, NOT dev_dec_arm=4:
+ * value 4 would trip four legacy >=2/>=3 branches — CH19 2:1 decimation,
+ * B82 output-window half, crop_rec list-path subst). */
+extern volatile int __attribute__((weak)) c13_arm;
 /* BUILD 64 — TIER1 Priority A: develop source-window Y-shift (C0F383D0/D4/DC). win_yoff = rows to shift DOWN. */
 extern volatile int __attribute__((weak)) win_yoff;
 /* vBILAL preview-height recover (C0F08184 + C0F04910) diag. */
@@ -313,6 +317,46 @@ static volatile uint32_t c13068_last   = 0;   /* last incoming val */
 static volatile uint32_t c13068_new    = 0;   /* last patched val */
 static volatile uint32_t c13068_patched= 0;   /* patches applied */
 static volatile uint32_t c13068_maxhi  = 0;   /* max high16 seen (=the count, ~2339) */
+/* === B769 — EngDrvBits/EngDrvOuts PASSIVE forensics hooks ===
+ * B768 WT proof: 13068+26910+26918 shadow-commit as an ATOMIC TRIO at LV-init
+ * (+3771ms) and bounce (+47525ms) via a path that is NEITHER FUN_00290C80
+ * (single, hooked) nor FUN_00290F98 (list, hooked). ROM boundary scan of the
+ * engio module: the only other shadow-maintaining writers are
+ *   EngDrvBits FUN_00290D38 (masked single write, prologue e92d40f8)
+ *   EngDrvOuts FUN_00290DA4 (block write start+data[]+count, prologue e92d47fc)
+ * Hook BOTH log-only (zero writes — B767 Err70 lesson): per-target hit count,
+ * committed value, block start/count, caller LR => next armed dump identifies
+ * the writer + its call site for the atomic fix. Cache sets 0x29/0x2D free
+ * (active: 0x0B/0x39/0x14/0x3D/0x3A/0x00/0x24/0x0F/0x1A). */
+#define ENGB_HOOK_ADDR 0xFF290D38
+#define ENGB_HOOK_ORIG 0xE92D40F8
+#define ENGO_HOOK_ADDR 0xFF290DA4
+#define ENGO_HOOK_ORIG 0xE92D47FC
+static volatile int      engb_install_ret = -1, engo_install_ret = -1;
+static volatile uint32_t engb_total = 0, engo_total_calls = 0;
+static const uint32_t engf_targets[3] = { 0xC0F13068, 0xC0F26910, 0xC0F26918 };
+static volatile uint32_t eb_hits[3] = {0}, eb_mask[3] = {0}, eb_val[3] = {0}, eb_lr[3] = {0};
+static volatile uint32_t eo_hits[3] = {0}, eo_val[3]  = {0}, eo_start[3] = {0},
+                         eo_cnt[3]  = {0}, eo_lr[3]  = {0};
+/* === B771 — THE missing commit chokepoint: FUN_004FA9E8 (Ghidra-verified) ===
+ * Decompile proof: standalone pair-list walker `while(addr!=0xFFFFFFFF){ *addr=val;
+ * *shadow=val; }` reading INLINE pairs from RAM global 0x004FB37C — writes HW+shadow
+ * itself, never passes FUN_00290F98/C80/D38/DA4 => invisible to every prior hook.
+ * This is the CLAUDE.md "commit FUN_004fa9e8" chokepoint. B770 elimination: 13068
+ * goes through NO other engio path (Bits 0/561, Outs 0/20684, single 0/2.1M hist,
+ * F98-walk sees only other values) => it commits HERE. Substitution = synchronous
+ * inline val-match on the RAM list BEFORE the loop runs (Bilal method proper) =>
+ * HW+shadow get the substituted value atomically, no async races (B767 Err70 class
+ * eliminated). Window 184 subst added too — this is the path its native 0x525
+ * recommits used to sneak through (the "loterie"). Cache set 0x0F freed by
+ * NOT installing the LESRSZ hook (movie-LV dead since B67: hits=0). */
+#define ELST_HOOK_ADDR 0xFF4FA9E8
+#define ELST_HOOK_ORIG 0xE92D4010
+#define ELST_LIST_ADDR 0x004FB37C
+static volatile int      elst_install_ret = -1;
+static volatile uint32_t elst_calls = 0, elst_pairs_max = 0;
+static volatile uint32_t elst_seen13 = 0, elst_sub13 = 0;
+static volatile uint32_t elst_seen184 = 0, elst_sub184 = 0;
 /* BUILD 64 — develop source-window Y-shift diagnostics (C0F383D0/D4/DC) */
 static volatile uint32_t win_seen    = 0;
 static volatile uint32_t win_applied = 0;
@@ -540,6 +584,16 @@ static const uint32_t wtrace_regs[] = {
     0xC0F1124C,  /* IPIPE1 input dim   FHD=04ff077f (1279×1919)       */
     0xC0F1151C,  /* RSZ_S1b input dim  FHD=04ff076f, portrait=0922076f */
     0xC0F1155C,  /* RSZ_S2b input dim  FHD=04f9076f, portrait=0922076f */
+    /* B768 — develop-count/CH19 write-path forensics: 13068's X1 value
+     * (0x0923077f) reaches MMIO via a path NEITHER hooked walker sees
+     * (list walk: 12 seen/0 match; single-reg: 0 of 2.1M historically;
+     * after a B767 EngDrvOut rewrite it came BACK 3x from an unknown
+     * writer). WT src classification (E/D/S) + timestamps vs teardown
+     * bursts = writer identity, empirically. All three are commit-once
+     * class => no ring-flood risk (v62 lesson). */
+    0xC0F13068,  /* develop count — alive 0x0437077f vs native 0x0923077f */
+    0xC0F26910,  /* CH19 size — alive 0x04370d20 vs native 0x09230d20    */
+    0xC0F26918,  /* CH19 off1b — alive 0xc78 vs native 0x118             */
 };
 #define WTRACE_NREGS (sizeof(wtrace_regs) / sizeof(wtrace_regs[0]))
 
@@ -857,6 +911,14 @@ extern volatile uint32_t __attribute__((weak)) hivw_c13_seen, hivw_c13_subs, hiv
 extern volatile uint32_t __attribute__((weak)) hivw_c13_last;
 static volatile uint32_t e24_dw_writes  = 0;
 static volatile uint32_t e24_dw_reverts = 0;
+/* B762 — HIV window 5 Hz reassert (see block after BBOX) */
+static volatile uint32_t w184_rewrites  = 0;
+/* B765 — MARV 08578 display-mode substitution (see engio_hook block) */
+static volatile uint32_t m578_seen = 0, m578_subs = 0;
+/* B766 — CH19 consumer-half follow (see setedmac block) */
+static volatile uint32_t c19f_subs = 0;
+/* B767 — 13068 develop-count reassert */
+static volatile uint32_t c13_rewrites = 0;
 static volatile uint32_t e24_dw_last    = 0;
 static volatile uint32_t poke_native   = 0;   /* value at base+off before we poked */
 static volatile uint32_t poke_saved     = 0;  /* 1 = native captured */
@@ -959,14 +1021,27 @@ static void v251_idle_task(void *unused)
                  * the piece that keeps reverting via gate races; readwin > window
                  * = the mismatch class behind the X1 freezes). Pairing enforced in
                  * code, not by menu discipline. */
+                /* B764 — STABILITY GATE: B763 test froze on plain menu->LV return
+                 * with ZERO zoom action: Canon's LV re-init runs multiple passes
+                 * and one of them delivers a rec5/X5-flavored payload while
+                 * lv_dispsize stays 1 the whole time (BBOX ds=1, p0=5, window
+                 * 0x563, HD 1152x768) => the interlock went green on a TRANSIENT
+                 * mid-init pass, raised g44, and the very next pass was rec5 =>
+                 * readwin 1600 > window 1379 = starve. ds is NOT a usable
+                 * discriminator for this hybrid. Fix: the green condition must
+                 * hold for 3 consecutive 5 Hz ticks (~600 ms) before the raise
+                 * is written — mid-init transients never survive that long
+                 * (morning B758 run: stable state held 200+ s). */
+                static int rw_stab = 0;
                 if (rwt && lv && lv_dispsize == 1 && WEAK_READ(sel_arm) == 1
                     && MEM(0x01E81A80) == 4
                     && shamem_read(0xC0F08184) == rwt) {
+                    if (rw_stab < 3) rw_stab++;
                     /* B756: also accept 0x310 (784 = X5/rec5 readwin) — in X1 with the
                      * rec4 record loaded it can only be a STALE leftover of the bounce
                      * memcpy (B755 proof: g_config[0]=4 with +0x44=784 = hybrid); with
                      * the window interlock already satisfied, replacing it is the fix. */
-                    if (g44h == 0x0500u || g44h == 0x0310u) {
+                    if (rw_stab >= 3 && (g44h == 0x0500u || g44h == 0x0310u)) {
                         MEM(0x01E81A80 + 0x44) = (rwt << 16) | (g44v & 0xFFFFu);
                         rw_dest_applied++;
                     }
@@ -977,7 +1052,7 @@ static void v251_idle_task(void *unused)
                      * (1080, dump-proven); 0x300 here is provably stale => replace.
                      * B749 proved a +0x164 dest write HOLDS in X1 (EEKO recompute is
                      * identity at ratio 1/1). Exact val-match both sides. */
-                    {
+                    if (rw_stab >= 3) {
                         uint32_t g164v = MEM(0x01E81A80 + 0x164);
                         if ((g164v & 0xFFFFu) == 0x0300u) {
                             MEM(0x01E81A80 + 0x164) = (g164v & 0xFFFF0000u) | 0x0438u;
@@ -989,8 +1064,33 @@ static void v251_idle_task(void *unused)
                     * => readwin flapped 1600<->1280 at 5 Hz => develop got inconsistent
                     * geometry => the LV-exit freeze. B102 lesson, third offence. */
                     (g44h == 1600u || g44h == 1800u || g44h == 2100u || g44h == 2339u)) {
+                    rw_stab = 0;
                     MEM(0x01E81A80 + 0x44) = (0x0500u << 16) | (g44v & 0xFFFFu);
                     rw_dest_restores++;
+                } else if (rwt && g44h == rwt
+                           && shamem_read(0xC0F08184) != rwt) {
+                    /* B763/B764 — INCOHERENCE restore. Twice-proven freeze shape:
+                     * our raised readwin survives a memcpy that delivers a record
+                     * whose window is NOT our target (B762: rec5 after a real
+                     * bounce; B763: rec5 during a plain menu->LV re-init with
+                     * ds==1 throughout) => readwin(1600) > window(1379) = develop
+                     * starve, zoom dead. ds/lv gates cannot see this hybrid — the
+                     * MISMATCH ITSELF is the only reliable discriminator:
+                     * g44 == our target while the live window register differs =>
+                     * put readwin back to the native of whatever record is loaded
+                     * (rec4=0x0500, rec5/rec6=0x0310, dump-proven). No B752 flap:
+                     * this branch and the apply branch are mutually exclusive on
+                     * the window value, and re-apply needs 3 stable ticks. */
+                    uint32_t rrec = MEM(0x01E81A80);
+                    uint32_t rnat = (rrec == 4) ? 0x0500u
+                                  : (rrec == 5 || rrec == 6) ? 0x0310u : 0;
+                    rw_stab = 0;
+                    if (rnat) {
+                        MEM(0x01E81A80 + 0x44) = (rnat << 16) | (g44v & 0xFFFFu);
+                        rw_dest_restores++;
+                    }
+                } else {
+                    rw_stab = 0;   /* any other non-green state resets stability */
                 }
                 rw_dest_live = MEM(0x01E81A80 + 0x44);
             }
@@ -1018,14 +1118,14 @@ static void v251_idle_task(void *unused)
                 {
                     char bb[320];
                     int n = snprintf(bb, sizeof(bb),
-                        "id=758 up=%d lv=%d ds=%d | td=%d tdl=%d s68=%d | "
-                        "dda=%d hivw=%d e24=%d/%d/%d/%d sel=%d rw=%d | "
+                        "id=773 up=%d lv=%d ds=%d | td=%d tdl=%d s68=%d | "
+                        "dda=%d c13a=%d hivw=%d e24=%d/%d/%d/%d sel=%d rw=%d | "
                         "rec=%d g44=%08x g164=%08x rwd=%d/%d of=%d | "
-                        "ed18=%d/%d 184=%d/%d\n",
+                        "ed18=%d/%d 184=%d/%d re=%d m578=%d/%d c19=%d c13re=%d c13s=%d/%d\n",
                         (int)(get_ms_clock() / 1000), lv, (int)lv_dispsize,
                         (int)bb_teardown_ct, (int)(bb_teardown_last / 1000),
                         (int)bb_6804_ct,
-                        bb_dda, bb_ha,
+                        bb_dda, (int)WEAK_READ(c13_arm), bb_ha,
                         bb_ea, (int)WEAK_READ(e24_lst_hits),
                         (int)WEAK_READ(e24_lst_subs), (int)e24_dw_writes,
                         (int)WEAK_READ(sel_arm), (int)WEAK_READ(rw_arm),
@@ -1033,9 +1133,44 @@ static void v251_idle_task(void *unused)
                         (unsigned)MEM(0x01E81A80 + 0x164),
                         (int)rw_dest_applied, (int)rw_dest_restores, (int)rw_out_fixes,
                         (int)hivw_ed_seen, (int)hivw_ed_subs,
-                        (int)WEAK_READ(hivw_seen_184), (int)WEAK_READ(hivw_subs_184));
+                        (int)WEAK_READ(hivw_seen_184), (int)WEAK_READ(hivw_subs_184),
+                        (int)w184_rewrites, (int)m578_seen, (int)m578_subs, (int)c19f_subs, (int)c13_rewrites,
+                        (int)c13068_seen, (int)c13068_patched);
                     FILE *bf = FIO_CreateFile("ML/LOGS/BBOX.TXT");
                     if (bf) { FIO_WriteFile(bf, bb, n); FIO_CloseFile(bf); }
+                }
+            }
+        }
+        /* === B762 — HIV window deterministic hold (5 Hz corrective reassert) ===
+         * Evening 2026-08-05: the list-path substitution (hivw arm=5) wins or
+         * loses PER BOUNCE — the losing roll leaves native 0x525 in the window
+         * (both R dumps ended 08184=0x525, so the rw interlock never opened),
+         * while the morning run held 0x640 for 200+ s. C0F08184 is commit-once
+         * per reconfigure (NOT the per-frame EEKO recompute dead class -> a slow
+         * corrective rewrite CONVERGES instead of fighting). Same pattern as the
+         * B96 E24 direct write below: EngDrvOut = Canon's own single-reg engio
+         * path (shadow stays coherent), exact val-match 0x525 -> target, rewrite
+         * only when reverted (counter = live revert detector). */
+        {
+            int ha2 = WEAK_READ(hivw_arm);
+            if (ha2 >= 5 && lv && lv_dispsize == 1
+                && WEAK_READ(crop_preset_index) == 1) {
+                uint32_t wtgt = (ha2 == 6) ? 2339 : 1600;
+                if (shamem_read(0xC0F08184) == 0x525u) {
+                    EngDrvOut(0xC0F08184, wtgt);
+                    w184_rewrites++;
+                }
+                /* B768 — B767's 13068 EngDrvOut reassert REMOVED (write disabled).
+                 * It fired 3x and got over-written back 3x by an UNKNOWN writer
+                 * (neither hooked list walker nor the single-reg path carries the
+                 * 0x0923077f commit) and the session ended in Err70 — an async
+                 * count rewrite mid-stream races a writer we have not identified.
+                 * 13068/26910/26918 are now in wtrace_regs => next armed session
+                 * classifies the writer (src E/D/S + timing) BEFORE any new lever.
+                 * Counter kept: counts ticks where the native form is present. */
+                if (WEAK_READ(sel_arm) == 1 && WEAK_READ(rw_arm) >= 1
+                    && shamem_read(0xC0F13068) == 0x0923077fu) {
+                    c13_rewrites++;   /* would-fire counter only, no write */
                 }
             }
         }
@@ -2921,6 +3056,23 @@ static void FAST vrz_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
     vrz_hits++;
     uint32_t base = regs[0];
+    /* B770 — 13068/26910/26918 trio forensics ON THE EXISTING EngDrvOuts hook
+     * (B769's new hook failed E_PATCH_ALREADY_PATCHED: this vrz hook has owned
+     * 0xFF290DA4 since B100). Range-check BEFORE the base early-out; log-only
+     * (value/block/caller-LR of the writer call site). */
+    {
+        uint32_t cnt = regs[2];
+        uint32_t* d  = (uint32_t*)regs[1];
+        if (cnt <= 0x400 && d && !((uint32_t)d & 3)) {
+            for (int i = 0; i < 3; i++) {
+                uint32_t t = engf_targets[i];
+                if (t >= base && t < base + cnt * 4) {
+                    eo_hits[i]++; eo_val[i] = d[(t - base) / 4];
+                    eo_start[i] = base; eo_cnt[i] = cnt; eo_lr[i] = regs[13];
+                }
+            }
+        }
+    }
     if (base != VRZ_BASE_V && base != VRZ_BASE_H) return;   /* cheap early-out */
     uint32_t* buf = (uint32_t*)regs[1];
     if (!buf || ((uint32_t)buf & 3)) return;
@@ -2984,6 +3136,41 @@ static volatile uint32_t sq_acc_live = 0, sq_ac8_live = 0;               /* C0F1
 static volatile uint32_t sq_paddr   = 0;   /* addr we actually patched (restore target, not live sb) */
 static volatile int      sq_patched = 0;                                  /* 1 if tbl currently patched */
 
+/* B771 — synchronous inline substitution at the 4FA9E8 commit chokepoint.
+ * Fires at function ENTRY: patch the RAM pair-list, then the displaced original
+ * loop commits the substituted values to HW+shadow atomically. Val-match exact,
+ * full-armed-set gate; hybrids (X5 values) never match => native = safe. */
+/* B772 — SUBSTITUTION DISABLED pending list-format verification: the Err70
+ * right after arming+LV-return had elst as the ONLY new active code, and the
+ * 0x004FB37C interpretation (runtime RAM literal vs Ghidra base-0 artifact)
+ * is UNVERIFIED (ROM offset 0x4fb37c holds no pair list). This build only
+ * CAPTURES: first 8 (addr,val) pairs + counters, read-only, walk bounded. */
+static volatile uint32_t elst_cap[16] = {0};
+static void FAST elst_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
+{
+    elst_calls++;
+    volatile uint32_t * pl = (volatile uint32_t *) ELST_LIST_ADDR;
+    uint32_t n = 0;
+    for (; pl[0] != 0xFFFFFFFFu && n < 512; pl += 2, n++) {
+        if (n < 8) { elst_cap[n*2] = pl[0]; elst_cap[n*2+1] = pl[1]; }
+        if (pl[0] == 0xC0F13068u)      elst_seen13++;
+        else if (pl[0] == 0xC0F08184u) elst_seen184++;
+    }
+    if (n > elst_pairs_max) elst_pairs_max = n;
+}
+
+/* B769 — passive forensics handlers (decl block at ENGB/ENGO_HOOK_ADDR).
+ * regs = &saved r0..r12,lr (trampoline) => regs[13] = caller LR. NO writes. */
+static void engb_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
+{
+    engb_total++;
+    uint32_t r = regs[0];
+    for (int i = 0; i < 3; i++)
+        if (r == engf_targets[i]) {
+            eb_hits[i]++; eb_mask[i] = regs[1]; eb_val[i] = regs[2];
+            eb_lr[i] = regs[13];
+        }
+}
 static void engio_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
     engio_total++;
@@ -3036,6 +3223,30 @@ static void engio_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
                     hivw_e_subs810++;
                 }
             }
+        }
+    }
+    /* === B765 — MARV display-mode flag substitution (the alive/frozen single delta) ===
+     * V173 diff morning-ALIVE vs now-FROZEN full-set X1 states = exactly ONE reg:
+     * C0F08578 = 0 (alive; X5/X10 MARV mode) vs 0x100 (frozen; true-X1 mode).
+     * v250 3-way table: 08578 X1=0x100, X5=0, X10=0. => the WORKING preview is
+     * "raised X1 develop + X5-style display downstream" (held 200+ s in the morning
+     * run); true-X1 downstream cannot display the raised set (develop keeps running,
+     * only display stalls). Writer = per-frame MARV writer FUN_00345808 via this
+     * very chokepoint (ca=ff345968) => inline val-match substitution 0x100 -> 0,
+     * gated on the FULL armed set (hivw>=5 && sel && rw && 1x3 && X1). v190
+     * precedent: writing 08578=0 did not freeze. Counter = live rate diagnostic. */
+    /* B768 — SUBSTITUTION DISABLED, log-only. The B767 Err70 crash stack
+     * (ASSERT fInitialize==TRUE, PostPostman.c:243; frames ff344968/ff3449f0)
+     * runs through the very MARV/PostPostman writer this was clobbering —
+     * zeroing its X1 mode flag mid-transition breaks its init contract.
+     * 08578 was a SYMPTOM of the alive hybrid, not a lever (B765: value held
+     * 0 via 401 subs, display stayed frozen). Counters kept for context. */
+    if (r == 0xC0F08578) {
+        m578_seen++;
+        if (regs[1] == 0x100u && lv_dispsize == 1
+            && WEAK_READ(hivw_arm) >= 5 && WEAK_READ(sel_arm) == 1
+            && WEAK_READ(rw_arm) >= 1 && WEAK_READ(crop_preset_index) == 1) {
+            m578_subs++;   /* would-fire counter only, no write */
         }
     }
     /* BUILD 67 — does ICU single-write path ever touch resize dir/ratio (AC8/ACC/BC8/BCC)?
@@ -3125,15 +3336,39 @@ static void engio_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
         }
     }
     if (r != 0xC0F13068) return;                /* tight early-return = minimal hot-path cost */
-    int arm = WEAK_READ(dev_dec_arm);
-    if (arm < 1) return;
-    if (lv_dispsize != 1 || WEAK_READ(crop_preset_index) != 1) return;
+    /* B773 — counters UNGATED (the B766-770 "13068 has no hooked path" verdict was
+     * the arm-gating illusion again: seen++ sat behind dev_dec_arm>=1, dumps ran
+     * with dda=0). ROM proof 2026-08-06: the committer is the DecodeLosslessRawPath
+     * geometry builder FUN_00420454 (chain FUN_003d3f04 "./DevelopPath/
+     * DecodeLosslessRawPath.c" -> FUN_003d4248(geom) -> EngDrvOut(0xC0F13068,
+     * (W-1)|(V-1)<<16)) = THIS hooked chokepoint. Frozen 0x0923077f = (1920,2340),
+     * morning-alive 0x0437077f = (1920,1080). C0F13xxx = lossless-raw DECODER =>
+     * the CRASH72-74 EekoSsrawToYuvLvPath semaphore timeouts were the decoder
+     * waiting for 2340 rows while develop delivered 1080. */
     uint32_t val = regs[1];
     uint32_t hi  = (val >> 16) & 0xFFFF;
     uint32_t lo  = val & 0xFFFF;
     c13068_seen++;
     c13068_last = val;
     if (hi > c13068_maxhi) c13068_maxhi = hi;
+    /* B773 — synchronous inline substitution at the commit chokepoint (Bilal method):
+     * decoder V-count -> 1080 to match the V2 set develop out (g164=0x438). Exact
+     * val-match IS the identity (B747 lesson) => deliberately NO lv_dispsize gate:
+     * the commit lands mid-bounce while dispsize may still read 5 (B766 "commit
+     * comes before arming" was really "comes outside the ds==1 window"). Gated on
+     * the FULL V2 set armed — decoder@1080 without the set starves the other way. */
+    if (WEAK_READ(c13_arm) >= 1 && val == 0x0923077fu
+        && WEAK_READ(crop_preset_index) == 1
+        && WEAK_READ(rw_arm) >= 1 && WEAK_READ(sel_arm) >= 1
+        && WEAK_READ(hivw_arm) >= 2 && WEAK_READ(e24_arm) >= 1) {
+        regs[1] = 0x0437077fu;
+        c13068_new = 0x0437077fu;
+        c13068_patched++;
+        return;
+    }
+    int arm = WEAK_READ(dev_dec_arm);
+    if (arm < 1) return;
+    if (lv_dispsize != 1 || WEAK_READ(crop_preset_index) != 1) return;
     /* only the count write (high16 ~2339) — leave other C0F13068 writes untouched */
     if (hi >= 0x900 && hi <= 0x960) {
         if (arm >= 2) {
@@ -4529,6 +4764,33 @@ static void setedmac_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
                     if (MEM(gp + 0x1c) == 0x525u) { MEM(gp + 0x1c) = t; }
                 }
             }
+        }
+        /* === B766 — CH19 consumer-half follow (the REAL alive/frozen delta) ===
+         * Full-set X1 alive(morning 011) vs frozen(005) diff beyond V173:
+         *   C0F26910 (CH19 size): alive 0x0437.. (1079) vs frozen 0x0923.. (2339)
+         *   C0F26918 (CH19 off1b): alive 0xc78 vs frozen 0x118
+         *   C0F13068 (develop count): alive 0x0437077f vs frozen 0x0923077f
+         * => in the lucky alive path Canon re-derived the develop->preview CONSUMER
+         * chain for the 1080-high rec4 out; in the true-X1 path the consumer still
+         * waits for 2339 rows that never arrive = display stall (develop itself
+         * keeps running: ed18/CH0b grow). Substitute the dump-proven alive values,
+         * val-matched on the frozen forms, gated on the FULL armed set. Record-safe:
+         * CH19-local fields only (B58/59 proven scope; raw record reads 0d3
+         * independently via CH04 slurp). 13068 partner lives in crop_rec c13 walk. */
+        if ((int)chan == 0x19
+            && WEAK_READ(hivw_arm) >= 5 && WEAK_READ(sel_arm) == 1
+            && WEAK_READ(rw_arm) >= 1 && WEAK_READ(crop_preset_index) == 1
+            && lv_dispsize == 1) {
+            /* B771 — writes RE-ENABLED: writer verified (EngDrvOuts block
+             * 0xC0F2690C cnt=8, caller lr=0x12588 = Canon SetEDmac RAM routine);
+             * this gp-struct edit happens BEFORE that block write = the atomic
+             * point for the CH19 pair. 13068 partner = elst_hook (4FA9E8), same
+             * reconfigure instant => the trio lands coherently. */
+            int hit = 0;
+            if (MEM(gp + 0x20) == 0x923u) { MEM(gp + 0x20) = 0x437u; hit = 1; }
+            if (MEM(gp + 0x1c) == 0x923u) { MEM(gp + 0x1c) = 0x437u; hit = 1; }
+            if (MEM(gp + 0x04) == 0x118u) { MEM(gp + 0x04) = 0xc78u; hit = 1; }
+            if (hit) c19f_subs++;
         }
         /* === BUILD 55 — CH19 (0x19) off1b 2:1 ROW-SKIP experiment (DECISIVE: does CH19 feed preview?) ===
          * CH19 reads the full-FOV ~2339 capture (0d3). Read every OTHER row: off1b += one source
@@ -7457,6 +7719,26 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                                    (int)engio_install_ret, (int)engio_total,
                                    (int)c13068_seen, (int)c13068_maxhi, (int)c13068_patched,
                                    (unsigned)c13068_last, (unsigned)c13068_new);
+                                /* B769 — EngDrvBits/Outs forensics: per target 13068/26910/26918 */
+                                WL("V769_HDR: irB=%d irVRZ=%d totB=%d totVRZ=%d",
+                                   (int)engb_install_ret, (int)vrz_install_ret,
+                                   (int)engb_total, (int)vrz_hits);
+                                WL("V771_ELST: ir=%d calls=%d pmax=%d | 13068 seen=%d sub=%d | 184 seen=%d sub=%d",
+                                   (int)elst_install_ret, (int)elst_calls, (int)elst_pairs_max,
+                                   (int)elst_seen13, (int)elst_sub13,
+                                   (int)elst_seen184, (int)elst_sub184);
+                                WL("V772_CAP: %08x=%08x %08x=%08x %08x=%08x %08x=%08x | %08x=%08x %08x=%08x %08x=%08x %08x=%08x",
+                                   elst_cap[0],elst_cap[1],elst_cap[2],elst_cap[3],
+                                   elst_cap[4],elst_cap[5],elst_cap[6],elst_cap[7],
+                                   elst_cap[8],elst_cap[9],elst_cap[10],elst_cap[11],
+                                   elst_cap[12],elst_cap[13],elst_cap[14],elst_cap[15]);
+                                for (int _t = 0; _t < 3; _t++) {
+                                    WL("V769_T%d: reg=%08x | Bits n=%d mask=%08x val=%08x lr=%08x | Outs n=%d val=%08x start=%08x cnt=%d lr=%08x",
+                                       _t, engf_targets[_t],
+                                       (int)eb_hits[_t], eb_mask[_t], eb_val[_t], eb_lr[_t],
+                                       (int)eo_hits[_t], eo_val[_t], eo_start[_t],
+                                       (int)eo_cnt[_t], eo_lr[_t]);
+                                }
                                 /* BUILD 64 — develop source-window Y-shift: native Y-start(D0/D4)/Y-end(DC) + shift state */
                                 WL("V_OV_WIN: yoff=%d seen=%d applied=%d | D0n=%d D4n=%d DCn=%d (native hi16: Y-start/start/Y-end)",
                                    (int)WEAK_READ(win_yoff), (int)win_seen, (int)win_applied,
@@ -7499,7 +7781,7 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                                        _i, (unsigned)ov_set[_i], (int)ov_seen[_i],
                                        (unsigned)ov_nat[_i], (int)ov_nat_hi[_i], off);
                                 }
-                                WL("V_OV_BUILD: id=758 b4w=%d b4arm=%d cpIdx=%d tgt=%d | C0F11394=%08x | LIVE164=%08x | b7_hits=%d",
+                                WL("V_OV_BUILD: id=773 b4w=%d b4arm=%d cpIdx=%d tgt=%d | C0F11394=%08x | LIVE164=%08x | b7_hits=%d",
                                    (int)b4_writes,
                                    (int)WEAK_READ(b4_arm), (int)WEAK_READ(crop_preset_index), (int)WEAK_READ(b4_target),
                                    (unsigned)MEM(0xC0F11394), (unsigned)MEM(0x01E81BE4),
@@ -8760,12 +9042,13 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                (int)rwring_n,
                rwring[0], rwring[1], rwring[2], rwring[3],
                rwring[4], rwring[5], rwring[6], rwring[7]);
-            WL("V744_HIVW: arm=%d lst184=%d/%d lst810=%d/%d eng184=%d/%d ed18=%d/%d natyb=%d | 08184=%08x 26810=%08x 26808=%08x 13068=%08x",
+            WL("V744_HIVW: arm=%d lst184=%d/%d lst810=%d/%d eng184=%d/%d ed18=%d/%d natyb=%d re184=%d | 08184=%08x 26810=%08x 26808=%08x 13068=%08x",
                (int)WEAK_READ(hivw_arm),
                (int)WEAK_READ(hivw_seen_184), (int)WEAK_READ(hivw_subs_184),
                (int)WEAK_READ(hivw_seen_810), (int)WEAK_READ(hivw_subs_810),
                (int)hivw_e_seen184, (int)hivw_e_subs184,
                (int)hivw_ed_seen, (int)hivw_ed_subs, (int)hivw_ed_nat_yb,
+               (int)w184_rewrites,
                shamem_read(0xC0F08184), shamem_read(0xC0F26810),
                shamem_read(0xC0F26808), shamem_read(0xC0F13068));
             /* sighting ring: each = (ds<<28)|(preset<<24)|(committed val) — shows the
@@ -9331,9 +9614,16 @@ static unsigned int cam_dump_init(void)
      * Set 0x24 (no collision). Tight early-return gate (reg!=0xC0F13068). dev_dec_arm default=1 log-only. */
     engio_install_ret  = patch_hook_function(ENGIO_HOOK_ADDR, ENGIO_HOOK_ORIG, &engio_hook,
                                              "cam_dump B61: engio C0F13068 develop-count coherent patch");
-    /* BUILD 66 — LESRSZ V-ratio builder hook (the downscaler lever). Cache set 0x0F = free. */
-    lesrsz_install_ret = patch_hook_function(LESRSZ_HOOK_ADDR, LESRSZ_HOOK_ORIG, &lesrsz_hook,
-                                             "cam_dump B66: LESRSZ V-ratio num/denom substitute");
+    /* B769 — EngDrvBits/EngDrvOuts passive forensics (sets 0x29/0x2D free). */
+    engb_install_ret   = patch_hook_function(ENGB_HOOK_ADDR, ENGB_HOOK_ORIG, &engb_hook,
+                                             "cam_dump B769: EngDrvBits passive forensics");
+    /* B770: EngDrvOuts NOT re-hooked (E_PATCH_ALREADY_PATCHED — vrz_hook owns
+     * 0xFF290DA4 since B100); trio capture lives inside vrz_hook instead. */
+    /* BUILD 66 LESRSZ hook NOT installed since B771 — movie-LV dead (B67: hits=0)
+     * and its cache set 0x0F is needed for the 4FA9E8 commit chokepoint below. */
+    /* B771 — the verified missing commit path (see ELST decl block). */
+    elst_install_ret   = patch_hook_function(ELST_HOOK_ADDR, ELST_HOOK_ORIG, &elst_hook,
+                                             "cam_dump B771: 4FA9E8 pair-list inline substitution");
     /* v248 (2026-05-17 PM8b): YUV LV scaler arg tracer. PASSIVE entry hook
      * on FUN_0068B8A0 to capture native p5/p6 ratio per mode + verify fn
      * fires on zoom transitions. Per [[project-yuv-lv-scaler-reversed-2026-05-17]].

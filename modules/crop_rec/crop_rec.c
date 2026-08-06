@@ -1318,6 +1318,14 @@ volatile int ch19_yb_sub = 64;     /* rows subtracted from CH19 yb in ch19_arm=2
  * Gated 1x3 X1. TEST LOSSLESS. Reversible (volatile, power-cycle). */
 volatile int dev_dec_arm = 0;      /* BUILD 63 — OFF for clean native OUTPUT-window scan (no decimation interference) */
 volatile int dev_dec_sub = 256;    /* rows subtracted in arm=2 (mild coherent probe) */
+/* B773 — lossless-raw DECODER V-count -> 1080 (the missing alive/frozen trio member).
+ * Own flag on purpose (dev_dec_arm=4 would trip legacy >=2/>=3 branches: CH19 2:1
+ * decimation, B82 output-window half, list-path subst). Consumed by cam_dump
+ * engio_hook: exact val-match 0x0923077f -> 0x0437077f, additionally gated on the
+ * full V2 set armed (rw+sel+hivw+e24). ROM-derived writer chain (2026-08-06):
+ * DecodeLosslessRawPath FUN_003d3f04 -> FUN_003d4248(geom) -> FUN_00420454 ->
+ * EngDrvOut(0xC0F13068,(W-1)|(V-1)<<16) = the already-hooked engio chokepoint. */
+volatile int c13_arm = 0;
 /* BUILD 66 — LESRSZ V-ratio shrink (EEKO YUV resize = THE settable downscaler,
  * [[project_downscaler_FOUND_lesrsz_2026_06_09]]). Hook = builder FUN_0068b1f8 num/denom
  * substitute (cam_dump) -> 8-reg cluster + out-dims derived coherently. 0=off, 1=log-only
@@ -3887,6 +3895,20 @@ static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
                     hivw_c13_new = b[1];
                     hivw_c13_subs++;
                 }
+                /* B766 — develop-count follow for the FULL armed set (consumer
+                 * half of the alive/frozen delta; partner = cam_dump CH19 block).
+                 * Alive morning state = 0x0437077f (1079 = rec4 out 1080-1),
+                 * frozen = native 0x0923077f. Val-match IS the identity (X5 form
+                 * is 0x0527077f => no ds/lv gate needed, B754 lesson: the native
+                 * re-commits arrive during re-init while lv/ds race). */
+                else if (hivw_arm >= 5 && sel_arm == 1 && rw_arm >= 1
+                         && crop_preset == CROP_PRESET_1x3
+                         && b[1] == 0x0923077fu) {
+                    /* B768 — write DISABLED (would-fire count only): a lone count
+                     * subst without the CH19 partner = producer/consumer mismatch
+                     * (Err70 class). Re-enable with the verified atomic set. */
+                    hivw_c13_subs++;
+                }
             }
         }
     }
@@ -4355,6 +4377,17 @@ static struct menu_entry crop_rec_menu[] =
                           "mismatch killed the develop queue (~7 jobs) => frozen preview + zoom assert.\n"
                           "Now the CH19 pass also fixes g_config+0x44 hi16 live. ARM IN X5 -> go X1.\n"
                           "NEVER zoom while armed: OFF first, wait 1 s, then zoom. RECOVER=power-cycle.\n",
+            },
+            {
+                .name   = "B773 c13 decoder 1080",
+                .priv   = (int*)&c13_arm,
+                .max    = 1,
+                .choices = CHOICES("OFF", "1 subst 1080"),
+                .help   = "V2 set 4/4: lossless-raw DECODER V-count 2340->1080 (the frozen trio member).",
+                .help2  = "Inline subst at engio chokepoint (exact 0x0923077f->0x0437077f).\n"
+                          "Fires ONLY with full set armed (sel+rw+hivw>=2+e24) — safe to pre-arm.\n"
+                          "Writer = DecodeLosslessRawPath builder, recommits every LV-init/bounce.\n"
+                          "Morning-alive 2026-08-05 state = this value + set => expect LIVE image.\n",
             },
             {
                 .name   = "B752 rec4 switch",
