@@ -921,7 +921,34 @@ static volatile uint32_t m578_writes = 0;
 static volatile uint32_t req_writes = 0, req_last = 0, app_last = 0;
 /* B777 — te2 mode-index direct force (master level 4 fallback) */
 static volatile uint32_t mi_writes = 0;
+/* B777b — did our (4,0) write actually STICK? If EEKO re-derives the mode index
+ * every frame this reverts and the whole mi lever is the wrong axis; if it holds
+ * and the display still stalls, the te2 entry itself is the next question. That
+ * distinction is the entire point of the level-4 test, so count it explicitly. */
+static volatile uint32_t mi_reverts = 0;
+/* B777d — mi1 drift forensics: nibble ring of the values we found it at, plus any
+ * value outside the known {1,4,5,6} enumeration. */
+static volatile uint32_t mi_hist = 0, mi_hist_last = 0xFFFFFFFF, mi_unknown = 0;
+/* B778 — X5 display geometry writes into g_config (master level 5) */
+/* B779 — how often mi1 was found back at the X1 value 1 (the harmful one), and how
+ * many holds the high-rate setedmac path had to do vs the 5 Hz tick. */
+static volatile uint32_t mi_saw1 = 0, mi_hook_writes = 0;
+/* B784 — defined further down (dump trigger queue); used by the applied-state
+ * auto-dump in the 5 Hz block above it. */
+static inline void pt_tq_push(char reason, uint32_t sweep_val);
+
+/* Active te2 entry, derived exactly like EEKO does (dump-verified 2026-08-07:
+ * mi(1,4) -> 0x01E4CD54 v=0x4fa=1274 frozen, mi(4,0) -> 0x01E4D74C v=0x438=1080
+ * alive). Entry +0x08 = V. Reported so we can see whether flipping the index
+ * really moved the geometry the display stage reads. */
+#define V777_TE2_TBL  0x01E4C52Cu
+static inline uint32_t v777_te2_entry(void)
+{
+    return V777_TE2_TBL + MEM(0x01E8053C + 0x10) * 0x488u
+                        + MEM(0x01E8053C + 0x14) * 0xE8u;
+}
 extern volatile int __attribute__((weak)) fullset_arm;
+extern volatile int __attribute__((weak)) fullset_retries;   /* B782 convergence re-bounces */
 /* B766 — CH19 consumer-half follow (see setedmac block) */
 static volatile uint32_t c19f_subs = 0;
 /* B767 — 13068 develop-count reassert */
@@ -978,9 +1005,96 @@ static inline int v777_rec4_live(void)
 {
     return MEM(V777_GCFG) == 4;
 }
+/* Live zoom, straight out of PathDriveMode. This is the one Bilal reads instead of
+ * PROP_LV_DISPSIZE ("properties are fired AFTER the new video mode is fully up and
+ * running"), so it is already 5 while the property still says 1 — exactly what a
+ * transition-time gate needs. */
+static inline int v777_pdm_zoom(void)
+{
+    return (int)((MEM(V777_PDM_ZOOM) >> 16) & 0xFFFF);
+}
 static inline int v777_pdm_x1(void)
 {
-    return lv_dispsize == 1 && (((MEM(V777_PDM_ZOOM) >> 16) & 0xFFFF) == 1);
+    return lv_dispsize == 1 && v777_pdm_zoom() == 1;
+}
+/* B777e — TIER A, corrected. rec4-live alone leaked during the X1->X5 switch: the
+ * record index still read 4 for part of that reconfigure, so the decoder count got
+ * substituted to the 1080 form while the pipeline was already heading into X5/rec5
+ * (crash 2026-08-07: c13s=30/23 with blk13=0, shamem 13068 = 0437077f in ds=5,
+ * rec=5, g164=0x300 -> ASSERT fInitialize==TRUE, PostPostman.c:243 = the Err70).
+ * Adding the live zoom closes it without re-introducing the lv_dispsize lag that
+ * made the B766 "commit comes before arming" illusion. */
+static inline int v777_tier_a(void)
+{
+    return MEM(V777_GCFG) == 4 && v777_pdm_zoom() == 1;
+}
+/* === B780 — X5 display geometry as an ASSERTED TARGET, not a val-match ========
+ * B779's dump got closer than anything before: the LESRSZ/VRAM path finally sits
+ * on the alive entry (V739_SQF base=01e4dbd4, V739_ENT in=1152/768 out=1152/768
+ * taps=5,8,5,8 den/num=45/32,45/32 — identical to the 08-05 alive dump), te2 is
+ * mi(4,0)/v=1080, and the whole producer half matches. Two fields still differ:
+ *      +0x144   ours 0x0438 (1080)   alive 0x0300 (768)
+ *      +0x188   ours 0x04fa (1274)   alive 0x047a (1146)
+ * +0x188 is the compositor output window, still carrying the X1 native 1274 while
+ * every other stage is in X5 form — the exact flow-law shape that stalls the
+ * develop->YUV stage. (Its semantics were flagged as "derive first, do not guess"
+ * back in B103 precisely because 0x47a != out_V 768; we are not guessing now, we
+ * have the measured alive value and the matching +0x184=0x01b0 partner.)
+ *
+ * Method change: B778 val-matched each field on the ONE source form we had seen
+ * (0x04fa -> 0x300). g144 has since shown up as 0x0438 too, so the val-match
+ * silently stopped firing — the third new form in three runs. These are geometry
+ * words with a single correct value while the set is applied and no unknown
+ * payload to preserve, so we assert the target whenever it differs (same argument
+ * that made the mi1 hold correct). Val-match stays the rule for fields where an
+ * unseen form could carry meaning; it is the wrong tool for a fixed target. */
+static const struct { uint16_t off; uint32_t val; uint8_t hi16; } v780_gset[] = {
+    { 0x40,  0x0480, 1 },   /* H 1152 */
+    { 0x114, 0x0031, 1 },
+    { 0x144, 0x0300, 0 },   /* V 768 */
+    { 0x15c, 0x0480, 0 },   /* H 1152 */
+    { 0x184, 0x01b0, 0 },   /* compositor window, alive pair with +0x188 */
+    { 0x188, 0x047a, 0 },   /* 1146 — was still X1 native 1274 = the last stall */
+    /* B785 — EEKO preview SIZE V. Found by the first diff ever taken against a
+     * genuinely APPLIED frozen state (B784 auto-dump): two independent probes,
+     * V_OV_VFB `size` and V_OV_230_A `v_last`, both read 0x01E81C94 and both show
+     * alive 0x0300 (768) vs frozen 0x04fa (1274) — the same X5-vs-X1 V split we
+     * have been closing everywhere else, in a field we had never written.
+     * 0x01E81C94 - 0x01E81A80 = 0x214, so it is simply one more g_config display
+     * field of exactly this family and belongs in this table rather than in its own
+     * lever. It is the SOURCE dword (fn_05894 recomputes C0F11394 from it), not the
+     * MMIO output — the writable B101 class, not the dead output-forcing class.
+     * NOTE: the existing vfb_mode>=2 machinery also writes this address, but as part
+     * of a bundle aimed at raising V_in to 1600 (te2 +0x08/+0x50/+0x54 + Mem1 EDMAC);
+     * we want the opposite value and none of the bundle, so it stays at vfb_mode=1. */
+    { 0x214, 0x0300, 0 },   /* EEKO preview SIZE V = 768 */
+    /* B787 — VRAM-path context width. The B786 run closed the LESRSZ half: with the
+     * mi hold on the engio path, V739_SQF finally sits on 01e4dbd4 and V739_ENT reads
+     * in=1152/768 taps=5,8,5,8 den/num=45/32,45/32 — identical to alive. What stayed
+     * behind is V739_VP00[1]: 0x780 (1920) where alive has 0x654 (1620), i.e. the
+     * VRAM-path context is still describing an X1-wide canvas while every stage
+     * feeding it is now 1152 wide. The struct lives at 0x01E81FA4 (= _DAT_01e17960,
+     * the global the EEKO master dereferences), and 0x01E81FA4 + 4 - 0x01E81A80 =
+     * 0x528, so once again it is the same g_config display family, not a new lever. */
+    { 0x528, 0x0654, 0 },   /* VRAM-path context width 1620 */
+};
+static volatile uint32_t gx5_writes = 0;
+static inline void v780_assert_disp_geom(void)
+{
+    for (unsigned i = 0; i < sizeof(v780_gset)/sizeof(v780_gset[0]); i++) {
+        uint32_t cur = MEM(V777_GCFG + v780_gset[i].off);
+        if (v780_gset[i].hi16) {
+            if ((cur >> 16) != v780_gset[i].val) {
+                MEM(V777_GCFG + v780_gset[i].off) =
+                    (v780_gset[i].val << 16) | (cur & 0xFFFFu);
+                gx5_writes++;
+            }
+        } else if ((cur & 0xFFFFu) != v780_gset[i].val) {
+            MEM(V777_GCFG + v780_gset[i].off) =
+                (cur & 0xFFFF0000u) | v780_gset[i].val;
+            gx5_writes++;
+        }
+    }
 }
 static inline int v777_set_applied(void)
 {
@@ -999,6 +1113,7 @@ static volatile uint32_t v777_blk_c13 = 0;
 static volatile uint32_t v777_c13_fix = 0;   /* bounded post-applied corrective */
 /* B777 — in-camera ALIVE-REF diff + freeze detector (user request). */
 static volatile uint32_t v777_frz = 0;       /* display-stall detections */
+static volatile uint32_t v777_disp_pulse = 0;/* C0F3B014 writes = frames reaching the LCD */
 static volatile uint32_t v777_delta_at_frz = 0;
 static volatile uint32_t e24_dw_last    = 0;
 static volatile uint32_t poke_native   = 0;   /* value at base+off before we poked */
@@ -1133,9 +1248,26 @@ static void v251_idle_task(void *unused)
                      * (1080, dump-proven); 0x300 here is provably stale => replace.
                      * B749 proved a +0x164 dest write HOLDS in X1 (EEKO recompute is
                      * identity at ratio 1/1). Exact val-match both sides. */
+                    /* B783 — ASSERT the target instead of val-matching 0x0300. The
+                     * B782 run finally landed the record (rec=4, rtry=0, readwin 1600,
+                     * mi held at (4,0), te2=d74c/0438) and then died on THIS line:
+                     * g164 came up as 0x04fa (1274 = the X1 native out), not the 0x0300
+                     * X5-stale form this val-match was written for, so the fix never
+                     * fired (BBOX of=0). And because v777_set_applied() requires
+                     * g164==0x438, the whole applied gate stayed shut behind it —
+                     * gx5=0, m578 writes=0, the display geometry never got asserted.
+                     * One unmatched source form cascaded into the entire set not
+                     * applying. Exactly the failure mode B780 fixed for the display
+                     * fields; this one was left behind on the old val-match.
+                     * Same reasoning as there: while rec4 is live, 0x438 is the only
+                     * correct out-V and the low16 carries no other payload, so assert
+                     * it. (The gate above is already TIER-A-equivalent: rec4 live +
+                     * window applied + 3 stable ticks, so this cannot fire on a
+                     * foreign pipeline — and it must NOT be gated on set_applied,
+                     * which is precisely the flag it unblocks.) */
                     if (rw_stab >= 3) {
                         uint32_t g164v = MEM(0x01E81A80 + 0x164);
-                        if ((g164v & 0xFFFFu) == 0x0300u) {
+                        if ((g164v & 0xFFFFu) != 0x0438u) {
                             MEM(0x01E81A80 + 0x164) = (g164v & 0xFFFF0000u) | 0x0438u;
                             rw_out_fixes++;
                         }
@@ -1197,13 +1329,18 @@ static void v251_idle_task(void *unused)
                 int bb_dda = WEAK_READ(dev_dec_arm), bb_ha = WEAK_READ(hivw_arm);
                 int bb_ea = WEAK_READ(e24_arm);
                 {
-                    char bb[512];   /* B777: + DELTA line */
+                    /* B777e — STATIC, not on the stack. Growing this from 320 to
+                     * 512 for the DELTA line (plus dl[24]) pushed this task to
+                     * "stack warning: free 248 used 1800" on the camera. Only the
+                     * v251 idle task ever runs this block, so file scope is safe
+                     * and costs the stack nothing. */
+                    static char bb[512];   /* B777: + DELTA line */
                     int n = snprintf(bb, sizeof(bb),
                         "id=777 up=%d lv=%d ds=%d | td=%d tdl=%d s68=%d | "
                         "fs=%d dda=%d c13a=%d hivw=%d e24=%d/%d/%d/%d sel=%d rw=%d | "
                         "rec=%d g44=%08x g164=%08x rwd=%d/%d of=%d | "
                         "ed18=%d/%d 184=%d/%d re=%d m578=%d/%d/%d c19=%d c13re=%d c13s=%d/%d "
-                        "req=%02x/%02x/%d mi=%d/%d/%d\n",
+                        "req=%02x/%02x/%d mi=%d/%d/%d/%d te2=%04x/%04x h=%08x u=%d c13l=%08x\n",
                         (int)(get_ms_clock() / 1000), lv, (int)lv_dispsize,
                         (int)bb_teardown_ct, (int)(bb_teardown_last / 1000),
                         (int)bb_6804_ct,
@@ -1222,7 +1359,11 @@ static void v251_idle_task(void *unused)
                         (unsigned)MEM(0x01E8053C + 0x28), (unsigned)MEM(0x01E8053C + 0x2c),
                         (int)req_writes,
                         (int)MEM(0x01E8053C + 0x10), (int)MEM(0x01E8053C + 0x14),
-                        (int)mi_writes);
+                        (int)mi_writes, (int)mi_reverts,
+                        (unsigned)(v777_te2_entry() & 0xFFFFu),
+                        (unsigned)(MEM(v777_te2_entry() + 0x08) & 0xFFFFu),
+                        (unsigned)mi_hist, (int)mi_unknown,
+                        (unsigned)c13068_last);
                     /* === B777 — in-camera ALIVE-REF diff (user request) =======
                      * The offline tools/diff_dumps.py run that cracked the state
                      * matrix needed two dumps, a card swap and a laptop. These 15
@@ -1240,7 +1381,7 @@ static void v251_idle_task(void *unused)
                             if (b2 >= 0x01000000 && b2 < 0xC0000000) sb = b2;
                         }
                     }
-                    char dl[24];   /* 15 checks + '|' separator + NUL */
+                    static char dl[24];   /* 15 checks + '|' separator + NUL (B777e: off-stack) */
                     uint32_t dmask = 0;
                     int di = 0;
                     #define V777_CHK(ch, cond) do { \
@@ -1254,43 +1395,76 @@ static void v251_idle_task(void *unused)
                     V777_CHK('8', sb && (MEM(sb + 0x26810) >> 16) == 0x0923);      /* CH18 yb 2339 */
                     V777_CHK('C', shamem_read(0xC0F13068) == 0x0437077fu);         /* decoder count 1080 */
                     V777_CHK('9', sb && (MEM(sb + 0x26910) >> 16) == 0x0437);      /* CH19 size 1079 */
-                    V777_CHK('o', sb && (MEM(sb + 0x2691c) & 0xFFFF) == 0x0c78);   /* CH19 off1b */
+                    /* B785 — slot repurposed. It used to check CH19 off1b via the
+                     * shadow at sb+0x2691c while we write gp+0x04, so it never agreed
+                     * and reported a permanent false mismatch for five runs. Replaced
+                     * by the field the applied-state diff actually turned up. */
+                    V777_CHK('S', (MEM(V777_GCFG + 0x214) & 0xFFFF) == 0x0300);    /* EEKO SIZE V 768 */
                     dl[di++] = '|';
                     V777_CHK('M', shamem_read(0xC0F08578) == 0);                   /* MARV X5 display */
                     V777_CHK('1', MEM(0x01E8053C + 0x10) == 4);                    /* te2 mi1 */
                     V777_CHK('2', MEM(0x01E8053C + 0x14) == 0);                    /* te2 mi2 */
-                    V777_CHK('Q', MEM(0x01E8053C + 0x28) == 0x17);                 /* te2 REQ */
+                    /* B777b — this slot used to check REQ==0x17. The 2026-08-07 dump
+                     * showed REQ/APP are 0x17 in every mode including the frozen one,
+                     * so that test discriminated nothing. Replaced by the flow-law
+                     * question that actually decides the stall: does the te2 entry the
+                     * display stage reads carry 1080, matching what develop emits? */
+                    V777_CHK('V', (MEM(v777_te2_entry() + 0x08) & 0xFFFF) == 0x0438); /* te2 active V */
                     V777_CHK('A', MEM(0x01E8053C + 0x2c) == 0x17);                 /* te2 APP */
                     V777_CHK('G', (MEM(V777_GCFG + 0x114) >> 16) == 0x31);         /* g114 hi */
                     #undef V777_CHK
                     dl[di] = 0;
                     /* === B777 — freeze detector ===============================
-                     * m578_seen counts the per-frame MARV/display writer, so it is
-                     * a display-side liveness pulse we already maintain for free:
-                     * develop can keep running (ed18/CH0b grow) while the display
+                     * v777_disp_pulse counts C0F3B014 compositor writes = frames
+                     * actually reaching the LCD (B777b: m578_seen was the first
+                     * attempt and never fired, because that writer keeps ticking
+                     * while the display stalls). Develop can keep running
+                     * (ed18/CH0b grow) while the display
                      * half stalls — that is exactly the failure we keep hitting,
                      * and the counter distinguishes them. Two quiet BBOX ticks
                      * (~4 s) in armed LV = stall; latch the DELTA at that moment
                      * so the post-crash card read shows the state that froze, not
                      * the state after the power-cycle. */
                     {
-                        static uint32_t m578_prev = 0;
+                        static uint32_t disp_prev = 0;
                         static int quiet = 0;
-                        if (lv && WEAK_READ(fullset_arm) >= 1) {
-                            if (m578_seen == m578_prev) {
+                        /* B777c — `disp` came back 0 for a whole armed run: C0F3B014
+                         * is written by EEKO to itself (V_OV_254 lr=01e08c13), so it
+                         * never crosses the ICU EngDrvOut hook this counter sits on.
+                         * A counter that is always 0 makes "quiet" always true, which
+                         * is how frz=1 appeared on a run whose state we had already
+                         * read off DELTA. Require the pulse to have proven itself at
+                         * least once, so a dead signal reports nothing instead of
+                         * reporting a freeze. Left in place because a non-zero value
+                         * would mean we finally have an ICU-visible display pulse. */
+                        if (lv && v777_disp_pulse && WEAK_READ(fullset_arm) >= 1) {
+                            if (v777_disp_pulse == disp_prev) {
                                 if (++quiet == 2) {
                                     v777_frz++;
                                     v777_delta_at_frz = dmask;
                                 }
                             } else { quiet = 0; }
                         } else { quiet = 0; }
-                        m578_prev = m578_seen;
+                        disp_prev = v777_disp_pulse;
                     }
                     n += snprintf(bb + n, sizeof(bb) - n,
-                        "DELTA:%s m=%04x app=%d pdm=%d blk=%d/%d c13fix=%d frz=%d/%04x\n",
+                        "DELTA:%s m=%04x app=%d pdm=%d blk=%d/%d c13fix=%d disp=%d frz=%d/%04x "
+                        "gx5=%d g40=%04x g114=%04x g144=%04x g15c=%04x saw1=%d mih=%d g184=%04x g188=%04x g214=%04x g528=%04x rtry=%d\n",
                         dl, (unsigned)dmask, v777_set_applied(), v777_pdm_x1(),
                         (int)v777_blocked, (int)v777_blk_c13, (int)v777_c13_fix,
-                        (int)v777_frz, (unsigned)v777_delta_at_frz);
+                        (int)v777_disp_pulse,
+                        (int)v777_frz, (unsigned)v777_delta_at_frz,
+                        (int)gx5_writes,
+                        (unsigned)(MEM(V777_GCFG + 0x40) >> 16),
+                        (unsigned)(MEM(V777_GCFG + 0x114) >> 16),
+                        (unsigned)(MEM(V777_GCFG + 0x144) & 0xFFFFu),
+                        (unsigned)(MEM(V777_GCFG + 0x15c) & 0xFFFFu),
+                        (int)mi_saw1, (int)mi_hook_writes,
+                        (unsigned)(MEM(V777_GCFG + 0x184) & 0xFFFFu),
+                        (unsigned)(MEM(V777_GCFG + 0x188) & 0xFFFFu),
+                        (unsigned)(MEM(V777_GCFG + 0x214) & 0xFFFFu),
+                        (unsigned)(MEM(V777_GCFG + 0x528) & 0xFFFFu),
+                        (int)WEAK_READ(fullset_retries));
                     FILE *bf = FIO_CreateFile("ML/LOGS/BBOX.TXT");
                     if (bf) { FIO_WriteFile(bf, bb, n); FIO_CloseFile(bf); }
                 }
@@ -1386,16 +1560,150 @@ static void v251_idle_task(void *unused)
                 && v777_set_applied() && v777_pdm_x1()) {
                 req_last = MEM(0x01E8053C + 0x28);
                 app_last = MEM(0x01E8053C + 0x2c);
-                if (req_last == 0x07u) {
+                /* B786 — assert, don't val-match. Third time today the same trap:
+                 * this waited for exactly 0x07, the B785 run came up with REQ=0x13
+                 * (a third form, after 0x07 and 0x17) and the force never fired
+                 * (req writes=0) while alive sits at 0x17. Same argument as g164 and
+                 * the display geometry: under the applied gate 0x17 is the only value
+                 * we ever want here and the word carries no other payload. */
+                if (req_last != 0x17u) {
                     MEM(0x01E8053C + 0x28) = 0x17u;
                     req_writes++;
                 }
-                if (fsl >= 4) {
-                    if (MEM(0x01E8053C + 0x10) == 1u) { MEM(0x01E8053C + 0x10) = 4u; mi_writes++; }
-                    if (MEM(0x01E8053C + 0x14) == 4u) { MEM(0x01E8053C + 0x14) = 0u; mi_writes++; }
-                }
+                /* B777b — 2026-08-07 dump falsified the REQ hypothesis: REQ and APP
+                 * both already read 0x17 in live X1 (and in X5/X10 too), while
+                 * mi1/mi2 stayed (1,4) => 0x17 is the NORMAL value, not the alive
+                 * marker, and the B775 diff attributed the display half to the
+                 * wrong field. The real remaining stall is pure flow law:
+                 * te2 active entry v = 1274 while develop now emits 1080. So the
+                 * mode-index flip below is the actual lever, not a fallback. */
+                /* B777c — the level-4 force NEVER RAN in the 2026-08-07 test
+                 * (mi=5/0/0/0, writes=0): it val-matched mi1==1, but by the time the
+                 * applied gate opened the pair already read (5,0). And that is itself
+                 * the finding — m578=0 (83 writes) MOVED the index off the native
+                 * (1,4) on its own, so the display half does follow the MARV display
+                 * mode. It just overshot: (5,0) = entry 0x01E4DBD4 v=768 = full X5
+                 * geometry, while develop emits 1080. Alive is (4,0) = 0x01E4D74C
+                 * v=1080 = the hybrid in between. So mi1 has three known forms —
+                 * 1 native X1, 5 full X5, 4 alive — and the force must accept both
+                 * source forms while staying an exact match (B747 rule: never a
+                 * range, only values we can name). */
+                /* B777d — the 2026-08-07 level-4 run REACHED THE FULL ALIVE STATE:
+                 * dump pt0001_004_R has mi=(4,0), active entry 0x01E4D74C v=1080,
+                 * readwin 1600, window 1600, CH18 2339, E24, decoder 0x0437077f,
+                 * CH19 0x0437 — every member of the recipe at once, and its preview
+                 * buffer holds a clean, correctly scaled image. The very next dump
+                 * (005) shows the state collapsed: mi1=6 -> entry 0x01E4E05C v=768,
+                 * readwin back to 784, decoder back to native, and a blurred, noisy
+                 * frame. So the recipe is right and the problem is that it does not
+                 * HOLD: mi1 wanders 1 -> 5 -> 4 -> 6 and the {1,5} val-match could
+                 * not catch the 6. mi1 is a small enumerated mode selector (1 X1,
+                 * 4 alive, 5 X5, 6 seen as the third table entry in B103) and 4 is
+                 * the only value we ever want while the set is applied, so holding
+                 * it against ANY other value is not the "match a range" mistake of
+                 * B747 — there is no unknown payload in this field to clobber. The
+                 * known forms are still counted separately from surprises, so a new
+                 * value shows up in the log instead of hiding behind the hold. */
+                /* mi hold moved out of this block in B779 — see below. */
             } else if (fsl >= 3 && lv) {
                 v777_blocked++;
+            }
+        }
+        /* === B779 — mi hold on the LIGHT gate (the flap that kept losing it) =====
+         * The B778 run matched the alive reference on every discriminator we track
+         * (DELTA `........o|......`, g40/g114/g144/g15c all at the alive values,
+         * mi=4/0/2/0, te2=d74c/0438) and was still frozen. The dump says why: inside
+         * ONE dump pass, V_OV_TE2T_ACT reports mi=(4,0) while V739_SQF — which reads
+         * the SAME word 0x01E8053C+0x10 — computes its base from (1,4). The index is
+         * FLAPPING, and the two consumers sample it in different phases.
+         * The morning ALIVE dump flaps too, but between 4 and 5 (te2 -> 0x01E4D74C
+         * v=1080, LESRSZ -> 0x01E4DBD4 = the X5 entry, in 1152/768, ratios 45/32).
+         * Both of those are X5-family. Ours flaps between 4 and 1, and 1 is the
+         * X1 native entry (1904/1274, 1:1 bypass) — whichever consumer samples that
+         * one configures itself for a geometry nothing else is producing.
+         * => the goal was never "hold 4", it is "never let 1 stand". Our hold could
+         * not do that because it sat behind the full applied gate, which is shut for
+         * most of every second (blk counts thousands). Moved here, onto TIER A
+         * (rec4 live + live PathDriveMode zoom), so it runs in the same windows the
+         * decoder/CH18/CH19 substitutions already run in safely. mi is a data word
+         * in EEKO RAM (B101 class), and 4 is a value the alive state itself used. */
+        {
+            if (WEAK_READ(fullset_arm) >= 4 && lv && WEAK_READ(crop_preset_index) == 1
+                && v777_tier_a()) {
+                uint32_t m1 = MEM(0x01E8053C + 0x10);
+                uint32_t m2 = MEM(0x01E8053C + 0x14);
+                if (m1 != 4u) {
+                    if (m1 == 1u) mi_saw1++;
+                    else if (m1 != 5u && m1 != 6u) mi_unknown = m1;
+                    MEM(0x01E8053C + 0x10) = 4u;
+                    mi_writes++;
+                    if (mi_writes > 1) mi_reverts++;   /* had to re-assert = it drifted */
+                }
+                if (m2 != 0u) { MEM(0x01E8053C + 0x14) = 0u; mi_writes++; }
+                if (m1 != mi_hist_last) {              /* drift pattern, readable off the card */
+                    mi_hist = (mi_hist << 4) | (m1 & 0xF);
+                    mi_hist_last = m1;
+                }
+            }
+        }
+        /* === B778 — X5 DISPLAY GEOMETRY in g_config (master level 5) ============
+         * Full offline diff of the 2026-08-05 morning ALIVE dump
+         * (old-20260805-085531/pt0001_011_R) against today's fully-held FROZEN state
+         * (pt0002_006_R) — the first diff run with every previously known
+         * discriminator already matching. On te2/mi/decoder/CH18/CH19/E24/window/
+         * readwin/out the two states are IDENTICAL. What still differs is the
+         * display-side geometry inside g_config itself:
+         *      field    ALIVE            FROZEN
+         *      +0x40    hi16 0x0480=1152 hi16 0x0770=1904   H
+         *      +0x114   hi16 0x0031      hi16 0x0050        (H/V derived)
+         *      +0x144        0x0300=768       0x04fa=1274   V
+         *      +0x15c        0x0480=1152      0x0770=1904   H
+         *      +0x44    0x0640=1600      0x0640  (same)     readwin  <- ours, keep
+         *      +0x164   0x0438=1080      0x0438  (same)     out V    <- ours, keep
+         * Corroborated all over the same dump: LESRSZ entry ran in=1152/768 with
+         * ratios 45/32 off base 0x01E4DBD4 (the X5 source entry) instead of our
+         * 1904/1274 1:1 bypass, and the VP struct carried 1620 instead of 1920.
+         * => the morning state was never "X1 with a raised develop". It was the
+         * X5 DISPLAY TOPOLOGY being fed by our raised X1 develop, which is also why
+         * m578=0 (the X5 MARV display mode) was a required member all along. Holding
+         * te2 mi=(4,0) alone cannot work: mi only selects the te2 entry, while the
+         * geometry EEKO hands the display stage comes from these g_config fields.
+         * Direction is flow-safe: we LOWER the consumer demand (V 1274 -> 768), the
+         * opposite of the gcfg164 raise that hit the YUV wall with Err70. Same
+         * mechanism as the readwin/out dest writes that are holding right now
+         * (B748/B749/B751-754), exact val-match, applied-gated, 5 Hz corrective. */
+        {
+            int fsl5 = WEAK_READ(fullset_arm);
+            if (fsl5 >= 5 && lv && WEAK_READ(crop_preset_index) == 1
+                && v777_set_applied() && v777_pdm_x1()) {
+                v780_assert_disp_geom();
+            }
+        }
+        /* === B784 — AUTO-DUMP the applied state ================================
+         * Four runs in a row now, the BBOX has shown the set fully applied while
+         * every .log on the card came from the UNARMED phase (V750_GS g164=0x4fa,
+         * V_OV_SEL_S arm=0): the manual dump trigger always lands before arming,
+         * so we have the 16 discriminators from BBOX but never the ~1200 V-lines a
+         * diff needs. That is why the last three "what else differs?" questions
+         * could not be answered — not because the data is hidden, but because the
+         * snapshot is taken at the wrong moment.
+         * The diff-against-alive method has cracked this twice (X5 display topology,
+         * then the g_config geometry), so getting one dump from inside the applied
+         * state is worth more than another lever. Fire it ourselves, 3 s after the
+         * state stabilises, once per applied epoch. Reason 'R' deliberately: the
+         * writer only bypasses pt_write_allowed for lv && 'R', and we are in LV. */
+        {
+            static int app_ticks = 0, app_dumped = 0;
+            if (WEAK_READ(fullset_arm) >= 1 && lv
+                && v777_set_applied() && v777_pdm_x1()) {
+                if (app_ticks < 1000) app_ticks++;
+                if (app_ticks >= 15 && !app_dumped) {   /* ~3 s at 5 Hz */
+                    app_dumped = 1;
+                    pt_tq_push('R', 0);
+                }
+            } else {
+                app_ticks = 0;
+                app_dumped = 0;                          /* re-arm for the next epoch */
             }
         }
         /* BUILD 96 — E24 direct write (crop_rec menu arm=2). C0F26808 is programmed
@@ -3399,6 +3707,29 @@ static void engio_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
     engio_total++;
     uint32_t r = regs[0];
+    /* B777b — DISPLAY liveness pulse. The B777 freeze detector keyed on m578_seen
+     * and never fired (frz=0) even though the preview was stalled: the MARV writer
+     * keeps ticking regardless, so it counts "develop alive", not "frames reach the
+     * screen". C0F3B014 is written per displayed frame by the EEKO compositor
+     * (dump-proven: V_OV_254 ring, lr=01e08c13, one entry per frame with rising
+     * timestamps), so it stops exactly when the display stage stalls — which is the
+     * failure we keep chasing. One compare on the hot path. */
+    if (r == 0xC0F3B014) v777_disp_pulse++;
+    /* B786 — mi hold ALSO here, the highest-rate path we own (~800k calls/dump vs
+     * ~70/s in setedmac). The diff of the applied state shows why it is needed:
+     * V_OV_TE2T_ACT reads mi=(4,0) in both alive and frozen, but V739_SQF — the
+     * LESRSZ/VRAM consumer — computes its base from (5,0) in alive and from (1,4)
+     * in frozen. Alive flaps between two X5-family values; we flap between 4 and the
+     * X1 native 1, and whichever consumer samples the 1 configures itself for
+     * 1904/1274 (hence V739_ENT still showing the X1 bypass entry). saw1=1 proves
+     * the excursions are real but rare, so they have to be closed at the finest
+     * granularity available, not chased at 5 or 70 Hz. */
+    if (WEAK_READ(fullset_arm) >= 4 && MEM(0x01E8053C + 0x10) == 1u
+        && v777_tier_a()) {
+        MEM(0x01E8053C + 0x10) = 4u;
+        mi_saw1++;
+        mi_hook_writes++;
+    }
     /* BUILD 89 — 2:1 sensor bin (gated bin_arm + 1x3 X1), ride Canon engio write. */
     if (WEAK_READ(bin_arm) >= 1 && lv_dispsize == 1 && WEAK_READ(crop_preset_index) == 1) {
         uint32_t v = regs[1];
@@ -3621,7 +3952,7 @@ static void engio_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
         && WEAK_READ(crop_preset_index) == 1
         && WEAK_READ(rw_arm) >= 1 && WEAK_READ(sel_arm) >= 1
         && WEAK_READ(hivw_arm) >= 2 && WEAK_READ(e24_arm) >= 1) {
-        if (!v777_rec4_live()) { v777_blk_c13++; return; }
+        if (!v777_tier_a()) { v777_blk_c13++; return; }
         regs[1] = 0x0437077fu;
         c13068_new = 0x0437077fu;
         c13068_patched++;
@@ -4955,6 +5286,29 @@ static void setedmac_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
     if (chan < V183_HIST) v183_hist[chan]++;
     v183_total++;
 
+    /* B779 — the mi hold also lives HERE, not only on the 5 Hz tick. The index
+     * flaps within a single dump pass, so a 5 Hz corrective simply cannot cover
+     * the windows in which the LESRSZ/VRAM consumer samples it. This hook fires
+     * ~70x/s (ed18 4818 in 68 s), the same order as the EEKO recompute that moves
+     * it, and it is a hook we already own and already gate the same way. Two RAM
+     * reads and a rare write. */
+    if (WEAK_READ(fullset_arm) >= 4 && WEAK_READ(crop_preset_index) == 1
+        && v777_tier_a()) {
+        if (MEM(0x01E8053C + 0x10) != 4u) {
+            if (MEM(0x01E8053C + 0x10) == 1u) mi_saw1++;
+            MEM(0x01E8053C + 0x10) = 4u;
+            mi_hook_writes++;
+        }
+        if (MEM(0x01E8053C + 0x14) != 0u) { MEM(0x01E8053C + 0x14) = 0u; mi_hook_writes++; }
+        /* B780 — the display geometry gets asserted on this fast path too. The
+         * B778 5 Hz-only version kept losing +0x144 to a re-derive between ticks
+         * (three different source forms in three runs); at ~70x/s a re-derive is
+         * corrected before the next consumer samples it. Only at master level 5. */
+        if (WEAK_READ(fullset_arm) >= 5 && v777_set_applied()) {
+            v780_assert_disp_geom();
+        }
+    }
+
     uint32_t idx = v183_ring_w & (V183_RING - 1);
     v183_ring_w = (v183_ring_w + 1) & (V183_RING - 1);
 
@@ -5026,11 +5380,17 @@ static void setedmac_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
                  * value and also correct an earlier 1600 write. */
                 /* B777 — TIER A gate on the alive-form retarget: rewriting this
                  * channel to the 2339 alive form while the native rec1 record is
-                 * loaded was one of the three B776 chimera writes. The plain
-                 * hivw follow (t=1600) stays as it was — it is value-matched to
-                 * the native 0x525 and is the producer half's own partner. */
-                int fs3 = (WEAK_READ(fullset_arm) >= 3 && v777_rec4_live());
-                if (WEAK_READ(fullset_arm) >= 3 && !fs3) v777_blocked++;
+                 * loaded was one of the three B776 chimera writes.
+                 * B777b — the level threshold drops from >=3 to >=1. The 2026-08-07
+                 * level-1 run came out with 26810=0x0640 (1600) because our hivw
+                 * follow paired this channel to the window, but the dump-proven
+                 * alive state ran window=1600 AND CH18 yb=2339 — they are NOT the
+                 * same number: the window is how much develop INGESTS, this channel
+                 * is how much of the capture the darkframe correction COVERS. So
+                 * level 1 was building a state we already knew to be frozen. E24
+                 * (photo buffer capacity) is armed from level 1, so 2339 is safe. */
+                int fs3 = (WEAK_READ(fullset_arm) >= 1 && v777_tier_a());
+                if (WEAK_READ(fullset_arm) >= 1 && !fs3) v777_blocked++;
                 if (fs3) t = 2339;
                 if (t) {
                     uint32_t yb = MEM(gp + 0x20), ya = MEM(gp + 0x1c);
@@ -5062,7 +5422,7 @@ static void setedmac_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
              * reconfigure instant => the trio lands coherently. */
             /* B777 — TIER A: the CH19 consumer must only be told to expect 1079
              * rows once the rec4 record that produces them is really loaded. */
-            if (!v777_rec4_live()) {
+            if (!v777_tier_a()) {
                 v777_blocked++;
             } else {
                 int hit = 0;
@@ -7026,6 +7386,36 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                                (int)WEAK_READ(vte2t_mi1), (int)WEAK_READ(vte2t_mi2),
                                (unsigned)WEAK_READ(vte2t_active), (int)WEAK_READ(vte2t_active_v),
                                (unsigned)WEAK_READ(vte2t_req), (unsigned)WEAK_READ(vte2t_app));
+                            /* === B781 — full dump of the ACTIVE te2 entry =========
+                             * EEKO decompile of the VRAM-path master (EekoDecompAt on
+                             * 0x01E1744C, 2026-08-07) shows what it actually consumes:
+                             *   entry = tbl + state[0x10]*0x488 + state[0x14]*0xe8   (our
+                             *           formula, now confirmed from EEKO's own code)
+                             *   *(entry + state[0x90]*4) and +8      <- dyn90 sub-index
+                             *   *(entry + 0xd0)  = topology mode; anything outside 0..4
+                             *                      falls through to a panic call
+                             *   *(entry + 0x10/0x14) and +0x48/0x4c compares pick branches
+                             * We have never dumped this structure: V_OV_TE2T only logs the
+                             * X1 BASE entry 0x01E4CD54 and V_OV_249P_DIFF compares X1 vs X5
+                             * — but the entry we now run on is 0x01E4D74C (mi 4,0), and it
+                             * has never been inspected in either the alive or the frozen
+                             * state. It is the last structure the master reads that our
+                             * diff cannot see. Passive, 58 dwords, no behaviour change. */
+                            {
+                                uint32_t _ae = 0x01E4C52Cu
+                                             + MEM(0x01E8053C + 0x10) * 0x488u
+                                             + MEM(0x01E8053C + 0x14) * 0xE8u;
+                                WL("V781_ACTENT: base=%08x dyn90=%d d0=%08x",
+                                   (unsigned)_ae, (int)MEM(0x01E8053C + 0x90),
+                                   (unsigned)MEM(_ae + 0xd0));
+                                for (int _r = 0; _r < 58; _r += 4) {
+                                    WL("V781_AE%02x: %08x %08x %08x %08x", _r * 4,
+                                       (unsigned)MEM(_ae + _r * 4),
+                                       (unsigned)MEM(_ae + (_r + 1) * 4),
+                                       (unsigned)MEM(_ae + (_r + 2) * 4),
+                                       (unsigned)MEM(_ae + (_r + 3) * 4));
+                                }
+                            }
                             /* change-ring: chronological +0x08 transitions (src 0=X1entry 1=active). */
                             if (&vte2t_ring_v[0] && WEAK_READ(vte2t_ring_idx) > 0) {
                                 int ri = (int)WEAK_READ(vte2t_ring_idx);

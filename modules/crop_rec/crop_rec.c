@@ -1337,6 +1337,8 @@ static int fullset_prev = 0;
 /* B777 — set by the master-switch edge, consumed by the self-bounce in the
  * polling CBR (arming and its reconfigure are one operation, see there). */
 static int fullset_bounce_pending = 0;
+/* B782 — how many convergence re-bounces the set needed (0 = first one landed). */
+volatile int fullset_retries = 0;
 /* BUILD 66 — LESRSZ V-ratio shrink (EEKO YUV resize = THE settable downscaler,
  * [[project_downscaler_FOUND_lesrsz_2026_06_09]]). Hook = builder FUN_0068b1f8 num/denom
  * substitute (cam_dump) -> 8-reg cluster + out-dims derived coherently. 0=off, 1=log-only
@@ -4392,13 +4394,16 @@ static struct menu_entry crop_rec_menu[] =
             {
                 .name   = "B777 FULL SET 1x3",
                 .priv   = (int*)&fullset_arm,
-                .max    = 4,
-                .choices = CHOICES("OFF", "1 SET (5 pak)", "2 SET+m578", "3 +REQ/ed18 X5disp", "4 +mi1/mi2 force"),
+                .max    = 5,
+                .choices = CHOICES("OFF", "1 SET (5 pak)", "2 SET+m578", "3 +REQ/ed18 X5disp", "4 +mi1/mi2 force", "5 +X5 disp geom"),
                 .help   = "ONE switch = whole coherent V2 set. SELF-BOUNCING (B777).",
                 .help2  = "1: arms all five items below at once (they mirror the value).\n"
                           "2: + C0F08578 0x100->0 (m578).\n"
                           "3: + te2 REQ 0x07->0x17 + CH18 yb 2339 = full alive cluster.\n"
-                          "4: + te2 mi1/mi2 -> (4,0) direct — ONLY if 3 leaves APP at 07.\n"
+                          "4: + te2 mi1/mi2 -> (4,0) held against any drift.\n"
+                          "5: + X5 DISPLAY GEOM in g_config (+0x40/0x114/0x144/0x15c\n"
+                          "   -> H 1152 / V 768). Offline diff of the 08-05 ALIVE dump\n"
+                          "   vs today's fully-held frozen one: this is the last delta.\n"
                           "B777: every subst waits for the APPLIED set (rec4+out+window),\n"
                           "and arming bounces LV itself — no manual protocol needed.\n"
                           "Watch BBOX 'DELTA:' line. RECOVER=power-cycle.\n",
@@ -6548,6 +6553,42 @@ if (CROP_PRESET_MENU == CROP_PRESET_1x3 || CROP_PRESET_MENU == CROP_PRESET_anamo
         set_zoom(fs_old_zoom);
         gui_uilock(UILOCK_NONE);
         info_led_off();
+    }
+
+    /* B782 — CONVERGE on the applied record, don't just hope one bounce lands it.
+     * The B781 run armed fine (BBOX fs=5 sel=1 rw=1) but the reconfigure came back
+     * as the rec5 HYBRID: rec=5, g164=0x300, mi=(1,4) — the B764 class where Canon's
+     * LV re-init delivers an X5-flavoured payload while lv_dispsize still reads 1.
+     * With rec != 4 the applied gate stayed shut, so nothing fired (gx5=0, saw1=0,
+     * c13 0 subs, m578 0 writes) — the gates did exactly their job and there was no
+     * chimera, but the set simply never got applied and the run taught us nothing.
+     * One bounce is a coin flip; Bilal's answer to the same problem is to re-check
+     * and refresh again until the state is right (crop_rec_needs_lv_refresh is
+     * re-evaluated after wait_lv_frames(2), and the refresh repeats while it says
+     * so). Same here, with two guards: the wrong state must persist ~1 s (so a
+     * mid-transition sample never triggers a retry) and at most 3 retries per arm,
+     * so a genuinely unreachable state cannot turn into a bounce loop. */
+    {
+        static int fs_retry = 0, fs_bad_ticks = 0;
+        if (fullset_arm < 1 || !lv) {
+            fs_retry = 0; fs_bad_ticks = 0;
+        } else if (MEM(0x01E81A80) == 4) {
+            fs_retry = 0; fs_bad_ticks = 0;          /* record landed — nothing to do */
+        } else if (!RECORDING && !bounced_here && !fullset_bounce_pending
+                   && lv_dispsize == 1 && ((MEM(0x56424) >> 16) & 0xFFFF) == 1) {
+            if (++fs_bad_ticks >= 10 && fs_retry < 3) {
+                fs_bad_ticks = 0; fs_retry++; fullset_retries++;
+                info_led_on();
+                gui_uilock(UILOCK_EVERYTHING);
+                int rz = lv_dispsize;
+                set_zoom(lv_dispsize == 1 ? 5 : 1);
+                set_zoom(rz);
+                gui_uilock(UILOCK_NONE);
+                info_led_off();
+            }
+        } else {
+            fs_bad_ticks = 0;
+        }
     }
 
     if ((crop_preset == CROP_PRESET_CENTER_Z || crop_preset ==  CROP_PRESET_33K) &&
