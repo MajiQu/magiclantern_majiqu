@@ -915,10 +915,91 @@ static volatile uint32_t e24_dw_reverts = 0;
 static volatile uint32_t w184_rewrites  = 0;
 /* B765 — MARV 08578 display-mode substitution (see engio_hook block) */
 static volatile uint32_t m578_seen = 0, m578_subs = 0;
+/* B774/B775 — m578 re-enable at master level 2 (see engio_hook block) */
+static volatile uint32_t m578_writes = 0;
+/* B776 — te2 REQ force (master level 3, see 5Hz block) */
+static volatile uint32_t req_writes = 0, req_last = 0, app_last = 0;
+/* B777 — te2 mode-index direct force (master level 4 fallback) */
+static volatile uint32_t mi_writes = 0;
+extern volatile int __attribute__((weak)) fullset_arm;
 /* B766 — CH19 consumer-half follow (see setedmac block) */
 static volatile uint32_t c19f_subs = 0;
 /* B767 — 13068 develop-count reassert */
 static volatile uint32_t c13_rewrites = 0;
+
+/* ============================================================================
+ * === B777 — APPLIED-STATE GATING (the B776 lesson, formalised) ==============
+ * ============================================================================
+ * B776 failed for one reason: c13 / m578 / CH18-retarget were gated on ARM
+ * FLAGS (fullset_arm, c13_arm, hivw_arm...). The user armed inside LV, the
+ * bounce never landed the set (BBOX: rec=1 g164=0x4fa = native rec1 pipeline),
+ * yet every substitution fired anyway => a CHIMERA (native develop out 1274 +
+ * decoder told to expect 1080 + MARV in X5 display mode) => freeze.
+ *
+ * Bilal's crop_rec never has this failure mode, and the reason is structural,
+ * not incidental — he gates on LIVE PIPELINE STATE in four independent ways:
+ *   (1) `crop_preset` (applied) is a SEPARATE variable from `CROP_PRESET_MENU`
+ *       (armed); it is assigned only together with install_patches(), and every
+ *       hook reads the applied one. An arm flag alone never releases a write.
+ *   (2) `PathDriveMode` (RAM struct, the live argument of Canon's
+ *       PATH_SelectPathDriveMode) is read instead of PROP_LV_DISPSIZE, because
+ *       the property fires AFTER the mode switch completes — during a
+ *       transition the property still reports the old mode.
+ *   (3) a PHASE SEMAPHORE before the delicate write: he only programs the
+ *       EDMAC#24 buffer size once `shamem_read(0xC0F35084) == 0xA1F` proves
+ *       the channel finished its earlier setup ("the channel does other things
+ *       before setting the final buffer size which we want to change").
+ *   (4) read-verify before write (34 regs compared, all 34 rewritten only if
+ *       any differs) — never a partial repair.
+ *
+ * Ported here as two tiers, because our set members commit at different times:
+ *
+ *   TIER A  v777_rec4_live()   — the phase semaphore. MEM(0x01E81A80) is the
+ *       LIVE g_config record index, written by the record selector at the START
+ *       of a reconfigure, before the develop/decoder/EDMAC geometry builders
+ *       run. So it is available to substitutions that MUST land inside the
+ *       reconfigure (decoder count, EDMAC channel geometry) while still being a
+ *       real applied-state read, not an arm flag. Against the B776 evidence it
+ *       is decisive: rec was 1, so every chimera write would have been blocked.
+ *
+ *   TIER B  v777_set_applied() — the settled detector, for the asynchronous
+ *       5 Hz correctives and for per-frame writers that can afford to wait:
+ *       rec4 live AND develop out V == 1080 AND the HIV window really carries
+ *       our 1600. Plus v777_pdm_x1(): lv_dispsize and PathDriveMode->zoom must
+ *       AGREE on X1 (they diverge exactly during a transition — Bilal's (2)).
+ *       This is also the principled replacement for the B774 "grace counter"
+ *       hack on m578: the MARV init window is never touched because the set is
+ *       provably not applied yet at that point (B767 Err70 root cause).
+ * [[feedback_deadend_incomplete_set_lens]] */
+#define V777_GCFG        0x01E81A80u
+#define V777_PDM_ZOOM    0x00056424u   /* PathDriveMode +0x10: hi16 = zoom (1/5/10) */
+#define V777_WIN_TGT     0x0640u       /* 1600 = fullset HIV window / readwin target */
+static inline int v777_rec4_live(void)
+{
+    return MEM(V777_GCFG) == 4;
+}
+static inline int v777_pdm_x1(void)
+{
+    return lv_dispsize == 1 && (((MEM(V777_PDM_ZOOM) >> 16) & 0xFFFF) == 1);
+}
+static inline int v777_set_applied(void)
+{
+    return v777_rec4_live()
+        && (MEM(V777_GCFG + 0x164) & 0xFFFFu) == 0x0438u      /* develop out V = 1080 */
+        && shamem_read(0xC0F08184) == (uint32_t)V777_WIN_TGT; /* window really raised */
+}
+static volatile uint32_t v777_blocked = 0;   /* substitutions refused by the gate */
+/* Split out, because this one carries a real ORDERING RISK: if the decoder
+ * geometry commits BEFORE the record selector publishes rec4 into g_config, the
+ * TIER A gate would block it every time and the set could never complete. That
+ * would be indistinguishable from "the writer disappeared" unless counted apart:
+ * c13s=N/0 together with a large blk13 says exactly "gate too early at this
+ * site", and the bounded corrective below is the escape hatch for that case. */
+static volatile uint32_t v777_blk_c13 = 0;
+static volatile uint32_t v777_c13_fix = 0;   /* bounded post-applied corrective */
+/* B777 — in-camera ALIVE-REF diff + freeze detector (user request). */
+static volatile uint32_t v777_frz = 0;       /* display-stall detections */
+static volatile uint32_t v777_delta_at_frz = 0;
 static volatile uint32_t e24_dw_last    = 0;
 static volatile uint32_t poke_native   = 0;   /* value at base+off before we poked */
 static volatile uint32_t poke_saved     = 0;  /* 1 = native captured */
@@ -1116,16 +1197,17 @@ static void v251_idle_task(void *unused)
                 int bb_dda = WEAK_READ(dev_dec_arm), bb_ha = WEAK_READ(hivw_arm);
                 int bb_ea = WEAK_READ(e24_arm);
                 {
-                    char bb[320];
+                    char bb[512];   /* B777: + DELTA line */
                     int n = snprintf(bb, sizeof(bb),
-                        "id=773 up=%d lv=%d ds=%d | td=%d tdl=%d s68=%d | "
-                        "dda=%d c13a=%d hivw=%d e24=%d/%d/%d/%d sel=%d rw=%d | "
+                        "id=777 up=%d lv=%d ds=%d | td=%d tdl=%d s68=%d | "
+                        "fs=%d dda=%d c13a=%d hivw=%d e24=%d/%d/%d/%d sel=%d rw=%d | "
                         "rec=%d g44=%08x g164=%08x rwd=%d/%d of=%d | "
-                        "ed18=%d/%d 184=%d/%d re=%d m578=%d/%d c19=%d c13re=%d c13s=%d/%d\n",
+                        "ed18=%d/%d 184=%d/%d re=%d m578=%d/%d/%d c19=%d c13re=%d c13s=%d/%d "
+                        "req=%02x/%02x/%d mi=%d/%d/%d\n",
                         (int)(get_ms_clock() / 1000), lv, (int)lv_dispsize,
                         (int)bb_teardown_ct, (int)(bb_teardown_last / 1000),
                         (int)bb_6804_ct,
-                        bb_dda, (int)WEAK_READ(c13_arm), bb_ha,
+                        (int)WEAK_READ(fullset_arm), bb_dda, (int)WEAK_READ(c13_arm), bb_ha,
                         bb_ea, (int)WEAK_READ(e24_lst_hits),
                         (int)WEAK_READ(e24_lst_subs), (int)e24_dw_writes,
                         (int)WEAK_READ(sel_arm), (int)WEAK_READ(rw_arm),
@@ -1134,8 +1216,81 @@ static void v251_idle_task(void *unused)
                         (int)rw_dest_applied, (int)rw_dest_restores, (int)rw_out_fixes,
                         (int)hivw_ed_seen, (int)hivw_ed_subs,
                         (int)WEAK_READ(hivw_seen_184), (int)WEAK_READ(hivw_subs_184),
-                        (int)w184_rewrites, (int)m578_seen, (int)m578_subs, (int)c19f_subs, (int)c13_rewrites,
-                        (int)c13068_seen, (int)c13068_patched);
+                        (int)w184_rewrites, (int)m578_seen, (int)m578_subs, (int)m578_writes,
+                        (int)c19f_subs, (int)c13_rewrites,
+                        (int)c13068_seen, (int)c13068_patched,
+                        (unsigned)MEM(0x01E8053C + 0x28), (unsigned)MEM(0x01E8053C + 0x2c),
+                        (int)req_writes,
+                        (int)MEM(0x01E8053C + 0x10), (int)MEM(0x01E8053C + 0x14),
+                        (int)mi_writes);
+                    /* === B777 — in-camera ALIVE-REF diff (user request) =======
+                     * The offline tools/diff_dumps.py run that cracked the state
+                     * matrix needed two dumps, a card swap and a laptop. These 15
+                     * discriminators ARE that diff, evaluated live: every value is
+                     * one member of the dump-proven alive recipe (2026-08-06).
+                     * One char per member: '.' = matches alive, letter = differs.
+                     * Reading the letters tells us instantly WHICH half is missing
+                     * instead of inferring it from a freeze. Order = pipeline order
+                     * (develop half first, display half after the '|'). */
+                    uint32_t sb = 0;
+                    {   /* MMIO shadow base (same deref chain as v174) */
+                        uint32_t bp = MEM(0x01E02AD0);
+                        if (bp >= 0x01000000 && bp < 0xC0000000) {
+                            uint32_t b2 = MEM(bp);
+                            if (b2 >= 0x01000000 && b2 < 0xC0000000) sb = b2;
+                        }
+                    }
+                    char dl[24];   /* 15 checks + '|' separator + NUL */
+                    uint32_t dmask = 0;
+                    int di = 0;
+                    #define V777_CHK(ch, cond) do { \
+                        if (cond) { dl[di] = '.'; } \
+                        else { dl[di] = (ch); dmask |= (1u << di); } di++; } while (0)
+                    V777_CHK('R', MEM(V777_GCFG) == 4);                            /* rec4 record live */
+                    V777_CHK('W', shamem_read(0xC0F08184) == V777_WIN_TGT);        /* HIV window 1600 */
+                    V777_CHK('r', (MEM(V777_GCFG + 0x44) >> 16) == V777_WIN_TGT);  /* readwin 1600 */
+                    V777_CHK('O', (MEM(V777_GCFG + 0x164) & 0xFFFF) == 0x0438);    /* develop out 1080 */
+                    V777_CHK('E', shamem_read(0xC0F26808) == 0x4188F800u);         /* E24 photo buffer */
+                    V777_CHK('8', sb && (MEM(sb + 0x26810) >> 16) == 0x0923);      /* CH18 yb 2339 */
+                    V777_CHK('C', shamem_read(0xC0F13068) == 0x0437077fu);         /* decoder count 1080 */
+                    V777_CHK('9', sb && (MEM(sb + 0x26910) >> 16) == 0x0437);      /* CH19 size 1079 */
+                    V777_CHK('o', sb && (MEM(sb + 0x2691c) & 0xFFFF) == 0x0c78);   /* CH19 off1b */
+                    dl[di++] = '|';
+                    V777_CHK('M', shamem_read(0xC0F08578) == 0);                   /* MARV X5 display */
+                    V777_CHK('1', MEM(0x01E8053C + 0x10) == 4);                    /* te2 mi1 */
+                    V777_CHK('2', MEM(0x01E8053C + 0x14) == 0);                    /* te2 mi2 */
+                    V777_CHK('Q', MEM(0x01E8053C + 0x28) == 0x17);                 /* te2 REQ */
+                    V777_CHK('A', MEM(0x01E8053C + 0x2c) == 0x17);                 /* te2 APP */
+                    V777_CHK('G', (MEM(V777_GCFG + 0x114) >> 16) == 0x31);         /* g114 hi */
+                    #undef V777_CHK
+                    dl[di] = 0;
+                    /* === B777 — freeze detector ===============================
+                     * m578_seen counts the per-frame MARV/display writer, so it is
+                     * a display-side liveness pulse we already maintain for free:
+                     * develop can keep running (ed18/CH0b grow) while the display
+                     * half stalls — that is exactly the failure we keep hitting,
+                     * and the counter distinguishes them. Two quiet BBOX ticks
+                     * (~4 s) in armed LV = stall; latch the DELTA at that moment
+                     * so the post-crash card read shows the state that froze, not
+                     * the state after the power-cycle. */
+                    {
+                        static uint32_t m578_prev = 0;
+                        static int quiet = 0;
+                        if (lv && WEAK_READ(fullset_arm) >= 1) {
+                            if (m578_seen == m578_prev) {
+                                if (++quiet == 2) {
+                                    v777_frz++;
+                                    v777_delta_at_frz = dmask;
+                                }
+                            } else { quiet = 0; }
+                        } else { quiet = 0; }
+                        m578_prev = m578_seen;
+                    }
+                    n += snprintf(bb + n, sizeof(bb) - n,
+                        "DELTA:%s m=%04x app=%d pdm=%d blk=%d/%d c13fix=%d frz=%d/%04x\n",
+                        dl, (unsigned)dmask, v777_set_applied(), v777_pdm_x1(),
+                        (int)v777_blocked, (int)v777_blk_c13, (int)v777_c13_fix,
+                        (int)v777_frz, (unsigned)v777_delta_at_frz);
                     FILE *bf = FIO_CreateFile("ML/LOGS/BBOX.TXT");
                     if (bf) { FIO_WriteFile(bf, bb, n); FIO_CloseFile(bf); }
                 }
@@ -1170,8 +1325,77 @@ static void v251_idle_task(void *unused)
                  * Counter kept: counts ticks where the native form is present. */
                 if (WEAK_READ(sel_arm) == 1 && WEAK_READ(rw_arm) >= 1
                     && shamem_read(0xC0F13068) == 0x0923077fu) {
-                    c13_rewrites++;   /* would-fire counter only, no write */
+                    c13_rewrites++;
+                    /* B777 — BOUNDED corrective, re-enabling what B767 got wrong.
+                     * B767's version was a free-running 5 Hz forcer with no applied
+                     * gate: it fought an unknown writer on a pipeline that was not
+                     * even in our configuration, and ended in Err70. Three limits
+                     * make this one a different animal:
+                     *   - it only runs once the whole set is provably applied
+                     *     (v777_set_applied + PathDriveMode agreement), so the
+                     *     "wrong pipeline" precondition of B767 cannot hold;
+                     *   - ONE write per applied epoch (latch cleared when the set
+                     *     goes away), so it can never enter a fight with a writer;
+                     *   - it is a repair path, not the mechanism — the inline
+                     *     chokepoint substitution stays primary.
+                     * Purpose: if the TIER A gate turns out to be too early for the
+                     * decoder commit, the set still completes in THIS test instead
+                     * of costing another card swap to find out. */
+                    static int c13_epoch_done = 0;
+                    if (v777_set_applied() && v777_pdm_x1()) {
+                        if (!c13_epoch_done) {
+                            EngDrvOut(0xC0F13068, 0x0437077fu);
+                            c13_epoch_done = 1;
+                            v777_c13_fix++;
+                        }
+                    } else {
+                        c13_epoch_done = 0;
+                    }
                 }
+            }
+        }
+        /* === B776 — te2 display-mode REQUEST force (master level 3) ===
+         * Full alive-vs-frozen diff (2026-08-06, tools/diff_dumps.py): with the
+         * whole develop trio alive-form (13068/CH19/08578 all held) the remaining
+         * delta is the X5-DISPLAY CLUSTER: EEKO state 0x01E8053C REQ@+0x28/APP@+0x2c
+         * = 0x17 alive vs 0x07 frozen (bit 0x10), mi1/mi2 = (4,0) alive vs (1,4)
+         * frozen -> te2 active entry 0x01E4D74C v=1080 vs 0x01E4CD54 v=1274.
+         * Flow law: alive display reads 1080 == develop out 1080; frozen reads
+         * 1274 > 1080 = stall. The morning-alive state was a TRANSITION RACE
+         * artifact (sight ring has a ds=10 commit; today's X10 arc completed
+         * cleanly to true X1 = not reproducible by zooming). Deterministic path:
+         * write the REQUEST word and let EEKO derive the whole mode itself
+         * (input-forcing, NOT output-forcing; MEM writes into this EEKO RAM
+         * region are the proven B101 source-table class). Exact val-match 0x07,
+         * corrective 5 Hz, gated on the full applied set. */
+        /* B777 — gate unified with every other substitution (v777_set_applied +
+         * PathDriveMode agreement) and a level-4 fallback added: if EEKO does not
+         * follow the REQUEST word, drive the mode-index pair directly.
+         * Level 3 = REQ only  -> tests whether REQ is an INPUT (EEKO derives the
+         *   whole X5-display topology itself = Bilal's input-forcing class) or
+         *   merely an OUTPUT mirror of EEKO's internal state.
+         * Level 4 = REQ + mi1/mi2 -> only meaningful if 3 shows APP stuck at 0x07.
+         *   mi1@+0x10 / mi2@+0x14 select the te2 entry (TBLBASE 0x01E4C52C +
+         *   mi1*0x488 + mi2*0xe8); alive = (4,0) -> 0x01E4D74C v=1080, frozen =
+         *   (1,4) -> 0x01E4CD54 v=1274. Flow law: 1080 == develop out = no stall.
+         *   Data write into EEKO RAM = the proven B101 source-table class, NOT a
+         *   code patch and NOT an output-forcing MMIO write. */
+        {
+            int fsl = WEAK_READ(fullset_arm);
+            if (fsl >= 3 && lv && WEAK_READ(crop_preset_index) == 1
+                && v777_set_applied() && v777_pdm_x1()) {
+                req_last = MEM(0x01E8053C + 0x28);
+                app_last = MEM(0x01E8053C + 0x2c);
+                if (req_last == 0x07u) {
+                    MEM(0x01E8053C + 0x28) = 0x17u;
+                    req_writes++;
+                }
+                if (fsl >= 4) {
+                    if (MEM(0x01E8053C + 0x10) == 1u) { MEM(0x01E8053C + 0x10) = 4u; mi_writes++; }
+                    if (MEM(0x01E8053C + 0x14) == 4u) { MEM(0x01E8053C + 0x14) = 0u; mi_writes++; }
+                }
+            } else if (fsl >= 3 && lv) {
+                v777_blocked++;
             }
         }
         /* BUILD 96 — E24 direct write (crop_rec menu arm=2). C0F26808 is programmed
@@ -3235,18 +3459,47 @@ static void engio_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
      * very chokepoint (ca=ff345968) => inline val-match substitution 0x100 -> 0,
      * gated on the FULL armed set (hivw>=5 && sel && rw && 1x3 && X1). v190
      * precedent: writing 08578=0 did not freeze. Counter = live rate diagnostic. */
-    /* B768 — SUBSTITUTION DISABLED, log-only. The B767 Err70 crash stack
+    /* B768 — substitution disabled, log-only. The B767 Err70 crash stack
      * (ASSERT fInitialize==TRUE, PostPostman.c:243; frames ff344968/ff3449f0)
      * runs through the very MARV/PostPostman writer this was clobbering —
      * zeroing its X1 mode flag mid-transition breaks its init contract.
-     * 08578 was a SYMPTOM of the alive hybrid, not a lever (B765: value held
-     * 0 via 401 subs, display stayed frozen). Counters kept for context. */
+     * B774 RE-ENABLE at master level 2: the B773 test CLOSED the state matrix —
+     * alive needs BOTH 13068=0x0437077f AND 08578=0 (morning-alive had both;
+     * B765 "symptom" verdict ran with 13068 still native = incomplete set;
+     * today 13068 fixed + 08578=0x100 = still frozen). Init-safety vs B767:
+     * only substitute after 45 consecutive gated writes (per-frame writer =>
+     * ~1.5 s stable armed X1 LV), counter resets on any gate-red => the MARV
+     * init window right after a transition is never touched (B765 precedent:
+     * 401 subs in stable LV, no Err70). */
     if (r == 0xC0F08578) {
         m578_seen++;
         if (regs[1] == 0x100u && lv_dispsize == 1
             && WEAK_READ(hivw_arm) >= 5 && WEAK_READ(sel_arm) == 1
             && WEAK_READ(rw_arm) >= 1 && WEAK_READ(crop_preset_index) == 1) {
-            m578_subs++;   /* would-fire counter only, no write */
+            m578_subs++;
+            /* B775 — the B774 45-consecutive-writes grace NEVER fired: the writer
+             * emits 0x100 in only ~5% of 08578 writes (53/1059, interleaved with
+             * other values) and every non-matching write reset the streak. Grace
+             * dropped entirely = revert to B765 semantics (401 subs, zero crashes,
+             * transitions included). B767's Err70 re-attributed: it also ran the
+             * async 5Hz 13068 EngDrvOut reassert (the real suspect); and the two
+             * 2026-08-06 Err70s happened with m578_writes==0 = m578 not required
+             * for Err70 at all. */
+            /* B777 — TIER B applied gate replaces the failed B774 grace counter.
+             * m578's writer is per-frame, so it loses nothing by waiting for the
+             * set to be provably live — and waiting is exactly what B767 needed:
+             * the Err70 there (ASSERT fInitialize==TRUE, PostPostman.c:243) came
+             * from zeroing the MARV X1 mode flag inside its init window. With the
+             * full applied gate that window is unreachable by construction, and
+             * the B776 chimera (m578=0 on a native rec1 pipeline) cannot recur. */
+            if (WEAK_READ(fullset_arm) >= 2 && WEAK_READ(c13_arm) >= 1) {
+                if (v777_set_applied() && v777_pdm_x1()) {
+                    regs[1] = 0;
+                    m578_writes++;
+                } else {
+                    v777_blocked++;
+                }
+            }
         }
     }
     /* BUILD 67 — does ICU single-write path ever touch resize dir/ratio (AC8/ACC/BC8/BCC)?
@@ -3357,10 +3610,18 @@ static void engio_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
      * the commit lands mid-bounce while dispsize may still read 5 (B766 "commit
      * comes before arming" was really "comes outside the ds==1 window"). Gated on
      * the FULL V2 set armed — decoder@1080 without the set starves the other way. */
+    /* B777 — APPLIED-STATE GATE (was: arm flags only). The decoder count must
+     * follow the record that is actually loaded: telling the lossless-raw decoder
+     * to expect 1080 rows while the NATIVE rec1 develop still emits 1274 is the
+     * B776 chimera that froze the pipeline before the set ever landed. TIER A
+     * (rec4 live) rather than the full applied gate, because this commit happens
+     * INSIDE the reconfigure — the window/out fields are not settled yet at this
+     * instant, but the record index already is. */
     if (WEAK_READ(c13_arm) >= 1 && val == 0x0923077fu
         && WEAK_READ(crop_preset_index) == 1
         && WEAK_READ(rw_arm) >= 1 && WEAK_READ(sel_arm) >= 1
         && WEAK_READ(hivw_arm) >= 2 && WEAK_READ(e24_arm) >= 1) {
+        if (!v777_rec4_live()) { v777_blk_c13++; return; }
         regs[1] = 0x0437077fu;
         c13068_new = 0x0437077fu;
         c13068_patched++;
@@ -4759,9 +5020,22 @@ static void setedmac_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
                 switch (ha) { case 2: case 5: t = 1600; break;
                               case 3: t = 2000; break;
                               case 4: case 6: t = 2339; break; }
+                /* B776 — diff proof: the ALIVE state ran CH18 yb=2339 (26810=
+                 * 0x0923..; the only V173 delta!), while our 1600 follow made
+                 * the frozen 0x0640 form. At master level >=3 target the alive
+                 * value and also correct an earlier 1600 write. */
+                /* B777 — TIER A gate on the alive-form retarget: rewriting this
+                 * channel to the 2339 alive form while the native rec1 record is
+                 * loaded was one of the three B776 chimera writes. The plain
+                 * hivw follow (t=1600) stays as it was — it is value-matched to
+                 * the native 0x525 and is the producer half's own partner. */
+                int fs3 = (WEAK_READ(fullset_arm) >= 3 && v777_rec4_live());
+                if (WEAK_READ(fullset_arm) >= 3 && !fs3) v777_blocked++;
+                if (fs3) t = 2339;
                 if (t) {
-                    if (MEM(gp + 0x20) == 0x525u) { MEM(gp + 0x20) = t; hivw_ed_subs++; }
-                    if (MEM(gp + 0x1c) == 0x525u) { MEM(gp + 0x1c) = t; }
+                    uint32_t yb = MEM(gp + 0x20), ya = MEM(gp + 0x1c);
+                    if (yb == 0x525u || (fs3 && yb == 1600u)) { MEM(gp + 0x20) = t; hivw_ed_subs++; }
+                    if (ya == 0x525u || (fs3 && ya == 1600u)) { MEM(gp + 0x1c) = t; }
                 }
             }
         }
@@ -4786,11 +5060,17 @@ static void setedmac_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
              * this gp-struct edit happens BEFORE that block write = the atomic
              * point for the CH19 pair. 13068 partner = elst_hook (4FA9E8), same
              * reconfigure instant => the trio lands coherently. */
-            int hit = 0;
-            if (MEM(gp + 0x20) == 0x923u) { MEM(gp + 0x20) = 0x437u; hit = 1; }
-            if (MEM(gp + 0x1c) == 0x923u) { MEM(gp + 0x1c) = 0x437u; hit = 1; }
-            if (MEM(gp + 0x04) == 0x118u) { MEM(gp + 0x04) = 0xc78u; hit = 1; }
-            if (hit) c19f_subs++;
+            /* B777 — TIER A: the CH19 consumer must only be told to expect 1079
+             * rows once the rec4 record that produces them is really loaded. */
+            if (!v777_rec4_live()) {
+                v777_blocked++;
+            } else {
+                int hit = 0;
+                if (MEM(gp + 0x20) == 0x923u) { MEM(gp + 0x20) = 0x437u; hit = 1; }
+                if (MEM(gp + 0x1c) == 0x923u) { MEM(gp + 0x1c) = 0x437u; hit = 1; }
+                if (MEM(gp + 0x04) == 0x118u) { MEM(gp + 0x04) = 0xc78u; hit = 1; }
+                if (hit) c19f_subs++;
+            }
         }
         /* === BUILD 55 — CH19 (0x19) off1b 2:1 ROW-SKIP experiment (DECISIVE: does CH19 feed preview?) ===
          * CH19 reads the full-FOV ~2339 capture (0d3). Read every OTHER row: off1b += one source
@@ -7781,7 +8061,7 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                                        _i, (unsigned)ov_set[_i], (int)ov_seen[_i],
                                        (unsigned)ov_nat[_i], (int)ov_nat_hi[_i], off);
                                 }
-                                WL("V_OV_BUILD: id=773 b4w=%d b4arm=%d cpIdx=%d tgt=%d | C0F11394=%08x | LIVE164=%08x | b7_hits=%d",
+                                WL("V_OV_BUILD: id=777 b4w=%d b4arm=%d cpIdx=%d tgt=%d | C0F11394=%08x | LIVE164=%08x | b7_hits=%d",
                                    (int)b4_writes,
                                    (int)WEAK_READ(b4_arm), (int)WEAK_READ(crop_preset_index), (int)WEAK_READ(b4_target),
                                    (unsigned)MEM(0xC0F11394), (unsigned)MEM(0x01E81BE4),

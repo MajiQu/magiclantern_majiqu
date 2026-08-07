@@ -1326,6 +1326,17 @@ volatile int dev_dec_sub = 256;    /* rows subtracted in arm=2 (mild coherent pr
  * DecodeLosslessRawPath FUN_003d3f04 -> FUN_003d4248(geom) -> FUN_00420454 ->
  * EngDrvOut(0xC0F13068,(W-1)|(V-1)<<16) = the already-hooked engio chokepoint. */
 volatile int c13_arm = 0;
+/* B774 — FULL SET master switch. 1 = arm the whole coherent V2 package in one
+ * click (sel+e24+hivw5+rw+c13). 2 = additionally m578 (C0F08578 0x100->0 =
+ * X5-style MARV display mode, consumed by cam_dump). B773 test closed the state
+ * matrix: alive NEEDS BOTH 13068=0x0437077f AND 08578=0 (each alone = frozen;
+ * B765 "symptom" verdict was an incomplete-set artifact). Mirrored edge-triggered
+ * in crop_rec_polling_cbr. */
+volatile int fullset_arm = 0;
+static int fullset_prev = 0;
+/* B777 — set by the master-switch edge, consumed by the self-bounce in the
+ * polling CBR (arming and its reconfigure are one operation, see there). */
+static int fullset_bounce_pending = 0;
 /* BUILD 66 — LESRSZ V-ratio shrink (EEKO YUV resize = THE settable downscaler,
  * [[project_downscaler_FOUND_lesrsz_2026_06_09]]). Hook = builder FUN_0068b1f8 num/denom
  * substitute (cam_dump) -> 8-reg cluster + out-dims derived coherently. 0=off, 1=log-only
@@ -4379,6 +4390,20 @@ static struct menu_entry crop_rec_menu[] =
                           "NEVER zoom while armed: OFF first, wait 1 s, then zoom. RECOVER=power-cycle.\n",
             },
             {
+                .name   = "B777 FULL SET 1x3",
+                .priv   = (int*)&fullset_arm,
+                .max    = 4,
+                .choices = CHOICES("OFF", "1 SET (5 pak)", "2 SET+m578", "3 +REQ/ed18 X5disp", "4 +mi1/mi2 force"),
+                .help   = "ONE switch = whole coherent V2 set. SELF-BOUNCING (B777).",
+                .help2  = "1: arms all five items below at once (they mirror the value).\n"
+                          "2: + C0F08578 0x100->0 (m578).\n"
+                          "3: + te2 REQ 0x07->0x17 + CH18 yb 2339 = full alive cluster.\n"
+                          "4: + te2 mi1/mi2 -> (4,0) direct — ONLY if 3 leaves APP at 07.\n"
+                          "B777: every subst waits for the APPLIED set (rec4+out+window),\n"
+                          "and arming bounces LV itself — no manual protocol needed.\n"
+                          "Watch BBOX 'DELTA:' line. RECOVER=power-cycle.\n",
+            },
+            {
                 .name   = "B773 c13 decoder 1080",
                 .priv   = (int*)&c13_arm,
                 .max    = 1,
@@ -5106,6 +5131,40 @@ static void iso()
 /* when closing ML menu, check whether we need to refresh the LiveView */
 static unsigned int crop_rec_polling_cbr(unsigned int unused)
 {
+    /* B774 — FULL SET master switch mirror (edge-triggered: fires only when the
+     * master value CHANGES, so the individual items stay usable for diagnostics
+     * afterwards). One toggle = the whole coherent V2 package at once (user ask
+     * 2026-08-06 + pravidlo balíku: no partial-arm windows between menu clicks). */
+    if (fullset_arm != fullset_prev)
+    {
+        if (fullset_arm >= 1)
+        {
+            sel_arm  = 1;   /* rec4 scaler */
+            e24_arm  = 1;   /* EDMAC#24 photo-buffer redirect */
+            hivw_arm = 5;   /* HIV window 1600 (list + reassert) */
+            rw_arm   = 1;   /* readwin raise 1600 */
+            c13_arm  = 1;   /* decoder V-count 1080 (B773) */
+        }
+        else
+        {
+            c13_arm  = 0;   /* reverse order on disarm */
+            rw_arm   = 0;
+            hivw_arm = 0;
+            sel_arm  = 0;
+            e24_arm  = 0;
+        }
+        fullset_prev = fullset_arm;
+        /* B777 — the master switch now BOUNCES ITSELF. B776's whole failure was
+         * a human protocol race: the user armed while already in LV, the set
+         * needed a reconfigure it never got, and the substitutions fired onto
+         * the untouched native pipeline. Bilal never leaves this to the user —
+         * arming and the reconfigure that consumes it are one operation
+         * (crop_rec_polling_cbr -> set_zoom(other) -> set_zoom(back), under
+         * gui_uilock so no manual zoom can interleave). The flag is consumed
+         * below, after the menu-closed / in-LV / not-recording guards. */
+        fullset_bounce_pending = 1;
+    }
+
     /* v224 — research snapshot. Runs FIRST, unconditional on toggle.
      * No gates beyond toggle + lv. Captures each zoom mode once when stable. */
     if (bilal_v224 && lv && !RECORDING)
@@ -6443,6 +6502,7 @@ if (CROP_PRESET_MENU == CROP_PRESET_1x3 || CROP_PRESET_MENU == CROP_PRESET_anamo
         return CBR_RET_CONTINUE;
     }
     
+    int bounced_here = 0;   /* B777: don't reconfigure twice in one tick */
     if (lv_dirty)
     {
         /* do we need to refresh LiveView? */
@@ -6460,11 +6520,36 @@ if (CROP_PRESET_MENU == CROP_PRESET_1x3 || CROP_PRESET_MENU == CROP_PRESET_anamo
                 set_zoom(old_zoom);
                 gui_uilock(UILOCK_NONE);
                 info_led_off();
+                bounced_here = 1;
             }
         }
         lv_dirty = 0;
     }
-    
+
+    /* B777 — consume the master-switch bounce (see the arm mirror at the top of
+     * this CBR). Everything above already guarantees: in LV, ML menu closed, not
+     * recording raw. We are in shoot_task, so prop_request_change_wait may block
+     * here (it must NEVER be called from a prop handler — that deadlocks). After
+     * this returns, the coherent set has had its reconfigure and the applied-state
+     * gates in cam_dump open by themselves. */
+    if (fullset_bounce_pending && bounced_here)
+    {
+        /* the lv_dirty path above already reconfigured this tick — that bounce
+         * serves the set just as well, so consume the request without a second one. */
+        fullset_bounce_pending = 0;
+    }
+    else if (fullset_bounce_pending && !RECORDING)
+    {
+        fullset_bounce_pending = 0;
+        info_led_on();
+        gui_uilock(UILOCK_EVERYTHING);
+        int fs_old_zoom = lv_dispsize;
+        set_zoom(lv_dispsize == 1 ? 5 : 1);
+        set_zoom(fs_old_zoom);
+        gui_uilock(UILOCK_NONE);
+        info_led_off();
+    }
+
     if ((crop_preset == CROP_PRESET_CENTER_Z || crop_preset ==  CROP_PRESET_33K) &&
         (lv_dispsize == 5 || lv_dispsize == 10))
     {
