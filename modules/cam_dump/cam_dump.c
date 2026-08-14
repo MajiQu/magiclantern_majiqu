@@ -1336,7 +1336,7 @@ static void v251_idle_task(void *unused)
                      * and costs the stack nothing. */
                     static char bb[512];   /* B777: + DELTA line */
                     int n = snprintf(bb, sizeof(bb),
-                        "id=777 up=%d lv=%d ds=%d | td=%d tdl=%d s68=%d | "
+                        "id=791 up=%d lv=%d ds=%d | td=%d tdl=%d s68=%d | "
                         "fs=%d dda=%d c13a=%d hivw=%d e24=%d/%d/%d/%d sel=%d rw=%d | "
                         "rec=%d g44=%08x g164=%08x rwd=%d/%d of=%d | "
                         "ed18=%d/%d 184=%d/%d re=%d m578=%d/%d/%d c19=%d c13re=%d c13s=%d/%d "
@@ -3052,6 +3052,25 @@ static volatile uint32_t vssdev_postwrite_c = 0;   /* B47: p[0xc] re-read immedi
 /* Struct dump: r0 -> param block. H slots [9][10][0x13] (v239-proven), V slots
  * [7][8][0xb][0xc][0x14] (convergence memory). Capture to find which holds V (~1274/1287). */
 static volatile uint32_t vssdev_slot[8]     = {0}; /* [0]=p[7] [1]=p[8] [2]=p[0xb] [3]=p[0xc] [4]=p[0x14] [5]=p[9] [6]=p[10] [7]=p[0x13] */
+/* === B791 (2026-08-14) — FULL input-struct capture per display mode =========
+ * KOREKCE: vssdev_hook sedí na FUN_0050a688 ENTRY (SSLT field builder), NE na
+ * 0xFF3432F8 (ten byl 2026-05-24 vypnut). Ghidra decomp 2026-08-14: builder
+ * čte p[0]..p[0x14] (21 dw; p[0]=mode-idx tbl, p[1]=fmt-idx, p[3]=parity,
+ * p[5]/p[6]=H dims (×4), p[7]/p[8]=V dims, p[9..0xc]=window H/V,
+ * p[0x11]/p[0x12]=region-split flagy, p[0x13]/p[0x14]=offsety) a derivuje
+ * z nich VŠECH ~0x34 output polí → substituce VSTUPŮ zde = Canon si zbytek
+ * doderivuje koherentně sám (Bilal logika, upstream chokepoint).
+ * B791 = pasivní capture 27 dw (0x6c, rezerva nad 0x54) per mode:
+ * X1 ring ×4 (historie přes arm/bounce, slotseq = pořadí), X5/X10 = poslední
+ * nativní koherentní reference (alive běžel X5 display topologii). */
+#define VSD_NW 27
+static volatile uint32_t vsd_x1_ring[4][VSD_NW];
+static volatile uint32_t vsd_x1_slotseq[4] = {0};  /* 1-based capture # v slotu; 0 = prázdný */
+static volatile uint32_t vsd_x1_seq  = 0;
+static volatile uint32_t vsd_x5[VSD_NW];
+static volatile uint32_t vsd_x5_cnt  = 0;
+static volatile uint32_t vsd_x10[VSD_NW];
+static volatile uint32_t vsd_x10_cnt = 0;
 static void vssdev_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
     vssdev_hits++;
@@ -3059,9 +3078,22 @@ static void vssdev_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
     vssdev_native_v = p1;               /* r0 = struct ptr */
     int mode = WEAK_READ(vssdev_mode);
     (void)mode;
-    if (WEAK_READ(crop_preset_index) != 1 || lv_dispsize != 1) return;
     if (!p1 || (p1 & 3)) return;
     volatile uint32_t* p = (volatile uint32_t*)p1;
+    /* B791: full 27-dw input-struct capture per display mode — PASIVNÍ, bez
+     * preset gate (X5/X10 nativní referenci potřebujeme i mimo 1x3). */
+    {
+        int ds = lv_dispsize;
+        volatile uint32_t* dst = 0;
+        if (ds == 1) {
+            uint32_t si = vsd_x1_seq & 3;
+            dst = vsd_x1_ring[si];
+            vsd_x1_slotseq[si] = ++vsd_x1_seq;
+        } else if (ds == 5)  { dst = vsd_x5;  vsd_x5_cnt++;  }
+        else if (ds == 10)   { dst = vsd_x10; vsd_x10_cnt++; }
+        if (dst) for (int i = 0; i < VSD_NW; i++) dst[i] = p[i];
+    }
+    if (WEAK_READ(crop_preset_index) != 1 || lv_dispsize != 1) return;
     /* LOG always-on: native develop crop V slots (p[0xc]=active~1288, p[8]=window~1318) */
     vssdev_slot[0] = p[7];   vssdev_slot[1] = p[8];   vssdev_slot[2] = p[0xb];
     vssdev_slot[3] = p[0xc]; vssdev_slot[4] = p[0x14];
@@ -7288,6 +7320,32 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                                (int)vssdev_slot[0], (int)vssdev_slot[1], (int)vssdev_slot[2],
                                (int)vssdev_slot[3], (int)vssdev_slot[4],
                                (int)vssdev_slot[5], (int)vssdev_slot[6], (int)vssdev_slot[7]);
+                            /* B791: plný FUN_0050a688 input struct (27 dw) per mode.
+                             * X1 = ring posledních 4 (seq = pořadí capture, vyšší = novější),
+                             * X5/X10 = poslední nativní. 3 řádky (A/B/C) à 9 dw per struct. */
+                            WL("V791_SD: x1seq=%d x5cnt=%d x10cnt=%d",
+                               (int)vsd_x1_seq, (int)vsd_x5_cnt, (int)vsd_x10_cnt);
+                            #define WL_VSD(tag, seq, arr) do { \
+                                WL("V791_SD%s seq=%d A: %08x %08x %08x %08x %08x %08x %08x %08x %08x", \
+                                   tag, (int)(seq), (unsigned)(arr)[0], (unsigned)(arr)[1], (unsigned)(arr)[2], \
+                                   (unsigned)(arr)[3], (unsigned)(arr)[4], (unsigned)(arr)[5], \
+                                   (unsigned)(arr)[6], (unsigned)(arr)[7], (unsigned)(arr)[8]); \
+                                WL("V791_SD%s seq=%d B: %08x %08x %08x %08x %08x %08x %08x %08x %08x", \
+                                   tag, (int)(seq), (unsigned)(arr)[9], (unsigned)(arr)[10], (unsigned)(arr)[11], \
+                                   (unsigned)(arr)[12], (unsigned)(arr)[13], (unsigned)(arr)[14], \
+                                   (unsigned)(arr)[15], (unsigned)(arr)[16], (unsigned)(arr)[17]); \
+                                WL("V791_SD%s seq=%d C: %08x %08x %08x %08x %08x %08x %08x %08x %08x", \
+                                   tag, (int)(seq), (unsigned)(arr)[18], (unsigned)(arr)[19], (unsigned)(arr)[20], \
+                                   (unsigned)(arr)[21], (unsigned)(arr)[22], (unsigned)(arr)[23], \
+                                   (unsigned)(arr)[24], (unsigned)(arr)[25], (unsigned)(arr)[26]); \
+                            } while (0)
+                            for (int _ri = 0; _ri < 4; _ri++) {
+                                if (!vsd_x1_slotseq[_ri]) continue;
+                                WL_VSD("X1", vsd_x1_slotseq[_ri], vsd_x1_ring[_ri]);
+                            }
+                            if (vsd_x5_cnt)  WL_VSD("X5",  vsd_x5_cnt,  vsd_x5);
+                            if (vsd_x10_cnt) WL_VSD("X10", vsd_x10_cnt, vsd_x10);
+                            #undef WL_VSD
                             /* vPVCTL: real Preview_Control V source. live_c88/c94: one==1273=V,
                              * ==1903=H. After PATCH: check if C0F11394 changed = propagated. */
                             WL("V_OV_PVCTL: mode=%d sel=%d vpct=%d writes=%d c88=%08x c94=%08x base=%08x wrote=%08x",
