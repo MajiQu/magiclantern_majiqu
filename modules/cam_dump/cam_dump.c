@@ -933,6 +933,35 @@ static volatile uint32_t mi_hist = 0, mi_hist_last = 0xFFFFFFFF, mi_unknown = 0;
 /* B779 — how often mi1 was found back at the X1 value 1 (the harmful one), and how
  * many holds the high-rate setedmac path had to do vs the 5 Hz tick. */
 static volatile uint32_t mi_saw1 = 0, mi_hook_writes = 0;
+/* === B794 (2026-08-15) — DYNAMIC TRANSITION WATCH (user „červ" nápad) ==========
+ * Statický ROM x-ref na state fieldy vrací [] — adresují se přes base registr, tak
+ * je Ghidra nevidí (= proč jsme mi1/APP/+0x90 writery nikdy nenašli staticky). Řešení:
+ * dynamický watch v nejrychlejším hooku (engio ~800k/dump). Zaznamenej KAŽDOU změnu
+ * sledovaných state slov + fázový kontext (rec4_live/pdm_zoom/ds) → empirická sekvence
+ * přechodů = kdy se mi1 stane 6 (X10) a kdy APP uvázne na 0x07, ve které fázi.
+ * Úroveň A (tady): vidí KDY + na CO + v jaké fázi (ne PC writera = to je Úroveň B
+ * s CP15 watchpointem, později). ctx = rec4live<<0 | pdmzoom<<4 | (ds&0xf)<<8. */
+#define WT_N 24
+static volatile uint32_t wt_tag[WT_N];   /* 0=mi1 1=mi2 2=APP 3=REQ 4=dyn90 5=zcw98 6=zcw9c */
+static volatile uint32_t wt_val[WT_N];    /* new value */
+static volatile uint32_t wt_ctx[WT_N];    /* phase context */
+static volatile uint32_t wt_ms[WT_N];     /* ms clock */
+static volatile uint32_t wt_idx = 0, wt_cnt = 0;
+static volatile uint32_t wt_last[8] = {0xFFFFFFFF,0xFFFFFFFF,0xFFFFFFFF,0xFFFFFFFF,
+                                       0xFFFFFFFF,0xFFFFFFFF,0xFFFFFFFF,0xFFFFFFFF};
+static inline void wt_check(uint32_t tag, uint32_t cur)
+{
+    if (cur == wt_last[tag]) return;
+    wt_last[tag] = cur;
+    if (wt_cnt == 0 && wt_idx == 0) { /* first-ever seeds silently to avoid a full ring of inits */ }
+    uint32_t i = wt_idx & (WT_N - 1);
+    wt_tag[i] = tag; wt_val[i] = cur;
+    wt_ctx[i] = (uint32_t)((MEM(0x01E81A80) == 4 ? 1u : 0u)
+              | (((MEM(0x56424) >> 16) & 0xF) << 4)
+              | (((uint32_t)lv_dispsize & 0xF) << 8));
+    wt_ms[i] = (uint32_t)get_ms_clock();
+    wt_idx++; wt_cnt++;
+}
 /* B784 — defined further down (dump trigger queue); used by the applied-state
  * auto-dump in the 5 Hz block above it. */
 static inline void pt_tq_push(char reason, uint32_t sweep_val);
@@ -952,6 +981,25 @@ extern volatile int __attribute__((weak)) fullset_retries;   /* B782 convergence
 /* B792 — SSLT input-struct substitution counters (hook je až níže, BBOX je tady nahoře) */
 static volatile uint32_t vsd_sub_cnt   = 0;  /* substitutions performed */
 static volatile uint32_t vsd_sub_lastc = 0;  /* orig p[0xc] seen by last subst (0x508=X1 came in, 0x318=already ours/X5) */
+/* B801 — frame-trigger hook countery (fp_hook je až níže, BBOX je nahoře) */
+static volatile int      fp_install_ret = -1;
+static volatile uint32_t fp_hits    = 0;
+static volatile uint32_t fp_last_ms = 0;
+static volatile uint32_t fp_p3_or   = 0;   /* OR všech param_3 (job bity) */
+static volatile uint32_t fp_prev_ms = 0;
+static volatile uint32_t fp_max_gap = 0;   /* max mezera mezi voláními (ms) = stall detekce */
+/* B803 — completion cb hook (FUN_005112b8): proč LVDV task čeká? Completion doběhne?
+ * param_2 (r1) = error code (completion cb: if param_2!=0 → error path). Když completion
+ * counter STOJÍ (nevolá se) = stage se zasekne PŘED completion → task čeká věčně. */
+static volatile int      cp_install_ret = -1;
+static volatile uint32_t cp_hits    = 0;
+static volatile uint32_t cp_last_ms = 0;
+static volatile uint32_t cp_p2_last = 0;   /* poslední param_2 (error code) */
+static volatile uint32_t cp_p2_err  = 0;   /* kolikrát param_2 != 0 (completion s chybou) */
+/* B804 — snapshot fp_hits při zapnutí force (level>=8). fparm = fp_hits - fp_at_arm =
+ * kolik develop framů proběhlo OD armování force. Velké = force NEZABÍJÍ trigger (freeze
+ * nativní/hlubší); 0/malé = trigger umřel při force (náš zásah). */
+static volatile uint32_t fp_at_arm = 0;
 /* B766 — CH19 consumer-half follow (see setedmac block) */
 static volatile uint32_t c19f_subs = 0;
 /* B767 — 13068 develop-count reassert */
@@ -1098,6 +1146,51 @@ static inline void v780_assert_disp_geom(void)
             gx5_writes++;
         }
     }
+}
+/* === B797 (2026-08-15) — compositor pole na ALIVE (master level 9) =============
+ * Offline diff náš B796 (obraz jen dole, šum nahoře, freeze) vs alive 08-05
+ * (celý frame, živý 200s), V_OV_COMP/COMPW:
+ *   +0x1c0 (g1c0): my 0x01  vs alive 0x13 (19)   <- největší diff, comp layer/segment
+ *   +0x1c4 (g1c4): my 0x01  vs alive 0x33 (51)
+ *   +0x194 (g194): my 0xef  vs alive 0xd8 (216)  <- comp window V
+ *   +0x19c (g19c): my 0xa0  vs alive 0xbf (191)
+ * Pole nikdy nezapisovaná; alive je měl přesně takto. Bilal třída (kopíruj
+ * alive-měřenou hodnotu na source pole, ne tip). Gated level>=9 (level 8 zachován
+ * pro návrat), applied X1, assert. Hypotéza: řídí V-rozsah compositoru (proč kreslí
+ * jen dolní část) a/nebo per-frame opakování (freeze). */
+static const struct { uint16_t off; uint32_t val; } v797_comp[] = {
+    { 0x1c0, 0x13 }, { 0x1c4, 0x33 }, { 0x194, 0xd8 }, { 0x19c, 0xbf },
+};
+static volatile uint32_t v797_writes = 0;
+static inline void v797_comp_assert(void)
+{
+    for (unsigned i = 0; i < sizeof(v797_comp)/sizeof(v797_comp[0]); i++) {
+        uint32_t cur = MEM(V777_GCFG + v797_comp[i].off);
+        if ((cur & 0xFFFFu) != v797_comp[i].val) {
+            MEM(V777_GCFG + v797_comp[i].off) =
+                (cur & 0xFFFF0000u) | v797_comp[i].val;
+            v797_writes++;
+        }
+    }
+}
+/* === B798 (2026-08-15) — FREEZE recon: pending stage-job maska ================
+ * FUN_00184068 spustí develop+completion JEN když piVar1[4]==0 (pending maska všech
+ * stage-jobů). Freeze = maska nikdy 0 (YUV stage nevyčistí bit, APP=07). Čteme masku
+ * za běhu → nenulový bit = zaseklá stage. Deref runtime ptr (robustní přes literál). */
+/* B799 FIX: ROM literál runtime = Ghidra addr + 0xFF000000 (5D3 konvence). Byl bug
+ * 0x00183b44 → garbage. Správně 0xFF183b44 (drží ptr na RAM context 0x00026408). */
+static inline uint32_t v798_pend_ctx(void)  { return MEM(0xFF183b44); }
+static inline uint32_t v798_pend_mask(void)
+{
+    uint32_t c = v798_pend_ctx();
+    if (c < 0x1000u || c >= 0x20000000u) return 0xEEEEEEEEu;
+    return MEM(c + 0x10);
+}
+static inline uint32_t v798_yuv_status(void)
+{
+    uint32_t c = MEM(0xFF5111a8);
+    if (c < 0x1000u || c >= 0x20000000u) return 0xEEEEEEEEu;
+    return MEM(c + 0x1c);
 }
 static inline int v777_set_applied(void)
 {
@@ -1339,11 +1432,12 @@ static void v251_idle_task(void *unused)
                      * and costs the stack nothing. */
                     static char bb[512];   /* B777: + DELTA line */
                     int n = snprintf(bb, sizeof(bb),
-                        "id=792 up=%d lv=%d ds=%d | td=%d tdl=%d s68=%d | "
+                        "id=805 up=%d lv=%d ds=%d | td=%d tdl=%d s68=%d | "
                         "fs=%d dda=%d c13a=%d hivw=%d e24=%d/%d/%d/%d sel=%d rw=%d | "
                         "rec=%d g44=%08x g164=%08x rwd=%d/%d of=%d | "
                         "ed18=%d/%d 184=%d/%d re=%d m578=%d/%d/%d c19=%d c13re=%d c13s=%d/%d "
-                        "req=%02x/%02x/%d mi=%d/%d/%d/%d te2=%04x/%04x h=%08x u=%d c13l=%08x sds=%d/%03x\n",
+                        "req=%02x/%02x/%d mi=%d/%d/%d/%d te2=%04x/%04x h=%08x u=%d c13l=%08x sds=%d/%03x "
+                        "zcw90=%x lrat=%d/%d cmp=%d pend=%x@%x yst=%x fp=%d/%dms/p%x/ir%d/sc%dms cp=%d/%d/%x/ir%d fparm=%d\n",
                         (int)(get_ms_clock() / 1000), lv, (int)lv_dispsize,
                         (int)bb_teardown_ct, (int)(bb_teardown_last / 1000),
                         (int)bb_6804_ct,
@@ -1367,7 +1461,19 @@ static void v251_idle_task(void *unused)
                         (unsigned)(MEM(v777_te2_entry() + 0x08) & 0xFFFFu),
                         (unsigned)mi_hist, (int)mi_unknown,
                         (unsigned)c13068_last,
-                        (int)vsd_sub_cnt, (unsigned)(vsd_sub_lastc & 0xFFFu));
+                        (int)vsd_sub_cnt, (unsigned)(vsd_sub_lastc & 0xFFFu),
+                        (unsigned)MEM(0x01E8053C + 0x90),
+                        (int)MEM((V777_TE2_TBL + MEM(0x01E8053C + 0x10) * 0x488u
+                                  + MEM(0x01E8053C + 0x14) * 0xE8u) + 0x48),
+                        (int)MEM((V777_TE2_TBL + MEM(0x01E8053C + 0x10) * 0x488u
+                                  + MEM(0x01E8053C + 0x14) * 0xE8u) + 0x4c),
+                        (int)v797_writes,
+                        (unsigned)v798_pend_mask(), (unsigned)v798_pend_ctx(),
+                        (unsigned)v798_yuv_status(),
+                        (int)fp_hits, (int)fp_max_gap, (unsigned)fp_p3_or, (int)fp_install_ret,
+                        (int)(fp_last_ms ? ((uint32_t)get_ms_clock() - fp_last_ms) : -1),
+                        (int)cp_hits, (int)cp_p2_err, (unsigned)cp_p2_last, (int)cp_install_ret,
+                        (int)(fp_at_arm ? (int)(fp_hits - fp_at_arm) : -1));
                     /* === B777 — in-camera ALIVE-REF diff (user request) =======
                      * The offline tools/diff_dumps.py run that cracked the state
                      * matrix needed two dumps, a card swap and a laptop. These 15
@@ -1636,10 +1742,21 @@ static void v251_idle_task(void *unused)
                 && v777_tier_a()) {
                 uint32_t m1 = MEM(0x01E8053C + 0x10);
                 uint32_t m2 = MEM(0x01E8053C + 0x14);
-                if (m1 != 4u) {
+                /* B796 — 3-cestná mi hold logika:
+                 * level >=8 = FORCE mi1=5 (X5 display entry (5,0)=45/32=alive geom;
+                 *   develop drží nezávisle přes SSLT subst level 6). Test duality:
+                 *   B795 test ukázal, že X5-nativ (5,0) je přesný cíl a v X1 armovaném
+                 *   nám mi1 uvázne na 4 → LESRSZ (4,0) bypass. Force 5 = přímý test.
+                 * level 7 = relax (nech 5 být, jinak →4). level <7 = přísný !=4→4. */
+                int m_lvl = WEAK_READ(fullset_arm);
+                uint32_t m_tgt = (m_lvl >= 8) ? 5u : 4u;
+                int m_bad = (m_lvl >= 8) ? (m1 != 5u)
+                          : (m_lvl >= 7) ? (m1 != 4u && m1 != 5u)
+                          : (m1 != 4u);
+                if (m_bad) {
                     if (m1 == 1u) mi_saw1++;
                     else if (m1 != 5u && m1 != 6u) mi_unknown = m1;
-                    MEM(0x01E8053C + 0x10) = 4u;
+                    MEM(0x01E8053C + 0x10) = m_tgt;
                     mi_writes++;
                     if (mi_writes > 1) mi_reverts++;   /* had to re-assert = it drifted */
                 }
@@ -1681,6 +1798,7 @@ static void v251_idle_task(void *unused)
             if (fsl5 >= 5 && lv && WEAK_READ(crop_preset_index) == 1
                 && v777_set_applied() && v777_pdm_x1()) {
                 v780_assert_disp_geom();
+                if (fsl5 >= 9) v797_comp_assert();   /* B797 compositor pole na alive */
             }
         }
         /* === B784 — AUTO-DUMP the applied state ================================
@@ -1703,12 +1821,36 @@ static void v251_idle_task(void *unused)
                 if (app_ticks < 1000) app_ticks++;
                 if (app_ticks >= 15 && !app_dumped) {   /* ~3 s at 5 Hz */
                     app_dumped = 1;
-                    pt_tq_push('R', 0);
+                    pt_tq_push('A', 0);   /* B795: 'A' = AUTO-dump (odliš od ručního 'R'; user request) */
                 }
             } else {
                 app_ticks = 0;
                 app_dumped = 0;                          /* re-arm for the next epoch */
             }
+            /* B804 — snapshot fp_hits při přechodu na force (level>=8) */
+            static int fp_fs_prev = 0;
+            int fp_fsl = WEAK_READ(fullset_arm);
+            if (fp_fsl >= 8 && fp_fs_prev < 8) fp_at_arm = fp_hits;
+            fp_fs_prev = fp_fsl;
+            /* === B805 (2026-08-15, user nápad) — STALL-TRIGGERED AUTO-DUMP ========
+             * Modul sám zachytí okamžik smrti frame triggeru: armed + běžel (fparm>20)
+             * + fp_hits se nezvýšil ~2s (10 ticků @5Hz) → trigger právě umřel → auto
+             * dump 'A' PŘESNĚ ve freeze okamžiku. User jen armuje + čeká, dump se pořídí
+             * sám. Rychlejší+spolehlivější testy (žádné ruční odpočítávání). */
+            static uint32_t fp_prev_idle = 0;
+            static int fp_still = 0, stall_dumped = 0;
+            if (fp_fsl >= 8 && lv && fp_at_arm && (fp_hits - fp_at_arm) > 20u) {
+                if (fp_hits == fp_prev_idle) {
+                    if (fp_still < 1000) fp_still++;
+                } else { fp_still = 0; stall_dumped = 0; }
+                if (fp_still >= 10 && !stall_dumped) {   /* ~2s bez nového develop framu = trigger mrtvý */
+                    stall_dumped = 1;
+                    pt_tq_push('A', 0);                  /* dump v okamžiku trigger death */
+                }
+            } else {
+                fp_still = 0; stall_dumped = 0;
+            }
+            fp_prev_idle = fp_hits;
         }
         /* BUILD 96 — E24 direct write (crop_rec menu arm=2). C0F26808 is programmed
          * ONCE at LV init (constant across every dump; no per-frame recompute writer
@@ -3425,6 +3567,31 @@ static void build3_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 #define B3M_HOOK_ADDR 0xFF34310C
 #define B3M_HOOK_ORIG 0xE92D4070   /* stmdb sp!,{r4,r5,r6,lr} (memory-read confirmed) */
 static volatile int      b3m_install_ret = -1;
+/* === B801 (2026-08-15) — FRAME TRIGGER hook: ssdevProcessPath FUN_00184068 =====
+ * Freeze diagnóza (B800): pending maska konstantní 0 → develop path se nespouští
+ * per-frame. Statická Ghidra x-ref na 184068 = [] (volán nepřímo). Dynamický hook =
+ * spolehlivě změří, JESTLI a JAK ČASTO se ssdevProcessPath volá v applied stavu.
+ * ARM prologue 0xE92D4070. r0=param_1, r1=param_2, r2=param_3 (job bit → pending maska).
+ * Lehký (per-frame hot): jen counter + p3 OR + poslední ms + rate okno.
+ * (Countery deklarované nahoře u fullset extern — BBOX je čte dřív v souboru.) */
+static void fp_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
+{
+    (void)stack; (void)pc;
+    fp_hits++;
+    fp_p3_or |= regs[2];
+    uint32_t now = (uint32_t)get_ms_clock();
+    if (fp_prev_ms) { uint32_t g = now - fp_prev_ms; if (g > fp_max_gap && g < 100000) fp_max_gap = g; }
+    fp_prev_ms = now;
+    fp_last_ms = now;
+}
+static void cp_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
+{
+    (void)stack; (void)pc;
+    cp_hits++;
+    cp_p2_last = regs[1];             /* param_2 = error code */
+    if (regs[1] != 0) cp_p2_err++;
+    cp_last_ms = (uint32_t)get_ms_clock();
+}
 static volatile uint32_t b3m_hits  = 0;
 static volatile uint32_t b3m_p2    = 0;            /* param_2 base (expect 00046690) */
 static volatile uint32_t b3m_out[3][12] = {{0}};   /* OUT+0x40..0x6c per dispsize */
@@ -3789,11 +3956,34 @@ static void engio_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
      * 1904/1274 (hence V739_ENT still showing the X1 bypass entry). saw1=1 proves
      * the excursions are real but rare, so they have to be closed at the finest
      * granularity available, not chased at 5 or 70 Hz. */
-    if (WEAK_READ(fullset_arm) >= 4 && MEM(0x01E8053C + 0x10) == 1u
-        && v777_tier_a()) {
-        MEM(0x01E8053C + 0x10) = 4u;
-        mi_saw1++;
-        mi_hook_writes++;
+    /* B796 — engio (nejrychlejší) mi hold. L8: force mi1=5 (přepiš cokoli !=5→5 v
+     * armed X1); L<8: stávající (jen X1-nativ 1→4).
+     * B803 SAFETY: force mi=5 JEN v čistém ustáleném X1 (lv_dispsize==1 A pdm zoom==1).
+     * Hard freeze 2026-08-15 = force mi=5 prosákl do zoom X1→X5 přechodu → kolize →
+     * celá kamera zamrzla (baterka). lv_dispsize==1 navíc k tier_a to uzavře. */
+    if (WEAK_READ(fullset_arm) >= 4 && v777_tier_a()) {
+        uint32_t em1 = MEM(0x01E8053C + 0x10);
+        if (WEAK_READ(fullset_arm) >= 8) {
+            if (em1 != 5u && lv_dispsize == 1) { MEM(0x01E8053C + 0x10) = 5u; mi_hook_writes++; }
+        } else if (em1 == 1u) {
+            MEM(0x01E8053C + 0x10) = 4u;
+            mi_saw1++;
+            mi_hook_writes++;
+        }
+    }
+    /* B794 — dynamic transition watch (see wt_check). Armed only, hot path, read-only
+     * record of state-word transitions + phase. Answers empirically what static x-ref
+     * cannot: WHEN mi1 becomes 6 (X10) and WHEN APP sticks at 0x07, in which phase. */
+    if (WEAK_READ(fullset_arm) >= 1) {
+        uint32_t st = 0x01E8053C;
+        wt_check(0, MEM(st + 0x10));   /* mi1 */
+        wt_check(1, MEM(st + 0x14));   /* mi2 */
+        wt_check(2, MEM(st + 0x2c));   /* APP */
+        wt_check(3, MEM(st + 0x28));   /* REQ */
+        wt_check(4, MEM(st + 0x90));   /* dyn90 */
+        wt_check(5, MEM(st + 0x98));   /* zoom-crop-window dim1 */
+        wt_check(6, MEM(st + 0x9c));   /* zoom-crop-window dim2 */
+        wt_check(7, v798_pend_mask()); /* B800: pending stage-job maska přes čas — kmitá=pipeline běží (freeze v LCD), konstantní=stojí */
     }
     /* BUILD 89 — 2:1 sensor bin (gated bin_arm + 1x3 X1), ride Canon engio write. */
     if (WEAK_READ(bin_arm) >= 1 && lv_dispsize == 1 && WEAK_READ(crop_preset_index) == 1) {
@@ -5359,9 +5549,15 @@ static void setedmac_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
      * reads and a rare write. */
     if (WEAK_READ(fullset_arm) >= 4 && WEAK_READ(crop_preset_index) == 1
         && v777_tier_a()) {
-        if (MEM(0x01E8053C + 0x10) != 4u) {
-            if (MEM(0x01E8053C + 0x10) == 1u) mi_saw1++;
-            MEM(0x01E8053C + 0x10) = 4u;
+        uint32_t m795_m1 = MEM(0x01E8053C + 0x10);
+        int m796_lvl = WEAK_READ(fullset_arm);            /* B796 3-cestná: L8 force5, L7 relax, else strict */
+        uint32_t m796_tgt = (m796_lvl >= 8) ? 5u : 4u;
+        int m796_bad = (m796_lvl >= 8) ? (m795_m1 != 5u)
+                     : (m796_lvl >= 7) ? (m795_m1 != 4u && m795_m1 != 5u)
+                     : (m795_m1 != 4u);
+        if (m796_bad) {
+            if (m795_m1 == 1u) mi_saw1++;
+            MEM(0x01E8053C + 0x10) = m796_tgt;
             mi_hook_writes++;
         }
         if (MEM(0x01E8053C + 0x14) != 0u) { MEM(0x01E8053C + 0x14) = 0u; mi_hook_writes++; }
@@ -5371,6 +5567,7 @@ static void setedmac_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
          * corrected before the next consumer samples it. Only at master level 5. */
         if (WEAK_READ(fullset_arm) >= 5 && v777_set_applied()) {
             v780_assert_disp_geom();
+            if (WEAK_READ(fullset_arm) >= 9) v797_comp_assert();   /* B797 */
         }
     }
 
@@ -6739,7 +6936,7 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
         pt_dump_seq++;
         struct pt_dump_entry *d = &pt_dq[pt_dq_r];
 
-        if (!pt_write_allowed && !(lv && d->reason == 'R')) {
+        if (!pt_write_allowed && !(lv && (d->reason == 'R' || d->reason == 'A'))) {
             pt_dq_r = (pt_dq_r + 1) % PT_DQSIZE;
             continue;
         }
@@ -7478,6 +7675,50 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                                (int)WEAK_READ(vte2t_mi1), (int)WEAK_READ(vte2t_mi2),
                                (unsigned)WEAK_READ(vte2t_active), (int)WEAK_READ(vte2t_active_v),
                                (unsigned)WEAK_READ(vte2t_req), (unsigned)WEAK_READ(vte2t_app));
+                            /* === B793 (2026-08-15) — ZOOM-CROP-WINDOW + live LESRSZ ratio ===
+                             * ROM analýza dnes (session save 08-15): APP (+0x2c) = completion
+                             * bitmaska (bit 0x10 = YUV stage +0x1c doběhla), NE páka. Freeze =
+                             * LESRSZ konfiguruje entry (6,0)=X10 geom (45/16, poloviční 578x385)
+                             * místo alive (5,0)=X5 (45/32, 1152x768). mi1 mode-mapa (05-22):
+                             * X1=1/X5=5/X10=6 → kmitáme develop(4)↔X10(6), alive develop(4)↔X5(5).
+                             * Hypotéza: zoom-crop-window state+0x80..0x9c (v 05-22 X10-ONLY
+                             * nenulové: +0x90=1,+0x94=2,+0x98=288,+0x9c=192) je v našem applied
+                             * X1 stavu nenulové → tlačí display fázi na X10 entry (6). Dump ho +
+                             * live LESRSZ ratio z AKTIVNÍ entry (den +0x4c: 0x20=X5 alive,
+                             * 0x10=X10 drift). Čistý PASIVNÍ recon. */
+                            {
+                                uint32_t st = 0x01E8053C;
+                                uint32_t ent = V777_TE2_TBL + MEM(st + 0x10) * 0x488u
+                                                            + MEM(st + 0x14) * 0xE8u;
+                                WL("V793_ZCW: mi=%d/%d dyn90=%08x | zcw80=%08x 84=%08x 88=%08x 8c=%08x 90=%08x 94=%08x 98=%08x 9c=%08x",
+                                   (int)MEM(st + 0x10), (int)MEM(st + 0x14), (unsigned)MEM(st + 0x90),
+                                   (unsigned)MEM(st + 0x80), (unsigned)MEM(st + 0x84),
+                                   (unsigned)MEM(st + 0x88), (unsigned)MEM(st + 0x8c),
+                                   (unsigned)MEM(st + 0x90), (unsigned)MEM(st + 0x94),
+                                   (unsigned)MEM(st + 0x98), (unsigned)MEM(st + 0x9c));
+                                WL("V793_LRAT: ent=%08x r1_48=%d r1_4c=%d r2_50=%d r2_54=%d | expect X5=0x2d/0x20 X10=0x2d/0x10",
+                                   (unsigned)ent, (int)MEM(ent + 0x48), (int)MEM(ent + 0x4c),
+                                   (int)MEM(ent + 0x50), (int)MEM(ent + 0x54));
+                            }
+                            /* === B794 — dynamic transition watch dump (user „červ" A) ===
+                             * Ring přechodů sledovaných state slov. tag: 0=mi1 1=mi2 2=APP
+                             * 3=REQ 4=dyn90 5=zcw98 6=zcw9c. ctx: bit0=rec4live, nib1=pdmzoom,
+                             * nib2=ds. Čti jako sekvenci: „mi1→6 při ctx=X, pak APP zůstal 07". */
+                            WL("V794_WATCH: cnt=%d (tag:0mi1 1mi2 2APP 3REQ 4dyn90 5zcw98 6zcw9c 7pend | ctx=rec4|pdm<<4|ds<<8)",
+                               (int)wt_cnt);
+                            {
+                                /* B795 formát fix: ML snprintf neumí %-5s (padding u %s) →
+                                 * tiskni tag ČÍSLO (legenda v hlavičce). tag: 0mi1 1mi2 2APP
+                                 * 3REQ 4dyn90 5zcw98 6zcw9c. */
+                                int total = (int)wt_cnt; if (total > WT_N) total = WT_N;
+                                int start = (int)((wt_idx - total) & (WT_N - 1));
+                                for (int k = 0; k < total; k++) {
+                                    int i = (start + k) & (WT_N - 1);
+                                    WL("V794_W[%02d] tag=%d val=%08x ctx=%03x t=%dms",
+                                       k, (int)wt_tag[i], (unsigned)wt_val[i],
+                                       (unsigned)wt_ctx[i], (int)wt_ms[i]);
+                                }
+                            }
                             /* === B781 — full dump of the ACTIVE te2 entry =========
                              * EEKO decompile of the VRAM-path master (EekoDecompAt on
                              * 0x01E1744C, 2026-08-07) shows what it actually consumes:
@@ -9358,7 +9599,7 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                                (int)WEAK_READ(v231_chg_count),
                                (int)WEAK_READ(v231_ring_idx),
                                (int)WEAK_READ(v231_ring_wrap));
-                            if ((d->reason == 'X' || d->reason == 'P' || d->reason == 'R') &&
+                            if ((d->reason == 'X' || d->reason == 'P' || d->reason == 'R' || d->reason == 'A') &&
                                 WEAK_READ(v231_chg_count) > 0)
                             {
                                 int n231 = (int)WEAK_READ(v231_ring_wrap)
@@ -10306,6 +10547,12 @@ static unsigned int cam_dump_init(void)
      * after the 7-hook free-up. SSLT field builder FUN_0050a688 @0xFF50A688. */
     vssdev_install_ret = patch_hook_function(0xFF50A688, 0xe92d4ff8, &vssdev_hook,
                                              "cam_dump vSSDEV: develop crop V producer");
+    /* B801 — frame trigger hook (ssdevProcessPath per-frame counter) */
+    fp_install_ret = patch_hook_function(0xFF184068, 0xE92D4070, &fp_hook,
+                                         "cam_dump B801 frame-trigger ssdevProcessPath");
+    /* B803 — completion cb hook (proč LVDV task čeká) */
+    cp_install_ret = patch_hook_function(0xFF5112B8, 0xE92D40F8, &cp_hook,
+                                         "cam_dump B803 completion cb");
     /* BUILD 79 — SSDEV selector recon (passive). [[project_rom_template_family_2026_07_03]] */
     sel_install_ret = patch_hook_function(SEL_HOOK_ADDR, SEL_HOOK_ORIG, &sel_hook,
                                           "cam_dump SEL: SSDEV SetSsDevelopPathParam selector");
