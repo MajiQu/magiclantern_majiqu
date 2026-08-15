@@ -949,6 +949,9 @@ static inline uint32_t v777_te2_entry(void)
 }
 extern volatile int __attribute__((weak)) fullset_arm;
 extern volatile int __attribute__((weak)) fullset_retries;   /* B782 convergence re-bounces */
+/* B792 — SSLT input-struct substitution counters (hook je až níže, BBOX je tady nahoře) */
+static volatile uint32_t vsd_sub_cnt   = 0;  /* substitutions performed */
+static volatile uint32_t vsd_sub_lastc = 0;  /* orig p[0xc] seen by last subst (0x508=X1 came in, 0x318=already ours/X5) */
 /* B766 — CH19 consumer-half follow (see setedmac block) */
 static volatile uint32_t c19f_subs = 0;
 /* B767 — 13068 develop-count reassert */
@@ -1336,11 +1339,11 @@ static void v251_idle_task(void *unused)
                      * and costs the stack nothing. */
                     static char bb[512];   /* B777: + DELTA line */
                     int n = snprintf(bb, sizeof(bb),
-                        "id=791 up=%d lv=%d ds=%d | td=%d tdl=%d s68=%d | "
+                        "id=792 up=%d lv=%d ds=%d | td=%d tdl=%d s68=%d | "
                         "fs=%d dda=%d c13a=%d hivw=%d e24=%d/%d/%d/%d sel=%d rw=%d | "
                         "rec=%d g44=%08x g164=%08x rwd=%d/%d of=%d | "
                         "ed18=%d/%d 184=%d/%d re=%d m578=%d/%d/%d c19=%d c13re=%d c13s=%d/%d "
-                        "req=%02x/%02x/%d mi=%d/%d/%d/%d te2=%04x/%04x h=%08x u=%d c13l=%08x\n",
+                        "req=%02x/%02x/%d mi=%d/%d/%d/%d te2=%04x/%04x h=%08x u=%d c13l=%08x sds=%d/%03x\n",
                         (int)(get_ms_clock() / 1000), lv, (int)lv_dispsize,
                         (int)bb_teardown_ct, (int)(bb_teardown_last / 1000),
                         (int)bb_6804_ct,
@@ -1363,7 +1366,8 @@ static void v251_idle_task(void *unused)
                         (unsigned)(v777_te2_entry() & 0xFFFFu),
                         (unsigned)(MEM(v777_te2_entry() + 0x08) & 0xFFFFu),
                         (unsigned)mi_hist, (int)mi_unknown,
-                        (unsigned)c13068_last);
+                        (unsigned)c13068_last,
+                        (int)vsd_sub_cnt, (unsigned)(vsd_sub_lastc & 0xFFFu));
                     /* === B777 — in-camera ALIVE-REF diff (user request) =======
                      * The offline tools/diff_dumps.py run that cracked the state
                      * matrix needed two dumps, a card swap and a laptop. These 15
@@ -3098,6 +3102,35 @@ static void vssdev_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
     vssdev_slot[0] = p[7];   vssdev_slot[1] = p[8];   vssdev_slot[2] = p[0xb];
     vssdev_slot[3] = p[0xc]; vssdev_slot[4] = p[0x14];
     vssdev_slot[5] = p[9];   vssdev_slot[6] = p[10];  vssdev_slot[7] = p[0x13];
+    /* === B792 — koherentní substituce SSLT INPUT structu (fullset level 6) ====
+     * B791 measured (pt0001_005_P/010_R, 2026-08-15): X1-native vs X5-native
+     * input struct differ in exactly 7 dims:
+     *   p[4] 2->0, p[6] 0x820->0xEA0, p[8] 0x526->0x564, p[0xa] 0x79C->0x4AC,
+     *   p[0xc] 0x508->0x318, p[0xe] 0x780->0x490, p[0x10] 0x500->0x310;
+     * p[0..3] shodné, zbytek nuly. X5-native forma == alive develop payload
+     * (08-07: [8]=1380 [c]=792 [10]=1196). Substituce VSTUPŮ zde nechá
+     * FUN_0050a688 doderivovat všech ~0x34 výstupů koherentně (Bilal chokepoint)
+     * místo honění výstupů. p[0x13]/p[0x14] (per-region offsety) zůstávají
+     * nativní: X5 je střídá per call (0x5DC/0x12C vs 0x25C/0x150) = derivované
+     * upstream per region; fixní replay by byl tip. Kdyby subst držel a freeze
+     * trval, jsou to další měřené kandidáty.
+     * Gate: level 6 + živý PathDriveMode zoom==1 (B777e) nad preset/X1 gatem
+     * výše. Záměrně NE v777_set_applied() — builder běží UVNITŘ reconfigure,
+     * dřív než se rec4/g164 usadí; applied gate by přeskočil právě to volání,
+     * o které jde. B791 ring (seq5/6 = X5 forma v X1) ukazuje, že bounce sem
+     * X5 vstupy tranzientně posílá sám — děláme z tranzientu steady state. */
+    if (WEAK_READ(fullset_arm) >= 6 && v777_pdm_zoom() == 1) {
+        vsd_sub_lastc = p[0xc];
+        p[4]    = 0;
+        p[6]    = 0x0EA0;   /* H dim x4 (X5 forma) */
+        p[8]    = 0x0564;   /* develop window V 1380 */
+        p[0xa]  = 0x04AC;   /* window H 1196 */
+        p[0xc]  = 0x0318;   /* window V 792 */
+        p[0xe]  = 0x0490;   /* H 1168 */
+        p[0x10] = 0x0310;   /* V 784 */
+        vsd_sub_cnt++;
+        return;             /* old b4_arm producer patch below writes p[8]/p[0xc] too — must not fight */
+    }
     /* PRODUCER PATCH (BUILD 13) — coordinated with B4 g_config V (b4_arm): raise the
      * develop CROP V so EEKO has enough SSRAW input rows. EEKO scaler is downscale-only;
      * if develop delivers 1274 while g_config preview asks 1450 -> EEKO can't upscale
@@ -7323,8 +7356,9 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                             /* B791: plný FUN_0050a688 input struct (27 dw) per mode.
                              * X1 = ring posledních 4 (seq = pořadí capture, vyšší = novější),
                              * X5/X10 = poslední nativní. 3 řádky (A/B/C) à 9 dw per struct. */
-                            WL("V791_SD: x1seq=%d x5cnt=%d x10cnt=%d",
-                               (int)vsd_x1_seq, (int)vsd_x5_cnt, (int)vsd_x10_cnt);
+                            WL("V791_SD: x1seq=%d x5cnt=%d x10cnt=%d sub=%d lastc=%03x",
+                               (int)vsd_x1_seq, (int)vsd_x5_cnt, (int)vsd_x10_cnt,
+                               (int)vsd_sub_cnt, (unsigned)(vsd_sub_lastc & 0xFFFu));
                             #define WL_VSD(tag, seq, arr) do { \
                                 WL("V791_SD%s seq=%d A: %08x %08x %08x %08x %08x %08x %08x %08x %08x", \
                                    tag, (int)(seq), (unsigned)(arr)[0], (unsigned)(arr)[1], (unsigned)(arr)[2], \

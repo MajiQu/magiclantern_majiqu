@@ -4392,10 +4392,10 @@ static struct menu_entry crop_rec_menu[] =
                           "NEVER zoom while armed: OFF first, wait 1 s, then zoom. RECOVER=power-cycle.\n",
             },
             {
-                .name   = "B777 FULL SET 1x3",
+                .name   = "B792 FULL SET 1x3",
                 .priv   = (int*)&fullset_arm,
-                .max    = 5,
-                .choices = CHOICES("OFF", "1 SET (5 pak)", "2 SET+m578", "3 +REQ/ed18 X5disp", "4 +mi1/mi2 force", "5 +X5 disp geom"),
+                .max    = 6,
+                .choices = CHOICES("OFF", "1 SET (5 pak)", "2 SET+m578", "3 +REQ/ed18 X5disp", "4 +mi1/mi2 force", "5 +X5 disp geom", "6 +SSLT input subst"),
                 .help   = "ONE switch = whole coherent V2 set. SELF-BOUNCING (B777).",
                 .help2  = "1: arms all five items below at once (they mirror the value).\n"
                           "2: + C0F08578 0x100->0 (m578).\n"
@@ -4404,9 +4404,9 @@ static struct menu_entry crop_rec_menu[] =
                           "5: + X5 DISPLAY GEOM in g_config (+0x40/0x114/0x144/0x15c\n"
                           "   -> H 1152 / V 768). Offline diff of the 08-05 ALIVE dump\n"
                           "   vs today's fully-held frozen one: this is the last delta.\n"
-                          "B777: every subst waits for the APPLIED set (rec4+out+window),\n"
-                          "and arming bounces LV itself — no manual protocol needed.\n"
-                          "Watch BBOX 'DELTA:' line. RECOVER=power-cycle.\n",
+                          "6: + B792 SSLT INPUT struct subst @ FUN_0050a688 entry:\n"
+                          "   7 dims X1->X5 forma (B791 measured), Canon dodev. zbytek.\n"
+                          "   Watch BBOX 'sds=N/lastc'. RECOVER=power-cycle.\n",
             },
             {
                 .name   = "B773 c13 decoder 1080",
