@@ -542,6 +542,14 @@ extern int __attribute__((weak)) skip_y;
 /* Read weak var safely: if symbol unresolved its address is 0 → return 0 */
 #define WEAK_READ(v) (&(v) ? (v) : 0)
 
+/* B812 — forward decls (BBOX at ~1520 reads them; definitions live at the b4
+ * block ~4420 where the rest of the b4 state is). Tentative statics = legal C. */
+extern volatile int __attribute__((weak)) d2f_src;
+static volatile uint32_t d2f_hits, d2f_writes, d2f_restores;
+/* B814 — crop_rec engio-hold counters for C0F38024 (weak, BBOX display only) */
+extern volatile uint32_t __attribute__((weak)) d2f_d38_seen;
+extern volatile uint32_t __attribute__((weak)) d2f_d38_subs;
+
 /* 5D3.123: Canon displayed YUV422 buffer pointer (platform/5D3.123/consts.h).
  * Double-pointer, simplified for non-HDMI (hdmi_code < 5). */
 #define PORTRAIT_DISP_BUF_ADDR (*(uint32_t*)(*(uint32_t*)(0x24758) + 4))
@@ -898,6 +906,9 @@ static volatile uint32_t e24_eng_subs = 0;   /* values substituted -> 0x4188F800
 /* BUILD 741 — HIV window raise, single-reg path counters (list-path twins live in crop_rec) */
 extern volatile int __attribute__((weak)) hivw_arm;   /* 0=off 1=log 2=1600 3=2000 4=2339 */
 extern volatile uint32_t __attribute__((weak)) hivw_seen_184, hivw_subs_184;
+extern volatile int      __attribute__((weak)) bilal_fov_arm;   /* B810 */
+extern volatile uint32_t __attribute__((weak)) bilal_fov_hits, bilal_fov_subs;
+extern volatile uint32_t __attribute__((weak)) bilal_fov_last184, bilal_fov_last713;
 extern volatile uint32_t __attribute__((weak)) hivw_seen_810, hivw_subs_810;
 static volatile uint32_t hivw_e_seen184 = 0, hivw_e_subs184 = 0;
 static volatile uint32_t hivw_e_seen810 = 0, hivw_e_subs810 = 0;
@@ -941,14 +952,22 @@ static volatile uint32_t mi_saw1 = 0, mi_hook_writes = 0;
  * přechodů = kdy se mi1 stane 6 (X10) a kdy APP uvázne na 0x07, ve které fázi.
  * Úroveň A (tady): vidí KDY + na CO + v jaké fázi (ne PC writera = to je Úroveň B
  * s CP15 watchpointem, později). ctx = rec4live<<0 | pdmzoom<<4 | (ds&0xf)<<8. */
-#define WT_N 24
-static volatile uint32_t wt_tag[WT_N];   /* 0=mi1 1=mi2 2=APP 3=REQ 4=dyn90 5=zcw98 6=zcw9c */
+/* B809 — N6-A ordered path/order tracer. Single global ring across ALL watched
+ * targets (one wt_idx) => the interleaved ORDER of state changes is preserved =
+ * the tool for the alive-vs-held path/order gap (registers match, order differs,
+ * [[project_strategyA_upstream_verify_2026_08_15]]). Deepened 24->64 to hold a full
+ * reconfigure sequence; +5 geometry targets (Hiv/develop-win/te2-entry/te2-V/g164)
+ * so we see WHEN each settles relative to mi1/APP flips. */
+#define WT_N 64
+#define WT_NTAG 13   /* 0mi1 1mi2 2APP 3REQ 4dyn90 5zcw98 6zcw9c 7pend 8Hiv 9d38 10te2ent 11te2V 12g164 */
+static volatile uint32_t wt_tag[WT_N];   /* which target changed */
 static volatile uint32_t wt_val[WT_N];    /* new value */
 static volatile uint32_t wt_ctx[WT_N];    /* phase context */
 static volatile uint32_t wt_ms[WT_N];     /* ms clock */
 static volatile uint32_t wt_idx = 0, wt_cnt = 0;
-static volatile uint32_t wt_last[8] = {0xFFFFFFFF,0xFFFFFFFF,0xFFFFFFFF,0xFFFFFFFF,
-                                       0xFFFFFFFF,0xFFFFFFFF,0xFFFFFFFF,0xFFFFFFFF};
+static volatile uint32_t wt_last[WT_NTAG] = {
+    0xFFFFFFFF,0xFFFFFFFF,0xFFFFFFFF,0xFFFFFFFF,0xFFFFFFFF,0xFFFFFFFF,0xFFFFFFFF,
+    0xFFFFFFFF,0xFFFFFFFF,0xFFFFFFFF,0xFFFFFFFF,0xFFFFFFFF,0xFFFFFFFF};
 static inline void wt_check(uint32_t tag, uint32_t cur)
 {
     if (cur == wt_last[tag]) return;
@@ -981,6 +1000,13 @@ extern volatile int __attribute__((weak)) fullset_retries;   /* B782 convergence
 /* B792 — SSLT input-struct substitution counters (hook je až níže, BBOX je tady nahoře) */
 static volatile uint32_t vsd_sub_cnt   = 0;  /* substitutions performed */
 static volatile uint32_t vsd_sub_lastc = 0;  /* orig p[0xc] seen by last subst (0x508=X1 came in, 0x318=already ours/X5) */
+/* B807 — upstream PATH-1 develop-window raise: p[8]-1 = C0F38024 hi16 (develop CH0
+ * window V). Native X1 = 0x526 (1318 -> window 1317); raise to 0x641 (-> 1600) so the
+ * develop-IN window TRACKS the Hiv raise (C0F08184=1600). Fires at upstream levels
+ * (fullset 1..5), NOT the level-6 X5-alive branch. Derived: builder FUN_0050a688
+ * param_2[5]=p[8]-1, committer packs into C0F38024 hi16 (native 0x525 = 1318-1 ✓). */
+static volatile uint32_t vsd_up_cnt    = 0;  /* B807 upstream p[8] raises performed */
+static volatile uint32_t vsd_up_lastp8 = 0;  /* native p[8] seen by last upstream raise */
 /* B801 — frame-trigger hook countery (fp_hook je až níže, BBOX je nahoře) */
 static volatile int      fp_install_ret = -1;
 static volatile uint32_t fp_hits    = 0;
@@ -1430,14 +1456,17 @@ static void v251_idle_task(void *unused)
                      * "stack warning: free 248 used 1800" on the camera. Only the
                      * v251 idle task ever runs this block, so file scope is safe
                      * and costs the stack nothing. */
-                    static char bb[512];   /* B777: + DELTA line */
+                    static char bb[640];   /* B777: + DELTA line; B806: + UP live group; B812: + d2f */
                     int n = snprintf(bb, sizeof(bb),
-                        "id=805 up=%d lv=%d ds=%d | td=%d tdl=%d s68=%d | "
+                        "id=814 up=%d lv=%d ds=%d | td=%d tdl=%d s68=%d | "
                         "fs=%d dda=%d c13a=%d hivw=%d e24=%d/%d/%d/%d sel=%d rw=%d | "
                         "rec=%d g44=%08x g164=%08x rwd=%d/%d of=%d | "
                         "ed18=%d/%d 184=%d/%d re=%d m578=%d/%d/%d c19=%d c13re=%d c13s=%d/%d "
                         "req=%02x/%02x/%d mi=%d/%d/%d/%d te2=%04x/%04x h=%08x u=%d c13l=%08x sds=%d/%03x "
-                        "zcw90=%x lrat=%d/%d cmp=%d pend=%x@%x yst=%x fp=%d/%dms/p%x/ir%d/sc%dms cp=%d/%d/%x/ir%d fparm=%d\n",
+                        "zcw90=%x lrat=%d/%d cmp=%d pend=%x@%x yst=%x fp=%d/%dms/p%x/ir%d/sc%dms cp=%d/%d/%x/ir%d fparm=%d "
+                        "| UP184=%x s030=%d c13v=%x d38=%08x up8=%d/%x "
+                        "| bilal=%d/%d/%d 184=%x 713=%x l184=%x l713=%x "
+                        "| comp=%x/%x d38h=%x d2f=%d/%d/%d/%d g188=%x d38s=%d/%d\n",
                         (int)(get_ms_clock() / 1000), lv, (int)lv_dispsize,
                         (int)bb_teardown_ct, (int)(bb_teardown_last / 1000),
                         (int)bb_6804_ct,
@@ -1473,7 +1502,40 @@ static void v251_idle_task(void *unused)
                         (int)fp_hits, (int)fp_max_gap, (unsigned)fp_p3_or, (int)fp_install_ret,
                         (int)(fp_last_ms ? ((uint32_t)get_ms_clock() - fp_last_ms) : -1),
                         (int)cp_hits, (int)cp_p2_err, (unsigned)cp_p2_last, (int)cp_install_ret,
-                        (int)(fp_at_arm ? (int)(fp_hits - fp_at_arm) : -1));
+                        (int)(fp_at_arm ? (int)(fp_hits - fp_at_arm) : -1),
+                        /* B806 strategy-A: live engio-shadow readback of the three
+                         * upstream develop-IN levers — answers "did the set HOLD?"
+                         * in one dump. UP184 raised=0x640(1600) / reverted=0x525(1317);
+                         * s030 sensor-read V (3514 full FOV); c13v develop count. */
+                        (unsigned)shamem_read(0xC0F08184),
+                        (int)shamem_read(0xC0F08030),
+                        (unsigned)shamem_read(0xC0F13068),
+                        /* B807: develop CH0 window live (hi16 must track 1600=0x640
+                         * when the upstream p[8] raise holds) + raise counter. */
+                        (unsigned)shamem_read(0xC0F38024),
+                        (int)vsd_up_cnt, (unsigned)vsd_up_lastp8,
+                        /* B810 Bilal front-end: arm/hits/subs + live C0F08184 &
+                         * HeadTimer C0F0713C (want 2401/2403), + last native seen.
+                         * ORDER: must follow d38/up8 to match the format string. */
+                        (int)WEAK_READ(bilal_fov_arm), (int)WEAK_READ(bilal_fov_hits),
+                        (int)WEAK_READ(bilal_fov_subs),
+                        (unsigned)shamem_read(0xC0F08184), (unsigned)shamem_read(0xC0F0713C),
+                        (unsigned)WEAK_READ(bilal_fov_last184), (unsigned)WEAK_READ(bilal_fov_last713),
+                        /* B811 decimate-to-fit: compositor V (C0F3B054/070) live vs
+                         * develop-out (g164). If comp follows the raised window (~2339)
+                         * while out=1080 => mismatch => pink. Want comp≈out. */
+                        (unsigned)(shamem_read(0xC0F3B054) >> 16),
+                        (unsigned)(shamem_read(0xC0F3B070) >> 16),
+                        (unsigned)(shamem_read(0xC0F38024) >> 16),
+                        /* B812 OPTION 1: arm/hits/writes/restores + compositor field
+                         * at the g_config DEST (+0x188 lo16) — did the source seed
+                         * survive the memcpy (want 0x438=1080, not window 0x923)? */
+                        (int)WEAK_READ(d2f_src), (int)d2f_hits,
+                        (int)d2f_writes, (int)d2f_restores,
+                        (unsigned)(MEM(0x01E81A80 + 0x188) & 0xFFFF),
+                        /* B814: C0F38024 engio-hold (crop_rec) — subs>0 = the
+                         * static-list revert is being caught and rewritten. */
+                        (int)WEAK_READ(d2f_d38_seen), (int)WEAK_READ(d2f_d38_subs));
                     /* === B777 — in-camera ALIVE-REF diff (user request) =======
                      * The offline tools/diff_dumps.py run that cracked the state
                      * matrix needed two dumps, a card swap and a laptop. These 15
@@ -3244,6 +3306,52 @@ static void vssdev_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
     vssdev_slot[0] = p[7];   vssdev_slot[1] = p[8];   vssdev_slot[2] = p[0xb];
     vssdev_slot[3] = p[0xc]; vssdev_slot[4] = p[0x14];
     vssdev_slot[5] = p[9];   vssdev_slot[6] = p[10];  vssdev_slot[7] = p[0x13];
+    /* === B807 — UPSTREAM develop-window raise (fullset levels 1..5) ============
+     * Strategy-A result (B806 dump 004_A): the Hiv raise C0F08184=1600 HELD and
+     * propagated to the compositor (C0F3B054=1599) with NO display-force (mi=4/0),
+     * but the develop CH0 window C0F38024 stayed native 1317 -> partial-fill (pink
+     * rows) + develop-queue stall -> freeze. C0F38024 hi16 is DERIVED here as
+     * p[8]-1 (builder FUN_0050a688 param_2[5]; native 0x526->1317=0x525 confirmed).
+     * Raise p[8] to 0x641 so the develop-IN window tracks the Hiv 1600. The OUT
+     * stays decimated to 1080 via c13 (13068=0x0437077f) => IN 1600 / OUT 1080, YUV
+     * wall (~1280 on OUT) untouched. Coherent-set completion, sync via the builder
+     * (Canon derives the ~0x34 downstream fields). Gated upstream levels only, so
+     * the level-6 X5-alive branch below is unaffected. */
+    /* B808 — p[8] WRITE REVERTED. B807 test (004_A): raising C0F38024=1600 via p[8]
+     * made it WORSE — rec4 (FHD scaler, downscales develop 1317->1080) REJECTED the
+     * 1600 input window => rec4 didn't hold => display fell to X1 native (mi=1/4,
+     * te2=cd54, V=1274) => NO image ("asintes_orig") + hard freeze. Region A is off
+     * (p[7]=0) so the window IS just p[8], and rec4 REQUIRES it native (1317).
+     * => develop window is NOT the freeze lever; the B806 partial-image freeze is
+     * DOWNSTREAM (compositor 1599 vs decimated develop-out 1080). Keep only the
+     * passive log (up8 = native p[8] sightings) for the record; write nothing. */
+    if (WEAK_READ(fullset_arm) >= 1 && WEAK_READ(fullset_arm) <= 5
+        && v777_pdm_zoom() == 1) {
+        vsd_up_lastp8 = p[8];
+        vsd_up_cnt++;             /* log-only sighting; NO write (B807 regression) */
+    }
+    /* === B813 — PRODUCER half of the W-coherent set (d2f_src==2) ==============
+     * B812 measured: the g_config window seed rebuilds the whole CONSUMER chain
+     * (compositor=W-1, decoder count=W+1) but producers stayed native (Hiv 1317,
+     * C0F38024 1317) -> display waited for 2338 rows develop never wrote -> trigger
+     * died. Complete the set on Canon's own native deltas (BUILD13 law, confirmed
+     * in this file: p[0xc]=W+8, p[8]=W+38, d38=p[8]-1=W+37, Hiv==d38):
+     *   master W=2302 -> p[8]=2340(0x924), p[0xc]=2310(0x906), d38=Hiv=2339 =
+     *   EXACTLY the capture/darkframe rows (B751: 2340 would starve Hiv by 1 row)
+     *   = exactly hivw_arm=4. The b4 hook seeds g_config window hi16=W=2302 in the
+     *   same reconfigure; consumers re-derive off it (B812-proven). B807's p[8]
+     *   raise failed WITHOUT the window seed (display side never told); this is
+     *   the first build where both halves move keyed off one master.
+     * Content gate: X1-native form only (p[8]==0x526 && p[0xc]==0x508) per B78 —
+     * transition payloads carry X5/X10 forms and must pass untouched. */
+    if (WEAK_READ(d2f_src) >= 2 && v777_pdm_zoom() == 1) {
+        vsd_up_lastp8 = p[8];
+        if (p[8] == 0x526 && p[0xc] == 0x508) {
+            p[8]   = 0x924;      /* W+38 = 2340 -> C0F38024 hi = 2339 */
+            p[0xc] = 0x906;      /* W+8  = 2310 (keep Canon's native delta) */
+            vsd_up_cnt++;        /* reused as B813 producer-write counter */
+        }
+    }
     /* === B792 — koherentní substituce SSLT INPUT structu (fullset level 6) ====
      * B791 measured (pt0001_005_P/010_R, 2026-08-15): X1-native vs X5-native
      * input struct differ in exactly 7 dims:
@@ -3984,6 +4092,21 @@ static void engio_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
         wt_check(5, MEM(st + 0x98));   /* zoom-crop-window dim1 */
         wt_check(6, MEM(st + 0x9c));   /* zoom-crop-window dim2 */
         wt_check(7, v798_pend_mask()); /* B800: pending stage-job maska přes čas — kmitá=pipeline běží (freeze v LCD), konstantní=stojí */
+        /* B809 — geometry settling order: these MATCH alive at steady-state
+         * (alive-diff), but their SEQUENCE relative to mi1/APP flips is the
+         * suspected path/order difference. shamem_read = engio shadow = last
+         * committed value. DECIMATED (every 16th engio write): they only change
+         * at reconfigure (a burst), so 1/16 still catches the burst order while
+         * keeping the hot 290C80 path (~800k/dump) unperturbed. */
+        static uint32_t wt_geo_div = 0;
+        if ((++wt_geo_div & 0xF) == 0) {
+            uint32_t te = v777_te2_entry();
+            wt_check(8,  shamem_read(0xC0F08184));           /* Hiv develop-in window (1600 held) */
+            wt_check(9,  shamem_read(0xC0F38024) >> 16);     /* develop CH0 window V (1317 native) */
+            wt_check(10, te);                                /* te2 active entry base (mi selection result) */
+            wt_check(11, MEM(te + 8) & 0xFFFFu);             /* te2 entry V (1080 alive) */
+            wt_check(12, MEM(0x01E81A80 + 0x164) & 0xFFFFu); /* g_config develop-out V (0438=1080) */
+        }
     }
     /* BUILD 89 — 2:1 sensor bin (gated bin_arm + 1x3 X1), ride Canon engio write. */
     if (WEAK_READ(bin_arm) >= 1 && lv_dispsize == 1 && WEAK_READ(crop_preset_index) == 1) {
@@ -4336,6 +4459,29 @@ static volatile uint8_t  b4_ds[3]   = {0,0,0};
 static volatile uint16_t b4_scan_off[20] = {0};
 static volatile uint32_t b4_scan_val[20] = {0};
 static volatile int      b4_scan_n        = 0;
+/* === B812 (2026-08-15) — OPTION 1: decimate-to-fit g_config SOURCE seed =========
+ * [[project_bilal_method_actual_source_2026_08_15]] B811 proved the hivw engio raise
+ * of the window REVERTS (UP184=525) while the b4 source path is what EEKO recomputes
+ * FROM => holds. Seed the SOURCE msg (r0, pre-memcpy) on the rec4 X1 record with the
+ * complete coherent V-set:
+ *   +0x44/+0x114 hi16 = 2339  window = near-full FOV (RAW_V=2402, under HeadTimer
+ *                             cap 2378-ish; 2339 = darkframe/capture rows, e24 size)
+ *   +0x144/+0x164 lo16 = 1080 out (rec4 scaler decimates 2339->1080; <= YUV wall 1280)
+ *   +0x188 lo16        = 1080 compositor = OUTPUT not window => kills the pink band
+ *                             (B806: comp followed window 1599 vs out 1080 = pink;
+ *                             X10 native comp(1146)!=out(768) proves comp!=win is legal)
+ * te2 ratio / H words NATIVE (untouched). ASSERT-TARGET writes (the 4x-paid val-match
+ * lesson): patch whenever gated, skip only if already ours. Native words captured on
+ * every UNARMED rec4 pass; restore puts them back on the first unarmed pass after. */
+#define D2F_WIN  2339u
+#define D2F_OUT  1080u
+extern volatile int __attribute__((weak)) d2f_src;   /* crop_rec "B812 decimate2fit"=2 */
+static volatile uint32_t d2f_hits     = 0;   /* gated rec4-payload passes seen */
+static volatile uint32_t d2f_writes   = 0;   /* armed seed applications */
+static volatile uint32_t d2f_restores = 0;   /* native put-backs after disarm */
+static volatile uint32_t d2f_nat[5]   = {0}; /* native +0x44/+0x114/+0x144/+0x164/+0x188 */
+static volatile int      d2f_nat_ok   = 0;
+static volatile int      d2f_dirty    = 0;   /* we own the current field values */
 
 /* === BUILD 77 (2026-07-02) — RSZ quad path activation (Option B, source-coherent) ==
  * [[project_rsz_quad_path_reversed_2026_07_02]] — full Ghidra consumer trace of EEKO
@@ -4834,6 +4980,47 @@ static void b4_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
             p[0x44/4] = (p[0x44/4] & 0x0000FFFF) | (ghi << 16); /* +0x46 read-win = the count itself */
             dec_vset_tgt = ghi;
             dec_vset_applied++;
+        }
+    }
+    /* === B812 — OPTION 1 decimate-to-fit source seed (see decl block above). ===
+     * Content-gated on the rec4 X1 record (p[0]==4, out lo16==0x438=1080) per the
+     * B78 lesson (content, not lv_dispsize — transition payloads carry foreign
+     * geometry). sel_arm=1 makes rec4 the active record; rec1 left untouched. */
+    {
+        int da = WEAK_READ(d2f_src);
+        int is_rec4_x1 = (p[0] == 4 && (p[0x164/4] & 0xFFFF) == 0x438);
+        if (is_rec4_x1 && ds == 1 && WEAK_READ(crop_preset_index) == 1) {
+            d2f_hits++;
+            if (da >= 1) {
+                if (!d2f_dirty) {          /* first armed pass: snapshot native */
+                    d2f_nat[0] = p[0x44/4];  d2f_nat[1] = p[0x114/4];
+                    d2f_nat[2] = p[0x144/4]; d2f_nat[3] = p[0x164/4];
+                    d2f_nat[4] = p[0x188/4];
+                    d2f_nat_ok = 1;
+                }
+                /* B813 (da==2): WINDOW-ONLY seed, master W=2302. B812 verdict:
+                 * EEKO re-derives out/comp/count from the window itself (comp=W-1,
+                 * count=W+1) and DISCARDS a forced +0x188 -> stop writing the out
+                 * fields, let the recompute do its job. Producer half (p[8]/p[0xc]
+                 * in vssdev_hook) moves off the same W in the same reconfigure. */
+                uint32_t win = (da >= 2) ? 2302u : D2F_WIN;
+                p[0x44/4]  = (p[0x44/4]  & 0x0000FFFF) | (win << 16);
+                p[0x114/4] = (p[0x114/4] & 0x0000FFFF) | (win << 16);
+                if (da == 1) {             /* B812 reference level only */
+                    p[0x144/4] = (p[0x144/4] & 0xFFFF0000) | D2F_OUT;
+                    p[0x164/4] = (p[0x164/4] & 0xFFFF0000) | D2F_OUT;
+                    p[0x188/4] = (p[0x188/4] & 0xFFFF0000) | D2F_OUT;
+                }
+                d2f_dirty = 1;
+                d2f_writes++;
+            } else if (d2f_dirty && d2f_nat_ok) {
+                /* disarmed and the record may still carry our seed -> native back */
+                p[0x44/4]  = d2f_nat[0]; p[0x114/4] = d2f_nat[1];
+                p[0x144/4] = d2f_nat[2]; p[0x164/4] = d2f_nat[3];
+                p[0x188/4] = d2f_nat[4];
+                d2f_dirty = 0;
+                d2f_restores++;
+            }
         }
     }
     /* PATCH — coherent V-set at the SOURCE before the memcpy. NOT armable in this
@@ -7704,7 +7891,7 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                              * Ring přechodů sledovaných state slov. tag: 0=mi1 1=mi2 2=APP
                              * 3=REQ 4=dyn90 5=zcw98 6=zcw9c. ctx: bit0=rec4live, nib1=pdmzoom,
                              * nib2=ds. Čti jako sekvenci: „mi1→6 při ctx=X, pak APP zůstal 07". */
-                            WL("V794_WATCH: cnt=%d (tag:0mi1 1mi2 2APP 3REQ 4dyn90 5zcw98 6zcw9c 7pend | ctx=rec4|pdm<<4|ds<<8)",
+                            WL("V809_WATCH: cnt=%d (tag:0mi1 1mi2 2APP 3REQ 4dyn90 5zcw98 6zcw9c 7pend 8Hiv 9d38 10te2ent 11te2V 12g164 | ctx=rec4|pdm<<4|ds<<8) ORDERED",
                                (int)wt_cnt);
                             {
                                 /* B795 formát fix: ML snprintf neumí %-5s (padding u %s) →

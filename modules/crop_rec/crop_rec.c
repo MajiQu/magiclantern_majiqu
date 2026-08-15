@@ -1334,6 +1334,25 @@ volatile int c13_arm = 0;
  * in crop_rec_polling_cbr. */
 volatile int fullset_arm = 0;
 static int fullset_prev = 0;
+/* B811 — decimate-to-fit test (cheap C probe before the g_config-source asm).
+ * Same upstream set as fullset level 1 BUT hivw target = 2339 (near-full FOV,
+ * under HeadTimer 2378) instead of 1600. Purpose: MEASURE what EEKO does to the
+ * compositor (C0F3B054) when the develop window is near-full — confirms the
+ * "compositor follows window, not output" mismatch (B806 at 1600 => 1599 pink).
+ * If more scene appears (not just pink) the direction holds; the compositor=output
+ * fix is then the g_config-source seed. NO display force. */
+volatile int d2f_arm = 0;
+static int d2f_prev = 0;
+/* B812 — OPTION 1: decimate-to-fit via the g_config SOURCE seed. Consumed by
+ * cam_dump b4_hook (FUN_00510fb8 entry, r0 = source msg BEFORE the 0x1F0 memcpy):
+ * +0x44/+0x114 hi16=2339 (window, under HeadTimer 2378) + +0x144/+0x164/+0x188
+ * lo16=1080 (out AND compositor = OUTPUT, not window => kills the pink band).
+ * EEKO recomputes the whole display chain from this seed coherently — unlike the
+ * hivw engio raise, which B811 proved reverts (UP184=525). te2/H stay native. */
+volatile int d2f_src = 0;
+/* B814 — engio-hold counters for the develop CH0 window C0F38024 (see the
+ * engio_write_hook block): seen = template-value commits sighted, subs = held. */
+volatile uint32_t d2f_d38_seen = 0, d2f_d38_subs = 0;
 /* B777 — set by the master-switch edge, consumed by the self-bounce in the
  * polling CBR (arming and its reconfigure are one operation, see there). */
 static int fullset_bounce_pending = 0;
@@ -3811,6 +3830,20 @@ extern volatile uint32_t e24_lst_hits, e24_lst_subs;
  * kept; 0x525 only exists as the 1317 window value). */
 volatile int hivw_arm = 0;
 volatile uint32_t hivw_seen_184 = 0, hivw_subs_184 = 0;
+/* B810 — Bilal FRONT-END coherent set (ported method, not values). Bilal's
+ * reg_override keys the develop window + HeadTimers off RAW_V; on the 5D3 the
+ * sensor already reads full (RAW_V=2402 = C0F06804 hi16 0x0962, measured 1x3 X1),
+ * so we substitute the DOWNSTREAM group Bilal derives from it, COHERENTLY at the
+ * engio commit (FUN_00290F98). The one coordination we never had: C0F0713C
+ * (HeadTimer = freeze cap) raised WITH C0F08184 — raising the window alone froze
+ * (B806-809); Bilal's comment: "image freeze above X because of HeadTimer".
+ * 5D3 back-end (desqueeze) = EEKO, recomputed from g_config downstream — NOT set
+ * here (that's the EOS-M C0F11Bxx scaler which does not exist on 5D3). This block
+ * = the complete UPSTREAM half; EEKO derives the display. Gate 1x3 X1. */
+volatile int      bilal_fov_arm  = 0;    /* 0=off 1=force full-FOV front-end */
+volatile uint32_t bilal_fov_hits = 0, bilal_fov_subs = 0;
+volatile uint32_t bilal_fov_last184 = 0, bilal_fov_last713 = 0;
+#define BILAL_RAW_V 2402u                /* 5D3 native C0F06804 hi16 (0x0962) */
 volatile uint32_t hivw_seen_810 = 0, hivw_subs_810 = 0;
 volatile uint32_t hivw_sight[4] = {0};   /* ring: (ds<<28)|(preset&0xF)<<24|(val&0xFFFFFF) */
 volatile uint32_t hivw_sight_n  = 0;
@@ -3879,6 +3912,58 @@ static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
                 if (sub_ok && (b[1] >> 16) == 0x525u) {
                     b[1] = (tgt << 16) | (b[1] & 0xFFFFu);
                     hivw_subs_810++;
+                }
+            }
+        }
+    }
+
+    /* B814 — W-coherent producer HOLD for the develop CH0 window C0F38024.
+     * B813 measured: the vsd builder subst fired (up8=2, p[8]->0x924) yet the
+     * settled C0F38024 stayed 0x05250207 (1317) — the window is committed BOTH
+     * by the SSLT builder AND by the static prepro lists (template dword
+     * 0x05250207 @0x95bf9c/0x95c164), and a later native list commit reverts
+     * the builder-side raise. Same race class as B753/4 on C0F08184, same fix:
+     * value-match the template dword in EVERY batch, NO ds gate (the reverting
+     * commits arrive during LV re-init while ds/lv lie). 0x05250207 is the X1
+     * template identity (X5/X10 carry different windows) => transition-safe.
+     * Rewrite hi16 1317->2339 (=W+37, matches vsd p[8]=0x924-1), lo 0x207 kept. */
+    if (d2f_src >= 2 && crop_preset == CROP_PRESET_1x3)
+    {
+        for (uint32_t * b = (uint32_t *) regs[0]; *b != 0xFFFFFFFF; b += 2)
+        {
+            if (*b == 0xC0F38024) {
+                d2f_d38_seen++;
+                if (b[1] == 0x05250207u) { b[1] = 0x09230207u; d2f_d38_subs++; }
+            }
+        }
+    }
+
+    /* B810 — Bilal front-end coherent FOV set (see bilal_fov_arm decl). Substitute
+     * the develop window + HeadTimer group as ONE coherent bundle keyed off RAW_V,
+     * so C0F08184 can reach FULL (2401) without the HeadTimer freeze. Gated 1x3 X1;
+     * lets EEKO recompute the display back-end downstream (5D3 method). */
+    if (bilal_fov_arm >= 1 && crop_preset == CROP_PRESET_1x3 && lv_dispsize == 1)
+    {
+        /* B810b — COHERENT-BATCH gate. First test: blind subst rewrote C0F0713C
+         * every frame (subs=1925, per-frame HeadTimer batches value 0x55e) => sensor
+         * timing clobbered => zoom stuck / LV reinit needed. Bilal raises the HeadTimer
+         * only WITH the develop window. So: substitute the group ONLY in the batch that
+         * carries C0F08184 (= the develop reconfigure). Per-frame C0F0713C left alone.
+         * bilal_fov_last713 records whether 0713C is co-committed in the 184 batch. */
+        int has_184 = 0;
+        for (uint32_t * b = (uint32_t *) regs[0]; *b != 0xFFFFFFFF; b += 2)
+            if (*b == 0xC0F08184) { has_184 = 1; break; }
+        if (has_184) {
+            for (uint32_t * b = (uint32_t *) regs[0]; *b != 0xFFFFFFFF; b += 2) {
+                switch (*b) {
+                    case 0xC0F08184:  /* develop-in window V = RAW_V-1 (full sensor height) */
+                        bilal_fov_hits++;  bilal_fov_last184 = b[1];
+                        b[1] = BILAL_RAW_V - 1u;  bilal_fov_subs++;  break;
+                    case 0xC0F0713C:  /* HeadTimer = RAW_V+1 (only in the 184 batch = coherent) */
+                        bilal_fov_last713 = b[1];
+                        b[1] = BILAL_RAW_V + 1u;  bilal_fov_subs++;  break;
+                    case 0xC0F07150:  /* HeadTimer 2 = RAW_V-0x3A */
+                        b[1] = BILAL_RAW_V - 0x3Au;  bilal_fov_subs++;  break;
                 }
             }
         }
@@ -4392,21 +4477,44 @@ static struct menu_entry crop_rec_menu[] =
                           "NEVER zoom while armed: OFF first, wait 1 s, then zoom. RECOVER=power-cycle.\n",
             },
             {
-                .name   = "B792 FULL SET 1x3",
+                .name   = "B809 FULL SET 1x3",
                 .priv   = (int*)&fullset_arm,
-                .max    = 6,
-                .choices = CHOICES("OFF", "1 SET (5 pak)", "2 SET+m578", "3 +REQ/ed18 X5disp", "4 +mi1/mi2 force", "5 +X5 disp geom", "6 +SSLT input subst"),
-                .help   = "ONE switch = whole coherent V2 set. SELF-BOUNCING (B777).",
-                .help2  = "1: arms all five items below at once (they mirror the value).\n"
-                          "2: + C0F08578 0x100->0 (m578).\n"
-                          "3: + te2 REQ 0x07->0x17 + CH18 yb 2339 = full alive cluster.\n"
-                          "4: + te2 mi1/mi2 -> (4,0) held against any drift.\n"
-                          "5: + X5 DISPLAY GEOM in g_config (+0x40/0x114/0x144/0x15c\n"
-                          "   -> H 1152 / V 768). Offline diff of the 08-05 ALIVE dump\n"
-                          "   vs today's fully-held frozen one: this is the last delta.\n"
-                          "6: + B792 SSLT INPUT struct subst @ FUN_0050a688 entry:\n"
-                          "   7 dims X1->X5 forma (B791 measured), Canon dodev. zbytek.\n"
-                          "   Watch BBOX 'sds=N/lastc'. RECOVER=power-cycle.\n",
+                .max    = 9,
+                .choices = CHOICES("OFF", "1 UPSTREAM+ordered trace", "2 SET+m578", "3 +REQ/ed18 X5disp", "4 +mi1/mi2 force", "5 +X5 disp geom", "6 +SSLT input subst", "7 +mi relax {4,5}", "8 FORCE mi1=5", "9 +comp pole alive"),
+                .help   = "B807: LEVEL 1 = upstream set + develop-window raise (d38)",
+                .help2  = "1 = sel+e24+hivw5+rw+c13 + p[8]->0x641 (C0F38024 develop\n"
+                          "   CH0 okno 1317->1600, trackuje Hiv). B806 dokázal Hiv raise\n"
+                          "   DRŽÍ + propag do kompozitoru bez display-force; freeze byl\n"
+                          "   z d38=1317 mismatchu. Verify BBOX: UP184=0640 + d38 hi16\n"
+                          "   =0640 (oboje 1600) + up8>0 + fp gap SMALL. master=1, X1,\n"
+                          "   NEZOOMOVAT, ~10s -> auto _A_. RECOVER=power-cycle.\n",
+            },
+            {
+                .name   = "B814 decimate2fit",
+                .priv   = (int*)&d2f_arm,
+                .max    = 3,
+                .choices = CHOICES("OFF", "1 engio 2339 (B811)", "2 SRC seed (B812)", "3 W-set 2302 HOLD"),
+                .help   = "B814: W-set + producer HOLDS (B813 reverts fixed).",
+                .help2  = "B813 measured: consumer half held (comp=8fd=W-1) but BOTH producer\n"
+                          "raises reverted: Hiv via ds-gate race (B744 class), d38 via static\n"
+                          "prepro list re-commit. B814 fixes: hivw=6 (2339 anyDS val-match)\n"
+                          "+ C0F38024 engio hold (0x05250207->0x09230207 every batch).\n"
+                          "3 = master W=2302: b4 seed hi=2302 + vsd p[8]/p[0xc] + oba holdy.\n"
+                          "   Klic: fp zije? UP184=923? d38h=923? d38s=N/N? comp=8fd?\n"
+                          "Self-bounce. Gate 1x3 X1. RECOVER=power-cycle.\n",
+            },
+            {
+                .name   = "B810 Bilal FOV set",
+                .priv   = (int*)&bilal_fov_arm,
+                .max    = 1,
+                .choices = CHOICES("OFF", "1 FORCE full-FOV"),
+                .help   = "B810: Bilal FRONT-END coherent set (develop win + HeadTimers).",
+                .help2  = "Ports Bilal's method: C0F08184=RAW_V-1=2401 (full FOV) COHERENTLY\n"
+                          "with C0F0713C=RAW_V+1=2403 (HeadTimer freeze cap) + C0F07150=2344.\n"
+                          "The HeadTimer is what we NEVER raised => window-alone froze. EEKO\n"
+                          "recomputes display back-end (5D3 has no C0F11Bxx scaler). Gate 1x3 X1.\n"
+                          "TEST: arm=1, X1, ~15s. BBOX bilal=hits/subs, 184/713 live. Runs? FOV?\n"
+                          "⚠️ isolated test — do NOT combine with fullset. RECOVER=power-cycle.\n",
             },
             {
                 .name   = "B773 c13 decoder 1080",
@@ -5168,6 +5276,53 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
          * gui_uilock so no manual zoom can interleave). The flag is consumed
          * below, after the menu-closed / in-LV / not-recording guards. */
         fullset_bounce_pending = 1;
+    }
+
+    /* B810 — bilal_fov self-bounce: like fullset (B777), arming must trigger the
+     * reconfigure that re-commits C0F08184/0713C through the engio_write_hook @290F98
+     * — otherwise the substitution has no batch to modify and the state stays native
+     * (B810 first test: last184/713=0 = never fired, image = asintes_orig). */
+    {
+        static int bilal_fov_prev = 0;
+        if (bilal_fov_arm != bilal_fov_prev) {
+            bilal_fov_prev = bilal_fov_arm;
+            if (bilal_fov_arm >= 1) fullset_bounce_pending = 1;
+        }
+    }
+
+    /* B812 — decimate-to-fit, two levels:
+     * 1 = B811 reference (hivw=4 engio raise — proven fragile/reverting; kept for A/B).
+     * 2 = OPTION 1: upstream base (sel rec4 + e24 make-room + c13 decimate) + g_config
+     *     SOURCE seed via cam_dump b4_hook (d2f_src). hivw/rw OFF — the window raise
+     *     comes from the source seed, no engio fight, no B755 readwin interlock needed
+     *     (b4 patches window+out+comp in the SAME message => coherent by construction).
+     * Self-bounces on arm so the reconfigure consuming the seed is one operation. */
+    if (d2f_arm != d2f_prev) {
+        d2f_prev = d2f_arm;
+        if (d2f_arm == 1) {
+            d2f_src = 0;
+            sel_arm = 1; e24_arm = 1; hivw_arm = 4; rw_arm = 1; c13_arm = 1;
+            fullset_bounce_pending = 1;
+        } else if (d2f_arm == 2) {
+            sel_arm = 1; e24_arm = 1; hivw_arm = 0; rw_arm = 0; c13_arm = 1;
+            d2f_src = 1;
+            fullset_bounce_pending = 1;
+        } else if (d2f_arm >= 3) {
+            /* B813 W-coherent: Hiv->2339=d38=capture rows (Canon relation Hiv==d38),
+             * c13 OFF (B812 measured: count is EEKO-rebuilt from the window; the
+             * c13 value-match can't see 2339-family values anyway), rw OFF (window
+             * comes from the source seed).
+             * B814: hivw 4 -> 6 (2339 WITHOUT the ds gate). B813 BBOX: 184=5/1,
+             * UP184=525 = the raise reverted exactly as B744/753 documented — the
+             * native re-commit lands during LV re-init when ds lies. arm=6 is the
+             * documented fix (value-match 0x525 = X1-only identity, anyDS). */
+            sel_arm = 1; e24_arm = 1; hivw_arm = 6; rw_arm = 0; c13_arm = 0;
+            d2f_src = 2;
+            fullset_bounce_pending = 1;
+        } else {
+            d2f_src = 0;
+            c13_arm = 0; rw_arm = 0; hivw_arm = 0; sel_arm = 0; e24_arm = 0;
+        }
     }
 
     /* v224 — research snapshot. Runs FIRST, unconditional on toggle.
