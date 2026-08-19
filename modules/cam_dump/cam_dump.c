@@ -545,6 +545,51 @@ extern int __attribute__((weak)) skip_y;
 /* B812 — forward decls (BBOX at ~1520 reads them; definitions live at the b4
  * block ~4420 where the rest of the b4 state is). Tentative statics = legal C. */
 extern volatile int __attribute__((weak)) d2f_src;
+extern volatile int __attribute__((weak)) x5_1x3_arm;   /* B830 — force mi5 in native x5 (level 2) */
+extern volatile int __attribute__((weak)) x5_cmos_variant;   /* B836 — B827 sweep value, recorded in BBOX */
+/* B838 — CMOS/ADTG bus forensics from crop_rec (green-flip: MMIO deltas = 0, bus is the suspect) */
+extern volatile uint32_t __attribute__((weak)) x5dbg_cmos_nat[10];
+extern volatile uint32_t __attribute__((weak)) x5dbg_cmos_our[10];
+extern volatile int      __attribute__((weak)) x5dbg_cmos_cnt;
+extern volatile uint32_t __attribute__((weak)) x5dbg_adtg_800c, x5dbg_adtg_8882, x5dbg_adtg_8884;
+extern volatile uint32_t __attribute__((weak)) x5dbg_adtg_8886, x5dbg_adtg_8888;
+extern volatile uint32_t __attribute__((weak)) x5dbg_adtg_blkz, x5dbg_adtg_blknz;
+extern volatile uint32_t __attribute__((weak)) x5dbg_adtg_8183, x5dbg_adtg_8184;
+extern volatile int      __attribute__((weak)) x5dbg_hbin_ds;
+extern volatile int      __attribute__((weak)) scaler_hold;          /* B851 scaler hold */
+extern volatile uint32_t __attribute__((weak)) scaler_hold_cnt, scaler_hold_val;
+extern volatile int      __attribute__((weak)) te2x5_arm;            /* B852 te2 X5 source seed */
+extern volatile int      __attribute__((weak)) b883_dsfit;           /* B883 downscale-to-fit test */
+extern volatile int      __attribute__((weak)) afull_arm;            /* B887/B890 X1 full-FOV coherent set */
+static volatile uint32_t afull_x1_fires = 0, afull_x1_subs = 0, afull_g0 = 99;
+static volatile uint32_t te2x5_subs = 0, te2x5_v50 = 0, te2x5_v54 = 0;
+extern volatile int      __attribute__((weak)) prevh_hold;          /* B856 Preview_H hold */
+extern volatile uint32_t __attribute__((weak)) prevh_cnt, prevh_val;
+extern volatile int      __attribute__((weak)) fullpv_arm;          /* B857 full preview set */
+extern volatile uint32_t __attribute__((weak)) fullpv_cnt;
+extern volatile uint32_t __attribute__((weak)) fullpv_nat[20];      /* B860 x1-1x3 native capture */
+extern volatile int      __attribute__((weak)) fullpv_nat_ok;
+extern volatile int      __attribute__((weak)) gcfg_h_seed;         /* B862 g_config source seed */
+extern volatile uint32_t __attribute__((weak)) gcfg_seed_cnt;
+extern volatile int      __attribute__((weak)) anamorf_master;      /* B865 single-item master */
+extern volatile int      __attribute__((weak)) anamorf_phase;       /* B865 sequencer phase */
+extern volatile int      __attribute__((weak)) anamorf_active;      /* B868 debounce-committed level */
+/* B875 — EDMAC#9 vertical raise (Bilal height-recover make-room, see crop_rec decl) */
+extern volatile int      __attribute__((weak)) ved9_arm;
+extern volatile int      __attribute__((weak)) ved9_ya;
+extern volatile uint32_t __attribute__((weak)) ved9_seen;
+extern volatile uint32_t __attribute__((weak)) ved9_subs;
+extern volatile uint32_t __attribute__((weak)) ved9_nat;
+/* B870 — synchronous EEKO inH substitution counters (b4_hook x5 block; see block comment there) */
+static volatile uint32_t b4x5_fires  = 0;   /* b4 hook passes seen in ds==5 (proves path runs) */
+static volatile uint32_t b4x5_n15c   = 0;   /* native x5 payload +0x15c (inH) */
+static volatile uint32_t b4x5_n164   = 0;   /* native x5 payload +0x164 (out V) */
+static volatile uint32_t b4x5_n40    = 0;   /* native x5 payload +0x40 */
+static volatile uint32_t b4x5_n144   = 0;   /* native x5 payload +0x144 */
+static volatile uint32_t b4x5_subs   = 0;   /* inH substitutions applied */
+extern volatile int      __attribute__((weak)) anamorf_phmax;       /* B866 max phase since boot */
+extern volatile uint32_t __attribute__((weak)) anamorf_hist;        /* B866 phase history nibbles */
+extern volatile int      __attribute__((weak)) x5dbg_adtg_cnt;
 static volatile uint32_t d2f_hits, d2f_writes, d2f_restores;
 /* B814 — crop_rec engio-hold counters for C0F38024 (weak, BBOX display only) */
 extern volatile uint32_t __attribute__((weak)) d2f_d38_seen;
@@ -912,6 +957,14 @@ extern volatile uint32_t __attribute__((weak)) bilal_fov_last184, bilal_fov_last
 extern volatile uint32_t __attribute__((weak)) hivw_seen_810, hivw_subs_810;
 static volatile uint32_t hivw_e_seen184 = 0, hivw_e_subs184 = 0;
 static volatile uint32_t hivw_e_seen810 = 0, hivw_e_subs810 = 0;
+/* B815 — C0F38024 (develop CH0 read-window V) hold at the REAL commit path.
+ * Ghidra 2026-08-16: FUN_0068deb0 (38xxx post-hook writer) commits C0F38024
+ * with a straight EngDrvOut -> FUN_00290c80 (single-reg path THIS hook sits on),
+ * value = builderOutput[0x10] | builderOutput[0x14]<<16 (native 0x05250207,
+ * hi16=0x525=1317). It is NOT in any FUN_00290F98 batch list — B814's crop_rec
+ * list-hold saw d38s=0/0 exactly because of this. seen/subs/last are the
+ * single-path twins of crop_rec d2f_d38_seen/subs. */
+static volatile uint32_t d38_e_seen = 0, d38_e_subs = 0, d38_e_last = 0;
 /* B744 — EDMAC#24 (ch 0x18) size raise via setedmac_hook */
 extern volatile uint32_t __attribute__((weak)) hivw_sight[4];
 extern volatile uint32_t __attribute__((weak)) hivw_sight_n;
@@ -1007,6 +1060,24 @@ static volatile uint32_t vsd_sub_lastc = 0;  /* orig p[0xc] seen by last subst (
  * param_2[5]=p[8]-1, committer packs into C0F38024 hi16 (native 0x525 = 1318-1 ✓). */
 static volatile uint32_t vsd_up_cnt    = 0;  /* B807 upstream p[8] raises performed */
 static volatile uint32_t vsd_up_lastp8 = 0;  /* native p[8] seen by last upstream raise */
+/* B817 — RSHD ratio recon counters (hook fn rshd_hook je až níže; BBOX je nahoře).
+ * Deklarace nahoře, aby je BBOX (~ř.1555) viděl před definicí hooku (~ř.3714). */
+static volatile int      rshd_install_ret = -1;  /* -1 = sampler mode (no ROM hook, see engio_hook) */
+static volatile uint32_t rshd_hits = 0;      /* sample count (liveness) */
+static volatile uint32_t rshd_p2[3] = {0};   /* V rows = (C0F08548>>16)+1 per X1/X5/X10 */
+static volatile uint32_t rshd_p4[3] = {0};   /* RAM 0x2D354[+8] = full ratio (int.frac) */
+static volatile uint32_t rshd_ram[3] = {0};  /* RAM 0x2D354[+4] = fractional DDA step */
+/* B820 — complete sensor-bin decimate set (see crop_rec bin_set_arm decl). Producer (C0F08
+ * bin) + all consumers shrunk to V_bin, Hiv unchanged. Level -> V_bin: 1=1189,2=1170,3=1280. */
+extern volatile int __attribute__((weak)) bin_set_arm;
+static volatile uint32_t bset_prod = 0;   /* producer regs written (08030/024/038) */
+static volatile uint32_t bset_cons = 0;   /* consumer regs shrunk (13068/38024/38070/42014) */
+static volatile uint32_t bset_ed   = 0;   /* EDMAC#24 (26810) shrunk in setedmac */
+static inline uint32_t bin_set_v(void)
+{
+    switch (WEAK_READ(bin_set_arm)) { case 1: return 1189; case 2: return 1170; case 3: return 1280; }
+    return 0;
+}
 /* B801 — frame-trigger hook countery (fp_hook je až níže, BBOX je nahoře) */
 static volatile int      fp_install_ret = -1;
 static volatile uint32_t fp_hits    = 0;
@@ -1257,6 +1328,37 @@ static void v251_idle_task(void *unused)
     while (1) {
         msleep(200);  /* 5 Hz — passive, no need for 10Hz */
         v251_ticks++;
+        /* === B832 — GLOBAL HANG/SLOWDOWN WATCHDOG (user request) ===================
+         * Detects (a) frame-trigger FREEZE (fp_hits stalled >3s while lv) and (b) this
+         * task STARVING (loop period >> 200ms = something hogging CPU = the progressive
+         * "starts stuttering" slowdown), and reports WHICH feature is armed (the culprit)
+         * via NotifyBox popup + ML/LOGS/HANG.LOG. Rate-limited to 1 report / 5s. */
+        {
+            static uint32_t wd_last_fp = 0, wd_last_fp_ms = 0, wd_last_iter_ms = 0, wd_last_rep_ms = 0;
+            static int wd_frz_rep = 0;
+            uint32_t wnow = (uint32_t)get_ms_clock();
+            uint32_t iter_gap = wd_last_iter_ms ? (wnow - wd_last_iter_ms) : 0;
+            wd_last_iter_ms = wnow;
+            if (fp_hits != wd_last_fp) { wd_last_fp = fp_hits; wd_last_fp_ms = wnow; wd_frz_rep = 0; }
+            int frozen = (lv && wd_last_fp_ms && (wnow - wd_last_fp_ms) > 3000);
+            int slow   = (iter_gap > 900);
+            if (((frozen && !wd_frz_rep) || slow) && (wnow - wd_last_rep_ms) > 5000) {
+                wd_last_rep_ms = wnow;
+                if (frozen) wd_frz_rep = 1;
+                static char wmsg[180];
+                int wl = snprintf(wmsg, sizeof(wmsg),
+                    "%s ds=%d mi=%d | armed x5=%d d2f=%d hiv=%d bin=%d e24=%d sel=%d rw=%d c13=%d fov=%d fs=%d gap=%dms",
+                    frozen ? "HANG(fp-stall)" : "SLOW(task-starve)",
+                    (int)lv_dispsize, (int)MEM(0x01E8053C + 0x10),
+                    (int)WEAK_READ(x5_1x3_arm), (int)WEAK_READ(d2f_src), (int)WEAK_READ(hivw_arm),
+                    (int)WEAK_READ(bin_set_arm), (int)WEAK_READ(e24_arm), (int)WEAK_READ(sel_arm),
+                    (int)WEAK_READ(rw_arm), (int)WEAK_READ(c13_arm), (int)WEAK_READ(bilal_fov_arm),
+                    (int)WEAK_READ(fullset_arm), (int)iter_gap);
+                NotifyBox(4000, "%s", wmsg);
+                FILE* hf = FIO_CreateFileOrAppend("ML/LOGS/HANG.LOG");
+                if (hf) { FIO_WriteFile(hf, wmsg, wl); FIO_WriteFile(hf, "\n", 1); FIO_CloseFile(hf); }
+            }
+        }
         /* BUILD 86 — generic per-frame poker (runs before the sampling gates). */
         {
             int parm = WEAK_READ(poke_arm);
@@ -1456,9 +1558,11 @@ static void v251_idle_task(void *unused)
                      * "stack warning: free 248 used 1800" on the camera. Only the
                      * v251 idle task ever runs this block, so file scope is safe
                      * and costs the stack nothing. */
-                    static char bb[640];   /* B777: + DELTA line; B806: + UP live group; B812: + d2f */
+                    static char bb[3072];   /* B862: +GSEED (2048 uz tesne); B777: + DELTA line; B806: + UP live group; B812: + d2f; B817: + rshd;
+                                             * B838: + XCM line — 1024 was ALREADY truncating (BBOX.TXT hit 1023 B,
+                                             * X5FW line lost its tail). Static, costs no stack. */
                     int n = snprintf(bb, sizeof(bb),
-                        "id=814 up=%d lv=%d ds=%d | td=%d tdl=%d s68=%d | "
+                        "id=893 up=%d lv=%d ds=%d | td=%d tdl=%d s68=%d | "
                         "fs=%d dda=%d c13a=%d hivw=%d e24=%d/%d/%d/%d sel=%d rw=%d | "
                         "rec=%d g44=%08x g164=%08x rwd=%d/%d of=%d | "
                         "ed18=%d/%d 184=%d/%d re=%d m578=%d/%d/%d c19=%d c13re=%d c13s=%d/%d "
@@ -1466,7 +1570,9 @@ static void v251_idle_task(void *unused)
                         "zcw90=%x lrat=%d/%d cmp=%d pend=%x@%x yst=%x fp=%d/%dms/p%x/ir%d/sc%dms cp=%d/%d/%x/ir%d fparm=%d "
                         "| UP184=%x s030=%d c13v=%x d38=%08x up8=%d/%x "
                         "| bilal=%d/%d/%d 184=%x 713=%x l184=%x l713=%x "
-                        "| comp=%x/%x d38h=%x d2f=%d/%d/%d/%d g188=%x d38s=%d/%d\n",
+                        "| comp=%x/%x d38h=%x d2f=%d/%d/%d/%d g188=%x d38s=%d/%d d38e=%d/%d/%x "
+                        "| rshd=%d ir%d 1:%x/%x/%x 5:%x/%x 10:%x/%x "
+                        "| bset=%d/%d/%d vb=%d 30=%x 13=%x 38=%x 42=%x 70=%x 268=%x\n",
                         (int)(get_ms_clock() / 1000), lv, (int)lv_dispsize,
                         (int)bb_teardown_ct, (int)(bb_teardown_last / 1000),
                         (int)bb_6804_ct,
@@ -1535,7 +1641,24 @@ static void v251_idle_task(void *unused)
                         (unsigned)(MEM(0x01E81A80 + 0x188) & 0xFFFF),
                         /* B814: C0F38024 engio-hold (crop_rec) — subs>0 = the
                          * static-list revert is being caught and rewritten. */
-                        (int)WEAK_READ(d2f_d38_seen), (int)WEAK_READ(d2f_d38_subs));
+                        (int)WEAK_READ(d2f_d38_seen), (int)WEAK_READ(d2f_d38_subs),
+                        /* B815: C0F38024 hold on the REAL single-reg path (290C80).
+                         * d38e seen>0 = the write crosses THIS hook (Ghidra-proven);
+                         * subs>0 = hi16 1317->2339 applied; last = real committed form. */
+                        (int)d38_e_seen, (int)d38_e_subs, (unsigned)d38_e_last,
+                        /* B817: RSHD ratio recon — native param_2(V)/param_4(ratio) per
+                         * X1/X5/X10 + RAM 0x2D354 full ratio. Reveals the 2:1 encoding and
+                         * whether a Hiv raise (B816 armed) changes V rows delivered. */
+                        (int)rshd_hits, (int)rshd_install_ret,
+                        (unsigned)rshd_p2[0], (unsigned)rshd_p4[0], (unsigned)rshd_ram[0],
+                        (unsigned)rshd_p2[1], (unsigned)rshd_p4[1],
+                        (unsigned)rshd_p2[2], (unsigned)rshd_p4[2],
+                        /* B820 bin decimate set: prod/cons/ed subs + V_bin + live committed
+                         * consumer values (want all hi16 near V_bin-1/V_bin, 30=binned read). */
+                        (int)bset_prod, (int)bset_cons, (int)bset_ed, (int)bin_set_v(),
+                        (unsigned)shamem_read(0xC0F08030), (unsigned)(shamem_read(0xC0F13068) >> 16),
+                        (unsigned)(shamem_read(0xC0F38024) >> 16), (unsigned)(shamem_read(0xC0F42014) >> 16),
+                        (unsigned)(shamem_read(0xC0F38070) >> 16), (unsigned)(shamem_read(0xC0F26810) >> 16));
                     /* === B777 — in-camera ALIVE-REF diff (user request) =======
                      * The offline tools/diff_dumps.py run that cracked the state
                      * matrix needed two dumps, a card swap and a laptop. These 15
@@ -1637,8 +1760,195 @@ static void v251_idle_task(void *unused)
                         (unsigned)(MEM(V777_GCFG + 0x214) & 0xFFFFu),
                         (unsigned)(MEM(V777_GCFG + 0x528) & 0xFFFFu),
                         (int)WEAK_READ(fullset_retries));
+                    /* B826 — x5 anamorph RECON (workflow wd7ey10nk): the parametric inputs the
+                     * coherent x5 set hangs on. Read-only, separate snprintf (low peak stack).
+                     * 6804=RAW_V<<16|RAW_H (=R_V/R_H), 11394=EEKO SIZE, 1a00c=resize input,
+                     * cH/cV=g_config SIZE source words (+0x208/+0x214), te2dbd4 48/4c/50/54 =
+                     * X5 entry H-num/H-den/V-num/V-den (the squeeze seed target). */
+                    n += snprintf(bb + n, sizeof(bb) - n,
+                        "X5R: 6804=%x 11394=%x 1a00c=%x cH=%x cV=%x | te2dbd4 48=%x 4c=%x 50=%x 54=%x\n",
+                        (unsigned)shamem_read(0xC0F06804),
+                        (unsigned)shamem_read(0xC0F11394),
+                        (unsigned)shamem_read(0xC0F1A00C),
+                        (unsigned)MEM(V777_GCFG + 0x208),
+                        (unsigned)MEM(V777_GCFG + 0x214),
+                        (unsigned)MEM(0x01E4DBD4 + 0x48),
+                        (unsigned)MEM(0x01E4DBD4 + 0x4c),
+                        (unsigned)MEM(0x01E4DBD4 + 0x50),
+                        (unsigned)MEM(0x01E4DBD4 + 0x54));
+                    n += snprintf(bb + n, sizeof(bb) - n,
+                        "TE2X5: arm=%d subs=%d 50=%x 54=%x\n",
+                        (int)WEAK_READ(te2x5_arm), (int)te2x5_subs,
+                        (unsigned)te2x5_v50, (unsigned)te2x5_v54);
+                    n += snprintf(bb + n, sizeof(bb) - n,
+                        "PREVH: hold=%d cnt=%d val=%x | 1a00c=%x 11394=%x 11b9c=%x\n",
+                        (int)WEAK_READ(prevh_hold), (int)WEAK_READ(prevh_cnt),
+                        (unsigned)WEAK_READ(prevh_val),
+                        (unsigned)shamem_read(0xC0F1A00C),
+                        (unsigned)shamem_read(0xC0F11394),
+                        (unsigned)shamem_read(0xC0F11B9C));
+                    n += snprintf(bb + n, sizeof(bb) - n,
+                        "FULLPV: arm=%d cnt=%d | 3b054=%x 3b070=%x 38070=%x 42014=%x 1a00c=%x\n",
+                        (int)WEAK_READ(fullpv_arm), (int)WEAK_READ(fullpv_cnt),
+                        (unsigned)shamem_read(0xC0F3B054),
+                        (unsigned)shamem_read(0xC0F3B070),
+                        (unsigned)shamem_read(0xC0F38070),
+                        (unsigned)shamem_read(0xC0F42014),
+                        (unsigned)shamem_read(0xC0F1A00C));
+                    /* B860 — FULLCAP: Canon's own x1-1x3 20-reg preview set, captured passively
+                     * by crop_rec in x1 (fullpv_nat). Order = fullpv_regs[] in crop_rec.c:
+                     * 3B054/070/074/0DC 3A04C/0A0/0B0 38070/78/7C/80/84/94/A0/A4 42014/4204C/42194 1A00C/383DC */
+                    if (&fullpv_nat_ok) {
+                        n += snprintf(bb + n, sizeof(bb) - n, "FULLCAP: ok=%d |", (int)WEAK_READ(fullpv_nat_ok));
+                        for (int fi = 0; fi < 20; fi++)
+                            n += snprintf(bb + n, sizeof(bb) - n, " %x", (unsigned)fullpv_nat[fi]);
+                        n += snprintf(bb + n, sizeof(bb) - n, "\n");
+                    }
+                    /* B862 — g_config source seed status + live H-family readback (RAM, no shamem) */
+                    n += snprintf(bb + n, sizeof(bb) - n,
+                        "GSEED: arm=%d cnt=%d mst=%d act=%d ph=%d phx=%d hist=%x | g40=%x g44=%x g150=%x g15c=%x g170=%x\n",
+                        (int)WEAK_READ(gcfg_h_seed), (int)WEAK_READ(gcfg_seed_cnt),
+                        (int)WEAK_READ(anamorf_master), (int)WEAK_READ(anamorf_active),
+                        (int)WEAK_READ(anamorf_phase),
+                        (int)WEAK_READ(anamorf_phmax), (unsigned)WEAK_READ(anamorf_hist),
+                        (unsigned)MEM(0x01E81A80 + 0x040), (unsigned)MEM(0x01E81A80 + 0x044),
+                        (unsigned)MEM(0x01E81A80 + 0x150), (unsigned)MEM(0x01E81A80 + 0x15C),
+                        (unsigned)MEM(0x01E81A80 + 0x170));
+                    /* B870 — synchronous EEKO-msg (FUN_00510fb8) x5 payload recon + inH subst */
+                    n += snprintf(bb + n, sizeof(bb) - n,
+                        "B4X5: fires=%d subs=%d | n15c=%x n164=%x n40=%x n144=%x\n",
+                        (int)b4x5_fires, (int)b4x5_subs,
+                        (unsigned)b4x5_n15c, (unsigned)b4x5_n164,
+                        (unsigned)b4x5_n40,  (unsigned)b4x5_n144);
+                    /* B872 — EEKO geometry closure recon (2026-08-18, decompile-derived).
+                     * fn15178: out_H=PreviewCtrl[0xc], out_V=PreviewCtrl[0xe] (PreviewCtrl@
+                     * 0x01E81C70), ratio from te2 quad table 0x01E4C284 + g_config[0]*0x38.
+                     * fn0f8b2: 1A00C=(out_V<<16)|(out_H-1). This line closes the loop: does
+                     * the STEADY B871 state have 11394==1A00C geometry, or is out_V (Preview
+                     * Ctrl[0xe]) still x5-native? idx = g_config[0] (which te2 entry). */
+                    {
+                        uint32_t gcfg = 0x01E81A80, pc = 0x01E81C70, tq = 0x01E4C284;
+                        uint32_t idx = MEM(gcfg + 0);
+                        uint32_t te = tq + (idx & 0xF) * 0x38;
+                        n += snprintf(bb + n, sizeof(bb) - n,
+                            "EQUAD: idx=%x g1=%x g7=%x | outH=%d outV=%d | rH=%d/%d rV=%d/%d\n",
+                            (unsigned)idx, (unsigned)MEM(gcfg + 0x04), (unsigned)MEM(gcfg + 0x1c),
+                            (int)MEM(pc + 0x30), (int)MEM(pc + 0x38),
+                            (int)MEM(te + 0), (int)MEM(te + 4), (int)MEM(te + 8), (int)MEM(te + 0xc));
+                        /* B873 — Err70 assert recon: fn15178 bricks (func_0x01e002d0 code 0xf5)
+                         * when g_config[0x168] (piVar1[0x5a]) != 0 OR g_config[0x16c] != 0.
+                         * These sit right next to +0x164 (inV) that we patch. + g_config[0]/[7]
+                         * again as full words to see if readout sets the 11ACC-stage gate g7. */
+                        n += snprintf(bb + n, sizeof(bb) - n,
+                            "EQ2: g168=%x g16c=%x | g0=%x g1c=%x g154=%x g158=%x\n",
+                            (unsigned)MEM(gcfg + 0x168), (unsigned)MEM(gcfg + 0x16c),
+                            (unsigned)MEM(gcfg + 0x00), (unsigned)MEM(gcfg + 0x1c),
+                            (unsigned)MEM(gcfg + 0x154), (unsigned)MEM(gcfg + 0x158));
+                    }
+                    /* B875 — develop-ingest baseline (Bilal height-recover set). All the
+                     * knobs in one view: Hiv (C0F08184) + window group, develop CH0 width
+                     * (C0F38024), EDMAC#9 native ya + raise counters, EDMAC#24 (ch0x18)
+                     * size from chsnap. = base to derive the coherent raise targets. */
+                    {
+                        n += snprintf(bb + n, sizeof(bb) - n,
+                            "DVLP: 08184=%x 08188=%x 38024=%x | ed9nat=%d ed9s=%d/%d arm=%d ya=%d\n",
+                            (unsigned)shamem_read(0xC0F08184), (unsigned)shamem_read(0xC0F08188),
+                            (unsigned)shamem_read(0xC0F38024),
+                            (int)WEAK_READ(ved9_nat), (int)WEAK_READ(ved9_seen), (int)WEAK_READ(ved9_subs),
+                            (int)WEAK_READ(ved9_arm), (int)WEAK_READ(ved9_ya));
+                    }
+                    /* B850 — SCALER RECON (EOSM mechanism port): the YUV stretch registers Bilal
+                     * forces per-frame to hold desqueeze (CheckPreviewRegsValuesAndForce). Dump
+                     * the 5D3 NATIVE values in clean x5 = base for the desqueeze ratio + to know
+                     * what EEKO programs from te2. ACC=YUV_LV_S_V (scaler V), B8C/BCC/BC8=HD H/V/en. */
+                    n += snprintf(bb + n, sizeof(bb) - n,
+                        "SCAL: 11acc=%x 11ac8=%x 11b8c=%x 11bcc=%x 11bc8=%x 11b9c=%x | hold=%d scnt=%d sval=%x | ag0=%d af=%d/%d\n",
+                        (unsigned)shamem_read(0xC0F11ACC),
+                        (unsigned)shamem_read(0xC0F11AC8),
+                        (unsigned)shamem_read(0xC0F11B8C),
+                        (unsigned)shamem_read(0xC0F11BCC),
+                        (unsigned)shamem_read(0xC0F11BC8),
+                        (unsigned)shamem_read(0xC0F11B9C),
+                        (int)WEAK_READ(scaler_hold),
+                        (int)WEAK_READ(scaler_hold_cnt),
+                        (unsigned)WEAK_READ(scaler_hold_val),
+                        (int)afull_g0, (int)afull_x1_fires, (int)afull_x1_subs);
+                    /* B855 — WHY ACC has no visual effect: dump the scaler OUTPUT dims (AD8/AD0)
+                     * + the HD-H scaler (B8C already shown) + te2 H-block. If AD8 (out_V-1) does
+                     * NOT change with ACC ratio → compositor holds output fixed → need out+window
+                     * follow. If lrat (te2 H +0x48/4c) is the real display axis → desqueeze is H. */
+                    n += snprintf(bb + n, sizeof(bb) - n,
+                        "SC2: 11ad8=%x 11ad0=%x 11ac0=%x 1a00c=%x | te2H 48=%x 4c=%x te2V 50=%x 54=%x\n",
+                        (unsigned)shamem_read(0xC0F11AD8),
+                        (unsigned)shamem_read(0xC0F11AD0),
+                        (unsigned)shamem_read(0xC0F11AC0),
+                        (unsigned)shamem_read(0xC0F1A00C),
+                        (unsigned)MEM(0x01E4DBD4 + 0x48),
+                        (unsigned)MEM(0x01E4DBD4 + 0x4c),
+                        (unsigned)MEM(0x01E4DBD4 + 0x50),
+                        (unsigned)MEM(0x01E4DBD4 + 0x54));
+                    /* B877 — te2 dbd4 (x5 LESRSZ) DIMS live (our 1904 patch or native 1152) */
+                    n += snprintf(bb + n, sizeof(bb) - n,
+                        "TE2D: outH=%d outV=%d inH=%d inV=%d (nat 1152/768, tgt 1904/1274)\n",
+                        (int)MEM(0x01E4DBD4 + 0x00), (int)MEM(0x01E4DBD4 + 0x08),
+                        (int)MEM(0x01E4DBD4 + 0x28), (int)MEM(0x01E4DBD4 + 0x2c));
+                    /* B836 — x5 full-width RECON: 2026-08-16 blind spot fixes.
+                     * (a) armed B823 level + B827 cmos variant recorded IN the dump (today's
+                     *     sweep produced 30 dumps with no record of which variant was active);
+                     * (b) sensor H-chain family C0F06008/0C/10 + 07150 (never captured before —
+                     *     needed to derive the full-width C0F06804-lo/TimerA framing instead of
+                     *     guessing 0x11b semantics from the x1 presets). Read-only. */
+                    n += snprintf(bb + n, sizeof(bb) - n,
+                        "X5FW: arm=%d var=%d 6008=%x 600c=%x 6010=%x 7150=%x 6800=%x 6014=%x 713c=%x\n",
+                        (int)WEAK_READ(x5_1x3_arm),
+                        (int)WEAK_READ(x5_cmos_variant),
+                        (unsigned)shamem_read(0xC0F06008),
+                        (unsigned)shamem_read(0xC0F0600C),
+                        (unsigned)shamem_read(0xC0F06010),
+                        (unsigned)shamem_read(0xC0F07150),
+                        (unsigned)shamem_read(0xC0F06800),
+                        (unsigned)shamem_read(0xC0F06014),
+                        (unsigned)shamem_read(0xC0F0713C));
+                    /* B838 — CMOS/ADTG bus traffic (native Canon intent + our cmos override).
+                     * The OK↔green flip has zero MMIO delta → diff THESE two lines between an
+                     * OK-state RATE dump and a green-state RATE dump. */
+                    n += snprintf(bb + n, sizeof(bb) - n,
+                        "XCM: c=%d n0=%x n1=%x n2=%x n5=%x n6=%x o1=%x o2=%x | a=%d 800c=%x "
+                        "g=%x/%x/%x/%x blk=%x/%x\n",
+                        (int)WEAK_READ(x5dbg_cmos_cnt),
+                        (unsigned)(x5dbg_cmos_nat ? x5dbg_cmos_nat[0] : 0),
+                        (unsigned)(x5dbg_cmos_nat ? x5dbg_cmos_nat[1] : 0),
+                        (unsigned)(x5dbg_cmos_nat ? x5dbg_cmos_nat[2] : 0),
+                        (unsigned)(x5dbg_cmos_nat ? x5dbg_cmos_nat[5] : 0),
+                        (unsigned)(x5dbg_cmos_nat ? x5dbg_cmos_nat[6] : 0),
+                        (unsigned)(x5dbg_cmos_our ? x5dbg_cmos_our[1] : 0),
+                        (unsigned)(x5dbg_cmos_our ? x5dbg_cmos_our[2] : 0),
+                        (int)WEAK_READ(x5dbg_adtg_cnt),
+                        (unsigned)WEAK_READ(x5dbg_adtg_800c),
+                        (unsigned)WEAK_READ(x5dbg_adtg_8882),
+                        (unsigned)WEAK_READ(x5dbg_adtg_8884),
+                        (unsigned)WEAK_READ(x5dbg_adtg_8886),
+                        (unsigned)WEAK_READ(x5dbg_adtg_8888),
+                        (unsigned)WEAK_READ(x5dbg_adtg_blkz),
+                        (unsigned)WEAK_READ(x5dbg_adtg_blknz));
+                    /* B845 — horizontal column-bin knob (8183/8184): native x5 = 0/0 (unbinned),
+                     * we force 0x21/0x7B (1080p binned). This is the producer that was missing. */
+                    n += snprintf(bb + n, sizeof(bb) - n,
+                        "HBIN: 8183=%x 8184=%x @ds=%d (recon: OFF v x1 1080p vs =1 v x5 = 5D3 native)\n",
+                        (unsigned)WEAK_READ(x5dbg_adtg_8183),
+                        (unsigned)WEAK_READ(x5dbg_adtg_8184),
+                        (int)WEAK_READ(x5dbg_hbin_ds));
                     FILE *bf = FIO_CreateFile("ML/LOGS/BBOX.TXT");
                     if (bf) { FIO_WriteFile(bf, bb, n); FIO_CloseFile(bf); }
+                    /* B876 — per-dispsize archive so X1 and x5 dumps don't overwrite each
+                     * other in BBOX.TXT (lost the X1 idx baseline this way 2026-08-18).
+                     * BBOX_ds1.TXT = X1, BBOX_ds5.TXT = x5, BBOX_ds10.TXT = x10. */
+                    {
+                        char afn[40];
+                        snprintf(afn, sizeof(afn), "ML/LOGS/BBOX_ds%d.TXT", (int)lv_dispsize);
+                        FILE *af = FIO_CreateFile(afn);
+                        if (af) { FIO_WriteFile(af, bb, n); FIO_CloseFile(af); }
+                    }
                 }
             }
         }
@@ -3700,6 +4010,16 @@ static void cp_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
     if (regs[1] != 0) cp_p2_err++;
     cp_last_ms = (uint32_t)get_ms_clock();
 }
+/* === B817 (2026-08-16) — RSHD ratio PASSIVE recon (FUN_00345680 @0xFF345680) ==========
+ * Workflow wqaz0z594 PROVED (2x high Ghidra + adversarial): the SSLT scaler ch13/14 (C0F38)
+ * is CROP-ONLY vertically -> decimate-to-fit is NOT viable there (refuted our old premise).
+ * The real vertical ratio is FUN_00345680's param_4, stored to RAM @0x0002D354 (never MMIO,
+ * so invisible to all four engio hooks -> that is why B814-816 raising the read window alone
+ * only cropped/starved). Decomp: C0F08548=(p1-p3)|(p2-1)<<16 (p1=0x820,p3=4,p2=V);
+ * RAM[0x2D354+4]=p4&ffff0000|p3*(p4&ffff) (fractional DDA step); RAM[+8]=p4 (full ratio).
+ * This passive hook captures the NATIVE ratio+V per X1/X5/X10 -> reveals the 2:1 encoding and,
+ * with B816 armed (Hiv=2339 held), whether the raise changes p2 (V rows delivered into RSHD).
+ * Zero-risk: read-only, no substitution. [[project_sslt_cropOnly_rshd_ratio_2026_08_16]] */
 static volatile uint32_t b3m_hits  = 0;
 static volatile uint32_t b3m_p2    = 0;            /* param_2 base (expect 00046690) */
 static volatile uint32_t b3m_out[3][12] = {{0}};   /* OUT+0x40..0x6c per dispsize */
@@ -4079,6 +4399,15 @@ static void engio_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
             mi_hook_writes++;
         }
     }
+    /* B830 — user idea: force mi1=5 (X5 develop entry) in NATIVE x5. The old "force mi=5"
+     * dead end was in X1 (ds=1) where the X5 develop loop physically doesn't run -> killed
+     * trigger. Here we are NATIVELY in x5 (ds=5, loop runs), so forcing mi1=5 should stick.
+     * Fixes the split (develop falls to mi1=1 = X1 entry cd54 -> ghosting). Gated on the
+     * x5_1x3 experiment level 2. Value-match: only push 1->5 (leave 4/5 alone). */
+    if (WEAK_READ(x5_1x3_arm) >= 2 && lv_dispsize == 5) {
+        uint32_t em1x = MEM(0x01E8053C + 0x10);
+        if (em1x == 1u) { MEM(0x01E8053C + 0x10) = 5u; mi_hook_writes++; }
+    }
     /* B794 — dynamic transition watch (see wt_check). Armed only, hot path, read-only
      * record of state-word transitions + phase. Answers empirically what static x-ref
      * cannot: WHEN mi1 becomes 6 (X10) and WHEN APP sticks at 0x07, in which phase. */
@@ -4155,6 +4484,78 @@ static void engio_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
                     regs[1] = (tgt << 16) | (regs[1] & 0xFFFFu);
                     hivw_e_subs810++;
                 }
+            }
+        }
+    }
+    /* B815 — C0F38024 develop CH0 read-window V HOLD on the REAL commit path.
+     * Ghidra-derived (see counter decl): C0F38024 is EngDrvOut'd here at 290C80,
+     * never in a 290F98 batch list (B814 d38s=0/0 = the list-hold missed it).
+     * Native hi16 = 0x525 (1317); the W-coherent set needs it to match the Hiv
+     * window (C0F08184 = 2339) so develop reads the full FOV height. Mirrors the
+     * proven hivw val-match: seen unconditionally (path/rate + real form), subst
+     * gated on the same d2f_src>=2 arm as the crop_rec producer half + 1x3 X1. */
+    if (r == 0xC0F38024) {
+        d38_e_seen++;
+        d38_e_last = regs[1];
+        /* B816 — anyDS: B815 test (id=815) proved d38e=14/0/5250207 = the write DOES
+         * cross this hook 14x with hi16=0x525, but subs=0 because the lv_dispsize==1
+         * gate was false at write time. C0F38024 is committed during the develop
+         * reconfigure / LV re-init, the exact window where lv_dispsize lies (the
+         * B744/B753 race that forced hivw to arm=6 "anyDS"). Drop the ds gate; the
+         * hi16==0x525 value-match + d2f_src>=2 (only armed in the 1x3 experiment) +
+         * 1x3 preset are identity enough. */
+        if (WEAK_READ(d2f_src) >= 2
+            && WEAK_READ(crop_preset_index) == 1
+            && (regs[1] >> 16) == 0x525u) {
+            regs[1] = (2339u << 16) | (regs[1] & 0xFFFFu);   /* 0x05250207 -> 0x09230207 */
+            d38_e_subs++;
+        }
+        /* B842 — x5 WIDTH BLOCK step 2: develop follow for the 6804=0x0566011B framing.
+         * B841 recon: Canon's own derivation moved the decoder to 0x0437077F (the standard
+         * 1920x1080 template) but left C0F38024 at x5-center 0x056303A7 → top pink noise +
+         * frozen bottom. Per-mode pair (x1-1x3 proven): lo=0x11B framing ↔ DFE line 2080
+         * → 38024 lo = 0x207 (2080/4-1); V follows the decoder template hi (0x437).
+         * Val-matched on the exact native x5 word so disarm/revert is trivial. */
+        /* B860 — retarget: verbatim x1-1x3 block (6804=0x0962011B) pairs with x1-1x3's own
+         * develop value 0x05250207 (Hiv 1317 x lo 0x207), not the 1080p-template chimera
+         * 0x04370207 that matched B841's mixed framing. */
+        if (WEAK_READ(x5_1x3_arm) >= 3
+            && WEAK_READ(crop_preset_index) == 1
+            && regs[1] == 0x056303A7u) {
+            regs[1] = 0x05250207u;
+            d38_e_subs++;
+        }
+    }
+    /* B817b RSHD sampler REMOVED (B822): it called shamem_read ~12500x/cycle on this hot path
+     * (~800k engio writes/dump) -> shadow-lookup cost that grows with runtime = the progressive
+     * slowdown the user saw. RSHD is already concluded mode-invariant / not the decimate lever
+     * (B818: param_4=0x03030303 same X1/X5/X10), so the sampler was dead weight. rshd_* statics
+     * keep their last captured values for the BBOX (stale, harmless). */
+    /* B820 — complete sensor-bin decimate set on the 290c80 single-reg path. Producer (C0F08
+     * bin encoder, Ghidra-proven) + ALL develop/decoder consumers shrunk to a common V_bin so
+     * nothing underruns (B89 froze by leaving consumers native = decoder waits 2340, gets ~1189).
+     * Hiv (C0F08184) UNCHANGED = no raise = genuinely new vs every dead freeze attempt. hi16
+     * range-rewrite avoids guessing exact native words. X1-only feature, gate lv_dispsize==1.
+     * V-1 encoding for count-like regs (13068/38024/42014 proven (X-1)); out-window 38070 = V.
+     * B822: cheap early-out on bin_set_arm so the disarmed hot path costs one weak read. */
+    if (WEAK_READ(bin_set_arm)) {
+        uint32_t vb = bin_set_v();
+        if (vb && lv_dispsize == 1 && WEAK_READ(crop_preset_index) == 1) {
+            uint32_t v = regs[1], hi = v >> 16;
+            if (r == 0xC0F08030) {                          /* producer: sensor read >>1 */
+                if (v >= 0xC00 && v <= 0x1000) { regs[1] = v >> 1; bset_prod++; }
+            } else if (r == 0xC0F08024) {                   /* producer: bin-enable bit */
+                regs[1] = v | 0x100; bset_prod++;
+            } else if (r == 0xC0F08038) {                   /* producer: base/step */
+                regs[1] = 0x400; bset_prod++;
+            } else if (r == 0xC0F13068) {                   /* decoder (W-1)|(V-1)<<16, nat V=2340 */
+                if (hi >= 0x900 && hi <= 0x950) { regs[1] = ((vb - 1) << 16) | (v & 0xFFFF); bset_cons++; }
+            } else if (r == 0xC0F38024) {                   /* develop read window, nat hi=0x525 */
+                if (hi >= 0x500 && hi <= 0x540) { regs[1] = ((vb - 1) << 16) | (v & 0xFFFF); bset_cons++; }
+            } else if (r == 0xC0F42014) {                   /* develop-read desc, nat hi~0x507 (V-1) */
+                if (hi >= 0x500 && hi <= 0x530) { regs[1] = ((vb - 1) << 16) | (v & 0xFFFF); bset_cons++; }
+            } else if (r == 0xC0F38070) {                   /* develop out window, nat hi~0x508 (=V) */
+                if (hi >= 0x500 && hi <= 0x530) { regs[1] = (vb << 16) | (v & 0xFFFF); bset_cons++; }
             }
         }
     }
@@ -4450,6 +4851,16 @@ static volatile int      b4_install_ret = -1;
 static volatile uint32_t b4_hits   = 0;
 static volatile uint32_t b4_writes = 0;
 static volatile uint32_t b4_p1     = 0;
+/* B870 — synchronous EEKO inH substitution in the x5 readout state. ROM-derived
+ * (2026-08-18): the develop→EEKO path is SsDevelop FUN_0034310c → FUN_00510fb8
+ * (THIS hook, regs[0]=payload) → memcpy 0x1F0 → IPC → EEKO FUN_01e15178 memcpy →
+ * SIZE = ratio × payload[+0x15c]. B866 proved the verbatim readout makes ICU
+ * rebuild g_config to 1904, but EEKO SIZE stayed 1152 because EVERY payload patch
+ * block here gates ds==1 / x1_payload — so in x5 the EEKO IPC payload was never
+ * touched → SIZE 1152 vs readout 1904 = the oscillation/flicker the user saw.
+ * This block patches payload +0x15c=1904 in the x5 readout state, synchronously
+ * (no bounce, no race) = Bilal's method on the real chokepoint, first time in x5. */
+/* B870 x5 recon/subst counters — defined early (near line 575) so the BBOX print can see them */
 /* per-dispsize native words: [0]=+0x44 [1]=+0x114 [2]=+0x144 [3]=+0x164 [4]=+0x188 [5]=+0x40(H) [6]=+0x15c(H) */
 static volatile uint32_t b4_w[3][7] = {{0}};
 static volatile uint8_t  b4_ds[3]   = {0,0,0};
@@ -4565,6 +4976,128 @@ static void b4_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
     b4_w[slot][4] = p[0x188/4];
     b4_w[slot][5] = p[0x40/4];
     b4_w[slot][6] = p[0x15c/4];
+    /* B870 — x5 readout inH synchronous substitution (see block comment at globals).
+     * Recon is always-on (records the native x5 payload = proves the path fires + gives
+     * the base values, recon-first). The patch only fires when the anamorf machine is at
+     * FULL (level 3, x5 verbatim readout live) so real 1904-wide data exists — inH=1904
+     * over 1152 data would underrun (B856). Content-gated on the x5 native inH (0x480)
+     * so a transition-race payload (x1 1904 or already-patched) is never double-touched. */
+    if (ds == 5) {
+        b4x5_fires++;
+        b4x5_n15c = p[0x15c/4];
+        b4x5_n164 = p[0x164/4];
+        b4x5_n40  = p[0x40/4];
+        b4x5_n144 = p[0x144/4];
+        if (WEAK_READ(anamorf_active) == 3 && WEAK_READ(crop_preset_index) == 1
+            && (p[0x15c/4] & 0xFFFF) == 0x480) {          /* x5 native inH = 1152 */
+            /* B871 — EEKO decompile (FUN_01e15178 + FUN_01e14acc, 2026-08-18) proved BOTH
+             * axes derive from the payload: out_H/1A00C-H from +0x15c (inH), out_V/1A00C-V
+             * from +0x164 (inV). B870 patched only inH → H coherent at 1904 but V stayed
+             * 768-derived (1a00c V=767, 11394 V=1273 = mismatch = fp-stall). Patch inV too,
+             * to the same 1274 the ICU g_config already holds (cV=0x4fa) = the proven
+             * x1-1x3 preview V (FULLCAP 1a00c=0x4f9076f → V=1273=inV-1). Now EEKO derives
+             * the whole 1904×1274 geometry coherently from one payload. */
+            p[0x15c/4] = (p[0x15c/4] & 0xFFFF0000u) | 0x770u;   /* inH → 1904 (readout width) */
+            p[0x164/4] = (p[0x164/4] & 0xFFFF0000u) | 0x4FAu;   /* inV → 1274 (x1-1x3 preview V) */
+            p[0x40/4]  = (p[0x40/4]  & 0x0000FFFFu) | (0x770u << 16); /* +0x40 hi16 mirror */
+            /* B874 — enable the EEKO LV display scaler stage. fn15178 calls fn_149ce
+             * (programs C0F11ACC) ONLY when piVar1[7]==0 (g_config+0x1c). B873 diff PROVED:
+             * native x5 (idx=5) has g7=0 (scaler ON, image OK); readout state has g7=1 →
+             * stage skipped → 11ACC stays native → geometry mismatch = freeze + normal image.
+             * Payload +0x1c is memcpy'd to g_config[0x1c]; force it 0 = restore native x5's
+             * scaler-stage behavior. Purely a gate (0 vs nonzero), no data carried. */
+            p[0x1c/4] = 0;
+            /* B877 — te2 dbd4 (x5 LESRSZ mi1=5 @0x01E4DBD4) DIMS 1152→1904. BBOX_ds
+             * dump 2026-08-18 PROVED: x5 scaler is ACTIVE (11acc=45/32, g1=0) but its
+             * dims are pinned 1152 while SIZE is 1904 → dims mismatch = Err70 (B874).
+             * X1 with the same 1904 SIZE + g7=0 is STABLE (scaler bypass there) → 1904
+             * itself is fine; only the active x5 scaler's dims must match. Template =
+             * mi1=1 (0x01E4C9B4: out 1904×1274). Direct EEKO-table RAM write (B853 path).
+             * DIMS-ONLY first (ratio +0x50/+0x54 left native 45/32); desqueeze ratio later. */
+            /* B879 — copy the WHOLE proven mi1=1 (x1-record, 1904×1274 scaler) entry into
+             * the x5 te2 dbd4 slot. B877/878 patched only +0x00..+0x0c and got Err70 because
+             * FUN_0068b1f8 reads all of param_7[0..7] (+0x00..+0x1c), and mi1=1 has
+             * +0x04=1920/+0x0c=1280 (not 1904/1274) plus +0x10..+0x1c=120/119/640/637 (I left
+             * 0). Half a struct = inconsistent = Err70. Copy the full mi2=0 entry (+0x00..+0x54:
+             * out dims, crop, flags, taps, ratio 27/32) from mi1=1 @0x01E4C9B4 → x5 @0x01E4DBD4.
+             * Restored by power-cycle (te2 table reloads from ROM boot). */
+            /* B886 — clone LESRSZ idx2 (0x01E4CE3C: out 1280×720, ratio H 27/32 / V 19/30 =
+             * consistent SHRINK that FITS 0x280000, 1280×720×2=0x1C2000). B885 proved overriding
+             * the ratio on the idx1 (1904) clone makes the 11ACC cluster internally inconsistent
+             * (param_1[7]=raw +0x00=1904 vs param_1[4]=ratio×dim=635) → recompute fails → 11acc
+             * stayed native → still frozen. A WHOLE consistent entry propagates (B880 with idx1).
+             * idx2 is a real mode's full consistent entry that already outputs a fitting size, so
+             * cloning it wholesale (no override) = consistent + fits → recompute should succeed and
+             * NOT overflow. Restored by power-cycle. (720p-ish crop; FOV/desqueeze tuned after.) */
+            for (int _i = 0; _i <= 0x54; _i += 4)
+                MEM(0x01E4DBD4 + _i) = MEM(0x01E4CE3C + _i);
+            /* B883 — DOWNSCALE-TO-FIT (2026-08-18, root cause 5-source confirmed). B879 clone
+             * set OUTPUT 1904×1274 = 2.4M px > 1.31M LV YUV buffer (case8 0x280000) → the EEKO
+             * YUV job overruns the write buffer → EekoSsrawToYuvLvPath abort-timeout = Err70.
+             * fn15178 PROVEN: out = (te2_QUAD_num × payload_dim) / te2_QUAD_den. FUN_01e04b94
+             * PROVEN: scaler out = in × num/den. So V-DOWNSCALE the output to fit:
+             *   SIZE V ratio  = te2 QUAD idx5 (0x01E4C39C) +0x08/+0x0c = 1/3 → SIZE out_V = 1274/3 = 425
+             *   scaler V ratio= te2 dbd4 +0x50/+0x54 = 32/96 (shrink 1/3, AC8=0; B854 convention)
+             *   out_V dim     = te2 dbd4 +0x08/+0x0c = 425 (0x1A9), consistent
+             * H left native (out_H 1904). Output = 1904×425 = 0x18B060 < 0x280000 → FITS.
+             * Decisive test of the confirmed cause: if Err70 gone → output overflow was it +
+             * we have a stable full-pipeline to then balance H/V for correct desqueeze aspect.
+             * (V-only shrink = vertically squished, not final aspect — this tests the MECHANISM.) */
+            /* B883b CORRECTION — FUN_0068b1f8 PROVEN: param_2[3] = param_6 × param_7[3] / param_5
+             * = ratio × INPUT dim. So te2 dbd4 +0x08/+0x0c are the resize INPUT dims (keep the
+             * clone's 1274/1280); the ratio +0x50/+0x54 alone produces the shrunk OUTPUT (1280×32/96
+             * = 426). My first B883 also set +0x08/+0x0c=425 → double-shrink (425/3=141) = bug,
+             * removed. Now only two ratios shrink V, INPUT dims left intact:
+             *   SIZE   (fn15178): te2 QUAD idx5 +0x08/+0x0c = 1/3 → out_V = payload_inV(1274)/3 = 425
+             *   scaler (fn0068b1f8): te2 dbd4 +0x50/+0x54 = 32/96 → out_V = in(1280)×32/96 = 426
+             * Both ≈425. Output 1904×425 = 0x18B060 < 0x280000 → FITS. */
+            /* B884 — ALWAYS downscale after the clone (merged, no separate toggle). The bare
+             * mi1=1 clone sets OUTPUT 1904×1274 = 2.4M px > 1.31M YUV buffer → overflow → freeze/
+             * Err70 the instant it runs (user: B881-3 alone froze immediately = confirms the
+             * output-overflow cause). So the clone and the downscale MUST be one action. Isotropic
+             * /3 both axes: output 635×425 = 270k px ≪ 1310720 → fits. (V-only would leave H=1904;
+             * clone also carries mi1=1 H ratio 27/32 → keep H+V consistent.) Mechanism test:
+             * small output → no freeze? Aspect stays squeezed + FOV cropped (input still 1274) —
+             * desqueeze ratio + full-FOV input (payload 2339) are the follow-ups once this holds. */
+            /* B885 — SCALER-RATIO ONLY (te2 QUAD SIZE change removed). B884 also set te2 QUAD idx5
+             * +0/+4/+8/+0c = 1/3 (SIZE ratio) → test dump: 11acc stayed NATIVE 45/32 + SIZE 1152
+             * native + state drift mi2=4 = the QUAD edit DESTABILIZED the recompute so nothing
+             * propagated → job ran big → Err70. B880 PROVED the te2 dbd4 ratio alone propagates to
+             * 11ACC (got 27/32) via the automat re-bounce. So B885 = only shrink the scaler ratio
+             * (te2 dbd4 +0x48/4c/50/54 = 32/96 = 1/3), NO QUAD touch. 11ACC should recompute to
+             * 0x00200060 (32/96 shrink, AC8=0) → the actual YUV write (scaler output = input×1/3)
+             * shrinks below the buffer. SIZE 11394 stays 1904 (declaration; harmless — B880 ran
+             * SIZE 1904 fine, its Err70 was 27/32 output 1606 still overflowing, not SIZE itself). */
+            /* B886 — no ratio override; idx2 clone above is already a consistent fitting shrink. */
+            (void)WEAK_READ(b883_dsfit);  /* legacy symbol kept for weak-link */
+            b4x5_subs++;
+        }
+    }
+    /* B893 — PAYLOAD+SIZE coherent approach (replaces dead g7=0 path B889-B891).
+     * B892 dump (pure B887): payload +0x164 = 768 (native) vs develop = 2339 (MMIO).
+     * DISCONNECT = cartoon root cause. EEKO derives SIZE/compositor from payload, not MMIO.
+     * g0=4 (Ta10 drift), g1=0 → SIZE ratio FREELY EDITABLE (no g1 assert).
+     * QUAD idx4 V ratio = 637/540 = 1.18 MAGNIFY. With payload 2339 → SIZE_V = 2759 = freeze.
+     * FIX: (1) raise payload +0x164 to 2339 (match develop, coherent)
+     *      (2) set QUAD V ratio to SHRINK 1/2 → SIZE_V = 2339/2 = 1170 (fits ≤1280)
+     *      (3) NO g7=0 (fn149ce stays skipped = B892-proven stable)
+     * Dynamic g0 indexing (B890 lesson: g0 drifts 1→4). */
+    if (ds == 1 && WEAK_READ(afull_arm) == 1
+        && WEAK_READ(anamorf_active) != 3) {   /* X1, not the x5 anamorf machine */
+        afull_x1_fires++;
+        uint32_t g0 = p[0];
+        afull_g0 = g0;
+        /* (1) raise payload V dim to match develop MMIO (2339) → coherent */
+        p[0x164/4] = 2339;
+        /* (2) QUAD SIZE V ratio → 1/2 shrink (SIZE_V = 2339/2 = 1170, fits) */
+        if (g0 < 7) {
+            uint32_t qe = 0x01E4C284 + g0 * 0x38;
+            MEM(qe + 0x08) = 1;                 /* V num (shrink: num < den) */
+            MEM(qe + 0x0c) = 2;                 /* V den → SIZE_V = payload_V / 2 */
+        }
+        /* g7 left NATIVE (≠0) → fn149ce skipped → no 11ACC HW crash (B892-proven) */
+        afull_x1_subs++;
+    }
     /* BUILD 24 — scan source for ALL ~1274 V-fields (X1 only). Finds the INPUT
      * read-extent set (per-record +0x3c, +0x174/+0x178) we never patched. */
     if (ds == 1) {
@@ -4579,6 +5112,35 @@ static void b4_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
             }
         }
         b4_scan_n = n;
+    }
+    /* B852 — te2 X5 entry V-squeeze at the SOURCE (0x01E4DBD4 +0x50/+0x54). B851 proved direct
+     * C0F11ACC force holds vs EEKO but breaks topology (X1 flip). Seed the source instead: EEKO
+     * programs a consistent C0F11ACC from te2 → x5 topology (dbd4/mi5) stays. Runs here (before
+     * the 0x1F0 memcpy) so EEKO consumes it the same reconfigure. Gate ds==5 (X5 entry is only
+     * live in x5) + 1x3 preset. Idempotent write each reconfigure; disarm → Canon restores native.
+     * ALL prior seeds hit the X1 entry 0x01E4C2C4 = dead; THIS is the X5 entry 0x01E4DBD4. */
+    {
+        int ta = WEAK_READ(te2x5_arm);
+        te2x5_v50 = MEM(0x01E4DBD4 + 0x50);   /* recon: current V num (native 0x2d=45) */
+        te2x5_v54 = MEM(0x01E4DBD4 + 0x54);   /* recon: current V den (native 0x20=32) */
+        if (ta >= 2 && ds == 5 && WEAK_READ(crop_preset_index) == 1) {
+            /* B854 — DERIVED values (not guessed). ROM builder FUN_0068b1f8: C0F11ACC = min<<16|max,
+             * AC8=0 (shrink) when +0x54>+0x50. Native x5 ACC = 32/45 = 0.71 (isotropic). For a 1x3
+             * anamorph the V must shrink relative to H by the squeeze factor N → ACC = 0.71/N.
+             * Keep +0x50=32 (min), grow +0x54 = 32×45/(32/ratio)… simplest: +0x54 = 45×N (native
+             * max 45 × N). B853 froze visually because 45/64=0.70 ≈ native. Cross-checked vs Bilal's
+             * per-AR ratio trend (wider AR → smaller ratio). */
+            uint32_t vnum = 0x20, vden;       /* +0x50=32 (min, AC8=0 shrink), grow +0x54 */
+            switch (ta) {
+                case 2:  vden = 0x5a; break;  /* 32/90  = 0.355 = N≈2 (2:1 desqueeze)   */
+                case 3:  vden = 0x87; break;  /* 32/135 = 0.237 = N≈3 (full 1x3 3:1)     */
+                case 4:  vden = 0xb4; break;  /* 32/180 = 0.178 = N≈4 (over-squeeze test) */
+                default: vden = 0x2d; break;  /* 32/45 = native */
+            }
+            MEM(0x01E4DBD4 + 0x50) = vnum;
+            MEM(0x01E4DBD4 + 0x54) = vden;
+            te2x5_subs++;
+        }
     }
     /* BUILD 77/78 — RSZ quad path (see block comments above the state vars).
      * Runs BEFORE FUN_00510fb8 body = before the 0x1F0 memcpy + IPC send, so both
@@ -5847,6 +6409,14 @@ static void setedmac_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
                     if (ya == 0x525u || (fs3 && ya == 1600u)) { MEM(gp + 0x1c) = t; }
                 }
             }
+            /* B820 — bin decimate: shrink EDMAC#24 (chan 0x18) transfer V to V_bin so the
+             * develop-ingest DMA matches the binned delivery (consumer #2). Native yb=0x525. */
+            uint32_t vb = bin_set_v();
+            if (vb && WEAK_READ(crop_preset_index) == 1 && lv_dispsize == 1) {
+                uint32_t yb = MEM(gp + 0x20), ya = MEM(gp + 0x1c);
+                if (yb == 0x525u) { MEM(gp + 0x20) = vb; bset_ed++; }
+                if (ya == 0x525u) { MEM(gp + 0x1c) = vb; }
+            }
         }
         /* === B766 — CH19 consumer-half follow (the REAL alive/frozen delta) ===
          * Full-set X1 alive(morning 011) vs frozen(005) diff beyond V173:
@@ -5879,6 +6449,20 @@ static void setedmac_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
                 if (MEM(gp + 0x1c) == 0x923u) { MEM(gp + 0x1c) = 0x437u; hit = 1; }
                 if (MEM(gp + 0x04) == 0x118u) { MEM(gp + 0x04) = 0xc78u; hit = 1; }
                 if (hit) c19f_subs++;
+            }
+        }
+        /* B875 — EDMAC#9 vertical (Bilal height-recover make-room). Recon always-on:
+         * capture native ya (gp+0x20 = vertical line-count, subagent-confirmed vs live
+         * CH09 ya=0x437). Raise gated ved9_arm + 1x3, edit ya BEFORE the worker MMIO
+         * write (proven doctrine, chan 0x18/0x19 same). Idempotent (Canon writes native
+         * each SetEDmac). Member of the coherent develop-ingest set — arm alone is a
+         * recon; the raise belongs with e24 make-room + C0F08184 + C0F38024. */
+        if ((int)chan == 9 && WEAK_READ(crop_preset_index) == 1) {
+            ved9_nat = MEM(gp + 0x20);
+            ved9_seen++;
+            if (WEAK_READ(ved9_arm) >= 1) {
+                uint32_t tgt = (uint32_t)WEAK_READ(ved9_ya);
+                if (tgt && MEM(gp + 0x20) != tgt) { MEM(gp + 0x20) = tgt; ved9_subs++; }
             }
         }
         /* === BUILD 55 — CH19 (0x19) off1b 2:1 ROW-SKIP experiment (DECISIVE: does CH19 feed preview?) ===
@@ -10740,6 +11324,8 @@ static unsigned int cam_dump_init(void)
     /* B803 — completion cb hook (proč LVDV task čeká) */
     cp_install_ret = patch_hook_function(0xFF5112B8, 0xE92D40F8, &cp_hook,
                                          "cam_dump B803 completion cb");
+    /* B817 — RSHD ratio recon: NO hook (0xFF345680 cache-collides with vssdev 0xFF50A688,
+     * same I-cache set 0x34 -> E_PATCH_CACHE_COLLISION). Sampled from RAM in engio_hook. */
     /* BUILD 79 — SSDEV selector recon (passive). [[project_rom_template_family_2026_07_03]] */
     sel_install_ret = patch_hook_function(SEL_HOOK_ADDR, SEL_HOOK_ORIG, &sel_hook,
                                           "cam_dump SEL: SSDEV SetSsDevelopPathParam selector");
@@ -10868,7 +11454,7 @@ static unsigned int cam_dump_init(void)
      * Per [[project-eeko-yuv-pipeline-writers-2026-05-21]]. Auto-armed, no menu,
      * read-only. Captures per-dispsize (X1/X5/X10) native count + group A/B
      * per channel → enables empirical override derivation for v251 PATCH. */
-    task_create("v251_gcfg_sample", 0x1e, 0x800, v251_idle_task, 0);
+    task_create("v251_gcfg_sample", 0x1e, 0x1000, v251_idle_task, 0);  /* B820: 0x800->0x1000, the grown BBOX snprintf (rshd+bset varargs) overflowed 2KB (used=1808) -> stack corruption -> freeze even without armed */
     task_create("cam_dump", 0x1e, 0x800, cam_dump_task, (void*)0);
     return 0;
 }
