@@ -1343,6 +1343,40 @@ static int fullset_prev = 0;
  * fix is then the g_config-source seed. NO display force. */
 volatile int d2f_arm = 0;
 static int d2f_prev = 0;
+/* B882 — BILAL DEVELOP-INGEST PIVOT (2026-08-18). After B865-881 (EEKO display-scaler
+ * campaign) hit the architectural wall — x5 te2 quad idx=5 is 1/1 passthrough, an active
+ * 1904 scaler → Err70 (EekoSsrawToYuvLvPath abort-timeout, confirmed B881 burst) — the pivot
+ * is to Bilal's ACTUAL mechanism: he never fights the display scaler for FOV, he recovers
+ * height at DEVELOP-INGEST (his words: "increase EDMAC_9_Vertical and C0F08184 more than
+ * actual RAW_V to recover preview height", after EDMAC_24 redirect). B807-814 already tried
+ * e24+hivw and rec4 rejected input >1317 (topology) — BUT EDMAC#9 (found 2026-08-18, AFTER
+ * B814) was never in that set, and Bilal calls it required. B882 = the B813/814 develop-ingest
+ * set (sel rec4 + e24 make-room + hivw 2339 + g_config source seed) PLUS ved9 (EDMAC#9 raise) =
+ * the ONE untested variable, assembled coherently (pravidlo balíku). Decisive recon: does rec4
+ * HOLD the raised input with EDMAC#9 present, or still fall back to X1-native (mi=1/4)? */
+volatile int b882_arm = 0;
+static int b882_prev = 0;
+/* B887 — PATH A: X1 full-FOV via BUFFER ENLARGE + develop full-read. 7-fork pipeline reverz
+ * (2026-08-18, REVERSE_PIPELINE_10TASKS) VALIDOVAL: YUV buffer case8 (FUN_00166080) = fixní
+ * 0x280000 (~1376 řádků @1904w, ~1 B/px); develop OŘEZÁVÁ 2402→1318 (Hiv); MEZI develop a
+ * bufferem NENÍ decimátor (SSLT crop, RSHD horizontal, core 1:1); 11ACC je ZA bufferem (pozdě).
+ * B882 (Hiv 2339) zamrzla na compositor 2301 > buffer-edge. FIX A = ZVĚTŠIT buffer (Bilalův
+ * mechanismus, na 5D3 ROM patch): case8 0x280000→0x500000 (drží 2402) + relokovat case9/10 za
+ * něj do 29MB mezery (ip+0x500000..0x5c8000, ověřeno volné). 3 verified patch_instruction
+ * (capstone-encoded). + B882 develop full-read. Gated X1 1x3. Unpatch na disarm. */
+volatile int afull_arm = 0;
+static int afull_prev = 0;
+static int afull_patched = 0;
+/* B890 — display downscale coefs are FIXED ROM-derived (te2 QUAD idx1 +0x20..0x34 = 65/119,
+ * 27/49, taps 1/1 → 0.546) in cam_dump b4_hook. B889's tunable vden wrote te2 cd54 = WRONG
+ * table (fn149ce reads QUAD, not cd54) = hard freeze; removed. */
+/* B883 — downscale-to-fit modifier for the x5-1x3 clone (B880/B881). Root cause of all Err70
+ * (B865-881) confirmed from 5 sources: LV YUV write buffer = fixed 0x280000 (1.31M px); we always
+ * set OUTPUT 1904×1274 (2.4M px) → overflow → EEKO YUV job abort-timeout = Err70. Fix: make the
+ * scaler DOWNSCALE the output to fit. B883=1 shrinks the V output 1274→425 (V ratio 1/3, in SIZE
+ * fn15178 + scaler te2 dbd4), so 1904×425 = 0x18B060 < 0x280000 fits. Decisive test of the cause;
+ * V-only = vertically squished (aspect tuned after). Turn ON together with the x5-1x3 platform. */
+volatile int b883_dsfit = 0;
 /* B812 — OPTION 1: decimate-to-fit via the g_config SOURCE seed. Consumed by
  * cam_dump b4_hook (FUN_00510fb8 entry, r0 = source msg BEFORE the 0x1F0 memcpy):
  * +0x44/+0x114 hi16=2339 (window, under HeadTimer 2378) + +0x144/+0x164/+0x188
@@ -1356,6 +1390,8 @@ volatile uint32_t d2f_d38_seen = 0, d2f_d38_subs = 0;
 /* B777 — set by the master-switch edge, consumed by the self-bounce in the
  * polling CBR (arming and its reconfigure are one operation, see there). */
 static int fullset_bounce_pending = 0;
+volatile int b904_bounce_req = 0;
+volatile int b906_gate = 0;   /* B906: b881_state members as bits, read by cam_dump APPLIED line */   /* B904/905: bounce requests this x5 entry (cap 3), read by cam_dump BBOX */
 /* B782 — how many convergence re-bounces the set needed (0 = first one landed). */
 volatile int fullset_retries = 0;
 /* BUILD 66 — LESRSZ V-ratio shrink (EEKO YUV resize = THE settable downscaler,
@@ -1406,6 +1442,173 @@ volatile int sslt_out_v   = 0;   /* 0=native, else write +0x1c V-out (e.g. 1170)
  * Crop lokalizován: 1x3 C0F08030=3514 vs Hiv okno 1317. 2:1 bin C0F08030→1757 + flags → FOV
  * se vejde do okna = uncrop. ⚠️ RECORD-DESTRUCTIVE (raw taky binován) = PROOF only. Gate 1x3 X1. */
 volatile int bin_arm   = 0;   /* 0=off, 1=2:1 sensor bin (record-destructive proof) */
+/* B820 — complete sensor-bin decimate-to-fit set. Workflow wgnp88q7q: the C0F08 2:1 bin is
+ * the ONLY decimator upstream of the Hiv crop; encoder Ghidra-proven, FOV-recovery needs-camera.
+ * B89 froze because it set only the 3 producer regs and left the 5 consumers native. This arm
+ * sets the WHOLE set: producer (bin) + all consumers to a common V_bin, Hiv UNCHANGED (no raise).
+ * Levels pick V_bin: 1=1189 (active 2378/2), 2=1170 (decoder 2340/2), 3=1280 (max fit). The two
+ * V_bin values bracket the decoder-halves-vs-active-halves unknown. cam_dump reads bin_set_v. */
+volatile int bin_set_arm = 0;   /* 0=off, else = V_bin rows (all consumers + bin producer) */
+/* B823 — experimental 1x3-in-X5. DIGIC5 crop presets (EOSM/Bilal) run in NATIVE x5 where the
+ * scaler is active; our 1x3 has always been x1 (scaler bypass = why the squeeze never worked).
+ * CENTER_Z proves x5-native + ADTG override works on 5D3. This forces 1x3 into native x5 and
+ * lets the 1x3 cmos_hook (full-width) fire there, then we observe mi1/te2/lrat/geom in the dump
+ * to see if the scaler activates. Minimal: X5 entry + full-width readout, NO squeeze tuning yet. */
+volatile int x5_1x3_arm = 0;   /* 0=off, 1=force 1x3 into native X5 */
+/* B843 — single combined menu switch; mirrored onto (x5_1x3_arm, x5_cmos_variant) in the
+ * polling CBR so all existing edge blocks (engage bounce, sweep bounce, converge, keeper)
+ * keep working unchanged. 0=OFF, 1=native-clean x5 (arm1/var0), 2=width 1904 (arm3/var9). */
+volatile int x5_combo = 0;
+
+/* B851 — scaler HOLD (EOSM Bilal mechanism port). Bilal keeps the LV scaler alive by
+ * re-forcing C0F11ACC (YUV_LV_S_V) every idle frame via EngDrvOutLV, so EEKO/Canon can't
+ * revert it. 5D3 native x5 = 0x0020002d (Vnum=32<<16|Vden=45, = lrat 45/32 magnify). Test
+ * whether a per-tick reassert holds against the 5D3 EEKO clobber (@62-160Hz) that a one-shot
+ * MMIO write lost to (deadlist B90). Values are 5D3-derived (NOT Bilal's 0x0105xxxx EOSM scale). */
+volatile int      scaler_hold = 0;        /* 0=off 1=native(test) 2=V÷2 squeeze 3=V÷3 squeeze */
+volatile uint32_t scaler_hold_cnt = 0;    /* how many times we reasserted (BBOX) */
+volatile uint32_t scaler_hold_val = 0;    /* last value written (BBOX) */
+
+/* B852 — te2 X5 entry V-squeeze at the SOURCE (0x01E4DBD4 +0x50/+0x54). B851 proved a direct
+ * C0F11ACC force HOLDS vs EEKO (scnt=1284) but BREAKS topology (Canon sees te2 dbd4 45/32 vs
+ * our ACC mismatch → flips to X1 bypass, lrat=1/1, scaler ignores value = "nothing changes").
+ * Fix per spec §3: seed the SOURCE te2 V-ratio → EEKO programs a CONSISTENT C0F11ACC from it →
+ * x5 topology (dbd4, mi=5) STAYS. Written in b4_hook before the 0x1F0 memcpy (B101 path proven
+ * to reach EEKO). All prior seeds hit the X1 entry (0x01E4C2C4) = dead; this is the X5 entry,
+ * the untested decisive lever. Handled in cam_dump b4_hook; this is just the menu var. */
+volatile int te2x5_arm = 0;   /* 0=off 1=log 2=V 45/64 mild 3=V 45/96 strong */
+
+/* B856 — Preview_H HOLD (Bilal's REAL desqueeze lever). Bilal crop_rec.c: desqueeze = Preview_H
+ * = "how much width to PROCESS" (2868 >> display 1920), NOT scaler ratio. On 5D3 Preview_H lives
+ * in C0F1A00C / C0F11394 / C0F11B9C (resize INPUT dims = (V<<16)|(H-1)). Native x5 = 0x02FF047F
+ * (V=767, H=1151). Widen the H component → process more horizontal data → desqueeze. Held per-frame
+ * (B851 proved a per-tick reassert beats the EEKO clobber). This is the main lever; te2 V→ACC
+ * (B854) is a secondary one. Values are 5D3-native H (0x47f) scaled — derived, not Bilal's EOSM. */
+volatile int      prevh_hold = 0;      /* 0=off 1=native(test) 2=H×1.5 3=H×2 4=H×3 */
+volatile uint32_t prevh_cnt = 0, prevh_val = 0;
+
+/* B857 — COMPLETE coherent preview/compositor SET (Bilal CheckPreviewRegsValuesAndForce port).
+ * The whole day (B833-856) proved single levers all fail on 5D3 x5 (ACC no-effect, Preview_H
+ * hangs, col-bin kills scaler, direct force flips topology). 5D3 needs the FULL set at once,
+ * per-frame forced, exactly like Bilal. Formula table (5D3-verified, project_bilal_check_preview_formula):
+ * 19 active regs derived from Preview_V (V) + Preview_H (H), H4=H/4. Held per-frame (B851 proved
+ * the reassert beats EEKO). Preview_V = x5 native 767; Preview_H = native 1151 × desqueeze factor.
+ * NOT Bilal's EOSM values — these are 5D3 native dims scaled by the formula. */
+volatile int      fullpv_arm = 0;      /* 0=off 1=1.5x 2=2x 3=3x (Preview_H factor) */
+volatile uint32_t fullpv_cnt = 0;
+
+static void apply_full_preview_set(uint32_t V, uint32_t H)
+{
+    extern void EngDrvOutLV(uint32_t reg, uint32_t value);
+    uint32_t H4 = H >> 2;
+    /* main compositor 3B0xx */
+    EngDrvOutLV(0xC0F3B054, ((V+0x6)<<16) + H + 0x07);
+    EngDrvOutLV(0xC0F3B070, ((V+0x6)<<16) + H + 0x57);
+    EngDrvOutLV(0xC0F3B074, ( V     <<16) + H + 0x57);
+    EngDrvOutLV(0xC0F3B0DC, ( V     <<16) + H + 0x4f);
+    /* mid compositor 3A0xx */
+    EngDrvOutLV(0xC0F3A04C, ((V+0x6)<<16) + H4 + 0x05);
+    EngDrvOutLV(0xC0F3A0A0, ((V+0xa)<<16) + H + 0x0b);
+    EngDrvOutLV(0xC0F3A0B0, ((V+0xa)<<16) + H + 0x08);
+    /* preview chain 38xxx */
+    EngDrvOutLV(0xC0F38070, ((V+0x9)<<16) + H4 + 0x05);
+    EngDrvOutLV(0xC0F38078, ((H4+0x6)<<16) + 0x01);
+    EngDrvOutLV(0xC0F3807C, (H4+0x05)<<16);
+    EngDrvOutLV(0xC0F38080, ((V+0x7)<<16) + 0x02);
+    EngDrvOutLV(0xC0F38084, (H4+0x07)<<16);
+    EngDrvOutLV(0xC0F38094, (V+0xa)<<16);
+    EngDrvOutLV(0xC0F380A0, (H4+0x07)<<16);
+    EngDrvOutLV(0xC0F380A4, (H4+0x07)<<16);
+    /* YUV path 42xxx (42014 also overwritten by Canon per-frame — hold catches it) */
+    EngDrvOutLV(0xC0F42014, ((V+0x9)<<16) + H4 + 0x05);
+    EngDrvOutLV(0xC0F4204C, ((V+0x9)<<16) + H4 + 0x05);
+    EngDrvOutLV(0xC0F42194, H4 + 0x05);
+    /* resize finalize + preview Y/R */
+    EngDrvOutLV(0xC0F1A00C, (V<<16) + H - 0x01);
+    EngDrvOutLV(0xC0F383DC, ((V+0x1c)<<16) + H4 + 0x48);
+}
+
+/* B860 — capture Canon's OWN coherent x1-1x3 preview set and replay it in x5 (fullpv_arm==5).
+ * B857/859 formula values (x5 V=767 base) were wrong for a 1x3 readout; Bilal's Preview values
+ * are per-preset constants matched to his readout — ours = Canon's own x1-1x3 derivation,
+ * coherent with the verbatim readout block by construction. */
+static const uint32_t fullpv_regs[20] = {
+    0xC0F3B054, 0xC0F3B070, 0xC0F3B074, 0xC0F3B0DC,
+    0xC0F3A04C, 0xC0F3A0A0, 0xC0F3A0B0,
+    0xC0F38070, 0xC0F38078, 0xC0F3807C, 0xC0F38080,
+    0xC0F38084, 0xC0F38094, 0xC0F380A0, 0xC0F380A4,
+    0xC0F42014, 0xC0F4204C, 0xC0F42194,
+    0xC0F1A00C, 0xC0F383DC,
+};
+volatile uint32_t fullpv_nat[20] = {0};
+volatile int fullpv_nat_ok = 0;   /* capture passes in x1-1x3 */
+
+/* B862 — g_config SOURCE seed (the EEKO-half consumer fix). B861 taught: 42xxx/38xxx (ICU
+ * side) hold our values, but 3B0xx/1A00C/11394 are re-derived by EEKO from g_config
+ * @0x01E81A80 at 62-160Hz — racing them with EngDrvOut = oscillating geometry = hard freeze.
+ * Per the measured X1↔X5 template (project_gconfig_x1_x5_resize_template): inH lives at
+ * +0x40 hi16 / +0x150 / +0x15c / +0x170 (X1-1x3: 1904, x5: 1152), read-window V at +0x44
+ * hi16 (1280/784); EEKO FUN_01e14acc derives 11394/1A00C from +0x15c/+0x164. Seed the H
+ * family to 1904 in RAM (per-tick, cheap) → every EEKO recompute derives the whole
+ * consumer half from OUR dims, coherently. g1 gate/idx/buffers stay x5 (resize ON). */
+volatile int      gcfg_h_seed = 0;
+volatile uint32_t gcfg_seed_cnt = 0;
+
+/* B865 — SINGLE-ITEM sequential master (user ask 2026-08-18: one menu item). B864 taught:
+ * the verbatim readout override and the g_config-seed bounce FIGHT when engaged together
+ * (bounce ends in ds=10, EEKO reconfigure reads g_config before/without our seed → 11394
+ * stays 1151 vs readout 1904 = freeze), while each half is individually proven (readout:
+ * B860(b) holds + topology survives; seed: B863 EEKO derives SIZE from it via bounce).
+ * So: PHASE them. A = settle clean x5, arm the seed (its edge fires the proven B863
+ * bounce), VERIFY EEKO actually derived SIZE from it (shamem 11394 lo16 == seeded H-1);
+ * only then B = arm the verbatim readout (its edge fires the proven engage bounce) — at
+ * that point EEKO's own g_config copy already holds our dims, and the per-tick RAM seed
+ * (relaxed to keep writing during phase>=B transitions — RAM, no MMIO race) narrows the
+ * rebuild→memcpy window. Timeout = stay in A, never escalate on an unverified seed. */
+/* B866 — order flipped vs B865 (test 2026-08-18): seed-first at 1904 over clean x5 stalled
+ * the path exactly as the B856/B858 underrun class predicts (consumer asks 1904, sensor
+ * delivers 1152; final BBOX lv=0 req=13/07, GSEED cnt=1, ph stuck 1, image = clean native
+ * x5 in all 12 dumps). Evidence-backed order is READOUT FIRST: B860(b) proved the verbatim
+ * 1904 readout engages and HOLDS with topology+scaler intact (consumer 1151 < data 1904 =
+ * frozen preview but alive, no underrun), and B863 proved a later seed bounce from a
+ * settled state is read by EEKO. B864's crash came from firing both edges in the same
+ * tick (double bounce race) — phasing them apart is the whole point of this machine. */
+volatile int anamorf_master = 0;   /* menu: 0=OFF 1=x5 cisty 2=readout 1904 3=FULL readout->seed 4=diag 576 */
+/* B869 — user ask: individual ON/OFF menu items instead of one packed multi-value item
+ * (scrolling a packed item lands on intermediate values). The four switches below are
+ * mutually exclusive (turning one ON clears the others) and just drive anamorf_master;
+ * the debounce + phase machine underneath stay unchanged. */
+volatile int anamorf_sw_clean   = 0;
+volatile int anamorf_sw_readout = 0;
+volatile int anamorf_sw_full    = 0;
+volatile int anamorf_sw_diag    = 0;
+volatile int anamorf_active = -1;  /* B868 — value actually COMMITTED by the machine. ML menu applies
+                                    * .priv on every left/right press, so scrolling 0->3 fires 1 and 2
+                                    * too (B867 test: hist=1,1,2,9 + ds=10 hybrid = green, three
+                                    * engages back-to-back). The machine only commits a value after
+                                    * it rested unchanged ~1.5s — scroll-through values never engage. */
+volatile int anamorf_phase  = 0;   /* BBOX ph: 0=idle 1=wait-x5(diag) 2=readout-settling 3=seed-armed 4=VERIFIED-OK 9=timeout */
+volatile int anamorf_phmax  = 0;   /* highest phase reached since boot (survives master toggles) */
+volatile uint32_t anamorf_hist = 0; /* last 8 phase transitions, nibble-packed (newest = low nibble) */
+
+/* B838 — CMOS/ADTG bus visibility (green-flip forensics). The OK↔green state flip has ZERO
+ * delta in every captured MMIO register (dumps 004/007/014_R identical) → the moving part
+ * lives on the CMOS/ADTG serial bus, which no dump captured until now. cmos_hook/adtg_hook
+ * see every Canon write there — record the NATIVE traffic (Canon's intent, pre-override)
+ * for the color-relevant regs + our overrides, weak-read by cam_dump into BBOX. */
+volatile uint32_t x5dbg_cmos_nat[10] = {0};   /* native CMOS reg values seen in ds=5 */
+volatile uint32_t x5dbg_cmos_our[10] = {0};   /* our override per reg (0xFFFF = untouched) */
+volatile int      x5dbg_cmos_cnt = 0;         /* cmos_hook passes in ds=5 */
+volatile uint32_t x5dbg_adtg_800c = 0xDEAD;   /* vertical binning factor */
+volatile uint32_t x5dbg_adtg_8882 = 0xDEAD, x5dbg_adtg_8884 = 0xDEAD;  /* per-channel gains */
+volatile uint32_t x5dbg_adtg_8886 = 0xDEAD, x5dbg_adtg_8888 = 0xDEAD;
+volatile uint32_t x5dbg_adtg_blkz = 0xDEAD, x5dbg_adtg_blknz = 0xDEAD; /* shutter blanking */
+volatile uint32_t x5dbg_adtg_8183 = 0xDEAD, x5dbg_adtg_8184 = 0xDEAD;  /* B845 horizontal column-bin */
+volatile int      x5dbg_hbin_ds = -1;   /* B846 — lv_dispsize when 8183/8184 last seen */
+volatile int      x5dbg_adtg_cnt = 0;         /* adtg_hook passes in ds=5 */
+/* B824 — sweepable x5 cmos readout variant for 1x3 (see cmos_hook CROP_PRESET_1x3). x1 values
+ * garble in x5; 0=CENTER_Z clean baseline, 1-4 widen toward full-width tall anamorphic. */
+volatile int x5_cmos_variant = 0;
 /* BUILD 90 (2026-07-03) — EEKO LV-S vertical SQUEEZE via SOURCE table (not MMIO = no clobber).
  * [[project_coherent_set_spec_2026_07_03]] + [[project_eeko_c0f3a_c0f11acc_sources_2026_07_03]].
  * C0F11ACC (YUV_LV_S_V) is built by EEKO FUN_00017186 from the per-mode table 0x01E4C52C,
@@ -1734,7 +1937,11 @@ static int is_supported_mode()
     
     /* no more crashes when selecing photo mode */
     if (!is_movie_mode() || CROP_PRESET_MENU == CROP_PRESET_OFF) return 0;
-    
+
+    /* B823 — 1x3-x5 experiment: when armed, treat 1x3 like CENTER_Z (x5-ready = return 1
+     * unconditionally so the cmos_hook fires in the x5 zoom state, not only 1080p/720p). */
+    if (x5_1x3_arm && crop_preset == CROP_PRESET_1x3) return 1;
+
     /* workaround getting below cams working with focus aid */
     static int last_hs_aid = 0;
     if (!get_halfshutter_pressed()) last_hs_aid = get_ms_clock();
@@ -2055,8 +2262,17 @@ static int FAST check_cmos_vidmode(uint16_t* data_buf)
                         
                     default:
                     {
-                        if (value != 0x800 &&   /* not 1080p? */
-                            value != 0xBC2)     /* not 720p? */
+                        if (x5_1x3_arm && crop_preset == CROP_PRESET_1x3)
+                        {
+                            /* B823 — fire in the ZOOM cmos state (like CENTER_Z), i.e. NOT
+                             * 1080p/720p. This is what lets 1x3 apply in native x5. */
+                            if (value == 0x800 || value == 0xBC2)
+                            {
+                                ok = 0;
+                            }
+                        }
+                        else if (value != 0x800 &&   /* not 1080p? */
+                                 value != 0xBC2)     /* not 720p? */
                         {
                             ok = 0;
                         }
@@ -2216,13 +2432,74 @@ static void FAST cmos_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
                 
                 /* 1x3 binning (read every line, bin every 3 columns) */
             case CROP_PRESET_1x3:
-                /* start/stop scanning line, very large increments */
-                cmos_new[1] =
-                (set_25fps != 0x1) ? PACK12(7,14)  :
-                (set_25fps == 0x1) ? PACK12(8,14)  :
-                (uint32_t) -1 ;
-                
-                cmos_new[6] = 0x170;    /* pink highlights without this */
+                if (x5_1x3_arm)
+                {
+                    /* B824 — x5-specific cmos readout for 1x3, SWEEPABLE via x5_cmos_variant.
+                     * x1 values (PACK12(7,14)) garble in x5 (different sensor state, s030=1024
+                     * vs x1 5911). CENTER_Z proves PACK12(9,12)+0x09E is clean in x5. Sweep from
+                     * that toward full-width tall anamorphic (0x10E = read every column). */
+                    switch (x5_cmos_variant)
+                    {
+                        /* B839 — XCM forensics (id=838): NATIVE x5 cmos[1]=0xa89, cmos[2]=0x00E.
+                         * Old case 0 forced CENTER_Z's (9,12)/0x9E = a REPOSITIONED window without
+                         * CENTER_Z's accompanying set → the light-level-dependent green (user
+                         * aperture test: more light = green, less = clean). Case 0 is now a TRUE
+                         * pass-through (no cmos override), the real clean baseline we never had.
+                         * Note the pattern: x1-1x3 uses 0x10E = native 0x00E + bit 0x100 → 0x100
+                         * looks like the full-width bit, low bits = window offset. Case 9 = native
+                         * V window + full-width bit only = the native-anchored full-width cell. */
+                        case 0: break;                                                 /* TRUE native pass-through */
+                        case 1: cmos_new[1] = PACK12(9,12); cmos_new[2] = 0x10E; break; /* center vert + full width */
+                        case 2: cmos_new[1] = PACK12(7,14); cmos_new[2] = 0x10E; break; /* x1-tall vert + full width */
+                        case 3: cmos_new[1] = PACK12(8,13); cmos_new[2] = 0x10E; break;
+                        case 4: cmos_new[1] = PACK12(6,15); cmos_new[2] = 0x10E; break; /* max tall + full width */
+                        case 5: cmos_new[1] = PACK12(9,12); cmos_new[2] = 0x10C; break; /* full width, -2 parity */
+                        case 6: cmos_new[1] = PACK12(9,12); cmos_new[2] = 0x110; break; /* full width, +2 parity */
+                        case 7: cmos_new[1] = PACK12(8,12); cmos_new[2] = 0x10E; break; /* start-line parity flip */
+                        case 8: cmos_new[1] = PACK12(10,12); cmos_new[2] = 0x10E; break; /* start-line +1 */
+                        case 9: cmos_new[2] = 0x10E; break;                             /* B839: native V + FW bit */
+                        case 10: cmos_new[1] = PACK12(9,12); cmos_new[2] = 0x09E; break; /* old case 0 (CtrZ vals) */
+                        /* B847 — COLUMN-BIN via CMOS[2] bit 0x400 (5D3-measured, adtg.log 2026-08-16):
+                         * native x1 1080p cmos[2]=0x40E (bit 0x400=column-bin ON, 5D3 does 3:1 col-bin
+                         * for the 1904-wide 1080p), native x5 cmos[2]=0x00E (bit clear = read every
+                         * column unbinned = 3744 = pixel bands). Every earlier variant (0x10E/0x00E)
+                         * MISSED bit 0x400 → the sensor never binned. Case 11 sets bit 0x400 in x5 =
+                         * the real producer knob. Native V window (no cmos[1]). Pairs with the 6804/
+                         * develop 1904 framing (B841/842). NOT an EOSM value — it's 5D3's own 1080p
+                         * column-bin bit read straight off the sensor. */
+                        case 11:                                                        /* B848: column-bin ON, x5 only */
+                            if (lv_dispsize == 5) cmos_new[2] = 0x40E;
+                            break;
+                        /* B860 — FULL x1-1x3 cmos VERBATIM in x5. B824's "x1 values garble in x5"
+                         * was measured with the readout timing left x5-native = incomplete set.
+                         * Now the whole proven x1-1x3 block goes together (this + the verbatim
+                         * timing block in reg_override_1x3): window (7,14), column-bin 0x40E
+                         * (x1 inherits it natively, x5 must force it), [6]=0x170 via the !=0 line. */
+                        case 12:
+                            if (lv_dispsize == 5) {
+                                cmos_new[1] = PACK12(7,14);
+                                cmos_new[2] = 0x40E;
+                            }
+                            break;
+                        default: break;
+                    }
+                    if (x5_cmos_variant != 0) cmos_new[6] = 0x170;   /* case 0 = fully native */
+                }
+                else if (lv_dispsize == 1)
+                {
+                    /* start/stop scanning line, very large increments (x1 original) */
+                    cmos_new[1] =
+                    (set_25fps != 0x1) ? PACK12(7,14)  :
+                    (set_25fps == 0x1) ? PACK12(8,14)  :
+                    (uint32_t) -1 ;
+
+                    cmos_new[6] = 0x170;    /* pink highlights without this */
+                }
+                /* B840 — unarmed + lv_dispsize!=1: apply NOTHING. The 2026-08-16 unarmed
+                 * freezes: XCM caught o1=0x387 (=PACK12(7,14), the x1 value) applied while
+                 * dispsize was 5 — this else-branch had no dispsize gate, so a manual zoom
+                 * press (or a bounce pass) with the 1x3 preset active slammed x1 cmos into
+                 * the x5 pipeline. x1 values are x1-scan-derived; in x5 leave native. */
                 break;
                 
                 /* 1x3 binning (read every line, bin every 3 columns) */
@@ -2239,8 +2516,34 @@ static void FAST cmos_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
                 
                 /* raw buffer centered in zoom mode */
             case CROP_PRESET_CENTER_Z:
-                cmos_new[1] = PACK12(9,12); /* vertical (first|last) */
-                cmos_new[2] = 0x09E;            /* horizontal offset (mask 0xFF0) */
+                if (x5_1x3_arm)
+                {
+                    /* B825 — user idea: run the anamorphic readout SWEEP inside CENTER_Z's
+                     * PROVEN-CLEAN x5 pipeline (develop/reg_override/settling all x5-native),
+                     * instead of dragging the broken x1-1x3 preset into x5. Variant 0 = CENTER_Z
+                     * native (clean baseline); 1-4 widen the readout toward full-width. If widening
+                     * stays clean -> pipeline handles it, problem was the 1x3 develop; if it breaks
+                     * -> the readout width itself is the issue. Isolates readout vs develop. */
+                    switch (x5_cmos_variant)
+                    {
+                        case 0: cmos_new[1] = PACK12(9,12); cmos_new[2] = 0x09E; break; /* CENTER_Z native */
+                        case 1: cmos_new[1] = PACK12(9,12); cmos_new[2] = 0x10E; break; /* full width */
+                        case 2: cmos_new[1] = PACK12(7,14); cmos_new[2] = 0x10E; break; /* taller + full width */
+                        case 3: cmos_new[1] = PACK12(8,13); cmos_new[2] = 0x10E; break;
+                        case 4: cmos_new[1] = PACK12(6,15); cmos_new[2] = 0x10E; break;
+                        case 5: cmos_new[1] = PACK12(9,12); cmos_new[2] = 0x10C; break; /* B827 -2 parity */
+                        case 6: cmos_new[1] = PACK12(9,12); cmos_new[2] = 0x110; break; /* +2 parity */
+                        case 7: cmos_new[1] = PACK12(8,12); cmos_new[2] = 0x10E; break; /* start-line parity flip */
+                        case 8: cmos_new[1] = PACK12(10,12); cmos_new[2] = 0x10E; break;
+                        default: break;
+                    }
+                    cmos_new[6] = 0x170;
+                }
+                else
+                {
+                    cmos_new[1] = PACK12(9,12); /* vertical (first|last) */
+                    cmos_new[2] = 0x09E;            /* horizontal offset (mask 0xFF0) */
+                }
                 break;
             
             case CROP_PRESET_33K:
@@ -2544,19 +2847,25 @@ static void FAST cmos_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
     while (*data_buf != 0xFFFF)
     {
         *copy_ptr = *data_buf;
-        
+
         int reg = (*data_buf) >> 12;
+        if (lv_dispsize == 5 && reg < 10)   /* B838 forensics */
+        {
+            x5dbg_cmos_nat[reg] = (*data_buf) & 0xFFF;
+            x5dbg_cmos_our[reg] = (cmos_new[reg] != -1) ? (uint32_t)cmos_new[reg] : 0xFFFF;
+        }
         if (cmos_new[reg] != -1)
         {
             *copy_ptr = (reg << 12) | cmos_new[reg];
             dbg_printf("CMOS[%x] = %x\n", reg, cmos_new[reg]);
         }
-        
+
         data_buf++;
         copy_ptr++;
         if (copy_ptr > copy_end) while(1);
     }
     *copy_ptr = 0xFFFF;
+    if (lv_dispsize == 5) x5dbg_cmos_cnt++;   /* B838 */
     
     /* pass our modified register list to cmos_write */
     regs[0] = (uint32_t) copy;
@@ -2895,6 +3204,11 @@ static void FAST adtg_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
                 /* ADTG2/4[0x800C] = 0: read every line */
                 adtg_new[2] = (struct adtg_new) {6, 0x800C, 0 + reg_800c};
                 // adtg_new[3] = (struct adtg_new) {6, 0x8000, 6 + reg_8000};
+                /* B847 — ADTG 0x8183/0x8184 force REMOVED: adtg.log (2026-08-16 x1) + adtg_fhd.log
+                 * both prove 5D3 NEVER writes these registers (they are EOSM/700D/100D-only, Bilal's
+                 * comment is per-model). Column bin on 5D3 lives in CMOS[2] instead — see cmos_hook
+                 * B847 note: native x1 1080p cmos[2]=0x40E (bit 0x400 = column-bin ON), native x5
+                 * cmos[2]=0x00E (bit clear = unbinned = the pixel-band wall). Handled there, not here. */
                 break;
                 
                 /* 3x1 binning (bin every 3 lines, read every column) */
@@ -2942,6 +3256,23 @@ static void FAST adtg_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
     {
         *copy_ptr = *data_buf;
         int reg = (*data_buf) >> 16;
+        if (lv_dispsize == 5)   /* B838 forensics — NATIVE value (Canon intent, pre-override) */
+        {
+            uint32_t nv = (*data_buf) & 0xFFFF;
+            if      (reg == 0x800C)             x5dbg_adtg_800c = nv;
+            else if (reg == 0x8882)             x5dbg_adtg_8882 = nv;
+            else if (reg == 0x8884)             x5dbg_adtg_8884 = nv;
+            else if (reg == 0x8886)             x5dbg_adtg_8886 = nv;
+            else if (reg == 0x8888)             x5dbg_adtg_8888 = nv;
+            else if (reg == blanking_reg_zoom)  x5dbg_adtg_blkz = nv;
+            else if (reg == blanking_reg_nozoom) x5dbg_adtg_blknz = nv;
+        }
+        /* B846 — h-bin recon: capture 8183/8184 in ANY LV mode (x1 AND x5), NOT gated to x5,
+         * so a plain RATE dump in 1080p vs in x5 tells us the 5D3 NATIVE values — the claim
+         * "1080p=0x21/0x7B, x5=0/0" is Bilal's cross-model comment, UNVERIFIED on 5D3. Tag the
+         * dispsize so the two dumps are distinguishable. */
+        if (reg == 0x8183)      { x5dbg_adtg_8183 = (*data_buf) & 0xFFFF; x5dbg_hbin_ds = lv_dispsize; }
+        else if (reg == 0x8184) { x5dbg_adtg_8184 = (*data_buf) & 0xFFFF; x5dbg_hbin_ds = lv_dispsize; }
         for (int i = 0; i < COUNT(adtg_new); i++)
         {
             if ((reg == adtg_new[i].reg) && (dst & adtg_new[i].dst))
@@ -2963,7 +3294,8 @@ static void FAST adtg_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
         if (copy_ptr >= copy_end) while(1);
     }
     *copy_ptr = 0xFFFFFFFF;
-    
+    if (lv_dispsize == 5) x5dbg_adtg_cnt++;   /* B839 — B838 forgot the increment (BBOX a=0) */
+
     /* pass our modified register list to adtg_write */
     regs[1] = (uint32_t) copy;
 }
@@ -3540,7 +3872,56 @@ static inline uint32_t reg_override_40_fps(uint32_t reg, uint32_t old_val)
 
 static inline uint32_t reg_override_1x3(uint32_t reg, uint32_t old_val)
 {
-    
+    /* B829 — in native x5, DO NOT force the x1 sensor timing (RAW_V=2402). B828 test +
+     * user insight: CENTER_Z holds mi1=5 (X5 develop entry, clean) but our 1x3-x5 falls to
+     * mi1=1 (X1 entry -> split -> ghosting) because reg_override_1x3 forces x1 RAW_V so the
+     * develop thinks it's x1. Skip the timing override in x5 -> native x5 timing stands ->
+     * develop picks mi1=5 like CENTER_Z. cmos_hook still applies the 1x3 readout. */
+    if (lv_dispsize != 1)
+    {
+        /* B840 — was `x5_1x3_arm && lv_dispsize == 5`: the x1 timing block below (RAW_V=2402
+         * etc.) also fired UNARMED in x5/x10 (manual zoom with the 1x3 preset active) = the
+         * same unarmed-freeze path as the cmos else-branch. x1 timing never belongs outside x1. */
+        if (x5_1x3_arm >= 3 && lv_dispsize == 5)
+        {
+            /* B841 — WIDTH BLOCK step 1 (recon-first): full-width-binned DFE framing in x5.
+             * C0F06804 = (RAW_V<<16)|RAW_H-code. Per-mode empirical lo table (XCM/X5FW proven):
+             * x1 3x3 AND x1 1x3 both = 0x11B (full-width 3:1-binned 1904), x5 center = 0x1EB
+             * (unbinned 3744). 0x11B is the PROVEN full-width-binned framing code; keep x5
+             * native V (0x566=1382, no timing risk). Pair with cmos var 9 (0x10E = full-width
+             * readout bit). Everything downstream is left native ON PURPOSE — this build
+             * measures what follows the 6804 batch on its own (develop/g_config recompute)
+             * before we patch the rest of the §1 set. */
+            /* B849 — ROM-LAW-CORRECT binned block. ROM table 0xFFA24718 proved 6804-lo and
+             * TimerA are BOUND: binned lo=0x11B ⇔ TimerA=0x1b7 (block 0, 1080p 24/30p); x5
+             * lo=0x1EB ⇔ TimerA=0x205. B841/844 froze because they set binned lo=0x11B but left
+             * TimerA at x5 0x205 / my guessed 0x180 — a mix of two blocks = a mode Canon doesn't
+             * know = lockup (exactly Bilal's "this race condition locks up LiveView"). Now BOTH
+             * halves are the binned pair: lo=0x11B WITH TimerA=0x1b7. RAW_V stays x5 (hi=0x566,
+             * display expects that height) so TimerB (6014) stays native x5 too — RAW_V unchanged
+             * → frame timing unchanged. This is x5-height with a coherent BINNED readout clock,
+             * the closest single consistent mode to "1x3 over binned base displayed at x5".
+             * Pairs with cmos var 11 (0x40E, column-bin bit 0x400). TimerA 0x1b7 = 5D3
+             * default_timerA[0/2]=440-1 (24/30p), matches ROM block 0. */
+            /* B860 — VERBATIM x1-1x3 readout block (Bilal-faithful). B849/B859 forced a chimera
+             * (x5 hi 0x566 + binned lo 0x11B) = a mode that exists nowhere → Canon reclassified
+             * (te2 df74, scaler OFF) or tore LV down (ds=10). Bilal's 1X3 presets are complete
+             * per-model constant blocks with RAW_H small / RAW_V full-height (e.g. 0x19A x 0xA06)
+             * — exactly the shape of OUR proven x1-1x3 block (records for months). So replay that
+             * block verbatim: 2402 x 1904-binned + its own timers. Pairs with cmos variant 12. */
+            switch (reg)
+            {
+                case 0xC0F06804: return 0x0962011B;   /* RAW_V=2402 full height, lo=0x11B binned 1904 */
+                case 0xC0F0713C: return 0x94A;
+                case 0xC0F06014: return 0xA27;        /* TimerB 2600 (x1-1x3 proven, TMG recon) */
+                case 0xC0F06008:
+                case 0xC0F0600C: return 0x1800180;    /* TimerA 0x180 (x1-1x3 proven pair to lo 0x11B) */
+                case 0xC0F06010: return 0x180;
+            }
+        }
+        return reg_override_bits(reg, old_val);
+    }
+
     switch (reg)
     {
         case 0xC0F06804:
@@ -3843,6 +4224,18 @@ volatile uint32_t hivw_seen_184 = 0, hivw_subs_184 = 0;
 volatile int      bilal_fov_arm  = 0;    /* 0=off 1=force full-FOV front-end */
 volatile uint32_t bilal_fov_hits = 0, bilal_fov_subs = 0;
 volatile uint32_t bilal_fov_last184 = 0, bilal_fov_last713 = 0;
+/* B875 — EDMAC#9 vertical (Bilal height-recover "make-room" knob). Found 2026-08-18
+ * ([[project_edmac9_found_5d3_2026_08_18]]): channel 9 SetEDmac, vertical line-count =
+ * geom-struct +0x20 (live native ya=0x437=1079). Bilal raises EDMAC_9_Vertical +
+ * C0F08184 ABOVE RAW_V to recover preview height when width is increased; without it
+ * the raise corrupts RAW → rec4 reject (B807 wall, but that was WITHOUT EDMAC#9).
+ * Consumed by cam_dump setedmac_hook chan==9 (edit gp+0x20 before the MMIO write =
+ * proven doctrine, NOT direct MMIO which failed "DMA corrupt"). Default 0 = recon-only
+ * (chsnap[9] already logs native ya per-mode). Raise is a MEMBER of the coherent
+ * develop-ingest set (with e24 make-room + C0F08184 + C0F38024), never single-reg. */
+volatile int      ved9_arm = 0;          /* 0=off/recon 1=raise ya */
+volatile int      ved9_ya  = 1274;       /* target vertical line count (staged; native 1079) */
+volatile uint32_t ved9_seen = 0, ved9_subs = 0, ved9_nat = 0;
 #define BILAL_RAW_V 2402u                /* 5D3 native C0F06804 hi16 (0x0962) */
 volatile uint32_t hivw_seen_810 = 0, hivw_subs_810 = 0;
 volatile uint32_t hivw_sight[4] = {0};   /* ring: (ds<<28)|(preset&0xF)<<24|(val&0xFFFFFF) */
@@ -4073,6 +4466,13 @@ static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
                 engio_vidmode_ok = (crop_preset == CROP_PRESET_CENTER_Z || crop_preset == CROP_PRESET_33K)
                 ? (old == 0x56601EB)                        /* x5 zoom */
                 : (old == 0x528011B || old == 0x2B6011B);   /* 1080p or 720p */
+                /* B841 — width block: 1x3-in-x5 (arm level 3) must ALSO accept the x5 batch,
+                 * else reg_override_1x3 never sees it (this gate was why nothing we returned
+                 * from the x5 branch could ever apply for the 1x3 preset). */
+                if (crop_preset == CROP_PRESET_1x3 && x5_1x3_arm >= 3 && old == 0x56601EB)
+                {
+                    engio_vidmode_ok = 1;
+                }
             }
             
         }
@@ -4436,117 +4836,74 @@ static struct menu_entry crop_rec_menu[] =
                           "Recommended ON during desqueeze tests.\n",
             },
             {
-                .name   = "B740 LESRSZ entry",
-                .priv   = (int*)&sqf_arm,
-                .max    = 6,
-                .choices = CHOICES("OFF (restore)", "1 log", "2 ref fit (no change)", "3 FULL FOV 1274", "4 pad probe 2160", "5 FULLFOV x2 DSQ", "6 out404 probe"),
-                .help   = "B739: flow law — consumer lines must == producer lines, else stall (B738 proof).",
-                .help2  = "3: read 1274 = exactly compositor emit => WHOLE develop V visible (crop gone), no stall.\n"
-                          "4: gcfg164=2160+read 2160: does compositor pad? | 5: 2548 = full FOV x2 band | 6: Canon 404.\n"
-                          "Per variant: set, zoom-bounce, dump. Gate 1x3 X1. V739_* (gc>0 u 4/5!). RECOVER=power-cycle.\n",
-            },
-            {
-                .name   = "B97 E24 photo darkfrm",
-                .priv   = (int*)&e24_arm,
-                .max    = 2,
-                .choices = CHOICES("OFF (log native)", "1 hook redirect", "2 direct write"),
-                .help   = "B95/96: Hiv V darkframe C0F26808 -> photo buf 0x4188F800 (Bilal EDMAC#24).",
-                .help2  = "1=hook StartPreproPath p[0xd] (needs path restart: mode-bounce movie<->photo).\n"
-                          "2=direct EngDrvOut write from 5Hz task (26808 is set once at LV init; revert ctr).\n"
-                          "Gate 1x3 X1. Read V95_E24 + V96_E24DW. RECOVER=power-cycle.\n",
-            },
-            {
-                .name   = "B754 HIV V window",
-                .priv   = (int*)&hivw_arm,
-                .max    = 6,
-                .choices = CHOICES("OFF", "1 log", "2 raise 1600", "3 raise 2000", "4 raise 2339 full", "5 raise1600 anyDS", "6 raise2339 anyDS"),
-                .help   = "B752: okno C0F08184 1317->N (engio list) + EDMAC#24 size yb (setedmac).",
-                .help2  = "USE 5/6 (anyDS): the one-shot commit races ds (B751 proof: reverted to 1317).\n"
-                          "PAIR: hivw=5 <-> readwin=1 (1600); hivw=6 <-> readwin=4 (2339). E24=1 FIRST.\n"
-                          "Gate 1x3 (val-match 0x525). RECOVER=power-cycle.\n",
-            },
-            {
-                .name   = "B750 dev-dec CH19 2:1",
-                .priv   = (int*)&dev_dec_arm,
-                .max    = 3,
-                .choices = CHOICES("OFF", "1 log", "2 mild -256", "3 full 2:1"),
-                .help   = "B747: count (DEVCNT) + CH19 + readwin g44 ATOMIC per develop job.",
-                .help2  = "B746 RCA: readwin never followed (b4 runs pre-commit) => count/readwin\n"
-                          "mismatch killed the develop queue (~7 jobs) => frozen preview + zoom assert.\n"
-                          "Now the CH19 pass also fixes g_config+0x44 hi16 live. ARM IN X5 -> go X1.\n"
-                          "NEVER zoom while armed: OFF first, wait 1 s, then zoom. RECOVER=power-cycle.\n",
-            },
-            {
-                .name   = "B809 FULL SET 1x3",
-                .priv   = (int*)&fullset_arm,
-                .max    = 9,
-                .choices = CHOICES("OFF", "1 UPSTREAM+ordered trace", "2 SET+m578", "3 +REQ/ed18 X5disp", "4 +mi1/mi2 force", "5 +X5 disp geom", "6 +SSLT input subst", "7 +mi relax {4,5}", "8 FORCE mi1=5", "9 +comp pole alive"),
-                .help   = "B807: LEVEL 1 = upstream set + develop-window raise (d38)",
-                .help2  = "1 = sel+e24+hivw5+rw+c13 + p[8]->0x641 (C0F38024 develop\n"
-                          "   CH0 okno 1317->1600, trackuje Hiv). B806 dokázal Hiv raise\n"
-                          "   DRŽÍ + propag do kompozitoru bez display-force; freeze byl\n"
-                          "   z d38=1317 mismatchu. Verify BBOX: UP184=0640 + d38 hi16\n"
-                          "   =0640 (oboje 1600) + up8>0 + fp gap SMALL. master=1, X1,\n"
-                          "   NEZOOMOVAT, ~10s -> auto _A_. RECOVER=power-cycle.\n",
-            },
-            {
-                .name   = "B814 decimate2fit",
-                .priv   = (int*)&d2f_arm,
-                .max    = 3,
-                .choices = CHOICES("OFF", "1 engio 2339 (B811)", "2 SRC seed (B812)", "3 W-set 2302 HOLD"),
-                .help   = "B814: W-set + producer HOLDS (B813 reverts fixed).",
-                .help2  = "B813 measured: consumer half held (comp=8fd=W-1) but BOTH producer\n"
-                          "raises reverted: Hiv via ds-gate race (B744 class), d38 via static\n"
-                          "prepro list re-commit. B814 fixes: hivw=6 (2339 anyDS val-match)\n"
-                          "+ C0F38024 engio hold (0x05250207->0x09230207 every batch).\n"
-                          "3 = master W=2302: b4 seed hi=2302 + vsd p[8]/p[0xc] + oba holdy.\n"
-                          "   Klic: fp zije? UP184=923? d38h=923? d38s=N/N? comp=8fd?\n"
-                          "Self-bounce. Gate 1x3 X1. RECOVER=power-cycle.\n",
-            },
-            {
-                .name   = "B810 Bilal FOV set",
-                .priv   = (int*)&bilal_fov_arm,
+                .name   = "B869-1 x5 cisty",
+                .priv   = (int*)&anamorf_sw_clean,
                 .max    = 1,
-                .choices = CHOICES("OFF", "1 FORCE full-FOV"),
-                .help   = "B810: Bilal FRONT-END coherent set (develop win + HeadTimers).",
-                .help2  = "Ports Bilal's method: C0F08184=RAW_V-1=2401 (full FOV) COHERENTLY\n"
-                          "with C0F0713C=RAW_V+1=2403 (HeadTimer freeze cap) + C0F07150=2344.\n"
-                          "The HeadTimer is what we NEVER raised => window-alone froze. EEKO\n"
-                          "recomputes display back-end (5D3 has no C0F11Bxx scaler). Gate 1x3 X1.\n"
-                          "TEST: arm=1, X1, ~15s. BBOX bilal=hits/subs, 184/713 live. Runs? FOV?\n"
-                          "⚠️ isolated test — do NOT combine with fullset. RECOVER=power-cycle.\n",
+                .choices = CHOICES("OFF", "ON"),
+                .help   = "B869: stabilni cisty x5 zaklad (B840). Crop mood 1x3 PRED zapnutim.",
+                .help2  = "Zapnuti jedne B869 polozky VYPNE ostatni. Aplikuje se ~2s po zapnuti.\n"
+                          "RECOVER = OFF nebo power-cycle. RATE = dump.\n",
             },
             {
-                .name   = "B773 c13 decoder 1080",
-                .priv   = (int*)&c13_arm,
+                .name   = "B869-2 readout 1904",
+                .priv   = (int*)&anamorf_sw_readout,
                 .max    = 1,
-                .choices = CHOICES("OFF", "1 subst 1080"),
-                .help   = "V2 set 4/4: lossless-raw DECODER V-count 2340->1080 (the frozen trio member).",
-                .help2  = "Inline subst at engio chokepoint (exact 0x0923077f->0x0437077f).\n"
-                          "Fires ONLY with full set armed (sel+rw+hivw>=2+e24) — safe to pre-arm.\n"
-                          "Writer = DecodeLosslessRawPath builder, recommits every LV-init/bounce.\n"
-                          "Morning-alive 2026-08-05 state = this value + set => expect LIVE image.\n",
+                .choices = CHOICES("OFF", "ON"),
+                .help   = "B869: verbatim x1-1x3 readout v x5 (B866: drzi+verify; obraz mrzne=OK).",
+                .help2  = "Zapnuti jedne B869 polozky VYPNE ostatni. Aplikuje se ~2s po zapnuti.\n"
+                          "Klic BBOX: GSEED ph=4 + X5R 6804=962011b. RECOVER = OFF/power-cycle.\n",
             },
             {
-                .name   = "B752 rec4 switch",
-                .priv   = (int*)&sel_arm,
+                .name   = "B906 x5 te2+gate diag",
+                .priv   = (int*)&anamorf_sw_full,
                 .max    = 1,
-                .choices = CHOICES("OFF (rec1 native)", "1 switch rec4"),
-                .help   = "V2 set 1/3: record selector rec1->rec4 (real develop V-scaler, B80 proven).",
-                .help2  = "Apply via zoom-bounce (sel_appl>0 in V751_RW, rec=4 = live).\n"
-                          "Order: this FIRST, then E24=1 + HIV window, then readwin raise.\n"
-                          "dev-dec stays OFF (closed branch). Gate 1x3 X1.\n",
+                .choices = CHOICES("OFF", "ON"),
+                .help   = "B902: B901 (0xE8 klon, Err70 PRYC) + payload latch + diry (4,4)/(6,4).",
+                .help2  = "ROM 2026-08-19: te2 deskriptor je 0xE8 B, ne 0x58 -> vsechny klony B879-B900\n"
+                          "byly chimery (ocas = per-mode tapy/stridy). Tabulka ma diry (4,4)(5,4)(6,4)\n"
+                          "= nuly; mi2=4 v x5 je vybira -> 7/7 mrtvych buildu. B901 kopiruje cely 0xE8\n"
+                          "z (1,4) cd54 (PROVEN X1 1x3: 1904x1274, ratio 1/1) do (5,0) i (5,4).\n"
+                          "Buffer: 1904*1274*2 = 0x4A0000 < 0x500000 (enlarge) -> vejde se.\n"
+                          "B901 test POTVRDIL: sel=df74 selOut=1904/1274, dbd4 b0=960 d0=3, Err70 PRYC\n"
+                          "(x10 Err70 = dira (6,4), ted taky zaplnena). Zbyval mismatch: 11394/g15c\n"
+                          "zustaly nativni 1152 (fires=2 subs=1) -> B902 latch patchuje KAZDY reconfigure.\n"
+                          "TEST: 1x3 preset, tato=ON, x5, ~15s -> RATE. KLIC v BBOX_ds5: b4x5 subs>=2\n"
+                          "+ g15c=770 + 11394=4f9076f + 11acc prepocitany (ne 20002d) + obraz nezmrzly.\n"
+                          "Zapnuti vypne ostatni B869. RECOVER = OFF/power-cycle.\n",
             },
             {
-                .name   = "B753 rec4 readwin",
-                .priv   = (int*)&rw_arm,
-                .max    = 4,
-                .choices = CHOICES("OFF", "1 raise 1600", "2 raise 1800", "3 raise 2100", "4 raise 2339 full"),
-                .help   = "V2 set 3/3: develop read-win 1280->N; rec4 scaler absorbs -> out stays native.",
-                .help2  = "B81 payload + B751 atomic DEST write (only while rec=4 live!).\n"
-                          "PAIR: rw=1 <-> HIV=5 (1600); rw=4 <-> HIV=6 (2339, anyDS). E24=1 FIRST.\n"
-                          "Direction is flow-coherent: capture emits 2339, we just read more of it.\n"
-                          "Expect: FOV grows downward, V-compressed. RECOVER=power-cycle.\n",
+                .name   = "B869-4 diag zoom 576",
+                .priv   = (int*)&anamorf_sw_diag,
+                .max    = 1,
+                .choices = CHOICES("OFF", "ON"),
+                .help   = "B869: cisty x5 + g_config seed 576 (zoom-in = seed cesta ziva, B863).",
+                .help2  = "Zapnuti jedne B869 polozky VYPNE ostatni. Aplikuje se ~2s po zapnuti.\n"
+                          "Klic: obraz se zoomne + GSEED ph=4 (11394=0x23F). RECOVER = OFF.\n",
+            },
+            {
+                .name   = "B898 x5+buf enlarge",
+                .priv   = (int*)&afull_arm,
+                .max    = 1,
+                .choices = CHOICES("OFF", "ON"),
+                .help   = "B887 enlarge + develop 2339 + DYNAMIC g0-indexed 11ACC downscale 0.546.",
+                .help2  = "1. Crop mood = 1x3, X1 (NEzoomovat)\n"
+                          "2. tato polozka = ON\n"
+                          "3. ~15s v LV\n"
+                          "4. RATE dump -> BBOX_ds1\n"
+                          "RECOVER = OFF (unpatch) / power-cycle.\n",
+            },
+            {
+                .name   = "B882 Bilal dev-ingest",
+                .priv   = (int*)&b882_arm,
+                .max    = 1,
+                .choices = CHOICES("OFF", "ON"),
+                .help   = "PIVOT: Bilaluv develop-ingest height-recover + EDMAC#9 (NE display scaler).",
+                .help2  = "B881 dokazal: EEKO x5 display scaler = MRTVA cesta (1904 aktivni scaler=Err70).\n"
+                          "Bilal resi height-recover na DEVELOP-INGEST: e24 redirect + hivw2339 + EDMAC#9\n"
+                          "NAD RAW_V. B807-814 zkousel e24+hivw -> rec4 reject; EDMAC#9 (nova promenna,\n"
+                          "Bilal ji ma za nutnou) NIKDY nebyl v sade. Tady VSE koherentne + self-bounce.\n"
+                          "TEST: Crop mood 1x3, X1 (NEzoomovat!), ~15s -> RATE dump. BBOX DVLP:\n"
+                          "08184 raised + ed9 ya raised + rec4 DRZI (mi ne 1/4 fallback)? RECOVER=OFF.\n",
             },
             {
                 .name   = "set 25fps",
@@ -5107,28 +5464,37 @@ static int crop_rec_needs_lv_refresh()
         return 0;
     }
     
-    if (ratios == 1) menu_set_str_value_from_script("RAW video", "Aspect ratio", "2.39:1", 5);
-    if (ratios == 2) menu_set_str_value_from_script("RAW video", "Aspect ratio", "2.35:1", 6);
-    if (ratios == 3) menu_set_str_value_from_script("RAW video", "Aspect ratio", "16:9", 10);
-    
+    /* B833 — menu_set only on CHANGE, not on every predicate evaluation (this function is
+     * polled; menu API calls per tick are a task-starve source — HANG.LOG SLOW(task-starve)
+     * with armed=0). */
+    static int ratios_prev = -1;
+    if (ratios != ratios_prev)
+    {
+        ratios_prev = ratios;
+        if (ratios == 1) menu_set_str_value_from_script("RAW video", "Aspect ratio", "2.39:1", 5);
+        if (ratios == 2) menu_set_str_value_from_script("RAW video", "Aspect ratio", "2.35:1", 6);
+        if (ratios == 3) menu_set_str_value_from_script("RAW video", "Aspect ratio", "16:9", 10);
+    }
+
     /* We don´t want this when in photo mode I assume */
     if (!is_movie_mode()) return 0;
-    
-    /* let´s automate liveview start off setting */
-    if (CROP_PRESET_MENU == CROP_PRESET_CENTER_Z || CROP_PRESET_MENU ==  CROP_PRESET_33K)
-    {
-        info_led_on();
-        gui_uilock(UILOCK_EVERYTHING);
-        set_lv_zoom(5);
-        gui_uilock(UILOCK_NONE);
-        info_led_off();
-    }
-    
+
+    /* B833 — x5 keeper MOVED OUT of this predicate into crop_rec_polling_cbr. B831 put
+     * set_lv_zoom(5)+uilock here = side effect on EVERY evaluation, even with lv_dispsize
+     * already 5 → PROP_LV_DISPSIZE churn → oscillation + task-starve. Bilal's keeper is
+     * `if (lv_dispsize == 1) set_zoom(5);` in the polling CBR — self-limiting. */
+
     if (CROP_PRESET_MENU)
     {
         if (is_supported_mode())
         {
-            if (!patch_active || CROP_PRESET_MENU != crop_preset || is_5D3)
+            /* B835 — the unconditional `|| is_5D3` made this return 1 on EVERY evaluation,
+             * so every ML-menu close in LV fired the double set_zoom bounce. In the x1 world
+             * that was survivable; parked in x5 each bounce is a freeze coin-flip (2026-08-16
+             * unarmed boot: pt0002_004_R WT trace — src=S refresh bursts stop at +36.9s,
+             * decoder heartbeat continues, BBOX req=07/app=17 = reconfigure never completed).
+             * Keep the always-refresh only in x1 (asintes preset apply path). */
+            if (!patch_active || CROP_PRESET_MENU != crop_preset || (is_5D3 && lv_dispsize == 1))
             {
                 return 1;
             }
@@ -5241,9 +5607,471 @@ static void iso()
 }
 
 
+/* B835 — path-transition semaphore (Bilal rule: gate on the LIVE state, never issue a
+ * reconfigure while one is in flight). fn_188b8 state struct: +0x28 = REQ mask, +0x2c = APP
+ * (completion) mask — the same pair cam_dump prints as req=XX/YY. The unarmed x5 freeze
+ * (2026-08-16) died exactly in a req=07/app=17 mid-transition window. */
+static int lv_path_transition_busy(void)
+{
+    return MEM(0x01E8053C + 0x28) != MEM(0x01E8053C + 0x2c);
+}
+
+/* B866 — phase bookkeeping: every transition also lands in a nibble history + a boot-wide
+ * max, because BBOX.TXT only keeps the LAST 2s state and the per-dump logs carry no BBOX —
+ * the whole B865 test day was undiagnosable from a single final snapshot. */
+static void anamorf_set_phase(int p)
+{
+    anamorf_phase = p;
+    anamorf_hist = (anamorf_hist << 4) | (p & 0xF);
+    if (p > anamorf_phmax) anamorf_phmax = p;
+}
+
 /* when closing ML menu, check whether we need to refresh the LiveView */
 static unsigned int crop_rec_polling_cbr(unsigned int unused)
 {
+    /* B843 — single-switch mirror (runs FIRST so the arm/variant edge blocks below see the
+     * mapped values in the same tick). Edge-only: user can still poke the internals via
+     * config/scripts without the mirror fighting them. */
+    {
+        static int x5_combo_prev = -1;
+        if (x5_combo != x5_combo_prev) {
+            x5_combo_prev = x5_combo;
+            switch (x5_combo) {
+                case 0: x5_1x3_arm = 0; x5_cmos_variant = 0;  break;  /* OFF */
+                case 1: x5_1x3_arm = 1; x5_cmos_variant = 0;  break;  /* čistý native x5 */
+                /* B848 — level 2 ISOLATES the producer: cmos[2]=0x40E column-bin ONLY (arm=1 so the
+                 * 6804/develop 1904-framing force stays OFF). Let Canon re-derive 6804/develop from
+                 * the binned sensor itself, exactly as it does for x1. B847=full froze because the
+                 * forced 1904 framing contradicted the binned column count. Measure first (BBOX
+                 * X5R 6804 / s030 = what Canon derives), THEN build the matching framing at level 3. */
+                case 2: x5_1x3_arm = 1; x5_cmos_variant = 11; break;  /* jen col-bin (izolace) */
+                case 3: x5_1x3_arm = 3; x5_cmos_variant = 12; break;  /* B860: verbatim x1-1x3 blok (timing+cmos) */
+            }
+        }
+    }
+
+    /* B866 — single-item sequential state machine, READOUT-FIRST (see declaration comment).
+     * Drives the existing proven edge blocks (engage bounce on x5_1x3_arm change, seed
+     * bounce on gcfg_h_seed change) by toggling their variables — those blocks run LATER in
+     * this same CBR pass, so a value set here is acted on in the same tick, with their own
+     * live-state gates still in force. Each escalation is gated on a shamem READBACK of the
+     * previous stage (never on time alone), and the base engage is deferred while a path
+     * transition is in flight (B865 test: master toggles mid-transition wedged the path,
+     * req=13/07 lv=0). OFF stays immediate = recovery lever. */
+    /* B869 — map the four exclusive switches onto the master level (rising edge wins) */
+    {
+        static int sw_p1 = 0, sw_p2 = 0, sw_p3 = 0, sw_p4 = 0;
+        if (anamorf_sw_clean   && !sw_p1) { anamorf_sw_readout = anamorf_sw_full = anamorf_sw_diag = 0; anamorf_master = 1; }
+        if (anamorf_sw_readout && !sw_p2) { anamorf_sw_clean = anamorf_sw_full = anamorf_sw_diag = 0;   anamorf_master = 2; }
+        if (anamorf_sw_full    && !sw_p3) { anamorf_sw_clean = anamorf_sw_readout = anamorf_sw_diag = 0; anamorf_master = 3; }
+        if (anamorf_sw_diag    && !sw_p4) { anamorf_sw_clean = anamorf_sw_readout = anamorf_sw_full = 0; anamorf_master = 4; }
+        if (!anamorf_sw_clean && !anamorf_sw_readout && !anamorf_sw_full && !anamorf_sw_diag)
+            anamorf_master = 0;
+        sw_p1 = anamorf_sw_clean; sw_p2 = anamorf_sw_readout;
+        sw_p3 = anamorf_sw_full;  sw_p4 = anamorf_sw_diag;
+    }
+    {
+        static int stable_val = -1, stable_cnt = 0;
+        static int pending_base = 0;
+        static int ok_cnt = 0, wait_cnt = 0;
+        /* B868 — debounce: commit only after the menu value rested ~1.5s (see anamorf_active) */
+        if (anamorf_master != stable_val) { stable_val = anamorf_master; stable_cnt = 0; }
+        else if (stable_cnt < 10000)      { stable_cnt++; }
+        if (stable_val != anamorf_active && stable_cnt >= 15) {
+            anamorf_active = stable_val;
+            ok_cnt = wait_cnt = 0;
+            if (anamorf_active == 0) {
+                gcfg_h_seed = 0; x5_1x3_arm = 0; x5_cmos_variant = 0;
+                pending_base = 0;
+                anamorf_set_phase(0);
+            } else {
+                pending_base = 1;               /* engage only once the path is idle */
+                anamorf_set_phase(1);
+            }
+        }
+        if (pending_base && anamorf_active >= 1 && lv && is_movie_mode() && !RECORDING
+            && CROP_PRESET_MENU == CROP_PRESET_1x3 && !lv_path_transition_busy())
+        {
+            pending_base = 0;
+            gcfg_h_seed = 0;
+            switch (anamorf_active) {
+                case 1:  x5_1x3_arm = 1; x5_cmos_variant = 0;
+                         anamorf_set_phase(0); break;              /* clean x5, done */
+                case 4:  x5_1x3_arm = 1; x5_cmos_variant = 0;
+                         break;                                    /* diag: seed later, ph=1 */
+                default: x5_1x3_arm = 3; x5_cmos_variant = 12;     /* 2/3: verbatim readout —
+                         * single direct engage, exactly the proven B860(b) flow */
+                         /* B899 — buffer enlarge MUST be active BEFORE x5 transition.
+                          * B898 Err70: two menu items → buffer not ready when x5 started.
+                          * User: "pokud se ma nastavit naraz, musi to byt jedna polozka."
+                          * Merge buffer enlarge into the anamorf machine (one action). */
+                         if (!afull_patched) {
+                             patch_instruction(0xFF166108, 0xE3A0070A, 0xE3A00714, "B899 case8 0x500000");
+                             patch_instruction(0xFF166114, 0xE28C270A, 0xE28C2714, "B899 case9 +0x500000");
+                             patch_instruction(0xFF166124, 0xE28C2832, 0xE28C285A, "B899 case10 +0x5a0000");
+                             afull_patched = 1;
+                         }
+                         anamorf_set_phase(2); break;
+            }
+        }
+        if (anamorf_active >= 2 && !pending_base && lv && is_movie_mode() && !RECORDING
+            && CROP_PRESET_MENU == CROP_PRESET_1x3)
+        {
+            int applied_x5 = (lv_dispsize == 5 && !lv_path_transition_busy()
+                              && MEM(0x01E8053C + 0x10) == 5);
+            switch (anamorf_phase) {
+                case 1:   /* diag 576 only: settle clean x5 ~4s, then arm the down-seed →
+                           * its edge fires the proven B863 bounce */
+                    if (applied_x5 && ++wait_cnt >= 20) {
+                        wait_cnt = 0;
+                        gcfg_h_seed = 2;
+                        anamorf_set_phase(3);
+                    }
+                    break;
+                case 2:   /* readout settling: verify the verbatim block actually HOLDS
+                           * (B860(b) signature) for ~4s before touching anything else */
+                    if (applied_x5 && shamem_read(0xC0F06804) == 0x0962011B) {
+                        wait_cnt = 0;
+                        if (++ok_cnt >= 20) {
+                            ok_cnt = 0;
+                            if (anamorf_active == 3) {
+                                /* B867 — B866 test showed Canon ITSELF rebuilds g_config to
+                                 * the 1x3 template once the verbatim readout holds (BBOX:
+                                 * cH=770 cV=4fa, 1A00C followed to 1904, d38/c13 coherent).
+                                 * Only the EEKO half (11394/11ACC/11B9C) stayed stale/zero =
+                                 * the frozen image. So no seed at first: fire ONE plain
+                                 * re-bounce so EEKO's reconfigure re-reads CANON's own
+                                 * 1904 dims (B863 proved a bounce makes EEKO re-derive). */
+                                anamorf_set_phase(3);
+                                info_led_on();
+                                gui_uilock(UILOCK_EVERYTHING);
+                                int rb1 = 1;
+                                prop_request_change_wait(PROP_LV_DISPSIZE, &rb1, 4, 1000);
+                                extern int wait_lv_frames(int num_frames);
+                                wait_lv_frames(2);
+                                int rb5 = 5;
+                                prop_request_change_wait(PROP_LV_DISPSIZE, &rb5, 4, 1000);
+                                gui_uilock(UILOCK_NONE);
+                                info_led_off();
+                            }
+                            else { anamorf_set_phase(4); }         /* 2: readout OK, terminal */
+                        }
+                    } else {
+                        ok_cnt = 0;
+                        if (++wait_cnt >= 80) { wait_cnt = 0; anamorf_set_phase(9); }
+                    }
+                    break;
+                case 3:   /* verify EEKO derived SIZE — 11394 lo16 = H-1 (1904→0x76F, 576→0x23F).
+                           * ph3 = after plain re-bounce (or diag seed); ph5 = seed fallback. */
+                case 5:
+                {
+                    uint32_t want = (anamorf_active == 4) ? 0x23F : 0x76F;
+                    if (applied_x5 && (shamem_read(0xC0F11394) & 0xFFFF) == want) {
+                        wait_cnt = 0;
+                        if (++ok_cnt >= 10) { ok_cnt = 0; anamorf_set_phase(4); }
+                    } else {
+                        ok_cnt = 0;
+                        if (++wait_cnt >= 80) {
+                            wait_cnt = 0;
+                            if (anamorf_active == 3 && anamorf_phase == 3) {
+                                /* plain re-bounce didn't get EEKO there — fallback: seed
+                                 * g_config 1904 ourselves (edge fires the seed bounce) */
+                                gcfg_h_seed = 1;
+                                anamorf_set_phase(5);
+                            } else {
+                                anamorf_set_phase(9);
+                            }
+                        }
+                    }
+                    break;
+                }
+                /* ph=4 = stage VERIFIED (terminal success for this master level);
+                 * ph=9 = timeout, nothing escalated — outcome in BBOX GSEED/X5R */
+            }
+        }
+    }
+
+    /* B851 — scaler HOLD (Bilal CheckPreviewRegsValuesAndForce port). Re-force C0F11ACC every
+     * tick in clean x5 (1x3 preset) so EEKO can't revert our scaler V-ratio. Gate on the LIVE
+     * state (Bilal rule): in LV, movie, not recording, x5 display, 1x3 preset. */
+    /* B881 — te2 dbd4 (x5 LESRSZ mi1=5 @0x01E4DBD4) mi1=1 clone BOUNDED BURST.
+     * B880 (per-tick clone) PROVED propagation: 11ACC recomputed to 0x001B0020 (27/32) —
+     * the whole coherent scaler config assembled in x5 for the first time (SIZE 1904×1274,
+     * g7=0, 11ACC 27/32). BUT armed → Err70 = EekoSsrawToYuvLvPath.c:617 abort-semaphore
+     * TIMEOUT (CRASH00): the EEKO SsrawToYuvLv job never completes a frame → reconfigure's
+     * abort times out. TWO candidate causes: (A) per-tick 22-word NON-ATOMIC rewrite races
+     * the EEKO table read every frame → torn dims → HW stall; (B) architectural — 1904×27/32
+     * scaler output (~1606) vs x5-native downstream compositor (1152) mismatch.
+     * B881 disambiguates: clone for the first BURST_N ticks after entering applied-x5 (covers
+     * the automat re-bounce that programs 11ACC), then STOP — steady-state has NO torn writes.
+     * If Err70 gone → (A), stable 1904 active scaler → then desqueeze ratio. If Err70 persists
+     * → (B) architectural → pivot to idx=1 / compositor coherent set. Latch resets on state exit.
+     * Restored by power-cycle. Gated applied x5 + 1x3. */
+    {
+        static uint32_t b881_burst = 0;
+        /* B906 — GATE FORENSICS. B905 test: APPLIED said armed (aa=3 master=3) but bnc=0,
+         * te2clone=no, b4x5=1/0 - nothing ran, nothing froze. GSEED sat at ph=1 (= committed,
+         * waiting to engage), which means the automat's own pending_base condition never went
+         * true either; that condition and b881_state below share four members. Rather than
+         * guess which one, publish every member as a bit so one dump names it. Pure read. */
+        b906_gate = (anamorf_active == 3      ? 0x01 : 0)
+                  | (lv                       ? 0x02 : 0)
+                  | (is_movie_mode()          ? 0x04 : 0)
+                  | (!RECORDING               ? 0x08 : 0)
+                  | (lv_dispsize == 5         ? 0x10 : 0)
+                  | (CROP_PRESET_MENU == CROP_PRESET_1x3 ? 0x20 : 0)
+                  | (!lv_path_transition_busy() ? 0x40 : 0)
+                  | (MEM(0x01E8053C + 0x10) == 5 ? 0x80 : 0);
+        int b881_state = (anamorf_active == 3 && lv && is_movie_mode() && !RECORDING
+                          && lv_dispsize == 5 && CROP_PRESET_MENU == CROP_PRESET_1x3
+                          && !lv_path_transition_busy() && MEM(0x01E8053C + 0x10) == 5);
+        if (b881_state) {
+            const uint32_t B881_BURST_N = 90;   /* ~1.5-3 s of ticks: spans the ph=3 re-bounce */
+            {
+                /* B904 — REQUEST a reconfigure, do NOT write the table from here.
+                 * B903 wrote the descriptors straight from this tick and the camera hard-hung
+                 * the moment the item was armed in x5 (no Err70, no CRASH log, battery pull).
+                 * Cause: EEKO reads this table at 62-160 Hz, so writing 4 x 0xE8 = 928 bytes
+                 * under a LIVE pipeline is a torn read. The +0xd0 marker only stopped the write
+                 * from REPEATING - it never stopped the first one from landing mid-flight.
+                 * This is the async-reassert failure mode CLAUDE.md already forbids; B901 was
+                 * safe precisely because it wrote inside the IPC reconfigure, when the pipeline
+                 * is being torn down and rebuilt anyway.
+                 * So: when armed in x5 and the descriptors are not in place yet (tail marker
+                 * (5,0)+0xd0 != 3), ask for the proven zoom bounce and let cam_dump's b4_hook
+                 * do the write synchronously inside it. Capped at 3 requests per x5 entry so a
+                 * write that never lands cannot turn into a bounce loop. */
+                /* B905 — bounce until the SCALER follows, not just until the table is written.
+                 * B904 test got the whole x5 chain coherent at 1904x1274 for the first time
+                 * (11394/1a00c=4f9076f, comp=4ff, EQUAD outH/outV=1904/1274, TE2SEL selOut
+                 * 1904/1274) but stalled anyway: SCAL 11acc=20002d 11ac8=1, 11ad8=437 = the
+                 * resize block was still programmed 45/32 -> out 1080 from BEFORE the clone,
+                 * while the descriptor now says 1/1. EEKO reads the descriptor when it
+                 * (re)configures LESRSZ, and in that reconfigure our write landed after that
+                 * read - so it needs ONE more pass. The old condition went false the moment
+                 * the clone landed, so no further bounce was ever requested: one short.
+                 * Bounce while EITHER half is behind. Target for a 1/1 descriptor is the
+                 * builder's bypass word: C0F11AC8 == 0x80000000 (FUN_0068b1f8: num==den ->
+                 * 0x80000000 bypass, num<den -> 0 shrink, num>den -> 1 enlarge). */
+                int b905_te2_ok  = (MEM(0x01E4DBD4 + 0xd0) == 3);
+                int b905_scal_ok = (shamem_read(0xC0F11AC8) == 0x80000000);
+                if ((!b905_te2_ok || !b905_scal_ok) && b904_bounce_req < 3) {
+                    b904_bounce_req++;
+                    fullset_bounce_pending = 1;
+                }
+            }
+            if (b881_burst < B881_BURST_N) {
+                /* B901 — BURST CLONE DISABLED. Root cause of the B900 "clone did not
+                 * propagate" verdict: THIS block (B886, clone idx2 0x01E4CE3C -> dbd4)
+                 * was still live and overwrote cam_dump's b4_hook clone every tick.
+                 * Proof in BBOX_ds5 id=900: dbd4 held 1280x720 / H 27/32 / V 19/30 =
+                 * 0x01E4CE3C byte for byte (0x01E4C9B4 would give outH=1904), and
+                 * 11acc=13001e = that entry's V ratio. So the earlier conclusion
+                 * "the builder reads the mi1=2 slot" is FALSE - the builder read
+                 * exactly what we wrote into dbd4; two modules were writing the same
+                 * 0x58 bytes and the last writer won. From B901 the te2 table has a
+                 * SINGLE owner: cam_dump's b4_hook (full 0xE8 clone + (5,4) hole fill).
+                 * Kept as a counter so the burst state machine still reports. */
+                /* B883 — downscale-to-fit override (mirror of cam_dump b4_hook block). The
+                 * burst clone would otherwise re-write the 1904×1274 mi1=1 output each tick and
+                 * undo the b4_hook's V-shrink → keep them consistent. out_V 1274→425 (V ratio 1/3)
+                 * so 1904×425 fits the 0x280000 YUV buffer. See b4_hook B883 comment for the full
+                 * derivation (fn15178 + FUN_01e04b94 proven; root cause 5-source confirmed). */
+                /* B886 — no override; idx2 clone above is a consistent fitting shrink. */
+                b881_burst++;
+            }
+        } else {
+            b881_burst = 0;   /* left applied-x5 state → re-arm the burst for next entry */
+            b904_bounce_req = 0;
+        }
+    }
+
+    if (scaler_hold && lv && is_movie_mode() && !RECORDING && lv_dispsize == 5
+        && CROP_PRESET_MENU == CROP_PRESET_1x3
+        && !lv_path_transition_busy() && MEM(0x01E8053C + 0x10) == 5)
+    {
+        uint32_t v;
+        switch (scaler_hold) {
+            case 1:  v = 0x0020002d; break;   /* native (mechanism test, no visual change) */
+            case 2:  v = 0x0020005a; break;   /* Vden ×2 = more V-shrink (desqueeze try) */
+            case 3:  v = 0x00200087; break;   /* Vden ×3 */
+            default: v = 0x0020002d; break;
+        }
+        extern void EngDrvOutLV(uint32_t reg, uint32_t value);
+        EngDrvOutLV(0xC0F11ACC, v);
+        scaler_hold_val = v;
+        scaler_hold_cnt++;
+    }
+
+    /* B856 — Preview_H HOLD (Bilal's main desqueeze lever). Widen the H component of the resize
+     * INPUT dims per-frame. Native x5 = 0x02FF047F (H=0x47f=1151). */
+    if (prevh_hold && lv && is_movie_mode() && !RECORDING && lv_dispsize == 5
+        && CROP_PRESET_MENU == CROP_PRESET_1x3
+        && !lv_path_transition_busy() && MEM(0x01E8053C + 0x10) == 5)
+    {
+        uint32_t hcomp;
+        switch (prevh_hold) {
+            case 1:  hcomp = 0x47f; break;   /* native 1151 (test) */
+            case 2:  hcomp = 0x6bf; break;   /* ×1.5 = 1727 */
+            case 3:  hcomp = 0x8ff; break;   /* ×2   = 2303 */
+            case 4:  hcomp = 0xd3f; break;   /* ×3   = 3391 (full 1x3) */
+            default: hcomp = 0x47f; break;
+        }
+        uint32_t val = 0x02FF0000u | hcomp;   /* keep V=0x2ff, widen H */
+        extern void EngDrvOutLV(uint32_t reg, uint32_t value);
+        EngDrvOutLV(0xC0F1A00C, val);   /* resize input */
+        EngDrvOutLV(0xC0F11394, val);   /* EEKO SIZE */
+        EngDrvOutLV(0xC0F11B9C, val);   /* Bilal forces this too */
+        prevh_val = val;
+        prevh_cnt++;
+    }
+
+    /* B857 — COMPLETE coherent set hold. Fires the full 19-reg Bilal preview/compositor set
+     * per-frame in x5 (1x3), coherent with a widened Preview_H. This is the "whole package at
+     * once" the day's single-lever failures pointed to. Preview_V = x5 native 767; Preview_H =
+     * native 1151 × factor. NOTE: this alone still processes only what the sensor delivers
+     * (1151 in clean x5) — for real data you also need col-bin readout (x5_1x3_arm>=3), which
+     * this build leaves to combo=3. This tests whether the FULL compositor set (vs B856's 3-reg
+     * subset) survives without the 8s hang = whether coherence is what was missing. */
+    /* B858: applied-state gate (Bilal rule) — B857 froze because this hold fired 376× DURING the
+     * x1→x5 transition (BBOX req=07/17, mi=1, te2=cd54: reconfigure never completed, readout
+     * still X1-1x3) and per-frame clobbered Canon's own reconfigure writes = display deadlock.
+     * ds==5 is the REQUESTED state, set at transition start; hold must wait for APPLIED x5:
+     * REQ==APP and mi1==5. */
+    /* B862 — g_config H-family seed (see declaration comment). RAM writes, no MMIO race. */
+    /* B865 — once the seed is VERIFIED (phase >= 3), keep seeding even mid-transition:
+     * the Faze B readout bounce triggers an ICU g_config rebuild followed by the EEKO
+     * memcpy, and B864 showed the rebuild clobbers our dims exactly in that window. These
+     * are RAM writes (no MMIO race — the B857/B858 in-transition hazard was EngDrvOut),
+     * so writing through the transition only narrows the rebuild→memcpy race. */
+    if (gcfg_h_seed && lv && is_movie_mode() && !RECORDING
+        && CROP_PRESET_MENU == CROP_PRESET_1x3
+        && ((lv_dispsize == 5 && !lv_path_transition_busy()
+             && MEM(0x01E8053C + 0x10) == 5)
+            || anamorf_phase >= 3))
+    {
+        uint32_t gb = 0x01E81A80;
+        /* B863 — level 2 = SAFE down-test: seed inH BELOW native x5 (1152→576). Processing
+         * LESS than the sensor delivers can't underrun, so it isolates the question "does EEKO
+         * re-derive SIZE from our g_config seed?" from the readout-underrun freeze. If the image
+         * narrows/changes with a bounce → the seed path is live → then level 1 (1904) + combo=3.
+         * Level 1 = full 1904 (needs combo=3 readout or it underruns). +0x44 V left native in
+         * level 2 (don't perturb height for the pure-width probe). */
+        /* B864 — level 1 = PURE H desqueeze: inH=1904 ONLY (no +0x44 V perturbation). B863
+         * proved EEKO reads the seed (down-test 576 → visible zoom-in for ~1s). 576<display =
+         * magnify; 1904>display = the scaler shrinks 1904→~1152 = HORIZONTAL DESQUEEZE (goal).
+         * Needs combo=3 (1904-wide readout) so there's real data; V left fully native = isolate H. */
+        uint32_t inH = (gcfg_h_seed == 2) ? 576u : 1904u;
+        MEM(gb + 0x040) = (MEM(gb + 0x040) & 0xFFFFu) | (inH << 16);   /* in H (hi16) */
+        MEM(gb + 0x150) = inH;
+        MEM(gb + 0x15C) = inH;                                          /* inH = EEKO 11394/1A00C src */
+        MEM(gb + 0x170) = inH;
+        gcfg_seed_cnt++;
+    }
+
+    /* B860 — native capture in x1-1x3 (passive, always-on): snapshot the whole 20-reg preview
+     * set as Canon runs it with the 1x3 readout. Feeds the arm==5 replay + BBOX FULLCAP recon. */
+    if (lv && lv_dispsize == 1 && is_movie_mode() && !RECORDING
+        && CROP_PRESET_MENU == CROP_PRESET_1x3)
+    {
+        for (int i = 0; i < 20; i++) fullpv_nat[i] = shamem_read(fullpv_regs[i]);
+        fullpv_nat_ok++;
+    }
+
+    if (fullpv_arm && lv && is_movie_mode() && !RECORDING && lv_dispsize == 5
+        && CROP_PRESET_MENU == CROP_PRESET_1x3
+        && !lv_path_transition_busy() && MEM(0x01E8053C + 0x10) == 5)
+    {
+        if (fullpv_arm >= 5) {
+            /* replay Canon's captured x1-1x3 set verbatim (needs a prior x1 capture pass).
+             * B861 level 6: + scaler-input pair 11394/11B9C = captured 1A00C dims. The x1
+             * capture can't provide these (X1 bypass doesn't use them); in x5 they must
+             * match the processed dims or LESRSZ keeps reading 1151-wide (B860(b): readout
+             * 1904 held, topology held, but preview stayed 2ff047f = frozen image). B856
+             * proved the pair takes a per-frame hold; then it starved — now data exist. */
+            if (fullpv_nat_ok) {
+                extern void EngDrvOutLV(uint32_t reg, uint32_t value);
+                for (int i = 0; i < 20; i++) EngDrvOutLV(fullpv_regs[i], fullpv_nat[i]);
+                if (fullpv_arm == 6) {
+                    EngDrvOutLV(0xC0F11394, fullpv_nat[18]);   /* = captured 1A00C */
+                    EngDrvOutLV(0xC0F11B9C, fullpv_nat[18]);
+                }
+                fullpv_cnt++;
+            }
+            goto fullpv_done;
+        }
+        uint32_t V = 0x2FF;                 /* x5 native Preview_V = 767 */
+        uint32_t Hbase = 0x47F + 1;         /* x5 native Preview_H = 1152 */
+        uint32_t H;
+        switch (fullpv_arm) {
+            case 1:  H = (Hbase * 3) / 2; break;   /* 1.5× = 1728 */
+            case 2:  H = Hbase * 2;       break;   /* 2×   = 2304 */
+            case 3:  H = Hbase * 3;       break;   /* 3×   = 3456 (full 1x3) */
+            case 4:  H = 1904;            break;   /* B859: match binned readout width — Canon's
+                                                    * own X1-1x3 Preview_H (1a00c=0x4F9076F → 1903+1)
+                                                    * = the coherent pair for 6804 lo=0x11B. Use
+                                                    * together with combo=3 (binned readout). */
+            default: H = Hbase;           break;
+        }
+        apply_full_preview_set(V, H - 1);   /* formula uses H as the -1'd width */
+        fullpv_cnt++;
+        fullpv_done:;
+    }
+
+    /* B853 — te2 X5 seed TRIGGER. B852: the seed lands in te2 (X5R 54=40) and x5 topology holds
+     * (mi5/lrat 45/32), but EEKO never re-derived C0F11ACC (SCAL stayed native, subs=1 = seed
+     * written once at arm, no reconfigure after → EEKO read te2 before/without our value). Force
+     * a reconfigure on te2x5_arm CHANGE so b4_hook re-seeds AND EEKO re-runs its builder in the
+     * same reconfigure → reads our te2 → programs the new ACC. Zoom bounce under uilock (the
+     * proven engage, not Pause/Resume), gated on the live x5+1x3 state. */
+    {
+        static int te2x5_prev = 0;
+        if (te2x5_arm != te2x5_prev) {
+            te2x5_prev = te2x5_arm;
+            if (lv && is_movie_mode() && !RECORDING && lv_dispsize == 5
+                && CROP_PRESET_MENU == CROP_PRESET_1x3 && !lv_path_transition_busy()) {
+                info_led_on();
+                gui_uilock(UILOCK_EVERYTHING);
+                int bz1 = 1;
+                prop_request_change_wait(PROP_LV_DISPSIZE, &bz1, 4, 1000);
+                extern int wait_lv_frames(int num_frames);
+                wait_lv_frames(2);
+                int bz5 = 5;
+                prop_request_change_wait(PROP_LV_DISPSIZE, &bz5, 4, 1000);
+                gui_uilock(UILOCK_NONE);
+                info_led_off();
+            }
+        }
+    }
+    /* B863 — g_config seed TRIGGER (ROM-derived, EEKO chain proven 2026-08-17). EEKO SIZE
+     * builder FUN_01e15178 does: memcpy(payload, 0x1F0) into its own g_config copy, THEN
+     * SIZE_H = ratio_h * g_config[0x57](=+0x15c inH) / ratio_den, SIZE_V = ratio_v *
+     * g_config[0x59](=+0x164 inV). FUN_01e14acc reads +0x15c/+0x164 for 1A00C/11B9C. This
+     * runs ONLY on an IPC reconfigure (dispatcher FUN_01e1b938 case 2/3). B862 seeded inH=1904
+     * (GSEED g15c=0x770 held) but 11394 stayed 0x47f = NO reconfigure fired after the seed →
+     * EEKO's copy still had 1152. Same lesson as B853 te2: seed alone is inert, force a
+     * reconfigure so EEKO re-memcpy's our g_config → derives SIZE=1904 coherently (whole
+     * consumer half at once). Bounce on gcfg_h_seed CHANGE, under uilock, live-state gated. */
+    {
+        static int gcfg_prev = 0;
+        if (gcfg_h_seed != gcfg_prev) {
+            gcfg_prev = gcfg_h_seed;
+            if (lv && is_movie_mode() && !RECORDING && lv_dispsize == 5
+                && CROP_PRESET_MENU == CROP_PRESET_1x3 && !lv_path_transition_busy()) {
+                info_led_on();
+                gui_uilock(UILOCK_EVERYTHING);
+                int bz1 = 1;
+                prop_request_change_wait(PROP_LV_DISPSIZE, &bz1, 4, 1000);
+                extern int wait_lv_frames(int num_frames);
+                wait_lv_frames(2);
+                int bz5 = 5;
+                prop_request_change_wait(PROP_LV_DISPSIZE, &bz5, 4, 1000);
+                gui_uilock(UILOCK_NONE);
+                info_led_off();
+            }
+        }
+    }
+
     /* B774 — FULL SET master switch mirror (edge-triggered: fires only when the
      * master value CHANGES, so the individual items stay usable for diagnostics
      * afterwards). One toggle = the whole coherent V2 package at once (user ask
@@ -5289,6 +6117,73 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
             if (bilal_fov_arm >= 1) fullset_bounce_pending = 1;
         }
     }
+    /* B820 — bin decimate set edge: bounce on any change so the reconfigure applies (or,
+     * on disarm, re-derives native = B819 disarm-restore pattern). */
+    {
+        static int bin_set_prev = 0;
+        if (bin_set_arm != bin_set_prev) {
+            bin_set_prev = bin_set_arm;
+            fullset_bounce_pending = 1;
+        }
+    }
+    /* B823 — 1x3-x5 experiment: force NATIVE X5 on arm (the whole point — get 1x3 into x5
+     * where the scaler is active, like EOSM/Bilal). Edge-only so prop_request_change_wait
+     * blocks once per toggle, not every poll. Disarm -> back to X1. */
+    {
+        static int x5_1x3_prev = 0;
+        if (x5_1x3_arm != x5_1x3_prev) {
+            x5_1x3_prev = x5_1x3_arm;
+            if (lv && is_movie_mode() && !RECORDING) {
+                /* B833 — Bilal engage order (his non-EOSM2 path, crop_rec.c refresh): zoom
+                 * BOUNCE under UILOCK_EVERYTHING, no PauseLiveView/ResumeLiveView (that pair is
+                 * his EOSM2-only fallback; on 5D3 Resume came back in ds=1 → the very
+                 * oscillation + mixed develop state (BBOX ds=5 mi=1/te2=cd54) it was meant to
+                 * fix). Drop to a known x1, let Canon settle, then request x5 — Canon rebuilds
+                 * develop+display coherently from zoom state (mi derives to 5 natively; NEVER
+                 * force mi — B796/B823=2 = fp-stall). The x5 keeper below holds it afterwards. */
+                info_led_on();
+                gui_uilock(UILOCK_EVERYTHING);
+                int z1 = 1;
+                prop_request_change_wait(PROP_LV_DISPSIZE, &z1, 4, 1000);
+                if (x5_1x3_arm) {
+                    extern int wait_lv_frames(int num_frames);
+                    wait_lv_frames(2);
+                    int z5 = 5;
+                    prop_request_change_wait(PROP_LV_DISPSIZE, &z5, 4, 1000);
+                }
+                gui_uilock(UILOCK_NONE);
+                info_led_off();
+            }
+            /* no fullset_bounce_pending here — the bounce above IS the reconfigure */
+        }
+    }
+    /* B824 — x5 cmos variant sweep: on change, re-apply the cmos readout (sensor reconfigures
+     * on zoom change) so we can sweep values without re-flashing.
+     * B837 — the last remaining PauseLiveView/ResumeLiveView replaced with the same safe zoom
+     * bounce as the engage path. This block fires exactly on a B827 variant change, and the
+     * 2026-08-16 evening incident (trash press → camera lands in PLAYBACK, no way back to LV;
+     * BBOX: lv=0 with stale ds=5, sc=10s, req=07/17 mid-transition) happened right after a
+     * variant change: Resume failing mid-transition leaves LV paused = the playback trap.
+     * Same B833 lesson: Pause/Resume is Bilal's EOSM2-only fallback, on 5D3 it misbehaves. */
+    {
+        static int x5_cmos_prev = 0;
+        if (x5_cmos_variant != x5_cmos_prev) {
+            x5_cmos_prev = x5_cmos_variant;
+            if (x5_1x3_arm && lv && is_movie_mode() && !RECORDING && lv_dispsize == 5
+                && !lv_path_transition_busy()) {
+                info_led_on();
+                gui_uilock(UILOCK_EVERYTHING);
+                int sz1 = 1;
+                prop_request_change_wait(PROP_LV_DISPSIZE, &sz1, 4, 1000);
+                extern int wait_lv_frames(int num_frames);
+                wait_lv_frames(2);
+                int sz5 = 5;
+                prop_request_change_wait(PROP_LV_DISPSIZE, &sz5, 4, 1000);
+                gui_uilock(UILOCK_NONE);
+                info_led_off();
+            }
+        }
+    }
 
     /* B812 — decimate-to-fit, two levels:
      * 1 = B811 reference (hivw=4 engio raise — proven fragile/reverting; kept for A/B).
@@ -5320,8 +6215,69 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
             d2f_src = 2;
             fullset_bounce_pending = 1;
         } else {
+            /* B819 — DISARM edge: restore native without a power-cycle. B818 test showed
+             * "freeze even without armed" = stale W-state: after disarming, the live regs +
+             * dest g_config kept the raised W-values (UP184=923, comp=8fd, g44=08fe) because
+             * NO reconfigure re-derived them (the restore only happens via a builder/bounce
+             * pass, which was never triggered on disarm). Fix: with all substitutions now off,
+             * request a bounce -> Canon re-runs the reconfigure -> the hooks pass through and
+             * native values are committed = clean state, no power-cycle. */
             d2f_src = 0;
             c13_arm = 0; rw_arm = 0; hivw_arm = 0; sel_arm = 0; e24_arm = 0;
+            fullset_bounce_pending = 1;
+        }
+    }
+
+    /* B882 — Bilal develop-ingest coherent set + EDMAC#9 (see b882_arm decl). Edge-triggered:
+     * arms the exact B813/814 set (sel rec4 + e24 make-room + hivw 2339 + source seed) PLUS
+     * ved9 (EDMAC#9 vertical raise) — the one untested Bilal piece — then self-bounces so the
+     * reconfigure consuming the set is one clean operation. Disarm restores native via a bounce
+     * (B819 lesson: stale raised W-state needs a builder pass to revert). Gated in the arms
+     * themselves (e24/hivw/ved9 all gate 1x3 X1). */
+    if (b882_arm != b882_prev) {
+        b882_prev = b882_arm;
+        if (b882_arm) {
+            sel_arm = 1; e24_arm = 1; hivw_arm = 6; d2f_src = 2;
+            ved9_arm = 1; ved9_ya = 1274;   /* EDMAC#9 vertical raise (staged; native 1079) */
+            fullset_bounce_pending = 1;
+        } else {
+            sel_arm = 0; e24_arm = 0; hivw_arm = 0; d2f_src = 0;
+            ved9_arm = 0; c13_arm = 0; rw_arm = 0;
+            fullset_bounce_pending = 1;
+        }
+    }
+
+    /* B887 — PATH A: buffer ENLARGE (3 verified patch_instruction) + B882 develop full-read.
+     * See afull_arm decl. patch_instruction (code, I-cache) NE patch_memory (ROM data = toxic).
+     * case8 0x280000→0x500000 (drží full 2402@1904) + relokovat case9/10 do mezery (no overlap).
+     * Enlarge řeší buffer-edge (compositor 2301 co zabil B882). Unpatch na disarm = recoverable. */
+    if (afull_arm != afull_prev) {
+        afull_prev = afull_arm;
+        if (afull_arm) {
+            if (!afull_patched) {
+                patch_instruction(0xFF166108, 0xE3A0070A, 0xE3A00714, "B887 case8 YUV buf 0x500000");   /* size 0x280000→0x500000 */
+                patch_instruction(0xFF166114, 0xE28C270A, 0xE28C2714, "B887 case9 reloc +0x500000");     /* base ip+0x280000→+0x500000 */
+                patch_instruction(0xFF166124, 0xE28C2832, 0xE28C285A, "B887 case10 reloc +0x5a0000");    /* base ip+0x320000→+0x5a0000 */
+                /* B888 REVERTED — RSHD-V const 1318→2402 propagoval kompozitor na 2301 (dump: comp=8fd)
+                 * → přetekl JEHO buffer (compositor C0F3B má vlastní buffer, NEzvětšený) → FREEZE.
+                 * B887 (bez RSHD-V) = alive, kompozitor 1279 (fit), víc FOV, cartoon. RSHD-V byla chyba.
+                 * Cartoon fix jinak (engage 11ACC decimate 2339→1279, ne raise compositor). */
+                afull_patched = 1;
+            }
+            /* B882 develop full-read (Hiv 2339 + EDMAC#24 make-room + EDMAC#9) */
+            sel_arm = 1; e24_arm = 1; hivw_arm = 6; d2f_src = 2;
+            ved9_arm = 1; ved9_ya = 2339;   /* EDMAC#9 → full-ish (match Hiv 2339) */
+            fullset_bounce_pending = 1;
+        } else {
+            if (afull_patched) {
+                unpatch_memory(0xFF166108);
+                unpatch_memory(0xFF166114);
+                unpatch_memory(0xFF166124);
+                afull_patched = 0;
+            }
+            sel_arm = 0; e24_arm = 0; hivw_arm = 0; d2f_src = 0;
+            ved9_arm = 0; c13_arm = 0; rw_arm = 0;
+            fullset_bounce_pending = 1;
         }
     }
 
@@ -6671,7 +7627,7 @@ if (CROP_PRESET_MENU == CROP_PRESET_1x3 || CROP_PRESET_MENU == CROP_PRESET_anamo
             /* let's check this once again, just in case */
             /* (possible race condition that would result in unnecessary refresh) */
             msleep(500);
-            if (crop_rec_needs_lv_refresh())
+            if (crop_rec_needs_lv_refresh() && !lv_path_transition_busy())
             {
                 info_led_on();
                 gui_uilock(UILOCK_EVERYTHING);
@@ -6686,6 +7642,56 @@ if (CROP_PRESET_MENU == CROP_PRESET_1x3 || CROP_PRESET_MENU == CROP_PRESET_anamo
         lv_dirty = 0;
     }
 
+    /* B833 — Bilal-style x5 keeper (moved here from crop_rec_needs_lv_refresh(), where B831
+     * re-issued the zoom prop on every predicate evaluation). Bilal DIGIC5 branch does exactly
+     * `if (lv_dispsize == 1) set_zoom(5);` while idle in movie mode — fires ONLY when LV
+     * dropped back to x1, so once we're in x5 it costs nothing. CBR already guaranteed:
+     * in LV, menu closed, not recording raw. */
+    if ((CROP_PRESET_MENU == CROP_PRESET_CENTER_Z || CROP_PRESET_MENU == CROP_PRESET_33K
+         || (x5_1x3_arm && CROP_PRESET_MENU == CROP_PRESET_1x3))
+        && is_movie_mode() && !RECORDING && lv_dispsize == 1 && !bounced_here
+        && !lv_path_transition_busy())
+    {
+        set_lv_zoom(5);
+    }
+
+    /* B834 — x5 develop CONVERGE (B782 pattern ported to the x5 arm). B833 test: after the
+     * engage bounce Canon lands in the rec5 HYBRID again (BBOX: rec=5, g164=0x300, mi=1/4,
+     * te2=cd54) — display is x5 but develop still runs the X1 entry, so the x5 display
+     * composites a buffer develop never fills = the persistent GREEN frame. Unarmed native x5
+     * derives mi=5 fine (HANG.LOG ds=5 mi=5), so the state is reachable — one bounce is a coin
+     * flip, so re-check and re-bounce until develop lands on the X5 entry: bad state must
+     * persist ~1 s (10 ticks), max 3 retries per arm. mi1 = MEM(0x01E8053C+0x10) (fn_188b8
+     * state struct, same read cam_dump prints as mi=). Retries are counted in
+     * fullset_retries so they show up in BBOX as rtry= (fullset is idle in the x5 strategy). */
+    {
+        static int x5c_retry = 0, x5c_bad_ticks = 0;
+        if (!x5_1x3_arm || !lv || CROP_PRESET_MENU != CROP_PRESET_1x3) {
+            x5c_retry = 0; x5c_bad_ticks = 0;
+        } else if (lv_dispsize == 5 && MEM(0x01E8053C + 0x10) == 5) {
+            x5c_bad_ticks = 0;                       /* develop on the X5 entry — landed */
+        } else if (!RECORDING && !bounced_here && is_movie_mode()
+                   && lv_dispsize == 5 && MEM(0x01E8053C + 0x10) != 5) {
+            /* mid-transition ticks don't count as bad state and never bounce (B835) */
+            if (lv_path_transition_busy()) { /* wait it out */ }
+            else if (++x5c_bad_ticks >= 10 && x5c_retry < 3) {
+                x5c_bad_ticks = 0; x5c_retry++; fullset_retries++;
+                info_led_on();
+                gui_uilock(UILOCK_EVERYTHING);
+                int cz1 = 1;
+                prop_request_change_wait(PROP_LV_DISPSIZE, &cz1, 4, 1000);
+                extern int wait_lv_frames(int num_frames);
+                wait_lv_frames(2);
+                int cz5 = 5;
+                prop_request_change_wait(PROP_LV_DISPSIZE, &cz5, 4, 1000);
+                gui_uilock(UILOCK_NONE);
+                info_led_off();
+            }
+        } else {
+            x5c_bad_ticks = 0;
+        }
+    }
+
     /* B777 — consume the master-switch bounce (see the arm mirror at the top of
      * this CBR). Everything above already guarantees: in LV, ML menu closed, not
      * recording raw. We are in shoot_task, so prop_request_change_wait may block
@@ -6698,7 +7704,7 @@ if (CROP_PRESET_MENU == CROP_PRESET_1x3 || CROP_PRESET_MENU == CROP_PRESET_anamo
          * serves the set just as well, so consume the request without a second one. */
         fullset_bounce_pending = 0;
     }
-    else if (fullset_bounce_pending && !RECORDING)
+    else if (fullset_bounce_pending && !RECORDING && !lv_path_transition_busy())
     {
         fullset_bounce_pending = 0;
         info_led_on();

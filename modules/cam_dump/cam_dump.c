@@ -574,6 +574,8 @@ extern volatile uint32_t __attribute__((weak)) gcfg_seed_cnt;
 extern volatile int      __attribute__((weak)) anamorf_master;      /* B865 single-item master */
 extern volatile int      __attribute__((weak)) anamorf_phase;       /* B865 sequencer phase */
 extern volatile int      __attribute__((weak)) anamorf_active;      /* B868 debounce-committed level */
+extern volatile int      __attribute__((weak)) b904_bounce_req;     /* B904/905 bounce requests */
+extern volatile int      __attribute__((weak)) b906_gate;           /* B906 gate member bits */
 /* B875 — EDMAC#9 vertical raise (Bilal height-recover make-room, see crop_rec decl) */
 extern volatile int      __attribute__((weak)) ved9_arm;
 extern volatile int      __attribute__((weak)) ved9_ya;
@@ -587,6 +589,7 @@ static volatile uint32_t b4x5_n164   = 0;   /* native x5 payload +0x164 (out V) 
 static volatile uint32_t b4x5_n40    = 0;   /* native x5 payload +0x40 */
 static volatile uint32_t b4x5_n144   = 0;   /* native x5 payload +0x144 */
 static volatile uint32_t b4x5_subs   = 0;   /* inH substitutions applied */
+static volatile uint32_t b4x5_latch  = 0;   /* B902 armed-latch (see b4_hook x5 block) */
 extern volatile int      __attribute__((weak)) anamorf_phmax;       /* B866 max phase since boot */
 extern volatile uint32_t __attribute__((weak)) anamorf_hist;        /* B866 phase history nibbles */
 extern volatile int      __attribute__((weak)) x5dbg_adtg_cnt;
@@ -1345,15 +1348,28 @@ static void v251_idle_task(void *unused)
             if (((frozen && !wd_frz_rep) || slow) && (wnow - wd_last_rep_ms) > 5000) {
                 wd_last_rep_ms = wnow;
                 if (frozen) wd_frz_rep = 1;
-                static char wmsg[180];
+                static char wmsg[256];
                 int wl = snprintf(wmsg, sizeof(wmsg),
-                    "%s ds=%d mi=%d | armed x5=%d d2f=%d hiv=%d bin=%d e24=%d sel=%d rw=%d c13=%d fov=%d fs=%d gap=%dms",
+                    /* B901 — mi2 + selected-entry outV in HANG.LOG: mi2=4 in x5 selects
+                     * the all-zero hole (5,4)=0x01E4DF74 (selOutV=0). That state appears in
+                     * every failed x5 build (849/870/874/877/880/898/900) and in no operable
+                     * one - so the hang line must say which entry was live when it died. */
+                    "%s ds=%d mi=%d/%d selOutV=%d | armed x5=%d d2f=%d hiv=%d bin=%d e24=%d sel=%d rw=%d c13=%d fov=%d fs=%d gap=%dms"
+                    " | b4x5=%d/%d aa=%d afp=%d 11acc=%x comp=%x 11394=%x g15c=%x g164=%x",
                     frozen ? "HANG(fp-stall)" : "SLOW(task-starve)",
                     (int)lv_dispsize, (int)MEM(0x01E8053C + 0x10),
+                    (int)MEM(0x01E8053C + 0x14), (int)MEM(v777_te2_entry() + 0x08),
                     (int)WEAK_READ(x5_1x3_arm), (int)WEAK_READ(d2f_src), (int)WEAK_READ(hivw_arm),
                     (int)WEAK_READ(bin_set_arm), (int)WEAK_READ(e24_arm), (int)WEAK_READ(sel_arm),
                     (int)WEAK_READ(rw_arm), (int)WEAK_READ(c13_arm), (int)WEAK_READ(bilal_fov_arm),
-                    (int)WEAK_READ(fullset_arm), (int)iter_gap);
+                    (int)WEAK_READ(fullset_arm), (int)iter_gap,
+                    (int)b4x5_fires, (int)b4x5_subs,
+                    (int)WEAK_READ(anamorf_active), (int)WEAK_READ(afull_arm),
+                    (unsigned)shamem_read(0xC0F11ACC),
+                    (unsigned)(shamem_read(0xC0F3B054) >> 16),
+                    (unsigned)shamem_read(0xC0F11394),
+                    (unsigned)MEM(0x01E81A80 + 0x15c),
+                    (unsigned)MEM(0x01E81A80 + 0x164));
                 NotifyBox(4000, "%s", wmsg);
                 FILE* hf = FIO_CreateFileOrAppend("ML/LOGS/HANG.LOG");
                 if (hf) { FIO_WriteFile(hf, wmsg, wl); FIO_WriteFile(hf, "\n", 1); FIO_CloseFile(hf); }
@@ -1561,8 +1577,37 @@ static void v251_idle_task(void *unused)
                     static char bb[3072];   /* B862: +GSEED (2048 uz tesne); B777: + DELTA line; B806: + UP live group; B812: + d2f; B817: + rshd;
                                              * B838: + XCM line — 1024 was ALREADY truncating (BBOX.TXT hit 1023 B,
                                              * X5FW line lost its tail). Static, costs no stack. */
-                    int n = snprintf(bb, sizeof(bb),
-                        "id=893 up=%d lv=%d ds=%d | td=%d tdl=%d s68=%d | "
+                    /* B903 — APPLIED VERDICT, first line of every dump. The B902 run was
+                     * lost to ambiguity: the menu switch is a plain volatile int (crop_rec.c
+                     * anamorf_sw_full), NOT a CONFIG_INT, so it starts OFF after every module
+                     * load - the test ran with nothing armed and the "no freeze, no Err70,
+                     * image unchanged" reading was just the baseline. anamorf_active == -1 is
+                     * the never-committed sentinel; 0 means committed OFF. Say it in words at
+                     * the top so no dump can be misread as a result again. */
+                    int n = 0;
+                    {
+                        int _aa = WEAK_READ(anamorf_active);
+                        int _te2_cloned = (MEM(0x01E4DBD4 + 0xd0) == 3);   /* (1,4) tail marker */
+                        int _hole_filled = (MEM(0x01E4DF74 + 0x00) != 0);
+                        n += snprintf(bb + n, sizeof(bb) - n,
+                            "APPLIED: %s (aa=%d master=%d) | te2clone=%s holefill=%s b4x5=%d/%d"
+                            " | 11ac8=%x (tgt 80000000 bypass) bnc=%d\n"
+                            "GATE: %02x = aa3:%d lv:%d movie:%d !rec:%d ds5:%d 1x3:%d !trans:%d mi5:%d (all 8 needed = ff)\n",
+                            (_aa < 0) ? "NO - menu item never switched ON (sentinel -1)"
+                                      : (_aa == 0) ? "NO - menu item is OFF"
+                                                   : "YES - armed",
+                            _aa, (int)WEAK_READ(anamorf_master),
+                            _te2_cloned ? "yes" : "no", _hole_filled ? "yes" : "no",
+                            (int)b4x5_fires, (int)b4x5_subs,
+                            (unsigned)shamem_read(0xC0F11AC8), (int)WEAK_READ(b904_bounce_req),
+                            (unsigned)WEAK_READ(b906_gate),
+                            !!(WEAK_READ(b906_gate) & 0x01), !!(WEAK_READ(b906_gate) & 0x02),
+                            !!(WEAK_READ(b906_gate) & 0x04), !!(WEAK_READ(b906_gate) & 0x08),
+                            !!(WEAK_READ(b906_gate) & 0x10), !!(WEAK_READ(b906_gate) & 0x20),
+                            !!(WEAK_READ(b906_gate) & 0x40), !!(WEAK_READ(b906_gate) & 0x80));
+                    }
+                    n += snprintf(bb + n, sizeof(bb) - n,
+                        "id=906 up=%d lv=%d ds=%d | td=%d tdl=%d s68=%d | "
                         "fs=%d dda=%d c13a=%d hivw=%d e24=%d/%d/%d/%d sel=%d rw=%d | "
                         "rec=%d g44=%08x g164=%08x rwd=%d/%d of=%d | "
                         "ed18=%d/%d 184=%d/%d re=%d m578=%d/%d/%d c19=%d c13re=%d c13s=%d/%d "
@@ -1892,6 +1937,26 @@ static void v251_idle_task(void *unused)
                         "TE2D: outH=%d outV=%d inH=%d inV=%d (nat 1152/768, tgt 1904/1274)\n",
                         (int)MEM(0x01E4DBD4 + 0x00), (int)MEM(0x01E4DBD4 + 0x08),
                         (int)MEM(0x01E4DBD4 + 0x28), (int)MEM(0x01E4DBD4 + 0x2c));
+                    /* B901 — the three things the B901 test must answer, in one line:
+                     *  SEL   = which (mi1,mi2) entry EEKO is actually reading, and its
+                     *          out dims. Hole (5,4)=0x01E4DF74 reads 0/0 when unfilled.
+                     *  TAIL  = did the FULL 0xE8 copy land? +0xb0 stride (960 = the (1,4)
+                     *          template, 1152 = untouched x5 native) and +0xd0 (3 = the
+                     *          minor-4 bypass marker carried over, 0 = only head copied).
+                     *  HOLE  = (5,4) out dims after the fill (1904/1274 = filled). */
+                    {
+                        uint32_t _sel = v777_te2_entry();
+                        n += snprintf(bb + n, sizeof(bb) - n,
+                            "TE2SEL: sel=%04x mi=%d/%d selOut=%d/%d | dbd4 b0=%d d0=%d e4=%d "
+                            "| df74 out=%d/%d b0=%d d0=%d\n",
+                            (unsigned)(_sel & 0xFFFF),
+                            (int)MEM(0x01E8053C + 0x10), (int)MEM(0x01E8053C + 0x14),
+                            (int)MEM(_sel + 0x00), (int)MEM(_sel + 0x08),
+                            (int)MEM(0x01E4DBD4 + 0xb0), (int)MEM(0x01E4DBD4 + 0xd0),
+                            (int)MEM(0x01E4DBD4 + 0xe4),
+                            (int)MEM(0x01E4DF74 + 0x00), (int)MEM(0x01E4DF74 + 0x08),
+                            (int)MEM(0x01E4DF74 + 0xb0), (int)MEM(0x01E4DF74 + 0xd0));
+                    }
                     /* B836 — x5 full-width RECON: 2026-08-16 blind spot fixes.
                      * (a) armed B823 level + B827 cmos variant recorded IN the dump (today's
                      *     sweep produced 30 dumps with no record of which variant was active);
@@ -4988,8 +5053,23 @@ static void b4_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
         b4x5_n164 = p[0x164/4];
         b4x5_n40  = p[0x40/4];
         b4x5_n144 = p[0x144/4];
-        if (WEAK_READ(anamorf_active) == 3 && WEAK_READ(crop_preset_index) == 1
-            && (p[0x15c/4] & 0xFFFF) == 0x480) {          /* x5 native inH = 1152 */
+        /* B902 — ARMED LATCH. B901 test: fires=2 subs=1 and the final g_config still read
+         * g15c=0x480 => the LAST reconfigure of the sequence ran UNPATCHED and reset the dims
+         * back to native 1152. anamorf_active is a ramp (0->3) driven by the crop_rec automat,
+         * so a reconfigure arriving before it has ramped (or after teardown) slips through the
+         * >=2 gate and undoes the previous substitution. Latch it: once the armed state has been
+         * seen with the 1x3 preset, every following x5 reconfigure gets the same dims. The
+         * substitution is idempotent (force to target), so re-firing costs nothing. The value
+         * guard now accepts our own 0x770 as well, so a re-fire on an already-patched payload
+         * is a no-op instead of a gate miss. */
+        if (WEAK_READ(anamorf_active) >= 2 && WEAK_READ(crop_preset_index) == 1) b4x5_latch = 1;
+        if (WEAK_READ(crop_preset_index) != 1 || WEAK_READ(anamorf_active) == 0) b4x5_latch = 0;
+        if ((WEAK_READ(anamorf_active) >= 2 || b4x5_latch) && WEAK_READ(crop_preset_index) == 1
+            && ((p[0x15c/4] & 0xFFFF) == 0x480 || (p[0x15c/4] & 0xFFFF) == 0x770)) {
+                                                          /* B899: gate relaxed from ==3 to >=2.
+             * B898 Err70: gate ==3 too strict → b4_hook never fired during first x5
+             * reconfigures → dims stayed 1152 while 1904 data arrived → mismatch → Err70.
+             * >=2 fires as soon as readout is active (level 2+), patching dims immediately. */
             /* B871 — EEKO decompile (FUN_01e15178 + FUN_01e14acc, 2026-08-18) proved BOTH
              * axes derive from the payload: out_H/1A00C-H from +0x15c (inH), out_V/1A00C-V
              * from +0x164 (inV). B870 patched only inH → H coherent at 1904 but V stayed
@@ -5029,8 +5109,38 @@ static void b4_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
              * idx2 is a real mode's full consistent entry that already outputs a fitting size, so
              * cloning it wholesale (no override) = consistent + fits → recompute should succeed and
              * NOT overflow. Restored by power-cycle. (720p-ish crop; FOV/desqueeze tuned after.) */
-            for (int _i = 0; _i <= 0x54; _i += 4)
-                MEM(0x01E4DBD4 + _i) = MEM(0x01E4CE3C + _i);
+            /* B900 — clone mi1=1,mi2=0 @0x01E4C9B4 + FIX inH/inV fields.
+             * B880 PROVEN propagation (11acc=27/32). B880 Err70 = buffer overflow (ROM-verified).
+             * B899 BUG: source mi1=1 has +0x28=0/+0x2C=0 (inH/inV empty), but native x5 entry
+             * has +0x28=1152/+0x2C=768 (populated). Clone zeroed them → EEKO builder got invalid
+             * input dims → fallback to mi1=2 entry → 11acc=19/30 instead of 27/32.
+             * FIX: after clone, overwrite +0x28/+0x2C with our target dims (1904×1274). */
+            /* B904 — te2 FULL 0xE8 CLONE + HOLE FILL, back here where it belongs: INSIDE the
+             * IPC reconfigure, synchronously. Three camera tests pinned this down:
+             *  B901 (write here)      -> Err70 gone in x5, descriptors landed, camera alive.
+             *  B902 (write here)      -> never ran: the one x5 reconfigure had passed before
+             *                            the arm committed, so the hook was not entered again.
+             *  B903 (write from tick) -> HARD HANG on arming in x5, battery pull, no CRASH log:
+             *                            EEKO reads this table at 62-160 Hz and 4 x 0xE8 = 928
+             *                            bytes written under a live pipeline is a torn read.
+             * So the trigger problem is solved on the crop_rec side instead: when armed in x5
+             * with the descriptors still native, it asks for a zoom bounce (capped at 3), which
+             * brings us back through this hook at a moment when the pipeline is down anyway.
+             * Contents: (5,0) 0x01E4DBD4 and (5,4) 0x01E4DF74 <- (1,4) 0x01E4CD54, the entry the
+             * camera really runs in the WORKING X1 1x3 preview (1904x1274, ratio 1/1, +0xd0=3).
+             * (4,4)/(6,4) get their own major's minor-0 - they only need to stop being 232 zero
+             * bytes; x10 keeps native geometry (B901: x10 with (6,4) still a hole = Err70).
+             * Buffer: 1904*1274*2 = 0x4A0000 < 0x500000 enlarge. Restored by power-cycle. */
+            if (MEM(0x01E4DBD4 + 0xd0) != 3) {
+                for (int _i = 0; _i < 0xE8; _i += 4) {
+                    uint32_t _v = MEM(0x01E4CD54 + _i);
+                    MEM(0x01E4DBD4 + _i) = _v;                      /* (5,0) x5        */
+                    MEM(0x01E4DF74 + _i) = _v;                      /* (5,4) the hole  */
+                    MEM(0x01E4DAEC + _i) = MEM(0x01E4D74C + _i);    /* (4,4) <- (4,0)  */
+                    MEM(0x01E4E3FC + _i) = MEM(0x01E4E05C + _i);    /* (6,4) <- (6,0)  */
+                }
+            }
+
             /* B883 — DOWNSCALE-TO-FIT (2026-08-18, root cause 5-source confirmed). B879 clone
              * set OUTPUT 1904×1274 = 2.4M px > 1.31M LV YUV buffer (case8 0x280000) → the EEKO
              * YUV job overruns the write buffer → EekoSsrawToYuvLvPath abort-timeout = Err70.
@@ -5073,29 +5183,14 @@ static void b4_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
             b4x5_subs++;
         }
     }
-    /* B893 — PAYLOAD+SIZE coherent approach (replaces dead g7=0 path B889-B891).
-     * B892 dump (pure B887): payload +0x164 = 768 (native) vs develop = 2339 (MMIO).
-     * DISCONNECT = cartoon root cause. EEKO derives SIZE/compositor from payload, not MMIO.
-     * g0=4 (Ta10 drift), g1=0 → SIZE ratio FREELY EDITABLE (no g1 assert).
-     * QUAD idx4 V ratio = 637/540 = 1.18 MAGNIFY. With payload 2339 → SIZE_V = 2759 = freeze.
-     * FIX: (1) raise payload +0x164 to 2339 (match develop, coherent)
-     *      (2) set QUAD V ratio to SHRINK 1/2 → SIZE_V = 2339/2 = 1170 (fits ≤1280)
-     *      (3) NO g7=0 (fn149ce stays skipped = B892-proven stable)
-     * Dynamic g0 indexing (B890 lesson: g0 drifts 1→4). */
+    /* B898 — X1 afull block: RECON ONLY (g7/QUAD/payload approaches ALL DEAD in X1).
+     * g7=0 = 7× crash (B889-B891,B897); QUAD SIZE = 4× Err70 (B893-B896);
+     * payload raise = Err70; EDMAC skip = dead (B84); HDMI/photo = dead (N9/N10).
+     * Buffer enlarge (afull_arm in crop_rec) still active for x5 path. */
     if (ds == 1 && WEAK_READ(afull_arm) == 1
-        && WEAK_READ(anamorf_active) != 3) {   /* X1, not the x5 anamorf machine */
+        && WEAK_READ(anamorf_active) != 3) {
         afull_x1_fires++;
-        uint32_t g0 = p[0];
-        afull_g0 = g0;
-        /* (1) raise payload V dim to match develop MMIO (2339) → coherent */
-        p[0x164/4] = 2339;
-        /* (2) QUAD SIZE V ratio → 1/2 shrink (SIZE_V = 2339/2 = 1170, fits) */
-        if (g0 < 7) {
-            uint32_t qe = 0x01E4C284 + g0 * 0x38;
-            MEM(qe + 0x08) = 1;                 /* V num (shrink: num < den) */
-            MEM(qe + 0x0c) = 2;                 /* V den → SIZE_V = payload_V / 2 */
-        }
-        /* g7 left NATIVE (≠0) → fn149ce skipped → no 11ACC HW crash (B892-proven) */
+        afull_g0 = p[0];
         afull_x1_subs++;
     }
     /* BUILD 24 — scan source for ALL ~1274 V-fields (X1 only). Finds the INPUT
