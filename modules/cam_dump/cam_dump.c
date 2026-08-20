@@ -590,6 +590,47 @@ static volatile uint32_t b4x5_n40    = 0;   /* native x5 payload +0x40 */
 static volatile uint32_t b4x5_n144   = 0;   /* native x5 payload +0x144 */
 static volatile uint32_t b4x5_subs   = 0;   /* inH substitutions applied */
 static volatile uint32_t b4x5_latch  = 0;   /* B902 armed-latch (see b4_hook x5 block) */
+static volatile uint32_t b4x5_n10   = 0;   /* B908: native payload +0x10 = g_config+0x1c source */
+/* B932 — liveness LV bufferu (viz watchdog blok) */
+static volatile uint32_t lvchk_prev = 0, lvchk_changes = 0, lvchk_last_ms = 0;
+/* B907 — per-fire forensics for the x5 b4 passes. B906 had fires=2 subs=1 with the LAST
+ * fire's payload native (n15c=480 n164=300) while g_config ended H=1904 / V=768 = the one
+ * incoherence the YUV stage dies on. Counters alone cannot say WHICH fire skipped or WHY,
+ * so record every pass: incoming dims + each gate member + whether it substituted. */
+static volatile uint32_t b4r_15c[4] = {0}, b4r_164[4] = {0}, b4r_g[4] = {0}, b4r_p0[4] = {0};
+static volatile uint32_t b4r_n = 0;
+extern volatile int __attribute__((weak)) b907_pw;      /* te2 pre-write passes (X1) */
+extern volatile int __attribute__((weak)) b907_pw_ok;   /* (5,0) tail marker in place */
+extern volatile int __attribute__((weak)) b907_pw_rest; /* restores on disarm */
+extern volatile int __attribute__((weak)) b910_cap_ok;   /* X1-1x3 g_config capture taken */
+extern volatile int __attribute__((weak)) b910_cap_15c;  /* captured inH  (expect 0x770) */
+extern volatile int __attribute__((weak)) b910_cap_164;  /* captured inV  (expect 0x4fa) */
+extern volatile int __attribute__((weak)) b924_level;   /* B924 bisect level (0..7) */
+extern volatile int __attribute__((weak)) b925_level;   /* B925 výběr (bez efektu) */
+extern volatile int __attribute__((weak)) b925_apply;   /* B925 commit */
+extern volatile int __attribute__((weak)) b928_f_te2;      /* B928 flag: te2 klon */
+extern volatile int __attribute__((weak)) b928_f_payload;  /* B928 flag: payload+g_config */
+extern volatile int __attribute__((weak)) b928_f_ratio;    /* B928 flag: jen V poměr */
+extern volatile int __attribute__((weak)) b928_f_pay_h;    /* B930 flag: payload jen H */
+extern volatile int __attribute__((weak)) b947_mode;       /* B947: 0=off,1..4 varianty poměru */
+/* B947 — poměr ve scaleru na ŽIVÉM X1 entry (1,4) = 0x01E4CD54 (memory: PROVEN X1 1x3,
+ * 1904×1274, ratio 1/1 = bypass → proto je náhled horní výřez, ne decimace).
+ * Zápis MUSÍ být synchronní (B903: te2 z tiku = hard hang) → sedí tady v b4_hooku,
+ * který v X1 prokazatelně běží (V_OV_B4_0: ds=1 H15c=0x770 164=0x4fa, hits=8/běh). */
+#define B947_TE2_X1   0x01E4CD54u
+#define B947_IN_V     0x962u        /* 2402 = RAW_V (6804 hi16, změřeno)                */
+static volatile uint32_t b947_fires = 0;   /* X1 preview zprávy viděné (klíč 15c=0x770) */
+static volatile uint32_t b947_subs  = 0;   /* zápisů poměru                              */
+static volatile uint32_t b947_pay   = 0;   /* zápisů payload inV                         */
+static volatile uint32_t b947_rest  = 0;   /* obnovení nativních hodnot                  */
+static volatile uint32_t b947_n50   = 0xEE, b947_n54 = 0xEE;  /* nativní poměr entry     */
+static volatile int      b947_saved = 0;
+extern volatile int __attribute__((weak)) b928_f_pay_v768; /* B931 flag: srovnat SIZE V na 768 */
+/* B914 — x5-entry trace ring (crop_rec sampler; change-driven). */
+extern volatile uint32_t __attribute__((weak)) b914_w0[24];
+extern volatile uint32_t __attribute__((weak)) b914_w1[24];
+extern volatile uint32_t __attribute__((weak)) b914_w2[24];
+extern volatile int      __attribute__((weak)) b914_n;
 extern volatile int      __attribute__((weak)) anamorf_phmax;       /* B866 max phase since boot */
 extern volatile uint32_t __attribute__((weak)) anamorf_hist;        /* B866 phase history nibbles */
 extern volatile int      __attribute__((weak)) x5dbg_adtg_cnt;
@@ -1337,6 +1378,78 @@ static void v251_idle_task(void *unused)
          * "starts stuttering" slowdown), and reports WHICH feature is armed (the culprit)
          * via NotifyBox popup + ML/LOGS/HANG.LOG. Rate-limited to 1 report / 5s. */
         {
+            /* B932 — REFERENČNÍ SNÍMEK V ZÁKLADNÍM 3x3 (user 2026-08-20: „ideálně kdyby šlo
+             * předtím, než se nastaví anamorphic, tak jede LV/senzor v základním 3x3 módu — tím
+             * by sis udělal obrázek, jak to vypadá bez rozházení a bez armu").
+             * Okno existuje: po startu LV běží pár sekund nativní 1080p readout (`6804=0528011B`),
+             * teprve pak preset přepne na `0962011B`. Jeden dump 'B' za LV session. */
+            {
+                /* B933 — ⚠️ oprava B932: dump 'B' se pouštěl HNED, jak LV nahodilo nativní
+                 * readout, tedy uprostřed inicializace LV — a zápis několika MB v tu chvíli
+                 * zmrazil LiveView ještě před armem (user 2026-08-20). Teď se čeká, až LV
+                 * chvíli poběží A buffer prokáže živost; nativní okno trvá ~4 s
+                 * (trace: `528011b@0` … `962011b@4104`), takže ~2,5 s se do něj vejde. */
+                static int base_done = 0;
+                static uint32_t lv_since = 0;
+                if (!lv) { base_done = 0; lv_since = 0; }
+                else if (!lv_since) lv_since = (uint32_t)get_ms_clock();
+                /* B935 — podmínka na `6804 == 0x0528011B` byla moc úzká: v běhu s položkou 12
+                 * se dump 'B' vůbec neudělal (v logu jen ruční `_R`). Nativní okno je krátké a
+                 * navíc se preset může přepnout dřív. Stačí: LV chvíli běží, buffer se hýbe,
+                 * nic není armované. Který readout to byl, je stejně v hlavičce dumpu (`06804=`). */
+                /* B936 — dvoustupňová spoušť. B935 sice dump 'B' konečně udělal, ale až po
+                 * přepnutí na 1x3 (`06804=0962011b` v hlavičce), takže to NENÍ ten základní 3x3
+                 * snímek, o který user žádal. Dump je teď lehký (~0,7 MB, jen preview buffer),
+                 * takže se do krátkého nativního okna vejde:
+                 *   1) přednostně hned, jak LV chvíli běží a readout je JEŠTĚ nativní 0x0528011B,
+                 *   2) když se to nestihne, po 1,5 s vezmi cokoli (mód je stejně v hlavičce).
+                 * (User: „když ho udělám ručně, tak se z probliknutí před rekonfigurací na 1x3
+                 *  stane delší zobrazení" — tzn. dump ten stav sám podrží, takže stačí trefit se
+                 *  do něj dřív.) */
+                /* B937 — DVĚ reference v X1, ať je co s čím srovnávat (user 2026-08-20:
+                 * „tenhle obrázek je 1x3 a chybí spodek, takže nefunguje — pojďme tohle vyřešit,
+                 * ať máš s čím zrovnávat"). Skutečný defekt je tedy v X1: 1x3 náhled **ořezává
+                 * spodek** (RAW_V 2402 vs ~1274 řádků, které preview unese ≈ horních 53 %).
+                 *   'B' = nativní 3x3 1080p (`6804 = 0x0528011B`) — jak to má vypadat
+                 *   'N' = 1x3 v X1 (`6804 = 0x0962011B`), ale až ~1 s PO přepnutí, aby v bufferu
+                 *         opravdu ležel snímek z 1x3, ne poslední 3x3 (to byla moje chyba dnes)
+                 * Oba jsou lehké (jen preview buffer) a jen jednou za LV session. */
+                static int base1x3_done = 0;
+                static uint32_t sw1x3_since = 0;
+                uint32_t _lvms  = lv_since ? ((uint32_t)get_ms_clock() - lv_since) : 0;
+                uint32_t _r6804 = shamem_read(0xC0F06804);
+                if (!lv) { base1x3_done = 0; sw1x3_since = 0; }
+                if (lv && _r6804 == 0x0962011Bu && !sw1x3_since)
+                    sw1x3_since = (uint32_t)get_ms_clock();
+                if (!base_done && lv && lv_since && lv_dispsize == 1
+                    && lvchk_changes > 3 && WEAK_READ(anamorf_active) <= 0
+                    && _lvms > 600 && _r6804 == 0x0528011Bu) {
+                    base_done = 1;
+                    pt_tq_push('B', 0);          /* B = nativní 3x3 1080p */
+                }
+                if (!base1x3_done && lv && lv_dispsize == 1 && sw1x3_since
+                    && ((uint32_t)get_ms_clock() - sw1x3_since) > 1000
+                    && lvchk_changes > 3 && WEAK_READ(anamorf_active) <= 0
+                    && _r6804 == 0x0962011Bu) {
+                    base1x3_done = 1;
+                    pt_tq_push('N', 0);          /* N = 1x3 v X1, s odstupem od přepnutí */
+                }
+            }
+            /* B932 — LIVENESS LV BUFFERU. Dnes jsem vyložil ZMRZLÝ X1 snímek jako průlom; buffer
+             * sám o sobě nic neříká, dokud se nemění. Levný kontrolní součet (256 vzorků po 1 kB)
+             * každý průchod; do BBOX jde počet změn + stáří poslední změny. */
+            {
+                uint32_t a = (uint32_t)vram_lv.vram;
+                if (a) {
+                    uint32_t sum = 0;
+                    for (int i = 0; i < 256; i++) sum = (sum << 1) ^ MEM(a + (uint32_t)i * 1024u);
+                    if (sum != lvchk_prev) {
+                        lvchk_prev = sum;
+                        lvchk_changes++;
+                        lvchk_last_ms = (uint32_t)get_ms_clock();
+                    }
+                }
+            }
             static uint32_t wd_last_fp = 0, wd_last_fp_ms = 0, wd_last_iter_ms = 0, wd_last_rep_ms = 0;
             static int wd_frz_rep = 0;
             uint32_t wnow = (uint32_t)get_ms_clock();
@@ -1355,7 +1468,13 @@ static void v251_idle_task(void *unused)
                      * every failed x5 build (849/870/874/877/880/898/900) and in no operable
                      * one - so the hang line must say which entry was live when it died. */
                     "%s ds=%d mi=%d/%d selOutV=%d | armed x5=%d d2f=%d hiv=%d bin=%d e24=%d sel=%d rw=%d c13=%d fov=%d fs=%d gap=%dms"
-                    " | b4x5=%d/%d aa=%d afp=%d 11acc=%x comp=%x 11394=%x g15c=%x g164=%x",
+                    " | b4x5=%d/%d aa=%d afp=%d 11acc=%x comp=%x 11394=%x g15c=%x g164=%x"
+                    /* B912 — the in-flight discriminators. The B911 ds5 BBOX is a POST-MORTEM
+                     * (lv=0): its X5R/X5FW show the 1080p state Canon fell back to, not what ran.
+                     * HANG.LOG is the only live record, so it must carry what decides the run:
+                     * 6804 (is the verbatim readout actually live?), the machine phase, the
+                     * transition semaphore, and whether te2 is ours. */
+                    " | 6804=%x ph=%d req=%02x/%02x te2=%s pw=%d",
                     frozen ? "HANG(fp-stall)" : "SLOW(task-starve)",
                     (int)lv_dispsize, (int)MEM(0x01E8053C + 0x10),
                     (int)MEM(0x01E8053C + 0x14), (int)MEM(v777_te2_entry() + 0x08),
@@ -1369,7 +1488,12 @@ static void v251_idle_task(void *unused)
                     (unsigned)(shamem_read(0xC0F3B054) >> 16),
                     (unsigned)shamem_read(0xC0F11394),
                     (unsigned)MEM(0x01E81A80 + 0x15c),
-                    (unsigned)MEM(0x01E81A80 + 0x164));
+                    (unsigned)MEM(0x01E81A80 + 0x164),
+                    (unsigned)shamem_read(0xC0F06804),
+                    (int)WEAK_READ(anamorf_phase), (unsigned)MEM(0x01E8053C + 0x28),
+                    (unsigned)MEM(0x01E8053C + 0x2c),
+                    (MEM(0x01E4DBD4 + 0xd0) == 3) ? "ours" : "nat",
+                    (int)WEAK_READ(b907_pw));
                 NotifyBox(4000, "%s", wmsg);
                 FILE* hf = FIO_CreateFileOrAppend("ML/LOGS/HANG.LOG");
                 if (hf) { FIO_WriteFile(hf, wmsg, wl); FIO_WriteFile(hf, "\n", 1); FIO_CloseFile(hf); }
@@ -1591,7 +1715,7 @@ static void v251_idle_task(void *unused)
                         int _hole_filled = (MEM(0x01E4DF74 + 0x00) != 0);
                         n += snprintf(bb + n, sizeof(bb) - n,
                             "APPLIED: %s (aa=%d master=%d) | te2clone=%s holefill=%s b4x5=%d/%d"
-                            " | 11ac8=%x (tgt 80000000 bypass) bnc=%d\n"
+                            " | 11ac8=%x bnc=%d pw=%d/%d/%d lvl=%d(sel%d/ap%d)%s\n"
                             "GATE: %02x = aa3:%d lv:%d movie:%d !rec:%d ds5:%d 1x3:%d !trans:%d mi5:%d (all 8 needed = ff)\n",
                             (_aa < 0) ? "NO - menu item never switched ON (sentinel -1)"
                                       : (_aa == 0) ? "NO - menu item is OFF"
@@ -1600,14 +1724,31 @@ static void v251_idle_task(void *unused)
                             _te2_cloned ? "yes" : "no", _hole_filled ? "yes" : "no",
                             (int)b4x5_fires, (int)b4x5_subs,
                             (unsigned)shamem_read(0xC0F11AC8), (int)WEAK_READ(b904_bounce_req),
+                            (int)WEAK_READ(b907_pw), (int)WEAK_READ(b907_pw_ok),
+                            (int)WEAK_READ(b907_pw_rest), (int)WEAK_READ(b924_level),
+                            (int)WEAK_READ(b925_level), (int)WEAK_READ(b925_apply),
+                            /* B912 — te2 is plain RAM: a clone from an EARLIER run survives an
+                             * LV cycle and a module reload, and then the next test starts with
+                             * 1904 descriptors already in place = a different experiment than
+                             * the one being run. Only a power-cycle (or our OFF restore) clears
+                             * it. Say so on the first line instead of letting a dump be misread. */
+                            (_te2_cloned && WEAK_READ(b907_pw) == 0)
+                                ? " !! LEFTOVER te2 from earlier run - POWER CYCLE before testing" : "",
                             (unsigned)WEAK_READ(b906_gate),
                             !!(WEAK_READ(b906_gate) & 0x01), !!(WEAK_READ(b906_gate) & 0x02),
                             !!(WEAK_READ(b906_gate) & 0x04), !!(WEAK_READ(b906_gate) & 0x08),
                             !!(WEAK_READ(b906_gate) & 0x10), !!(WEAK_READ(b906_gate) & 0x20),
                             !!(WEAK_READ(b906_gate) & 0x40), !!(WEAK_READ(b906_gate) & 0x80));
                     }
+                    {   /* B932 — živost bufferu: bez ní se nesmí obraz z dumpu vykládat */
+                        uint32_t _age = (uint32_t)get_ms_clock() - lvchk_last_ms;
+                        n += snprintf(bb + n, sizeof(bb) - n,
+                            "LVBUF: %s chg=%d age=%dms\n",
+                            (lvchk_changes && _age < 1000) ? "LIVE" : "FROZEN",
+                            (int)lvchk_changes, (int)_age);
+                    }
                     n += snprintf(bb + n, sizeof(bb) - n,
-                        "id=906 up=%d lv=%d ds=%d | td=%d tdl=%d s68=%d | "
+                        "id=937 up=%d lv=%d ds=%d | td=%d tdl=%d s68=%d | "
                         "fs=%d dda=%d c13a=%d hivw=%d e24=%d/%d/%d/%d sel=%d rw=%d | "
                         "rec=%d g44=%08x g164=%08x rwd=%d/%d of=%d | "
                         "ed18=%d/%d 184=%d/%d re=%d m578=%d/%d/%d c19=%d c13re=%d c13s=%d/%d "
@@ -1861,10 +2002,48 @@ static void v251_idle_task(void *unused)
                         (unsigned)MEM(0x01E81A80 + 0x170));
                     /* B870 — synchronous EEKO-msg (FUN_00510fb8) x5 payload recon + inH subst */
                     n += snprintf(bb + n, sizeof(bb) - n,
-                        "B4X5: fires=%d subs=%d | n15c=%x n164=%x n40=%x n144=%x\n",
+                        "B4X5: fires=%d subs=%d | n15c=%x n164=%x n40=%x n144=%x n10=%x\n",
                         (int)b4x5_fires, (int)b4x5_subs,
                         (unsigned)b4x5_n15c, (unsigned)b4x5_n164,
-                        (unsigned)b4x5_n40,  (unsigned)b4x5_n144);
+                        (unsigned)b4x5_n40,  (unsigned)b4x5_n144, (unsigned)b4x5_n10);
+                    /* B908 — the FUN_01e153e6 refine header: g_config +0x0c..+0x24, i.e. the
+                     * seven words it takes from payload +0x00..+0x18. +0x1c (=payload +0x10)
+                     * is the LESRSZ stage gate (0 = FUN_01e149ce runs = C0F11ACC programmed),
+                     * +0x0c/+0x18/+0x24 gate the three sibling stages in the same function. */
+                    n += snprintf(bb + n, sizeof(bb) - n,
+                        "GREF: 0c=%x 10=%x 14=%x 18=%x 1c=%x 20=%x 24=%x | 11acc=%x"
+                        " | X1CAP ok=%d 15c=%x 164=%x\n",
+                        (unsigned)MEM(0x01E81A80 + 0x0c), (unsigned)MEM(0x01E81A80 + 0x10),
+                        (unsigned)MEM(0x01E81A80 + 0x14), (unsigned)MEM(0x01E81A80 + 0x18),
+                        (unsigned)MEM(0x01E81A80 + 0x1c), (unsigned)MEM(0x01E81A80 + 0x20),
+                        (unsigned)MEM(0x01E81A80 + 0x24), (unsigned)shamem_read(0xC0F11ACC),
+                        (int)WEAK_READ(b910_cap_ok), (unsigned)WEAK_READ(b910_cap_15c),
+                        (unsigned)WEAK_READ(b910_cap_164));
+                    /* B907 — per-fire ring (last 4 x5 passes, oldest first).
+                     * g bits: 1=aa>=2 2=latch 4=cpi1 8=valguard 10=SUBSTITUTED 20=ph>=3 (B913). */
+                    /* B914 — the x5-entry sequence: ds/mi1/ph/aa REQ/APP 6804 @ms.
+                     * Oldest first, only the last B914_N changes are kept. */
+                    if (&b914_n) {
+                        int _tot = b914_n, _cnt = _tot < 24 ? _tot : 24;
+                        int _st  = _tot < 24 ? 0 : (_tot % 24);
+                        n += snprintf(bb + n, sizeof(bb) - n, "B914TR n=%d |", _tot);
+                        for (int _k = 0; _k < _cnt && n < (int)sizeof(bb) - 96; _k++) {
+                            uint32_t w0 = b914_w0[(_st + _k) % 24];
+                            n += snprintf(bb + n, sizeof(bb) - n, " %d,%d,p%d,a%d,%02x/%02x,%x@%d",
+                                (int)(w0 >> 28), (int)((w0 >> 24) & 0xF), (int)((w0 >> 20) & 0xF),
+                                (int)((w0 >> 16) & 0xF) - 1, (unsigned)((w0 >> 8) & 0xFF),
+                                (unsigned)(w0 & 0xFF), (unsigned)b914_w1[(_st + _k) % 24],
+                                (int)b914_w2[(_st + _k) % 24]);
+                        }
+                        n += snprintf(bb + n, sizeof(bb) - n, "\n");
+                    }
+                    n += snprintf(bb + n, sizeof(bb) - n,
+                        "B4RING: n=%d | %x:%04x/%04x/r%d %x:%04x/%04x/r%d %x:%04x/%04x/r%d %x:%04x/%04x/r%d\n",
+                        (int)b4r_n,
+                        (unsigned)b4r_g[0], (unsigned)b4r_15c[0], (unsigned)b4r_164[0], (int)b4r_p0[0],
+                        (unsigned)b4r_g[1], (unsigned)b4r_15c[1], (unsigned)b4r_164[1], (int)b4r_p0[1],
+                        (unsigned)b4r_g[2], (unsigned)b4r_15c[2], (unsigned)b4r_164[2], (int)b4r_p0[2],
+                        (unsigned)b4r_g[3], (unsigned)b4r_15c[3], (unsigned)b4r_164[3], (int)b4r_p0[3]);
                     /* B872 — EEKO geometry closure recon (2026-08-18, decompile-derived).
                      * fn15178: out_H=PreviewCtrl[0xc], out_V=PreviewCtrl[0xe] (PreviewCtrl@
                      * 0x01E81C70), ratio from te2 quad table 0x01E4C284 + g_config[0]*0x38.
@@ -1902,6 +2081,17 @@ static void v251_idle_task(void *unused)
                             (int)WEAK_READ(ved9_nat), (int)WEAK_READ(ved9_seen), (int)WEAK_READ(ved9_subs),
                             (int)WEAK_READ(ved9_arm), (int)WEAK_READ(ved9_ya));
                     }
+                    /* B947 — druhá polovina páru: poměr ve scaleru na X1 entry (1,4). */
+                    n += snprintf(bb + n, sizeof(bb) - n,
+                        "B947: m=%d fires=%d subs=%d pay=%d rest=%d | nat=%d/%d cur=%d/%d "
+                        "| 11acc=%x 11ac8=%x sel=%04x selOut=%d/%d\n",
+                        (int)WEAK_READ(b947_mode), (int)b947_fires, (int)b947_subs,
+                        (int)b947_pay, (int)b947_rest,
+                        (int)b947_n50, (int)b947_n54,
+                        (int)MEM(B947_TE2_X1 + 0x50), (int)MEM(B947_TE2_X1 + 0x54),
+                        (unsigned)shamem_read(0xC0F11ACC), (unsigned)shamem_read(0xC0F11AC8),
+                        (unsigned)(v777_te2_entry() & 0xFFFF),
+                        (int)MEM(v777_te2_entry() + 0x00), (int)MEM(v777_te2_entry() + 0x08));
                     /* B850 — SCALER RECON (EOSM mechanism port): the YUV stretch registers Bilal
                      * forces per-frame to hold desqueeze (CheckPreviewRegsValuesAndForce). Dump
                      * the 5D3 NATIVE values in clean x5 = base for the desqueeze ratio + to know
@@ -5041,13 +5231,61 @@ static void b4_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
     b4_w[slot][4] = p[0x188/4];
     b4_w[slot][5] = p[0x40/4];
     b4_w[slot][6] = p[0x15c/4];
+    /* ===== B947 — X1 poměr (viz block comment u b947_mode) ============================
+     * Klíčováno HODNOTOU zprávy (0x770 = 1904 = X1 1x3 inH), ne lv_dispsize: B914/B915/B921
+     * třikrát ukázaly, že batch odchází, když ds ještě hlásí starou hodnotu. 3x3 1080p nese
+     * jiné inH, takže tenhle klíč je 1x3-specifický.
+     *   mode 1/2/4 : poměr 1274/2402 → out zůstává 1274, ale ze VŠECH 2402 řádků
+     *   mode 3     : poměr  800/2402 → out 800 = pravý desqueeze (5712:2402 = 2,378)
+     *   mode 2/3   : + payload inV = 2402, aby EEKO vědělo, že vstup je celý snímek
+     * Nativní poměr se schová při prvním zápisu a při OFF se vrátí (taky synchronně). */
+    if ((p[0x15c/4] & 0xFFFF) == 0x770u) {
+        b947_fires++;
+        int _m = WEAK_READ(b947_mode);
+        if (_m > 0) {
+            if (!b947_saved) {
+                b947_n50 = MEM(B947_TE2_X1 + 0x50);
+                b947_n54 = MEM(B947_TE2_X1 + 0x54);
+                b947_saved = 1;
+            }
+            MEM(B947_TE2_X1 + 0x50) = (_m == 3) ? 800u : 0x4FAu;   /* num = cílové out V */
+            MEM(B947_TE2_X1 + 0x54) = B947_IN_V;                   /* den = plná výška   */
+            b947_subs++;
+            if (_m == 2 || _m == 3) {
+                p[0x164/4] = (p[0x164/4] & 0xFFFF0000u) | B947_IN_V;   /* inV = 2402 */
+                b947_pay++;
+            }
+        } else if (b947_saved) {
+            MEM(B947_TE2_X1 + 0x50) = b947_n50;
+            MEM(B947_TE2_X1 + 0x54) = b947_n54;
+            b947_saved = 0;
+            b947_rest++;
+        }
+    }
+    /* ===== /B947 ==================================================================== */
     /* B870 — x5 readout inH synchronous substitution (see block comment at globals).
      * Recon is always-on (records the native x5 payload = proves the path fires + gives
      * the base values, recon-first). The patch only fires when the anamorf machine is at
      * FULL (level 3, x5 verbatim readout live) so real 1904-wide data exists — inH=1904
      * over 1152 data would underrun (B856). Content-gated on the x5 native inH (0x480)
      * so a transition-race payload (x1 1904 or already-patched) is never double-touched. */
-    if (ds == 5) {
+    /* B907 — latch the armed state on ANY pass, not only ds==5. B902's latch could only be
+     * set from inside the x5 branch, so the FIRST x5 reconfigure (the zoom-in itself) had to
+     * catch anamorf_active>=2 live; if it did not, that pass memcpy'd native dims. The proven
+     * flow arms in X1 first (pending_base engages on lv+movie+1x3, no ds gate), so latch here. */
+    if (WEAK_READ(anamorf_active) >= 2 && WEAK_READ(crop_preset_index) == 1) b4x5_latch = 1;
+    if (WEAK_READ(crop_preset_index) != 1 || WEAK_READ(anamorf_active) == 0) b4x5_latch = 0;
+    /* B916 — VALUE-KEY the payload hook, exactly like the engio readout override in B915.
+     * The B914 trace proved the x5 sensor batch is written while lv_dispsize STILL READS 1, and
+     * the B915 dump shows the consequence for this hook: `b4x5=1/1` = only ONE ds==5 pass was
+     * ever seen (a late one), so the reconfigure that actually BUILDS the x5 pipeline went
+     * through here classified as ds=1 and left native. Result: readout 1904 + te2 ours + our
+     * g_config words, but EEKO's own SIZE stayed 1152x768 (`11394=2ff047f`, `EQUAD outH=1152`,
+     * `cH=480 cV=300`) -> YUV stage cannot complete -> `req=17/07`.
+     * The payload itself says which pipeline it is building: inH lo16 = 0x480 is the x5
+     * geometry (X1 carries 0x770), so key on that instead of on the stale dispsize. */
+    int b916_x5msg = ((p[0x15c/4] & 0xFFFF) == 0x480);
+    if (ds == 5 || b916_x5msg) {
         b4x5_fires++;
         b4x5_n15c = p[0x15c/4];
         b4x5_n164 = p[0x164/4];
@@ -5062,9 +5300,42 @@ static void b4_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
          * substitution is idempotent (force to target), so re-firing costs nothing. The value
          * guard now accepts our own 0x770 as well, so a re-fire on an already-patched payload
          * is a no-op instead of a gate miss. */
-        if (WEAK_READ(anamorf_active) >= 2 && WEAK_READ(crop_preset_index) == 1) b4x5_latch = 1;
-        if (WEAK_READ(crop_preset_index) != 1 || WEAK_READ(anamorf_active) == 0) b4x5_latch = 0;
-        if ((WEAK_READ(anamorf_active) >= 2 || b4x5_latch) && WEAK_READ(crop_preset_index) == 1
+        {   /* B907 ring: [0]=aa>=2 [1]=latch [2]=cpi==1 [3]=value guard [4]=substituted */
+            uint32_t _r = b4r_n & 3;
+            b4r_15c[_r] = p[0x15c/4] & 0xFFFF;
+            b4r_164[_r] = p[0x164/4] & 0xFFFF;
+            /* B917 — record index carried by this message. The B916 dump ended with
+             * `EQUAD idx=1 g1=1` = g_config[0] says RECORD 1 (the X1 record) while the camera
+             * is physically in x5 (native x5 has g0=5), and that is the only field left that
+             * still disagrees now that SIZE/PreviewCtrl/te2/compositor all sit at 1904x1274.
+             * ICU ROM carries NO literal reference to g_config 0x01E81A80 (byte scan: the only
+             * hits are inside the EEKO blob at 0xFF8E3xxx), so g_config can only be filled by
+             * EEKO out of these payloads - which makes p[0] of the patched message the thing to
+             * look at: did we patch an x5-record message, or an X1-record one? Pure read. */
+            b4r_p0[_r]  = p[0];
+            b4r_g[_r]   = (WEAK_READ(anamorf_phase) >= 3 ? 0x20 : 0)   /* B913 phase gate */
+                        | (WEAK_READ(anamorf_active) >= 2 ? 1 : 0)
+                        | (b4x5_latch ? 2 : 0)
+                        | (WEAK_READ(crop_preset_index) == 1 ? 4 : 0)
+                        | (((p[0x15c/4] & 0xFFFF) == 0x480 || (p[0x15c/4] & 0xFFFF) == 0x770) ? 8 : 0);
+            b4r_n++;
+        }
+        /* B913 — the payload patch is a "1904 claim" too, and it was still PREMATURE. The B912
+         * run isolated it: te2 stayed native (`te2clone=no pw=0`, the B912 gate worked), and yet
+         * in x5 we got `TE2SEL sel=cd54 mi=1/4`, `11394=4f9076f g15c=770 g164=4fa comp=4ff` = the
+         * X1 1904x1274 geometry, while the sensor ran x5 native (`6804=0x56601EB`, `X5FW arm=0`)
+         * -> stretched cartoon + stall, `req=13/07`, `GSEED ph=1` = the transition never finished
+         * so the readout engage never ran. The only write in play was THIS one (`b4x5=1/1`).
+         * Same shape as the te2 trap, one layer up: whoever claims 1904 before the 1x3 readout is
+         * verified makes the x5 entry incoherent and deadlocks the engage that would fix it.
+         * So: patch only reconfigures from phase 3 on, i.e. the bounce that follows the readout
+         * verify. The x5 ENTRY now runs fully native and can complete. */
+        /* B915 — the phase gate is lifted again: with the value-keyed readout catch the x5
+         * entry batch already carries 1904, so the payload dims must flip in that SAME
+         * reconfigure. (B913 kept them back and the entry still stalled - proof that holding
+         * them back is not what saves the entry; matching the readout is.) */
+        if (WEAK_READ(b928_f_payload)       /* B928: payload + g_config dle flagu */
+            && (WEAK_READ(anamorf_active) >= 2 || b4x5_latch) && WEAK_READ(crop_preset_index) == 1
             && ((p[0x15c/4] & 0xFFFF) == 0x480 || (p[0x15c/4] & 0xFFFF) == 0x770)) {
                                                           /* B899: gate relaxed from ==3 to >=2.
              * B898 Err70: gate ==3 too strict → b4_hook never fired during first x5
@@ -5077,16 +5348,74 @@ static void b4_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
              * to the same 1274 the ICU g_config already holds (cV=0x4fa) = the proven
              * x1-1x3 preview V (FULLCAP 1a00c=0x4f9076f → V=1273=inV-1). Now EEKO derives
              * the whole 1904×1274 geometry coherently from one payload. */
+            /* B918 — DECISIVE LOAD TEST + the desqueeze itself, in one word.
+             * B917 removed the last visible inconsistency: `B4RING 1f:0480/0300/r5` = the patched
+             * message IS the x5 record (r5), `EQUAD idx=5 g1=0`, SIZE/1A00C = 4f9076f, cH/cV =
+             * 770/4fa, te2 = ours in bypass, comp=4ff, readout 962011b at entry. Everything the
+             * pipeline exposes agrees on 1904x1274 - and the YUV stage STILL never completes
+             * (`req=17/07`), so the abort times out (ROM 0xFF511248 = TakeSemaphore(1000ms)).
+             * With no inconsistency left, the remaining candidate is plain LOAD: 1904x1274 =
+             * 2.43 Mpx per frame vs 1152x768 = 0.88 Mpx that the x5 path natively carries -
+             * i.e. Bilal's "width in cost of vertical" wall.
+             * The 1x3 readout is horizontally binned 3:1, so the CORRECT preview aspect is the
+             * same shrink we need for load: V / 3 = 1274 / 3 = 425. Output becomes 1904x425 =
+             * 0.81 Mpx, BELOW the native x5 load, and te2 stays a plain 1/1 bypass (no surgery
+             * on the descriptor, no B885-style internal inconsistency): EEKO derives the whole
+             * geometry from this one payload, exactly the mechanism B916/B917 proved works.
+             * Verdict: image alive -> the wall is load/output size, and this is already the
+             * desqueezed aspect. Still wedged -> the wall is structural, back to ROM. */
             p[0x15c/4] = (p[0x15c/4] & 0xFFFF0000u) | 0x770u;   /* inH → 1904 (readout width) */
-            p[0x164/4] = (p[0x164/4] & 0xFFFF0000u) | 0x4FAu;   /* inV → 1274 (x1-1x3 preview V) */
+            /* B930 — varianta „jen H": V ani g_config se nedotýkáme (položky 10/11). */
+            if (WEAK_READ(b928_f_pay_v768))
+                p[0x164/4] = (p[0x164/4] & 0xFFFF0000u) | 0x300u;   /* B931: inV → 768 = shoda s 1A00C */
+            else if (!WEAK_READ(b928_f_pay_h))
+                p[0x164/4] = (p[0x164/4] & 0xFFFF0000u) | 0x4FAu;   /* inV → 1274 */
+            /* B918b — ⚠️ CORRECTED by the user's geometry check ("1x3 records ~1920x2340, why are
+             * we working with 1904x1274?"). Both numbers are right, they are different stages:
+             *   RECORDING : 1904 px wide (each = 3 binned sensor columns -> 5712 = the "5.7K")
+             *               x RAW_V = 2402 lines (6804 hi16, measured), read line by line.
+             *   PREVIEW   : the LV path carries 1904 x 1274 - V already decimated 2402/1274 =
+             *               1.885x, and 1274 sits right under the ~1280 YUV wall.
+             * So the preview buffer is NOT at sensor scale, and dividing its V by 3 was wrong:
+             *   true content aspect = 5712 : 2402 = 2.378
+             *   buffer 1904x1274 shows 1.495  -> stretched 1.59x  (the squeezed preview we see)
+             *   buffer 1904x425  shows 4.480  -> OVER-squeezed 1.9x the other way (my error)
+             *   buffer 1904x800  shows 2.380  -> 0.999 of the truth = square pixels
+             * 800 it is (1904/2.378 = 800.7; the user's 1920x2340 numbers give 780 - same ballpark,
+             * ours come from the measured 6804). Load: 1904x800 = 1.52 Mpx, vs 2.43 Mpx at 1274
+             * and 0.88 Mpx native x5 - so this is still a real reduction, just not below native.
+             * If it stalls, 425 stays available as the pure load probe (0.81 Mpx, wrong aspect
+             * on purpose) to separate "too much work" from "structural". */
             p[0x40/4]  = (p[0x40/4]  & 0x0000FFFFu) | (0x770u << 16); /* +0x40 hi16 mirror */
-            /* B874 — enable the EEKO LV display scaler stage. fn15178 calls fn_149ce
-             * (programs C0F11ACC) ONLY when piVar1[7]==0 (g_config+0x1c). B873 diff PROVED:
-             * native x5 (idx=5) has g7=0 (scaler ON, image OK); readout state has g7=1 →
-             * stage skipped → 11ACC stays native → geometry mismatch = freeze + normal image.
-             * Payload +0x1c is memcpy'd to g_config[0x1c]; force it 0 = restore native x5's
-             * scaler-stage behavior. Purely a gate (0 vs nonzero), no data carried. */
-            p[0x1c/4] = 0;
+            /* B908 — ⚠️ CORRECTION of B874. The premise "payload +0x1c is memcpy'd to
+             * g_config[0x1c]" is FALSE. EEKO FUN_01e153e6 (IPC case 3, "g_config refine",
+             * decompiled 2026-08-20; its literal _DAT_01e15584 = 0x01E81A80 = g_config,
+             * memory-read confirmed) fills g_config from the payload SPARSELY and SHIFTED:
+             *     g_config[+0x0c +4k] = payload[+0x00 +4k]   for k = 0..6
+             *   → g_config[+0x1c]     = payload[+0x10]       <- the real source of "g7"
+             *   → channels: g_config[+0x38 + i*0x34] = payload[+0x1c + 8i]  (8 B expanded
+             *     into a 0x34 stride, i.e. NOT a 1:1 image of the payload at all)
+             * So B874 never touched the gate: payload +0x1c is the FIRST CHANNEL's group-A
+             * word, which fn_12d2c pushes into the C0F3A pipeline registers — we were zeroing
+             * a YUV coefficient, not enabling a stage.
+             * The gate matters: in FUN_01e153e6, `if (g_config[+0x1c] == 0)` is exactly what
+             * calls FUN_01e149ce (+ FUN_01e1496c) = the LESRSZ / C0F11ACC programming. The
+             * B907 run had g1c=1 and 11acc=0 = the scaler stage was never programmed at all,
+             * while our te2 descriptor already promised 1904x1274 -> the YUV job could not
+             * complete -> the re-bounce's abort timed out = Err70 (EekoSsrawToYuvLvPath.c:617).
+             * B873's "native x5 has g7=0, readout state has g7=1" was read off g_config+0x1c,
+             * so it names payload +0x10. Force THAT to 0 = same stage behaviour as native x5. */
+            b4x5_n10 = p[0x10/4];
+            /* B909 — the p[0x10]=0 write from B908 is REMOVED: the B908 dump showed the native
+             * payload already carries 0 there (n10=0), so it was a no-op, and the GREF recon
+             * killed the premise anyway — g_config+0x1c reads 1 in a perfectly HEALTHY X1 too
+             * (GREF ds1: 0c=0 10=0 14=1 18=0 1c=1, 11acc=0), so "1c=1" is not the anomaly.
+             * What the same dump did show: 11acc went 0x20002d (x5 native) -> 0 with 11ac8 =
+             * 0x80000000, i.e. the LESRSZ stage DID run and DID consume our 1/1 descriptor and
+             * programmed BYPASS. Bypass is only correct when the input really is 1904x1274;
+             * with the readout left native (6804=0x56601EB) it is a 1152-wide input under a
+             * 1904 declaration = underrun = the Err70. The fix is the readout order (B909
+             * engage-in-x5), not a stage gate. Keep reading n10 as recon only. */
             /* B877 — te2 dbd4 (x5 LESRSZ mi1=5 @0x01E4DBD4) DIMS 1152→1904. BBOX_ds
              * dump 2026-08-18 PROVED: x5 scaler is ACTIVE (11acc=45/32, g1=0) but its
              * dims are pinned 1152 while SIZE is 1904 → dims mismatch = Err70 (B874).
@@ -5131,13 +5460,91 @@ static void b4_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
              * (4,4)/(6,4) get their own major's minor-0 - they only need to stop being 232 zero
              * bytes; x10 keeps native geometry (B901: x10 with (6,4) still a hole = Err70).
              * Buffer: 1904*1274*2 = 0x4A0000 < 0x500000 enlarge. Restored by power-cycle. */
-            if (MEM(0x01E4DBD4 + 0xd0) != 3) {
+            /* B907 — the (5,*) / (6,4) clone normally already happened in X1 (crop_rec
+             * pre-write); this stays as the fallback for the case the item was armed only
+             * once x5 was already live. (4,4) gets its OWN guard: mi1=4 (develop) is live in
+             * X1, so that entry may only be written here, inside the reconfigure. */
+            /* B912 — ⚠️ this fallback clone DEFEATED B911. The B911 run shows it plainly:
+             * `pw=0/1/0` (our own clone counter never moved) yet `te2clone=yes` and
+             * `b4x5=1/1` = the descriptors were written HERE, at the x5-ENTRY reconfigure,
+             * which is exactly the moment B911 was designed to keep them native (a 1904
+             * descriptor over a still-native readout is what stalls the entry transition).
+             * So the fallback may only run once the machine has passed its bounce, i.e. from
+             * phase 3 on. Before that the table stays native and the entry can complete. */
+            if (WEAK_READ(b928_f_te2) && WEAK_READ(anamorf_phase) >= 3
+                && MEM(0x01E4DBD4 + 0xd0) != 3) {
                 for (int _i = 0; _i < 0xE8; _i += 4) {
                     uint32_t _v = MEM(0x01E4CD54 + _i);
                     MEM(0x01E4DBD4 + _i) = _v;                      /* (5,0) x5        */
                     MEM(0x01E4DF74 + _i) = _v;                      /* (5,4) the hole  */
-                    MEM(0x01E4DAEC + _i) = MEM(0x01E4D74C + _i);    /* (4,4) <- (4,0)  */
                     MEM(0x01E4E3FC + _i) = MEM(0x01E4E05C + _i);    /* (6,4) <- (6,0)  */
+                }
+            }
+            /* B919 — DESQUEEZE PATŘÍ SCALERU, ne payloadu (ROM-derived).
+             * B918 rozdělil dva konzumenty: payload inV=800 se propsalo do PreviewCtrl
+             * (`EQUAD outV=800`), ale SIZE zůstal 1274 (`11394=4f9076f`, `cV=4fa`) → nová
+             * nekoherence → `req=13/07`. Tedy SIZE nečte payload, ale g_config +0x214 (které si
+             * v x5 drží hodnoty z X1). Zvedat V přes payload je slepá větev.
+             * ROM `FUN_0068b1f8` (Ghidra 0x0248b1f8) dává přesný vzorec resize bloku:
+             *   out_dim   = param_6 * in_dim / param_5           (param_2[3], param_2[4])
+             *   C0F11AC8  = 0 shrink / 1 enlarge / 0x80000000 když num==den
+             *   C0F11ACC  = (menší<<16) | větší
+             * Ověřeno proti nativnímu x5: te2 +0x50=0x2d(45) +0x54=0x20(32) → 45/32 enlarge →
+             * `11ac8=1`, `11acc=0x0020002d` = přesně to, co dumpy ukazují. Takže
+             * **param_6 = te2+0x50 (num), param_5 = te2+0x54 (den)** a výstupní rozměry si
+             * builder DOPOČÍTÁ (nečte je z entry) — proto stačí změnit poměr.
+             * Cíl 1904×1274 → 1904×799: V poměr 800/1274 = 0.6279 ≈ 32/51.
+             * → +0x50 = 32 (0x20), +0x54 = 51 (0x33) → out_V = 32*1274/51 = 799, AC8 = 0 (shrink),
+             * ACC = 0x00200033. H zůstává 1/1 (šířku držíme). Zátěž YUV zápisu klesne
+             * z 2.43 Mpx na 1.52 Mpx jako vedlejší efekt. */
+            /* B922 — TEĎ TEPRVE JAKO BILAL: zvednout i samotnou VÝŠKU NÁHLEDU.
+             * B921 poprvé skutečně aplikoval jeho pár (`DVLP 08184=961` = 2401, `ed9s` subs=4,
+             * `ya=2401`, po `e24=2` redirectu) — a YUV stage se pořád nehla (`req=17/07`).
+             * To dává smysl: enablery výšku jen POVOLUJÍ, samy o sobě ji nevyžádají. U Bilala jde
+             * ruku v ruce `Preview_V = 2538` (plná výška pruhu) s recoverem; my jsme pořád žádali
+             * jen 1274, takže se nemělo co „recoverovat".
+             * SIZE čte `g_config +0x214` (B918), a ten si v x5 drží X1 hodnoty, takže ho musíme
+             * přepsat sami — synchronně, tady v reconfigure. Rodina V slov jde s ním.
+             * A KONEČNĚ SEDÍ I DESQUEEZE /3: se VSTUPEM 2402 (plná výška) je 1x3 poměr
+             * 3:1 přesně `out_V = 2402/3 = 800` = čtvercové pixely
+             * ([[project_1x3_preview_geometry_math_2026_08_20]]). Dřív bylo /3 špatně jen proto,
+             * že vstup už byl decimovaný na 1274. */
+            if (!WEAK_READ(b928_f_pay_h))
+            {
+                uint32_t g = 0x01E81A80;
+                MEM(g + 0x214) = (MEM(g + 0x214) & 0xFFFF0000u) | 0x962u;  /* cV = 2402 (SIZE src) */
+                MEM(g + 0x144) = (MEM(g + 0x144) & 0xFFFF0000u) | 0x962u;
+                MEM(g + 0x164) = (MEM(g + 0x164) & 0xFFFF0000u) | 0x962u;
+                MEM(g + 0x188) = (MEM(g + 0x188) & 0xFFFF0000u) | 0x962u;
+            }
+            /* B929 — ⚠️ TYHLE ZÁPISY SEM NEPATŘILY. Byly uvnitř payload větve, takže položka
+             * „B928-8 readout+payload (BEZ te2)" te2 stejně přepisovala (poměr 1/3 a V dim 2402)
+             * — přesně to, co měla vynechat. V dumpu je to vidět: `te2clone=no pw=0/0/0`, a přitom
+             * `te2dbd4 50=1 54=3` a `df74 out=0/2402`. Přesunuto pod vlastní gate. */
+            if ((WEAK_READ(b928_f_te2) || WEAK_READ(b928_f_ratio))
+                && (MEM(0x01E4DBD4 + 0x50) != 1u || MEM(0x01E4DBD4 + 0x54) != 3u)) {
+                MEM(0x01E4DBD4 + 0x50) = 1u;  MEM(0x01E4DBD4 + 0x54) = 3u;   /* out_V = in/3 */
+                if (WEAK_READ(b928_f_te2)) { MEM(0x01E4DF74 + 0x50) = 1u;  MEM(0x01E4DF74 + 0x54) = 3u; }
+            }
+            /* B923 — TEĎ TEPRVE VÍME, ODKUD SIZE JE. B922 zapsal `g_config +0x214 = 2402`
+             * (`cV=962`, drží) i `+0x164` — a `11394` se ani nehnul (`4f9076f`), stejně jako
+             * `EQUAD outV`. Takže ani g_config není zdroj SIZE (B918 to přiřkl `+0x214` — chyba
+             * z korelace: X1 g_config nese tytéž hodnoty jako te2 klon).
+             * Skutečný zdroj je vidět v samotném dumpu: `TE2SEL selOut` = `MEM(entry+0x00)` /
+             * `MEM(entry+0x08)` = 1904 / 1274, a `11394 = (V-1)<<16 | (H-1)` = `4f9076f`
+             * = přesně ta dvojice. SIZE tedy nese **výstupní rozměry te2 entry**, a ta je u nás
+             * klon z (1,4), tj. 1904×1274 — proto SIZE nikdy nešel jinam, ať jsme psali kamkoli.
+             * → nastavit V dim entry na 2402; poměr 1/3 pak dá výstup 1904×800. */
+            if (WEAK_READ(b928_f_te2) && MEM(0x01E4DBD4 + 0x08) != 0x962u) {
+                MEM(0x01E4DBD4 + 0x08) = 0x962u;   /* (5,0) V dim = 2402 */
+                MEM(0x01E4DF74 + 0x08) = 0x962u;   /* (5,4) totéž       */
+            }
+            {
+                static int _hf44 = 0;
+                if (!_hf44) {
+                    for (int _i = 0; _i < 0xE8; _i += 4)
+                        MEM(0x01E4DAEC + _i) = MEM(0x01E4D74C + _i);/* (4,4) <- (4,0)  */
+                    _hf44 = 1;
                 }
             }
 
@@ -5180,6 +5587,7 @@ static void b4_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
              * SIZE 1904 fine, its Err70 was 27/32 output 1606 still overflowing, not SIZE itself). */
             /* B886 — no ratio override; idx2 clone above is already a consistent fitting shrink. */
             (void)WEAK_READ(b883_dsfit);  /* legacy symbol kept for weak-link */
+            b4r_g[(b4r_n - 1) & 3] |= 0x10;   /* B907: this pass substituted */
             b4x5_subs++;
         }
     }
@@ -7095,9 +7503,8 @@ static void cam_dump_task(void* unused)
                         h1st_pending_dump    = 80;  /* ~800ms → auto YUV dump */
                     }
                 }
-                if (h1st_pending_dump > 0 && --h1st_pending_dump == 0) {
-                    pt_tq_push('H', (uint32_t)h1st_override_pushes);
-                }
+                /* B932 — 'H' auto-dump zrušen (legacy h1st override, dnes nečteme). */
+                if (h1st_pending_dump > 0 && --h1st_pending_dump == 0) { /* no dump */ }
             } else if (h1st_override_active) {
                 h1st_override_active = 0;
                 h1st_push_ctr        = 0;
@@ -7107,7 +7514,9 @@ static void cam_dump_task(void* unused)
              * dump task SURVIVES the LCD freeze — logs ran to +143s — so a faster
              * cadence captures armed-fire counters BEFORE the user power-cycles,
              * which resets all statics. Lets us see which component actually fired). */
-            if (++periodic_ctr >= 3000) {   /* BUILD 19: 30s (was 12s) — stable now, less log noise */
+            /* B932 — periodický dump jen když je něco ARMOVANÉ a s delší periodou;
+             * nearmované běhy si dumpuje user ručně (RATE). */
+            if (++periodic_ctr >= 6000 && WEAK_READ(anamorf_active) >= 1) {   /* ~60 s */
                 periodic_ctr = 0;
                 pt_tq_push('P', 0);
             }
@@ -7139,7 +7548,10 @@ static void cam_dump_task(void* unused)
             if (!cur_gd) {
                 static int p4_cooldown = 0;
                 uint32_t actual_p4 = PORTRAIT_DISP_BUF_ADDR;
-                if (pt_p4_prev && actual_p4 != pt_p4_prev && p4_cooldown == 0 && pt_p4_dumps < 2) {
+                /* B932 — 'C' auto-dumpy ZRUŠENY (user 2026-08-20: „na začátku se dělají nějaké
+                 * automatické dumpy, používáme je? pokud ne, tak pryč, zpomalují workflow").
+                 * Byly z dávné investigace Canon portrait bufferu, dnes je nečteme. */
+                if (0 && pt_p4_prev && actual_p4 != pt_p4_prev && p4_cooldown == 0) {
                     pt_tq_push('C', actual_p4);
                     p4_cooldown = 100;
                     pt_p4_dumps++;
@@ -11220,7 +11632,12 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                 uint32_t lv_yuv_w_bytes = r[92] & 0xFFFF;
                 uint32_t lv_yuv_h       = r[92] >> 16;
                 uint32_t lv_src_size    = lv_yuv_h * lv_yuv_w_bytes;
-                if (lv_src_addr && lv_src_size && lv_src_size < 4*1024*1024) {
+                /* B934 — referenční dump 'B' ukládá JEN malý preview buffer. Velké buffery
+                 * (lvsrc ~0,7 MB + hd ~4,8 MB + hd2 ~4,8 MB) se u něj vynechávají: píše se
+                 * automaticky během běhu LV a user hlásil citelný pokles plynulosti.
+                 * (Naměřeno: 23,2 fp/s = v normálu 20,8-25,2, takže to není trvalý žrout CPU,
+                 * ale ten jednorázový zápis ~11 MB LV zadrhne.) */
+                if (d->reason != 'B' && d->reason != 'N' && lv_src_addr && lv_src_size && lv_src_size < 4*1024*1024) {
                     char lv_path[64];
                     snprintf(lv_path, sizeof(lv_path), "B:/ML/LOGS/pt%04X_%03d_%s_lvsrc.yuv",
                              pt_session_id, pt_dump_seq, _rsc);
@@ -11242,7 +11659,7 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                 uint32_t hd_size = (uint32_t)vram_hd.height * (uint32_t)vram_hd.pitch;
                 /* Fallback size if vram_hd not updated for portrait: assume 1904x1274 uyvy */
                 if (hd_size < 1024*1024) hd_size = 1904 * 1274 * 2;
-                if (hd_addr && hd_size < 8*1024*1024) {
+                if (d->reason != 'B' && d->reason != 'N' && hd_addr && hd_size < 8*1024*1024) {
                     char hd_path[64];
                     snprintf(hd_path, sizeof(hd_path), "B:/ML/LOGS/pt%04X_%03d_%s_hd.yuv",
                              pt_session_id, pt_dump_seq, _rsc);
@@ -11254,7 +11671,7 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                 }
                 /* Secondary: previous HW slot — the completed portrait frame EDMAC#9 reads from */
                 uint32_t hd_addr2 = *(volatile uint32_t*)0xC0F04908;
-                if (hd_addr2 && hd_addr2 != hd_addr && hd_size < 8*1024*1024) {
+                if (d->reason != 'B' && d->reason != 'N' && hd_addr2 && hd_addr2 != hd_addr && hd_size < 8*1024*1024) {
                     char hd2_path[64];
                     snprintf(hd2_path, sizeof(hd2_path), "B:/ML/LOGS/pt%04X_%03d_%s_hd2.yuv",
                              pt_session_id, pt_dump_seq, _rsc);

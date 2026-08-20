@@ -1392,6 +1392,25 @@ volatile uint32_t d2f_d38_seen = 0, d2f_d38_subs = 0;
 static int fullset_bounce_pending = 0;
 volatile int b904_bounce_req = 0;
 volatile int b906_gate = 0;   /* B906: b881_state members as bits, read by cam_dump APPLIED line */   /* B904/905: bounce requests this x5 entry (cap 3), read by cam_dump BBOX */
+/* B907 — te2 PRE-WRITE in X1 (counters read by cam_dump APPLIED line).
+ * pw = clone passes done, pw_ok = (5,0) tail marker in place, pw_rest = restores on disarm. */
+volatile int b907_pw = 0, b907_pw_ok = 0, b907_pw_rest = 0;
+/* B910 — X1-1x3 native g_config capture (the geometry the camera really runs and that the
+ * whole preview chain is coherent with). Captured in the X1 prep block, replayed as ONE set
+ * by the seed in x5. Bilal rule: capture native, replay verbatim — never guess constants. */
+static const uint32_t B910_OFS[10] = {0x040,0x044,0x114,0x144,0x150,0x15c,0x164,0x170,0x188,0x214};
+static uint32_t b910_x1g[10] = {0};
+volatile int b910_cap_ok = 0, b910_cap_15c = 0, b910_cap_164 = 0;
+/* B914 — CHANGE-DRIVEN TRACE of the x5 entry. Every post-mortem dump so far has been taken with
+ * lv=0, and the B913 run cannot be explained from it at all: armed, we wrote NOTHING before
+ * phase 3 (`subs=0`, `te2clone=no`, buffer patch not applied) and the entry still ended with
+ * `req=13/07` (transition never completes) and `ph=1` (engage therefore never ran), while the
+ * unarmed baseline entered x5 cleanly (`req=07/07`). Something in the entry differs and no
+ * single snapshot can show it - so record the sequence itself: one ring slot per CHANGE of
+ * (ds, mi1, phase, REQ, APP, 6804), which is exactly the state machine we care about. */
+#define B914_N 24
+volatile uint32_t b914_w0[B914_N] = {0}, b914_w1[B914_N] = {0}, b914_w2[B914_N] = {0};
+volatile int b914_n = 0;
 /* B782 — how many convergence re-bounces the set needed (0 = first one landed). */
 volatile int fullset_retries = 0;
 /* BUILD 66 — LESRSZ V-ratio shrink (EEKO YUV resize = THE settable downscaler,
@@ -3872,6 +3891,35 @@ static inline uint32_t reg_override_40_fps(uint32_t reg, uint32_t old_val)
 
 static inline uint32_t reg_override_1x3(uint32_t reg, uint32_t old_val)
 {
+    /* B915 — VALUE-KEYED x5 batch catch. The B914 trace timed the entry and settled the last
+     * unknown (times are ms from the trace start):
+     *   1,1,p1,a3,07/07,962011b@22780   armed, still X1 - and X1 ALREADY runs the 1x3 readout
+     *   1,1,p1,a3,07/07,56601eb@36250   <-- the x5 sensor batch goes out while ds STILL READS 1
+     *   5,5,p2,a3,07/07,56601eb@36930   only now does lv_dispsize flip to 5 (engage fires)
+     *   5,5,p2,a3,17/17,962011b@38124   our override finally lands - one whole reconfigure late
+     *   ... 13/07, 17/17, 07/17, 07/07 ...
+     *   5,5,p2,a3,17/07,962011b@42700   wedged: APP never gets bit 0x10 again
+     *   5,5,p9,a3,17/07,962011b@58230   phase-2 verify timed out (it needs 20 CONSECUTIVE ticks
+     *                                   with REQ==APP, and the semaphore never rests that long)
+     * So the x5 reconfigure is built with the NATIVE readout, and our 1904 readout is forced on
+     * top of it afterwards - 1904-wide data into a 1152-configured pipeline, which is why the
+     * YUV stage (APP bit 0x10) can never complete. The mirror image of the B910/B913 trap:
+     * geometry-before-readout stalls the entry, readout-before-geometry stalls the YUV stage.
+     * Both halves have to flip in the SAME reconfigure, so the override must catch the batch by
+     * its VALUE (the x5-native words) instead of waiting for lv_dispsize to say 5.
+     * engio_vidmode_ok already admits this batch (B841), so only this gate was in the way. */
+    if (x5_1x3_arm >= 3 && crop_preset == CROP_PRESET_1x3)
+    {
+        switch (reg)
+        {
+            case 0xC0F06804: if (old_val == 0x056601EB) return 0x0962011B; break;
+            case 0xC0F0713C: if (old_val == 0x00000566) return 0x0000094A; break;
+            case 0xC0F06014: if (old_val == 0x00000613) return 0x00000A27; break;
+            case 0xC0F06008:
+            case 0xC0F0600C: if (old_val == 0x02050205) return 0x01800180; break;
+            case 0xC0F06010: if (old_val == 0x00000205) return 0x00000180; break;
+        }
+    }
     /* B829 — in native x5, DO NOT force the x1 sensor timing (RAW_V=2402). B828 test +
      * user insight: CENTER_Z holds mi1=5 (X5 develop entry, clean) but our 1x3-x5 falls to
      * mi1=1 (X1 entry -> split -> ghosting) because reg_override_1x3 forces x1 RAW_V so the
@@ -4237,6 +4285,111 @@ volatile int      ved9_arm = 0;          /* 0=off/recon 1=raise ya */
 volatile int      ved9_ya  = 1274;       /* target vertical line count (staged; native 1079) */
 volatile uint32_t ved9_seen = 0, ved9_subs = 0, ved9_nat = 0;
 #define BILAL_RAW_V 2402u                /* 5D3 native C0F06804 hi16 (0x0962) */
+/* B920 — Bilalův height-recover, poprvé v x5. Z jeho kódu (magiclantern_bilal/crop_rec.c):
+ *   case 0xC0F08184: return (RAW_V - 1) + Preview_V_Recover;  // "used to exceed vertical preview limit"
+ *   MEM(EDMAC_9_Vertical_1/2) = (RAW_V - 1) + Preview_V_Recover;
+ * a `EDMAC_24_Redirect` MUSÍ být dřív, jinak se raw poškodí. Celé je u něj gated
+ * `PathDriveMode->zoom == 5`. Naše dosavadní infrastruktura byla naopak vázaná na X1
+ * (e24 `lv_dispsize == 1`, hivw val-match `0x525` = X1 okno) — proto se Bilalův režim
+ * u nás nikdy netestoval (a proto verdikt B807 „rec4 odmítá >1317" platí jen pro X1). */
+volatile int bilal_recover = 0;   /* Bilalovo "Preview_V_Recover" (u něj 22/171/284/820) */
+/* B924 — BISEKCE. ROM ukázal, že zápis SIZE (`FUN_01e0f8b2` v ocasu reconfigure) NENÍ ničím
+ * podmíněný → když SIZE zůstává na X1 hodnotě, tělo reconfigure v armovaném x5 vůbec nedoběhne.
+ * Nearmovaný x5 doběhne (SIZE = 1152×768). A B913 neaplikoval ŽÁDNÝ z našich 1904 nároků a
+ * stejně skončil `req=13/07` → viník je nejspíš v samotném armu, ne v geometrii.
+ * Proto kumulativní úrovně: hledá se PRVNÍ, po které přestane `req` dosedat. */
+volatile int b924_level = 0;   /* APLIKOVANÁ úroveň — mění se JEN na commit (viz b925 níže) */
+/* B925 — oprava ovládání testu (user 2026-08-20): „když projíždím menu, tak se ty položky rovnou
+ * aplikují" a „když něco změním, musím do LV 1, vypnout položku, pak 2× menu pro LV reinit".
+ * Obojí je vada návrhu, ne testu: sub-gaty četly úroveň ŽIVĚ, takže scrollování přes 5/6/7
+ * stihlo zapsat te2 i payload, a nic to pak neuklidilo. Nově:
+ *   `b925_level` = jen VÝBĚR (nedělá vůbec nic, dá se jím projíždět),
+ *   `b925_apply` = OFF→ON zapíše výběr do `b924_level` a teprve tím se cokoli aplikuje;
+ *                  ON→OFF všechno odzbrojí, VRÁTÍ te2 i buffer patch a samo vyžádá LV reinit.
+ * Tím odpadá i ruční „2× menu": bounce si vyžádáme sami. */
+volatile int b925_level = 0;   /* ponecháno kvůli weak-linku z cam_dump */
+volatile int b925_apply = 0;
+/* B927 — 7 SAMOSTATNÝCH POLOŽEK místo jednoho selektoru (user 2026-08-20).
+ * Jedna položka = jedna úroveň, vzájemně exkluzivní (rostoucí hrana vypne ostatní), takže
+ * projíždění menu nic neaplikuje a není co „commitovat". Mezi testy dělá user stejně studený
+ * start, takže se neřeší rollback — jen se pozná, KTERÁ položka byla zapnutá.
+ * Každý běh si kamera archivuje do vlastního `cam_logs/old-*`, takže 7 běhů = 7 čistých sad. */
+volatile int b927_on[14] = {0};   /* index 1..13 */
+/* B928 — po bisekci (2026-08-20): úrovně 1-4 jsou ZDRAVÉ (`11394 = 2ff047f` = tělo reconfigure
+ * doběhlo, včetně plného verbatim readoutu `6008=1800180 6014=a27 713c=94a`), **první rozbití je
+ * úroveň 5 = te2 klon** (`11394 = 4f9047f` = V z našeho deskriptoru, H nativních 1152, `1a00c`
+ * nativní → nekoherence → fp-stall). Kumulativní design ale znamená, že 6 a 7 nesou te2 s sebou,
+ * takže payload ani recover se nikdy netestovaly BEZ něj. Proto dvě nekumulativní varianty. */
+volatile int b928_f_buffer = 0, b928_f_cmos = 0, b928_f_readout = 0;
+volatile int b928_f_te2 = 0, b928_f_payload = 0, b928_f_recover = 0, b928_f_ratio = 0;
+/* B930 — po výsledku 8 vs 9 (2026-08-20): payload cesta (8) = Err70, ale **poměr scaleru (9)
+ * PŘEŽIL** a propsal se (`11acc=10003`). Osmička ale měnila naráz H i V payloadu a k tomu
+ * V rodinu g_configu — jeden velký skok. Proto menší kroky: jen H, a pak H + poměr. */
+volatile int b928_f_pay_h = 0;   /* payload: JEN inH (žádné V, žádné g_config zápisy) */
+/* B931 — položka 10 dala POPRVÉ skutečný obraz v x5 s plnou šířkou (1A00C = 2ff076f = 1904×768,
+ * nativní scaler, `ph=4`, žádný Err70). Zbývající artefakt = vodorovné trhání, a v dumpu je vidět
+ * proč: `11394 = 4f9076f` (V=1274) vs `1a00c = 2ff076f` (V=768) → konzument čeká víc řádků, než
+ * producent píše. Tahle varianta srovná obě V na 768. */
+volatile int b928_f_pay_v768 = 0;
+/* B935 — v běhu položky 12 je v dumpu `TE2SEL: sel=df74 mi=5/4 selOut=0/0`: selektor sedí na
+ * DÍŘE (5,4), která je celá nulová (ROM fakt F3/F4 z 2026-08-19: majory 4/5/6 minor 4 = 232 nul,
+ * a `mi=5/4` v x5 se objevuje přesně v každém mrtvém běhu). Když se te2 vůbec nedotýkáme
+ * (položky 10-12), díra zůstane prázdná → neplatný deskriptor → job nemá podle čeho běžet.
+ * Tohle je JEDINÝ te2 zápis, který má smysl: zaplnit díru KOPIÍ NATIVNÍ (5,0) — žádná cizí
+ * geometrie, žádný klon z (1,4), jen aby slot nebyl prázdný. */
+volatile int b928_f_holefill = 0;
+/* B938 — ZDRŽET aplikaci 1x3 po startu LV (user 2026-08-20: „ještě chvíli před nastavením je tam
+ * správný poměr, celý obraz… před aplikováním 1x3 přidej delay, během toho udělej dump, a pak
+ * uvidíš, jak má obraz vypadat"). Držíme `crop_preset = 0` prvních N sekund LV, takže běží
+ * nativní 3x3 1080p; cam_dump si v tom okně stihne referenční snímek 'B'. Po vypršení se preset
+ * nasadí normálně. Referenci a 1x3 tak máme ze STEJNÉHO běhu i stativu. */
+volatile int b938_delay_s = 0;   /* B940: per-LV delay VYPNUT (dělal kaleidoskop) */
+/* B940 — GRACE PO STARTU ML (user 2026-08-20: „C je taky stretch, po přidání tvého delaye se
+ * objevil kaleidoskop. Chtělo by to hned po nastartování ML, dát ten delay ještě před tím, než
+ * se spustí konfigurace módu.").
+ * Dva poznatky, které to mění:
+ *  1. I `C`/`B` snímky s nativním `6804=0528011B` jsou podle uživatele **stretch** → registr sice
+ *     hlásí nativní readout, ale crop_rec už má nainstalované CMOS/ADTG/engio hooky a konfiguraci
+ *     stihne ovlivnit. Skutečně stock referenci dostaneme jen tak, že modul chvíli NEDĚLÁ NIC.
+ *  2. Per-LV delay (B938/B939) přepínal preset ZA BĚHU LV → překryv dvou obrazů = „kaleidoskop".
+ * Proto: po startu ML se N sekund vůbec neinstalují hooky ani nenastavuje preset, a nasazení se
+ * pak provede až když LV NEBĚŽÍ (tj. projeví se při dalším vstupu do LV, ne uprostřed něj). */
+volatile int b940_grace_s = 5;   /* B941: user chce 5 s */
+/* B945 — Bilalova height-recover sada v X1. Měření 2026-08-20 ukázalo, že náhled nese 1274 z 2340
+ * řádků (54,6 %) a chybí spodních 45 % — a že defekt je v X1, ne v x5, kde jsme celý den zkoušeli.
+ * Bilalovo pořadí: EDMAC#24 redirect PRVNÍ (jinak raw corruption), pak C0F08184 a EDMAC#9
+ * nad skutečné RAW_V. Tady jen v X1 a jen v 1x3 presetu. */
+volatile int b945_on = 0;
+/* B947 — DRUHÁ POLOVINA Bilalova páru: POMĚR ve scaleru.
+ * Měření 2026-08-20 (běh 18:31, položka B945 ON, poprvé bez kontaminace):
+ *   aplikováno   : DVLP 08184=961 (2401), ed9s=8/2 ya=2401, e24 redirect proběhl, fs=0
+ *   pipeline žije: req=07/07, LVBUF LIVE, 23,3 fp/s, žádný Err70, žádný CRASH
+ *   downstream   : 11394 = 1a00c = 4f9076f, g144/g164/g188/g214 = 4fa, EQUAD outV=1274,
+ *                  TE2SEL sel=cd54 selOut=1904/1274, scaler 11acc=0 11ac8=80000000
+ *   obraz        : _R dump má duchy v levé části + pruh smetí dole (minulý běh čistý)
+ * => ingest teď sype ~2400 řádků do cesty, která je celá 1274 a svisle NEPŘEVZORKOVÁVÁ
+ *    (memory: entry (1,4) = 0x01E4CD54 má ratio 1/1 = bypass). Přebytek se vysype vedle
+ *    = „disko". FOV nenaroste, protože zobrazovací okno je pořád 1904×1274.
+ * Chybí tedy poměr: ROM FUN_0068b1f8 → out = (te2+0x50) × in / (te2+0x54).
+ * EEKO (B871 decompile) bere out_H z payload +0x15c, out_V z +0x164, SIZE = ratio × in.
+ *   mode 1 = jen poměr 1274/2402   (payload beze změny → test, co si scaler vezme sám)
+ *   mode 2 = poměr + payload inV = 2402 → SIZE = 1274/2402 × 2402 = 1274 = VŠE downstream
+ *            zůstává beze změny a mění se JEN to, odkud těch 1274 řádků je → plné FOV
+ *   mode 3 = poměr 800/2402 + payload inV = 2402 → out 800 = pravý desqueeze (5712:2402)
+ *   mode 4 = poměr 1274/2402 BEZ Bilalova páru (kontrola: utáhne to scaler sám?)
+ * Zápis te2 jde SYNCHRONNĚ v cam_dump b4_hooku (B904: z tiku = hard hang). */
+volatile int b947_mode = 0;   /* 0=OFF, 1..4 = varianty výše (čte cam_dump přes WEAK_READ) */
+volatile int b947_pair = 1;   /* interní: má se armovat Bilalův pár? (mode 4 = ne)        */
+volatile int b941_reinit_req = 0;  /* B941: žádost o LV reinit (čte task s lv_dirty) */
+/* pozn.: `lv_dirty` je static uvnitř tasku, proto zvláštní příznak. */
+static uint32_t b940_first_ms = 0;
+static int      b940_applied  = 0;
+static inline int b940_in_grace(void)
+{
+    if (b940_grace_s <= 0) return 0;
+    if (!b940_first_ms) b940_first_ms = (uint32_t)get_ms_clock();
+    return ((uint32_t)get_ms_clock() - b940_first_ms) < (uint32_t)(b940_grace_s * 1000);
+}
 volatile uint32_t hivw_seen_810 = 0, hivw_subs_810 = 0;
 volatile uint32_t hivw_sight[4] = {0};   /* ring: (ds<<28)|(preset&0xF)<<24|(val&0xFFFFFF) */
 volatile uint32_t hivw_sight_n  = 0;
@@ -4252,7 +4405,9 @@ volatile uint32_t hivw_c13_last = 0;     /* B746: last SEEN value (always-on rec
 static inline uint32_t hivw_target(void)
 {
     switch (hivw_arm) { case 2: return 1600; case 3: return 2000; case 4: return 2339;
-                        case 5: return 1600; case 6: return 2339; }   /* 5/6 = anyDS */
+                        case 5: return 1600; case 6: return 2339;   /* 5/6 = anyDS */
+                        case 7: return (BILAL_RAW_V - 1) + (uint32_t)bilal_recover;   /* B920 x5 */
+                        case 8: return (BILAL_RAW_V - 1) + (uint32_t)bilal_recover; }  /* B945 X1 */
     return 0;
 }
 
@@ -4288,7 +4443,20 @@ static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
     {
         uint32_t tgt = hivw_target();
         int in13 = (crop_preset == CROP_PRESET_1x3);
-        int sub_ok = tgt && in13 && (hivw_arm >= 5 || lv_dispsize == 1);
+        /* B920 — arm 6 = x5 varianta: v x5 nese C0F08184 nativně 0x563 (1379), ne X1 0x525
+         * (1317), takže původní val-match v x5 NIKDY nechytil. Match i gate na x5. */
+        /* B921 — ⚠️ POTŘETÍ TÁŽ CHYBA: gate na `lv_dispsize`. B920 dump: `184=1/0` = hook ten
+         * commit VIDĚL (`UP184=563`, tedy i val-match by sedl), ale nesubstituoval, protože můj
+         * gate chtěl `lv_dispsize == 5` — a B914 trace už dvakrát ukázal, že x5 konfigurační
+         * batch odchází, když `lv_dispsize` ještě hlásí 1 (`…962011b@30700` v X1 → `5,5,…@31110`).
+         * Stejně jako u readout override (B915) a payload hooku (B916): **klíčovat HODNOTOU**.
+         * `0x563` je x5-only okno (X1 má `0x525`), takže samotná hodnota je dostatečná identita. */
+        /* B945 — mód 8 = tentýž Bilalův recover, ale v **X1** (kde defekt reálně je):
+         * val-match `0x525` = X1 okno, cíl `(RAW_V-1)+recover`. */
+        uint32_t hv_match = (hivw_arm == 7) ? 0x563u : 0x525u;
+        int sub_ok = tgt && in13 && ((hivw_arm == 7) ? 1
+                                    : (hivw_arm == 8) ? (lv_dispsize == 1)
+                                                      : (hivw_arm >= 5 || lv_dispsize == 1));
         for (uint32_t * b = (uint32_t *) regs[0]; *b != 0xFFFFFFFF; b += 2)
         {
             if (*b == 0xC0F08184) {
@@ -4298,7 +4466,7 @@ static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
                     ((uint32_t)(crop_preset & 0xF) << 24) |
                     (b[1] & 0xFFFFFFu);
                 hivw_sight_n++;
-                if (sub_ok && b[1] == 0x525u) { b[1] = tgt; hivw_subs_184++; }
+                if (sub_ok && b[1] == hv_match) { b[1] = tgt; hivw_subs_184++; }
             }
             else if (*b == 0xC0F26810) {
                 hivw_seen_810++;
@@ -4637,7 +4805,10 @@ static void e24_core(uint32_t p)
     e24_nat_0 = q[0];
     e24_nat_c = q[0xc];
     e24_nat_d = q[0xd];
-    if (e24_arm == 1 && lv && crop_preset == CROP_PRESET_1x3 && lv_dispsize == 1
+    /* B920 — level 2 = tentýž redirect, ale v x5 (Bilalův režim; jeho podmínka je
+     * "EDMAC_24_Redirect is required BEFORE increasing 0xC0F08184"). */
+    if (((e24_arm == 1 && lv_dispsize == 1) || (e24_arm == 2 && lv_dispsize == 5))
+        && lv && crop_preset == CROP_PRESET_1x3
         && q[0xd] != 0 && q[0xd] != E24_PHOTO_DF_ADDR)
     {
         q[0xd] = E24_PHOTO_DF_ADDR;
@@ -4662,7 +4833,9 @@ static void FAST prepro_60_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 
 static void update_patch()
 {
-    
+    /* B940 — během grace okna se NIC neinstaluje ani nenastavuje: první LV po startu ML je
+     * úplně stock a cam_dump si v něm vezme skutečnou referenci. */
+    if (b940_in_grace()) { crop_preset = 0; return; }
     if (CROP_PRESET_MENU)
     {
         /* update preset */
@@ -4854,22 +5027,262 @@ static struct menu_entry crop_rec_menu[] =
                           "Klic BBOX: GSEED ph=4 + X5R 6804=962011b. RECOVER = OFF/power-cycle.\n",
             },
             {
-                .name   = "B906 x5 te2+gate diag",
-                .priv   = (int*)&anamorf_sw_full,
+                .name   = "B927-1 arm only",
+                .priv   = (int*)&b927_on[1],
                 .max    = 1,
                 .choices = CHOICES("OFF", "ON"),
-                .help   = "B902: B901 (0xE8 klon, Err70 PRYC) + payload latch + diry (4,4)/(6,4).",
-                .help2  = "ROM 2026-08-19: te2 deskriptor je 0xE8 B, ne 0x58 -> vsechny klony B879-B900\n"
-                          "byly chimery (ocas = per-mode tapy/stridy). Tabulka ma diry (4,4)(5,4)(6,4)\n"
-                          "= nuly; mi2=4 v x5 je vybira -> 7/7 mrtvych buildu. B901 kopiruje cely 0xE8\n"
-                          "z (1,4) cd54 (PROVEN X1 1x3: 1904x1274, ratio 1/1) do (5,0) i (5,4).\n"
-                          "Buffer: 1904*1274*2 = 0x4A0000 < 0x500000 (enlarge) -> vejde se.\n"
-                          "B901 test POTVRDIL: sel=df74 selOut=1904/1274, dbd4 b0=960 d0=3, Err70 PRYC\n"
-                          "(x10 Err70 = dira (6,4), ted taky zaplnena). Zbyval mismatch: 11394/g15c\n"
-                          "zustaly nativni 1152 (fires=2 subs=1) -> B902 latch patchuje KAZDY reconfigure.\n"
-                          "TEST: 1x3 preset, tato=ON, x5, ~15s -> RATE. KLIC v BBOX_ds5: b4x5 subs>=2\n"
-                          "+ g15c=770 + 11394=4f9076f + 11acc prepocitany (ne 20002d) + obraz nezmrzly.\n"
-                          "Zapnuti vypne ostatni B869. RECOVER = OFF/power-cycle.\n",
+                .help   = "Bisekce, uroven 1 (kumulativne): jen priznaky, NIC se nezapisuje",
+                .help2  = "Polozky jsou EXKLUZIVNI - zapnutim jedne se ostatni vypnou, takze\n"
+                          "projizdeni menu nic neaplikuje. Mezi testy VZDY studeny start.\n"
+                          "Hleda se PRVNI uroven, po ktere se reconfigure v x5 zasekne.\n"
+                          "Duvod (ROM): zapis SIZE (FUN_01e0f8b2 v ocasu reconfigure) NENI nicim\n"
+                          "podmineny -> kdyz 11394 zustane na X1 hodnote, telo reconfigure vubec\n"
+                          "nedobehlo a nic z toho, co nastavime, EEKO neprecte.\n"
+                          "TEST: studeny start -> tuto polozku ON -> v 1x ~5 s -> x5 -> ~20 s -> dump.\n"
+                          "CTI: HANG.LOG req==app vs 13/07 nebo 17/07; BBOX 11394: 2ff047f = dobehl,\n"
+                          "4f9076f = zustala X1 hodnota.\n",
+            },
+            {
+                .name   = "B927-2 +buffer",
+                .priv   = (int*)&b927_on[2],
+                .max    = 1,
+                .choices = CHOICES("OFF", "ON"),
+                .help   = "Bisekce, uroven 2 (kumulativne): + LV YUV buffer enlarge (3x patch_instruction)",
+                .help2  = "Polozky jsou EXKLUZIVNI - zapnutim jedne se ostatni vypnou, takze\n"
+                          "projizdeni menu nic neaplikuje. Mezi testy VZDY studeny start.\n"
+                          "Hleda se PRVNI uroven, po ktere se reconfigure v x5 zasekne.\n"
+                          "Duvod (ROM): zapis SIZE (FUN_01e0f8b2 v ocasu reconfigure) NENI nicim\n"
+                          "podmineny -> kdyz 11394 zustane na X1 hodnote, telo reconfigure vubec\n"
+                          "nedobehlo a nic z toho, co nastavime, EEKO neprecte.\n"
+                          "TEST: studeny start -> tuto polozku ON -> v 1x ~5 s -> x5 -> ~20 s -> dump.\n"
+                          "CTI: HANG.LOG req==app vs 13/07 nebo 17/07; BBOX 11394: 2ff047f = dobehl,\n"
+                          "4f9076f = zustala X1 hodnota.\n",
+            },
+            {
+                .name   = "B927-3 +cmos",
+                .priv   = (int*)&b927_on[3],
+                .max    = 1,
+                .choices = CHOICES("OFF", "ON"),
+                .help   = "Bisekce, uroven 3 (kumulativne): + x5 cmos varianta 12",
+                .help2  = "Polozky jsou EXKLUZIVNI - zapnutim jedne se ostatni vypnou, takze\n"
+                          "projizdeni menu nic neaplikuje. Mezi testy VZDY studeny start.\n"
+                          "Hleda se PRVNI uroven, po ktere se reconfigure v x5 zasekne.\n"
+                          "Duvod (ROM): zapis SIZE (FUN_01e0f8b2 v ocasu reconfigure) NENI nicim\n"
+                          "podmineny -> kdyz 11394 zustane na X1 hodnote, telo reconfigure vubec\n"
+                          "nedobehlo a nic z toho, co nastavime, EEKO neprecte.\n"
+                          "TEST: studeny start -> tuto polozku ON -> v 1x ~5 s -> x5 -> ~20 s -> dump.\n"
+                          "CTI: HANG.LOG req==app vs 13/07 nebo 17/07; BBOX 11394: 2ff047f = dobehl,\n"
+                          "4f9076f = zustala X1 hodnota.\n",
+            },
+            {
+                .name   = "B927-4 +readout",
+                .priv   = (int*)&b927_on[4],
+                .max    = 1,
+                .choices = CHOICES("OFF", "ON"),
+                .help   = "Bisekce, uroven 4 (kumulativne): + verbatim 1x3 readout (6804/TimerA/713c)",
+                .help2  = "Polozky jsou EXKLUZIVNI - zapnutim jedne se ostatni vypnou, takze\n"
+                          "projizdeni menu nic neaplikuje. Mezi testy VZDY studeny start.\n"
+                          "Hleda se PRVNI uroven, po ktere se reconfigure v x5 zasekne.\n"
+                          "Duvod (ROM): zapis SIZE (FUN_01e0f8b2 v ocasu reconfigure) NENI nicim\n"
+                          "podmineny -> kdyz 11394 zustane na X1 hodnote, telo reconfigure vubec\n"
+                          "nedobehlo a nic z toho, co nastavime, EEKO neprecte.\n"
+                          "TEST: studeny start -> tuto polozku ON -> v 1x ~5 s -> x5 -> ~20 s -> dump.\n"
+                          "CTI: HANG.LOG req==app vs 13/07 nebo 17/07; BBOX 11394: 2ff047f = dobehl,\n"
+                          "4f9076f = zustala X1 hodnota.\n",
+            },
+            {
+                .name   = "B927-5 +te2",
+                .priv   = (int*)&b927_on[5],
+                .max    = 1,
+                .choices = CHOICES("OFF", "ON"),
+                .help   = "Bisekce, uroven 5 (kumulativne): + te2 klon (5,0)/(5,4), pomer 1/3, V dim 2402",
+                .help2  = "Polozky jsou EXKLUZIVNI - zapnutim jedne se ostatni vypnou, takze\n"
+                          "projizdeni menu nic neaplikuje. Mezi testy VZDY studeny start.\n"
+                          "Hleda se PRVNI uroven, po ktere se reconfigure v x5 zasekne.\n"
+                          "Duvod (ROM): zapis SIZE (FUN_01e0f8b2 v ocasu reconfigure) NENI nicim\n"
+                          "podmineny -> kdyz 11394 zustane na X1 hodnote, telo reconfigure vubec\n"
+                          "nedobehlo a nic z toho, co nastavime, EEKO neprecte.\n"
+                          "TEST: studeny start -> tuto polozku ON -> v 1x ~5 s -> x5 -> ~20 s -> dump.\n"
+                          "CTI: HANG.LOG req==app vs 13/07 nebo 17/07; BBOX 11394: 2ff047f = dobehl,\n"
+                          "4f9076f = zustala X1 hodnota.\n",
+            },
+            {
+                .name   = "B927-6 +payload",
+                .priv   = (int*)&b927_on[6],
+                .max    = 1,
+                .choices = CHOICES("OFF", "ON"),
+                .help   = "Bisekce, uroven 6 (kumulativne): + dims v IPC payloadu a zapisy do g_configu",
+                .help2  = "Polozky jsou EXKLUZIVNI - zapnutim jedne se ostatni vypnou, takze\n"
+                          "projizdeni menu nic neaplikuje. Mezi testy VZDY studeny start.\n"
+                          "Hleda se PRVNI uroven, po ktere se reconfigure v x5 zasekne.\n"
+                          "Duvod (ROM): zapis SIZE (FUN_01e0f8b2 v ocasu reconfigure) NENI nicim\n"
+                          "podmineny -> kdyz 11394 zustane na X1 hodnote, telo reconfigure vubec\n"
+                          "nedobehlo a nic z toho, co nastavime, EEKO neprecte.\n"
+                          "TEST: studeny start -> tuto polozku ON -> v 1x ~5 s -> x5 -> ~20 s -> dump.\n"
+                          "CTI: HANG.LOG req==app vs 13/07 nebo 17/07; BBOX 11394: 2ff047f = dobehl,\n"
+                          "4f9076f = zustala X1 hodnota.\n",
+            },
+            {
+                .name   = "B927-7 +recover",
+                .priv   = (int*)&b927_on[7],
+                .max    = 1,
+                .choices = CHOICES("OFF", "ON"),
+                .help   = "Bisekce, uroven 7 (kumulativne): + Bilal recover: e24 redirect, C0F08184, EDMAC#9",
+                .help2  = "Polozky jsou EXKLUZIVNI - zapnutim jedne se ostatni vypnou, takze\n"
+                          "projizdeni menu nic neaplikuje. Mezi testy VZDY studeny start.\n"
+                          "Hleda se PRVNI uroven, po ktere se reconfigure v x5 zasekne.\n"
+                          "Duvod (ROM): zapis SIZE (FUN_01e0f8b2 v ocasu reconfigure) NENI nicim\n"
+                          "podmineny -> kdyz 11394 zustane na X1 hodnote, telo reconfigure vubec\n"
+                          "nedobehlo a nic z toho, co nastavime, EEKO neprecte.\n"
+                          "TEST: studeny start -> tuto polozku ON -> v 1x ~5 s -> x5 -> ~20 s -> dump.\n"
+                          "CTI: HANG.LOG req==app vs 13/07 nebo 17/07; BBOX 11394: 2ff047f = dobehl,\n"
+                          "4f9076f = zustala X1 hodnota.\n",
+            },
+            {
+                .name   = "B929-8 readout+payload (bez te2)",
+                .priv   = (int*)&b927_on[8],
+                .max    = 1,
+                .choices = CHOICES("OFF", "ON"),
+                .help   = "NEkumulativni: vsechno z urovne 4 + payload, ale BEZ te2 klonu.",
+                .help2  = "Bisekce 2026-08-20: urovne 1-4 jsou ZDRAVE (11394 = 2ff047f = telo\n"
+                          "reconfigure dobehlo, vcetne plneho verbatim readoutu 6008=1800180\n"
+                          "6014=a27 713c=94a). PRVNI rozbiti je uroven 5 = te2 KLON:\n"
+                          "11394 = 4f9047f (V z naseho deskriptoru, H nativnich 1152), 1a00c\n"
+                          "zustal nativni -> nekoherence -> fp-stall.\n"
+                          "Jenze urovne 6 a 7 nesou te2 klon s sebou, takze payload ani recover\n"
+                          "se nikdy netestovaly BEZ nej. Tahle polozka to oddeli.\n"
+                          "TEST: studeny start -> ON -> v 1x ~5 s -> x5 -> ~20 s -> dump.\n"
+                          "KLIC: 11394 - drzi 2ff047f (zdrave) nebo naskoci na 1904 (uspech)?\n",
+            },
+            {
+                .name   = "B929-9 readout+te2 pomer only",
+                .priv   = (int*)&b927_on[9],
+                .max    = 1,
+                .choices = CHOICES("OFF", "ON"),
+                .help   = "NEkumulativni: uroven 4 + zmena JEN V pomeru nativniho deskriptoru.",
+                .help2  = "Deli otazku 'rozbiji to KLON, nebo uz samotna zmena pomeru?'.\n"
+                          "Nativni x5 entry zustava (dims 1152x768, tapy, stridy - vse sve),\n"
+                          "meni se pouze +0x50/+0x54 z 45/32 na 1/3 (ROM FUN_0068b1f8:\n"
+                          "out = (+0x50) * in / (+0x54); vystupni rozmery si builder dopocita).\n"
+                          "Zadny cizi deskriptor, zadne cizi dims.\n"
+                          "TEST: studeny start -> ON -> v 1x ~5 s -> x5 -> ~20 s -> dump.\n"
+                          "KLIC: 11acc = 00010003 + 11394 drzi 2ff047f + obraz zije?\n",
+            },
+            {
+                .name   = "B930-10 readout+payload JEN H",
+                .priv   = (int*)&b927_on[10],
+                .max    = 1,
+                .choices = CHOICES("OFF", "ON"),
+                .help   = "Nejmensi krok k plne sirce: payload inH=1904, V i g_config NECHAT.",
+                .help2  = "Vysledek 8 vs 9 (2026-08-20): payload (8) = Err70, ale POMER scaleru (9)\n"
+                          "PREZIL a propsal se (11acc=10003, zadny CRASH). Osmicka ale menila naraz\n"
+                          "H i V payloadu a k tomu V rodinu g_configu = jeden velky skok.\n"
+                          "Tahle polozka meni JEDINOU vec: inH = 1904. V zustava nativni, do\n"
+                          "g_configu se nesaha, te2 se nesaha.\n"
+                          "CIL: SIZE = 1904x768 -> plna sirka pri nativni vysce.\n"
+                          "TEST: studeny start -> ON -> 1x ~5 s -> x5 -> ~20 s -> dump V x5.\n"
+                          "KLIC: 11394 = 2ff076f (1904x768) + zadny CRASH00.\n",
+            },
+            {
+                .name   = "B930-11 H + pomer 1/3",
+                .priv   = (int*)&b927_on[11],
+                .max    = 1,
+                .choices = CHOICES("OFF", "ON"),
+                .help   = "Polozka 10 + V pomer 1/3 = prvni pokus o skutecny desqueeze.",
+                .help2  = "Spoji dve veci, ktere samostatne PREZILY: plnou sirku pres payload (10)\n"
+                          "a zmenu V pomeru nativniho deskriptoru (9).\n"
+                          "TEST: studeny start -> ON -> 1x ~5 s -> x5 -> ~20 s -> dump V x5.\n"
+                          "KLIC: 11394 = 2ff076f + 11acc = 00010003 + obraz.\n",
+            },
+            {
+                .name   = "B931-12 H + srovnat V na 768",
+                .priv   = (int*)&b927_on[12],
+                .max    = 1,
+                .choices = CHOICES("OFF", "ON"),
+                .help   = "Polozka 10 + SIZE V srovnane na 768 = odstranit vodorovne trhani.",
+                .help2  = "Polozka 10 dala POPRVE skutecny obraz v x5 s plnou sirkou: 1a00c=2ff076f\n"
+                          "(1904x768), nativni scaler, ph=4, ZADNY Err70. Zbylo vodorovne trhani\n"
+                          "a dump ukazuje proc: 11394 = 4f9076f (V=1274) vs 1a00c = 2ff076f (V=768)\n"
+                          "-> konzument ceka vic radku, nez producent pise.\n"
+                          "Tahle polozka srovna obe V na 768 (payload inV = 0x300). Nic jineho:\n"
+                          "zadne g_config zapisy, zadny te2, zadny pomer.\n"
+                          "TEST: studeny start -> ON -> 1x ~5 s -> x5 -> ~20 s -> dump V x5.\n"
+                          "KLIC: 11394 = 2ff076f (shodne s 1a00c) + obraz bez trhani.\n"
+                          "(Desqueeze prijde az potom - a NE pres pomer scaleru: polozka 11 ukazala,\n"
+                          " ze to udela hrebenove obrazky, protoze konzument o zkracene V nevi.)\n",
+            },
+            {
+                .name   = "B945-X1 Bilal height-recover",
+                .priv   = (int*)&b945_on,
+                .max    = 1,
+                .choices = CHOICES("OFF", "ON"),
+                .help   = "EDMAC#24 redirect + C0F08184 + EDMAC#9 nad RAW_V — v X1, kde defekt je.",
+                .help2  = "MERENI 2026-08-20 (dvojice _B/_N z jednoho behu, zarovnano nahoru):\n"
+                          "  vodorovne hrany sedi na 2-4 px -> do stran NECHYBI nic\n"
+                          "  svisle: nahled 142 px vs reference 260 px = pokryva 54,6 % vysky\n"
+                          "  teorie: 1274 z 2340 radku = 54,4 %  -> shoda na 0,2 %\n"
+                          "=> nahled dostane HORNICH 1274 radku a zbytek se zahodi. Defekt je v X1.\n"
+                          "Bilaluv fix (jeho vlastni slova): EDMAC_24_Redirect PRVNI (jinak raw\n"
+                          "corruption), pak zvednout C0F08184 a EDMAC_9_Vertical NAD skutecne RAW_V.\n"
+                          "Tady: e24 (X1) + C0F08184 = 2401 + recover (val-match 0x525) + EDMAC#9 ya.\n"
+                          "TEST: studeny start -> tuto polozku ON -> LV v 1x ~20 s -> logy.\n"
+                          "KLIC: DVLP 08184 = 961 (2401) + ed9s subs>0, a v RUN_ANALYSIS.png\n"
+                          "musi pravy pruh POVYROST z ~142 px k ~260 px (doplnit parapet a podlahu).\n"
+                          "Kdyz nic: sweep `bilal_recover` (u Bilala taky empiricky 22/171/284/820).\n",
+            },
+            {
+                .name   = "B947-X1 pomer ve scaleru",
+                .priv   = (int*)&b947_mode,
+                .max    = 4,
+                .choices = CHOICES("OFF", "1 pomer only", "2 pomer+payload", "3 desqueeze /3", "4 pomer bez paru"),
+                .help   = "Druha polovina Bilalova paru: B945 otevrel ingest, tohle prida SHRINK.",
+                .help2  = "B945 BEH 2026-08-20 vecer: par POPRVE dosedl (08184=961, ed9s=8/2, e24 ok,\n"
+                          "fs=0 = zadna kontaminace) a pipeline zila (req=07/07, LIVE, 23,3 fp/s).\n"
+                          "Downstream se ale nehnul (11394=1a00c=4f9076f, g164=4fa, 11acc=0) a _R dump\n"
+                          "ma duchy + pruh smeti dole => ingest sype ~2400 radku do cesty, ktera je\n"
+                          "cela 1274 a svisle NEPREVZORKOVAVA (entry (1,4)=0x01E4CD54 ma ratio 1/1).\n"
+                          "ROM FUN_0068b1f8: out = (te2+0x50) x in / (te2+0x54). EEKO: SIZE = ratio x in.\n"
+                          "  1 = jen pomer 1274/2402 (payload nechat) - co si scaler vezme sam?\n"
+                          "  2 = pomer + payload inV=2402 -> SIZE zustava 1274, meni se JEN odkud\n"
+                          "      tech 1274 radku je = PLNE FOV (tohle je hlavni kandidat)\n"
+                          "  3 = pomer 800/2402 + payload inV=2402 -> out 800 = pravy desqueeze\n"
+                          "  4 = pomer bez Bilalova paru (kontrola: utahne to scaler sam?)\n"
+                          "TEST: studeny start -> nastavit JEDNU hodnotu -> LV v 1x ~20 s -> logy.\n"
+                          "KLIC: B947 subs>0, 11acc != 0, a v RUN_ANALYSIS.png musi prijet SPODEK.\n",
+            },
+            {
+                .name   = "B940 grace po startu ML",
+                .priv   = (int*)&b940_grace_s,
+                .max    = 60,
+                .unit   = UNIT_TIME,
+                .help   = "Po startu ML N sekund NEDELAT NIC -> prvni LV je uplne stock.",
+                .help2  = "User: C je taky stretch, a po per-LV delayi se objevil kaleidoskop.\n"
+                          "Duvod obojiho: (1) i pri nativnim 6804=0528011B uz ma crop_rec\n"
+                          "nainstalovane CMOS/ADTG/engio hooky, takze konfiguraci ovlivni -> stock\n"
+                          "reference se ziska jen tak, ze modul chvili NEDELA NIC; (2) prepnuti\n"
+                          "presetu ZA BEHU LV prekryje dva obrazy = kaleidoskop.\n"
+                          "B940: prvnich N s po startu ML se neinstaluji hooky ani nenastavuje\n"
+                          "preset; nasazeni se pak provede az kdyz LV NEBEZI, takze se projevi\n"
+                          "pri dalsim vstupu do LV, ne uprostred nej.\n"
+                          "POSTUP: zapnout kameru -> hned do LV -> nechat ~15 s (stock, tady vznikne\n"
+                          "referencni snimek 'B') -> vystoupit z LV -> znovu do LV = uz s 1x3.\n"
+                          "Default 20 s, OFF = puvodni chovani.\n"
+            },
+            {
+                .name   = "B935-13 12 + zaplnit diru (5,4)",
+                .priv   = (int*)&b927_on[13],
+                .max    = 1,
+                .choices = CHOICES("OFF", "ON"),
+                .help   = "Polozka 12 + jediny te2 zapis: dira (5,4) <- KOPIE NATIVNI (5,0).",
+                .help2  = "V dumpu polozky 12: TE2SEL sel=df74 mi=5/4 selOut=0/0 = selektor sedi\n"
+                          "na DIRE (5,4), ktera je cela nulova. ROM fakt (2026-08-19): majory 4/5/6\n"
+                          "minor 4 = 232 nul, a mi=5/4 v x5 se objevuje presne v kazdem mrtvem behu.\n"
+                          "Kdyz se te2 vubec nedotykame (10-12), dira zustane prazdna -> neplatny\n"
+                          "deskriptor -> job nema podle ceho bezet -> zamrznuty obraz.\n"
+                          "Tohle je JEDINY te2 zapis, ktery ma smysl: zadna cizi geometrie, zadny\n"
+                          "klon z (1,4) (ten bisekce oznacila za vinika), jen aby slot nebyl prazdny.\n"
+                          "TEST: studeny start -> ON -> 1x ~5 s -> x5 -> ~20 s -> dump V x5.\n"
+                          "KLIC: LVBUF = LIVE (ne FROZEN) + TE2SEL selOut != 0/0 + 11394 = 2ff076f.\n",
             },
             {
                 .name   = "B869-4 diag zoom 576",
@@ -5659,6 +6072,99 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
      * transition is in flight (B865 test: master toggles mid-transition wedged the path,
      * req=13/07 lv=0). OFF stays immediate = recovery lever. */
     /* B869 — map the four exclusive switches onto the master level (rising edge wins) */
+    /* B926 — JEDEN BUILD = JEDNA ÚROVEŇ (user 2026-08-20).
+     * Přepínání úrovní za běhu se ukázalo jako neměřitelné: po `APPLY OFF` zůstávaly zbytky
+     * (ROM patch, RAM tabulky, stav LV path) a i samotné vypnutí skončilo Err70. Rollback v RAM
+     * tohle spolehlivě neuklidí — jediný čistý reset je power-cycle. Proto je úroveň zadrátovaná
+     * v buildu a jediné, co se přepíná, je ON/OFF; každý test = svůj build + svůj studený start. */
+    {   /* B927 — exkluzivita + odvození úrovně */
+        static int b927_prev[14] = {0};
+        for (int k = 1; k <= 13; k++) {
+            if (b927_on[k] && !b927_prev[k])
+                for (int m = 1; m <= 13; m++) if (m != k) b927_on[m] = 0;
+        }
+        int lvl = 0;
+        for (int k = 1; k <= 13; k++) if (b927_on[k]) { lvl = k; break; }
+        b924_level = lvl;
+        for (int k = 1; k <= 13; k++) b927_prev[k] = b927_on[k];
+        /* 1..7 = kumulativně jako dosud; 8 = readout+payload BEZ te2; 9 = readout + te2 POUZE poměr */
+        b928_f_buffer  = (lvl >= 2);
+        b928_f_cmos    = (lvl >= 3);
+        b928_f_readout = (lvl >= 4);
+        b928_f_te2     = (lvl >= 5 && lvl <= 7);
+        b928_f_payload = (lvl >= 6 && lvl <= 7) || (lvl == 8) || (lvl >= 10 && lvl <= 13);
+        b928_f_pay_h   = (lvl >= 10 && lvl <= 13);                    /* jen H */
+        b928_f_pay_v768 = (lvl == 12) || (lvl == 13);                 /* + srovnat SIZE V na 768 */
+        b928_f_holefill = (lvl == 13);                                /* + zaplnit díru (5,4) */
+        b928_f_recover = (lvl == 7);
+        b928_f_ratio   = (lvl == 9) || (lvl == 11);
+    }
+    {   /* B938 — startup delay pro 1x3 */
+        /* B939 — B938 delay nestačil: `_B` se pořád neudělal, protože Canon zapisuje readout
+         * batch HNED při startu LV, ještě než tenhle tik stihne `crop_preset` vynulovat — hook
+         * tak aplikuje 1x3 z hodnoty, která tam zůstala z minula. Řešení: držet `crop_preset = 0`
+         * už KDYŽ LV NEBĚŽÍ, takže start LV zastihne preset vypnutý a batch projde nativní. */
+        /* B940 — grace: nesahat na nic; po jejím vypršení nasadit AŽ když LV neběží, aby se
+         * preset nikdy nepřepínal uprostřed živého LV (to dělalo „kaleidoskop"). */
+        /* B941 — user: „stačí první 5 s delay, hned dump a po 5 s lvreinit" (musel to dělat
+         * ručně 2× košem/menu). Takže po vypršení grace nasadíme preset a **sami** si vyžádáme
+         * LV refresh — modul na to má prověřenou cestu: `lv_dirty` → zoom bounce pod uilockem
+         * (crop_rec.c:8195, `set_zoom(1↔5)`), tedy žádné přepínání presetu uprostřed živého LV,
+         * což byl zdroj „kaleidoskopu". */
+        if (b940_in_grace()) {
+            crop_preset = 0;
+            b940_applied = 0;
+        } else if (!b940_applied) {
+            update_patch();                 /* nasadit preset */
+            b940_applied = 1;
+            b941_reinit_req = 1;            /* a hned si vyžádat LV reinit (zoom bounce) */
+        }
+    }
+    {   /* B945 — X1 height-recover (Bilalův pár), zapíná/vypíná se s položkou */
+        static int b945_prev = 0;
+        int b945_ok = (b945_on && lv && is_movie_mode() && !RECORDING
+                       && CROP_PRESET_MENU == CROP_PRESET_1x3 && lv_dispsize == 1);
+        if (b945_ok) {
+            /* B946 — ⚠️ B945 běh byl kontaminovaný CIZÍ položkou: v X1 vyšlo `DVLP 08184=640`
+             * (=1600) místo našich 2401, a `184=5/1`. 1600 je hodnota `hivw_arm=5`, kterou
+             * nastavuje starý master `fullset_arm` na své hraně. Takže se aplikovala stará
+             * V2 sada, ne Bilalův recover — a to „šílené disko" bylo z ní.
+             * Proto B945 nově VYPÍNÁ konkurenční mastery, jinak jejich hrana přebije naše
+             * hodnoty a měříme něco jiného, než si myslíme. */
+            fullset_arm = 0; b882_arm = 0;
+            e24_arm  = 1;                                  /* make-room PRVNÍ (X1 varianta) */
+            hivw_arm = 8;                                  /* C0F08184 = RAW_V-1 + recover  */
+            ved9_ya  = (int)((BILAL_RAW_V - 1) + (uint32_t)bilal_recover);
+            ved9_arm = 1;                                  /* EDMAC#9 ya = totéž            */
+        } else if (b945_prev && !b945_on) {
+            e24_arm = 0; hivw_arm = 0; ved9_arm = 0;
+        }
+        b945_prev = b945_on;
+    }
+    {   /* B947 — poměr ve scaleru + (mimo mode 4) tentýž Bilalův pár co B945.
+         * Vlastní zápis te2/payloadu dělá cam_dump b4_hook synchronně; tady se jen armuje
+         * a při ZMĚNĚ režimu se vyžádá nativní bounce, aby reconfigure to nové přečetl. */
+        static int b947_prev = 0;
+        int b947_ok = (b947_mode && lv && is_movie_mode() && !RECORDING
+                       && CROP_PRESET_MENU == CROP_PRESET_1x3 && lv_dispsize == 1);
+        b947_pair = (b947_mode != 4);
+        if (b947_ok) {
+            if (b947_pair) {
+                fullset_arm = 0; b882_arm = 0;             /* B946 — žádná kontaminace     */
+                e24_arm  = 1;                              /* make-room PRVNÍ (X1)         */
+                hivw_arm = 8;                              /* C0F08184 = RAW_V-1 + recover */
+                ved9_ya  = (int)((BILAL_RAW_V - 1) + (uint32_t)bilal_recover);
+                ved9_arm = 1;
+            } else {
+                e24_arm = 0; hivw_arm = 0; ved9_arm = 0;   /* mode 4 = poměr samotný       */
+            }
+        } else if (b947_prev && !b947_mode) {
+            e24_arm = 0; hivw_arm = 0; ved9_arm = 0;
+        }
+        if (b947_mode != b947_prev && lv) b941_reinit_req = 1;   /* bounce = reconfigure   */
+        b947_prev = b947_mode;
+    }
+    anamorf_sw_full = (b924_level >= 1);
     {
         static int sw_p1 = 0, sw_p2 = 0, sw_p3 = 0, sw_p4 = 0;
         if (anamorf_sw_clean   && !sw_p1) { anamorf_sw_readout = anamorf_sw_full = anamorf_sw_diag = 0; anamorf_master = 1; }
@@ -5682,6 +6188,7 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
             ok_cnt = wait_cnt = 0;
             if (anamorf_active == 0) {
                 gcfg_h_seed = 0; x5_1x3_arm = 0; x5_cmos_variant = 0;
+                e24_arm = 0; hivw_arm = 0; ved9_arm = 0;   /* B920 — odzbrojit celou sadu */
                 pending_base = 0;
                 anamorf_set_phase(0);
             } else {
@@ -5689,6 +6196,23 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
                 anamorf_set_phase(1);
             }
         }
+        /* B909 — ENGAGE ONLY IN x5. B907/B908 armed in X1 (so the te2 pre-write could run
+         * there) and the readout hold came out half-applied or not at all: B908 x5 ended at
+         * 6804=0x56601EB / TimerA=0x205 / 713c=0x566 = pure x5 native, B907 at a MIX
+         * (TimerA=0x1b7 but 6804=0x528011B), whereas every run that armed while already in x5
+         * (B860(b), B906) reached the full verbatim signature 6804=0x0962011B / 0x1b7 / 0x94a.
+         * Reason: the x5 configuration batch is written while lv_dispsize has not become 5 yet,
+         * and the substitution blocks (reg_override_1x3 @ `x5_1x3_arm >= 3 && lv_dispsize == 5`,
+         * engio 6804 gate) are keyed on lv_dispsize -> the batch passes unpatched.
+         * A 1/1 te2 descriptor over a native 1152x768 readout is exactly the underrun that
+         * kills the YUV job (Err70). So: te2 pre-write stays in X1 (it is only safe there),
+         * the readout engage goes back to x5. The buffer enlarge moved OUT of here into the
+         * X1 block below, because B899 proved it must be live BEFORE the x5 transition. */
+        /* B915 — engage back in X1. B909 moved this to ds==5 because arming in X1 left the
+         * readout half-applied; the B914 trace shows why that was the wrong cure: the x5 batch
+         * is written BEFORE lv_dispsize flips, so by the time an ds==5 engage runs, the
+         * reconfigure is already built native. With the value-keyed catch above, x5_1x3_arm
+         * must be live BEFORE the zoom - i.e. set here, in X1. */
         if (pending_base && anamorf_active >= 1 && lv && is_movie_mode() && !RECORDING
             && CROP_PRESET_MENU == CROP_PRESET_1x3 && !lv_path_transition_busy())
         {
@@ -5699,13 +6223,23 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
                          anamorf_set_phase(0); break;              /* clean x5, done */
                 case 4:  x5_1x3_arm = 1; x5_cmos_variant = 0;
                          break;                                    /* diag: seed later, ph=1 */
-                default: x5_1x3_arm = 3; x5_cmos_variant = 12;     /* 2/3: verbatim readout —
+                default: x5_1x3_arm    = b928_f_readout ? 3 : (b928_f_cmos ? 1 : 0);
+                         x5_cmos_variant = b928_f_cmos ? 12 : 0;
+                         /* B920 — Bilalův develop-ingest height-recover, koherentně a v pořadí,
+                          * které si sám vynucuje: nejdřív make-room (EDMAC#24 redirect), pak
+                          * C0F08184 a EDMAC#9 nad RAW_V. Zapíná se s armem, aby to bylo živé
+                          * dřív, než přijde první x5 reconfigure. */
+                         if (b928_f_recover) {
+                             e24_arm  = 2;                   /* make-room, x5 */
+                             hivw_arm = 7;                   /* C0F08184 = RAW_V-1 + recover */
+                             ved9_ya  = (int)((BILAL_RAW_V - 1) + (uint32_t)bilal_recover);
+                             ved9_arm = 1;                   /* EDMAC#9 ya = totéž */
+                         }
+                         /* 2/3: verbatim readout —
                          * single direct engage, exactly the proven B860(b) flow */
-                         /* B899 — buffer enlarge MUST be active BEFORE x5 transition.
-                          * B898 Err70: two menu items → buffer not ready when x5 started.
-                          * User: "pokud se ma nastavit naraz, musi to byt jedna polozka."
-                          * Merge buffer enlarge into the anamorf machine (one action). */
-                         if (!afull_patched) {
+                         /* B915 — buffer enlarge back here, together with the readout arm:
+                          * one action in X1, live before the x5 transition starts (B899). */
+                         if (b928_f_buffer && !afull_patched) {
                              patch_instruction(0xFF166108, 0xE3A0070A, 0xE3A00714, "B899 case8 0x500000");
                              patch_instruction(0xFF166114, 0xE28C270A, 0xE28C2714, "B899 case9 +0x500000");
                              patch_instruction(0xFF166124, 0xE28C2832, 0xE28C285A, "B899 case10 +0x5a0000");
@@ -5734,14 +6268,27 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
                         wait_cnt = 0;
                         if (++ok_cnt >= 20) {
                             ok_cnt = 0;
-                            if (anamorf_active == 3) {
-                                /* B867 — B866 test showed Canon ITSELF rebuilds g_config to
-                                 * the 1x3 template once the verbatim readout holds (BBOX:
-                                 * cH=770 cV=4fa, 1A00C followed to 1904, d38/c13 coherent).
-                                 * Only the EEKO half (11394/11ACC/11B9C) stayed stale/zero =
-                                 * the frozen image. So no seed at first: fire ONE plain
-                                 * re-bounce so EEKO's reconfigure re-reads CANON's own
-                                 * 1904 dims (B863 proved a bounce makes EEKO re-derive). */
+                            if (anamorf_active == 3 && b907_pw_ok && b910_cap_ok) {
+                                /* B911 — ORDERING FIX. The B910 run showed the trap in writing
+                                 * te2 before the first zoom: `HANG(fp-stall) ds=5 ... armed x5=0
+                                 * 11394=4f9076f g15c=770 g164=4fa comp=4ff` = g_config and SIZE
+                                 * were still the X1 1904x1274 block, the sensor was running x5
+                                 * NATIVE (6804=0x56601EB, X5FW arm=0) and `GSEED ph=1` = the
+                                 * engage never ran, because the x5 entry transition never
+                                 * completed (req=13/07). The te2 descriptor promising 1904 at a
+                                 * moment when the readout is still native makes the ENTRY itself
+                                 * incoherent -> the transition stalls -> the engage that would fix
+                                 * the readout is gated on that same transition = deadlock. B909
+                                 * got through only by winning the race.
+                                 * So te2 must become 1904 only AFTER the 1x3 readout is verified,
+                                 * and it may only be written where it is not being read: in X1.
+                                 * Both are satisfied by writing it in the X1 LEG OF THIS BOUNCE —
+                                 * dispsize is 1, mi1 is 1/4, the pipeline is settled (two frames
+                                 * waited), and the x5 leg right after re-reads it while the
+                                 * verbatim readout is already engaged.
+                                 * (B901 proved the write inside a reconfigure is safe; B903 proved
+                                 * writing it in LIVE x5 hard-hangs; B907 proved the X1 write lands
+                                 * and holds. This is those three facts combined.) */
                                 anamorf_set_phase(3);
                                 info_led_on();
                                 gui_uilock(UILOCK_EVERYTHING);
@@ -5749,6 +6296,17 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
                                 prop_request_change_wait(PROP_LV_DISPSIZE, &rb1, 4, 1000);
                                 extern int wait_lv_frames(int num_frames);
                                 wait_lv_frames(2);
+                                if (lv_dispsize == 1 && MEM(0x01E8053C + 0x10) != 5
+                                    && MEM(0x01E4DBD4 + 0xd0) != 3)
+                                {
+                                    for (int _i = 0; _i < 0xE8; _i += 4) {
+                                        uint32_t _v = MEM(0x01E4CD54 + _i);   /* (1,4) X1 1x3 */
+                                        MEM(0x01E4DBD4 + _i) = _v;            /* (5,0)        */
+                                        MEM(0x01E4DF74 + _i) = _v;            /* (5,4) hole   */
+                                        MEM(0x01E4E3FC + _i) = MEM(0x01E4E05C + _i);  /* (6,4) */
+                                    }
+                                    b907_pw++;
+                                }
                                 int rb5 = 5;
                                 prop_request_change_wait(PROP_LV_DISPSIZE, &rb5, 4, 1000);
                                 gui_uilock(UILOCK_NONE);
@@ -5807,6 +6365,129 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
      * If Err70 gone → (A), stable 1904 active scaler → then desqueeze ratio. If Err70 persists
      * → (B) architectural → pivot to idx=1 / compositor coherent set. Latch resets on state exit.
      * Restored by power-cycle. Gated applied x5 + 1x3. */
+    /* B907 — te2 PRE-WRITE while still in X1. The B906 dump closed the trigger question:
+     * GATE=bf, the ONE missing member is !lv_path_transition_busy() (req=17 vs app=07), and
+     * APP bit 0x10 = EEKO stage +0x1c (YUV) completion ([[project_app_handshake_x10_drift_2026_08_15]]:
+     * fn_188b8 zeroes APP on entry, stages set their bit on completion). So in the failure
+     * state the transition semaphore NEVER clears -> the B905 bounce request, the automat's
+     * applied_x5 (ph stuck at 9) and every other downstream step of ours are gated on exactly
+     * the thing that is broken. More bounces are structurally impossible, not just unlucky.
+     *
+     * B904 left ONE link open: the descriptors landed inside the reconfigure but AFTER EEKO
+     * had already read them (SCAL 11acc=20002d 11ac8=1 = pre-clone 45/32), so it was one pass
+     * short. Writing them EARLIER is the only ordering that dominates, and X1 is where it is
+     * safe to do so: the selector is entry = TBL + mi1*0x488 + mi2*0xE8 with mi1 = state[+0x10]
+     * (F2), and in X1 mi1 is 1 or 4 -> the (5,*) and (6,4) entries we touch are NOT being read
+     * by EEKO at all. That is the difference from B903 (same write, from the tick, but in x5
+     * where mi1=5 IS live = torn read = hard hang). (4,4) is deliberately NOT written here:
+     * mi1=4 (develop) is live in X1, so it stays in the b4_hook where the pipeline is down.
+     *
+     * Reversible: the native 0xE8 bytes are saved on first write and put back when the item is
+     * disarmed in X1, so a test no longer needs a power-cycle to get the table back. */
+    {
+        static uint8_t  b907_sav[3][0xE8];
+        static int      b907_saved = 0;
+        static const uint32_t B907_DST[3] = { 0x01E4DBD4, 0x01E4DF74, 0x01E4E3FC };
+        int b907_mi1 = MEM(0x01E8053C + 0x10);
+        int b907_x1_safe = (lv && is_movie_mode() && !RECORDING && lv_dispsize == 1
+                            && b907_mi1 != 5 && b907_mi1 != 6 && !lv_path_transition_busy());
+    /* B914 — sampler (pure read, always on). */
+    {
+        static uint32_t prev0 = 0xFFFFFFFF, prev1 = 0xFFFFFFFF, t0 = 0;
+        uint32_t req = MEM(0x01E8053C + 0x28), app = MEM(0x01E8053C + 0x2c);
+        uint32_t mi1 = MEM(0x01E8053C + 0x10);
+        uint32_t r6804 = shamem_read(0xC0F06804);
+        uint32_t w0 = ((uint32_t)(lv_dispsize & 0xF) << 28) | ((mi1 & 0xF) << 24)
+                    | ((uint32_t)(anamorf_phase & 0xF) << 20)
+                    | ((uint32_t)((anamorf_active + 1) & 0xF) << 16)
+                    | ((req & 0xFF) << 8) | (app & 0xFF);
+        if (w0 != prev0 || r6804 != prev1) {
+            if (!t0) t0 = (uint32_t)get_ms_clock();
+            int i = b914_n % B914_N;
+            b914_w0[i] = w0;
+            b914_w1[i] = r6804;
+            b914_w2[i] = (uint32_t)get_ms_clock() - t0;
+            b914_n++;
+            prev0 = w0; prev1 = r6804;
+        }
+    }
+
+        /* B911 — this X1 block now only PREPARES (buffer + capture) and re-asserts the te2
+         * clone once the bounce has already established it (phase >= 3). Writing te2 before the
+         * first zoom is what deadlocked the x5 entry in B910 — see the ph2 block. */
+        if (b907_x1_safe && anamorf_active >= 2 && CROP_PRESET_MENU == CROP_PRESET_1x3)
+        {
+            /* B913 — buffer enlarge moved OUT of here, to just before the bounce. User report
+             * for B912: X1 was "cartoon and stretched but running" while `te2clone=no pw=0`
+             * proved we wrote nothing else in X1 that run — so the LV YUV buffer patch is what
+             * disturbs the live X1 preview. B899's rule ("must be live before the 1904 traffic")
+             * is still honoured: nothing claims 1904 until phase 3 now, and the patch lands
+             * right before that bounce. */
+            /* B911 — save the native te2 bytes at ARM time, i.e. before any clone exists, so the
+             * OFF restore works no matter which path wrote the descriptors. */
+            if (!b907_saved && MEM(0x01E4DBD4 + 0xd0) != 3) {
+                for (int _e = 0; _e < 3; _e++)
+                    for (int _i = 0; _i < 0xE8; _i += 4)
+                        *(uint32_t*)&b907_sav[_e][_i] = MEM(B907_DST[_e] + _i);
+                b907_saved = 1;
+            }
+            /* B910 — capture the X1-1x3 native g_config geometry while we are standing in it. */
+            for (int _k = 0; _k < 10; _k++) b910_x1g[_k] = MEM(0x01E81A80 + B910_OFS[_k]);
+            b910_cap_ok  = 1;
+            b910_cap_15c = b910_x1g[5] & 0xFFFF;
+            b910_cap_164 = b910_x1g[6] & 0xFFFF;
+            /* B915 — te2 back at arm time. It is only a trap while the x5 entry would meet it
+             * with a NATIVE readout (B910); with the value-keyed catch the entry batch is 1904
+             * from its first word, so descriptor and readout now agree from the start. */
+            if (b928_f_holefill && MEM(0x01E4DF74 + 0x00) == 0) {
+                /* B935 — díra (5,4) ← kopie NATIVNÍ (5,0). Bezpečné okno: jsme v X1, kde
+                 * selektor bere mi1=1/4, takže (5,*) nikdo nečte (B907 dokázal). */
+                for (int _i = 0; _i < 0xE8; _i += 4)
+                    MEM(0x01E4DF74 + _i) = MEM(0x01E4DBD4 + _i);
+                b907_pw++;
+            }
+            if ((b928_f_te2 || b928_f_ratio) && MEM(0x01E4DBD4 + 0xd0) != 3)  /* B928 */
+            {
+                if (!b907_saved) {
+                    for (int _e = 0; _e < 3; _e++)
+                        for (int _i = 0; _i < 0xE8; _i += 4)
+                            *(uint32_t*)&b907_sav[_e][_i] = MEM(B907_DST[_e] + _i);
+                    b907_saved = 1;
+                }
+                if (b928_f_te2) {
+                    /* plný klon (5,0)/(5,4) z (1,4) + poměr + V dim — varianta, kterou bisekce
+                     * označila za PRVNÍ rozbíjející (úroveň 5) */
+                    for (int _i = 0; _i < 0xE8; _i += 4) {
+                        uint32_t _v = MEM(0x01E4CD54 + _i);          /* (1,4) = X1 1x3 entry */
+                        MEM(0x01E4DBD4 + _i) = _v;                   /* (5,0)                */
+                        MEM(0x01E4DF74 + _i) = _v;                   /* (5,4) díra           */
+                        MEM(0x01E4E3FC + _i) = MEM(0x01E4E05C + _i); /* (6,4) díra <- (6,0)  */
+                    }
+                    MEM(0x01E4DBD4 + 0x50) = 1u;  MEM(0x01E4DBD4 + 0x54) = 3u;
+                    MEM(0x01E4DF74 + 0x50) = 1u;  MEM(0x01E4DF74 + 0x54) = 3u;
+                    MEM(0x01E4DBD4 + 0x08) = 0x962u;  MEM(0x01E4DF74 + 0x08) = 0x962u;
+                } else {
+                    /* B928 úroveň 9 — MINIMÁLNÍ zásah: nechat NATIVNÍ x5 deskriptor a změnit
+                     * jen V poměr (ROM `FUN_0068b1f8`: out = (+0x50) × in / (+0x54)).
+                     * Nativně je 45/32 (enlarge); 1/3 z něj udělá shrink na třetinu. Žádný cizí
+                     * deskriptor, žádné cizí dims — testuje se, jestli rozbíjí KLON, nebo už
+                     * samotná změna poměru. */
+                    MEM(0x01E4DBD4 + 0x50) = 1u;  MEM(0x01E4DBD4 + 0x54) = 3u;
+                }
+                b907_pw++;
+            }
+        }
+        else if (b907_x1_safe && b907_saved && anamorf_active == 0)
+        {
+            for (int _e = 0; _e < 3; _e++)
+                for (int _i = 0; _i < 0xE8; _i += 4)
+                    MEM(B907_DST[_e] + _i) = *(uint32_t*)&b907_sav[_e][_i];
+            b907_saved = 0;
+            b907_pw_rest++;
+        }
+        b907_pw_ok = (MEM(0x01E4DBD4 + 0xd0) == 3);
+    }
+
     {
         static uint32_t b881_burst = 0;
         /* B906 — GATE FORENSICS. B905 test: APPLIED said armed (aa=3 master=3) but bnc=0,
@@ -5961,11 +6642,24 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
          * proved EEKO reads the seed (down-test 576 → visible zoom-in for ~1s). 576<display =
          * magnify; 1904>display = the scaler shrinks 1904→~1152 = HORIZONTAL DESQUEEZE (goal).
          * Needs combo=3 (1904-wide readout) so there's real data; V left fully native = isolate H. */
+        /* B910 — SEED THE WHOLE COHERENT SET, not just H. The B909 stall snapshot named the
+         * failure exactly: `HANG(fp-stall) ... 11394=2ff047f g15c=480 g164=4fa` = H native 1152
+         * while V already carried our 1274, and after the H-only seed it became H=1904 with
+         * +0x144/+0x214 still 768 = a g_config that is internally split. CLAUDE.md's own rule
+         * for this lever is "RAISE ALL TOGETHER (partial = ratio assert / freeze)", and every
+         * partial variant we have run since B870 has produced the same mixed signature.
+         * Values are not guessed: they are the X1-1x3 native words captured in the X1 prep
+         * block above — the geometry Canon itself runs coherently (1904x1274 preview).
+         * The down-test (level 2, 576) stays H-only on purpose: it is a pure probe. */
         uint32_t inH = (gcfg_h_seed == 2) ? 576u : 1904u;
-        MEM(gb + 0x040) = (MEM(gb + 0x040) & 0xFFFFu) | (inH << 16);   /* in H (hi16) */
-        MEM(gb + 0x150) = inH;
-        MEM(gb + 0x15C) = inH;                                          /* inH = EEKO 11394/1A00C src */
-        MEM(gb + 0x170) = inH;
+        if (gcfg_h_seed == 2 || !b910_cap_ok) {
+            MEM(gb + 0x040) = (MEM(gb + 0x040) & 0xFFFFu) | (inH << 16);   /* in H (hi16) */
+            MEM(gb + 0x150) = inH;
+            MEM(gb + 0x15C) = inH;                                          /* EEKO 11394/1A00C src */
+            MEM(gb + 0x170) = inH;
+        } else {
+            for (int _k = 0; _k < 10; _k++) MEM(gb + B910_OFS[_k]) = b910_x1g[_k];
+        }
         gcfg_seed_cnt++;
     }
 
@@ -7619,26 +8313,45 @@ if (CROP_PRESET_MENU == CROP_PRESET_1x3 || CROP_PRESET_MENU == CROP_PRESET_anamo
     }
     
     int bounced_here = 0;   /* B777: don't reconfigure twice in one tick */
-    if (lv_dirty)
+    /* B942 — žádost o reinit se NESMÍ zahodit, když je zrovna transition busy: příznak se maže
+     * až ve chvíli, kdy bounce opravdu proběhl (jinak by uživatel zase musel klikat ručně). */
+    int b941_forced = b941_reinit_req;
+    if (lv_dirty || b941_forced)
     {
         /* do we need to refresh LiveView? */
-        if (crop_rec_needs_lv_refresh())
+        if (crop_rec_needs_lv_refresh() || b941_forced)
         {
             /* let's check this once again, just in case */
             /* (possible race condition that would result in unnecessary refresh) */
             msleep(500);
-            if (crop_rec_needs_lv_refresh() && !lv_path_transition_busy())
+            for (int _w = 0; _w < 40 && lv_path_transition_busy(); _w++) msleep(50);  /* B943 */
+            if ((crop_rec_needs_lv_refresh() || b941_forced) && !lv_path_transition_busy())
             {
                 info_led_on();
                 gui_uilock(UILOCK_EVERYTHING);
+                /* B944 — user: „proč nepoužiješ nativní funkci pro lv_reinit?" Odpověď má dvě
+                 * části. `PauseLiveView()/ResumeLiveView()` je na 5D3 **doložená slepá ulička**
+                 * (B837, 2026-08-16): Resume selhaný uprostřed přechodu nechá LV pozastavené a
+                 * kamera skončí v přehrávání bez cesty zpět (`lv=0`, stale `ds=5`, `req=07/17`).
+                 * ALE nativní cesta v tomhle souboru existuje a je prověřená (B860b/B906 engage):
+                 * `prop_request_change_wait(PROP_LV_DISPSIZE, …, 1000)` + `wait_lv_frames(2)`,
+                 * tedy property request, který si sám počká na potvrzení. Já se místo toho
+                 * napojil na starší `set_zoom()` a dopsal si vlastní polling = horší verze
+                 * něčeho, co už tu bylo. Nahrazeno prověřeným vzorem. */
                 int old_zoom = lv_dispsize;
-                set_zoom(lv_dispsize == 1 ? 5 : 1);
-                set_zoom(old_zoom);
+                int _zb = (old_zoom == 1) ? 5 : 1;
+                extern int wait_lv_frames(int num_frames);
+                prop_request_change_wait(PROP_LV_DISPSIZE, &_zb, 4, 1000);
+                wait_lv_frames(2);
+                prop_request_change_wait(PROP_LV_DISPSIZE, &old_zoom, 4, 1000);
+                wait_lv_frames(2);
                 gui_uilock(UILOCK_NONE);
                 info_led_off();
                 bounced_here = 1;
+                b941_reinit_req = 0;      /* B942: až teď je žádost splněná */
             }
         }
+        else b941_reinit_req = 0;         /* refresh nebyl potřeba */
         lv_dirty = 0;
     }
 
