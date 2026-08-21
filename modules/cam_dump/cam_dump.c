@@ -613,6 +613,46 @@ extern volatile int __attribute__((weak)) b928_f_payload;  /* B928 flag: payload
 extern volatile int __attribute__((weak)) b928_f_ratio;    /* B928 flag: jen V poměr */
 extern volatile int __attribute__((weak)) b928_f_pay_h;    /* B930 flag: payload jen H */
 extern volatile int __attribute__((weak)) b947_mode;       /* B947: 0=off,1..4 varianty poměru */
+extern volatile int __attribute__((weak)) b950_mode;       /* B950: Bilalova FOV sada v x5   */
+extern volatile int __attribute__((weak)) b950_armed;
+extern volatile int __attribute__((weak)) b952_nobounce;   /* B952 A/B: bounce potlačen */
+/* ===== B951 — ZÁCHYT PŘECHODU NA 1x3 (user 2026-08-21) ==============================
+ * User: „při startu po změně na 1x3 se na vteřinku ukáže roztažený obraz, ale přesně ten
+ * SPODEK, který nám chybí, pod ním už je bílo."  To je stav, kdy náhled spodní část
+ * PRÁVĚ UKAZUJE — nejcennější vodítko, co máme, a dosud nám celé utíkalo: dump 'N' čeká
+ * 1000 ms po přepnutí, takže záblesk byl vždycky dávno pryč.
+ * Kandidát na vysvětlení z paměti: `g_config +0x1b0` = svislá pozice okna kompozitoru
+ * (band-select Y-offset, zreverzováno z FUN_008e34d2) — proto se vzorkuje spolu s okny
+ * +0x184/+0x188 a celou geometrickou rodinou.
+ * Čistě pasivní: samá čtení + jeden lehký dump 'T'. Bez armu, vždy zapnuto. */
+#define B951_GCFG   0x01E81A80u
+#define B951_N      40
+static volatile uint32_t b951_ms[B951_N];
+static volatile uint32_t b951_w[B951_N][12];
+static volatile int      b951_n = 0;
+static volatile int      b951_tdone = 0;
+static volatile uint32_t b951_bms   = 0;   /* ms, kdy se zařadil dump 'B'      */
+/* ===== B953 — CHYTIT TEN ZÁBLESK I OBRAZEM ==========================================
+ * B951/B952 běh 2026-08-21 ho konečně změřil (vzorek t=9010 ms, přesně když `6804`
+ * přeskočí na 1x3): celý řetězec na ~400 ms spadne na MENŠÍ geometrii —
+ *   11394 = 1a00c = 2ff047f (1152x768)   místo 4f9076f (1904x1274)
+ *   g184 = 1b0, g188 = 47a               místo 1de / 4fa
+ *   3b054 = 30f048f (783x1167)           místo 4ff0777 (1279x1911)
+ * a `bnc = 0`, takže to NENÍ náš bounce (B952 ho potlačil) — dělá to Canon sám.
+ * Zdroj přitom dodává plný snímek, takže se do menšího okna vejde víc scény =
+ * userův „spodek" + nedopsané bílo pod ním. To je downscale-to-fit, který honíme.
+ *
+ * Dump na kartu ten stav NECHYTÍ: zápis 0,7 MB pipeline pozdrží (v řadě je 3s díra)
+ * a než se zapíše, je po něm — přesně proto vyšel dump 'T' identický s 'B'.
+ * Proto: při DETEKCI stavu zkopírovat zmenšenou luma (360x240, každý 2. px/řádek)
+ * do statické RAM (86 kB) a na kartu ji vysypat AŽ POTOM, mimo ten okamžik. */
+#define B953_W 360
+#define B953_H 240
+static uint8_t  b953_buf[B953_W * B953_H];
+static volatile int      b953_have = 0;   /* 0=nic, 1=v RAM, 2=zapsáno */
+static volatile uint32_t b953_ms = 0, b953_11394 = 0, b953_g184 = 0, b953_g188 = 0, b953_3b054 = 0;
+extern volatile int __attribute__((weak)) bilal_recover;   /* Preview_V_Recover (sweep knob) */
+extern volatile int __attribute__((weak)) e24_arm;
 /* B947 — poměr ve scaleru na ŽIVÉM X1 entry (1,4) = 0x01E4CD54 (memory: PROVEN X1 1x3,
  * 1904×1274, ratio 1/1 = bypass → proto je náhled horní výřez, ne decimace).
  * Zápis MUSÍ být synchronní (B903: te2 z tiku = hard hang) → sedí tady v b4_hooku,
@@ -1434,6 +1474,74 @@ static void v251_idle_task(void *unused)
                     base1x3_done = 1;
                     pt_tq_push('N', 0);          /* N = 1x3 v X1, s odstupem od přepnutí */
                 }
+                /* B951 — ⚠️ OPRAVA po analýze videa (IMG_5522.MOV, 2026-08-21): záblesk NENÍ
+                 * po přepnutí na 1x3. Na videu je vidět, že přijde UŽ VE 3x3, přesně když se
+                 * bere dump 'B' — overlay v tom snímku hlásí `Dump #1(B)` a `06804=0528011b`:
+                 *   t=10,40 s plný obraz 3x3, bez pruhu
+                 *   t=10,70 s bílý pruh dole, obraz zkrácený   ← tady to je
+                 *   t=11,00 s drží
+                 *   t=11,60 s pruh pryč · t=12,60 s roztažený 1x3
+                 * Původní spoušť (`sw1x3_since`, tj. `6804 == 0x0962011B`) by ten okamžik
+                 * MINULA. Vzorkuje se proto celý rozjezd LV: od `lv_since`, ~každých 150 ms,
+                 * a dump 'T' se bere krátce PO dumpu 'B' (tam ten stav na videu je). */
+                if (lv_since) {
+                    uint32_t _el = (uint32_t)get_ms_clock() - lv_since;
+                    static uint32_t last_s = 0;
+                    if (_el < 20000 && b951_n < B951_N
+                        && (!last_s || ((uint32_t)get_ms_clock() - last_s) >= 100)) {
+                        last_s = (uint32_t)get_ms_clock();
+                        int k = b951_n++;
+                        b951_ms[k]   = _el;
+                        b951_w[k][0] = shamem_read(0xC0F06804);
+                        b951_w[k][1] = shamem_read(0xC0F08184);
+                        b951_w[k][2] = shamem_read(0xC0F11394);
+                        b951_w[k][3] = shamem_read(0xC0F1A00C);
+                        b951_w[k][4] = MEM(B951_GCFG + 0x144);
+                        b951_w[k][5] = MEM(B951_GCFG + 0x15c);
+                        b951_w[k][6] = MEM(B951_GCFG + 0x164);
+                        b951_w[k][7] = MEM(B951_GCFG + 0x184);
+                        b951_w[k][8] = MEM(B951_GCFG + 0x188);
+                        b951_w[k][9] = MEM(B951_GCFG + 0x1b0);
+                        /* B951b — user 2026-08-21: „je ten obraz v poměru jako nativní 3x3,
+                         * nebo už v roztaženém 1x3?" Z fotky LCD to nerozhodnu (tři metriky
+                         * skončily nerozhodně). Rozhodne to geometrie displejového obdélníku:
+                         * [10] = rozměry LV bufferu (šířka<<16|výška), [11] = okno kompozitoru
+                         * C0F3B054. Když se v tom okamžiku liší od ustáleného stavu, byla to
+                         * změna geometrie; když ne, je to hladovění producenta. */
+                        b951_w[k][10] = ((uint32_t)vram_lv.width << 16) | ((uint32_t)vram_lv.height & 0xFFFF);
+                        b951_w[k][11] = shamem_read(0xC0F3B054);
+                    }
+                    /* dump 'T' ~400 ms po dumpu 'B' = přesně ten stav z videa (bílý pruh
+                     * dole, pořád 3x3). `base_done` se nastaví v tiku, kdy se 'B' zařadí. */
+                    if (!b951_tdone && lv && base_done && b951_bms
+                        && ((uint32_t)get_ms_clock() - b951_bms) > 400) {
+                        b951_tdone = 1;
+                        pt_tq_push('T', 0);
+                    }
+                    if (base_done && !b951_bms) b951_bms = (uint32_t)get_ms_clock();
+                    /* B953 — detekce přechodového stavu podle HODNOTY (ne podle času):
+                     * 1x3 readout UŽ jede, ale SIZE ještě drží menší geometrii. */
+                    if (!b953_have && lv
+                        && (shamem_read(0xC0F06804) & 0xFFFF0000u) == 0x09620000u
+                        && shamem_read(0xC0F11394) != 0x04f9076fu) {
+                        uint32_t src = (uint32_t)vram_lv.vram;
+                        if (src) {
+                            /* zmenšit 2:1 v obou osách přímo při kopii; UYVY -> luma na +1 */
+                            for (int y = 0; y < B953_H; y++) {
+                                uint32_t row = src + (uint32_t)(y * 2) * 720u * 2u;
+                                for (int x = 0; x < B953_W; x++)
+                                    b953_buf[y * B953_W + x] = *(volatile uint8_t*)(row + (uint32_t)(x * 2) * 2u + 1u);
+                            }
+                            b953_ms    = _el;
+                            b953_11394 = shamem_read(0xC0F11394);
+                            b953_g184  = MEM(B951_GCFG + 0x184);
+                            b953_g188  = MEM(B951_GCFG + 0x188);
+                            b953_3b054 = shamem_read(0xC0F3B054);
+                            b953_have  = 1;
+                        }
+                    }
+                }
+                if (!lv) { b951_n = 0; b951_tdone = 0; b951_bms = 0; }
             }
             /* B932 — LIVENESS LV BUFFERU. Dnes jsem vyložil ZMRZLÝ X1 snímek jako průlom; buffer
              * sám o sobě nic neříká, dokud se nemění. Levný kontrolní součet (256 vzorků po 1 kB)
@@ -2081,9 +2189,20 @@ static void v251_idle_task(void *unused)
                             (int)WEAK_READ(ved9_nat), (int)WEAK_READ(ved9_seen), (int)WEAK_READ(ved9_subs),
                             (int)WEAK_READ(ved9_arm), (int)WEAK_READ(ved9_ya));
                     }
+                    /* B950 — jeden řádek, ze kterého se pozná, jestli Bilalova FOV sada
+                     * dosedla: mód, armovaný stav, recover, a živý stav cesty (ds/mi1).
+                     * mi1 = MEM(0x01E8053C+0x10) — tentýž ukazatel, co používá B834 converge;
+                     * `ds` je tu schválně JEN pro čtení, nic se na něj negatuje (B915/B920). */
+                    n += snprintf(bb + n, sizeof(bb) - n,
+                        "B950: m=%d armed=%d rec=%d | e24=%d hivw=%d ved9=%d x5arm=%d | ds=%d mi1=%d\n",
+                        (int)WEAK_READ(b950_mode), (int)WEAK_READ(b950_armed),
+                        (int)WEAK_READ(bilal_recover),
+                        (int)WEAK_READ(e24_arm), (int)WEAK_READ(hivw_arm),
+                        (int)WEAK_READ(ved9_arm), (int)WEAK_READ(x5_1x3_arm),
+                        (int)lv_dispsize, (int)MEM(0x01E8053C + 0x10));
                     /* B947 — druhá polovina páru: poměr ve scaleru na X1 entry (1,4). */
                     n += snprintf(bb + n, sizeof(bb) - n,
-                        "B947: m=%d fires=%d subs=%d pay=%d rest=%d | nat=%d/%d cur=%d/%d "
+                        "B948: m=%d fires=%d subs=%d pay=%d rest=%d | nat=%d/%d cur=%d/%d "
                         "| 11acc=%x 11ac8=%x sel=%04x selOut=%d/%d\n",
                         (int)WEAK_READ(b947_mode), (int)b947_fires, (int)b947_subs,
                         (int)b947_pay, (int)b947_rest,
@@ -2203,6 +2322,40 @@ static void v251_idle_task(void *unused)
                         snprintf(afn, sizeof(afn), "ML/LOGS/BBOX_ds%d.TXT", (int)lv_dispsize);
                         FILE *af = FIO_CreateFile(afn);
                         if (af) { FIO_WriteFile(af, bb, n); FIO_CloseFile(af); }
+                    }
+                    /* B951 — časová řada rozjezdu LV do VLASTNÍHO souboru: `bb[3072]` je už
+                     * skoro plný (BBOX.TXT ~2,9 kB), takže 40 řádků by se jen zahodilo. */
+                    if (b951_n > 0) {
+                        static char b9[3400];
+                        int m = 0;
+                        m += snprintf(b9 + m, sizeof(b9) - m,
+                            "B951 casova rada rozjezdu LV (t = ms od startu LV) | B952 nobounce=%d\n",
+                            (int)WEAK_READ(b952_nobounce));
+                        for (int _k = 0; _k < b951_n && m < (int)sizeof(b9) - 150; _k++) {
+                            m += snprintf(b9 + m, sizeof(b9) - m,
+                                "B951_%02d: t=%d 6804=%x 184=%x 11394=%x 1a00c=%x | g144=%x g15c=%x g164=%x g184=%x g188=%x g1b0=%x | lvbuf=%x 3b054=%x\n",
+                                _k, (int)b951_ms[_k],
+                                (unsigned)b951_w[_k][0], (unsigned)b951_w[_k][1], (unsigned)b951_w[_k][2],
+                                (unsigned)b951_w[_k][3], (unsigned)b951_w[_k][4], (unsigned)b951_w[_k][5],
+                                (unsigned)b951_w[_k][6], (unsigned)b951_w[_k][7], (unsigned)b951_w[_k][8],
+                                (unsigned)b951_w[_k][9],
+                                (unsigned)b951_w[_k][10], (unsigned)b951_w[_k][11]);
+                        }
+                        FILE *b9f = FIO_CreateFile("ML/LOGS/B951.TXT");
+                        if (b9f) { FIO_WriteFile(b9f, b9, m); FIO_CloseFile(b9f); }
+                    }
+                    /* B953 — snímek přechodového stavu z RAM na kartu, teprve teď. */
+                    if (b953_have == 1) {
+                        FILE *tf = FIO_CreateFile("ML/LOGS/TRANS.gray");
+                        if (tf) { FIO_WriteFile(tf, b953_buf, sizeof(b953_buf)); FIO_CloseFile(tf); }
+                        char tl[160];
+                        int tn = snprintf(tl, sizeof(tl),
+                            "B953: t=%d 11394=%x g184=%x g188=%x 3b054=%x | %dx%d luma, UYVY 2:1\n",
+                            (int)b953_ms, (unsigned)b953_11394, (unsigned)b953_g184,
+                            (unsigned)b953_g188, (unsigned)b953_3b054, B953_W, B953_H);
+                        FILE *tm = FIO_CreateFile("ML/LOGS/TRANS.TXT");
+                        if (tm) { FIO_WriteFile(tm, tl, tn); FIO_CloseFile(tm); }
+                        b953_have = 2;
                     }
                 }
             }
@@ -5239,10 +5392,16 @@ static void b4_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
      *   mode 3     : poměr  800/2402 → out 800 = pravý desqueeze (5712:2402 = 2,378)
      *   mode 2/3   : + payload inV = 2402, aby EEKO vědělo, že vstup je celý snímek
      * Nativní poměr se schová při prvním zápisu a při OFF se vrátí (taky synchronně). */
-    if ((p[0x15c/4] & 0xFFFF) == 0x770u) {
-        b947_fires++;
-        int _m = WEAK_READ(b947_mode);
-        if (_m > 0) {
+    /* B949 — RESTORE MUSÍ BÝT MIMO KLÍČ. Do B948 byl restore uvnitř `15c==0x770`, takže při
+     * zoomu do x5 (jiné inH ve zprávě) zůstal náš poměr v te2 entry natrvalo → EEKO LV path
+     * nedostal abort včas → `EekoSsrawToYuvLvPath.c:617 TakeSemaphore(hAbortSem)` = Err70
+     * (běh 2026-08-21, `rest=0` i po zoomu). Teď: každá b4 zpráva, která NENÍ X1 1x3 preview,
+     * vrátí nativní hodnoty — pořád synchronně v témže hooku (feedback_patch_write_window). */
+    {
+        int _key = ((p[0x15c/4] & 0xFFFF) == 0x770u);
+        int _m   = WEAK_READ(b947_mode);
+        if (_key) b947_fires++;
+        if (_key && _m > 0) {
             if (!b947_saved) {
                 b947_n50 = MEM(B947_TE2_X1 + 0x50);
                 b947_n54 = MEM(B947_TE2_X1 + 0x54);
@@ -11637,7 +11796,11 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                  * automaticky během běhu LV a user hlásil citelný pokles plynulosti.
                  * (Naměřeno: 23,2 fp/s = v normálu 20,8-25,2, takže to není trvalý žrout CPU,
                  * ale ten jednorázový zápis ~11 MB LV zadrhne.) */
-                if (d->reason != 'B' && d->reason != 'N' && lv_src_addr && lv_src_size && lv_src_size < 4*1024*1024) {
+                /* B951 — 'T' (záblesk po přepnutí na 1x3) musí být stejně LEHKÝ jako 'B'/'N':
+                 * podle B933 zápis několika MB v tu chvíli zmrazí LiveView, a tady jsme přímo
+                 * uprostřed rekonfigurace = nejcitlivější okamžik celého běhu. */
+                if (d->reason != 'B' && d->reason != 'N' && d->reason != 'T'
+                    && lv_src_addr && lv_src_size && lv_src_size < 4*1024*1024) {
                     char lv_path[64];
                     snprintf(lv_path, sizeof(lv_path), "B:/ML/LOGS/pt%04X_%03d_%s_lvsrc.yuv",
                              pt_session_id, pt_dump_seq, _rsc);
@@ -11659,7 +11822,7 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                 uint32_t hd_size = (uint32_t)vram_hd.height * (uint32_t)vram_hd.pitch;
                 /* Fallback size if vram_hd not updated for portrait: assume 1904x1274 uyvy */
                 if (hd_size < 1024*1024) hd_size = 1904 * 1274 * 2;
-                if (d->reason != 'B' && d->reason != 'N' && hd_addr && hd_size < 8*1024*1024) {
+                if (d->reason != 'B' && d->reason != 'N' && d->reason != 'T' && hd_addr && hd_size < 8*1024*1024) {
                     char hd_path[64];
                     snprintf(hd_path, sizeof(hd_path), "B:/ML/LOGS/pt%04X_%03d_%s_hd.yuv",
                              pt_session_id, pt_dump_seq, _rsc);

@@ -4380,6 +4380,44 @@ volatile int b945_on = 0;
  * Zápis te2 jde SYNCHRONNĚ v cam_dump b4_hooku (B904: z tiku = hard hang). */
 volatile int b947_mode = 0;   /* 0=OFF, 1..4 = varianty výše (čte cam_dump přes WEAK_READ) */
 volatile int b947_pair = 1;   /* interní: má se armovat Bilalův pár? (mode 4 = ne)        */
+/* ===== B950 — Bilalova height-recover (FOV) sada, tentokrát v x5 =====================
+ * ROZHODNUTÍ USERA 2026-08-21: priorita je dostat do náhledu SPODEK, ne desqueeze.
+ * Shrink, který B102 rozjel v X1, sedí ZA 1274-řádkovým YUV bufferem → zmenšil by už
+ * oříznutý obraz. Scaler, co umí zmenšit PŘED ním, je rec4 develop scaler = žije v x5
+ * (B80). V X1 develop žádnou vlastní V-decimaci nemá (07-28, multi-source).
+ *
+ * PROČ TEĎ, KDYŽ B920 SELHAL: B920 nepadl na substituci — ta je hotová a správně
+ * klíčovaná HODNOTOU (`hv_match = (hivw_arm==7) ? 0x563 : 0x525`, case 7 bez
+ * `lv_dispsize` gate). Padl na ARMOVACÍM bloku, který byl podmíněný `lv_dispsize == 5`,
+ * takže se sada nikdy nestihla armovat před prvním x5 reconfigure. B950 proto armuje
+ * UŽ V X1 a přechod do x5 nechává na prověřené 3.3K/CENTER_Z cestě (předehřátí pod
+ * `gui_uilock` + finální `set_lv_zoom(5)`, crop_rec.c ~8340) — user 2026-08-21: „v 3.3K
+ * to switchne mód samo bez probliknutí". B834 converge (develop entry mi1=5) platí dál.
+ * Žádná nová zoom logika = žádný nový churn.
+ *
+ * Bilalovo pořadí (jeho komentář: bez redirectu se poškodí RAW):
+ *   1) EDMAC#24 redirect  → `e24_arm = 3` (nový level: X1 i x5, aby na `lv_dispsize`
+ *      nezáleželo — to nás shodilo u B915/B916/B920)
+ *   2) `C0F08184 = (RAW_V-1) + bilal_recover` → `hivw_arm = 7` (val-match 0x563 = x5 okno)
+ *   3) EDMAC#9 vertical `ya` = totéž       → `ved9_arm = 1`
+ *   4) verbatim 1x3 readout v x5           → `x5_1x3_arm = 3` + cmos var 12 (bisekce L4 = zdravé)
+ * `bilal_recover` = jeho "Preview_V_Recover" (empirický: 22/171/284/820) = menu knob na sweep. */
+volatile int b950_mode  = 0;   /* 0=OFF, 1=sada ON (přechod do x5 jde 3.3K cestou, viz níž) */
+volatile int b950_armed = 0;   /* jen pro BBOX                                          */
+/* ===== B952 — A/B test: je ten „záblesk se spodkem" náš vlastní reinit bounce? ========
+ * Měření 2026-08-21 (B951 + video IMG_5522.MOV):
+ *   · celá geometrie je přes rozjezd LV KONSTANTNÍ (22 vzorků: 11394=1a00c=4f9076f,
+ *     g144/g15c/g164/g184/g188/g1b0, lvbuf=720x480, 3b054 — nic se nehne ani při
+ *     přeskoku readoutu 3x3 -> 1x3),
+ *   · dump 'T' vyšel IDENTICKÝ s 'B' (obraz i senzorové registry) = záblesk se do něj nechytil,
+ *   · ve videu je epizoda bílého pruhu PRÁVĚ JEDNA: 10,6 -> 11,6 s = 1,0 s, těsně před
+ *     přepnutím do 1x3. Kdyby ji dělal zápis dumpu, byly by tři (B, N, R).
+ * 1,0 s přesně sedí na náš LV reinit bounce (msleep(500) + 2x wait_lv_frames(2) pod uilockem).
+ * ON = přepnutí presetu uprostřed LV NECHAT, ale POTLAČIT jen bounce.
+ *   záblesk zmizí  -> byl náš, stopa se zavírá
+ *   záblesk zůstane -> je skutečný a postavíme na něj RAM-ring záchyt (snímky přes to okno,
+ *                      zápis na kartu až potom, aby ho zápis sám nerozbil) */
+volatile int b952_nobounce = 0;
 volatile int b941_reinit_req = 0;  /* B941: žádost o LV reinit (čte task s lv_dirty) */
 /* pozn.: `lv_dirty` je static uvnitř tasku, proto zvláštní příznak. */
 static uint32_t b940_first_ms = 0;
@@ -4807,7 +4845,12 @@ static void e24_core(uint32_t p)
     e24_nat_d = q[0xd];
     /* B920 — level 2 = tentýž redirect, ale v x5 (Bilalův režim; jeho podmínka je
      * "EDMAC_24_Redirect is required BEFORE increasing 0xC0F08184"). */
-    if (((e24_arm == 1 && lv_dispsize == 1) || (e24_arm == 2 && lv_dispsize == 5))
+    /* B950 — level 3 = redirect BEZ ohledu na lv_dispsize. Gate na dispsize shodil
+     * B915/B916/B920 (batch odchází, když ds hlásí ještě starou hodnotu) a 2026-08-21
+     * přibyl důkaz z druhé strany (mi1 skočil na 5 při ds=1). Redirect samotný je
+     * v X1 prověřený z B946 (e24=1), takže "obojí" nic nového neriskuje. */
+    if (((e24_arm == 1 && lv_dispsize == 1) || (e24_arm == 2 && lv_dispsize == 5)
+         || e24_arm == 3)
         && lv && crop_preset == CROP_PRESET_1x3
         && q[0xd] != 0 && q[0xd] != E24_PHOTO_DF_ADDR)
     {
@@ -4983,272 +5026,59 @@ static struct menu_entry crop_rec_menu[] =
         .depends_on = DEP_LIVEVIEW,
         .children =  (struct menu_entry[]) {
             {
-                .name   = "Zoom lock",
-                .priv   = &zoom_lock,
-                .max    = 5,
-                .choices = CHOICES("OFF", "diag", "A x5", "A x10", "B x5", "B x10"),
-                .help   = "v170 PathDrive A=classifier(180dec) B=lookup(33bbbc)",
-                .help2  = "diag = passive both, count hits per REW press.\n"
-                          "Use diag first, then activate A or B based on logs.\n",
-            },
-            {
-                .name   = "EEKO override",
-                .priv   = &eeko_override,
-                .max    = 2,
-                .choices = CHOICES("OFF", "PROP zoom5", "PROP zoom10"),
-                .help   = "Canon-coordinated zoom transition (real x5/x10 sensor mode).",
-                .help2  = "Use with Bilal groups + V/H sliders for desqueeze in zoom5.\n",
-            },
-            {
-                .name   = "  Lock AF box",
-                .priv   = &bilal_lock_afframe,
+                .name   = "B950-x5 Bilal FOV sada",
+                .priv   = (int*)&b950_mode,
                 .max    = 1,
                 .choices = CHOICES("OFF", "ON"),
-                .help   = "Keep focus box centered (Bilal: pos changes break preview)",
-                .help2  = "Polling calls center_lv_afframe() in zoom modes.\n"
-                          "Recommended ON during desqueeze tests.\n",
+                .help   = "Cil = dostat do nahledu SPODEK. Zapnuti PREPNE kameru do x5 SAMO.",
+                .help2  = "Bilalova height-recover sada v jeho poradi, armovana uz z 1x:\n"
+                          "  1 EDMAC#24 redirect (make-room; bez nej se dle Bilala poskodi RAW)\n"
+                          "  2 C0F08184 = (RAW_V-1) + recover  (val-match 0x563 = x5 okno)\n"
+                          "  3 EDMAC#9 vertical ya = totez\n"
+                          "  4 verbatim 1x3 readout v x5 (raw zustava 5.7K; bisekce L4 = zdrave)\n"
+                          "PROC x5: shrink, ktery B102 rozjel v X1, sedi ZA 1274-radkovym YUV\n"
+                          "bufferem - zmensil by uz oriznuty obraz. Scaler, co umi zmensit PRED\n"
+                          "nim, je rec4 develop scaler a ten zije v x5 (B80). V X1 develop zadnou\n"
+                          "vlastni V-decimaci nema (overeno 2026-07-28 z vice stran).\n"
+                          "PROC TED, KDYZ B920 SELHAL: B920 nepadl na substituci (ta je hotova a\n"
+                          "klicovana HODNOTOU), ale na armovacim bloku podminenem lv_dispsize==5.\n"
+                          "B950 armuje uz v 1x; do x5 prejde toutez cestou jako 3.3K (predehrati pod\n"
+                          "gui_uilock, pak set_lv_zoom) + B834 converge.\n"
+                          "TEST: studeny start -> Crop mood 1x3 -> tuto polozku ON -> kamera si\n"
+                          "      sama skoci do x5 -> nechat ~20 s -> ven z LV -> logy ->\n"
+                          "      /ml_5d/analyze_run.sh\n"
+                          "KLIC: DVLP 08184 = 961 (2401) pri ds=5 + ed9s subs>0 + army e24=3 hivw=7\n"
+                          "      + req==app + LVBUF: LIVE, a v RUN_ANALYSIS.png musi PRIJET SPODEK.\n"
+                          "Kdyz sada dosedne a obraz se nezmeni -> sweep polozky 'B950 recover'\n"
+                          "(u Bilala taky empiricky: 22 / 171 / 284 / 820).\n",
             },
             {
-                .name   = "B869-1 x5 cisty",
-                .priv   = (int*)&anamorf_sw_clean,
+                .name   = "B950 recover",
+                .priv   = (int*)&bilal_recover,
+                .min    = 0,
+                .max    = 900,
+                .help   = "Bilaluv Preview_V_Recover: o kolik jit NAD skutecne RAW_V (2402).",
+                .help2  = "Pricita se k C0F08184 i k EDMAC#9 ya (obe = (RAW_V-1) + recover).\n"
+                          "U Bilala je to ciste empiricke - v jeho kodu ma presety 22, 171,\n"
+                          "284 a 820. Sweepovat az KDYZ sada prokazatelne dosedla (DVLP/ed9s),\n"
+                          "jinak se meri sum. Menit MIMO LV, pak do LV.\n",
+            },
+            {
+                .name   = "B952 potlacit reinit bounce",
+                .priv   = (int*)&b952_nobounce,
                 .max    = 1,
-                .choices = CHOICES("OFF", "ON"),
-                .help   = "B869: stabilni cisty x5 zaklad (B840). Crop mood 1x3 PRED zapnutim.",
-                .help2  = "Zapnuti jedne B869 polozky VYPNE ostatni. Aplikuje se ~2s po zapnuti.\n"
-                          "RECOVER = OFF nebo power-cycle. RATE = dump.\n",
-            },
-            {
-                .name   = "B869-2 readout 1904",
-                .priv   = (int*)&anamorf_sw_readout,
-                .max    = 1,
-                .choices = CHOICES("OFF", "ON"),
-                .help   = "B869: verbatim x1-1x3 readout v x5 (B866: drzi+verify; obraz mrzne=OK).",
-                .help2  = "Zapnuti jedne B869 polozky VYPNE ostatni. Aplikuje se ~2s po zapnuti.\n"
-                          "Klic BBOX: GSEED ph=4 + X5R 6804=962011b. RECOVER = OFF/power-cycle.\n",
-            },
-            {
-                .name   = "B927-1 arm only",
-                .priv   = (int*)&b927_on[1],
-                .max    = 1,
-                .choices = CHOICES("OFF", "ON"),
-                .help   = "Bisekce, uroven 1 (kumulativne): jen priznaky, NIC se nezapisuje",
-                .help2  = "Polozky jsou EXKLUZIVNI - zapnutim jedne se ostatni vypnou, takze\n"
-                          "projizdeni menu nic neaplikuje. Mezi testy VZDY studeny start.\n"
-                          "Hleda se PRVNI uroven, po ktere se reconfigure v x5 zasekne.\n"
-                          "Duvod (ROM): zapis SIZE (FUN_01e0f8b2 v ocasu reconfigure) NENI nicim\n"
-                          "podmineny -> kdyz 11394 zustane na X1 hodnote, telo reconfigure vubec\n"
-                          "nedobehlo a nic z toho, co nastavime, EEKO neprecte.\n"
-                          "TEST: studeny start -> tuto polozku ON -> v 1x ~5 s -> x5 -> ~20 s -> dump.\n"
-                          "CTI: HANG.LOG req==app vs 13/07 nebo 17/07; BBOX 11394: 2ff047f = dobehl,\n"
-                          "4f9076f = zustala X1 hodnota.\n",
-            },
-            {
-                .name   = "B927-2 +buffer",
-                .priv   = (int*)&b927_on[2],
-                .max    = 1,
-                .choices = CHOICES("OFF", "ON"),
-                .help   = "Bisekce, uroven 2 (kumulativne): + LV YUV buffer enlarge (3x patch_instruction)",
-                .help2  = "Polozky jsou EXKLUZIVNI - zapnutim jedne se ostatni vypnou, takze\n"
-                          "projizdeni menu nic neaplikuje. Mezi testy VZDY studeny start.\n"
-                          "Hleda se PRVNI uroven, po ktere se reconfigure v x5 zasekne.\n"
-                          "Duvod (ROM): zapis SIZE (FUN_01e0f8b2 v ocasu reconfigure) NENI nicim\n"
-                          "podmineny -> kdyz 11394 zustane na X1 hodnote, telo reconfigure vubec\n"
-                          "nedobehlo a nic z toho, co nastavime, EEKO neprecte.\n"
-                          "TEST: studeny start -> tuto polozku ON -> v 1x ~5 s -> x5 -> ~20 s -> dump.\n"
-                          "CTI: HANG.LOG req==app vs 13/07 nebo 17/07; BBOX 11394: 2ff047f = dobehl,\n"
-                          "4f9076f = zustala X1 hodnota.\n",
-            },
-            {
-                .name   = "B927-3 +cmos",
-                .priv   = (int*)&b927_on[3],
-                .max    = 1,
-                .choices = CHOICES("OFF", "ON"),
-                .help   = "Bisekce, uroven 3 (kumulativne): + x5 cmos varianta 12",
-                .help2  = "Polozky jsou EXKLUZIVNI - zapnutim jedne se ostatni vypnou, takze\n"
-                          "projizdeni menu nic neaplikuje. Mezi testy VZDY studeny start.\n"
-                          "Hleda se PRVNI uroven, po ktere se reconfigure v x5 zasekne.\n"
-                          "Duvod (ROM): zapis SIZE (FUN_01e0f8b2 v ocasu reconfigure) NENI nicim\n"
-                          "podmineny -> kdyz 11394 zustane na X1 hodnote, telo reconfigure vubec\n"
-                          "nedobehlo a nic z toho, co nastavime, EEKO neprecte.\n"
-                          "TEST: studeny start -> tuto polozku ON -> v 1x ~5 s -> x5 -> ~20 s -> dump.\n"
-                          "CTI: HANG.LOG req==app vs 13/07 nebo 17/07; BBOX 11394: 2ff047f = dobehl,\n"
-                          "4f9076f = zustala X1 hodnota.\n",
-            },
-            {
-                .name   = "B927-4 +readout",
-                .priv   = (int*)&b927_on[4],
-                .max    = 1,
-                .choices = CHOICES("OFF", "ON"),
-                .help   = "Bisekce, uroven 4 (kumulativne): + verbatim 1x3 readout (6804/TimerA/713c)",
-                .help2  = "Polozky jsou EXKLUZIVNI - zapnutim jedne se ostatni vypnou, takze\n"
-                          "projizdeni menu nic neaplikuje. Mezi testy VZDY studeny start.\n"
-                          "Hleda se PRVNI uroven, po ktere se reconfigure v x5 zasekne.\n"
-                          "Duvod (ROM): zapis SIZE (FUN_01e0f8b2 v ocasu reconfigure) NENI nicim\n"
-                          "podmineny -> kdyz 11394 zustane na X1 hodnote, telo reconfigure vubec\n"
-                          "nedobehlo a nic z toho, co nastavime, EEKO neprecte.\n"
-                          "TEST: studeny start -> tuto polozku ON -> v 1x ~5 s -> x5 -> ~20 s -> dump.\n"
-                          "CTI: HANG.LOG req==app vs 13/07 nebo 17/07; BBOX 11394: 2ff047f = dobehl,\n"
-                          "4f9076f = zustala X1 hodnota.\n",
-            },
-            {
-                .name   = "B927-5 +te2",
-                .priv   = (int*)&b927_on[5],
-                .max    = 1,
-                .choices = CHOICES("OFF", "ON"),
-                .help   = "Bisekce, uroven 5 (kumulativne): + te2 klon (5,0)/(5,4), pomer 1/3, V dim 2402",
-                .help2  = "Polozky jsou EXKLUZIVNI - zapnutim jedne se ostatni vypnou, takze\n"
-                          "projizdeni menu nic neaplikuje. Mezi testy VZDY studeny start.\n"
-                          "Hleda se PRVNI uroven, po ktere se reconfigure v x5 zasekne.\n"
-                          "Duvod (ROM): zapis SIZE (FUN_01e0f8b2 v ocasu reconfigure) NENI nicim\n"
-                          "podmineny -> kdyz 11394 zustane na X1 hodnote, telo reconfigure vubec\n"
-                          "nedobehlo a nic z toho, co nastavime, EEKO neprecte.\n"
-                          "TEST: studeny start -> tuto polozku ON -> v 1x ~5 s -> x5 -> ~20 s -> dump.\n"
-                          "CTI: HANG.LOG req==app vs 13/07 nebo 17/07; BBOX 11394: 2ff047f = dobehl,\n"
-                          "4f9076f = zustala X1 hodnota.\n",
-            },
-            {
-                .name   = "B927-6 +payload",
-                .priv   = (int*)&b927_on[6],
-                .max    = 1,
-                .choices = CHOICES("OFF", "ON"),
-                .help   = "Bisekce, uroven 6 (kumulativne): + dims v IPC payloadu a zapisy do g_configu",
-                .help2  = "Polozky jsou EXKLUZIVNI - zapnutim jedne se ostatni vypnou, takze\n"
-                          "projizdeni menu nic neaplikuje. Mezi testy VZDY studeny start.\n"
-                          "Hleda se PRVNI uroven, po ktere se reconfigure v x5 zasekne.\n"
-                          "Duvod (ROM): zapis SIZE (FUN_01e0f8b2 v ocasu reconfigure) NENI nicim\n"
-                          "podmineny -> kdyz 11394 zustane na X1 hodnote, telo reconfigure vubec\n"
-                          "nedobehlo a nic z toho, co nastavime, EEKO neprecte.\n"
-                          "TEST: studeny start -> tuto polozku ON -> v 1x ~5 s -> x5 -> ~20 s -> dump.\n"
-                          "CTI: HANG.LOG req==app vs 13/07 nebo 17/07; BBOX 11394: 2ff047f = dobehl,\n"
-                          "4f9076f = zustala X1 hodnota.\n",
-            },
-            {
-                .name   = "B927-7 +recover",
-                .priv   = (int*)&b927_on[7],
-                .max    = 1,
-                .choices = CHOICES("OFF", "ON"),
-                .help   = "Bisekce, uroven 7 (kumulativne): + Bilal recover: e24 redirect, C0F08184, EDMAC#9",
-                .help2  = "Polozky jsou EXKLUZIVNI - zapnutim jedne se ostatni vypnou, takze\n"
-                          "projizdeni menu nic neaplikuje. Mezi testy VZDY studeny start.\n"
-                          "Hleda se PRVNI uroven, po ktere se reconfigure v x5 zasekne.\n"
-                          "Duvod (ROM): zapis SIZE (FUN_01e0f8b2 v ocasu reconfigure) NENI nicim\n"
-                          "podmineny -> kdyz 11394 zustane na X1 hodnote, telo reconfigure vubec\n"
-                          "nedobehlo a nic z toho, co nastavime, EEKO neprecte.\n"
-                          "TEST: studeny start -> tuto polozku ON -> v 1x ~5 s -> x5 -> ~20 s -> dump.\n"
-                          "CTI: HANG.LOG req==app vs 13/07 nebo 17/07; BBOX 11394: 2ff047f = dobehl,\n"
-                          "4f9076f = zustala X1 hodnota.\n",
-            },
-            {
-                .name   = "B929-8 readout+payload (bez te2)",
-                .priv   = (int*)&b927_on[8],
-                .max    = 1,
-                .choices = CHOICES("OFF", "ON"),
-                .help   = "NEkumulativni: vsechno z urovne 4 + payload, ale BEZ te2 klonu.",
-                .help2  = "Bisekce 2026-08-20: urovne 1-4 jsou ZDRAVE (11394 = 2ff047f = telo\n"
-                          "reconfigure dobehlo, vcetne plneho verbatim readoutu 6008=1800180\n"
-                          "6014=a27 713c=94a). PRVNI rozbiti je uroven 5 = te2 KLON:\n"
-                          "11394 = 4f9047f (V z naseho deskriptoru, H nativnich 1152), 1a00c\n"
-                          "zustal nativni -> nekoherence -> fp-stall.\n"
-                          "Jenze urovne 6 a 7 nesou te2 klon s sebou, takze payload ani recover\n"
-                          "se nikdy netestovaly BEZ nej. Tahle polozka to oddeli.\n"
-                          "TEST: studeny start -> ON -> v 1x ~5 s -> x5 -> ~20 s -> dump.\n"
-                          "KLIC: 11394 - drzi 2ff047f (zdrave) nebo naskoci na 1904 (uspech)?\n",
-            },
-            {
-                .name   = "B929-9 readout+te2 pomer only",
-                .priv   = (int*)&b927_on[9],
-                .max    = 1,
-                .choices = CHOICES("OFF", "ON"),
-                .help   = "NEkumulativni: uroven 4 + zmena JEN V pomeru nativniho deskriptoru.",
-                .help2  = "Deli otazku 'rozbiji to KLON, nebo uz samotna zmena pomeru?'.\n"
-                          "Nativni x5 entry zustava (dims 1152x768, tapy, stridy - vse sve),\n"
-                          "meni se pouze +0x50/+0x54 z 45/32 na 1/3 (ROM FUN_0068b1f8:\n"
-                          "out = (+0x50) * in / (+0x54); vystupni rozmery si builder dopocita).\n"
-                          "Zadny cizi deskriptor, zadne cizi dims.\n"
-                          "TEST: studeny start -> ON -> v 1x ~5 s -> x5 -> ~20 s -> dump.\n"
-                          "KLIC: 11acc = 00010003 + 11394 drzi 2ff047f + obraz zije?\n",
-            },
-            {
-                .name   = "B930-10 readout+payload JEN H",
-                .priv   = (int*)&b927_on[10],
-                .max    = 1,
-                .choices = CHOICES("OFF", "ON"),
-                .help   = "Nejmensi krok k plne sirce: payload inH=1904, V i g_config NECHAT.",
-                .help2  = "Vysledek 8 vs 9 (2026-08-20): payload (8) = Err70, ale POMER scaleru (9)\n"
-                          "PREZIL a propsal se (11acc=10003, zadny CRASH). Osmicka ale menila naraz\n"
-                          "H i V payloadu a k tomu V rodinu g_configu = jeden velky skok.\n"
-                          "Tahle polozka meni JEDINOU vec: inH = 1904. V zustava nativni, do\n"
-                          "g_configu se nesaha, te2 se nesaha.\n"
-                          "CIL: SIZE = 1904x768 -> plna sirka pri nativni vysce.\n"
-                          "TEST: studeny start -> ON -> 1x ~5 s -> x5 -> ~20 s -> dump V x5.\n"
-                          "KLIC: 11394 = 2ff076f (1904x768) + zadny CRASH00.\n",
-            },
-            {
-                .name   = "B930-11 H + pomer 1/3",
-                .priv   = (int*)&b927_on[11],
-                .max    = 1,
-                .choices = CHOICES("OFF", "ON"),
-                .help   = "Polozka 10 + V pomer 1/3 = prvni pokus o skutecny desqueeze.",
-                .help2  = "Spoji dve veci, ktere samostatne PREZILY: plnou sirku pres payload (10)\n"
-                          "a zmenu V pomeru nativniho deskriptoru (9).\n"
-                          "TEST: studeny start -> ON -> 1x ~5 s -> x5 -> ~20 s -> dump V x5.\n"
-                          "KLIC: 11394 = 2ff076f + 11acc = 00010003 + obraz.\n",
-            },
-            {
-                .name   = "B931-12 H + srovnat V na 768",
-                .priv   = (int*)&b927_on[12],
-                .max    = 1,
-                .choices = CHOICES("OFF", "ON"),
-                .help   = "Polozka 10 + SIZE V srovnane na 768 = odstranit vodorovne trhani.",
-                .help2  = "Polozka 10 dala POPRVE skutecny obraz v x5 s plnou sirkou: 1a00c=2ff076f\n"
-                          "(1904x768), nativni scaler, ph=4, ZADNY Err70. Zbylo vodorovne trhani\n"
-                          "a dump ukazuje proc: 11394 = 4f9076f (V=1274) vs 1a00c = 2ff076f (V=768)\n"
-                          "-> konzument ceka vic radku, nez producent pise.\n"
-                          "Tahle polozka srovna obe V na 768 (payload inV = 0x300). Nic jineho:\n"
-                          "zadne g_config zapisy, zadny te2, zadny pomer.\n"
-                          "TEST: studeny start -> ON -> 1x ~5 s -> x5 -> ~20 s -> dump V x5.\n"
-                          "KLIC: 11394 = 2ff076f (shodne s 1a00c) + obraz bez trhani.\n"
-                          "(Desqueeze prijde az potom - a NE pres pomer scaleru: polozka 11 ukazala,\n"
-                          " ze to udela hrebenove obrazky, protoze konzument o zkracene V nevi.)\n",
-            },
-            {
-                .name   = "B945-X1 Bilal height-recover",
-                .priv   = (int*)&b945_on,
-                .max    = 1,
-                .choices = CHOICES("OFF", "ON"),
-                .help   = "EDMAC#24 redirect + C0F08184 + EDMAC#9 nad RAW_V — v X1, kde defekt je.",
-                .help2  = "MERENI 2026-08-20 (dvojice _B/_N z jednoho behu, zarovnano nahoru):\n"
-                          "  vodorovne hrany sedi na 2-4 px -> do stran NECHYBI nic\n"
-                          "  svisle: nahled 142 px vs reference 260 px = pokryva 54,6 % vysky\n"
-                          "  teorie: 1274 z 2340 radku = 54,4 %  -> shoda na 0,2 %\n"
-                          "=> nahled dostane HORNICH 1274 radku a zbytek se zahodi. Defekt je v X1.\n"
-                          "Bilaluv fix (jeho vlastni slova): EDMAC_24_Redirect PRVNI (jinak raw\n"
-                          "corruption), pak zvednout C0F08184 a EDMAC_9_Vertical NAD skutecne RAW_V.\n"
-                          "Tady: e24 (X1) + C0F08184 = 2401 + recover (val-match 0x525) + EDMAC#9 ya.\n"
-                          "TEST: studeny start -> tuto polozku ON -> LV v 1x ~20 s -> logy.\n"
-                          "KLIC: DVLP 08184 = 961 (2401) + ed9s subs>0, a v RUN_ANALYSIS.png\n"
-                          "musi pravy pruh POVYROST z ~142 px k ~260 px (doplnit parapet a podlahu).\n"
-                          "Kdyz nic: sweep `bilal_recover` (u Bilala taky empiricky 22/171/284/820).\n",
-            },
-            {
-                .name   = "B947-X1 pomer ve scaleru",
-                .priv   = (int*)&b947_mode,
-                .max    = 4,
-                .choices = CHOICES("OFF", "1 pomer only", "2 pomer+payload", "3 desqueeze /3", "4 pomer bez paru"),
-                .help   = "Druha polovina Bilalova paru: B945 otevrel ingest, tohle prida SHRINK.",
-                .help2  = "B945 BEH 2026-08-20 vecer: par POPRVE dosedl (08184=961, ed9s=8/2, e24 ok,\n"
-                          "fs=0 = zadna kontaminace) a pipeline zila (req=07/07, LIVE, 23,3 fp/s).\n"
-                          "Downstream se ale nehnul (11394=1a00c=4f9076f, g164=4fa, 11acc=0) a _R dump\n"
-                          "ma duchy + pruh smeti dole => ingest sype ~2400 radku do cesty, ktera je\n"
-                          "cela 1274 a svisle NEPREVZORKOVAVA (entry (1,4)=0x01E4CD54 ma ratio 1/1).\n"
-                          "ROM FUN_0068b1f8: out = (te2+0x50) x in / (te2+0x54). EEKO: SIZE = ratio x in.\n"
-                          "  1 = jen pomer 1274/2402 (payload nechat) - co si scaler vezme sam?\n"
-                          "  2 = pomer + payload inV=2402 -> SIZE zustava 1274, meni se JEN odkud\n"
-                          "      tech 1274 radku je = PLNE FOV (tohle je hlavni kandidat)\n"
-                          "  3 = pomer 800/2402 + payload inV=2402 -> out 800 = pravy desqueeze\n"
-                          "  4 = pomer bez Bilalova paru (kontrola: utahne to scaler sam?)\n"
-                          "TEST: studeny start -> nastavit JEDNU hodnotu -> LV v 1x ~20 s -> logy.\n"
-                          "KLIC: B947 subs>0, 11acc != 0, a v RUN_ANALYSIS.png musi prijet SPODEK.\n",
+                .choices = CHOICES("OFF (normalni)", "ON (bez bounce)"),
+                .help   = "A/B test: je ten zablesk se spodkem nas vlastni LV reinit bounce?",
+                .help2  = "Merenim 2026-08-21 vyslo: geometrie se pres cely rozjezd LV NEMENI\n"
+                          "(22 vzorku B951 = identicka cisla), dump 'T' vysel identicky s 'B',\n"
+                          "a ve videu je epizoda bileho pruhu PRAVE JEDNA: 10,6-11,6 s = 1,0 s,\n"
+                          "tesne pred prepnutim do 1x3. Kdyby ji delal zapis dumpu, byly by tri\n"
+                          "(B, N, R). 1,0 s presne sedi na nas reinit bounce.\n"
+                          "ON = prepnuti presetu uprostred LV NECHAT, ale potlacit jen bounce.\n"
+                          "  zablesk ZMIZI   -> byl nas, stopa se zaviraa\n"
+                          "  zablesk ZUSTANE -> je skutecny, postavim RAM-ring zachyt pres to okno\n"
+                          "TEST: studeny start -> Crop mood 1x3 -> tuto polozku ON -> LV v 1x\n"
+                          "      ~15 s -> ven z LV -> logy (+ rekni, jestli zablesk byl).\n",
             },
             {
                 .name   = "B940 grace po startu ML",
@@ -5267,56 +5097,6 @@ static struct menu_entry crop_rec_menu[] =
                           "POSTUP: zapnout kameru -> hned do LV -> nechat ~15 s (stock, tady vznikne\n"
                           "referencni snimek 'B') -> vystoupit z LV -> znovu do LV = uz s 1x3.\n"
                           "Default 20 s, OFF = puvodni chovani.\n"
-            },
-            {
-                .name   = "B935-13 12 + zaplnit diru (5,4)",
-                .priv   = (int*)&b927_on[13],
-                .max    = 1,
-                .choices = CHOICES("OFF", "ON"),
-                .help   = "Polozka 12 + jediny te2 zapis: dira (5,4) <- KOPIE NATIVNI (5,0).",
-                .help2  = "V dumpu polozky 12: TE2SEL sel=df74 mi=5/4 selOut=0/0 = selektor sedi\n"
-                          "na DIRE (5,4), ktera je cela nulova. ROM fakt (2026-08-19): majory 4/5/6\n"
-                          "minor 4 = 232 nul, a mi=5/4 v x5 se objevuje presne v kazdem mrtvem behu.\n"
-                          "Kdyz se te2 vubec nedotykame (10-12), dira zustane prazdna -> neplatny\n"
-                          "deskriptor -> job nema podle ceho bezet -> zamrznuty obraz.\n"
-                          "Tohle je JEDINY te2 zapis, ktery ma smysl: zadna cizi geometrie, zadny\n"
-                          "klon z (1,4) (ten bisekce oznacila za vinika), jen aby slot nebyl prazdny.\n"
-                          "TEST: studeny start -> ON -> 1x ~5 s -> x5 -> ~20 s -> dump V x5.\n"
-                          "KLIC: LVBUF = LIVE (ne FROZEN) + TE2SEL selOut != 0/0 + 11394 = 2ff076f.\n",
-            },
-            {
-                .name   = "B869-4 diag zoom 576",
-                .priv   = (int*)&anamorf_sw_diag,
-                .max    = 1,
-                .choices = CHOICES("OFF", "ON"),
-                .help   = "B869: cisty x5 + g_config seed 576 (zoom-in = seed cesta ziva, B863).",
-                .help2  = "Zapnuti jedne B869 polozky VYPNE ostatni. Aplikuje se ~2s po zapnuti.\n"
-                          "Klic: obraz se zoomne + GSEED ph=4 (11394=0x23F). RECOVER = OFF.\n",
-            },
-            {
-                .name   = "B898 x5+buf enlarge",
-                .priv   = (int*)&afull_arm,
-                .max    = 1,
-                .choices = CHOICES("OFF", "ON"),
-                .help   = "B887 enlarge + develop 2339 + DYNAMIC g0-indexed 11ACC downscale 0.546.",
-                .help2  = "1. Crop mood = 1x3, X1 (NEzoomovat)\n"
-                          "2. tato polozka = ON\n"
-                          "3. ~15s v LV\n"
-                          "4. RATE dump -> BBOX_ds1\n"
-                          "RECOVER = OFF (unpatch) / power-cycle.\n",
-            },
-            {
-                .name   = "B882 Bilal dev-ingest",
-                .priv   = (int*)&b882_arm,
-                .max    = 1,
-                .choices = CHOICES("OFF", "ON"),
-                .help   = "PIVOT: Bilaluv develop-ingest height-recover + EDMAC#9 (NE display scaler).",
-                .help2  = "B881 dokazal: EEKO x5 display scaler = MRTVA cesta (1904 aktivni scaler=Err70).\n"
-                          "Bilal resi height-recover na DEVELOP-INGEST: e24 redirect + hivw2339 + EDMAC#9\n"
-                          "NAD RAW_V. B807-814 zkousel e24+hivw -> rec4 reject; EDMAC#9 (nova promenna,\n"
-                          "Bilal ji ma za nutnou) NIKDY nebyl v sade. Tady VSE koherentne + self-bounce.\n"
-                          "TEST: Crop mood 1x3, X1 (NEzoomovat!), ~15s -> RATE dump. BBOX DVLP:\n"
-                          "08184 raised + ed9 ya raised + rec4 DRZI (mi ne 1/4 fallback)? RECOVER=OFF.\n",
             },
             {
                 .name   = "set 25fps",
@@ -6141,27 +5921,48 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
         }
         b945_prev = b945_on;
     }
-    {   /* B947 — poměr ve scaleru + (mimo mode 4) tentýž Bilalův pár co B945.
-         * Vlastní zápis te2/payloadu dělá cam_dump b4_hook synchronně; tady se jen armuje
-         * a při ZMĚNĚ režimu se vyžádá nativní bounce, aby reconfigure to nové přečetl. */
+    {   /* B948 — JEDINÁ testovací položka, SAMOSTATNÁ (user 2026-08-21: „947 musí být
+         * samostatné, ať se dá testovat bez kompromitovaného běhu").
+         *  (a) SAMOSTATNOST: každý tik nulujeme VŠECHNY konkurenční mastery, ne jen dva.
+         *      Běh 2026-08-20 to potřeboval: `hivw=8` seděl v BBOXu i když master hlásil 0,
+         *      takže se nedalo poznat, čí sada se měří. Menu je nově taky bez ostatních
+         *      položek, tohle je pojistka pro případ, že by je nastavilo něco jiného.
+         *  (b) VLASTNÍ PREREKVIZITY: módy 1-3 si samy armují Bilalův pár (e24 → C0F08184 →
+         *      EDMAC#9, v tomhle pořadí); mód 4 = poměr bez páru (kontrola).
+         *  (c) ŽÁDNÝ BOUNCE ZA BĚHU LV. B947 si při změně hodnoty vyžádal `b941_reinit_req`
+         *      = zoom bounce; běh 2026-08-20 večer ukazuje, co to udělalo: `B914TR
+         *      1,5,p0,a0,07/17,962011b@52384` = skok do ds=5 v 52. sekundě, req 07/07 → 07/17
+         *      a `LVBUF: FROZEN` (user: „na chvíli bliklo 5x, obraz freeze"). Hodnota se proto
+         *      nastavuje MIMO LV a projeví se při vstupu do LV — to je nativní reconfigure,
+         *      žádné přepínání cesty uprostřed živého náhledu.
+         *  Vlastní zápis te2/payloadu dělá cam_dump b4_hook synchronně (feedback_patch_write_window). */
         static int b947_prev = 0;
         int b947_ok = (b947_mode && lv && is_movie_mode() && !RECORDING
                        && CROP_PRESET_MENU == CROP_PRESET_1x3 && lv_dispsize == 1);
         b947_pair = (b947_mode != 4);
+        if (b947_mode) {
+            /* (a) — držet pole čisté bez ohledu na stav LV */
+            fullset_arm = 0; b882_arm = 0; afull_arm = 0; b945_on = 0;
+            for (int k = 1; k <= 13; k++) b927_on[k] = 0;
+            anamorf_sw_clean = anamorf_sw_readout = anamorf_sw_diag = 0;
+        }
         if (b947_ok) {
             if (b947_pair) {
-                fullset_arm = 0; b882_arm = 0;             /* B946 — žádná kontaminace     */
                 e24_arm  = 1;                              /* make-room PRVNÍ (X1)         */
                 hivw_arm = 8;                              /* C0F08184 = RAW_V-1 + recover */
                 ved9_ya  = (int)((BILAL_RAW_V - 1) + (uint32_t)bilal_recover);
                 ved9_arm = 1;
             } else {
-                e24_arm = 0; hivw_arm = 0; ved9_arm = 0;   /* mode 4 = poměr samotný       */
+                e24_arm = 0; hivw_arm = 0; ved9_arm = 0;   /* mód 4 = poměr samotný        */
             }
-        } else if (b947_prev && !b947_mode) {
+        } else {
+            /* B949 — ODZBROJIT VŽDY, KDYŽ GATE SPADNE (ne jen při mode=0). Do B948 zůstaly
+             * `e24_arm/hivw_arm/ved9_arm` viset i po zoomu do x5 (BBOX: `hivw=8 e24=1` při
+             * ds=5) → Bilalův pár běžel v režimu, pro který nebyl určen → Err70. */
             e24_arm = 0; hivw_arm = 0; ved9_arm = 0;
         }
-        if (b947_mode != b947_prev && lv) b941_reinit_req = 1;   /* bounce = reconfigure   */
+        /* (c) — bounce JEN když LV neběží (tam je zadarmo); za běhu LV nikdy. */
+        if (b947_mode != b947_prev && !lv) b941_reinit_req = 1;
         b947_prev = b947_mode;
     }
     anamorf_sw_full = (b924_level >= 1);
@@ -8316,10 +8117,11 @@ if (CROP_PRESET_MENU == CROP_PRESET_1x3 || CROP_PRESET_MENU == CROP_PRESET_anamo
     /* B942 — žádost o reinit se NESMÍ zahodit, když je zrovna transition busy: příznak se maže
      * až ve chvíli, kdy bounce opravdu proběhl (jinak by uživatel zase musel klikat ručně). */
     int b941_forced = b941_reinit_req;
+    if (b952_nobounce) { b941_forced = 0; b941_reinit_req = 0; }   /* B952 — A/B test */
     if (lv_dirty || b941_forced)
     {
         /* do we need to refresh LiveView? */
-        if (crop_rec_needs_lv_refresh() || b941_forced)
+        if ((crop_rec_needs_lv_refresh() || b941_forced) && !b952_nobounce)
         {
             /* let's check this once again, just in case */
             /* (possible race condition that would result in unnecessary refresh) */
@@ -8355,13 +8157,49 @@ if (CROP_PRESET_MENU == CROP_PRESET_1x3 || CROP_PRESET_MENU == CROP_PRESET_anamo
         lv_dirty = 0;
     }
 
+    /* ===== B950 — armování Bilalovy FOV sady (viz block comment u b950_mode) ==========
+     * Běží KAŽDÝ TIK a bez `lv_dispsize` podmínky: sada musí být živá dřív, než přijde
+     * první x5 reconfigure (to byla chyba B920). Přechod do x5 obstará B833 keeper hned
+     * pod tímhle blokem, protože reaguje na `x5_1x3_arm`. */
+    {
+        static int b950_prev = 0;
+        int b950_ok = (b950_mode && lv && is_movie_mode() && !RECORDING
+                       && CROP_PRESET_MENU == CROP_PRESET_1x3);
+        if (b950_mode) {
+            /* samostatnost — žádný starý master nesmí přebít naše hodnoty (B946 lekce:
+             * cizí `hivw_arm=5` zapsal 1600 a měřili jsme něco jiného, než jsme mysleli) */
+            fullset_arm = 0; b882_arm = 0; afull_arm = 0; b945_on = 0; b947_mode = 0;
+            for (int k = 1; k <= 13; k++) b927_on[k] = 0;
+            anamorf_sw_clean = anamorf_sw_readout = anamorf_sw_diag = 0;
+        }
+        if (b950_ok) {
+            e24_arm    = 3;                                     /* 1) make-room PRVNÍ    */
+            hivw_arm   = 7;                                     /* 2) C0F08184, x5 okno  */
+            ved9_ya    = (int)((BILAL_RAW_V - 1) + (uint32_t)bilal_recover);
+            ved9_arm   = 1;                                     /* 3) EDMAC#9 ya         */
+            x5_1x3_arm = 3; x5_cmos_variant = 12;               /* 4) verbatim readout   */
+            b950_armed = 1;
+        } else if (b950_prev && !b950_mode) {
+            e24_arm = 0; hivw_arm = 0; ved9_arm = 0;
+            x5_1x3_arm = 0; x5_cmos_variant = 0;
+            b950_armed = 0;
+        }
+        b950_prev = b950_mode;
+    }
+
     /* B833 — Bilal-style x5 keeper (moved here from crop_rec_needs_lv_refresh(), where B831
      * re-issued the zoom prop on every predicate evaluation). Bilal DIGIC5 branch does exactly
      * `if (lv_dispsize == 1) set_zoom(5);` while idle in movie mode — fires ONLY when LV
      * dropped back to x1, so once we're in x5 it costs nothing. CBR already guaranteed:
      * in LV, menu closed, not recording raw. */
+    /* B950 — user 2026-08-21: „v 3.3K to switchne mód samo bez probliknutí, u nás se na
+     * vteřinku ukáže nastavení stylizace obrazu". Sedí to na kód: tenhle keeper volá
+     * `set_lv_zoom(5)` rovnou, kdežto 3.3K/CENTER_Z blok níž nejdřív POD `gui_uilock`
+     * předehřeje cestu (`set_zoom(5); set_zoom(1);`) a teprve pak pustí finální
+     * `set_lv_zoom(5)`. Pod zámkem není z toho přepínání nic vidět. B950 proto tenhle
+     * keeper NEPOUŽÍVÁ a jde toutéž cestou jako 3.3K (jeden prověřený kód, ne dvě verze). */
     if ((CROP_PRESET_MENU == CROP_PRESET_CENTER_Z || CROP_PRESET_MENU == CROP_PRESET_33K
-         || (x5_1x3_arm && CROP_PRESET_MENU == CROP_PRESET_1x3))
+         || (x5_1x3_arm && CROP_PRESET_MENU == CROP_PRESET_1x3 && !b950_mode))
         && is_movie_mode() && !RECORDING && lv_dispsize == 1 && !bounced_here
         && !lv_path_transition_busy())
     {
@@ -8531,7 +8369,13 @@ if (CROP_PRESET_MENU == CROP_PRESET_1x3 || CROP_PRESET_MENU == CROP_PRESET_anamo
     
     if (zoomaid) crop_patch = 0; //disable patch while off
     
-    if ((CROP_PRESET_MENU == CROP_PRESET_CENTER_Z || CROP_PRESET_MENU ==  CROP_PRESET_33K) && lv_dispsize == 1)
+    /* B950 — 1x3 se sadou jede TOUTÉŽ cestou jako 3.3K/CENTER_Z (viz pozn. u B833 keeperu):
+     * předehřátí pod uilockem + finální set_lv_zoom(5) = přechod bez probliknutí.
+     * `!lv_path_transition_busy()` navíc, ať nešaháme doprostřed cizího přechodu (B835). */
+    if ((CROP_PRESET_MENU == CROP_PRESET_CENTER_Z || CROP_PRESET_MENU ==  CROP_PRESET_33K
+         || (b950_mode && CROP_PRESET_MENU == CROP_PRESET_1x3 && is_movie_mode()
+             && !RECORDING && !lv_path_transition_busy()))
+        && lv_dispsize == 1)
     {
         info_led_on();
         gui_uilock(UILOCK_EVERYTHING);
