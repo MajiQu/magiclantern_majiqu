@@ -1316,7 +1316,23 @@ volatile int ch19_yb_sub = 64;     /* rows subtracted from CH19 yb in ch19_arm=2
  * 2=mild coherent (both -= dev_dec_sub, no off1b = does matching count avoid err70?),
  * 3=full 2:1 coherent (C0F13068 high16 -> ~1170 + CH19 off1b 2:1 + yb -> 1170 = real uncrop).
  * Gated 1x3 X1. TEST LOSSLESS. Reversible (volatile, power-cycle). */
-volatile int dev_dec_arm = 0;      /* BUILD 63 — OFF for clean native OUTPUT-window scan (no decimation interference) */
+/* ===== B997 — AUTO-VOLBA MUSÍ PLATIT UŽ PŘI NAČTENÍ MODULU ========================
+ * Běh 2026-08-23 16:38: všechno bylo na 1169, ale `08184` a `38024` zůstaly na 2339,
+ * takže předěl v půlce nezmizel. Důvod je POŘADÍ:
+ *   `184 = 2/1`  → `C0F08184` se commituje JEDNOU, brzy při rozjezdu LV,
+ *   kdežto `dev_dec_arm` se nastavuje až v `crop_rec_polling_cbr` (shoot_task).
+ * Ten jeden commit tedy přišel dřív, než bylo co číst → vzal větev „2339".
+ * (Počet `C0F13068` se píše opakovaně — `c13s = 8/6` — takže ten pozdější zápisy
+ *  chytily a decimoval se správně. Proto seděl počet a nesedělo okno.)
+ * ⇒ Volba se inicializuje UŽ PŘI DEKLARACI z `B989_AUTO`, tedy dřív, než se rozběhne
+ *   jakýkoli hook nebo CBR. Menu ji pak jen přepíná. */
+/* B1089 (2026-08-25): 0 = NIC se nearmuje. Trasa 3 (CH19 2:1 + `C0F13068` na 1169)
+ * se vypina, protoze (a) Bilal CH19 nesaha vubec, (b) B84 uz zmerilo, ze CH19
+ * decimace preview nezmeni, (c) zapisy do produkcniho retezu bez EDMAC#24
+ * redirectu kazi RAW (Bilal ř.1953) — user hlasil rozsypany zaznam.
+ * Karta je tim zase bezpecna na natáčení; jede jen recon. */
+#define B989_AUTO 0
+volatile int dev_dec_arm = (B989_AUTO == 3) ? 3 : 0;      /* BUILD 63 — OFF for clean native OUTPUT-window scan (no decimation interference) */
 volatile int dev_dec_sub = 256;    /* rows subtracted in arm=2 (mild coherent probe) */
 /* B773 — lossless-raw DECODER V-count -> 1080 (the missing alive/frozen trio member).
  * Own flag on purpose (dev_dec_arm=4 would trip legacy >=2/>=3 branches: CH19 2:1
@@ -1950,6 +1966,24 @@ static int is_720p()
     return is_movie_mode() && video_mode_resolution == 1;
 }
 
+extern volatile int x5_1x3_arm;
+extern enum crop_preset crop_preset;
+/* ===== B1037 — TYTEZ TRI HRADLA, JEDNA FUNKCE ====================================
+ * B1036 zmenilo jen vnitrni switch v `reg_override_1x3()`, jenze x5 davka se k nemu
+ * vubec nedostane: stoji pred ni JESTE DVE hradla, obe klicovana na `x5_1x3_arm`:
+ *   · `is_supported_mode()` (ř. ~1972) — pro 1x3 vraci 1 jen kdyz `x5_1x3_arm`
+ *   · `engio_vidmode_ok` (ř. ~4948) — x5 davku pro 1x3 pripousti jen kdyz `x5_1x3_arm >= 3`
+ * (Komentar u B841 to rika doslova: „this gate was why nothing we returned from the x5
+ *  branch could ever apply for the 1x3 preset".) Beh 21:32 to potvrdil: `ro566` u r5
+ * zpravy a `ro=0/0` = override se ani nezavolal.
+ * ⇒ Jedna funkce pro vsechna tri mista, at uz nemuze zustat jedno pozadu.
+ * (Nesahame na `x5_1x3_arm` samotny — jeho zmena spousti vlastni bounce edge blok.) */
+extern volatile int b1032_bnc;
+extern volatile int b989_route;
+static inline int b1037_x5ro(void)
+{
+    return (x5_1x3_arm >= 3) || (b1032_bnc && b989_route == 3);
+}
 static int is_supported_mode()
 {
     if (!lv) return 0;
@@ -1959,7 +1993,7 @@ static int is_supported_mode()
 
     /* B823 — 1x3-x5 experiment: when armed, treat 1x3 like CENTER_Z (x5-ready = return 1
      * unconditionally so the cmos_hook fires in the x5 zoom state, not only 1080p/720p). */
-    if (x5_1x3_arm && crop_preset == CROP_PRESET_1x3) return 1;
+    if ((x5_1x3_arm || b1037_x5ro()) && crop_preset == CROP_PRESET_1x3) return 1;   /* B1037 */
 
     /* workaround getting below cams working with focus aid */
     static int last_hs_aid = 0;
@@ -3889,6 +3923,53 @@ static inline uint32_t reg_override_40_fps(uint32_t reg, uint32_t old_val)
     return reg_override_bits(reg, old_val);
 }
 
+/* ===== B1017 — IDENTITA PRO JEDNORÁZOVÉ COMMITY UVNITŘ REKONFIGURACE ==============
+ * Změřeno na běhu 18:48: `c13 seen=2 subs=0`, `a00c s/s=0/0` — obojí propadlo TÝMŽ
+ * hradlem `shamem_read(0xC0F06804) == 0x0962011B`. Ten registr se totiž commituje
+ * UVNITŘ téže rekonfigurace, takže v okamžiku, kdy jde `C0F13068`, ještě nemusí být
+ * nastavený. V běhu 17:56 to vyšlo (`subs=6`) jen náhodou: tam se na 1x3 přepínalo
+ * ZA BĚHU LV, takže se počet přepisoval až při pozdější rekonfiguraci, kdy už readout
+ * dávno žil. Tady byl 1x3 živý od startu LV (`B986chg` jediný flip @11082) ⇒ minulo se.
+ * Je to táž past jako `lv_dispsize` (B816) — jen o patro vedle: **živá hodnota nesmí být
+ * identitou pro zápis, který se stane dřív, než ta hodnota vznikne.**
+ *
+ * `b1017_ro_live` = „náš 1x3 readout už v tomhle sezení LV šel ven" — nastavuje se PŘÍMO
+ * v `reg_override_1x3()` v okamžiku, kdy vracíme 1x3 hodnotu pro `C0F06804`, tedy uvnitř
+ * té rekonfigurace. Mimo LV se maže, aby další sezení začalo čisté.
+ * `b1017_ro_hits` = kolikrát (jen do BBOXu, ať je vidět, že se to vůbec děje).
+ * Souvisí: [[project_fov_zisk_zmeren_2026_08_23]] · [[HANDOFF_B1014_KOHERENTNI_SADA]] §3 */
+volatile int b1017_ro_live = 0;
+volatile int b1017_ro_hits = 0;
+/* B1026 — jednorázová žádost o Bilalův zoom-bounce po ustálení naší sady (viz blok v tasku) */
+volatile int b1026_req = 0, b1026_done = 0;
+/* ===== B1032 — „TOHLE JE NAS BOUNCE" ==============================================
+ * Zmereno B1031 (beh 20:53), po dekodovani prekryvajicich se poli:
+ *     t=2837  case-2 zprava (1152x768)  pri 6804 = 0x566  (x5)
+ *     t=3130  nase case-3 zprava        pri 6804 = 0x528  (nativni 3x3)
+ *     t=11280 case-2 zprava (1152x768)  pri 6804 = 0x566  (x5)   <- TA, co stavi SIZE
+ *     t=11573 nase case-3 zprava        pri 6804 = 0x962  (nas readout)
+ * ⇒ Obe case-2 zpravy chodi v **x5 fazi**, ne v nativni 3x3 — proto hradlo B1030
+ * (`6804 == 0x0528011B`) nikdy nevystrelilo. A ta druha (11280) je v **x5 NOZE naseho
+ * vlastniho zoom-bounce** v `crop_rec_polling_cbr` (1 -> 5 -> 1).
+ * ⇒ Jedina identita, ktera ji spolehlive odlisi od startovni (2837), neni zadny registr,
+ * ale **vedomi, ze bounce delame prave my**. Ten priznak crop_rec ma zadarmo. */
+volatile int b1032_bnc = 0;
+volatile int b1072_skipped = 0;   /* B1072 */
+/* ===== B1080 — TATAZ konstanta jako v cam_dump ================================
+ * B1079 (`id=1079`, TV=1274 = nativni vyska): `LVBUF: LIVE chg=87` + `bad=1`
+ * ⇒ **cela koherentni sada pri NATIVNI vysce TECE**. Sada tedy displej nezabiji —
+ * zabiji ho VYSKA: konzument 1169 radku nedostane, protoze je nikdo nevyrabi.
+ * Zbyle `bad=1` (`38024h`) melo zdroj tady v crop_rec (natvrdo `1169u`).
+ * Obe moduly ted jedou z jedne konstanty; mezi koly se meni JEN ona. */
+/* B1087 (2026-08-25): 1169, aby POCET sedel na CH19 `yb`. Obe pole jsou „pocet-1"
+ * (nativ: CH19 yb=0x923=2339 ⇒ 2340 radku; C0F13068 hi16=0x923 taktez). Pri 2:1
+ * decimaci se prenese 2340/2 = 1170 radku ⇒ obe hodnoty = 1169.
+ * B62: nebezpecny smer je `CH19 < pocet` — proto MUSI byt stejne. */
+#define B1079_TV 1169
+volatile int b1038_seen = 0, b1038_mask = 0;   /* B1038 — proc x5 davka neprosla */
+volatile int b1039_any = 0;                    /* B1039 — kolikrat 6804 vubec */
+volatile uint32_t b1039_vals[4] = {0,0,0,0};
+volatile int b1032_cnt = 0;
 static inline uint32_t reg_override_1x3(uint32_t reg, uint32_t old_val)
 {
     /* B915 — VALUE-KEYED x5 batch catch. The B914 trace timed the entry and settled the last
@@ -3908,11 +3989,27 @@ static inline uint32_t reg_override_1x3(uint32_t reg, uint32_t old_val)
      * Both halves have to flip in the SAME reconfigure, so the override must catch the batch by
      * its VALUE (the x5-native words) instead of waiting for lv_dispsize to say 5.
      * engio_vidmode_ok already admits this batch (B841), so only this gate was in the way. */
-    if (x5_1x3_arm >= 3 && crop_preset == CROP_PRESET_1x3)
+    /* ===== B1036 — VARIANTA A: NAS 1x3 READOUT I V x5 NOZE BOUNCE ==================
+     * Zmereno B1035 (beh 21:17): hradlo uz trefuje spravnou case-2 zpravu (`adopt=1`,
+     * `fe0` jen u te druhe), a PRESTO Err70 — protoze u OBOU case-2 zprav je `ro566`,
+     * tedy **case-2 zprava se na 5D3 emituje vzdy, kdyz je senzor v x5**. Prepsat ji na
+     * 1904x1169, kdyz senzor dodava x5, rozbije x5 nohu a bounce se nevrati.
+     * Na X1 noze zadna case-2 zprava neprijde ⇒ `C0F11394` je v X1 nedosazitelny
+     * (B1021: 166 zapisu bez ucinku). Cela X1 vetev pro SIZE je vycerpana.
+     * ⇒ Jedina koherentni cesta: **srovnat SENZOR se zpravou**, ne naopak. Po dobu
+     * naseho bounce (`b1032_bnc`) vracet nas 1x3 readout i do x5 davky — presne to, co
+     * uz umi vetev `x5_1x3_arm >= 3` (B860(b)/B906: verbatim x1-1x3 readout v x5 DRZEL
+     * a topologie se scalerem nespadla). Pak je zprava 1904x1169 koherentni s tim, co
+     * senzor opravdu dava, v OBOU nohach.
+     * user 2026-08-23: „prvne A". Souvisi: [[project_digic5_crop_is_x5_pipeline_2026_08_16]] */
+    if (b1037_x5ro() && crop_preset == CROP_PRESET_1x3)
     {
         switch (reg)
         {
-            case 0xC0F06804: if (old_val == 0x056601EB) return 0x0962011B; break;
+            case 0xC0F06804: if (old_val == 0x056601EB) {
+                                 b1017_ro_live = 1; b1017_ro_hits++;   /* B1017 */
+                                 return 0x0962011B;
+                             } break;
             case 0xC0F0713C: if (old_val == 0x00000566) return 0x0000094A; break;
             case 0xC0F06014: if (old_val == 0x00000613) return 0x00000A27; break;
             case 0xC0F06008:
@@ -3973,6 +4070,9 @@ static inline uint32_t reg_override_1x3(uint32_t reg, uint32_t old_val)
     switch (reg)
     {
         case 0xC0F06804:
+            /* B1017 — tady jde náš 1x3 readout ven (X1 větev). Označit rekonfiguraci
+             * jako naši DŘÍV, než se hodnota vůbec commitne. */
+            b1017_ro_live = 1; b1017_ro_hits++;
             return (set_25fps && ratios) ? 0x8d6011b + reg_6804_width + (reg_6804_height << 16):
         (set_25fps && !ratios) ? 0x8f8011b + reg_6804_width + (reg_6804_height << 16):
         (!set_25fps && !ratios) ? 0x962011b + reg_6804_width + (reg_6804_height << 16):
@@ -4480,6 +4580,130 @@ CONFIG_INT("crop.b983dec", b983_dec_cfg, 0);
 volatile int b983_dec = 0;   /* 0=OFF 1=HD-V fit 2=te2 shrink 3=oboje(diag) */
 volatile int b983_hdv_hits = 0;
 volatile int b984_req = 0;   /* kolikrát jsme si vyžádali re-bounce po substituci */
+/* ===== B985 — JEDNA POLOŽKA, KTERÁ ŘÍDÍ VŠECHNO ====================================
+ * User 2026-08-23: „co pokus na kartě, to jeden build, a vždy tam ať je přesně ta jedna
+ * položka. Název stačí B9xx." Předtím měl na kartě pět položek z pěti buildů, dvě z nich
+ * se skoro stejným textem — a test se kvůli tomu udělal špatně.
+ * Viz [[feedback_menu_one_item_short_name]].
+ * `B985` proto sama nastaví `b950_mode` (master), `b956_menu` (payload varianta 1),
+ * `b957_holes` (díry+popis) i `b983_dec` (kdo decimuje). Všechny ostatní položky jsou
+ * `.shidden` — zůstávají v kódu, ale z menu jsou pryč.
+ * Záměrně SE NEUKLÁDÁ (jako `b950_mode`): sadu smí zapnout jen skutečná hrana OFF→N. */
+/* b985_cfg zrušeno v B989 — nahrazeno třemi samostatnými položkami b989_N_cfg */
+volatile int b985 = 0;
+/* ===== B986 — X5 SE MUSÍ DRŽET, NE JEN PROBLIKNOUT ==================================
+ * Potvrzeno v Bilalově ORIGINÁLU (`magiclantern_bilal/modules/crop_rec/crop_rec.c`,
+ * ř. 5591 a 5611) — ne ve slim-gui buildu, ten je upravený ([[reference_bilal_tree_vs_slim_gui]]):
+ *     // our presets works only in x5 mode
+ *     if (lv_dispsize == 1) set_zoom(5);
+ * pod `is_DIGIC_5 && lv && CROP_PRESET_MENU && !RECORDING && is_movie_mode()`.
+ * Čili: x5 drží NEPŘETRŽITĚ a HOLÝM keeperem, bez ustálení a bez stropu zotavení.
+ * Náš přechodový blok už předehřátí pod uilockem dělá; jen ho interlock blokoval při
+ * NÁVRATU — to opravuje latch níž.
+ * User 2026-08-23: „po startu jen problikne, že je v 5x, na vteřinku, a pak to zmizí;
+ * v 3.3K je pak trvale v 5x — pak máme kompromitované testy."
+ * Příčina je v interlocku u přechodu do x5: `b950_live && (!b957_want || b957_ready)`.
+ * Ten je správný PŘED prvním vstupem (do x5 se nesmí, dokud popis nesedí — B964), ale
+ * jakmile jsme v x5 jednou byli, `b957_ready` spadne na 0, protože zápis do tabulek smí
+ * jen v X1 (`skip=38`) a už se neobnoví. Když pak Canon shodí zoom zpět na 1x, interlock
+ * návrat ZABLOKUJE a zůstaneme v X1 se vším armovaným — přesně to „probliknutí".
+ * Latch to řeší: po prvním úspěšném vstupu se interlock pro NÁVRAT přeskakuje.
+ * `b986_ret` = kolikrát jsme museli x5 vracet (patří do BBOXu, ať je to vidět). */
+volatile int b986_entered = 0;
+volatile int b986_ret = 0;
+/* ===== B988 — X1 CESTA (to, co Bilal na 5D3 opravdu dělá) ===========================
+ * `is_supported_mode()` v jeho ORIGINÁLU: na 5D3 patchuje v X1 všechno kromě CENTER_Z,
+ * v x5 jen CENTER_Z. Trvalý x5 keeper je uvnitř `if (is_DIGIC_5 && lv)` = 650D/700D/
+ * EOSM/100D, ne 5D3. A `CROP_PRESET_1x3` má v 5D3 seznamu ZAKOMENTOVANÝ.
+ * Naše data souhlasí: v X1 1x3 readout dosedá, jen ingest je 1317 a buffer 1274, kdežto
+ * senzor dává 2339 ⇒ náhled nese horních 54,6 %. To je FIT problém, ne zoom problém.
+ * B988 proto NEJDE do x5 vůbec: jen zvedne ingest (2339) a zapne HD-V fit 2339->1274. */
+/* ===== B989 — TŘI SAMOSTATNÉ ON/OFF POLOŽKY, ne jedna vícehodnotová ================
+ * User 2026-08-23 (a upozorňoval na to opakovaně): **při listování hodnotami se každá
+ * po cestě APLIKUJE.** Než se dolistuje z OFF na 3, kamera projde stavem 1 i 2 — test
+ * je rozbitý dřív, než začne, a v logu to vypadá, jako by se to přepnulo samo.
+ * Proto: každá varianta = vlastní položka `B989-N`, prostý ON/OFF, a exkluzivitu
+ * (zapnutí jedné vypne ostatní) řeší KÓD, ne uživatel.
+ * Bylo to zavedené už u B869 (4 samostatné ON/OFF položky) a ztratilo se.
+ * Viz [[feedback_menu_one_item_short_name]]. */
+/* ⚠️ ZÁMĚRNĚ NEUKLÁDANÉ (user 2026-08-23: „po restartu se načte, co bylo naposledy
+ * nastaveno, to dřív nedělalo"). Je to táž zásada jako u `b950_mode_cfg` (B978):
+ * **sadu smí zapnout jen skutečná hrana OFF→ON od uživatele.** Kdyby se stav ukládal,
+ * po studeném startu se rozjede sám, dřív než se user vůbec dostane do menu — a to je
+ * přesně ta třída chyby, kvůli které se B977 rozjelo hned po načtení modulu (`ss=579`).
+ * Proto obyčejné statiky bez `CONFIG_INT` → po startu vždy OFF. */
+/* ===== AUTO-START TESTOVANÉ VARIANTY (user 2026-08-23) =============================
+ * „Rovnou tu možnost toho buildu zapni, ať se načte a rovnou se to otestuje" — abych
+ * nemusel čekat, než se prokliká menu, a testovací kolo bylo kratší.
+ * `B989_AUTO` = varianta, která se má po načtení modulu zapnout sama (0 = žádná).
+ * ⚠️ PŘI KAŽDÉM NOVÉM BUILDU TOHLE PŘENASTAVIT na variantu, která se právě testuje.
+ * Bezpečné je to proto, že se armuje PŘI NAČTENÍ MODULU, tedy mimo běžící LV — což je
+ * přesně okamžik, který B961/B975 chtěly („sada se smí zapnout jen mimo LV").
+ * Položky v menu zůstávají, takže jde varianta kdykoli přepnout nebo vypnout. */
+static int b989_1_cfg = (B989_AUTO == 1);
+static int b989_2_cfg = (B989_AUTO == 2);
+static int b989_3_cfg = (B989_AUTO == 3);
+volatile int b988_x1 = 0;
+/* ===== B989 volba 3 — CH19 line-skip, OŽIVENÁ STOPA =================================
+ * `dev_dec_arm=3` = koherentní CH19 2:1 + `C0F13068` count 1169 (B61/B62/B84: drží,
+ * record-safe, žádný pád). Verdikt „bez vizuální změny" ale padl TŘIKRÁT za jedné a
+ * téže podmínky, kterou dnes poprvé nemáme:
+ *     „The Hiv producer window (C0F08184 ~1317 lines) already selects the top ~1317
+ *      lines… Develop windows top 1274 regardless of input."   (vlastní shrnutí B84)
+ * Decimovala se tedy už oříznutá horní třetina — půlka horního výřezu je pořád horní
+ * výřez. Dnes je `C0F08184 = 2339` a Preview_V = 2300 (změřeno na 38070/38080/38094).
+ * Volba 3 = **B84 sada + dnešní Hiv raise**, tedy jediná kombinace, která nikdy neběžela.
+ * Souvisí: [[feedback_deadend_incomplete_set_lens]] · [[project_QA_rozpory_2026_08_23]] Q25.
+ * ⚠️ Protokol z B62: arm nastavit MIMO stabilní běh; reconfigure aplikuje count i CH19
+ * atomicky. Naše armování je nad returnem, takže se stihne před rekonfigurací LV. */
+volatile int b989_route = B989_AUTO;   /* B997: platí od načtení modulu */
+volatile int b1011_ph = 0, b1011_stab = 0;   /* B1011: fáze armování */
+/* ===== B1015 — VYPNOUT CANONŮV PŘEKRYV (černé pruhy), ML kreslení NECHAT ===========
+ * User 2026-08-23: „mám teorii, že pod overlayem se skrývá kus" a upřesnění:
+ * „overlay myšleno POUZE ty black bars, zbytek texty, popupy atd notifikace nechat."
+ *
+ * ZMĚŘENO (ne odhad), řádkové profily dumpů 720x480 UYVY:
+ *   `pt323184022_001_B.yuv` i `…_004_R.yuv` mají obsah na řádcích **0..479**, tedy
+ *   ŽÁDNÉ černé pruhy. ⇒ Pruhy nejsou v obrazové (YUV) vrstvě, kreslí je až vrstva BMP
+ *   PŘES plnou výšku obrazu. **Pod pruhy tedy opravdu je obraz** — teorie sedí.
+ * A dělá je CANON, ne my: ML `black_bars()` (src/cropmarks.c:462) se na 5D3 vůbec
+ * nekompiluje — volá se jen `#if CONFIG_550D || 5D2 || 50D || 7D` (src/zebra.c:4188).
+ *
+ * ⛔ B1015a (první pokus) POUŽIL `bmp_off()` A TO BYLA CHYBA — běh 18:40 zamrzl hned
+ * a nic se nearmovalo (`NAS1x3=0`, `dda=0`, `ph=0/0`, `a00c s/s=0/0`). Důvod je
+ * v `src/bmp.c:1141`: `bmp_off()` → `palette_disable(1)` → **512x `EngDrvOut()`**.
+ * `EngDrvOut` je PŘESNĚ ten engio commit chokepoint, na kterém stojí celý projekt
+ * (`FUN_00290F98`) — při 10 Hz to je **5120 zápisů/s navíc** do právě toho místa,
+ * kudy se commituje i rekonfigurace LV. K tomu je to hardwarový zápis palety displeje
+ * za běhu LV = přesně třída „display-force", která je v deadlistu.
+ *   ⇒ **Nikdy nesahat na nic, co uvnitř volá `EngDrvOut`, jen kvůli zobrazení.**
+ *
+ * SPRÁVNÝ MECHANISMUS = `canon_gui_disable_front_buffer()` (src/dialog_test.c:44):
+ * je to **jediný zápis do příznaku** `WINSYS_BMP_DIRTY_BIT_NEG` (RAM), žádné MMIO.
+ * Zakáže Canonu vykreslovat jeho GUI do BMP vrstvy — tedy i černé pruhy — a **ML si
+ * kreslí dál** (texty, popupy, notifikace zůstávají). Je to týž mechanismus, kterým si
+ * ML dělá „clean overlays" (src/zebra.c:3924, src/menu.c:5478).
+ * `clrscr()` jednorázově při přepnutí smaže to, co tam Canon nakreslil předtím.
+ * `idle_globaldraw_disable` se ZÁMĚRNĚ NEDOTÝKÁME — to by zabilo právě ML texty.
+ *
+ * `B1015_OVL_AUTO` = stav po načtení modulu; user: „rovnou tu položku zaplň, takže
+ * vypni overlay" ⇒ **0 = Canonův překryv pryč**. Mimo LV se vždy vrací zpět, aby
+ * nezůstalo mrtvé Canonovo GUI. Souvisí: [[reference_overlay_vs_yuv_layer_2026_08_23]] */
+extern void canon_gui_disable_front_buffer();
+extern void canon_gui_enable_front_buffer(int also_redraw);
+extern void clrscr();
+#define B1015_OVL_AUTO 0        /* 0 = Canonův překryv vypnutý (default), 1 = normální */
+static int b1015_ovl_cfg = B1015_OVL_AUTO;   /* záměrně NEukládané (jako B989) */
+/* ===== B1102 — koherentní DVOJICE: poměr + okno. OBĚ VYPNUTÉ, user si je zapne sám.
+ * Proč dvojice: `id=1101` ukázal, že poměr sám nestačí — konzument čeká 1280 řádků,
+ * a dostane-li 640, hladoví stejně, jako když dostane 1282. Výstup musí SEDĚT.
+ * A = okno u ZDROJE (payload před 0x1F0 memcpy) = Bilalova cesta
+ * B = okno přes MMIO `C0F3B054` = záloha, kdyby A neprošlo */
+volatile int b1102_a_cfg = 0;   /* OFF */
+volatile int b1102_b_cfg = 0;   /* OFF */
+volatile int b1015_ovl     = B1015_OVL_AUTO; /* co vidí cam_dump */
+volatile int b1015_ovl_app = -1;             /* co je právě aplikováno (-1 = zatím nic) */
+volatile int b1015_ovl_wr  = 0;              /* kolikrát se stav přepnul */
 CONFIG_INT("crop.b956menu", b956_menu_cfg, 2);
 volatile int b956_menu = 2;   /* B976 — default = varianta 2 (inV 800 + quad 1/1):
                                * je vnitřně bezrozporná (okno == výstup) a NESAHÁ na quad,
@@ -4677,7 +4901,7 @@ static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
                 hivw_c13_seen++;
                 hivw_c13_last = b[1];
                 if (_sub && b[1] == 0x0923077fu) {
-                    b[1] = (1169u << 16) | 0x077fu;
+                    b[1] = ((uint32_t)B1079_TV << 16) | 0x077fu;
                     hivw_c13_new = b[1];
                     hivw_c13_subs++;
                 }
@@ -4764,7 +4988,7 @@ static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
                 /* B841 — width block: 1x3-in-x5 (arm level 3) must ALSO accept the x5 batch,
                  * else reg_override_1x3 never sees it (this gate was why nothing we returned
                  * from the x5 branch could ever apply for the 1x3 preset). */
-                if (crop_preset == CROP_PRESET_1x3 && x5_1x3_arm >= 3 && old == 0x56601EB)
+                if (crop_preset == CROP_PRESET_1x3 && b1037_x5ro() && old == 0x56601EB)   /* B1037 */
                 {
                     engio_vidmode_ok = 1;
                 }
@@ -4773,6 +4997,41 @@ static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
         }
     }
     
+    /* ===== B1038 — NECHAT SI RICT, KTERE HRADLO BLOKUJE ===========================
+     * Dva behy po sobe (`ro566`, `ro=0/0`) rikaji, ze se `reg_override_1x3()` na x5 davku
+     * nezavola, ale ne PROC. Hradel je na te ceste pet a tipovat paty v rade uz nebudu.
+     * Zaznamenat presne v okamziku, kdy jde x5 davka (`old == 0x056601EB`), stav vsech:
+     *   bit0 supported  bit1 vidmode_ok  bit2 x5ro()  bit3 bnc  bit4 preset==1x3
+     *   bit5 route==3   bit6 x5_1x3_arm>=3
+     * `b1038_seen` = kolikrat x5 davka vubec presla timhle hookem. */
+    /* B1039 — `x5seen=0` (běh 21:43) říká, že dávka s `old == 0x056601EB` tímhle hookem
+     * VŮBEC NEJDE. Takže to není hradlo, ale cesta: buď se `C0F06804` na x5 zapisuje jinudy
+     * (single-reg `EngDrvOut` @0xFF290C80 misto list walkeru @0xFF290F98), nebo hook jeste
+     * neni nainstalovany. Merime tedy KAZDY vyskyt 6804 v tomhle hooku a jeho hodnoty. */
+    if (b1039_any < 60) {
+        for (uint32_t *b3 = (uint32_t *) regs[0]; *b3 != 0xFFFFFFFF; b3 += 2) {
+            if (b3[0] == 0xC0F06804) {
+                b1039_vals[b1039_any & 3] = b3[1];
+                b1039_any++;
+                break;
+            }
+        }
+    }
+    if (b1038_seen < 60) {
+        for (uint32_t *b2 = (uint32_t *) regs[0]; *b2 != 0xFFFFFFFF; b2 += 2) {
+            if (b2[0] == 0xC0F06804 && b2[1] == 0x056601EBu) {
+                b1038_seen++;
+                b1038_mask = (is_supported_mode() ? 1 : 0)
+                           | (engio_vidmode_ok ? 2 : 0)
+                           | (b1037_x5ro() ? 4 : 0)
+                           | (b1032_bnc ? 8 : 0)
+                           | ((crop_preset == CROP_PRESET_1x3) ? 16 : 0)
+                           | ((b989_route == 3) ? 32 : 0)
+                           | ((x5_1x3_arm >= 3) ? 64 : 0);
+                break;
+            }
+        }
+    }
     if (!is_supported_mode() || !engio_vidmode_ok)
     {
         /* don't patch other video modes */
@@ -5115,7 +5374,56 @@ static struct menu_entry crop_rec_menu[] =
         .depends_on = DEP_LIVEVIEW,
         .children =  (struct menu_entry[]) {
             {
+                .name   = "B989-1",
+                .priv   = (int*)&b989_1_cfg,
+                .max    = 1,
+                .choices = CHOICES("OFF", "ON"),
+                .help   = "X1: ingest 2339 + payload r1 inV 2300 + quad idx1 V 1/2 + okno 1150.",
+                .help2  = "Zapnout, zavrit menu, do LV, ~20 s, ven. Zadne rucni zoomovani.",
+            },
+            {
+                .name   = "B989-2",
+                .priv   = (int*)&b989_2_cfg,
+                .max    = 1,
+                .choices = CHOICES("OFF", "ON"),
+                .help   = "x5 cesta: cela sada + HD-V + quad rezim +0x30/+0x34 = 3.",
+                .help2  = "Zapnout, zavrit menu, do LV, ~20 s, ven. Zadne rucni zoomovani.",
+            },
+            {
+                .name   = "B989-3",
+                .priv   = (int*)&b989_3_cfg,
+                .max    = 1,
+                .choices = CHOICES("OFF", "ON"),
+                .help   = "X1: ingest 2339 + CH19 2:1 line-skip (dev_dec_arm=3, B84 sada).",
+                .help2  = "Zapnout MIMO LV, pak do LV (B62: nikdy neprepinat za behu).",
+            },
+            {
+                .name   = "B1102-A zdroj",
+                .priv   = (int*)&b1102_a_cfg,
+                .max    = 1,
+                .choices = CHOICES("OFF", "ON"),
+                .help   = "Pomer 1/2 + okno u ZDROJE (payload pred 0x1F0 memcpy).",
+                .help2  = "Zapnout MIMO LV, pak do LV, pak zoom x5 a zpet X1 (rekonfigurace).",
+            },
+            {
+                .name   = "B1102-B mmio",
+                .priv   = (int*)&b1102_b_cfg,
+                .max    = 1,
+                .choices = CHOICES("OFF", "ON"),
+                .help   = "Totez, ale okno pres MMIO C0F3B054. Zaloha, kdyz A neprojde.",
+                .help2  = "Zapinat jen jednu z dvojice A/B naraz.",
+            },
+            {
+                .name   = "B1015-OVL",
+                .priv   = (int*)&b1015_ovl_cfg,
+                .max    = 1,
+                .choices = CHOICES("OFF", "ON"),
+                .help   = "Canonuv prekryv (cerne pruhy) v LV. Default OFF. ML texty zustavaji.",
+                .help2  = "OFF = Canon nekresli do BMP vrstvy, takze pod pruhy uvidis obraz.",
+            },
+            {
                 .name   = "B950-x5 Bilal FOV sada",
+                .shidden = 1,   /* B985: jedna položka v menu */
                 .priv   = (int*)&b950_mode_cfg,
                 .max    = 1,
                 .choices = CHOICES("OFF", "ON"),
@@ -5143,6 +5451,7 @@ static struct menu_entry crop_rec_menu[] =
             },
             {
                 .name   = "B957 dira (5,4)  [default ON]",
+                .shidden = 1,   /* B985: jedna položka v menu */
                 .priv   = (int*)&b957_holes_cfg,
                 .max    = 3,
                 .choices = CHOICES("OFF", "AUTO dle B956", "jen kopie", "shrink 1904x800"),
@@ -5155,6 +5464,7 @@ static struct menu_entry crop_rec_menu[] =
             },
             {
                 .name   = "B956 payload varianta",
+                .shidden = 1,   /* B985: jedna položka v menu */
                 .priv   = (int*)&b956_menu_cfg,
                 .max    = 2,
                 .choices = CHOICES("OFF", "1: inV 2402 + quad 1/3", "2: inV 800 + quad 1/1"),
@@ -5167,6 +5477,7 @@ static struct menu_entry crop_rec_menu[] =
             },
             {
                 .name   = "DECIMACE 2402->800  (B984)",
+                .shidden = 1,   /* B985: jedna položka v menu */
                 .priv   = (int*)&b983_dec_cfg,
                 .max    = 3,
                 .choices = CHOICES("OFF", "HD-V jednotka C0F11BCC", "te2 scaler + quad 1/3", "obe naraz - diag"),
@@ -5182,6 +5493,7 @@ static struct menu_entry crop_rec_menu[] =
             },
             {
                 .name   = "B950 recover",
+                .shidden = 1,   /* B985: jedna položka v menu */
                 .priv   = (int*)&bilal_recover_cfg,
                 .min    = 0,
                 .max    = 900,
@@ -5193,6 +5505,7 @@ static struct menu_entry crop_rec_menu[] =
             },
             {
                 .name   = "B952 potlacit reinit bounce",
+                .shidden = 1,   /* B985: jedna položka v menu */
                 .priv   = (int*)&b952_nobounce,
                 .max    = 1,
                 .choices = CHOICES("OFF (normalni)", "ON (bez bounce)"),
@@ -5210,6 +5523,7 @@ static struct menu_entry crop_rec_menu[] =
             },
             {
                 .name   = "B940 grace po startu ML",
+                .shidden = 1,   /* B985: jedna položka v menu */
                 .priv   = (int*)&b940_grace_s,
                 .max    = 60,
                 .unit   = UNIT_TIME,
@@ -5948,6 +6262,229 @@ static void anamorf_set_phase(int p)
 }
 
 /* when closing ML menu, check whether we need to refresh the LiveView */
+/* ===== B985 — PŘÍPRAVA TABULEK JAKO SAMOSTATNÁ FUNKCE ==============================
+ * Vytaženo z `crop_rec_polling_cbr` beze změny obsahu. Důvod: zápis do LESRSZ/quad
+ * tabulek smí jen v X1 (`b957_skip` bit 8 = `ds != 1`), jenže testovací postup
+ * „nejdřív ručně do x5, teprve pak zapnout sadu" znamená, že v okamžiku armování
+ * jsme UŽ v x5 a okno je zavřené — běh 2026-08-23 10:43 skončil s
+ * `B957 skip=38 rdy=0 (5,4)out=1152/768`, tedy popis se nikdy nezapsal.
+ * Jako funkci ji teď jde zavolat i UVNITŘ re-bounce, přesně ve chvíli, kdy jsme
+ * pod `gui_uilock` na X1 — a uživatel nemusí choreografovat vůbec nic. */
+/* ===== B986 — ustálení před sáhnutím na zoom ========================================
+ * ⚠️ ATRIBUCE (user mě opravil 2026-08-23): `eosm_lv_guard` se SETTLE/QUIET/STABLE je
+ * v `Crop-mood-eosm-slim-gui` (163 výskytů), ale v Bilalově originálu
+ * `magiclantern_bilal/modules/crop_rec/crop_rec.c` **0 výskytů** = NENÍ JEHO.
+ * Bilalův keeper je HOLÝ: `if (lv_dispsize == 1) set_zoom(5);` v idle smyčce pod
+ * `is_DIGIC_5 && lv && CROP_PRESET_MENU && !RECORDING && is_movie_mode()`, komentář
+ * „our presets works only in x5 mode". Žádné ustálení, žádný strop zotavení.
+ * Viz [[reference_bilal_tree_vs_slim_gui]].
+ *
+ * Čekání si tady přesto necháváme, ale z NAŠICH důkazů, ne z jeho kódu:
+ *   B948 — změna geometrie za běhu LV = kaleidoskop/freeze
+ *   B835 — nesahat doprostřed cizího přechodu (`lv_path_transition_busy`)
+ *   B944 — nativní cesta je `prop_request_change_wait` + `wait_lv_frames`
+ * Konstanty jsou převzaté ze slim buildu jako rozumný začátek, ne jako Bilalova hodnota.
+ *
+ * ⛔ STROP ZOTAVENÍ ZRUŠEN: Bilal x5 vrací POKAŽDÉ. Kdybychom po dvou pokusech přestali,
+ * zůstaneme v X1 se vším armovaným = přesně ten kompromitovaný test, kvůli kterému tohle
+ * celé vzniklo. `b986_ret` proto jen počítá, nic neblokuje. */
+#define B986_SETTLE_MS   350
+#define B986_QUIET_MS    120
+#define B986_STABLE_N    3
+static uint32_t b986_x1_ms = 0, b986_quiet_ms = 0;
+static int      b986_stable = 0;
+
+static int b986_calm_ok(void)
+{
+    uint32_t now = (uint32_t)get_ms_clock();
+    if (lv_dispsize != 1) { b986_x1_ms = 0; b986_stable = 0; b986_quiet_ms = 0; return 1; }
+    if (!b986_x1_ms) { b986_x1_ms = now; b986_stable = 0; b986_quiet_ms = 0; }
+    if (lv_path_transition_busy()) { b986_stable = 0; b986_quiet_ms = 0; return 0; }
+    if (now - b986_x1_ms < B986_SETTLE_MS) return 0;      /* SETTLE */
+    if (++b986_stable < B986_STABLE_N)     return 0;      /* STABLE_FRAMES */
+    if (!b986_quiet_ms) b986_quiet_ms = now;
+    if (now - b986_quiet_ms < B986_QUIET_MS) return 0;    /* QUIET */
+    return 1;                                            /* žádný strop — vracet vždy */
+}
+
+static void b957_prepare(void)
+{
+        static uint8_t  b963_sav[4][0xE8];
+        static int      b963_saved = 0;
+        static uint8_t  b966_qsav[0x38];
+        static int      b966_qsaved = 0;
+        const uint32_t DST[4] = { 0x01E4DAEC, 0x01E4DBD4, 0x01E4DF74, 0x01E4E3FC }; /* (4,4)(5,0)(5,4)(6,4) */
+        const uint32_t SRC[4] = { 0x01E4D74C, 0x01E4DBD4, 0x01E4DBD4, 0x01E4E05C };
+        uint32_t _mi1 = MEM(0x01E8053C + 0x10);
+        int sk = 0;
+        if (!b957_holes)                          sk |= 1;
+        if (CROP_PRESET_MENU != CROP_PRESET_1x3)  sk |= 2;
+        if (lv) {
+            if (lv_dispsize != 1)                 sk |= 8;
+            if (_mi1 == 5 || _mi1 == 6)           sk |= 16;
+            if (lv_path_transition_busy())        sk |= 32;
+        }
+        /* B967 — CÍL A KONTROLA SE POČÍTAJÍ VŽDY, uvnitř okna zůstaly jen ZÁPISY.
+         * Běh B966 spadl na tom, že `b957_want` i `b957_ready` seděly UVNITŘ `if (!sk)`.
+         * Jakmile se okno zavřelo (jsme v x5), držely starou hodnotu `want=0` — a interlock
+         * pak prošel podmínkou „nechceme to", i když jsme to chtěli. Interlock, který se ptá
+         * na zastaralý cíl, není interlock.
+         * Teď: cíl (`shrink`, `want_in`, `want_ov`) i kontrola (`b957_ready`) se počítají
+         * každý tik z menu a z ŽIVÉHO obsahu tabulky. Dokud popis nesedí, `rdy=0` → do x5
+         * se nejede → zůstáváme v X1 → okno pro zápis je otevřené → zapíše se → `rdy=1`.
+         * Smyčka se tím uzavírá sama a nezáleží na tom, KDY si user položku přepne. */
+        int shrink = (b957_holes == 3) || (b957_holes == 1 && b950_mode && b956_menu);
+        uint32_t want_in = shrink ? 1904u : MEM(0x01E4DBD4 + 0x00);
+        uint32_t want_ov = shrink ?  800u : MEM(0x01E4DBD4 + 0x08);
+        b957_want = shrink;
+        b957_ready = (MEM(0x01E4DBD4 + 0x00) == want_in && MEM(0x01E4DBD4 + 0x08) == want_ov
+                   && MEM(0x01E4DF74 + 0x00) == want_in && MEM(0x01E4DF74 + 0x08) == want_ov
+                   && (!shrink || b956_menu == 2 || (b983_dec & 1)
+                       || (MEM(B966_QUAD5 + 0x08) == 1 && MEM(B966_QUAD5 + 0x0c) == 3
+                           && MEM(B966_QUAD5 + 0x30) == 3))   /* B989: i režim stupně */
+                   /* B983 — interlock musí vidět i shrink pole, jinak se do x5 jede
+                    * s polovinou popisu (přesně to zabilo B947/B948). */
+                   && (!shrink || !(b983_dec & 2)
+                       || (MEM(0x01E4DBD4 + 0x34) == 0 && MEM(0x01E4DBD4 + 0x54) == 3
+                        && MEM(0x01E4DF74 + 0x34) == 0 && MEM(0x01E4DF74 + 0x54) == 3)));
+        if (!sk) {
+            if (!b963_saved) {                       /* nativní podoba pro návrat */
+                for (int e = 0; e < 4; e++)
+                    for (int i = 0; i < 0xE8; i += 4)
+                        *(uint32_t*)&b963_sav[e][i] = MEM(DST[e] + i);
+                b963_saved = 1;
+            }
+            /* (4,4) a (6,4) = jen kopie vlastního minor-0 (pojistka proti driftu do x10) */
+            for (int e = 0; e < 4; e += 3) {
+                if (MEM(DST[e] + 0x00) == MEM(SRC[e] + 0x00)) continue;
+                for (int i = 0; i < 0xE8; i += 4) MEM(DST[e] + i) = MEM(SRC[e] + i);
+                MEM(DST[e] + 0xd0) = 3;
+                b957_done++;
+            }
+            /* ===== B966 — ZMENŠENÍ PATŘÍ DO QUAD STUPNĚ, NE AŽ DO DISPLEJE ==============
+             * Běh B965 byl první, kde sedělo úplně všechno: popis (5,4) = in 1904x2402 →
+             * out 1904x800, selektor na něm (`sel=df74 selOut=1904/800`), a **scaler se
+             * poprvé opravdu naprogramoval**: `11acc=0x00010003` (1/3), `11ac8=0` (DOWN).
+             * Payload 1904x2402 dorazil (`M04 rec=5 -> 770/962`), ingest 2401 držel.
+             * A přesto Err70 — `req/app = 13/07`, tedy požadavek visí a EEKO ho nedokončí,
+             * `pcOUT` zůstalo na 1904x1274.
+             * Důvod je aritmetický a dá se spočítat, ne hádat:
+             *   fn15178: SIZE = quad_poměr x payload dims. Quad idx=5 je 1/1 (přečteno z
+             *   `eeko_main.bin`), takže SIZE = 1904 x 2402 = **9 146 816 B**, kdežto HD buffer
+             *   je 1904 x 1274 x 2 = **4 851 392 B** (přesně velikost dumpů `_hd.yuv`).
+             *   Skoro dvojnásobek → job nemá kam zapsat → nikdy nedoběhne → abort semafor.
+             * Zmenšit to až displejovým scalerem je pozdě: ten sedí AŽ ZA tímhle bufferem.
+             * Proto se poměr přesune o stupeň výš — do quad tabulky:
+             *   quad idx=5 V = 1/3  →  SIZE = 1904 x 800 = 3 046 400 B  (pohodlně se vejde)
+             * a displejový popis se vrátí k prověřenému tvaru (1,4): bypass, jen s V=800.
+             * ⚠️ fn15178 shodí ASSERT, když `payload[+0x04] != 0` a quad ≠ {1,1,1,1} (B77),
+             * proto se v substituované zprávě `p[0x04]` nuluje. */
+            /* B974 — quad se mění JEN u varianty 1 (inV=2402). U varianty 2 (inV=800) musí
+             * zůstat 1/1, protože právě tehdy se výstup a kompozitorové okno rovnají. */
+            /* B983 — quad se mění JEN tehdy, když zmenšuje displejový stupeň (dec=2).
+             * Když fit dělá HD-V jednotka (dec=1/3), zůstává quad 1/1: SIZE má pak nést
+             * ROZSAH ZPRACOVÁNÍ (2402), ne velikost bufferu — tak to má Bilal na EOSM,
+             * kde `C0F11B9C`/`C0F1A00C` = Preview_V (2538) a do bufferu 1056x704 to
+             * nacpe právě stretch jednotka. */
+            /* B990 — `!(b983_dec & 1)` PRYČ. Volba 2 nastavuje `b983_dec = 1` (HD-V),
+             * čímž si sama vypnula zápis quadu — běh 2026-08-23 15:38 to ukázal jako
+             * `Q5=1/1 m=1/1`, tedy quad se vůbec nezměnil, i když to byl smysl volby 2.
+             * Ta podmínka měla původně bránit dvojímu zmenšení kvůli HD-V jednotce —
+             * jenže ta je na 5D3 MRTVÁ (0 volajících v ROM), takže nemá co zdvojovat. */
+            int q_need = (shrink && b956_menu != 2);
+            if (q_need) {
+                if (MEM(B966_QUAD5 + 0x08) != 1 || MEM(B966_QUAD5 + 0x0c) != 3) {
+                    if (!b966_qsaved) {
+                        for (int i = 0; i < 0x38; i += 4)
+                            *(uint32_t*)&b966_qsav[i] = MEM(B966_QUAD5 + i);
+                        b966_qsaved = 1;
+                    }
+                    MEM(B966_QUAD5 + 0x00) = 1;  MEM(B966_QUAD5 + 0x04) = 1;   /* H 1/1 */
+                    MEM(B966_QUAD5 + 0x08) = 1;  MEM(B966_QUAD5 + 0x0c) = 3;   /* V 1/3 */
+                    /* ===== B989 — CHYBĚJÍCÍ POLE QUAD ENTRY (+0x30/+0x34) ==============
+                     * EEKO `FUN_01e149ce` (dekompilován 2026-08-23) čte quad entry takhle:
+                     *     quad = 0x01E4C284 + g_config[0]*0x38;         (oba ukazatele
+                     *     _DAT_01e14c24 = 0x01E81A80 (g_config), _DAT_01e14c2c = 0x01E4C284
+                     *     přečteny přímo z `eeko_main.bin`)
+                     *     FUN_01e05894(.., param_1, quad + 0x20);
+                     *     FUN_01e050d6(.., 5, *(quad + 0x30), ..);
+                     *     FUN_01e05442(.., 5, *(quad + 0x34), ..);
+                     * ⇒ `+0x30`/`+0x34` jsou REŽIMY těch dvou stupňů, a my jsme je nikdy
+                     * nenastavili — psali jsme jen poměry `+0x00..+0x0c`.
+                     * Obsah tabulky (čteno z blobu):
+                     *     idx 1  1/1 1/1        +30=3 +34=3     <- X1 record
+                     *     idx 2  119/80 107/120 +30=3 +34=1     <- OPRAVDU převzorkovává
+                     *     idx 3  119/80 637/426 +30=3 +34=3     <- OPRAVDU převzorkovává
+                     *     idx 4  478/405 637/540 +30=3 +34=3    <- OPRAVDU převzorkovává
+                     *     idx 5  1/1 1/1        +30=1 +34=1     <- x5  (náš)
+                     *     idx 6  1/1 1/1        +30=1 +34=1     <- x10
+                     * VŠECHNY indexy s reálným poměrem mají `+0x30 = 3`; x5/x10 mají `1`.
+                     * To vysvětluje závěr z 08-22 („quad mění jen deklarovanou velikost"):
+                     * poměr jsme nastavili, ale stupeň zůstal v režimu 1 = nepřevzorkovává.
+                     * Proto se teď píše i režim — jinak je poměr dekorace.
+                     * 🟡 Odvozeno z tabulky + dekompilace, kamerou zatím NEPOTVRZENO;
+                     *    nativní podoba se ukládá v `b966_qsav` (celých 0x38), takže návrat
+                     *    je kompletní. Detail: [[project_QA_rozpory_2026_08_23]]. */
+                    MEM(B966_QUAD5 + 0x30) = 3;  MEM(B966_QUAD5 + 0x34) = 3;
+                    b957_done++;
+                }
+            } else if (b966_qsaved) {   /* varianta 2 nebo vypnuto → quad zpět na nativní */
+                for (int i = 0; i < 0x38; i += 4) MEM(B966_QUAD5 + i) = *(uint32_t*)&b966_qsav[i];
+                b966_qsaved = 0;
+            }
+            /* (5,0) i (5,4) = tentýž popis, ať selektor sáhne kamkoli */
+            int already = 0;
+            /* B979 — `(5,0)` je NATIVNÍ x5 entry, kterou kamera používá i bez nás. Přepisovat ji
+             * „pro jistotu" znamená sahat na běžný provoz i při vypnuté sadě — a běhy B976/B978
+             * skončily zmrzlým obrazem, i když nebylo nic armované. Proto se `(5,0)` přepíše jen
+             * když je sada zapnutá; `(5,4)` (což je díra, kterou nikdo jiný nepoužívá) a ostatní
+             * díry se připravují vždy. */
+            for (int e = (b950_mode ? 1 : 2); e <= 2; e++) {
+                if (MEM(DST[e] + 0x00) == want_in && MEM(DST[e] + 0x08) == want_ov
+                    && (!shrink || !(b983_dec & 2)
+                        || (MEM(DST[e] + 0x34) == 0 && MEM(DST[e] + 0x54) == 3))) { already++; continue; }
+                if (shrink) {
+                    /* B966 — šablonou je (1,4) = 0x01E4CD54, tedy PROVĚŘENÝ tvar, kterým jede
+                     * fungující 1x3 náhled v X1: bypass (flagy 1/1, in dims 0, poměr 1/1),
+                     * padded dims 0, `+0xd0=3`. Jediná změna je výška: 1274 → 800, protože
+                     * tolik teď EEKO na svém výstupu vyrobí (quad 1/3 z 2402).
+                     * Zmenšení se tím přesouvá PŘED buffer; displej už jen předává dál. */
+                    for (int i = 0; i < 0xE8; i += 4) MEM(DST[e] + i) = MEM(0x01E4CD54 + i);
+                    MEM(DST[e] + 0x00) = 1904;
+                    MEM(DST[e] + 0x08) =  800;
+                    /* B983 doplněk 2 — B965 forma popisu: jednotka NENÍ bypass a poměr je
+                     * skutečný. B965 tímhle poprvé naprogramoval scaler (`11acc=0x00010003`,
+                     * `11ac8=0`); B966 to zahodil zpět na bypass, protože předpokládal, že
+                     * zmenšuje quad. Teď jde obojí naráz. */
+                    if (b983_dec & 2) {
+                        MEM(DST[e] + 0x28) = 1904;  MEM(DST[e] + 0x2c) = 2402;  /* in  H/V */
+                        MEM(DST[e] + 0x30) = 0;     MEM(DST[e] + 0x34) = 0;     /* !bypass */
+                        MEM(DST[e] + 0x48) = 1;     MEM(DST[e] + 0x4c) = 1;     /* H 1/1   */
+                        MEM(DST[e] + 0x50) = 1;     MEM(DST[e] + 0x54) = 3;     /* V 1/3   */
+                    }
+                } else {
+                    for (int i = 0; i < 0xE8; i += 4)
+                        MEM(DST[e] + i) = *(uint32_t*)&b963_sav[1][i];   /* nativní (5,0) */
+                }
+                MEM(DST[e] + 0xd0) = 3;
+                b957_done++;
+            }
+            if (already == 2) sk |= 64;
+        }
+        b957_skip = sk;
+        if (!b957_holes && b963_saved
+            && (!lv || (lv_dispsize == 1 && _mi1 != 5 && _mi1 != 6 && !lv_path_transition_busy()))) {
+            for (int e = 0; e < 4; e++)
+                for (int i = 0; i < 0xE8; i += 4)
+                    MEM(DST[e] + i) = *(uint32_t*)&b963_sav[e][i];
+            b963_saved = 0; b957_done = 0;
+            if (b966_qsaved) {
+                for (int i = 0; i < 0x38; i += 4) MEM(B966_QUAD5 + i) = *(uint32_t*)&b966_qsav[i];
+                b966_qsaved = 0;
+            }
+        }
+}
+
 static unsigned int crop_rec_polling_cbr(unsigned int unused)
 {
     /* B843 — single-switch mirror (runs FIRST so the arm/variant edge blocks below see the
@@ -8246,6 +8783,131 @@ if (CROP_PRESET_MENU == CROP_PRESET_1x3 || CROP_PRESET_MENU == CROP_PRESET_anamo
      *   dec=3  obojí = diagnostika (čeká se dvojí zmenšení) */
     if (b983_dec) b956_menu = 1;
     bilal_recover = bilal_recover_cfg;
+    /* B985 — jedna položka přebíjí všechny ostatní (ty jsou z menu skryté) */
+    /* B988 — položka řídí OBĚ cesty:
+     *   1 = X1 (Bilalova 5D3 cesta): žádný x5, jen ingest 2339 + HD-V fit 2339->1274
+     *   2 = x5 (dosavadní): celá sada + HD-V fit 2402->800 */
+    /* B989 — exkluzivita: hrana OFF→ON u kterékoli položky vypne ostatní dvě.
+     * Hlídá se hranou, ne stavem, aby uživatel nemusel nic vypínat ručně. */
+    {
+        /* předchozí stav se inicializuje SHODNĚ s auto-volbou, jinak by ji hranová
+         * exkluzivita hned na prvním tiku vyhodnotila jako „právě zapnuto" a zhasla
+         * by ostatní (což by sice nevadilo), ale hlavně by `ss`/hrany lhaly. */
+        static int p1 = (B989_AUTO == 1), p2 = (B989_AUTO == 2), p3 = (B989_AUTO == 3);
+        if (b989_1_cfg && !p1) { b989_2_cfg = 0; b989_3_cfg = 0; }
+        if (b989_2_cfg && !p2) { b989_1_cfg = 0; b989_3_cfg = 0; }
+        if (b989_3_cfg && !p3) { b989_1_cfg = 0; b989_2_cfg = 0; }
+        p1 = b989_1_cfg; p2 = b989_2_cfg; p3 = b989_3_cfg;
+    }
+    b989_route = b989_1_cfg ? 1 : (b989_2_cfg ? 2 : (b989_3_cfg ? 3 : 0));
+    b988_x1 = (b989_route == 1 || b989_route == 3);   /* obě X1 cesty chtějí Hiv raise */
+    b985 = (b989_route == 2) ? 1 : 0;
+    if (b985) { b950_mode = 1; b956_menu = 1; b957_holes = 1; b983_dec = b985; }
+    if (b988_x1) {
+        b950_mode = 0;                       /* do x5 se NEJDE */
+        /* ===== B1009 — CELÁ SADA AŽ NA ŽIVÉM 1x3 READOUTU, NE JEN CH19 =============
+         * B1008 jsem udělal jen na půl. Ring běhu 2026-08-23 17:31 (jen 3 vzorky, běh
+         * spadl hned) to ukázal:
+         *   R00 t=2445  6804=528011b (3x3)  184=525  req|app = 7000 7   ← zdravé
+         *   R01 t=2648  6804=56601eb (x5)   184=525  req|app = 7000 7   ← zdravé
+         *   R02 t=5599  6804=528011b (3x3)  184=525  req|app = 7001 7   ← ROZCHOD
+         * Rozešlo se to při NATIVNÍM 3x3 readoutu a s `08184` na nativních 525 — tedy
+         * ve chvíli, kdy náš 1x3 readout vůbec neexistoval.
+         * Jenže `hivw_arm`, `d2f_src` a hlavně **`ved9_ya = 1168`** se armovaly už tehdy:
+         * darkframe kanál EDMAC#9 dostal 1168 řádků, zatímco nativní 3x3 jich potřebuje
+         * 1274/2339 → kanál se nedopočítá → handshake se rozejde. A jednou rozejitý
+         * handshake už nic neopraví (to je poučení z B1008).
+         * ⇒ Celá sada se armuje **až když je náš 1x3 readout prokazatelně živý**, ne jen
+         *   CH19. Hodnotově (`C0F06804`), ne přes `lv_dispsize` — pravidlo z dneška. */
+        /* ===== B1010 — ROZDĚLIT ARMOVÁNÍ PODLE TOHO, JAK PÁKA FUNGUJE ==============
+         * B1009 zahradlovalo na živý readout CELOU sadu a tím rozbilo druhou půlku:
+         * běh 17:35 měl sice `req|app = 70007` přes celý přechod (✅ handshake konečně
+         * drží), ale `d38 seen=8 subs=0`, `38024 = 5250207` (nativních 1317) a `pcH=1152`.
+         * Důvod je slepička-vejce: `C0F38024`/`C0F08184` se commitují BĚHEM přechodu,
+         * tedy dřív, než je readout „živý" — takže hradlo na readout je nikdy nepustí.
+         *
+         * Rozdíl mezi pákami je v tom, jestli se umí identifikovat samy:
+         *   `hivw_arm` a `d2f_src`  = HODNOTOVĚ MATCHOVANÉ substituce. Vystřelí jen když
+         *       registr nese přesně tvar 1x3 fáze ⇒ jsou samoidentifikující a smí být
+         *       armované předem. V nativním 3x3 se prostě netrefí a nic neudělají.
+         *   `ved9_ya` a `dev_dec_arm` = PŘÍMÉ hodnoty bez value-matche. Ty v nativní fázi
+         *       aktivně škodí (běh 17:31: darkframe dostal 1168 řádků při 3x3 → handshake
+         *       se rozešel). ⇒ jen tyhle se hradlují na živý readout. */
+        if (CROP_PRESET_MENU == CROP_PRESET_1x3 && is_movie_mode() && !RECORDING) {
+            /* ===== B1011 — ARMOVÁNÍ JAKO STAVOVÝ AUTOMAT, NE PODMÍNKA NA TIK ========
+             * Posledních pět kol jsem se přehazoval mezi dvěma chybami:
+             *   · hradlo na živý readout ZAPNUTÉ  → `dda=0`, `184 subs=0`, `c13 subs=0`
+             *     (běh 17:40) — půlka sady se nikdy nearmovala
+             *   · hradlo VYPNUTÉ → páky jedou i v nativní fázi a rozbije se handshake
+             *     (běh 17:31, `req|app` se rozešlo při 3x3)
+             * Obojí je důsledek toho, že armování je PODMÍNKA VYHODNOCOVANÁ KAŽDÝ TIK.
+             * Taková podmínka je vždycky buď o chvilku dřív, nebo o chvilku pozdě, protože
+             * readout se přepíná uprostřed rekonfigurace.
+             *
+             * Armování musí být UDÁLOST, ne predikát: počkej, až je readout náš a chvíli
+             * STABILNÍ, pak zapni přímé páky NARÁZ a nech je zapnuté (dokud readout nezmizí).
+             * Hodnotově matchované substituce (`hivw_arm`, `d2f_src`) běží pořád — ty se
+             * v nativní fázi netrefí (B1010).
+             * `B1011 ph=` v BBOXu říká, ve které fázi jsme, ať se to nedá zase přehlédnout. */
+            static int arm_ph = 0, arm_stab = 0;
+            int rdy_now = (shamem_read(0xC0F06804) == 0x0962011Bu);
+            if (!rdy_now) { arm_stab = 0; arm_ph = 0; }
+            else if (arm_ph == 0) { if (++arm_stab >= 5) arm_ph = 1; }
+            b1011_ph = arm_ph; b1011_stab = arm_stab;
+            int rdy = arm_ph;                 /* přímé páky až ve fázi 1 */
+            hivw_arm = 4;                    /* C0F08184 1317 -> 2339 (X1 větev) */
+            d2f_src  = 2;                    /* C0F38024 hi16 1317 -> 2339           */
+            /* ===== B1007 — EDMAC#9 TAKY MUSÍ ŘÍKAT 1169 =============================
+             * Běh 2026-08-23 17:23 je první, kde je VŠECHNO koherentní na 1169:
+             *   08184=491 · 38024=4910207 · Preview_V=1169 (38070/80/94) · g144=491
+             *   g164=491 · pcV=1169 · te2v=1169 · CWIN V188=1169 · EQUAD outV=1169
+             * a přesto freeze. Jediné číslo v celém logu, které zůstalo staré:
+             *   `DVLP: … ed9s=4/4 arm=1 **ya=2338**`
+             * EDMAC#9 je darkframe kanál pro LiveView (Bilal: „AFAIK EDMAC#9 is used for
+             * darkframe subtraction for LiveView"). Čeká tedy 2339 řádků, kdežto develop
+             * jich s decimujícím CH19 vyrobí 1169 → kanál se nikdy nedopočítá → job
+             * nedoběhne → `TakeSemaphore(hAbortSem)` vyprší.
+             * (Assert `ff5112a4` je jen epilog funkce, která job RUŠÍ a čeká na potvrzení,
+             *  tedy následek. Skutečné hladovění je tady.)
+             * Platí táž zásada jako na všechno ostatní dnes: **všechny stupně musí říkat
+             * totéž číslo.** Pro trasu 3 je to 1169 ⇒ `ya = 1168`. */
+            ved9_ya  = (b989_route == 3) ? 1168 : 2338;   /* EDMAC#9 ya = out_V - 1 */
+            ved9_arm = rdy;                  /* B1010: přímá hodnota → až na živém readoutu */
+            /* volba 3: navíc koherentní CH19 2:1 + C0F13068 count (B84 sada).
+             * ⚠️ B62 protokol: „NEVER toggle mid-stable" — přepnutí za běhu LV znamená,
+             * že se napatchuje jen CH19 a `C0F13068` zůstane starý → desync → Err70
+             * (přesně tak spadl B59 i B61). Proto se hodnota LATCHUJE, dokud LV neběží,
+             * a za běhu se s ní nehne; uplatní se až při dalším vstupu do LV, kdy
+             * reconfigure aplikuje count i CH19 atomicky. */
+            /* B992 — LATCH ZRUŠEN. Použil jsem `if (!lv)`, jenže **tahle CBR se volá jen
+             * za běhu LV** (doloženo v B962: „větev `if (!lv)` nikdy nepřišla na řadu"),
+             * takže se `dd_latched` nikdy neaktualizoval a `dev_dec_arm` zůstalo 0 —
+             * běh 16:14 to ukázal jako `dda=0` v X1. Armoval jsem tedy něco, co nebylo
+             * armované, a tři čtvrtiny toho běhu měřily nearmovaný stav.
+             * Ochrana proti „toggle mid-stable" (B62) není potřeba tady: CH19 i počet
+             * `C0F13068` jdou přes HODNOTOVĚ MATCHOVANÉ hooky, které stejně vystřelí až
+             * při rekonfiguraci — stejně jako `hivw_arm` a `d2f_src` o dva řádky výš. */
+            /* ===== B1008 — CH19 SE SMÍ ARMOVAT AŽ NA HOTOVÉM 1x3 READOUTU ==========
+             * Černá skříňka běhu 2026-08-23 17:28 dala přesný okamžik rozchodu:
+             *   R24 t=10251  6804=528011b (3x3)  08184=525  req|app = 70007   ← zdravé
+             *   R25 t=11090  6804=962011b (náš)  08184=525  req|app = 7001**7** ← ROZCHOD
+             *   R26 t=11286  6804=962011b       08184=491  …            70017
+             * `req|app` se rozešlo přesně v tiku, kdy se přepnul READOUT — a to ještě
+             * PŘED tím, než dosedlo cokoli z naší sady (`08184` je v R25 pořád 525,
+             * `g164` pořád 4fa). Handshake se tedy rozbil UŽ PŘI PŘECHODU a žádná pozdější
+             * koherence ho neopraví — proto bylo dneska všechno na 1169 a stejně freeze.
+             * Příčina: auto-arm z načtení modulu nastavil `dev_dec_arm = 3` hned, takže
+             * CH19 decimoval **už během 3x3 fáze a přes celý přechod**, kdy okno i počet
+             * byly ještě nativní. Pipeline se rozešla dřív, než jsme začali skládat sadu.
+             * ⇒ CH19 se armuje až tehdy, když je NÁŠ 1x3 readout prokazatelně živý.
+             * (Hodnotově, ne přes `lv_dispsize` — dnešní pravidlo.) */
+            dev_dec_arm = (b989_route == 3 && rdy) ? 3 : 0;   /* B1010 */
+        }
+    } else if (!b985) {
+        if (hivw_arm == 4 && d2f_src == 2) {
+            hivw_arm = 0; d2f_src = 0; ved9_arm = 0; dev_dec_arm = 0;
+        }
+    }
 
     /* B975 — SADA SE SMÍ ZAPNOUT JEN MIMO LV. User (2026-08-22): „hned po přepnutí položky
      * kaleidoskop a hned Err70, nešel jsem ani do LV". To je regrese po B970: armování je od
@@ -8286,6 +8948,8 @@ if (CROP_PRESET_MENU == CROP_PRESET_1x3 || CROP_PRESET_MENU == CROP_PRESET_anamo
         b950_pend = (want && !b950_prearmed);
     }
     b956_pay  = b950_live ? b956_menu : 0;
+    if (!b950_live) { b986_entered = 0; b986_ret = 0; }
+    else if (lv && lv_dispsize == 5) b986_entered = 1;
 
     /* ===== B984 — REKONFIGURACE AŽ PO NAŠÍ ZPRÁVĚ (gap C3 z REFERENCE_bilal_gap_stav) ===
      * Běh B983 to ukázal na milisekundy přesně:
@@ -8310,11 +8974,44 @@ if (CROP_PRESET_MENU == CROP_PRESET_1x3 || CROP_PRESET_MENU == CROP_PRESET_anamo
      * Jakmile přepočet proběhne, podmínka zhasne sama. Tvrdý strop 2 pokusy, protože
      * bounce za běhu LV je podle B948 nebezpečný a nesmí z toho vzniknout smyčka. */
     {
+        /* ===== B993 — TÝŽ RE-BOUNCE I PRO TRASU 3 (běh 2026-08-23 16:19) ==============
+         * Ten běh poprvé srovnal CELOU vstupní stranu:
+         *     dda=3 · 08184=923 (2339) · c13s=16/5 · c13v=491077f (počet 1169)
+         *     g44/g144/g164 = 0x491 (mirror z B747 se odemkl) · CWIN V188=1169
+         * a přesto freeze + ~2 s růžovo-zelené horizontální blikání. Zbytek logu říká proč:
+         *     pcV = 1274      (PreviewCtrl +0x38)
+         *     11394/1a00c = 4f9076f  (1904x1274)
+         * `fn15178` počítá `PreviewCtrl[0xe] = quad x g_config[+0x164]`, a quad je u trasy 3
+         * nedotčený (1/1) ⇒ při `g164 = 1169` MÁ vyjít 1169. Vyšlo 1274, tedy **nikdo to
+         * nepřepočítal** — přesně stav, na který je B984 re-bounce (B863: EEKO čte g_config
+         * přes bounce reconfigure). Ten byl ale hradlovaný na `b950_live`, což trasa 3 nemá.
+         * Růžovo-zelené vodorovné blikání je klasický důsledek: buffer se zapisuje po 1169
+         * řádcích a čte po 1274, takže se fáze chrominance posouvá řádek po řádku.
+         *
+         * Klíčováno HODNOTOU z obou stran a bez jediné konstanty: u trasy 3 je quad 1/1,
+         * takže `PreviewCtrl[+0x38]` se MUSÍ rovnat `g_config[+0x164]`. Když se nerovnají,
+         * přepočet neproběhl. Strop 2 pokusy (B948: bounce za běhu = riziko). */
         static int b984_tries = 0;
-        if (!b950_live) { b984_tries = 0; b984_req = 0; }
+        /* ⛔ B994 — RE-BOUNCE PRO TRASU 3 VYPNUT. Běh 16:23: `b984req=2` (sepnul dvakrát)
+         * a `pcV` přesto zůstalo 1274 — navíc rekonfigurace vrátila `g144` z 0x491 zpět
+         * na 0x4fa, tedy bounce náš per-job mirror SHODIL. Pro x5 trasu je bounce správně
+         * (tam náš payload na té rekonfiguraci veze), pro trasu 3 ne. `PreviewCtrl` se
+         * proto od B994 píše v témž per-job průchodu jako počet a CH19 (doktrína B747). */
+        if (0 && b989_route == 3 && lv && lv_dispsize == 1 && b984_tries < 2
+            && MEM(0x01E81A80 + 0x164) > 64 && MEM(0x01E81A80 + 0x164) < 2500
+            && MEM(0x01E81C70 + 0x38) != MEM(0x01E81A80 + 0x164)
+            && !lv_path_transition_busy() && !gui_menu_shown()) {
+            b984_tries++; b984_req++; b941_reinit_req = 1;
+        }
+        if (!b950_live && b989_route != 3) { b984_tries = 0; b984_req = 0; }
+        else if (!b950_live) { /* trasa 3 si počítadlo drží */ }
         else if (lv && lv_dispsize == 5 && b950_armed && b984_tries < 2
                  && MEM(0x01E81A80 + 0x15c) == 1904
-                 && MEM(0x01E81C70 + 0x30) != 1904
+                 /* B989 — OPRAVA: klíčovalo se na PreviewCtrl H (+0x30), jenže ta je 1904
+                  * i ve stavu 1904x1274, takže interlock považoval přepočet za hotový a
+                  * nikdy nesepnul (běh 2026-08-23 var. 2: `pcOUT=77004fa`, `req/app=13/07`,
+                  * kaleidoskop, Err70). Rozhoduje V (+0x38): ta musí opustit 1274. */
+                 && MEM(0x01E81C70 + 0x38) == 1274
                  && !lv_path_transition_busy()
                  && !gui_menu_shown()) {
             b984_tries++;
@@ -8357,152 +9054,8 @@ if (CROP_PRESET_MENU == CROP_PRESET_1x3 || CROP_PRESET_MENU == CROP_PRESET_anamo
      * Bezpečné okno: LV neběží (tabulku tehdy nikdo nečte) nebo jsme v X1 mimo majory 5/6.
      * `b957_skip`: 1=vypnuto 2=preset!=1x3 8=ds!=1 16=mi1 je 5/6 32=prepina se cesta 64=uz sedi
      */
-    {
-        static uint8_t  b963_sav[4][0xE8];
-        static int      b963_saved = 0;
-        static uint8_t  b966_qsav[0x38];
-        static int      b966_qsaved = 0;
-        const uint32_t DST[4] = { 0x01E4DAEC, 0x01E4DBD4, 0x01E4DF74, 0x01E4E3FC }; /* (4,4)(5,0)(5,4)(6,4) */
-        const uint32_t SRC[4] = { 0x01E4D74C, 0x01E4DBD4, 0x01E4DBD4, 0x01E4E05C };
-        uint32_t _mi1 = MEM(0x01E8053C + 0x10);
-        int sk = 0;
-        if (!b957_holes)                          sk |= 1;
-        if (CROP_PRESET_MENU != CROP_PRESET_1x3)  sk |= 2;
-        if (lv) {
-            if (lv_dispsize != 1)                 sk |= 8;
-            if (_mi1 == 5 || _mi1 == 6)           sk |= 16;
-            if (lv_path_transition_busy())        sk |= 32;
-        }
-        /* B967 — CÍL A KONTROLA SE POČÍTAJÍ VŽDY, uvnitř okna zůstaly jen ZÁPISY.
-         * Běh B966 spadl na tom, že `b957_want` i `b957_ready` seděly UVNITŘ `if (!sk)`.
-         * Jakmile se okno zavřelo (jsme v x5), držely starou hodnotu `want=0` — a interlock
-         * pak prošel podmínkou „nechceme to", i když jsme to chtěli. Interlock, který se ptá
-         * na zastaralý cíl, není interlock.
-         * Teď: cíl (`shrink`, `want_in`, `want_ov`) i kontrola (`b957_ready`) se počítají
-         * každý tik z menu a z ŽIVÉHO obsahu tabulky. Dokud popis nesedí, `rdy=0` → do x5
-         * se nejede → zůstáváme v X1 → okno pro zápis je otevřené → zapíše se → `rdy=1`.
-         * Smyčka se tím uzavírá sama a nezáleží na tom, KDY si user položku přepne. */
-        int shrink = (b957_holes == 3) || (b957_holes == 1 && b950_mode && b956_menu);
-        uint32_t want_in = shrink ? 1904u : MEM(0x01E4DBD4 + 0x00);
-        uint32_t want_ov = shrink ?  800u : MEM(0x01E4DBD4 + 0x08);
-        b957_want = shrink;
-        b957_ready = (MEM(0x01E4DBD4 + 0x00) == want_in && MEM(0x01E4DBD4 + 0x08) == want_ov
-                   && MEM(0x01E4DF74 + 0x00) == want_in && MEM(0x01E4DF74 + 0x08) == want_ov
-                   && (!shrink || b956_menu == 2 || (b983_dec & 1)
-                       || (MEM(B966_QUAD5 + 0x08) == 1 && MEM(B966_QUAD5 + 0x0c) == 3))
-                   /* B983 — interlock musí vidět i shrink pole, jinak se do x5 jede
-                    * s polovinou popisu (přesně to zabilo B947/B948). */
-                   && (!shrink || !(b983_dec & 2)
-                       || (MEM(0x01E4DBD4 + 0x34) == 0 && MEM(0x01E4DBD4 + 0x54) == 3
-                        && MEM(0x01E4DF74 + 0x34) == 0 && MEM(0x01E4DF74 + 0x54) == 3)));
-        if (!sk) {
-            if (!b963_saved) {                       /* nativní podoba pro návrat */
-                for (int e = 0; e < 4; e++)
-                    for (int i = 0; i < 0xE8; i += 4)
-                        *(uint32_t*)&b963_sav[e][i] = MEM(DST[e] + i);
-                b963_saved = 1;
-            }
-            /* (4,4) a (6,4) = jen kopie vlastního minor-0 (pojistka proti driftu do x10) */
-            for (int e = 0; e < 4; e += 3) {
-                if (MEM(DST[e] + 0x00) == MEM(SRC[e] + 0x00)) continue;
-                for (int i = 0; i < 0xE8; i += 4) MEM(DST[e] + i) = MEM(SRC[e] + i);
-                MEM(DST[e] + 0xd0) = 3;
-                b957_done++;
-            }
-            /* ===== B966 — ZMENŠENÍ PATŘÍ DO QUAD STUPNĚ, NE AŽ DO DISPLEJE ==============
-             * Běh B965 byl první, kde sedělo úplně všechno: popis (5,4) = in 1904x2402 →
-             * out 1904x800, selektor na něm (`sel=df74 selOut=1904/800`), a **scaler se
-             * poprvé opravdu naprogramoval**: `11acc=0x00010003` (1/3), `11ac8=0` (DOWN).
-             * Payload 1904x2402 dorazil (`M04 rec=5 -> 770/962`), ingest 2401 držel.
-             * A přesto Err70 — `req/app = 13/07`, tedy požadavek visí a EEKO ho nedokončí,
-             * `pcOUT` zůstalo na 1904x1274.
-             * Důvod je aritmetický a dá se spočítat, ne hádat:
-             *   fn15178: SIZE = quad_poměr x payload dims. Quad idx=5 je 1/1 (přečteno z
-             *   `eeko_main.bin`), takže SIZE = 1904 x 2402 = **9 146 816 B**, kdežto HD buffer
-             *   je 1904 x 1274 x 2 = **4 851 392 B** (přesně velikost dumpů `_hd.yuv`).
-             *   Skoro dvojnásobek → job nemá kam zapsat → nikdy nedoběhne → abort semafor.
-             * Zmenšit to až displejovým scalerem je pozdě: ten sedí AŽ ZA tímhle bufferem.
-             * Proto se poměr přesune o stupeň výš — do quad tabulky:
-             *   quad idx=5 V = 1/3  →  SIZE = 1904 x 800 = 3 046 400 B  (pohodlně se vejde)
-             * a displejový popis se vrátí k prověřenému tvaru (1,4): bypass, jen s V=800.
-             * ⚠️ fn15178 shodí ASSERT, když `payload[+0x04] != 0` a quad ≠ {1,1,1,1} (B77),
-             * proto se v substituované zprávě `p[0x04]` nuluje. */
-            /* B974 — quad se mění JEN u varianty 1 (inV=2402). U varianty 2 (inV=800) musí
-             * zůstat 1/1, protože právě tehdy se výstup a kompozitorové okno rovnají. */
-            /* B983 — quad se mění JEN tehdy, když zmenšuje displejový stupeň (dec=2).
-             * Když fit dělá HD-V jednotka (dec=1/3), zůstává quad 1/1: SIZE má pak nést
-             * ROZSAH ZPRACOVÁNÍ (2402), ne velikost bufferu — tak to má Bilal na EOSM,
-             * kde `C0F11B9C`/`C0F1A00C` = Preview_V (2538) a do bufferu 1056x704 to
-             * nacpe právě stretch jednotka. */
-            int q_need = (shrink && b956_menu != 2 && !(b983_dec & 1));
-            if (q_need) {
-                if (MEM(B966_QUAD5 + 0x08) != 1 || MEM(B966_QUAD5 + 0x0c) != 3) {
-                    if (!b966_qsaved) {
-                        for (int i = 0; i < 0x38; i += 4)
-                            *(uint32_t*)&b966_qsav[i] = MEM(B966_QUAD5 + i);
-                        b966_qsaved = 1;
-                    }
-                    MEM(B966_QUAD5 + 0x00) = 1;  MEM(B966_QUAD5 + 0x04) = 1;   /* H 1/1 */
-                    MEM(B966_QUAD5 + 0x08) = 1;  MEM(B966_QUAD5 + 0x0c) = 3;   /* V 1/3 */
-                    b957_done++;
-                }
-            } else if (b966_qsaved) {   /* varianta 2 nebo vypnuto → quad zpět na nativní */
-                for (int i = 0; i < 0x38; i += 4) MEM(B966_QUAD5 + i) = *(uint32_t*)&b966_qsav[i];
-                b966_qsaved = 0;
-            }
-            /* (5,0) i (5,4) = tentýž popis, ať selektor sáhne kamkoli */
-            int already = 0;
-            /* B979 — `(5,0)` je NATIVNÍ x5 entry, kterou kamera používá i bez nás. Přepisovat ji
-             * „pro jistotu" znamená sahat na běžný provoz i při vypnuté sadě — a běhy B976/B978
-             * skončily zmrzlým obrazem, i když nebylo nic armované. Proto se `(5,0)` přepíše jen
-             * když je sada zapnutá; `(5,4)` (což je díra, kterou nikdo jiný nepoužívá) a ostatní
-             * díry se připravují vždy. */
-            for (int e = (b950_mode ? 1 : 2); e <= 2; e++) {
-                if (MEM(DST[e] + 0x00) == want_in && MEM(DST[e] + 0x08) == want_ov
-                    && (!shrink || !(b983_dec & 2)
-                        || (MEM(DST[e] + 0x34) == 0 && MEM(DST[e] + 0x54) == 3))) { already++; continue; }
-                if (shrink) {
-                    /* B966 — šablonou je (1,4) = 0x01E4CD54, tedy PROVĚŘENÝ tvar, kterým jede
-                     * fungující 1x3 náhled v X1: bypass (flagy 1/1, in dims 0, poměr 1/1),
-                     * padded dims 0, `+0xd0=3`. Jediná změna je výška: 1274 → 800, protože
-                     * tolik teď EEKO na svém výstupu vyrobí (quad 1/3 z 2402).
-                     * Zmenšení se tím přesouvá PŘED buffer; displej už jen předává dál. */
-                    for (int i = 0; i < 0xE8; i += 4) MEM(DST[e] + i) = MEM(0x01E4CD54 + i);
-                    MEM(DST[e] + 0x00) = 1904;
-                    MEM(DST[e] + 0x08) =  800;
-                    /* B983 doplněk 2 — B965 forma popisu: jednotka NENÍ bypass a poměr je
-                     * skutečný. B965 tímhle poprvé naprogramoval scaler (`11acc=0x00010003`,
-                     * `11ac8=0`); B966 to zahodil zpět na bypass, protože předpokládal, že
-                     * zmenšuje quad. Teď jde obojí naráz. */
-                    if (b983_dec & 2) {
-                        MEM(DST[e] + 0x28) = 1904;  MEM(DST[e] + 0x2c) = 2402;  /* in  H/V */
-                        MEM(DST[e] + 0x30) = 0;     MEM(DST[e] + 0x34) = 0;     /* !bypass */
-                        MEM(DST[e] + 0x48) = 1;     MEM(DST[e] + 0x4c) = 1;     /* H 1/1   */
-                        MEM(DST[e] + 0x50) = 1;     MEM(DST[e] + 0x54) = 3;     /* V 1/3   */
-                    }
-                } else {
-                    for (int i = 0; i < 0xE8; i += 4)
-                        MEM(DST[e] + i) = *(uint32_t*)&b963_sav[1][i];   /* nativní (5,0) */
-                }
-                MEM(DST[e] + 0xd0) = 3;
-                b957_done++;
-            }
-            if (already == 2) sk |= 64;
-        }
-        b957_skip = sk;
-        if (!b957_holes && b963_saved
-            && (!lv || (lv_dispsize == 1 && _mi1 != 5 && _mi1 != 6 && !lv_path_transition_busy()))) {
-            for (int e = 0; e < 4; e++)
-                for (int i = 0; i < 0xE8; i += 4)
-                    MEM(DST[e] + i) = *(uint32_t*)&b963_sav[e][i];
-            b963_saved = 0; b957_done = 0;
-            if (b966_qsaved) {
-                for (int i = 0; i < 0x38; i += 4) MEM(B966_QUAD5 + i) = *(uint32_t*)&b966_qsav[i];
-                b966_qsaved = 0;
-            }
-        }
-    }
-    
+    b957_prepare();   /* B985 — obsah viz funkce nad crop_rec_polling_cbr */
+
     /* also check at startup */
     static int lv_dirty = 1;
     
@@ -8641,17 +9194,52 @@ if (CROP_PRESET_MENU == CROP_PRESET_1x3 || CROP_PRESET_MENU == CROP_PRESET_anamo
                  * tedy property request, který si sám počká na potvrzení. Já se místo toho
                  * napojil na starší `set_zoom()` a dopsal si vlastní polling = horší verze
                  * něčeho, co už tu bylo. Nahrazeno prověřeným vzorem. */
+                /* ===== B1072 — BOUNCE BEZ x5 (user 2026-08-24) ==========================
+                 * ~25 kamerovych kol 2026-08-24: vnitrne se opravilo hodne (Err70 pryc,
+                 * `bad=0`, kompozitorove okno `3b054=4960777`, CH19 decimace 14/14),
+                 * ale VIDITELNE nic — a rozptyl mezi behy je obrovsky:
+                 * `bad` = 0/1/3/5/9, CH19 `seen` = 0/2/7/14, dump jednou v X1 jednou v x5.
+                 * ⇒ Nekonverguje to, protoze kazdy build se testuje proti JINEMU stavu.
+                 * Zdroj rozptylu = **x5 noha tohoto bounce**. Po ni zustavaji x5 hodnoty
+                 * v SIZE / work[6] / te2 dbd4 / g184 / 3b054 a cely den je dorovnavame.
+                 * A klicove: **scaler, kvuli kteremu Bilal na DIGIC5 do x5 chodi, je u nas
+                 * v bypassu i v nativnim FUNGUJICIM X1** (`NAT 11ac8=80000000 11acc=0`,
+                 * zmereno B1061) ⇒ x5 nepotrebujeme k nicemu.
+                 * Test: u trasy 3 bounce PRESKOCIT uplne. Kdyz se sada aplikuje i tak,
+                 * odpada cela trida problemu (poradi, x5 zbytky, rozptyl). Kdyz ne,
+                 * dozvime se, ze rekonfigurace je na bounce zavisla — taky odpoved. */
                 int old_zoom = lv_dispsize;
                 int _zb = (old_zoom == 1) ? 5 : 1;
+                /* B1073 — bounce ZPET zapnuty: bez nej neprijde ANI JEDNA zprava
+                 * (`B1027 n=0`) a nic se neaplikuje. Bounce je jedina cesta, jak nasi
+                 * geometrii do EEKO dostat. Viz B1072 nize. */
+                if (0 && b989_route == 3 && old_zoom == 1) {
+                    b1072_skipped++;
+                    gui_uilock(UILOCK_NONE);
+                    info_led_off();
+                    b941_reinit_req = 0;
+                    goto b1072_no_bounce;
+                }
                 extern int wait_lv_frames(int num_frames);
+                b1032_bnc = 1; b1032_cnt++;   /* B1032 — od teď jsou zprávy naše */
                 prop_request_change_wait(PROP_LV_DISPSIZE, &_zb, 4, 1000);
                 wait_lv_frames(2);
+                /* ===== B985 — TABULKY SE ZAPÍŠOU PRÁVĚ TADY =============================
+                 * Zápis do LESRSZ/quad smí jen v X1 (`b957_skip` bit 8 = `ds != 1`). Když
+                 * user jde do x5 ručně a teprve pak sadu zapne, okno se nikdy neotevře —
+                 * běh 2026-08-23 10:43 skončil s `B957 skip=38 rdy=0 (5,4)out=1152/768`.
+                 * Uvnitř bounce jsme pod `gui_uilock` prokazatelně na X1 a cesta je
+                 * ustálená (`wait_lv_frames(2)`), takže tohle je to spolehlivé okno.
+                 * Uživatel tím pádem nemusí choreografovat vůbec nic. */
+                if (_zb == 1) b957_prepare();
                 prop_request_change_wait(PROP_LV_DISPSIZE, &old_zoom, 4, 1000);
                 wait_lv_frames(2);
+                b1032_bnc = 0;                /* B1032 — konec našeho okna */
                 gui_uilock(UILOCK_NONE);
                 info_led_off();
                 bounced_here = 1;
                 b941_reinit_req = 0;      /* B942: až teď je žádost splněná */
+b1072_no_bounce: ;
             }
         }
         else b941_reinit_req = 0;         /* refresh nebyl potřeba */
@@ -8867,11 +9455,18 @@ if (CROP_PRESET_MENU == CROP_PRESET_1x3 || CROP_PRESET_MENU == CROP_PRESET_anamo
           * Místo dalšího ladění časování se to obrátí: **nikam se nejede, dokud není hotovo.**
           * Zápis do EEKO tabulky se smí dít jen v X1 / mimo LV, takže tím, že v X1 počkáme,
           * si to okno sami držíme otevřené, dokud se popis nezapíše. */
-         || (b950_live && (!b957_want || b957_ready)
+         /* B986 — `|| b986_entered`: interlock hlídá jen PRVNÍ vstup do x5. Návrat po
+          * shozeném zoomu blokovat nesmí, jinak zůstaneme v X1 se vším armovaným.
+          * `b986_calm_ok()` = ustálení (SETTLE/STABLE/QUIET) — NE Bilalovo, to je slim-gui
+          * přídavek; u nás stojí na B948/B835/B944. Bilal sám vrací x5 holým
+          * `if (lv_dispsize == 1) set_zoom(5);` bez čekání. Detail v komentáři u funkce. */
+         || (b950_live && (!b957_want || b957_ready || b986_entered)
              && CROP_PRESET_MENU == CROP_PRESET_1x3 && is_movie_mode()
-             && !RECORDING && !lv_path_transition_busy()))
+             && !RECORDING && !lv_path_transition_busy()
+             && b986_calm_ok()))
         && lv_dispsize == 1)
     {
+        if (b986_entered) b986_ret++;         /* B986 — tohle je NÁVRAT, ne první vstup */
         info_led_on();
         gui_uilock(UILOCK_EVERYTHING);
         int old_zoom = lv_dispsize;
@@ -9145,6 +9740,69 @@ static void v241_idle_task(void *unused)
 
     while (1) {
         msleep(100);  /* 10 Hz */
+
+        /* ===== B1015 — Canonův překryv (viz blok u B1015_OVL_AUTO) =================
+         * Jen příznak v RAM + jednorázový clrscr. ŽÁDNÝ EngDrvOut (to zabilo B1015a).
+         * Mimo LV vždy zpátky zapnout, ať nezůstane mrtvé Canonovo GUI. */
+        {
+            b1015_ovl = b1015_ovl_cfg;
+            if (!lv) b1017_ro_live = 0;   /* B1017: nové sezení LV začíná čisté */
+            /* ===== B1026 — DRUHÁ PŮLKA BILALOVY METODY: NATIVE ZOOM-BOUNCE =========
+             * Změřeno (běhy 19:54–20:05): zdrojový patch payloadu funguje — `g_config`,
+             * `PreviewCtrl` i `EQUAD outV` poprvé drží 1169. Jenže EEKO si SIZE postaví
+             * z rec5 zprávy (1152x768), která přijde **při startu LV, dřív než vůbec
+             * existuje náš readout**, a **další zpráva už nepřijde** (`B4X5 fires=2`,
+             * `adopt=0` i s latchem). Chytit ji dřív nejde — v tu chvíli běží nativní 3x3
+             * a přepis ho rozbije (změřeno B1020).
+             * ⇒ Nezbývá než **vyrobit novou zprávu**: po ustálení readoutu si vyžádat
+             * rekonfiguraci, aby payload šel ven znovu — a ten už projde naším patchem.
+             *
+             * PŘESNĚ PODLE BILALA (`magiclantern_bilal/.../crop_rec.c:5501-5536`):
+             *   · žádost jde z pollingu, NIKDY z prop handleru (`prop_request_change_wait`
+             *     z PropMgr = deadlock, src/property.c:361)
+             *   · bounce = `set_zoom(jiný)` → `set_zoom(původní)` pod `gui_uilock(EVERYTHING)`
+             *   · přes `prop_request_change_wait(PROP_LV_DISPSIZE, …, 1000)` = blokuje na ACK,
+             *     žádné vlastní msleep uvnitř
+             *   · dvojitá kontrola s `wait_lv_frames(2)` proti race
+             *   · nikdy při RECORDING ani s otevřeným ML menu
+             * To všechno už `b941_reinit_req` na tomhle místě dělá (B944) — chyběl jen ten,
+             * kdo si o bounce řekne. Hradlo je Bilalovo: **živý stav, ne arm flag.**
+             *
+             * ⚠️ Deadlist měl „re-bounce pro tuhle trasu = MRTVÝ" (B993/B994: bounce shodil
+             * per-job mirror, `g144` 0x491→0x4fa). Ta podmínka padla: tehdy se mirror psal na
+             * DEST `g_config` PO memcpy, takže ho rekonfigurace přeodvodila. Teď se píše
+             * ZDROJ PŘED memcpy, takže bounce mirror neshodí — vyrobí mu novou zprávu. */
+            if (!lv) { b1026_done = 0; }
+            /* B1027 — bounce pro tenhle diagnosticky beh VYPNUT. Beh 20:27 se pri nem
+             * zasekl v x5 chimere: `B914TR … 962011b@10014` (nas readout zil 2,2 s) a pak
+             * `56601eb@13902` = x5 senzorova davka, ktera uz se nevratila (`ds=1 pdm=5`,
+             * `NAS1x3=2230`, `ph=0/0`). Nez postavim opravu, chci videt PORADI zprav (B1027);
+             * jinak bych zase hadal. Zapnuti = odstranit `0 &&`. */
+            else if (0 && !b1026_done && b989_route == 3 && crop_preset == CROP_PRESET_1x3
+                     && lv_dispsize == 1 && !RECORDING && !gui_menu_shown()
+                     && b1017_ro_live && b1011_ph >= 1) {
+                b1026_done = 1;          /* jednou za sezení LV, jako Bilalův `lv_dirty` */
+                b1026_req++;
+                b941_reinit_req = 1;
+            }
+            int ovl_want = (b1015_ovl_cfg || !lv) ? 1 : 0;
+            if (ovl_want) {
+                if (b1015_ovl_app != 1) {
+                    canon_gui_enable_front_buffer(1);
+                    b1015_ovl_app = 1;
+                    b1015_ovl_wr++;
+                }
+            } else {
+                if (b1015_ovl_app != 0) {
+                    clrscr();               /* smazat, co tam Canon nakreslil předtím */
+                    b1015_ovl_app = 0;
+                    b1015_ovl_wr++;
+                }
+                /* re-assert: Canon si příznak sám shazuje při přepnutí režimu.
+                 * Funkce si uvnitř sama hlídá, že píše jen když je příznak 0. */
+                canon_gui_disable_front_buffer();
+            }
+        }
 
         int in_1x3_x1 = (lv && crop_preset == CROP_PRESET_1x3 && lv_dispsize == 1);
 
@@ -9623,6 +10281,8 @@ static unsigned int crop_rec_init()
 
 static unsigned int crop_rec_deinit()
 {
+    /* B1015: nikdy nenechat kameru s vypnutým Canonovým GUI po odpojení modulu. */
+    canon_gui_enable_front_buffer(1);
     return 0;
 }
 
@@ -9647,6 +10307,7 @@ MODULE_CONFIG(zoomaid)
 MODULE_CONFIG(b956_menu_cfg)
 MODULE_CONFIG(b957_holes_cfg)
 MODULE_CONFIG(b983_dec_cfg)
+
 MODULE_CONFIG(bilal_recover_cfg)
 MODULE_CONFIGS_END()
 

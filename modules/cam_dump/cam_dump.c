@@ -60,6 +60,12 @@
 #include <zebra.h>
 #include <patch.h>
 
+/* B989 — prototypy: pojmenování souborů (definice až dole u `pt_session_id`) */
+static int      pt_name_variant(void);
+static uint32_t pt_name_id(void);
+static const char *pt_log_path(const char *name);
+
+
 /* ---- External symbols resolved at runtime ---- */
 
 /* crop_rec exports this; 0 = FHD, 1 = 1x3 portrait.
@@ -286,6 +292,772 @@ static volatile uint32_t dd_g44_applied = 0, dd_g44_restores = 0, dd_g44_live = 
  * (CRASH00 semaphore again). Patch +0x114 hi16 and +0x144/+0x164/+0x188 low16
  * to the same decimated count, value-matched on the X1 natives (0x0500 / 0x04FA). */
 static volatile uint32_t dd_gset_applied = 0, dd_gset_restores = 0;
+static volatile uint32_t dd_pcv_live = 0;
+static volatile uint32_t pv_e_seen = 0, pv_e_subs = 0;   /* B1005 */
+static volatile uint32_t a00c_seen = 0, a00c_subs = 0;   /* B1014 */
+static volatile uint32_t b1006_fires = 0, b1006_wr = 0;   /* B1006 */
+/* ===== B1044 — SIZE V u ZDROJE: work[9] @ 0x01E81C94 ==========================
+ * ROM 2026-08-24 (Ghidra, [[reference_eeko_size_real_source_2026_08_24]]):
+ *   FUN_01e15178 -> FUN_01e149ce(work+0x14) -> FUN_01e05894(param_5 = 0x01E81C84)
+ *   SIZE = (param_5[1]-1) | ((param_5[4]-1) << 16)  ->  C0F11344+0x50 = C0F11394
+ *          param_5[1] = 0x01E81C88 = work[6] = H     param_5[4] = 0x01E81C94 = work[9] = V
+ * Tzn. `C0F11394` se NEpocita ze zpravy — cte se ze DVOU pevnych slov EEKO RAM.
+ * Nase sada psala `work+0x38` (= work[0xe] = scaledV, ktery krmi C0F1A00C) a
+ * `work+0x24` NIKDY. To je cely duvod, proc SIZE zustaval `4f9076f`.
+ * Doklad z bezneho behu (BBOX 2026-08-23 20:03):
+ *   `X5R: 11394=4f9076f 1a00c=491076f cH=770 cV=4fa` -> 1A00C uz nese 1169, cV porad 1274,
+ *   a `(cV-1)<<16 | (cH-1)` = `4f9|076f` presne sedi.
+ * Overeno, ze v cele rekonfiguraci je work[6]/work[9] jen VSTUP: 13 funkci te cesty
+ * (15178,153e6,149ce,14a30,148d4,1496c,14acc,14c94,14d40,14e92,1500a,14bd6,15ab2) je
+ * nepise a v celem blobu neni jediny literal 0x01E81C88/0x01E81C94.
+ * `0x01E81C94 - 0x01E81A80 = 0x214` = ZA 0x1F0 memcpy, takze zapis v b4_hooku prezije;
+ * a B785 (08-07) tu adresu uz jednou psal (`v780_gset {0x214,0x0300}`) a dosedla. */
+static volatile uint32_t b1044_wr = 0, b1044_seen = 0;
+static volatile uint32_t b1044_pre6 = 0, b1044_pre9 = 0, b1044_post9 = 0;
+static volatile uint32_t b1044_szpre = 0, b1044_szpost = 0;
+/* ===== B1045 — EEKO NEVIDI NAS ZAPIS: cache alias ==============================
+ * Beh 2026-08-24 09:38 (`pt324093819`) zmeril B1044 presne tak, jak byl navrzen:
+ *   `B1044: wr=1 pre=770/4fa post=491 szP=4f9076f/4f9076f now=770/491 live=4f9076f`
+ * Tzn. (a) predpoved z ROMu sedla NA HODNOTU (`pre=770/4fa`), (b) zapis dosedl a DRZEL
+ * az do dumpu (`now=770/491`, `X5R cV=491`), (c) SIZE se presto nehnul.
+ * Blackbox R23 (t=11459) ukazuje OBOJI V JEDNOM PRUCHODU fn_15178:
+ *   `pcOUT=7700491` (= work[0xc]/work[0xe], spocteno ZE ZPRAVY -> 1169)  a soucasne
+ *   `11394=4f9076f` (= SIZE, secteno z work[6]/work[9] -> 1274).
+ * fn_05894 pritom SIZE bud slozi z work[6]/work[9], nebo zapise 0 (druha vetev
+ * `cVar1 not in {0,3,6}`) — „nechat byt" neumi. SIZE tedy zapsan BYL, a param_5[4]
+ * se precetl jako 0x4FA, zatimco ICU na teze adrese vidi 0x491.
+ * ⇒ **EEKO cte jinou kopii nez do ktere pise ICU** = cache alias. 5D3 neni VXWORKS,
+ * takze `UNCACHEABLE(x) = x | 0x40000000` (src/mem.h) -> 0x41E81C94.
+ * Pozn.: Err70 tim NEVZNIKL — `req|app=170007` je v logach i z 08-23 10:54:15 bez
+ * naseho zapisu, a `11394=4f9076f` je ve VSECH dosavadnich bezich. */
+#define B1045_W9_C   0x01E81C94u      /* cached  view (co cte ICU) */
+#define B1045_W9_U   0x41E81C94u      /* uncached alias (co ma videt EEKO) */
+#define B1045_W6_C   0x01E81C88u
+#define B1045_W6_U   0x41E81C88u
+static volatile uint32_t b1045_preC = 0, b1045_preU = 0;   /* work[9] obema pohledy PRED zapisem */
+static volatile uint32_t b1045_pre6C = 0, b1045_pre6U = 0;
+/* ===== B1047 — PRESTAT ADOPTOVAT CIZI (x5) ZPRAVU =============================
+ * Dnesni tri behy to daly dohromady:
+ *  - `B1027` (loguje payload PRED vsemi hradly): `2725:480/300:r5  3018:770/4fa:r1
+ *    11485:480/300:r5` ⇒ po prepnuti readoutu uz **NASE `r1` zprava nedorazi**,
+ *    prijde jen `r5` (x5, 1152x768).
+ *  - Adopt blok u cizi zpravy prepise i `sp[0x15c] = 0x770`, takze hradlo B1006 o par
+ *    radku niz cte uz PREPSANOU hodnotu a pusti ⇒ **cela sada jede na adoptovane x5
+ *    zprave**. (Tim se vysvetluje zdanlivy rozpor „B1027 rika 480, hradlo chce 770".)
+ *  - Deskriptor pak tvrdi 1904x1169, ale stupen pod nim zustava x5 ⇒ producent doda
+ *    **768 radku** do okna 1169 = presne namerena hranice bile (768/1169 = 65,7 %),
+ *    mismatch, stall (`hAbortSem`) ~2 s po prepnuti, Err70, navrat readoutu.
+ *  - A protoze se readout vrati, `arm_ph` se resetuje ⇒ per-job pulka sady (CH19
+ *    decimace, `C0F08184`=1169) nikdy nezustane armovana: dnes `08184=563` (1379),
+ *    08-23 pri funkcnim behu `08184=491` (1169), `ph=1/5 dda=3`.
+ *  - A tataz chybejici `r1` zprava je duvod, proc se nere-emituje SIZE: `fn_149ce` je
+ *    za `g_config[+0x1c]==0` a to hradlo prijde prave s ni. (`g7=1` ve 4 z 5 behu.)
+ * ⇒ Jedna pricina pro obe otazky. Prestaneme cizi zpravu prepisovat; bounce ji dojede
+ * nativne a nase `r1` prijde tak, jak prisla 08-23 ve 20:36 (B1029 to ma zaznamenane).
+ * To presne rikal uz komentar B1040 („adopt obou zprav byl sam se sebou v rozporu"),
+ * nez to B1036 znovu zaplo. */
+#define B1047_ADOPT_FOREIGN 0      /* 0 = cizi (x5) zpravu NEPREPISOVAT */
+static volatile uint32_t b1047_skipped = 0;                       /* kolik cizich zprav jsme nechali byt */
+static volatile uint32_t b1047_rec = 0xFFFFFFFFu, b1047_inH = 0, b1047_inV = 0, b1047_ms = 0;
+/* ===== B1048 — DOPLNIT SADU NA OSE H ==========================================
+ * B1047 uspel: `r1` zprava se vratila (`B1027 n=4`, ctvrta `770/4fa:r1:ro962`), sada
+ * jela NA NI (`rode rec=1 inH=770`), `C0F08184=491` (1169), a **handshake je poprve
+ * zdravy po celou 1x3 fazi** (`req|app=70007`, 25+ vzorku) ⇒ Err70 pryc.
+ * Zbyly presne dve nesouhlasici hodnoty a obe jsou na ose **H**:
+ *   `11394 = 2ff047f`  = SIZE rika 1152x768, kdezto `pcOUT = 7700491` (1904x1169)
+ *   `TE2SEL selOut = 1152/1169` = te2 entry ma nase V, ale x5 H
+ * Duvod: forsirovali jsme jen V, protoze H BYVALO 1904 samo. Po B1047 uz nejede
+ * adoptovana x5 zprava, takze work struct i te2 entry drzi x5 H (1152) —
+ * `B1044 pre=480/300` to rika primo. Klasicka „neuplna sada" ([[feedback_deadend_incomplete_set_lens]]).
+ * Pridavame proto sourozence na H tam, kde uz forsirujeme V:
+ *   `work[6]` = 0x01E81C88  (H zdroj SIZE, partner work[9])
+ *   `te2 entry +0x00`       (H partner k +0x08)
+ * Zadna nova trida paky, jen dokonceni te same. */
+#define B1048_TH   1904u
+static volatile uint32_t b1048_wr = 0, b1048_pre_te2H = 0;
+/* ===== B1049 — DRZET te2 SELEKTOR NA (1,4) ====================================
+ * Beh B1048 (`pt324105710`) ukazal, ze H uz dosedlo (`cH=770`, `selOut=1904/1169`),
+ * a blackbox pojmenoval skutecneho vinika:
+ *   R24: 11394=4f9076f pcOUT=77004fa g15c=770 mi=10004 req|app=70007 11ac8=1
+ *   R25: 11394=2ff047f pcOUT=7700491 g15c=480 mi=50000 req|app=70017 11ac8=80000000
+ * V R24 je stav KOMPLETNI a **scaler zapraeny** (`11ac8=1`) se zdravym handshakem.
+ * Pak selektor driftne `mi 1/4 -> 5/0`, geometrie se vymeni za x5 (`g15c` 770->480),
+ * scaler jde do bypassu a handshake se rozejde. To je drift z B948.
+ * ⇒ Blokator uz neni SIZE ani g7, ale UDRZENI selektoru na (1,4).
+ * Hold je synchronni, na ICU `_EngDrvOut` chokepointu (metoda z CLAUDE.md), a jen
+ * kdyz plati identita rezimu HODNOTOU (`C0F06804 == 0x0962011B`) — ne pres `lv_dispsize`,
+ * ktery behem rekonfigurace lze (predavka §3, chyba 1).
+ * Nejde o osamocenou paku: zbytek sady uz rika X1/1904x1169, driftl JEN selektor. */
+#define B1049_MI1  0x01E8053Cu
+static volatile uint32_t b1049_fix = 0, b1049_drift = 0, b1049_seen_mi = 0;
+static volatile uint32_t b1050_w6 = 0, b1050_w9 = 0;   /* B1050 */
+/* ===== B1051 — ZAVRIT DVE DIAGNOSTICKE MEZERY =================================
+ * Beh B1050 (`pt324120007`): `B1050 w6=0 w9=0`, `B1049 fix=0 drift=0`, a pritom
+ * `cH=770 cV=491` (work[6]/work[9] SPRAVNE) a `11394 = 2ff047f` (1152x768).
+ * Dve veci se z toho NEDAJI precist:
+ *   1) `w6=0` znamena bud „nebylo co opravovat", NEBO „okno se nikdy neotevrelo".
+ *   2) `drift=0` totez pro mi hold. ⇒ moje tvrzeni „B1049 zabralo" bylo NEPODLOZENE
+ *      (v tom behu selektor proste sam nedriftl).
+ * A hlavne: disassembly (`ThumbList` @0x01E1557E) potvrdila, ze `fn_153e6` vola
+ * `fn_149ce(0x01E81C84)` — TUTEZ strukturu jako `fn_15178`. Takze obe cesty ctou
+ * work[6]/work[9], ty byly spravne, a SIZE presto nese x5 hodnoty
+ * ⇒ **emituje ho nekdo jiny, nebo v okamziku, kdy ta slova spravna nebyla.**
+ * Merime to primo: ring se nove spousti i na ZMENU SIZE (tag 'S'), armuje se na
+ * `b1017_our_recfg()` (pokryje obe nohy bounce) a pocita se, KOLIKRAT okno bezelo. */
+static volatile uint32_t b1051_win = 0, b1051_lastsz = 0xFFFFFFFFu;
+static volatile uint32_t b1070_seen=0, b1070_applied=0, b1070_yb=0, b1070_xb=0, b1070_o1b=0;
+/* B1087 — co jsme do EDMAC_INFO OPRAVDU zapsali (proti tomu se cte HW) */
+static volatile uint32_t b1087_wr_yb=0, b1087_wr_o1b=0, b1087_nat_o1b=0;
+/* ===== B1089 RECON — Bilaluv redirect: KAM ukazuji EDMAC#24 a #9 v kazdem rezimu =====
+ * Bilal prepisuje `0xC0F26808` (adresa bufferu EDMAC#24) na **photo-mode** adresu
+ * (650D/700D/EOSM 0x1595b00) a totez u `0xC0F04908` (EDMAC#9 = darkframe data).
+ * Buffer NENI scratch — nese darkframe/black-level, ktery develop CTE, proto reuse
+ * photo bufferu misto alokace. Na 5D3 tu adresu NEZNAME (memory 07-29 „NEXT").
+ * `setedmac_hook` ji vidi primo v `regs[1]` ⇒ staci ji odchytit v obou rezimech.
+ * [0] = film (is_movie_mode), [1] = foto. */
+typedef struct { uint32_t addr, xb, yb, o1b, n, ds; } b1089_snap_t;
+static volatile b1089_snap_t b1089_e24[2];   /* ch 0x18 */
+static volatile b1089_snap_t b1089_e09[2];   /* ch 0x09 */
+/* B1091 — Bilaluv cil neni photo LV, ale **photo CAPTURE** (fotka se opravdu poridi):
+ * tam se darkframe buffer programuje na plnou RAW_V (u nej ~3529 radku). LV slot ho
+ * nikdy neuvidi. Proto zvlast slot s NEJVETSIM videnym `yb` za cele sezeni. */
+static volatile b1089_snap_t b1089_e24max, b1089_e09max;
+/* ===== B1086 — CELA EDMAC_INFO CH19 vedle HW registru =========================
+ * B1085 (`id=1085`): `CH19 hw_size=4f90d20 hw_off1b=0 | my_yb=4ff my_o1b=118 tgt=1273`
+ *   hw_size hi16 = 0x4f9 = 1273 = nas `tgt` ⇒ **zapis POCTU RADKU do HW DORAZI** ✓
+ *   hw_off1b = 0, ackoliv pisem 0xf50    ⇒ **zapis ROW-SKIPU do HW NEDORAZI** ✗
+ * ⇒ CH19 cte 1273 radku, ale SOUVISLE odshora = **orez, ne decimace** — presne
+ *   pozorovany symptom „nahled ukazuje hornich ~54 %".
+ * Memory to nepřimo vedela: B785 psalo, ze `gp+0x04` a `sb+0x2691c` spolu nikdy
+ * nesouhlasily — tehdy se to ale odepsalo jako vadna diagnostika, ne jako realny
+ * nesoulad POLI.
+ * Nez zacnu hadat spravny offset (a rozbijet EDMAC nahodnymi zapisy), vypisu
+ * **celou 11-dword EDMAC_INFO** vedle HW registru. Z porovnani bude videt, ktere
+ * pole kam mapuje. Nulove riziko — jen cteni. */
+static volatile uint32_t b1086_gp[11];
+static volatile uint32_t b1086_have = 0;
+/* ===== B1073 — BISECT: bounce ANO, readout 1x3 ANO, NASE GEOMETRIE NE ==========
+ * B1072 (`id=1072`) dal poprve cistou referenci:
+ *   `LVBUF: LIVE chg=510` · `B1072 nobounce=4` · `B1027 n=0` · `bad=14` (vse nativni)
+ * ⇒ bez bounce neprijde ANI JEDNA zprava do EEKO, nic se neaplikuje, readout zustane
+ *   3x3 — a **obraz tece**. Bounce je tedy jedina cesta, jak nasi geometrii dorucit,
+ *   a zaroven okamzik, kdy displej umira.
+ * Ted uz mame A/B: nativni rekonfigurace = tece, nase = stoji. Bisect:
+ * **bounce ZAPNUTY + 1x3 readout ZAPNUTY + nase geometrie VYPNUTA.**
+ *  - obraz tece  ⇒ vinikem je NASE GEOMETRIE (a da se pulit dal)
+ *  - obraz stoji ⇒ vinikem je SAMOTNY 1x3 readout (2339 radku do preview cesty),
+ *    zadna oprava geometrie nepomuze a decimace musi byt na miste DRIV nez prepnuti
+ *    readoutu — to by byl konkretni a jiny smer.
+ * Diagnostika zustava plne zapnuta, vypinaji se jen ZAPISY. */
+/* ===== B1074 — BISECT PULKA 2: RAM geometrie ANO, te2/selektor NE =============
+ * B1073 (`id=1073`) rozhodl prvni pulku:
+ *   `LVBUF: FROZEN chg=111 age=1794ms` — **snimky BEHEM 1x3 faze TEKLY** (111 zmen),
+ *   user je popsal jako „disco, ruzove, mozaika, preskakuje" = zive snimky se spatnym
+ *   stride (mozaika) a chroma (ruzova). `bad=6`, `req=07/07`, CH19 `applied=6`.
+ * ⇒ **1x3 readout + MMIO dorovnani + CH19 = TECE. Nase RAM geometrie = STOJI.**
+ *   Tok tedy zastavuje RAM pulka, ne readout. (A muj cely dnesni predpoklad, ze
+ *   „chybi jeste nejaky registr", byl obraceny — my tok naopak zabijime.)
+ * Druha pulka: zapnout RAM geometrii, ale VYNECHAT te2 deskriptor a selektor (mi1/mi2)
+ * — ty meni, ktery popis displejova cast vubec cte, takze jsou nejpodezrelejsi.
+ *  - tece  ⇒ vinik je te2/selektor
+ *  - stoji ⇒ vinik je v g_config/work polich (pulit dal: okno vs rozmery) */
+#define B1073_GEOM_OFF 1   /* B1087: deklarativni vetev VYPNUTA (je mrtva) */
+/* ===== B1075 — BISECT: te2/selektor ANO, g_config/work NE =====================
+ * B1074 (`id=1074`): te2/mi hold VYPNUT ⇒ `mi1=5 mi2=0 sel=dbd4` (selektor driftl na
+ * x5 entry), `te2H=480 te2V=300`, spad do nativu a **Err70 hned pri bounce**.
+ * ⇒ te2/mi hold ve skutecnosti POMAHAL; jeho vypnutí stav ZHORSILO.
+ * Stav bisectu:
+ *   geometrie uplne pryc          -> TECE (garbage)
+ *   geometrie bez te2/mi          -> Err70 pri bounce
+ *   geometrie cela                -> FREEZE
+ * ⇒ podezrely je druha pulka: **g_config/work pole**. Otacime bisect —
+ * te2/selektor ZAPNUT, `w6 w9 wc we g15c g164 g144 g46 g184 g188` VYPNUTA.
+ *  - tece  ⇒ vinik je v g_config/work (pulit dal: okno g46/g184/g188 vs rozmery)
+ *  - stoji ⇒ neni to jednotliva pulka, ale INTERAKCE te2 s ostatnim */
+#define B1074_TE2_OFF  1   /* B1087 */
+/* ===== B1077 — VINIK ZUZEN NA te2/mi; deli se naposledy =======================
+ * B1076 (`id=1076`): zbylo **ciste te2/mi hold** (`bad=6` vcetne `w9` ⇒ vypinac
+ * tentokrat vypnul vsechno) a **porad FREEZE** (`chg=32`).
+ * Bisect tim dorazil:
+ *   nic z geometrie      -> TECE
+ *   jen te2/mi hold      -> FREEZE   <=== vinik
+ *   te2/mi + w6/w9       -> FREEZE
+ *   vse                  -> FREEZE
+ * ⇒ `w6`/`w9` jsou NEVINNE (a prave ty vyhraly SIZE v B1052) — tok zabiji te2/mi.
+ * Ta skupina ma dve casti, deli se naposledy:
+ *   (a) selektor `mi1=1, mi2=4`
+ *   (b) rozmery te2 entry `+0x00=1904, +0x08=1169`
+ * Podezreni na (b): memory B102/STAV_AKTUALNI rika, ze X1 entry `0x01E4CD54` ma
+ * nativne **out dims 0 a flagy 1 = bypass**, a ze funguje jen KOMPLETNI 14-pole entry.
+ * My zapisujeme jen DVE pole ⇒ nekompletni popis, ktery cte displejova cast.
+ * B1077 vypina (b), nechava (a). */
+/* ===== B1078 — CELA SADA, ALE BEZ te2 ROZMERU ================================
+ * BISECT UZAVREN (B1077, `id=1077`): `LVBUF: LIVE chg=319 age=1ms` — s vypnutymi
+ * rozmery te2 entry obraz **TECE**, i kdyz selektor hold bezi dal.
+ * ⇒ **Vinikem byl zapis rozmeru do te2 entry** (`+0x00`/`+0x08`), tedy DVE pole
+ * ze CTRNACTI. Presne pred tim varuje B102/STAV_AKTUALNI: X1 entry `0x01E4CD54` ma
+ * nativne out dims 0 a flagy 1 = bypass, a funguje jen **KOMPLETNI 14-pole entry**.
+ * Nekompletni popis displejova cast precte a zastavi se na nem.
+ * Video od uzivatele (`IMG_5527.MOV`) to potvrzuje z druhe strany: scena je
+ * ROZPOZNATELNA (data dorazi), ale purpurovy nadech = chroma na spatnem offsetu
+ * a preskakujici bloky = neshoda stride — presne stav „producent decimuje,
+ * konzument cte nativne", protoze geometrie byla kvuli bisectu vypnuta.
+ * ⇒ B1078 = poprve **CELA sada ZAPNUTA, jen te2 rozmery vynechany**.
+ * Kombinace, ktera dosud nebyla vyzkousena. */
+#define B1075_GCFG_OFF 1   /* B1087 */
+/* ===== B1079 — PROJIT VYSKU: deklarovat to, co producent OPRAVDU dodava ========
+ * B1078 (`id=1078`): `bad=0` (vcetne `te2V`, ktere NEZAPISUJEME — EEKO si te2 entry
+ * z naseho g_configu dopocita SAM ⇒ ten zapis nebyl potreba nikdy, jen skodil)
+ * a presto FREEZE.
+ * Tri posledni body:
+ *   te2dims OFF + geom OFF -> TECE (garbage)
+ *   te2dims ON  + geom OFF -> FREEZE
+ *   te2dims OFF + geom ON  -> FREEZE
+ * ⇒ Tok zastavi te2 rozmery I g_config geometrie, KAZDE ZVLAST.
+ * Vzorec pres cely den: **jakmile kdekoli deklarujeme 1169, displej se zastavi;
+ * dokud je deklarace nativni, tece to** (i s rozsypanym obrazem).
+ * ⇒ Konzument tech 1169 radku NEDOSTANE a ceka na ne. Deklarace je v poradku,
+ *   chybi skutecna PRODUKCE: CH19 hlasi `yb=1169`, ale senzor v 1x3 dava 2339 radku
+ *   a nic je fyzicky neredukuje.
+ * Misto hadani to jde ZMERIT: nastavit cil na hodnotu, kterou producent prokazatelne
+ * dodava (**nativnich 1274**), a jestli to potece, krokovat dolu. Tim se najde
+ * presna mez, kde se to lame — a to je odpoved, kterou zadny jednotlivy registr neda.
+ * `B1079_TV` = jedina konstanta k prestaveni mezi koly. */
+/* B1088 (2026-08-25): 1169. Beh B1087 (`pt325103850`) ukazal, ze CH19 zapis DORAZI
+ * (`+18off1b=f50`, `+10size=4910d20`) a obraz TECE (`LVBUF: LIVE chg=117`), ale je
+ * rozstrihany (mozaika) — protoze `C0F08184` i `C0F13068` zustaly na 1273, kdezto
+ * CH19 dodava 1170 radku. To je presne „predel v pulce", ktery uz jednou pojmenoval
+ * komentar u `EngDrvOut(0xC0F08184, …)`: *Preview_V musi odpovidat DODANEMU poctu*.
+ * ⇒ jedina koherentni hodnota pro producentsky retez (CH19 yb + 08184 + 13068) = 1169. */
+#define B1079_TV 1169
+/* ===== B1087 — PRODUCENTSKA PAKA: CH19 row-skip, MERENA NA SPRAVNE ADRESE ======
+ * ROM (2026-08-25, `SetEDmac` core `FUN_02802c84` @0xFFA02C84) stavi 8 slov a jednim
+ * blokem je zapisuje na `base + ch*0x100 + 0x0C`:
+ *   +0x0C = p[9]|p[10]<<16 (xn/yn) · +0x10 = p[6]|p[8]<<16 (xb/yb)
+ *   +0x14 = p[5]|p[7]<<16 (xa/ya) · **+0x18 = p[1] & 0x7fffe = off1b**
+ *   +0x1C = p[3] (off2b)          ·   +0x20 = p[0] (off1a)
+ * Sedi slovo od slova s `edmac_get_info()` v ML zdrojaku (src/edmac.c:295).
+ * ⇒ CH19 off1b = `0xC0F26918`, tedy shadow `sb+0x26918`. B1085 cetlo `sb+0x2691c`
+ *   = **off2b** ⇒ zaver „row-skip nedorazi do HW" byl artefakt spatne adresy,
+ *   nikdy nebyl zmeren. (Hypoteza 2 z B1086 potvrzena z ROM.)
+ * Aritmetika (nic z toho neni tip, vse zmereno v B1085/B1086):
+ *   xb=0xd20=3360 B/radek · nativni off1b=0x118=280 ⇒ **pitch 3640 B = 1 radek**
+ *   DMA posun MUSI byt cely nasobek pitch, jinak se radky rozjedou do sikma
+ *   ⇒ mozna je jen CELOCISELNA decimace: 2:1 => off1b = 2*3640-3360 = 3920 = 0xF50
+ *   capture nese 2339 radku (CH18 hw_size=0x923) ⇒ pri 2:1 max yb = 1169
+ *   (nativni yb 1273 by pri 2:1 cetl 2546 radku = pretekl by zdroj) */
+/* ===== B1089 — BEZPECNOSTNI STOP + RECON BILALOVA REDIRECTU (2026-08-25) =======
+ * Crosscheck (ROM + Bilaluv zdrojak + nase pamet) rekl tri veci:
+ *  1. **Bilal CH19 NESAHA VUBEC.** Jeho EDMAC paky jsou #24 (ch 0x18, C0F26800:
+ *     addr 0x26808 + size 0x26810) a #9 (ch 0x09, C0F04900). CH19 = 0x19 v jeho
+ *     kodu neexistuje.
+ *  2. **B84 (2026-07-03) uz zmerilo:** CH19 2:1 decimace drzi, ale develop HD i obraz
+ *     zustanou stejne ⇒ CH19 read decimace na preview NEMA vliv. Dnesni beh to
+ *     zopakoval (`s=0,33` = porad tretina sceny).
+ *  3. **Bilal ř.1953 doslova:** `EDMAC_24_Redirect` MUSI byt PRED zvysenim `C0F08184`,
+ *     jinak se **poskodi RAW data**. My jsme `C0F08184` psali s `e24=0/0/0/0`
+ *     ⇒ to je nejpravdepodobnejsi pricina „rozsypaneho zaznamu".
+ * ⇒ B1089 = VSECHNY nase zapisy do produkcniho retezu VYPNUTY (karta je zase
+ *   bezpecna na natáčení) + recon, ktery zmeri Bilalovy cile na 5D3. */
+/* ===== B1098 — SONDA NA CESTU ZÁPISU DO te2 ENTRY 9 ===========================
+ * Otazka: projde zapis do entry tabulky rozmeru az do registru, a kdy se cte?
+ * Retez (overeny): entry 9 @0x01E4CD54 (EEKO data) -> rodina fn kolem FUN_01e1744c
+ * -> blok 8 slov na C0F11548. Cte se PRI REKONFIGURACI (fn15178 memcpy 0x1F0),
+ * behem LV je registr staticky (37/37 vzorku) ⇒ psat se musi MIMO LV.
+ * Menime JEDINE pole `p6` (citatel pomeru): 640 -> 641.
+ *   1274 x 641/637 = 1282 presne (1274/637 = 2) ⇒ posun o 2 radky, minimalni riziko.
+ * OCEKAVANI (zapsano pred testem): `C0F1154C` = (637<<16)|641 = **0x027D0281**.
+ *   sedi  ⇒ cesta zapisu funguje a znam timing ⇒ jde stavet celou entry
+ *   nesedi ⇒ entry se cte jinde/driv, nebo je kopie prepisovana
+ * Navrat: VYPNOUT KARTU A RESTARTOVAT kameru (blob se nacte znovu z ROM). */
+/* ===== B1106 — KOHERENTNÍ ENTRY 9: vstup 2340 + poměr 64/117 = výstup 1280 =====
+ * Cesta BEZ IPC (user 2026-08-25). Zpráva do EEKO v X1 nechodí
+ * ([[project_b4hook_never_fires_in_X1]]), ale do EEKO tabulky **umíme zapsat**
+ * a 3× po sobě sedla predikce registru.
+ * `id=1101` naučil: poměr sám nestačí, VÝSTUP MUSÍ SEDĚT na to, co konzument čeká.
+ * Proto se tentokrát mění **celá trojice uvnitř jedné entry** tak, aby výstup
+ * zůstal 1280 — tedy přesně to, co konzument čeká dnes:
+ *     devV 1274 -> 2340   (deklarace vstupu = celá výška 1x3 readoutu)
+ *     p6/p5 640/637 -> 64/117   (2340 x 64/117 = 1280,0 PRESNE)
+ * Vystup se tim NEMENI (1280), meni se jen to, KOLIK radku se do nej mapuje.
+ * ⇒ Kdyz to projde a obraz zije, ma nahled poprve celou vysku sceny. */
+#define B1098_PROBE 0      /* stara sonda na p6 vypnuta, nahrazuje ji B1106 */
+#define B1106_ON    0      /* B1109: devV zpet nativni — REDIRECT PRVNI, sam */
+#define B1106_DEVV_A  0x01E4CD5Cu
+#define B1106_P6_A    0x01E4CD6Cu
+#define B1106_P5_A    0x01E4CD70u
+static volatile uint32_t b1106_wr = 0;
+/* ===== B1109 — EDMAC#24 REDIRECT (Bilalovo poradi: redirect PRVNI) ============
+ * User 2026-08-25: „neni potreba tady edmac24? presahujeme buffer ne?" — ano.
+ * Deklarovali jsme 2340 radku, ale EDMAC#24 buffer ma **16 B x 1318** ⇒ presah 1022.
+ * Pri VYFOCENI se tyz kanal programuje na **48 B x 3950** @ `0x4188f800` ⇒ dost mista.
+ * Bilal (crop_rec.c r.1953): *redirect MUSI byt PRED zvysenim 08184, jinak korupce RAW.*
+ * Proto tahle karta dela **JEN redirect** a nic jineho (`B1106_ON = 0`).
+ * Adresa se nehardcoduje (v ROM na ni neni literal) — bere se ZIVE ze slotu MAX yb,
+ * takze user musi nejdriv udelat fotku. */
+/* ===== B1129 — ADRESA PHOTO BUFFERU JAKO KONSTANTA (jako u Bilala) ============
+ * `id=1128` odhalilo strukturalni blokator: hradlo ceka na adresu z FOTKY, ale
+ * fotka prijde ~40 s po presetu (`f6e02fe@49540` vs `962011b@9704`), zatimco
+ * NATIVNI 1x3 LV zamrzne samo uz po ~15 s ⇒ balik se nikdy nestihne armovat
+ * (`B1124 gate=0`, `ready=0`).  Bilal na fotku neceka: adresu ma jako
+ * per-kamerovou KONSTANTU (`HIV_Vertical_Photo_Address = 0x4144F9E4` atd.).
+ *
+ * ROM kontrola (manual, ne odhad):
+ *   · `0x4188F800` v ROM konstanta NENI (0 vyskytu) = runtime alokace,
+ *   · ale `0x41880000` konstanta JE, 10x, vzdy v tabulce pametove mapy
+ *     `41840000 · 0008C0F1 · 41880000 · 0000C0F1 · 418C0000` = pevna 256 kB oblast;
+ *     nas buffer lezi uvnitr na `+0xF800`,
+ *   · a v ROM je `SRM_LockMemoryResourceForDark` (0xFF0EE94C) = spravce presne
+ *     te darkframe pameti.
+ *   · empiricky: `48x3949` na `0x4188F800` ve **12** bezich za sebou, bez vyjimky.
+ *
+ * ⇒ Konstanta se pouzije pro RANNE armovani; jakmile hook uvidi SKUTECNOU adresu
+ * (slot MAX yb po fotce), prebere ji. Self-correcting, ne slepy hardcode. */
+/* ===== B1131 — ZPOZDENE ARMOVANI + PRUBEZNY ZAPIS STAVU ========================
+ * `id=1129` i `id=1130` zamrzly OKAMZITE a **nezanechaly zadny log** — o dvou
+ * kamerovych kolech tak nevime nic nez „zamrzlo". To je vada NAVRHU TESTU, ne kamery.
+ *
+ * Co data rikaji (jedina zbyla promenna):
+ *   B1128  balik se NEARMOVAL         -> LV bezelo ~15 s (nativni self-freeze)
+ *   B1124  armovan DOPROSTRED beziciho LV -> prezilo, souboj, disco
+ *   B1129  armovan PRI SETUPU (+ neplatny buffer) -> okamzity freeze
+ *   B1130  armovan PRI SETUPU (bez #24, buffer OK) -> okamzity freeze
+ * ⇒ Rozdil neni v #24. Rozdil je **KDY** se armuje.
+ *
+ * Proto: (a) armovat az `B1131_DELAY_MS` po naskoceni LV = reprodukce stavu, ktery
+ * v B1124 prezil, ale BEZ fotky; (b) `g7` VYPNOUT, aby se dve promenne neslily do
+ * jedne (a protoze po nem uz 6x letela baterka); (c) **prubezne zapisovat stav**,
+ * aby i tvrde zatuhnuti neco zanechalo. */
+/* ===== B1132 — HRADLO NA ZIVY READOUT, ne na menu ==============================
+ * `TRACE131.TXT` z `id=1131` ukazal pricinu B1129/B1130/B1131 najednou:
+ *     LV start  6804=528011b        <- LV nabehlo ve 3x3
+ *     ARM (po 5 s)                  <- a MY jsme tam armovali 1x3 balik
+ *     hb done=3f g164=2340 ... 11394=2ff047f   <- develop spadl na 768x1152
+ * Hradlo bylo `crop_preset_index == 1` = hodnota Z MENU, ktera je 1 uz od zacatku,
+ * zatimco SENZOR jeste jede 3x3 (1321 radku). Zvedli jsme HIV rovinu na 2339 nad
+ * 3x3 readoutem ⇒ prepnuti do 1x3 uz neprislo.
+ * ⇒ Nebylo to „armovani pri setupu", bylo to **armovani do spatneho REZIMU**.
+ * Opravа: klicovat ZIVOU HODNOTOU readoutu, presne jak rika STAV_AKTUALNI
+ * („identitou rezimu je `C0F06804 == 0x0962011B`, ne rozsah hodnot"). */
+#define B1132_R6804_1X3 0x0962011Bu
+#define B1131_DELAY_MS  5000u
+static volatile uint32_t b1131_lv_since = 0, b1131_armed = 0, b1131_arm_ms = 0;
+static char b1131_buf[1200]; static int b1131_n = 0; static uint32_t b1131_last_hb = 0;
+static void b1131_flush(void)
+{
+    FILE *f = FIO_CreateFile(pt_log_path("TRACE146.TXT"));
+    if (!f) return;
+    FIO_WriteFile(f, b1131_buf, b1131_n);
+    FIO_CloseFile(f);
+}
+#define B1129_PHOTO_BUF 0x4188F800u
+static volatile uint32_t b1129_used_const = 0, b1129_used_live = 0, b1129_addr = 0;
+/* B1130: EDMAC#24 CELY MIMO HRU — redirect i velikost.
+ * ROM + per-mode dumpy (2026-08-26):
+ *   · `0x0188F800` NENI photo buffer — je to **Canonuv nativni darkframe buffer
+ *     pro x5** (`26808=0188f800` nativne v x5). V X1 je nativni `0x01BD2C78`.
+ *     Proto B1129 zamrzlo hned po startu: v X1 ta oblast neni nase.
+ *   · darkframe je spravovany zdroj (`AllocDark/FreeDark/SRM_LockMemoryResourceForDark`)
+ *     ⇒ existuje jen kdyz ho SRM ma alokovany.
+ *   · X1 buffer ma `26810=05250010` = 1318 radku x 16 B = ~21 kB. Zvednout na 2340
+ *     = 37 kB ⇒ **preteceni o 16 kB**. Bilaluv redirect NENI jen „ochrana RAW",
+ *     je to zvetseni CILE.
+ * ⇒ Nechavame #24 CELY nativni: nic nepretece, fotka neni potreba, buffer plati.
+ * Cena: darkframe pokryje jen 1318 z 2340 radku ⇒ spodek bude mit spatny black
+ * level (kosmetika), a **pri aktivnim baliku se NESMI NAHRAVAT**. */
+#define B1109_ON 0   /* B1145: producentska pulka VYP, testujeme konzumenta */
+static volatile uint32_t b1109_subs = 0, b1109_addr = 0, b1110_subs = 0;
+/* ===== B1111 — KROK 3 (Bilalův): zvednout C0F08184 ============================
+ * Kroky 1 a 2 drzi a jsou overene predikci:
+ *   `26808 = 188f800` (redirect na photo buffer)  ·  `26810 = 9230010` (2340 radku)
+ *   LV zije, obraz jen ruzovy (jiny darkframe) — presne dle ocekavani.
+ * Bilalovo poradi rika, ze **teprve ted** se smi zvednout `C0F08184` — a to je presne
+ * ten krok, ktery jsme v B1087/B1088 delali BEZ redirectu a rozsypal zaznam.
+ * `08184` = 1317 (0x525) je konstanta z ENG_DRV_OUTS tabulek; zvedame na 2339 (0x923),
+ * aby Hiv okno propustilo celych 2340 radku 1x3 readoutu. */
+#define B1111_ON 0   /* B1124: 08184 resi nove blok cele roviny */
+static volatile uint32_t b1111_wr = 0, b1112_wr = 0;
+/* ===== B1122 — BILALUV PAR, VSECHNO POD JEDNIM HRADLEM =========================
+ * Z Bilalova zdrojaku doslova (`magiclantern_bilal/modules/crop_rec/crop_rec.c`):
+ *   // EDMAC_24_Redirect is required BEFORE increasing 0xC0F08184,
+ *   //                              otherwise RAW data would be CORRUPTED
+ *   // AFAIK EDMAC#9 is used for darkframe subtraction for LiveView
+ *   static uint32_t EDMAC_9_Vertical_1;   // set in 0xC0F04910 = EDMAC#9 Size B
+ *   /_* huh, never mind! figured it out, we can just increase EDMAC_9_Vertical and
+ *      C0F08184 *MORE THAN ACTUAL RAW_V* to recover preview height *_/
+ *   MEM(EDMAC_9_Vertical_1) = (RAW_V - 1) + Preview_V_Recover;
+ *
+ * TRI ZAVERY, ktere tuhle kartu definuji:
+ *  1) `EDMAC#24 redirect` NENI paka na vysku — je to OCHRANA RAW dat, povinna PRED
+ *     zvysenim `C0F08184`. (Presne to jsme zazili: B1087/B1088 rozsypaly zaznam,
+ *     B1111 s redirectem prezilo.)
+ *  2) Paka je `EDMAC#9 vertical` + `C0F08184`, obojí posunute ZA skutecne RAW_V.
+ *  3) Bilal je nastavuje VZDY SPOLU — v kazdem presetu jde `EDMAC_24_Redirect = 1`
+ *     ruku v ruce s `EDMAC_9_Vertical_Change = 1`. Nikdy jedno bez druheho.
+ *     A my jsme `#9` NEARMOVALI ANI JEDNOU (`DVLP ... arm=0` ve vsech bezich).
+ *
+ * PROC JEDNO HRADLO: v B1121 mel kazdy clanek hradlo jine, sada se armovala po
+ * castech a payload vystrelil BEZ sveho pomeru ⇒ okamzity Err70. Partial set.
+ * Tady je `b1122_armed` JEDINY vypinac pro cely par.
+ *
+ * HODNOTA: `(RAW_V - 1) + Preview_V_Recover` = 2339 + 0. Zamerne stejna jako uz
+ * dosedle `C0F08184 = 0x923` ⇒ koherentni dvojice, zadny odhad. `Preview_V_Recover`
+ * je u Bilala trial-and-error (171, 820) — az dalsi karta, teprve kdyz par drzi. */
+/* ===== B1124 — CELA HIV ROVINA 1317, ne dve pole z osmi ========================
+ * DVE NEZAVISLE NOHY rikaji totez (a shoduji se do registru):
+ *  (a) ROM, LVx1 pair-list @0xFF95BCD0 (dnesni mechanicky sken):
+ *        0xFF95BF98  C0F37A70 = 05250207   (1317/519)
+ *        0xFF95BFD8  C0F37B8C = 05250207
+ *        0xFF95C160  C0F37AD0 = 05250207
+ *        0xFF95C028  C0F08184 = 00000525
+ *        0xFF95C030  C0F08188 = 00000207
+ *      (+ tataz sada podruhe na 0xFF95DC9C.. = kopie listu)
+ *  (b) `tools/ladder_worm.py` (kamera, 2026-08-25) nasel „HIV rovinu 1318x520":
+ *        C0F09008 C0F37a70 C0F37ad0 C0F37b8c C0F38024 C0F383dc
+ *
+ * SJEDNOCENI = 7 registru. My jsme kdy zvedli **dva** (`08184`, `38024`).
+ * To je presne ten partial set, co nas cely tenhle arc zabijel — a vysvetluje
+ * „mozaiku" v B1087.
+ *
+ * Klicuje se HODNOTOU (hi16 == 0x525, resp. cela hodnota 0x525), ne adresou naslepo:
+ * co nema nativni tvar, to se nesahne. Sirka (lo16 = 0x207) zustava.
+ * Hradlo: Bilalovo poradi — **az po redirectu** (`b1109/b1110`), protoze prave
+ * `08184` bez redirectu rozsypal zaznam. `EDMAC#9` ma vlastni okno (bez fotky). */
+#define B1124_ON 0   /* B1145: producentska pulka VYP */
+#define B1124_OLD_V 0x525u
+#define B1124_NEW_V 0x923u
+static const uint32_t b1124_hi16[] = {   /* nesou (V<<16)|H */
+    0xC0F38024u, 0xC0F37A70u, 0xC0F37AD0u, 0xC0F37B8Cu, 0xC0F383DCu, 0xC0F09008u
+};
+static volatile uint32_t b1124_tick=0, b1124_gate=0, b1124_wr=0;
+static volatile uint32_t b1124_mask_seen=0, b1124_mask_done=0, b1124_wr184=0;
+static volatile uint32_t b1125_g144=0, b1125_g164=0, b1125_g214=0, b1125_g228=0;
+static volatile uint32_t b1127_w[7]={0}, b1127_ms_first=0, b1127_ms_last=0;
+static volatile uint32_t b1127_ds_first=0, b1127_pr_first=0, b1127_have=0;
+static volatile uint32_t b1128_ready=0, b1128_wr=0, b1128_ms_first=0, b1128_pre=0xFFFFFFFF;
+/* ===== B1140 — ODPOSLECH DEVELOP JOB STRUKTURY (`SSDEV_StartSsDevelopPath`) ====
+ * `id=1139` zmerilo, ze `C0F11394` se meni **presne 3x za sezeni**, vzdy s prechodem
+ * rezimu:  3x3 `04f9076f` -> x5 `02ff047f` -> **1x3 `04f9076f`** (TOTOZNE s 3x3).
+ * ⇒ Canon zachazi s 1x3 uplne stejne jako s 3x3 v cele nahledove ceste a nikdy nic
+ * neprerividuje. Okno pro zasah je **ten treti prechod**.
+ * Jeho vstupy pochazi z `param_2` funkce `FUN_0034310c` = `SSDEV_StartSsDevelopPath`
+ * — z develop JOB struktury, na kterou jsme cely den nesahli (patchovali jsme az
+ * ZPRAVU, ne to, z ceho se stavi). Z dekompilace:
+ *     param_2[7]    = OUT1 (YUV)
+ *     param_2[8]    = OUT2 (HIST)   <- rozhoduje o `g7`
+ *     param_2[0x13] = ukazatel (jeho [0] a [6] se loguji s OUT2)
+ *     param_2[0x10] / [0x12] / [0x14] / [0x15]  -> dalsi ctyri slova zpravy
+ * Pasivni: jen cteni, zadna substituce. */
+#define B1140_ON 1
+#define B1140_N 4
+static volatile int      b1140_install = -1;
+static volatile uint32_t b1140_hits=0;
+static volatile uint32_t b1140_r6804[B1140_N], b1140_p1_85[B1140_N];
+static volatile uint32_t b1140_f[B1140_N][8];
+static volatile uint32_t b1141_cnt[B1140_N], b1141_out2[B1140_N];
+/* B1141 — OPRAVA INSTRUMENTACE: `id=1140` ukazal `pruchodu=1030` (funkce bezi
+ * per-frame, ne 3x) a muj kruh zachytil PRVNI CTYRI = vsechny jeste ve 3x3 ⇒ 1x3
+ * jsem minul. Uz potreti dnes tataz trida chyby: vzorkovat prvnich N a zobecnit.
+ * Strukturalni oprava: **slot podle REZIMU (`C0F06804`), vzdy POSLEDNI vzorek**,
+ * plus pocty jobu a pocet jobu s nenulovym OUT2.
+ * (A `id=1140` uz stihl ukazat, ze `OUT2`/`g7` je **per-job**, ne per-mode:
+ *  ve 3x3 se stridaly joby s `OUT2=0` i `OUT2=544c4000`.) */
+static int b1141_slot(uint32_t r)
+{
+    if (r == 0x0528011Bu) return 0;   /* 3x3 */
+    if (r == 0x056601EBu) return 1;   /* x5  */
+    if (r == 0x0962011Bu) return 2;   /* 1x3 */
+    return 3;                          /* jine */
+}
+static void b1140_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
+{
+    uint32_t i = (uint32_t)b1141_slot(shamem_read(0xC0F06804));
+    b1141_cnt[i]++;
+    {
+        uint32_t* p1 = (uint32_t*)regs[0];
+        uint32_t* p2 = (uint32_t*)regs[1];
+        b1140_r6804[i] = shamem_read(0xC0F06804);
+        b1140_p1_85[i] = (p1 && (uint32_t)p1 > 0x1000u) ? p1[0x85] : 0xFFFFFFFFu;
+        if (p2 && (uint32_t)p2 > 0x1000u) {
+            b1140_f[i][0] = p2[7];      /* OUT1 YUV            */
+            b1140_f[i][1] = p2[8];      /* OUT2 HIST -> g7     */
+            b1140_f[i][2] = p2[0x10];
+            b1140_f[i][3] = p2[0x12];
+            b1140_f[i][4] = p2[0x13];   /* ukazatel            */
+            b1140_f[i][5] = p2[0x14];
+            b1140_f[i][6] = p2[0x15];
+            uint32_t q = p2[0x13];
+            b1140_f[i][7] = (q > 0x1000u) ? ((uint32_t*)q)[6] : 0xFFFFFFFFu;
+            if (p2[8]) b1141_out2[i]++;
+        }
+    }
+    b1140_hits++;
+}
+static volatile int      b1126_install = -1;
+static volatile uint32_t b1126_hits=0, b1126_gate=0, b1126_wr=0;
+static volatile uint32_t b1126_pre=0xFFFFFFFF, b1126_post=0xFFFFFFFF;
+#define B1122_ON        0   /* B1145: producentska pulka VYP */
+#define B1122_RECOVER   0u
+#define B1122_ED9       (2339u + B1122_RECOVER)
+static volatile int      b1122_armed = 0;
+static volatile uint32_t b1122_tick=0, b1122_gate=0;
+static volatile uint32_t b1122_ed9_seen=0, b1122_ed9_nat=0, b1122_ed9_wr=0, b1122_ed9_after=0;
+/* ===== B1113 — KOMPLETNI VYSKOVA SADA v g_config ==============================
+ * Nalezeno skenem napric rezimy (ne odhadem): vyska develop-OUT je ve CTYRECH polich
+ *   +0x144 (0x01E81BC4) · +0x164 (0x01E81BE4) · +0x214 (0x01E81C94) · +0x228 (0x01E81CA8)
+ * Stare pokusy (helper B63) psaly jen +0x214 a +0x228 = dve ze ctyr.
+ * A prave `+0x164` je vstup vzorce `outV = ratioV x g_config[0x59]` (0x59*4 = 0x164),
+ * ktery je v X1 s pomerem 1/1 ⇒ **outV = g_config[+0x164]**.
+ * V X1 nechodi zadna IPC zprava ⇒ zapis se nema co prepsat. */
+/* B1125: ZNOVU ZAPNUTO, ale jen DVE pole ze ctyr.
+ * `+0x164` (0x01E81BE4) je ROM-overeny nasobenec vzorce `outV = ratioV x g_config[0x59]`
+ * (0x59*4 = 0x164) a `+0x144` s nim ve VSECH rezimech i v payloadu tahne spolu.
+ * `+0x214`/`+0x228` se NECHAVAJI nativni: pochazi ze stareho skenu, ne z ROM, a pod
+ * timhle navrhem ma develop-OUT zustat 1274 — zvednout je na 2340 by bylo proti. */
+#define B1113_ON 0   /* B1144: g_config nese PAYLOAD, ne polling (zadny smiseny stav) */
+static volatile uint32_t b1113_wr = 0;
+/* ===== B1114 — POSLEDNI CLANEK: otevrit resize vetev a dat pomer ==============
+ * `id=1113`: `EQUAD outV = 2340` (predikce sedla) — vyska se poprve propsala az do
+ * develop-OUT. Zamrzlo, protoze `rV = 1/1` ⇒ 2340 radku do okna 1280.
+ * Podle mapy z 2026-07-29 (overene syrovym disasmem) chybi dvojice:
+ *   1) `g_config[1] = 0` (0x01E81A84) — otevre resize vetev; tim odpada i assert 0x10A,
+ *      protoze ten hlida jen vetev `g1 != 0`,
+ *   2) pomer v tabulce `0x01E4C284[g_config[0]]`; v X1 je `g_config[0] = 1` ⇒ entry 1,
+ *      dnes {1,1,1,1}. V par nastavit na 64/117:  2340 x 64/117 = 1280 PRESNE.
+ * Poradi poli entry (z tabulky 0x38): H_num, H_den, V_num, V_den. */
+/* B1125: ZNOVU ZAPNUTO — bez nej je HIV rovina jen polovina balíku.
+ * 2340 x 49/90 = 1274,000 PRESNE = nativni develop-OUT = presna velikost HD bufferu
+ * (1904x1274x2 = 4 851 392 B) ⇒ dole se nemusi hnout NIC. */
+#define B1114_ON 0   /* B1147: pomer VYP — pri g1!=0 je 49/90 = assert 0x10A (ROM) */
+#define B1114_TBL1 0x01E4C2BCu     /* 0x01E4C284 + 1*0x38 = entry 1 */
+/* ===== B1121 — SUBSTITUCE X1 PAYLOADU (decimate-to-fit na 1274) =================
+ * DVE VECI, ktere rozhodly (obe ZMERENE, ne odhadnute):
+ *
+ * (a) X1 ZPRAVA EXISTUJE a jde pres nas hook. `V_OV_B4_S: hits=4` a
+ *     `V_OV_B4_0: ds=1 144=4fa 164=4fa 188=4fa H15c=770`. Dosud jsme ji nevideli jen
+ *     proto, ze cely zaznamovy blok sedi uvnitr `if (ds==5 || x5msg)` ⇒ „obe zpravy
+ *     jsou x5" byl FILTROVANY pohled, ne dukaz.
+ *
+ * (b) HD YUV BUFFER MA PRESNE 1274 RADKU: nase vlastni dumpy `_R_hd.yuv` maji
+ *     4 851 392 B = 1904*1274*2 PRESNE. Z toho:
+ *        develop-OUT 1274 -> 4 851 392 B = buffer PRESNE       OK
+ *        develop-OUT 1280 -> 4 874 240 B = o 22 848 B pres     <- B1120 spadlo TADY
+ *        develop-OUT 2340 -> 8 910 720 B = 83 % pres           <- B1118 spadlo TADY
+ *     ⇒ Cil NENI 1280, ale **1274**. Pomer 2340*49/90 = 1274,000 PRESNE.
+ *
+ * NAVRH: jedina zmena v cele rource je, ze develop bere 2340 radku a zmensi je na
+ * 1274. SIZE, okno, resizer i buffer zustavaji NATIVNI ⇒ nic se nemusi dopisovat.
+ * Proto jsou B1113/B1116/B1120 vypnute — pod timhle navrhem by SKODILY.
+ *
+ * Klicuje se HODNOTOU (`+0x15c` lo16 == 0x770 = X1), ne `lv_dispsize`. Meni se jen
+ * VSTUPNI pole; `+0x188` (okno) a `+0x15c` (H) se NECHAVAJI nativni. */
+/* ===== B1144 — `g1` a `inV` NESE PAYLOAD, ne polling ==========================
+ * `id=1143` zmerilo `g1=1(rev=5 ok=8)` ⇒ `g_config[1]` nam Canon **vraci**.
+ * Souboj z pollingu se vyhrat neda a smiseny stav (nase `inV=2340` + jeho `g1=1`)
+ * je HORSI nez oba ciste: 2340 s pomerem 1/1 = 84 % pres HD buffer ⇒ SIZE vynulovan.
+ * `g_config` je ale jen KOPIE payloadu ([[reference_gconfig_is_payload_copy]]) ⇒
+ * co je v payloadu, to prepocet nezmeni. A `B1121` uz prokazal, ze substituce
+ * dosedne (`pred 164=4fa -> po 164=924`, `wr04=1`).
+ * ⇒ `+0x04` (g1) i `+0x164`/`+0x144` (inV) presouvame DO PAYLOADU;
+ *    primy zapis do `g_config` (`B1113`) se VYPINA, at nevznika smiseny stav. */
+/* ===== B1152 — g1 A POMER V TEMZE PREPOCTU (atomicky, v payload hooku) ========
+ * ROM kontrola pred buildem (`fn15178`, syrovy Thumb):
+ *   1e15186  blx memcpy               ; g_config <- payload  (PRVNI instrukce)
+ *   1e151ac  ldr r0,[r4,#0]           ; idx = g_config[0]    (z cerstveho payloadu)
+ *   1e151b4  ldr.w r0,[r6,r0,lsl #3]  ; tabulka[idx]         (AZ POTOM)
+ *   1e151da  ldr r0,[r4,#4]           ; hradlo g1            (taky z payloadu)
+ * ⇒ Tabulka se cte AZ PO memcpy ⇒ zapis do ni v ICU hooku (pred odeslanim zpravy)
+ *   EEKO uvidi, a `g1=0` i pomer jsou ucinne v TEMZE prepoctu.
+ *   Tim odpada jak smiseny stav (`id=1143`), tak assert 0x10A z predsazeneho
+ *   pomeru pri `g1=1` (`id=1146`).
+ * INDEX se bere z `p[0]` TE ZPRAVY, ne ze ziveho `g_config[0]` — sonda `id=1149`
+ * ukazala, ze zivy index behem prechodu skoci na 5 a zapis trefi cizi entry.
+ * `+0x144` se NEPISE: ROM zna vzorec jen pro `+0x164` (`SIZE_V = pomer x [0x59]`);
+ * role `+0x144` neni dolozena a v nativnich datech ji nerozlisim (pomer je vzdy 1/1,
+ * takze obe pole se rovnaji). Kdyz ma byt vystup 1274, nechat ho nativni je spravne. */
+#define B1121_ON  0   /* B1157: FAZE 2 = jina vetev, konzument VYP */
+#define B1121_INV 2340u
+static volatile uint32_t b1121_tick=0, b1121_x1msg=0, b1121_gate=0;
+static volatile uint32_t b1121_wr164=0, b1121_wr144=0, b1121_wr04=0;
+static volatile uint32_t b1121_see144=0, b1121_see164=0, b1121_see188=0, b1121_see04=0, b1121_aft164=0;
+static volatile uint32_t b1114_wr = 0;
+/* ===== B1116 — naprogramovat HW resizer PRIMO (instance 1, blok C0F11548) =====
+ * Korenova pricina z cerne skrinky (`id=1115`): v okamziku assertu je
+ * `11ac8=80000000` / `11acc=0` a `11394=4f9076f` ⇒ **resizer je v BYPASSU**.
+ * Duvod: HW registry programuje `FUN_01e14bd6` uvnitr `FUN_01e15178`, a ten bezi jen
+ * na IPC zpravu — ktera v X1 NECHODI. Nase hodnoty tedy lezi v RAM a k HW se nedostanou.
+ * ⇒ Naprogramujeme HW primo. ROM (`FUN_0248b1f8`, syrovy disasm) rika, ze blok ma
+ * OSM slov; z nich se musi zmenit **tri**:
+ *   +0x00 `C0F11548` dir    : 1 (enlarge) -> 0 (shrink)
+ *   +0x04 `C0F1154C` pomer  : 637/640 -> (64<<16)|117
+ *   +0x10 `C0F11558` OUT-1  : 0x92e (2350) -> 0x4ff (1280)
+ * `+0x14 C0F1155C` (IN = 2340x1904) uz sedi diky entry 9; zbyle ctyri se nechavaji.
+ * Deadlist tvrdi „EEKO clobberuje AC8 kazdy vsync" — jenze dnes je zmereno, ze v X1
+ * EEKO neprepocitava (rovina staticka 37/37) ⇒ ten verdikt tu nejspis neplati.
+ * Pocitadlo `wr` to rozhodne: >1 = nekdo to vraci. */
+#define B1116_ON 0   /* B1121: resizer zustava NATIVNI (1274->1280) */
+static volatile uint32_t b1116_wr = 0;
+/* B1117 — `id=1116` dal `wr=0` a NEVIM PROC. Kazda podminka dostava vlastni citac
+ * (pravidlo z 08-24: kazda paka vlastni citac pruchodu), a hodnoty se ctou v OKAMZIKU
+ * zapisu, ne az pri dumpu (tam uz je LV pryc a cteni davaji nesmysly). */
+static volatile uint32_t b1117_tick=0, b1117_gate=0, b1117_val=0, b1117_seen=0;
+/* B1119 — MERENIM DOLOZENO (beh pt026083213): `11548/1154C/11558` dosedly, ale
+ * `+0x14 C0F1155C` zustalo `04f9076f` = VSTUP 1274, ne 2340. Resizer tedy dostal
+ * nesplnitelny prikaz `1274 -> x64/117 -> 1280` (1274*64/117 = 696,9). Komentar
+ * u B1116 („+0x14 uz sedi diky entry 9") je tim vyvraceny.
+ * Format pole: ((V-1)<<16)|(H-1)  =>  (2339<<16)|1903 = 0x0923076F.
+ * Kontrola: 2340 * 64/117 = 1280,000 presne = okno kompozitoru (3b054=4ff0777). */
+#define B1119_IN_2340  0x0923076Fu
+static volatile uint32_t b1119_wr=0, b1119_seen=0;
+static volatile uint32_t b1119_s48=0, b1119_s4c=0, b1119_s58=0, b1119_s5c=0;
+/* ===== B1120 — DEKLAROVAT develop-OUT = 1280, tj. to, co resizer UZ VYRABI =====
+ * Po B1119 je cely retez koherentni na 2340-in / 1280-out — KROME jedineho stupne:
+ *   EDMAC#24 2340 OK · 08184/38024 2339 OK · resizer in2340 x64/117 out1280 OK
+ *   okno 3b054 1912x1280 OK · soused S1b 1151C = 04ff076f (1280) OK
+ *   >>> SIZE 11394 = 4f9076f (1274)  = JEDINY nesoulad <<<
+ * Ctyri nohy:
+ *  1) aritmetika: vystup resizeru == okno kompozitoru == 1280
+ *  2) mereni: soused `1151C` uz JE `04ff076f`, tedy 1280
+ *  3) mechanismus: primy zapis do HW v X1 DRZI (B1116/B1119: wr=1, nikdo nevraci)
+ *  4) ROM: SIZE se v 1x3 fazi NERE-EMITUJE (stupen fn_149ce je za `g7==0`,
+ *     a v nasich bezich je g7=1) => nas zapis nema kdo prepsat.
+ * Proti: deadlist „SIZE je mrtvy" — ale to se merilo BEZ naprogramovaneho
+ * resizeru = neuplna sada (feedback_deadend_incomplete_set_lens).
+ * Format obou poli: ((V-1)<<16)|(H-1) => (1279<<16)|1903 = 0x04FF076F.
+ * `1A00C` jde s tim: v kazdem nativnim rezimu se rovna `11394`, a kdyz se v behu
+ * id=1118 rozesly (11394=923076f vs 1a00c=4f9076f), zamrzlo to. Vlastni citac. */
+#define B1120_ON      0   /* B1121: SIZE zustava NATIVNI 1904x1274 = presne velikost bufferu */
+#define B1120_OUT1280 0x04FF076Fu
+static volatile uint32_t b1120_wr=0, b1120_wr_chroma=0;
+static volatile uint32_t b1120_tick=0, b1120_val=0;
+static volatile uint32_t b1120_see394=0, b1120_see00c=0;
+static uint32_t b1109_sb(uint32_t off)   /* cteni EEKO shadow, bez zavislosti na sb19 */
+{
+    uint32_t bp = MEM(0x01E02AD0);
+    if (bp < 0x01000000 || bp >= 0xC0000000) return 0;
+    uint32_t b2 = MEM(bp);
+    if (b2 < 0x01000000 || b2 >= 0xC0000000) return 0;
+    return MEM(b2 + off);
+}
+#define B1098_ADDR  0x01E4CD6Cu      /* entry 9, pole p6 */
+#define B1098_OLD   640u
+#define B1098_NEW   320u      /* B1101: 1274×320/637 = 640 = POLOVICNI vyska ⇒ videt to i okem */
+static volatile uint32_t b1098_wr = 0, b1098_seen = 0;
+/* ===== B1102 — KOHERENTNI DVOJICE: pomer + okno ===============================
+ * `id=1101`: pomer sam nestaci. Vystup 640 do konzumenta, ktery ceka 1280, hladovi
+ * uplne stejne jako vystup 1282. **Vystup musi SEDET.** Proto se okno musi hnout s nim.
+ * A = okno u ZDROJE: v `b4_hook`u se v payloadu SAM NAJDE slovo, jehoz horni pulka je
+ *     1280 (0x500), a prepise se na 640. Zadne hadani offsetu — a nalezeny offset se
+ *     rovnou vypise, coz je samo o sobe nalez.
+ * B = okno pres MMIO `C0F3B054` (zaloha).
+ * OBE VYPNUTE; zapina user rucne v menu (crop_rec: „B1102-A zdroj" / „B1102-B mmio"). */
+extern volatile int __attribute__((weak)) b1102_a_cfg;
+extern volatile int __attribute__((weak)) b1102_b_cfg;
+static volatile uint32_t b1102_a_wr = 0, b1102_a_off = 0xFFFF, b1102_b_wr = 0;
+/* ===== B1103 — VYPIS CELEHO PAYLOADU (jen cteni) ==============================
+ * `id=1102`: hledani okna (1280) v payloadu nenaslo NIC (`Awr=0`) ⇒ okno se nekopiruje,
+ * pocita se. Prestavam hadat: vypisu **cely payload** (124 slov) pri prvnim pruchodu
+ * `b4_hook`u v 1x3 X1, plus citac pruchodu. Pak se pole hledaji podle HODNOTY. */
+#define B1103_N 124
+static volatile uint32_t b1103_pl[B1103_N];      /* [0] = prvni s ds==1 */
+static volatile uint32_t b1103_pl5[B1103_N];     /* [1] = prvni s ds==5 */
+static volatile uint32_t b1103_have = 0, b1103_have5 = 0, b1103_fires = 0, b1103_ds = 0;
+/* ===== B1105 — KRUH VSECH PRUCHODU, BEZ HRADEL =================================
+ * `id=1104`: `haveX1=0` pri `fires=4` ⇒ hook v X1 (`lv_dispsize==1`) NEVYSTRELIL ANI
+ * JEDNOU. Bud tam skutecne nebezi, nebo je `lv_dispsize` v tom okamziku uz prepnuty.
+ * Prestavam hradlovat cimkoli: zaznamenam KAZDY pruchod — `ds`, `preset` a osm poli
+ * rozmeru. Z toho bude videt, co se v kterem pruchodu deje, bez domnenek. */
+#define B1105_RING 10
+static volatile uint32_t b1105_n = 0;
+static volatile uint32_t b1105_ds[B1105_RING], b1105_pr[B1105_RING];
+static volatile uint32_t b1105_v[B1105_RING][8];
+#define B1102_WIN_OLD 1280u
+#define B1102_WIN_NEW  640u
+
+#define B1089_SAFE 1
+#define B1087_CH19_YB   1169     /* 2339/2 — presne pokryje cely snimek */
+#define B1087_CH19_DEC  2        /* decimacni faktor (2:1); 3:1 by chtelo yb 779 */   /* B1082: HYPOTEZA — zamrzne KAZDA redukce? 1273 = o JEDEN radek min */
+#define B1077_TE2DIM_OFF 1
+/* ===== B1061 — SNIMEK ZIVEHO (NATIVNIHO) STAVU JAKO REFERENCE =================
+ * B1059/B1060: `bad=0` (vsech 19 poli sedi na 1904x1169), CH19 decimuje, kompozitor
+ * PROKAZATELNE cte `+0x184/+0x188` (`fH=1 fV=1`) a ty jsou spravne (476/1169) —
+ * a presto `3b054 = 30f048f` (male okno) a `LVBUF: FROZEN`.
+ * Zaroven `ch19 seen=0` v tomto behu vs `7/7` v predchozim, oba `bad=0`, oba zamrzle
+ * ⇒ ani CH19 neni ten rozdil.
+ * Prestavam hadat hodnotu pro `3b054`/`11ac8`/`11acc`. Chybi **referencni stav**: jak
+ * tataz pole vypadaji, kdyz obraz TECE. Nativni 3x3 na zacatku LV je presne takovy stav.
+ * Vezmeme jeho snimek a pri dumpu ho vypiseme vedle naseho ⇒ diff proti znamemu dobru.
+ * (Tenhle postup uz projektu jednou zabral — B786/B779 „identical to alive".) */
+static volatile uint32_t b1061_nat[8];
+static volatile uint32_t b1061_have = 0;
+static inline void b1061_snap(void)
+{
+    if (b1061_have) return;
+    if (shamem_read(0xC0F06804) != 0x0528011Bu) return;   /* jen nativni 3x3 */
+    b1061_nat[0] = shamem_read(0xC0F3B054);
+    b1061_nat[1] = shamem_read(0xC0F11AC8);
+    b1061_nat[2] = shamem_read(0xC0F11ACC);
+    b1061_nat[3] = shamem_read(0xC0F11394);
+    b1061_nat[4] = shamem_read(0xC0F1A00C);
+    b1061_nat[5] = (MEM(0x01E81A80+0x184) << 16) | (MEM(0x01E81A80+0x188) & 0xFFFFu);
+    b1061_nat[6] = shamem_read(0xC0F11AD8);
+    b1061_nat[7] = (MEM(0x01E8053C+0x10) << 16) | (MEM(0x01E8053C+0x14) & 0xFFFFu);
+    b1061_have = 1;
+}
+/* B1057 — dopredna deklarace: definice jsou az u `setedmac_hook`u (ř. ~9055/9074),
+ * ale tisknou se tady. Tentative definition tehoz static objektu je v C legalni. */
+#ifndef V183_HIST
+#define V183_HIST 32
+#endif
+static volatile uint32_t v183_hist[V183_HIST];
+static volatile uint32_t v183_total;
+
+/* ===== B1046 — HRANOVY WATCHER na work[9] + synchronni re-assert ===============
+ * Beh 2026-08-24 10:09 (`pt324100947`) rozhodl dve veci najednou:
+ *   `B1045 preC=4fa preU=4fa pre6=770/770`  -> oba pohledy SOUHLASI, ICU-side
+ *      cache alias NEEXISTUJE. (Pozn.: o EEKO vlastni cache to nerika nic.)
+ *   `B1044 ... post=491 ... now=770/4fa`    -> a work[9] se VRATILO na 1274,
+ *      zatimco v behu 09:38 nase 491 vydrzelo az do dumpu.
+ * ⇒ `work[9]` NEKDO PREPISUJE. To je presne ten writer, ktery ve VSECH funkcich
+ * EEKO rekonfiguracni cesty chybi (13 funkci projito, 0 literalu v blobu) a ktery
+ * jsem staticky v ICU ROMu dvakrat spatne trefil (0xFF8E3A26 pise g_config+0x18/
+ * +0x24, ne work — Ghidra Thumb dekompilace opravila moji rucni cetbu registru).
+ *
+ * Staticky hon dal nema dobry pomer cena/vykon. Merime to primo:
+ *  - ring se zapisuje HRANOVE (jen kdyz se work[9] zmeni) => zachyti KDO a KDY,
+ *    ne prumer; a interleave se SIZE zapisy da PORADI, coz je cela otazka.
+ *  - vzorkuje se na `v247_hook` = ICU `_EngDrvOut` chokepoint (bezi radove
+ *    desetitisickrat za sezeni), takze rozliseni je mnohem jemnejsi nez BBOX tik.
+ *  - `fix` = synchronni re-assert na tomtez chokepointu (metoda z CLAUDE.md,
+ *    NE async idle reassert). Kdyz `fix` roste a SIZE se presto nehne, je poradi
+ *    proti nam; kdyz SIZE nasledne sedne, je hotovo. */
+#define B1046_TV     ((uint32_t)B1079_TV)
+#define B1046_RING   40
+typedef struct { uint32_t ms, w6, w9, size; uint8_t tag; } b1046_e_t;
+static volatile b1046_e_t b1046_ring[B1046_RING];
+static volatile uint32_t b1046_w = 0, b1046_n = 0;      /* ring write idx / total edges */
+static volatile uint32_t b1046_fix = 0;                 /* synchronnich re-assertu */
+static volatile uint32_t b1046_last9 = 0xFFFFFFFFu;     /* posledni videna hodnota */
+static volatile uint32_t b1046_arm = 0;                 /* 1 = jsme v nasem 1x3 rezimu */
+static inline const char *b1046_tagstr(uint8_t t)
+{   /* ML snprintf `%c` tiskne znak ~250x opakovane -> tag posilat jako retezec. */
+    return (t=='B') ? "B" : (t=='W') ? "W" : (t=='F') ? "F" : (t=='S') ? "S" : "E";
+}
+static inline void b1046_note(uint8_t tag)
+{
+    uint32_t w9 = MEM(0x01E81C94), w6 = MEM(0x01E81C88);
+    if (w9 == b1046_last9 && tag == 'E') return;   /* 'S' projde vzdy */        /* hranove: bez zmeny nic */
+    b1046_last9 = w9;
+    uint32_t i = b1046_w;
+    b1046_ring[i].ms   = (uint32_t)get_ms_clock();
+    b1046_ring[i].w6   = w6;
+    b1046_ring[i].w9   = w9;
+    b1046_ring[i].size = shamem_read(0xC0F11394);
+    b1046_ring[i].tag  = tag;
+    b1046_w = (i + 1) % B1046_RING;
+    b1046_n++;
+}
+static volatile uint32_t dd_te2_applied = 0, dd_te2_live = 0;
 static volatile uint32_t dd_g164_live = 0, dd_g114_live = 0;
 /* B751 — V2 rec4 set: atomic DEST half of the read-win raise (payload half = B81
  * rw block). Early weak decls (the full ones live further down, C allows both). */
@@ -300,7 +1072,8 @@ static volatile uint32_t rw_out_fixes = 0;   /* B757: stale-768 out field fixes 
 static volatile uint32_t ch19_gate_ok = 0;     /* passed Canon-develop scope gate (src 0d3 + full-FOV) */
 static volatile uint32_t ch19_caller_pc = 0;   /* SetEDmac caller of LAST gated CH19 */
 static volatile uint32_t ch19_src = 0;         /* src addr of LAST gated CH19 */
-static volatile uint32_t ch19_base_off1b = 0;  /* native off1b of LAST gated CH19 */
+static volatile uint32_t ch19_base_off1b = 0;
+static volatile uint32_t ch19_base_xb = 0;   /* B1067 */  /* native off1b of LAST gated CH19 */
 /* BUILD 59 — capture the MAX-yb gated CH19 = the develop CH19 (yb~2339), with its true src/caller,
  * so we see WHY the scope gate failed (BUILD58 caller>=0xFF000000 gate was wrong = blocked everything). */
 static volatile uint32_t ch19_max_yb  = 0;
@@ -308,6 +1081,104 @@ static volatile uint32_t ch19_max_src = 0;
 static volatile uint32_t ch19_max_cpc = 0;
 static volatile uint32_t ch19_c13seen = 0;   /* BUILD62 — C0F13068 patched-val the CH19 mirror used */
 /* BUILD 61 — engio hook (FUN_00290c80) C0F13068 develop-count diagnostics + patch */
+/* ===== B1134 — KDO V X1 PISE `C0F11394`? (cisty pasivni recon) ================
+ * Otevrena otazka po prulomu s `g7`: `fn_149ce` je vetev DRUHEHO (histogramoveho)
+ * vystupu a v X1 (`g7=1`) NEBEZI — a `C0F11394` je pritom zive `4f9076f`.
+ * ⇒ SIZE ma v X1 JINEHO zapisovatele a veta „SIZE se nere-emituje kvuli g7" je
+ * nepravdiva ([[reference_g7_means_no_OUT2_hist_2026_08_26]]).
+ * ROM to nerekl: 27 literalu, vetsina playback tabulka; ctyri v souvislych polich
+ * registru, ale pole `0xFF57FC20` (34 reg. vc. `11394` i `11548`) nema ANI ukazatel
+ * ANI `ADR` ⇒ adresuje se base+index z RAM.
+ * ⇒ Zmerit to. `engio_hook` @0xFF290C80 (ICU `_EngDrvOut`) je nainstalovany a
+ * prokazatelne zivy (~800k volani/dump) a umi `PATCH_HOOK_CALLER()`.
+ * NIC se nezapisuje; cely balik je VYPNUTY, aby se meril NATIVNI stav.
+ * Kdyz `seen=0`, je to taky odpoved: pak `11394` pise EEKO vlastnim EngDrvOut
+ * (`0x01E02A00`), ne ICU — a hledat se bude tam. */
+/* ===== B1135 — NAJIT V RAM STRUKTURU, ZE KTERE SE PISE SIZE ==================
+ * `id=1134` zmerilo `seen=0` ⇒ `C0F11394` nepise ICU. ROM pak ukazal, ze jedine
+ * misto zapisu v celem firmware je EEKO setter:
+ *     1e0747e  C0F11388  <- r4[0x14]
+ *     1e07488  C0F11394  <- r4[0x18]      <- SIZE
+ *     1e07490  C0F113BC  <- r4[0x1c]
+ * Volajici setteru se staticky NAJIT NEDA: v CELEM ROM neni ani jeden `BL`/`B.W`
+ * na `0x01E0746E` (dekoder overen na znamem volani `1e149f0 -> 1e05894`) ani zadny
+ * ukazatel ⇒ dispatch je pres tabulku sestavenou za behu v RAM.
+ * ⇒ Volajiciho nepotrebujeme. Potrebujeme TU STRUKTURU — a ta ma otisk:
+ *     X1  : +0x14 = 00002C31   +0x18 = 04F9076F   +0x1C = 00000001
+ *     x5  : +0x14 = 00008FC0   +0x18 = 02FF047F   +0x1C = 00000001
+ * Tri po sobe jdouci slova = hledatelny podpis. Pak uz jde `+0x18` prepsat primo,
+ * bez hradla `g7` a bez patchovani EEKO kodu.
+ * NIC se nezapisuje. */
+/* ===== B1147 — ROBUSTNI CTECKA (user 2026-08-26: „palime hrozne pokusu") =======
+ * Problem dosavadnich karet: kazda meri JEDNU uzkou vec, a kdyz je hradlo spatne,
+ * beh nevrati NIC (`id=1146`: prazdny TRACE, protoze cekal na 1x3, ktere neprislo).
+ * ⇒ Jedna PASIVNI ctecka BEZ HRADEL, ktera bezi od nacteni modulu a kazdych ~500 ms
+ * zapise radek se VSEMI klicovymi hodnotami. Kazdy beh tak da uplnou casovou radu
+ * bez ohledu na to, co zrovna testujeme, a uz nikdy se nestane, ze kolo nevrati nic.
+ * Zapisuje se do `READER.TXT`, prepisuje se cely (prezije i tvrde zatuhnuti). */
+/* ===== B1149 — JEDNA SONDA DO ZDROJE SIZE (bezpecny smer: DOLU) ==============
+ * `id=1148`: zive hodnoty pole `0x01E4C284 + g0*0x38 + 0x20` sedi PRESNE na ROM
+ * (X1 = 119,107,49,44) ⇒ tabulka se za behu nemeni, je to staticka kopie
+ * ⇒ zapis do ni je obycejny RAM zapis a je to VSTUP do SIZE
+ * ([[reference_size_source_table_0x20_2026_08_26]]).
+ *
+ * Vyznam tech ctyr cisel NEZNAME a nebudeme ho hadat. Zmeri se jednou sondou:
+ *   `+0x28` (V pole, nativne 49) -> 48
+ * Smer je zamerne DOLU: at uz je vztah jakykoli (`49*26 = 1274` nebo pomer 49/44),
+ * mensi hodnota da MENSI vystup, ktery se do HD bufferu (1904x1274x2) vzdy vejde.
+ * Vetsi by mohl pretect — proto se nezkousi.
+ * Ctecka bezi a zaznamena `11394` pred i po ⇒ z jednoho behu se pozna,
+ * (a) jestli je `+0x28` opravdu V pole, (b) jaky je prevodni vztah. */
+/* B1150 — SONDA STAZENA. ROM kontrola pred testem (`fn_05894` @0x01E05894):
+ *     ldrd r0,r1,[r6,#8]   ; +0x28 vs +0x2c
+ *     cmp  r0,r1 ; bls     ; -> priznak 0/1
+ *     ldrd r1,r2,[r6]      ; +0x20 vs +0x24
+ *     cmp  r1,r2 ; +3 rovno / +6 mensi
+ * ⇒ Ta ctyri pole se NEPOUZIVAJI jako rozmery, ale POROVNAVAJI se — je to
+ * klasifikace smeru (zmensit/zvetsit/bypass), tataz semantika jako u LESRSZ
+ * builderu `FUN_0248b1f8`. Jsou to DVE DVOJICE (citatel, jmenovatel).
+ * ⇒ Muj vztah `49*26 = 1274` byla NUMEROLOGIE, ne vazba.
+ * ⇒ A sonda `49 -> 48` by nezmerila NIC: `48 > 44` nechava klasifikaci beze zmeny.
+ *    Opacny smer (pod 44) prekloni smer skalovani = nebezpecna strana.
+ * ⇒ Nez cokoli zapiseme, musi byt znamy ABSOLUTNI vyznam techto pomeru.
+ *    Zatim se JEN CTOU. */
+#define B1149_ON      0
+#define B1149_OFF     0x28u
+#define B1149_NEW     48u
+static volatile uint32_t b1149_wr=0, b1149_nat=0xFFFFFFFF;
+/* ===== B1156 — VYROBIT SI REKONFIGURACI SAMI ==================================
+ * `id=1155`: `zprav=4`, `po latchi: 1` ⇒ latch nepomohl, protoze **po prepnuti do
+ * 1x3 uz zadna dalsi zprava nechodi**. Pipeline zustane v konfiguraci z bounce (x5)
+ * a neni co patchnout. Neni to chyba zacileni — tech zprav proste neni dost.
+ * ⇒ Vyzadame si JEDEN LV reinit sami, az bude 1x3 ustalene. Ten vygeneruje novou
+ * rekonfiguraci, tentokrat ze **stabilniho** stavu, ne behem startovniho bounce —
+ * a nase substituce (hradlo `p[0]==1` + latch) ji chytne.
+ * Jednorazove; citace ukazi, kolik zprav prislo pred a po. */
+#define B1156_ON        0   /* B1157: reinit nefunguje, vypnuto */
+#define B1156_DELAY_MS  8000u
+static volatile uint32_t b1156_done=0, b1156_ms=0, b1156_msg_before=0;
+#define B1147_ON 1
+#define B1147_ROWS 40
+static char b1147_buf[8200]; static int b1147_n=0;
+static volatile uint32_t b1147_last=0, b1147_rows=0;
+#define B1139_ON 0   /* B1147: nahrazeno ctečkou */
+static volatile uint32_t b1139_a=0,b1139_b=0,b1139_c=0,b1139_chg=0;
+static char b1139_buf[2200]; static int b1139_n=0;
+static volatile uint32_t b1140_last=0;
+static volatile uint32_t b1143_g1rev=0, b1143_g1ok=0;
+static volatile uint32_t b1145_ms[4], b1145_r6804[4];
+static volatile uint32_t b1154_np0=0, b1154_nrd=0, b1154_nboth=0;
+static volatile int b1155_latch=0;
+#define B1135_ON 0   /* B1139: sken vypnut, struktura v RAM neni */
+#define B1135_MAX 3
+static volatile uint32_t b1135_n=0, b1135_hit[B1135_MAX], b1135_done=0;
+static char b1135_buf[2600];
+#define B1134_ON 1
+#define B1134_RING 24
+static volatile uint32_t b1134_seen=0, b1134_w=0;
+static volatile uint32_t b1134_ms[B1134_RING], b1134_val[B1134_RING];
+static volatile uint32_t b1134_ca[B1134_RING], b1134_ctx[B1134_RING];
+static char b1134_buf[1400]; static int b1134_n=0; static uint32_t b1134_hb=0;
 #define ENGIO_HOOK_ADDR 0xFF290C80
 #define ENGIO_HOOK_ORIG 0xE5801000   /* str r1,[r0,#0x0] (FUN_00290c80 first insn) */
 static volatile int      engio_install_ret = -1;
@@ -578,6 +1449,11 @@ extern volatile int      __attribute__((weak)) b904_bounce_req;     /* B904/905 
 extern volatile int      __attribute__((weak)) b906_gate;           /* B906 gate member bits */
 /* B875 — EDMAC#9 vertical raise (Bilal height-recover make-room, see crop_rec decl) */
 extern volatile int      __attribute__((weak)) ved9_arm;
+/* B1156 — zadost o LV reinit (crop_rec, exportovano: crop_rec.sym offset 0x17cc).
+ * Spotrebitel dela zoom bounce pod uilockem = tataz proverena cesta, kterou se
+ * preset aplikuje normalne (crop_rec.c:6556). */
+extern volatile int      __attribute__((weak)) b941_reinit_req;
+extern volatile int      __attribute__((weak)) b1032_cnt;   /* B1158: pocet SKUTECNE vykonanych bouncu */
 extern volatile int      __attribute__((weak)) ved9_ya;
 extern volatile uint32_t __attribute__((weak)) ved9_seen;
 extern volatile uint32_t __attribute__((weak)) ved9_subs;
@@ -628,8 +1504,9 @@ extern volatile int __attribute__((weak)) b952_nobounce;   /* B952 A/B: bounce p
 #define B951_GCFG   0x01E81A80u
 #define B951_N      40
 static volatile uint32_t b951_ms[B951_N];
-static volatile uint32_t b951_w[B951_N][18];
+static volatile uint32_t b951_w[B951_N][34];   /* B1097: +31..33 = LV geom blok */   /* B1095: +22..30 = rovina 1318 + svisly resizer */   /* B1087: +18..21 = CH19 kvartet z EEKO shadow */
 static volatile int      b951_n = 0;
+static volatile uint32_t b1083_since = 0;   /* B1083 */
 static volatile int      b951_tdone = 0;
 static volatile uint32_t b951_bms   = 0;   /* ms, kdy se zařadil dump 'B'      */
 /* ===== B953 — CHYTIT TEN ZÁBLESK I OBRAZEM ==========================================
@@ -726,7 +1603,52 @@ extern volatile int __attribute__((weak)) b986_ret;
  * Záměrně 2339, ne 2401: 2339 je hodnota, kterou už X1 větev `hivw_arm=4` a `C0F38024`
  * value-matchují (nativní 0x525 -> 0x923). Držet se prověřených hodnot. */
 extern volatile int __attribute__((weak)) b988_x1;
+extern volatile int __attribute__((weak)) b989_route;
+extern volatile int __attribute__((weak)) b1011_ph;
+extern volatile int __attribute__((weak)) b1011_stab;
+/* ===== B1017 — IDENTITA „TOHLE JE NASE REKONFIGURACE" ============================
+ * Bezno 18:48: `c13 seen=2 subs=0` a `a00c s/s=0/0` — obe padly na tomtez hradle
+ * `shamem_read(0xC0F06804) == 0x0962011B`. Ten registr se commituje UVNITR teze
+ * rekonfigurace, takze kdyz jde `C0F13068`, jeste nemusi byt nastaveny. Latch
+ * `b1017_ro_live` nastavuje crop_rec primo v `reg_override_1x3()` v okamziku, kdy
+ * 1x3 hodnotu pro `C0F06804` VRACI — tedy nejpozdeji soucasne s commitem, u vetsiny
+ * poradi drive. Ziva hodnota zustava jako druha cesta (kdyby latch chybel).
+ * `c13ord` v BBOXu rekne, KTERA z tech dvou cest sedla — tim se poradi zapisu v davce
+ * konecne ZMERI misto hadani. */
+extern volatile int __attribute__((weak)) b1017_ro_live;
+extern volatile int __attribute__((weak)) b1017_ro_hits;
+extern volatile int __attribute__((weak)) b1026_req;   /* B1026 bounce */
+extern volatile int __attribute__((weak)) b1032_bnc;
+extern volatile int __attribute__((weak)) b1072_skipped;   /* B1072 */   /* B1032 — bezi NAS bounce */
+extern volatile int __attribute__((weak)) b1032_cnt;
+extern volatile int __attribute__((weak)) b1038_seen;
+extern volatile int __attribute__((weak)) b1038_mask;
+extern volatile int __attribute__((weak)) b1039_any;
+extern volatile uint32_t __attribute__((weak)) b1039_vals[4];
+static inline int b1017_our_recfg(void)
+{
+    return (shamem_read(0xC0F06804) == 0x0962011Bu) || (WEAK_READ(b1017_ro_live) != 0);
+}
+/* diagnostika poradi: co platilo v okamziku zapisu C0F13068 / C0F1A00C */
+static volatile uint32_t c13ord_live = 0, c13ord_latch = 0, c13ord_none = 0;
+static volatile uint32_t a00c_raw = 0;      /* kolikrat registr vubec presel hookem */
+
+/* B1015 — stav prekryvu (BMP vrstva) z crop_rec, jen pro BBOX. */
+extern volatile int __attribute__((weak)) b1015_ovl;
+extern volatile int __attribute__((weak)) b1015_ovl_app;
+extern volatile int __attribute__((weak)) b1015_ovl_wr;
 static volatile uint32_t b988_hits = 0, b988_wrote = 0;
+#define B989_TE2_X1 0x01E4CD54u                 /* te2 entry (1,4) — jen se LOGUJE */
+#define B989_QLIVE  (0x01E4C284u + (MEM(0x01E81A80) & 0xFu) * 0x38u)  /* B990: ŽIVÁ quad entry */
+static uint8_t  b989_sav[0xE8];
+static volatile int b989_saved = 0;
+/* B989 recon — co vlastně nese zpráva pro record 1 (X1). `B4RING` zachytává jen zprávy,
+ * které projdou hodnotovým hradlem (0x480/0x770), takže record-1 zprávu jsme nikdy
+ * neviděli — a přitom právě z jejího `+0x164` vychází `g_config[+0x164]` = 1274, tedy
+ * to, co celý náhled omezuje (`PreviewCtrl[0xe] = quad x g164`). */
+static volatile uint32_t b989_r1_15c = 0, b989_r1_164 = 0, b989_r1_n = 0, b989_r1_fl = 0;
+static volatile uint32_t b989_out_v = 0, b989_in_v = 0, b989_bad = 0;
+static volatile uint32_t b989_gidx = 0xFF, b989_quad = 0;   /* B990: živý index a jeho entry */
 /* ===== B983 — HD-V FIT JEDNOTKA (C0F11BC8 blok) =====================================
  * Co to je (Bilal, EOSM `crop_rec.c`): `YUV_HD_S_V_E` = C0F11BC8 (směr) a `YUV_HD_S_V` =
  * C0F11BCC (poměr). Nastavuje je v KAŽDÉM presetu a dělá jimi jedinou věc — nacpe libovolně
@@ -942,7 +1864,8 @@ static volatile uint32_t v174_chg_11450     = 0;
 static volatile uint32_t v174_chg_04210     = 0;
 /* BUILD 57 (2026-06-09) — DEVELOP EDMAC clobber detector. CH18 (Hiv ingest) +
  * CH19 (develop READ from capture, record-safe) size+off1b live in EEKO shadow at
- * base+0x26810/0x26910 (size: yb<<16|xb) and +0x2681c/0x2691c (off1b/stride).
+ * base+0x26810/0x26910 (size: yb<<16|xb) and +0x26818/0x26918 (off1b).
+ * ⚠️ B1087 (2026-08-25): puvodne tu bylo +0x2681c/0x2691c = **off2b**, ne off1b.
  * Per-vsync change-count answers THE wall question: does EEKO rewrite the develop
  * EDMAC every frame (chg ~= vsync => clobber => CH18/CH19 yb lever DEAD) or only on
  * mode-switch (chg ~0 => HELD => record-safe EDMAC decimation lever LIVES, BUILD55
@@ -1220,6 +2143,17 @@ static volatile uint32_t e24_dw_writes  = 0;
 static volatile uint32_t e24_dw_reverts = 0;
 /* B762 — HIV window 5 Hz reassert (see block after BBOX) */
 static volatile uint32_t w184_rewrites  = 0;
+static volatile uint32_t w13068_rw = 0, w13068_last = 0;   /* B1018 */
+static volatile uint32_t wa00c_rw  = 0;                    /* B1018 */
+static volatile uint32_t w11394_rw = 0, w11394_last = 0;   /* B1021 */
+static volatile uint32_t b1022_src = 0, b1022_pay = 0;     /* B1022 */
+static volatile uint32_t b1023_skip = 0;                   /* B1023 */
+static volatile uint32_t b1024_adopt = 0;                  /* B1024 */
+static volatile uint32_t b1034_n3 = 0;                     /* B1034 */
+static volatile uint32_t b1035_c2 = 0;                     /* B1035 — kolikata case-2 */
+static volatile uint32_t b1043_done = 0, b1043_n = 0, b1043_v18 = 0;   /* B1043 */
+static volatile uint32_t b1043_hit[4] = {0,0,0,0};
+static volatile uint32_t b1041_v = 0;                      /* B1041 */
 /* B765 — MARV 08578 display-mode substitution (see engio_hook block) */
 static volatile uint32_t m578_seen = 0, m578_subs = 0;
 /* B774/B775 — m578 re-enable at master level 2 (see engio_hook block) */
@@ -1290,6 +2224,54 @@ static inline uint32_t v777_te2_entry(void)
 {
     return V777_TE2_TBL + MEM(0x01E8053C + 0x10) * 0x488u
                         + MEM(0x01E8053C + 0x14) * 0xE8u;
+}
+/* ===== B1063 — SYNCHRONNI VYNUCOVANI CELE RAM SADY (ne jen work[6]/work[9]) ====
+ * B1062 potvrdilo odvozeni: `+0x46 = T+6` posunulo `3b054` z x5 tvaru `30f048f` na
+ * `4960777` (Vwin 1175, Hwin 1912) = presne cilovy tvar. ✅
+ * Jenze sken hlasi `bad=3`: `wc=480(!770) g184=1de(!1dc) te2V=4fa(!491)`, `mi2=0`.
+ * ⇒ Tri pole se po nasem zapisu VRATILA. To je vzorec celeho dneska: zapiseme v
+ * `b4_hook`u jednou, EEKO to prepocita.
+ * A pritom **jedina dvojice, ktera nikdy neuteče, je `work[6]/work[9]`** — presne ta,
+ * kterou synchronne vynucujeme na engio chokepointu (B1050).
+ * ⇒ Rozsirit tentyz mechanismus na CELOU RAM sadu. Tabulka uz existuje (sken B1059),
+ * jen z ni udelame vynucovac — jeden zdroj pravdy pro diagnostiku i zapis.
+ * MMIO pole (6804/08184/38024/11394/1a00c/13068) se sem NEDAVAJI: resi je dorovnani
+ * v polling tasku a zapis MMIO zevnitr engio hooku by znamenal rekurzi (past B1053). */
+static volatile uint32_t b1063_wr[16];
+static volatile uint32_t b1063_win = 0;
+static inline void b1063_enforce(void)
+{
+    uint32_t g = 0x01E81A80u, te = v777_te2_entry();
+    b1063_win++;
+    #define B63(i, addr, val) do { \
+        if (MEM(addr) != (uint32_t)(val)) { MEM(addr) = (uint32_t)(val); b1063_wr[i]++; } \
+    } while (0)
+    #define B63LO(i, addr, val) do { uint32_t _c = MEM(addr); \
+        if ((_c & 0xFFFFu) != (uint32_t)(val)) { MEM(addr) = (_c & 0xFFFF0000u) | (uint32_t)(val); b1063_wr[i]++; } \
+    } while (0)
+    #define B63HI(i, addr, val) do { uint32_t _c = MEM(addr); \
+        if (((_c >> 16) & 0xFFFFu) != (uint32_t)(val)) { MEM(addr) = ((uint32_t)(val) << 16) | (_c & 0xFFFFu); b1063_wr[i]++; } \
+    } while (0)
+    if (!B1075_GCFG_OFF) B63  (0, 0x01E81C88u, 1904);          /* w6  */
+    if (!B1075_GCFG_OFF) B63  (1, 0x01E81C94u, (uint32_t)B1079_TV);   /* w9 */
+    if (!B1075_GCFG_OFF) B63  (2, 0x01E81CA0u, 1904);          /* wc  */
+    if (!B1075_GCFG_OFF) B63  (3, 0x01E81CA8u, (uint32_t)B1079_TV);   /* we */
+    if (!B1075_GCFG_OFF) {
+        B63LO(4, g + 0x15c, 0x770);
+        B63LO(5, g + 0x164, (uint32_t)B1079_TV);
+        B63LO(6, g + 0x144, (uint32_t)B1079_TV);
+        B63HI(7, g + 0x44,  (uint32_t)B1079_TV + 6u);   /* +0x46 = T+6 */
+        B63  (8, g + 0x184, 476);
+        B63  (9, g + 0x188, (uint32_t)B1079_TV);
+    }
+    if (!B1074_TE2_OFF) { B63(10, 0x01E8053Cu + 0x10, 1); B63(11, 0x01E8053Cu + 0x14, 4); }
+    if (!B1074_TE2_OFF && !B1077_TE2DIM_OFF && te > 0x01E40000u && te < 0x01E60000u) {
+        B63(12, te + 0x00, 1904);
+        B63(13, te + 0x08, (uint32_t)B1079_TV);
+    }
+    #undef B63
+    #undef B63LO
+    #undef B63HI
 }
 extern volatile int __attribute__((weak)) fullset_arm;
 extern volatile int __attribute__((weak)) fullset_retries;   /* B782 convergence re-bounces */
@@ -1591,6 +2573,16 @@ static volatile int      bb_line = 0;
 static int (*bb_old_assert)(char*,char*,int,int) = 0;
 
 #define BB4_N 16
+/* ===== B1027 — KAZDA zprava do EEKO, ne jen x5 ==================================
+ * Ring `bb4` se plni az UVNITR vetve `ds==5 || b916_x5msg`, takze NASE zpravy (0x770)
+ * v nem nikdy nejsou — proto se z logu nedalo poznat PORADI. A prave poradi je ted
+ * jedina otevrena otazka: EEKO SIZE zustava 1152x768 (r5 hodnoty), i kdyz nase zprava
+ * (`skip=1`, `pay=7700491`) prokazatelne take prosla. Bud prijde driv nez r5, nebo
+ * pozdeji ale EEKO ji nepouzije. Tohle to rozhodne bez dalsiho hadani. */
+#define B27_N 16
+static volatile uint32_t b27[B27_N][6];  /* t, in15c, in164, rec, flags|sizeV_pred<<16, sizeV_po */
+static volatile int b27_last = -1;       /* B1042 — index posledniho radku, pro vzorek PO */
+static volatile int b27_head = 0, b27_cnt = 0;
 static volatile uint32_t bb4[BB4_N][6];   /* ms, in15c, in164, rec, flags, out15c|out164 */
 static volatile int      bb4_head = 0, bb4_count = 0;
 
@@ -1728,7 +2720,7 @@ static int bb_assert_handler(char* msg, char* file, int line, int arg4)
 static void bb_write(const char* why)
 {
     static char ln[300];
-    FILE* f = FIO_CreateFile("ML/LOGS/BLACKBOX.TXT");
+    FILE* f = FIO_CreateFile(pt_log_path("BLACKBOX.TXT"));
     if (!f) return;
     int n = snprintf(ln, sizeof(ln), "BLACKBOX (%s) | assert: %s @ %s:%d\n",
                      why, bb_msg[0] ? bb_msg : "-", bb_file[0] ? bb_file : "-", (int)bb_line);
@@ -1776,6 +2768,106 @@ static void bb_write(const char* why)
             (int)bbs[i][0], (int)bbs[i][1], (int)bbs[i][2], (unsigned)bbs[i][3],
             (int)(bbs[i][4] >> 16), (int)(bbs[i][4] & 0xFFFF));
         FIO_WriteFile(f, ln, n);
+    }
+    FIO_CloseFile(f);
+}
+
+
+/* ===== B1092 — ÚPLNÝ SKEN ENGIO SHADOW, JEDEN SOUBOR NA REŽIM =================
+ * Proč takhle a ne „vytipovat registry": audit 2026-08-25 ukázal, že tři registry,
+ * které jsme považovali za páky (`C0F08184`, `C0F38024`, `C0F13068`), dělají něco
+ * jiného — protože se vybíraly podle Bilala a pak se hledalo potvrzení.
+ * Tenhle recon nevybírá NIC. Sejme **všech 256 kB shadow** (`sb + reg&0x3ffff`)
+ * a rozhodnou až ROZDÍLY mezi režimy, které mají ZNÁMOU a RŮZNOU geometrii.
+ * Čtení shadow = obyčejné RAM čtení ⇒ žádný vedlejší účinek na hardware.
+ * Zapisujeme jen nenulová slova jako dvojice (offset, hodnota).
+ * Za MMIO částí následují RAM bloky s offsetem orovaným 0x40000000. */
+static uint32_t b1092_sig[10];
+static int      b1092_n = 0;
+static uint32_t b1092_stable_sig = 0, b1092_stable_since = 0;
+
+static void b1092_snap(uint32_t r6804, int ds, int mv)
+{
+    uint32_t bp = MEM(0x01E02AD0), sb = 0;
+    if (bp >= 0x01000000 && bp < 0xC0000000) {
+        uint32_t b2 = MEM(bp);
+        if (b2 >= 0x01000000 && b2 < 0xC0000000) sb = b2;
+    }
+    if (!sb) return;
+    char fn[48];
+    snprintf(fn, sizeof(fn), "SH%08x_d%d_m%d.BIN", (unsigned)r6804, ds, mv);
+    FILE *f = FIO_CreateFile(pt_log_path(fn));
+    if (!f) return;
+    static uint32_t bufw[512];
+    int k = 0;
+    bufw[k++] = 0x42313039u;          /* magic "B109" */
+    bufw[k++] = r6804; bufw[k++] = (uint32_t)ds; bufw[k++] = (uint32_t)mv;
+    bufw[k++] = sb;    bufw[k++] = 0x00040000u;   /* rozsah MMIO casti */
+    FIO_WriteFile(f, bufw, k * 4); k = 0;
+    for (uint32_t off = 0; off < 0x40000u; off += 4) {
+        uint32_t v = MEM(sb + off);
+        if (!v) continue;
+        bufw[k++] = off; bufw[k++] = v;
+        if (k >= 512) { FIO_WriteFile(f, bufw, k * 4); k = 0; }
+    }
+    if (k) { FIO_WriteFile(f, bufw, k * 4); k = 0; }
+    /* RAM bloky (g_config, work, te2 selektor, PreviewCtrl) — offset | 0x40000000 */
+    {
+        static const uint32_t blk[][2] = {
+            { 0x01E81A80u, 0x400u },   /* g_config            */
+            { 0x01E81C70u, 0x100u },   /* work[]              */
+            { 0x01E8053Cu, 0x40u  },   /* te2 selektor        */
+            { 0x01E4CC00u, 0x400u },   /* LESRSZ okoli        */
+            /* B1093 — vstupy a deskriptor svisleho resizeru (instance 1, C0F11548).
+             * Retez z ROM (dekompilace + syrovy disasm, oboji souhlasi):
+             *   RAM 0x0005E3C4 (+0x4c/+0x50 = pomer p5/p6)
+             *   -> FUN_0230fc64 @0xFF50FC64 naplni deskriptor 0x0005E494
+             *   -> FUN_0248b91c(param_2=11, p5, p6, param_7=0x5E494)
+             *   -> FUN_0248b1f8 -> 8 slov -> FUN_02090da4(C0F11548, 8)
+             * a `C0F1155C = (p7[4]<<16) + 0xFFFF0000 | (p7[1]-1)`. */
+            { 0x0005E380u, 0x160u },   /* vstupy 0x5E3C4 + deskriptor 0x5E494 */
+            /* ===== B1097 — LV GEOMETRICKY BLOK, NEFILTROVANE =========================
+             * ROM `0xFF95C898` (znacka `0x22227777`) = [520,1318,39,36,478,1274,239,
+             * 0x20000,160] a `RAM 0x00056974` je jeho **behova kopie** (6/6 shoda).
+             * Druhy blok `0xFF966C1C` = 60p (692/650). V CELE ROM NENI blok s nahledovou
+             * vyskou > 1400 — firmware zna jen tyhle dve.
+             * Filtr „vypada jako rozmer" zahazuje pole 39/36/131072, proto tenhle blok
+             * ulozime CELY vcetne nich a s okolim. */
+            { 0x00056880u, 0x200u },
+        };
+        for (int b = 0; b < 6; b++) {
+            for (uint32_t o = 0; o < blk[b][1]; o += 4) {
+                uint32_t a = blk[b][0] + o, v = MEM(a);
+                /* B1093: bloky pod 0x01E00000 by se odectenim podtekly ⇒ ukladame
+                 * absolutni adresu s priznakem 0x80000000 (offline dekoduje obe formy). */
+                bufw[k++] = (a >= 0x01E00000u) ? ((a - 0x01E00000u) | 0x40000000u)
+                                               : (a | 0x80000000u);
+                bufw[k++] = v;
+                if (k >= 512) { FIO_WriteFile(f, bufw, k * 4); k = 0; }
+            }
+        }
+        if (k) { FIO_WriteFile(f, bufw, k * 4); k = 0; }
+        /* ===== B1094 — SIROKY SWEEP RAM STRUKTUR (user 2026-08-25: „zacit od konce") =====
+         * Zebrik od displeje nahoru ukazal, ze 2340 je v celych 256 kB MMIO jen ve DVOU
+         * registrech (13068, 26910) — zbytek uz mluvi o 1274. Jenze klicova geometrie
+         * (deskriptor 0x0005E494) sedi v RAM, kam sken MMIO nedohledne.
+         * Projdeme proto oblast Canonovych LV struktur a ulozime jen slova, ktera VYPADAJI
+         * jako rozmer: bud cele slovo, nebo obe pulky v rozsahu 64..8192.
+         * Tim se z ~64k slov stane par tisic a zebrik pujde postavit i pro RAM. */
+        /* B1097 — sweep rozsiren na 0x10000..0x100000 (vetev (b)) a nove se uklada
+         * i ZNACKA `0x22227777` ⇒ najdou se VSECHNY zive kopie geometrickeho bloku,
+         * aniz bychom jejich adresy museli znat. */
+        for (uint32_t a = 0x00010000u; a < 0x00100000u; a += 4) {
+            uint32_t v = MEM(a);
+            uint32_t hi = v >> 16, lo = v & 0xFFFFu;
+            int geom = ((v == 0x22227777u)
+                     || (v >= 64u && v <= 8192u)
+                     || (hi >= 64u && hi <= 8192u && lo >= 64u && lo <= 8192u));
+            if (!geom) continue;
+            bufw[k++] = a | 0x80000000u; bufw[k++] = v;
+            if (k >= 512) { FIO_WriteFile(f, bufw, k * 4); k = 0; }
+        }
+        if (k) FIO_WriteFile(f, bufw, k * 4);
     }
     FIO_CloseFile(f);
 }
@@ -1829,6 +2921,488 @@ static void v251_idle_task(void *unused)
                  *   'N' = 1x3 v X1 (`6804 = 0x0962011B`), ale až ~1 s PO přepnutí, aby v bufferu
                  *         opravdu ležel snímek z 1x3, ne poslední 3x3 (to byla moje chyba dnes)
                  * Oba jsou lehké (jen preview buffer) a jen jednou za LV session. */
+                /* B1098 — sonda: zapis MIMO LV, jednou za sezeni, jen kdyz tam je original */
+                /* user 2026-08-25: „mimo LV se cekat neda, po startu to hodi rovnou do LV"
+                 * ⇒ hradlo `!lv` pryc. Nevadi to: entry se cte pri REKONFIGURACI, ne pri
+                 * startu LV, a rekonfiguraci vyvola zoom (X1 -> x5 -> X1). Zapis staci mit
+                 * hotovy DRIV, nez uzivatel zoomne.
+                 * `wr` navic pocita, KOLIKRAT se to muselo prepsat: >1 znamena, ze nekdo
+                 * kopii vraci zpet (a to je taky odpoved). */
+                /* B1106 — celá trojice naráz, jen když je entry ještě nativní */
+                if (B1106_ON && is_movie_mode()
+                    && MEM(B1106_DEVV_A) == 1274u && MEM(B1106_P6_A) == 640u) {
+                    /* B1107: `p5` NESAHAT. Ve trech uspesnych bezich (B1099/1100/1101)
+                     * se menilo VYHRADNE `p6` a pomer vzdy dorazil; jakmile B1106 zmenil
+                     * i `p5`, pomer se neprosadil. Cil 1280 se trefi p6=348:
+                     * 2340 x 348/637 = 1278, coz je hodnota, se kterou LV v B1100 zilo. */
+                    /* B1108 — Ghidra (ctenar 0x01E17400): pomer se cte z poli
+                     * +0x20..+0x2c (H_num,H_den,V_num,V_den), NE z +0x18/+0x1c.
+                     * V entry 9 jsou nulova => proto se nase zmeny neprojevily.
+                     * Nechavame +0x18/+0x1c nativni a plnime spravna pole. */
+                    MEM(B1106_DEVV_A)      = 2340u;   /* +0x08 devV */
+                    MEM(0x01E4CD74u)       = 1u;      /* +0x20 H_num */
+                    MEM(0x01E4CD78u)       = 1u;      /* +0x24 H_den */
+                    MEM(0x01E4CD7Cu)       = 64u;     /* +0x28 V_num */
+                    MEM(0x01E4CD80u)       = 117u;    /* +0x2c V_den  -> 2340*64/117 = 1280 */
+                    b1106_wr++;
+                }
+                if (B1098_PROBE && is_movie_mode()
+                    && (WEAK_READ(b1102_a_cfg) || WEAK_READ(b1102_b_cfg))) {
+                    uint32_t _cur = MEM(B1098_ADDR);
+                    b1098_seen = _cur;
+                    if (_cur == B1098_OLD) { MEM(B1098_ADDR) = B1098_NEW; b1098_wr++; }
+                }
+                /* B1111 — krok 3: Hiv okno na 2340 radku (az PO redirectu + velikosti) */
+                /* B1149 — jedna sonda, jen v zivem 1x3, jen dolu */
+                if (B1149_ON && shamem_read(0xC0F06804) == 0x0962011Bu
+                    && WEAK_READ(crop_preset_index) == 1) {
+                    uint32_t _a = 0x01E4C284u + (uint32_t)MEM(0x01E81A80u)*0x38u + B1149_OFF;
+                    if (b1149_nat == 0xFFFFFFFFu) b1149_nat = MEM(_a);
+                    if (MEM(_a) != B1149_NEW) { MEM(_a) = B1149_NEW; b1149_wr++; }
+                }
+                /* B1156 — jednorazova zadost o reinit po ustaleni v 1x3 */
+                if (B1156_ON && !b1156_done && lv
+                    && shamem_read(0xC0F06804) == 0x0962011Bu
+                    && WEAK_READ(crop_preset_index) == 1
+                    && b1131_lv_since
+                    && ((uint32_t)get_ms_clock() - b1131_lv_since) >= B1156_DELAY_MS) {
+                    b1156_done = 1;
+                    b1156_ms = (uint32_t)get_ms_clock();
+                    b1156_msg_before = b1121_tick;
+                    if (&b941_reinit_req) b941_reinit_req = 1;
+                }
+                /* B1147 — robustni ctecka: bez hradel, kazdych 500 ms jeden radek */
+                if (B1147_ON) {
+                    uint32_t _t = (uint32_t)get_ms_clock();
+                    if (_t - b1147_last >= 500u && b1147_rows < B1147_ROWS) {
+                        b1147_last = _t;
+                        if (!b1147_rows) b1147_n = snprintf(b1147_buf, sizeof(b1147_buf),
+                            "B1158 ctecka + SEMAFOR (req/app/mi1) v kazdem radku\n"
+                            "t ds req app mi1 6804 08184 11394 1a00c 11548 1154c 1155c 11ac8 11acc 3b054"
+                            " g0 g1 g1c g144 g164 g214 tbl selOut | SRC | OUT5894 | DISP(1508c 16084 1608c)\n");
+                        if (b1147_n < (int)sizeof(b1147_buf) - 200) {
+                            b1147_rows++;
+                            b1147_n += snprintf(b1147_buf + b1147_n, sizeof(b1147_buf) - b1147_n,
+                              "%d %d %x %x %d %x %x %x %x %x %x %x %x %x %x %d %d %d %d %d %d %d/%d %d | %d %d %d %d | %x %x %x %x %x %x %x | %x %x %x\n",
+                              (int)_t, (int)lv_dispsize,
+                              /* B1158 — prechodovy semafor. lv_path_transition_busy() je
+                               * REQ(+0x28) != APP(+0x2c); mi1(+0x10) = index rezimu
+                               * (X1=1, x5=5, X10=6). V 1x3 bylo namereno req=07 app=17
+                               * a mi1=5 pri ds=1 => cesta si mysli, ze je v x5 a semafor
+                               * se nikdy nevycisti => zadny bounce nemuze vystrelit. */
+                              (unsigned)MEM(0x01E8053Cu + 0x28u),
+                              (unsigned)MEM(0x01E8053Cu + 0x2Cu),
+                              (int)MEM(0x01E8053Cu + 0x10u),
+                              (unsigned)shamem_read(0xC0F06804), (unsigned)shamem_read(0xC0F08184),
+                              (unsigned)shamem_read(0xC0F11394), (unsigned)shamem_read(0xC0F1A00C),
+                              (unsigned)shamem_read(0xC0F11548), (unsigned)shamem_read(0xC0F1154C),
+                              (unsigned)shamem_read(0xC0F1155C), (unsigned)shamem_read(0xC0F11AC8),
+                              (unsigned)shamem_read(0xC0F11ACC), (unsigned)shamem_read(0xC0F3B054),
+                              (int)MEM(0x01E81A80u), (int)MEM(0x01E81A84u), (int)MEM(0x01E81A9Cu),
+                              (int)MEM(0x01E81BC4u), (int)MEM(0x01E81BE4u), (int)MEM(0x01E81C94u),
+                              (int)MEM(B1114_TBL1+8), (int)MEM(B1114_TBL1+0xc),
+                              (int)MEM(0x01E4CD54u + 0x08),
+                              /* B1148 — ZDROJ SIZE: `fn_149ce` predava zapisovaci
+                               * `0x01E4C284 + g_config[0]*0x38 + 0x20` (overeno z ROM:
+                               * literal 0x01E14C2C = 0x01E4C284, `rsb r1,r1,r1,lsl#3`
+                               * + `lsl #3` = krok 0x38, `adds r3,#32`).
+                               * ROM entry 1 (X1): 119 107 49 44 ; entry 5 (x5): 144 107 192 143.
+                               * Vyznam ZATIM NEURCEN — proto se jen ctou. */
+                              (int)MEM(0x01E4C284u + (uint32_t)MEM(0x01E81A80u)*0x38u + 0x20u),
+                              (int)MEM(0x01E4C284u + (uint32_t)MEM(0x01E81A80u)*0x38u + 0x24u),
+                              (int)MEM(0x01E4C284u + (uint32_t)MEM(0x01E81A80u)*0x38u + 0x28u),
+                              (int)MEM(0x01E4C284u + (uint32_t)MEM(0x01E81A80u)*0x38u + 0x2Cu),
+                              /* B1151 — registry, ktere `fn_05894` SKUTECNE pise.
+                               * ROM: literalovy pool uvnitr funkce (0x01E058C0..) a na
+                               * jejim konci (0x01E05E68..) obsahuje presne tyhle:
+                               *   C0F1110C C0F11120 C0F112C0 C0F11344 C0F11500 C0F11A50 C0F11A80
+                               * `C0F11394` tam NENI ⇒ inventarni tvrzeni „fn_05894 = SIZE
+                               * writer" NEPLATI; SIZE pise setter 0x01E0746E.
+                               * `11500` a `11A80` jsou baze bloku LESRSZ ⇒ tato funkce
+                               * programuje RESIZERY z klasifikace tabulky. */
+                              (unsigned)shamem_read(0xC0F1110Cu), (unsigned)shamem_read(0xC0F11120u),
+                              (unsigned)shamem_read(0xC0F112C0u), (unsigned)shamem_read(0xC0F11344u),
+                              (unsigned)shamem_read(0xC0F11500u), (unsigned)shamem_read(0xC0F11A50u),
+                              (unsigned)shamem_read(0xC0F11A80u),
+                              /* B1157 — FAZE 2: posledni stupen pred LCD. Z per-mode dumpu
+                               * jsou to JEDINE tri registry displejove vetve, kde se 1x3
+                               * a 3x3 lisi (1x3: 480x720 = rozliseni LCD; 3x3: 1274x1904).
+                               * VYHRADA: dumpy jsou z RUZNYCH behu ⇒ muze to byt artefakt
+                               * okamziku. Tenhle radek to potvrdi nebo vyvrati v JEDNOM behu. */
+                              (unsigned)shamem_read(0xC0F1508Cu),
+                              (unsigned)shamem_read(0xC0F16084u),
+                              (unsigned)shamem_read(0xC0F1608Cu));
+                            FILE *_f = FIO_CreateFile(pt_log_path("READER.TXT"));
+                            if (_f) {
+                                FIO_WriteFile(_f, b1147_buf, b1147_n);
+                                char kl[200]; int kn = snprintf(kl, sizeof(kl),
+                                    "KLIC: zprav=%d  p0==1: %d  readout 1x3: %d  po latchi: %d  wr164=%d wr04=%d\n"
+                                    "REINIT: req=%d t=%dms  zprav pred=%d po=%d  bnc=%d ds=%d\n",
+                                    (int)b1121_tick, (int)b1154_np0, (int)b1154_nrd,
+                                    (int)b1154_nboth, (int)b1121_wr164, (int)b1121_wr04,
+                                    (int)b1156_done, (int)b1156_ms,
+                                    (int)b1156_msg_before, (int)b1121_tick,
+                                    (int)WEAK_READ(b1032_cnt), (int)lv_dispsize);
+                                FIO_WriteFile(_f, kl, kn);
+                                FIO_CloseFile(_f);
+                            }
+                        }
+                    }
+                }
+                /* B1135 — jednorazovy RAM sken na podpis struktury (jen cteni) */
+                /* ===== B1139 — KDY se SIZE zapisuje? (zmenovy watcher) ==================
+                 * `id=1138`: nalezene struktury jsou EDMAC deskriptory (`0x12c`=300,
+                 * `0x437`=1079, `fffffed4` = presne parametry EDMAC#9), NE struktura
+                 * setteru: ta bere `C0F11388` z `r4[0x14]`, tam by muselo byt `0x2C31`,
+                 * a na tech offsetech je `0x4FF`. A `0x2C31` se v CELE prohledane RAM
+                 * nevyskytuje ani jednou ⇒ **struktura setteru je zasobnikovy ramec**,
+                 * v RAM trvale neexistuje. Patchovat ji nelze.
+                 * ⇒ Zbyva zjistit, KDY se ten zapis deje: jen jednou pri setupu cesty,
+                 * nebo opakovane? Na tom stoji, jestli ma smysl hledat okno pro zasah.
+                 * Cteni kazdy tik, zaznam jen ZMEN, s casem. Pasivni. */
+                if (B1140_ON && b1140_hits && b1140_hits != b1140_last) {
+                    b1140_last = b1140_hits;
+                    char bb[1500]; int n = snprintf(bb, sizeof(bb),
+                        "B1141 — develop JOB per REZIM (posledni vzorek, ne prvni)\n"
+                        "ir=%d  pruchodu celkem=%d\n"
+                        "  rezim     jobu  sOUT2  OUT1     OUT2/g7  [0x10]   [0x12]   [0x13]   [0x14]   [0x15]   p13[6]\n",
+                        (int)b1140_install, (int)b1140_hits);
+                    for (uint32_t _i = 0; _i < B1140_N; _i++) {
+                        if (!b1141_cnt[_i]) continue;
+                        if (n > (int)sizeof(bb) - 120) break;
+                        n += snprintf(bb + n, sizeof(bb) - n,
+                            "  %-9s %5d %6d %08x %08x %08x %08x %08x %08x %08x %08x\n",
+                            _i==0?"3x3":(_i==1?"x5":(_i==2?"1x3":"jine")),
+                            (int)b1141_cnt[_i], (int)b1141_out2[_i],
+                            (unsigned)b1140_f[_i][0], (unsigned)b1140_f[_i][1],
+                            (unsigned)b1140_f[_i][2], (unsigned)b1140_f[_i][3],
+                            (unsigned)b1140_f[_i][4], (unsigned)b1140_f[_i][5],
+                            (unsigned)b1140_f[_i][6], (unsigned)b1140_f[_i][7]);
+                    }
+                    FILE *_f = FIO_CreateFile(pt_log_path("SSDEVJOB2.TXT"));
+                    if (_f) { FIO_WriteFile(_f, bb, n); FIO_CloseFile(_f); }
+                }
+                if (B1139_ON) {
+                    uint32_t a=shamem_read(0xC0F11394), b=shamem_read(0xC0F11388),
+                             c=shamem_read(0xC0F113BC), t=(uint32_t)get_ms_clock();
+                    if (a!=b1139_a || b!=b1139_b || c!=b1139_c) {
+                        b1139_a=a; b1139_b=b; b1139_c=c; b1139_chg++;
+                        if (b1139_n < (int)sizeof(b1139_buf)-90)
+                            b1139_n += snprintf(b1139_buf+b1139_n, sizeof(b1139_buf)-b1139_n,
+                                "  t=%-8d 11394=%08x 11388=%08x 113bc=%08x 6804=%08x ds=%d\n",
+                                (int)t,(unsigned)a,(unsigned)b,(unsigned)c,
+                                (unsigned)shamem_read(0xC0F06804),(int)lv_dispsize);
+                        FILE *_f=FIO_CreateFile(pt_log_path("SIZEWHEN.TXT"));
+                        if (_f) {
+                            char hd[120];
+                            int hn=snprintf(hd,sizeof(hd),
+                                "B1139 — kdy se meni SIZE (zmen: %d)\n",(int)b1139_chg);
+                            FIO_WriteFile(_f,hd,hn);
+                            FIO_WriteFile(_f,b1139_buf,b1139_n); FIO_CloseFile(_f);
+                        }
+                    }
+                }
+                /* B1136 — OPRAVA: `id=1135` vystrelil na HRANE prepnuti do 1x3 a nabral
+                 * PRECHODOVE x5 hodnoty (`+0x18=02ff047f` misto `04f9076f`), pak se
+                 * zalatchoval ⇒ `nalezeno: 0`. Tataz chyba jako rano s 3x3: hradlo na
+                 * hranu misto na USTALENY stav.
+                 * Ted: (a) ceka se, az je `11394` skutecne X1 hodnota, (b) hleda se
+                 * primo cilove SLOVO `0x04F9076F` (robustnejsi nez tri pole),
+                 * (c) latch az pri uspechu — jinak se zkousi dal. */
+                if (B1135_ON && !b1135_done && lv
+                    && shamem_read(0xC0F06804) == 0x0962011Bu
+                    && shamem_read(0xC0F11394) == 0x04F9076Fu) {
+                    uint32_t w18 = 0x04F9076Fu;
+                    uint32_t w14 = shamem_read(0xC0F11388);
+                    /* dve bezpecna, prokazatelne mapovana pasma (ctem z nich i jinde) */
+                    /* B1137 — `id=1136` nenasel `04F9076F` ve dvou pasmech. Bud struktura
+                     * lezi jinde, nebo je to ZASOBNIKOVY RAMEC volajiciho (pak v RAM
+                     * trvale neni). Nez to prohlasim, rozsirit sken — a hledat i
+                     * `2C31` (hodnota `C0F11388`), at vidim, kde ta rodina vubec zije. */
+                    static const uint32_t rg[6][2] = {
+                        {0x00001000u, 0x00100000u},   /* ICU RAM  cela */
+                        {0x00100000u, 0x00800000u},   /* ICU heap      */
+                        {0x01E00000u, 0x01F00000u},   /* EEKO cela     */
+                        {0x01F00000u, 0x02000000u},   /* za EEKO       */
+                        {0x00800000u, 0x00F00000u},   /* dalsi heap    */
+                        {0x0F000000u, 0x0F010000u}    /* male okno     */
+                    };
+                    for (int _r = 0; _r < 6; _r++) {
+                        for (uint32_t _a = rg[_r][0]; _a < rg[_r][1] - 0x20; _a += 4) {
+                            uint32_t _v = MEM(_a);
+                            if (_v != w18) continue;                 /* jen 04F9076F */
+                            /* B1138 — zajimaji nas jen ty s geometrickym okolim:
+                             * -4 = 0x4FF (okno 1280) a +8 = 0x4FA (1274) */
+                            if (MEM(_a - 4) != 0x000004FFu) continue;
+                            if (MEM(_a + 8) != 0x000004FAu) continue;
+                            if (b1135_n < B1135_MAX) b1135_hit[b1135_n] = _a;
+                            b1135_n++;
+                        }
+                    }
+                    if (b1135_n) b1135_done = 1;   /* latch az pri USPECHU */
+                    int n = snprintf(b1135_buf, sizeof(b1135_buf),
+                        "B1138 — geometricky deskriptor v ICU RAM, plny kontext\n"
+                        "zive: 11394=%08x  11388=%08x   nalezeno: %d\n"
+                        "  adresa    -8       -4       [0]      +4       +8\n",
+                        (unsigned)w18, (unsigned)w14, (int)b1135_n);
+                    uint32_t k = b1135_n < B1135_MAX ? b1135_n : B1135_MAX;
+                    for (uint32_t _i = 0; _i < k; _i++) {
+                        uint32_t _b = b1135_hit[_i];
+                        if (n > (int)sizeof(b1135_buf) - 130) break;
+                        /* B1138 — cely kontext: 8 slov PRED a 12 ZA nalezem.
+                         * Adresy se mezi starty muzou lisit, proto se skenuje znovu
+                         * a kontext se vypisuje k tomu, co se PRAVE naslo. */
+                        n += snprintf(b1135_buf + n, sizeof(b1135_buf) - n, "  @%08x\n", (unsigned)_b);
+                        for (int _q = -8; _q < 12; _q += 4) {
+                            if (n > (int)sizeof(b1135_buf) - 70) break;
+                            n += snprintf(b1135_buf + n, sizeof(b1135_buf) - n,
+                                "    %+4d %08x %08x %08x %08x\n", _q*4,
+                                (unsigned)MEM(_b + _q*4),      (unsigned)MEM(_b + _q*4 + 4),
+                                (unsigned)MEM(_b + _q*4 + 8),  (unsigned)MEM(_b + _q*4 + 12));
+                        }
+                    }
+                    FILE *_f = FIO_CreateFile(pt_log_path("GEODESC.TXT"));
+                    if (_f) { FIO_WriteFile(_f, b1135_buf, n); FIO_CloseFile(_f); }
+                }
+                /* B1134 — prubezny vypis zaznamu na kartu (i pri tvrdem zatuhnuti) */
+                if (B1134_ON) {
+                    uint32_t _n = (uint32_t)get_ms_clock();
+                    if (_n - b1134_hb >= 2000u) {
+                        b1134_hb = _n;
+                        b1134_n = snprintf(b1134_buf, sizeof(b1134_buf),
+                            "B1134 — kdo pise C0F11394 (cisty nativni recon)\n"
+                            "seen=%d  (0 = nepise to ICU, ale EEKO)\n"
+                            "  t[ms]     hodnota   volajici   ds 6804\n",
+                            (int)b1134_seen);
+                        int _k = (int)(b1134_w > B1134_RING ? B1134_RING : b1134_w);
+                        for (int _j = 0; _j < _k; _j++) {
+                            uint32_t _i = (b1134_w - _k + _j) % B1134_RING;
+                            if (b1134_n > (int)sizeof(b1134_buf) - 60) break;
+                            b1134_n += snprintf(b1134_buf + b1134_n, sizeof(b1134_buf) - b1134_n,
+                                "  %-9d %08x  %08x   %d %07x\n",
+                                (int)b1134_ms[_i], (unsigned)b1134_val[_i],
+                                (unsigned)b1134_ca[_i], (int)(b1134_ctx[_i] >> 28),
+                                (unsigned)(b1134_ctx[_i] & 0x0FFFFFFF));
+                        }
+                        FILE *_f = FIO_CreateFile(pt_log_path("W11394.TXT"));
+                        if (_f) { FIO_WriteFile(_f, b1134_buf, b1134_n); FIO_CloseFile(_f); }
+                    }
+                }
+                /* B1131 — hodiny LV + zpozdene armovani + stopa na kartu */
+                {
+                    uint32_t _now = (uint32_t)get_ms_clock();
+                    if (!lv || WEAK_READ(crop_preset_index) != 1
+                        || shamem_read(0xC0F06804) != B1132_R6804_1X3) {
+                        b1131_lv_since = 0; b1131_armed = 0;
+                    } else {
+                        if (!b1131_lv_since) {
+                            b1131_lv_since = _now; b1131_last_hb = _now;
+                            b1131_n = snprintf(b1131_buf, sizeof(b1131_buf),
+                                "B1146 stopa — konzument: pomer PREDSAZENE + payload, producent VYP\n"
+                                "LV start t=%dms 6804=%x\n",
+                                (int)_now,
+                                (unsigned)shamem_read(0xC0F06804));
+                            b1131_flush();
+                        }
+                        if (!b1131_armed && (_now - b1131_lv_since) >= B1131_DELAY_MS) {
+                            b1131_armed = 1; b1131_arm_ms = _now;
+                            b1131_n += snprintf(b1131_buf + b1131_n, sizeof(b1131_buf) - b1131_n,
+                                "ARM t=%dms (po %dms LV)\n", (int)_now,
+                                (int)(_now - b1131_lv_since));
+                            b1131_flush();
+                        }
+                        if (b1131_armed && (_now - b1131_last_hb) >= 2000u
+                            && b1131_n < (int)sizeof(b1131_buf) - 160) {
+                            b1131_last_hb = _now;
+                            b1131_n += snprintf(b1131_buf + b1131_n, sizeof(b1131_buf) - b1131_n,
+                                "hb t=%dms g164=%d tbl=%d/%d g1=%d(rev=%d) 11394=%x | PAY tick=%d msg=%d gate=%d wr=%d/%d/%d | zpr t=%d/%d/%d 6804=%x\n",
+                                (int)_now,
+                                (int)MEM(0x01E81BE4u), (int)MEM(B1114_TBL1+8),
+                                (int)MEM(B1114_TBL1+0xc), (int)MEM(0x01E81A84u),
+                                (int)b1143_g1rev,
+                                (unsigned)shamem_read(0xC0F11394),
+                                (int)b1121_tick, (int)b1121_x1msg, (int)b1121_gate,
+                                (int)b1121_wr164, (int)b1121_wr144, (int)b1121_wr04,
+                                (int)b1145_ms[0], (int)b1145_ms[1], (int)b1145_ms[2],
+                                (unsigned)b1145_r6804[0]);
+                            b1131_flush();
+                        }
+                    }
+                }
+                /* B1124 — cela HIV rovina naraz, az po redirectu (Bilalovo poradi) */
+                if (B1124_ON) {
+                    b1124_tick++;
+                    if (lv && is_movie_mode()
+                        && WEAK_READ(crop_preset_index) == 1
+                        && b1131_armed                     /* zivy 1x3 + 5 s        */
+                        && b1109_subs > 0 && b1110_subs > 0) {  /* B1142: redirect PRVNI —
+                         * bez nej by HIV rovina na 2340 znamenala 2340*16 = 37440 B
+                         * do bufferu na 21088 B = preteceni o 16 kB. */
+                        b1124_gate++;
+                        if (shamem_read(0xC0F08184) == B1124_OLD_V) {
+                            EngDrvOut(0xC0F08184, B1124_NEW_V);
+                            b1124_wr184++; b1124_wr++;
+                        }
+                        for (int _i = 0; _i < 6; _i++) {
+                            uint32_t _v = shamem_read(b1124_hi16[_i]);
+                            if ((_v >> 16) == B1124_OLD_V) {
+                                b1124_mask_seen |= (1u << _i);
+                                EngDrvOut(b1124_hi16[_i], (B1124_NEW_V << 16) | (_v & 0xFFFFu));
+                                b1124_wr++;
+                            }
+                            if ((shamem_read(b1124_hi16[_i]) >> 16) == B1124_NEW_V)
+                                b1124_mask_done |= (1u << _i);
+                        }
+                    }
+                }
+                /* B1122 — JEDINE HRADLO celeho paru. Podminka je Bilalova:
+                 * redirect (#24) MUSI byt dosedly DRIV, nez se zvedne 08184/#9. */
+                if (B1122_ON) {
+                    b1122_tick++;
+                    /* ===== B1123 — HRADLO BEZ FOTKY =================================
+                     * `id=1122` dal `B1122e9: seen=0`: kanal 9 se konfiguruje jen ~3x
+                     * za sezeni (`ved9_seen=3`) a VSECHNY pruchody padnou pri setupu
+                     * cesty — tedy PRED fotkou. Nase hradlo ale na fotku cekalo
+                     * (`b1109_subs>0` = adresa photo bufferu). Okno a hradlo se nikdy
+                     * nepotkaly ⇒ paka nikdy nevystrelila.
+                     * Bilal na fotku neceka vubec: adresu ma jako per-kamerovou
+                     * KONSTANTU a patchuje ji hookem uvnitr StartPreproPath.
+                     * Na 5D3 zadny takovy hook neni potreba — EOSM predava adresu
+                     * v registru na call-site (`ldr r1,[r4,#0x34]; mov r3,#0x40000000;
+                     * mov r0,#9; bl SetEDmac`), 5D3 konfiguruje EDMAC pres STRUKTURU
+                     * a tu uz zachytava nas SetEDmac hook. Vzor `e3a03101 e3a00009`
+                     * ma 5D3 ROM 0x krat = jina architektura, ne chybejici misto.
+                     * ⇒ Staci pustit hradlo v okamziku, kdy okno opravdu je. */
+                    int _ok = (lv && is_movie_mode()
+                               && WEAK_READ(crop_preset_index) == 1) ? 1 : 0;
+                    b1122_armed = _ok;
+                    if (_ok) b1122_gate++;
+                }
+                if (B1111_ON && b1122_armed) {
+                    if (shamem_read(0xC0F08184) == 0x525u) {
+                        EngDrvOut(0xC0F08184, 0x923u);
+                        b1111_wr++;
+                    }
+                    /* B1112 — `38024` NENI zrcadlo `08184` (vyvraceno v id=1111:
+                     * 08184 slo na 923, 38024 zustalo 5250207). Je to samostatna
+                     * paka a musi se zvednout zvlast: V 1318 -> 2340, H beze zmeny. */
+                    if (shamem_read(0xC0F38024) == 0x5250207u) {
+                        EngDrvOut(0xC0F38024, 0x9230207u);
+                        b1112_wr++;
+                    }
+                }
+                /* B1113 — vsechna ctyri vyskova pole naraz, na hotovem podlozi */
+                if (B1113_ON && lv && is_movie_mode()
+                    && WEAK_READ(crop_preset_index) == 1
+                    && b1131_armed
+                    && b1109_subs > 0 && b1110_subs > 0) {   
+                    static const uint32_t _va[2] = {0x01E81BC4u,   /* +0x144 */
+                                                    0x01E81BE4u};  /* +0x164 = nasobenec */
+                    for (int _i = 0; _i < 2; _i++)
+                        if (MEM(_va[_i]) == 1274u) { MEM(_va[_i]) = 2340u; b1113_wr++; }
+                    b1125_g144 = MEM(0x01E81BC4u); b1125_g164 = MEM(0x01E81BE4u);
+                    b1125_g214 = MEM(0x01E81C94u); b1125_g228 = MEM(0x01E81CA8u);
+                }
+                /* B1114 — posledni clanek: resize ON + pomer 64/117 */
+                /* ===== B1146 — POMER MUSI BYT NA MISTE DRIV NEZ PAYLOAD ===============
+                 * `id=1145`: payload vystrelil a DRZI (`g164=2340`, `g1=0`, `rev=0`) —
+                 * mechanismus je konecne trvaly. Ale `tbl=1/1`, protoze `B1114` viselo
+                 * na `b1109_subs` (redirect), ktery je v teto karte VYPNUTY ⇒ vstup 2340
+                 * s pomerem 1/1 ⇒ 84 % pres buffer ⇒ develop se slozil na x5 geometrii
+                 * (`11394=2ff047f`, `req/app 07/17`).
+                 * POCTVRTE tataz chyba: paka bez partnera.
+                 * ⇒ Pomer se armuje HNED pri presetu 1x3, bez ohledu na LV/redirect —
+                 * musi lezet v tabulce DRIV, nez prijde zprava (ta chodi ~9 ms po
+                 * prepnuti readoutu). Je to bezpecne: pri `g1 != 0` EEKO pomer stejne
+                 * vynuti na 1/1, takze predsazene nastaveni nic nerozbije. */
+                if (B1114_ON && WEAK_READ(crop_preset_index) == 1) {   
+                    if (MEM(B1114_TBL1 + 0x08) != 49u) {
+                        MEM(B1114_TBL1 + 0x00) = 1u;    /* H_num */
+                        MEM(B1114_TBL1 + 0x04) = 1u;    /* H_den */
+                        MEM(B1114_TBL1 + 0x08) = 49u;   /* V_num  2340*49/90 = 1274 PRESNE */
+                        MEM(B1114_TBL1 + 0x0c) = 90u;   /* V_den */
+                        b1114_wr++;
+                    }
+                    /* B1143 — `id=1142`: `g1=1` v hb ⇒ bud to nekdo vraci, nebo je to
+                     * jen poradi tisku (hb se tiskne PRED timhle zapisem). Rozhodne to
+                     * citac merený PRED zapisem. */
+                    /* B1144 — `g1` uz do RAM NEPISEME: nese ho payload. Citac zustava
+                     * jako mereni, jestli payload skutecne staci. */
+                    if (MEM(0x01E81A84u) != 0u) b1143_g1rev++; else b1143_g1ok++;
+                }
+                /* B1116 — primy zapis HW resizeru (az kdyz cely retez drzi) */
+                if (B1116_ON) b1117_tick++;
+                if (B1116_ON && lv && is_movie_mode()
+                    && WEAK_READ(crop_preset_index) == 1) {
+                    b1117_gate++;
+                    b1117_seen = shamem_read(0xC0F1154C);
+                    b1119_seen = shamem_read(0xC0F1155Cu);
+                }
+                if (B1116_ON && lv && is_movie_mode()
+                    && WEAK_READ(crop_preset_index) == 1
+                    && b1109_subs > 0 && b1110_subs > 0 && b1113_wr > 0) {
+                    b1117_val++;
+                    if (shamem_read(0xC0F1154C) != 0x00400075u
+                        || shamem_read(0xC0F1155Cu) != B1119_IN_2340) {
+                        /* poradi = jako ROM builder FUN_0248b1f8: blok vzestupne */
+                        EngDrvOut(0xC0F11548, 0u);              /* dir = shrink   */
+                        EngDrvOut(0xC0F1154C, 0x00400075u);     /* pomer 64/117   */
+                        EngDrvOut(0xC0F11558, 0x000004FFu);     /* OUT-1  = 1279  */
+                        EngDrvOut(0xC0F1155Cu, B1119_IN_2340);  /* IN 2340 x 1904 */
+                        b1116_wr++;
+                        b1119_wr++;
+                        /* snapshot v OKAMZIKU deje (pri dumpu uz je LV pryc) */
+                        b1119_s48 = shamem_read(0xC0F11548);
+                        b1119_s4c = shamem_read(0xC0F1154C);
+                        b1119_s58 = shamem_read(0xC0F11558);
+                        b1119_s5c = shamem_read(0xC0F1155Cu);
+                    }
+                }
+                /* B1120 — deklarace develop-OUT az POTOM, co resizer 1280 vyrabi */
+                if (B1120_ON) b1120_tick++;
+                if (B1120_ON && lv && is_movie_mode()
+                    && WEAK_READ(crop_preset_index) == 1
+                    && b1109_subs > 0 && b1110_subs > 0 && b1113_wr > 0
+                    && b1119_wr > 0) {
+                    b1120_val++;
+                    b1120_see394 = shamem_read(0xC0F11394);
+                    b1120_see00c = shamem_read(0xC0F1A00C);
+                    if (b1120_see394 != B1120_OUT1280) {
+                        EngDrvOut(0xC0F11394, B1120_OUT1280);
+                        b1120_wr++;
+                    }
+                    if (b1120_see00c != B1120_OUT1280) {
+                        EngDrvOut(0xC0F1A00C, B1120_OUT1280);
+                        b1120_wr_chroma++;
+                    }
+                }
+                /* B1102-B — okno pres MMIO (zaloha). Hodnotovy match na nativni tvar. */
+                if (WEAK_READ(b1102_b_cfg) && lv && is_movie_mode()) {
+                    uint32_t _c = shamem_read(0xC0F3B054);
+                    if (((_c >> 16) & 0xFFFFu) == (B1102_WIN_OLD - 1u)) {
+                        EngDrvOut(0xC0F3B054, ((B1102_WIN_NEW - 1u) << 16) | (_c & 0xFFFFu));
+                        b1102_b_wr++;
+                    }
+                }
+                /* B1092 — automaticky snimek shadow pri KAZDEM novem rezimu (2,5 s ustaleno) */
+                {
+                    uint32_t _r6 = shamem_read(0xC0F06804);
+                    int _ds = (int)lv_dispsize, _mv = is_movie_mode() ? 1 : 0;
+                    uint32_t _sig = _r6 ^ ((uint32_t)_ds << 24) ^ ((uint32_t)_mv << 28);
+                    if (!lv) { b1092_stable_sig = 0; b1092_stable_since = 0; }
+                    else if (_sig != b1092_stable_sig) {
+                        b1092_stable_sig = _sig; b1092_stable_since = (uint32_t)get_ms_clock();
+                    } else if (b1092_stable_since
+                               && ((uint32_t)get_ms_clock() - b1092_stable_since) > 2500u) {
+                        int _seen = 0;
+                        for (int _i = 0; _i < b1092_n; _i++) if (b1092_sig[_i] == _sig) _seen = 1;
+                        if (!_seen && b1092_n < 10) {
+                            b1092_sig[b1092_n++] = _sig;
+                            b1092_snap(_r6, _ds, _mv);
+                        }
+                        b1092_stable_since = 0;
+                    }
+                }
                 static int base1x3_done = 0;
                 static uint32_t sw1x3_since = 0;
                 uint32_t _lvms  = lv_since ? ((uint32_t)get_ms_clock() - lv_since) : 0;
@@ -1859,8 +3433,20 @@ static void v251_idle_task(void *unused)
                  * Původní spoušť (`sw1x3_since`, tj. `6804 == 0x0962011B`) by ten okamžik
                  * MINULA. Vzorkuje se proto celý rozjezd LV: od `lv_since`, ~každých 150 ms,
                  * a dump 'T' se bere krátce PO dumpu 'B' (tam ten stav na videu je). */
-                if (lv_since) {
-                    uint32_t _el = (uint32_t)get_ms_clock() - lv_since;
+                /* ===== B1083 — SAMPLER SPOUSTET AZ PRI PREPNUTI READOUTU ==============
+                 * B951 bral 40 vzorku po 100 ms **od startu LV** ⇒ naplnil se za 4 s
+                 * a do 1x3 faze (~10-12 s) NIKDY nedosel. Proto v nem okamzik zamrznuti
+                 * chybel a cely den jsem ho nevidel.
+                 * Nove se latchuje na PRVNI vyskyt naseho readoutu (`C0F06804 ==
+                 * 0x0962011B`) ⇒ 40 vzorku po 100 ms = 4 s presne pres prepnuti a stop.
+                 * Cil: najit TIK, ve kterem se `lvbuf` prestane menit, a videt, co se
+                 * v tom tiku zmenilo. To rozhodne, jestli plati vyklad „konzument ceka
+                 * na radky" — pri freeze je totiz `req|app = 70007` (ZDRAVY handshake),
+                 * coz si s tim vykladem odporuje. */
+                if (!b1083_since && shamem_read(0xC0F06804) == 0x0962011Bu)
+                    b1083_since = (uint32_t)get_ms_clock();
+                if (b1083_since) {
+                    uint32_t _el = (uint32_t)get_ms_clock() - b1083_since;
                     static uint32_t last_s = 0;
                     if (_el < 20000 && b951_n < B951_N
                         && (!last_s || ((uint32_t)get_ms_clock() - last_s) >= 100)) {
@@ -1883,7 +3469,15 @@ static void v251_idle_task(void *unused)
                          * [10] = rozměry LV bufferu (šířka<<16|výška), [11] = okno kompozitoru
                          * C0F3B054. Když se v tom okamžiku liší od ustáleného stavu, byla to
                          * změna geometrie; když ne, je to hladovění producenta. */
-                        b951_w[k][10] = ((uint32_t)vram_lv.width << 16) | ((uint32_t)vram_lv.height & 0xFFFF);
+                        /* ===== B1084 — SLOUPEC ZIVOSTI MISTO KONSTANTY ==================
+                         * `lvbuf` byl `vram_lv.width<<16 | height` = **720x480**, tedy
+                         * rozmery LCD — KONSTANTA, ne indikator zivosti. Cely den jsem
+                         * ho cetl jako ukazatel na buffer; proto B1083 na otazku
+                         * „kdy se snimky zastavi" neodpovedel.
+                         * `lvchk_changes` je kontrolni soucet PRES OBSAH LV VRAM (256
+                         * vzorku po 1 kB) a inkrementuje se pri kazde zmene obrazu
+                         * ⇒ TOHLE je skutecna zivost. */
+                        b951_w[k][10] = lvchk_changes;
                         b951_w[k][11] = shamem_read(0xC0F3B054);
                         /* B954 — DISPLAY-SCALER half of the same instant. The B952 series only
                          * carried the geometry (SIZE/1A00C/windows); what it could not answer is
@@ -1903,7 +3497,43 @@ static void v251_idle_task(void *unused)
                                       |  (MEM(0x01E81C70 + 0x38) & 0xFFFF);
                         b951_w[k][16] = MEM(B951_GCFG + 0x00);   /* record idx (te2 quad select) */
                         b951_w[k][17] = ((MEM(B951_GCFG + 0x04) & 0xFFFF) << 16)
-                                      |  (MEM(B951_GCFG + 0x1c) & 0xFFFF);   /* g1 | g7 */
+                                      |  (MEM(B951_GCFG + 0x1c) & 0xFFFF);
+                        /* ===== B1087 — CH19 registry NA SPRAVNYCH ADRESACH ==============
+                         * ROM `FUN_02802c84` (SetEDmac core): base+0x18 = off1b, +0x1c = off2b.
+                         * B1085 cetlo +0x1c a vyvodilo „row-skip nedorazi do HW" — merilo
+                         * ale off2b. Tady jsou obe vedle sebe, cely rozjezd LV, aby bylo
+                         * videt NATIVNI hodnotu i nasi. CH19 base = 0xC0F26900. */
+                        {
+                            uint32_t _bp = MEM(0x01E02AD0), _sb = 0;
+                            if (_bp >= 0x01000000 && _bp < 0xC0000000) {
+                                uint32_t _b2 = MEM(_bp);
+                                if (_b2 >= 0x01000000 && _b2 < 0xC0000000) _sb = _b2;
+                            }
+                            b951_w[k][18] = _sb ? MEM(_sb + 0x26910) : 0;   /* size  = yb<<16|xb */
+                            b951_w[k][19] = _sb ? MEM(_sb + 0x26918) : 0;   /* off1b = row-skip  */
+                            b951_w[k][20] = _sb ? MEM(_sb + 0x2691c) : 0;   /* off2b (kontrola)  */
+                            b951_w[k][21] = _sb ? MEM(_sb + 0x26810) : 0;   /* CH18 size         */
+                            /* ===== B1095 — ROVINA 1318 + SVISLY RESIZER V CASE ===============
+                             * „Cerv" (tools/ladder_worm.py) nasel, ze rovinu 1318x520 nese
+                             * SEST registru, z toho pet jsme nikdy nezkoumali:
+                             *   C0F09008, C0F37a70, C0F37ad0, C0F37b8c, C0F383dc (+ C0F38024)
+                             * Sken da jejich hodnotu, ale ne DYNAMIKU — jestli se pri rozjezdu
+                             * LV prepisuji, kdo je emituje pozdeji, a jestli reaguji na zoom.
+                             * K nim svisly resizer (instance 1), abychom videli poradi udalosti. */
+                            b951_w[k][22] = _sb ? MEM(_sb + 0x09008) : 0;
+                            b951_w[k][23] = _sb ? MEM(_sb + 0x37a70) : 0;
+                            b951_w[k][24] = _sb ? MEM(_sb + 0x37ad0) : 0;
+                            b951_w[k][25] = _sb ? MEM(_sb + 0x37b8c) : 0;
+                            b951_w[k][26] = _sb ? MEM(_sb + 0x383dc) : 0;
+                            b951_w[k][27] = _sb ? MEM(_sb + 0x38024) : 0;
+                            b951_w[k][28] = _sb ? MEM(_sb + 0x11548) : 0;   /* dir   */
+                            b951_w[k][29] = _sb ? MEM(_sb + 0x1154c) : 0;   /* pomer */
+                            b951_w[k][30] = _sb ? MEM(_sb + 0x1155c) : 0;   /* IN V/H */
+                            /* B1097 — ziva kopie LV geometrickeho bloku (RAM, ne shadow) */
+                            b951_w[k][31] = MEM(0x00056978);   /* HIV rovina  (ceka se 1318) */
+                            b951_w[k][32] = MEM(0x00056988);   /* vyska nahledu (ceka se 1274) */
+                            b951_w[k][33] = MEM(0x000567e4);   /* rovina kompozitoru (1280) */
+                        }   /* g1 | g7 */
                     }
                     /* dump 'T' ~400 ms po dumpu 'B' = přesně ten stav z videa (bílý pruh
                      * dole, pořád 3x3). `base_done` se nastaví v tiku, kdy se 'B' zařadí. */
@@ -1988,7 +3618,7 @@ static void v251_idle_task(void *unused)
                     bb_write("lv-down"); bb_pending = 3;
                 }
                 else if (lv && bb_pending == 3) bb_pending = 0;   /* nové LV = nový záznam */
-                if (!lv) { b951_n = 0; b951_tdone = 0; b951_bms = 0;
+                if (!lv) { b951_n = 0; b1083_since = 0; b951_tdone = 0; b951_bms = 0;
                            /* B954 — nový běh LV = nový záchyt (jinak by druhý pokus v téže
                             * session tiše přeskočil, protože b953_have zůstalo na 2). */
                            b953_have = 0; b953_cnt = 0; b955_n = 0; }
@@ -2058,7 +3688,7 @@ static void v251_idle_task(void *unused)
                  * hned tady = máme rozjezd i v běhu, kde assert vůbec nepřijde. Kruh se
                  * NEZMRAZÍ, aby další stall zapsal aktuálnější stav; mrazí jen assert. */
                 if (bb_count && bb_pending != 1) { bb_write("stall"); bb_pending = 4; }
-                FILE* hf = FIO_CreateFileOrAppend("ML/LOGS/HANG.LOG");
+                FILE* hf = FIO_CreateFileOrAppend(pt_log_path("HANG.LOG"));
                 if (hf) { FIO_WriteFile(hf, wmsg, wl); FIO_WriteFile(hf, "\n", 1); FIO_CloseFile(hf); }
             }
         }
@@ -2085,7 +3715,82 @@ static void v251_idle_task(void *unused)
          * X5 with dda<2 this force-fed X1's 0x0500 into the X5 g_config at 5 Hz =
          * immediate X5 freeze + dead zoom. Restore now matches EXACTLY the one value
          * the CH19 pass writes (0x491=1169) and only in the 1x3 preset. */
-        if (WEAK_READ(dev_dec_arm) < 2 && WEAK_READ(crop_preset_index) == 1) {
+        /* ===== B1019 — TENHLE RESTORE BLOK BOJOVAL S NASÍ VLASTNÍ SADOU ==============
+         * Nalezeno po běhu 19:08 (`pt323190820`), kde poprvé dosedlo úplně všechno
+         * kromě `11394`: v BBOXu svítí `g144=4fa g164=4fa` (1274) při `dda=3`, ale
+         * `g188=491` (1169) DRŽÍ. Ten rozdíl je celé vysvětlení: `g188` přepisuje CWIN
+         * mnohokrát za sekundu (`CWIN wr=22`), kdežto `g144/g164` píše per-job mirror
+         * jen 4x za job (`set fires=4`) — a tenhle blok jede na **5 Hz** a hodnotu
+         * 0x0491 aktivně VRACÍ na 0x04FA. Rychlejší zápis vyhrál, pomalejší prohrál.
+         *
+         * Hradlo `dev_dec_arm < 2` bylo správně v době B747/B748, ale od **B1010** se
+         * `dev_dec_arm` schválně drží na 0, dokud se náš readout neustálí
+         * (`dev_dec_arm = (b989_route == 3 && rdy) ? 3 : 0`). Čili přesně v tom okně,
+         * kdy se sada teprve skládá, tenhle blok běží a rozebírá ji zpátky. Navíc
+         * dosazuje konstanty z éry cíle 1274/0x500, které pro trasu 3 (cíl 1169) neplatí.
+         * ⇒ U trasy 3 restore vůbec nespouštět; pro ostatní trasy zůstává beze změny.
+         * (Poučení je obecnější než tenhle blok: **de-armovací a armovací cesty musí
+         * mít tutéž identitu**. Když jedna kouká na `dev_dec_arm` a druhá na
+         * `b989_route`, perou se — a vyhraje ta, co píše častěji.)
+         * Souvisí: [[project_fov_zisk_zmeren_2026_08_23]] · [[HANDOFF_B1014_KOHERENTNI_SADA]] §3 */
+        /* B1020 — pro trasu 3 je spravnou identitou ZIVY NAS READOUT, ne `dev_dec_arm`.
+         * B1019 restore u trasy 3 vypnul uplne, jenze tim prestal chranit i NATIVNI 3x3
+         * fazi (beh 19:14 = freeze jeste ve 3x3). Spravne: restore bezi, dokud nas
+         * readout nezije, a zmlkne v okamziku, kdy zije — tedy presne komplementarne
+         * k zapisum sady. Ostatni trasy zustavaji na puvodnim `dev_dec_arm < 2`. */
+        /* ===== B1034 — ROZLISIT STARTOVNI case-2 ZPRAVU OD TE SPRAVNE ===============
+         * Beh 21:07: `adopt=1` v case **1716**, tedy do STARTOVNI case-2 zpravy, kdy je
+         * senzor jeste nativne v x5 (`ms x5nat=1208`, `NAS1x3=0`, `chg=2`) ⇒ Err70 hned,
+         * LV se ani nerozjelo. Presne to same, co udelalo B1022.
+         * Obe case-2 zpravy maji `f60` (nas bounce bezi i pri startu LV), takze `b1032_bnc`
+         * sam je neodlisi. Rozdil je semanticky: **ta spravna prijde az POTE, co kamera
+         * jednou byla v nativnim 3x3** (beh 21:02: zprava @2723 pred `528011b@5680`,
+         * ta uzitecna @11333 po nem). Latchujeme tedy „nativni 3x3 uz bylo videt".
+         * Neni to poradove cislo bounce (to by bylo krehke), ale stav, ktery ten prechod
+         * opravdu definuje. */
+        /* ===== B1035 — LATCH `b1034_n3` NEROZLISUJE, POCITAME case-2 ZPRAVY ==========
+         * Beh 21:11: startovni zprava @2784 mela `fe0`, tedy bit 7 UZ SVITIL. Duvod:
+         * kamera je v nativnim 3x3 uz pri otevreni LV a do x5 nohy jde az potom
+         * (`B986chg: 56601eb@3914`), takze `b1034_n3` se nastavi hned a nic neodlisi.
+         * Muj predpoklad „nejdriv x5, pak 3x3" byl obraceny.
+         * Co data drzi napric vsemi behy: case-2 zpravy jsou v sezeni prave dve a
+         * **ta prvni je vzdycky startovni, ta druha vzdycky ta nase** (21:02: @2723 a
+         * @11333). Rozlisujeme tedy poradim mezi case-2 zpravami — ne poradim bounce,
+         * ne registrem, ktery v ten okamzik neexistuje. Citac se nuluje mimo LV. */
+        if (!lv) { b1034_n3 = 0; b1035_c2 = 0; }
+        /* ===== B1043 — NAJIT STRUKTURU, ZE KTERE SE SIZE PROGRAMUJE ==================
+         * ROM (2026-08-23): `C0F11394` pise `FUN_01e0746e(p)` a bere ho z **p[0x18]**;
+         * tataz funkce plni `C0F11344`(5 slov), `C0F11388`=p[0x14] a `C0F113BC`=p[0x1c].
+         * `FUN_01e15178` (ten, na kterem stal cely dnesni odpoledni retez) SIZE registr
+         * NEPISE — pocita jen do jine struktury (+0x30/+0x38). Proto patch zpravy nikdy
+         * SIZE nezmenil. A protoze se skupina programuje najednou, osamoceny zapis do
+         * `11394` nemohl prezit (B1021: 166 zapisu bez ucinku).
+         * Volajici `FUN_01e0746e` je dispatchovany nepimo (v celem blobu neni ani jeden
+         * cil vetve do te oblasti, ani ukazatel), takze `p` se staticky nedohleda.
+         * ⇒ Najit ji podle OTISKU v RAM: hledame blok, kde p[0x14]/p[0x18]/p[0x1c] sedi
+         * na zive hodnoty tech tri registru. Jednorazovy sken, jen cteni. */
+        if (!b1043_done && lv && WEAK_READ(b989_route) == 3) {
+            uint32_t v14 = shamem_read(0xC0F11388);
+            uint32_t v18 = shamem_read(0xC0F11394);
+            uint32_t v1c = shamem_read(0xC0F113BC);
+            b1043_done = 1;
+            b1043_v18 = v18;
+            if (v18) {
+                for (uint32_t ad = 0x01E40000u; ad < 0x01E90000u; ad += 4) {
+                    if (MEM(ad + 0x18) == (int)v18
+                        && MEM(ad + 0x14) == (int)v14
+                        && MEM(ad + 0x1c) == (int)v1c) {
+                        if (b1043_n < 4) b1043_hit[b1043_n] = ad;
+                        b1043_n++;
+                        if (b1043_n >= 4) break;
+                    }
+                }
+            }
+        }
+        int b1020_r3 = (WEAK_READ(b989_route) == 3);
+        int b1020_ro = (shamem_read(0xC0F06804) == 0x0962011Bu);
+        if (WEAK_READ(crop_preset_index) == 1
+            && (b1020_r3 ? !b1020_ro : (WEAK_READ(dev_dec_arm) < 2))) {
             uint32_t g44r = MEM(0x01E81A80 + 0x44);
             if ((g44r >> 16) == 0x0491u) {
                 MEM(0x01E81A80 + 0x44) = (0x0500u << 16) | (g44r & 0xFFFFu);
@@ -2261,7 +3966,9 @@ static void v251_idle_task(void *unused)
                      * "stack warning: free 248 used 1800" on the camera. Only the
                      * v251 idle task ever runs this block, so file scope is safe
                      * and costs the stack nothing. */
-                    static char bb[3072];   /* B862: +GSEED (2048 uz tesne); B777: + DELTA line; B806: + UP live group; B812: + d2f; B817: + rshd;
+                    static char bb[9216];   /* B1115: 5120 doslo — v behu `pt025215044` chybel i radek `id=`
+                                             * a cela sekce nasich pak (B1109..B1114). Diagnostika se nesmi
+                                             * ztratit kvuli buferu (uz potreti tahle chyba). Puvodne: B989: 3072 doslo (B983blk se useklo v pulce) — vic mista; B862: +GSEED (2048 uz tesne); B777: + DELTA line; B806: + UP live group; B812: + d2f; B817: + rshd;
                                              * B838: + XCM line — 1024 was ALREADY truncating (BBOX.TXT hit 1023 B,
                                              * X5FW line lost its tail). Static, costs no stack. */
                     /* B903 — APPLIED VERDICT, first line of every dump. The B902 run was
@@ -2335,7 +4042,7 @@ static void v251_idle_task(void *unused)
                         n += snprintf(bb + n, sizeof(bb) - n, "\n");
                     }
                     n += snprintf(bb + n, sizeof(bb) - n,
-                        "id=988 up=%d lv=%d ds=%d | td=%d tdl=%d s68=%d | "
+                        "id=1158 up=%d lv=%d ds=%d | td=%d tdl=%d s68=%d | "
                         "fs=%d dda=%d c13a=%d hivw=%d e24=%d/%d/%d/%d sel=%d rw=%d | "
                         "rec=%d g44=%08x g164=%08x rwd=%d/%d of=%d | "
                         "ed18=%d/%d 184=%d/%d re=%d m578=%d/%d/%d c19=%d c13re=%d c13s=%d/%d "
@@ -2391,7 +4098,14 @@ static void v251_idle_task(void *unused)
                         (unsigned)shamem_read(0xC0F13068),
                         /* B807: develop CH0 window live (hi16 must track 1600=0x640
                          * when the upstream p[8] raise holds) + raise counter. */
-                        (unsigned)shamem_read(0xC0F38024),
+                        (unsigned)shamem_read(0xC0F38024), (int)b1112_wr,
+                        (int)b1113_wr, (int)MEM(0x01E81BC4u), (int)MEM(0x01E81BE4u),
+                        (int)MEM(0x01E81C94u), (int)MEM(0x01E81CA8u),
+                        (int)b1114_wr, (int)MEM(0x01E81A84u),
+                        (int)MEM(B1114_TBL1), (int)MEM(B1114_TBL1+4),
+                        (int)MEM(B1114_TBL1+8), (int)MEM(B1114_TBL1+0xc),
+                        (int)b1116_wr, (int)b1117_tick, (int)b1117_gate,
+                        (int)b1117_val, (unsigned)b1117_seen,
                         (int)vsd_up_cnt, (unsigned)vsd_up_lastp8,
                         /* B810 Bilal front-end: arm/hits/subs + live C0F08184 &
                          * HeadTimer C0F0713C (want 2401/2403), + last native seen.
@@ -2698,7 +4412,7 @@ static void v251_idle_task(void *unused)
                     n += snprintf(bb + n, sizeof(bb) - n,
                         "B950: m=%d live=%d pend=%d ss=%d armed=%d rec=%d | e24=%d hivw=%d ved9=%d x5arm=%d | ds=%d mi1=%d"
                         " | B956 pay=%d subs=%d n164=%x"
-                        " | Q5=%d/%d | B957 h=%d want=%d rdy=%d skip=%x done=%d (5,4)out=%d/%d in=%d/%d fl=%d/%d rV=%d/%d | b956menu=%d\n",
+                        " | Q5=%d/%d m=%d/%d | B957 h=%d want=%d rdy=%d skip=%x done=%d (5,4)out=%d/%d in=%d/%d fl=%d/%d rV=%d/%d | b956menu=%d\n",
                         (int)WEAK_READ(b950_mode), (int)WEAK_READ(b950_live),
                         (int)WEAK_READ(b950_pend), (int)WEAK_READ(b950_ss),
                         (int)WEAK_READ(b950_armed),
@@ -2708,6 +4422,9 @@ static void v251_idle_task(void *unused)
                         (int)lv_dispsize, (int)MEM(0x01E8053C + 0x10),
                         (int)WEAK_READ(b956_pay), (int)b4x5_subs, (unsigned)(b4r_164[(b4r_n?b4r_n-1:0)&3]),
                         (int)MEM(0x01E4C284 + 5*0x38 + 0x08), (int)MEM(0x01E4C284 + 5*0x38 + 0x0c),
+                        /* B989 — režim quad stupně (+0x30/+0x34); u x5 je nativně 1/1
+                         * a všechny indexy, které opravdu převzorkovávají, mají 3. */
+                        (int)MEM(0x01E4C284 + 5*0x38 + 0x30), (int)MEM(0x01E4C284 + 5*0x38 + 0x34),
                         (int)WEAK_READ(b957_holes), (int)WEAK_READ(b957_want),
                         (int)WEAK_READ(b957_ready), (unsigned)WEAK_READ(b957_skip),
                         (int)WEAK_READ(b957_done),
@@ -2743,6 +4460,15 @@ static void v251_idle_task(void *unused)
                         (int)WEAK_READ(scaler_hold_cnt),
                         (unsigned)WEAK_READ(scaler_hold_val),
                         (int)afull_g0, (int)afull_x1_fires, (int)afull_x1_subs);
+                    /* ===== B989 — VŠECHNY NOVÉ ŘÁDKY JEN KDYŽ JE NĚCO ARMOVANÉ ========
+                     * User 2026-08-23: „něco tam zas hltí LV a CPU, LV se seká."
+                     * Přidal jsem dnes do BBOXu ~29 čtení registrů/paměti a pět řádků navíc,
+                     * a stavěly se i při úplně vypnuté sadě. Diagnostika, která něco stojí,
+                     * má běžet jen tehdy, když je co diagnostikovat.
+                     * (Hlavní BBOX zůstává always-on — to je záměr z B758, protože u něj šlo
+                     *  právě o data z NEarmovaného běhu. Tyhle řádky ale popisují výhradně
+                     *  náš vlastní set, takže bez něj nemají co říct.) */
+                    if (WEAK_READ(b989_route) || b983_wrote || b988_wrote) {
                     /* ===== B983 — celý HD-V blok + recon šablona ==========================
                      * `arm` = co je v menu, `hits` = kolikrát b4_hook prošel s dec&1,
                      * `wr` = kolikrát se opravdu zapsalo, `nat` = co tam bylo PŘED námi
@@ -2791,10 +4517,348 @@ static void v251_idle_task(void *unused)
                          * Když tu sedí 1152/768, je jedno, co je v g_config — nikdo to
                          * nepřepočítal. `req` na bounce je vidět jako `b984req`. */
                         n += snprintf(bb + n, sizeof(bb) - n,
-                            "B984pc: pcH=%d pcV=%d | g15c=%x g164=%x | b984req=%d\n",
+                            /* B989 — rozděleno na DVA snprintf: jeden měl 26 varargs a to je
+                             * přesně ta past z B820 (varargs na 4KB stacku tasku → stack
+                             * corruption → seká se LV). Držet pod ~12 argumenty na volání. */
+                            "B989x1: rt=%d gidx=%d Q=%d/%d,%d/%d m=%d/%d | sav=%d wr=%d | g188=%d\n",
+                            (int)WEAK_READ(b989_route), (int)b989_gidx,
+                            (int)MEM(B989_QLIVE + 0x00), (int)MEM(B989_QLIVE + 0x04),
+                            (int)MEM(B989_QLIVE + 0x08), (int)MEM(B989_QLIVE + 0x0c),
+                            (int)MEM(B989_QLIVE + 0x30), (int)MEM(B989_QLIVE + 0x34),
+                            (int)b989_saved, (int)b988_wrote,
+                            (int)MEM(0x01E81A80 + 0x188));
+                        n += snprintf(bb + n, sizeof(bb) - n,
+                            "B989x2: te2 out=%d/%d rV=%d/%d | 38070=%x 38080=%x 38094=%x"
+                            " | r1msg n=%d 15c=%x 164=%x | inV=%d outV=%d | te2wr=%d te2v=%d\n",
+                            (int)MEM(B989_TE2_X1 + 0x00), (int)MEM(B989_TE2_X1 + 0x08),
+                            (int)MEM(B989_TE2_X1 + 0x50), (int)MEM(B989_TE2_X1 + 0x54),
+                            (unsigned)shamem_read(0xC0F38070), (unsigned)shamem_read(0xC0F38080),
+                            (unsigned)shamem_read(0xC0F38094),
+                            (int)b989_r1_n, (unsigned)b989_r1_15c, (unsigned)b989_r1_164,
+                            (int)b989_in_v, (int)b989_out_v,
+                            (int)dd_te2_applied, (int)dd_te2_live);
+                        /* B989 — SUROVÝ OBSAH živé X1 entry. Dvě dvojice „vstupních" rozměrů
+                         * (+0x04/+0x0c a +0x28/+0x2c) mají dosud nerozhodnutou roli; tenhle
+                         * výpis to uzavře. Nativní podoba je v `b989_sav`, takže je vidět
+                         * PŘED i PO. */
+                        /* B989 — jen pole, jejichž role je otevřená (dvě dvojice „vstupních"
+                         * rozměrů + flagy + poměry). 22 snprintf volání v cyklu bylo zbytečné
+                         * zatížení navíc. */
+                        {
+                            static const uint8_t _ko[10] = {0x00,0x04,0x08,0x0c,0x28,0x2c,
+                                                            0x30,0x34,0x50,0x54};
+                            n += snprintf(bb + n, sizeof(bb) - n, "B989ent:");
+                            for (int k = 0; k < 10; k++)
+                                n += snprintf(bb + n, sizeof(bb) - n, " %02x=%x",
+                                    (unsigned)_ko[k], (unsigned)MEM(B989_TE2_X1 + _ko[k]));
+                            n += snprintf(bb + n, sizeof(bb) - n, "\n");
+                        }
+                        /* ===== B1000 — PŘESTAT HÁDAT, ZMĚŘIT ==========================
+                         * Poslední tři běhy jsem posouval jedno číslo a rozbíjel jiné,
+                         * protože se ty registry commitují v různou dobu různými cestami
+                         * a já jen dohadoval, co kdy vystřelilo. Tenhle řádek to uzavře:
+                         * co viděly hooky, kolikrát substituovaly, a JAKOU hodnotu si
+                         * spočítaly — včetně toho, co v tu chvíli četly z `b989_route`
+                         * (weak symbol z crop_rec) a `dev_dec_arm`. */
+                        n += snprintf(bb + n, sizeof(bb) - n,
+                            "B1000: rt=%d ph=%d/%d dda=%d d2f=%d hivw=%d | d38 seen=%d subs=%d last=%x"
+                            " | 184 seen=%d subs=%d | c13 seen=%d subs=%d new=%x | pv seen=%d subs=%d 38070=%x"
+                            /* B1015: tyhle ctyri se PREDAVALY, ale ve formatu chybely %d,
+                             * takze se `a00c s/s` a `set fires/wr` nikdy nevytisklo
+                             * (a prave to je cislo, ktere se ma u B1014 cist). */
+                            " | a00c raw=%d s/s=%d/%d val=%x | set fires=%d wr=%d"
+                            " | B1017 ro=%d/%d c13ord live=%d latch=%d none=%d"
+                            " | B1018 c13rw=%d(%x) a00crw=%d | B1019 grest=%d g144=%x g164=%x g188=%x | B1021 sz=%d/%x live=%x | B1022 src=%d pay=%x pcv=%d | B1023 skip=%d adopt=%d sz=%x | B1026 bnc=%d | B1032 cnt=%d | B1038 x5seen=%d mask=%x | B1039 any=%d v=%x,%x,%x,%x | B1041 v=%d | B1043 n=%d v18=%x @%x,%x,%x,%x\n",
+                            (int)WEAK_READ(b989_route),
+                            (int)WEAK_READ(b1011_ph), (int)WEAK_READ(b1011_stab),
+                            (int)WEAK_READ(dev_dec_arm),
+                            (int)WEAK_READ(d2f_src), (int)WEAK_READ(hivw_arm),
+                            (int)d38_e_seen, (int)d38_e_subs, (unsigned)d38_e_last,
+                            (int)hivw_e_seen184, (int)hivw_e_subs184,
+                            (int)c13068_seen, (int)c13068_patched, (unsigned)c13068_new,
+                            (int)pv_e_seen, (int)pv_e_subs, (unsigned)shamem_read(0xC0F38070),
+                            (int)a00c_raw,
+                            (int)a00c_seen, (int)a00c_subs, (unsigned)shamem_read(0xC0F1A00C),
+                            (int)b1006_fires, (int)b1006_wr,
+                            (int)WEAK_READ(b1017_ro_live), (int)WEAK_READ(b1017_ro_hits),
+                            (int)c13ord_live, (int)c13ord_latch, (int)c13ord_none,
+                            (int)w13068_rw, (unsigned)w13068_last, (int)wa00c_rw,
+                            (int)dd_gset_restores,
+                            (unsigned)MEM(0x01E81A80 + 0x144), (unsigned)MEM(0x01E81A80 + 0x164),
+                            (unsigned)MEM(0x01E81A80 + 0x188),
+                            (int)w11394_rw, (unsigned)w11394_last,
+                            (unsigned)shamem_read(0xC0F11394),
+                            (int)b1022_src, (unsigned)b1022_pay,
+                            (int)MEM(0x01E81C70 + 0x38), (int)b1023_skip,
+                            (int)b1024_adopt, (unsigned)shamem_read(0xC0F11394),
+                            (int)WEAK_READ(b1026_req), (int)WEAK_READ(b1032_cnt),
+                            (int)WEAK_READ(b1038_seen), (unsigned)WEAK_READ(b1038_mask),
+                            (int)WEAK_READ(b1039_any),
+                            (unsigned)(&b1039_vals ? b1039_vals[0] : 0),
+                            (unsigned)(&b1039_vals ? b1039_vals[1] : 0),
+                            (unsigned)(&b1039_vals ? b1039_vals[2] : 0),
+                            (unsigned)(&b1039_vals ? b1039_vals[3] : 0),
+                            (int)b1041_v,
+                            (int)b1043_n, (unsigned)b1043_v18,
+                            (unsigned)b1043_hit[0], (unsigned)b1043_hit[1],
+                            (unsigned)b1043_hit[2], (unsigned)b1043_hit[3]);
+                        /* B1044 — SIZE V u zdroje. Samostatny radek zamerne: B1000
+                         * uz nese 40+ argumentu a prave tam vznikl tichy format/arg
+                         * rozjezd B1015. Ctyri otazky, kazda jedno pole:
+                         *   wr   >0  = nasel se rozdil a zapsali jsme (0 = hradlo nesedlo)
+                         *   pre  = work[6]/work[9] PRED prvnim zapisem (ceka se 770/4fa)
+                         *   post = work[9] hned po zapisu (ma byt 491 = 1169)
+                         *   szP  = SIZE pred / hned po zapisu (ma zustat STEJNY)
+                         *   now  = work[6]/work[9] v okamziku dumpu (drzi to, nebo to nekdo vratil?)
+                         *   live = ziva C0F11394 (CIL: 490076f) */
+                        n += snprintf(bb + n, sizeof(bb) - n,
+                            "B1044: wr=%d pre=%x/%x post=%x szP=%x/%x now=%x/%x live=%x"
+                            " | B1045 preC=%x preU=%x pre6=%x/%x nowC=%x nowU=%x\n",
+                            (int)b1044_wr,
+                            (unsigned)b1044_pre6, (unsigned)b1044_pre9,
+                            (unsigned)b1044_post9,
+                            (unsigned)b1044_szpre, (unsigned)b1044_szpost,
+                            (unsigned)MEM(0x01E81C70 + 0x18),
+                            (unsigned)MEM(0x01E81C70 + 0x24),
+                            (unsigned)shamem_read(0xC0F11394),
+                            (unsigned)b1045_preC, (unsigned)b1045_preU,
+                            (unsigned)b1045_pre6C, (unsigned)b1045_pre6U,
+                            (unsigned)MEM(B1045_W9_C), (unsigned)MEM(B1045_W9_U));
+                        /* B1046 — hranovy ring. Kazdy radek = okamzik, kdy se work[9]
+                         * ZMENILO (nebo nas zapis/oprava). Poradi vuci sloupci `size`
+                         * je cela odpoved: kdyz se `size` prepocita drive nez dojde
+                         * nase hodnota, prohravame zavod; kdyz pozdeji, prohrava neco
+                         * jineho. tagy: B=pred nasim zapisem W=po nem E=cizi zmena
+                         * F=nas synchronni re-assert na engio chokepointu. */
+                        /* ===== B1056 — CH19 MA MIT VLASTNI RADEK ==========================
+                         * Beh B1055 (`pt324124415`) = **FAZE 1 GEOMETRICKY HOTOVA**:
+                         *   `11394=490076f` `1a00c=490076f` `cH=770 cV=491`
+                         *   `TE2SEL selOut=1904/1169 mi=1/4` `08184=491` `38024=4910207`
+                         * Vsechny DEKLARACE rikaji 1904x1169. Presto `LVBUF: FROZEN age=23 s`
+                         * = snimky se nevyrabi vubec. To je klasicka „flow law" hladovka:
+                         * konzument ceka 1169 radku, producent je nedodava — protoze
+                         * **1x3 cte kazdy radek (2339) a nikdo je nedecimuje na 1169**.
+                         * Presne to ma delat CH19, `dda=3` rika ze je armovana, ale `c19=0`.
+                         * Nechci znovu hadat, jestli to znamena „hook nevidi kanal 0x19"
+                         * nebo „tisknu jiny citac" — CH19 dostava vlastni radek.
+                         * (Totez poucenie jako `win=` u B1052: mechanismus, na kterem stoji
+                         * zaver, musi mit vlastni citac pruchodu.) */
+                        n += snprintf(bb + n, sizeof(bb) - n,
+                            "B1056: ch19 seen=%d gate=%d applied=%d | yb=%x off1b=%x src=%x cpc=%x maxyb=%x"
+                            " | dda=%d ed18=%d | B1067 c13seen=%x live13068=%x xb=%x\n",
+                            (int)ch19_seen, (int)ch19_gate_ok, (int)ch19_applied,
+                            (unsigned)ch19_base_yb, (unsigned)ch19_base_off1b,
+                            (unsigned)ch19_src, (unsigned)ch19_caller_pc,
+                            (unsigned)ch19_max_yb,
+                            (int)WEAK_READ(dev_dec_arm), (int)e24_lst_hits,
+                            /* ===== B1067 — CO GUARD OPRAVDU PRECETL ==========================
+                             * B1066: `gate=1 applied=0` — guard blokuje i s opravou na zivou
+                             * hodnotu. Guard testuje `thi = (c13src>>16)` v [0x200,0x900);
+                             * pro 1169 (0x491) by prosel. Takze `c13src` v TOM OKAMZIKU neni
+                             * 1169 — CH19 se vydava BEHEM rekonfigurace, kdy C0F13068 jeste
+                             * nemusi byt dorovnany. Kod si tu hodnotu uz uklada do
+                             * `ch19_c13seen`, jen se nikdy netiskla. Potreti tataz lekce:
+                             * hodnota, na ktere stoji rozhodnuti, musi byt v logu. */
+                            (unsigned)ch19_c13seen,
+                            (unsigned)shamem_read(0xC0F13068),
+                            (unsigned)ch19_base_xb);
+                        /* ===== B1085 — DORAZI NAS CH19 ZAPIS DO HARDWARU? =================
+                         * B1084 (`id=1084`) rozhodl smer: sloupec zivosti ukazal
+                         *   t=0    nativni deklarace -> CHG 21->22 (obraz ZIJE)
+                         *   t=1036 NASE hodnoty      -> CHG 23, a uz **NIKDY vic**
+                         * ⇒ snimky se zastavi PRESNE v tiku, kdy dosednou nase hodnoty.
+                         * ⇒ smer (A) potvrzen: konzument deklaraci prijme, ale produkce
+                         *   ji neodpovida.
+                         * Prvni otazka (A): **dorazi nas CH19 zapis vubec do HW?**
+                         * Pisem `gp+0x20`(yb)/`gp+0x04`(off1b) v `setedmac_hook`u, ale ZIVE
+                         * registry CH19 jsou podle memory v EEKO shadow na
+                         *   `sb + 0x26910` = size (`yb<<16 | xb`)
+                         *   `sb + 0x2691c` = off1b/stride
+                         * (u EDMAC#9 memory rovnou rika: „primy MMIO = selhal, gp edit
+                         * funguje" — u CH19 to overeno NENI). Tenhle radek to rozhodne. */
+                        {
+                            uint32_t bp = MEM(0x01E02AD0), sb19 = 0;
+                            if (bp >= 0x01000000 && bp < 0xC0000000) {
+                                uint32_t b2 = MEM(bp);
+                                if (b2 >= 0x01000000 && b2 < 0xC0000000) sb19 = b2;
+                            }
+                            n += snprintf(bb + n, sizeof(bb) - n,
+                                "B1087: sb=%x | CH19 +10size=%x +14xaya=%x +18off1b=%x"
+                                " +1coff2b=%x | CH18 +10size=%x | psali jsme yb=%d o1b=%x"
+                                " (nat o1b=%x) | seen=%d appl=%d\n",
+                                (unsigned)sb19,
+                                (unsigned)(sb19 ? MEM(sb19 + 0x26910) : 0),
+                                (unsigned)(sb19 ? MEM(sb19 + 0x26914) : 0),
+                                (unsigned)(sb19 ? MEM(sb19 + 0x26918) : 0),   /* off1b — SPRAVNA adresa (ROM 2026-08-25) */
+                                (unsigned)(sb19 ? MEM(sb19 + 0x2691c) : 0),   /* off2b — sem koukalo B1085 */
+                                (unsigned)(sb19 ? MEM(sb19 + 0x26810) : 0),
+                                (int)b1087_wr_yb, (unsigned)b1087_wr_o1b,
+                                (unsigned)b1087_nat_o1b,
+                                (int)b1070_seen, (int)b1070_applied);
+                            {
+                            n += snprintf(bb + n, sizeof(bb) - n, "B1086: gp[0..10] =");
+                            for (int q = 0; q < 11; q++)
+                                n += snprintf(bb + n, sizeof(bb) - n, " %x", (unsigned)b1086_gp[q]);
+                            n += snprintf(bb + n, sizeof(bb) - n, "  (have=%d)\n", (int)b1086_have);
+                        }
+                        }
+                        n += snprintf(bb + n, sizeof(bb) - n,
+                            "B1070: seen=%d applied=%d | yb=%x xb=%x o1b=%x | B1072 nobounce=%d\n",
+                            (int)b1070_seen, (int)b1070_applied,
+                            (unsigned)b1070_yb, (unsigned)b1070_xb, (unsigned)b1070_o1b,
+                            (int)WEAK_READ(b1072_skipped));
+                        /* ===== B1057 — HISTOGRAM KANALU `setedmac_hook`u =================
+                         * Beh B1056 (`pt324125013`): `ch19 seen=0` pri `dda=3`, `ds=1`,
+                         * preset=1 ⇒ jedina nesplnitelna podminka je `chan == 0x19`.
+                         * Jenze bez citace pruchodu SAMOTNEHO hooku bych zase hadal, jestli
+                         * to znamena „kanal 0x19 se nevydava" nebo „hook nebezi" — presne ta
+                         * dvojznacnost, co dnes stala 4 kola (`win=`, `c19=`).
+                         * `v183_total` + `v183_hist[]` uz v kodu JSOU, jen se nikdy netiskly. */
+                        /* ===== B1059 — PLOSNY SKEN MISTO JEDNOHO REGISTRU ZA KOLO =========
+                         * Dnesek: ~10 kol, kazde opravilo JEDEN registr a odhalilo dalsi
+                         * (SIZE -> 1A00C -> te2 H -> mi -> CH19 -> kompozitor -> selektor).
+                         * To je porusenie pravidla 5 z CLAUDE.md („psat koherentne, ne po
+                         * jedne"). Tenhle radek vypise NAJEDNOU vsechna pole, ktera se lisi
+                         * od cile 1904x1169 — jedno kolo misto deseti.
+                         * Tiskne se JEN co nesedi (`ok` = vse sedi). */
+                        {
+                            uint32_t te = v777_te2_entry();
+                            struct { const char *nm; uint32_t got, exp; } dq[] = {
+                              {"6804",  shamem_read(0xC0F06804),            0x0962011Bu},
+                              {"08184", shamem_read(0xC0F08184),            (uint32_t)B1079_TV},
+                              {"38024h",(shamem_read(0xC0F38024)>>16)&0xFFFFu, (uint32_t)B1079_TV},
+                              {"11394", shamem_read(0xC0F11394),            (((uint32_t)B1079_TV-1u)<<16)|0x076Fu},
+                              {"1a00c", shamem_read(0xC0F1A00C),            (((uint32_t)B1079_TV-1u)<<16)|0x076Fu},
+                              {"13068", shamem_read(0xC0F13068),            ((uint32_t)B1079_TV<<16)|0x077Fu},
+                              {"w6",    MEM(0x01E81C88),                    1904u},
+                              {"w9",    MEM(0x01E81C94),                    (uint32_t)B1079_TV},
+                              {"wc",    MEM(0x01E81CA0),                    1904u},
+                              {"we",    MEM(0x01E81CA8),                    (uint32_t)B1079_TV},
+                              {"g15c",  MEM(0x01E81A80+0x15c)&0xFFFFu,      0x770u},
+                              {"g164",  MEM(0x01E81A80+0x164)&0xFFFFu,      (uint32_t)B1079_TV},
+                              {"g144",  MEM(0x01E81A80+0x144)&0xFFFFu,      (uint32_t)B1079_TV},
+                              {"g46",   (MEM(0x01E81A80+0x44)>>16)&0xFFFFu, (uint32_t)B1079_TV + 6u},
+                              {"g184",  MEM(0x01E81A80+0x184)&0xFFFFu,      476u},
+                              {"g188",  MEM(0x01E81A80+0x188)&0xFFFFu,      (uint32_t)B1079_TV},
+                              {"te2H",  MEM(te+0x00),                       1904u},
+                              {"te2V",  MEM(te+0x08),                       (uint32_t)B1079_TV},
+                              {"mi1",   MEM(0x01E8053C+0x10),               1u},
+                            };
+                            int bad = 0;
+                            n += snprintf(bb + n, sizeof(bb) - n, "B1059:");
+                            for (unsigned q = 0; q < sizeof(dq)/sizeof(dq[0]); q++) {
+                                if (dq[q].got != dq[q].exp) {
+                                    bad++;
+                                    n += snprintf(bb + n, sizeof(bb) - n, " %s=%x(!%x)",
+                                                  dq[q].nm, (unsigned)dq[q].got, (unsigned)dq[q].exp);
+                                }
+                            }
+                            n += snprintf(bb + n, sizeof(bb) - n,
+                                          "%s | bad=%d mi2=%d sel=%04x 3b054=%x 11ac8=%x 11acc=%x\n",
+                                          bad ? "" : " ok", bad,
+                                          (int)MEM(0x01E8053C+0x14), (unsigned)(te & 0xFFFFu),
+                                          (unsigned)shamem_read(0xC0F3B054),
+                                          (unsigned)shamem_read(0xC0F11AC8),
+                                          (unsigned)shamem_read(0xC0F11ACC));
+                            /* ===== B1060 — KTEROU VETVI POCITA KOMPOZITOR ====================
+                             * B1059 vratilo `bad=0` — vsech 19 poli sedi na 1904x1169, CH19
+                             * decimuje (7/7), a presto `LVBUF: FROZEN` a `3b054 = 30f048f`
+                             * (male okno). Kompozitor ma podle memory ~262 zapisu/s ⇒ tu
+                             * hodnotu si AKTIVNE pocita, neni zastarala.
+                             * B980 zmerilo, ze cte `g_config +0x184/+0x188` JEN kdyz jsou
+                             * priznaky `+0x1b4/+0x1b8` nenulove; jinak pocita okno z
+                             * `+0x1bc/+0x1c0/+0x1c4` (H) a `+0x1cc/+0x1d0` (V).
+                             * Nase +0x184/+0x188 jsou spravne (476/1169) a on je zjevne
+                             * necte ⇒ bude na te druhe vetvi. Merime, ktera to je a co v ni
+                             * je — misto hadani hodnoty pro `3b054`. */
+                            n += snprintf(bb + n, sizeof(bb) - n,
+                                "B1060: fH=%x fV=%x | H: 1bc=%x 1c0=%x 1c4=%x | V: 1cc=%x 1d0=%x"
+                                " | 184=%x 188=%x\n",
+                                (unsigned)MEM(0x01E81A80+0x1b4), (unsigned)MEM(0x01E81A80+0x1b8),
+                                (unsigned)MEM(0x01E81A80+0x1bc), (unsigned)MEM(0x01E81A80+0x1c0),
+                                (unsigned)MEM(0x01E81A80+0x1c4), (unsigned)MEM(0x01E81A80+0x1cc),
+                                (unsigned)MEM(0x01E81A80+0x1d0),
+                                (unsigned)MEM(0x01E81A80+0x184), (unsigned)MEM(0x01E81A80+0x188));
+                            n += snprintf(bb + n, sizeof(bb) - n, "B1063: win=%d wr:", (int)b1063_win);
+                            for (unsigned q = 0; q < 14; q++)
+                                n += snprintf(bb + n, sizeof(bb) - n, " %d", (int)b1063_wr[q]);
+                            n += snprintf(bb + n, sizeof(bb) - n, "\n");
+                            n += snprintf(bb + n, sizeof(bb) - n,
+                                "B1061: have=%d | NAT 3b054=%x 11ac8=%x 11acc=%x 11394=%x 1a00c=%x"
+                                " win=%x 11ad8=%x mi=%x || NOW 3b054=%x 11ac8=%x 11acc=%x 11ad8=%x\n",
+                                (int)b1061_have,
+                                (unsigned)b1061_nat[0], (unsigned)b1061_nat[1], (unsigned)b1061_nat[2],
+                                (unsigned)b1061_nat[3], (unsigned)b1061_nat[4], (unsigned)b1061_nat[5],
+                                (unsigned)b1061_nat[6], (unsigned)b1061_nat[7],
+                                (unsigned)shamem_read(0xC0F3B054), (unsigned)shamem_read(0xC0F11AC8),
+                                (unsigned)shamem_read(0xC0F11ACC), (unsigned)shamem_read(0xC0F11AD8));
+                        }
+                        n += snprintf(bb + n, sizeof(bb) - n, "B1057: sed total=%d | chans:",
+                                      (int)v183_total);
+                        for (unsigned ch = 0; ch < V183_HIST; ch++) {
+                            if (v183_hist[ch])
+                                n += snprintf(bb + n, sizeof(bb) - n, " %x:%d",
+                                              ch, (int)v183_hist[ch]);
+                        }
+                        n += snprintf(bb + n, sizeof(bb) - n, "\n");
+                        n += snprintf(bb + n, sizeof(bb) - n,
+                            "B1046: fix=%d edges=%d arm=%d | B1047 skipped=%d rode rec=%x inH=%x inV=%x @%d"
+                            " | B1048 wr=%d te2H_pre=%x te2H=%x w6=%x"
+                            " | B1049 fix=%d drift=%d sawmi=%d mi=%d/%d"
+                            " | B1050 w6=%d w9=%d win=%d\n",
+                            (int)b1046_fix, (int)b1046_n, (int)b1046_arm,
+                            (int)b1047_skipped, (unsigned)b1047_rec,
+                            (unsigned)b1047_inH, (unsigned)b1047_inV, (int)b1047_ms,
+                            (int)b1048_wr, (unsigned)b1048_pre_te2H,
+                            (unsigned)MEM(v777_te2_entry() + 0x00),
+                            (unsigned)MEM(0x01E81C88),
+                            (int)b1049_fix, (int)b1049_drift, (int)b1049_seen_mi,
+                            (int)MEM(B1049_MI1 + 0x10), (int)MEM(B1049_MI1 + 0x14),
+                            (int)b1050_w6, (int)b1050_w9, (int)b1051_win);
+                        {
+                            uint32_t cnt = (b1046_n < B1046_RING) ? b1046_n : B1046_RING;
+                            uint32_t st  = (b1046_w + B1046_RING - cnt) % B1046_RING;
+                            for (uint32_t k = 0; k < cnt; k++) {
+                                uint32_t i2 = (st + k) % B1046_RING;
+                                n += snprintf(bb + n, sizeof(bb) - n,
+                                    "  B1046_%02d t=%d %s w6=%x w9=%x size=%x\n",
+                                    (int)k, (int)b1046_ring[i2].ms,
+                                    b1046_tagstr(b1046_ring[i2].tag),
+                                    (unsigned)b1046_ring[i2].w6,
+                                    (unsigned)b1046_ring[i2].w9,
+                                    (unsigned)b1046_ring[i2].size);
+                            }
+                        }
+                        /* B1027b — kompaktni tabulka zprav PRIMO V BBOXu. Prvni pokus
+                         * ji dal na konec BLACKBOXu, jenze ten se vubec nedopisuje
+                         * (soubor 4242 B, konci R-ringem) = vypis skoncil v mrtvem kodu. */
+                        n += snprintf(bb + n, sizeof(bb) - n, "B1027:");
+                        {
+                            int s27 = (b27_head - b27_cnt + B27_N) % B27_N;
+                            int st = (b27_cnt > 8) ? (b27_cnt - 8) : 0;
+                            for (int k = st; k < b27_cnt; k++) {
+                                int i2 = (s27 + k) % B27_N;
+                                n += snprintf(bb + n, sizeof(bb) - n, " %d:%x/%x:r%d:f%x:ro%x:szP%x:szA%x",
+                                    (int)b27[i2][0], (unsigned)b27[i2][1], (unsigned)b27[i2][2],
+                                    (int)(b27[i2][3] & 0xFFFF), (unsigned)(b27[i2][4] & 0xFF),
+                                    (unsigned)(b27[i2][3] >> 16),
+                                    (unsigned)(b27[i2][4] >> 16), (unsigned)b27[i2][5]);
+                            }
+                            n += snprintf(bb + n, sizeof(bb) - n, " | n=%d\n", (int)b27_cnt);
+                        }
+                        n += snprintf(bb + n, sizeof(bb) - n,
+                            "B1015: ovl=%d app=%d wr=%d\n",
+                            (int)WEAK_READ(b1015_ovl),
+                            (int)WEAK_READ(b1015_ovl_app),
+                            (int)WEAK_READ(b1015_ovl_wr));
+                        n += snprintf(bb + n, sizeof(bb) - n,
+                            "B984pc: pcH=%d pcV=%d (wr=%x) | g15c=%x g164=%x g144=%x | b984req=%d\n",
                             (int)MEM(0x01E81C70 + 0x30), (int)MEM(0x01E81C70 + 0x38),
+                            (unsigned)dd_pcv_live,
                             (unsigned)MEM(0x01E81A80 + 0x15c), (unsigned)MEM(0x01E81A80 + 0x164),
+                            (unsigned)MEM(0x01E81A80 + 0x144),
                             (int)WEAK_READ(b984_req));
+                    }
                     }
                     /* B855 — WHY ACC has no visual effect: dump the scaler OUTPUT dims (AD8/AD0)
                      * + the HD-H scaler (B8C already shown) + te2 H-block. If AD8 (out_V-1) does
@@ -2877,18 +4941,109 @@ static void v251_idle_task(void *unused)
                     /* B845 — horizontal column-bin knob (8183/8184): native x5 = 0/0 (unbinned),
                      * we force 0x21/0x7B (1080p binned). This is the producer that was missing. */
                     n += snprintf(bb + n, sizeof(bb) - n,
+                        "B1109: subs=%d addr=%x | ziva 26808=%x 26810=%x\n",
+                        (int)b1109_subs, (unsigned)b1109_addr,
+                        (unsigned)b1109_sb(0x26808), (unsigned)b1109_sb(0x26810));
+                    n += snprintf(bb + n, sizeof(bb) - n,
+                        "B1110: yb_subs=%d | B1111: wr=%d 08184=%x 38024=%x\n",
+                        (int)b1110_subs, (int)b1111_wr,
+                        (unsigned)shamem_read(0xC0F08184), (unsigned)shamem_read(0xC0F38024));
+                    n += snprintf(bb + n, sizeof(bb) - n,
+                        "B1113: wr=%d | B1114: wr=%d | B1116: wr=%d\n",
+                        (int)b1113_wr, (int)b1114_wr, (int)b1116_wr);
+                    n += snprintf(bb + n, sizeof(bb) - n,
+                        "B1117: tick=%d gate=%d val=%d seen1154c=%x\n",
+                        (int)b1117_tick, (int)b1117_gate, (int)b1117_val,
+                        (unsigned)b1117_seen);
+                    /* B1119 — vlastni kanal, vlastni argumenty (7 spec = 7 arg). */
+                    n += snprintf(bb + n, sizeof(bb) - n,
+                        "B1122: arm=%d tick=%d gate=%d | e24 subs=%d yb=%d | 08184wr=%d 38024wr=%d\n",
+                        (int)b1122_armed, (int)b1122_tick, (int)b1122_gate,
+                        (int)b1109_subs, (int)b1110_subs,
+                        (int)b1111_wr, (int)b1112_wr);
+                    n += snprintf(bb + n, sizeof(bb) - n,
+                        "B1129: addr=%x | zkonst=%d zzive=%d | e24max addr=%x yb=%d\n",
+                        (unsigned)b1129_addr, (int)b1129_used_const, (int)b1129_used_live,
+                        (unsigned)b1089_e24max.addr, (int)b1089_e24max.yb);
+                    n += snprintf(bb + n, sizeof(bb) - n,
+                        "B1128: ir=%d hits=%d gate=%d | ready=%d wr=%d t1=%dms pre=%x | g7ziv=%d\n",
+                        (int)b1126_install, (int)b1126_hits, (int)b1126_gate,
+                        (int)b1128_ready, (int)b1128_wr, (int)b1128_ms_first,
+                        (unsigned)b1128_pre, (int)MEM(0x01E81A9Cu));
+                    n += snprintf(bb + n, sizeof(bb) - n,
+                        "B1127m: 1.zprava t=%dms ds=%d pr=%d | posl t=%dms | slova %x %x %x %x %x %x %x\n",
+                        (int)b1127_ms_first, (int)b1127_ds_first, (int)b1127_pr_first,
+                        (int)b1127_ms_last,
+                        (unsigned)b1127_w[0], (unsigned)b1127_w[1], (unsigned)b1127_w[2],
+                        (unsigned)b1127_w[3], (unsigned)b1127_w[4], (unsigned)b1127_w[5],
+                        (unsigned)b1127_w[6]);
+                    n += snprintf(bb + n, sizeof(bb) - n,
+                        "B1125: g144=%d g164=%d g214=%d g228=%d | b1113wr=%d b1114wr=%d | tbl %d/%d %d/%d g1=%d\n",
+                        (int)b1125_g144, (int)b1125_g164, (int)b1125_g214, (int)b1125_g228,
+                        (int)b1113_wr, (int)b1114_wr,
+                        (int)MEM(B1114_TBL1), (int)MEM(B1114_TBL1+4),
+                        (int)MEM(B1114_TBL1+8), (int)MEM(B1114_TBL1+0xc),
+                        (int)MEM(0x01E81A84u));
+                    n += snprintf(bb + n, sizeof(bb) - n,
+                        "B1124: tick=%d gate=%d wr=%d wr184=%d | seen=%02x done=%02x (poradi 38024,37A70,37AD0,37B8C,383DC,09008)\n",
+                        (int)b1124_tick, (int)b1124_gate, (int)b1124_wr, (int)b1124_wr184,
+                        (unsigned)b1124_mask_seen, (unsigned)b1124_mask_done);
+                    n += snprintf(bb + n, sizeof(bb) - n,
+                        "B1123e9: seen=%d nat=%x wr=%d po=%x (cil=%x)\n",
+                        (int)b1122_ed9_seen, (unsigned)b1122_ed9_nat,
+                        (int)b1122_ed9_wr, (unsigned)b1122_ed9_after,
+                        (unsigned)B1122_ED9);
+                    n += snprintf(bb + n, sizeof(bb) - n,
+                        "B1121: tick=%d x1msg=%d gate=%d | wr164=%d wr144=%d wr04=%d\n",
+                        (int)b1121_tick, (int)b1121_x1msg, (int)b1121_gate,
+                        (int)b1121_wr164, (int)b1121_wr144, (int)b1121_wr04);
+                    n += snprintf(bb + n, sizeof(bb) - n,
+                        "B1121p: pred 144=%x 164=%x 188=%x 04=%x | po 164=%x\n",
+                        (unsigned)b1121_see144, (unsigned)b1121_see164,
+                        (unsigned)b1121_see188, (unsigned)b1121_see04,
+                        (unsigned)b1121_aft164);
+                    n += snprintf(bb + n, sizeof(bb) - n,
+                        "B1120: tick=%d val=%d wr=%d wrc=%d | see 11394=%x 1a00c=%x\n",
+                        (int)b1120_tick, (int)b1120_val,
+                        (int)b1120_wr, (int)b1120_wr_chroma,
+                        (unsigned)b1120_see394, (unsigned)b1120_see00c);
+                    n += snprintf(bb + n, sizeof(bb) - n,
+                        "B1119: wr=%d seen1155c=%x | pri zapisu 48=%x 4c=%x 58=%x 5c=%x\n",
+                        (int)b1119_wr, (unsigned)b1119_seen,
+                        (unsigned)b1119_s48, (unsigned)b1119_s4c,
+                        (unsigned)b1119_s58, (unsigned)b1119_s5c);
+                    /* B1089 — recon MUSI byt mimo hradlo `b989_route`; v behu
+                     * `pt025111528` se cela sekce pod nim netiskla, protoze route=0. */
+                    n += snprintf(bb + n, sizeof(bb) - n,
+                        "B1089: e24 film addr=%x %dx%d o1b=%x n=%d ds=%d | e24 FOTO addr=%x %dx%d o1b=%x n=%d ds=%d\n"
+                        "B1089: e09 film addr=%x %dx%d o1b=%x n=%d ds=%d | e09 FOTO addr=%x %dx%d o1b=%x n=%d ds=%d\n"
+                        "B1091: MAX yb — e24 addr=%x %dx%d o1b=%x n=%d ds=%d | e09 addr=%x %dx%d o1b=%x n=%d ds=%d\n",
+                        (unsigned)b1089_e24[0].addr,(int)b1089_e24[0].xb,(int)b1089_e24[0].yb,
+                        (unsigned)b1089_e24[0].o1b,(int)b1089_e24[0].n,(int)b1089_e24[0].ds,
+                        (unsigned)b1089_e24[1].addr,(int)b1089_e24[1].xb,(int)b1089_e24[1].yb,
+                        (unsigned)b1089_e24[1].o1b,(int)b1089_e24[1].n,(int)b1089_e24[1].ds,
+                        (unsigned)b1089_e09[0].addr,(int)b1089_e09[0].xb,(int)b1089_e09[0].yb,
+                        (unsigned)b1089_e09[0].o1b,(int)b1089_e09[0].n,(int)b1089_e09[0].ds,
+                        (unsigned)b1089_e09[1].addr,(int)b1089_e09[1].xb,(int)b1089_e09[1].yb,
+                        (unsigned)b1089_e09[1].o1b,(int)b1089_e09[1].n,(int)b1089_e09[1].ds,
+                        (unsigned)b1089_e24max.addr,(int)b1089_e24max.xb,(int)b1089_e24max.yb,
+                        (unsigned)b1089_e24max.o1b,(int)b1089_e24max.n,(int)b1089_e24max.ds,
+                        (unsigned)b1089_e09max.addr,(int)b1089_e09max.xb,(int)b1089_e09max.yb,
+                        (unsigned)b1089_e09max.o1b,(int)b1089_e09max.n,(int)b1089_e09max.ds);
+                    n += snprintf(bb + n, sizeof(bb) - n,
                         "HBIN: 8183=%x 8184=%x @ds=%d (recon: OFF v x1 1080p vs =1 v x5 = 5D3 native)\n",
                         (unsigned)WEAK_READ(x5dbg_adtg_8183),
                         (unsigned)WEAK_READ(x5dbg_adtg_8184),
                         (int)WEAK_READ(x5dbg_hbin_ds));
-                    FILE *bf = FIO_CreateFile("ML/LOGS/BBOX.TXT");
+                    FILE *bf = FIO_CreateFile(pt_log_path("BBOX.TXT"));
                     if (bf) { FIO_WriteFile(bf, bb, n); FIO_CloseFile(bf); }
                     /* B876 — per-dispsize archive so X1 and x5 dumps don't overwrite each
                      * other in BBOX.TXT (lost the X1 idx baseline this way 2026-08-18).
                      * BBOX_ds1.TXT = X1, BBOX_ds5.TXT = x5, BBOX_ds10.TXT = x10. */
                     {
                         char afn[40];
-                        snprintf(afn, sizeof(afn), "ML/LOGS/BBOX_ds%d.TXT", (int)lv_dispsize);
+                        snprintf(afn, sizeof(afn), "ML/LOGS/pt%d%08d_BBOX_ds%d.TXT",
+                                 pt_name_variant(), (int)pt_name_id(), (int)lv_dispsize);
                         FILE *af = FIO_CreateFile(afn);
                         if (af) { FIO_WriteFile(af, bb, n); FIO_CloseFile(af); }
                     }
@@ -2902,8 +5057,8 @@ static void v251_idle_task(void *unused)
                             (int)WEAK_READ(b952_nobounce));
                         for (int _k = 0; _k < b951_n && m < (int)sizeof(b9) - 150; _k++) {
                             m += snprintf(b9 + m, sizeof(b9) - m,
-                                "B951_%02d: t=%d 6804=%x 184=%x 11394=%x 1a00c=%x | g144=%x g15c=%x g164=%x g184=%x g188=%x g1b0=%x | lvbuf=%x 3b054=%x"
-                                " | 11ac8=%x 11acc=%x 11ad8=%x pc=%x idx=%x g1g7=%x\n",
+                                "B951_%02d: t=%d 6804=%x 184=%x 11394=%x 1a00c=%x | g144=%x g15c=%x g164=%x g184=%x g188=%x g1b0=%x | CHG=%d 3b054=%x"
+                                " | 11ac8=%x 11acc=%x 11ad8=%x pc=%x idx=%x g1g7=%x | c19 sz=%x o1b=%x o2b=%x c18sz=%x\n",
                                 _k, (int)b951_ms[_k],
                                 (unsigned)b951_w[_k][0], (unsigned)b951_w[_k][1], (unsigned)b951_w[_k][2],
                                 (unsigned)b951_w[_k][3], (unsigned)b951_w[_k][4], (unsigned)b951_w[_k][5],
@@ -2912,14 +5067,63 @@ static void v251_idle_task(void *unused)
                                 (unsigned)b951_w[_k][10], (unsigned)b951_w[_k][11],
                                 (unsigned)b951_w[_k][12], (unsigned)b951_w[_k][13],
                                 (unsigned)b951_w[_k][14], (unsigned)b951_w[_k][15],
-                                (unsigned)b951_w[_k][16], (unsigned)b951_w[_k][17]);
+                                (unsigned)b951_w[_k][16], (unsigned)b951_w[_k][17],
+                                (unsigned)b951_w[_k][18], (unsigned)b951_w[_k][19],
+                                (unsigned)b951_w[_k][20], (unsigned)b951_w[_k][21]);
                         }
-                        FILE *b9f = FIO_CreateFile("ML/LOGS/B951.TXT");
+                        FILE *b9f0 = FIO_CreateFile(pt_log_path("B951.TXT"));
+                        if (b9f0) { FIO_WriteFile(b9f0, b9, m); FIO_CloseFile(b9f0); }
+                        /* B1095 — VLASTNI SOUBOR: v behu `pt025140214` se cela sekce
+                         * ztratila, protoze `b9` byl uz plny po radcich B951. */
+                        m = 0;
+                        m += snprintf(b9 + m, sizeof(b9) - m,
+                            "B1095 rovina 1318 (cerv) + svisly resizer instance 1\n");
+                        for (int _k = 0; _k < b951_n && m < (int)sizeof(b9) - 130; _k++) {
+                            m += snprintf(b9 + m, sizeof(b9) - m,
+                                "B1095_%02d: t=%d | 09008=%x 37a70=%x 37ad0=%x 37b8c=%x 383dc=%x 38024=%x"
+                                " | RSZ dir=%x pom=%x in=%x | BLOK hiv=%d prev=%d comp=%d\n",
+                                _k, (int)b951_ms[_k],
+                                (unsigned)b951_w[_k][22], (unsigned)b951_w[_k][23],
+                                (unsigned)b951_w[_k][24], (unsigned)b951_w[_k][25],
+                                (unsigned)b951_w[_k][26], (unsigned)b951_w[_k][27],
+                                (unsigned)b951_w[_k][28], (unsigned)b951_w[_k][29],
+                                (unsigned)b951_w[_k][30],
+                                (int)b951_w[_k][31], (int)b951_w[_k][32], (int)b951_w[_k][33]);
+                        }
+                        {   /* B1103 — payload do VLASTNIHO souboru */
+                            static char pb[8192]; int q = 0;
+                            q += snprintf(pb + q, sizeof(pb) - q,
+                                "B1103 payload b4_hook: haveX1=%d have_x5=%d fires=%d\n"
+                                "(offset: hodnota   — hledej 1274/1904/1920/1280/637/640)\n",
+                                (int)b1103_have, (int)b1103_have5, (int)b1103_fires);
+                            q += snprintf(pb + q, sizeof(pb) - q,
+                                "--- B1105 KAZDY pruchod (ds, preset, +13c +144 +150 +15c +164 +170 +1e4 +1e8) ---\n");
+                            for (int _i = 0; _i < (int)b1105_n; _i++) {
+                                q += snprintf(pb + q, sizeof(pb) - q, "  #%d ds=%d pr=%d :",
+                                              _i, (int)b1105_ds[_i], (int)b1105_pr[_i]);
+                                for (int _k = 0; _k < 8; _k++)
+                                    q += snprintf(pb + q, sizeof(pb) - q, " %d", (int)b1105_v[_i][_k]);
+                                q += snprintf(pb + q, sizeof(pb) - q, "\n");
+                            }
+                            for (int _pass = 0; _pass < 2; _pass++) {
+                            q += snprintf(pb + q, sizeof(pb) - q, "\n--- %s ---\n",
+                                          _pass ? "x5 (ds=5)" : "X1 (ds=1)");
+                            for (int _q = 0; _q < B1103_N && q < (int)sizeof(pb) - 40; _q++) {
+                                uint32_t _v = _pass ? b1103_pl5[_q] : b1103_pl[_q];
+                                q += snprintf(pb + q, sizeof(pb) - q, "+%03x=%08x(%d/%d) ",
+                                              _q * 4, (unsigned)_v,
+                                              (int)(_v >> 16), (int)(_v & 0xFFFFu));
+                                if ((_q & 3) == 3) q += snprintf(pb + q, sizeof(pb) - q, "\n");
+                            } }
+                            FILE *pf = FIO_CreateFile(pt_log_path("B1103.TXT"));
+                            if (pf) { FIO_WriteFile(pf, pb, q); FIO_CloseFile(pf); }
+                        }
+                        FILE *b9f = FIO_CreateFile(pt_log_path("B1095.TXT"));
                         if (b9f) { FIO_WriteFile(b9f, b9, m); FIO_CloseFile(b9f); }
                     }
                     /* B953 — snímek přechodového stavu z RAM na kartu, teprve teď. */
                     if (b953_have == 1) {
-                        FILE *tf = FIO_CreateFile("ML/LOGS/TRANS.gray");
+                        FILE *tf = FIO_CreateFile(pt_log_path("TRANS.gray"));
                         if (tf) { FIO_WriteFile(tf, b953_buf, sizeof(b953_buf)); FIO_CloseFile(tf); }
                         {   /* B955 — registry ke KAŽDÉMU políčku filmu */
                             static char fl[1200];
@@ -2933,7 +5137,7 @@ static void v251_idle_task(void *unused)
                                     (unsigned)b955_r[f][3], (unsigned)b955_r[f][4], (unsigned)b955_r[f][5],
                                     (unsigned)b955_r[f][6], (unsigned)b955_r[f][7], (unsigned)b955_r[f][8],
                                     (unsigned)b955_r[f][9]);
-                            FILE *ff = FIO_CreateFile("ML/LOGS/FILM.TXT");
+                            FILE *ff = FIO_CreateFile(pt_log_path("FILM.TXT"));
                             if (ff) { FIO_WriteFile(ff, fl, fn); FIO_CloseFile(ff); }
                         }
                         static char tl[240];
@@ -2945,7 +5149,7 @@ static void v251_idle_task(void *unused)
                             (unsigned)b953_g188, (unsigned)b953_3b054,
                             (unsigned)b953_11ac8, (unsigned)b953_11acc, (unsigned)b953_11ad8,
                             B953_W, B953_H);
-                        FILE *tm = FIO_CreateFile("ML/LOGS/TRANS.TXT");
+                        FILE *tm = FIO_CreateFile(pt_log_path("TRANS.TXT"));
                         if (tm) { FIO_WriteFile(tm, tl, tn); FIO_CloseFile(tm); }
                         b953_have = 2;
                     }
@@ -2992,7 +5196,208 @@ static void v251_idle_task(void *unused)
                     if (g188_wr > 2) g188_rv++;      /* > 2 = někdo to vrací zpět */
                 }
             }
+            /* B989 — týž partner, ale pro X1: okno musí následovat out_V = 1150.
+             * Bez toho vyjde přesně to, co B102: resampler jede, ale okno drží starou
+             * výšku → per-line mismatch → „obraz rozsypaný jako dual-iso". */
+            if (WEAK_READ(b988_x1) && lv && lv_dispsize == 1
+                && WEAK_READ(crop_preset_index) == 1
+                && MEM(0x01E81A80 + 0x1b8) != 0) {
+                /* B989 — okno se veze na SKUTEČNÉM out_V z te2, ne na konstantě.
+                 * Dokud te2 nedosedla (`b989_out_v == 0`), oknem se NEHÝBE: samotné okno
+                 * bez resampleru = jen jiný ořez, a to už jsme viděli. */
+                /* B991 — u trasy 3 se okno veze na SKUTEČNĚ decimovaném počtu z
+                 * `C0F13068`, ne na konstantě. B750 kdysi psalo `+0x188` samotné a
+                 * skončilo ~1 s freezem; my píšeme celý pár `+0x184/+0x188` přes CWIN,
+                 * což dnes prokazatelně drží (476/800 i 476/1150). */
+                /* ===== B998 — OKNO NA 1169 NATVRDO, NE ODVOZENĚ Z POČTU ==============
+                 * Běh 2026-08-23 16:42 je zatím NEJLEPŠÍ: `LVBUF: LIVE`, `fp=820`,
+                 * stall jen 35 ms — obraz poprvé opravdu jel. Sada v něm vypadala takhle:
+                 *     08184 = 491 (1169) ✅ okno developu dosedlo
+                 *     c13s = 2/0, c13v = 437077f   ← počet se NEsubstituoval
+                 *     ⇒ `b989_out_v` (odvozené z počtu) zůstalo 0 ⇒ `CWIN wr=0`
+                 *     ⇒ kompozitorové okno zůstalo 1274, kdežto develop vyrobí 1169
+                 * User: „obraz jel, ale sekal se, a na spodku cca 5 px blikala v loopu
+                 * část hořejšku" — to je přesně ten zbytek: displej čeká víc řádků, než
+                 * kolik jich přijde, a posledních pár se obtočí na začátek bufferu.
+                 * Odvozovat okno z počtu byla chyba — počet je nespolehlivý (jednou se
+                 * substituuje, jindy ne). Okno se má řídit tím, co develop OPRAVDU vyrobí,
+                 * a to je dané oknem developu: `C0F08184` = 1169.
+                 * Proto natvrdo 1169, stejná konstanta jako u CH19 2:1 z 2339. */
+                /* ===== B1020 — 1169 SE SMI PSAT AZ S NASIM ZIVYM READOUTEM ==========
+                 * Beh 19:14 zamrzl UZ NA KONCI 3x3 faze a nas 1x3 readout se vubec
+                 * nerozjel (`NAS1x3=0`, `ro=0/0`). V BBOXu pritom `g188=491` (1169)
+                 * proti nativnimu `6804=528011b` = kompozitorove okno rikalo 1169,
+                 * kdezto cela nativni 3x3 pipeline 1274. Tenhle zapis totiz nemel
+                 * ZADNE hradlo na readout — psal 1169 hned, jeste ve 3x3.
+                 * Doted to maskoval 5Hz restore blok (vracel 0x491 -> 0x04FA); B1019 ho
+                 * pro trasu 3 vypnul a tim se ta stara diva odkryla.
+                 * ⇒ Presne to poucení z B1019, jen na druhe strane: **armovaci i
+                 * dearmovaci cesta musi mit tutez identitu** = zivy nas readout. */
+                if (WEAK_READ(b989_route) == 3
+                    && shamem_read(0xC0F06804) == 0x0962011Bu)
+                    b989_out_v = (uint32_t)B1079_TV;
+                uint32_t ov = b989_out_v;
+                if (ov >= 64 && ov <= 1274 && MEM(0x01E81A80 + 0x188) != (int)ov
+                    && g188_wr < 300) {
+                    MEM(0x01E81A80 + 0x184) = 476;
+                    MEM(0x01E81A80 + 0x188) = ov;
+                    g188_wr++;
+                    if (g188_wr > 2) g188_rv++;
+                }
+            }
             int ha_x5 = WEAK_READ(hivw_arm);
+            /* ===== B992 — X1 DVOJČE TÉHOŽ DOROVNÁNÍ (běh 2026-08-23 16:14) ============
+             * Log: `184 = 5/1` (pět zápisů viděno, JEDEN substituován), `UP184 = 525`,
+             * a v důsledku `c13l = 04e9077f` — počet zůstal nezvednutý, takže hradlo
+             * decimace `hi ∈ [0x900,0x960]` správně odmítlo a CH19 neměl co srovnávat.
+             * Hodnotová substituce na engio batchi chytí jen ten zápis, který přijde
+             * v podobě 0x525; při bloudění x1→x5→x10→x1 se poslední commit netrefí.
+             * Tohle je přesně to, co pro x5 řeší korekce nad tímhle blokem (B762/B971) —
+             * chybělo jen X1 dvojče. Pravidlo z dneška: **co se commituje při
+             * rekonfiguraci, potřebuje kromě substituce i dorovnání ze živého stavu.** */
+            if (WEAK_READ(hivw_arm) == 4 && lv && lv_dispsize == 1
+                && WEAK_READ(crop_preset_index) == 1
+                && shamem_read(0xC0F06804) == 0x0962011Bu     /* jen s naším 1x3 readoutem */
+                /* B997 — dorovnat i ze zvednutého 2339 dolů: když se ten JEDINÝ commit
+                 * netrefil (viz blok B997 v crop_rec.c), zůstane tam 0x923 a nikdo to
+                 * neopraví. Hodnotový match tedy na obojí. */
+                /* B1001 — dorovnat z nativních 1317 i z chybně zvednutých 2339 */
+                && (shamem_read(0xC0F08184) == 0x525u
+                 || (WEAK_READ(b989_route) == 3 && shamem_read(0xC0F08184) == 0x923u))) {
+                /* ===== B1001 — ZMĚŘENO, NE ODHADNUTO (B1000 řádek, běh 16:49) ===============
+                 *   `184 seen=0 subs=0`  → náš engio hook na `C0F08184` NEVIDÍ ANI JEDEN
+                 *                          zápis. Jediné, co ten registr nastavuje, je
+                 *                          tohle dorovnání. Substituce je tam k ničemu.
+                 *   `d38 seen=8 subs=0 last=9230207` → `C0F38024` se osmkrát píše, ale
+                 *                          hodnotový match na 0x525 nikdy nesedí, protože
+                 *                          Canon UŽ PÍŠE 2339. ⇒ **`38024` se odvozuje
+                 *                          z `08184`** — jsou to spojené nádoby, ne dva
+                 *                          nezávislé knoby, jak jsem předpokládal v B999.
+                 *   `rt=3 dda=3 d2f=2 hivw=4` → příznaky byly celou dobu správně,
+                 *                          takže moje hypotéza o pořadí/weak symbolech padá.
+                 *   `c13 seen=7 subs=6 new=491077f` → počet se decimuje spolehlivě.
+                 * ⇒ B999 („nechat 08184 na 2339") bylo špatně: tím se Preview_V drží na
+                 *   2300, develop čeká 2300 řádků a CH19 jich dodá 1169 = předěl v půlce.
+                 *   Správně je **1169**, aby Preview_V odpovídalo dodanému počtu. */
+                if (!B1089_SAFE) {   /* B1089: bez EDMAC#24 redirectu se timhle kazi RAW (Bilal ř.1953) */
+                    EngDrvOut(0xC0F08184, (WEAK_READ(b989_route) == 3) ? (uint32_t)B1079_TV : 2339u);
+                    w184_rewrites++;
+                }
+            }
+            /* ===== B1018 — DOROVNAT POČET `C0F13068` A `C0F1A00C` ======================
+             * ZMĚŘENO B1017 (běh 19:03), ne odhad. Nový řádek řekl přesně tohle:
+             *     `c13 seen=1 subs=0` … `c13ord live=0 latch=0 none=1`
+             *     `a00c raw=0`
+             * Tedy: (a) `C0F13068` se za celé sezení píše JEDINKRÁT a **dřív, než vůbec
+             * vyjde náš 1x3 readout** (ani živá hodnota `C0F06804`, ani latch `b1017_ro_live`
+             * v ten okamžik neplatily) — proto ho žádná substituce v hooku chytit nemůže;
+             * (b) `C0F1A00C` tímhle chokepointem **neprojde ani jednou** (`raw=0`), takže
+             * substituce z B1014 byla od začátku bezzubá.
+             * A protože se ten jediný zápis počtu stane ještě v 3x3 fázi (readout se
+             * překlopí až @10744 ms), zůstane dekodér nastavený na 1079 řádků, kdežto
+             * develop vyrobí 1169 ⇒ trvalý desync po celou 1x3 fázi.
+             *
+             * ⇒ Obojí patří mezi páky, které **nelze substituovat, jen dorovnat ze živého
+             * stavu** — přesně jako `C0F08184` o pár řádků výš (B1001/B992). Tentýž kontext,
+             * tytéž podmínky: až s naším živým readoutem, hodnotově, ne přes `lv_dispsize`.
+             * `lo` se nechává, jak je (šířka 0x77f = 1920-1); mění se jen hi16 na 0x491.
+             * `C0F1A00C` = Bilalův vzorec `(Preview_V << 16) + Preview_H - 1` = 0x0491076F.
+             * Souvisí: [[project_fov_zisk_zmeren_2026_08_23]] · [[HANDOFF_B1014_KOHERENTNI_SADA]] §3 */
+            if (WEAK_READ(b989_route) == 3 && lv && lv_dispsize == 1
+                && WEAK_READ(crop_preset_index) == 1
+                && (shamem_read(0xC0F06804) == 0x0962011Bu || b1017_our_recfg())) {
+                /* ===== B1068 — DOROVNANI MUSI BYT DRIV NEZ CH19 =======================
+                 * B1067 (`id=1067`): `c13seen=0` ⇒ guard neprecetl NIC — ani `c13068_new`,
+                 * ani `hivw_c13_new`, ani fallback `shamem_read(0xC0F13068)`: shadow toho
+                 * registru v okamziku CH19 **jeste neni naplneny**.
+                 * ⇒ Neni to spatna hodnota, je to **poradi**: CH19 se vydava behem
+                 * rekonfigurace, kdezto dorovnani poctu bezelo az kdyz je `C0F06804`
+                 * ZIVE nase. Latch `b1017_our_recfg()` plati uz od okamziku, kdy crop_rec
+                 * nas readout naprogramuje ⇒ dorovnani vystreli driv.
+                 * (Tataz oprava, ktera zabrala u hradla CH19 v B1064.) */
+                uint32_t cv  = shamem_read(0xC0F13068);
+                uint32_t chi = (cv >> 16) & 0xFFFFu;
+                if (!B1089_SAFE
+                    && (cv & 0xFFFFu) == 0x077Fu && chi >= 0x300u && chi <= 0x960u
+                    && chi != (uint32_t)B1079_TV && w13068_rw < 200) {
+                    uint32_t nv = ((uint32_t)B1079_TV << 16) | 0x077Fu;
+                    EngDrvOut(0xC0F13068, nv);
+                    w13068_last = nv; w13068_rw++;
+                }
+                /* ===== B1053 — 1A00C: ROZSAHOVY MATCH + SPRAVNY VZOREC ==============
+                 * Beh B1052 (`pt324121129`) = PRULOM: `11394 = 490076f` (1904x1169) DRZI,
+                 * dosazeno vynucenim `work[9]` na engio chokepointu behem x5 nohy bounce
+                 * (g7 se forsirovat NEMUSEL). Zbyl jediny nesouhlas: `1a00c = 2ff047f`.
+                 * `B1018 a00crw=0` ukazal proc: hradlo cekalo `low16 == 0x076F` (H 1904),
+                 * jenze ziva hodnota ma x5 tvar `0x047F` (H 1152) ⇒ **match se nikdy
+                 * netrefil**. Presne past z predavky §3/2: *hodnotovy match na jednu
+                 * konkretni starou hodnotu*. Nahrazeno rozsahem + asercí cile.
+                 * Vzorec: `FUN_01e0f8b2` pise `((V-1)<<16) | (H-1)`; oba nativni tvary to
+                 * potvrzuji (`4f9076f` pri V=1274, `2ff047f` pri V=768) ⇒ pro 1904x1169
+                 * je to **0x490076F**, ne 0x491076F (stara hodnota mela V o 1 vedle).
+                 * Zdroj (`pcOUT = 7700491`) uz spravny je — 1A00C je jen zastaraly, protoze
+                 * nase `r1` zprava jde pres `fn_153e6`, ktery `fn_0f8b2` nevola. */
+                if (!B1073_GEOM_OFF) {   /* B1088: deklarativni pole nechat nativni */
+                    const uint32_t A00C_TGT = (((uint32_t)B1079_TV - 1u) << 16) | 0x076Fu;
+                    uint32_t av  = shamem_read(0xC0F1A00C);
+                    uint32_t alo = av & 0xFFFFu, ahi = (av >> 16) & 0xFFFFu;
+                    if (alo >= 0x100u && alo <= 0x800u && ahi >= 0x100u && ahi <= 0xA00u
+                        && av != A00C_TGT && wa00c_rw < 200) {
+                        EngDrvOut(0xC0F1A00C, A00C_TGT);
+                        wa00c_rw++;
+                    }
+                }
+                /* ===== B1021 — POSLEDNI REGISTR, KTERY NERIKA 1169: `C0F11394` =========
+                 * Beh 19:26: sada uz drzi cela (`grest=0`, readout zil 31 s, `c13v=491077f`,
+                 * `1a00c=491076f`, `08184=491`, `38024=4910207`, Preview_V 49a/498/49b,
+                 * te2 selOut=1904/1169) a v celem logu zbyva JEDINA nesouhlasici hodnota:
+                 *     `11394 = 4f9076f` = 1904 x **1274**
+                 * To je EEKO SIZE. Ze je to prave ono, mluvi tri veci najednou:
+                 *  1. `C0F1A00C` je podle EEKO dekompilace jeho DVOJCE — obe osy se
+                 *     odvozuji z tehoz payloadu (+0x15c inH / +0x164 inV). A 1A00C jsme
+                 *     timhle zpusobem zapsali a **DRZI** (`a00crw=1`, hodnota sedi) ⇒ EEKO
+                 *     tyhle dva registry neprepisuje per-frame, jak se driv myslelo.
+                 *  2. Signatura zamrznuti je porad tataz: `EekoSsrawToYuvLvPath.c:617
+                 *     TakeSemaphore(hAbortSem)` = YUV stupen se nikdy nedopocita. Presne to
+                 *     dela SIZE, ktery ceka 1274 radku, kdyz jich prijde 1169.
+                 *  3. Bila spodni cast = 768/1169 obsahu v okne, tedy stupen, ktery si
+                 *     drzi starou vysku, je za producentem — a to SIZE je.
+                 * ⚠️ „11394 forcing = DEAD" v deadlistu bylo zmereno, kdyz zbytek sady
+                 * koherentni NEBYL — presne pripad [[feedback_deadend_incomplete_set_lens]].
+                 * Ted je koherentni vsechno ostatni, takze to neni osamocena paka, ale
+                 * dorovnani posledniho clenu. Stejna identita, stejny styl jako 13068/1A00C. */
+                /* B1022 — VYPNUTO. `sz=166` a hodnota se ani jednou neudrzela ⇒
+                 * `C0F11394` je odvozeny registr a tohle bylo jen boj s prepoctem
+                 * (presne ten antipattern, pred kterym varuje deadlist). Nechavam
+                 * kod i citac kvuli dukazu, ale zapis uz nespoustim. */
+                /* ===== B1055 — SIZE DOROVNAT PRIMO (zavod se nedа vyhrat spolehlive) ==
+                 * Behy B1052 vs B1054 maji IDENTICKOU sekvenci, jen jiny vysledek:
+                 *   B1052: r5 zprava @11736 -> SIZE hrana @11780, w9=491 -> `490076f` ✓
+                 *   B1054: r5 zprava @10572 -> SIZE hrana @10615, w9=491 -> `2ff047f` ✗
+                 * ⇒ je to ZAVOD: jestli nase `work[9]` dosedne driv, nez si ho SIZE stage
+                 * v x5 noze precte. `B1050 w9=2` (dva zapisy za sezeni) ho nemuze vyhrat
+                 * spolehlive.
+                 * ALE oba behy taky ukazuji, ze **SIZE je po nastaveni STABILNI** — v B1052
+                 * drzel `490076f` cely beh, tady `2ff047f`. V X1 noze ho nikdo neprepocitava
+                 * (`fn_149ce` je za `g7=1`). ⇒ **primy zapis po x5 noze DRZI.**
+                 * B1021 (166 zapisu bez ucinku) bylo v JINEM rezimu: tehdy jel adopt cizi
+                 * zpravy, sada byla nekoherentni a SIZE se prepocitaval kazdou zpravou.
+                 * Hodnota: `(work9-1)<<16 | (work6-1)` = `(1168<<16)|1903` = **0x490076F**
+                 * — presne to, co B1052 zmeril jako uspesny stav.
+                 * Zadna substituce na `C0F11394` v zivem hooku neni (ta v `v247_hook` je
+                 * mrtvy kod) ⇒ ping-pong jako u 1A00C nehrozi. */
+                if (!B1073_GEOM_OFF) {   /* B1088: deklarativni pole nechat nativni */
+                    const uint32_t SZ_TGT = (((uint32_t)B1079_TV - 1u) << 16) | 0x076Fu;
+                    uint32_t sv  = shamem_read(0xC0F11394);
+                    uint32_t slo = sv & 0xFFFFu, shi = (sv >> 16) & 0xFFFFu;
+                    if (slo >= 0x100u && slo <= 0x800u && shi >= 0x100u && shi <= 0xA00u
+                        && sv != SZ_TGT && w11394_rw < 200) {
+                        EngDrvOut(0xC0F11394, SZ_TGT);
+                        w11394_last = SZ_TGT;
+                        w11394_rw++;
+                    }
+                }
+            }
             if (ha_x5 == 7 && lv && lv_dispsize == 5
                 && WEAK_READ(crop_preset_index) == 1
                 && shamem_read(0xC0F08184) == 0x563u) {
@@ -3283,6 +5688,12 @@ static void v251_idle_task(void *unused)
                 e24_dw_writes = 0;
             }
         }
+        /* B1046 — odzbrojit, jakmile nas 1x3 readout neni ziv. Bez toho by se
+         * re-assert pral s nativnim 3x3/x5 stavem (presne ta chyba, pred kterou
+         * varuje predavka §3: rozsah hodnot NENI identita rezimu, ta je jen
+         * `C0F06804 == 0x0962011B`). */
+        if (shamem_read(0xC0F06804) != 0x0962011Bu) b1046_arm = 0;
+
         if (!lv) continue;
         if (WEAK_READ(crop_preset_index) != 1) continue;
 
@@ -4086,6 +6497,66 @@ static volatile int          pt_dq_w       = 0;
 static volatile int          pt_dq_r       = 0;
 static volatile int          pt_dump_seq   = 0;
 static uint32_t              pt_session_id = 0;
+static uint32_t              pt_run_no = 0;   /* B989: číslo běhu držené NA KARTĚ */
+/* ===== B989 — NÁZVY DUMPŮ: UNIKÁTNÍ PREFIX Z RTC ==================================
+ * User 2026-08-23: „tam je důležitý UNIKÁTNÍ prefix, např. složený podle času. Když
+ * nebude unikátní, tak ho další test stejného buildu přemaže."
+ *
+ * Historie chyby (dvě kola, obě moje):
+ *  1) `pt_session_id = get_seconds_clock()` — ten čas se po VYPNUTÍ resetuje, takže po
+ *     každém studeném startu vyšlo skoro stejné číslo a soubory se přepisovaly.
+ *  2) čítač v `ML/LOGS/PTRUN.TXT` — lepší, ale křehké: selhaný zápis, výměna karty nebo
+ *     smazání LOGS a jsme zase na stejném čísle.
+ *
+ * Řešení: **RTC**. Hodiny v kameře běží dál i po vypnutí, takže `LoadCalendarFromRTC()`
+ * dá pokaždé jiné číslo bez ohledu na cokoli na kartě.
+ *     pt<V><DD><HH><MM><SS>_<seq>_<duvod>.log
+ *     pt1231234 5_001_B.log  ->  varianta 1 · 23. den · 12:34:55 · dump 001 · důvod B
+ * Razítko se bere JEDNOU při startu modulu, takže všechny dumpy jednoho sezení mají
+ * stejný prefix a drží pohromadě. `pt` prefix zůstává ⇒ `analyze_run.sh` (glob `pt*_B.log`)
+ * i přetahovací skripty fungují beze změny. */
+static void pt_init_run_no(void)
+{
+    if (pt_run_no) return;                       /* jen jednou za sezení */
+    struct tm now;
+    now.tm_mday = 0; now.tm_hour = 0; now.tm_min = 0; now.tm_sec = 0;
+    LoadCalendarFromRTC(&now);
+    /* DDHHMMSS jako desítkové číslo; když by RTC z jakéhokoli důvodu vrátilo samé nuly,
+     * spadneme na uptime, ať se aspoň nepřepisuje v rámci jednoho sezení. */
+    uint32_t st = (uint32_t)((now.tm_mday % 100) * 1000000
+                           + (now.tm_hour % 100) * 10000
+                           + (now.tm_min  % 100) * 100
+                           +  now.tm_sec  % 100);
+    if (!st) st = (uint32_t)(get_seconds_clock() & 0xFFFFFF);
+    pt_run_no = st;
+}
+/* varianta + časové razítko.
+ * ⚠️ `%u` ML `snprintf` NEUMÍ — z `%08u` zbylo v názvu literální „u" a všechny běhy se
+ * jmenovaly `pt0u_001_B.log`, takže se přepisovaly (user to poznal na kartě dřív než já).
+ * Používat `%d` / `%x` / `%X` / `%s` / `%c`, nic jiného. Hodnota DDHHMMSS ≤ 31235959,
+ * takže se do `int` vejde bez problému. */
+static uint32_t pt_name_id(void)
+{
+    return pt_run_no;
+}
+static int pt_name_variant(void)
+{
+    return (int)(WEAK_READ(b989_route) & 0xF);
+}
+/* B989 — TÝŽ PREFIX I PRO STAVOVÉ SOUBORY.
+ * `BBOX.TXT`, `BLACKBOX.TXT`, `HANG.LOG`, `B951.TXT` … měly PEVNÁ jména, takže z nich
+ * po sérii testů zůstal vždy jen POSLEDNÍ běh — user si toho všiml na kartě.
+ * Teď nesou stejné razítko jako dumpy, takže se dají porovnávat běhy mezi sebou:
+ *     pt123123455_BBOX_ds5.TXT
+ * (`CRASH0*.LOG` píše ML core, na ta jména nemáme vliv — ty se přepisují dál.) */
+static const char *pt_log_path(const char *name)
+{
+    /* statický buffer: řetězec se používá okamžitě v následujícím `FIO_CreateFile`,
+     * a tyhle zápisy jsou od sebe vteřiny — na volání z různých kontextů to stačí. */
+    static char lp[64];
+    snprintf(lp, sizeof(lp), "ML/LOGS/pt%d%08d_%s", pt_name_variant(), (int)pt_name_id(), name);
+    return lp;
+}
 static volatile int          pt_write_allowed = 0;
 static volatile int          pt_running       = 0;
 static uint32_t              pt_p4_prev       = 0;
@@ -5402,6 +7873,84 @@ static void engb_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 static void engio_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
     engio_total++;
+    /* B1134 — pasivni zaznam KAZDEHO zapisu do C0F11394 vcetne volajiciho */
+    if (B1134_ON && regs[0] == 0xC0F11394u) {
+        uint32_t _i = b1134_w % B1134_RING;
+        b1134_ms[_i]  = (uint32_t)get_ms_clock();
+        b1134_val[_i] = regs[1];
+        b1134_ca[_i]  = (uint32_t)PATCH_HOOK_CALLER();
+        b1134_ctx[_i] = ((uint32_t)lv_dispsize << 28) | (shamem_read(0xC0F06804) & 0x0FFFFFFF);
+        b1134_w++; b1134_seen++;
+    }
+    b1061_snap();   /* B1061 — jednorazovy snimek nativniho stavu */
+    /* ===== B1052 — BLOK PRESUNUT SEM Z `v247_hook` ================================
+     * Beh B1051 (`pt324120823`) vratil `win=0` ⇒ okno vynucovani NIKDY nebezelo.
+     * Duvod: **`v247_hook` nema v modulu zadne instalacni misto** — je to definovana,
+     * ale neregistrovana funkce (zbytek po starsim buildu). Cely B1046 ring, B1049 mi
+     * hold i B1050 vynucovani byly proto od zacatku MRTVY KOD.
+     * ⇒ Pada i muj drivejsi zaver „`fix=0 edges=2` dokazuje, ze work[9] nikdo neprepisuje" —
+     * watcher nebezel, takze nedokazoval nic. Naopak `B1048 w6=480` pri dumpu proti
+     * `B1046_00 B w6=770` v case 13018 ukazuje, ze **work[6] se z 1904 na 1152 PREPISE**.
+     * `engio_hook` @ENGIO_HOOK_ADDR (0xFF290C80) je prokazatelne zivy (`d38 seen=6 subs=2`,
+     * v komentari „~800k calls/dump"). Poucenie: **hook, na kterem stoji mereni, musi mit
+     * vlastni citac pruchodu** — `win=` to ted ma. */
+    /* ===== B1050 — SIZE SE EMITUJE V x5 NOZE BOUNCE, NE V NASI ====================
+     * Beh B1049 (`pt324115337`) stabilizoval vsechno: 32/32 vzorku nas 1x3 readout,
+     * `mi=10004` drzi, `g15c=770 g164=491 pcOUT=7700491`, `req|app=70007` cely cas.
+     * Zbyl `11394 = 2ff047f` (1152x768). `B1027` ukazuje, KDY vznikne:
+     *   10293: 480/300 r5  szP4f9 szA4f9      <- x5 noha bounce
+     *   10627: 770/4fa r1  szP2ff szA2ff      <- nase noha, SIZE UZ je 2ff
+     * ⇒ SIZE se prepsal MEZI temi zpravami, tedy **SIZE stage bezi behem x5 nohy**
+     * (tam je `g7=0`), a v nasi X1 noze uz ne (`g7=1`). Proto se g7 nemusi forsirovat
+     * (7x deadlist) — staci, aby `work[6]/work[9]` nesly nase hodnoty UZ V x5 NOZE.
+     * Okno se proto rozsiruje na `b1017_our_recfg()` = *zivy 1x3 readout NEBO latch*
+     * (latch nastavuje crop_rec v `reg_override_1x3`, tedy pred x5 nohou).
+     * ⚠️ `mi` hold zustava jen na ZIVE X1 hodnote — v x5 noze by se pral s bounce. */
+    if (!B1073_GEOM_OFF && (b1046_arm || b1017_our_recfg())) {
+        b1051_win++;
+        {   /* B1051 — hranove na ZMENU SIZE: zachyti presny okamzik prepisu
+             * a ulozi, co v tu chvili drzela work[6]/work[9]. */
+            uint32_t sz = shamem_read(0xC0F11394);
+            if (sz != b1051_lastsz) { b1051_lastsz = sz; b1046_note('S'); }
+        }
+        b1063_enforce();   /* B1063 — cela RAM sada, synchronne */
+        /* ===== B1076 — vypnout i samostatny w6/w9 blok (B1050) =======================
+         * B1075 (`id=1075`): `bad=4` (we/g164/g144/g46 nativni) — tedy `w6`/`w9` byly
+         * PORAD nase, protoze maji vlastni vynucovaci blok z B1050, ktery hradlo B1075
+         * minulo. User: „chvili disco, pak freeze" ⇒ teklo a pak se zastavilo.
+         * Aktivni zustalo: **te2/mi hold + w6/w9**. Vypinam i je ⇒ zbude ciste te2/mi.
+         *  - tece  ⇒ vinik je `w6`/`w9` (ironicky prave dvojice, ktera vyhrala SIZE)
+         *  - stoji ⇒ vinik je te2/mi hold */
+        if (!B1075_GCFG_OFF) {
+        uint32_t w6b = MEM(B1045_W6_C);
+        if (w6b >= 256u && w6b <= 4096u && w6b != B1048_TH) {
+            MEM(B1045_W6_U) = B1048_TH; MEM(B1045_W6_C) = B1048_TH; b1050_w6++;
+        }
+        uint32_t w9b = MEM(B1045_W9_C);
+        if (w9b >= 256u && w9b <= 2600u && w9b != B1046_TV) {
+            MEM(B1045_W9_U) = B1046_TV; MEM(B1045_W9_C) = B1046_TV; b1050_w9++;
+        }
+        }
+    }
+    if (b1046_arm) {
+        /* B1049 — hold selektoru. Cte se zivy readout, ne `lv_dispsize`. */
+        if (shamem_read(0xC0F06804) == 0x0962011Bu) {
+            uint32_t mi1 = MEM(B1049_MI1 + 0x10);
+            if (mi1 != 1u) {
+                b1049_drift++;
+                b1049_seen_mi = mi1;
+                if (mi1 <= 10u) { MEM(B1049_MI1 + 0x10) = 1u; b1049_fix++; }
+            }
+        }
+        b1046_note('E');
+        uint32_t w9 = MEM(0x01E81C94);
+        if (w9 >= 256u && w9 <= 2600u && w9 != B1046_TV) {
+            MEM(0x01E81C94) = B1046_TV;
+            b1046_fix++;
+            b1046_note('F');
+        }
+    }
+
     uint32_t r = regs[0];
     /* B777b — DISPLAY liveness pulse. The B777 freeze detector keyed on m578_seen
      * and never fired (frz=0) even though the preview was stalled: the MARV writer
@@ -5508,9 +8057,47 @@ static void engio_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
      * 0x0095c028 commit actually uses). Value-matched on the native 1317 forms. */
     if (r == 0xC0F08184 || r == 0xC0F26810) {
         int ha = WEAK_READ(hivw_arm);
-        if (ha >= 1 && lv_dispsize == 1 && WEAK_READ(crop_preset_index) == 1) {
+        /* ===== B989 — GATE `lv_dispsize == 1` PRYČ (běh 2026-08-23 12:39) ==============
+         * Log ukázal rozjetou dvojici: `38024 = 0x0923_0207` (2339, dosedlo) ale
+         * `08184 = 0x525` (1317, NEdosedlo) — a `38070/38080/38094` daly Preview_V = 1278,
+         * tedy nezvednuto. Uživatel mezitím prošel x5 a x10; při návratu do X1 se
+         * `C0F08184` commituje UPROSTŘED rekonfigurace, kdy `lv_dispsize` ještě lže
+         * (dokumentovaná past B744/B753), takže tahle větev nevystřelila — kdežto větev
+         * pro `C0F38024` ds-gate už NEMÁ (B816 ji zahodil přesně z tohoto důvodu).
+         * Výsledek: dvě poloviny téhož zvednutí se rozešly.
+         * Hodnotový match `regs[1] == 0x525` je identita sám o sobě: nativní x5 má 0x563,
+         * x10 taky, takže cizí režim nemůžeme trefit. Gate na `ds` je tedy zbytečný a
+         * škodlivý — pryč, stejně jako u 38024.
+         * MIMOCHODEM z toho plyne i užitečná věc: **Preview_V se odvozuje z `C0F08184`,
+         * ne z `C0F38024`** — v tomhle běhu bylo 38024 zvednuté a Preview_V přesto 1278. */
+        if (ha >= 1 && WEAK_READ(crop_preset_index) == 1) {
             uint32_t tgt = 0;
+            /* ===== B996 — OKNO MUSÍ ODPOVÍDAT POČTU DODANÝCH ŘÁDKŮ, NE VYČTENÝCH ====
+             * Běh 2026-08-23 16:31 měl VŠECHNO na 1169 (`pcV`, `g144`, `g164`, `g188`,
+             * `te2v`, `c13v`, `EQUAD outV`) a přesto `fp=226` a stall — a v obraze
+             * vodorovný předěl. Změřeno: největší jasový skok je na řádku **246 z 480
+             * = 51,2 %**, kdežto `1169 / 2339 = 50,0 %`. To není náhoda:
+             *   CH19 se skipem 2:1 dodá **1169** řádků (přes celou výšku), ale develop
+             *   okno (`C0F08184`=2339, `Preview_V`=2300) jich čeká **2339** ⇒ druhá
+             *   polovina okna se nikdy nevyplní ⇒ předěl přesně v půlce a job umře.
+             * Zvednutí na 2339 bylo správné, DOKUD CH19 nedecimoval (jinak by se
+             * decimoval už oříznutý výřez — chyba B84). Jakmile CH19 půlí, musí okno
+             * půlit s ním. ⇒ při `dev_dec_arm >= 3` je cíl 1169. */
             switch (ha) { case 2: tgt = 1600; break; case 3: tgt = 2000; break; case 4: tgt = 2339; break; }
+            /* ===== B999 — DVA REGISTRY, DVĚ RŮZNÉ ROLE (nespojovat!) ==================
+             * V B996 jsem srazil na 1169 OBA a to bylo špatně. Běhy to rozsoudily:
+             *   16:31  08184=2339, 38024=2339 (Preview_V 2300)  -> předěl přesně v 50 %
+             *   16:42  08184=1169, 38024=2339                   -> ŽIVÝ obraz (fp=820!),
+             *                                                      ale pořád starý výřez
+             * ⇒ Role jsou různé:
+             *   `C0F08184` = kolik ze SNÍMANÉ VÝŠKY producent propustí (rozsah zdroje).
+             *                Musí zůstat **2339**, jinak CH19 nemá přes co skipovat a
+             *                spodek se nikam nedostane (proto 16:42 nemělo FOV).
+             *   `C0F38024` = kolik ŘÁDKŮ develop zpracuje (z něj Canon odvodí Preview_V).
+             *                Musí být **1169**, protože tolik jich CH19 doopravdy dodá —
+             *                jinak čeká 2300 a druhá polovina okna zůstane prázdná
+             *                (přesně ten předěl v 50 % z 16:31).
+             * Okno tedy zůstává otevřené a mění se jen počet zpracovávaných řádků. */
             if (r == 0xC0F08184) {
                 hivw_e_seen184++;
                 if (tgt && regs[1] == 0x525u) { regs[1] = tgt; hivw_e_subs184++; }
@@ -5530,6 +8117,83 @@ static void engio_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
      * window (C0F08184 = 2339) so develop reads the full FOV height. Mirrors the
      * proven hivw val-match: seen unconditionally (path/rate + real form), subst
      * gated on the same d2f_src>=2 arm as the crop_rec producer half + 1x3 X1. */
+    /* ===== B1005 — Preview_V SKUPINA (Bilalovy vzorce, ověřené na 5D3) ==============
+     * Běh 2026-08-23 17:09 dostal na 1169 ÚPLNĚ VŠECHNO:
+     *   08184=491 · 38024=4910207 (`d38 seen=8 subs=8`) · g144=491 · g164=491
+     *   pcV=1169 · te2v=1169 · CWIN V188=1169 · EQUAD outV=1169 · c13 13/13
+     *   a **bílá oblast zmizela úplně** (měřeno: žádný světlý pás).
+     * Jediné, co zůstalo na staré výšce:
+     *   `38070 = 90501e6`, `38080 = 9030002`, `38094 = 9060000`  →  Preview_V = **2300**
+     * To je ta skupina, kterou Canon odvodil při PRVNÍ rekonfiguraci (kdy okno ještě bylo
+     * 2339) a už ji nepřepočítal. Develop tedy pořád zpracovává 2300 řádků, i když všechno
+     * ostatní říká 1169 — a to je ten zbývající růžový proužek dole.
+     * Vzorce jsou Bilalovy a dnes ráno jsme je na 5D3 ověřili na ŠESTI registrech naráz:
+     *     38070 = ((Preview_V + 0x9) << 16) | (Preview_H/4 + 5)
+     *     38080 = ((Preview_V + 0x7) << 16) | 2
+     *     38094 =  (Preview_V + 0xa) << 16
+     * `Preview_H` (1924) se nemění, takže 38078/3807C/380A0 zůstávají — mění se jen tyhle tři.
+     * Pro Preview_V = 1169:  hi16 = 0x49A / 0x498 / 0x49B. */
+    /* ===== B1013 — JEDNOTNÁ IDENTITA: „běží NÁŠ readout?" =============================
+     * Běh 2026-08-23 17:52 zamrzl **už ve 3x3**, a log říká proč:
+     *   `ph=0/0 dda=0` (automat se nepřeklopil — readout nikdy nebyl náš)
+     *   `pv seen=12 subs=12` a `d38 seen=4 subs=4`   ← přesto vystřelily, ve 3x3 fázi!
+     * `pv` (B1005) neměl na readout vazbu ŽÁDNOU a `38024` (B1004) měl rozsah `0x300..0xA00`,
+     * který pohodlně trefí i nativní 3x3 (`0x525`). Nutit `Preview_V = 1169` do 3x3 = freeze.
+ *
+     * Rozsahové hradlo byla polovičatost. Jednoznačná identita existuje a je čitelná i uvnitř
+     * hooku: **`C0F06804 == 0x0962011B`** = běží náš 1x3 readout. Ring navíc ukázal, že
+     * `6804` se přepne DŘÍV než naše hodnoty (R25: `6804=962011b`, `184=525`), takže se to
+     * stihne — na rozdíl od `lv_dispsize`, které v tu chvíli lže, i od automatu, který se
+     * překlápí až po ustálení.
+     * ⇒ Tuhle podmínku dostávají VŠECHNY tři jednorázové substituce. */
+    if (WEAK_READ(b989_route) == 3 && WEAK_READ(crop_preset_index) == 1
+        && shamem_read(0xC0F06804) == 0x0962011Bu
+        && (r == 0xC0F38070 || r == 0xC0F38080 || r == 0xC0F38094)) {
+        uint32_t hi  = (regs[1] >> 16) & 0xFFFF;
+        uint32_t tgt = (r == 0xC0F38070) ? (uint32_t)B1079_TV + 9u
+                     : (r == 0xC0F38080) ? (uint32_t)B1079_TV + 7u
+                                         : (uint32_t)B1079_TV + 10u;
+        if (hi >= 256u && hi <= 2600u && hi != tgt) {
+            regs[1] = (tgt << 16) | (regs[1] & 0xFFFFu);
+            pv_e_subs++;
+        }
+        pv_e_seen++;
+    }
+    /* ===== B1014 — `C0F1A00C`: POSLEDNÍ REGISTR NA STARÉ VÝŠCE, A JE BILALŮV ========
+     * Běh 2026-08-23 17:50 měl konečně VŠECHNO srovnané:
+     *   ph=1/5 · dda=3 · c13 18/17 (počet decimován) · 08184=491 · 38024=4910207
+     *   pv 6/6 (Preview_V=1169) · g144=491 · g164=491 · pcV=1169 · EQUAD outV=1169
+     *   te2 selOut=1904/1169 · CWIN V188=1169
+     * A přesto obsah pořád 768 řádků (bílá od 65,4 % = 768/1169). Hledání zdroje té 768
+     * skončilo u řádku `SC2`:
+     *   `1a00c = 4f9076f`  =  1904 x **1274**   ← jediný registr, co zůstal na staré výšce
+     * `C0F1A00C` je přitom **v Bilalově seznamu** a má u něj přesný vzorec:
+     *     `1A00C = (Preview_V << 16) + Preview_H - 1`
+     * Pro Preview_V = 1169, Preview_H = 1904 ⇒ `(1169<<16) | 1903` = **0x0491076F**.
+     * (Dvojče `C0F11B9C` na 5D3 čte 0 = neaktivní, tak se ho nedotýkáme.)
+     * Identita jako u všech ostatních jednorázových substitucí: náš readout musí žít. */
+    if (r == 0xC0F1A00C) a00c_raw++;   /* B1017: syrovy pocet, ODDELENE od hradla —
+                                        * `s/s=0/0` driv neslo odlisit „nepsalo se"
+                                        * od „hradlo nesedlo". */
+    if (r == 0xC0F1A00C && WEAK_READ(b989_route) == 3
+        && WEAK_READ(crop_preset_index) == 1
+        && b1017_our_recfg()) {                                    /* B1017 */
+        a00c_seen++;
+        /* ===== B1054 — SJEDNOTIT HODNOTU S DOROVNANIM (dva NASE zapisy se prebijely) ==
+         * Beh B1053 (`pt324121838`): `a00c raw=135 s/s=135/135 val=491076f` a soucasne
+         * `a00crw=135`. Tj. **dva nase vlastni zapisy do C0F1A00C se 135x prestrilely**:
+         * dorovnani pise `0x490076F`, tahle substituce ho hned prepsala na `0x491076F`.
+         * (Nase `EngDrvOut` projde nasim vlastnim engio hookem — na to pozor obecne.)
+         * Spravna je ROM hodnota: `FUN_01e0f8b2` pise `((V-1)<<16)|(H-1)`, coz potvrzuje
+         * i nativni `4f9076f` pri V=1274 (0x4F9 = 1273) a `2ff047f` pri V=768 (0x2FF = 767).
+         * ⇒ hi16 pro V=1169 je **1168 (0x490)**, ne 1169. Bilaluv vzorec `Preview_V<<16`
+         * ma V o jedno vys — jeho registr ma zjevne jinou konvenci nez tenhle. */
+        uint32_t hi = (regs[1] >> 16) & 0xFFFF;
+        if (hi >= 256u && hi <= 2600u && hi != (uint32_t)B1079_TV - 1u) {
+            regs[1] = (((uint32_t)B1079_TV - 1u) << 16) | (regs[1] & 0xFFFFu);
+            a00c_subs++;
+        }
+    }
     if (r == 0xC0F38024) {
         d38_e_seen++;
         d38_e_last = regs[1];
@@ -5542,8 +8206,18 @@ static void engio_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
          * 1x3 preset are identity enough. */
         if (WEAK_READ(d2f_src) >= 2
             && WEAK_READ(crop_preset_index) == 1
-            && (regs[1] >> 16) == 0x525u) {
-            regs[1] = (2339u << 16) | (regs[1] & 0xFFFFu);   /* 0x05250207 -> 0x09230207 */
+            /* B1004 — i tady cílově: `d38 seen=8 subs=0` znamená, že Canon píše rovnou
+             * 2339 a match na 0x525 nikdy nesedne. */
+            && ((regs[1] >> 16) == 0x525u
+             || (WEAK_READ(b989_route) == 3
+                 && shamem_read(0xC0F06804) == 0x0962011Bu      /* B1013 */
+                 && (regs[1] >> 16) >= 0x300u
+                 && (regs[1] >> 16) <= 0xA00u && (regs[1] >> 16) != (uint32_t)B1079_TV))) {
+            {   /* B996 — týž cíl jako u C0F08184: s decimujícím CH19 je to 1169 */
+                uint32_t dtgt = (WEAK_READ(b989_route) == 3 || WEAK_READ(dev_dec_arm) >= 3)
+                              ? (uint32_t)B1079_TV : 2339u;   /* B997 */
+                regs[1] = (dtgt << 16) | (regs[1] & 0xFFFFu);
+            }
             d38_e_subs++;
         }
         /* B842 — x5 WIDTH BLOCK step 2: develop follow for the 6804=0x0566011B framing.
@@ -5773,9 +8447,48 @@ static void engio_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
         c13068_patched++;
         return;
     }
+    /* ===== B1012 — POČET SE PÍŠE JEN JEDNOU, TAKŽE NESMÍ VISET NA `dev_dec_arm` ====
+     * Běh 2026-08-23 17:45: automat se překlopil správně (`ph=1/5`, `dda=3`), `08184=491`,
+     * `38024=4910207`, `pv 24/24` — a přesto `c13 seen=1 subs=0 new=0`.
+     * **`C0F13068` se za celé sezení zapíše JEDNOU**, během rekonfigurace — tedy dřív,
+     * než se automat stihne překlopit do fáze 1. Substituce byla ale hradlovaná na
+     * `dev_dec_arm`, který se schválně zapíná až po ustálení readoutu ⇒ ten jediný zápis
+     * jsme minuli a `c13068_new` zůstalo 0. A protože na něm visí celý mirror
+     * (`g144`, `g164`, `PreviewCtrl`, te2), zůstalo všechno na 1274.
+     * (`184 seen=1` říká totéž o `C0F08184` — proto u něj hodnotové dorovnání existuje.)
+     * ⇒ Počet patří mezi **hodnotově matchované** páky (rozsah `hi` ho identifikuje sám),
+     *   takže se armuje z `b989_route`, ne z `dev_dec_arm`. CH19 (skutečná změna EDMACu)
+     *   zůstává na živém readoutu — ta se totiž píše per-job a stihne se srovnat. */
+    /* B1001 — u trasy 3 se počet SROVNÁVÁ NA 1169, ať přijde v jakékoli podobě.
+     * Běh 16:42 měl `08184 = 1169`, ale počet vyšel 0x437 (1079) a naše úzké hradlo
+     * [0x900,0x960] ho minulo ⇒ CH19 skip se vůbec neuplatnil (`c13s = 2/0`) a obraz
+     * byl sice živý, ale s původním výřezem. Počet, okno i CH19 musí říkat TOTÉŽ číslo,
+     * a tím číslem je 1169 (= 2339 se skipem 2:1). Rozsah 0x300..0x960 pokrývá obě
+     * podoby, které se v X1 s naším readoutem vyskytly (0x437 i 0x923). */
+    if (WEAK_READ(b989_route) == 3 && hi >= 0x300 && hi <= 0x960 && hi != 0x491) {
+        /* B1017 — zmerit, ktera cesta identity v tuhle chvili plati (a jestli vubec) */
+        if (shamem_read(0xC0F06804) == 0x0962011Bu) c13ord_live++;
+        else if (WEAK_READ(b1017_ro_live) != 0)     c13ord_latch++;
+        else                                        c13ord_none++;
+    }
+    if (WEAK_READ(b989_route) == 3 && b1017_our_recfg()                        /* B1017 */
+        && hi >= 0x300 && hi <= 0x960 && hi != 0x491) {
+        uint32_t nval = ((uint32_t)B1079_TV << 16) | lo;
+        regs[1] = nval; c13068_new = nval; c13068_patched++;
+        return;
+    }
     int arm = WEAK_READ(dev_dec_arm);
     if (arm < 1) return;
-    if (lv_dispsize != 1 || WEAK_READ(crop_preset_index) != 1) return;
+    /* ===== B991 — GATE `lv_dispsize == 1` PRYČ (běh 2026-08-23 15:49) ==================
+     * Log: `c13s = 12/0` — zápis přešel přes hook DVANÁCTKRÁT a ani jednou se
+     * nesubstituoval, takže `c13l = 0x0923077f` (2339) zůstal, kdežto CH19 už dodával
+     * 1169. Přesně ta desynchronizace, na kterou padly B59 i B61 — a proto byl obraz
+     * roztrhaný (změřeno: 21 ze 120 řádků nese spodek snímku, zbytek starý stav).
+     * Příčina je TÁŽ past jako u `C0F08184` a `C0F38024`: tenhle počet se commituje
+     * UVNITŘ rekonfigurace, kde `lv_dispsize` ještě lže (B744/B753, B816).
+     * Identita je i bez něj dost silná: `hi ∈ [0x900,0x960]` = 2304..2400 řádků nastane
+     * JEN s naším 1x3 readoutem (3x3 má 0x525 = 1317, x5 má 0x437 = 1079), plus preset. */
+    if (WEAK_READ(crop_preset_index) != 1) return;
     /* only the count write (high16 ~2339) — leave other C0F13068 writes untouched */
     if (hi >= 0x900 && hi <= 0x960) {
         if (arm >= 2) {
@@ -5883,6 +8596,102 @@ extern volatile int __attribute__((weak)) b4_target;  /* staged target V (crop_r
 extern volatile int __attribute__((weak)) b4_diag;    /* BUILD 45 — 1 = write DISTINCT sentinels (propagation probe). */
 /* BUILD 45 readback of the SOURCE buffer right after sentinel write (confirms RMW stuck). */
 static volatile uint32_t b4_sent_rb[5] = {0};
+/* ===== B1126 — LEGITIMNI CESTA K `g7 = 0` ======================================
+ * `id=1125`: cely balik dosedl a EEKO POPRVE spocitalo spravne (`rV=49/90`,
+ * `outV=1274` = presna velikost HD bufferu). Zbylo jedine: `C0F11394 = 0`, SIZE
+ * se NERE-EMITUJE. Duvod je v memory od 08-24: `fn_149ce` (jedina cesta k
+ * `fn_05894` -> SIZE) je u volajicich za `g_config[+0x1c] == 0` — u nas `g7 = 1`.
+ *
+ * ⛔ FORSIROVAT `g7=0` v RAM NELZE: 7x proven mrtve, 4x battery-pull (B889-B891, B897).
+ * ✅ Ale `g7` NENI nase pole — je to KOPIE ze zpravy. Overeno ze CTYR SMERU:
+ *   1) Ghidra: `FUN_00511004(param_1)` = alloc **0x6c** s tagem EekoSsrawToYuvLvPath,
+ *      `memcpy(msg, param_1, 0x6c)`, maska `+0x68`, send. Stejny tvar jako
+ *      `FUN_00510FB8`, jen mensi zprava.
+ *   2) syrovy ARM na 0xFF511004: instrukci po instrukci totez (prvni instrukce
+ *      `e92d4070` = TATAZ jako u B4 hooku ⇒ `patch_hook_function` sedne stejne).
+ *   3) syrovy Thumb, EEKO `fn_153e6`:  `ldr r0,[r6,#16]` ; `str r0,[r4,#28]`
+ *      ⇒ **`g_config[+0x1c] <- msg[+0x10]`**.
+ *   4) pokus o vyvraceni: literal `0x01E81A80` je v CELEM ROM na 3 mistech, vsechna
+ *      v EEKO blobu (`01E14C24` fn_149ce, `01E15584` fn15178+fn_153e6, `01E15994`)
+ *      ⇒ zadny ICU kod na g_config nesaha; jiny zapisovatel `+0x1c` NEEXISTUJE.
+ *
+ * ⇒ Patchujeme `msg[+0x10] = 0` na vstupu `FUN_00511004`, synchronne, jako Bilal.
+ * ⚠️ Stara pricina padu (`fn149ce INPUT = prev_v 2295 x magnify > buffer`) tady
+ * NEPLATI: `g_config+0x214` (prev_v) jsme zamerne nechali na **1274** — presne
+ * velikost bufferu. Presto je to paka, po ktere 4x letela baterka: cist opatrne. */
+/* ===== B1133 — `g7 = 0` ZPET, poprve do SPRAVNEHO kontextu ====================
+ * Bisekce `id=1132` rozhodla: s opravenym hradlem (zivy readout) balik **drzi 27 s**,
+ * zadny hard hang, vypocet spravny (`rV=49/90`, `outV=1274`) — ale obraz stoji,
+ * protoze `g7=1` ⇒ SIZE zustava nativni `4f9076f` ⇒ producent (2340) a konzument
+ * (1274) si neodpovidaji. `g7` je posledni chybejici clanek.
+ *
+ * HRADLO `fn_149ce` OVERENO SYROVYM DISASMEM (ne prevzato ze zapisu):
+ *   1e1518e  ldr r4,[pc] -> 0x01E81A80     ; r4 = g_config
+ *   1e151ce  mov r8, r4                    ; r8 = g_config
+ *   1e1530e  mov r5, r8                    ; r5 = g_config
+ *   1e153a0  ldr r0, [r5, #28]             ; r0 = g_config[+0x1c]
+ *   1e153a2  cbnz r0, 0x1e153be            ; != 0 -> PRESKOC
+ *   1e153b2  bl  0x1e149ce                 ; -> bl 0x1e05894 = SIZE writer
+ * ⇒ volani probehne JEN kdyz `g_config[+0x1c] == 0`.
+ *
+ * ⚠️ `g7` je paka po ktere 6x letela baterka — ale VSECH 6x do spatneho kontextu
+ * (nativni geometrie nebo 3x3 readout). Ted poprve: zivy 1x3, balik dosedly a
+ * drzici, vypocet spravny. Hradlo navic vyzaduje `b1131_armed` (= zivy readout
+ * 962011b + 5 s), takze se NEMUZE zopakovat chyba z B1126/B1130/B1131. */
+#define B1126_ON        0   /* B1134: cisty nativni recon */
+#define B1126_HOOK_ADDR 0xFF511004
+#define B1126_HOOK_ORIG 0xE92D4070   /* push {r4,r5,r6,lr} — overeno syrovym disasmem */
+#define B1126_OFF       0x10u        /* -> g_config +0x1c  (fn_153e6: str r0,[r4,#28]) */
+static void b1126_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
+{
+    b1126_hits++;
+    volatile uint32_t* m = (volatile uint32_t*)regs[0];
+    if (!m) return;
+    b1126_pre = m[B1126_OFF/4];
+    /* ===== B1127 — RECON, NULA ZAPISU ==========================================
+     * `id=1126` zamrzlo vterinu po startu a musela ven baterka. Pricina byla MOJE:
+     * hradlo tohohle hooku bylo jen `crop_preset_index == 1`, zatimco cely zbytek
+     * balíku (HIV rovina, pomer, g164) ceka na FOTKU. Zprava ale prichazi uz pri
+     * setupu cesty ⇒ `g7 = 0` doraziloDO NATIVNI GEOMETRIE = presne ta konfigurace,
+     * ktera je 7x proven mrtva. Netestovala se hypoteza, reprodukoval se stary pad.
+     * (Tyz vzorec jako B1121: nejnebezpecnejsi paka na volnejsim hradle nez partneri.)
+     *
+     * Tahle karta proto **nic nezapisuje**. Jen zjisti, jestli je to okno vubec
+     * pouzitelne: kolikrat zprava prijde, KDY (ms od nacteni), v jakem `ds`/presetu,
+     * a jaka je nativni hodnota `msg[+0x10]` — tu jsme nikdy nevideli. */
+    if (!b1127_have) {
+        b1127_have = 1;
+        for (int _i = 0; _i < 7; _i++) b1127_w[_i] = m[_i];
+        b1127_ms_first = (uint32_t)get_ms_clock();
+        b1127_ds_first = (uint32_t)lv_dispsize;
+        b1127_pr_first = (uint32_t)WEAK_READ(crop_preset_index);
+    }
+    b1127_ms_last = (uint32_t)get_ms_clock();
+    if (WEAK_READ(crop_preset_index) == 1) b1126_gate++;
+    /* ===== B1128 — `g7 = 0` jako POSLEDNI clanek =================================
+     * Recon `id=1127`: zprava chodi **1132x za 48 s = ~23,6 Hz**, ne jednou pri
+     * setupu ⇒ **okno neni problem**, da se trefit kdykoli. B1126 nezabilo okno,
+     * zabilo ho moje volne hradlo (`g7=0` samo do nativni geometrie = 7x mrtva
+     * konfigurace). Recon taky ukazal, ze `g7` se z teto zpravy obnovuje 23x/s ⇒
+     * stary RAM force byl navic prubezne vracen.
+     *
+     * PRAVIDLO (po treti stejne chybe v jedne session): nova paka nesmi mit
+     * VOLNEJSI hradlo nez kterykoli jeji partner. Tohle je proto NEJPRISNEJSI
+     * hradlo v cele karte — `g7` vystreli az kdyz je KAZDY ostatni clanek
+     * potvrzene dosedly, a pri 23,6 Hz se trefi okamzite potom. */
+    if (B1126_ON
+        && b1131_armed                 /* B1133: zivy 1x3 readout + 5 s */
+        && WEAK_READ(crop_preset_index) == 1
+        /* B1130: #24 je mimo hru, partneri jsou tihle tri */
+        && b1113_wr   > 0        /* g_config +0x144/+0x164 = 2340       */
+        && b1114_wr   > 0        /* pomer 49/90 + g_config[1]=0         */
+        && b1124_mask_done == 0x3fu) {   /* CELA HIV rovina na 2339     */
+        if (!b1128_ready) { b1128_ready = 1; b1128_ms_first = (uint32_t)get_ms_clock(); }
+        if (b1128_pre == 0xFFFFFFFFu) b1128_pre = m[B1126_OFF/4];
+        if (m[B1126_OFF/4] != 0u) { m[B1126_OFF/4] = 0u; b1128_wr++; b1126_wr++; }
+    }
+    b1126_post = m[B1126_OFF/4];
+}
 static volatile int      b4_install_ret = -1;
 static volatile uint32_t b4_hits   = 0;
 static volatile uint32_t b4_writes = 0;
@@ -6003,6 +8812,12 @@ static void b4_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
      * co jsme si při prvním zápisu přečetli. Bez toho by tu naše hodnota zůstala i po
      * vypnutí položky a další běh by měřil zbytek po předchozím (přesně ta past, na kterou
      * BBOX u te2 varuje „LEFTOVER ... POWER CYCLE"). */
+    /* B989 — návrat živé X1 entry do nativní podoby, synchronně na témž chokepointu.
+     * Sahá se na CIZÍ nativní strukturu, takže návrat musí být spolehlivý (B979). */
+    if (b989_saved && b989_quad && WEAK_READ(b989_route) != 1) {
+        for (int k = 0; k < 0x38; k += 4) MEM(b989_quad + k) = *(uint32_t*)&b989_sav[k];
+        b989_saved = 0; b989_quad = 0;
+    }
     if (b983_wrote && !(WEAK_READ(b983_dec) & 1) && !WEAK_READ(b988_x1)
         && b983_nat_dir != 0xFFFFFFFF) {
         EngDrvOut(B983_HDV_DIR,  b983_nat_dir);      /* směr zpět PRVNÍ = odpojit */
@@ -6016,39 +8831,479 @@ static void b4_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
     uint32_t p1 = regs[0];
     b4_p1 = p1;
     if (!p1 || (p1 & 3)) return;
-    /* B988 — HD-V fit v X1. Sedí ZDE, mimo hradlo `p[0]==5`, protože X1 nese record 1.
-     * Nic jiného se nemění: PreviewCtrl, kompozitorové okno i te2 zůstávají nativní na
-     * 1274 — jednotka jen nacpe 2339 nasnímaných řádků do těch 1274, které buffer má.
-     * Když se objeví spodek obrazu, je páka i cesta prokázaná; desqueeze (na 800) je pak
-     * až druhý krok. */
+    {   /* B1027 — zaznamenat KAZDOU zpravu, jeste pred jakymkoli hradlem */
+        volatile uint32_t *q = (volatile uint32_t *)p1;
+        int j = b27_head;
+        uint32_t ih = q[0x15c/4] & 0xFFFFu;
+        /* B1035 — citac MUSI byt tady, mimo jakekoli hradlo. Poprve jsem ho dal dovnitr
+         * bloku, jehoz hradlo na nem samo zavisi = nikdy by se nezvysil. */
+        if (ih != 0x770u && ih >= 0x100u && ih <= 0x800u) b1035_c2++;
+        b27[j][0] = (uint32_t)get_ms_clock();
+        b27[j][1] = ih;
+        b27[j][2] = q[0x164/4] & 0xFFFFu;
+        /* B1032 — POLE SE MI PREKRYVALA: `ro12<<8` zasahovalo do bitu 16-19, kde uz sedel
+         * `sizeV<<16`, takze se `ro` i `sz` v logu michaly (musel jsem to dekodovat rucne).
+         * Readout patri do vlastniho pole, ne do flagu. */
+        b27[j][3] = (q[0] & 0xFFFFu) | (((shamem_read(0xC0F06804) >> 16) & 0xFFFFu) << 16);
+        b27[j][4] = ((shamem_read(0xC0F11394) >> 16) & 0xFFFFu) << 16
+                  | (ih == 0x770u ? 1u : 0u)
+                  | (b1017_our_recfg() ? 2u : 0u)
+                  | (shamem_read(0xC0F06804) == 0x0962011Bu ? 4u : 0u)
+                  | (WEAK_READ(b1017_ro_live) ? 8u : 0u)
+                  | ((WEAK_READ(b1017_ro_hits) >= 1) ? 16u : 0u)    /* B1029 */
+                  /* B1031 — ZAZNAMENAT PRIMO `6804` A PRESET. B1030 postavilo hradlo na
+                   * „nativni 3x3 readout" a `adopt` je porad 0, takze bud v tu chvili
+                   * `6804` neni 0x0528011B, nebo neplati jina cast hradla. Prestavam
+                   * hadat: horni nibbly `6804` a preset jdou primo do radku. */
+                  | ((WEAK_READ(crop_preset_index) == 1) ? 32u : 0u)
+                  | (WEAK_READ(b1032_bnc) ? 64u : 0u)
+                  | ((b1035_c2 >= 2) ? 128u : 0u);   /* B1035 */
+        b27[j][5] = 0;
+        b27_last = j;
+        b27_head = (j + 1) % B27_N;
+        if (b27_cnt < B27_N) b27_cnt++;
+    }
+    /* ===== B989 — X1 KOHERENTNÍ SADA (nahrazuje B988 zápis HD-V registrů) ============
+     * Běh B988 var. 1 (2026-08-23) byl KLÍČOVÝ, i když FOV nezvětšil. Co změřil:
+     *  ✅ `C0F08184`+`C0F38024` = 2339 dosedlo a **Canon si z toho SÁM přepočítal celou
+     *     Preview_V skupinu**: `38070` hi 0x507→0x905, `38080` 0x505→0x903,
+     *     `38094` 0x508→0x906. Bilalovými vzorci (+9/+7/+0xa) to dává shodně
+     *     **Preview_V 1278 → 2300**. Develop tedy ZPRACOVÁVÁ 2300 řádků.
+     *  ✅ Obraz zůstal ŽIVÝ (`LVBUF: LIVE`), 74 s v našem 1x3 readoutu, žádný Err70.
+     *  ❌ FOV se ale nezměnilo — změřeno na dvojici N (nearmovaná) / R (armovaná) z JEDNOHO
+     *     běhu, korelací svislého profilu statické části scény: **s = 1,027**, kdežto fit
+     *     2339→1274 by dal s = 1,836. Měřítko se nezměnilo vůbec.
+     *  ❌ HD-V jednotka (`C0F11BC8`) drží zapsané hodnoty, ale NEPŘEVZORKOVÁVÁ.
+     *
+     * PROČ: v X1 dumpu mají jednotky, které v řetězu OPRAVDU jsou, vyplněné in-dims
+     * i v bypassu:  `11a98=077f 11a9c=0437077f` (unit A88) · `11ad8=0437 11adc=0437077f`
+     * (unit AC8) = 1920x1080. Jednotka `BC8` má nativně VŠECHNO nulové — Canon do ní
+     * nikdy nic nenapsal, protože v LV řetězu 5D3 není. Zapsat ji jde, ale nic to nedělá.
+     *
+     * ČÍM TEDY: v X1 se resampler zapíná přes **te2 entry (1,4) @ 0x01E4CD54** — a to je
+     * KAMEROU PROKÁZANÉ (B102, 2026-08-01: kompletní entry → `11ac8` 0x80000000→0,
+     * `11acc=0x00200040` = 1/2, `11ad8=539`; EEKO si jednotku přepnul SÁM).
+     * Živý stav entry teď: `sel=cd54 selOut=1904/1274`, poměr `+0x50/+0x54 = 1/1` = bypass.
+     *
+     * SADA (každý díl zvlášť prokázaný, dohromady poprvé):
+     *   1) `C0F08184`+`C0F38024` = 2339  → Preview_V 2300     (prokázáno dnes)
+     *   2) te2 (1,4): in 1904x2300 → out 1904x1150, flagy 0/0, poměr V **1/2**
+     *      (1/2 = přesně ten tvar, který B102 naměřil funkční)
+     *   3) kompozitorové okno `+0x184/+0x188` = 476/1150       (partner z B102)
+     * Výsledek má být: CELÁ scéna (i spodek) v horních 1150 řádcích okna.
+     * Poměr stranami zatím NEsedí (to je krok 2), kritérium je FOV. */
+    /* ===== B1006 — CELÁ SADA NA JEDNOM MÍSTĚ, KAŽDÝ JOB ============================
+     * Běh 2026-08-23 17:17 to ukázal jako strukturální problém, ne jako další dílčí chybu:
+     *     pv seen=24 subs=24 · 38070=49a01e6 ✅ (Preview_V = 1169, B1005 zabralo)
+     *     08184=491 ✅ · 38024=4910207 ✅
+     *     ❌ pcV=768 (wr=0) · g15c=480 · g164=4fa · g144=300 · EQUAD 1152x768
+     *        `c13 seen=1` ⇒ per-job blok proběhl JEDNOU, brzy, a pak už se state hnul dál
+     * Tři různá pole, tři různé hodnoty (1152 / 1274 / 768) = úplná nekoherence.
+     *
+     * PROČ: sadu jsem rozprostřel do TŘÍ hookovacích kontextů s různým časováním, a každý
+     * z nich zapisuje jen když se zrovna trefí. Každý běh proto dosedne jiná podmnožina —
+     * to nemůže zkonvergovat, ať opravím jednotlivostí kolik chci. (Osm kol dneška.)
+     *
+     * ŘEŠENÍ: jedno místo, které KAŽDÝ JOB srovná celou sadu na cíl. `b4_hook` je přesně
+     * ten per-job chokepoint (a je to jediné místo, kde se smí sahat na te2 — B903:
+     * te2 z tiku = hard hang). Zápisy jsou cílové (rozsah + cíl), takže je jedno, jakou
+     * podobu tam kdo zrovna nechal. */
+    /* ===== B1023 — SADA SE SMI DOTKNOUT JEN NASI VLASTNI ZPRAVY ===================
+     * Beh 19:47 (B1022) je PRULOM i chyba najednou:
+     *   `B1022 src=4 pay=4800491 pcv=1169` a `EQUAD outV=1169` ⇒ zapis na ZDROJ
+     *   **funguje** — `PreviewCtrl` outV poprve v historii nasledoval. To se pres DEST
+     *   nikdy nepovedlo.
+     *   Jenze `pay=4800491` rika, ze zprava, kterou jsme patchli, mela `+0x15c = 0x480`
+     *   (1152) = **zaznam 5 / x5 geometrie** (`B4RING: c:0480/0491/r5`), a my jsme do ni
+     *   vrazili V=1169 pri H=1152. Nekoherentni zprava hned pri prvotni konfiguraci
+     *   ⇒ Err70 jeste ve 3x3, presne jak to user popsal.
+     * Blok mel totiz hradlo jen `b989_route==3 && preset==1` — **zadnou identitu zpravy
+     * ani readoutu**. Je to potreti tataz chyba jako B1019/B1020, tak at uz je posledni:
+     *   (a) zprava musi popisovat NASI sirku (`+0x15c` lo16 == 0x770 = 1904),
+     *   (b) a nas 1x3 readout musi zit (jinak sahame do nativni 3x3 faze).
+     * Obe podminky plati pro DEST i ZDROJ — cela sada jednim hradlem, jeden kontext. */
+    /* ===== B1024 — CIZI ZPRAVU NEPRESKAKOVAT, ale PREVZIT CELOU ===================
+     * Beh 19:54 (B1023) posunul vsechno naraz:
+     *   `pay=7700491` = patchli jsme NASI zpravu (0x770=1904) ✓
+     *   `skip=3` = tri cizi zpravy spravne vynechany ✓
+     *   `g144=491 g164=491 g188=491` = **g_config poprve DRZI 1169** ✓✓
+     *   `pcV=1169`, `EQUAD outV=1169`, `c13 17/14` (pocet se substituuje sam,
+     *   `c13ord live=14` = hradlo B1017 uz chytá spravny okamzik) ✓
+     * JENZE:  `11394 = 1a00c = 2ff047f` = **1152 x 768**.
+     * Tech „cizich" zprav (`B4RING: c:0480/0300/r5` dvakrat) se EEKO drzi jako posledniho
+     * slova a prestavi si podle nich SIZE na x5 geometrii. Je to presne stav popsany
+     * uz v B916/B764: Canonuv LV re-init posle rec5-ochucenou zpravu, i kdyz
+     * `lv_dispsize` cely cas ctie 1 — a EEKO SIZE zustane 1152x768 ⇒ `req=17/07`.
+     * Preskakovat je (B1023) tedy nestaci: kdyz je nepatchneme, prepisou nam SIZE.
+     * Kdyz jim (B1022) vrazime jen V, jsou nekoherentni ⇒ Err70.
+     *
+     * ⇒ TRETI MOZNOST, a jedina koherentni: dokud zije NAS readout, **hardware opravdu
+     * produkuje 1904 x 1169**, takze kazda zprava, ktera v tu chvili jde do EEKO, ma
+     * popisovat tuhle geometrii. Cizi zpravu proto NEPRESKAKUJEME — prepiseme ji CELOU,
+     * obe osy: H slova (+0x40 hi16, +0x150, +0x15c, +0x170) na 0x770 a pak spolecnou
+     * V vetvi na 1169. Tim prestane byt cizi. (B856 varovalo pred „inH=1904 nad 1152
+     * daty" — to plati, kdyz se stavi x5 pipeline; tady je zdroj prokazatelne 1904.)
+     * Presne to udelal milnik B870/B871: patchnout OBE dims, ne jednu. */
+    /* B1025 — hradlo POCTVRTE moc uzke. Beh 19:58: `adopt=0` pri dvou r5 zpravach
+     * v ringu ⇒ ty zpravy chodi UVNITR rekonfigurace, kdy `C0F06804` jeste neni nas.
+     * Presne trida, kterou uz B1017 pojmenoval a vyresil latchem `b1017_ro_live`
+     * (nastavuje ho crop_rec primo v `reg_override_1x3`). Pouzit tedy `b1017_our_recfg()`
+     * = *ziva hodnota NEBO latch*, tak jako to uz delaji 13068 a 1A00C.
+     * (`skip` se zaroven prestal pocitat, protoze B1024 ten citac prepsal — vraceno.) */
+    /* ===== B1029 — ZMERENO: SIZE STAVI r5 ZPRAVA, NE NASE =========================
+     * `B1027` (beh 20:36) dal poradi cerne na bilem:
+     *   t=2729  in=480/300 r5 f0  sz PRED 4f9
+     *   t=3022  in=770/4fa r1 f1  sz PRED 2ff   <- po r5 uz je SIZE 768
+     *   t=11381 in=480/300 r5 f0  sz PRED 4f9
+     *   t=11675 in=770/4fa r1 ff  sz PRED 2ff   <- nase zprava, plna identita, a SIZE
+     *                                              se z ni UZ NEPRESTAVI (finale 2ff047f)
+     * ⇒ (1) v kazde rekonfiguraci jde **r5 PRVNI a nase az ~300 ms po ni**;
+     *   (2) **SIZE prestavuje r5 zprava**, nase r1 ne — patchovat jen nasi tedy nikdy
+     *       nemohlo stacit, at je hradlo jakkoli presne;
+     *   (3) v okamziku r5 zpravy nemame ZADNOU identitu (`f0`) — readout se prepina AZ
+     *       MEZI temi dvema zpravami, takze zadne hradlo na zivy stav ji nechyti.
+     * ⇒ Jedina identita, ktera v ten okamzik muze platit, je **setrvacna**: „nas readout
+     * uz byl v tomhle sezeni LV aspon jednou naprogramovan" = `b1017_ro_hits >= 1`.
+     * Bit 16 ve flagu B1027 ted rovnou ukaze, jestli v ten okamzik platila. */
+    /* ===== B1030 — GHIDRA ROZHODLA: SIZE POCITA case-2 ZPRAVA Z g_configu ==========
+     * `FUN_01e15178` (EEKO, /tmp/eeko_out/fn15178.txt) je doslova tohle:
+     *     memcpy(g_config, param_1, 0x1F0);                  // = nase zprava
+     *     if (g_config[0x168] || g_config[0x16c]) assert(0xf5);
+     *     if (quad[ g_config[0] ] == 0)          assert(0xf6);   // record vybira quad entry
+     *     if (g_config[0x04] == 0) { rH,dH,rV,dV = quad[idx].0/4/8/c; }
+     *     else                     { vsechny ctyri MUSI byt 1, jinak assert }
+     *     out[0xc] = (rH * g_config[0x15c]) / dH;     // <- SIZE H
+     *     out[0xe] = (rV * g_config[0x164]) / dV;     // <- SIZE V
+     * ⇒ SIZE se OPRAVDU pocita z `+0x15c`/`+0x164` te zpravy, presne jak jsme mysleli.
+     * Jenze **jen v tehle funkci** — a ta visi na IPC **case 2**. Nase zpravy chodi jako
+     * case 3 (`FUN_01e153e6` = „g_config refine"), ktera SIZE nepocita vubec. Proto se
+     * nase 1904x1169 do `11394` nikdy nepromitne, at ji patchneme jakkoli presne.
+     * ⇒ Musime trefit tu case-2 zpravu. Merenim (B1027) vime, kdy chodi:
+     *     t=2794  behem STARTU LV, kdy je `6804 = 0x56601EB` (x5 faze) — tu se nesmime
+     *             dotknout (B1022: prepis = Err70 hned pri prvotni konfiguraci)
+     *     t=11321 behem rekonfigurace, ktera teprve nas readout nainstaluje, kdy je
+     *             `6804 = 0x0528011B` (nativni 3x3)
+     * To je **zivy rozlisovaci znak, ktery v ten okamzik existuje** — na rozdil od naseho
+     * readoutu, ktery nabehne az o 300 ms pozdeji. Hradlo tedy: nativni 3x3 readout. */
+    if (WEAK_READ(b989_route) == 3 && WEAK_READ(crop_preset_index) == 1
+        /* B1040 — ZRUSENO: adopt obou zprav byl sam se sebou v rozporu (viz nize).
+         * B1036 — varianta A: senzor uz v OBOU nohach bounce nese nas 1x3 readout
+         * (crop_rec `reg_override_1x3`), takze se musi adoptovat OBE case-2 zpravy —
+         * jinak by prvni popisovala 1152x768 nad 1904x2402 daty = mismatch. Omezeni
+         * `c2 >= 2` z B1035 tim padá; koherence uz nedrzi vyber zpravy, ale shoda
+         * senzoru se zpravou. */
+        && (b1017_our_recfg() || (WEAK_READ(b1032_bnc) && b1035_c2 >= 2))) {   /* B1040 */
+        volatile uint32_t *sp = (volatile uint32_t *)p1;
+        uint32_t ih = sp[0x15c/4] & 0xFFFFu;
+        if (ih == 0x770u) b1023_skip++;   /* nase zprava — jen se spocita */
+        if (ih != 0x770u && ih >= 0x100u && ih <= 0x800u && !B1047_ADOPT_FOREIGN) {
+            b1047_skipped++;              /* B1047 — cizi zprava, nechat nativni */
+        }
+        else if (ih != 0x770u && ih >= 0x100u && ih <= 0x800u) {
+            uint32_t w = sp[0x40/4];
+            sp[0x40/4]  = (0x770u << 16) | (w & 0xFFFFu);
+            sp[0x150/4] = (sp[0x150/4] & 0xFFFF0000u) | 0x770u;
+            sp[0x15c/4] = (sp[0x15c/4] & 0xFFFF0000u) | 0x770u;
+            sp[0x170/4] = (sp[0x170/4] & 0xFFFF0000u) | 0x770u;
+            /* ===== B1041 — OBE OSY V JEDNOM BLOKU, ZADNE DRUHE HRADLO ================
+             * Beh 21:52 je prulom: `ro962` u druhe case-2 zpravy, `x5seen=2 mask=3f`,
+             * `B986chg … 962011b/ds5` = **senzor poprve nese nas 1x3 readout i v x5**,
+             * a obraz se na chvili objevil. Jenze `sz=4f9076f` (1904 x **1274**) a
+             * `set fires=1` ⇒ V vetev se na adoptovanou zpravu nedostala, takze H je nase
+             * a V ne. Uz potrete tyz vzorec: dva zapisy teze sady, dve ruzne hradla.
+             * ⇒ Prestavam je drzet oddelene. V slova se zapisuji PRIMO TADY, v tomtez
+             * bloku a v tomtez okamziku jako H — jeden blok, jedna podminka, obe osy.
+             * (Puvodni V vetev nize zustava pro NASE case-3 zpravy.) */
+            {
+                const uint32_t TV = (uint32_t)B1079_TV;
+                uint32_t w2;
+                w2 = sp[0x44/4];   sp[0x44/4]  = ((TV + 6u) << 16) | (w2 & 0xFFFFu);  /* B1062: +0x46 = T+6 */
+                w2 = sp[0x114/4];  sp[0x114/4] = (TV << 16) | (w2 & 0xFFFFu);
+                w2 = sp[0x144/4];  sp[0x144/4] = (w2 & 0xFFFF0000u) | TV;
+                w2 = sp[0x164/4];  sp[0x164/4] = (w2 & 0xFFFF0000u) | TV;
+                w2 = sp[0x188/4];  sp[0x188/4] = (w2 & 0xFFFF0000u) | TV;
+                b1041_v++;
+            }
+            b1024_adopt++;
+        }
+    }
+    if (WEAK_READ(b989_route) == 3 && WEAK_READ(crop_preset_index) == 1
+        && (((volatile uint32_t *)p1)[0x15c/4] & 0xFFFFu) == 0x770u
+        /* ===== B1033 — V VETEV MUSI MIT TOTEZ HRADLO JAKO ADOPT =====================
+         * Beh 21:02: `adopt=2` vystrelilo a SIZE se poprve hnul z 1152x768 na
+         * **1904 x 1274** (`11394 = 4f9076f`, `cH=770 cV=4fa`). H je tedy uz nase.
+         * V zustalo 1274, protoze adopt prepise jen H slova a na V se pak ceka od teto
+         * vetve — jenze ta ma hradlo `b1017_our_recfg()`, ktere v x5 noze bounce NEPLATI
+         * (readout je 0x566, latch nenastaveny). Takze adopt zpravu „prevzal" a V vetev
+         * ji hned nechala na pokoji. Je to potreti tataz chyba: **jeden zapis sady dostal
+         * jinou identitu nez zbytek.** Sjednoceno na `b1017_our_recfg() || b1032_bnc`. */
+        /* B1040 — ZRUSENO: adopt obou zprav byl sam se sebou v rozporu (viz nize).
+         * B1036 — varianta A: senzor uz v OBOU nohach bounce nese nas 1x3 readout
+         * (crop_rec `reg_override_1x3`), takze se musi adoptovat OBE case-2 zpravy —
+         * jinak by prvni popisovala 1152x768 nad 1904x2402 daty = mismatch. Omezeni
+         * `c2 >= 2` z B1035 tim padá; koherence uz nedrzi vyber zpravy, ale shoda
+         * senzoru se zpravou. */
+        && (b1017_our_recfg() || (WEAK_READ(b1032_bnc) && b1035_c2 >= 2))) {   /* B1040 */
+        const uint32_t TV = (uint32_t)B1079_TV;
+        uint32_t v;
+        if (B1073_GEOM_OFF || B1075_GCFG_OFF) goto b1073_skip_geom;
+        /* ===== B1062 — `+0x46` (hi16 z +0x44) = KOMPOZITOROVE OKNO = T+6, NE T =======
+         * B1061 dal referencni snimek nativniho (tekouciho) stavu:
+         *   NAT 3b054=4ff0777 win=1de04fa 11ac8=80000000 11acc=0 11ad8=437
+         *   NOW 3b054=30f048f win=1dc0491 11ac8=80000000 11acc=0 11ad8=437
+         * ⇒ (a) `11ac8/11acc` jsou v bypassu I KDYZ OBRAZ TECE ⇒ scaler NENI vinik;
+         *   (b) jediny rozdil cele displejove pulky je `3b054`.
+         * Dekodovano z dvojice: `3b054 = (Vwin-1)<<16 | (Hwin-1)`, a v nativu je
+         * `Vwin = 1280 = 1274 + 6`. Presne to rika memory z 2026-06-07:
+         *   „KORIGOVANY V-set: +0x164=+0x144=+0x188=T, **+0x46(u16)=T+6** — id=46 to
+         *    VYNECHAL = pravdep. freeze pricina."
+         * `+0x46` je HORNI PULKA dwordu na `+0x44`, a my tam pisem T (1169) misto T+6.
+         * Muj vlastni sken B1059 to hlasil jako OK, protoze jsem tam dal spatne ocekavani. */
+        v = MEM(0x01E81A80 + 0x44);
+        if (((v >> 16) & 0xFFFF) >= 256u && ((v >> 16) & 0xFFFF) <= 2600u
+            && ((v >> 16) & 0xFFFF) != TV + 6u) {
+            MEM(0x01E81A80 + 0x44) = ((TV + 6u) << 16) | (v & 0xFFFFu); b1006_wr++;
+        }
+        v = MEM(0x01E81A80 + 0x144);
+        if ((v & 0xFFFFu) >= 256u && (v & 0xFFFFu) <= 2600u && (v & 0xFFFFu) != TV) {
+            MEM(0x01E81A80 + 0x144) = (v & 0xFFFF0000u) | TV; b1006_wr++;
+        }
+        v = MEM(0x01E81A80 + 0x164);
+        if ((v & 0xFFFFu) >= 256u && (v & 0xFFFFu) <= 2600u && (v & 0xFFFFu) != TV) {
+            MEM(0x01E81A80 + 0x164) = (v & 0xFFFF0000u) | TV; b1006_wr++;
+        }
+        v = MEM(0x01E81C70 + 0x38);
+        if (v >= 256u && v <= 2600u && v != TV) { MEM(0x01E81C70 + 0x38) = TV; b1006_wr++; }
+        /* ===== B1044 — CHYBEJICI SOUROZENEC: work[9] = SIZE V ======================
+         * `+0x38` je work[0xe] (scaledV -> C0F1A00C), `+0x24` je work[9] (V -> SIZE).
+         * Ruzne stupne tehoz retezu — proto slo 1A00C dorovnat a SIZE ne.
+         * H (`+0x18` = work[6]) je uz 1904 spravne, na ten NESAHAT.
+         * Rozsahovy match, ne match na konkretni starou hodnotu (§3 pravidlo 2 predavky).
+         * Recon: prvni pruchod ulozi obe slova PRED zapisem + SIZE, hned po zapisu
+         * vzorek znovu — `szP` ma zustat stary (registr se prepise az pri dalsi zprave),
+         * `live` pri dumpu rekne, jestli si ho EEKO prevzal. */
+        {
+            uint32_t w6 = MEM(0x01E81C70 + 0x18);
+            uint32_t w9 = MEM(0x01E81C70 + 0x24);
+            if (!b1044_seen) {
+                b1044_seen  = 1;
+                b1044_pre6  = w6;
+                b1044_pre9  = w9;
+                b1044_szpre = shamem_read(0xC0F11394);
+            }
+            /* B1045 — DISKRIMINATOR: obe slova pres OBA pohledy JESTE PRED zapisem.
+             * Kdyz uz tady `preC != preU`, je aliasing dokazany primo, bez teorie.
+             * Kdyz `preC == preU`, region je koherentni a padá cache vysvetleni —
+             * pak zbyva „fn_05894 se nevolal" a musi se hledat jinde. */
+            /* B1047 — na KTERE zprave sada jede. Bez tohohle pole se „B1027 rika 480,
+             * ale hradlo chce 770" nedalo rozpoznat od chyby v hradle. */
+            b1047_rec = ((volatile uint32_t *)p1)[0];
+            b1047_inH = ((volatile uint32_t *)p1)[0x15c/4] & 0xFFFFu;
+            b1047_inV = ((volatile uint32_t *)p1)[0x164/4] & 0xFFFFu;
+            b1047_ms  = (uint32_t)get_ms_clock();
+            b1046_arm = 1;              /* B1046: nase 1x3 hradlo prave sedlo */
+            b1046_note('B');            /* stav PRED nasim zapisem */
+            if (!b1045_preC && !b1045_preU) {
+                b1045_preC  = MEM(B1045_W9_C);
+                b1045_preU  = MEM(B1045_W9_U);
+                b1045_pre6C = MEM(B1045_W6_C);
+                b1045_pre6U = MEM(B1045_W6_U);
+            }
+            if (w6 >= 256u && w6 <= 4096u && w6 != B1048_TH) {
+                MEM(B1045_W6_U) = B1048_TH;      /* B1048 — H partner k work[9] */
+                MEM(B1045_W6_C) = B1048_TH;
+                b1048_wr++;
+            }
+            if (w9 >= 256u && w9 <= 2600u && w9 != TV) {
+                /* Poradi: nejdriv uncached (co cte EEKO), pak cached (aby ICU diagnostika
+                 * a pripadny dalsi ICU ctenar videli totez). H se dal NEDOTYKA. */
+                MEM(B1045_W9_U) = TV;
+                MEM(B1045_W9_C) = TV;
+                b1044_wr++;
+                b1044_post9  = MEM(B1045_W9_U);      /* ctu zpet tim pohledem, co rozhoduje */
+                b1044_szpost = shamem_read(0xC0F11394);
+                b1046_note('W');            /* stav HNED PO nasem zapisu */
+            }
+        }
+        /* ===== B1022 — TYTEZ SLOVA, ALE NA ZDROJI PRED MEMCPY ======================
+         * Beh 19:34 (B1021) rozhodl. `B1021 sz=166/491076f live=4f9076f`: `C0F11394`
+         * jsme prepsali **166x** a ziva hodnota je porad 1274 ⇒ ten registr je ODVOZENY
+         * a nekdo ho okamzite prepocitava. (Muj zaver „1A00C drzi, tak 11394 taky" byl
+         * spatne — 1A00C je staticky, 11394 ne.) A `EQUAD outV=1274` = `pcV` = zdroj,
+         * ze ktereho se pocita.
+         * Zaroven `g144=4fa g164=4fa` pri `grest=0`, `b1006_fires=4` za 39 s pri 1172
+         * snimcich ⇒ mirror strili 4x za sezeni a mezitim se to znovu odvodi zpatky.
+         * To je presne to, na co CLAUDE.md ŘÍDÍCÍ SMĚR ukazuje: **EEKO re-derivuje celou
+         * preview geometrii z JEDNOHO deskriptoru g_config po kazdem ICU zapisu.**
+         * Zapis do g_configu (DEST) tedy prohrava vzdy — a to je doslova chyba, na kterou
+         * doplatilo v260 („psal jen +0x44 SAM a na DEST po memcpy = clobber").
+         * Jenze v teto funkci mame `p1 = regs[0]` = **IPC payload, tedy ZDROJ pred
+         * memcpy**. Tataz slova zapsana sem prezijou, protoze si je EEKO precte a
+         * prepocita z nich cely retezec sam = zmena rezimu, ne output-forcing.
+         * Offsety +0x15c/+0x164 jsou v teto zprave prokazane 1:1 (milnik B870: patch
+         * +0x15c dal koherentni H 1904 skrz celou pipeline).
+         * Souvisi: [[project_final_display_convergence_2026_06_02]] */
+        {
+            volatile uint32_t *sp = (volatile uint32_t *)p1;
+            uint32_t w;
+            w = sp[0x44/4];                      /* high16 = +0x46 = kompozitorove okno = T+6 */
+            if (((w >> 16) & 0xFFFFu) >= 256u && ((w >> 16) & 0xFFFFu) <= 2600u
+                && ((w >> 16) & 0xFFFFu) != TV + 6u) { sp[0x44/4] = ((TV + 6u) << 16) | (w & 0xFFFFu); b1022_src++; }
+            w = sp[0x114/4];                     /* high16 = V */
+            if (((w >> 16) & 0xFFFFu) >= 256u && ((w >> 16) & 0xFFFFu) <= 2600u
+                && ((w >> 16) & 0xFFFFu) != TV) { sp[0x114/4] = (TV << 16) | (w & 0xFFFFu); b1022_src++; }
+            w = sp[0x144/4];                     /* low16 = V */
+            if ((w & 0xFFFFu) >= 256u && (w & 0xFFFFu) <= 2600u
+                && (w & 0xFFFFu) != TV) { sp[0x144/4] = (w & 0xFFFF0000u) | TV; b1022_src++; }
+            w = sp[0x164/4];
+            if ((w & 0xFFFFu) >= 256u && (w & 0xFFFFu) <= 2600u
+                && (w & 0xFFFFu) != TV) { sp[0x164/4] = (w & 0xFFFF0000u) | TV; b1022_src++; }
+            w = sp[0x188/4];
+            if ((w & 0xFFFFu) >= 256u && (w & 0xFFFFu) <= 2600u
+                && (w & 0xFFFFu) != TV) { sp[0x188/4] = (w & 0xFFFF0000u) | TV; b1022_src++; }
+            b1022_pay = (sp[0x15c/4] & 0xFFFFu) << 16 | (sp[0x164/4] & 0xFFFFu);
+        }
+        if (!B1074_TE2_OFF) {   uint32_t te = v777_te2_entry();
+            if (te > 0x01E40000u && te < 0x01E60000u) {
+                uint32_t o = MEM(te + 0x08);
+                if (o >= 256u && o <= 2600u && o != TV) { MEM(te + 0x08) = TV; b1006_wr++; }
+                /* B1048 — H partner. `selOut` = (te+0x00)/(te+0x08); po B1047 drzi
+                 * +0x00 x5 nativnich 1152, zatimco +0x08 uz je nasich 1169. */
+                uint32_t oh = MEM(te + 0x00);
+                if (!b1048_pre_te2H) b1048_pre_te2H = oh;
+                if (oh >= 256u && oh <= 4096u && oh != B1048_TH) {
+                    MEM(te + 0x00) = B1048_TH; b1048_wr++;
+                }
+            }
+        }
+        b1006_fires++;
+b1073_skip_geom: ;
+    }
+    /* ===== B1042 — VZOREK SIZE **PO** NASICH ZAPISECH ==============================
+     * Beh 21:58: `B1041 v=1` (V se do adoptovane zpravy zapsalo), `adopt=1`, a presto
+     * `11394 = 4f9076f` (1904 x 1274). Sloupec `sz` (SIZE PRED zpravou) navic ukazuje,
+     * ze se SIZE zmenil **768 -> 1274 mezi zpravami**, tedy BEZ jakekoli case-2 zpravy,
+     * a nase adoptovana zprava uz s nim nehnula.
+     * ⇒ Otazka uz neni „patchujeme spravnou zpravu", ale „**prestavuje ta zprava SIZE
+     * vubec?**". Vzorek PO to rozhodne: kdyz `szA == szP`, zprava SIZE neprestavuje a
+     * cely predpoklad „case-2 stavi SIZE" plati jen pro nektere z nich. */
+    if (b27_last >= 0) b27[b27_last][5] = (shamem_read(0xC0F11394) >> 16) & 0xFFFFu;
+
     if (WEAK_READ(b988_x1) && WEAK_READ(crop_preset_index) == 1
         && ((volatile uint32_t*)p1)[0] == 1 && lv_dispsize == 1) {
         b988_hits++;
-        if (b983_nat_dir == 0xFFFFFFFF) {
-            b983_nat_dir  = shamem_read(B983_HDV_DIR);
-            b983_nat_rat  = shamem_read(B983_HDV_RAT);
-            b983_nat_step = shamem_read(B983_HDV_STEP);
-            b983_nat_out  = shamem_read(B983_HDV_OUT);
-            b983_nat_d5   = shamem_read(B983_HDV_D5);
-            b983_nat_en   = shamem_read(B983_HDV_EN);
+        /* ===== B990 — OPRAVA PODLE BĚHU 2026-08-23 15:37 ==============================
+         * Volba 1 zvedla ingest (Preview_V 2300 ✓), zapsala quad i okno — a přesto nic.
+         * Log řekl proč, dvakrát:
+         *   `B4RING: c:0480/0300/r5  c:…/r5  c:…/r5`   <- VŠECHNY zprávy nesou record **5**
+         *   `EQ2: g0=5`                                <- a `g_config[0]` je 5 …
+         *   `id=… ds=1 mi1=1 rec=5`                    <- … i když jsme v X1
+         * Čili:
+         *   a) hradlo `p[0] == 1` nemohlo NIKDY vystřelit → `r1msg n=0`, payload
+         *      se nesubstituoval,
+         *   b) a psal jsem quad **idx 1**, kdežto EEKO používá **idx 5** (`EQUAD idx=5`).
+         * Obojí byl můj předpoklad „X1 ⇒ record 1", který data vyvrací.
+         *
+         * Oprava = nic nepředpokládat a řídit se ŽIVÝM stavem:
+         *   · index quad entry se čte z `g_config[0]` (to je přesně to, čím se řídí EEKO
+         *     v `FUN_01e149ce`: `quad = 0x01E4C284 + g_config[0]*0x38`),
+         *   · zpráva se pozná podle toho, že její `p[0]` odpovídá tomu živému indexu,
+         *   · a spolu s poměrem se píše i **režim `+0x30/+0x34 = 3`** — idx 5 má nativně
+         *     `1/1`, a všechny indexy, které opravdu převzorkovávají, mají `3`
+         *     (čteno z `eeko_main.bin`), takže bez režimu je poměr jen dekorace.
+         *     Přesně tohle vysvětluje i celý arc B966→B982 („quad mění jen deklaraci"). */
+        if (WEAK_READ(b989_route) == 1) {
+            volatile uint32_t* q = (volatile uint32_t*)p1;
+            uint32_t gidx = MEM(0x01E81A80) & 0xFu;
+            b989_gidx = gidx;
+            if (q[0] == gidx && (q[0x164/4] & 0xFFFFu) != 2300u) {
+                q[0x164/4] = (q[0x164/4] & 0xFFFF0000u) | 2300u;   /* inV = co develop dává */
+                b988_wrote++;
+            }
+            uint32_t quad = 0x01E4C284u + gidx * 0x38u;
+            if (!b989_saved) {
+                for (int k2 = 0; k2 < 0x38; k2 += 4)
+                    *(uint32_t*)&b989_sav[k2] = MEM(quad + k2);
+                b989_quad = quad;
+                b989_saved = 1;
+            }
+            if (b989_quad == quad
+                && (MEM(quad + 0x08) != 1 || MEM(quad + 0x0c) != 2
+                 || MEM(quad + 0x30) != 3 || MEM(quad + 0x34) != 3)) {
+                MEM(quad + 0x08) = 1;   MEM(quad + 0x0c) = 2;   /* V 1/2 -> 2300 -> 1150 */
+                MEM(quad + 0x30) = 3;   MEM(quad + 0x34) = 3;   /* režim: převzorkovat   */
+                b989_out_v = 1150; b989_in_v = 2300;
+            }
         }
-        uint32_t en = shamem_read(B983_LVV_EN);
-        if (en == 0 || en == 0xFFFFFFFF) en = 1;
-        b983_en_used = en;
-        b983_w_rat  = 479u | (261u << 16);                       /* 2339 -> 1274 */
-        b983_w_step = (((((0x2800u << 5) / 261u) + 5u) / 10u) & 0x3FFu) | (5u << 16);
-        b983_w_out  = 1274u - 1u;
-        b983_w_d5   = (1904u - 1u) | ((2339u - 1u) << 16);
-        EngDrvOut(B983_HDV_EN,   en);
-        EngDrvOut(B983_HDV_RAT,  b983_w_rat);
-        EngDrvOut(B983_HDV_STEP, b983_w_step);
-        EngDrvOut(B983_HDV_OUT,  b983_w_out);
-        EngDrvOut(B983_HDV_D5,   b983_w_d5);
-        EngDrvOut(B983_HDV_DIR,  0);
-        b988_wrote++; b983_wrote++;
     }
     volatile uint32_t* p = (volatile uint32_t*)p1;
     int ds   = lv_dispsize;
+    /* ===== B1121 — substituce X1 payloadu, SYNCHRONNE na commit chokepointu ===== */
+    if (B1121_ON) {
+        b1121_tick++;
+        if ((p[0x15c/4] & 0xFFFFu) == 0x770u) {   /* X1 zprava — klicovano HODNOTOU */
+            b1121_x1msg++;
+            {   uint32_t _r = b1121_x1msg - 1; if (_r > 3) _r = 3;
+                b1145_ms[_r] = (uint32_t)get_ms_clock();
+                b1145_r6804[_r] = shamem_read(0xC0F06804); }
+            b1121_see144 = p[0x144/4];            /* cteno v OKAMZIKU deje */
+            b1121_see164 = p[0x164/4];
+            b1121_see188 = p[0x188/4];
+            b1121_see04  = p[0x04/4];
+            /* ===== B1145 — OPRAVA HRADLA I KLICE =====================================
+             * `id=1144`: `tick=5 x1msg=3 gate=0` ⇒ zprava `FUN_00510fb8` prijde jen
+             * ~5x za sezeni, VSECHNO pri setupu — a nase hradlo (`b1131_armed`
+             * = zivy 1x3 + 5 s, + redirect) se otevre az ve 33. s. Potreti tyz
+             * vzorec: patchujeme neco, co se deje brzy, hradlem, ktere se otevira pozde.
+             * A klic byl taky spatne: `+0x15c == 0x770` je sirka 1904, kterou ma
+             * **1x3 i 3x3** ⇒ nerozlisoval nic.
+             * ⇒ Hradlo i klic ted na ZIVY READOUT `C0F06804 == 0962011b`. */
+            /* ===== B1153 — KLIC JE `p[0]`, NE ZIVY READOUT ==========================
+             * `id=1152`: vsechny tri zapisy dosedly a drzely (33 vzorku), ale
+             * `g0 = 5` ⇒ trefil jsem **x5 zpravu**. Behem startovniho bounce je
+             * readout UZ 1x3, zatimco stavena zprava je JESTE x5 — presne ten
+             * jednoradkovy prechod, ktery ctecka ukazuje. Zapsal jsem tedy 2340
+             * a 49/90 do entry 5, rozbil x5 konfiguraci a pipeline v ni zustala.
+             * ⇒ Zivy readout NENI spolehlivy klic pro „tohle je X1 zprava".
+             * ROM: `fn15178` dela `ldr r0,[r4,#0]` a tim indexuje tabulku ⇒
+             * **`p[0]` JE selektor zaznamu**; X1 = 1. Klicujeme na nej.
+             * Entry 5 se tim uz nikdy nesahne. */
+            /* ===== B1154 — KLIC MUSI BYT OBOJI ZAROVEN ==============================
+             * `id=1152` klicoval na zivy readout ⇒ trefil **x5 zpravu** behem bounce.
+             * `id=1153` klicoval na `p[0]==1` ⇒ trefil **3x3 zpravu**, protoze
+             * **zaznam 1 je sdileny mezi 3x3 a 1x3** — v payloadu se ty dva rezimy
+             * nelisi NICIM ([[ZAKLADNI_POCHOPENI_2_zadna_1x3_konfigurace]]).
+             * ⇒ Zadny klic v samotne zprave 1x3 neurci. Rozlisi to jen KOMBINACE:
+             *   spravny zaznam (`p[0]==1`)  A  senzor uz v 1x3 (`6804==0962011b`).
+             * Kdyz takova zprava neprijde, karta NIC neudela — bezpecny nulovy vysledek.
+             * Citace `n_p0` / `n_rd` / `n_both` reknou, jestli ta kombinace vubec nastane. */
+            /* ===== B1155 — LATCH misto okamziku ====================================
+             * `id=1154`: `OBOJI=1` ⇒ kombinace klice nastava a trefili jsme ji.
+             * `g0=1`, readout 1x3, `g1=0`, `tbl=49/90` drzely 32 vzorku.
+             * ALE `g164 = 768` (x5 geometrie) — hook prosel jen 4x a nasi podminku
+             * splnila JEDNA zprava; nektera z pozdejsich, nepatchovana, `g_config`
+             * prepsala (memcpy 0x1F0 je prvni instrukce `fn15178`).
+             * ⇒ Nestaci trefit okamzik. Latchneme „readout uz byl 1x3" a od te chvile
+             * patchujeme KAZDOU zpravu se zaznamem 1. Preset zustava 1x3, takze
+             * po latchi uz zadna legitimni 3x3 zprava neprijde. */
+            if (p[0] == 1u) b1154_np0++;
+            if (shamem_read(0xC0F06804) == 0x0962011Bu) { b1154_nrd++; b1155_latch = 1; }
+            if (WEAK_READ(crop_preset_index) == 1 && p[0] == 1u && b1155_latch) {
+                b1154_nboth++;
+                b1121_gate++;
+                if (p[0x164/4] != B1121_INV) { p[0x164/4] = B1121_INV; b1121_wr164++; }
+                if (p[0x04/4]  != 0u)        { p[0x04/4]  = 0u;        b1121_wr04++;  }
+                /* B1152 — pomer do TEZE entry, kterou tenhle prepocet pouzije */
+                {   uint32_t _e = 0x01E4C284u + 1u * 0x38u;   /* p[0]==1 ⇒ entry 1 */
+                    if (MEM(_e + 0x08) != 49u) {
+                        MEM(_e + 0x00) = 1u;  MEM(_e + 0x04) = 1u;    /* H 1/1 */
+                        MEM(_e + 0x08) = 49u; MEM(_e + 0x0c) = 90u;   /* V 49/90 */
+                        b1121_wr144++;                                 /* citac = zapis pomeru */
+                    } }
+                b1121_aft164 = p[0x164/4];
+            }
+        }
+    }
     int slot = b3_slot_for(ds);
     /* recon — always-on, pure read (validates the coherent V-set patch target) */
     b4_ds[slot]   = (uint8_t)ds;
@@ -6121,6 +9376,38 @@ static void b4_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
     int b916_x5msg = ((p[0x15c/4] & 0xFFFF) == 0x480);
     if (ds == 5 || b916_x5msg) {
         b4x5_fires++;
+        /* B1103 — jednorazovy snimek celeho payloadu (jen cteni) */
+        b1103_fires++;
+        /* B1105 — kruh vsech pruchodu, BEZ jakehokoli hradla */
+        if (b1105_n < B1105_RING) {
+            uint32_t _i = b1105_n++;
+            static const uint32_t _off[8] = {0x13c,0x144,0x150,0x15c,0x164,0x170,0x1e4,0x1e8};
+            b1105_ds[_i] = (uint32_t)lv_dispsize;
+            b1105_pr[_i] = (uint32_t)WEAK_READ(crop_preset_index);
+            for (int _k = 0; _k < 8; _k++) b1105_v[_i][_k] = p[_off[_k]/4];
+        }
+        /* B1104 — dva snimky v jednom behu: prvni v X1 a prvni v x5.
+         * `id=1103` chytil jen prvni pruchod a ten byl nahodou v x5. */
+        if (!b1103_have && lv_dispsize == 1) {
+            for (int _q = 0; _q < B1103_N; _q++) b1103_pl[_q] = p[_q];
+            b1103_ds = 1; b1103_have = 1;
+        }
+        if (!b1103_have5 && lv_dispsize == 5) {
+            for (int _q = 0; _q < B1103_N; _q++) b1103_pl5[_q] = p[_q];
+            b1103_have5 = 1;
+        }
+        /* B1102-A — okno u ZDROJE. Najdi v payloadu slovo s horni pulkou 1280 a dej 640. */
+        if (WEAK_READ(b1102_a_cfg)) {
+            for (int _o = 0; _o < 0x1F0/4; _o++) {
+                uint32_t _v = p[_o];
+                if ((_v >> 16) == B1102_WIN_OLD) {
+                    p[_o] = (B1102_WIN_NEW << 16) | (_v & 0xFFFFu);
+                    b1102_a_off = (uint32_t)(_o * 4);
+                    b1102_a_wr++;
+                    break;
+                }
+            }
+        }
         b4x5_n15c = p[0x15c/4];
         b4x5_n164 = p[0x164/4];
         b4x5_n40  = p[0x40/4];
@@ -7551,6 +10838,9 @@ static void v247_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
     v250_record_icu(regs[0], regs[1],
                     (uint32_t)PATCH_HOOK_CALLER(), (int)lv_dispsize);
 
+    /* B1046 — watcher + synchronni re-assert na ICU chokepointu. Bezi PRED
+     * filtrem registru zamerne: zajima nas KAZDY prubeh, ne jen MARV/EEKO zapisy. */
+    /* B1052: blok presunut do engio_hook (v247_hook NENI instalovan — `win=0`). */
     uint32_t reg = regs[0];
 
     /* Self-flood drop — crop_rec.c:2160 reg_override path. Useless for
@@ -7788,10 +11078,92 @@ static void setedmac_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
     v183_ring[idx].caller_pc = (uint32_t)PATCH_HOOK_CALLER();
 
     uint32_t gp = regs[2];
+    /* ===== B1070 — CH19 ZNOVU, MINIMALNE A S JEDNIM HRADLEM =====================
+     * CH19 mela postupne SEST nezavislych prekazek, kazda stala jedno kolo:
+     *   1) hradlo armovane pozde (`dev_dec_arm` az po 5 tikach)      -> B1064
+     *   2) scope psany pro `yb`~2339, kanal nese 1079/1319/2339       -> B1065
+     *   3) guard cetl tracker substituce misto ziveho registru        -> B1066
+     *   4) shadow `C0F13068` v tom okamziku jeste prazdny             -> B1067
+     *   5) dorovnani poctu bezi az PO CH19 (5Hz task)                 -> B1068/B1069
+     *   6) a vnitrni blok stale vyzaduje `_ddarm >= 2`                -> tady
+     * Ta hradlova struktura je stavena pro STAROU x5/rec4 strategii. Misto lataniho
+     * sedme prekazky je tady CISTY, samostatny patch s JEDNIM hradlem.
+     * Bezpecnost: `CH19 < count` je nebezpecny smer a **prave v nem jsme** (CH19 nese
+     * 1079, pocet 1169), takze srovnani na 1169 stav jedine zlepsi. V nativni 3x3 fazi
+     * se netrefi rozsah (`yb` tam je 1317+) — a i kdyby, 1169 < 1317 je tentyz smer,
+     * ve kterem uz jsme, ne novy risk. */
+    if (!B1089_SAFE && regs[0] == 0x19 && WEAK_READ(crop_preset_index) == 1 && gp > 0x1000
+        && (gp & 3) == 0 && (gp & 0xF0000000u) != 0xC0000000u) {
+        uint32_t yb = MEM(gp + 0x20);
+        b1070_seen++;
+        if (yb >= 0x400u && yb < 0x1000u && yb != (uint32_t)B1087_CH19_YB) {
+            uint32_t xb = MEM(gp + 0x18), o1b = MEM(gp + 0x04);
+            /* B1087 — pitch = xb + nativni off1b = 1 zdrojovy radek; decimace k:1
+             * znamena posun k*pitch, tedy off1b = k*pitch - xb. Jen kdyz je o1b
+             * jeste nativni (mensi nez xb), aby se skip nezdvojil pri druhem pruchodu. */
+            if (o1b < xb) {
+                uint32_t pitch = xb + o1b;
+                uint32_t want  = (uint32_t)B1087_CH19_DEC * pitch - xb;
+                MEM(gp + 0x04) = want & 0x7fffeu;     /* HW masku aplikuje stejne */
+                b1087_wr_o1b  = want & 0x7fffeu;
+                b1087_nat_o1b = o1b;
+            }
+            MEM(gp + 0x20) = (uint32_t)B1087_CH19_YB; /* yb tak, aby k*yb <= 2339 */
+            b1087_wr_yb = (uint32_t)B1087_CH19_YB;
+            b1070_yb = yb; b1070_xb = xb; b1070_o1b = o1b;
+            if (!b1086_have) {          /* B1086 — jednorazovy snimek cele struktury */
+                for (int q = 0; q < 11; q++) b1086_gp[q] = MEM(gp + (uint32_t)q * 4u);
+                b1086_have = 1;
+            }
+            b1070_applied++;
+        }
+    }
     /* Defensive: skip null/garbage/MMIO-ish addrs. RAM is typically
      * 0x00000000..0x80000000 on 5D3 but we exclude very low (<0x1000)
      * and ban 0xC0xxxxxx MMIO. Aligned 4. */
     if (gp >= 0x1000 && gp < 0xC0000000 && (gp & 3) == 0) {
+        /* B1089 — Bilalovy dva kanaly, per rezim (jen cteni + zapis do naseho pole) */
+        /* B1109 — redirect EDMAC#24 na photo buffer (Bilalovo poradi: redirect PRVNI).
+         * Adresa se bere ZIVE ze slotu MAX yb (zachyceneho pri vyfoceni), nehardcoduje se. */
+        if (B1109_ON && chan == 0x18u && is_movie_mode()
+            && WEAK_READ(crop_preset_index) == 1) {
+            /* B1129 — ziva adresa ma prednost; dokud neni, jede se z konstanty. */
+            if (b1089_e24max.yb > 3000u && b1089_e24max.addr > 0x1000u) {
+                b1109_addr = b1089_e24max.addr; b1129_used_live++;
+            } else {
+                b1109_addr = B1129_PHOTO_BUF;   b1129_used_const++;
+            }
+            b1129_addr = b1109_addr;
+            regs[1] = b1109_addr;
+            b1109_subs++;
+            /* B1110 — KROK 2: zvednout i VELIKOST. Redirect (krok 1) uz dosedl
+             * (`26808=188f800`, LV zije), ale `26810` porad rika 16 B x 1318 radku.
+             * Photo buffer ma 3950 radku, takze na 2340 je misto.
+             * `yb` = pocet-1 ⇒ 2339. Pise se do EDMAC_INFO (`gp+0x20`), coz je cesta
+             * s doloženym dosahem (precedent CH19), ne primy MMIO. */
+            if (gp >= 0x1000 && gp < 0xC0000000 && (gp & 3) == 0) {
+                if (MEM(gp + 0x20) == 1317u) { MEM(gp + 0x20) = 2339u; b1110_subs++; }
+            }
+        }
+        if (chan == 0x18u || chan == 0x09u) {
+            volatile b1089_snap_t* _t = (chan == 0x18u) ? &b1089_e24[is_movie_mode() ? 0 : 1]
+                                                        : &b1089_e09[is_movie_mode() ? 0 : 1];
+            _t->addr = regs[1];
+            _t->xb   = MEM(gp + 0x18);
+            _t->yb   = MEM(gp + 0x20);
+            _t->o1b  = MEM(gp + 0x04);
+            _t->ds   = (uint32_t)lv_dispsize;
+            _t->n++;
+            {   /* B1091 — max-yb slot: zachyti i programovani mimo LV (poizeni fotky) */
+                volatile b1089_snap_t* _m = (chan == 0x18u) ? &b1089_e24max : &b1089_e09max;
+                uint32_t _yb = MEM(gp + 0x20);
+                if (_yb > _m->yb && _yb < 0x4000u) {
+                    _m->addr = regs[1]; _m->xb = MEM(gp + 0x18); _m->yb = _yb;
+                    _m->o1b = MEM(gp + 0x04); _m->ds = (uint32_t)lv_dispsize;
+                }
+                _m->n++;
+            }
+        }
         v183_ring[idx].geom_h    = MEM(gp + 0);
         v183_ring[idx].geom_step = MEM(gp + 12);
         v183_ring[idx].geom_yn   = MEM(gp + 24);
@@ -7920,6 +11292,18 @@ static void setedmac_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
                 uint32_t tgt = (uint32_t)WEAK_READ(ved9_ya);
                 if (tgt && MEM(gp + 0x20) != tgt) { MEM(gp + 0x20) = tgt; ved9_subs++; }
             }
+            /* B1122 — Bilalova DRUHA POLOVINA paru. Vlastni citace, cteno v OKAMZIKU
+             * deje. Hradlo je jedno spolecne (`b1122_armed`), takze #9 nikdy nevystreli
+             * driv nez redirect + velikost. */
+            if (B1122_ON && b1122_armed) {
+                b1122_ed9_seen++;
+                b1122_ed9_nat = MEM(gp + 0x20);
+                if (MEM(gp + 0x20) != B1122_ED9) {
+                    MEM(gp + 0x20) = B1122_ED9;
+                    b1122_ed9_wr++;
+                }
+                b1122_ed9_after = MEM(gp + 0x20);
+            }
         }
         /* === BUILD 55 — CH19 (0x19) off1b 2:1 ROW-SKIP experiment (DECISIVE: does CH19 feed preview?) ===
          * CH19 reads the full-FOV ~2339 capture (0d3). Read every OTHER row: off1b += one source
@@ -7952,8 +11336,47 @@ static void setedmac_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
         int _ch19arm, _ch19sub;
         if (_ddarm >= 2) { _ch19arm = _ddarm; _ch19sub = WEAK_READ(dev_dec_sub); }  /* coherent path */
         else { _ch19arm = WEAK_READ(ch19_arm); _ch19sub = WEAK_READ(ch19_yb_sub); } /* manual CH19-only */
-        if (_ch19arm >= 1 && chan == 0x19 && lv_dispsize == 1 &&
-            WEAK_READ(crop_preset_index) == 1) {
+        /* ===== B1058 — CH19 SE VYDAVA 5x ZA SEZENI, NE PER-FRAME =====================
+         * Beh B1057 (`pt324125238`) dal histogram kanalu `setedmac_hook`u:
+         *     total=5047 | … 18:1735   **19:5**   …
+         * Dve veci naraz:
+         *  1) **CH19 se NEVYDAVA per-frame, ale jen ~5x za sezeni** (pri rekonfiguraci).
+         *     Komentar BUILD62 v tomhle souboru tvrdi opak („CH19 is re-issued per-frame")
+         *     a na tom stalo cele casovani. Je to NEPRAVDA.
+         *  2) Hook ten kanal VIDI (5x), ale `ch19_seen=0` ⇒ padal zbytek hradla:
+         *     `dev_dec_arm` naskoci az po 5 stabilnich ticich stavoveho automatu, tedy
+         *     ~1 s POTE, co CH19 davno probehla; a `lv_dispsize` behem rekonfigurace lze
+         *     (predavka §3, chyba 1).
+         * ⇒ Tataz trida jako `C0F13068` z 08-23: *jednorazovy commit PRED nasi
+         *   rekonfiguraci* ⇒ identita musi byt LATCH, ne pomaly automat.
+         * `b1017_our_recfg()` = ziva hodnota `C0F06804` NEBO latch, ktery crop_rec
+         * nastavuje primo v `reg_override_1x3` — tedy uz v okamziku te rekonfigurace. */
+        /* ===== B1064 — CH19 ARMOVAT OD ZACATKU, OCHRANA JE MIRROR-GUARD ==============
+         * CH19 je run-to-run NESTABILNI: `applied 7/7` v B1058, `0/0` v B1059/B1063.
+         * Vydava se jen ~5-29x za sezeni PRI REKONFIGURACI, takze latch
+         * `b1017_our_recfg()` nekdy jeste neni nastaveny, kdyz prijde.
+         * Zesilit identitu nejde — musi se armovat DRIV. A to je bezpecne, protoze
+         * skutecnou ochranou NENI hradlo, ale **mirror-guard**: CH19 `yb` se patchuje
+         * VYHRADNE kdyz uz je `C0F13068` decimovany (v [0x200,0x900)). Rika to primo
+         * komentar BUILD62 v tomhle souboru:
+         *   „Patch CH19 ONLY when C0F13068 is actually decimated => CH19 can NEVER be
+         *    < count (dangerous/hang direction); worst case CH19=native>count (engine
+         *    completes early = safe). Mid-stable (C0F13068 native) => CH19 native =>
+         *    NO desync, NO crash."
+         * ⇒ Latch z hradla vypada; zustava preset + scope (`src` 0x0d3xxxxx,
+         * `yb` [0x800,0x1000)) + mirror-guard. V nativni 3x3 fazi je `C0F13068`
+         * nedecimovany ⇒ blok neudela nic, presne jak BUILD62 popisuje. */
+        /* ===== B1071 — STARY CH19 BLOK VYPNUT (dvojita aplikace row-skipu) ===========
+         * B1070 (`id=1070`) konecne rozjel CH19: `seen=14 applied=14`, `yb` 0x923 -> 1169,
+         * `o1b` 0x118 -> 0xf50 (2:1). ✅
+         * JENZE tenhle stary blok pak aplikuje TAKY (`B1056 applied=10`) — vidi uz
+         * prepsane `off1b=0xf50` a pricte row-skip PODRUHE:
+         *     0xf50 + (0xd20 + 0xf50) = 0x2bc0
+         * = stride mimo realitu. Dva bloky na tomtez kanalu, druhy znasobuje prvni.
+         * (Tataz trida jako ping-pong dvou nasich zapisu do `C0F1A00C` v B1053.)
+         * ⇒ Stary blok se vypina; diagnostika `ch19_seen/gate/applied` zustava, aby
+         * bylo videt, co by delal. */
+        if (0 && chan == 0x19 && WEAK_READ(crop_preset_index) == 1) {
             uint32_t c_off1b = MEM(gp + 0x04);
             uint32_t c_xb    = MEM(gp + 0x18);
             uint32_t c_yb    = MEM(gp + 0x20);
@@ -7962,10 +11385,21 @@ static void setedmac_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
             ch19_seen++;
             /* PRE-scope capture (diagnostic — always, even if scope fails) */
             ch19_src = c_src; ch19_caller_pc = c_cpc;
-            ch19_base_yb = c_yb; ch19_base_off1b = c_off1b;
+            ch19_base_yb = c_yb; ch19_base_off1b = c_off1b; ch19_base_xb = c_xb;
             if (c_yb > ch19_max_yb) { ch19_max_yb = c_yb; ch19_max_src = c_src; ch19_max_cpc = c_cpc; }
             /* develop CH19 scope: reads capture 0d3 + full-FOV (~2339) */
-            if (c_src >= 0x0d300000 && c_src < 0x0d400000 && c_yb >= 0x800 && c_yb < 0x1000) {
+            /* ===== B1065 — SCOPE BYL PSANY PRO full-FOV (yb~2339), ale CH19 nese 1079 ==
+             * B1064 (`id=1064`): `ch19 seen=1 gate=0 | yb=437 off1b=118 src=d38f5ea`.
+             * Hradlo uz chyta (latch vypadl spravne), ale **scope zadal `yb` v
+             * [0x800,0x1000) = 2048..4095**, kdezto CH19 nese **0x437 = 1079**.
+             * A to je zaroven DIAGNOZA zamrznuti: pocet `C0F13068` rika **1169**,
+             * CH19 dodava **1079** ⇒ `CH19 < count` = presne ten nebezpecny smer, pred
+             * kterym varuje BUILD59/BUILD61 komentar o par radku niz:
+             *   „CH19<count => engine waits for missing rows => err70/stall".
+             * ⇒ Scope rozsiren tak, aby tenhle pripad prosel a mirror-guard ho srovnal
+             * na 1169 (tj. na hodnotu poctu). Horni mez zustava — nechceme chytat
+             * kanaly mimo develop read. */
+            if (c_src >= 0x0d300000 && c_src < 0x0d400000 && c_yb >= 0x300 && c_yb < 0x1000) {
                 ch19_gate_ok++;
                 if (_ddarm >= 2) {
                     /* === BUILD 62 — COHERENT MIRROR-GUARD (crash-safe by construction) ===
@@ -7981,10 +11415,58 @@ static void setedmac_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
                     /* B745: the count is now patched on the LIST path (crop_rec) — the
                      * single-reg DEVCNT hook never sees C0F13068 (0 of 2.1M writes). Use
                      * whichever source actually fired. */
-                    uint32_t c13src = WEAK_READ(hivw_c13_new);
-                    if (!c13src) c13src = c13068_new;
+                    /* ===== B1003 — ZDROJ POČTU: NAŠE HODNOTA, NE `hivw_c13_new` ========
+                     * Běh 2026-08-23 17:01: `te2wr=1 te2v=1169` ✅, ale zbytek spadl na
+                     * NATIVNÍ x5 hodnoty:
+                     *     B984pc: pcH=1152 pcV=768 (wr=300)   ← my jsme tam zapsali 768!
+                     *     g15c=480 g164=300 g144=300 · EQUAD outH=1152 outV=768
+                     * `wr=300` je důkaz: `thi` v tomhle průchodu bylo **0x300 (768)**,
+                     * i když `c13068_new = 491077f` (1169). Vysvětlení je v prvním řádku
+                     * tohohle bloku: `c13src` bere přednostně `hivw_c13_new`, a to je
+                     * hodnota z JINÉ cesty (hivw), která v tu chvíli nesla x5 tvar.
+                     * Náš decimovaný počet tím byl přebit a celá sada se svezla na x5.
+                     * ⇒ u trasy 3 je autoritou NÁŠ počet (`c13068_new`); `hivw_c13_new`
+                     *   zůstává jen jako fallback pro ostatní trasy. */
+                    /* ===== B1066 — MIRROR-GUARD MUSI CIST ZIVOU HODNOTU ================
+                     * B1065 (`id=1065`): `ch19 seen=2 gate=2 applied=0` — scope uz projde,
+                     * ale guard neprosel. Vedle je videt proc:
+                     *     `c13 seen=3 subs=0 new=0`   <- substituce nevystrelila
+                     *     `c13v = 491077f`            <- ale ZIVA C0F13068 UZ JE 1169
+                     * `c13068_new` i `hivw_c13_new` jsou trackery *naposledy SUBSTITUOVANE*
+                     * hodnoty — jenze nas pocet nastavuje **dorovnani** (`w13068_last`),
+                     * ne substituce. Oba trackery proto nula ⇒ guard videl „nedecimovano".
+                     * Presne na to upozornuje B745: *„the count is now patched on the LIST
+                     * path — the single-reg DEVCNT hook never sees C0F13068. Use whichever
+                     * source actually fired."* — jen se zapomnelo na treti zdroj: **zivy
+                     * registr**, ktery je autoritativni bez ohledu na to, kdo ho napsal. */
+                    uint32_t c13src;
+                    if (WEAK_READ(b989_route) == 3) {
+                        /* B1068 — treti zdroj: NASE posledni dorovnana hodnota.
+                         * `shamem_read` je v tomhle okamziku jeste prazdny (c13seen=0). */
+                        c13src = c13068_new ? c13068_new
+                               : (w13068_last ? w13068_last : shamem_read(0xC0F13068));
+                    } else {
+                        c13src = WEAK_READ(hivw_c13_new);
+                        if (!c13src) c13src = c13068_new;
+                        if (!c13src) c13src = shamem_read(0xC0F13068);
+                    }
+                    /* ===== B1069 — GUARD NA CIL, NE NA DYNAMICKY ZDROJ ==================
+                     * B1068 (`id=1068`): `B1018 c13rw=1(491077f)` — dorovnani VYSTRELILO
+                     * a `w13068_last` je spravne — a presto `c13seen=0`.
+                     * ⇒ CH19 prichazi **driv nez to jedine dorovnani**. Ani latch to
+                     * nestihne: dorovnani bezi v 5Hz tasku, CH19 uprostred rekonfigurace.
+                     * Vsechny tri dynamicke zdroje (`c13068_new`, `hivw_c13_new`,
+                     * `w13068_last`/shadow) jsou v tom okamziku prazdne — a ctvrty neni.
+                     * ⇒ Prestat guard vesat na zdroj a pouzit CIL.
+                     * Bezpecnostni argument BUILD62 to DOVOLUJE: nebezpecny smer je
+                     * `CH19 < count`. A **prave v nem ted jsme**: CH19 nese 1079 (0x437)
+                     * proti poctu 1169 — to je presne ten stall, ktery hledame.
+                     * Nastavenim CH19 na 1169 se s poctem SROVNA (dorovnani ho na 1169
+                     * drzi), takze stav muze jedine zlepsit. */
                     uint32_t thi = (c13src >> 16) & 0xFFFF;       /* last patched C0F13068 count */
-                    ch19_c13seen = c13src;
+                    if (WEAK_READ(b989_route) == 3 && (thi < 0x200 || thi >= 0x900))
+                        thi = (uint32_t)B1079_TV;                 /* B1069: cil */
+                    ch19_c13seen = c13src ? c13src : (thi << 16);
                     if (thi >= 0x200 && thi < 0x900) {           /* C0F13068 IS decimated -> mirror it */
                         MEM(gp + 0x20) = thi;                     /* CH19 yb := C0F13068 count (coherent) */
                         if (_ddarm >= 3 && c_off1b < c_xb) {      /* arm3: 2:1 row-skip = read full FOV decimated */
@@ -8006,11 +11488,10 @@ static void setedmac_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
                          * to the decimated count — EEKO recompute picks it up immediately,
                          * so count/CH19/readwin change within one job. Value-matched. */
                         {
-                            uint32_t g44 = MEM(0x01E81A80 + 0x44);
-                            if ((g44 >> 16) == 0x0500u) {
-                                MEM(0x01E81A80 + 0x44) = (thi << 16) | (g44 & 0xFFFFu);
-                                dd_g44_applied++;
-                            }
+                            /* B1004 — `+0x44` řeší společná smyčka níž (cílově); tady
+                             * se jen změří živý stav. */
+                            {   uint32_t g44 = MEM(0x01E81A80 + 0x44);
+                                if ((g44 >> 16) == 0x0500u) dd_g44_applied++; }
                             dd_g44_live = MEM(0x01E81A80 + 0x44);
                             /* B749 — complete the V-set: OUT counts must equal what
                              * develop actually produces.
@@ -8024,16 +11505,87 @@ static void setedmac_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
                              *    until fn_01e14e92 semantics are derived in Ghidra.
                              * Applied set = derived-semantics fields only:
                              * +0x44 (readwin, B84), +0x144/+0x164 (V out, X5=768 ✓). */
-                            uint32_t gv;
-                            gv = MEM(0x01E81A80 + 0x144);
-                            if ((gv & 0xFFFFu) == 0x04FAu) {
-                                MEM(0x01E81A80 + 0x144) = (gv & 0xFFFF0000u) | thi;
-                                dd_gset_applied++;
+                            /* ===== B1004 — CÍLOVĚ, NE HODNOTOVÝM MATCHEM ================
+                             * Běh 2026-08-23 17:05: `pcV=1169 (wr=491)` ✅ (B1003 zabralo),
+                             * `g144=491` ✅, ale **`g164 = 300` (768)** — zůstalo na x5
+                             * hodnotě, protože match byl na `0x04FA` (1274) a tam už bylo
+                             * 768. Přesně tatáž chyba, kterou u te2 opravilo B1002.
+                             * Dnes je to potřetí, tak to sjednocuji: hodnoty v tomhle
+                             * řetězu se mezi režimy mění (1317 / 2339 / 1274 / 1079 / 768),
+                             * takže match na JEDNU starou hodnotu je vždycky křehký.
+                             * Pravidlo: **„je to v rozumném rozsahu a není to cíl → nastav
+                             * cíl"**. Rozsah 256..2600 chrání před zápisem do nesmyslu. */
+                            {
+                                static const uint16_t GOFF[3] = { 0x44, 0x144, 0x164 };
+                                for (int q = 0; q < 3; q++) {
+                                    uint32_t a = 0x01E81A80u + GOFF[q];
+                                    uint32_t gv = MEM(a);
+                                    uint32_t cur = (GOFF[q] == 0x44) ? (gv >> 16)
+                                                                     : (gv & 0xFFFFu);
+                                    if (cur < 256u || cur > 2600u || cur == thi) continue;
+                                    MEM(a) = (GOFF[q] == 0x44)
+                                           ? ((thi << 16) | (gv & 0xFFFFu))
+                                           : ((gv & 0xFFFF0000u) | thi);
+                                    dd_gset_applied++;
+                                }
                             }
-                            gv = MEM(0x01E81A80 + 0x164);
-                            if ((gv & 0xFFFFu) == 0x04FAu) {
-                                MEM(0x01E81A80 + 0x164) = (gv & 0xFFFF0000u) | thi;
-                                dd_gset_applied++;
+                            /* ===== B994 — PreviewCtrl DO TÉHOŽ PER-JOB PRŮCHODU ===========
+                             * Běh 2026-08-23 16:23: `b984req=2` (re-bounce sepnul dvakrát)
+                             * a `pcV` PŘESTO zůstalo 1274 — navíc se bouncem vrátilo
+                             * `g144` z 0x491 zpátky na 0x4fa, kdežto `g164` naše zůstalo.
+                             * ⇒ **Bounce je pro tuhle trasu špatný nástroj**: rekonfigurace
+                             * si celou geometrii přeodvodí z Canonova zdroje a náš per-job
+                             * mirror tím shodí. (Pro x5 trasu je bounce správně, tam náš
+                             * payload na té rekonfiguraci VEZE — tady ne.)
+                             * Správně je to, co B747 vymyslel a co funguje: doplnit
+                             * chybějící pole do TÉHOŽ per-job průchodu, ať se změní
+                             * v jednom jobu společně s počtem a CH19.
+                             * `PreviewCtrl +0x30/+0x38` = out_H/out_V, ze kterých `fn15178`
+                             * počítá SIZE — semantika ODVOZENÁ (blok B872), ne hádaná,
+                             * takže na rozdíl od `+0x188` v B750 tu nejedeme naslepo.
+                             * Hodnotový match na 1274, aby se nesahalo na jiný stav. */
+                            {
+                                uint32_t pcv = MEM(0x01E81C70 + 0x38);
+                                if (pcv == 0x04FAu) {
+                                    MEM(0x01E81C70 + 0x38) = thi;
+                                    dd_gset_applied++;
+                                }
+                                dd_pcv_live = MEM(0x01E81C70 + 0x38);
+                            }
+                            /* ===== B995 — POSLEDNÍ NESOUHLASÍCÍ ČLÁNEK: te2 popis =========
+                             * Běh 2026-08-23 16:28 srovnal ÚPLNĚ VŠECHNO ostatní na 1169:
+                             *   pcV=1169 (wr=491) · g144=491 · g164=491 · g188=0491
+                             *   CWIN V188=1169 · c13v=491077f (c13s=10/9) · ed9s=6/6
+                             *   **EQUAD outH=1904 outV=1169**  <- EEKO poprvé počítá naši výšku
+                             * a přesto `fp=227` a pak 37 s stall. Jediné, co v celém logu
+                             * zůstalo na staré výšce:
+                             *   `te2 = cd54/04fa`  = displejový popis slibuje 1274 řádků
+                             * Upstream jich vyrobí 1169 ⇒ o článek níž hladovění, přesně ten
+                             * „flow-law", který v tomhle souboru popisuje B747
+                             * („promised 1274 rows while only 1169 exist").
+                             * Teď už je to bezpečné: popis je JEDINÝ, kdo nesouhlasí, a cíl
+                             * je jednoznačný. Hodnotový match na 0x4fa, entry se bere ŽIVÁ
+                             * ze selektoru (ne natvrdo `cd54`), a mění se jen `+0x08` —
+                             * poměr ani flagy se nechávají být (na ty platí B102/B947 lekce). */
+                            {
+                                /* ===== B1002 — te2 out ZMĚŘENO Z OBRAZU (běh 16:56) ======
+                                 * V dumpu začíná bílá oblast na řádku **314 z 480 = 65,4 %**
+                                 * a `768 / 1169 = 65,7 %` — shoda na 0,3 %. Displejový
+                                 * stupeň tedy vyrábí **768** řádků do okna 1169 a zbytek
+                                 * zůstává nevyplněný = ta bílá dole, na které se to zastaví.
+                                 * V logu to sedí: `te2v = 768`.
+                                 * Proč jsme to nepřepsali: match byl na `0x4FA` (1274),
+                                 * jenže selektor mezitím ukázal na entry s **768** (x5 tvar).
+                                 * ⇒ neřídit se jednou konkrétní starou hodnotou, ale CÍLEM:
+                                 * u trasy 3 má popis říkat totéž co zbytek řetězu (1169). */
+                                uint32_t te = v777_te2_entry();
+                                uint32_t teo = te ? MEM(te + 0x08) : 0;
+                                if (te > 0x01E40000u && te < 0x01E60000u
+                                    && teo >= 256u && teo <= 2600u && teo != thi) {
+                                    MEM(te + 0x08) = thi;
+                                    dd_te2_applied++;
+                                }
+                                dd_te2_live = te ? MEM(te + 0x08) : 0;
                             }
                             dd_g164_live = MEM(0x01E81A80 + 0x164);
                             dd_g114_live = MEM(0x01E81A80 + 0x114);
@@ -8171,7 +11723,8 @@ static inline void pt_tq_push(char reason, uint32_t sweep_val)
 
 static void cam_dump_task(void* unused)
 {
-    pt_session_id = (uint32_t)(get_seconds_clock() & 0xFFFF);
+    pt_init_run_no();
+    pt_session_id = pt_run_no;
     static int prev_gd     = -1;
     static int prev_preset = -1;
     static int periodic_ctr = 0;
@@ -8663,7 +12216,7 @@ static unsigned int cam_dump_vsync_cbr(unsigned int unused)
                 v = MEM(base + 0x26810); v174_val_ch18sz  = v; if (v != v174_last_ch18sz)  { v174_last_ch18sz  = v; v174_chg_ch18sz++;  }
                 v = MEM(base + 0x26910); v174_val_ch19sz  = v; if (v != v174_last_ch19sz)  { v174_last_ch19sz  = v; v174_chg_ch19sz++;  }
                 v = MEM(base + 0x2681c); v174_val_ch18o1b = v; if (v != v174_last_ch18o1b) { v174_last_ch18o1b = v; v174_chg_ch18o1b++; }
-                v = MEM(base + 0x2691c); v174_val_ch19o1b = v; if (v != v174_last_ch19o1b) { v174_last_ch19o1b = v; v174_chg_ch19o1b++; }
+                v = MEM(base + 0x26918); v174_val_ch19o1b = v;   /* B1087: off1b je +0x18, ne +0x1c (ROM SetEDmac) */ if (v != v174_last_ch19o1b) { v174_last_ch19o1b = v; v174_chg_ch19o1b++; }
             }
         }
     }
@@ -9176,12 +12729,12 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
         char path[64];
         char _rsc[2] = {d->reason, '\0'};
 
-        snprintf(path, sizeof(path), "B:/ML/LOGS/pt%04X_%03d_%s.log",
-                 pt_session_id, pt_dump_seq, _rsc);
+        snprintf(path, sizeof(path), "B:/ML/LOGS/pt%d%08d_%03d_%s.log",
+                 pt_name_variant(), (int)pt_name_id(), pt_dump_seq, _rsc);
         FILE *f = FIO_CreateFile(path);
         if (!f) {
-            snprintf(path, sizeof(path), "A:/ML/LOGS/pt%04X_%03d_%s.log",
-                     pt_session_id, pt_dump_seq, _rsc);
+            snprintf(path, sizeof(path), "A:/ML/LOGS/pt%d%08d_%03d_%s.log",
+                     pt_name_variant(), (int)pt_name_id(), pt_dump_seq, _rsc);
             f = FIO_CreateFile(path);
         }
 
@@ -12570,8 +16123,8 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
             uint32_t yuv_size  = (uint32_t)vram_lv.height * (uint32_t)vram_lv.pitch;
             if (disp_addr && yuv_size) {
                 char yuv_path[64];
-                snprintf(yuv_path, sizeof(yuv_path), "B:/ML/LOGS/pt%04X_%03d_%s.yuv",
-                         pt_session_id, pt_dump_seq, _rsc);
+                snprintf(yuv_path, sizeof(yuv_path), "B:/ML/LOGS/pt%d%08d_%03d_%s.yuv",
+                         pt_name_variant(), (int)pt_name_id(), pt_dump_seq, _rsc);
                 FILE *fy = FIO_CreateFile(yuv_path);
                 if (fy) {
                     FIO_WriteFile(fy, (void*)disp_addr, yuv_size);
@@ -12596,8 +16149,8 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                 if (d->reason != 'B' && d->reason != 'N' && d->reason != 'T'
                     && lv_src_addr && lv_src_size && lv_src_size < 4*1024*1024) {
                     char lv_path[64];
-                    snprintf(lv_path, sizeof(lv_path), "B:/ML/LOGS/pt%04X_%03d_%s_lvsrc.yuv",
-                             pt_session_id, pt_dump_seq, _rsc);
+                    snprintf(lv_path, sizeof(lv_path), "B:/ML/LOGS/pt%d%08d_%03d_%s_lvsrc.yuv",
+                             pt_name_variant(), (int)pt_name_id(), pt_dump_seq, _rsc);
                     FILE *fl = FIO_CreateFile(lv_path);
                     if (fl) {
                         FIO_WriteFile(fl, (void*)lv_src_addr, lv_src_size);
@@ -12618,8 +16171,8 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                 if (hd_size < 1024*1024) hd_size = 1904 * 1274 * 2;
                 if (d->reason != 'B' && d->reason != 'N' && d->reason != 'T' && hd_addr && hd_size < 8*1024*1024) {
                     char hd_path[64];
-                    snprintf(hd_path, sizeof(hd_path), "B:/ML/LOGS/pt%04X_%03d_%s_hd.yuv",
-                             pt_session_id, pt_dump_seq, _rsc);
+                    snprintf(hd_path, sizeof(hd_path), "B:/ML/LOGS/pt%d%08d_%03d_%s_hd.yuv",
+                             pt_name_variant(), (int)pt_name_id(), pt_dump_seq, _rsc);
                     FILE *fh = FIO_CreateFile(hd_path);
                     if (fh) {
                         FIO_WriteFile(fh, (void*)hd_addr, hd_size);
@@ -12630,8 +16183,8 @@ static unsigned int cam_dump_polling_cbr(unsigned int unused)
                 uint32_t hd_addr2 = *(volatile uint32_t*)0xC0F04908;
                 if (d->reason != 'B' && d->reason != 'N' && hd_addr2 && hd_addr2 != hd_addr && hd_size < 8*1024*1024) {
                     char hd2_path[64];
-                    snprintf(hd2_path, sizeof(hd2_path), "B:/ML/LOGS/pt%04X_%03d_%s_hd2.yuv",
-                             pt_session_id, pt_dump_seq, _rsc);
+                    snprintf(hd2_path, sizeof(hd2_path), "B:/ML/LOGS/pt%d%08d_%03d_%s_hd2.yuv",
+                             pt_name_variant(), (int)pt_name_id(), pt_dump_seq, _rsc);
                     FILE *fh2 = FIO_CreateFile(hd2_path);
                     if (fh2) {
                         FIO_WriteFile(fh2, (void*)hd_addr2, hd_size);
@@ -12707,7 +16260,8 @@ static unsigned int cam_dump_keypress_cbr(unsigned int key)
 
 static unsigned int cam_dump_init(void)
 {
-    pt_session_id = (uint32_t)(get_seconds_clock() & 0xFFFF);
+    pt_init_run_no();
+    pt_session_id = pt_run_no;
     pt_running = 1;
     /* STEP 1 hook: passive observer master B0xx writer. ARM mode verified
      * (e92d4070 STMDB at 0xFF499870). Per feedback_patch_hook_arm_only.
@@ -12855,6 +16409,12 @@ static unsigned int cam_dump_init(void)
     }
     b4_install_ret     = patch_hook_function(B4_HOOK_ADDR, B4_HOOK_ORIG, &b4_hook,
                                              "cam_dump B4: g_config V-source patch");
+    /* B1140 — pasivni odposlech develop job struktury (SSDEV_StartSsDevelopPath) */
+    b1140_install      = patch_hook_function(0xFF34310Cu, 0xE92D4070u, &b1140_hook,
+                                             "cam_dump B1140: SSDEV job recon");
+    /* B1126 — druhy ICU chokepoint: zprava, ktera nese `g_config[+0x1c]` (= g7). */
+    b1126_install      = patch_hook_function(B1126_HOOK_ADDR, B1126_HOOK_ORIG, &b1126_hook,
+                                             "cam_dump B1126: g7 message source");
     /* B5 (FUN_00693DF4) DISABLED — wrong producer branch (hits=0, our mode = FUN_00512c14). */
     (void)B5_HOOK_ADDR; (void)B5_HOOK_ORIG; (void)b5_hook;
     /* BUILD 56 — B6 RE-ENABLED (FUN_00491720 @0xFF491744, set 0x3A FREE) = PASSIVE develop-IN
@@ -12929,7 +16489,7 @@ static unsigned int cam_dump_init(void)
      * Per [[project-eeko-yuv-pipeline-writers-2026-05-21]]. Auto-armed, no menu,
      * read-only. Captures per-dispsize (X1/X5/X10) native count + group A/B
      * per channel → enables empirical override derivation for v251 PATCH. */
-    task_create("v251_gcfg_sample", 0x1e, 0x1000, v251_idle_task, 0);  /* B820: 0x800->0x1000, the grown BBOX snprintf (rshd+bset varargs) overflowed 2KB (used=1808) -> stack corruption -> freeze even without armed */
+    task_create("v251_gcfg_sample", 0x1e, 0x2000, v251_idle_task, 0);  /* B989: 0x1000->0x2000 — user hlasil seka LV + zere CPU po pridani B983/B984/B986/B989 radku do BBOXu; jeden snprintf mel 26 varargs. Tohle je PRESNE ta past, pred kterou varuje B820 nize. B820: 0x800->0x1000, the grown BBOX snprintf (rshd+bset varargs) overflowed 2KB (used=1808) -> stack corruption -> freeze even without armed */
     task_create("cam_dump", 0x1e, 0x800, cam_dump_task, (void*)0);
     return 0;
 }
