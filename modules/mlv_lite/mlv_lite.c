@@ -181,12 +181,6 @@ static CONFIG_INT("raw.preview", preview_mode, 2);
 #define PREVIEW_ML     (preview_mode == 2)
 #define PREVIEW_HACKED (preview_mode == 3)
 
-/* v42: weak function — crop_rec exports this; when 1x3 portrait preset is
- * active + LV, mlv_lite must yield its CBR_DISPLAY_FILTER so crop_rec's YUV
- * V-stretch handler can win the module_display_filter_enabled() race.
- * Function form (not variable) so check is always-fresh, no polling lag. */
-extern int __attribute__((weak)) crop_rec_1x3_active(void);
-
 static CONFIG_INT("raw.framed-preview-engine", framed_preview_engine, FRAMED_PREVIEW_PARAM__ENGINE__LEGACY);
 static CONFIG_INT("raw.framed-preview-idle-style", framed_preview_idle_style, FRAMED_PREVIEW_PARAM__STYLE__COLORED);
 static CONFIG_INT("raw.framed-preview-idle-resolution", framed_preview_idle_resolution, FRAMED_PREVIEW_PARAM__RESOLUTION_HALF);
@@ -4463,10 +4457,6 @@ static int raw_rec_should_preview(void)
 
     if (!raw_video_enabled) return 0;
     if (!is_movie_mode()) return 0;
-
-    /* v42: if crop_rec signals 1x3 portrait preset is active, yield the
-     * display_filter slot so crop_rec's YUV V-stretch can run. */
-    if (&crop_rec_1x3_active && crop_rec_1x3_active()) return 0;
 
     /* keep x10 mode unaltered, for focusing */
     if (lv_dispsize == 10) return 0;

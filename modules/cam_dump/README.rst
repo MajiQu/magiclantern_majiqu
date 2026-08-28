@@ -1,11 +1,9 @@
 cam_dump
 ========
 
-Please write a one-page description for your module here.
+:Author: 5D3 1x3 preview project
+:License: GPL
+:Summary: Pasivni ctecka LV pipeline (nic nezapisuje)
 
-You may also add some metadata:
-
-:Author: <your name here>
-:License: <your license here>
-:Website: <your website here>
-
+Kazdych 500 ms zapise jeden radek stavu LV pipeline do ``ML/LOGS/LVLOG.TXT``.
+Soubor se prepisuje cely, takze prezije i tvrde zatuhnuti.
