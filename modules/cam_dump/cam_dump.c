@@ -205,6 +205,8 @@ static volatile uint32_t pan_nat_dc = 0;
 static volatile uint32_t prod_seen = 0, prod_subs = 0, prod_rev = 0, prod_nat = 0;
 static volatile uint32_t plane_subs = 0, plane_rev = 0;
 static volatile uint32_t p37_seen = 0, p37_last = 0, p37_ca = 0;
+static volatile uint32_t f37_n = 0;              /* R028: cela rodina C0F37xxx */
+static uint32_t f37_reg = 0, f37_val = 0, f37_ca = 0;
 static volatile uint32_t ed9_nat = 0, ed9_subs = 0, ed9_rev = 0;
 
 /* ===== R014 — CELY DESKRIPTOR EDMAC#9, PASIVNE =============================
@@ -272,7 +274,24 @@ static uint32_t edo_w[8];
 #define PLA_BASE  0xC0F37A6Cu
 #define PLB_BASE  0xC0F37B88u
 static volatile uint32_t edo_pla = 0, edo_plb = 0;
+static volatile uint32_t blk_n = 0;
+static uint32_t blk_base = 0, blk_w0 = 0, blk_ca = 0;
 static uint32_t pla_w[17], plb_w[18];
+
+/* ══ R031: LOV NA C0F115xx — kdo v X1 zapisuje instanci C0F11548 ═════════════
+ * R030 dokazal, ze FUN_ff68b91c se v X1 NEVOLA (hits=0), ale hodnota
+ * 1154c=0x027D0280 v shadow JE ⇒ musela projit jednou ze dvou cest:
+ *   ROV = engio_write pair-list (0xFF290F9C)  ... 12270 volani/beh
+ *   EDO = EngDrvOuts blokovy zapis (0xFF290DA4) ... 7887 volani/beh
+ * Filtrujeme obe na C0F115xx. Pasivni. */
+#define I15_RING 6
+static volatile uint32_t i15_n = 0;                      /* blokovy zapis */
+static uint32_t i15_base[I15_RING], i15_ca[I15_RING], i15_ds[I15_RING], i15_ms[I15_RING];
+static uint32_t i15_w[I15_RING][8];
+#define L15_RING 8
+static volatile uint32_t l15_n = 0;                      /* pair-list */
+static uint32_t l15_reg[L15_RING], l15_val[L15_RING], l15_ca[L15_RING];
+static uint32_t l15_ds[L15_RING], l15_ms[L15_RING];
 
 static void edo_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
 {
@@ -280,6 +299,26 @@ static void edo_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
     uint32_t base = regs[0];
     uint32_t *b = (uint32_t *)regs[1];
     if (!b || ((uint32_t)b & 3)) return;
+
+    /* R028: celá rodina C0F37xxx, ne jen dvě přesné báze — blok muze zacinat
+     * jinde nez na hlave listu a pak by stary filtr mlcel. */
+    /* R031: instance C0F115xx blokove (tudy jde FUN_ff68b91c -> EngDrvOuts) */
+    if ((base & 0xFFFFFF00u) == 0xC0F11500u) {
+        uint32_t j = i15_n % I15_RING;
+        i15_base[j] = base;
+        i15_ca[j]   = (uint32_t)PATCH_HOOK_CALLER();
+        i15_ds[j]   = (uint32_t)lv_dispsize;
+        i15_ms[j]   = (uint32_t)get_ms_clock();
+        for (int k = 0; k < 8; k++) i15_w[j][k] = b[k];
+        i15_n++;
+    }
+
+    if ((base & 0xFFFFF000u) == 0xC0F37000u) {
+        blk_n++;
+        blk_base = base;
+        blk_w0   = b[0];
+        blk_ca   = (uint32_t)PATCH_HOOK_CALLER();
+    }
 
     if (base == 0xC0F0490Cu) {                       /* EDMAC#9 deskriptor */
         for (int i = 0; i < 8; i++) edo_w[i] = b[i];
@@ -296,6 +335,97 @@ static void edo_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
         edo_plb++;
         return;
     }
+}
+
+/* ===== R028 — KDO PISE ROVINU: SNIFFER PAIR-LISTU =========================
+ * Dekompilace `LVx1_StartPreproPath` (0xFF49175C, 2026-08-28) ukazala, ze
+ * per-snimkova prestavba rovinu NEPISE — sype jen stineni (`C0F37AE4/AF0/AFC/B08`)
+ * a Hivshd/DEFM. ⇒ [[reference_startprepropath_nesaha_na_rovinu_2026_08_28]]
+ *
+ * A merenim uz vime, ze rovina nechodi ani jednou z cest, ktere hlidame:
+ *     beh pt028141839:  P37 seen=0   (single write, `_EngDrvOut` 0xFF290C80)
+ *                       PLA n=0 PLB n=0  (blok, `EngDrvOuts` 0xFF290DA4)
+ * pritom oba hooky prokazatelne strili (`pan_seen=8`, `edo_hits=11482`).
+ * ⇒ Zbyva treti cesta: PAIR-LIST pres `engio_write` 0xFF290F98 — presne format,
+ *   v jakem ty listy v ROM lezi (`c0f37a6c 00000002 c0f37a70 05250207 ...`).
+ *
+ * Na 0xFF290F98 sahat NESMIME (kolize s hookem `crop_rec`, R006 => dva behy
+ * zustaly ve 3x3). Reseni: hooknout NASLEDUJICI instrukci.
+ *     ff290f98: e51fc15c  ldr ip,[pc,#-0x15c]
+ *     ff290f9c: e8900006  ldm r0,{r1,r2}      <- r0 je porad pair list
+ * Na `+4` tedy jeste plati r0 = seznam a `LR` = volajici (zadne BL mezitim).
+ * Instrukce neni PC-relativni, takze je bezpecne ji presunout do trampoliny.
+ * crop_rec si nechava F98, my bereme F9C — zadna kolize, obe se provedou.
+ *
+ * `rov_hits` pocita VSECHNY commity, aby nula u `rov_seen` byla dukaz, ne ticho
+ * ⇒ [[feedback_diagnostika_vlastni_kanal]]. Cely hook je jen cteni. */
+#define ROV_HOOK_ADDR 0xFF290F9Cu
+#define ROV_HOOK_ORIG 0xE8900006u        /* ldm r0,{r1,r2} */
+#define ROV_RING      6
+#define ROV_MAXPAIR   128                /* strop proti utrzenemu seznamu */
+
+static volatile int      rov_ret  = -1;
+static volatile uint32_t rov_hits = 0;   /* vsechny commity pair-listu */
+static volatile uint32_t rov_seen = 0;   /* jen listy nesouci C0F37xxx */
+static uint32_t rov_ca[ROV_RING], rov_lp[ROV_RING], rov_np[ROV_RING];
+static uint32_t rov_ms[ROV_RING], rov_r68[ROV_RING];
+static uint32_t rov_v[ROV_RING][9];
+
+/* devitka, ktera se mezi rezimy skutecne meni
+ * ⇒ [[reference_rovina_je_9_registru_ne_3_2026_08_28]] */
+static const uint32_t ROV_REG[9] = {
+    0xC0F37A70u, 0xC0F37A74u, 0xC0F37A78u, 0xC0F37A80u, 0xC0F37A84u,
+    0xC0F37B88u, 0xC0F37B8Cu, 0xC0F37B90u, 0xC0F37B98u };
+
+static void rov_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
+{
+    rov_hits++;
+    uint32_t *b = (uint32_t *)regs[0];
+    if (!b || ((uint32_t)b & 3)) return;
+
+    /* R031: hledej C0F115xx i v pair-listu (dela se PRED filtrem C0F37xxx,
+     * ktery jinak zaznam zahodi pres `if (!found) return;`) */
+    {
+        uint32_t m = 0;
+        while (m < ROV_MAXPAIR && b[2 * m] != 0xFFFFFFFFu) {
+            uint32_t r15 = b[2 * m];
+            if ((r15 & 0xFFFFFF00u) == 0xC0F11500u) {
+                uint32_t j = l15_n % L15_RING;
+                l15_reg[j] = r15;
+                l15_val[j] = b[2 * m + 1];
+                l15_ca[j]  = (uint32_t)PATCH_HOOK_CALLER();
+                l15_ds[j]  = (uint32_t)lv_dispsize;
+                l15_ms[j]  = (uint32_t)get_ms_clock();
+                l15_n++;
+            }
+            m++;
+        }
+    }
+
+    uint32_t vals[9];
+    for (int k = 0; k < 9; k++) vals[k] = 0;
+
+    int found = 0;
+    uint32_t n = 0;
+    while (n < ROV_MAXPAIR && b[2 * n] != 0xFFFFFFFFu) {
+        uint32_t r = b[2 * n];
+        if ((r & 0xFFFFF000u) == 0xC0F37000u) {
+            found = 1;
+            for (int k = 0; k < 9; k++)
+                if (r == ROV_REG[k]) vals[k] = b[2 * n + 1];
+        }
+        n++;
+    }
+    if (!found) return;
+
+    uint32_t i = rov_seen % ROV_RING;
+    rov_ca[i]  = (uint32_t)PATCH_HOOK_CALLER();
+    rov_lp[i]  = (uint32_t)b;
+    rov_np[i]  = n;
+    rov_ms[i]  = (uint32_t)get_ms_clock();
+    rov_r68[i] = shamem_read(0xC0F06804u);
+    for (int k = 0; k < 9; k++) rov_v[i][k] = vals[k];
+    rov_seen++;
 }
 
 /* ===== R025 — VSECHNY ZAPISY VYPNUTY (Err70, 2026-08-28) ==================
@@ -488,6 +618,15 @@ static void engio_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
      * Kdyz `p37_seen > 0`, mame ji v ruce a muzeme substituovat primo tady —
      * bez souboje, protoze bychom psali PRESNE v okamziku, kdy pise Canon.
      * `p37_ca` zachyti volajiciho => rovnou vime, ktera funkce to je. */
+    /* R028: nejdriv catch-all na celou rodinu — at „nula" znamena „nikdo",
+     * a ne „nikdo z te trojice, kterou jsme si vybrali". */
+    if ((r & 0xFFFFF000u) == 0xC0F37000u) {
+        f37_n++;
+        f37_reg = r;
+        f37_val = regs[1];
+        f37_ca  = (uint32_t)PATCH_HOOK_CALLER();
+    }
+
     if (r == 0xC0F37A70u || r == 0xC0F37AD0u || r == 0xC0F37B8Cu) {
         p37_seen++;
         p37_last = regs[1];
@@ -736,6 +875,123 @@ static void write_dump(const char *num, const char *tag)
     dumps_done++;
 }
 
+/* ══ R030: kdo v X1 vola generator, ktery pise C0F11548 ═══════════════════════
+ * FUN_ff68b91c(p1, p2, p3, p4, p5=in, p6=out, p7):
+ *     FUN_ff68b1f8(buf, p1,p3,p4,p5,p6,p7)   <- generator osmice
+ *     _EngDrvOut(C0F11114, p2)
+ *     FUN_ff290da4(C0F11548, buf, 8)         <- blokovy zapis cele instance
+ * Pravidla generatoru (ROM, 3 nezavisle nohy): out<in => +0x00=0 · out==in => BYPASS
+ *                                              out>in => +0x00=1 (ZVETSENI)
+ * Zive v 1x3 X1: 11548=1, 1154c=27d0280 = 637/640 (zkraceno GCD z 1274/1280).
+ * Ma 12 volajicich; tenhle hook zjisti, KTERY z nich v X1 strili a s jakymi in/out.
+ * AAPCS: p1-p4 v r0-r3, p5=stack[0], p6=stack[1], p7=stack[2].
+ * PASIVNI — jen cte, nic nemeni. */
+#define GEN_HOOK_ADDR 0xFF68B91Cu
+#define GEN_HOOK_ORIG 0xE92D4030u     /* stmfd sp!,{r4,r5,lr} = 1. instrukce */
+#define GEN_RING 10
+static int gen_ret = -1;
+static volatile uint32_t gen_hits = 0, gen_seen = 0;
+static uint32_t gen_ca[GEN_RING], gen_in[GEN_RING], gen_out[GEN_RING];
+static uint32_t gen_p2[GEN_RING], gen_p4[GEN_RING], gen_ds[GEN_RING], gen_ms[GEN_RING];
+
+static void gen_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
+{
+    gen_hits++;
+    uint32_t i = gen_seen % GEN_RING;
+    gen_ca[i]  = (uint32_t)PATCH_HOOK_CALLER();
+    gen_p2[i]  = regs[1];
+    gen_p4[i]  = regs[3];
+    gen_in[i]  = stack ? stack[0] : 0;
+    gen_out[i] = stack ? stack[1] : 0;
+    gen_ds[i]  = (uint32_t)lv_dispsize;
+    gen_ms[i]  = (uint32_t)get_ms_clock();
+    gen_seen++;
+}
+
+/* ══ R033: PRVNI AKTIVNI ZAPIS — cela osmice instance C0F11548 ═══════════════
+ * Vsechny hodnoty jsou SPOCITANE z Canonova generatoru (FUN_ff68b1f8), ne hadane:
+ *   p5/p6 = ZKRACENY pomer; pro 2340->1280 je GCD=20 => 117/64
+ *   +0x00 = 0            out<in => zmensovani
+ *   +0x04 = 0x00400075   = p6<<16|p5 = 64/117
+ *   +0x08 = 0x00090000   = ((0x2800<<9)/64+5)/10 & 0x3ff | 9<<16   (jedine nejiste pole)
+ *   +0x10 = 0x000004FF   = out-1 = 1279  ⇒ VYSTUP ZUSTAVA 1280 = okno
+ *   +0x14 = 0x0923076F   = (2340-1)<<16 | (1904-1)
+ * Proc vystup 1280: [[project_lever_rule_corrected_2026_08_25]] — vystup musi ODPOVIDAT
+ * oknu, mensi zabiji stejne jako vetsi. Tenhle zapis okno nemeni.
+ * Proc jen osmice a zatim BEZ develop-OUT 2340 (user 2026-08-29): nejdriv overit,
+ * ze zapis vubec drzi; teprve pak pridat zbytek.
+ * Zapisuje se PAIR-LISTEM pres engio_write => atomicky, jak to dela Canon. */
+/* ══ R038: IZOLACNI TEST — vadi REZIM, nebo VELIKOST SKOKU? ═════════════════
+ * R037 vyvratil mez 0,56 (0,5614 zamrzlo stejne jako 0,547). Jediny prezivsi beh
+ * R034 se od freezu lisi VE DVOU vecech naraz: rezim (+0x00=1 vs 0) A vstup
+ * (1274 nativni vs 2280/2340). Nelze rozhodnout — proto tenhle test meni JEN JEDNO:
+ *   rezim = 0 (ZMENSOVANI), ale vstup jen 1300 (o 26 radku nad nativem),
+ *   pomer 64/65 = 0,985 => vysoko nad cimkoli spornym, vystup 1280 = okno beze zmeny.
+ * PREZIJE  => rezim 0 je v poradku, vadi VELIKOST SKOKU vstupu (1274 -> 2280 = +1006)
+ * ZAMRZNE  => vadi SAMOTNY rezim +0x00=0 v X1
+ * ══ (puvodne R037: TEST DOLNI MEZE POMERU ═══════════════════════════════════════════
+ * R033/R035/R036 vzdy zamrzly s pomerem 64/117 = 0,547. R034 s 637/640 = 0,995 zila.
+ * Tri nezavisle indicie ukazuji na dolni mez ~0,56 (ROM minimum 0,5634;
+ * MILNIK2 0,501 = skoro mrtve; nase 0,547 = freeze).
+ * Tenhle beh je TATAZ sada, jen CELA posunuta na V=2280 misto 2340
+ *   => pomer 32/57 = 0,5614 — TESNE NAD domnelou mezi, vystup zustava 1280 = okno.
+ * PREZIJE  => mez potvrzena, reseni je KASKADA (jako EOSM: 1728->960->640->720->480)
+ * ZAMRZNE  => mez neplati, vinen je rezim +0x00=0 (zmensovani) sam o sobe
+ * ══ (puvodne R035: PLNA KOHERENTNI SADA) — 2340 az do okna ════════════════════════════
+ * R034 dokazal: zapis osmice je bezpecny, kdyz hodnoty ODPOVIDAJI toku.
+ * R033 zamrzl, protoze +0x14 rikalo 2340, ale teklo 1274.
+ * Tahle karta tedy zvedne i SKUTECNY tok — sada z MILNIK 4 (id=1113), ve
+ * stejnem poradi, jak si vynutil [[project_user_edmac24_hypothesis_confirmed]]:
+ * redirect MUSI byt prvni, jinak se 2340 radku sype do bufferu na 1318.
+ *   krok 1  EDMAC#24 redirect + velikost   C0F26808=188f800, C0F26810=9230010
+ *   krok 2  producent                      C0F08184=923,     C0F38024=9230207
+ *   krok 3  g_config vyskova ctverice      +0x144/+0x164/+0x214/+0x228 = 2340
+ *   krok 4  osmice resizeru                C0F11548.. (2340 -> 1280)
+ * Kazdy krok ma vlastni citac, aby pri freeze bylo videt, ktery clanek nedrzel.
+ * g_config se podle MILNIK 4 VRACI (wr=1274) => krok 3 se reassertuje a pocita `gcrev`. */
+#define FULL_SET 1
+#define GC_BASE  0x01E81A80u
+static const uint32_t gc_off[4] = { 0x144u, 0x164u, 0x214u, 0x228u };
+static uint32_t fs_edmac[] = { 0xC0F26808u, 0x0188F800u,
+                               0xC0F26810u, 0x05130010u, 0xFFFFFFFFu };
+/* R036: + C0F11394 (develop-OUT SIZE). R035 ukazal, ze g_config=2340 sam nestaci —
+ * SIZE zustal 0x04F9076F (1274), protoze prepocet v X1 nechodi. Zapisujeme primo;
+ * dnesek 3x dolozil, ze primy engio_write do teto rodiny DRZI (rev=0). */
+static uint32_t fs_prod[]  = { 0xC0F08184u, 0x00000513u,
+                               0xC0F38024u, 0x05130207u,
+                               0xC0F11394u, 0x0513076Fu,
+                               0xFFFFFFFFu };
+static volatile uint32_t fs_step = 0, gc_wr = 0, gc_rev = 0;
+static uint32_t fs_t[5];
+static uint32_t fs_after_e[2], fs_after_p[3], fs_after_g[4];
+static volatile uint32_t size_rev = 0;
+
+#define OCT_WRITE 1
+static volatile uint32_t oct_done = 0, oct_rev = 0, oct_tries = 0;
+static uint32_t oct_after[8];
+/* R034 — IZOLACNI TEST. R033 zapsal celou cilovou osmici a LV zamrzla presne
+ * v okamziku zapisu. Dva kandidati: (a) nepravdivy vstup +0x14=2340 (tece 1274),
+ * (b) faze +0x08=0x00090000, jejiz spodnich 10 bitu vyslo 0 (8192 & 0x3ff) —
+ * jedine pole, ktere jsem odvodil s NEJISTOTOU.
+ * Tenhle list je BAJTOVE SHODNY s nativni osmici az na +0x08. Jedina zmena.
+ *   nativ: 1 27d0280 90333 0 4ff 4f9076f 0 0
+ *   test:  1 27d0280 90000 0 4ff 4f9076f 0 0
+ *                       ^^^^^ jen tohle
+ * ZAMRZNE  => vinna je faze, musim ji dopocitat spravne.
+ * NEZAMRZNE => faze je v poradku, vinny byl vstup ⇒ dalsi karta = osmice
+ *             SPOLU s develop-OUT 2340. */
+static uint32_t oct_list[] = {
+    0xC0F11548u, 0x00000000u,     /* zmensovani (out<in) */
+    0xC0F1154Cu, 0x00400041u,     /* R038: pomer 64/65 = 0.985 — vysoko nad vsim */
+    0xC0F11550u, 0x00090000u,     /* faze — R034 overil, ze je neskodna */
+    0xC0F11554u, 0x00000000u,
+    0xC0F11558u, 0x000004FFu,     /* out-1 = 1279 => vystup 1280 = okno */
+    0xC0F1155Cu, 0x0513076Fu,     /* in = 1300 x 1904 — jen +26 radku nad nativem */
+    0xC0F11560u, 0x00000000u,
+    0xC0F11564u, 0x00000000u,
+    0xFFFFFFFFu
+};
+
 static void write_row(void)
 {
     if (!rows)
@@ -790,13 +1046,16 @@ static void write_row(void)
     if (f)
     {
         FIO_WriteFile(f, buf, len);
-        char ft[1700];
+        char ft[2400];   /* R028: +3 radky, at se nic tise neusekne */
         int fn = snprintf(ft, sizeof(ft),
             "RAMPA: cil=%d ins=%d hits=%d appl=%d nat+0x1c=%d\n"
             "PAN:   o=%d ins=%d seen=%d subs=%d nat383d4=%x nat383dc=%x\n"
             "PROD:  cil=%d seen=%d subs=%d rev=%d nat08184=%x\n"
             "ROVINA: cil=%x subs=%d rev=%d  (37A70/37AD0/37B8C)\n"
             "P37:   seen=%d last=%x caller=%x\n"
+            "ROV:   ins=%d hits=%d seen=%d          <- pair-list 0xFF290F9C\n"
+            "F37:   n=%d reg=%x val=%x caller=%x    <- single write\n"
+            "BLK:   n=%d base=%x w0=%x caller=%x    <- blokovy zapis\n"
             "ED9:   nat=%x subs=%d rev=%d cap=%d\n"
             "  ch9 sh 0C=%x 10=%x 14=%x 18=%x 1C=%x 20=%x 24=%x 28=%x\n"
             "  ch9 mm 0C=%x 10=%x 14=%x 18=%x 1C=%x 20=%x 24=%x 28=%x\n"
@@ -814,6 +1073,9 @@ static void write_row(void)
             (unsigned)prod_nat,
             (unsigned)PLANE_VAL, (int)plane_subs, (int)plane_rev,
             (int)p37_seen, (unsigned)p37_last, (unsigned)p37_ca,
+            (int)rov_ret, (int)rov_hits, (int)rov_seen,
+            (int)f37_n, (unsigned)f37_reg, (unsigned)f37_val, (unsigned)f37_ca,
+            (int)blk_n, (unsigned)blk_base, (unsigned)blk_w0, (unsigned)blk_ca,
             (unsigned)ed9_nat, (int)ed9_subs, (int)ed9_rev, (int)ed9_cap,
             (unsigned)ed9d[0],(unsigned)ed9d[1],(unsigned)ed9d[2],(unsigned)ed9d[3],
             (unsigned)ed9d[4],(unsigned)ed9d[5],(unsigned)ed9d[6],(unsigned)ed9d[7],
@@ -832,12 +1094,131 @@ static void write_row(void)
             (int)b4_ret, (int)b4_hits, (int)b4_subs, (int)GATE_OPEN,
             (int)G164_VAL, (int)g164_subs);
         FIO_WriteFile(f, ft, fn);
+        /* ── R029: ZIVY RADEK EEKO TABULKY POMERU (vstup generatoru pro C0F11548) ──
+         * Cesta (ROM 2026-08-29): g_config[0] @0x01E81A80 = idx
+         *   -> radek 0x01E4C284 + idx*0x38  ([+8]=in, [+0xC]=out)
+         *   -> FUN_01e14bd6 -> FUN_01e05c90 vyrobi 8 slov
+         *   -> blokovy zapis na C0F11548.
+         * Adresu POCITAME za behu z g_config[0], aby se overil i sam index
+         * (nespolehat na predpoklad idx==1). Cteni je pasivni.
+         * Pravidla generatoru: out<in => +0x00=0, ratio=out<<16|in
+         *                      out==in => +0x00=0x80000000 (BYPASS)
+         *                      out>in  => +0x00=1, ratio=in<<16|out   */
+        {
+            uint32_t tix  = MEM(0x01E81A80u);
+            uint32_t trow = 0x01E4C284u + tix * 0x38u;
+            char tb[460];
+            int tn = snprintf(tb, sizeof(tb),
+                "TBL:   idx=%d row=%x  in[+08]=%d out[+0C]=%d\n"
+                "  w0-6:  %x %x %x %x %x %x %x\n"
+                "  w7-13: %x %x %x %x %x %x %x\n"
+                "  I1[11548]: %x %x %x %x %x %x %x %x\n"
+                "  I2[11AC8]: %x %x %x %x %x %x %x %x\n",
+                (int)tix, (unsigned)trow,
+                (int)MEM(trow + 8u), (int)MEM(trow + 0xCu),
+                (unsigned)MEM(trow+0x00u),(unsigned)MEM(trow+0x04u),(unsigned)MEM(trow+0x08u),
+                (unsigned)MEM(trow+0x0Cu),(unsigned)MEM(trow+0x10u),(unsigned)MEM(trow+0x14u),
+                (unsigned)MEM(trow+0x18u),
+                (unsigned)MEM(trow+0x1Cu),(unsigned)MEM(trow+0x20u),(unsigned)MEM(trow+0x24u),
+                (unsigned)MEM(trow+0x28u),(unsigned)MEM(trow+0x2Cu),(unsigned)MEM(trow+0x30u),
+                (unsigned)MEM(trow+0x34u),
+                /* R032: CELE osmice obou instanci — bez poli +0x08/+0x0C/+0x18/+0x1C
+                 * nelze koherentni sadu spocitat (generator je pocita z p3/p7,
+                 * ktere staticky neznam). Ctou se ze shadow, pasivne. */
+                (unsigned)shamem_read(0xC0F11548u),(unsigned)shamem_read(0xC0F1154Cu),
+                (unsigned)shamem_read(0xC0F11550u),(unsigned)shamem_read(0xC0F11554u),
+                (unsigned)shamem_read(0xC0F11558u),(unsigned)shamem_read(0xC0F1155Cu),
+                (unsigned)shamem_read(0xC0F11560u),(unsigned)shamem_read(0xC0F11564u),
+                (unsigned)shamem_read(0xC0F11AC8u),(unsigned)shamem_read(0xC0F11ACCu),
+                (unsigned)shamem_read(0xC0F11AD0u),(unsigned)shamem_read(0xC0F11AD4u),
+                (unsigned)shamem_read(0xC0F11AD8u),(unsigned)shamem_read(0xC0F11ADCu),
+                (unsigned)shamem_read(0xC0F11AE0u),(unsigned)shamem_read(0xC0F11AE4u));
+            FIO_WriteFile(f, tb, tn);
+        }
+
+        /* R030: kdo vola generator C0F11548 a s jakym in/out */
+        {
+            char gb[160];
+            int gn = snprintf(gb, sizeof(gb),
+                "GEN:   ins=%d hits=%d seen=%d      <- FUN_ff68b91c -> C0F11548\n",
+                (int)gen_ret, (int)gen_hits, (int)gen_seen);
+            FIO_WriteFile(f, gb, gn);
+            for (uint32_t k = 0; k < GEN_RING && k < gen_seen; k++) {
+                char gl[170];
+                int ln = snprintf(gl, sizeof(gl),
+                    "  GEN[%d] t=%d ds=%d caller=%x in=%d out=%d p2=%x p4=%d\n",
+                    (int)k, (int)gen_ms[k], (int)gen_ds[k], (unsigned)gen_ca[k],
+                    (int)gen_in[k], (int)gen_out[k], (unsigned)gen_p2[k], (int)gen_p4[k]);
+                FIO_WriteFile(f, gl, ln);
+            }
+
+        /* R031: vysledek lovu na C0F115xx */
+        {
+            char hb[130];
+            int hn = snprintf(hb, sizeof(hb),
+                "I15:   blok n=%d   L15: pairlist n=%d      <- lov na C0F115xx\n",
+                (int)i15_n, (int)l15_n);
+            FIO_WriteFile(f, hb, hn);
+            char fb[230];
+            int fn2 = snprintf(fb, sizeof(fb),
+                "FSET:  step=%d t=%d/%d/%d gcwr=%d gcrev=%d\n"
+                "  edmac: 26808=%x 26810=%x | prod: 08184=%x 38024=%x 11394=%x srev=%d\n"
+                "  gcfg:  %d %d %d %d\n",
+                (int)fs_step, (int)fs_t[0], (int)fs_t[1], (int)fs_t[2],
+                (int)gc_wr, (int)gc_rev,
+                (unsigned)fs_after_e[0],(unsigned)fs_after_e[1],
+                (unsigned)fs_after_p[0],(unsigned)fs_after_p[1],
+                (unsigned)fs_after_p[2],(int)size_rev,
+                (int)fs_after_g[0],(int)fs_after_g[1],(int)fs_after_g[2],(int)fs_after_g[3]);
+            FIO_WriteFile(f, fb, fn2);
+            char ob[210];
+            int on = snprintf(ob, sizeof(ob),
+                "OCT:   on=%d done=%dms tries=%d rev=%d\n"
+                "  after: %x %x %x %x %x %x %x %x\n",
+                (int)OCT_WRITE, (int)oct_done, (int)oct_tries, (int)oct_rev,
+                (unsigned)oct_after[0],(unsigned)oct_after[1],(unsigned)oct_after[2],
+                (unsigned)oct_after[3],(unsigned)oct_after[4],(unsigned)oct_after[5],
+                (unsigned)oct_after[6],(unsigned)oct_after[7]);
+            FIO_WriteFile(f, ob, on);
+            for (uint32_t k = 0; k < I15_RING && k < i15_n; k++) {
+                char rl[210];
+                int rn = snprintf(rl, sizeof(rl),
+                    "  I15[%d] t=%d ds=%d base=%x ca=%x | %x %x %x %x %x %x %x %x\n",
+                    (int)k, (int)i15_ms[k], (int)i15_ds[k], (unsigned)i15_base[k],
+                    (unsigned)i15_ca[k],
+                    (unsigned)i15_w[k][0],(unsigned)i15_w[k][1],(unsigned)i15_w[k][2],
+                    (unsigned)i15_w[k][3],(unsigned)i15_w[k][4],(unsigned)i15_w[k][5],
+                    (unsigned)i15_w[k][6],(unsigned)i15_w[k][7]);
+                FIO_WriteFile(f, rl, rn);
+            }
+            for (uint32_t k = 0; k < L15_RING && k < l15_n; k++) {
+                char rl[130];
+                int rn = snprintf(rl, sizeof(rl),
+                    "  L15[%d] t=%d ds=%d reg=%x val=%x ca=%x\n",
+                    (int)k, (int)l15_ms[k], (int)l15_ds[k],
+                    (unsigned)l15_reg[k], (unsigned)l15_val[k], (unsigned)l15_ca[k]);
+                FIO_WriteFile(f, rl, rn);
+            }
+        }
+        }
         for (uint32_t k = 0; k < B4_RING && k < b4_hits; k++) {
             char rl[120];
             int rn = snprintf(rl, sizeof(rl),
                 "  B4[%d] ds=%d 6804=%x g0=%d g1=%d H=%d V=%d\n",
                 (int)k, (int)b4_ds[k], (unsigned)b4_r6804[k],
                 (int)b4_g0[k], (int)b4_g1[k], (int)b4_h[k], (int)b4_v[k]);
+            FIO_WriteFile(f, rl, rn);
+        }
+        for (uint32_t k = 0; k < ROV_RING && k < rov_seen; k++) {
+            char rl[220];
+            int rn = snprintf(rl, sizeof(rl),
+                "  ROV[%d] t=%d 6804=%x caller=%x list=%x dvojic=%d | "
+                "A70=%x A74=%x A78=%x A80=%x A84=%x B88=%x B8C=%x B90=%x B98=%x\n",
+                (int)k, (int)rov_ms[k], (unsigned)rov_r68[k], (unsigned)rov_ca[k],
+                (unsigned)rov_lp[k], (int)rov_np[k],
+                (unsigned)rov_v[k][0], (unsigned)rov_v[k][1], (unsigned)rov_v[k][2],
+                (unsigned)rov_v[k][3], (unsigned)rov_v[k][4], (unsigned)rov_v[k][5],
+                (unsigned)rov_v[k][6], (unsigned)rov_v[k][7], (unsigned)rov_v[k][8]);
             FIO_WriteFile(f, rl, rn);
         }
         FIO_CloseFile(f);
@@ -865,6 +1246,53 @@ static unsigned int cam_dump_poll(unsigned int ctx)
          * vzorek, kdy je LV zive a readout jeste 3x3. */
         if (!dump0_ms && shamem_read(0xC0F06804) == 0x0528011Bu)
         { dump0_ms = now; write_dump("001", "B"); }
+    }
+
+    /* R035: plna sada po krocich, gated na zive 1x3 X1 */
+    if (FULL_SET && lv && lv_dispsize == 1 &&
+        shamem_read(0xC0F06804) == 0x0962011Bu)
+    {
+        if (fs_step == 0) {                       /* 1 — EDMAC#24 NEJDRIV */
+            engio_write(fs_edmac); fs_t[0] = now ? now : 1;
+            fs_after_e[0] = (uint32_t)shamem_read(0xC0F26808u);
+            fs_after_e[1] = (uint32_t)shamem_read(0xC0F26810u);
+            fs_step = 1;
+        } else if (fs_step == 1) {                /* 2 — producent */
+            engio_write(fs_prod); fs_t[1] = now ? now : 1;
+            fs_after_p[0] = (uint32_t)shamem_read(0xC0F08184u);
+            fs_after_p[1] = (uint32_t)shamem_read(0xC0F38024u);
+            fs_after_p[2] = (uint32_t)shamem_read(0xC0F11394u);
+            fs_step = 2;
+        } else if (fs_step == 2) {                /* 3 — g_config ctverice */
+            for (int k = 0; k < 4; k++) MEM(GC_BASE + gc_off[k]) = 1300;
+            gc_wr++; fs_t[2] = now ? now : 1;
+            for (int k = 0; k < 4; k++) fs_after_g[k] = (uint32_t)MEM(GC_BASE + gc_off[k]);
+            fs_step = 3;
+        } else {                                  /* 4 — reassert g_config + hlidat SIZE */
+            for (int k = 0; k < 4; k++)
+                if (MEM(GC_BASE + gc_off[k]) != 1300) {
+                    MEM(GC_BASE + gc_off[k]) = 1300; gc_rev++;
+                }
+            if ((uint32_t)shamem_read(0xC0F11394u) != 0x0513076Fu) size_rev++;
+        }
+    }
+
+    /* R033/R035: osmice resizeru — az PO tom, co tece 2340 */
+    if (OCT_WRITE && FULL_SET && fs_step >= 3 && lv && lv_dispsize == 1 &&
+        shamem_read(0xC0F06804) == 0x0962011Bu)
+    {
+        if (!oct_done)
+        {
+            oct_tries++;
+            engio_write(oct_list);
+            oct_done = now ? now : 1;
+            for (int k = 0; k < 8; k++)
+                oct_after[k] = (uint32_t)shamem_read(0xC0F11548u + 4u * k);
+        }
+        else if ((uint32_t)shamem_read(0xC0F11550u) != 0x00090000u)
+        {
+            oct_rev++;          /* nekdo nam to vratil — pocitame, ne hadame */
+        }
     }
 
     /* ===== R008 — `C0F08184` z polling CBR ===================================
@@ -979,6 +1407,15 @@ static unsigned int cam_dump_init(void)
                                  "cam_dump B4: IPC payload recon (pasivni)");
     edo_ret = patch_hook_function(EDO_HOOK_ADDR, EDO_HOOK_ORIG, &edo_hook,
                                   "cam_dump EDO: EngDrvOuts EDMAC#9 descriptor");
+
+    /* R030 — generator instance C0F11548. Kolize vylouceny: crop_rec drzi 0xFF290F98
+     * (viz R006/R007), tohle je jina funkce v jinem bloku. */
+    gen_ret = patch_hook_function(GEN_HOOK_ADDR, GEN_HOOK_ORIG, &gen_hook,
+                                  "cam_dump GEN: FUN_ff68b91c (pise C0F11548)");
+
+    /* R028 — F9C, ne F98: crop_rec drzi F98, kolize by shodila 1x3 preset (R006). */
+    rov_ret = patch_hook_function(ROV_HOOK_ADDR, ROV_HOOK_ORIG, &rov_hook,
+                                  "cam_dump ROV: kdo commituje rovinu (pair-list)");
     /* R021 — PRVNI BEH VRATIL ins=8 = E_PATCH_OLD_VALUE_MISMATCH ⇒ na 0x5B90
      * neni `0xE92D000F`. Adresa je nejspis spravna (ML ji pouziva pro stub
      * DryosDebugMsg: 0xFF9F6350 - RAM_OFFSET 0xFF9F07C0), ale RAM kopie se od
