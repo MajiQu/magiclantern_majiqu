@@ -459,8 +459,20 @@ static void edo_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
  *
  * Substituce se zkousi na VSECH TRECH cestach (single engio, pair-list, SetEDmac)
  * a kazda ma vlastni citac ⇒ z logu se pozna, kterou Canon opravdu pouziva. */
-#define E24_ON           1
-#define PROD_ON          1
+#define E24_ON           1  /* B1261: ZAP. B1260 spadl na ERR70 uz pri V=1300, ackoli nativni producent
+                      * hlasi 1317 (`08184=0x525`). Vysvetleni: z 1317 radku RAW snimku je
+                      * pro develop pouzitelnych jen ~1274 (zbytek = OB/rezie), takze
+                      * develop ceka na radky, ktere nikdy neprijdou -> `TakeSemaphore(hAbortSem)`
+                      * vyprsi -> abort. ⇒ Nahoru se nesmi bez ZVEDNUTEHO PRODUCENTA.
+                      * V B1254 sice bylo `PROD_ON=1`, ale `08184` zustalo nativnich 525
+                      * (zapis nedosedl) ⇒ nebyl to platny test. */
+#define PROD_ON          1  /* B1261: ZAP. B1260 spadl na ERR70 uz pri V=1300, ackoli nativni producent
+                      * hlasi 1317 (`08184=0x525`). Vysvetleni: z 1317 radku RAW snimku je
+                      * pro develop pouzitelnych jen ~1274 (zbytek = OB/rezie), takze
+                      * develop ceka na radky, ktere nikdy neprijdou -> `TakeSemaphore(hAbortSem)`
+                      * vyprsi -> abort. ⇒ Nahoru se nesmi bez ZVEDNUTEHO PRODUCENTA.
+                      * V B1254 sice bylo `PROD_ON=1`, ale `08184` zustalo nativnich 525
+                      * (zapis nedosedl) ⇒ nebyl to platny test. */
 #define PREVIEW_RECOVER  0
 #define E24_ADDR         0x0188F800u   /* foto buffer — MILNIK3 (overeno) */
 /* ═══ B1233 — REDIRECT ADRESY VYPNUT: mirili jsme na SPATNY KANAL ═════════
@@ -545,9 +557,31 @@ static inline int decl_gate(void)
  * 2340 (ne 2401) zamerne: musi sedet na `te2 V_in`, odkud uz `C0F1155C` je
  * `0x0923076F`. Producent zustava vys (2401) = rezerva, jak to dela i Bilal
  * („more than actual RAW_V"). */
-#define GEO_ON   1
+#define GEO_ON   1  /* B1257: ZAP — te2 i develop musi rikat TOTEZ co payload */
+/* ═══ B1257 — JEDNO CISLO PRO CELY RETEZ ══════════════════════════════════
+ * B1256 ukazal, ze retez ma DVA nezavisle zdroje a payload neridi oba:
+ *     payload +0x144  ->  hdsz (04A10) a preview (1A00C)   ... poslouchaji
+ *     te2 radek       ->  resizer (1155C) a develop (11394) ... neposlouchaji
+ * V B1256 tedy hdsz+preview rekly 1000, ale te2 zustalo 1274 a develop spadl
+ * do x5 tvaru ⇒ freeze. ⇒ [[project_B1255_PAKA_PROKAZANA_2026_08_30]]
+ * Ted se OBA zdroje nastavuji na TUTEZ hodnotu, odvozenou z jedine konstanty.
+ * `V_TGT = 1000` schvalne MENSI nez nativnich 1274 — nic nepretece a testuje
+ * se jen to, jestli jde celym retezem hybat koherentne. Az to pobezi, zvedne
+ * se `V_TGT` na 2340 a resi se uz jen velikost HD bufferu. */
+#define V_TGT      1400u        /* B1273 — BISEKCE STROPU. B1272 ukazal, ze pri
+                                 * 2340 uz **nic nepada** (buffer je nas, 8,5 MB),
+                                 * ale `hdsz` hodnotu **nevezme** — zustava 1274.
+                                 * Pritom pri 1000 i 1264 ji vzal. Nekde je tedy
+                                 * strop; 1400 (+126 nad nativ) ho ma ohranicit.
+                                 * ⇒ [[project_B1272_vyska_dosedla_ale_hdsz_ji_nevzal_2026_08_30]] */
+#define V_TGT_NUM    32u        /* pomer V_out/g, g = GCD(1280, 1400) = 40 */
+#define V_TGT_DEN    35u        /* V_TGT/g = 1400/40                         */
+#define V_TGT_REG  (((V_TGT - 1u) << 16) | 0x076Fu)   /* tvar (V-1)<<16|(H-1) */
+
 #define GEO_NAT  0x04F9076Fu
-#define GEO_TGT  0x0923076Fu
+#define GEO_NAT2 0x02FF047Fu    /* x5 tvar — po zmene payloadu tam develop spadne,
+                                 * takze klicovat jen na 1274 nestaci (B1255/B1256) */
+#define GEO_TGT  V_TGT_REG
 #define GEO_RING 8
 static volatile uint32_t geo_n = 0, geo_seen = 0, geo_lists = 0;
 /* B1238: GEO subs=0 pri 4 listech s 1x3 podpisem ⇒ preview geometrie
@@ -627,7 +661,7 @@ static void rov_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
              *   a kterou pouziva i Bilal (substituce pri commitu listu). */
             if (r15 == 0xC0F11394u) g94_seen++;
             if (r15 == 0xC0F1A00Cu) ga0_seen++;
-            if (GEO_ON && list_is_1x3 && b[2*m+1] == GEO_NAT) {
+            if (GEO_ON && list_is_1x3 && (b[2*m+1] == GEO_NAT || b[2*m+1] == GEO_NAT2)) {
                 geo_seen++;
                 b[2*m+1] = GEO_TGT; geo_note(r15);
             }
@@ -1020,7 +1054,7 @@ static void engio_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
     if (r == 0xC0F1A00Cu) ga0_seen++;
 
     /* B1235: preview geometrie — klicovana HODNOTOU, ne adresou */
-    if (GEO_ON && regs[1] == GEO_NAT) {
+    if (GEO_ON && (regs[1] == GEO_NAT || regs[1] == GEO_NAT2)) {
         geo_seen++;
         if (decl_gate() && te2_n) { regs[1] = GEO_TGT; geo_note(r); }
     }
@@ -1187,7 +1221,7 @@ static volatile uint32_t b4_subs = 0, g164_subs = 0;
  *   B: TE2_ROWS=0 DEKL_ON=1  -> mrzne? => vinna je deklarace
  * Kontrola (obe 0) uz probehla v B1225 — LV zila.
  * Zadna nova hypoteza; nejdriv se zmeri, CO to je. */
-#define TE2_ROWS 1   /* te2 radky (V_in + pomer + fillout) */
+#define TE2_ROWS 1  /* B1257: ZAP — te2 i develop musi rikat TOTEZ co payload */
 #define DEKL_ON  0   /* B1229: zustava VYPNUTE — prave tenhle zapis z pollu
                       * mrazil (B1228-A). Deklaraci ted dela SUBSTITUCE. */
 #define TE2SET   (TE2_ROWS || DEKL_ON)
@@ -1296,8 +1330,12 @@ static uint32_t t4_prod[]  = { 0xC0F08184u, 0x00000923u + RECOVER,
  * Tataz zasada jako u EDMAC#24 („redirect musi byt PRVNI",
  * [[project_user_edmac24_hypothesis_confirmed_2026_08_25]]).
  * ⇒ Velikost se nasazuje VYHRADNE pres `HDBUF` (alokace + adresa + velikost). */
-static uint32_t t4_size[]  = { 0xC0F11394u, 0x0923076Fu,
-                               0xC0F1A00Cu, 0x0923076Fu, 0xFFFFFFFFu };
+/* B1258: hodnoty se odvozuji z `V_TGT`. V B1257 tu zustalo natvrdo 0x0923076F
+ * (2340) a poll to kazde kolo znovu nasazoval PROTI payloadu i te2, ktere uz
+ * mluvily o 1000 ⇒ retez byl zase rozpolceny (te2/resizer 1000, develop 2340).
+ * Byla to moje neuklizena konstanta, ne chovani kamery. */
+static uint32_t t4_size[]  = { 0xC0F11394u, V_TGT_REG,
+                               0xC0F1A00Cu, V_TGT_REG, 0xFFFFFFFFu };
 /* ══ R046: IZOLACE develop-OUT SIZE ═════════════════════════════════════════
  * R045: deklarace poprvé drzela (DEKL rev=12), Canonem vyrobena zmensovaci
  * osmice bezela a na ZIVEM dumpu bylo zmensovani POPRVE videt — scena zabirala
@@ -1351,6 +1389,23 @@ static volatile uint32_t sz_on = 0, sz_rev = 0;
                       * ne zastaveni obrazu.
                       * ⇒ HDBUF je NEBEZPECNY a bez pochopeni PROC uz se nezapina.
                       * Detail: [[project_B1246_HDBUF_tvrdy_hang_2026_08_30]] */
+/* ═══ B1268 — ALOKACE JINAK: adresu dat EEKU, ne registru ════════════════
+ * B1246 zaplo `HDBUF`, ktery psal `C0F04A08`/`C0F04A10` **primo z pollu** —
+ * a skoncilo to tvrdym hangem, protoze alokator tise spadl na `shoot_*`
+ * ([[project_B1246_HDBUF_tvrdy_hang_2026_08_30]]).
+ * Ted uz vime, ze ten kanal programuje EEKO z g_configu:
+ *     `FUN_01e02c58(C+0x3C, S+0x134 - 2 * S+0x150)`,  C+0x3C = index 0x12 = C0F04A00
+ * ⇒ misto souboje o registr **dame EEKU nasi adresu do `g_config+0x134`**
+ *   (`0x01E81BB4`) a on si kanal naprogramuje sam, vcetne maskovani `& 0xBFFFFFFF`.
+ * ⚠️ `r0+0x13C` v ICU payloadu je **nula** (overeno v dumpu B1253) ⇒ adresa se
+ *   do payloadu nedava a musi se psat primo do g_configu.
+ * 🔒 TVRDE HRADLO PORADI: vyska 2340 se v payloadu substituuje **az kdyz
+ *   `C0F04A08` uz ukazuje na NAS buffer**. Dokud ne, zustava 1274 a build se
+ *   chova jako pracovni ⇒ nikdy nesypeme 8,9 MB do Canonova bufferu na 4,85 MB. */
+#define PLBUF     1
+#define PLBUF_G   0x01E81BB4u
+static volatile uint32_t plb_n = 0, plb_rev = 0, plb_arm = 0, plb_a08 = 0;
+
 #define HD_ROWS  2340u
 #define HD_BYTES 3808u
 static struct memSuite *hd_suite = 0;
@@ -2144,6 +2199,678 @@ static void nv_scan(void)
     nv_hits = hit; nv_ms = (uint32_t)get_ms_clock() - t0; nv_done = 1;
 }
 
+/* ═══ B1251 — LOTUS 2: PASIVNI PER-MODE SNIMEK ZDROJE `hdsz` ══════════════
+ * ⚠️ CTE SE POUZE. Zadny zapis, zadny hook, zadna alokace. Riziko = 0.
+ *
+ * B1250 (prvni verze) dal jeden negativ a jeden zasah
+ * ([[project_B1250_LOTUS_kanal_je_C_plus_3C_2026_08_30]]):
+ *  ❌ stage deskriptor `D = 0x01E81EE4` (`EekoLotusPathForMovie`) je CELY NULOVY
+ *     ⇒ ta cesta v nasem rezimu nebezi, `hdsz` odtud nechodi. Okno zruseno.
+ *  ✅ struktura `C = 0x01E80390` (`EekoSsrawToYuvLvPathCore`) je plna a nese
+ *     dvojice `{index, priznak}`: `C+0x24=0x18  +0x2c=0x19  +0x34=0x11
+ *     **+0x3c=0x12**  +0x44=0x0c`. **`0x12` = EEKO index pro `C0F04A00` = nas
+ *     `hdsz` kanal** ⇒ kanalova tabulka z ROM potvrzena z bezici kamery.
+ *
+ * V `fn_153e6` se kanalu `0x12` nastavuje JEN ADRESA:
+ *     FUN_01e02c58(C+0x3C, S+0x134 - 2 * S+0x150),  S = g_config 0x01E81A80
+ * Velikost (`base+0x10`) tam nikdo nenastavuje ⇒ bud se `FUN_01e0329e` vola
+ * neprimo, nebo se `hdsz` sahne jen jednou pri stavbe cesty. **Merime, nehadame.**
+ *
+ * CO TENHLE BEH ROZHODNE (proto MUSI projit 3x3 -> 1x3 -> x5):
+ *  1) Meni se `hdsz` mezi rezimy? (v x5 ma byt `0x0437012C`) Kdyz ano, nekdo ho
+ *     prepisuje per rezim a da se to casovat; kdyz ne, sahá se na nej jen jednou.
+ *  2) Ktere pole g_config `S` se hybe SPOLU s nim — proto se ted dumpuje cely
+ *     payload `S..S+0x1F0` (mimo jine `S+0x134/0x150/0x154/0x170/0x18C`, ktera
+ *     zivi adresu kanalu `0x12`).
+ *  3) Jsou ICU kopie `0x04FA0EE0` na `0x1C3DD4/D8/EC` a `0x1C4020` per-rezim?
+ *     (nalezeno v `NATIVE.TXT` z B1250; `0xE716C` je uz overene ZRCADLO — R057) */
+#define LOTUS_ON   1
+#define LOT_WN     420u          /* strop; skutecny pocet = lot_words() */
+#define LOT_SLOTS  5             /* 0 = X1 mimo 1x3 (3x3 ref), 1 = X1 1x3 (brzy),
+                                  * 2 = x5, 3 = x10, 4 = X1 1x3 POZDE (>12 s).
+                                  * 🐛 B1265: tahle konstanta mela byt 5 uz tam, ale moje
+                                  * textova nahrada se TISE NEPROVEDLA (nesedel komentar).
+                                  * `lot_snap` pritom uz slot 4 pocital ⇒ zapisovalo se
+                                  * ZA KONEC vsech poli a rozhazelo to sousedni pole
+                                  * (poskozene radky `S`). Odtud i „slot 4 se nenaplnil":
+                                  * naplnil, jen mimo pole. **Poucení: kazdou nahradu
+                                  * v kodu overit assertem, ne doufat, ze sedla.** */
+#define LOT_S      0x01E81A80u   /* g_config = stavovy struct EekoSsrawToYuvLvPathCore */
+
+static const uint32_t lot_rng[][2] = {
+    { 0x01E81A80u, 0x01E81C80u },   /* g_config S, cely payload 0x1F0 + rezerva */
+    { 0x01E80390u, 0x01E80410u },   /* C  = kanaly SsrawToYuv (tady je 0x12) */
+    { 0x01E804C0u, 0x01E80520u },   /* C2 = kanaly Lotus (kontrola, ze je porad nulovy) */
+    { 0x001C3DC0u, 0x001C4030u },   /* ICU RAM: kopie 0x04FA0EE0 (B1250) */
+    { 0x001C4090u, 0x001C40B0u },   /* ICU RAM: 1274 jako cele slovo */
+    { 0x001C44D0u, 0x001C44F0u },
+};
+#define LOT_RN (sizeof(lot_rng)/sizeof(lot_rng[0]))
+
+static uint32_t lot_w[LOT_SLOTS][LOT_WN];
+static uint32_t lot_t[LOT_SLOTS], lot_ds[LOT_SLOTS], lot_r68[LOT_SLOTS];
+static uint32_t lot_hdsz[LOT_SLOTS], lot_g94[LOT_SLOTS], lot_ga0[LOT_SLOTS];
+static uint32_t lot_prod[LOT_SLOTS], lot_e24[LOT_SLOTS], lot_1155c[LOT_SLOTS];
+static uint32_t lot_hdadr[LOT_SLOTS], lot_6014[LOT_SLOTS];
+static uint8_t  lot_ok[LOT_SLOTS];
+static volatile uint32_t lot_n = 0, lot_cap = 0;
+
+static uint32_t lot_words(void)
+{
+    uint32_t n = 0;
+    for (uint32_t r = 0; r < LOT_RN; r++) n += (lot_rng[r][1] - lot_rng[r][0]) / 4u;
+    return n;
+}
+static uint32_t lot_addr(uint32_t idx)      /* index -> adresa (stejne poradi jako plneni) */
+{
+    for (uint32_t r = 0; r < LOT_RN; r++) {
+        uint32_t n = (lot_rng[r][1] - lot_rng[r][0]) / 4u;
+        if (idx < n) return lot_rng[r][0] + 4u * idx;
+        idx -= n;
+    }
+    return 0;
+}
+static uint32_t lot_get(int slot, uint32_t addr)   /* hodnota na adrese ze snimku */
+{
+    uint32_t base = 0;
+    for (uint32_t r = 0; r < LOT_RN; r++) {
+        uint32_t n = (lot_rng[r][1] - lot_rng[r][0]) / 4u;
+        if (addr >= lot_rng[r][0] && addr < lot_rng[r][1])
+            return lot_w[slot][base + (addr - lot_rng[r][0]) / 4u];
+        base += n;
+    }
+    return 0;
+}
+
+/* ═══ B1264 — OCTETY RESIZERU: LESRSZ4 (znamy) vs DISPLAY (v bypassu) ══════
+ * Bilal ma na EOSM „YUV (LV) vertical stretch" na **`0xC0F11ACC`** a „YUV (LV)
+ * buffer size" na `0xC0F04210`; obojí mu ICU programuje z ~65 per-mode listu.
+ * Na 5D3 tytez registry v listech temer nejsou (`11ACC` 0x, `11AC8` 1x) a
+ * stupen je v bypassu (`11AC8 = 0x80000000`, `11ACC = 0`).
+ * ⇒ [[reference_bilal_vs_eosm_vs_5d3_srovnani_2026_08_30]]
+ *
+ * 🔑 Semantika se NEHADA — plyne z registroveho vektoru v ROM na `0xFF68C588`,
+ * kde jsou instance vypsany po ctverici `base+0x00, +0x04, 0x110xx, +0x08`:
+ *     display:  c0f11ac0 c0f11ac4 c0f110e4 **c0f11ac8**
+ *     LESRSZ4:  c0f11540 c0f11544 c0f11114 **c0f11548**
+ * `11AC8` je tedy TOTEZ pole jako `11548` (stav) a `11ACC` jako `1154C` (pomer).
+ * Cely octet by tedy mel byt `11AC8..11AE4` zrcadlem `11548..11564`:
+ *     11548 stav | 1154C pomer | 11550 faze | 11558 out-1 | 1155C (V-1)<<16|(H-1)
+ *
+ * Tenhle beh **jen cte** — nez se do display resizeru zapise, musi byt videt
+ * jeho cely octet v obou rezimech. Teprve pak se hodnoty spocitaji, ne odhadnou. */
+static const uint32_t lot_reg[] = {
+    /* LESRSZ4 — znama, funkcni instance (referencni vzor) */
+    0xC0F11540u, 0xC0F11544u, 0xC0F11548u, 0xC0F1154Cu, 0xC0F11550u,
+    0xC0F11554u, 0xC0F11558u, 0xC0F1155Cu, 0xC0F11560u, 0xC0F11564u, 0xC0F11114u,
+    /* display (LV) — Bilaluv YUV_LV_S_V, na 5D3 v bypassu */
+    0xC0F11AC0u, 0xC0F11AC4u, 0xC0F11AC8u, 0xC0F11ACCu, 0xC0F11AD0u,
+    0xC0F11AD4u, 0xC0F11AD8u, 0xC0F11ADCu, 0xC0F11AE0u, 0xC0F11AE4u, 0xC0F110E4u,
+    /* HD — Bilaluv YUV_HD_S_V + jeho enable */
+    0xC0F11BC0u, 0xC0F11BC4u, 0xC0F11BC8u, 0xC0F11BCCu, 0xC0F11BD0u,
+    0xC0F11BD4u, 0xC0F11BD8u, 0xC0F11BDCu, 0xC0F110F4u, 0xC0F110ECu,
+    /* Bilaluv YUV_LV_Buf a nas hdsz — vedle sebe pro srovnani */
+    0xC0F04210u, 0xC0F04214u, 0xC0F04A10u, 0xC0F04A14u,
+    /* B1265 — ostatni instance resizeru z registroveho vektoru 0xFF68C580.
+     * Hledame tu, ktera nese **720x480** (= LCD). B1264 ukazal, ze 11ACx je
+     * na ceste 1080x1920, tedy nejspis HDMI, ne displej.
+     * ⇒ [[reference_display_resizer_octet_2026_08_30]] */
+    0xC0F11240u, 0xC0F11248u, 0xC0F1124Cu, 0xC0F1125Cu,
+    0xC0F118D0u, 0xC0F118D8u, 0xC0F118DCu, 0xC0F118ECu,
+    0xC0F11920u, 0xC0F11928u, 0xC0F1192Cu, 0xC0F1193Cu,
+    0xC0F11970u, 0xC0F11978u, 0xC0F1197Cu, 0xC0F1198Cu,
+    0xC0F11C00u, 0xC0F11C08u, 0xC0F11C38u, 0xC0F11C44u,
+    /* B1266 — RETEZ ZA RAW: kompozitor a jeho okna. User 2026-08-30:
+     * „pokud zjistime co je raw, tak pak uz je potreba jen zjistit kam se
+     * predava nez se dostane na display, jeden z registru musi zustavat stary."
+     * Zadny resizer nenese 720x480 (B1265) ⇒ posledni stupen pred displejem
+     * je nejspis kompozitor `C0F3B0xx`. Tady se vypise cely jeho blok. */
+    0xC0F3B000u, 0xC0F3B004u, 0xC0F3B008u, 0xC0F3B00Cu,
+    0xC0F3B02Cu, 0xC0F3B030u, 0xC0F3B034u, 0xC0F3B038u,
+    0xC0F3B03Cu, 0xC0F3B050u, 0xC0F3B054u, 0xC0F3B058u,
+    0xC0F3B05Cu, 0xC0F3B080u, 0xC0F3B084u, 0xC0F3B088u, 0xC0F3B08Cu,
+    /* B1267 — RAW strana: okna nad senzorovym proudem. Zadny EDMAC kanal nenese
+     * 1x3 RAW geometrii (~1318 x 3332) ⇒ LV RAW se do RAM nejspis vubec nebufferuje
+     * a tece senzor -> HIV -> develop. Pak je `C0F08184` OKNO, ne kanal, a limit
+     * je uvnitr develop stupne. Tenhle blok to ma ukazat. */
+    0xC0F08000u, 0xC0F08004u, 0xC0F08008u, 0xC0F0800Cu,
+    0xC0F08180u, 0xC0F08184u, 0xC0F08188u, 0xC0F0818Cu,
+    0xC0F38000u, 0xC0F38004u, 0xC0F38020u, 0xC0F38024u,
+    0xC0F383D4u, 0xC0F383DCu, 0xC0F06804u, 0xC0F06014u,
+};
+
+/* ═══ B1265 — KTERY EDMAC KANAL JE RAW PRODUCENT? ═════════════════════════
+ * User 2026-08-30: „co edmac9? tu mame, edmac 24 taky? prijde mi ze zvednout
+ * nejde prave kvuli tomuto."
+ * Oprávnené — mapovani kanalu je od B1233 **NEROZHODNUTE**
+ * ([[project_B1233_mapovani_kanalu_OTEVRENE_2026_08_30]]):
+ *   - pozicni indicie: 5D3 `0x18` sedi ve slotu, kde ma EOSM `9` (= darkframe/HIV)
+ *   - a nas redirect adresy kanalu `0x18` opravdu udelal **pink tint** — coz je
+ *     presne darkframe symptom
+ *   - Bilal pritom `EDMAC_24_Redirect` (kanal 0x18 = 24) pouziva na **RAW
+ *     producenta** a rika, ze bez nej se RAW pri zvyseni `08184` korumpuje
+ * ⇒ Kdyz jsme celou dobu zvedali velikost **darkframe** kanalu misto RAW
+ *   producenta, tvrda zed na 1274 radcich tim davá smysl.
+ * Rozhodne to primy vypis: u KAZDEHO kanalu adresa (+0x08) a velikost (+0x10).
+ * RAW producent musi mit ~1318 radku (a v 1x3 po nasem zvednuti 2401). */
+#define LOT_ED0   0xC0F04000u      /* blok A: kanaly 0x00..0x0D (krok 0x100) */
+#define LOT_ED0N  14u
+#define LOT_ED1   0xC0F26000u      /* blok B: kanaly 0x10..0x1B */
+#define LOT_ED1N  12u
+static uint32_t lot_eda[LOT_SLOTS][LOT_ED0N + LOT_ED1N];   /* +0x08 adresa */
+static uint32_t lot_eds[LOT_SLOTS][LOT_ED0N + LOT_ED1N];   /* +0x10 velikost */
+#define LOT_RN2 (sizeof(lot_reg)/sizeof(lot_reg[0]))
+static uint32_t lot_rv[LOT_SLOTS][LOT_RN2];      /* shamem_read (ICU shadow) */
+static uint32_t lot_rm[LOT_SLOTS][LOT_RN2];      /* MEM = prime cteni */
+
+static void lot_write(void)
+{
+    FILE *f = FIO_CreateFile(log_path("LOTUS.TXT"));
+    if (!f) return;
+    static char b[1500]; int n = 0;
+    n = snprintf(b, sizeof(b),
+        "# B1251 LOTUS 2 — pasivni snimek (jen cteni). S=1e81a80 C=1e80390 C2=1e804c0\n"
+        "# hdsz = C0F04A10; kanal = C+0x3c = index 0x12 (overeno B1250)\n"
+        "# slot: 0=X1_mimo_1x3 1=X1_1x3 2=x5 3=x10   (slov v snimku: %d, strop %d%s)\n"
+        "# S slot ok ds t_ms 6804 04A10 hdadr 11394 1A00C 08184 26810 1155C 6014\n",
+        (int)lot_words(), (int)LOT_WN, lot_cap ? " PRETECENO!" : "");
+    for (int i = 0; i < LOT_SLOTS; i++)
+        n += snprintf(b + n, sizeof(b) - (unsigned)n,
+            "S %d %d %d %d %x %x %x %x %x %x %x %x %x\n",
+            i, (int)lot_ok[i], (int)lot_ds[i], (int)lot_t[i], (unsigned)lot_r68[i],
+            (unsigned)lot_hdsz[i], (unsigned)lot_hdadr[i], (unsigned)lot_g94[i],
+            (unsigned)lot_ga0[i], (unsigned)lot_prod[i], (unsigned)lot_e24[i],
+            (unsigned)lot_1155c[i], (unsigned)lot_6014[i]);
+    /* pole g_config, ktera zivi kanal 0x12 — rovnou desitkove, at se necte hex */
+    n += snprintf(b + n, sizeof(b) - (unsigned)n,
+        "# G slot S+134 S+150 S+154 S+170 S+18c  (desitkove; adresa kanalu = S+134 - 2*S+150)\n");
+    for (int i = 0; i < LOT_SLOTS; i++) {
+        if (!lot_ok[i]) continue;
+        n += snprintf(b + n, sizeof(b) - (unsigned)n, "G %d %d %d %d %d %d\n", i,
+            (int)lot_get(i, LOT_S + 0x134u), (int)lot_get(i, LOT_S + 0x150u),
+            (int)lot_get(i, LOT_S + 0x154u), (int)lot_get(i, LOT_S + 0x170u),
+            (int)lot_get(i, LOT_S + 0x18Cu));
+    }
+    /* kanalove indexy — musi zustat 18 19 11 12 0c */
+    n += snprintf(b + n, sizeof(b) - (unsigned)n, "# C slot C+24 C+2c C+34 C+3c C+44 (hex)\n");
+    for (int i = 0; i < LOT_SLOTS; i++) {
+        if (!lot_ok[i]) continue;
+        n += snprintf(b + n, sizeof(b) - (unsigned)n, "C %d %x %x %x %x %x\n", i,
+            (unsigned)lot_get(i, 0x01E803B4u), (unsigned)lot_get(i, 0x01E803BCu),
+            (unsigned)lot_get(i, 0x01E803C4u), (unsigned)lot_get(i, 0x01E803CCu),
+            (unsigned)lot_get(i, 0x01E803D4u));
+    }
+    FIO_WriteFile(f, b, n);
+    /* B1264: octety resizeru — R = registr, sh = ICU shadow, mm = prime cteni */
+    {
+        static char rb[1800];
+        int rn = snprintf(rb, sizeof(rb), "# R slot registr shadow prime\n");
+        for (int sl = 0; sl < LOT_SLOTS; sl++) {
+            if (!lot_ok[sl]) continue;
+            for (uint32_t k = 0; k < LOT_RN2; k++) {
+                if (rn > (int)sizeof(rb) - 48) { FIO_WriteFile(f, rb, rn); rn = 0; }
+                rn += snprintf(rb + rn, sizeof(rb) - (unsigned)rn, "R %d %x %x %x\n",
+                               sl, (unsigned)lot_reg[k],
+                               (unsigned)lot_rv[sl][k], (unsigned)lot_rm[sl][k]);
+            }
+        }
+        if (rn) FIO_WriteFile(f, rb, rn);
+    }
+    /* B1265: E = kanal, adresa, velikost, radky, bajty — kdo je RAW producent */
+    {
+        static char eb[1700];
+        int en = snprintf(eb, sizeof(eb), "# E slot kanal baze adresa velikost radky bajty\n");
+        for (int sl = 0; sl < LOT_SLOTS; sl++) {
+            if (!lot_ok[sl]) continue;
+            for (uint32_t k = 0; k < LOT_ED0N + LOT_ED1N; k++) {
+                uint32_t base = (k < LOT_ED0N) ? LOT_ED0 + 0x100u * k
+                                               : LOT_ED1 + 0x100u * (k - LOT_ED0N);
+                uint32_t sz = lot_eds[sl][k], ad = lot_eda[sl][k];
+                if (!sz && !ad) continue;
+                if (en > (int)sizeof(eb) - 64) { FIO_WriteFile(f, eb, en); en = 0; }
+                en += snprintf(eb + en, sizeof(eb) - (unsigned)en, "E %d %x %x %x %x %d %d\n",
+                               sl, (unsigned)k, (unsigned)base, (unsigned)ad,
+                               (unsigned)sz, (int)(sz >> 16), (int)(sz & 0xFFFFu));
+            }
+        }
+        if (en) FIO_WriteFile(f, eb, en);
+    }
+    /* plny vypis oken — jen nenulova slova */
+    static char w[3000];
+    uint32_t wn_tot = lot_words();
+    for (int i = 0; i < LOT_SLOTS; i++) {
+        if (!lot_ok[i]) continue;
+        int wn = snprintf(w, sizeof(w), "# --- slot %d (ds=%d) adr hodnota desitkove\n",
+                          i, (int)lot_ds[i]);
+        for (uint32_t k = 0; k < wn_tot && k < LOT_WN; k++) {
+            if (!lot_w[i][k]) continue;
+            if (wn > (int)sizeof(w) - 48) { FIO_WriteFile(f, w, wn); wn = 0; }
+            wn += snprintf(w + wn, sizeof(w) - (unsigned)wn, "W %x %x %d\n",
+                           (unsigned)lot_addr(k), (unsigned)lot_w[i][k], (int)lot_w[i][k]);
+        }
+        if (wn) FIO_WriteFile(f, w, wn);
+    }
+    FIO_CloseFile(f);
+}
+
+static uint32_t now_ms(void) { return (uint32_t)get_ms_clock(); }
+
+static void lot_snap(uint32_t now, uint32_t since)
+{
+    if (!LOTUS_ON || !lv) return;
+    uint32_t r68 = (uint32_t)shamem_read(0xC0F06804u);
+    int slot = -1;
+    if (lv_dispsize == 1 && r68 == 0x0962011Bu) {
+        /* B1265: prvni snimek hned (slot 1), druhy az po 12 s (slot 4) */
+        slot = (since && (now_ms() - since) > 12000u && !lot_ok[4]) ? 4 : 1;
+    }
+    else if (lv_dispsize == 1) slot = 0;   /* B1251: slot 0 uz
+                                     * nevyzaduje presne 3x3 podpis — v B1250 se proto
+                                     * nikdy nenaplnil (LV nastartovala rovnou v 1x3). */
+    else if (lv_dispsize == 5)  slot = 2;
+    else if (lv_dispsize == 10) slot = 3;
+    if (slot < 0 || lot_ok[slot]) return;
+    /* B1267: slot 0 (3x3) ma **kratsi** cekani. Okno 3x3 trva jen ~1-2 s, nez
+     * crop_rec nasadi 1x3, takze 1200 ms ustaleni ho pokazde minulo — proto se
+     * slot 0 nenaplnil ani v B1266. Ostatni sloty ustaleni potrebuji. */
+    uint32_t wait = (slot == 0) ? 250u : 1200u;
+    if (!since || (now - since) < wait) return;
+
+    uint32_t k = 0;
+    for (uint32_t r = 0; r < LOT_RN; r++)
+        for (uint32_t a = lot_rng[r][0]; a < lot_rng[r][1]; a += 4u) {
+            if (k >= LOT_WN) { lot_cap = 1; break; }
+            lot_w[slot][k++] = (uint32_t)MEM(a);
+        }
+    for (uint32_t k = 0; k < LOT_RN2; k++) {
+        lot_rv[slot][k] = (uint32_t)shamem_read(lot_reg[k]);
+        lot_rm[slot][k] = (uint32_t)MEM(lot_reg[k]);
+    }
+    for (uint32_t k = 0; k < LOT_ED0N; k++) {
+        lot_eda[slot][k] = (uint32_t)shamem_read(LOT_ED0 + 0x100u * k + 0x08u);
+        lot_eds[slot][k] = (uint32_t)shamem_read(LOT_ED0 + 0x100u * k + 0x10u);
+    }
+    for (uint32_t k = 0; k < LOT_ED1N; k++) {
+        lot_eda[slot][LOT_ED0N + k] = (uint32_t)shamem_read(LOT_ED1 + 0x100u * k + 0x08u);
+        lot_eds[slot][LOT_ED0N + k] = (uint32_t)shamem_read(LOT_ED1 + 0x100u * k + 0x10u);
+    }
+    lot_ds[slot]    = (uint32_t)lv_dispsize;
+    lot_r68[slot]   = r68;
+    lot_t[slot]     = now;
+    lot_hdsz[slot]  = (uint32_t)shamem_read(0xC0F04A10u);
+    lot_hdadr[slot] = (uint32_t)shamem_read(0xC0F04A08u);
+    lot_g94[slot]   = (uint32_t)shamem_read(0xC0F11394u);
+    lot_ga0[slot]   = (uint32_t)shamem_read(0xC0F1A00Cu);
+    lot_prod[slot]  = (uint32_t)shamem_read(0xC0F08184u);
+    lot_e24[slot]   = (uint32_t)shamem_read(0xC0F26810u);
+    lot_1155c[slot] = (uint32_t)shamem_read(0xC0F1155Cu);
+    lot_6014[slot]  = (uint32_t)shamem_read(0xC0F06014u);
+    lot_ok[slot]    = 1;
+    lot_n++;
+    lot_write();                 /* prepsat po kazdem novem slotu — max 4 zapisy */
+}
+
+/* ═══ B1252 — PL: ICU STRANA PAYLOADU PRO EEKO (pasivni hook) ═════════════
+ * ⚠️ HOOKY JEN CTOU. Zadny zapis do bloku, zadna substituce. Riziko = jako
+ * u `sed_hook` (SetEDmac), ktery bezi stabilne od B1233.
+ *
+ * PROC (B1251 + ROM 2026-08-30):
+ *   `hdsz = (g_config+0x144 << 16) | 2*(g_config+0x150)` — overeno bit-presne
+ *   v X1/1x3 (1274/1904) i v x5 (768/1152)
+ *   ⇒ [[project_B1251_hdsz_vzorec_z_gconfig_2026_08_30]].
+ *   g_config (`0x01E81A80`) je stavovy struct EEKO `EekoSsrawToYuvLvPathCore.c`.
+ *   Na ICU strane mu odpovida modul **`./PathDrvWrap/EekoRawToSsrawToYuvPath.c`**
+ *   (`0xFF3C3510..0xFF3C3B38`) = 12 tenkych obalek, ktere posilaji zpravy pres
+ *   **postman**; vsechny vola `FUN_ff161db4` = **`sssRawToYuvPath`** a predava jim
+ *   **UKAZATELE na parametrove bloky**:
+ *       FUN_ff3c3510(iVar2,0)  FUN_ff3c35a0(iVar10,0)  FUN_ff3c3630(local_154,0)
+ *       FUN_ff3c36c0(local_158,0)  FUN_ff3c3750(iVar2+0xd3c,0)
+ *   ⇒ [[reference_icu_strana_payloadu_eeko_2026_08_30]].
+ *
+ * CO TENHLE BEH ROZHODNE:
+ *   Ktery z peti bloku nese geometrii — tedy kde v ICU pameti lezi `1274`/`1904`
+ *   driv, nez to EEKO dostane. Kdo se v x5 prepne na `768`/`1152`, je ZIVY zdroj;
+ *   kdo zustane, je kopie (jako `0x1C4090`, B1251).
+ * Teprve pak se v temze hooku substituuje `1274 -> 2340` — synchronne, v miste
+ * Canonova predani (Bilaluv zpusob), bez reassertu z pollu. */
+#define PL_ON     1
+#define PL_N      5
+#define PL_WN     160u       /* B1253: okno ptr-0x20 .. ptr+0x260 — musi obsahnout
+                              * payload +0x144 (= ptr+0x14C). V B1252b sahalo jen
+                              * do +0xD8, takze hledane pole nebylo videt. */
+#define PL_SLOTS  2          /* 0 = X1/1x3, 1 = x5 */
+#define PL_BACK   0x20u
+
+/* B1252b — OPRAVA CILE. Prvni pokus hookoval `EekoRawToSsrawToYuvPath.c`
+ * (`0xFF3C35xx`) = **fotografickou** SSRAW cestu ⇒ `hits = 0`, soubor se ani
+ * nevyrobil. Spravny ICU protejsek EEKO `EekoSsrawToYuvLvPathCore.c` je
+ * **`./PathDrvWrap/EekoSsrawToYuvLvPath.c`** (`0xFF5111B4`, funkce
+ * `0xFF51174C..0xFF511B00`) — pozna se podle **`Lv`** v nazvu.
+ * Jeho obalky vola **`FUN_ff34310c` = `SSDEV_StartSsDevelopPath`** (retezec
+ * `[DVCN] SSDEV_StartSsDevelopPath S/E`):
+ *     FUN_ff51190c(PTR_ff34397c + idx*0x7c4, 0)   idx = *(ushort*)(param_1+0x84)
+ *     FUN_ff511994(PTR_ff34399c, 0)
+ *     FUN_ff51190c(param_2[10], 0)   FUN_ff511994(param_2[0xd], 0)
+ *     FUN_ff511a88(puVar3, 0)
+ * (Tabulka `PTR_ff34397c = 0xFF940830`, krok `0x7C4`, je v ROM — prohledana
+ * offline a **geometrii nenese**, takze jde o ladici parametry, ne o nas cil.) */
+static const uint32_t pl_a[PL_N]  = { 0xFF34310Cu,   /* SSDEV_StartSsDevelopPath */
+                                      0xFF51190Cu, 0xFF511994u,
+                                      0xFF511A88u, 0xFF511A1Cu };
+static const uint32_t pl_o[PL_N]  = { 0xE92D4070u, 0xE92D40F8u, 0xE92D40F8u,
+                                      0xE92D40F8u, 0xE92D4038u };   /* prologs overeny z ROM */
+static uint32_t pl_w[PL_N][PL_SLOTS][PL_WN];
+static uint32_t pl_w2[PL_SLOTS][PL_WN];          /* idx 0: okno kolem r1 (param_2) */
+static uint32_t pl_ptr2[PL_SLOTS];
+static uint32_t pl_r[PL_N][PL_SLOTS][4];         /* r0..r3 tak, jak prisly */
+static uint32_t pl_ptr[PL_N][PL_SLOTS], pl_t[PL_N][PL_SLOTS];
+static volatile uint32_t pl_hits[PL_N], pl_bad[PL_N];
+static uint8_t  pl_ok[PL_N][PL_SLOTS];
+static int      pl_ret[PL_N];
+static volatile uint32_t pl_new = 0, pl_done = 0;
+
+/* ═══ B1253 — SUBSTITUCE V PAYLOADU (prvni ZAPIS v teto ceste) ════════════
+ * B1252b dokazal, ze `r0 + 0x8` u `SSDEV_StartSsDevelopPath` JE ten blok,
+ * ktery se posila do EEKO jako g_config (shoda 23 poli v X1 i x5)
+ * ⇒ [[project_B1252b_ICU_payload_nalezen_2026_08_30]].
+ * A B1251 dokazal vzorec `hdsz = (g_config+0x144 << 16) | 2*(g_config+0x150)`
+ * ⇒ [[project_B1251_hdsz_vzorec_z_gconfig_2026_08_30]].
+ * Takze: prepsat **pocet radku** v payloadu driv, nez ho ICU odesle. To je
+ * Bilaluv zpusob — substituce v miste Canonova predani, synchronne, zadny
+ * reassert z pollu ([[project_B1228A_mrzne_DEKLARACE_ne_te2_2026_08_30]]).
+ *
+ * Klicuje se HODNOTOU (`== PL_NAT`), ne offsetem naslepo, a jen v 1x3 X1.
+ * Sirka `+0x150` se NEMENI (1904 = H_in je spravne).
+ *
+ * ⚠️ RIZIKO PRETECENI BUFFERU: Canon alokoval HD buffer na 1274 radku
+ * (4,85 MB). Pri 2340 do nej EEKO nasype 8,9 MB. Sousedni buffer je az
+ * o 0x5200000 dal (`hdadr` strida 0x0EDFF120 / 0x13FFF120), takze presah
+ * ~4 MB by mel skoncit v nevyuzitem miste — **ale neni to zaruceno**.
+ * Kdyby to tvrde zamrzlo (cerna, LED, baterka) jako
+ * [[project_B1246_HDBUF_tvrdy_hang_2026_08_30]], dalsi kolo ma misto
+ * `PL_TGT 2340` dat **mensi** hodnotu nez 1274 (napr. 1000) — tim se paka
+ * dokaze uplne bezpecne (buffer se zmensi, nic nepretece). */
+#define PL_SUB    1          /* B1268: ZAP pod tvrdym hradlem na adresu (PLBUF) */
+#define PL_NEED_PROD 0x00000961u  /* substituovat AZ kdyz `C0F08184` uz drzi 2401 */
+#define PL_NAT    1274u      /* nativni pocet radku v X1/1x3 (overeno) */
+#define PL_TGT    V_TGT      /* ⚠️ B1255 — ZAMERNE MENSI NEZ 1274 (bylo 2340).
+                              * B1253b i B1254 skoncily ERR70 se STEJNYMI tremi
+                              * asserty (prvni `EekoSsrawToYuvLvPath.c:617` =
+                              * abort semafor), **i s plnou koherentni sadou**.
+                              * ⇒ Musime oddelit dve moznosti:
+                              *   (a) vadi PRESAH (2340 radku do bufferu na 1274),
+                              *   (b) vadi JAKAKOLI zmena toho pole.
+                              * Zmenseni na 1000 nemuze pretect ⇒ kdyz projde,
+                              * plati (a) a resi se alokace; kdyz zase spadne,
+                              * plati (b) a paka je jinde/jinak nacasovana.
+                              * Cil zpet na 2340 az podle vysledku. */
+#define PL_OFF1   0x14Cu     /* r0 + 0x8 + 0x144 = pocet radku */
+#define PL_OFF2   0x16Cu     /* r0 + 0x8 + 0x164 = tataz hodnota podruhe */
+#define PL_DO2    1          /* i druhou kopii (v X1 i x5 drzi tutez hodnotu) */
+/* ═══ B1274 — TRETI POLE: STROP ══════════════════════════════════════════
+ * B1273 zmeril, ze `hdsz` jde **snizit, ale ne zvysit**:
+ *     1000 -> vzal      1264 -> vzal      1400 -> NEVZAL      2340 -> NEVZAL
+ * Strop tedy sedi presne na nativnich **1274**. To vypada na `min(chtena, strop)`.
+ * A v payloadu je 1274 **potreti** na `r0+0x190` (= `g_config+0x188`), pricemz
+ * v x5 tam je **1146** pri 768 radcich — tedy hodnota VETSI nez pocet radku,
+ * co presne sedi na roli „kapacita / maximum".
+ * ⇒ Zvedneme i ji. Jedina zmena proti B1273, aby byl vysledek pripsatelny. */
+#define PL_OFF3   0x190u
+#define PL_DO3    0          /* B1275: VYP. `+0x188` strop NENI — zapis dosedl
+                              * (`subs3=2, zpetne3=1400`), `hdsz` zustal 1274,
+                              * a navic to **shodilo obraz** (chg=3, age=14 s),
+                              * zatimco B1273 bez nej mel LV zivou. */
+static volatile uint32_t pl_try = 0, pl_sub = 0, pl_sub2 = 0, pl_rev = 0, pl_seen = 0,
+                        pl_t0 = 0, pl_tsub = 0, pl_rb = 0, pl_wait = 0,
+                        pl_sub3 = 0, pl_rb3 = 0;
+
+static int pl_okptr(uint32_t a)
+{
+    if (!a || (a & 3u)) return 0;
+    if (a >= 0x1000u && a < 0x20000000u) return 1;              /* bezna RAM */
+    if (a >= 0x40001000u && a < 0x60000000u) return 1;          /* uncacheable alias */
+    return 0;
+}
+
+/* Substituce sama — vola se z hooku, tedy synchronne pred odeslanim bloku. */
+static void pl_substitute(uint32_t a)
+{
+    if (lv_dispsize != 1) return;
+    if (shamem_read(0xC0F06804u) != 0x0962011Bu) return;        /* jen 1x3 */
+    /* ═══ B1263 — PORADI: PRODUCENT NEJDRIV, TEPRVE POTOM VYSKA ═════════════
+     * Merení v B1262 (pracovni build, bez zapisu do payloadu) ukazalo casovani:
+     *     stavba cesty ~2-3 s   |   te2 3 895 ms   |   producent/SIZE 16 304 ms
+     * Substituce payloadu ale bezi **pri stavbe cesty**, tedy v dobe, kdy
+     * `C0F08184` je jeste nativnich 1317 (0x525). Develop pak dostane pokyn
+     * cist vic radku, nez producent posila, ceka na ne a
+     * `TakeSemaphore(hAbortSem)` vyprsi ⇒ ERR70. Presne to se stalo v B1260
+     * (V=1300, producent nativni) i v B1261 (producent se nestihl nasadit,
+     * `08184` zustalo 525) ⇒ [[project_B1260_nahoru_padne_uz_pri_plus26_2026_08_30]].
+     *
+     * ⇒ Substituce se **odemkne az ve chvili, kdy producent uz drzi 2401**.
+     * Prakticky: prvni stavba cesty probehne nativne (obraz = pracovni stav),
+     * producent se zvedne, a **zoom-bounce (x5 -> 1x3) cestu prestavi znovu** —
+     * teprve ten druhy pruchod dostane 2340.
+     * Bezpecnostni dusledek: kdyz uzivatel nebouncne, build se chova presne
+     * jako pracovni B1262 ([[feedback_drzet_pracovni_build_na_karte]]). */
+    /* B1268: hradlo na `08184` ZRUSENO — `0x18` je shading a skutecny RAW kanal
+     * (`C0F04400`) uz sam nese 2400 radku ⇒ na producenta neni na co cekat.
+     * ⇒ [[project_B1267_RAW_KANAL_NALEZEN_2026_08_30]]
+     * Misto nej plati tvrdsi hradlo: vyska az kdyz kanal ukazuje na NAS buffer. */
+    if (PLBUF) {
+        if (!hd_addr || hd_via != 1u) { pl_wait++; return; }
+        uint32_t a08 = (uint32_t)shamem_read(0xC0F04A08u);
+        plb_a08 = a08;
+        /* 🐛 B1272: hradlo porovnavalo `a08` s `hd_addr` NA ROVNOST — jenze EEKO
+         * pocita `adr = pole - 2*sirka`, takze registr drzi `hd_addr - 3808`
+         * (`0x04801000 -> 0x04800120`, overeno v B1271 na bit). Rovnost tedy
+         * nemohla nastat NIKDY a vyska se nezvedla, ackoli presmerovani DRZELO.
+         * ⇒ Ted se testuje, jestli adresa lezi v NASEM chunku. */
+        uint32_t lo = (hd_addr > 0x2000u) ? (hd_addr - 0x2000u) : 0u;
+        uint32_t hi = hd_addr + hd_chunk;
+        if (!((a08 & 0x3FFFFFFFu) >= lo && (a08 & 0x3FFFFFFFu) < hi)) { pl_wait++; return; }
+        plb_arm = 1;
+    }
+    /* B1253b — ODLOZENE NASAZENI ZRUSENO. V B1253 melo 8s zpozdeni oddelit
+     * „zdrave LV pred" od „efekt po", ale stalo na domnence, ze se hook vola
+     * kazdy snimek. NEVOLA: `SSDEV_StartSsDevelopPath` bezi **jen pri stavbe
+     * cesty** (`hits=38`, vsechny do t=2257 ms) ⇒ `try=0`, zapis nikdy neprisel.
+     * Ted se substituuje hned pri prvnim volani; oddeleni v case zajisti
+     * zoom-bounce (x5 -> 1x3), ktery cestu prestavi a hook zavola znovu. */
+    uint32_t now = (uint32_t)get_ms_clock();
+    if (!pl_t0) pl_t0 = now ? now : 1;
+    pl_try++;
+    volatile uint32_t *p1 = (volatile uint32_t *)(a + PL_OFF1);
+    uint32_t v1 = *p1;
+    if (v1 == PL_NAT)      { *p1 = PL_TGT; pl_sub++; pl_seen++;
+                             if (!pl_tsub) pl_tsub = now ? now : 1;
+                             pl_rb = *p1; }                       /* zpetne cteni */
+    else if (v1 == PL_TGT) { pl_seen++; }                        /* drzi z minula */
+    else                   { pl_rev++; }                         /* neco jineho */
+    if (PL_DO2) {
+        volatile uint32_t *p2 = (volatile uint32_t *)(a + PL_OFF2);
+        if (*p2 == PL_NAT) { *p2 = PL_TGT; pl_sub2++; }
+    }
+    if (PL_DO3) {                       /* B1274: strop (g_config+0x188) */
+        volatile uint32_t *p3 = (volatile uint32_t *)(a + PL_OFF3);
+        if (*p3 == PL_NAT) { *p3 = PL_TGT; pl_sub3++; }
+        pl_rb3 = *p3;
+    }
+}
+
+/* ═══ B1271 — ADRESA BUFFERU SE PODSTRCI V `param_2` ══════════════════════
+ * Dohledano merenim: `g_config+0x134` ma v celem EEKO obrazu **jediny
+ * zapisovac** — `FUN_01e153e6` (`0x01E1544E`), ktery tam kopiruje pole
+ * z IPC payloadu. A ta hodnota (`0x4EE00000` / `0x54000000`) je v ICU
+ * v **`param_2` u `SSDEV_StartSsDevelopPath`**:
+ *     param_2 = 0x46690 (develop-job struct)
+ *       +0x18 = 0x4EE00000   <- buffer A
+ *       +0x1C = 0x54000000   <- buffer B  (obe hodnoty jsme videli v g_configu)
+ *       +0x28/+0x34 = ukazatele 0x4069xxxx = presne bloky, ktere pak dostavaji
+ *                     obalky EekoSsrawToYuvLvPath.c (nase hooky idx 2 a 3)
+ * ⇒ Podstrcime svoje adresy PRAVE TADY — synchronne, v okamziku, kdy ICU job
+ *   predava dal. Zadny reassert z pollu, zadny zavod.
+ * Dvojity buffer zustava zachovan: dostane dve RUZNE adresy z naseho 41 MB
+ * chunku, aby se nemenilo chovani pipeline. */
+#define PLBUF_A  0x18u
+#define PLBUF_B  0x1Cu
+static volatile uint32_t plb_bs = 0, plb_brev = 0;
+static uint32_t plb_bufA = 0, plb_bufB = 0;
+
+static void pl_bufsub(uint32_t p2)
+{
+    if (!PLBUF || !hd_addr || hd_via != 1u) return;
+    if (!p2 || (p2 & 3u)) return;
+    if (lv_dispsize != 1 || shamem_read(0xC0F06804u) != 0x0962011Bu) return;
+    if (!plb_bufA) {
+        plb_bufA = hd_addr;
+        plb_bufB = (hd_addr + HD_NEED + 0xFFFu) & ~0xFFFu;   /* druhy buffer za prvnim */
+        if ((plb_bufB + HD_NEED) > (hd_addr + hd_chunk)) plb_bufB = plb_bufA;
+    }
+    volatile uint32_t *a = (volatile uint32_t *)(p2 + PLBUF_A);
+    volatile uint32_t *b = (volatile uint32_t *)(p2 + PLBUF_B);
+    if (*a != plb_bufA) { if (plb_bs) plb_brev++; *a = plb_bufA; plb_bs++; }
+    if (*b != plb_bufB) { *b = plb_bufB; }
+}
+
+static void pl_capture(int i, uint32_t *regs)
+{
+    pl_hits[i]++;
+    uint32_t a = regs[0];
+    /* B1253: puvodni filtr zahazoval **uncacheable alias `0x4xxxxxxx`**, ktery
+     * Canon bezne pouziva — proto melo idx 2/3/4 v B1252b `bad = hits`. */
+    if (!pl_okptr(a)) { pl_bad[i]++; return; }
+
+    if (i == 0) pl_bufsub(regs[1]);          /* B1271: adresa bufferu do param_2 */
+    if (PL_SUB && i == 0) pl_substitute(a);  /* teprve pak vyska (pod hradlem) */
+    int slot;
+    if (lv_dispsize == 1 && shamem_read(0xC0F06804u) == 0x0962011Bu) slot = 0;
+    else if (lv_dispsize == 5) slot = 1;
+    else return;
+    if (pl_ok[i][slot]) return;
+    uint32_t b = a - PL_BACK;
+    for (uint32_t k = 0; k < PL_WN; k++) pl_w[i][slot][k] = (uint32_t)MEM(b + 4u * k);
+    for (int q = 0; q < 4; q++) pl_r[i][slot][q] = regs[q];
+    if (i == 0) {                       /* stavitel: jeste okno kolem param_2 */
+        uint32_t a2 = regs[1];
+        if (pl_okptr(a2)) {
+            uint32_t b2 = a2 - PL_BACK;
+            for (uint32_t k = 0; k < PL_WN; k++) pl_w2[slot][k] = (uint32_t)MEM(b2 + 4u * k);
+            pl_ptr2[slot] = a2;
+        }
+    }
+    pl_ptr[i][slot] = a;
+    pl_t[i][slot]   = (uint32_t)get_ms_clock();
+    pl_ok[i][slot]  = 1;
+    pl_new = 1;
+}
+static void pl_h0(uint32_t *regs, uint32_t *stack, uint32_t pc) { (void)stack;(void)pc; pl_capture(0, regs); }
+static void pl_h1(uint32_t *regs, uint32_t *stack, uint32_t pc) { (void)stack;(void)pc; pl_capture(1, regs); }
+static void pl_h2(uint32_t *regs, uint32_t *stack, uint32_t pc) { (void)stack;(void)pc; pl_capture(2, regs); }
+static void pl_h3(uint32_t *regs, uint32_t *stack, uint32_t pc) { (void)stack;(void)pc; pl_capture(3, regs); }
+static void pl_h4(uint32_t *regs, uint32_t *stack, uint32_t pc) { (void)stack;(void)pc; pl_capture(4, regs); }
+
+static void pl_write(void)
+{
+    FILE *f = FIO_CreateFile(log_path("PAYLOAD.TXT"));
+    if (!f) return;
+    static char b[1600]; int n = 0;
+    n = snprintf(b, sizeof(b),
+        "# B1252 PAYLOAD — ICU strana (jen cteni). Modul EekoRawToSsrawToYuvPath.c\n"
+        "# hdsz = (g_config+0x144 << 16) | 2*(g_config+0x150)\n"
+        "# X1/1x3: 1274 a 1904   |   x5: 768 a 1152\n"
+        "# H idx addr hits bad ret ptr_X1 ptr_x5 t_X1 t_x5\n");
+    for (int i = 0; i < PL_N; i++)
+        n += snprintf(b + n, sizeof(b) - (unsigned)n, "H %d %x %d %d %d %x %x %d %d\n",
+            i, (unsigned)pl_a[i], (int)pl_hits[i], (int)pl_bad[i], (int)pl_ret[i],
+            (unsigned)pl_ptr[i][0], (unsigned)pl_ptr[i][1],
+            (int)pl_t[i][0], (int)pl_t[i][1]);
+    n += snprintf(b + n, sizeof(b) - (unsigned)n,
+        "# SUB on=%d nat=%d tgt=%d off1=%x off2=%x t0=%d tsub=%d zpetne=%d | try=%d sub=%d sub2=%d drzi=%d jine=%d ceka=%d\n"
+        "# PLBUF on=%d via=%d adr=%x chunk=%x | armed=%d a08=%x gcfg=%x\n"
+        "# PLBUF2 bufA=%x bufB=%x | subs=%d navratu=%d\n"
+        "# STROP off3=%x subs3=%d zpetne3=%d\n",
+        (int)PL_SUB, (int)PL_NAT, (int)PL_TGT, (unsigned)PL_OFF1, (unsigned)PL_OFF2,
+        (int)pl_t0, (int)pl_tsub, (int)pl_rb, (int)pl_try, (int)pl_sub, (int)pl_sub2, (int)pl_seen, (int)pl_rev, (int)pl_wait,
+        (int)PLBUF, (int)hd_via, (unsigned)hd_addr, (unsigned)hd_chunk,
+        (int)plb_arm, (unsigned)plb_a08, (unsigned)MEM(PLBUF_G),
+        (unsigned)plb_bufA, (unsigned)plb_bufB, (int)plb_bs, (int)plb_brev,
+        (unsigned)PL_OFF3, (int)pl_sub3, (int)pl_rb3);
+    n += snprintf(b + n, sizeof(b) - (unsigned)n, "# R idx slot r0 r1 r2 r3\n");
+    for (int i = 0; i < PL_N; i++)
+        for (int sl = 0; sl < PL_SLOTS; sl++) {
+            if (!pl_ok[i][sl]) continue;
+            n += snprintf(b + n, sizeof(b) - (unsigned)n, "R %d %d %x %x %x %x\n", i, sl,
+                (unsigned)pl_r[i][sl][0], (unsigned)pl_r[i][sl][1],
+                (unsigned)pl_r[i][sl][2], (unsigned)pl_r[i][sl][3]);
+        }
+    n += snprintf(b + n, sizeof(b) - (unsigned)n, "# P slot ptr_param2\n");
+    for (int sl = 0; sl < PL_SLOTS; sl++)
+        n += snprintf(b + n, sizeof(b) - (unsigned)n, "P %d %x\n", sl, (unsigned)pl_ptr2[sl]);
+    /* M = kde v bloku lezi hledane hodnoty (offset vuci ptr, muze byt zaporny) */
+    n += snprintf(b + n, sizeof(b) - (unsigned)n,
+                  "# M idx slot off hodnota   (off vuci ukazateli)\n");
+    for (int i = 0; i < PL_N; i++)
+        for (int sl = 0; sl < PL_SLOTS; sl++) {
+            if (!pl_ok[i][sl]) continue;
+            for (uint32_t k = 0; k < PL_WN; k++) {
+                uint32_t v = pl_w[i][sl][k];
+                int want = sl == 0 ? (v == 1274u || v == 1275u || v == 1273u ||
+                                      v == 1904u || v == 1903u || v == 3808u)
+                                   : (v ==  768u || v ==  769u || v ==  767u ||
+                                      v == 1152u || v == 1151u || v == 2304u);
+                if (!want) continue;
+                if (n > (int)sizeof(b) - 60) break;
+                n += snprintf(b + n, sizeof(b) - (unsigned)n, "M %d %d %d %d\n",
+                              i, sl, (int)(4 * (int)k - (int)PL_BACK), (int)v);
+            }
+        }
+    /* D = pole, ktere se mezi X1 a x5 ZMENILO = kandidat na zivy zdroj */
+    n += snprintf(b + n, sizeof(b) - (unsigned)n, "# D idx off X1 x5\n");
+    for (int i = 0; i < PL_N; i++) {
+        if (!pl_ok[i][0] || !pl_ok[i][1]) continue;
+        for (uint32_t k = 0; k < PL_WN; k++) {
+            uint32_t v0 = pl_w[i][0][k], v1 = pl_w[i][1][k];
+            if (v0 == v1) continue;
+            if (n > (int)sizeof(b) - 60) break;
+            n += snprintf(b + n, sizeof(b) - (unsigned)n, "D %d %d %d %d\n",
+                          i, (int)(4 * (int)k - (int)PL_BACK), (int)v0, (int)v1);
+        }
+    }
+    FIO_WriteFile(f, b, n);
+    /* cele bloky, jen nenulova slova */
+    static char w[3000];
+    for (int i = 0; i < PL_N; i++)
+        for (int sl = 0; sl < PL_SLOTS; sl++) {
+            if (!pl_ok[i][sl]) continue;
+            int wn = snprintf(w, sizeof(w), "# --- blok %d slot %d ptr=%x\n",
+                              i, sl, (unsigned)pl_ptr[i][sl]);
+            for (uint32_t k = 0; k < PL_WN; k++) {
+                if (!pl_w[i][sl][k]) continue;
+                if (wn > (int)sizeof(w) - 48) { FIO_WriteFile(f, w, wn); wn = 0; }
+                wn += snprintf(w + wn, sizeof(w) - (unsigned)wn, "W %d %x %d\n",
+                               (int)(4 * (int)k - (int)PL_BACK),
+                               (unsigned)pl_w[i][sl][k], (int)pl_w[i][sl][k]);
+            }
+            if (wn) FIO_WriteFile(f, w, wn);
+        }
+    /* druhe okno stavitele (param_2) */
+    for (int sl = 0; sl < PL_SLOTS; sl++) {
+        if (!pl_ptr2[sl]) continue;
+        int wn = snprintf(w, sizeof(w), "# --- param_2 slot %d ptr=%x\n",
+                          sl, (unsigned)pl_ptr2[sl]);
+        for (uint32_t k = 0; k < PL_WN; k++) {
+            if (!pl_w2[sl][k]) continue;
+            if (wn > (int)sizeof(w) - 48) { FIO_WriteFile(f, w, wn); wn = 0; }
+            wn += snprintf(w + wn, sizeof(w) - (unsigned)wn, "V %d %x %d\n",
+                           (int)(4 * (int)k - (int)PL_BACK),
+                           (unsigned)pl_w2[sl][k], (int)pl_w2[sl][k]);
+        }
+        if (wn) FIO_WriteFile(f, w, wn);
+    }
+    FIO_CloseFile(f);
+}
+
 /* ═══ R062 — DIFERENCNI MAPA GEOMETRIE PRI ZMENE ROZLISENI ══════════════════
  * User 2026-08-30: „rozliseni je nase, ta pipeline neni delana na toto rozliseni.
  * Spise jsme meli najit vsechna mista, kde se originalni hodnoty ukazuji a ktere
@@ -2171,7 +2898,11 @@ static void nv_scan(void)
  * ⇒ 0x18F000 B = 408 576 slov na snimek; dva snimky + maska ≈ 3,3 MB.
  * Pamet: `srm_malloc_suite(0)` z INIT tasku — jedina cesta, ktera na 5D3 ve
  * filmovem rezimu neco vrati (39 MB) ⇒ [[project_R049_alokace_vysla_adresa_je_spatna_2026_08_29]]. */
-#define DIFF_ON     1
+#define DIFF_ON     0   /* B1269: VYP. Diff mapa (R062) uz splnila ucel a jeji
+                         * `df_alloc()` brala CELOU srm pamet, takze na buffer
+                         * pro develop nezbylo nic (`via=0` v B1268). Volani je
+                         * z initu odstranene; tenhle prepinac to jen potvrzuje,
+                         * aby se `df_*` kod nespoustel s nulovym poolem. */
 #define DIFF_MAXHIT 12000u
 #define DF_GAP      300u     /* rozestup vzorku sumu v 3x3 — okno je jen ~2 s */
 #define DF_SETTLE   2500u    /* po prepnuti do 1x3 nechat pipeline ustalit.
@@ -3511,6 +4242,31 @@ static unsigned int cam_dump_poll(unsigned int ctx)
         }
     }
 
+    /* B1252: zapsat payload mapu, kdyz hook chytil neco noveho.
+     * FIO se VOLA Z POLLU, nikdy z hooku. */
+    /* B1252b: soubor se zapise VZDY — i kdyz hook nechytil nic. Bez toho
+     * se v B1252 nedalo rozlisit „hook nesedl" od „funkce se nevolala". */
+    /* B1270: soubor se prepisuje PRUBEZNE (kazdych 5 s), ne jen jednou v 6. s.
+     * V B1269 se zapsal v 6 s a uz nikdy — takze citace `PLBUF` v nem byly
+     * stare a nedalo se poznat, jestli se adresa vubec zapisuje. */
+    {
+        static uint32_t pl_last = 0;
+        if (PL_ON && lv && (pl_new || !pl_done ||
+                            (pl_last && (now - pl_last) > 5000u))) {
+            pl_new = 0; pl_done++; pl_last = now ? now : 1; pl_write();
+        }
+        if (!pl_last) pl_last = now ? now : 1;
+    }
+
+    /* B1271: zapis do `g_config+0x134` **z pollu ZRUSEN** — prohraval zavod
+     * (9 zapisu / 8 navratu, [[project_B1270_gconfig_zapis_z_pollu_prohrava_2026_08_30]]).
+     * Adresa se ted substituuje synchronne v `param_2` u
+     * `SSDEV_StartSsDevelopPath` (viz `pl_bufsub`). */
+
+    /* B1250: LOTUS — pasivni per-mode snimek stage deskriptoru `hdsz`.
+     * Jen cteni, bez hradla na rezim: sam si vybere slot (3x3 / 1x3 / x5 / x10). */
+    lot_snap(now, lv_since);
+
     /* B1221: mapa nativnich hodnot — jednou, v ustalenem 1x3 */
     if (NV_ON && lv && lv_dispsize == 1 &&
         shamem_read(0xC0F06804u) == 0x0962011Bu && lv_since && (now - lv_since) > 6000u)
@@ -3599,9 +4355,9 @@ static unsigned int cam_dump_poll(unsigned int ctx)
                 if ((uint32_t)MEM(b + 0x04u) == 0u) { MEM(b + 0x04u) = 1920u; bad++; }
                 if ((uint32_t)MEM(b + 0x0Cu) == 0u) { MEM(b + 0x0Cu) = 1280u; bad++; }
             }
-            if ((uint32_t)MEM(b + 0x08u) != 2340u) { MEM(b + 0x08u) = 2340u; bad++; }
-            if ((uint32_t)MEM(b + 0x18u) !=   64u) { MEM(b + 0x18u) =   64u; bad++; }
-            if ((uint32_t)MEM(b + 0x1Cu) !=  117u) { MEM(b + 0x1Cu) =  117u; bad++; }
+            if ((uint32_t)MEM(b + 0x08u) != V_TGT)     { MEM(b + 0x08u) = V_TGT;     bad++; }
+            if ((uint32_t)MEM(b + 0x18u) != V_TGT_NUM) { MEM(b + 0x18u) = V_TGT_NUM; bad++; }
+            if ((uint32_t)MEM(b + 0x1Cu) != V_TGT_DEN) { MEM(b + 0x1Cu) = V_TGT_DEN; bad++; }
             te2_now[r][0] = (uint32_t)MEM(b + 0x08u);
             te2_now[r][1] = (uint32_t)MEM(b + 0x0Cu);
             te2_now[r][2] = (uint32_t)MEM(b + 0x18u);
@@ -3638,8 +4394,8 @@ static unsigned int cam_dump_poll(unsigned int ctx)
                     /* R052: adresu ani velikost z pollu nedrzime — jen merime */
                     if (hd_addr && (uint32_t)shamem_read(0xC0F04A08u) != hd_addr) hd_rev_a++;
                     if (hd_addr && (uint32_t)shamem_read(0xC0F04A10u) != hd_size) hd_rev_s++;
-                    if ((uint32_t)shamem_read(0xC0F11394u) != 0x0923076Fu ||
-                        (uint32_t)shamem_read(0xC0F1A00Cu) != 0x0923076Fu) {
+                    if ((uint32_t)shamem_read(0xC0F11394u) != V_TGT_REG ||
+                        (uint32_t)shamem_read(0xC0F1A00Cu) != V_TGT_REG) {
                         engio_write(t4_size); sz_rev++;
                     }
                 }
@@ -3878,8 +4634,11 @@ static unsigned int cam_dump_init(void)
     t_init = (uint32_t)get_ms_clock();
     /* R062: pamet pro diferencni mapu — z INIT tasku, jinak `srm` vraci NULL
      * ⇒ [[project_R049_alokace_vysla_adresa_je_spatna_2026_08_29]] */
-    df_alloc();
-    if (HDBUF) {
+    /* 🐛 B1269: PORADI ALOKACI. `df_alloc()` bere `srm_malloc_suite(0)`, coz je
+     * CELA SRM job pamet, a **nikdy ji nevraci** (`df_suite = su`). Kdyz bezel
+     * prvni, `hd_probe()` uz dostal NULL ⇒ v B1268 `via=0 adr=0` a cely test
+     * se neprovedl. Diff mapa (R062) uz nema pouziti, takze ma prednost buffer. */
+    if (HDBUF || PLBUF) {
         hd_probe();
         if (hd_addr) {
             hd_size  = (HD_ROWS << 16) | HD_BYTES;
@@ -3891,6 +4650,15 @@ static unsigned int cam_dump_init(void)
     }
     sslt_ret = patch_hook_function(SSLT_HOOK_ADDR, SSLT_HOOK_ORIG, &sslt_hook,
                                    "cam_dump RAMP: SSLT out-window +0x1c");
+    /* B1252 — pasivni hooky na ICU obalky EekoRawToSsrawToYuvPath.c.
+     * Jen ctou ukazatel v r0 a okoli bloku; nic nemeni. */
+    if (PL_ON) {
+        void (*const pl_fn[PL_N])(uint32_t *, uint32_t *, uint32_t) =
+            { &pl_h0, &pl_h1, &pl_h2, &pl_h3, &pl_h4 };
+        for (int i = 0; i < PL_N; i++)
+            pl_ret[i] = patch_hook_function(pl_a[i], pl_o[i], pl_fn[i],
+                                            "cam_dump B1252: Eeko payload wrapper");
+    }
     engio_ret = patch_hook_function(ENGIO_HOOK_ADDR, ENGIO_HOOK_ORIG, &engio_hook,
                                     "cam_dump PAN: preview window corners");
     /* ===== R007 — HOOK ODSTRANEN, KOLIDOVAL S crop_rec ======================
