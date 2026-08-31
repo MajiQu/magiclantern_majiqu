@@ -37,6 +37,25 @@
 #include <notify_box.h>
 #include <beep.h>
 
+/* ══ B1306 — ZIVY LV BUFFER (oprava cele tridy mereni) ════════════════════════
+ * Dosud se cetl GLOBAL `vram_lv.vram` primo. Jenze ten plni az `get_yuv422_vram()`
+ * (src/vram.c:509) a cam_dump ji NIKDY nevolal ⇒ struktura drzela hodnotu, kterou
+ * do ni zapsal nekdo jiny, naposledy kdovi kdy. V bezich to bylo porad
+ * `0x0715E000` = CACHEABLE(YUV422_LV_BUFFER_1), jenze LV je na 5D3
+ * **QUAD-bufferovane** (`YUV422_LV_BUFFER_1..4`, platform/5D3.123/consts.h:42)
+ * a zobrazovany buffer urcuje `YUV422_LV_BUFFER_DISPLAY_ADDR` ⇒ hasovali jsme
+ * a dumpovali JEDEN PEVNY buffer, do ktereho Canon zrovna nemusi zapisovat.
+ * ⇒ „hash konstantni", „obraz zamrzl", „dva dumpy bajtove shodne" i nativni
+ * baseline B1302 muze byt TOHLE, ne chovani kamery.
+ * ⇒ [[feedback_chg_age_neni_ukazatel_zivosti]] — u kazdeho ukazatele se ptat,
+ *    co jineho ho muze menit; tady to bylo „co jineho ho muze NEMENIT".
+ * Ted se pred kazdym ctenim vezme AKTUALNE ZOBRAZOVANY buffer. */
+static uint32_t lv_buf_live(void)
+{
+    struct vram_info *v = get_yuv422_vram();
+    return v ? (uint32_t)v->vram : 0;
+}
+
 #define ST_BASE   0x01E8053Cu          /* state struct (fn_188b8 base) */
 #define G_CONFIG  0x01E81A80u
 
@@ -228,6 +247,454 @@ static volatile uint32_t ed9_nat = 0, ed9_subs = 0, ed9_rev = 0;
 static uint32_t ed9d[8], ed9m[8];
 static int ed9_cap = 0;
 
+/* ===== B1300 — DIAGNOSTICKA VRSTVA: CTYRI NEZAVISLE ZDROJE ================
+ * Duvod: `chg`/`age` se v 7 ze 7 behu menilo PRESNE v case naseho YUV dumpu
+ * ⇒ neni to nezavisly ukazatel zivosti a vsechny zavery „LV zije / obraz zamrzl"
+ * na nem postavene jsou neprukazne. ⇒ [[feedback_chg_age_neni_ukazatel_zivosti]]
+ *
+ * Misto jednoho signalu se ted sbiraji ctyri, ktere se navzajem kontroluji:
+ *
+ * (1) HASH RING — hodnota LV hashe pri KAZDEM pollu i s casem. Kdyz se meni
+ *     jen v casech dumpu, je to videt na prvni pohled; kdyz mezi nimi, zije.
+ * (2) HDADR — `C0F04A08` prepina mezi dvema buffery kazdy snimek (double
+ *     buffering). Pocet zmen = **snimkovy citac nezavisly na nasem dumpu**,
+ *     protoze do develop bufferu nic nepisem.
+ * (3) KADENCE POLLU — kolikrat poll probehl a v jakem rozestupu. Dosud jsem
+ *     ~1,4 s jen ODHADOVAL a stavel na tom uvahy o zavodech.
+ * (4) UDALOSTNI RING — (cas, kod) pro klicove udalosti, aby slo poradi
+ *     REKONSTRUOVAT, ne dovozovat: 1=RA, 2=pozdni zapis, 3=override, 4=dump.
+ */
+#define DG_RING 16
+/* tentativni deklarace — gen_hits/sel_hits jsou definovane az niz v souboru,
+ * ale `# HOOKHITS` se tiskne driv (v C je tohle legalni tentative definition) */
+static volatile uint32_t gen_hits, sel_hits;
+static volatile uint32_t dg_poll_n = 0, dg_poll_first = 0, dg_poll_last = 0;
+static uint32_t dg_h_ms[DG_RING], dg_h_val[DG_RING];
+static uint32_t dg_h_ad[DG_RING];   /* B1306 — adresa bufferu, ze ktereho hash je */
+static volatile uint32_t dg_h_n = 0;
+static volatile uint32_t dg_hda_chg = 0, dg_hda_last = 0, dg_hda_ms = 0;
+static volatile uint32_t dg_hda_burst = 0, dg_hda_b_ms = 0;
+/* B1307 — ZIVOST NEZAVISLA NA OBSAHU.
+ * User (2026-08-31): „u me je obraz freeze teda" — a data to rikaji taky, jen
+ * jsem se spatne zeptal: kdykoli padl vzorek 2x na TYZ buffer, hash byl
+ * IDENTICKY (2 ze 2: BUF_4 po 1,85 s, BUF_2 po 6,05 s). Pri zivem LV (~30 fps,
+ * 4 buffery) se kazdy prepisuje po ~133 ms ⇒ po 6 s by se lisil i jen sumem.
+ * Ruzne md5 mezi dumpy byly RUZNE ZAMRZLE BUFFERY, ne nove snimky.
+ * ⇒ liveness se nesmi merit porovnavanim RUZNYCH bufferu.
+ * Dve sondy, obe nezavisle na scene:
+ *   (a) ROTACE: tesna smycka 64 cteni zobrazovane adresy — pri zivem LV se
+ *       ukazatel prepina, pri zamrznuti stoji. Nezavisi na obsahu VUBEC.
+ *   (b) TYZ BUFFER 2x: hash jedne adresy s odstupem ~300 ms (= ~9 snimku). */
+static uint32_t dg_rot_ms[DG_RING]; static uint16_t dg_rot_chg[DG_RING];
+static uint32_t dg_rot_a0[DG_RING];
+static volatile uint32_t dg_rot_n = 0;
+static uint32_t dg_sb_ms[DG_RING], dg_sb_ad[DG_RING], dg_sb_h1[DG_RING], dg_sb_h2[DG_RING];
+static volatile uint32_t dg_sb_n = 0;
+
+static uint32_t dg_ev_ms[DG_RING]; static uint8_t dg_ev_code[DG_RING];
+static volatile uint32_t dg_ev_n = 0;
+
+static void dg_event(int code)
+{
+    uint32_t i = dg_ev_n % DG_RING;
+    dg_ev_ms[i] = (uint32_t)get_ms_clock();
+    dg_ev_code[i] = (uint8_t)code;
+    dg_ev_n++;
+}
+
+/* B1315 — vytazeno z `dg_tick`, aby sla sonda spustit i mimo poll:
+ * po zapisu sady potrebujeme vzorky po 500 ms, ne az za dalsich 5 s. */
+static void dgs_probe(uint32_t now)
+{
+    uint32_t a = lv_buf_live();
+    if (!a) return;
+    uint32_t h1 = 0, h2 = 0;
+    for (int i = 0; i < 64; i++) h1 = (h1 << 1) ^ MEM(a + (uint32_t)i * 4096u);
+    msleep(300);
+    for (int i = 0; i < 64; i++) h2 = (h2 << 1) ^ MEM(a + (uint32_t)i * 4096u);
+    uint32_t i4 = dg_sb_n % DG_RING;
+    dg_sb_ms[i4] = now; dg_sb_ad[i4] = a; dg_sb_h1[i4] = h1; dg_sb_h2[i4] = h2;
+    dg_sb_n++;
+}
+
+static void dg_tick(uint32_t now)
+{
+    if (!dg_poll_first) dg_poll_first = now;
+    dg_poll_last = now;
+    dg_poll_n++;
+
+    /* (1) hash LV bufferu — stejny vzorec jako lv_liveness_tick, ale ZAZNAMENAVA
+     *     se KAZDY pruchod, ne jen zmena ⇒ pozna se i „meni se jen pri dumpu" */
+    uint32_t a = lv_buf_live();          /* B1306 — zivy buffer, ne stale global */
+    if (a) {
+        uint32_t sum = 0;
+        for (int i = 0; i < 64; i++) sum = (sum << 1) ^ MEM(a + (uint32_t)i * 4096u);
+        uint32_t i2 = dg_h_n % DG_RING;
+        dg_h_ms[i2] = now; dg_h_val[i2] = sum; dg_h_ad[i2] = a; dg_h_n++;
+    }
+
+    /* (1b) B1307 (a) — ROTACE zobrazovaneho bufferu.
+     * ⚠️ NE tesna smycka: 64 cteni probehne za mikrosekundy, kdezto snimek trva
+     * ~33 ms ⇒ vysledek by byl 0 i pri zivem LV. Vzorkuje se proto po 8 ms,
+     * 64 vzorku = ~512 ms = ~15 snimku. Zive LV ⇒ radove desitky zmen. */
+    {
+        uint32_t a0 = lv_buf_live(), prev = a0, chg = 0;
+        for (int i = 0; i < 64; i++) {
+            uint32_t v = lv_buf_live();
+            if (v != prev) { chg++; prev = v; }
+            msleep(8);
+        }
+        uint32_t i3 = dg_rot_n % DG_RING;
+        dg_rot_ms[i3] = now; dg_rot_chg[i3] = (uint16_t)chg; dg_rot_a0[i3] = a0;
+        dg_rot_n++;
+    }
+
+    /* (1c) B1307 (b) — TYZ buffer 2x s odstupem ~300 ms (~9 snimku). */
+    dgs_probe(now);
+
+    /* (2b) B1302 — BURST: poll bezi jen 1x za ~4 s, coz je na snimkovou frekvenci
+     *      uplne slepe. Tesna smycka 64 cteni zmeri, jestli se adresa prepina
+     *      doopravdy (a jak casto) — nezavisle na kadenci pollu. */
+    {
+        uint32_t prev = (uint32_t)shamem_read(0xC0F04A08u);
+        uint32_t chg = 0;
+        for (int q = 0; q < 64; q++) {
+            uint32_t v = (uint32_t)shamem_read(0xC0F04A08u);
+            if (v != prev) { chg++; prev = v; }
+        }
+        dg_hda_burst = chg;
+        dg_hda_b_ms  = now;
+    }
+
+    /* (2) hdadr = nezavisly snimkovy citac (double buffering develop vystupu) */
+    uint32_t hd = (uint32_t)shamem_read(0xC0F04A08u);
+    if (hd != dg_hda_last) { dg_hda_last = hd; dg_hda_chg++; dg_hda_ms = now; }
+}
+
+/* ===== B1291 — CELA PREVIEW SADA NARAZ ====================================
+ * Sonda B1290 zmerila NASI vlastni tabulku offsetu (prosla vlastni kontrolou:
+ * `C0F3B054` vyslo `dV=+6 dH=+7` = Bilaluv vzorec presne).
+ * ⇒ [[reference_5d3_preview_sada_zmerena_2026_08_31]]
+ *
+ * Kazdy registr = `(Preview_V + dV) << 16 | (Preview_H + dH  |  Preview_H/4 + dH4)`.
+ * Nativ: `Preview_V = 1273`, `Preview_H = 1904`.
+ *
+ * ⚠️ CO NEVIM (a proto nepisu rovnou 2339):
+ * Je tahle sada VSTUPNI geometrii nahledove cesty (tak ji pouziva Bilal — u nej
+ * `Preview_V` = vyska RAW), nebo VYSTUPNI (u nas je nativne 1273 = develop out − 1)?
+ * Proto `+27` radku: dost na jednoznacny vysledek, malo na katastrofu.
+ *   - okno se zvetsi a dole bude cerny pruh ⇒ sada je NASE a nezavisla na develop
+ *     dodavce ⇒ boj se presouva na to, cim ji naplnit
+ *   - ERR70 / freeze ⇒ sada je svazana s develop vystupem
+ *
+ * ⛔ `C0F383DC` a `C0F38024` (`dV=+44`) do sady ZAMERNE NEDAVAM — nesou hodnotu
+ * `0x5250207` = **1317 = dodavka radku**, ne geometrii okna. Dopocitat je stejnym
+ * vzorcem by byla dnesni chyba v jinem kabate.
+ * ⛔ Registry se `lo` konstantnim (`=1792`, `=2`, `=0`) taky ne — u nich neni
+ * jasne, jestli `lo` na V zavisi. Sada je proto ZAMERNE uzsi nez vsechno zmerene. */
+#define PVS_ON   0   /* B1322: VYP — test skalovaci vetve musi byt jednoprovmenny.
+                      * (Override `C0F38xxx` pri +7 sice nezabiji (B1321: zil 35 s),
+                      * ale michal by do vysledku druhou zmenu.)
+                      * Drive 1 (B1314: zapisy ZPET ZAP, mereni na ZIVEM obraze). */
+#define PVS_V    1280u          /* B1321: nejmensi smysluplny krok (+7 nad nativ).
+                                 * Cilem behu NENI videt efekt, ale zjistit, jestli
+                                 * substituce v init okne SEDNE a obraz PREZIJE.
+                                 * Az to projde, zvednout. (Drive 1600 — B1298: +327 nad nativ 1273.
+                                 * B1297 dokazal, ze CELA sada (18/18) drzi
+                                 * vcetne kompozitoru a LV u toho zije.
+                                 * Podle Bilalovych komentaru je nahled OKNO
+                                 * DO RAW BUFFERU („center/shift preview on RAW
+                                 * buffer") ⇒ vetsi `Preview_V` by melo znamenat
+                                 * cist z RAW VIC RADKU. +27 bylo na dukaz malo,
+                                 * +327 je videt na prvni pohled. */
+#define PVS_H    1904u          /* nechavame nativni */
+#define PVS_NAT_V 1273u         /* nativni Preview_V = podpis, na ktery hradlujeme */
+#define PVS_N    20   /* B1320: +C0F3ABE0 +C0F3AC14 (sonda B1319) */
+
+/* {registr, dV, dH, druh}  druh: 0 = lo je H+dH, 1 = lo je H/4+dH, 2 = lo konstantni */
+/* 5. sloupec = NATIVNI X1 hodnota (zmerena sondou B1290) — pouziva se jako
+ * nejtesnejsi mozny klic pri blokovem zapisu: substituujeme jen slovo, ktere
+ * se PRESNE rovna ocekavanemu nativu, takze nelze trefit cizi slovo. */
+static const uint32_t pvs_tab[PVS_N][5] = {
+    { 0xC0F38070u, 14, 10, 1, 0x050701E6u }, { 0xC0F38134u, 10, 10, 1, 0x050301E6u },
+    { 0xC0F38144u, 11, 10, 1, 0x050401E6u }, { 0xC0F3844Cu,  6,  9, 1, 0x04FF01E5u },
+    { 0xC0F3AE50u,  6, 11, 1, 0x04FF01E7u }, { 0xC0F3AE70u,  6, 11, 1, 0x04FF01E7u },
+    { 0xC0F3A04Cu,  6, 43, 0, 0x04FF079Bu }, { 0xC0F3A0A0u, 10, 16, 0, 0x05030780u },
+    { 0xC0F3A0B0u, 10, 12, 0, 0x0503077Cu }, { 0xC0F3A76Cu, 14, 85, 0, 0x050707C5u },
+    { 0xC0F3A77Cu, 13, 85, 0, 0x050607C5u }, { 0xC0F3AD9Cu,  6, 43, 0, 0x04FF079Bu },
+    { 0xC0F3ADB0u,  6, 29, 0, 0x04FF078Du }, { 0xC0F3AE84u,  8, 45, 0, 0x0501079Du },
+    { 0xC0F3B054u,  6,  7, 0, 0x04FF0777u }, { 0xC0F3B070u,  6, 87, 0, 0x04FF07C7u },
+    { 0xC0F3B074u,  0, 87, 0, 0x04F907C7u }, { 0xC0F3B0BCu,  0,  9, 0, 0x04F90779u },
+    /* B1320 — dva registry, ktere sonda B1319 nasla NEZAVISLE (ROM tabulka
+     * jednotek -> `blok+8`) a v sade 18 chybely. `lo = 1792` je KONSTANTA
+     * (druh 2), ne odvozena z H. => project_B1319_sonda_jednotek_2026_08_31 */
+    { 0xC0F3ABE0u,  6, 1792, 2, 0x04FF0700u }, { 0xC0F3AC14u,  6, 1792, 2, 0x04FF0700u },
+};
+/* B1317 — V uz neni konstanta: schodiste hleda MEZ, pri ktere obraz jeste zije. */
+static volatile uint32_t pvs_v_cur = PVS_V;
+static uint32_t pvs_val(int i)
+{
+    /* B1320: druh 2 = `lo` je KONSTANTA (nedopocitavat z H!). Dosud nebyl
+     * implementovan a spadal do vetve `H+dH` — s prichodem C0F3ABE0/AC14 by
+     * to zapsalo nesmysl. */
+    uint32_t lo = (pvs_tab[i][3] == 2) ? (uint32_t)pvs_tab[i][2]
+                : (pvs_tab[i][3] == 1) ? (PVS_H / 4 + pvs_tab[i][2])
+                                       : (PVS_H     + pvs_tab[i][2]);
+    return ((pvs_v_cur + pvs_tab[i][1]) << 16) | lo;
+}
+/* B1293 — blokovy zapis (EngDrvOuts): rodiny C0F3A/C0F3B pres engio chokepoint
+ * NECHODI (`videl=0` u vsech 14), zatimco C0F38xxx ano (a substituce tam DRZI).
+ * Tady se proto pokryva druha cesta. Okno je omezene a klic je PRESNA nativni
+ * hodnota, takze zapis mimo skutecny blok je prakticky vyloucen. */
+#define PVS_BLK_WORDS 128
+static volatile uint32_t pvs_blk_seen = 0, pvs_blk_sub = 0;
+/* B1321 — KDY substituce strelila. B1294 ukazal, ze Canon pise sadu JEN pri
+ * initu LV, tedy drive, nez se hook nainstaluje ⇒ nase substituce ho vzdy minula.
+ * Bounce (x5 a zpet) init zopakuje, uz s hookem. Tenhle ring rekne, jestli
+ * se to povedlo: cas, registr, `lv_dispsize` a kterou cestou. */
+#define PVS_SUB_RING 24
+static uint32_t pvs_sub_ms[PVS_SUB_RING], pvs_sub_reg[PVS_SUB_RING];
+static uint8_t  pvs_sub_ds[PVS_SUB_RING], pvs_sub_path[PVS_SUB_RING];
+static volatile uint32_t pvs_sub_n = 0;
+static void pvs_sub_note(uint32_t reg, int path)
+{
+    uint32_t j = pvs_sub_n % PVS_SUB_RING;
+    pvs_sub_ms[j]   = (uint32_t)get_ms_clock();
+    pvs_sub_reg[j]  = reg;
+    pvs_sub_ds[j]   = (uint8_t)lv_dispsize;
+    pvs_sub_path[j] = (uint8_t)path;
+    pvs_sub_n++;
+}
+/* B1294 — v `edo_hook`u je semantika `regs[1]` NEVYJASNENA: blokovy kod ji bere
+ * jako UKAZATEL (`b[k]`), zatimco citac `F37` jako HODNOTU. Obojí naraz platit
+ * nemuze. Misto hadani se zkusi OBE interpretace a k tomu catch-all, ktery
+ * prozradi, jake adresy rodin C0F3A/C0F3B tudy vubec chodi. */
+static volatile uint32_t pvs_sgl_seen = 0, pvs_sgl_sub = 0;
+/* ===== B1295 — POZDNI ZAPIS TECH, KTERE CANON NEPREPISUJE ==================
+ * B1294 zmeril: rodina `C0F3xxxx` chodi pres engio **21 722x**, ale na nasich
+ * 14 adres (`C0F3A`/`C0F3B`) **ani jednou** — a pritom v shadow hodnoty MAJI.
+ * ⇒ programuji se **jednou pri inicializaci LV**, jeste nez se nas hook
+ * nainstaluje, a pak uz na ne Canon nesaha.
+ *
+ * 🔑 A prave proto na ne NEMUZE platit duvod, proc selhal B1291 (Canon prepsal
+ * nase hodnoty): kdyz je nikdo neprepisuje, pozdni zapis vydrzi.
+ * Zapis se proto udela **az v ustalenem stavu** (`PVS_LATE_MS`), ne pri stavbe
+ * cesty jako v B1291 — tam jsme trefili x5 tvar a Canon to smazal.
+ *
+ * Klic: zapisuji se **jen registry, ktere prave ted maji NATIVNI hodnotu**
+ * (tedy nase substituce je jeste netrefila). Sam se tim seznam omezi na tech 14
+ * a nemuze prepsat to, co uz drzi. */
+#define PVS_LATE_ON  0   /* B1321: VYP! Pozdni zapis za behu prokazatelne zabiji
+                          * obraz uz pri +7 (B1320: `STAIR 1280 ZAMRZLO` proti
+                          * `STAIR 0 zije` v temze behu). Ted se testuje JEDINA
+                          * zbyla cesta: substituce v INIT okne pri bounce. */
+#define PVS_LATE_MS  11000u
+static volatile uint32_t pvs_late_done = 0, pvs_late_n = 0;
+static uint32_t pvs_late_list[PVS_N * 2 + 1];
+
+/* ===== B1296 — RE-ASSERT KOMPOZITORU: MERENI, NE SOUBOJ ===================
+ * B1295: 14 z 18 registru sady drzi, ale **4x `C0F3B0xx` se vraci na nativ** —
+ * kompozitor, ktery prepocitava EEKO.
+ * CLAUDE.md varuje pred **async re-assertem** (deadlock vs EEKO @62–160 Hz).
+ * Proto se tady NEBOJUJE, jen MERI, a to dvema zpusoby s tvrdym stropem:
+ *
+ *  (A) BURST: jednou zapsat vsechny 4 a hned v tesne smycce 8x precist zpet.
+ *      Ukaze, jestli zapis vubec dosedne a **jak rychle** ho EEKO vrati.
+ *      Zadny sustained fight ⇒ zadne riziko deadlocku.
+ *  (B) OMEZENY RE-ASSERT: nejvyse `PVS_RA_MAX` pokusu z pollu. Pri kazdem se
+ *      NEJDRIV precte stav (vratil ho nekdo?) a az pak zapise.
+ *
+ * Citace rozlisi tri situace:
+ *   `land=0`            zapis vubec nedosedne (engio ty adresy nebere)
+ *   `land>0, rev>0`     dosedne, ale EEKO ho vraci ⇒ mame rychlost clobberu
+ *   `land>0, rev=0`     drzi ⇒ vyhrali jsme a muze se zvysit pocet pokusu */
+#define PVS_RA_ON    0   /* B1315: VYP — jednoprovmenny test, jestli obraz zabiji kompozitor */
+#define PVS_RA_MAX   60u        /* B1299: vic pokusu — pri +327 se hodnota v radu
+                                 * sekund vraci a nas re-assert ji zase nasazuje;
+                                 * chceme, aby byla NASE po celou dobu obou dumpu */
+#define PVS_SET_AFTER_1X3 2500u   /* B1318: bylo 10000. Poll bezi ~5 s, takze prvni
+                                   * prilezitost padla az na ~20,7 s (B1317) — beh do te doby
+                                   * skoncil A nahled uz byl zamrzly sam (DGS zil do 11768,
+                                   * ZAMRZLO ve 20694). Schodiste musi dobehnout v ZIVEM okne. */
+#define PVS_RA_FIRST 5000u      /* B1299: DRIV. Dumpy padaji v ~8,4 s a ~22,6 s;
+                                 * pri startu ve 12. s byl prvni dump jeste nativni
+                                 * a druhy trefil prepinani ⇒ obrazek nesel vylozit. */
+#define PVS_RA_N     4
+static const int pvs_ra_idx[PVS_RA_N] = { 14, 15, 16, 17 };   /* C0F3B054/070/074/0BC */
+static volatile uint32_t pvs_ra_try = 0, pvs_ra_land = 0, pvs_ra_rev = 0;
+static uint32_t pvs_ra_burst[8];
+static volatile int pvs_ra_burst_done = 0;
+static uint32_t pvs_ra_list[PVS_RA_N * 2 + 1];
+
+static void pvs_ra_step(void)
+{
+    /* nejdriv zjistit, jestli nam to nekdo vratil od minula */
+    for (int k = 0; k < PVS_RA_N; k++) {
+        int i = pvs_ra_idx[k];
+        if ((uint32_t)shamem_read(pvs_tab[i][0]) == pvs_tab[i][4]) pvs_ra_rev++;
+    }
+    int j = 0;
+    for (int k = 0; k < PVS_RA_N; k++) {
+        int i = pvs_ra_idx[k];
+        pvs_ra_list[j++] = pvs_tab[i][0];
+        pvs_ra_list[j++] = pvs_val(i);
+    }
+    pvs_ra_list[j] = 0xFFFFFFFFu;
+    engio_write(pvs_ra_list);
+    pvs_ra_try++;
+
+    /* (A) BURST — jen pri prvnim pokusu: jak rychle to EEKO vrati? */
+    if (!pvs_ra_burst_done) {
+        pvs_ra_burst_done = 1;
+        for (int q = 0; q < 8; q++)
+            pvs_ra_burst[q] = (uint32_t)shamem_read(pvs_tab[pvs_ra_idx[0]][0]);
+    }
+    /* dosedlo to vubec? */
+    for (int k = 0; k < PVS_RA_N; k++) {
+        int i = pvs_ra_idx[k];
+        if ((uint32_t)shamem_read(pvs_tab[i][0]) == pvs_val(i)) pvs_ra_land++;
+    }
+}
+
+/* ══ B1316 — KTERA CAST SADY OBRAZ ZABIJI ════════════════════════════════════
+ * B1315: pozdni zapis 14 registru zabil obraz **do 1 s** (posledni zivy vzorek
+ * 19796, prvni zamrzly 20850 se STEJNYM hashem = zadny dalsi snimek uz nevznikl),
+ * a to bez re-assertu (`RA pokusu=0`) ⇒ nestaci vynechat RA, protoze tech 14
+ * uz **kompozitor `C0F3B0xx` obsahuje** — RA ho jen prepisoval opakovane.
+ * ⇒ delit podle rodiny registru:
+ *   PVS_LATE_FAM 0 = vse (14)   1 = jen `C0F3Axxx` (10)   2 = jen `C0F3B0xx` (4)
+ * B1316 jede `1` — kdyz obraz prezije, zabijel ho kompozitor. */
+#define PVS_LATE_FAM 0   /* B1317: zpet cela sada 14 */
+
+/* B1318 BUG z B1317: guard `!= pvs_tab[i][4]` (piš jen registr, který má ještě
+ * NATIVNÍ hodnotu) je správný pro JEDNORÁZOVÝ zápis, ale zabíjí schodiště —
+ * po kroku 1 už žádný registr nativní není ⇒ kroky 2..8 postaví k=0, `pvs_late_n=0`
+ * a `engio_write` se vůbec nezavolá. B1317 tedy fakticky změřilo jen krok 1.
+ * ⇒ `only_native=0` guard vypne (schodiště přepisuje vlastní předchozí hodnotu). */
+static void pvs_late_write_ex(int only_native)
+{
+    int k = 0;
+    for (int i = 0; i < PVS_N; i++) {
+        uint32_t reg = pvs_tab[i][0];
+        if (PVS_LATE_FAM == 1 && (reg & 0xFFFFF000u) == 0xC0F3B000u) continue;
+        if (PVS_LATE_FAM == 2 && (reg & 0xFFFFF000u) != 0xC0F3B000u) continue;
+        if (only_native &&
+            (uint32_t)shamem_read(pvs_tab[i][0]) != pvs_tab[i][4]) continue;  /* uz nase */
+        pvs_late_list[k++] = pvs_tab[i][0];
+        pvs_late_list[k++] = pvs_val(i);
+    }
+    pvs_late_list[k] = 0xFFFFFFFFu;
+    pvs_late_n = (uint32_t)(k / 2);
+    if (pvs_late_n) engio_write(pvs_late_list);
+    pvs_late_done = 1;
+}
+static void pvs_late_write(void) { pvs_late_write_ex(1); }
+
+/* ══ B1317 — SCHODISTE: PRI JAKEM `V` OBRAZ JESTE ZIJE ═══════════════════════
+ * B1315 i B1316 zabily obraz **do 1 s a natrvalo** — a to jak celou sadou 14,
+ * tak jen rodinou `C0F3Axxx` (10, kompozitor preskocen, `n=10`). ⇒ neni to
+ * „ktery registr", protoze zabijeji obe pulky nezavisle. Zbyva druha promenna:
+ * **jak velky skok** — `PVS_V=1600` je **+327** nad nativ 1273, a B1298 uz
+ * jednou videl, ze pri `+27` hodnota drzela, kdezto pri velkem posunu se
+ * v radu sekund vracela.
+ * ⇒ Misto dalsich behu po jednom najde JEDEN beh mez: zapisuje sadu s rostoucim
+ *   `V` a po kazdem kroku overi zivost. Jakmile obraz umre, konci (uz se
+ *   nevzpamatuje, viz B1315: 35 s zamrzly).
+ * Log: `STAIR <v> <ms> zije|ZAMRZLO`. Posledni `zije` = hledana mez. */
+static const uint16_t pvs_stair[] = { 1280, 1290, 1300, 1320, 1350, 1400, 1500, 1600 };
+#define PVS_STAIR_N ((int)(sizeof(pvs_stair)/sizeof(pvs_stair[0])))
+static uint32_t pvs_st_ms[PVS_STAIR_N + 1]; static uint16_t pvs_st_v[PVS_STAIR_N + 1];
+static uint8_t  pvs_st_live[PVS_STAIR_N + 1];  /* B1318: +1 = baseline (v=0) */ static volatile uint32_t pvs_st_n = 0;
+
+/* B1318 — zivost tehoz bufferu ve dvou okamzicich (jedine platne mereni,
+ * [[feedback_liveness_jen_ze_stejneho_bufferu]]). Vraci 1 = zije. */
+static int pvs_stair_live(void)
+{
+    uint32_t a = lv_buf_live(), h1 = 0, h2 = 0;
+    if (!a) return 0;
+    for (int i = 0; i < 64; i++) h1 = (h1 << 1) ^ MEM(a + (uint32_t)i * 4096u);
+    msleep(250);
+    for (int i = 0; i < 64; i++) h2 = (h2 << 1) ^ MEM(a + (uint32_t)i * 4096u);
+    return h1 != h2;
+}
+
+/* B1320 — POMALA SMRT. B1319 ukazal, ze zapis nemusi zabit hned: override
+ * `C0F38xxx` v B1317 nechal obraz zit jeste v 11,8 s a mrtvy byl az ve 20,7 s.
+ * Krok schodiste (250 ms) takovou smrt NEZACHYTI. */
+#define PVS_SLOW_N 8
+static uint32_t pvs_slow_ms[PVS_SLOW_N]; static uint8_t pvs_slow_live[PVS_SLOW_N];
+static volatile uint32_t pvs_slow_n = 0;
+
+static void pvs_stair_run(void)
+{
+    /* B1318 krok 0 = BASELINE bez jedineho zapisu. B1317 ukazalo, ze nahled
+     * v 1x3 zamrza i SAM (DGS zil do 11768, ZAMRZLO ve 20694, a mezi tim jsme
+     * nic nezapsali) ⇒ bez teto kotvy nelze „umrelo po zapisu" odlisit od
+     * „umrelo by tak jako tak". `v=0` v logu = baseline. */
+    pvs_st_v[0]    = 0;
+    pvs_st_live[0] = (uint8_t)pvs_stair_live();
+    pvs_st_ms[0]   = (uint32_t)get_ms_clock();
+    pvs_st_n       = 1;
+    if (!pvs_st_live[0]) return;           /* obraz uz byl mrtvy — nemerit */
+
+    for (int q = 0; q < PVS_STAIR_N; q++) {
+        pvs_v_cur     = pvs_stair[q];
+        pvs_late_done = 0;                 /* seznam se postavi znovu */
+        pvs_late_write_ex(0);              /* B1318: BEZ guardu na nativ */
+        /* B1318: stopa vznika HNED po zapisu, jeste pred merenim — kdyby beh
+         * skoncil uprostred (B1317 skoncil), z logu je aspon videt, kam doslo. */
+        pvs_st_v[pvs_st_n]    = pvs_stair[q];
+        pvs_st_ms[pvs_st_n]   = (uint32_t)get_ms_clock();
+        pvs_st_live[pvs_st_n] = 2;         /* 2 = zapsano, jeste nezmereno */
+        pvs_st_n++;
+        dg_event(2);
+        msleep(250);
+        pvs_st_live[pvs_st_n - 1] = (uint8_t)pvs_stair_live();
+        pvs_st_ms[pvs_st_n - 1]   = (uint32_t)get_ms_clock();
+        if (!pvs_st_live[pvs_st_n - 1]) break;   /* umrelo — dal nema smysl */
+    }
+}
+
+/* B1320 — sledovani POMALE smrti po schodisti: 8 vzorku po ~3 s (~24 s).
+ * Log `SLOW <cas> zije|ZAMRZLO`; prvni `ZAMRZLO` rika, ZA JAK DLOUHO po zapisu
+ * obraz umrel. Bez toho by se pomala smrt (B1317: az ve 20,7 s) jevila jako
+ * „schodiste proslo, vse zije". */
+static void pvs_slow_watch(void)
+{
+    for (int q = 0; q < PVS_SLOW_N; q++) {
+        msleep(2750);
+        pvs_slow_live[q] = (uint8_t)pvs_stair_live();   /* +250 ms uvnitr */
+        pvs_slow_ms[q]   = (uint32_t)get_ms_clock();
+        pvs_slow_n++;
+        if (!pvs_slow_live[q]) break;                   /* uz je mrtvy */
+    }
+}
+
+static volatile uint32_t pvs_fam_edo = 0, pvs_fam_eng = 0;
+static uint32_t pvs_fam_last_edo = 0, pvs_fam_last_eng = 0;
+static uint32_t pvs_list[PVS_N * 2 + 1];
+static volatile uint32_t pvs_subs = 0;
+static uint32_t pvs_before[PVS_N], pvs_after[PVS_N];
+static volatile uint32_t pvs_seen[PVS_N], pvs_hit[PVS_N];
+
+static void pvs_apply(void)
+{
+    for (int i = 0; i < PVS_N; i++) {
+        uint32_t hi = PVS_V + pvs_tab[i][1];
+        uint32_t lo = (pvs_tab[i][3] == 2) ? (uint32_t)pvs_tab[i][2]   /* B1320 */
+                    : (pvs_tab[i][3] == 1) ? (PVS_H / 4 + pvs_tab[i][2])
+                                           : (PVS_H     + pvs_tab[i][2]);
+        pvs_before[i]     = (uint32_t)shamem_read(pvs_tab[i][0]);
+        pvs_list[i * 2]   = pvs_tab[i][0];
+        pvs_list[i*2 + 1] = (hi << 16) | lo;
+    }
+    pvs_list[PVS_N * 2] = 0xFFFFFFFFu;
+    engio_write(pvs_list);                       /* CELA SADA NARAZ */
+    for (int i = 0; i < PVS_N; i++)
+        pvs_after[i] = (uint32_t)shamem_read(pvs_tab[i][0]);
+    pvs_subs++;
+}
+
 /* ===== R061 — ADRESA RAM PREDLOHY EDMAC#9 ==================================
  * R060 zmerilo, ze `ch9 mm` = same NULY, pritom `MEM()` je v `src/mem.h` (r.81)
  * OBYCEJNE `*(volatile uint32_t*)` — shadow dela az `MEMX()`. ⇒ cteni BYLO
@@ -276,6 +743,39 @@ static volatile int ed9_env_cap = 0;
  * to, co samo proslo engio cestou.
  *
  * Kanal 9 = 0xC0F04900 ⇒ blok zacina na 0xC0F0490C. PASIVNE, zadny zapis. */
+/* ===== B1288 — DRUHA POLOVINA BILALOVA PARU: EDMAC#9 VERTICAL ==============
+ * Uzivatel (2026-08-31): „nemame tedy obdobnou edmac9? byli jsme blizko, LCD
+ * pocitalo s vice pixely, obraz se sam desqueezl a jen chybelo dodat misto
+ * rozsypaneho bufferu spravny pocet radku."
+ * Sedi to na [[reference_bilal_edmac24_is_protection_not_lever_2026_08_26]],
+ * ktera ma vlastni sekci „NASE MEZERA": `#24` redirect mame, `C0F08184` mame,
+ * ale **druha polovina Bilalova paru nikdy nebezela v zadnem behu**.
+ *
+ * Bilal doslova:
+ *   // 0xC0F08184 = RAW V - 1 ... also related to EDMAC#9 vertical size
+ *   // EDMAC_24_Redirect required BEFORE increasing 0xC0F08184, else RAW CORRUPTED
+ *   static uint32_t EDMAC_9_Vertical_1 = 0;   // 0x453, set in 0xC0F04910 = Size B
+ *   MEM(EDMAC_9_Vertical_1) = (RAW_V - 1) + Preview_V_Recover;
+ * a nastavuje je VZDY SPOLU (`EDMAC_24_Redirect` ruku v ruce s
+ * `EDMAC_9_Vertical_Change`), nikdy jedno bez druheho.
+ *
+ * ⚠️ Pise do RAM PREDLOHY, ne do registru — deskriptor EDMAC je z CPU write-only
+ * (R061). Nase predloha chodi sem: `edo_hook` dostava v `regs[1]` ukazatel na
+ * osmislovni blok, ktery `EngDrvOuts` teprve vysype do `C0F0490C`.
+ * ⇒ substituce presne na chokepointu, synchronne, jako u payloadu.
+ *
+ * Zmerene nativni hodnoty (posledni beh): `10 = 0x0437012C` = `(yb<<16)|xb`
+ *   ⇒ yb = 0x437 = **1079** radku, xb = 0x12C = 300.
+ * Bilaluv protejsek je 0x453 = 1107 — tentyz rad, takze mapovani sedi.
+ * Cil: dodat tolik radku, kolik uz zada zvednuty producent ⇒ **yb = 0x961 = 2401**,
+ * tedy `(0x961 << 16) | 0x12C = 0x0961012C`. `xb` se NESAHA.
+ * Ochrana proti poskozeni RAW = `#24` redirect, ktery uz mame (`E24_ON = 1`). */
+#define E9V_ON    0   /* B1290: VYP — sonda je ciste pasivni, zadna substituce */
+#define E9V_YB    0x961u              /* 2401 = tataz hodnota jako C0F08184 */
+#define E9V_XB    0x12Cu              /* 300 — nativni, nesahat */
+#define E9V_GATE  0x0962011Bu         /* jen zivy 1x3 X1 readout */
+static volatile uint32_t e9v_s = 0, e9v_pre = 0, e9v_post = 0, e9v_skip = 0;
+
 #define EDO_HOOK_ADDR 0xFF290DA4
 #define EDO_HOOK_ORIG 0xE92D47FC
 
@@ -386,6 +886,44 @@ static void edo_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
         blk_ca   = (uint32_t)PATCH_HOOK_CALLER();
     }
 
+    /* B1294 — catch-all: chodi rodiny C0F3A/C0F3B vubec tudy? */
+    if ((base & 0xFFFF0000u) == 0xC0F30000u) { pvs_fam_edo++; pvs_fam_last_edo = base; }
+    /* B1294 — druha interpretace: `regs[0]` = registr, `regs[1]` = HODNOTA */
+    if (PVS_ON) {
+        for (int i = 0; i < PVS_N; i++) {
+            if (base != pvs_tab[i][0]) continue;
+            pvs_sgl_seen++;
+            if (regs[1] == pvs_tab[i][4]) {
+                pvs_before[i] = regs[1];
+                regs[1] = pvs_val(i);
+                pvs_after[i] = regs[1];
+                pvs_hit[i]++;
+                pvs_sgl_sub++;
+                pvs_sub_note(base, 1);         /* B1321 */
+            }
+            break;
+        }
+    }
+
+    /* B1293 — preview sada i v blokove ceste */
+    if (PVS_ON && (base & 0xFFF00000u) == 0xC0F00000u) {
+        for (int i = 0; i < PVS_N; i++) {
+            uint32_t reg = pvs_tab[i][0];
+            if (reg < base) continue;
+            uint32_t off = (reg - base) >> 2;
+            if (off >= PVS_BLK_WORDS) continue;
+            pvs_blk_seen++;
+            if (b[off] == pvs_tab[i][4]) {           /* PRESNA nativni hodnota */
+                pvs_before[i] = b[off];
+                b[off] = pvs_val(i);
+                pvs_after[i] = b[off];
+                pvs_hit[i]++;
+                pvs_blk_sub++;
+                pvs_sub_note(reg, 0);          /* B1321 */
+            }
+        }
+    }
+
     if (base == 0xC0F0490Cu) {                       /* EDMAC#9 deskriptor */
         for (int i = 0; i < 8; i++) edo_w[i] = b[i];
         /* R061: zaznamenat ADRESU predlohy (= Bilaluv EDMAC_9_Vertical_1),
@@ -398,6 +936,15 @@ static void edo_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
             ed9r_ca[j]  = (uint32_t)PATCH_HOOK_CALLER();
             for (int i = 0; i < 8; i++) ed9r_w[j][i] = b[i];
             ed9r_n++;
+        }
+        /* B1288 — substituce predlohy, synchronne, jen v zivem 1x3 */
+        if (E9V_ON && shamem_read(0xC0F06804u) == E9V_GATE) {
+            if (!e9v_s) e9v_pre = b[1];          /* b[1] = +0x10 = Size B */
+            b[1] = (E9V_YB << 16) | E9V_XB;
+            e9v_post = b[1];
+            e9v_s++;
+        } else {
+            e9v_skip++;
         }
         edo_ch9++;
         return;
@@ -568,14 +1115,19 @@ static inline int decl_gate(void)
  * `V_TGT = 1000` schvalne MENSI nez nativnich 1274 — nic nepretece a testuje
  * se jen to, jestli jde celym retezem hybat koherentne. Az to pobezi, zvedne
  * se `V_TGT` na 2340 a resi se uz jen velikost HD bufferu. */
-#define V_TGT      1400u        /* B1273 — BISEKCE STROPU. B1272 ukazal, ze pri
-                                 * 2340 uz **nic nepada** (buffer je nas, 8,5 MB),
-                                 * ale `hdsz` hodnotu **nevezme** — zustava 1274.
-                                 * Pritom pri 1000 i 1264 ji vzal. Nekde je tedy
-                                 * strop; 1400 (+126 nad nativ) ho ma ohranicit.
-                                 * ⇒ [[project_B1272_vyska_dosedla_ale_hdsz_ji_nevzal_2026_08_30]] */
-#define V_TGT_NUM    32u        /* pomer V_out/g, g = GCD(1280, 1400) = 40 */
-#define V_TGT_DEN    35u        /* V_TGT/g = 1400/40                         */
+#define V_TGT      1274u        /* B1284 — NATIV. Tenhle beh nemeni vysku VUBEC.
+                                 * B1283 (1279, +5) spadl stejne jako 1400 ⇒ hranice
+                                 * neni v partnerech ani na 1280, je STRUKTURALNI:
+                                 * `fn15178` ma dve vetve a v X1 (`g_config[1] != 0`)
+                                 * asserty 0x10a-0x110 vyzaduji pomery 1/1/1/1
+                                 * ⇒ VYSTUP = VSTUP, a vystup je ~1280.
+                                 * Proto se tady meri JEDINA vec: prezije cesta
+                                 * otevreni skalovaci vetve (`p[1] = 0`)?
+                                 * `V_TGT = 1274` = nativ ⇒ `V_TGT_REG` vyjde
+                                 * `0x04F9076F` = `GEO_NAT`, tedy zadna zmena.
+                                 * ⇒ [[project_B1283_bypass_vetev_je_duvod_2026_08_31]] */
+#define V_TGT_NUM   640u        /* pomer V_out/g, g = GCD(1280, 1274) = 2 */
+#define V_TGT_DEN   637u        /* V_TGT/g = 1274/2   (nepouzito: TE2_ROWS=0) */
 #define V_TGT_REG  (((V_TGT - 1u) << 16) | 0x076Fu)   /* tvar (V-1)<<16|(H-1) */
 
 #define GEO_NAT  0x04F9076Fu
@@ -949,6 +1501,38 @@ static void engio_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
     /* B1223: nejcastejsi misto, ktere mame — sem patri reassert deskriptoru */
     if (hd_nslot) hd_hook_reassert();
 
+    if ((r & 0xFFFF0000u) == 0xC0F30000u) { pvs_fam_eng++; pvs_fam_last_eng = r; }
+
+    /* ===== B1292 — PREVIEW SADA JAKO OVERRIDE ZA LETU ======================
+     * B1291 psal sadu samostatne z `b4_hooku` a **prohral zavod**: v tu chvili
+     * byla vetsina registru jeste v x5 tvaru (`pred = 30f048f` = 783x1167)
+     * a Canon je pak preprogramoval na nativni X1, cimz nase hodnoty smazal.
+     * `po` proto ukazovalo nativ, ne nasich 1300. Obraz navic zamrzl.
+     *
+     * Bilal to dela jinak a spravne: `engio_write_hook` + `reg_override_func`,
+     * tedy **substituce hodnoty v miste, kde ji Canon zapisuje**. Tim se
+     * nacasovani resi samo a hodnota nemuze byt prepsana.
+     *
+     * Hradlo je **podpis nativni X1 hodnoty** (`hi == 1273 + dV`), ne cas ani
+     * `lv_dispsize` — oboje dnes opakovane lhalo. Kdyz Canon pise x5 tvar,
+     * nesaham na to. */
+    if (PVS_ON) {
+        for (int i = 0; i < PVS_N; i++) {
+            if (r != pvs_tab[i][0]) continue;
+            uint32_t exp_hi = PVS_NAT_V + pvs_tab[i][1];
+            pvs_seen[i]++;
+            if ((regs[1] >> 16) == exp_hi) {          /* nativni X1 podpis */
+                pvs_before[i] = regs[1];
+                regs[1] = pvs_val(i);
+                pvs_after[i] = regs[1];
+                pvs_hit[i]++;
+                pvs_subs++;
+                dg_event(3);
+            }
+            break;
+        }
+    }
+
     /* B1229: redirect EDMAC#24 — SUBSTITUCE v miste zapisu, ne zapis z pollu */
     if (r == 0xC0F26808u) {
         e24_a_seen++;
@@ -1176,6 +1760,233 @@ static uint32_t b4_h[B4_RING], b4_v[B4_RING], b4_r6804[B4_RING];
 
 static volatile uint32_t b4_subs = 0, g164_subs = 0;
 
+/* ===== B1277 — CELA V-TROJICE V PAYLOADU, U ZDROJE (2026-08-31) ============
+ * ROM krok dnesniho rana dohledal `1274` az na konec: je to konstanta v
+ * per-mode 0x1F0 SABLONE develop cesty v ROM:
+ *     0xFF93F8B0 + slot*0x1F0,  slot 1 = 0xFF93FAA0  =  nas X1/1x3 (H 1904, V 1274)
+ *     slot 5/6 = x5 (1152 x 768)
+ * Retez: sablona -> SSDEV_SetSsDevelopPathParameter 0xFF342DF4 (memcpy 0x1F0 do
+ * job structu + vynuluje priznak [0x85]) -> SSDEV_StartSsDevelopPath 0xFF34310C,
+ * a tam:
+ *     if (param_1[0x85] == 0)  FUN_ff510fb8(param_1+2)   <- POSILA CELY 0x1F0
+ *     else                     FUN_ff511004(lokalni)     <- jen dilci update
+ *     na konci vzdy: param_1[0x85] = 1
+ * -> FUN_ff510fb8 (TENHLE hook) -> EEKO prikaz 2 = FUN_01e15178, jehoz PRVNI
+ * instrukce je memcpy 0x1F0 do g_configu.  ⇒ [[project_1274_je_ROM_sablona_2026_08_31]]
+ *
+ * 🔑 PROC B1274/B1276 NEVYSLY: buffer (`r0+0x8` u SSDEV) byl SPRAVNY — je to
+ * `param_1+2`, tedy tenhle payload. Spatne bylo NACASOVANI: plnou konfiguraci
+ * posle jen UPLNE PRVNI volani. Nase zapisy dosedaly na volanich, ktera uz ten
+ * buffer neposilaji ⇒ `drzi=449` a zaroven `trefeno=0`. Sedi to bod po bodu.
+ *
+ * ✅ SADA JE PROKAZATELNE UPLNA: ve slotu 1 je `1274` jako plne slovo na PRESNE
+ * trech offsetech a nikde jinde (ani v pulslovech):
+ *     V: +0x144, +0x164, +0x188        (+0x1e8 je v X1 NULOVE — nesahat!)
+ *     H: +0x13c, +0x150, +0x15c, +0x170  (+ horni pulka +0x040)  — nechavame nativni
+ * Dosud se psalo bud jen `+0x164` (G164_VAL) nebo do jineho bufferu ⇒ vzdy
+ * neuplna sada. [[feedback_deadend_incomplete_set_lens]]
+ *
+ * KLIC: podpis sablony slot 1 (`p[0]==1 && p[0x13c]==1904 && p[0x144]==1274`) —
+ * odlisi X1 payload od x5 spolehlive, bez `lv_dispsize`, ktery v tomhle okamziku
+ * PROKAZATELNE LZE (recon: `B4[0] ds=1` a nesl x5 payload).
+ * Plus zivy `6804 == 0x0962011B`, aby se nesahalo na normalni (ne-1x3) LV.
+ * Kdyz podpis sedne a `6804` ne, zapis se NEUDELA a zaznamena se to jako `mimo=`
+ * i s videnou hodnotou ⇒ i nulovy vysledek je rozhodnuti o poradi, ne slepy beh. */
+#define HOOKS_ON 1   /* B1308: 0 = NEINSTALOVAT ZADNY hook (cisty pozorovatel) */
+/* ══ B1309 — BISECT HOOKU ═════════════════════════════════════════════════════
+ * B1308 (bez jedineho hooku) dal v 1x3 `DGS zije` **15/15**, vsechny CTYRI buffery
+ * rotovaly a `hdadr` se menil 10x az do 22 s — user: „obraz jako asintes_orig".
+ * B1307 (tyz kod, jen s hooky, zapisy VYP) dal `ZAMRZLO` 4/4, dva buffery a
+ * `hdadr` stojici od 4159 ms. ⇒ **zamrznuti zpusobuji nase HOOKY, ne zapisy.**
+ * Bonus: poll bezel 1504 ms misto 4546 ms ⇒ i „poll je 1x za 4–5 s" byl nas vliv.
+ * Hlavni podezrely = engio hook: v temze behu **31 623 pruchodu** v horke ceste.
+ * B1309 = vsechny hooky KROME nej. */
+/* B1309 vysledek: ENGIO vypnuty a nahled ZAMRZL STEJNE (`DGS ZAMRZLO` 5/5,
+ * `hdadr` stoji od 4065 ms) ⇒ **engio hook to neni**.
+ * B1310 sestupuje ze znameho zamrzleho stavu o jednu promennou: **SED**.
+ * Mechanismus, ne tip: `hdadr` = adresa develop vystupu se programuje pres
+ * `SetEDmac` (nas SED hook sedi presne tam, „SED: SetEDmac ch10 = HD develop-OUT").
+ * „hdadr prestane menit hodnotu" = „develop-OUT EDMAC se prestane pre-armovat"
+ * ⇒ hook na SetEDmac je jediny, ktery na tu presnou vec sedi. */
+#define HOOK_ENGIO 1   /* B1313 */
+#define HOOK_PL    0   /* B1312 */
+#define HOOK_SSLT  1
+#define HOOK_B4    1
+#define HOOK_EDO   1   /* B1313 */
+#define HOOK_GEN   1   /* B1313 */
+#define HOOK_ROV   1   /* B1313 */
+#define HOOK_SED   1   /* B1313 */
+#define HOOK_SEL   1   /* B1313 */
+#define PV_ON   1
+#define PV_TGT  V_TGT              /* jedna centralni konstanta — B1257 */
+#define PV_NAT  1274u              /* ROM slot 1 @0xFF93FAA0+0x144 */
+#define PV_H    1904u              /* ROM slot 1 @0xFF93FAA0+0x13c */
+static volatile uint32_t pv_hits = 0, pv_subs = 0, pv_miss = 0;
+static volatile uint32_t pv_t = 0, pv_6804 = 0, pv_ds = 0;
+/* B1279 — stav PRESMEROVANI BUFFERU v okamziku substituce.
+ * `+0x188` je podle ROM sablony KAPACITA (max radku), ne rozmer: napric osmi
+ * sloty je 1274 v peti z nich bez ohledu na jejich V (slot 3: V=852 -> 1274,
+ * slot 7: V=1144 -> 1274). ⇒ zvednuti V nad nativ vyzaduje, aby v tu chvili
+ * uz existoval VETSI fyzicky buffer. Tohle to zmeri. */
+static volatile uint32_t pv_armed = 0, pv_a08 = 0, pv_hdadr = 0, pv_a10 = 0;
+/* ===== B1280 (varianta B) — ADRESA BUFFERU V TEZE JEDNORAZOVE ZPRAVE =======
+ * B1279 zmeril, ze v okamziku substituce (`t=2150`) bylo `armed=0` a `a08` porad
+ * Canonuv `0x0EDFF700` ⇒ konfigurace s 1400 radky dorazila do bufferu na 1274.
+ * „Posunout arming" nejde: arming bezi na Canonovych develop-job volanich,
+ * kdezto plna konfigurace je JEDNORAZOVA a brzka. Zavod o poradi se vyhrat neda.
+ * ⇒ Posilame adresu v TEZE zprave, tak jak to dela Bilal — cely koherentni balik
+ * naraz, synchronne, na chokepointu.
+ *
+ * Pole: `payload+0x134`. Prikaz 2 memcpy-uje cely 0x1F0 blok do `g_configu`,
+ * takze `g_config+0x134 = payload+0x134`, a to je prokazane adresa vystupniho
+ * bufferu ([[reference_kdo_pise_gconfig_0x134_2026_08_30]]; B1271 overil vzorec
+ * `C0F04A08 = adresa − 2×sirka`).
+ * ⚠️ V ROM sablone slot 1 je `+0x134 = 0` ⇒ Canon ho plni az za behu. Proto se
+ * NATIVNI hodnota v okamziku substituce zaznamenava (`pv_b134n`) — at je videt,
+ * jestli pisemem pres neco, nebo doplnujeme nulu. */
+#define PVB_ON  0   /* B1281: VYP. B1280 dokazal, ze `+0x134` uz nativne NESE nasi
+                     * adresu (`nativ == zapsano == 0x04801000`) ⇒ tenhle zapis
+                     * nikdy nic nemenil. Diagnostika zustava, zapis ne. */
+static volatile uint32_t pv_b134n = 0, pv_b134w = 0, pv_bufsubs = 0;
+
+/* ===== B1281 — PRODUCENT SYNCHRONNE V TEMZE HOOKU =========================
+ * B1280 vyvratil bufferovou hypotezu a odhalil skutecny strop:
+ *   `08184` je v logu HEXADECIMALNE — nativnich `0x525` = **1317 radku**.
+ *   Develop bere 1274, rozdil 43 = OB/rezie.
+ * Z EEKO `fn15178`: `outV = pomer × g_config[0x59]`, `0x59*4 = 0x164`
+ *   ⇒ `+0x164` je VSTUP = kolik radku develop OCEKAVA.
+ * Zadost o 1400 > 1317 ⇒ develop ceka na radky, ktere nepřijdou, a
+ * `TakeSemaphore(hAbortSem, WAIT_ABORT_TIME)` vyprsi. To sedi na tvar assertu
+ * (cekani, ne pad do cizi pameti) i na [[project_B1260_nahoru_padne_uz_pri_plus26]].
+ *
+ * Hodnoty NEJSOU hadane — jsou zmerene v B1278, kde LV zilo:
+ *     t=7848  08184=961 (2401)  38024=9610207  1155c=4ef076f
+ * Tam ale producent vyjel az v 7,8 s, davno po jednorazove konfiguraci (~2-3 s).
+ * Tady jde nahoru SYNCHRONNE, ve stejnem okamziku jako substituce payloadu —
+ * tedy drive, nez si EEKO tu zpravu prevezme. Bilaluv chokepoint, cely balik naraz.
+ *
+ * ⚠️ Producent se NEODVOZUJE z `V_TGT` — je to RAW-strana (2401 radku, ktere
+ * podle B1267 v kanalu `C0F04400` opravdu jsou). `V_TGT` musi zustat pod
+ * `2401 − 43 = 2358`. */
+/* ===== B1282 — PODEZRELY NENI V, JE TO KAPACITA `+0x188` ===================
+ * Prehled behu:
+ *   B1278  V=1264  `+0x188`=1264  (POD nativnich 1274 ⇒ fakticky nezvysuje) → BEZI
+ *   B1277  V=1400  `+0x188`=1400  (NAD 1274)                               → ERR70
+ *   B1279  V=1400  `+0x188`=1400  + merení                                 → ERR70
+ *   B1280  V=1400  `+0x188`=1400  + adresa bufferu                         → ERR70
+ *   B1281  V=1400  `+0x188`=1400  + producent 2401 (dosedl, drzel)         → ERR70
+ * ⇒ Jedina vec, ktera odlisuje jediny uspesny beh, je ze tam `+0x188` fakticky
+ * NEROSTLO. A B1274 to uz jednou zmeril samostatne: „zapis do `+0x188` dosedl,
+ * `hdsz` zustal 1274, a navic to shodilo obraz".
+ * ROM to podporuje: `+0x188` je KAPACITA, ne rozmer — napric osmi sloty sablony
+ * je 1274 i tam, kde je V uplne jina (slot 3: V=852, slot 7: V=1144).
+ * ⇒ Je-li to deklarace proti skutecne alokaci provedene pri stavbe cesty, pak
+ * ji zvednutim LZEME a EEKO to odmitne.
+ * TEST: V jde na 1400 jen v `+0x144`/`+0x164`; `+0x188` zustava NATIVNI. */
+#define PV_DOV    0   /* B1284: 0 = vysku v payloadu VUBEC nepsat */
+/* ===== B1284 — OTEVRIT SKALOVACI VETEV ====================================
+ * `fn15178`:  g_config[1] == 0  -> pomery z tabulky 0x01E4C284 + mode*0x38
+ *             g_config[1] != 0  -> asserty vyzaduji 1/1/1/1  (BYPASS)
+ * Tabulka (citatel/jmenovatel, index = `g_config[0]`, X1 = 1):
+ *     idx 1   : 1 1 1 1        <- zadne skalovani
+ *     idx 5/6 : 1 1 1 1
+ *     idx 2   : 119 80 107 120 <- V = 107/120 = 0,89 = svisla REDUKCE
+ * Cil projektu (2340 -> ≤1280, pomer ≈ 0,547) je dosazitelny JEN v teto vetvi.
+ * ⚠️ Projekt uz `g1=0` zkousel (`GATE_OPEN`), ale vzdy SAMOTNE do nativni
+ * geometrie a nikdy z payloadu u zdroje. Tady se meri jedine: PREZIJE to? */
+#define PV_G1     1   /* B1322: ZAP — PRVNI pulka balíku.
+                       * B1284: `g1=0` SAMO => zadny crash, skalovaci vetev je
+                       *   pruchozi, ale `idx=1` ma v tabulce pomery 1/1 =>
+                       *   „skaluj identitou" => obraz zamrzl. Memory sama pise
+                       *   *„chybi druha pulka: skutecny pomer"*.
+                       * B1287: `idx=2` SAMO => `outV=1274` beze zmeny (= bezel
+                       *   v BYPASS vetvi, kde asserty 0x10a-0x110 vyzaduji
+                       *   pomery 1/1/1/1) => assert, IPC crash.
+                       * ⇒ Kazda pulka zvlast selhala, OBE NARAZ nikdy nebezely.
+                       * Klasicky [[feedback_deadend_incomplete_set_lens]]. */
+static volatile uint32_t pv_g1n = 0, pv_g1s = 0;
+
+/* ===== B1285 — DRUHA PULKA: SKUTECNY POMER =================================
+ * B1284 otevrel skalovaci vetev a **nespadlo to** (poprve po sesti behech zadny
+ * ERR70). Ale `11548` slo do bypassu (`0x80000000`) a obraz zamrzl — spravne:
+ * pro index rezimu 1 jsou v tabulce pomery **1/1**, takze EEKO dostalo „skaluj
+ * identitou" a scaler korektne obeslo. Otevrit vetev bez zmeny pomeru nema co delat.
+ *
+ * `fn15178`:  outV = tab[+0x08] * g_config[+0x164] / tab[+0x0c]
+ * Tabulka `0x01E4C284`, krok `0x38`, index = `g_config[0]`; nas rezim = 1
+ *   ⇒ polozka `0x01E4C2BC`:  H = +0x00/+0x04 = 1/1 ,  V = +0x08/+0x0c = 1/1
+ * ICU do pameti EEKO zapisovat UMI — delame to u te2 cache (R044) i pri cteni
+ * `g_configu` — takze pomer jde nastavit primo.
+ *
+ * TEST: `V = 1/2` pri NATIVNIM vstupu 1274 ⇒ outV = 637 = **obraz na pulku vysky**.
+ * Vizualne jednoznacne a nepotrebuje to zvedat V. Az to bude fungovat, jde se na
+ * pomer 1280/2340 a teprve pak nahoru s V.
+ * H se NESAHA (zustava 1/1) — meni se jedina vec. */
+#define PVR_ON   0   /* B1287: VYP — B1286 dokazal, ze poke do tabulky EEKO je
+                      * NEUCINNY: nase 1/2 v RAM drzela cely beh (`tabulka z pollu=1/2`),
+                      * a EEKO presto pocitalo s 1/1 (`outV=1274`). Vlastni jadro,
+                      * vlastni cache; zpetne cteni bylo jen ICU ctouci sam sebe. */
+#define PVR_ADDR 0x01E4C2BCu        /* polozka rezimu 1 */
+#define PVR_NUM  1u                 /* V citatel  (+0x08) */
+#define PVR_DEN  2u                 /* V jmenovatel (+0x0c) ⇒ outV = vstup/2 */
+static volatile uint32_t pvr_n0 = 0, pvr_d0 = 0, pvr_n1 = 0, pvr_d1 = 0, pvr_s = 0;
+
+/* ===== B1286 — VIDELO EEKO NAS POMER? =====================================
+ * B1285: zapis pomeru dosedl (`nativ=1/1 -> zapsano=1/2`), a stav zustal
+ * BIT PO BITU stejny jako B1284 (`11548=80000000`, `1154c=0`, zamrzle).
+ * Kdyby EEKO tu 1/2 precetlo, `outV` by bylo 637 a scaler by musel byt aktivni.
+ * ⇒ **EEKO nasi hodnotu nevidelo.** Dve priciny, kazda s jinym resenim:
+ *   (a) zapis do pameti EEKO k nemu nedorazi (vlastni jadro, vlastni cache)
+ *       ⇒ poke je mrtvy a pomer musi prijit ZPRAVOU (indexem rezimu `p[0]`)
+ *   (b) zapis dorazi, ale EEKO uz ho v tu chvili necte ⇒ je to o poradi
+ * Rozlisi to `outV`, ktere si EEKO SAMO spocitalo:
+ *     `fn15178`:  puVar3[0xe] = tab[+8] * g_config[+0x164] / tab[+0xc]
+ *     puVar3 = DAT_01e15590 = 0x01E81C70  ⇒  outH @0x01E81CA0, outV @0x01E81CA8
+ *   outV = 1274 ⇒ EEKO pouzilo pomer 1/1 (nas zapis nevidelo)
+ *   outV =  637 ⇒ EEKO pouzilo nas pomer, ale ignoroval ho az display stupen
+ * Plus zpetne cteni tabulky Z POLLU (drzi tam nase 1/2, nebo to nekdo vratil?). */
+/* ===== B1287 — POMER MUSI PRIJIT ZPRAVOU: INDEX REZIMU `p[0]` ==============
+ * B1286 vyloucil poke do tabulky. Jedina cesta, kterou EEKO nabizi, je **index
+ * rezimu** — ten se do `g_configu` dostane memcpy z payloadu, takze je zarucene
+ * cerstvy (kopiruje ho EEKO samo, ne my).
+ * `fn15178`:  tab = 0x01E4C284 + g_config[0]*0x38
+ *     idx 1 (nativ) : H 1/1        V 1/1        <- zadne skalovani
+ *     idx 2         : H 119/80     V 107/120    <- svisla REDUKCE 0,892
+ * Pri nativnich vstupech 1904 x 1274 by idx 2 dalo outH=2832, outV=1135.
+ * H by se roztahlo — to je zname a zamerne se v tomhle behu NEKOMPENZUJE:
+ * merí se jedina otazka, jestli **index rezimu vubec meni pomer**. Odpoved je
+ * v `# PVE` (outH/outV cteno primo z EEKO vypoctu) a plati i pri zamrzlem obraze.
+ * Az bude potvrzeno, H se srovna snizenim vstupu (1904*80/119 = 1280 presne). */
+#define PVI_ON   1   /* B1322: ZAP — DRUHA pulka balíku. Sam shodil PostPostman
+                      * (B1287), ale jen proto, ze bezel v bypass vetvi. Ted jde
+                      * spolu s `PV_G1=1`, takze asserty bypassu neplati a
+                      * tabulka pomeru se opravdu pouzije.
+                      * idx 2 = H 119/80 (1,4875) · V 107/120 (0,89)
+                      * ⇒ ceka se outH = 1904*119/80 = 2832
+                      *          outV = 1274*107/120 = 1136
+                      * Pomer stran se zmeni 1,67x smerem k desqueeze. */
+#define PVI_IDX  2u
+static volatile uint32_t pvi_n0 = 0, pvi_n1 = 0, pvi_s = 0;
+
+#define PVE_TAB_N  (PVR_ADDR + 0x08u)
+#define PVE_TAB_D  (PVR_ADDR + 0x0Cu)
+#define PVE_OUTH   0x01E81CA0u
+#define PVE_OUTV   0x01E81CA8u
+static volatile uint32_t pve_n = 0, pve_d = 0, pve_h = 0, pve_v = 0;
+static volatile uint32_t pve_vmin = 0xFFFFFFFFu, pve_vmax = 0;
+#define PV_DO188  0   /* 0 = `+0x188` nechat nativni (1274) */
+
+#define PVP_ON  0   /* B1290: VYP — sonda musí číst NATIVNI hodnoty, a `PVP` pise
+                     * `C0F38024`, coz je PRIMO v dumpovane rodine. Bylo 1 (B1288): ZPET ZAP — ale ted uz ne samostatne. Je to prvni
+                     * polovina Bilalova PARU (viz E9V nize); B1281 overil, ze
+                     * zapis dosedne a drzi cely beh (`08184 525 -> 961`). */
+static uint32_t pvp_list[] = { 0xC0F08184u, 0x00000961u,     /* producent = 2401 radku */
+                               0xC0F38024u, 0x09610207u,     /* rovina k nemu */
+                               0xFFFFFFFFu };
+static volatile uint32_t pvp_subs = 0, pvp_pre = 0, pvp_post = 0;
+static volatile uint32_t pv_pre[3]  = {0, 0, 0};
+static volatile uint32_t pv_post[3] = {0, 0, 0};
+
 /* ══ R044: PREPSAT CACHE EEKO (te2 radky) A NECHAT HO VYSLAT ZNOVU ══════════
  * Retez dukazu, ktery sem vede:
  *   R042: pri prestavbe cesty se instance vratila na nativni BEZ jedineho ICU zapisu
@@ -1221,7 +2032,7 @@ static volatile uint32_t b4_subs = 0, g164_subs = 0;
  *   B: TE2_ROWS=0 DEKL_ON=1  -> mrzne? => vinna je deklarace
  * Kontrola (obe 0) uz probehla v B1225 — LV zila.
  * Zadna nova hypoteza; nejdriv se zmeri, CO to je. */
-#define TE2_ROWS 1  /* B1257: ZAP — te2 i develop musi rikat TOTEZ co payload */
+#define TE2_ROWS 0  /* B1284: VYP pro jednoproměnný test (jedina zmena = p[1]=0). Bylo 1 (B1257): ZAP — te2 i develop musi rikat TOTEZ co payload */
 #define DEKL_ON  0   /* B1229: zustava VYPNUTE — prave tenhle zapis z pollu
                       * mrazil (B1228-A). Deklaraci ted dela SUBSTITUCE. */
 #define TE2SET   (TE2_ROWS || DEKL_ON)
@@ -2363,6 +3174,108 @@ static uint32_t lot_eds[LOT_SLOTS][LOT_ED0N + LOT_ED1N];   /* +0x10 velikost */
 static uint32_t lot_rv[LOT_SLOTS][LOT_RN2];      /* shamem_read (ICU shadow) */
 static uint32_t lot_rm[LOT_SLOTS][LOT_RN2];      /* MEM = prime cteni */
 
+
+/* ===== B1290 — PASIVNI SONDA RODIN NAHLEDU C0F38 / C0F3A / C0F3B ==========
+ * Z Bilalovych komentaru (crop_rec.c r. 3554, 3703-3731) vyplynulo, ze jeho
+ * oprava nahledu je **koherentni sada ~25 registru**, vsechny funkci DVOU
+ * promennych `Preview_H` / `Preview_V` s malymi offsety:
+ *     0xC0F3B054 = ((Preview_V + 0x6) << 16) + Preview_H + 0x7
+ *     0xC0F383DC = ((Preview_V + 0x1c) << 16) + Preview_H/4 + 0x48
+ *     0xC0F38070 = ((Preview_V + 0x9) << 16) + Preview_H/4 + 5   ... atd.
+ * Overeno na nasich zivych datech: `3B054 = 0x04FF0777` sedi na jeho vzorec
+ * PRESNE pri `Preview_V = 1273`, `Preview_H = 1904`. Offsety ostatnich registru
+ * se ale lisi (psal pro 700D/EOSM) ⇒ **musi se odvodit z NASICH dat**.
+ * ⇒ [[project_bilal_preview_je_25_registrova_sada_2026_08_31]]
+ *
+ * Tahle sonda proto jen CTE cele tri rodiny a u kazde nenulove hodnoty rovnou
+ * dekoduje `hi`/`lo` a odchylky od V a H. Z toho se sestavi nase vlastni
+ * tabulka offsetu. **ZADNY ZAPIS** — po dnesku (8 pokusu, 6x ERR70) je tohle
+ * zamerne cisté merení.
+ *
+ * ⚠️ `shamem_read` vraci STINOVOU kopii toho, co proslo engio cestou — presne
+ * ta podmnozina, o kterou jde (Bilal je pise taky pres engio). Registr, ktery
+ * se nikdy engiem nepsal, vyjde 0 a v souboru nebude. */
+#define PVW_ON      1
+#define PVW_DELAY   17000u        /* B1297: driv — beh trval 22,8 s a 26 s se nestihlo */        /* B1295: az PO pozdnim zapisu (11 s) */                 /* ms — az se cesta ustali */
+#define PVW_GATE    0x0962011Bu           /* jen zivy 1x3 */
+#define PVW_PV      1273u                 /* predpokladane Preview_V */
+#define PVW_PH      1904u                 /* predpokladane Preview_H */
+static volatile int pvw_done = 0;
+
+static void pvw_dump(void)
+{
+    FILE *f = FIO_CreateFile(log_path("PREVIEW.TXT"));
+    if (!f) return;
+    static char b[3600]; int n = 0;
+    n = snprintf(b, sizeof(b),
+        "# B1290 PASIVNI SONDA rodin nahledu (jen cteni, shadow)\n"
+        "# hledame Bilalovu sadu: kazdy registr = (Preview_V + a)<<16 | (H nebo H/4) + b\n"
+        "# predpoklad Preview_V=%d  Preview_H=%d  (H/4=%d)\n"
+        "# kontrola: C0F3B054 ma vyjit hi=V+6 lo=H+7\n"
+        "# R adresa hodnota hi lo dV dH dH4\n",
+        (int)PVW_PV, (int)PVW_PH, (int)(PVW_PH/4));
+    FIO_WriteFile(f, b, n); n = 0;
+
+    static const uint32_t fam[3][2] = {
+        { 0xC0F38000u, 0xC0F39000u },
+        { 0xC0F3A000u, 0xC0F3B000u },
+        { 0xC0F3B000u, 0xC0F3C000u },
+    };
+    for (int fi = 0; fi < 3; fi++) {
+        for (uint32_t a = fam[fi][0]; a < fam[fi][1]; a += 4) {
+            uint32_t v = (uint32_t)shamem_read(a);
+            if (!v || v == 0xFFFFFFFFu) continue;
+            int hi = (int)(v >> 16), lo = (int)(v & 0xFFFFu);
+            n += snprintf(b + n, sizeof(b) - (unsigned)n,
+                          "R %x %x %d %d %d %d %d\n",
+                          (unsigned)a, (unsigned)v, hi, lo,
+                          hi - (int)PVW_PV, lo - (int)PVW_PH, lo - (int)(PVW_PH/4));
+            if (n > (int)sizeof(b) - 80) { FIO_WriteFile(f, b, n); n = 0; }
+        }
+    }
+    /* jednotlivci mimo rodiny, ktere Bilal take pise */
+    static const uint32_t solo[] = { 0xC0F1A00Cu, 0xC0F11B9Cu, 0xC0F11394u,
+                                     0xC0F1155Cu, 0xC0F08184u, 0xC0F06804u, 0 };
+    for (int i = 0; solo[i]; i++) {
+        uint32_t v = (uint32_t)shamem_read(solo[i]);
+        int hi = (int)(v >> 16), lo = (int)(v & 0xFFFFu);
+        n += snprintf(b + n, sizeof(b) - (unsigned)n,
+                      "S %x %x %d %d %d %d %d\n",
+                      (unsigned)solo[i], (unsigned)v, hi, lo,
+                      hi - (int)PVW_PV, lo - (int)PVW_PH, lo - (int)(PVW_PH/4));
+        if (n > (int)sizeof(b) - 80) { FIO_WriteFile(f, b, n); n = 0; }
+    }
+    /* B1291 — co sada zapsala a jestli to drzi */
+    n += snprintf(b + n, sizeof(b) - (unsigned)n,
+                  "# PVS on=%d subs=%d V=%d H=%d  (nativ V=1273; V = pvs_v_cur, B1318)\n"
+        "# cesty: blok videl=%d sub=%d | single videl=%d sub=%d\n"
+        "# rodina C0F3xxxx: pres edo=%d (posl %x) | pres engio=%d (posl %x)\n"
+        "# pozdni zapis: hotovo=%d registru=%d\n"
+        "# RA kompozitor: pokusu=%d dosedlo=%d vraceno=%d (max %d)\n"
+        "# RA burst c0f3b054: %x %x %x %x %x %x %x %x\n"
+                  "# W registr videl nahrazeno pred po ted\n", (int)PVS_ON, (int)pvs_subs,
+                  (int)pvs_v_cur, (int)PVS_H,   /* B1318: bylo PVS_V (konstanta 1600)
+                                                 * ⇒ log tvrdil V=1600 i kdyz schodiste
+                                                 * fakticky zapsalo 1280. Klamny vypis. */
+        (int)pvs_blk_seen, (int)pvs_blk_sub, (int)pvs_sgl_seen, (int)pvs_sgl_sub,
+        (int)pvs_fam_edo, (unsigned)pvs_fam_last_edo,
+        (int)pvs_fam_eng, (unsigned)pvs_fam_last_eng,
+        (int)pvs_late_done, (int)pvs_late_n,
+        (int)pvs_ra_try, (int)pvs_ra_land, (int)pvs_ra_rev, (int)PVS_RA_MAX,
+        (unsigned)pvs_ra_burst[0],(unsigned)pvs_ra_burst[1],(unsigned)pvs_ra_burst[2],
+        (unsigned)pvs_ra_burst[3],(unsigned)pvs_ra_burst[4],(unsigned)pvs_ra_burst[5],
+        (unsigned)pvs_ra_burst[6],(unsigned)pvs_ra_burst[7]);
+    for (int i = 0; i < PVS_N; i++) {
+        n += snprintf(b + n, sizeof(b) - (unsigned)n, "W %x videl=%d nahrazeno=%d pred=%x po=%x ted=%x\n",
+                      (unsigned)pvs_tab[i][0], (int)pvs_seen[i], (int)pvs_hit[i],
+                      (unsigned)pvs_before[i], (unsigned)pvs_after[i],
+                      (unsigned)shamem_read(pvs_tab[i][0]));
+        if (n > (int)sizeof(b) - 80) { FIO_WriteFile(f, b, n); n = 0; }
+    }
+    if (n) FIO_WriteFile(f, b, n);
+    FIO_CloseFile(f);
+}
+
 static void lot_write(void)
 {
     FILE *f = FIO_CreateFile(log_path("LOTUS.TXT"));
@@ -2616,6 +3529,18 @@ static volatile uint32_t pl_new = 0, pl_done = 0;
  * co presne sedi na roli „kapacita / maximum".
  * ⇒ Zvedneme i ji. Jedina zmena proti B1273, aby byl vysledek pripsatelny. */
 #define PL_OFF3   0x190u
+/* ═══ B1276 — DOJDE NASE CISLO VUBEC DO g_configu? ═══════════════════════
+ * B1274 ukazal, ze v pozdnim snimku ma g_config na `+0x144`/`+0x164`/`+0x188`
+ * porad **1274**, ackoli nas zapis do payloadu drzel (`drzi=450`).
+ * ⇒ Blok, ktery substituujeme, **nemusi byt tyz buffer** jako g_config —
+ *   shoda 23 poli mohla byt jen spolecny zdroj.
+ *   A tim padá i vyklad B1255 („payload ridi hdsz").
+ * ⇒ [[project_B1274_payload_nedojde_do_gconfigu_2026_08_30]]
+ * Merime tedy PRIMO: v hooku hned pred zapisem a hned po nem, plus prubezne
+ * z pollu — objevi se nase cislo v `g_config+0x144` nekdy vubec? */
+#define GC_V      0x01E81BC4u    /* g_config + 0x144 (pocet radku) */
+static volatile uint32_t gc_pre = 0, gc_post = 0, gc_now = 0,
+                         gc_hit = 0, gc_min = 0xFFFFFFFFu, gc_max = 0;
 #define PL_DO3    0          /* B1275: VYP. `+0x188` strop NENI — zapis dosedl
                               * (`subs3=2, zpetne3=1400`), `hdsz` zustal 1274,
                               * a navic to **shodilo obraz** (chg=3, age=14 s),
@@ -2682,6 +3607,7 @@ static void pl_substitute(uint32_t a)
     pl_try++;
     volatile uint32_t *p1 = (volatile uint32_t *)(a + PL_OFF1);
     uint32_t v1 = *p1;
+    gc_pre = (uint32_t)MEM(GC_V);            /* B1276: stav PRED nasim zapisem */
     if (v1 == PL_NAT)      { *p1 = PL_TGT; pl_sub++; pl_seen++;
                              if (!pl_tsub) pl_tsub = now ? now : 1;
                              pl_rb = *p1; }                       /* zpetne cteni */
@@ -2691,6 +3617,7 @@ static void pl_substitute(uint32_t a)
         volatile uint32_t *p2 = (volatile uint32_t *)(a + PL_OFF2);
         if (*p2 == PL_NAT) { *p2 = PL_TGT; pl_sub2++; }
     }
+    gc_post = (uint32_t)MEM(GC_V);           /* B1276: a hned PO nem */
     if (PL_DO3) {                       /* B1274: strop (g_config+0x188) */
         volatile uint32_t *p3 = (volatile uint32_t *)(a + PL_OFF3);
         if (*p3 == PL_NAT) { *p3 = PL_TGT; pl_sub3++; }
@@ -2770,11 +3697,76 @@ static void pl_h2(uint32_t *regs, uint32_t *stack, uint32_t pc) { (void)stack;(v
 static void pl_h3(uint32_t *regs, uint32_t *stack, uint32_t pc) { (void)stack;(void)pc; pl_capture(3, regs); }
 static void pl_h4(uint32_t *regs, uint32_t *stack, uint32_t pc) { (void)stack;(void)pc; pl_capture(4, regs); }
 
+
+/* ══ B1319 — SONDA JEDNOTEK Z ROM TABULKY `0xFF91A6B0` (pasivni) ═════════════
+ * ROM tabulka 109 MMIO adres se sablonou jednotky; nase registry preview sady
+ * padnou na `blok+4/+8/+0x18` ⇒ jsou to geometricke registry jednotek retezu.
+ * ⇒ [[project_rom_tabulka_jednotek_91A6B0_2026_08_31]]
+ * 🔑 Sonda B1290 cetla jen rodiny `C0F38/3A/3B`. Tabulka ukazuje, ze do TEHOZ
+ * retezu patri i **`C0F39xxx` (35 bloku)** a **`C0F43xxx` (30 bloku)**, ktere
+ * jsme NIKDY nemerili ⇒ nase sada muze byt neuplna presne o ne, a to by
+ * vysvetlovalo, proc zapis 10 registru `C0F3Axxx` zabije produkci do 1 s
+ * (B1316): zmenime cast retezu, zbytek jednotek zustane na starych rozmerech.
+ * ⇒ [[feedback_deadend_incomplete_set_lens]]
+ * CISTE PASIVNI: jen `shamem_read` (shadow) — nic nezapisuje. */
+#define UTAB_ON 0        /* B1318 = 0 (nemenit pripraveny build); B1319 = 1 */
+static const uint32_t utab[] = {
+    0xC0F3AD80u, 0xC0F3AD90u, 0xC0F3AD98u, 0xC0F3ADA4u, 0xC0F3ADB8u, 0xC0F3AE48u, 0xC0F3AE4Cu, 0xC0F3AE5Cu,
+    0xC0F3AE68u, 0xC0F3AE6Cu, 0xC0F3AEC0u, 0xC0F3AED0u, 0xC0F3AED8u, 0xC0F3AEE4u, 0xC0F3AEF8u, 0xC0F3AF88u,
+    0xC0F3AF8Cu, 0xC0F3AF9Cu, 0xC0F3AFA8u, 0xC0F3AFACu, 0xC0F43000u, 0xC0F43010u, 0xC0F43018u, 0xC0F43024u,
+    0xC0F43038u, 0xC0F430C8u, 0xC0F430CCu, 0xC0F430DCu, 0xC0F430E8u, 0xC0F430ECu, 0xC0F43140u, 0xC0F43150u,
+    0xC0F43158u, 0xC0F43164u, 0xC0F43178u, 0xC0F43208u, 0xC0F4320Cu, 0xC0F4321Cu, 0xC0F43228u, 0xC0F4322Cu,
+    0xC0F43280u, 0xC0F43290u, 0xC0F43298u, 0xC0F432A4u, 0xC0F432B8u, 0xC0F43348u, 0xC0F4334Cu, 0xC0F4335Cu,
+    0xC0F43368u, 0xC0F4336Cu, 0xC0F3A000u, 0xC0F3A040u, 0xC0F3A048u, 0xC0F3A05Cu, 0xC0F3A098u, 0xC0F3A0B4u,
+    0xC0F3A0BCu, 0xC0F3A138u, 0xC0F3A400u, 0xC0F3A700u, 0xC0F3A710u, 0xC0F3A718u, 0xC0F3A72Cu, 0xC0F3A764u,
+    0xC0F3A780u, 0xC0F3A788u, 0xC0F3A824u, 0xC0F3AA1Cu, 0xC0F39000u, 0xC0F39038u, 0xC0F39040u, 0xC0F39054u,
+    0xC0F3908Cu, 0xC0F390A8u, 0xC0F390B0u, 0xC0F39124u, 0xC0F3931Cu, 0xC0F39480u, 0xC0F39490u, 0xC0F39498u,
+    0xC0F394ACu, 0xC0F394E4u, 0xC0F39500u, 0xC0F39508u, 0xC0F395A4u, 0xC0F3979Cu, 0xC0F39900u, 0xC0F39910u,
+    0xC0F39918u, 0xC0F3992Cu, 0xC0F39964u, 0xC0F39980u, 0xC0F39988u, 0xC0F39A00u, 0xC0F39C00u, 0xC0F39DD8u,
+    0xC0F39E0Cu, 0xC0F39E40u, 0xC0F39E74u, 0xC0F39EA8u, 0xC0F39EDCu, 0xC0F39F10u, 0xC0F39F44u, 0xC0F3ABD8u,
+    0xC0F3AC0Cu, 0xC0F3AC40u, 0xC0F3AC74u, 0xC0F3ACA8u, 0xC0F3ACDCu,
+};
+#define UTAB_N ((int)(sizeof(utab)/sizeof(utab[0])))
+
+static void utab_write(void)
+{
+    FILE *f = FIO_CreateFile(log_path("UNITS.TXT"));
+    if (!f) return;
+    static char b[3000]; int n = 0;
+    n = snprintf(b, sizeof(b),
+        "# B1319 SONDA JEDNOTEK z ROM tabulky 0xFF91A6B0 (109 bloku, ciste cteni)\n"
+        "# rodiny: C0F39xxx=35  C0F3Axxx=44  C0F43xxx=30\n"
+        "# U <blok> <off> <hodnota> <hi> <lo> <dV> <dH> <dH4>   (dV vs 1273, dH vs 1904)\n"
+        "# vypisuji se jen NENULOVA slova (shadow = jen to, co proslo engiem)\n");
+    FIO_WriteFile(f, b, n); n = 0;
+    static const int offs[] = { 0, 4, 8, 0xC, 0x10, 0x18 };
+    int nonzero = 0;
+    for (int i = 0; i < UTAB_N; i++) {
+        for (int q = 0; q < (int)(sizeof(offs)/sizeof(offs[0])); q++) {
+            uint32_t reg = utab[i] + (uint32_t)offs[q];
+            uint32_t v   = (uint32_t)shamem_read(reg);
+            if (!v || v == 0xFFFFFFFFu) continue;
+            nonzero++;
+            int hi = (int)(v >> 16), lo = (int)(v & 0xFFFFu);
+            n += snprintf(b + n, sizeof(b) - (unsigned)n,
+                "U %08x +%02x %08x %d %d %d %d %d\n",
+                (unsigned)utab[i], offs[q], (unsigned)v, hi, lo,
+                hi - 1273, lo - 1904, lo - 476);
+            if (n > (int)sizeof(b) - 90) { FIO_WriteFile(f, b, n); n = 0; }
+        }
+    }
+    n += snprintf(b + n, sizeof(b) - (unsigned)n,
+        "# celkem nenulovych slov: %d z %d ctenych\n",
+        nonzero, UTAB_N * (int)(sizeof(offs)/sizeof(offs[0])));
+    if (n) FIO_WriteFile(f, b, n);
+    FIO_CloseFile(f);
+}
+
 static void pl_write(void)
 {
     FILE *f = FIO_CreateFile(log_path("PAYLOAD.TXT"));
     if (!f) return;
-    static char b[1600]; int n = 0;
+    static char b[3000]; int n = 0;   /* B1301: bylo 1600 — radky `# DG` se usekavaly */
     n = snprintf(b, sizeof(b),
         "# B1252 PAYLOAD — ICU strana (jen cteni). Modul EekoRawToSsrawToYuvPath.c\n"
         "# hdsz = (g_config+0x144 << 16) | 2*(g_config+0x150)\n"
@@ -2789,13 +3781,144 @@ static void pl_write(void)
         "# SUB on=%d nat=%d tgt=%d off1=%x off2=%x t0=%d tsub=%d zpetne=%d | try=%d sub=%d sub2=%d drzi=%d jine=%d ceka=%d\n"
         "# PLBUF on=%d via=%d adr=%x chunk=%x | armed=%d a08=%x gcfg=%x\n"
         "# PLBUF2 bufA=%x bufB=%x | subs=%d navratu=%d\n"
-        "# STROP off3=%x subs3=%d zpetne3=%d\n",
+        "# STROP off3=%x subs3=%d zpetne3=%d\n"
+        "# GCFG144 pred=%d po=%d ted=%d | min=%d max=%d trefeno=%d\n"
+        "# PV on=%d tgt=%d | hits=%d subs=%d mimo=%d 6804=%x ds=%d t=%d"
+        " | pred=%d/%d/%d po=%d/%d/%d\n"
+        "# PVBUF v okamziku substituce: armed=%d a08=%x a10=%x hdadr=%x\n"
+        "# PVB on=%d subs=%d | +0x134 nativ=%x zapsano=%x\n"
+        "# PVP on=%d subs=%d | 08184 pred=%x po=%x  (hex! 525=1317 961=2401)\n"
+        "# PV188 do188=%d dov=%d  (0 = kapacita/vyska se NEPISE)\n"
+        "# RA kompozitor: pokusu=%d dosedlo=%d vraceno=%d (max %d)"
+        " | burst %x %x %x %x\n"
+        "# RA ted: 3b054=%x 3b070=%x 3b074=%x 3b0bc=%x | pozdni hotovo=%d n=%d\n"
+        "# PVG1 on=%d subs=%d | g_config[1] nativ=%d -> 0  (0 = skalovaci vetev)\n"
+        "# PVR on=%d subs=%d @%x | V pomer nativ=%d/%d -> zapsano=%d/%d\n"
+        "# PVI on=%d subs=%d | index rezimu nativ=%d -> %d"
+        "  (idx2: H 119/80, V 107/120 ⇒ ceka se outH=2832 outV=1135)\n"
+        "# PVE tabulka z pollu=%d/%d | EEKO spocitalo outH=%d outV=%d"
+        " (min=%d max=%d)  [1274 = nas zapis NEVIDELO, 637 = videlo]\n",
         (int)PL_SUB, (int)PL_NAT, (int)PL_TGT, (unsigned)PL_OFF1, (unsigned)PL_OFF2,
         (int)pl_t0, (int)pl_tsub, (int)pl_rb, (int)pl_try, (int)pl_sub, (int)pl_sub2, (int)pl_seen, (int)pl_rev, (int)pl_wait,
         (int)PLBUF, (int)hd_via, (unsigned)hd_addr, (unsigned)hd_chunk,
         (int)plb_arm, (unsigned)plb_a08, (unsigned)MEM(PLBUF_G),
         (unsigned)plb_bufA, (unsigned)plb_bufB, (int)plb_bs, (int)plb_brev,
-        (unsigned)PL_OFF3, (int)pl_sub3, (int)pl_rb3);
+        (unsigned)PL_OFF3, (int)pl_sub3, (int)pl_rb3,
+        (int)gc_pre, (int)gc_post, (int)gc_now,
+        (int)(gc_min == 0xFFFFFFFFu ? 0 : gc_min), (int)gc_max, (int)gc_hit,
+        (int)PV_ON, (int)PV_TGT, (int)pv_hits, (int)pv_subs, (int)pv_miss,
+        (unsigned)pv_6804, (int)pv_ds, (int)pv_t,
+        (int)pv_pre[0], (int)pv_pre[1], (int)pv_pre[2],
+        (int)pv_post[0], (int)pv_post[1], (int)pv_post[2],
+        (int)pv_armed, (unsigned)pv_a08, (unsigned)pv_a10, (unsigned)pv_hdadr,
+        (int)PVB_ON, (int)pv_bufsubs, (unsigned)pv_b134n, (unsigned)pv_b134w,
+        (int)PVP_ON, (int)pvp_subs, (unsigned)pvp_pre, (unsigned)pvp_post,
+        (int)PV_DO188, (int)PV_DOV,
+        (int)pvs_ra_try, (int)pvs_ra_land, (int)pvs_ra_rev, (int)PVS_RA_MAX,
+        (unsigned)pvs_ra_burst[0], (unsigned)pvs_ra_burst[1],
+        (unsigned)pvs_ra_burst[2], (unsigned)pvs_ra_burst[3],
+        (unsigned)shamem_read(0xC0F3B054u), (unsigned)shamem_read(0xC0F3B070u),
+        (unsigned)shamem_read(0xC0F3B074u), (unsigned)shamem_read(0xC0F3B0BCu),
+        (int)pvs_late_done, (int)pvs_late_n,
+        (int)PV_G1, (int)pv_g1s, (int)pv_g1n,
+        (int)PVR_ON, (int)pvr_s, (unsigned)PVR_ADDR,
+        (int)pvr_n0, (int)pvr_d0, (int)pvr_n1, (int)pvr_d1,
+        (int)PVI_ON, (int)pvi_s, (int)pvi_n0, (int)pvi_n1,
+        (int)pve_n, (int)pve_d, (int)pve_h, (int)pve_v,
+        (int)(pve_vmin == 0xFFFFFFFFu ? 0 : pve_vmin), (int)pve_vmax);
+    /* B1300 — ctyri nezavisle zdroje (viz blok u dg_tick) */
+    if (n) { FIO_WriteFile(f, b, n); n = 0; }      /* B1301: jistota mista */
+    n += snprintf(b + n, sizeof(b) - (unsigned)n,
+        "# DG poll: n=%d prvni=%d posledni=%d prumer=%dms\n"
+        "# DG hdadr: zmen=%d posl=%x v=%dms | burst64=%d v=%dms  <- snimkovy citac\n"
+        "# DGH cas hash buf  (kazdy poll; buf = ZIVA adresa LV bufferu, B1306)\n",
+        (int)dg_poll_n, (int)dg_poll_first, (int)dg_poll_last,
+        (int)(dg_poll_n > 1 ? (dg_poll_last - dg_poll_first) / (dg_poll_n - 1) : 0),
+        (int)dg_hda_chg, (unsigned)dg_hda_last, (int)dg_hda_ms,
+        (int)dg_hda_burst, (int)dg_hda_b_ms);
+    {
+        uint32_t cnt = dg_h_n < DG_RING ? dg_h_n : DG_RING;
+        uint32_t st  = dg_h_n < DG_RING ? 0 : dg_h_n % DG_RING;
+        for (uint32_t q = 0; q < cnt; q++) {
+            uint32_t i = (st + q) % DG_RING;
+            n += snprintf(b + n, sizeof(b) - (unsigned)n, "DGH %d %x buf=%x\n",
+                          (int)dg_h_ms[i], (unsigned)dg_h_val[i], (unsigned)dg_h_ad[i]);
+            if (n > (int)sizeof(b) - 80) { FIO_WriteFile(f, b, n); n = 0; }
+        }
+        n += snprintf(b + n, sizeof(b) - (unsigned)n,
+            "# DGR cas zmen_adresy_za_512ms prvni_adr  (B1307a: 0 = LV NEROTUJE = ZAMRZLO; zive ~15)\n");
+        cnt = dg_rot_n < DG_RING ? dg_rot_n : DG_RING;
+        st  = dg_rot_n < DG_RING ? 0 : dg_rot_n % DG_RING;
+        for (uint32_t q = 0; q < cnt; q++) {
+            uint32_t i = (st + q) % DG_RING;
+            n += snprintf(b + n, sizeof(b) - (unsigned)n, "DGR %d %d %x\n",
+                          (int)dg_rot_ms[i], (int)dg_rot_chg[i], (unsigned)dg_rot_a0[i]);
+            if (n > (int)sizeof(b) - 80) { FIO_WriteFile(f, b, n); n = 0; }
+        }
+        n += snprintf(b + n, sizeof(b) - (unsigned)n,
+            "# DGS cas adr h1 h2  (B1307b: tyz buffer po 300 ms; h1==h2 = ZAMRZLO)\n");
+        cnt = dg_sb_n < DG_RING ? dg_sb_n : DG_RING;
+        st  = dg_sb_n < DG_RING ? 0 : dg_sb_n % DG_RING;
+        for (uint32_t q = 0; q < cnt; q++) {
+            uint32_t i = (st + q) % DG_RING;
+            n += snprintf(b + n, sizeof(b) - (unsigned)n, "DGS %d %x %x %x %s\n",
+                          (int)dg_sb_ms[i], (unsigned)dg_sb_ad[i],
+                          (unsigned)dg_sb_h1[i], (unsigned)dg_sb_h2[i],
+                          dg_sb_h1[i] == dg_sb_h2[i] ? "ZAMRZLO" : "zije");
+            if (n > (int)sizeof(b) - 80) { FIO_WriteFile(f, b, n); n = 0; }
+        }
+        /* B1310 — kolikrat kazdy hook za beh strelil. Pri bisectu rika,
+         * ktery zbyvajici je horky a ma se delit dal. `-` = neinstalovan. */
+        n += snprintf(b + n, sizeof(b) - (unsigned)n,
+            "# HOOKHITS sslt=%s%d pl=%s%d engio=%s%d b4=%s%d edo=%s%d "
+            "gen=%s%d rov=%s%d sed=%s%d sel=%s%d\n",
+            HOOK_SSLT?"":"-", (int)sslt_hits,
+            /* B1310 BUG: `pl_hits` je POLE — tisklo se (int)pl_hits = ADRESA
+             * (125095348) a vypadalo to jako 1,4 M volani/s. Ted soucet. */
+            HOOK_PL?"":"-",   (int)(pl_hits[0]+pl_hits[1]+pl_hits[2]+pl_hits[3]+pl_hits[4]),
+            HOOK_ENGIO?"":"-",(int)pvs_fam_eng, HOOK_B4?"":"-", (int)b4_hits,
+            HOOK_EDO?"":"-",  (int)edo_hits,   HOOK_GEN?"":"-", (int)gen_hits,
+            HOOK_ROV?"":"-",  (int)rov_hits,   HOOK_SED?"":"-", (int)sed_hits,
+            HOOK_SEL?"":"-",  (int)sel_hits);
+        n += snprintf(b + n, sizeof(b) - (unsigned)n,
+            "# STAIR v cas stav  (B1317: posledni `zije` = mez, pri ktere obraz prezije)\n");
+        for (uint32_t q = 0; q < pvs_st_n && q < (uint32_t)PVS_STAIR_N + 1; q++)
+            n += snprintf(b + n, sizeof(b) - (unsigned)n, "STAIR %d %d %s\n",
+                (int)pvs_st_v[q], (int)pvs_st_ms[q],
+                pvs_st_live[q] == 2 ? "zapsano-NEZMERENO"      /* B1318: beh skoncil zde */
+                                    : (pvs_st_live[q] ? "zije" : "ZAMRZLO"));
+        n += snprintf(b + n, sizeof(b) - (unsigned)n,
+            "# PVSB cesty: blok videl=%d sub=%d | single videl=%d sub=%d  (B1321)\n"
+            "# SUB cas registr ds cesta  (ds=1 je X1; cesta 0=blok 1=single)\n",
+            (int)pvs_blk_seen, (int)pvs_blk_sub, (int)pvs_sgl_seen, (int)pvs_sgl_sub);
+        {
+            uint32_t cnt = pvs_sub_n < PVS_SUB_RING ? pvs_sub_n : PVS_SUB_RING;
+            uint32_t st  = pvs_sub_n < PVS_SUB_RING ? 0 : pvs_sub_n % PVS_SUB_RING;
+            for (uint32_t q = 0; q < cnt; q++) {
+                uint32_t i = (st + q) % PVS_SUB_RING;
+                n += snprintf(b + n, sizeof(b) - (unsigned)n, "SUB %d %08x %d %d\n",
+                    (int)pvs_sub_ms[i], (unsigned)pvs_sub_reg[i],
+                    (int)pvs_sub_ds[i], (int)pvs_sub_path[i]);
+                if (n > (int)sizeof(b) - 90) { FIO_WriteFile(f, b, n); n = 0; }
+            }
+        }
+        n += snprintf(b + n, sizeof(b) - (unsigned)n,
+            "# SLOW cas stav  (B1320: pomala smrt po schodisti, vzorek ~3 s)\n");
+        for (uint32_t q = 0; q < pvs_slow_n && q < (uint32_t)PVS_SLOW_N; q++)
+            n += snprintf(b + n, sizeof(b) - (unsigned)n, "SLOW %d %s\n",
+                (int)pvs_slow_ms[q], pvs_slow_live[q] ? "zije" : "ZAMRZLO");
+        n += snprintf(b + n, sizeof(b) - (unsigned)n,
+                      "# DG udalosti (1=RA 2=pozdni 3=override):\n");
+        cnt = dg_ev_n < DG_RING ? dg_ev_n : DG_RING;
+        st  = dg_ev_n < DG_RING ? 0 : dg_ev_n % DG_RING;
+        for (uint32_t q = 0; q < cnt; q++) {
+            uint32_t i = (st + q) % DG_RING;
+            n += snprintf(b + n, sizeof(b) - (unsigned)n, "E %d %d\n",
+                          (int)dg_ev_ms[i], (int)dg_ev_code[i]);
+            if (n > (int)sizeof(b) - 80) { FIO_WriteFile(f, b, n); n = 0; }
+        }
+    }
+
     n += snprintf(b + n, sizeof(b) - (unsigned)n, "# R idx slot r0 r1 r2 r3\n");
     for (int i = 0; i < PL_N; i++)
         for (int sl = 0; sl < PL_SLOTS; sl++) {
@@ -3170,7 +4293,7 @@ static uint32_t t_init = 0;
 #define SEL_HOOK_ORIG 0xE92D41F0u        /* push {r4,r5,r6,r7,r8,lr} */
 #define SEL_RING 24
 static int sel_ret = -1;
-static volatile uint32_t sel_hits = 0, sel_seen = 0;
+static volatile uint32_t sel_seen = 0;   /* sel_hits deklarovano vyse */
 static uint32_t sel_r0[SEL_RING], sel_dst[SEL_RING], sel_idx[SEL_RING], sel_r3[SEL_RING];
 static uint32_t sel_ca[SEL_RING], sel_ms[SEL_RING], sel_ds[SEL_RING], sel_r68[SEL_RING];
 
@@ -3214,6 +4337,7 @@ static uint32_t b4s_oct[]   = { 0xC0F11548u, 0x00000000u,   /* ZMENSOVANI (out<i
                                 0xC0F11560u, 0x00000000u,
                                 0xC0F11564u, 0x00000000u, 0xFFFFFFFFu };
 
+
 static void b4_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
 {
     uint32_t a = regs[0];                 /* param_1 = payload, jeste PRED memcpy */
@@ -3248,6 +4372,78 @@ static void b4_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
         b4set_prod[2] = (uint32_t)shamem_read(0xC0F11394u);
         for (int k = 0; k < 8; k++)
             b4set_oct[k] = (uint32_t)shamem_read(0xC0F11548u + 4u * (uint32_t)k);
+    }
+
+    /* B1292: zapis z `b4_hooku` ZRUSEN — v tu chvili byla vetsina registru
+     * jeste v x5 tvaru (`pred=30f048f`) a Canon je pak prepsal na nativni X1.
+     * Sada se ted substituuje ZA LETU v `engio_hook`u (Bilaluv `reg_override`). */
+
+    /* B1277 — cela V-trojice u zdroje (viz blokovy komentar u PV_ON) */
+    if (PV_ON && p[0] == 1u && p[0x13c / 4] == PV_H && p[0x144 / 4] == PV_NAT) {
+        uint32_t r6804 = shamem_read(0xC0F06804);
+        pv_hits++;
+        if (r6804 == 0x0962011Bu) {
+            if (!pv_subs) {
+                pv_pre[0] = p[0x144 / 4];
+                pv_pre[1] = p[0x164 / 4];
+                pv_pre[2] = p[0x188 / 4];
+                pv_t      = (uint32_t)get_ms_clock();
+                pv_ds     = (uint32_t)lv_dispsize;
+                pv_6804   = r6804;
+                /* B1279 — je presmerovani bufferu uz ucinne PRAVE TED? */
+                pv_armed  = plb_arm;
+                pv_a08    = (uint32_t)shamem_read(0xC0F04A08u);
+                pv_a10    = (uint32_t)shamem_read(0xC0F04A10u);
+                pv_hdadr  = hd_addr;
+            }
+            if (PV_DOV) {
+                p[0x144 / 4] = (uint32_t)PV_TGT;
+                p[0x164 / 4] = (uint32_t)PV_TGT;
+            }
+            if (PV_G1 && !pv_g1s) {          /* otevrit skalovaci vetev */
+                pv_g1n = p[1];
+                p[1] = 0u;
+                pv_g1s++;
+            }
+            if (PVI_ON && !pvi_s) {          /* index rezimu = jina polozka tabulky */
+                pvi_n0 = p[0];
+                p[0] = PVI_IDX;
+                pvi_n1 = p[0];
+                pvi_s++;
+            }
+            /* B1285 — a hned k tomu skutecny pomer, drive nez si EEKO zpravu vezme */
+            if (PVR_ON && !pvr_s) {
+                pvr_n0 = (uint32_t)MEM(PVR_ADDR + 0x08u);   /* nativ pred */
+                pvr_d0 = (uint32_t)MEM(PVR_ADDR + 0x0Cu);
+                MEM(PVR_ADDR + 0x08u) = PVR_NUM;
+                MEM(PVR_ADDR + 0x0Cu) = PVR_DEN;
+                pvr_n1 = (uint32_t)MEM(PVR_ADDR + 0x08u);   /* zpetne cteni */
+                pvr_d1 = (uint32_t)MEM(PVR_ADDR + 0x0Cu);
+                pvr_s++;
+            }
+            if (PV_DO188) p[0x188 / 4] = (uint32_t)PV_TGT;
+            /* B1281 — producent nahoru SYNCHRONNE, drive nez si EEKO zpravu prevezme */
+            if (PVP_ON && !pvp_subs) {
+                pvp_pre  = (uint32_t)shamem_read(0xC0F08184u);
+                engio_write(pvp_list);
+                pvp_post = (uint32_t)shamem_read(0xC0F08184u);
+                pvp_subs++;
+            }
+            /* B1280 — adresa naseho bufferu do TEHOZ balíku */
+            if (PVB_ON && hd_addr) {
+                if (!pv_bufsubs) pv_b134n = p[0x134 / 4];   /* nativ pred zapisem */
+                p[0x134 / 4] = hd_addr;
+                pv_b134w = p[0x134 / 4];                    /* zpetne cteni */
+                pv_bufsubs++;
+            }
+            pv_post[0] = p[0x144 / 4];       /* zpetne cteni = dosedlo? */
+            pv_post[1] = p[0x164 / 4];
+            pv_post[2] = p[0x188 / 4];
+            pv_subs++;
+        } else {
+            if (!pv_miss) pv_6804 = r6804;   /* podpis sedl, readout jeste ne */
+            pv_miss++;
+        }
     }
 
     if (!GATE_OPEN) return;
@@ -3285,7 +4481,7 @@ static void sslt_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
 
 static void lv_liveness_tick(void)
 {
-    uint32_t a = (uint32_t)vram_lv.vram;
+    uint32_t a = lv_buf_live();          /* B1306 — zivy buffer, ne stale global */
     if (!a) return;
     uint32_t sum = 0;
     for (int i = 0; i < 256; i++) sum = (sum << 1) ^ MEM(a + (uint32_t)i * 1024u);
@@ -3335,15 +4531,16 @@ static const char *log_path(const char *name)
 #define DUMP_W 720
 #define DUMP_H 480
 
+static uint32_t dump0_r = 0;
 static uint32_t dump0_ms = 0, dump1_ms = 0, dump2_ms = 0;
 static uint32_t lv_since = 0;
 static uint32_t lv1x3_since = 0;
 static volatile int dumps_done = 0;
 
-static void write_dump(const char *num, const char *tag)
+static int write_dump(const char *num, const char *tag)
 {
-    uint32_t a = (uint32_t)vram_lv.vram;
-    if (!a) return;
+    uint32_t a = lv_buf_live();          /* B1306 — zivy buffer, ne stale global */
+    if (!a) return 0;
 
     char nm[24];
     snprintf(nm, sizeof(nm), "%s_%s.yuv", num, tag);
@@ -3377,6 +4574,7 @@ static void write_dump(const char *num, const char *tag)
         FIO_CloseFile(f);
     }
     dumps_done++;
+    return 1;
 }
 
 /* ══ R030: kdo v X1 vola generator, ktery pise C0F11548 ═══════════════════════
@@ -3394,7 +4592,7 @@ static void write_dump(const char *num, const char *tag)
 #define GEN_HOOK_ORIG 0xE92D4030u     /* stmfd sp!,{r4,r5,lr} = 1. instrukce */
 #define GEN_RING 10
 static int gen_ret = -1;
-static volatile uint32_t gen_hits = 0, gen_seen = 0, gen_sub = 0;
+static volatile uint32_t gen_seen = 0, gen_sub = 0;   /* gen_hits deklarovano vyse */
 static uint32_t gen_ca[GEN_RING], gen_in[GEN_RING], gen_out[GEN_RING];
 static uint32_t gen_p2[GEN_RING], gen_p4[GEN_RING], gen_ds[GEN_RING], gen_ms[GEN_RING];
 /* R040: param_7 = ukazatel na ROZMEROVOU strukturu (generator z ni bere +0x14 osmice).
@@ -3658,9 +4856,15 @@ static void write_row(void)
             "  ch9 mm 0C=%x 10=%x 14=%x 18=%x 1C=%x 20=%x 24=%x 28=%x\n"
             "EDO:   ins=%d hits=%d ch9=%d | 0C=%x 10=%x 14=%x 18=%x 1C=%x 20=%x 24=%x 28=%x\n"
             "CTX:   hotovo=%d | HD sloty=%d hook_subs=%d | E8 subs=%d rev=%d radku=%d | MT 3x3=%d 1x3=%d\n"
+            /* B1288 — OBNOVENY radek: techto 20 argumentu bylo v seznamu OSIRELYCH
+             * (nekdo smazal format, argumenty nechal) ⇒ vse od NATIV dal se
+             * tisklo POSUNUTE, vcetne ED9R a DIFF, ktere se cetly jako merení. */
+            "SEL:   b=%d n=%d p1=%x p2=%x | te2sel %x %x %x %x | i=%d j=%d 805CC=%d\n"
+            "  te2 @%x: %d %d %d %d %d %d %d %d\n"
             "NATIV: n=%d nalezu=%d cap=%d %dms  moje_bss=%x  (ML 69500..deb40 vyrazen)\n"
             "DIFF:  faze=%d slov=%d pool=%x sz=%x snimek=%dms | tA=%d tB=%d tC=%d vzorku=%d | sum=%d nalezu=%d cap=%d zapis=%dms\n"
             "ED9R:  n=%d envrev=%d   <- adresa RAM predlohy (= Bilaluv EDMAC_9_Vertical_1)\n"
+            "E9V:   on=%d subs=%d mimo=%d | SizeB pred=%x po=%x  (yb = horni pulka)\n"
             "  #0 buf=%x ms=%d ds=%d ca=%x | %x %x %x %x %x %x %x %x\n"
             "  #1 buf=%x ms=%d ds=%d ca=%x | %x %x %x %x %x %x %x %x\n"
             "  #2 buf=%x ms=%d ds=%d ca=%x | %x %x %x %x %x %x %x %x\n"
@@ -3670,7 +4874,7 @@ static void write_row(void)
             "PLA:   n=%d 70=%x 74=%x 78=%x 80=%x 84=%x\n"
             "PLB:   n=%d 88=%x 8C=%x 90=%x 98=%x\n"
             "LST:   ins=%d hits=%d seen=%d subs=%d skip3x3=%d nat=%x\n"
-            "DUMPY: %d  (3x3 ref v %dms, 1x3 v %dms a %dms)\n"
+            "DUMPY: %d  (ref v %dms pri 6804=%x, 1x3 v %dms a %dms)\n"
             "B4:    ins=%d hits=%d subs=%d gate=%d | g164 cil=%d subs=%d\n",
             (int)RAMP_OUT_V, (int)sslt_ret, (int)sslt_hits,
             (int)sslt_applied, (int)sslt_nat,
@@ -3710,6 +4914,7 @@ static void write_row(void)
             (int)df_tA,(int)df_tB,(int)df_tC,(int)df_nsamp,
             (int)df_noise_n,(int)df_hits,(int)df_capped,(int)df_ms,
             (int)ed9r_n, (int)ed9_env_rev,
+            (int)E9V_ON, (int)e9v_s, (int)e9v_skip, (unsigned)e9v_pre, (unsigned)e9v_post,
             (unsigned)ed9r_buf[0],(int)ed9r_ms[0],(int)ed9r_ds[0],(unsigned)ed9r_ca[0],
             (unsigned)ed9r_w[0][0],(unsigned)ed9r_w[0][1],(unsigned)ed9r_w[0][2],(unsigned)ed9r_w[0][3],
             (unsigned)ed9r_w[0][4],(unsigned)ed9r_w[0][5],(unsigned)ed9r_w[0][6],(unsigned)ed9r_w[0][7],
@@ -3736,7 +4941,7 @@ static void write_row(void)
             (unsigned)plb_w[4],
             (int)lst_ret, (int)lst_hits, (int)lst_seen, (int)lst_subs,
             (int)lst_skip, (unsigned)lst_nat,
-            (int)dumps_done, (int)dump0_ms, (int)dump1_ms, (int)dump2_ms,
+            (int)dumps_done, (int)dump0_ms, (unsigned)dump0_r, (int)dump1_ms, (int)dump2_ms,
             (int)b4_ret, (int)b4_hits, (int)b4_subs, (int)GATE_OPEN,
             (int)G164_VAL, (int)g164_subs);
         FIO_WriteFile(f, ft, fn);
@@ -4163,6 +5368,7 @@ static unsigned int cam_dump_poll(unsigned int ctx)
     lv_liveness_tick();          /* kazdy pruchod, ne jen pri zapisu radku */
 
     uint32_t now = (uint32_t)get_ms_clock();
+    dg_tick(now);                /* B1300 — ctyri nezavisle zdroje */
 
     /* R005 — 3x3 REFERENCE ve stejnem behu.
      * Doted se porovnavalo napric behy, coz je slaby dukaz. `001_B` se proto bere
@@ -4175,8 +5381,31 @@ static unsigned int cam_dump_poll(unsigned int ctx)
         /* R010 — ZADNE CEKANI. User: „je to celkem rychlovka, co to tam problikne."
          * Dve kola po sobe (1200 ms i 3000 ms) referenci minula. Bereme prvni
          * vzorek, kdy je LV zive a readout jeste 3x3. */
-        if (!dump0_ms && shamem_read(0xC0F06804) == 0x0528011Bu)
-        { dump0_ms = now; write_dump("001", "B"); }
+        /* B1304 — reference BEZPODMINECNE pri prvnim pollu v LV.
+         * Puvodne to bylo hradlovane na `6804 == 0528011b` (3x3 readout), jenze
+         * crop_rec prepne do 1x3 SAM behem prvni vteriny a poll bezi jen
+         * 1x za ~4–5 s (zmereno B1301) ⇒ okno se temer vzdy MINE a `_B.yuv`
+         * v behu chybi (overeno: 6 z 6 poslednich behu ho nema).
+         * User to nemuze ovlivnit — prepnuti dela crop_rec, ne obsluha.
+         *
+         * A hlavne: metrika `y_base` z `analyze_run.sh` koreluje OBSAH SCENY,
+         * takze reference z JINEHO behu je nepouzitelna (kamera se mezitim
+         * natoci). Kotva musi byt ze **stejneho behu a stejne sceny**.
+         * Proto se bere prvni vzorek bez ohledu na readout a `6804` se k nemu
+         * zaznamena, at je pri vykladu videt, co to vlastne je. */
+        /* B1305 — hradlo na `vram_lv.vram`: `write_dump()` se TISE vrati, kdyz
+         * jeste neni inicializovane (v ~986 ms nebyva), a ja jsem `dump0_ms`
+         * nastavoval PRED zapisem ⇒ neuspech se uz nikdy nezopakoval a soubor
+         * chybel, prestoze log hlasil „ref v 986ms". Ted se priznak nastavi
+         * az kdyz je kam zapsat, takze se to pri dalsim pollu zkusi znovu. */
+        /* B1306 — priznak az po SKUTECNEM zapisu. B1305 hradloval na
+         * `vram_lv.vram`, jenze ten byl stale ⇒ log hlasil „ref v 986ms",
+         * `write_dump` se stejne tise vratil a `001_B.yuv` v behu chybel
+         * (overeno v pt031121032: dumpy jsou 002 a 003, 001 zadny). */
+        if (!dump0_ms) {
+            uint32_t r = (uint32_t)shamem_read(0xC0F06804u);
+            if (write_dump("001", "B")) { dump0_ms = now ? now : 1; dump0_r = r; }
+        }
     }
 
     /* R057: predloha velikosti — okno se vypise PRED prvnim zapisem */
@@ -4262,6 +5491,66 @@ static unsigned int cam_dump_poll(unsigned int ctx)
      * (9 zapisu / 8 navratu, [[project_B1270_gconfig_zapis_z_pollu_prohrava_2026_08_30]]).
      * Adresa se ted substituuje synchronne v `param_2` u
      * `SSDEV_StartSsDevelopPath` (viz `pl_bufsub`). */
+
+    /* B1295 — pozdni zapis registru, ktere Canon neprepisuje */
+    if (PVS_LATE_ON && !pvs_late_done && lv
+        && lv1x3_since && now - lv1x3_since >= PVS_SET_AFTER_1X3
+        && shamem_read(0xC0F06804u) == 0x0962011Bu) {
+        pvs_stair_run();
+        /* B1318: PAYLOAD.TXT se prepisuje az pri dalsim pollu (~5 s). V B1317 beh
+         * do te doby skoncil a `STAIR` zustalo prazdne, i kdyz zapis probehl.
+         * ⇒ zapsat hned. */
+        pl_write();
+        pvs_slow_watch();      /* B1320: jeste ~24 s sledovat pomalou smrt */
+        /* B1315 — zmerit, ZA JAK DLOUHO po zapisu obraz umre. V B1314 byl
+         * jediny vzorek az za 7 s (poll bezi ~5 s), takze „zamrzlo po zapisu"
+         * neslo casove ohranicit. Ted 6 vzorku po ~800 ms. */
+        for (int q = 0; q < 6; q++) dgs_probe((uint32_t)get_ms_clock());
+    }
+
+    /* B1296 — omezeny re-assert kompozitoru (MERENI, tvrdy strop) */
+    /* ══ B1314 — A/B UVNITR JEDNOHO BEHU ═════════════════════════════════════
+     * Ted, kdyz je obraz zivy (PL hooky pryc, B1312/B1313), ma poprve smysl merit
+     * ucinek sady na obraze. Jenze mereni koreluje SCENU, takze porovnavat dva
+     * behy nejde ([[feedback_metrika_ktera_koreluje_scenu]]). ⇒ oba vzorky se
+     * poridi v JEDNOM behu, v 1x3, na teze scene:
+     *     +4 s   dump 002 „T" — PRED pozdnim zapisem a RA
+     *     +10 s  pozdni zapis (14 registru) + RA (kompozitor)
+     *     +18 s  dump 003 „N" — PO nich
+     * ⚠️ Override 4 registru `C0F38xxx` strili uz pri prechodu do 1x3 (~2 s),
+     * tedy je aktivni v OBOU dumpech ⇒ tohle A/B izoluje **14 z 18** registru
+     * (rodiny `C0F3A`/`C0F3B` vcetne kompozitoru), ne celou sadu. */
+    if (PVS_RA_ON && pvs_ra_try < PVS_RA_MAX && lv
+        && lv1x3_since && now - lv1x3_since >= PVS_SET_AFTER_1X3
+        && shamem_read(0xC0F06804u) == 0x0962011Bu) {
+        pvs_ra_step(); dg_event(1);
+    }
+
+    /* B1290 — pasivni sonda rodin nahledu, jednou, v ustalenem 1x3 */
+    if (PVW_ON && !pvw_done && lv && now > PVW_DELAY
+        && shamem_read(0xC0F06804u) == PVW_GATE) {
+        pvw_done = 1;
+        pvw_dump();
+    }
+
+    /* B1276: sledovat `g_config+0x144` prubezne — kdyz se tam nase cislo
+     * nikdy neobjevi, payload tu vetev neridi a hleda se zdroj jinde. */
+    if (lv) {
+        /* B1286 — videlo EEKO nas pomer? (tabulka + jeho vlastni vypocet) */
+        pve_n = (uint32_t)MEM(PVE_TAB_N);
+        pve_d = (uint32_t)MEM(PVE_TAB_D);
+        pve_h = (uint32_t)MEM(PVE_OUTH);
+        pve_v = (uint32_t)MEM(PVE_OUTV);
+        if (pve_v < pve_vmin) pve_vmin = pve_v;
+        if (pve_v > pve_vmax) pve_vmax = pve_v;
+    }
+    if (lv) {
+        uint32_t g = (uint32_t)MEM(GC_V);
+        gc_now = g;
+        if (g < gc_min) gc_min = g;
+        if (g > gc_max) gc_max = g;
+        if (g == (uint32_t)PL_TGT) gc_hit++;
+    }
 
     /* B1250: LOTUS — pasivni per-mode snimek stage deskriptoru `hdsz`.
      * Jen cteni, bez hradla na rezim: sam si vybere slot (3x3 / 1x3 / x5 / x10). */
@@ -4611,8 +5900,10 @@ static unsigned int cam_dump_poll(unsigned int ctx)
     {
         dm_armed = 1;                       /* R027: sber az od prechodu do 1x3 */
         if (!lv1x3_since) lv1x3_since = now;
-        if (!dump1_ms && now - lv1x3_since >= 5000u)  { dump1_ms = now; write_dump("002", "T"); }
-        if (!dump2_ms && now - lv1x3_since >= 15000u) {
+        if (UTAB_ON) { static int utab_done = 0;
+            if (!utab_done && now - lv1x3_since >= 2000u) { utab_done = 1; utab_write(); } }
+        if (!dump1_ms && now - lv1x3_since >= 1200u)  { dump1_ms = now; write_dump("002", "T"); }   /* B1318: bylo 4000 — schodiste ted startuje ve 2500, dump musi byt PRED nim */
+        if (!dump2_ms && now - lv1x3_since >= 18000u) {   /* B1314: PO sade */
             dump2_ms = now; write_dump("003", "N");
             /* User 2026-08-27: chce vedet PRIMO NA FOTAKU, kdy je hotovo a muze
              * vytahnout kartu. Az po obou dumpech, at do nich prekryv nezasahuje. */
@@ -4648,17 +5939,36 @@ static unsigned int cam_dump_init(void)
             hd_small = 1;   /* nic dost velkeho */
         }
     }
+    /* ══ B1308 — CISTY POZOROVATEL ═══════════════════════════════════════════
+     * B1307 (baseline, `PVS on=0`) ukazal, ze nahled v 1x3 **zamrza i bez
+     * jedineho naseho zapisu**: `DGS` hlasi ZAMRZLO 4/4, `hdadr` se zastavi
+     * ve 4159 ms, displej pritom rotuje dal (`DGR` 16–18 zmen/512 ms).
+     * ⇒ zamrznuti nezpusobuji nase ZAPISY. Ale jeste to nevylucuje nase HOOKY:
+     * engio hook prosel v tomtez behu **31 623x** a sedi v horke ceste pipeline.
+     * Tenhle build proto neinstaluje ANI JEDEN hook a jen mericky poll bezi.
+     *   zamrza i tak  ⇒ je to nativni chovani crop_rec 1x3 = HLEDANA CHYBA
+     *   nezamrza      ⇒ zamrznuti delame my a vsechna dosavadni mereni jsou
+     *                   podezrela ⇒ merit se musi bez hooku. */
+    if (!HOOKS_ON) {
+        sslt_ret = engio_ret = b4_ret = edo_ret = gen_ret = -98;
+        rov_ret = sed_ret = sel_ret = lst_ret = dm_ret = -98;
+        for (int i = 0; i < PL_N; i++) pl_ret[i] = -98;
+        return 0;
+    }
+
+    if (HOOK_SSLT)
     sslt_ret = patch_hook_function(SSLT_HOOK_ADDR, SSLT_HOOK_ORIG, &sslt_hook,
                                    "cam_dump RAMP: SSLT out-window +0x1c");
     /* B1252 — pasivni hooky na ICU obalky EekoRawToSsrawToYuvPath.c.
      * Jen ctou ukazatel v r0 a okoli bloku; nic nemeni. */
-    if (PL_ON) {
+    if (PL_ON && HOOK_PL) {
         void (*const pl_fn[PL_N])(uint32_t *, uint32_t *, uint32_t) =
             { &pl_h0, &pl_h1, &pl_h2, &pl_h3, &pl_h4 };
         for (int i = 0; i < PL_N; i++)
             pl_ret[i] = patch_hook_function(pl_a[i], pl_o[i], pl_fn[i],
                                             "cam_dump B1252: Eeko payload wrapper");
     }
+    if (HOOK_ENGIO)
     engio_ret = patch_hook_function(ENGIO_HOOK_ADDR, ENGIO_HOOK_ORIG, &engio_hook,
                                     "cam_dump PAN: preview window corners");
     /* ===== R007 — HOOK ODSTRANEN, KOLIDOVAL S crop_rec ======================
@@ -4671,25 +5981,31 @@ static unsigned int cam_dump_init(void)
      * nic nezapisoval (`subs=0`).
      * ⇒ Na `0xFF290F98` se sahat NESMI, dokud tam ma crop_rec svuj hook. */
     lst_ret = -99;
+    if (HOOK_B4)
     b4_ret = patch_hook_function(B4_HOOK_ADDR, B4_HOOK_ORIG, &b4_hook,
                                  "cam_dump B4: IPC payload recon (pasivni)");
+    if (HOOK_EDO)
     edo_ret = patch_hook_function(EDO_HOOK_ADDR, EDO_HOOK_ORIG, &edo_hook,
                                   "cam_dump EDO: EngDrvOuts EDMAC#9 descriptor");
 
     /* R030 — generator instance C0F11548. Kolize vylouceny: crop_rec drzi 0xFF290F98
      * (viz R006/R007), tohle je jina funkce v jinem bloku. */
+    if (HOOK_GEN)
     gen_ret = patch_hook_function(GEN_HOOK_ADDR, GEN_HOOK_ORIG, &gen_hook,
                                   "cam_dump GEN: FUN_ff68b91c (pise C0F11548)");
 
     /* R028 — F9C, ne F98: crop_rec drzi F98, kolize by shodila 1x3 preset (R006). */
+    if (HOOK_ROV)
     rov_ret = patch_hook_function(ROV_HOOK_ADDR, ROV_HOOK_ORIG, &rov_hook,
                                   "cam_dump ROV: kdo commituje rovinu (pair-list)");
     /* R048 — SetEDmac (RAM kopie); ORIG se CTE, nehada */
     sed_orig = (uint32_t)MEM(SED_ADDR);
+    if (HOOK_SED)
     sed_ret  = patch_hook_function(SED_ADDR, sed_orig, &sed_hook,
                                    "cam_dump SED: SetEDmac ch10 = HD develop-OUT");
 
     /* R042 — selektor konfigurace (Bilaluv "select/toggle among YUV configuration") */
+    if (HOOK_SEL)
     sel_ret = patch_hook_function(SEL_HOOK_ADDR, SEL_HOOK_ORIG, &sel_hook,
                                   "cam_dump SEL: FUN_ff323660 (vyber konfigurace podle idx)");
     /* R021 — PRVNI BEH VRATIL ins=8 = E_PATCH_OLD_VALUE_MISMATCH ⇒ na 0x5B90
