@@ -834,6 +834,7 @@ static uint32_t l15_ds[L15_RING], l15_ms[L15_RING];
  * promennych (HDBUF vypadl z podminky, protoze `hd_addr != 0` uz znamena,
  * ze alokace probehla a paka je zapnuta) */
 static uint32_t hd_addr;
+static volatile uint32_t hdb2_pre = 0, hdb2_a10 = 0, a10_seen = 0;   /* B1368/B1369 */
 static volatile uint32_t te2_n;
 /* R059: TimerB substituce — nativ se ZACHYTI v pollu (2599, ne 2600 — nehadat),
  * a substituuje se v okamziku, kdy hodnotu pise Canon/crop_rec. */
@@ -1540,16 +1541,323 @@ static volatile uint32_t ew_cnt[9];
  * ⇒ stejne reseni: **slot na (registr, rezim)**, v nem posledni hodnota
  *   a pocet. 4 rezimy staci (3x3 / 1x3 / x5 / x10).                        */
 /* B1350 — deklarace musi byt PRED vypisem (ten je driv nez `b4_hook`) */
-#define B4RA_ON   1
+#define B4RA_ON   1   /* B1366: ZAP — sadu je nutne udrzet (B1354: bez toho se vrati do ~2 s) */
 #define B4RA_MAX  30
 static volatile uint32_t b4ra_try = 0, b4ra_land = 0, b4ra_rev = 0, b4ra_t = 0;
+
+/* ══ B1352 — RE-ASSERT I OKTETU (`b4s_oct`), ne jen `b4s_prod` ═════════════
+ * DUKAZ z B1350 (`READER.TXT`, radek `oct:` hned po `B4SET`):
+ *     oct: 0 27d0492 90000 0 4f9 923076f 0 0
+ * ⇒ cela osmice VCETNE `C0F1155C = 0x0923076F` v 3345 ms **DOSEDLA**.
+ * Na konci behu ale `# PVREG` hlasil `1155C = 4f9076f` (nativ 1904x1274)
+ * ⇒ nebylo to „nedosedlo", ale **`vraceno`** — presne stejny jev jako
+ * u `C0F11394` (B1349), ktery re-assert (B1350) prepral.
+ * ⇒ tentyz lek na tentyz jev; hodnoty se NEMENI, meni se jen vytrvalost,
+ *   aby zustala jedina promenna. */
+static volatile uint32_t b4oc_try = 0, b4oc_land = 0, b4oc_rev = 0;
+static volatile uint32_t b4oc_now[8];
 
 #define EW_M 4
 static volatile uint32_t ew_m68[9][EW_M], ew_mv[9][EW_M], ew_mn[9][EW_M], ew_mt[9][EW_M];
 static volatile int      ew_mc[9];
 
+/* ══ B1356 — SPUSTIT NATIVNI 2:1 SENZOROVY BIN (C0F08) ════════════════════
+ * ICU strana je uzavrena: kazde nase nenativni V za senzorem zastavi LV
+ * ([[project_B1355_oktet_take_mrtvy_PRAVIDLO_obecne_2026_09_02]]).
+ * Zbyva stupen PRED nim — a ROM tam ma vlastni, hotovou 2:1 decimaci.
+ *
+ * GHIDRA-PROVEN (`FUN_00491720` = LVx1_StartPreproPath @0xFF491720,
+ * re-overeno capstonem 2026-08-16, `/ml_5d/sensor_bin_decimate_set_2026_08_16.md`):
+ *     ff491980  ldr   r5,[r4,#0x20]      ; pozadovane cteni V
+ *     ff491994  cmp   r5,#0x2000         ; HRADLO: >= 8192 ?
+ *     ff49199c  movhs r0,#0x400          ;   binovana base (jinak 0x800)
+ *     ff4919a0  orrhs r7,r7,r0,asr#2     ;   |= 0x100  -> C0F08024 bin-enable
+ *     ff4919b0  lsrhs r5,r5,#1           ;   C0F08030 = pozadavek >> 1
+ *     ...  3x bl 0xFF290C80              ; commit = NAS chokepoint
+ *
+ * Namerene NATIVNI hodnoty (B1348, shodne ve 3x3 i x5 i 1x3):
+ *     08030 = 0x1717 (5911)   08038 = 0x800 (2048)   08024 = 0x1008 (4104)
+ * ⇒ 5911 < 8192, takze hradlo nativne NIKDY nesepne.
+ *
+ * Nepiseme vlastni cisla — dosazujeme presne to, co by spocitala TA SAMA
+ * vetev ROM, kdyby hradlo sepnulo (pravidlo 4: derive, netipuj):
+ *     08038 = 0x400          (base 0x400 misto 0x800; nativni 0x800 ⇒ r1 = 0)
+ *     08030 = 5911 >> 1      = 0xB8B (2955)
+ *     08024 = 0x1008 | 0x100 = 0x1108
+ * Substituce na `engio_hook`u = Bilaluv `reg_override` (CLAUDE.md pravidlo 3),
+ * a tyhle tri registry pres nas chokepoint prokazatelne tecou (B1348: 571-739
+ * zapisu za beh, proti 0 u `1A00C`/`11394`/`1155C`).
+ *
+ * ⚠️ Co ROM NEDOKAZE: jestli bit 0x100 znamena FOV-zachovavajici BIN, nebo
+ * jen CROP — to je vlastnost kremiku, needs-camera. Prave to tenhle beh meri.
+ * Hradlovano na 1x3 A na podpis nativni hodnoty ⇒ jine rezimy se nesahaji. */
+#define BIN_ON 0   /* B1357: VYP — C0F08 je inertni (B1356) */
+static const uint32_t bin_reg[3] = { 0xC0F08030u, 0xC0F08038u, 0xC0F08024u };
+static const uint32_t bin_nat[3] = { 0x00001717u, 0x00000800u, 0x00001008u };
+static const uint32_t bin_new[3] = { 0x00000B8Bu, 0x00000400u, 0x00001108u };
+static volatile uint32_t bin_seen[3], bin_sub[3], bin_pre[3], bin_post[3], bin_t = 0;
+
+/* ══ B1357 — PASIVNI SONDA ALOKATORU LV BUFFERU (nic se nemeni) ═══════════
+ * `FUN_00166080` @0xFF166080 = `mnavLvAllocateWriteMemory`.
+ * Z ROM odecteno (2026-09-02, [[reference_alokator_lv_bufferu_FUN00166080_2026_09_02]]):
+ *   prolog `ldr r5,[pc,#0x1b4]` -> `@0xFF166244 = 0x4A2000`
+ *   case 0x6: `add r2,r12,#0x4000000` -> base 0x4EE00000, size r5 = 0x4A2000
+ *   case 0x7: base 0x4F2A2000, TATAZ r5, lezi TESNE ZA 0x6
+ *   spolecny store `@0xFF166170: str r2,[r0]` a `@0xFF166174: str r5,[r1]`
+ * `0x4A2000 / 3808 = 1275 radku` ⇒ nativni V 1274 = headroom 1 radek
+ * ⇒ [[project_STROP_1274_JE_FYZICKY_BUFFER_2026_09_02]]
+ *
+ * Cil teto sondy (PASIVNI — zadny zapis, zadna substituce):
+ *   (a) potvrdit, ze se case 0x6 v LV opravdu alokuje a s jakou velikosti,
+ *   (b) zjistit, jestli se alokuje i **case 0x7** (`0x4F2A2000`) — na tom
+ *       stoji varianta „sloucit 0x6+0x7" (souvisle 0x944000 = 9 715 712 B,
+ *       do ceho se V=2340 (8 910 720 B) VEJDE, bez relokace),
+ *   (c) sledovat, jestli obsah `0x4F2A2000` v LV **zije** (kdyz ne, sloucenim
+ *       se nic nezabije).
+ * ⚠️ Stary plan `base->0x4F744000, size->0x880000` je MRTVY: za 0x4F744000
+ * lezi case 0xa (0x4FE44000) ⇒ realna mezera je jen 0x700000 = 7,00 MB. */
+#define VBUF_ON     1
+#define VBUF_ADDR   0xFF166170u
+#define VBUF_ORIG   0xE5802000u        /* str r2,[r0] — cteno z ROM, nehadano */
+#define VBUF_N      12
+static int vbuf_ret = -1;
+static volatile uint32_t vb_n = 0, vb_hits = 0;
+static volatile uint32_t vb_base[VBUF_N], vb_size[VBUF_N], vb_cnt[VBUF_N];
+static volatile uint32_t vb_r12[VBUF_N], vb_lr[VBUF_N];   /* B1358 — pool + volajici */
+/* (c) zije obsah case-0x7 oblasti? hash 32 vzorku pres 0x4A2000 */
+static volatile uint32_t vb7_h1 = 0, vb7_h2 = 0, vb7_n = 0;
+static volatile uint32_t vb3_h[3][4], vb3_n = 0;   /* B1372 — tri pasma vysky */
+
+/* B1358 — k base/size jeste POOL a VOLAJICI.
+ * B1357 nasel tri buffery `4ee00000 / 4f2a2000 / 54000000`, vsechny `0x4A2000`.
+ * `0x54000000 = 0x50000000 + 0x4000000` ⇒ **case 0x6 z DRUHEHO poolu**
+ * (X2 = 0x50000000), zatimco prvni dva jsou 0x6 a 0x7 z poolu X1 = 0x4AE00000.
+ * Kdyz to sedi, ma pool 2 stejne rozlozeni a jeho slot pro case 0x7
+ * (`0x544A2000`) je **nevyuzity** ⇒ prostor navic bez hadani.
+ * `r12` drzi X pro case 0x6; `r2` uz je po scitani, takze pool dopocitavame
+ * z base (`base - 0x4000000` resp. `base - 0x44A2000`) a navic logujeme `lr`,
+ * aby bylo videt, ze to opravdu jde ze dvou ruznych volani. */
+/* ══ B1360 — PRESUN + ZVETSENI CELEHO RINGU (porad NATIVNI V) ═════════════
+ * Mapa obsazenosti obou poolu z B1359 (`# VBT`, 13 zaznamu, oba hooky ret=0),
+ * konzervativne (vse ROM-deklarovane bereme jako obsazene):
+ *     POOL 1 (X=0x4AE00000): VOLNO 4b5ef400..4ce00000 = 24,07 MB
+ *     POOL 2 (X=0x50000000): VOLNO 507ef400..52000000 = 24,07 MB
+ * Kazda dira pojme DVA buffery po 0x880000 ⇒ dva do poolu 1, jeden do poolu 2.
+ * Hook bezi pri kazde alokaci zvlast ⇒ base i size se meni PER VOLANI
+ * ⇒ tri buffery nemusi byt souvisle mezi sebou
+ * ⇒ [[project_B1358_dva_pooly_potvrzeno_2026_09_02]]
+ *
+ * V zustava NATIVNI (1274) — Bilaluv poradi „buffer PRED V". Tenhle beh
+ * overuje jen to, ze LV bezi z noveho mista a s vetsim bufferem. */
+/* ⛔ B1360 VYSLEDEK: presmerovani na „volne" adresy ze slabu = ROZSYPANY NOISE.
+ * `# VBR sub=632/627/630` a `# VBUF` hlasil nove basey se `size=880000`
+ * ⇒ substituce **dosedla**, `rot` zustal 16-17 (cesta se tocila dal), ale
+ * `# DGS` mel ve VSECH vzorcich tentyz konstantni hash `27560000` = smeti,
+ * a user videl rozsypany noise.
+ * ⇒ **Predpoklad „x-ref na 0x4EE00000 je prazdny ⇒ redirect je transparentni"
+ *   je VYVRACENY.** Diry, ktere z mapy jednoho alokatoru vypadaji volne,
+ *   nikdo negarantuje — vlastnikem muze byt jiny subsystem.
+ * ⇒ [[project_B1360_krast_adresu_nelze_2026_09_02]]
+ *
+ * ══ B1361 — VLASTNI BUFFER MISTO KRADENE ADRESY ═══════════════════════════
+ * Nemusime hadat, co je volne: pamet si nechame **pridelit**.
+ * ⚠️ VYHRADNE `srm_malloc_suite` (= „via=1"). `shoot_*` je zakazane:
+ * B1246/B1247 s nim skoncil **tvrdym hangem** (cerna obrazovka, LED po pul
+ * sekunde, nutna baterka), protoze to je Canonuv spravce FOTO pameti, ktery
+ * ji muze asynchronne pouzit — a soucasne do ni sypal DMA.
+ * `srm_malloc_suite(0)` uz v R049/R050 **dal 39 MB** ⇒ na nasich
+ * 3 x 0x880000 = 0x1980000 (25,5 MB) to staci.
+ * Adresa se zarovna na 4 kB a **odstrani se UNCACHEABLE alias** (jako `hd_fix`). */
+#define VBR_ON    1
+/* B1365 — ROZDELIT „PRESUN" A „ZVETSENI".
+ * B1364: cil v Canonove rozsahu (`0x4D320000`) **data uz dostava**
+ * (`# VBUF7 h1=60aaaa00 h2=201d2420`, poprve `h1!=h2`) a **cely retez souhlasi**
+ * — `# PLBUF gcfg=4d320000` i `VSP p2 = 4d320000 ... 4dba0000` ⇒ i zprava
+ * VRAM cesty nese nase adresy. Presto LCD buffery drzi konstantni hash
+ * `1d4ac300` ve vsech vzorcich ⇒ posledni stupen (YUV → LCD) nic neprodukuje.
+ * ⇒ Menili jsme dve veci naraz (misto A velikost). Tenhle build meni **jen misto**:
+ *   velikost zustava NATIVNICH `0x4A2000`.
+ *     obraz OK  ⇒ presun je v poradku a vadi ZVETSENI (konzument neco pocita z size)
+ *     obraz KO  ⇒ vadi uz samotny PRESUN (i v spravnem rozsahu a s tekoucimi daty)
+ * ⇒ [[project_B1364_data_uz_chodi_ale_LCD_ne_2026_09_02]] */
+#define VBR_ONE   0x880000u            /* B1366: VELKY buffer — ted uz spolu s V=2340 */
+#define VBR_BIG   0x880000u            /* 2340*3808 = 0x87F780, az pozdeji */
+#define VBR_NEED  (3u * VBR_ONE)        /* 0x1980000 = 25,5 MB na cely ring */
+static const uint32_t vbr_from[3] = { 0x4EE00000u, 0x4F2A2000u, 0x54000000u };
+static uint32_t vbr_to[3] = { 0, 0, 0 };
+static struct memSuite *vbr_suite = 0;
+static volatile uint32_t vbr_sub[3], vbr_last = 0;
+static volatile uint32_t vbr_ok = 0, vbr_got = 0, vbr_raw = 0, vbr_try = 0, vbr_via = 0;
+
+/* 🐛 KOREKCE (userova otazka „proc to Bilal delal pres photobuffer?"):
+ * moje pamet tvrdila „srm = to, co pouziva mlv_lite" — **to je NEPRAVDA.**
+ * `mlv_lite.c:1573`:  `shoot_mem_suite = shoot_malloc_suite(0);`  = PRIMARNI pool
+ * `mlv_lite.c:1574`:  `srm_mem_suite = use_srm_memory ? srm_malloc_suite(0) : 0;`
+ *                     = **volitelny** ("Use SRM memory", help: „normally used
+ *                     for still capture"), a `:1665` rika, ze **drzeni SRM
+ *                     blokuje half-shutter**, proto ho hned uvolnuje.
+ * ⇒ Standardni velky pool pro LV je **shoot (foto) pamet** — prave proto, ze
+ *   v LV je fotograficka cesta necinna. Bilal/ML do ni bezne nahravaji.
+ * ⇒ Plosny zakaz z B1247 („shoot = zakazano") byl vyvozen z JEDNOHO hangu,
+ *   kde `via=3` byl navic **fallback po selhani srm** s chunkem `0x2000000`.
+ *   Spravne zneni neni „shoot je jed", ale „suite se musi DRZET po celou dobu,
+ *   co do ni DMA pise, a pouzivat adresy, ktere suite vrati".
+ * ⇒ Poradi tedy jako v `mlv_lite`: **shoot nejdriv, srm jako zaloha**,
+ *   suite se **neuvolnuje** dokud bezi LV. `# VBR via=` rekne, ktery to byl.
+ * ⚠️ Riziko B1246 (tvrdy hang, nutna baterka) tim neni nulove — proto se
+ *   substituuje **jen kdyz alokace vysla**, a jinak se nedela nic. */
+static uint32_t vbr_take(struct memSuite *su)
+{
+    if (!su) return 0;
+    struct memChunk *c = GetFirstChunkFromSuite(su);
+    uint32_t best = 0, ba = 0;
+    while (c) {
+        uint32_t sz = (uint32_t)GetSizeOfMemoryChunk(c);
+        if (sz > best) { best = sz; ba = (uint32_t)GetMemoryAddressOfMemoryChunk(c); }
+        c = GetNextMemoryChunk(su, c);
+    }
+    vbr_got = best; vbr_raw = ba;
+    if (!ba) return 0;
+    uint32_t phys = ba & ~0x40000000u;          /* adresa do registru = HOLA */
+    uint32_t al   = (phys + 0xFFFu) & ~0xFFFu;  /* zarovnani na 4 kB */
+    if (best < (al - phys) + VBR_NEED) return 0;
+    return al;
+}
+
+/* ⛔ B1363 ROZHODL: `# VBUF7 NAS buffer (4801000): h1=5555 h2=5555` ⇒ obsah se
+ * ve 4 vzorcich NEZMENIL ⇒ **do `srm` oblasti (`0x04801000`) obrazovy DMA
+ * vubec nepise**, ackoli nase adresa dosla az do `g_config` (`gcfg=4801000`).
+ * ⇒ Neni to cache ani „nekdo drzi starou adresu" — ta pamet je pro ten engine
+ *   proste nepouzitelna (jina pametova oblast nez Canonovych `0x4Exxxxxx`).
+ * ⇒ [[project_B1363_DMA_do_srm_nepise_2026_09_02]]
+ *
+ * ══ B1364 — CIL V CANONOVE OBRAZOVEM ROZSAHU, A PROKAZATELNE NEPOUZITY ═════
+ * Z mapy [[reference_mapa_poolu_LV_alokatoru_2026_09_02]]:
+ *   `sel 0xc` = `X+0x251A000` = **0x4D31A000, size 0x1CAE000 (30 MB)** —
+ *   ROM ho deklaruje, ale v LV rezimech **nebyl ani jednou alokovan**
+ *   (0 zaznamu napric peti behy) a **prekryva `sel 0xd`** ⇒ je to vzajemne
+ *   vylucny buffer foto/fullres cesty, v LV necinny.
+ * ⇒ Je to jedina znama oblast, ktera splnuje OBOJI:
+ *      (a) lezi ve stejnem rozsahu jako funkcni `0x4EE00000` (dosazitelna pro DMA)
+ *      (b) v LV ji prokazatelne nikdo nealokuje
+ * Rozvrzeni (vse 64kB zarovnane, konci pred `sel 0xd` na 0x4EE00000):
+ *   0x4D320000 + 0x880000 = 0x4DBA0000 + 0x880000 = 0x4E420000 + 0x880000 = 0x4ECA0000
+ * ⚠️ Kdyby user prepnul do foto rezimu, `sel 0xc` se alokuje a kolidovalo by to.
+ *    Pro LV pokus prijatelne.
+ * `srm` uz nealokujeme (a tim se ani neblokuje half-shutter). */
+#define VBR_SRM 0
+static void vbr_alloc(void)
+{
+    if (vbr_ok || vbr_try) return;
+    vbr_try = 1;
+    if (!VBR_SRM) {
+        vbr_to[0] = 0x4D320000u;
+        vbr_to[1] = 0x4DBA0000u;
+        vbr_to[2] = 0x4E420000u;
+        vbr_via = 3;                 /* 3 = staticky cil v Canonove rozsahu */
+        vbr_ok = 1;
+        return;
+    }
+
+    /* ⛔ B1361 VYSLEDEK: `shoot_malloc_suite` z LV pollu = **CRASH**.
+     *   `ASSERT: IsSuiteSignature( hSuite )` @ `PackMemory/PackMem.c:983`,
+     *   task **RscMgr**, `lv:0 mode:3`; user: noise, pak Canonova hlaska
+     *   „natacejte pomoci tlacitka start/stop" a **zavrena zaverka** (ne ERR70).
+     *   Nase citace pritom hlasi `try=0 ok=0` a beh skoncil hned (72 alokaci
+     *   misto ~1900) ⇒ log je uz z kratke session po padu.
+     * ⇒ Muj vcerejsi zaver „zakaz shoot byl prehnany" byl **predcasny**:
+     *   oduvodneni toho zakazu bylo sice nepresne, ale jeho ZAVER se ted
+     *   potvrdil **podruhe nezavisle** (B1246 tvrdy hang, B1361 RscMgr assert).
+     *   Rozdil proti `mlv_lite` nejspis neni shoot-vs-srm, ale **kdy a z jake
+     *   tasky** se alokuje: `mlv_lite` bere pamet **pred** nahravanim ze sve
+     *   vlastni tasky, ne za behu LV z pollu vedle hooku.
+     * ⇒ [[feedback_shoot_pamet_je_standardni_pool_ne_zakazana]] (opraveno)
+     *
+     * ══ B1362 — `srm` A UZ NE Z POLLU ═══════════════════════════════════════
+     * Jedina konfigurace, ktera v teto historii pamet skutecne dala, byla
+     * **`via=1` = `srm_malloc_suite(0)`** (R049/R050, 39 MB).
+     * A alokuje se **pri nacteni modulu**, kdyz LV jeste nebezi, a uz se
+     * **nikdy neuvolnuje** ⇒ RscMgr nema co reklamovat za behu.
+     * Cena: drzeni SRM blokuje half-shutter (`mlv_lite.c:1665`) — pro pokus OK. */
+    struct memSuite *su = srm_malloc_suite(0);
+    uint32_t al = vbr_take(su);
+    if (al) { vbr_suite = su; vbr_via = 2; }
+    else { if (su) srm_free_suite(su); return; }
+    for (int k = 0; k < 3; k++) vbr_to[k] = al + (uint32_t)k * VBR_ONE;
+    vbr_ok = 1;
+}
+
+static void vbuf_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
+{
+    uint32_t base = regs[2], size = regs[5];
+    vb_hits++;
+    if (VBR_ON && vbr_ok && size == 0x4A2000u) {
+        for (int k = 0; k < 3; k++) {
+            if (base != vbr_from[k]) continue;
+            regs[2] = vbr_to[k];
+            regs[5] = VBR_ONE;
+            vbr_sub[k]++;
+            vbr_last = (uint32_t)get_ms_clock();
+            base = regs[2]; size = regs[5];      /* at to sedi i v zaznamu nize */
+            break;
+        }
+    }
+    for (uint32_t i = 0; i < vb_n; i++)
+        if (vb_base[i] == base && vb_size[i] == size) { vb_cnt[i]++; return; }
+    if (vb_n < VBUF_N) {
+        vb_base[vb_n] = base; vb_size[vb_n] = size; vb_cnt[vb_n] = 1;
+        vb_r12[vb_n]  = regs[12];
+        vb_lr[vb_n]   = regs[14];
+        vb_n++;
+    }
+}
+
+/* ══ B1359 — DRUHY PASIVNI HOOK: spolecny tail `0xFF16610C` ═══════════════
+ * Hook na `0xFF166170` vidi jen vetev case `0xd`/`0xe`. Vsechny ostatni case
+ * konci v `0xFF16610C: str r0,[r1]` (r0 = size, base uz ulozil vlastni case).
+ * Zaznamem odtud dostaneme **kompletni obsazenost obou poolu**
+ * (`0x4AE00000` a `0x50000000`) = jediny podklad, na kterem se da vybrat
+ * tri volne oblasti po `0x87F780` bez hadani.
+ * ⚠️ Selektor = index tabulky + 7 (`sub r6,r3,#7`) — moje drivejsi cisla
+ *   case byla o 7 nizsi. ⇒ [[project_B1358_dva_pooly_potvrzeno_2026_09_02]] */
+#define VBT_ADDR   0xFF16610Cu
+#define VBT_ORIG   0xE5810000u        /* str r0,[r1] — cteno z ROM */
+#define VBT_N      16
+static int vbt_ret = -1;
+static volatile uint32_t vbt_n = 0, vbt_hits = 0;
+static volatile uint32_t vbt_base[VBT_N], vbt_size[VBT_N], vbt_cnt[VBT_N], vbt_sel[VBT_N];
+
+static void vbuf_tail_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
+{
+    uint32_t base = regs[2], size = regs[0];
+    vbt_hits++;
+    for (uint32_t i = 0; i < vbt_n; i++)
+        if (vbt_base[i] == base && vbt_size[i] == size) { vbt_cnt[i]++; return; }
+    if (vbt_n < VBT_N) {
+        vbt_base[vbt_n] = base; vbt_size[vbt_n] = size;
+        vbt_sel[vbt_n]  = regs[14];
+        vbt_cnt[vbt_n]  = 1; vbt_n++;
+    }
+}
+
 static void engio_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
 {
+    /* B1356 — substituce driv nez cokoli jineho; hradlo = 1x3 + podpis nativu */
+    if (BIN_ON) {
+        for (int i = 0; i < 3; i++) {
+            if (regs[0] != bin_reg[i]) continue;
+            bin_seen[i]++;
+            if (regs[1] == bin_nat[i]
+                && shamem_read(0xC0F06804u) == 0x0962011Bu) {
+                bin_pre[i]  = regs[1];
+                regs[1]     = bin_new[i];
+                bin_post[i] = regs[1];
+                bin_sub[i]++;
+                bin_t = (uint32_t)get_ms_clock();
+            }
+            break;
+        }
+    }
     uint32_t r = regs[0];
 
     /* B1223: nejcastejsi misto, ktere mame — sem patri reassert deskriptoru */
@@ -1670,7 +1978,42 @@ static void engio_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
      *   hodnotu v okamziku, kdy ji pise Canon, a stop/start kolem toho udela on.
      *   Je to tentyz princip, ktery zabral u te2 cache v R044.
      * Klicuje se REGISTREM a HODNOTOU, ne offsetem ani casem. */
-    if (hd_addr && te2_n) {
+/* ══ B1368 — DRUHY BUFFER: develop-OUT (HD) ════════════════════════════════
+ * B1367 ma **celou geometrii koherentni, vytrvalou a numericky spravnou**
+ * (`11394=923076f`, `1155C=923076f`, `+0x164=2340`, `1A00C=4f9076f`,
+ * `vraceno=0` u obou) a LCD presto nic ⇒ zvetsili jsme jen **YUV preview**
+ * buffer (`FUN_00166080` case 0xd/0xe), ale `C0F11394` je **develop-OUT SIZE**
+ * a develop pise do JINEHO bufferu (`C0F04A08`/`hdadr`).
+ * ⇒ [[project_B1367_GEOMETRIE_SEDI_vada_je_v_poslednim_stupni_2026_09_02]]
+ *
+ * Cil: **`0x4EE00000`** — presne to misto, ktere nam **uvolnil vlastni presun**
+ * nahledoveho ringu do `sel 0xc`. Puvodni `0xd`+`0xe` = `0x4EE00000..0x4F744000`
+ * = 0x944000, a `HD_NEED = 2340*3808 = 0x87F780` se tam vejde
+ * (konec `0x4F67F780`). Je to **Canonuv obrazovy rozsah**, o kterem B1364
+ * dolozil, ze do nej DMA pise — na rozdil od `srm` (B1363, mrtve).
+ *
+ * ⚠️ B1246 timhle smerem skoncil **tvrdym hangem** — ale sel do **`shoot`**
+ * pameti (`via=3`). Tady se nic nealokuje, jde se na uvolnenou adresu.
+ * Riziko zustava; proto je substituce **hradlovana na 1x3**, aby se
+ * 3x3 a x5 vubec nedotkla. */
+#define HDB2_ON   0   /* B1371: VYP — `C0F04A08` neni per-snimkova cesta (B1369) a dela sedy noise */
+#define HDB2_ADDR 0x4EE00000u
+    /* 🐛 B1368: pouzil jsem `hd_addr`, jenze tu promennou plni i `hd_probe()`
+     * z `srm` — v logu vyslo `hd_addr=4801000`, tedy presne ta oblast, o ktere
+     * B1363 dolozil, ze do ni obrazovy DMA **nepise**. Hypoteza se tim vubec
+     * netestovala. ⇒ B1369 pouziva **`HDB2_ADDR` primo**, zadnou sdilenou promennou.
+     * A `C0F04A10` mel hradlo `== 0x04FA0EE0`, ktere nesedlo (`sub=0`)
+     * ⇒ nejdriv se nativni hodnota jen ZAZNAMENA, nesubstituuje.
+     * Nativni `C0F04A08` v 1x3 bylo `0x006A3000` (`pred=6a3000`). */
+    if (HDB2_ON && shamem_read(0xC0F06804u) == 0x0962011Bu) {
+        if (r == 0xC0F04A08u && regs[1] != HDB2_ADDR) {
+            hdb2_pre = regs[1];
+            regs[1] = HDB2_ADDR; a08_sub++;
+        } else if (r == 0xC0F04A10u) {
+            hdb2_a10 = regs[1];        /* B1369: zatim JEN zaznam */
+            a10_seen++;
+        }
+    } else if (hd_addr && te2_n) {
         if (r == 0xC0F04A08u && regs[1] != hd_addr) {
             regs[1] = hd_addr; a08_sub++;
         } else if (r == 0xC0F04A10u && regs[1] == 0x04FA0EE0u) {
@@ -1978,11 +2321,18 @@ static void vsp_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
 #define HOOK_SSLT  1
 #define HOOK_B4    1
 #define HOOK_EDO   1   /* B1313 */
-#define HOOK_GEN   1   /* B1313 */
+#define HOOK_GEN   0   /* B1357: VYP — `# HOOKHITS gen=0` ve vsech bezech; uvolnuje slot cache-locku pro VBUF */
 #define HOOK_ROV   1   /* B1313 */
 #define HOOK_SED   1   /* B1313 */
-#define HOOK_SEL   1   /* B1313 */
-#define PV_ON   1
+#define HOOK_SEL   0   /* B1357: VYP — `# HOOKHITS sel=0` (ins=0 hits=0); uvolnuje slot pro VBUF */
+/* 🐛 B1366: `PV_ON=0` UMLCELO I `PVIN`. Blok `if (PV_ON && ...)` na r. 5358
+ * OBALUJE i substituci `+0x15c/+0x164` (r. 5419), takze `# PVIN on=1` tisklo
+ * jedna, ale `subs=0` — hodnota 2340 se do payloadu nikdy nedostala.
+ * Dukaz z aritmetiky tehoz behu: `outV = +0x164 * 637/1170`, a `1A00C = 2b4076f`
+ * = 1904 x **693**; `693 * 1170/637 = 1273` ⇒ na vstupu bylo **nativnich 1274**,
+ * ne nasich 2340. ⇒ sada byla neuplna kvuli **memu vlastnimu hradlu**.
+ * ⇒ [[feedback_priznak_on_1_neznamena_ze_blok_bezi]] */
+#define PV_ON   1   /* B1367: ZAP — bez nej se `PVIN` (+0x164=2340) vubec neprovede */
 /* ══ B1329 — DRUHA PULKA: VSTUPNI V, aby vystup sedl na 1904x1274 ══════════
  * B1328 (`g1=0` samo) ukazal, ze `g1` prepina vstup na **x5 geometrii**
  * (`1A00C`/`1155C` = 1152x768), a user videl na LCD **pruhy** — ne zamrzly
@@ -2261,7 +2611,7 @@ static volatile uint32_t pvr_n0 = 0, pvr_d0 = 0, pvr_n1 = 0, pvr_d1 = 0, pvr_s =
  *     obsah roztazen 119/80 : 107/120 = **1,668x** = desqueeze
  * `+0x144` a `+0x188` zustavaji NATIVNI — `outV` je nepouziva a `+0x188`
  * (kapacita) delalo ERR70 (B1277..B1281).                                   */
-#define ERT_ON    1   /* B1349: ZAP */
+#define ERT_ON    1   /* B1366: ZAP — pomer 637/1170 (2340 -> 1274) patri do sady */
 #define ERT_ROW   0x01E4C2BCu      /* radek 1 = X1/1x3 */
 /* ══ B1345 — CELY SNIMEK MISTO HORNICH 65 % ═══════════════════════════════
  * User: „2340 se nezkousi proc?" — a odpoved se dneskem zmenila.
@@ -2294,12 +2644,12 @@ static volatile uint32_t pvr_n0 = 0, pvr_d0 = 0, pvr_n1 = 0, pvr_d1 = 0, pvr_s =
 #define ERT_VD    1170u
 static volatile uint32_t ert_try = 0, ert_ok = 0, ert_pre = 0;
 
-#define PVIN_ON   1   /* B1349: ZAP */                /* vstupni rozmery do payloadu */
+#define PVIN_ON   1   /* B1366: ZAP — `+0x164 = 2340` (vstup pro EEKO) */                /* vstupni rozmery do payloadu */
 #define PVIN_H    0u               /* 0 = `+0x15c` NEPSAT (zustava nativnich 1904) */
 #define PVIN_V    2340u            /* B1349: +0x164 = 2340 (ingest ho ted dodava) */            /* +0x164 ⇒ outV = 2340*637/1170 = 1274 */
 static volatile uint32_t pvin_s = 0, pvin_h0 = 0, pvin_v0 = 0;
 
-#define EPX_ON    1   /* B1349: ZAP — bypass EEKA vyrazen (overeno B1343) */
+#define EPX_ON    1   /* B1366: ZAP — bez nej se radek pomeru neuplatni (overeno B1343) */
 #define EPX_ADDR  0x01E151DCu
 #define EPX_ORIG  0xF8D8B950u
 #define EPX_NOP   0xF8D8BF00u
@@ -2393,6 +2743,7 @@ static volatile uint32_t pve_r394 = 0, pve_ra0c = 0, pve_r55c = 0;
 #define PVTL_N 24
 static volatile uint16_t pvtl_t[PVTL_N];
 static volatile uint32_t pvtl_a[PVTL_N], pvtl_q[PVTL_N];
+static volatile uint32_t pvtl_c[PVTL_N];   /* B1352 — `C0F1155C` v case (dosud jen na konci behu) */
 static volatile uint8_t  pvtl_r[PVTL_N], pvtl_m[PVTL_N];
 static volatile int      pvtl_n = 0;
 static volatile uint32_t pve_n = 0, pve_d = 0, pve_h = 0, pve_v = 0;
@@ -4283,13 +4634,120 @@ static void pl_write(void)
 
     /* B1330 — casova osa na jeden radek; prezije pretoceni logu */
     n += snprintf(b + n, sizeof(b) - (unsigned)n,
-        "# PVTL cas_ds:1A00C:11394:rot:je1x3  (rot 0 = LV nerotuje)\n# PVTL");
+        "# PVTL cas_ds:1A00C:11394:1155C:rot:je1x3  (rot 0 = LV nerotuje)\n# PVTL");
     for (int q = 0; q < pvtl_n; q++)
-        n += snprintf(b + n, sizeof(b) - (unsigned)n, " %d:%x:%x:%d:%d",
+        n += snprintf(b + n, sizeof(b) - (unsigned)n, " %d:%x:%x:%x:%d:%d",
             (int)pvtl_t[q], (unsigned)pvtl_a[q], (unsigned)pvtl_q[q],
+            (unsigned)pvtl_c[q],                       /* B1352 */
             (int)pvtl_r[q], (int)pvtl_m[q]);
     n += snprintf(b + n, sizeof(b) - (unsigned)n, "\n");
-    if (n > (int)sizeof(b) - 400) { FIO_WriteFile(f, b, n); n = 0; }
+    /* B1370 — histogram kanalu `SetEDmac`. Sbira se uz od B1237 (`sedh_*`),
+     * ale NIKDY se netiskl — a pritom `SED hits=12342` za beh ⇒ tady je videt,
+     * ktery kanal nese develop-OUT a na jakou adresu, misto hadani u `C0F04A08`
+     * (ten se v 1x3 pise **jednou** a `C0F04A10` **vubec**, B1369). */
+    /* B1371 — `r2` NENI adresa bufferu, ale **ukazatel na deskriptor**
+     * (`SetEDmac(ch, ?, struct, flags)`; hodnoty `0x325c0`, `0x17cf28`, ... jsou
+     * male = RAM struktury). Adresa bufferu lezi UVNITR te struktury
+     * (stara pamet: `EDMAC_9_Vertical_1 = struct + 0x20`).
+     * ⇒ vypsat prvnich 16 slov deskriptoru u kanalu, ktere se pisou per-snimek.
+     * Nejaktivnejsi je **ch24 (0x18)** — 2113 volani a jediny tvrde overeny
+     * kanal na 5D3 (B1237). ⇒ [[project_B1370_SEDH_ch24_je_kandidat_2026_09_02]] */
+    n += snprintf(b + n, sizeof(b) - (unsigned)n,
+        "# SEDH kanaly SetEDmac (ch: pocet, r2 = UKAZATEL NA DESKRIPTOR, priznak r3)\n");
+    for (uint32_t ch = 0; ch < 32u; ch++) {
+        if (!sedh_n[ch]) continue;
+        n += snprintf(b + n, sizeof(b) - (unsigned)n,
+            "SEDH ch=%d n=%d r2=%x fl=%x\n",
+            (int)ch, (int)sedh_n[ch], (unsigned)sedh_r2[ch], (unsigned)sedh_fl[ch]);
+        if (n > (int)sizeof(b) - 300) { FIO_WriteFile(f, b, n); n = 0; }
+    }
+    if (n) { FIO_WriteFile(f, b, n); n = 0; }
+    /* B1371 — obsah deskriptoru u per-snimkovych kanalu (hledame adresu bufferu) */
+    for (uint32_t ch = 0; ch < 32u; ch++) {
+        if (sedh_n[ch] < 100u || !sedh_r2[ch]) continue;   /* jen per-snimkove */
+        n += snprintf(b + n, sizeof(b) - (unsigned)n, "SEDD ch=%d @%x:", (int)ch, (unsigned)sedh_r2[ch]);
+        for (int w = 0; w < 16; w++)
+            n += snprintf(b + n, sizeof(b) - (unsigned)n, " %x", (unsigned)MEM(sedh_r2[ch] + 4u * (uint32_t)w));
+        n += snprintf(b + n, sizeof(b) - (unsigned)n, "\n");
+        if (n) { FIO_WriteFile(f, b, n); n = 0; }
+    }
+    n += snprintf(b + n, sizeof(b) - (unsigned)n,
+        "# HDB2 on=%d cil=%x | C0F04A08 sub=%d (nativ pred=%x) | C0F04A10 videl=%d nativ=%x"
+        "   (potreba %x = 2340x3808; A10 se zatim JEN cte)\n",
+        (int)HDB2_ON, (unsigned)HDB2_ADDR, (int)a08_sub, (unsigned)hdb2_pre,
+        (int)a10_seen, (unsigned)hdb2_a10, (unsigned)HD_NEED);
+    if (n) { FIO_WriteFile(f, b, n); n = 0; }
+
+    /* B1352 — vlastni blok, vlastni bezpodminecny flush pred i po
+     * ([[feedback_log_buffer_pretekl_a_blok_zmizel]]); zamerne NENI soucasti
+     * velkeho `snprintf`, aby nemohl posunout poradi argumentu
+     * ([[feedback_argumenty_v_poradi_formatu]]). */
+    if (n) { FIO_WriteFile(f, b, n); n = 0; }
+    /* B1357 — alokator LV bufferu, vlastni blok + vlastni flush */
+    n += snprintf(b + n, sizeof(b) - (unsigned)n,
+        "# VBUF ret=%d hitu=%d ruznych=%d | case0x6 = base 4ee00000 size 4a2000 = 1275 radku"
+        "  (V=2340 potrebuje 87f780; 0x6+0x7 souvisle = 944000 ⇒ VEJDE SE)\n",
+        (int)vbuf_ret, (int)vb_hits, (int)vb_n);
+    for (uint32_t q = 0; q < vb_n; q++)
+        n += snprintf(b + n, sizeof(b) - (unsigned)n,
+            "VBUF base=%x size=%x konec=%x n=%d pool=%x sel=%x%s\n",
+            (unsigned)vb_base[q], (unsigned)vb_size[q],
+            (unsigned)(vb_base[q] + vb_size[q]), (int)vb_cnt[q],
+            (unsigned)vb_r12[q], (unsigned)vb_lr[q],
+            vb_base[q] == 0x4EE00000u ? "   <- case 0x6 = LV PREVIEW" :
+            vb_base[q] == 0x4F2A2000u ? "   <- case 0x7 = soused" : "");
+    n += snprintf(b + n, sizeof(b) - (unsigned)n,
+        "# VBR on=%d ok=%d try=%d via=%d (1=shoot 2=srm) | chunk=%x raw=%x  (potreba %x)\n"
+        "# VBR cile: %x %x %x  size=%x | sub=%d/%d/%d t_posl=%d\n",
+        (int)VBR_ON, (int)vbr_ok, (int)vbr_try, (int)vbr_via,
+        (unsigned)vbr_got, (unsigned)vbr_raw, (unsigned)VBR_NEED,
+        (unsigned)vbr_to[0], (unsigned)vbr_to[1], (unsigned)vbr_to[2], (unsigned)VBR_ONE,
+        (int)vbr_sub[0], (int)vbr_sub[1], (int)vbr_sub[2], (int)vbr_last);
+    n += snprintf(b + n, sizeof(b) - (unsigned)n,
+        "# VBT ret=%d hitu=%d ruznych=%d  (spolecny tail = VSECHNY ostatni case; selektor = idx+7)\n",
+        (int)vbt_ret, (int)vbt_hits, (int)vbt_n);
+    for (uint32_t q = 0; q < vbt_n; q++)
+        n += snprintf(b + n, sizeof(b) - (unsigned)n,
+            "VBT base=%x size=%x konec=%x n=%d sel=%x\n",
+            (unsigned)vbt_base[q], (unsigned)vbt_size[q],
+            (unsigned)(vbt_base[q] + vbt_size[q]), (int)vbt_cnt[q], (unsigned)vbt_sel[q]);
+    if (n) { FIO_WriteFile(f, b, n); n = 0; }
+    n += snprintf(b + n, sizeof(b) - (unsigned)n,
+        "# VB3 pasma vysky v nasem bufferu (radky 0-99 / 1200-1299 / 2200-2299), %d vzorku:\n"
+        "# VB3 A: %x %x %x %x\n"
+        "# VB3 B: %x %x %x %x\n"
+        "# VB3 C: %x %x %x %x   <- kdyz se C MENI, develop dodava celych 2340 radku\n"
+        "# VBUF7 NAS buffer (%x): vzorku=%d h1=%x h2=%x   (h1!=h2 = data tam chodi ⇒ chyba je v cteni/cache; h1==h2 = DMA tam nepise)\n",
+        (int)vb3_n,
+        (unsigned)vb3_h[0][0],(unsigned)vb3_h[0][1],(unsigned)vb3_h[0][2],(unsigned)vb3_h[0][3],
+        (unsigned)vb3_h[1][0],(unsigned)vb3_h[1][1],(unsigned)vb3_h[1][2],(unsigned)vb3_h[1][3],
+        (unsigned)vb3_h[2][0],(unsigned)vb3_h[2][1],(unsigned)vb3_h[2][2],(unsigned)vb3_h[2][3],
+        (unsigned)(vbr_ok ? vbr_to[0] : 0x4EE00000u), (int)vb7_n, (unsigned)vb7_h1, (unsigned)vb7_h2);
+    if (n) { FIO_WriteFile(f, b, n); n = 0; }
+
+    /* B1356 — senzorovy bin, vlastni blok + vlastni flush */
+    n += snprintf(b + n, sizeof(b) - (unsigned)n,
+        "# BIN on=%d t=%d | 08030 videl=%d sub=%d %x->%x | 08038 videl=%d sub=%d %x->%x"
+        " | 08024 videl=%d sub=%d %x->%x   (ceka se 1717->b8b, 800->400, 1008->1108)\n"
+        "# BIN ted: 08030=%x 08038=%x 08024=%x\n",
+        (int)BIN_ON, (int)bin_t,
+        (int)bin_seen[0], (int)bin_sub[0], (unsigned)bin_pre[0], (unsigned)bin_post[0],
+        (int)bin_seen[1], (int)bin_sub[1], (unsigned)bin_pre[1], (unsigned)bin_post[1],
+        (int)bin_seen[2], (int)bin_sub[2], (unsigned)bin_pre[2], (unsigned)bin_post[2],
+        (unsigned)shamem_read(0xC0F08030u), (unsigned)shamem_read(0xC0F08038u),
+        (unsigned)shamem_read(0xC0F08024u));
+    if (n) { FIO_WriteFile(f, b, n); n = 0; }
+    for (int k = 0; k < 8; k++)
+        b4oc_now[k] = (uint32_t)shamem_read(0xC0F11548u + 4u * (uint32_t)k);
+    n += snprintf(b + n, sizeof(b) - (unsigned)n,
+        "# B4OC re-assert oktetu: pokusu=%d dosedlo=%d vraceno=%d"
+        " | oct TED: %x %x %x %x %x %x %x %x"
+        "  (ceka se 1155C = 923076f; B1350 mel po zapisu 0 27d0492 90000 0 4f9 923076f 0 0)\n",
+        (int)b4oc_try, (int)b4oc_land, (int)b4oc_rev,
+        (unsigned)b4oc_now[0], (unsigned)b4oc_now[1], (unsigned)b4oc_now[2],
+        (unsigned)b4oc_now[3], (unsigned)b4oc_now[4], (unsigned)b4oc_now[5],
+        (unsigned)b4oc_now[6], (unsigned)b4oc_now[7]);
+    if (n) { FIO_WriteFile(f, b, n); n = 0; }
     /* 🐛 B1343 — v B1342 se cely tenhle blok NEVYTISKL. Buffer `b` ma 4096 B
      * a dnesni pribytky (`# EW`, siroky `# VSP`, `# PVTL`) ho pred timhle
      * velkym `snprintf` uz temer naplnily ⇒ truncace, `n` prelezlo `sizeof(b)`
@@ -4313,7 +4771,7 @@ static void pl_write(void)
         " | burst %x %x %x %x\n"
         "# RA ted: 3b054=%x 3b070=%x 3b074=%x 3b0bc=%x | pozdni hotovo=%d n=%d\n"
         "# ERT on=%d pokus=%d ok=%d | radek1 @%x pred=%d -> H %d/%d V %d/%d\n"
-        "# PVIN on=%d subs=%d | +0x15c %d->%d  +0x164 %d->%d  (B1346: vstupy nativni, outV = 1274*107/120 = 1136)\n"
+        "# PVIN on=%d subs=%d | +0x15c %d->%d  +0x164 %d->%d   ⚠️ bezi jen kdyz PV_ON=1 a jeho hradlo sedne (viz # PV hits)\n"
         "# B4RA on=%d pokusu=%d dosedlo=%d vraceno=%d t_posl=%d | 11394 ted=%x (ceka se 923076f)\n"
         "# EPX on=%d pokus=%d ok=%d t=%d | @%x pred=%x po=%x  (ceka se pred=f8d8b950 po=f8d8bf00)\n"
         "# PVST on=%d subs=%d | +0x150 nativ=%d -> zapsano=%d  (B1340 stride)\n"
@@ -4888,11 +5346,21 @@ static void sel_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
  * tehdy chybela prave druha pulka a `C0F1A00C` zustaval nativni.
  * Cisla srovnana tak, aby OBE pulky rikaly TOTEZ: **2340 dovnitr → 1274 ven**
  * (dnes overeno, ze vystup musi sednout na platno, jinak zamrzne).          */
-#define B4SET 1
+#define B4SET 1   /* B1366: ZAP — ingest + develop-OUT + oktet, ted uz do VELKEHO bufferu */
 static volatile uint32_t b4set_n = 0;
 static uint32_t b4set_t = 0, b4set_oct[8], b4set_prod[3];
 static uint32_t b4s_edmac[] = { 0xC0F26808u, 0x0188F800u,
                                 0xC0F26810u, 0x09230010u, 0xFFFFFFFFu };
+/* B1355 — `C0F11394` VYNDANO. B1354 dolozil pravidlo: kazdy vzorek, kde je
+ * `11394 = 0x0923076F` v platnosti, ma `rot = 0`; jakmile se vrati na nativ,
+ * LV se rozjede (i uprostred behu). Koherence s nasi hodnotou to nezachrani
+ * (B1352 = koherentni, vytrvale, mrtve).
+ * ⇒ [[project_B1354_PRAVIDLO_11394_2340_zastavuje_LV_2026_09_02]]
+ * Zustava jen producent + EDMAC velikost; develop-OUT se necha nativni. */
+/* B1366 — `C0F11394` ZPET do sady. B1355 ho vyndal, protoze kazda jeho
+ * nenativni platnost zastavila LV — jenze [[project_STROP_1274_JE_FYZICKY_BUFFER_2026_09_02]]
+ * ukazal, ze to nebyla obrana, ale **hladoveni**: buffer mel 1275 radku.
+ * Ted ma 2340 radku (`VBR_ONE = 0x880000`), takze deklarace 2340 uz ma krytí. */
 static uint32_t b4s_prod[]  = { 0xC0F08184u, 0x00000923u,
                                 0xC0F38024u, 0x09230207u,
                                 0xC0F11394u, 0x0923076Fu, 0xFFFFFFFFu };
@@ -4920,12 +5388,18 @@ static void b4ra_step(void)
 {
     if (!B4RA_ON || !b4set_n || b4ra_try >= B4RA_MAX) return;
     if (shamem_read(0xC0F06804u) != 0x0962011Bu) return;
-    uint32_t cur = (uint32_t)shamem_read(0xC0F11394u);
-    if (cur == 0x0923076Fu) return;                 /* uz drzi, nesahat */
-    if (b4ra_try) b4ra_rev++;                       /* vratilo se po nasem zapisu */
+    /* B1355 — hlida se uz JEN `C0F1155C`. `C0F11394` do sady nepatri
+     * (kazda jeho nenativni platnost = `rot 0`, B1354), takze se ani
+     * nepouziva jako spoust. */
+    uint32_t oct = (uint32_t)shamem_read(0xC0F1155Cu);
+    uint32_t cur = (uint32_t)shamem_read(0xC0F11394u);   /* B1366: zpet i develop-OUT */
+    if (oct == 0x0923076Fu && cur == 0x0923076Fu) return;   /* obe drzi, nesahat */
+    if (b4ra_try) b4oc_rev++;                       /* vratilo se po nasem zapisu */
     b4ra_try++;
-    engio_write(b4s_prod);
-    if ((uint32_t)shamem_read(0xC0F11394u) == 0x0923076Fu) b4ra_land++;
+    b4oc_try++;
+    engio_write(b4s_prod);                          /* poradi jako pri B4SET */
+    engio_write(b4s_oct);                           /* (prod -> oct), koherentne */
+    if ((uint32_t)shamem_read(0xC0F1155Cu) == 0x0923076Fu) { b4ra_land++; b4oc_land++; }
     b4ra_t = (uint32_t)get_ms_clock();
 }
 
@@ -6196,6 +6670,47 @@ static unsigned int cam_dump_poll(unsigned int ctx)
         if (pve_v > pve_vmax) pve_vmax = pve_v;
         if (pve_h < pve_hmin) pve_hmin = pve_h;
         if (pve_h > pve_hmax) pve_hmax = pve_h;
+        /* B1357 (c) — zije oblast case 0x7 (0x4F2A2000)? jen CTENI, 2x s odstupem */
+        /* ══ B1372 — PISE DEVELOP DO NASEHO BUFFERU CELOU VYSKU? ═════════════
+         * Nejdulezitejsi otevrena otazka: dodava develop 2340 radku, nebo porad
+         * jen 1274? Meri se to primo v obsahu naseho bufferu, tremi pasmy
+         * po `stride = 3808 B`:
+         *    A: radky 0..99        (vzdy zapsane)
+         *    B: radky 1200..1299   (tesne pod starym stropem 1274)
+         *    C: radky 2200..2299   (jen kdyz se dodava celych 2340)
+         * Kdyz se **C mezi vzorky meni**, develop **produkuje celou vysku**
+         * a vada je uz jen na displejove strane. Kdyz C stoji, produkce
+         * porad konci na 1274 a hleda se dal proti proudu. */
+        if (VBUF_ON && vbr_ok && vb3_n < 4) {
+            uint32_t base = vbr_to[0];
+            for (int band = 0; band < 3; band++) {
+                uint32_t row0 = band == 0 ? 0u : (band == 1 ? 1200u : 2200u);
+                uint32_t h = 0;
+                for (int i = 0; i < 32; i++)
+                    h = (h << 1) ^ MEM(base + (row0 + (uint32_t)i * 3u) * 3808u);
+                vb3_h[band][vb3_n] = h;
+            }
+            vb3_n++;
+        }
+        if (VBUF_ON && vb7_n < 4) {
+            uint32_t h = 0;
+            /* B1363 — hashovat NAS VLASTNI buffer: pise do nej vubec nekdo?
+             * B1362: alokace vysla (`srm`, 39 MB, cile 4801000/5081000/5901000),
+             * substituce dosedla (642/637/640), **a `# PLBUF gcfg=5901000`
+             * dokazuje, ze se nase adresa PROPAGOVALA az do `g_config`**
+             * ⇒ neni pravda, ze si nekdo drzi starou adresu. Presto je LCD
+             * buffer konstantni smeti (`# DGS ZAMRZLO`, hash `1d4ac300`/`d7560000`).
+             * Zbyvaji dve moznosti a tenhle hash je rozlisi:
+             *   obsah se MENI  ⇒ data tam chodi, ale konzument je necte spravne
+             *                    (cache/alias — SRM vraci `raw=44800064`, my
+             *                     strhavame bit 0x40000000 a davame `04801000`)
+             *   obsah je MRTVY ⇒ do te oblasti DMA vubec nepise (jina pametova
+             *                    oblast nez Canonovych 0x4Exxxxxx = nedosazitelna) */
+            uint32_t vbase = vbr_ok ? vbr_to[0] : 0x4EE00000u;
+            for (int i = 0; i < 32; i++) h = (h << 1) ^ MEM(vbase + (uint32_t)i * 0x20000u);
+            if (!vb7_n) vb7_h1 = h; else vb7_h2 = h;
+            vb7_n++;
+        }
         epx_apply();          /* B1342 — jednou, jakmile bezi poll */
         b4ra_step();          /* B1350 — udrzet 11394 proti prepisovaci */
         ert_apply();          /* B1344 — pomer do radku 1 */
@@ -6206,6 +6721,7 @@ static unsigned int cam_dump_poll(unsigned int ctx)
             pvtl_t[pvtl_n] = (uint16_t)(now / 100);      /* desetiny sekundy */
             pvtl_a[pvtl_n] = pve_ra0c;
             pvtl_q[pvtl_n] = pve_r394;
+            pvtl_c[pvtl_n] = pve_r55c;          /* B1352 */
             {   uint32_t rc = dg_rot_n ? dg_rot_chg[(dg_rot_n - 1u) % DG_RING] : 0u;
                 pvtl_r[pvtl_n] = (uint8_t)(rc > 255u ? 255u : rc);
                 /* B1331 — bez tohohle nejde poznat, jestli `rot` patri 3x3 nebo 1x3 */
@@ -6615,6 +7131,7 @@ static unsigned int cam_dump_poll(unsigned int ctx)
 
 static unsigned int cam_dump_init(void)
 {
+    vbr_alloc();      /* B1362 — pamet pri nacteni modulu, NE za behu LV */
     t_init = (uint32_t)get_ms_clock();
     /* R062: pamet pro diferencni mapu — z INIT tasku, jinak `srm` vraci NULL
      * ⇒ [[project_R049_alokace_vysla_adresa_je_spatna_2026_08_29]] */
@@ -6698,6 +7215,14 @@ static unsigned int cam_dump_init(void)
                                    "cam_dump SED: SetEDmac ch10 = HD develop-OUT");
 
     /* R042 — selektor konfigurace (Bilaluv "select/toggle among YUV configuration") */
+    /* B1357 — pasivni sonda alokatoru LV bufferu (nic nemeni) */
+    if (VBUF_ON)
+    vbuf_ret = patch_hook_function(VBUF_ADDR, VBUF_ORIG, &vbuf_hook,
+                                   "cam_dump VBUF: FUN_00166080 store (case 0xd/0xe)");
+    if (VBUF_ON)
+    vbt_ret = patch_hook_function(VBT_ADDR, VBT_ORIG, &vbuf_tail_hook,
+                                  "cam_dump VBT: FUN_00166080 spolecny tail");
+
     if (HOOK_SEL)
     sel_ret = patch_hook_function(SEL_HOOK_ADDR, SEL_HOOK_ORIG, &sel_hook,
                                   "cam_dump SEL: FUN_ff323660 (vyber konfigurace podle idx)");
