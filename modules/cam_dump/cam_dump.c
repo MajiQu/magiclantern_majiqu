@@ -1541,7 +1541,7 @@ static volatile uint32_t ew_cnt[9];
  * ⇒ stejne reseni: **slot na (registr, rezim)**, v nem posledni hodnota
  *   a pocet. 4 rezimy staci (3x3 / 1x3 / x5 / x10).                        */
 /* B1350 — deklarace musi byt PRED vypisem (ten je driv nez `b4_hook`) */
-#define B4RA_ON   1   /* B1366: ZAP — sadu je nutne udrzet (B1354: bez toho se vrati do ~2 s) */
+#define B4RA_ON   0   /* B1373: VYP — nic nenativniho na vystupu se uz nedrzi */
 #define B4RA_MAX  30
 static volatile uint32_t b4ra_try = 0, b4ra_land = 0, b4ra_rev = 0, b4ra_t = 0;
 
@@ -1555,6 +1555,9 @@ static volatile uint32_t b4ra_try = 0, b4ra_land = 0, b4ra_rev = 0, b4ra_t = 0;
  * ⇒ tentyz lek na tentyz jev; hodnoty se NEMENI, meni se jen vytrvalost,
  *   aby zustala jedina promenna. */
 static volatile uint32_t b4oc_try = 0, b4oc_land = 0, b4oc_rev = 0;
+/* B1378 — shrink jen pres pomerove pole `C0F1154C` (deklarace musi byt PRED vypisem) */
+#define RAT_ON 1
+static volatile uint32_t rat_n = 0, rat_pre = 0, rat_post = 0;
 static volatile uint32_t b4oc_now[8];
 
 #define EW_M 4
@@ -1616,6 +1619,18 @@ static volatile uint32_t bin_seen[3], bin_sub[3], bin_pre[3], bin_post[3], bin_t
  *       se nic nezabije).
  * ⚠️ Stary plan `base->0x4F744000, size->0x880000` je MRTVY: za 0x4F744000
  * lezi case 0xa (0x4FE44000) ⇒ realna mezera je jen 0x700000 = 7,00 MB. */
+/* B1374 — EDMAC#9 vertikalni pocet: nativ 0x437 (1080) -> plne FOV 0x923 (2340) */
+/* B1380 — hodnoty ADTG senzorove decimace, plni je crop_rec (weak extern) */
+extern volatile uint32_t __attribute__((weak)) b1380_skip;
+extern volatile uint32_t __attribute__((weak)) b1380_lc1;
+extern volatile uint32_t __attribute__((weak)) b1380_lc2;
+extern volatile uint32_t __attribute__((weak)) b1380_hits;
+extern volatile uint32_t __attribute__((weak)) b1380_seen;
+
+#define E9V_ON  1
+#define E9V_YA  0x923u
+static volatile uint32_t e9v_seen = 0, e9v_subs = 0, e9v_nat = 0, e9v_after = 0;
+
 #define VBUF_ON     1
 #define VBUF_ADDR   0xFF166170u
 #define VBUF_ORIG   0xE5802000u        /* str r2,[r0] — cteno z ROM, nehadano */
@@ -1668,7 +1683,7 @@ static volatile uint32_t vb3_h[3][4], vb3_n = 0;   /* B1372 — tri pasma vysky 
  * `srm_malloc_suite(0)` uz v R049/R050 **dal 39 MB** ⇒ na nasich
  * 3 x 0x880000 = 0x1980000 (25,5 MB) to staci.
  * Adresa se zarovna na 4 kB a **odstrani se UNCACHEABLE alias** (jako `hd_fix`). */
-#define VBR_ON    1
+#define VBR_ON    0   /* B1373: VYP — nativni buffery jako v B946 (presun jen degradoval) */
 /* B1365 — ROZDELIT „PRESUN" A „ZVETSENI".
  * B1364: cil v Canonove rozsahu (`0x4D320000`) **data uz dostava**
  * (`# VBUF7 h1=60aaaa00 h2=201d2420`, poprve `h1!=h2`) a **cely retez souhlasi**
@@ -1745,6 +1760,25 @@ static uint32_t vbr_take(struct memSuite *su)
  * ⚠️ Kdyby user prepnul do foto rezimu, `sel 0xc` se alokuje a kolidovalo by to.
  *    Pro LV pokus prijatelne.
  * `srm` uz nealokujeme (a tim se ani neblokuje half-shutter). */
+/* ══ B1373 — SYNTEZA S B946: VSTUPY 2340, VYSTUPY NATIVNI ═════════════════
+ * **B946** byl stav, kdy displej ZIL (`LVBUF: LIVE chg=373`, **23,3 fp/s**,
+ * zadny Err70) a obraz mel jen „duchy + pruh smeti dole". Jeho sada:
+ *     `08184 = 2401` (ingest otevren) + EDMAC redirect
+ *     a **VSECHNO DOWNSTREAM NATIVNI**: `11394 = 1a00c = 4f9076f`,
+ *     `g144/g164/g188 = 4fa`, scaler netknuty (`11ac8=80000000`, `11acc=0`)
+ * ⇒ [[project_b946_pair_applied_ratio_missing_2026_08_20]], jehoz vlastni zaver:
+ *   *„par je ENABLER, ne fix. Druha polovina = POMER ve scaleru."*
+ *
+ * Tu druhou polovinu jsme od B1352 zkouseli **spatne**: forsovali jsme
+ * `11394` a `1155C` na 2340, tedy **VYSTUPY**. Dnesni serie ukazala, ze kazdy
+ * nenativni vystup displej zabije, zatimco B1354 (vse nativni) zil 27 s.
+ *
+ * 🔑 S pomerem `637/1170` vyjde `outV = 2340 * 637/1170 = **1274** = NATIV`.
+ * Staci tedy rict 2340 jen na **VSTUPU** (`08184`, `+0x164`) a nechat EEKO,
+ * aby si vystup spocital — a ten zustane nativni.
+ * ⇒ zadny nenativni vystup ⇒ podle dnesniho pravidla ma displej **zit**,
+ *   a pritom se konecne uplatni shrink, ktery B946 chybel (dnes ho umime
+ *   zapnout patchem bypassu `EPX`, B1343 — to B946/B947 jeste nemely). */
 #define VBR_SRM 0
 static void vbr_alloc(void)
 {
@@ -2332,7 +2366,7 @@ static void vsp_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
  * = 1904 x **693**; `693 * 1170/637 = 1273` ⇒ na vstupu bylo **nativnich 1274**,
  * ne nasich 2340. ⇒ sada byla neuplna kvuli **memu vlastnimu hradlu**.
  * ⇒ [[feedback_priznak_on_1_neznamena_ze_blok_bezi]] */
-#define PV_ON   1   /* B1367: ZAP — bez nej se `PVIN` (+0x164=2340) vubec neprovede */
+#define PV_ON   0   /* B1378: VYP — sam pise 2340 do V-trojice, tedy tentyz vstup */
 /* ══ B1329 — DRUHA PULKA: VSTUPNI V, aby vystup sedl na 1904x1274 ══════════
  * B1328 (`g1=0` samo) ukazal, ze `g1` prepina vstup na **x5 geometrii**
  * (`1A00C`/`1155C` = 1152x768), a user videl na LCD **pruhy** — ne zamrzly
@@ -2611,7 +2645,7 @@ static volatile uint32_t pvr_n0 = 0, pvr_d0 = 0, pvr_n1 = 0, pvr_d1 = 0, pvr_s =
  *     obsah roztazen 119/80 : 107/120 = **1,668x** = desqueeze
  * `+0x144` a `+0x188` zustavaji NATIVNI — `outV` je nepouziva a `+0x188`
  * (kapacita) delalo ERR70 (B1277..B1281).                                   */
-#define ERT_ON    1   /* B1366: ZAP — pomer 637/1170 (2340 -> 1274) patri do sady */
+#define ERT_ON    0   /* B1378: VYP — s PVIN, viz nize */
 #define ERT_ROW   0x01E4C2BCu      /* radek 1 = X1/1x3 */
 /* ══ B1345 — CELY SNIMEK MISTO HORNICH 65 % ═══════════════════════════════
  * User: „2340 se nezkousi proc?" — a odpoved se dneskem zmenila.
@@ -2644,12 +2678,12 @@ static volatile uint32_t pvr_n0 = 0, pvr_d0 = 0, pvr_n1 = 0, pvr_d1 = 0, pvr_s =
 #define ERT_VD    1170u
 static volatile uint32_t ert_try = 0, ert_ok = 0, ert_pre = 0;
 
-#define PVIN_ON   1   /* B1366: ZAP — `+0x164 = 2340` (vstup pro EEKO) */                /* vstupni rozmery do payloadu */
+#define PVIN_ON   0   /* B1378: VYP — PODRUHE dolozeno, ze `+0x164=2340` srazi `11394` na x5 */                /* vstupni rozmery do payloadu */
 #define PVIN_H    0u               /* 0 = `+0x15c` NEPSAT (zustava nativnich 1904) */
 #define PVIN_V    2340u            /* B1349: +0x164 = 2340 (ingest ho ted dodava) */            /* +0x164 ⇒ outV = 2340*637/1170 = 1274 */
 static volatile uint32_t pvin_s = 0, pvin_h0 = 0, pvin_v0 = 0;
 
-#define EPX_ON    1   /* B1366: ZAP — bez nej se radek pomeru neuplatni (overeno B1343) */
+#define EPX_ON    0   /* B1378: VYP — patri k EEKO pomeru, ktery se ted nepouziva */
 #define EPX_ADDR  0x01E151DCu
 #define EPX_ORIG  0xF8D8B950u
 #define EPX_NOP   0xF8D8BF00u
@@ -2833,7 +2867,7 @@ static volatile uint32_t pv_post[3] = {0, 0, 0};
  *   B: TE2_ROWS=0 DEKL_ON=1  -> mrzne? => vinna je deklarace
  * Kontrola (obe 0) uz probehla v B1225 — LV zila.
  * Zadna nova hypoteza; nejdriv se zmeri, CO to je. */
-#define TE2_ROWS 0  /* B1284: VYP pro jednoproměnný test (jedina zmena = p[1]=0). Bylo 1 (B1257): ZAP — te2 i develop musi rikat TOTEZ co payload */
+#define TE2_ROWS 1  /* B1376: ZPET ZAP — soucast PRACOVNI sady B1262 (obraz = horni ~54 % + roztrhany spodek, LV zije). B1284 to vypnul pro jednoproměnný test a uz se to nevratilo. */
 #define DEKL_ON  0   /* B1229: zustava VYPNUTE — prave tenhle zapis z pollu
                       * mrazil (B1228-A). Deklaraci ted dela SUBSTITUCE. */
 #define TE2SET   (TE2_ROWS || DEKL_ON)
@@ -3195,6 +3229,30 @@ static void sed_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
     if (ch < 32u) {
         if (!sedh_n[ch]) { sedh_r2[ch] = regs[2]; sedh_fl[ch] = regs[3]; }
         sedh_n[ch]++;
+    }
+    /* ══ B1374 — NAKRMIT EDMAC#9 (vertikalni pocet radku) ══════════════════
+     * Portovano z ery B946/B960 (`/ml_5d/magiclantern_asintes_old2`, r. 11287),
+     * kde byl presne ten stav, ktery hledame: **horejsek OK, spodek rozsypany
+     * buffer** — a nahled u toho ZIL (`LVBUF LIVE chg=373`, 23,3 fp/s).
+     * ⚠️ V dnesnim strome je `ed9_*` jen **pasivni pruzkum** (`capture_edmac`,
+     * cteni predlohy); **zapisova vetev tu vubec neni** — proto na ni cely
+     * dnesek nenarazil.
+     *
+     * Mechanismus (overeny tehdy): `SetEDmac(chan, ?, gp, flags)`, `gp = regs[2]`,
+     * **`gp + 0x20` = vertikalni pocet radku**. Nativ `0x437` (1080),
+     * plne FOV `0x923` (2340) — tytez dve hodnoty pouziva i sousedni CH19 blok
+     * te ery. Edituje se **pred** zapisem MMIO a je to idempotentni
+     * (Canon pri kazdem `SetEDmac` vraci nativ).
+     * `C0F08184` (MMIO pulka) uz v sade je — **tohle je ta druha pulka**;
+     * „MMIO sam nestaci" ([[MASTER_STRATEGY_2026_06_09]]). */
+    if (E9V_ON && ch == 9u && shamem_read(0xC0F06804u) == 0x0962011Bu) {
+        uint32_t gp = regs[2];
+        if (gp && !(gp & 3u)) {
+            e9v_seen++;
+            e9v_nat = MEM(gp + 0x20u);
+            if (MEM(gp + 0x20u) != E9V_YA) { MEM(gp + 0x20u) = E9V_YA; e9v_subs++; }
+            e9v_after = MEM(gp + 0x20u);
+        }
     }
     /* B1229: kanal 24 (0x18) — ROM ho v `LVx1_StartPreproPath` programuje
      * VICKRAT (Hiv H1st/H2nd), takze adresu menime uvnitr Canonova `SetEDmac`,
@@ -4653,6 +4711,16 @@ static void pl_write(void)
      * Nejaktivnejsi je **ch24 (0x18)** — 2113 volani a jediny tvrde overeny
      * kanal na 5D3 (B1237). ⇒ [[project_B1370_SEDH_ch24_je_kandidat_2026_09_02]] */
     n += snprintf(b + n, sizeof(b) - (unsigned)n,
+        "# ADTG 1x3 (pasivni, z crop_rec adtg_hooku): 0x2800C skip=%d hits=%d | 0x28178=%d 0x282F8=%d | prosel regs=%d\n"
+        "   (3x3 nativ: skip=2 = 1080p. adtg_gui to zmerit NEUMI - patchuje tutez fn 0x11640 a shodi 1x3)\n"
+        "# ED9V on=%d | videl=%d subs=%d | nativ=%x po=%x  (ceka se nativ 437 -> %x)"
+        "   <- druha pulka Bilalova paru, MMIO `08184` sam nestaci\n",
+        (int)(&b1380_skip ? b1380_skip : 0), (int)(&b1380_hits ? b1380_hits : 0),
+        (int)(&b1380_lc1 ? b1380_lc1 : 0), (int)(&b1380_lc2 ? b1380_lc2 : 0), (int)(&b1380_seen ? b1380_seen : 0),
+        (int)E9V_ON, (int)e9v_seen, (int)e9v_subs,
+        (unsigned)e9v_nat, (unsigned)e9v_after, (unsigned)E9V_YA);
+    if (n) { FIO_WriteFile(f, b, n); n = 0; }
+    n += snprintf(b + n, sizeof(b) - (unsigned)n,
         "# SEDH kanaly SetEDmac (ch: pocet, r2 = UKAZATEL NA DESKRIPTOR, priznak r3)\n");
     for (uint32_t ch = 0; ch < 32u; ch++) {
         if (!sedh_n[ch]) continue;
@@ -4740,9 +4808,11 @@ static void pl_write(void)
     for (int k = 0; k < 8; k++)
         b4oc_now[k] = (uint32_t)shamem_read(0xC0F11548u + 4u * (uint32_t)k);
     n += snprintf(b + n, sizeof(b) - (unsigned)n,
+        "# RAT on=%d n=%d | C0F1154C  %x -> %x   (nativ 27d0280 = 637/640; nase 27d0492 = 637/1170)\n"
         "# B4OC re-assert oktetu: pokusu=%d dosedlo=%d vraceno=%d"
         " | oct TED: %x %x %x %x %x %x %x %x"
         "  (ceka se 1155C = 923076f; B1350 mel po zapisu 0 27d0492 90000 0 4f9 923076f 0 0)\n",
+        (int)RAT_ON, (int)rat_n, (unsigned)rat_pre, (unsigned)rat_post,
         (int)b4oc_try, (int)b4oc_land, (int)b4oc_rev,
         (unsigned)b4oc_now[0], (unsigned)b4oc_now[1], (unsigned)b4oc_now[2],
         (unsigned)b4oc_now[3], (unsigned)b4oc_now[4], (unsigned)b4oc_now[5],
@@ -5346,7 +5416,7 @@ static void sel_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
  * tehdy chybela prave druha pulka a `C0F1A00C` zustaval nativni.
  * Cisla srovnana tak, aby OBE pulky rikaly TOTEZ: **2340 dovnitr → 1274 ven**
  * (dnes overeno, ze vystup musi sednout na platno, jinak zamrzne).          */
-#define B4SET 1   /* B1366: ZAP — ingest + develop-OUT + oktet, ted uz do VELKEHO bufferu */
+#define B4SET 1   /* B1378: ZAP jen kvuli `b4s_ratio`; `b4s_edmac/prod/oct` se NEPISOU */
 static volatile uint32_t b4set_n = 0;
 static uint32_t b4set_t = 0, b4set_oct[8], b4set_prod[3];
 static uint32_t b4s_edmac[] = { 0xC0F26808u, 0x0188F800u,
@@ -5361,9 +5431,24 @@ static uint32_t b4s_edmac[] = { 0xC0F26808u, 0x0188F800u,
  * nenativni platnost zastavila LV — jenze [[project_STROP_1274_JE_FYZICKY_BUFFER_2026_09_02]]
  * ukazal, ze to nebyla obrana, ale **hladoveni**: buffer mel 1275 radku.
  * Ted ma 2340 radku (`VBR_ONE = 0x880000`), takze deklarace 2340 uz ma krytí. */
-static uint32_t b4s_prod[]  = { 0xC0F08184u, 0x00000923u,
-                                0xC0F38024u, 0x09230207u,
-                                0xC0F11394u, 0x0923076Fu, 0xFFFFFFFFu };
+/* B1373 — jen `08184` (ingest), presne jako B946. `38024` i `11394` ven:
+ * oboji je VYSTUPNI strana a ta ma zustat nativni. */
+static uint32_t b4s_prod[]  = { 0xC0F08184u, 0x00000923u, 0xFFFFFFFFu };
+/* ══ B1378 — SHRINK JEN PRES POMEROVE POLE `C0F1154C` ══════════════════════
+ * B1377 (pracovni sada + EEKO pomer + `+0x164=2340`) skoncil stejne jako B1373:
+ * `# PVREG 11394 = 2ff047f` ⇒ **`+0x164 = 2340` srazi `11394` na x5** i s plnou
+ * pracovni sadou a `GEO_ON` ⇒ EEKO cesta pro shrink je uzavrena.
+ *
+ * Zbyva shrink v **resizeru**, ale **bez** dotceni vstupniho pole `1155C`
+ * (to bylo 5x smrtelne). Nikdy jsme nezkusili napsat **JEN pomer**:
+ *   nativ `C0F1154C = 0x027D0280` = 637/640  (skoro 1:1)
+ *   nase  `C0F1154C = 0x027D0492` = 637/1170 (= 1274/2340)
+ * Logika: `E9V` ted producenta **skutecne krmi na 2340**, takze resizer dostava
+ * 2340 radku; kdyz mu zmenime jen POMER, vystup vyjde 1274 = nativni `11558`
+ * (`0x4FF`) ⇒ zadny nenativni VYSTUP, jen jina redukce.
+ * Jedina zmena proti B1376 (= pracovni sada + ED9). */
+static uint32_t b4s_ratio[] = { 0xC0F1154Cu, 0x027D0492u, 0xFFFFFFFFu };
+
 static uint32_t b4s_oct[]   = { 0xC0F11548u, 0x00000000u,   /* ZMENSOVANI (out<in) */
                                 0xC0F1154Cu, 0x027D0492u,   /* B1349: 637/1170 = 2340->1274 (bylo 64/117 = 1280) */
                                 0xC0F11550u, 0x00090000u,   /* faze (R034: neskodna) */
@@ -5397,8 +5482,7 @@ static void b4ra_step(void)
     if (b4ra_try) b4oc_rev++;                       /* vratilo se po nasem zapisu */
     b4ra_try++;
     b4oc_try++;
-    engio_write(b4s_prod);                          /* poradi jako pri B4SET */
-    engio_write(b4s_oct);                           /* (prod -> oct), koherentne */
+    engio_write(b4s_prod);                          /* B1373: jen ingest */
     if ((uint32_t)shamem_read(0xC0F1155Cu) == 0x0923076Fu) { b4ra_land++; b4oc_land++; }
     b4ra_t = (uint32_t)get_ms_clock();
 }
@@ -5429,9 +5513,14 @@ static void b4_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
     {
         b4set_n++;
         b4set_t = (uint32_t)get_ms_clock();
-        engio_write(b4s_edmac);                  /* 1 — redirect NEJDRIV */
-        engio_write(b4s_prod);                   /* 2 — producent + develop-OUT SIZE */
-        engio_write(b4s_oct);                    /* 3 — osmice resizeru */
+        if (RAT_ON) {                    /* B1378 — jen pomerove pole */
+            rat_pre = (uint32_t)shamem_read(0xC0F1154Cu);
+            engio_write(b4s_ratio);
+            rat_post = (uint32_t)shamem_read(0xC0F1154Cu);
+            rat_n++;
+        }
+        /* B1378 — `b4s_edmac`/`b4s_prod` se NEPISOU (pracovni sada si develop drzi sama) */
+        /* B1373 — oktet se NEPISE: `1155C` je vystupni strana (B946 mel scaler netknuty) */
         b4set_prod[0] = (uint32_t)shamem_read(0xC0F08184u);
         b4set_prod[1] = (uint32_t)shamem_read(0xC0F38024u);
         b4set_prod[2] = (uint32_t)shamem_read(0xC0F11394u);
