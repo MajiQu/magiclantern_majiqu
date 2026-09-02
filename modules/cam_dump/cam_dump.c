@@ -1556,7 +1556,7 @@ static volatile uint32_t b4ra_try = 0, b4ra_land = 0, b4ra_rev = 0, b4ra_t = 0;
  *   aby zustala jedina promenna. */
 static volatile uint32_t b4oc_try = 0, b4oc_land = 0, b4oc_rev = 0;
 /* B1378 — shrink jen pres pomerove pole `C0F1154C` (deklarace musi byt PRED vypisem) */
-#define RAT_ON 1
+#define RAT_ON 0   /* B1384: VYP — jedina promenna je off1b ctenare */
 static volatile uint32_t rat_n = 0, rat_pre = 0, rat_post = 0;
 static volatile uint32_t b4oc_now[8];
 
@@ -1627,7 +1627,13 @@ extern volatile uint32_t __attribute__((weak)) b1380_lc2;
 extern volatile uint32_t __attribute__((weak)) b1380_hits;
 extern volatile uint32_t __attribute__((weak)) b1380_seen;
 
-#define E9V_ON  1
+/* 🐛 B1382: E9V VYPNUTO. Kanal 9 na 5D3 NENI Bilaluv kanal 9 — jeho tri jedini
+ * volajici jsou `shsMakeBaseLumaImage` a `LV_StartTripleRamClearPassLR/Rectangle`
+ * (RamClear = vyplnovani LV bufferu barvou). Nas zapis 0x437->0x923 jen PRODLOUZIL
+ * mazaci pruchod — proto „dosedl a LV zilo", a proto nikdy nemohl mit vizualni efekt.
+ * Skutecny protejsek Bilalova EDMAC#9 je na 5D3 kanal **0x18** (MMIO C0F26800,
+ * addr C0F26808, SizeB C0F26810) — shoda argument po argumentu v LVx5_StartPreproPath. */
+#define E9V_ON  0
 #define E9V_YA  0x923u
 static volatile uint32_t e9v_seen = 0, e9v_subs = 0, e9v_nat = 0, e9v_after = 0;
 
@@ -1683,6 +1689,98 @@ static volatile uint32_t vb3_h[3][4], vb3_n = 0;   /* B1372 — tri pasma vysky 
  * `srm_malloc_suite(0)` uz v R049/R050 **dal 39 MB** ⇒ na nasich
  * 3 x 0x880000 = 0x1980000 (25,5 MB) to staci.
  * Adresa se zarovna na 4 kB a **odstrani se UNCACHEABLE alias** (jako `hd_fix`). */
+/* ══ B1384 — DVOJNÁSOBNÝ KROK ČTENÍ (jediná proměnná) ══════════════════════
+ * Změřeno B1383: čtenář `C0F26500` má `xb = 3808`, `yb = 1273` (1274 řádků)
+ * a **`off1b = 0`** ⇒ čte souvisle odshora = ten ořez.
+ * `krok = xb + off1b`; `off1b = 3808` ⇒ krok 7616 B = **2 řádky**.
+ * ⇒ Žádný POČET se nemění (1274 × 1904 zůstává), mění se jen ODKUD se čte.
+ * Deskriptor se nepřepisuje per snímek (26k MMIO log: `26518` 0×, `26508` 472×)
+ * ⇒ jednorázový zápis má šanci držet.
+ * ⚠️ Nativní buffer má 1275 řádků ⇒ 1274×2 přeleze do sousedního (case 0xe
+ *   @0x4F2A2000) — obojí mapované, pád se nečeká.
+ * 🔮 PREDIKCE: horní polovina scény svisle roztažená 2×, spodní smetí. */
+/* ══ B1385 — DIAGNOSTIKA: co flappuje + škáluje efekt s hodnotou? ══════════
+ * B1384: `off1b 0 -> 0xee0` dosedlo, DRŽELO (9,6 s → 34 s), LV žilo, a user
+ * poprvé viděl změnu: overlay 10–15 % opacity **flappující ~1 ms** mezi
+ * roztaženým a **smrsknutým** (= žádaný směr).
+ * Dvě otázky, obě měřitelné:
+ *   (1) CO flappuje — těsná smyčka nad `26508`/`26518`, kolik různých hodnot
+ *       se střídá (1 ms je rychlejší než snímek 33 ms ⇒ ne střídání snímků).
+ *   (2) ŠKÁLUJE efekt s hodnotou — schodiště 0 → 1904 → 3808 → 11424,
+ *       každý stupeň ~1 poll (~5 s), s NotifyBoxem ať user pozná fázi.
+ * Když roztažení roste úměrně, je páka potvrzená kvantitativně a spočítá se
+ * přesná hodnota pro 2340 → 1274. */
+#define OFF1B_ON   0            /* B1385: jednorázový zápis nahrazen schodištěm */
+#define OFF1B_VAL  3808u
+#define O1S_ON     1
+#define O1S_REG    0xC0F04A18u   /* B1388: off1b ch 0x0A (druha strana paru) */
+/* B1387 — koherenční sonda (pasivní) */
+#define KOH_ON 1
+static volatile uint32_t koh_done = 0, koh_nw = 0, koh_nr = 0, koh_t = 0;
+static volatile uint32_t koh_wv[4], koh_rv[4], koh_w[24], koh_r[24];
+/* ══ B1388 — DRUHÁ STRANA PÁRU: `C0F04A18` místo `C0F26518` ═══════════════
+ * B1386/87 změřily `off1b` na `C0F26518` KVANTITATIVNĚ:
+ *     off1b   0      1904     3808     11424
+ *     krok    1,00   1,50     2,00     4,00   řádku
+ *     s       1,00   0,67     0,51     0,49   (r = 1,00 / 0,97 / 0,96 / 0,88)
+ *   ⇒ **`s = 1/krok` PŘESNĚ** — páka je prokázaná i číselně.
+ * ⛔ Ale znaménko je OPAČNÉ: obraz se **roztahuje** (méně scény), a my chceme
+ *   **smrsknout** (víc scény). User to viděl na LCD dřív, než jsem to změřil.
+ * ⇒ `off1b` na `C0F26500` rozestupuje řádky na **cílové** straně
+ *   ⇒ ten kanál **PÍŠE** do zobrazovacího bufferu, nečte z něj.
+ *   ⚠️ Tím padá popisek v `reference_pipeline_mapa_senzor_lcd_2026_08_31`
+ *      („ch 0x13 = ČTENÍ") — role jsou nejspíš prohozené.
+ * ⇒ Pro SMRSKNUTÍ potřebujeme tentýž trik na druhém kanálu páru:
+ *   **ch 0x0A `C0F04A00`, jeho off1b = `C0F04A18`** (v ROM 13× jako literál).
+ * 🔮 PREDIKCE: `s = 1 + off1b/xb` ⇒ při 3808 vyjde **s ≈ 2,0** = dvojnásobek scény. */
+static const uint32_t o1s_val[4] = { 0u, 3808u, 3808u, 3808u };   /* jen pro NotifyBox/log */
+/* ══ B1391 — `off1b` JE 19BITOVÝ SE ZNAMÉNKEM ⇒ umí i SMRSKNOUT ═══════════
+ * Moje tvrzení „off1b je bezznaménkový" bylo NEPRAVDIVÉ. Ověřeno 3 zdroji:
+ *  1) `src/edmac.c:271` `edmac_fix_off1()`: `#ifdef CONFIG_DIGIC_V off1_bits = 19`
+ *     + `off << 13 >> 13` = znaménkové rozšíření
+ *  2) `src/edmac.h:87`: „off1/off2 are signed on some odd number of bits"
+ *  3) **Canonův vlastní ROM engio list** `0xFFA1B0C8`: `c0f30818 = 0007fffc`
+ *     = off1b **−4**, a `0xFFA1B0D8`: `c0f30820 = 0007fffc` = off1a −4
+ * ⇒ maska `& 0x7FFFE` z `FUN_005067E0` NENÍ „unsigned", ale 19bit se znaménkem
+ *   (bit 18 = znaménko, bit 0 zahozen).
+ *
+ * Změřený empirický zákon z B1386: **`s = 1/(1 + off1b/xb)`**, `xb = 3808`
+ * (0,67 při 1904 a 0,51 při 3808, r ≈ 0,96). Extrapolace do záporných hodnot:
+ *     off1b = −868   -> s = 1,30
+ *     off1b = −1736  -> s = **1,838**  a  2340/1274 = **1,8367**  ⇒ PŘESNĚ CÍL
+ * ⚠️ Extrapolace ze tří kladných bodů — neověřená, právě proto tenhle běh.
+ *
+ * ⚠️ NEPOUŽÍVAT −3808: krok by byl 0 ⇒ čtení pořád téhož řádku.
+ *
+ * Stupeň 1 je zároveň **kontrola reprodukovatelnosti** B1386 — v B1389 tentýž
+ * zápis nezabral, ale tam byla i reference pořízena až PO zápisu (moje chyba). */
+/* ══ B1389 — DVOUÚROVŇOVÉ SESKUPENÍ na ch 0x13 (`C0F26500`) ═══════════════
+ * Stav po B1386–B1388:
+ *   `C0F26518` (ch 0x13)  ✅ účinný, `s = 1/krok` PŘESNĚ — ale jen ROZTAHUJE
+ *   `C0F04A18` (ch 0x0A)  ⛔ dosedne, ale je inertní (`r = 1.000`)
+ * `off1b` je bezznaménkový ⇒ krok jde jen zvětšit. Jediná cesta ke SMRSKNUTÍ
+ * v tomhle mechanismu je **dvouúrovňové seskupení**, které ROM analýza
+ * spočítala pro 2340 → 1274 bez shearu (`1274 = 26×49`, `2340 = 26×90`,
+ * `49×2 − 8 = 90`):
+ *     off1b = 3808   krok 2 zdrojové řádky
+ *     yb    = 48     49 řádků ve skupině        (C0F26510 hi16, xb zůstává 3808)
+ *     ya    = 48                                (C0F26514 hi16, xa = 0)
+ *     yn    = 25     26 skupin                  (C0F2650C hi16, xn = 0)
+ *     off3  = −30464 korekce −8 řádků/skupinu   (C0F26528, JEDINÉ znaménkové pole)
+ * ⚠️ Zapisují se tím i POČTY (`ya`,`yn`), což je jinde smrtelná třída.
+ *   Zdůvodnění výjimky: **tenhle kanál změny prokazatelně snese** — tři běhy
+ *   (B1384/86/87), LV pokaždé žilo, hodnota držela, žádný crash.
+ * Proto po stupních, ať je vidět, které pole to případně rozbije. */
+static uint32_t g0[] = { 0xFFFFFFFFu };                       /* S0 = NIC (čistá reference) */
+static uint32_t g1[] = { 0xC0F26518u, 3808u,    0xFFFFFFFFu }; /* +3808  -> ocek. s = 0,50 (repro B1386) */
+static uint32_t g2[] = { 0xC0F26518u, 0x7FC9Cu, 0xFFFFFFFFu }; /*  -868  -> ocek. s = 1,30 */
+static uint32_t g3[] = { 0xC0F26518u, 0x7F938u, 0xFFFFFFFFu }; /* -1736  -> ocek. s = 1,84 = CIL */
+static uint32_t *grp[4] = { g0, g1, g2, g3 };
+static volatile uint32_t o1s_i = 0;
+static volatile uint32_t o1s_n8[4], o1s_n18[4], o1s_f8[4], o1s_f18[4], o1s_ms[4];
+static volatile uint32_t o1b_n = 0, o1b_pre = 0, o1b_post = 0, o1b_t = 0;
+static uint32_t o1b_list[] = { 0xC0F26518u, OFF1B_VAL, 0xFFFFFFFFu };
+
 #define VBR_ON    0   /* B1373: VYP — nativni buffery jako v B946 (presun jen degradoval) */
 /* B1365 — ROZDELIT „PRESUN" A „ZVETSENI".
  * B1364: cil v Canonove rozsahu (`0x4D320000`) **data uz dostava**
@@ -3227,7 +3325,10 @@ static void sed_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
      *   Kdyz se 9 ani 8 neobjevi, 5D3 je opravdu nema a `0x18` nese obe role.
      * Ciste mereni, zadny zapis. */
     if (ch < 32u) {
-        if (!sedh_n[ch]) { sedh_r2[ch] = regs[2]; sedh_fl[ch] = regs[3]; }
+        /* 🐛 B1381 — bylo `if (!sedh_n[ch])` = jen PRVNI volani, a to melo u ch 0x13
+         * `r2 = 0` ⇒ deskriptor spotrebitele jsme nikdy nevideli.
+         * Ted se drzi POSLEDNI NENULOVY ⇒ [[feedback_zachyt_per_rezim_ne_prvnich_N]] */
+        if (regs[2] && !(regs[2] & 3u)) { sedh_r2[ch] = regs[2]; sedh_fl[ch] = regs[3]; }
         sedh_n[ch]++;
     }
     /* ══ B1374 — NAKRMIT EDMAC#9 (vertikalni pocet radku) ══════════════════
@@ -4710,6 +4811,77 @@ static void pl_write(void)
      * ⇒ vypsat prvnich 16 slov deskriptoru u kanalu, ktere se pisou per-snimek.
      * Nejaktivnejsi je **ch24 (0x18)** — 2113 volani a jediny tvrde overeny
      * kanal na 5D3 (B1237). ⇒ [[project_B1370_SEDH_ch24_je_kandidat_2026_09_02]] */
+    /* B1382 — deskriptory ch0x18 (skutecny HIV) vsech peti LV cest. Adresy z ROM
+     * (literaly v LVx*_StartPreproPath, roztec 0x2C, poradi [0B, 18-H1st, 18-final, 12, list]).
+     * Lezi v neinicializovane RAM ⇒ staticky se necetly, odsud ano. PASIVNE.
+     * Layout deskriptoru (overen z 5D3 kodu FUN_000124C4):
+     *   +00 off1a +04 off1b +08 off2a +0C off2b +10 off3
+     *   +14 xa +18 xb +1C ya +20 yb(=radku-1) +24 xn +28 yn                      */
+    /* ══ B1383 — ČTECÍ KANÁL DEVELOP BUFFERU: C0F26500 (PASIVNĚ) ═══════════════
+     * ROM analýza našla spotřebitele: EDMAC kanál `C0F26500`, programovaný
+     * `FUN_005067E0 @0xFF5067E0` blokovým `EngDrvOuts FUN_00290DA4`.
+     * Živý důkaz (`old-20260819-113047/pt0002_009_P.log`):
+     *   `c0f26508 = 0ee00000 / 0a000000  lr=01e15571` (double buffer, EEKO fn_01e15178)
+     * a zapisovatel `C0F04A00` má adresu `0x0EDFF120 = 0x0EE00000 − 3808`
+     * ⇒ čtenář startuje na řádku 0 a bere 1274 řádků SOUVISLE = ořez odshora.
+     * 🔑 `C0F26518` = off1b = **pitch mínus šířka**, samostatný registr;
+     *    krok řádku = `xb + off1b`, `xb = C0F26510 lo16 = 3808`.
+     *    `off1b = 0` je rozhodnutí kódu (`FUN_0069375C` posílá totéž pole jako
+     *    pitch i xb), NE HW omezení — Canonovy pair-listy mají `off1b != 0`
+     *    (ROM 0x935CE4: 574+8778 = 616+8736 = 9352 ✓).
+     * 🔑 Deskriptor se **nepřepisuje per snímek**: v 26k MMIO logu je
+     *    `2650c/10/14/18` zapsáno **0×**, `26508` 472× ⇒ jednorázový zápis má šanci držet.
+     * Tenhle blok jen ČTE. */
+    {
+        n += snprintf(b + n, sizeof(b) - (unsigned)n,
+            "# KOH t=%d | zapisovatel C0F04A08: %d ruznych (%x %x %x %x)"
+            " | ctenar C0F26508: %d ruznych (%x %x %x %x)\n"
+            "# O1S schodiste off1b (stupen: hodnota, cas, ruznych 26508, ruznych 26518, prvni 08, prvni 18)\n"
+            "# O1S 0:%d t=%d n08=%d n18=%d f08=%x f18=%x\n"
+            "# O1S 1:%d t=%d n08=%d n18=%d f08=%x f18=%x\n"
+            "# O1S 2:%d t=%d n08=%d n18=%d f08=%x f18=%x\n"
+            "# O1S 3:%d t=%d n08=%d n18=%d f08=%x f18=%x   (n08>1 = strida se buffer; n18>1 = nekdo nam off1b prepisuje)\n"
+            "# OFF1B on=%d n=%d t=%d | C0F26518  %x -> %x   (ceka se 0 -> ee0 = 3808)\n"
+            "# KOHP dvojice (zapis|cteni) po 8 ms, 24 vzorku:\n# KOHP");
+    for (int q = 0; q < 24; q++)
+        n += snprintf(b + n, sizeof(b) - (unsigned)n, " %x|%x", (unsigned)koh_w[q], (unsigned)koh_r[q]);
+    n += snprintf(b + n, sizeof(b) - (unsigned)n, "\n");
+    if (n) { FIO_WriteFile(f, b, n); n = 0; }
+    n += snprintf(b + n, sizeof(b) - (unsigned)n,
+            "# RDCH ctenar C0F26500 (00=start 04=flags 08=adr 0C=xn|yn 10=xb|yb"
+            " 14=xa|ya 18=off1b 1C=off2b 20=off1a 24=off2a 28=off3)\n# RDCH",
+            (int)koh_t,
+            (int)koh_nw, (unsigned)koh_wv[0], (unsigned)koh_wv[1], (unsigned)koh_wv[2], (unsigned)koh_wv[3],
+            (int)koh_nr, (unsigned)koh_rv[0], (unsigned)koh_rv[1], (unsigned)koh_rv[2], (unsigned)koh_rv[3],
+            (int)o1s_val[0], (int)o1s_ms[0], (int)o1s_n8[0], (int)o1s_n18[0], (unsigned)o1s_f8[0], (unsigned)o1s_f18[0],
+            (int)o1s_val[1], (int)o1s_ms[1], (int)o1s_n8[1], (int)o1s_n18[1], (unsigned)o1s_f8[1], (unsigned)o1s_f18[1],
+            (int)o1s_val[2], (int)o1s_ms[2], (int)o1s_n8[2], (int)o1s_n18[2], (unsigned)o1s_f8[2], (unsigned)o1s_f18[2],
+            (int)o1s_val[3], (int)o1s_ms[3], (int)o1s_n8[3], (int)o1s_n18[3], (unsigned)o1s_f8[3], (unsigned)o1s_f18[3],
+            (int)OFF1B_ON, (int)o1b_n, (int)o1b_t, (unsigned)o1b_pre, (unsigned)o1b_post);
+        for (uint32_t w = 0; w <= 0x28u; w += 4u)
+            n += snprintf(b + n, sizeof(b) - (unsigned)n, " %x:%x",
+                (unsigned)(0x500u + w), (unsigned)shamem_read(0xC0F26500u + w));
+        n += snprintf(b + n, sizeof(b) - (unsigned)n,
+            "\n# RDCHA ch0x0A C0F04A00:");
+        for (uint32_t w = 0; w <= 0x28u; w += 4u)
+            n += snprintf(b + n, sizeof(b) - (unsigned)n, " %x:%x",
+                (unsigned)(0xA00u + w), (unsigned)shamem_read(0xC0F04A00u + w));
+        n += snprintf(b + n, sizeof(b) - (unsigned)n, "\n");
+        if (n) { FIO_WriteFile(f, b, n); n = 0; }
+    }
+    {
+        static const uint32_t hivd[5] = { 0x325ECu, 0x327E0u, 0x329D8u, 0x32BD0u, 0x32F5Cu };
+        static const char *hivn[5] = { "LVx1", "Ta10", "LVx5", "LVx10", "60fps" };
+        n += snprintf(b + n, sizeof(b) - (unsigned)n,
+            "# HIVD deskriptory ch0x18 (off1a off1b off2a off2b off3 xa xb ya yb xn yn)\n");
+        for (int q = 0; q < 5; q++) {
+            n += snprintf(b + n, sizeof(b) - (unsigned)n, "HIVD %-5s @%x:", hivn[q], (unsigned)hivd[q]);
+            for (int w = 0; w < 11; w++)
+                n += snprintf(b + n, sizeof(b) - (unsigned)n, " %x", (unsigned)MEM(hivd[q] + 4u * (uint32_t)w));
+            n += snprintf(b + n, sizeof(b) - (unsigned)n, "\n");
+            if (n) { FIO_WriteFile(f, b, n); n = 0; }
+        }
+    }
     n += snprintf(b + n, sizeof(b) - (unsigned)n,
         "# ADTG 1x3 (pasivni, z crop_rec adtg_hooku): 0x2800C skip=%d hits=%d | 0x28178=%d 0x282F8=%d | prosel regs=%d\n"
         "   (3x3 nativ: skip=2 = 1080p. adtg_gui to zmerit NEUMI - patchuje tutez fn 0x11640 a shodi 1x3)\n"
@@ -4732,8 +4904,9 @@ static void pl_write(void)
     if (n) { FIO_WriteFile(f, b, n); n = 0; }
     /* B1371 — obsah deskriptoru u per-snimkovych kanalu (hledame adresu bufferu) */
     for (uint32_t ch = 0; ch < 32u; ch++) {
-        if (sedh_n[ch] < 100u || !sedh_r2[ch]) continue;   /* jen per-snimkove */
-        n += snprintf(b + n, sizeof(b) - (unsigned)n, "SEDD ch=%d @%x:", (int)ch, (unsigned)sedh_r2[ch]);
+        if (!sedh_r2[ch]) continue;   /* B1381: staci platny deskriptor, i par hitu */
+        n += snprintf(b + n, sizeof(b) - (unsigned)n, "SEDD ch=%d(%#x) n=%d @%x:",
+            (int)ch, (unsigned)ch, (int)sedh_n[ch], (unsigned)sedh_r2[ch]);
         for (int w = 0; w < 16; w++)
             n += snprintf(b + n, sizeof(b) - (unsigned)n, " %x", (unsigned)MEM(sedh_r2[ch] + 4u * (uint32_t)w));
         n += snprintf(b + n, sizeof(b) - (unsigned)n, "\n");
@@ -5416,7 +5589,7 @@ static void sel_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
  * tehdy chybela prave druha pulka a `C0F1A00C` zustaval nativni.
  * Cisla srovnana tak, aby OBE pulky rikaly TOTEZ: **2340 dovnitr → 1274 ven**
  * (dnes overeno, ze vystup musi sednout na platno, jinak zamrzne).          */
-#define B4SET 1   /* B1378: ZAP jen kvuli `b4s_ratio`; `b4s_edmac/prod/oct` se NEPISOU */
+#define B4SET 0   /* B1384: VYP — nic se do develop cesty nepise */
 static volatile uint32_t b4set_n = 0;
 static uint32_t b4set_t = 0, b4set_oct[8], b4set_prod[3];
 static uint32_t b4s_edmac[] = { 0xC0F26808u, 0x0188F800u,
@@ -6800,6 +6973,84 @@ static unsigned int cam_dump_poll(unsigned int ctx)
             if (!vb7_n) vb7_h1 = h; else vb7_h2 = h;
             vb7_n++;
         }
+        /* ══ B1387 — KOHERENCE BUFFERŮ: kdo PÍŠE a kdo ČTE ═══════════════════
+         * B1386: `off1b` drží (`n18=1`), efekt je geometricky správný, ale jen
+         * jako poloprůhledný overlay flappující ~1 ms, a `n08 = 2` i nativně
+         * ⇒ čtenář střídá DVA buffery. Otázka: střídá je **v souladu se
+         * zapisovatelem**, nebo čte i buffer, který develop neplní?
+         * Zapisovatel = `C0F04A08` (ch 0x0A), čtenář = `C0F26508` (ch 0x13).
+         * Známo: develop píše na `0x0EDFF120 = 0x0EE00000 − 3808`, čtenář byl
+         * viděn na `0x0EE00000` i `0x14000000`.
+         * ⚠️ `26508` píše EEKO přímo (`lr = 0x01E15571`), NE přes engio
+         *    ⇒ nejde ho substituovat našimi hooky; proto se nejdřív MĚŘÍ.
+         * Čistě pasivní: 96 vzorků po 8 ms (~768 ms) obou registrů naráz. */
+        if (KOH_ON && !koh_done && shamem_read(0xC0F06804u) == 0x0962011Bu
+            && lv1x3_since && (now - lv1x3_since) >= 6000u) {
+            uint32_t wv[4] = {0,0,0,0}, rv[4] = {0,0,0,0};
+            uint32_t wc = 0, rc = 0;
+            for (int q = 0; q < 96; q++) {
+                uint32_t w = (uint32_t)shamem_read(0xC0F04A08u);
+                uint32_t r = (uint32_t)shamem_read(0xC0F26508u);
+                int f = 0; for (uint32_t z = 0; z < wc; z++) if (wv[z] == w) f = 1;
+                if (!f && wc < 4u) wv[wc++] = w;
+                f = 0; for (uint32_t z = 0; z < rc; z++) if (rv[z] == r) f = 1;
+                if (!f && rc < 4u) rv[rc++] = r;
+                if (q < 24) { koh_w[q] = w; koh_r[q] = r; }
+                msleep(8);
+            }
+            koh_nw = wc; koh_nr = rc;
+            for (int z = 0; z < 4; z++) { koh_wv[z] = wv[z]; koh_rv[z] = rv[z]; }
+            koh_done = 1; koh_t = now;
+        }
+        /* B1385 — schodiště off1b + těsná smyčka po každém stupni */
+        if (O1S_ON && o1s_i < 4u && shamem_read(0xC0F06804u) == 0x0962011Bu
+            && lv1x3_since && (now - lv1x3_since) >= 3000u) {
+            uint32_t k = o1s_i;
+            /* B1390 — stupeň 0 se NEZAPISUJE VŮBEC: v B1389 jsem do něj dal
+             * „reset" seznam (`g0`), takže i referenční dump byl pořízen PO zápisu
+             * do `C0F26510` — a všechny čtyři dumpy pak vyšly stejné (`r≈0,97`),
+             * včetně `off1b`, který v B1386 účinek MĚL. Reference musí být
+             * skutečně nedotčená, jinak se rozdíl nemá proti čemu měřit. */
+            if (k) engio_write(grp[k]);
+            { char nb[48]; snprintf(nb, sizeof(nb), "S%d: off1b %s", (int)k,
+                  k==0 ? "nativ" : k==1 ? "+3808" : k==2 ? "-868" : "-1736 CIL");
+              NotifyBox(4000, nb); }
+            /* tesna smycka: 64 vzorku po 8 ms = ~512 ms */
+            uint32_t s8[4] = {0,0,0,0}, s18[4] = {0,0,0,0};
+            uint32_t c8 = 0, c18 = 0;
+            for (int q = 0; q < 64; q++) {
+                uint32_t v8 = (uint32_t)shamem_read(0xC0F26508u);
+                uint32_t v18 = (uint32_t)shamem_read(O1S_REG);
+                int f = 0; for (uint32_t z = 0; z < c8; z++) if (s8[z] == v8) f = 1;
+                if (!f && c8 < 4u) s8[c8++] = v8;
+                f = 0; for (uint32_t z = 0; z < c18; z++) if (s18[z] == v18) f = 1;
+                if (!f && c18 < 4u) s18[c18++] = v18;
+                msleep(8);
+            }
+            o1s_n8[k] = c8; o1s_n18[k] = c18;
+            o1s_f8[k] = s8[0]; o1s_f18[k] = s18[0];
+            o1s_ms[k] = now;
+            /* B1386 — DUMP na kazdem stupni, at se to nemusi popisovat ocima.
+             * `010_S0` = nativni reference, dal `011_S1`/`012_S2`/`013_S3`.
+             * Porovnanim techto ctyr souboru se meritko zmeri OBJEKTIVNE
+             * (analyze_run.sh umi fit `y_zaklad = s*y_dump + c`) misto
+             * subjektivniho „vypada smrsknuteji". */
+            {
+                static const char *dn[4] = { "010", "011", "012", "013" };
+                static const char *dt[4] = { "S0",  "S1",  "S2",  "S3"  };
+                msleep(400);                 /* at se projevi novy krok */
+                write_dump(dn[k], dt[k]);
+            }
+            o1s_i++;
+        }
+        /* B1384 — jednorázový zápis off1b, až se cesta ustálí */
+        if (OFF1B_ON && !o1b_n && shamem_read(0xC0F06804u) == 0x0962011Bu
+            && lv1x3_since && (now - lv1x3_since) >= 3000u) {
+            o1b_pre = (uint32_t)shamem_read(0xC0F26518u);
+            engio_write(o1b_list);
+            o1b_post = (uint32_t)shamem_read(0xC0F26518u);
+            o1b_t = now; o1b_n++;
+        }
         epx_apply();          /* B1342 — jednou, jakmile bezi poll */
         b4ra_step();          /* B1350 — udrzet 11394 proti prepisovaci */
         ert_apply();          /* B1344 — pomer do radku 1 */
@@ -7201,7 +7452,7 @@ static unsigned int cam_dump_poll(unsigned int ctx)
         if (UTAB_ON) { static int utab_done = 0;
             if (!utab_done && now - lv1x3_since >= 2000u) { utab_done = 1; utab_write(); } }
         if (!dump1_ms && now - lv1x3_since >= 1200u)  { dump1_ms = now; write_dump("002", "T"); }   /* B1318: bylo 4000 — schodiste ted startuje ve 2500, dump musi byt PRED nim */
-        if (!dump2_ms && now - lv1x3_since >= 18000u) {   /* B1314: PO sade */
+        if (!dump2_ms && now - lv1x3_since >= 40000u) {   /* B1390: bylo 18 s — schodiste + 4 dumpy se do toho nevesly (user) */
             dump2_ms = now; write_dump("003", "N");
             /* User 2026-08-27: chce vedet PRIMO NA FOTAKU, kdy je hotovo a muze
              * vytahnout kartu. Az po obou dumpech, at do nich prekryv nezasahuje. */
