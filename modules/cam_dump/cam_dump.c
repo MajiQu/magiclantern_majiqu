@@ -1713,7 +1713,11 @@ static volatile uint32_t vb3_h[3][4], vb3_n = 0;   /* B1372 — tri pasma vysky 
 #define OFF1B_ON   0            /* B1385: jednorázový zápis nahrazen schodištěm */
 #define OFF1B_VAL  3808u
 #define O1S_ON     1
-#define O1S_REG    0xC0F04A18u   /* B1388: off1b ch 0x0A (druha strana paru) */
+#define O1S_REG    0xC0F26518u   /* B1392 OPRAVA: sonda cetla `C0F04A18` (ch 0x0A),
+                                  * tedy JINY registr, nez do ktereho zapisujeme
+                                  * (`C0F26518`) — a `C0F04A18` je navic INERTNI
+                                  * (B1388). Cely sloupec `n18`/`f18` byl proto
+                                  * za B1391 bezcenny: neremeril nase pole. */
 /* B1387 — koherenční sonda (pasivní) */
 #define KOH_ON 1
 static volatile uint32_t koh_done = 0, koh_nw = 0, koh_nr = 0, koh_t = 0;
@@ -1733,7 +1737,10 @@ static volatile uint32_t koh_wv[4], koh_rv[4], koh_w[24], koh_r[24];
  * ⇒ Pro SMRSKNUTÍ potřebujeme tentýž trik na druhém kanálu páru:
  *   **ch 0x0A `C0F04A00`, jeho off1b = `C0F04A18`** (v ROM 13× jako literál).
  * 🔮 PREDIKCE: `s = 1 + off1b/xb` ⇒ při 3808 vyjde **s ≈ 2,0** = dvojnásobek scény. */
-static const uint32_t o1s_val[4] = { 0u, 3808u, 3808u, 3808u };   /* jen pro NotifyBox/log */
+/* B1392 — hodnoty v logu musi odpovidat tomu, co se opravdu zapsalo.
+ * V B1391 tu stalo `{0,3808,3808,3808}`, zatimco stupne psaly -868 a -1736
+ * ⇒ log hlasil jina cisla nez kremik. Ted: jediny zapis ve stupni 1. */
+static const int32_t o1s_val[4] = { 0, -1736, -1736, -1736 };   /* stupne 2,3 uz nepisou */
 /* ══ B1391 — `off1b` JE 19BITOVÝ SE ZNAMÉNKEM ⇒ umí i SMRSKNOUT ═══════════
  * Moje tvrzení „off1b je bezznaménkový" bylo NEPRAVDIVÉ. Ověřeno 3 zdroji:
  *  1) `src/edmac.c:271` `edmac_fix_off1()`: `#ifdef CONFIG_DIGIC_V off1_bits = 19`
@@ -1775,8 +1782,40 @@ static uint32_t g0[] = { 0xFFFFFFFFu };                       /* S0 = NIC (čist
 static uint32_t g1[] = { 0xC0F26518u, 3808u,    0xFFFFFFFFu }; /* +3808  -> ocek. s = 0,50 (repro B1386) */
 static uint32_t g2[] = { 0xC0F26518u, 0x7FC9Cu, 0xFFFFFFFFu }; /*  -868  -> ocek. s = 1,30 */
 static uint32_t g3[] = { 0xC0F26518u, 0x7F938u, 0xFFFFFFFFu }; /* -1736  -> ocek. s = 1,84 = CIL */
-static uint32_t *grp[4] = { g0, g1, g2, g3 };
+/* B1392 — JEDEN zapis, casova rada. Stupne 2 a 3 uz NEPISOU nic (`g0`),
+ * jen odebiraji dumpy +2 s a +8 s po jedinem zapisu ve stupni 1.
+ * Duvod: schodiste B1391 se nedalo vyhodnotit, protoze se stav mezi stupni
+ * NERESETUJE — jakmile stupen 2 ctenare rozsynchronizoval, stupen 3 uz nemeril
+ * svou hodnotu, ale trosky po predchozim (`S2 ≡ S3` bit-identicky).
+ * ⇒ [[project_B1391_S2_a_S3_JSOU_TOTOZNE_2026_09_06]] */
+/* ══ B1393 — KOHERENTNI PAR (`xb|yb` + `off1b`) ═══════════════════════════
+ * Odvozeno z `src/edmac.c: edmac_get_total_size()`, ne tipnuto:
+ *   data  = xb*(yb+1)                      <- off1b se v tom NEVYSKYTUJE
+ *   span  = (xb+off1b)*yb + xb + off3      <- off1b meni JEN tohle
+ * Nas ctenar `ch 0x13`: xa=ya=xn=yn=0, xb=3808, yb=1273, vsechny offsety 0.
+ *   off1b = 0      -> span 4 851 392 = data       (souvisly, sedi na buffer)
+ *   off1b = +3808  -> span 9 698 976 = 2,00x buffer  => PRESAH do souseda v ringu
+ *   off1b = -1736  -> span 2 641 464 = 0,54x buffer  => radky se PREKRYVAJI
+ *   off1b = -868   -> span 3 746 428 = 0,771x buffer
+ * ⇒ `off1b` NENI meritko, je to MEZERA mezi radky. Sam o sobe umi jen prekryv
+ *   nebo presah — pocet radku (`yb+1`) ani delku radku (`xb`) nemeni.
+ * 🔗 A sedi to na mereni: v B1391 byla hranice garbage/cisto na radku **371/480
+ *   = 0,773**, model pro tehdejsi `off1b=-868` dava **0,771**. Garbage = presne
+ *   ta cast platna, kam rozsynchronizovane cteni sahlo.
+ * ⇒ Koherentni zmena musi hybat `yb` A `off1b` SOUCASNE tak, aby span zustal
+ *   roven bufferu. Pulka radku pri dvojnasobnem kroku:
+ *     xb=3808 (0x0EE0), yb=636 (0x027C)  ->  0x510 = 0x027C0EE0
+ *     off1b = 3808                        ->  0x518 = 0x0EE0
+ *     data = 2 425 696 (637 radku), span = 4 847 584 = 0,998x buffer  ✅
+ * ⇒ [[project_B1391_S2_a_S3_JSOU_TOTOZNE_2026_09_06]] */
+static uint32_t gk[] = { 0xC0F26510u, 0x027C0EE0u,      /* xb=3808 | yb=636 */
+                         0xC0F26518u, 0x00000EE0u,      /* off1b = +3808 */
+                         0xFFFFFFFFu };
+static uint32_t *grp[4] = { g0, gk, g0, g0 };
 static volatile uint32_t o1s_i = 0;
+static volatile uint32_t o1s_wr_ms = 0;   /* B1392: cas jedineho zapisu */
+static volatile uint32_t o1s_pre = 0, o1s_post = 0;   /* readback 26518 kolem zapisu */
+static volatile uint32_t o1s_pre10 = 0, o1s_post10 = 0; /* B1393: totez pro 26510 (xb|yb) */
 static volatile uint32_t o1s_n8[4], o1s_n18[4], o1s_f8[4], o1s_f18[4], o1s_ms[4];
 static volatile uint32_t o1b_n = 0, o1b_pre = 0, o1b_post = 0, o1b_t = 0;
 static uint32_t o1b_list[] = { 0xC0F26518u, OFF1B_VAL, 0xFFFFFFFFu };
@@ -4836,20 +4875,14 @@ static void pl_write(void)
         n += snprintf(b + n, sizeof(b) - (unsigned)n,
             "# KOH t=%d | zapisovatel C0F04A08: %d ruznych (%x %x %x %x)"
             " | ctenar C0F26508: %d ruznych (%x %x %x %x)\n"
-            "# O1S schodiste off1b (stupen: hodnota, cas, ruznych 26508, ruznych 26518, prvni 08, prvni 18)\n"
-            "# O1S 0:%d t=%d n08=%d n18=%d f08=%x f18=%x\n"
-            "# O1S 1:%d t=%d n08=%d n18=%d f08=%x f18=%x\n"
-            "# O1S 2:%d t=%d n08=%d n18=%d f08=%x f18=%x\n"
-            "# O1S 3:%d t=%d n08=%d n18=%d f08=%x f18=%x   (n08>1 = strida se buffer; n18>1 = nekdo nam off1b prepisuje)\n"
-            "# OFF1B on=%d n=%d t=%d | C0F26518  %x -> %x   (ceka se 0 -> ee0 = 3808)\n"
-            "# KOHP dvojice (zapis|cteni) po 8 ms, 24 vzorku:\n# KOHP");
-    for (int q = 0; q < 24; q++)
-        n += snprintf(b + n, sizeof(b) - (unsigned)n, " %x|%x", (unsigned)koh_w[q], (unsigned)koh_r[q]);
-    n += snprintf(b + n, sizeof(b) - (unsigned)n, "\n");
-    if (n) { FIO_WriteFile(f, b, n); n = 0; }
-    n += snprintf(b + n, sizeof(b) - (unsigned)n,
-            "# RDCH ctenar C0F26500 (00=start 04=flags 08=adr 0C=xn|yn 10=xb|yb"
-            " 14=xa|ya 18=off1b 1C=off2b 20=off1a 24=off2a 28=off3)\n# RDCH",
+            "# O1S casova rada off1b (stupen: hodnota, cas, ruznych 26508, ruznych 26518, prvni 08, prvni 18)\n"
+            "# O1S 0 (ref)  :%d t=%d n08=%d n18=%d f08=%x f18=%x\n"
+            "# O1S 1 (+0,4s):%d t=%d n08=%d n18=%d f08=%x f18=%x\n"
+            "# O1S 2 (pozd B):%d t=%d n08=%d n18=%d f08=%x f18=%x\n"
+            "# O1S 3 (pozd C):%d t=%d n08=%d n18=%d f08=%x f18=%x   (n08>1 = strida se buffer; n18>1 = nekdo nam off1b prepisuje)\n"
+            "# O1SW zapis t=%d | C0F26518 %x -> %x (ceka se 0 -> ee0) "
+            "| C0F26510 %x -> %x (ceka se 4f90ee0 -> 27c0ee0)\n"
+            "# KOHP dvojice (zapis|cteni) po 8 ms, 24 vzorku:\n# KOHP",
             (int)koh_t,
             (int)koh_nw, (unsigned)koh_wv[0], (unsigned)koh_wv[1], (unsigned)koh_wv[2], (unsigned)koh_wv[3],
             (int)koh_nr, (unsigned)koh_rv[0], (unsigned)koh_rv[1], (unsigned)koh_rv[2], (unsigned)koh_rv[3],
@@ -4857,7 +4890,19 @@ static void pl_write(void)
             (int)o1s_val[1], (int)o1s_ms[1], (int)o1s_n8[1], (int)o1s_n18[1], (unsigned)o1s_f8[1], (unsigned)o1s_f18[1],
             (int)o1s_val[2], (int)o1s_ms[2], (int)o1s_n8[2], (int)o1s_n18[2], (unsigned)o1s_f8[2], (unsigned)o1s_f18[2],
             (int)o1s_val[3], (int)o1s_ms[3], (int)o1s_n8[3], (int)o1s_n18[3], (unsigned)o1s_f8[3], (unsigned)o1s_f18[3],
-            (int)OFF1B_ON, (int)o1b_n, (int)o1b_t, (unsigned)o1b_pre, (unsigned)o1b_post);
+            (int)o1s_wr_ms, (unsigned)o1s_pre, (unsigned)o1s_post,
+            (unsigned)o1s_pre10, (unsigned)o1s_post10);
+    for (int q = 0; q < 24; q++)
+        n += snprintf(b + n, sizeof(b) - (unsigned)n, " %x|%x", (unsigned)koh_w[q], (unsigned)koh_r[q]);
+    n += snprintf(b + n, sizeof(b) - (unsigned)n, "\n");
+    if (n) { FIO_WriteFile(f, b, n); n = 0; }
+    n += snprintf(b + n, sizeof(b) - (unsigned)n,
+            /* B1392 OPRAVA: tady predtim visel CELY seznam argumentu pro predchozi
+             * snprintf, jehoz format ho nemel — takze `# O1S` tiskl zasobnik
+             * (`t=125331962`, `n18=1323302912`) a `# KOHP` se uriznulo uprostred
+             * radku. Format teto vety zadny `%` nema, takze zadne argumenty nebere. */
+            "# RDCH ctenar C0F26500 (00=start 04=flags 08=adr 0C=xn|yn 10=xb|yb"
+            " 14=xa|ya 18=off1b 1C=off2b 20=off1a 24=off2a 28=off3)\n# RDCH");
         for (uint32_t w = 0; w <= 0x28u; w += 4u)
             n += snprintf(b + n, sizeof(b) - (unsigned)n, " %x:%x",
                 (unsigned)(0x500u + w), (unsigned)shamem_read(0xC0F26500u + w));
@@ -6172,9 +6217,20 @@ static void write_row(void)
     {
         len = snprintf(buf, sizeof(buf),
             "cam_dump v2 (2026-08-27) — pasivni ctecka, zadny zapis do pipeline\n"
+            /* B1392 — pravidlo #4: efektivni konfigurace HNED na zacatku logu.
+             * Tri behy 2026-09-02 padly na tom, ze `#define` byl „on", ale blok
+             * nebezel (vnorene hradlo) ⇒ [[feedback_priznak_on_1_neznamena_ze_blok_bezi]]. */
+            "# CFG B1393 O1S_ON=%d O1S_REG=%x | KOHERENTNI PAR na C0F26510+26518: "
+            "xb=3808 yb=636 off1b=+3808 => data=2425696 span=4847584 = 0,998x buffer\n"
+            "# CFG plan: S0=ref bez zapisu, S1=zapis +0,4s, S2/S3=pozdeji (skutecny cas v # O1S t=) | "
+            "OFF1B_ON=%d KOH_ON=%d\n"
+            "# CFG PREDIKCE: A) koherence plati => snimek CISTY (zadne pruhy), tataz scena "
+            "v polovine radku.  B) zase pruhy => deskriptor C0F26500 nerídi to, co vidime.\n"
             "t ds req app mi1 6804 08184 38024 11394 1a00c "
             "11548 1154c 1155c 11ac8 11acc 3b054 383d4 383dc g0 g1 chg age "
-            "hdadr hdsz ed9 a00 i1 i2 te2row\n");
+            "hdadr hdsz ed9 a00 i1 i2 te2row\n",
+            (int)O1S_ON, (unsigned)O1S_REG,
+            (int)OFF1B_ON, (int)KOH_ON);
     }
 
     if (len >= (int)sizeof(buf) - 200) return;
@@ -7006,15 +7062,41 @@ static unsigned int cam_dump_poll(unsigned int ctx)
         if (O1S_ON && o1s_i < 4u && shamem_read(0xC0F06804u) == 0x0962011Bu
             && lv1x3_since && (now - lv1x3_since) >= 3000u) {
             uint32_t k = o1s_i;
+            /* B1392 — stupne 2 a 3 cekaji na svuj CAS po zapisu (+2 s, +8 s).
+             * Bez toho by se odebraly hned za sebou a casova rada by nevznikla. */
+            if (k >= 2u) {
+                /* Minimalni odstup; poll sam bezi ~8,9 s (z casu dumpu B1391),
+                 * takze skutecny odstup bude vetsi — presny cas je v `o1s_ms[]`.
+                 * Kadence pollu se ZAMERNE nemeni: prave v ni LV v B1384/86/91 zilo. */
+                if (!o1s_wr_ms) goto o1s_hotovo;
+                uint32_t need = (k == 2u) ? 2000u : 8000u;
+                if (now - o1s_wr_ms < need) goto o1s_hotovo;
+            }
             /* B1390 — stupeň 0 se NEZAPISUJE VŮBEC: v B1389 jsem do něj dal
              * „reset" seznam (`g0`), takže i referenční dump byl pořízen PO zápisu
              * do `C0F26510` — a všechny čtyři dumpy pak vyšly stejné (`r≈0,97`),
              * včetně `off1b`, který v B1386 účinek MĚL. Reference musí být
              * skutečně nedotčená, jinak se rozdíl nemá proti čemu měřit. */
-            if (k) engio_write(grp[k]);
-            { char nb[48]; snprintf(nb, sizeof(nb), "S%d: off1b %s", (int)k,
-                  k==0 ? "nativ" : k==1 ? "+3808" : k==2 ? "-868" : "-1736 CIL");
+            if (k == 1u) {
+                o1s_pre    = (uint32_t)shamem_read(0xC0F26518u);
+                o1s_pre10  = (uint32_t)shamem_read(0xC0F26510u);
+                engio_write(grp[k]);
+                o1s_post   = (uint32_t)shamem_read(0xC0F26518u);
+                o1s_post10 = (uint32_t)shamem_read(0xC0F26510u);
+                o1s_wr_ms = now;
+            }
+            { char nb[48]; snprintf(nb, sizeof(nb), "S%d: %s", (int)k,
+                  k==0 ? "reference (nic)" : k==1 ? "KOHER. PAR yb+off1b" : k==2 ? "pozdeji B" : "pozdeji C");
               NotifyBox(4000, nb); }
+            /* B1392 — DUMP JDE PRVNI (u stupne 1 presne +0,4 s po zapisu),
+             * tesna smycka az za nim; v B1391 bezela pred dumpem a posouvala
+             * okamzik snimku o dalsich ~512 ms. */
+            {
+                static const char *dn[4] = { "010", "011", "012", "013" };
+                static const char *dt[4] = { "S0",  "A04", "B",   "C"   };
+                if (k == 1u) msleep(400);    /* at se projevi novy krok */
+                write_dump(dn[k], dt[k]);
+            }
             /* tesna smycka: 64 vzorku po 8 ms = ~512 ms */
             uint32_t s8[4] = {0,0,0,0}, s18[4] = {0,0,0,0};
             uint32_t c8 = 0, c18 = 0;
@@ -7030,19 +7112,9 @@ static unsigned int cam_dump_poll(unsigned int ctx)
             o1s_n8[k] = c8; o1s_n18[k] = c18;
             o1s_f8[k] = s8[0]; o1s_f18[k] = s18[0];
             o1s_ms[k] = now;
-            /* B1386 — DUMP na kazdem stupni, at se to nemusi popisovat ocima.
-             * `010_S0` = nativni reference, dal `011_S1`/`012_S2`/`013_S3`.
-             * Porovnanim techto ctyr souboru se meritko zmeri OBJEKTIVNE
-             * (analyze_run.sh umi fit `y_zaklad = s*y_dump + c`) misto
-             * subjektivniho „vypada smrsknuteji". */
-            {
-                static const char *dn[4] = { "010", "011", "012", "013" };
-                static const char *dt[4] = { "S0",  "S1",  "S2",  "S3"  };
-                msleep(400);                 /* at se projevi novy krok */
-                write_dump(dn[k], dt[k]);
-            }
             o1s_i++;
         }
+        o1s_hotovo: ;
         /* B1384 — jednorázový zápis off1b, až se cesta ustálí */
         if (OFF1B_ON && !o1b_n && shamem_read(0xC0F06804u) == 0x0962011Bu
             && lv1x3_since && (now - lv1x3_since) >= 3000u) {
@@ -7452,12 +7524,30 @@ static unsigned int cam_dump_poll(unsigned int ctx)
         if (UTAB_ON) { static int utab_done = 0;
             if (!utab_done && now - lv1x3_since >= 2000u) { utab_done = 1; utab_write(); } }
         if (!dump1_ms && now - lv1x3_since >= 1200u)  { dump1_ms = now; write_dump("002", "T"); }   /* B1318: bylo 4000 — schodiste ted startuje ve 2500, dump musi byt PRED nim */
-        if (!dump2_ms && now - lv1x3_since >= 40000u) {   /* B1390: bylo 18 s — schodiste + 4 dumpy se do toho nevesly (user) */
+        /* ══ B1393 — HOTOVO SE VAZE NA SKUTECNE DOKONCENI, NE NA KONSTANTU ══
+         * Do B1392 tu byl pevny cas (18 s, pak 40 s) a pokazde znovu spatne:
+         * v B1391 padlo HOTOVO v 52,3 s, zatimco posledni stupen dobehl v 44,5 s
+         * (= 8 s zbytecneho cekani), a kdyby se stupne o kousek zpozdily, padlo by
+         * NAOPAK DRIV nez dobehnou a user by vytahl kartu pred poslednim dumpem.
+         * Ted: hlasi se, jakmile je casova rada hotova (`o1s_i >= 4`), s pojistkou
+         * na 75 s pro pripad, ze se rada zasekne. Hlaska rekne KTERY z tech dvou
+         * pripadu nastal, at se to pozna primo na fotaku. */
+        int o1s_hotova = (!O1S_ON || o1s_i >= 4u);
+        int o1s_timeout = (now - lv1x3_since >= 75000u);
+        if (!dump2_ms && (o1s_hotova || o1s_timeout)) {
             dump2_ms = now; write_dump("003", "N");
             /* User 2026-08-27: chce vedet PRIMO NA FOTAKU, kdy je hotovo a muze
              * vytahnout kartu. Az po obou dumpech, at do nich prekryv nezasahuje. */
             beep();
-            NotifyBox(8000, "HOTOVO - dumpy zapsany\nmuzes vypnout a vytahnout kartu");
+            if (o1s_hotova) {
+                NotifyBox(8000, "HOTOVO - vsech 5 dumpu zapsano\n"
+                                "muzes vypnout a vytahnout kartu");
+            } else {
+                /* Rada se nedobehla — kartu lze vytahnout, ale beh je NEUPLNY
+                 * a musi se to poznat driv, nez se z nej neco odvodi. */
+                NotifyBox(8000, "TIMEOUT 75 s - rada NEDOBEHLA\n"
+                                "dumpy jsou NEUPLNE, beh opakovat");
+            }
         }
     }
 
