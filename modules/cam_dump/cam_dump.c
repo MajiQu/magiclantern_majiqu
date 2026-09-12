@@ -36,6 +36,8 @@
 #include <patch.h>
 #include <notify_box.h>
 #include <beep.h>
+#include <edmac.h>                     /* B1406: edmac_get_info() parsuje deskriptor */
+extern uint32_t edmac_get_base(uint32_t channel);
 
 /* ══ B1306 — ZIVY LV BUFFER (oprava cele tridy mereni) ════════════════════════
  * Dosud se cetl GLOBAL `vram_lv.vram` primo. Jenze ten plni az `get_yuv422_vram()`
@@ -1637,7 +1639,10 @@ extern volatile uint32_t __attribute__((weak)) b1380_seen;
 #define E9V_YA  0x923u
 static volatile uint32_t e9v_seen = 0, e9v_subs = 0, e9v_nat = 0, e9v_after = 0;
 
-#define VBUF_ON     1
+#define VBUF_ON     0   /* B1409: VYP — buffer resize (0x4A2000->0x880000) kolidoval s JPEG/pack
+                         * pameti (ERR70 hJpegMemSuite/IsSuiteSignature, hlavne po recordingu).
+                         * Byl to pozustatek develop-output vetve; CH19 decimace ho nepotrebuje.
+                         * Bylo: 1 (od B1394). */
 #define VBUF_ADDR   0xFF166170u
 #define VBUF_ORIG   0xE5802000u        /* str r2,[r0] — cteno z ROM, nehadano */
 #define VBUF_N      12
@@ -2108,6 +2113,302 @@ static volatile uint32_t w_edmac = 0, w_prod = 0, w_oct = 0;
 #define HDSZ_VAL  0x09240EE0u          /* 2340 x 3808 = 0x87F780 <= 0x880000 */
 #define HDSZ_MAX  8
 static uint32_t hdsz_list[] = { HDSZ_REG, HDSZ_VAL, 0xFFFFFFFFu };
+/* ══ B1407 — 2:1 DECIMACE CH19 (preview-side, recording-safe) ════════════════
+ * B1406 změřil: CH19 (base C0F26900) čte full 2339 z capture (`off1b=280`=zarovnání
+ * řádku, `xb=3360`, source řádek=3640). Decimace: `off1b = 280 + 3640 = 3920`
+ * (přeskočí navíc celý source řádek => čte 0,2,4,…), `yb = 2339 -> 1169` (půlka,
+ * pokryje plnou výšku). Měníme jen READ deskriptor => capture buffer i recording
+ * netknuté. base+0x10=(yb<<16)|xb, base+0x18=off1b (mapa R016). Re-assert z pollu. */
+/* ══ B1412 — BUILD ID V PRVNIM RADKU LOGU ═══════════════════════════════════
+ * Beh `pt010200942` spadl na ERR70 driv, nez se vytiskl `# CFG` blok
+ * (ten je az na konci payloadu) ⇒ z logu NEBYLO POZNAT, ktery build bezel,
+ * a casy souboru jsou z RTC kamery, takze se proti nasazeni porovnat nedaji.
+ * To je presne to, co ma pravidlo #4 v CLAUDE.md hlidat.
+ * ⇒ ID se ted tiskne jako PRVNI radek payloadu I do hlavicky kazdeho dumpu. */
+#define BUILD_ID     "B1422"
+
+#define DECIM_ON     1   /* ══ B1416 — ZAP, ale blok VYSTRCEN Z HOOKU (viz decim_try)
+                       * B1415 (DELICI TEST) ═══════════════════════════════
+                       * B1414 ukazal, ze ANI JEDNA cast DECIM se neprovedla
+                       * (`poll=0(n=0) sed=0`, `# SEDC 0 volani` pri `sed=279`
+                       * hitech = plnohodnotna session) — a ERR70 presto.
+                       * ⇒ Moje cteni „korelace s DECIM_ON 5:0" bylo prilis uzke:
+                       *   mezi B1410 a B1414 pribyl taky BUILD_ID tisk (B1412),
+                       *   PLBUF=0 (B1413) a DECIM_POLL (B1414). Fakticka korelace
+                       *   je „jakykoli build novejsi nez B1410".
+                       * ⇒ B1415 = B1414 s DECIM_ON=0. JEDINA promenna proti B1414.
+                       *   cisty  ⇒ vinik JE `DECIM_ON` (byt se kod neprovadi)
+                       *   crash  ⇒ vinik NENI `DECIM_ON` ⇒ bisect B1410 -> B1414
+                       *            po jedne zmene (BUILD_ID / PLBUF / DECIM_POLL).
+                       * Bylo B1411: ZAP — POZICNE. B1410 zmeril, ze p3 CH19 nese presne
+                          * yb=p3[8]=2339, xb=p3[6]=3360, off1b=p3[1]=280, gate=1,
+                          * 3 nosna volani za beh. ⇒ [[KARTA_B1411]] */
+#define DECIM_YBXB   ((1169u << 16) | 3360u)   /* yb=1169 xb=3360 = 0x04910D20 */
+#define DECIM_OFF1B  3920u               /* 280 + 3640 = 0xF50 */
+/* ══ B1414 — ROZDELENI DECIM NA DVE NEZAVISLE CASTI ═════════════════════════
+ * Korelace je 5:0 — `DECIM_ON=1` skoncilo ERR70 v B1408, B1409, B1411, B1412,
+ * B1413; `DECIM_ON=0` (B1406, B1407, B1410 2x) ani jednou. A pritom
+ * `# SEDC 0 volani` + `sed=279` hooku (session byla plnohodnotna, ne useknuta)
+ * ⇒ blok v `sed_hook` se PROKAZATELNE neprovedl (ch 0x19 nikdy neprisel).
+ * ⇒ Jedine druhe misto, ktere `DECIM_ON` zapina, je POLL (cteni C0F26910/18).
+ * Ten je sice uvnitr `06804 == 0x0962011B`, ale ta signatura muze nakratko
+ * nastat i behem prestavby cesty, aniz by se 1x3 ustalilo.
+ * ⇒ `DECIM_POLL` to oddeluje: substituce zustava ZAP, cteni z pollu VYP.
+ *   crash zmizi  ⇒ vinik je cteni `C0F26910`/`C0F26918` z pollu
+ *   crash zustane ⇒ vinik je pritomnost bloku v `sed_hook` (ne jeho vykonani) */
+#define DECIM_POLL   0
+#define DECIM_RUN_INIT 1   /* B1418 = 0 (hradlo zavrene) · B1419 = 1 — jediny rozdil binarek */
+static uint32_t decim_list[] = { 0xC0F26910u, DECIM_YBXB, 0xC0F26918u, DECIM_OFF1B, 0xFFFFFFFFu };
+
+static volatile uint32_t decim_n = 0, decim_pre_ybxb = 0, decim_pre_o1 = 0, decim_post_ybxb = 0, decim_post_o1 = 0;
+static volatile uint32_t decim_ybsub = 0, decim_o1sub = 0, decim_sed = 0;   /* B1408: sed_hook cesta */
+
+/* ══ B1418 — RUNTIME HRADLO MISTO `#define` ════════════════════════════════
+ * Duvod: 8 buildu se bisectovalo pres `#define DECIM_ON`, a MERENIM se ukazalo,
+ * ze to zadny cisty pokus nikdy nebyl — prepnuti makra meni CODEGEN:
+ *     B1415 -> B1416:  decim_try +216 B, sed_hook +8 B,
+ *                      `cam_dump_poll` +124 B (prerozdeleni registru po CELE
+ *                      funkci, ackoli jediny `DECIM_ON` blok v pollu je v obou
+ *                      buildech MRTVY — `DECIM_POLL = 0`)
+ *     B1416 -> „jen zrusit volani": `cam_dump_poll` skoci ZPET na 13264
+ * ⇒ „zapnuto/vypnuto" se nikdy nedalo oddelit od „jinak prelozeno".
+ *   B1417 uz vyloucil velikost `.text` jako pricinu
+ *   ⇒ [[project_B1417_VELIKOST_TEXT_NENI_PRICINA_2026_09_12]].
+ * ⇒ Hradlo je od ted RUNTIME promenna. Oba varianty se prekladaji ze STEJNEHO
+ *   kodu, takze `.text` je bajt po bajtu identicky a lisi se JEDINY bajt
+ *   v `.data`. Tim je codegen jako promenna nadobro odstranen.
+ * `section(".data")` je nutne: s hodnotou 0 by promenna spadla do `.bss`
+ * a obe varianty by pak nemely stejny tvar sekci. */
+static volatile uint32_t __attribute__((used, section(".data"))) decim_run = DECIM_RUN_INIT;
+
+/* ══ B1420 — SW RENDER: CAPTURE BUFFER → LCD (obchazi celou zamrzlou cestu) ══
+ * Proc tudy: develop output je pevnych 1274 radku (per-mode ROM tabulka
+ * @0xFF93FAA0, immovable) => nahled je CROP hornich ~54 % sceny. Vsechny paky
+ * na vystupni strane jsou 5 mesicu mrtve (POSTMORTEM_2026_09_02).
+ * ALE B1405 dokazal, ze CELA scena (2399 radku) v capture bufferu JE a da se
+ * precist — dumpli jsme ji jako obrazek. Tenhle build ji misto do souboru
+ * kresli rovnou na LCD. Canonova pipeline se tim vubec neresi.
+ * Recording-safe: ctem jen capture buffer, nic v nem nemenime.
+ *
+ * Mechanismus = `CBR_DISPLAY_FILTER` (ML, `CONFIG_DISPLAY_FILTERS` je na
+ * 5D3.123 zapnuty — platform/5D3.123/internals.h:79). Tentyz hook pouziva
+ * `silent.mo` (`silent_pic_preview`) i `mlv_lite`, takze to neni nase novota:
+ *   ctx == 0  → vratit, jestli filtr ma bezet
+ *   ctx != 0  → ctx je `struct display_filter_buffers *`, kreslime do `dst_buf`
+ * Vyhoda proti `CBR_VSYNC`: o casovani a double-buffering se stara display kod,
+ * nezavodime s pipeline o obsah bufferu.
+ *
+ * Format cile: YUV422 **UYVY** (`src/imgconv.h:20`
+ * `UYVY_PACK(u,y1,v,y2) = u | y1<<8 | v<<16 | y2<<24`), tedy jedno 32b slovo =
+ * dva pixely. Sedive => U = V = 0x80 ⇒ slovo `0x00800080 | y<<8 | y<<24`.
+ * ⚠️ POZOR: `write_capture_dump` (B1405) sklada bajty OPACNE (Y,128) — to je
+ * format toho .yuv souboru pro nasi analyzu, NE format LCD bufferu.
+ *
+ * Hradlo je RUNTIME (`swr_run` v `.data`), ne `#define` — dnesni lekce:
+ * prepnuti makra meni codegen napric modulem a zadny bisect pak neni
+ * jednoproměnny ⇒ [[feedback_hradlo_pres_define_meni_codegen]].
+ * ⇒ dvojice binarek se lisi JEDINYM bajtem.
+ *
+ * VYKON: v tesne smycce nesmi byt deleni — ARM946 nema HW divider a
+ * `__aeabi_uidiv` by na 172 800 pixelu zabil snimek. Proto se mapovani
+ * x i y predpocita do LUT a prepocita jen pri zmene geometrie. */
+#define SWR_RUN_INIT 0        /* B1422: SW render VYPNUT — tenhle beh je o decimaci */
+#define SWR_WMAX     1024     /* strop LUT, realne LV je 720x480 */
+#define SWR_HMAX     720
+/* ══ B1421 — FAZOVE KONSTANTNI VZORKOVANI (oprava pruhovani) ════════════════
+ * B1420 vzorkoval `sx = ox*xb/W & ~3` (krok ~5 B zarovnany na slovo) a bral
+ * horni bajt slova. To beatuje se DVEMA periodami zdroje naraz:
+ *   - 14bit packing: 4 px = 7 B  => bitova faze se pri 4B kroku opakuje az po 28 B
+ *   - Bayer mozaika: sloupce R/G/G/B, perioda 2 px
+ * DOKLAD (ne odhad): autokorelace radku z `pt012221808_004_CAP.yuv` ma peak na
+ * k = 11 vystupnich px = ~56 zdrojovych bajtu = 2x28. Ten dump proto vypada
+ * jako svisle pruhovany sum, ne jako scena.
+ * ⇒ Vzorkovat KROKEM 28 B: nasobek 4 (zarovnani `ldr`), nasobek 7 (bitova faze
+ *   14bit konstantni), = 16 px (sude => Bayer parita sloupcu konstantni).
+ *   Pro 16bit data je 28 B taky platny krok, jen hrubsi ⇒ funguje bez ohledu
+ *   na to, ktery packing to nakonec je. (Packing rozhodne `006_ROW.bin`.)
+ * Vedlejsi zisk: 3640/28 = 130 vzorku na radek misto 360 ⇒ 2,8x mene UNCACHED
+ * cteni, coz je prave ta draha cast.
+ * Svisle totez: `swr_ylut[j] &= ~1` drzi konstantni Bayer paritu RADKU. */
+#define SWR_SAMP_STEP 28
+#define SWR_SAMPMAX   512
+static volatile uint32_t __attribute__((used, section(".data"))) swr_run = SWR_RUN_INIT;
+
+static volatile uint32_t swr_calls = 0, swr_draws = 0, swr_nogate = 0, swr_nocap = 0;
+static volatile uint32_t swr_ms_last = 0, swr_ms_max = 0, swr_ms_sum = 0;
+static volatile uint32_t swr_ch = 0xFF, swr_addr = 0, swr_yb = 0, swr_xb = 0;
+static volatile uint32_t swr_w = 0, swr_h = 0, swr_pitch = 0;
+static uint16_t swr_xlut[SWR_WMAX / 2];   /* index do swr_rowbuf pro vystupni slovo */
+static uint32_t swr_ylut[SWR_HMAX];
+static uint8_t  swr_rowbuf[SWR_SAMPMAX];  /* jeden zdrojovy radek, uz podvzorkovany */
+static volatile uint32_t swr_nsamp = 0;
+static uint32_t swr_lut_key = 0;          /* xb,yb,W,H — pri zmene prepocitat */
+
+/* Najdi capture kanal STEJNOU metodou jako B1405 (`write_capture_dump`):
+ * EDMAC ch N: adresa = C0F04008 + N*0x100, size = C0F04010 + N*0x100 = (yb<<16)|xb.
+ * Full-height capture = yb ~2399. Overeno merenim: ch=4 addr=0d31a000 yb=2399 xb=3640. */
+static int swr_find_capture(void)
+{
+    /* Rychla cesta: kanal uz zname => 2 MMIO cteni misto 64. Tohle bezi
+     * pri KAZDEM dotazu display filtru, takze na tom zalezi. */
+    if (swr_ch != 0xFFu) {
+        uint32_t sz = (uint32_t)shamem_read(0xC0F04010u + swr_ch * 0x100u);
+        uint32_t yb = sz >> 16, xb = sz & 0xFFFFu;
+        if (yb >= 2200u && yb <= 2500u && xb >= 1000u) {
+            uint32_t a = (uint32_t)shamem_read(0xC0F04008u + swr_ch * 0x100u);
+            if (a) { swr_addr = a; swr_yb = yb; swr_xb = xb; return 1; }
+        }
+        swr_ch = 0xFFu;                   /* uz nesedi — projit znovu vsechny */
+    }
+    for (uint32_t c = 0; c < 0x20u; c++) {
+        uint32_t sz = (uint32_t)shamem_read(0xC0F04010u + c * 0x100u);
+        uint32_t yb = sz >> 16, xb = sz & 0xFFFFu;
+        if (yb >= 2200u && yb <= 2500u && xb >= 1000u) {
+            uint32_t a = (uint32_t)shamem_read(0xC0F04008u + c * 0x100u);
+            if (!a) return 0;
+            swr_ch = c; swr_addr = a; swr_yb = yb; swr_xb = xb;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void swr_build_lut(uint32_t xb, uint32_t yb, uint32_t W, uint32_t H)
+{
+    uint32_t key = (xb << 20) ^ (yb << 8) ^ (W << 4) ^ H;
+    if (key == swr_lut_key) return;
+    if (W > SWR_WMAX) W = SWR_WMAX;
+    if (H > SWR_HMAX) H = SWR_HMAX;
+    uint32_t ns = xb / SWR_SAMP_STEP;
+    if (ns > SWR_SAMPMAX) ns = SWR_SAMPMAX;
+    if (ns < 1u) ns = 1u;
+    swr_nsamp = ns;
+    for (uint32_t i = 0; i < W / 2u; i++) {      /* xlut = INDEX do swr_rowbuf */
+        uint32_t k = (i * 2u * ns) / W;
+        if (k >= ns) k = ns - 1u;
+        swr_xlut[i] = (uint16_t)k;
+    }
+    for (uint32_t j = 0; j < H; j++)
+        swr_ylut[j] = ((j * yb) / H) & ~1u;      /* suda radka = konst. Bayer parita */
+    swr_lut_key = key;
+}
+
+static unsigned int swr_filter(unsigned int ctx)
+{
+    if (ctx == 0) {                       /* ma filtr vubec bezet? */
+        swr_calls++;
+        if (!swr_run) return 0;
+        if (!decl_gate()) { swr_nogate++; return 0; }   /* jen zivy 1x3 v X1 */
+        if (!swr_find_capture()) { swr_nocap++; return 0; }
+        return 1;
+    }
+
+    struct display_filter_buffers *b = (struct display_filter_buffers *)(uintptr_t)ctx;
+    if (!b || !b->dst_buf) return CBR_RET_CONTINUE;
+
+    struct vram_info *v = get_yuv422_vram();
+    if (!v || v->width <= 0 || v->height <= 0) return CBR_RET_CONTINUE;
+    uint32_t W = (uint32_t)v->width, H = (uint32_t)v->height;
+    if (W > SWR_WMAX) W = SWR_WMAX;
+    if (H > SWR_HMAX) H = SWR_HMAX;
+    uint32_t stride = (v->pitch > 0) ? (uint32_t)v->pitch / 4u : W / 2u;
+    swr_w = W; swr_h = H; swr_pitch = (uint32_t)v->pitch;
+
+    uint32_t xb = swr_xb, yb = swr_yb;
+    if (!xb || !yb) return CBR_RET_CONTINUE;
+    swr_build_lut(xb, yb, W, H);
+
+    uint32_t src = swr_addr | 0x40000000u;    /* UNCACHED alias — vid DMA data */
+    uint32_t *dst = (uint32_t *)b->dst_buf;
+    uint32_t t0 = (uint32_t)get_ms_clock();
+
+    uint32_t ns = swr_nsamp;
+    for (uint32_t oy = 0; oy < H; oy++) {
+        uint32_t rb = src + swr_ylut[oy] * xb;
+        /* faze 1 — nacist radek s KONSTANTNI fazi (drahe uncached cteni, jen ns x) */
+        for (uint32_t k = 0; k < ns; k++)
+            swr_rowbuf[k] = (uint8_t)(MEM(rb + k * SWR_SAMP_STEP) >> 24);
+        /* faze 2 — rozexpandovat do LCD radku (uz jen z SRAM) */
+        uint32_t *o = dst + oy * stride;
+        for (uint32_t i = 0; i < W / 2u; i++) {
+            uint32_t y = swr_rowbuf[swr_xlut[i]];
+            o[i] = 0x00800080u | (y << 8) | (y << 24);  /* UYVY, U=V=128 */
+        }
+    }
+
+    uint32_t dt = (uint32_t)get_ms_clock() - t0;
+    swr_ms_last = dt; swr_ms_sum += dt;
+    if (dt > swr_ms_max) swr_ms_max = dt;
+    swr_draws++;
+    return CBR_RET_CONTINUE;
+}
+
+/* ══ B1416 — SUBSTITUCE VYSTRCENA Z `sed_hook` DO VLASTNI FUNKCE ═══════════
+ * B1415 (delici test) rozhodl: `DECIM_ON` JE vinik ERR70, ackoli se jeho kod
+ * PROKAZATELNE neprovadi (`# SEDC 0 volani` pri `sed=279` hitech, `poll=0(n=0)`).
+ * Zmereno v objektu, proc — pouha PRITOMNOST bloku meni prolog `sed_hook`:
+ *     DECIM_ON=0 (cisty):  push {r4,r5,r6,r7,r8,lr}        velikost 0x1b0
+ *     DECIM_ON=1 (ERR70):  push {r4,r5,r6,r7,r8,r9,sl,lr}  velikost 0x260
+ * ⇒ gcc si v hooku sahne navic po **r9 a r10 (sl)**. `sed_hook` bezi uvnitr
+ *   Canonova `SetEDmac`, takze na tom, co se v nem dela s temito registry,
+ *   zalezi — a je to jediny rozdil, ktery mezi cistym a padajicim buildem zbyl.
+ * ⇒ Blok se presouva do vlastni `noinline` funkce. V hooku zustava jedina
+ *   podminka a volani, takze se prolog ma vratit na 6 registru.
+ * Kontrola pred nasazenim: `push` v `sed_hook` musi byt zase {r4..r8,lr}. */
+static __attribute__((used, noinline)) void decim_try(uint32_t st)
+{
+    if (!decim_run) return;          /* B1418: runtime hradlo — viz decim_run */
+    if (!decl_gate()) return;
+    if (!(st >= 0x1000u && st < 0x50000000u && !(st & 3u))) return;
+    decim_sed++;
+    if ((uint32_t)MEM(st + 0x20u) == 2339u &&      /* p3[8]  = yb    */
+        (uint32_t)MEM(st + 0x18u) == 3360u &&      /* p3[6]  = xb    */
+        (uint32_t)MEM(st + 0x04u) ==  280u) {      /* p3[1]  = off1b */
+        /* ══ B1422 — OPRAVA: yb ZUSTAVA 1274, meni se JEN krok ═════════════
+         * Mereni (LOTUS `E 1 17 c0f26900`) dokazalo, ze decimace B1411/B1416/
+         * B1419 DOSEDLA (`4910d20` = yb 1169) — a vsech 7 takovych behu umrelo.
+         * Padly payload to zatajil: `pl_write` bezi v ~1-2 s, substituce az v
+         * ~5-6 s, takze `# SEDC 0 volani` byl zastaraly snimek, ne mereni.
+         * ⇒ [[project_ERR70_JE_Z_DECIMACE_payload_byl_zastaraly_2026_09_12]]
+         *
+         * PROC to zabijelo (aritmetika, ne dohad):
+         *   nativni pitch CH19 = xb + off1b = 3360 + 280 = 3640
+         *                      = PRESNE jeden capture radek  ⇒ cte souvisle
+         *   consumer:  ch 0x0a = 1274 radku, ch 0x13 = 1273  (LOTUS, zmereno)
+         *   B1411 dalo yb = 2339/2 = 1169  ⇒ consumer chtel 1274, dostal 1169
+         *                                  ⇒ HLADOVENI o 105 radku = nekoherentni sada
+         * To je presne ZAKON projektu: kazdy nenativni POCET zastavi cestu.
+         *
+         * ⇒ Nechat POCET, ktery derivace vyrobila (1274), a zmenit JEN KROK:
+         *   off1b = 3920 ⇒ pitch 7280 = 2 capture radky
+         *   1274 radku x 2 = 2548 zdrojovych radku ⇒ pokryje CELOU scenu (2399)
+         *   span = 7280*1274 + 3360 = 9 278 080 B
+         *   capture buffer = 2400*3640 = 8 736 000 B
+         *   ⇒ presah 542 080 B = 149 radku = 5,8 % (jen CTENI, spodnich ~6 %
+         *     obrazu bude smeti — prijatelna cena za zbylych 94 % cele sceny) */
+        MEM(st + 0x20u) = 1274u;         decim_ybsub++;
+        MEM(st + 0x04u) = DECIM_OFF1B;   decim_o1sub++;
+    }
+}
+/* ══ B1410 — SEDC: obsah deskriptoru CH19 v OKAMZIKU volani SetEDmac ═══════
+ * B1408/B1409 value-key nikdy nevystrelil a duvod je v DIAGNOSTICE, ne v pace:
+ * `SEDD` tiskne obsah struktury az na KONCI behu (`sedh_r2[ch]` drzi jen ADRESU),
+ * a ch 0x19 je volan ~62x za beh ⇒ dumpoval se obsah POSLEDNIHO volani, ne ten
+ * z konfigurace 1x3. Namereny `@0x1b0514` mel `p3[6]=4d31a000` = ADRESA, ne sirka.
+ * ROM `FUN_00a02c84` (overeno ctenim, ne tipnuto):
+ *     MMIO+0x10 = p3[6] | p3[8]<<16   ⇒ xb = p3[6], yb = p3[8]
+ *     MMIO+0x18 = p3[1] & 0x7FFFE     ⇒ off1b = p3[1]
+ * Crosscheck merenim na ch 0x18: p3[6]=0x10, p3[8]=0x525 ⇒ C0F26810=0x0525_0010 ✔
+ * Tady se zaznamena to, co Canon REALNE predava. CISTE PASIVNI, zadny zapis.
+ * ⇒ [[KARTA_B1410]] */
+#define SEDC_W    11u          /* p3[0..10] = presne rozsah, ktery worker cte */
+#define SEDC_FIX  8            /* prvnich N volani */
+#define SEDC_LAST 8            /* poslednich N (kruhove) */
+#define SEDC_SL   (SEDC_FIX + SEDC_LAST)
+static volatile uint32_t sedc_n = 0;      /* celkovy pocet volani SetEDmac(0x19) */
+static uint32_t sedc_w[SEDC_SL][SEDC_W];
+static uint32_t sedc_t[SEDC_SL], sedc_p3[SEDC_SL], sedc_a[SEDC_SL], sedc_fl[SEDC_SL];
+static uint32_t sedc_g[SEDC_SL], sedc_m10[SEDC_SL], sedc_m18[SEDC_SL];
 static volatile uint32_t hdsz_try = 0, hdsz_land = 0, hdsz_rev = 0;
 static volatile uint32_t hdsz_pre = 0, hdsz_post = 0, hdsz_t = 0;
 static volatile uint32_t hdsz_gate = 0, hdsz_set = 0;
@@ -3374,7 +3675,22 @@ static volatile uint32_t sz_on = 0, sz_rev = 0;
  * 🔒 TVRDE HRADLO PORADI: vyska 2340 se v payloadu substituuje **az kdyz
  *   `C0F04A08` uz ukazuje na NAS buffer**. Dokud ne, zustava 1274 a build se
  *   chova jako pracovni ⇒ nikdy nesypeme 8,9 MB do Canonova bufferu na 4,85 MB. */
-#define PLBUF     1
+#define PLBUF     0   /* ══ B1413 — ALOKACE 41 MB SHOOT PAMETI ZRUSENA ══════════
+                       * ERR70 se opakuje uz tri behy (`hLvJob->hJpegMemSuite`,
+                       * `IsSuiteSignature`, `fInitialize==TRUE`, vzdy `mode:3`)
+                       * a DECIM je prokazatelne NEVINNY: `# SEDC 0 volani` +
+                       * poll blok je uvnitr `06804==0x0962011B`, ktere nenastalo
+                       * ⇒ ani jeden z obou DECIM_ON bloku se neprovedl.
+                       * Zbyva pametovy tlak. `PLBUF` bral pri nacteni modulu
+                       * `chunk=0x2728000` (~41 MB) ze **shoot** poolu (`via=1`)
+                       * a NIKDY ji nevratil (`navratu=0`) ani nepouzil
+                       * (`armed=0 subs=0`). Presne ten pool, jehoz suite crash
+                       * hlasi, a presne trida chyby z B1361 (RscMgr assert).
+                       * Vypnuti je bezpecne: `pl_substitute()` i `pl_bufsub()`
+                       * nemaji ZADNEHO VOLAJICIHO (`HOOK_PL=0`) = mrtvy kod,
+                       * a cela develop-OUT vetev je v DEAD ENDS (B1246/B1404,
+                       * CLAUDE.md: `HDBUF`/`hd_alloc` je pro tenhle cil zbytecna).
+                       * ⇒ jediny realny ucinek = 41 MB se nealokuje. */
 #define PLBUF_G   0x01E81BB4u
 static volatile uint32_t plb_n = 0, plb_rev = 0, plb_arm = 0, plb_a08 = 0;
 
@@ -3784,6 +4100,48 @@ static void sed_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
             }
         }
     }
+    /* ══ B1408 — 2:1 DECIMACE CH19 v config-case (SetEDmac), ne engio (latch@Start) ══
+     * B1407: engio re-assert C0F26910/26918 dosedl na registr, ale DISPLAY INERTNI
+     * (EDMAC latchuje deskriptor pri StartEDmac). ⇒ modifikovat DESKRIPTOR (regs[2])
+     * TADY, uvnitr SetEDmac, PRED tim nez ho Canon vysype do MMIO + StartEDmac.
+     * Value-key jako E24 (ch 0x18): najdi nativni yb (2339) a off1b (280) a nahrad
+     * decimaci (yb 1169, off1b 3920). CH19 pak cte kazdy 2. radek z full 2339. */
+    /* B1410 — PASIVNI zaznam deskriptoru CH19 v okamziku volani. Bez hradla
+     * `decl_gate()` zamerne: predikce C rika, ze CH19 se muze konfigurovat DRIV,
+     * nez `C0F06804` ukaze 1x3 signaturu — a prave to potrebujeme zmerit. */
+    if (ch == 0x19u) {
+        uint32_t cst = regs[2];
+        uint32_t sl  = (sedc_n < (uint32_t)SEDC_FIX)
+                     ? sedc_n
+                     : (uint32_t)SEDC_FIX + (sedc_n - (uint32_t)SEDC_FIX) % (uint32_t)SEDC_LAST;
+        sedc_n++;
+        sedc_t[sl]   = (uint32_t)get_ms_clock();
+        sedc_p3[sl]  = cst;
+        sedc_a[sl]   = regs[1];
+        sedc_fl[sl]  = regs[3];
+        sedc_g[sl]   = (uint32_t)decl_gate();
+        sedc_m10[sl] = (uint32_t)shamem_read(0xC0F26910u);
+        sedc_m18[sl] = (uint32_t)shamem_read(0xC0F26918u);
+        for (uint32_t cw = 0; cw < SEDC_W; cw++)
+            sedc_w[sl][cw] = (cst >= 0x1000u && cst < 0x50000000u && !(cst & 3u))
+                           ? (uint32_t)MEM(cst + 4u * cw) : 0u;
+    }
+    /* ⛔ B1411 — VALUE-KEY ZAHOZEN, nahrazen POZICNI substituci.
+     * B1410 (`# SEDC`) zmeril, co Canon do CH19 realne posila:
+     *     p3[] = 0 118 0 0 0 0 d20 0 923 0 0   (gate=1, 3 nosna volani za beh)
+     *     => yb = p3[8] = 2339, xb = p3[6] = 3360, off1b = p3[1] = 280
+     * a soucasne, ze `C0F26910`/`C0F26918` jsou v tom okamziku **NULOVE**.
+     * ⇒ Stary value-key cetl klic `0`. Nejen ze netrefil — vetev `w == nat_ybxb`
+     *   by pri klici 0 prepsala KAZDY nulovy word v 32-wordovem okne (8 nul ve
+     *   strukture + 21 wordu ZA jejim koncem). Latentni destrukce cizi pameti.
+     * Ted: pozice z ROM (`FUN_00a02c84`), klic = TROJICE hodnot primo v poli,
+     * zadne skenovani. Idempotentni — po zapisu uz klic nesedi.
+     * Aritmetika overena pred behem:
+     *     krok  3360+280 = 3640  ->  3360+3920 = 7280   (kazdy 2. radek)
+     *     radku 2340             ->  1170                (yb+1)
+     *     span  8 517 320        ->  8 513 680 = 0,9996x  ⇒ NEPRETECE zdroj
+     * ⇒ [[KARTA_B1411]], [[reference_SetEDmac_p3_mapovani_a_vada_SEDD_2026_09_10]] */
+    if (ch == 0x19u) decim_try(regs[2]);   /* B1418: vzdy prelozeno, hradli `decim_run` */
     if (ch != SED_CH) return;
     sed_ch10++;
     if (sed_seen < SED_RING) {
@@ -4956,10 +5314,13 @@ static void pl_write(void)
     if (!f) return;
     static char b[3000]; int n = 0;   /* B1301: bylo 1600 — radky `# DG` se usekavaly */
     n = snprintf(b, sizeof(b),
+        "# BUILD " BUILD_ID "  SWR=%d RUN=%d DECIM=%d VBUF=%d VSZ=%d E24=%d PROD=%d PV=%d PVIN=%d HDSZ=%d O1S=%d BIN=%d\n"
         "# B1252 PAYLOAD — ICU strana (jen cteni). Modul EekoRawToSsrawToYuvPath.c\n"
         "# hdsz = (g_config+0x144 << 16) | 2*(g_config+0x150)\n"
         "# X1/1x3: 1274 a 1904   |   x5: 768 a 1152\n"
-        "# H idx addr hits bad ret ptr_X1 ptr_x5 t_X1 t_x5\n");
+        "# H idx addr hits bad ret ptr_X1 ptr_x5 t_X1 t_x5\n",
+        (int)swr_run, (int)decim_run, (int)DECIM_ON, (int)VBUF_ON, (int)VSZ_ON, (int)E24_ON, (int)PROD_ON,
+        (int)PV_ON, (int)PVIN_ON, (int)HDSZ_ON, (int)O1S_ON, (int)BIN_ON);
     for (int i = 0; i < PL_N; i++)
         n += snprintf(b + n, sizeof(b) - (unsigned)n, "H %d %x %d %d %d %x %x %d %d\n",
             i, (unsigned)pl_a[i], (int)pl_hits[i], (int)pl_bad[i], (int)pl_ret[i],
@@ -5280,7 +5641,50 @@ static void pl_write(void)
         "  -> dump 004_CAP.yuv (720x480 grayscale zmensenina). Je tam CELA scena (spodek)?\n",
         (unsigned)capd_ch, (unsigned)capd_addr, (unsigned)capd_size,
         (int)(capd_size >> 16), (int)(capd_size & 0xFFFF), (int)capd_done);
+    n += snprintf(b + n, sizeof(b) - (unsigned)n,
+        "# DECIM B1414 CH19 2:1: poll=%d(n=%d) sed=%d ybsub=%d o1sub=%d | C0F26910 %x (yb=%d) | off1b %x"
+        "  (ybsub>0 & yb=1169 => decimace dosedla)\n",
+        (int)DECIM_POLL, (int)decim_n, (int)decim_sed, (int)decim_ybsub, (int)decim_o1sub,
+        (unsigned)decim_post_ybxb, (int)(decim_post_ybxb >> 16), (unsigned)decim_post_o1);
     if (n) { FIO_WriteFile(f, b, n); n = 0; }
+    /* B1420 — SW render capture -> LCD: kolikrat se hook zeptal, kolikrat kreslil,
+     * a hlavne KOLIK MS jeden snimek stoji (to je cislo, na kterem stoji pouzitelnost). */
+    n += snprintf(b + n, sizeof(b) - (unsigned)n,
+        "# SWR B1420 render capture->LCD: run=%d dotazu=%d kresleno=%d (nogate=%d nocap=%d)"
+        " | ms posl=%d max=%d prum=%d | ch=%x adr=%x yb=%d xb=%d | LCD %dx%d pitch=%d\n",
+        (int)swr_run, (int)swr_calls, (int)swr_draws, (int)swr_nogate, (int)swr_nocap,
+        (int)swr_ms_last, (int)swr_ms_max,
+        (int)(swr_draws ? swr_ms_sum / swr_draws : 0),
+        (unsigned)swr_ch, (unsigned)swr_addr, (int)swr_yb, (int)swr_xb,
+        (int)swr_w, (int)swr_h, (int)swr_pitch);
+    n += snprintf(b + n, sizeof(b) - (unsigned)n,
+        "# SWR2 vzorkovani: krok=%d B nsamp=%d/radek (fazove konstantni: 4|28 zarovnani,"
+        " 7|28 bitova faze 14bit, 16 px => Bayer parita) | sude zdrojove radky\n",
+        (int)SWR_SAMP_STEP, (int)swr_nsamp);
+    if (n) { FIO_WriteFile(f, b, n); n = 0; }
+    /* B1410 — SEDC: vlastni blok + bezpodminecny flush po kazdem radku */
+    n += snprintf(b + n, sizeof(b) - (unsigned)n,
+        "# SEDC B1410 CH19 deskriptor V OKAMZIKU volani SetEDmac — celkem %d volani.\n"
+        "#   ROM FUN_00a02c84: yb=p3[8] xb=p3[6] off1b=p3[1]."
+        "  Hledame yb=923 (2339), xb=d20 (3360), off1b=118 (280).\n",
+        (int)sedc_n);
+    if (n) { FIO_WriteFile(f, b, n); n = 0; }
+    {
+        uint32_t lim = (sedc_n < (uint32_t)SEDC_SL) ? sedc_n : (uint32_t)SEDC_SL;
+        for (uint32_t sl = 0; sl < lim; sl++) {
+            n += snprintf(b + n, sizeof(b) - (unsigned)n,
+                "# SEDC[%d] t=%d gate=%d p3=%x adr=%x fl=%x | m10=%x m18=%x"
+                " || yb=%x xb=%x o1=%x || p3[]:",
+                (int)sl, (int)sedc_t[sl], (int)sedc_g[sl], (unsigned)sedc_p3[sl],
+                (unsigned)sedc_a[sl], (unsigned)sedc_fl[sl],
+                (unsigned)sedc_m10[sl], (unsigned)sedc_m18[sl],
+                (unsigned)sedc_w[sl][8], (unsigned)sedc_w[sl][6], (unsigned)sedc_w[sl][1]);
+            for (uint32_t cw = 0; cw < SEDC_W; cw++)
+                n += snprintf(b + n, sizeof(b) - (unsigned)n, " %x", (unsigned)sedc_w[sl][cw]);
+            n += snprintf(b + n, sizeof(b) - (unsigned)n, "\n");
+            if (n) { FIO_WriteFile(f, b, n); n = 0; }
+        }
+    }
 
     /* B1356 — senzorovy bin, vlastni blok + vlastni flush */
     n += snprintf(b + n, sizeof(b) - (unsigned)n,
@@ -6283,12 +6687,12 @@ static int write_dump(const char *num, const char *tag)
     {
         static char h[400];
         int n = snprintf(h, sizeof(h),
-            "=== DUMP %s R=%s t=%dms ds=%d ===\n"
+            "=== DUMP %s R=%s t=%dms ds=%d === BUILD " BUILD_ID " DECIM=%d\n"
             "SENSOR:  06804=%08x 08184=%08x\n"
             "CH0:     38024=%08x 383D4=%08x 383DC=%08x\n"
             "DEV:     11394=%08x 1A00C=%08x 1155C=%08x 3B054=%08x\n"
             "LVBUF:   chg=%d age=%dms  vram=%08x w=%d h=%d pitch=%d\n",
-            num, tag, (int)get_ms_clock(), (int)lv_dispsize,
+            num, tag, (int)get_ms_clock(), (int)lv_dispsize, (int)DECIM_ON,
             (unsigned)shamem_read(0xC0F06804), (unsigned)shamem_read(0xC0F08184),
             (unsigned)shamem_read(0xC0F38024), (unsigned)shamem_read(0xC0F383D4),
             (unsigned)shamem_read(0xC0F383DC),
@@ -6344,7 +6748,67 @@ static void write_capture_dump(void)
         }
         FIO_CloseFile(f);
     }
+    /* ══ B1421 — RAW DUMP JEDNOHO ZDROJOVEHO RADKU (`006_ROW.bin`) ═══════════
+     * Zmensenina vyse bere z kazdeho 32b slova horni bajt, coz je hruba a
+     * fazove nestabilni intenzita — proto ten dump vypada pruhovane. Abychom
+     * packing nemuseli HADAT (14bit zabalene? 16bit? Bayer?), vezmeme JEDEN
+     * cely radek bajt po bajtu ze stredu snimku. Offline se pak da zkusit
+     * kazda interpretace a videt, ktera da hladky prubeh.
+     * Je to xb bajtu (~3,6 kB) a jen cteni. */
+    {
+        FILE *g = FIO_CreateFile(log_path("006_ROW.bin"));
+        if (g) {
+            uint32_t rmid = (yb / 2u) & ~1u;          /* suda radka = Bayer parita */
+            uint32_t rb = addr + rmid * xb;
+            static uint8_t rowb[256];
+            for (uint32_t off = 0; off < xb; off += sizeof(rowb)) {
+                uint32_t k = xb - off; if (k > sizeof(rowb)) k = sizeof(rowb);
+                for (uint32_t i = 0; i < k; i += 4u) {
+                    uint32_t w = (uint32_t)MEM(rb + off + i);
+                    rowb[i]     = (uint8_t)(w);
+                    rowb[i + 1] = (uint8_t)(w >> 8);
+                    rowb[i + 2] = (uint8_t)(w >> 16);
+                    rowb[i + 3] = (uint8_t)(w >> 24);
+                }
+                FIO_WriteFile(g, rowb, (int)k);
+            }
+            FIO_CloseFile(g);
+        }
+    }
     capd_done = 1;
+}
+
+/* ══ B1406 — RECON EDMAC deskriptorů (CH19 capture-read vs CH18 0x41, kde crop) ═
+ * ROM 3:1 (master mapa): CH19 čte full 2339 z capture (preview-side, recording-safe),
+ * crop 2339->1317 je na Hiv okně do 0x41 intermediate — a ten kód v ROM image NENÍ
+ * (relokovaný). ⇒ změřit živě: projít kanály, vypsat yb/off1b/adr, najít capture-read
+ * (adr 0x_d3_, yb~2339) a 0x41 (yb~1317) + kdo ho plní. PASIVNI, jen shamem_read. */
+static volatile int edrec_done = 0;
+static void write_edmac_recon(void)
+{
+    FILE *f = FIO_CreateFile(log_path("005_EDMAC.txt"));
+    if (!f) { edrec_done = 1; return; }
+    static char b[3200]; int n = 0;
+    n += snprintf(b + n, sizeof(b) - (unsigned)n,
+        "# B1406 EDMAC recon (ch base addr yb xb off1b off1a ya) — CAPTURE=0x_d3_ (yb~2339), 0x41 intermediate (yb~1317)\n");
+    for (uint32_t ch = 0; ch < 0x30u; ch++) {
+        uint32_t base = edmac_get_base(ch);
+        if ((base & 0xFFF00000u) != 0xC0F00000u) continue;      /* neplatna baze */
+        uint32_t addr = (uint32_t)shamem_read(base + 0x08u);
+        struct edmac_info in = edmac_get_info(ch);
+        if (!addr && !in.yb) continue;                          /* nepouzity kanal */
+        uint32_t ca = addr & ~0x40000000u;                      /* uncached -> cached porovnani */
+        const char *tag = "";
+        if ((ca & 0xFFF00000u) == 0x0D300000u) tag = "  <== CAPTURE (full FOV)";
+        else if ((addr & 0xFF000000u) == 0x41000000u) tag = "  <== 0x41 INTERMEDIATE";
+        n += snprintf(b + n, sizeof(b) - (unsigned)n,
+            "ED ch=0x%02x base=%x addr=%x yb=%d xb=%d off1b=%d off1a=%d ya=%d%s\n",
+            (unsigned)ch, (unsigned)base, (unsigned)addr,
+            (int)in.yb, (int)in.xb, (int)in.off1b, (int)in.off1a, (int)in.ya, tag);
+    }
+    FIO_WriteFile(f, b, n);
+    FIO_CloseFile(f);
+    edrec_done = 1;
 }
 
 /* ══ R030: kdo v X1 vola generator, ktery pise C0F11548 ═══════════════════════
@@ -6558,8 +7022,15 @@ static void write_row(void)
             /* B1392 — pravidlo #4: efektivni konfigurace HNED na zacatku logu.
              * Tri behy 2026-09-02 padly na tom, ze `#define` byl „on", ale blok
              * nebezel (vnorene hradlo) ⇒ [[feedback_priznak_on_1_neznamena_ze_blok_bezi]]. */
-            "# CFG B1405 = PASIVNI RECON: dump full-height CAPTURE bufferu (Idea 2).\n"
-            "# CFG   ZADNE aktivni zapisy (E24=0 PROD=0 HDSZ=0 GEO=0 PV=0 PVIN=0 E9V=0).\n"
+            "# CFG B1411 = POZICNI 2:1 decimace CH19 (DECIM_ON=1, VBUF_ON=0). Jedina promenna.\n"
+            "# CFG   B1410 zmeril p3 CH19: 0 118 0 0 0 0 d20 0 923 0 0, gate=1, 3 nosna volani.\n"
+            "# CFG   => yb=p3[8]=2339 (+0x20), xb=p3[6]=3360 (+0x18), off1b=p3[1]=280 (+0x04).\n"
+            "# CFG   A m10/m18 jsou v okamziku volani NULOVE => stary value-key cetl klic 0\n"
+            "# CFG   a byl by prepsal kazdy nulovy word v 32-wordovem okne. ZAHOZEN.\n"
+            "# CFG   Ted POZICNE, klic = trojice hodnot v poli: p3[8]=1169, p3[1]=3920.\n"
+            "# CFG   krok 3640->7280 (kazdy 2. radek), radku 2340->1170, span 0,9996x => neprsteka.\n"
+            "# CFG   Ceka se: ybsub=3 o1sub=3, C0F26910=4910d20, C0F26918=f50,\n"
+            "# CFG   a na LCD CELA scena vc. spodku, vertikalne stlacena 2:1.\n"
             "# CFG   write_capture_dump: auto-najde EDMAC ch s yb~2399 (full FOV), zmensi\n"
             "# CFG   do 720x480 grayscale (004_CAP.yuv). Otazka: je v capture bufferu CELA\n"
             "# CFG   scena vc. spodku? Ano => Idea 2 (DIY 2:1 decimace do preview) feasible.\n"
@@ -7916,6 +8387,14 @@ static unsigned int cam_dump_poll(unsigned int ctx)
             if (!utab_done && now - lv1x3_since >= 2000u) { utab_done = 1; utab_write(); } }
         if (!dump1_ms && now - lv1x3_since >= 1200u)  { dump1_ms = now; write_dump("002", "T"); }   /* B1318: bylo 4000 — schodiste ted startuje ve 2500, dump musi byt PRED nim */
         if (!capd_done && now - lv1x3_since >= 1500u) write_capture_dump();   /* B1405: full-height capture dump */
+        if (!edrec_done && now - lv1x3_since >= 1700u) write_edmac_recon();   /* B1406: EDMAC deskriptory */
+        if (DECIM_ON && DECIM_POLL) {   /* B1414: cteni oddeleno. B1408: JEN cteni pro log — modifikaci dela sed_hook v config-case */
+            if (!decim_n) { decim_pre_ybxb = (uint32_t)shamem_read(0xC0F26910u);
+                            decim_pre_o1   = (uint32_t)shamem_read(0xC0F26918u); }
+            decim_post_ybxb = (uint32_t)shamem_read(0xC0F26910u);
+            decim_post_o1   = (uint32_t)shamem_read(0xC0F26918u);
+            decim_n++;
+        }
         /* ══ B1393 — HOTOVO SE VAZE NA SKUTECNE DOKONCENI, NE NA KONSTANTU ══
          * Do B1392 tu byl pevny cas (18 s, pak 40 s) a pokazde znovu spatne:
          * v B1391 padlo HOTOVO v 52,3 s, zatimco posledni stupen dobehl v 44,5 s
@@ -8092,6 +8571,7 @@ static unsigned int cam_dump_deinit(void)
 
 MODULE_CBRS_START()
     MODULE_CBR(CBR_SHOOT_TASK, cam_dump_poll, 0)
+    MODULE_CBR(CBR_DISPLAY_FILTER, swr_filter, 0)   /* B1420 — SW render capture -> LCD */
 MODULE_CBRS_END()
 
 MODULE_INFO_START()
