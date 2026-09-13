@@ -2125,10 +2125,10 @@ static uint32_t hdsz_list[] = { HDSZ_REG, HDSZ_VAL, 0xFFFFFFFFu };
  * a casy souboru jsou z RTC kamery, takze se proti nasazeni porovnat nedaji.
  * To je presne to, co ma pravidlo #4 v CLAUDE.md hlidat.
  * ⇒ ID se ted tiskne jako PRVNI radek payloadu I do hlavicky kazdeho dumpu. */
-#define BUILD_ID     "B1422"
+#define BUILD_ID     "B1425"
 
-#define DECIM_ON     1   /* ══ B1416 — ZAP, ale blok VYSTRCEN Z HOOKU (viz decim_try)
-                       * B1415 (DELICI TEST) ═══════════════════════════════
+#define DECIM_ON     0   /* B1423: VYP — vetev CH19 se uzavrela merenim (B1422: koherentni
+                       * pocet 1274 take padl, korpus 8/8 ERR70). Historie nize:
                        * B1414 ukazal, ze ANI JEDNA cast DECIM se neprovedla
                        * (`poll=0(n=0) sed=0`, `# SEDC 0 volani` pri `sed=279`
                        * hitech = plnohodnotna session) — a ERR70 presto.
@@ -2157,7 +2157,7 @@ static uint32_t hdsz_list[] = { HDSZ_REG, HDSZ_VAL, 0xFFFFFFFFu };
  *   crash zmizi  ⇒ vinik je cteni `C0F26910`/`C0F26918` z pollu
  *   crash zustane ⇒ vinik je pritomnost bloku v `sed_hook` (ne jeho vykonani) */
 #define DECIM_POLL   0
-#define DECIM_RUN_INIT 1   /* B1418 = 0 (hradlo zavrene) · B1419 = 1 — jediny rozdil binarek */
+#define DECIM_RUN_INIT 0   /* B1423: VYP — runtime hradlo decimace */
 static uint32_t decim_list[] = { 0xC0F26910u, DECIM_YBXB, 0xC0F26918u, DECIM_OFF1B, 0xFFFFFFFFu };
 
 static volatile uint32_t decim_n = 0, decim_pre_ybxb = 0, decim_pre_o1 = 0, decim_post_ybxb = 0, decim_post_o1 = 0;
@@ -2180,6 +2180,144 @@ static volatile uint32_t decim_ybsub = 0, decim_o1sub = 0, decim_sed = 0;   /* B
  * `section(".data")` je nutne: s hodnotou 0 by promenna spadla do `.bss`
  * a obe varianty by pak nemely stejny tvar sekci. */
 static volatile uint32_t __attribute__((used, section(".data"))) decim_run = DECIM_RUN_INIT;
+
+/* ════ B1423 — ZDROJ DERIVACE: develop deskriptor 0x1F0 na `obj+8` ═════════
+ * PROC TADY (odvozeno z ROM, nic se netipuje):
+ *   `SSDEV_SetSsDevelopPathParam` @0xFF342DF4 dela pro rezim 1
+ *       memcpy(param_1 + 2, 0xFF93F8B0 + 0x1F0, 0x1F0)     (= slot k1)
+ *   a `param_1 + 2` je bajtove `handle + 8`. Slot k1 nese
+ *       +0x144 = +0x164 = +0x188 = 0x4FA = 1274.
+ *   Jediny volajici v celem ROM je `BL` @0xFF183EB8 (sken vsech BL):
+ *       ff183eb4: e594000c   ldr r0,[r4,#0xC]     <- handle
+ *       ff183eb8: eb06fbcd   BL 0xff342df4
+ *       ff183ebc: e59d0000   ldr r0,[sp]          <- SEM sedi hook
+ *   `SSDEV_StartSsDevelopPath` @0xFF34310C posila plnou konfiguraci do EEKO
+ *   jen kdyz `param_1[0x85]` (= +0x214) == 0, a pak ho nastavi na 1
+ *   ⇒ prenos je JEDNORAZOVY a tohle je jedine okno PRED nim.
+ * PROC TO JESTE NIKDO NEZKUSIL: vsechny dosavadni pokusy (11394, 1155C, hdsz,
+ *   PVIN, pomerova tabulka) sahaly AZ ZA ten prenos = downstream.
+ *   B1274/B1276 trefily spravny buffer ve spatnem okamziku (drzely 449/468
+ *   vzorku a `g_config+0x144` se nehnul).
+ * PROC SE NEPISE te2 ANI NIC DOWNSTREAM: beh `pt030221753` (2026-08-30) zmeril,
+ *   ze po POUZE upstream zmene si EEKO prepocitala `1155C`->`1A00C`->`11394`
+ *   SAMA behem 13 s a LV u toho zilo 48+ s. Derivace funguje; nas ukol je
+ *   zmenit jeji ZDROJ, ne ji pomahat.  ⇒ jedna promenna = cilove V.
+ * ⇒ [[project_11394_2339_ODVOZENE_NENI_SMRTELNE_2026_09_13]]                */
+#define SSD_HOOK_ADDR 0xFF183EBCu   /* hned ZA `BL 0xFF342DF4` */
+#define SSD_HOOK_ORIG 0xE59D0000u   /* ldr r0,[sp] — cteno z ROM1.BIN, nehadano */
+#define SSD_OBJP      0x00026408u   /* literal [0xFF183B44] — zaloha na handle */
+#define SSD_NAT_V     1274u         /* slot k1 +0x144, cteno z ROM */
+#define SSD_RUN_INIT  1             /* 0 = PASIVNI · 1 = V 1080 · 2 = V 2160 */
+static volatile uint32_t __attribute__((used, section(".data"))) ssd_run = SSD_RUN_INIT;
+#define BOUNCE_RUN_INIT 0
+static volatile uint32_t __attribute__((used, section(".data"))) bnc_run = BOUNCE_RUN_INIT;
+
+#define SSD_N 6
+#define SSD_F 16
+static const uint16_t ssd_off[SSD_F] = {
+    0x000,0x004,0x028,0x13C,0x144,0x150,0x15C,0x164,
+    0x168,0x16C,0x170,0x184,0x188,0x194,0x19C,0x1DC };
+static volatile uint32_t ssd_hits=0, ssd_ns=0, ssd_sub=0, ssd_bad=0, ssd_last=0;
+/* B1423c — `hits = 0` musi byt VYLOZITELNE: bez casu zapisu sondy je nulovy citac
+ * jen snimek, ne mereni ⇒ [[feedback_payload_padleho_behu_je_zastaraly_snimek]] */
+static volatile uint32_t ssd_wr_t=0, ssd_wr_n=0, ssd_pre=0, ssd_post=0, ssd_t_sub=0;
+static volatile int      ssd_ret=-99;
+static uint32_t ssd_t[SSD_N], ssd_ds[SSD_N], ssd_r68[SSD_N], ssd_r4[SSD_N];
+static uint32_t ssd_h1[SSD_N], ssd_h2[SSD_N], ssd_gate[SSD_N], ssd_mode[SSD_N];
+static uint32_t ssd_f[SSD_N][SSD_F], ssd_pyr[SSD_N][10];
+
+/* handle se NEHADA: zkusi se obe cesty a vrati se ta, ktera projde kontrolou.
+ * Kontrola = ukazatel v RAM, deskriptor ma rezim 1..3 a vysku 16..4095. */
+static uint32_t ssd_chk(uint32_t h)
+{
+    if (h < 0x1000u || h >= 0x20000000u || (h & 3u)) return 0;
+    uint32_t m = (uint32_t)MEM(h + 8u);
+    if (m < 1u || m > 3u) return 0;
+    uint32_t v = (uint32_t)MEM(h + 8u + 0x144u);
+    if (v < 16u || v > 4095u) return 0;
+    return h;
+}
+static uint32_t ssd_handle(uint32_t r4, uint32_t *o1, uint32_t *o2)
+{
+    uint32_t h1 = 0, h2 = 0;
+    if (r4 >= 0x1000u && r4 < 0x20000000u && !(r4 & 3u)) h1 = (uint32_t)MEM(r4 + 0xCu);
+    uint32_t b = (uint32_t)MEM(SSD_OBJP);
+    if (b >= 0x1000u && b < 0x20000000u && !(b & 3u))    h2 = (uint32_t)MEM(b + 0xCu);
+    *o1 = h1; *o2 = h2;
+    uint32_t h = ssd_chk(h1);
+    if (!h) h = ssd_chk(h2);
+    return h;
+}
+
+/* JEDNA PROMENNA = cilove V. Cela V-rodina se z nej dopocita tady, koherentne.
+ * NESAHAT na +0x000 (rezim), +0x004 (=1, EEKO na nem asertuje 1:1:1:1),
+ * +0x028, +0x168/+0x16C (=0, assert), zadne H pole, zadnou pyramidu. */
+static void ssd_apply(uint32_t d)
+{
+    /* ══ B1425 — UPLNA KOHERENTNI SADA, ne jen outV ══════════════════════════
+     * B1423c/B1424 menily jen +0x144/+0x164/+0x188 a NECHALY PYRAMIDU na 1280.
+     * Dusledek zmeren na dvou nezavislych bodech (a vzorec je reprodukuje BIT-PRESNE):
+     *     y_start = ((rec0_H - outV) >> 1) - 3 ;  y_end = outV + y_start - 1
+     *   baseline pt013162913 (ZIVE):  rec0_H=1280 outV=1274 -> 0 / 1273
+     *       mereno  c0f3b0d8=50      (0)     c0f3b0dc=4f907bf (1273)   ✔
+     *   beh A pt013164046 (ZAMRZLO): rec0_H=1280 outV=1080 -> 97 / 1176
+     *       mereno  c0f3b0d8=610050  (97)    c0f3b0dc=49807bf (1176)   ✔
+     *   ⇒ okno kompozitoru zacinalo 97 radku ZA zacatkem obrazu a koncilo
+     *     96 radku ZA poslednim vyrobenym radkem. Proto se cesta zastavila.
+     *
+     * Pyramida (hexdump ROM slotu k1 @0xFF93FAA0, overeno rucne): 5 urovni,
+     * stride 0x34, H v hi16 na +0x40, V v hi16 na +0x44; lo16 MUSI zustat 0.
+     *     +0x040 H=1904  +0x044 V=1280
+     *     +0x074 H= 952  +0x078 V= 640
+     *     +0x0A8 H= 476  +0x0AC V= 320
+     *     +0x0DC H= 238  +0x0E0 V= 160
+     *     +0x110 H= 119  +0x114 V=  80
+     * H se NEMENI (sirku nesahame), meni se jen V rada.
+     *
+     * rec0_H = ceil16(outV + 6): plati na slotech k0,k1,k5,k6,k7 (5/8).
+     *   ⚠️ NEplati na k2/k3/k4 — ale NAS slot je k1 a tam plati
+     *   (1274 + 6 = 1280 = presne pyramida). Sirsi tvrzeni "8/8" je NEPRAVDA.
+     * +0x188 = rec0_H - 6: na k1 plati (1280-6 = 1274).
+     *   ⇒ pro outV=1080 ma byt +0x188 = 1082, NE 1080. Dosud jsme tam psali 1080. */
+    uint32_t v = (ssd_run == 2u) ? 2154u : 1080u;
+    if ((uint32_t)MEM(d + 0x144u) != SSD_NAT_V) return;   /* klic: jen nativni 1x3 slot */
+    uint32_t rec = (((v + 6u) + 15u) / 16u) * 16u;        /* ceil16(outV+6) */
+    ssd_pre = (uint32_t)MEM(d + 0x144u);
+    MEM(d + 0x144u) = v;
+    MEM(d + 0x164u) = v;
+    MEM(d + 0x188u) = rec - 6u;
+    for (uint32_t i = 0, r = rec; i < 5u; i++, r >>= 1)
+        MEM(d + 0x44u + i * 0x34u) = r << 16;             /* V rada, lo16 = 0 */
+    ssd_post = (uint32_t)MEM(d + 0x144u);                 /* READ-BACK = dukaz */
+    ssd_t_sub = (uint32_t)get_ms_clock();
+    ssd_sub++;
+}
+
+static void ssd_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
+{
+    (void)stack; (void)pc;
+    ssd_hits++;
+    uint32_t h1 = 0, h2 = 0;
+    uint32_t h = ssd_handle(regs[4], &h1, &h2);
+    if (!h) { ssd_bad++; return; }
+    uint32_t d = h + 8u;
+    if (ssd_run) ssd_apply(d);                 /* volani je VZDY prelozene */
+    ssd_last = h;
+    if (ssd_ns < SSD_N) {
+        uint32_t i = ssd_ns;
+        ssd_t[i]   = (uint32_t)get_ms_clock();
+        ssd_ds[i]  = (uint32_t)lv_dispsize;
+        ssd_r68[i] = (uint32_t)shamem_read(0xC0F06804u);
+        ssd_r4[i]  = regs[4];
+        ssd_h1[i]  = h1;  ssd_h2[i] = h2;
+        ssd_gate[i]= (uint32_t)MEM(h + 0x214u);
+        ssd_mode[i]= (uint32_t)MEM(h + 0x20Cu);
+        for (uint32_t k = 0; k < SSD_F; k++) ssd_f[i][k] = (uint32_t)MEM(d + ssd_off[k]);
+        for (uint32_t k = 0; k < 10u;   k++) ssd_pyr[i][k] = (uint32_t)MEM(d + 0x40u + 4u*k);
+        ssd_ns++;
+    }
+}
+
 
 /* ══ B1420 — SW RENDER: CAPTURE BUFFER → LCD (obchazi celou zamrzlou cestu) ══
  * Proc tudy: develop output je pevnych 1274 radku (per-mode ROM tabulka
@@ -4668,6 +4806,10 @@ static const uint32_t lot_reg[] = {
     0xC0F11BD4u, 0xC0F11BD8u, 0xC0F11BDCu, 0xC0F110F4u, 0xC0F110ECu,
     /* Bilaluv YUV_LV_Buf a nas hdsz — vedle sebe pro srovnani */
     0xC0F04210u, 0xC0F04214u, 0xC0F04A10u, 0xC0F04A14u,
+    /* B1423 — CH19 deskriptor. `C0F26918` (off1b) mel za CELY korpus 209 behu
+     * NULA vzorku, prestoze je to aktivni paka B1422 ⇒ „substituce dosedla"
+     * u nej stalo na zdrojaku, ne na mereni (poruseni pravidla #3). */
+    0xC0F26910u, 0xC0F26918u,
     /* B1265 — ostatni instance resizeru z registroveho vektoru 0xFF68C580.
      * Hledame tu, ktera nese **720x480** (= LCD). B1264 ukazal, ze 11ACx je
      * na ceste 1080x1920, tedy nejspis HDMI, ne displej.
@@ -5308,17 +5450,67 @@ static void utab_write(void)
     FIO_CloseFile(f);
 }
 
+/* B1423 — vlastni soubor, at se to nevejde do sdileneho `b[3000]`
+ * ⇒ [[feedback_log_buffer_pretekl_a_blok_zmizel]] */
+static void ssd_write(void)
+{
+    ssd_wr_t = (uint32_t)get_ms_clock(); ssd_wr_n++;
+    FILE *f = FIO_CreateFile(log_path("SSD.TXT"));
+    if (!f) return;
+    static char b[2600]; int n = 0;
+    n = snprintf(b, sizeof(b),
+        "# BUILD " BUILD_ID " SSD=%d ssdret=%d\n"
+        "# develop deskriptor 0x1F0 na obj+8, cteny ZA SetSsDevelopPathParam @0xFF183EBC\n"
+        "# hits=%d vzorku=%d substituci=%d bad_handle=%d last_handle=%x\n"
+        "# SONDA psala v t=%d ms (zapis c. %d) · ds=%d 6804=%x\n"
+        "#   >>> hits=0 pri malem t = SNIMEK, NE MERENI. Vyhodnocovat jen kdyz t > 10000 ms.\n"
+        "# substituce: pre=%x post=%x v t=%d ms  (pre!=post ⇒ zapis DOSEDL)\n"
+        "# ROM slot k1 @0xFF93FAA0: +0x144=+0x164=+0x188=0x4FA(1274), +0x13C=+0x150=0x770(1904)\n"
+        "# OFF: 000 004 028 13C 144 150 15C 164 168 16C 170 184 188 194 19C 1DC\n",
+        (int)ssd_run, (int)ssd_ret, (int)ssd_hits, (int)ssd_ns,
+        (int)ssd_sub, (int)ssd_bad, (unsigned)ssd_last,
+        (int)ssd_wr_t, (int)ssd_wr_n, (int)lv_dispsize, (unsigned)shamem_read(0xC0F06804u),
+        (unsigned)ssd_pre, (unsigned)ssd_post, (int)ssd_t_sub);
+    for (uint32_t i = 0; i < ssd_ns; i++) {
+        if (n > (int)sizeof(b) - 400) break;
+        n += snprintf(b + n, sizeof(b) - (unsigned)n,
+            "S %d t=%d ds=%d 6804=%x r4=%x h1=%x h2=%x gate=%x mode=%x\n",
+            (int)i, (int)ssd_t[i], (int)ssd_ds[i], (unsigned)ssd_r68[i],
+            (unsigned)ssd_r4[i], (unsigned)ssd_h1[i], (unsigned)ssd_h2[i],
+            (unsigned)ssd_gate[i], (unsigned)ssd_mode[i]);
+        n += snprintf(b + n, sizeof(b) - (unsigned)n, "F %d", (int)i);
+        for (uint32_t k = 0; k < SSD_F; k++)
+            n += snprintf(b + n, sizeof(b) - (unsigned)n, " %x", (unsigned)ssd_f[i][k]);
+        n += snprintf(b + n, sizeof(b) - (unsigned)n, "\nP %d", (int)i);
+        for (uint32_t k = 0; k < 10u; k++)
+            n += snprintf(b + n, sizeof(b) - (unsigned)n, " %x", (unsigned)ssd_pyr[i][k]);
+        n += snprintf(b + n, sizeof(b) - (unsigned)n, "\n");
+    }
+    /* Znovu-cteni TEZE struktury na konci behu: zmenil ji nekdo po memcpy? */
+    if (ssd_last && n < (int)sizeof(b) - 300) {
+        uint32_t d = ssd_last + 8u;
+        n += snprintf(b + n, sizeof(b) - (unsigned)n, "L gate=%x mode=%x",
+                      (unsigned)MEM(ssd_last + 0x214u), (unsigned)MEM(ssd_last + 0x20Cu));
+        for (uint32_t k = 0; k < SSD_F; k++)
+            n += snprintf(b + n, sizeof(b) - (unsigned)n, " %x", (unsigned)MEM(d + ssd_off[k]));
+        n += snprintf(b + n, sizeof(b) - (unsigned)n, "\n");
+    }
+    FIO_WriteFile(f, b, n);
+    FIO_CloseFile(f);
+}
+
 static void pl_write(void)
 {
     FILE *f = FIO_CreateFile(log_path("PAYLOAD.TXT"));
     if (!f) return;
     static char b[3000]; int n = 0;   /* B1301: bylo 1600 — radky `# DG` se usekavaly */
     n = snprintf(b, sizeof(b),
-        "# BUILD " BUILD_ID "  SWR=%d RUN=%d DECIM=%d VBUF=%d VSZ=%d E24=%d PROD=%d PV=%d PVIN=%d HDSZ=%d O1S=%d BIN=%d\n"
+        "# BUILD " BUILD_ID "  SSD=%d ssdret=%d BNC=%d  SWR=%d RUN=%d DECIM=%d VBUF=%d VSZ=%d E24=%d PROD=%d PV=%d PVIN=%d HDSZ=%d O1S=%d BIN=%d\n"
         "# B1252 PAYLOAD — ICU strana (jen cteni). Modul EekoRawToSsrawToYuvPath.c\n"
         "# hdsz = (g_config+0x144 << 16) | 2*(g_config+0x150)\n"
         "# X1/1x3: 1274 a 1904   |   x5: 768 a 1152\n"
         "# H idx addr hits bad ret ptr_X1 ptr_x5 t_X1 t_x5\n",
+        (int)ssd_run, (int)ssd_ret, (int)bnc_run,
         (int)swr_run, (int)decim_run, (int)DECIM_ON, (int)VBUF_ON, (int)VSZ_ON, (int)E24_ON, (int)PROD_ON,
         (int)PV_ON, (int)PVIN_ON, (int)HDSZ_ON, (int)O1S_ON, (int)BIN_ON);
     for (int i = 0; i < PL_N; i++)
@@ -6881,6 +7073,13 @@ static void gen_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
  * JEDINA otazka tohohle kola: prestavi bounce cestu tak, ze generator vystreli? */
 #define BOUNCE       1
 #define BOUNCE_DELAY 3000
+/* ══ B1424 — BOUNCE JE TED RUNTIME HRADLO ═════════════════════════════════
+ * Duvod: B1423c RUN=1 zamrzlo a vypadalo to na "uzivatel zoomoval". NEZOOMOVAL —
+ * zoom delal TENHLE blok (`dispsize 1->5->1` 3 s po startu LV). Prujezd x5
+ * nechal `C0F11394` na x5 tvaru `2ff047f`, zatimco `hdsz`/`1A00C` uz nesly nasi
+ * hodnotu 1080 ⇒ nekoherence ⇒ stop. Aby se dal ten prujezd vypnout jako JEDNA
+ * promenna bez zmeny codegenu ⇒ [[feedback_hradlo_pres_define_meni_codegen]] */
+/* deklarace bnc_run je nahore u ssd_run (pouziva se uz v pl_write) */
 extern void gui_uilock(int what);
 static int bnc_req = 0, bnc_done = 0, bnc_ds0 = 0, bnc_ds1 = 0;
 static uint32_t bnc_gen0 = 0, bnc_gen1 = 0;
@@ -7541,7 +7740,7 @@ static void write_row(void)
                 "BNC:   on=%d req=%d done=%dms ds %d->%d | GEN hits %d->%d  sub=%d\n"
                 "  before: %x %x %x %x %x %x %x %x\n"
                 "  after : %x %x %x %x %x %x %x %x\n",
-                (int)BOUNCE, (int)bnc_req, (int)bnc_done, (int)bnc_ds0, (int)bnc_ds1,
+                (int)bnc_run, (int)bnc_req, (int)bnc_done, (int)bnc_ds0, (int)bnc_ds1,
                 (int)bnc_gen0, (int)bnc_gen1, (int)gen_sub,
                 (unsigned)bnc_before[0],(unsigned)bnc_before[1],(unsigned)bnc_before[2],
                 (unsigned)bnc_before[3],(unsigned)bnc_before[4],(unsigned)bnc_before[5],
@@ -7747,7 +7946,7 @@ static unsigned int cam_dump_poll(unsigned int ctx)
         static uint32_t pl_last = 0;
         if (PL_ON && lv && (pl_new || !pl_done ||
                             (pl_last && (now - pl_last) > 5000u))) {
-            pl_new = 0; pl_done++; pl_last = now ? now : 1; pl_write();
+            pl_new = 0; pl_done++; pl_last = now ? now : 1; pl_write(); ssd_write();
         }
         if (!pl_last) pl_last = now ? now : 1;
     }
@@ -7765,7 +7964,7 @@ static unsigned int cam_dump_poll(unsigned int ctx)
         /* B1318: PAYLOAD.TXT se prepisuje az pri dalsim pollu (~5 s). V B1317 beh
          * do te doby skoncil a `STAIR` zustalo prazdne, i kdyz zapis probehl.
          * ⇒ zapsat hned. */
-        pl_write();
+        pl_write(); ssd_write();
         pvs_slow_watch();      /* B1320: jeste ~24 s sledovat pomalou smrt */
         /* B1315 — zmerit, ZA JAK DLOUHO po zapisu obraz umre. V B1314 byl
          * jediny vzorek az za 7 s (poll bezi ~5 s), takze „zamrzlo po zapisu"
@@ -8211,7 +8410,7 @@ static unsigned int cam_dump_poll(unsigned int ctx)
 
     /* R040: JEDINA PAKA TOHOHLE KOLA — bounce, ktery ma prestavet LV cestu.
      * Snimame stav osmice PRED a PO, a kolik zasahu generatoru pribylo. */
-    if (BOUNCE && !bnc_done && lv && lv_dispsize == 1 &&
+    if (bnc_run && !bnc_done && lv && lv_dispsize == 1 &&
         shamem_read(0xC0F06804) == 0x0962011Bu &&
         lv_since && (now - lv_since) > BOUNCE_DELAY)
     {
@@ -8521,6 +8720,12 @@ static unsigned int cam_dump_init(void)
 
     /* R042 — selektor konfigurace (Bilaluv "select/toggle among YUV configuration") */
     /* B1357 — pasivni sonda alokatoru LV bufferu (nic nemeni) */
+    /* B1423 — SSD: develop deskriptor na obj+8, hned ZA SetSsDevelopPathParam.
+     * Instaluje se VZDY (i pri ssd_run == 0) — hradlo je runtime, ne codegen
+     * ⇒ [[feedback_hradlo_pres_define_meni_codegen]] */
+    ssd_ret = patch_hook_function(SSD_HOOK_ADDR, SSD_HOOK_ORIG, &ssd_hook,
+                                  "cam_dump SSD: develop deskriptor 0x1F0 @obj+8");
+
     if (VBUF_ON)
     vbuf_ret = patch_hook_function(VBUF_ADDR, VBUF_ORIG, &vbuf_hook,
                                    "cam_dump VBUF: FUN_00166080 store (case 0xd/0xe)");
