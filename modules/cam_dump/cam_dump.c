@@ -1050,9 +1050,22 @@ static void edo_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
  * modulem a dvojce se pak nelisi 1 bajtem
  * ⇒ [[feedback_hradlo_pres_define_meni_codegen]]. Nazev makra zustava, vsech
  * 8 pouziti je v `if`/printf, zadne `#if`. */
-#define E24_RUN_INIT 0   /* B1430: VYP — cisté pasivní měření */
+/* ══ MASTER HRADLO CELE SADY (B1436) ═══════════════════════════════════════
+ * Ridi te2 zapis, develop V I otevreni ingestu (E24). Musi byt deklarovane
+ * DRIV nez prvni pouziti `E24_ON` (ř. ~1062), jinak se to neprelozi. */
+#define TE2R_RUN_INIT 0
+static volatile uint32_t __attribute__((used, section(".data"))) te2r_run = TE2R_RUN_INIT;
+
+#define E24_RUN_INIT 1   /* B1436: ZAP — posledni chybejici clanek.
+                          * B1435 zmeril: capture ch 0x04 = 2399, prepro ch 0x17
+                          * cte 2339, ale ch 0x16 (= C0F08184) je 1317 => OREZ je
+                          * na vystupu prepro, ne v resizerech (ty jen skaluji —
+                          * instanci 1 jsme prenastavili a vyrez se nehnul).
+                          * E24 zveda presne tohle pole (SetEDmac(0x18) -> prod_v()
+                          * = 2401); dosedlo v B1429 (ch 0x16 = 9610010).
+                          * ⇒ [[reference_KTERA_LESRSZ_instance_rozhoduje_ODPOVED_2026_09_19]] */
 static volatile uint32_t __attribute__((used, section(".data"))) e24_run = E24_RUN_INIT;
-#define E24_ON  e24_run
+#define E24_ON  (e24_run && te2r_run)   /* B1436: pod MASTER hradlem, at je sada CELEK */
 /* B1429: ZAP. Zmereno na korpusu: VSECH 69 behu, kde
                       * `C0F1155C` skocil nativne na 0x0923076F (2340) a resizer na
                       * 637/1170, ma `B1229: E24 size sub=2` — a soucasne `PROD subs=0`.
@@ -1652,7 +1665,26 @@ static volatile int      ew_mc[9];
  * ⚠️ Co ROM NEDOKAZE: jestli bit 0x100 znamena FOV-zachovavajici BIN, nebo
  * jen CROP — to je vlastnost kremiku, needs-camera. Prave to tenhle beh meri.
  * Hradlovano na 1x3 A na podpis nativni hodnoty ⇒ jine rezimy se nesahaji. */
-#define BIN_ON 0   /* B1357: VYP — C0F08 je inertni (B1356) */
+/* ══ B1439 — 2:1 SVISLA DECIMACE PRED DEVELOPEM ════════════════════════════
+ * Dnesni zaver: strop 1274 NENI buffer (ten byl v B1426..B1438 prokazatelne
+ * 2340 radku, 2061 substituci za beh) a neni ani v ingestu (ten je dokoran,
+ * 08184=2401 dosedlo v B1437). Drzi ho rozpocet develop stupne — zadny z 8
+ * ROM slotu nema V > 1274.
+ * ⇒ Nema smysl chtit po developu 2340; ma smysl poslat mu celou scenu UZ
+ *   ZMENSENOU. 2399 radku / 2 = ~1200 <= 1274 ⇒ vejde se do NATIVNIHO okna.
+ * Decimace je nativni (LVx1_StartPreproPath, hradlo param_1[8] > 0x1fff):
+ *   C0F08030  1717 -> b8b   (V pulena)
+ *   C0F08038   800 -> 400
+ *   C0F08024  1008 -> 1108  (bit 0x100 = skip)
+ * ⇒ [[reference_nativni_2to1_decimace_C0F08030_a_axis_vyresen_2026_09_10]],
+ *   [[project_STROP_1274_NENI_BUFFER_2026_09_19]]
+ * ⚠️ B1356 tohle uz zkusil a hlasil „nulova vizualni zmena" — ALE NIKDY
+ *   NEDUMPL DEVELOP BUFFER. Ted mame `009_DEV`, takze se pozna, jestli
+ *   decimace vubec do developu dojde. Zbytek sady (te2, develop V, E24)
+ *   je ZAMERNE VYPNUTY: pri decimaci se cela scena vejde do nativnich 1274. */
+#define BIN_RUN_INIT 0   /* B1440: VYP — B1439 dokazal, ze je inertni */
+static volatile uint32_t __attribute__((used, section(".data"))) bin_run = BIN_RUN_INIT;
+#define BIN_ON bin_run
 static const uint32_t bin_reg[3] = { 0xC0F08030u, 0xC0F08038u, 0xC0F08024u };
 static const uint32_t bin_nat[3] = { 0x00001717u, 0x00000800u, 0x00001008u };
 static const uint32_t bin_new[3] = { 0x00000B8Bu, 0x00000400u, 0x00001108u };
@@ -1803,13 +1835,65 @@ static volatile uint32_t lrm_ix[LRM_N], lrm_p5t[LRM_N], lrm_p6t[LRM_N], lrm_r0[L
  * To je zamerne VIDITELNY, ale maly krok: overi, ze zapis do te2 radku
  * vubec dojde k EEKO. Cilova sada (vstup 2340) az potom.
  * Zapis do te2 radku uz jednou probehl a prezil (B1262, sada …+TE2_ROWS). */
-#define TE2R_RUN_INIT 1
-static volatile uint32_t __attribute__((used, section(".data"))) te2r_run = TE2R_RUN_INIT;
+/* definice `te2r_run` je presunuta nahoru (pred blok E24), viz B1436 */
 #define TE2R_BASE 0x01E4C52Cu
 #define TE2R_SEL  0x01E8053Cu
 #define TE2R_P6   637u           /* bylo 640 */
 #define TE2R_P5   1170u          /* bylo 637 */
+#define TE2R_VIN  2340u          /* B1435: +0x08 vstup resizeru, bylo 1274 */
 static volatile uint32_t te2r_n=0, te2r_row=0, te2r_pre6=0, te2r_pre5=0, te2r_post6=0, te2r_post5=0, te2r_t=0;
+/* B1434 — B1433 zmenil pomer az v t≈54 s (po prujezdu x5), ale vsechny dumpy
+ * byly z t=2..10 s ⇒ obrazek ukazoval stav PRED zmenou a nedal se vylozit.
+ * Ted se dump prezbroji az v okamziku, kdy uz je `C0F1154C` NASE hodnota.
+ * ⇒ [[project_B1433_PRVNI_ZMENA_RESIZERU_2026_09_19]] */
+#define AFT_TARGET 0x027D0492u
+static volatile uint32_t aft_seen=0, aft_t=0, aft_done=0, aft_1154c=0, aft_11558=0;
+static volatile uint32_t te2r_prei=0, te2r_posti=0, aft_d8=0, aft_dc=0, aft_1155c=0, aft_hdsz=0;
+/* ══ B1437 — PRIMY ZAPIS `C0F08184` (posledni nativni cislo v retezu) ═══════
+ * B1436: E24 dosedla (`ch 0x16 = 9610010` = 2401), cela sada 2340 drzi, ale
+ * obsah developu konci porad na ~1274 a `C0F08184` zustalo `525` (1317).
+ * E24 meni EDMAC deskriptor `C0F26810`, NE tenhle okenni registr.
+ * Stara paka `PROD_ON` substituovala az pri Canonove zapisu — jenze
+ * `PROD: seen=0`, Canon ho v nasem okne vubec nepise ⇒ nemela sanci
+ * (a presne na tom padl B1254). Proto ted PRIMY `engio_write` s hodnotovym
+ * klicem (jen kdyz je tam nativnich 0x525) a POVINNYM read-backem.
+ * Hodnota je ODVOZENA: `prod_v()` = (C0F06804>>16) - 1 = 2401.
+ * Je to paka B946 („08184=2401 + EDMAC par | LV zije"), ted poprve se
+ * zbytkem retezu koherentnim.
+ * ⇒ [[project_B1436_E24_dosedla_ale_08184_zustalo_1317_2026_09_19]] */
+#define P84W_RUN_INIT 0   /* B1438: VYP. B1437 ho mel a po par sekundach zamrzl;
+                           * `08184=2401` sice DOSEDLO (read-back 1317->2401), ale
+                           * develop stejne vyrobil jen 1274 radku a pod nimi byl
+                           * bily sum ⇒ zed neni v ingest okne a zapis jen skodi.
+                           * ⇒ [[project_B1437_08184_DOSEDLO_ale_zed_1274_je_v_developu_2026_09_19]] */
+static volatile uint32_t __attribute__((used, section(".data"))) p84w_run = P84W_RUN_INIT;
+static volatile uint32_t p84w_n=0, p84w_pre=0, p84w_post=0, p84w_t=0, p84w_val=0;
+/* ══ B1440 — BILALUV PAR: RAM PREDLOHA + `C0F08184`, OBOJI NAD RAW_V ═══════
+ * Jeho `Preview_V_Recover` (crop_rec.c:2271-2304, uvnitr `reg_override_1X1`)
+ * NENI jeden zapis, ale DVE POLOVINY JEDNOHO PARU:
+ *     MEM(EDMAC_9_Vertical_1/2) = (RAW_V - 1) + recover;    // RAM PREDLOHA
+ *     case 0xC0F08184:   return (RAW_V - 1) + recover;      // engio
+ * a ta hodnota je ZAMERNE NAD skutecne RAW_V (jeho recover 171/284/22/820).
+ * My jsme vzdy psali PRESNE `RAW_V - 1` a predlohu NIKDY.
+ * ⇒ [[project_BILAL_Preview_V_Recover_je_v_X1_a_nikdy_nezkusen_2026_09_13]],
+ *   [[project_CO_V_SADE_CHYBI_Bilaluv_PAR_2026_09_19]]
+ *
+ * 5D3 protejsek predlohy — ADRESY Z REVERZE, ne tipnute
+ * ([[reference_PITCH_JE_PAKA_a_kanal9_byl_omyl_2026_09_02]]):
+ *   LVx1 @FF491720 : deskriptor 0x325EC, **yb = desc+0x20 = 0x0003260C**
+ *   layout overen z FUN_000124C4: +0x20 = yb -> MMIO +0x10 hi ("Size B"),
+ *   yb = pocet radku - 1, velikost deskriptoru 0x2C.
+ * Recover je TUNABLE: jednobajtovy selektor do tabulky, at jdou delat dvojcata.
+ * ⚠️ Bilal ma poradi „EDMAC_24 redirect PRED zvednutim 08184" (jinak se kazi
+ *    RAW). My redirect nedelame ⇒ PRI TOMTO BEHU NENATACET. */
+#define P9R_SEL_INIT 2          /* 0 = VYP · 1 = +64 · 2 = +256 · 3 = +1066 */
+static volatile uint32_t __attribute__((used, section(".data"))) p9r_sel = P9R_SEL_INIT;
+static const uint32_t p9r_tab[4] = { 0u, 64u, 256u, 1066u };
+#define P9R_YB  0x0003260Cu     /* LVx1 HIV deskriptor +0x20 = yb */
+static volatile uint32_t p9r_n=0, p9r_val=0, p9r_t=0,
+                         p9r_yb_pre=0, p9r_yb_post=0, p9r_84_pre=0, p9r_84_post=0;
+static uint32_t p9r_list[3] = { 0xC0F08184u, 0u, 0xFFFFFFFFu };
+static uint32_t p84w_list[3] = { 0xC0F08184u, 0u, 0xFFFFFFFFu };
 static volatile uint32_t lrm_win[24];      /* 0x0005E3F0..0x0005E44C, zivy */
 static volatile uint32_t lrm_win_t = 0;
 
@@ -1866,12 +1950,16 @@ static void lrm_sample(uint32_t now)
         uint32_t jj = (uint32_t)MEM(TE2R_SEL + 0x14u);
         if (ii < 8u && jj < 8u) {
             uint32_t rw = TE2R_BASE + ii * 0x488u + jj * 0xE8u;
-            if ((uint32_t)MEM(rw + 0x18u) == 640u && (uint32_t)MEM(rw + 0x1Cu) == 637u) {
+            if ((uint32_t)MEM(rw + 0x18u) == 640u && (uint32_t)MEM(rw + 0x1Cu) == 637u
+                && (uint32_t)MEM(rw + 0x08u) == 1274u) {
                 te2r_row  = rw;
                 te2r_pre6 = (uint32_t)MEM(rw + 0x18u);
                 te2r_pre5 = (uint32_t)MEM(rw + 0x1Cu);
+                te2r_prei = (uint32_t)MEM(rw + 0x08u);
+                MEM(rw + 0x08u) = TE2R_VIN;      /* B1435 — vstup 1274 -> 2340 */
                 MEM(rw + 0x18u) = TE2R_P6;
                 MEM(rw + 0x1Cu) = TE2R_P5;
+                te2r_posti = (uint32_t)MEM(rw + 0x08u);
                 te2r_post6 = (uint32_t)MEM(rw + 0x18u);   /* READ-BACK = dukaz */
                 te2r_post5 = (uint32_t)MEM(rw + 0x1Cu);
                 te2r_t = now ? now : 1;
@@ -2307,7 +2395,7 @@ static uint32_t hdsz_list[] = { HDSZ_REG, HDSZ_VAL, 0xFFFFFFFFu };
  * a casy souboru jsou z RTC kamery, takze se proti nasazeni porovnat nedaji.
  * To je presne to, co ma pravidlo #4 v CLAUDE.md hlidat.
  * ⇒ ID se ted tiskne jako PRVNI radek payloadu I do hlavicky kazdeho dumpu. */
-#define BUILD_ID     "B1433"
+#define BUILD_ID     "B1441"
 
 #define DECIM_ON     0   /* B1423: VYP — vetev CH19 se uzavrela merenim (B1422: koherentni
                        * pocet 1274 take padl, korpus 8/8 ERR70). Historie nize:
@@ -2389,7 +2477,7 @@ static volatile uint32_t __attribute__((used, section(".data"))) decim_run = DEC
 #define SSD_HOOK_ORIG 0xE59D0000u   /* ldr r0,[sp] — cteno z ROM1.BIN, nehadano */
 #define SSD_OBJP      0x00026408u   /* literal [0xFF183B44] — zaloha na handle */
 #define SSD_NAT_V     1274u         /* slot k1 +0x144, cteno z ROM */
-#define SSD_RUN_INIT  0             /* 0 = PASIVNI · 1 = V 1080 · 2 = V 2154 · 3 = V 2340 */
+#define SSD_RUN_INIT  3             /* 0 = PASIVNI · 1 = V 1080 · 2 = V 2154 · 3 = V 2340 */
 /* ══ B1428 — SUBSTITUOVAT AZ PO NATIVNIM PRECHODU DO 1x3 ════════════════════
  * B1426 i B1427 dosahly deklarace 2340 (hdsz/11394/1A00C), ale dump develop
  * bufferu (B1427 `007_DEV.yuv`) ukazal obraz jen v hornich ~54 % — produkci
@@ -2402,7 +2490,7 @@ static volatile uint32_t __attribute__((used, section(".data"))) decim_run = DEC
  *   obe poloviny najednou a kazda z nich je samostatne zmerena.
  * ⚠️ Nesubstituuje-li se napoprve (SetParam vystrelil driv nez prepocet),
  *   staci vyskocit z 1x3 a zpet — SetParam vystreli znovu (B1423b). */
-#define SSD_WAIT_INIT 1             /* 1 = cekat na 1155C==2340 · 0 = chovani B1427 */
+#define SSD_WAIT_INIT 0             /* 1 = cekat na 1155C==2340 · 0 = chovani B1427 */
 static volatile uint32_t __attribute__((used, section(".data"))) ssd_wait = SSD_WAIT_INIT;
 #define SSD_GO_1155C  0x0923076Fu
 static volatile uint32_t __attribute__((used, section(".data"))) ssd_run = SSD_RUN_INIT;
@@ -2500,6 +2588,15 @@ static void ssd_apply(uint32_t d)
     MEM(d + 0x188u) = rec - 6u;
     for (uint32_t i = 0, r = rec; i < 5u; i++, r >>= 1)
         MEM(d + 0x44u + i * 0x34u) = r << 16;             /* V rada, lo16 = 0 */
+    /* ══ B1438 — `+0x178` hi = rec0_H/2 ════════════════════════════════════
+     * Diff vsech 8 ROM slotu: `+0x178` hi se VZDY rovna `+0x78`, tj. pyramide
+     * urovni 1 = rec0_H/2 (k1 640, k2 328, k3 640, k4 640, k5/k6 392).
+     * Dosud jsme ho nechavali na nativnich 640, i kdyz rec0_H sel na 2352
+     * ⇒ nekoherence. Lo16 (956) je sirkova vetev, tu nesahame.
+     * ⚠️ `+0x17C` (96:96) se NEMENI — z diffu se ODVODIT NEDA (k2 ma 160:96
+     *    pri MENSIM rec0_H) ⇒ pravidlo #4, netipovat.
+     * ⇒ [[reference_blok_0x1F0_kompletni_diff_slotu_2026_09_19]] */
+    MEM(d + 0x178u) = ((rec >> 1) << 16) | ((uint32_t)MEM(d + 0x178u) & 0xFFFFu);
     ssd_post = (uint32_t)MEM(d + 0x144u);                 /* READ-BACK = dukaz */
     ssd_t_sub = (uint32_t)get_ms_clock();
     ssd_sub++;
@@ -2513,7 +2610,12 @@ static void ssd_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
     uint32_t h = ssd_handle(regs[4], &h1, &h2);
     if (!h) { ssd_bad++; return; }
     uint32_t d = h + 8u;
-    if (ssd_run) ssd_apply(d);                 /* volani je VZDY prelozene */
+    /* B1435 — MASTER HRADLO je `te2r_run`: ridi te2 zapis I develop V, aby
+     * dvojce bylo 1 bajt a sada se zapinala/vypinala jako CELEK. Rozdelit je
+     * nelze: kazda polovina zvlast vyrobi nesoulad (B1434 = vystup 693 vs
+     * kompozitor 1274 => cerny displej)
+     * ⇒ [[project_B1434_display_umre_kdyz_vystup_neni_1274_2026_09_19]] */
+    if (ssd_run && te2r_run) ssd_apply(d);     /* volani je VZDY prelozene */
     ssd_last = h;
     if (ssd_ns < SSD_N) {
         uint32_t i = ssd_ns;
@@ -5777,10 +5879,26 @@ static void pl_write(void)
     n += snprintf(b + n, sizeof(b) - (unsigned)n,
         "# TE2R B1433 zapis POMERU do te2 radku: run=%d n=%d row=%x t=%d\n"
         "# TE2R   +0x18 %d -> %d   +0x1C %d -> %d   (pre!=post ⇒ zapis DOSEDL)\n"
-        "# TE2R   ocekavano: 1154c=27d0492, 11548=0, 11558=692, obraz svisle na ~54 %%\n"
-        "# TE2R   n=0 => klic nesedel (radek uz nebyl 640/637) nebo hradlo nepustilo\n",
+        "# TE2R   ocekavano: 1154c=27d0492, 11548=0, 11558=1273 (= vystup 1274)\n"        "# TE2R   POZOR: v techto formatech NEPOUZIVAT procenta — ML snprintf na nej spotrebuje\n"        "# TE2R   argument a posune cely zbytek bloku (stalo se v B1435)\n"
+        "# TE2R   n=0 => klic nesedel (radek uz nebyl 640/637) nebo hradlo nepustilo\n"
+        "# P9R B1440 BILALUV PAR: sel=%d n=%d t=%d val=%d (RAW_V-1=2401 + recover)\n"
+        "#   predloha 0003260C: %x -> %x   |   C0F08184: %x -> %x\n"
+        "#   (obe pre!=post => PAR DOSEDL; n=0 => hradlo nepustilo)\n"
+        "# P84 B1437 primy zapis C0F08184: n=%d t=%d val=%d | pre=%x -> post=%x\n"
+        "#   (pre=525 post=961 => DOSEDLO; post=525 => zapis se nechytil, jako B1254)\n"
+        "# AFT B1435 dump PO prevzeti pomeru: seen=%d t=%d done=%d | 1154c=%x 11558=%d\n"
+        "# AFT   1155c=%x hdsz=%x | kompozitor 3B0D8=%x 3B0DC=%x\n"
+        "# AFT   te2 vstup +0x08: %d -> %d\n"
+        "# AFT   008_A.yuv = LCD nahled, 009_DEV.yuv = develop buffer, OBA az po zmene\n"
+        "# AFT   done=0 => EEKO pomer neprevzalo (chybel prujezd x5?) nebo LV skoncilo driv\n",
         (int)te2r_run, (int)te2r_n, (unsigned)te2r_row, (int)te2r_t,
-        (int)te2r_pre6, (int)te2r_post6, (int)te2r_pre5, (int)te2r_post5);
+        (int)te2r_pre6, (int)te2r_post6, (int)te2r_pre5, (int)te2r_post5,
+        (int)p9r_sel, (int)p9r_n, (int)p9r_t, (int)p9r_val,
+        (unsigned)p9r_yb_pre, (unsigned)p9r_yb_post, (unsigned)p9r_84_pre, (unsigned)p9r_84_post,
+        (int)p84w_n, (int)p84w_t, (int)p84w_val, (unsigned)p84w_pre, (unsigned)p84w_post,
+        (int)aft_seen, (int)aft_t, (int)aft_done, (unsigned)aft_1154c, (int)aft_11558,
+        (unsigned)aft_1155c, (unsigned)aft_hdsz, (unsigned)aft_d8, (unsigned)aft_dc,
+        (int)te2r_prei, (int)te2r_posti);
     for (uint32_t q = 0; q < lrm_n && q < LRM_N; q++) {
         n += snprintf(b + n, sizeof(b) - (unsigned)n, "LRM %d %d %x %x %x %x %x %x %x %x | %x %x %x %x\n",
             (int)lrm_t[q], (int)lrm_ds[q], (unsigned)lrm_68[q],
@@ -7219,7 +7337,7 @@ static int write_dump(const char *num, const char *tag)
  * Spravny cil je kanal 0x0A: adresa `C0F04A08`, velikost `C0F04A10` (yb x xb).
  * Krok se NEHADA, bere se z `xb`. UNCACHED alias, at vidime DMA data.
  * Horni bajt 32b slova = Y (bajty jsou U Y V Y, tedy offset 3 = Y). */
-static void write_dev_dump(void)
+static void write_dev_dump(const char *nm)
 {
     uint32_t addr = (uint32_t)shamem_read(0xC0F04A08u);
     uint32_t size = (uint32_t)shamem_read(0xC0F04A10u);
@@ -7228,7 +7346,7 @@ static void write_dev_dump(void)
     if (!addr || yb < 16u || xb < 16u) { devd_done = 1; return; }
     addr |= 0x40000000u;
     static uint8_t dline[DUMP_W * 2];
-    FILE *f = FIO_CreateFile(log_path("007_DEV.yuv"));
+    FILE *f = FIO_CreateFile(log_path(nm));
     if (f) {
         for (int oy = 0; oy < DUMP_H; oy++) {
             uint32_t sy = (uint32_t)oy * yb / (uint32_t)DUMP_H;
@@ -8928,9 +9046,64 @@ static unsigned int cam_dump_poll(unsigned int ctx)
         if (!lv1x3_since) lv1x3_since = now;
         if (UTAB_ON) { static int utab_done = 0;
             if (!utab_done && now - lv1x3_since >= 2000u) { utab_done = 1; utab_write(); } }
-        if (!dump1_ms && now - lv1x3_since >= 1200u)  { dump1_ms = now; write_dump("002", "T"); }   /* B1318: bylo 4000 — schodiste ted startuje ve 2500, dump musi byt PRED nim */
+        if (!dump1_ms && now - lv1x3_since >= 1200u)  { dump1_ms = now; write_dump("002", "T"); }
+        /* B1437 — primy zapis 08184, jen v zivem 1x3 X1 a jen na nativni hodnotu */
+        if (p84w_run && te2r_run && lv && (uint32_t)lv_dispsize == 1u
+            && (uint32_t)shamem_read(0xC0F06804u) == 0x0962011Bu
+            && (uint32_t)shamem_read(0xC0F08184u) == 0x525u) {
+            uint32_t v = prod_v();
+            if (v) {
+                p84w_pre  = (uint32_t)shamem_read(0xC0F08184u);
+                p84w_list[1] = v;
+                engio_write(p84w_list);
+                p84w_post = (uint32_t)shamem_read(0xC0F08184u);   /* READ-BACK */
+                p84w_val = v; p84w_t = now ? now : 1; p84w_n++;
+            }
+        }
+        /* B1434 — dump AZ POTE, co EEKO prevzalo nas pomer */
+        /* B1440 — Bilaluv PAR: predloha i registr na TUTEZ hodnotu nad RAW_V */
+        if (p9r_sel && p9r_sel < 4u && lv && (uint32_t)lv_dispsize == 1u
+            && (uint32_t)shamem_read(0xC0F06804u) == 0x0962011Bu) {
+            uint32_t base = prod_v();                  /* = (6804>>16) - 1 = 2401 */
+            uint32_t v    = base ? base + p9r_tab[p9r_sel] : 0u;
+            /* B1441 — klic na OBE poloviny. V B1440 byl jen na predloze:
+             * po prujezdu zoomem se `C0F08184` vratilo na 525, predloha si
+             * nechala nasi hodnotu, klic nesedl a registr uz se NIKDY
+             * neprepsal (`n=1`) ⇒ posledni tretina behu jela nativne.
+             * ⇒ [[project_B1440_Bilaluv_par_DOSEDL_ale_nic_2026_09_19]] */
+            if (v && ((uint32_t)MEM(P9R_YB) != v
+                      || (uint32_t)shamem_read(0xC0F08184u) != v)) {
+                p9r_yb_pre  = (uint32_t)MEM(P9R_YB);
+                MEM(P9R_YB) = v;
+                p9r_yb_post = (uint32_t)MEM(P9R_YB);       /* READ-BACK */
+                p9r_84_pre  = (uint32_t)shamem_read(0xC0F08184u);
+                p9r_list[1] = v;
+                engio_write(p9r_list);
+                p9r_84_post = (uint32_t)shamem_read(0xC0F08184u);  /* READ-BACK */
+                p9r_val = v; p9r_t = now ? now : 1; p9r_n++;
+            }
+        }
+        /* B1439 — spoustec i pro decimaci: jinak by v teto konfiguraci
+         * `1154C` zustalo nativni a dumpy by nikdy nevznikly */
+        if (!aft_done && lv
+            && ((uint32_t)shamem_read(0xC0F1154Cu) == AFT_TARGET || bin_sub[0] || p9r_n)) {
+            if (!aft_seen) {
+                aft_seen = now ? now : 1;          /* prvni detekce — nechat usadit */
+            } else if (now - aft_seen >= 1200u) {
+                aft_1154c = (uint32_t)shamem_read(0xC0F1154Cu);
+                aft_11558 = (uint32_t)shamem_read(0xC0F11558u);
+                aft_1155c = (uint32_t)shamem_read(0xC0F1155Cu);
+                aft_hdsz  = (uint32_t)shamem_read(0xC0F04A10u);
+                aft_d8    = (uint32_t)shamem_read(0xC0F3B0D8u);
+                aft_dc    = (uint32_t)shamem_read(0xC0F3B0DCu);
+                write_dump("008", "A");            /* LCD nahled PO zmene */
+                devd_done = 0;
+                write_dev_dump("009_DEV.yuv");     /* develop buffer PO zmene */
+                aft_t = now; aft_done = 1;
+            }
+        }   /* B1318: bylo 4000 — schodiste ted startuje ve 2500, dump musi byt PRED nim */
         if (!capd_done && now - lv1x3_since >= 1500u) write_capture_dump();   /* B1405: full-height capture dump */
-        if (!devd_done && now - lv1x3_since >= 3000u) write_dev_dump();       /* B1427: develop buffer (ch 0x0A) */
+        if (!devd_done && now - lv1x3_since >= 3000u) write_dev_dump("007_DEV.yuv");  /* B1427 */
         if (!edrec_done && now - lv1x3_since >= 1700u) write_edmac_recon();   /* B1406: EDMAC deskriptory */
         if (DECIM_ON && DECIM_POLL) {   /* B1414: cteni oddeleno. B1408: JEN cteni pro log — modifikaci dela sed_hook v config-case */
             if (!decim_n) { decim_pre_ybxb = (uint32_t)shamem_read(0xC0F26910u);
