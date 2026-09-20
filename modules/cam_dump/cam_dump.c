@@ -1886,7 +1886,7 @@ static volatile uint32_t p84w_n=0, p84w_pre=0, p84w_post=0, p84w_t=0, p84w_val=0
  * Recover je TUNABLE: jednobajtovy selektor do tabulky, at jdou delat dvojcata.
  * ⚠️ Bilal ma poradi „EDMAC_24 redirect PRED zvednutim 08184" (jinak se kazi
  *    RAW). My redirect nedelame ⇒ PRI TOMTO BEHU NENATACET. */
-#define P9R_SEL_INIT 2          /* 0 = VYP · 1 = +64 · 2 = +256 · 3 = +1066 */
+#define P9R_SEL_INIT 0          /* 0 = VYP · 1 = +64 · 2 = +256 · 3 = +1066 */
 static volatile uint32_t __attribute__((used, section(".data"))) p9r_sel = P9R_SEL_INIT;
 static const uint32_t p9r_tab[4] = { 0u, 64u, 256u, 1066u };
 #define P9R_YB  0x0003260Cu     /* LVx1 HIV deskriptor +0x20 = yb */
@@ -1969,6 +1969,201 @@ static void lrm_sample(uint32_t now)
     }
 }
 
+/* ═══ B1442 — F42: PASIVNI PER-MODE SKEN RODINY C0F42xxx ════════════════════
+ * PROC: `MASTER_KOHERENTNI_SADA_2026_09_19` vede rodinu `C0F42xxx` jako
+ * „36 z 39 nikdy — a rodina nebyla nikdy ani ZMERENA (`grep c0f42` = 0)".
+ * To je ARTEFAKT prechodu na novy strom: kompletni sada 39 adres i sampler
+ * v235 jsou v `magiclantern_asintes_old2/modules/cam_dump/cam_dump.c:5834`
+ * a writer je rozebrany v [[project_42xxx_writer_full_2026_05_12]].
+ *
+ * ODKUD ADRESY (ne tipnute — Ghidra decompile 4 ICU writeru):
+ *   FUN_00508dfc (12): 42010,14,18,40,44,48,4C,50,60,64,194,198
+ *   FUN_00507c24  (7): 42070,F0,124,204,240,260,2A0
+ *   FUN_00509088 (10): 42108,114,128,12C,144,148,14C,150,158,164
+ *   FUN_005089cc (10): 42020,24,28,2C,30,34,730,734,738,73C
+ *
+ * PROC PRAVE TED — `C0F42014` NESE PREVIEW_V:
+ *   42014 = (p[8]/4 - 1) | (p[9] - 1) << 16,  p[9] = padded_V
+ *   x1: 0x050701e6 -> hi 0x507 = 1287 -> p[9] = 1288 = V + 0x0E -> V = 1274
+ *   x5: 0x0317012a -> hi 0x317 =  791 -> p[9] =  792 = V + 0x18 -> V =  768
+ *   Obe sedi bit-presne (768 odpovida `2ff047f` z PVTL) => formule PLATI.
+ *   A writer je volan JEDNOU ZA LV ENTRY / mode change, ne per-vsync
+ *   => hodnota DRZI mezi volanimi. To je profil zapisovatelne paky,
+ *   presne na nasi zed 1274 — a nikdy nebyla zkousena.
+ *
+ * CO TENHLE BEH MERI (a co stare v235 nezmerilo): stare vzorky jsou z
+ * NATIVNIHO x1/x5/x10. Nas rezim je **1x3 crop preset** (6804 = 0x0962011B),
+ * ten v rodine 42xxx nikdy zmeren nebyl.
+ *
+ * PREDIKCE (zapsana PRED behem, procesni pravidlo #1):
+ *   P1: v 1x3 X1 bude `42014 = 0x050701e6`  (tj. hi = 0x507 = 1274 + 14 - 1)
+ *       — stejne jako nativni x1, protoze Preview_V je 1274 v obou.
+ *   P2: `4204C` hi bude o 1 mensi nez `42014` hi (nativne 0x0506 vs 0x0507).
+ *   P3: `42194` hi = 0  (p[4] == 0), lo = 0x1e6 = padded_H/4 - 1.
+ *   P4: `sh` (stin) a `mm` (primy MMIO) se u zapsanych registru SHODUJI.
+ *       Pokud `mm` vraci nuly jako u EDMAC deskriptoru (R060), je rodina
+ *       z CPU write-only a paka musi jit pres hook writeru, ne pres zapis.
+ *   Nesedi-li P1, je Preview_V na ICU strane JINE nez 1274 a zed je jinde.
+ *
+ * CISTE PASIVNI: jen `shamem_read` + `MEM`, zadny zapis. */
+/* ═══ B1443 — F42W: ZVEDNOUT ICU RAMEC `C0F42014`/`4204C` NA V = 2340 ═══════
+ * ODKUD CISLA (odvozeno, ne tipnuto — [[project_B1442_F42_zmereno_3_z_39_a_write_only_2026_09_20]]):
+ *   42014 = (p[8]/4 - 1) | (p[9] - 1) << 16,  p[9] = padded_V = V + 0x0E (x1)
+ *   B1442 zmeril v 1x3: 42014 = 050701e6 => hi 0x507 = 1287 => padded_V = 1288
+ *                                        => Preview_V = 1274  (DRZI, 157 vzorku)
+ *   Pro V = 2340: padded_V = 2354 => hi = 2353 = 0x931  => 42014 = 093101e6
+ *   4204C nativne 050601e6 (hi 0x506 = padded_V - 2)    => 4204C = 093001e6
+ *   42194 se NEMENI — na V nezavisi (B1442: jen H).
+ *
+ * PROC PRAVE TYHLE DVA A NIC VIC:
+ *   B1442 zmeril, ze z 12 registru, ktere `FUN_00508dfc` pise, se mezi rezimy
+ *   meni JEN `42014`, `4204C`, `42194`; zbylych 9 je KONSTANTNICH
+ *   (42010=0 42018=0 42040=1 42044=30000 42048=0 42050=ffffffff 42060=12
+ *    42064=5 42198=0). Trojice tedy NENI „3 z 12" — je to cela geometricka
+ *   podmnozina. Puvodni namitka o nekoherenci uvnitr call site padla merenim.
+ *
+ * METODA: synchronni substituce na engio chokepointu (`0xFF290C80`, `str r1,[r0]`)
+ * s HODNOTOVYM KLICEM — presne jako `BIN_ON` vedle. Dusledky:
+ *   - nacasovani se resi samo, Canon nas nemuze prepsat (B1291 prohral zavod
+ *     prave tim, ze psal samostatne z hooku)
+ *   - REASSERT je automaticky: po prujezdu x5 zavola writer znovu a my zase
+ *     substituujeme
+ *   - pri x5 tvaru (`0317012a`) se NESAHA — klic sedi jen na 1x3 X1 hodnotu
+ *
+ * OVERENI: `MEM()` je u teto rodiny k nicemu (B1442: write-only, mm=0 u vsech
+ * 39). Jediny platny dukaz je engio stin => `shamem_read`, ktery uz vzorkuje
+ * F42 sken (`f42_shB`). Proto F42 zustava ZAPNUTY.
+ *
+ * PREDIKCE (pred behem):
+ *   Q1: `# F42W` ukaze `seen >= 1`, `sub >= 1`, `pre=050701e6 post=093101e6`.
+ *   Q2: v `F42.TXT` bude `X1_1x3: c0f42014 sh=093101e6/093101e6` (dosedlo A DRZI).
+ *       Vrati-li se `shB` na `050701e6`, ICU/EEKO to prepocitalo pryc.
+ *   Q3: nesmi se hnout `42194` (`000001e6`) ani zadny z 9 konstantnich.
+ *   Q4: sledovat downstream `hdsz` / `11394` / `1A00C` / `1155C` — pohnou-li se
+ *       samy k 2340, je `42014` ZDROJ derivace, ne dalsi vystup. */
+#define F42W_RUN_INIT 1        /* dvojce: 1 bajt -> 0 = nic se nepise */
+static volatile uint32_t __attribute__((used, section(".data"))) f42w_run = F42W_RUN_INIT;
+#define F42W_N 2
+static const uint32_t f42w_reg[F42W_N] = { 0xC0F42014u, 0xC0F4204Cu };
+static const uint32_t f42w_nat[F42W_N] = { 0x050701E6u, 0x050601E6u };
+static const uint32_t f42w_new[F42W_N] = { 0x093101E6u, 0x093001E6u };
+static volatile uint32_t f42w_seen[F42W_N], f42w_sub[F42W_N];
+static volatile uint32_t f42w_pre[F42W_N], f42w_post[F42W_N];
+static volatile uint32_t f42w_t = 0, f42w_tlast = 0;
+
+#define F42_N     39
+#define F42_MODES 3        /* 0 = X1 nativ(3x3) · 1 = X1 1x3 · 2 = x5 */
+static const uint32_t f42_addrs[F42_N] = {
+    0xC0F42010, 0xC0F42014, 0xC0F42018, 0xC0F42020,
+    0xC0F42024, 0xC0F42028, 0xC0F4202C, 0xC0F42030,
+    0xC0F42034, 0xC0F42040, 0xC0F42044, 0xC0F42048,
+    0xC0F4204C, 0xC0F42050, 0xC0F42060, 0xC0F42064,
+    0xC0F42070, 0xC0F420F0, 0xC0F42108, 0xC0F42114,
+    0xC0F42124, 0xC0F42128, 0xC0F4212C, 0xC0F42144,
+    0xC0F42148, 0xC0F4214C, 0xC0F42150, 0xC0F42158,
+    0xC0F42164, 0xC0F42194, 0xC0F42198, 0xC0F42204,
+    0xC0F42240, 0xC0F42260, 0xC0F422A0, 0xC0F42730,
+    0xC0F42734, 0xC0F42738, 0xC0F4273C,
+};
+#define F42_RUN_INIT 1     /* dvojce: 1 bajt -> 0 = sken vypnuty (kontrola) */
+static volatile uint32_t __attribute__((used, section(".data"))) f42_run = F42_RUN_INIT;
+
+/* prvni (A) a posledni (B) vzorek kazdeho rezimu — rozdil rekne, jestli
+ * hodnota DRZI, nebo se za behu meni (to sam jeden vzorek nepozna) */
+static volatile uint32_t f42_shA[F42_MODES][F42_N], f42_shB[F42_MODES][F42_N];
+static volatile uint32_t f42_mmA[F42_MODES][F42_N], f42_mmB[F42_MODES][F42_N];
+static volatile uint32_t f42_cnt[F42_MODES], f42_tA[F42_MODES], f42_tB[F42_MODES];
+static volatile uint32_t f42_68[F42_MODES];
+static volatile uint32_t f42_dump_t = 0;
+
+static void f42_sample(uint32_t now)
+{
+    if (!f42_run) return;
+    uint32_t r68 = (uint32_t)shamem_read(0xC0F06804u);
+    uint32_t m = ((uint32_t)lv_dispsize != 1u) ? 2u
+               : (r68 == 0x0962011Bu)          ? 1u : 0u;
+    int first = (f42_cnt[m] == 0u);
+    for (int i = 0; i < F42_N; i++) {
+        uint32_t sh = (uint32_t)shamem_read(f42_addrs[i]);
+        uint32_t mm = (uint32_t)MEM(f42_addrs[i]);
+        if (first) { f42_shA[m][i] = sh; f42_mmA[m][i] = mm; }
+        f42_shB[m][i] = sh; f42_mmB[m][i] = mm;
+    }
+    if (first) f42_tA[m] = now ? now : 1;
+    f42_tB[m] = now ? now : 1;
+    f42_68[m] = r68;
+    f42_cnt[m]++;
+}
+
+static const char *f42_mode_name(int m)
+{
+    return (m == 0) ? "X1nat" : (m == 1) ? "X1_1x3" : "x5";
+}
+
+/* Vlastni soubor — do PAYLOADu se 39 radku nevejde bez rizika truncace
+ * ([[feedback_log_buffer_pretekl_a_blok_zmizel]]). Prepisuje se cely. */
+static void f42_dump(void)
+{
+    FILE *f = FIO_CreateFile(log_path("F42.TXT"));
+    if (!f) return;
+    static char b[4096]; int bl = 0;
+    bl = snprintf(b, sizeof(b),
+        "# B1442 PASIVNI SKEN C0F42xxx (39 reg, 4 ICU writery), run=%d\n"
+        "# rezimy: cnt/t_prvni/t_posledni/6804\n"
+        "#   X1nat  cnt=%d tA=%d tB=%d 6804=%x\n"
+        "#   X1_1x3 cnt=%d tA=%d tB=%d 6804=%x\n"
+        "#   x5     cnt=%d tA=%d tB=%d 6804=%x\n"
+        "# PREDIKCE: 42014 v X1_1x3 = 050701e6 (hi 0x507 = Preview_V 1274 +14 -1)\n"
+        "# F42W run=%d | 42014 seen=%d sub=%d pre=%08x post=%08x"
+        " | 4204C seen=%d sub=%d pre=%08x post=%08x | t_prvni=%d t_posl=%d\n"
+        "#   (cil V=2340: 42014=093101e6  4204C=093001e6; 42194 se NEMENI)\n"
+        "# sloupce: reg | shA shB (engio stin) | mmA mmB (primy MMIO)\n"
+        "# 'A' = prvni vzorek rezimu, 'B' = posledni. A!=B => hodnota se meni.\n",
+        (int)f42_run,
+        (int)f42_cnt[0], (int)f42_tA[0], (int)f42_tB[0], (unsigned)f42_68[0],
+        (int)f42_cnt[1], (int)f42_tA[1], (int)f42_tB[1], (unsigned)f42_68[1],
+        (int)f42_cnt[2], (int)f42_tA[2], (int)f42_tB[2], (unsigned)f42_68[2],
+        /* B1444: F42W argumenty patri SEM — jeho radek je ve formatu az ZA
+         * rezimy. V B1443 byly vlozene pred ne a cela hlavicka se posunula
+         * o 11 pozic. ⇒ [[feedback_poradi_argumentu_snprintf_posune_blok]] */
+        (int)f42w_run,
+        (int)f42w_seen[0], (int)f42w_sub[0], (unsigned)f42w_pre[0], (unsigned)f42w_post[0],
+        (int)f42w_seen[1], (int)f42w_sub[1], (unsigned)f42w_pre[1], (unsigned)f42w_post[1],
+        (int)f42w_t, (int)f42w_tlast);
+    for (int m = 0; m < F42_MODES; m++) {
+        int n = snprintf(b + bl, sizeof(b) - (unsigned)bl,
+            "== %s (cnt=%d) ==\n", f42_mode_name(m), (int)f42_cnt[m]);
+        bl += n;
+        if (bl > (int)sizeof(b) - 160) { FIO_WriteFile(f, b, bl); bl = 0; }
+        for (int i = 0; i < F42_N; i++) {
+            n = snprintf(b + bl, sizeof(b) - (unsigned)bl,
+                "%x sh=%08x/%08x mm=%08x/%08x\n",
+                (unsigned)f42_addrs[i],
+                (unsigned)f42_shA[m][i], (unsigned)f42_shB[m][i],
+                (unsigned)f42_mmA[m][i], (unsigned)f42_mmB[m][i]);
+            bl += n;
+            if (bl > (int)sizeof(b) - 160) { FIO_WriteFile(f, b, bl); bl = 0; }
+        }
+    }
+    /* odvozeni Preview_V primo v logu, at se nemusi pocitat rucne */
+    {
+        uint32_t v14 = f42_shB[1][1];        /* index 1 = 0xC0F42014 */
+        uint32_t v4c = f42_shB[1][12];       /* index 12 = 0xC0F4204C */
+        int n = snprintf(b + bl, sizeof(b) - (unsigned)bl,
+            "== ODVOZENI (X1_1x3) ==\n"
+            "42014=%08x -> padded_V=%d -> Preview_V=%d (V+0x0E)\n"
+            "4204C=%08x -> padded_V=%d\n"
+            "padded_H/4=%d -> padded_H=%d -> Preview_H=%d (H+0x2C)\n",
+            (unsigned)v14, (int)((v14 >> 16) + 1u), (int)((v14 >> 16) + 1u - 0x0Eu),
+            (unsigned)v4c, (int)((v4c >> 16) + 1u),
+            (int)((v14 & 0xFFFFu) + 1u), (int)(((v14 & 0xFFFFu) + 1u) * 4u),
+            (int)(((v14 & 0xFFFFu) + 1u) * 4u - 0x2Cu));
+        bl += n;
+    }
+    if (bl) FIO_WriteFile(f, b, bl);
+    FIO_CloseFile(f);
+}
+
 /* B1400 — dedikovany pozorovaci task: vzorkuje po 150 ms, dokud je LV zive,
  * v obou modech. Cisty read z PROD_BASE, nic nezapisuje. */
 static void prod_probe_task(void *unused)
@@ -1976,6 +2171,7 @@ static void prod_probe_task(void *unused)
     (void)unused;
     while (!prod_task_stop) {
         if (lv) lrm_sample((uint32_t)get_ms_clock());       /* B1430 — vzdy, i bez VBUF */
+        if (lv) f42_sample((uint32_t)get_ms_clock());      /* B1442 — pasivni sken C0F42xxx */
         if (VBUF_ON && lv) prod_probe_sample((uint32_t)get_ms_clock());
         msleep(PROD_PERIOD_MS);
     }
@@ -2395,7 +2591,7 @@ static uint32_t hdsz_list[] = { HDSZ_REG, HDSZ_VAL, 0xFFFFFFFFu };
  * a casy souboru jsou z RTC kamery, takze se proti nasazeni porovnat nedaji.
  * To je presne to, co ma pravidlo #4 v CLAUDE.md hlidat.
  * ⇒ ID se ted tiskne jako PRVNI radek payloadu I do hlavicky kazdeho dumpu. */
-#define BUILD_ID     "B1441"
+#define BUILD_ID     "B1444"
 
 #define DECIM_ON     0   /* B1423: VYP — vetev CH19 se uzavrela merenim (B1422: koherentni
                        * pocet 1274 take padl, korpus 8/8 ERR70). Historie nize:
@@ -2477,7 +2673,7 @@ static volatile uint32_t __attribute__((used, section(".data"))) decim_run = DEC
 #define SSD_HOOK_ORIG 0xE59D0000u   /* ldr r0,[sp] — cteno z ROM1.BIN, nehadano */
 #define SSD_OBJP      0x00026408u   /* literal [0xFF183B44] — zaloha na handle */
 #define SSD_NAT_V     1274u         /* slot k1 +0x144, cteno z ROM */
-#define SSD_RUN_INIT  3             /* 0 = PASIVNI · 1 = V 1080 · 2 = V 2154 · 3 = V 2340 */
+#define SSD_RUN_INIT  0             /* 0 = PASIVNI · 1 = V 1080 · 2 = V 2154 · 3 = V 2340 */
 /* ══ B1428 — SUBSTITUOVAT AZ PO NATIVNIM PRECHODU DO 1x3 ════════════════════
  * B1426 i B1427 dosahly deklarace 2340 (hdsz/11394/1A00C), ale dump develop
  * bufferu (B1427 `007_DEV.yuv`) ukazal obraz jen v hornich ~54 % — produkci
@@ -2971,6 +3167,25 @@ static void engio_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
             break;
         }
     }
+    /* B1443 — ICU ramec na V=2340, synchronne, s hodnotovym klicem.
+     * Klic = NATIVNI 1x3 X1 tvar => pri x5 se nesaha a reassert je zdarma. */
+    if (f42w_run) {
+        for (int i = 0; i < F42W_N; i++) {
+            if (regs[0] != f42w_reg[i]) continue;
+            f42w_seen[i]++;
+            if (regs[1] == f42w_nat[i]
+                && shamem_read(0xC0F06804u) == 0x0962011Bu) {
+                f42w_pre[i]  = regs[1];
+                regs[1]      = f42w_new[i];
+                f42w_post[i] = regs[1];
+                f42w_sub[i]++;
+                if (!f42w_t) f42w_t = (uint32_t)get_ms_clock();
+                f42w_tlast = (uint32_t)get_ms_clock();
+            }
+            break;
+        }
+    }
+
     uint32_t r = regs[0];
 
     /* B1223: nejcastejsi misto, ktere mame — sem patri reassert deskriptoru */
@@ -5823,6 +6038,7 @@ static void pl_write(void)
     static char b[3000]; int n = 0;   /* B1301: bylo 1600 — radky `# DG` se usekavaly */
     n = snprintf(b, sizeof(b),
         "# BUILD " BUILD_ID "  SSD=%d ssdret=%d BNC=%d LSZ=%d  SWR=%d RUN=%d DECIM=%d VBUF=%d VSZ=%d E24=%d PROD=%d PV=%d PVIN=%d HDSZ=%d O1S=%d BIN=%d\n"
+        "# BUILD F42=%d F42W=%d p9r_sel=%d  (F42=1 sken; F42W=1 => 42014/4204C na V=2340; p9r_sel=0 => par VYP)\n"
         "# INST vbufret=%d vbtret=%d  (!= 0 => hook NENI nainstalovan a VBUF/VSZ je LEZ)\n"
         "# B1252 PAYLOAD — ICU strana (jen cteni). Modul EekoRawToSsrawToYuvPath.c\n"
         "# hdsz = (g_config+0x144 << 16) | 2*(g_config+0x150)\n"
@@ -5831,6 +6047,7 @@ static void pl_write(void)
         (int)ssd_run, (int)ssd_ret, (int)bnc_run, (int)lsz_run,
         (int)swr_run, (int)decim_run, (int)DECIM_ON, (int)VBUF_ON, (int)VSZ_ON, (int)E24_ON, (int)PROD_ON,
         (int)PV_ON, (int)PVIN_ON, (int)HDSZ_ON, (int)O1S_ON, (int)BIN_ON,
+        (int)f42_run, (int)f42w_run, (int)p9r_sel,
         (int)vbuf_ret, (int)vbt_ret);
     if (n) { FIO_WriteFile(f, b, n); n = 0; }
     /* ══ B1430 — ZIVY snimek LESRSZ konfigurace, HNED NA ZACATKU logu ═══════ */
@@ -8365,6 +8582,12 @@ static unsigned int cam_dump_poll(unsigned int ctx)
         sel_dump("SEL3x3.TXT");           /* B1224: a rovnou i za ukazatelem */
         mt_b = 1; sel_b = 1;
     }
+    /* B1442: sken C0F42xxx — prepisuje se cely, prvni po 12 s, pak co 3 s */
+    if (f42_run && now > 12000u && (now - f42_dump_t) > 3000u) {
+        f42_dump_t = now;
+        f42_dump();
+    }
+
     /* B1223: a v 1x3 po ustaleni */
     if (mt_b && !mt_n && lv && lv_dispsize == 1 &&
         shamem_read(0xC0F06804u) == 0x0962011Bu && lv_since && (now - lv_since) > 5000u) {
