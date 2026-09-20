@@ -1065,7 +1065,10 @@ static volatile uint32_t __attribute__((used, section(".data"))) te2r_run = TE2R
                           * = 2401); dosedlo v B1429 (ch 0x16 = 9610010).
                           * ⇒ [[reference_KTERA_LESRSZ_instance_rozhoduje_ODPOVED_2026_09_19]] */
 static volatile uint32_t __attribute__((used, section(".data"))) e24_run = E24_RUN_INIT;
-#define E24_ON  (e24_run && te2r_run)   /* B1436: pod MASTER hradlem, at je sada CELEK */
+/* B1448: E24 ODPOJENA od `te2r_run`. V B1436/B1437 byla pod spolecnym hradlem
+ * s te2 a develop V, takze nesla otestovat sama. B1447 zmeril, ze zed je
+ * `C0F08184 = 1317`, takze ted potrebujeme PRAVE JEN producenta + `08184`. */
+#define E24_ON  (e24_run)
 /* B1429: ZAP. Zmereno na korpusu: VSECH 69 behu, kde
                       * `C0F1155C` skocil nativne na 0x0923076F (2340) a resizer na
                       * 637/1170, ma `B1229: E24 size sub=2` — a soucasne `PROD subs=0`.
@@ -1085,13 +1088,35 @@ static volatile uint32_t __attribute__((used, section(".data"))) e24_run = E24_R
                       * vyprsi -> abort. ⇒ Nahoru se nesmi bez ZVEDNUTEHO PRODUCENTA.
                       * V B1254 sice bylo `PROD_ON=1`, ale `08184` zustalo nativnich 525
                       * (zapis nedosedl) ⇒ nebyl to platny test. */
-#define PROD_ON          0  /* B1405: VYP (pasivni recon). Bylo B1403: ZAP — 08184 -> prod_v() = 2401 (odvozeno z 06804>>16, ne konstanta). Otevira ingest. Bylo: B1399 VYP (pasivni). B1260 spadl na ERR70 uz pri V=1300, ackoli nativni producent
-                      * hlasi 1317 (`08184=0x525`). Vysvetleni: z 1317 radku RAW snimku je
-                      * pro develop pouzitelnych jen ~1274 (zbytek = OB/rezie), takze
-                      * develop ceka na radky, ktere nikdy neprijdou -> `TakeSemaphore(hAbortSem)`
-                      * vyprsi -> abort. ⇒ Nahoru se nesmi bez ZVEDNUTEHO PRODUCENTA.
-                      * V B1254 sice bylo `PROD_ON=1`, ale `08184` zustalo nativnich 525
-                      * (zapis nedosedl) ⇒ nebyl to platny test. */
+/* ═══ B1448 — ZVEDNOUT PRODUCENTA A TEPRVE POTOM `C0F08184` ════════════════
+ * B1447 ZMERIL, ze capture buffer deklaruje `yb = 2399`, ale obsah ma
+ * STRUKTURALNE 1317 radku (dva pruchody v case: 1375 a 1374 radku nad prahem,
+ * souvisly usek src 324..1636 / 333..1673). To cislo sedi na `C0F08184 = 1317`
+ * (`0x525`) ⇒ **zed je prepro okno, ne develop.**
+ * ⇒ [[project_B1447_ZED_JE_C0F08184_1317_2026_09_20]]
+ *
+ * ⚠️ POZOR NA ZAMENU KANALU (B1233, mereno pozicne na `StartMem1Edmac`):
+ *     EOSM: SetEDmac(0x12,…) SetEDmac(9,   r4[0xd],…,0x40000000) SetEDmac(8,   …)
+ *     5D3 : SetEDmac(0x12,…) SetEDmac(0x18,r4[0xd],…,0x40000000) SetEDmac(0x0B,…)
+ * Nas „EDMAC#24 redirect" (`C0F26808`) miri na `ch 0x18` = na 5D3 ekvivalent
+ * Bilalova **#9**, ne jeho #24; presmerovat ho = zasah do darkframe/HIV kanalu
+ * a zpusobuje PINK TINT (B1229). ⇒ `E24_REDIR_ADDR` zustava **0**.
+ * Bilalovo poradi je v kodu presto dodrzeno spravne: zapis `08184` je hradlovan
+ * na `e24_s_sub`, tedy **producent musi dosednout DRIV**.
+ *
+ * CO JE NA TOMHLE BEHU NOVE (a nikdy nebezelo):
+ *   B1436: E24 + develop V + te2, BEZ `08184`  -> `08184` zustalo 1317
+ *   B1437: E24 + develop V + te2 + `08184`     -> dosedlo, ale ZAMRZLO
+ *   B1448: **jen E24 + `08184`**, develop V NATIVNI, te2 NETKNUTE
+ * Duvod: komentar u `PROD_ON` rika „z 1317 radku je pro develop pouzitelnych
+ * jen ~1274 (zbytek OB/rezie)" — a B1447 to potvrdil merenim. Kdyz develop
+ * nechame na nativnich 1274, neceka na radky, ktere nedorazi.
+ *
+ * MERICI NASTROJ: profil capture z B1447 zustava ZAPNUTY — je to jediny
+ * zpusob, jak uvidet, jestli obsah sahne pod radek 1650. */
+#define PROD_RUN_INIT    1
+static volatile uint32_t __attribute__((used, section(".data"))) prod_run = PROD_RUN_INIT;
+#define PROD_ON          prod_run
 #define PREVIEW_RECOVER  0
 #define E24_ADDR         0x0188F800u   /* foto buffer — MILNIK3 (overeno) */
 /* ═══ B1233 — REDIRECT ADRESY VYPNUT: mirili jsme na SPATNY KANAL ═════════
@@ -1861,7 +1886,7 @@ static volatile uint32_t te2r_prei=0, te2r_posti=0, aft_d8=0, aft_dc=0, aft_1155
  * Je to paka B946 („08184=2401 + EDMAC par | LV zije"), ted poprve se
  * zbytkem retezu koherentnim.
  * ⇒ [[project_B1436_E24_dosedla_ale_08184_zustalo_1317_2026_09_19]] */
-#define P84W_RUN_INIT 0   /* B1438: VYP. B1437 ho mel a po par sekundach zamrzl;
+#define P84W_RUN_INIT 1   /* B1450: ZAP, hradlo = e24_s_sub (ne te2r_run). Bylo B1438: VYP. B1437 ho mel a po par sekundach zamrzl;
                            * `08184=2401` sice DOSEDLO (read-back 1317->2401), ale
                            * develop stejne vyrobil jen 1274 radku a pod nimi byl
                            * bily sum ⇒ zed neni v ingest okne a zapis jen skodi.
@@ -2041,7 +2066,7 @@ static void lrm_sample(uint32_t now)
  *   Q3: nesmi se hnout `42194` (`000001e6`) ani zadny z 9 konstantnich.
  *   Q4: sledovat downstream `hdsz` / `11394` / `1A00C` / `1155C` — pohnou-li se
  *       samy k 2340, je `42014` ZDROJ derivace, ne dalsi vystup. */
-#define F42W_RUN_INIT 1        /* dvojce: 1 bajt -> 0 = nic se nepise */
+#define F42W_RUN_INIT 0        /* dvojce: 1 bajt -> 0 = nic se nepise */
 static volatile uint32_t __attribute__((used, section(".data"))) f42w_run = F42W_RUN_INIT;
 #define F42W_N 2
 static const uint32_t f42w_reg[F42W_N] = { 0xC0F42014u, 0xC0F4204Cu };
@@ -2591,7 +2616,7 @@ static uint32_t hdsz_list[] = { HDSZ_REG, HDSZ_VAL, 0xFFFFFFFFu };
  * a casy souboru jsou z RTC kamery, takze se proti nasazeni porovnat nedaji.
  * To je presne to, co ma pravidlo #4 v CLAUDE.md hlidat.
  * ⇒ ID se ted tiskne jako PRVNI radek payloadu I do hlavicky kazdeho dumpu. */
-#define BUILD_ID     "B1444"
+#define BUILD_ID     "B1450"
 
 #define DECIM_ON     0   /* B1423: VYP — vetev CH19 se uzavrela merenim (B1422: koherentni
                        * pocet 1274 take padl, korpus 8/8 ERR70). Historie nize:
@@ -2878,6 +2903,275 @@ static void ssd_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
  * Vedlejsi zisk: 3640/28 = 130 vzorku na radek misto 360 ⇒ 2,8x mene UNCACHED
  * cteni, coz je prave ta draha cast.
  * Svisle totez: `swr_ylut[j] &= ~1` drzi konstantni Bayer paritu RADKU. */
+#define DUMP_W 720
+#define DUMP_H 480
+
+/* ═══ B1445 — OPRAVA VZORKOVANI CAPTURE DUMPU (byla to ŠUMOVA PILA) ════════
+ * MERENI (24 `006_ROW.bin` v korpusu, prepocitano na 6 nezavislych bezich):
+ *   autokorelace bajtu skutecneho radku ma peak na k = 14 (r = 0,452),
+ *   pak 28 / 42 / 56 / 70 => perioda 14 B. Dosavadni vzorkovani `&~3` +
+ *   `>>24` (= krok 4, offset 3) davalo na VSECH 6 bezich `sd ~= diff`
+ *   (71 vs 77) — tedy CISTY SUM. Krok 28 dava `sd 40..59, diff 7..22`.
+ *
+ * | vzorkovani        | sd    | sousedni diff | vyklad        |
+ * |-------------------|-------|---------------|---------------|
+ * | krok 4, offset 3  | 65-71 | 67-77         | SUM           |
+ * | krok 28, offset 5 | 36-61 | 6-37          | obraz         |
+ * | krok 28, offset 10| 40-59 | 7-22          | obraz         |
+ *
+ * ⇒ **Vsech 35 `*_004_CAP.yuv` v korpusu je sum z konstrukce.**
+ *   Nic se z nich nikdy nesmelo vykladat — vcetne toho, ze „v capture je
+ *   cela scena". Audit 2026-09-09 zadal „nejdriv overit produkci" a dodnes
+ *   to nikdo nevidel, protoze nastroj byl rozbity.
+ *
+ * ⚠️ NEJLEPSI OFFSET SE MEZI BEHY LISI (10 vs 5) — faze zavisi na adrese
+ * radku, kterou neridime. Proto se offset NEHADA: modul si ho vybere ZA BEHU
+ * z jednoho radku (28 kandidatu, metrika var/(diff+1)^2) a zapise do logu.
+ * Tim tahle trida chyby zmizi uplne. */
+#define CAP_STEP 28u
+static volatile uint32_t capd_off = 0, capd_var = 0, capd_df = 0, capd_probed = 0;
+static uint8_t capd_probe[128];
+
+/* bajt na libovolne adrese (MEM je 32b, little-endian — stejne jako 006_ROW) */
+static inline uint32_t capd_byte(uint32_t a)
+{
+    return ((uint32_t)MEM(a & ~3u) >> ((a & 3u) * 8u)) & 0xFFu;
+}
+
+/* Vybere fazi vzorkovani z jednoho radku. Skore = var/(diff+1)^2, tedy
+ * (sd/(diff+1))^2 — maximum ma prubeh, ktery ma KONTRAST a je zaroven HLADKY.
+ * Sum ma vysoke oboji, plocha sed nizke oboji; obraz ma vysoky prvni a nizky druhy. */
+static uint32_t capd_pick_offset(uint32_t rb, uint32_t xb)
+{
+    uint32_t n = xb / CAP_STEP;
+    if (n > sizeof(capd_probe)) n = sizeof(capd_probe);
+    if (n < 16u) return 0u;
+    uint32_t best_off = 0u, best_sc = 0u;
+    for (uint32_t off = 0u; off < CAP_STEP; off++) {
+        uint32_t sum = 0u, df = 0u, prev = 0u;
+        for (uint32_t k = 0u; k < n; k++) {
+            uint32_t b = capd_byte(rb + off + k * CAP_STEP);
+            capd_probe[k] = (uint8_t)b;
+            sum += b;
+            if (k) df += (b > prev) ? (b - prev) : (prev - b);
+            prev = b;
+        }
+        uint32_t mean = sum / n, var = 0u;
+        for (uint32_t k = 0u; k < n; k++) {
+            int32_t d = (int32_t)(uint32_t)capd_probe[k] - (int32_t)mean;
+            var += (uint32_t)(d * d);
+        }
+        var /= n;
+        uint32_t adf = df / (n - 1u);
+        uint32_t sc = var / ((adf + 1u) * (adf + 1u));
+        if (sc > best_sc) { best_sc = sc; best_off = off; capd_var = var; capd_df = adf; }
+    }
+    capd_probed = 1u;
+    return best_off;
+}
+
+/* ═══ B1446 — JE CAPTURE BUFFER ŽIVÝ? PŘÍMÝ TEST ═══════════════════════════
+ * B1445: oprava faze dosedla (`offset=1 var=4009 diff=4` = nejlepsi v historii),
+ * ale `004_CAP.yuv` byl porad vodorovne pruhovany:
+ *     CAP  sd=69,7  horiz.diff=16,7  VERT.diff=40,2   vert/sd = 0,58
+ *     DEV  sd=63,1  horiz.diff= 6,7  VERT.diff= 2,7   vert/sd = 0,04
+ * Stride vylouceny merenim: `ED ch=0x04 yb=2399 xb=3640 off1b=0` => krok 3640.
+ * Nepriamy doklad zivosti: TYZ radek (`yb/2`) mel pri VYBERU faze nejlepsi
+ * offset 1, a v `006_ROW.bin` (dumpnuto pozdeji) offset 17.
+ *
+ * Tenhle beh to ma prokazat PRIMO, dvema nezavislymi zpusoby:
+ *
+ * (1) `# LIVE` — tyz radek precteny 4x hned po sobe. Je-li buffer staticky,
+ *     jsou vsechny ctyri kopie BIT-SHODNE (d12 = d23 = d34 = 0). Kazdy nenulovy
+ *     rozdil = DMA pise pod rukama. Meri se i ms na jedno cteni, aby bylo videt,
+ *     jak dlouho cely dump trva.
+ *
+ * (2) `010_CAPA.yuv` + `011_CAPB.yuv` — TYZ obsah dumpnuty DVAKRAT, podruhe
+ *     v OPACNEM poradi radku (dole nahoru, ulozeno ale spravne). Staticky buffer
+ *     => oba soubory BAJT PO BAJTU shodne. Zivy => lisi se a pruhy budou JINDE,
+ *     protoze kazdy radek je z jineho okamziku.
+ *     Vzorkuje se 180 bodu/radek misto 720 (4x kratsi dump) — kdyby pruhy
+ *     zmizely uz tim, je prodleva cteni jedinou pricinou.
+ *
+ * PASIVNI: jen cteni, zadny zapis do pipeline. */
+#define LIVE_N     4
+#define LIVE_SAMP  120
+#define CAPQ_W     180              /* rychly dump: 180 vzorku na radek */
+static volatile uint32_t live_d[LIVE_N], live_ms[LIVE_N], live_done = 0, live_max = 0;
+static uint8_t live_buf[2][LIVE_SAMP];
+
+/* precte LIVE_SAMP vzorku radku do live_buf[which] */
+static void live_read(uint32_t rb, uint32_t xb, int which)
+{
+    uint32_t st = xb / LIVE_SAMP; if (!st) st = 1u;
+    for (uint32_t k = 0; k < LIVE_SAMP; k++)
+        live_buf[which][k] = (uint8_t)capd_byte(rb + capd_off + k * st);
+}
+
+static void live_test(uint32_t rb, uint32_t xb)
+{
+    live_read(rb, xb, 0);
+    for (int i = 0; i < LIVE_N; i++) {
+        uint32_t t0 = (uint32_t)get_ms_clock();
+        live_read(rb, xb, (i & 1) ^ 1);
+        live_ms[i] = (uint32_t)get_ms_clock() - t0;
+        uint32_t d = 0;
+        for (uint32_t k = 0; k < LIVE_SAMP; k++) {
+            int32_t a = (int32_t)(uint32_t)live_buf[0][k];
+            int32_t b = (int32_t)(uint32_t)live_buf[1][k];
+            d += (uint32_t)((a > b) ? (a - b) : (b - a));
+        }
+        live_d[i] = d / LIVE_SAMP;
+        if (live_d[i] > live_max) live_max = live_d[i];
+    }
+    live_done = 1;
+}
+
+/* rychly dump; dir=+1 shora dolu, dir=-1 zdola nahoru (ulozi se vzdy spravne) */
+static void capq_dump(const char *name, uint32_t addr, uint32_t xb, uint32_t yb, int dir)
+{
+    static uint8_t img[CAPQ_W * DUMP_H];
+    for (int i = 0; i < DUMP_H; i++) {
+        int oy = (dir > 0) ? i : (DUMP_H - 1 - i);
+        uint32_t rb = addr + ((uint32_t)oy * yb / (uint32_t)DUMP_H) * xb;
+        for (int ox = 0; ox < CAPQ_W; ox++) {
+            uint32_t sx = (uint32_t)ox * xb / (uint32_t)CAPQ_W;
+            sx = (sx / CAP_STEP) * CAP_STEP + capd_off;
+            img[oy * CAPQ_W + ox] = (uint8_t)capd_byte(rb + sx);
+        }
+    }
+    FILE *f = FIO_CreateFile(log_path(name));
+    if (!f) return;
+    FIO_WriteFile(f, img, CAPQ_W * DUMP_H);
+    FIO_CloseFile(f);
+}
+
+/* ═══ B1447 — KDE PŘESNĚ KONČÍ OBSAH V CAPTURE BUFFERU ═════════════════════
+ * B1446 zmeril DVEMA dumpy v opacnem poradi, ze capture deklaruje yb=2399,
+ * ale obsah ma jen ~1540 radku:
+ *     A (shora dolu):   src  244 .. 1784   (64 % vysky)
+ *     B (zdola nahoru): src  279 .. 1809   (64 % vysky)
+ *     obsah   src  299-1699: min=31 max=255 rozsah=224
+ *     spodek  src 1799-2394: min=31 max= 65 rozsah= 34   <- PRAZDNY, ne tmavy
+ * ⇒ [[project_B1446_CAPTURE_MA_JEN_1540_RADKU_2026_09_20]]
+ *
+ * Tohle to zpresnuje na JEDEN RADEK a overuje STABILITU V CASE:
+ *   - pro kazdy z yb zdrojovych radku spocita ROZSAH (max-min) z 65 vzorku
+ *   - ulozi cely profil binarne (1 bajt na radek) => da se dolait offline
+ *   - udela to DVAKRAT s odstupem (~1,6 s a ~8 s). Jsou-li hranice stejne,
+ *     je orez STRUKTURALNI (geometrie), ne nahoda snimku nebo expozice.
+ *
+ * Proc rozsah a ne sd: je to jedno pruchodem, bez nasobeni, a na merenych
+ * datech oddeluje obsah (224) od prazdna (34) s velkou rezervou.
+ *
+ * PASIVNI — jen cteni. */
+#define PROF_SAMP  65
+#define PROF_MAXY  2500
+/* Tri prahy, ne jeden. Simulace na 010_CAPA (180 vzorku/radek) ukazala, ze
+ * vysledek je na prahu CITLIVY:  30 -> src 144..2389 (sum prosel)
+ *                                40 -> src 164..1789
+ *                                60 -> src 244..1784  (stabilni)
+ *                                80 -> src 244..1784  (stabilni)
+ * Modul ma jen 65 vzorku/radek, takze rozsahy vyjdou mensi nez v simulaci
+ * => spravny prah se NEHADA, vypisou se hranice pro vsechny tri a rozhodne
+ * se z nich. Cely profil je stejne v .bin, takze se da doladit offline. */
+#define PROF_TH1   30u
+#define PROF_TH2   50u
+#define PROF_TH3   80u
+static uint8_t prof_a[PROF_MAXY], prof_b[PROF_MAXY];
+static volatile uint32_t prof_ya0[3], prof_ya1[3], prof_yb0[3], prof_yb1[3];
+static volatile uint32_t prof_ta=0, prof_tb=0, prof_n=0, prof_done=0;
+static volatile uint32_t capd_a2=0, capd_x2=0, capd_y2=0;
+static volatile uint32_t prof_sa=0, prof_la=0, prof_ma=0;   /* A: start, delka, mean */
+static volatile uint32_t prof_sb=0, prof_lb=0, prof_mb=0;   /* B */
+
+static void prof_scan(uint8_t *dst, uint32_t addr, uint32_t xb, uint32_t yb,
+                      volatile uint32_t *r0, volatile uint32_t *r1,
+                      volatile uint32_t *seg0, volatile uint32_t *seglen,
+                      volatile uint32_t *meanv)
+{
+    const uint32_t th[3] = { PROF_TH1, PROF_TH2, PROF_TH3 };
+    uint32_t st = xb / PROF_SAMP; if (!st) st = 1u;
+    uint32_t lo[3] = { 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu }, hi[3] = { 0, 0, 0 };
+    if (yb > PROF_MAXY) yb = PROF_MAXY;
+    for (uint32_t y = 0; y < yb; y++) {
+        uint32_t rb = addr + y * xb, mn = 255u, mx = 0u;
+        for (uint32_t k = 0; k < PROF_SAMP; k++) {
+            uint32_t v = capd_byte(rb + capd_off + k * st);
+            if (v < mn) mn = v;
+            if (v > mx) mx = v;
+        }
+        uint32_t rng = mx - mn;
+        dst[y] = (uint8_t)rng;
+        for (int i = 0; i < 3; i++)
+            if (rng > th[i]) { if (lo[i] == 0xFFFFFFFFu) lo[i] = y; hi[i] = y; }
+    }
+    for (int i = 0; i < 3; i++) {
+        r0[i] = (lo[i] == 0xFFFFFFFFu) ? 0u : lo[i];
+        r1[i] = hi[i];
+    }
+    /* B1449 — NEJVETSI SOUVISLY USEK (th50, mezera do 8 radku se toleruje).
+     * B1448 hlasil `224..2398` a vypadalo to, ze zed povolila; ve skutecnosti
+     * to byl usek 306..1610 plus DVA drobne artefakty na konci (1750..1774
+     * a 2371..2398), ktere min/max roztahly pres cely buffer.
+     * ⇒ Rozhoduje souvisly usek, ne prvni a posledni radek nad prahem. */
+    {
+        uint32_t bs = 0, bl = 0, cs = 0, cl = 0, gap = 0, sum = 0;
+        for (uint32_t y = 0; y < yb; y++) {
+            sum += dst[y];
+            if (dst[y] > PROF_TH2) {
+                if (!cl) cs = y;
+                cl += gap + 1u; gap = 0u;
+            } else if (cl) {
+                if (++gap > 8u) {                 /* konec useku */
+                    if (cl > bl) { bl = cl; bs = cs; }
+                    cl = 0u; gap = 0u;
+                }
+            }
+        }
+        if (cl > bl) { bl = cl; bs = cs; }
+        *seg0 = bs; *seglen = bl;
+        *meanv = yb ? (sum / yb) : 0u;
+    }
+    prof_n = yb;
+}
+
+/* B1449 — profil do VLASTNIHO textoveho souboru. V B1447 i B1448 se hranice
+ * druheho pruchodu nedostaly do payloadu (`done=0`), protoze `# PROF` se tiskne
+ * driv, nez druhy pruchod probehne. Tady uz na poradi zapisu payloadu nic
+ * nezavisi. */
+static void prof_report(const char *name, uint32_t seg0, uint32_t seglen,
+                        uint32_t meanv, uint32_t t_ms,
+                        volatile uint32_t *r0, volatile uint32_t *r1)
+{
+    FILE *f = FIO_CreateFile(log_path(name));
+    if (!f) return;
+    static char b[640];
+    int n = snprintf(b, sizeof(b),
+        "# B1449 profil capture\n"
+        "souvisly_usek_th50 = src %d .. %d   (%d radku)   <== ROZHODUJE\n"
+        "mean = %d   (platny ~125-135; > 150 PODEZRELE, > 200 SATURACE - nevykladat)\n"
+        "sken_ms = %d\n"
+        "min_max th30 = %d .. %d\n"
+        "min_max th50 = %d .. %d   (min/max KLAME, viz B1448)\n"
+        "min_max th80 = %d .. %d\n"
+        "referencni mereni B1447: souvisly usek 1313 a 1341 radku\n"
+        "  => delsi nez ~1400 radku = ZED SE POHNULA\n",
+        (int)seg0, (int)(seg0 + seglen - 1), (int)seglen,
+        (int)meanv, (int)t_ms,
+        (int)r0[0], (int)r1[0], (int)r0[1], (int)r1[1], (int)r0[2], (int)r1[2]);
+    FIO_WriteFile(f, b, n);
+    FIO_CloseFile(f);
+}
+
+static void prof_save(const char *name, const uint8_t *d, uint32_t n)
+{
+    FILE *f = FIO_CreateFile(log_path(name));
+    if (!f) return;
+    FIO_WriteFile(f, (void *)d, (int)n);
+    FIO_CloseFile(f);
+}
+
 #define SWR_SAMP_STEP 28
 #define SWR_SAMPMAX   512
 static volatile uint32_t __attribute__((used, section(".data"))) swr_run = SWR_RUN_INIT;
@@ -2975,7 +3269,10 @@ static unsigned int swr_filter(unsigned int ctx)
         uint32_t rb = src + swr_ylut[oy] * xb;
         /* faze 1 — nacist radek s KONSTANTNI fazi (drahe uncached cteni, jen ns x) */
         for (uint32_t k = 0; k < ns; k++)
-            swr_rowbuf[k] = (uint8_t)(MEM(rb + k * SWR_SAMP_STEP) >> 24);
+            /* B1445: tataz oprava faze jako v write_capture_dump.
+             * swr_run je 0, takze na TOMHLE behu to nic nemeni — jen at
+             * nezustane v modulu druha kopie te same chyby. */
+            swr_rowbuf[k] = (uint8_t)capd_byte(rb + k * SWR_SAMP_STEP + capd_off);
         /* faze 2 — rozexpandovat do LCD radku (uz jen z SRAM) */
         uint32_t *o = dst + oy * stride;
         for (uint32_t i = 0; i < W / 2u; i++) {
@@ -6470,9 +6767,53 @@ static void pl_write(void)
     }
     n += snprintf(b + n, sizeof(b) - (unsigned)n,
         "# CAP B1405 full-height capture: ch=%x addr=%x size=%x (yb=%d xb=%d) done=%d"
-        "  -> dump 004_CAP.yuv (720x480 grayscale zmensenina). Je tam CELA scena (spodek)?\n",
+        "  -> dump 004_CAP.yuv (720x480 grayscale zmensenina). Je tam CELA scena (spodek)?\n"
+        "# CAP2 B1445 faze: krok=%d zvoleny_offset=%d var=%d diff=%d probed=%d\n"
+        "# LIVE B1446 tyz radek 4x po sobe: d=%d,%d,%d,%d (prum |rozdil| na vzorek)"
+        " | ms=%d,%d,%d,%d | max=%d done=%d\n"
+        "#   d=0 u VSECH ctyr => buffer je STATICKY (pruhy delá neco jineho).\n"
+        "#   d>0 => DMA pise pod rukama a dump neni konzistentni snimek.\n"
+        "# E24P B1449 PAR producent+okno (bez techto cisel je beh NEVYHODNOTITELNY):\n"
+        "#   C0F26808 adresa: seen=%d sub=%d   (redirect zamerne VYP, pink tint B1233)\n"
+        "#   C0F26810 velikost: seen=%d sub=%d   <== producent; hradlo pro 08184\n"
+        "#   SetEDmac(0x18): seen=%d sub=%d\n"
+        "#   C0F08184 substituce: seen=%d sub=%d val=%x   (B1449: seen=0 => Canon to nepise)\n"
+        "#   C0F08184 PRIMY zapis: run=%d n=%d pre=%x -> post=%x val=%d t=%d\n"
+        "#     post=961 => DOSEDLO (2401). post=525 => zapis se nechytil.\n"
+        "#   seen=0 => blok tudy nejde | seen>0 sub=0 => klic/hradlo nesedl | sub>0 => PROBEHLO\n"
+        "# PROFS B1449 souvisly usek th50: A src %d..%d (%d radku) mean=%d | B src %d..%d (%d radku) mean=%d\n"
+        "#   (B1447 referencne 1313 a 1341 radku; delsi nez ~1400 = ZED SE POHNULA)\n"
+        "# PROF B1447 svisly profil (rozsah max-min z %d vzorku), TRI prahy:\n"
+        "#   A(t~1,6s) th30: %d..%d | th50: %d..%d | th80: %d..%d  z %d radku, %d ms\n"
+        "#   B(t~8s)   th30: %d..%d | th50: %d..%d | th80: %d..%d  z %d radku, %d ms done=%d\n"
+        "#   Stejne hranice v A i B => orez je STRUKTURALNI, ne nahoda snimku.\n"
+        "#   Cely profil: 012_PROFA.bin / 013_PROFB.bin = 1 bajt (rozsah) na radek.\n"
+        "# CAPQ B1446: 010_CAPA.gray (shora dolu) a 011_CAPB.gray (zdola nahoru),\n"
+        "#   %dx%d 8bit grayscale, 4x mene vzorku. Staticky buffer => BAJT PO BAJTU\n"
+        "#   shodne. Lisi-li se, kazdy radek je z jineho okamziku.\n"
+        "#   (do B1444 se bralo krok 4 / offset 3 = SUM; 6 behu: sd~=diff 71 vs 77.\n"
+        "#    Ocekavano: diff < 25 a var > 600. Je-li diff > 50, faze se nenasla\n"
+        "#    a 004_CAP.yuv se NESMI vykladat.)\n",
         (unsigned)capd_ch, (unsigned)capd_addr, (unsigned)capd_size,
-        (int)(capd_size >> 16), (int)(capd_size & 0xFFFF), (int)capd_done);
+        (int)(capd_size >> 16), (int)(capd_size & 0xFFFF), (int)capd_done,
+        (int)CAP_STEP, (int)capd_off, (int)capd_var, (int)capd_df, (int)capd_probed,
+        (int)live_d[0], (int)live_d[1], (int)live_d[2], (int)live_d[3],
+        (int)live_ms[0], (int)live_ms[1], (int)live_ms[2], (int)live_ms[3],
+        (int)live_max, (int)live_done,
+        (int)e24_a_seen, (int)e24_a_sub,
+        (int)e24_s_seen, (int)e24_s_sub,
+        (int)e24_sed_seen, (int)e24_sed_sub,
+        (int)p84_seen, (int)p84_sub, (unsigned)p84_val,
+        (int)p84w_run, (int)p84w_n, (unsigned)p84w_pre, (unsigned)p84w_post,
+        (int)p84w_val, (int)p84w_t,
+        (int)prof_sa, (int)(prof_sa + prof_la - 1), (int)prof_la, (int)prof_ma,
+        (int)prof_sb, (int)(prof_sb + prof_lb - 1), (int)prof_lb, (int)prof_mb,
+        (int)PROF_SAMP,
+        (int)prof_ya0[0], (int)prof_ya1[0], (int)prof_ya0[1], (int)prof_ya1[1],
+        (int)prof_ya0[2], (int)prof_ya1[2], (int)prof_n, (int)prof_ta,
+        (int)prof_yb0[0], (int)prof_yb1[0], (int)prof_yb0[1], (int)prof_yb1[1],
+        (int)prof_yb0[2], (int)prof_yb1[2], (int)prof_n, (int)prof_tb, (int)prof_done,
+        (int)CAPQ_W, (int)DUMP_H);
     n += snprintf(b + n, sizeof(b) - (unsigned)n,
         "# DECIM B1414 CH19 2:1: poll=%d(n=%d) sed=%d ybsub=%d o1sub=%d | C0F26910 %x (yb=%d) | off1b %x"
         "  (ybsub>0 & yb=1169 => decimace dosedla)\n",
@@ -7490,8 +7831,12 @@ static const char *log_path(const char *name)
  * Kdyz je spodni pas v obou bajtove shodny a horni cast se lisi, mame cerne
  * na bilem „spodek je zmrzly" — misto odhadu od oka.
  * ========================================================================== */
+#ifndef DUMP_W
 #define DUMP_W 720
+#endif
+#ifndef DUMP_H
 #define DUMP_H 480
+#endif
 
 static uint32_t dump0_r = 0;
 static uint32_t dump0_ms = 0, dump1_ms = 0, dump2_ms = 0;
@@ -7600,16 +7945,29 @@ static void write_capture_dump(void)
     uint32_t xb = size & 0xFFFFu, yb = size >> 16;
 
     static uint8_t line[DUMP_W * 2];
+    /* B1445: fazi si vybere modul sam, z RADKU UPROSTRED (suda = Bayer parita) */
+    capd_off = capd_pick_offset(addr + ((yb / 2u) & ~1u) * xb, xb);
+    /* B1446: (1) je buffer zivy? (2) tyz dump dvakrat, podruhe pozpatku */
+    live_test(addr + ((yb / 2u) & ~1u) * xb, xb);
+    /* B1447: jemny svisly profil, prvni pruchod */
+    prof_ta = (uint32_t)get_ms_clock();
+    prof_scan(prof_a, addr, xb, yb, prof_ya0, prof_ya1, &prof_sa, &prof_la, &prof_ma);
+    prof_ta = (uint32_t)get_ms_clock() - prof_ta;
+    prof_save("012_PROFA.bin", prof_a, prof_n);
+    prof_report("014_PROFA.txt", prof_sa, prof_la, prof_ma, prof_ta, prof_ya0, prof_ya1);
+    capd_a2 = addr; capd_x2 = xb; capd_y2 = yb;      /* pro druhy pruchod */
+    capq_dump("010_CAPA.gray", addr, xb, yb, +1);
+    capq_dump("011_CAPB.gray", addr, xb, yb, -1);
     FILE *f = FIO_CreateFile(log_path("004_CAP.yuv"));
     if (f) {
         for (int oy = 0; oy < DUMP_H; oy++) {
             uint32_t sy = (uint32_t)oy * yb / (uint32_t)DUMP_H;
             uint32_t rb = addr + sy * xb;
             for (int ox = 0; ox < DUMP_W; ox++) {
-                uint32_t sx = ((uint32_t)ox * xb / (uint32_t)DUMP_W) & ~3u;
-                uint32_t w  = (uint32_t)MEM(rb + sx);   /* 32b vzorek */
-                line[ox * 2]     = (uint8_t)(w >> 24);  /* hruba intenzita = Y */
-                line[ox * 2 + 1] = 128;                 /* U/V = sedá */
+                uint32_t sx = (uint32_t)ox * xb / (uint32_t)DUMP_W;
+                sx = (sx / CAP_STEP) * CAP_STEP + capd_off;   /* B1445: krok 28 + zvolena faze */
+                line[ox * 2]     = (uint8_t)capd_byte(rb + sx);
+                line[ox * 2 + 1] = 128;                       /* U/V = sedá */
             }
             FIO_WriteFile(f, line, DUMP_W * 2);
         }
@@ -9271,7 +9629,16 @@ static unsigned int cam_dump_poll(unsigned int ctx)
             if (!utab_done && now - lv1x3_since >= 2000u) { utab_done = 1; utab_write(); } }
         if (!dump1_ms && now - lv1x3_since >= 1200u)  { dump1_ms = now; write_dump("002", "T"); }
         /* B1437 — primy zapis 08184, jen v zivem 1x3 X1 a jen na nativni hodnotu */
-        if (p84w_run && te2r_run && lv && (uint32_t)lv_dispsize == 1u
+        /* B1450 — hradlo prehozeno z `te2r_run` na `e24_s_sub`.
+         * B1449 zmeril, ze substitucni cesta pro `08184` je MRTVA
+         * (`p84_seen = 0` na obou cestach => Canon ten registr v nasem okne
+         * vubec nepise, neni co substituovat). Jediny funkcni mechanismus je
+         * tenhle primy `engio_write` s read-backem — v B1437 DOSEDL (1317->2401).
+         * Podminka `e24_s_sub` = Bilalovo poradi: producent musi dosednout DRIV.
+         * B1449 dolozil, ze dosedne (`e24_s_sub = 2`, cesta `SetEDmac` :5055).
+         * ⇒ [[project_B1449_producent_dosedl_08184_nema_kudy_2026_09_20]]
+         * Rozdil proti B1437: develop V zustava NATIVNI a te2 netknute. */
+        if (p84w_run && e24_s_sub && lv && (uint32_t)lv_dispsize == 1u
             && (uint32_t)shamem_read(0xC0F06804u) == 0x0962011Bu
             && (uint32_t)shamem_read(0xC0F08184u) == 0x525u) {
             uint32_t v = prod_v();
@@ -9327,6 +9694,19 @@ static unsigned int cam_dump_poll(unsigned int ctx)
         }   /* B1318: bylo 4000 — schodiste ted startuje ve 2500, dump musi byt PRED nim */
         if (!capd_done && now - lv1x3_since >= 1500u) write_capture_dump();   /* B1405: full-height capture dump */
         if (!devd_done && now - lv1x3_since >= 3000u) write_dev_dump("007_DEV.yuv");  /* B1427 */
+        /* B1447: druhy pruchod profilu az v 8 s — jine snimky, jina expozice.
+         * Stejne hranice => orez je STRUKTURALNI, ne nahoda snimku. */
+        /* B1448: v B1447 se hranice pruchodu B nedostaly do logu, protoze
+         * `# PROF` se tiskne driv nez 8. s. Data byla jen v .bin. Proto se
+         * druhy pruchod posouva na 6 s, pred zapis payloadu. */
+        if (!prof_done && capd_a2 && now - lv1x3_since >= 6000u) {
+            prof_tb = (uint32_t)get_ms_clock();
+            prof_scan(prof_b, capd_a2, capd_x2, capd_y2, prof_yb0, prof_yb1, &prof_sb, &prof_lb, &prof_mb);
+            prof_tb = (uint32_t)get_ms_clock() - prof_tb;
+            prof_save("013_PROFB.bin", prof_b, prof_n);
+            prof_report("015_PROFB.txt", prof_sb, prof_lb, prof_mb, prof_tb, prof_yb0, prof_yb1);
+            prof_done = 1;
+        }
         if (!edrec_done && now - lv1x3_since >= 1700u) write_edmac_recon();   /* B1406: EDMAC deskriptory */
         if (DECIM_ON && DECIM_POLL) {   /* B1414: cteni oddeleno. B1408: JEN cteni pro log — modifikaci dela sed_hook v config-case */
             if (!decim_n) { decim_pre_ybxb = (uint32_t)shamem_read(0xC0F26910u);
