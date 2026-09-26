@@ -127,9 +127,9 @@ static uint32_t lv_sum = 0, lv_chg = 0, lv_last_ms = 0;
 /* B1510: hypoteza PARITA PYRAMIDY — SSLT 2256 ⇒ L4 = 2256/16 = 141 (LICHE), nativ 1280 ⇒ 80,
  * drive 2352 ⇒ 147 (liche) ⇒ posledni radek L4 ceka na par z dalsiho snimku (Shrek done vzdy
  * r. ~15 dalsiho snimku, nezavisle na vysce). SSLT dělitelne 32 ⇒ 2272 (L4 = 142). */
-#define DEV_V          2266u
+#define DEV_V          2266u   /* B1514: STROP — 2336 DeadLine 96 pct (B1511), 2304 DeadLine 51 pct (B1513), 2272 ~4 pct */
 #define FAST_HOOKS     1              /* B1504: rychle hooky (rov/engio/edo) */
-#define SSLT_SH_V      2272u          /* = ceil16(DEV_V+6) = 71*32 */
+#define SSLT_SH_V      2272u          /* = ceil16(DEV_V+6) = 71*32 (L4 142) */
 static uint32_t __attribute__((aligned(32))) sslt_sh[0x120 / 4];
 static volatile uint32_t sslt_sh_n = 0;
 #define SSL_N 8
@@ -1253,11 +1253,11 @@ static inline int dset_idx(uint32_t r)
  * HEAD3 = RAW_V+1 („image freeze when going above ... because of HeadTimer 3").
  * B1490: SSLT stin 2352 SAM zpusobi capture 2355 r. + kazdy 2. snimek pryc
  * (B1489 bez stinu 24/s). ⚠️ tez PODEZRELY PRI NAHRAVANI (jako HEAD4). Vyp: H3_ON 0. */
-#define H3_ON   0   /* B1493: VYP — B1492 0x900 = FREEZE, B1491 0x963 = kazdy 3. snimek; okno HEAD3 je uzke, casova rezerva se resi TimerA/B */
+#define H3_ON   1   /* B1515: ZAP 0x930 — prepro konci 2309 (08184), Stop o 26 r. driv = ~0,4 ms vic na pripravu (B1514 DeadLine 35 pct) */
 #define H3_NAT  0x94Au
 /* B1492: B1491 (0x963, +25 r.) = HORSI: capture kazdy 3. snimek (125 ms) + disco
  * mozaika ⇒ zavislost monotonni, jsme na hrane casovani ⇒ opacny smer: DRIV. */
-#define H3_NEW  0x900u
+#define H3_NEW  0x930u
 static volatile uint32_t h3_seen = 0, h3_sub = 0, h3_last = 0;
 #define H4_NAT  0x527u
 /* B1485: B1484 (0x957) = UPLNY FREEZE pri initu 1x3 — HEAD4 lezel ZA HEAD3 (0x94A,
@@ -1481,6 +1481,10 @@ static void rov_fast(uint32_t *regs)
             h4_seen++; h4_last = v;
             if (H4_ON && pset_armed && (l13 || ig) && v == H4_NAT) { b[2*m+1] = H4_NEW; h4_sub++; }
             break;
+        case 0xC0F0713Cu:                                   /* B1515 */
+            h3_seen++; h3_last = v;
+            if (H3_ON && pset_armed && (l13 || ig) && v == H3_NAT) { b[2*m+1] = H3_NEW; h3_sub++; }
+            break;
         case 0xC0F08184u:
             p84_seen++;
             if (PROD_ON && ((dg) || (pset_armed && (l13 || ig)) || (w13 && v == 0x525u)) && (e24_s_sub || pset_armed)) {
@@ -1500,6 +1504,8 @@ static void rov_fast(uint32_t *regs)
             break;
         default: {
             if (!pset_armed) break;
+            {   uint32_t bk = r & 0xFFFFF000u;                   /* B1515: predfiltr bloku */
+                if (bk != 0xC0F08000u && bk != 0xC0F2E000u && bk != 0xC0F37000u && bk != 0xC0F38000u && bk != 0xC0F42000u) break; }
             if ((ig || l13) && x4_map(r, &b[2*m+1])) break;   /* B1507 */
             int k = pset_idx(r);
             if (k >= 0) { pset_seen[k]++; if (ig && PSET_KEY(v)) { b[2*m+1] = PSET_MAP(v); pset_subn[k]++; } break; }
@@ -2931,7 +2937,7 @@ static uint32_t hdsz_list[] = { HDSZ_REG, HDSZ_VAL, 0xFFFFFFFFu };
  * a casy souboru jsou z RTC kamery, takze se proti nasazeni porovnat nedaji.
  * To je presne to, co ma pravidlo #4 v CLAUDE.md hlidat.
  * ⇒ ID se ted tiskne jako PRVNI radek payloadu I do hlavicky kazdeho dumpu. */
-#define BUILD_ID     "B1510"
+#define BUILD_ID     "B1519"
 
 #define DECIM_ON     0   /* B1423: VYP — vetev CH19 se uzavrela merenim (B1422: koherentni
                        * pocet 1274 take padl, korpus 8/8 ERR70). Historie nize:
@@ -3891,15 +3897,74 @@ static const uint32_t pya_sz[5]  = { 0x930000u, 0x498000u, 0x126000u, 0x49800u, 
 static const uint32_t pya_A[5]   = { 0x4B600000u, 0x4BF40000u, 0x4C3E0000u, 0x4C510000u, 0x4C560000u };
 static const uint32_t pya_B[5]   = { 0x50700000u, 0x51040000u, 0x514E0000u, 0x51610000u, 0x51660000u };
 static volatile uint32_t pya_dummy[2];
+#define DEVA_MV   1
+#define DEVA_BASE 0x4C580000u      /* volna oblast poolu A (kanarek GAP 0x4C580000..0x4CE00000) */
+#define DEVA_SIZE 0x880000u        /* >= (2266+1) x 3808 = 0x83B9A0 */
+/* B1519 — B1518: develop B (0x54000000) ma ruzove radky 1280–1397 (za nativnim koncem 1274 lezi 0x544A2000,
+ * kam nekdo zapisuje), A po presunu cisty ⇒ presun i B do volne mezery poolu B za pyramidou
+ * (kanarek B1469: 0x506E7C00–0x52000000 bez zapisu; pyramida B do 0x51672600). */
+#define DEVB_MV   1
+#define DEVB_BASE 0x51680000u
+static volatile uint32_t deva_n = 0;
+/* B1513 — PYRAMIDA DO LEGALNE PRIDELENE PAMETI (srm_malloc_suite pri initu modulu).
+ * B1512 CRASH: `hLvJob->hJpegMemSuite` (VramStage.c:891) + `IsSuiteSignature(hSuite)` (PackMem.c:599)
+ * = tentyz assert jako ERR70 pri REC ⇒ pyramida v „volne" (nepridelene) pameti poolu A/B prepisuje
+ * bloky, ktere si Canon pozdeji alokuje (JPEG/zaznam) ⇒ zamrzy 30–70 s, pad pri REC. */
+#define PYA_SRM 0
+static uint32_t pya_A_dyn[5], pya_B_dyn[5];
+static volatile uint32_t pya_srm_ok = 0, pya_srm_got = 0, pya_srm_chunks = 0;
+static struct memSuite *pya_suite = 0;
+static void pya_alloc(void)
+{
+    struct memSuite *su = srm_malloc_suite(0);
+    if (!su) return;
+    uint32_t *tabs[2] = { pya_A_dyn, pya_B_dyn };
+    int set = 0, lvl = 0;
+    struct memChunk *c = GetFirstChunkFromSuite(su);
+    while (c && set < 2) {
+        uint32_t ca = (uint32_t)GetMemoryAddressOfMemoryChunk(c) & ~0x40000000u;
+        uint32_t cs = (uint32_t)GetSizeOfMemoryChunk(c);
+        uint32_t cur = (ca + 0xFFFFu) & ~0xFFFFu, end = ca + cs;
+        pya_srm_chunks++; pya_srm_got += cs;
+        while (set < 2) {
+            uint32_t need = (pya_sz[lvl] + 0xFFFFu) & ~0xFFFFu;
+            if (cur + need > end) break;
+            tabs[set][lvl] = cur | 0x40000000u;
+            cur += need;
+            if (++lvl == 5) { lvl = 0; set++; }
+        }
+        c = GetNextMemoryChunk(su, c);
+    }
+    if (set == 2) { pya_suite = su; pya_srm_ok = 1; }
+    else srm_free_suite(su);
+}
 static int pya_gr_ret = -1, pya_aw_ret = -1;
 static volatile uint32_t pya_gr_n = 0, pya_aw_n = 0, pya_skip = 0, pya_pool_last = 0;
 static void pya_apply(uint32_t *regs, volatile uint32_t *cnt)
 {
     uint32_t sel = regs[3];
-    if (!PYA_ON || sel < 7u || sel > 0xBu) return;
+    if (!PYA_ON) return;
+    /* B1519: sel 0xD obou sad */
+    /* B1517 — DEVELOP BUFFER A (sel 0xD, pool A 0x4EE00000) PRETEKAL do sel 0xE @0x4F2A2000 (TA10/JPEG):
+     * nativne 1274 r. konci presne na 0x4F2A2000; s 2266 r. zapisujeme do JPEG pameti a JPEG do nas
+     * ⇒ ruzovy pas LCD r. 256–303 (dev r. ~1274–1480) jen v bufferech z A (B1516: 2 ze 4 display bufferu)
+     * + pady hJpegMemSuite/IsSuiteSignature, ERR70 pri REC. ⇒ A do volne oblasti poolu A (kanarek GAP). */
+    if (DEVA_MV && sel == 0xDu && regs[0] && regs[1]) {
+        uint32_t pool = *(volatile uint32_t *)(regs[2] + (regs[12] << 2) + 0xCu);
+        if ((pool == 0x4AE00000u || (DEVB_MV && pool == 0x50000000u)) && pset_armed) {
+            *(volatile uint32_t *)regs[0] = (pool == 0x4AE00000u) ? DEVA_BASE : DEVB_BASE;
+            *(volatile uint32_t *)regs[1] = DEVA_SIZE;
+            regs[0] = (uint32_t)&pya_dummy[0];
+            regs[1] = (uint32_t)&pya_dummy[1];
+            (*cnt)++; deva_n++;
+        }
+        return;
+    }
+    if (sel < 7u || sel > 0xBu) return;
     uint32_t pool = *(volatile uint32_t *)(regs[2] + (regs[12] << 2) + 0xCu);
     pya_pool_last = pool;
-    const uint32_t *t = (pool == 0x4AE00000u) ? pya_A : (pool == 0x50000000u) ? pya_B : 0;
+    const uint32_t *t = (pool == 0x4AE00000u) ? (pya_srm_ok ? pya_A_dyn : pya_A)
+                      : (pool == 0x50000000u) ? (pya_srm_ok ? pya_B_dyn : pya_B) : 0;
     if (!t || !regs[0] || !regs[1]) { pya_skip++; return; }
     *(volatile uint32_t *)regs[0] = t[sel - 7u];
     *(volatile uint32_t *)regs[1] = pya_sz[sel - 7u];
@@ -3937,6 +4002,10 @@ static void engio_fast(uint32_t *regs)
         h4_eseen++; h4_last = regs[1];
         if (H4_ON && pset_armed && init_gate() && regs[1] == H4_NAT) { regs[1] = H4_NEW; h4_esub++; }
         return;
+    case 0xC0F0713Cu:                                           /* B1515 */
+        h3_seen++; h3_last = regs[1];
+        if (H3_ON && pset_armed && init_gate() && regs[1] == H3_NAT) { regs[1] = H3_NEW; h3_sub++; }
+        return;
     case 0xC0F08184u: {
         prod_seen++; p84_seen++;
         if (!PROD_ON) return;
@@ -3960,6 +4029,8 @@ static void engio_fast(uint32_t *regs)
         return;
     default: {
         if (!pset_armed) return;
+        {   uint32_t bk = r & 0xFFFFF000u;                       /* B1515: predfiltr bloku */
+            if (bk != 0xC0F08000u && bk != 0xC0F2E000u && bk != 0xC0F37000u && bk != 0xC0F38000u && bk != 0xC0F42000u) return; }
         if (init_gate() && x4_map(r, &regs[1])) return;   /* B1507 */
         int k = pset_idx(r);
         if (k >= 0) { pset_seen[k]++; if (init_gate() && PSET_KEY(regs[1])) { regs[1] = PSET_MAP(regs[1]); pset_subn[k]++; } return; }
@@ -9542,6 +9613,17 @@ static void write_row(void)
 static const uint32_t stair_rows[STAIR_N] = { 1500u, 1700u, 1900u, 2100u, 2300u, 2340u, 2402u, 1318u };
 static volatile uint32_t stair_i = 0, stair_t = 0, hiv_pending = 0;
 static uint32_t stair_log_t[STAIR_N], stair_log_84[STAIR_N], stair_log_24[STAIR_N], stair_log_n[STAIR_N];
+/* B1511 — RUZOVY SUM od ~56 % vysky: tovarni Hiv-V tabulka (1318 r.) je profil „misa" — licha/suda
+ * radka se nejvic lisi na okrajich (r. 1316: 205 vs 116/112). Prodlouzeni opakovalo OKRAJOVE radky
+ * 1316/1317 na vsech r. 1318+ ⇒ silny rozdil sousednich radku = barevny sum od „druhe pulky".
+ * Ted: profil svisle ROZTAZEN 1318 -> HIVT_ROWS, parita radku zachovana (Bayer). */
+static inline uint32_t hivt_src(uint32_t r)
+{
+    uint32_t s = (r * 1317u) / (HIVT_ROWS - 1u);
+    s = (s & ~1u) | (r & 1u);
+    if (s > 1317u) s -= 2u;
+    return s;
+}
 static void ctl_apply(uint32_t now, uint32_t since)
 {
         /* B1452 — priprava vlastni Hiv-V tabulky (jednou, staticka) */
@@ -9561,12 +9643,12 @@ static void ctl_apply(uint32_t now, uint32_t since)
                     uint32_t a = (((uint32_t)hp & ~0x40000000u) + 31u) & ~31u;
                     volatile uint32_t *d = (volatile uint32_t *)(a | 0x40000000u);
                     for (uint32_t r = 0; r < HIVT_ROWS; r++) {
-                        uint32_t sr = (r < 1318u) ? r : (1316u + (r & 1u));
+                        uint32_t sr = hivt_src(r);   /* B1511: roztazeni profilu */
                         for (uint32_t k = 0; k < 4u; k++) d[r * 4u + k] = src[sr * 4u + k];
                     }
                     uint32_t bad = 0;                           /* read-back */
                     for (uint32_t r = 0; r < HIVT_ROWS; r++) {
-                        uint32_t sr = (r < 1318u) ? r : (1316u + (r & 1u));
+                        uint32_t sr = hivt_src(r);
                         for (uint32_t k = 0; k < 4u; k++) if (d[r * 4u + k] != src[sr * 4u + k]) bad++;
                     }
                     hivt_chk = bad;
@@ -9768,11 +9850,12 @@ static void tl_flush(void)
     if (!f) return;
     static char b[1800];   /* B1507: hlavicka + H4/H3/08184/X4/CASOVANI */
     int n = snprintf(b, sizeof(b),
-        "# B1510 casova osa 100 ms | 1x3_od=%d hivt_t=%d arm_t=%d n=%d loops=%d  (ARM_ONLY: zadny zapis za behu, substituce pri zoom-bounce)\n"
+        "# B1519 casova osa 100 ms | 1x3_od=%d hivt_t=%d arm_t=%d n=%d loops=%d  (ARM_ONLY: zadny zapis za behu, substituce pri zoom-bounce)\n"
         "# H4 (C0F07150 HEAD4 0x527->08184+2) list seen=%d sub=%d | engio seen=%d sub=%d | posledni=%x | zive shamem=%x\n"
-        "# H3 (C0F0713C HEAD3 0x94A->0x900) seen=%d sub=%d posledni=%x zive shamem=%x\n"
+        "# H3 (C0F0713C HEAD3 0x94A->0x930) seen=%d sub=%d posledni=%x zive shamem=%x\n"
         "# 08184: zive=%x sub=%d (z listu %d, pozdni engio %d)\n"
-        "# VERDIKT 1x3 (B1510): cyklu=%d HeadError=%d DeadLine=%d SHREK[W]=%d Shrek1Done=%d => vypadek ~%d pct snimku, odhad ~%d fps | x4_force init=%d zapisu=%d\n"
+        "# PYA (B1513) srm ok=%d got=%x chunku=%d | A0=%x A4=%x B0=%x B4=%x | gr=%d aw=%d skip=%d | DEVA presun=%d (ch15 addr=%x ch1C=%x ch0A=%x)\n"
+        "# VERDIKT 1x3 (B1519): cyklu=%d HeadError=%d DeadLine=%d SHREK[W]=%d Shrek1Done=%d => vypadek ~%d pct snimku, odhad ~%d fps | x4_force init=%d zapisu=%d\n"
         "# KONTROLA SADY (zive/ocekavano): 08184 %x/%x  ch18 %x/%x  08B64 %x/%x  37AD0 %x/%x  08B6C %x/%x  2E03C %x/%x  37A70 %x/%x  38024 %x/%x  7150 %x/%x\n"
         "# X4 (B1507) seen/sub: 08B64 %d/%d 37AD0 %d/%d 08B6C %d/%d 2E03C %d/%d | edo_sub=%d | zive 08B64=%x 37AD0=%x 08B6C=%x 2E03C=%x\n"
         "# CASOVANI zive: 6014(TimerB)=%x 6008(TimerA)=%x 6010=%x 6804=%x 713C=%x 7150=%x  (nativ 1x3: a27 / 1800180)\n"
@@ -9781,6 +9864,9 @@ static void tl_flush(void)
         (int)h4_seen, (int)h4_sub, (int)h4_eseen, (int)h4_esub, (unsigned)h4_last, (unsigned)shamem_read(0xC0F07150u),
         (int)h3_seen, (int)h3_sub, (unsigned)h3_last, (unsigned)shamem_read(0xC0F0713Cu),
         (unsigned)shamem_read(0xC0F08184u), (int)p84_sub, (int)p84_lsub, (int)p84_late,
+        (int)pya_srm_ok, (unsigned)pya_srm_got, (int)pya_srm_chunks, (unsigned)pya_A_dyn[0], (unsigned)pya_A_dyn[4],
+        (unsigned)pya_B_dyn[0], (unsigned)pya_B_dyn[4], (int)pya_gr_n, (int)pya_aw_n, (int)pya_skip,
+        (int)deva_n, (unsigned)shamem_read(0xC0F26508u), (unsigned)shamem_read(0xC0F26C08u), (unsigned)shamem_read(0xC0F04A08u),
         (int)dmc_stop, (int)dmc_herr, (int)dmc_dl, (int)dmc_shw, (int)dmc_shd,
         (int)(dmc_stop ? dmc_herr * 100u / dmc_stop : 0), (int)(dmc_stop ? 24u * (dmc_stop - dmc_herr) / dmc_stop : 0),
         (int)x4_force_n, (int)x4_force_w,
@@ -9872,6 +9958,94 @@ static void cpu_flush(void)
     }
     FIO_CloseFile(f);
 }
+/* B1516 — LOVEC RUZOVEHO SUMU. Snimek LCD z B1514 byl cisty ⇒ sum jen problikava. Task (nizka prio)
+ * nasnima 40 snimku LCD po ~70 ms; v kazdem po 16-radkovych pasech spocita „ruzove" body
+ * (U i V > lokalni prumer pasu o 10+, chroma int8), a nejhorsi snimek si zkopiruje. Zapis v pollu. */
+#define PNK_ON 1
+#define PNK_N  40u
+#define PNK_B  30u                /* 480/16 pasu */
+static uint16_t pnk_cnt[PNK_N][PNK_B];
+static uint32_t pnk_t[PNK_N], pnk_addr[PNK_N];
+static volatile uint32_t pnk_n = 0, pnk_done = 0, pnk_best = 0, pnk_bestsum = 0, pnk_wr = 0;
+static uint8_t *pnk_img = 0;
+/* B1518 — kde pas vznika: RAW (capture 0x4D31A000, 3640 B/r.) r. 1250..1549 = prumer+rozptyl bajtu (64 vzorku),
+ * develop A (DEVA_BASE) a B (0x54000000), 3808 B/r., r. 1280..1459 = ruzove body (U,V int8 > 8). */
+#define RW0 1250u
+#define RWN 300u
+#define DV0 1280u
+#define DVN 180u
+static uint8_t  raw_m[PNK_N][RWN], raw_s[PNK_N][RWN];
+static uint8_t  dva_p[PNK_N][DVN], dvb_p[PNK_N][DVN];
+static void pnk_task(void *unused)
+{
+    (void)unused;
+    pnk_img = fio_malloc(720u * 480u * 2u);
+    while (!prod_task_stop) {
+        uint32_t now = (uint32_t)get_ms_clock();
+        if (!pnk_done && is13_cache && ctl_since_first && now - ctl_since_first > 6000u) break;
+        msleep(100);
+    }
+    for (uint32_t k = 0; k < PNK_N && !prod_task_stop; k++) {
+        struct vram_info *v = get_yuv422_vram();
+        if (!v || !v->vram) { msleep(70); continue; }
+        volatile int8_t *im = (volatile int8_t *)v->vram;
+        uint32_t sum = 0;
+        for (uint32_t b = 0; b < PNK_B; b++) {
+            int su = 0, sv = 0, n = 0;
+            for (uint32_t y = b * 16u; y < b * 16u + 16u; y += 4u)
+                for (uint32_t x = 0; x < 720u * 2u; x += 16u) { su += im[y * 1440u + x]; sv += im[y * 1440u + x + 2u]; n++; }
+            int mu = su / n, mv = sv / n; uint32_t c = 0;
+            for (uint32_t y = b * 16u; y < b * 16u + 16u; y++)
+                for (uint32_t x = 0; x < 720u * 2u; x += 4u) {
+                    int u = im[y * 1440u + x], vv = im[y * 1440u + x + 2u];
+                    if (u - mu > 10 && vv - mv > 10) c++;
+                }
+            pnk_cnt[k][b] = (uint16_t)(c > 65535u ? 65535u : c); sum += c;
+        }
+        pnk_t[k] = (uint32_t)get_ms_clock(); pnk_addr[k] = (uint32_t)v->vram;
+        for (uint32_t r = 0; r < RWN; r++) {                     /* B1518 RAW */
+            volatile uint8_t *rp = (volatile uint8_t *)(0x4D31A000u + (RW0 + r) * 3640u);
+            uint32_t sm = 0, sq = 0;
+            for (uint32_t x = 0; x < 64u; x++) { uint32_t q = rp[40u + x * 56u]; sm += q; sq += q * q; }
+            uint32_t mean = sm / 64u, var = sq / 64u - mean * mean;
+            raw_m[k][r] = (uint8_t)mean; raw_s[k][r] = (uint8_t)(var > 255u * 4u ? 255u : var / 4u);
+        }
+        for (uint32_t r = 0; r < DVN; r++) {                     /* B1518 develop A/B */
+            for (int q = 0; q < 2; q++) {
+                volatile int8_t *dp = (volatile int8_t *)((q ? (DEVB_MV ? DEVB_BASE : 0x54000000u) : DEVA_BASE) + (DV0 + r) * 3808u);
+                uint32_t c = 0;
+                for (uint32_t x = 16; x < 3800u; x += 16u) if (dp[x] > 8 && dp[x + 2] > 8) c++;
+                if (q) dvb_p[k][r] = (uint8_t)(c > 255u ? 255u : c); else dva_p[k][r] = (uint8_t)(c > 255u ? 255u : c);
+            }
+        }
+        if (sum > pnk_bestsum && pnk_img) { pnk_bestsum = sum; pnk_best = k; memcpy(pnk_img, (void *)v->vram, 720u * 480u * 2u); }
+        pnk_n = k + 1;
+        msleep(70);
+    }
+    pnk_done = 1;
+}
+static void pnk_flush(void)
+{
+    if (!pnk_done || pnk_wr) return;
+    FILE *f = FIO_CreateFile(log_path("030_PINK.txt"));
+    if (f) {
+        static char b[512]; int n;
+        n = snprintf(b, sizeof(b), "# B1516 ruzove body po pasech 16 r. (LCD 720x480), nejhorsi snimek #%d (soucet %d) -> 031_PINKMAX.yuv\n", (int)pnk_best, (int)pnk_bestsum);
+        FIO_WriteFile(f, b, n);
+        for (uint32_t k = 0; k < pnk_n; k++) {
+            n = snprintf(b, sizeof(b), "%d %x |", (int)pnk_t[k], (unsigned)pnk_addr[k]);
+            for (uint32_t j = 0; j < PNK_B; j++) n += snprintf(b + n, sizeof(b) - n, " %d", (int)pnk_cnt[k][j]);
+            b[n++] = '\n'; FIO_WriteFile(f, b, n);
+        }
+        FIO_CloseFile(f);
+    }
+    {   FILE *h = FIO_CreateFile(log_path("032_PINKSRC.bin"));   /* B1518: raw_m, raw_s, dva_p, dvb_p */
+        if (h) { FIO_WriteFile(h, raw_m, sizeof(raw_m)); FIO_WriteFile(h, raw_s, sizeof(raw_s));
+                 FIO_WriteFile(h, dva_p, sizeof(dva_p)); FIO_WriteFile(h, dvb_p, sizeof(dvb_p)); FIO_CloseFile(h); } }
+    if (pnk_img) { FILE *g = FIO_CreateFile(log_path("031_PINKMAX.yuv")); if (g) { FIO_WriteFile(g, pnk_img, 720u * 480u * 2u); FIO_CloseFile(g); } }
+    pnk_wr = 1;
+}
+
 static void ctl_task(void *unused)
 {
     (void)unused;
@@ -9987,6 +10161,46 @@ static void sham_scan(const char *name)
     FIO_CloseFile(f);
 }
 
+/* B1512 — PROFIL BAREVNEHO SUMU PO RADCICH v obou bufferech developu (UYVY, 3808 B/r.).
+ * Pro kazdy radek: prumer |dU|+|dV| mezi sousednimi pixely (vysokofrekvencni chroma) na 240 vzorcich.
+ * Ucel: najit radky ruzovych pruhu a porovnat s radkem, kde develop predbiha capture (~800–920). */
+/* B1514 — jednorazovy snimek LCD (display buffer, na ktery prave ukazuje ch 0x05 = posledni hotovy?) */
+static void lcd_dump(const char *name)
+{
+    struct vram_info *v = get_yuv422_vram();
+    if (!v || !v->vram) return;
+    FILE *f = FIO_CreateFile(log_path(name));
+    if (!f) return;
+    FIO_WriteFile(f, (void *)v->vram, v->pitch * v->height);
+    FIO_CloseFile(f);
+}
+static void chroma_prof(const char *name)
+{
+    FILE *f = FIO_CreateFile(log_path(name));
+    if (!f) return;
+    static char b[4096]; int n = 0;
+    n += snprintf(b, sizeof(b), "# B1512 chroma profil: radek A_hf A_u A_v B_hf B_u B_v (DEV_V=%d)\n", (int)DEV_V);
+    const uint32_t base[2] = { 0x4EE00000u, 0x54000000u };
+    for (uint32_t r = 0; r < DEV_V; r++) {
+        uint32_t hf[2], mu[2], mv[2];
+        for (int k = 0; k < 2; k++) {
+            volatile uint8_t *p = (volatile uint8_t *)(base[k] + r * 3808u);
+            uint32_t acc = 0, su = 0, sv = 0;
+            for (uint32_t x = 16; x < 16 + 240u * 4u * 3u; x += 12u) {   /* 240 vzorku pres sirku */
+                int u0 = p[x], v0 = p[x + 2], u1 = p[x + 4], v1 = p[x + 6];
+                acc += (uint32_t)((u0 > u1 ? u0 - u1 : u1 - u0) + (v0 > v1 ? v0 - v1 : v1 - v0));
+                su += (uint32_t)u0; sv += (uint32_t)v0;
+            }
+            hf[k] = acc * 10u / 240u; mu[k] = su / 240u; mv[k] = sv / 240u;
+        }
+        n += snprintf(b + n, sizeof(b) - n, "%d %d %d %d %d %d %d\n", (int)r,
+                      (int)hf[0], (int)mu[0], (int)mv[0], (int)hf[1], (int)mu[1], (int)mv[1]);
+        if (n > (int)sizeof(b) - 80) { FIO_WriteFile(f, b, n); n = 0; }
+    }
+    if (n) FIO_WriteFile(f, b, n);
+    FIO_CloseFile(f);
+}
+
 static unsigned int cam_dump_poll(unsigned int ctx)
 {
     init_run_no();
@@ -10001,10 +10215,15 @@ static unsigned int cam_dump_poll(unsigned int ctx)
         if (ssl_n) ssl_report();
         hiv_report();
         if (DM_ARM && dm_n) write_dm();   /* B1496 */
+        if (PNK_ON) pnk_flush();          /* B1516 */
         {   static int sh3 = 0, sh13 = 0;   /* B1505 */
             int is13 = (uint32_t)shamem_read(0xC0F06804u) == 0x0962011Bu;
             if (!sh3 && lv && lv_dispsize == 1 && !is13 && lnow > 4000u) { sham_scan("026_SHAM3.txt"); sh3 = 1; }
             if (!sh13 && is13 && ctl_since_first && lnow - ctl_since_first > 7000u) { sham_scan("027_SHAM13.txt"); sh13 = 1; }
+        }
+        {   static int chp = 0;   /* B1512 */
+            if (!chp && ctl_since_first && lnow - ctl_since_first > 8000u
+                && (uint32_t)shamem_read(0xC0F06804u) == 0x0962011Bu) { lcd_dump("029_LCD.yuv"); chp = 1; }   /* B1514 */
         }
         {   static int edw = 0;   /* B1500: plny EDMAC vypis 1x v 1x3 (6 s po prepnuti) */
             if (!edw && ctl_since_first && lnow - ctl_since_first > 6000u
@@ -10898,6 +11117,7 @@ static unsigned int cam_dump_poll(unsigned int ctx)
 static unsigned int cam_dump_init(void)
 {
     vbr_alloc();      /* B1362 — pamet pri nacteni modulu, NE za behu LV */
+    if (PYA_SRM) pya_alloc();   /* B1513: SRM = disco mozaika (pyramida musi byt v poolu sady) ⇒ VYP */
     t_init = (uint32_t)get_ms_clock();
     /* B1400 — dedikovany probe task (oddeleny od pomaleho CBR_SHOOT pollu i od
      * Eeko develop callbacku). Prio 0x1e, stack 8 kB. Cisty read, nic nezapisuje. */
@@ -10907,6 +11127,7 @@ static unsigned int cam_dump_init(void)
     if (PROBE_TASK_ON) task_create("prod_probe", 0x1e, 0x2000, prod_probe_task, 0);   /* B1482 LEAN */
     task_create("b1455_ctl", 0x1d, 0x2000, ctl_task, 0);   /* B1455 — ridici task 50 ms */
     if (EPF_ON) task_create("b1480_prof", 0x1f, 0x1000, epf_task, 0);   /* B1480 — profiler EDMAC */
+    if (PNK_ON) task_create("b1516_pink", 0x1f, 0x1000, pnk_task, 0);   /* B1516 — lovec ruzoveho sumu */
     /* R062: pamet pro diferencni mapu — z INIT tasku, jinak `srm` vraci NULL
      * ⇒ [[project_R049_alokace_vysla_adresa_je_spatna_2026_08_29]] */
     /* 🐛 B1269: PORADI ALOKACI. `df_alloc()` bere `srm_malloc_suite(0)`, coz je
