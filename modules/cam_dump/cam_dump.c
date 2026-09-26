@@ -1118,7 +1118,8 @@ static volatile uint32_t __attribute__((used, section(".data"))) e24_run = E24_R
 static volatile uint32_t __attribute__((used, section(".data"))) prod_run = PROD_RUN_INIT;
 #define PROD_ON          prod_run
 #define PREVIEW_RECOVER  0
-#define E24_ADDR         0x0188F800u   /* foto buffer — MILNIK3 (overeno) */
+/* B1452: E24_ADDR uz NENI foto buffer 0x0188F800 (jiny format radku => pink),
+ * ale NASE Hiv-V tabulka 16 B x 2402, viz blok B1452 nize. */
 /* ═══ B1233 — REDIRECT ADRESY VYPNUT: mirili jsme na SPATNY KANAL ═════════
  * Porovnani `StartMem1Edmac` obou tel POZICNE (argumenty i priznaky sedi):
  *     EOSM: SetEDmac(0x12,*r4,…)  SetEDmac(**9**,r4[0xd],…,0x40000000)  SetEDmac(**8**,r4[0xf],…)
@@ -1137,7 +1138,66 @@ static volatile uint32_t __attribute__((used, section(".data"))) prod_run = PROD
  *   protoze to je presne to, co Bilal na kanalu 9 dela — a uz to dosedlo
  *   (`C0F26810` 0x0525_0010 -> 0x0961_0010).
  * ⇒ [[project_B1232_edmac9_je_EOSM_specificke_2026_08_30]] */
-#define E24_REDIR_ADDR   0
+/* ═══ B1452 — VLASTNI Hiv-V TABULKA 16 B x 2402 (odvozeno merenim B1451) ═════
+ * B1451 zmeril: Canonova tabulka ch 0x18 je alokace PRESNE 1318 radku (heap
+ * hlavicka 0x5268 = 1318*16+8 na radku 1318), za ni SOUSEDNI tabulka posunuta
+ * o 8 B. Po zvednuti rozmeru na 2402 cte engine radky 1318+ z cizi alokace.
+ * Tabulka je staticka (dump v 8,7 s == 31 s) ⇒ lze ji rozsirit:
+ *   radky 0..1317 = kopie Canonovy, 1318..2401 = opakovani radku 1316/1317
+ *   (tabulka se stridá po dvojicich, suda/licha).
+ * Buffer z fio_malloc (DMA, bez cache). Substituce C0F26808 JEN pri hodnote
+ * 0x01BD2C78 (hodnotovy klic), na vsech 3 cestach (pair-list, engio, SetEDmac).
+ * Poradi: tabulka -> redirect dosedne (e24_a_sub) -> teprve pak 08184.
+ * ⇒ [[project_B1451_vysledek_Hiv_tabulka_a_capture_ma_celou_vysku_2026_09_26]] */
+#define HIVT_ON          1
+#define HIVT_ROWS        2402u
+#define HIVT_NAT         0x01BD2C78u
+#define HIVT_KEY(v)      ((((uint32_t)(v)) & ~0x40000000u) == HIVT_NAT)
+static volatile uint32_t hivt_ready = 0, hivt_addr = 0, hivt_try = 0, hivt_bad = 0;
+static volatile uint32_t hivt_hdr = 0, hivt_t = 0, hivt_chk = 0, hivt_nomem = 0;
+#define E24_REDIR_ADDR   (HIVT_ON && hivt_ready)
+#define E24_ADDR         (hivt_addr)
+#define HIVT_NEW(old)    (hivt_addr | (((uint32_t)(old)) & 0x40000000u))
+
+/* ═══ B1454 — PREPRO SADA 1318 -> 2402 SPOLU S `08184` ═════════════════════
+ * B1453: platna Hiv tabulka + `08184 = 2401` dosedlo a LV STEJNE zamrzlo ~15 s
+ * po zapisu. Vsechno ostatni v prepro zustalo na 1318 (H-1 = 0x525).
+ * Ghidra (5D3) + byte-grep ROM1.BIN (overeno 2026-09-26) — nositele 0x525:
+ *   C0F37A70 / C0F37B8C / C0F37AD0 = 0x05250207  (ROM list 0x95bcd0: 0x95bf98/bfd8/c160)
+ *   C0F2E02C = 0x05250207  (OhyITG, param blok ROM 0x95c890 +0x10 = 0x526)
+ *   C0F08548 = 0x0525081C  (RSHD FUN_ff345680(0x820,0x526); lit 0x491a20 = 0x526)
+ *   C0F08B64 = 0x05250207  (ROM 0x93f698)   C0F080B0 = 0x0525081F (ROM 0x963f4c)
+ * Mem1 ch 0x12 VYRAZEN: v EDMAC recon B1453 chybi (addr=0,yb=0) + V183 "nestrili".
+ * Mechanismus: HODNOTOVY KLIC hi16 == 0x525 -> 0x961, lo16 Canonovo.
+ *   (1) jednim engio listem SPOLU s `08184` (vse naraz), jen registry, ktere
+ *       zive maji hi16 0x525; (2) pak substituce na pair-listu i engio hooku,
+ *       kdyby je Canon prepsal. C0F08548 je sdileny s AeWb (0x0f6f1854) —
+ *       klic hi16 0x525 zajisti, ze se sahne jen na RSHD konfiguraci.
+ * ⇒ [[project_B1453_tabulka_platna_08184_dosedlo_a_stejne_freeze_2026_09_26]] */
+#define PSET_ON   1
+/* B1457: + DEVELOP VSTUP. B1456 zmeril (hash obsahu po 100 ms): po zapisu sady
+ * capture dal vyrabi NOVY obsah (43/43 unikatnich), ale develop vystup jen
+ * cykluje 9 starych snimku (pred zapisem 22/22) ⇒ zamrzne DEVELOP. Jeho vstupni
+ * blok zustal na 1318: C0F38024 = C0F383DC = 0x05250207 (writer FUN_0068deb0,
+ * hi = vstupni H-1; Ghidra + READER 38024/383dc = 5250207 = 2 zdroje).
+ * Vystupni strana 38070/80/94 (1288) ZAMERNE nativni: develop ma znovu bezet a
+ * vyrabet horni vyrez — FOV az v dalsim kroku. */
+#define PSET_N    9
+static const uint32_t pset_reg[PSET_N] = { 0xC0F37A70u, 0xC0F37B8Cu, 0xC0F37AD0u,
+    0xC0F2E02Cu, 0xC0F08548u, 0xC0F08B64u, 0xC0F080B0u, 0xC0F38024u, 0xC0F383DCu };
+static volatile uint32_t pset_armed = 0, pset_n_in_list = 0;
+static volatile uint32_t pset_seen[PSET_N], pset_subn[PSET_N], pset_pre[PSET_N], pset_post[PSET_N];
+static uint32_t pset_list[2 * PSET_N + 3];
+static inline int pset_idx(uint32_t r)
+{
+    for (int i = 0; i < PSET_N; i++) if (pset_reg[i] == r) return i;
+    return -1;
+}
+/* B1458 — SCHODISTE: hodnota se meni po krocich; klic = hi16 v rozsahu
+ * nasich hodnot (0x524..0x961), cil = aktualni krok `stair_cur`. */
+static volatile uint32_t stair_cur = 0x961u;
+#define PSET_KEY(v)  (((((uint32_t)(v)) >> 16) >= 0x524u) && ((((uint32_t)(v)) >> 16) <= 0x961u))
+#define PSET_MAP(v)  ((stair_cur << 16) | (((uint32_t)(v)) & 0xFFFFu))
 
 static volatile uint32_t e24_a_seen = 0, e24_a_sub = 0;   /* C0F26808 adresa */
 static volatile uint32_t e24_s_seen = 0, e24_s_sub = 0;   /* C0F26810 velikost */
@@ -1290,9 +1350,18 @@ static void rov_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
             /* B1229: tytez tri registry i v pair-listu — Bilal substituuje
              * prave tady (`*(uint32_t*)(regs[1]+4)`). Vlastni citace, at je
              * videt, kterou cestou to Canon na 5D3 opravdu pise. */
+            if (PSET_ON) {
+                int k = pset_idx(r15);
+                if (k >= 0) {
+                    pset_seen[k]++;
+                    if (pset_armed && decl_gate() && PSET_KEY(b[2*m+1])) {
+                        b[2*m+1] = PSET_MAP(b[2*m+1]); pset_subn[k]++;
+                    }
+                }
+            }
             if (E24_ON && r15 == 0xC0F26808u) {
                 e24_a_seen++;
-                if (E24_REDIR_ADDR && decl_gate() && b[2*m+1] != E24_ADDR) { b[2*m+1] = E24_ADDR; e24_a_sub++; }
+                if (E24_REDIR_ADDR && decl_gate() && HIVT_KEY(b[2*m+1])) { b[2*m+1] = HIVT_NEW(b[2*m+1]); e24_a_sub++; }
             }
             if (E24_ON && r15 == 0xC0F26810u && decl_gate() && e24_a_sub) {
                 e24_s_seen++;
@@ -1319,8 +1388,8 @@ static void rov_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
                 /* B1232 OPRAVA: adresa na 5D3 jde pres `SetEDmac`, ne engio,
              * takze hradlo muselo cist `e24_sed_sub`. B1229-B1231 proto
              * `08184` nikdy nepustily (`sub=0`), ackoli redirect DRZEL. */
-            if (decl_gate() && e24_s_sub) {   /* B1233: redirect adresy vypnut, hradlo drzi jen velikost */
-                    uint32_t v = prod_v();
+            if (decl_gate() && (e24_s_sub || pset_armed)) {   /* B1233 / B1459: pri armovani tabulka uz existuje */
+                    uint32_t v = pset_armed ? stair_cur : prod_v();   /* B1458: schodiste */
                     if (v && b[2*m+1] != v) { b[2*m+1] = v; p84_val = v; p84_sub++; }
                 }
             }
@@ -2616,7 +2685,7 @@ static uint32_t hdsz_list[] = { HDSZ_REG, HDSZ_VAL, 0xFFFFFFFFu };
  * a casy souboru jsou z RTC kamery, takze se proti nasazeni porovnat nedaji.
  * To je presne to, co ma pravidlo #4 v CLAUDE.md hlidat.
  * ⇒ ID se ted tiskne jako PRVNI radek payloadu I do hlavicky kazdeho dumpu. */
-#define BUILD_ID     "B1450"
+#define BUILD_ID     "B1459"
 
 #define DECIM_ON     0   /* B1423: VYP — vetev CH19 se uzavrela merenim (B1422: koherentni
                        * pocet 1274 take padl, korpus 8/8 ERR70). Historie nize:
@@ -3172,6 +3241,61 @@ static void prof_save(const char *name, const uint8_t *d, uint32_t n)
     FIO_CloseFile(f);
 }
 
+/* ═══ B1451 — PASIVNI DUMP Hiv-V TABULKY (`ch 0x18`, C0F26808/10) ═════════
+ * Hypoteza 2026-09-26: `ch 0x18` je CTECI kanal (edmac.c IS_READ = ch & 8),
+ * nativne 16 B x 1318 radku na 0x01BD2C78. E24 zveda rozmer na 2402 radku,
+ * adresa zustava ⇒ radky 1318+ ctou pamet ZA tabulkou (bily sum B1437).
+ * Tady jen CTEME: 2600 x 16 B od zive adresy (uncached alias), dvakrat v case.
+ * Zadny zapis, zadna nova paka. ⇒ [[project_CHYBEJICI_CLEN_Hiv_V_tabulka_1318_2026_09_26]] */
+#define HIV_ROWS   2600u
+#define HIV_XB     16u
+static uint8_t hiv_buf[HIV_ROWS * HIV_XB];
+static volatile uint32_t hiv_addr[2], hiv_size[2], hiv_t[2], hiv_n = 0;
+static void hiv_dump(const char *name, int k)
+{
+    uint32_t a  = (uint32_t)shamem_read(0xC0F26808u);
+    uint32_t sz = (uint32_t)shamem_read(0xC0F26810u);
+    hiv_addr[k] = a; hiv_size[k] = sz; hiv_t[k] = (uint32_t)get_ms_clock();
+    if (!a) a = 0x01BD2C78u;
+    const volatile uint8_t *src = (const volatile uint8_t *)(a | 0x40000000u);
+    for (uint32_t i = 0; i < HIV_ROWS * HIV_XB; i++) hiv_buf[i] = src[i];
+    prof_save(name, hiv_buf, HIV_ROWS * HIV_XB);
+    hiv_n++;
+}
+static void hiv_report(void)
+{
+    FILE *f = FIO_CreateFile(log_path("018_HIV.txt"));
+    if (!f) return;
+    static char b[1024];
+    int n = snprintf(b, sizeof(b),
+        "# B1455 Hiv-V tabulka ch 0x18 (16 B/radek, dump 2600 radku od zive adresy)\n"
+        "A: t=%d  26808=%08x  26810=%08x  (yb=%d xb=%d)\n"
+        "B: t=%d  26808=%08x  26810=%08x  (yb=%d xb=%d)\n"
+        "nativne ocekavano: 01bd2c78 / 05250010 (1318 radku)\n"
+        "soubory: 016_HIVA.bin, 017_HIVB.bin\n"
+        "B1452 HIVT: on=%d ready=%d try=%d bad=%d hdr=%x chk=%d nomem=%d addr=%08x t=%d\n"
+        "B1452 redirect: a_seen=%d a_sub=%d sed_seen=%d sed_sub=%d | s_sub=%d | 08184 n=%d post=%x t=%d\n",
+        (int)hiv_t[0], (unsigned)hiv_addr[0], (unsigned)hiv_size[0],
+        (int)(hiv_size[0] >> 16), (int)(hiv_size[0] & 0xFFFFu),
+        (int)hiv_t[1], (unsigned)hiv_addr[1], (unsigned)hiv_size[1],
+        (int)(hiv_size[1] >> 16), (int)(hiv_size[1] & 0xFFFFu),
+        (int)HIVT_ON, (int)hivt_ready, (int)hivt_try, (int)hivt_bad, (unsigned)hivt_hdr,
+        (int)hivt_chk, (int)hivt_nomem, (unsigned)hivt_addr, (int)hivt_t,
+        (int)e24_a_seen, (int)e24_a_sub, (int)e24_sed_seen, (int)e24_sed_sub, (int)e24_s_sub,
+        (int)p84w_n, (unsigned)p84w_post, (int)p84w_t);
+    FIO_WriteFile(f, b, n);
+    n = snprintf(b, sizeof(b), "B1454 PSET on=%d armed=%d v_listu=%d (reg: pre -> post | seen sub)\n",
+        (int)PSET_ON, (int)pset_armed, (int)pset_n_in_list);
+    FIO_WriteFile(f, b, n);
+    for (int k = 0; k < PSET_N; k++) {
+        n = snprintf(b, sizeof(b), "  %08x: %08x -> %08x | seen=%d sub=%d\n",
+            (unsigned)pset_reg[k], (unsigned)pset_pre[k], (unsigned)pset_post[k],
+            (int)pset_seen[k], (int)pset_subn[k]);
+        FIO_WriteFile(f, b, n);
+    }
+    FIO_CloseFile(f);
+}
+
 #define SWR_SAMP_STEP 28
 #define SWR_SAMPMAX   512
 static volatile uint32_t __attribute__((used, section(".data"))) swr_run = SWR_RUN_INIT;
@@ -3538,13 +3662,22 @@ static void engio_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
     }
 
     /* B1229: redirect EDMAC#24 — SUBSTITUCE v miste zapisu, ne zapis z pollu */
+    if (PSET_ON) {
+        int k = pset_idx(r);
+        if (k >= 0) {
+            pset_seen[k]++;
+            if (pset_armed && decl_gate() && PSET_KEY(regs[1])) {
+                regs[1] = PSET_MAP(regs[1]); pset_subn[k]++;
+            }
+        }
+    }
     if (r == 0xC0F26808u) {
         e24_a_seen++;
         /* B1234 OPRAVA: `E24_REDIR_ADDR` v B1233 zahradil jen `SetEDmac` cestu,
          * tuhle NE — proto `26808` porad koncilo na `188F800` (`sub=1851`)
          * a **pink tint zustal**. Redirect adresy je vypnuty na OBOU cestach. */
-        if (E24_ON && E24_REDIR_ADDR && decl_gate() && regs[1] != E24_ADDR) {
-            regs[1] = E24_ADDR; e24_a_sub++;
+        if (E24_ON && E24_REDIR_ADDR && decl_gate() && HIVT_KEY(regs[1])) {
+            regs[1] = HIVT_NEW(regs[1]); e24_a_sub++;
         }
     }
     if (r == 0xC0F26810u) {
@@ -3685,7 +3818,7 @@ static void engio_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
     if (r == 0xC0F38024u) {
         w24_seen++;
         if (PROD_ON && decl_gate() && e24_s_sub) {
-            uint32_t v = prod_v();
+            uint32_t v = pset_armed ? stair_cur : prod_v();   /* B1458: schodiste */
             if (v && (regs[1] >> 16) != v) {
                 regs[1] = (v << 16) | (regs[1] & 0xFFFFu); w24_sub++;
             }
@@ -3703,8 +3836,8 @@ static void engio_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
             /* B1232 OPRAVA: adresa na 5D3 jde pres `SetEDmac`, ne engio,
              * takze hradlo muselo cist `e24_sed_sub`. B1229-B1231 proto
              * `08184` nikdy nepustily (`sub=0`), ackoli redirect DRZEL. */
-            if (decl_gate() && e24_s_sub) {   /* B1233: redirect adresy vypnut, hradlo drzi jen velikost */
-                uint32_t v = prod_v();
+            if (decl_gate() && (e24_s_sub || pset_armed)) {   /* B1233 / B1459: pri armovani tabulka uz existuje */
+                uint32_t v = pset_armed ? stair_cur : prod_v();   /* B1458: schodiste */
                 if (v && regs[1] != v) { regs[1] = v; p84_val = v; p84_sub++; }
             }
             return;
@@ -5000,7 +5133,7 @@ static void sed_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
     if (E24_ON && ch == 0x18u) {
         e24_sed_seen++;
         /* redirect adresy patri JEN produkcnimu kanalu 24 */
-        if (E24_REDIR_ADDR && ch == 0x18u && decl_gate() && regs[1] != E24_ADDR) { regs[1] = E24_ADDR; e24_sed_sub++; }
+        if (E24_REDIR_ADDR && ch == 0x18u && decl_gate() && HIVT_KEY(regs[1])) { regs[1] = HIVT_NEW(regs[1]); e24_sed_sub++; }
 
         /* ═══ B1230 — VELIKOST take uvnitr `SetEDmac`, ne pres engio ════════
          * B1229 zmeril: `C0F26810` **se pres engio ani pair-list NEPISE ANI
@@ -7955,6 +8088,7 @@ static void write_capture_dump(void)
     prof_ta = (uint32_t)get_ms_clock() - prof_ta;
     prof_save("012_PROFA.bin", prof_a, prof_n);
     prof_report("014_PROFA.txt", prof_sa, prof_la, prof_ma, prof_ta, prof_ya0, prof_ya1);
+    hiv_dump("016_HIVA.bin", 0);   /* B1451 */
     capd_a2 = addr; capd_x2 = xb; capd_y2 = yb;      /* pro druhy pruchod */
     capq_dump("010_CAPA.gray", addr, xb, yb, +1);
     capq_dump("011_CAPB.gray", addr, xb, yb, -1);
@@ -8863,6 +8997,194 @@ static void write_row(void)
     write_dm();
 }
 
+/* ═══ B1455 — RIDICI TASK: prevzit kameru HNED po prepnuti do 1x3 ════════════
+ * Duvod: cela logika bezela v `cam_dump_poll` (CBR_SHOOT_TASK, ~1x za 4 s) ⇒
+ * B1453/B1454 zapsaly `08184` az ve 23 s a user hlasil zamrz uz 10-15 s po
+ * prepnuti — nevime, jestli zamrzlo PRED zapisem, nebo PO nem.
+ * Ted: vlastni task 50 ms (a) pripravi tabulku a zapise sadu hned, jak to
+ * podminky dovoli, (b) casova osa po 100 ms s pristupovymi citaci, ktere Canon
+ * inkrementuje KAZDY SNIMEK (zapis 26808, SetEDmac(0x18), 37A70) + adresa
+ * zobrazovaneho bufferu ⇒ presny okamzik zamrznuti. Zapis 020_TL.txt kazde 2 s.
+ * User 2026-09-26: „musis se te kamery zmocnit kodem, cim driv, tim lip." */
+#define CTL_ON 1
+#define ARM_ONLY 1
+#define ARM_ROWS 2402u
+static volatile uint32_t arm_t = 0, hivt_last_try = 0;
+#define STAIR_N  8u
+#define STAIR_MS 4000u
+static const uint32_t stair_rows[STAIR_N] = { 1500u, 1700u, 1900u, 2100u, 2300u, 2340u, 2402u, 1318u };
+static volatile uint32_t stair_i = 0, stair_t = 0, hiv_pending = 0;
+static uint32_t stair_log_t[STAIR_N], stair_log_84[STAIR_N], stair_log_24[STAIR_N], stair_log_n[STAIR_N];
+static void ctl_apply(uint32_t now, uint32_t since)
+{
+        /* B1452 — priprava vlastni Hiv-V tabulky (jednou, staticka) */
+        /* B1459: tabulka je tovarni property na pevne adrese ⇒ pripravit v
+         * JAKEMKOLI rezimu (pojistka = heap hlavicka 0x5268), 1x za s. */
+        if (HIVT_ON && !hivt_ready && hivt_try < 120u && lv && now - hivt_last_try >= 1000u) {
+            hivt_last_try = now;
+            hivt_try++;
+            volatile uint32_t *src = (volatile uint32_t *)(HIVT_NAT | 0x40000000u);
+            hivt_hdr = src[1318u * 4u + 1u];
+            if (hivt_hdr != 0x5268u) { hivt_bad++; }           /* jina alokace => NIC */
+            else {
+                static void *hp = 0;
+                if (!hp) hp = fio_malloc(HIVT_ROWS * 16u + 64u);
+                if (!hp) { hivt_nomem++; }
+                else {
+                    uint32_t a = (((uint32_t)hp & ~0x40000000u) + 31u) & ~31u;
+                    volatile uint32_t *d = (volatile uint32_t *)(a | 0x40000000u);
+                    for (uint32_t r = 0; r < HIVT_ROWS; r++) {
+                        uint32_t sr = (r < 1318u) ? r : (1316u + (r & 1u));
+                        for (uint32_t k = 0; k < 4u; k++) d[r * 4u + k] = src[sr * 4u + k];
+                    }
+                    uint32_t bad = 0;                           /* read-back */
+                    for (uint32_t r = 0; r < HIVT_ROWS; r++) {
+                        uint32_t sr = (r < 1318u) ? r : (1316u + (r & 1u));
+                        for (uint32_t k = 0; k < 4u; k++) if (d[r * 4u + k] != src[sr * 4u + k]) bad++;
+                    }
+                    hivt_chk = bad;
+                    if (!bad) { hivt_addr = a; hivt_t = now ? now : 1; hivt_ready = 1; }
+                }
+            }
+        }
+        /* B1453 OPRAVA: B1452 hradloval na `e24_a_sub` (engio cesta), ale redirect
+         * dosedl cestou `SetEDmac` (`sed_sub=508`, `a_sub=0`) ⇒ `08184` se NEZAPSAL
+         * a beh nebyl test. Ted hradlo = MERENI: zivy read-back adresy. */
+        /* B1458 — SCHODISTE 08184 + cele sady: 1 s po tabulce prvni krok, pak po
+         * STAIR_MS. Na kazdem kroku JEDEN engio list (sada + 08184), read-back.
+         * Casova osa (hash DEV) ukaze, pri jake vysce develop prestane vyrabet
+         * a jestli se po navratu na 1318 obnovi. */
+        /* B1459 — BILALOVA METODA: ZADNY zapis za behu. B1458 ukazal, ze zapis
+         * do bezici cesty zabije develop NEVRATNE (navrat na 1318 nepomohl,
+         * 4 nove snimky ze 108), zatimco faze „jen tabulka" zije (9/9).
+         * Ted se jen NACHYSTAJI substituce (pset_armed, stair_cur, PROD hooky)
+         * a user udela zoom-bounce x5 -> x1: Canon cestu inicializuje ZNOVU a
+         * vsechny registry projdou substituci NARAZ, pri initu. */
+        /* armovat JEN mimo zive 1x3 X1 (decl_gate()==0): v X1 Canon pise 37A70/37B8C
+         * kazdy snimek a substituce by se stala zapisem ZA BEHU (B1458 = smrt developu). */
+        if (ARM_ONLY && hivt_ready && !pset_armed && lv && !decl_gate()) {
+            stair_cur = ARM_ROWS - 1u;
+            for (int k = 0; k < PSET_N; k++) pset_pre[k] = (uint32_t)shamem_read(pset_reg[k]);
+            pset_armed = 1;
+            arm_t = now ? now : 1;
+            hiv_pending = 1;
+        }
+        if (!ARM_ONLY && p84w_run && e24_s_sub && hivt_ready && stair_i < STAIR_N
+            && ((uint32_t)shamem_read(0xC0F26808u) & ~0x40000000u) == hivt_addr
+            && lv && (uint32_t)lv_dispsize == 1u
+            && (uint32_t)shamem_read(0xC0F06804u) == 0x0962011Bu
+            && now - (stair_i ? stair_t : hivt_t) >= (stair_i ? STAIR_MS : 1000u)) {
+            uint32_t v = stair_rows[stair_i] - 1u;
+            stair_cur = v;
+            uint32_t q = 0;
+            for (int k = 0; k < PSET_N; k++) {
+                uint32_t pv = (uint32_t)shamem_read(pset_reg[k]);
+                if (!stair_i) pset_pre[k] = pv;
+                if (PSET_KEY(pv)) { pset_list[2*q] = pset_reg[k]; pset_list[2*q+1] = PSET_MAP(pv); q++; }
+            }
+            pset_list[2*q] = 0xC0F08184u; pset_list[2*q+1] = v; q++;
+            pset_list[2*q] = 0xFFFFFFFFu;
+            if (!stair_i) { pset_n_in_list = q - 1; p84w_pre = (uint32_t)shamem_read(0xC0F08184u); }
+            engio_write(pset_list);
+            pset_armed = 1;
+            stair_log_t[stair_i] = now ? now : 1;
+            stair_log_84[stair_i] = (uint32_t)shamem_read(0xC0F08184u);
+            stair_log_24[stair_i] = (uint32_t)shamem_read(0xC0F38024u);
+            stair_log_n[stair_i] = q - 1;
+            if (!stair_i) {
+                for (int k = 0; k < PSET_N; k++) pset_post[k] = (uint32_t)shamem_read(pset_reg[k]);
+                p84w_post = stair_log_84[0]; p84w_val = v; p84w_t = stair_log_t[0]; p84w_n++;
+            }
+            stair_t = now; stair_i++;
+            hiv_pending = 1;                 /* soubor zapise POLL, ne tento task */
+        }
+}
+
+#define TL_N 900u
+static uint32_t tl_t[TL_N], tl_a[TL_N], tl_sed[TL_N], tl_p37[TL_N], tl_disp[TL_N];
+static uint32_t tl_84[TL_N], tl_808[TL_N], tl_fl[TL_N];
+/* B1456 — OTISK OBSAHU tri stupnu (hash 3x64 slov). B1455 ukazal, ze per-frame
+ * citace i rotace display bufferu bezi dal, ale obsah LCD je zamrzly (0 % zmenenych
+ * pixelu 7 s vs 15 s) ⇒ hledame stupen, ktery prestane vyrabet NOVY obsah. */
+static uint32_t tl_hcap[TL_N], tl_hdev[TL_N], tl_hdsp[TL_N], tl_sub[TL_N];
+static uint32_t tl_hash(uint32_t addr, uint32_t span)
+{
+    if (!addr) return 0;
+    uint32_t a = (addr & ~0x40000000u);
+    if (a >= 0x20000000u) return 0xDEAD;
+    a |= 0x40000000u;                                  /* uncached — vidi DMA */
+    uint32_t h = 0x811C9DC5u;
+    for (uint32_t r = 0; r < 3u; r++)
+        for (uint32_t k = 0; k < 64u; k++) {
+            uint32_t off = ((span / 4u) * (r + 1u) + k * 52u) & ~3u;
+            h = (h ^ *(volatile uint32_t *)(a + off)) * 0x01000193u;
+        }
+    return h;
+}
+static volatile uint32_t tl_n = 0, tl_last = 0, ctl_since_first = 0, ctl_loops = 0;
+static void tl_sample(uint32_t now)
+{
+    if (tl_n >= TL_N || now - tl_last < 100u) return;
+    tl_last = now;
+    uint32_t i = tl_n;
+    uint32_t d = 0, pp = *(volatile uint32_t *)0x24758u;
+    if (pp && !(pp & 3u) && (pp & 0x3FFFFFFFu) < 0x20000000u) d = *(volatile uint32_t *)(pp + 4u);
+    tl_t[i] = now; tl_a[i] = e24_a_seen; tl_sed[i] = e24_sed_seen; tl_p37[i] = pset_seen[0];
+    tl_disp[i] = d;
+    tl_hcap[i] = tl_hash((uint32_t)shamem_read(0xC0F04408u), 2399u * 3640u);
+    tl_hdev[i] = tl_hash((uint32_t)shamem_read(0xC0F04A08u), 1274u * 3808u);
+    tl_hdsp[i] = tl_hash(d, 480u * 1440u);
+    { uint32_t su = p84_sub + w24_sub; for (int k = 0; k < PSET_N; k++) su += pset_subn[k]; tl_sub[i] = su; }
+    tl_84[i] = (uint32_t)shamem_read(0xC0F08184u);
+    tl_808[i] = (uint32_t)shamem_read(0xC0F26808u);
+    tl_fl[i] = (lv ? 1u : 0u) | ((uint32_t)lv_dispsize << 1) | (hivt_ready << 5) | (pset_armed << 6)
+             | ((p84w_n ? 1u : 0u) << 7) | (((uint32_t)shamem_read(0xC0F06804u) == 0x0962011Bu) << 8);
+    tl_n = i + 1;
+}
+static void tl_flush(void)
+{
+    FILE *f = FIO_CreateFile(log_path("020_TL.txt"));
+    if (!f) return;
+    static char b[400];
+    int n = snprintf(b, sizeof(b),
+        "# B1459 casova osa 100 ms | 1x3_od=%d hivt_t=%d arm_t=%d n=%d loops=%d  (ARM_ONLY: zadny zapis za behu, substituce pri zoom-bounce)\n"
+        "# t_ms d26808 dSED18 d37A70 disp_addr 08184 26808 fl(1=lv,2..=dispsz<<1,32=hivt,64=pset,128=zapis,256=1x3) hCAP hDEV hDISP SUBS\n",
+        (int)ctl_since_first, (int)hivt_t, (int)arm_t, (int)tl_n, (int)ctl_loops);
+    FIO_WriteFile(f, b, n);
+    for (uint32_t k = 0; k < STAIR_N; k++) {
+        n = snprintf(b, sizeof(b), "# STEP %d rows=%d t=%d 08184=%x 38024=%08x v_listu=%d\n",
+            (int)k, (int)stair_rows[k], (int)stair_log_t[k], (unsigned)stair_log_84[k],
+            (unsigned)stair_log_24[k], (int)stair_log_n[k]);
+        FIO_WriteFile(f, b, n);
+    }
+    for (uint32_t i = 0; i < tl_n; i++) {
+        uint32_t pa = i ? tl_a[i-1] : tl_a[i], ps = i ? tl_sed[i-1] : tl_sed[i], p3 = i ? tl_p37[i-1] : tl_p37[i];
+        n = snprintf(b, sizeof(b), "%d %d %d %d %08x %x %08x %x %08x %08x %08x %d\n",
+            (int)tl_t[i], (int)(tl_a[i] - pa), (int)(tl_sed[i] - ps), (int)(tl_p37[i] - p3),
+            (unsigned)tl_disp[i], (unsigned)tl_84[i], (unsigned)tl_808[i], (unsigned)tl_fl[i],
+            (unsigned)tl_hcap[i], (unsigned)tl_hdev[i], (unsigned)tl_hdsp[i], (int)tl_sub[i]);
+        FIO_WriteFile(f, b, n);
+    }
+    FIO_CloseFile(f);
+}
+static void ctl_task(void *unused)
+{
+    (void)unused;
+    uint32_t since = 0, last_flush = 0;
+    while (!prod_task_stop) {
+        uint32_t now = (uint32_t)get_ms_clock();
+        ctl_loops++;
+        if (lv && (uint32_t)shamem_read(0xC0F06804u) == 0x0962011Bu) {
+            if (!since) since = now ? now : 1;
+            if (!ctl_since_first) ctl_since_first = since;
+        } else since = 0;
+        if (CTL_ON && lv) ctl_apply(now, since);   /* B1459: i mimo 1x3 (tabulka + armovani) */
+        tl_sample(now);
+        (void)last_flush;   /* B1458: FIO JEN z pollu — B1457 task ustal v 7,8 s (nejspis FIO) */
+        msleep(50);
+    }
+}
+
 static unsigned int cam_dump_poll(unsigned int ctx)
 {
     init_run_no();
@@ -8870,6 +9192,8 @@ static unsigned int cam_dump_poll(unsigned int ctx)
 
     uint32_t now = (uint32_t)get_ms_clock();
     dg_tick(now);                /* B1300 — ctyri nezavisle zdroje */
+    if (tl_n) tl_flush();        /* B1458: casovou osu zapisuje POLL */
+    if (hiv_pending) { hiv_pending = 0; hiv_report(); }
 
     /* R005 — 3x3 REFERENCE ve stejnem behu.
      * Doted se porovnavalo napric behy, coz je slaby dukaz. `001_B` se proto bere
@@ -9638,18 +9962,7 @@ static unsigned int cam_dump_poll(unsigned int ctx)
          * B1449 dolozil, ze dosedne (`e24_s_sub = 2`, cesta `SetEDmac` :5055).
          * ⇒ [[project_B1449_producent_dosedl_08184_nema_kudy_2026_09_20]]
          * Rozdil proti B1437: develop V zustava NATIVNI a te2 netknute. */
-        if (p84w_run && e24_s_sub && lv && (uint32_t)lv_dispsize == 1u
-            && (uint32_t)shamem_read(0xC0F06804u) == 0x0962011Bu
-            && (uint32_t)shamem_read(0xC0F08184u) == 0x525u) {
-            uint32_t v = prod_v();
-            if (v) {
-                p84w_pre  = (uint32_t)shamem_read(0xC0F08184u);
-                p84w_list[1] = v;
-                engio_write(p84w_list);
-                p84w_post = (uint32_t)shamem_read(0xC0F08184u);   /* READ-BACK */
-                p84w_val = v; p84w_t = now ? now : 1; p84w_n++;
-            }
-        }
+        /* B1455: priprava Hiv tabulky + zapis sady/08184 se PRESUNULY do ctl_task (50 ms) */
         /* B1434 — dump AZ POTE, co EEKO prevzalo nas pomer */
         /* B1440 — Bilaluv PAR: predloha i registr na TUTEZ hodnotu nad RAW_V */
         if (p9r_sel && p9r_sel < 4u && lv && (uint32_t)lv_dispsize == 1u
@@ -9705,6 +10018,8 @@ static unsigned int cam_dump_poll(unsigned int ctx)
             prof_tb = (uint32_t)get_ms_clock() - prof_tb;
             prof_save("013_PROFB.bin", prof_b, prof_n);
             prof_report("015_PROFB.txt", prof_sb, prof_lb, prof_mb, prof_tb, prof_yb0, prof_yb1);
+            hiv_dump("017_HIVB.bin", 1);   /* B1451 */
+            hiv_report();
             prof_done = 1;
         }
         if (!edrec_done && now - lv1x3_since >= 1700u) write_edmac_recon();   /* B1406: EDMAC deskriptory */
@@ -9760,6 +10075,7 @@ static unsigned int cam_dump_init(void)
      * Gatovany task, ktery tise nebezi, uz jednou stal cely den
      * ⇒ [[feedback_VSZ_banner_lze_hook_gatovan_VBUF_ON]]. Task je jen cteni. */
     task_create("prod_probe", 0x1e, 0x2000, prod_probe_task, 0);
+    task_create("b1455_ctl", 0x1d, 0x2000, ctl_task, 0);   /* B1455 — ridici task 50 ms */
     /* R062: pamet pro diferencni mapu — z INIT tasku, jinak `srm` vraci NULL
      * ⇒ [[project_R049_alokace_vysla_adresa_je_spatna_2026_08_29]] */
     /* 🐛 B1269: PORADI ALOKACI. `df_alloc()` bere `srm_malloc_suite(0)`, coz je
