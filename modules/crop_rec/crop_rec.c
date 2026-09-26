@@ -1121,10 +1121,6 @@ static int adjust_shutter_blanking(int old)
 extern void fps_override_shutter_blanking();
 static int shutter_blanking_idle;
 
-/* B1380 — pasivni odecet senzorove decimace; cte je cam_dump pres weak extern */
-volatile uint32_t b1380_skip = 0, b1380_lc1 = 0, b1380_lc2 = 0;
-volatile uint32_t b1380_hits = 0, b1380_seen = 0;
-
 static void FAST adtg_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
     if (!is_supported_mode() || !cmos_vidmode_ok)
@@ -1154,24 +1150,6 @@ static void FAST adtg_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
     uint32_t cs = regs[0];
     uint32_t *data_buf = (uint32_t *) regs[1];
     int dst = cs & 0xF;
-    /* ══ B1380 — PASIVNÍ ODEČET SENZOROVÉ DECIMACE (jen čtení, nic se nemění) ══
-     * `adtg_gui` to změřit NEMŮŽE: patchuje **tutéž funkci `0x11640`** jako tenhle
-     * hook (`adtg_gui.c:5965` vs `crop_rec.c:3406`) ⇒ při zapnutém logu vypadne
-     * 1x3 preset a kamera spadne do 3x3. Ověřeno: `cam_logs/adtg.log` má 107
-     * záznamů a **všechny `crop=0`**, `0x2800C = 2` = nativní 3x3.
-     * Proto se to čte odsud, kde hook v 1x3 prokazatelně běží.
-     * Hledáme: `0x2800C` line-skip · `0x28178`/`0x282F8` line count. */
-    if (crop_preset == CROP_PRESET_1x3) {
-        uint32_t *pp = data_buf;
-        for (int q = 0; q < 512 && pp && *pp != 0xFFFFFFFF; q++, pp++) {
-            uint32_t rg = (*pp) >> 16, vl = (*pp) & 0xFFFF;
-            uint32_t full = ((uint32_t)dst << 16) | rg;
-            if      (full == 0x0002800Cu) { b1380_skip = vl; b1380_hits++; }
-            else if (full == 0x00028178u) { b1380_lc1  = vl; }
-            else if (full == 0x000282F8u) { b1380_lc2  = vl; }
-            b1380_seen++;
-        }
-    }
     
     /* copy data into a buffer, to make the override temporary */
     /* that means: as soon as we stop executing the hooks, values are back to normal */

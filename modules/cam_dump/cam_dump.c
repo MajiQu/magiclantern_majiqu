@@ -33,6 +33,10 @@
 #include <menu.h>
 #include <config.h>
 #include <vram.h>
+#include <raw.h>
+/* LVFIX3 — PREPINAC V MENU (Overlay): LV fix 1x3 ON/OFF. OFF = vsechny hooky pasivni, te2 radky + okno histogramu
+ * vraceny ⇒ nativni asintes_orig chovani (pro porovnani zaznamu). Zmena se plne projevi po restartu LV. */
+static CONFIG_INT("lvfix.on", lvfix_on, 1);
 #include <patch.h>
 #include <notify_box.h>
 #include <beep.h>
@@ -909,6 +913,7 @@ static volatile uint32_t lsz_seen=0, lsz_sub=0, lsz_pre5=0, lsz_post5=0,
 static void edo_fast(uint32_t *regs);   /* B1507: definice az za rov_fast */
 static void edo_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
 {
+    if (!lvfix_on) return;   /* LVFIX3 prepinac */
     if (FAST_HOOKS) { edo_fast(regs); return; }
     edo_hits++;
     uint32_t base = regs[0];
@@ -1539,6 +1544,7 @@ static void edo_fast(uint32_t *regs)
 }
 static void rov_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
 {
+    if (!lvfix_on) return;   /* LVFIX3 prepinac */
     if (FAST_HOOKS) { rov_fast(regs); return; }
     rov_hits++;
     uint32_t *b = (uint32_t *)regs[0];
@@ -1729,7 +1735,7 @@ static uint32_t dm_words[4];
  * 0xFF9F6354, takze RAM kopie JE ta funkce — jen ma prvni instrukci prepsanou.
  * ⇒ hookovat se musi CIL skoku. Tenhle beh ho jen precte. */
 static uint32_t dm_tgt = 0, dm_tw[6];
-#define DM_ARM 1        /* B1496: ZAP s filtrem SSLT/RSHD + varovani lvl>=5. R026: hookujeme cil skoku (0x85F90) */
+#define DM_ARM 0        /* B1496: ZAP s filtrem SSLT/RSHD + varovani lvl>=5. R026: hookujeme cil skoku (0x85F90) */
 
 /* ===== R023 — PREVZIT LOGOVANI OD ML, AUTOMATICKY =========================
  * ML ma `dm-spy` uz v jadre a je NAINSTALOVANY (skok na 0x5B90 -> `my_DebugMsg`
@@ -2078,7 +2084,7 @@ extern volatile uint32_t __attribute__((weak)) b1380_seen;
 #define E9V_YA  0x923u
 static volatile uint32_t e9v_seen = 0, e9v_subs = 0, e9v_nat = 0, e9v_after = 0;
 
-#define VBUF_ON     1   /* B1426: ZAP — pri outV=2340 kanal 0x0A prenese 2341 radku
+#define VBUF_ON     0   /* B1426: ZAP — pri outV=2340 kanal 0x0A prenese 2341 radku
                          * = 8 914 528 B; nativni buffer 0x4A2000 (4 858 880 B) by pretekl
                          * o 4 055 648 B do cizi pameti. Resize je tedy PODMINKA, ne volba.
                          * B1409 ho vypnul kvuli ERR70 — jenze B1409 sam (VBUF_ON=0) padl
@@ -2866,7 +2872,7 @@ static void vbr_alloc(void)
  *              (`FUN_ff333dfc @ff3342c4`) = JPEG dekod/resize, tedy PREHRAVANI
  * ⇒ [[reference_memtypy_MEMNAVI_kdo_je_alokuje_2026_09_09]]
  * ⚠️ Kolize by se proto projevila v prehravani/quick review, ne v LV. */
-#define VSZ_ON   1
+#define VSZ_ON   0
 #define VSZ_NAT  0x4A2000u             /* `DAT_00166244`, cteno z ROM */
 #define VSZ_NEW  0x881000u             /* B1426: 0x880000 + 4 kB. ODVOZENO, netipnuto:
                                         * pri outV=2340 je hdsz hi = 2340 a kanal 0x0A
@@ -3151,6 +3157,7 @@ static void ssd_apply(uint32_t d)
 
 static void ssd_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
 {
+    if (!lvfix_on) return;   /* LVFIX3 prepinac */
     (void)stack; (void)pc;
     ssd_hits++;
     uint32_t h1 = 0, h2 = 0;
@@ -3702,6 +3709,7 @@ static volatile uint32_t bars_n = 0;   /* B1527 */
 static volatile uint32_t hw_ctx, hw_orig[4], hw_have, hw_set, hw_rest, hw_bad, hw_now[4];
 static void hist_win_tick(int want)
 {
+    if (!lvfix_on) want = 0;   /* LVFIX3 */
     if (!HW_ON) return;
     uint32_t c = MEM(0x2D30Cu);
     if (c < 0x1000u || c > 0x20000000u) { hw_bad++; return; }
@@ -4054,6 +4062,7 @@ static int pya_gr_ret = -1, pya_aw_ret = -1;
 static volatile uint32_t pya_gr_n = 0, pya_aw_n = 0, pya_skip = 0, pya_pool_last = 0;
 static void pya_apply(uint32_t *regs, volatile uint32_t *cnt)
 {
+    if (!lvfix_on) return;   /* LVFIX3 prepinac */
     uint32_t sel = regs[3];
     if (!PYA_ON) return;
     /* B1519: sel 0xD obou sad */
@@ -4153,6 +4162,7 @@ static void engio_fast(uint32_t *regs)
 }
 static void engio_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
 {
+    if (!lvfix_on) return;   /* LVFIX3 prepinac */
     if (FAST_HOOKS) { engio_fast(regs); return; }
     engio_calls++;
     if (H3_ON && regs[0] == 0xC0F0713Cu) {                          /* B1491 */
@@ -5554,6 +5564,7 @@ static uint32_t sed_c[SED_RING], sed_a[SED_RING], sed_ms[SED_RING];
 
 static void sed_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
 {
+    if (!lvfix_on) return;   /* LVFIX3 prepinac */
     sed_hits++;
     uint32_t ch = regs[0];
     /* ═══ B1237 — HISTOGRAM KANALU: crosscheck mapovani 5D3 <-> EOSM ═══════
@@ -8494,6 +8505,7 @@ static void b4_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
 
 static void sslt_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
 {
+    if (!lvfix_on) return;   /* LVFIX3 prepinac */
     sslt_hits++;
     uint32_t a = regs[0];
     if (!a || (a & 3)) return;
@@ -9736,8 +9748,33 @@ static inline uint32_t hivt_src(uint32_t r)
     if (s > 1317u) s -= 2u;
     return s;
 }
+/* LVFIX3 — ulozeni/navrat te2 radku (EEKO RAM) pro prepinac */
+static const uint32_t te2s_off[6] = { 0x08u, 0x18u, 0x1Cu, 0x34u, 0x40u, 0x44u };
+static uint32_t te2s_rw[64], te2s_w[64][6];
+static volatile uint32_t te2s_n = 0, lvfix_rest = 0;
+static void te2s_save(uint32_t rw)
+{
+    for (uint32_t i = 0; i < te2s_n; i++) if (te2s_rw[i] == rw) return;
+    if (te2s_n >= 64u) return;
+    te2s_rw[te2s_n] = rw;
+    for (int k = 0; k < 6; k++) te2s_w[te2s_n][k] = (uint32_t)MEM(rw + te2s_off[k]);
+    te2s_n++;
+}
+static void lvfix_off_tick(void)
+{
+    if (lvfix_on) return;
+    if (te2s_n) {
+        for (uint32_t i = 0; i < te2s_n; i++)
+            for (int k = 0; k < 6; k++) MEM(te2s_rw[i] + te2s_off[k]) = te2s_w[i][k];
+        te2s_n = 0; lvfix_rest++;
+    }
+    te2p_n = 0;          /* po zapnuti se radek pripravi znovu */
+    pset_armed = 0;
+    hist_win_tick(0);
+}
 static void ctl_apply(uint32_t now, uint32_t since)
 {
+    if (!lvfix_on) return;   /* LVFIX3 prepinac */
         /* B1452 — priprava vlastni Hiv-V tabulky (jednou, staticka) */
         /* B1459: tabulka je tovarni property na pevne adrese ⇒ pripravit v
          * JAKEMKOLI rezimu (pojistka = heap hlavicka 0x5268), 1x za s. */
@@ -9799,6 +9836,7 @@ static void ctl_apply(uint32_t now, uint32_t since)
                     uint32_t rw = TE2R_BASE + ii * 0x488u + jj * 0xE8u;
                     if ((uint32_t)MEM(rw + 0x18u) == 640u && (uint32_t)MEM(rw + 0x1Cu) == 637u
                         && (uint32_t)MEM(rw + 0x08u) == 1274u) {
+                        te2s_save(rw);   /* LVFIX3: puvodni hodnoty pro navrat pri OFF */
                         MEM(rw + 0x08u) = TE2R_VIN;
                         if (LCD_SQ_ON) {
                             /* B1467 — LCD vetev zmensi 2340 -> 480 sama:
@@ -9967,18 +10005,18 @@ static void tl_flush(void)
     if (!f) return;
     static char b[3400];   /* B1525 B1523 (bylo 1800) B1507: hlavicka + H4/H3/08184/X4/CASOVANI */
     int n = snprintf(b, sizeof(b),
-        "# B1527 casova osa 100 ms | 1x3_od=%d hivt_t=%d arm_t=%d n=%d loops=%d  (ARM_ONLY: zadny zapis za behu, substituce pri zoom-bounce)\n"
+        "# LVFIX3 (FIRE-lean + konzole + RAW dump + prepinac) lvfix=%d te2_vraceno=%d (VBUF/VSZ/DM/EPF/PNK/CPU vyp) casova osa 100 ms | 1x3_od=%d hivt_t=%d arm_t=%d n=%d loops=%d  (ARM_ONLY: zadny zapis za behu, substituce pri zoom-bounce)\n"
         "# H4 (C0F07150 HEAD4 0x527->08184+2) list seen=%d sub=%d | engio seen=%d sub=%d | posledni=%x | zive shamem=%x\n"
         "# H3 (C0F0713C HEAD3 0x94A->0x930) seen=%d sub=%d posledni=%x zive shamem=%x\n"
         "# BARS (B1527) vyplneni=%d\n# HISTWIN (B1526) ctx=%x puvodni=%x/%x/%x/%x ted=%x/%x/%x/%x nastaveno=%d vraceno=%d spatne=%d\n# EEKO (B1525) vzorku=%d maska posl=%x OR=%x nenul=%d | bity 80=%d 01=%d 08=%d 10=%d | done=%x | zprava[9e..a4]=%x %x %x %x %x %x %x | MMIO 16080=%x 16084=%x 16088=%x 1608C=%x 1114C=%x 15008=%x | sham %x %x %x %x %x %x\n# LCDV (B1525) decim=%d frakce=%d/%d ocek. radku=%d | zive 11308=%x 11310=%x 11314=%x 04510=%x 04508=%x\n# DSQ (B1523) display filtr: dotazu=%d kresleno=%d | HRADLA z %d vzorku 1x3: filtr_chce=%d globdraw=%d idle=%d zebra_run=%d MZ=%d df_enabled=%d | menu=%d gui_idle=%d job_ok=%d mirror=%d pauza=%d guimode<=3=%d | dispsize=%d gui_state=%d guimode=%d disp_addr=%x\n"
         "# 08184: zive=%x sub=%d (z listu %d, pozdni engio %d)\n"
         "# PYA (B1513) srm ok=%d got=%x chunku=%d | A0=%x A4=%x B0=%x B4=%x | gr=%d aw=%d skip=%d | DEVA presun=%d (ch15 addr=%x ch1C=%x ch0A=%x)\n"
-        "# VERDIKT 1x3 (B1527): cyklu=%d HeadError=%d DeadLine=%d SHREK[W]=%d Shrek1Done=%d => vypadek ~%d pct snimku, odhad ~%d fps | x4_force init=%d zapisu=%d\n"
+        "# VERDIKT 1x3 (B1530): cyklu=%d HeadError=%d DeadLine=%d SHREK[W]=%d Shrek1Done=%d => vypadek ~%d pct snimku, odhad ~%d fps | x4_force init=%d zapisu=%d\n"
         "# KONTROLA SADY (zive/ocekavano): 08184 %x/%x  ch18 %x/%x  08B64 %x/%x  37AD0 %x/%x  08B6C %x/%x  2E03C %x/%x  37A70 %x/%x  38024 %x/%x  7150 %x/%x\n"
         "# X4 (B1507) seen/sub: 08B64 %d/%d 37AD0 %d/%d 08B6C %d/%d 2E03C %d/%d | edo_sub=%d | zive 08B64=%x 37AD0=%x 08B6C=%x 2E03C=%x\n"
         "# CASOVANI zive: 6014(TimerB)=%x 6008(TimerA)=%x 6010=%x 6804=%x 713C=%x 7150=%x  (nativ 1x3: a27 / 1800180)\n"
         "# t_ms d26808 dSED18 d37A70 disp_addr 08184 26808 fl(1=lv,2..=dispsz<<1,32=hivt,64=pset,128=zapis,256=1x3) hCAP hDEV hDISP SUBS 38070 38094 42014 GAPzmena GAPnula\n",
-        (int)ctl_since_first, (int)hivt_t, (int)arm_t, (int)tl_n, (int)ctl_loops,
+        (int)lvfix_on, (int)lvfix_rest, (int)ctl_since_first, (int)hivt_t, (int)arm_t, (int)tl_n, (int)ctl_loops,
         (int)h4_seen, (int)h4_sub, (int)h4_eseen, (int)h4_esub, (unsigned)h4_last, (unsigned)shamem_read(0xC0F07150u),
         (int)h3_seen, (int)h3_sub, (unsigned)h3_last, (unsigned)shamem_read(0xC0F0713Cu),
         (int)bars_n,
@@ -10037,7 +10075,7 @@ static void tl_flush(void)
  * CPU?" Profiler dal volny cas nativne ~61 %, v HORI2 ~23 %. Kazdych 500 ms:
  * celkova zatez (tskmon_update_loads, promile), 6 nejnarocnejsich tasku (us)
  * a pocty volani nasich hooku ⇒ 025_CPU.txt (zapisuje POLL). */
-#define CPU_ON 1
+#define CPU_ON 0
 #define CPU_N  240u
 typedef struct { uint32_t absolute, relative, absolute_avg, relative_avg, microseconds; } cd_tl_t;
 extern int tskmon_update_loads(void *task_loads);
@@ -10093,7 +10131,7 @@ static void cpu_flush(void)
 /* B1516 — LOVEC RUZOVEHO SUMU. Snimek LCD z B1514 byl cisty ⇒ sum jen problikava. Task (nizka prio)
  * nasnima 40 snimku LCD po ~70 ms; v kazdem po 16-radkovych pasech spocita „ruzove" body
  * (U i V > lokalni prumer pasu o 10+, chroma int8), a nejhorsi snimek si zkopiruje. Zapis v pollu. */
-#define PNK_ON 1
+#define PNK_ON 0
 #define PNK_N  40u
 #define PNK_B  30u                /* 480/16 pasu */
 static uint16_t pnk_cnt[PNK_N][PNK_B];
@@ -10199,6 +10237,7 @@ static void bars_fill(void)
 }
 static void bars_tick(uint32_t now)
 {
+    if (!lvfix_on) return;   /* LVFIX3 prepinac */
     if (!BARS_ON || !pset_armed) return;
     if (!is13_cache) { bars_since = 0; bars_step = 0; return; }
     if (!bars_since) bars_since = now ? now : 1;
@@ -10217,6 +10256,7 @@ static void ctl_task(void *unused)
             if (!since) since = now ? now : 1;
             if (!ctl_since_first) ctl_since_first = since;
         } else since = 0;
+        lvfix_off_tick();   /* LVFIX3 */
         if (CTL_ON && lv) ctl_apply(now, since);   /* B1459: i mimo 1x3 (tabulka + armovani) */
         tl_sample(now);
         cpu_sample(now);   /* B1486 */
@@ -10235,7 +10275,7 @@ static void ctl_task(void *unused)
  * (planovani ⇒ opravitelne)? Kazdych ~100 us cte aktualni ukazatel (MEM base+8)
  * 8 kanalu + us cas. A = 3x3 (2 s po startu LV), B = 1x3 (5 s po 1. vstupu).
  * Soubory 024_PROFA.bin / 024_PROFB.bin (9 slov na vzorek) zapisuje POLL. */
-#define EPF_ON   1
+#define EPF_ON   0
 #define EPF_N    2500u
 #define EPF_W    12u   /* B1483: format E2 (t_us, 6804, 10 kanalu) — tools/epf2_analyze.py */
 static const uint32_t epf_ch[10] = {
@@ -10364,9 +10404,83 @@ static void chroma_prof(const char *name)
     FIO_CloseFile(f);
 }
 
+/* LVFIX2 — ZAZNAM KONZOLE ML (to, co user vidi na displeji: printf mlv_lite, ASSERTy) do 040_CON.txt.
+ * Hook na console_puts (RAM, autoexec): text do kruhu 32 kB; poll zapise soubor (nejdriv po 300 ms). */
+extern void console_puts(const char *str);
+#define CON_SZ 32768u
+static char con_ring[CON_SZ];
+static volatile uint32_t con_w = 0, con_dirty = 0, con_ret = 0xFFFF, con_calls = 0;
+static void con_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
+{
+    (void)stack; (void)pc;
+    const char *str = (const char *)regs[0];
+    if (!str) return;
+    con_calls++;
+    for (int i = 0; i < 512 && str[i]; i++) con_ring[(con_w++) % CON_SZ] = str[i];
+    con_dirty = 1;
+}
+static void con_flush(void)
+{
+    con_dirty = 0;
+    FILE *f = FIO_CreateFile(log_path("040_CON.txt"));
+    if (!f) return;
+    uint32_t w = con_w;
+    if (w <= CON_SZ) FIO_WriteFile(f, con_ring, w);
+    else {
+        uint32_t st = w % CON_SZ;
+        FIO_WriteFile(f, con_ring + st, CON_SZ - st);
+        FIO_WriteFile(f, con_ring, st);
+    }
+    FIO_CloseFile(f);
+}
+static void con_install(void)
+{
+    uint32_t a = (uint32_t)&console_puts;
+    uint32_t o = *(volatile uint32_t *)a;
+    if ((o & 0xFFFF0000u) != 0xE92D0000u) { con_ret = 0xBAD0; return; }   /* jen push {...} je bezpecne premistitelne */
+    con_ret = (uint32_t)patch_hook_function(a, o, (patch_hook_function_cbr)&con_hook, "lvfix: zaznam konzole");
+}
+/* LVFIX3 — RAW DUMP: 5D3 = CONFIG_EDMAC_RAW_SLURP ⇒ RAW v LV nabira ML (ch 0x04 -> raw_info.buffer 0x4d31a000).
+ * Po REC konzole hlasi „Black 1/5: stdev too large" ⇒ RAW z nahledu je poskozeny UZ V LV. Jednou 10 s po 1x3
+ * zapsat raw_info + cely snimek (14 bit packed) pro offline rozbor. */
+extern void raw_lv_request(void);
+extern void raw_lv_release(void);
+extern int raw_update_params(void);
+static volatile uint32_t rd_done2[2] = { 0, 0 };   /* [0]=OFF [1]=ON */
+static void raw_dump_once(uint32_t lnow)
+{
+    int md = lvfix_on ? 1 : 0;
+    static uint32_t t13 = 0;
+    if ((uint32_t)shamem_read(0xC0F06804u) != 0x0962011Bu || RECORDING || !lv) { t13 = 0; return; }
+    if (!t13) t13 = lnow ? lnow : 1;
+    if (rd_done2[md] || lnow - t13 < 10000u) return;
+    rd_done2[md] = 1;
+    raw_lv_request();
+    msleep(800);
+    raw_update_params();
+    FILE *f = FIO_CreateFile(log_path(md ? "041_RAWINFO_ON.txt" : "041_RAWINFO_OFF.txt"));
+    if (f) {
+        char b[600];
+        int n = snprintf(b, sizeof(b), "buffer=%x w=%d h=%d pitch=%d frame_size=%d bpp=%d black=%d white=%d active y1=%d x1=%d y2=%d x2=%d jpeg x=%d y=%d w=%d h=%d\nch04 addr=%x size=%x | 6804=%x 08184=%x\n",
+            (unsigned)raw_info.buffer, raw_info.width, raw_info.height, raw_info.pitch, raw_info.frame_size, raw_info.bits_per_pixel,
+            raw_info.black_level, raw_info.white_level, raw_info.active_area.y1, raw_info.active_area.x1, raw_info.active_area.y2, raw_info.active_area.x2,
+            raw_info.jpeg.x, raw_info.jpeg.y, raw_info.jpeg.width, raw_info.jpeg.height,
+            (unsigned)shamem_read(0xC0F04408u), (unsigned)shamem_read(0xC0F04410u), (unsigned)shamem_read(0xC0F06804u), (unsigned)shamem_read(0xC0F08184u));
+        FIO_WriteFile(f, b, n);
+        FIO_CloseFile(f);
+    }
+    if (raw_info.buffer && raw_info.frame_size > 0 && raw_info.frame_size < 0x1000000) {
+        FILE *g = FIO_CreateFile(log_path(md ? "041_RAW_ON.bin" : "041_RAW_OFF.bin"));
+        if (g) { FIO_WriteFile(g, (void *)CACHEABLE(raw_info.buffer), raw_info.frame_size); FIO_CloseFile(g); }
+    }
+    raw_lv_release();
+}
 static unsigned int cam_dump_poll(unsigned int ctx)
 {
     init_run_no();
+    {   static uint32_t cl = 0; uint32_t cn = (uint32_t)get_ms_clock();   /* LVFIX2: konzole */
+        if (con_dirty && cn - cl >= 300u) { cl = cn; con_flush(); } }
+    raw_dump_once((uint32_t)get_ms_clock());   /* LVFIX3 */
     if (LEAN_POLL) {
         static uint32_t lp_last = 0;
         uint32_t lnow = (uint32_t)get_ms_clock();
@@ -11277,8 +11391,20 @@ static unsigned int cam_dump_poll(unsigned int ctx)
 
 #define PROBE_TASK_ON 0   /* B1482 LEAN: lrm/f42 sonda vyp */
 #define VBT_HOOK_ON   0   /* B1482 LEAN: VBT tail pasivni (PYR_MV_ON 0) */
+static struct menu_entry lvfix_menu[] = {
+    {
+        .name    = "LV fix 1x3",
+        .priv    = &lvfix_on,
+        .max     = 1,
+        .choices = CHOICES("OFF (asintes_orig)", "ON (FIRE)"),
+        .help    = "Oprava nahledu 1x3 (cela scena, desqueeze). OFF = puvodni asintes_orig.",
+        .help2   = "Po zmene restartuj LiveView (prehravani a zpet), aby se projevila cela.",
+    },
+};
 static unsigned int cam_dump_init(void)
 {
+    menu_add("Overlay", lvfix_menu, COUNT(lvfix_menu));   /* LVFIX3 prepinac */
+    con_install();    /* LVFIX2 — zaznam konzole do 040_CON.txt */
     vbr_alloc();      /* B1362 — pamet pri nacteni modulu, NE za behu LV */
     if (PYA_SRM) pya_alloc();   /* B1513: SRM = disco mozaika (pyramida musi byt v poolu sady) ⇒ VYP */
     t_init = (uint32_t)get_ms_clock();
@@ -11383,8 +11509,8 @@ static unsigned int cam_dump_init(void)
     if (VBUF_ON)
     vbuf_ret = patch_hook_function(VBUF_ADDR, VBUF_ORIG, &vbuf_hook,
                                    "cam_dump VBUF: FUN_00166080 store (case 0xd/0xe)");
-    if (VBUF_ON)
     /* B1473: dilci hooky B1470/B1472 NAHRAZENY celou pyramidou (pya_*) */
+    /* B1530: odstraneno omylem zdedene `if (VBUF_ON)` — hlidalo pya_gr (ve FIRE VBUF_ON=1 ⇒ instalovano) */
     pya_gr_ret = patch_hook_function(PYA_GR, PYA_GR_O, &pya_gr_hook, "cam_dump: B1473 pyramida cteni");
     pya_aw_ret = patch_hook_function(PYA_AW, PYA_AW_O, &pya_aw_hook, "cam_dump: B1473 pyramida zapis");
     if (VBT_HOOK_ON)
@@ -11431,6 +11557,10 @@ static unsigned int cam_dump_deinit(void)
     if (hd_ptr) { free(hd_ptr); hd_ptr = 0; }
     return 0;
 }
+
+MODULE_CONFIGS_START()
+    MODULE_CONFIG(lvfix_on)
+MODULE_CONFIGS_END()
 
 MODULE_CBRS_START()
     MODULE_CBR(CBR_SHOOT_TASK, cam_dump_poll, 0)
