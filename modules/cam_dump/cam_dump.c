@@ -129,6 +129,11 @@ static uint32_t lv_sum = 0, lv_chg = 0, lv_last_ms = 0;
  * r. ~15 dalsiho snimku, nezavisle na vysce). SSLT dělitelne 32 ⇒ 2272 (L4 = 142). */
 #define DEV_V          2266u   /* B1514: STROP — 2336 DeadLine 96 pct (B1511), 2304 DeadLine 51 pct (B1513), 2272 ~4 pct */
 #define FAST_HOOKS     1              /* B1504: rychle hooky (rov/engio/edo) */
+#define DSQ_NUM        16u            /* B1520: desqueeze LCD (bylo 16/39 = 464 r.) */
+#define DSQ_DEN        64u            /* B1524: 16/32 (0,5 — bezpecne pasmo; 16/39 OK, 16/64+16/63 = stall) */
+#define DSQ_DECIM      1u             /* B1524: te2 +0x34 V decimace: 1 = /2 (nativ), 3 = /4 (B1474 /4·32/39 = 480 r. zil) */
+#define DSQ_DIV        2u             /* delitel odpovidajici DSQ_DECIM (1->2, 3->4) */
+#define DSQ_DISP       0              /* B1524: SW filtr vypnut (jedna promenna: HW desqueeze) */
 #define SSLT_SH_V      2272u          /* = ceil16(DEV_V+6) = 71*32 (L4 142) */
 static uint32_t __attribute__((aligned(32))) sslt_sh[0x120 / 4];
 static volatile uint32_t sslt_sh_n = 0;
@@ -2937,7 +2942,7 @@ static uint32_t hdsz_list[] = { HDSZ_REG, HDSZ_VAL, 0xFFFFFFFFu };
  * a casy souboru jsou z RTC kamery, takze se proti nasazeni porovnat nedaji.
  * To je presne to, co ma pravidlo #4 v CLAUDE.md hlidat.
  * ⇒ ID se ted tiskne jako PRVNI radek payloadu I do hlavicky kazdeho dumpu. */
-#define BUILD_ID     "B1519"
+#define BUILD_ID     "B1522"
 
 #define DECIM_ON     0   /* B1423: VYP — vetev CH19 se uzavrela merenim (B1422: koherentni
                        * pocet 1274 take padl, korpus 8/8 ERR70). Historie nize:
@@ -3632,8 +3637,115 @@ static void swr_build_lut(uint32_t xb, uint32_t yb, uint32_t W, uint32_t H)
     swr_lut_key = key;
 }
 
+/* B1522 — DESQUEEZE NA DISPLEJI. LCD vetev da 464 r. (16/39) vystredene v 720x480 (r. 8..471);
+ * spravny pomer 1x3 = 5712:2266 = 2,52:1 ⇒ na 714 px sirky 283 r. Filtr: dst r. [top,top+OUT) = src
+ * r. 8 + (y-top)*464/OUT, zbytek cerny (U=Y=V=0, chroma int8). Za Canonem/EEKO ⇒ nemuze zamrznout cestu. */
+#define DSQ_SRC_TOP  8u
+#define DSQ_SRC_H    ((DEV_V / 2u) * 16u / 39u)      /* 464 */
+#define DSQ_OUT_H    ((DEV_V * 714u) / 5712u)         /* 283 */
+static volatile uint32_t dsq_calls = 0, dsq_draws = 0;
+static unsigned int dsq_filter(unsigned int ctx)
+{
+    if (ctx == 0) { dsq_calls++; return (pset_armed && is13_cache) ? 1 : 0; }
+    struct display_filter_buffers *b = (struct display_filter_buffers *)(uintptr_t)ctx;
+    if (!b || !b->src_buf || !b->dst_buf) return CBR_RET_CONTINUE;
+    uint32_t *src = (uint32_t *)b->src_buf, *dst = (uint32_t *)b->dst_buf;
+    uint32_t oh = DSQ_OUT_H, top = (480u - oh) / 2u;
+    for (uint32_t y = 0; y < 480u; y++) {
+        uint32_t *o = dst + y * 360u;
+        if (y < top || y >= top + oh) { for (uint32_t x = 0; x < 360u; x++) o[x] = 0; continue; }
+        uint32_t sy = DSQ_SRC_TOP + (y - top) * DSQ_SRC_H / oh;
+        uint32_t *i = src + sy * 360u;
+        for (uint32_t x = 0; x < 360u; x++) o[x] = i[x];
+    }
+    dsq_draws++;
+    return CBR_RET_CONTINUE;
+}
+/* B1523 — PROC B1522 NEKRESLIL (dotazu=122 kresleno=0, stejne B1420 545/0): ML kresli filtr jen
+ * kdyz display_filter_enabled() = mdf && zebra_should_run() && !should_draw_zoom_overlay().
+ * Vzorkujeme kazde hradlo v zivem 1x3 (ctl_task 50 ms) ⇒ vime, ktere drzi. */
+extern int get_global_draw(void);
+extern int liveview_display_idle(void);
+extern int zebra_should_run(void);
+extern int should_draw_zoom_overlay(void);
+extern int display_filter_enabled(void);
+extern int menu_active_and_not_hidden(void);
+extern int job_state_ready_to_take_pic(void);
+extern int gui_state, lv_paused, mirror_down;
+static volatile uint32_t dg_n, dg_ret1, dg_gd, dg_idle, dg_zsr, dg_mz, dg_dfe, dg_menu, dg_gs0, dg_job, dg_mir, dg_pause, dg_gm3;
+static volatile uint32_t dg_ds, dg_gs, dg_gm, dg_disp;
+/* B1525 — EEKO YuvToVram: snimek konci az kdyz maska cekajicich bitu 0x01E80548 = 0 (agent Ghidra:
+ * 1=vstup EDMAC, 8=vystup ch5, 0x10=platno, 0x80=histogram C0F16xxx s oknem z ICU zpravy [0x01E82008..20]).
+ * Ctem necachovane (0x40000000|adr). */
+#define EK_U(a) (*(volatile uint32_t *)(0x40000000u | (a)))
+static volatile uint32_t ek_n, ek_mask_last, ek_mask_or, ek_nz, ek_done_last, ek_msg[7];
+static volatile uint32_t ek_m80, ek_m01, ek_m08, ek_m10;
+static volatile uint32_t ek_r[6], ek_s[6];
+static void ek_sample(void)
+{
+    uint32_t m = EK_U(0x01E80548u);
+    ek_n++; ek_mask_last = m; ek_mask_or |= m; if (m) ek_nz++;
+    if (m & 0x80u) ek_m80++; if (m & 0x01u) ek_m01++; if (m & 0x08u) ek_m08++; if (m & 0x10u) ek_m10++;
+    ek_done_last = EK_U(0x01E80560u);
+    for (int i = 0; i < 7; i++) ek_msg[i] = EK_U(0x01E82008u + 4u * (uint32_t)i);
+    static const uint32_t rr[6] = { 0xC0F16080u, 0xC0F16084u, 0xC0F16088u, 0xC0F1608Cu, 0xC0F1114Cu, 0xC0F15008u };
+    for (int i = 0; i < 6; i++) { ek_r[i] = *(volatile uint32_t *)rr[i]; ek_s[i] = (uint32_t)shamem_read(rr[i]); }
+}
+/* B1526 — OPRAVA STALLU LCD VETVE: EEKO dokonci snimek az kdyz histogram C0F16xxx precte cele sve okno.
+ * Okno NENI z te2, ale z ICU struktury histogramu: ctx = MEM(0x2D30C) (literal FF3422A8, FUN_003426f4 kopiruje
+ * ctx+0x98 (7 slov) -> VRAM_StartVramPath param_1[0x9e..] -> zprava EEKO pri KAZDEM startu). ctx+0xA0 x0,
+ * +0xA4 y0, +0xA8 w, +0xAC h. Canon: 0/0x25/0x2D0/0x195 (y1 = 441) > vystup 283 r. ⇒ bit 0x80 visi (B1525).
+ * Oprava: okno uvnitr vystupu LCD (0,0,720,out-1); mimo 1x3 vratit puvodni. */
+#define HW_ON 1
+static volatile uint32_t bars_n = 0;   /* B1527 */
+#define HW_OUT ((DEV_V / DSQ_DIV) * DSQ_NUM / DSQ_DEN)
+static volatile uint32_t hw_ctx, hw_orig[4], hw_have, hw_set, hw_rest, hw_bad, hw_now[4];
+static void hist_win_tick(int want)
+{
+    if (!HW_ON) return;
+    uint32_t c = MEM(0x2D30Cu);
+    if (c < 0x1000u || c > 0x20000000u) { hw_bad++; return; }
+    hw_ctx = c;
+    volatile uint32_t *w = (volatile uint32_t *)(c + 0xA0u);
+    uint32_t nw[4] = { 0u, 0u, 720u, HW_OUT - 1u };
+    int ours = (w[0] == nw[0] && w[1] == nw[1] && w[2] == nw[2] && w[3] == nw[3]);
+    if (want) {
+        if (!ours) {
+            if (w[2] != 0x2D0u || w[3] > 480u) { hw_bad++; }
+            else {
+                for (int i = 0; i < 4; i++) hw_orig[i] = w[i];
+                hw_have = 1;
+                for (int i = 0; i < 4; i++) w[i] = nw[i];
+                hw_set++;
+            }
+        }
+    } else if (ours && hw_have) {
+        for (int i = 0; i < 4; i++) w[i] = hw_orig[i];
+        hw_rest++;
+    }
+    for (int i = 0; i < 4; i++) hw_now[i] = w[i];
+}
+static void dsq_gate_sample(void)
+{
+    dg_n++;
+    if (pset_armed && is13_cache) dg_ret1++;
+    if (get_global_draw()) dg_gd++;
+    if (liveview_display_idle()) dg_idle++;
+    if (zebra_should_run()) dg_zsr++;
+    if (should_draw_zoom_overlay()) dg_mz++;
+    if (display_filter_enabled()) dg_dfe++;
+    if (menu_active_and_not_hidden()) dg_menu++;
+    if (gui_state == 0) dg_gs0++;
+    if (job_state_ready_to_take_pic()) dg_job++;
+    if (mirror_down) dg_mir++;
+    if (lv_paused) dg_pause++;
+    if (*(int *)0x26574 <= 3) dg_gm3++;
+    dg_ds = lv_dispsize; dg_gs = gui_state; dg_gm = *(int *)0x26574;
+    dg_disp = *(volatile uint32_t *)(*(volatile uint32_t *)0x24758u + 4u);   /* YUV422_LV_BUFFER_DISPLAY_ADDR (bez HDMI) */
+}
 static unsigned int swr_filter(unsigned int ctx)
 {
+    if (DSQ_DISP) return dsq_filter(ctx);   /* B1522 */
     if (ctx == 0) {                       /* ma filtr vubec bezet? */
         swr_calls++;
         if (!swr_run) return 0;
@@ -9708,7 +9820,7 @@ static void ctl_apply(uint32_t now, uint32_t since)
                              * nepouziva) — od B1467 ma prava ~25 % sirky nulovou chromu
                              * (overlay) + ruzovy sum na hranici. EEKO FUN_01e05328:
                              * 0=1:1 1=/2 2=/3 3=/4 4=/8 5=/16 9=x2. 2340/4 = 585 * 32/39 = 480. */
-                            MEM(rw + 0x34u) = 1u;   /* B1478 DIAGNOSTIKA: /2 nativni (B1477 /4 + 3/4 = overlay zustal).
+                            MEM(rw + 0x34u) = DSQ_DECIM;   /* B1524 (bylo 1 = /2). B1478 DIAGNOSTIKA: /2 nativni (B1477 /4 + 3/4 = overlay zustal).
                                                         * Overlay zmizi => vina decimace; zustane => bypass inst1. */
                             /* B1477: frakcni V zpet na NATIVNI 3/4 — overlay je presne od x=512
                              * vystupu frakcniho scaleru se ziskem 1/4 (overeno), vzdy s nenativnim
@@ -9716,8 +9828,13 @@ static void ctl_apply(uint32_t now, uint32_t since)
                             /* B1479: /2 nativni + frakce 16/39 ⇒ 1170*16/39 = 480 (B1478 /2 + 3/4 = 877 ř.
                              * > display buffer ⇒ Memory.c:568 ERR). B1477 ukazal, ze frakcni pomer overlay
                              * nezpusobuje ⇒ tohle oddeli decimaci (/3,/4) od bypassu inst1. */
-                            MEM(rw + 0x40u) = 16u;
-                            MEM(rw + 0x44u) = 39u;
+                            /* B1520 — DESQUEEZE: 1x3 = kazdy px developu = 3 px senzoru vodorovne. LCD H: 1904 -> /2 -> 3/4
+                             * = 714 (0,375) ⇒ pro spravny pomer V = 0,375/3 = 0,125 = /2 * 1/4 ⇒ frakce 16/64.
+                             * 2266/2*16/64 = 283 r. (pomer 5712:2266 = 2,52:1); Canon vystup sam vystredi
+                             * (B1477: 438 r. => cerne pruhy 21+21) ⇒ black bars ~98/99 r. */
+                            MEM(rw + 0x40u) = DSQ_NUM;
+                            MEM(rw + 0x44u) = DSQ_DEN;
+                            hist_win_tick(1);   /* B1526: okno histogramu uvnitr vystupu PRED initem */
                         } else {
                             MEM(rw + 0x18u) = TE2R_P6;
                             MEM(rw + 0x1Cu) = TE2R_P5;
@@ -9848,14 +9965,15 @@ static void tl_flush(void)
 {
     FILE *f = FIO_CreateFile(log_path("020_TL.txt"));
     if (!f) return;
-    static char b[1800];   /* B1507: hlavicka + H4/H3/08184/X4/CASOVANI */
+    static char b[3400];   /* B1525 B1523 (bylo 1800) B1507: hlavicka + H4/H3/08184/X4/CASOVANI */
     int n = snprintf(b, sizeof(b),
-        "# B1519 casova osa 100 ms | 1x3_od=%d hivt_t=%d arm_t=%d n=%d loops=%d  (ARM_ONLY: zadny zapis za behu, substituce pri zoom-bounce)\n"
+        "# B1527 casova osa 100 ms | 1x3_od=%d hivt_t=%d arm_t=%d n=%d loops=%d  (ARM_ONLY: zadny zapis za behu, substituce pri zoom-bounce)\n"
         "# H4 (C0F07150 HEAD4 0x527->08184+2) list seen=%d sub=%d | engio seen=%d sub=%d | posledni=%x | zive shamem=%x\n"
         "# H3 (C0F0713C HEAD3 0x94A->0x930) seen=%d sub=%d posledni=%x zive shamem=%x\n"
+        "# BARS (B1527) vyplneni=%d\n# HISTWIN (B1526) ctx=%x puvodni=%x/%x/%x/%x ted=%x/%x/%x/%x nastaveno=%d vraceno=%d spatne=%d\n# EEKO (B1525) vzorku=%d maska posl=%x OR=%x nenul=%d | bity 80=%d 01=%d 08=%d 10=%d | done=%x | zprava[9e..a4]=%x %x %x %x %x %x %x | MMIO 16080=%x 16084=%x 16088=%x 1608C=%x 1114C=%x 15008=%x | sham %x %x %x %x %x %x\n# LCDV (B1525) decim=%d frakce=%d/%d ocek. radku=%d | zive 11308=%x 11310=%x 11314=%x 04510=%x 04508=%x\n# DSQ (B1523) display filtr: dotazu=%d kresleno=%d | HRADLA z %d vzorku 1x3: filtr_chce=%d globdraw=%d idle=%d zebra_run=%d MZ=%d df_enabled=%d | menu=%d gui_idle=%d job_ok=%d mirror=%d pauza=%d guimode<=3=%d | dispsize=%d gui_state=%d guimode=%d disp_addr=%x\n"
         "# 08184: zive=%x sub=%d (z listu %d, pozdni engio %d)\n"
         "# PYA (B1513) srm ok=%d got=%x chunku=%d | A0=%x A4=%x B0=%x B4=%x | gr=%d aw=%d skip=%d | DEVA presun=%d (ch15 addr=%x ch1C=%x ch0A=%x)\n"
-        "# VERDIKT 1x3 (B1519): cyklu=%d HeadError=%d DeadLine=%d SHREK[W]=%d Shrek1Done=%d => vypadek ~%d pct snimku, odhad ~%d fps | x4_force init=%d zapisu=%d\n"
+        "# VERDIKT 1x3 (B1527): cyklu=%d HeadError=%d DeadLine=%d SHREK[W]=%d Shrek1Done=%d => vypadek ~%d pct snimku, odhad ~%d fps | x4_force init=%d zapisu=%d\n"
         "# KONTROLA SADY (zive/ocekavano): 08184 %x/%x  ch18 %x/%x  08B64 %x/%x  37AD0 %x/%x  08B6C %x/%x  2E03C %x/%x  37A70 %x/%x  38024 %x/%x  7150 %x/%x\n"
         "# X4 (B1507) seen/sub: 08B64 %d/%d 37AD0 %d/%d 08B6C %d/%d 2E03C %d/%d | edo_sub=%d | zive 08B64=%x 37AD0=%x 08B6C=%x 2E03C=%x\n"
         "# CASOVANI zive: 6014(TimerB)=%x 6008(TimerA)=%x 6010=%x 6804=%x 713C=%x 7150=%x  (nativ 1x3: a27 / 1800180)\n"
@@ -9863,6 +9981,20 @@ static void tl_flush(void)
         (int)ctl_since_first, (int)hivt_t, (int)arm_t, (int)tl_n, (int)ctl_loops,
         (int)h4_seen, (int)h4_sub, (int)h4_eseen, (int)h4_esub, (unsigned)h4_last, (unsigned)shamem_read(0xC0F07150u),
         (int)h3_seen, (int)h3_sub, (unsigned)h3_last, (unsigned)shamem_read(0xC0F0713Cu),
+        (int)bars_n,
+        (unsigned)hw_ctx, (unsigned)hw_orig[0], (unsigned)hw_orig[1], (unsigned)hw_orig[2], (unsigned)hw_orig[3],
+        (unsigned)hw_now[0], (unsigned)hw_now[1], (unsigned)hw_now[2], (unsigned)hw_now[3], (int)hw_set, (int)hw_rest, (int)hw_bad,
+        (int)ek_n, (unsigned)ek_mask_last, (unsigned)ek_mask_or, (int)ek_nz, (int)ek_m80, (int)ek_m01, (int)ek_m08, (int)ek_m10,
+        (unsigned)ek_done_last, (unsigned)ek_msg[0], (unsigned)ek_msg[1], (unsigned)ek_msg[2], (unsigned)ek_msg[3], (unsigned)ek_msg[4], (unsigned)ek_msg[5], (unsigned)ek_msg[6],
+        (unsigned)ek_r[0], (unsigned)ek_r[1], (unsigned)ek_r[2], (unsigned)ek_r[3], (unsigned)ek_r[4], (unsigned)ek_r[5],
+        (unsigned)ek_s[0], (unsigned)ek_s[1], (unsigned)ek_s[2], (unsigned)ek_s[3], (unsigned)ek_s[4], (unsigned)ek_s[5],
+        (int)DSQ_DECIM, (int)DSQ_NUM, (int)DSQ_DEN, (int)((DEV_V / DSQ_DIV) * DSQ_NUM / DSQ_DEN),
+        (unsigned)shamem_read(0xC0F11308u), (unsigned)shamem_read(0xC0F11310u), (unsigned)shamem_read(0xC0F11314u),
+        (unsigned)shamem_read(0xC0F04510u), (unsigned)shamem_read(0xC0F04508u),
+        (int)dsq_calls, (int)dsq_draws,
+        (int)dg_n, (int)dg_ret1, (int)dg_gd, (int)dg_idle, (int)dg_zsr, (int)dg_mz, (int)dg_dfe,
+        (int)dg_menu, (int)dg_gs0, (int)dg_job, (int)dg_mir, (int)dg_pause, (int)dg_gm3,
+        (int)dg_ds, (int)dg_gs, (int)dg_gm, (unsigned)dg_disp,
         (unsigned)shamem_read(0xC0F08184u), (int)p84_sub, (int)p84_lsub, (int)p84_late,
         (int)pya_srm_ok, (unsigned)pya_srm_got, (int)pya_srm_chunks, (unsigned)pya_A_dyn[0], (unsigned)pya_A_dyn[4],
         (unsigned)pya_B_dyn[0], (unsigned)pya_B_dyn[4], (int)pya_gr_n, (int)pya_aw_n, (int)pya_skip,
@@ -10046,6 +10178,34 @@ static void pnk_flush(void)
     pnk_wr = 1;
 }
 
+/* B1521 — BLACK BARS: vystup LCD vetve je ~287 r., Canon ho vystredi, ale horni/dolni pas display bufferu
+ * nikdo neprepisuje ⇒ zustava stary obraz („VRAM artefakty", Bilal je taky cisti). Po vstupu do 1x3
+ * (a znovu po 1 a 3 s) vyplnit radky mimo obraz ve vsech 4 display bufferech cernou (UYVY, chroma int8 0). */
+#define BARS_ON 1   /* B1527: HW desqueeze (B1526) zije ⇒ cerne pruhy = vynulovat radky mimo obraz ve 4 display bufferech */
+static volatile uint32_t bars_since = 0, bars_step = 0;   /* bars_n deklarovan u HISTWIN (B1527) */
+static void bars_fill(void)
+{
+    static const uint32_t db[4] = { 0x47000000u, 0x470AF000u, 0x4715E000u, 0x4B546800u };
+    uint32_t out = (DEV_V / DSQ_DIV) * DSQ_NUM / DSQ_DEN;      /* radky obrazu (B1524 DSQ_DIV) */
+    uint32_t top = (480u - out) / 2u, bot = top + out;
+    for (int k = 0; k < 4; k++) {
+        volatile uint32_t *p = (volatile uint32_t *)db[k];
+        for (uint32_t y = 0; y < 480u; y++) {
+            if (y >= top && y < bot) continue;
+            for (uint32_t x = 0; x < 360u; x++) p[y * 360u + x] = 0x00000000u;   /* U Y V Y = 0 */
+        }
+    }
+    bars_n++;
+}
+static void bars_tick(uint32_t now)
+{
+    if (!BARS_ON || !pset_armed) return;
+    if (!is13_cache) { bars_since = 0; bars_step = 0; return; }
+    if (!bars_since) bars_since = now ? now : 1;
+    uint32_t dt = now - bars_since;
+    if ((bars_step == 0 && dt > 300u) || (bars_step == 1 && dt > 1000u) || (bars_step == 2 && dt > 3000u)) { bars_fill(); bars_step++; }
+    else if (bars_step >= 3 && dt > 3000u + 2000u * (bars_step - 2u)) { bars_fill(); bars_step++; }   /* B1527: pak kazde 2 s */
+}
 static void ctl_task(void *unused)
 {
     (void)unused;
@@ -10062,6 +10222,9 @@ static void ctl_task(void *unused)
         cpu_sample(now);   /* B1486 */
         if (DM_ARM && !dm_armed && ctl_since_first && now - ctl_since_first > 3000u) dm_armed = 1;   /* B1496 */
         is13_cache = lv && (uint32_t)shamem_read(0xC0F06804u) == 0x0962011Bu;   /* B1508 */
+        if (is13_cache) { dsq_gate_sample(); ek_sample(); }   /* B1523/B1525 */
+        if (lv) hist_win_tick(pset_armed ? 1 : 0);   /* B1526 */
+        bars_tick(now);   /* B1521 */
         (void)last_flush;   /* B1458: FIO JEN z pollu — B1457 task ustal v 7,8 s (nejspis FIO) */
         msleep(50);
     }
