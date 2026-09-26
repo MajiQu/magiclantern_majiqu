@@ -119,6 +119,7 @@ static uint32_t lv_sum = 0, lv_chg = 0, lv_last_ms = 0;
  * Nove sloupce `hdadr`/`hdsz` to zmeri primo.
  * ========================================================================== */
 #define SSLT_SH_ON     1              /* B1463 */
+#define SSLT_PYR_FIX   0              /* B1468: S+0x3C 4 -> 1076, pyramida zustane 1280 ř. */
 #define SSLT_SH_V      2352u          /* = rec0_H pyramidy developu (ceil16(2340+6)) */
 static uint32_t __attribute__((aligned(32))) sslt_sh[0x120 / 4];
 static volatile uint32_t sslt_sh_n = 0;
@@ -2733,7 +2734,7 @@ static uint32_t hdsz_list[] = { HDSZ_REG, HDSZ_VAL, 0xFFFFFFFFu };
  * a casy souboru jsou z RTC kamery, takze se proti nasazeni porovnat nedaji.
  * To je presne to, co ma pravidlo #4 v CLAUDE.md hlidat.
  * ⇒ ID se ted tiskne jako PRVNI radek payloadu I do hlavicky kazdeho dumpu. */
-#define BUILD_ID     "B1467"
+#define BUILD_ID     "B1479"
 
 #define DECIM_ON     0   /* B1423: VYP — vetev CH19 se uzavrela merenim (B1422: koherentni
                        * pocet 1274 take padl, korpus 8/8 ERR70). Historie nize:
@@ -2811,8 +2812,8 @@ static volatile uint32_t __attribute__((used, section(".data"))) decim_run = DEC
  *   SAMA behem 13 s a LV u toho zilo 48+ s. Derivace funguje; nas ukol je
  *   zmenit jeji ZDROJ, ne ji pomahat.  ⇒ jedna promenna = cilove V.
  * ⇒ [[project_11394_2339_ODVOZENE_NENI_SMRTELNE_2026_09_13]]                */
-#define SSD_HOOK_ADDR 0xFF183EBCu   /* hned ZA `BL 0xFF342DF4` */
-#define SSD_HOOK_ORIG 0xE59D0000u   /* ldr r0,[sp] — cteno z ROM1.BIN, nehadano */
+#define SSD_HOOK_ADDR 0xFF183EC0u   /* B1472: o 1 instr. dal (idx 0x6C0) — 0xFF183EBC (idx 0x6A0) uvolnen pro zapisovou stranu pyramidy */   /* hned ZA `BL 0xFF342DF4` */
+#define SSD_HOOK_ORIG 0xE5900014u   /* ldr r0,[r0,#20] — z ROM1.BIN; ssd_hook pouziva jen regs[4], ten se nemeni */   /* ldr r0,[sp] — cteno z ROM1.BIN, nehadano */
 #define SSD_OBJP      0x00026408u   /* literal [0xFF183B44] — zaloha na handle */
 #define SSD_NAT_V     1274u         /* slot k1 +0x144, cteno z ROM */
 #define SSD_RUN_INIT  3             /* 0 = PASIVNI · 1 = V 1080 · 2 = V 2154 · 3 = V 2340 */
@@ -3310,6 +3311,12 @@ static void hiv_dump(const char *name, int k)
     prof_save(name, hiv_buf, HIV_ROWS * HIV_XB);
     hiv_n++;
 }
+static int pyr_ret;   /* B1470: dopredne (definice u pyr_hook) */
+static volatile uint32_t pyr_hits, pyr_subA, pyr_subB, pyr_szsub, pyr_last;
+static int pyw_ret;
+static int pya_gr_ret, pya_aw_ret;
+static volatile uint32_t pya_gr_n, pya_aw_n, pya_skip, pya_pool_last;
+static volatile uint32_t pyw_hits, pyw_subB, pyw_last;
 static void hiv_report(void)
 {
     FILE *f = FIO_CreateFile(log_path("018_HIV.txt"));
@@ -3334,6 +3341,13 @@ static void hiv_report(void)
     FIO_WriteFile(f, b, n);
     n = snprintf(b, sizeof(b), "B1463 SSLT stin n=%d V=%d | B1460 INIT: arm_t=%d te2 pre-init radku=%d (pruchodu %d, t=%d, 1. radek %08x) | ssd_run=%d ssd_sub=%d | 08184 sub=%d (z listu %d)\n",
         (int)sslt_sh_n, (int)SSLT_SH_V, (int)arm_t, (int)te2p_rows, (int)te2p_n, (int)te2p_t, (unsigned)te2r_row, (int)ssd_run, (int)ssd_sub, (int)p84_sub, (int)p84_lsub);
+    FIO_WriteFile(f, b, n);
+    n = snprintf(b, sizeof(b), "B1473 PYA cela pyramida: gr_ret=%d aw_ret=%d gr_n=%d aw_n=%d skip=%d pool_last=%08x\n",
+        pya_gr_ret, pya_aw_ret, (int)pya_gr_n, (int)pya_aw_n, (int)pya_skip, (unsigned)pya_pool_last);
+    FIO_WriteFile(f, b, n);
+    n = snprintf(b, sizeof(b), "B1470 PYR L0 cteni: ret=%d hits=%d subA=%d subB=%d size_sub=%d posledni_base=%08x | B1472 zapis: ret=%d hits=%d subB=%d posledni=%08x | ssd_ret=%d\n",
+        pyr_ret, (int)pyr_hits, (int)pyr_subA, (int)pyr_subB, (int)pyr_szsub, (unsigned)pyr_last,
+        pyw_ret, (int)pyw_hits, (int)pyw_subB, (unsigned)pyw_last, (int)ssd_ret);
     FIO_WriteFile(f, b, n);
     n = snprintf(b, sizeof(b), "B1454 PSET on=%d armed=%d v_listu=%d (reg: pre -> post | seen sub)\n",
         (int)PSET_ON, (int)pset_armed, (int)pset_n_in_list);
@@ -3613,8 +3627,97 @@ static int vbt_ret = -1;
 static volatile uint32_t vbt_n = 0, vbt_hits = 0;
 static volatile uint32_t vbt_base[VBT_N], vbt_size[VBT_N], vbt_cnt[VBT_N], vbt_sel[VBT_N];
 
+/* ═══ B1470 — PRESTEHOVANI L0 SSLT PYRAMIDY (sel 7) ══════════════════════════
+ * B1468: pyramida musi mit plnou vysku (38134 = L0 + 3 ⇒ develop = L0), ale buffer
+ * L0 je 0x500000 (1280 ř. × 0x1000) a pri 2352 ř. potrebuje 0x930000 ⇒ sada A
+ * pretika do sel f + capture RAW 0x4D31A000 = kreslena textura.
+ * MEMNAVI getter FUN_00166080, case 7: 0xFF1660F4 add r2,ip,#0x2000000 ;
+ * 0xFF1660F8 str r2,[r0] (HOOK: regs[2] = nova base) ; mov r0,#0x500000 ;
+ * spolecny tail 0xFF16610C str r0,[r1] (VBT hook: r6==0 ⇒ sel 7 ⇒ size).
+ * Cil: mezera, do ktere v 1x3 za 35 s nic nepsalo (B1469 kanarek, useky 1-7). */
+#define PYR_MV_ON   0   /* B1473: vypnuto, nahrazeno pya_* */
+#define PYR_ADDR    0xFF1660F8u
+#define PYR_ORIG    0xE5802000u      /* str r2,[r0] — z ROM1.BIN */
+#define PYR_A_OLD   0x4CE00000u
+#define PYR_A_NEW   0x50700000u
+#define PYR_B_OLD   0x52000000u
+#define PYR_B_NEW   0x51040000u
+#define PYR_NEWSZ   0x930000u        /* 2352 ř. × 0x1000 */
+static int pyr_ret = -1;
+static volatile uint32_t pyr_hits = 0, pyr_subA = 0, pyr_subB = 0, pyr_szsub = 0, pyr_last = 0;
+static inline int pyr_gate(void)
+{
+    /* B1471: BEZ hradla na 6804/armovani. B1470: getter vratil i STARE base
+     * (A 30x, B 33x) — dotazy pri initu prisly driv, nez 6804 = 1x3 ⇒ zapis a cteni
+     * L0 sly do ruznych mist. Nova oblast je vetsi a volna (kanarek B1469) ⇒
+     * presun je bezpecny v kazdem rezimu a vsichni dostanou TUTEZ adresu. */
+    return PYR_MV_ON;
+}
+static void pyr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
+{
+    (void)stack; (void)pc;
+    pyr_hits++; pyr_last = regs[2];
+    if (!pyr_gate()) return;
+    /* B1472: jen sada B (cil uvnitr poolu B 0x50000000..0x55200000; A ceka na kanarka) */
+    if (regs[2] == PYR_B_OLD) { regs[2] = PYR_B_NEW; pyr_subB++; }
+}
+
+/* B1472 — ZAPISOVA STRANA (Ghidra agent + overeno disasm): AllocateWrite FUN_00165E30,
+ * case 7: 0xFF165EA8 add r3,ip,#0x2000000 ; 0xFF165EAC str r3,[r0] (HOOK: regs[3]) ;
+ * B1470/B1471 menily jen GetRead ⇒ SSLT psalo na staru, Susan (NR v developu) cetla
+ * novou nezapsanou oblast ⇒ jasove pruhy. */
+#define PYW_ADDR  0xFF165EACu
+#define PYW_ORIG  0xE5803000u       /* str r3,[r0] */
+static int pyw_ret = -1;
+static volatile uint32_t pyw_hits = 0, pyw_subB = 0, pyw_last = 0;
+static void pyw_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
+{
+    (void)stack; (void)pc;
+    pyw_hits++; pyw_last = regs[3];
+    if (!pyr_gate()) return;
+    if (regs[3] == PYR_B_OLD) { regs[3] = PYR_B_NEW; pyw_subB++; }
+}
+
+/* ═══ B1473 — CELA PYRAMIDA (L0..L4) OBOU SAD DO VOLNE PAMETI, cteni i zapis ═══
+ * Hook na `cmp rX,#17` v obou MEMNAVI funkcich (GetRead FUN_00166080 @0xFF16609C,
+ * AllocateWrite FUN_00165E30 @0xFF165E4C): tam uz je ip = index sady (ldrsb),
+ * r0 = &base, r1 = &size, r3 = sel. Pro sel 7..0xb zapiseme vlastni base/size
+ * a r0/r1 presmerujeme na odkladni promenne ⇒ Canonuv case zapise tam, tail
+ * (prepnuti sady, citac) probehne normalne. Cile uvnitr poolu sady
+ * (mnavGetMemoryNo: [pool, pool+0x5200000)), overene kanarkem B1469/B1472. */
+#define PYA_ON    1
+#define PYA_GR    0xFF16609Cu      /* cmp r6,#17  (GetRead) */
+#define PYA_GR_O  0xE3560011u
+#define PYA_AW    0xFF165E4Cu      /* cmp r7,#17  (AllocateWrite) */
+#define PYA_AW_O  0xE3570011u
+static const uint32_t pya_sz[5]  = { 0x930000u, 0x498000u, 0x126000u, 0x49800u, 0x12600u };
+static const uint32_t pya_A[5]   = { 0x4B600000u, 0x4BF40000u, 0x4C3E0000u, 0x4C510000u, 0x4C560000u };
+static const uint32_t pya_B[5]   = { 0x50700000u, 0x51040000u, 0x514E0000u, 0x51610000u, 0x51660000u };
+static volatile uint32_t pya_dummy[2];
+static int pya_gr_ret = -1, pya_aw_ret = -1;
+static volatile uint32_t pya_gr_n = 0, pya_aw_n = 0, pya_skip = 0, pya_pool_last = 0;
+static void pya_apply(uint32_t *regs, volatile uint32_t *cnt)
+{
+    uint32_t sel = regs[3];
+    if (!PYA_ON || sel < 7u || sel > 0xBu) return;
+    uint32_t pool = *(volatile uint32_t *)(regs[2] + (regs[12] << 2) + 0xCu);
+    pya_pool_last = pool;
+    const uint32_t *t = (pool == 0x4AE00000u) ? pya_A : (pool == 0x50000000u) ? pya_B : 0;
+    if (!t || !regs[0] || !regs[1]) { pya_skip++; return; }
+    *(volatile uint32_t *)regs[0] = t[sel - 7u];
+    *(volatile uint32_t *)regs[1] = pya_sz[sel - 7u];
+    regs[0] = (uint32_t)&pya_dummy[0];
+    regs[1] = (uint32_t)&pya_dummy[1];
+    (*cnt)++;
+}
+static void pya_gr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { (void)stack; (void)pc; pya_apply(regs, &pya_gr_n); }
+static void pya_aw_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { (void)stack; (void)pc; pya_apply(regs, &pya_aw_n); }
+
 static void vbuf_tail_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
 {
+    /* B1470: sel 7 (r6 == 0) a prave presunuta base ⇒ velikost 0x500000 -> 0x930000 */
+    if (regs[6] == 0u && regs[0] == 0x500000u && pyr_gate()
+        && regs[2] == PYR_B_NEW) { regs[0] = PYR_NEWSZ; pyr_szsub++; }
     uint32_t base = regs[2], size = regs[0];
     vbt_hits++;
     for (uint32_t i = 0; i < vbt_n; i++)
@@ -7980,6 +8083,12 @@ static void sslt_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
     if (SSLT_SH_ON && pset_armed && init_gate() && p[0x1c / 4] == 1280u) {
         for (int k = 0; k < (int)(0x11Cu / 4u); k++) sslt_sh[k] = p[k];
         sslt_sh[0x1c / 4] = SSLT_SH_V;
+        /* B1468 — pyramida (5 urovni „shrink") ma buffery na 1280 ř. (VBT: L0 sel7 0x500000,
+         * hned za nim sel f + capture RAW 0x4D31A000). V L0 = S'[0xc] - S[0xf] (FUN_ff50c0a8),
+         * S'[0xc] = S+0x1C + 4 ⇒ S[0xf] = 2356 - 1280 = 1076 drzi pyramidu na nativu,
+         * 38134/38070 (plna vyska) na S[0xf] nezavisi. Overeno: nativ 1284-4=1280 ✔,
+         * B1465 zive 2356-4=2352 ✔ (3844C). */
+        if (SSLT_PYR_FIX) sslt_sh[0x3c / 4] = SSLT_SH_V + 4u - 1280u;
         regs[0] = (uint32_t)sslt_sh;
         sslt_sh_n++;
         return;
@@ -8138,7 +8247,11 @@ static const uint32_t mux_reg[] = {
     0xC0F112C4u, 0xC0F112C8u, 0xC0F112CCu, 0xC0F112D0u, 0xC0F112D4u, 0xC0F112D8u, 0xC0F112DCu,
     0xC0F118A8u, 0xC0F118ACu, 0xC0F118B0u, 0xC0F118B4u,
     0xC0F11248u, 0xC0F1124Cu, 0xC0F11A88u, 0xC0F11AC8u, 0xC0F11ACCu, 0xC0F11ADCu,
-    0xC0F0502Cu, 0xC0F05014u, 0xC0F05000u, 0xC0F04008u, 0xC0F04010u, 0xC0F04508u, 0xC0F04510u };
+    0xC0F0502Cu, 0xC0F05014u, 0xC0F05000u, 0xC0F04008u, 0xC0F04010u, 0xC0F04508u, 0xC0F04510u,
+    0xC0F3847Cu, 0xC0F3845Cu, 0xC0F384ACu, 0xC0F3848Cu, 0xC0F3ABD8u, 0xC0F3AC0Cu,
+    0xC0F384BCu, 0xC0F384DCu, 0xC0F384ECu, 0xC0F3850Cu, 0xC0F3851Cu, 0xC0F3853Cu,
+    0xC0F39F10u, 0xC0F3ACA8u, 0xC0F39E40u, 0xC0F39EA8u,
+    0xC0F11308u, 0xC0F11310u, 0xC0F1133Cu };
 #define MUX_N ((int)(sizeof(mux_reg) / sizeof(mux_reg[0])))
 static void write_canvas_dump(void)
 {
@@ -9245,11 +9358,28 @@ static void ctl_apply(uint32_t now, uint32_t since)
                              * vystup 2340) a LCD: +0x34 decim 1->2 (/3), +0x40/+0x44 3/4 -> 8/13.
                              * 2340/3 = 780 * 8/13 = 480. Pole overena: Ghidra agent + zivy dump
                              * radku (+0x30=1 +0x34=1 +0x38/3C=3/4 +0x40/44=3/4). */
-                            MEM(rw + 0x18u) = 1u;
+                            /* B1475: inst1 NE bypass (1/1 => 11548=80000000). B1474: /4 overlay
+                             * nespravilo; B1466→B1467 diff: bypass je hlavni zmena, nativne je inst1
+                             * v X1 VZDY aktivni. 2339/2340 ⇒ vystup 2339, aktivni down. */
+                            /* B1476: B1475 (2339/2340) = ERR70 (EekoSsrawToYuvLvPath.c:617 hAbortSem,
+                             * develop nedokoncil snimek). Male cislo jako Canon: 1/2 (aktivni down,
+                             * vystup 1170), LCD pak /2 (nativni rezim 1) a 32/39 ⇒ 480. */
+                            MEM(rw + 0x18u) = 1u;   /* B1477: zpet 1/1 (bypass) — B1475/B1476 aktivni inst1 = ERR70 / LCD stoji */
                             MEM(rw + 0x1Cu) = 1u;
-                            MEM(rw + 0x34u) = 2u;
-                            MEM(rw + 0x40u) = 8u;
-                            MEM(rw + 0x44u) = 13u;
+                            /* B1474: /4 (case 3, mocnina 2) misto /3 (case 2, Canon nikdy
+                             * nepouziva) — od B1467 ma prava ~25 % sirky nulovou chromu
+                             * (overlay) + ruzovy sum na hranici. EEKO FUN_01e05328:
+                             * 0=1:1 1=/2 2=/3 3=/4 4=/8 5=/16 9=x2. 2340/4 = 585 * 32/39 = 480. */
+                            MEM(rw + 0x34u) = 1u;   /* B1478 DIAGNOSTIKA: /2 nativni (B1477 /4 + 3/4 = overlay zustal).
+                                                        * Overlay zmizi => vina decimace; zustane => bypass inst1. */
+                            /* B1477: frakcni V zpet na NATIVNI 3/4 — overlay je presne od x=512
+                             * vystupu frakcniho scaleru se ziskem 1/4 (overeno), vzdy s nenativnim
+                             * pomerem (8/13, 32/39). 2340/4*3/4 = 438 ř. (cerne pruhy 21+21). */
+                            /* B1479: /2 nativni + frakce 16/39 ⇒ 1170*16/39 = 480 (B1478 /2 + 3/4 = 877 ř.
+                             * > display buffer ⇒ Memory.c:568 ERR). B1477 ukazal, ze frakcni pomer overlay
+                             * nezpusobuje ⇒ tohle oddeli decimaci (/3,/4) od bypassu inst1. */
+                            MEM(rw + 0x40u) = 16u;
+                            MEM(rw + 0x44u) = 39u;
                         } else {
                             MEM(rw + 0x18u) = TE2R_P6;
                             MEM(rw + 0x1Cu) = TE2R_P5;
@@ -9299,6 +9429,22 @@ static uint32_t tl_84[TL_N], tl_808[TL_N], tl_fl[TL_N];
  * citace i rotace display bufferu bezi dal, ale obsah LCD je zamrzly (0 % zmenenych
  * pixelu 7 s vs 15 s) ⇒ hledame stupen, ktery prestane vyrabet NOVY obsah. */
 static uint32_t tl_hcap[TL_N], tl_hdev[TL_N], tl_hdsp[TL_N], tl_sub[TL_N], tl_r70[TL_N], tl_r94[TL_N], tl_r42[TL_N];
+/* B1469 — KANAREK: je mezera 0x50352000..0x52000000 (kandidat pro vetsi buffery
+ * pyramidy SSLT) opravdu volna? 8 useku po 0x395C00 B, hash 256 slov, maska zmen. */
+#define GAP_BASE 0x4C580000u   /* B1473: zbytek volne oblasti poolu A za novou pyramidou */   /* B1472: kandidat pro L0 sady A (uvnitr poolu A) */
+#define GAP_END  0x4CE00000u
+#define GAP_N    8u
+static uint32_t gap_prev[GAP_N], tl_gap[TL_N], tl_gapz[TL_N];
+static uint32_t gap_hash(uint32_t a, uint32_t *zero)
+{
+    uint32_t h = 0x811C9DC5u, z = 1;
+    for (uint32_t k = 0; k < 256u; k++) {
+        uint32_t v = *(volatile uint32_t *)(a + k * 0x3800u);
+        if (v) z = 0;
+        h = (h ^ v) * 0x01000193u;
+    }
+    *zero = z; return h;
+}
 static uint32_t tl_hash(uint32_t addr, uint32_t span)
 {
     if (!addr) return 0;
@@ -9330,6 +9476,15 @@ static void tl_sample(uint32_t now)
     tl_r70[i] = (uint32_t)shamem_read(0xC0F38070u);   /* B1462: primy read-back vystupniho bloku */
     tl_r94[i] = (uint32_t)shamem_read(0xC0F38094u);
     tl_r42[i] = (uint32_t)shamem_read(0xC0F42014u);
+    {   uint32_t m = 0, zm = 0, step = (GAP_END - GAP_BASE) / GAP_N;
+        for (uint32_t g = 0; g < GAP_N; g++) {
+            uint32_t z = 0, h = gap_hash(GAP_BASE + g * step, &z);
+            if (i && h != gap_prev[g]) m |= 1u << g;
+            if (z) zm |= 1u << g;
+            gap_prev[g] = h;
+        }
+        tl_gap[i] = m; tl_gapz[i] = zm;
+    }
     tl_84[i] = (uint32_t)shamem_read(0xC0F08184u);
     tl_808[i] = (uint32_t)shamem_read(0xC0F26808u);
     tl_fl[i] = (lv ? 1u : 0u) | ((uint32_t)lv_dispsize << 1) | (hivt_ready << 5) | (pset_armed << 6)
@@ -9357,8 +9512,8 @@ static void tl_flush(void)
     if (!f) return;
     static char b[400];
     int n = snprintf(b, sizeof(b),
-        "# B1467 casova osa 100 ms | 1x3_od=%d hivt_t=%d arm_t=%d n=%d loops=%d  (ARM_ONLY: zadny zapis za behu, substituce pri zoom-bounce)\n"
-        "# t_ms d26808 dSED18 d37A70 disp_addr 08184 26808 fl(1=lv,2..=dispsz<<1,32=hivt,64=pset,128=zapis,256=1x3) hCAP hDEV hDISP SUBS 38070 38094 42014\n",
+        "# B1479 casova osa 100 ms | 1x3_od=%d hivt_t=%d arm_t=%d n=%d loops=%d  (ARM_ONLY: zadny zapis za behu, substituce pri zoom-bounce)\n"
+        "# t_ms d26808 dSED18 d37A70 disp_addr 08184 26808 fl(1=lv,2..=dispsz<<1,32=hivt,64=pset,128=zapis,256=1x3) hCAP hDEV hDISP SUBS 38070 38094 42014 GAPzmena GAPnula\n",
         (int)ctl_since_first, (int)hivt_t, (int)arm_t, (int)tl_n, (int)ctl_loops);
     FIO_WriteFile(f, b, n);
     for (uint32_t k = 0; k < STAIR_N; k++) {
@@ -9369,11 +9524,11 @@ static void tl_flush(void)
     }
     for (uint32_t i = 0; i < tl_n; i++) {
         uint32_t pa = i ? tl_a[i-1] : tl_a[i], ps = i ? tl_sed[i-1] : tl_sed[i], p3 = i ? tl_p37[i-1] : tl_p37[i];
-        n = snprintf(b, sizeof(b), "%d %d %d %d %08x %x %08x %x %08x %08x %08x %d %08x %08x %08x\n",
+        n = snprintf(b, sizeof(b), "%d %d %d %d %08x %x %08x %x %08x %08x %08x %d %08x %08x %08x %02x %02x\n",
             (int)tl_t[i], (int)(tl_a[i] - pa), (int)(tl_sed[i] - ps), (int)(tl_p37[i] - p3),
             (unsigned)tl_disp[i], (unsigned)tl_84[i], (unsigned)tl_808[i], (unsigned)tl_fl[i],
             (unsigned)tl_hcap[i], (unsigned)tl_hdev[i], (unsigned)tl_hdsp[i], (int)tl_sub[i],
-            (unsigned)tl_r70[i], (unsigned)tl_r94[i], (unsigned)tl_r42[i]);
+            (unsigned)tl_r70[i], (unsigned)tl_r94[i], (unsigned)tl_r42[i], (unsigned)tl_gap[i], (unsigned)tl_gapz[i]);
         FIO_WriteFile(f, b, n);
     }
     FIO_CloseFile(f);
@@ -10382,6 +10537,9 @@ static unsigned int cam_dump_init(void)
     vbuf_ret = patch_hook_function(VBUF_ADDR, VBUF_ORIG, &vbuf_hook,
                                    "cam_dump VBUF: FUN_00166080 store (case 0xd/0xe)");
     if (VBUF_ON)
+    /* B1473: dilci hooky B1470/B1472 NAHRAZENY celou pyramidou (pya_*) */
+    pya_gr_ret = patch_hook_function(PYA_GR, PYA_GR_O, &pya_gr_hook, "cam_dump: B1473 pyramida cteni");
+    pya_aw_ret = patch_hook_function(PYA_AW, PYA_AW_O, &pya_aw_hook, "cam_dump: B1473 pyramida zapis");
     vbt_ret = patch_hook_function(VBT_ADDR, VBT_ORIG, &vbuf_tail_hook,
                                   "cam_dump VBT: FUN_00166080 spolecny tail");
 
