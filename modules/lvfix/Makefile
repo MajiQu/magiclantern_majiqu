@@ -1,4 +1,4 @@
 TOP_DIR=../..
-MODULE_NAME=cam_dump
-MODULE_OBJS=cam_dump.o
+MODULE_NAME=lvfix
+MODULE_OBJS=lvfix.o
 include $(TOP_DIR)/modules/Makefile.modules

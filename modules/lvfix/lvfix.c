@@ -1672,6 +1672,14 @@ static inline void hk_t1(uint32_t t, int id, uint32_t *regs)
         if (wl_cur.n < WL_N) { wl_cur.b[wl_cur.n] = regs ? regs[0] : 0; wl_cur.t[wl_cur.n] = t - win_t0; wl_cur.d[wl_cur.n] = d; wl_cur.n++; } }
     hk_acc += d; hk_cnt++; hk_cur[id] += d;
 }
+static volatile uint32_t sw_prev_nr = 0;   /* BETA5: STOP listy mimo REC (bez cekani) */
+static volatile uint32_t wd_dev = 0;   /* BETA6 watchdog: SetEDmac(0x0A)/s */
+static volatile uint32_t wd_have, wd_n, wd_fps, wd_why, wd_why_reg, wd_mask;
+static volatile uint32_t wd_late = 0, wd_late_max = 0;   /* BETA7 */
+static volatile uint32_t dv_lastp = 0, dv_lastrows = 0, dv_full = 0, dv_part = 0, dv_drop = 0, dv_other = 0;   /* BETA8: develop po snimcich */
+static volatile uint32_t dv_s_full = 0, dv_s_part = 0, dv_s_drop = 0, dv_s_other = 0;                            /* BETA8: posledni sekunda */
+static int wd_test_menu = 0; static volatile uint32_t wd_test_t = 0, wd_test_n = 0;                                 /* BETA8: test watchdogu */
+static volatile uint32_t wd_pend = 0, wd_warn_n = 0;   /* BETA9: odchylka zjistena za REC ⇒ oprava hned po REC */
 #define ABORT_ON 1   /* MOD56: zpet ZAP — MOD52/55: k+1 neztraci abort, ale nase 3 ms cekani (START +4,5 ms = DeadLine) */
 /* MOD56: vadny (roztrzeny) snimek k zahodit v mlv_lite PRED kompresi — mlv_rec_skip_frames je exportovana (mlv_snd ji vola),
  * process_frame ji testuje drive nez vybere slot/posle kompresi. Dynamicky (lvfix se nacita pred mlv_lite). */
@@ -1750,6 +1758,7 @@ static void hd_start_note(uint32_t *b)
     if (hd_tstop) { uint32_t d = t - hd_tstop; if (d < 100000u && d > hd_max) hd_max = d; }
     if (hd_tstart) { uint32_t g = t - hd_tstart; if (g < 2000000u) { if (g > 60000u) hd_skip++; if (g > hd_gapmax) hd_gapmax = g; } }
     hd_tstart = t; hd_n++;
+    if (!RECORDING && hd_tstop && t - hd_tstop > 2700u && t - hd_tstop < 100000u) wd_late++;   /* BETA7 info */
     { int k = tbx_act; if (k >= 0 && tbx && !tbx[k].tstart) tbx[k].tstart = t - tbx[k].t0; }   /* MOD52 */
     if (fr_on && fr_n > 0 && fr_n <= FR_N && !fr_st[fr_n - 1]) fr_st[fr_n - 1] = t;   /* MOD60 */
     if (fr_on && fr_n > 0) win_close(t, fr_n - 1);   /* MOD61 */
@@ -1840,6 +1849,16 @@ static void sw_stop_wait(uint32_t *b)
     if ((((uint32_t)b) & 0x0FFFFFFFu) == (0xFF95C360u & 0x0FFFFFFFu)) hd_tstop = (uint32_t)get_us_clock();   /* MOD41 */
     if ((((uint32_t)b) & 0x0FFFFFFFu) != (0xFF95C360u & 0x0FFFFFFFu)) return;
     sw_n++;
+    {   /* BETA8: kolik radku develop (ch 0x0A, C0F04A08) vyrobil v tomto snimku — A 0x4C580000 / B 0x51680000, 3808 B/r. (1 cteni) */
+        uint32_t p = MEM(0xC0F04A08u) & 0x3FFFFFFFu, rows = 0xFFFFu;
+        if (p >= 0x0C580000u && p < 0x0C580000u + 0x880000u) rows = (p - 0x0C580000u) / 3808u;
+        else if (p >= 0x11680000u && p < 0x11680000u + 0x880000u) rows = (p - 0x11680000u) / 3808u;
+        if (p == dv_lastp) dv_drop++; else if (rows == 0xFFFFu) dv_other++; else if (rows >= 2200u) dv_full++; else dv_part++;
+        dv_lastp = p; dv_lastrows = rows;
+    }
+    /* BETA5: cekani na RAW + abort JEN ZA REC. FIRE_ALPHA: po REC lag / po reinitu 1 s cisto pak lag — cekani/abort bezelo kazdy snimek
+     * i mimo REC (MOD39+ bylo kvuli nahravani); nahled RAW nepotrebuje ⇒ mimo REC STOP list jako FIRE B1527. */
+    if (!RECORDING) { sw_prev_nr++; return; }
     /* MOD58: MOD57 zbyla 3× -3 = snimky, ktere nedobehly „cisty“ (fl 4 = ch4 bezi s ~30 r., fl 0 = ch4 skoncil PRED STOPem) —
      * v 5 bezich je normalni snimek VZDY fl=1 (bezi, dojede do 400 us); 0/4/8 jen v poruchovych sekvencich ⇒ i ty zahodit. */
     /* fl 0 = RAW hotovy uz pred STOPem: nativne / pri nizsich fps NORMALNI stav ⇒ zahodit JEN hned po vadnem snimku */
@@ -5919,6 +5938,7 @@ static uint32_t sed_c[SED_RING], sed_a[SED_RING], sed_ms[SED_RING];
 
 static void sed_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
 {
+    if (regs[0] == 0x0Au) wd_dev++;   /* BETA6 watchdog: develop-OUT ch 0x0A armovan = 1 vyvolany snimek nahledu */
     if (regs[0] == 0x04u) {
         sw_dst4 = regs[1];   /* MOD39: cil ML RAW slurpu */
         s4_note((uint32_t)PATCH_HOOK_CALLER(), regs[1], fr_on ? 1 : 0);   /* MOD55 */
@@ -11741,10 +11761,10 @@ static MENU_SELECT_FUNC(lvfix_zapis)
     if (!f) { NotifyBox(3000, "Zapis selhal"); return; }
     char b[512];
     int n = snprintf(b, sizeof(b),
-        "LVFIX_MOD69 %s t=%d ms\nfix=%d arb=%d E0C=%x arb_sub=%d arb_seen=%d\n"
+        "FIRE_BETA %s t=%d ms wd %d (pozdni/s %d max %d, duvod %d reg %x, naucen %d maska %x) dev/s cele %d cast %d vypadek %d jine %d radku %d test %d varovani_REC %d\nfix=%d arb=%d E0C=%x arb_sub=%d arb_seen=%d\n"
         "stop_listu=%d cekano=%d max_us=%d to=%d br=%d\n"
         "start_listu=%d zh=%d stop_start_max_us=%d mezera_max_us=%d\n",
-        fn, (int)get_ms_clock(), (int)lvfix_on, (int)lvfix_arb, (unsigned)shamem_read(0xC0F30E0Cu), (int)arb_sub, (int)arb_seen,
+        fn, (int)get_ms_clock(), (int)wd_n, (int)wd_fps, (int)wd_late_max, (int)wd_why, (unsigned)wd_why_reg, (int)wd_have, (unsigned)wd_mask, (int)dv_s_full, (int)dv_s_part, (int)dv_s_drop, (int)dv_s_other, (int)dv_lastrows, (int)wd_test_n, (int)wd_warn_n, (int)lvfix_on, (int)lvfix_arb, (unsigned)shamem_read(0xC0F30E0Cu), (int)arb_sub, (int)arb_seen,
         (int)sw_n, (int)sw_w, (int)sw_max, (int)sw_to, (int)sw_low,
         (int)hd_n, (int)hd_skip, (int)hd_max, (int)hd_gapmax);
     FIO_WriteFile(f, b, n);
@@ -11843,7 +11863,7 @@ static void rl_write(uint32_t t0)
     FILE *f = FIO_CreateFile(fn);
     if (!f) { NotifyBox(4000, "Zapis logu selhal"); return; }
     char b[320]; int n;
-    n = snprintf(b, sizeof(b), "LVFIX_MOD69 %s | REC start t=%d ms | rov preskoceno %d listu %d rychle %d prenauc %d | ZAHOZENO %d (z toho fl0 %d, fl4/8 %d; skip_fn %x) | flicker OFF %d/%d tab=%x +4=%x puvodni=%x | abort ch4 %d (selhal %d) | fix=%d arb=%d | konzole @%x idx @%x (idx=%d)\n",
+    n = snprintf(b, sizeof(b), "FIRE_BETA %s | REC start t=%d ms | rov preskoceno %d listu %d rychle %d prenauc %d | ZAHOZENO %d (z toho fl0 %d, fl4/8 %d; skip_fn %x) | flicker OFF %d/%d tab=%x +4=%x puvodni=%x | abort ch4 %d (selhal %d) | fix=%d arb=%d | konzole @%x idx @%x (idx=%d)\n",
                  fn, (int)t0, (int)rc_skip, (int)rc_used, (int)rc_fast, (int)rc_relearn, (int)sk_n, (int)sk_n0, (int)sk_n4, (unsigned)sk_fn, (int)flk_n, (int)flk_rest, (unsigned)flk_cur, (unsigned)flk_cur4, (unsigned)flk_orig, (int)sw_ab, (int)sw_abf, (int)lvfix_on, (int)lvfix_arb, (unsigned)cs_buf, (unsigned)cs_idx, cs_idx ? (int)MEM(cs_idx) : -1);
     FIO_WriteFile(f, b, n);
     n = snprintf(b, sizeof(b), "\n=== CITACE (kumulativni od zapnuti) ===\nt_ms rec stop_listu cekano max_us to br start_listu zh\n");
@@ -11944,6 +11964,62 @@ static void rl_write(uint32_t t0)
     beep();
     NotifyBox(5000, "Stahovani logu dokonceno\n%s", fn);
 }
+/* ═══ BETA6 — WATCHDOG NAHLEDU (Bilal CheckPreviewRegsValuesAndForce, 5D3 zpusobem) ═════════════════════════
+ * Bilal (crop_rec.c:3825): idle 10 Hz porovna ~35 registru nahledu, pri odchylce je PRIMO prepise (EngDrvOutLV). Na 5D3 primy
+ * zapis vystupu = EEKO prepocita / rot=0 ⇒ tady HLIDAT (stin nasi sady + fps developu) a OPRAVIT plnym reinitem LV (x5⇒x1,
+ * jako crop_rec refresh) ⇒ nase synchronni substituce nastavi sadu koherentne. Bezi v rl_task (nizka priorita), 1×/s,
+ * NIC v okne STOP→START. Jen mimo REC/menu, 1x3+FIRE; max 1 oprava / 10 s; hlida jen registry stabilni pri uceni. */
+#define WD_ON 1
+#define WD_NR 19
+static const uint32_t wd_reg[WD_NR] = { 0xC0F37A70u, 0xC0F37B8Cu, 0xC0F37AD0u, 0xC0F2E02Cu, 0xC0F08548u, 0xC0F08B64u, 0xC0F080B0u,
+    0xC0F38024u, 0xC0F383DCu, 0xC0F38070u, 0xC0F38080u, 0xC0F38094u, 0xC0F42014u, 0xC0F4204Cu, 0xC0F08B6Cu, 0xC0F2E03Cu,
+    0xC0F0713Cu, 0xC0F07150u, 0xC0F08184u };
+static uint32_t wd_good[WD_NR]; static volatile uint32_t wd_mask = 0;
+static volatile uint32_t wd_have = 0, wd_okrun = 0, wd_badrun = 0, wd_n = 0, wd_last_t = 0, wd_fps = 0, wd_why = 0, wd_why_reg = 0;
+static int lv_bounce(void)
+{
+    if (!lvfix_on || RECORDING || !lv || LV_PAUSED || lv_dispsize != 1 || gui_menu_shown()) return 0;
+    gui_uilock(UILOCK_EVERYTHING);
+    int z = 5; prop_request_change_wait(PROP_LV_DISPSIZE, &z, 4, 1000);
+    msleep(100);   /* BETA9: bylo 300 */
+    z = 1;     prop_request_change_wait(PROP_LV_DISPSIZE, &z, 4, 1000);
+    gui_uilock(UILOCK_NONE);
+    wd_have = 0; wd_okrun = 0; wd_badrun = 0;   /* po reinitu naucit znovu */
+    return 1;
+}
+static void wd_step(uint32_t now, int sec)   /* BETA9: 5×/s registry, 1×/s statistika developu */
+{
+    static uint32_t prev[WD_NR]; static int frames_bad = 0;
+    if (sec) {
+        uint32_t late = wd_late; wd_late = 0; wd_fps = late;       /* snimku/s s oknem STOP→START > 2700 us (info) */
+        if (late > wd_late_max) wd_late_max = late;
+        uint32_t df = dv_full, dp = dv_part, dd = dv_drop, dox = dv_other; dv_full = dv_part = dv_drop = dv_other = 0;
+        dv_s_full = df; dv_s_part = dp; dv_s_drop = dd; dv_s_other = dox;
+        uint32_t fr = df + dp + dd + dox; frames_bad = (fr >= 10u && df * 2u < fr);   /* < 1/2 snimku celych */
+    }
+    if (!WD_ON || !lvfix_on || !lv || LV_PAUSED || lv_dispsize != 1 || gui_menu_shown() || !pset_armed || !init_gate())
+        { wd_okrun = 0; wd_badrun = 0; return; }
+    uint32_t cur[WD_NR]; int same = 1;
+    for (int i = 0; i < WD_NR; i++) { cur[i] = shamem_read(wd_reg[i]); if (cur[i] != prev[i]) same = 0; prev[i] = cur[i]; }
+    if (!wd_have) {
+        if (RECORDING) return;                                  /* ucit jen mimo REC */
+        if (same && !frames_bad) { if (++wd_okrun >= 15u) { for (int i = 0; i < WD_NR; i++) wd_good[i] = cur[i]; wd_mask = (1u << WD_NR) - 1u; wd_have = 1; } }   /* 3 s */
+        else wd_okrun = 0;
+        return;
+    }
+    uint32_t why = frames_bad ? 3u : 0u, wr = 0;
+    for (int i = 0; i < WD_NR && !why; i++) if ((wd_mask & (1u << i)) && cur[i] != wd_good[i]) { why = 2; wr = wd_reg[i]; }
+    if (!why) { wd_badrun = 0; return; }
+    if (++wd_badrun < 2u) return;                              /* odchylka 2 kontroly = 0,4 s */
+    if (RECORDING) {                                           /* za REC NEopravovat (reinit by ukoncil zaznam) */
+        if (!wd_pend) { wd_pend = 1; wd_warn_n++; wd_why = why; wd_why_reg = wr;
+            NotifyBox(3000, "1x3 LV glitch - fix after REC"); }
+        return;
+    }
+    if (wd_last_t && now - wd_last_t < 5000u && !wd_pend) return;   /* max 1 oprava / 5 s */
+    wd_why = why; wd_why_reg = wr; wd_last_t = now;
+    if (lv_bounce()) { wd_n++; wd_pend = 0; }
+}
 static void rl_task(void *unused)
 {
     int was = 0; uint32_t t0 = 0, ts = 0;
@@ -11952,6 +12028,16 @@ static void rl_task(void *unused)
         int rec = RECORDING ? 1 : 0;
         uint32_t now = (uint32_t)get_ms_clock();
         if (FLK_OFF) { if (rec && lvfix_on) flk_apply(); else flk_restore(); }   /* MOD53 */
+        { static uint32_t wt = 0, ws = 0; if (now - wt >= 200u) { wt = now; int sec = (now - ws >= 1000u); if (sec) ws = now; wd_step(now, sec); } }   /* BETA9: 5×/s */
+        /* BETA8 TEST: 8 s po zapnuti prepinace uminne rozbit nahled — C0F08184 (okno prepro) = nativ 0x525 do MMIO i stinu
+         * (B1495: bez 08184 jen horni pulka) ⇒ watchdog ma do ~2–3 s sam opravit reinitem LV. Prepinac se pak sam vypne. */
+        if (wd_test_menu && !wd_test_t) wd_test_t = now;
+        if (!wd_test_menu) wd_test_t = 0;
+        if (wd_test_menu && wd_test_t && now - wd_test_t >= 8000u && lv && !LV_PAUSED && !RECORDING && lv_dispsize == 1 && !gui_menu_shown()) {
+            uint32_t sb = *(volatile uint32_t *)(0x00029B7Cu + 8u);
+            if (sb) { *(volatile uint32_t *)0xC0F08184u = 0x525u; *(volatile uint32_t *)((0xC0F08184u & 0x3FFFFu) | sb) = 0x525u; wd_test_n++; }
+            wd_test_menu = 0; wd_test_t = 0;
+        }
         if (rec && !was && !rl_state) {
             rl_hn = 0; rl_lastrow = 0xFFFFFFFFu; rl_ns = 0;
             fr_n = 0; fr_on = 1;   /* MOD50 */
@@ -11991,6 +12077,14 @@ static MENU_UPDATE_FUNC(lvfix_menu_upd)
                        (int)sw_to, (int)sw_low, (int)hd_skip);   /* MOD46: E0C prvni (displej orizne konec) */   /* MOD45: stin (MEM cte 0) */
 }
 static struct menu_entry lvfix_menu[] = {
+    {
+        .name    = "1x3 test watchdogu",
+        .priv    = &wd_test_menu,
+        .max     = 1,
+        .choices = CHOICES("OFF", "ON (za 8 s rozbije)"),
+        .help    = "TEST: 8 s po zapnuti (mimo menu) umyslne rozbije nahled (08184 = nativ => zive jen horni pulka).",
+        .help2   = "Watchdog ma do ~3 s sam opravit (kratke bliknuti). Pak se prepinac sam vypne. Vysledek: 1x3 zapsat hodnoty.",
+    },
     {
         .name    = "1x3 zapsat hodnoty",
         .select  = lvfix_zapis,
