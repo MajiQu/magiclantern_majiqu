@@ -47,6 +47,7 @@ static CONFIG_INT("lvfix.on39", lvfix_on, 1);   /* MOD39: novy klic ⇒ ON */
 #include <patch.h>
 #include <notify_box.h>
 #include <beep.h>
+#include <lens.h>
 #include <edmac.h>                     /* B1406: edmac_get_info() parsuje deskriptor */
 extern uint32_t edmac_get_base(uint32_t channel);
 /* lvfix: modul NIC nezapisuje na kartu (REC potrebuje kartu cistou) — vsechny logy tise vypnuty */
@@ -1850,6 +1851,36 @@ static void sk_bad(int ab)   /* MOD58: vadny snimek mimo timeout — (abort ch4 
     }
     sk_fn(1); sk_n++; if (ab) sk_n4++; else sk_n0++;
 }
+/* SER1 (02.10.) — SERIE TESTU PREHRAVANI v jednom zapnuti (spec PLAN_SERIE_TESTU_PREHRAVANI_2026_10_02). Mimo serii ser_on = 0 ⇒ PLAY43. */
+#define SV_PAD_OFF  1u   /* T5: IN-B bez pad rezimu */
+#define SV_ALT_SRC  2u   /* T2: zdroj stridave src / src+280 B (doplnkova sachovnice) */
+#define SV_ALT_SET  4u   /* T4: adresy sad pyramidy stridave A/B po snimcich (substituce v engio/listu) */
+#define SV_NO_CH4AB 8u   /* T3: bez abortu ch4 (raw OFF) — jen pocitat, kdyz ch4 bezi */
+#define SV_NO_870   16u  /* T1b: 38870/3887C nepsat (kopie A→B) — SER1: zkoseni 0 */
+#define SV_P4096    64u
+#define SV_SPLIT   128u
+#define SV_TA      256u  /* SER15 T-A: zdroj = pamet → ctecka 085D0 (RD 0x2A na RCon8) → prepro → Shrek IN-A (nativni LV topologie) */
+#define TA_ON() (ser_on && (ser_fl & SV_TA))
+#define SV_TB     1024u  /* SER17 TA2-1: recept S0 (DSUNPACK 08060, port 2), jen Shrek IN-B → IN-A (3801C=0x22, pad do A) */
+#define SV_TBN    2048u  /* SER17: s SV_TB nechat SSLT p1/p2 nativni (jinak p1=4 port 2, p2=0x10011 IN-A) */
+#define TB_ON() (ser_on && (ser_fl & SV_TB))
+#define SV_SEQ    4096u  /* SER24: zdroj = sekvence dekodovanych snimku (ser_seq[e3_done % ser_seq_n]) */
+static uint8_t *ser_seq[32]; static volatile uint32_t ser_seq_n = 0, ser_seq_hold = 1;
+#define SV_TA2     512u  /* SER16 TA2: + crossbar C0F370xx foto hodnoty (37070=0x1C12, 37078=0x4181205, 3707C=0x12, 37074=0x180012) */
+static uint32_t ta2_save[4];  /* SER13 T-C: RD ve 2 polovinach s mezerou 5 ms */  /* SER9 T2: zdroj s rozteci 4096 B (RD off1b 456) */
+#define SV_EXT_SRC  32u  /* SER2 D4: zdroj = dekodovany MLV snimek (ser_ext), ne sachovnice */
+static volatile uint32_t ser_on = 0, ser_fl = 0, ser_base_ok = 0, ser_alt_sub = 0, ser_ch4_seen = 0, ser_conn1_bad = 0, ser_conn1_last = 0;
+static volatile uint32_t ser_cf = 0, ser_cs = 0;
+static volatile uint32_t ser_rec = 0;
+static const uint32_t *dlv_excl = 0;   /* SER13: registry navic vyrazene ze START/STOP kopie */   /* SER11: zaznam Canon zapisu (m15) za dekodu v LV */
+static uint32_t *m15_buf; static volatile uint32_t m15_n, m15_t0;
+static volatile int ser_idx = 0; static volatile uint32_t ser_vi = 0;
+static volatile uint32_t ser_xreg = 0, ser_xval = 0; static const uint32_t *volatile ser_xl = 0;
+static volatile uint32_t ser_r38870 = 0x08E70207u, ser_r3887C = (16u + 486u) << 16 | 16u;
+static uint32_t ser_b14[6], ser_b37274 = 0, ser_bp1 = 0, ser_bp2 = 0;
+static volatile uint32_t e3_done, e3_route;
+#define SER_ALTREG(r) ((r) == 0xC0F3845Cu || (r) == 0xC0F3847Cu || (r) == 0xC0F3848Cu || (r) == 0xC0F384ACu || (r) == 0xC0F384BCu || \
+                       (r) == 0xC0F384DCu || (r) == 0xC0F384ECu || (r) == 0xC0F3850Cu || (r) == 0xC0F3851Cu || (r) == 0xC0F3853Cu)
 static void sw_stop_wait(uint32_t *b)
 {
     if ((((uint32_t)b) & 0x0FFFFFFFu) == (0xFF95C360u & 0x0FFFFFFFu)) hd_tstop = (uint32_t)get_us_clock();   /* MOD41 */
@@ -1859,9 +1890,10 @@ static void sw_stop_wait(uint32_t *b)
         uint32_t p = MEM(0xC0F04A08u) & 0x3FFFFFFFu, rows = 0xFFFFu;
         if (p >= 0x0C580000u && p < 0x0C580000u + 0x880000u) rows = (p - 0x0C580000u) / 3808u;
         else if (p >= 0x11680000u && p < 0x11680000u + 0x880000u) rows = (p - 0x11680000u) / 3808u;
-        if (p == dv_lastp) dv_drop++; else if (rows == 0xFFFFu) dv_other++; else if (rows >= 2200u) dv_full++; else dv_part++;
-        dv_lastp = p; dv_lastrows = rows;
+        if (p == dv_lastp) dv_drop++; else if (rows == 0xFFFFu) dv_other++; else if (rows >= 2200u) { dv_full++; ser_cf++; } else dv_part++;
+        dv_lastp = p; dv_lastrows = rows; ser_cs++;   /* SER1: kumulativni (celych snimku developu / STOPu) */
     }
+    if (ser_on) { uint32_t c1 = (uint32_t)shamem_read(0xC0F05024u); ser_conn1_last = c1; if (c1 == 0x0Eu && !e3_route) ser_conn1_bad++; }   /* SER1: conn 1 mimo test */
     if (e2_state == 2u) e2_rollback();                                        /* PLAY2 */
     else if (e2_state == 3u && e2_rows_i < 4u) e2_rows_after[e2_rows_i++] = dv_lastrows;
     /* BETA5: cekani na RAW + abort JEN ZA REC. FIRE_ALPHA: po REC lag / po reinitu 1 s cisto pak lag — cekani/abort bezelo kazdy snimek
@@ -1914,6 +1946,42 @@ static uint32_t e12_a[E12_N], e12_v[E12_N], e12_nv[E12_N]; static uint8_t e12_sr
 static uint32_t e12_map(uint32_t r, uint32_t v)
 {
     if (!e3_route) return v;
+    if (TB_ON()) {   /* SER17 TA2-1: vstup A z portu 2 + pad A; IN-B smerovani ne; 37xxx port-2 selektor jako S0 */
+        switch (r) {
+            case 0xC0F3801Cu: return 0x22u;
+            case 0xC0F38088u: return 0x00020130u;
+            case 0xC0F38080u: return 0x08E80002u;
+            case 0xC0F38090u: return 0x00030000u;
+            case 0xC0F38094u: return 0x08EB0000u | (v & 0xFFFFu);
+            case 0xC0F37010u: return (v & ~0x1C0u) | 0x81u;
+            case 0xC0F37000u: case 0xC0F37004u: case 0xC0F37008u: return 0u;
+            case 0xC0F3702Cu: return (v & ~0x3Fu) | 1u;
+            case 0xC0F37074u: return (v & ~0x3F00u) | 0xE00u;
+        }
+        return v;
+    }
+    if (TA_ON()) {   /* SER15 T-A: pad IN-A jako foto cesta, SHAD (vstup senzoru) vypnout; IN-B mapovani NE */
+        switch (r) {
+            case 0xC0F38088u: return 0x00020130u;
+            case 0xC0F38080u: return 0x08E80002u;
+            case 0xC0F38090u: return 0x00030000u;
+            case 0xC0F38094u: return 0x08EB0000u;
+            case 0xC0F08020u: return v == 1u ? 0x80000000u : v;
+        }
+        if (ser_fl & SV_TA2) switch (r) {
+            case 0xC0F37070u: return 0x00001C12u;
+            case 0xC0F37078u: return 0x04181205u;
+            case 0xC0F3707Cu: return 0x00000012u;
+            case 0xC0F37074u: return 0x00180012u;
+        }
+        return v;
+    }
+    if (ser_on && (ser_fl & SV_ALT_SET) && SER_ALTREG(r)) {   /* SER1 T4: lichy snimek testu = sada B, sudy = A */
+        uint32_t u = v & ~0x40000000u;
+        if ((e3_done & 1u) && u >= 0x0B600000u && u < 0x0C580000u) { ser_alt_sub++; return v + 0x5100000u; }
+        if (!(e3_done & 1u) && u >= 0x10700000u && u < 0x11680000u) { ser_alt_sub++; return v - 0x5100000u; }
+        return v;
+    }
     switch (r) {
         case 0xC0F3881Cu: return 0x22u;
         case 0xC0F38120u: return 2u;
@@ -1943,10 +2011,19 @@ static void e12_list(uint32_t *b)   /* pair-list: {reg,val}..., 0xFFFFFFFF */
         e12_note(r, v, nv, 2);
     }
 }
+static volatile uint32_t dec_sup = 0, dec_sup_n = 0, dec_sup_rom = 0;
+static uint32_t dec_sup_stop[64], dec_sup_start[64];
 static void rov_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
 {
     sw_stop_wait((uint32_t *)regs[0]);   /* MOD39 */
     hd_start_note((uint32_t *)regs[0]);  /* MOD41 */
+    if (dec_sup == 3u) { static uint32_t empty3[2] = { 0xFFFFFFFFu, 0 }; regs[0] = (uint32_t)empty3; dec_sup_n++; }   /* SER12 L10a: VSECHNY listy prazdne */
+    else if (dec_sup) {   /* SER7: za dekodu v LV podvrhnout STOP/START list kopii BEZ dvojice C0F08090 (PACK32), ROM list nejde prepsat */
+        uint32_t a = regs[0] & 0x0FFFFFFFu;
+        static uint32_t empty[2] = { 0xFFFFFFFFu, 0 };
+        if (a == (0xFF95C360u & 0x0FFFFFFFu)) { if (regs[0] >= 0xF0000000u) dec_sup_rom++; regs[0] = (uint32_t)(dec_sup == 2u ? empty : dec_sup_stop); dec_sup_n++; }
+        else if (a == (0xFF95C2F8u & 0x0FFFFFFFu)) { regs[0] = (uint32_t)(dec_sup == 2u ? empty : dec_sup_start); dec_sup_n++; }
+    }
     if (e2_arm || e3_left || e3_route) e12_list((uint32_t *)regs[0]);   /* PLAY12 */
     if (!lvfix_on) return;   /* LVFIX3 prepinac */
     if (FAST_HOOKS) { rov_fast(regs); return; }
@@ -12088,7 +12165,7 @@ static void wd_step(uint32_t now, int sec)   /* BETA9: 5×/s registry, 1×/s sta
             prev_h = h; wd_frozen = (same_s >= 2u);
         }
     }
-    if (!WD_ON || !wd_menu || !lvfix_on || !lv || LV_PAUSED || lv_dispsize != 1 || gui_menu_shown() || !pset_armed || !init_gate())
+    if (!WD_ON || !wd_menu || ser_on || !lvfix_on || !lv || LV_PAUSED || lv_dispsize != 1 || gui_menu_shown() || !pset_armed || !init_gate())
         { wd_okrun = 0; wd_badrun = 0; return; }
     uint32_t cur[WD_NR]; int same = 1;
     for (int i = 0; i < WD_NR; i++) { cur[i] = shamem_read(wd_reg[i]); if (cur[i] != prev[i]) same = 0; prev[i] = cur[i]; }
@@ -12194,14 +12271,35 @@ static int e2_ret = -1, e2_menu = 0;
 static volatile uint32_t e2_arm = 0, e2_state = 0, e2_t0 = 0, e2_rd_t = 0, e2_rd_n = 0, e2_src = 0, e2_ch13_stop = 0, e2_ch13_act = 0, e2_rb_t = 0, e2_kick = 0;
 static volatile uint32_t e2_rows_after[4], e2_rows_i = 0;
 static uint32_t d8_mid13[48], d8_mid14[48]; static volatile uint32_t d4_n;   /* PLAY8: ch13/14 v okamziku dojeti ch08 (uprostred snimku) */
+static volatile uint32_t sp_half = 0, sp_src2 = 0, sp_n = 0;
+static void sp_tick(int last_expiry, void *priv)   /* SER13 T-C: druha polovina zdroje */
+{
+    static struct edmac_info inf2; memset(&inf2, 0, sizeof(inf2)); inf2.xb = 3640u; inf2.yb = 2341u - 1171u;
+    SetEDmac(0x2Au, (void *)sp_src2, &inf2, 0x1000); StartEDmac(0x2Au, 2); sp_n++;   /* E18_CH */
+}
 static void e2_rd_done(void *ctx) { e2_rd_t = (uint32_t)get_us_clock(); e2_rd_n++;
+    if (sp_half == 1u) { sp_half = 2; SetHPTimerAfterNow(5000, sp_tick, sp_tick, 0); }
     if (d4_n < 48u) { d8_mid13[d4_n] = (MEM(0xC0F26308u) & 0x3FFFFFFFu) | ((MEM(0xC0F26300u) & 1u) << 31); d8_mid14[d4_n] = (MEM(0xC0F26408u) & 0x3FFFFFFFu) | ((MEM(0xC0F26400u) & 1u) << 31); } }
 /* PLAY3e — VARIANTA D (agent 6, Canon EEKO RshdShrek/RawToSsraw sada): pamet (port 2 = UNPACK24 08070) jde do VSTUPU B
  * (38804/38860, route 3881C=0x22, konfig blok B = blok A +0x800), vystup A (ch 0x13/0x14) cte vstup B pres 38120=2 (+38018=1).
  * Vstup A zustava na prepro (3801C=0x21, 38800) ⇒ prepro ma konzumenta. Smerovani PRED per-snimkovym latchem 380F0 0→1 (ff50a2f0,
  * _EngDrvOut ⇒ engio hook pri zapisu 380F0=0), start pameti na C0F42000=1 (po Canon enables). STOP: stop vstupu B/portu 2; po
  * poslednim snimku smerovani zpet PRED dalsim latchem. */
-#define W(a, v) (*(volatile uint32_t *)(a) = (v))
+/* SER1: denik nasich zapisu (stin shamem nase W() neukaze) — hash 256, posledni hodnota + pocet; jen kdyz bezi serie */
+#define JR_N 256u
+static uint32_t jr_a[JR_N], jr_v[JR_N], jr_c[JR_N]; static volatile uint32_t jr_n = 0, jr_full = 0;
+static inline void hw_w(uint32_t a, uint32_t v)
+{
+    *(volatile uint32_t *)a = v;
+    if (!ser_on) return;
+    uint32_t h = ((a >> 2) ^ (a >> 11)) & (JR_N - 1u);
+    for (uint32_t k = 0; k < 16u; k++, h = (h + 1u) & (JR_N - 1u)) {
+        if (jr_a[h] == a) { jr_v[h] = v; jr_c[h]++; return; }
+        if (!jr_a[h]) { jr_a[h] = a; jr_v[h] = v; jr_c[h] = 1; jr_n++; return; }
+    }
+    jr_full++;
+}
+#define W(a, v) hw_w((uint32_t)(a), (uint32_t)(v))
 static volatile uint32_t e3_route = 0;   /* smerovani do vstupu B aktivni */
 static volatile uint32_t e3_p1 = 0, e3_p2 = 0, e3_p_saved = 0;   /* PLAY4b: puvodni SSLT p1/p2 */
 /* PLAY4: diagnostika po snimcich testu — ch13/ch14 ukazatel+bezi pri STOPu, ch08 dojel+cas, pocet uloh developu (ply_calls) */
@@ -12334,6 +12432,11 @@ static void e2_hookA(void)   /* engio: pred zapisem C0F380F0=0 (latch) */
 {
     if (e2_arm != 1u || !e6_first) return;   /* PLAY6: az po prvnim previnuti */
     if (MEM(0x0002D324u + 0x18u) != 0u) return;                 /* jen LV rezim s vystupem A */
+    if (TA_ON()) {   /* SER15 T-A: jen pad IN-A; IN-B, 37xxx, p1/p2 beze zmeny (LV uz IN-A pouziva) */
+        W(0xC0F38088u, 0x00020130u); W(0xC0F38080u, 0x08E80002u); W(0xC0F38090u, 0x00030000u); W(0xC0F38094u, 0x08EB0000u);
+        e3_route = 1; e2_arm = 3;
+        return;
+    }
     static const uint16_t blk[] = { 0x20, 0x24, 0x28, 0x2C, 0x64, 0x68, 0x6C, 0x70, 0x74, 0x78, 0x7C, 0x80, 0x84, 0x88, 0x8C, 0x90, 0x94, 0x98, 0x9C, 0xA0, 0xA4,
                                     0x3D0, 0x3D4, 0x3D8, 0x3DC,
                                     /* PLAY26 (agent 10: EEKO FUN_01e0d8a8 = blok zpracovani IN-B 0x830..0x858 + 0xBC0..0xBCC): zisky 3C/40, klip 50/54, 5C */
@@ -12341,8 +12444,15 @@ static void e2_hookA(void)   /* engio: pred zapisem C0F380F0=0 (latch) */
     for (unsigned i = 0; i < sizeof(blk) / 2; i++) W(0xC0F38000u + 0x800u + blk[i], (uint32_t)shamem_read(0xC0F38000u + blk[i]));   /* blok A → B */
     /* PLAY5 (agent 8): LV blok A = NE-pad rezim (38888=0x20030, 38880 H−3) — posledni radky dotlaci dalsi snimek ze senzoru; z pameti nic
      * neprijde ⇒ ch13/14 stoji na L0 r. 2271. Pad rezim (Canon pametova cesta): IN si vyrobi 3 radky navic ⇒ snimek se dokonci. */
+    if (ser_on && (ser_fl & SV_PAD_OFF)) {   /* SER1 T5: LV (ne-pad) hodnoty z rozboru agenta */
+        W(0xC0F38888u, 0x00020030u); W(0xC0F38880u, 0x08E50002u); W(0xC0F38890u, 0u); W(0xC0F38894u, 0x08E80000u);
+    } else {
+    if (TB_ON()) { W(0xC0F38088u, 0x00020130u); W(0xC0F38080u, 0x08E80002u); W(0xC0F38090u, 0x00030000u);
+                   W(0xC0F38094u, 0x08EB0000u | ((uint32_t)shamem_read(0xC0F38094u) & 0xFFFFu)); }   /* SER17: pad do A */
     W(0xC0F38888u, 0x00020130u); W(0xC0F38880u, 0x08E80002u); W(0xC0F38890u, 0x00030000u);
     W(0xC0F38894u, 0x08EB0000u | ((uint32_t)shamem_read(0xC0F38094u) & 0xFFFFu));
+    }
+    if (!e13_saved && ser_on && ser_base_ok) { for (int k = 0; k < 6; k++) e14_o[k] = ser_b14[k]; e13_orig = e14_o[3]; e13_saved = 1; }   /* SER1: baseline jen z T0 */
     if (!e13_saved) { for (int k = 0; k < 6; k++) e14_o[k] = (uint32_t)shamem_read(e14_r[k]); e13_orig = e14_o[3]; e13_saved = 1; }
     W(0xC0F37000u, 0); W(0xC0F37004u, 0); W(0xC0F37008u, 0);                              /* PLAY14: sada ARM ff512f78 v Canon poradi */
     W(0xC0F37010u, (e14_o[3] & ~0x1C0u) | 0x80u);
@@ -12351,23 +12461,27 @@ static void e2_hookA(void)   /* engio: pred zapisem C0F380F0=0 (latch) */
     if (E34_W1952) {   /* PLAY34 (agent 10e, EEKO 09e08 vzorce, q=W/4=488): vstup B pro W=1952 px (xb 3416 sude), H=2280 */
         /* PLAY36: q=520 (W=2080 = cely radek RAW, xb 3640, bez mezery off1b) — vzorce agent 10e */
         /* PLAY37: vstup 2080 px (38870 q_in-1 = 519), orez 3887C = zacatek 16 | konec 16+486 (vystup q=487 jako vystup A); 38878/38884/388A0/388A4 = LV (kopie A) */
-        W(0xC0F38870u, 0x08E70207u); W(0xC0F3887Cu, (16u + 486u) << 16 | 16u);
+        if (!(ser_on && (ser_fl & SV_NO_870))) { W(0xC0F38870u, ser_on ? ser_r38870 : 0x08E70207u); W(0xC0F3887Cu, ser_on ? ser_r3887C : ((16u + 486u) << 16 | 16u)); }   /* SER1 T1/T1b */
     }
+    if (ser_on && ser_xreg) W(ser_xreg, ser_xval);   /* SER6: 1 promenna IN-B (PA/PB/PC/BC) po kopii A→B a padu */
+    if (ser_on && ser_xl) for (const uint32_t *xp = ser_xl; xp[0]; xp += 2) W(xp[0], xp[1]);   /* SER9: koherentni sada */
     W(0xC0F08214u, 0); W(0xC0F08DB0u, 0);   /* PLAY9 (agent 10, EEKO FUN_01e13a72): otevreni privodu portu 2; LV ma 1 */
     W(0xC0F38804u, 0x80000000u); W(0xC0F38860u, 0);                                   /* reset vstupu B */
-    W(0xC0F3881Cu, 0x22u); W(0xC0F38120u, 2); W(0xC0F38018u, 1); W(0xC0F38124u, 0);    /* B ← port 2; vystup A ← vstup B */
+    if (TB_ON()) W(0xC0F3801Cu, 0x22u);   /* SER17: A ← port 2 (DSUNPACK); vystup A ← vstup A (nativne) */
+    else { W(0xC0F3881Cu, 0x22u); W(0xC0F38120u, 2); W(0xC0F38018u, 1); W(0xC0F38124u, 0); }    /* B ← port 2; vystup A ← vstup B */
     if (!E21_DS) { W(0xC0F08BB8u, 1); W(0xC0F08074u, 0x20u); W(0xC0F08260u, 0); W(0xC0F08BC0u, 1);    /* UNPACK24 14 bit */
     W(0xC0F08BB8u, 0); W(0xC0F08BB8u, 1); }
     else {   /* PLAY21: cesta Canon „Zpracovani RAW“ (LVM01 3418 ms): rozbalovac 08060 na conn 1, 37270/37274, 37010 bit0 */
-        if (!e21_saved) { e21_o37274 = (uint32_t)shamem_read(0xC0F37274u); e21_saved = 1; }
+        if (!e21_saved) { e21_o37274 = (ser_on && ser_base_ok) ? ser_b37274 : (uint32_t)shamem_read(0xC0F37274u); e21_saved = 1; }
         W(0xC0F37010u, ((e14_o[3] & ~0x1C0u) | 0x80u) | 1u);
         W(0xC0F37270u, 0x80000000u); W(0xC0F37274u, 2u);
         W(0xC0F08060u, 0x80000000u); W(0xC0F08064u, E23_FMT); W(0xC0F08068u, 0); W(0xC0F08104u, 0); W(0xC0F08274u, 0); W(0xC0F08BA8u, 1);   /* PLAY33: rezim pristupu p7=2 (Canon RawToSsraw: DM_EN 0, mode2 1) — agent 10d */
     }
     /* PLAY4b (agent 7): LV per snimek ff509c6c(p1=2 port1, p2=0x10011 IN-A) ⇒ port1/IN-A bez konzumenta ⇒ backpressure ⇒ stall.
      * Canon pametova cesta: p1=4 (port2), p2=0x40002 (IN-B + zdroj vystupu A = IN-B) ⇒ prepsat SSLT stav, Canon start/stop to udela sam. */
-    if (!e3_p_saved) { e3_p1 = MEM(0x0002D324u + 0x24u); e3_p2 = MEM(0x0002D324u + 0x28u); e3_p_saved = 1; }
-    MEM(0x0002D324u + 0x24u) = 4u; MEM(0x0002D324u + 0x28u) = 0x40002u;
+    if (!e3_p_saved) { e3_p1 = (ser_on && ser_base_ok) ? ser_bp1 : MEM(0x0002D324u + 0x24u); e3_p2 = (ser_on && ser_base_ok) ? ser_bp2 : MEM(0x0002D324u + 0x28u); e3_p_saved = 1; }
+    if (TB_ON()) { if (!(ser_fl & SV_TBN)) { MEM(0x0002D324u + 0x24u) = 4u; MEM(0x0002D324u + 0x28u) = 0x10011u; } }   /* SER17: port 2 + IN-A */
+    else { MEM(0x0002D324u + 0x24u) = 4u; MEM(0x0002D324u + 0x28u) = 0x40002u; }
     e3_route = 1; e2_arm = 3;                                                          /* ⇒ Canon ted udela latch 380F0 0→1 */
 }
 /* PLAY11 — PORADI STARTU jako Canon (agent 10: EEKO 1ad9a/c9fe case 6): StartEDmac wA/wB (ch13/14) → enable Shreku
@@ -12388,7 +12502,7 @@ static volatile uint32_t e38_n = 0, e38_ab = 0, e38_on = 0, e38_cont = 0, e38_lo
 static void e38_tick(int last_expiry, void *priv)
 {
     if (!e38_on && !e38_cont) { e38_loop = 0; return; }
-    if (MEM(0xC0F04400u) & 1u) { AbortEDmac(4u); e38_ab++; }
+    if (MEM(0xC0F04400u) & 1u) { if (ser_on && (ser_fl & SV_NO_CH4AB)) ser_ch4_seen++; else { AbortEDmac(4u); e38_ab++; } }   /* SER1 T3 */
     if (e38_cont || ++e38_n < 30u) SetHPTimerAfterNow(200, e38_tick, e38_tick, 0); else { e38_on = 0; e38_loop = 0; }
 }
 static void e11_tick(int last_expiry, void *priv)
@@ -12399,12 +12513,18 @@ static void e11_tick(int last_expiry, void *priv)
     if (e2_state != 2u) return;
     if (run13) e11_ok++; else e11_to++;
     if (d4_n < 48u) e11_w[d4_n] = (now - e11_t) | (run13 ? 0 : 0x80000000u);
-    *(volatile uint32_t *)0xC0F38804u = 1; *(volatile uint32_t *)0xC0F38860u = 1; *(volatile uint32_t *)0xC0F38808u = 1;
-    if (E21_DS) { *(volatile uint32_t *)0xC0F37270u = 1; *(volatile uint32_t *)0xC0F08060u = 1; }   /* PLAY21 */
-    else *(volatile uint32_t *)0xC0F08070u = 1;
+    if (TA_ON()) {   /* SER15 T-A: nejdriv RD, pak ctecka 085D0=1 (poradi foto cesty ff3a98bc) */
+        e2_t0 = (uint32_t)get_us_clock();
+        StartEDmac(E18_CH, 2);
+        W(0xC0F085D0u, 1);
+    } else {
+    if (!TB_ON()) { W(0xC0F38804u, 1); W(0xC0F38860u, 1); W(0xC0F38808u, 1); }   /* SER1: pres denik; SER17: IN-B nestartovat */
+    if (E21_DS) { W(0xC0F37270u, 1); W(0xC0F08060u, 1); }   /* PLAY21 */
+    else W(0xC0F08070u, 1);
     e2_t0 = (uint32_t)get_us_clock();
     StartEDmac(E18_CH, 2);
-    if (MEM(0xC0F04400u) & 1u) { AbortEDmac(4u); e38_ab++; }
+    }
+    if (MEM(0xC0F04400u) & 1u) { if (ser_on && (ser_fl & SV_NO_CH4AB)) ser_ch4_seen++; else { AbortEDmac(4u); e38_ab++; } }   /* SER1 T3 */
     e38_n = 0; e38_on = 1; if (!e38_loop) { e38_loop = 1; SetHPTimerAfterNow(200, e38_tick, e38_tick, 0); }   /* PLAY38 (PLAY40: jediny timer) */
     if (d4_n == 10u && !e32_n) { e32_t0 = e2_t0; e32_src = e2_src; e32_on = 1; SetHPTimerAfterNow(500, e32_tick, e32_tick, 0); }   /* PLAY32 */
 }
@@ -12416,12 +12536,31 @@ static void e2_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* engio: C0
     uint32_t src = MEM(0x25F1Cu + 0x34u);
     if (src) src += E3_SHIFT * 3640u;
     if (E10_PAT && E10_PAT != 4) src = 0x40000000u | (uint32_t)e10_pat;   /* PLAY10: vzor (nekesovany alias) */
-    if (E10_PAT == 4) src = e39_buf ? (0x40000000u | (uint32_t)e39_buf) : 0;   /* PLAY39 */                         /* E3: posun o 300 radku ⇒ viditelny rozdil */
+    if (E10_PAT == 4) src = e39_buf ? (0x40000000u | (uint32_t)e39_buf) : 0;   /* PLAY39 */
+    if (ser_on && (ser_fl & SV_SEQ) && ser_seq_n) src = 0x40000000u | (uint32_t)ser_seq[(e3_done / (ser_seq_hold ? ser_seq_hold : 1u)) % ser_seq_n];   /* SER24: dalsi snimek klipu */
+    if (src && ser_on && (ser_fl & SV_ALT_SRC) && (e3_done & 1u)) src += 280u;   /* SER1 T2: +160 px = doplnkova sachovnice na lichych snimcich */                         /* E3: posun o 300 radku ⇒ viditelny rozdil */
     e2_src = src;
     if (!src) { e3_left = 1; e2_state = 2; return; }   /* PLAY40: bez zdroje ⇒ 1 prazdny snimek + NORMALNI uklid (stav 9 nechaval p1/p2 v pametovem rezimu ⇒ zamrznuti i po reinitu) */
     static struct edmac_info inf; memset(&inf, 0, sizeof(inf)); inf.xb = 3640u; inf.yb = 2309u + E4_EXTRA; if (E10_PAT && E10_PAT != 4) inf.off1b = (unsigned)-3640;
     if (!E10_PAT && !E34_W1952) { inf.xb = 3409u; inf.off1b = 3640u - 3409u; src += 98u; }
-    if ((!E10_PAT || E10_PAT == 4) && E34_W1952) { inf.xb = 3640u; inf.off1b = 0u; inf.yb = (E10_PAT == 4) ? 2341u : 2279u; }   /* PLAY41: PLAY40 L0 = sachovnice, ale ch13 ~107 kB pred koncem ⇒ vice radku (PLAY21 2342 ⇒ flagy 1) */   /* PLAY36: cele radky, bez off1b (PLAY35: vzor s celymi radky OK) */   /* PLAY34: EDMAC nuluje bit0 xb/off1b (maska 0x7FFFFFFE) ⇒ sude; vstup B cte presne H=2280 r. */   /* PLAY30: IN-B sirka 1948 px (38878 W/4=487) = 3409 B; zbytek radku preskocit, vystredit +56 px */   /* 2310 r. = vstup B (38824) + PLAY4c: radky navic na vyprazdneni Shreku */
+    if ((!E10_PAT || E10_PAT == 4) && E34_W1952) { inf.xb = 3640u; inf.off1b = 0u; inf.yb = (E10_PAT == 4) ? 2341u : 2279u; }
+    sp_half = 0;
+    if (src && ser_on && (ser_fl & SV_SPLIT)) { sp_src2 = src + 1171u * 3640u; inf.yb = 1170u; sp_half = 1; }   /* SER13 T-C: 1. polovina, 2. z e2_rd_done + 5 ms */
+    if (ser_on && (ser_fl & SV_P4096)) inf.off1b = 456u;   /* SER9 T2: zdroj s rozteci 4096 B */   /* PLAY41: PLAY40 L0 = sachovnice, ale ch13 ~107 kB pred koncem ⇒ vice radku (PLAY21 2342 ⇒ flagy 1) */   /* PLAY36: cele radky, bez off1b (PLAY35: vzor s celymi radky OK) */   /* PLAY34: EDMAC nuluje bit0 xb/off1b (maska 0x7FFFFFFE) ⇒ sude; vstup B cte presne H=2280 r. */   /* PLAY30: IN-B sirka 1948 px (38878 W/4=487) = 3409 B; zbytek radku preskocit, vystredit +56 px */   /* 2310 r. = vstup B (38824) + PLAY4c: radky navic na vyprazdneni Shreku */
+    if (TA_ON()) {   /* SER15 T-A: ctecka 085D0 + retez DEFM jako foto, RD 0x2A na RCon8, 2312 r. od zacatku bufferu */
+        static const uint32_t ch[8] = { 0x80010900u, 0x80030F00u, 0x80040F00u, 0x80050F00u, 0x80060F00u, 0, 0, 0 };
+        for (int k = 0; k < 8; k++) W(0xC0F08D70u + 4u * (uint32_t)k, ch[k]);
+        W(0xC0F085D4u, 2u); W(0xC0F085D8u, 0x09050207u); W(0xC0F085DCu, 0u); W(0xC0F08D3Cu, 1u);
+        if (ser_fl & SV_TA2) { W(0xC0F37070u, 0x00001C12u); W(0xC0F37078u, 0x04181205u); W(0xC0F3707Cu, 0x12u); W(0xC0F37074u, 0x00180012u); }
+        inf.xb = 3640u; inf.off1b = 0u; inf.yb = 2311u; sp_half = 0;
+        ConnectReadEDmac(E18_CH, 8u);
+        SetEDmac(E18_CH, (void *)src, &inf, 0x1000);
+        e11_t = (uint32_t)get_us_clock(); e11_n = 0;
+        SetHPTimerAfterNow(50, e11_tick, e11_tick, 0);
+        e2_state = 2;
+        if (d4_n < D4_N) e7_regs(e7_st[d4_n]);
+        return;
+    }
     ConnectReadEDmac(E18_CH, E21_DS ? 1u : 0u);   /* PLAY21: Canon RAW processing C0F05024=0xD ⇒ conn 1 */   /* PLAY20: baze ConnectRead = C0F05020 (ROM lit. ffa03098) ⇒ Canon C0F05020=0xC = CONN 0 ← ch 0x28; conn 8 = zivy retezec (PLAY18) */ //   /* PLAY18: RD = ch 0x28 jako Canon (ff512f78 arg, LVM00 C0F05020=0xC) */ //   /* PLAY17: ffa02f28 = MEM(C0F05000+4*conn)=idx kanalu; Canon C0F05020=0xC = conn 8 ← ch 0x28 ⇒ UNPACK24 z pameti = CONN 8 */
     SetEDmac(E18_CH, (void *)src, &inf, 0x1000);   /* PLAY33: +4 bit12 (p7=2, EEKO FUN_01e02d34); 0x20000 = fakticky 0 (StartEDmac prepise b16..18) */
     e11_t = (uint32_t)get_us_clock(); e11_n = 0;
@@ -12430,6 +12569,8 @@ static void e2_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* engio: C0
     if (d4_n < D4_N) e7_regs(e7_st[d4_n]);
     if (d4_n == 10u) e7_block(2);
 }
+static uint32_t ser_mb[D4_N][3];   /* SER1 MB1 */
+static void e2_finish(void);
 static void e2_rollback(void)   /* STOP list kazdeho snimku testu */
 {
     e2_ch13_stop = MEM(0xC0F26308u); e2_ch13_act = MEM(0xC0F26300u) & 1u;
@@ -12442,8 +12583,18 @@ static void e2_rollback(void)   /* STOP list kazdeho snimku testu */
         d4_rd[i] = e2_rd_n ? (e2_rd_t - e2_t0) : 0xFFFFFFFFu;
         d4_ply[i] = ply_calls - d4_ply0; d4_ply0 = ply_calls;
         d4_fl[i] = (MEM(0x0002D324u + 4u) & 0xFFFFu) | (MEM(0x0002D324u + 8u) << 16);
-        d4_int[i] = (MEM(0xC0F380E8u) & 0xFFFFu) | (MEM(0xC0F388E8u) << 16); }
+        d4_int[i] = (MEM(0xC0F380E8u) & 0xFFFFu) | (MEM(0xC0F388E8u) << 16);
+        {   uint32_t S = MEM(0x25E50u);   /* SER1 MB1: MEMNAVI pocitadla alloc/free + sady (stridaji se sady A/B?) */
+            if (S >= 0x1000u && S < 0x40000000u && !(S & 3u)) { ser_mb[i][0] = MEM(S + 0xCCu); ser_mb[i][1] = MEM(S + 0xD0u); ser_mb[i][2] = MEM(S + 0x54u); }
+            else ser_mb[i][0] = ser_mb[i][1] = ser_mb[i][2] = 0xDEADu; } }
     if (MEM(E18_BASE) & 1u) AbortEDmac(E18_CH);            /* ch 0x08 base C0F04800 */
+    if (TB_ON() && e3_left <= 1u) { W(0xC0F3801Cu, 0x21u); W(0xC0F38088u, 0x00020030u); W(0xC0F38080u, 0x08E50002u); W(0xC0F38090u, 0u); W(0xC0F38094u, 0x08E80000u); }   /* SER17 */
+    if (TA_ON()) {   /* SER15 T-A: ctecku stop; na poslednim snimku RCon8 zpet na RD 0x0B (jinak DEFM bez tabulky ⇒ zamrznuti jako PLAY19) */
+        W(0xC0F085D0u, 0x80000000u); W(0xC0F08D3Cu, 0u);
+        if (e3_left <= 1u && (ser_fl & SV_TA2)) { W(0xC0F37070u, ta2_save[0]); W(0xC0F37078u, ta2_save[1]); W(0xC0F3707Cu, ta2_save[2]); W(0xC0F37074u, ta2_save[3]); }
+        if (e3_left <= 1u) { ConnectReadEDmac(0x0Bu, 8u);
+            W(0xC0F38088u, 0x00020030u); W(0xC0F38080u, 0x08E50002u); W(0xC0F38090u, 0u); W(0xC0F38094u, 0x08E80000u); }
+    }
     /* PLAY6: abort-only (PLAY4d) nahrazen previnutim ch13/14 na zastaveni SSLT (e6_rewind) */
     if (E21_DS) { W(0xC0F08060u, 0x80000000u); W(0xC0F37270u, 0x80000000u); }   /* PLAY21 */
     W(0xC0F08070u, 0x80000000u); W(0xC0F38808u, 0); W(0xC0F38804u, 0x80000000u); W(0xC0F38860u, 0);
@@ -12454,7 +12605,12 @@ static void e2_rollback(void)   /* STOP list kazdeho snimku testu */
         if (e2_rd_n && d > e3_rdmax) e3_rdmax = d;
         e3_done++;
         if (e3_left > 1u) { e3_left--; e2_rd_n = 0; e2_arm = 1; e2_state = 0; e2_rows_i = 0; }   /* dalsi snimek (smerovani zustava) */
-        else {
+        else e2_finish();
+    }
+}
+static void e2_finish(void)   /* konec testu (STOP list posledniho snimku; SER1: i nouzove z rl_task) */
+{
+        {
             e3_left = 0;
             W(0xC0F38120u, 0); W(0xC0F38018u, 0); W(0xC0F3881Cu, 0);   /* konec: smerovani zpet PRED dalsim latchem */
             if (e3_p_saved) { MEM(0x0002D324u + 0x24u) = e3_p1; MEM(0x0002D324u + 0x28u) = e3_p2; e3_p_saved = 0; }   /* PLAY4b: SSLT p1/p2 zpet */
@@ -12465,7 +12621,6 @@ static void e2_rollback(void)   /* STOP list kazdeho snimku testu */
             if (e13_saved) { for (int k = 5; k >= 0; k--) W(e14_r[k], e14_o[k]); e13_saved = 0; }   /* PLAY14 zpet (opacne) */   /* PLAY9: zpet na LV (EEKO FUN_01e13acc) */
             e3_route = 0;
         }
-    }
 }
 #undef W
 /* PLAY3b: objektivni dukaz — svisly jasovy profil develop vystupu (Y z UYVY, 3808 B/r., 2266 r., pasy po 8 r., 60 vzorku/pas)
@@ -12489,7 +12644,8 @@ static uint32_t pf_take(uint16_t *out)
 static void e2_write(void)
 {
     char fn[32]; uint32_t sz; int i;
-    if (e7_idx >= 0) { i = e7_idx; snprintf(fn, sizeof(fn), "ML/LOGS/LVE%02d.TXT", i); }
+    if (ser_on) { i = 0; snprintf(fn, sizeof(fn), "ML/LOGS/S%02dV%X.TXT", (int)ser_idx, (unsigned)ser_vi); }   /* SER1 */
+    else if (e7_idx >= 0) { i = e7_idx; snprintf(fn, sizeof(fn), "ML/LOGS/LVE%02d.TXT", i); }
     else { for (i = 0; i < 100; i++) { snprintf(fn, sizeof(fn), "ML/LOGS/LVE%02d.TXT", i); if (FIO_GetFileSize(fn, &sz) != 0) break; } }
     if (i >= 100) return;
     FILE *f = FIO_CreateFile(fn); if (!f) return;
@@ -12563,8 +12719,2333 @@ static void e2_write(void)
         pf_have = 0;
     }
     FIO_CloseFile(f);
-    beep(); NotifyBox(3000, "E2 log %s", fn);
+    if (!ser_on) { beep(); NotifyBox(3000, "E2 log %s", fn); }
 }
+/* ═══ SER1 — SERIE TESTU PREHRAVANI (02.10.) ═══════════════════════════════════════════════════════════════════
+ * Spousteni BEZ MENU: na karte ML/SERIE.CFG (pismena serii, napr. "ABC") ⇒ 5 s po startu 1x3 LV (FIRE, menu zavrene, ne REC)
+ * vlastni task projede serie; po dokonceni CFG ⇒ SERIE.DON. Za behu varianty NIC na kartu (zachyceni do RAM, zapis az po variante).
+ * A (raw ON): T0 R1 T1 T1b T2 T4 R2 T5 T6 · B (raw OFF): T0 R1 T3 · C (pasivne): MLV hlavicky + rychlost cteni A:/B:.
+ * Vystup: ML/LOGS/SnnSUM.TXT (souhrn + VERDIKTY, prepisuje se po kazde variante), SnnVk.TXT (log E2), SnnVkM.TXT (MB1, denik, otisk),
+ * SnnVkL.BIN (L0 A|B pruh 512 B × 2368 r.), SnnVkD.BIN (develop A|B kazdy 16. r.), SnnVkC.422 (LCD). Nastroj: tools/ser_analyze.py */
+#define SER_MARK "ML/SER28.DON"
+typedef struct { const char *name; uint32_t fl, frames, r70, r7C, xreg, xval; const uint32_t *xl; } ser_var_t;   /* SER6: xreg/xval; SER9: xl = {reg,val}…,0 */
+#define R70_P43 0x08E70207u
+#define R7C_P43 ((16u + 486u) << 16 | 16u)
+#define R70_T1  0x08E701E6u
+static const ser_var_t ser_A[] = {   /* SER2: zaklad T1b (SER1: zkoseni 0) */
+    { "T1b zaklad",             SV_NO_870,                            48u,  R70_T1,  R7C_P43 },
+    { "T1b+zdroj stridave",     SV_NO_870 | SV_ALT_SRC,               48u,  R70_T1,  R7C_P43 },
+    { "T1b+zdroj+sady strid.",  SV_NO_870 | SV_ALT_SRC | SV_ALT_SET,  48u,  R70_T1,  R7C_P43 },
+};
+static const ser_var_t ser_B[] = {
+    { "T1b raw OFF (kontrola)", SV_NO_870,                            48u,  R70_T1,  R7C_P43 },
+};
+static const ser_var_t ser_D4 = { "D4 MLV snimek na LCD", SV_NO_870 | SV_EXT_SRC, 240u, R70_T1, R7C_P43, 0, 0 };
+static const ser_var_t ser_D6[] = {   /* SER6: zdroj = dekodovany MLV snimek; 1 promenna na variantu (report pruhy/barva) */
+    { "M0 zaklad (SER5 D4)",       SV_NO_870 | SV_EXT_SRC, 48u, R70_T1, R7C_P43, 0, 0 },
+    { "PA 38874=0x31",             SV_NO_870 | SV_EXT_SRC, 48u, R70_T1, R7C_P43, 0xC0F38874u, 0x00000031u },
+    { "PB 38880=0x08E8000E",       SV_NO_870 | SV_EXT_SRC, 48u, R70_T1, R7C_P43, 0xC0F38880u, 0x08E8000Eu },
+    { "PC 38868=0x20A0",           SV_NO_870 | SV_EXT_SRC, 48u, R70_T1, R7C_P43, 0xC0F38868u, 0x000020A0u },
+    { "BC 3883C=0x08000800",       SV_NO_870 | SV_EXT_SRC, 48u, R70_T1, R7C_P43, 0xC0F3883Cu, 0x08000800u },
+};
+static const ser_var_t ser_D7S[] = {   /* SER7: pruhy (doplnit z reportu agenta) — zdroj = snimek po CPU cerna+WB */
+    { "S0 zaklad barvy OK",      SV_NO_870 | SV_EXT_SRC, 48u, R70_T1, R7C_P43, 0, 0 },
+    { "S1 38888=201F0 (p32 15)", SV_NO_870 | SV_EXT_SRC, 48u, R70_T1, R7C_P43, 0xC0F38888u, 0x000201F0u },
+    { "S2 3888C=46 (p35 70)",    SV_NO_870 | SV_EXT_SRC, 48u, R70_T1, R7C_P43, 0xC0F3888Cu, 0x00000046u },
+    { "S3 3888C=460000 (p36 70)", SV_NO_870 | SV_EXT_SRC, 48u, R70_T1, R7C_P43, 0xC0F3888Cu, 0x00460000u },
+};
+/* SER9 pruhy (REPORT_PRUHY_2.md): T3 delka radku vystupu A, T4 SSLT sada Canon (PLAY15), T1 koherentni q=417 (vzorce EEKO 09e08/0ae18 z hodnot bloku A q=487), T2 roztec 4096 */
+static const uint32_t xl_T4[] = { 0xC0F42020u, 0x00800080u, 0xC0F42024u, 0x80u, 0xC0F42028u, 0x200u, 0xC0F4202Cu, 0x200u, 0xC0F42030u, 0x00CD00FCu, 0xC0F42034u, 0x00020002u, 0 };
+static const uint32_t xl_T1[] = { 0xC0F38870u, 0x08E701A0u, 0xC0F38878u, 0x01A10001u, 0xC0F3887Cu, 0x01A00000u, 0xC0F38884u, 0x01A20000u, 0xC0F388A0u, 0x01A20000u, 0xC0F388A4u, 0x01A20000u,
+                                  0xC0F38134u, 0x08E301A0u, 0xC0F38150u, 0x01A40004u, 0 };
+static const ser_var_t ser_D9S[] = {
+    { "S0 zaklad",                SV_NO_870 | SV_EXT_SRC, 48u, R70_T1, R7C_P43, 0, 0, 0 },
+    { "T3 38150=0x02300004",      SV_NO_870 | SV_EXT_SRC, 48u, R70_T1, R7C_P43, 0xC0F38150u, 0x02300004u, 0 },
+    { "T4 SSLT 42020-34 Canon",   SV_NO_870 | SV_EXT_SRC, 48u, R70_T1, R7C_P43, 0, 0, xl_T4 },
+    { "T1 sada q=417",            SV_NO_870 | SV_EXT_SRC, 48u, R70_T1, R7C_P43, 0, 0, xl_T1 },
+};
+static const ser_var_t ser_D9T2 = { "T2 roztec zdroje 4096", SV_NO_870 | SV_EXT_SRC | SV_P4096, 48u, R70_T1, R7C_P43, 0, 0, 0 };
+static const uint32_t xl_T1c[] = { 0xC0F38878u, 0x01A10001u, 0xC0F3887Cu, 0x01A00000u, 0xC0F38884u, 0x01A20000u, 0xC0F388A0u, 0x01A20000u, 0xC0F388A4u, 0x01A20000u,
+                                   0xC0F38134u, 0x08E301A0u, 0xC0F38150u, 0x01A40004u, 0 };   /* SER11: q=417 BEZ 38870 (vstup zustava 487) */
+static const ser_var_t ser_D11S[] = {
+    { "S0 zaklad",               SV_NO_870 | SV_EXT_SRC, 48u, R70_T1, R7C_P43, 0, 0, 0 },
+    { "TB 38150=0x01EA0000",     SV_NO_870 | SV_EXT_SRC, 48u, R70_T1, R7C_P43, 0xC0F38150u, 0x01EA0000u, 0 },
+    { "TC 38884=0x022E0000",     SV_NO_870 | SV_EXT_SRC, 48u, R70_T1, R7C_P43, 0xC0F38884u, 0x022E0000u, 0 },
+    { "T1c q417 bez 38870",      SV_NO_870 | SV_EXT_SRC, 48u, R70_T1, R7C_P43, 0, 0, xl_T1c },
+};
+static const ser_var_t ser_D12S[] = {   /* SER12: perioda pruhu = (38884 hi + 2)/70 ⇒ sweep */
+    { "S0 38884 hi 488",          SV_NO_870 | SV_EXT_SRC, 48u, R70_T1, R7C_P43, 0, 0, 0 },
+    { "W1 38884 hi 700",          SV_NO_870 | SV_EXT_SRC, 48u, R70_T1, R7C_P43, 0xC0F38884u, 700u << 16, 0 },
+    { "W2 38884 hi 1000",         SV_NO_870 | SV_EXT_SRC, 48u, R70_T1, R7C_P43, 0xC0F38884u, 1000u << 16, 0 },
+    { "W3 38884 hi 2000",         SV_NO_870 | SV_EXT_SRC, 48u, R70_T1, R7C_P43, 0xC0F38884u, 2000u << 16, 0 },
+    { "W4 38884 hi 4000",         SV_NO_870 | SV_EXT_SRC, 48u, R70_T1, R7C_P43, 0xC0F38884u, 4000u << 16, 0 },
+    { "W5 38884 hi 0x3FFF",       SV_NO_870 | SV_EXT_SRC, 48u, R70_T1, R7C_P43, 0xC0F38884u, 0x3FFFu << 16, 0 },
+};
+static const uint32_t xl_TQ[] = { 0xC0F3887Cu, 0x01B30010u, 0xC0F38878u, 0x01A40001u, 0xC0F38134u, 0x08E301A3u, 0xC0F38150u, 0x01A70004u, 0 };
+static const ser_var_t ser_D13S[] = {   /* SER13 pruhy (REPORT_PRUHY_4): T-C deleny RD, T-K 38884=608, T-Q orez q=420 */
+    { "S0 zaklad",                SV_NO_870 | SV_EXT_SRC, 48u, R70_T1, R7C_P43, 0, 0, 0 },
+    { "TC RD 2 poloviny +5 ms",   SV_NO_870 | SV_EXT_SRC | SV_SPLIT, 48u, R70_T1, R7C_P43, 0, 0, 0 },
+    { "TK 38884 hi 608",          SV_NO_870 | SV_EXT_SRC, 48u, R70_T1, R7C_P43, 0xC0F38884u, 608u << 16, 0 },
+    { "TQ orez q=420",            SV_NO_870 | SV_EXT_SRC, 48u, R70_T1, R7C_P43, 0, 0, xl_TQ },
+};
+static const uint32_t xl_TS16[]  = { 0xC0F38880u, 0x08E80003u, 0xC0F38884u, 0x022E0000u, 0xC0F388A0u, 0x01A90000u, 0 };   /* bits 16 (p2d idx 3), 38884 hi 16·489/14−1, 388A0 hi 487·14/16−1 */
+static const uint32_t xl_TS16b[] = { 0xC0F38880u, 0x08E80003u, 0xC0F38884u, 0x022E0000u, 0xC0F388A0u, 0x01A90000u, 0xC0F08064u, 0x30u, 0 };
+static const ser_var_t ser_D14S[] = {
+    { "S0 zaklad (umisteni 152,60)", SV_NO_870 | SV_EXT_SRC, 48u, R70_T1, R7C_P43, 0, 0, 0 },
+    { "TS16 IN-B 16 bit",            SV_NO_870 | SV_EXT_SRC, 48u, R70_T1, R7C_P43, 0, 0, xl_TS16 },
+    { "TS16b +08064=0x30",           SV_NO_870 | SV_EXT_SRC, 48u, R70_T1, R7C_P43, 0, 0, xl_TS16b },
+};
+static const ser_var_t ser_D15S[] = {
+    { "S0 IN-B (umisteni 152,60)", SV_NO_870 | SV_EXT_SRC, 48u, R70_T1, R7C_P43, 0, 0, 0 },
+    { "TA1 pamet→085D0→prepro→IN-A", SV_EXT_SRC | SV_TA,  48u, R70_T1, R7C_P43, 0, 0, 0 },
+};
+static const ser_var_t ser_D16S[] = {
+    { "S0 IN-B (umisteni 152,60)", SV_NO_870 | SV_EXT_SRC, 48u, R70_T1, R7C_P43, 0, 0, 0 },
+    { "TA2 TA1 + crossbar 370xx foto", SV_EXT_SRC | SV_TA | SV_TA2, 48u, R70_T1, R7C_P43, 0, 0, 0 },
+};
+static const ser_var_t ser_D17S[] = {
+    { "S0 IN-B (umisteni 152,60)",   SV_NO_870 | SV_EXT_SRC, 48u, R70_T1, R7C_P43, 0, 0, 0 },
+    { "TB1 IN-A z portu 2, p 4/10011", SV_NO_870 | SV_EXT_SRC | SV_TB, 48u, R70_T1, R7C_P43, 0, 0, 0 },
+    { "TB2 IN-A z portu 2, p nativ",   SV_NO_870 | SV_EXT_SRC | SV_TB | SV_TBN, 48u, R70_T1, R7C_P43, 0, 0, 0 },
+};
+static const ser_var_t ser_TB1 = { "TB1 IN-A z portu 2", SV_NO_870 | SV_EXT_SRC | SV_TB, 48u, R70_T1, R7C_P43, 0, 0, 0 };
+static const ser_var_t ser_DFIN = { "FIN barvy+pruhy 10 s", SV_NO_870 | SV_EXT_SRC, 240u, R70_T1, R7C_P43, 0, 0 };
+static const ser_var_t ser_DBA = { "BA cerna -1535 (CPU)", SV_NO_870 | SV_EXT_SRC, 48u, R70_T1, R7C_P43, 0, 0 };
+static const ser_var_t ser_DBB = { "BB cerna+WB (CPU) 10 s", SV_NO_870 | SV_EXT_SRC, 240u, R70_T1, R7C_P43, 0, 0 };
+static int ser_menu = 0;
+static volatile uint32_t ser_req = 0, ser_started = 0, ser_abort = 0, ser_done = 0, ser_raw_changed = 0;
+static char ser_plan[8] = "";
+static char ser_stat[48] = "neaktivni";
+static char ser_ph[40] = ""; static volatile uint32_t ser_t_start = 0, ser_t_done = 0, ser_nv = 0;
+#define SER_PH(...) snprintf(ser_ph, sizeof(ser_ph), __VA_ARGS__)
+static void ser_draw(uint32_t now)   /* SER1b: indikace na LCD, ze serie zije (rl_task 10×/s, ne v menu) */
+{
+    if (!(ser_on || (ser_t_done && now - ser_t_done < 30000u)) || gui_menu_shown() || !lv) return;
+    uint32_t s = (now - ser_t_start) / 1000u;
+    static const char sp[4] = { '|', '/', '-', '\\' };
+    bmp_printf(FONT(FONT_MED, ser_on ? COLOR_YELLOW : COLOR_GREEN1, COLOR_BLACK), 10, 40, "SERIE %s %c %d:%02d   ", ser_on ? "BEZI" : "HOTOVO - vypni", sp[(now / 250u) & 3u], (int)(s / 60u), (int)(s % 60u));
+    bmp_printf(FONT(FONT_MED, COLOR_WHITE, COLOR_BLACK), 10, 70, "%-40s", ser_stat);
+    bmp_printf(FONT(FONT_MED, COLOR_WHITE, COLOR_BLACK), 10, 100, "%-40s", ser_ph);
+}
+/* souhrn v RAM, prepis celeho souboru po kazde variante (preziti zamrznuti) */
+static char ser_sum[49152]; static int ser_sn = 0;
+#define SP(...) do { if (ser_sn < (int)sizeof(ser_sum) - 2) { ser_sn += snprintf(ser_sum + ser_sn, sizeof(ser_sum) - ser_sn, __VA_ARGS__); \
+                     if (ser_sn > (int)sizeof(ser_sum) - 2) ser_sn = (int)sizeof(ser_sum) - 2; } } while (0)
+static void ser_flush(void)
+{
+    char fn[32]; snprintf(fn, sizeof(fn), "ML/LOGS/S%02dSUM.TXT", ser_idx);
+    FILE *f = FIO_CreateFile(fn); if (!f) return;
+    FIO_WriteFile(f, ser_sum, ser_sn); FIO_CloseFile(f);
+}
+/* ── otisk (stin shamem) ── */
+static const uint32_t ot_rng[][2] = {
+    { 0xC0F37000u, 0xC0F37014u }, { 0xC0F3702Cu, 0xC0F3702Cu }, { 0xC0F37074u, 0xC0F37074u }, { 0xC0F37270u, 0xC0F37274u },
+    { 0xC0F08060u, 0xC0F08070u }, { 0xC0F08104u, 0xC0F08104u }, { 0xC0F08214u, 0xC0F08214u }, { 0xC0F08274u, 0xC0F08274u },
+    { 0xC0F08BA8u, 0xC0F08BA8u }, { 0xC0F08DB0u, 0xC0F08DB0u }, { 0xC0F05000u, 0xC0F050FCu }, { 0xC0F38000u, 0xC0F380A4u },
+    { 0xC0F38120u, 0xC0F38124u }, { 0xC0F38800u, 0xC0F388A4u }, { 0xC0F38BC0u, 0xC0F38BDCu },
+};
+#define OT_MAX 224
+static uint32_t ot_r[OT_MAX], ot_base[OT_MAX], ot_cur[OT_MAX]; static uint8_t ot_vol[OT_MAX]; static int ot_n = 0;
+static void ot_init(void)
+{
+    if (ot_n) return;
+    for (unsigned g = 0; g < sizeof(ot_rng) / 8; g++) for (uint32_t a = ot_rng[g][0]; a <= ot_rng[g][1] && ot_n < OT_MAX; a += 4u) ot_r[ot_n++] = a;
+    for (int i = 0; i < WD_NR && ot_n < OT_MAX; i++) ot_r[ot_n++] = wd_reg[i];
+}
+static void ot_take(uint32_t *o) { for (int i = 0; i < ot_n; i++) o[i] = (uint32_t)shamem_read(ot_r[i]); }
+static int ot_find(uint32_t a) { for (int i = 0; i < ot_n; i++) if (ot_r[i] == a) return i; return -1; }
+static int ot_diff(void) { int d = 0; ot_take(ot_cur); for (int i = 0; i < ot_n; i++) if (!ot_vol[i] && ot_cur[i] != ot_base[i]) d++; return d; }
+/* ── zachyceni do RAM (alokace jen pri initu, kdyz je SERIE.CFG) ── */
+#define CAP_L0  (2368u * 512u)
+#define CAP_DEV (142u * 3808u)
+#define CAP_V   (1440u * 486u)
+static uint8_t *ser_ext = 0;   /* SER2: dekodovany snimek (kesovany alias, rozteč 3640 B) */
+static uint8_t *cap_l0a = 0, *cap_l0b = 0, *cap_dev = 0, *cap_v = 0;
+static uint32_t cap_have = 0, cap_vw = 0, cap_vp = 0, cap_vh = 0, cap_vsz = 0, cap_fr = 0, cap_set = 0;
+static void ser_alloc(void)
+{
+    if (!cap_l0a) cap_l0a = malloc(CAP_L0);
+    if (!cap_l0b) cap_l0b = malloc(CAP_L0);
+    if (!cap_dev) cap_dev = malloc(2u * CAP_DEV);
+    if (!cap_v)   cap_v   = malloc(CAP_V);
+}
+static void ser_capture(void)   /* uprostred testu, z ser_task: jen cteni pameti */
+{
+    cap_have = 0; cap_fr = e3_done; cap_set = e43_set;
+    if (cap_l0a) for (uint32_t r = 0; r < 2368u; r++) memcpy(cap_l0a + r * 512u, (void *)(0x4B600000u + r * 4096u), 512);
+    if (cap_l0b) for (uint32_t r = 0; r < 2368u; r++) memcpy(cap_l0b + r * 512u, (void *)(0x50700000u + r * 4096u), 512);
+    if (cap_dev) for (uint32_t r = 0; r < 142u; r++) { memcpy(cap_dev + r * 3808u, (void *)(0x4C580000u + r * 16u * 3808u), 3808);
+                                                    memcpy(cap_dev + CAP_DEV + r * 3808u, (void *)(0x51680000u + r * 16u * 3808u), 3808); }
+    struct vram_info *v = get_yuv422_vram();
+    if (cap_v && v && v->vram) { cap_vw = v->width; cap_vp = v->pitch; cap_vh = v->height; cap_vsz = v->pitch * v->height; if (cap_vsz > CAP_V) cap_vsz = CAP_V; memcpy(cap_v, v->vram, cap_vsz); }
+    cap_have = 1;
+}
+static int cap_uv10(int *uo, int *vo)   /* SER19: prumer U,V (signed, x10) svetlych px developu A|B v zachyceni ⇒ |U|+|V| */
+{
+    if (!cap_dev || !cap_have) return 0x7FFFFFFF;
+    int32_t su = 0, sv = 0, n = 0;
+    for (uint32_t o = 0; o + 3u < 2u * CAP_DEV; o += 4u) { uint8_t y = cap_dev[o + 1]; if (y > 100) { su += (int8_t)cap_dev[o]; sv += (int8_t)cap_dev[o + 2]; n++; }   /* SER20: Canon U/V = signed int8 (SER19 mel b−128) */ }
+    if (!n) return 0x7FFFFFFF;
+    *uo = su * 10 / n; *vo = sv * 10 / n;
+    return (*uo < 0 ? -*uo : *uo) + (*vo < 0 ? -*vo : *vo);
+}
+static void ser_shiftx1(uint8_t *buf_c, uint32_t W, uint32_t pitch)   /* SER19: posun radku o +1 px (repack 14 bit), px0 zopakovat */
+{
+    static uint32_t row[2080];
+    for (uint32_t r = 0; r < 2340u; r++) {
+        uint16_t *w = (uint16_t *)(buf_c + r * pitch);
+        for (uint32_t b = 0; b < W / 8u; b++) { uint16_t *q = w + 7u * b; uint32_t *v = row + 8u * b;
+            v[0] = q[0] >> 2; v[1] = (q[0] & 3u) << 12 | q[1] >> 4; v[2] = (q[1] & 0xFu) << 10 | q[2] >> 6; v[3] = (q[2] & 0x3Fu) << 8 | q[3] >> 8;
+            v[4] = (q[3] & 0xFFu) << 6 | q[4] >> 10; v[5] = (q[4] & 0x3FFu) << 4 | q[5] >> 12; v[6] = (q[5] & 0xFFFu) << 2 | q[6] >> 14; v[7] = q[6] & 0x3FFFu; }
+        for (int x = (int)W - 1; x > 0; x--) row[x] = row[x - 1];
+        for (uint32_t b = 0; b < W / 8u; b++) { uint16_t *q = w + 7u * b; uint32_t *v = row + 8u * b;
+            q[0] = (uint16_t)(v[0] << 2 | v[1] >> 12); q[1] = (uint16_t)((v[1] & 0xFFFu) << 4 | v[2] >> 10); q[2] = (uint16_t)((v[2] & 0x3FFu) << 6 | v[3] >> 8);
+            q[3] = (uint16_t)((v[3] & 0xFFu) << 8 | v[4] >> 6); q[4] = (uint16_t)((v[4] & 0x3Fu) << 10 | v[5] >> 4); q[5] = (uint16_t)((v[5] & 0xFu) << 12 | v[6] >> 2);
+            q[6] = (uint16_t)((v[6] & 3u) << 14 | v[7]); }
+    }
+    sync_caches();
+}
+static uint32_t cap_stripe_runs(void)   /* SER18: kratke behy nulovych radku (<=3) = pruhy; dlouhe = tma */
+{
+    uint8_t *c = (cap_set == 2u && cap_l0b) ? cap_l0b : cap_l0a; if (!c || !cap_have) return 0xFFFFFFFFu;
+    uint32_t runs = 0, len = 0;
+    for (uint32_t r = 0; r < 2272u; r++) { uint32_t *w = (uint32_t *)(c + r * 512u), o = 0; for (int k = 0; k < 126; k++) o |= w[k];
+        if (!o) len++; else { if (len && len <= 3u) runs++; len = 0; } }
+    return runs;
+}
+static uint32_t cap_zero_rows(void)   /* SER7: nulove radky aktivni sady L0 v zachyceni (prvnich 504 B pruhu, r < 2272) */
+{
+    uint8_t *c = (cap_set == 2u && cap_l0b) ? cap_l0b : cap_l0a; if (!c || !cap_have) return 0xFFFFFFFFu;
+    uint32_t z = 0;
+    for (uint32_t r = 0; r < 2272u; r++) { uint32_t *w = (uint32_t *)(c + r * 512u), o = 0; for (int k = 0; k < 126; k++) o |= w[k]; if (!o) z++; }
+    return z;
+}
+static void ser_wfile(const char *suf, const void *a, uint32_t na, const void *b, uint32_t nb)
+{
+    char fn[32]; snprintf(fn, sizeof(fn), "ML/LOGS/S%02dV%X%s", ser_idx, (unsigned)ser_vi, suf);
+    FILE *f = FIO_CreateFile(fn); if (!f) return;
+    if (a && na) FIO_WriteFile(f, a, na);
+    if (b && nb) FIO_WriteFile(f, b, nb);
+    FIO_CloseFile(f);
+}
+static uint32_t ser_src_crc(void)   /* 37 radku zdroje (kazdy 64.) — prepsal nekdo zdroj za testu? */
+{
+    if (!e39_buf) return 0;
+    volatile uint32_t *b = (volatile uint32_t *)((uint32_t)e39_buf | 0x40000000u); uint32_t h = 0x5EED;
+    for (uint32_t k = 0; k < 37u; k++) for (uint32_t w = 0; w < 910u; w++) h = ((h << 5) | (h >> 27)) ^ b[k * 64u * 910u + w];
+    return h;
+}
+static uint32_t ser_dev_hash(void)   /* jako wd_step: 64 Y vzorku posledne dopsaneho developu */
+{
+    uint32_t p = dv_lastp, base = (p >= 0x0C580000u && p < 0x0C580000u + 0x880000u) ? 0x4C580000u : 0x51680000u, h = 0;
+    for (int k = 0; k < 64; k++) h = h * 31u + ((volatile uint8_t *)base)[(uint32_t)(k * 35 + 40) * 3808u + 1u + (uint32_t)(k & 15) * 234u];
+    return h;
+}
+static int ser_ok_lv(void) { return lv && !LV_PAUSED && !RECORDING && lv_dispsize == 1 && !gui_menu_shown() && lvfix_on; }
+static int ser_wait_lv(uint32_t ms) { uint32_t t = (uint32_t)get_ms_clock(); while (!ser_ok_lv()) { if ((uint32_t)get_ms_clock() - t > ms) return 0; msleep(100); } return 1; }
+static int ser_bounce(void)
+{
+    for (int k = 0; k < 20; k++) { if (ser_ok_lv() && lv_bounce()) return 1; msleep(250); }
+    return 0;
+}
+/* zdravi LV: fps celych snimku developu za 2 s, stoji obraz?, p1/p2 = baseline */
+static uint32_t ck_fps10 = 0, ck_frozen = 0, ck_p = 0, ck_ot = 0, ck_rows = 0;
+static int ser_check(void)
+{
+    msleep(1500);
+    uint32_t c0 = ser_cf, t0 = (uint32_t)get_ms_clock(), h0 = ser_dev_hash();
+    msleep(2000);
+    uint32_t dt = (uint32_t)get_ms_clock() - t0; if (!dt) dt = 1;
+    ck_fps10 = (ser_cf - c0) * 10000u / dt; ck_frozen = (ser_dev_hash() == h0); ck_rows = dv_lastrows;
+    ck_p = (MEM(0x0002D324u + 0x24u) == ser_bp1 && MEM(0x0002D324u + 0x28u) == ser_bp2);
+    ck_ot = (uint32_t)ot_diff();
+    return ck_fps10 >= 180u && !ck_frozen && !e3_route;   /* p1/p2 jen hlasit (Canon je po reinitu muze mit jinak) */
+}
+static void ser_emergency(void)   /* test nedobehl ⇒ uklid z tasku (poradi: zastavit zbrojeni, RD, vstup B, pak e2_finish) */
+{
+    e2_arm = 0; e3_left = 0;
+    if (MEM(E18_BASE) & 1u) AbortEDmac(E18_CH);
+    if (TB_ON()) { hw_w(0xC0F3801Cu, 0x21u); hw_w(0xC0F38088u, 0x00020030u); hw_w(0xC0F38080u, 0x08E50002u); hw_w(0xC0F38090u, 0u); hw_w(0xC0F38094u, 0x08E80000u); }
+    if (TA_ON() && (ser_fl & SV_TA2)) { hw_w(0xC0F37070u, ta2_save[0]); hw_w(0xC0F37078u, ta2_save[1]); hw_w(0xC0F3707Cu, ta2_save[2]); hw_w(0xC0F37074u, ta2_save[3]); }
+    if (TA_ON()) { hw_w(0xC0F085D0u, 0x80000000u); hw_w(0xC0F08D3Cu, 0u); ConnectReadEDmac(0x0Bu, 8u);
+        hw_w(0xC0F38088u, 0x00020030u); hw_w(0xC0F38080u, 0x08E50002u); hw_w(0xC0F38090u, 0u); hw_w(0xC0F38094u, 0x08E80000u); }
+    hw_w(0xC0F08060u, 0x80000000u); hw_w(0xC0F37270u, 0x80000000u); hw_w(0xC0F08070u, 0x80000000u);
+    hw_w(0xC0F38808u, 0); hw_w(0xC0F38804u, 0x80000000u); hw_w(0xC0F38860u, 0);
+    e2_finish();
+    e2_state = 0; e38_cont = 0; e38_on = 0; e6_first = 0; e6_bounce_req = 0;
+}
+static void ser_passive(const char *tag)   /* pasivni cteni (nic nemeni) */
+{
+    SP("P %s t=%d | MA1 31D9C=%x 31304..34:", tag, (int)get_ms_clock(), (unsigned)MEM(0x31D9Cu));
+    for (uint32_t a = 0x31304u; a <= 0x31334u; a += 4u) SP(" %x", (unsigned)MEM(a));
+    SP(" | 29C44:"); for (uint32_t a = 0x29C44u; a < 0x29C54u; a += 4u) SP(" %x", (unsigned)MEM(a));
+    {   uint32_t t = MEM(0x29C48u);
+        if (t >= 0x1000u && t < 0x40000000u && !(t & 3u)) {
+            SP("\nP %s ZAMKY tab %x:", tag, (unsigned)t);
+            for (int c = 0; c < 24; c++) {
+                uint32_t h = t + (uint32_t)c * 8u, n = MEM(h + 4u);
+                SP(" c%d[%x %x", c, (unsigned)MEM(h), (unsigned)n);
+                if (n >= 0x1000u && n < 0x40000000u && !(n & 3u)) SP(" n:%x %x %x %x", (unsigned)MEM(n), (unsigned)MEM(n + 4u), (unsigned)MEM(n + 8u), (unsigned)MEM(n + 0xCu));
+                SP("]");
+            }
+        }
+    }
+    SP("\nP %s SSLT 2D324:", tag); for (uint32_t a = 0x2D324u; a <= 0x2D33Cu; a += 4u) SP(" %x", (unsigned)MEM(a));
+    SP(" | 4D600000:"); for (uint32_t a = 0x4D600000u; a <= 0x4D600058u; a += 4u) SP(" %x", (unsigned)MEM(a));
+    SP("\nP %s stin 05024=%x 08214=%x 08DB0=%x 37010=%x 37274=%x 38870=%x 3887C=%x | conn1 STOP %x mimo-test-0E %d", tag,
+       (unsigned)shamem_read(0xC0F05024u), (unsigned)shamem_read(0xC0F08214u), (unsigned)shamem_read(0xC0F08DB0u), (unsigned)shamem_read(0xC0F37010u),
+       (unsigned)shamem_read(0xC0F37274u), (unsigned)shamem_read(0xC0F38870u), (unsigned)shamem_read(0xC0F3887Cu), (unsigned)ser_conn1_last, (int)ser_conn1_bad);
+    {   uint32_t S = MEM(0x25E50u);
+        SP(" | MEMNAVI S=%x", (unsigned)S);
+        if (S >= 0x1000u && S < 0x40000000u && !(S & 3u)) { SP(" 48..58:"); for (uint32_t o = 0x48u; o <= 0x58u; o += 4u) SP(" %x", (unsigned)MEM(S + o)); SP(" CC=%x D0=%x", (unsigned)MEM(S + 0xCCu), (unsigned)MEM(S + 0xD0u)); }
+    }
+    SP(" | raw_buf %x ch4 %x\n", (unsigned)MEM(0x25F1Cu + 0x34u), (unsigned)MEM(0xC0F04400u));
+}
+static void ser_t0(const char *ser)
+{
+    snprintf(ser_stat, sizeof(ser_stat), "T0 %s", ser); SER_PH("baseline 3 s");
+    ser_wait_lv(10000);
+    ot_init();
+    static uint32_t o1[OT_MAX], o2[OT_MAX];
+    ot_take(ot_base); msleep(200); ot_take(o1); msleep(200); ot_take(o2);
+    int nv = 0; for (int i = 0; i < ot_n; i++) { ot_vol[i] = (ot_base[i] != o1[i] || ot_base[i] != o2[i]); nv += ot_vol[i]; }
+    for (int k = 0; k < 6; k++) ser_b14[k] = (uint32_t)shamem_read(e14_r[k]);
+    ser_b37274 = (uint32_t)shamem_read(0xC0F37274u);
+    ser_bp1 = MEM(0x0002D324u + 0x24u); ser_bp2 = MEM(0x0002D324u + 0x28u);
+    ser_base_ok = 1;
+    /* 2 s metrik */
+    uint32_t S = MEM(0x25E50u), okS = (S >= 0x1000u && S < 0x40000000u && !(S & 3u));
+    uint32_t cc0 = okS ? MEM(S + 0xCCu) : 0, d00 = okS ? MEM(S + 0xD0u) : 0, s0 = ser_cs, f0 = ser_cf, t0 = (uint32_t)get_ms_clock();
+    hd_max = 0;
+    uint32_t ch4 = 0, ns = 0;
+    for (int k = 0; k < 200; k++) { if (MEM(0xC0F04400u) & 1u) ch4++; ns++; msleep(10); }
+    uint32_t dt = (uint32_t)get_ms_clock() - t0; if (!dt) dt = 1;
+    uint32_t ds = ser_cs - s0, df = ser_cf - f0;
+    SP("\n=== SERIE %s — T0 (baseline) ===\nT0 %s: otisk %d reg (tekavych %d) | p1 %x p2 %x | 37274 %x | e14 %x %x %x %x %x %x\n", ser, ser, ot_n, nv,
+       (unsigned)ser_bp1, (unsigned)ser_bp2, (unsigned)ser_b37274, (unsigned)ser_b14[0], (unsigned)ser_b14[1], (unsigned)ser_b14[2], (unsigned)ser_b14[3], (unsigned)ser_b14[4], (unsigned)ser_b14[5]);
+    SP("T0 %s: dev celych %d / STOPu %d za %d ms = fps10 %d | rows %d | hd_max %d us | ch4 bezi %d/%d vzorku (raw %s) | MB1 alloc +%d free +%d\n", ser,
+       (int)df, (int)ds, (int)dt, (int)(df * 10000u / dt), (int)dv_lastrows, (int)hd_max, (int)ch4, (int)ns, ch4 ? "ON" : "OFF?",
+       (int)(okS ? MEM(S + 0xCCu) - cc0 : 0), (int)(okS ? MEM(S + 0xD0u) - d00 : 0));
+    ser_passive(ser);
+    ser_flush();
+}
+static void ser_variant(const ser_var_t *v)
+{
+    ser_vi++;
+    snprintf(ser_stat, sizeof(ser_stat), "V%X/%d %s", (unsigned)ser_vi, (int)ser_nv, v->name); SER_PH("priprava");
+    if (!ser_wait_lv(15000)) { SP("V%X %s: NEPROVEDENO (LV neni pripraveno 15 s)\n", (unsigned)ser_vi, v->name); ser_abort = 1; ser_flush(); return; }
+    memset(jr_a, 0, sizeof(jr_a)); jr_n = 0; jr_full = 0;
+    ser_fl = v->fl; ser_r38870 = v->r70; ser_r3887C = v->r7C; ser_xreg = v->xreg; ser_xval = v->xval; ser_xl = v->xl;
+    ser_alt_sub = 0; ser_ch4_seen = 0; e38_ab = 0; e42_sub = 0; e42_msg = 0; e11_ok = 0; e11_to = 0; e12_sub = 0; e12_n = 0; e32_n = 0;
+    cap_have = 0;
+    /* zbrojeni jako PLAY43 (rl_task E2 blok), bez dumpu */
+    e7_idx = -1;
+    e10_fill();
+    e38_cont = 1; if (!e38_loop) { e38_loop = 1; SetHPTimerAfterNow(200, e38_tick, e38_tick, 0); }
+    msleep(100);
+    int have_src;
+    if (v->fl & SV_EXT_SRC) { e39_buf = ser_ext; have_src = (ser_ext != 0); }   /* SER2 D4 */
+    else have_src = e39_fill();
+    uint32_t crc0 = ser_src_crc();
+    pf_base_pre = pf_take(pf_pre); pf_have = 1;
+    RegisterEDmacCompleteCBR(E18_CH, e2_rd_done, 0);
+    e2_rows_i = 0; e3_done = 0; d4_n = 0; d4_ply0 = ply_calls; e3_rdmin = 0xFFFFFFFFu; e3_rdmax = 0;
+    hd_max = 0;
+    uint32_t cf0 = ser_cf, cs0 = ser_cs, t_arm = (uint32_t)get_ms_clock(), tmo = v->frames * 50u + 3000u, ok = 1;
+    e3_left = v->frames; e2_arm = 1;
+    for (;;) {
+        msleep(20);
+        uint32_t now = (uint32_t)get_ms_clock();
+        SER_PH("test snimek %d/%d", (int)e3_done, (int)v->frames);
+        if (!cap_have && e3_done >= v->frames / 2u && e3_left) ser_capture();
+        if (e2_state == 3u && !e3_left) {   /* posledni snimek hotov ⇒ 4 snimky developu po testu (jako PLAY43) */
+            uint32_t tw = now; while (e2_rows_i < 4u && (uint32_t)get_ms_clock() - tw < 600u) msleep(20);
+            break;
+        }
+        if (now - t_arm > tmo) { ok = 0; ser_emergency(); break; }
+    }
+    uint32_t t_end = (uint32_t)get_ms_clock(), dt = t_end - t_arm; if (!dt) dt = 1;
+    UnregisterEDmacCompleteCBR(E18_CH);
+    e38_cont = 0;
+    /* verdikt — PRED e2_write (ten nuluje citace) */
+    uint32_t n = d4_n < D4_N ? d4_n : D4_N, fl_lo1 = 0, fl_hi1 = 0, rd_ok = 0;
+    for (uint32_t i = 0; i < n; i++) { if ((d4_fl[i] & 0xFFFFu) == 1u) fl_lo1++; if ((d4_fl[i] >> 16) == 1u) fl_hi1++; if (d4_rd[i] != 0xFFFFFFFFu) rd_ok++; }
+    uint32_t crc1 = ser_src_crc(), hdm = hd_max, set = e43_set, sub42 = e42_sub, ab = e38_ab, c4 = ser_ch4_seen, alt = ser_alt_sub, ok11 = e11_ok, to11 = e11_to, sub12 = e12_sub;
+    uint32_t c1 = (uint32_t)shamem_read(0xC0F05024u), p_ok = (MEM(0x0002D324u + 0x24u) == ser_bp1 && MEM(0x0002D324u + 0x28u) == ser_bp2);
+    SER_PH("zapis logu");
+    e2_write();
+    e2_state = 0; e2_arm = 0; e39_buf = 0; e6_bounce_req = 0; pf_have = 0;
+    /* zachycene obrazy (az ted, mimo test) */
+    if (cap_have) {
+        ser_wfile("L.BIN", cap_l0a, cap_l0a ? CAP_L0 : 0, cap_l0b, cap_l0b ? CAP_L0 : 0);
+        if (cap_dev) ser_wfile("D.BIN", cap_dev, 2u * CAP_DEV, 0, 0);
+        if (cap_v && cap_vsz) ser_wfile("C.422", cap_v, cap_vsz, 0, 0);
+    }
+    /* meta: MB1 po snimcich + denik zapisu */
+    {   static char mb[8192]; int m = 0;
+        m += snprintf(mb + m, sizeof(mb) - m, "SER1 %s fl %x frames %d | cap fr %d set %d L0a %x L0b %x dev %x V %x w %d pitch %d h %d\nMB i S+CC S+D0 S+54\n",
+                      v->name, (unsigned)v->fl, (int)v->frames, (int)cap_fr, (int)cap_set, (unsigned)cap_l0a, (unsigned)cap_l0b, (unsigned)cap_dev, (unsigned)cap_v, (int)cap_vw, (int)cap_vp, (int)cap_vh);
+        for (uint32_t i = 0; i < n && m < (int)sizeof(mb) - 64; i++) m += snprintf(mb + m, sizeof(mb) - m, "MB %d %x %x %x\n", (int)i, (unsigned)ser_mb[i][0], (unsigned)ser_mb[i][1], (unsigned)ser_mb[i][2]);
+        ser_wfile("M.TXT", mb, m, 0, 0); m = 0;
+        m += snprintf(mb + m, sizeof(mb) - m, "JR (nase zapisy: reg posledni pocet T0stin) n=%d plne=%d\n", (int)jr_n, (int)jr_full);
+        for (uint32_t h = 0; h < JR_N && m < (int)sizeof(mb) - 64; h++) if (jr_a[h]) {
+            int i = ot_find(jr_a[h]);
+            if (i >= 0) m += snprintf(mb + m, sizeof(mb) - m, "JR %x %x %d %x%s\n", (unsigned)jr_a[h], (unsigned)jr_v[h], (int)jr_c[h], (unsigned)ot_base[i], jr_v[h] != ot_base[i] ? " !=" : "");
+            else m += snprintf(mb + m, sizeof(mb) - m, "JR %x %x %d -\n", (unsigned)jr_a[h], (unsigned)jr_v[h], (int)jr_c[h]);
+        }
+        char fn[32]; snprintf(fn, sizeof(fn), "ML/LOGS/S%02dV%XM.TXT", ser_idx, (unsigned)ser_vi);
+        FILE *f = FIO_CreateFileOrAppend(fn); if (f) { FIO_WriteFile(f, mb, m); FIO_CloseFile(f); }
+    }
+    SP("V%X %s: %s | sn %d/%d za %d ms (fps10 dev %d, STOPu %d) | flagy lo1 %d hi1 %d /%d | RD dojel %d (%d..%d us) | sada %d | dev subst %d | T4 subst %d | e12 subst %d\n",
+       (unsigned)ser_vi, v->name, ok ? "DOBEHL" : "NOUZOVY UKLID (timeout)", (int)e3_done, (int)v->frames, (int)dt, (int)((ser_cf - cf0) * 10000u / dt), (int)(ser_cs - cs0),
+       (int)fl_lo1, (int)fl_hi1, (int)n, (int)rd_ok, (int)e3_rdmin, (int)e3_rdmax, (int)set, (int)sub42, (int)alt, (int)sub12);
+    SP("   zdroj %s crc %x→%x %s | abort ch4 %d (bezel bez abortu %d) | start po ch13 ok %d to %d | hd_max %d us | conn1 po %x | p1/p2 po finish %s | cap %d\n",
+       have_src ? "OK" : "0!", (unsigned)crc0, (unsigned)crc1, crc0 == crc1 ? "beze zmeny" : "ZMENEN", (int)ab, (int)c4, (int)ok11, (int)to11, (int)hdm, (unsigned)c1, p_ok ? "OK" : "JINE", (int)cap_have);
+    ser_flush();
+    /* uklid LV: reinit + kontrola, pri zamoreni 2. pokus, pak ABORT */
+    ser_fl = 0; ser_xreg = 0; ser_xl = 0;
+    SER_PH("reinit LV + kontrola");
+    int b1 = ser_bounce(), h = ser_check();
+    SP("   po reinitu (%s): fps10 %d %s rows %d | p1/p2 %s | otisk rozdilu %d | conn1 mimo test 0E %d", b1 ? "ok" : "SELHAL", (int)ck_fps10, ck_frozen ? "STOJI" : "zive",
+       (int)ck_rows, ck_p ? "OK" : "JINE", (int)ck_ot, (int)ser_conn1_bad);
+    if (!h) {
+        int b2 = ser_bounce(); h = ser_check();
+        SP(" | 2. reinit (%s): fps10 %d %s p %s otisk %d", b2 ? "ok" : "SELHAL", (int)ck_fps10, ck_frozen ? "STOJI" : "zive", ck_p ? "OK" : "JINE", (int)ck_ot);
+        if (!h) { ser_abort = 1; SP(" ⇒ ZAMORENO, SERIE PRERUSENA"); }
+    }
+    SP(" ⇒ %s\n", h ? "LV CISTE" : "LV ZAMORENE");
+    if (ck_ot) {   /* otisk: co se lisi od T0 (mimo tekave) */
+        int c = 0; SP("   otisk:");
+        for (int i = 0; i < ot_n && c < 24; i++) if (!ot_vol[i] && ot_cur[i] != ot_base[i]) { SP(" %x:%x>%x", (unsigned)(ot_r[i] & 0xFFFFFu), (unsigned)ot_base[i], (unsigned)ot_cur[i]); c++; }
+        SP("\n");
+    }
+    ser_conn1_bad = 0;
+    ser_flush();
+}
+static void ser_series(const char *nm, const ser_var_t *vv, int nn)
+{
+    ser_t0(nm);
+    for (int k = 0; k < nn && !ser_abort; k++) ser_variant(&vv[k]);
+}
+static void ser_malloc_test(const char *tag)
+{
+    static const uint32_t sz[3] = { 2621440u, 8912896u, 16777216u };
+    SER_PH("malloc test %s", tag); SP("MALLOC %s:", tag);
+    for (int k = 0; k < 3; k++) { void *p = malloc(sz[k]); SP(" %d kB=%x", (int)(sz[k] >> 10), (unsigned)p); if (p) free(p); msleep(50); }
+    SP("\n"); ser_flush();
+}
+static int ser_raw(int on)
+{
+    SER_PH("RAW video := %d", on);
+    int r = menu_set_value_from_script("Movie", "RAW video", on);
+    msleep(4000);
+    uint32_t c = 0; for (int k = 0; k < 100; k++) { if (MEM(0xC0F04400u) & 1u) c++; msleep(10); }
+    SP("RAW video := %d (navrat %d) | ch4 bezi %d/100 | raw_buf %x\n", on, r, (int)c, (unsigned)MEM(0x25F1Cu + 0x34u)); ser_flush();
+    return r;
+}
+/* ── C: pasivne MLV (hlavicky, spanning, rychlost cteni) ── */
+typedef struct { char path[48]; uint32_t size, ts, span; uint16_t xr, yr; uint32_t vcls, nv, voff[32], vsz[32]; } ser_mlv_t;
+static ser_mlv_t ser_mlv[8]; static int ser_nmlv = 0;
+static void ser_mlv_scan(void)
+{
+    static struct fio_file fd, ff; char dir[32];
+    struct fio_dirent *d = FIO_FindFirstEx("A:/DCIM/", &fd);
+    if (IS_ERROR(d)) { SP("C: A:/DCIM nelze cist\n"); return; }
+    int nd = 0;
+    do {
+        if (!(fd.mode & 0x10) || fd.name[0] == '.' || nd >= 4) continue;
+        nd++; snprintf(dir, sizeof(dir), "A:/DCIM/%s/", fd.name);
+        struct fio_dirent *e = FIO_FindFirstEx(dir, &ff);
+        if (IS_ERROR(e)) continue;
+        do {
+            int l = strlen(ff.name);
+            if (l < 5 || strcmp(ff.name + l - 4, ".MLV")) continue;
+            int slot = -1;
+            if (ser_nmlv < 8) slot = ser_nmlv++;
+            else { for (int i = 0; i < 8; i++) if (ser_mlv[i].ts < ff.timestamp && (slot < 0 || ser_mlv[i].ts < ser_mlv[slot].ts)) slot = i; }
+            if (slot < 0) continue;
+            snprintf(ser_mlv[slot].path, sizeof(ser_mlv[slot].path), "%s%s", dir, ff.name);
+            ser_mlv[slot].size = ff.size; ser_mlv[slot].ts = ff.timestamp; ser_mlv[slot].span = 0; ser_mlv[slot].xr = ser_mlv[slot].yr = 0;
+        } while (FIO_FindNextEx(e, &ff) == 0);
+        FIO_FindClose(e);
+    } while (FIO_FindNextEx(d, &fd) == 0);
+    FIO_FindClose(d);
+}
+static void ser_mlv_head(ser_mlv_t *m, uint8_t *buf)   /* buf = nekesovany, >= 64 kB */
+{
+    char m00[56]; uint32_t sz;
+    snprintf(m00, sizeof(m00), "%s", m->path); m00[0] = 'B'; { int l = strlen(m00); m00[l - 3] = 'M'; m00[l - 2] = '0'; m00[l - 1] = '0'; }
+    m->span = (FIO_GetFileSize(m00, &sz) == 0) ? sz : 0;
+    SP("C %s %d kB ts %x | M00 na B: %d kB\n", m->path, (int)(m->size >> 10), (unsigned)m->ts, (int)(m->span >> 10));
+    FILE *f = FIO_OpenFile(m->path, O_RDONLY | O_SYNC); if (!f) { SP("C   nelze otevrit\n"); return; }
+    uint32_t fo = 0, bo = 0; int got = FIO_ReadFile(f, buf, 65536), nb = 0, nvidf = 0;
+    m->nv = 0; if (got >= 64) m->vcls = *(uint16_t *)(buf + 32);   /* MLVI videoClass (0x20 = LJ92) */
+    SP("C   bloky:");
+    while (nb < 48 && got > 0 && fo + 32u <= m->size) {
+        if (fo + 32u > bo + (uint32_t)got) {   /* hlavicka mimo nacteny kus ⇒ docist od fo */
+            if (FIO_SeekSkipFile(f, (int64_t)fo, SEEK_SET) != (int64_t)fo) { SP(" [seek selhal %x]", (unsigned)fo); break; }
+            bo = fo; got = FIO_ReadFile(f, buf, 65536); if (got < 32) break;
+        }
+        uint8_t *h = buf + (fo - bo);
+        uint32_t bs = *(uint32_t *)(h + 4); char ty[5]; memcpy(ty, h, 4); ty[4] = 0;
+        if (bs < 16u || bs > 0x4000000u) { SP(" [%s spatna velikost %x @%x]", ty, (unsigned)bs, (unsigned)fo); break; }
+        SP(" %s:%x", ty, (unsigned)bs);
+        if (!strcmp(ty, "RAWI")) { m->xr = *(uint16_t *)(h + 16); m->yr = *(uint16_t *)(h + 18);
+            SP("(%dx%d ri:", m->xr, m->yr); for (int k = 0; k < 12; k++) SP(" %x", (unsigned)*(uint32_t *)(h + 20 + 4 * k)); SP(")"); }
+        if (!strcmp(ty, "VIDF") && m->nv < 32u) { uint32_t fs = *(uint32_t *)(h + 28); m->voff[m->nv] = fo + 32u + fs; m->vsz[m->nv] = bs - 32u - fs; m->nv++; }
+        if (!strcmp(ty, "VIDF") && nvidf < 3) { SP("(@%x fr %d crop %d,%d pan %d,%d fs %d)", (unsigned)fo, (int)*(uint32_t *)(h + 16), *(uint16_t *)(h + 20), *(uint16_t *)(h + 22),
+                                          *(uint16_t *)(h + 24), *(uint16_t *)(h + 26), (int)*(uint32_t *)(h + 28)); }
+        if (!strcmp(ty, "VIDF")) nvidf++;
+        nb++; fo += bs;
+        if (nvidf >= 32) break;
+    }
+    SP("\n");
+    FIO_CloseFile(f);
+}
+static volatile uint32_t rd_bytes[2], rd_ms[2], rd_done[2]; static volatile int rd_err[2], rd_last[2];
+typedef struct { const char *path; uint8_t *buf; uint32_t lim; int id; } rd_arg_t;
+static rd_arg_t rd_args[2];
+static void ser_rd_task(void *p)
+{
+    rd_arg_t *a = (rd_arg_t *)p; uint32_t t0 = (uint32_t)get_ms_clock(), tot = 0;
+    FILE *f = FIO_OpenFile(a->path, O_RDONLY | O_SYNC); int r0 = 0x7FFFFFFF;
+    if (f) { while (tot < a->lim) { int r = FIO_ReadFile(f, a->buf, 1048576); if (r0 == 0x7FFFFFFF) r0 = r; if (r != 1048576) { rd_last[a->id] = r; if (r <= 0) break; } tot += (uint32_t)r; } FIO_CloseFile(f); }
+    rd_err[a->id] = f ? r0 : -1000;   /* SER2: diagnostika (SER1: B = 0 B) */
+    rd_bytes[a->id] = tot; rd_ms[a->id] = (uint32_t)get_ms_clock() - t0; rd_done[a->id] = 1;
+}
+static void ser_rd_small(const char *path)   /* SER3: B: po mensich blocich — kde a s jakym navratem cteni konci */
+{
+    uint8_t *b = (uint8_t *)((uint32_t)cap_l0b | 0x40000000u); uint32_t t0 = (uint32_t)get_ms_clock(), tot = 0; int last = 0, n = 0;
+    FILE *f = FIO_OpenFile(path, O_RDONLY | O_SYNC);
+    if (f) { while (tot < (32u << 20)) { int r = FIO_ReadFile(f, b, 262144); n++; last = r; if (r <= 0) break; tot += (uint32_t)r; } FIO_CloseFile(f); }
+    SP("CTENI B 256k: f %x | %d B v %d ctenich za %d ms | posledni navrat %d\n", (unsigned)f, (int)tot, n, (int)((uint32_t)get_ms_clock() - t0), last); ser_flush();
+}
+static void ser_rd(const char *pa, const char *pb, uint32_t lim, const char *tag)
+{
+    uint8_t *ba = (uint8_t *)((uint32_t)cap_l0a | 0x40000000u), *bb = (uint8_t *)((uint32_t)cap_l0b | 0x40000000u);
+    rd_done[0] = rd_done[1] = 1; rd_bytes[0] = rd_bytes[1] = 0; rd_ms[0] = rd_ms[1] = 0; rd_err[0] = rd_err[1] = 0; rd_last[0] = rd_last[1] = 0x7FFFFFFF;
+    uint32_t t0 = (uint32_t)get_ms_clock(); SER_PH("cteni %s", tag);
+    if (pa) { rd_args[0] = (rd_arg_t){ pa, ba, lim, 0 }; rd_done[0] = 0; task_create("ser_rdA", 0x1e, 0x1000, ser_rd_task, &rd_args[0]); }
+    if (pb) { rd_args[1] = (rd_arg_t){ pb, bb, lim, 1 }; rd_done[1] = 0; task_create("ser_rdB", 0x1e, 0x1000, ser_rd_task, &rd_args[1]); }
+    while ((!rd_done[0] || !rd_done[1]) && (uint32_t)get_ms_clock() - t0 < 60000u) msleep(20);
+    uint32_t dt = (uint32_t)get_ms_clock() - t0; if (!dt) dt = 1;
+    SP("CTENI %s [%s | %s] err %d/%d posl.cteni %d/%d: A %d B za %d ms (%d kB/s) | B %d B za %d ms (%d kB/s) | celkem %d kB/s\n", tag, pa ? pa : "-", pb ? pb : "-", rd_err[0], rd_err[1], rd_last[0], rd_last[1],
+       (int)rd_bytes[0], (int)rd_ms[0], rd_ms[0] ? (int)(rd_bytes[0] / rd_ms[0]) : 0, (int)rd_bytes[1], (int)rd_ms[1], rd_ms[1] ? (int)(rd_bytes[1] / rd_ms[1]) : 0,
+       (int)((rd_bytes[0] + rd_bytes[1]) / dt));
+    ser_flush();
+}
+static void ser_c(void)
+{
+    snprintf(ser_stat, sizeof(ser_stat), "C: MLV hlavicky + cteni karet"); SER_PH("");
+    SP("\n=== SERIE C — MLV pasivne (MA2 dekodem = dalsi build) ===\n");
+    if (!cap_l0a || !cap_l0b) { SP("C: bez bufferu (alokace pri initu selhala)\n"); ser_flush(); return; }
+    sync_caches();   /* bufferem pak jen DMA (nekesovany alias) */
+    ser_mlv_scan();
+    int single = -1, span = -1;
+    for (int i = 0; i < ser_nmlv; i++) for (int j = i + 1; j < ser_nmlv; j++) if (ser_mlv[j].ts > ser_mlv[i].ts) { ser_mlv_t t = ser_mlv[i]; ser_mlv[i] = ser_mlv[j]; ser_mlv[j] = t; }
+    for (int i = 0; i < ser_nmlv; i++) {   /* od nejnovejsiho */
+        ser_mlv_head(&ser_mlv[i], (uint8_t *)((uint32_t)cap_l0a | 0x40000000u));
+        if (ser_mlv[i].span && span < 0) span = i;
+        if (!ser_mlv[i].span && single < 0 && ser_mlv[i].yr > ser_mlv[i].xr) single = i;
+        ser_flush();
+    }
+    SP("C vyber: 1x3 jednokartovy %s | spanning %s\n", single >= 0 ? ser_mlv[single].path : "ZADNY", span >= 0 ? ser_mlv[span].path : "ZADNY");
+    if (single >= 0) ser_rd(ser_mlv[single].path, 0, 96u << 20, "A jednokartovy");
+    if (span >= 0) {
+        static char m00[56]; snprintf(m00, sizeof(m00), "%s", ser_mlv[span].path); m00[0] = 'B'; { int l = strlen(m00); m00[l - 3] = 'M'; m00[l - 2] = '0'; m00[l - 1] = '0'; }
+        ser_rd(ser_mlv[span].path, 0, 64u << 20, "spanning A samo");
+        ser_rd(0, m00, 64u << 20, "spanning B samo");
+        if (rd_bytes[1] >= (32u << 20)) ser_rd(ser_mlv[span].path, m00, 64u << 20, "spanning A+B paralelne");
+        else { SP("C: B samo < 32 MB ⇒ zkouska 2× B s 256 kB bloky\n"); ser_rd_small(m00); }
+    }
+    ser_flush();
+}
+
+/* ── D (SER2): HW lossless dekoder Canonu za LV (agent 02.10. REPORT play_dec; ML silent/lossless.c volani 5D3.123) ──
+ * Dekoder v LV = vecny zamek (RD0A/WR02/WCon0/9:0 drzi LV) ⇒ vlastni ResLock {WR21, RD2B, RCon53|5, 23:0, 5:1b, 5:11, 5:1e},
+ * TryLock (neblokujici 0xFF2958CC), MEM(0x31314/24/28) prepsat, Setup (Lock vrati 1), SetEDmac(0x21) s rozteci 3640 B
+ * (= geometrie zdroje PLAY), Start, semafor s timeoutem 500 ms, VZDY Cleanup, vratit MEM. Jen raw OFF (pamet + WCon0 sdileny s RAW). */
+void PauseLiveView(void); int ResumeLiveView(void);
+typedef struct { void *address; int depth_type, is_not_16bpp, x_2, x_1, x_mul, y_2, ysize_raw, y_mul; } dec_args_t;
+#define DEC_SETUP   ((void (*)(dec_args_t *, void (*)(int *), void (*)(int *), int *, int *))0xFF3D3F04u)
+#define DEC_START   ((int (*)(struct memSuite *))0xFF3D3FCCu)
+#define DEC_CLEANUP ((int (*)(void))0xFF3D4130u)
+#define RES_TRYLOCK ((int (*)(void *))0xFF2958CCu)
+#define D_PITCH 3640u
+#define D_ROWS  2342u
+static struct semaphore *dec_sem = 0; static void *dec_lock = 0; static volatile uint32_t dec_done_t = 0, dec_rd_n = 0, dec_done_n = 0;
+/* SER27: vzorkovani MMIO za dekodu (pauza vs zive LV) — co se v LV meni / lisi */
+static int dec_samp = 0;
+#define SMP_N 112
+static uint32_t smp_reg(int i) { return i < 64 ? 0xC0F37000u + 4u * (uint32_t)i : i < 96 ? 0xC0F08080u + 4u * (uint32_t)(i - 64) : 0xC0F05000u + 4u * (uint32_t)(i - 96); }
+static uint32_t smp_f[SMP_N], smp_mn[SMP_N], smp_mx[SMP_N], smp_ch[SMP_N], smp_pass = 0;
+static uint32_t smp_pf[SMP_N], smp_pmn[SMP_N], smp_pmx[SMP_N], smp_pch[SMP_N];
+static void dec_done_cbr(int *c) { dec_done_t = (uint32_t)get_us_clock(); dec_done_n++; give_semaphore(dec_sem); }
+static void dec_read_cbr(int *c) { dec_rd_n++; }
+static uint8_t *ser_dbuf = 0; static volatile uint32_t dec_mask, dec_wrp, dec_wrr, dec_rdp, dec_rdr;
+void enter_play_mode(void); void exit_play_qr_mode(void); void force_liveview(void); int is_play_mode(void);
+/* SER4: own = vlastni zamek + RD2B/WR21 (jinak presne ML mlv_play: Canon zamek + RD0A/WR2, ale zamceny TryLockem ⇒ nemuze uviznout);
+ * pitch = 0 ⇒ rozteč z Setupu (W·14/8), jinak SetEDmac(WR) s off1b = pitch − xb */
+static uint32_t dec_rdch = 0x2Bu, dec_wrch = 0x21u;   /* SER5: kanaly pro own = 1 */
+static int dec_full = 0; static uint32_t dec_w37074 = 0;
+/* SER8: stiny po Setupu (C0F37000-373FC, C0F08000-085FC, C0F13000-130FC) + aplikace seznamu {reg,val} hned po Setupu */
+#define SN_N 704
+static uint32_t sn_reg(int i) { return i < 256 ? 0xC0F37000u + 4u * (uint32_t)i : i < 640 ? 0xC0F08000u + 4u * (uint32_t)(i - 256) : 0xC0F13000u + 4u * (uint32_t)(i - 640); }
+static uint32_t *dec_snap = 0; static uint32_t snap_play[SN_N], snap_lv[SN_N];
+static uint32_t dec_ap_r[SN_N], dec_ap_v[SN_N]; static int dec_ap_n = 0;   /* SER6: vlastni zamek = Canon seznam vcetne WCon0 (0x20000) a 9:0 (0x90000, blok 2) */
+static uint32_t p0v[3][4];   /* SER6 P0: stin 5008/5010/521C + MEM(0x4F328) pred / po Setupu / po Cleanupu */
+static void p0_take(int k) { p0v[k][0] = (uint32_t)shamem_read(0xC0F05008u); p0v[k][1] = (uint32_t)shamem_read(0xC0F05010u); p0v[k][2] = (uint32_t)shamem_read(0xC0F0521Cu); p0v[k][3] = MEM(0x4F328u); }
+static void *dec_lk[4]; static uint32_t dec_lk_key[4];
+static void *ser_lock_for(uint32_t rd, uint32_t wr)   /* vlastni ResLock pro dvojici kanalu (cache) */
+{
+    uint32_t key = rd << 8 | wr | (dec_full ? 0x10000u : 0u);
+    for (int i = 0; i < 4; i++) if (dec_lk[i] && dec_lk_key[i] == key) return dec_lk[i];
+    for (int i = 0; i < 4; i++) if (!dec_lk[i]) {
+        uint32_t ids[9] = { edmac_channel_to_index(wr), 0x10000u | edmac_channel_to_index(rd), MEM(0x31D9Cu) ? 0x30035u : 0x30005u, 0x230000u, 0x5001Bu, 0x50011u, 0x5001Eu, 0x20000u, 0x90000u };
+        dec_lk[i] = CreateResLockEntry(ids, dec_full ? 9 : 7); dec_lk_key[i] = key; return dec_lk[i];
+    }
+    return 0;
+}
+static int ser_decode(uint8_t *src_unc, uint32_t src_sz, uint8_t *dst_unc, uint32_t W, uint32_t H, int own, uint32_t pitch, uint32_t *t_us, int *err_out, int *tl_out, uint32_t *lk_out)
+{
+    if (!dec_sem) dec_sem = create_named_semaphore("ser_dec", 0);
+    if (own == 1) dec_lock = ser_lock_for(dec_rdch, dec_wrch);
+    p0_take(0);
+    *t_us = 0; *err_out = 0; *tl_out = -99; *lk_out = 0;
+    if (!dec_sem || (own == 1 && !dec_lock)) return -10;
+    if (MEM(0x31318u) != 0u) return -11;                       /* dekoder neni v klidu (stav +0x14) */
+    struct memSuite *su = CreateMemorySuite(src_unc, (src_sz + 0xFFFu) & ~0xFFFu, 0);
+    if (!su) return -12;
+    void *lock = own == 1 ? dec_lock : (void *)MEM(0x31314u);
+    int tl = -1; for (int k = 0; k < 50; k++) { tl = RES_TRYLOCK(lock); if (tl == 0 || tl == 1) break; msleep(1); }
+    *tl_out = tl;
+    if (tl != 0 && tl != 1) { DeleteMemorySuite(su); return -13; }
+    uint32_t m14 = MEM(0x31314u), m24 = MEM(0x31324u), m28 = MEM(0x31328u);
+    if (own == 1) { MEM(0x31314u) = (uint32_t)dec_lock; MEM(0x31324u) = dec_rdch; MEM(0x31328u) = dec_wrch; }
+    if (own == 2) MEM(0x31328u) = dec_wrch;   /* SER6 T1: Canon zamek + RD 0x0A, jen WR kanal */
+    uint32_t wr = MEM(0x31328u), rd = MEM(0x31324u);
+    dec_args_t a = { dst_unc, 4, 1, 0, (int)W, 0, 0, (int)H, 0 };
+    int ctx = 0, err = 0;
+    dec_rd_n = 0;
+    DEC_SETUP(&a, dec_read_cbr, dec_done_cbr, &ctx, &err);
+    if (dec_w37074) EngDrvOut(0xC0F37074u, dec_w37074);   /* SER7 L2: LV hodnota hned po Setupu */
+    if (dec_snap) for (int i = 0; i < SN_N; i++) dec_snap[i] = (uint32_t)shamem_read(sn_reg(i));   /* SER8 */
+    for (int i = 0; i < dec_ap_n; i++) EngDrvOut(dec_ap_r[i], dec_ap_v[i]);                      /* SER8 L4-L6 */
+    if (pitch) {
+        static struct edmac_info inf; memset(&inf, 0, sizeof(inf));
+        inf.xb = W * 14u / 8u; inf.off1b = pitch - inf.xb; inf.yb = H - 1u;
+        SetEDmac(wr, dst_unc, &inf, 0);
+    }
+    p0_take(1);
+    uint32_t t0 = (uint32_t)get_us_clock();
+    DEC_START(su);
+    int r;
+    if (dec_samp) {
+        uint32_t n0 = dec_done_n; smp_pass = 0;
+        for (int i = 0; i < SMP_N; i++) { uint32_t v = MEM(smp_reg(i)); smp_f[i] = smp_mn[i] = smp_mx[i] = v; smp_ch[i] = 0; }
+        uint32_t last[SMP_N]; for (int i = 0; i < SMP_N; i++) last[i] = smp_f[i];
+        while (dec_done_n == n0 && (uint32_t)get_us_clock() - t0 < 400000u) {
+            for (int i = 0; i < SMP_N; i++) { uint32_t v = MEM(smp_reg(i)); if (v < smp_mn[i]) smp_mn[i] = v; if (v > smp_mx[i]) smp_mx[i] = v; if (v != last[i]) { smp_ch[i]++; last[i] = v; } }
+            smp_pass++;
+        }
+        r = take_semaphore(dec_sem, 200);
+    } else r = take_semaphore(dec_sem, 500);
+    uint32_t t1 = (uint32_t)get_us_clock();
+    {   uint32_t wb = (wr >> 4 == 0 ? 0xC0F04000u : wr >> 4 == 1 ? 0xC0F26000u : 0xC0F30000u) + ((wr & 0xFu) << 8);
+        uint32_t rb = (rd >> 4 == 0 ? 0xC0F04000u : rd >> 4 == 1 ? 0xC0F26000u : 0xC0F30000u) + ((rd & 0xFu) << 8);
+        dec_mask = MEM(0x3131Cu); dec_wrp = MEM(wb + 8u); dec_wrr = MEM(wb); dec_rdp = MEM(rb + 8u); dec_rdr = MEM(rb); }
+    DEC_CLEANUP();
+    MEM(0x31314u) = m14; MEM(0x31324u) = m24; MEM(0x31328u) = m28;
+    p0_take(2);
+    *lk_out = ((uint32_t *)lock)[1];                              /* 2 = zamceno, 3 = volno */
+    DeleteMemorySuite(su);
+    *t_us = r == 0 ? dec_done_t - t0 : t1 - t0; *err_out = err;
+    return r;
+}
+static uint32_t ds_max, ds_avg, ds_crc;
+static void ser_dstat(uint8_t *dst_unc, uint32_t W, uint32_t pitch, char *o, int on)   /* vzorky 14 bit (a, h) ve 3 radcich + crc */
+{
+    int n = 0; uint32_t crc = 0x5EED, gmx = 0, gs = 0, gc = 0;
+    for (uint32_t r = 0; r < 2340u; r += 9u) { volatile uint32_t *w = (volatile uint32_t *)(dst_unc + r * pitch); for (uint32_t k = 0; k < W * 14u / 32u; k += 7u) crc = ((crc << 5) | (crc >> 27)) ^ w[k]; }
+    n += snprintf(o + n, on - n, "crc %x |", (unsigned)crc);
+    static const uint32_t rr[3] = { 100u, 1170u, 2200u };
+    for (int q = 0; q < 3; q++) {
+        uint32_t mn = 0xFFFF, mx = 0, sm = 0, c = 0;
+        for (uint32_t b = 0; b < W / 8u; b += 4u) {
+            struct raw_pixblock *pb = (struct raw_pixblock *)(dst_unc + rr[q] * pitch + b * 14u);
+            uint32_t v1 = pb->a, v2 = pb->h;
+            if (v1 < mn) mn = v1; if (v1 > mx) mx = v1; if (v2 < mn) mn = v2; if (v2 > mx) mx = v2; sm += v1 + v2; c += 2;
+        }
+        if (mx > gmx) gmx = mx; gs += sm; gc += c;
+        n += snprintf(o + n, on - n, " r%d min %d max %d avg %d", (int)rr[q], (int)mn, (int)mx, c ? (int)(sm / c) : 0);
+    }
+    ds_max = gmx; ds_avg = gc ? gs / gc : 0; ds_crc = crc;
+}
+/* referencni obraz (offline lj92_decode, SER3 S00D0.LJ): hodnoty 2006..3390 ⇒ „data vypadaji spravne“ = max <= 6000 a avg 1950..4000 */
+#define DS_GOOD() (ds_max <= 6000u && ds_avg >= 1950u && ds_avg <= 4000u)
+static int ser_dread(ser_mlv_t *m, uint32_t k, uint8_t *src_unc, uint32_t *ms)
+{
+    uint32_t t0 = (uint32_t)get_ms_clock();
+    FILE *f = FIO_OpenFile(m->path, O_RDONLY | O_SYNC); if (!f) return -1;
+    int r = -2;
+    if (FIO_SeekSkipFile(f, (int64_t)m->voff[k], SEEK_SET) == (int64_t)m->voff[k]) r = FIO_ReadFile(f, src_unc, m->vsz[k]);
+    FIO_CloseFile(f);
+    *ms = (uint32_t)get_ms_clock() - t0;
+    return r;
+}
+static int ser_dtry(const char *tag, uint8_t *src, uint32_t sz, uint8_t *dst, uint32_t W, uint32_t H, int own, uint32_t pitch)   /* 1 pokus + zapis */
+{
+    static char st[256]; uint32_t tus, lk; int err, tl;
+    SER_PH("%s dekod (zamrzne: baterka)", tag); ser_flush();
+    memset(dst, 0, D_PITCH * D_ROWS);
+    int dr = ser_decode(src, sz, dst, W, H, own, pitch, &tus, &err, &tl, &lk);
+    uint32_t pp = pitch ? pitch : W * 14u / 8u;
+    ser_dstat(dst, W, pp, st, sizeof(st));
+    int good = (dr == 0) && dec_mask == 0u;   /* SER5: hotovo + vsechny bity masky (WR/RD/JPCORE) — rozsah hodnot zavisi na klipu (SER4) */
+    SP("%s P0 5008/5010/521C/4F328 pred %x %x %x %x | po Setup %x %x %x %x | po Cleanup %x %x %x %x\n", tag,
+       (unsigned)p0v[0][0], (unsigned)p0v[0][1], (unsigned)p0v[0][2], (unsigned)p0v[0][3], (unsigned)p0v[1][0], (unsigned)p0v[1][1], (unsigned)p0v[1][2], (unsigned)p0v[1][3],
+       (unsigned)p0v[2][0], (unsigned)p0v[2][1], (unsigned)p0v[2][2], (unsigned)p0v[2][3]);
+    SP("%s [%s zamek, RD %x WR %x, roztec %d, PLAY_MODE %d lv %d]: navrat %d za %d us | err %d | TryLock %d | zamek po %d | maska %x | WR ptr %x bezi %d | RD ptr %x bezi %d\n%s data: %s ⇒ %s\n",
+       tag, own == 1 ? (dec_full ? "VLASTNI+9:0" : "VLASTNI") : own == 2 ? "CANON+WR" : "CANON", (unsigned)(own == 1 ? dec_rdch : MEM(0x31324u)), (unsigned)(own ? dec_wrch : MEM(0x31328u)), (int)pp, is_play_mode() ? 1 : 0, lv ? 1 : 0, dr, (int)tus, err, tl, (int)lk, (unsigned)dec_mask, (unsigned)dec_wrp, (int)(dec_wrr & 1u),
+       (unsigned)dec_rdp, (int)(dec_rdr & 1u), tag, st, good ? "DOBEHL (maska 0)" : "NEDOBEHL");
+    { char fn[32]; snprintf(fn, sizeof(fn), "ML/LOGS/S%02d%s.RAW", ser_idx, tag); FILE *f = FIO_CreateFile(fn); if (f) { FIO_WriteFile(f, dst, pp * 2340u); FIO_CloseFile(f); } }
+    ser_flush();
+    return good;
+}
+static void ser_place(uint8_t *dst, uint32_t from, uint32_t xoff, uint32_t yoff)   /* SER14: snimek (rozteč from) na pozici MLV crop (xoff B, yoff r.) v radku 3640 B, od spodu */
+{
+    for (int r = 2341; r >= 0; r--) {
+        volatile uint32_t *d = (volatile uint32_t *)(dst + (uint32_t)r * D_PITCH);
+        int sr = r - (int)yoff;
+        if (sr < 0 || sr >= 2340) { for (uint32_t k = 0; k < D_PITCH / 4u; k++) d[k] = 0; continue; }
+        uint8_t tmp[3360] __attribute__((aligned(4)));
+        memcpy(tmp, (void *)(dst + (uint32_t)sr * from), from);
+        for (uint32_t k = 0; k < D_PITCH / 4u; k++) d[k] = 0;
+        memcpy((void *)((uint8_t *)d + xoff), tmp, from);
+    }
+}
+static void ser_repitch(uint8_t *dst, uint32_t from, uint32_t to)   /* rozteč from → to na miste (od spodu), mezera = 0 */
+{
+    if (to < from) {   /* SER9: zmenseni roztece — kopirovat od zacatku */
+        for (uint32_t r = 0; r < 2340u; r++) { volatile uint32_t *d = (volatile uint32_t *)(dst + r * to), *sr = (volatile uint32_t *)(dst + r * from); for (uint32_t k = 0; k < to / 4u; k++) d[k] = sr[k]; }
+        return;
+    }
+    for (int r = 2339; r >= 0; r--) {   /* cil > zdroj ⇒ kopirovat od konce radku po 32b slovech */
+        volatile uint32_t *d = (volatile uint32_t *)(dst + r * to), *sr = (volatile uint32_t *)(dst + r * from);
+        for (int k = (int)(from / 4u) - 1; k >= 0; k--) d[k] = sr[k];
+        for (uint32_t k = from / 4u; k < to / 4u; k++) d[k] = 0;
+    }
+}
+static int ser_back_to_lv(void)
+{
+    exit_play_qr_mode();
+    uint32_t t = (uint32_t)get_ms_clock();
+    while ((!lv || LV_PAUSED) && (uint32_t)get_ms_clock() - t < 6000u) msleep(100);
+    if (!lv) { force_liveview(); t = (uint32_t)get_ms_clock(); while (!lv && (uint32_t)get_ms_clock() - t < 6000u) msleep(100); }
+    msleep(2000);
+    return lv ? 1 : 0;
+}
+/* SER6: CPU uprava dekodovaneho snimku (14 bit raw_pixblock, RGGB R na (0,0)): mode 1 = cerna −1535 (2047→512),
+ * mode 2 = (v−512)·g + 512 po mode 1 (WB gray-world z P1.RAW: gR 2,12 gB 1,81 ⇒ ×1024: 2171 / 1853) */
+static uint32_t xf_pitch = D_PITCH, xf_gr = 2171u, xf_gb = 1853u;   /* SER20: zisky R/B ×1024 pro mode 4 */
+static void ser_xform(uint8_t *buf_c, uint32_t W, int mode)
+{
+    sync_caches();
+    for (uint32_t r = 0; r < 2340u; r++) {
+        uint16_t *w = (uint16_t *)(buf_c + r * xf_pitch);
+        for (uint32_t b = 0; b < W / 8u; b++, w += 7) {
+            uint32_t v[8];
+            v[0] = w[0] >> 2; v[1] = (w[0] & 3u) << 12 | w[1] >> 4; v[2] = (w[1] & 0xFu) << 10 | w[2] >> 6; v[3] = (w[2] & 0x3Fu) << 8 | w[3] >> 8;
+            v[4] = (w[3] & 0xFFu) << 6 | w[4] >> 10; v[5] = (w[4] & 0x3FFu) << 4 | w[5] >> 12; v[6] = (w[5] & 0xFFFu) << 2 | w[6] >> 14; v[7] = w[6] & 0x3FFFu;
+            for (int k = 0; k < 8; k++) {
+                int32_t x = (int32_t)v[k];
+                if (mode == 1) x -= 1535;
+                else if (mode == 4) { uint32_t g = (r & 1u) ? ((k & 1) ? xf_gb : 1024u) : ((k & 1) ? 1024u : xf_gr); x = ((x - 2047) * (int32_t)g) / 1024 + 2047; }
+                else if (mode == 3) { uint32_t g = (r & 1u) ? ((k & 1) ? 1853u : 1024u) : ((k & 1) ? 1024u : 2171u); x = ((x - 2047) * (int32_t)g) / 1024 + 2047; }
+                else { uint32_t g = (r & 1u) ? ((k & 1) ? 1853u : 1024u) : ((k & 1) ? 1024u : 2171u); x = ((x - 512) * (int32_t)g) / 1024 + 512; }
+                if (x < 0) x = 0; if (x > 16383) x = 16383; v[k] = (uint32_t)x;
+            }
+            w[0] = (uint16_t)(v[0] << 2 | v[1] >> 12); w[1] = (uint16_t)((v[1] & 0xFFFu) << 4 | v[2] >> 10); w[2] = (uint16_t)((v[2] & 0x3FFu) << 6 | v[3] >> 8);
+            w[3] = (uint16_t)((v[3] & 0xFFu) << 8 | v[4] >> 6); w[4] = (uint16_t)((v[4] & 0x3Fu) << 10 | v[5] >> 4); w[5] = (uint16_t)((v[5] & 0xFu) << 12 | v[6] >> 2);
+            w[6] = (uint16_t)((v[6] & 3u) << 14 | v[7]);
+        }
+    }
+    sync_caches();
+}
+
+/* ── SER7: dekod v ZIVEM LV (REPORT_LV_DEKOD.md) ── */
+static const uint32_t dlv_r[9] = { 0xC0F08094u, 0xC0F08264u, 0xC0F08268u, 0xC0F082BCu, 0xC0F085B0u, 0xC0F37014u, 0xC0F37074u, 0xC0F370A4u, 0xC0F0521Cu };
+static void dec_sup_build(uint32_t *d, uint32_t rom)
+{
+    uint32_t *b = (uint32_t *)rom; int n = 0;
+    for (int q = 0; q < 30 && b[2*q] != 0xFFFFFFFFu && n < 60; q++) {
+        int ex = (b[2*q] == 0xC0F08090u);
+        if (dlv_excl) for (const uint32_t *xp = dlv_excl; *xp; xp++) if (b[2*q] == *xp) ex = 1;
+        if (!ex) { d[n++] = b[2*q]; d[n++] = b[2*q+1]; }
+    }
+    d[n] = 0xFFFFFFFFu; d[n + 1] = 0;
+}
+static int dlv_amask = 0; static const uint32_t *dlv_ap = 0; static int dlv_rec = 0; static int dlv_ch4 = 0;
+static int dlv_cart = 0;   /* SER26 T-C1: 1 Flicker 2D1C0, 2 WbInteg 2D2C0, 4 ObInteg 2D1C8, 8 Af 2D240 — enable priznaky Cartridge StartPath vynulovat za dekodu */
+static const uint32_t cart_a[4] = { 0x2D1C0u, 0x2D2C0u, 0x2D1C8u, 0x2D240u };   /* SER25 T-C2: WR4 (Flicker) z conn 0 (PACK32) pryc za dekodu */
+static uint32_t dlv_fill = 0;   /* SER13: vypln bufferu pred dekodem; registry navic vyrazene ze START/STOP kopie */   /* SER8: 1 = rozdily C0F37, 2 = C0F08, 4 = C0F13 (hodnoty z prehravani po Setupu) */
+static int ser_dlv(const char *tag, ser_mlv_t *m, uint32_t k, uint8_t *src, uint8_t *dst, int sup, int w74, uint32_t ref_crc, int quiet)
+{
+    uint32_t W = m->xr, H = m->yr, rms, tus, lk; int err, tl;
+    if (ser_dread(m, k, src, &rms) != (int)m->vsz[k]) { SP("%s: cteni selhalo\n", tag); return 0; }
+    uint32_t c4 = 0, w12 = 0; for (int q = 0; q < 20; q++) { if (MEM(0xC0F04400u) & 1u) c4++; if (MEM(0xC0F26200u) & 1u) w12++; msleep(1); }
+    int rawlv = raw_lv_is_enabled();
+    if (rawlv || c4 || w12) { SP("%s: HRADLO raw_lv %d ch4 %d WR12 %d ⇒ nedekoduji\n", tag, rawlv, (int)c4, (int)w12); ser_flush(); return 0; }
+    uint32_t sv[9]; for (int q = 0; q < 9; q++) sv[q] = (uint32_t)shamem_read(dlv_r[q]);
+    dec_sup_build(dec_sup_stop, 0xFF95C360u); dec_sup_build(dec_sup_start, 0xFF95C2F8u);
+    if (!quiet) { SER_PH("%s dekod v LV (zamrzne: baterka)", tag); ser_flush(); }
+    memset(dst, (int)(dlv_fill & 0xFFu), 3360u * 2340u);
+    { uint32_t c = ser_cs, t = (uint32_t)get_ms_clock(); while (ser_cs == c && (uint32_t)get_ms_clock() - t < 200u) msleep(1); }   /* start hned po STOP */
+    uint32_t n0 = dec_sup_n, s0 = ser_cs;
+    static uint32_t ap_save[SN_N];
+    dec_ap_n = 0;
+    if (dlv_ap) for (const uint32_t *xp = dlv_ap; xp[0] && dec_ap_n < SN_N; xp += 2) {   /* SER9: explicitni seznam */
+        dec_ap_r[dec_ap_n] = xp[0]; dec_ap_v[dec_ap_n] = xp[1]; ap_save[dec_ap_n] = (uint32_t)shamem_read(xp[0]); dec_ap_n++;
+    }
+    if (dlv_amask) for (int i = 0; i < SN_N; i++) {
+        int blk = i < 256 ? 1 : i < 640 ? 2 : 4;
+        uint32_t r = sn_reg(i);
+        if (!(dlv_amask & blk) || r == 0xC0F08090u || snap_play[i] == snap_lv[i]) continue;
+        dec_ap_r[dec_ap_n] = r; dec_ap_v[dec_ap_n] = snap_play[i]; ap_save[dec_ap_n] = snap_lv[i]; dec_ap_n++;
+    }
+    int apn = dec_ap_n;
+    uint32_t c4m = MEM(0xC0F05010u), c4s = (uint32_t)shamem_read(0xC0F05010u), c4run0 = MEM(0xC0F04400u) & 1u;
+    if (dlv_ch4 == 1) ConnectWriteEDmac(4u, 0x1Fu);
+    if (dlv_ch4 == 2) { if (MEM(0xC0F04400u) & 1u) AbortEDmac(4u); ConnectWriteEDmac(4u, 0x1Fu); }
+    uint32_t cart_sv[4]; for (int q = 0; q < 4; q++) cart_sv[q] = MEM(cart_a[q]);
+    for (int q = 0; q < 4; q++) if (dlv_cart & (1 << q)) MEM(cart_a[q]) = 0;
+    dec_sup = (uint32_t)sup; dec_w37074 = w74 ? sv[6] : 0;
+    if (dlv_rec && m15_buf) { m15_n = 0; m15_t0 = (uint32_t)get_ms_clock(); ser_rec = 1; }
+    dec_rdch = 0x2Bu; dec_wrch = 0x21u; dec_full = 0;
+    int dr = ser_decode(src, m->vsz[k], dst, W, H, 1, 0, &tus, &err, &tl, &lk);
+    ser_rec = 0;
+    uint32_t cart_po[4]; for (int q = 0; q < 4; q++) cart_po[q] = MEM(cart_a[q]);
+    for (int q = 0; q < 4; q++) if (dlv_cart & (1 << q)) MEM(cart_a[q]) = cart_sv[q];
+    if (dlv_cart || !quiet) SP("%s: cartridge maska %x | pred Flicker %x WbInteg %x ObInteg %x Af %x | za dekodu %x %x %x %x\n", tag, dlv_cart,
+       (unsigned)cart_sv[0], (unsigned)cart_sv[1], (unsigned)cart_sv[2], (unsigned)cart_sv[3], (unsigned)cart_po[0], (unsigned)cart_po[1], (unsigned)cart_po[2], (unsigned)cart_po[3]);
+    uint32_t c4run1 = MEM(0xC0F04400u) & 1u, c4p = MEM(0xC0F04408u);
+    if (dlv_ch4) ConnectWriteEDmac(4u, c4s);   /* zpet (stin; ML slurp ho pri raw ON prepoji sam) */
+    if (dlv_ch4 || !quiet) SP("%s: ch4 5010 MMIO %x stin %x | ch4 bezi pred %d po %d ptr %x | ch4fix %d\n", tag, (unsigned)c4m, (unsigned)c4s, (int)c4run0, (int)c4run1, (unsigned)c4p, dlv_ch4);
+    for (int q = 0; q < apn; q++) EngDrvOut(dec_ap_r[q], ap_save[q]);   /* SER8: LV hodnoty zpet */
+    dec_ap_n = 0;
+    for (int q = 0; q < 8; q++) EngDrvOut(dlv_r[q], sv[q]);   /* obnova stinu (08090 nechat 0x80000000), az pak vypnout podvrh */
+    dec_sup = 0; dec_w37074 = 0;
+    uint32_t nsup = dec_sup_n - n0, nstop = ser_cs - s0;
+    static char st[256]; ser_dstat(dst, W, 3360u, st, sizeof(st));
+    uint32_t fcrc = 0x5EED, fill_b = 0, fill_n = 0;   /* SER13: crc celeho bufferu + kolik bajtu 4..13 bloku zustalo vyplni */
+    { volatile uint32_t *wv = (volatile uint32_t *)dst; for (uint32_t k = 0; k < 3360u * 2340u / 4u; k++) fcrc = ((fcrc << 5) | (fcrc >> 27)) ^ wv[k]; }
+    if (dlv_fill) for (uint32_t r = 0; r < 2340u; r += 97u) for (uint32_t b = 0; b < 240u; b++) for (uint32_t q = 4; q < 14u; q++) { fill_n++; if (dst[r * 3360u + b * 14u + q] == (uint8_t)dlv_fill) fill_b++; }
+    int good = (dr == 0) && dec_mask == 0u && (!ref_crc || ds_crc == ref_crc);
+    if (!quiet) {
+        SP("%s [LV, RD2B/WR21, podvrh08090 %d, 37074 po Setup %d, aplikovano z prehravani %d reg (maska %d)]: navrat %d za %d us | TryLock %d | zamek po %d | maska %x | WR ptr %x | podvrh listu %d (ROM %d) za %d STOPu\n",
+           tag, sup, w74, apn, dlv_amask, dr, (int)tus, tl, (int)lk, (unsigned)dec_mask, (unsigned)dec_wrp, (int)nsup, (int)dec_sup_rom, (int)nstop);
+        SP("%s stiny pred:", tag); for (int q = 0; q < 9; q++) SP(" %x=%x", (unsigned)(dlv_r[q] & 0xFFFFFu), (unsigned)sv[q]);
+        SP("\n%s crc celeho bufferu %x | vypln %x: bajtu 4-13 bloku stale vyplni %d/%d\n", tag, (unsigned)fcrc, (unsigned)dlv_fill, (int)fill_b, (int)fill_n);
+        SP("%s data: %s | crc %s ref %x ⇒ %s\n", tag, st, ds_crc == ref_crc ? "=" : "≠", (unsigned)ref_crc, good ? "SPRAVNE (bitove = prehravani)" : "SPATNE");
+        { char fn[32]; snprintf(fn, sizeof(fn), "ML/LOGS/S%02d%s.RAW", ser_idx, tag); FILE *f = FIO_CreateFile(fn); if (f) { FIO_WriteFile(f, dst, 3360u * 2340u); FIO_CloseFile(f); } }
+        int b = ser_bounce(), h = ser_check(); SP("%s po reinitu (%s): fps10 %d %s ⇒ %s\n", tag, b ? "ok" : "SELHAL", (int)ck_fps10, ck_frozen ? "STOJI" : "zive", h ? "LV CISTE" : "LV ZAMORENE");
+        if (!h) { ser_bounce(); if (!ser_check()) { ser_abort = 1; SP("%s: LV nezije ⇒ ABORT\n", tag); } }
+        ser_flush();
+    } else SP(" %d:%d/%d/%d/%s", (int)k, (int)rms, (int)tus, dr, dec_mask ? "m" : "ok");
+    return good;
+}
+static void ser_d_old6(void)
+{
+    snprintf(ser_stat, sizeof(ser_stat), "D: HW dekoder MLV"); SER_PH("vyber klipu");
+    SP("\n=== SERIE D (SER6) — WR kanal (T1/T2) v prehravani, pak pruhy (PA/PB/PC) a barva (BC/BA/BB) na dekodovanem snimku ===\n");
+    if (!ser_nmlv) ser_mlv_scan();
+    int sel = -1;
+    for (int i = 0; i < ser_nmlv; i++) { if (!ser_mlv[i].nv) ser_mlv_head(&ser_mlv[i], (uint8_t *)((uint32_t)cap_l0a | 0x40000000u)); if (ser_mlv[i].nv && (ser_mlv[i].vcls & 0x20u) && sel < 0) sel = i; }
+    if (sel < 0) { SP("D: zadny LJ92 klip s VIDF\n"); ser_flush(); return; }
+    ser_mlv_t *m = &ser_mlv[sel];
+    SP("D klip %s %dx%d videoClass %x VIDF %d (0: @%x %d B)\n", m->path, m->xr, m->yr, (unsigned)m->vcls, (int)m->nv, (unsigned)m->voff[0], (int)m->vsz[0]);
+    if (!ser_dbuf) ser_dbuf = malloc(15u << 20);
+    SP("D malloc 15 MB = %x\n", (unsigned)ser_dbuf); ser_flush();
+    if (!ser_dbuf) return;
+    uint8_t *src = (uint8_t *)((((uint32_t)ser_dbuf + 0xFFFu) & ~0xFFFu) | 0x40000000u), *dst = src + (5u << 20);
+    sync_caches();
+    uint32_t W = m->xr, H = m->yr, rms, tus, lk; int err, tl;
+    if (W > 2080u || H > 2340u || !W || !H) { SP("D: rozmery mimo (W %d H %d)\n", (int)W, (int)H); ser_flush(); return; }
+    int rr = (m->vsz[0] <= (5u << 20) - 0x1000u) ? ser_dread(m, 0, src, &rms) : -3;
+    SP("D cteni sn.0: %d B za %d ms\n", rr, (int)rms); ser_flush();
+    if (rr != (int)m->vsz[0]) return;
+    SER_PH("prechod do prehravani"); ser_flush();
+    enter_play_mode(); msleep(1500);
+    SP("prehravani: PLAY_MODE %d lv %d\n", is_play_mode() ? 1 : 0, lv ? 1 : 0); ser_flush();
+    int gP1 = ser_dtry("P1", src, m->vsz[0], dst, W, H, 0, 0);
+    dec_wrch = 0x21u; int gT1 = ser_dtry("T1", src, m->vsz[0], dst, W, H, 2, 0);                       /* Canon zamek, RD 0A, WR 21 */
+    dec_rdch = 0x2Bu; dec_wrch = 0x21u; dec_full = 1; int gT2 = ser_dtry("T2", src, m->vsz[0], dst, W, H, 1, 0); dec_full = 0;   /* vlastni +WCon0 +9:0 */
+    int have = 0;
+    if (gP1) {
+        SER_PH("dekod snimku 0 (Canon) pro LCD");
+        if (ser_decode(src, m->vsz[0], dst, W, H, 0, 0, &tus, &err, &tl, &lk) == 0 && dec_mask == 0u) { ser_repitch(dst, W * 14u / 8u, D_PITCH); have = 1; }
+    }
+    SER_PH("navrat do LV"); ser_flush();
+    int bl = ser_back_to_lv();
+    SP("navrat do LV: lv %d PLAY_MODE %d | SHRNUTI: P1 %d T1(Canon zamek+WR21) %d T2(vlastni+9:0, RD2B/WR21) %d | zdroj D %d\n", bl, is_play_mode() ? 1 : 0, gP1, gT1, gT2, have); ser_flush();
+    if (!bl) { ser_abort = 1; return; }
+    { int b = ser_bounce(), h = ser_check(); SP("po navratu reinit (%s): fps10 %d ⇒ %s\n", b ? "ok" : "SELHAL", (int)ck_fps10, h ? "LV CISTE" : "LV ZAMORENE");
+      if (!h) { ser_bounce(); if (!ser_check()) { ser_abort = 1; ser_flush(); return; } } }
+    if (!have) { SP("D: bez dekodovaneho snimku ⇒ varianty vynechany\n"); ser_flush(); return; }
+    ser_ext = (uint8_t *)((uint32_t)dst & ~0x40000000u);
+    for (unsigned k = 0; k < COUNT(ser_D6) && !ser_abort; k++) ser_variant(&ser_D6[k]);
+    if (!ser_abort) { SER_PH("CPU: cerna -1535"); ser_xform(ser_ext, W, 1); ser_variant(&ser_DBA); }
+    if (!ser_abort) { SER_PH("CPU: WB"); ser_xform(ser_ext, W, 2); ser_variant(&ser_DBB); }
+    ser_ext = 0;
+    ser_flush();
+}
+static void ser_d7(void)   /* SER7 */
+{
+    snprintf(ser_stat, sizeof(ser_stat), "D: dekod v LV + pruhy"); SER_PH("vyber klipu");
+    SP("\n=== SERIE D (SER7) — reference v prehravani, dekod v ZIVEM LV (L0/L1a/L1b/L2/L3V), pruhy na snimku s barvou ===\n");
+    if (!ser_nmlv) ser_mlv_scan();
+    int sel = -1;
+    for (int i = 0; i < ser_nmlv; i++) { if (!ser_mlv[i].nv) ser_mlv_head(&ser_mlv[i], (uint8_t *)((uint32_t)cap_l0a | 0x40000000u)); if (ser_mlv[i].nv && (ser_mlv[i].vcls & 0x20u) && sel < 0) sel = i; }
+    if (sel < 0) { SP("D: zadny LJ92 klip s VIDF\n"); ser_flush(); return; }
+    ser_mlv_t *m = &ser_mlv[sel];
+    SP("D klip %s %dx%d VIDF %d (0: @%x %d B)\n", m->path, m->xr, m->yr, (int)m->nv, (unsigned)m->voff[0], (int)m->vsz[0]);
+    if (!ser_dbuf) ser_dbuf = malloc(15u << 20);
+    SP("D malloc 15 MB = %x\n", (unsigned)ser_dbuf); ser_flush();
+    if (!ser_dbuf) return;
+    uint8_t *src = (uint8_t *)((((uint32_t)ser_dbuf + 0xFFFu) & ~0xFFFu) | 0x40000000u), *dst = src + (5u << 20);
+    sync_caches();
+    uint32_t W = m->xr, H = m->yr, rms, tus, lk; int err, tl;
+    if (W > 2080u || H > 2340u || !W || !H || m->vsz[0] > (5u << 20) - 0x1000u) { SP("D: rozmery/velikost mimo\n"); ser_flush(); return; }
+    /* reference: snimek 0 v prehravani (Canon) */
+    if (ser_dread(m, 0, src, &rms) != (int)m->vsz[0]) { SP("D: cteni selhalo\n"); ser_flush(); return; }
+    SER_PH("prehravani: reference"); ser_flush();
+    enter_play_mode(); msleep(1500);
+    int gP1 = ser_dtry("P1", src, m->vsz[0], dst, W, H, 0, 0);
+    uint32_t ref = ds_crc;
+    SER_PH("navrat do LV"); ser_flush();
+    int bl = ser_back_to_lv();
+    SP("reference P1 %d crc %x | navrat do LV %d\n", gP1, (unsigned)ref, bl); ser_flush();
+    if (!bl || !gP1) { if (!bl) ser_abort = 1; return; }
+    { int b = ser_bounce(), h = ser_check(); SP("po navratu reinit (%s) ⇒ %s\n", b ? "ok" : "SELHAL", h ? "LV CISTE" : "LV ZAMORENE"); if (!h) { ser_bounce(); if (!ser_check()) { ser_abort = 1; return; } } }
+    /* L0 pasivne: stiny + kanaly v LV (5 vzorku za 1 s) */
+    SP("L0 pasivne (raw_lv %d):", raw_lv_is_enabled());
+    for (int q = 0; q < 5; q++) { SP(" [%d", q); for (int r = 0; r < 9; r++) SP(" %x", (unsigned)shamem_read(dlv_r[r])); SP(" 08090=%x ch4 %d WR12 %d]", (unsigned)shamem_read(0xC0F08090u), (int)(MEM(0xC0F04400u) & 1u), (int)(MEM(0xC0F26200u) & 1u)); msleep(200); }
+    SP("\n"); ser_flush();
+    int g1a = ser_dlv("L1a", m, 0, src, dst, 0, 0, ref, 0);
+    int g1b = !ser_abort ? ser_dlv("L1b", m, 0, src, dst, 1, 0, ref, 0) : 0;
+    int g2 = !ser_abort ? ser_dlv("L2", m, 0, src, dst, 1, 1, ref, 0) : 0;
+    int sup = g2 ? 1 : g1b ? 1 : 0, w74 = g2 ? 1 : 0;
+    /* L3V: video-like — snimky 1..11 v LV za sebou (1 dekod / 2 snimky), mereni */
+    if (!ser_abort && (g1b || g2 || g1a)) {
+        SER_PH("L3V: 11 snimku v LV"); ser_flush();
+        uint32_t t0 = (uint32_t)get_ms_clock(), s0 = ser_cs, f0 = ser_cf; int okn = 0;
+        SP("L3V (podvrh %d, 37074 %d) sn:cteni ms/dekod us/navrat/maska:", sup, w74);
+        for (uint32_t k = 1; k < m->nv && k < 12u && !ser_abort; k++) okn += ser_dlv("L3V", m, k, src, dst, sup, w74, 0, 1);
+        uint32_t dt = (uint32_t)get_ms_clock() - t0; if (!dt) dt = 1;
+        SP("\nL3V: %d/%d dobehlo za %d ms (= %d ms/sn.) | LV behem: STOPu %d, celych dev %d (fps10 %d)\n", okn, (int)(m->nv - 1), (int)dt, (int)(dt / (m->nv - 1)),
+           (int)(ser_cs - s0), (int)(ser_cf - f0), (int)((ser_cf - f0) * 10000u / dt));
+        int b = ser_bounce(), h = ser_check(); SP("L3V po reinitu (%s): fps10 %d ⇒ %s\n", b ? "ok" : "SELHAL", (int)ck_fps10, h ? "LV CISTE" : "LV ZAMORENE");
+        if (!h) { ser_bounce(); if (!ser_check()) ser_abort = 1; }
+        ser_flush();
+    }
+    if (ser_abort) return;
+    /* zdroj pro LCD: snimek 0 (v LV pokud slo, jinak prehravani) ⇒ rozteč 3640 ⇒ CPU cerna+WB */
+    int have = 0;
+    if (g1b || g2 || g1a) { have = ser_dlv("SRC", m, 0, src, dst, sup, w74, ref, 1);
+        int bb = ser_bounce(), h = ser_check(); (void)bb; if (!h) { ser_bounce(); if (!ser_check()) { ser_abort = 1; return; } } }
+    if (!have) {
+        SER_PH("prehravani: dekod pro LCD"); enter_play_mode(); msleep(1500);
+        have = (ser_dread(m, 0, src, &rms) == (int)m->vsz[0] && ser_decode(src, m->vsz[0], dst, W, H, 0, 0, &tus, &err, &tl, &lk) == 0 && dec_mask == 0u);
+        if (!ser_back_to_lv()) { ser_abort = 1; return; }
+        { int b = ser_bounce(), h = ser_check(); (void)b; if (!h) { ser_bounce(); if (!ser_check()) { ser_abort = 1; return; } } }
+    }
+    SP("\nzdroj pro LCD: %s\n", have ? "OK" : "SELHAL"); ser_flush();
+    if (!have) return;
+    ser_repitch(dst, W * 14u / 8u, D_PITCH);
+    ser_ext = (uint8_t *)((uint32_t)dst & ~0x40000000u);
+    SER_PH("CPU: cerna+WB"); ser_xform(ser_ext, W, 1); ser_xform(ser_ext, W, 2);
+    int best = 0; uint32_t bz = 0xFFFFFFFFu;
+    for (unsigned k = 0; k < COUNT(ser_D7S) && !ser_abort; k++) {
+        ser_variant(&ser_D7S[k]);
+        uint32_t z = cap_zero_rows();
+        SP("   pruhy %s: nulovych radku L0 (r<2272) %d\n", ser_D7S[k].name, (int)z);
+        if (cap_have && z < bz) { bz = z; best = (int)k; }
+    }
+    if (!ser_abort) { static ser_var_t fin; fin = ser_DFIN; fin.xreg = ser_D7S[best].xreg; fin.xval = ser_D7S[best].xval;
+        SP("FIN = %s (nul %d)\n", ser_D7S[best].name, (int)bz); ser_flush(); ser_variant(&fin); }
+    ser_ext = 0;
+    ser_flush();
+}
+static void ser_d8(void)   /* SER8: diff registru po Setupu prehravani vs LV, L4-L6 aplikace, L3V, FIN */
+{
+    snprintf(ser_stat, sizeof(ser_stat), "D: diff prehravani/LV"); SER_PH("vyber klipu");
+    SP("\n=== SERIE D (SER8) — stiny po Setupu: prehravani vs LV, L4 (37xxx), L5 (+08xxx), L6 (+13xxx), L3V, FIN ===\n");
+    if (!ser_nmlv) ser_mlv_scan();
+    int sel = -1;
+    for (int i = 0; i < ser_nmlv; i++) { if (!ser_mlv[i].nv) ser_mlv_head(&ser_mlv[i], (uint8_t *)((uint32_t)cap_l0a | 0x40000000u)); if (ser_mlv[i].nv && (ser_mlv[i].vcls & 0x20u) && sel < 0) sel = i; }
+    if (sel < 0) { SP("D: zadny LJ92 klip s VIDF\n"); ser_flush(); return; }
+    ser_mlv_t *m = &ser_mlv[sel];
+    SP("D klip %s %dx%d VIDF %d\n", m->path, m->xr, m->yr, (int)m->nv);
+    if (!ser_dbuf) ser_dbuf = malloc(15u << 20);
+    if (!ser_dbuf) { SP("D malloc selhal\n"); ser_flush(); return; }
+    uint8_t *src = (uint8_t *)((((uint32_t)ser_dbuf + 0xFFFu) & ~0xFFFu) | 0x40000000u), *dst = src + (5u << 20);
+    sync_caches();
+    uint32_t W = m->xr, H = m->yr, rms, tus, lk; int err, tl;
+    if (W > 2080u || H > 2340u || !W || !H || m->vsz[0] > (5u << 20) - 0x1000u) { SP("D: rozmery/velikost mimo\n"); ser_flush(); return; }
+    if (ser_dread(m, 0, src, &rms) != (int)m->vsz[0]) { SP("D: cteni selhalo\n"); ser_flush(); return; }
+    SER_PH("prehravani: reference + stiny"); ser_flush();
+    enter_play_mode(); msleep(1500);
+    dec_snap = snap_play; int gP1 = ser_dtry("P1", src, m->vsz[0], dst, W, H, 0, 0); dec_snap = 0;
+    uint32_t ref = ds_crc;
+    int bl = ser_back_to_lv();
+    SP("reference P1 %d crc %x | navrat do LV %d\n", gP1, (unsigned)ref, bl); ser_flush();
+    if (!bl || !gP1) { if (!bl) ser_abort = 1; return; }
+    { int b = ser_bounce(), h = ser_check(); (void)b; if (!h) { ser_bounce(); if (!ser_check()) { ser_abort = 1; return; } } }
+    dlv_amask = 0; dec_snap = snap_lv;
+    int g1b = ser_dlv("L1b", m, 0, src, dst, 1, 0, ref, 0);
+    dec_snap = 0;
+    {   int n37 = 0, n08 = 0, n13 = 0;
+        SP("DIFF po Setupu (reg prehravani LV):");
+        for (int i = 0; i < SN_N; i++) if (snap_play[i] != snap_lv[i]) {
+            uint32_t r = sn_reg(i); if (i < 256) n37++; else if (i < 640) n08++; else n13++;
+            SP(" %x:%x/%x", (unsigned)(r & 0xFFFFFu), (unsigned)snap_play[i], (unsigned)snap_lv[i]);
+        }
+        SP("\nDIFF pocty: C0F37 %d | C0F08 %d | C0F13 %d\n", n37, n08, n13); ser_flush();
+    }
+    int good = g1b, gm = 0;
+    if (!ser_abort && !good) { dlv_amask = 1; good = ser_dlv("L4", m, 0, src, dst, 1, 0, ref, 0); if (good) gm = 1; }
+    if (!ser_abort && !good) { dlv_amask = 3; good = ser_dlv("L5", m, 0, src, dst, 1, 0, ref, 0); if (good) gm = 3; }
+    if (!ser_abort && !good) { dlv_amask = 7; good = ser_dlv("L6", m, 0, src, dst, 1, 0, ref, 0); if (good) gm = 7; }
+    dlv_amask = gm;
+    SP("SHRNUTI LV dekod: %s (maska aplikace %d)\n", good ? "SPRAVNE" : "porad spatne", gm); ser_flush();
+    if (ser_abort) { dlv_amask = 0; return; }
+    if (good) {
+        SER_PH("L3V: 11 snimku v LV"); ser_flush();
+        uint32_t t0 = (uint32_t)get_ms_clock(), s0 = ser_cs, f0 = ser_cf; int okn = 0;
+        SP("L3V (maska %d) sn:cteni ms/dekod us/navrat/maska:", gm);
+        for (uint32_t k = 1; k < m->nv && k < 12u && !ser_abort; k++) okn += ser_dlv("L3V", m, k, src, dst, 1, 0, 0, 1);
+        uint32_t dt = (uint32_t)get_ms_clock() - t0; if (!dt) dt = 1;
+        SP("\nL3V: %d/%d dobehlo za %d ms (= %d ms/sn.) | LV behem: STOPu %d, celych dev %d (fps10 %d)\n", okn, (int)(m->nv - 1), (int)dt, (int)(dt / (m->nv - 1)),
+           (int)(ser_cs - s0), (int)(ser_cf - f0), (int)((ser_cf - f0) * 10000u / dt));
+        int b = ser_bounce(), h = ser_check(); SP("L3V po reinitu (%s): fps10 %d ⇒ %s\n", b ? "ok" : "SELHAL", (int)ck_fps10, h ? "LV CISTE" : "LV ZAMORENE");
+        if (!h) { ser_bounce(); if (!ser_check()) ser_abort = 1; }
+        ser_flush();
+    }
+    dlv_amask = 0;
+    if (ser_abort) return;
+    /* FIN: snimek 0 z prehravani ⇒ barvy ⇒ 10 s na LCD */
+    SER_PH("prehravani: dekod pro LCD"); enter_play_mode(); msleep(1500);
+    int have = (ser_dread(m, 0, src, &rms) == (int)m->vsz[0] && ser_decode(src, m->vsz[0], dst, W, H, 0, 0, &tus, &err, &tl, &lk) == 0 && dec_mask == 0u);
+    if (!ser_back_to_lv()) { ser_abort = 1; return; }
+    { int b = ser_bounce(), h = ser_check(); (void)b; if (!h) { ser_bounce(); if (!ser_check()) { ser_abort = 1; return; } } }
+    if (!have) { SP("FIN: dekod selhal\n"); ser_flush(); return; }
+    ser_repitch(dst, W * 14u / 8u, D_PITCH);
+    ser_ext = (uint8_t *)((uint32_t)dst & ~0x40000000u);
+    ser_xform(ser_ext, W, 1); ser_xform(ser_ext, W, 2);
+    ser_variant(&ser_DFIN);
+    ser_ext = 0;
+    ser_flush();
+}
+static const uint32_t ap_L7a[] = { 0xC0F37270u, 0x80000000u, 0 };
+static const uint32_t ap_L7b[] = { 0xC0F37078u, 0x00181205u, 0 };
+static const uint32_t ap_L7c[] = { 0xC0F08020u, 0x80000000u, 0xC0F08130u, 0x80000000u, 0xC0F08180u, 0x80000000u, 0xC0F08540u, 0x80000000u, 0 };
+static const uint32_t ap_L7d[] = { 0xC0F08578u, 0x100u, 0xC0F08598u, 0u, 0 };
+static void ser_d9(void)   /* SER9 */
+{
+    snprintf(ser_stat, sizeof(ser_stat), "D: LV dekod po 1 reg + pruhy"); SER_PH("vyber klipu");
+    SP("\n=== SERIE D (SER9) — LV dekod: rozdily po 1 (L7a-d, bez 37014/37074), pruhy T3/T4/T1/T2 ===\n");
+    if (!ser_nmlv) ser_mlv_scan();
+    int sel = -1;
+    for (int i = 0; i < ser_nmlv; i++) { if (!ser_mlv[i].nv) ser_mlv_head(&ser_mlv[i], (uint8_t *)((uint32_t)cap_l0a | 0x40000000u)); if (ser_mlv[i].nv && (ser_mlv[i].vcls & 0x20u) && sel < 0) sel = i; }
+    if (sel < 0) { SP("D: zadny LJ92 klip s VIDF\n"); ser_flush(); return; }
+    ser_mlv_t *m = &ser_mlv[sel];
+    SP("D klip %s %dx%d VIDF %d\n", m->path, m->xr, m->yr, (int)m->nv);
+    if (!ser_dbuf) ser_dbuf = malloc(15u << 20);
+    if (!ser_dbuf) { SP("D malloc selhal\n"); ser_flush(); return; }
+    uint8_t *src = (uint8_t *)((((uint32_t)ser_dbuf + 0xFFFu) & ~0xFFFu) | 0x40000000u), *dst = src + (5u << 20);
+    sync_caches();
+    uint32_t W = m->xr, H = m->yr, rms, tus, lk; int err, tl;
+    if (W > 2080u || H > 2340u || !W || !H || m->vsz[0] > (5u << 20) - 0x1000u) { SP("D: rozmery/velikost mimo\n"); ser_flush(); return; }
+    if (ser_dread(m, 0, src, &rms) != (int)m->vsz[0]) { SP("D: cteni selhalo\n"); ser_flush(); return; }
+    SER_PH("prehravani: reference"); ser_flush();
+    enter_play_mode(); msleep(1500);
+    int gP1 = ser_dtry("P1", src, m->vsz[0], dst, W, H, 0, 0);
+    uint32_t ref = ds_crc;
+    if (!ser_back_to_lv()) { ser_abort = 1; return; }
+    SP("reference P1 %d crc %x\n", gP1, (unsigned)ref); ser_flush();
+    { int b = ser_bounce(), h = ser_check(); (void)b; if (!h) { ser_bounce(); if (!ser_check()) { ser_abort = 1; return; } } }
+    if (!gP1) return;
+    static const struct { const char *t; const uint32_t *ap; } L7[] = { { "L7a", ap_L7a }, { "L7b", ap_L7b }, { "L7c", ap_L7c }, { "L7d", ap_L7d } };
+    SP("L7a = 37270:80000000 | L7b = 37078:181205 | L7c = prepro stop 08020/130/180/540 | L7d = 8578:100 8598:0 (vse jen za dekodu, pak zpet)\n");
+    int good = 0; const uint32_t *gap = 0;
+    for (unsigned k = 0; k < COUNT(L7) && !ser_abort && !good; k++) { dlv_ap = L7[k].ap; good = ser_dlv(L7[k].t, m, 0, src, dst, 1, 0, ref, 0); if (good) gap = L7[k].ap; }
+    dlv_ap = 0;
+    SP("SHRNUTI LV dekod: %s\n", good ? "SPRAVNE" : "porad spatne"); ser_flush();
+    if (good && !ser_abort) {
+        dlv_ap = gap;
+        SER_PH("L3V: 11 snimku v LV"); ser_flush();
+        uint32_t t0 = (uint32_t)get_ms_clock(), s0 = ser_cs, f0 = ser_cf; int okn = 0;
+        SP("L3V sn:cteni ms/dekod us/navrat/maska:");
+        for (uint32_t k = 1; k < m->nv && k < 12u && !ser_abort; k++) okn += ser_dlv("L3V", m, k, src, dst, 1, 0, 0, 1);
+        uint32_t dt = (uint32_t)get_ms_clock() - t0; if (!dt) dt = 1;
+        SP("\nL3V: %d/%d za %d ms (= %d ms/sn.) | LV behem: STOPu %d, celych dev %d (fps10 %d)\n", okn, (int)(m->nv - 1), (int)dt, (int)(dt / (m->nv - 1)),
+           (int)(ser_cs - s0), (int)(ser_cf - f0), (int)((ser_cf - f0) * 10000u / dt));
+        dlv_ap = 0;
+        int b = ser_bounce(), h = ser_check(); SP("L3V po reinitu (%s): fps10 %d ⇒ %s\n", b ? "ok" : "SELHAL", (int)ck_fps10, h ? "LV CISTE" : "LV ZAMORENE");
+        if (!h) { ser_bounce(); if (!ser_check()) ser_abort = 1; }
+        ser_flush();
+    }
+    if (ser_abort) return;
+    /* pruhy: zdroj = snimek 0 z prehravani + barvy */
+    SER_PH("prehravani: dekod pro LCD"); enter_play_mode(); msleep(1500);
+    int have = (ser_dread(m, 0, src, &rms) == (int)m->vsz[0] && ser_decode(src, m->vsz[0], dst, W, H, 0, 0, &tus, &err, &tl, &lk) == 0 && dec_mask == 0u);
+    if (!ser_back_to_lv()) { ser_abort = 1; return; }
+    { int b = ser_bounce(), h = ser_check(); (void)b; if (!h) { ser_bounce(); if (!ser_check()) { ser_abort = 1; return; } } }
+    if (!have) { SP("pruhy: dekod selhal\n"); ser_flush(); return; }
+    ser_repitch(dst, W * 14u / 8u, D_PITCH);
+    ser_ext = (uint8_t *)((uint32_t)dst & ~0x40000000u);
+    ser_xform(ser_ext, W, 1); ser_xform(ser_ext, W, 2);
+    int best = 0; uint32_t bz = 0xFFFFFFFFu;
+    for (unsigned k = 0; k < COUNT(ser_D9S) && !ser_abort; k++) {
+        ser_variant(&ser_D9S[k]); uint32_t z = cap_zero_rows();
+        SP("   pruhy %s: nulovych radku L0 %d\n", ser_D9S[k].name, (int)z); if (cap_have && z < bz) { bz = z; best = (int)k; }
+    }
+    uint32_t zt2 = 0xFFFFFFFFu;
+    if (!ser_abort) {
+        ser_repitch(dst, D_PITCH, 4096u); sync_caches();
+        ser_variant(&ser_D9T2); zt2 = cap_zero_rows();
+        SP("   pruhy %s: nulovych radku L0 %d\n", ser_D9T2.name, (int)zt2);
+    }
+    if (!ser_abort) {
+        static ser_var_t fin; fin = ser_DFIN;
+        if (zt2 < bz) { fin.fl |= SV_P4096; SP("FIN = T2 (nul %d)\n", (int)zt2); }
+        else { ser_repitch(dst, 4096u, D_PITCH); sync_caches(); fin.xreg = ser_D9S[best].xreg; fin.xval = ser_D9S[best].xval; fin.xl = ser_D9S[best].xl; SP("FIN = %s (nul %d)\n", ser_D9S[best].name, (int)bz); }
+        ser_flush(); ser_variant(&fin);
+    }
+    ser_ext = 0;
+    ser_flush();
+}
+static const uint32_t ap_L8a[] = { 0xC0F08094u, 0x30u, 0 };
+static const uint32_t ap_L8b[] = { 0xC0F08094u, 0x30u, 0xC0F08020u, 0x80000000u, 0xC0F08130u, 0x80000000u, 0xC0F08180u, 0x80000000u, 0xC0F08540u, 0x80000000u, 0 };
+static const uint32_t ap_L8c[] = { 0xC0F08094u, 0x30u, 0xC0F08578u, 0x100u, 0xC0F08598u, 0u, 0 };
+static void ser_dump_blk(const char *tag, uint32_t a0, uint32_t a1)   /* pasivne: stin bloku do SUM */
+{
+    SP("BLK %s %x..%x:", tag, (unsigned)a0, (unsigned)a1);
+    for (uint32_t a = a0; a <= a1; a += 4u) { uint32_t v = (uint32_t)shamem_read(a); if (v) SP(" %x:%x", (unsigned)(a & 0xFFFu), (unsigned)v); }
+    SP("\n");
+}
+static void ser_d10(void)   /* SER10 */
+{
+    snprintf(ser_stat, sizeof(ser_stat), "D: LV dekod 08094 + pasivni bloky"); SER_PH("vyber klipu");
+    SP("\n=== SERIE D (SER10) — LV dekod: 08094=0x30 (L8a/b/c), L3V, pasivni stiny bloku Shrek/rozbalovac, FIN ===\n");
+    ser_dump_blk("38A (LV)", 0xC0F38000u, 0xC0F383FCu);
+    ser_dump_blk("38B (LV)", 0xC0F38800u, 0xC0F38BFCu);
+    ser_dump_blk("08 (LV)", 0xC0F08000u, 0xC0F0827Cu);
+    ser_dump_blk("42 (LV)", 0xC0F42000u, 0xC0F420FCu);
+    ser_flush();
+    if (!ser_nmlv) ser_mlv_scan();
+    int sel = -1;
+    for (int i = 0; i < ser_nmlv; i++) { if (!ser_mlv[i].nv) ser_mlv_head(&ser_mlv[i], (uint8_t *)((uint32_t)cap_l0a | 0x40000000u)); if (ser_mlv[i].nv && (ser_mlv[i].vcls & 0x20u) && sel < 0) sel = i; }
+    if (sel < 0) { SP("D: zadny LJ92 klip s VIDF\n"); ser_flush(); return; }
+    ser_mlv_t *m = &ser_mlv[sel];
+    SP("D klip %s %dx%d VIDF %d\n", m->path, m->xr, m->yr, (int)m->nv);
+    if (!ser_dbuf) ser_dbuf = malloc(15u << 20);
+    if (!ser_dbuf) { SP("D malloc selhal\n"); ser_flush(); return; }
+    uint8_t *src = (uint8_t *)((((uint32_t)ser_dbuf + 0xFFFu) & ~0xFFFu) | 0x40000000u), *dst = src + (5u << 20);
+    sync_caches();
+    uint32_t W = m->xr, H = m->yr, rms, tus, lk; int err, tl;
+    if (W > 2080u || H > 2340u || !W || !H || m->vsz[0] > (5u << 20) - 0x1000u) { SP("D: rozmery/velikost mimo\n"); ser_flush(); return; }
+    if (ser_dread(m, 0, src, &rms) != (int)m->vsz[0]) { SP("D: cteni selhalo\n"); ser_flush(); return; }
+    SER_PH("prehravani: reference"); ser_flush();
+    enter_play_mode(); msleep(1500);
+    int gP1 = ser_dtry("P1", src, m->vsz[0], dst, W, H, 0, 0);
+    uint32_t ref = ds_crc;
+    if (!ser_back_to_lv()) { ser_abort = 1; return; }
+    SP("reference P1 %d crc %x\n", gP1, (unsigned)ref); ser_flush();
+    { int b = ser_bounce(), h = ser_check(); (void)b; if (!h) { ser_bounce(); if (!ser_check()) { ser_abort = 1; return; } } }
+    if (!gP1) return;
+    static const struct { const char *t; const uint32_t *ap; } L8[] = { { "L8a", ap_L8a }, { "L8b", ap_L8b }, { "L8c", ap_L8c } };
+    SP("L8a = 08094:30 | L8b = + prepro stop | L8c = + 8578:100 8598:0 (jen za dekodu)\n");
+    int good = 0; const uint32_t *gap = 0;
+    for (unsigned k = 0; k < COUNT(L8) && !ser_abort && !good; k++) { dlv_ap = L8[k].ap; good = ser_dlv(L8[k].t, m, 0, src, dst, 1, 0, ref, 0); if (good) gap = L8[k].ap; }
+    dlv_ap = 0;
+    SP("SHRNUTI LV dekod: %s\n", good ? "SPRAVNE" : "porad spatne"); ser_flush();
+    if (good && !ser_abort) {
+        dlv_ap = gap;
+        SER_PH("L3V: 11 snimku v LV"); ser_flush();
+        uint32_t t0 = (uint32_t)get_ms_clock(), s0 = ser_cs, f0 = ser_cf; int okn = 0;
+        SP("L3V sn:cteni ms/dekod us/navrat/maska:");
+        for (uint32_t k = 1; k < m->nv && k < 12u && !ser_abort; k++) okn += ser_dlv("L3V", m, k, src, dst, 1, 0, 0, 1);
+        uint32_t dt = (uint32_t)get_ms_clock() - t0; if (!dt) dt = 1;
+        SP("\nL3V: %d/%d za %d ms (= %d ms/sn.) | LV behem: STOPu %d, celych dev %d (fps10 %d)\n", okn, (int)(m->nv - 1), (int)dt, (int)(dt / (m->nv - 1)),
+           (int)(ser_cs - s0), (int)(ser_cf - f0), (int)((ser_cf - f0) * 10000u / dt));
+        dlv_ap = 0;
+        int b = ser_bounce(), h = ser_check(); SP("L3V po reinitu (%s): fps10 %d ⇒ %s\n", b ? "ok" : "SELHAL", (int)ck_fps10, h ? "LV CISTE" : "LV ZAMORENE");
+        if (!h) { ser_bounce(); if (!ser_check()) ser_abort = 1; }
+        ser_flush();
+    }
+    if (ser_abort) return;
+    /* FIN: snimek z LV (pokud spravne) nebo z prehravani ⇒ barvy ⇒ 10 s */
+    int have = 0;
+    if (good) { dlv_ap = gap; have = ser_dlv("SRC", m, 0, src, dst, 1, 0, ref, 1); dlv_ap = 0;
+        int bb = ser_bounce(), h = ser_check(); (void)bb; if (!h) { ser_bounce(); if (!ser_check()) { ser_abort = 1; return; } } }
+    if (!have) {
+        SER_PH("prehravani: dekod pro LCD"); enter_play_mode(); msleep(1500);
+        have = (ser_dread(m, 0, src, &rms) == (int)m->vsz[0] && ser_decode(src, m->vsz[0], dst, W, H, 0, 0, &tus, &err, &tl, &lk) == 0 && dec_mask == 0u);
+        if (!ser_back_to_lv()) { ser_abort = 1; return; }
+        { int b = ser_bounce(), h = ser_check(); (void)b; if (!h) { ser_bounce(); if (!ser_check()) { ser_abort = 1; return; } } }
+    }
+    SP("FIN zdroj: %s (%s)\n", have ? "OK" : "SELHAL", good ? "dekodovano v LV" : "dekodovano v prehravani"); ser_flush();
+    if (!have) return;
+    ser_repitch(dst, W * 14u / 8u, D_PITCH);
+    ser_ext = (uint8_t *)((uint32_t)dst & ~0x40000000u);
+    ser_xform(ser_ext, W, 1); ser_xform(ser_ext, W, 2);
+    ser_variant(&ser_DFIN);
+    SP("   pruhy FIN: nulovych radku L0 %d\n", (int)cap_zero_rows());
+    ser_ext = 0;
+    ser_flush();
+}
+static void ser_rec_dump(const char *tag)   /* SER11: Canon zapisy za dekodu (src 1 engio, 2 list, 3 EngDrvOuts) */
+{
+    uint32_t n = m15_n; if (n > 20000u) n = 20000u;
+    uint32_t c05 = 0, c08 = 0, c13 = 0, c37 = 0, c38 = 0, c42 = 0, cE2 = 0;
+    for (uint32_t k = 0; k < n; k++) { uint32_t r = m15_buf[3*k+1], b = r & 0xFFFFF000u;
+        if (b == 0xC0F05000u) c05++; else if (b == 0xC0F08000u) c08++; else if (b == 0xC0F13000u) c13++; else if (b == 0xC0F37000u) c37++; else if (b == 0xC0F38000u) c38++; else if (b == 0xC0F42000u) c42++; else cE2++; }
+    SP("%s ZAZNAM Canon zapisu za dekodu: %d (05 %d, 08 %d, 13 %d, 37 %d, 38 %d, 42 %d, E2 %d)\n%s Z (src ms reg val):", tag, (int)n, (int)c05, (int)c08, (int)c13, (int)c37, (int)c38, (int)c42, (int)cE2, tag);
+    int shown = 0;
+    for (uint32_t k = 0; k < n && shown < 260; k++) { uint32_t r = m15_buf[3*k+1], b = r & 0xFFFFF000u;
+        if (b == 0xC0F38000u || b == 0xC0F42000u) continue;   /* Shrek/SSLT per snimek — jen pocet */
+        SP(" %d/%d/%x/%x", (int)(m15_buf[3*k] >> 28), (int)(m15_buf[3*k] & 0x0FFFFFFFu), (unsigned)(r & 0xFFFFFFu), (unsigned)m15_buf[3*k+2]); shown++; }
+    SP("\n"); ser_flush();
+}
+static void ser_d11(void)   /* SER11 */
+{
+    snprintf(ser_stat, sizeof(ser_stat), "D: zaznam za LV dekodu + pruhy"); SER_PH("vyber klipu");
+    SP("\n=== SERIE D (SER11) — L9 zaznam Canon zapisu za LV dekodu, L9a bez STOP/START listu, pruhy TB/TC/T1c ===\n");
+    if (!ser_nmlv) ser_mlv_scan();
+    int sel = -1;
+    for (int i = 0; i < ser_nmlv; i++) { if (!ser_mlv[i].nv) ser_mlv_head(&ser_mlv[i], (uint8_t *)((uint32_t)cap_l0a | 0x40000000u)); if (ser_mlv[i].nv && (ser_mlv[i].vcls & 0x20u) && sel < 0) sel = i; }
+    if (sel < 0) { SP("D: zadny LJ92 klip s VIDF\n"); ser_flush(); return; }
+    ser_mlv_t *m = &ser_mlv[sel];
+    if (!ser_dbuf) ser_dbuf = malloc(15u << 20);
+    if (!m15_buf) m15_buf = malloc(20000u * 12u);
+    SP("D klip %s %dx%d | dbuf %x m15 %x\n", m->path, m->xr, m->yr, (unsigned)ser_dbuf, (unsigned)m15_buf);
+    if (!ser_dbuf) { ser_flush(); return; }
+    uint8_t *src = (uint8_t *)((((uint32_t)ser_dbuf + 0xFFFu) & ~0xFFFu) | 0x40000000u), *dst = src + (5u << 20);
+    sync_caches();
+    uint32_t W = m->xr, H = m->yr, rms, tus, lk; int err, tl;
+    if (W > 2080u || H > 2340u || !W || !H || m->vsz[0] > (5u << 20) - 0x1000u) { SP("D: rozmery/velikost mimo\n"); ser_flush(); return; }
+    if (ser_dread(m, 0, src, &rms) != (int)m->vsz[0]) { SP("D: cteni selhalo\n"); ser_flush(); return; }
+    SER_PH("prehravani: reference"); ser_flush();
+    enter_play_mode(); msleep(1500);
+    dlv_rec = 0;
+    if (m15_buf) { m15_n = 0; m15_t0 = (uint32_t)get_ms_clock(); ser_rec = 1; }
+    int gP1 = ser_dtry("P1", src, m->vsz[0], dst, W, H, 0, 0);
+    ser_rec = 0;
+    if (m15_buf) ser_rec_dump("P1 (prehravani)");
+    uint32_t ref = ds_crc;
+    if (!ser_back_to_lv()) { ser_abort = 1; return; }
+    SP("reference P1 %d crc %x\n", gP1, (unsigned)ref); ser_flush();
+    { int b = ser_bounce(), h = ser_check(); (void)b; if (!h) { ser_bounce(); if (!ser_check()) { ser_abort = 1; return; } } }
+    if (!gP1) return;
+    dlv_rec = 1;
+    int g9 = ser_dlv("L9", m, 0, src, dst, 1, 0, ref, 0);
+    if (m15_buf) ser_rec_dump("L9 (LV)");
+    int g9a = !ser_abort ? ser_dlv("L9a", m, 0, src, dst, 2, 0, ref, 0) : 0;   /* cele STOP/START listy potlacene */
+    if (m15_buf) ser_rec_dump("L9a (LV bez listu)");
+    dlv_rec = 0;
+    SP("SHRNUTI LV dekod: L9 %d L9a %d\n", g9, g9a); ser_flush();
+    if (ser_abort) return;
+    /* pruhy: snimek z prehravani + barvy */
+    SER_PH("prehravani: dekod pro LCD"); enter_play_mode(); msleep(1500);
+    int have = (ser_dread(m, 0, src, &rms) == (int)m->vsz[0] && ser_decode(src, m->vsz[0], dst, W, H, 0, 0, &tus, &err, &tl, &lk) == 0 && dec_mask == 0u);
+    if (!ser_back_to_lv()) { ser_abort = 1; return; }
+    { int b = ser_bounce(), h = ser_check(); (void)b; if (!h) { ser_bounce(); if (!ser_check()) { ser_abort = 1; return; } } }
+    if (!have) { SP("pruhy: dekod selhal\n"); ser_flush(); return; }
+    ser_repitch(dst, W * 14u / 8u, D_PITCH);
+    ser_ext = (uint8_t *)((uint32_t)dst & ~0x40000000u);
+    ser_xform(ser_ext, W, 1); ser_xform(ser_ext, W, 2);
+    int best = 0; uint32_t bz = 0xFFFFFFFFu;
+    for (unsigned k = 0; k < COUNT(ser_D11S) && !ser_abort; k++) {
+        ser_variant(&ser_D11S[k]); uint32_t z = cap_zero_rows();
+        SP("   pruhy %s: nulovych radku L0 %d\n", ser_D11S[k].name, (int)z); if (cap_have && z < bz) { bz = z; best = (int)k; }
+    }
+    if (!ser_abort) { static ser_var_t fin; fin = ser_DFIN; fin.xreg = ser_D11S[best].xreg; fin.xval = ser_D11S[best].xval; fin.xl = ser_D11S[best].xl;
+        SP("FIN = %s (nul %d)\n", ser_D11S[best].name, (int)bz); ser_flush(); ser_variant(&fin); }
+    ser_ext = 0;
+    ser_flush();
+}
+static void ser_d12(void)   /* SER12 */
+{
+    snprintf(ser_stat, sizeof(ser_stat), "D: LV dekod L10 + sweep 38884"); SER_PH("vyber klipu");
+    SP("\n=== SERIE D (SER12) — L10a (vsechny listy prazdne), L10b (pauza LV + vlastni zamek s 9:0), sweep 38884 hi ===\n");
+    if (!ser_nmlv) ser_mlv_scan();
+    int sel = -1;
+    for (int i = 0; i < ser_nmlv; i++) { if (!ser_mlv[i].nv) ser_mlv_head(&ser_mlv[i], (uint8_t *)((uint32_t)cap_l0a | 0x40000000u)); if (ser_mlv[i].nv && (ser_mlv[i].vcls & 0x20u) && sel < 0) sel = i; }
+    if (sel < 0) { SP("D: zadny LJ92 klip s VIDF\n"); ser_flush(); return; }
+    ser_mlv_t *m = &ser_mlv[sel];
+    if (!ser_dbuf) ser_dbuf = malloc(15u << 20);
+    SP("D klip %s %dx%d | dbuf %x\n", m->path, m->xr, m->yr, (unsigned)ser_dbuf);
+    if (!ser_dbuf) { ser_flush(); return; }
+    uint8_t *src = (uint8_t *)((((uint32_t)ser_dbuf + 0xFFFu) & ~0xFFFu) | 0x40000000u), *dst = src + (5u << 20);
+    sync_caches();
+    uint32_t W = m->xr, H = m->yr, rms, tus, lk; int err, tl;
+    if (W > 2080u || H > 2340u || !W || !H || m->vsz[0] > (5u << 20) - 0x1000u) { SP("D: rozmery/velikost mimo\n"); ser_flush(); return; }
+    if (ser_dread(m, 0, src, &rms) != (int)m->vsz[0]) { SP("D: cteni selhalo\n"); ser_flush(); return; }
+    SER_PH("prehravani: reference"); ser_flush();
+    enter_play_mode(); msleep(1500);
+    int gP1 = ser_dtry("P1", src, m->vsz[0], dst, W, H, 0, 0);
+    uint32_t ref = ds_crc;
+    if (!ser_back_to_lv()) { ser_abort = 1; return; }
+    SP("reference P1 %d crc %x\n", gP1, (unsigned)ref); ser_flush();
+    { int b = ser_bounce(), h = ser_check(); (void)b; if (!h) { ser_bounce(); if (!ser_check()) { ser_abort = 1; return; } } }
+    if (!gP1) return;
+    int g10a = 0;   /* SER12b: L10a (vsechny listy prazdne) = ZAMRZNUTI LV (SER12, baterka) ⇒ vypusteno */
+    SP("L10a vynechan (SER12: zamrzl)\n");
+    /* L10b: pauza LV (PauseLiveView) + vlastni zamek vcetne 0x20000/0x90000, RD2B/WR21 */
+    int g10b = 0;
+    if (!ser_abort) {
+        static char st[256];
+        SER_PH("L10b pauza LV + dekod"); ser_flush();
+        PauseLiveView(); msleep(500);
+        int pz = LV_PAUSED ? 1 : 0;
+        memset(dst, 0, 3360u * 2340u);
+        dec_rdch = 0x2Bu; dec_wrch = 0x21u; dec_full = 1;
+        uint32_t t0 = (uint32_t)get_ms_clock();
+        int dr = ser_decode(src, m->vsz[0], dst, W, H, 1, 0, &tus, &err, &tl, &lk);
+        dec_full = 0;
+        ResumeLiveView();
+        { uint32_t t = (uint32_t)get_ms_clock(); while ((!lv || LV_PAUSED) && (uint32_t)get_ms_clock() - t < 8000u) msleep(100); }
+        uint32_t tr = (uint32_t)get_ms_clock() - t0;
+        msleep(1500);
+        ser_dstat(dst, W, 3360u, st, sizeof(st));
+        g10b = (dr == 0 && dec_mask == 0u && ds_crc == ref);
+        SP("L10b [pauza %d, vlastni+9:0, RD2B/WR21]: navrat %d za %d us | TryLock %d | maska %x | pauza+dekod+resume %d ms\nL10b data: %s ⇒ %s\n", pz, dr, (int)tus, tl,
+           (unsigned)dec_mask, (int)tr, st, g10b ? "SPRAVNE (= prehravani)" : "SPATNE");
+        int b = ser_bounce(), h = ser_check(); SP("L10b po resume+reinitu (%s): fps10 %d ⇒ %s\n", b ? "ok" : "SELHAL", (int)ck_fps10, h ? "LV CISTE" : "LV ZAMORENE");
+        if (!h) { ser_bounce(); if (!ser_check()) ser_abort = 1; }
+        ser_flush();
+    }
+    SP("SHRNUTI: L10a %d | L10b %d\n", g10a, g10b); ser_flush();
+    if (ser_abort) return;
+    /* pruhy: snimek (z L10b pokud OK, jinak prehravani) + barvy */
+    int have = g10b;
+    if (!have) {
+        SER_PH("prehravani: dekod pro LCD"); enter_play_mode(); msleep(1500);
+        have = (ser_dread(m, 0, src, &rms) == (int)m->vsz[0] && ser_decode(src, m->vsz[0], dst, W, H, 0, 0, &tus, &err, &tl, &lk) == 0 && dec_mask == 0u);
+        if (!ser_back_to_lv()) { ser_abort = 1; return; }
+        { int b = ser_bounce(), h = ser_check(); (void)b; if (!h) { ser_bounce(); if (!ser_check()) { ser_abort = 1; return; } } }
+    }
+    if (!have) { SP("pruhy: dekod selhal\n"); ser_flush(); return; }
+    ser_repitch(dst, W * 14u / 8u, D_PITCH);
+    ser_ext = (uint8_t *)((uint32_t)dst & ~0x40000000u);
+    ser_xform(ser_ext, W, 1); ser_xform(ser_ext, W, 2);
+    int best = 0; uint32_t bz = 0xFFFFFFFFu;
+    for (unsigned k = 0; k < COUNT(ser_D12S) && !ser_abort; k++) {
+        ser_variant(&ser_D12S[k]); uint32_t z = cap_zero_rows();
+        uint32_t fl = 0; for (uint32_t q = 0; q < (d4_n < D4_N ? d4_n : D4_N); q++) if ((d4_fl[q] & 0xFFFFu) == 1u) fl++;
+        SP("   pruhy %s: nulovych radku L0 %d | flagy %d\n", ser_D12S[k].name, (int)z, (int)fl);
+        if (cap_have && fl >= 40u && z < bz) { bz = z; best = (int)k; }
+    }
+    if (!ser_abort) { static ser_var_t fin; fin = ser_DFIN; fin.xreg = ser_D12S[best].xreg; fin.xval = ser_D12S[best].xval; fin.xl = ser_D12S[best].xl;
+        SP("FIN = %s (nul %d)\n", ser_D12S[best].name, (int)bz); ser_flush(); ser_variant(&fin); }
+    ser_ext = 0;
+    ser_flush();
+}
+static const uint32_t ap_T1x[] = { 0xC0F37A60u, 0x80000000u, 0xC0F37AB8u, 0x80000000u, 0xC0F37B7Cu, 0x80000000u, 0xC0F37450u, 0x80000000u, 0 };
+static const uint32_t ex_T1x[] = { 0xC0F37A60u, 0xC0F37AB8u, 0xC0F37B7Cu, 0xC0F37450u, 0 };
+static void ser_d13(void)   /* SER13 */
+{
+    snprintf(ser_stat, sizeof(ser_stat), "D: LV dekod T0/T1 + pruhy TC/TK/TQ"); SER_PH("vyber klipu");
+    SP("\n=== SERIE D (SER13) — LV dekod: T0 vypln A5 (pasivni), T1 stop 37A60/37AB8/37B7C/37450; pruhy TC (RD 2 poloviny), TK 38884=608, TQ q=420 ===\n");
+    if (!ser_nmlv) ser_mlv_scan();
+    int sel = -1;
+    for (int i = 0; i < ser_nmlv; i++) { if (!ser_mlv[i].nv) ser_mlv_head(&ser_mlv[i], (uint8_t *)((uint32_t)cap_l0a | 0x40000000u)); if (ser_mlv[i].nv && (ser_mlv[i].vcls & 0x20u) && sel < 0) sel = i; }
+    if (sel < 0) { SP("D: zadny LJ92 klip s VIDF\n"); ser_flush(); return; }
+    ser_mlv_t *m = &ser_mlv[sel];
+    if (!ser_dbuf) ser_dbuf = malloc(15u << 20);
+    SP("D klip %s %dx%d | dbuf %x\n", m->path, m->xr, m->yr, (unsigned)ser_dbuf);
+    if (!ser_dbuf) { ser_flush(); return; }
+    uint8_t *src = (uint8_t *)((((uint32_t)ser_dbuf + 0xFFFu) & ~0xFFFu) | 0x40000000u), *dst = src + (5u << 20);
+    sync_caches();
+    uint32_t W = m->xr, H = m->yr, rms, tus, lk; int err, tl;
+    if (W > 2080u || H > 2340u || !W || !H || m->vsz[0] > (5u << 20) - 0x1000u) { SP("D: rozmery/velikost mimo\n"); ser_flush(); return; }
+    if (ser_dread(m, 0, src, &rms) != (int)m->vsz[0]) { SP("D: cteni selhalo\n"); ser_flush(); return; }
+    SER_PH("prehravani: reference"); ser_flush();
+    enter_play_mode(); msleep(1500);
+    int gP1 = ser_dtry("P1", src, m->vsz[0], dst, W, H, 0, 0);
+    uint32_t ref = ds_crc;
+    if (!ser_back_to_lv()) { ser_abort = 1; return; }
+    SP("reference P1 %d crc %x\n", gP1, (unsigned)ref); ser_flush();
+    { int b = ser_bounce(), h = ser_check(); (void)b; if (!h) { ser_bounce(); if (!ser_check()) { ser_abort = 1; return; } } }
+    if (!gP1) return;
+    dlv_fill = 0xA5u;
+    int gT0 = ser_dlv("T0", m, 0, src, dst, 1, 0, ref, 0);
+    dlv_fill = 0;
+    int gT1 = 0;
+    if (!ser_abort) { dlv_ap = ap_T1x; dlv_excl = ex_T1x; gT1 = ser_dlv("T1", m, 0, src, dst, 1, 0, ref, 0); dlv_ap = 0; dlv_excl = 0; }
+    SP("SHRNUTI LV dekod: T0 %d | T1 %d\n", gT0, gT1); ser_flush();
+    if (ser_abort) return;
+    /* pruhy: zdroj = L10b (pauza LV + vlastni zamek) — overeno SER12B */
+    SER_PH("pauza LV: dekod pro pruhy"); ser_flush();
+    PauseLiveView(); msleep(500);
+    memset(dst, 0, 3360u * 2340u);
+    dec_rdch = 0x2Bu; dec_wrch = 0x21u; dec_full = 1;
+    int dr = ser_decode(src, m->vsz[0], dst, W, H, 1, 0, &tus, &err, &tl, &lk);
+    dec_full = 0;
+    ResumeLiveView();
+    { uint32_t t = (uint32_t)get_ms_clock(); while ((!lv || LV_PAUSED) && (uint32_t)get_ms_clock() - t < 8000u) msleep(100); }
+    msleep(1500);
+    { static char st[256]; ser_dstat(dst, W, 3360u, st, sizeof(st)); SP("zdroj pro pruhy (pauza LV): navrat %d maska %x crc %s ref\n", dr, (unsigned)dec_mask, ds_crc == ref ? "=" : "≠"); }
+    { int b = ser_bounce(), h = ser_check(); (void)b; if (!h) { ser_bounce(); if (!ser_check()) { ser_abort = 1; return; } } }
+    if (dr != 0 || dec_mask) { ser_flush(); return; }
+    ser_repitch(dst, W * 14u / 8u, D_PITCH);
+    ser_ext = (uint8_t *)((uint32_t)dst & ~0x40000000u);
+    ser_xform(ser_ext, W, 1); ser_xform(ser_ext, W, 2);
+    int best = 0; uint32_t bz = 0xFFFFFFFFu;
+    for (unsigned k = 0; k < COUNT(ser_D13S) && !ser_abort; k++) {
+        ser_variant(&ser_D13S[k]); uint32_t z = cap_zero_rows();
+        uint32_t fl = 0; for (uint32_t q = 0; q < (d4_n < D4_N ? d4_n : D4_N); q++) if ((d4_fl[q] & 0xFFFFu) == 1u) fl++;
+        SP("   pruhy %s: nulovych radku L0 %d | flagy %d | druha polovina RD %d\n", ser_D13S[k].name, (int)z, (int)fl, (int)sp_n); sp_n = 0;
+        if (cap_have && fl >= 40u && z < bz) { bz = z; best = (int)k; }
+    }
+    if (!ser_abort) { static ser_var_t fin; fin = ser_DFIN; fin.fl |= ser_D13S[best].fl; fin.xreg = ser_D13S[best].xreg; fin.xval = ser_D13S[best].xval; fin.xl = ser_D13S[best].xl;
+        SP("FIN = %s (nul %d)\n", ser_D13S[best].name, (int)bz); ser_flush(); ser_variant(&fin); }
+    ser_ext = 0;
+    ser_flush();
+}
+static void ser_xform_p(uint8_t *dst_unc, uint32_t W, uint32_t pitch)   /* cerna+WB na rozteci pitch (kesovany alias) */
+{
+    xf_pitch = pitch; uint8_t *c = (uint8_t *)((uint32_t)dst_unc & ~0x40000000u);
+    ser_xform(c, W, 1); ser_xform(c, W, 2); xf_pitch = D_PITCH;
+}
+static void ser_d14(void)   /* SER14 */
+{
+    snprintf(ser_stat, sizeof(ser_stat), "D: umisteni + IN-B 16 bit"); SER_PH("vyber klipu");
+    SP("\n=== SERIE D (SER14) — umisteni snimku na MLV crop (152,60), pruhy TS16 (IN-B 16 bit koherentne), TS16b (+08064 0x30) ===\n");
+    if (!ser_nmlv) ser_mlv_scan();
+    int sel = -1;
+    for (int i = 0; i < ser_nmlv; i++) { if (!ser_mlv[i].nv) ser_mlv_head(&ser_mlv[i], (uint8_t *)((uint32_t)cap_l0a | 0x40000000u)); if (ser_mlv[i].nv && (ser_mlv[i].vcls & 0x20u) && sel < 0) sel = i; }
+    if (sel < 0) { SP("D: zadny LJ92 klip s VIDF\n"); ser_flush(); return; }
+    ser_mlv_t *m = &ser_mlv[sel];
+    if (!ser_dbuf) ser_dbuf = malloc(15u << 20);
+    SP("D klip %s %dx%d | dbuf %x\n", m->path, m->xr, m->yr, (unsigned)ser_dbuf);
+    if (!ser_dbuf) { ser_flush(); return; }
+    uint8_t *src = (uint8_t *)((((uint32_t)ser_dbuf + 0xFFFu) & ~0xFFFu) | 0x40000000u), *dst = src + (5u << 20);
+    sync_caches();
+    uint32_t W = m->xr, H = m->yr, rms, tus, lk; int err, tl;
+    if (W > 2080u || H > 2340u || !W || !H || m->vsz[0] > (5u << 20) - 0x1000u) { SP("D: rozmery/velikost mimo\n"); ser_flush(); return; }
+    if (ser_dread(m, 0, src, &rms) != (int)m->vsz[0]) { SP("D: cteni selhalo\n"); ser_flush(); return; }
+    SER_PH("pauza LV: dekod"); ser_flush();
+    PauseLiveView(); msleep(500);
+    memset(dst, 0, 3360u * 2340u);
+    dec_rdch = 0x2Bu; dec_wrch = 0x21u; dec_full = 1;
+    int dr = ser_decode(src, m->vsz[0], dst, W, H, 1, 0, &tus, &err, &tl, &lk);
+    dec_full = 0;
+    ResumeLiveView();
+    { uint32_t t = (uint32_t)get_ms_clock(); while ((!lv || LV_PAUSED) && (uint32_t)get_ms_clock() - t < 8000u) msleep(100); }
+    msleep(1500);
+    SP("dekod v pauze LV: navrat %d maska %x za %d us\n", dr, (unsigned)dec_mask, (int)tus);
+    { int b = ser_bounce(), h = ser_check(); (void)b; if (!h) { ser_bounce(); if (!ser_check()) { ser_abort = 1; return; } } }
+    if (dr != 0 || dec_mask) { ser_flush(); return; }
+    ser_ext = (uint8_t *)((uint32_t)dst & ~0x40000000u);
+    ser_xform_p(dst, W, 3360u);   /* barvy pred umistenim (rozteč 3360) */
+    uint16_t cx = 152, cy = 60; (void)cx; (void)cy;
+    ser_place(dst, W * 14u / 8u, 152u * 14u / 8u, 60u);
+    sync_caches();
+    SP("umisteni: x 152 px (266 B), y 60 r. (MLV crop)\n"); ser_flush();
+    int best = 0; uint32_t bz = 0xFFFFFFFFu;
+    for (unsigned k = 0; k < COUNT(ser_D14S) && !ser_abort; k++) {
+        ser_variant(&ser_D14S[k]); uint32_t z = cap_zero_rows();
+        uint32_t fl = 0; for (uint32_t q = 0; q < (d4_n < D4_N ? d4_n : D4_N); q++) if ((d4_fl[q] & 0xFFFFu) == 1u) fl++;
+        SP("   pruhy %s: nulovych radku L0 %d | flagy %d\n", ser_D14S[k].name, (int)z, (int)fl);
+        if (cap_have && fl >= 40u && z < bz) { bz = z; best = (int)k; }
+    }
+    if (!ser_abort) { static ser_var_t fin; fin = ser_DFIN; fin.xreg = ser_D14S[best].xreg; fin.xval = ser_D14S[best].xval; fin.xl = ser_D14S[best].xl;
+        SP("FIN = %s (nul %d)\n", ser_D14S[best].name, (int)bz); ser_flush(); ser_variant(&fin); }
+    ser_ext = 0;
+    ser_flush();
+}
+static void ser_d15(void)   /* SER15 */
+{
+    snprintf(ser_stat, sizeof(ser_stat), "D: T-A Canon topologie"); SER_PH("vyber klipu");
+    SP("\n=== SERIE D (SER15) — T-A: pamet → ctecka 085D0 (RD 0x2A na RCon8) → prepro → IN-A (LV topologie) vs S0 IN-B ===\n");
+    SP("T-A0 pasivne C0F085E0..0860C MMIO:"); for (uint32_t a = 0xC0F085E0u; a <= 0xC0F0860Cu; a += 4u) SP(" %x", (unsigned)MEM(a));
+    SP("\n      stin:"); for (uint32_t a = 0xC0F085E0u; a <= 0xC0F0860Cu; a += 4u) SP(" %x", (unsigned)shamem_read(a));
+    SP("\n      085D0..DC stin: %x %x %x %x | 08D3C %x | 08D70..8C:", (unsigned)shamem_read(0xC0F085D0u), (unsigned)shamem_read(0xC0F085D4u), (unsigned)shamem_read(0xC0F085D8u),
+       (unsigned)shamem_read(0xC0F085DCu), (unsigned)shamem_read(0xC0F08D3Cu));
+    for (uint32_t a = 0xC0F08D70u; a <= 0xC0F08D8Cu; a += 4u) SP(" %x", (unsigned)shamem_read(a));
+    SP(" | 05040 %x | IN-A 38080 %x 38088 %x 38090 %x 38094 %x | 3801C %x 3881C %x\n", (unsigned)shamem_read(0xC0F05040u), (unsigned)shamem_read(0xC0F38080u), (unsigned)shamem_read(0xC0F38088u),
+       (unsigned)shamem_read(0xC0F38090u), (unsigned)shamem_read(0xC0F38094u), (unsigned)shamem_read(0xC0F3801Cu), (unsigned)shamem_read(0xC0F3881Cu));
+    ser_flush();
+    if (!ser_nmlv) ser_mlv_scan();
+    int sel = -1;
+    for (int i = 0; i < ser_nmlv; i++) { if (!ser_mlv[i].nv) ser_mlv_head(&ser_mlv[i], (uint8_t *)((uint32_t)cap_l0a | 0x40000000u)); if (ser_mlv[i].nv && (ser_mlv[i].vcls & 0x20u) && sel < 0) sel = i; }
+    if (sel < 0) { SP("D: zadny LJ92 klip s VIDF\n"); ser_flush(); return; }
+    ser_mlv_t *m = &ser_mlv[sel];
+    if (!ser_dbuf) ser_dbuf = malloc(15u << 20);
+    SP("D klip %s %dx%d | dbuf %x\n", m->path, m->xr, m->yr, (unsigned)ser_dbuf);
+    if (!ser_dbuf) { ser_flush(); return; }
+    uint8_t *src = (uint8_t *)((((uint32_t)ser_dbuf + 0xFFFu) & ~0xFFFu) | 0x40000000u), *dst = src + (5u << 20);
+    sync_caches();
+    uint32_t W = m->xr, H = m->yr, rms, tus, lk; int err, tl;
+    if (W > 2080u || H > 2340u || !W || !H || m->vsz[0] > (5u << 20) - 0x1000u) { SP("D: rozmery/velikost mimo\n"); ser_flush(); return; }
+    if (ser_dread(m, 0, src, &rms) != (int)m->vsz[0]) { SP("D: cteni selhalo\n"); ser_flush(); return; }
+    SER_PH("pauza LV: dekod"); ser_flush();
+    PauseLiveView(); msleep(500);
+    memset(dst, 0, 3360u * 2340u);
+    dec_rdch = 0x2Bu; dec_wrch = 0x21u; dec_full = 1;
+    int dr = ser_decode(src, m->vsz[0], dst, W, H, 1, 0, &tus, &err, &tl, &lk);
+    dec_full = 0;
+    ResumeLiveView();
+    { uint32_t t = (uint32_t)get_ms_clock(); while ((!lv || LV_PAUSED) && (uint32_t)get_ms_clock() - t < 8000u) msleep(100); }
+    msleep(1500);
+    SP("dekod v pauze LV: navrat %d maska %x\n", dr, (unsigned)dec_mask);
+    { int b = ser_bounce(), h = ser_check(); (void)b; if (!h) { ser_bounce(); if (!ser_check()) { ser_abort = 1; return; } } }
+    if (dr != 0 || dec_mask) { ser_flush(); return; }
+    ser_xform_p(dst, W, 3360u);
+    ser_place(dst, W * 14u / 8u, 152u * 14u / 8u, 60u);
+    sync_caches();
+    ser_ext = (uint8_t *)((uint32_t)dst & ~0x40000000u);
+    uint32_t z[2] = { 0xFFFFFFFFu, 0xFFFFFFFFu }, fls[2] = { 0, 0 };
+    for (unsigned k = 0; k < COUNT(ser_D15S) && !ser_abort; k++) {
+        SER_PH("%s", ser_D15S[k].name); ser_flush();
+        ser_variant(&ser_D15S[k]); z[k] = cap_zero_rows();
+        uint32_t fl = 0; for (uint32_t q = 0; q < (d4_n < D4_N ? d4_n : D4_N); q++) if ((d4_fl[q] & 0xFFFFu) == 1u) fl++;
+        fls[k] = fl;
+        SP("   %s: nulovych radku L0 %d | flagy %d | RD konec %x\n", ser_D15S[k].name, (int)z[k], (int)fl, (unsigned)(MEM(0xC0F30A08u)));
+    }
+    if (!ser_abort) {   /* FIN: TA1 jen kdyz vyrazne mene nul a flagy OK (SER14: vyber jen podle nul ukazal rozpadly obraz) */
+        int use_ta = (z[1] < 200u && fls[1] >= 40u);
+        SP("FIN = %s\n", use_ta ? "TA1" : "S0"); ser_flush();
+        ser_variant(use_ta ? &ser_D15S[1] : &ser_D15S[0]);
+    }
+    ser_ext = 0;
+    ser_flush();
+}
+static void ser_d16(void)   /* SER16 */
+{
+    snprintf(ser_stat, sizeof(ser_stat), "D: TA2 crossbar"); SER_PH("vyber klipu");
+    SP("\n=== SERIE D (SER16) — TA2: TA1 + crossbar C0F370xx foto vs S0 IN-B ===\n");
+    SP("T-A0 pasivne C0F085E0..0860C MMIO:"); for (uint32_t a = 0xC0F085E0u; a <= 0xC0F0860Cu; a += 4u) SP(" %x", (unsigned)MEM(a));
+    SP("\n      stin:"); for (uint32_t a = 0xC0F085E0u; a <= 0xC0F0860Cu; a += 4u) SP(" %x", (unsigned)shamem_read(a));
+    SP("\n      085D0..DC stin: %x %x %x %x | 08D3C %x | 08D70..8C:", (unsigned)shamem_read(0xC0F085D0u), (unsigned)shamem_read(0xC0F085D4u), (unsigned)shamem_read(0xC0F085D8u),
+       (unsigned)shamem_read(0xC0F085DCu), (unsigned)shamem_read(0xC0F08D3Cu));
+    for (uint32_t a = 0xC0F08D70u; a <= 0xC0F08D8Cu; a += 4u) SP(" %x", (unsigned)shamem_read(a));
+    SP(" | 05040 %x | IN-A 38080 %x 38088 %x 38090 %x 38094 %x | 3801C %x 3881C %x\n", (unsigned)shamem_read(0xC0F05040u), (unsigned)shamem_read(0xC0F38080u), (unsigned)shamem_read(0xC0F38088u),
+       (unsigned)shamem_read(0xC0F38090u), (unsigned)shamem_read(0xC0F38094u), (unsigned)shamem_read(0xC0F3801Cu), (unsigned)shamem_read(0xC0F3881Cu));
+    ser_flush();
+    if (!ser_nmlv) ser_mlv_scan();
+    int sel = -1;
+    for (int i = 0; i < ser_nmlv; i++) { if (!ser_mlv[i].nv) ser_mlv_head(&ser_mlv[i], (uint8_t *)((uint32_t)cap_l0a | 0x40000000u)); if (ser_mlv[i].nv && (ser_mlv[i].vcls & 0x20u) && sel < 0) sel = i; }
+    if (sel < 0) { SP("D: zadny LJ92 klip s VIDF\n"); ser_flush(); return; }
+    ser_mlv_t *m = &ser_mlv[sel];
+    if (!ser_dbuf) ser_dbuf = malloc(15u << 20);
+    SP("D klip %s %dx%d | dbuf %x\n", m->path, m->xr, m->yr, (unsigned)ser_dbuf);
+    if (!ser_dbuf) { ser_flush(); return; }
+    uint8_t *src = (uint8_t *)((((uint32_t)ser_dbuf + 0xFFFu) & ~0xFFFu) | 0x40000000u), *dst = src + (5u << 20);
+    sync_caches();
+    uint32_t W = m->xr, H = m->yr, rms, tus, lk; int err, tl;
+    if (W > 2080u || H > 2340u || !W || !H || m->vsz[0] > (5u << 20) - 0x1000u) { SP("D: rozmery/velikost mimo\n"); ser_flush(); return; }
+    if (ser_dread(m, 0, src, &rms) != (int)m->vsz[0]) { SP("D: cteni selhalo\n"); ser_flush(); return; }
+    SER_PH("pauza LV: dekod"); ser_flush();
+    PauseLiveView(); msleep(500);
+    memset(dst, 0, 3360u * 2340u);
+    dec_rdch = 0x2Bu; dec_wrch = 0x21u; dec_full = 1;
+    int dr = ser_decode(src, m->vsz[0], dst, W, H, 1, 0, &tus, &err, &tl, &lk);
+    dec_full = 0;
+    ResumeLiveView();
+    { uint32_t t = (uint32_t)get_ms_clock(); while ((!lv || LV_PAUSED) && (uint32_t)get_ms_clock() - t < 8000u) msleep(100); }
+    msleep(1500);
+    SP("dekod v pauze LV: navrat %d maska %x\n", dr, (unsigned)dec_mask);
+    { int b = ser_bounce(), h = ser_check(); (void)b; if (!h) { ser_bounce(); if (!ser_check()) { ser_abort = 1; return; } } }
+    if (dr != 0 || dec_mask) { ser_flush(); return; }
+    ser_xform_p(dst, W, 3360u);
+    ser_place(dst, W * 14u / 8u, 152u * 14u / 8u, 60u);
+    sync_caches();
+    ser_ext = (uint8_t *)((uint32_t)dst & ~0x40000000u);
+    ta2_save[0] = (uint32_t)shamem_read(0xC0F37070u); ta2_save[1] = (uint32_t)shamem_read(0xC0F37078u); ta2_save[2] = (uint32_t)shamem_read(0xC0F3707Cu); ta2_save[3] = (uint32_t)shamem_read(0xC0F37074u);
+    SP("LV crossbar (obnova po TA2): 37070 %x 37078 %x 3707C %x 37074 %x\n", (unsigned)ta2_save[0], (unsigned)ta2_save[1], (unsigned)ta2_save[2], (unsigned)ta2_save[3]);
+    uint32_t z[2] = { 0xFFFFFFFFu, 0xFFFFFFFFu }, fls[2] = { 0, 0 };
+    for (unsigned k = 0; k < COUNT(ser_D16S) && !ser_abort; k++) {
+        SER_PH("%s", ser_D16S[k].name); ser_flush();
+        ser_variant(&ser_D16S[k]); z[k] = cap_zero_rows();
+        uint32_t fl = 0; for (uint32_t q = 0; q < (d4_n < D4_N ? d4_n : D4_N); q++) if ((d4_fl[q] & 0xFFFFu) == 1u) fl++;
+        fls[k] = fl;
+        uint32_t rde = MEM(0xC0F30A08u) & 0x3FFFFFFFu, rdb = (uint32_t)dst & 0x3FFFFFFFu;
+        SP("   %s: nulovych radku L0 %d | flagy %d | RD konec %x = %d radku zdroje\n", ser_D16S[k].name, (int)z[k], (int)fl, (unsigned)rde, rde > rdb ? (int)((rde - rdb) / 3640u) : -1);
+    }
+    if (!ser_abort) {   /* FIN: TA1 jen kdyz vyrazne mene nul a flagy OK (SER14: vyber jen podle nul ukazal rozpadly obraz) */
+        int use_ta = (z[1] < 200u && fls[1] >= 40u);
+        SP("FIN = %s\n", use_ta ? "TA1" : "S0"); ser_flush();
+        ser_variant(use_ta ? &ser_D16S[1] : &ser_D16S[0]);
+    }
+    ser_ext = 0;
+    ser_flush();
+}
+static void ser_d17(void)   /* SER17 */
+{
+    snprintf(ser_stat, sizeof(ser_stat), "D: IN-A z portu 2"); SER_PH("vyber klipu");
+    SP("\n=== SERIE D (SER17) — TA2-1: recept S0, jen Shrek IN-B → IN-A (3801C=0x22) ===\n");
+    SP("T-A0 pasivne C0F085E0..0860C MMIO:"); for (uint32_t a = 0xC0F085E0u; a <= 0xC0F0860Cu; a += 4u) SP(" %x", (unsigned)MEM(a));
+    SP("\n      stin:"); for (uint32_t a = 0xC0F085E0u; a <= 0xC0F0860Cu; a += 4u) SP(" %x", (unsigned)shamem_read(a));
+    SP("\n      085D0..DC stin: %x %x %x %x | 08D3C %x | 08D70..8C:", (unsigned)shamem_read(0xC0F085D0u), (unsigned)shamem_read(0xC0F085D4u), (unsigned)shamem_read(0xC0F085D8u),
+       (unsigned)shamem_read(0xC0F085DCu), (unsigned)shamem_read(0xC0F08D3Cu));
+    for (uint32_t a = 0xC0F08D70u; a <= 0xC0F08D8Cu; a += 4u) SP(" %x", (unsigned)shamem_read(a));
+    SP(" | 05040 %x | IN-A 38080 %x 38088 %x 38090 %x 38094 %x | 3801C %x 3881C %x\n", (unsigned)shamem_read(0xC0F05040u), (unsigned)shamem_read(0xC0F38080u), (unsigned)shamem_read(0xC0F38088u),
+       (unsigned)shamem_read(0xC0F38090u), (unsigned)shamem_read(0xC0F38094u), (unsigned)shamem_read(0xC0F3801Cu), (unsigned)shamem_read(0xC0F3881Cu));
+    ser_flush();
+    if (!ser_nmlv) ser_mlv_scan();
+    int sel = -1;
+    for (int i = 0; i < ser_nmlv; i++) { if (!ser_mlv[i].nv) ser_mlv_head(&ser_mlv[i], (uint8_t *)((uint32_t)cap_l0a | 0x40000000u)); if (ser_mlv[i].nv && (ser_mlv[i].vcls & 0x20u) && sel < 0) sel = i; }
+    if (sel < 0) { SP("D: zadny LJ92 klip s VIDF\n"); ser_flush(); return; }
+    ser_mlv_t *m = &ser_mlv[sel];
+    if (!ser_dbuf) ser_dbuf = malloc(15u << 20);
+    SP("D klip %s %dx%d | dbuf %x\n", m->path, m->xr, m->yr, (unsigned)ser_dbuf);
+    if (!ser_dbuf) { ser_flush(); return; }
+    uint8_t *src = (uint8_t *)((((uint32_t)ser_dbuf + 0xFFFu) & ~0xFFFu) | 0x40000000u), *dst = src + (5u << 20);
+    sync_caches();
+    uint32_t W = m->xr, H = m->yr, rms, tus, lk; int err, tl;
+    if (W > 2080u || H > 2340u || !W || !H || m->vsz[0] > (5u << 20) - 0x1000u) { SP("D: rozmery/velikost mimo\n"); ser_flush(); return; }
+    if (ser_dread(m, 0, src, &rms) != (int)m->vsz[0]) { SP("D: cteni selhalo\n"); ser_flush(); return; }
+    SER_PH("pauza LV: dekod"); ser_flush();
+    PauseLiveView(); msleep(500);
+    memset(dst, 0, 3360u * 2340u);
+    dec_rdch = 0x2Bu; dec_wrch = 0x21u; dec_full = 1;
+    int dr = ser_decode(src, m->vsz[0], dst, W, H, 1, 0, &tus, &err, &tl, &lk);
+    dec_full = 0;
+    ResumeLiveView();
+    { uint32_t t = (uint32_t)get_ms_clock(); while ((!lv || LV_PAUSED) && (uint32_t)get_ms_clock() - t < 8000u) msleep(100); }
+    msleep(1500);
+    SP("dekod v pauze LV: navrat %d maska %x\n", dr, (unsigned)dec_mask);
+    { int b = ser_bounce(), h = ser_check(); (void)b; if (!h) { ser_bounce(); if (!ser_check()) { ser_abort = 1; return; } } }
+    if (dr != 0 || dec_mask) { ser_flush(); return; }
+    ser_xform_p(dst, W, 3360u);
+    ser_place(dst, W * 14u / 8u, 152u * 14u / 8u, 60u);
+    sync_caches();
+    ser_ext = (uint8_t *)((uint32_t)dst & ~0x40000000u);
+    SP("LV stin: 3801C %x 3881C %x 38080 %x 38088 %x 38090 %x 38094 %x 38120 %x 38018 %x | p1 %x p2 %x\n", (unsigned)shamem_read(0xC0F3801Cu), (unsigned)shamem_read(0xC0F3881Cu),
+       (unsigned)shamem_read(0xC0F38080u), (unsigned)shamem_read(0xC0F38088u), (unsigned)shamem_read(0xC0F38090u), (unsigned)shamem_read(0xC0F38094u), (unsigned)shamem_read(0xC0F38120u),
+       (unsigned)shamem_read(0xC0F38018u), (unsigned)MEM(0x0002D324u + 0x24u), (unsigned)MEM(0x0002D324u + 0x28u));
+    uint32_t z[3] = { 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu }, fls[3] = { 0, 0, 0 }, rws[3] = { 0, 0, 0 };
+    for (unsigned k = 0; k < COUNT(ser_D17S) && !ser_abort; k++) {
+        SER_PH("%s", ser_D17S[k].name); ser_flush();
+        ser_variant(&ser_D17S[k]); z[k] = cap_zero_rows();
+        uint32_t fl = 0; for (uint32_t q = 0; q < (d4_n < D4_N ? d4_n : D4_N); q++) if ((d4_fl[q] & 0xFFFFu) == 1u) fl++;
+        fls[k] = fl;
+        uint32_t rde = MEM(0xC0F30A08u) & 0x3FFFFFFFu, rdb = (uint32_t)dst & 0x3FFFFFFFu;
+        rws[k] = rde > rdb ? (rde - rdb) / 3640u : 0;
+        SP("   %s: nulovych radku L0 %d | flagy %d | RD %d radku zdroje\n", ser_D17S[k].name, (int)z[k], (int)fl, (int)rws[k]);
+    }
+    if (!ser_abort) {   /* FIN: jen varianta, ktera precetla cely zdroj, ma flagy a vyrazne mene nul nez S0 */
+        int b = 0;
+        for (int k = 1; k < 3; k++) if (rws[k] >= 2300u && fls[k] >= 40u && z[k] + 100u < z[b]) b = k;
+        SP("FIN = %s\n", ser_D17S[b].name); ser_flush();
+        static ser_var_t fin; fin = ser_D17S[b]; fin.frames = 240u; fin.name = "FIN 10 s";
+        ser_variant(&fin);
+    }
+    ser_ext = 0;
+    ser_flush();
+}
+static void ser_d18(void)   /* SER18: uroven zdroje pro IN-A */
+{
+    snprintf(ser_stat, sizeof(ser_stat), "D: urovne pro IN-A"); SER_PH("vyber klipu");
+    SP("\n=== SERIE D (SER18) — TB1 (IN-A, bez pruhu) s ruznou pripravou zdroje: U0 surove, U1 cerna 512, U2 WB kolem 2047, U3 cerna+WB ===\n");
+    if (!ser_nmlv) ser_mlv_scan();
+    int sel = -1;
+    for (int i = 0; i < ser_nmlv; i++) { if (!ser_mlv[i].nv) ser_mlv_head(&ser_mlv[i], (uint8_t *)((uint32_t)cap_l0a | 0x40000000u)); if (ser_mlv[i].nv && (ser_mlv[i].vcls & 0x20u) && sel < 0) sel = i; }
+    if (sel < 0) { SP("D: zadny LJ92 klip s VIDF\n"); ser_flush(); return; }
+    ser_mlv_t *m = &ser_mlv[sel];
+    if (!ser_dbuf) ser_dbuf = malloc(15u << 20);
+    SP("D klip %s %dx%d | dbuf %x\n", m->path, m->xr, m->yr, (unsigned)ser_dbuf);
+    if (!ser_dbuf) { ser_flush(); return; }
+    uint8_t *src = (uint8_t *)((((uint32_t)ser_dbuf + 0xFFFu) & ~0xFFFu) | 0x40000000u), *dst = src + (5u << 20);
+    sync_caches();
+    uint32_t W = m->xr, H = m->yr, rms, tus, lk; int err, tl;
+    if (W > 2080u || H > 2340u || !W || !H || m->vsz[0] > (5u << 20) - 0x1000u) { SP("D: rozmery/velikost mimo\n"); ser_flush(); return; }
+    if (ser_dread(m, 0, src, &rms) != (int)m->vsz[0]) { SP("D: cteni selhalo\n"); ser_flush(); return; }
+    static const char *un[4] = { "U0 surove (cerna 2047, bez WB)", "U1 cerna 512, bez WB", "U2 WB kolem 2047", "U3 cerna 512 + WB (SER17)" };
+    uint32_t zr[4], sr[4], fl4[4], rw[4]; int best = -1;
+    for (int u = 0; u < 4 && !ser_abort; u++) {
+        SER_PH("%s: pauza LV + dekod", un[u]); ser_flush();
+        PauseLiveView(); msleep(500);
+        memset(dst, 0, D_PITCH * D_ROWS);
+        dec_rdch = 0x2Bu; dec_wrch = 0x21u; dec_full = 1;
+        int dr = ser_decode(src, m->vsz[0], dst, W, H, 1, 0, &tus, &err, &tl, &lk);
+        dec_full = 0;
+        ResumeLiveView();
+        { uint32_t t = (uint32_t)get_ms_clock(); while ((!lv || LV_PAUSED) && (uint32_t)get_ms_clock() - t < 8000u) msleep(100); }
+        msleep(1500);
+        { int b = ser_bounce(), h = ser_check(); (void)b; if (!h) { ser_bounce(); if (!ser_check()) { ser_abort = 1; break; } } }
+        if (dr != 0 || dec_mask) { SP("%s: dekod selhal %d\n", un[u], dr); continue; }
+        if (u == 1) { xf_pitch = 3360u; ser_xform((uint8_t *)((uint32_t)dst & ~0x40000000u), W, 1); xf_pitch = D_PITCH; }
+        if (u == 2) { xf_pitch = 3360u; ser_xform((uint8_t *)((uint32_t)dst & ~0x40000000u), W, 3); xf_pitch = D_PITCH; }
+        if (u == 3) ser_xform_p(dst, W, 3360u);
+        ser_place(dst, W * 14u / 8u, 152u * 14u / 8u, 60u);
+        sync_caches();
+        ser_ext = (uint8_t *)((uint32_t)dst & ~0x40000000u);
+        static ser_var_t v; v = ser_TB1; v.name = un[u];
+        ser_variant(&v);
+        zr[u] = cap_zero_rows(); sr[u] = cap_stripe_runs();
+        uint32_t fl = 0; for (uint32_t q = 0; q < (d4_n < D4_N ? d4_n : D4_N); q++) if ((d4_fl[q] & 0xFFFFu) == 1u) fl++;
+        fl4[u] = fl;
+        uint32_t rde = MEM(0xC0F30A08u) & 0x3FFFFFFFu, rdb = (uint32_t)dst & 0x3FFFFFFFu; rw[u] = rde > rdb ? (rde - rdb) / 3640u : 0;
+        SP("   %s: nulovych radku L0 %d | kratkych der (pruhy) %d | flagy %d | RD %d r.\n", un[u], (int)zr[u], (int)sr[u], (int)fl, (int)rw[u]);
+        if (rw[u] >= 2300u && fl >= 40u && sr[u] < 20u && (best < 0 || zr[u] < zr[best])) best = u;
+        ser_flush();
+    }
+    if (!ser_abort && best >= 0) {   /* FIN: nejlepsi uroven ⇒ znovu dekodovat a 10 s */
+        SP("FIN = %s\n", un[best]); ser_flush();
+        PauseLiveView(); msleep(500);
+        memset(dst, 0, D_PITCH * D_ROWS);
+        dec_rdch = 0x2Bu; dec_wrch = 0x21u; dec_full = 1;
+        int dr = ser_decode(src, m->vsz[0], dst, W, H, 1, 0, &tus, &err, &tl, &lk);
+        dec_full = 0;
+        ResumeLiveView();
+        { uint32_t t = (uint32_t)get_ms_clock(); while ((!lv || LV_PAUSED) && (uint32_t)get_ms_clock() - t < 8000u) msleep(100); }
+        msleep(1500);
+        { int b = ser_bounce(), h = ser_check(); (void)b; if (!h) { ser_bounce(); if (!ser_check()) { ser_abort = 1; } } }
+        if (!ser_abort && dr == 0 && !dec_mask) {
+            if (best == 1) { xf_pitch = 3360u; ser_xform((uint8_t *)((uint32_t)dst & ~0x40000000u), W, 1); xf_pitch = D_PITCH; }
+            if (best == 2) { xf_pitch = 3360u; ser_xform((uint8_t *)((uint32_t)dst & ~0x40000000u), W, 3); xf_pitch = D_PITCH; }
+            if (best == 3) ser_xform_p(dst, W, 3360u);
+            ser_place(dst, W * 14u / 8u, 152u * 14u / 8u, 60u); sync_caches();
+            ser_ext = (uint8_t *)((uint32_t)dst & ~0x40000000u);
+            static ser_var_t fin; fin = ser_TB1; fin.frames = 240u; fin.name = "FIN 10 s";
+            ser_variant(&fin);
+        }
+    } else if (!ser_abort) SP("FIN: zadna varianta nesplnila (RD>=2300, flagy>=40, pruhu<20)\n");
+    ser_ext = 0;
+    ser_flush();
+}
+static void ser_d19(void)   /* SER19: Bayer faze pro IN-A (surova data) */
+{
+    snprintf(ser_stat, sizeof(ser_stat), "D: Bayer faze IN-A"); SER_PH("vyber klipu");
+    SP("\n=== SERIE D (SER19) — TB1 (IN-A) + surova data (U0), posun umisteni o 1 px: Y60 (SER18), Y61, Y59, X+1, X+1/Y61 ===\n");
+    if (!ser_nmlv) ser_mlv_scan();
+    int sel = -1;
+    for (int i = 0; i < ser_nmlv; i++) { if (!ser_mlv[i].nv) ser_mlv_head(&ser_mlv[i], (uint8_t *)((uint32_t)cap_l0a | 0x40000000u)); if (ser_mlv[i].nv && (ser_mlv[i].vcls & 0x20u) && sel < 0) sel = i; }
+    if (sel < 0) { SP("D: zadny LJ92 klip s VIDF\n"); ser_flush(); return; }
+    ser_mlv_t *m = &ser_mlv[sel];
+    if (!ser_dbuf) ser_dbuf = malloc(15u << 20);
+    SP("D klip %s %dx%d | dbuf %x\n", m->path, m->xr, m->yr, (unsigned)ser_dbuf);
+    if (!ser_dbuf) { ser_flush(); return; }
+    uint8_t *src = (uint8_t *)((((uint32_t)ser_dbuf + 0xFFFu) & ~0xFFFu) | 0x40000000u), *dst = src + (5u << 20);
+    sync_caches();
+    uint32_t W = m->xr, H = m->yr, rms, tus, lk; int err, tl;
+    if (W > 2080u || H > 2340u || !W || !H || m->vsz[0] > (5u << 20) - 0x1000u) { SP("D: rozmery/velikost mimo\n"); ser_flush(); return; }
+    if (ser_dread(m, 0, src, &rms) != (int)m->vsz[0]) { SP("D: cteni selhalo\n"); ser_flush(); return; }
+    static const struct { const char *n; int x1; uint32_t y; } V[5] = { { "F0 Y60 (SER18 U0)", 0, 60 }, { "F1 Y61", 0, 61 }, { "F2 Y59", 0, 59 }, { "F3 X+1 Y60", 1, 60 }, { "F4 X+1 Y61", 1, 61 } };
+    int best = -1, buv = 0x7FFFFFFF;
+    for (int u = 0; u < 5 && !ser_abort; u++) {
+        SER_PH("%s: pauza LV + dekod", V[u].n); ser_flush();
+        PauseLiveView(); msleep(500);
+        memset(dst, 0, D_PITCH * D_ROWS);
+        dec_rdch = 0x2Bu; dec_wrch = 0x21u; dec_full = 1;
+        int dr = ser_decode(src, m->vsz[0], dst, W, H, 1, 0, &tus, &err, &tl, &lk);
+        dec_full = 0;
+        ResumeLiveView();
+        { uint32_t t = (uint32_t)get_ms_clock(); while ((!lv || LV_PAUSED) && (uint32_t)get_ms_clock() - t < 8000u) msleep(100); }
+        msleep(1500);
+        { int b = ser_bounce(), h = ser_check(); (void)b; if (!h) { ser_bounce(); if (!ser_check()) { ser_abort = 1; break; } } }
+        if (dr != 0 || dec_mask) { SP("%s: dekod selhal %d\n", V[u].n, dr); continue; }
+        if (V[u].x1) ser_shiftx1(dst, W, 3360u);   /* nekesovany alias (cerstvy DMA vystup) */
+        ser_place(dst, W * 14u / 8u, 152u * 14u / 8u, V[u].y);
+        sync_caches();
+        ser_ext = (uint8_t *)((uint32_t)dst & ~0x40000000u);
+        static ser_var_t v; v = ser_TB1; v.name = V[u].n;
+        ser_variant(&v);
+        uint32_t zr = cap_zero_rows(), sr = cap_stripe_runs();
+        int uu = 0, vv = 0, uv = cap_uv10(&uu, &vv);
+        uint32_t fl = 0; for (uint32_t q = 0; q < (d4_n < D4_N ? d4_n : D4_N); q++) if ((d4_fl[q] & 0xFFFFu) == 1u) fl++;
+        uint32_t rde = MEM(0xC0F30A08u) & 0x3FFFFFFFu, rdb = (uint32_t)dst & 0x3FFFFFFFu, rw = rde > rdb ? (rde - rdb) / 3640u : 0;
+        SP("   %s: nul %d | kratkych der %d | flagy %d | RD %d r. | develop U %d.%d V %d.%d (|U|+|V| x10 = %d)\n", V[u].n, (int)zr, (int)sr, (int)fl, (int)rw,
+           uu / 10, (uu < 0 ? -uu : uu) % 10, vv / 10, (vv < 0 ? -vv : vv) % 10, uv);
+        if (rw >= 2300u && fl >= 40u && sr < 20u && uv < buv) { buv = uv; best = u; }
+        ser_flush();
+    }
+    if (!ser_abort && best >= 0) {
+        SP("FIN = %s (|U|+|V| x10 = %d)\n", V[best].n, buv); ser_flush();
+        PauseLiveView(); msleep(500);
+        memset(dst, 0, D_PITCH * D_ROWS);
+        dec_rdch = 0x2Bu; dec_wrch = 0x21u; dec_full = 1;
+        int dr = ser_decode(src, m->vsz[0], dst, W, H, 1, 0, &tus, &err, &tl, &lk);
+        dec_full = 0;
+        ResumeLiveView();
+        { uint32_t t = (uint32_t)get_ms_clock(); while ((!lv || LV_PAUSED) && (uint32_t)get_ms_clock() - t < 8000u) msleep(100); }
+        msleep(1500);
+        { int b = ser_bounce(), h = ser_check(); (void)b; if (!h) { ser_bounce(); if (!ser_check()) ser_abort = 1; } }
+        if (!ser_abort && dr == 0 && !dec_mask) {
+            if (V[best].x1) ser_shiftx1(dst, W, 3360u);   /* nekesovany alias (cerstvy DMA vystup) */
+            ser_place(dst, W * 14u / 8u, 152u * 14u / 8u, V[best].y); sync_caches();
+            ser_ext = (uint8_t *)((uint32_t)dst & ~0x40000000u);
+            static ser_var_t fin; fin = ser_TB1; fin.frames = 240u; fin.name = "FIN 10 s";
+            ser_variant(&fin);
+        }
+    }
+    ser_ext = 0;
+    ser_flush();
+}
+static void ser_d20(void)   /* SER20: WB pro IN-A (Y61) */
+{
+    snprintf(ser_stat, sizeof(ser_stat), "D: WB pro IN-A"); SER_PH("vyber klipu");
+    SP("\n=== SERIE D (SER20) — TB1 (IN-A) + Y61 + CPU WB kolem cerne 2047; cil = barvy S0 (U +2.8 V -3.7) ===\n");
+    if (!ser_nmlv) ser_mlv_scan();
+    int sel = -1;
+    for (int i = 0; i < ser_nmlv; i++) { if (!ser_mlv[i].nv) ser_mlv_head(&ser_mlv[i], (uint8_t *)((uint32_t)cap_l0a | 0x40000000u)); if (ser_mlv[i].nv && (ser_mlv[i].vcls & 0x20u) && sel < 0) sel = i; }
+    if (sel < 0) { SP("D: zadny LJ92 klip s VIDF\n"); ser_flush(); return; }
+    ser_mlv_t *m = &ser_mlv[sel];
+    if (!ser_dbuf) ser_dbuf = malloc(15u << 20);
+    SP("D klip %s %dx%d | dbuf %x\n", m->path, m->xr, m->yr, (unsigned)ser_dbuf);
+    if (!ser_dbuf) { ser_flush(); return; }
+    uint8_t *src = (uint8_t *)((((uint32_t)ser_dbuf + 0xFFFu) & ~0xFFFu) | 0x40000000u), *dst = src + (5u << 20);
+    sync_caches();
+    uint32_t W = m->xr, H = m->yr, rms, tus, lk; int err, tl;
+    if (W > 2080u || H > 2340u || !W || !H || m->vsz[0] > (5u << 20) - 0x1000u) { SP("D: rozmery/velikost mimo\n"); ser_flush(); return; }
+    if (ser_dread(m, 0, src, &rms) != (int)m->vsz[0]) { SP("D: cteni selhalo\n"); ser_flush(); return; }
+    static const struct { const char *n; uint32_t gr, gb; } V[5] = {
+        { "G0 bez WB (SER19 F1)", 1024u, 1024u }, { "G1 WB 1.8/1.6", 1843u, 1638u }, { "G2 WB 2.12/1.81", 2171u, 1853u }, { "G3 WB 2.4/2.0", 2458u, 2048u }, { "G4 WB 2.12/1.4", 2171u, 1434u } };
+    int best = -1, bd = 0x7FFFFFFF;
+    for (int u = 0; u < 5 && !ser_abort; u++) {
+        SER_PH("%s: pauza LV + dekod", V[u].n); ser_flush();
+        PauseLiveView(); msleep(500);
+        memset(dst, 0, D_PITCH * D_ROWS);
+        dec_rdch = 0x2Bu; dec_wrch = 0x21u; dec_full = 1;
+        int dr = ser_decode(src, m->vsz[0], dst, W, H, 1, 0, &tus, &err, &tl, &lk);
+        dec_full = 0;
+        ResumeLiveView();
+        { uint32_t t = (uint32_t)get_ms_clock(); while ((!lv || LV_PAUSED) && (uint32_t)get_ms_clock() - t < 8000u) msleep(100); }
+        msleep(1500);
+        { int b = ser_bounce(), h = ser_check(); (void)b; if (!h) { ser_bounce(); if (!ser_check()) { ser_abort = 1; break; } } }
+        if (dr != 0 || dec_mask) { SP("%s: dekod selhal %d\n", V[u].n, dr); continue; }
+        if (V[u].gr != 1024u || V[u].gb != 1024u) { xf_pitch = 3360u; xf_gr = V[u].gr; xf_gb = V[u].gb; ser_xform((uint8_t *)((uint32_t)dst & ~0x40000000u), W, 4); xf_pitch = D_PITCH; }
+        ser_place(dst, W * 14u / 8u, 152u * 14u / 8u, 61u);
+        sync_caches();
+        ser_ext = (uint8_t *)((uint32_t)dst & ~0x40000000u);
+        static ser_var_t v; v = ser_TB1; v.name = V[u].n;
+        ser_variant(&v);
+        uint32_t zr = cap_zero_rows(), sr = cap_stripe_runs();
+        int uu = 0, vv = 0; cap_uv10(&uu, &vv);
+        int d = (uu - 28 < 0 ? 28 - uu : uu - 28) + (vv + 37 < 0 ? -(vv + 37) : vv + 37);   /* vzdalenost od S0 (U +2.8 V -3.7) ×10 */
+        uint32_t fl = 0; for (uint32_t q = 0; q < (d4_n < D4_N ? d4_n : D4_N); q++) if ((d4_fl[q] & 0xFFFFu) == 1u) fl++;
+        uint32_t rde = MEM(0xC0F30A08u) & 0x3FFFFFFFu, rdb = (uint32_t)dst & 0x3FFFFFFFu, rw = rde > rdb ? (rde - rdb) / 3640u : 0;
+        SP("   %s: nul %d | kratkych der %d | flagy %d | RD %d r. | develop U %d V %d (x10) | odchylka od S0 %d\n", V[u].n, (int)zr, (int)sr, (int)fl, (int)rw, uu, vv, d);
+        if (rw >= 2300u && fl >= 40u && sr < 20u && d < bd) { bd = d; best = u; }
+        ser_flush();
+    }
+    if (!ser_abort && best >= 0) {
+        SP("FIN = %s (odchylka %d)\n", V[best].n, bd); ser_flush();
+        PauseLiveView(); msleep(500);
+        memset(dst, 0, D_PITCH * D_ROWS);
+        dec_rdch = 0x2Bu; dec_wrch = 0x21u; dec_full = 1;
+        int dr = ser_decode(src, m->vsz[0], dst, W, H, 1, 0, &tus, &err, &tl, &lk);
+        dec_full = 0;
+        ResumeLiveView();
+        { uint32_t t = (uint32_t)get_ms_clock(); while ((!lv || LV_PAUSED) && (uint32_t)get_ms_clock() - t < 8000u) msleep(100); }
+        msleep(1500);
+        { int b = ser_bounce(), h = ser_check(); (void)b; if (!h) { ser_bounce(); if (!ser_check()) ser_abort = 1; } }
+        if (!ser_abort && dr == 0 && !dec_mask) {
+            if (V[best].gr != 1024u || V[best].gb != 1024u) { xf_pitch = 3360u; xf_gr = V[best].gr; xf_gb = V[best].gb; ser_xform((uint8_t *)((uint32_t)dst & ~0x40000000u), W, 4); xf_pitch = D_PITCH; }
+            ser_place(dst, W * 14u / 8u, 152u * 14u / 8u, 61u); sync_caches();
+            ser_ext = (uint8_t *)((uint32_t)dst & ~0x40000000u);
+            static ser_var_t fin; fin = ser_TB1; fin.frames = 240u; fin.name = "FIN 10 s";
+            ser_variant(&fin);
+        }
+    }
+    ser_ext = 0;
+    ser_flush();
+}
+static int ser_dec_place(ser_mlv_t *m, uint8_t *src, uint8_t *dst, uint32_t gr, uint32_t gb)   /* SER21: pauza LV + dekod + WB (×1024) + umisteni Y61 */
+{
+    uint32_t W = m->xr, H = m->yr, tus, lk; int err, tl;
+    PauseLiveView(); msleep(500);
+    memset(dst, 0, D_PITCH * D_ROWS);
+    dec_rdch = 0x2Bu; dec_wrch = 0x21u; dec_full = 1;
+    int dr = ser_decode(src, m->vsz[0], dst, W, H, 1, 0, &tus, &err, &tl, &lk);
+    dec_full = 0;
+    ResumeLiveView();
+    { uint32_t t = (uint32_t)get_ms_clock(); while ((!lv || LV_PAUSED) && (uint32_t)get_ms_clock() - t < 8000u) msleep(100); }
+    msleep(1500);
+    { int b = ser_bounce(), h = ser_check(); (void)b; if (!h) { ser_bounce(); if (!ser_check()) { ser_abort = 1; return 0; } } }
+    if (dr != 0 || dec_mask) return 0;
+    if (gr != 1024u || gb != 1024u) { xf_pitch = 3360u; xf_gr = gr; xf_gb = gb; ser_xform((uint8_t *)((uint32_t)dst & ~0x40000000u), W, 4); xf_pitch = D_PITCH; }
+    ser_place(dst, W * 14u / 8u, 152u * 14u / 8u, 61u);
+    sync_caches();
+    ser_ext = (uint8_t *)((uint32_t)dst & ~0x40000000u);
+    return 1;
+}
+static void ser_d21(void)   /* SER21: auto-WB smycka pro IN-A */
+{
+    snprintf(ser_stat, sizeof(ser_stat), "D: auto WB pro IN-A"); SER_PH("vyber klipu");
+    SP("\n=== SERIE D (SER21) — TB1 (IN-A) + Y61, auto-WB: 5 iteraci zisku R/B podle U/V developu, cil gray-world S0 (U +2.8 V -3.7) ===\n");
+    if (!ser_nmlv) ser_mlv_scan();
+    int sel = -1;
+    for (int i = 0; i < ser_nmlv; i++) { if (!ser_mlv[i].nv) ser_mlv_head(&ser_mlv[i], (uint8_t *)((uint32_t)cap_l0a | 0x40000000u)); if (ser_mlv[i].nv && (ser_mlv[i].vcls & 0x20u) && sel < 0) sel = i; }
+    if (sel < 0) { SP("D: zadny LJ92 klip s VIDF\n"); ser_flush(); return; }
+    ser_mlv_t *m = &ser_mlv[sel];
+    if (!ser_dbuf) ser_dbuf = malloc(15u << 20);
+    SP("D klip %s %dx%d | dbuf %x\n", m->path, m->xr, m->yr, (unsigned)ser_dbuf);
+    if (!ser_dbuf) { ser_flush(); return; }
+    uint8_t *src = (uint8_t *)((((uint32_t)ser_dbuf + 0xFFFu) & ~0xFFFu) | 0x40000000u), *dst = src + (5u << 20);
+    sync_caches();
+    uint32_t rms;
+    if (m->xr > 2080u || m->yr > 2340u || !m->xr || !m->yr || m->vsz[0] > (5u << 20) - 0x1000u) { SP("D: rozmery/velikost mimo\n"); ser_flush(); return; }
+    if (ser_dread(m, 0, src, &rms) != (int)m->vsz[0]) { SP("D: cteni selhalo\n"); ser_flush(); return; }
+    int gr = 1434, gb = 717;   /* start z odhadu SER20: R ~1.4, B ~0.7 (×1024) */
+    int bgr = gr, bgb = gb, bd = 0x7FFFFFFF;
+    for (int it = 0; it < 5 && !ser_abort; it++) {
+        SER_PH("auto WB krok %d: R %d B %d", it, gr, gb); ser_flush();
+        if (!ser_dec_place(m, src, dst, (uint32_t)gr, (uint32_t)gb)) { SP("krok %d: dekod selhal\n", it); continue; }
+        static ser_var_t v; v = ser_TB1; static char nm[40]; snprintf(nm, sizeof(nm), "W%d R%d B%d", it, gr, gb); v.name = nm;
+        ser_variant(&v);
+        uint32_t sr = cap_stripe_runs(); int uu = 0, vv = 0; cap_uv10(&uu, &vv);
+        int d = (uu - 28 < 0 ? 28 - uu : uu - 28) + (vv + 37 < 0 ? -(vv + 37) : vv + 37);
+        uint32_t fl = 0; for (uint32_t q = 0; q < (d4_n < D4_N ? d4_n : D4_N); q++) if ((d4_fl[q] & 0xFFFFu) == 1u) fl++;
+        SP("   krok %d: zisk R %d/1024 B %d/1024 | develop U %d V %d (x10) | odchylka %d | kratkych der %d | flagy %d\n", it, gr, gb, uu, vv, d, (int)sr, (int)fl);
+        if (sr < 20u && fl >= 40u && d < bd) { bd = d; bgr = gr; bgb = gb; }
+        /* Newton (SER20): dV/dR ~ 4.2 (x10 na 0.1 zisku) ⇒ 42 x10 na 1024; dU/dB ~ 38 x10 na 1024 */
+        gr += ((-37 - vv) * 1024) / 420; gb += ((28 - uu) * 1024) / 380;
+        if (gr < 300) gr = 300; if (gr > 3500) gr = 3500; if (gb < 200) gb = 200; if (gb > 3000) gb = 3000;
+        ser_flush();
+    }
+    if (!ser_abort && bd < 0x7FFFFFFF) {
+        SP("FIN = R %d B %d (odchylka %d)\n", bgr, bgb, bd); ser_flush();
+        if (ser_dec_place(m, src, dst, (uint32_t)bgr, (uint32_t)bgb)) { static ser_var_t fin; fin = ser_TB1; fin.frames = 240u; fin.name = "FIN 10 s"; ser_variant(&fin); }
+    }
+    ser_ext = 0;
+    ser_flush();
+}
+/* SER22: gray-world z dekodovanych dat (cerna 2047, RGGB R na (0,0)) ⇒ zisky G/R, G/B ×1024; korekce IN-A z SER21 (1312: GW 2.12/1.81 ⇒ dobre 1.40/0.70) */
+static uint32_t INA_KR = 676u, INA_KB = 396u;   /* korekce IN-A ×1024 (SER21 pri AWB); SER23 kalibruje pro pevny WB 5500 K */
+static void ser_grayworld(uint8_t *dst_unc, uint32_t W, uint32_t *gr, uint32_t *gb, uint32_t *mr, uint32_t *mg, uint32_t *mb)
+{
+    uint32_t sr = 0, sg = 0, sb = 0, nr = 0, ng = 0, nb = 0;
+    for (uint32_t r = 0; r < 2340u; r += 6u) for (uint32_t rr = 0; rr < 2u; rr++) {
+        volatile uint16_t *w = (volatile uint16_t *)(dst_unc + (r + rr) * 3360u);
+        for (uint32_t b = 0; b < W / 8u; b += 3u) { volatile uint16_t *q = w + 7u * b; uint32_t v[8];
+            v[0] = q[0] >> 2; v[1] = (q[0] & 3u) << 12 | q[1] >> 4; v[2] = (q[1] & 0xFu) << 10 | q[2] >> 6; v[3] = (q[2] & 0x3Fu) << 8 | q[3] >> 8;
+            v[4] = (q[3] & 0xFFu) << 6 | q[4] >> 10; v[5] = (q[4] & 0x3FFu) << 4 | q[5] >> 12; v[6] = (q[5] & 0xFFFu) << 2 | q[6] >> 14; v[7] = q[6] & 0x3FFFu;
+            for (int k = 0; k < 8; k++) { uint32_t x = v[k]; if (x >= 15000u) continue; x = x > 2047u ? x - 2047u : 0u;
+                if (rr == 0) { if (k & 1) { sg += x; ng++; } else { sr += x; nr++; } }
+                else { if (k & 1) { sb += x; nb++; } else { sg += x; ng++; } } }
+        }
+    }
+    *mr = nr ? sr / nr : 1; *mg = ng ? sg / ng : 1; *mb = nb ? sb / nb : 1;
+    if (!*mr) *mr = 1; if (!*mb) *mb = 1;
+    *gr = (*mg * 1024u / *mr) * INA_KR / 1024u; *gb = (*mg * 1024u / *mb) * INA_KB / 1024u;
+}
+static int ser_dec_auto(ser_mlv_t *m, uint8_t *src, uint8_t *dst, uint32_t *gro, uint32_t *gbo, uint32_t *mro, uint32_t *mgo, uint32_t *mbo)   /* pauza LV + dekod + gray-world + umisteni Y61 */
+{
+    uint32_t W = m->xr, H = m->yr, tus, lk, rms; int err, tl;
+    if (m->vsz[0] > (5u << 20) - 0x1000u || ser_dread(m, 0, src, &rms) != (int)m->vsz[0]) return 0;
+    PauseLiveView(); msleep(500);
+    memset(dst, 0, D_PITCH * D_ROWS);
+    dec_rdch = 0x2Bu; dec_wrch = 0x21u; dec_full = 1;
+    int dr = ser_decode(src, m->vsz[0], dst, W, H, 1, 0, &tus, &err, &tl, &lk);
+    dec_full = 0;
+    ResumeLiveView();
+    { uint32_t t = (uint32_t)get_ms_clock(); while ((!lv || LV_PAUSED) && (uint32_t)get_ms_clock() - t < 8000u) msleep(100); }
+    msleep(1500);
+    { int b = ser_bounce(), h = ser_check(); (void)b; if (!h) { ser_bounce(); if (!ser_check()) { ser_abort = 1; return 0; } } }
+    if (dr != 0 || dec_mask) return 0;
+    uint32_t t0 = (uint32_t)get_ms_clock();
+    ser_grayworld(dst, W, gro, gbo, mro, mgo, mbo);
+    SP("   gray-world za %d ms: prumer R %d G %d B %d ⇒ zisky R %d B %d (/1024, vc. korekce IN-A)\n", (int)((uint32_t)get_ms_clock() - t0), (int)*mro, (int)*mgo, (int)*mbo, (int)*gro, (int)*gbo);
+    xf_pitch = 3360u; xf_gr = *gro; xf_gb = *gbo; ser_xform((uint8_t *)((uint32_t)dst & ~0x40000000u), W, 4); xf_pitch = D_PITCH;
+    ser_place(dst, W * 14u / 8u, 152u * 14u / 8u, 61u);
+    sync_caches();
+    ser_ext = (uint8_t *)((uint32_t)dst & ~0x40000000u);
+    return 1;
+}
+static void ser_meas(const char *tag)
+{
+    uint32_t sr = cap_stripe_runs(); int uu = 0, vv = 0; cap_uv10(&uu, &vv);
+    uint32_t fl = 0; for (uint32_t q = 0; q < (d4_n < D4_N ? d4_n : D4_N); q++) if ((d4_fl[q] & 0xFFFFu) == 1u) fl++;
+    SP("   %s: develop U %d V %d (x10; cil S0 +28/-37) | kratkych der %d | flagy %d\n", tag, uu, vv, (int)sr, (int)fl);
+}
+static void ser_d22(void)   /* SER22: auto WB pro kazdy klip + zavislost na WB fotaku */
+{
+    snprintf(ser_stat, sizeof(ser_stat), "D: auto WB klipy"); SER_PH("vyber klipu");
+    SP("\n=== SERIE D (SER22) — IN-A + Y61, gray-world z dat kazdeho klipu x korekce IN-A (R %d B %d /1024); test WB fotaku 3200K/6500K ===\n", INA_KR, INA_KB);
+    if (!ser_nmlv) ser_mlv_scan();
+    for (int i = 0; i < ser_nmlv; i++) if (!ser_mlv[i].nv) ser_mlv_head(&ser_mlv[i], (uint8_t *)((uint32_t)cap_l0a | 0x40000000u));
+    if (!ser_dbuf) ser_dbuf = malloc(15u << 20);
+    if (!ser_dbuf) { SP("D malloc selhal\n"); ser_flush(); return; }
+    uint8_t *src = (uint8_t *)((((uint32_t)ser_dbuf + 0xFFFu) & ~0xFFFu) | 0x40000000u), *dst = src + (5u << 20);
+    sync_caches();
+    int done = 0, first = -1;
+    uint32_t gr, gb, mr, mg, mb;
+    for (int i = 0; i < ser_nmlv && done < 3 && !ser_abort; i++) {
+        ser_mlv_t *m = &ser_mlv[i];
+        if (!m->nv || !(m->vcls & 0x20u) || m->xr > 2080u || m->yr > 2340u || !m->xr || !m->yr) continue;
+        SP("KLIP %d: %s %dx%d\n", done, m->path, m->xr, m->yr); ser_flush();
+        SER_PH("klip %d: dekod + auto WB", done); ser_flush();
+        if (!ser_dec_auto(m, src, dst, &gr, &gb, &mr, &mg, &mb)) { SP("   dekod selhal\n"); continue; }
+        static ser_var_t v; v = ser_TB1; static char nm[48]; snprintf(nm, sizeof(nm), "K%d auto WB", done); v.name = nm;
+        ser_variant(&v); ser_meas(nm);
+        if (first < 0) first = i;
+        done++; ser_flush();
+    }
+    /* WB fotaku: 3200 K a 6500 K na prvnim klipu (stejne zisky) ⇒ zavisi vystup na nastaveni fotaku? */
+    if (!ser_abort && first >= 0) {
+        uint32_t om = lens_info.wb_mode, ok = lens_info.kelvin;
+        SP("WB fotaku puvodne: mode %d kelvin %d\n", (int)om, (int)ok);
+        static const int kk[2] = { 3200, 6500 };
+        for (int t = 0; t < 2 && !ser_abort; t++) {
+            lens_set_kelvin(kk[t]); msleep(1500);
+            SP("WB fotaku := %d K (mode %d kelvin %d)\n", kk[t], (int)lens_info.wb_mode, (int)lens_info.kelvin);
+            SER_PH("klip 0 pri %d K", kk[t]); ser_flush();
+            if (!ser_dec_auto(&ser_mlv[first], src, dst, &gr, &gb, &mr, &mg, &mb)) continue;
+            static ser_var_t v; v = ser_TB1; static char nm[40]; snprintf(nm, sizeof(nm), "K0 pri %d K", kk[t]); v.name = nm;
+            ser_variant(&v); ser_meas(nm); ser_flush();
+        }
+        if (om == 9u) lens_set_kelvin((int)ok); else { int x = (int)om; prop_request_change(PROP_WB_MODE_LV, &x, 4); }
+        msleep(1000);
+        SP("WB fotaku obnoveno: mode %d kelvin %d\n", (int)lens_info.wb_mode, (int)lens_info.kelvin);
+    }
+    /* FIN: prvni klip, auto WB, 10 s */
+    if (!ser_abort && first >= 0 && ser_dec_auto(&ser_mlv[first], src, dst, &gr, &gb, &mr, &mg, &mb)) {
+        static ser_var_t fin; fin = ser_TB1; fin.frames = 240u; fin.name = "FIN 10 s"; ser_variant(&fin);
+    }
+    ser_ext = 0;
+    ser_flush();
+}
+static void ser_d23(void)   /* SER23: pevny WB 5500 K + kalibrace korekce IN-A + gray-world na klipy */
+{
+    snprintf(ser_stat, sizeof(ser_stat), "D: WB 5500K + klipy"); SER_PH("vyber klipu");
+    SP("\n=== SERIE D (SER23) — WB fotaku 5500 K po dobu prehravani, kalibrace korekce IN-A (klip 0, 3 kroky), gray-world x korekce na dalsi klipy, pak WB zpet ===\n");
+    if (!ser_nmlv) ser_mlv_scan();
+    for (int i = 0; i < ser_nmlv; i++) if (!ser_mlv[i].nv) ser_mlv_head(&ser_mlv[i], (uint8_t *)((uint32_t)cap_l0a | 0x40000000u));
+    if (!ser_dbuf) ser_dbuf = malloc(15u << 20);
+    if (!ser_dbuf) { SP("D malloc selhal\n"); ser_flush(); return; }
+    uint8_t *src = (uint8_t *)((((uint32_t)ser_dbuf + 0xFFFu) & ~0xFFFu) | 0x40000000u), *dst = src + (5u << 20);
+    sync_caches();
+    int cl[3], ncl = 0;
+    for (int i = 0; i < ser_nmlv && ncl < 3; i++) { ser_mlv_t *m = &ser_mlv[i]; if (m->nv && (m->vcls & 0x20u) && m->xr && m->yr && m->xr <= 2080u && m->yr <= 2340u) cl[ncl++] = i; }
+    if (!ncl) { SP("D: zadny klip\n"); ser_flush(); return; }
+    uint32_t om = lens_info.wb_mode, ok = lens_info.kelvin;
+    SP("WB fotaku puvodne: mode %d kelvin %d\n", (int)om, (int)ok);
+    lens_set_kelvin(5500); msleep(1500);
+    SP("WB fotaku := 5500 K (mode %d kelvin %d)\n", (int)lens_info.wb_mode, (int)lens_info.kelvin); ser_flush();
+    uint32_t gr, gb, mr, mg, mb;
+    /* kalibrace: klip 0, gray-world gains × k; k upravit Newtonem podle U/V (cil S0 +28/-37 x10) */
+    int kR = 676, kB = 396, bkR = kR, bkB = kB, bd = 0x7FFFFFFF;
+    for (int it = 0; it < 3 && !ser_abort; it++) {
+        INA_KR = (uint32_t)kR; INA_KB = (uint32_t)kB;
+        SER_PH("kalibrace %d: kR %d kB %d", it, kR, kB); ser_flush();
+        if (!ser_dec_auto(&ser_mlv[cl[0]], src, dst, &gr, &gb, &mr, &mg, &mb)) { SP("kalibrace %d: dekod selhal\n", it); continue; }
+        static ser_var_t v; v = ser_TB1; static char nm[48]; snprintf(nm, sizeof(nm), "KAL%d kR %d kB %d", it, kR, kB); v.name = nm;
+        ser_variant(&v);
+        int uu = 0, vv = 0; cap_uv10(&uu, &vv); uint32_t sr = cap_stripe_runs();
+        int d = (uu - 28 < 0 ? 28 - uu : uu - 28) + (vv + 37 < 0 ? -(vv + 37) : vv + 37);
+        SP("   KAL%d: kR %d kB %d ⇒ zisky R %d B %d | develop U %d V %d (x10) | odchylka %d | kratkych der %d\n", it, kR, kB, (int)gr, (int)gb, uu, vv, d, (int)sr);
+        if (sr < 20u && d < bd) { bd = d; bkR = kR; bkB = kB; }
+        /* dV/dgainR ~0.415 x10 na /1024 zisku; zisk = GW·k ⇒ dk = dgain·1024/GW */
+        int dgr = ((-37 - vv) * 1024) / 425, dgb = ((28 - uu) * 1024) / 376;
+        kR += (int)((int64_t)dgr * kR / (int)(gr ? gr : 1)); kB += (int)((int64_t)dgb * kB / (int)(gb ? gb : 1));
+        if (kR < 200) kR = 200; if (kR > 2000) kR = 2000; if (kB < 100) kB = 100; if (kB > 1500) kB = 1500;
+        ser_flush();
+    }
+    INA_KR = (uint32_t)bkR; INA_KB = (uint32_t)bkB;
+    SP("KALIBRACE 5500 K: kR %d kB %d (odchylka %d)\n", bkR, bkB, bd); ser_flush();
+    for (int c = 1; c < ncl && !ser_abort; c++) {
+        ser_mlv_t *m = &ser_mlv[cl[c]];
+        SP("KLIP %d: %s\n", c, m->path); ser_flush();
+        SER_PH("klip %d (5500 K)", c); ser_flush();
+        if (!ser_dec_auto(m, src, dst, &gr, &gb, &mr, &mg, &mb)) { SP("   dekod selhal\n"); continue; }
+        static ser_var_t v; v = ser_TB1; static char nm[32]; snprintf(nm, sizeof(nm), "K%d 5500K", c); v.name = nm;
+        ser_variant(&v); ser_meas(nm); ser_flush();
+    }
+    /* FIN: klip 0 pri 5500 K s kalibraci, 10 s; pak WB zpet */
+    if (!ser_abort && ser_dec_auto(&ser_mlv[cl[0]], src, dst, &gr, &gb, &mr, &mg, &mb)) {
+        static ser_var_t fin; fin = ser_TB1; fin.frames = 240u; fin.name = "FIN 10 s"; ser_variant(&fin); ser_meas("FIN");
+    }
+    if (om == 9u) lens_set_kelvin((int)ok); else { lens_set_kelvin_value_only((int)ok); int x = (int)om; prop_request_change(PROP_WB_MODE_LV, &x, 4); }
+    msleep(1000);
+    SP("WB fotaku obnoveno: mode %d kelvin %d\n", (int)lens_info.wb_mode, (int)lens_info.kelvin);
+    ser_ext = 0;
+    ser_flush();
+}
+static void ser_wb_restore(uint32_t om, uint32_t ok)   /* SER24: obnova WB s overenim (SER22 obnova na AWB se neulozila) */
+{
+    for (int t = 0; t < 3; t++) {
+        if (om == 9u) lens_set_kelvin((int)ok);
+        else { lens_set_kelvin_value_only((int)ok); int x = (int)om; prop_request_change_wait(PROP_WB_MODE_LV, &x, 4, 1000); }
+        msleep(500);
+        if (lens_info.wb_mode == om && (om != 9u || lens_info.kelvin == ok)) break;
+    }
+    SP("WB fotaku obnoveno: mode %d kelvin %d (chteno %d / %d)\n", (int)lens_info.wb_mode, (int)lens_info.kelvin, (int)om, (int)ok);
+}
+static void ser_d24(void)   /* SER24: plynule video — predekodovane snimky v RAM, LV cesta IN-A, 24 fps */
+{
+    snprintf(ser_stat, sizeof(ser_stat), "D: video z RAM"); SER_PH("vyber klipu");
+    SP("\n=== SERIE D (SER24) — video: N snimku predekodovanych v pauze LV, WB 5500 K (kR %d kB %d), Y61, IN-A, prehrat ve smycce 240 sn. ===\n", 482, 615);
+    if (!ser_nmlv) ser_mlv_scan();
+    int sel = -1; uint32_t bestnv = 0;
+    for (int i = 0; i < ser_nmlv; i++) { if (!ser_mlv[i].nv) ser_mlv_head(&ser_mlv[i], (uint8_t *)((uint32_t)cap_l0a | 0x40000000u));
+        ser_mlv_t *m = &ser_mlv[i]; if (m->nv > bestnv && (m->vcls & 0x20u) && m->xr && m->yr && m->xr <= 2080u && m->yr <= 2340u) { bestnv = m->nv; sel = i; } }
+    for (int i = 0; i < ser_nmlv; i++) if (strstr(ser_mlv[i].path, "M28-1417") && ser_mlv[i].nv) { sel = i; break; }   /* SER24C: klip od stolu s pohybem kamery (user) */
+    if (sel < 0) { SP("D: zadny klip\n"); ser_flush(); return; }
+    ser_mlv_t *m = &ser_mlv[sel];
+    SP("klip %s %dx%d, VIDF v .MLV %d:", m->path, m->xr, m->yr, (int)m->nv);
+    for (uint32_t k = 0; k < m->nv; k++) SP(" %d", (int)(m->vsz[k] >> 10)); SP(" kB\n"); ser_flush();
+    /* pamet: zdroj komprese 5 MB + co nejvic snimku po D_PITCH*D_ROWS */
+    uint8_t *csrc_raw = malloc((5u << 20) + 0x1000u);
+    SP("malloc zdroj 5 MB = %x\n", (unsigned)csrc_raw);
+    if (!csrc_raw) { ser_flush(); return; }
+    uint8_t *src = (uint8_t *)((((uint32_t)csrc_raw + 0xFFFu) & ~0xFFFu) | 0x40000000u);
+    static uint8_t *raw_bufs[32]; uint32_t nb = 0;
+    while (nb < 4u && nb < m->nv) {   /* SER24b: max 4 (~34 MB) — 12 (102 MB) ⇒ ASSERT RscMgr Memory.c:568 */ uint8_t *p = malloc(D_PITCH * D_ROWS + 0x1000u); if (!p) break; raw_bufs[nb++] = p; }
+    SP("snimkovych bufferu (8,5 MB): %d (celkem %d MB)\n", (int)nb, (int)(nb * 85u / 10u));
+    { void *rz = malloc(4u << 20); SP("rezerva 4 MB po alokaci: %x\n", (unsigned)rz); if (rz) free(rz);
+      else { SP("BEZ REZERVY ⇒ uvolnit 1 buffer\n"); if (nb) { free(raw_bufs[--nb]); } } }
+    ser_flush();
+    if (nb < 2u) { for (uint32_t k = 0; k < nb; k++) free(raw_bufs[k]); free(csrc_raw); SP("malo pameti\n"); ser_flush(); return; }
+    for (uint32_t k = 0; k < nb; k++) ser_seq[k] = (uint8_t *)((((uint32_t)raw_bufs[k] + 0xFFFu) & ~0xFFFu) | 0x40000000u);
+    sync_caches();
+    uint32_t om = lens_info.wb_mode, ok = lens_info.kelvin;
+    SP("WB fotaku puvodne: mode %d kelvin %d\n", (int)om, (int)ok);
+    lens_set_kelvin(5500); msleep(1500);
+    /* dekod vsech N v jedne pauze LV */
+    SER_PH("pauza LV: dekod %d snimku", (int)nb); ser_flush();
+    uint32_t W = m->xr, H = m->yr, tus, lk, rms, tread = 0, tdec = 0, okn = 0; int err, tl;
+    PauseLiveView(); msleep(500);
+    uint32_t t0 = (uint32_t)get_ms_clock();
+    for (uint32_t k = 0; k < nb; k++) {
+        if (m->vsz[k] > (5u << 20) - 0x1000u) continue;
+        uint32_t a = (uint32_t)get_ms_clock();
+        if (ser_dread(m, k, src, &rms) != (int)m->vsz[k]) continue;
+        tread += (uint32_t)get_ms_clock() - a;
+        memset(ser_seq[k], 0, D_PITCH * D_ROWS);
+        dec_rdch = 0x2Bu; dec_wrch = 0x21u; dec_full = 1;
+        int dr = ser_decode(src, m->vsz[k], ser_seq[k], W, H, 1, 0, &tus, &err, &tl, &lk);
+        dec_full = 0; tdec += tus;
+        if (dr == 0 && !dec_mask) okn++;
+    }
+    uint32_t tp = (uint32_t)get_ms_clock() - t0;
+    ResumeLiveView();
+    { uint32_t t = (uint32_t)get_ms_clock(); while ((!lv || LV_PAUSED) && (uint32_t)get_ms_clock() - t < 8000u) msleep(100); }
+    msleep(1500);
+    SP("dekod: %d/%d OK za %d ms (cteni %d ms, dekod %d ms) ⇒ %d ms/sn.\n", (int)okn, (int)nb, (int)tp, (int)tread, (int)(tdec / 1000u), nb ? (int)(tp / nb) : 0); ser_flush();
+    { int b = ser_bounce(), h = ser_check(); (void)b; if (!h) { ser_bounce(); if (!ser_check()) ser_abort = 1; } }
+    if (!ser_abort && okn == nb) {
+        /* WB: gray-world snimku 0 × korekce 5500 K, stejne zisky pro vsechny; umisteni Y61 */
+        uint32_t gr, gb, mr, mg, mb; INA_KR = 482u; INA_KB = 615u;
+        ser_grayworld(ser_seq[0], W, &gr, &gb, &mr, &mg, &mb);
+        SP("WB z snimku 0: prumer R %d G %d B %d ⇒ zisky R %d B %d\n", (int)mr, (int)mg, (int)mb, (int)gr, (int)gb);
+        uint32_t tc = (uint32_t)get_ms_clock();
+        for (uint32_t k = 0; k < nb; k++) {
+            SER_PH("CPU snimek %d/%d", (int)k + 1, (int)nb);
+            xf_pitch = 3360u; xf_gr = gr; xf_gb = gb; ser_xform((uint8_t *)((uint32_t)ser_seq[k] & ~0x40000000u), W, 4); xf_pitch = D_PITCH;
+            ser_place((uint8_t *)((uint32_t)ser_seq[k] & ~0x40000000u), W * 14u / 8u, 152u * 14u / 8u, 61u);   /* SER24C: kesovany alias (SER24B: 3,4 s/sn. nekesovane) */
+        }
+        sync_caches();
+        SP("CPU priprava %d snimku za %d ms\n", (int)nb, (int)((uint32_t)get_ms_clock() - tc)); ser_flush();
+        ser_seq_n = nb;
+        ser_ext = (uint8_t *)((uint32_t)ser_seq[0] & ~0x40000000u);
+        static ser_var_t v; v = ser_TB1; v.fl |= SV_SEQ; v.frames = 240u; v.name = "VIDEO 240 sn. (smycka)";
+        SER_PH("VIDEO %d snimku ve smycce", (int)nb); ser_flush();
+        ser_variant(&v);
+        uint32_t sr = cap_stripe_runs(); int uu = 0, vv = 0; cap_uv10(&uu, &vv);
+        SP("   VIDEO: kratkych der %d | develop U %d V %d | zachyceno pri snimku %d\n", (int)sr, uu, vv, (int)cap_fr);
+        ser_seq_n = 0; ser_ext = 0;
+    }
+    ser_wb_restore(om, ok);
+    for (uint32_t k = 0; k < nb; k++) free(raw_bufs[k]);
+    free(csrc_raw);
+    ser_flush();
+}
+static void ser_mark(uint8_t *buf_unc, uint32_t k)   /* SER25: bily ctverec ~240×240 px na x = 300 + k·360 (snimek k) */
+{
+    uint8_t blk[14] __attribute__((aligned(2))); e39_block(blk, 14000u);
+    uint32_t x0 = (300u + k * 360u) / 8u, x1 = x0 + 30u;
+    for (uint32_t r = 1000u; r < 1240u; r++) for (uint32_t b = x0; b < x1; b++) memcpy(buf_unc + r * D_PITCH + b * 14u, blk, 14);
+}
+static void smp_save(void) { for (int i = 0; i < SMP_N; i++) { smp_pf[i] = smp_f[i]; smp_pmn[i] = smp_mn[i]; smp_pmx[i] = smp_mx[i]; smp_pch[i] = smp_ch[i]; } }
+static void smp_dump(const char *tag, int diff)   /* diff 0: vse nenulove/menici se; 1: jen rozdil vuci pauze */
+{
+    int n = 0; SP("%s MMIO za dekodu (%d pruchodu)%s:", tag, (int)smp_pass, diff ? " ROZDIL vs pauza [zive | pauza]" : "");
+    for (int i = 0; i < SMP_N; i++) {
+        uint32_t r = smp_reg(i) & 0xFFFFFu;
+        if (diff) {
+            if (smp_f[i] == smp_pf[i] && smp_mn[i] == smp_pmn[i] && smp_mx[i] == smp_pmx[i] && !smp_ch[i] == !smp_pch[i]) continue;
+            SP(" %x=%x[%x..%x ch%d | %x[%x..%x ch%d]", (unsigned)r, (unsigned)smp_f[i], (unsigned)smp_mn[i], (unsigned)smp_mx[i], (int)smp_ch[i],
+               (unsigned)smp_pf[i], (unsigned)smp_pmn[i], (unsigned)smp_pmx[i], (int)smp_pch[i]);
+        } else {
+            if (!smp_mx[i]) continue;
+            SP(" %x=%x", (unsigned)r, (unsigned)smp_f[i]); if (smp_ch[i]) SP("[%x..%x ch%d]", (unsigned)smp_mn[i], (unsigned)smp_mx[i], (int)smp_ch[i]);
+        }
+        if (++n % 8 == 0) SP("\n  ");
+    }
+    SP("\n%s: registru %d\n", tag, n); ser_flush();
+}
+static void ser_d(void)   /* SER28: PACK32 registry z LV listu, ktere Setup dekoderu nepise (08BF0/08B90/08BF4) — hodnoty pametove cesty za dekodu v zivem LV */
+{
+    snprintf(ser_stat, sizeof(ser_stat), "D: PACK32 08BF0"); SER_PH("vyber klipu");
+    SP("\n=== SERIE D (SER28) — (1) dekod v ZIVEM LV s PACK32 registrem dle Canon pametove cesty ff722374: L14a 08BF0=0, L14b 08B90=0, L14c 08BF4=0, L14d 08094=0x120+08BF0=0; (2) kdyz nektery OK: 4 sn. dekod v zivem LV + video 24 fps, jinak z pauzy ===\n");
+    if (!ser_nmlv) ser_mlv_scan();
+    int sel = -1;
+    for (int i = 0; i < ser_nmlv; i++) { if (!ser_mlv[i].nv) ser_mlv_head(&ser_mlv[i], (uint8_t *)((uint32_t)cap_l0a | 0x40000000u)); }
+    for (int i = 0; i < ser_nmlv; i++) if (strstr(ser_mlv[i].path, "M28-1417") && ser_mlv[i].nv) { sel = i; break; }
+    if (sel < 0) for (int i = 0; i < ser_nmlv; i++) if (ser_mlv[i].nv && (ser_mlv[i].vcls & 0x20u)) { sel = i; break; }
+    if (sel < 0) { SP("D: zadny klip\n"); ser_flush(); return; }
+    ser_mlv_t *m = &ser_mlv[sel];
+    SP("klip %s %dx%d VIDF %d\n", m->path, m->xr, m->yr, (int)m->nv);
+    uint8_t *csrc_raw = malloc((5u << 20) + 0x1000u);
+    if (!csrc_raw) { SP("malloc zdroj selhal\n"); ser_flush(); return; }
+    uint8_t *src = (uint8_t *)((((uint32_t)csrc_raw + 0xFFFu) & ~0xFFFu) | 0x40000000u);
+    static uint8_t *raw_bufs[4]; uint32_t nb = 0;
+    while (nb < 4u && nb < m->nv) { uint8_t *p = malloc(D_PITCH * D_ROWS + 0x1000u); if (!p) break; raw_bufs[nb++] = p; }
+    for (uint32_t k = 0; k < nb; k++) ser_seq[k] = (uint8_t *)((((uint32_t)raw_bufs[k] + 0xFFFu) & ~0xFFFu) | 0x40000000u);
+    SP("bufferu %d\n", (int)nb); sync_caches(); ser_flush();
+    if (nb < 2u) goto out;
+    uint32_t om = lens_info.wb_mode, ok = lens_info.kelvin;
+    SP("WB fotaku puvodne: mode %d kelvin %d\n", (int)om, (int)ok);
+    /* (0) reference snimku 0 v pauze LV (bitove) */
+    uint32_t W = m->xr, H = m->yr, tus, lk, rms; int err, tl;
+    if (ser_dread(m, 0, src, &rms) != (int)m->vsz[0]) { SP("cteni selhalo\n"); goto wb; }
+    PauseLiveView(); msleep(500);
+    memset(ser_seq[0], 0, D_PITCH * D_ROWS);
+    dec_rdch = 0x2Bu; dec_wrch = 0x21u; dec_full = 1;
+    int dr0 = ser_decode(src, m->vsz[0], ser_seq[0], W, H, 1, 0, &tus, &err, &tl, &lk);
+    dec_full = 0;
+    ResumeLiveView();
+    { uint32_t t = (uint32_t)get_ms_clock(); while ((!lv || LV_PAUSED) && (uint32_t)get_ms_clock() - t < 8000u) msleep(100); }
+    msleep(1500);
+    static char st[256]; ser_dstat(ser_seq[0], W, 3360u, st, sizeof(st)); uint32_t ref = ds_crc;
+    SP("reference (pauza LV): navrat %d maska %x crc %x\n", dr0, (unsigned)dec_mask, (unsigned)ref); ser_flush();
+    { int b = ser_bounce(), h = ser_check(); (void)b; if (!h) { ser_bounce(); if (!ser_check()) { ser_abort = 1; goto wb; } } }
+    /* (1) PACK32 registry v zivem LV, po jednom */
+    static const uint32_t a14a[] = { 0xC0F08BF0u, 0u, 0 }, a14b[] = { 0xC0F08B90u, 0u, 0 }, a14c[] = { 0xC0F08BF4u, 0u, 0 }, a14d[] = { 0xC0F08094u, 0x120u, 0xC0F08BF0u, 0u, 0 };
+    static const uint32_t *aps[4] = { a14a, a14b, a14c, a14d }; static const char *an[4] = { "L14a", "L14b", "L14c", "L14d" };
+    const uint32_t *gap = 0; int gres[4] = { 0, 0, 0, 0 };
+    for (int q = 0; q < 4 && !ser_abort; q++) {
+        SP("%s: pred 8BF0=%x 8B90=%x 8BF4=%x 8094=%x (stin)\n", an[q], (unsigned)shamem_read(0xC0F08BF0u), (unsigned)shamem_read(0xC0F08B90u), (unsigned)shamem_read(0xC0F08BF4u), (unsigned)shamem_read(0xC0F08094u));
+        dlv_ap = aps[q]; gres[q] = ser_dlv(an[q], m, 0, src, ser_seq[1], 1, 0, ref, 0); dlv_ap = 0;
+        if (gres[q] && !gap) gap = aps[q];
+    }
+    SP("SHRNUTI dekod v zivem LV: 08BF0=0 %d | 08B90=0 %d | 08BF4=0 %d | 08094=120+08BF0=0 %d ⇒ %s\n", gres[0], gres[1], gres[2], gres[3], gap ? "PRICINA NALEZENA" : "nic");
+    ser_flush();
+    if (ser_abort) goto wb;
+    /* (2) video se znackami: predekodovat nb snimku v pauze LV */
+    lens_set_kelvin(5500); msleep(1500);
+    uint32_t okn = 0;
+    if (gap) {   /* dekod v ZIVEM LV s nalezenym registrem */
+        uint32_t t0 = (uint32_t)get_ms_clock(); dlv_ap = gap; SP("video: dekod v zivem LV:");
+        for (uint32_t k = 0; k < nb; k++) if (ser_dlv("Lv", m, k, src, ser_seq[k], 1, 0, 0, 1)) okn++;
+        dlv_ap = 0; SP("\nvideo: dekod v zivem LV %d/%d za %d ms (ctení+dekod+cekani na STOP)\n", (int)okn, (int)nb, (int)((uint32_t)get_ms_clock() - t0));
+        if (okn != nb) okn = 0;
+    }
+    if (okn != nb) {
+    okn = 0;
+    PauseLiveView(); msleep(500);
+    for (uint32_t k = 0; k < nb; k++) {
+        if (ser_dread(m, k, src, &rms) != (int)m->vsz[k]) continue;
+        memset(ser_seq[k], 0, D_PITCH * D_ROWS);
+        dec_rdch = 0x2Bu; dec_wrch = 0x21u; dec_full = 1;
+        int dr = ser_decode(src, m->vsz[k], ser_seq[k], W, H, 1, 0, &tus, &err, &tl, &lk);
+        dec_full = 0; if (dr == 0 && !dec_mask) okn++;
+    }
+    ResumeLiveView();
+    { uint32_t t = (uint32_t)get_ms_clock(); while ((!lv || LV_PAUSED) && (uint32_t)get_ms_clock() - t < 8000u) msleep(100); }
+    msleep(1500);
+    }
+    { int b = ser_bounce(), h = ser_check(); (void)b; if (!h) { ser_bounce(); if (!ser_check()) { ser_abort = 1; goto wb; } } }
+    SP("video: dekod %d/%d\n", (int)okn, (int)nb); ser_flush();
+    if (okn != nb) goto wb;
+    {   uint32_t gr, gb, mr, mg, mb; INA_KR = 482u; INA_KB = 615u;
+        ser_grayworld(ser_seq[0], W, &gr, &gb, &mr, &mg, &mb);
+        for (uint32_t k = 0; k < nb; k++) {
+            SER_PH("CPU snimek %d", (int)k + 1);
+            xf_pitch = 3360u; xf_gr = gr; xf_gb = gb; ser_xform((uint8_t *)((uint32_t)ser_seq[k] & ~0x40000000u), W, 4); xf_pitch = D_PITCH;
+            ser_place((uint8_t *)((uint32_t)ser_seq[k] & ~0x40000000u), W * 14u / 8u, 152u * 14u / 8u, 61u);
+            sync_caches();
+            ser_mark(ser_seq[k], k);
+        }
+        sync_caches();
+    }
+    ser_seq_n = nb; ser_ext = (uint8_t *)((uint32_t)ser_seq[0] & ~0x40000000u);
+    {   static ser_var_t v; v = ser_TB1; v.fl |= SV_SEQ; v.frames = 96u; v.name = "VIDEO 24 fps 4 s";
+        ser_seq_hold = 1; SER_PH("VIDEO 24 fps + znacky"); ser_flush(); ser_variant(&v);
+        SP("   VIDEO 24 fps: kratkych der %d | zachyceno pri sn %d (zdroj %d)\n", (int)cap_stripe_runs(), (int)cap_fr, (int)(cap_fr % nb));
+    }
+    ser_seq_n = 0; ser_seq_hold = 1; ser_ext = 0;
+wb:
+    ser_wb_restore(om, ok);
+out:
+    for (uint32_t k = 0; k < nb; k++) free(raw_bufs[k]);
+    free(csrc_raw);
+    ser_flush();
+}
+static void ser_task(void *unused)
+{
+    ser_t_start = (uint32_t)get_ms_clock(); ser_t_done = 0;
+    ser_nv = (strchr(ser_plan, 'A') ? COUNT(ser_A) : 0) + (strchr(ser_plan, 'B') ? COUNT(ser_B) : 0) + (strchr(ser_plan, 'D') ? 2 : 0);
+    snprintf(ser_stat, sizeof(ser_stat), "start"); SER_PH("");
+    ser_on = 1;
+    {   uint32_t sz; int i; char fn[32];
+        for (i = 0; i < 99; i++) { snprintf(fn, sizeof(fn), "ML/LOGS/S%02dSUM.TXT", i); if (FIO_GetFileSize(fn, &sz) != 0) break; }
+        ser_idx = i; }
+    ser_sn = 0; ser_vi = 0;
+    {   uint32_t sz; if (FIO_GetFileSize("ML/SERIE.CFG", &sz) == 0) { FIO_RemoveFile("ML/SERIE.DON"); FIO_RenameFile("ML/SERIE.CFG", "ML/SERIE.DON"); }   /* hned: pad uprostred ⇒ zadna smycka pri dalsim bootu */
+        FILE *f = FIO_CreateFile(SER_MARK); if (f) { FIO_WriteFile(f, "SER28\n", 6); FIO_CloseFile(f); } }
+    SP("SER1 serie testu prehravani | soubor S%02d | plan \"%s\" | start t=%d ms\n", ser_idx, ser_plan, (int)get_ms_clock());
+    SP("KONFIG: E10_PAT %d E21_DS %d E23_FMT %x E34_W1952 %d FAST_HOOKS %d lvfix_on %d wd_menu %d (za serie VYP) | cap L0a %x L0b %x dev %x V %x\n",
+       E10_PAT, E21_DS, (unsigned)E23_FMT, E34_W1952, (int)FAST_HOOKS, (int)lvfix_on, (int)wd_menu, (unsigned)cap_l0a, (unsigned)cap_l0b, (unsigned)cap_dev, (unsigned)cap_v);
+    SP("VARIANTY A:"); for (unsigned k = 0; k < COUNT(ser_A); k++) SP(" [%s fl %x n %d 870 %x 87C %x]", ser_A[k].name, (unsigned)ser_A[k].fl, (int)ser_A[k].frames, (unsigned)ser_A[k].r70, (unsigned)ser_A[k].r7C);
+    SP("\nVARIANTY B:"); for (unsigned k = 0; k < COUNT(ser_B); k++) SP(" [%s fl %x n %d]", ser_B[k].name, (unsigned)ser_B[k].fl, (int)ser_B[k].frames);
+    SP("\nPREDIKCE SER28: L14a (08BF0=0 za dekodu, LV ma 1, pametova cesta Canonu 0, v pauze blok vypnuty) crc = reference ⇒ dekod v zivem LV OK; pak 4 sn. dekod v zivem LV + video 24 fps\n");
+    ser_flush();
+    ser_passive("start");
+    if (strchr(ser_plan, 'A') && !ser_abort) ser_series("A (raw ON)", ser_A, COUNT(ser_A));
+    if (strchr(ser_plan, 'B') && !ser_abort) {
+        ser_raw(0); ser_raw_changed = 1;
+        ser_series("B (raw OFF)", ser_B, COUNT(ser_B));
+    }
+    if (strchr(ser_plan, 'C')) ser_c();
+    if (strchr(ser_plan, 'D') && !ser_abort) {
+        if (!ser_raw_changed) { ser_raw(0); ser_raw_changed = 1; }
+        ser_d();
+    }
+    if (ser_dbuf) { free(ser_dbuf); ser_dbuf = 0; }
+    ser_passive("konec");
+    SP("\nKONEC TESTU t=%d ms | %s\n", (int)get_ms_clock(), ser_abort ? "PRERUSENO (zamoreni / LV nepripraveno)" : "VSE PROVEDENO");
+    ser_flush();
+    if (ser_raw_changed) { ser_raw(1); ser_raw_changed = 0; }
+    SP("HOTOVO t=%d ms\n", (int)get_ms_clock()); ser_flush();
+    ser_t_done = (uint32_t)get_ms_clock(); SER_PH("%s", ser_abort ? "PRERUSENO - viz SUM" : "vse provedeno");
+    ser_on = 0; ser_done = 1; ser_menu = 0;
+    snprintf(ser_stat, sizeof(ser_stat), "S%02d HOTOVO%s", ser_idx, ser_abort ? " (prerus.)" : "");
+    beep_times(3);
+    NotifyBox(15000, "SERIE HOTOVO - vypni fotak\nML/LOGS/S%02dSUM.TXT", ser_idx);
+}
+static void ser_step(uint32_t now)   /* rl_task: spoustec */
+{
+    static uint32_t ok_since = 0;
+    if (ser_menu && !ser_req && !ser_started) { ser_alloc(); if (!ser_plan[0]) snprintf(ser_plan, sizeof(ser_plan), "D"); ser_req = 1; }
+    if (!ser_req || ser_started) return;
+    int good = ser_ok_lv() && pset_armed && init_gate();
+    if (!good) { ok_since = 0; snprintf(ser_stat, sizeof(ser_stat), "ceka na 1x3 LV (plan %s)", ser_plan); return; }
+    if (!ok_since) { ok_since = now ? now : 1; return; }
+    if (now - ok_since < 5000u) { snprintf(ser_stat, sizeof(ser_stat), "start za %d s", (int)((5000u - (now - ok_since)) / 1000u) + 1); return; }
+    ser_started = 1;
+    task_create("lvfix_ser", 0x1f, 0x4000, ser_task, 0);
+}
+#define SER_AUTO 1                 /* SER1: watcher kopiruje jen moduly ⇒ bez SERIE.CFG spustit 1× sam (znacka SER_MARK) */
+static void ser_init(void)   /* cam_dump_init: SERIE.CFG / SER_AUTO ⇒ plan + pamet (pri bootu, ne za LV) */
+{
+    uint32_t sz; char b[16];
+    if (FIO_GetFileSize("ML/SERIE.CFG", &sz) != 0) {
+        if (!SER_AUTO || FIO_GetFileSize(SER_MARK, &sz) == 0) return;
+        snprintf(ser_plan, sizeof(ser_plan), "D"); ser_alloc(); ser_req = 1; return;
+    }
+    memset(b, 0, sizeof(b)); read_file("ML/SERIE.CFG", b, sizeof(b) - 1);
+    int n = 0; for (int i = 0; b[i] && n < 6; i++) { char c = b[i]; if (c >= 'a' && c <= 'z') c -= 32; if ((c == 'A' || c == 'B' || c == 'C' || c == 'D') && !strchr(ser_plan, c)) { ser_plan[n++] = c; ser_plan[n] = 0; } }
+    if (!n) snprintf(ser_plan, sizeof(ser_plan), "D");
+    ser_alloc();
+    ser_req = 1;
+}
+static MENU_UPDATE_FUNC(ser_menu_upd) { MENU_SET_RINFO("%s", ser_stat); }
 /* PLAY15 — ZAZNAMNIK CANON PAMETOVE CESTY: vicenasobna expozice (foto) pouziva EekoRshdShrekPathForMulExp (ARM otevreni ff512f78).
  * Mereni > disasm: zaznamenat KAZDY ARM zapis do C0F05/08/37/38/42 (engio, EngDrvOuts, pair-listy) behem snimku mimo LV
  * + stin bloku C0F08/37/38 v LV (pred) a po zaznamu ⇒ presna pracovni sada Canonu k porovnani s nasim testem. */
@@ -12576,6 +15057,7 @@ static const uint32_t m15_blk[3] = { 0xC0F08000u, 0xC0F37000u, 0xC0F38000u };
 static inline int m15_want(uint32_t r)
 {
     uint32_t b = r & 0xFFFFF000u;
+    if (ser_rec && (b == 0xC0F13000u || (r & 0xFFFF0000u) == 0xC0E20000u)) return 1;   /* SER11: + RABBIT + JPCORE */
     return b == 0xC0F05000u || b == 0xC0F08000u || b == 0xC0F37000u || b == 0xC0F38000u || b == 0xC0F42000u;
 }
 static void m15_note(uint32_t src, uint32_t r, uint32_t v)
@@ -12634,7 +15116,7 @@ static void rl_task(void *unused)
         if (ply_arm && ply_n >= 6u) { ply_arm = 0; ply_write(); }   /* PLAY1 */
         /* PLAY2: menu ⇒ po zavreni menu +1 s ⇒ jednorazove E2 */
         { static uint32_t e2_mt = 0;
-          if (e2_menu && !e2_arm && !e2_state && lv && !gui_menu_shown() && !RECORDING && lv_dispsize == 1) {
+          if (e2_menu && !ser_on && !e2_arm && !e2_state && lv && !gui_menu_shown() && !RECORDING && lv_dispsize == 1) {
               if (!e2_mt) e2_mt = now;
               else if (now - e2_mt >= 1000u) {
                   { char fn[32]; uint32_t sz; int i; for (i = 0; i < 100; i++) { snprintf(fn, sizeof(fn), "ML/LOGS/LVE%02d.TXT", i); if (FIO_GetFileSize(fn, &sz) != 0) break; }
@@ -12644,13 +15126,15 @@ static void rl_task(void *unused)
                   e7_vsave(e7_t0);                                                    /* PLAY7: V0 = LCD pred testem */
                   pf_base_pre = pf_take(pf_pre); e7_dsave(pf_base_pre, e7_t0); pf_have = 1; RegisterEDmacCompleteCBR(E18_CH, e2_rd_done, 0); e2_rows_i = 0; e3_left = E3_FRAMES; e3_done = 0; d4_n = 0; d4_ply0 = ply_calls; e3_rdmin = 0xFFFFFFFFu; e3_rdmax = 0; e2_arm = 1; e2_menu = 0; e2_mt = 0; }
           }
-          if (pf_have == 1u && e3_done >= 24u && e3_left) { pf_base_mid = pf_take(pf_mid); pf_have = 2; e7_dsave(pf_base_mid, e7_t0); e10_psave(0x4B600000u, e7_t0); e10_psave(0x50700000u, e7_t0); e31_ssave(); }
+          if (!ser_on && pf_have == 1u && e3_done >= 24u && e3_left) { pf_base_mid = pf_take(pf_mid); pf_have = 2; e7_dsave(pf_base_mid, e7_t0); e10_psave(0x4B600000u, e7_t0); e10_psave(0x50700000u, e7_t0); e31_ssave(); }
           if ((e2_arm || e3_left) && now - e7_tv >= 250u) { e7_tv = now; e7_vsave(e7_t0); }   /* PLAY7: LCD behem testu */
           if (e7_post && now - e7_post >= 1500u) { e7_post = 0; e7_vsave(e7_t0); e7_idx = -1; }   /* PLAY7: LCD 1,5 s po reinitu */   /* PLAY3b uprostred E3 */
-          if (e2_state == 3u && e2_rows_i >= 4u) { UnregisterEDmacCompleteCBR(E18_CH); e7_vsave(e7_t0); e2_write(); e2_state = 0; e2_arm = 0; e39_buf = 0; e38_cont = 0;
+          if (!ser_on && e2_state == 3u && e2_rows_i >= 4u) { UnregisterEDmacCompleteCBR(E18_CH); e7_vsave(e7_t0); e2_write(); e2_state = 0; e2_arm = 0; e39_buf = 0; e38_cont = 0;
               if (e6_bounce_req) { e6_bounce_req = 0; msleep(200); lv_bounce(); } e7_post = (uint32_t)get_ms_clock(); }   /* PLAY6 */
-          if (e2_state == 9u) { e2_write(); e2_state = 0; e2_arm = 0; }
+          if (!ser_on && e2_state == 9u) { e2_write(); e2_state = 0; e2_arm = 0; }
         }
+        ser_step(now);   /* SER1 */
+        ser_draw(now);   /* SER1b */
         m15_step(now);   /* PLAY15 */
         { static uint32_t wt = 0, ws = 0; if (now - wt >= 200u) { wt = now; int sec = (now - ws >= 1000u); if (sec) ws = now; wd_step(now, sec); } }   /* BETA9: 5×/s */
         /* BETA8 TEST: 8 s po zapnuti prepinace uminne rozbit nahled — C0F08184 (okno prepro) = nativ 0x525 do MMIO i stinu
@@ -12705,6 +15189,15 @@ static MENU_UPDATE_FUNC(e2_menu_upd)   /* PLAY2b: stav testu primo v menu */
     MENU_SET_RINFO("hook %d kick %d arm %d st %d rd %d", e2_ret, (int)e2_kick, (int)e2_arm, (int)e2_state, (int)e2_rd_n);
 }
 static struct menu_entry lvfix_menu[] = {
+    {
+        .name    = "1x3 serie testu",
+        .priv    = &ser_menu,
+        .update  = ser_menu_upd,
+        .max     = 1,
+        .choices = CHOICES("OFF", "ON (A+B+C+D)"),
+        .help    = "SER1: serie testu prehravani. Normalne se spusti sama, kdyz je na karte ML/SERIE.CFG.",
+        .help2   = "ON = spustit rucne (5 s po zavreni menu v 1x3 LV). Vysledek ML/LOGS/SnnSUM.TXT.",
+    },
     {
         .name    = "1x3 test prehravani E2",
         .priv    = &e2_menu,
@@ -12765,11 +15258,11 @@ static struct menu_entry lvfix_menu[] = {
 };
 /* MOD61: obalky hooku (mereni casu v okne STOP→START) */
 static void sslt_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { hk_calls[0]++; sslt_hook_b(regs, stack, pc); }
-static void engio_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (m15_st == 2u) m15_note(1, regs[0], regs[1]); hk_calls[1]++; if (in_win) eng_win++; engio_hook_b(regs, stack, pc); }
+static void engio_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (m15_st == 2u || ser_rec) m15_note(1, regs[0], regs[1]); hk_calls[1]++; if (in_win) eng_win++; engio_hook_b(regs, stack, pc); }
 static void b4_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { hk_calls[2]++; b4_hook_b(regs, stack, pc); }
-static void edo_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (m15_st == 2u && regs[1] && !(regs[1] & 3u)) { uint32_t *bb = (uint32_t *)regs[1]; uint32_t c = regs[2] > 64u ? 64u : regs[2]; for (uint32_t k = 0; k < c; k++) m15_note(3, regs[0] + 4u * k, bb[k]); } hk_calls[3]++; edo_hook_b(regs, stack, pc); }
+static void edo_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if ((m15_st == 2u || ser_rec) && regs[1] && !(regs[1] & 3u)) { uint32_t *bb = (uint32_t *)regs[1]; uint32_t c = regs[2] > 64u ? 64u : regs[2]; for (uint32_t k = 0; k < c; k++) m15_note(3, regs[0] + 4u * k, bb[k]); } hk_calls[3]++; edo_hook_b(regs, stack, pc); }
 static void gen_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { hk_calls[4]++; gen_hook_b(regs, stack, pc); }
-static void rov_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (m15_st == 2u && regs[0] && !(regs[0] & 3u)) { uint32_t *bb = (uint32_t *)regs[0]; for (uint32_t q = 0; q < 512u && bb[2*q] != 0xFFFFFFFFu; q++) m15_note(2, bb[2*q], bb[2*q+1]); } hk_calls[5]++; if (in_win) rov_win++; uint32_t t = hk_t0(); rov_hook_b(regs, stack, pc); hk_t1(t, 5, regs); }
+static void rov_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if ((m15_st == 2u || ser_rec) && regs[0] && !(regs[0] & 3u)) { uint32_t *bb = (uint32_t *)regs[0]; for (uint32_t q = 0; q < 512u && bb[2*q] != 0xFFFFFFFFu; q++) m15_note(2, bb[2*q], bb[2*q+1]); } hk_calls[5]++; if (in_win) rov_win++; uint32_t t = hk_t0(); rov_hook_b(regs, stack, pc); hk_t1(t, 5, regs); }
 static void sed_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { hk_calls[6]++; if (in_win) sed_win++; sed_hook_b(regs, stack, pc); }
 static void ssd_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { hk_calls[7]++; ssd_hook_b(regs, stack, pc); }
 static void vbuf_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { hk_calls[8]++; vbuf_hook_b(regs, stack, pc); }
@@ -12788,6 +15281,7 @@ static unsigned int cam_dump_init(void)
     }
     if (lvfix_blocked) { printf("lvfix: cam_dump nacten => lvfix NEAKTIVNI\n"); return 0; }
     vbr_alloc();      /* B1362 — pamet pri nacteni modulu, NE za behu LV */
+    ser_init();       /* SER1: ML/SERIE.CFG ⇒ plan serie + pamet pro zachyceni (pri bootu) */
     if (PYA_SRM) pya_alloc();   /* B1513: SRM = disco mozaika (pyramida musi byt v poolu sady) ⇒ VYP */
     t_init = (uint32_t)get_ms_clock();
     /* B1400 — dedikovany probe task (oddeleny od pomaleho CBR_SHOOT pollu i od
