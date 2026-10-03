@@ -1870,7 +1870,9 @@ static volatile uint32_t ser_show = 0, ser_show_last = 0, ser_show_new = 0, ser_
 #define SV_TA2     512u  /* SER16 TA2: + crossbar C0F370xx foto hodnoty (37070=0x1C12, 37078=0x4181205, 3707C=0x12, 37074=0x180012) */
 static uint32_t ta2_save[4];  /* SER13 T-C: RD ve 2 polovinach s mezerou 5 ms */  /* SER9 T2: zdroj s rozteci 4096 B (RD off1b 456) */
 #define SV_EXT_SRC  32u  /* SER2 D4: zdroj = dekodovany MLV snimek (ser_ext), ne sachovnice */
-static volatile int pl_on = 0, pl_quit = 0;   /* PL1: prehravac MLV (sezeni bezi / ukoncit) */
+static volatile int pl_on = 0, pl_quit = 0;
+static void (*pl_release_hook)(void) = 0;
+static volatile int pl_shut = 0;   /* PL24: vypinani fotaku behem prehravani */   /* PL22: prehravac vrati GUI rezim pred reinitem LV */   /* PL1: prehravac MLV (sezeni bezi / ukoncit) */
 static volatile uint32_t ser_on = 0, ser_fl = 0, ser_base_ok = 0, ser_alt_sub = 0, ser_ch4_seen = 0, ser_conn1_bad = 0, ser_conn1_last = 0;
 static volatile uint32_t ser_cf = 0, ser_cs = 0;
 static volatile uint32_t ser_rec = 0;
@@ -13069,6 +13071,7 @@ static void ser_variant(const ser_var_t *v)
             break;
         }
         if (now - t_arm > tmo) { ok = 0; ser_emergency(); break; }
+        if (pl_on && pl_shut) { ok = 0; break; }   /* PL24: vypinani — smerovani uz zrusil deinit (ser_emergency) */
     }
     uint32_t t_end = (uint32_t)get_ms_clock(), dt = t_end - t_arm; if (!dt) dt = 1;
     UnregisterEDmacCompleteCBR(E18_CH);
@@ -13110,6 +13113,8 @@ static void ser_variant(const ser_var_t *v)
     ser_flush();
     /* uklid LV: reinit + kontrola, pri zamoreni 2. pokus, pak ABORT */
     ser_fl = 0; ser_xreg = 0; ser_xl = 0;
+    if (pl_on && pl_shut) { ser_fl = 0; ser_xreg = 0; ser_xl = 0; return; }   /* PL24: pri vypinani zadny reinit LV */
+    if (pl_on && pl_release_hook) pl_release_hook();
     SER_PH("reinit LV + kontrola");
     int b1 = ser_bounce(), h = pl_on ? (ck_fps10 = 0, ck_frozen = 0, ck_rows = 0, ck_p = 1, ck_ot = 0, 1) : ser_check();   /* PL7: prehravac bez 3,5 s kontroly (7/7 behu LV CISTE na 1. pokus) */
     SP("   po reinitu (%s): fps10 %d %s rows %d | p1/p2 %s | otisk rozdilu %d | conn1 mimo test 0E %d", b1 ? "ok" : "SELHAL", (int)ck_fps10, ck_frozen ? "STOJI" : "zive",
@@ -15530,6 +15535,7 @@ static unsigned int cam_dump_init(void)
 }
 static unsigned int cam_dump_deinit(void)
 {
+    pl_shutdown_now();   /* PL24 */
     prod_task_stop = 1;   /* B1400 — zastav probe task pred uvolnenim modulu */
     if (hd_suite) {
         if (hd_via == 1) srm_free_suite(hd_suite); else shoot_free_suite(hd_suite);
@@ -15542,6 +15548,7 @@ static unsigned int cam_dump_deinit(void)
 MODULE_CONFIGS_START()
     MODULE_CONFIG(lvfix_on)
     MODULE_CONFIG(lvfix_arb)
+    MODULE_CONFIG(pl_playbtn)   /* PL15 */
 MODULE_CONFIGS_END()
 
 MODULE_CBRS_START()
