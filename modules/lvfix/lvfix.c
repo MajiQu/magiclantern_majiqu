@@ -10323,6 +10323,29 @@ static void lvfix_off_tick(void)
     pset_armed = 0;
     hist_win_tick(0);
 }
+/* PL52 — MIMO 1x3 NIC NEAPLIKOVAT: registrove substituce jsou hradlovane 1x3, ale TRVALE zmeny v RAM (te2 radek LCD
+ * skalovace = desqueeze, okno histogramu) zustavaly i v nativnim LV (user: 3x3 1080p 3:2 rozbite, asintes_orig OK).
+ * LV x1 s ne-1x3 readoutem >= 2,5 s (prechod 1x3 ma ne-1x3 6804 max ~1,7 s) ⇒ vratit jako pri lvfix OFF;
+ * pri navratu do 1x3 se sada pripravi znovu (LV refresh crop_rec). x5/x10 se nedotyka. */
+static volatile uint32_t nat_rest = 0;
+static void lvfix_native_tick(uint32_t now)
+{
+    static uint32_t t_nat = 0;
+    if (!lv || lv_dispsize != 1 || IS13V((uint32_t)shamem_read(0xC0F06804u))) { t_nat = 0; return; }
+    if (!t_nat) { t_nat = now ? now : 1; return; }
+    if (now - t_nat < 2500u) return;
+    if (!te2s_n && !pset_armed && !hw_have) return;
+    if (te2s_n) {
+        for (uint32_t i = 0; i < te2s_n; i++)
+            for (int k = 0; k < 6; k++) MEM(te2s_rw[i] + te2s_off[k]) = te2s_w[i][k];
+        te2s_n = 0;
+    }
+    te2p_n = 0;
+    pset_armed = 0;
+    hist_win_tick(0);
+    hw_have = 0;
+    nat_rest++;
+}
 static void ctl_apply(uint32_t now, uint32_t since)
 {
     if (!lvfix_on) return;   /* LVFIX3 prepinac */
@@ -10823,6 +10846,38 @@ static void bars_tick(uint32_t now)
     if ((bars_step == 0 && dt > 300u) || (bars_step == 1 && dt > 1000u) || (bars_step == 2 && dt > 3000u)) { bars_fill_fast(); bars_step++; }
     else if (bars_step >= 3 && dt > 3000u + 2000u * (bars_step - 2u)) { bars_fill_fast(); bars_step++; }   /* B1527: pak kazde 2 s */
 }
+/* PL51 (R170) — RAMECEK ZAZNAMU pro 1x3 s pomerem 24p (6804 0x093A011B). FIRE ukazuje celou sirku readoutu (2080 px),
+ * crop_rec zaznamenava jen RAW sloupce skip_left..2080-skip_right (16:9: 426..1798, 2.39/2.35: 206..2018). Bocni pas
+ * v obraze Canon prepisuje kazdy snimek ⇒ maska do BMP vrstvy (ne YUV jako bars_fill), obnova po 500 ms.
+ * Prevod RAW sloupec → LCD x: develop 1904 px (IN-B 1948 − 44) → LCD ÷2·3/4 = 714 px. Pocatek RAW_X0 = 154
+ * (146 OB + 8) je NOMINALNI, NEOVERENY — overit hranou predmetu v obraze vs. zaznam. */
+static volatile int bs_active;
+#define MSK_RAW_X0  154
+#define MSK_LCD_X0  3
+#define MSK_TOP     98
+#define MSK_H       283
+static int msk_drawn = 0, msk_l = 0, msk_r = 720;
+static void mask_tick(uint32_t now)
+{
+    static uint32_t last = 0;
+    int want = lvfix_on && pset_armed && lv && lv_dispsize == 1 && !pl_on && !bs_active
+            && (uint32_t)shamem_read(0xC0F06804u) == 0x093A011Bu;
+    if (gui_menu_shown()) { msk_drawn = 0; return; }   /* menu si BMP prekresli samo */
+    if (!want) { if (msk_drawn) { bmp_fill(COLOR_EMPTY, 0, MSK_TOP, msk_l, MSK_H); bmp_fill(COLOR_EMPTY, msk_r, MSK_TOP, 720 - msk_r, MSK_H); msk_drawn = 0; } return; }
+    if (msk_drawn && now - last < 500u) return;
+    last = now;
+    /* zaznamove sloupce = raw_info.active_area (raw.c je bere z crop_rec calc_skip_offsets) — 16:9 426..1798 */
+    int sl = raw_info.active_area.x1, sx2 = raw_info.active_area.x2;
+    if (sl < 100 || sl > 900 || sx2 < 1200 || sx2 > 2080 || sx2 <= sl) return;   /* raw_info jeste neplatne */
+    int l = (sl - MSK_RAW_X0) * 714 / 1904 + MSK_LCD_X0, r = (sx2 - MSK_RAW_X0) * 714 / 1904 + MSK_LCD_X0;
+    if (l < 0) l = 0;
+    if (r > 720) r = 720;
+    if (msk_drawn && (l != msk_l || r != msk_r)) { bmp_fill(COLOR_EMPTY, 0, MSK_TOP, 720, MSK_H); }
+    msk_l = l; msk_r = r;
+    if (l > 0) bmp_fill(COLOR_BLACK, 0, MSK_TOP, l, MSK_H);
+    if (r < 720) bmp_fill(COLOR_BLACK, r, MSK_TOP, 720 - r, MSK_H);
+    msk_drawn = 1;
+}
 static void ctl_task(void *unused)
 {
     (void)unused;
@@ -10835,6 +10890,7 @@ static void ctl_task(void *unused)
             if (!ctl_since_first) ctl_since_first = since;
         } else since = 0;
         lvfix_off_tick();   /* LVFIX3 */
+        lvfix_native_tick(now);   /* PL52 */
         if (CTL_ON && lv) ctl_apply(now, since);   /* B1459: i mimo 1x3 (tabulka + armovani) */
         tl_sample(now);
         cpu_sample(now);   /* B1486 */
@@ -10843,6 +10899,7 @@ static void ctl_task(void *unused)
         if (is13_cache) { dsq_gate_sample(); ek_sample(); }   /* B1523/B1525 */
         if (lv) hist_win_tick(pset_armed ? 1 : 0);   /* B1526 */
         bars_tick(now);   /* B1521 */
+        mask_tick(now);   /* PL51 */
         (void)last_flush;   /* B1458: FIO JEN z pollu — B1457 task ustal v 7,8 s (nejspis FIO) */
         msleep(50);
     }

@@ -26,12 +26,15 @@ static int is_digic5 = 0;
 static int is_5D3 = 0;
 
 //Not static so we can get info in mlv_lite regarding crop rec on or off
-CONFIG_INT("crop.preset", crop_preset_index, 1);
+CONFIG_INT("crop.preset", crop_preset_cfg, 1);   /* CM4: ulozena volba STAREHO menu Presets */
+int crop_preset_index = 1;                        /* CM4: EFEKTIVNI (cte crop_rec i mlv_lite) — nastavuje cm_sync() */
 static CONFIG_INT("crop.shutter_range", shutter_range, 0);
-static CONFIG_INT("crop.ratios", ratios, 1);
+static CONFIG_INT("crop.ratios", ratios_cfg, 1);
+static int ratios = 1;                            /* CM4: efektivni */
 static CONFIG_INT("crop.x3crop", x3crop, 0);
 static CONFIG_INT("crop.zoomaid", zoomaid, 0);
-static CONFIG_INT("crop.set_25fps", set_25fps, 0);
+static CONFIG_INT("crop.set_25fps", set_25fps_cfg, 0);
+static int set_25fps = 0;                         /* CM4: efektivni */
 static CONFIG_INT("crop.framestop", framestop, 0);
 static CONFIG_INT("crop.frameburst", frameburst, 0);
 static CONFIG_INT("crop.isoaverage", isoaverage, 0);
@@ -39,7 +42,8 @@ static CONFIG_INT("crop.isoclimb", isoclimb, 0);
 static CONFIG_INT("crop.presets", presets, 0);
 
 CONFIG_INT("crop.isoauto", isoauto, 0); /* to be read in mlv_lite.c */
-CONFIG_INT("crop.bitdepth", bitdepth, 4); /* non static or it can´t be read in mlv_lite.c. See definitions bottom of raw.h */
+CONFIG_INT("crop.bitdepth", bitdepth_cfg, 4);
+int bitdepth = 4; /* CM4: efektivni (cm_sync). non static or it can´t be read in mlv_lite.c. See definitions bottom of raw.h */
 #define OUTPUT_8BIT (bitdepth == 1)
 #define OUTPUT_9BIT (bitdepth == 2)
 #define OUTPUT_10BIT (bitdepth == 3)
@@ -2311,6 +2315,8 @@ static MENU_UPDATE_FUNC(crop_update)
     }
 }
 
+static MENU_UPDATE_FUNC(cm_old_update);
+static MENU_UPDATE_FUNC(cm_old_presets_update);
 static MENU_UPDATE_FUNC(target_yres_update)
 {
     MENU_SET_RINFO("from %d", max_resolutions[crop_preset][get_video_mode_index()]);
@@ -2320,13 +2326,14 @@ static struct menu_entry crop_rec_menu[] =
 {
     {
         .name       = "Presets",
-        .priv       = &crop_preset_index,
-        .update     = crop_update,
+        .priv       = &crop_preset_cfg,
+        .update     = cm_old_presets_update,
         .depends_on = DEP_LIVEVIEW,
         .children =  (struct menu_entry[]) {
             {
                 .name   = "set 25fps",
-                .priv   = &set_25fps,
+                .priv   = &set_25fps_cfg,
+                .update = cm_old_update,
                 .max    = 1,
                 .choices = CHOICES("OFF", "ON"),
                 .help   = "OFF = default 24fps, ON = 25fps (anamorphic)",
@@ -2798,7 +2805,8 @@ static struct menu_entry bitdepth_menu[] =
 {
     {
     .name   = "Bitdepth",
-    .priv   = &bitdepth,
+    .priv   = &bitdepth_cfg,
+    .update = cm_old_update,
     .max    = 4,
     .choices = CHOICES("OFF", "8 bit", "9 bit", "10 bit", "12 bit"),
     .help   = "Alter bitdepth\n",
@@ -2810,13 +2818,193 @@ static struct menu_entry bitdepth_menu[] =
     {
         {
         .name   = "Ratio",
-        .priv   = &ratios,
+        .priv   = &ratios_cfg,
+        .update = cm_old_update,
         .max    = 3,
         .choices = CHOICES("OFF", "2.39:1", "2.35:1", "16:9"),
         .help       = "Access three global ratios",
         .help2   = "only anamorphic preset\n"
         },
     };
+
+/* ═══ CM4 (03.10.) — „Crop mood“: VLASTNI nastaveni s PREDNOSTI pred starym menu ═══════════════════════════════
+ * Nazev = Danneho hricka na a1ex „Crop mode recording“, ne technika. Seznam HOTOVYCH nastaveni (pridavat jen odladene):
+ * ted OFF / 1x3 (Preset 5.7K) · Aspect 2.46/2.39/2.35/16:9 · 23.976 · 14 bit.
+ * Crop mood ma vlastni klice crop.cm_* a NEodkazuje na stare menu: kdyz cm_mode != 0, cm_sync() nastavi efektivni
+ * crop_preset_index/ratios/set_25fps/bitdepth z Crop mood; jinak ze starych *_cfg (Presets/Ratio/Bitdepth beze zmeny
+ * chovani). Stare menu pak pujde smazat. Pozice: 1. polozka Movie (cm_move_to_top), poradi zbytku beze zmeny. */
+static CONFIG_INT("crop.cm_mode",   cm_mode,   0);   /* 0 OFF, 1 1x3, 2 3x3 */
+static volatile int cm_mlv_pending = 0;            /* CM5: po zavreni menu nastavit mlv_lite (rozliseni + pomer) */
+static CONFIG_INT("crop.cm_preset", cm_preset, 0);   /* 1x3: 0 = 5.7K */
+static CONFIG_INT("crop.cm_ar",     cm_ar,     0);   /* 0 2.46, 1 2.39, 2 2.35, 3 16:9 */
+static CONFIG_INT("crop.cm_fps",    cm_fps,    0);   /* 0 = 23.976 (jedina overena) */
+static CONFIG_INT("crop.cm_bits",   cm_bits,   0);   /* 0 = 14 bit (jedina overena) */
+static int cm_dummy = 0;
+/* 5.7K 1x3 24p — zaznam mlv_lite (overeno 1920x2340 a 1360x2296; 2.39/2.35 vypocet skip_*) */
+static const int    cm_57w[4] = { 1920, 1808, 1808, 1360 };
+static const int    cm_57h[4] = { 2340, 2268, 2300, 2296 };
+static const char * cm_arn[4] = { "2.46:1", "2.39:1", "2.35:1", "16:9" };
+
+static void cm_sync(void)
+{
+    if (cm_mode == 2) {                        /* CM5: 3x3 1080p 3:2 = crop_rec OFF (nativni 1080p) + mlv_lite 1920 x 3:2 */
+        crop_preset_index = 0;
+        ratios            = 0;
+        set_25fps         = 0;
+        bitdepth          = 0;
+    } else if (cm_mode == 1) {
+        crop_preset_index = 1;                 /* crop_presets_5d3[1] = CROP_PRESET_1x3 (5.7K) */
+        ratios            = cm_ar & 3;
+        set_25fps         = 0;                 /* cm_fps 0 = 23.976 */
+        bitdepth          = 0;                 /* cm_bits 0 = 14 bit */
+    } else {
+        crop_preset_index = crop_preset_cfg;
+        ratios            = ratios_cfg;
+        set_25fps         = set_25fps_cfg;
+        bitdepth          = bitdepth_cfg;
+    }
+}
+#define cm_help(info) MENU_SET_HELP("%dx%d · %s · 23.976 fps · desqueeze %dx%d", \
+    cm_57w[cm_ar & 3], cm_57h[cm_ar & 3], cm_arn[cm_ar & 3], cm_57w[cm_ar & 3] * 3, cm_57h[cm_ar & 3])
+
+static MENU_SELECT_FUNC(cm_mode_select)
+{
+    int m = cm_mode + delta; while (m < 0) m += 3; while (m > 2) m -= 3;   /* OFF / 1x3 / 3x3 */
+    cm_mode = m;
+    cm_sync();
+    cm_mlv_pending = 1;
+}
+/* CM5: mlv_lite rozliseni + pomer pro rezim — jednou, z polling cbr, az je menu zavrene */
+static void cm_mlv_apply(void)
+{
+    if (!cm_mlv_pending || gui_menu_shown()) return;
+    cm_mlv_pending = 0;
+    if (cm_mode == 1) {   /* 5.7K: plna sirka; pomer 2.46 = mlv „16:9“ (jako custom mode 5.7K2.46), ostatni vnuti crop_rec (ratios) */
+        menu_set_str_value_from_script("RAW video", "Resolution", "5796", 11);
+        if ((cm_ar & 3) == 0) menu_set_str_value_from_script("RAW video", "Aspect ratio", "16:9", 10);
+    }
+    if (cm_mode == 2) {   /* 3x3 1080p 3:2 = custom mode FHD3.2 (raw.res_x 4, raw.aspect.ratio 12) */
+        menu_set_str_value_from_script("RAW video", "Resolution", "1920", 4);
+        menu_set_str_value_from_script("RAW video", "Aspect ratio", "3:2", 12);
+    }
+}
+static struct menu_entry cm_menu[];
+static MENU_UPDATE_FUNC(cm_main_update)
+{
+    cm_sync();
+    if (!cm_mode) { MENU_SET_VALUE("OFF"); MENU_SET_ENABLED(0); MENU_SET_HELP("OFF = sensor set by the old Presets menu."); return; }
+    /* podmenu jen pro rezim (jako EOSM) */
+    struct menu_entry * c = cm_menu[0].children;
+    c[1].shidden = (cm_mode != 1);   /* Aspect ratio: jen 5.7K (3:2 je dano presetem) */
+    if (cm_mode == 2) {
+        int f = fps_get_current_x1000();
+        MENU_SET_VALUE("1080p 3:2 3x3");
+        MENU_SET_ENABLED(1);
+        MENU_SET_HELP("1920x1280 · 3:2 · %d.%03d fps (Canon menu)", f / 1000, f % 1000);
+        if (lv && !is_1080p()) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Set Canon movie mode to 1080p.");
+        return;
+    }
+    MENU_SET_VALUE("5.7K 1x3");
+    MENU_SET_ENABLED(1);
+    cm_help(info);
+    crop_update(entry, info);   /* varovani zoom x1 / 1080p jako Presets */
+}
+static MENU_UPDATE_FUNC(cm_preset_update)
+{
+    if (cm_mode == 2) { MENU_SET_VALUE("1080p 3:2"); MENU_SET_HELP("1920x1280 · 3:2 · native 1080p readout (no crop_rec)"); return; }
+    MENU_SET_VALUE("5.7K");
+    cm_help(info);
+    if (!cm_mode) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Crop mood is OFF.");
+}
+static MENU_SELECT_FUNC(cm_ar_select)
+{
+    int r = (cm_ar & 3) + delta; while (r < 0) r += 4; while (r > 3) r -= 4;
+    cm_ar = r;
+    cm_sync();
+    cm_mlv_pending = 1;
+}
+static MENU_UPDATE_FUNC(cm_ar_update)
+{
+    MENU_SET_VALUE("%s", cm_arn[cm_ar & 3]);
+    cm_help(info);
+    if (!cm_mode) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Crop mood is OFF.");
+}
+static MENU_UPDATE_FUNC(cm_fps_update)
+{
+    if (cm_mode == 2) { int f = fps_get_current_x1000(); MENU_SET_VALUE("%d.%03d", f / 1000, f % 1000); MENU_SET_RINFO("Canon menu"); return; }
+    MENU_SET_VALUE("23.976");
+    MENU_SET_RINFO("tested");
+    if (!cm_mode) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Crop mood is OFF.");
+}
+static MENU_UPDATE_FUNC(cm_bits_update)
+{
+    MENU_SET_VALUE("14 bit");
+    MENU_SET_RINFO("tested");
+    if (!cm_mode) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Crop mood is OFF.");
+}
+static MENU_UPDATE_FUNC(cm_res_update)
+{
+    if (cm_mode == 2) { MENU_SET_VALUE("1920x1280"); return; }
+    int r = cm_ar & 3;
+    MENU_SET_VALUE("%dx%d", cm_57w[r], cm_57h[r]);
+    int w = raw_info.active_area.x2 - raw_info.active_area.x1, h = raw_info.active_area.y2 - raw_info.active_area.y1;
+    if (cm_mode && lv && w > 0 && h > 0 && w < 8000 && h < 8000) MENU_SET_HELP("Recorded size. Live sensor area now: %dx%d.", w, h);
+    if (!cm_mode) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Crop mood is OFF.");
+}
+/* stare menu: kdyz Crop mood bezi, jen informovat (hodnota se ulozi, ale neuplatni) */
+static MENU_UPDATE_FUNC(cm_old_update)
+{
+    cm_sync();
+    if (cm_mode) MENU_SET_WARNING(MENU_WARN_ADVICE, "Overridden by Crop mood (set Crop mood OFF to use this).");
+}
+static MENU_UPDATE_FUNC(cm_old_presets_update)
+{
+    cm_sync();
+    if (cm_mode) { MENU_SET_WARNING(MENU_WARN_ADVICE, "Overridden by Crop mood (set Crop mood OFF to use this)."); return; }
+    crop_update(entry, info);
+}
+
+static struct menu_entry cm_menu[] =
+{
+    {
+        .name       = "Crop mood",
+        .priv       = &cm_mode,
+        .max        = 2,
+        .choices    = CHOICES("OFF", "1x3", "3x3"),
+        .select     = cm_mode_select,
+        .update     = cm_main_update,
+        .depends_on = DEP_LIVEVIEW | DEP_MOVIE_MODE,
+        .help2      = "Only finished, tested settings. Q: settings.",
+        .submenu_width = 710,
+        .children =  (struct menu_entry[]) {
+            { .name = "Preset",       .priv = &cm_preset, .max = 0, .update = cm_preset_update, .icon_type = IT_DICE,
+              .help = "Preset of the selected mode." },
+            { .name = "Aspect ratio", .priv = &cm_ar,     .max = 3, .select = cm_ar_select, .update = cm_ar_update, .icon_type = IT_DICE,
+              .choices = CHOICES("2.46:1", "2.39:1", "2.35:1", "16:9"),
+              .help = "Crop of the same 5.7K sensor readout (smaller files)." },
+            { .name = "Frame rate",   .priv = &cm_fps,    .max = 0, .update = cm_fps_update,  .icon_type = IT_DICE,
+              .help = "Only tested frame rates are listed." },
+            { .name = "Bit depth",    .priv = &cm_bits,   .max = 0, .update = cm_bits_update, .icon_type = IT_DICE,
+              .help = "Only tested bit depths are listed." },
+            { .name = "Resolution",   .priv = &cm_dummy,  .update = cm_res_update, .icon_type = IT_ALWAYS_ON,
+              .help = "Recorded RAW size (read only)." },
+            MENU_EOL,
+        },
+    },
+};
+/* polozku presunout na ZACATEK menu Movie (menu_add pridava na konec; jadro beze zmeny) */
+static void cm_move_to_top(void)
+{
+    struct menu_entry * e = &cm_menu[0];
+    struct menu * m = e->parent_menu;
+    if (!m || m->children == e || !e->prev) return;
+    e->prev->next = e->next;
+    if (e->next) e->next->prev = e->prev;
+    e->prev = 0;
+    e->next = m->children;
+    m->children->prev = e;
+    m->children = e;
+}
 
 static unsigned int crop_rec_keypress_cbr(unsigned int key)
 {
@@ -3020,9 +3208,11 @@ static void iso()
 /* when closing ML menu, check whether we need to refresh the LiveView */
 static unsigned int crop_rec_polling_cbr(unsigned int unused)
 {
-    if (CROP_PRESET_MENU == CROP_PRESET_OFF && bitdepth && !gui_menu_shown())
+    cm_sync();   /* CM4: efektivni hodnoty (Crop mood ma prednost) */
+    cm_mlv_apply();   /* CM5 */
+    if (!cm_mode && crop_presets[crop_preset_cfg] == CROP_PRESET_OFF && bitdepth_cfg && !gui_menu_shown())
     {
-        bitdepth = 0;
+        bitdepth_cfg = 0; cm_sync();
         NotifyBox(3000, "Movie tab bitdepth reset when crop rec OFF");
     }
     
@@ -3394,6 +3584,7 @@ static unsigned int raw_info_update_cbr(unsigned int unused)
 
 static unsigned int crop_rec_init()
 {
+    cm_sync();   /* CM4: efektivni hodnoty z configu PRED hooky */
     is_digic4 = is_camera("DIGIC", "4");
     is_digic5 = is_camera("DIGIC", "5");
     
@@ -3467,6 +3658,7 @@ static unsigned int crop_rec_init()
     menu_add("Movie", shutter_range_menu, COUNT(shutter_range_menu));
     menu_add("Movie", bitdepth_menu, COUNT(bitdepth_menu));
     menu_add("Movie", ratios_menu, COUNT(ratios_menu));
+    if (is_5D3) { menu_add("Movie", cm_menu, COUNT(cm_menu)); cm_move_to_top(); }   /* CM4 */
     lvinfo_add_items (info_items, COUNT(info_items));
     
     return 0;
@@ -3483,12 +3675,17 @@ MODULE_DEINIT(crop_rec_deinit)
 MODULE_INFO_END()
 
 MODULE_CONFIGS_START()
-MODULE_CONFIG(crop_preset_index)
+MODULE_CONFIG(crop_preset_cfg)
 MODULE_CONFIG(shutter_range)
-MODULE_CONFIG(bitdepth)
-MODULE_CONFIG(ratios)
+MODULE_CONFIG(bitdepth_cfg)
+MODULE_CONFIG(ratios_cfg)
+MODULE_CONFIG(cm_mode)
+MODULE_CONFIG(cm_preset)
+MODULE_CONFIG(cm_ar)
+MODULE_CONFIG(cm_fps)
+MODULE_CONFIG(cm_bits)
 MODULE_CONFIG(x3crop)
-MODULE_CONFIG(set_25fps)
+MODULE_CONFIG(set_25fps_cfg)
 MODULE_CONFIG(framestop)
 MODULE_CONFIG(frameburst)
 MODULE_CONFIG(isoaverage)
