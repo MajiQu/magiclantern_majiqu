@@ -946,7 +946,8 @@ static void sh_dump(const char *tag)
  * LV se zastavi s nasim smerovanim a cisteni cykli. Vypinac prijde do ML jako GUI udalost 95/91/89 (START_AS_CHECK, OPEN_SLOT_COVER,
  * LOCK_OFF), kterou ML modulum nepreda (powersave vetev) ⇒ hacek na ML handle_common_events_startup (0x861D0, 5D3_123.sym; vola se
  * pro KAZDOU udalost jako prvni) ⇒ dokoncit snimek a vratit smerovani Canonu jeste za behu LV. */
-#define PL_EVHOOK_ADDR 0x000861D0u
+extern int handle_common_events_startup(struct event * event);
+#define PL_EVHOOK_ADDR ((uint32_t)&handle_common_events_startup)   /* PL53: podle symbolu (driv 0x861D0 z jadra na karte) */
 static void pl_fast_stop(void)   /* PL31: OKAMZITE vypnout vsechna nase presmerovani (zadne cekani, zadny EDMAC abort, zadne FIO).
                                   * PL29/30 (jen e3_left=1) ⇒ substituce engio + HP timer 200 us (AbortEDmac ch4) bezely dal, kdyz Canon
                                   * zastavoval LV ⇒ fotak „vypnuty“, ale zaseknuty (nesel znovu zapnout bez baterky). */

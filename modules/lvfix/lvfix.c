@@ -12330,14 +12330,26 @@ static void be_h2(uint32_t *r, uint32_t *s, uint32_t pc) { be_add(2); }
 static void be_h3(uint32_t *r, uint32_t *s, uint32_t pc) { be_add(3); }
 static void be_h4(uint32_t *r, uint32_t *s, uint32_t pc) { be_add(4); }
 static void be_h5(uint32_t *r, uint32_t *s, uint32_t pc) { be_add(5); }
-static const uint32_t be_addr[6] = { 0x00079FA0u, 0x00079F48u, 0x000790F0u, 0x000A1CFCu, 0x00089FECu, 0x00089FB4u };
+/* PL53: adresy podle SYMBOLU jadra (driv natvrdo z jadra na karte 2024Mar27: 0x79FA0, 0x79F48, 0x790F0, 0xA1CFC, 0x89FEC, 0x89FB4).
+ * S jinym autoexec (CORE_BARS2) pevne adresy trefily cizi kod => ERR70 hJpegMemSuite po startu. */
+static uint32_t be_addr[6];
+static void be_addr_init(void)
+{
+    be_addr[0] = (uint32_t)&bmp_off;
+    be_addr[1] = (uint32_t)&bmp_on;
+    be_addr[2] = (uint32_t)&clrscr;
+    be_addr[3] = (uint32_t)&redraw;
+    be_addr[4] = (uint32_t)&canon_gui_enable_front_buffer;
+    be_addr[5] = (uint32_t)&canon_gui_disable_front_buffer;
+}
 static int be_ret[6] = { -99, -99, -99, -99, -99, -99 };
 /* PL47: PL46 diagnostika ⇒ blik = ML redraw pri NotifyBoxHide (hlaska SD overclock, ~6 s): clrscr ×3 + canon_gui_enable_front_buffer.
  * Po dobu boot screen z obou funkci prazdne funkce (1. instrukce = bx lr), na konci vratit. Diag hacky jen na bmp_off/bmp_on/redraw. */
 static int be_nop_ret[3] = { -99, -99, -99 };
-#define BE_NOTIFYBOX 0x00089c68U   /* PL49: hlaska sd_uhs „SD Overclocking…“ = nop po dobu boot screen */
+#define BE_NOTIFYBOX ((uint32_t)&NotifyBox)   /* PL49: hlaska sd_uhs = nop po dobu boot screen; PL53: podle symbolu (driv 0x89C68) */
 static void be_install(void)
 {
+    be_addr_init();
     void (*const h[6])(uint32_t *, uint32_t *, uint32_t) = { be_h0, be_h1, be_h2, be_h3, be_h4, be_h5 };
     for (int i = 0; i < 6; i++) if (i != 2 && i != 4) be_ret[i] = patch_hook_function(be_addr[i], MEM(be_addr[i]), h[i], "lvfix: boot blik diag");
     be_nop_ret[0] = patch_instruction(be_addr[2], MEM(be_addr[2]), 0xE12FFF1Eu, "lvfix boot: clrscr = nop");
