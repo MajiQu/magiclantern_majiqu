@@ -2856,7 +2856,7 @@ static void cm_sync(void)
         crop_preset_index = 1;                 /* crop_presets_5d3[1] = CROP_PRESET_1x3 (5.7K) */
         ratios            = cm_ar & 3;
         set_25fps         = 0;                 /* cm_fps 0 = 23.976 */
-        bitdepth          = 0;                 /* cm_bits 0 = 14 bit */
+        bitdepth          = bitdepth_cfg;      /* CM6: stejny Bitdepth jako stare menu (CM5 vnucoval 14 bit ⇒ ASSERT mlv_lite.c:2828 pri REC, stare menu OK) */
     } else {
         crop_preset_index = crop_preset_cfg;
         ratios            = ratios_cfg;
@@ -2938,8 +2938,10 @@ static MENU_UPDATE_FUNC(cm_fps_update)
 }
 static MENU_UPDATE_FUNC(cm_bits_update)
 {
-    MENU_SET_VALUE("14 bit");
-    MENU_SET_RINFO("tested");
+    static const char *bn[5] = { "14 bit", "8 bit", "9 bit", "10 bit", "12 bit" };
+    MENU_SET_VALUE("%s", bn[(unsigned)bitdepth_cfg < 5u ? bitdepth_cfg : 0]);
+    MENU_SET_RINFO("shared");
+    MENU_SET_HELP("Same setting as Movie > Bitdepth (applied while recording).");
     if (!cm_mode) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Crop mood is OFF.");
 }
 static MENU_UPDATE_FUNC(cm_res_update)
@@ -2955,6 +2957,7 @@ static MENU_UPDATE_FUNC(cm_res_update)
 static MENU_UPDATE_FUNC(cm_old_update)
 {
     cm_sync();
+    if (entry->priv == &bitdepth_cfg) return;   /* CM6: Bitdepth sdileny s Crop mood */
     if (cm_mode) MENU_SET_WARNING(MENU_WARN_ADVICE, "Overridden by Crop mood (set Crop mood OFF to use this).");
 }
 static MENU_UPDATE_FUNC(cm_old_presets_update)
@@ -2984,8 +2987,8 @@ static struct menu_entry cm_menu[] =
               .help = "Crop of the same 5.7K sensor readout (smaller files)." },
             { .name = "Frame rate",   .priv = &cm_fps,    .max = 0, .update = cm_fps_update,  .icon_type = IT_DICE,
               .help = "Only tested frame rates are listed." },
-            { .name = "Bit depth",    .priv = &cm_bits,   .max = 0, .update = cm_bits_update, .icon_type = IT_DICE,
-              .help = "Only tested bit depths are listed." },
+            { .name = "Bit depth",    .priv = &bitdepth_cfg, .max = 4, .update = cm_bits_update, .icon_type = IT_DICE,
+              .help = "Same setting as Movie > Bitdepth (applied while recording)." },   /* CM6 */
             { .name = "Resolution",   .priv = &cm_dummy,  .update = cm_res_update, .icon_type = IT_ALWAYS_ON,
               .help = "Recorded RAW size (read only)." },
             MENU_EOL,

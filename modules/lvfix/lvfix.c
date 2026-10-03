@@ -50,6 +50,9 @@ static volatile int lvfix_hold = 0;   /* PL35: odklad FIRE po startu (obcasny pa
  * sirka stejna 0x11B = 2080 px, Timer B stejny 0xA27) a HEAD3 713C = 0x93A. Sada FIRE (08184 2309, SSLT 2272, DEV 2266,
  * HEAD3 0x930) lezi cela pod 2362 ⇒ beze zmeny. 25p (0x08D6/0x08F8, 2262/2296 r.) NE — 08184 2309 je nad readoutem. */
 #define IS13V(v)  (((uint32_t)(v)) == 0x0962011Bu || ((uint32_t)(v)) == 0x093A011Bu)
+static volatile int cbars_alive = 0; static void cbars_task(void *unused);   /* PL61 */
+#define CPAL_ON 0    /* PL64: palety listy (PL63) vypnuto — test = jen stihla cesta REC */
+#define CBARS_ON 0   /* PL62: Canon 16:9 lisy (PL56–61) KOMPLETNE VYPNUTO — zadna uloha, zadne prebarvovani (user: test REC) */
 #include <patch.h>
 #include <notify_box.h>
 #include <beep.h>
@@ -2028,6 +2031,7 @@ static void rov_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
 {
     sw_stop_wait((uint32_t *)regs[0]);   /* MOD39 */
     hd_start_note((uint32_t *)regs[0]);  /* MOD41 */
+    if (!RECORDING) {   /* PL64: prehravac/diag jen mimo REC */
     if (dec_sup == 3u) { static uint32_t empty3[2] = { 0xFFFFFFFFu, 0 }; regs[0] = (uint32_t)empty3; dec_sup_n++; }   /* SER12 L10a: VSECHNY listy prazdne */
     else if (dec_sup) {   /* SER7: za dekodu v LV podvrhnout STOP/START list kopii BEZ dvojice C0F08090 (PACK32), ROM list nejde prepsat */
         uint32_t a = regs[0] & 0x0FFFFFFFu;
@@ -2036,6 +2040,7 @@ static void rov_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
         else if (a == (0xFF95C2F8u & 0x0FFFFFFFu)) { regs[0] = (uint32_t)(dec_sup == 2u ? empty : dec_sup_start); dec_sup_n++; }
     }
     if (e2_arm || e3_left || e3_route) e12_list((uint32_t *)regs[0]);   /* PLAY12 */
+    }
     if (!lvfix_on) return;   /* LVFIX3 prepinac */
     if (FAST_HOOKS) { rov_fast(regs); return; }
     rov_hits++;
@@ -12444,6 +12449,7 @@ static volatile uint32_t e42_sub = 0, e42_msg = 0;   /* PLAY42 */
 static volatile uint32_t e43_set = 0;   /* PLAY43: sada, kterou Shrek za testu pise (1 A, 2 B) */
 static void ply_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
 {
+    if (RECORDING) return;   /* PL64: zprava developu kazdy snimek — za REC nic (prehravac/diag) */
     ply_calls++;
     /* PLAY42: DEVELOP SUBSTITUCE — Shrek pise za testu vzdy sadu B (0x507..), Canon ale posila developu sadu A ⇒ LCD zamrzle.
      * Zprava 0x6C: +0x1C..+0x40 = adresy urovni pyramidy L0..L4 (A 0x4B6..0x4C58, B = A + 0x5100000). Za testu A → B. */
@@ -15509,6 +15515,218 @@ static void bootdly_step(uint32_t now)
         bd_done = 1;
     }
 }
+/* PL54: DIAG Canon listy (Global Draw OFF: Canon kresli horni/dolni listu s audio metrem do BMP vrstvy).
+ * Jen CTE: ktere indexy palety lezi v radcich list (dominantni index po radcich = kde je pozadi a kde lem)
+ * + 4 nejcastejsi indexy v oblasti s hodnotou palety. Snimek se bere v LV mimo menu, zobrazi se v menu. */
+extern uint32_t LCD_Palette[];
+static char cb_txt[4][100];
+static uint32_t cb_n = 0, cb_t = 0;
+static uint32_t cb_pal(int i) { uint32_t v = (uint32_t)shamem_read(LCD_Palette[3*i]); return v ? v : LCD_Palette[3*i + 2]; }
+static void cb_region(int y0, int y1, char *rows, char *idx)
+{
+    static uint16_t tot[256], cnt[256];
+    memset(tot, 0, sizeof(tot));
+    int n = 0, run_y = y0, run_i = -1;
+    rows[0] = 0;
+    for (int y = y0; y <= y1 + 1; y++) {
+        int dom = -1, dc = 0;
+        if (y <= y1) {
+            memset(cnt, 0, sizeof(cnt));
+            for (int x = 0; x < 720; x += 4) { int c = bmp_getpixel(x, y); cnt[c]++; tot[c]++; }
+            for (int c = 0; c < 256; c++) if (cnt[c] > dc) { dc = cnt[c]; dom = c; }
+        }
+        if (dom != run_i || y > y1) {
+            if (run_i >= 0 && n < 92) n += snprintf(rows + n, 100 - n, "%d-%d:%x ", run_y, y - 1, run_i);
+            run_i = dom; run_y = y;
+        }
+    }
+    n = 0; idx[0] = 0;
+    for (int k = 0; k < 4; k++) {
+        int best = -1, bc = 0;
+        for (int c = 0; c < 256; c++) if (tot[c] > bc) { bc = tot[c]; best = c; }
+        if (best < 0) break;
+        if (n < 80) n += snprintf(idx + n, 100 - n, "%x=%08x ", best, (unsigned)cb_pal(best));
+        tot[best] = 0;
+    }
+}
+/* PL55: AUTOMATICKY zapis ML/LOGS/CBARnn.TXT (user: nic neopisovat) — 3 s a 12 s souvisleho LV mimo menu.
+ * Jednorazovy zapis za behu (ne pri vypinani). Jen cte BMP vrstvu a paletu. */
+int get_global_draw(void);
+static int cb_file = -2; static uint32_t cb_lv0 = 0; static int cb_done = 0;
+static void cb_write(uint32_t now, int pass)
+{
+    if (cb_file == -2) {
+        char fn[32]; uint32_t sz; int i;
+        for (i = 0; i < 100; i++) { snprintf(fn, sizeof(fn), "ML/LOGS/CBAR%02d.TXT", i); if (FIO_GetFileSize(fn, &sz) != 0) break; }
+        cb_file = i < 100 ? i : -1;
+    }
+    if (cb_file < 0) return;
+    char fn[32]; snprintf(fn, sizeof(fn), "ML/LOGS/CBAR%02d.TXT", cb_file);
+    FILE *f = FIO_CreateFileOrAppend(fn); if (!f) return;
+    static char b[2048]; int n;
+    static uint16_t tot[256];
+    memset(tot, 0, sizeof(tot));
+    n = snprintf(b, sizeof(b), "=== PL55 Canon listy, pruchod %d, t=%d ms, LV %d ms, global_draw=%d, dispsize=%d, 6804=%08x, rec=%d\n"
+                 "# radek: idx1(pocet/360) idx2(pocet) — dominantni a druhy index palety v radku (x krok 2)\n",
+                 pass, (int)now, (int)(now - cb_lv0), get_global_draw(), (int)lv_dispsize, (unsigned)shamem_read(0xC0F06804u), RECORDING ? 1 : 0);
+    FIO_WriteFile(f, b, n); n = 0;
+    static uint16_t cnt[256];
+    for (int y = 0; y < 480; y++) {
+        memset(cnt, 0, sizeof(cnt));
+        for (int x = 0; x < 720; x += 2) { int c = bmp_getpixel(x, y); cnt[c]++; tot[c]++; }
+        int i1 = 0, i2 = -1;
+        for (int c = 1; c < 256; c++) if (cnt[c] > cnt[i1]) i1 = c;
+        for (int c = 0; c < 256; c++) if (c != i1 && cnt[c] && (i2 < 0 || cnt[c] > cnt[i2])) i2 = c;
+        n += snprintf(b + n, sizeof(b) - n, "%3d: %02x(%d) %02x(%d)\n", y, i1, cnt[i1], i2 < 0 ? 0 : i2, i2 < 0 ? 0 : cnt[i2]);
+        if (n > (int)sizeof(b) - 64) { FIO_WriteFile(f, b, n); n = 0; }
+    }
+    n += snprintf(b + n, sizeof(b) - n, "# pouzite indexy (cela obrazovka): idx pocet paleta\n");
+    for (int c = 0; c < 256; c++) if (tot[c]) {
+        n += snprintf(b + n, sizeof(b) - n, "U %02x %d %08x\n", c, tot[c], (unsigned)cb_pal(c));
+        if (n > (int)sizeof(b) - 64) { FIO_WriteFile(f, b, n); n = 0; }
+    }
+    if (pass == 1) {
+        n += snprintf(b + n, sizeof(b) - n, "# cela paleta: idx stin(shamem) cache(LCD_Palette+2)\n");
+        for (int c = 0; c < 256; c++) {
+            n += snprintf(b + n, sizeof(b) - n, "P %02x %08x %08x\n", c, (unsigned)shamem_read(LCD_Palette[3*c]), (unsigned)LCD_Palette[3*c + 2]);
+            if (n > (int)sizeof(b) - 64) { FIO_WriteFile(f, b, n); n = 0; }
+        }
+    }
+    if (n) FIO_WriteFile(f, b, n);
+    FIO_CloseFile(f);
+}
+static void cb_step(uint32_t now)
+{
+    if (!lv || gui_menu_shown() || LV_PAUSED || RECORDING) { cb_lv0 = 0; return; }
+    if (!cb_lv0) cb_lv0 = now ? now : 1u;
+    if (cb_done == 0 && now - cb_lv0 >= 3000u)  { cb_write(now, 1); cb_done = 1; }
+    if (cb_done == 1 && now - cb_lv0 >= 12000u) { cb_write(now, 2); cb_done = 2; NotifyBox(2000, "Canon bars logged (CBAR%02d)", cb_file); }
+    if (now - cb_t < 1000u) return;
+    cb_t = now;
+    cb_region(0, 59, cb_txt[0], cb_txt[1]);
+    cb_region(420, 479, cb_txt[2], cb_txt[3]);
+    cb_n++;
+}
+static MENU_UPDATE_FUNC(cb_upd)
+{
+    int k = (int)(intptr_t)entry->priv;
+    MENU_SET_VALUE("%s", cb_n ? cb_txt[k] : "no sample yet");
+    MENU_SET_HELP("%s", cb_n ? cb_txt[k] : "Close menu, wait 2 s in LiveView (Global Draw OFF), open menu again.");
+    MENU_SET_RINFO("#%d", (int)cb_n);
+}
+
+/* PL56: CANON 16:9 PRUHY (video, displej 3:2): CBAR00 = radky 0-33 idx 02 (03000000 krycí cerna) + 34-37 idx 2D
+ * (03370000 seda linka), dole zrcadlove 442-445 / 446-479. User: odebrat linku, pozadi ~30 % kryti.
+ * Paleta 02/2D sdileji jine UI ⇒ NEMENIT paletu, ale prebarvit pixely v pruzich (Canon je pri prekresleni vrati,
+ * my je znovu prebarvime). Spoustec = seda linka 2D v sloupci x=2 (podpis Canon pruhu), jen prvnich/poslednich 120 r. */
+#define CB_BORDER 0x2Du
+#define CB_BLACK  0x02u
+#define CB_SLOT   0x1Au      /* nepouzity slot Canonu (03604d61 = magenta zastupce) */
+static CONFIG_INT("lvfix.cbars", cbars_mode, 1);
+static uint32_t cbars_n = 0, cbars_slot_orig = 0; static int cbars_slot_set = 0;
+static uint8_t cbars_color(void)
+{
+    switch (cbars_mode) {
+        case 1: return 0x03;          /* Canon/ML transparent black 00000000 */
+        case 2: return 0x14;          /* Canon 01200000 */
+        case 3: case 4: return CB_SLOT;
+    }
+    return 0;
+}
+static void cbars_slot(void)
+{
+    if (cbars_mode == 3 || cbars_mode == 4) {
+        uint32_t want = (cbars_mode == 3) ? 0x01000000u : 0x02000000u;
+        if (!cbars_slot_set) { cbars_slot_orig = LCD_Palette[3*CB_SLOT + 2]; cbars_slot_set = 1; }
+        if ((uint32_t)shamem_read(LCD_Palette[3*CB_SLOT]) != want) {
+            EngDrvOut(LCD_Palette[3*CB_SLOT], want); EngDrvOut(LCD_Palette[3*CB_SLOT + 0x300], want);
+        }
+    } else if (cbars_slot_set) {
+        EngDrvOut(LCD_Palette[3*CB_SLOT], cbars_slot_orig); EngDrvOut(LCD_Palette[3*CB_SLOT + 0x300], cbars_slot_orig);
+        cbars_slot_set = 0;
+    }
+}
+/* PL57: geometrie pruhu po prvnim nalezu (konec horniho / zacatek dolniho) ⇒ hlidat i castecne prekresleni */
+static volatile int cb_top_end = 0, cb_bot_beg = 480;
+static int cbars_find(uint8_t *bv, int y_from, int dir)
+{
+    /* vrati pocet radku od okraje vcetne sede linky, 0 = linka nenalezena (max 120 r.) */
+    int yb = -1;
+    for (int k = 0; k < 120; k++) if (bv[2 + (y_from + dir * k) * BMPPITCH] == CB_BORDER) { yb = k; break; }
+    if (yb < 0) return 0;
+    int ye = yb; while (ye < 120 && bv[2 + (y_from + dir * ye) * BMPPITCH] == CB_BORDER) ye++;
+    return ye;
+}
+static void cbars_paint(uint8_t *bv, int y0, int y1, uint8_t col)
+{
+    for (int y = y0; y < y1; y++) {
+        uint8_t *row = bv + y * BMPPITCH;
+        for (int x = 0; x < 720; x++) { uint8_t c = row[x]; if (c == CB_BLACK || c == CB_BORDER) row[x] = col; }
+    }
+}
+static int cbars_dirty(uint8_t *bv, int y0, int y1)
+{
+    /* vzorkovani: kazdy 2. radek, kazdy 4. pixel ⇒ Canon prekreslil (02/2D) aspon kus? */
+    for (int y = y0; y < y1; y += 2) {
+        const uint8_t *row = bv + y * BMPPITCH;
+        for (int x = 1; x < 720; x += 4) { uint8_t c = row[x]; if (c == CB_BLACK || c == CB_BORDER) return 1; }
+    }
+    return 0;
+}
+static void cbars_step(void)
+{
+    if (pl_on || pl_req) return;   /* PL59: za prehravace nic (PL56+ prehravac zamrzal: 0 dekodu, PL50 OK) */
+    if (RECORDING) return;   /* PL58: za REC nic (Canon pruhy zustanou) ⇒ zadna zatez v okne STOP->START (ASSERT mlv_lite.c:2828 v PL57) */
+    if (!cbars_mode || !lv || gui_menu_shown() || bs_active) { cb_top_end = 0; cb_bot_beg = 480; return; }
+    uint8_t col = cbars_color(); if (!col) return;
+    uint8_t *bv = bmp_vram(); if (!bv) return;
+    /* 1) cela linka 2D od okraje = Canon nakreslil pruhy (znovu) ⇒ nova geometrie */
+    int t = cbars_find(bv, 0, 1), b = cbars_find(bv, 479, -1);
+    if (t) cb_top_end = t;
+    if (b) cb_bot_beg = 480 - b;
+    /* 2) pruh uz neni (v rohu ani nase barva, ani Canon 02/2D) ⇒ zapomenout, nikdy nesahat do obrazu */
+    { uint8_t c0 = bv[2], c1 = bv[2 + 479 * BMPPITCH];
+      if (cb_top_end && c0 != col && c0 != CB_BLACK && c0 != CB_BORDER) cb_top_end = 0;
+      if (cb_bot_beg < 480 && c1 != col && c1 != CB_BLACK && c1 != CB_BORDER) cb_bot_beg = 480; }
+    int dt = cb_top_end && (t || cbars_dirty(bv, 0, cb_top_end));
+    int db = cb_bot_beg < 480 && (b || cbars_dirty(bv, cb_bot_beg, 480));
+    if (!dt && !db) return;
+    BMP_LOCK( if (dt) cbars_paint(bv, 0, cb_top_end, col); if (db) cbars_paint(bv, cb_bot_beg, 480, col); )
+    cbars_n++;
+}
+/* PL63 — CANON 16:9 LISTY PRES PALETU (bez ulohy, bez prebarvovani pixelu). PL57–61: uloha lvfix_cbars (10 ms) rozbijela REC
+ * (ASSERT mlv_lite.c:2828), PL62 bez ni REC OK. CBAR00/01: v LV s Global Draw OFF pouzivaji indexy 02 (03000000) a 2D (03370000)
+ * VYHRADNE lisy (24480 = 68 r. x 360, 2880 = 8 r. x 360) ⇒ jen v teto situaci prepnout 02/2D v palete na 00000000 (pruhledna),
+ * jinak (menu ML/Canon, Global Draw ON, prehravac, boot screen) vratit. Kontrola v rl_task (100 ms), ZA REC NIC (paleta zustava). */
+static CONFIG_INT("lvfix.cpal", cpal_mode, 1);   /* 0 = Canon, 1 = skryt pri Global Draw OFF */
+static const uint8_t cpal_idx[2] = { 0x02u, 0x2Du };
+static uint32_t cpal_orig[2]; static int cpal_set = 0; static uint32_t cpal_n = 0;
+static void cpal_wr(int i, uint32_t v) { EngDrvOut(LCD_Palette[3*i], v); EngDrvOut(LCD_Palette[3*i + 0x300], v); }
+static MENU_UPDATE_FUNC(cpal_upd) { MENU_SET_RINFO("set %d", (int)cpal_n); }   /* kolikrat paleta prepsana (Canon ji vraci?) */
+static void cpal_tick(void)
+{
+    if (RECORDING) return;
+    int want = cpal_mode && lv && !LV_PAUSED && !get_global_draw() && !gui_menu_shown() && gui_state == 0 && !pl_on && !pl_req && !bs_active;
+    if (want) {
+        for (int k = 0; k < 2; k++) {
+            int i = cpal_idx[k]; uint32_t cur = (uint32_t)shamem_read(LCD_Palette[3*i]);
+            if (!cpal_set) cpal_orig[k] = cur ? cur : (k ? 0x03370000u : 0x03000000u);
+            if (cur != 0u) { cpal_wr(i, 0u); cpal_n++; }
+        }
+        cpal_set = 1;
+    } else if (cpal_set) {
+        for (int k = 0; k < 2; k++) cpal_wr(cpal_idx[k], cpal_orig[k]);
+        cpal_set = 0;
+    }
+}
+static void cbars_task(void *unused)
+{
+    /* PL61: pri prehravaci SKONCIT (uvolnit slot ulohy) — PL57+ trvala uloha ⇒ prehravaci pl_dec (3. uloha) nevznikla ⇒ 0 dekodu.
+     * Znovu ji vytvori rl_task, az prehravac skonci. */
+    while (!(pl_on || pl_req)) { msleep(10); cbars_slot(); cbars_step(); }
+    cbars_alive = 0;   /* PL57: 10 ms (driv 100 ms v rl_task ⇒ viditelny problik) */
+}
+
 static void rl_task(void *unused)
 {
     int was = 0; uint32_t t0 = 0, ts = 0;
@@ -15538,6 +15756,8 @@ static void rl_task(void *unused)
           if (!ser_on && e2_state == 9u) { e2_write(); e2_state = 0; e2_arm = 0; }
         }
         bootdly_step(now);   /* PL35 */
+        if (CPAL_ON) cpal_tick();   /* PL63 */
+        if (CBARS_ON && !cbars_alive && !pl_on && !pl_req) { cbars_alive = 1; task_create("lvfix_cbars", 0x1f, 0x800, cbars_task, 0); }   /* PL61: po prehravaci znovu */
         heapwatch_step(now);   /* PL37 */
         bootscr_step(now);   /* PL39 */
         if (fb_by_bounce && (int32_t)(now - fb_bounce_until) > 0) { fb_by_bounce = 0; if (!bs_active && !pl_gui_grab_ext()) canon_gui_enable_front_buffer(0); }   /* PL42 */
@@ -15545,6 +15765,7 @@ static void rl_task(void *unused)
         ser_draw(now);   /* SER1b */
         pl_step(now); pl_draw(now);   /* PL1 */
         m15_step(now);   /* PLAY15 */
+        /* PL58: cb_step (diag + auto log CBARnn) vypnut — diagnostika hotova, zbytecna zatez LV */
         { static uint32_t wt = 0, ws = 0; if (now - wt >= 200u) { wt = now; int sec = (now - ws >= 1000u); if (sec) ws = now; wd_step(now, sec); } }   /* BETA9: 5×/s */
         /* BETA8 TEST: 8 s po zapnuti prepinace uminne rozbit nahled — C0F08184 (okno prepro) = nativ 0x525 do MMIO i stinu
          * (B1495: bez 08184 jen horni pulka) ⇒ watchdog ma do ~2–3 s sam opravit reinitem LV. Prepinac se pak sam vypne. */
@@ -15678,6 +15899,17 @@ static struct menu_entry lvfix_menu[] = {
             { .name = "Black bars fill", .priv = &bars_on_cfg, .max = 1, .choices = CHOICES("OFF (test T2)", "ON"), .help = "CPU writes black rows into display buffers every 2 s." },
             { .name = "DMA guard",       .priv = &dg_on,       .max = 1, .choices = CHOICES("OFF", "ON (test T3)"), .help = "When LV ends, abort DMA channels still writing into LV memory before Canon reuses it." },
             MENU_EOL } },
+    /* PL62: polozka „Canon 16:9 bars“ odebrana (CBARS_ON 0) */
+    {
+        .name    = "Canon 16:9 bars",
+        .priv    = &cpal_mode,
+        .max     = 1,
+        .update  = cpal_upd,
+        .choices = CHOICES("Canon", "Hide (Global Draw OFF)"),
+        .help    = "Hide Canon 16:9 bars in LiveView when Global Draw is OFF (palette only, no task).",
+        .help2   = "Bars come back with Global Draw ON, in menus and in playback.",
+    },
+    /* PL58: podmenu „Canon bars diag“ odebrano (diag hotova) */
     {
         .name    = "1x3 start delay",
         .priv    = &lvfix_bootdly,
@@ -15698,11 +15930,13 @@ static struct menu_entry lvfix_menu[] = {
 };
 /* MOD61: obalky hooku (mereni casu v okne STOP→START) */
 static void sslt_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { hk_calls[0]++; sslt_hook_b(regs, stack, pc); }
-static void engio_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (m15_st == 2u || ser_rec) m15_note(1, regs[0], regs[1]); hk_calls[1]++; if (in_win) eng_win++; engio_hook_b(regs, stack, pc); }
+static void engio_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (RECORDING) return;   /* PL64: za REC hned (jako FIRE_BETA: engio za REC nic) — Canon okno +130 us od 28.09. */
+    if (m15_st == 2u || ser_rec) m15_note(1, regs[0], regs[1]); hk_calls[1]++; if (in_win) eng_win++; engio_hook_b(regs, stack, pc); }
 static void b4_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { hk_calls[2]++; b4_hook_b(regs, stack, pc); }
-static void edo_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if ((m15_st == 2u || ser_rec) && regs[1] && !(regs[1] & 3u)) { uint32_t *bb = (uint32_t *)regs[1]; uint32_t c = regs[2] > 64u ? 64u : regs[2]; for (uint32_t k = 0; k < c; k++) m15_note(3, regs[0] + 4u * k, bb[k]); } hk_calls[3]++; edo_hook_b(regs, stack, pc); }
+static void edo_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (RECORDING) return;   /* PL64 */
+    if ((m15_st == 2u || ser_rec) && regs[1] && !(regs[1] & 3u)) { uint32_t *bb = (uint32_t *)regs[1]; uint32_t c = regs[2] > 64u ? 64u : regs[2]; for (uint32_t k = 0; k < c; k++) m15_note(3, regs[0] + 4u * k, bb[k]); } hk_calls[3]++; edo_hook_b(regs, stack, pc); }
 static void gen_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { hk_calls[4]++; gen_hook_b(regs, stack, pc); }
-static void rov_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if ((m15_st == 2u || ser_rec) && regs[0] && !(regs[0] & 3u)) { uint32_t *bb = (uint32_t *)regs[0]; for (uint32_t q = 0; q < 512u && bb[2*q] != 0xFFFFFFFFu; q++) m15_note(2, bb[2*q], bb[2*q+1]); } hk_calls[5]++; if (in_win) rov_win++; uint32_t t = hk_t0(); rov_hook_b(regs, stack, pc); hk_t1(t, 5, regs); }
+static void rov_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (!RECORDING && (m15_st == 2u || ser_rec) && regs[0] && !(regs[0] & 3u)) { uint32_t *bb = (uint32_t *)regs[0]; for (uint32_t q = 0; q < 512u && bb[2*q] != 0xFFFFFFFFu; q++) m15_note(2, bb[2*q], bb[2*q+1]); } hk_calls[5]++; if (in_win) rov_win++; uint32_t t = hk_t0(); rov_hook_b(regs, stack, pc); hk_t1(t, 5, regs); }
 static void sed_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { hk_calls[6]++; if (in_win) sed_win++; sed_hook_b(regs, stack, pc); }
 static void ssd_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { hk_calls[7]++; ssd_hook_b(regs, stack, pc); }
 static void vbuf_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { hk_calls[8]++; vbuf_hook_b(regs, stack, pc); }
@@ -15719,6 +15953,7 @@ static unsigned int cam_dump_init(void)
         if (bb) { bars_blk = (uint8_t *)((((uint32_t)bb + 31u) & ~31u) | 0x40000000u); memset(bars_blk, 0, 1440u * 100u); } }
     menu_add("Movie", lvfix_menu, COUNT(lvfix_menu));   /* lvfix: prepinac (Movie, vedle crop_rec) */
     task_create("lvfix_rlog", 0x1f, 0x1000, rl_task, 0);   /* MOD49: 15 s REC log */
+    if (CBARS_ON) { cbars_alive = 1; task_create("lvfix_cbars", 0x1f, 0x800, cbars_task, 0); }   /* PL57: Canon 16:9 pruhy, 10 ms; PL58: prio 0x1f (driv 0x1d = nad GUI/ML ulohami ⇒ lag) */
     for (int m = module_get_next_loaded(-1); m >= 0; m = module_get_next_loaded(m)) {
         const char *mn = module_get_name(m);
         if (mn && !strcmp(mn, "cam_dump")) { lvfix_blocked = 1; break; }
@@ -15809,7 +16044,7 @@ static unsigned int cam_dump_init(void)
                                   "cam_dump GEN: FUN_ff68b91c (pise C0F11548)");
 
     ply_ret = patch_hook_function(PLY_ADDR, PLY_ORIG, &ply_hook, "lvfix: PLAY1 ssdev zprava");   /* PLAY1 pasivni */
-    dg_ret = patch_hook_function(0xFF1FA244u, MEM(0xFF1FA244u), &dg_hook, "lvfix: AddExMem1Unit DMA straz");   /* PL37 (aktivni jen dg_on) */
+    if (dg_on) dg_ret = patch_hook_function(0xFF1FA244u, MEM(0xFF1FA244u), &dg_hook, "lvfix: AddExMem1Unit DMA straz");   /* PL37 (aktivni jen dg_on) */
     e2_ret = 0;   /* PLAY2d: ROM hook E2 VYP (za behu nepusobil), spoustec pres engio hook C0F42000=1 */
     /* R028 — F9C, ne F98: crop_rec drzi F98, kolize by shodila 1x3 preset (R006). */
     if (HOOK_ROV)

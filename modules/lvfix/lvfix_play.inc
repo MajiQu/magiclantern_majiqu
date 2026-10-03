@@ -859,9 +859,11 @@ static void pl_session(void)
     pl_mode = 0; if (pl_gal_start) pl_gal_enter(pl_menu_sel);   /* PL15 */
     pl_clk_wait = 1;
     {   static ser_var_t v; v = ser_TB1; v.fl |= SV_SEQ; v.frames = 200000u; v.name = "PREHRAVAC";
-        task_create("pl_rdA", 0x1e, 0x2000, pl_reader_task, (void *)0);
-        task_create("pl_rdB", 0x1e, 0x2000, pl_reader_task, (void *)1);
-        task_create("pl_dec", 0x1e, 0x2000, pl_dec_task, 0);
+        {   uint32_t tw = (uint32_t)get_ms_clock(); while (cbars_alive && (uint32_t)get_ms_clock() - tw < 200u) msleep(10); }   /* PL61: uloha lisit skoncila (slot) */
+        void *ta = task_create("pl_rdA", 0x1e, 0x2000, pl_reader_task, (void *)0);
+        void *tb = task_create("pl_rdB", 0x1e, 0x2000, pl_reader_task, (void *)1);
+        void *td = task_create("pl_dec", 0x1e, 0x2000, pl_dec_task, 0);
+        SP("ULOHY: pl_rdA %x pl_rdB %x pl_dec %x | lisy bezi %d\n", (unsigned)ta, (unsigned)tb, (unsigned)td, (int)cbars_alive);   /* PL61 */
         pl_ph[0] = 0; PL_T("proud start"); pl_gui(1); pl_release_hook = pl_gui_release; pl_revealed = 0; pl_streaming = 1;   /* PL33: cerny prekryv az do rozjezdu */ pl_t_start = (uint32_t)get_ms_clock(); pl_key_t = pl_t_start;
         ser_variant(&v);
         uint32_t dt = (uint32_t)get_ms_clock() - pl_t_start; if (!dt) dt = 1;
