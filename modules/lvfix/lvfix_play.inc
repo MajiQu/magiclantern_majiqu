@@ -11,6 +11,7 @@ static uint32_t pl_tq0 = 0;
 static volatile uint32_t pl_keys[16], pl_nkeys = 0;
 static volatile int pl_keys_free = 0;
 static volatile int pl_switching = 0;
+static volatile int pl_clk_wait = 0, pl_revealed = 1;   /* PL32: hodiny realneho casu az od zobrazeni 1. snimku */
 static volatile int pl_del_dlg = 0, pl_del_yes = 0, pl_del_req = -1;   /* PL17: kos = smazat klip (No/Yes), 2× kos = konec */
 static volatile int pl_mode = 0, pl_gal_start = 0, pl_gal_sel = 0, pl_gal_dirty = 0, pl_gal_old = -1, pl_gal_busy = 0;   /* PL15: 0 prehravac, 1 galerie */
 static CONFIG_INT("lvfix.playbtn", pl_playbtn, 1); static volatile int pl_req_key = 0;   /* PL15: PLAY v 1x3 LV ⇒ galerie prehravace (config) */   /* PL12: prepnuti klipu do zobrazeni 1. snimku ⇒ OSD „Nacitam“ */
@@ -311,7 +312,8 @@ static void rd_hist_add(int fi, uint32_t dt) { static const uint32_t lim[5] = { 
 static uint32_t pl_clock_k(uint32_t lead)   /* index snimku podle hodin (realny cas), pv_n = za koncem */
 {
     uint32_t now = (uint32_t)get_ms_clock();
-    uint32_t tf = pl_fr_base + (uint32_t)((uint64_t)(now - pl_t_base + lead) * pl_inf.fpsn / ((uint64_t)pl_inf.fpsd * 1000u));
+    int32_t el = (int32_t)(now - pl_t_base) + (int32_t)lead; if (el < 0) el = 0;   /* PL33: nikdy zaporne */
+    uint32_t tf = pl_fr_base + (uint32_t)((uint64_t)(uint32_t)el * pl_inf.fpsn / ((uint64_t)pl_inf.fpsd * 1000u));
     if (!pv_n || tf > pv_fr[pv_n - 1]) return pv_n;
     return pl_find_fr(tf);
 }
@@ -567,17 +569,18 @@ static void pl_rescan(void);
 /* PL22: KOLECKA — v LV posila Canon kolecka jako klavesy jen v GUI rezimu 86 (= ML menu v LV, consts.h GUIMODE_ML_MENU);
  * jinak je rovnou meni na cas/clonu (PL8–21 cteni pres expozici: s manualnim sklem / na kraji rozsahu nefunguje, PL21 ujizdelo).
  * Stejne jako ML menu: Canon kresleni do predniho BMP vypnout, rezim 86, po konci rezim 0 + zapnout. */
-void SetGUIRequestMode(int mode); void canon_gui_disable_front_buffer(int); void canon_gui_enable_front_buffer(int); void redraw(void); void bmp_on(void); void bmp_off(void);
+void SetGUIRequestMode(int mode); void redraw(void); void bmp_on(void); void bmp_off(void);
 static volatile int pl_gui_grab = 0; static volatile uint32_t pl_wheel_n = 0;
 static void pl_gui(int on)
 {
     if (on && !pl_gui_grab && lv && !RECORDING && !pl_shut) {
-        canon_gui_disable_front_buffer(0); bmp_off(); SetGUIRequestMode(86); msleep(200); bmp_on(); bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); pl_gui_grab = 1;
+        canon_gui_disable_front_buffer(0); SetGUIRequestMode(86); msleep(200); pl_gui_grab = 1;   /* PL34: bez bmp_off/on (0,2 s skryta vrstva ⇒ probliklo zive LV); kresleni Canonu je vypnute */
     } else if (!on && pl_gui_grab) {
-        bmp_off(); SetGUIRequestMode(0); msleep(100); canon_gui_enable_front_buffer(0); bmp_on(); pl_gui_grab = 0;
+        bmp_off(); SetGUIRequestMode(0); msleep(100); if (!fb_by_bounce) canon_gui_enable_front_buffer(0); bmp_on(); pl_gui_grab = 0;
     }
 }
 static void pl_gui_release(void) { pl_gui(0); }
+static int pl_gui_grab_ext(void) { return pl_gui_grab; }
 static int pl_slot_of(uint32_t a) { for (int k = 0; k < PR_NB; k++) if (((uint32_t)pr_ring[k] & ~0x40000000u) == (a & ~0x40000000u)) return k; return -1; }
 static void pl_gal_tick(uint32_t *slotp)   /* z dekoderu: vykresli / aktualizuj galerii (PL18: DMA) */
 {
@@ -703,6 +706,10 @@ static void pl_dec_task(void *unused)
         }
         if (pl_seek_k >= 0) { pl_want_k = pl_seek_k; pl_seek_k = -1; pl_fr_base = pv_fr[pl_want_k]; pl_t_base = (uint32_t)get_ms_clock(); pl_eof = 0; pl_need1 = 1; pl_gen++; }
         if (!pv_n || pl_loading) { msleep(20); continue; }
+        if (pl_clk_wait) {   /* PL32: start — cekat, az LV cesta zobrazi 1. snimek, pak hodiny od nej (jinak skok o ~0,5 s) */
+            if (!ser_shown_n) { msleep(3); continue; }
+            pl_fr_base = pv_fr[pl_cur_k]; pl_t_base = (uint32_t)get_ms_clock(); pl_clk_wait = 0;
+        }
         uint32_t g = pl_gen;
         pl_flush_stale(g);
         if (pl_pause && !pl_need1) { dc_wait++; msleep(10); continue; }
@@ -736,6 +743,7 @@ static void pl_dec_task(void *unused)
                 gal_thumb_save_from(pr_ring[slot], pr_ring[st], pr_m, 1); gal_play_n++; }
             ser_show = (uint32_t)pr_ring[slot] & ~0x40000000u;
             if (!pl_pause && pl_rt && k > pl_cur_k) { pl_play_shown++; pl_play_gap += k - pl_cur_k - 1u; }
+            if (pl_need1 && pl_rt && !pl_pause) { pl_fr_base = pv_fr[k]; pl_t_base = (uint32_t)get_ms_clock(); }   /* PL33: bez +42 (zaporny rozdil ⇒ hned „konec klipu“) */   /* PL32: hodiny od zobrazeneho snimku (skok/klip/smycka) */
             pl_cur_k = k; pl_cur_fr = pv_fr[k]; pr_ok++; slot = (slot + 1u) % PR_NB; pl_need1 = 0; pl_switching = 0;
         }
         else if (r != 1) { pr_bad++; pr_last_err = (uint32_t)r; msleep(20); if (pl_need1) { pl_cur_k = k; pl_need1 = 0; } }
@@ -849,11 +857,12 @@ static void pl_session(void)
     pl_cur_k = 0; pl_cur_fr = pv_fr[0]; pl_pause = 0; pl_need1 = 0; pl_want_k = 0; pl_late = 0; pl_hold = 0; rd_pos[0] = rd_pos[1] = -1; rd_avg[0] = 50u; rd_avg[1] = 100u; pl_toobig = 0; pl_early = 0; pl_ahead[0] = pl_ahead[1] = 0; for (int b = 0; b < PL_NSB; b++) pl_bst[b] = 0;
     pl_fr_base = pv_fr[0]; pl_t_base = (uint32_t)get_ms_clock();
     pl_mode = 0; if (pl_gal_start) pl_gal_enter(pl_menu_sel);   /* PL15 */
+    pl_clk_wait = 1;
     {   static ser_var_t v; v = ser_TB1; v.fl |= SV_SEQ; v.frames = 200000u; v.name = "PREHRAVAC";
         task_create("pl_rdA", 0x1e, 0x2000, pl_reader_task, (void *)0);
         task_create("pl_rdB", 0x1e, 0x2000, pl_reader_task, (void *)1);
         task_create("pl_dec", 0x1e, 0x2000, pl_dec_task, 0);
-        pl_ph[0] = 0; PL_T("proud start"); pl_gui(1); pl_release_hook = pl_gui_release; bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); pl_streaming = 1; pl_t_start = (uint32_t)get_ms_clock(); pl_key_t = pl_t_start;
+        pl_ph[0] = 0; PL_T("proud start"); pl_gui(1); pl_release_hook = pl_gui_release; pl_revealed = 0; pl_streaming = 1;   /* PL33: cerny prekryv az do rozjezdu */ pl_t_start = (uint32_t)get_ms_clock(); pl_key_t = pl_t_start;
         ser_variant(&v);
         uint32_t dt = (uint32_t)get_ms_clock() - pl_t_start; if (!dt) dt = 1;
         pl_streaming = 0; pl_keys_free = 1;
@@ -915,8 +924,10 @@ static void sh_sample(uint32_t now)
     sh_v2[i] = ((uint32_t)PL_GUIMODE & 0xFFFFu) | ((uint32_t)(gui_state & 0xFF) << 16) | ((uint32_t)(lv_dispsize & 0xF) << 24)
              | (rd_live[0] ? 1u << 28 : 0u) | (rd_live[1] ? 1u << 29 : 0u) | (pl_dec_busy ? 1u << 30 : 0u) | (pr_run ? 1u << 31 : 0u);
 }
+#define SH_DUMP_ON 0   /* PL38: vypnuti uz funguje (PL31) ⇒ zadne zapisy pri vypinani (riziko); 1 = diagnostika PLSHUT.TXT */
 static void sh_dump(const char *tag)
 {
+    if (!SH_DUMP_ON) { sh_dumps++; return; }
     FILE *f = FIO_CreateFileOrAppend("ML/LOGS/PLSHUT.TXT"); if (!f) return;
     static char b[4096]; int n = 0;
     n += snprintf(b + n, sizeof(b) - n, "=== %s t=%d | deinit t=%d | shut_ms %d hard %d gui_released %d | vypinac ev %d t=%d stop %d ms hard %d hook %d bypass %d | udalosti: %s\nt lv paused clean shutreq pl_on stream gui86 pl_shut e2_arm e2_state e3_left mode | GUImode gui_state dispsize\n",
@@ -1038,7 +1049,7 @@ static void pl_task(void *unused)
         for (i = 0; i < 99; i++) { snprintf(fn, sizeof(fn), "ML/LOGS/P%02dSUM.TXT", i); if (FIO_GetFileSize(fn, &sz) != 0) break; }
         ser_idx = i; }
     ser_t_start = (uint32_t)get_ms_clock(); ser_on = 1; pl_msg[0] = 0; pl_msg_t = 0;
-    SP("PL31 prehravac MLV | soubor P%02d | klip %d/%d %s | KONFIG: rychlost %s, SD takt %s, smycka %d, osd %d, warm %d, lvfix_on %d, wd_menu %d, FAST_HOOKS %d, PV_N %d, PR_NB %d, xoff %d\n",
+    SP("PL34 prehravac MLV | soubor P%02d | klip %d/%d %s | KONFIG: rychlost %s, SD takt %s, smycka %d, osd %d, warm %d, lvfix_on %d, wd_menu %d, FAST_HOOKS %d, PV_N %d, PR_NB %d, xoff %d\n",
        ser_idx, pl_menu_sel + 1, ser_nmlv, pl_menu_sel < ser_nmlv ? ser_mlv[pl_menu_sel].path : "-", pl_rt ? "realny cas" : "vsechny snimky", pl_sdclk == 2 ? "160alt" : pl_sdclk ? "96" : "160", pl_loop, pl_osd, pl_warm,
        (int)lvfix_on, (int)wd_menu, (int)FAST_HOOKS, PV_N, PR_NB, (int)pr_xoff);
     SP("PREDIKCE PL1: CF klip ~16 dek. sn/s (SER30 16,4), realny cas 23,976p ⇒ preskoceno ~1/3; sken A po 512 B < 856 ms (SER30 po 64 kB); SD .M00: cele cteni selze (SER30 88/88), "
@@ -1062,6 +1073,7 @@ static void pl_task(void *unused)
     snprintf(pl_stat, sizeof(pl_stat), "P%02d: %d frames, %d errors", ser_idx, (int)pr_ok, (int)pr_bad);
     ser_on = 0; ser_fpfx = "S"; pl_ph[0] = 0;
     pl_on = 0; pl_quit = 0; pl_clear = 1; pl_keys_free = 0;
+    bars_burst((uint32_t)get_ms_clock());   /* PL40: po prehravaci hned mazat pruhy */
 }
 /* ── rl_task: seznam klipu pri otevreni menu + spoustec ── */
 static void pl_rescan(void)
@@ -1175,7 +1187,10 @@ static void pl_draw(uint32_t now)
     {   static int qc = 0; if (pl_quit) { if (!qc) { qc = 1; bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); } return; } qc = 0; }
     static uint32_t tl = 0; if (now - tl < 100u) return; tl = now;
     const int FG = COLOR_WHITE, BG = COLOR_BLACK, DIM = COLOR_GRAY(70);
-    if (!pl_streaming) {   /* priprava: cerne pozadi (bez blikani LV) + Nacitam */
+    if (pl_streaming && !pl_revealed) {   /* PL33: odkryt az se obraz rozjede (2 nove snimky) nebo galerie / pauza / 3 s */
+        if (ser_show_new >= 2u || pl_mode == 1 || pl_pause || now - pl_t_start > 3000u) { bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); pl_revealed = 1; }
+    }
+    if (!pl_streaming || !pl_revealed) {   /* priprava: cerne pozadi (bez blikani LV) + Nacitam */
         static uint32_t bf = 0; if (now - bf > 500u) { bf = now; bmp_fill(BG, 0, 0, 720, 480); }
         static const char sp[4] = { '|', '/', '-', '\\' }; char c2[2] = { sp[(now / 150u) & 3u], 0 };
         bmp_printf(FONT(FONT_LARGE, FG, BG), 270, 210, "Loading %s ", c2);

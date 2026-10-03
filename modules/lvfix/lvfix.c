@@ -43,7 +43,9 @@
 #include <raw.h>
 /* LVFIX3 — PREPINAC V MENU (Overlay): LV fix 1x3 ON/OFF. OFF = vsechny hooky pasivni, te2 radky + okno histogramu
  * vraceny ⇒ nativni asintes_orig chovani (pro porovnani zaznamu). Zmena se plne projevi po restartu LV. */
-static CONFIG_INT("lvfix.on39", lvfix_on, 1);   /* MOD39: novy klic ⇒ ON */
+static CONFIG_INT("lvfix.on39", lvfix_cfg, 1);   /* MOD39: novy klic ⇒ ON; PL35: konfigurace = lvfix_cfg */
+static volatile int lvfix_hold = 0;   /* PL35: odklad FIRE po startu (obcasny pad hned po zapnuti — RscMgr Memory.c:568) */
+#define lvfix_on (lvfix_cfg && !lvfix_hold)
 #include <patch.h>
 #include <notify_box.h>
 #include <beep.h>
@@ -10763,7 +10765,8 @@ static void pnk_flush(void)
 /* B1521 — BLACK BARS: vystup LCD vetve je ~287 r., Canon ho vystredi, ale horni/dolni pas display bufferu
  * nikdo neprepisuje ⇒ zustava stary obraz („VRAM artefakty", Bilal je taky cisti). Po vstupu do 1x3
  * (a znovu po 1 a 3 s) vyplnit radky mimo obraz ve vsech 4 display bufferech cernou (UYVY, chroma int8 0). */
-#define BARS_ON 1   /* B1527: HW desqueeze (B1526) zije ⇒ cerne pruhy = vynulovat radky mimo obraz ve 4 display bufferech */
+static int bars_on_cfg = 1;   /* PL37: test T2 (menu) */
+#define BARS_ON bars_on_cfg   /* B1527: HW desqueeze (B1526) zije ⇒ cerne pruhy = vynulovat radky mimo obraz ve 4 display bufferech */
 static volatile uint32_t bars_since = 0, bars_step = 0;   /* bars_n deklarovan u HISTWIN (B1527) */
 static void bars_fill(void)
 {
@@ -10779,15 +10782,41 @@ static void bars_fill(void)
     }
     bars_n++;
 }
+/* PL40: pruhy mazat EDMAC kopii z cerne plochy (rychle) a po kazde zmene (start/reinit LV, zavreni menu, konec prehravace)
+ * hned 1,5 s kazdych 50 ms — jinak po reinitu ~0,3–2 s problikl v pruzich obsah od Canonu. */
+void *edmac_copy_rectangle_adv(void *dst, void *src, int src_width, int src_x, int src_y, int dst_width, int dst_x, int dst_y, int w, int h);
+static uint8_t *bars_blk = 0; static volatile uint32_t bars_burst_until = 0, bars_dma_n = 0;
+static volatile uint32_t bars_bi = 0;
+static void bars_burst(uint32_t now) { bars_bi = 0; bars_burst_until = (now ? now : 1u) + 1500u; }
+static void bars_fill_fast(void)
+{
+    if (1) { bars_fill(); return; }   /* PL41: EDMAC kanaly 0x19/0x11 sdili ML RAW slurp (raw video ON) ⇒ „EDMAC timeout“ + zamrznuti (PL40) ⇒ jen CPU */
+    if (!bars_blk) { bars_fill(); return; }
+    static const uint32_t db[4] = { 0x47000000u, 0x470AF000u, 0x4715E000u, 0x4B546800u };
+    uint32_t out = (DEV_V / DSQ_DIV) * DSQ_NUM / DSQ_DEN, top = (480u - out) / 2u, bot = top + out, hb = 480u - bot;
+    if (top > 100u || hb > 100u) { bars_fill(); return; }
+    for (int k = 0; k < 4; k++) {
+        if (top) edmac_copy_rectangle_adv((void *)db[k], (void *)bars_blk, 1440, 0, 0, 1440, 0, 0, 1440, (int)top);
+        if (hb) edmac_copy_rectangle_adv((void *)db[k], (void *)bars_blk, 1440, 0, 0, 1440, 0, (int)bot, 1440, (int)hb);
+    }
+    bars_n++; bars_dma_n++;
+}
 static void bars_tick(uint32_t now)
 {
     if (!lvfix_on) return;   /* LVFIX3 prepinac */
     if (!BARS_ON || !pset_armed) return;
     if (!is13_cache) { bars_since = 0; bars_step = 0; return; }
-    if (!bars_since) bars_since = now ? now : 1;
+    {   static int pm = 0; int ms = gui_menu_shown(); if (pm && !ms) bars_burst(now); pm = ms;   /* zavreni menu */
+        static const uint16_t bt[5] = { 0, 150, 400, 800, 1400 };   /* PL41: davka CPU mazani 5× (ne kazdych 50 ms) */
+        if (bars_burst_until && (int32_t)(bars_burst_until - now) > 0) {
+            uint32_t t0 = bars_burst_until - 1500u, el = now - t0;
+            if (!ms && bars_bi < 5u && el >= bt[bars_bi]) { bars_bi++; bars_fill_fast(); }
+            return; }
+        bars_burst_until = 0; }
+    if (!bars_since) { bars_since = now ? now : 1; bars_burst(now); return; }   /* start / reinit ⇒ hned davka */
     uint32_t dt = now - bars_since;
-    if ((bars_step == 0 && dt > 300u) || (bars_step == 1 && dt > 1000u) || (bars_step == 2 && dt > 3000u)) { bars_fill(); bars_step++; }
-    else if (bars_step >= 3 && dt > 3000u + 2000u * (bars_step - 2u)) { bars_fill(); bars_step++; }   /* B1527: pak kazde 2 s */
+    if ((bars_step == 0 && dt > 300u) || (bars_step == 1 && dt > 1000u) || (bars_step == 2 && dt > 3000u)) { bars_fill_fast(); bars_step++; }
+    else if (bars_step >= 3 && dt > 3000u + 2000u * (bars_step - 2u)) { bars_fill_fast(); bars_step++; }   /* B1527: pak kazde 2 s */
 }
 static void ctl_task(void *unused)
 {
@@ -12140,9 +12169,13 @@ static const uint32_t wd_reg[WD_NR] = { 0xC0F37A70u, 0xC0F37B8Cu, 0xC0F37AD0u, 0
     0xC0F0713Cu, 0xC0F07150u, 0xC0F08184u };
 static uint32_t wd_good[WD_NR]; static volatile uint32_t wd_mask = 0;
 static volatile uint32_t wd_have = 0, wd_okrun = 0, wd_badrun = 0, wd_n = 0, wd_last_t = 0, wd_fps = 0, wd_why = 0, wd_why_reg = 0;
+void canon_gui_disable_front_buffer(int); void canon_gui_enable_front_buffer(int); void display_off(void); void display_on(void);
+static volatile int fb_by_bounce = 0; static volatile uint32_t fb_bounce_until = 0;   /* PL42: pri reinitu skryt Canon ikonu zoomu */
 static int lv_bounce(void)
 {
     if (!lvfix_on || RECORDING || !lv || LV_PAUSED || lv_dispsize != 1 || gui_menu_shown()) return 0;
+    if (!fb_by_bounce) { canon_gui_disable_front_buffer(0); fb_by_bounce = 1; }
+    fb_bounce_until = (uint32_t)get_ms_clock() + 1300u;
     gui_uilock(UILOCK_EVERYTHING);
     int z = 5; prop_request_change_wait(PROP_LV_DISPSIZE, &z, 4, 1000);
     msleep(100);   /* BETA9: bylo 300 */
@@ -12191,6 +12224,138 @@ static void wd_step(uint32_t now, int sec)   /* BETA9: 5×/s registry, 1×/s sta
     if (wd_last_t && now - wd_last_t < 5000u && !wd_pend) return;   /* max 1 oprava / 5 s */
     wd_why = why; wd_why_reg = wr; wd_last_t = now;
     if (lv_bounce()) { wd_n++; wd_pend = 0; }
+}
+/* ═══ PL39 — NACITACI OBRAZOVKA PO ZAPNUTI + KONTROLA STARTU FIRE ═══════════════════════════════════════
+ * Cerna obrazovka „Magic Lantern“ + „Loading“ od nacteni modulu, dokud FIRE nahled neni zdravy: develop cele snimky (>= 2200 r.)
+ * >= 12/s 2 s po sobe, obraz nestoji. Mimo 1x3 / FIRE OFF: az LV bezi 1 s. Nezdravy 5 s ⇒ reinit LV (max 2×) + zapis BOOTFIX.TXT
+ * s duvodem a registry, ktere se lisi od reference ML/DATA/FIREREF.TXT (ulozi se pri prvnim zdravem startu). Strop 15 s. */
+static CONFIG_INT("lvfix.bootscr", bs_on, 1);
+void PauseLiveView(void); int ResumeLiveView(void);
+static volatile uint32_t bs_pr_n = 0;
+static volatile int bs_active = 1, bs_closing = 0; static volatile uint32_t bs_close_t = 0; static volatile uint32_t bs_t0 = 0, bs_lv0 = 0, bs_ok_s = 0, bs_fix_n = 0, bs_last_sec = 0;
+static void bs_regs_log(const char *why)
+{
+    uint32_t ref[WD_NR]; int have = 0;
+    {   char b[400]; memset(b, 0, sizeof(b));
+        if (read_file("ML/DATA/FIREREF.TXT", b, sizeof(b) - 1) > 0) { char *q = b; have = 1;
+            for (int i = 0; i < WD_NR; i++) { ref[i] = (uint32_t)strtoul(q, &q, 16); if (!q || !*q) { if (i < WD_NR - 1) have = 0; break; } } } }
+    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
+    char b[700]; int n = snprintf(b, sizeof(b), "t=%d %s | rows %d full/s %d part %d drop %d other %d frozen %d armed %d 6804 %x | odlisne od reference:", (int)get_ms_clock(), why,
+        (int)dv_lastrows, (int)dv_s_full, (int)dv_s_part, (int)dv_s_drop, (int)dv_s_other, (int)wd_frozen, (int)pset_armed, (unsigned)shamem_read(0xC0F06804u));
+    if (!have) n += snprintf(b + n, sizeof(b) - n, " (reference zatim neni)");
+    else for (int i = 0; i < WD_NR; i++) { uint32_t v = (uint32_t)shamem_read(wd_reg[i]); if (v != ref[i]) n += snprintf(b + n, sizeof(b) - n, " %x:%x(ref %x)", (unsigned)(wd_reg[i] & 0xFFFFFu), (unsigned)v, (unsigned)ref[i]); }
+    n += snprintf(b + n, sizeof(b) - n, "\n"); FIO_WriteFile(f, b, n); FIO_CloseFile(f);
+}
+static void bs_ref_save(void)
+{
+    uint32_t sz; if (FIO_GetFileSize("ML/DATA/FIREREF.TXT", &sz) == 0) return;
+    FIO_CreateDirectory("ML/DATA"); FILE *f = FIO_CreateFile("ML/DATA/FIREREF.TXT"); if (!f) return;
+    char b[400]; int n = 0; for (int i = 0; i < WD_NR; i++) n += snprintf(b + n, sizeof(b) - n, "%x ", (unsigned)shamem_read(wd_reg[i]));
+    n += snprintf(b + n, sizeof(b) - n, "\n"); FIO_WriteFile(f, b, n); FIO_CloseFile(f);
+}
+void canon_gui_disable_front_buffer(int); void canon_gui_enable_front_buffer(int);
+static int bs_fb_off = 0;
+void bmp_draw_to_idle(int); void bmp_idle_copy(int, int); static void bs_text(uint32_t now);
+/* PL46: DIAGNOSTIKA PROBLIKNUTI — hacky (jen zaznam casu) na ML bmp_off/bmp_on/clrscr/redraw/canon_gui_enable/disable_front_buffer
+ * po dobu boot screen + nase udalosti (reinit, prekresleni hlidacem, bmp_on hlidacem, lv zmena). Zapis do BOOTFIX.TXT pri konci. */
+#define BE_N 96
+static uint16_t be_t[BE_N]; static uint8_t be_k[BE_N]; static volatile uint32_t be_n = 0;
+static const char *const be_name[] = { "bmp_off", "bmp_on", "clrscr", "redraw", "fb_ENABLE", "fb_disable", "REINIT", "nase_prekresleni", "nase_bmp_on", "lv=1", "lv=0", "paused", "resume" };
+static void be_add(int k) { if (!bs_active) return; uint32_t i = be_n++; if (i < BE_N) { be_t[i] = (uint16_t)(((uint32_t)get_ms_clock()) / 10u); be_k[i] = (uint8_t)k; } }
+static void be_h0(uint32_t *r, uint32_t *s, uint32_t pc) { be_add(0); }
+static void be_h1(uint32_t *r, uint32_t *s, uint32_t pc) { be_add(1); }
+static void be_h2(uint32_t *r, uint32_t *s, uint32_t pc) { be_add(2); }
+static void be_h3(uint32_t *r, uint32_t *s, uint32_t pc) { be_add(3); }
+static void be_h4(uint32_t *r, uint32_t *s, uint32_t pc) { be_add(4); }
+static void be_h5(uint32_t *r, uint32_t *s, uint32_t pc) { be_add(5); }
+static const uint32_t be_addr[6] = { 0x00079FA0u, 0x00079F48u, 0x000790F0u, 0x000A1CFCu, 0x00089FECu, 0x00089FB4u };
+static int be_ret[6] = { -99, -99, -99, -99, -99, -99 };
+/* PL47: PL46 diagnostika ⇒ blik = ML redraw pri NotifyBoxHide (hlaska SD overclock, ~6 s): clrscr ×3 + canon_gui_enable_front_buffer.
+ * Po dobu boot screen z obou funkci prazdne funkce (1. instrukce = bx lr), na konci vratit. Diag hacky jen na bmp_off/bmp_on/redraw. */
+static int be_nop_ret[3] = { -99, -99, -99 };
+#define BE_NOTIFYBOX 0x00089c68U   /* PL49: hlaska sd_uhs „SD Overclocking…“ = nop po dobu boot screen */
+static void be_install(void)
+{
+    void (*const h[6])(uint32_t *, uint32_t *, uint32_t) = { be_h0, be_h1, be_h2, be_h3, be_h4, be_h5 };
+    for (int i = 0; i < 6; i++) if (i != 2 && i != 4) be_ret[i] = patch_hook_function(be_addr[i], MEM(be_addr[i]), h[i], "lvfix: boot blik diag");
+    be_nop_ret[0] = patch_instruction(be_addr[2], MEM(be_addr[2]), 0xE12FFF1Eu, "lvfix boot: clrscr = nop");
+    be_nop_ret[1] = patch_instruction(be_addr[4], MEM(be_addr[4]), 0xE12FFF1Eu, "lvfix boot: canon fb enable = nop");
+    be_nop_ret[2] = patch_instruction(BE_NOTIFYBOX, MEM(BE_NOTIFYBOX), 0xE12FFF1Eu, "lvfix boot: NotifyBox = nop");
+}
+static void be_remove(void)
+{
+    for (int i = 0; i < 6; i++) if (be_ret[i] == 0) { unpatch_memory(be_addr[i]); be_ret[i] = -98; }
+    for (int k = 0; k < 2; k++) if (be_nop_ret[k] == 0) { unpatch_memory(be_addr[k ? 4 : 2]); be_nop_ret[k] = -98; }
+    if (be_nop_ret[2] == 0) { unpatch_memory(BE_NOTIFYBOX); be_nop_ret[2] = -98; }
+}
+static void be_dump(void)
+{
+    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
+    static char b[3072]; int n = snprintf(b, sizeof(b), "=== BOOT SCREEN udalosti (cas x10 ms od zapnuti), hacky %d %d %d %d %d %d nop %d %d %d, celkem %d:", be_ret[0], be_ret[1], be_ret[2], be_ret[3], be_ret[4], be_ret[5], be_nop_ret[0], be_nop_ret[1], be_nop_ret[2], (int)be_n);
+    for (uint32_t i = 0; i < be_n && i < BE_N && n < (int)sizeof(b) - 40; i++) n += snprintf(b + n, sizeof(b) - n, " %d:%s", (int)be_t[i], be_name[be_k[i]]);
+    n += snprintf(b + n, sizeof(b) - n, "\n"); FIO_WriteFile(f, b, n); FIO_CloseFile(f);
+}
+static void bs_draw(uint32_t now)
+{
+    if (gui_menu_shown()) return;
+    BMP_LOCK( bmp_draw_to_idle(1); bmp_fill(COLOR_BLACK, 0, 0, 720, 480); bs_text(now); bmp_idle_copy(1, 0); bmp_draw_to_idle(0); )   /* PL45: jako EOS M slim — skryty buffer, pak cely najednou */
+}
+static void bs_text(uint32_t now)
+{
+    bmp_printf(FONT(FONT_LARGE, COLOR_WHITE, COLOR_BLACK), 360 - bmp_string_width(FONT(FONT_LARGE, COLOR_WHITE, COLOR_BLACK), "Magic Lantern") / 2, 190, "Magic Lantern");
+    static const char sp[4] = { '|', '/', '-', '\\' }; char t[16]; snprintf(t, sizeof(t), "Loading %c", sp[(now / 150u) & 3u]);
+    bmp_printf(FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK), 360 - bmp_string_width(FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK), "Loading |") / 2, 250, "%s", t);
+}
+int bmp_is_on(void); uint8_t bmp_getpixel(int x, int y);
+static volatile uint32_t bs_redraw_n = 0, bs_bmpon_n = 0;
+static void bs_task(void *unused)   /* PL43: hlidac kazdych 25 ms — BMP vrstva zapnuta? kontrolni body cerne? jinak hned prekreslit */
+{
+    static const short px[8][2] = { { 4, 4 }, { 715, 4 }, { 4, 475 }, { 715, 475 }, { 360, 40 }, { 360, 440 }, { 100, 240 }, { 620, 240 } };
+    if (!bs_fb_off) { canon_gui_disable_front_buffer(0); bs_fb_off = 1; }   /* Canon nekresli (ramecek zoomu, ikony) */
+    uint32_t lt = 0;
+    while (bs_active && bs_on) {
+        uint32_t now = (uint32_t)get_ms_clock();
+        if (gui_menu_shown()) { msleep(50); continue; }
+        if (!bmp_is_on()) { be_add(8); bmp_on(); bs_bmpon_n++; }
+        int bad = 0; for (int k = 0; k < 8 && !bad; k++) if (bmp_getpixel(px[k][0], px[k][1]) != COLOR_BLACK) bad = 1;
+        {   static int pl = -1, pp = -1; int l = lv ? 1 : 0, ps = LV_PAUSED ? 1 : 0; if (l != pl) { be_add(l ? 9 : 10); pl = l; } if (ps != pp) { if (pp >= 0) be_add(ps ? 11 : 12); pp = ps; } }
+        if (bs_closing) { static int cl = 0; if (!cl) { cl = 1; BMP_LOCK( bmp_draw_to_idle(1); bmp_fill(COLOR_BLACK, 0, 0, 720, 480); bmp_idle_copy(1, 0); bmp_draw_to_idle(0); ) } msleep(25); continue; }   /* PL49: cista cerna bez textu */
+        if (bad || !lt) { if (bad) be_add(7); bs_draw(now); lt = now; if (bad) bs_redraw_n++; }   /* PL48: jen kdyz je potreba (ne kazdych 500 ms) */
+        else {   /* jen text (spinner) */
+            static const char sp[4] = { '|', '/', '-', '\\' }; char t[16]; snprintf(t, sizeof(t), "Loading %c", sp[(now / 150u) & 3u]);
+            bmp_printf(FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK), 360 - bmp_string_width(FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK), "Loading |") / 2, 250, "%s", t);
+        }
+        msleep(25);
+    }
+}
+static void bs_end(void) { be_dump(); be_remove(); bs_active = 0; if (!gui_menu_shown()) bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); if (bs_fb_off) { if (!fb_by_bounce) canon_gui_enable_front_buffer(0); bs_fb_off = 0; } bars_burst((uint32_t)get_ms_clock()); }
+static void bootscr_step(uint32_t now)
+{
+    if (!bs_active) return;
+    if (!bs_on) { bs_active = 0; return; }
+    if (bs_closing) { if (now - bs_close_t >= 150u) bs_end(); return; }
+    if (!bs_t0) bs_t0 = now ? now : 1u;
+    if (now - bs_t0 > 15000u) { bs_regs_log("STROP 15 s"); bs_end(); return; }   /* PL42: kresleni ve vlastni uloze bs_task (reinit blokuje rl_task ~1 s) */
+    if (!lv && (is_play_mode() || now - bs_t0 > 2500u)) { bs_end(); return; }   /* foto bez LV / prehravani Canon: neblokovat */
+    if (!lv || LV_PAUSED || RECORDING || gui_menu_shown()) { bs_lv0 = 0; bs_ok_s = 0; return; }
+    if (!bs_lv0) { bs_lv0 = now ? now : 1u; return; }
+    if (!lvfix_on || lv_dispsize != 1 || (!decl_gate() && now - bs_lv0 > 1500u)) { if (now - bs_lv0 >= 1000u) bs_end(); return; }   /* mimo FIRE / 1x3 */
+    {   static uint32_t lastchk = 0; if (now - lastchk < 1000u) return; lastchk = now; }   /* dv_s_* se obnovuje 1×/s (wd_step) */
+    int healthy = pset_armed && decl_gate() && dv_s_full >= 12u && dv_lastrows >= 2200u && dv_lastrows != 0xFFFFu && !wd_frozen;
+    if (healthy) { if (++bs_ok_s >= 2u) { bs_ref_save(); bs_closing = 1; bs_close_t = now; } return; }   /* PL49: nejdriv smazat text, konec az za 150 ms */
+    bs_ok_s = 0;
+    if (now - bs_lv0 >= 5000u && bs_fix_n < 2u) {
+        bs_regs_log(bs_fix_n ? "NEZDRAVY - 2. reinit" : "NEZDRAVY - reinit");
+        /* PL45: reinit bez zoomu — Pause/Resume LV (pri pauze je LV cerne pod nasi obrazovkou); PL44 display_off ⇒ horsi blikani.
+         * 2. pokus az pres lv_bounce (zoom), kdyby Pause/Resume FIRE nezapnul. */
+        int bb = 0; be_add(6);
+        if (0) {   /* PL48: Pause/Resume zhasina obrazovku ⇒ zpet reinit pres zoom (lv_bounce; blik delal NotifyBoxHide, uz osetreno) */
+            PauseLiveView(); msleep(300); ResumeLiveView();
+            { uint32_t t = (uint32_t)get_ms_clock(); while ((!lv || LV_PAUSED) && (uint32_t)get_ms_clock() - t < 5000u) msleep(50); }
+            bb = 1; bs_pr_n++;
+        } else bb = lv_bounce();
+        if (bb) { bs_fix_n++; bs_lv0 = 0; }
+    }
 }
 /* ═══ PLAY1 — DIAGNOSTIKA PRO PREHRAVANI MLV PRES LV DEVELOP (pasivni) ════════════════════════════════
  * Agent Ghidra 28.09.: LV develop (EEKO) necte RAW, ale pyramidu SSLT L0..L4; per-snimek zprava 0x6C pro EEKO se predava
@@ -15211,6 +15376,65 @@ static void m15_step(uint32_t now)   /* rl_task */
 }
 static void edo_hook(uint32_t *regs, uint32_t *stack, uint32_t pc);
 static uint32_t e7_t0 = 0, e7_tv = 0, e7_post = 0;   /* PLAY7 */
+/* PL35: ODKLAD FIRE PO STARTU — pri bootu bezi LV nejdriv nativne (Canon si rozdeli pamet), FIRE az po lvfix_bootdly s,
+ * pak 1× reinit LV (lv_bounce) ⇒ substituce se aplikuji. Jen pri prvnim LV po zapnuti. */
+static CONFIG_INT("lvfix.bootdly2", lvfix_bootdly, 0);   /* 0 vyp, 1–3 s; PL36: default VYP (PL35 2 s ⇒ casteji pad RscMgr) */
+static volatile uint32_t bd_lv0 = 0, bd_done = 0, bd_bounce = 0, bd_release_t = 0;
+/* PL37: PAD RscMgr Memory.c:568 = prepsana hlavicka haldy ExMem1 po konci LV (Add) — report /ml_5d/REPORT_FIRE_PAMET.md.
+ * (a) HLIDAC HALD (jen cte): podpis +0x28 == MEM(MEM(0x24D3C)+4); ExMem1 U0–U3 jen pri lv==0, mlv_lite haldy vzdy; neshoda po shode
+ *     ⇒ pipnuti + ML/LOGS/HEAPBAD.TXT (16 slov hlavicky + ukazatele kanalu 04/0A/13/14/15/18) — obsah prozradi pachatele.
+ * (b) T3 DMA STRAZ: hacek AddExMem1UnitToShootMemoryObject 0xFF1FA244 (RscMgr, pred vznikem haldy) ⇒ AbortEDmac kanalu s ukazatelem
+ *     v 0x4AE00000–0x55000000, kratke cekani bez msleep (≤5 ms). */
+static int dg_on = 0, dg_ret = -99;
+static volatile uint32_t dg_calls = 0, dg_aborts = 0, dg_mask_lo = 0, dg_mask_hi = 0, dg_wait_max = 0;
+static uint32_t edm_base(uint32_t ch) { return (ch >> 4 == 0 ? 0xC0F04000u : ch >> 4 == 1 ? 0xC0F26000u : 0xC0F30000u) + ((ch & 0xFu) << 8); }
+static inline int dg_inrange(uint32_t p) { p &= 0x3FFFFFFFu; return p >= 0x0AE00000u && p < 0x15000000u; }
+static void dg_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
+{
+    dg_calls++;
+    if (!dg_on) return;
+    for (uint32_t ch = 0; ch < 0x30u; ch++) { uint32_t b = edm_base(ch); if ((MEM(b) & 1u) && dg_inrange(MEM(b + 8u))) { AbortEDmac(ch); dg_aborts++; if (ch < 32u) dg_mask_lo |= 1u << ch; else dg_mask_hi |= 1u << (ch - 32u); } }
+    uint32_t t0 = (uint32_t)get_us_clock(), busy = 1;
+    while (busy && (uint32_t)get_us_clock() - t0 < 5000u) { busy = 0; for (uint32_t ch = 0; ch < 0x30u; ch++) { uint32_t b = edm_base(ch); if ((MEM(b) & 1u) && dg_inrange(MEM(b + 8u))) { busy = 1; break; } } }
+    uint32_t w = (uint32_t)get_us_clock() - t0; if (w > dg_wait_max) dg_wait_max = w;
+}
+static const uint32_t hw_heads[8] = { 0x4AE00000u, 0x4D600000u, 0x50000000u, 0x52800000u, 0x56000000u, 0x58800000u, 0x5B000000u, 0x5D800000u };
+static uint8_t hw_ok[8]; static volatile uint32_t hw_checks = 0, hw_bad = 0, hw_bad_h = 0, hw_bad_t = 0, hw_bad_lv = 0;
+static void heapwatch_step(uint32_t now)
+{
+    uint32_t sp = MEM(0x24D3Cu); if (sp < 0x1000u || sp >= 0x40000000u || (sp & 3u)) return;
+    uint32_t sig = MEM(sp + 4u); hw_checks++;
+    for (int i = 0; i < 8; i++) {
+        if (i < 4 && lv) { hw_ok[i] = 0; continue; }   /* za LV patri ExMem1 LV (Sub) — zadna halda */
+        int ok = MEM(hw_heads[i] + 0x28u) == sig;
+        if (ok) { hw_ok[i] = 1; continue; }
+        if (hw_ok[i] && !hw_bad) {   /* byla v poradku a ted neni ⇒ nekdo prepsal */
+            hw_bad = 1; hw_bad_h = hw_heads[i]; hw_bad_t = now; hw_bad_lv = lv ? 1u : 0u;
+            FILE *f = FIO_CreateFile("ML/LOGS/HEAPBAD.TXT");
+            if (f) { char b[640]; int n = snprintf(b, sizeof(b), "HALDA %x PREPSANA t=%d lv=%d podpis %x | dg_on %d bars %d | hlavicka:", (unsigned)hw_heads[i], (int)now, (int)hw_bad_lv, (unsigned)sig, dg_on, bars_on_cfg);
+                     for (int k = 0; k < 16; k++) n += snprintf(b + n, sizeof(b) - n, " %x", (unsigned)MEM(hw_heads[i] + 4u * (uint32_t)k));
+                     static const uint32_t chs[6] = { 0x04u, 0x0Au, 0x13u, 0x14u, 0x15u, 0x18u };
+                     n += snprintf(b + n, sizeof(b) - n, "\nkanaly (ch bezi ptr):");
+                     for (int k = 0; k < 6; k++) { uint32_t bb = edm_base(chs[k]); n += snprintf(b + n, sizeof(b) - n, " %x:%d:%x", (unsigned)chs[k], (int)(MEM(bb) & 1u), (unsigned)MEM(bb + 8u)); }
+                     n += snprintf(b + n, sizeof(b) - n, "\n"); FIO_WriteFile(f, b, n); FIO_CloseFile(f); }
+            beep_times(3);
+        }
+        hw_ok[i] = 0;
+    }
+}
+static void bootdly_step(uint32_t now)
+{
+    if (bd_done) return;
+    if (!lvfix_cfg || !lvfix_bootdly) { lvfix_hold = 0; bd_done = 1; return; }
+    if (!lv || LV_PAUSED) { bd_lv0 = 0; return; }
+    if (!bd_lv0) { bd_lv0 = now ? now : 1u; return; }
+    if (lvfix_hold && now - bd_lv0 >= (uint32_t)lvfix_bootdly * 1000u) { lvfix_hold = 0; bd_release_t = now; }
+    if (!lvfix_hold && !bd_done && now - bd_release_t >= 200u) {
+        if (RECORDING || gui_menu_shown()) return;   /* pockat */
+        if (decl_gate()) { bd_bounce = lv_bounce(); if (!bd_bounce) return; }   /* uz bezi 1x3 x1 nativne ⇒ reinit s FIRE */
+        bd_done = 1;
+    }
+}
 static void rl_task(void *unused)
 {
     int was = 0; uint32_t t0 = 0, ts = 0;
@@ -15239,6 +15463,10 @@ static void rl_task(void *unused)
               if (e6_bounce_req) { e6_bounce_req = 0; msleep(200); lv_bounce(); } e7_post = (uint32_t)get_ms_clock(); }   /* PLAY6 */
           if (!ser_on && e2_state == 9u) { e2_write(); e2_state = 0; e2_arm = 0; }
         }
+        bootdly_step(now);   /* PL35 */
+        heapwatch_step(now);   /* PL37 */
+        bootscr_step(now);   /* PL39 */
+        if (fb_by_bounce && (int32_t)(now - fb_bounce_until) > 0) { fb_by_bounce = 0; if (!bs_active && !pl_gui_grab_ext()) canon_gui_enable_front_buffer(0); }   /* PL42 */
         ser_step(now);   /* SER1 */
         ser_draw(now);   /* SER1b */
         pl_step(now); pl_draw(now);   /* PL1 */
@@ -15294,6 +15522,11 @@ static MENU_UPDATE_FUNC(lvfix_menu_upd)
 static MENU_UPDATE_FUNC(e2_menu_upd)   /* PLAY2b: stav testu primo v menu */
 {
     MENU_SET_RINFO("hook %d kick %d arm %d st %d rd %d", e2_ret, (int)e2_kick, (int)e2_arm, (int)e2_state, (int)e2_rd_n);
+}
+static MENU_UPDATE_FUNC(hw_menu_upd)
+{
+    if (hw_bad) MENU_SET_RINFO("BAD %x lv%d", (unsigned)hw_bad_h, (int)hw_bad_lv);
+    else MENU_SET_RINFO("ok %d | g%d a%d h%d", (int)hw_checks, (int)dg_calls, (int)dg_aborts, dg_ret);
 }
 static struct menu_entry lvfix_menu[] = {
     PL_MENU_ENTRY
@@ -15355,8 +15588,33 @@ static struct menu_entry lvfix_menu[] = {
         .help2   = "Kdyby se LV zaseklo: baterka; po restartu je OFF jen kdyz se nastaveni neulozilo — vypnout v menu.",
     },
     {
+        .name    = "1x3 boot screen",
+        .priv    = &bs_on,
+        .max     = 1,
+        .choices = CHOICES("OFF", "ON"),
+        .help    = "Black loading screen after power on until the 1x3 preview is ready (auto LV restart if it starts broken).",
+        .help2   = "Problems are logged to ML/LOGS/BOOTFIX.TXT.",
+    },
+    {
+        .name    = "1x3 heap test",
+        .select  = menu_open_submenu,
+        .update  = hw_menu_upd,
+        .help    = "Crash hunt (RscMgr Memory.c:568). Watcher beeps 3x and writes ML/LOGS/HEAPBAD.TXT on corruption.",
+        .children = (struct menu_entry[]) {
+            { .name = "Black bars fill", .priv = &bars_on_cfg, .max = 1, .choices = CHOICES("OFF (test T2)", "ON"), .help = "CPU writes black rows into display buffers every 2 s." },
+            { .name = "DMA guard",       .priv = &dg_on,       .max = 1, .choices = CHOICES("OFF", "ON (test T3)"), .help = "When LV ends, abort DMA channels still writing into LV memory before Canon reuses it." },
+            MENU_EOL } },
+    {
+        .name    = "1x3 start delay",
+        .priv    = &lvfix_bootdly,
+        .max     = 3,
+        .choices = CHOICES("OFF", "1 s", "2 s", "3 s"),
+        .help    = "After power on, LiveView first runs natively; the 1x3 fix starts after this delay (one LV restart).",
+        .help2   = "Test against rare crashes right after power on.",
+    },
+    {
         .name    = "1x3 LV fix",
-        .priv    = &lvfix_on,
+        .priv    = &lvfix_cfg,
         .max     = 1,
         .update  = lvfix_menu_upd,
         .choices = CHOICES("OFF (asintes_orig)", "ON (FIRE)"),
@@ -15381,6 +15639,10 @@ static void sel_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { hk_calls[12
 static void vsp_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { hk_calls[13]++; vsp_hook_b(regs, stack, pc); }
 static unsigned int cam_dump_init(void)
 {
+    lvfix_hold = (lvfix_cfg && lvfix_bootdly) ? 1 : 0;   /* PL35 */
+    if (bs_on) { bs_active = 1; be_install(); bmp_fill(COLOR_BLACK, 0, 0, 720, 480); task_create("lvfix_boot", 0x1e, 0x1000, bs_task, 0); }   /* PL42: hned pri nacteni modulu; PL46 diag hacky */
+    {   void *bb = fio_malloc(1440u * 100u + 64u);   /* PL40: cerna plocha pro DMA mazani pruhu (UYVY 0) */
+        if (bb) { bars_blk = (uint8_t *)((((uint32_t)bb + 31u) & ~31u) | 0x40000000u); memset(bars_blk, 0, 1440u * 100u); } }
     menu_add("Movie", lvfix_menu, COUNT(lvfix_menu));   /* lvfix: prepinac (Movie, vedle crop_rec) */
     task_create("lvfix_rlog", 0x1f, 0x1000, rl_task, 0);   /* MOD49: 15 s REC log */
     for (int m = module_get_next_loaded(-1); m >= 0; m = module_get_next_loaded(m)) {
@@ -15473,6 +15735,7 @@ static unsigned int cam_dump_init(void)
                                   "cam_dump GEN: FUN_ff68b91c (pise C0F11548)");
 
     ply_ret = patch_hook_function(PLY_ADDR, PLY_ORIG, &ply_hook, "lvfix: PLAY1 ssdev zprava");   /* PLAY1 pasivni */
+    dg_ret = patch_hook_function(0xFF1FA244u, MEM(0xFF1FA244u), &dg_hook, "lvfix: AddExMem1Unit DMA straz");   /* PL37 (aktivni jen dg_on) */
     e2_ret = 0;   /* PLAY2d: ROM hook E2 VYP (za behu nepusobil), spoustec pres engio hook C0F42000=1 */
     /* R028 — F9C, ne F98: crop_rec drzi F98, kolize by shodila 1x3 preset (R006). */
     if (HOOK_ROV)
@@ -15546,7 +15809,9 @@ static unsigned int cam_dump_deinit(void)
 }
 
 MODULE_CONFIGS_START()
-    MODULE_CONFIG(lvfix_on)
+    MODULE_CONFIG(lvfix_cfg)
+    MODULE_CONFIG(lvfix_bootdly)
+    MODULE_CONFIG(bs_on)
     MODULE_CONFIG(lvfix_arb)
     MODULE_CONFIG(pl_playbtn)   /* PL15 */
 MODULE_CONFIGS_END()
