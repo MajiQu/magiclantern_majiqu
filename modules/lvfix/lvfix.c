@@ -1870,6 +1870,7 @@ static volatile uint32_t ser_show = 0, ser_show_last = 0, ser_show_new = 0, ser_
 #define SV_TA2     512u  /* SER16 TA2: + crossbar C0F370xx foto hodnoty (37070=0x1C12, 37078=0x4181205, 3707C=0x12, 37074=0x180012) */
 static uint32_t ta2_save[4];  /* SER13 T-C: RD ve 2 polovinach s mezerou 5 ms */  /* SER9 T2: zdroj s rozteci 4096 B (RD off1b 456) */
 #define SV_EXT_SRC  32u  /* SER2 D4: zdroj = dekodovany MLV snimek (ser_ext), ne sachovnice */
+static volatile int pl_on = 0, pl_quit = 0;   /* PL1: prehravac MLV (sezeni bezi / ukoncit) */
 static volatile uint32_t ser_on = 0, ser_fl = 0, ser_base_ok = 0, ser_alt_sub = 0, ser_ch4_seen = 0, ser_conn1_bad = 0, ser_conn1_last = 0;
 static volatile uint32_t ser_cf = 0, ser_cs = 0;
 static volatile uint32_t ser_rec = 0;
@@ -12822,6 +12823,7 @@ static char ser_ph[40] = ""; static volatile uint32_t ser_t_start = 0, ser_t_don
 #define SER_PH(...) snprintf(ser_ph, sizeof(ser_ph), __VA_ARGS__)
 static void ser_draw(uint32_t now)   /* SER1b: indikace na LCD, ze serie zije (rl_task 10×/s, ne v menu) */
 {
+    if (pl_on) return;   /* PL1: prehravac kresli vlastni OSD */
     if (!(ser_on || (ser_t_done && now - ser_t_done < 30000u)) || gui_menu_shown() || !lv) return;
     uint32_t s = (now - ser_t_start) / 1000u;
     static const char sp[4] = { '|', '/', '-', '\\' };
@@ -12833,9 +12835,10 @@ static void ser_draw(uint32_t now)   /* SER1b: indikace na LCD, ze serie zije (r
 static char ser_sum[49152]; static int ser_sn = 0;
 #define SP(...) do { if (ser_sn < (int)sizeof(ser_sum) - 2) { ser_sn += snprintf(ser_sum + ser_sn, sizeof(ser_sum) - ser_sn, __VA_ARGS__); \
                      if (ser_sn > (int)sizeof(ser_sum) - 2) ser_sn = (int)sizeof(ser_sum) - 2; } } while (0)
+static const char *ser_fpfx = "S";   /* PL1: prehravac pise PnnSUM.TXT */
 static void ser_flush(void)
 {
-    char fn[32]; snprintf(fn, sizeof(fn), "ML/LOGS/S%02dSUM.TXT", ser_idx);
+    char fn[32]; snprintf(fn, sizeof(fn), "ML/LOGS/%s%02dSUM.TXT", ser_fpfx, ser_idx);
     FILE *f = FIO_CreateFile(fn); if (!f) return;
     FIO_WriteFile(f, ser_sum, ser_sn); FIO_CloseFile(f);
 }
@@ -13059,7 +13062,8 @@ static void ser_variant(const ser_var_t *v)
         msleep(20);
         uint32_t now = (uint32_t)get_ms_clock();
         SER_PH("test snimek %d/%d", (int)e3_done, (int)v->frames);
-        if (!cap_have && e3_done >= v->frames / 2u && e3_left) ser_capture();
+        if (!pl_on && !cap_have && e3_done >= v->frames / 2u && e3_left) ser_capture();
+        if (pl_on && pl_quit && e3_left > 2u) e3_left = 2u;   /* PL1: konec prehravani ⇒ dobehnout 2 snimky a normalni uklid */
         if (e2_state == 3u && !e3_left) {   /* posledni snimek hotov ⇒ 4 snimky developu po testu (jako PLAY43) */
             uint32_t tw = now; while (e2_rows_i < 4u && (uint32_t)get_ms_clock() - tw < 600u) msleep(20);
             break;
@@ -13075,16 +13079,16 @@ static void ser_variant(const ser_var_t *v)
     uint32_t crc1 = ser_src_crc(), hdm = hd_max, set = e43_set, sub42 = e42_sub, ab = e38_ab, c4 = ser_ch4_seen, alt = ser_alt_sub, ok11 = e11_ok, to11 = e11_to, sub12 = e12_sub;
     uint32_t c1 = (uint32_t)shamem_read(0xC0F05024u), p_ok = (MEM(0x0002D324u + 0x24u) == ser_bp1 && MEM(0x0002D324u + 0x28u) == ser_bp2);
     SER_PH("zapis logu");
-    e2_write();
+    if (pl_on) { e12_n = 0; e12_sub = 0; pf_have = 0; } else e2_write();   /* PL1: prehravac bez logu E2 */
     e2_state = 0; e2_arm = 0; e39_buf = 0; e6_bounce_req = 0; pf_have = 0;
     /* zachycene obrazy (az ted, mimo test) */
-    if (cap_have) {
+    if (cap_have && !pl_on) {
         ser_wfile("L.BIN", cap_l0a, cap_l0a ? CAP_L0 : 0, cap_l0b, cap_l0b ? CAP_L0 : 0);
         if (cap_dev) ser_wfile("D.BIN", cap_dev, 2u * CAP_DEV, 0, 0);
         if (cap_v && cap_vsz) ser_wfile("C.422", cap_v, cap_vsz, 0, 0);
     }
     /* meta: MB1 po snimcich + denik zapisu */
-    {   static char mb[8192]; int m = 0;
+    if (!pl_on) {   static char mb[8192]; int m = 0;
         m += snprintf(mb + m, sizeof(mb) - m, "SER1 %s fl %x frames %d | cap fr %d set %d L0a %x L0b %x dev %x V %x w %d pitch %d h %d\nMB i S+CC S+D0 S+54\n",
                       v->name, (unsigned)v->fl, (int)v->frames, (int)cap_fr, (int)cap_set, (unsigned)cap_l0a, (unsigned)cap_l0b, (unsigned)cap_dev, (unsigned)cap_v, (int)cap_vw, (int)cap_vp, (int)cap_vh);
         for (uint32_t i = 0; i < n && m < (int)sizeof(mb) - 64; i++) m += snprintf(mb + m, sizeof(mb) - m, "MB %d %x %x %x\n", (int)i, (unsigned)ser_mb[i][0], (unsigned)ser_mb[i][1], (unsigned)ser_mb[i][2]);
@@ -13107,7 +13111,7 @@ static void ser_variant(const ser_var_t *v)
     /* uklid LV: reinit + kontrola, pri zamoreni 2. pokus, pak ABORT */
     ser_fl = 0; ser_xreg = 0; ser_xl = 0;
     SER_PH("reinit LV + kontrola");
-    int b1 = ser_bounce(), h = ser_check();
+    int b1 = ser_bounce(), h = pl_on ? (ck_fps10 = 0, ck_frozen = 0, ck_rows = 0, ck_p = 1, ck_ot = 0, 1) : ser_check();   /* PL7: prehravac bez 3,5 s kontroly (7/7 behu LV CISTE na 1. pokus) */
     SP("   po reinitu (%s): fps10 %d %s rows %d | p1/p2 %s | otisk rozdilu %d | conn1 mimo test 0E %d", b1 ? "ok" : "SELHAL", (int)ck_fps10, ck_frozen ? "STOJI" : "zive",
        (int)ck_rows, ck_p ? "OK" : "JINE", (int)ck_ot, (int)ser_conn1_bad);
     if (!h) {
@@ -13147,7 +13151,8 @@ static int ser_raw(int on)
 }
 /* ── C: pasivne MLV (hlavicky, spanning, rychlost cteni) ── */
 typedef struct { char path[48]; uint32_t size, ts, span; uint16_t xr, yr; uint32_t vcls, nv, voff[32], vsz[32]; } ser_mlv_t;
-static ser_mlv_t ser_mlv[8]; static int ser_nmlv = 0;
+#define SER_MLV_N 32
+static ser_mlv_t ser_mlv[SER_MLV_N]; static int ser_nmlv = 0;   /* PL1: 8 → 32 (seznam klipu prehravace) */
 static void ser_mlv_scan(void)
 {
     static struct fio_file fd, ff; char dir[32];
@@ -13163,8 +13168,8 @@ static void ser_mlv_scan(void)
             int l = strlen(ff.name);
             if (l < 5 || strcmp(ff.name + l - 4, ".MLV")) continue;
             int slot = -1;
-            if (ser_nmlv < 8) slot = ser_nmlv++;
-            else { for (int i = 0; i < 8; i++) if (ser_mlv[i].ts < ff.timestamp && (slot < 0 || ser_mlv[i].ts < ser_mlv[slot].ts)) slot = i; }
+            if (ser_nmlv < SER_MLV_N) slot = ser_nmlv++;
+            else { for (int i = 0; i < SER_MLV_N; i++) if (ser_mlv[i].ts < ff.timestamp && (slot < 0 || ser_mlv[i].ts < ser_mlv[slot].ts)) slot = i; }
             if (slot < 0) continue;
             snprintf(ser_mlv[slot].path, sizeof(ser_mlv[slot].path), "%s%s", dir, ff.name);
             ser_mlv[slot].size = ff.size; ser_mlv[slot].ts = ff.timestamp; ser_mlv[slot].span = 0; ser_mlv[slot].xr = ser_mlv[slot].yr = 0;
@@ -14882,7 +14887,7 @@ static void smp_dump(const char *tag, int diff)   /* diff 0: vse nenulove/menici
     SP("\n%s: registru %d\n", tag, n); ser_flush();
 }
 /* ── SER29: prehravani celeho klipu — dekod v ZIVEM LV (08BF0=0), WR primo na pozici (pitch 3640, y 61, x xoff), producent v samostatne uloze ── */
-#define PV_N 512
+#define PV_N 16384   /* PL11: 4096 → 16384 (~11 min pri 24 sn/s) */
 static uint32_t pv_off[PV_N], pv_sz[PV_N], pv_fr[PV_N], pv_n = 0; static uint8_t pv_fi[PV_N];
 static int pv_scan_f(const char *path, uint32_t fsize, int fid, uint8_t *buf)   /* SER30: pripojit VIDF souboru (fid 0 = .MLV A:, 1 = .M00 B:), navrat = pocet */
 {
@@ -15126,7 +15131,7 @@ static void ser_step(uint32_t now)   /* rl_task: spoustec */
     ser_started = 1;
     task_create("lvfix_ser", 0x1f, 0x4000, ser_task, 0);
 }
-#define SER_AUTO 1                 /* SER1: watcher kopiruje jen moduly ⇒ bez SERIE.CFG spustit 1× sam (znacka SER_MARK) */
+#define SER_AUTO 0                 /* SER1: watcher kopiruje jen moduly ⇒ bez SERIE.CFG spustit 1× sam (znacka SER_MARK) */
 static void ser_init(void)   /* cam_dump_init: SERIE.CFG / SER_AUTO ⇒ plan + pamet (pri bootu, ne za LV) */
 {
     uint32_t sz; char b[16];
@@ -15140,6 +15145,7 @@ static void ser_init(void)   /* cam_dump_init: SERIE.CFG / SER_AUTO ⇒ plan + p
     ser_alloc();
     ser_req = 1;
 }
+#include "lvfix_play.inc"   /* PL1 — prehravac MLV (03.10.) */
 static MENU_UPDATE_FUNC(ser_menu_upd) { MENU_SET_RINFO("%s", ser_stat); }
 /* PLAY15 — ZAZNAMNIK CANON PAMETOVE CESTY: vicenasobna expozice (foto) pouziva EekoRshdShrekPathForMulExp (ARM otevreni ff512f78).
  * Mereni > disasm: zaznamenat KAZDY ARM zapis do C0F05/08/37/38/42 (engio, EngDrvOuts, pair-listy) behem snimku mimo LV
@@ -15230,6 +15236,7 @@ static void rl_task(void *unused)
         }
         ser_step(now);   /* SER1 */
         ser_draw(now);   /* SER1b */
+        pl_step(now); pl_draw(now);   /* PL1 */
         m15_step(now);   /* PLAY15 */
         { static uint32_t wt = 0, ws = 0; if (now - wt >= 200u) { wt = now; int sec = (now - ws >= 1000u); if (sec) ws = now; wd_step(now, sec); } }   /* BETA9: 5×/s */
         /* BETA8 TEST: 8 s po zapnuti prepinace uminne rozbit nahled — C0F08184 (okno prepro) = nativ 0x525 do MMIO i stinu
@@ -15284,6 +15291,7 @@ static MENU_UPDATE_FUNC(e2_menu_upd)   /* PLAY2b: stav testu primo v menu */
     MENU_SET_RINFO("hook %d kick %d arm %d st %d rd %d", e2_ret, (int)e2_kick, (int)e2_arm, (int)e2_state, (int)e2_rd_n);
 }
 static struct menu_entry lvfix_menu[] = {
+    PL_MENU_ENTRY
     {
         .name    = "1x3 serie testu",
         .priv    = &ser_menu,
@@ -15538,7 +15546,8 @@ MODULE_CONFIGS_END()
 
 MODULE_CBRS_START()
     MODULE_CBR(CBR_SHOOT_TASK, cam_dump_poll, 0)
-    MODULE_CBR(CBR_DISPLAY_FILTER, swr_filter, 0)   /* B1420 — SW render capture -> LCD */
+    MODULE_CBR(CBR_DISPLAY_FILTER, swr_filter, 0)
+    MODULE_CBR(CBR_KEYPRESS, pl_keypress, 0)   /* PL1 */   /* B1420 — SW render capture -> LCD */
 MODULE_CBRS_END()
 
 MODULE_INFO_START()
