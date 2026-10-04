@@ -3295,11 +3295,25 @@ static void cm_lv_apply(void)
     if (!lv || RECORDING) return;
     info_led_on();
     gui_uilock(UILOCK_EVERYTHING);
-    PauseLiveView();
-    msleep(200);                                   /* CM10: lvfix (50 ms tick) vrati te2/FIRE pri odchodu z 1x3 PRED initem */
-    ResumeLiveView();
+    if (CROP_PRESET_MENU == CROP_PRESET_OFF && lv_dispsize == 1)
+    {
+        /* CM11: do nativu (OFF / 3x3) zoom bounce — Pause/Resume tu nechal TMAVOU obrazovku (user CM10, 1x3 -> 3x3;
+         * lvfix PL48 zna totez: „Pause/Resume zhasina obrazovku“ ⇒ lv_bounce pres zoom). Hooky sundá update_patch()
+         * z PROP_LV_DISPSIZE v x5; 300 ms v x5 = lvfix (50 ms tick) vrati te2 radek pred initem x1. */
+        set_zoom(5);
+        msleep(300);
+        set_zoom(1);
+    }
+    else
+    {
+        PauseLiveView();
+        msleep(200);                               /* CM10: lvfix vrati te2/FIRE PRED initem */
+        ResumeLiveView();
+    }
     gui_uilock(UILOCK_NONE);
     info_led_off();
+    for (int i = 0; i < 30 && (!lv || LV_PAUSED); i++) msleep(100);
+    if (lv && !display_is_on()) display_on();      /* CM11: pojistka, kdyby displej zustal zhasnuty */
     cm_lv_restarts++;
     lv_dirty = 0;                                  /* zadny zoom bounce po restartu */
     msleep(500);                                   /* at raw_info / mlv_lite vidi novy rezim */
