@@ -10404,6 +10404,28 @@ static void lvfix_native_tick(uint32_t now)
     hw_have = 0;
     nat_rest++;
 }
+/* PL75 (04.10.) — CIL crop_rec (crop_preset_index = efektivni preset, Crop mood i stare menu; 1 = 1x3 5.7K).
+ * PL52 vracel te2/histogram az po 2,5 s nativniho LV, ale ctl_apply v TEMZE pruchodu hned znovu armoval a te2 radek
+ * prepsal (ARM_ONLY hradlo je jen !decl_gate()) ⇒ 3x3 1080p dostaval desqueeze/histogram 1x3 (user 04.10.).
+ * Ted: armovat jen pri cili 1x3; cil != 1x3 a LV neni zive 1x3 (zastavene LV pri restartu CM9 / nativni readout)
+ * ⇒ vratit hned, at Canon init vezme nativni radek. Bez crop_rec (slabý symbol 0) = chovani jako driv. */
+static inline int tgt_13(void) { return !&crop_preset_index || crop_preset_index == 1; }
+static volatile uint32_t tgt_rest = 0;
+static void lvfix_target_tick(void)
+{
+    if (tgt_13() || RECORDING) return;
+    if (lv && IS13V((uint32_t)shamem_read(0xC0F06804u))) return;   /* zive 1x3 (menu jeste otevrene) — necha az do restartu */
+    if (!te2s_n && !pset_armed && !hw_have) return;
+    if (te2s_n) {
+        for (uint32_t i = 0; i < te2s_n; i++)
+            for (int k = 0; k < 6; k++) MEM(te2s_rw[i] + te2s_off[k]) = te2s_w[i][k];
+        te2s_n = 0;
+    }
+    te2p_n = 0;
+    pset_armed = 0;
+    if (lv) { hist_win_tick(0); hw_have = 0; }   /* kontext histogramu jen v zivem LV (te2 tabulka je staticka EEKO RAM) */
+    tgt_rest++;
+}
 static void ctl_apply(uint32_t now, uint32_t since)
 {
     if (!lvfix_on) return;   /* LVFIX3 prepinac */
@@ -10452,7 +10474,7 @@ static void ctl_apply(uint32_t now, uint32_t since)
          * vsechny registry projdou substituci NARAZ, pri initu. */
         /* armovat JEN mimo zive 1x3 X1 (decl_gate()==0): v X1 Canon pise 37A70/37B8C
          * kazdy snimek a substituce by se stala zapisem ZA BEHU (B1458 = smrt developu). */
-        if (ARM_ONLY && hivt_ready && !pset_armed && lv && !decl_gate()) {
+        if (ARM_ONLY && hivt_ready && !pset_armed && lv && !decl_gate() && tgt_13()) {   /* PL75: jen cil 1x3 */
             stair_cur = ARM_ROWS - 1u;
             for (int k = 0; k < PSET_N; k++) pset_pre[k] = (uint32_t)shamem_read(pset_reg[k]);
             pset_armed = 1;
@@ -10462,7 +10484,7 @@ static void ctl_apply(uint32_t now, uint32_t since)
         /* B1460 — te2 radek (resizer 2340 -> 1274) PRED initem: projit vsech 8x8
          * radku tabulky a prepsat JEN ty s klicem X1 1x3 (640/637/1274).
          * B1434 zjistil, ze EEKO radek prebira az pri prujezdu x5 -> x1 = pri initu. */
-        if (TE2_PREINIT && te2r_run && pset_armed && !te2p_n && lv && !decl_gate()) {
+        if (TE2_PREINIT && te2r_run && pset_armed && !te2p_n && lv && !decl_gate() && tgt_13()) {   /* PL75 */
             for (uint32_t ii = 0; ii < 8u; ii++)
                 for (uint32_t jj = 0; jj < 8u; jj++) {
                     uint32_t rw = TE2R_BASE + ii * 0x488u + jj * 0xE8u;
@@ -10949,6 +10971,7 @@ static void ctl_task(void *unused)
         } else since = 0;
         lvfix_off_tick();   /* LVFIX3 */
         lvfix_native_tick(now);   /* PL52 */
+        lvfix_target_tick();      /* PL75 */
         if (CTL_ON && lv) ctl_apply(now, since);   /* B1459: i mimo 1x3 (tabulka + armovani) */
         tl_sample(now);
         cpu_sample(now);   /* B1486 */

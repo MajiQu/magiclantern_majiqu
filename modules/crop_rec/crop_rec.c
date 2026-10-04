@@ -3296,6 +3296,7 @@ static void cm_lv_apply(void)
     info_led_on();
     gui_uilock(UILOCK_EVERYTHING);
     PauseLiveView();
+    msleep(200);                                   /* CM10: lvfix (50 ms tick) vrati te2/FIRE pri odchodu z 1x3 PRED initem */
     ResumeLiveView();
     gui_uilock(UILOCK_NONE);
     info_led_off();
