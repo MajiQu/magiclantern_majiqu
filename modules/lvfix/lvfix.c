@@ -1753,7 +1753,7 @@ static void (* volatile sk_fn)(uint32_t) = 0;
  * pak „Compression error -3 at frame 1“ (FIRE_BETA i PL50/PL64, logy 03.–04.10.; kazdy klip nahodne, ne „3. klip“).
  * Zahodit vadny snimek JEN v prvnich RS_START_N snimcich klipu (= zaznam zacne o snimek pozdeji, uprostred klipu se dal NEzahazuje). */
 #define RS_START_N 4u
-#define LVFIX_BUILD "PL83"
+#define LVFIX_BUILD "PL84"
 static volatile uint32_t rs_n = 0, rs_was = 0, rs_sk = 0, sw_early = 0;   /* PL69: sw_early = predcasne aborty r<2375 */   /* snimku (STOP listu) od startu REC, zahozeno na startu */
 #define SK_OK() (SKIP_ON || rs_n <= RS_START_N)
 static volatile uint32_t sk_n = 0;
@@ -15498,12 +15498,14 @@ static void ser_init(void)   /* cam_dump_init: SERIE.CFG / SER_AUTO ⇒ plan + p
  * pripravena“, dokud: < 3 s po konci REC, LV nebezi / pauza, bezi obnova FIRE (PL68/PL80), nebo ceka zapis LVR.
  * Strop 15 s po REC (nikdy natrvalo). Klavesa zaznamu (LV/REC) se po tu dobu spolkne (lvfix je pred mlv_lite — moduly
  * abecedne, module.c), hlaska NotifyBox (bez NotifyBoxHide — PL46: hide = blik). */
+#define RR_MIN_MS 5000u   /* PL84: user — 3 s slo zabugovat ⇒ minimum 5 s po konci REC */
+#define RR_TEXT "Saving..."   /* PL84: user (TODO: nahradit ikonou) */
 static int rr_busy(uint32_t now)
 {
     if (RECORDING || !is_movie_mode()) return 0;
     int after = rr_recend && now - rr_recend < 15000u;
     if (!after && !pr_state) return 0;
-    if (after && now - rr_recend < 3000u) return 1;
+    if (after && now - rr_recend < RR_MIN_MS) return 1;
     if (!lv || LV_PAUSED) return after;
     if (pr_state) return 1;
     return after && rl_state == 2;
@@ -15892,7 +15894,7 @@ static void rl_task(void *unused)
         if (pr_state == 2 && now - pr_t >= 3000u) { pr_full1 = dv_s_full | 0x10000u; pr_state = 0; }   /* zdravi po reinitu */
         if (pr_state == 1 && now - pr_t >= 10000u) pr_state = 0;
         {   static uint32_t nb = 0;   /* PL83: hlaska po dobu pripravy po REC */
-            if (rr_recend && now - rr_recend < 15000u && rr_busy(now) && !gui_menu_shown() && !pl_on && now - nb >= 1000u) { nb = now; NotifyBox(1200, "Please wait..."); } }
+            if (rr_recend && now - rr_recend < 15000u && rr_busy(now) && !gui_menu_shown() && !pl_on && now - nb >= 1000u) { nb = now; NotifyBox(1200, RR_TEXT); } }
         if (fb_by_bounce && (int32_t)(now - fb_bounce_until) > 0) { fb_by_bounce = 0; if (!bs_active && !pl_gui_grab_ext()) canon_gui_enable_front_buffer(0); }   /* PL42 */
         ser_step(now);   /* SER1 */
         ser_draw(now);   /* SER1b */
