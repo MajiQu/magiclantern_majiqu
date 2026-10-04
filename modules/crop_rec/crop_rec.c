@@ -185,21 +185,17 @@ static int is_720p()
     return is_movie_mode() && video_mode_resolution == 1;
 }
 
-/* CM20 (04.10.): preset jako parametr. Hooky (CMOS/ADTG/engio) se ridi APLIKOVANYM presetem (crop_preset, nastavuje
- * update_patch pri startu LV / zoomu), menu a refresh VYBEREM (CROP_PRESET_MENU). Driv hooky cetly vyber z menu ⇒
- * pri volbe 3x3 v menu prestaly podstrkovat do BEZICIHO 1x3 ⇒ Canon zapsal nativni hodnoty do 1x3 senzoru ⇒ kaleidoskop
- * pod menu, po zavreni videt na ms (user: jen 1x3 -> 3x3; opacne hooky nejsou aktivni). */
-static int is_supported_preset(int preset)
+static int is_supported_mode()
 {
     if (!lv) return 0;
     
     /* no more crashes when selecing photo mode */
-    if (!is_movie_mode() || preset == CROP_PRESET_OFF) return 0;
+    if (!is_movie_mode() || CROP_PRESET_MENU == CROP_PRESET_OFF) return 0;
     
     /* workaround getting below cams working with focus aid */
     static int last_hs_aid = 0;
     if (!get_halfshutter_pressed()) last_hs_aid = get_ms_clock();
-    if (get_ms_clock() - last_hs_aid > 300 && get_halfshutter_pressed() && is_5D3 && !RECORDING && preset != CROP_PRESET_33K && (zoomaid == 0x1 || zoomaid == 0x2)) return 0;
+    if (get_ms_clock() - last_hs_aid > 300 && get_halfshutter_pressed() && is_5D3 && !RECORDING && CROP_PRESET_MENU != CROP_PRESET_33K && (zoomaid == 0x1 || zoomaid == 0x2)) return 0;
     
     switch (crop_preset)
     {
@@ -214,8 +210,6 @@ static int is_supported_preset(int preset)
             return is_1080p() || is_720p();
     }
 }
-static int is_supported_mode() { return is_supported_preset(CROP_PRESET_MENU); }   /* vyber v menu (menu, refresh) */
-static int hook_mode_ok()      { return is_supported_preset(crop_preset); }        /* CM20: aplikovany (hooky) */
 
 static int32_t  target_yres = 0;
 // static int32_t  delta_adtg0 = 0;
@@ -549,7 +543,7 @@ static int FAST check_cmos_vidmode(uint16_t* data_buf)
 static void FAST cmos_hook_body(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
     /* make sure we are in 1080p/720p mode */
-    if (!hook_mode_ok())
+    if (!is_supported_mode())
     {
         /* looks like checking properties works fine for detecting
          * changes in video mode, but not for detecting the zoom change */
@@ -1133,7 +1127,7 @@ static int shutter_blanking_idle;
 
 static void FAST adtg_hook_body(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
-    if (!hook_mode_ok() || !cmos_vidmode_ok)
+    if (!is_supported_mode() || !cmos_vidmode_ok)
     {
         /* don't patch other video modes */
         return;
@@ -1464,7 +1458,7 @@ static void FAST adtg_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
     for (uint32_t *b = in; b && *b != 0xFFFFFFFF && n < AC_W; b++, n++) h = (h ^ *b) * 16777619u;
     int k = -1;
     for (uint32_t i = 0; i < ac_used; i++) if (ac_key[i] == key) { k = (int)i; break; }
-    if (k >= 0 && ac_in[k] == h && ac_len[k] == n && n < AC_W && hook_mode_ok() && cmos_vidmode_ok) {
+    if (k >= 0 && ac_in[k] == h && ac_len[k] == n && n < AC_W && is_supported_mode() && cmos_vidmode_ok) {
         fps_override_shutter_blanking();                            /* jako telo hooku (levne, kdyz FPS override vyp.) */
         const int bz = (is_5D3) ? 0x805E : 0x805F, bn = (is_5D3) ? 0x8060 : 0x8061;
         for (uint32_t i = 0; i < n; i++) { int reg = in[i] >> 16; if (reg == bz || reg == bn) *(uint16_t *)&in[i] = (uint16_t)ac_out[k][i]; }
@@ -2275,7 +2269,7 @@ static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
         }
     }
     
-    if (!hook_mode_ok() || !engio_vidmode_ok)
+    if (!is_supported_mode() || !engio_vidmode_ok)
     {
         /* don't patch other video modes */
         return;
@@ -3080,8 +3074,28 @@ static void cm_move_to_top(void)
     m->children = e;
 }
 
+/* CM21 (04.10.): displej zhasnout UZ PRI STISKU tlacitka, ktere ML menu zavira — moduly dostanou klavesu DRIV nez
+ * ML menu (gui-common.c: handle_module_keys pred handle_ml_menu_erase/keys). CM18/19 zhasinaly az v polling cbr po
+ * zavreni menu ⇒ na ms videt zive LV v mezistavu (kaleidoskop 1x3 -> 3x3). TurnOffDisplay primo (ML ho vola taky
+ * z GUI ulohy, debug.c MLEV_TURN_OFF_DISPLAY), neblokuje. Zavira: spoust napul, kos, MENU mimo podmenu/editaci/LV nahled.
+ * Kdyby menu presto zustalo (napr. MENU zavrel jen napovedu) ⇒ polling displej vrati. */
+extern int is_submenu_or_edit_mode_active();
+extern int menu_active_but_hidden();
+static volatile int cm_key_blank = 0;
+static int cm_change_pending(void)
+{
+    int active = patch_active ? crop_preset : CROP_PRESET_OFF;
+    return is_5D3 && lv && !RECORDING && is_movie_mode() && CROP_PRESET_MENU != active;
+}
 static unsigned int crop_rec_keypress_cbr(unsigned int key)
 {
+    if (gui_menu_shown() && cm_change_pending() &&
+        (key == MODULE_KEY_PRESS_HALFSHUTTER || key == MODULE_KEY_TRASH ||
+         (key == MODULE_KEY_MENU && !is_submenu_or_edit_mode_active() && !menu_active_but_hidden())))
+    {
+        if (display_is_on()) call("TurnOffDisplay");
+        cm_key_blank = 1;
+    }
     
     /* iso climbing feature */
     if (is_5D3 && isoclimb != 0x0 && isopatch && !gui_menu_shown() && is_movie_mode() && lens_info.raw_iso != 0x0 && (key == MODULE_KEY_PRESS_UP || key == MODULE_KEY_PRESS_DOWN))
@@ -3308,7 +3322,7 @@ static void cm_lv_apply(void)
     display_off();
     crop_lv_target = crop_preset_index;            /* CM19: lvfix se prepne az TED, za zhasnutym displejem */
     msleep(300);                                   /* menu se mohlo hned znovu otevrit; lvfix (50 ms tick) se vypne/zapne v zivem LV */
-    if (gui_menu_shown() || !lv || RECORDING) { display_on(); if (gui_menu_shown()) cm_menu_was_shown = 1; return; }
+    if (gui_menu_shown() || !lv || RECORDING) { display_on(); cm_key_blank = 0; if (gui_menu_shown()) cm_menu_was_shown = 1; return; }
     info_led_on();
     gui_uilock(UILOCK_EVERYTHING);
     PauseLiveView();
@@ -3317,6 +3331,7 @@ static void cm_lv_apply(void)
     for (int i = 0; i < 30 && (!lv || LV_PAUSED); i++) msleep(100);
     msleep(700);                                   /* prvni snimky po re-initu */
     display_on();                                  /* po uilock NONE (fake tlacitko) */
+    cm_key_blank = 0;
     info_led_off();
     cm_lv_restarts++;
     lv_dirty = 0;                                  /* zadny zoom bounce po restartu */
@@ -3328,6 +3343,11 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
     cm_sync();   /* CM4: efektivni hodnoty (Crop mood ma prednost) */
     if (gui_menu_shown()) cm_menu_was_shown = 1;
     else if (cm_menu_was_shown) { cm_menu_was_shown = 0; cm_lv_apply(); }   /* CM9 */
+    if (cm_key_blank && (gui_menu_shown() || !cm_change_pending()))   /* CM21: menu nezavrel / nic k aplikaci ⇒ displej zpet */
+    {
+        msleep(200);
+        if (cm_key_blank && (gui_menu_shown() || !cm_change_pending())) { cm_key_blank = 0; display_on(); }
+    }
     if (!lv || (!gui_menu_shown() && !RECORDING)) crop_lv_target = crop_preset_index;   /* CM19 (po cm_lv_apply; za REC lvfix nemenit) */
     cm_mlv_apply();   /* CM5 */
     if (!cm_mode && crop_presets[crop_preset_cfg] == CROP_PRESET_OFF && bitdepth_cfg && !gui_menu_shown())
