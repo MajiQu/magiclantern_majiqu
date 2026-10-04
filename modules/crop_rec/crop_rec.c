@@ -2930,9 +2930,16 @@ static const int    cm_57w[4] = { 1920, 1808, 1808, 1360 };
 static const int    cm_57h[4] = { 2340, 2268, 2300, 2296 };
 static const char * cm_arn[4] = { "2.46:1", "2.39:1", "2.35:1", "16:9" };
 
+/* PX1 (04.10.): docasny rezim pro prehravac lvfix (crop_mood_play) — jen RAM, config crop.cm_mode se nemeni
+ * (vypnuti foťaku behem prehravani ⇒ po startu puvodni rezim). 0 = zadny, 1 = 1x3 5.7K 2.46, 2 = 3x3 1080p 3:2. */
+static volatile int cm_play_ovr = 0;
+#define CM_EFF (cm_play_ovr ? cm_play_ovr : (int)cm_mode)
 static void cm_sync(void)
 {
-    if (cm_mode == 2) {                        /* CM5: 3x3 1080p 3:2 = crop_rec OFF (nativni 1080p) + mlv_lite 1920 x 3:2 */
+    if (cm_play_ovr == 1) {                    /* PX1: prehravac 1x3 klipu = 5.7K 2.46 (6804 0x0962011B, jen tam FIRE prehravac) */
+        crop_preset_index = 1; ratios = 0; set_25fps = 0; bitdepth = bitdepth_cfg; return;
+    }
+    if (cm_mode == 2 || cm_play_ovr == 2) {                        /* CM5: 3x3 1080p 3:2 = crop_rec OFF (nativni 1080p) + mlv_lite 1920 x 3:2 */
         crop_preset_index = 0;
         ratios            = 0;
         set_25fps         = 0;
@@ -3394,26 +3401,27 @@ void bmp_draw_to_idle(int); void bmp_idle_copy(int, int); int bmp_is_on(void); u
 void canon_gui_disable_front_buffer(int); void canon_gui_enable_front_buffer(int);
 extern int menu_redraw_blocked;
 static volatile int cm_ov_run = 0;
+static const char * cm_ov_title = "Crop mood";   /* PX1: prehravac ⇒ „MLV player“ */
 static uint32_t cm_ov_addr[4]; static int cm_ov_ret[4] = { -1, -1, -1, -1 };
 static void cm_ov_draw(int full)
 {
-    static const char sp[4] = { '|', '/', '-', '\\' };
-    const char * m = cm_mode == 1 ? "5.7K 1x3" : cm_mode == 2 ? "1080p 3:2 3x3" : "OFF";
-    char t[24]; snprintf(t, sizeof(t), "Applying %c", sp[(get_ms_clock() / 150) & 3]);
+    static const char * const dt[4] = { "", ".", "..", "..." };   /* PX5: nabihajici tecky misto |/-\ */
+    const char * m = CM_EFF == 1 ? "5.7K 1x3" : CM_EFF == 2 ? "1080p 3:2 3x3" : "OFF";
+    char t[24]; snprintf(t, sizeof(t), "Applying%s", dt[(get_ms_clock() / 350) & 3]);
     int f1 = FONT(FONT_LARGE, COLOR_WHITE, COLOR_BLACK), f2 = FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK);
     if (full)
     {
         BMP_LOCK(
             bmp_draw_to_idle(1);
             bmp_fill(COLOR_BLACK, 0, 0, 720, 480);
-            bmp_printf(f1, 360 - bmp_string_width(f1, "Crop mood") / 2, 170, "Crop mood");
+            bmp_printf(f1, 360 - bmp_string_width(f1, cm_ov_title) / 2, 170, "%s", cm_ov_title);   /* PX1 */
             bmp_printf(f1, 360 - bmp_string_width(f1, m) / 2, 215, "%s", m);
-            bmp_printf(f2, 360 - bmp_string_width(f2, "Applying |") / 2, 275, "%s", t);
+            bmp_printf(f2, 360 - bmp_string_width(f2, "Applying...") / 2, 275, "%s", t);
             bmp_idle_copy(1, 0);
             bmp_draw_to_idle(0);
         )
     }
-    else bmp_printf(f2, 360 - bmp_string_width(f2, "Applying |") / 2, 275, "%s", t);   /* jen tocitko */
+    else { int x = 360 - bmp_string_width(f2, "Applying...") / 2; bmp_fill(COLOR_BLACK, x, 275, bmp_string_width(f2, "Applying...") + 4, fontspec_height(f2)); bmp_printf(f2, x, 275, "%s", t); }   /* jen tecky */
 }
 /* CM35: user — obcas probleskne Canon dialog pod menu (zoom ho prekresli). Hlidac hustsi: 24 bodu (mrizka 6x4 mimo text)
  * a 10 ms misto 8 bodu / 25 ms (mereno: 0 prekresleni po teto uprave). */
@@ -3470,10 +3478,12 @@ static void cm_ov_stop(void)
  * naprogramuje senzor (crop_rec update_patch na PROP_LV_DISPSIZE; lvfix lv_bounce = overeny reinit FIRE), displej
  * sviti, GUI rezim se nemeni, menu zustava ⇒ mlv_lite ukaze SKUTECNE nove rozliseni (user test CM33: funguje).
  * CM11 (zoom bounce ⇒ rozpad) bezel pred PL79 (lvfix aktivni behem restartu); ted hradlo crop_lv_target. */
+static int cm_quiet = 0;                           /* PX2: prehravac kresli vlastni „Loading“ ⇒ bez prekryvu a bez cekani pro mlv_lite */
 static void cm_lv_apply_menu(void)
 {
     if (!lv || RECORDING) return;
-    cm_ov_start(1);                                /* + zamek klaves (cm_ov_on) */
+    if (!cm_quiet) cm_ov_start(1);                 /* + zamek klaves (cm_ov_on) */
+    else canon_gui_disable_front_buffer(0);
     crop_lv_target = crop_preset_index;            /* CM19: lvfix se prepne ted (50 ms tick), pod prekryvem */
     msleep(300);
     if (lv && !RECORDING)
@@ -3490,10 +3500,50 @@ static void cm_lv_apply_menu(void)
         cm_lv_restarts++;
         lv_dirty = 0;                              /* zadny dalsi zoom bounce po zavreni menu */
         cm_lv_ratios = ratios;
-        msleep(300);                               /* mlv_lite: raw_info noveho rezimu (obnova a 250 ms) */
+        if (!cm_quiet) msleep(300);                /* mlv_lite: raw_info noveho rezimu (obnova a 250 ms) */
     }
-    cm_ov_stop();
+    if (!cm_quiet) cm_ov_stop();
     cm_menu_applied = 1;                           /* CM36 */
+}
+
+/* PX1 (04.10.) — PREHRAVANI ODKUDKOLI: prehravac lvfix (vlastni uloha, mimo menu) pozada o rezim podle klipu.
+ * Tataz overena cesta jako SET v menu (CM33–CM35: prekryv „Applying“ + zoom bounce, displej sviti, GUI rezim beze zmeny);
+ * mode 0 = vratit puvodni (Crop mood / stare Presets ze configu). Navrat: 1 = LV prepnuto, 0 = nebylo treba, -1 = nelze. */
+static void cm_lv_apply(int in_menu);
+int crop_mood_play(int mode)   /* PX2: | 0x100 = bez prekryvu (kresli volajici) */
+{
+    int quiet = (mode & 0x100) != 0, prep = (mode & 0x200) != 0, exitr = (mode & 0x400) != 0, query = (mode & 0x800) != 0; mode &= 0xFF;
+    if (!is_5D3 || mode < 0 || mode > 2) return -1;
+    if (query) {   /* PX5: zmeni navrat k puvodnimu rezimu bezici LV? (bez zasahu do globalu — lvfix je cte 20×/s) */
+        if (!cm_play_ovr || !lv || RECORDING || !is_movie_mode()) return 0;
+        int idx = cm_mode == 2 ? 0 : cm_mode == 1 ? 1 : crop_preset_cfg, rt = cm_mode == 1 ? (cm_ar & 3) : cm_mode == 2 ? 0 : ratios_cfg;
+        int active = patch_active ? crop_preset : CROP_PRESET_OFF, tgt = crop_presets[idx];
+        return tgt != active || (active == CROP_PRESET_1x3 && cm_lv_ratios >= 0 && rt != cm_lv_ratios);
+    }
+    if (exitr && !mode) {   /* PX5: navrat po prehravani = TATAZ cesta jako odchod z ML menu se zmenou (CM40): zhasnuty displej, plny
+                             * restart (Pause/Resume), rozsvitit az ciste LV. Cil 1x3 ⇒ lvfix nejdriv pripravit (PL82, >= 1,2 s). */
+        cm_play_ovr = 0; cm_sync();
+        if (!lv || RECORDING || gui_menu_shown() || !cm_change_pending()) { crop_lv_target = crop_preset_index; return 0; }
+        if (display_is_on()) display_off();
+        if (crop_preset_index == 1) msleep(1200);
+        cm_exit_ov = 0; cm_menu_applied = 0;
+        cm_lv_apply(0);                            /* display_off, Pause/Resume, +700 ms, display_on */
+        return 1;
+    }
+    if (prep) {   /* PX3: jen vybrat rezim (lvfix se pripravi v zivem LV jako pri vyberu v menu, PL82), restart az dalsim volanim */
+        if (!lv || RECORDING || gui_menu_shown()) return -1;
+        lv_dirty = 0;                              /* zadny vlastni refresh z pollingu mezitim */
+        cm_play_ovr = mode; cm_sync(); return 0;
+    }
+    if (mode && (!lv || RECORDING || gui_menu_shown() || !is_movie_mode())) return -1;
+    cm_play_ovr = mode;
+    cm_sync();
+    if (!lv || RECORDING || gui_menu_shown() || !cm_change_pending()) { crop_lv_target = crop_preset_index; return 0; }
+    cm_ov_title = "MLV player"; cm_quiet = quiet;
+    cm_lv_apply_menu();
+    cm_ov_title = "Crop mood"; cm_quiet = 0;
+    cm_menu_applied = 0;                           /* mimo menu: zadny odchod z menu k vyrizeni */
+    return 1;
 }
 
 static void cm_lv_apply(int in_menu)   /* CM23: in_menu = potvrzeno SET v otevrenem menu */

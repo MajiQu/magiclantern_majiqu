@@ -1749,6 +1749,9 @@ static volatile uint32_t wd_dev = 0;   /* BETA6 watchdog: SetEDmac(0x0A)/s */
 static volatile uint32_t wd_have, wd_n, wd_fps, wd_why, wd_why_reg, wd_mask;
 static volatile uint32_t wd_late = 0, wd_late_max = 0;   /* BETA7 */
 static volatile uint32_t dv_lastp = 0, dv_lastrows = 0, dv_full = 0, dv_part = 0, dv_drop = 0, dv_other = 0;   /* BETA8: develop po snimcich */
+/* PX7 (04.10.): prah zdraveho FIRE (celych snimku developu za s). Dosud 12 (boot: nezdravy 7–8 sn/s). Data: ~110 zaznamu
+ * „PO REC“ v LVR = zdravy 24–34, nikdy min; PX6 navrat do 1x3 prosel s 13 ⇒ user: 1x3 laggy, pak zaseknute ⇒ 20. */
+#define FIRE_FULL_MIN 20u
 static volatile uint32_t dv_s_full = 0, dv_s_part = 0, dv_s_drop = 0, dv_s_other = 0;                            /* BETA8: posledni sekunda */
 static int wd_menu = 0;   /* PLAY8: watchdog ON/OFF v menu, default OFF (user) */
 static int wd_test_menu = 0; static volatile uint32_t wd_test_t = 0, wd_test_n = 0;                                 /* BETA8: test watchdogu */
@@ -1777,7 +1780,7 @@ static void (* volatile sk_fn)(uint32_t) = 0;
  * pak „Compression error -3 at frame 1“ (FIRE_BETA i PL50/PL64, logy 03.–04.10.; kazdy klip nahodne, ne „3. klip“).
  * Zahodit vadny snimek JEN v prvnich RS_START_N snimcich klipu (= zaznam zacne o snimek pozdeji, uprostred klipu se dal NEzahazuje). */
 #define RS_START_N 4u
-#define LVFIX_BUILD "PL90"
+#define LVFIX_BUILD "PX7"
 static volatile uint32_t rs_n = 0, rs_was = 0, rs_sk = 0, sw_early = 0;   /* PL69: sw_early = predcasne aborty r<2375 */   /* snimku (STOP listu) od startu REC, zahozeno na startu */
 #define SK_OK() (SKIP_ON || rs_n <= RS_START_N)
 /* PL86 (04.10.): zahazovani vadnych snimku NA STARTU klipu i v NATIVNIM rezimu (Crop mood 3x3 = crop_rec OFF, x1). Brana PL84/85:
@@ -12440,6 +12443,16 @@ static void bs_ref_save(void)
 void canon_gui_disable_front_buffer(int); void canon_gui_enable_front_buffer(int);
 static int bs_fb_off = 0;
 void bmp_draw_to_idle(int); void bmp_idle_copy(int, int); static void bs_text(uint32_t now);
+/* PX5 (user 04.10.): misto tocitka |/-\ nabihajici tecky „Loading“ → „Loading.“ → „..“ → „...“; x = levy okraj
+ * (centrovano podle sirky s „...“), pod textem nejdriv cerny obdelnik (tecky ruzne siroke nez mezery) */
+static void ld_dots(int f, int x, int y, const char *w, uint32_t now)
+{
+    static const char *const d[4] = { "", ".", "..", "..." }; char t[32]; snprintf(t, sizeof(t), "%s%s", w, d[(now / 350u) & 3u]);
+    char full[32]; snprintf(full, sizeof(full), "%s...", w);
+    bmp_fill(COLOR_BLACK, x, y, bmp_string_width(f, full) + 4, fontspec_height(f));
+    bmp_printf(f, x, y, "%s", t);
+}
+#define LD_X(f, w) (360 - (bmp_string_width((f), w "...")) / 2)
 /* PL46: DIAGNOSTIKA PROBLIKNUTI — hacky (jen zaznam casu) na ML bmp_off/bmp_on/clrscr/redraw/canon_gui_enable/disable_front_buffer
  * po dobu boot screen + nase udalosti (reinit, prekresleni hlidacem, bmp_on hlidacem, lv zmena). Zapis do BOOTFIX.TXT pri konci. */
 #define BE_N 96
@@ -12499,8 +12512,7 @@ static void bs_draw(uint32_t now)
 static void bs_text(uint32_t now)
 {
     bmp_printf(FONT(FONT_LARGE, COLOR_WHITE, COLOR_BLACK), 360 - bmp_string_width(FONT(FONT_LARGE, COLOR_WHITE, COLOR_BLACK), "Magic Lantern") / 2, 190, "Magic Lantern");
-    static const char sp[4] = { '|', '/', '-', '\\' }; char t[16]; snprintf(t, sizeof(t), "Loading %c", sp[(now / 150u) & 3u]);
-    bmp_printf(FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK), 360 - bmp_string_width(FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK), "Loading |") / 2, 250, "%s", t);
+    ld_dots(FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK), LD_X(FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK), "Loading"), 250, "Loading", now);   /* PX5 */
 }
 int bmp_is_on(void); uint8_t bmp_getpixel(int x, int y);
 static volatile uint32_t bs_redraw_n = 0, bs_bmpon_n = 0;
@@ -12518,8 +12530,7 @@ static void bs_task(void *unused)   /* PL43: hlidac kazdych 25 ms — BMP vrstva
         if (bs_closing) { static int cl = 0; if (!cl) { cl = 1; BMP_LOCK( bmp_draw_to_idle(1); bmp_fill(COLOR_BLACK, 0, 0, 720, 480); bmp_idle_copy(1, 0); bmp_draw_to_idle(0); ) } msleep(25); continue; }   /* PL49: cista cerna bez textu */
         if (bad || !lt) { if (bad) be_add(7); bs_draw(now); lt = now; if (bad) bs_redraw_n++; }   /* PL48: jen kdyz je potreba (ne kazdych 500 ms) */
         else {   /* jen text (spinner) */
-            static const char sp[4] = { '|', '/', '-', '\\' }; char t[16]; snprintf(t, sizeof(t), "Loading %c", sp[(now / 150u) & 3u]);
-            bmp_printf(FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK), 360 - bmp_string_width(FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK), "Loading |") / 2, 250, "%s", t);
+            ld_dots(FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK), LD_X(FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK), "Loading"), 250, "Loading", now);   /* PX5 */
         }
         msleep(25);
     }
@@ -12537,7 +12548,7 @@ static void bootscr_step(uint32_t now)
     if (!bs_lv0) { bs_lv0 = now ? now : 1u; return; }
     if (!lvfix_on || lv_dispsize != 1 || (!decl_gate() && now - bs_lv0 > 1500u)) { if (now - bs_lv0 >= 1000u) bs_end(); return; }   /* mimo FIRE / 1x3 */
     {   static uint32_t lastchk = 0; if (now - lastchk < 1000u) return; lastchk = now; }   /* dv_s_* se obnovuje 1×/s (wd_step) */
-    int healthy = pset_armed && decl_gate() && dv_s_full >= 12u && dv_lastrows >= 2200u && dv_lastrows != 0xFFFFu && !wd_frozen;
+    int healthy = pset_armed && decl_gate() && dv_s_full >= FIRE_FULL_MIN && dv_lastrows >= 2200u && dv_lastrows != 0xFFFFu && !wd_frozen;
     if (healthy) { if (++bs_ok_s >= 2u) { bs_ref_save(); bs_closing = 1; bs_close_t = now; } return; }   /* PL49: nejdriv smazat text, konec az za 150 ms */
     bs_ok_s = 0;
     if (now - bs_lv0 >= 5000u && bs_fix_n < 2u) {
@@ -15949,8 +15960,8 @@ static void rl_task(void *unused)
         if (pr_state && !lvfix_on) pr_state = 0;                       /* PL85: mimo 1x3 (3x3, OFF) neni FIRE co kontrolovat — driv
                                                                         * pr_state viselo do 10 s ⇒ „Saving“ (PL83 zamek) i LVR zapis ~10 s */
         if (pr_state == 1 && now - pr_t >= 2200u && lv && !LV_PAUSED && lvfix_on && lv_dispsize == 1) {
-            int healthy = pset_armed && decl_gate() && dv_s_full >= 12u && dv_lastrows >= 2200u && dv_lastrows != 0xFFFFu && !wd_frozen;
-            if (!pr_full0) { pr_full0 = dv_s_full | 0x10000u; pr_rows0 = dv_lastrows; pr_why = (uint32_t)(!pset_armed) | ((uint32_t)!decl_gate() << 1) | ((uint32_t)(dv_s_full < 12u) << 2) | ((uint32_t)(dv_lastrows < 2200u || dv_lastrows == 0xFFFFu) << 3) | ((uint32_t)wd_frozen << 4); }
+            int healthy = pset_armed && decl_gate() && dv_s_full >= FIRE_FULL_MIN && dv_lastrows >= 2200u && dv_lastrows != 0xFFFFu && !wd_frozen;
+            if (!pr_full0) { pr_full0 = dv_s_full | 0x10000u; pr_rows0 = dv_lastrows; pr_why = (uint32_t)(!pset_armed) | ((uint32_t)!decl_gate() << 1) | ((uint32_t)(dv_s_full < FIRE_FULL_MIN) << 2) | ((uint32_t)(dv_lastrows < 2200u || dv_lastrows == 0xFFFFu) << 3) | ((uint32_t)wd_frozen << 4); }
             if (healthy) pr_state = 0;
             else if (lv_bounce()) { pr_bounce = 1; pr_state = 2; pr_t = now; }
             else if (now - pr_t >= 10000u) pr_state = 0;              /* menu otevrene apod. ⇒ vzdat */
