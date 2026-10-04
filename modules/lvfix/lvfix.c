@@ -190,8 +190,13 @@ extern int __attribute__((weak)) crop_preset_index;   /* orig crop_rec: 1 = 1x3 
 extern int __attribute__((weak)) crop_lv_target;   /* PL81: rezim, ktery crop_rec v LV skutecne aplikuje (CM19) */
 static inline int lvfix_tgt13(void)   /* PL79/PL81: aktivni jen pri 1x3; cil = aplikovany rezim (prepne se za zhasnutym displejem) */
 {
-    if (&crop_lv_target) return crop_lv_target == 1;
-    return !&crop_preset_index || crop_preset_index == 1;
+    /* PL82: aktivni, kdyz 1x3 BEZI (crop_lv_target) NEBO je VYBRANE (crop_preset_index). Zapnout hned pri vyberu: priprava
+     * (Hiv-V tabulka 1x/s, armovani, te2) v zivem nativu je bezpecna a potrebuje cas — PL81 (jen crop_lv_target) zapinal
+     * 300 ms pred restartem ⇒ po bootu ve 3x3 FIRE nabehl polovicaty ⇒ rozsypany obraz, MENU ⇒ ERR70 Memory.c:568.
+     * Vypnout az pri aplikaci (crop_lv_target) ⇒ 1x3 -> 3x3 bez sumu pod menu (PL81). */
+    if (!&crop_preset_index) return 1;
+    if (crop_preset_index == 1) return 1;
+    return &crop_lv_target && crop_lv_target == 1;
 }
 
 static volatile int      sslt_ret     = -1;
