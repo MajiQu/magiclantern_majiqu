@@ -1705,6 +1705,13 @@ static volatile uint32_t wd_frozen = 0, e3_left, e2_arm;   /* PLAY4e */
 extern WEAK_FUNC(ret_0) void mlv_rec_skip_frames(uint32_t count);
 static void (* volatile sk_fn)(uint32_t) = 0;
 #define SKIP_ON 0   /* MOD69: zahazovani VYP (user: nezahazovat; MOD68 ustaleny stav 0 timeoutu) */
+/* PL65 (04.10.): ASSERT mlv_lite.c:2828 pri REC = START zaznamu — 1. snimek dostane jen ~38 r. RAW (fl4), dalsi fl0/r4095,
+ * pak „Compression error -3 at frame 1“ (FIRE_BETA i PL50/PL64, logy 03.–04.10.; kazdy klip nahodne, ne „3. klip“).
+ * Zahodit vadny snimek JEN v prvnich RS_START_N snimcich klipu (= zaznam zacne o snimek pozdeji, uprostred klipu se dal NEzahazuje). */
+#define RS_START_N 4u
+#define LVFIX_BUILD "PL65"
+static volatile uint32_t rs_n = 0, rs_was = 0, rs_sk = 0;   /* snimku (STOP listu) od startu REC, zahozeno na startu */
+#define SK_OK() (SKIP_ON || rs_n <= RS_START_N)
 static volatile uint32_t sk_n = 0;
 #define TBX_N   400u
 #define TBX_CAP 2u
@@ -1851,8 +1858,8 @@ static void rg_trigger(uint32_t kind)   /* 0 = normalni reference, 1 = timeout *
 static volatile uint32_t sk_n0 = 0, sk_n4 = 0, sk_prev = 0;   /* sk_prev: predchozi snimek byl vadny */
 static void sk_bad(int ab)   /* MOD58: vadny snimek mimo timeout — (abort ch4 kdyz bezi) + zahodit v mlv_lite */
 {
-    if (!RECORDING || !sk_fn || !lvfix_on) return;
-    sk_prev = 1;
+    if (!RECORDING || !sk_fn || !lvfix_on || !SK_OK()) return;   /* PL65: mimo start klipu jen pri SKIP_ON */
+    sk_prev = 1; if (!SKIP_ON) rs_sk++;
     if (ab && (MEM(0xC0F04400u) & 1u)) {
         AbortEDmac(4);
         uint32_t ta = (uint32_t)get_us_clock();
@@ -1912,7 +1919,9 @@ static void sw_stop_wait(uint32_t *b)
     else if (e2_state == 3u && e2_rows_i < 4u) e2_rows_after[e2_rows_i++] = dv_lastrows;
     /* BETA5: cekani na RAW + abort JEN ZA REC. FIRE_ALPHA: po REC lag / po reinitu 1 s cisto pak lag — cekani/abort bezelo kazdy snimek
      * i mimo REC (MOD39+ bylo kvuli nahravani); nahled RAW nepotrebuje ⇒ mimo REC STOP list jako FIRE B1527. */
-    if (!RECORDING) { sw_prev_nr++; return; }
+    if (!RECORDING) { sw_prev_nr++; rs_was = 0; return; }
+    if (!rs_was) { rs_was = 1; rs_n = 0; rs_sk = 0; sk_prev = 0; }   /* PL65: novy klip */
+    rs_n++;
     /* MOD58: MOD57 zbyla 3× -3 = snimky, ktere nedobehly „cisty“ (fl 4 = ch4 bezi s ~30 r., fl 0 = ch4 skoncil PRED STOPem) —
      * v 5 bezich je normalni snimek VZDY fl=1 (bezi, dojede do 400 us); 0/4/8 jen v poruchovych sekvencich ⇒ i ty zahodit. */
     /* fl 0 = RAW hotovy uz pred STOPem: nativne / pri nizsich fps NORMALNI stav ⇒ zahodit JEN hned po vadnem snimku */
@@ -1944,7 +1953,7 @@ static void sw_stop_wait(uint32_t *b)
         while ((MEM(0xC0F04400u) & 1u) && ((uint32_t)get_us_clock() - ta) < 200u) { }
         sw_ab++;
         if (MEM(0xC0F04400u) & 1u) { sw_abf++; fl |= 16u; }
-        if (sk_fn && RECORDING && lvfix_on) { sk_fn(1); sk_n++; sk_prev = 1; }   /* MOD56: roztrzeny snimek do komprese nepustit (cele REC, ne jen 15 s logu) */
+        if (sk_fn && RECORDING && lvfix_on && SK_OK()) { sk_fn(1); sk_n++; sk_prev = 1; if (!SKIP_ON) rs_sk++; }   /* PL65: jen start klipu */   /* MOD56: roztrzeny snimek do komprese nepustit (cele REC, ne jen 15 s logu) */
     }
     fr_note(fl, r, w);
     win_open();   /* MOD61 */
@@ -12123,8 +12132,8 @@ static void rl_write(uint32_t t0)
     FILE *f = FIO_CreateFile(fn);
     if (!f) { NotifyBox(4000, "Zapis logu selhal"); return; }
     char b[320]; int n;
-    n = snprintf(b, sizeof(b), "PLAY3 %s | REC start t=%d ms | rov preskoceno %d listu %d rychle %d prenauc %d | ZAHOZENO %d (z toho fl0 %d, fl4/8 %d; skip_fn %x) | flicker OFF %d/%d tab=%x +4=%x puvodni=%x | abort ch4 %d (selhal %d) | fix=%d arb=%d | konzole @%x idx @%x (idx=%d)\n",
-                 fn, (int)t0, (int)rc_skip, (int)rc_used, (int)rc_fast, (int)rc_relearn, (int)sk_n, (int)sk_n0, (int)sk_n4, (unsigned)sk_fn, (int)flk_n, (int)flk_rest, (unsigned)flk_cur, (unsigned)flk_cur4, (unsigned)flk_orig, (int)sw_ab, (int)sw_abf, (int)lvfix_on, (int)lvfix_arb, (unsigned)cs_buf, (unsigned)cs_idx, cs_idx ? (int)MEM(cs_idx) : -1);
+    n = snprintf(b, sizeof(b), LVFIX_BUILD " %s | REC start t=%d ms | start-skip %d | rov preskoceno %d listu %d rychle %d prenauc %d | ZAHOZENO %d (z toho fl0 %d, fl4/8 %d; skip_fn %x) | flicker OFF %d/%d tab=%x +4=%x puvodni=%x | abort ch4 %d (selhal %d) | fix=%d arb=%d | konzole @%x idx @%x (idx=%d)\n",
+                 fn, (int)t0, (int)rs_sk, (int)rc_skip, (int)rc_used, (int)rc_fast, (int)rc_relearn, (int)sk_n, (int)sk_n0, (int)sk_n4, (unsigned)sk_fn, (int)flk_n, (int)flk_rest, (unsigned)flk_cur, (unsigned)flk_cur4, (unsigned)flk_orig, (int)sw_ab, (int)sw_abf, (int)lvfix_on, (int)lvfix_arb, (unsigned)cs_buf, (unsigned)cs_idx, cs_idx ? (int)MEM(cs_idx) : -1);
     FIO_WriteFile(f, b, n);
     n = snprintf(b, sizeof(b), "\n=== CITACE (kumulativni od zapnuti) ===\nt_ms rec stop_listu cekano max_us to br start_listu zh\n");
     FIO_WriteFile(f, b, n);
@@ -12479,7 +12488,7 @@ static void ply_write(void)
     if (i >= 100) return;
     FILE *f = FIO_CreateFile(fn); if (!f) return;
     static char b[4096]; int n = 0;
-    n += snprintf(b + n, sizeof(b) - n, "PLAY3 %s | hook ret %d, volani %d | raw_buf MEM(0x25F50)=%x | pya_A %x %x %x %x %x | pya_B %x %x %x %x %x | DEV A %x B %x\n",
+    n += snprintf(b + n, sizeof(b) - n, LVFIX_BUILD " %s | hook ret %d, volani %d | raw_buf MEM(0x25F50)=%x | pya_A %x %x %x %x %x | pya_B %x %x %x %x %x | DEV A %x B %x\n",
                   fn, ply_ret, (int)ply_calls, (unsigned)MEM(0x25F1Cu + 0x34u), (unsigned)pya_A[0], (unsigned)pya_A[1], (unsigned)pya_A[2], (unsigned)pya_A[3], (unsigned)pya_A[4],
                   (unsigned)pya_B[0], (unsigned)pya_B[1], (unsigned)pya_B[2], (unsigned)pya_B[3], (unsigned)pya_B[4], (unsigned)DEVA_BASE, (unsigned)DEVB_BASE);
     n += snprintf(b + n, sizeof(b) - n, "ch13 dst %x ch14 dst %x ch0A %x\n", (unsigned)MEM(0xC0F26308u), (unsigned)MEM(0xC0F26408u), (unsigned)MEM(0xC0F04A08u));
@@ -15780,7 +15789,7 @@ static void rl_task(void *unused)
             rl_hn = 0; rl_lastrow = 0xFFFFFFFFu; rl_ns = 0;
             fr_n = 0; fr_on = 1;   /* MOD50 */
             cs_snap(cs0); for (int q = 0; q < PSET_N; q++) ps0[q] = pset_subn[q];   /* MOD63/64 */
-            sk_fn = (SKIP_ON && (void *)mlv_rec_skip_frames != (void *)ret_0) ? mlv_rec_skip_frames : 0;   /* MOD57/69 */
+            /* PL65: sk_fn nastaven uz pri startu modulu (lvfix_init), gating SK_OK() */
             /* MOD60: HP sonda MOD59 vypnuta (rusi casovani) */
             t0 = now; ts = now; rl_state = 1;
             rl_capture(); rl_sample(now);
@@ -15947,6 +15956,7 @@ static void sel_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { hk_calls[12
 static void vsp_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { hk_calls[13]++; vsp_hook_b(regs, stack, pc); }
 static unsigned int cam_dump_init(void)
 {
+    sk_fn = ((void *)mlv_rec_skip_frames != (void *)ret_0) ? mlv_rec_skip_frames : 0;   /* PL65: zahazovani jen na startu klipu (SK_OK) */
     lvfix_hold = (lvfix_cfg && lvfix_bootdly) ? 1 : 0;   /* PL35 */
     if (bs_on) { bs_active = 1; be_install(); bmp_fill(COLOR_BLACK, 0, 0, 720, 480); task_create("lvfix_boot", 0x1e, 0x1000, bs_task, 0); }   /* PL42: hned pri nacteni modulu; PL46 diag hacky */
     {   void *bb = fio_malloc(1440u * 100u + 64u);   /* PL40: cerna plocha pro DMA mazani pruhu (UYVY 0) */
