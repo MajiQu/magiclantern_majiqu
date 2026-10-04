@@ -2911,10 +2911,8 @@ static volatile int cm_ov_draw_on = 0, cm_ov_fix = 0;   /* CM35: hlidac prekryvu
  * (close_canon_menu prepina GUI rezim zpet). CM36 zhasinal displej jako CM21 ⇒ OBCAS ZPET V MENU: ML menu se zavira
  * prepinacem gui_sem (menu_task: dalsi give = otevrit); klavesa MENU dava give a zhasnuty displej / zmeneny Canon dialog
  * vyvola druhy gui_stop_menu z menu_redraw_task, kdyz menu jeste „je videt“ ⇒ zavrit + hned znovu otevrit.
- * CM37: displej NEZHASINAT — pri zaviraci klavese cerny prekryv (stejny jako Applying), menu se zavre jedinym give,
- * prepnuti Canonu probehne za prekryvem, prekryv pryc CM_EXIT_OV_MS po zavreni menu. */
-static volatile int cm_menu_applied = 0, cm_exit_ov = 0;
-#define CM_EXIT_OV_MS 400
+ * CM37/CM38: displej pri klavese NEZHASINAT — cerny prekryv, menu se zavre jedinym give; pak plny restart (viz CM38). */
+static volatile int cm_menu_applied = 0, cm_exit_ov = 0, cm_ov_plain = 0;   /* cm_ov_plain: prekryv bez textu (odchod) */
 static void cm_ov_start(int draw_now);
 static struct menu_entry cm_menu[];
 /* 5.7K 1x3 24p — zaznam mlv_lite (overeno 1920x2340 a 1360x2296; 2.39/2.35 vypocet skip_*) */
@@ -3117,14 +3115,16 @@ static void cm_move_to_top(void)
     m->children = e;
 }
 
-/* CM21 (04.10.): displej zhasnout UZ PRI STISKU tlacitka, ktere ML menu zavira — moduly dostanou klavesu DRIV nez
- * ML menu (gui-common.c: handle_module_keys pred handle_ml_menu_erase/keys). CM18/19 zhasinaly az v polling cbr po
- * zavreni menu ⇒ na ms videt zive LV v mezistavu (kaleidoskop 1x3 -> 3x3). TurnOffDisplay primo (ML ho vola taky
- * z GUI ulohy, debug.c MLEV_TURN_OFF_DISPLAY), neblokuje. Zavira: spoust napul, kos, MENU mimo podmenu/editaci/LV nahled.
- * Kdyby menu presto zustalo (napr. MENU zavrel jen napovedu) ⇒ polling displej vrati. */
+/* CM21/CM38 (04.10.): ODCHOD Z MENU se zmenou (neaplikovanou NEBO aplikovanou v menu SET) — moduly dostanou klavesu DRIV
+ * nez ML menu (gui-common.c: handle_module_keys pred handle_ml_menu_erase/keys). CM18/19 zhasinaly az po zavreni menu
+ * ⇒ na ms zive LV v mezistavu. CM21/CM36 zhasinaly displej UZ PRI KLAVESE ⇒ obcas ZPET V MENU: ML menu se zavira
+ * prepinacem gui_sem (kazdy give = zavrit/otevrit); klavesa dava give a zhasnuty displej / zmeneny Canon dialog vyvola
+ * druhy gui_stop_menu (menu_task / menu_redraw_task kontroluji jen „jeste videt“) ⇒ zavrit + znovu otevrit.
+ * CM38: pri klavese jen CERNY PREKRYV (bez textu; z GUI ulohy jen start hlidace) a klavesa projde ML menu = JEDINE
+ * zavreni; az je menu zavrene (polling) ⇒ zhasnout ⇒ plny restart LV (Pause/Resume, CM9) ⇒ prekryv pryc ⇒ rozsvitit.
+ * Zavira: spoust napul, kos, MENU mimo podmenu/editaci/LV nahled. Menu nezavrel do 500 ms ⇒ prekryv pryc. */
 extern int is_submenu_or_edit_mode_active();
 extern int menu_active_but_hidden();
-static volatile int cm_key_blank = 0;
 /* CM23: pomer, se kterym bezi zive LV (zmena pomeru v 1x3 = taky restart, at mlv_lite ukaze spravne rozliseni) */
 static int cm_lv_ratios = -1;
 static int cm_change_pending(void)
@@ -3147,13 +3147,9 @@ static unsigned int crop_rec_keypress_cbr(unsigned int key)
     int cm_close_key = gui_menu_shown() &&
         (key == MODULE_KEY_PRESS_HALFSHUTTER || key == MODULE_KEY_TRASH ||
          (key == MODULE_KEY_MENU && !is_submenu_or_edit_mode_active() && !menu_active_but_hidden()));
-    if (cm_close_key && cm_change_pending())       /* CM21: zmena se aplikuje az ted (restart LV) */
+    if (cm_close_key && (cm_change_pending() || cm_menu_applied) && !cm_ov_on)   /* CM38 */
     {
-        if (display_is_on()) call("TurnOffDisplay");
-        cm_key_blank = 1;
-    }
-    else if (cm_close_key && cm_menu_applied && !cm_ov_on)   /* CM37: uz aplikovano v menu ⇒ jen schovat prepnuti Canonu */
-    {
+        cm_ov_plain = 1;                           /* jen cerna (user: ne 2x „Applying“) */
         cm_ov_start(0);                            /* GUI uloha: zadne kresleni/cekani tady, hlidac nakresli hned */
         cm_exit_ov = get_ms_clock();
         return 1;                                  /* klavesu nechat ML menu (jedine zavreni) */
@@ -3398,6 +3394,7 @@ static void cm_ov_draw(int full)
     const char * m = cm_mode == 1 ? "5.7K 1x3" : cm_mode == 2 ? "1080p 3:2 3x3" : "OFF";
     char t[24]; snprintf(t, sizeof(t), "Applying %c", sp[(get_ms_clock() / 150) & 3]);
     int f1 = FONT(FONT_LARGE, COLOR_WHITE, COLOR_BLACK), f2 = FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK);
+    if (cm_ov_plain) { if (full) BMP_LOCK( bmp_fill(COLOR_BLACK, 0, 0, 720, 480); ) return; }   /* CM38: odchod = jen cerna */
     if (full)
     {
         BMP_LOCK(
@@ -3472,6 +3469,7 @@ static void cm_ov_stop(void)
 static void cm_lv_apply_menu(void)
 {
     if (!lv || RECORDING) return;
+    cm_ov_plain = 0;
     cm_ov_start(1);                                /* + zamek klaves (cm_ov_on) */
     crop_lv_target = crop_preset_index;            /* CM19: lvfix se prepne ted (50 ms tick), pod prekryvem */
     msleep(300);
@@ -3498,8 +3496,12 @@ static void cm_lv_apply_menu(void)
 
 static void cm_lv_apply(int in_menu)   /* CM23: in_menu = potvrzeno SET v otevrenem menu */
 {
-    if (!cm_change_pending()) return;
-    if (in_menu) { cm_lv_apply_menu(); return; }   /* CM34 */
+    if (in_menu) { if (cm_change_pending()) cm_lv_apply_menu(); return; }   /* CM34 */
+    /* CM38: odchod z menu — restart i po aplikaci v menu (zoom bounce), user: plny restart = jistota cisteho LV */
+    int force = cm_menu_applied;
+    cm_menu_applied = 0;
+    if (!cm_change_pending() && !(force && lv && !RECORDING && is_movie_mode())) { cm_ov_stop(); cm_exit_ov = 0; return; }
+    if (cm_exit_ov) msleep(150);                   /* close_canon_menu (GUI rezim zpet na LV) dobehne za prekryvem */
     /* CM18: prechod ZA ZHASNUTYM DISPLEJEM — user: po zavreni menu „rozpadnuty“ obraz (mezistav: zive 1x3 uz bez lvfix,
      * pak re-init Canonu), blikne ~1 s. Ruční 2x MENU ten mezistav schova za Canon menu; tady displej vypnout hned na
      * hrane zavreni menu a zapnout az po ustaleni noveho rezimu. Cerna BMP (CM12) nestaci — clrscr v PauseLiveView a
@@ -3507,7 +3509,7 @@ static void cm_lv_apply(int in_menu)   /* CM23: in_menu = potvrzeno SET v otevre
     display_off();
     crop_lv_target = crop_preset_index;            /* CM19: lvfix se prepne az TED, za zhasnutym displejem */
     msleep(300);                                   /* menu se mohlo hned znovu otevrit; lvfix (50 ms tick) se vypne/zapne v zivem LV */
-    if (gui_menu_shown() || !lv || RECORDING) { display_on(); cm_key_blank = 0; if (gui_menu_shown()) cm_menu_was_shown = 1; return; }
+    if (gui_menu_shown() || !lv || RECORDING) { cm_ov_stop(); cm_exit_ov = 0; display_on(); if (gui_menu_shown()) cm_menu_was_shown = 1; return; }
     info_led_on();
     gui_uilock(UILOCK_EVERYTHING);
     PauseLiveView();
@@ -3515,8 +3517,8 @@ static void cm_lv_apply(int in_menu)   /* CM23: in_menu = potvrzeno SET v otevre
     gui_uilock(UILOCK_NONE);
     for (int i = 0; i < 30 && (!lv || LV_PAUSED); i++) msleep(100);
     msleep(700);                                   /* prvni snimky po re-initu */
+    cm_ov_stop(); cm_exit_ov = 0;                  /* CM38: za zhasnutym displejem */
     display_on();                                  /* po uilock NONE (fake tlacitko) */
-    cm_key_blank = 0;
     info_led_off();
     cm_lv_restarts++;
     lv_dirty = 0;                                  /* zadny zoom bounce po restartu */
@@ -3531,21 +3533,8 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
     else if (cm_menu_was_shown) { cm_menu_was_shown = 0; cm_lv_apply(0); }   /* CM9 */
     if (cm_confirm) { cm_confirm = 0; if (gui_menu_shown()) cm_lv_apply(1); }   /* CM23 */
     if (!lv) cm_lv_ratios = ratios;                /* CM23: start LV pouzije aktualni pomer */
-    if (cm_exit_ov)                                /* CM37: odchod z menu po aplikaci — prekryv pryc az na hotove LV */
-    {
-        if (!gui_menu_shown())
-        {
-            msleep(CM_EXIT_OV_MS);                 /* close_canon_menu (GUI rezim zpet na LV) za prekryvem */
-            cm_ov_stop(); cm_exit_ov = 0; cm_menu_applied = 0;
-        }
-        else if ((int)get_ms_clock() - cm_exit_ov > 500) { cm_ov_stop(); cm_exit_ov = 0; }   /* menu nezavrel ⇒ zpet do menu */
-    }
-    if (!gui_menu_shown() && !cm_exit_ov) cm_menu_applied = 0;   /* menu zavrene jinak */
-    if (cm_key_blank && (gui_menu_shown() || !cm_change_pending()))   /* CM21: menu nezavrel / nic k aplikaci ⇒ displej zpet */
-    {
-        msleep(200);
-        if (cm_key_blank && (gui_menu_shown() || !cm_change_pending())) { cm_key_blank = 0; display_on(); }
-    }
+    if (cm_exit_ov && gui_menu_shown() && (int)get_ms_clock() - cm_exit_ov > 500) { cm_ov_stop(); cm_exit_ov = 0; }   /* CM38: menu nezavrel */
+    if (!gui_menu_shown() && !cm_exit_ov) cm_menu_applied = 0;   /* menu zavrene (a odchod vyrizen) */
     if (!lv || (!gui_menu_shown() && !RECORDING)) crop_lv_target = crop_preset_index;   /* CM19 (po cm_lv_apply; za REC lvfix nemenit) */
     cm_raw_find();    /* CM22 (CM5 cm_mlv_apply nahrazeno zapisem pri vyberu) */
     if (!cm_mode && crop_presets[crop_preset_cfg] == CROP_PRESET_OFF && bitdepth_cfg && !gui_menu_shown())
