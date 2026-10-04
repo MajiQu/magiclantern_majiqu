@@ -1428,7 +1428,7 @@ static void FAST adtg_hook_body(uint32_t* regs, uint32_t* stack, uint32_t pc)
 /* CM7 (04.10.2026) MERENI pro lvfix: cena hooku ADTG/CMOS v okne STOP→START a zda se seriove seznamy za REC meni.
  * st[]: 0 adtg volani, 1 adtg slov, 2 adtg seznam shodny s minulym (klic orig. ukazatel+cs), 3 zmeneny, 4 adtg us,
  *       5 cmos volani, 6 cmos slov, 7 cmos shodny, 8 cmos zmeneny, 9 cmos us, 10 prvni zmeneny klic (ptr), 11 verze. Jen za RECORDING. */
-static uint32_t sio_st[12] = { [11] = 7 };
+static uint32_t sio_st[12] = { [11] = 8 };   /* CM8: [2]=cache hit, [3]=miss (ADTG) */
 static uint32_t sio_key[32], sio_sum[32];
 uint32_t * crop_rec_sio_stats(void) { return sio_st; }
 static void sio_note(uint32_t key, uint32_t *lst, int base)
@@ -1441,13 +1441,42 @@ static void sio_note(uint32_t key, uint32_t *lst, int base)
         if (!sio_key[k]) { sio_key[k] = key; sio_sum[k] = h; return; }
     }
 }
+/* CM8 (04.10.2026): CACHE vystupu adtg_hook za REC. CM7 namerilo: hook stoji ~446 us/snimek PRIMO v okne STOP→START (9 volani)
+ * a vystupni seznamy se za REC NEMENI (0 zmen z 3258) ⇒ pri shodnem vstupu (klic Canon ukazatel+cs, FNV hash slov) vratit ulozeny
+ * vystup a jen zopakovat vedlejsi ucinek (prepis blanking registru v puvodnim seznamu kvuli indikatorum). Jinak plny vypocet.
+ * Jen za RECORDING; cache se maze pri kazdem startu REC. */
+#define AC_N 16
+#define AC_W 96
+static uint32_t ac_key[AC_N], ac_in[AC_N], ac_len[AC_N], ac_out[AC_N][AC_W], ac_used = 0, ac_rec = 0, ac_hit = 0, ac_miss = 0;
 static void FAST adtg_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
-    if (!RECORDING) { adtg_hook_body(regs, stack, pc); return; }
-    uint32_t key = regs[1] ^ (regs[0] << 28), t = get_us_clock();
-    adtg_hook_body(regs, stack, pc);
-    sio_st[4] += get_us_clock() - t; sio_st[0]++;
-    sio_note(key, (uint32_t *)regs[1], 0);
+    if (!RECORDING) { ac_rec = 0; adtg_hook_body(regs, stack, pc); return; }
+    if (!ac_rec) { ac_rec = 1; ac_used = 0; }                       /* novy REC ⇒ prazdna cache */
+    uint32_t t = get_us_clock();
+    uint32_t key = regs[1] ^ (regs[0] << 28);
+    uint32_t *in = (uint32_t *)regs[1], n = 0, h = 2166136261u;
+    for (uint32_t *b = in; b && *b != 0xFFFFFFFF && n < AC_W; b++, n++) h = (h ^ *b) * 16777619u;
+    int k = -1;
+    for (uint32_t i = 0; i < ac_used; i++) if (ac_key[i] == key) { k = (int)i; break; }
+    if (k >= 0 && ac_in[k] == h && ac_len[k] == n && n < AC_W && is_supported_mode() && cmos_vidmode_ok) {
+        fps_override_shutter_blanking();                            /* jako telo hooku (levne, kdyz FPS override vyp.) */
+        const int bz = (is_5D3) ? 0x805E : 0x805F, bn = (is_5D3) ? 0x8060 : 0x8061;
+        for (uint32_t i = 0; i < n; i++) { int reg = in[i] >> 16; if (reg == bz || reg == bn) *(uint16_t *)&in[i] = (uint16_t)ac_out[k][i]; }
+        regs[1] = (uint32_t)ac_out[k];
+        ac_hit++; sio_st[2]++;
+    } else {
+        adtg_hook_body(regs, stack, pc);
+        uint32_t *out = (uint32_t *)regs[1], m = 0;
+        if (out != in && n < AC_W) {
+            while (m < AC_W - 1 && out[m] != 0xFFFFFFFF) m++;
+            if (m == n) {
+                if (k < 0 && ac_used < AC_N) k = (int)ac_used++;
+                if (k >= 0) { ac_key[k] = key; ac_in[k] = h; ac_len[k] = n; for (uint32_t i = 0; i <= m; i++) ac_out[k][i] = out[i]; }
+            }
+        }
+        ac_miss++; sio_st[3]++;
+    }
+    sio_st[1] += n; sio_st[4] += get_us_clock() - t; sio_st[0]++;
 }
 static void FAST cmos_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
