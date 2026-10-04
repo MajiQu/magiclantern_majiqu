@@ -3128,8 +3128,11 @@ static int cm_on_cursor(void)
     return m && m->selected && cm_menu[0].selected;
 }
 static volatile int cm_confirm = 0;
+static volatile int cm_in_sub = 0;                 /* CM31: SET prisel v podmenu Crop mood */
+static volatile int cm_ov_on = 0;                  /* CM31: prekryv „Applying…“ aktivni (zamek klaves) */
 static unsigned int crop_rec_keypress_cbr(unsigned int key)
 {
+    if (cm_ov_on && key >= MODULE_KEY_PRESS_HALFSHUTTER && key <= MODULE_KEY_UNPRESS_DP) return 0;   /* CM31: zamek */
     if (gui_menu_shown() && cm_change_pending() &&
         (key == MODULE_KEY_PRESS_HALFSHUTTER || key == MODULE_KEY_TRASH ||
          (key == MODULE_KEY_MENU && !is_submenu_or_edit_mode_active() && !menu_active_but_hidden())))
@@ -3144,6 +3147,7 @@ static unsigned int crop_rec_keypress_cbr(unsigned int key)
     if (gui_menu_shown() && key == MODULE_KEY_PRESS_SET && cm_on_cursor() && cm_change_pending())
     {
         cm_confirm = 1;
+        cm_in_sub = is_submenu_or_edit_mode_active() && !get_menu_edit_mode();
         if (!get_menu_edit_mode()) return 0;
     }
     
@@ -3360,6 +3364,79 @@ static volatile uint32_t cm_lv_restarts = 0;
  * ⇒ po zavreni menu na ms rozpadly obraz pred zhasnutim). Prepina se v cm_lv_apply za zhasnutym displejem; mimo LV
  * a mimo menu = crop_preset_index (start LV pouzije novy rezim). */
 int crop_lv_target = 1;
+/* CM31 (04.10.) — CERNY PREKRYV „Applying…“ po dobu prepnuti potvrzeneho v menu (navrh usera) + navrat menu.
+ * Zmena Canon GUI rezimu (ML menu = 86 / 0) behem restartu LV nebo kratce po nem ⇒ 3x3 v polostavu (CM23–CM30), proto
+ * menu zpet az po bezpecne dobe (CM_REOPEN_MS od startu LV, CM26 = cisty) — a do te doby misto ziveho LV cerna obrazovka.
+ * Postup prevzat z boot screen lvfix (PL39–PL49, overeno): hlidac a 25 ms (BMP zapnuta? kontrolni body cerne? jinak
+ * prekreslit do skryteho bufferu), Canon nekresli (front buffer vypnut), ML clrscr / canon fb enable / NotifyBox = bx lr.
+ * Navic bmp_off = bx lr: menu_open (piggyback_canon_menu) vypina BMP na ~200 ms ⇒ jinak problikne LV pred menu.
+ * Klavesy po dobu prekryvu spolknute (zamek; MLEV_* jako display_on jdou drive nez moduly, gui-common.c). */
+#define CM_REOPEN_MS 2700
+void bmp_draw_to_idle(int); void bmp_idle_copy(int, int); int bmp_is_on(void); uint8_t bmp_getpixel(int x, int y);
+void canon_gui_disable_front_buffer(int); void canon_gui_enable_front_buffer(int);
+static volatile int cm_ov_run = 0;
+static uint32_t cm_ov_addr[4]; static int cm_ov_ret[4] = { -1, -1, -1, -1 };
+static void cm_ov_draw(int full)
+{
+    static const char sp[4] = { '|', '/', '-', '\\' };
+    const char * m = cm_mode == 1 ? "5.7K 1x3" : cm_mode == 2 ? "1080p 3:2 3x3" : "OFF";
+    char t[24]; snprintf(t, sizeof(t), "Applying %c", sp[(get_ms_clock() / 150) & 3]);
+    int f1 = FONT(FONT_LARGE, COLOR_WHITE, COLOR_BLACK), f2 = FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK);
+    if (full)
+    {
+        BMP_LOCK(
+            bmp_draw_to_idle(1);
+            bmp_fill(COLOR_BLACK, 0, 0, 720, 480);
+            bmp_printf(f1, 360 - bmp_string_width(f1, "Crop mood") / 2, 170, "Crop mood");
+            bmp_printf(f1, 360 - bmp_string_width(f1, m) / 2, 215, "%s", m);
+            bmp_printf(f2, 360 - bmp_string_width(f2, "Applying |") / 2, 275, "%s", t);
+            bmp_idle_copy(1, 0);
+            bmp_draw_to_idle(0);
+        )
+    }
+    else bmp_printf(f2, 360 - bmp_string_width(f2, "Applying |") / 2, 275, "%s", t);   /* jen tocitko */
+}
+static void cm_ov_task(void * unused)
+{
+    static const short px[8][2] = { { 4, 4 }, { 715, 4 }, { 4, 475 }, { 715, 475 }, { 360, 40 }, { 360, 440 }, { 100, 240 }, { 620, 240 } };
+    int drawn = 0;
+    while (cm_ov_on)
+    {
+        if (gui_menu_shown()) { msleep(25); continue; }   /* menu se kresli samo (navrat menu) */
+        if (!bmp_is_on()) bmp_on();
+        int bad = 0;
+        for (int k = 0; k < 8 && !bad; k++) if (bmp_getpixel(px[k][0], px[k][1]) != COLOR_BLACK) bad = 1;
+        cm_ov_draw(bad || !drawn);
+        drawn = 1;
+        msleep(25);
+    }
+    cm_ov_run = 0;
+}
+static void cm_ov_start(void)
+{
+    cm_ov_addr[0] = (uint32_t)&clrscr;
+    cm_ov_addr[1] = (uint32_t)&canon_gui_enable_front_buffer;
+    cm_ov_addr[2] = (uint32_t)&NotifyBox;
+    cm_ov_addr[3] = (uint32_t)&bmp_off;
+    canon_gui_disable_front_buffer(0);
+    for (int i = 0; i < 4; i++)
+        cm_ov_ret[i] = patch_instruction(cm_ov_addr[i], *(uint32_t *)cm_ov_addr[i], 0xE12FFF1E, "crop_rec: Applying overlay");
+    cm_ov_on = cm_ov_run = 1;
+    task_create("cm_overlay", 0x1a, 0x1000, cm_ov_task, 0);
+}
+static void cm_ov_stop(void)
+{
+    if (!cm_ov_on) return;
+    cm_ov_on = 0;
+    for (int i = 0; i < 20 && cm_ov_run; i++) msleep(10);
+    for (int i = 0; i < 4; i++) if (cm_ov_ret[i] == 0) { unpatch_memory(cm_ov_addr[i]); cm_ov_ret[i] = -1; }
+    if (!gui_menu_shown())   /* menu se nevratilo ⇒ odkryt LV (menu si front buffer drzi samo, zavreni ho vrati) */
+    {
+        bmp_fill(COLOR_EMPTY, 0, 0, 720, 480);
+        canon_gui_enable_front_buffer(0);
+        redraw();
+    }
+}
 static void cm_lv_apply(int in_menu)   /* CM23: in_menu = potvrzeno SET v otevrenem menu */
 {
     if (!cm_change_pending()) return;
@@ -3373,7 +3450,9 @@ static void cm_lv_apply(int in_menu)   /* CM23: in_menu = potvrzeno SET v otevre
         gui_stop_menu();
         for (int i = 0; i < 20 && gui_menu_shown(); i++) msleep(50);
         msleep(200);                               /* close_canon_menu: SetGUIRequestMode(0) + 100 ms */
+        cm_ov_start();                             /* CM31: displej je zhasnuty ⇒ prekryv pripraveny, nez Canon rozsviti */
     }
+    int in_sub = in_menu && cm_in_sub;             /* CM31: zjisteno pri SET (menu je ted zavrene) */
     /* CM18: prechod ZA ZHASNUTYM DISPLEJEM — user: po zavreni menu „rozpadnuty“ obraz (mezistav: zive 1x3 uz bez lvfix,
      * pak re-init Canonu), blikne ~1 s. Ruční 2x MENU ten mezistav schova za Canon menu; tady displej vypnout hned na
      * hrane zavreni menu a zapnout az po ustaleni noveho rezimu. Cerna BMP (CM12) nestaci — clrscr v PauseLiveView a
@@ -3381,13 +3460,14 @@ static void cm_lv_apply(int in_menu)   /* CM23: in_menu = potvrzeno SET v otevre
     display_off();
     crop_lv_target = crop_preset_index;            /* CM19: lvfix se prepne az TED, za zhasnutym displejem */
     msleep(300);                                   /* menu se mohlo hned znovu otevrit; lvfix (50 ms tick) se vypne/zapne v zivem LV */
-    if ((!in_menu && gui_menu_shown()) || !lv || RECORDING) { display_on(); cm_key_blank = 0; if (gui_menu_shown()) cm_menu_was_shown = 1; return; }
+    if ((!in_menu && gui_menu_shown()) || !lv || RECORDING) { cm_ov_stop(); display_on(); cm_key_blank = 0; if (gui_menu_shown()) cm_menu_was_shown = 1; return; }
     info_led_on();
     gui_uilock(UILOCK_EVERYTHING);
     PauseLiveView();
     ResumeLiveView();
     gui_uilock(UILOCK_NONE);
     for (int i = 0; i < 30 && (!lv || LV_PAUSED); i++) msleep(100);
+    int t_lv = get_ms_clock();                     /* CM31 */
     msleep(700);                                   /* prvni snimky po re-initu */
     display_on();                                  /* po uilock NONE (fake tlacitko) */
     cm_key_blank = 0;
@@ -3396,7 +3476,19 @@ static void cm_lv_apply(int in_menu)   /* CM23: in_menu = potvrzeno SET v otevre
     lv_dirty = 0;                                  /* zadny zoom bounce po restartu */
     cm_lv_ratios = ratios;                         /* CM23 */
     msleep(500);                                   /* at raw_info / mlv_lite vidi novy rezim */
-    if (in_menu && gui_menu_shown()) menu_redraw();
+    if (in_menu)                                   /* CM31: pod prekryvem pockat, pak menu tam, kde user potvrdil */
+    {
+        while ((int)get_ms_clock() - t_lv < CM_REOPEN_MS && lv && !RECORDING) msleep(20);
+        if (lv && !RECORDING && !gui_menu_shown())
+        {
+            gui_open_menu();                       /* vyber zalozky/polozky ML pamatuje; menu_open nuluje jen podmenu */
+            for (int i = 0; i < 20 && !gui_menu_shown(); i++) msleep(50);
+            if (in_sub && gui_menu_shown()) menu_open_submenu(0);   /* podmenu vybrane polozky = Crop mood */
+            menu_redraw();
+            msleep(150);                           /* redraw flood (menu.c) */
+        }
+        cm_ov_stop();
+    }
 }
 
 static unsigned int crop_rec_polling_cbr(unsigned int unused)
