@@ -15847,6 +15847,12 @@ static void rl_task(void *unused)
         bootscr_step(now);   /* PL39 */
         /* PL68: obnova FIRE po REC — 1: cekat na bezici LV; 2 s mereni (dv_s_* 1×/s); nezdravy ⇒ lv_bounce (MENU ⇒ zkouset do 10 s) */
         if (!pr_cbr && was && !RECORDING) { pr_state = 1; pr_t = now; pr_n++; pr_bounce = 0; pr_full0 = pr_rows0 = pr_full1 = 0; pr_why = 0; }   /* bez callbacku: konec RECORDING */
+        /* PL80: tataz kontrola zdravi FIRE i po KAZDEM jinem startu LV (Crop mood restart 3x3 -> 1x3, Canon MENU) — dosud jen
+         * po bootu (bs) a po REC. User 04.10. (PL79): po prepnuti do 1x3 se nahled seka = FIRE nabehl nezdrave (boot: 7–8 sn/s
+         * ⇒ 1 reinit). Pri bootu resi bs (bs_active), po REC callback; tady hrana lv 0 -> 1 mimo ne. */
+        {   static int lv_prev = 1;
+            if (lv && !lv_prev && !bs_active && !RECORDING && !pl_on && lvfix_on && !pr_state) { pr_state = 1; pr_t = now; pr_n++; pr_bounce = 0; pr_full0 = pr_rows0 = pr_full1 = 0; pr_why = 0; }
+            lv_prev = lv; }
         if (pr_state && RECORDING) pr_state = 0;                       /* novy klip driv nez obnova ⇒ nechat byt */
         if (pr_state == 1 && now - pr_t >= 2200u && lv && !LV_PAUSED && lvfix_on && lv_dispsize == 1) {
             int healthy = pset_armed && decl_gate() && dv_s_full >= 12u && dv_lastrows >= 2200u && dv_lastrows != 0xFFFFu && !wd_frozen;
