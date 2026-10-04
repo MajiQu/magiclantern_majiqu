@@ -3363,19 +3363,9 @@ int crop_lv_target = 1;
 static void cm_lv_apply(int in_menu)   /* CM23: in_menu = potvrzeno SET v otevrenem menu */
 {
     if (!cm_change_pending()) return;
-    /* CM24/CM25: kde v menu user potvrdil (podmenu Crop mood / hlavni seznam Movie).
-     * CM25: ML menu zavreme SAMI a pockame — menu_task zavira menu pri vypnutem displeji (menu.c, !DISPLAY_IS_ON)
-     * v nahodnem okamziku sveho 500ms cyklu ⇒ v CM23/24 se zavirani (close_canon_menu ⇒ SetGUIRequestMode(0)) prekryvalo
-     * s Pause/ResumeLiveView (PauseLiveView pri MENU_MODE nic neudela) ⇒ kaleidoskop 1x3 -> 3x3; a znovuotevrene menu
-     * pri zhasnutem displeji zavrel znovu ⇒ podmenu ztracene. Ted: zavrit ⇒ presne cesta zavreni menu (CM9/CM21) ⇒ otevrit. */
+    /* CM24/CM26: kde v menu user potvrdil (podmenu Crop mood / hlavni seznam Movie). ML menu se pri restartu zavre samo
+     * (menu_task zavira menu pri vypnutem displeji, menu.c !DISPLAY_IS_ON) — to je v poradku (CM23 = cisty restart). */
     int in_sub = in_menu && is_submenu_or_edit_mode_active() && !get_menu_edit_mode();
-    if (in_menu)
-    {
-        display_off();                             /* jako CM21: nejdriv zhasnout, pak zavrit (jinak mezistav na ms) */
-        gui_stop_menu();
-        for (int i = 0; i < 20 && gui_menu_shown(); i++) msleep(50);
-        msleep(200);                               /* close_canon_menu: SetGUIRequestMode(0) + 100 ms */
-    }
     /* CM18: prechod ZA ZHASNUTYM DISPLEJEM — user: po zavreni menu „rozpadnuty“ obraz (mezistav: zive 1x3 uz bez lvfix,
      * pak re-init Canonu), blikne ~1 s. Ruční 2x MENU ten mezistav schova za Canon menu; tady displej vypnout hned na
      * hrane zavreni menu a zapnout az po ustaleni noveho rezimu. Cerna BMP (CM12) nestaci — clrscr v PauseLiveView a
@@ -3391,23 +3381,27 @@ static void cm_lv_apply(int in_menu)   /* CM23: in_menu = potvrzeno SET v otevre
     gui_uilock(UILOCK_NONE);
     for (int i = 0; i < 30 && (!lv || LV_PAUSED); i++) msleep(100);
     msleep(700);                                   /* prvni snimky po re-initu */
-    if (in_menu && !gui_menu_shown())              /* CM24: vratit menu presne tam, kde user potvrdil (napr. pak jeste fps) */
-    {
-        gui_open_menu();                           /* vyber zalozky/polozky ML pamatuje; menu_open nuluje jen podmenu */
-        for (int i = 0; i < 20 && !gui_menu_shown(); i++) msleep(50);
-        if (in_sub && gui_menu_shown()) menu_open_submenu(0);   /* podmenu vybrane polozky = Crop mood */
-        menu_redraw();
-        msleep(300);                               /* piggyback 200 ms + prvni prekresleni; displej musi svitit driv, nez
-                                                    * menu_task (500 ms po otevreni) zkontroluje DISPLAY_IS_ON */
-    }
-    display_on();                                  /* po uilock NONE (fake tlacitko); az s vykreslenym menu */
+    display_on();                                  /* po uilock NONE (fake tlacitko) */
     cm_key_blank = 0;
     info_led_off();
     cm_lv_restarts++;
     lv_dirty = 0;                                  /* zadny zoom bounce po restartu */
     cm_lv_ratios = ratios;                         /* CM23 */
     msleep(500);                                   /* at raw_info / mlv_lite vidi novy rezim */
-    if (in_menu && gui_menu_shown()) menu_redraw();
+    /* CM26: menu vratit, kde user potvrdil — ale az LV dobehne. Test 04.10.: CM24/25 otevrely menu ~0,7 s po startu
+     * LV ⇒ 3x3 smrskle uprostred (spravi 2x MENU); CM23 bez otevreni cisty, rucni otevreni po par s taky. Otevreni ML
+     * menu prepne Canon GUI rezim (piggyback SetGUIRequestMode(86)) ⇒ zrejme moc brzy pro dokonceni displeje LV. */
+    if (in_menu && !gui_menu_shown() && lv && !RECORDING)
+    {
+        msleep(1500);                              /* celkem ~2 s po rozbehnuti LV (700 + 500 + 1500 ms ... viz vyse) */
+        if (!gui_menu_shown() && lv && !RECORDING)
+        {
+            gui_open_menu();                       /* vyber zalozky/polozky ML pamatuje; menu_open nuluje jen podmenu */
+            for (int i = 0; i < 20 && !gui_menu_shown(); i++) msleep(50);
+            if (in_sub && gui_menu_shown()) menu_open_submenu(0);   /* podmenu vybrane polozky = Crop mood */
+            menu_redraw();
+        }
+    }
 }
 
 static unsigned int crop_rec_polling_cbr(unsigned int unused)
