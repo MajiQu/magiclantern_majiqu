@@ -3290,30 +3290,26 @@ static void cm_lv_apply(void)
     if (!is_5D3 || !lv || RECORDING || !is_movie_mode()) return;
     int active = patch_active ? crop_preset : CROP_PRESET_OFF;
     if (CROP_PRESET_MENU == active) return;
+    bmp_fill(COLOR_BLACK, 0, 0, 720, 480);         /* CM12: hned po zavreni menu cerna */
     msleep(300);                                   /* menu se mohlo hned znovu otevrit */
     if (gui_menu_shown()) { cm_menu_was_shown = 1; return; }
-    if (!lv || RECORDING) return;
+    if (!lv || RECORDING) { bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); return; }
+    /* CM12: user (CM11): zoom bounce = zaseknuty 1x3 / stlaceny 3x3 uprostred ⇒ zpet Pause/Resume pro oba smery,
+     * DELSI pauza (Canon MENU ma LV zastavene radove sekundy) a cela zmena ZA CERNOU: po zavreni menu cerna obrazovka,
+     * odkryt az kdyz LV bezi a ustalilo se (lvfix FIRE / nativ). */
     info_led_on();
     gui_uilock(UILOCK_EVERYTHING);
-    if (CROP_PRESET_MENU == CROP_PRESET_OFF && lv_dispsize == 1)
-    {
-        /* CM11: do nativu (OFF / 3x3) zoom bounce — Pause/Resume tu nechal TMAVOU obrazovku (user CM10, 1x3 -> 3x3;
-         * lvfix PL48 zna totez: „Pause/Resume zhasina obrazovku“ ⇒ lv_bounce pres zoom). Hooky sundá update_patch()
-         * z PROP_LV_DISPSIZE v x5; 300 ms v x5 = lvfix (50 ms tick) vrati te2 radek pred initem x1. */
-        set_zoom(5);
-        msleep(300);
-        set_zoom(1);
-    }
-    else
-    {
-        PauseLiveView();
-        msleep(200);                               /* CM10: lvfix vrati te2/FIRE PRED initem */
-        ResumeLiveView();
-    }
+    PauseLiveView();                               /* (clrscr uvnitr) */
+    bmp_fill(COLOR_BLACK, 0, 0, 720, 480);
+    msleep(1000);                                  /* CM10 200 ms ⇒ tmava obrazovka po 1x3 -> 3x3; lvfix vrati te2 v 50 ms */
+    ResumeLiveView();
+    bmp_fill(COLOR_BLACK, 0, 0, 720, 480);
     gui_uilock(UILOCK_NONE);
-    info_led_off();
     for (int i = 0; i < 30 && (!lv || LV_PAUSED); i++) msleep(100);
-    if (lv && !display_is_on()) display_on();      /* CM11: pojistka, kdyby displej zustal zhasnuty */
+    if (lv && !display_is_on()) display_on();      /* pojistka, kdyby displej zustal zhasnuty */
+    for (int i = 0; i < 15; i++) { msleep(100); if (gui_menu_shown()) break; bmp_fill(COLOR_BLACK, 0, 0, 720, 480); }   /* ~1,5 s ustaleni pod cernou */
+    if (!gui_menu_shown()) bmp_fill(COLOR_EMPTY, 0, 0, 720, 480);
+    info_led_off();
     cm_lv_restarts++;
     lv_dirty = 0;                                  /* zadny zoom bounce po restartu */
     msleep(500);                                   /* at raw_info / mlv_lite vidi novy rezim */
