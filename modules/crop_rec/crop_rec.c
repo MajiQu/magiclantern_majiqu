@@ -2899,12 +2899,13 @@ static struct menu_entry bitdepth_menu[] =
  * crop_preset_index/ratios/set_25fps/bitdepth z Crop mood; jinak ze starych *_cfg (Presets/Ratio/Bitdepth beze zmeny
  * chovani). Stare menu pak pujde smazat. Pozice: 1. polozka Movie (cm_move_to_top), poradi zbytku beze zmeny. */
 static CONFIG_INT("crop.cm_mode",   cm_mode,   0);   /* 0 OFF, 1 1x3, 2 3x3 */
-static volatile int cm_mlv_pending = 0;            /* CM5: po zavreni menu nastavit mlv_lite (rozliseni + pomer) */
 static CONFIG_INT("crop.cm_preset", cm_preset, 0);   /* 1x3: 0 = 5.7K */
 static CONFIG_INT("crop.cm_ar",     cm_ar,     0);   /* 0 2.46, 1 2.39, 2 2.35, 3 16:9 */
 static CONFIG_INT("crop.cm_fps",    cm_fps,    0);   /* 0 = 23.976 (jedina overena) */
 static CONFIG_INT("crop.cm_bits",   cm_bits,   0);   /* 0 = 14 bit (jedina overena) */
 static int cm_dummy = 0;
+static void cm_mlv_set(void);                       /* CM22 */
+static struct menu_entry cm_menu[];
 /* 5.7K 1x3 24p — zaznam mlv_lite (overeno 1920x2340 a 1360x2296; 2.39/2.35 vypocet skip_*) */
 static const int    cm_57w[4] = { 1920, 1808, 1808, 1360 };
 static const int    cm_57h[4] = { 2340, 2268, 2300, 2296 };
@@ -2937,23 +2938,94 @@ static MENU_SELECT_FUNC(cm_mode_select)
     int m = cm_mode + delta; while (m < 0) m += 3; while (m > 2) m -= 3;   /* OFF / 1x3 / 3x3 */
     cm_mode = m;
     cm_sync();
-    cm_mlv_pending = 1;
+    cm_mlv_set();
 }
-/* CM5: mlv_lite rozliseni + pomer pro rezim — jednou, z polling cbr, az je menu zavrene */
-static void cm_mlv_apply(void)
+/* CM22 (04.10.) — rozliseni v menu HNED po zmene Crop mood, bez zavreni menu (jen zobrazeni; restart LV dal az pri
+ * zavreni menu, CM9/CM21).
+ * mlv_lite pocita „RAW video ON, WxH“ z raw_info BEZICIHO LV (update_resolution_params) ⇒ novy rezim zna az po
+ * restartu. Proto:
+ *  1) volby mlv_lite (Resolution / Aspect ratio) zapsat HNED pri vyberu, primo do priv (= „easy path“
+ *     menu_set_str_value_from_script). CM5 je nastavoval az po zavreni menu z pollingu, protoze hard path pro „5796“
+ *     (posledni volba, mimo smycku i < max) cykli resolution_change_fine_value, ktera sirku orizne na max_res_x
+ *     BEZICIHO rezimu ⇒ ve 3x3 by 5796 nikdy nenastavila. Zapis priv zadny takovy strop nema.
+ *  2) radky mlv_lite „RAW video“ a „Resolution“ obalit: kdyz ceka zmena rezimu (cm_change_pending), ukazat rozmer
+ *     z tabulky Crop mood; jinak (a po restartu) zive cislo mlv_lite beze zmeny.
+ * mlv_lite (binarka na karte) se nemeni. */
+static struct menu_entry * cm_raw_main = 0, * cm_raw_res = 0, * cm_raw_ar = 0;
+static void (*cm_raw_main_orig)(struct menu_entry *, struct menu_display_info *) = 0;
+static void (*cm_raw_res_orig)(struct menu_entry *, struct menu_display_info *) = 0;
+static struct menu_entry * cm_child(struct menu_entry * e, const char * name)
 {
-    if (!cm_mlv_pending || gui_menu_shown()) return;
-    cm_mlv_pending = 0;
-    if (cm_mode == 1) {   /* 5.7K: plna sirka; pomer 2.46 = mlv „16:9“ (jako custom mode 5.7K2.46), ostatni vnuti crop_rec (ratios) */
-        menu_set_str_value_from_script("RAW video", "Resolution", "5796", 11);
-        if ((cm_ar & 3) == 0) menu_set_str_value_from_script("RAW video", "Aspect ratio", "16:9", 10);
+    for (struct menu_entry * c = e ? e->children : 0; c; c = c->next)
+        if (c->name && streq(c->name, name)) return c;
+    return 0;
+}
+/* volba podle textu (overit, ze index je opravdu ta hodnota — jina verze mlv_lite ⇒ nic nezapsat) */
+static void cm_pick(struct menu_entry * e, int idx, const char * val)
+{
+    if (e && IS_ML_PTR(e->priv) && e->choices && idx >= e->min && idx <= e->max && streq(e->choices[idx], val))
+        *(int*)e->priv = idx;
+}
+static void cm_mlv_set(void)
+{
+    if (cm_mode == 1) {   /* 5.7K: plna sirka; pomer jako custom mode 5.7K2.46 / crop_rec_needs_lv_refresh */
+        static const int    ai[4] = { 10, 5, 6, 10 };
+        static const char * as[4] = { "16:9", "2.39:1", "2.35:1", "16:9" };
+        cm_pick(cm_raw_res, 11, "5796");
+        cm_pick(cm_raw_ar, ai[cm_ar & 3], as[cm_ar & 3]);
     }
-    if (cm_mode == 2) {   /* 3x3 1080p 3:2 = custom mode FHD3.2 (raw.res_x 4, raw.aspect.ratio 12) */
-        menu_set_str_value_from_script("RAW video", "Resolution", "1920", 4);
-        menu_set_str_value_from_script("RAW video", "Aspect ratio", "3:2", 12);
+    if (cm_mode == 2) {   /* 3x3 1080p 3:2 = custom mode FHD3.2 */
+        cm_pick(cm_raw_res, 4, "1920");
+        cm_pick(cm_raw_ar, 12, "3:2");
     }
 }
-static struct menu_entry cm_menu[];
+static int cm_change_pending(void);
+/* rozmer, ktery Crop mood zaznamena (0 = nevime, napr. Crop mood OFF) */
+static int cm_target_wh(int * w, int * h)
+{
+    if (cm_mode == 1) { *w = cm_57w[cm_ar & 3]; *h = cm_57h[cm_ar & 3]; return 1; }
+    if (cm_mode == 2) { *w = 1920; *h = 1280; return 1; }
+    return 0;
+}
+static MENU_UPDATE_FUNC(cm_raw_main_update)
+{
+    cm_raw_main_orig(entry, info);
+    int w, h;
+    if (cm_change_pending() && cm_target_wh(&w, &h) && !strncmp(info->value, "ON,", 3))
+    {
+        MENU_SET_VALUE("ON, %dx%d", w, h);
+        MENU_SET_RINFO("");
+    }
+}
+static MENU_UPDATE_FUNC(cm_raw_res_update)
+{
+    cm_raw_res_orig(entry, info);
+    int w, h;
+    if (cm_change_pending() && cm_target_wh(&w, &h) && cm_raw_main && *(int*)cm_raw_main->priv)
+    {
+        MENU_SET_VALUE("%dx%d", w, h);
+        MENU_SET_RINFO("");
+        MENU_SET_WARNING(MENU_WARN_INFO, "Crop mood: %dx%d, applied when the menu closes.", w, h);
+    }
+}
+/* 1x po nacteni mlv_lite: najit jeho polozky v Movie (stejny seznam jako Crop mood) a obalit update */
+static void cm_raw_hook(void)
+{
+    if (cm_raw_main) return;
+    struct menu * m = cm_menu[0].parent_menu;
+    for (struct menu_entry * e = m ? m->children : 0; e; e = e->next)
+    {
+        if (!e->name || !streq(e->name, "RAW video") || !IS_ML_PTR(e->priv) || !e->update) continue;
+        struct menu_entry * r = cm_child(e, "Resolution");
+        if (r && !r->update) r = 0;
+        cm_raw_ar  = cm_child(e, "Aspect ratio");
+        cm_raw_res = r;
+        if (r) { cm_raw_res_orig = r->update; r->update = cm_raw_res_update; }
+        cm_raw_main_orig = e->update; e->update = cm_raw_main_update;
+        cm_raw_main = e;
+        return;
+    }
+}
 static MENU_UPDATE_FUNC(cm_main_update)
 {
     cm_sync();
@@ -2986,7 +3058,7 @@ static MENU_SELECT_FUNC(cm_ar_select)
     int r = (cm_ar & 3) + delta; while (r < 0) r += 4; while (r > 3) r -= 4;
     cm_ar = r;
     cm_sync();
-    cm_mlv_pending = 1;
+    cm_mlv_set();
 }
 static MENU_UPDATE_FUNC(cm_ar_update)
 {
@@ -3301,7 +3373,7 @@ static void iso()
  * Ted: na hrane zavreni ML menu, kdyz pozadovany preset != aktivni (patch_active/crop_preset), udelat SKUTECNY
  * restart LV (PauseLiveView/ResumeLiveView = PROP_LV_ACTION 1/0, jako mlv_rec) = presne to, co dela user 2x MENU.
  * update_patch() pak bezi z PROP_LV_ACTION mimo zive LV. Bounce po tomhle restartu se nedela (rucni cesta ho taky nema).
- * Boot beze zmeny: spousti se jen na hrane zavreni menu. mlv_lite (cm_mlv_apply) az PO restartu. */
+ * Boot beze zmeny: spousti se jen na hrane zavreni menu. Volby mlv_lite se zapisuji uz pri vyberu (CM22). */
 static int lv_dirty = 1;   /* CM9: driv static uvnitr polling cbr */
 static int cm_menu_was_shown = 0;
 static volatile uint32_t cm_lv_restarts = 0;
@@ -3349,7 +3421,7 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
         if (cm_key_blank && (gui_menu_shown() || !cm_change_pending())) { cm_key_blank = 0; display_on(); }
     }
     if (!lv || (!gui_menu_shown() && !RECORDING)) crop_lv_target = crop_preset_index;   /* CM19 (po cm_lv_apply; za REC lvfix nemenit) */
-    cm_mlv_apply();   /* CM5 */
+    cm_raw_hook();    /* CM22 (CM5 cm_mlv_apply nahrazeno zapisem pri vyberu) */
     if (!cm_mode && crop_presets[crop_preset_cfg] == CROP_PRESET_OFF && bitdepth_cfg && !gui_menu_shown())
     {
         bitdepth_cfg = 0; cm_sync();
