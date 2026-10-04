@@ -3405,9 +3405,9 @@ static const char * cm_ov_title = "Crop mood";   /* PX1: prehravac ⇒ „MLV pl
 static uint32_t cm_ov_addr[4]; static int cm_ov_ret[4] = { -1, -1, -1, -1 };
 static void cm_ov_draw(int full)
 {
-    static const char sp[4] = { '|', '/', '-', '\\' };
+    static const char * const dt[4] = { "", ".", "..", "..." };   /* PX5: nabihajici tecky misto |/-\ */
     const char * m = CM_EFF == 1 ? "5.7K 1x3" : CM_EFF == 2 ? "1080p 3:2 3x3" : "OFF";
-    char t[24]; snprintf(t, sizeof(t), "Applying %c", sp[(get_ms_clock() / 150) & 3]);
+    char t[24]; snprintf(t, sizeof(t), "Applying%s", dt[(get_ms_clock() / 350) & 3]);
     int f1 = FONT(FONT_LARGE, COLOR_WHITE, COLOR_BLACK), f2 = FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK);
     if (full)
     {
@@ -3416,12 +3416,12 @@ static void cm_ov_draw(int full)
             bmp_fill(COLOR_BLACK, 0, 0, 720, 480);
             bmp_printf(f1, 360 - bmp_string_width(f1, cm_ov_title) / 2, 170, "%s", cm_ov_title);   /* PX1 */
             bmp_printf(f1, 360 - bmp_string_width(f1, m) / 2, 215, "%s", m);
-            bmp_printf(f2, 360 - bmp_string_width(f2, "Applying |") / 2, 275, "%s", t);
+            bmp_printf(f2, 360 - bmp_string_width(f2, "Applying...") / 2, 275, "%s", t);
             bmp_idle_copy(1, 0);
             bmp_draw_to_idle(0);
         )
     }
-    else bmp_printf(f2, 360 - bmp_string_width(f2, "Applying |") / 2, 275, "%s", t);   /* jen tocitko */
+    else { int x = 360 - bmp_string_width(f2, "Applying...") / 2; bmp_fill(COLOR_BLACK, x, 275, bmp_string_width(f2, "Applying...") + 4, fontspec_height(f2)); bmp_printf(f2, x, 275, "%s", t); }   /* jen tecky */
 }
 /* CM35: user — obcas probleskne Canon dialog pod menu (zoom ho prekresli). Hlidac hustsi: 24 bodu (mrizka 6x4 mimo text)
  * a 10 ms misto 8 bodu / 25 ms (mereno: 0 prekresleni po teto uprave). */
@@ -3509,10 +3509,27 @@ static void cm_lv_apply_menu(void)
 /* PX1 (04.10.) — PREHRAVANI ODKUDKOLI: prehravac lvfix (vlastni uloha, mimo menu) pozada o rezim podle klipu.
  * Tataz overena cesta jako SET v menu (CM33–CM35: prekryv „Applying“ + zoom bounce, displej sviti, GUI rezim beze zmeny);
  * mode 0 = vratit puvodni (Crop mood / stare Presets ze configu). Navrat: 1 = LV prepnuto, 0 = nebylo treba, -1 = nelze. */
+static void cm_lv_apply(int in_menu);
 int crop_mood_play(int mode)   /* PX2: | 0x100 = bez prekryvu (kresli volajici) */
 {
-    int quiet = (mode & 0x100) != 0, prep = (mode & 0x200) != 0; mode &= 0xFF;
+    int quiet = (mode & 0x100) != 0, prep = (mode & 0x200) != 0, exitr = (mode & 0x400) != 0, query = (mode & 0x800) != 0; mode &= 0xFF;
     if (!is_5D3 || mode < 0 || mode > 2) return -1;
+    if (query) {   /* PX5: zmeni navrat k puvodnimu rezimu bezici LV? (bez zasahu do globalu — lvfix je cte 20×/s) */
+        if (!cm_play_ovr || !lv || RECORDING || !is_movie_mode()) return 0;
+        int idx = cm_mode == 2 ? 0 : cm_mode == 1 ? 1 : crop_preset_cfg, rt = cm_mode == 1 ? (cm_ar & 3) : cm_mode == 2 ? 0 : ratios_cfg;
+        int active = patch_active ? crop_preset : CROP_PRESET_OFF, tgt = crop_presets[idx];
+        return tgt != active || (active == CROP_PRESET_1x3 && cm_lv_ratios >= 0 && rt != cm_lv_ratios);
+    }
+    if (exitr && !mode) {   /* PX5: navrat po prehravani = TATAZ cesta jako odchod z ML menu se zmenou (CM40): zhasnuty displej, plny
+                             * restart (Pause/Resume), rozsvitit az ciste LV. Cil 1x3 ⇒ lvfix nejdriv pripravit (PL82, >= 1,2 s). */
+        cm_play_ovr = 0; cm_sync();
+        if (!lv || RECORDING || gui_menu_shown() || !cm_change_pending()) { crop_lv_target = crop_preset_index; return 0; }
+        if (display_is_on()) display_off();
+        if (crop_preset_index == 1) msleep(1200);
+        cm_exit_ov = 0; cm_menu_applied = 0;
+        cm_lv_apply(0);                            /* display_off, Pause/Resume, +700 ms, display_on */
+        return 1;
+    }
     if (prep) {   /* PX3: jen vybrat rezim (lvfix se pripravi v zivem LV jako pri vyberu v menu, PL82), restart az dalsim volanim */
         if (!lv || RECORDING || gui_menu_shown()) return -1;
         lv_dirty = 0;                              /* zadny vlastni refresh z pollingu mezitim */

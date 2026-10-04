@@ -1777,7 +1777,7 @@ static void (* volatile sk_fn)(uint32_t) = 0;
  * pak „Compression error -3 at frame 1“ (FIRE_BETA i PL50/PL64, logy 03.–04.10.; kazdy klip nahodne, ne „3. klip“).
  * Zahodit vadny snimek JEN v prvnich RS_START_N snimcich klipu (= zaznam zacne o snimek pozdeji, uprostred klipu se dal NEzahazuje). */
 #define RS_START_N 4u
-#define LVFIX_BUILD "PX4"
+#define LVFIX_BUILD "PX5"
 static volatile uint32_t rs_n = 0, rs_was = 0, rs_sk = 0, sw_early = 0;   /* PL69: sw_early = predcasne aborty r<2375 */   /* snimku (STOP listu) od startu REC, zahozeno na startu */
 #define SK_OK() (SKIP_ON || rs_n <= RS_START_N)
 /* PL86 (04.10.): zahazovani vadnych snimku NA STARTU klipu i v NATIVNIM rezimu (Crop mood 3x3 = crop_rec OFF, x1). Brana PL84/85:
@@ -12440,6 +12440,16 @@ static void bs_ref_save(void)
 void canon_gui_disable_front_buffer(int); void canon_gui_enable_front_buffer(int);
 static int bs_fb_off = 0;
 void bmp_draw_to_idle(int); void bmp_idle_copy(int, int); static void bs_text(uint32_t now);
+/* PX5 (user 04.10.): misto tocitka |/-\ nabihajici tecky „Loading“ → „Loading.“ → „..“ → „...“; x = levy okraj
+ * (centrovano podle sirky s „...“), pod textem nejdriv cerny obdelnik (tecky ruzne siroke nez mezery) */
+static void ld_dots(int f, int x, int y, const char *w, uint32_t now)
+{
+    static const char *const d[4] = { "", ".", "..", "..." }; char t[32]; snprintf(t, sizeof(t), "%s%s", w, d[(now / 350u) & 3u]);
+    char full[32]; snprintf(full, sizeof(full), "%s...", w);
+    bmp_fill(COLOR_BLACK, x, y, bmp_string_width(f, full) + 4, fontspec_height(f));
+    bmp_printf(f, x, y, "%s", t);
+}
+#define LD_X(f, w) (360 - (bmp_string_width((f), w "...")) / 2)
 /* PL46: DIAGNOSTIKA PROBLIKNUTI — hacky (jen zaznam casu) na ML bmp_off/bmp_on/clrscr/redraw/canon_gui_enable/disable_front_buffer
  * po dobu boot screen + nase udalosti (reinit, prekresleni hlidacem, bmp_on hlidacem, lv zmena). Zapis do BOOTFIX.TXT pri konci. */
 #define BE_N 96
@@ -12499,8 +12509,7 @@ static void bs_draw(uint32_t now)
 static void bs_text(uint32_t now)
 {
     bmp_printf(FONT(FONT_LARGE, COLOR_WHITE, COLOR_BLACK), 360 - bmp_string_width(FONT(FONT_LARGE, COLOR_WHITE, COLOR_BLACK), "Magic Lantern") / 2, 190, "Magic Lantern");
-    static const char sp[4] = { '|', '/', '-', '\\' }; char t[16]; snprintf(t, sizeof(t), "Loading %c", sp[(now / 150u) & 3u]);
-    bmp_printf(FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK), 360 - bmp_string_width(FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK), "Loading |") / 2, 250, "%s", t);
+    ld_dots(FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK), LD_X(FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK), "Loading"), 250, "Loading", now);   /* PX5 */
 }
 int bmp_is_on(void); uint8_t bmp_getpixel(int x, int y);
 static volatile uint32_t bs_redraw_n = 0, bs_bmpon_n = 0;
@@ -12518,8 +12527,7 @@ static void bs_task(void *unused)   /* PL43: hlidac kazdych 25 ms — BMP vrstva
         if (bs_closing) { static int cl = 0; if (!cl) { cl = 1; BMP_LOCK( bmp_draw_to_idle(1); bmp_fill(COLOR_BLACK, 0, 0, 720, 480); bmp_idle_copy(1, 0); bmp_draw_to_idle(0); ) } msleep(25); continue; }   /* PL49: cista cerna bez textu */
         if (bad || !lt) { if (bad) be_add(7); bs_draw(now); lt = now; if (bad) bs_redraw_n++; }   /* PL48: jen kdyz je potreba (ne kazdych 500 ms) */
         else {   /* jen text (spinner) */
-            static const char sp[4] = { '|', '/', '-', '\\' }; char t[16]; snprintf(t, sizeof(t), "Loading %c", sp[(now / 150u) & 3u]);
-            bmp_printf(FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK), 360 - bmp_string_width(FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK), "Loading |") / 2, 250, "%s", t);
+            ld_dots(FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK), LD_X(FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK), "Loading"), 250, "Loading", now);   /* PX5 */
         }
         msleep(25);
     }
