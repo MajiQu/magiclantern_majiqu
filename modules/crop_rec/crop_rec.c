@@ -2905,8 +2905,7 @@ static CONFIG_INT("crop.cm_fps",    cm_fps,    0);   /* 0 = 23.976 (jedina overe
 static CONFIG_INT("crop.cm_bits",   cm_bits,   0);   /* 0 = 14 bit (jedina overena) */
 static int cm_dummy = 0;
 static void cm_mlv_set(void);                       /* CM22 */
-static volatile int cm_set_t = 0, cm_apply_ms = 0;  /* CM34: cas SET, posledni aplikace v menu (ms SET -> hotovo) */
-static volatile int cm_ov_draw_on = 0, cm_ov_fix = 0;   /* CM35: hlidac prekryvu bezi / pocet prekresleni */
+static volatile int cm_ov_draw_on = 0;             /* CM35: hlidac prekryvu bezi */
 /* CM36/CM37: v tomto otevreni menu probehla aplikace (SET). Pri odchodu do LV na ms probleskne Canon dialog
  * (close_canon_menu prepina GUI rezim zpet). CM36 zhasinal displej jako CM21 ⇒ OBCAS ZPET V MENU: ML menu se zavira
  * prepinacem gui_sem (menu_task: dalsi give = otevrit); klavesa MENU dava give a zhasnuty displej / zmeneny Canon dialog
@@ -3062,7 +3061,6 @@ static MENU_UPDATE_FUNC(cm_bits_update)
 }
 static MENU_UPDATE_FUNC(cm_res_update)
 {
-    if (cm_apply_ms) MENU_SET_RINFO("%d ms, fix %d", cm_apply_ms, cm_ov_fix);   /* CM34/CM35 mereni */
     if (cm_mode == 2) { MENU_SET_VALUE("1920x1280"); return; }
     int r = cm_ar & 3;
     MENU_SET_VALUE("%dx%d", cm_57w[r], cm_57h[r]);
@@ -3171,7 +3169,6 @@ static unsigned int crop_rec_keypress_cbr(unsigned int key)
     if (gui_menu_shown() && key == MODULE_KEY_PRESS_SET && cm_on_cursor() && cm_change_pending())
     {
         cm_confirm = 1;
-        cm_set_t = get_ms_clock();
         if (!get_menu_edit_mode()) return 0;
     }
     
@@ -3419,7 +3416,7 @@ static void cm_ov_draw(int full)
     else bmp_printf(f2, 360 - bmp_string_width(f2, "Applying |") / 2, 275, "%s", t);   /* jen tocitko */
 }
 /* CM35: user — obcas probleskne Canon dialog pod menu (zoom ho prekresli). Hlidac hustsi: 24 bodu (mrizka 6x4 mimo text)
- * a 10 ms misto 8 bodu / 25 ms; pocet prekresleni (cm_ov_fix) do Resolution RINFO = mereni, zda se vrstvy jeste perou. */
+ * a 10 ms misto 8 bodu / 25 ms (mereno: 0 prekresleni po teto uprave). */
 static void cm_ov_task(void * unused)
 {
     int drawn = 0;
@@ -3431,7 +3428,6 @@ static void cm_ov_task(void * unused)
             for (int x = 30; x < 720 && !bad; x += 132)      /* 30 .. 690 */
                 if (!(y == 170 || y == 310) || x < 200 || x > 520)   /* stred = text */
                     if (bmp_getpixel(x, y) != COLOR_BLACK) bad = 1;
-        if (bad) cm_ov_fix++;
         if (bad || !drawn) cm_ov_draw(1);
         else if (((get_ms_clock() / 150) & 1) == 0) cm_ov_draw(0);   /* tocitko ~3x/s staci */
         drawn = 1;
@@ -3449,7 +3445,6 @@ static void cm_ov_start(int draw_now)   /* draw_now = 0 z GUI ulohy (klavesa): k
     for (int i = 0; i < 4; i++)
         cm_ov_ret[i] = patch_instruction(cm_ov_addr[i], *(uint32_t *)cm_ov_addr[i], 0xE12FFF1E, "crop_rec: Applying overlay");
     canon_gui_disable_front_buffer(0);             /* CM35: Canon nekresli (menu ho uz vypnulo; jistota) */
-    cm_ov_fix = 0;
     cm_ov_on = cm_ov_run = cm_ov_draw_on = 1;
     if (draw_now) cm_ov_draw(1);                   /* hned, at neni videt ani jeden snimek mezistavu */
     task_create("cm_overlay", 0x1a, 0x1000, cm_ov_task, 0);
@@ -3498,7 +3493,6 @@ static void cm_lv_apply_menu(void)
         msleep(300);                               /* mlv_lite: raw_info noveho rezimu (obnova a 250 ms) */
     }
     cm_ov_stop();
-    cm_apply_ms = get_ms_clock() - cm_set_t;
     cm_menu_applied = 1;                           /* CM36 */
 }
 
