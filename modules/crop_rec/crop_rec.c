@@ -3285,6 +3285,11 @@ static void iso()
 static int lv_dirty = 1;   /* CM9: driv static uvnitr polling cbr */
 static int cm_menu_was_shown = 0;
 static volatile uint32_t cm_lv_restarts = 0;
+/* CM19 — rezim, ktery LV skutecne bezi / prave se aplikuje (index jako crop_preset_index). Cte lvfix (PL81) misto
+ * crop_preset_index: dokud je menu otevrene, LV jede postaru a lvfix s nim (driv se lvfix vypnul uz pri vyberu v menu
+ * ⇒ po zavreni menu na ms rozpadly obraz pred zhasnutim). Prepina se v cm_lv_apply za zhasnutym displejem; mimo LV
+ * a mimo menu = crop_preset_index (start LV pouzije novy rezim). */
+int crop_lv_target = 1;
 static void cm_lv_apply(void)
 {
     if (!is_5D3 || !lv || RECORDING || !is_movie_mode()) return;
@@ -3295,7 +3300,8 @@ static void cm_lv_apply(void)
      * hrane zavreni menu a zapnout az po ustaleni noveho rezimu. Cerna BMP (CM12) nestaci — clrscr v PauseLiveView a
      * prekreslovani ML ji maze; vypnuty displej se nema cim prekreslit. */
     display_off();
-    msleep(300);                                   /* menu se mohlo hned znovu otevrit */
+    crop_lv_target = crop_preset_index;            /* CM19: lvfix se prepne az TED, za zhasnutym displejem */
+    msleep(300);                                   /* menu se mohlo hned znovu otevrit; lvfix (50 ms tick) se vypne/zapne v zivem LV */
     if (gui_menu_shown() || !lv || RECORDING) { display_on(); if (gui_menu_shown()) cm_menu_was_shown = 1; return; }
     info_led_on();
     gui_uilock(UILOCK_EVERYTHING);
@@ -3316,6 +3322,7 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
     cm_sync();   /* CM4: efektivni hodnoty (Crop mood ma prednost) */
     if (gui_menu_shown()) cm_menu_was_shown = 1;
     else if (cm_menu_was_shown) { cm_menu_was_shown = 0; cm_lv_apply(); }   /* CM9 */
+    if (!lv || (!gui_menu_shown() && !RECORDING)) crop_lv_target = crop_preset_index;   /* CM19 (po cm_lv_apply; za REC lvfix nemenit) */
     cm_mlv_apply();   /* CM5 */
     if (!cm_mode && crop_presets[crop_preset_cfg] == CROP_PRESET_OFF && bitdepth_cfg && !gui_menu_shown())
     {
@@ -3691,6 +3698,7 @@ static unsigned int raw_info_update_cbr(unsigned int unused)
 static unsigned int crop_rec_init()
 {
     cm_sync();   /* CM4: efektivni hodnoty z configu PRED hooky */
+    crop_lv_target = crop_preset_index;   /* CM19 */
     is_digic4 = is_camera("DIGIC", "4");
     is_digic5 = is_camera("DIGIC", "5");
     

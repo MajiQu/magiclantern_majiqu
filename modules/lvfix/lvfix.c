@@ -187,7 +187,12 @@ static volatile uint32_t ssl_n = 0;
 #define RAMP_OUT_V     0              /* vetev B: SSLT +0x1c (nativ 1280) */
 
 extern int __attribute__((weak)) crop_preset_index;   /* orig crop_rec: 1 = 1x3 */
-static inline int lvfix_tgt13(void) { return !&crop_preset_index || crop_preset_index == 1; }   /* PL79 */
+extern int __attribute__((weak)) crop_lv_target;   /* PL81: rezim, ktery crop_rec v LV skutecne aplikuje (CM19) */
+static inline int lvfix_tgt13(void)   /* PL79/PL81: aktivni jen pri 1x3; cil = aplikovany rezim (prepne se za zhasnutym displejem) */
+{
+    if (&crop_lv_target) return crop_lv_target == 1;
+    return !&crop_preset_index || crop_preset_index == 1;
+}
 
 static volatile int      sslt_ret     = -1;
 static volatile uint32_t sslt_hits    = 0;
