@@ -10411,10 +10411,15 @@ static void lvfix_native_tick(uint32_t now)
  * ⇒ vratit hned, at Canon init vezme nativni radek. Bez crop_rec (slabý symbol 0) = chovani jako driv. */
 static inline int tgt_13(void) { return !&crop_preset_index || crop_preset_index == 1; }
 static volatile uint32_t tgt_rest = 0;
-static void lvfix_target_tick(void)
+static void lvfix_target_tick(uint32_t now)
 {
-    if (tgt_13() || RECORDING) return;
-    if (lv && IS13V((uint32_t)shamem_read(0xC0F06804u))) return;   /* zive 1x3 (menu jeste otevrene) — necha az do restartu */
+    /* PL76: PL75 vracel i za ZASTAVENEHO / startujiciho LV (pset_armed=0 uprostred prechodu z FIRE) ⇒ po 1x3 -> 3x3
+     * cerna obrazovka (CM10/12/13). PL74 mel pri prechodu stale armovano a 3x3 bylo videt ⇒ vracet az v BEZICIM
+     * nativnim LV x1 (jako PL52), ale po 0,5 s a bez opetovneho armovani (tgt_13 v ctl_apply). */
+    static uint32_t t_n = 0;
+    if (tgt_13() || RECORDING || !lv || LV_PAUSED || lv_dispsize != 1 || IS13V((uint32_t)shamem_read(0xC0F06804u))) { t_n = 0; return; }
+    if (!t_n) { t_n = now ? now : 1; return; }
+    if (now - t_n < 500u) return;
     if (!te2s_n && !pset_armed && !hw_have) return;
     if (te2s_n) {
         for (uint32_t i = 0; i < te2s_n; i++)
@@ -10423,7 +10428,8 @@ static void lvfix_target_tick(void)
     }
     te2p_n = 0;
     pset_armed = 0;
-    if (lv) { hist_win_tick(0); hw_have = 0; }   /* kontext histogramu jen v zivem LV (te2 tabulka je staticka EEKO RAM) */
+    hist_win_tick(0);
+    hw_have = 0;
     tgt_rest++;
 }
 static void ctl_apply(uint32_t now, uint32_t since)
@@ -10971,7 +10977,7 @@ static void ctl_task(void *unused)
         } else since = 0;
         lvfix_off_tick();   /* LVFIX3 */
         lvfix_native_tick(now);   /* PL52 */
-        lvfix_target_tick();      /* PL75 */
+        lvfix_target_tick(now);   /* PL75/PL76 */
         if (CTL_ON && lv) ctl_apply(now, since);   /* B1459: i mimo 1x3 (tabulka + armovani) */
         tl_sample(now);
         cpu_sample(now);   /* B1486 */
