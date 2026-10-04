@@ -3511,8 +3511,13 @@ static void cm_lv_apply_menu(void)
  * mode 0 = vratit puvodni (Crop mood / stare Presets ze configu). Navrat: 1 = LV prepnuto, 0 = nebylo treba, -1 = nelze. */
 int crop_mood_play(int mode)   /* PX2: | 0x100 = bez prekryvu (kresli volajici) */
 {
-    int quiet = (mode & 0x100) != 0; mode &= 0xFF;
+    int quiet = (mode & 0x100) != 0, prep = (mode & 0x200) != 0; mode &= 0xFF;
     if (!is_5D3 || mode < 0 || mode > 2) return -1;
+    if (prep) {   /* PX3: jen vybrat rezim (lvfix se pripravi v zivem LV jako pri vyberu v menu, PL82), restart az dalsim volanim */
+        if (!lv || RECORDING || gui_menu_shown()) return -1;
+        lv_dirty = 0;                              /* zadny vlastni refresh z pollingu mezitim */
+        cm_play_ovr = mode; cm_sync(); return 0;
+    }
     if (mode && (!lv || RECORDING || gui_menu_shown() || !is_movie_mode())) return -1;
     cm_play_ovr = mode;
     cm_sync();

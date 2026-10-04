@@ -1225,11 +1225,34 @@ static void pl_task(void *unused)
 }
 static void pl_xm_task(void *unused)   /* PX1: prepnuti rezimu (blokuje ~1 s) mimo rl_task */
 {
-    int w = pl_xm_want, r = crop_mood_play(w | 0x100);   /* PX2: bez prekryvu crop_rec — kresli xs */
+    int w = pl_xm_want, r;
+    /* PX3 (04.10.): PX2 ERR70 Memory.c:568 pri 3x3 ⇒ 1x3 = PL81 znovu: lvfix dostal cil 1x3 jen 300 ms pred restartem ⇒ FIRE
+     * polovicaty. Jako PL82 (vyber v menu): nejdriv jen vybrat 1x3 (lvfix pripravi Hiv-V tabulku / armovani v zivem nativu),
+     * restart az po >= 1,2 s; po restartu cekat na ZDRAVY FIRE (kriterium boot screen / PL80), jinak 1x lv_bounce. */
+    uint32_t tp = (uint32_t)get_ms_clock(), hz = 0;
+    if (w == 1 && crop_mood_play(1 | 0x200) == 0) {
+        while ((uint32_t)get_ms_clock() - tp < 1200u || (!hivt_ready && (uint32_t)get_ms_clock() - tp < 3000u)) msleep(50);
+    }
+    tp = (uint32_t)get_ms_clock() - tp;
+    r = crop_mood_play(w | 0x100);   /* PX2: bez prekryvu crop_rec — kresli xs */
+    if (w == 1 && r >= 0) {
+        int bounced = 0; uint32_t tb = (uint32_t)get_ms_clock();
+        for (;;) {
+            uint32_t el = (uint32_t)get_ms_clock() - tb;
+            int healthy = lvfix_on && pset_armed && decl_gate() && dv_s_full >= 12u && dv_lastrows >= 2200u && dv_lastrows != 0xFFFFu && !wd_frozen;
+            if (el >= 1200u && healthy) { hz = 1 + bounced; break; }   /* dv_s_* 1×/s ⇒ aspon 1 cela sekunda po restartu */
+            if (el >= 3500u) { if (bounced) { hz = 0; break; } snprintf(xs_sub, sizeof(xs_sub), "Preparing 1x3..."); if (lv_bounce()) bounced = 1; tb = (uint32_t)get_ms_clock(); continue; }
+            msleep(100);
+        }
+        if (!hz) r = -2;   /* nezdravy ⇒ pl_step po 12 s zrusi; radeji hned: */
+    }
+    { char t[96]; snprintf(t, sizeof(t), "PX3 rezim %d: priprava %d ms, navrat %d, FIRE %s (full %d rows %d armed %d)", w, (int)tp, r, w != 1 ? "-" : hz == 1 ? "zdravy" : hz == 2 ? "zdravy po bounce" : "NEZDRAVY",
+                           (int)dv_s_full, (int)dv_lastrows, (int)pset_armed); pl_wlog(t); }
+    if (r == -2) { pl_req = 0; pl_xm_active = 1; snprintf(pl_stat, sizeof(pl_stat), "cancelled: 1x3 preview not ready"); xs_start("Switching back"); pl_xm_restore = (uint32_t)get_ms_clock() | 1u; pl_xm_state = 0; return; }
     if (w && r >= 0) pl_xm_active = 1;
     if (!w) pl_xm_active = 0;
     pl_xm_n++;
-    { char t[48]; snprintf(t, sizeof(t), "PX1 rezim %d: navrat %d", w, r); pl_wlog(t); }
+
     if (!w) { msleep(250); xs_stop(1); }   /* PX2: navrat hotov ⇒ zive LV */
     if (w && r < 0) xs_stop(1);
     pl_xm_t = (uint32_t)get_ms_clock() | 1u; pl_xm_state = w ? 2 : 0;   /* navrat (0) nic neceka */
