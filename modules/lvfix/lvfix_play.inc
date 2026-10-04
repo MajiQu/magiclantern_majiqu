@@ -550,41 +550,52 @@ static void gal_pack_stg(uint8_t *stg)   /* gt_buf (150×275 ctveric) ⇒ zabale
     }
     sync_caches();
 }
-static void gal_thumb_from(uint8_t *slot)   /* dekodovany snimek ve slotu ⇒ gt_buf (vzorkovani Bayer ctveric) */
+/* GL1 (04.10.): vzorkovani se SPRAVNYM pomerem stran (dřív 1x3 2.46 smacknuto do bunky ~1.61) a pro libovolny klip (3x3 taky).
+ * Bunka 600×1100 platna = na LCD 225 × 139,6 px (mapovani PL73: x·720/1920, y·288/2270) ⇒ pomer GAL_CASP/1000.
+ * Zdroj: W×H, sx = 3 pro 1x3 (anamorfni, 3× desqueeze), 1 pro 3x3 ⇒ vyrez stredu (vyplnit bunku), jen sude souradnice (faze Bayer). */
+#define GAL_CASP 1612u
+static int gal_sx(uint32_t W, uint32_t H) { return W * 5u < H * 6u ? 3 : 1; }   /* 1x3 = vyssi nez siroky (1920×2340); 3x3 1920×1080/1280 */
+static void gal_thumb_from(const uint8_t *img, uint32_t W, uint32_t H, int sx)   /* img = kesovany alias pixelu (0,0), roztec D_PITCH ⇒ gt_buf */
 {
-    uint32_t v[8];
+    uint32_t v[8], x0 = 0, y0 = 0, ws = W, hs = H, sasp = W * (uint32_t)sx * 1000u / H;
+    if (sasp > GAL_CASP) { ws = H * GAL_CASP / (1000u * (uint32_t)sx); x0 = ((W - ws) / 2u) & ~1u; }
+    else { hs = W * (uint32_t)sx * 1000u / GAL_CASP; y0 = ((H - hs) / 2u) & ~1u; }
     sync_caches();   /* slot zapsal HW (DMA) ⇒ zahodit pripadne zastarale radky cache */
     for (uint32_t qy = 0; qy < GT_QH; qy++) {
-        uint32_t y = 2u * (qy * 1170u / GT_QH);
-        const uint16_t *r0 = gal_row(slot, y), *r1 = gal_row(slot, y + 1u);
+        uint32_t y = y0 + 2u * (qy * (hs / 2u) / GT_QH);
+        const uint16_t *r0 = (const uint16_t *)(img + y * D_PITCH), *r1 = (const uint16_t *)(img + (y + 1u) * D_PITCH);
         for (uint32_t qx = 0; qx < GT_QW; qx++) {
-            uint32_t x = 2u * (qx * 960u / GT_QW), b = x / 8u, i = x & 7u; uint16_t *o = gt_buf + (qy * GT_QW + qx) * 4u;
+            uint32_t x = x0 + 2u * (qx * (ws / 2u) / GT_QW), b = x / 8u, i = x & 7u; uint16_t *o = gt_buf + (qy * GT_QW + qx) * 4u;
             raw_unpack8(r0 + b * 7u, v); o[0] = (uint16_t)v[i]; o[1] = (uint16_t)v[i + 1u];
             raw_unpack8(r1 + b * 7u, v); o[2] = (uint16_t)v[i]; o[3] = (uint16_t)v[i + 1u];
         }
     }
 }
+static const uint8_t *gal_img(uint8_t *slot) { return (const uint8_t *)(((uint32_t)slot & ~0x40000000u) + 61u * D_PITCH + pr_xoff); }
+#define GAL_MAG_BIG   0x34544C50u   /* GL1: „PLT4“ (dřív PLT2 16 B hlavicka, smacknuty pomer) ⇒ stare .THM se pregeneruji */
+#define GAL_MAG_SMALL 0x35544C50u   /* GL1: „PLT5“ (dřív PLT3) */
 static void gal_thm_name(char *o, int n, const char *path) { pl_idx_name(o, n, path); int l = strlen(o); if (l > 3) { o[l - 3] = 'T'; o[l - 2] = 'H'; o[l - 1] = 'M'; } }
 static int gal_thm_load(ser_mlv_t *m, uint8_t *stg)   /* PLT2 ⇒ stg (nekesovany, primo z karty) */
 {
     char fn[40]; gal_thm_name(fn, sizeof(fn), m->path);
     FILE *f = FIO_OpenFile(fn, O_RDONLY | O_SYNC); if (!f) return 0;
-    uint32_t h[4]; int ok = pl_fread(f, h, sizeof(h)) == (int)sizeof(h) && h[0] == 0x32544C50u && h[1] == m->size && h[2] == m->ts && h[3] == GT_SZ;
+    uint32_t h[8]; int ok = pl_fread(f, h, sizeof(h)) == (int)sizeof(h) && h[0] == GAL_MAG_BIG && h[1] == m->size && h[2] == m->ts && h[3] == GT_SZ;
     if (ok) ok = FIO_ReadFile(f, (void *)((uint32_t)stg | 0x40000000u), GT_SZ) == (int)GT_SZ;
+    if (ok && !m->xr) { m->xr = (uint16_t)h[4]; m->yr = (uint16_t)(h[4] >> 16); }
     FIO_CloseFile(f); return ok;
 }
 static void gal_thm_save(ser_mlv_t *m, uint8_t *stg)
 {
     char fn[40]; gal_thm_name(fn, sizeof(fn), m->path); FIO_CreateDirectory("ML/DATA");
     FILE *f = FIO_CreateFile(fn); if (!f) return;
-    uint32_t h[4] = { 0x32544C50u, m->size, m->ts, GT_SZ };
+    uint32_t h[8] = { GAL_MAG_BIG, m->size, m->ts, GT_SZ, (uint32_t)m->xr | (uint32_t)m->yr << 16, 0, 0, 0 };
     FIO_WriteFile(f, h, sizeof(h)); FIO_WriteFile(f, (void *)((uint32_t)stg | 0x40000000u), GT_SZ); FIO_CloseFile(f);
 }
 static volatile uint32_t gal_gen_n = 0, gal_cache_n = 0, gal_ms = 0, gal_play_n = 0, gal_t_clear = 0, gal_t_load = 0, gal_t_blit = 0, gal_t_gen = 0;
-static int gal_thm_exists(ser_mlv_t *m) { char fn[40]; uint32_t sz; gal_thm_name(fn, sizeof(fn), m->path); return FIO_GetFileSize(fn, &sz) == 0 && sz == 16u + GT_SZ; }
+static int gal_thm_exists(ser_mlv_t *m) { char fn[40]; uint32_t sz; gal_thm_name(fn, sizeof(fn), m->path); return FIO_GetFileSize(fn, &sz) == 0 && sz == 32u + GT_SZ; }
 static void gal_thumb_save_from(uint8_t *slot, uint8_t *stg, ser_mlv_t *m, int wipe)
 {
-    gal_thumb_from(slot); gal_pack_stg(stg); gal_thm_save(m, stg);
+    gal_thumb_from(gal_img(slot), m->xr, m->yr, gal_sx(m->xr, m->yr)); gal_pack_stg(stg); gal_thm_save(m, stg);
     if (wipe) { memset((void *)((uint32_t)stg & ~0x40000000u), 0, GT_SZ); sync_caches(); }   /* PL19: staging v kruhu ⇒ vycistit (okraj slotu je videt: barevna linka nahore) */
 }
 static void gal_th3_name(char *o, int n, const char *path) { gal_thm_name(o, n, path); int l = strlen(o); if (l > 1) o[l - 1] = '3'; }
@@ -592,8 +603,9 @@ static int gal_th3_load(ser_mlv_t *m, uint8_t *stg)
 {
     char fn[40]; gal_th3_name(fn, sizeof(fn), m->path);
     FILE *f = FIO_OpenFile(fn, O_RDONLY | O_SYNC); if (!f) return 0;
-    uint32_t h[4]; int ok = pl_fread(f, h, sizeof(h)) == (int)sizeof(h) && h[0] == 0x33544C50u && h[1] == m->size && h[2] == m->ts && h[3] == GT3_SZ;
+    uint32_t h[8]; int ok = pl_fread(f, h, sizeof(h)) == (int)sizeof(h) && h[0] == GAL_MAG_SMALL && h[1] == m->size && h[2] == m->ts && h[3] == GT3_SZ;
     if (ok) ok = FIO_ReadFile(f, (void *)((uint32_t)stg | 0x40000000u), GT3_SZ) == (int)GT3_SZ;
+    if (ok && !m->xr) { m->xr = (uint16_t)h[4]; m->yr = (uint16_t)(h[4] >> 16); }
     FIO_CloseFile(f); return ok;
 }
 static void gal_th3_from_big(uint8_t *big, uint8_t *small, ser_mlv_t *m)   /* zabaleny 608×1100 ⇒ 400×720 (ctverice nejblizsi soused), ulozit .TH3 */
@@ -601,7 +613,7 @@ static void gal_th3_from_big(uint8_t *big, uint8_t *small, ser_mlv_t *m)   /* za
     sync_caches();
     const uint8_t *bc = (const uint8_t *)((uint32_t)big & ~0x40000000u); uint16_t *sc = (uint16_t *)((uint32_t)small & ~0x40000000u); uint32_t v[8], u[8];
     for (uint32_t r = 0; r < GT3_H; r++) {
-        uint32_t qy = (r / 2u) * 275u / 360u, br = qy * 4u + (r & 1u);
+        uint32_t qy = 19u + (r / 2u) * 236u / 360u, br = qy * 4u + (r & 1u);   /* GL1: velky 1,61 ⇒ maly 1,905 = stred 236 z 275 ctveric (bez natazeni) */
         const uint16_t *brow = (const uint16_t *)(bc + br * GT_BPR); uint16_t *srow = (uint16_t *)((uint8_t *)sc + r * GT3_BPR);
         for (uint32_t b = 0; b < GT3_W / 8u; b++) {
             for (uint32_t k = 0; k < 4u; k++) {
@@ -615,31 +627,35 @@ static void gal_th3_from_big(uint8_t *big, uint8_t *small, ser_mlv_t *m)   /* za
     sync_caches();
     char fn[40]; gal_th3_name(fn, sizeof(fn), m->path);
     FILE *f = FIO_CreateFile(fn); if (!f) return;
-    uint32_t h[4] = { 0x33544C50u, m->size, m->ts, GT3_SZ };
+    uint32_t h[8] = { GAL_MAG_SMALL, m->size, m->ts, GT3_SZ, (uint32_t)m->xr | (uint32_t)m->yr << 16, 0, 0, 0 };
     FIO_WriteFile(f, h, sizeof(h)); FIO_WriteFile(f, (void *)((uint32_t)small | 0x40000000u), GT3_SZ); FIO_CloseFile(f);
 }
 static int gal_make_big(ser_mlv_t *m, uint8_t *tmp);
+static int gal_fit(ser_mlv_t *m)   /* GL1: dekodovatelny do slotu na pozici prehravace (x pr_xoff, radek 61) */
+{
+    return (pl_inf.vcls & 0x20u) && m->xr >= 64u && m->yr >= 64u && !(m->xr & 7u) && pr_xoff + m->xr / 8u * 14u <= D_PITCH && 61u + m->yr <= D_ROWS + 64u;   /* slot = D_PITCH × (D_ROWS + 64), 1x3: 61 + 2340 = 2401 */
+}
 static int gal_make(ser_mlv_t *m, uint8_t *tmp)   /* PL22: podle mrizky; vysledek v gal_cur */
 {
     if (!pl_gal_grid) { gal_cur = gal_stg; return gal_make_big(m, tmp); }
     if (gal_th3_load(m, pl_sb[0])) { gal_cur = pl_sb[0]; gal_cache_n++; return 1; }
     if (gal_thm_load(m, gal_stg)) { gal_th3_from_big(gal_stg, pl_sb[0], m); gal_cur = pl_sb[0]; gal_cache_n++; return 1; }
-    if (!tmp) { gal_placeholder(3000u); return -1; }
+    if (!tmp) { gal_placeholder(GAL_BLACK); return -1; }
     int r = gal_make_big(m, tmp);
-    if (r == 1) { gal_th3_from_big(gal_stg, pl_sb[0], m); gal_cur = pl_sb[0]; } else gal_placeholder(5000u);
+    if (r == 1) { gal_th3_from_big(gal_stg, pl_sb[0], m); gal_cur = pl_sb[0]; } else gal_placeholder(GAL_BLACK);
     return r;
 }
 static int gal_make_big(ser_mlv_t *m, uint8_t *tmp)   /* nahled do gal_stg: cache (PLT2), jinak 1. snimek ⇒ dekod do tmp ⇒ vzorkovani ⇒ ulozit */
 {
     if (gal_thm_load(m, gal_stg)) { gal_cache_n++; return 1; }
-    if (!tmp) { gal_placeholder(3000u); return -1; }   /* 1. pruchod jen cache */
-    if (!pl_head(m) || !pl_fmt_ok(m) || !pl_inf.v0sz || pl_inf.v0sz > PL_SBSZ) { gal_placeholder(5000u); return 0; }
-    FILE *f = FIO_OpenFile(m->path, O_RDONLY | O_SYNC); if (!f) { gal_placeholder(5000u); return 0; }
+    if (!tmp) { gal_placeholder(GAL_BLACK); return -1; }   /* 1. pruchod jen cache */
+    if (!pl_head(m) || !gal_fit(m) || !pl_inf.v0sz || pl_inf.v0sz > PL_SBSZ) { gal_placeholder(GAL_BLACK); return 0; }   /* GL1: i 3x3 klipy (dřív pl_fmt_ok = jen 1920×2340) */
+    FILE *f = FIO_OpenFile(m->path, O_RDONLY | O_SYNC); if (!f) { gal_placeholder(GAL_BLACK); return 0; }
     int ok = FIO_SeekSkipFile(f, (int64_t)pl_inf.v0off, SEEK_SET) == (int64_t)pl_inf.v0off && FIO_ReadFile(f, pl_sb[0], pl_inf.v0sz) == (int)pl_inf.v0sz;
     FIO_CloseFile(f);
     uint32_t tus = 0;
     if (ok) ok = ser_dec_live(pl_sb[0], pl_inf.v0sz, tmp + 61u * D_PITCH + pr_xoff, m->xr, m->yr, D_PITCH, &tus) == 1;
-    if (!ok) { gal_placeholder(5000u); return 0; }
+    if (!ok) { gal_placeholder(GAL_BLACK); return 0; }
     gal_thumb_save_from(tmp, gal_stg, m, 0); gal_gen_n++;
     return 1;
 }
@@ -673,6 +689,9 @@ static void pl_gui(int on)
 static void pl_gui_release(void) { pl_gui(0); }
 static int pl_gui_grab_ext(void) { return pl_gui_grab; }
 static int pl_slot_of(uint32_t a) { for (int k = 0; k < PR_NB; k++) if (((uint32_t)pr_ring[k] & ~0x40000000u) == (a & ~0x40000000u)) return k; return -1; }
+/* GL1: stav dlazdic pro popisky v BMP (pl_gal_badges): 0 nahled, 1 ceka na vygenerovani, 2 bez nahledu (sede pole v BMP) */
+static volatile uint8_t gal_cst[12]; static volatile uint32_t gal_cver = 0;
+static void gal_set_st(int c, int r) { uint8_t st = r == 1 ? 0 : r < 0 ? 1 : 2; if (gal_cst[c] != st) { gal_cst[c] = st; gal_cver++; } }
 static void pl_gal_tick(uint32_t *slotp)   /* z dekoderu: vykresli / aktualizuj galerii (PL18: DMA) */
 {
     static int canvas = -1, page_drawn = -1;
@@ -692,11 +711,11 @@ static void pl_gal_tick(uint32_t *slotp)   /* z dekoderu: vykresli / aktualizuj 
         gal_clear(pr_ring[canvas]);
         gal_t_clear = (uint32_t)get_ms_clock() - t0; gal_t_load = gal_t_blit = gal_t_gen = 0;
         ser_show = (uint32_t)pr_ring[canvas] & ~0x40000000u;
-        int miss[12] = { 0 };
+        int miss[12] = { 0 }; gal_cver++;
         for (int c = 0; c < per && !pl_quit && pl_mode == 1; c++) {   /* 1. pruchod: cache (rychle), chybejici = sede pole */
             int i = page * per + c; if (i >= n) break;
             uint32_t ta = (uint32_t)get_ms_clock();
-            miss[c] = gal_make(&ser_mlv[i], 0) < 0;
+            int r = gal_make(&ser_mlv[i], 0); miss[c] = r < 0; gal_set_st(c, r);
             uint32_t tb = (uint32_t)get_ms_clock();
             gal_blit(pr_ring[canvas], c);
             gal_t_load += tb - ta; gal_t_blit += (uint32_t)get_ms_clock() - tb;
@@ -710,8 +729,8 @@ static void pl_gal_tick(uint32_t *slotp)   /* z dekoderu: vykresli / aktualizuj 
             if (pl_gal_old != pl_gal_sel) { if (pl_gal_old >= 0 && pl_gal_old / per == page) gal_border(pr_ring[canvas], pl_gal_old % per, GAL_BLACK); gal_border(pr_ring[canvas], pl_gal_sel % per, GAL_SEL); sync_caches(); pl_gal_old = pl_gal_sel; }
             int i = page * per + c; if (i >= n) break;
             uint32_t tg = (uint32_t)get_ms_clock();
-            gal_make(&ser_mlv[i], pr_ring[tmp]);
-            gal_blit(pr_ring[canvas], c);
+            int r = gal_make(&ser_mlv[i], pr_ring[tmp]);
+            gal_blit(pr_ring[canvas], c); gal_set_st(c, r);
             sync_caches(); gal_border(pr_ring[canvas], c, i == pl_gal_sel ? GAL_SEL : GAL_BLACK); sync_caches();
             gal_t_gen += (uint32_t)get_ms_clock() - tg;
         }
@@ -1432,24 +1451,43 @@ static void pl_bars_clear(void) { bmp_fill(COLOR_EMPTY, 0, 0, 720, 96); bmp_fill
 /* PL73: znacky vyberu v BMP (paleta ⇒ barva nezavisla na Bayer fazi platna). Mapovani platno ⇒ BMP: sirka 1920 ⇒ 720,
  * viditelne radky bufferu ~21..2290 (PL24) ⇒ BMP 96..384 (obraz 1x3 2.46 mezi pruhy). Bunka: gal_cell (y0 = obraz, buffer = 61 + y0). */
 static uint32_t pl_badge_key = 0xFFFFFFFFu; static int pl_badge_on = 0;
-static void pl_gal_badges(void)
+static void pl_gal_badges(void)   /* GL1: popisky dlazdic (rezim uprostred, rozliseni dole; 4×3 jen rezim), sede pole bez nahledu, znacky vyberu (PL73) */
 {
     int n = ser_nmlv, per = gal_per(), page = n ? pl_gal_sel / per : 0;
     if (pl_del_dlg) { pl_badge_key = 0xFFFFFFFFu; return; }   /* dialog prekryva stred; po zavreni prekreslit */
-    uint32_t key = pl_gal_mver * 2654435761u ^ (uint32_t)page << 1 ^ (uint32_t)pl_gal_grid << 9 ^ (uint32_t)pl_gal_selm << 10 ^ (uint32_t)n << 11;
+    uint32_t key = pl_gal_mver * 2654435761u ^ (uint32_t)page << 1 ^ (uint32_t)pl_gal_grid << 9 ^ (uint32_t)pl_gal_selm << 10 ^ (uint32_t)n << 11 ^ gal_cver * 40503u;
     if (key == pl_badge_key) return; pl_badge_key = key;
     if (pl_badge_on) { bmp_fill(COLOR_EMPTY, 0, 96, 720, 288); pl_badge_on = 0; }
-    if (!pl_gal_selm) return;
+    int cw = (int)(gal_tw() * 720u / 1920u), ch = (int)(gal_th() * 288u / 2270u);
     for (int c = 0; c < per; c++) {
         int i = page * per + c; if (i >= n) break;
         uint32_t x0; int y0; gal_cell(c, &x0, &y0);
-        int bx = (int)(x0 * 720u / 1920u) + 8, by = 96 + (61 + y0 - 21) * 288 / 2270 + 6;
-        int m = ser_mlv[i].mk;
-        bmp_fill(m ? COLOR_RED : COLOR_BLACK, bx, by, 26, 26);
-        bmp_draw_rect(COLOR_WHITE, bx, by, 26, 26); bmp_draw_rect(COLOR_WHITE, bx + 1, by + 1, 24, 24);
-        if (m) {   /* fajfka: kratke rameno (6,13)→(10,17), dlouhe (10,17)→(19,8), tloustka 3 */
-            for (int k = 0; k <= 4; k++) bmp_fill(COLOR_WHITE, bx + 6 + k, by + 12 + k, 3, 3);
-            for (int k = 0; k <= 9; k++) bmp_fill(COLOR_WHITE, bx + 10 + k, by + 16 - k, 3, 3);
+        int bx = (int)(x0 * 720u / 1920u), by = 96 + (61 + y0 - 21) * 288 / 2270;
+        ser_mlv_t *m = &ser_mlv[i]; int st = gal_cst[c];
+        if (st == 2) bmp_fill(COLOR_GRAY(35), bx, by, cw, ch);   /* user: nevalidni nahled sede (RAW pole by po WB bylo ruzove) */
+        if (m->xr && m->yr) {
+            int sx = gal_sx(m->xr, m->yr); char md[8], rs[24];
+            snprintf(md, sizeof(md), "%s", sx == 3 ? "1x3" : "3x3");
+            snprintf(rs, sizeof(rs), "%dx%d", (int)m->xr * sx, (int)m->yr);
+            int fm = pl_gal_grid ? FONT_MED : FONT_LARGE;
+            int tw = bmp_string_width(FONT(fm, COLOR_WHITE, COLOR_BLACK), md), th = fontspec_height(fm);
+            bmp_printf(SHADOW_FONT(FONT(fm, COLOR_WHITE, COLOR_BLACK)), bx + (cw - tw) / 2, by + (ch - th) / 2, "%s", md);
+            if (!pl_gal_grid) {
+                int rw = bmp_string_width(FONT(FONT_SMALL, COLOR_WHITE, COLOR_BLACK), rs);
+                bmp_printf(SHADOW_FONT(FONT(FONT_SMALL, COLOR_WHITE, COLOR_BLACK)), bx + (cw - rw) / 2, by + ch - fontspec_height(FONT_SMALL) - 6, "%s", rs);
+            }
+        } else if (st == 2) {
+            const char *t = "no preview"; int tw = bmp_string_width(FONT(FONT_SMALL, COLOR_WHITE, COLOR_GRAY(35)), t);
+            bmp_printf(FONT(FONT_SMALL, COLOR_GRAY(80), COLOR_GRAY(35)), bx + (cw - tw) / 2, by + (ch - fontspec_height(FONT_SMALL)) / 2, "%s", t);
+        }
+        if (pl_gal_selm) {
+            int qx = bx + 8, qy = by + 6, mk = m->mk;
+            bmp_fill(mk ? COLOR_RED : COLOR_BLACK, qx, qy, 26, 26);
+            bmp_draw_rect(COLOR_WHITE, qx, qy, 26, 26); bmp_draw_rect(COLOR_WHITE, qx + 1, qy + 1, 24, 24);
+            if (mk) {   /* fajfka: kratke rameno (6,13)→(10,17), dlouhe (10,17)→(19,8), tloustka 3 */
+                for (int k = 0; k <= 4; k++) bmp_fill(COLOR_WHITE, qx + 6 + k, qy + 12 + k, 3, 3);
+                for (int k = 0; k <= 9; k++) bmp_fill(COLOR_WHITE, qx + 10 + k, qy + 16 - k, 3, 3);
+            }
         }
     }
     pl_badge_on = 1;
