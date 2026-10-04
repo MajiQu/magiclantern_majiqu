@@ -2908,6 +2908,10 @@ static void cm_mlv_set(void);                       /* CM22 */
 /* CM28: mereni casu prepnuti v menu (ms od stisku SET, kumulativne) — zobrazi Crop mood > Resolution, napoveda.
  * 0 SET, 1 start aplikace, 2 po Pause, 3 po Resume, 4 LV bezi, 5 display_on, 6 LV displej idle, 7 menu zpet */
 static volatile int cm_t[8];
+/* CM29: DOCASNE — zpozdeni otevreni menu po rozbehnuti LV (ms), nastavitelne v podmenu kvuli puleni hranice:
+ * 0,8 s = polostav 3x3 (CM24/27/28), 2,7 s = cisty (CM26: 700+500+1500). Po zmereni pevna hodnota a polozka pryc. */
+static int cm_rd_idx = 6;
+static const int cm_rd_ms[7] = { 800, 1000, 1300, 1600, 1900, 2300, 2700 };
 static struct menu_entry cm_menu[];
 /* 5.7K 1x3 24p — zaznam mlv_lite (overeno 1920x2340 a 1360x2296; 2.39/2.35 vypocet skip_*) */
 static const int    cm_57w[4] = { 1920, 1808, 1808, 1360 };
@@ -3045,7 +3049,7 @@ static MENU_UPDATE_FUNC(cm_bits_update)
 }
 static MENU_UPDATE_FUNC(cm_res_update)
 {
-    if (cm_t[0]) MENU_SET_WARNING(MENU_WARN_INFO, "ms: go %d pause %d resume %d LV %d disp %d idle %d menu %d",   /* CM28 */
+    if (cm_t[0]) MENU_SET_WARNING(MENU_WARN_INFO, "ms: go %d pause %d resume %d LV %d disp %d wait %d menu %d",   /* CM28 */
         cm_t[1] - cm_t[0], cm_t[2] - cm_t[0], cm_t[3] - cm_t[0], cm_t[4] - cm_t[0], cm_t[5] - cm_t[0],
         cm_t[6] ? cm_t[6] - cm_t[0] : -1, cm_t[7] ? cm_t[7] - cm_t[0] : -1);
     if (cm_mode == 2) { MENU_SET_VALUE("1920x1280"); return; }
@@ -3093,6 +3097,10 @@ static struct menu_entry cm_menu[] =
               .help = "Same setting as Movie > Bitdepth (applied while recording)." },   /* CM6 */
             { .name = "Resolution",   .priv = &cm_dummy,  .update = cm_res_update, .icon_type = IT_ALWAYS_ON,
               .help = "Recorded RAW size (read only)." },
+            { .name = "Menu return (test)", .priv = &cm_rd_idx, .max = 6,   /* CM29 docasne */
+              .choices = CHOICES("0.8 s", "1.0 s", "1.3 s", "1.6 s", "1.9 s", "2.3 s", "2.7 s"),
+              .help = "TEST: delay after LiveView restart before the menu returns.",
+              .help2 = "Find the shortest value where 1x3 -> 3x3 stays clean." },
             MENU_EOL,
         },
     },
@@ -3368,7 +3376,6 @@ static volatile uint32_t cm_lv_restarts = 0;
  * ⇒ po zavreni menu na ms rozpadly obraz pred zhasnutim). Prepina se v cm_lv_apply za zhasnutym displejem; mimo LV
  * a mimo menu = crop_preset_index (start LV pouzije novy rezim). */
 int crop_lv_target = 1;
-extern int liveview_display_idle(void);
 static void cm_lv_apply(int in_menu)   /* CM23: in_menu = potvrzeno SET v otevrenem menu */
 {
     if (!cm_change_pending()) return;
@@ -3407,12 +3414,14 @@ static void cm_lv_apply(int in_menu)   /* CM23: in_menu = potvrzeno SET v otevre
      * ~2 s cisty, ale pomaly. Otevreni ML menu prepne Canon GUI rezim (piggyback SetGUIRequestMode(86)).
      * CM27: misto pevneho casu cekat na liveview_display_idle() (zebra.c: LV nepauzovane, displej sviti, aktivni Canon
      * dialog LiveViewApp, gui_state IDLE) = Canon ma LV displej hotovy ⇒ otevrit hned. Nenastane do 3 s ⇒ zustat v LV (CM23). */
+    /* CM29: idle signal (CM27) je pravdivy hned s rozsvicenim displeje (CM28: idle = disp) ⇒ nic nehlida. Mereni:
+     * menu 0,8 s po startu LV = polostav 3x3, 2,7 s = cisty (CM26). Docasne nastavitelne zpozdeni od startu LV (cm_t[4]). */
     if (in_menu && !gui_menu_shown() && lv && !RECORDING)
     {
-        int idle = 0;
-        for (int i = 0; i < 150 && !(idle = liveview_display_idle()); i++) msleep(20);
-        if (idle) cm_t[6] = get_ms_clock();
-        if (idle && !gui_menu_shown() && lv && !RECORDING)
+        int t_lv = cm_t[4] ? cm_t[4] : (int)get_ms_clock();
+        while ((int)get_ms_clock() - t_lv < cm_rd_ms[cm_rd_idx % 7] && !gui_menu_shown() && lv && !RECORDING) msleep(20);
+        cm_t[6] = get_ms_clock();
+        if (!gui_menu_shown() && lv && !RECORDING)
         {
             gui_open_menu();                       /* vyber zalozky/polozky ML pamatuje; menu_open nuluje jen podmenu */
             for (int i = 0; i < 20 && !gui_menu_shown(); i++) msleep(50);
