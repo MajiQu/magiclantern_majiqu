@@ -1720,8 +1720,8 @@ static void (* volatile sk_fn)(uint32_t) = 0;
  * pak „Compression error -3 at frame 1“ (FIRE_BETA i PL50/PL64, logy 03.–04.10.; kazdy klip nahodne, ne „3. klip“).
  * Zahodit vadny snimek JEN v prvnich RS_START_N snimcich klipu (= zaznam zacne o snimek pozdeji, uprostred klipu se dal NEzahazuje). */
 #define RS_START_N 4u
-#define LVFIX_BUILD "PL68"
-static volatile uint32_t rs_n = 0, rs_was = 0, rs_sk = 0;   /* snimku (STOP listu) od startu REC, zahozeno na startu */
+#define LVFIX_BUILD "PL69"
+static volatile uint32_t rs_n = 0, rs_was = 0, rs_sk = 0, sw_early = 0;   /* PL69: sw_early = predcasne aborty r<2375 */   /* snimku (STOP listu) od startu REC, zahozeno na startu */
 #define SK_OK() (SKIP_ON || rs_n <= RS_START_N)
 static volatile uint32_t sk_n = 0;
 #define TBX_N   400u
@@ -1941,6 +1941,22 @@ static void sw_stop_wait(uint32_t *b)
     uint32_t r = sw_rows();
     if (r == 0xFFFFu || r >= 2400u) { fr_note(8, 0xFFFu, 0); sk_bad(1); win_open(); return; }
     if (r < 1500u) { sw_low++; fr_note(4, r, 0); sk_bad(1); win_open(); return; }   /* MOD42: RAW moc brzo — MOD58: abort + zahodit */
+    /* PL69 (04.10.): r < 2375 pri STOPu ⇒ snimek NIKDY nedojede (logy 03.–04.10.: 290/290 fl3, cekani 470–640 us), protoze mu chybi
+     * zacatek (pozdni START predchoziho snimku). Cekani do zastaveni ukazatele posouva START ⇒ dalsi snimek zase prijde o zacatek ⇒
+     * RETEZ timeoutu (serie 8–26 snimku, CE -3). ⇒ necekat, hned abort (jako timeout) ⇒ START vcas ⇒ dalsi snimek cely. */
+    if (r < 2375u && ABORT_ON) {
+        uint32_t fl = 3u;
+        sw_to++; sw_early++;
+        AbortEDmac(4);
+        uint32_t ta = (uint32_t)get_us_clock();
+        while ((MEM(0xC0F04400u) & 1u) && ((uint32_t)get_us_clock() - ta) < 200u) { }
+        sw_ab++;
+        if (MEM(0xC0F04400u) & 1u) { sw_abf++; fl |= 16u; }
+        if (sk_fn && RECORDING && lvfix_on && SK_OK()) { sk_fn(1); sk_n++; sk_prev = 1; if (!SKIP_ON) rs_sk++; }   /* jako timeout: zahodit jen na startu klipu */
+        fr_note(fl, r, 0);
+        win_open();
+        return;
+    }
     uint32_t t0 = (uint32_t)get_us_clock(), w = 0, lp = MEM(0xC0F04408u), tl = t0;
     /* MOD56: cekat jen dokud RAW TECE — stoji-li ukazatel 300 us, data jsou ztracena (MOD52/55: za 3 ms se nepohne);
      * delsi cekani jen posune Canon Start za DeadLine ⇒ Canon nezachyti ani dalsi snimek. Strop 1,5 ms. */
@@ -12143,8 +12159,8 @@ static void rl_write(uint32_t t0)
     FILE *f = FIO_CreateFile(fn);
     if (!f) { NotifyBox(4000, "Zapis logu selhal"); return; }
     char b[320]; int n;
-    n = snprintf(b, sizeof(b), LVFIX_BUILD " %s | REC start t=%d ms | start-skip %d | rov preskoceno %d listu %d rychle %d prenauc %d | ZAHOZENO %d (z toho fl0 %d, fl4/8 %d; skip_fn %x) | flicker OFF %d/%d tab=%x +4=%x puvodni=%x | abort ch4 %d (selhal %d) | fix=%d arb=%d | konzole @%x idx @%x (idx=%d)\n",
-                 fn, (int)t0, (int)rs_sk, (int)rc_skip, (int)rc_used, (int)rc_fast, (int)rc_relearn, (int)sk_n, (int)sk_n0, (int)sk_n4, (unsigned)sk_fn, (int)flk_n, (int)flk_rest, (unsigned)flk_cur, (unsigned)flk_cur4, (unsigned)flk_orig, (int)sw_ab, (int)sw_abf, (int)lvfix_on, (int)lvfix_arb, (unsigned)cs_buf, (unsigned)cs_idx, cs_idx ? (int)MEM(cs_idx) : -1);
+    n = snprintf(b, sizeof(b), LVFIX_BUILD " %s | REC start t=%d ms | start-skip %d | early-abort %d | rov preskoceno %d listu %d rychle %d prenauc %d | ZAHOZENO %d (z toho fl0 %d, fl4/8 %d; skip_fn %x) | flicker OFF %d/%d tab=%x +4=%x puvodni=%x | abort ch4 %d (selhal %d) | fix=%d arb=%d | konzole @%x idx @%x (idx=%d)\n",
+                 fn, (int)t0, (int)rs_sk, (int)sw_early, (int)rc_skip, (int)rc_used, (int)rc_fast, (int)rc_relearn, (int)sk_n, (int)sk_n0, (int)sk_n4, (unsigned)sk_fn, (int)flk_n, (int)flk_rest, (unsigned)flk_cur, (unsigned)flk_cur4, (unsigned)flk_orig, (int)sw_ab, (int)sw_abf, (int)lvfix_on, (int)lvfix_arb, (unsigned)cs_buf, (unsigned)cs_idx, cs_idx ? (int)MEM(cs_idx) : -1);
     FIO_WriteFile(f, b, n);
     n = snprintf(b, sizeof(b), "\n=== PO REC (PL68): cbr %d obnov %d | pred: full/s %d rows %d duvod %x (1 pset 2 gate 4 full 8 rows 16 frozen) | reinit %d | po reinitu full/s %d ===\n",
                  (int)pr_cbr, (int)pr_n, (int)(pr_full0 & 0xFFFFu), (int)pr_rows0, (unsigned)pr_why, (int)pr_bounce, pr_full1 ? (int)(pr_full1 & 0xFFFFu) : -1);
