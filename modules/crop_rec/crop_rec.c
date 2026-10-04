@@ -3413,9 +3413,12 @@ static void cm_ov_draw(int full)
  * a 10 ms misto 8 bodu / 25 ms; pocet prekresleni (cm_ov_fix) do Resolution RINFO = mereni, zda se vrstvy jeste perou. */
 static void cm_ov_task(void * unused)
 {
-    int drawn = 0;
+    int drawn = 0, dark = 0;
     while (cm_ov_draw_on)
     {
+        /* CM39: odchod z menu — zhasnout HNED, jak ML menu zavira (menu_close nuluje menu_shown na zacatku, pred
+         * close_canon_menu). Cerna je jen kryti na par ms, ne viditelna faze (user: v milniku displej zhasl hned) */
+        if (cm_exit_ov && !dark && !gui_menu_shown()) { dark = 1; display_off(); }
         if (!bmp_is_on()) bmp_on();
         int bad = 0;
         for (int y = 30; y < 480 && !bad; y += 140)          /* 30, 170, 310, 450 */
@@ -3501,7 +3504,6 @@ static void cm_lv_apply(int in_menu)   /* CM23: in_menu = potvrzeno SET v otevre
     int force = cm_menu_applied;
     cm_menu_applied = 0;
     if (!cm_change_pending() && !(force && lv && !RECORDING && is_movie_mode())) { cm_ov_stop(); cm_exit_ov = 0; return; }
-    if (cm_exit_ov) msleep(150);                   /* close_canon_menu (GUI rezim zpet na LV) dobehne za prekryvem */
     /* CM18: prechod ZA ZHASNUTYM DISPLEJEM — user: po zavreni menu „rozpadnuty“ obraz (mezistav: zive 1x3 uz bez lvfix,
      * pak re-init Canonu), blikne ~1 s. Ruční 2x MENU ten mezistav schova za Canon menu; tady displej vypnout hned na
      * hrane zavreni menu a zapnout az po ustaleni noveho rezimu. Cerna BMP (CM12) nestaci — clrscr v PauseLiveView a
