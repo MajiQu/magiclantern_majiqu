@@ -12,6 +12,7 @@
 #include <fps.h>
 #include <shoot.h>
 #include <lens.h>
+#include <vram.h>
 
 #undef CROP_DEBUG
 
@@ -3012,7 +3013,7 @@ static MENU_UPDATE_FUNC(cm_bits_update)
 }
 static MENU_UPDATE_FUNC(cm_res_update)
 {
-    if (cm_mode == 2) { MENU_SET_VALUE("1920x1280"); return; }
+    if (cm_mode == 2) { MENU_SET_VALUE("1920x1280"); if (cm_lv_restarts) MENU_SET_RINFO("LV %d/%d ms", (int)cm_lv_t_stop, (int)cm_lv_t_start); return; }
     int r = cm_ar & 3;
     MENU_SET_VALUE("%dx%d", cm_57w[r], cm_57h[r]);
     int w = raw_info.active_area.x2 - raw_info.active_area.x1, h = raw_info.active_area.y2 - raw_info.active_area.y1;
@@ -3286,6 +3287,49 @@ static void iso()
  * Boot beze zmeny: spousti se jen na hrane zavreni menu. mlv_lite (cm_mlv_apply) az PO restartu. */
 static int lv_dirty = 1;   /* CM9: driv static uvnitr polling cbr */
 static int cm_menu_was_shown = 0;
+/* CM15 DIAG (04.10.): 1x3 -> 3x3 po Pause/Resume = TMA (CM10-14), rucni 2x MENU spravi. Misto dalsiho tipu ZMERIT:
+ * 6 s po kazdem startu LV (nas restart i rucni MENU) vzorky po ~100 ms ⇒ ML/LOGS/CMLVnn.TXT. Porovnani tma vs. OK:
+ * bezi LV (lv, paused), displej, 6804, RAW ch4 (C0F04408 se meni), YUV vram (meni se = displej dostava snimky),
+ * hooky crop_rec, lvfix (armed, develop sn/s, radky). */
+extern void __attribute__((weak)) lvfix_diag(uint32_t *o);
+static int cmd_on = 0, cmd_prev_lv = 0, cmd_n = 0, cmd_len = 0;
+static uint32_t cmd_t0 = 0, cmd_last = 0;
+static char cmd_buf[6144];
+static void cm_diag_start(const char *why)
+{
+    cmd_t0 = get_ms_clock(); cmd_last = 0; cmd_n = 0; cmd_on = 1;
+    cmd_len = snprintf(cmd_buf, sizeof(cmd_buf), "# %s  target=%d active=%d patch=%d cm_mode=%d 1080p=%d restarts=%d stop=%d start=%d\n"
+        "# t lv paused disp dsz 6804 ch4 vram patch preset menu | fx full rows cnt\n",
+        why, (int)CROP_PRESET_MENU, (int)crop_preset, patch_active, (int)cm_mode, is_1080p(), (int)cm_lv_restarts, (int)cm_lv_t_stop, (int)cm_lv_t_start);
+}
+static void cm_diag_tick(void)
+{
+    if (lv && !cmd_prev_lv && !cmd_on) cm_diag_start("LV start (MENU/jine)");
+    cmd_prev_lv = lv;
+    if (!cmd_on) return;
+    uint32_t now = get_ms_clock();
+    if (cmd_last && now - cmd_last < 100) return;
+    cmd_last = now;
+    uint32_t o[4] = { 0, 0, 0, 0 };
+    if (&lvfix_diag) lvfix_diag(o);
+    struct vram_info * v = lv ? get_yuv422_vram() : 0;
+    if (cmd_len < (int)sizeof(cmd_buf) - 160)
+        cmd_len += snprintf(cmd_buf + cmd_len, sizeof(cmd_buf) - cmd_len, "%d %d %d %d %d %08x %08x %08x %d %d %d | %x %d %d %08x\n",
+            (int)(now - cmd_t0), lv, LV_PAUSED, display_is_on(), lv_dispsize, (unsigned)shamem_read(0xC0F06804),
+            (unsigned)MEM(0xC0F04408), v ? (unsigned)v->vram : 0, patch_active, crop_preset, gui_menu_shown(),
+            (unsigned)o[0], (int)o[1], (int)o[2], (unsigned)o[3]);
+    if (++cmd_n < 60) return;
+    cmd_on = 0;
+    if (RECORDING) return;
+    static int fno = -1;
+    char fn[32];
+    if (fno < 0) { fno = 0; uint32_t sz; for (; fno < 99; fno++) { snprintf(fn, sizeof(fn), "ML/LOGS/CMLV%02d.TXT", fno); if (FIO_GetFileSize(fn, &sz) != 0) break; } }
+    if (fno > 99) return;
+    snprintf(fn, sizeof(fn), "ML/LOGS/CMLV%02d.TXT", fno++);
+    FILE * f = FIO_CreateFile(fn);
+    if (f) { FIO_WriteFile(f, cmd_buf, cmd_len); FIO_CloseFile(f); }
+}
+
 static void cm_lv_apply(void)
 {
     /* CM14 = CM9 (user: nejlepsi): Pause/Resume hned. Zamitnuto: CM11 zoom bounce (zaseknuty 1x3, stlaceny 3x3),
@@ -3298,6 +3342,9 @@ static void cm_lv_apply(void)
     if (gui_menu_shown()) { cm_menu_was_shown = 1; return; }
     if (!lv || RECORDING) return;
     uint32_t t0 = get_ms_clock();
+    cm_diag_start("CM restart (Pause/Resume)");
+    cm_diag_tick();                                /* vzorek PRED restartem */
+    cmd_prev_lv = 1;                               /* nas restart neni „LV start“ pro diag */
     info_led_on();
     gui_uilock(UILOCK_EVERYTHING);
     PauseLiveView();
@@ -3314,6 +3361,7 @@ static void cm_lv_apply(void)
 static unsigned int crop_rec_polling_cbr(unsigned int unused)
 {
     cm_sync();   /* CM4: efektivni hodnoty (Crop mood ma prednost) */
+    cm_diag_tick();   /* CM15 */
     if (gui_menu_shown()) cm_menu_was_shown = 1;
     else if (cm_menu_was_shown) { cm_menu_was_shown = 0; cm_lv_apply(); }   /* CM9 */
     cm_mlv_apply();   /* CM5 */

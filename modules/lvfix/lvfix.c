@@ -16265,6 +16265,15 @@ MODULE_CBRS_START()
     MODULE_CBR(CBR_KEYPRESS, pl_keypress, 0)   /* PL1 */   /* B1420 — SW render capture -> LCD */
 MODULE_CBRS_END()
 
+/* PL77 — DIAG pro crop_rec CM15 (CMLVnn.TXT): stav lvfix pri prepinani rezimu (crop_rec cte pres weak symbol). */
+void lvfix_diag(uint32_t *o)
+{
+    o[0] = (uint32_t)lvfix_on | (pset_armed << 1) | ((uint32_t)(te2s_n != 0) << 2) | ((hw_have & 1u) << 3) | ((wd_frozen & 1u) << 4) | ((uint32_t)(fb_by_bounce & 1) << 5) | ((pr_state & 3u) << 6);
+    o[1] = dv_s_full;
+    o[2] = dv_lastrows;
+    o[3] = (tgt_rest & 0xFFu) | ((nat_rest & 0xFFu) << 8) | ((wd_n & 0xFFu) << 16) | ((te2p_n & 0xFFu) << 24);
+}
+
 MODULE_INFO_START()
     MODULE_INIT(cam_dump_init)
     MODULE_DEINIT(cam_dump_deinit)
