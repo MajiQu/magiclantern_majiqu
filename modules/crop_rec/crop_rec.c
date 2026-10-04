@@ -2899,7 +2899,7 @@ static struct menu_entry bitdepth_menu[] =
  * Crop mood ma vlastni klice crop.cm_* a NEodkazuje na stare menu: kdyz cm_mode != 0, cm_sync() nastavi efektivni
  * crop_preset_index/ratios/set_25fps/bitdepth z Crop mood; jinak ze starych *_cfg (Presets/Ratio/Bitdepth beze zmeny
  * chovani). Stare menu pak pujde smazat. Pozice: 1. polozka Movie (cm_move_to_top), poradi zbytku beze zmeny. */
-static volatile uint32_t cm_lv_restarts = 0, cm_lv_t_stop = 0, cm_lv_t_start = 0;   /* CM13 diag. (ms od zacatku) */
+static volatile uint32_t cm_lv_restarts = 0, cm_lv_t_stop = 0, cm_lv_t_start = 0, cm_disp_on = 0;   /* CM13 diag. (ms od zacatku) */
 static CONFIG_INT("crop.cm_mode",   cm_mode,   0);   /* 0 OFF, 1 1x3, 2 3x3 */
 static volatile int cm_mlv_pending = 0;            /* CM5: po zavreni menu nastavit mlv_lite (rozliseni + pomer) */
 static CONFIG_INT("crop.cm_preset", cm_preset, 0);   /* 1x3: 0 = 5.7K */
@@ -3298,9 +3298,9 @@ static char cmd_buf[6144];
 static void cm_diag_start(const char *why)
 {
     cmd_t0 = get_ms_clock(); cmd_last = 0; cmd_n = 0; cmd_on = 1;
-    cmd_len = snprintf(cmd_buf, sizeof(cmd_buf), "# %s  target=%d active=%d patch=%d cm_mode=%d 1080p=%d restarts=%d stop=%d start=%d\n"
+    cmd_len = snprintf(cmd_buf, sizeof(cmd_buf), "# %s  target=%d active=%d patch=%d cm_mode=%d 1080p=%d restarts=%d stop=%d start=%d disp_on=%d\n"
         "# t lv paused disp dsz 6804 ch4 vram patch preset menu | fx full rows cnt\n",
-        why, (int)CROP_PRESET_MENU, (int)crop_preset, patch_active, (int)cm_mode, is_1080p(), (int)cm_lv_restarts, (int)cm_lv_t_stop, (int)cm_lv_t_start);
+        why, (int)CROP_PRESET_MENU, (int)crop_preset, patch_active, (int)cm_mode, is_1080p(), (int)cm_lv_restarts, (int)cm_lv_t_stop, (int)cm_lv_t_start, (int)cm_disp_on);
 }
 static void cm_diag_tick(void)
 {
@@ -3352,6 +3352,11 @@ static void cm_lv_apply(void)
     ResumeLiveView();
     cm_lv_t_start = get_ms_clock() - t0;
     gui_uilock(UILOCK_NONE);
+    /* CM16: CMLV02 (1x3 -> 3x3) — LV, senzor (6804 nativ) i RAW ch4 bezi, ale display_is_on()=0 celych 13 s a YUV vram
+     * stoji ⇒ „tma“ = Canon po Pause/Resume NEZAPNUL DISPLEJ (lvfix PL48 videl totez). Rucni MENU (CMLV03): disp=1 za 0,8 s.
+     * ⇒ pockat max 1,5 s, pak zapnout (az PO uilock NONE — fake tlacitko by zamek mohl spolknout). */
+    for (int i = 0; i < 15 && lv && !display_is_on(); i++) msleep(100);
+    if (lv && !display_is_on()) { display_on(); cm_disp_on++; }
     info_led_off();
     cm_lv_restarts++;
     lv_dirty = 0;                                  /* zadny zoom bounce po restartu */
