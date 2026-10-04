@@ -2905,8 +2905,8 @@ static CONFIG_INT("crop.cm_fps",    cm_fps,    0);   /* 0 = 23.976 (jedina overe
 static CONFIG_INT("crop.cm_bits",   cm_bits,   0);   /* 0 = 14 bit (jedina overena) */
 static int cm_dummy = 0;
 static void cm_mlv_set(void);                       /* CM22 */
-static volatile int cm_m[12];                      /* 0 SET, 1 start, 2 po Pause, 3 po Resume, 4 LV bezi, 5 konec,
-                                                    * 6 gui min, 7 gui max, 8 zmen gui, 9 menu zavreno (vzorku), 10 vzorku, 11 gui na startu */
+static volatile int cm_m[13];                      /* 0 SET, 1 start, 2 po Pause, 3 po Resume, 4 LV bezi, 5 konec,
+                                                    * 6 gui min, 7 gui max, 8 zmen gui, 9 menu zavreno (vzorku), 10 vzorku, 11 gui na startu, 12 displej vyp (vzorku) */
 static struct menu_entry cm_menu[];
 /* 5.7K 1x3 24p — zaznam mlv_lite (overeno 1920x2340 a 1360x2296; 2.39/2.35 vypocet skip_*) */
 static const int    cm_57w[4] = { 1920, 1808, 1808, 1360 };
@@ -3045,9 +3045,9 @@ static MENU_UPDATE_FUNC(cm_bits_update)
 static MENU_UPDATE_FUNC(cm_res_update)
 {
     if (cm_m[0] && cm_m[5]) MENU_SET_WARNING(MENU_WARN_INFO,   /* CM32 mereni */
-        "ms go %d pa %d re %d LV %d end %d | gui %d..%d chg %d start %d | menu off %d/%d",
+        "ms go %d x5 %d x1 %d LV %d end %d | gui %d..%d chg %d start %d | menu off %d disp off %d /%d",
         cm_m[1] - cm_m[0], cm_m[2] - cm_m[0], cm_m[3] - cm_m[0], cm_m[4] - cm_m[0], cm_m[5] - cm_m[0],
-        cm_m[6], cm_m[7], cm_m[8], cm_m[11], cm_m[9], cm_m[10]);
+        cm_m[6], cm_m[7], cm_m[8], cm_m[11], cm_m[9], cm_m[12], cm_m[10]);
     if (cm_mode == 2) { MENU_SET_VALUE("1920x1280"); return; }
     int r = cm_ar & 3;
     MENU_SET_VALUE("%dx%d", cm_57w[r], cm_57h[r]);
@@ -3154,7 +3154,7 @@ static unsigned int crop_rec_keypress_cbr(unsigned int key)
     {
         cm_confirm = 1;
         cm_in_sub = is_submenu_or_edit_mode_active() && !get_menu_edit_mode();
-        for (int i = 0; i < 12; i++) cm_m[i] = 0;   /* CM32 */
+        for (int i = 0; i < 13; i++) cm_m[i] = 0;   /* CM32 */
         cm_m[0] = get_ms_clock();
         if (!get_menu_edit_mode()) return 0;
     }
@@ -3461,6 +3461,7 @@ static void cm_m_sample(void)
     if (g > cm_m[7]) cm_m[7] = g;
     if (g != last) { cm_m[8]++; last = g; }
     if (!gui_menu_shown()) cm_m[9]++;
+    if (!display_is_on()) cm_m[12]++;
     cm_m[10]++;
 }
 static void cm_sleep_s(int ms) { for (int t = 0; t < ms; t += 20) { cm_m_sample(); msleep(20); } }
@@ -3473,11 +3474,15 @@ static void cm_lv_apply_keep_menu(void)
     cm_sleep_s(300);                               /* lvfix (50 ms tick) se vypne/zapne v zivem LV */
     if (!lv || RECORDING) { cm_ov_on = 0; return; }
     info_led_on();
+    /* CM33: misto Pause/Resume (CM32: Canon pri pauze VYPNE displej ⇒ menu_task zavre ML menu ⇒ zmena GUI rezimu) ZOOM
+     * BOUNCE x1 -> x5 -> x1 jako lvfix lv_bounce (overeny reinit FIRE): Canon znovu naprogramuje senzor (crop_rec
+     * update_patch na PROP_LV_DISPSIZE), displej sviti, GUI rezim se nemeni. CM11 (zoom bounce ⇒ 1x3 zaseknute / 3x3
+     * smrskle) bezel PRED PL79 (pricina tehdy: lvfix aktivni behem restartu) ⇒ zkouska znovu s hradlem crop_lv_target. */
     gui_uilock(UILOCK_EVERYTHING);
-    PauseLiveView();
+    int z = 5; prop_request_change_wait(PROP_LV_DISPSIZE, &z, 4, 1000);
     cm_m[2] = get_ms_clock(); cm_m_sample();
-    if (gui_menu_shown()) menu_redraw();           /* PauseLiveView dela clrscr */
-    ResumeLiveView();
+    msleep(100);
+    z = 1;     prop_request_change_wait(PROP_LV_DISPSIZE, &z, 4, 1000);
     cm_m[3] = get_ms_clock(); cm_m_sample();
     gui_uilock(UILOCK_NONE);
     for (int i = 0; i < 150 && (!lv || LV_PAUSED); i++) { cm_m_sample(); msleep(20); }
