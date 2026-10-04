@@ -3363,6 +3363,8 @@ int crop_lv_target = 1;
 static void cm_lv_apply(int in_menu)   /* CM23: in_menu = potvrzeno SET v otevrenem menu */
 {
     if (!cm_change_pending()) return;
+    /* CM24: kde v menu user potvrdil (podmenu Crop mood / hlavni seznam Movie) — restart LV ML menu zavre (user 04.10.) */
+    int in_sub = in_menu && is_submenu_or_edit_mode_active() && !get_menu_edit_mode();
     /* CM18: prechod ZA ZHASNUTYM DISPLEJEM — user: po zavreni menu „rozpadnuty“ obraz (mezistav: zive 1x3 uz bez lvfix,
      * pak re-init Canonu), blikne ~1 s. Ruční 2x MENU ten mezistav schova za Canon menu; tady displej vypnout hned na
      * hrane zavreni menu a zapnout az po ustaleni noveho rezimu. Cerna BMP (CM12) nestaci — clrscr v PauseLiveView a
@@ -3378,7 +3380,15 @@ static void cm_lv_apply(int in_menu)   /* CM23: in_menu = potvrzeno SET v otevre
     gui_uilock(UILOCK_NONE);
     for (int i = 0; i < 30 && (!lv || LV_PAUSED); i++) msleep(100);
     msleep(700);                                   /* prvni snimky po re-initu */
-    display_on();                                  /* po uilock NONE (fake tlacitko) */
+    if (in_menu && !gui_menu_shown())              /* CM24: vratit menu presne tam, kde user potvrdil (napr. pak jeste fps) */
+    {
+        gui_open_menu();                           /* vyber zalozky/polozky ML pamatuje; menu_open nuluje jen podmenu */
+        for (int i = 0; i < 20 && !gui_menu_shown(); i++) msleep(50);
+        msleep(100);
+        if (in_sub && gui_menu_shown()) menu_open_submenu(0);   /* podmenu vybrane polozky = Crop mood */
+        menu_redraw();
+    }
+    display_on();                                  /* po uilock NONE (fake tlacitko); az s menu, at neprobleskne LV */
     cm_key_blank = 0;
     info_led_off();
     cm_lv_restarts++;
