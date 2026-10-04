@@ -16265,6 +16265,25 @@ MODULE_CBRS_START()
     MODULE_CBR(CBR_KEYPRESS, pl_keypress, 0)   /* PL1 */   /* B1420 — SW render capture -> LCD */
 MODULE_CBRS_END()
 
+/* PL78 — crop_rec CM17 vola ZA ZASTAVENEHO LV (mezi Pause a Resume) pri odchodu z 1x3: vratit te2 radek LCD skalovace
+ * a odarmovat PRED initem nativu. CMLV01 (CM16): lvfix vracel az ~3 s po startu ⇒ nativ initoval s 1x3 radkem
+ * (vstup 2340) ⇒ YUV vram stoji (LCD vetev mrtva), RAW tece; rucni MENU (init s vracenym radkem) OK.
+ * Histogram jen v zivem LV (kontext) — dorovna lvfix_target_tick. Vraci pocet vracenych radku. */
+int lvfix_prepare_native(void)
+{
+    if (RECORDING) return -1;
+    int n = (int)te2s_n;
+    if (te2s_n) {
+        for (uint32_t i = 0; i < te2s_n; i++)
+            for (int k = 0; k < 6; k++) MEM(te2s_rw[i] + te2s_off[k]) = te2s_w[i][k];
+        te2s_n = 0;
+    }
+    te2p_n = 0;
+    pset_armed = 0;
+    tgt_rest++;
+    return n;
+}
+
 /* PL77 — DIAG pro crop_rec CM15 (CMLVnn.TXT): stav lvfix pri prepinani rezimu (crop_rec cte pres weak symbol). */
 void lvfix_diag(uint32_t *o)
 {

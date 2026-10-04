@@ -3292,15 +3292,17 @@ static int cm_menu_was_shown = 0;
  * bezi LV (lv, paused), displej, 6804, RAW ch4 (C0F04408 se meni), YUV vram (meni se = displej dostava snimky),
  * hooky crop_rec, lvfix (armed, develop sn/s, radky). */
 extern void __attribute__((weak)) lvfix_diag(uint32_t *o);
+extern int __attribute__((weak)) lvfix_prepare_native(void);
+static volatile int cm_prep_ret = -9;
 static int cmd_on = 0, cmd_prev_lv = 0, cmd_n = 0, cmd_len = 0;
 static uint32_t cmd_t0 = 0, cmd_last = 0;
 static char cmd_buf[6144];
 static void cm_diag_start(const char *why)
 {
     cmd_t0 = get_ms_clock(); cmd_last = 0; cmd_n = 0; cmd_on = 1;
-    cmd_len = snprintf(cmd_buf, sizeof(cmd_buf), "# %s  target=%d active=%d patch=%d cm_mode=%d 1080p=%d restarts=%d stop=%d start=%d disp_on=%d\n"
+    cmd_len = snprintf(cmd_buf, sizeof(cmd_buf), "# %s  target=%d active=%d patch=%d cm_mode=%d 1080p=%d restarts=%d stop=%d start=%d disp_on=%d prep=%d\n"
         "# t lv paused disp dsz 6804 ch4 vram patch preset menu | fx full rows cnt\n",
-        why, (int)CROP_PRESET_MENU, (int)crop_preset, patch_active, (int)cm_mode, is_1080p(), (int)cm_lv_restarts, (int)cm_lv_t_stop, (int)cm_lv_t_start, (int)cm_disp_on);
+        why, (int)CROP_PRESET_MENU, (int)crop_preset, patch_active, (int)cm_mode, is_1080p(), (int)cm_lv_restarts, (int)cm_lv_t_stop, (int)cm_lv_t_start, (int)cm_disp_on, (int)cm_prep_ret);
 }
 static void cm_diag_tick(void)
 {
@@ -3349,6 +3351,9 @@ static void cm_lv_apply(void)
     gui_uilock(UILOCK_EVERYTHING);
     PauseLiveView();
     cm_lv_t_stop = get_ms_clock() - t0;
+    /* CM17: odchod z 1x3 ⇒ lvfix vrati te2 radek a odarmuje TED, za zastaveneho LV, aby nativ initoval s Canon radkem
+     * (CMLV01: vraceno az 3 s po startu ⇒ vram stoji). Synchronne, bez zavislosti na 50 ms ticku lvfix. */
+    if (CROP_PRESET_MENU != CROP_PRESET_1x3 && &lvfix_prepare_native) cm_prep_ret = lvfix_prepare_native();
     ResumeLiveView();
     cm_lv_t_start = get_ms_clock() - t0;
     gui_uilock(UILOCK_NONE);
@@ -3359,6 +3364,9 @@ static void cm_lv_apply(void)
     if (lv && !display_is_on()) { display_on(); cm_disp_on++; }
     info_led_off();
     cm_lv_restarts++;
+    if (cmd_on && cmd_len < (int)sizeof(cmd_buf) - 100)
+        cmd_len += snprintf(cmd_buf + cmd_len, sizeof(cmd_buf) - cmd_len, "# po restartu: stop=%d start=%d disp_on=%d prep=%d (t=%d)\n",
+            (int)cm_lv_t_stop, (int)cm_lv_t_start, (int)cm_disp_on, (int)cm_prep_ret, (int)(get_ms_clock() - cmd_t0));
     lv_dirty = 0;                                  /* zadny zoom bounce po restartu */
     msleep(500);                                   /* at raw_info / mlv_lite vidi novy rezim */
 }
