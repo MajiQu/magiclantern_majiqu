@@ -1753,7 +1753,7 @@ static void (* volatile sk_fn)(uint32_t) = 0;
  * pak „Compression error -3 at frame 1“ (FIRE_BETA i PL50/PL64, logy 03.–04.10.; kazdy klip nahodne, ne „3. klip“).
  * Zahodit vadny snimek JEN v prvnich RS_START_N snimcich klipu (= zaznam zacne o snimek pozdeji, uprostred klipu se dal NEzahazuje). */
 #define RS_START_N 4u
-#define LVFIX_BUILD "PL84"
+#define LVFIX_BUILD "PL85"
 static volatile uint32_t rs_n = 0, rs_was = 0, rs_sk = 0, sw_early = 0;   /* PL69: sw_early = predcasne aborty r<2375 */   /* snimku (STOP listu) od startu REC, zahozeno na startu */
 #define SK_OK() (SKIP_ON || rs_n <= RS_START_N)
 static volatile uint32_t sk_n = 0;
@@ -15884,6 +15884,8 @@ static void rl_task(void *unused)
             if (lv && !lv_prev && !bs_active && !RECORDING && !pl_on && lvfix_on && !pr_state) { pr_state = 1; pr_t = now; pr_n++; pr_bounce = 0; pr_full0 = pr_rows0 = pr_full1 = 0; pr_why = 0; }
             lv_prev = lv; }
         if (pr_state && RECORDING) pr_state = 0;                       /* novy klip driv nez obnova ⇒ nechat byt */
+        if (pr_state && !lvfix_on) pr_state = 0;                       /* PL85: mimo 1x3 (3x3, OFF) neni FIRE co kontrolovat — driv
+                                                                        * pr_state viselo do 10 s ⇒ „Saving“ (PL83 zamek) i LVR zapis ~10 s */
         if (pr_state == 1 && now - pr_t >= 2200u && lv && !LV_PAUSED && lvfix_on && lv_dispsize == 1) {
             int healthy = pset_armed && decl_gate() && dv_s_full >= 12u && dv_lastrows >= 2200u && dv_lastrows != 0xFFFFu && !wd_frozen;
             if (!pr_full0) { pr_full0 = dv_s_full | 0x10000u; pr_rows0 = dv_lastrows; pr_why = (uint32_t)(!pset_armed) | ((uint32_t)!decl_gate() << 1) | ((uint32_t)(dv_s_full < 12u) << 2) | ((uint32_t)(dv_lastrows < 2200u || dv_lastrows == 0xFFFFu) << 3) | ((uint32_t)wd_frozen << 4); }
