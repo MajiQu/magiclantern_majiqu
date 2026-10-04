@@ -41,6 +41,15 @@
 #include <config.h>
 #include <vram.h>
 
+/* PL71 (04.10.): MERENI startu klipu — prvnich 24 STOPu kazdeho klipu (fl, rows, wait, okno STOP→START PRED snimkem) a LVR
+ * zapsany JEDNIM FIO_WriteFile z nekesovaneho bufferu (PL70: logy vadnych klipu useknute hned za hlavickou). */
+#define PM_N 24
+static volatile uint32_t pm_n = 0, hd_lastwin = 0;
+static uint32_t pm_f[PM_N], pm_w[PM_N];
+static char *rl_buf = 0; static uint32_t rl_len = 0;
+#define RL_BUF_SZ 65536u
+static void rl_app(const void *p, int n) { if (!rl_buf || n <= 0) return; if (rl_len + (uint32_t)n > RL_BUF_SZ) n = (int)(RL_BUF_SZ - rl_len); memcpy(rl_buf + rl_len, p, n); rl_len += (uint32_t)n; }
+
 /* PL68 (04.10.): OBNOVA FIRE PO NAHRAVANI. mlv_lite po kazdem klipu restartuje LV (cleanup: hack_liveview(1) + ResumeLiveView);
  * FIRE po startu LV nabehne nezdravy (BOOTFIX: develop ~6 celych sn./s) — pri zapnuti to opravuje boot screen reinitem, po REC nic
  * (watchdog v PL buildech VYP) ⇒ 2. klip se spanningem rozpadly (T1 04.10.: i bez OC SD). Po MLV_REC_EVENT_STOPPED zmerit zdravi
@@ -1725,7 +1734,7 @@ static void (* volatile sk_fn)(uint32_t) = 0;
  * pak „Compression error -3 at frame 1“ (FIRE_BETA i PL50/PL64, logy 03.–04.10.; kazdy klip nahodne, ne „3. klip“).
  * Zahodit vadny snimek JEN v prvnich RS_START_N snimcich klipu (= zaznam zacne o snimek pozdeji, uprostred klipu se dal NEzahazuje). */
 #define RS_START_N 4u
-#define LVFIX_BUILD "PL70"
+#define LVFIX_BUILD "PL71"
 static volatile uint32_t rs_n = 0, rs_was = 0, rs_sk = 0, sw_early = 0;   /* PL69: sw_early = predcasne aborty r<2375 */   /* snimku (STOP listu) od startu REC, zahozeno na startu */
 #define SK_OK() (SKIP_ON || rs_n <= RS_START_N)
 static volatile uint32_t sk_n = 0;
@@ -1757,6 +1766,7 @@ static uint32_t fr_t[FR_N], fr_f[FR_N], fr_sz[FR_N];
 static uint32_t fr_us[FR_N], fr_st[FR_N], fr_hk[FR_N], fr_cn[FR_N];   /* MOD61: nase hooky v okne, Canon cast (START - konec naseho cekani) */   /* MOD60: cas STOP listu (us) a nasledujiciho START listu */
 static inline void fr_note(uint32_t fl, uint32_t r, uint32_t w)
 {
+    if (RECORDING && pm_n < PM_N) { uint32_t k = pm_n++; pm_f[k] = (fl & 0xFFu) | ((r & 0xFFFu) << 8) | ((w > 0xFFFu ? 0xFFFu : w) << 20); pm_w[k] = hd_lastwin; }   /* PL71 */
     if (!fr_on || fr_n >= FR_N) return;
     uint32_t i = fr_n++;
     fr_t[i] = (uint32_t)get_ms_clock();
@@ -1795,7 +1805,7 @@ static void hd_start_note(uint32_t *b)
 {
     if ((((uint32_t)b) & 0x0FFFFFFFu) != (0xFF95C2F8u & 0x0FFFFFFFu)) return;   /* START list prepro */
     uint32_t t = (uint32_t)get_us_clock();
-    if (hd_tstop) { uint32_t d = t - hd_tstop; if (d < 100000u && d > hd_max) hd_max = d; }
+    if (hd_tstop) { uint32_t d = t - hd_tstop; hd_lastwin = d; if (d < 100000u && d > hd_max) hd_max = d; }   /* PL71: hd_lastwin */
     if (hd_tstart) { uint32_t g = t - hd_tstart; if (g < 2000000u) { if (g > 60000u) hd_skip++; if (g > hd_gapmax) hd_gapmax = g; } }
     hd_tstart = t; hd_n++;
     if (!RECORDING && hd_tstop && t - hd_tstop > 2700u && t - hd_tstop < 100000u) wd_late++;   /* BETA7 info */
@@ -1936,7 +1946,7 @@ static void sw_stop_wait(uint32_t *b)
     /* BETA5: cekani na RAW + abort JEN ZA REC. FIRE_ALPHA: po REC lag / po reinitu 1 s cisto pak lag — cekani/abort bezelo kazdy snimek
      * i mimo REC (MOD39+ bylo kvuli nahravani); nahled RAW nepotrebuje ⇒ mimo REC STOP list jako FIRE B1527. */
     if (!RECORDING) { sw_prev_nr++; rs_was = 0; return; }
-    if (!rs_was) { rs_was = 1; rs_n = 0; rs_sk = 0; sk_prev = 0; }   /* PL65: novy klip */
+    if (!rs_was) { rs_was = 1; rs_n = 0; rs_sk = 0; sk_prev = 0; pm_n = 0; }   /* PL65: novy klip; PL71 pm */
     rs_n++;
     /* MOD58: MOD57 zbyla 3× -3 = snimky, ktere nedobehly „cisty“ (fl 4 = ch4 bezi s ~30 r., fl 0 = ch4 skoncil PRED STOPem) —
      * v 5 bezich je normalni snimek VZDY fl=1 (bezi, dojede do 400 us); 0/4/8 jen v poruchovych sekvencich ⇒ i ty zahodit. */
@@ -12161,65 +12171,66 @@ static void rl_write(uint32_t t0)
     char fn[32]; uint32_t sz; int i;
     for (i = 0; i < 100; i++) { snprintf(fn, sizeof(fn), "ML/LOGS/LVR%02d.TXT", i); if (FIO_GetFileSize(fn, &sz) != 0) break; }
     if (i >= 100) { NotifyBox(4000, "LVR00..99 plne - smaz ML/LOGS/LVR*"); return; }
-    FILE *f = FIO_CreateFile(fn);
-    if (!f) { NotifyBox(4000, "Zapis logu selhal"); return; }
+    if (!rl_buf) { NotifyBox(4000, "LVR: bez bufferu"); return; }
+    rl_len = 0;
+    FILE *f = (FILE *)1;   /* PL71: vse do rl_buf, na kartu az na konci jednim zapisem */
     char b[320]; int n;
     n = snprintf(b, sizeof(b), LVFIX_BUILD " %s | REC start t=%d ms | start-skip %d | early-abort %d | rov preskoceno %d listu %d rychle %d prenauc %d | ZAHOZENO %d (z toho fl0 %d, fl4/8 %d; skip_fn %x) | flicker OFF %d/%d tab=%x +4=%x puvodni=%x | abort ch4 %d (selhal %d) | fix=%d arb=%d | konzole @%x idx @%x (idx=%d)\n",
                  fn, (int)t0, (int)rs_sk, (int)sw_early, (int)rc_skip, (int)rc_used, (int)rc_fast, (int)rc_relearn, (int)sk_n, (int)sk_n0, (int)sk_n4, (unsigned)sk_fn, (int)flk_n, (int)flk_rest, (unsigned)flk_cur, (unsigned)flk_cur4, (unsigned)flk_orig, (int)sw_ab, (int)sw_abf, (int)lvfix_on, (int)lvfix_arb, (unsigned)cs_buf, (unsigned)cs_idx, cs_idx ? (int)MEM(cs_idx) : -1);
-    FIO_WriteFile(f, b, n);
+    rl_app(b, n);
     n = snprintf(b, sizeof(b), "\n=== PO REC (PL68): cbr %d obnov %d | pred: full/s %d rows %d duvod %x (1 pset 2 gate 4 full 8 rows 16 frozen) | reinit %d | po reinitu full/s %d ===\n",
                  (int)pr_cbr, (int)pr_n, (int)(pr_full0 & 0xFFFFu), (int)pr_rows0, (unsigned)pr_why, (int)pr_bounce, pr_full1 ? (int)(pr_full1 & 0xFFFFu) : -1);
-    FIO_WriteFile(f, b, n);
+    rl_app(b, n);
     n = snprintf(b, sizeof(b), "\n=== CITACE (kumulativni od zapnuti) ===\nt_ms rec stop_listu cekano max_us to br start_listu zh\n");
-    FIO_WriteFile(f, b, n);
+    rl_app(b, n);
     for (int k = 0; k < rl_ns; k++) {
         uint32_t *v = rl_s[k];
         n = snprintf(b, sizeof(b), "%d %d %d %d %d %d %d %d %d\n", (int)(v[0] - t0), (int)v[1], (int)v[2], (int)v[3], (int)v[4], (int)v[5], (int)v[6], (int)v[7], (int)v[8]);
-        FIO_WriteFile(f, b, n);
+        rl_app(b, n);
     }
     n = snprintf(b, sizeof(b), "\n=== PO SNIMCICH (STOP list) n=%d: i t_ms fl rows wait_us jp_size stop_us start_minus_stop_us canon_us nase_hooky_us ===\nfl: 1=cekano 2=TIMEOUT 4=brzo(r<1500) 8=mimo 16=abort selhal 0=RAW hotovy\n", (int)fr_n);
-    FIO_WriteFile(f, b, n);
+    rl_app(b, n);
     {   static char fb[4096]; int fl = 0;   /* po blocich — mene zapisu behem REC */
         for (uint32_t k = 0; k < fr_n && k < FR_N; k++) {
             fl += snprintf(fb + fl, sizeof(fb) - fl, "%d %d %d %d %d %x %d %d %d %d\n", (int)k, (int)(fr_t[k] - t0), (int)(fr_f[k] & 0xFu),
                            (int)((fr_f[k] >> 4) & 0xFFFu), (int)(fr_f[k] >> 16), (unsigned)fr_sz[k],
                            (int)(fr_us[k] - fr_us[0]), fr_st[k] ? (int)(fr_st[k] - fr_us[k]) : -1, (int)fr_cn[k], (int)fr_hk[k]);   /* MOD60/61 */
-            if (fl > (int)sizeof(fb) - 64) { FIO_WriteFile(f, fb, fl); fl = 0; }
+            if (fl > (int)sizeof(fb) - 64) { rl_app(fb, fl); fl = 0; }
         }
-        if (fl) FIO_WriteFile(f, fb, fl);
+        if (fl) rl_app(fb, fl);
     }
     {   static const char *hn[HK_N] = { "sslt","engio","b4","edo","gen","rov","sed","ssd","vbuf","pya_gr","pya_aw","vbt","sel","vsp" };
         n = snprintf(b, sizeof(b), "\n=== NASE HOOKY V OKNE STOP->START: prumer us na okno (vse n=%d | pomala canon>=2700 n=%d) ===\n", (int)hk_win_all, (int)hk_win_slow);
-        FIO_WriteFile(f, b, n);
+        rl_app(b, n);
         for (int i = 0; i < HK_N; i++) {
             n = snprintf(b, sizeof(b), "%s %d %d\n", hn[i], hk_win_all ? (int)(hk_us_all[i] / hk_win_all) : 0, hk_win_slow ? (int)(hk_us_slow[i] / hk_win_slow) : 0);
-            FIO_WriteFile(f, b, n);
+            rl_app(b, n);
         }
         n = snprintf(b, sizeof(b), "\n=== PRUMERNA OSA LISTU (oken %d, canon prumer %d us): idx list t_prumer t_pomala(>=2700) rov_us ===\n", (int)ml_n, ml_n ? (int)(ml_can / ml_n) : 0);
-        FIO_WriteFile(f, b, n);
-        for (int j = 0; j < 16; j++) if (ml_c[j]) { n = snprintf(b, sizeof(b), "%d %x %d %d %d\n", j, (unsigned)ml_b[j], (int)(ml_t[j] / ml_c[j]), ms_c[j] ? (int)(ms_t[j] / ms_c[j]) : -1, (int)(ml_d[j] / ml_c[j])); FIO_WriteFile(f, b, n); }
+        rl_app(b, n);
+        for (int j = 0; j < 16; j++) if (ml_c[j]) { n = snprintf(b, sizeof(b), "%d %x %d %d %d\n", j, (unsigned)ml_b[j], (int)(ml_t[j] / ml_c[j]), ms_c[j] ? (int)(ms_t[j] / ms_c[j]) : -1, (int)(ml_d[j] / ml_c[j])); rl_app(b, n); }
         for (int c = 0; c < 3; c++) {
             wl_t *x = &wl_buf[c]; if (!x->n) continue;
             n = snprintf(b, sizeof(b), "\n=== OKNO %s: canon=%d us nase(rov)=%d us, listu %d (list t_od_konce_cekani_us rov_us) ===\n", c == 0 ? "NEJPOMALEJSI" : (c == 1 ? "STREDNI" : "NEJRYCHLEJSI"), (int)x->canon, (int)x->hk, (int)x->n);
-            FIO_WriteFile(f, b, n);
-            for (uint32_t j = 0; j < x->n && j < WL_N; j++) { n = snprintf(b, sizeof(b), "%x %d %d\n", (unsigned)x->b[j], (int)x->t[j], (int)x->d[j]); FIO_WriteFile(f, b, n); }
+            rl_app(b, n);
+            for (uint32_t j = 0; j < x->n && j < WL_N; j++) { n = snprintf(b, sizeof(b), "%x %d %d\n", (unsigned)x->b[j], (int)x->t[j], (int)x->d[j]); rl_app(b, n); }
         }
     }
     {   uint32_t c1[CS_NV + 14]; cs_snap(c1);   /* MOD63 */
         n = snprintf(b, sizeof(b), "\n=== CITACE ZA REC LOG (snimku %d): jmeno rozdil na_snimek_x100 ===\n", (int)fr_n);
-        FIO_WriteFile(f, b, n);
+        rl_app(b, n);
         for (int i = 0; i < CS_NV + 14; i++) {
             uint32_t d = c1[i] - cs0[i];
             n = snprintf(b, sizeof(b), "%s %d %d\n", cs_nm[i], (int)d, fr_n ? (int)(d * 100u / fr_n) : 0);
-            FIO_WriteFile(f, b, n);
+            rl_app(b, n);
         }
-        for (int q = 0; q < PSET_N; q++) { n = snprintf(b, sizeof(b), "pset %x sub %d\n", (unsigned)pset_reg[q], (int)(pset_subn[q] - ps0[q])); FIO_WriteFile(f, b, n); }
+        for (int q = 0; q < PSET_N; q++) { n = snprintf(b, sizeof(b), "pset %x sub %d\n", (unsigned)pset_reg[q], (int)(pset_subn[q] - ps0[q])); rl_app(b, n); }
     }
     n = snprintf(b, sizeof(b), "\n=== SetEDmac(4) VOLAJICI (volajici posl_cil celkem za_REC) used=%d over=%d ===\n", (int)s4_used, (int)s4_over);
-    FIO_WriteFile(f, b, n);
+    rl_app(b, n);
     for (uint32_t k = 0; k < s4_used && k < S4_N; k++) {
         n = snprintf(b, sizeof(b), "%x %x %d %d\n", (unsigned)s4_ca[k], (unsigned)s4_d[k], (int)s4_n[k], (int)s4_nrec[k]);
-        FIO_WriteFile(f, b, n);
+        rl_app(b, n);
     }
     for (uint32_t c = 0; rg && c < RG_CAP && c < rg_used; c++) {   /* MOD59 */
         rg_t *x = &rg[c];
@@ -12232,9 +12243,9 @@ static void rl_write(uint32_t t0)
             tl += snprintf(tb2 + tl, sizeof(tb2) - tl, "%d %x %x %x %x %x %x %x %x %x\n", (int)x->dt[i], (unsigned)x->a[i],
                            (unsigned)x->p[i][0], (unsigned)x->p[i][1], (unsigned)x->p[i][2], (unsigned)x->p[i][3],
                            (unsigned)x->p[i][4], (unsigned)x->p[i][5], (unsigned)x->p[i][6], (unsigned)x->p[i][7]);
-            if (tl > (int)sizeof(tb2) - 128) { FIO_WriteFile(f, tb2, tl); tl = 0; }
+            if (tl > (int)sizeof(tb2) - 128) { rl_app(tb2, tl); tl = 0; }
         }
-        if (tl) FIO_WriteFile(f, tb2, tl);
+        if (tl) rl_app(tb2, tl);
     }
     for (uint32_t c = 0; tbx && c < TBX_CAP; c++) {   /* MOD52: TB sonda po timeoutu */
         tbx_t *x = &tbx[c]; if (!x->n) continue;
@@ -12245,25 +12256,32 @@ static void rl_write(uint32_t t0)
             uint32_t pp = x->p[i] & 0x3FFFFFFFu, d0 = x->dst0 & 0x3FFFFFFFu, dc = x->d[i] & 0x3FFFFFFFu;
             tl += snprintf(tb + tl, sizeof(tb) - tl, "%d %d %x %x %d %d\n", (int)x->dt[i], (int)x->a[i], (unsigned)x->p[i], (unsigned)x->d[i],
                            (int)((int)(pp - d0) / 3808), (int)((int)(pp - dc) / 3808));
-            if (tl > (int)sizeof(tb) - 96) { FIO_WriteFile(f, tb, tl); tl = 0; }
+            if (tl > (int)sizeof(tb) - 96) { rl_app(tb, tl); tl = 0; }
         }
-        if (tl) FIO_WriteFile(f, tb, tl);
+        if (tl) rl_app(tb, tl);
     }
     const char *am = get_assert_msg();
-    if (am && am[0]) { FIO_WriteFile(f, "\n=== POSLEDNI ASSERT ===\n", 25); FIO_WriteFile(f, (void *)am, strlen(am)); }
-    else FIO_WriteFile(f, "\n=== POSLEDNI ASSERT: zadny ===\n", 32);
+    if (am && am[0]) { rl_app("\n=== POSLEDNI ASSERT ===\n", 25); rl_app((void *)am, strlen(am)); }
+    else rl_app("\n=== POSLEDNI ASSERT: zadny ===\n", 32);
     n = snprintf(b, sizeof(b), "\n=== KONZOLE ML od startu REC -20 radku (%d B) ===\n", (int)rl_hn);
-    FIO_WriteFile(f, b, n);
-    if (rl_hn <= RL_HIST) FIO_WriteFile(f, rl_hist, rl_hn);
-    else { uint32_t st = rl_hn % RL_HIST; FIO_WriteFile(f, rl_hist + st, RL_HIST - st); FIO_WriteFile(f, rl_hist, st); }
+    rl_app(b, n);
+    if (rl_hn <= RL_HIST) rl_app(rl_hist, rl_hn);
+    else { uint32_t st = rl_hn % RL_HIST; rl_app(rl_hist + st, RL_HIST - st); rl_app(rl_hist, st); }
     if (cs_buf && cs_idx) {   /* rozpracovany radek */
         char t[CS_W + 2]; const volatile char *cb = (const volatile char *)cs_buf;
         uint32_t row = (MEM(cs_idx) % (CS_W * CS_H)) / CS_W, e = CS_W;
         while (e > 0 && cb[row * CS_W + e - 1u] == ' ') e--;
         for (uint32_t k = 0; k < e; k++) t[k] = cb[row * CS_W + k];
-        t[e] = '\n'; FIO_WriteFile(f, t, e + 1u);
+        t[e] = '\n'; rl_app(t, e + 1u);
     }
-    FIO_CloseFile(f);
+    {   /* PL71: START KLIPU */
+        char q[96]; int m = snprintf(q, sizeof(q), "\n=== START KLIPU (PL71) prvnich %d STOPu: i fl rows wait win_pred ===\n", (int)pm_n); rl_app(q, m);
+        for (uint32_t k = 0; k < pm_n && k < PM_N; k++) { m = snprintf(q, sizeof(q), "%d %d %d %d %d\n", (int)k, (int)(pm_f[k] & 0xFFu), (int)((pm_f[k] >> 8) & 0xFFFu), (int)(pm_f[k] >> 20), (int)pm_w[k]); rl_app(q, m); }
+    }
+    if (RECORDING) { NotifyBox(3000, "LVR odlozen (REC)"); return; }   /* zapis nikdy za REC */
+    f = FIO_CreateFile(fn);
+    if (!f) { NotifyBox(4000, "Zapis logu selhal"); return; }
+    { int wr = FIO_WriteFile(f, rl_buf, rl_len); FIO_CloseFile(f); if (wr != (int)rl_len) NotifyBox(4000, "LVR zapis %d/%d", wr, (int)rl_len); }
     rl_last = i;
     beep();
     NotifyBox(5000, "Stahovani logu dokonceno\n%s", fn);
@@ -16013,6 +16031,7 @@ static void vsp_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { hk_calls[13
 static unsigned int cam_dump_init(void)
 {
     sk_fn = ((void *)mlv_rec_skip_frames != (void *)ret_0) ? mlv_rec_skip_frames : 0;   /* PL65: zahazovani jen na startu klipu (SK_OK) */
+    rl_buf = (char *)fio_malloc(RL_BUF_SZ);   /* PL71 */
     if ((void *)mlv_rec_register_cbr != (void *)ret_0) pr_cbr = mlv_rec_register_cbr(1u << 3, (void *)pr_stopped_cbr, 0) ? 1u : 0u;   /* PL68 */
     lvfix_hold = (lvfix_cfg && lvfix_bootdly) ? 1 : 0;   /* PL35 */
     if (bs_on) { bs_active = 1; be_install(); bmp_fill(COLOR_BLACK, 0, 0, 720, 480); task_create("lvfix_boot", 0x1e, 0x1000, bs_task, 0); }   /* PL42: hned pri nacteni modulu; PL46 diag hacky */
