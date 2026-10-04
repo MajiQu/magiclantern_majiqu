@@ -40,6 +40,12 @@
 #include <menu.h>
 #include <config.h>
 #include <vram.h>
+
+/* PL68 (04.10.): OBNOVA FIRE PO NAHRAVANI. mlv_lite po kazdem klipu restartuje LV (cleanup: hack_liveview(1) + ResumeLiveView);
+ * FIRE po startu LV nabehne nezdravy (BOOTFIX: develop ~6 celych sn./s) — pri zapnuti to opravuje boot screen reinitem, po REC nic
+ * (watchdog v PL buildech VYP) ⇒ 2. klip se spanningem rozpadly (T1 04.10.: i bez OC SD). Po MLV_REC_EVENT_STOPPED zmerit zdravi
+ * (stejne kriterium jako boot screen) a nezdravy FIRE reinitovat (lv_bounce). Vysledek do LVR klipu. */
+static volatile uint32_t pr_state = 0, pr_t = 0, pr_cbr = 0, pr_n = 0, pr_bounce = 0, pr_full0 = 0, pr_rows0 = 0, pr_full1 = 0, pr_why = 0;
 #include <raw.h>
 /* LVFIX3 — PREPINAC V MENU (Overlay): LV fix 1x3 ON/OFF. OFF = vsechny hooky pasivni, te2 radky + okno histogramu
  * vraceny ⇒ nativni asintes_orig chovani (pro porovnani zaznamu). Zmena se plne projevi po restartu LV. */
@@ -1703,13 +1709,18 @@ static volatile uint32_t wd_frozen = 0, e3_left, e2_arm;   /* PLAY4e */
 /* MOD57: module_get_symbol na 5D3 NEJDE (CONFIG_TCC_UNLOAD ⇒ module_state NULL, MOD56 skip_fn 0) ⇒ slaby import pri linkovani
  * (moduly se linkuji naraz; tak silent.c importuje mlv_fill_* z mlv_lite). Bez mlv_lite zustane ret_0 ⇒ nic. */
 extern WEAK_FUNC(ret_0) void mlv_rec_skip_frames(uint32_t count);
+extern WEAK_FUNC(ret_0) uint32_t mlv_rec_register_cbr(uint32_t event, void *cbr, void *ctx);   /* PL68 */
+static void pr_stopped_cbr(uint32_t ev, void *ctx, void *hdr)   /* PL68: MLV_REC_EVENT_STOPPED (1<<3), konec cleanup mlv_lite (po ResumeLiveView) */
+{
+    if (ev & (1u << 3)) { pr_state = 1; pr_t = (uint32_t)get_ms_clock(); pr_n++; pr_bounce = 0; pr_full0 = pr_rows0 = pr_full1 = 0; pr_why = 0; }
+}
 static void (* volatile sk_fn)(uint32_t) = 0;
 #define SKIP_ON 0   /* MOD69: zahazovani VYP (user: nezahazovat; MOD68 ustaleny stav 0 timeoutu) */
 /* PL65 (04.10.): ASSERT mlv_lite.c:2828 pri REC = START zaznamu — 1. snimek dostane jen ~38 r. RAW (fl4), dalsi fl0/r4095,
  * pak „Compression error -3 at frame 1“ (FIRE_BETA i PL50/PL64, logy 03.–04.10.; kazdy klip nahodne, ne „3. klip“).
  * Zahodit vadny snimek JEN v prvnich RS_START_N snimcich klipu (= zaznam zacne o snimek pozdeji, uprostred klipu se dal NEzahazuje). */
 #define RS_START_N 4u
-#define LVFIX_BUILD "PL67"
+#define LVFIX_BUILD "PL68"
 static volatile uint32_t rs_n = 0, rs_was = 0, rs_sk = 0;   /* snimku (STOP listu) od startu REC, zahozeno na startu */
 #define SK_OK() (SKIP_ON || rs_n <= RS_START_N)
 static volatile uint32_t sk_n = 0;
@@ -12135,6 +12146,9 @@ static void rl_write(uint32_t t0)
     n = snprintf(b, sizeof(b), LVFIX_BUILD " %s | REC start t=%d ms | start-skip %d | rov preskoceno %d listu %d rychle %d prenauc %d | ZAHOZENO %d (z toho fl0 %d, fl4/8 %d; skip_fn %x) | flicker OFF %d/%d tab=%x +4=%x puvodni=%x | abort ch4 %d (selhal %d) | fix=%d arb=%d | konzole @%x idx @%x (idx=%d)\n",
                  fn, (int)t0, (int)rs_sk, (int)rc_skip, (int)rc_used, (int)rc_fast, (int)rc_relearn, (int)sk_n, (int)sk_n0, (int)sk_n4, (unsigned)sk_fn, (int)flk_n, (int)flk_rest, (unsigned)flk_cur, (unsigned)flk_cur4, (unsigned)flk_orig, (int)sw_ab, (int)sw_abf, (int)lvfix_on, (int)lvfix_arb, (unsigned)cs_buf, (unsigned)cs_idx, cs_idx ? (int)MEM(cs_idx) : -1);
     FIO_WriteFile(f, b, n);
+    n = snprintf(b, sizeof(b), "\n=== PO REC (PL68): cbr %d obnov %d | pred: full/s %d rows %d duvod %x (1 pset 2 gate 4 full 8 rows 16 frozen) | reinit %d | po reinitu full/s %d ===\n",
+                 (int)pr_cbr, (int)pr_n, (int)(pr_full0 & 0xFFFFu), (int)pr_rows0, (unsigned)pr_why, (int)pr_bounce, pr_full1 ? (int)(pr_full1 & 0xFFFFu) : -1);
+    FIO_WriteFile(f, b, n);
     n = snprintf(b, sizeof(b), "\n=== CITACE (kumulativni od zapnuti) ===\nt_ms rec stop_listu cekano max_us to br start_listu zh\n");
     FIO_WriteFile(f, b, n);
     for (int k = 0; k < rl_ns; k++) {
@@ -15769,6 +15783,18 @@ static void rl_task(void *unused)
         if (CBARS_ON && !cbars_alive && !pl_on && !pl_req) { cbars_alive = 1; task_create("lvfix_cbars", 0x1f, 0x800, cbars_task, 0); }   /* PL61: po prehravaci znovu */
         heapwatch_step(now);   /* PL37 */
         bootscr_step(now);   /* PL39 */
+        /* PL68: obnova FIRE po REC — 1: cekat na bezici LV; 2 s mereni (dv_s_* 1×/s); nezdravy ⇒ lv_bounce (MENU ⇒ zkouset do 10 s) */
+        if (!pr_cbr && was && !RECORDING) { pr_state = 1; pr_t = now; pr_n++; pr_bounce = 0; pr_full0 = pr_rows0 = pr_full1 = 0; pr_why = 0; }   /* bez callbacku: konec RECORDING */
+        if (pr_state && RECORDING) pr_state = 0;                       /* novy klip driv nez obnova ⇒ nechat byt */
+        if (pr_state == 1 && now - pr_t >= 2200u && lv && !LV_PAUSED && lvfix_on && lv_dispsize == 1) {
+            int healthy = pset_armed && decl_gate() && dv_s_full >= 12u && dv_lastrows >= 2200u && dv_lastrows != 0xFFFFu && !wd_frozen;
+            if (!pr_full0) { pr_full0 = dv_s_full | 0x10000u; pr_rows0 = dv_lastrows; pr_why = (uint32_t)(!pset_armed) | ((uint32_t)!decl_gate() << 1) | ((uint32_t)(dv_s_full < 12u) << 2) | ((uint32_t)(dv_lastrows < 2200u || dv_lastrows == 0xFFFFu) << 3) | ((uint32_t)wd_frozen << 4); }
+            if (healthy) pr_state = 0;
+            else if (lv_bounce()) { pr_bounce = 1; pr_state = 2; pr_t = now; }
+            else if (now - pr_t >= 10000u) pr_state = 0;              /* menu otevrene apod. ⇒ vzdat */
+        }
+        if (pr_state == 2 && now - pr_t >= 3000u) { pr_full1 = dv_s_full | 0x10000u; pr_state = 0; }   /* zdravi po reinitu */
+        if (pr_state == 1 && now - pr_t >= 10000u) pr_state = 0;
         if (fb_by_bounce && (int32_t)(now - fb_bounce_until) > 0) { fb_by_bounce = 0; if (!bs_active && !pl_gui_grab_ext()) canon_gui_enable_front_buffer(0); }   /* PL42 */
         ser_step(now);   /* SER1 */
         ser_draw(now);   /* SER1b */
@@ -15801,7 +15827,7 @@ static void rl_task(void *unused)
          * ani vypnout ⇒ baterka) = soubeh nasich FIO zapisu s mlv_lite (CF+SD). Data se sesbiraji jako drive (prvnich 15 s),
          * zapis az 3 s po konci REC; novy klip mezitim se neloguje (rl_state 2). */
         if (rl_state == 2) {
-            if (!rec && t_recend && now - t_recend >= 3000u && !gui_menu_shown()) { rl_write(t0); rl_state = 0; }
+            if (!rec && !pr_state && t_recend && now - t_recend >= 3000u && !gui_menu_shown()) { rl_write(t0); rl_state = 0; }   /* PL68: az po obnove FIRE */
             continue;
         }
         rl_capture();
@@ -15966,6 +15992,7 @@ static void vsp_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { hk_calls[13
 static unsigned int cam_dump_init(void)
 {
     sk_fn = ((void *)mlv_rec_skip_frames != (void *)ret_0) ? mlv_rec_skip_frames : 0;   /* PL65: zahazovani jen na startu klipu (SK_OK) */
+    if ((void *)mlv_rec_register_cbr != (void *)ret_0) pr_cbr = mlv_rec_register_cbr(1u << 3, (void *)pr_stopped_cbr, 0) ? 1u : 0u;   /* PL68 */
     lvfix_hold = (lvfix_cfg && lvfix_bootdly) ? 1 : 0;   /* PL35 */
     if (bs_on) { bs_active = 1; be_install(); bmp_fill(COLOR_BLACK, 0, 0, 720, 480); task_create("lvfix_boot", 0x1e, 0x1000, bs_task, 0); }   /* PL42: hned pri nacteni modulu; PL46 diag hacky */
     {   void *bb = fio_malloc(1440u * 100u + 64u);   /* PL40: cerna plocha pro DMA mazani pruhu (UYVY 0) */
