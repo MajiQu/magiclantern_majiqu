@@ -2905,6 +2905,8 @@ static CONFIG_INT("crop.cm_fps",    cm_fps,    0);   /* 0 = 23.976 (jedina overe
 static CONFIG_INT("crop.cm_bits",   cm_bits,   0);   /* 0 = 14 bit (jedina overena) */
 static int cm_dummy = 0;
 static void cm_mlv_set(void);                       /* CM22 */
+static volatile int cm_m[12];                      /* 0 SET, 1 start, 2 po Pause, 3 po Resume, 4 LV bezi, 5 konec,
+                                                    * 6 gui min, 7 gui max, 8 zmen gui, 9 menu zavreno (vzorku), 10 vzorku, 11 gui na startu */
 static struct menu_entry cm_menu[];
 /* 5.7K 1x3 24p — zaznam mlv_lite (overeno 1920x2340 a 1360x2296; 2.39/2.35 vypocet skip_*) */
 static const int    cm_57w[4] = { 1920, 1808, 1808, 1360 };
@@ -3042,6 +3044,10 @@ static MENU_UPDATE_FUNC(cm_bits_update)
 }
 static MENU_UPDATE_FUNC(cm_res_update)
 {
+    if (cm_m[0] && cm_m[5]) MENU_SET_WARNING(MENU_WARN_INFO,   /* CM32 mereni */
+        "ms go %d pa %d re %d LV %d end %d | gui %d..%d chg %d start %d | menu off %d/%d",
+        cm_m[1] - cm_m[0], cm_m[2] - cm_m[0], cm_m[3] - cm_m[0], cm_m[4] - cm_m[0], cm_m[5] - cm_m[0],
+        cm_m[6], cm_m[7], cm_m[8], cm_m[11], cm_m[9], cm_m[10]);
     if (cm_mode == 2) { MENU_SET_VALUE("1920x1280"); return; }
     int r = cm_ar & 3;
     MENU_SET_VALUE("%dx%d", cm_57w[r], cm_57h[r]);
@@ -3148,6 +3154,8 @@ static unsigned int crop_rec_keypress_cbr(unsigned int key)
     {
         cm_confirm = 1;
         cm_in_sub = is_submenu_or_edit_mode_active() && !get_menu_edit_mode();
+        for (int i = 0; i < 12; i++) cm_m[i] = 0;   /* CM32 */
+        cm_m[0] = get_ms_clock();
         if (!get_menu_edit_mode()) return 0;
     }
     
@@ -3437,9 +3445,57 @@ static void cm_ov_stop(void)
         redraw();
     }
 }
+/* CM32 (04.10.) — JINA CESTA: menu VUBEC NEZAVIRAT. Rozpady 3x3 = zmena Canon GUI rezimu (86 <-> 0) behem / tesne po
+ * restartu LV; menu jsme zavirali jen proto, ze ho menu_task zavre pri ZHASNUTEM displeji. Kdyz displej nezhasneme,
+ * ML menu zustane otevrene po cely restart a LV zakryje samo — bez prekryvu, bez cekani, bez navratu menu.
+ * Nezname: zda restart LV GUI rezim nezmeni sam (pak ML menu zavre menu_ensure_canon_dialog) ⇒ MERENI do napovedy
+ * Crop mood > Resolution: casy (ms od SET) + GUI rezim min/max/zmen + menu zavrene behem restartu. */
+int get_gui_mode(void);
+static int cm_keep_menu = 1;                       /* CM32: 1 = menu zustava otevrene (test), 0 = CM31 prekryv + navrat */
+static void cm_m_sample(void)
+{
+    int g = get_gui_mode();
+    static int last = -1;
+    if (cm_m[10] == 0) { cm_m[6] = cm_m[7] = cm_m[11] = g; last = g; }
+    if (g < cm_m[6]) cm_m[6] = g;
+    if (g > cm_m[7]) cm_m[7] = g;
+    if (g != last) { cm_m[8]++; last = g; }
+    if (!gui_menu_shown()) cm_m[9]++;
+    cm_m[10]++;
+}
+static void cm_sleep_s(int ms) { for (int t = 0; t < ms; t += 20) { cm_m_sample(); msleep(20); } }
+static void cm_lv_apply_keep_menu(void)
+{
+    cm_ov_on = 1;                                  /* zamek klaves po dobu restartu (keypress cbr) */
+    cm_m[1] = get_ms_clock();
+    cm_m_sample();
+    crop_lv_target = crop_preset_index;            /* CM19: lvfix se prepne ted (pod menu, LV neni videt) */
+    cm_sleep_s(300);                               /* lvfix (50 ms tick) se vypne/zapne v zivem LV */
+    if (!lv || RECORDING) { cm_ov_on = 0; return; }
+    info_led_on();
+    gui_uilock(UILOCK_EVERYTHING);
+    PauseLiveView();
+    cm_m[2] = get_ms_clock(); cm_m_sample();
+    if (gui_menu_shown()) menu_redraw();           /* PauseLiveView dela clrscr */
+    ResumeLiveView();
+    cm_m[3] = get_ms_clock(); cm_m_sample();
+    gui_uilock(UILOCK_NONE);
+    for (int i = 0; i < 150 && (!lv || LV_PAUSED); i++) { cm_m_sample(); msleep(20); }
+    cm_m[4] = get_ms_clock();
+    if (gui_menu_shown()) menu_redraw();
+    cm_sleep_s(1000);                              /* jen mereni: GUI rezim / menu jeste 1 s po startu LV */
+    info_led_off();
+    cm_lv_restarts++;
+    lv_dirty = 0;
+    cm_lv_ratios = ratios;
+    cm_m[5] = get_ms_clock();
+    cm_ov_on = 0;
+    if (gui_menu_shown()) menu_redraw();
+}
 static void cm_lv_apply(int in_menu)   /* CM23: in_menu = potvrzeno SET v otevrenem menu */
 {
     if (!cm_change_pending()) return;
+    if (in_menu && cm_keep_menu) { cm_lv_apply_keep_menu(); return; }   /* CM32 */
     /* CM30 (04.10.): ML menu ZAVRIT SAMI a pockat, AZ PAK restart. CM23 jen zhasnul displej a menu zaviral menu_task
      * (menu.c: !DISPLAY_IS_ON) v NAHODNEM bode sveho 500ms cyklu ⇒ prepnuti Canon GUI rezimu 86 -> 0 (close_canon_menu)
      * obcas padlo DO restartu LV. Mereni: kazda zmena GUI rezimu behem / tesne po startu LV (i znovuotevreni menu 0,8 s
