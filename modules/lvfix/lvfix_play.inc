@@ -1250,7 +1250,7 @@ static int pl_lv_goto(int w, uint32_t *tprep, int *health)   /* w: 1 = 1x3, 2 = 
         int bounced = 0; uint32_t tb = (uint32_t)get_ms_clock();
         for (;;) {
             uint32_t el = (uint32_t)get_ms_clock() - tb;
-            int healthy = lvfix_on && pset_armed && decl_gate() && dv_s_full >= 12u && dv_lastrows >= 2200u && dv_lastrows != 0xFFFFu && !wd_frozen;
+            int healthy = lvfix_on && pset_armed && decl_gate() && dv_s_full >= FIRE_FULL_MIN && dv_lastrows >= 2200u && dv_lastrows != 0xFFFFu && !wd_frozen;
             if (el >= 1200u && healthy) { hz = 1 + bounced; break; }   /* dv_s_* 1×/s ⇒ aspon 1 cela sekunda po restartu */
             if (el >= 3500u) { if (bounced) { hz = 0; break; } if (xs_on) snprintf(xs_sub, sizeof(xs_sub), "Preparing 1x3..."); if (lv_bounce()) bounced = 1; tb = (uint32_t)get_ms_clock(); continue; }
             msleep(100);
