@@ -1753,9 +1753,14 @@ static void (* volatile sk_fn)(uint32_t) = 0;
  * pak „Compression error -3 at frame 1“ (FIRE_BETA i PL50/PL64, logy 03.–04.10.; kazdy klip nahodne, ne „3. klip“).
  * Zahodit vadny snimek JEN v prvnich RS_START_N snimcich klipu (= zaznam zacne o snimek pozdeji, uprostred klipu se dal NEzahazuje). */
 #define RS_START_N 4u
-#define LVFIX_BUILD "PL85"
+#define LVFIX_BUILD "PL86"
 static volatile uint32_t rs_n = 0, rs_was = 0, rs_sk = 0, sw_early = 0;   /* PL69: sw_early = predcasne aborty r<2375 */   /* snimku (STOP listu) od startu REC, zahozeno na startu */
 #define SK_OK() (SKIP_ON || rs_n <= RS_START_N)
+/* PL86 (04.10.): zahazovani vadnych snimku NA STARTU klipu i v NATIVNIM rezimu (Crop mood 3x3 = crop_rec OFF, x1). Brana PL84/85:
+ * 3x3 klipy (lvfix vyp, fix=0) — snimky 1 a 3 jen 38 r. RAW (ch4 bezi pri STOPu, fl4), dalsi cele ⇒ CE -3 / ASSERT mlv_lite.c:2828
+ * = TATAZ porucha startu klipu jako PL65 v 1x3, jen hradlo bylo lvfix_on. Ostatni crop rezimy (3K, 3.5K...) ne — prahy radku
+ * jsou z 1x3, tam neovereno. */
+#define SK_MODE() (lvfix_on || (&crop_preset_index && crop_preset_index == 0 && lv_dispsize == 1))
 static volatile uint32_t sk_n = 0;
 #define TBX_N   400u
 #define TBX_CAP 2u
@@ -1903,7 +1908,7 @@ static void rg_trigger(uint32_t kind)   /* 0 = normalni reference, 1 = timeout *
 static volatile uint32_t sk_n0 = 0, sk_n4 = 0, sk_prev = 0;   /* sk_prev: predchozi snimek byl vadny */
 static void sk_bad(int ab)   /* MOD58: vadny snimek mimo timeout — (abort ch4 kdyz bezi) + zahodit v mlv_lite */
 {
-    if (!RECORDING || !sk_fn || !lvfix_on || !SK_OK()) return;   /* PL65: mimo start klipu jen pri SKIP_ON */
+    if (!RECORDING || !sk_fn || !SK_MODE() || !SK_OK()) return;   /* PL65: mimo start klipu jen pri SKIP_ON; PL86 SK_MODE */
     sk_prev = 1; if (!SKIP_ON) rs_sk++;
     if (ab && (MEM(0xC0F04400u) & 1u)) {
         AbortEDmac(4);
@@ -1986,7 +1991,7 @@ static void sw_stop_wait(uint32_t *b)
         while ((MEM(0xC0F04400u) & 1u) && ((uint32_t)get_us_clock() - ta) < 200u) { }
         sw_ab++;
         if (MEM(0xC0F04400u) & 1u) { sw_abf++; fl |= 16u; }
-        if (sk_fn && RECORDING && lvfix_on && SK_OK()) { sk_fn(1); sk_n++; sk_prev = 1; if (!SKIP_ON) rs_sk++; }   /* jako timeout: zahodit jen na startu klipu */
+        if (sk_fn && RECORDING && SK_MODE() && SK_OK()) { sk_fn(1); sk_n++; sk_prev = 1; if (!SKIP_ON) rs_sk++; }   /* jako timeout: zahodit jen na startu klipu */
         fr_note(fl, r, 0);
         win_open();
         return;
@@ -2014,7 +2019,7 @@ static void sw_stop_wait(uint32_t *b)
         while ((MEM(0xC0F04400u) & 1u) && ((uint32_t)get_us_clock() - ta) < 200u) { }
         sw_ab++;
         if (MEM(0xC0F04400u) & 1u) { sw_abf++; fl |= 16u; }
-        if (sk_fn && RECORDING && lvfix_on && SK_OK()) { sk_fn(1); sk_n++; sk_prev = 1; if (!SKIP_ON) rs_sk++; }   /* PL65: jen start klipu */   /* MOD56: roztrzeny snimek do komprese nepustit (cele REC, ne jen 15 s logu) */
+        if (sk_fn && RECORDING && SK_MODE() && SK_OK()) { sk_fn(1); sk_n++; sk_prev = 1; if (!SKIP_ON) rs_sk++; }   /* PL65: jen start klipu */   /* MOD56: roztrzeny snimek do komprese nepustit (cele REC, ne jen 15 s logu) */
     }
     fr_note(fl, r, w);
     win_open();   /* MOD61 */
