@@ -3478,10 +3478,12 @@ static void cm_ov_stop(void)
  * naprogramuje senzor (crop_rec update_patch na PROP_LV_DISPSIZE; lvfix lv_bounce = overeny reinit FIRE), displej
  * sviti, GUI rezim se nemeni, menu zustava ⇒ mlv_lite ukaze SKUTECNE nove rozliseni (user test CM33: funguje).
  * CM11 (zoom bounce ⇒ rozpad) bezel pred PL79 (lvfix aktivni behem restartu); ted hradlo crop_lv_target. */
+static int cm_quiet = 0;                           /* PX2: prehravac kresli vlastni „Loading“ ⇒ bez prekryvu a bez cekani pro mlv_lite */
 static void cm_lv_apply_menu(void)
 {
     if (!lv || RECORDING) return;
-    cm_ov_start(1);                                /* + zamek klaves (cm_ov_on) */
+    if (!cm_quiet) cm_ov_start(1);                 /* + zamek klaves (cm_ov_on) */
+    else canon_gui_disable_front_buffer(0);
     crop_lv_target = crop_preset_index;            /* CM19: lvfix se prepne ted (50 ms tick), pod prekryvem */
     msleep(300);
     if (lv && !RECORDING)
@@ -3498,25 +3500,26 @@ static void cm_lv_apply_menu(void)
         cm_lv_restarts++;
         lv_dirty = 0;                              /* zadny dalsi zoom bounce po zavreni menu */
         cm_lv_ratios = ratios;
-        msleep(300);                               /* mlv_lite: raw_info noveho rezimu (obnova a 250 ms) */
+        if (!cm_quiet) msleep(300);                /* mlv_lite: raw_info noveho rezimu (obnova a 250 ms) */
     }
-    cm_ov_stop();
+    if (!cm_quiet) cm_ov_stop();
     cm_menu_applied = 1;                           /* CM36 */
 }
 
 /* PX1 (04.10.) — PREHRAVANI ODKUDKOLI: prehravac lvfix (vlastni uloha, mimo menu) pozada o rezim podle klipu.
  * Tataz overena cesta jako SET v menu (CM33–CM35: prekryv „Applying“ + zoom bounce, displej sviti, GUI rezim beze zmeny);
  * mode 0 = vratit puvodni (Crop mood / stare Presets ze configu). Navrat: 1 = LV prepnuto, 0 = nebylo treba, -1 = nelze. */
-int crop_mood_play(int mode)
+int crop_mood_play(int mode)   /* PX2: | 0x100 = bez prekryvu (kresli volajici) */
 {
+    int quiet = (mode & 0x100) != 0; mode &= 0xFF;
     if (!is_5D3 || mode < 0 || mode > 2) return -1;
     if (mode && (!lv || RECORDING || gui_menu_shown() || !is_movie_mode())) return -1;
     cm_play_ovr = mode;
     cm_sync();
     if (!lv || RECORDING || gui_menu_shown() || !cm_change_pending()) { crop_lv_target = crop_preset_index; return 0; }
-    cm_ov_title = "MLV player";
+    cm_ov_title = "MLV player"; cm_quiet = quiet;
     cm_lv_apply_menu();
-    cm_ov_title = "Crop mood";
+    cm_ov_title = "Crop mood"; cm_quiet = 0;
     cm_menu_applied = 0;                           /* mimo menu: zadny odchod z menu k vyrizeni */
     return 1;
 }
