@@ -3360,6 +3360,7 @@ static volatile uint32_t cm_lv_restarts = 0;
  * ⇒ po zavreni menu na ms rozpadly obraz pred zhasnutim). Prepina se v cm_lv_apply za zhasnutym displejem; mimo LV
  * a mimo menu = crop_preset_index (start LV pouzije novy rezim). */
 int crop_lv_target = 1;
+extern int liveview_display_idle(void);
 static void cm_lv_apply(int in_menu)   /* CM23: in_menu = potvrzeno SET v otevrenem menu */
 {
     if (!cm_change_pending()) return;
@@ -3387,14 +3388,17 @@ static void cm_lv_apply(int in_menu)   /* CM23: in_menu = potvrzeno SET v otevre
     cm_lv_restarts++;
     lv_dirty = 0;                                  /* zadny zoom bounce po restartu */
     cm_lv_ratios = ratios;                         /* CM23 */
-    msleep(500);                                   /* at raw_info / mlv_lite vidi novy rezim */
-    /* CM26: menu vratit, kde user potvrdil — ale az LV dobehne. Test 04.10.: CM24/25 otevrely menu ~0,7 s po startu
-     * LV ⇒ 3x3 smrskle uprostred (spravi 2x MENU); CM23 bez otevreni cisty, rucni otevreni po par s taky. Otevreni ML
-     * menu prepne Canon GUI rezim (piggyback SetGUIRequestMode(86)) ⇒ zrejme moc brzy pro dokonceni displeje LV. */
+    if (!in_menu) msleep(500);                     /* at raw_info / mlv_lite vidi novy rezim (v menu se RAW video obnovi samo) */
+    /* CM26/CM27: menu vratit, kde user potvrdil — ale az LV dobehne. Test 04.10.: CM24/25 otevrely menu ~0,7 s po startu
+     * LV (pri nami zhasnutem displeji) ⇒ 3x3 smrskle uprostred (spravi 2x MENU); CM23 bez otevreni cisty; CM26 s pevnymi
+     * ~2 s cisty, ale pomaly. Otevreni ML menu prepne Canon GUI rezim (piggyback SetGUIRequestMode(86)).
+     * CM27: misto pevneho casu cekat na liveview_display_idle() (zebra.c: LV nepauzovane, displej sviti, aktivni Canon
+     * dialog LiveViewApp, gui_state IDLE) = Canon ma LV displej hotovy ⇒ otevrit hned. Nenastane do 3 s ⇒ zustat v LV (CM23). */
     if (in_menu && !gui_menu_shown() && lv && !RECORDING)
     {
-        msleep(1500);                              /* celkem ~2 s po rozbehnuti LV (700 + 500 + 1500 ms ... viz vyse) */
-        if (!gui_menu_shown() && lv && !RECORDING)
+        int idle = 0;
+        for (int i = 0; i < 150 && !(idle = liveview_display_idle()); i++) msleep(20);
+        if (idle && !gui_menu_shown() && lv && !RECORDING)
         {
             gui_open_menu();                       /* vyber zalozky/polozky ML pamatuje; menu_open nuluje jen podmenu */
             for (int i = 0; i < 20 && !gui_menu_shown(); i++) msleep(50);
