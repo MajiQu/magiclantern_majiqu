@@ -1538,7 +1538,11 @@ static uint32_t rc_is_hard(uint32_t *b)   /* MOD67: geometricky klic / arbitraz 
         if (b[2 * n] == 0xC0F06804u || b[2 * n] == 0xC0F30E0Cu) return 1;
     return 0;
 }
-static inline int rc_poskind(uint32_t r) { return (pset_idx(r) >= 0 || r == 0xC0F0713Cu || r == 0xC0F07150u || r == 0xC0F08184u); }
+static inline int rc_poskind(uint32_t r) { return (pset_idx(r) >= 0 || r == 0xC0F0713Cu || r == 0xC0F07150u || r == 0xC0F08184u || r == 0xC0F06804u); }   /* PL70: + 6804 */
+/* PL70 (04.10.): za REC i „tvrde“ listy (6804) rychlou cestou — plny sken velkeho nekesovaneho listu 40453160 stal pri zatezi
+ * sbernice (spanning) az 98 us v okne STOP→START; vadna okna prekracuji prah jen o 30–110 us. 6804 se za REC nemeni ⇒ hlidat
+ * hodnotu na naucene pozici (zmena ⇒ plny sken + preuceni). E0C (arbitraz) jen kdyz RAW priorita VYP. */
+static uint32_t rc_val[32][6];
 static void rov_fast_b(uint32_t *regs);
 static void rov_fast(uint32_t *regs)
 {
@@ -1549,7 +1553,7 @@ static void rov_fast(uint32_t *regs)
     int ri = -1;
     for (uint32_t i = 0; i < rc_used; i++) if (rc_a[i] == (uint32_t)b) { ri = (int)i; break; }
     if (ri >= 0 && !rc_crit[ri] && rc_scan[ri] >= RC_LEARN && !rc_sub[ri]) { rc_skip++; return; }
-    if (ri >= 0 && !rc_hard[ri] && rc_scan[ri] >= RC_LEARN && !rc_oth[ri] && rc_np[ri]) {   /* MOD67: rychla cesta (sub nebo citlivy) */
+    if (ri >= 0 && (!rc_hard[ri] || !lvfix_arb) && rc_scan[ri] >= RC_LEARN && !rc_oth[ri] && rc_np[ri]) {   /* MOD67: rychla cesta (sub nebo citlivy); PL70: i tvrde */
         int ok = 1, ig = init_gate();
         for (uint32_t j = 0; j < rc_np[ri]; j++) {
             uint32_t m = rc_pos[ri][j], r = b[2 * m], v = b[2 * m + 1];
@@ -1557,6 +1561,7 @@ static void rov_fast(uint32_t *regs)
             if (k >= 0) { pset_seen[k]++; if (ig && PSET_KEY(v)) { b[2 * m + 1] = PSET_MAP(v); pset_subn[k]++; } continue; }
             if (r == 0xC0F0713Cu) { h3_seen++; h3_last = v; if (H3_ON && pset_armed && ig && H3_KEY(v)) { b[2 * m + 1] = H3_NEW; h3_sub++; } continue; }
             if (r == 0xC0F07150u) { h4_seen++; h4_last = v; if (H4_ON && pset_armed && ig && v == H4_NAT) { b[2 * m + 1] = H4_NEW; h4_sub++; } continue; }
+            if (r == 0xC0F06804u) { if (v != rc_val[ri][j]) { ok = 0; break; } continue; }   /* PL70: geometrie beze zmeny */
             if (r == 0xC0F08184u) { p84_seen++;
                 if (PROD_ON && pset_armed && ig) { uint32_t t = stair_cur; if (t && v != t) { b[2 * m + 1] = t; p84_val = t; p84_sub++; p84_lsub++; } }
                 continue; }
@@ -1571,10 +1576,10 @@ static void rov_fast(uint32_t *regs)
     if (ri >= 0) {
         uint32_t ds = rov_subsum() - s0, dp = pset_sum() - p0;
         rc_scan[ri]++; if (ds) rc_sub[ri]++; if (ds != dp) rc_oth[ri] = 1;
-        if (rc_scan[ri] == RC_LEARN && !rc_oth[ri] && !rc_hard[ri] && (rc_sub[ri] || rc_crit[ri])) {   /* naucit pozice PSET/HEAD/08184 (1× za REC) */
+        if (rc_scan[ri] == RC_LEARN && !rc_oth[ri] && (!rc_hard[ri] || !lvfix_arb) && (rc_sub[ri] || rc_crit[ri])) {   /* naucit pozice PSET/HEAD/08184/6804 (1× za REC) */
             uint32_t np = 0;
             for (uint32_t m = 0; m < ROV_MAXPAIR && b[2 * m] != 0xFFFFFFFFu; m++)
-                if (rc_poskind(b[2 * m])) { if (np < RC_P) rc_pos[ri][np] = m; np++; }
+                if (rc_poskind(b[2 * m])) { if (np < RC_P) { rc_pos[ri][np] = m; rc_val[ri][np] = b[2 * m + 1]; } np++; }
             rc_np[ri] = (np <= RC_P) ? np : 0;
         }
     }
@@ -1720,7 +1725,7 @@ static void (* volatile sk_fn)(uint32_t) = 0;
  * pak „Compression error -3 at frame 1“ (FIRE_BETA i PL50/PL64, logy 03.–04.10.; kazdy klip nahodne, ne „3. klip“).
  * Zahodit vadny snimek JEN v prvnich RS_START_N snimcich klipu (= zaznam zacne o snimek pozdeji, uprostred klipu se dal NEzahazuje). */
 #define RS_START_N 4u
-#define LVFIX_BUILD "PL69"
+#define LVFIX_BUILD "PL70"
 static volatile uint32_t rs_n = 0, rs_was = 0, rs_sk = 0, sw_early = 0;   /* PL69: sw_early = predcasne aborty r<2375 */   /* snimku (STOP listu) od startu REC, zahozeno na startu */
 #define SK_OK() (SKIP_ON || rs_n <= RS_START_N)
 static volatile uint32_t sk_n = 0;
