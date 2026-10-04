@@ -55,6 +55,7 @@ static void rl_app(const void *p, int n) { if (!rl_buf || n <= 0) return; if (rl
  * (watchdog v PL buildech VYP) ⇒ 2. klip se spanningem rozpadly (T1 04.10.: i bez OC SD). Po MLV_REC_EVENT_STOPPED zmerit zdravi
  * (stejne kriterium jako boot screen) a nezdravy FIRE reinitovat (lv_bounce). Vysledek do LVR klipu. */
 static volatile uint32_t pr_state = 0, pr_t = 0, pr_cbr = 0, pr_n = 0, pr_bounce = 0, pr_full0 = 0, pr_rows0 = 0, pr_full1 = 0, pr_why = 0;
+static volatile uint32_t rr_recend = 0;   /* PL83: cas konce posledniho REC (zamek „Please wait“) */
 #include <raw.h>
 /* LVFIX3 — PREPINAC V MENU (Overlay): LV fix 1x3 ON/OFF. OFF = vsechny hooky pasivni, te2 radky + okno histogramu
  * vraceny ⇒ nativni asintes_orig chovani (pro porovnani zaznamu). Zmena se plne projevi po restartu LV. */
@@ -1752,7 +1753,7 @@ static void (* volatile sk_fn)(uint32_t) = 0;
  * pak „Compression error -3 at frame 1“ (FIRE_BETA i PL50/PL64, logy 03.–04.10.; kazdy klip nahodne, ne „3. klip“).
  * Zahodit vadny snimek JEN v prvnich RS_START_N snimcich klipu (= zaznam zacne o snimek pozdeji, uprostred klipu se dal NEzahazuje). */
 #define RS_START_N 4u
-#define LVFIX_BUILD "PL74"
+#define LVFIX_BUILD "PL83"
 static volatile uint32_t rs_n = 0, rs_was = 0, rs_sk = 0, sw_early = 0;   /* PL69: sw_early = predcasne aborty r<2375 */   /* snimku (STOP listu) od startu REC, zahozeno na startu */
 #define SK_OK() (SKIP_ON || rs_n <= RS_START_N)
 static volatile uint32_t sk_n = 0;
@@ -15490,6 +15491,23 @@ static void ser_init(void)   /* cam_dump_init: SERIE.CFG / SER_AUTO ⇒ plan + p
     ser_alloc();
     ser_req = 1;
 }
+/* PL83 (04.10.) — ZAMEK „Please wait“ PO NAHRAVANI (user, STABLE brana CM41: REC hned po predchozim klipu obcas rozbity,
+ * ASSERT mlv_lite.c:3907 slots[].size < max_frame_size = snimek s vadnymi RAW daty se pri kompresi nafoukne).
+ * Po konci klipu: mlv_lite restartuje LV (cleanup), lvfix 2,2 s meri zdravi FIRE a pripadne reinit zoomem (PL68, pr_state),
+ * ~3 s po konci zapisuje LVR log (rl_state 2). Novy klip v tomto okne startuje do rozpracovaneho stavu. Kamera „neni
+ * pripravena“, dokud: < 3 s po konci REC, LV nebezi / pauza, bezi obnova FIRE (PL68/PL80), nebo ceka zapis LVR.
+ * Strop 15 s po REC (nikdy natrvalo). Klavesa zaznamu (LV/REC) se po tu dobu spolkne (lvfix je pred mlv_lite — moduly
+ * abecedne, module.c), hlaska NotifyBox (bez NotifyBoxHide — PL46: hide = blik). */
+static int rr_busy(uint32_t now)
+{
+    if (RECORDING || !is_movie_mode()) return 0;
+    int after = rr_recend && now - rr_recend < 15000u;
+    if (!after && !pr_state) return 0;
+    if (after && now - rr_recend < 3000u) return 1;
+    if (!lv || LV_PAUSED) return after;
+    if (pr_state) return 1;
+    return after && rl_state == 2;
+}
 #include "lvfix_play.inc"   /* PL1 — prehravac MLV (03.10.) */
 static MENU_UPDATE_FUNC(ser_menu_upd) { MENU_SET_RINFO("%s", ser_stat); }
 /* PLAY15 — ZAZNAMNIK CANON PAMETOVE CESTY: vicenasobna expozice (foto) pouziva EekoRshdShrekPathForMulExp (ARM otevreni ff512f78).
@@ -15873,6 +15891,8 @@ static void rl_task(void *unused)
         }
         if (pr_state == 2 && now - pr_t >= 3000u) { pr_full1 = dv_s_full | 0x10000u; pr_state = 0; }   /* zdravi po reinitu */
         if (pr_state == 1 && now - pr_t >= 10000u) pr_state = 0;
+        {   static uint32_t nb = 0;   /* PL83: hlaska po dobu pripravy po REC */
+            if (rr_recend && now - rr_recend < 15000u && rr_busy(now) && !gui_menu_shown() && !pl_on && now - nb >= 1000u) { nb = now; NotifyBox(1200, "Please wait..."); } }
         if (fb_by_bounce && (int32_t)(now - fb_bounce_until) > 0) { fb_by_bounce = 0; if (!bs_active && !pl_gui_grab_ext()) canon_gui_enable_front_buffer(0); }   /* PL42 */
         ser_step(now);   /* SER1 */
         ser_draw(now);   /* SER1b */
@@ -15899,7 +15919,7 @@ static void rl_task(void *unused)
             { uint32_t *q = crop_rec_sio_stats(); sio_ok = q ? 1u : 0u; if (q) for (int k = 0; k < 12; k++) sio0[k] = q[k]; }   /* PL72 */
             rl_capture(); rl_sample(now);
         }
-        if (was && !rec) t_recend = now;
+        if (was && !rec) { t_recend = now; rr_recend = now ? now : 1u; }   /* PL83 */
         was = rec;
         if (!rl_state) continue;
         /* PL67: zapis LVR NIKDY behem REC — 04.10. kamera umirala uprostred zapisu logu (LVR useknute, „busy“, nejde stop REC
