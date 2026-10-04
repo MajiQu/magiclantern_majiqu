@@ -1709,7 +1709,7 @@ static void (* volatile sk_fn)(uint32_t) = 0;
  * pak „Compression error -3 at frame 1“ (FIRE_BETA i PL50/PL64, logy 03.–04.10.; kazdy klip nahodne, ne „3. klip“).
  * Zahodit vadny snimek JEN v prvnich RS_START_N snimcich klipu (= zaznam zacne o snimek pozdeji, uprostred klipu se dal NEzahazuje). */
 #define RS_START_N 4u
-#define LVFIX_BUILD "PL65"
+#define LVFIX_BUILD "PL67"
 static volatile uint32_t rs_n = 0, rs_was = 0, rs_sk = 0;   /* snimku (STOP listu) od startu REC, zahozeno na startu */
 #define SK_OK() (SKIP_ON || rs_n <= RS_START_N)
 static volatile uint32_t sk_n = 0;
@@ -15738,7 +15738,7 @@ static void cbars_task(void *unused)
 
 static void rl_task(void *unused)
 {
-    int was = 0; uint32_t t0 = 0, ts = 0;
+    int was = 0; uint32_t t0 = 0, ts = 0, t_recend = 0;
     for (;;) {
         msleep(100);
         int rec = RECORDING ? 1 : 0;
@@ -15794,13 +15794,22 @@ static void rl_task(void *unused)
             t0 = now; ts = now; rl_state = 1;
             rl_capture(); rl_sample(now);
         }
+        if (was && !rec) t_recend = now;
         was = rec;
         if (!rl_state) continue;
+        /* PL67: zapis LVR NIKDY behem REC — 04.10. kamera umirala uprostred zapisu logu (LVR useknute, „busy“, nejde stop REC
+         * ani vypnout ⇒ baterka) = soubeh nasich FIO zapisu s mlv_lite (CF+SD). Data se sesbiraji jako drive (prvnich 15 s),
+         * zapis az 3 s po konci REC; novy klip mezitim se neloguje (rl_state 2). */
+        if (rl_state == 2) {
+            if (!rec && t_recend && now - t_recend >= 3000u && !gui_menu_shown()) { rl_write(t0); rl_state = 0; }
+            continue;
+        }
         rl_capture();
         if (now - ts >= 1000u) { ts = now; rl_sample(now); }
-        if (now - t0 >= RL_MS) {
+        if (now - t0 >= RL_MS || !rec) {
             fr_on = 0; rg_run = 0; msleep(20);   /* MOD59: sonda stop */
-            rl_capture(); rl_sample(now); rl_write(t0); rl_state = 0;
+            rl_capture(); rl_sample(now); rl_state = 2;   /* PL67: jen sber, zapis po REC */
+            if (!rec && !t_recend) t_recend = now;
             { rg_t *m = rg; rg = 0; if (m) free(m); }
         }
     }
