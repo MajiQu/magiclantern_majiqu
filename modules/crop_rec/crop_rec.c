@@ -2898,6 +2898,7 @@ static struct menu_entry bitdepth_menu[] =
  * Crop mood ma vlastni klice crop.cm_* a NEodkazuje na stare menu: kdyz cm_mode != 0, cm_sync() nastavi efektivni
  * crop_preset_index/ratios/set_25fps/bitdepth z Crop mood; jinak ze starych *_cfg (Presets/Ratio/Bitdepth beze zmeny
  * chovani). Stare menu pak pujde smazat. Pozice: 1. polozka Movie (cm_move_to_top), poradi zbytku beze zmeny. */
+static volatile uint32_t cm_lv_restarts = 0, cm_lv_t_stop = 0, cm_lv_t_start = 0;   /* CM13 diag. (ms od zacatku) */
 static CONFIG_INT("crop.cm_mode",   cm_mode,   0);   /* 0 OFF, 1 1x3, 2 3x3 */
 static volatile int cm_mlv_pending = 0;            /* CM5: po zavreni menu nastavit mlv_lite (rozliseni + pomer) */
 static CONFIG_INT("crop.cm_preset", cm_preset, 0);   /* 1x3: 0 = 5.7K */
@@ -3016,6 +3017,7 @@ static MENU_UPDATE_FUNC(cm_res_update)
     MENU_SET_VALUE("%dx%d", cm_57w[r], cm_57h[r]);
     int w = raw_info.active_area.x2 - raw_info.active_area.x1, h = raw_info.active_area.y2 - raw_info.active_area.y1;
     if (cm_mode && lv && w > 0 && h > 0 && w < 8000 && h < 8000) MENU_SET_HELP("Recorded size. Live sensor area now: %dx%d.", w, h);
+    if (cm_lv_restarts) MENU_SET_RINFO("LV %d/%d ms", (int)cm_lv_t_stop, (int)cm_lv_t_start);   /* CM13 diag.: LV zastaveno / znovu bezi */
     if (!cm_mode) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Crop mood is OFF.");
 }
 /* stare menu: kdyz Crop mood bezi, jen informovat (hodnota se ulozi, ale neuplatni) */
@@ -3284,31 +3286,31 @@ static void iso()
  * Boot beze zmeny: spousti se jen na hrane zavreni menu. mlv_lite (cm_mlv_apply) az PO restartu. */
 static int lv_dirty = 1;   /* CM9: driv static uvnitr polling cbr */
 static int cm_menu_was_shown = 0;
-static volatile uint32_t cm_lv_restarts = 0;
+void canon_gui_disable_front_buffer(int); void canon_gui_enable_front_buffer(int);
 static void cm_lv_apply(void)
 {
     if (!is_5D3 || !lv || RECORDING || !is_movie_mode()) return;
     int active = patch_active ? crop_preset : CROP_PRESET_OFF;
     if (CROP_PRESET_MENU == active) return;
-    bmp_fill(COLOR_BLACK, 0, 0, 720, 480);         /* CM12: hned po zavreni menu cerna */
     msleep(300);                                   /* menu se mohlo hned znovu otevrit */
     if (gui_menu_shown()) { cm_menu_was_shown = 1; return; }
-    if (!lv || RECORDING) { bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); return; }
-    /* CM12: user (CM11): zoom bounce = zaseknuty 1x3 / stlaceny 3x3 uprostred ⇒ zpet Pause/Resume pro oba smery,
-     * DELSI pauza (Canon MENU ma LV zastavene radove sekundy) a cela zmena ZA CERNOU: po zavreni menu cerna obrazovka,
-     * odkryt az kdyz LV bezi a ustalilo se (lvfix FIRE / nativ). */
-    info_led_on();
-    gui_uilock(UILOCK_EVERYTHING);
-    PauseLiveView();                               /* (clrscr uvnitr) */
-    bmp_fill(COLOR_BLACK, 0, 0, 720, 480);
-    msleep(1000);                                  /* CM10 200 ms ⇒ tmava obrazovka po 1x3 -> 3x3; lvfix vrati te2 v 50 ms */
-    ResumeLiveView();
-    bmp_fill(COLOR_BLACK, 0, 0, 720, 480);
-    gui_uilock(UILOCK_NONE);
-    for (int i = 0; i < 30 && (!lv || LV_PAUSED); i++) msleep(100);
-    if (lv && !display_is_on()) display_on();      /* pojistka, kdyby displej zustal zhasnuty */
-    for (int i = 0; i < 15; i++) { msleep(100); if (gui_menu_shown()) break; bmp_fill(COLOR_BLACK, 0, 0, 720, 480); }   /* ~1,5 s ustaleni pod cernou */
-    if (!gui_menu_shown()) bmp_fill(COLOR_EMPTY, 0, 0, 720, 480);
+    if (!lv || RECORDING || sensor_cleaning) return;
+    /* CM13 (user po CM10-12): Pause/Resume = tmava obrazovka po 1x3 -> 3x3 (i s delsi pauzou), zoom bounce = zaseknuty 1x3,
+     * cerna BMP + 1 s pauza = sekani 1x3. Jedine, co VZDY funguje, je rucni 2x Canon MENU ⇒ udelat presne to:
+     * SetGUIRequestMode(2 = GUIMODE_MENU na 5D3) zastavi LV Canonovou cestou, SetGUIRequestMode(0) ho znovu spusti
+     * (update_patch z PROP_LV_ACTION). Kresleni Canonu vypnute (jako lvfix PL34 u prehravace), at menu neni videt. */
+    uint32_t t0 = get_ms_clock();
+    info_led_on();                                 /* bez gui_uilock: zamek UI by mohl Canon menu zablokovat */
+    canon_gui_disable_front_buffer(0);
+    SetGUIRequestMode(2);
+    for (int i = 0; i < 40 && lv; i++) msleep(50);          /* az Canon LV zastavi (max 2 s) */
+    cm_lv_t_stop = get_ms_clock() - t0;
+    msleep(200);
+    SetGUIRequestMode(0);
+    for (int i = 0; i < 60 && !lv; i++) msleep(50);         /* LV zpet (max 3 s) */
+    cm_lv_t_start = get_ms_clock() - t0;
+    msleep(300);
+    canon_gui_enable_front_buffer(0);
     info_led_off();
     cm_lv_restarts++;
     lv_dirty = 0;                                  /* zadny zoom bounce po restartu */
