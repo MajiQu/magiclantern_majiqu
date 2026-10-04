@@ -3290,14 +3290,21 @@ static void cm_lv_apply(void)
     if (!is_5D3 || !lv || RECORDING || !is_movie_mode()) return;
     int active = patch_active ? crop_preset : CROP_PRESET_OFF;
     if (CROP_PRESET_MENU == active) return;
+    /* CM18: prechod ZA ZHASNUTYM DISPLEJEM — user: po zavreni menu „rozpadnuty“ obraz (mezistav: zive 1x3 uz bez lvfix,
+     * pak re-init Canonu), blikne ~1 s. Ruční 2x MENU ten mezistav schova za Canon menu; tady displej vypnout hned na
+     * hrane zavreni menu a zapnout az po ustaleni noveho rezimu. Cerna BMP (CM12) nestaci — clrscr v PauseLiveView a
+     * prekreslovani ML ji maze; vypnuty displej se nema cim prekreslit. */
+    display_off();
     msleep(300);                                   /* menu se mohlo hned znovu otevrit */
-    if (gui_menu_shown()) { cm_menu_was_shown = 1; return; }
-    if (!lv || RECORDING) return;
+    if (gui_menu_shown() || !lv || RECORDING) { display_on(); if (gui_menu_shown()) cm_menu_was_shown = 1; return; }
     info_led_on();
     gui_uilock(UILOCK_EVERYTHING);
     PauseLiveView();
     ResumeLiveView();
     gui_uilock(UILOCK_NONE);
+    for (int i = 0; i < 30 && (!lv || LV_PAUSED); i++) msleep(100);
+    msleep(700);                                   /* prvni snimky po re-initu */
+    display_on();                                  /* po uilock NONE (fake tlacitko) */
     info_led_off();
     cm_lv_restarts++;
     lv_dirty = 0;                                  /* zadny zoom bounce po restartu */
