@@ -12,7 +12,6 @@
 #include <fps.h>
 #include <shoot.h>
 #include <lens.h>
-#include <vram.h>
 
 #undef CROP_DEBUG
 
@@ -2899,7 +2898,6 @@ static struct menu_entry bitdepth_menu[] =
  * Crop mood ma vlastni klice crop.cm_* a NEodkazuje na stare menu: kdyz cm_mode != 0, cm_sync() nastavi efektivni
  * crop_preset_index/ratios/set_25fps/bitdepth z Crop mood; jinak ze starych *_cfg (Presets/Ratio/Bitdepth beze zmeny
  * chovani). Stare menu pak pujde smazat. Pozice: 1. polozka Movie (cm_move_to_top), poradi zbytku beze zmeny. */
-static volatile uint32_t cm_lv_restarts = 0, cm_lv_t_stop = 0, cm_lv_t_start = 0, cm_disp_on = 0;   /* CM13 diag. (ms od zacatku) */
 static CONFIG_INT("crop.cm_mode",   cm_mode,   0);   /* 0 OFF, 1 1x3, 2 3x3 */
 static volatile int cm_mlv_pending = 0;            /* CM5: po zavreni menu nastavit mlv_lite (rozliseni + pomer) */
 static CONFIG_INT("crop.cm_preset", cm_preset, 0);   /* 1x3: 0 = 5.7K */
@@ -3013,12 +3011,11 @@ static MENU_UPDATE_FUNC(cm_bits_update)
 }
 static MENU_UPDATE_FUNC(cm_res_update)
 {
-    if (cm_mode == 2) { MENU_SET_VALUE("1920x1280"); if (cm_lv_restarts) MENU_SET_RINFO("LV %d/%d ms", (int)cm_lv_t_stop, (int)cm_lv_t_start); return; }
+    if (cm_mode == 2) { MENU_SET_VALUE("1920x1280"); return; }
     int r = cm_ar & 3;
     MENU_SET_VALUE("%dx%d", cm_57w[r], cm_57h[r]);
     int w = raw_info.active_area.x2 - raw_info.active_area.x1, h = raw_info.active_area.y2 - raw_info.active_area.y1;
     if (cm_mode && lv && w > 0 && h > 0 && w < 8000 && h < 8000) MENU_SET_HELP("Recorded size. Live sensor area now: %dx%d.", w, h);
-    if (cm_lv_restarts) MENU_SET_RINFO("LV %d/%d ms", (int)cm_lv_t_stop, (int)cm_lv_t_start);   /* CM13 diag.: LV zastaveno / znovu bezi */
     if (!cm_mode) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Crop mood is OFF.");
 }
 /* stare menu: kdyz Crop mood bezi, jen informovat (hodnota se ulozi, ale neuplatni) */
@@ -3287,86 +3284,22 @@ static void iso()
  * Boot beze zmeny: spousti se jen na hrane zavreni menu. mlv_lite (cm_mlv_apply) az PO restartu. */
 static int lv_dirty = 1;   /* CM9: driv static uvnitr polling cbr */
 static int cm_menu_was_shown = 0;
-/* CM15 DIAG (04.10.): 1x3 -> 3x3 po Pause/Resume = TMA (CM10-14), rucni 2x MENU spravi. Misto dalsiho tipu ZMERIT:
- * 6 s po kazdem startu LV (nas restart i rucni MENU) vzorky po ~100 ms ⇒ ML/LOGS/CMLVnn.TXT. Porovnani tma vs. OK:
- * bezi LV (lv, paused), displej, 6804, RAW ch4 (C0F04408 se meni), YUV vram (meni se = displej dostava snimky),
- * hooky crop_rec, lvfix (armed, develop sn/s, radky). */
-extern void __attribute__((weak)) lvfix_diag(uint32_t *o);
-extern int __attribute__((weak)) lvfix_prepare_native(void);
-static volatile int cm_prep_ret = -9;
-static int cmd_on = 0, cmd_prev_lv = 0, cmd_n = 0, cmd_len = 0;
-static uint32_t cmd_t0 = 0, cmd_last = 0;
-static char cmd_buf[6144];
-static void cm_diag_start(const char *why)
-{
-    cmd_t0 = get_ms_clock(); cmd_last = 0; cmd_n = 0; cmd_on = 1;
-    cmd_len = snprintf(cmd_buf, sizeof(cmd_buf), "# %s  target=%d active=%d patch=%d cm_mode=%d 1080p=%d restarts=%d stop=%d start=%d disp_on=%d prep=%d\n"
-        "# t lv paused disp dsz 6804 ch4 vram patch preset menu | fx full rows cnt\n",
-        why, (int)CROP_PRESET_MENU, (int)crop_preset, patch_active, (int)cm_mode, is_1080p(), (int)cm_lv_restarts, (int)cm_lv_t_stop, (int)cm_lv_t_start, (int)cm_disp_on, (int)cm_prep_ret);
-}
-static void cm_diag_tick(void)
-{
-    if (lv && !cmd_prev_lv && !cmd_on) cm_diag_start("LV start (MENU/jine)");
-    cmd_prev_lv = lv;
-    if (!cmd_on) return;
-    uint32_t now = get_ms_clock();
-    if (cmd_last && now - cmd_last < 100) return;
-    cmd_last = now;
-    uint32_t o[4] = { 0, 0, 0, 0 };
-    if (&lvfix_diag) lvfix_diag(o);
-    struct vram_info * v = lv ? get_yuv422_vram() : 0;
-    if (cmd_len < (int)sizeof(cmd_buf) - 160)
-        cmd_len += snprintf(cmd_buf + cmd_len, sizeof(cmd_buf) - cmd_len, "%d %d %d %d %d %08x %08x %08x %d %d %d | %x %d %d %08x\n",
-            (int)(now - cmd_t0), lv, LV_PAUSED, display_is_on(), lv_dispsize, (unsigned)shamem_read(0xC0F06804),
-            (unsigned)MEM(0xC0F04408), v ? (unsigned)v->vram : 0, patch_active, crop_preset, gui_menu_shown(),
-            (unsigned)o[0], (int)o[1], (int)o[2], (unsigned)o[3]);
-    if (++cmd_n < 60) return;
-    cmd_on = 0;
-    if (RECORDING) return;
-    static int fno = -1;
-    char fn[32];
-    if (fno < 0) { fno = 0; uint32_t sz; for (; fno < 99; fno++) { snprintf(fn, sizeof(fn), "ML/LOGS/CMLV%02d.TXT", fno); if (FIO_GetFileSize(fn, &sz) != 0) break; } }
-    if (fno > 99) return;
-    snprintf(fn, sizeof(fn), "ML/LOGS/CMLV%02d.TXT", fno++);
-    FILE * f = FIO_CreateFile(fn);
-    if (f) { FIO_WriteFile(f, cmd_buf, cmd_len); FIO_CloseFile(f); }
-}
-
+static volatile uint32_t cm_lv_restarts = 0;
 static void cm_lv_apply(void)
 {
-    /* CM14 = CM9 (user: nejlepsi): Pause/Resume hned. Zamitnuto: CM11 zoom bounce (zaseknuty 1x3, stlaceny 3x3),
-     * CM12 1 s pauza + cerna BMP (1x3 seka, cerna nezakryje), CM13 Canon menu GUI mode 2/0 (menu videt, raw detect
-     * error v 1x3, 3x3 cerne). Cerna 3x3 u CM10-13 = lvfix PL75 (vracel za zastaveneho LV) ⇒ opraveno v PL76. */
     if (!is_5D3 || !lv || RECORDING || !is_movie_mode()) return;
     int active = patch_active ? crop_preset : CROP_PRESET_OFF;
     if (CROP_PRESET_MENU == active) return;
     msleep(300);                                   /* menu se mohlo hned znovu otevrit */
     if (gui_menu_shown()) { cm_menu_was_shown = 1; return; }
     if (!lv || RECORDING) return;
-    uint32_t t0 = get_ms_clock();
-    cm_diag_start("CM restart (Pause/Resume)");
-    cm_diag_tick();                                /* vzorek PRED restartem */
-    cmd_prev_lv = 1;                               /* nas restart neni „LV start“ pro diag */
     info_led_on();
     gui_uilock(UILOCK_EVERYTHING);
     PauseLiveView();
-    cm_lv_t_stop = get_ms_clock() - t0;
-    /* CM17: odchod z 1x3 ⇒ lvfix vrati te2 radek a odarmuje TED, za zastaveneho LV, aby nativ initoval s Canon radkem
-     * (CMLV01: vraceno az 3 s po startu ⇒ vram stoji). Synchronne, bez zavislosti na 50 ms ticku lvfix. */
-    if (CROP_PRESET_MENU != CROP_PRESET_1x3 && &lvfix_prepare_native) cm_prep_ret = lvfix_prepare_native();
     ResumeLiveView();
-    cm_lv_t_start = get_ms_clock() - t0;
     gui_uilock(UILOCK_NONE);
-    /* CM16: CMLV02 (1x3 -> 3x3) — LV, senzor (6804 nativ) i RAW ch4 bezi, ale display_is_on()=0 celych 13 s a YUV vram
-     * stoji ⇒ „tma“ = Canon po Pause/Resume NEZAPNUL DISPLEJ (lvfix PL48 videl totez). Rucni MENU (CMLV03): disp=1 za 0,8 s.
-     * ⇒ pockat max 1,5 s, pak zapnout (az PO uilock NONE — fake tlacitko by zamek mohl spolknout). */
-    for (int i = 0; i < 15 && lv && !display_is_on(); i++) msleep(100);
-    if (lv && !display_is_on()) { display_on(); cm_disp_on++; }
     info_led_off();
     cm_lv_restarts++;
-    if (cmd_on && cmd_len < (int)sizeof(cmd_buf) - 100)
-        cmd_len += snprintf(cmd_buf + cmd_len, sizeof(cmd_buf) - cmd_len, "# po restartu: stop=%d start=%d disp_on=%d prep=%d (t=%d)\n",
-            (int)cm_lv_t_stop, (int)cm_lv_t_start, (int)cm_disp_on, (int)cm_prep_ret, (int)(get_ms_clock() - cmd_t0));
     lv_dirty = 0;                                  /* zadny zoom bounce po restartu */
     msleep(500);                                   /* at raw_info / mlv_lite vidi novy rezim */
 }
@@ -3374,7 +3307,6 @@ static void cm_lv_apply(void)
 static unsigned int crop_rec_polling_cbr(unsigned int unused)
 {
     cm_sync();   /* CM4: efektivni hodnoty (Crop mood ma prednost) */
-    cm_diag_tick();   /* CM15 */
     if (gui_menu_shown()) cm_menu_was_shown = 1;
     else if (cm_menu_was_shown) { cm_menu_was_shown = 0; cm_lv_apply(); }   /* CM9 */
     cm_mlv_apply();   /* CM5 */

@@ -60,7 +60,12 @@ static volatile uint32_t pr_state = 0, pr_t = 0, pr_cbr = 0, pr_n = 0, pr_bounce
  * vraceny ⇒ nativni asintes_orig chovani (pro porovnani zaznamu). Zmena se plne projevi po restartu LV. */
 static CONFIG_INT("lvfix.on39", lvfix_cfg, 1);   /* MOD39: novy klic ⇒ ON; PL35: konfigurace = lvfix_cfg */
 static volatile int lvfix_hold = 0;   /* PL35: odklad FIRE po startu (obcasny pad hned po zapnuti — RscMgr Memory.c:568) */
-#define lvfix_on (lvfix_cfg && !lvfix_hold)
+/* PL79 (04.10.) — lvfix aktivni JEN kdyz crop_rec cili na 1x3 (crop_preset_index = efektivni preset Crop mood / Presets,
+ * 1 = 1x3 5.7K). Zmereno (CMLV, user): restart LV z 1x3 do 3x3 s aktivnim lvfix ⇒ displej stoji (vram), s lvfix OFF
+ * (rucne v menu) tentyz restart cisty. Takze zmena cile = presne to, co dela rucni „1x3 LV fix OFF“: lvfix_off_tick
+ * vrati RAM zmeny, hooky jsou hradlovane lvfix_on, ctl_apply nearmuje (konec re-armu v nativu = 3x3 bez desqueeze).
+ * Bez crop_rec (slaby symbol 0) = chovani jako driv. */
+#define lvfix_on (lvfix_cfg && !lvfix_hold && lvfix_tgt13())
 /* R169 (03.10.) — FIRE i pro 1x3 s pomerem (2.39/2.35/16:9) 24p: crop_rec pise 6804 = 0x093A011B (readout 2362 r.,
  * sirka stejna 0x11B = 2080 px, Timer B stejny 0xA27) a HEAD3 713C = 0x93A. Sada FIRE (08184 2309, SSLT 2272, DEV 2266,
  * HEAD3 0x930) lezi cela pod 2362 ⇒ beze zmeny. 25p (0x08D6/0x08F8, 2262/2296 r.) NE — 08184 2309 je nad readoutem. */
@@ -182,6 +187,7 @@ static volatile uint32_t ssl_n = 0;
 #define RAMP_OUT_V     0              /* vetev B: SSLT +0x1c (nativ 1280) */
 
 extern int __attribute__((weak)) crop_preset_index;   /* orig crop_rec: 1 = 1x3 */
+static inline int lvfix_tgt13(void) { return !&crop_preset_index || crop_preset_index == 1; }   /* PL79 */
 
 static volatile int      sslt_ret     = -1;
 static volatile uint32_t sslt_hits    = 0;
@@ -10404,34 +10410,6 @@ static void lvfix_native_tick(uint32_t now)
     hw_have = 0;
     nat_rest++;
 }
-/* PL75 (04.10.) — CIL crop_rec (crop_preset_index = efektivni preset, Crop mood i stare menu; 1 = 1x3 5.7K).
- * PL52 vracel te2/histogram az po 2,5 s nativniho LV, ale ctl_apply v TEMZE pruchodu hned znovu armoval a te2 radek
- * prepsal (ARM_ONLY hradlo je jen !decl_gate()) ⇒ 3x3 1080p dostaval desqueeze/histogram 1x3 (user 04.10.).
- * Ted: armovat jen pri cili 1x3; cil != 1x3 a LV neni zive 1x3 (zastavene LV pri restartu CM9 / nativni readout)
- * ⇒ vratit hned, at Canon init vezme nativni radek. Bez crop_rec (slabý symbol 0) = chovani jako driv. */
-static inline int tgt_13(void) { return !&crop_preset_index || crop_preset_index == 1; }
-static volatile uint32_t tgt_rest = 0;
-static void lvfix_target_tick(uint32_t now)
-{
-    /* PL76: PL75 vracel i za ZASTAVENEHO / startujiciho LV (pset_armed=0 uprostred prechodu z FIRE) ⇒ po 1x3 -> 3x3
-     * cerna obrazovka (CM10/12/13). PL74 mel pri prechodu stale armovano a 3x3 bylo videt ⇒ vracet az v BEZICIM
-     * nativnim LV x1 (jako PL52), ale po 0,5 s a bez opetovneho armovani (tgt_13 v ctl_apply). */
-    static uint32_t t_n = 0;
-    if (tgt_13() || RECORDING || !lv || LV_PAUSED || lv_dispsize != 1 || IS13V((uint32_t)shamem_read(0xC0F06804u))) { t_n = 0; return; }
-    if (!t_n) { t_n = now ? now : 1; return; }
-    if (now - t_n < 500u) return;
-    if (!te2s_n && !pset_armed && !hw_have) return;
-    if (te2s_n) {
-        for (uint32_t i = 0; i < te2s_n; i++)
-            for (int k = 0; k < 6; k++) MEM(te2s_rw[i] + te2s_off[k]) = te2s_w[i][k];
-        te2s_n = 0;
-    }
-    te2p_n = 0;
-    pset_armed = 0;
-    hist_win_tick(0);
-    hw_have = 0;
-    tgt_rest++;
-}
 static void ctl_apply(uint32_t now, uint32_t since)
 {
     if (!lvfix_on) return;   /* LVFIX3 prepinac */
@@ -10480,7 +10458,7 @@ static void ctl_apply(uint32_t now, uint32_t since)
          * vsechny registry projdou substituci NARAZ, pri initu. */
         /* armovat JEN mimo zive 1x3 X1 (decl_gate()==0): v X1 Canon pise 37A70/37B8C
          * kazdy snimek a substituce by se stala zapisem ZA BEHU (B1458 = smrt developu). */
-        if (ARM_ONLY && hivt_ready && !pset_armed && lv && !decl_gate() && tgt_13()) {   /* PL75: jen cil 1x3 */
+        if (ARM_ONLY && hivt_ready && !pset_armed && lv && !decl_gate()) {
             stair_cur = ARM_ROWS - 1u;
             for (int k = 0; k < PSET_N; k++) pset_pre[k] = (uint32_t)shamem_read(pset_reg[k]);
             pset_armed = 1;
@@ -10490,7 +10468,7 @@ static void ctl_apply(uint32_t now, uint32_t since)
         /* B1460 — te2 radek (resizer 2340 -> 1274) PRED initem: projit vsech 8x8
          * radku tabulky a prepsat JEN ty s klicem X1 1x3 (640/637/1274).
          * B1434 zjistil, ze EEKO radek prebira az pri prujezdu x5 -> x1 = pri initu. */
-        if (TE2_PREINIT && te2r_run && pset_armed && !te2p_n && lv && !decl_gate() && tgt_13()) {   /* PL75 */
+        if (TE2_PREINIT && te2r_run && pset_armed && !te2p_n && lv && !decl_gate()) {
             for (uint32_t ii = 0; ii < 8u; ii++)
                 for (uint32_t jj = 0; jj < 8u; jj++) {
                     uint32_t rw = TE2R_BASE + ii * 0x488u + jj * 0xE8u;
@@ -10977,7 +10955,6 @@ static void ctl_task(void *unused)
         } else since = 0;
         lvfix_off_tick();   /* LVFIX3 */
         lvfix_native_tick(now);   /* PL52 */
-        lvfix_target_tick(now);   /* PL75/PL76 */
         if (CTL_ON && lv) ctl_apply(now, since);   /* B1459: i mimo 1x3 (tabulka + armovani) */
         tl_sample(now);
         cpu_sample(now);   /* B1486 */
@@ -16264,34 +16241,6 @@ MODULE_CBRS_START()
     MODULE_CBR(CBR_DISPLAY_FILTER, swr_filter, 0)
     MODULE_CBR(CBR_KEYPRESS, pl_keypress, 0)   /* PL1 */   /* B1420 — SW render capture -> LCD */
 MODULE_CBRS_END()
-
-/* PL78 — crop_rec CM17 vola ZA ZASTAVENEHO LV (mezi Pause a Resume) pri odchodu z 1x3: vratit te2 radek LCD skalovace
- * a odarmovat PRED initem nativu. CMLV01 (CM16): lvfix vracel az ~3 s po startu ⇒ nativ initoval s 1x3 radkem
- * (vstup 2340) ⇒ YUV vram stoji (LCD vetev mrtva), RAW tece; rucni MENU (init s vracenym radkem) OK.
- * Histogram jen v zivem LV (kontext) — dorovna lvfix_target_tick. Vraci pocet vracenych radku. */
-int lvfix_prepare_native(void)
-{
-    if (RECORDING) return -1;
-    int n = (int)te2s_n;
-    if (te2s_n) {
-        for (uint32_t i = 0; i < te2s_n; i++)
-            for (int k = 0; k < 6; k++) MEM(te2s_rw[i] + te2s_off[k]) = te2s_w[i][k];
-        te2s_n = 0;
-    }
-    te2p_n = 0;
-    pset_armed = 0;
-    tgt_rest++;
-    return n;
-}
-
-/* PL77 — DIAG pro crop_rec CM15 (CMLVnn.TXT): stav lvfix pri prepinani rezimu (crop_rec cte pres weak symbol). */
-void lvfix_diag(uint32_t *o)
-{
-    o[0] = (uint32_t)lvfix_on | (pset_armed << 1) | ((uint32_t)(te2s_n != 0) << 2) | ((hw_have & 1u) << 3) | ((wd_frozen & 1u) << 4) | ((uint32_t)(fb_by_bounce & 1) << 5) | ((pr_state & 3u) << 6);
-    o[1] = dv_s_full;
-    o[2] = dv_lastrows;
-    o[3] = (tgt_rest & 0xFFu) | ((nat_rest & 0xFFu) << 8) | ((wd_n & 0xFFu) << 16) | ((te2p_n & 0xFFu) << 24);
-}
 
 MODULE_INFO_START()
     MODULE_INIT(cam_dump_init)
