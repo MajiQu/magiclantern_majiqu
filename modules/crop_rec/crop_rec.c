@@ -3274,9 +3274,41 @@ static void iso()
 
 
 /* when closing ML menu, check whether we need to refresh the LiveView */
+/* CM9 (04.10.) — ZMENA REZIMU SENZORU SE APLIKUJE HNED PO ZAVRENI MENU.
+ * Driv: zmena Crop mood / Presets (napr. OFF -> 1x3) chtela 2x Canon MENU, jinak „divny stav“ (kaleidoskop):
+ *  - polling konci `CROP_PRESET_MENU == OFF ⇒ return` PRED refreshem ⇒ 1x3 -> OFF/3x3 nic neobnovi, hooky zustanou;
+ *  - OFF -> 1x3 jen zoom bounce x1-x5-x1 uprostred LV („halfway configured video mode“, viz PROP_LV_ACTION nize).
+ * Ted: na hrane zavreni ML menu, kdyz pozadovany preset != aktivni (patch_active/crop_preset), udelat SKUTECNY
+ * restart LV (PauseLiveView/ResumeLiveView = PROP_LV_ACTION 1/0, jako mlv_rec) = presne to, co dela user 2x MENU.
+ * update_patch() pak bezi z PROP_LV_ACTION mimo zive LV. Bounce po tomhle restartu se nedela (rucni cesta ho taky nema).
+ * Boot beze zmeny: spousti se jen na hrane zavreni menu. mlv_lite (cm_mlv_apply) az PO restartu. */
+static int lv_dirty = 1;   /* CM9: driv static uvnitr polling cbr */
+static int cm_menu_was_shown = 0;
+static volatile uint32_t cm_lv_restarts = 0;
+static void cm_lv_apply(void)
+{
+    if (!is_5D3 || !lv || RECORDING || !is_movie_mode()) return;
+    int active = patch_active ? crop_preset : CROP_PRESET_OFF;
+    if (CROP_PRESET_MENU == active) return;
+    msleep(300);                                   /* menu se mohlo hned znovu otevrit */
+    if (gui_menu_shown()) { cm_menu_was_shown = 1; return; }
+    if (!lv || RECORDING) return;
+    info_led_on();
+    gui_uilock(UILOCK_EVERYTHING);
+    PauseLiveView();
+    ResumeLiveView();
+    gui_uilock(UILOCK_NONE);
+    info_led_off();
+    cm_lv_restarts++;
+    lv_dirty = 0;                                  /* zadny zoom bounce po restartu */
+    msleep(500);                                   /* at raw_info / mlv_lite vidi novy rezim */
+}
+
 static unsigned int crop_rec_polling_cbr(unsigned int unused)
 {
     cm_sync();   /* CM4: efektivni hodnoty (Crop mood ma prednost) */
+    if (gui_menu_shown()) cm_menu_was_shown = 1;
+    else if (cm_menu_was_shown) { cm_menu_was_shown = 0; cm_lv_apply(); }   /* CM9 */
     cm_mlv_apply();   /* CM5 */
     if (!cm_mode && crop_presets[crop_preset_cfg] == CROP_PRESET_OFF && bitdepth_cfg && !gui_menu_shown())
     {
@@ -3350,8 +3382,7 @@ if (CROP_PRESET_MENU == CROP_PRESET_1x3 || CROP_PRESET_MENU == CROP_PRESET_anamo
     /* We don´t want this when in photo mode I assume */
     if (!is_movie_mode() || CROP_PRESET_MENU == CROP_PRESET_OFF) return 0;
     
-    /* also check at startup */
-    static int lv_dirty = 1;
+    /* also check at startup (CM9: lv_dirty je ted file-scope) */
     
     
     int menu_shown = gui_menu_shown();
