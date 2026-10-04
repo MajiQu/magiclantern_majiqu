@@ -67,6 +67,23 @@ static volatile int lvfix_hold = 0;   /* PL35: odklad FIRE po startu (obcasny pa
  * vrati RAM zmeny, hooky jsou hradlovane lvfix_on, ctl_apply nearmuje (konec re-armu v nativu = 3x3 bez desqueeze).
  * Bez crop_rec (slaby symbol 0) = chovani jako driv. */
 #define lvfix_on (lvfix_cfg && !lvfix_hold && lvfix_tgt13())
+/* PL87 (04.10.) — PREHRAVAC v NATIVNIM 1080p (Crop mood 3x3 „1080p 3:2“ = crop_rec OFF, 6804 0x0528011B, lvfix_on 0).
+ * HW cesta stejna jako 1x3 (dekod ⇒ DSUNPACK ⇒ Shrek IN-A ⇒ SSLT ⇒ develop ⇒ LCD), ale geometrie NENI z konstant 1x3 FIRE:
+ * pad IN-A = nativni stin + 3 radky (stejny vztah jako 1x3: 0x08E50002 → 0x08E80002, 0x08E80000 → 0x08EB0000),
+ * RD radku = H + 62 (1x3: 2280 + 62 = 2342), sady pyramidy A/B nauceny ze zprav developu pred testem (FIRE pool v nativu neni).
+ * pl_nat = sezeni bezi v nativu; vsechny hodnoty 1x3 cesty zustavaji beze zmeny, kdyz pl_nat == 0. */
+static volatile int pl_nat = 0, pn_learn = 0;
+static volatile uint32_t pn_80 = 0, pn_88 = 0, pn_90 = 0, pn_94 = 0;   /* nativni stin IN-A pred testem */
+static volatile uint32_t pn_L0[2], pn_nL = 0, pn_span = 0;             /* adresy L0 sad A/B (zprava developu +0x1C) */
+#define PL_HW_ON (lvfix_on || pl_nat)
+#define PN_H() ((pn_94 >> 16) & 0x1FFFu)
+static inline uint32_t tb_80(void)   { return pl_nat ? pn_80 + 0x30000u : 0x08E80002u; }       /* pad IN-A (H) */
+static inline uint32_t tb_88(void)   { return pl_nat ? (pn_88 | 0x100u) : 0x00020130u; }
+static inline uint32_t tb_94hi(void) { return pl_nat ? ((PN_H() + 3u) << 16) : 0x08EB0000u; }   /* H + 3 */
+static inline uint32_t tbr_80(void)  { return pl_nat ? pn_80 : 0x08E50002u; }                  /* navrat (1x3: FIRE hodnoty jako dosud) */
+static inline uint32_t tbr_88(void)  { return pl_nat ? pn_88 : 0x00020030u; }
+static inline uint32_t tbr_90(void)  { return pl_nat ? pn_90 : 0u; }
+static inline uint32_t tbr_94(void)  { return pl_nat ? pn_94 : 0x08E80000u; }
 /* R169 (03.10.) — FIRE i pro 1x3 s pomerem (2.39/2.35/16:9) 24p: crop_rec pise 6804 = 0x093A011B (readout 2362 r.,
  * sirka stejna 0x11B = 2080 px, Timer B stejny 0xA27) a HEAD3 713C = 0x93A. Sada FIRE (08184 2309, SSLT 2272, DEV 2266,
  * HEAD3 0x930) lezi cela pod 2362 ⇒ beze zmeny. 25p (0x08D6/0x08F8, 2262/2296 r.) NE — 08184 2309 je nad readoutem. */
@@ -2038,10 +2055,10 @@ static uint32_t e12_map(uint32_t r, uint32_t v)
     if (TB_ON()) {   /* SER17 TA2-1: vstup A z portu 2 + pad A; IN-B smerovani ne; 37xxx port-2 selektor jako S0 */
         switch (r) {
             case 0xC0F3801Cu: return 0x22u;
-            case 0xC0F38088u: return 0x00020130u;
-            case 0xC0F38080u: return 0x08E80002u;
+            case 0xC0F38088u: return tb_88();
+            case 0xC0F38080u: return tb_80();
             case 0xC0F38090u: return 0x00030000u;
-            case 0xC0F38094u: return 0x08EB0000u | (v & 0xFFFFu);
+            case 0xC0F38094u: return tb_94hi() | (v & 0xFFFFu);
             case 0xC0F37010u: return (v & ~0x1C0u) | 0x81u;
             case 0xC0F37000u: case 0xC0F37004u: case 0xC0F37008u: return 0u;
             case 0xC0F3702Cu: return (v & ~0x3Fu) | 1u;
@@ -4774,7 +4791,7 @@ static void e6_sslt_stop(void);
 static volatile uint32_t e2_state;
 static void engio_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
 {
-    if (!lvfix_on) return;   /* LVFIX3 prepinac */
+    if (!PL_HW_ON) return;   /* LVFIX3 prepinac; PL87: prehravac v nativu jen radky prehravace nize */
     /* PLAY2d: E2 spoustec = SSLT_DRV_Start ff344f84 → ff507ad4: prvni _EngDrvOut C0F42000=1 (start SSLT, kazdy snimek, pred tail startem
      * EDMAC 0x13/0x14). ROM hook 0xFF344FD0 (PLAY2c) mel kick 0 pri ret 0 ⇒ ROM patch tam za behu nepusobi; engio hook prokazane bezi. */
     if ((e2_arm || e3_left || e3_route) && ((regs[0] & 0xFFFFF000u) == 0xC0F38000u || (regs[0] & 0xFFFFF000u) == 0xC0F08000u || (regs[0] & 0xFFFFF000u) == 0xC0F05000u || E14_REG(regs[0]))) { uint32_t v = regs[1], nv = e12_map(regs[0], v); if (nv != v) regs[1] = nv; e12_note(regs[0], v, nv, 1); }   /* PLAY12 */
@@ -4783,6 +4800,7 @@ static void engio_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
     if (regs[0] == 0xC0F380F0u && regs[1] == 0u && e2_arm == 1u) e2_hookA();              /* PLAY3e: pred latchem */
     if (regs[0] == 0xC0F42000u && regs[1] == 1u && e2_arm == 1u && !e6_first) e7_block(0);   /* PLAY7: nativ start */
     if (regs[0] == 0xC0F42000u && regs[1] == 1u) { uint32_t fr[16]; fr[4] = 0x0002D324u; e2_hook(fr, stack, pc); }
+    if (!lvfix_on) return;   /* PL87: v nativu (pl_nat) zadne substituce FIRE */
     /* MOD68: za REC engio NIC nesubstituuje (MOD63/64: h3/h4/p84/x4/pset/dset pres engio = 0), ale mezi listem 40452fa8 a START
      * je ~80 _EngDrvOut do C0F37/08/38/42 ⇒ predfiltr + 3× init_gate + pset/dset hledani ≈ +130 us okna STOP→START (agent 28.09.).
      * RECORDING mlv_lite nastavi PO startovni a smaze PRED koncovou reinit LV ⇒ tam hook pracuje normalne. */
@@ -12332,7 +12350,7 @@ void canon_gui_disable_front_buffer(int); void canon_gui_enable_front_buffer(int
 static volatile int fb_by_bounce = 0; static volatile uint32_t fb_bounce_until = 0;   /* PL42: pri reinitu skryt Canon ikonu zoomu */
 static int lv_bounce(void)
 {
-    if (!lvfix_on || RECORDING || !lv || LV_PAUSED || lv_dispsize != 1 || gui_menu_shown()) return 0;
+    if (!PL_HW_ON || RECORDING || !lv || LV_PAUSED || lv_dispsize != 1 || gui_menu_shown()) return 0;   /* PL87: i reinit po prehravani v nativu */
     if (!fb_by_bounce) { canon_gui_disable_front_buffer(0); fb_by_bounce = 1; }
     fb_bounce_until = (uint32_t)get_ms_clock() + 1300u;
     gui_uilock(UILOCK_EVERYTHING);
@@ -12545,7 +12563,28 @@ static void ply_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
     ply_calls++;
     /* PLAY42: DEVELOP SUBSTITUCE — Shrek pise za testu vzdy sadu B (0x507..), Canon ale posila developu sadu A ⇒ LCD zamrzle.
      * Zprava 0x6C: +0x1C..+0x40 = adresy urovni pyramidy L0..L4 (A 0x4B6..0x4C58, B = A + 0x5100000). Za testu A → B. */
-    if (e3_route) {
+    if (pn_learn && !e3_route) {   /* PL87: nativ — naucit adresy L0 obou sad (Canon je v zivem LV stridá) */
+        uint32_t *mm = (uint32_t *)regs[0];
+        if (mm && !((uint32_t)mm & 3u)) {
+            uint32_t u = mm[7] & ~0x40000000u;
+            if (u >= 0x1000u && u < 0x20000000u) {
+                if (!pn_nL) { pn_L0[0] = u; pn_nL = 1; }
+                else if (pn_nL == 1u && u != pn_L0[0]) { pn_L0[1] = u; pn_nL = 2; }
+            }
+        }
+    }
+    if (e3_route && pl_nat) {   /* PL87: substituce na naucene sady (1 = pn_L0[0], 2 = pn_L0[1]) */
+        uint32_t *mm = (uint32_t *)regs[0];
+        if (mm && !((uint32_t)mm & 3u)) {
+            e42_msg++;
+            if (pn_nL == 2u && pn_span) for (int k = 7; k <= 16; k++) {
+                uint32_t v = mm[k], u = v & ~0x40000000u, d = pn_L0[1] - pn_L0[0];
+                if (e43_set == 2u && u - pn_L0[0] < pn_span) { mm[k] = v + d; e42_sub++; }
+                if (e43_set == 1u && u - pn_L0[1] < pn_span) { mm[k] = v - d; e42_sub++; }
+            }
+        }
+    }
+    else if (e3_route) {
         uint32_t *mm = (uint32_t *)regs[0];
         if (mm && !((uint32_t)mm & 3u)) {
             e42_msg++;
@@ -12788,10 +12827,10 @@ static void e2_hookA(void)   /* engio: pred zapisem C0F380F0=0 (latch) */
     if (ser_on && (ser_fl & SV_PAD_OFF)) {   /* SER1 T5: LV (ne-pad) hodnoty z rozboru agenta */
         W(0xC0F38888u, 0x00020030u); W(0xC0F38880u, 0x08E50002u); W(0xC0F38890u, 0u); W(0xC0F38894u, 0x08E80000u);
     } else {
-    if (TB_ON()) { W(0xC0F38088u, 0x00020130u); W(0xC0F38080u, 0x08E80002u); W(0xC0F38090u, 0x00030000u);
-                   W(0xC0F38094u, 0x08EB0000u | ((uint32_t)shamem_read(0xC0F38094u) & 0xFFFFu)); }   /* SER17: pad do A */
-    W(0xC0F38888u, 0x00020130u); W(0xC0F38880u, 0x08E80002u); W(0xC0F38890u, 0x00030000u);
-    W(0xC0F38894u, 0x08EB0000u | ((uint32_t)shamem_read(0xC0F38094u) & 0xFFFFu));
+    if (TB_ON()) { W(0xC0F38088u, tb_88()); W(0xC0F38080u, tb_80()); W(0xC0F38090u, 0x00030000u);
+                   W(0xC0F38094u, tb_94hi() | ((uint32_t)shamem_read(0xC0F38094u) & 0xFFFFu)); }   /* SER17: pad do A; PL87: nativ z stinu */
+    W(0xC0F38888u, tb_88()); W(0xC0F38880u, tb_80()); W(0xC0F38890u, 0x00030000u);
+    W(0xC0F38894u, tb_94hi() | ((uint32_t)shamem_read(0xC0F38094u) & 0xFFFFu));
     }
     if (!e13_saved && ser_on && ser_base_ok) { for (int k = 0; k < 6; k++) e14_o[k] = ser_b14[k]; e13_orig = e14_o[3]; e13_saved = 1; }   /* SER1: baseline jen z T0 */
     if (!e13_saved) { for (int k = 0; k < 6; k++) e14_o[k] = (uint32_t)shamem_read(e14_r[k]); e13_orig = e14_o[3]; e13_saved = 1; }
@@ -12886,6 +12925,7 @@ static void e2_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* engio: C0
     static struct edmac_info inf; memset(&inf, 0, sizeof(inf)); inf.xb = 3640u; inf.yb = 2309u + E4_EXTRA; if (E10_PAT && E10_PAT != 4) inf.off1b = (unsigned)-3640;
     if (!E10_PAT && !E34_W1952) { inf.xb = 3409u; inf.off1b = 3640u - 3409u; src += 98u; }
     if ((!E10_PAT || E10_PAT == 4) && E34_W1952) { inf.xb = 3640u; inf.off1b = 0u; inf.yb = (E10_PAT == 4) ? 2341u : 2279u; }
+    if (pl_nat) inf.yb = PN_H() + 61u;   /* PL87: H + 62 radku (1x3: 2280 + 62 = 2342) */
     sp_half = 0;
     if (src && ser_on && (ser_fl & SV_SPLIT)) { sp_src2 = src + 1171u * 3640u; inf.yb = 1170u; sp_half = 1; }   /* SER13 T-C: 1. polovina, 2. z e2_rd_done + 5 ms */
     if (ser_on && (ser_fl & SV_P4096)) inf.off1b = 456u;   /* SER9 T2: zdroj s rozteci 4096 B */   /* PLAY41: PLAY40 L0 = sachovnice, ale ch13 ~107 kB pred koncem ⇒ vice radku (PLAY21 2342 ⇒ flagy 1) */   /* PLAY36: cele radky, bez off1b (PLAY35: vzor s celymi radky OK) */   /* PLAY34: EDMAC nuluje bit0 xb/off1b (maska 0x7FFFFFFE) ⇒ sude; vstup B cte presne H=2280 r. */   /* PLAY30: IN-B sirka 1948 px (38878 W/4=487) = 3409 B; zbytek radku preskocit, vystredit +56 px */   /* 2310 r. = vstup B (38824) + PLAY4c: radky navic na vyprazdneni Shreku */
@@ -12916,7 +12956,9 @@ static void e2_finish(void);
 static void e2_rollback(void)   /* STOP list kazdeho snimku testu */
 {
     e2_ch13_stop = MEM(0xC0F26308u); e2_ch13_act = MEM(0xC0F26300u) & 1u;
-    { uint32_t c13 = MEM(0xC0F26308u) & 0x3FFFFFFFu; if (c13 >= 0x0B600000u && c13 < 0x0C580000u) e43_set = 1; else if (c13 >= 0x10700000u && c13 < 0x11680000u) e43_set = 2; }   /* PLAY43 */
+    { uint32_t c13 = MEM(0xC0F26308u) & 0x3FFFFFFFu;
+      if (pl_nat) { if (pn_nL == 2u && pn_span) { if (c13 - pn_L0[0] < pn_span) e43_set = 1; else if (c13 - pn_L0[1] < pn_span) e43_set = 2; } }   /* PL87 */
+      else if (c13 >= 0x0B600000u && c13 < 0x0C580000u) e43_set = 1; else if (c13 >= 0x10700000u && c13 < 0x11680000u) e43_set = 2; }   /* PLAY43 */
     if (d4_n < D4_N) { uint32_t i = d4_n++;
         e7_regs(e7_sp[i]); if (i == 10u) e7_block(3);
         d4_c13[i] = (MEM(0xC0F26308u) & 0x3FFFFFFFu) | ((MEM(0xC0F26300u) & 1u) << 31);
@@ -12930,7 +12972,7 @@ static void e2_rollback(void)   /* STOP list kazdeho snimku testu */
             if (S >= 0x1000u && S < 0x40000000u && !(S & 3u)) { ser_mb[i][0] = MEM(S + 0xCCu); ser_mb[i][1] = MEM(S + 0xD0u); ser_mb[i][2] = MEM(S + 0x54u); }
             else ser_mb[i][0] = ser_mb[i][1] = ser_mb[i][2] = 0xDEADu; } }
     if (MEM(E18_BASE) & 1u) AbortEDmac(E18_CH);            /* ch 0x08 base C0F04800 */
-    if (TB_ON() && e3_left <= 1u) { W(0xC0F3801Cu, 0x21u); W(0xC0F38088u, 0x00020030u); W(0xC0F38080u, 0x08E50002u); W(0xC0F38090u, 0u); W(0xC0F38094u, 0x08E80000u); }   /* SER17 */
+    if (TB_ON() && e3_left <= 1u) { W(0xC0F3801Cu, 0x21u); W(0xC0F38088u, tbr_88()); W(0xC0F38080u, tbr_80()); W(0xC0F38090u, tbr_90()); W(0xC0F38094u, tbr_94()); }   /* SER17; PL87 nativ = ulozene */
     if (TA_ON()) {   /* SER15 T-A: ctecku stop; na poslednim snimku RCon8 zpet na RD 0x0B (jinak DEFM bez tabulky ⇒ zamrznuti jako PLAY19) */
         W(0xC0F085D0u, 0x80000000u); W(0xC0F08D3Cu, 0u);
         if (e3_left <= 1u && (ser_fl & SV_TA2)) { W(0xC0F37070u, ta2_save[0]); W(0xC0F37078u, ta2_save[1]); W(0xC0F3707Cu, ta2_save[2]); W(0xC0F37074u, ta2_save[3]); }
@@ -13285,7 +13327,7 @@ static uint32_t ser_dev_hash(void)   /* jako wd_step: 64 Y vzorku posledne dopsa
     for (int k = 0; k < 64; k++) h = h * 31u + ((volatile uint8_t *)base)[(uint32_t)(k * 35 + 40) * 3808u + 1u + (uint32_t)(k & 15) * 234u];
     return h;
 }
-static int ser_ok_lv(void) { return lv && !LV_PAUSED && !RECORDING && lv_dispsize == 1 && !gui_menu_shown() && lvfix_on; }
+static int ser_ok_lv(void) { return lv && !LV_PAUSED && !RECORDING && lv_dispsize == 1 && !gui_menu_shown() && PL_HW_ON; }   /* PL87 */
 static int ser_wait_lv(uint32_t ms) { uint32_t t = (uint32_t)get_ms_clock(); while (!ser_ok_lv()) { if ((uint32_t)get_ms_clock() - t > ms) return 0; msleep(100); } return 1; }
 static int ser_bounce(void)
 {
@@ -13309,7 +13351,7 @@ static void ser_emergency(void)   /* test nedobehl ⇒ uklid z tasku (poradi: za
 {
     e2_arm = 0; e3_left = 0;
     if (MEM(E18_BASE) & 1u) AbortEDmac(E18_CH);
-    if (TB_ON()) { hw_w(0xC0F3801Cu, 0x21u); hw_w(0xC0F38088u, 0x00020030u); hw_w(0xC0F38080u, 0x08E50002u); hw_w(0xC0F38090u, 0u); hw_w(0xC0F38094u, 0x08E80000u); }
+    if (TB_ON()) { hw_w(0xC0F3801Cu, 0x21u); hw_w(0xC0F38088u, tbr_88()); hw_w(0xC0F38080u, tbr_80()); hw_w(0xC0F38090u, tbr_90()); hw_w(0xC0F38094u, tbr_94()); }
     if (TA_ON() && (ser_fl & SV_TA2)) { hw_w(0xC0F37070u, ta2_save[0]); hw_w(0xC0F37078u, ta2_save[1]); hw_w(0xC0F3707Cu, ta2_save[2]); hw_w(0xC0F37074u, ta2_save[3]); }
     if (TA_ON()) { hw_w(0xC0F085D0u, 0x80000000u); hw_w(0xC0F08D3Cu, 0u); ConnectReadEDmac(0x0Bu, 8u);
         hw_w(0xC0F38088u, 0x00020030u); hw_w(0xC0F38080u, 0x08E50002u); hw_w(0xC0F38090u, 0u); hw_w(0xC0F38094u, 0x08E80000u); }
@@ -13408,6 +13450,9 @@ static void ser_variant(const ser_var_t *v)
             break;
         }
         if (now - t_arm > tmo) { ok = 0; ser_emergency(); break; }
+        if (pl_nat && !e3_done && now - t_arm > 4000u) {   /* PL87: v nativu se test nerozbehl ⇒ nouzovy uklid (jinak timeout ~hodiny) */
+            SP("NATIV: test nenabehl za 4 s | e2_arm %d e2_state %d e6_first %d kick %d | 2D324+18 %x\n", (int)e2_arm, (int)e2_state, (int)e6_first, (int)e2_kick, (unsigned)MEM(0x0002D324u + 0x18u));
+            ok = 0; ser_emergency(); break; }
         if (pl_on && pl_shut) { ok = 0; break; }   /* PL24: vypinani — smerovani uz zrusil deinit (ser_emergency) */
     }
     uint32_t t_end = (uint32_t)get_ms_clock(), dt = t_end - t_arm; if (!dt) dt = 1;
