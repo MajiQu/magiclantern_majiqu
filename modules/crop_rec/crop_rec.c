@@ -2905,13 +2905,6 @@ static CONFIG_INT("crop.cm_fps",    cm_fps,    0);   /* 0 = 23.976 (jedina overe
 static CONFIG_INT("crop.cm_bits",   cm_bits,   0);   /* 0 = 14 bit (jedina overena) */
 static int cm_dummy = 0;
 static void cm_mlv_set(void);                       /* CM22 */
-/* CM28: mereni casu prepnuti v menu (ms od stisku SET, kumulativne) — zobrazi Crop mood > Resolution, napoveda.
- * 0 SET, 1 start aplikace, 2 po Pause, 3 po Resume, 4 LV bezi, 5 display_on, 6 LV displej idle, 7 menu zpet */
-static volatile int cm_t[8];
-/* CM29: DOCASNE — zpozdeni otevreni menu po rozbehnuti LV (ms), nastavitelne v podmenu kvuli puleni hranice:
- * 0,8 s = polostav 3x3 (CM24/27/28), 2,7 s = cisty (CM26: 700+500+1500). Po zmereni pevna hodnota a polozka pryc. */
-static int cm_rd_idx = 6;
-static const int cm_rd_ms[7] = { 800, 1000, 1300, 1600, 1900, 2300, 2700 };
 static struct menu_entry cm_menu[];
 /* 5.7K 1x3 24p — zaznam mlv_lite (overeno 1920x2340 a 1360x2296; 2.39/2.35 vypocet skip_*) */
 static const int    cm_57w[4] = { 1920, 1808, 1808, 1360 };
@@ -3049,9 +3042,6 @@ static MENU_UPDATE_FUNC(cm_bits_update)
 }
 static MENU_UPDATE_FUNC(cm_res_update)
 {
-    if (cm_t[0]) MENU_SET_WARNING(MENU_WARN_INFO, "ms: go %d pause %d resume %d LV %d disp %d wait %d menu %d",   /* CM28 */
-        cm_t[1] - cm_t[0], cm_t[2] - cm_t[0], cm_t[3] - cm_t[0], cm_t[4] - cm_t[0], cm_t[5] - cm_t[0],
-        cm_t[6] ? cm_t[6] - cm_t[0] : -1, cm_t[7] ? cm_t[7] - cm_t[0] : -1);
     if (cm_mode == 2) { MENU_SET_VALUE("1920x1280"); return; }
     int r = cm_ar & 3;
     MENU_SET_VALUE("%dx%d", cm_57w[r], cm_57h[r]);
@@ -3097,10 +3087,6 @@ static struct menu_entry cm_menu[] =
               .help = "Same setting as Movie > Bitdepth (applied while recording)." },   /* CM6 */
             { .name = "Resolution",   .priv = &cm_dummy,  .update = cm_res_update, .icon_type = IT_ALWAYS_ON,
               .help = "Recorded RAW size (read only)." },
-            { .name = "Menu return (test)", .priv = &cm_rd_idx, .max = 6,   /* CM29 docasne */
-              .choices = CHOICES("0.8 s", "1.0 s", "1.3 s", "1.6 s", "1.9 s", "2.3 s", "2.7 s"),
-              .help = "TEST: delay after LiveView restart before the menu returns.",
-              .help2 = "Find the shortest value where 1x3 -> 3x3 stays clean." },
             MENU_EOL,
         },
     },
@@ -3158,8 +3144,6 @@ static unsigned int crop_rec_keypress_cbr(unsigned int key)
     if (gui_menu_shown() && key == MODULE_KEY_PRESS_SET && cm_on_cursor() && cm_change_pending())
     {
         cm_confirm = 1;
-        for (int i = 0; i < 8; i++) cm_t[i] = 0;   /* CM28 */
-        cm_t[0] = get_ms_clock();
         if (!get_menu_edit_mode()) return 0;
     }
     
@@ -3379,14 +3363,21 @@ int crop_lv_target = 1;
 static void cm_lv_apply(int in_menu)   /* CM23: in_menu = potvrzeno SET v otevrenem menu */
 {
     if (!cm_change_pending()) return;
-    /* CM24/CM26: kde v menu user potvrdil (podmenu Crop mood / hlavni seznam Movie). ML menu se pri restartu zavre samo
-     * (menu_task zavira menu pri vypnutem displeji, menu.c !DISPLAY_IS_ON) — to je v poradku (CM23 = cisty restart). */
-    int in_sub = in_menu && is_submenu_or_edit_mode_active() && !get_menu_edit_mode();
+    /* CM30 (04.10.): ML menu ZAVRIT SAMI a pockat, AZ PAK restart. CM23 jen zhasnul displej a menu zaviral menu_task
+     * (menu.c: !DISPLAY_IS_ON) v NAHODNEM bode sveho 500ms cyklu ⇒ prepnuti Canon GUI rezimu 86 -> 0 (close_canon_menu)
+     * obcas padlo DO restartu LV. Mereni: kazda zmena GUI rezimu behem / tesne po startu LV (i znovuotevreni menu 0,8 s
+     * po startu, CM24/25/27/28) ⇒ 3x3 v polostavu; zavreni menu PRED restartem (tlacitko MENU, CM21) ⇒ cisty. */
+    if (in_menu)
+    {
+        display_off();                             /* jako CM21: nejdriv zhasnout, pak zavrit */
+        gui_stop_menu();
+        for (int i = 0; i < 20 && gui_menu_shown(); i++) msleep(50);
+        msleep(200);                               /* close_canon_menu: SetGUIRequestMode(0) + 100 ms */
+    }
     /* CM18: prechod ZA ZHASNUTYM DISPLEJEM — user: po zavreni menu „rozpadnuty“ obraz (mezistav: zive 1x3 uz bez lvfix,
      * pak re-init Canonu), blikne ~1 s. Ruční 2x MENU ten mezistav schova za Canon menu; tady displej vypnout hned na
      * hrane zavreni menu a zapnout az po ustaleni noveho rezimu. Cerna BMP (CM12) nestaci — clrscr v PauseLiveView a
      * prekreslovani ML ji maze; vypnuty displej se nema cim prekreslit. */
-    if (in_menu) cm_t[1] = get_ms_clock();         /* CM28 */
     display_off();
     crop_lv_target = crop_preset_index;            /* CM19: lvfix se prepne az TED, za zhasnutym displejem */
     msleep(300);                                   /* menu se mohlo hned znovu otevrit; lvfix (50 ms tick) se vypne/zapne v zivem LV */
@@ -3394,42 +3385,18 @@ static void cm_lv_apply(int in_menu)   /* CM23: in_menu = potvrzeno SET v otevre
     info_led_on();
     gui_uilock(UILOCK_EVERYTHING);
     PauseLiveView();
-    if (in_menu) cm_t[2] = get_ms_clock();
     ResumeLiveView();
-    if (in_menu) cm_t[3] = get_ms_clock();
     gui_uilock(UILOCK_NONE);
     for (int i = 0; i < 30 && (!lv || LV_PAUSED); i++) msleep(100);
-    if (in_menu) cm_t[4] = get_ms_clock();
     msleep(700);                                   /* prvni snimky po re-initu */
     display_on();                                  /* po uilock NONE (fake tlacitko) */
-    if (in_menu) cm_t[5] = get_ms_clock();
     cm_key_blank = 0;
     info_led_off();
     cm_lv_restarts++;
     lv_dirty = 0;                                  /* zadny zoom bounce po restartu */
     cm_lv_ratios = ratios;                         /* CM23 */
-    if (!in_menu) msleep(500);                     /* at raw_info / mlv_lite vidi novy rezim (v menu se RAW video obnovi samo) */
-    /* CM26/CM27: menu vratit, kde user potvrdil — ale az LV dobehne. Test 04.10.: CM24/25 otevrely menu ~0,7 s po startu
-     * LV (pri nami zhasnutem displeji) ⇒ 3x3 smrskle uprostred (spravi 2x MENU); CM23 bez otevreni cisty; CM26 s pevnymi
-     * ~2 s cisty, ale pomaly. Otevreni ML menu prepne Canon GUI rezim (piggyback SetGUIRequestMode(86)).
-     * CM27: misto pevneho casu cekat na liveview_display_idle() (zebra.c: LV nepauzovane, displej sviti, aktivni Canon
-     * dialog LiveViewApp, gui_state IDLE) = Canon ma LV displej hotovy ⇒ otevrit hned. Nenastane do 3 s ⇒ zustat v LV (CM23). */
-    /* CM29: idle signal (CM27) je pravdivy hned s rozsvicenim displeje (CM28: idle = disp) ⇒ nic nehlida. Mereni:
-     * menu 0,8 s po startu LV = polostav 3x3, 2,7 s = cisty (CM26). Docasne nastavitelne zpozdeni od startu LV (cm_t[4]). */
-    if (in_menu && !gui_menu_shown() && lv && !RECORDING)
-    {
-        int t_lv = cm_t[4] ? cm_t[4] : (int)get_ms_clock();
-        while ((int)get_ms_clock() - t_lv < cm_rd_ms[cm_rd_idx % 7] && !gui_menu_shown() && lv && !RECORDING) msleep(20);
-        cm_t[6] = get_ms_clock();
-        if (!gui_menu_shown() && lv && !RECORDING)
-        {
-            gui_open_menu();                       /* vyber zalozky/polozky ML pamatuje; menu_open nuluje jen podmenu */
-            for (int i = 0; i < 20 && !gui_menu_shown(); i++) msleep(50);
-            if (gui_menu_shown()) cm_t[7] = get_ms_clock();
-            if (in_sub && gui_menu_shown()) menu_open_submenu(0);   /* podmenu vybrane polozky = Crop mood */
-            menu_redraw();
-        }
-    }
+    msleep(500);                                   /* at raw_info / mlv_lite vidi novy rezim */
+    if (in_menu && gui_menu_shown()) menu_redraw();
 }
 
 static unsigned int crop_rec_polling_cbr(unsigned int unused)
