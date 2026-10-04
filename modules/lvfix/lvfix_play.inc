@@ -227,7 +227,7 @@ static int pl_fmt_ok(ser_mlv_t *m) { return (pl_inf.vcls & 0x20u) && (pl_nat ? p
  * po konci prehravani se vrati puvodni. Bez crop_rec (weak) = chovani PL90. */
 extern int __attribute__((weak)) crop_mood_play(int mode); int display_is_on(void);
 static void pl_wlog(const char *t);
-static volatile int pl_xm_state = 0, pl_xm_want = 0, pl_xm_active = 0, pl_xm_checked = 0, pl_relaunch = -1, pl_raw_carry = 0, pl_xm_restore = 0;
+static volatile int pl_xm_state = 0, pl_xm_want = 0, pl_xm_active = 0, pl_xm_checked = 0, pl_relaunch = -1, pl_relaunch_gal = 0, pl_gal_xreq = 0, pl_raw_carry = 0, pl_xm_restore = 0;
 static volatile int pl_raw_after = 0;   /* PX6: RAW video zapnout az po navratu rezimu */
 static volatile uint32_t pl_xm_t = 0, pl_xm_n = 0; static volatile int pl_xm_dark = 0;   /* PX5: displej zhasnut kvuli navratu */ static int pl_xm_orig = 0;   /* PX2: rezim pred 1. prepnutim (1 = 1x3, 2 = 3x3, 0 = jiny) */
 static int pl_kind_of(ser_mlv_t *m) { return !(pl_inf.vcls & 0x20u) ? 0 : (m->xr == 1920u && m->yr == 2340u) ? 1 : pl_nat_fit(m) ? 2 : 0; }   /* po pl_head(m) */
@@ -790,6 +790,9 @@ static void pl_dec_task(void *unused)
     uint32_t slot = 1, tlast = (uint32_t)get_ms_clock();
     while (!pr_stop) {
         {   uint32_t tn = (uint32_t)get_ms_clock(); if (!pl_pause && !pl_loading && pv_n && pl_clip_req < 0) pl_play_ms += tn - tlast; tlast = tn; }
+        if (pl_gal_xreq) {   /* GL3: galerie z 3x3 sezeni = jako klip jineho typu (PX1): konec sezeni ⇒ prepnout na 1x3 ⇒ nove sezeni v galerii */
+            pl_gal_xreq = 0; pl_relaunch = pl_cur_clip >= 0 ? pl_cur_clip : 0; pl_relaunch_gal = 1;
+            xs_start("Switching to 1x3"); pl_quit = 1; SP("GL3 GALERIE ze 3x3 ⇒ RESTART sezeni v 1x3 (klip %d)\n", pl_relaunch); continue; }
         if (pl_del_req >= 0 || pl_del_req == -2) {   /* PL17: smazat klip — zastavit ctecky, zavrit soubory, smazat, znovu seznam; PL73: −2 = vsechny oznacene */
             int c = pl_del_req; pl_del_req = -1;
             pl_hold = 1; pl_gen++;
@@ -1248,7 +1251,7 @@ static void pl_task(void *unused)
     if (pl_shut) { pl_on = 0; pl_nat = 0; return; }   /* PL24: vypinani — nic dalsiho (zadne FIO/GUI/prop) */
     pl_gui(0);   /* PL22: pojistka */
     if (pl_ap_moved) { msleep(200); lens_set_rawaperture(pl_ap_orig); SP("CLONA vracena na %d\n", (int)pl_ap_orig); pl_ap_moved = 0; }   /* PL21 */
-    int relaunch = pl_relaunch; pl_relaunch = -1;
+    int relaunch = pl_relaunch, relaunch_gal = pl_relaunch_gal; pl_relaunch = -1; pl_relaunch_gal = 0;
     if (relaunch >= 0 && relaunch < ser_nmlv) pl_raw_carry = was_raw;   /* PX1: hned dalsi sezeni ⇒ RAW nechat vypnute */
     else { relaunch = -1;
         if (was_raw && pl_xm_active && !pl_shut && crop_mood_play(0x800) > 0) pl_raw_after = 1;   /* PX6: RAW az po navratu rezimu */
@@ -1262,7 +1265,7 @@ static void pl_task(void *unused)
     pl_xs_style = 0;
     if (relaunch < 0 && pl_xm_active && !pl_shut && crop_mood_play(0x800) <= 0) { crop_mood_play(0); pl_xm_active = 0; if (pl_xm_dark) { pl_xm_dark = 0; display_on(); } }   /* PX5: puvodni rezim = ten, co bezi (3x3 ⇒ 3x3) ⇒ nic */
     else if (relaunch < 0 && pl_xm_active && !pl_shut && !pl_xm_dark) { display_off(); pl_xm_dark = 1; }
-    if (relaunch >= 0) { pl_menu_sel = relaunch; pl_gal_start = 0; pl_req_key = 0; pl_xm_checked = 0; pl_req = 1; }   /* PX1: pl_step prepne rezim a spusti (pl_req PRED pl_on = 0 ⇒ zadny navrat mezi tim) */
+    if (relaunch >= 0) { pl_menu_sel = relaunch; pl_gal_start = relaunch_gal;   /* GL3: + rovnou do galerie */ pl_req_key = 0; pl_xm_checked = 0; pl_req = 1; }   /* PX1: pl_step prepne rezim a spusti (pl_req PRED pl_on = 0 ⇒ zadny navrat mezi tim) */
     pl_on = 0; pl_nat = 0; pl_quit = 0; pl_clear = 1; pl_keys_free = 0;
     bars_burst((uint32_t)get_ms_clock());   /* PL40: po prehravaci hned mazat pruhy */
 }
@@ -1682,7 +1685,7 @@ static unsigned int pl_keypress(unsigned int key)
         }
         if (c < 0) c = 0; if (c >= n) c = n - 1; pl_gal_sel = c; return 0;
     }
-    if (key == MODULE_KEY_PRESS_ZOOMIN) { if (pl_nat) { PL_MSG("Gallery: 1x3 LiveView only (for now)"); return 0; } pl_gal_enter(pl_cur_clip); return 0; }   /* PL87 */   /* PL15: lupa ⇒ galerie */
+    if (key == MODULE_KEY_PRESS_ZOOMIN) { if (pl_nat) { if (pl_xm_can(1)) pl_gal_xreq = 1; else PL_MSG("Gallery: 1x3 LiveView only"); return 0; } pl_gal_enter(pl_cur_clip); return 0; }   /* GL3: ve 3x3 ⇒ restart sezeni v 1x3 rovnou do galerie */   /* PL87 */   /* PL15: lupa ⇒ galerie */
     switch (key) {
         case MODULE_KEY_PRESS_SET: case MODULE_KEY_JOY_CENTER:
             if (pl_eof) { pl_seek(0, 0); }
