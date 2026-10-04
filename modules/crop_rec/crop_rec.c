@@ -2907,6 +2907,10 @@ static int cm_dummy = 0;
 static void cm_mlv_set(void);                       /* CM22 */
 static volatile int cm_set_t = 0, cm_apply_ms = 0;  /* CM34: cas SET, posledni aplikace v menu (ms SET -> hotovo) */
 static volatile int cm_ov_draw_on = 0, cm_ov_fix = 0;   /* CM35: hlidac prekryvu bezi / pocet prekresleni */
+/* CM36: v tomto otevreni menu probehla aplikace (SET) ⇒ pri odchodu z menu zhasnout displej jako CM21 (user: pri odchodu
+ * do LV na ms probleskne Canon dialog — close_canon_menu prepina GUI rezim zpet) a rozsvitit az na hotove LV */
+static volatile int cm_menu_applied = 0;
+#define CM_EXIT_BLANK_MS 400
 static struct menu_entry cm_menu[];
 /* 5.7K 1x3 24p — zaznam mlv_lite (overeno 1920x2340 a 1360x2296; 2.39/2.35 vypocet skip_*) */
 static const int    cm_57w[4] = { 1920, 1808, 1808, 1360 };
@@ -3135,7 +3139,7 @@ static volatile int cm_ov_on = 0;                  /* CM31/CM34: prekryv „Appl
 static unsigned int crop_rec_keypress_cbr(unsigned int key)
 {
     if (cm_ov_on && key >= MODULE_KEY_PRESS_HALFSHUTTER && key <= MODULE_KEY_UNPRESS_DP) return 0;   /* CM31: zamek */
-    if (gui_menu_shown() && cm_change_pending() &&
+    if (gui_menu_shown() && (cm_change_pending() || cm_menu_applied) &&   /* CM36: i po aplikaci v menu */
         (key == MODULE_KEY_PRESS_HALFSHUTTER || key == MODULE_KEY_TRASH ||
          (key == MODULE_KEY_MENU && !is_submenu_or_edit_mode_active() && !menu_active_but_hidden())))
     {
@@ -3476,6 +3480,7 @@ static void cm_lv_apply_menu(void)
     }
     cm_ov_stop();
     cm_apply_ms = get_ms_clock() - cm_set_t;
+    cm_menu_applied = 1;                           /* CM36 */
 }
 
 static void cm_lv_apply(int in_menu)   /* CM23: in_menu = potvrzeno SET v otevrenem menu */
@@ -3513,6 +3518,12 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
     else if (cm_menu_was_shown) { cm_menu_was_shown = 0; cm_lv_apply(0); }   /* CM9 */
     if (cm_confirm) { cm_confirm = 0; if (gui_menu_shown()) cm_lv_apply(1); }   /* CM23 */
     if (!lv) cm_lv_ratios = ratios;                /* CM23: start LV pouzije aktualni pomer */
+    if (cm_key_blank && cm_menu_applied && !gui_menu_shown() && !cm_change_pending())   /* CM36: odchod po aplikaci v menu */
+    {
+        msleep(CM_EXIT_BLANK_MS);                  /* close_canon_menu (GUI rezim zpet na LV) za zhasnutym displejem */
+        if (!gui_menu_shown()) { cm_key_blank = 0; cm_menu_applied = 0; display_on(); }
+    }
+    if (!gui_menu_shown() && !cm_key_blank) cm_menu_applied = 0;   /* menu zavrene jinak (bez zhasnuti) */
     if (cm_key_blank && (gui_menu_shown() || !cm_change_pending()))   /* CM21: menu nezavrel / nic k aplikaci ⇒ displej zpet */
     {
         msleep(200);
