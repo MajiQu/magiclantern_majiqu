@@ -1736,7 +1736,7 @@ static void (* volatile sk_fn)(uint32_t) = 0;
  * pak „Compression error -3 at frame 1“ (FIRE_BETA i PL50/PL64, logy 03.–04.10.; kazdy klip nahodne, ne „3. klip“).
  * Zahodit vadny snimek JEN v prvnich RS_START_N snimcich klipu (= zaznam zacne o snimek pozdeji, uprostred klipu se dal NEzahazuje). */
 #define RS_START_N 4u
-#define LVFIX_BUILD "PL73"
+#define LVFIX_BUILD "PL74"
 static volatile uint32_t rs_n = 0, rs_was = 0, rs_sk = 0, sw_early = 0;   /* PL69: sw_early = predcasne aborty r<2375 */   /* snimku (STOP listu) od startu REC, zahozeno na startu */
 #define SK_OK() (SKIP_ON || rs_n <= RS_START_N)
 static volatile uint32_t sk_n = 0;
@@ -13470,13 +13470,22 @@ static int ser_raw(int on)
     return r;
 }
 /* ── C: pasivne MLV (hlavicky, spanning, rychlost cteni) ── */
-typedef struct { char path[48]; uint32_t size, ts, span; uint16_t xr, yr; uint32_t vcls, nv, voff[32], vsz[32]; } ser_mlv_t;
-#define SER_MLV_N 32
-static ser_mlv_t ser_mlv[SER_MLV_N]; static int ser_nmlv = 0;   /* PL1: 8 → 32 (seznam klipu prehravace) */
+typedef struct { char path[48]; uint32_t size, ts, span; uint16_t xr, yr; uint32_t vcls, nv, voff[32], vsz[32]; uint8_t mk; } ser_mlv_t;   /* PL74: mk = oznaceni v galerii (jde se seznamem pri razeni) */
+#define SER_MLV_N 4096   /* PL74: jen pojistka; seznam je dynamicky (malloc, kapacita ×2, ~330 B/klip) */
+static ser_mlv_t *ser_mlv = 0; static int ser_nmlv = 0, ser_mlv_cap = 0, ser_mlv_total = 0;   /* PL1: 8 → 32; PL74: dynamicky = vsechny klipy na karte; total = vsech .MLV */
+static int ser_mlv_grow(void)   /* PL74: kapacita ×2 (od 64); pri nedostatku pameti 0 ⇒ seznam drzi nejnovejsi (puvodni chovani) */
+{
+    if (ser_mlv_cap >= SER_MLV_N) return 0;
+    int nc = ser_mlv_cap ? ser_mlv_cap * 2 : 64; ser_mlv_t *n = malloc((size_t)nc * sizeof(ser_mlv_t));
+    if (!n) return 0;
+    if (ser_mlv) memcpy(n, ser_mlv, (size_t)ser_nmlv * sizeof(ser_mlv_t));   /* stary blok NEuvolnit: menu (GUI uloha) muze prave cist ⇒ unik max ~1× seznam, kapacita drzi cele sezeni */
+    ser_mlv = n; ser_mlv_cap = nc; return 1;
+}
 static void ser_mlv_scan(void)
 {
     static struct fio_file fd, ff; char dir[32];
     struct fio_dirent *d = FIO_FindFirstEx("A:/DCIM/", &fd);
+    ser_mlv_total = 0;
     if (IS_ERROR(d)) { SP("C: A:/DCIM nelze cist\n"); return; }
     int nd = 0;
     do {
@@ -13487,12 +13496,12 @@ static void ser_mlv_scan(void)
         do {
             int l = strlen(ff.name);
             if (l < 5 || strcmp(ff.name + l - 4, ".MLV")) continue;
-            int slot = -1;
-            if (ser_nmlv < SER_MLV_N) slot = ser_nmlv++;
-            else { for (int i = 0; i < SER_MLV_N; i++) if (ser_mlv[i].ts < ff.timestamp && (slot < 0 || ser_mlv[i].ts < ser_mlv[slot].ts)) slot = i; }
+            int slot = -1; ser_mlv_total++;
+            if (ser_nmlv < ser_mlv_cap || ser_mlv_grow()) slot = ser_nmlv++;
+            else { for (int i = 0; i < ser_nmlv; i++) if (ser_mlv[i].ts < ff.timestamp && (slot < 0 || ser_mlv[i].ts < ser_mlv[slot].ts)) slot = i; }
             if (slot < 0) continue;
             snprintf(ser_mlv[slot].path, sizeof(ser_mlv[slot].path), "%s%s", dir, ff.name);
-            ser_mlv[slot].size = ff.size; ser_mlv[slot].ts = ff.timestamp; ser_mlv[slot].span = 0; ser_mlv[slot].xr = ser_mlv[slot].yr = 0;
+            ser_mlv[slot].size = ff.size; ser_mlv[slot].ts = ff.timestamp; ser_mlv[slot].span = 0; ser_mlv[slot].mk = 0; ser_mlv[slot].xr = ser_mlv[slot].yr = 0;
         } while (FIO_FindNextEx(e, &ff) == 0);
         FIO_FindClose(e);
     } while (FIO_FindNextEx(d, &fd) == 0);

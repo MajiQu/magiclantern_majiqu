@@ -13,7 +13,9 @@ static volatile int pl_keys_free = 0;
 static volatile int pl_switching = 0;
 static volatile int pl_clk_wait = 0, pl_revealed = 1;   /* PL32: hodiny realneho casu az od zobrazeni 1. snimku */
 static volatile int pl_del_dlg = 0, pl_del_yes = 0, pl_del_req = -1;   /* PL17: kos = smazat klip (No/Yes), 2× kos = konec */
-static volatile int pl_gal_selm = 0, pl_del_cnt = 0; static volatile uint32_t pl_gal_marks = 0, pl_gal_mver = 0;   /* PL73: RATE = rezim vyberu, SET oznacit, Q vse; bit i = ser_mlv[i] (SER_MLV_N 32) */
+static volatile int pl_gal_selm = 0, pl_del_cnt = 0, pl_del_all = 0; static volatile uint32_t pl_gal_mver = 0;   /* PL73: RATE = rezim vyberu, SET oznacit, Q vse */
+static void pl_mk_clear(void) { for (int i = 0; i < ser_nmlv; i++) ser_mlv[i].mk = 0; pl_gal_mver++; }   /* PL74: oznaceni = ser_mlv[i].mk (dřív bitova maska ⇒ strop 32) */
+static int pl_mk_count(void) { int k = 0; for (int i = 0; i < ser_nmlv; i++) k += ser_mlv[i].mk != 0; return k; }
 static volatile int pl_mode = 0, pl_gal_start = 0, pl_gal_sel = 0, pl_gal_dirty = 0, pl_gal_old = -1, pl_gal_busy = 0;   /* PL15: 0 prehravac, 1 galerie */
 static CONFIG_INT("lvfix.playbtn", pl_playbtn, 1); static volatile int pl_req_key = 0;   /* PL15: PLAY v 1x3 LV ⇒ galerie prehravace (config) */   /* PL12: prepnuti klipu do zobrazeni 1. snimku ⇒ OSD „Nacitam“ */
 static volatile int pl_ap_moved = 0; static volatile uint8_t pl_ap_orig = 0;   /* PL21: puvodni clona (vratit na konci) */
@@ -671,17 +673,21 @@ static void pl_dec_task(void *unused)
             for (int b = 0; b < PL_NSB; b++) pl_bst[b] = 0;
             for (int q = 0; q < 2; q++) if (pl_f[q]) { FIO_CloseFile(pl_f[q]); pl_f[q] = 0; }
             if (c == -2) {
-                uint32_t mk = pl_gal_marks, t0 = (uint32_t)get_ms_clock(); int tot = 0, k = 0, ok = 0, nf = 0, first = -1;
-                for (int i = 0; i < ser_nmlv; i++) if (mk & (1u << i)) tot++;
-                for (int i = 0; i < ser_nmlv; i++) if (mk & (1u << i)) {
-                    PL_MSG("Deleting %d/%d...", ++k, tot);
-                    int nd = pl_delete_clip(&ser_mlv[i]); nf += nd; if (nd > 0) ok++;
-                    SP("SMAZANO (vyber) %s: souboru %d\n", ser_mlv[i].path, nd);
-                    if (first < 0) first = i;   /* kurzor pak na misto prvniho smazaneho */
+                uint32_t t0 = (uint32_t)get_ms_clock(); int tot = pl_del_all ? ser_mlv_total : pl_mk_count(), k = 0, ok = 0, nf = 0, first = -1, pass = 0;
+                for (;;) {   /* PL74: „vse na karte“ ⇒ po davce znovu seznam a dalsi davka, dokud karta neni prazdna */
+                    int dn = 0;
+                    for (int i = 0; i < ser_nmlv; i++) if (pl_del_all || ser_mlv[i].mk) {
+                        k++; PL_MSG("Deleting %d/%d...", k, tot > k ? tot : k);
+                        int nd = pl_delete_clip(&ser_mlv[i]); nf += nd; if (nd > 0) { ok++; dn++; }
+                        if (pl_del_all) SP("%s ", pl_base(ser_mlv[i].path)); else SP("SMAZANO (vyber) %s: souboru %d\n", ser_mlv[i].path, nd);
+                        if (first < 0) first = i;   /* kurzor pak na misto prvniho smazaneho */
+                    }
+                    if (!pl_del_all || !dn || ++pass >= 64) break;
+                    pl_rescan(); if (ser_nmlv < 1) break;
                 }
-                SP("SMAZANI VYBERU: klipu %d/%d, souboru %d, %d ms\n", ok, tot, nf, (int)((uint32_t)get_ms_clock() - t0));
-                if (ok == tot) PL_MSG("Deleted %d clip%s", ok, ok == 1 ? "" : "s"); else PL_MSG("Deleted %d of %d clips", ok, tot);
-                pl_gal_marks = 0; pl_gal_selm = 0; pl_gal_mver++;
+                SP("\nSMAZANI VYBERU%s: klipu %d/%d, souboru %d, davek %d, %d ms\n", pl_del_all ? " (VSE NA KARTE)" : "", ok, tot, nf, pass + 1, (int)((uint32_t)get_ms_clock() - t0));
+                if (ok >= tot) PL_MSG("Deleted %d clip%s", ok, ok == 1 ? "" : "s"); else PL_MSG("Deleted %d of %d clips", ok, tot);
+                pl_mk_clear(); pl_gal_selm = 0; pl_del_all = 0;
                 c = first < 0 ? 0 : first;
             } else if (c < ser_nmlv) {
                 char nm[20]; snprintf(nm, sizeof(nm), "%s", pl_base(ser_mlv[c].path));
@@ -799,25 +805,33 @@ static void pl_session(void)
     for (uint32_t k = 0; k < nb; k++) { pr_ring[k] = (uint8_t *)((((uint32_t)raw_bufs[k] + 0xFFFu) & ~0xFFFu) | 0x40000000u); memset(pr_ring[k], 0, RB); }
     for (int q = 0; q < 2; q++) { rd_n[q] = rd_ms_sum[q] = rd_ms_max[q] = rd_bad[q] = rd_reopen[q] = 0; for (int m = 0; m < 4; m++) { rd_okm[q][m] = rd_badm[q][m] = 0; rd_lastr[q][m] = 0; } pr_sfull[q] = 0; }
     sd_clock_play(1);   /* PL4: SD na 96 MHz uz pro sken */
-    uint32_t fsz0 = 0;
-    if (pl_gal_start) {   /* PL15: start do galerie — bez skenu, jen 1. snimek prvniho prehratelneho klipu (studeny dekod) */
+    uint32_t fsz0 = 0; int pl_badclip = -1;
+    if (!pl_gal_start) {
+        if (!pl_load(pl_menu_sel)) {   /* vybrany nejde ⇒ prvni prehratelny */
+            int c = -1; for (int i = 0; i < ser_nmlv && c < 0; i++) if (i != pl_menu_sel && pl_load(i)) c = i;
+            if (c < 0) { if (!pl_msg_t) PL_MSG("no playable clip (1x3 LJ92)"); goto out; }
+        }
+        snprintf(pl_ph, sizeof(pl_ph), "first frame...");
+        int big = pv_sz[0] > PL_SBSZ, rr = big ? 0 : pl_read(pv_fi[0], pv_off[0], pr_sb[0], pv_sz[0]);
+        if (big || rr != 1) {   /* PL74: vadny klip ⇒ do galerie (kurzor na nem, jde smazat), ne konec prehravace */
+            pl_badclip = pl_cur_clip;
+            SP("1. SNIMEK NEJDE: %s | velikost %d B (max %d), cteni %d ⇒ GALERIE\n", pr_m ? pr_m->path : "-", (int)pv_sz[0], (int)PL_SBSZ, rr);
+            pl_menu_sel = pl_cur_clip; pl_gal_start = 1;
+        } else fsz0 = pv_sz[0];
+    }
+    if (pl_gal_start) {   /* PL15: start do galerie — bez skenu, jen 1. snimek prvniho prehratelneho klipu (studeny dekod); PL74: necitelny ⇒ dalsi */
         int c = -1;
-        for (int i = 0; i < ser_nmlv && c < 0; i++) { ser_mlv_t *m = &ser_mlv[i]; if (pl_head(m) && pl_fmt_ok(m) && pl_inf.v0sz && pl_inf.v0sz <= PL_SBSZ) c = i; }
+        for (int i = 0; i < ser_nmlv && c < 0; i++) {
+            ser_mlv_t *m = &ser_mlv[i];
+            if (i == pl_badclip || !pl_head(m) || !pl_fmt_ok(m) || !pl_inf.v0sz || pl_inf.v0sz > PL_SBSZ) continue;
+            FILE *f = FIO_OpenFile(m->path, O_RDONLY | O_SYNC); int ok = 0;
+            if (f) { ok = FIO_SeekSkipFile(f, (int64_t)pl_inf.v0off, SEEK_SET) == (int64_t)pl_inf.v0off && FIO_ReadFile(f, pr_sb[0], pl_inf.v0sz) == (int)pl_inf.v0sz; FIO_CloseFile(f); }
+            if (ok) c = i; else SP("GALERIE start: 1. snimek %s necitelny ⇒ dalsi\n", m->path);
+        }
         if (c < 0) { PL_MSG("no playable clip (1x3 LJ92)"); goto out; }
         ser_mlv_t *m = &ser_mlv[c]; pr_m = m; pl_W = m->xr; pl_H = m->yr; pv_n = 0;
-        FILE *f = FIO_OpenFile(m->path, O_RDONLY | O_SYNC); int ok = 0;
-        if (f) { ok = FIO_SeekSkipFile(f, (int64_t)pl_inf.v0off, SEEK_SET) == (int64_t)pl_inf.v0off && FIO_ReadFile(f, pr_sb[0], pl_inf.v0sz) == (int)pl_inf.v0sz; FIO_CloseFile(f); }
-        if (!ok) { PL_MSG("cannot read first frame"); goto out; }
         fsz0 = pl_inf.v0sz;
         SP("GALERIE start: klipu %d, 1. snimek z %s (%d B)\n", ser_nmlv, m->path, (int)fsz0);
-    } else {
-    if (!pl_load(pl_menu_sel)) {   /* vybrany nejde ⇒ prvni prehratelny */
-        int c = -1; for (int i = 0; i < ser_nmlv && c < 0; i++) if (i != pl_menu_sel && pl_load(i)) c = i;
-        if (c < 0) { if (!pl_msg_t) PL_MSG("no playable clip (1x3 LJ92)"); goto out; }
-    }
-    snprintf(pl_ph, sizeof(pl_ph), "first frame...");
-    if (pv_sz[0] > PL_SBSZ || pl_read(pv_fi[0], pv_off[0], pr_sb[0], pv_sz[0]) != 1) { PL_MSG("cannot read first frame"); goto out; }
-    fsz0 = pv_sz[0];
     }
     PL_T("klip nacten");
     uint32_t W = pl_W, H = pl_H, tus;
@@ -871,6 +885,7 @@ static void pl_session(void)
     pl_cur_k = 0; pl_cur_fr = pv_fr[0]; pl_pause = 0; pl_need1 = 0; pl_want_k = 0; pl_late = 0; pl_hold = 0; rd_pos[0] = rd_pos[1] = -1; rd_avg[0] = 50u; rd_avg[1] = 100u; pl_toobig = 0; pl_early = 0; pl_ahead[0] = pl_ahead[1] = 0; for (int b = 0; b < PL_NSB; b++) pl_bst[b] = 0;
     pl_fr_base = pv_fr[0]; pl_t_base = (uint32_t)get_ms_clock();
     pl_mode = 0; if (pl_gal_start) pl_gal_enter(pl_menu_sel);   /* PL15 */
+    if (pl_badclip >= 0 && pl_badclip < ser_nmlv) PL_MSG("%s: cannot read first frame", pl_base(ser_mlv[pl_badclip].path));   /* PL74: hlaska az v galerii (jinak by vyprsela pri startu) */
     pl_clk_wait = 1;
     {   static ser_var_t v; v = ser_TB1; v.fl |= SV_SEQ; v.frames = 200000u; v.name = "PREHRAVAC";
         {   uint32_t tw = (uint32_t)get_ms_clock(); while (cbars_alive && (uint32_t)get_ms_clock() - tw < 200u) msleep(10); }   /* PL61: uloha lisit skoncila (slot) */
@@ -1095,8 +1110,8 @@ static void pl_task(void *unused)
 /* ── rl_task: seznam klipu pri otevreni menu + spoustec ── */
 static void pl_rescan(void)
 {
-    ser_nmlv = 0; ser_mlv_scan(); pl_gal_marks = 0; pl_gal_mver++;   /* PL73: indexy se preradi ⇒ oznaceni neplati */
-    for (int i = 0; i < ser_nmlv; i++) for (int j = i + 1; j < ser_nmlv; j++) if (ser_mlv[j].ts > ser_mlv[i].ts) { ser_mlv_t t = ser_mlv[i]; ser_mlv[i] = ser_mlv[j]; ser_mlv[j] = t; }   /* nejnovejsi prvni */
+    ser_nmlv = 0; ser_mlv_scan(); pl_mk_clear();   /* PL73: indexy se preradi ⇒ oznaceni neplati */
+    for (int i = 0; i < ser_nmlv; i++) { int b = i; for (int j = i + 1; j < ser_nmlv; j++) if (ser_mlv[j].ts > ser_mlv[b].ts) b = j; if (b != i) { ser_mlv_t t = ser_mlv[i]; ser_mlv[i] = ser_mlv[b]; ser_mlv[b] = t; } }   /* nejnovejsi prvni; PL74: max n kopii (stovky klipu) */
     for (int i = 0; i < ser_nmlv; i++) {
         char m00[56]; uint32_t sz; snprintf(m00, sizeof(m00), "%s", ser_mlv[i].path); m00[0] = 'B'; { int l = strlen(m00); m00[l - 3] = 'M'; m00[l - 2] = '0'; m00[l - 1] = '0'; }
         ser_mlv[i].span = (FIO_GetFileSize(m00, &sz) == 0) ? sz : 0;
@@ -1185,7 +1200,7 @@ static void pl_step(uint32_t now)
     if (!ok_since) { ok_since = now | 1u; return; }
     if (now - ok_since < (pl_req_key ? 250u : 1500u)) return;   /* PL15: z tlacitka PLAY (bez menu) neni reinit LV ⇒ kratke cekani */   /* PL9: PL7/8 300 ms ⇒ start uprostred reinitu LV po zavreni menu (6804 kratce ne-1x3 ~0,6–1,7 s) ⇒ RAW nesel vypnout, dekod timeout 9 */
     int pl_req_key_was = pl_req_key; if (pl_req_key) pl_menu_sel = 0;
-    pl_gal_selm = 0; pl_gal_marks = 0; pl_gal_mver++;   /* PL73 */
+    pl_gal_selm = 0; pl_del_all = 0; pl_mk_clear();   /* PL73 */
     pl_req = 0; pl_req_key = 0; pl_quit = 0; pl_on = 1; pl_wlog(pl_gal_start ? "START galerie" : "START");
     if (!ser_nmlv || pl_gal_start || pl_req_key_was) pl_rescan();
     task_create("lvfix_play", 0x1f, 0x4000, pl_task, 0);
@@ -1213,7 +1228,7 @@ static void pl_gal_badges(void)
         int i = page * per + c; if (i >= n) break;
         uint32_t x0; int y0; gal_cell(c, &x0, &y0);
         int bx = (int)(x0 * 720u / 1920u) + 8, by = 96 + (61 + y0 - 21) * 288 / 2270 + 6;
-        int m = i < 32 && (pl_gal_marks & (1u << i));
+        int m = ser_mlv[i].mk;
         bmp_fill(m ? COLOR_RED : COLOR_BLACK, bx, by, 26, 26);
         bmp_draw_rect(COLOR_WHITE, bx, by, 26, 26); bmp_draw_rect(COLOR_WHITE, bx + 1, by + 1, 24, 24);
         if (m) {   /* fajfka: kratke rameno (6,13)→(10,17), dlouhe (10,17)→(19,8), tloustka 3 */
@@ -1248,7 +1263,7 @@ static void pl_draw(uint32_t now)
             int n = ser_nmlv, c = pl_mode == 1 ? pl_gal_sel : pl_cur_clip;
             if (pl_del_cnt > 0) {   /* PL73: hromadne */
                 bmp_printf(FONT(FONT_MED, FG, BG), 220, 182, pl_del_cnt >= n ? "Delete ALL %d clips?" : "Delete %d clip%s?", pl_del_cnt, pl_del_cnt == 1 ? "" : "s");
-                bmp_printf(FONT(FONT_SMALL, DIM, BG), 220, 214, "marked clips, CF + SD");
+                bmp_printf(FONT(FONT_SMALL, DIM, BG), 220, 214, "%s", pl_del_all ? "whole card, CF + SD" : "marked clips, CF + SD");
             } else {
             bmp_printf(FONT(FONT_MED, FG, BG), 220, 182, "Delete clip?");
             bmp_printf(FONT(FONT_SMALL, DIM, BG), 220, 214, "%s", c >= 0 && c < n ? pl_base(ser_mlv[c].path) : "-");
@@ -1263,12 +1278,13 @@ static void pl_draw(uint32_t now)
         if (lsel != pl_gal_sel || lmv != pl_gal_mver || now - lt > 1000u) { lsel = pl_gal_sel; lmv = pl_gal_mver; lt = now; pl_bars_clear();
             int n = ser_nmlv, sel = pl_gal_sel < n ? pl_gal_sel : 0; static char nb[64], rb[48];
             snprintf(nb, sizeof(nb), "%s", n ? pl_base(ser_mlv[sel].path) : "-");
-            snprintf(rb, sizeof(rb), "%d MB%s   %d/%d", n ? (int)(ser_mlv[sel].size >> 20) : 0, n && ser_mlv[sel].span ? " +SD" : "", sel + 1, n);
+            snprintf(rb, sizeof(rb), "%d MB%s   %d/%d%s", n ? (int)(ser_mlv[sel].size >> 20) : 0, n && ser_mlv[sel].span ? " +SD" : "", sel + 1, n, ser_mlv_total > n ? "+" : "");   /* PL74: + = na karte jich je vic */
             bmp_printf(FONT(FONT_MED, FG, BG), 16, 12, "%s", nb);
             bmp_printf(FONT(FONT_MED, DIM, BG), 704 - bmp_string_width(FONT(FONT_MED, DIM, BG), rb), 12, "%s", rb);
             if (pl_gal_selm) {   /* PL73 */
-                int nm = 0; for (int i = 0; i < n; i++) if (pl_gal_marks & (1u << i)) nm++;
-                bmp_printf(FONT(FONT_MED, nm ? COLOR_RED : COLOR_YELLOW, BG), 16, 50, "SELECT  %d/%d marked", nm, n);
+                int nm = pl_mk_count();
+                if (nm >= n && ser_mlv_total > n) bmp_printf(FONT(FONT_MED, COLOR_RED, BG), 16, 50, "SELECT  ALL %d clips on card", ser_mlv_total);   /* PL74 */
+                else bmp_printf(FONT(FONT_MED, nm ? COLOR_RED : COLOR_YELLOW, BG), 16, 50, "SELECT  %d/%d marked", nm, n);
                 bmp_printf(FONT(FONT_SMALL, DIM, BG), 20, 440, "SET mark   Q all/none   trash delete marked   RATE done   zoom play");
             } else bmp_printf(FONT(FONT_SMALL, DIM, BG), 20, 440, "SET play  <>^v move  dial page  INFO grid  RATE select  trash delete  PLAY exit");
         }
@@ -1357,7 +1373,9 @@ static unsigned int pl_keypress(unsigned int key)
         case MODULE_KEY_TRASH:   /* PL17: kos = dialog smazani (pri priprave = konec) */
             if (!pl_streaming || pl_switching || pl_loading) { pl_quit = 1; return 0; }
             if (pl_mode == 0 && !pl_pause) { pl_pause = 1; pl_gen++; }
-            pl_del_cnt = 0; if (pl_mode == 1 && pl_gal_selm) for (int i = 0; i < ser_nmlv; i++) if (pl_gal_marks & (1u << i)) pl_del_cnt++;   /* PL73: oznacene ⇒ hromadne, jinak vybrany klip */
+            pl_del_cnt = pl_mode == 1 && pl_gal_selm ? pl_mk_count() : 0;   /* PL73: oznacene ⇒ hromadne, jinak vybrany klip */
+            pl_del_all = pl_del_cnt > 0 && pl_del_cnt >= ser_nmlv && ser_mlv_total > ser_nmlv;   /* PL74: vse oznaceno a na karte jich je vic nez seznam ⇒ smazat celou kartu */
+            if (pl_del_all) pl_del_cnt = ser_mlv_total;
             pl_del_yes = 0; pl_del_dlg = 1; pl_key_t = now; return 0;
         case 0: case MODULE_KEY_UNPRESS_SET: case MODULE_KEY_UNPRESS_UDLR:
             pl_hold_dir = 0; return 0;
@@ -1374,12 +1392,12 @@ static unsigned int pl_keypress(unsigned int key)
             case MODULE_KEY_WHEEL_LEFT: c -= gal_per(); break;   /* horni kolecko = stranka */
             case MODULE_KEY_WHEEL_RIGHT: c += gal_per(); break;
             case MODULE_KEY_INFO: pl_gal_grid = !pl_gal_grid; pl_gal_old = -1; return 0;   /* PL22: 3×2 ↔ 4×3 */
-            case MODULE_KEY_RATE: pl_gal_selm = !pl_gal_selm; pl_gal_marks = 0; pl_gal_mver++; SP("GALERIE vyber %s\n", pl_gal_selm ? "ZAP" : "VYP"); return 0;   /* PL73: rezim vyberu */
+            case MODULE_KEY_RATE: pl_gal_selm = !pl_gal_selm; pl_mk_clear(); SP("GALERIE vyber %s\n", pl_gal_selm ? "ZAP" : "VYP"); return 0;   /* PL73: rezim vyberu */
             case MODULE_KEY_Q:
-                if (pl_gal_selm && n > 0) { uint32_t all = n >= 32 ? 0xFFFFFFFFu : (1u << n) - 1u; pl_gal_marks = (pl_gal_marks & all) == all ? 0 : all; pl_gal_mver++; }   /* PL73: vse ↔ nic (i dalsi stranky) */
+                if (pl_gal_selm && n > 0) { int all = pl_mk_count() >= n; for (int i = 0; i < n; i++) ser_mlv[i].mk = !all; pl_gal_mver++; }   /* PL73: vse ↔ nic (i dalsi stranky) */
                 return 0;
             case MODULE_KEY_PRESS_SET: case MODULE_KEY_JOY_CENTER:
-                if (pl_gal_selm) { if (c >= 0 && c < n && c < 32) { pl_gal_marks ^= 1u << c; pl_gal_mver++; } return 0; }   /* PL73: oznacit / odznacit */
+                if (pl_gal_selm) { if (c >= 0 && c < n) { ser_mlv[c].mk = !ser_mlv[c].mk; pl_gal_mver++; } return 0; }   /* PL73: oznacit / odznacit */
                 pl_gal_play(); return 0;
             case MODULE_KEY_PRESS_ZOOMIN: pl_gal_play(); return 0;
             default: return 0;
