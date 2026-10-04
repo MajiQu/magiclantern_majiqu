@@ -198,6 +198,18 @@ static int pl_head(ser_mlv_t *m)
         if (!memcmp(h, "WBAL", 4) && whole) { pl_inf.wbmode = *(uint32_t *)(h + 16); pl_inf.kelvin = *(uint32_t *)(h + 20); }
         fo += bs;
     }
+    if (!pl_inf.v0sz) {   /* PL88: 1. VIDF za prvnimi 8 kB (M04-1950: crop „@0,0“ ⇒ does not fit) ⇒ projit retez bloku v souboru */
+        FILE *f2 = FIO_OpenFile(m->path, O_RDONLY | O_SYNC); int n = 0;
+        for (; f2 && n < 512; n++) {
+            if (FIO_SeekSkipFile(f2, (int64_t)fo, SEEK_SET) != (int64_t)fo || FIO_ReadFile(f2, pl_hbuf, 32) != 32) break;
+            uint8_t *h = pl_hbuf; uint32_t bs = *(uint32_t *)(h + 4);
+            if (bs >= 64u && bs <= 0x4000000u && !memcmp(h, "VIDF", 4)) { uint32_t fs = *(uint32_t *)(h + 28); pl_inf.v0off = fo + 32u + fs; pl_inf.v0sz = bs - 32u - fs; pl_inf.cx = *(uint16_t *)(h + 20); pl_inf.cy = *(uint16_t *)(h + 22); break; }
+            if (bs < 16u || bs > 0x4000000u) break;
+            fo += bs;
+        }
+        if (f2) FIO_CloseFile(f2);
+        SP("HLAVICKA %s: 1. VIDF %s (bloku za 8 kB %d, @%x, crop %d,%d)\n", m->path, pl_inf.v0sz ? "nalezen" : "NENALEZEN", n, (unsigned)fo, pl_inf.cx, pl_inf.cy);
+    }
     m->vcls = pl_inf.vcls;
     return 1;
 }
@@ -825,7 +837,7 @@ static void pl_session(void)
            (unsigned)MEM(0x0002D324u + 0x18u), (unsigned)MEM(0x0002D324u + 0x24u), (unsigned)MEM(0x0002D324u + 0x28u));
         if (H < 1000u || H > 1400u || (pn_80 >> 16) + 3u != H || (pn_80 & 0xFFFFu) != 2u || pn_90 != 0u) {   /* jiny vztah nez v 1x3 ⇒ nesahat na LV */
             PL_MSG("1080p LiveView: unexpected IN-A %x/%x", (unsigned)pn_80, (unsigned)pn_94); goto out; }
-        pn_nL = 0; pn_span = 0; pn_learn = 1;
+        pn_nL = 0; pn_span = 0; pn_prev = pn_same = pn_chg = pn_eq = 0; pn_dn = 0; pn_learn = 1;
         { uint32_t t = (uint32_t)get_ms_clock(); while (pn_nL < 2u && (uint32_t)get_ms_clock() - t < 1500u) msleep(20); }
         pn_learn = 0;
         if (pn_nL == 2u) { uint32_t d = pn_L0[1] > pn_L0[0] ? pn_L0[1] - pn_L0[0] : pn_L0[0] - pn_L0[1]; pn_span = d <= 0x6000000u ? d : 0u; }
@@ -945,6 +957,13 @@ static void pl_session(void)
         SP("KOLECKA: jako klavesy %d (GUI 86 %s) | pres expozici horni %d, zadni %d\n", (int)pl_wheel_n, pl_gui_grab ? "ano" : "ne", (int)pl_dial_n[0], (int)pl_dial_n[1]);
         SP("KLAVESY (posl. 16, 5/6 = zadni kolecko, 7/8 = horni, 29 = Q):"); for (uint32_t q = pl_nkeys > 16u ? pl_nkeys - 16u : 0; q < pl_nkeys; q++) SP(" %d", (int)pl_keys[q & 15u]); SP(" | celkem %d\n", (int)pl_nkeys);
         sd_regs_sp("konec"); SP("SD odemceni priznaku celkem %d, alt ⇒ 96 %d\n", (int)sd_clr, (int)sd_alt_fb);
+        if (pl_nat) {   /* PL88: denik sad (STOP = c13 ⇒ sada Shreku; DEV = zprava developu L0 ⇒ ktera sada, substituce) */
+            SP("NATIV SADY: STOP stejna sada %d x, zmena %d x ⇒ Shrek %s | substituce poli %d\nNATIV DENIK (t_us typ hodnota sada/nsub/same):", (int)pn_eq, (int)pn_chg,
+               pn_chg > pn_eq ? "STRIDA (develop cte minulou, bez substituce)" : "STOJI (substituce)", (int)e42_sub);
+            for (uint32_t i = 0; i < pn_dn; i++) SP("%s%d %s %x %d/%d/%d", (i % 4u) ? " | " : "\n", (int)(pn_dt[i] & 0x7FFFFFFFu), (pn_dt[i] >> 31) ? "DEV" : "STOP", (unsigned)pn_dv[i],
+                                                    (int)(pn_dx[i] & 0xFFu), (int)((pn_dx[i] >> 8) & 0xFFu), (int)(pn_dx[i] >> 16));
+            SP("\n");
+        }
         if (!pl_shut) ser_flush();   /* PL5: hned; PL24: ne pri vypinani */
         SP("cekani: ctecka %d x4 ms, dekoder %d x3 ms ⇒ uzke misto %s | ulohy dobehly %s\n", (int)rd_wait, (int)dc_wait, rd_wait > dc_wait ? "DEKOD" : "CTENI", (pr_run || rd_runn) ? "NE" : "ano");
     }

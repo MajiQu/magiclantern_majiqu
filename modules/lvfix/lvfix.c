@@ -75,6 +75,12 @@ static volatile int lvfix_hold = 0;   /* PL35: odklad FIRE po startu (obcasny pa
 static volatile int pl_nat = 0, pn_learn = 0;
 static volatile uint32_t pn_80 = 0, pn_88 = 0, pn_90 = 0, pn_94 = 0;   /* nativni stin IN-A pred testem */
 static volatile uint32_t pn_L0[2], pn_nL = 0, pn_span = 0;             /* adresy L0 sad A/B (zprava developu +0x1C) */
+/* PL88: PL87 substituoval kazdy snimek (~4 pole) ⇒ strobo. V nativu Canon sady STRIDA (Shrek pise jednu, develop cte hotovou
+ * z minuleho snimku) ⇒ substituce jen kdyz Shrek pise 2× po sobe tutez sadu (jako 1x3 FIRE). Denik po snimcich pro overeni. */
+static volatile uint32_t pn_prev = 0, pn_same = 0, pn_chg = 0, pn_eq = 0;
+#define PN_DN 96
+static uint32_t pn_dt[PN_DN], pn_dv[PN_DN], pn_dx[PN_DN]; static volatile uint32_t pn_dn = 0;   /* t_us | typ<<31 (1 = zprava developu), hodnota, set|nsub<<8|same<<16 */
+static inline void pn_d(uint32_t typ, uint32_t v, uint32_t x) { uint32_t i = pn_dn; if (i < PN_DN) { pn_dt[i] = ((uint32_t)get_us_clock() & 0x7FFFFFFFu) | (typ << 31); pn_dv[i] = v; pn_dx[i] = x; pn_dn = i + 1; } }
 #define PL_HW_ON (lvfix_on || pl_nat)
 #define PN_H() ((pn_94 >> 16) & 0x1FFFu)
 static inline uint32_t tb_80(void)   { return pl_nat ? pn_80 + 0x30000u : 0x08E80002u; }       /* pad IN-A (H) */
@@ -12577,11 +12583,13 @@ static void ply_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
         uint32_t *mm = (uint32_t *)regs[0];
         if (mm && !((uint32_t)mm & 3u)) {
             e42_msg++;
-            if (pn_nL == 2u && pn_span) for (int k = 7; k <= 16; k++) {
+            uint32_t m7 = mm[7], ns = 0;
+            if (pn_nL == 2u && pn_span && pn_same) for (int k = 7; k <= 16; k++) {   /* PL88: jen kdyz Shrek stoji na 1 sade */
                 uint32_t v = mm[k], u = v & ~0x40000000u, d = pn_L0[1] - pn_L0[0];
-                if (e43_set == 2u && u - pn_L0[0] < pn_span) { mm[k] = v + d; e42_sub++; }
-                if (e43_set == 1u && u - pn_L0[1] < pn_span) { mm[k] = v - d; e42_sub++; }
+                if (e43_set == 2u && u - pn_L0[0] < pn_span) { mm[k] = v + d; e42_sub++; ns++; }
+                if (e43_set == 1u && u - pn_L0[1] < pn_span) { mm[k] = v - d; e42_sub++; ns++; }
             }
+            pn_d(1u, m7, e43_set | ns << 8 | pn_same << 16);
         }
     }
     else if (e3_route) {
@@ -12957,7 +12965,10 @@ static void e2_rollback(void)   /* STOP list kazdeho snimku testu */
 {
     e2_ch13_stop = MEM(0xC0F26308u); e2_ch13_act = MEM(0xC0F26300u) & 1u;
     { uint32_t c13 = MEM(0xC0F26308u) & 0x3FFFFFFFu;
-      if (pl_nat) { if (pn_nL == 2u && pn_span) { if (c13 - pn_L0[0] < pn_span) e43_set = 1; else if (c13 - pn_L0[1] < pn_span) e43_set = 2; } }   /* PL87 */
+      if (pl_nat) { uint32_t st = 0;   /* PL87/PL88 */
+          if (pn_nL == 2u && pn_span) { if (c13 - pn_L0[0] < pn_span) st = 1; else if (c13 - pn_L0[1] < pn_span) st = 2; }
+          if (st) { if (pn_prev == st) { pn_eq++; pn_same = 1; } else if (pn_prev) { pn_chg++; pn_same = 0; } pn_prev = st; e43_set = st; }
+          pn_d(0u, c13, st | pn_same << 16); }
       else if (c13 >= 0x0B600000u && c13 < 0x0C580000u) e43_set = 1; else if (c13 >= 0x10700000u && c13 < 0x11680000u) e43_set = 2; }   /* PLAY43 */
     if (d4_n < D4_N) { uint32_t i = d4_n++;
         e7_regs(e7_sp[i]); if (i == 10u) e7_block(3);
