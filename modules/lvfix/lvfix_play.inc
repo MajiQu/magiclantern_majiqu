@@ -236,6 +236,7 @@ static int pl_xm_can(int k) { return &crop_mood_play != 0 && (k == 2 || (k == 1 
  * (start / klip jineho typu / konec s navratem) pres restart LV a pripravu sezeni az do 1. snimku (pl_revealed) nebo do
  * dokonceni navratu. Technika = boot screen PL43–PL49 / crop_rec CM35: hlidac 10 ms (BMP zapnuta, kontrolni body cerne,
  * jinak prekreslit do skryteho bufferu), clrscr / canon fb enable / NotifyBox / bmp_off = bx lr (adresy podle symbolu). */
+static volatile int pl_xs_style = 0;   /* PX4: obrazovka predana prehravaci (kresli pl_draw, zadna uloha navic) */
 static volatile int xs_on = 0, xs_run = 0; static volatile uint32_t xs_t0 = 0; static char xs_sub[40] = "";
 static uint32_t xs_addr[4]; static int xs_ret[4] = { -1, -1, -1, -1 };
 static void xs_draw(int full, uint32_t now)
@@ -324,7 +325,7 @@ static void pl_idx_save(ser_mlv_t *m)
 static void pl_merge(uint32_t na);
 static int pl_load(int c)
 {
-    pl_loading = 1; snprintf(pl_ph, sizeof(pl_ph), "Reading clip...");
+    pl_loading = 1; snprintf(pl_ph, sizeof(pl_ph), "reading clip...");
     for (int q = 0; q < 2; q++) { if (pl_f[q]) { FIO_CloseFile(pl_f[q]); pl_f[q] = 0; } rd_mode[q] = 0; rd_dead[q] = 0; }
     pv_n = 0;
     if (c < 0 || c >= ser_nmlv) { pl_loading = 0; return 0; }
@@ -866,7 +867,7 @@ static void pl_session(void)
     uint8_t *hraw = 0, *csrc_raw = 0, *csrc_raw2 = 0;
     uint32_t om = lens_info.wb_mode, ok = lens_info.kelvin, wb_set = 0;
     pr_stop = 0;   /* PL3: po 1. sezeni zustal pr_stop = 1 ⇒ pl_read nic necetl ⇒ 2. spusteni skoncilo hned (P01/P02) */
-    snprintf(pl_ph, sizeof(pl_ph), "Preparing...");
+    snprintf(pl_ph, sizeof(pl_ph), "memory...");
     static uint8_t *sbraw[PL_NSB];
     hraw = malloc(8192u + 64u); for (int b = 0; b < PL_NSB; b++) sbraw[b] = malloc(PL_SBSZ + 0x1000u);
     gt_raw = malloc(GT_QW * GT_QH * 8u + 64u); sync_caches(); gt_buf = gt_raw ? (uint16_t *)((((uint32_t)gt_raw + 31u) & ~31u) | 0x40000000u) : 0;   /* PL16: nekesovany alias ⇒ prime cteni z karty */
@@ -914,7 +915,7 @@ static void pl_session(void)
             int c = -1; for (int i = 0; i < ser_nmlv && c < 0; i++) if (i != pl_menu_sel && pl_load(i)) c = i;
             if (c < 0) { if (!pl_msg_t) PL_MSG(pl_nat ? "no playable 1080p clip" : "no playable clip (1x3 LJ92)"); goto out; }
         }
-        snprintf(pl_ph, sizeof(pl_ph), "First frame...");
+        snprintf(pl_ph, sizeof(pl_ph), "first frame...");
         int big = pv_sz[0] > PL_SBSZ, rr = big ? 0 : pl_read(pv_fi[0], pv_off[0], pr_sb[0], pv_sz[0]);
         if (big || rr != 1) {   /* PL74: vadny klip ⇒ do galerie (kurzor na nem, jde smazat), ne konec prehravace */
             pl_badclip = pl_cur_clip;
@@ -946,7 +947,7 @@ static void pl_session(void)
     }
     if (!pl_warm) {   /* SER30 postup: reference v pauze LV (rozteč 3360) + kontrola primeho zapisu na pozici */
         uint32_t lk; int err, tl;
-        snprintf(pl_ph, sizeof(pl_ph), "Decoder calibration...");
+        snprintf(pl_ph, sizeof(pl_ph), "decoder calibration...");
         PauseLiveView(); msleep(500);
         dec_rdch = 0x2Bu; dec_wrch = 0x21u; dec_full = 1;
         int dr0 = ser_decode(pr_sb[0], fsz0, pr_ring[2], W, H, 1, 0, &tus, &err, &tl, &lk);
@@ -993,10 +994,12 @@ static void pl_session(void)
     pl_clk_wait = 1;
     {   static ser_var_t v; v = ser_TB1; v.fl |= SV_SEQ; v.frames = 200000u; v.name = "PREHRAVAC";
         {   uint32_t tw = (uint32_t)get_ms_clock(); while (cbars_alive && (uint32_t)get_ms_clock() - tw < 200u) msleep(10); }   /* PL61: uloha lisit skoncila (slot) */
+        if (xs_on) { pl_xs_style = 1; xs_stop(0); }   /* PX4: PX3 pl_dec = 5 (task_create SELHAL ⇒ stojici 1. snimek, galerie mrtva) — slot drzela uloha pl_loading (jako PL57 lvfix_cbars) ⇒ predat obrazovku pl_draw a ulohu ukoncit PRED ulohami prehravace */
         void *ta = task_create("pl_rdA", 0x1e, 0x2000, pl_reader_task, (void *)0);
         void *tb = task_create("pl_rdB", 0x1e, 0x2000, pl_reader_task, (void *)1);
         void *td = task_create("pl_dec", 0x1e, 0x2000, pl_dec_task, 0);
-        SP("ULOHY: pl_rdA %x pl_rdB %x pl_dec %x | lisy bezi %d\n", (unsigned)ta, (unsigned)tb, (unsigned)td, (int)cbars_alive);   /* PL61 */
+        SP("ULOHY: pl_rdA %x pl_rdB %x pl_dec %x | lisy bezi %d | loading %d\n", (unsigned)ta, (unsigned)tb, (unsigned)td, (int)cbars_alive, (int)xs_run);   /* PL61 */
+        if ((uint32_t)ta < 0x10000u || (uint32_t)tb < 0x10000u || (uint32_t)td < 0x10000u) { PL_MSG("cannot start player tasks (%x) - restart camera", (unsigned)td); pl_quit = 1; }   /* PX4: radeji konec nez zamrzly obraz */
         pl_ph[0] = 0; PL_T("proud start"); pl_gui(1); pl_release_hook = pl_gui_release; pl_revealed = 0; pl_streaming = 1;   /* PL33: cerny prekryv az do rozjezdu */ pl_t_start = (uint32_t)get_ms_clock(); pl_key_t = pl_t_start;
         ser_variant(&v);
         uint32_t dt = (uint32_t)get_ms_clock() - pl_t_start; if (!dt) dt = 1;
@@ -1202,7 +1205,7 @@ static void pl_task(void *unused)
     int was_raw = c4 > 0 || pl_raw_carry; pl_raw_carry = 0;   /* PX1: RAW vypnulo predchozi sezeni (restart v jinem rezimu) */
     SP("PX1 rezim LV: %s%s | klip %d\n", pl_nat ? "nativ 1080p" : "1x3", pl_xm_active ? " (PREPNUTO prehravacem, po konci zpet)" : "", pl_menu_sel);
     pl_rest_write(was_raw, lens_info.wb_mode, lens_info.kelvin);   /* PL24 */
-    if (was_raw) { snprintf(pl_ph, sizeof(pl_ph), "Stopping RAW video..."); pl_raw(0); } PL_T("raw vyp");
+    if (was_raw) { snprintf(pl_ph, sizeof(pl_ph), "RAW video off..."); pl_raw(0); } PL_T("raw vyp");
     if (was_raw && !pl_raw_ok) { pl_raw(0); }   /* PL9: 2. pokus */
     if (was_raw && !pl_raw_ok) PL_MSG("cannot stop RAW video - try again");
     else if (!pl_quit) pl_session();
@@ -1211,13 +1214,14 @@ static void pl_task(void *unused)
     if (pl_ap_moved) { msleep(200); lens_set_rawaperture(pl_ap_orig); SP("CLONA vracena na %d\n", (int)pl_ap_orig); pl_ap_moved = 0; }   /* PL21 */
     int relaunch = pl_relaunch; pl_relaunch = -1;
     if (relaunch >= 0 && relaunch < ser_nmlv) pl_raw_carry = was_raw;   /* PX1: hned dalsi sezeni ⇒ RAW nechat vypnute */
-    else { relaunch = -1; if (was_raw) { snprintf(pl_ph, sizeof(pl_ph), "Starting RAW video..."); pl_raw(1); } }
+    else { relaunch = -1; if (was_raw) { snprintf(pl_ph, sizeof(pl_ph), "RAW video on..."); pl_raw(1); } }
     { int rm = pl_cleanup_data(); SP("UKLID ML/DATA: smazano %d souboru po smazanych klipech\n", rm); }
     SP("KONEC t=%d ms\n", (int)get_ms_clock()); ser_flush();
     if (relaunch < 0) FIO_RemoveFile("ML/DATA/PLREST.TXT");   /* PL24: normalni konec ⇒ neni co obnovovat; PX1: pri restartu plati dal */
     pl_mode = 0; pl_gal_start = 0;
     snprintf(pl_stat, sizeof(pl_stat), "P%02d: %d frames, %d errors", ser_idx, (int)pr_ok, (int)pr_bad);
     ser_on = 0; ser_fpfx = "S"; pl_ph[0] = 0;
+    pl_xs_style = 0;
     if (relaunch < 0 && pl_xm_active && !pl_shut) xs_start(pl_xm_orig == 2 ? "Switching back to 3x3" : pl_xm_orig == 1 ? "Switching back to 1x3" : "Restoring LiveView");   /* PX2 */
     if (relaunch >= 0) { pl_menu_sel = relaunch; pl_gal_start = 0; pl_req_key = 0; pl_xm_checked = 0; pl_req = 1; }   /* PX1: pl_step prepne rezim a spusti (pl_req PRED pl_on = 0 ⇒ zadny navrat mezi tim) */
     pl_on = 0; pl_nat = 0; pl_quit = 0; pl_clear = 1; pl_keys_free = 0;
@@ -1429,12 +1433,20 @@ static void pl_draw(uint32_t now)
     static uint32_t tl = 0; if (now - tl < 100u) return; tl = now;
     const int FG = COLOR_WHITE, BG = COLOR_BLACK, DIM = COLOR_GRAY(70);
     if (pl_streaming && !pl_revealed) {   /* PL33: odkryt az se obraz rozjede (2 nove snimky) nebo galerie / pauza / 3 s */
-        if (ser_show_new >= 2u || pl_mode == 1 || pl_pause || now - pl_t_start > 3000u) { xs_stop(0); bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); pl_revealed = 1; }   /* PX2: predani */
+        if (ser_show_new >= 2u || pl_mode == 1 || pl_pause || now - pl_t_start > 3000u) { xs_stop(0); pl_xs_style = 0; bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); pl_revealed = 1; }   /* PX2: predani */
     }
     if (!pl_streaming || !pl_revealed) {   /* priprava: cerne pozadi (bez blikani LV) + Nacitam */
-        if (pl_ph[0] && strcmp(xs_sub, pl_ph)) snprintf(xs_sub, sizeof(xs_sub), "%s", pl_ph);   /* PX2: faze pod „Loading“ */
-        if (!xs_on) xs_start(pl_ph);   /* PX2: tataz obrazovka i bez prepnuti rezimu */
-        if (pl_msg_t && strcmp(xs_sub, pl_msg)) snprintf(xs_sub, sizeof(xs_sub), "%s", pl_msg);   /* PX2: hlaska (chyba) misto faze */
+        if (xs_on || pl_xs_style) {   /* PX4: sezeni po prepnuti rezimu ⇒ dal tataz obrazovka „Loading“ (po predani bez ulohy, z rl_task) */
+            const char *sb = pl_msg_t ? pl_msg : pl_ph;
+            if (sb[0] && strcmp(xs_sub, sb)) snprintf(xs_sub, sizeof(xs_sub), "%s", sb);
+            if (!xs_on) { static uint32_t bf = 0; static char ls[40] = ""; if (now - bf > 500u || strcmp(ls, xs_sub)) { bf = now; snprintf(ls, sizeof(ls), "%s", xs_sub); xs_draw(1, now); } else xs_draw(0, now); }
+            return;
+        }
+        static uint32_t bf = 0; if (now - bf > 500u) { bf = now; bmp_fill(BG, 0, 0, 720, 480); }   /* PX4: bez prepnuti puvodni vzhled (user) */
+        static const char sp[4] = { '|', '/', '-', '\\' }; char c2[2] = { sp[(now / 150u) & 3u], 0 };
+        bmp_printf(FONT(FONT_LARGE, FG, BG), 270, 210, "Loading %s ", c2);
+        if (pl_ph[0]) bmp_printf(FONT(FONT_SMALL, DIM, BG), 270, 250, "%s", pl_pad(pl_ph, 30));   /* vyvoj: faze */
+        if (pl_msg_t) bmp_printf(FONT(FONT_MED, COLOR_ORANGE, BG), 20, 420, "%s", pl_pad(pl_msg, 44));
         return;
     }
     {   static int was = 0;   /* PL17: dialog smazani uprostred obrazu */
