@@ -540,7 +540,7 @@ static int FAST check_cmos_vidmode(uint16_t* data_buf)
 /* pack two 16-bit values into a 32-bit one */
 #define PACK32(lo,hi) (((uint32_t)(lo) & 0xFFFF) | ((uint32_t)(hi) << 16))
 
-static void FAST cmos_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
+static void FAST cmos_hook_body(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
     /* make sure we are in 1080p/720p mode */
     if (!is_supported_mode())
@@ -1125,7 +1125,7 @@ static int adjust_shutter_blanking(int old)
 extern void fps_override_shutter_blanking();
 static int shutter_blanking_idle;
 
-static void FAST adtg_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
+static void FAST adtg_hook_body(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
     if (!is_supported_mode() || !cmos_vidmode_ok)
     {
@@ -1423,6 +1423,42 @@ static void FAST adtg_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
     
     /* pass our modified register list to adtg_write */
     regs[1] = (uint32_t) copy;
+}
+
+/* CM7 (04.10.2026) MERENI pro lvfix: cena hooku ADTG/CMOS v okne STOP→START a zda se seriove seznamy za REC meni.
+ * st[]: 0 adtg volani, 1 adtg slov, 2 adtg seznam shodny s minulym (klic orig. ukazatel+cs), 3 zmeneny, 4 adtg us,
+ *       5 cmos volani, 6 cmos slov, 7 cmos shodny, 8 cmos zmeneny, 9 cmos us, 10 prvni zmeneny klic (ptr), 11 verze. Jen za RECORDING. */
+static uint32_t sio_st[12] = { [11] = 7 };
+static uint32_t sio_key[32], sio_sum[32];
+uint32_t * crop_rec_sio_stats(void) { return sio_st; }
+static void sio_note(uint32_t key, uint32_t *lst, int base)
+{
+    uint32_t n = 0, h = 2166136261u;
+    for (uint32_t *b = lst; b && *b != 0xFFFFFFFF && n < 512; b++, n++) h = (h ^ *b) * 16777619u;
+    sio_st[base + 1] += n;
+    for (int k = 0; k < 32; k++) {
+        if (sio_key[k] == key) { if (sio_sum[k] == h) sio_st[base + 2]++; else { sio_st[base + 3]++; if (!sio_st[10]) sio_st[10] = key; } sio_sum[k] = h; return; }
+        if (!sio_key[k]) { sio_key[k] = key; sio_sum[k] = h; return; }
+    }
+}
+static void FAST adtg_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
+{
+    if (!RECORDING) { adtg_hook_body(regs, stack, pc); return; }
+    uint32_t key = regs[1] ^ (regs[0] << 28), t = get_us_clock();
+    adtg_hook_body(regs, stack, pc);
+    sio_st[4] += get_us_clock() - t; sio_st[0]++;
+    sio_note(key, (uint32_t *)regs[1], 0);
+}
+static void FAST cmos_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
+{
+    if (!RECORDING) { cmos_hook_body(regs, stack, pc); return; }
+    uint32_t key = regs[0] ^ 0x80000000u, t = get_us_clock();
+    cmos_hook_body(regs, stack, pc);
+    sio_st[9] += get_us_clock() - t; sio_st[5]++;
+    { uint32_t n = 0, h = 2166136261u; uint16_t *b = (uint16_t *)regs[0];
+      for (; b && *b != 0xFFFF && n < 256; b++, n++) h = (h ^ *b) * 16777619u;
+      sio_st[6] += n;
+      for (int k = 0; k < 32; k++) { if (sio_key[k] == key) { if (sio_sum[k] == h) sio_st[7]++; else sio_st[8]++; sio_sum[k] = h; break; } if (!sio_key[k]) { sio_key[k] = key; sio_sum[k] = h; break; } } }
 }
 
 /* changing bits */

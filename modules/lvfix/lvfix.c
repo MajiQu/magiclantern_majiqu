@@ -1723,6 +1723,8 @@ static volatile uint32_t wd_frozen = 0, e3_left, e2_arm;   /* PLAY4e */
 /* MOD57: module_get_symbol na 5D3 NEJDE (CONFIG_TCC_UNLOAD ⇒ module_state NULL, MOD56 skip_fn 0) ⇒ slaby import pri linkovani
  * (moduly se linkuji naraz; tak silent.c importuje mlv_fill_* z mlv_lite). Bez mlv_lite zustane ret_0 ⇒ nic. */
 extern WEAK_FUNC(ret_0) void mlv_rec_skip_frames(uint32_t count);
+extern WEAK_FUNC(ret_0) uint32_t * crop_rec_sio_stats(void);   /* PL72: mereni CM7 (ADTG/CMOS hooky v okne) */
+static uint32_t sio0[12], sio1[12], sio_ok = 0;
 extern WEAK_FUNC(ret_0) uint32_t mlv_rec_register_cbr(uint32_t event, void *cbr, void *ctx);   /* PL68 */
 static void pr_stopped_cbr(uint32_t ev, void *ctx, void *hdr)   /* PL68: MLV_REC_EVENT_STOPPED (1<<3), konec cleanup mlv_lite (po ResumeLiveView) */
 {
@@ -1734,7 +1736,7 @@ static void (* volatile sk_fn)(uint32_t) = 0;
  * pak „Compression error -3 at frame 1“ (FIRE_BETA i PL50/PL64, logy 03.–04.10.; kazdy klip nahodne, ne „3. klip“).
  * Zahodit vadny snimek JEN v prvnich RS_START_N snimcich klipu (= zaznam zacne o snimek pozdeji, uprostred klipu se dal NEzahazuje). */
 #define RS_START_N 4u
-#define LVFIX_BUILD "PL71"
+#define LVFIX_BUILD "PL72"
 static volatile uint32_t rs_n = 0, rs_was = 0, rs_sk = 0, sw_early = 0;   /* PL69: sw_early = predcasne aborty r<2375 */   /* snimku (STOP listu) od startu REC, zahozeno na startu */
 #define SK_OK() (SKIP_ON || rs_n <= RS_START_N)
 static volatile uint32_t sk_n = 0;
@@ -12274,6 +12276,12 @@ static void rl_write(uint32_t t0)
         for (uint32_t k = 0; k < e; k++) t[k] = cb[row * CS_W + k];
         t[e] = '\n'; rl_app(t, e + 1u);
     }
+    {   /* PL72: ADTG/CMOS hooky crop_rec (CM7) — rozdil za logovane snimky */
+        char q[200]; uint32_t d[12], nf = fr_n ? fr_n : 1u; for (int k = 0; k < 12; k++) d[k] = sio1[k] - sio0[k];
+        int m = snprintf(q, sizeof(q), "\n=== SIO (PL72/CM7) ok %d ver %d snimku %d | ADTG volani/sn %d slov/sn %d shodnych %d zmenenych %d us/sn %d | CMOS volani/sn %d slov/sn %d shodnych %d zmenenych %d us/sn %d | 1. zmena klic %x ===\n",
+            (int)sio_ok, (int)sio1[11], (int)nf, (int)(d[0] / nf), (int)(d[1] / nf), (int)d[2], (int)d[3], (int)(d[4] / nf), (int)(d[5] / nf), (int)(d[6] / nf), (int)d[7], (int)d[8], (int)(d[9] / nf), (unsigned)sio1[10]);
+        rl_app(q, m);
+    }
     {   /* PL71: START KLIPU */
         char q[96]; int m = snprintf(q, sizeof(q), "\n=== START KLIPU (PL71) prvnich %d STOPu: i fl rows wait win_pred ===\n", (int)pm_n); rl_app(q, m);
         for (uint32_t k = 0; k < pm_n && k < PM_N; k++) { m = snprintf(q, sizeof(q), "%d %d %d %d %d\n", (int)k, (int)(pm_f[k] & 0xFFu), (int)((pm_f[k] >> 8) & 0xFFFu), (int)(pm_f[k] >> 20), (int)pm_w[k]); rl_app(q, m); }
@@ -15857,6 +15865,7 @@ static void rl_task(void *unused)
             /* PL65: sk_fn nastaven uz pri startu modulu (lvfix_init), gating SK_OK() */
             /* MOD60: HP sonda MOD59 vypnuta (rusi casovani) */
             t0 = now; ts = now; rl_state = 1;
+            { uint32_t *q = crop_rec_sio_stats(); sio_ok = q ? 1u : 0u; if (q) for (int k = 0; k < 12; k++) sio0[k] = q[k]; }   /* PL72 */
             rl_capture(); rl_sample(now);
         }
         if (was && !rec) t_recend = now;
@@ -15874,6 +15883,7 @@ static void rl_task(void *unused)
         if (now - t0 >= RL_MS || !rec) {
             fr_on = 0; rg_run = 0; msleep(20);   /* MOD59: sonda stop */
             rl_capture(); rl_sample(now); rl_state = 2;   /* PL67: jen sber, zapis po REC */
+            { uint32_t *q = crop_rec_sio_stats(); if (q) for (int k = 0; k < 12; k++) sio1[k] = q[k]; }   /* PL72 */
             if (!rec && !t_recend) t_recend = now;
             { rg_t *m = rg; rg = 0; if (m) free(m); }
         }
