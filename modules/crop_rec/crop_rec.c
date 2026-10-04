@@ -2906,6 +2906,7 @@ static CONFIG_INT("crop.cm_bits",   cm_bits,   0);   /* 0 = 14 bit (jedina overe
 static int cm_dummy = 0;
 static void cm_mlv_set(void);                       /* CM22 */
 static volatile int cm_set_t = 0, cm_apply_ms = 0;  /* CM34: cas SET, posledni aplikace v menu (ms SET -> hotovo) */
+static volatile int cm_ov_draw_on = 0, cm_ov_fix = 0;   /* CM35: hlidac prekryvu bezi / pocet prekresleni */
 static struct menu_entry cm_menu[];
 /* 5.7K 1x3 24p — zaznam mlv_lite (overeno 1920x2340 a 1360x2296; 2.39/2.35 vypocet skip_*) */
 static const int    cm_57w[4] = { 1920, 1808, 1808, 1360 };
@@ -3043,7 +3044,7 @@ static MENU_UPDATE_FUNC(cm_bits_update)
 }
 static MENU_UPDATE_FUNC(cm_res_update)
 {
-    if (cm_apply_ms) MENU_SET_RINFO("applied in %d ms", cm_apply_ms);   /* CM34 */
+    if (cm_apply_ms) MENU_SET_RINFO("%d ms, fix %d", cm_apply_ms, cm_ov_fix);   /* CM34/CM35 mereni */
     if (cm_mode == 2) { MENU_SET_VALUE("1920x1280"); return; }
     int r = cm_ar & 3;
     MENU_SET_VALUE("%dx%d", cm_57w[r], cm_57h[r]);
@@ -3395,18 +3396,24 @@ static void cm_ov_draw(int full)
     }
     else bmp_printf(f2, 360 - bmp_string_width(f2, "Applying |") / 2, 275, "%s", t);   /* jen tocitko */
 }
+/* CM35: user — obcas probleskne Canon dialog pod menu (zoom ho prekresli). Hlidac hustsi: 24 bodu (mrizka 6x4 mimo text)
+ * a 10 ms misto 8 bodu / 25 ms; pocet prekresleni (cm_ov_fix) do Resolution RINFO = mereni, zda se vrstvy jeste perou. */
 static void cm_ov_task(void * unused)
 {
-    static const short px[8][2] = { { 4, 4 }, { 715, 4 }, { 4, 475 }, { 715, 475 }, { 360, 40 }, { 360, 440 }, { 100, 240 }, { 620, 240 } };
     int drawn = 0;
-    while (cm_ov_on)
+    while (cm_ov_draw_on)
     {
         if (!bmp_is_on()) bmp_on();
         int bad = 0;
-        for (int k = 0; k < 8 && !bad; k++) if (bmp_getpixel(px[k][0], px[k][1]) != COLOR_BLACK) bad = 1;
-        cm_ov_draw(bad || !drawn);
+        for (int y = 30; y < 480 && !bad; y += 140)          /* 30, 170, 310, 450 */
+            for (int x = 30; x < 720 && !bad; x += 132)      /* 30 .. 690 */
+                if (!(y == 170 || y == 310) || x < 200 || x > 520)   /* stred = text */
+                    if (bmp_getpixel(x, y) != COLOR_BLACK) bad = 1;
+        if (bad) cm_ov_fix++;
+        if (bad || !drawn) cm_ov_draw(1);
+        else if (((get_ms_clock() / 150) & 1) == 0) cm_ov_draw(0);   /* tocitko ~3x/s staci */
         drawn = 1;
-        msleep(25);
+        msleep(10);
     }
     cm_ov_run = 0;
 }
@@ -3418,19 +3425,25 @@ static void cm_ov_start(void)
     cm_ov_addr[2] = (uint32_t)&NotifyBox;
     for (int i = 0; i < 3; i++)
         cm_ov_ret[i] = patch_instruction(cm_ov_addr[i], *(uint32_t *)cm_ov_addr[i], 0xE12FFF1E, "crop_rec: Applying overlay");
-    cm_ov_on = cm_ov_run = 1;
+    canon_gui_disable_front_buffer(0);             /* CM35: Canon nekresli (menu ho uz vypnulo; jistota) */
+    cm_ov_fix = 0;
+    cm_ov_on = cm_ov_run = cm_ov_draw_on = 1;
     cm_ov_draw(1);                                 /* hned, at neni videt ani jeden snimek mezistavu */
     task_create("cm_overlay", 0x1a, 0x1000, cm_ov_task, 0);
 }
 static void cm_ov_stop(void)
 {
     if (!cm_ov_on) return;
-    cm_ov_on = 0;
+    /* CM35: predani bez mezery — 1) zastavit hlidac (jinak by prepsal menu), 2) menu nechat vykreslit PRES cernou,
+     * 3) teprve pak vratit clrscr / canon fb enable / NotifyBox (do te doby nikdo cernou nesmaze ani Canon nekresli) */
+    cm_ov_draw_on = 0;
     for (int i = 0; i < 20 && cm_ov_run; i++) msleep(10);
-    for (int i = 0; i < 3; i++) if (cm_ov_ret[i] == 0) { unpatch_memory(cm_ov_addr[i]); cm_ov_ret[i] = -1; }
+    canon_gui_disable_front_buffer(0);
     menu_redraw_blocked = 0;
-    if (gui_menu_shown()) menu_redraw();
-    else { bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); canon_gui_enable_front_buffer(0); redraw(); }
+    if (gui_menu_shown()) { menu_redraw(); msleep(120); }
+    for (int i = 0; i < 3; i++) if (cm_ov_ret[i] == 0) { unpatch_memory(cm_ov_addr[i]); cm_ov_ret[i] = -1; }
+    if (!gui_menu_shown()) { bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); canon_gui_enable_front_buffer(0); redraw(); }
+    cm_ov_on = 0;                                  /* zamek klaves az uplne na konci */
 }
 
 /* CM33/CM34 (04.10.) — APLIKACE V MENU (SET): ZOOM BOUNCE x1 -> x5 -> x1 pod otevrenym menu, za prekryvem.
@@ -3450,8 +3463,10 @@ static void cm_lv_apply_menu(void)
         info_led_on();
         gui_uilock(UILOCK_EVERYTHING);
         int z = 5; prop_request_change_wait(PROP_LV_DISPSIZE, &z, 4, 1000);
+        canon_gui_disable_front_buffer(0);         /* CM35: zoom muze Canon kresleni obnovit (lvfix lv_bounce, ikona zoomu) */
         msleep(100);
         z = 1;     prop_request_change_wait(PROP_LV_DISPSIZE, &z, 4, 1000);
+        canon_gui_disable_front_buffer(0);
         gui_uilock(UILOCK_NONE);
         info_led_off();
         cm_lv_restarts++;
