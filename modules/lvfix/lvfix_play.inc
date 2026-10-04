@@ -293,7 +293,7 @@ static int pl_load(int c)
     SP("SKEN A: %d VIDF (%d ms, chyba %d navrat %d @%x) | B %s: %d VIDF (%d ms, chyba %d navrat %d @%x z %x) | celkem %d, snimky %d..%d, mezer %d\n",
        na, (int)(t1 - t0), (int)pl_scan_err[0], pl_scan_r[0], (unsigned)pl_scan_off[0], m->span ? "M00" : "-", nb, (int)((uint32_t)get_ms_clock() - t1), (int)pl_scan_err[1], pl_scan_r[1],
        (unsigned)pl_scan_off[1], (unsigned)m->span, (int)pv_n, (int)(pv_n ? pv_fr[0] : 0), (int)(pv_n ? pv_fr[pv_n - 1] : 0), (int)gaps);
-    if (m->span && nb <= 0) PL_MSG("SD (.M00) unreadable - CF frames only");
+    if (m->span && nb <= 0 && m->span >= (1u << 20)) PL_MSG("SD (.M00) unreadable - CF frames only");   /* PL89: .M00 bez snimku (jen hlavicka, M04-1950: 512 B) neni chyba */
     else if (m->span && pl_scan_err[1] && pl_scan_err[1] != 4u) PL_MSG("SD (.M00) read interrupted - frames missing");
     pl_open(0); if (pr_path[1][0]) pl_open(1);
     pl_fr_base = pv_n ? pv_fr[0] : 0; pl_t_base = (uint32_t)get_ms_clock(); pl_eof = 0; pl_cur_k = 0; pl_cur_fr = pl_fr_base;
