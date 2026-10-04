@@ -78,6 +78,7 @@ static volatile uint32_t pn_L0[2], pn_nL = 0, pn_span = 0;             /* adresy
 /* PL88: PL87 substituoval kazdy snimek (~4 pole) ⇒ strobo. V nativu Canon sady STRIDA (Shrek pise jednu, develop cte hotovou
  * z minuleho snimku) ⇒ substituce jen kdyz Shrek pise 2× po sobe tutez sadu (jako 1x3 FIRE). Denik po snimcich pro overeni. */
 static volatile uint32_t pn_prev = 0, pn_same = 0, pn_chg = 0, pn_eq = 0;
+#define PN_SUBST 0   /* PL90: PL89 log — STOP zmena 4746 x, stejna 9 x; tech 9 (konec klipu/pauza) ⇒ substituce ⇒ probliknuti (user). Nativ nikdy. */
 #define PN_DN 96
 static uint32_t pn_dt[PN_DN], pn_dv[PN_DN], pn_dx[PN_DN]; static volatile uint32_t pn_dn = 0;   /* t_us | typ<<31 (1 = zprava developu), hodnota, set|nsub<<8|same<<16 */
 static inline void pn_d(uint32_t typ, uint32_t v, uint32_t x) { uint32_t i = pn_dn; if (i < PN_DN) { pn_dt[i] = ((uint32_t)get_us_clock() & 0x7FFFFFFFu) | (typ << 31); pn_dv[i] = v; pn_dx[i] = x; pn_dn = i + 1; } }
@@ -1776,7 +1777,7 @@ static void (* volatile sk_fn)(uint32_t) = 0;
  * pak „Compression error -3 at frame 1“ (FIRE_BETA i PL50/PL64, logy 03.–04.10.; kazdy klip nahodne, ne „3. klip“).
  * Zahodit vadny snimek JEN v prvnich RS_START_N snimcich klipu (= zaznam zacne o snimek pozdeji, uprostred klipu se dal NEzahazuje). */
 #define RS_START_N 4u
-#define LVFIX_BUILD "PL86"
+#define LVFIX_BUILD "PL90"
 static volatile uint32_t rs_n = 0, rs_was = 0, rs_sk = 0, sw_early = 0;   /* PL69: sw_early = predcasne aborty r<2375 */   /* snimku (STOP listu) od startu REC, zahozeno na startu */
 #define SK_OK() (SKIP_ON || rs_n <= RS_START_N)
 /* PL86 (04.10.): zahazovani vadnych snimku NA STARTU klipu i v NATIVNIM rezimu (Crop mood 3x3 = crop_rec OFF, x1). Brana PL84/85:
@@ -12584,7 +12585,7 @@ static void ply_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
         if (mm && !((uint32_t)mm & 3u)) {
             e42_msg++;
             uint32_t m7 = mm[7], ns = 0;
-            if (pn_nL == 2u && pn_span && pn_same) for (int k = 7; k <= 16; k++) {   /* PL88: jen kdyz Shrek stoji na 1 sade */
+            if (PN_SUBST && pn_nL == 2u && pn_span && pn_same) for (int k = 7; k <= 16; k++) {   /* PL88: jen kdyz Shrek stoji na 1 sade; PL90: v nativu vypnuto */
                 uint32_t v = mm[k], u = v & ~0x40000000u, d = pn_L0[1] - pn_L0[0];
                 if (e43_set == 2u && u - pn_L0[0] < pn_span) { mm[k] = v + d; e42_sub++; ns++; }
                 if (e43_set == 1u && u - pn_L0[1] < pn_span) { mm[k] = v - d; e42_sub++; ns++; }
@@ -15559,7 +15560,7 @@ static void ser_init(void)   /* cam_dump_init: SERIE.CFG / SER_AUTO ⇒ plan + p
  * pripravena“, dokud: < 3 s po konci REC, LV nebezi / pauza, bezi obnova FIRE (PL68/PL80), nebo ceka zapis LVR.
  * Strop 15 s po REC (nikdy natrvalo). Klavesa zaznamu (LV/REC) se po tu dobu spolkne (lvfix je pred mlv_lite — moduly
  * abecedne, module.c), hlaska NotifyBox (bez NotifyBoxHide — PL46: hide = blik). */
-#define RR_MIN_MS 5000u   /* PL84: user — 3 s slo zabugovat ⇒ minimum 5 s po konci REC */
+#define RR_MIN_MS 6000u   /* PL84: user — 3 s slo zabugovat ⇒ minimum 5 s po konci REC; PL90: user 6 s */
 #define RR_TEXT "Saving..."   /* PL84: user (TODO: nahradit ikonou) */
 static int rr_busy(uint32_t now)
 {
@@ -15957,7 +15958,10 @@ static void rl_task(void *unused)
         if (pr_state == 2 && now - pr_t >= 3000u) { pr_full1 = dv_s_full | 0x10000u; pr_state = 0; }   /* zdravi po reinitu */
         if (pr_state == 1 && now - pr_t >= 10000u) pr_state = 0;
         {   static uint32_t nb = 0;   /* PL83: hlaska po dobu pripravy po REC */
-            if (rr_recend && now - rr_recend < 15000u && rr_busy(now) && !gui_menu_shown() && !pl_on && now - nb >= 1000u) { nb = now; NotifyBox(1200, RR_TEXT); } }
+            static int shown = 0;   /* PL90: user — hlaska vpravo nahore v miste indikatoru nahravani mlv_lite (500,40), ne NotifyBox uprostred */
+            if (rr_recend && now - rr_recend < 15000u && rr_busy(now) && !gui_menu_shown() && !pl_on) {
+                if (now - nb >= 200u) { nb = now; bmp_printf(FONT(FONT_MED, COLOR_YELLOW, COLOR_BLACK), 500, 40, RR_TEXT); shown = 1; } }
+            else if (shown) { shown = 0; if (!gui_menu_shown()) bmp_fill(COLOR_EMPTY, 500, 40, 720 - 500, 32); } }
         if (fb_by_bounce && (int32_t)(now - fb_bounce_until) > 0) { fb_by_bounce = 0; if (!bs_active && !pl_gui_grab_ext()) canon_gui_enable_front_buffer(0); }   /* PL42 */
         ser_step(now);   /* SER1 */
         ser_draw(now);   /* SER1b */
