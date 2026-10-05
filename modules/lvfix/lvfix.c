@@ -1,7 +1,7 @@
 /*
  * lvfix — SAMOSTATNY MODUL OPRAVY 1x3 NAHLEDU (2026-09-27), vyrobeny z cam_dump LVFIX3
  * (= FIRE B1527 lean: cela scena, ~23 fps, HW desqueeze, cerne pruhy) BEZ diagnostiky:
- *   - zadne soubory na kartu (FIO_CreateFile -> NULL), zadny zaznam konzole, zadny RAW dump
+ *   - zadny zaznam konzole, zadny RAW dump (vyzkumne sondy cam_dump odstraneny 05.10.2026)
  *   - prepinac v menu Movie -> "1x3 LV fix"; OFF = pasivni (nativni asintes_orig)
  *   - pojistka: je-li nacten cam_dump (ma tutez opravu), lvfix se NEaktivuje (dvoji hooky)
  * Puvodni hlavicka cam_dump nize.
@@ -132,8 +132,6 @@ static volatile int cbars_alive = 0;    /* PL61 */
 #include <lens.h>
 #include <edmac.h>                     /* B1406: edmac_get_info() parsuje deskriptor */
 extern uint32_t edmac_get_base(uint32_t channel);
-/* lvfix: modul NIC nezapisuje na kartu (REC potrebuje kartu cistou) — vsechny logy tise vypnuty */
-#define FIO_CreateFile(p) ((void)(p), (FILE *)0)
 static volatile int lvfix_blocked = 0;   /* 1 = nacten cam_dump ⇒ lvfix neaktivni */
 
 /* ══ B1306 — ZIVY LV BUFFER (oprava cele tridy mereni) ════════════════════════
@@ -149,8 +147,6 @@ static volatile int lvfix_blocked = 0;   /* 1 = nacten cam_dump ⇒ lvfix neakti
  * ⇒ [[feedback_chg_age_neni_ukazatel_zivosti]] — u kazdeho ukazatele se ptat,
  *    co jineho ho muze menit; tady to bylo „co jineho ho muze NEMENIT".
  * Ted se pred kazdym ctenim vezme AKTUALNE ZOBRAZOVANY buffer. */
-
-static uint32_t run_no  = 0;
 
 /* ===== RAMPA 1 — zvednuti okna nahledu u ZDROJE ==============================
  * Paka: `param_1[+0x1c]` na vstupu `FUN_00344BD0` (SSLT dispatcher), PRED jeho
@@ -627,7 +623,6 @@ static volatile uint32_t arm_t = 0, hivt_last_try = 0;   /* B1459/B1460 */
  *       kdyby je Canon prepsal. C0F08548 je sdileny s AeWb (0x0f6f1854) —
  *       klic hi16 0x525 zajisti, ze se sahne jen na RSHD konfiguraci.
  * ⇒ [[project_B1453_tabulka_platna_08184_dosedlo_a_stejne_freeze_2026_09_26]] */
-#define PSET_ON   1
 /* B1457: + DEVELOP VSTUP. B1456 zmeril (hash obsahu po 100 ms): po zapisu sady
  * capture dal vyrabi NOVY obsah (43/43 unikatnich), ale develop vystup jen
  * cykluje 9 starych snimku (pred zapisem 22/22) ⇒ zamrzne DEVELOP. Jeho vstupni
@@ -1398,7 +1393,6 @@ static void rov_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
  * ⚠️ `arg2` se cte ze `stack[0]` podle AAPCS (args 1-4 v r0-r3, dalsi na zasobniku).
  * U zprav s jednim argumentem je to smeti — proto se u kazde radky tiskne i `fmt`,
  * aby slo poznat, kolik argumentu ta zprava vlastne ma. */
-static const char *log_path(const char *name);   /* definice niz */
 
 static volatile int      dm_ret  = -1;
 static volatile uint32_t dm_seen = 0, dm_n = 0;
@@ -2393,60 +2387,10 @@ static volatile uint32_t prof_sb=0, prof_lb=0, prof_mb=0;   /* B */
  * Tady jen CTEME: 2600 x 16 B od zive adresy (uncached alias), dvakrat v case.
  * Zadny zapis, zadna nova paka. ⇒ [[project_CHYBEJICI_CLEN_Hiv_V_tabulka_1318_2026_09_26]] */
 static volatile uint32_t hiv_addr[2], hiv_size[2], hiv_t[2], hiv_n = 0;
-static int pyr_ret;   /* B1470: dopredne (definice u pyr_hook) */
 static volatile uint32_t pyr_hits, pyr_subA, pyr_subB, pyr_szsub, pyr_last;
-static int pyw_ret;
 static int pya_gr_ret, pya_aw_ret;
 static volatile uint32_t pya_gr_n, pya_aw_n, pya_skip, pya_pool_last;
 static volatile uint32_t pyw_hits, pyw_subB, pyw_last;
-static void hiv_report(void)
-{
-    FILE *f = FIO_CreateFile(log_path("018_HIV.txt"));
-    if (!f) return;
-    static char b[1024];
-    int n = snprintf(b, sizeof(b),
-        "# B1455 Hiv-V tabulka ch 0x18 (16 B/radek, dump 2600 radku od zive adresy)\n"
-        "A: t=%d  26808=%08x  26810=%08x  (yb=%d xb=%d)\n"
-        "B: t=%d  26808=%08x  26810=%08x  (yb=%d xb=%d)\n"
-        "nativne ocekavano: 01bd2c78 / 05250010 (1318 radku)\n"
-        "soubory: 016_HIVA.bin, 017_HIVB.bin\n"
-        "B1452 HIVT: on=%d ready=%d try=%d bad=%d hdr=%x chk=%d nomem=%d addr=%08x t=%d\n"
-        "B1452 redirect: a_seen=%d a_sub=%d sed_seen=%d sed_sub=%d | s_sub=%d | 08184 n=%d post=%x t=%d\n",
-        (int)hiv_t[0], (unsigned)hiv_addr[0], (unsigned)hiv_size[0],
-        (int)(hiv_size[0] >> 16), (int)(hiv_size[0] & 0xFFFFu),
-        (int)hiv_t[1], (unsigned)hiv_addr[1], (unsigned)hiv_size[1],
-        (int)(hiv_size[1] >> 16), (int)(hiv_size[1] & 0xFFFFu),
-        (int)HIVT_ON, (int)hivt_ready, (int)hivt_try, (int)hivt_bad, (unsigned)hivt_hdr,
-        (int)hivt_chk, (int)hivt_nomem, (unsigned)hivt_addr, (int)hivt_t,
-        (int)e24_a_seen, (int)e24_a_sub, (int)e24_sed_seen, (int)e24_sed_sub, (int)e24_s_sub,
-        (int)p84w_n, (unsigned)p84w_post, (int)p84w_t);
-    FIO_WriteFile(f, b, n);
-    n = snprintf(b, sizeof(b), "B1463 SSLT stin n=%d V=%d | B1460 INIT: arm_t=%d te2 pre-init radku=%d (pruchodu %d, t=%d, 1. radek %08x) | ssd_run=%d ssd_sub=%d | 08184 sub=%d (z listu %d)\n",
-        (int)sslt_sh_n, (int)SSLT_SH_V, (int)arm_t, (int)te2p_rows, (int)te2p_n, (int)te2p_t, (unsigned)te2r_row, (int)ssd_run, (int)ssd_sub, (int)p84_sub, (int)p84_lsub);
-    FIO_WriteFile(f, b, n);
-    n = snprintf(b, sizeof(b), "B1473 PYA cela pyramida: gr_ret=%d aw_ret=%d gr_n=%d aw_n=%d skip=%d pool_last=%08x\n",
-        pya_gr_ret, pya_aw_ret, (int)pya_gr_n, (int)pya_aw_n, (int)pya_skip, (unsigned)pya_pool_last);
-    FIO_WriteFile(f, b, n);
-    n = snprintf(b, sizeof(b), "B1470 PYR L0 cteni: ret=%d hits=%d subA=%d subB=%d size_sub=%d posledni_base=%08x | B1472 zapis: ret=%d hits=%d subB=%d posledni=%08x | ssd_ret=%d\n",
-        pyr_ret, (int)pyr_hits, (int)pyr_subA, (int)pyr_subB, (int)pyr_szsub, (unsigned)pyr_last,
-        pyw_ret, (int)pyw_hits, (int)pyw_subB, (unsigned)pyw_last, (int)ssd_ret);
-    FIO_WriteFile(f, b, n);
-    n = snprintf(b, sizeof(b), "B1454 PSET on=%d armed=%d v_listu=%d (reg: pre -> post | seen sub)\n",
-        (int)PSET_ON, (int)pset_armed, (int)pset_n_in_list);
-    FIO_WriteFile(f, b, n);
-    for (int k = 0; k < DSET_N; k++) {
-        n = snprintf(b, sizeof(b), "B1461 DSET %08x: posledni=%08x | seen=%d sub=%d\n",
-            (unsigned)dset_reg[k], (unsigned)dset_last[k], (int)dset_seen[k], (int)dset_subn[k]);
-        FIO_WriteFile(f, b, n);
-    }
-    for (int k = 0; k < PSET_N; k++) {
-        n = snprintf(b, sizeof(b), "  %08x: %08x -> %08x | seen=%d sub=%d\n",
-            (unsigned)pset_reg[k], (unsigned)pset_pre[k], (unsigned)pset_post[k],
-            (int)pset_seen[k], (int)pset_subn[k]);
-        FIO_WriteFile(f, b, n);
-    }
-    FIO_CloseFile(f);
-}
 
 #define SWR_SAMP_STEP 28
 #define SWR_SAMPMAX   512
@@ -2745,10 +2689,8 @@ static volatile uint32_t tsel_n = 0;
 static volatile uint32_t vbt_n = 0, vbt_hits = 0;
 static volatile uint32_t vbt_base[VBT_N], vbt_size[VBT_N], vbt_cnt[VBT_N], vbt_sel[VBT_N];
 
-static int pyr_ret = -1;
 static volatile uint32_t pyr_hits = 0, pyr_subA = 0, pyr_subB = 0, pyr_szsub = 0, pyr_last = 0;
 
-static int pyw_ret = -1;
 static volatile uint32_t pyw_hits = 0, pyw_subB = 0, pyw_last = 0;
 
 /* ═══ B1473 — CELA PYRAMIDA (L0..L4) OBOU SAD DO VOLNE PAMETI, cteni i zapis ═══
@@ -3569,30 +3511,6 @@ static void sslt_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
     /* (B1463 stin presunut vyse, B1464) */
 }
 
-/* Unikatni prefix z RTC (DDHHMMSS), jednou za sezeni — prevzato z puvodniho
- * cam_dump (B989). Pri vypadku RTC se spadne na uptime, at se aspoň v ramci
- * jednoho sezeni nic neprepisuje. */
-static void init_run_no(void)
-{
-    if (run_no) return;
-    struct tm now;
-    now.tm_mday = 0; now.tm_hour = 0; now.tm_min = 0; now.tm_sec = 0;
-    LoadCalendarFromRTC(&now);
-    uint32_t st = (uint32_t)((now.tm_mday % 100) * 1000000
-                           + (now.tm_hour % 100) * 10000
-                           + (now.tm_min  % 100) * 100
-                           +  now.tm_sec  % 100);
-    if (!st) st = (uint32_t)(get_seconds_clock() & 0xFFFFFF);
-    run_no = st;
-}
-
-static const char *log_path(const char *name)
-{
-    static char lp[64];
-    snprintf(lp, sizeof(lp), "ML/LOGS/pt0%08d_%s", (int)run_no, name);
-    return lp;
-}
-
 /* ===== DUMP OBRAZU =========================================================
  * Dva snimky LV VRAM v ruznych casech po prepnuti do 1x3. Format je zamerne
  * TOTOZNY se starym modulem, aby `analyze_run.sh` fungoval beze zmeny:
@@ -3622,36 +3540,6 @@ static volatile uint32_t cnv_addr = 0, cnv_size = 0, cnv_t = 0;
  * (relokovaný). ⇒ změřit živě: projít kanály, vypsat yb/off1b/adr, najít capture-read
  * (adr 0x_d3_, yb~2339) a 0x41 (yb~1317) + kdo ho plní. PASIVNI, jen shamem_read. */
 static volatile int edrec_done = 0;
-static void write_edmac_recon(void)
-{
-    FILE *f = FIO_CreateFile(log_path("005_EDMAC.txt"));
-    if (!f) { edrec_done = 1; return; }
-    static char b[7000]; int n = 0;
-    n += snprintf(b + n, sizeof(b) - (unsigned)n,
-        "# B1406 EDMAC recon (ch base addr yb xb off1b off1a ya) — CAPTURE=0x_d3_ (yb~2339), 0x41 intermediate (yb~1317)\n");
-    for (uint32_t ch = 0; ch < 0x30u; ch++) {
-        uint32_t base = edmac_get_base(ch);
-        if ((base & 0xFFF00000u) != 0xC0F00000u) continue;      /* neplatna baze */
-        uint32_t addr = (uint32_t)shamem_read(base + 0x08u);
-        struct edmac_info in = edmac_get_info(ch);
-        uint32_t live = *(volatile uint32_t *)(base + 0x08u);   /* B1500: zivy ukazatel */
-        uint32_t st   = *(volatile uint32_t *)(base + 0x00u);
-        if (!addr && !in.yb && !live) continue;                 /* nepouzity kanal */
-        uint32_t ca = addr & ~0x40000000u;                      /* uncached -> cached porovnani */
-        const char *tag = "";
-        if ((ca & 0xFFF00000u) == 0x0D300000u) tag = "  <== CAPTURE (full FOV)";
-        else if ((addr & 0xFF000000u) == 0x41000000u) tag = "  <== 0x41 INTERMEDIATE";
-        n += snprintf(b + n, sizeof(b) - (unsigned)n,
-            "ED ch=0x%02x addr=%x live=%x st=%x yn=%d yb=%d ya=%d xn=%d xb=%d xa=%d off1b=%d off1a=%d off2b=%d off3=%d tot=%x%s\n",
-            (unsigned)ch, (unsigned)addr, (unsigned)live, (unsigned)st,
-            (int)in.yn, (int)in.yb, (int)in.ya, (int)in.xn, (int)in.xb, (int)in.xa,
-            (int)in.off1b, (int)in.off1a, (int)in.off2b, (int)in.off3,
-            (unsigned)edmac_get_total_size(&in, 0), tag);
-    }
-    FIO_WriteFile(f, b, n);
-    FIO_CloseFile(f);
-    edrec_done = 1;
-}
 
 /* ══ R030: kdo v X1 vola generator, ktery pise C0F11548 ═══════════════════════
  * FUN_ff68b91c(p1, p2, p3, p4, p5=in, p6=out, p7):
@@ -3685,10 +3573,7 @@ static volatile int cfg_state = 0;
  * zobrazovaneho bufferu ⇒ presny okamzik zamrznuti. Zapis 020_TL.txt kazde 2 s.
  * User 2026-09-26: „musis se te kamery zmocnit kodem, cim driv, tim lip." */
 #define ARM_ROWS (SSLT_SH_V + 38u)   /* B1498: = 2294 (08184 = SSLT+37) */   /* B1463: nativne 08184 = S+0x1C+37 (1280+37=1317) ⇒ 2352+37 = 2389 = rows-1 */
-#define STAIR_N  8u
-static const uint32_t stair_rows[STAIR_N] = { 1500u, 1700u, 1900u, 2100u, 2300u, 2340u, 2402u, 1318u };
 static volatile uint32_t stair_i = 0, stair_t = 0, hiv_pending = 0;
-static uint32_t stair_log_t[STAIR_N], stair_log_84[STAIR_N], stair_log_24[STAIR_N], stair_log_n[STAIR_N];
 /* B1511 — RUZOVY SUM od ~56 % vysky: tovarni Hiv-V tabulka (1318 r.) je profil „misa" — licha/suda
  * radka se nejvic lisi na okrajich (r. 1316: 205 vs 116/112). Prodlouzeni opakovalo OKRAJOVE radky
  * 1316/1317 na vsech r. 1318+ ⇒ silny rozdil sousednich radku = barevny sum od „druhe pulky".
@@ -3925,93 +3810,6 @@ static void tl_sample(uint32_t now)
              | ((p84w_n ? 1u : 0u) << 7) | ((IS13V((uint32_t)shamem_read(0xC0F06804u))) << 8);
     tl_n = i + 1;
 }
-static void ssl_report(void)
-{
-    FILE *f = FIO_CreateFile(log_path("021_SSLT.txt"));
-    if (!f) return;
-    static char b[400];
-    int n = snprintf(b, sizeof(b), "# B1464 SSLT deskriptor (param_1 FUN_00344BD0) pri kazdem volani, slova +0x00..+0x5C (hex)\n");
-    FIO_WriteFile(f, b, n);
-    for (uint32_t i = 0; i < ssl_n; i++) {
-        n = snprintf(b, sizeof(b), "t=%d 6804=%08x ds=%d src=%08x |", (int)ssl_t[i], (unsigned)ssl_68[i], (int)ssl_ds[i], (unsigned)ssl_src[i]);
-        FIO_WriteFile(f, b, n);
-        for (int k = 0; k < 24; k++) { n = snprintf(b, sizeof(b), " %x", (unsigned)ssl_w[i][k]); FIO_WriteFile(f, b, n); }
-        FIO_WriteFile(f, "\n", 1);
-    }
-    FIO_CloseFile(f);
-}
-static void tl_flush(void)
-{
-    FILE *f = FIO_CreateFile(log_path("020_TL.txt"));
-    if (!f) return;
-    static char b[3400];   /* B1525 B1523 (bylo 1800) B1507: hlavicka + H4/H3/08184/X4/CASOVANI */
-    int n = snprintf(b, sizeof(b),
-        "# LVFIX3 (FIRE-lean + konzole + RAW dump + prepinac) lvfix=%d te2_vraceno=%d (VBUF/VSZ/DM/EPF/PNK/CPU vyp) casova osa 100 ms | 1x3_od=%d hivt_t=%d arm_t=%d n=%d loops=%d  (ARM_ONLY: zadny zapis za behu, substituce pri zoom-bounce)\n"
-        "# H4 (C0F07150 HEAD4 0x527->08184+2) list seen=%d sub=%d | engio seen=%d sub=%d | posledni=%x | zive shamem=%x\n"
-        "# H3 (C0F0713C HEAD3 0x94A->0x930) seen=%d sub=%d posledni=%x zive shamem=%x\n"
-        "# BARS (B1527) vyplneni=%d\n# HISTWIN (B1526) ctx=%x puvodni=%x/%x/%x/%x ted=%x/%x/%x/%x nastaveno=%d vraceno=%d spatne=%d\n# EEKO (B1525) vzorku=%d maska posl=%x OR=%x nenul=%d | bity 80=%d 01=%d 08=%d 10=%d | done=%x | zprava[9e..a4]=%x %x %x %x %x %x %x | MMIO 16080=%x 16084=%x 16088=%x 1608C=%x 1114C=%x 15008=%x | sham %x %x %x %x %x %x\n# LCDV (B1525) decim=%d frakce=%d/%d ocek. radku=%d | zive 11308=%x 11310=%x 11314=%x 04510=%x 04508=%x\n# DSQ (B1523) display filtr: dotazu=%d kresleno=%d | HRADLA z %d vzorku 1x3: filtr_chce=%d globdraw=%d idle=%d zebra_run=%d MZ=%d df_enabled=%d | menu=%d gui_idle=%d job_ok=%d mirror=%d pauza=%d guimode<=3=%d | dispsize=%d gui_state=%d guimode=%d disp_addr=%x\n"
-        "# 08184: zive=%x sub=%d (z listu %d, pozdni engio %d)\n"
-        "# PYA (B1513) srm ok=%d got=%x chunku=%d | A0=%x A4=%x B0=%x B4=%x | gr=%d aw=%d skip=%d | DEVA presun=%d (ch15 addr=%x ch1C=%x ch0A=%x)\n"
-        "# VERDIKT 1x3 (B1530): cyklu=%d HeadError=%d DeadLine=%d SHREK[W]=%d Shrek1Done=%d => vypadek ~%d pct snimku, odhad ~%d fps | x4_force init=%d zapisu=%d\n"
-        "# KONTROLA SADY (zive/ocekavano): 08184 %x/%x  ch18 %x/%x  08B64 %x/%x  37AD0 %x/%x  08B6C %x/%x  2E03C %x/%x  37A70 %x/%x  38024 %x/%x  7150 %x/%x\n"
-        "# X4 (B1507) seen/sub: 08B64 %d/%d 37AD0 %d/%d 08B6C %d/%d 2E03C %d/%d | edo_sub=%d | zive 08B64=%x 37AD0=%x 08B6C=%x 2E03C=%x\n"
-        "# CASOVANI zive: 6014(TimerB)=%x 6008(TimerA)=%x 6010=%x 6804=%x 713C=%x 7150=%x  (nativ 1x3: a27 / 1800180)\n"
-        "# t_ms d26808 dSED18 d37A70 disp_addr 08184 26808 fl(1=lv,2..=dispsz<<1,32=hivt,64=pset,128=zapis,256=1x3) hCAP hDEV hDISP SUBS 38070 38094 42014 GAPzmena GAPnula\n",
-        (int)lvfix_on, (int)lvfix_rest, (int)ctl_since_first, (int)hivt_t, (int)arm_t, (int)tl_n, (int)ctl_loops,
-        (int)h4_seen, (int)h4_sub, (int)h4_eseen, (int)h4_esub, (unsigned)h4_last, (unsigned)shamem_read(0xC0F07150u),
-        (int)h3_seen, (int)h3_sub, (unsigned)h3_last, (unsigned)shamem_read(0xC0F0713Cu),
-        (int)bars_n,
-        (unsigned)hw_ctx, (unsigned)hw_orig[0], (unsigned)hw_orig[1], (unsigned)hw_orig[2], (unsigned)hw_orig[3],
-        (unsigned)hw_now[0], (unsigned)hw_now[1], (unsigned)hw_now[2], (unsigned)hw_now[3], (int)hw_set, (int)hw_rest, (int)hw_bad,
-        (int)ek_n, (unsigned)ek_mask_last, (unsigned)ek_mask_or, (int)ek_nz, (int)ek_m80, (int)ek_m01, (int)ek_m08, (int)ek_m10,
-        (unsigned)ek_done_last, (unsigned)ek_msg[0], (unsigned)ek_msg[1], (unsigned)ek_msg[2], (unsigned)ek_msg[3], (unsigned)ek_msg[4], (unsigned)ek_msg[5], (unsigned)ek_msg[6],
-        (unsigned)ek_r[0], (unsigned)ek_r[1], (unsigned)ek_r[2], (unsigned)ek_r[3], (unsigned)ek_r[4], (unsigned)ek_r[5],
-        (unsigned)ek_s[0], (unsigned)ek_s[1], (unsigned)ek_s[2], (unsigned)ek_s[3], (unsigned)ek_s[4], (unsigned)ek_s[5],
-        (int)DSQ_DECIM, (int)DSQ_NUM, (int)DSQ_DEN, (int)((DEV_V / DSQ_DIV) * DSQ_NUM / DSQ_DEN),
-        (unsigned)shamem_read(0xC0F11308u), (unsigned)shamem_read(0xC0F11310u), (unsigned)shamem_read(0xC0F11314u),
-        (unsigned)shamem_read(0xC0F04510u), (unsigned)shamem_read(0xC0F04508u),
-        (int)dsq_calls, (int)dsq_draws,
-        (int)dg_n, (int)dg_ret1, (int)dg_gd, (int)dg_idle, (int)dg_zsr, (int)dg_mz, (int)dg_dfe,
-        (int)dg_menu, (int)dg_gs0, (int)dg_job, (int)dg_mir, (int)dg_pause, (int)dg_gm3,
-        (int)dg_ds, (int)dg_gs, (int)dg_gm, (unsigned)dg_disp,
-        (unsigned)shamem_read(0xC0F08184u), (int)p84_sub, (int)p84_lsub, (int)p84_late,
-        (int)pya_srm_ok, (unsigned)pya_srm_got, (int)pya_srm_chunks, (unsigned)pya_A_dyn[0], (unsigned)pya_A_dyn[4],
-        (unsigned)pya_B_dyn[0], (unsigned)pya_B_dyn[4], (int)pya_gr_n, (int)pya_aw_n, (int)pya_skip,
-        (int)deva_n, (unsigned)shamem_read(0xC0F26508u), (unsigned)shamem_read(0xC0F26C08u), (unsigned)shamem_read(0xC0F04A08u),
-        (int)dmc_stop, (int)dmc_herr, (int)dmc_dl, (int)dmc_shw, (int)dmc_shd,
-        (int)(dmc_stop ? dmc_herr * 100u / dmc_stop : 0), (int)(dmc_stop ? 24u * (dmc_stop - dmc_herr) / dmc_stop : 0),
-        (int)x4_force_n, (int)x4_force_w,
-        (unsigned)(shamem_read(0xC0F08184u) & 0xFFFFu), (unsigned)stair_cur,
-        (unsigned)(shamem_read(0xC0F26810u) >> 16), (unsigned)stair_cur,
-        (unsigned)(shamem_read(0xC0F08B64u) >> 16), (unsigned)stair_cur,
-        (unsigned)(shamem_read(0xC0F37AD0u) >> 16), (unsigned)stair_cur,
-        (unsigned)(shamem_read(0xC0F08B6Cu) >> 16), (unsigned)(stair_cur - 7u),
-        (unsigned)(shamem_read(0xC0F2E03Cu) >> 16), (unsigned)(stair_cur - 8u),
-        (unsigned)(shamem_read(0xC0F37A70u) >> 16), (unsigned)stair_cur,
-        (unsigned)(shamem_read(0xC0F38024u) >> 16), (unsigned)stair_cur,
-        (unsigned)(shamem_read(0xC0F07150u) & 0xFFFFu), (unsigned)(stair_cur + 2u),
-        (int)x4_seen[0], (int)x4_sub[0], (int)x4_seen[1], (int)x4_sub[1], (int)x4_seen[2], (int)x4_sub[2], (int)x4_seen[3], (int)x4_sub[3],
-        (int)edo_fsub, (unsigned)shamem_read(0xC0F08B64u), (unsigned)shamem_read(0xC0F37AD0u), (unsigned)shamem_read(0xC0F08B6Cu), (unsigned)shamem_read(0xC0F2E03Cu),
-        (unsigned)shamem_read(0xC0F06014u), (unsigned)shamem_read(0xC0F06008u), (unsigned)shamem_read(0xC0F06010u),
-        (unsigned)shamem_read(0xC0F06804u), (unsigned)shamem_read(0xC0F0713Cu), (unsigned)shamem_read(0xC0F07150u));
-    FIO_WriteFile(f, b, n);
-    for (uint32_t k = 0; k < STAIR_N; k++) {
-        n = snprintf(b, sizeof(b), "# STEP %d rows=%d t=%d 08184=%x 38024=%08x v_listu=%d\n",
-            (int)k, (int)stair_rows[k], (int)stair_log_t[k], (unsigned)stair_log_84[k],
-            (unsigned)stair_log_24[k], (int)stair_log_n[k]);
-        FIO_WriteFile(f, b, n);
-    }
-    for (uint32_t i = 0; i < tl_n; i++) {
-        uint32_t pa = i ? tl_a[i-1] : tl_a[i], ps = i ? tl_sed[i-1] : tl_sed[i], p3 = i ? tl_p37[i-1] : tl_p37[i];
-        n = snprintf(b, sizeof(b), "%d %d %d %d %08x %x %08x %x %08x %08x %08x %d %08x %08x %08x %02x %02x\n",
-            (int)tl_t[i], (int)(tl_a[i] - pa), (int)(tl_sed[i] - ps), (int)(tl_p37[i] - p3),
-            (unsigned)tl_disp[i], (unsigned)tl_84[i], (unsigned)tl_808[i], (unsigned)tl_fl[i],
-            (unsigned)tl_hcap[i], (unsigned)tl_hdev[i], (unsigned)tl_hdsp[i], (int)tl_sub[i],
-            (unsigned)tl_r70[i], (unsigned)tl_r94[i], (unsigned)tl_r42[i], (unsigned)tl_gap[i], (unsigned)tl_gapz[i]);
-        FIO_WriteFile(f, b, n);
-    }
-    FIO_CloseFile(f);
-}
 /* B1486 — MERIC CPU (ML tskmon, CONFIG_TSKMON na 5D3). User: „nedrti nam tam neco
  * CPU?" Profiler dal volny cas nativne ~61 %, v HORI2 ~23 %. Kazdych 500 ms:
  * celkova zatez (tskmon_update_loads, promile), 6 nejnarocnejsich tasku (us)
@@ -4143,73 +3941,8 @@ static void ctl_task(void *unused)
 static volatile uint32_t epf_state[2] = {0, 0};   /* 0 ceka, 1 hotovo (k zapisu), 2 zapsano */
 static volatile uint32_t epf_n[2] = {0, 0}, epf_us[2] = {0, 0};
 
-static const uint32_t sham_blk[] = { 0xC0F04000u, 0xC0F05000u, 0xC0F06000u, 0xC0F07000u, 0xC0F08000u,
-    0xC0F11000u, 0xC0F1A000u, 0xC0F26000u, 0xC0F2E000u, 0xC0F30000u, 0xC0F37000u, 0xC0F38000u,
-    0xC0F39000u, 0xC0F3A000u, 0xC0F3B000u, 0xC0F42000u };
-static void sham_scan(const char *name)
-{
-    FILE *f = FIO_CreateFile(log_path(name));
-    if (!f) return;
-    static char b[4096]; int n = 0;
-    n += snprintf(b + n, sizeof(b) - n, "# B1505 shamem sken, 6804=%x lv_dispsize=%d armed=%d\n",
-                  (unsigned)shamem_read(0xC0F06804u), (int)lv_dispsize, (int)pset_armed);
-    for (uint32_t k = 0; k < sizeof(sham_blk) / sizeof(sham_blk[0]); k++) {
-        for (uint32_t a = sham_blk[k]; a < sham_blk[k] + 0x1000u; a += 4u) {
-            uint32_t v = (uint32_t)shamem_read(a);
-            if (!v) continue;
-            n += snprintf(b + n, sizeof(b) - n, "%08x %08x\n", (unsigned)a, (unsigned)v);
-            if (n > (int)sizeof(b) - 64) { FIO_WriteFile(f, b, n); n = 0; }
-        }
-    }
-    if (n) FIO_WriteFile(f, b, n);
-    FIO_CloseFile(f);
-}
-
-/* B1512 — PROFIL BAREVNEHO SUMU PO RADCICH v obou bufferech developu (UYVY, 3808 B/r.).
- * Pro kazdy radek: prumer |dU|+|dV| mezi sousednimi pixely (vysokofrekvencni chroma) na 240 vzorcich.
- * Ucel: najit radky ruzovych pruhu a porovnat s radkem, kde develop predbiha capture (~800–920). */
-/* B1514 — jednorazovy snimek LCD (display buffer, na ktery prave ukazuje ch 0x05 = posledni hotovy?) */
-static void lcd_dump(const char *name)
-{
-    struct vram_info *v = get_yuv422_vram();
-    if (!v || !v->vram) return;
-    FILE *f = FIO_CreateFile(log_path(name));
-    if (!f) return;
-    FIO_WriteFile(f, (void *)v->vram, v->pitch * v->height);
-    FIO_CloseFile(f);
-}
-
-/* lvfix: zaznam konzole (040_CON) a RAW dump (041_*) z LVFIX3 odstraneny — jen v cam_dump */
-static unsigned int cam_dump_poll(unsigned int ctx)
-{
-    if (lvfix_blocked) return 0;
-    init_run_no();
-    static uint32_t lp_last = 0;
-    uint32_t lnow = (uint32_t)get_ms_clock();
-    if (lnow - lp_last < 3000u) return 0;
-    lp_last = lnow;
-    if (tl_n) tl_flush();
-    if (ssl_n) ssl_report();
-    hiv_report();
-    {   static int sh3 = 0, sh13 = 0;   /* B1505 */
-        int is13 = IS13V((uint32_t)shamem_read(0xC0F06804u));
-        if (!sh3 && lv && lv_dispsize == 1 && !is13 && lnow > 4000u) { sham_scan("026_SHAM3.txt"); sh3 = 1; }
-        if (!sh13 && is13 && ctl_since_first && lnow - ctl_since_first > 7000u) { sham_scan("027_SHAM13.txt"); sh13 = 1; }
-    }
-    {   static int chp = 0;   /* B1512 */
-        if (!chp && ctl_since_first && lnow - ctl_since_first > 8000u
-            && IS13V((uint32_t)shamem_read(0xC0F06804u))) { lcd_dump("029_LCD.yuv"); chp = 1; }   /* B1514 */
-    }
-    {   static int edw = 0;   /* B1500: plny EDMAC vypis 1x v 1x3 (6 s po prepnuti) */
-        if (!edw && ctl_since_first && lnow - ctl_since_first > 6000u
-            && IS13V((uint32_t)shamem_read(0xC0F06804u))) { write_edmac_recon(); edw = 1; }
-    }
-    return 0;
-}
-
 /* MOD47: user 27.09. vyslovne chce tlacitko ⇒ JEDNORAZOVY zapis citacu na klik (mimo REC).
  * Vyjimka z [[feedback_zadne_logy_na_kartu]]: zadny prubezny log, zadny zapis pri vypinani. */
-#undef FIO_CreateFile
 static int zap_last = -1;
 /* MOD48: snimek konzole ML (21x80 kruh) bez hooku — console_buffer/index z literalu console_puts (overeno MOD17/26) */
 extern void console_puts(const char *str);
@@ -6594,7 +6327,6 @@ MODULE_CONFIGS_START()
 MODULE_CONFIGS_END()
 
 MODULE_CBRS_START()
-    MODULE_CBR(CBR_SHOOT_TASK, cam_dump_poll, 0)
     MODULE_CBR(CBR_DISPLAY_FILTER, swr_filter, 0)
     MODULE_CBR(CBR_KEYPRESS, pl_keypress, 0)   /* PL1 */   /* B1420 — SW render capture -> LCD */
 MODULE_CBRS_END()
