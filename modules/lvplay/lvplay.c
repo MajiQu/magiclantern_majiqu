@@ -65,14 +65,16 @@ static FILE *pl_fappend(const char *p) { return (!lf || lf->fio_ok()) ? FIO_Crea
 #define FIO_CreateFile(p)         pl_fcreate(p)
 #define FIO_CreateFileOrAppend(p) pl_fappend(p)
 
-/* ── souhrn sezeni v RAM, prepis celeho souboru (preziti zamrznuti); lvfix sem pise logy HW cesty ── */
+/* ── souhrn sezeni v RAM, prepis celeho souboru (preziti zamrznuti); lvfix sem pise logy HW cesty ──
+ * LP2: buffer az pri 1. prehravani (pl_mem_once), pred tim SP nic nedela. */
 #define PL_LOG_SZ 49152
-static char pl_log[PL_LOG_SZ]; static int ser_sn = 0;
-#define SP(...) do { if (ser_sn < PL_LOG_SZ - 2) { ser_sn += snprintf(pl_log + ser_sn, PL_LOG_SZ - ser_sn, __VA_ARGS__); \
+static char *pl_log = 0; static int ser_sn = 0;
+#define SP(...) do { if (pl_log && ser_sn < PL_LOG_SZ - 2) { ser_sn += snprintf(pl_log + ser_sn, PL_LOG_SZ - ser_sn, __VA_ARGS__); \
                      if (ser_sn > PL_LOG_SZ - 2) ser_sn = PL_LOG_SZ - 2; } } while (0)
 static int ser_idx = 0;
 static void ser_flush(void)
 {
+    if (!pl_log) return;
     char fn[32]; snprintf(fn, sizeof(fn), "ML/LOGS/P%02dSUM.TXT", ser_idx);
     FILE *f = FIO_CreateFile(fn); if (!f) return;
     FIO_WriteFile(f, pl_log, ser_sn); FIO_CloseFile(f);
@@ -146,7 +148,7 @@ static void ser_mlv_scan(void)
 
 /* ── index snimku klipu (VIDF v .MLV A: a .M00 B:, serazeny podle cisla snimku) ── */
 #define PV_N 16384   /* PL11: 4096 → 16384 (~11 min pri 24 sn/s) */
-static uint32_t pv_off[PV_N], pv_sz[PV_N], pv_fr[PV_N], pv_n = 0; static uint8_t pv_fi[PV_N];
+static uint32_t *pv_off = 0, *pv_sz = 0, *pv_fr = 0, pv_n = 0; static uint8_t *pv_fi = 0;   /* LP2: PV_N × 13 B az pri 1. prehravani */
 static void pv_sort(void)   /* podle cisla snimku (insertion sort; pl_merge ho vola jen pri neserazenych castech) */
 {
     for (uint32_t i = 1; i < pv_n; i++) {
@@ -1049,12 +1051,18 @@ static void pl_end_or_loop(void)
     if (pl_loop) { pl_want_k = 0; pl_fr_base = pv_fr[0]; pl_t_base = (uint32_t)get_ms_clock(); pl_gen++; pl_need1 = 1; pr_loops++; }
     else { pl_eof = 1; pl_pause = 1; pl_gen++; }
 }
-static void pl_dec_task(void *unused)
+/* LP2 (05.10.) — DEKODER BEZI V ULOZE SEZENI (driv vlastni uloha pl_dec). Tabulka uloh DryOS je plna od startu (101/104),
+ * prehravac bral 4 ⇒ ted 3 (lvplay + 2 ctecky). Proud HW cesty (lvfix stream_poll) se hlida tady na zacatku kazdeho kola
+ * (po >= 20 ms, pri pr_stop hned) — konec proudu = konec smycky. Hlidac zaseknuti (PS2) bezi z rl_task (pl_step). */
+static void pl_dec_loop(void)
 {
     pr_run = 1;
-    uint32_t slot = 1, tlast = (uint32_t)get_ms_clock();
-    while (!pr_stop) {
-        {   uint32_t tn = (uint32_t)get_ms_clock(); if (!pl_pause && !pl_loading && pv_n && pl_clip_req < 0) pl_play_ms += tn - tlast; tlast = tn; }
+    uint32_t slot = 1, tlast = (uint32_t)get_ms_clock(), tpoll = tlast;
+    for (;;) {
+        {   uint32_t tn = (uint32_t)get_ms_clock();
+            if (pr_stop || tn - tpoll >= 20u) { tpoll = tn; if (lf->stream_poll(tn)) break; if (pr_stop) { msleep(20); continue; } }   /* pr_stop jen s quit/shut ⇒ poll brzy skonci */
+            if (!pl_pause && !pl_loading && pv_n && pl_clip_req < 0) pl_play_ms += tn - tlast;
+            tlast = tn; }
         if (pl_del_req >= 0 || pl_del_req == -2) {   /* PL17: smazat klip — zastavit ctecky, zavrit soubory, smazat, znovu seznam; PL73: −2 = vsechny oznacene */
             int c = pl_del_req; pl_del_req = -1;
             pl_hold = 1; pl_gen++;
@@ -1187,7 +1195,7 @@ static void pl_session(void)
         }
         if (bad) { PL_MSG("memory conflict - playback cancelled"); goto out; }
     }
-    if (!hraw || !sbraw[0] || !sbraw[1] || !sbraw[2] || nb < PR_NB || !gt_buf) { PL_MSG("not enough memory - restart camera"); goto out; }
+    if (!hraw || !sbraw[0] || !sbraw[1] || !sbraw[2] || nb < PR_NB || !gt_buf || !pv_off) { PL_MSG("not enough memory - restart camera"); goto out; }
     sync_caches();
     pl_hbuf = (uint8_t *)((((uint32_t)hraw + 63u) & ~63u) | 0x40000000u);
     for (int b = 0; b < PL_NSB; b++) { pl_sb[b] = (uint8_t *)((((uint32_t)sbraw[b] + 0xFFFu) & ~0xFFFu) | 0x40000000u); pl_bst[b] = 0; }
@@ -1284,12 +1292,11 @@ static void pl_session(void)
         { int a, m; tasks_count(&a, &m); SP("CL6 uloh pred startem prehravace %d/%d (ML %d)\n", a, (int)task_max, m); }
         void *ta = task_create("pl_rdA", 0x1e, 0x2000, pl_reader_task, (void *)0);
         void *tb = task_create("pl_rdB", 0x1e, 0x2000, pl_reader_task, (void *)1);
-        void *td = task_create("pl_dec", 0x1e, 0x2000, pl_dec_task, 0);
-        SP("ULOHY: pl_rdA %x pl_rdB %x pl_dec %x | loading %d\n", (unsigned)ta, (unsigned)tb, (unsigned)td, (int)xs_run);   /* PL61 */
-        if ((uint32_t)ta < 0x10000u || (uint32_t)tb < 0x10000u || (uint32_t)td < 0x10000u) { pl_tasks_dump(); PL_MSG("cannot start player tasks (%x) - restart camera", (unsigned)td); pl_quit = 1; }   /* PX4: radeji konec nez zamrzly obraz */
+        SP("ULOHY: pl_rdA %x pl_rdB %x | dekoder v uloze sezeni (LP2) | loading %d\n", (unsigned)ta, (unsigned)tb, (int)xs_run);   /* PL61 */
+        if ((uint32_t)ta < 0x10000u || (uint32_t)tb < 0x10000u) { pl_tasks_dump(); PL_MSG("cannot start player tasks (%x) - restart camera", (unsigned)((uint32_t)ta < 0x10000u ? ta : tb)); pl_quit = 1; }   /* PX4: radeji konec nez zamrzly obraz */
         pl_ph[0] = 0; PL_T("proud start"); pl_gui(1); pl_revealed = 0; pl_streaming = 1;   /* PL33: cerny prekryv az do rozjezdu */ pl_t_start = (uint32_t)get_ms_clock(); pl_key_t = pl_t_start;
-        if (lf->stream_begin("PREHRAVAC", 200000u)) {   /* HW cesta se zdrojem ser_show; dekoder (pl_dec) plni kruh */
-            for (;;) { msleep(20); uint32_t now = (uint32_t)get_ms_clock(); pl_stall_check(now); if (lf->stream_poll(now)) break; }
+        if (lf->stream_begin("PREHRAVAC", 200000u)) {   /* HW cesta se zdrojem ser_show; dekoder plni kruh */
+            pl_dec_loop();
             lf->stream_end();
         }
         uint32_t dt = (uint32_t)get_ms_clock() - pl_t_start; if (!dt) dt = 1;
@@ -1463,8 +1470,18 @@ static int pl_cleanup_data(void)
     for (int i = 0; i < ndel; i++) { char p[40]; snprintf(p, sizeof(p), "ML/DATA/%s", del[i]); if (FIO_RemoveFile(p) == 0) rm++; }
     return rm;
 }
+/* LP2 (05.10.): index snimku (PV_N × 13 B = 208 kB) a souhrn sezeni (48 kB) driv v .bss od startu fotaku (volne pri startu jen ~212 kB,
+ * TODO #1) ⇒ alokace az pri 1. prehravani a pak drzet do vypnuti (cte je i rl_task — uvolneni by byl soubeh). */
+static struct lvfix_client pl_client;
+static int pl_mem_once(void)
+{
+    if (!pv_off) { uint8_t *b = malloc(PV_N * 13u); if (b) { pv_off = (uint32_t *)b; pv_sz = pv_off + PV_N; pv_fr = pv_sz + PV_N; pv_fi = (uint8_t *)(pv_fr + PV_N); } }
+    if (!pl_log) { pl_log = malloc(PL_LOG_SZ); pl_client.log = pl_log; }
+    return pv_off != 0;
+}
 static void pl_task(void *unused)
 {
+    pl_mem_once();
     pl_evhook_install();   /* PL28 */
     pl_tq0 = (uint32_t)get_ms_clock(); pl_nkeys = 0; pl_keys_free = 0; gal_gen_n = gal_cache_n = gal_play_n = 0; pl_dial_n[0] = pl_dial_n[1] = 0; pl_wheel_n = 0;
     ser_sn = 0;
@@ -1645,6 +1662,7 @@ static void pl_step(uint32_t now)
         if (pl_pwr_t && nw < 12u && (!lw || now - lw >= 300u)) { char tg[32]; snprintf(tg, sizeof(tg), "VYPINAC +%d ms", (int)(now - pl_pwr_t)); sh_dump(tg); lw = now; nw++; }
     }
     pl_ctl_tick(now);
+    if (pl_on) pl_stall_check(now);   /* PS1/LP2: hlidac zaseknuti — z rl_task, nezavisle na dekoderu */
     static int menu_was = 0; static uint32_t ok_since = 0, req_t = 0;
     int ms = gui_menu_shown();
     if (ms && !menu_was && !pl_on) pl_rescan();
@@ -1699,7 +1717,7 @@ static void pl_step(uint32_t now)
     pl_set_lg(fire_on() ? &lg_13 : &lg_nat);   /* GL5 deskriptor rezimu; GL4: galerie i v nativu */   /* PL87: rezim sezeni (pl_ready prosel: 1x3 FIRE nebo nativ 1080p); galerie jen 1x3 */
     pl_xm_state = 0; pl_req = 0; pl_req_key = 0; pl_quit = 0; pl_on = 1; pl_wlog(pl_nat ? "START nativ 1080p" : pl_gal_start ? "START galerie" : "START");
     if (!ser_nmlv || pl_gal_start || pl_req_key_was) pl_rescan();
-    task_create("lvfix_play", 0x1f, 0x4000, pl_task, 0);
+    task_create("lvplay", 0x1e, 0x4000, pl_task, 0);   /* LP2: priorita dekoderu (driv pl_dec 0x1e, rizeni 0x1f) */
 }
 /* ── OSD v cernych pruzich (obraz LCD ~ radky 98..381) ── */
 static void pl_tc(char *o, int n, uint32_t ms) { uint32_t s = ms / 1000u; snprintf(o, n, "%02d:%02d", (int)(s / 60u), (int)(s % 60u)); }
@@ -1885,8 +1903,8 @@ static void pl_tasks_dump(void)   /* CL6: i ulohy Canonu (jen jmena), tattr_t/ta
     SP("\nULOHY celkem %d, z toho ML %d\n", nall, nml);
 }
 /* PS1 (05.10.) — HLIDAC ZASEKNUTI PREHRAVACE. STABLE_7: po prepinani klipu (2121 → 2120 → 2121) prehravac uvizl, user vypnul
- * (pl_shut ⇒ „NOUZOVY UKLID“), souhrn useknuty ⇒ nevime, kdo stal. Vola se ze smycky lvfix_play (ser_variant, 20 ms) — NEZAVISLE
- * na dekoderu. Prehrava se (ne pauza/nacitani/konec klipu) a 3 s zadny novy dekodovany snimek ⇒ 1× za epizodu stav do souhrnu (RAM). */
+ * (pl_shut ⇒ „NOUZOVY UKLID“), souhrn useknuty ⇒ nevime, kdo stal. Vola se z pl_step (rl_task lvfix, 100 ms) — NEZAVISLE
+ * na dekoderu (LP2: dekoder je ve smycce ulohy sezeni). Prehrava se (ne pauza/nacitani/konec klipu) a 3 s zadny novy dekodovany snimek ⇒ 1× za epizodu stav do souhrnu (RAM). */
 static void pl_stall_check(uint32_t now)
 {
     static uint32_t last_ok = 0, t_ok = 0, logged = 0;
@@ -2049,9 +2067,9 @@ static struct menu_entry lvplay_menu[] = {
 
 /* ── modul: pripojeni k lvfix, menu, klavesy ── */
 static void pl_tick(uint32_t now) { pl_step(now); pl_draw(now); }   /* z rl_task lvfix (10×/s) */
-static const struct lvfix_client pl_client = {
+static struct lvfix_client pl_client = {   /* .log az pl_mem_once */
     .tick = pl_tick, .release = pl_gui_release,
-    .log = pl_log, .log_cap = PL_LOG_SZ, .log_len = &ser_sn, .log_flush = ser_flush,
+    .log_cap = PL_LOG_SZ, .log_len = &ser_sn, .log_flush = ser_flush,
 };
 static unsigned int lvplay_init(void)
 {
