@@ -5210,6 +5210,7 @@ static void ser_t0(const char *ser)
     ser_passive(ser);
     ser_flush();
 }
+static void pl_stall_check(uint32_t now);   /* PS1: definice v lvfix_play.inc */
 static void ser_variant(const ser_var_t *v)
 {
     ser_vi++;
@@ -5237,6 +5238,7 @@ static void ser_variant(const ser_var_t *v)
     for (;;) {
         msleep(20);
         uint32_t now = (uint32_t)get_ms_clock();
+        if (pl_on) pl_stall_check(now);   /* PS1: hlidac zaseknuti prehravace (nezavisly na dekoderu) */
         SER_PH("test snimek %d/%d", (int)e3_done, (int)v->frames);
         if (!pl_on && !cap_have && e3_done >= v->frames / 2u && e3_left) ser_capture();
         if (pl_on && pl_quit && e3_left > 2u) e3_left = 2u;   /* PL1: konec prehravani ⇒ dobehnout 2 snimky a normalni uklid */

@@ -940,6 +940,7 @@ static void pl_dec_task(void *unused)
             while ((!rd_idle[0] || !rd_idle[1]) && (uint32_t)get_ms_clock() - tw < 8000u) msleep(10);
             for (int b = 0; b < PL_NSB; b++) pl_bst[b] = 0;
             int c = pl_clip_req; pl_clip_req = -1; pl_switching = 1;
+            SP("PREPNUTI klip %d -> %d t=%d dek %d ctecky idle %d/%d (cekano %d ms)\n", pl_cur_clip, c, (int)get_ms_clock(), (int)pr_ok, rd_idle[0], rd_idle[1], (int)((uint32_t)get_ms_clock() - tw));   /* PS1 */
             if (pl_gal_wipe) { pl_gal_wipe = 0; pl_gal_wipe_now(); }
             if (pl_load(c)) { uint32_t kk = pl_kelvin(); if ((uint32_t)lens_info.kelvin != kk || lens_info.wb_mode != 9) lens_set_kelvin((int)kk); }
             pl_want_k = 0; pl_cur_k = 0; pl_eof = 0; pl_need1 = 1; pl_gen++; pl_hold = 0;   /* PL11: pauza zustava (v pauze ⇒ 1. snimek noveho klipu a stat), jinak hraje dal */
@@ -1735,6 +1736,23 @@ static void pl_tasks_dump(void)   /* CL6: i ulohy Canonu (jen jmena), tattr_t/ta
         if (!task_is_ml(nm)) SP(" %s", nm);
     }
     SP("\nULOHY celkem %d, z toho ML %d\n", nall, nml);
+}
+/* PS1 (05.10.) — HLIDAC ZASEKNUTI PREHRAVACE. STABLE_7: po prepinani klipu (2121 → 2120 → 2121) prehravac uvizl, user vypnul
+ * (pl_shut ⇒ „NOUZOVY UKLID“), souhrn useknuty ⇒ nevime, kdo stal. Vola se ze smycky lvfix_play (ser_variant, 20 ms) — NEZAVISLE
+ * na dekoderu. Prehrava se (ne pauza/nacitani/konec klipu) a 3 s zadny novy dekodovany snimek ⇒ 1× za epizodu stav do souhrnu (RAM). */
+static void pl_stall_check(uint32_t now)
+{
+    static uint32_t last_ok = 0, t_ok = 0, logged = 0;
+    if (!pl_streaming || pl_pause || pl_loading || !pv_n || pl_quit || pl_eof || pl_mode == 1) { t_ok = now; last_ok = pr_ok; logged = 0; return; }
+    if (pr_ok != last_ok) { last_ok = pr_ok; t_ok = now; logged = 0; return; }
+    if (logged || now - t_ok < 3000u) return;
+    logged = 1;
+    SP("PL STALL %d ms (t=%d): dek %d klip %d k %d/%d want %d need1 %d hold %d gen %d sw %d clk %d shown %d rt %d | ctecky idle %d/%d dead %d/%d pos %d/%d pgen %d/%d mode %d/%d B %s"
+       " | buf st %d/%d/%d k %d/%d/%d g %d/%d/%d | dec_busy %d run %d rdrun %d\n",
+       (int)(now - t_ok), (int)now, (int)pr_ok, pl_cur_clip, (int)pl_cur_k, (int)pv_n, (int)pl_want_k, pl_need1, pl_hold, (int)pl_gen, pl_switching, (int)pl_clk_wait,
+       (int)ser_shown_n, (int)pl_rt, rd_idle[0], rd_idle[1], (int)rd_dead[0], (int)rd_dead[1], (int)rd_pos[0], (int)rd_pos[1], (int)rd_pgen[0], (int)rd_pgen[1],
+       (int)rd_mode[0], (int)rd_mode[1], pr_path[1][0] ? "ano" : "ne", (int)pl_bst[0], (int)pl_bst[1], (int)pl_bst[2], (int)pl_bk[0], (int)pl_bk[1], (int)pl_bk[2],
+       (int)pl_bg[0], (int)pl_bg[1], (int)pl_bg[2], pl_dec_busy, (int)pr_run, (int)rd_runn);
 }
 /* ── klavesy ── */
 static unsigned int pl_keypress(unsigned int key)
