@@ -4031,9 +4031,18 @@ void raw_start_stop()
         task_create("raw_rec_task", 0x19, 0x1000, raw_video_rec_task, (void*)0);
 
         /* Create second thread for SD card with a bit less priority */
-        if (card_spanning) sd_writer_busy = 1;
         if (card_spanning)
-            task_create("raw_rec_task", 0x1a, 0x1000, raw_video_rec_task, (void*)1);
+        {
+            /* 5D3: the DryOS task table is nearly full (~101/104 at boot); if the SD writer cannot be
+             * created, thread 0 records everything to CF - do not let it wait for a writer that never ran */
+            sd_writer_busy = 1;
+            void *t1 = task_create("raw_rec_task", 0x1a, 0x1000, raw_video_rec_task, (void*)1);
+            if ((uint32_t)t1 < 0x10000u)
+            {
+                sd_writer_busy = 0;
+                NotifyBox(3000, "SD writer not started (%x) - CF only", (unsigned)t1);
+            }
+        }
     }
 }
 
