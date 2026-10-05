@@ -151,6 +151,22 @@ static FILE *fio_append(const char *p)        { return fio_ok() ? FIO_CreateFile
 #define FIO_CreateFile(p)         fio_create(p)
 #define FIO_CreateFileOrAppend(p) fio_append(p)
 
+/* CL6 (05.10.) — POCET ULOH DryOS. CL5: prehravac „cannot start player tasks (5)“ = tabulka uloh PLNA (104/104, ML 24 / Canon 80),
+ * prehravac potrebuje 4. Roste pocet s REC (unik), nebo je plna od startu? ⇒ pocet v BOOTFIX (konec uvodni obrazovky), v hlavicce
+ * kazdeho LVR a pri startu prehravace. struct = task_attr_str (src/tasks.h), jen cteni. */
+extern unsigned int task_max;
+extern int is_taskid_valid(int unk, int task_id, void *task_attr);
+typedef struct { unsigned int entry, args, stack, size, used; char *name; unsigned int off_18, flags; unsigned char wait_id, pri, state, fpu; unsigned int id; } tattr_t;
+static int task_is_ml(const char *nm) { return nm[0] >= 'a' && nm[0] <= 'z' && strcmp(nm, "idle") && strcmp(nm, "systemtask"); }
+static void tasks_count(int *all, int *ml)
+{
+    tattr_t a; *all = 0; *ml = 0;
+    for (int id = 1; id <= (int)task_max; id++) {
+        if (is_taskid_valid(1, id, &a) != 0) continue;
+        (*all)++; if (task_is_ml(a.name ? a.name : "?")) (*ml)++;
+    }
+}
+
 /* ══ B1306 — ZIVY LV BUFFER (oprava cele tridy mereni) ════════════════════════
  * Dosud se cetl GLOBAL `vram_lv.vram` primo. Jenze ten plni az `get_yuv422_vram()`
  * (src/vram.c:509) a cam_dump ji NIKDY nevolal ⇒ struktura drzela hodnotu, kterou
@@ -4115,6 +4131,7 @@ static const char *cs_nm[CS_NV + 14] = { "engio_calls","h3_seen","h3_sub","h4_es
     "call_sslt","call_engio","call_b4","call_edo","call_gen","call_rov","call_sed","call_ssd","call_vbuf","call_pya_gr","call_pya_aw","call_vbt","call_sel","call_vsp" };
 static void rl_write(uint32_t t0)
 {
+    int lvr_tall, lvr_tml; tasks_count(&lvr_tall, &lvr_tml);   /* CL6 */
     char fn[32]; uint32_t sz; int i;
     for (i = 0; i < 100; i++) { snprintf(fn, sizeof(fn), "ML/LOGS/LVR%02d.TXT", i); if (FIO_GetFileSize(fn, &sz) != 0) break; }
     if (i >= 100) { NotifyBox(4000, "LVR00..99 plne - smaz ML/LOGS/LVR*"); return; }
@@ -4122,8 +4139,8 @@ static void rl_write(uint32_t t0)
     rl_len = 0;
     FILE *f = (FILE *)1;   /* PL71: vse do rl_buf, na kartu az na konci jednim zapisem */
     char b[320]; int n;
-    n = snprintf(b, sizeof(b), LVFIX_BUILD " %s | REC start t=%d ms | start-skip %d | early-abort %d | rov preskoceno %d listu %d rychle %d prenauc %d | ZAHOZENO %d (z toho fl0 %d, fl4/8 %d; skip_fn %x) | flicker OFF %d/%d tab=%x +4=%x puvodni=%x | abort ch4 %d (selhal %d) | fix=%d arb=%d | konzole @%x idx @%x (idx=%d) | CL2 fio blok %d (za REC %d)\n",
-                 fn, (int)t0, (int)rs_sk, (int)sw_early, (int)rc_skip, (int)rc_used, (int)rc_fast, (int)rc_relearn, (int)sk_n, (int)sk_n0, (int)sk_n4, (unsigned)sk_fn, (int)flk_n, (int)flk_rest, (unsigned)flk_cur, (unsigned)flk_cur4, (unsigned)flk_orig, (int)sw_ab, (int)sw_abf, (int)lvfix_on, (int)lvfix_arb, (unsigned)cs_buf, (unsigned)cs_idx, cs_idx ? (int)MEM(cs_idx) : -1, (int)fio_blk, (int)fio_blk_rec);
+    n = snprintf(b, sizeof(b), LVFIX_BUILD " %s | REC start t=%d ms | start-skip %d | early-abort %d | rov preskoceno %d listu %d rychle %d prenauc %d | ZAHOZENO %d (z toho fl0 %d, fl4/8 %d; skip_fn %x) | flicker OFF %d/%d tab=%x +4=%x puvodni=%x | abort ch4 %d (selhal %d) | fix=%d arb=%d | konzole @%x idx @%x (idx=%d) | CL2 fio blok %d (za REC %d) | CL6 uloh %d/%d (ML %d)\n",
+                 fn, (int)t0, (int)rs_sk, (int)sw_early, (int)rc_skip, (int)rc_used, (int)rc_fast, (int)rc_relearn, (int)sk_n, (int)sk_n0, (int)sk_n4, (unsigned)sk_fn, (int)flk_n, (int)flk_rest, (unsigned)flk_cur, (unsigned)flk_cur4, (unsigned)flk_orig, (int)sw_ab, (int)sw_abf, (int)lvfix_on, (int)lvfix_arb, (unsigned)cs_buf, (unsigned)cs_idx, cs_idx ? (int)MEM(cs_idx) : -1, (int)fio_blk, (int)fio_blk_rec, lvr_tall, (int)task_max, lvr_tml);
     rl_app(b, n);
     n = snprintf(b, sizeof(b), "\n=== PO REC (PL68): cbr %d obnov %d | pred: full/s %d rows %d duvod %x (1 pset 2 gate 4 full 8 rows 16 frozen) | reinit %d | po reinitu full/s %d ===\n",
                  (int)pr_cbr, (int)pr_n, (int)(pr_full0 & 0xFFFFu), (int)pr_rows0, (unsigned)pr_why, (int)pr_bounce, pr_full1 ? (int)(pr_full1 & 0xFFFFu) : -1);
@@ -4432,7 +4449,9 @@ static void bs_task(void *unused)   /* PL43: hlidac kazdych 25 ms — BMP vrstva
         msleep(25);
     }
 }
-static void bs_end(void) { be_dump(); be_remove(); bs_active = 0; if (!gui_menu_shown()) bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); if (bs_fb_off) { if (!fb_by_bounce) canon_gui_enable_front_buffer(0); bs_fb_off = 0; } bars_burst((uint32_t)get_ms_clock()); }
+static void bs_end(void) { { int a, m; tasks_count(&a, &m); FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
+    if (f) { char b[80]; int n = snprintf(b, sizeof(b), "CL6 uloh po startu %d/%d (ML %d)\n", a, (int)task_max, m); FIO_WriteFile(f, b, n); FIO_CloseFile(f); } }
+    be_dump(); be_remove(); bs_active = 0; if (!gui_menu_shown()) bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); if (bs_fb_off) { if (!fb_by_bounce) canon_gui_enable_front_buffer(0); bs_fb_off = 0; } bars_burst((uint32_t)get_ms_clock()); }
 static void bootscr_step(uint32_t now)
 {
     if (!bs_active) return;

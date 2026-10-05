@@ -1124,6 +1124,7 @@ static void pl_session(void)
     {   static ser_var_t v; v = ser_TB1; v.fl |= SV_SEQ; v.frames = 200000u; v.name = "PREHRAVAC";
         {   uint32_t tw = (uint32_t)get_ms_clock(); while (cbars_alive && (uint32_t)get_ms_clock() - tw < 200u) msleep(10); }   /* PL61: uloha lisit skoncila (slot) */
         if (xs_on) { pl_xs_style = 1; xs_stop(0); }   /* PX4: PX3 pl_dec = 5 (task_create SELHAL ⇒ stojici 1. snimek, galerie mrtva) — slot drzela uloha pl_loading (jako PL57 lvfix_cbars) ⇒ predat obrazovku pl_draw a ulohu ukoncit PRED ulohami prehravace */
+        { int a, m; tasks_count(&a, &m); SP("CL6 uloh pred startem prehravace %d/%d (ML %d)\n", a, (int)task_max, m); }
         void *ta = task_create("pl_rdA", 0x1e, 0x2000, pl_reader_task, (void *)0);
         void *tb = task_create("pl_rdB", 0x1e, 0x2000, pl_reader_task, (void *)1);
         void *td = task_create("pl_dec", 0x1e, 0x2000, pl_dec_task, 0);
@@ -1716,21 +1717,24 @@ static void pl_draw(uint32_t now)
 }
 /* CL5 (05.10.) — task_create pl_dec = 5 (STABLE_2, GL6, CL4: po vice REC / Raw detect error) = zadny volny slot uloh.
  * Kdo je drzi: vypis ulohy ML (male jmeno) — id, priorita, stav (0 ready 1 wait 2 susp), wait_id (0 sleep 1 sem 2 flag 3 sendmq 4 recvmq 5 mutex). */
-extern unsigned int task_max;
-extern int is_taskid_valid(int unk, int task_id, void *task_attr);
-static void pl_tasks_dump(void)
+static void pl_tasks_dump(void)   /* CL6: i ulohy Canonu (jen jmena), tattr_t/task_is_ml v lvfix.c */
 {
-    struct { unsigned int entry, args, stack, size, used; char *name; unsigned int off_18, flags; unsigned char wait_id, pri, state, fpu; unsigned int id; } a;
-    int nall = 0, nml = 0;
-    SP("ULOHY ML (task_max %d): jmeno id pri stav wait\n", (int)task_max);
+    tattr_t a; int nall = 0, nml = 0;
+    SP("ULOHY ML (task_max %d): jmeno pri stav wait\n", (int)task_max);
     for (int id = 1; id <= (int)task_max; id++) {
         if (is_taskid_valid(1, id, &a) != 0) continue;
         nall++;
         const char *nm = a.name ? a.name : "?";
-        if (nm[0] < 'a' || nm[0] > 'z' || !strcmp(nm, "idle") || !strcmp(nm, "systemtask")) continue;
-        nml++; SP("  %s %x %x %d %d\n", nm, a.id, a.pri, a.state, a.wait_id);
+        if (!task_is_ml(nm)) continue;
+        nml++; SP("  %s %x %d %d\n", nm, a.pri, a.state, a.wait_id);
     }
-    SP("ULOHY celkem %d, z toho ML %d\n", nall, nml);
+    SP("ULOHY CANON:");
+    for (int id = 1; id <= (int)task_max; id++) {
+        if (is_taskid_valid(1, id, &a) != 0) continue;
+        const char *nm = a.name ? a.name : "?";
+        if (!task_is_ml(nm)) SP(" %s", nm);
+    }
+    SP("\nULOHY celkem %d, z toho ML %d\n", nall, nml);
 }
 /* ── klavesy ── */
 static unsigned int pl_keypress(unsigned int key)
