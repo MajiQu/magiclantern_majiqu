@@ -5894,11 +5894,21 @@ static void hm_step(uint32_t now)
  * nebo otisk obrazu stoji (wd_frozen), nebo rl_task 3 s bez tepu. Kresli 1×/500 ms; rl_task (zije-li) po 5 s 1× pripise
  * do BOOTFIX.TXT stav + registry odlisne od reference (bs_regs_log) — jen mimo REC (fio_ok). */
 static volatile uint32_t rl_beat = 0, hd_since = 0, hd_log = 0, hd_shown = 0;
-static char hd_line[3][96];
+static char hd_line[5][96];
+/* CL8 (05.10.) — CASOVA OSA 1×/s (kruh 30 s) pro zamrznuti po ML menu: CL7 user jen otevrel+zavrel ML menu (bez zmeny ⇒ crop_rec
+ * NErestartuje LV) a obraz se rozpadl; fz 1 pri 25 plnych/s, registry FIRE = reference, ch4 pak „bezi dal“ (nelze zastavit RAW).
+ * Pri zamrznuti se kruh zapise do BOOTFIX: menu/GUI rezim, lv/pauza, sw/full za s, fz, ch4 stav/ukazatel/velikost (C0F04410 yb<<16|xb), 6804. */
+#define HT_N 30
+typedef struct { uint32_t t, ch4st, ch4p, ch4sz, r6804; uint16_t sw, full; uint8_t menu, gm, lvp, fz; } ht_t;
+static ht_t ht[HT_N]; static volatile uint32_t ht_n = 0;
 static void hm_lv_step(uint32_t now)
 {
     static uint32_t t1 = 0, sw1 = 0, cf1 = 0, hd1 = 0, sws = 0, cfs = 0, hds = 0, drawn = 0, bad_since = 0;
-    if (now - t1 >= 1000u) { sws = sw_n - sw1; cfs = ser_cf - cf1; hds = hd_n - hd1; sw1 = sw_n; cf1 = ser_cf; hd1 = hd_n; t1 = now; }
+    if (now - t1 >= 1000u) { sws = sw_n - sw1; cfs = ser_cf - cf1; hds = hd_n - hd1; sw1 = sw_n; cf1 = ser_cf; hd1 = hd_n; t1 = now;
+        ht_t *e = &ht[ht_n % HT_N]; ht_n++;   /* CL8 */
+        e->t = now; e->ch4st = MEM(0xC0F04400u); e->ch4p = MEM(0xC0F04408u); e->ch4sz = MEM(0xC0F04410u); e->r6804 = (uint32_t)shamem_read(0xC0F06804u);
+        e->sw = (uint16_t)sws; e->full = (uint16_t)cfs; e->menu = (uint8_t)gui_menu_shown(); e->gm = (uint8_t)MEM(0x26574u);   /* CURRENT_GUI_MODE (platform/5D3.123/consts.h, RAM Canonu) */
+        e->lvp = (uint8_t)((lv ? 1 : 0) | (LV_PAUSED ? 2 : 0) | (RECORDING ? 4 : 0)); e->fz = (uint8_t)wd_frozen; }
     uint32_t rl_age = rl_beat ? now - rl_beat : 0;
     int scope = lvfix_on && lv && !RECORDING && !LV_PAUSED && !gui_menu_shown() && !pl_on && !ser_on && !bs_active && lv_dispsize == 1;
     int bad = scope && (sws == 0u || cfs * 2u < sws || wd_frozen || rl_age >= 3000u);
@@ -5916,12 +5926,11 @@ static void hm_lv_step(uint32_t now)
     snprintf(hd_line[0], sizeof(hd_line[0]), "%s LV FREEZE %ds rl %dms lb %d/%d", LVFIX_BUILD, (int)((now - hd_since) / 1000u), (int)rl_age, (int)lb_ph, (int)lb_n);
     snprintf(hd_line[1], sizeof(hd_line[1]), "sw/s %d full/s %d hd/s %d rows %d fz %d", (int)sws, (int)cfs, (int)hds, (int)dv_lastrows, (int)wd_frozen);
     snprintf(hd_line[2], sizeof(hd_line[2]), "wd on %d have %d n %d why %d bad %d | pr %d", wd_menu, (int)wd_have, (int)wd_n, (int)wd_why, (int)wd_badrun, (int)pr_state);
+    snprintf(hd_line[3], sizeof(hd_line[3]), "ch4 %x p %x sz %x 0A %x 6804 %x SD %x/%x", (unsigned)MEM(0xC0F04400u), (unsigned)MEM(0xC0F04408u), (unsigned)MEM(0xC0F04410u),
+             (unsigned)MEM(0xC0F04A08u), (unsigned)shamem_read(0xC0F06804u), (unsigned)s50, (unsigned)s4c);
+    snprintf(hd_line[4], sizeof(hd_line[4]), "diff%s", wd_have ? (n ? d : " none") : " (wd not learned)");
     int fnt = FONT(FONT_MED, COLOR_WHITE, COLOR_BLACK);
-    bmp_printf(fnt, 0,  60, "%s            ", hd_line[0]);
-    bmp_printf(fnt, 0,  84, "%s            ", hd_line[1]);
-    bmp_printf(fnt, 0, 108, "%s            ", hd_line[2]);
-    bmp_printf(fnt, 0, 132, "ch4 %x 0A %x 6804 %x SD %x/%x    ", (unsigned)MEM(0xC0F04400u), (unsigned)MEM(0xC0F04A08u), (unsigned)shamem_read(0xC0F06804u), (unsigned)s50, (unsigned)s4c);
-    bmp_printf(fnt, 0, 156, "diff%s            ", wd_have ? (n ? d : " none") : " (wd not learned)");
+    for (int k = 0; k < 5; k++) bmp_printf(fnt, 0, 60 + 24 * k, "%s            ", hd_line[k]);
 }
 static void hd_log_step(uint32_t now)   /* z rl_task: 1× za epizodu, 5 s od zacatku */
 {
@@ -5929,7 +5938,14 @@ static void hd_log_step(uint32_t now)   /* z rl_task: 1× za epizodu, 5 s od zac
     hd_log = 1;
     bs_regs_log("LV FREEZE (CL3)");
     FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
-    char b[300]; int n = snprintf(b, sizeof(b), "  %s\n  %s\n  %s\n", hd_line[0], hd_line[1], hd_line[2]);
+    static char b[2600]; int n = 0;
+    for (int k = 0; k < 5; k++) n += snprintf(b + n, sizeof(b) - n, "  %s\n", hd_line[k]);
+    n += snprintf(b + n, sizeof(b) - n, "  CL8 osa (t_ms menu gm lv|pau<<1|rec<<2 sw full fz ch4st ch4p ch4sz 6804):\n");
+    uint32_t i0 = ht_n > HT_N ? ht_n - HT_N : 0;
+    for (uint32_t i = i0; i < ht_n && n < (int)sizeof(b) - 90; i++) { ht_t *e = &ht[i % HT_N];
+        n += snprintf(b + n, sizeof(b) - n, "  %d %d %d %d %d %d %d %x %x %x %x\n", (int)e->t, e->menu, e->gm, e->lvp, e->sw, e->full, e->fz,
+                      (unsigned)e->ch4st, (unsigned)e->ch4p, (unsigned)e->ch4sz, (unsigned)e->r6804); }
+    if (n >= (int)sizeof(b)) n = (int)sizeof(b) - 1;
     FIO_WriteFile(f, b, n); FIO_CloseFile(f);
 }
 #include "lvfix_play.inc"   /* PL1 — prehravac MLV (03.10.) */
