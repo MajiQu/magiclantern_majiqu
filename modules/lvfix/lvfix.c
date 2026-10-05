@@ -134,6 +134,23 @@ static volatile int cbars_alive = 0;    /* PL61 */
 extern uint32_t edmac_get_base(uint32_t channel);
 static volatile int lvfix_blocked = 0;   /* 1 = nacten cam_dump ⇒ lvfix neaktivni */
 
+/* CL2 (05.10.) — POJISTKA ZAPISU NA KARTU pro cely lvfix. PL67 (04.10.): nas FIO zapis soubezne s mlv_lite (CF+SD) ⇒ „busy“,
+ * REC nejde zastavit ani vypnout ⇒ baterka. CL1 brana: v 1x3 2/3 starty REC presne takhle; uvodni obrazovka (bs) pri strop 15 s
+ * zapisovala BOOTFIX i za REC (bs_regs_log/be_dump bez hradla). Misto hradla v kazde funkci: kazde vytvoreni souboru lvfix jde
+ * pres fio_ok() — za REC a 6 s po stisku klavesy zaznamu (PREPARING, mlv_lite zaklada soubory) se NEzapise nic, jen se pocita. */
+static volatile uint32_t hm_kt = 0;           /* cas posledniho stisku klavesy zaznamu (LV/REC), viz hm_key() */
+static volatile uint32_t fio_blk = 0, fio_blk_rec = 0;
+static int fio_ok(void)
+{
+    if (RECORDING) { fio_blk++; fio_blk_rec++; return 0; }
+    if (hm_kt && (uint32_t)get_ms_clock() - hm_kt < 6000u) { fio_blk++; return 0; }
+    return 1;
+}
+static FILE *fio_create(const char *p)        { return fio_ok() ? FIO_CreateFile(p) : 0; }
+static FILE *fio_append(const char *p)        { return fio_ok() ? FIO_CreateFileOrAppend(p) : 0; }
+#define FIO_CreateFile(p)         fio_create(p)
+#define FIO_CreateFileOrAppend(p) fio_append(p)
+
 /* ══ B1306 — ZIVY LV BUFFER (oprava cele tridy mereni) ════════════════════════
  * Dosud se cetl GLOBAL `vram_lv.vram` primo. Jenze ten plni az `get_yuv422_vram()`
  * (src/vram.c:509) a cam_dump ji NIKDY nevolal ⇒ struktura drzela hodnotu, kterou
@@ -4103,8 +4120,8 @@ static void rl_write(uint32_t t0)
     rl_len = 0;
     FILE *f = (FILE *)1;   /* PL71: vse do rl_buf, na kartu az na konci jednim zapisem */
     char b[320]; int n;
-    n = snprintf(b, sizeof(b), LVFIX_BUILD " %s | REC start t=%d ms | start-skip %d | early-abort %d | rov preskoceno %d listu %d rychle %d prenauc %d | ZAHOZENO %d (z toho fl0 %d, fl4/8 %d; skip_fn %x) | flicker OFF %d/%d tab=%x +4=%x puvodni=%x | abort ch4 %d (selhal %d) | fix=%d arb=%d | konzole @%x idx @%x (idx=%d)\n",
-                 fn, (int)t0, (int)rs_sk, (int)sw_early, (int)rc_skip, (int)rc_used, (int)rc_fast, (int)rc_relearn, (int)sk_n, (int)sk_n0, (int)sk_n4, (unsigned)sk_fn, (int)flk_n, (int)flk_rest, (unsigned)flk_cur, (unsigned)flk_cur4, (unsigned)flk_orig, (int)sw_ab, (int)sw_abf, (int)lvfix_on, (int)lvfix_arb, (unsigned)cs_buf, (unsigned)cs_idx, cs_idx ? (int)MEM(cs_idx) : -1);
+    n = snprintf(b, sizeof(b), LVFIX_BUILD " %s | REC start t=%d ms | start-skip %d | early-abort %d | rov preskoceno %d listu %d rychle %d prenauc %d | ZAHOZENO %d (z toho fl0 %d, fl4/8 %d; skip_fn %x) | flicker OFF %d/%d tab=%x +4=%x puvodni=%x | abort ch4 %d (selhal %d) | fix=%d arb=%d | konzole @%x idx @%x (idx=%d) | CL2 fio blok %d (za REC %d)\n",
+                 fn, (int)t0, (int)rs_sk, (int)sw_early, (int)rc_skip, (int)rc_used, (int)rc_fast, (int)rc_relearn, (int)sk_n, (int)sk_n0, (int)sk_n4, (unsigned)sk_fn, (int)flk_n, (int)flk_rest, (unsigned)flk_cur, (unsigned)flk_cur4, (unsigned)flk_orig, (int)sw_ab, (int)sw_abf, (int)lvfix_on, (int)lvfix_arb, (unsigned)cs_buf, (unsigned)cs_idx, cs_idx ? (int)MEM(cs_idx) : -1, (int)fio_blk, (int)fio_blk_rec);
     rl_app(b, n);
     n = snprintf(b, sizeof(b), "\n=== PO REC (PL68): cbr %d obnov %d | pred: full/s %d rows %d duvod %x (1 pset 2 gate 4 full 8 rows 16 frozen) | reinit %d | po reinitu full/s %d ===\n",
                  (int)pr_cbr, (int)pr_n, (int)(pr_full0 & 0xFFFFu), (int)pr_rows0, (unsigned)pr_why, (int)pr_bounce, pr_full1 ? (int)(pr_full1 & 0xFFFFu) : -1);
@@ -4298,6 +4315,7 @@ static volatile uint32_t bs_pr_n = 0;
 static volatile int bs_active = 1, bs_closing = 0; static volatile uint32_t bs_close_t = 0; static volatile uint32_t bs_t0 = 0, bs_lv0 = 0, bs_ok_s = 0, bs_fix_n = 0, bs_last_sec = 0;
 static void bs_regs_log(const char *why)
 {
+    if (!fio_ok()) return;   /* CL2: i cteni FIREREF ne za REC / startu REC */
     uint32_t ref[WD_NR]; int have = 0;
     {   char b[400]; memset(b, 0, sizeof(b));
         if (read_file("ML/DATA/FIREREF.TXT", b, sizeof(b) - 1) > 0) { char *q = b; have = 1;
@@ -5808,6 +5826,44 @@ static int rr_busy(uint32_t now)
     if (pr_state) return 1;
     return after && rl_state == 2;
 }
+/* CL2 (05.10.) — HLIDAC ZASEKNUTI REC na displeji (jen cte, nic nezapisuje). CL1 brana: v 1x3 2/3 starty REC — cas nebezi,
+ * „busy“, REC nejde zastavit ⇒ baterka; log nevznikne. Kresli JEN ve stavu zaseknuti (periodicke kresleni za REC = ASSERT, PL61):
+ *   A start: klavesa zaznamu mimo REC a po 4 s RECORDING stale 0      B snimky: RECORDING, ale 2 s zadny STOP list (sw_n stoji)
+ *   C stop:  klavesa za REC a po 6 s RECORDING stale 1
+ * User displej vyfoti. Radky: stav GUI/zamku, citace snimku a zasahu lvfix do startu klipu, ch4/develop, zamek SD + pojistka FIO. */
+static volatile uint32_t hm_ks = 0, hm_sw0 = 0, hm_sw_t = 0, hm_sw_last = 0, hm_n = 0;
+static void hm_key(unsigned int key)   /* z pl_keypress, az za zamkem „Saving“ (spolknuty stisk se nepocita) */
+{
+    if (key != MODULE_KEY_LV && key != MODULE_KEY_REC) return;
+    uint32_t now = (uint32_t)get_ms_clock();
+    if (RECORDING) hm_ks = now ? now : 1u;          /* stop */
+    else { hm_kt = now ? now : 1u; hm_ks = 0; }     /* start (otevre i 6s okno pojistky FIO) */
+    hm_sw0 = sw_n;
+}
+static void hm_step(uint32_t now)
+{
+    static uint32_t drawn = 0;
+    if (sw_n != hm_sw_last) { hm_sw_last = sw_n; hm_sw_t = now; }
+    const char *why = 0; uint32_t since = 0;
+    if (hm_kt && !RECORDING && !hm_ks && now - hm_kt >= 4000u && now - hm_kt < 120000u && lv && !gui_menu_shown()) { why = "A start"; since = hm_kt; }
+    else if (RECORDING && SK_MODE() && hm_sw_t && now - hm_sw_t >= 2000u) { why = "B frames"; since = hm_sw_t; }
+    else if (hm_ks && RECORDING && now - hm_ks >= 6000u) { why = "C stop"; since = hm_ks; }
+    if (RECORDING && hm_kt) hm_kt = 0;               /* start probehl */
+    if (!RECORDING && hm_ks) hm_ks = 0;              /* stop probehl */
+    if (!why || now - drawn < 500u) return;
+    drawn = now; hm_n++;
+    uint32_t dev = MEM(0x39960u + 4u), s50 = 0xFFu, s4c = 0xFFu;   /* SD: reference_SD_cteni_zamceny_priznak_sdReadBlk */
+    if (dev >= 0x1000u && dev < 0x20000000u) { s50 = MEM(dev + 0x50u); s4c = MEM(dev + 0x4Cu); }
+    int fnt = FONT(FONT_MED, COLOR_WHITE, COLOR_BLACK);
+    bmp_printf(fnt, 0,  60, "%s HANG %s %ds #%d                    ", LVFIX_BUILD, why, (int)((now - since) / 1000u), (int)hm_n);
+    bmp_printf(fnt, 0,  84, "REC %d lv %d pau %d menu %d rr %d bs %d pr %d pl %d    ", (int)RECORDING, (int)lv, (int)LV_PAUSED, (int)gui_menu_shown(),
+               rr_busy(now), (int)bs_active, (int)pr_state, (int)pl_on);
+    bmp_printf(fnt, 0, 108, "sw %d (+%d) rs %d hd %d hsk %d          ", (int)sw_n, (int)(sw_n - hm_sw0), (int)rs_n, (int)hd_n, (int)hd_skip);
+    bmp_printf(fnt, 0, 132, "early %d ab %d/%d to %d sk %d rsk %d       ", (int)sw_early, (int)sw_ab, (int)sw_abf, (int)sw_to, (int)sk_n, (int)rs_sk);
+    bmp_printf(fnt, 0, 156, "ch4 %x p %x dev %d fz %d 6804 %x   ", (unsigned)MEM(0xC0F04400u), (unsigned)MEM(0xC0F04408u), (int)dv_lastrows,
+               (int)wd_frozen, (unsigned)shamem_read(0xC0F06804u));
+    bmp_printf(fnt, 0, 180, "SD 50=%x 4C=%x | fio blk %d rec %d       ", (unsigned)s50, (unsigned)s4c, (int)fio_blk, (int)fio_blk_rec);
+}
 #include "lvfix_play.inc"   /* PL1 — prehravac MLV (03.10.) */
 static MENU_UPDATE_FUNC(ser_menu_upd) { MENU_SET_RINFO("%s", ser_stat); }
 /* PLAY15 — ZAZNAMNIK CANON PAMETOVE CESTY: vicenasobna expozice (foto) pouziva EekoRshdShrekPathForMulExp (ARM otevreni ff512f78).
@@ -5984,6 +6040,7 @@ static void rl_task(void *unused)
         bootdly_step(now);   /* PL35 */
         heapwatch_step(now);   /* PL37 */
         bootscr_step(now);   /* PL39 */
+        hm_step(now);        /* CL2: hlidac zaseknuti REC */
         /* PL68: obnova FIRE po REC — 1: cekat na bezici LV; 2 s mereni (dv_s_* 1×/s); nezdravy ⇒ lv_bounce (MENU ⇒ zkouset do 10 s) */
         if (!pr_cbr && was && !RECORDING) { pr_state = 1; pr_t = now; pr_n++; pr_bounce = 0; pr_full0 = pr_rows0 = pr_full1 = 0; pr_why = 0; }   /* bez callbacku: konec RECORDING */
         /* PL80: tataz kontrola zdravi FIRE i po KAZDEM jinem startu LV (Crop mood restart 3x3 -> 1x3, Canon MENU) — dosud jen

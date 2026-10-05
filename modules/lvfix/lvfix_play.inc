@@ -1721,6 +1721,7 @@ static unsigned int pl_keypress(unsigned int key)
     if (!pl_on && xs_on && key) return 0;   /* PX2: prepinani rezimu pod „Loading“ */
     if (!pl_on) {
         if ((key == MODULE_KEY_LV || key == MODULE_KEY_REC) && !gui_menu_shown() && rr_busy((uint32_t)get_ms_clock())) { NotifyBox(1200, RR_TEXT); return 0; }   /* PL83/PL84 */
+        hm_key(key);   /* CL2 */
         if (pl_req && !gui_menu_shown() && key == MODULE_KEY_PLAY) { pl_req = 0; pl_clear = 1; snprintf(pl_stat, sizeof(pl_stat), "cancelled: %s", pl_why[0] ? pl_why : "-"); return 0; }
         if (!pl_req && pl_playbtn && key == MODULE_KEY_PLAY && pl_ready()) { pl_gal_start = 0; pl_menu_sel = 0; pl_req_key = 1; pl_req = 1; return 0; }   /* PL16: PLAY v 1x3 LV ⇒ rovnou prehravac nejnovejsiho klipu (galerie jen lupa); jinde Canon */
         return 1; }   /* PL1d: MENU uz nerusi (otevreni menu = kontrola stavu) */
