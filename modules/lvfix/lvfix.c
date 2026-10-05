@@ -72,7 +72,7 @@ static volatile int lvfix_hold = 0;   /* PL35: odklad FIRE po startu (obcasny pa
  * pad IN-A = nativni stin + 3 radky (stejny vztah jako 1x3: 0x08E50002 → 0x08E80002, 0x08E80000 → 0x08EB0000),
  * RD radku = H + 62 (1x3: 2280 + 62 = 2342), sady pyramidy A/B nauceny ze zprav developu pred testem (FIRE pool v nativu neni).
  * pl_nat = sezeni bezi v nativu; vsechny hodnoty 1x3 cesty zustavaji beze zmeny, kdyz pl_nat == 0. */
-static volatile int pl_nat = 0, pn_learn = 0;
+static volatile int pn_learn = 0;
 static volatile uint32_t pn_80 = 0, pn_88 = 0, pn_90 = 0, pn_94 = 0;   /* nativni stin IN-A pred testem */
 static volatile uint32_t pn_L0[2], pn_nL = 0, pn_span = 0;             /* adresy L0 sad A/B (zprava developu +0x1C) */
 /* PL88: PL87 substituoval kazdy snimek (~4 pole) ⇒ strobo. V nativu Canon sady STRIDA (Shrek pise jednu, develop cte hotovou
@@ -82,15 +82,46 @@ static volatile uint32_t pn_prev = 0, pn_same = 0, pn_chg = 0, pn_eq = 0;
 #define PN_DN 96
 static uint32_t pn_dt[PN_DN], pn_dv[PN_DN], pn_dx[PN_DN]; static volatile uint32_t pn_dn = 0;   /* t_us | typ<<31 (1 = zprava developu), hodnota, set|nsub<<8|same<<16 */
 static inline void pn_d(uint32_t typ, uint32_t v, uint32_t x) { uint32_t i = pn_dn; if (i < PN_DN) { pn_dt[i] = ((uint32_t)get_us_clock() & 0x7FFFFFFFu) | (typ << 31); pn_dv[i] = v; pn_dx[i] = x; pn_dn = i + 1; } }
+/* GL5 (05.10.) — DESKRIPTOR REZIMU LV (lv_geo). Vse, cim se sezeni prehravace/galerie lisi podle bezici LV, je na JEDNOM
+ * miste: HW cesta (pad IN-A + navrat, radku RD), umisteni dekodu, geometrie galerie ve slotu, uklid slotu, prizvaky.
+ * UI (galerie, popisky, OSD) pracuje v souradnicich LCD/BMP a ve slotu jen pres lg->… ⇒ novy rezim = novy deskriptor
+ * (plnic), ne nove vetve v UI. Rezim se resi jen pri prehrani klipu jineho typu (pl_kind_of ⇒ prepnuti, PX1).
+ * lg_13 = 1x3 FIRE (konstanty), lg_nat = nativ 1080p (stin IN-A + mapovani ML). Mimo sezeni lg = &lg_13 (= driv pl_nat 0).
+ * Instance + UI funkce v lvfix_play.inc. Chovani beze zmeny proti GL4 (refaktor). */
+enum { LVM_NONE = 0, LVM_13 = 1, LVM_NAT = 2 };   /* = typ klipu (pl_kind_of) */
+enum { LGP_80, LGP_88, LGP_94HI, LGR_80, LGR_88, LGR_90, LGR_94 };   /* pad IN-A (LGP_*) a navrat (LGR_*) */
+struct ser_mlv_s;
+struct lv_geo {
+    int kind; const char *name;
+    uint32_t r6804;                                    /* 6804 bezici LV daneho rezimu (0 = urcuje lvfix_tgt13) */
+    uint32_t (*pad)(int k);                            /* HW: hodnoty IN-A (LGP_* / LGR_*) */
+    uint32_t (*rd_yb)(uint32_t yb);                    /* HW: radku RD e2_hook (yb = 1x3 hodnota podle buildu) */
+    int (*fits)(struct ser_mlv_s *m);                  /* klip jde prehrat v tomto rezimu (po pl_head) */
+    uint32_t (*doff)(void);                            /* cil dekodu ve slotu (bajty) */
+    void (*cell)(int c, uint32_t *xa, int *ra, uint32_t *h);   /* dlazdice galerie ⇒ slot: x px (nasobek 8), radek, vyska */
+    void (*clear)(uint8_t *slot);                      /* galerie: cely viditelny slot na cerno */
+    void (*wipe)(uint8_t *slot);                       /* pred prehranim: co klip nepokryje */
+    int (*enter)(void);                                /* start sezeni: nacteni geometrie (1 OK, 0 = zprava uz nastavena) */
+    int border;                                        /* tloustka ramecku vyberu (radky slotu) */
+    int resample;                                      /* 1 = nahled svisle prevzorkovat na vysku bunky */
+    int fire_pools;                                    /* 1 = FIRE pouziva pool A/B bez alokace ⇒ kontrola prekryvu */
+    int calib;                                         /* 1 = smi kalibrovat dekoder (pauza LV + porovnani) */
+    int thm_on_play;                                   /* 1 = .THM z 1. snimku pri prehravani */
+    int gal_any;                                       /* 1 = studeny start galerie s jakymkoli klipem (gal_fit) */
+    const char *no_clip;                               /* hlaska: zadny prehratelny klip */
+};
+static const struct lv_geo lg_13, lg_nat;              /* definice v lvfix_play.inc */
+static const struct lv_geo * volatile lg = &lg_13;
+#define pl_nat (lg->kind == LVM_NAT)
 #define PL_HW_ON (lvfix_on || pl_nat)
 #define PN_H() ((pn_94 >> 16) & 0x1FFFu)
-static inline uint32_t tb_80(void)   { return pl_nat ? pn_80 + 0x30000u : 0x08E80002u; }       /* pad IN-A (H) */
-static inline uint32_t tb_88(void)   { return pl_nat ? (pn_88 | 0x100u) : 0x00020130u; }
-static inline uint32_t tb_94hi(void) { return pl_nat ? ((PN_H() + 3u) << 16) : 0x08EB0000u; }   /* H + 3 */
-static inline uint32_t tbr_80(void)  { return pl_nat ? pn_80 : 0x08E50002u; }                  /* navrat (1x3: FIRE hodnoty jako dosud) */
-static inline uint32_t tbr_88(void)  { return pl_nat ? pn_88 : 0x00020030u; }
-static inline uint32_t tbr_90(void)  { return pl_nat ? pn_90 : 0u; }
-static inline uint32_t tbr_94(void)  { return pl_nat ? pn_94 : 0x08E80000u; }
+static inline uint32_t tb_80(void)   { return lg->pad(LGP_80); }      /* pad IN-A (H) */
+static inline uint32_t tb_88(void)   { return lg->pad(LGP_88); }
+static inline uint32_t tb_94hi(void) { return lg->pad(LGP_94HI); }    /* H + 3 */
+static inline uint32_t tbr_80(void)  { return lg->pad(LGR_80); }      /* navrat */
+static inline uint32_t tbr_88(void)  { return lg->pad(LGR_88); }
+static inline uint32_t tbr_90(void)  { return lg->pad(LGR_90); }
+static inline uint32_t tbr_94(void)  { return lg->pad(LGR_94); }
 /* R169 (03.10.) — FIRE i pro 1x3 s pomerem (2.39/2.35/16:9) 24p: crop_rec pise 6804 = 0x093A011B (readout 2362 r.,
  * sirka stejna 0x11B = 2080 px, Timer B stejny 0xA27) a HEAD3 713C = 0x93A. Sada FIRE (08184 2309, SSLT 2272, DEV 2266,
  * HEAD3 0x930) lezi cela pod 2362 ⇒ beze zmeny. 25p (0x08D6/0x08F8, 2262/2296 r.) NE — 08184 2309 je nad readoutem. */
@@ -1780,7 +1811,7 @@ static void (* volatile sk_fn)(uint32_t) = 0;
  * pak „Compression error -3 at frame 1“ (FIRE_BETA i PL50/PL64, logy 03.–04.10.; kazdy klip nahodne, ne „3. klip“).
  * Zahodit vadny snimek JEN v prvnich RS_START_N snimcich klipu (= zaznam zacne o snimek pozdeji, uprostred klipu se dal NEzahazuje). */
 #define RS_START_N 4u
-#define LVFIX_BUILD "GL2"
+#define LVFIX_BUILD "GL4"
 static volatile uint32_t rs_n = 0, rs_was = 0, rs_sk = 0, sw_early = 0;   /* PL69: sw_early = predcasne aborty r<2375 */   /* snimku (STOP listu) od startu REC, zahozeno na startu */
 #define SK_OK() (SKIP_ON || rs_n <= RS_START_N)
 /* PL86 (04.10.): zahazovani vadnych snimku NA STARTU klipu i v NATIVNIM rezimu (Crop mood 3x3 = crop_rec OFF, x1). Brana PL84/85:
@@ -12945,7 +12976,7 @@ static void e2_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* engio: C0
     static struct edmac_info inf; memset(&inf, 0, sizeof(inf)); inf.xb = 3640u; inf.yb = 2309u + E4_EXTRA; if (E10_PAT && E10_PAT != 4) inf.off1b = (unsigned)-3640;
     if (!E10_PAT && !E34_W1952) { inf.xb = 3409u; inf.off1b = 3640u - 3409u; src += 98u; }
     if ((!E10_PAT || E10_PAT == 4) && E34_W1952) { inf.xb = 3640u; inf.off1b = 0u; inf.yb = (E10_PAT == 4) ? 2341u : 2279u; }
-    if (pl_nat) inf.yb = PN_H() + 61u;   /* PL87: H + 62 radku (1x3: 2280 + 62 = 2342) */
+    inf.yb = lg->rd_yb(inf.yb);   /* GL5; PL87: nativ H + 62 radku (1x3: 2280 + 62 = 2342) */
     sp_half = 0;
     if (src && ser_on && (ser_fl & SV_SPLIT)) { sp_src2 = src + 1171u * 3640u; inf.yb = 1170u; sp_half = 1; }   /* SER13 T-C: 1. polovina, 2. z e2_rd_done + 5 ms */
     if (ser_on && (ser_fl & SV_P4096)) inf.off1b = 456u;   /* SER9 T2: zdroj s rozteci 4096 B */   /* PLAY41: PLAY40 L0 = sachovnice, ale ch13 ~107 kB pred koncem ⇒ vice radku (PLAY21 2342 ⇒ flagy 1) */   /* PLAY36: cele radky, bez off1b (PLAY35: vzor s celymi radky OK) */   /* PLAY34: EDMAC nuluje bit0 xb/off1b (maska 0x7FFFFFFE) ⇒ sude; vstup B cte presne H=2280 r. */   /* PLAY30: IN-B sirka 1948 px (38878 W/4=487) = 3409 B; zbytek radku preskocit, vystredit +56 px */   /* 2310 r. = vstup B (38824) + PLAY4c: radky navic na vyprazdneni Shreku */
@@ -13560,7 +13591,7 @@ static int ser_raw(int on)
     return r;
 }
 /* ── C: pasivne MLV (hlavicky, spanning, rychlost cteni) ── */
-typedef struct { char path[48]; uint32_t size, ts, span; uint16_t xr, yr; uint32_t vcls, nv, voff[32], vsz[32]; uint8_t mk; } ser_mlv_t;   /* PL74: mk = oznaceni v galerii (jde se seznamem pri razeni) */
+typedef struct ser_mlv_s { char path[48]; uint32_t size, ts, span; uint16_t xr, yr; uint32_t vcls, nv, voff[32], vsz[32]; uint8_t mk; } ser_mlv_t;   /* PL74: mk = oznaceni v galerii (jde se seznamem pri razeni) */
 #define SER_MLV_N 4096   /* PL74: jen pojistka; seznam je dynamicky (malloc, kapacita ×2, ~330 B/klip) */
 static ser_mlv_t *ser_mlv = 0; static int ser_nmlv = 0, ser_mlv_cap = 0, ser_mlv_total = 0;   /* PL1: 8 → 32; PL74: dynamicky = vsechny klipy na karte; total = vsech .MLV */
 static int ser_mlv_grow(void)   /* PL74: kapacita ×2 (od 64); pri nedostatku pameti 0 ⇒ seznam drzi nejnovejsi (puvodni chovani) */
