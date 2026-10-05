@@ -1046,6 +1046,7 @@ static volatile uint32_t e2_state, e2_rows_i; static volatile uint32_t e2_rows_a
 static void e2_rollback(void);
 static int e2_ret; static volatile uint32_t e2_arm, e2_kick, e2_rd_n;   /* PLAY2b predbezne */
 static volatile uint32_t wd_frozen = 0, e3_left, e2_arm;   /* PLAY4e */
+static volatile uint32_t fz_half = 0;   /* CL10: 1 = stoji horni cast (r. < 1318), 2 = stoji spodni (>= 1318) — jen hlidac */
 /* MOD56: vadny (roztrzeny) snimek k zahodit v mlv_lite PRED kompresi — mlv_rec_skip_frames je exportovana (mlv_snd ji vola),
  * process_frame ji testuje drive nez vybere slot/posle kompresi. Dynamicky (lvfix se nacita pred mlv_lite). */
 /* MOD57: module_get_symbol na 5D3 NEJDE (CONFIG_TCC_UNLOAD ⇒ module_state NULL, MOD56 skip_fn 0) ⇒ slaby import pri linkovani
@@ -4308,9 +4309,14 @@ static void wd_step(uint32_t now, int sec)   /* BETA9: 5×/s registry, 1×/s sta
          * posledne dopsaneho develop bufferu; zivy obraz ma vzdy sum ⇒ otisk se meni. 2 s beze zmeny ⇒ zamrzly (duvod 4). */
         {   static uint32_t prev_h = 0, same_s = 0;
             uint32_t p = dv_lastp, base = (p >= 0x0C580000u && p < 0x0C580000u + 0x880000u) ? 0x4C580000u : 0x51680000u, h = 0;
-            for (int k = 0; k < 64; k++) h = h * 31u + ((volatile uint8_t *)base)[(uint32_t)(k * 35 + 40) * 3808u + 1u + (uint32_t)(k & 15) * 234u];
+            uint32_t hh[2] = { 0, 0 };   /* CL10: zvlast nad / pod radkem 1318 (nativni vyska Canonu / rozsireni FIRE) */
+            for (int k = 0; k < 64; k++) { uint8_t v = ((volatile uint8_t *)base)[(uint32_t)(k * 35 + 40) * 3808u + 1u + (uint32_t)(k & 15) * 234u];
+                h = h * 31u + v; int q = (k * 35 + 40) >= 1318; hh[q] = hh[q] * 31u + v; }
             if (h == prev_h) same_s++; else same_s = 0;
             prev_h = h; wd_frozen = (same_s >= 2u);
+            {   static uint32_t ph[2], ss[2];
+                for (int q = 0; q < 2; q++) { if (hh[q] == ph[q]) ss[q]++; else ss[q] = 0; ph[q] = hh[q]; }
+                fz_half = (ss[0] >= 2u ? 1u : 0u) | (ss[1] >= 2u ? 2u : 0u); }
         }
     }
     if (!WD_ON || !wd_menu || ser_on || !lvfix_on || !lv || LV_PAUSED || lv_dispsize != 1 || gui_menu_shown() || !pset_armed || !init_gate())
@@ -5918,10 +5924,10 @@ static void hm_lv_step(uint32_t now)
         ht_t *e = &ht[ht_n % HT_N]; ht_n++;   /* CL8 */
         e->t = now; e->ch4st = MEM(0xC0F04400u); e->ch4p = MEM(0xC0F04408u); e->ch4sz = MEM(0xC0F04410u); e->r6804 = (uint32_t)shamem_read(0xC0F06804u);
         e->sw = (uint16_t)sws; e->full = (uint16_t)cfs; e->menu = (uint8_t)gui_menu_shown(); e->gm = (uint8_t)MEM(0x26574u);   /* CURRENT_GUI_MODE (platform/5D3.123/consts.h, RAM Canonu) */
-        e->lvp = (uint8_t)((lv ? 1 : 0) | (LV_PAUSED ? 2 : 0) | (RECORDING ? 4 : 0)); e->fz = (uint8_t)wd_frozen; }
+        e->lvp = (uint8_t)((lv ? 1 : 0) | (LV_PAUSED ? 2 : 0) | (RECORDING ? 4 : 0)); e->fz = (uint8_t)(wd_frozen | (fz_half << 1)); }   /* CL10: bit0 cely, bit1 horni, bit2 spodni */
     uint32_t rl_age = rl_beat ? now - rl_beat : 0;
     int scope = lvfix_on && lv && !RECORDING && !LV_PAUSED && !gui_menu_shown() && !pl_on && !ser_on && !bs_active && lv_dispsize == 1;
-    int bad = scope && (sws == 0u || cfs * 2u < sws || wd_frozen || rl_age >= 3000u);
+    int bad = scope && (sws == 0u || cfs * 2u < sws || wd_frozen || fz_half || rl_age >= 3000u);   /* CL10: i pul obrazu */
     if (!bad) { bad_since = 0; if (hd_since) { hd_since = 0; hd_log = 0; if (hd_shown && !gui_menu_shown()) bmp_fill(COLOR_EMPTY, 0, 60, 720, 150); hd_shown = 0; } return; }
     if (!bad_since) bad_since = now ? now : 1u;
     if (now - bad_since < 3000u) return;
@@ -5934,7 +5940,7 @@ static void hm_lv_step(uint32_t now)
     if (wd_have) for (int i = 0; i < WD_NR && n < 48; i++) { uint32_t v = (uint32_t)shamem_read(wd_reg[i]);
         if (v != wd_good[i]) n += snprintf(d + n, sizeof(d) - n, " %x:%x", (unsigned)(wd_reg[i] & 0xFFFFFu), (unsigned)v); }
     snprintf(hd_line[0], sizeof(hd_line[0]), "%s LV FREEZE %ds rl %dms lb %d/%d", LVFIX_BUILD, (int)((now - hd_since) / 1000u), (int)rl_age, (int)lb_ph, (int)lb_n);
-    snprintf(hd_line[1], sizeof(hd_line[1]), "sw/s %d full/s %d hd/s %d rows %d fz %d", (int)sws, (int)cfs, (int)hds, (int)dv_lastrows, (int)wd_frozen);
+    snprintf(hd_line[1], sizeof(hd_line[1]), "sw/s %d full/s %d hd/s %d rows %d fz %d half %d", (int)sws, (int)cfs, (int)hds, (int)dv_lastrows, (int)wd_frozen, (int)fz_half);
     snprintf(hd_line[2], sizeof(hd_line[2]), "wd on %d have %d n %d why %d bad %d | pr %d", wd_menu, (int)wd_have, (int)wd_n, (int)wd_why, (int)wd_badrun, (int)pr_state);
     snprintf(hd_line[3], sizeof(hd_line[3]), "ch4 %x p %x sz %x 0A %x 6804 %x SD %x/%x", (unsigned)MEM(0xC0F04400u), (unsigned)MEM(0xC0F04408u), (unsigned)MEM(0xC0F04410u),
              (unsigned)MEM(0xC0F04A08u), (unsigned)shamem_read(0xC0F06804u), (unsigned)s50, (unsigned)s4c);
