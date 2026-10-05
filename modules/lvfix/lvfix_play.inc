@@ -1744,7 +1744,7 @@ static void pl_stall_check(uint32_t now)
 {
     static uint32_t last_ok = 0, t_ok = 0, logged = 0;
     if (!pl_streaming || pl_pause || pl_loading || !pv_n || pl_quit || pl_eof || pl_mode == 1) { t_ok = now; last_ok = pr_ok; logged = 0; return; }
-    if (pr_ok != last_ok) { last_ok = pr_ok; t_ok = now; logged = 0; return; }
+    if (pr_ok != last_ok || !t_ok) { last_ok = pr_ok; t_ok = now ? now : 1u; logged = 0; return; }   /* PS2: 1. volani (t_ok 0) = falesny STALL v PS1 */
     if (logged || now - t_ok < 3000u) return;
     logged = 1;
     SP("PL STALL %d ms (t=%d): dek %d klip %d k %d/%d want %d need1 %d hold %d gen %d sw %d clk %d shown %d rt %d | ctecky idle %d/%d dead %d/%d pos %d/%d pgen %d/%d mode %d/%d B %s"
