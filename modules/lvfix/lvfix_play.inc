@@ -768,7 +768,7 @@ static int pl_slot_of(uint32_t a) { for (int k = 0; k < PR_NB; k++) if (((uint32
 static volatile uint8_t gal_cst[12]; static volatile uint32_t gal_cver = 0, gal_ckey[12], gal_cstat[12];
 static void gal_set_st(int c, int r, ser_mlv_t *m)   /* GL2: prekreslit i kdyz se jen dozvime rozliseni (z .THM) — dřív popisky jen 1. radku */
 {
-    uint8_t st = r == 1 ? 0 : r < 0 ? 1 : 2; uint32_t k = st | (uint32_t)m->xr << 2 | (uint32_t)m->yr << 18 | (uint32_t)(m - ser_mlv) << 30;
+    uint8_t st = r == 1 ? 0 : r < 0 ? 1 : 2; uint32_t k = (st | (uint32_t)m->xr << 2 | (uint32_t)m->yr << 18) ^ (uint32_t)(m - ser_mlv + 1) * 2654435761u;   /* GL6: dřív index << 30 = jen 2 bity ⇒ shoda klice o 4 klipy vedle ⇒ bez prekresleni */
     gal_cst[c] = st; gal_cstat[c] = r < 0 ? 0 : (gal_l_st & 0xFFFFu) | (gal_l_st >> 16) << 16;
     if (gal_ckey[c] != k) { gal_ckey[c] = k; gal_cver++; }
 }   /* GL2: vzdy (rozliseni z .THM se dozvime az pri nacteni — stejny stav ⇒ dřív bez prekresleni ⇒ popisky jen 1. radku) */
@@ -800,6 +800,7 @@ static void pl_gal_tick(uint32_t *slotp)   /* z dekoderu: vykresli / aktualizuj 
             gal_blit(pr_ring[canvas], c);
             gal_t_load += tb - ta; gal_t_blit += (uint32_t)get_ms_clock() - tb;
         }
+        gal_cver++;   /* GL6: popisky (jina uloha) mohly kreslit pred nactenim rozliseni z .THM ⇒ po 1. pruchodu vzdy prekreslit */
         sync_caches();
         for (int c = 0; c < per; c++) { int i = page * per + c; if (i >= n) break; gal_border(pr_ring[canvas], c, i == pl_gal_sel ? GAL_SEL : GAL_BLACK); }
         sync_caches(); pl_gal_old = pl_gal_sel;
@@ -814,6 +815,7 @@ static void pl_gal_tick(uint32_t *slotp)   /* z dekoderu: vykresli / aktualizuj 
             sync_caches(); gal_border(pr_ring[canvas], c, i == pl_gal_sel ? GAL_SEL : GAL_BLACK); sync_caches();
             gal_t_gen += (uint32_t)get_ms_clock() - tg;
         }
+        gal_cver++;   /* GL6: totez po 2. pruchodu */
         page_drawn = page; pl_gal_busy = 0;
         gal_ms = (uint32_t)get_ms_clock() - t0;
         *slotp = (uint32_t)tmp;   /* prehravac pak dekoduje mimo platno */
