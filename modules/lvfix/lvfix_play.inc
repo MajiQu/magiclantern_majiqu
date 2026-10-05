@@ -26,7 +26,6 @@ static volatile int pl_req = 0, pl_pause = 0, pl_clip_req = -1, pl_cur_clip = -1
 static volatile int32_t pl_seek_k = -1;
 static volatile uint32_t pl_gen = 1, pl_t_base = 0, pl_fr_base = 0, pl_cur_k = 0, pl_cur_fr = 0, pl_eof = 0, pl_skip = 0, pl_t_start = 0, pl_key_t = 0, pl_clear = 0;
 static volatile uint32_t pl_W = 0, pl_H = 0;
-static uint32_t pl_sgen[2];
 static int pl_warm = 0;
 static char pl_stat[48] = "SET = play";
 static char pl_ph[48] = "";
@@ -776,7 +775,8 @@ static void pl_gal_tick(uint32_t *slotp)   /* z dekoderu: vykresli / aktualizuj 
 {
     static int canvas = -1, page_drawn = -1;
     int n = ser_nmlv; if (n < 1) { msleep(20); return; }
-    if (pl_gal_sel >= n) pl_gal_sel = n - 1; if (pl_gal_sel < 0) pl_gal_sel = 0;
+    if (pl_gal_sel >= n) pl_gal_sel = n - 1;
+    if (pl_gal_sel < 0) pl_gal_sel = 0;
     int per = gal_per();
     int page = pl_gal_sel / per;
     static int grid_drawn = -1; if (grid_drawn != pl_gal_grid) { pl_gal_dirty = 1; grid_drawn = pl_gal_grid; }
@@ -1407,7 +1407,8 @@ static void pl_xm_task(void *unused)   /* PX1: prepnuti rezimu (blokuje ~1–4 s
         pl_xm_active = 0;
         if (pl_raw_after) { pl_raw_after = 0; pl_raw(1); FIO_RemoveFile("ML/DATA/PLREST.TXT"); }   /* 4) RAW az v cilovem rezimu */
         pl_xm_dark = 0; if (!fb_by_bounce) canon_gui_enable_front_buffer(0);   /* quiet restart crop_rec Canon kresleni vypnul */
-        if (!display_is_on()) display_on(); if (!gui_menu_shown()) { bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); redraw(); }
+        if (!display_is_on()) display_on();
+        if (!gui_menu_shown()) { bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); redraw(); }
         pl_xm_n++; pl_xm_t = (uint32_t)get_ms_clock() | 1u; pl_xm_state = 0; return;
     }
     if (r == -2) { pl_req = 0; pl_xm_active = 1; snprintf(pl_stat, sizeof(pl_stat), "cancelled: 1x3 preview not ready"); pl_xm_restore = (uint32_t)get_ms_clock() | 1u; pl_xm_state = 0; return; }
@@ -1519,7 +1520,8 @@ static void pl_step(uint32_t now)
         else if (pl_menu_sel < ser_nmlv) {
             uint8_t *raw = malloc(8192u + 64u);
             if (raw) { sync_caches(); uint8_t *ob = pl_hbuf; pl_hbuf = (uint8_t *)((((uint32_t)raw + 63u) & ~63u) | 0x40000000u);
-                       if (pl_head(&ser_mlv[pl_menu_sel])) want = pl_kind_of(&ser_mlv[pl_menu_sel]); pl_hbuf = ob; free(raw); }
+                       if (pl_head(&ser_mlv[pl_menu_sel])) want = pl_kind_of(&ser_mlv[pl_menu_sel]);
+                       pl_hbuf = ob; free(raw); }
         }
         uint32_t r6 = (uint32_t)shamem_read(0xC0F06804u);
         int need = want != LVM_NONE && lv_mode_of(r6) != want;   /* GL5 */
@@ -1554,7 +1556,6 @@ static void pl_tc(char *o, int n, uint32_t ms) { uint32_t s = ms / 1000u; snprin
 /* PL12 OSD: jednoduche a prehledne, jen v cernych pruzich (obraz LCD ~ r. 98..381).
  * Nahore: stav + klip n/N, pod tim info o klipu. Dole: cas nad casovou osou, osa uplne dole.
  * INFO: zakladni → + napoveda (a vyvojove udaje) → skryte (pri stisku klavesy / pauze se na chvili ukaze). */
-static const char *pl_clipno(void) { static char b[48]; snprintf(b, sizeof(b), "%s   %d/%d", pr_m ? pl_base(pr_m->path) : "-", pl_cur_clip + 1, ser_nmlv); return pl_pad(b, 26); }
 static const char *pl_mode_txt(void) { static char b[32]; snprintf(b, sizeof(b), "%s%s", pl_rt ? "real time" : "all frames", pl_loop ? "  loop" : ""); return pl_pad(b, 24); }
 static void pl_bars_clear(void) { bmp_fill(COLOR_EMPTY, 0, 0, 720, 96); bmp_fill(COLOR_EMPTY, 0, 384, 720, 96); }
 /* PL73: znacky vyberu v BMP (paleta ⇒ barva nezavisla na Bayer fazi platna). Mapovani platno ⇒ BMP: sirka 1920 ⇒ 720,
@@ -1565,7 +1566,8 @@ static void pl_gal_badges(void)   /* GL1: popisky dlazdic (rezim uprostred, rozl
     int n = ser_nmlv, per = gal_per(), page = n ? pl_gal_sel / per : 0;
     if (pl_del_dlg) { pl_badge_key = 0xFFFFFFFFu; return; }   /* dialog prekryva stred; po zavreni prekreslit */
     uint32_t key = pl_gal_mver * 2654435761u ^ (uint32_t)page << 1 ^ (uint32_t)pl_gal_grid << 9 ^ (uint32_t)pl_gal_selm << 10 ^ (uint32_t)n << 11 ^ gal_cver * 40503u;
-    if (key == pl_badge_key) return; pl_badge_key = key;
+    if (key == pl_badge_key) return;
+    pl_badge_key = key;
     if (pl_badge_on) { bmp_fill(COLOR_EMPTY, 0, 96, 720, 288); pl_badge_on = 0; }
     int cw = (int)(gal_tw() * 720u / 1920u), ch = (int)(gal_th() * 288u / 2270u);
     for (int c = 0; c < per; c++) {
@@ -1771,7 +1773,9 @@ static unsigned int pl_keypress(unsigned int key)
             case MODULE_KEY_PRESS_ZOOMIN: pl_gal_play(); return 0;
             default: return 0;
         }
-        if (c < 0) c = 0; if (c >= n) c = n - 1; pl_gal_sel = c; return 0;
+        if (c < 0) c = 0;
+        if (c >= n) c = n - 1;
+        pl_gal_sel = c; return 0;
     }
     if (key == MODULE_KEY_PRESS_ZOOMIN) { pl_gal_enter(pl_cur_clip); return 0; }   /* GL4: galerie i v nativu */   /* PL87 */   /* PL15: lupa ⇒ galerie */
     switch (key) {
@@ -1792,7 +1796,8 @@ static unsigned int pl_keypress(unsigned int key)
             if (key == MODULE_KEY_WHEEL_LEFT || key == MODULE_KEY_WHEEL_RIGHT) pl_wheel_n++;
             if (ser_nmlv < 2) { PL_MSG("only one clip"); return 0; }
             int c = pl_cur_clip + ((key == MODULE_KEY_PRESS_DOWN || key == MODULE_KEY_WHEEL_RIGHT) ? 1 : -1);
-            if (c < 0) c = ser_nmlv - 1; if (c >= ser_nmlv) c = 0;
+            if (c < 0) c = ser_nmlv - 1;
+            if (c >= ser_nmlv) c = 0;
             pl_clip_req = c; pl_switching = 1; pl_gen++; return 0; }
         case MODULE_KEY_INFO:
             pl_osd = pl_osd == 1 ? 2 : pl_osd == 2 ? 0 : 1; return 0;   /* PL12: zakladni → + napoveda → skryte */
