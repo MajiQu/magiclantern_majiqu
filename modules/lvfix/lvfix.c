@@ -3924,6 +3924,7 @@ static void mask_tick(uint32_t now)
     if (r < 720) bmp_fill(COLOR_BLACK, r, MSK_TOP, 720 - r, MSK_H);
     msk_drawn = 1;
 }
+static void hm_lv_step(uint32_t now);   /* CL3: hlidac zamrznuti nahledu (definice u hm_step) */
 static void ctl_task(void *unused)
 {
     (void)unused;
@@ -3945,6 +3946,7 @@ static void ctl_task(void *unused)
         if (lv) hist_win_tick(pset_armed ? 1 : 0);   /* B1526 */
         bars_tick(now);   /* B1521 */
         mask_tick(now);   /* PL51 */
+        hm_lv_step(now);  /* CL3 */
         (void)last_flush;   /* B1458: FIO JEN z pollu — B1457 task ustal v 7,8 s (nejspis FIO) */
         msleep(50);
     }
@@ -4251,16 +4253,17 @@ static uint32_t wd_good[WD_NR]; static volatile uint32_t wd_mask = 0;
 static volatile uint32_t wd_have = 0, wd_okrun = 0, wd_badrun = 0, wd_n = 0, wd_last_t = 0, wd_fps = 0, wd_why = 0, wd_why_reg = 0;
 void canon_gui_disable_front_buffer(int); void canon_gui_enable_front_buffer(int); void display_off(void); void display_on(void);
 static volatile int fb_by_bounce = 0; static volatile uint32_t fb_bounce_until = 0;   /* PL42: pri reinitu skryt Canon ikonu zoomu */
+static volatile uint32_t lb_ph = 0, lb_n = 0;   /* CL3: faze lv_bounce (0 = mimo), pocet dokoncenych */
 static int lv_bounce(void)
 {
     if (!PL_HW_ON || RECORDING || !lv || LV_PAUSED || lv_dispsize != 1 || gui_menu_shown()) return 0;   /* PL87: i reinit po prehravani v nativu */
     if (!fb_by_bounce) { canon_gui_disable_front_buffer(0); fb_by_bounce = 1; }
     fb_bounce_until = (uint32_t)get_ms_clock() + 1300u;
-    gui_uilock(UILOCK_EVERYTHING);
-    int z = 5; prop_request_change_wait(PROP_LV_DISPSIZE, &z, 4, 1000);
-    msleep(100);   /* BETA9: bylo 300 */
-    z = 1;     prop_request_change_wait(PROP_LV_DISPSIZE, &z, 4, 1000);
-    gui_uilock(UILOCK_NONE);
+    lb_ph = 1; gui_uilock(UILOCK_EVERYTHING);
+    lb_ph = 2; int z = 5; prop_request_change_wait(PROP_LV_DISPSIZE, &z, 4, 1000);
+    lb_ph = 3; msleep(100);   /* BETA9: bylo 300 */
+    lb_ph = 4; z = 1;     prop_request_change_wait(PROP_LV_DISPSIZE, &z, 4, 1000);
+    lb_ph = 5; gui_uilock(UILOCK_NONE); lb_ph = 0; lb_n++;
     wd_have = 0; wd_okrun = 0; wd_badrun = 0;   /* po reinitu naucit znovu */
     return 1;
 }
@@ -5864,6 +5867,51 @@ static void hm_step(uint32_t now)
                (int)wd_frozen, (unsigned)shamem_read(0xC0F06804u));
     bmp_printf(fnt, 0, 180, "SD 50=%x 4C=%x | fio blk %d rec %d       ", (unsigned)s50, (unsigned)s4c, (int)fio_blk, (int)fio_blk_rec);
 }
+/* CL3 (05.10.) — HLIDAC ZAMRZNUTI NAHLEDU (D). CL2 test: po 3 OK klipech 1x3 se LV SAMO zaseklo (mozaika + rozsypane pulky),
+ * hlidac REC nic (mimo REC), foták nesel vypnout ⇒ baterka; watchdog wd_menu je default VYP. Bezi v ctl_task (50 ms, nezavisle na
+ * rl_task — ten muze viset v lv_bounce pod gui_uilock(EVERYTHING)). Citace z kumulativnich (sw_n, ser_cf, hd_n), ne z wd_step.
+ * D = 1x3 LV mimo REC/menu/prehravac/uvodni obrazovku a 3 s po sobe: STOP listy stoji, nebo < 1/2 snimku develop celych,
+ * nebo otisk obrazu stoji (wd_frozen), nebo rl_task 3 s bez tepu. Kresli 1×/500 ms; rl_task (zije-li) po 5 s 1× pripise
+ * do BOOTFIX.TXT stav + registry odlisne od reference (bs_regs_log) — jen mimo REC (fio_ok). */
+static volatile uint32_t rl_beat = 0, hd_since = 0, hd_log = 0, hd_shown = 0;
+static char hd_line[3][96];
+static void hm_lv_step(uint32_t now)
+{
+    static uint32_t t1 = 0, sw1 = 0, cf1 = 0, hd1 = 0, sws = 0, cfs = 0, hds = 0, drawn = 0, bad_since = 0;
+    if (now - t1 >= 1000u) { sws = sw_n - sw1; cfs = ser_cf - cf1; hds = hd_n - hd1; sw1 = sw_n; cf1 = ser_cf; hd1 = hd_n; t1 = now; }
+    uint32_t rl_age = rl_beat ? now - rl_beat : 0;
+    int scope = lvfix_on && lv && !RECORDING && !LV_PAUSED && !gui_menu_shown() && !pl_on && !ser_on && !bs_active && lv_dispsize == 1;
+    int bad = scope && (sws == 0u || cfs * 2u < sws || wd_frozen || rl_age >= 3000u);
+    if (!bad) { bad_since = 0; if (hd_since) { hd_since = 0; hd_log = 0; if (hd_shown && !gui_menu_shown()) bmp_fill(COLOR_EMPTY, 0, 60, 720, 150); hd_shown = 0; } return; }
+    if (!bad_since) bad_since = now ? now : 1u;
+    if (now - bad_since < 3000u) return;
+    if (!hd_since) hd_since = bad_since;
+    if (now - drawn < 500u) return;
+    drawn = now; hd_shown = 1;
+    uint32_t dev = MEM(0x39960u + 4u), s50 = 0xFFu, s4c = 0xFFu;
+    if (dev >= 0x1000u && dev < 0x20000000u) { s50 = MEM(dev + 0x50u); s4c = MEM(dev + 0x4Cu); }
+    char d[64]; int n = 0; d[0] = 0;
+    if (wd_have) for (int i = 0; i < WD_NR && n < 48; i++) { uint32_t v = (uint32_t)shamem_read(wd_reg[i]);
+        if (v != wd_good[i]) n += snprintf(d + n, sizeof(d) - n, " %x:%x", (unsigned)(wd_reg[i] & 0xFFFFFu), (unsigned)v); }
+    snprintf(hd_line[0], sizeof(hd_line[0]), "%s LV FREEZE %ds rl %dms lb %d/%d", LVFIX_BUILD, (int)((now - hd_since) / 1000u), (int)rl_age, (int)lb_ph, (int)lb_n);
+    snprintf(hd_line[1], sizeof(hd_line[1]), "sw/s %d full/s %d hd/s %d rows %d fz %d", (int)sws, (int)cfs, (int)hds, (int)dv_lastrows, (int)wd_frozen);
+    snprintf(hd_line[2], sizeof(hd_line[2]), "wd on %d have %d n %d why %d bad %d | pr %d", wd_menu, (int)wd_have, (int)wd_n, (int)wd_why, (int)wd_badrun, (int)pr_state);
+    int fnt = FONT(FONT_MED, COLOR_WHITE, COLOR_BLACK);
+    bmp_printf(fnt, 0,  60, "%s            ", hd_line[0]);
+    bmp_printf(fnt, 0,  84, "%s            ", hd_line[1]);
+    bmp_printf(fnt, 0, 108, "%s            ", hd_line[2]);
+    bmp_printf(fnt, 0, 132, "ch4 %x 0A %x 6804 %x SD %x/%x    ", (unsigned)MEM(0xC0F04400u), (unsigned)MEM(0xC0F04A08u), (unsigned)shamem_read(0xC0F06804u), (unsigned)s50, (unsigned)s4c);
+    bmp_printf(fnt, 0, 156, "diff%s            ", wd_have ? (n ? d : " none") : " (wd not learned)");
+}
+static void hd_log_step(uint32_t now)   /* z rl_task: 1× za epizodu, 5 s od zacatku */
+{
+    if (!hd_since || hd_log || now - hd_since < 5000u) return;
+    hd_log = 1;
+    bs_regs_log("LV FREEZE (CL3)");
+    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
+    char b[300]; int n = snprintf(b, sizeof(b), "  %s\n  %s\n  %s\n", hd_line[0], hd_line[1], hd_line[2]);
+    FIO_WriteFile(f, b, n); FIO_CloseFile(f);
+}
 #include "lvfix_play.inc"   /* PL1 — prehravac MLV (03.10.) */
 static MENU_UPDATE_FUNC(ser_menu_upd) { MENU_SET_RINFO("%s", ser_stat); }
 /* PLAY15 — ZAZNAMNIK CANON PAMETOVE CESTY: vicenasobna expozice (foto) pouziva EekoRshdShrekPathForMulExp (ARM otevreni ff512f78).
@@ -6041,6 +6089,7 @@ static void rl_task(void *unused)
         heapwatch_step(now);   /* PL37 */
         bootscr_step(now);   /* PL39 */
         hm_step(now);        /* CL2: hlidac zaseknuti REC */
+        rl_beat = now ? now : 1u; hd_log_step(now);   /* CL3 */
         /* PL68: obnova FIRE po REC — 1: cekat na bezici LV; 2 s mereni (dv_s_* 1×/s); nezdravy ⇒ lv_bounce (MENU ⇒ zkouset do 10 s) */
         if (!pr_cbr && was && !RECORDING) { pr_state = 1; pr_t = now; pr_n++; pr_bounce = 0; pr_full0 = pr_rows0 = pr_full1 = 0; pr_why = 0; }   /* bez callbacku: konec RECORDING */
         /* PL80: tataz kontrola zdravi FIRE i po KAZDEM jinem startu LV (Crop mood restart 3x3 -> 1x3, Canon MENU) — dosud jen
