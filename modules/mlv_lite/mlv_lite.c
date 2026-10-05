@@ -3545,6 +3545,11 @@ void raw_video_rec_task(uint32_t thread)
             msleep(10);
         }
 
+        /* 5D3 fix: the main thread failed while preparing (e.g. "Raw detect error" when REC is pressed
+         * again right after a clip) => no recording; do not build a chunk name from an empty base name
+         * (get_next_chunk_file_name writes before the buffer when len = 0) */
+        if (!RAW_IS_RECORDING) goto cleanup;
+
         get_next_chunk_file_name(raw_movie_filename, ++mlv_chunk, chunk_filename[thread], thread);
 
         f = FIO_CreateFile(chunk_filename[thread]);
@@ -3948,13 +3953,13 @@ cleanup:
     if (f) finish_chunk(f, thread);
     if (thread == 1)
     {
-        /* SD writer: remove only its own empty chunk (not the main clip), then let thread 0 go on */
-        if (!written_total[thread]) FIO_RemoveFile(chunk_filename[thread]);
+        /* SD writer: remove only its own empty chunk created in this run (not the main clip), then let thread 0 go on */
+        if (f && !written_total[thread]) FIO_RemoveFile(chunk_filename[thread]);
         sd_writer_busy = 0;
         return;
     }
-    if (!written_total[thread])
-    {
+    if (f && !written_total[thread])   /* 5D3 fix: only a file created in this run - on "Raw detect error" */
+    {                                   /* raw_movie_filename still holds the PREVIOUS clip */
         FIO_RemoveFile(raw_movie_filename);
         raw_movie_filename[0] = 0;
     }

@@ -1,3 +1,4 @@
+static void pl_tasks_dump(void);   /* CL5: definice u klaves */
 /* ═══ PL1 — PREHRAVAC MLV v kamere (03.10.) ═══════════════════════════════════════════════════════════════════
  * Jadro = SER30 (dekod v zivem LV ser_dec_live, WR primo na pozici x 266 / y 61 / roztec 3640, LV cesta TB1 + SV_SEQ,
  * hook e2 bere ser_show = posledni hotovy snimek). Novinky: ovladani jako u novych kamer (pauza, krokovani, posun ±5 s,
@@ -1127,7 +1128,7 @@ static void pl_session(void)
         void *tb = task_create("pl_rdB", 0x1e, 0x2000, pl_reader_task, (void *)1);
         void *td = task_create("pl_dec", 0x1e, 0x2000, pl_dec_task, 0);
         SP("ULOHY: pl_rdA %x pl_rdB %x pl_dec %x | lisy bezi %d | loading %d\n", (unsigned)ta, (unsigned)tb, (unsigned)td, (int)cbars_alive, (int)xs_run);   /* PL61 */
-        if ((uint32_t)ta < 0x10000u || (uint32_t)tb < 0x10000u || (uint32_t)td < 0x10000u) { PL_MSG("cannot start player tasks (%x) - restart camera", (unsigned)td); pl_quit = 1; }   /* PX4: radeji konec nez zamrzly obraz */
+        if ((uint32_t)ta < 0x10000u || (uint32_t)tb < 0x10000u || (uint32_t)td < 0x10000u) { pl_tasks_dump(); PL_MSG("cannot start player tasks (%x) - restart camera", (unsigned)td); pl_quit = 1; }   /* PX4: radeji konec nez zamrzly obraz */
         pl_ph[0] = 0; PL_T("proud start"); pl_gui(1); pl_release_hook = pl_gui_release; pl_revealed = 0; pl_streaming = 1;   /* PL33: cerny prekryv az do rozjezdu */ pl_t_start = (uint32_t)get_ms_clock(); pl_key_t = pl_t_start;
         ser_variant(&v);
         uint32_t dt = (uint32_t)get_ms_clock() - pl_t_start; if (!dt) dt = 1;
@@ -1712,6 +1713,24 @@ static void pl_draw(uint32_t now)
         if (p > 0) bmp_fill(fg, x0, y, p, 6);
         bmp_fill(pl_pause ? COLOR_YELLOW : fg, x0 + p - 2 < x0 ? x0 : x0 + p - 2, y - 4, 5, 14);
     }
+}
+/* CL5 (05.10.) — task_create pl_dec = 5 (STABLE_2, GL6, CL4: po vice REC / Raw detect error) = zadny volny slot uloh.
+ * Kdo je drzi: vypis ulohy ML (male jmeno) — id, priorita, stav (0 ready 1 wait 2 susp), wait_id (0 sleep 1 sem 2 flag 3 sendmq 4 recvmq 5 mutex). */
+extern unsigned int task_max;
+extern int is_taskid_valid(int unk, int task_id, void *task_attr);
+static void pl_tasks_dump(void)
+{
+    struct { unsigned int entry, args, stack, size, used; char *name; unsigned int off_18, flags; unsigned char wait_id, pri, state, fpu; unsigned int id; } a;
+    int nall = 0, nml = 0;
+    SP("ULOHY ML (task_max %d): jmeno id pri stav wait\n", (int)task_max);
+    for (int id = 1; id <= (int)task_max; id++) {
+        if (is_taskid_valid(1, id, &a) != 0) continue;
+        nall++;
+        const char *nm = a.name ? a.name : "?";
+        if (nm[0] < 'a' || nm[0] > 'z' || !strcmp(nm, "idle") || !strcmp(nm, "systemtask")) continue;
+        nml++; SP("  %s %x %x %d %d\n", nm, a.id, a.pri, a.state, a.wait_id);
+    }
+    SP("ULOHY celkem %d, z toho ML %d\n", nall, nml);
 }
 /* ── klavesy ── */
 static unsigned int pl_keypress(unsigned int key)
