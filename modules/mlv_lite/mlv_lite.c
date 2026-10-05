@@ -334,6 +334,14 @@ static GUARDED_BY(GuiMainTask)  int frame_offset_delta_y = 0;
 
 static volatile int raw_recording_state = RAW_IDLE;
 
+/* 5D3 fix (05.10.2026): card spanning end of recording. The SD writer (thread 1) used to run the
+ * main thread's finishing code too: when it finished AFTER thread 0 had already cleaned up, it
+ * locked the UI again (gui_uilock EVERYTHING, never released) and left the state in RAW_FINISHING
+ * forever => "Busy", REC cannot be stopped/started, camera cannot be turned off; a late INT_MIN to the
+ * compression task also raced measure_compression_ratio (ASSERT RAW_IS_IDLE, shoot_task stuck).
+ * Now only thread 0 owns the state/UI lock, and it waits for the SD writer before freeing buffers. */
+static volatile int sd_writer_busy = 0;
+
 #define RAW_IS_IDLE      (raw_recording_state == RAW_IDLE)
 #define RAW_IS_PREPARING (raw_recording_state == RAW_PREPARING)
 #define RAW_IS_RECORDING (raw_recording_state == RAW_RECORDING || \
@@ -3812,20 +3820,26 @@ abort_and_check_early_stop:
         }
     }
 
-    /* make sure the user doesn't rush to turn off the camera or something */
-    gui_uilock(UILOCK_EVERYTHING);
-    
-    /* done, this will stop the vsync CBR and the copying task */
-    raw_recording_state = RAW_FINISHING;
-    mlv_rec_call_cbr(MLV_REC_EVENT_STOPPING, NULL);
+    if (thread == 0)    /* only the main thread owns the recording state and the UI lock */
+    {
+        /* make sure the user doesn't rush to turn off the camera or something */
+        gui_uilock(UILOCK_EVERYTHING);
+
+        /* done, this will stop the vsync CBR and the copying task */
+        raw_recording_state = RAW_FINISHING;
+        mlv_rec_call_cbr(MLV_REC_EVENT_STOPPING, NULL);
+    }
 
     /* wait until the other tasks calm down */
     wait_lv_frames(2);
 
-    /* signal end of recording to the compression task */
-    msg_queue_post(compress_mq, INT_MIN);
-    
-    set_recording_custom(CUSTOM_RECORDING_NOT_RECORDING);
+    if (thread == 0)
+    {
+        /* signal end of recording to the compression task */
+        msg_queue_post(compress_mq, INT_MIN);
+
+        set_recording_custom(CUSTOM_RECORDING_NOT_RECORDING);
+    }
 
     if (!RECORDING_H264 && thread == 0)
     {
@@ -3932,10 +3946,24 @@ abort_and_check_early_stop:
 
 cleanup:
     if (f) finish_chunk(f, thread);
+    if (thread == 1)
+    {
+        /* SD writer: remove only its own empty chunk (not the main clip), then let thread 0 go on */
+        if (!written_total[thread]) FIO_RemoveFile(chunk_filename[thread]);
+        sd_writer_busy = 0;
+        return;
+    }
     if (!written_total[thread])
     {
         FIO_RemoveFile(raw_movie_filename);
         raw_movie_filename[0] = 0;
+    }
+
+    if (sd_writer_busy && !RAW_IS_PREPARING)   /* PREPARING = we failed before the SD writer started writing */
+    {
+        /* do not free the buffers while the SD writer may still be writing from them */
+        bmp_printf(FONT_MED, 30, 110, "Finishing SD card...                ");
+        for (int i = 0; i < 3000 && sd_writer_busy; i++) msleep(10);   /* max 30 s */
     }
 
     if (thread == 0) /* Only do this part of cleanup on main thread */
@@ -3998,6 +4026,7 @@ void raw_start_stop()
         task_create("raw_rec_task", 0x19, 0x1000, raw_video_rec_task, (void*)0);
 
         /* Create second thread for SD card with a bit less priority */
+        if (card_spanning) sd_writer_busy = 1;
         if (card_spanning)
             task_create("raw_rec_task", 0x1a, 0x1000, raw_video_rec_task, (void*)1);
     }
