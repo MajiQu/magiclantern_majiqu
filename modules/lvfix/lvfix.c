@@ -4146,6 +4146,16 @@ static void rl_write(uint32_t t0)
                  (int)pr_cbr, (int)pr_n, (int)(pr_full0 & 0xFFFFu), (int)pr_rows0, (unsigned)pr_why, (int)pr_bounce, pr_full1 ? (int)(pr_full1 & 0xFFFFu) : -1);
     if (n >= (int)sizeof(b)) n = (int)sizeof(b) - 1;
     rl_app(b, n);
+    {   /* CL9: jmena uloh ML (CL8: po „Raw detect error“ ML 20 → 21 natrvalo = visici uloha — ktera?) */
+        tattr_t a; n = snprintf(b, sizeof(b), "ULOHY ML:");
+        for (int id = 1; id <= (int)task_max && n < (int)sizeof(b) - 40; id++) {
+            if (is_taskid_valid(1, id, &a) != 0) continue;
+            const char *nm = a.name ? a.name : "?";
+            if (task_is_ml(nm)) n += snprintf(b + n, sizeof(b) - n, " %s(%d/%d)", nm, a.state, a.wait_id);
+        }
+        n += snprintf(b + n, sizeof(b) - n, "\n"); if (n >= (int)sizeof(b)) n = (int)sizeof(b) - 1;
+        rl_app(b, n);
+    }
     n = snprintf(b, sizeof(b), "\n=== CITACE (kumulativni od zapnuti) ===\nt_ms rec stop_listu cekano max_us to br start_listu zh\n");
     rl_app(b, n);
     for (int k = 0; k < rl_ns; k++) {
