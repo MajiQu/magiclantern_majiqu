@@ -1,0 +1,116 @@
+/* lvfix_api.h — ROZHRANI lvfix (LV pipeline 1x3 FIRE + HW cesta prehravani) pro modul lvplay (prehravac MLV).
+ * 05.10. krok 1 rozdeleni na moduly ([[project-rozdeleni-na-moduly-2026-10-05]]).
+ *
+ * Smer zavislosti: lvplay -> lvfix, nikdy naopak. lvfix exportuje JEDINY symbol lvfix_get_api(); lvplay ho ma jako weak
+ * (bez lvfix = 0 ⇒ prehravac se nespusti, ML nic nerozbije). Zpetna volani (tick z rl_task, uvolneni GUI, log sezeni)
+ * lvplay registruje pres set_client(). Vsechny moduly ML se linkuji v jednom stavu TCC (src/module.c) ⇒ jine symboly
+ * nez lvfix_get_api nesmi byt v obou modulech globalni.
+ *
+ * Co je kde:
+ *   lvfix  — HW cesta (zdroj z pameti ⇒ Shrek IN-A ⇒ SSLT ⇒ develop ⇒ LCD, hooky engio/STOP listu/zpravy developu),
+ *            geometrie HW cesty podle rezimu (pad IN-A, radku RD, uceni sad pyramidy v nativu), HW dekoder LJ92,
+ *            nouzovy uklid, stav FIRE.
+ *   lvplay — MLV soubory (seznam, index, cteni CF/SD), planovani dekodu, galerie, OSD, klavesy, menu, prepinani rezimu. */
+#ifndef LVFIX_API_H
+#define LVFIX_API_H
+
+#define LVFIX_API_VER 1
+
+enum { LVM_NONE = 0, LVM_13 = 1, LVM_NAT = 2 };   /* rezim LV = typ klipu */
+#define LVFIX_R6804_13  0x0962011Bu                /* 1x3 5.7K (crop_rec) */
+#define LVFIX_R6804_NAT 0x0528011Bu                /* nativ 1080p (crop OFF) */
+
+/* slot zdroje HW cesty: RAW 14 bit, rozteč D_PITCH, D_ROWS + 64 radku; 1x3 obraz od radku 61, x pr_xoff */
+#define D_PITCH 3640u
+#define D_ROWS  2342u
+
+/* Stav sezeni prehravace — vlastni lvfix (cte ho v hookach a rl_task), pise hlavne lvplay. */
+struct lvfix_play_state {
+    volatile int on;          /* sezeni bezi (od startu ulohy prehravace do konce) */
+    volatile int quit;        /* ukoncit sezeni */
+    volatile int shut;        /* vypinani fotaku za prehravani ⇒ zadny uklid LV/FIO/GUI */
+    volatile int gui_grab;    /* prehravac drzi GUI rezim 86 (kolecka jako klavesy, Canon fb vypnut) */
+    volatile int ui_lock;     /* obrazovka „Loading“ prehravace ⇒ klavesy patri prehravaci */
+    volatile uint32_t show;       /* zdroj displeje = posledni hotovy dekod (nekesovana adresa slotu); 0 = nic */
+    volatile uint32_t show_last;  /* posledni pouzity zdroj (e2_hook) */
+    volatile uint32_t show_new;   /* pocet zmen zdroje (= novych snimku na displeji) */
+    volatile uint32_t shown_n;    /* pocet snimku HW cesty se zdrojem */
+};
+
+/* Zpetna volani z lvfix do prehravace (registruje lvplay pri initu). */
+struct lvfix_client {
+    void (*tick)(uint32_t now);        /* rl_task lvfix, 10×/s */
+    void (*release)(void);             /* konec proudu, pred reinitem LV: vratit GUI rezim */
+    char *log; int log_cap; int *log_len;   /* souhrn sezeni: logy HW cesty (SP v lvfix) jdou sem, kdyz sezeni bezi */
+    void (*log_flush)(void);           /* zapsat souhrn na kartu */
+};
+
+struct lvfix_api {
+    int ver;
+    struct lvfix_play_state *ps;
+    void (*set_client)(const struct lvfix_client *c);
+
+    /* stav FIRE / LV */
+    int  (*fire_on)(void);             /* lvfix aktivni (1x3 cil, prepinac ON, po odkladu) */
+    int  (*fire_cfg)(void);            /* prepinac „1x3 LV fix“ v menu */
+    int  (*tgt13)(void);               /* crop_rec cili na 1x3 (bezi nebo je vybrane) */
+    int  (*armed)(void);               /* FIRE sada nabita */
+    int  (*healthy)(void);             /* FIRE zdravy (kriterium obnovy po REC / startu LV) */
+    int  (*hivt_ready)(void);
+    void (*fire_stats)(uint32_t *full, uint32_t *rows, uint32_t *armed);
+    int  (*fb_bounce)(void);           /* Canon fb docasne vypnut kvuli reinitu LV */
+    int  (*lv_bounce)(void);           /* reinit LV (zoom tam a zpet) */
+    void (*bars_burst)(uint32_t now);  /* hned mazat pruhy 16:9 */
+    int  (*fio_ok)(void);              /* CL2 pojistka: smi se ted zapisovat na kartu (ne za REC / 6 s po klavese zaznamu) */
+
+    /* HW cesta prehravani */
+    void (*hw_mode)(int kind);         /* LVM_13 / LVM_NAT: geometrie HW cesty sezeni (mimo sezeni LVM_13) */
+    int  (*nat_enter)(char *msg, int n);   /* nativ: stin IN-A + uceni sad pyramidy; 0 = nejde (duvod v msg) */
+    uint32_t (*nat_H)(void);           /* nativ: vyska IN-A (po nat_enter) */
+    void (*nat_report)(void);          /* nativ: denik sad pyramidy do logu sezeni */
+    void (*session)(int on);           /* zacatek / konec sezeni (smerovani logu, stav HW cesty) */
+    int  (*stream_begin)(const char *name, uint32_t frames);   /* zbrojeni HW cesty se zdrojem ps->show; 0 = LV neni pripraveno */
+    int  (*stream_poll)(uint32_t now); /* volat ~po 20 ms; 1 = proud skoncil (quit / vypinani / timeout) */
+    void (*stream_end)(void);          /* verdikt do logu, release klienta, reinit LV */
+    void (*hw_status)(uint32_t *arm, uint32_t *state, uint32_t *left, uint32_t *bounce_req);
+    void (*hw_finish_soon)(void);      /* dobehnout jen posledni snimek (smerovani se vrati Canonu) */
+    void (*hw_emergency)(void);        /* nouzovy uklid z ulohy */
+    void (*hw_fast_stop)(void);        /* okamzite vratit smerovani (GUI udalost vypinace, bez cekani/FIO) */
+    int  (*lv_check)(void);            /* LV zdrave (fps developu, obraz bezi) */
+    int  (*lv_reinit)(void);           /* reinit LV, az bude LV pripraveno */
+
+    /* HW dekoder LJ92 (Canon lossless) */
+    int  (*dec_live)(uint8_t *src_unc, uint32_t sz, uint8_t *dst_unc, uint32_t W, uint32_t H, uint32_t pitch, uint32_t *tus);   /* v zivem LV, 1 = OK */
+    int  (*dec_paused)(uint8_t *src_unc, uint32_t sz, uint8_t *dst_unc, uint32_t W, uint32_t H, uint32_t *tus, uint32_t *mask);  /* za pauzy LV (kalibrace), 0 = OK */
+};
+
+const struct lvfix_api *lvfix_get_api(int ver);
+
+/* ── sdilene pomucky (obe moduly) ── */
+
+/* CL6: pocet uloh DryOS (tabulka uloh je plna od startu: 101/104) — jen cteni, struct = task_attr_str (src/tasks.h) */
+extern unsigned int task_max;
+extern int is_taskid_valid(int unk, int task_id, void *task_attr);
+typedef struct { unsigned int entry, args, stack, size, used; char *name; unsigned int off_18, flags; unsigned char wait_id, pri, state, fpu; unsigned int id; } tattr_t;
+static inline int task_is_ml(const char *nm) { return nm[0] >= 'a' && nm[0] <= 'z' && strcmp(nm, "idle") && strcmp(nm, "systemtask"); }
+static inline void tasks_count(int *all, int *ml)
+{
+    tattr_t a; *all = 0; *ml = 0;
+    for (int id = 1; id <= (int)task_max; id++) {
+        if (is_taskid_valid(1, id, &a) != 0) continue;
+        (*all)++; if (task_is_ml(a.name ? a.name : "?")) (*ml)++;
+    }
+}
+
+/* PX5: nabihajici tecky „Loading“ → „Loading.“ → „..“ → „...“; x = levy okraj (centrovano podle sirky s „...“),
+ * pod textem nejdriv cerny obdelnik (tecky ruzne siroke nez mezery) */
+static inline void ld_dots(int f, int x, int y, const char *w, uint32_t now)
+{
+    static const char *const d[4] = { "", ".", "..", "..." }; char t[32]; snprintf(t, sizeof(t), "%s%s", w, d[(now / 350u) & 3u]);
+    char full[32]; snprintf(full, sizeof(full), "%s...", w);
+    bmp_fill(COLOR_BLACK, x, y, bmp_string_width(f, full) + 4, fontspec_height(f));
+    bmp_printf(f, x, y, "%s", t);
+}
+#define LD_X(f, w) (360 - (bmp_string_width((f), w "...")) / 2)
+
+#endif
