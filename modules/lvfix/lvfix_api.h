@@ -14,10 +14,10 @@
 #ifndef LVFIX_API_H
 #define LVFIX_API_H
 
-#define LVFIX_API_VER 2   /* DC2: + hw_rd */
+#define LVFIX_API_VER 3   /* DC2: + hw_rd; MD2: + fire_mode */
 
 enum { LVM_NONE = 0, LVM_13 = 1, LVM_NAT = 2 };   /* rezim LV = typ klipu */
-#define LVFIX_R6804_13  0x0962011Bu                /* 1x3 5.7K (crop_rec) */
+#define LVFIX_R6804_13  0x0962011Bu                /* 1x3 5.7K 2.46 (crop_rec); FIRE rezimy obecne = api fire_mode() */
 #define LVFIX_R6804_NAT 0x0528011Bu                /* nativ 1080p (crop OFF) */
 
 /* slot zdroje HW cesty: RAW 14 bit, rozteč D_PITCH, D_ROWS + 64 radku; 1x3 obraz od radku 61, x pr_xoff */
@@ -86,6 +86,9 @@ struct lvfix_api {
     /* DC2: svisla decimace cteni RD 0x2A (jen nativni geometrie): kazdy step-ty radek, start = ps->show + row0 radku (row0 muze byt < 0);
      * step 1 = vypnuto. Pouziti: 1x3 klip (2340 r.) v nativu 1080p ⇒ step 3 = 780 r. ctvercovych px. Cteni mimo RAM ⇒ snimek bez decimace. */
     void (*hw_rd)(uint32_t step, int32_t row0);
+
+    /* MD2: zivy C0F06804 patri rezimu s opravou nahledu FIRE (radek tabulky lvfix_mode.h) — misto porovnani natvrdo */
+    int  (*fire_mode)(uint32_t r6804);
 };
 
 const struct lvfix_api *lvfix_get_api(int ver);

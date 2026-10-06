@@ -1026,6 +1026,12 @@ static volatile uint32_t e2_state, e2_rows_i; static volatile uint32_t e2_rows_a
 static void e2_rollback(void);
 static int e2_ret; static volatile uint32_t e2_arm, e2_kick, e2_rd_n;   /* PLAY2b predbezne */
 static volatile uint32_t wd_frozen = 0, e3_left, e2_arm;   /* PLAY4e */
+/* MD2: zdravy FIRE = nabity, zivy rezim, posledni sekunda >= FIRE_FULL_MIN celych snimku developu, posledni snimek cely, obraz bezi.
+ * Jedine kriterium pro boot screen, obnovu po REC (pr_state) a api healthy (drive 3 kopie, R8). */
+static inline int fire_healthy(void)
+{
+    return pset_armed && decl_gate() && dv_s_full >= FIRE_FULL_MIN && dv_lastrows >= LM->rows_full && dv_lastrows != 0xFFFFu && !wd_frozen;
+}
 static volatile uint32_t fz_half = 0;   /* CL10: 1 = stoji horni cast (r. < 1318), 2 = stoji spodni (>= 1318) — jen hlidac */
 /* MOD56: vadny (roztrzeny) snimek k zahodit v mlv_lite PRED kompresi — mlv_rec_skip_frames je exportovana (mlv_snd ji vola),
  * process_frame ji testuje drive nez vybere slot/posle kompresi. Dynamicky (lvfix se nacita pred mlv_lite). */
@@ -3912,7 +3918,7 @@ static void mask_tick(uint32_t now)
 {
     static uint32_t last = 0;
     int want = lvfix_on && pset_armed && lv && lv_dispsize == 1 && !ps.on && !bs_active
-            && (uint32_t)shamem_read(0xC0F06804u) == 0x093A011Bu;
+            && (uint32_t)shamem_read(0xC0F06804u) == LM->r6804[1];   /* MD2: readout s pomerem (0x093A011B) */
     if (gui_menu_shown()) { msk_drawn = 0; return; }   /* menu si BMP prekresli samo */
     if (!want) { if (msk_drawn) { bmp_fill(COLOR_EMPTY, 0, MSK_TOP, msk_l, MSK_H); bmp_fill(COLOR_EMPTY, msk_r, MSK_TOP, 720 - msk_r, MSK_H); msk_drawn = 0; } return; }
     if (msk_drawn && now - last < 500u) return;
@@ -4460,7 +4466,7 @@ static void bootscr_step(uint32_t now)
     if (!bs_lv0) { bs_lv0 = now ? now : 1u; return; }
     if (!lvfix_on || lv_dispsize != 1 || (!decl_gate() && now - bs_lv0 > 1500u)) { if (now - bs_lv0 >= 1000u) bs_end(); return; }   /* mimo FIRE / 1x3 */
     {   static uint32_t lastchk = 0; if (now - lastchk < 1000u) return; lastchk = now; }   /* dv_s_* se obnovuje 1×/s (wd_step) */
-    int healthy = pset_armed && decl_gate() && dv_s_full >= FIRE_FULL_MIN && dv_lastrows >= LM->rows_full && dv_lastrows != 0xFFFFu && !wd_frozen;
+    int healthy = fire_healthy();
     if (healthy) { if (++bs_ok_s >= 2u) { bs_ref_save(); bs_closing = 1; bs_close_t = now; } return; }   /* PL49: nejdriv smazat text, konec az za 150 ms */
     bs_ok_s = 0;
     if (now - bs_lv0 >= 5000u && bs_fix_n < 2u) {
@@ -5693,7 +5699,8 @@ static int api_fire_on(void) { return lvfix_on; }
 static int api_fire_cfg(void) { return lvfix_cfg; }
 static int api_tgt13(void) { return lvfix_tgt13(); }
 static int api_armed(void) { return pset_armed; }
-static int api_healthy(void) { return pset_armed && decl_gate() && dv_s_full >= FIRE_FULL_MIN && dv_lastrows >= LM->rows_full && dv_lastrows != 0xFFFFu && !wd_frozen; }   /* = PL68/PL80 */
+static int api_healthy(void) { return fire_healthy(); }
+static int api_fire_mode(uint32_t r6804) { return IS13V(r6804); }   /* MD2 */
 static int api_hivt_ready(void) { return hivt_ready; }
 static void api_fire_stats(uint32_t *full, uint32_t *rows, uint32_t *armed) { *full = dv_s_full; *rows = dv_lastrows; *armed = pset_armed; }
 static int api_fb_bounce(void) { return fb_by_bounce; }
@@ -5770,7 +5777,7 @@ static const struct lvfix_api lvfix_api_v1 = {
     .stream_begin = api_stream_begin, .stream_poll = ser_var_poll, .stream_end = ser_var_end,
     .hw_status = api_hw_status, .hw_finish_soon = api_hw_finish_soon, .hw_emergency = ser_emergency, .hw_fast_stop = api_hw_fast_stop,
     .lv_check = ser_check, .lv_reinit = ser_bounce, .dec_live = ser_dec_live, .dec_paused = api_dec_paused,
-    .hw_rd = api_hw_rd,
+    .hw_rd = api_hw_rd, .fire_mode = api_fire_mode,
 };
 const struct lvfix_api *lvfix_get_api(int ver) { return ver == LVFIX_API_VER && !lvfix_blocked ? &lvfix_api_v1 : 0; }
 static MENU_UPDATE_FUNC(ser_menu_upd) { MENU_SET_RINFO("%s", ser_stat); }
@@ -5962,7 +5969,7 @@ static void rl_task(void *unused)
         if (pr_state && !lvfix_on) pr_state = 0;                       /* PL85: mimo 1x3 (3x3, OFF) neni FIRE co kontrolovat — driv
                                                                         * pr_state viselo do 10 s ⇒ „Saving“ (PL83 zamek) i LVR zapis ~10 s */
         if (pr_state == 1 && now - pr_t >= 2200u && lv && !LV_PAUSED && lvfix_on && lv_dispsize == 1) {
-            int healthy = pset_armed && decl_gate() && dv_s_full >= FIRE_FULL_MIN && dv_lastrows >= LM->rows_full && dv_lastrows != 0xFFFFu && !wd_frozen;
+            int healthy = fire_healthy();
             if (!pr_full0) { pr_full0 = dv_s_full | 0x10000u; pr_rows0 = dv_lastrows; pr_why = (uint32_t)(!pset_armed) | ((uint32_t)!decl_gate() << 1) | ((uint32_t)(dv_s_full < FIRE_FULL_MIN) << 2) | ((uint32_t)(dv_lastrows < 2200u || dv_lastrows == 0xFFFFu) << 3) | ((uint32_t)wd_frozen << 4); }
             if (healthy) pr_state = 0;
             else if (lv_bounce()) { pr_bounce = 1; pr_state = 2; pr_t = now; }

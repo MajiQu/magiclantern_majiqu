@@ -1610,8 +1610,8 @@ static int pl_ready(void)   /* PL1b: jako ser_ok_lv + pset_armed + init_gate, al
     uint32_t r6804 = (uint32_t)shamem_read(0xC0F06804u);
     const char *w = !lv ? "no LiveView" : LV_PAUSED ? "LiveView paused" : RECORDING ? "recording" : lv_dispsize != 1 ? "zoom x5/x10 - back to x1" :
                     gui_menu_shown() ? "menu open" :
-                    !fire_on() ? (r6804 == lg_nat.r6804 ? 0 : r6804 == 0x0962011Bu ? "1x3 LV fix is OFF" : "needs 1x3 or 1080p LiveView (crop OFF)") :   /* PL87: nativ 1080p */
-                    r6804 != 0x0962011Bu ? "1x3 preset not active" : !fire_armed() ? "LV fix not ready - toggle LiveView" : 0;
+                    !fire_on() ? (r6804 == lg_nat.r6804 ? 0 : lf->fire_mode(r6804) ? "1x3 LV fix is OFF" : "needs 1x3 or 1080p LiveView (crop OFF)") :   /* PL87: nativ 1080p */
+                    !lf->fire_mode(r6804) ? "1x3 preset not active" : !fire_armed() ? "LV fix not ready - toggle LiveView" : 0;
     if (w) snprintf(pl_why, sizeof(pl_why), "%s [6804 %x a%d f%d d%d]", w, (unsigned)r6804, (int)fire_armed(), (int)fire_on(), (int)lv_dispsize);
     else pl_why[0] = 0;
     return w == 0;
