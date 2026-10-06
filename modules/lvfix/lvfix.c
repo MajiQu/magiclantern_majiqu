@@ -1183,6 +1183,14 @@ static void sk_bad(int ab)   /* MOD58: vadny snimek mimo timeout — (abort ch4 
 #define SV_TBN    2048u  /* SER17: s SV_TB nechat SSLT p1/p2 nativni (jinak p1=4 port 2, p2=0x10011 IN-A) */
 #define TB_ON() (ser_on && (ser_fl & SV_TB))
 #define SV_SEQ    4096u  /* SER24: zdroj = sekvence dekodovanych snimku (ser_seq[e3_done % ser_seq_n]) */
+/* DC1 (06.10.) — SERIE D: svisla DECIMACE nahledu v ctecim deskriptoru RD 0x2A (jedina koherentni paka pred developem,
+ * memory project_BUDOUCI_nahled_decimace_a_vysoke_rozliseni_2026_10_06). Geometrie Shreku/developu BEZE ZMENY (= TB1), meni se jen off1b/ya/yn/off3. */
+#define SV_LIVE   8192u   /* zdroj = ML RAW buffer od r. 0 (posledni zivy snimek, skutecne barvy) — bez sachovnice */
+#define SV_DEC3  16384u   /* off1b = 2·xb ⇒ kazdy 3. radek (lichy krok ⇒ Bayer zachovan); yb beze zmeny ⇒ cte za konec snimku */
+#define SV_DEC2  32768u   /* off1b = xb ⇒ kazdy 2. radek (KONTROLA: sudy krok ⇒ Bayer rozbity, cekame spatne barvy) */
+#define SV_DEC3S 65536u   /* DEC3 ve skupinach: ya+1 = 780 r., yn = 2, off3 skok na zacatek ⇒ 3× tentyz decimovany snimek, nic za koncem */
+static volatile uint32_t dc_rb[3] = { 0, 0, 0 };   /* R7: zpetne cteni RD 0x2A po SetEDmac: +0x0C (xb/yb), +0x14 (ya/yn?), +0x28 (off3) */
+static volatile uint32_t dc_off1b = 0, dc_ya = 0, dc_yn = 0, dc_yb = 0, dc_skip = 0; static volatile int32_t dc_off3 = 0; static volatile uint32_t dc_span = 0, dc_src = 0;
 static uint8_t *ser_seq[32]; static volatile uint32_t ser_seq_n = 0, ser_seq_hold = 1;
 /* SER29/PL1: stav sezeni prehravace (zdroj displeje ps.show = posledni dekodovany snimek, nekesovana adresa) — sdileny s lvplay */
 static struct lvfix_play_state ps;
@@ -4798,6 +4806,20 @@ static void e2_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* engio: C0
     static struct edmac_info inf; memset(&inf, 0, sizeof(inf)); inf.xb = 3640u; inf.yb = 2309u + E4_EXTRA; 
     inf.xb = 3640u; inf.off1b = 0u; inf.yb = (E10_PAT == 4) ? 2341u : 2279u;
     inf.yb = hg->rd_yb(inf.yb);   /* GL5; PL87: nativ H + 62 radku (1x3: 2280 + 62 = 2342) */
+    if (src && ser_on && (ser_fl & (SV_DEC3 | SV_DEC2 | SV_DEC3S))) {   /* DC1: decimace jen v ctecim deskriptoru; pocet radku pro Shrek (yb+1) beze zmeny */
+        struct edmac_info d = inf;
+        if (ser_fl & SV_DEC2) d.off1b = d.xb;
+        else d.off1b = 2u * d.xb;
+        if (ser_fl & SV_DEC3S) {   /* R7 (06.10.): 3 skupiny po 780 r. + posledni 2 r. (yn=3, yb=1); po kazde skupine off3 zpet na zacatek ⇒ max. zdroj. radek 2337 */
+            d.ya = 779u; d.yn = 3u; d.yb = inf.yb - 3u * 780u;
+            d.off3 = (unsigned int)(-(int32_t)(779u * 3u * d.xb) - (int32_t)d.xb);
+        }
+        uint32_t k = (ser_fl & SV_DEC2) ? 2u : 3u, rows = (ser_fl & SV_DEC3S) ? 779u : inf.yb;   /* DEC3S: nejdelsi skupina 780 r. (posledni jen 2) */
+        uint32_t span = (rows * k + 1u) * d.xb, ph = src & 0x1FFFFFFFu;   /* nejvzdalenejsi cteny bajt od src */
+        dc_src = src; dc_span = span;
+        if (ph + span > 0x1F000000u) dc_skip++;   /* cteni by vybehlo z RAM ⇒ nechat nedecimovane */
+        else { inf = d; dc_off1b = d.off1b; dc_ya = d.ya; dc_yn = d.yn; dc_yb = d.yb; dc_off3 = (int32_t)d.off3; }
+    }
     sp_half = 0;
     if (src && ser_on && (ser_fl & SV_SPLIT)) { sp_src2 = src + 1171u * 3640u; inf.yb = 1170u; sp_half = 1; }   /* SER13 T-C: 1. polovina, 2. z e2_rd_done + 5 ms */
     if (ser_on && (ser_fl & SV_P4096)) inf.off1b = 456u;   /* SER9 T2: zdroj s rozteci 4096 B */   /* PLAY41: PLAY40 L0 = sachovnice, ale ch13 ~107 kB pred koncem ⇒ vice radku (PLAY21 2342 ⇒ flagy 1) */   /* PLAY36: cele radky, bez off1b (PLAY35: vzor s celymi radky OK) */   /* PLAY34: EDMAC nuluje bit0 xb/off1b (maska 0x7FFFFFFE) ⇒ sude; vstup B cte presne H=2280 r. */   /* PLAY30: IN-B sirka 1948 px (38878 W/4=487) = 3409 B; zbytek radku preskocit, vystredit +56 px */   /* 2310 r. = vstup B (38824) + PLAY4c: radky navic na vyprazdneni Shreku */
@@ -4816,7 +4838,9 @@ static void e2_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* engio: C0
         return;
     }
     ConnectReadEDmac(E18_CH, E21_DS ? 1u : 0u);   /* PLAY21: Canon RAW processing C0F05024=0xD ⇒ conn 1 */   /* PLAY20: baze ConnectRead = C0F05020 (ROM lit. ffa03098) ⇒ Canon C0F05020=0xC = CONN 0 ← ch 0x28; conn 8 = zivy retezec (PLAY18) */ //   /* PLAY18: RD = ch 0x28 jako Canon (ff512f78 arg, LVM00 C0F05020=0xC) */ //   /* PLAY17: ffa02f28 = MEM(C0F05000+4*conn)=idx kanalu; Canon C0F05020=0xC = conn 8 ← ch 0x28 ⇒ UNPACK24 z pameti = CONN 8 */
-    SetEDmac(E18_CH, (void *)src, &inf, 0x1000);   /* PLAY33: +4 bit12 (p7=2, EEKO FUN_01e02d34); 0x20000 = fakticky 0 (StartEDmac prepise b16..18) */
+    SetEDmac(E18_CH, (void *)src, &inf, 0x1000);
+    if (ser_on && (ser_fl & (SV_DEC3 | SV_DEC2 | SV_DEC3S))) { dc_rb[0] = shamem_read(E18_BASE + 0x0Cu); dc_rb[1] = shamem_read(E18_BASE + 0x14u); dc_rb[2] = shamem_read(E18_BASE + 0x28u); }   /* R7: pasivne */
+    /* PLAY33: +4 bit12 (p7=2, EEKO FUN_01e02d34); 0x20000 = fakticky 0 (StartEDmac prepise b16..18) */
     e11_t = (uint32_t)get_us_clock(); e11_n = 0;
     SetHPTimerAfterNow(50, e11_tick, e11_tick, 0);   /* PLAY11: start az po StartEDmac(0x13) Canonem (poradi EEKO 1ad9a) */
     e2_state = 2;
@@ -4980,12 +5004,12 @@ static void e2_write(void)
     if (!ser_on) { beep(); NotifyBox(3000, "E2 log %s", fn); }
 }
 /* ═══ SER1 — SERIE TESTU PREHRAVANI (02.10.) ═══════════════════════════════════════════════════════════════════
- * Spousteni BEZ MENU: na karte ML/SERIE.CFG (pismena serii, napr. "ABC") ⇒ 5 s po startu 1x3 LV (FIRE, menu zavrene, ne REC)
+ * Spousteni BEZ MENU: na karte ML/SERIE.CFG (pismena serii, napr. "ABD"; D = DC1 decimace nahledu) ⇒ 5 s po startu 1x3 LV (FIRE, menu zavrene, ne REC)
  * vlastni task projede serie; po dokonceni CFG ⇒ SERIE.DON. Za behu varianty NIC na kartu (zachyceni do RAM, zapis az po variante).
  * A (raw ON): T0 R1 T1 T1b T2 T4 R2 T5 T6 · B (raw OFF): T0 R1 T3 · C (pasivne): MLV hlavicky + rychlost cteni A:/B:.
  * Vystup: ML/LOGS/SnnSUM.TXT (souhrn + VERDIKTY, prepisuje se po kazde variante), SnnVk.TXT (log E2), SnnVkM.TXT (MB1, denik, otisk),
  * SnnVkL.BIN (L0 A|B pruh 512 B × 2368 r.), SnnVkD.BIN (develop A|B kazdy 16. r.), SnnVkC.422 (LCD). Nastroj: tools/ser_analyze.py */
-#define SER_MARK "ML/SER30.DON"
+#define SER_MARK "ML/DC1.DON"   /* DC1: znacka auto serie D (smazat ⇒ serie znovu) */
 typedef struct { const char *name; uint32_t fl, frames, r70, r7C, xreg, xval; const uint32_t *xl; } ser_var_t;   /* SER6: xreg/xval; SER9: xl = {reg,val}…,0 */
 #define R7C_P43 ((16u + 486u) << 16 | 16u)
 #define R70_T1  0x08E701E6u
@@ -4998,6 +5022,22 @@ static const ser_var_t ser_B[] = {
     { "T1b raw OFF (kontrola)", SV_NO_870,                            48u,  R70_T1,  R7C_P43 },
 };
 /* SER9 pruhy (REPORT_PRUHY_2.md): T3 delka radku vystupu A, T4 SSLT sada Canon (PLAY15), T1 koherentni q=417 (vzorce EEKO 09e08/0ae18 z hodnot bloku A q=487), T2 roztec 4096 */
+/* DC1 SERIE D (decimace RD 0x2A, 1 promenna proti D0; geometrie Shreku/developu = TB1). Poradi od nejbezpecnejsi, skupiny (2-urovnovy deskriptor) posledni. */
+#define SV_D0 (SV_NO_870 | SV_TB | SV_LIVE)
+static const ser_var_t ser_D[] = {
+    { "D0 TB1 zivy RAW (reference)",      SV_D0,                        48u, R70_T1, R7C_P43 },
+    { "D1 3:1 off1b=2xb",                 SV_D0 | SV_DEC3,              48u, R70_T1, R7C_P43 },
+    { "D2 2:1 off1b=xb (kontrola Bayer)", SV_D0 | SV_DEC2,              48u, R70_T1, R7C_P43 },
+    { "D4 3:1 sachovnice (geometrie)",    SV_NO_870 | SV_TB | SV_DEC3,  48u, R70_T1, R7C_P43 },
+    { "D3 3:1 skupiny 3x (ya/yn/off3)",   SV_D0 | SV_DEC3 | SV_DEC3S,   48u, R70_T1, R7C_P43 },
+};
+static const char *const ser_D_pred[] = {
+    "D0: LCD = posledni ziva scena (staticka), barvy jako LV; fps10 ~230; RD dojel 48/48; LV CISTE",
+    "D1: cela scena v hornich 780/2280 = 34 % vysky, svisle stlacena 3x; BARVY = D0 (lichy krok); spodnich 66 % = pamet za snimkem (smeti); RD cas = D0 +-10 %; LV CISTE",
+    "D2: cela scena v hornich 1170/2280 = 51 % stlacena 2x; BARVY SPATNE (jen faze R-G, chybi modra/druha zelena); RD dojel; LV CISTE",
+    "D4: sachovnice 160 px siroka, 53-54 r. vysoka na vstupu (3x nizsi nez v D0/PLAY43); RD dojel; LV CISTE",
+    "D3: 3 pasy po 780 r. pod sebou (+2 r.), kazdy = cela scena stlacena 3x, ZADNE smeti; RD dojel; RB 28 = ff7edb90 (off3). Jinak = xn=0+yn>0 na HW jinak (Canon tuto kombinaci nepouziva)",
+};
 static const ser_var_t ser_TB1 = { "TB1 IN-A z portu 2", SV_NO_870 | SV_EXT_SRC | SV_TB, 48u, R70_T1, R7C_P43, 0, 0, 0 };
 static int ser_menu = 0;
 static volatile uint32_t ser_req = 0, ser_started = 0, ser_abort = 0, ser_done = 0, ser_raw_changed = 0;
@@ -5201,7 +5241,9 @@ static int ser_var_begin(const ser_var_t *v)   /* 0 = LV neni pripraveno (nic ne
     msleep(100);
     int have_src;
     if (v->fl & SV_EXT_SRC) { e39_buf = ser_ext; have_src = (ser_ext != 0); }   /* SER2 D4 */
+    else if (v->fl & SV_LIVE) { e39_buf = (uint8_t *)MEM(0x25F1Cu + 0x34u); have_src = (e39_buf != 0); }   /* DC1: posledni zivy RAW snimek */
     else have_src = e39_fill();
+    dc_off1b = 0; dc_ya = 0; dc_yn = 0; dc_yb = 0; dc_off3 = 0; dc_skip = 0; dc_span = 0; dc_src = 0;
     uint32_t crc0 = ser_src_crc();
     pf_base_pre = pf_take(pf_pre); pf_have = 1;
     RegisterEDmacCompleteCBR(E18_CH, e2_rd_done, 0);
@@ -5268,6 +5310,9 @@ static void ser_var_end(void)
        (int)fl_lo1, (int)fl_hi1, (int)n, (int)rd_ok, (int)e3_rdmin, (int)e3_rdmax, (int)set, (int)sub42, (int)alt, (int)sub12);
     SP("   zdroj %s crc %x→%x %s | abort ch4 %d (bezel bez abortu %d) | start po ch13 ok %d to %d | hd_max %d us | conn1 po %x | p1/p2 po finish %s | cap %d\n",
        have_src ? "OK" : "0!", (unsigned)crc0, (unsigned)crc1, crc0 == crc1 ? "beze zmeny" : "ZMENEN", (int)ab, (int)c4, (int)ok11, (int)to11, (int)hdm, (unsigned)c1, p_ok ? "OK" : "JINE", (int)cap_have);
+    if (v->fl & (SV_DEC3 | SV_DEC2 | SV_DEC3S | SV_LIVE))   /* DC1: skutecne pouzity deskriptor */
+        SP("   DC src %x span %d B | off1b %d ya %d yn %d yb %d off3 %d | preskoceno (mimo RAM) %d | rd_us %d..%d | RB 0C %x 14 %x 28 %x\n", (unsigned)dc_src, (int)dc_span,
+           (int)dc_off1b, (int)dc_ya, (int)dc_yn, (int)dc_yb, (int)dc_off3, (int)dc_skip, (int)e3_rdmin, (int)e3_rdmax, (unsigned)dc_rb[0], (unsigned)dc_rb[1], (unsigned)dc_rb[2]);
     ser_flush();
     /* uklid LV: reinit + kontrola, pri zamoreni 2. pokus, pak ABORT */
     ser_fl = 0; ser_xreg = 0; ser_xl = 0;
@@ -5443,7 +5488,7 @@ static int ser_dec_live(uint8_t *src_unc, uint32_t sz, uint8_t *dst_unc, uint32_
 static void ser_task(void *unused)
 {
     ser_t_start = (uint32_t)get_ms_clock(); ser_t_done = 0;
-    ser_nv = (strchr(ser_plan, 'A') ? COUNT(ser_A) : 0) + (strchr(ser_plan, 'B') ? COUNT(ser_B) : 0);
+    ser_nv = (strchr(ser_plan, 'A') ? COUNT(ser_A) : 0) + (strchr(ser_plan, 'B') ? COUNT(ser_B) : 0) + (strchr(ser_plan, 'D') ? COUNT(ser_D) : 0);
     snprintf(ser_stat, sizeof(ser_stat), "start"); SER_PH("");
     ser_on = 1;
     {   uint32_t sz; int i; char fn[32];
@@ -5451,15 +5496,21 @@ static void ser_task(void *unused)
         ser_idx = i; }
     ser_sn = 0; ser_vi = 0;
     {   uint32_t sz; if (FIO_GetFileSize("ML/SERIE.CFG", &sz) == 0) { FIO_RemoveFile("ML/SERIE.DON"); FIO_RenameFile("ML/SERIE.CFG", "ML/SERIE.DON"); }   /* hned: pad uprostred ⇒ zadna smycka pri dalsim bootu */
-        FILE *f = FIO_CreateFile(SER_MARK); if (f) { FIO_WriteFile(f, "SER30\n", 6); FIO_CloseFile(f); } }
+        FILE *f = FIO_CreateFile(SER_MARK); if (f) { FIO_WriteFile(f, "DC1\n", 4); FIO_CloseFile(f); } }
     SP("SER1 serie testu prehravani | soubor S%02d | plan \"%s\" | start t=%d ms\n", ser_idx, ser_plan, (int)get_ms_clock());
     SP("KONFIG: E10_PAT %d E21_DS %d E23_FMT %x E34_W1952 %d FAST_HOOKS %d lvfix_on %d wd_menu %d (za serie VYP) | cap L0a %x L0b %x dev %x V %x\n",
        E10_PAT, E21_DS, (unsigned)E23_FMT, E34_W1952, (int)FAST_HOOKS, (int)lvfix_on, (int)wd_menu, (unsigned)cap_l0a, (unsigned)cap_l0b, (unsigned)cap_dev, (unsigned)cap_v);
     SP("VARIANTY A:"); for (unsigned k = 0; k < COUNT(ser_A); k++) SP(" [%s fl %x n %d 870 %x 87C %x]", ser_A[k].name, (unsigned)ser_A[k].fl, (int)ser_A[k].frames, (unsigned)ser_A[k].r70, (unsigned)ser_A[k].r7C);
     SP("\nVARIANTY B:"); for (unsigned k = 0; k < COUNT(ser_B); k++) SP(" [%s fl %x n %d]", ser_B[k].name, (unsigned)ser_B[k].fl, (int)ser_B[k].frames);
+    if (strchr(ser_plan, 'D')) {   /* DC1: predikce PRED behem (pravidlo 1) */
+        SP("\nVARIANTY D (DC1 decimace RD 0x2A, xb 3640, yb+1 2342 beze zmeny):");
+        for (unsigned k = 0; k < COUNT(ser_D); k++) SP(" [%s fl %x n %d]", ser_D[k].name, (unsigned)ser_D[k].fl, (int)ser_D[k].frames);
+        SP("\nPREDIKCE D:\n"); for (unsigned k = 0; k < COUNT(ser_D_pred); k++) SP("  %s\n", ser_D_pred[k]);
+    }
     SP("\n");
     ser_flush();
     ser_passive("start");
+    if (strchr(ser_plan, 'D') && !ser_abort) ser_series("D (decimace nahledu)", ser_D, COUNT(ser_D));   /* DC1: D prvni (A/B jsou stare IN-B serie) */
     if (strchr(ser_plan, 'A') && !ser_abort) ser_series("A (raw ON)", ser_A, COUNT(ser_A));
     if (strchr(ser_plan, 'B') && !ser_abort) {
         ser_raw(0); ser_raw_changed = 1;
@@ -5492,10 +5543,12 @@ static void ser_init(void)   /* cam_dump_init: SERIE.CFG / SER_AUTO ⇒ plan + p
 {
     uint32_t sz; char b[16];
     if (FIO_GetFileSize("ML/SERIE.CFG", &sz) != 0) {
+        if (FIO_GetFileSize(SER_MARK, &sz) == 0) return;   /* DC1: auto serie D uz probehla (znacka se zaklada pri startu serie) */
+        snprintf(ser_plan, sizeof(ser_plan), "D"); ser_alloc(); ser_req = 1;   /* DC1: 1× automaticky, bez menu a bez CFG */
         return;
     }
     memset(b, 0, sizeof(b)); read_file("ML/SERIE.CFG", b, sizeof(b) - 1);
-    int n = 0; for (int i = 0; b[i] && n < 6; i++) { char c = b[i]; if (c >= 'a' && c <= 'z') c -= 32; if ((c == 'A' || c == 'B') && !strchr(ser_plan, c)) { ser_plan[n++] = c; ser_plan[n] = 0; } }
+    int n = 0; for (int i = 0; b[i] && n < 6; i++) { char c = b[i]; if (c >= 'a' && c <= 'z') c -= 32; if ((c == 'A' || c == 'B' || c == 'D') && !strchr(ser_plan, c)) { ser_plan[n++] = c; ser_plan[n] = 0; } }
     if (!n) snprintf(ser_plan, sizeof(ser_plan), "A");
     ser_alloc();
     ser_req = 1;
