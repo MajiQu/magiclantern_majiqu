@@ -3617,23 +3617,41 @@ static inline uint32_t hivt_src(uint32_t r)
     return s;
 }
 /* LVFIX3 — ulozeni/navrat te2 radku (EEKO RAM) pro prepinac */
-static const uint32_t te2s_off[6] = { 0x08u, 0x18u, 0x1Cu, 0x34u, 0x40u, 0x44u };
-static uint32_t te2s_rw[64], te2s_w[64][6];
+#define TE2S_N 10   /* FX6: + orez +0x20..+0x2C */
+static const uint32_t te2s_off[TE2S_N] = { 0x08u, 0x18u, 0x1Cu, 0x34u, 0x40u, 0x44u, 0x20u, 0x24u, 0x28u, 0x2Cu };
+static uint32_t te2s_rw[64], te2s_w[64][TE2S_N];
+/* FX6 (06.10., #16 krok T1 — plan project_PLAN_169): LCD OREZ CANONU i v x1. EEKO FUN_01e17666 vola orez (blok C0F11928.., zdroj 0x15)
+ * jen pro mi1 5/6 (x5/x10): 0x01E176B6 `cmp r5,#5; beq crop; cmp r5,#6; bne nocrop`. Patch slova 0x01E176B8 0x2D06D001 → 0x2D01D201
+ * (`bcs crop; cmp r5,#1`) ⇒ orez pro mi1 ≥ 5 (beze zmeny) a mi1 == 1. Overeno v eeko_main.bin; precedens v228 (MEM + sync_caches).
+ * T1 = orez PRES CELY obraz (0,0,+0x00,+0x08) ⇒ obraz se nema zmenit, jen LCD zdroj 110C0 6 → 0x15. VZDY vratit pred navratem te2
+ * (nativ x1 s orezem 0×0 = rozbite LCD). */
+#define FX6_T1 1
+#define EEKO_CROP_A   0x01E176B8u
+#define EEKO_CROP_ORG 0x2D06D001u
+#define EEKO_CROP_NEW 0x2D01D201u
+static volatile int eeko_crop_on = 0; static volatile uint32_t eeko_crop_was = 0, eeko_crop_n = 0;
+static void eeko_crop_patch(int on)
+{
+    uint32_t w = MEM(EEKO_CROP_A);
+    if (on && !eeko_crop_on) { eeko_crop_was = w; if (w != EEKO_CROP_ORG) return; MEM(EEKO_CROP_A) = EEKO_CROP_NEW; sync_caches(); eeko_crop_on = 1; eeko_crop_n++; }
+    else if (!on && eeko_crop_on) { if (w == EEKO_CROP_NEW) { MEM(EEKO_CROP_A) = EEKO_CROP_ORG; sync_caches(); } eeko_crop_on = 0; }
+}
 static volatile uint32_t te2s_n = 0, lvfix_rest = 0;
 static void te2s_save(uint32_t rw)
 {
     for (uint32_t i = 0; i < te2s_n; i++) if (te2s_rw[i] == rw) return;
     if (te2s_n >= 64u) return;
     te2s_rw[te2s_n] = rw;
-    for (int k = 0; k < 6; k++) te2s_w[te2s_n][k] = (uint32_t)MEM(rw + te2s_off[k]);
+    for (int k = 0; k < TE2S_N; k++) te2s_w[te2s_n][k] = (uint32_t)MEM(rw + te2s_off[k]);
     te2s_n++;
 }
 static void lvfix_off_tick(void)
 {
     if (lvfix_on) return;
+    eeko_crop_patch(0);   /* FX6: patch pryc DRIV nez orez v te2 zpet na 0 */
     if (te2s_n) {
         for (uint32_t i = 0; i < te2s_n; i++)
-            for (int k = 0; k < 6; k++) MEM(te2s_rw[i] + te2s_off[k]) = te2s_w[i][k];
+            for (int k = 0; k < TE2S_N; k++) MEM(te2s_rw[i] + te2s_off[k]) = te2s_w[i][k];
         te2s_n = 0; lvfix_rest++;
     }
     te2p_n = 0;          /* po zapnuti se radek pripravi znovu */
@@ -3651,10 +3669,11 @@ static void lvfix_native_tick(uint32_t now)
     if (!lv || lv_dispsize != 1 || IS13V((uint32_t)shamem_read(0xC0F06804u))) { t_nat = 0; return; }
     if (!t_nat) { t_nat = now ? now : 1; return; }
     if (now - t_nat < 2500u) return;
-    if (!te2s_n && !pset_armed && !hw_have) return;
+    if (!te2s_n && !pset_armed && !hw_have && !eeko_crop_on) return;
+    eeko_crop_patch(0);   /* FX6 */
     if (te2s_n) {
         for (uint32_t i = 0; i < te2s_n; i++)
-            for (int k = 0; k < 6; k++) MEM(te2s_rw[i] + te2s_off[k]) = te2s_w[i][k];
+            for (int k = 0; k < TE2S_N; k++) MEM(te2s_rw[i] + te2s_off[k]) = te2s_w[i][k];
         te2s_n = 0;
     }
     te2p_n = 0;
@@ -3762,12 +3781,21 @@ static void ctl_apply(uint32_t now, uint32_t since)
                          * (B1477: 438 r. => cerne pruhy 21+21) ⇒ black bars ~98/99 r. */
                         MEM(rw + 0x40u) = DSQ_NUM;
                         MEM(rw + 0x44u) = DSQ_DEN;
+                        if (FX6_T1) { MEM(rw + 0x20u) = 0u; MEM(rw + 0x24u) = 0u; MEM(rw + 0x28u) = MEM(rw + 0x00u); MEM(rw + 0x2Cu) = MEM(rw + 0x08u); }   /* FX6 T1: orez = cely vstup */
                         hist_win_tick(1);   /* B1526: okno histogramu uvnitr vystupu PRED initem */
                         if ((uint32_t)MEM(rw + 0x08u) == TE2R_VIN) te2p_rows++;   /* read-back */
                         if (!te2r_row) te2r_row = rw;
                     }
                 }
             te2p_n++; te2p_t = now ? now : 1;
+            if (FX6_T1 && te2r_row) {   /* FX6: patch az s orezem v te2 (pred initem cest) */
+                eeko_crop_patch(1);
+                FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
+                if (f) { char b[200]; int n = snprintf(b, sizeof(b), "t=%d FX6 T1 EEKO orez: slovo bylo %x ⇒ %x (patch %d, n %d) | te2 %x +00 %d +08 %d orez %d,%d,%d,%d | 6804 %x\n",
+                         (int)now, (unsigned)eeko_crop_was, (unsigned)MEM(EEKO_CROP_A), (int)eeko_crop_on, (int)eeko_crop_n, (unsigned)te2r_row, (int)MEM(te2r_row), (int)MEM(te2r_row + 8u),
+                         (int)MEM(te2r_row + 0x20u), (int)MEM(te2r_row + 0x24u), (int)MEM(te2r_row + 0x28u), (int)MEM(te2r_row + 0x2Cu), (unsigned)shamem_read(0xC0F06804u));
+                         FIO_WriteFile(f, b, n); FIO_CloseFile(f); }
+            }
             hiv_pending = 1;
         }
 }
