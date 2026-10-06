@@ -3632,14 +3632,14 @@ static volatile uint32_t te2s_n = 0, lvfix_rest = 0;
  * (`bcs crop; cmp r5,#1`) ⇒ orez pro mi1 ≥ 5 (beze zmeny) a mi1 == 1. Overeno v eeko_main.bin; precedens v228 (MEM + sync_caches).
  * T1 = orez PRES CELY obraz (0,0,+0x00,+0x08) ⇒ obraz se nema zmenit, jen LCD zdroj 110C0 6 → 0x15. VZDY vratit pred navratem te2
  * (nativ x1 s orezem 0×0 = rozbite LCD). */
-#define FX6_T1 0   /* FX28: PRACOVNI BUILD = orezova cesta VYP (s ni dioda pri vypnuti / baterka). Testy 16:9 jen v testovacich buildech. FX17: ZAP s topologii x10 (+0xD0 = 0) — FX9 bylo VYP (ch5 nedokoncen se zdrojem 0x10 i 6) */
+#define FX6_T1 1   /* FX29b TEST (orez ZAP). FX28: PRACOVNI BUILD = orezova cesta VYP (s ni dioda pri vypnuti / baterka). Testy 16:9 jen v testovacich buildech. FX17: ZAP s topologii x10 (+0xD0 = 0) — FX9 bylo VYP (ch5 nedokoncen se zdrojem 0x10 i 6) */
 /* FX17 (06.10., Ghidra range_yuv.c): start snimku FUN_01e188b8 nuluje +0x2C (spustene bloky) a vola vetev LCD (+0x18 ⇒ FUN_01e187f6, topologie +0xCC)
  * a platno (+0x1C ⇒ FUN_01e186ac, topologie +0xD0). Canon x10 (orezova cesta): +0xD0 = 0 ⇒ platno spusti OREZ (FUN_01e0617e) a inst2 (FUN_01e1866a).
  * x1 FIRE: +0xD0 = 3 ⇒ platno spusti jen blok 0x20 (FUN_01e060ec). Jedine pole srovnani x1/x10 (FX9 dump), ktere ridi orezovou cestu
  * (+0x04/+0x0C/+0xE4 jen HDMI vetve) ⇒ x1 radky +0xD0 = 0 jako Canon x10. Zdroj orezu = Canonuv 0x10 (bez FX8 patche zdroje). */
-#define FX17_D0 1   /* FX27: zpet FX24 konfigurace (topologie 0 — cesta dokoncuje snimky) */
-#define FX19_I1 1   /* FX27: zpet bypass (FX24). FX26: inst1 AKTIVNI — v x1 z nej bere platno (topologie 3, blok 0x20); FX25 s bypassem: maska 0x10 = platno bez dat */
-#define FX8_SRC 0   /* FX19: zpet Canonuv zdroj 0x10 (= VSTUPNI EDMAC, ne inst2!). FX18: zdroj orezu 6 (inst1 H) + topologie x10 (FX17: vsechny bloky spusteny, ch5 nedokoncen ⇒ zdroj 0x10 = inst2 v x1 bez vstupu) */
+#define FX17_D0 0   /* FX29b: platno nativni (FX26). FX27: zpet FX24 konfigurace (topologie 0 — cesta dokoncuje snimky) */
+#define FX19_I1 0   /* FX29b: inst1 aktivni (FX26). FX27: zpet bypass (FX24). FX26: inst1 AKTIVNI — v x1 z nej bere platno (topologie 3, blok 0x20); FX25 s bypassem: maska 0x10 = platno bez dat */
+#define FX8_SRC 1   /* FX29b: zdroj orezu 6 = vystup inst1 (FX26 se zdrojem 0x10: vstup cetli inst1 i orez ⇒ maska 0x80). FX19: zpet Canonuv zdroj 0x10 (= VSTUPNI EDMAC, ne inst2!). FX18: zdroj orezu 6 (inst1 H) + topologie x10 (FX17: vsechny bloky spusteny, ch5 nedokoncen ⇒ zdroj 0x10 = inst2 v x1 bez vstupu) */
 #define EEKO_CROP_A   0x01E176B8u
 #define EEKO_CROP_ORG 0x2D06D001u
 #define EEKO_CROP_NEW 0x2D01D201u
@@ -3696,7 +3696,7 @@ static void et_start(int ph, uint32_t now);   /* FX20 */
 #define EEKO_REL_A2   0x01E17A2Cu
 #define EEKO_REL_O2   0xD1252806u
 #define EEKO_REL_N2   0xD1252801u
-#define FX21_REL 1   /* FX27: zpet (FX24). FX25: VYP — uvolneni v PLATNE vyzaduje +0xD0 0 a platno pak zapisuje svuj vystup (1920) pres LCD (FX24 vypis: buffer SPRAVNY, LCD ukazuje ruzove pruhy) */
+#define FX21_REL 0   /* FX29b (FX26). FX27: zpet (FX24). FX25: VYP — uvolneni v PLATNE vyzaduje +0xD0 0 a platno pak zapisuje svuj vystup (1920) pres LCD (FX24 vypis: buffer SPRAVNY, LCD ukazuje ruzove pruhy) */
 /* FX25: uvolneni orezu v LCD vetvi FUN_01e18aa8 (+0xCC 0): @0x01E18B06 `cmp #5; beq; cmp #6; bne ret` a @0x01E18B0E `ldr +0x1C; cmp #0; bne ret` (jen kdyz platno neni aktivni).
  * v x1 platno aktivni ⇒ 0x01E18B08 0x2806D001 → 0x2801D201 (bcs; cmp #1) a 0x01E18B10 0xD1092800 → 0xBF002800 (nop) ⇒ uvolneni pro mi1 ≥5 / ==1 i s platnem.
  * Patch jen v x1 (lvfix vraci pri lv_dispsize != 1) ⇒ x5/x10 nedotceny. Platno zustava nativni (+0xD0 = 3). */
@@ -3706,7 +3706,7 @@ static void et_start(int ph, uint32_t now);   /* FX20 */
 #define EEKO_L2_A 0x01E18B10u
 #define EEKO_L2_O 0xD1092800u
 #define EEKO_L2_N 0xBF002800u
-#define FX25_LREL 0   /* FX27: VYP (FX24 konfigurace) */
+#define FX25_LREL 1   /* FX29b: uvolneni v LCD vetvi (FX26) */
 static void eeko_crop_patch(int on)
 {
     uint32_t w = MEM(EEKO_CROP_A), w2 = MEM(EEKO_SRC_A);
