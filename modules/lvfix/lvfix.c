@@ -3638,7 +3638,7 @@ static volatile uint32_t te2s_n = 0, lvfix_rest = 0;
  * x1 FIRE: +0xD0 = 3 ⇒ platno spusti jen blok 0x20 (FUN_01e060ec). Jedine pole srovnani x1/x10 (FX9 dump), ktere ridi orezovou cestu
  * (+0x04/+0x0C/+0xE4 jen HDMI vetve) ⇒ x1 radky +0xD0 = 0 jako Canon x10. Zdroj orezu = Canonuv 0x10 (bez FX8 patche zdroje). */
 #define FX17_D0 1
-#define FX8_SRC 0
+#define FX8_SRC 1   /* FX18: zdroj orezu 6 (inst1 H) + topologie x10 (FX17: vsechny bloky spusteny, ch5 nedokoncen ⇒ zdroj 0x10 = inst2 v x1 bez vstupu) */
 #define EEKO_CROP_A   0x01E176B8u
 #define EEKO_CROP_ORG 0x2D06D001u
 #define EEKO_CROP_NEW 0x2D01D201u
