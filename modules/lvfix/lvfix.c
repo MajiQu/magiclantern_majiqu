@@ -3632,7 +3632,7 @@ static volatile uint32_t te2s_n = 0, lvfix_rest = 0;
  * (`bcs crop; cmp r5,#1`) ⇒ orez pro mi1 ≥ 5 (beze zmeny) a mi1 == 1. Overeno v eeko_main.bin; precedens v228 (MEM + sync_caches).
  * T1 = orez PRES CELY obraz (0,0,+0x00,+0x08) ⇒ obraz se nema zmenit, jen LCD zdroj 110C0 6 → 0x15. VZDY vratit pred navratem te2
  * (nativ x1 s orezem 0×0 = rozbite LCD). */
-#define FX6_T1 1   /* FX17: ZAP s topologii x10 (+0xD0 = 0) — FX9 bylo VYP (ch5 nedokoncen se zdrojem 0x10 i 6) */
+#define FX6_T1 0   /* FX28: PRACOVNI BUILD = orezova cesta VYP (s ni dioda pri vypnuti / baterka). Testy 16:9 jen v testovacich buildech. FX17: ZAP s topologii x10 (+0xD0 = 0) — FX9 bylo VYP (ch5 nedokoncen se zdrojem 0x10 i 6) */
 /* FX17 (06.10., Ghidra range_yuv.c): start snimku FUN_01e188b8 nuluje +0x2C (spustene bloky) a vola vetev LCD (+0x18 ⇒ FUN_01e187f6, topologie +0xCC)
  * a platno (+0x1C ⇒ FUN_01e186ac, topologie +0xD0). Canon x10 (orezova cesta): +0xD0 = 0 ⇒ platno spusti OREZ (FUN_01e0617e) a inst2 (FUN_01e1866a).
  * x1 FIRE: +0xD0 = 3 ⇒ platno spusti jen blok 0x20 (FUN_01e060ec). Jedine pole srovnani x1/x10 (FX9 dump), ktere ridi orezovou cestu
@@ -4589,6 +4589,25 @@ static void et_step(uint32_t now)   /* z fx8_step 5×/s */
     et_write(now);
     if (et_phase && (et_count >= ET_N || now - et_t0 > 3000u)) et_stop();
     {   static int lds = 1; if (lv_dispsize == 10 && lds != 10 && !et_pending) et_start('A', now); lds = lv_dispsize; }
+}
+/* FX28 (#13 pri orezove ceste, user: „nechci fotak nicit“): pri POZADAVKU NA VYPNUTI (prop PROP_TERMINATE_SHUT_REQ = 0, jadro ML ho vola synchronne
+ * pred zastavenim LV) HNED vratit patch EEKO i vsechna pole te2, ktera orezova cesta meni (inst1, orez, H decim/frakce, topologie) — driv az
+ * fx8_step 5×/s ⇒ pozde ⇒ LV se zastavovalo v nestandardni konfiguraci EEKO ⇒ vypnuti se nedokoncilo (dioda). */
+static void fx_crop_undo(void)
+{
+    if (!eeko_crop_on && te2_geo == -2) return;
+    eeko_crop_patch(0);
+    for (uint32_t i = 0; i < te2s_n; i++) {
+        uint32_t rw = te2s_rw[i];
+        MEM(rw + 0x10u) = te2s_w[i][14]; MEM(rw + 0x14u) = te2s_w[i][15]; MEM(rw + 0x18u) = 1u; MEM(rw + 0x1Cu) = 1u;
+        MEM(rw + 0x20u) = te2s_w[i][6]; MEM(rw + 0x24u) = te2s_w[i][7]; MEM(rw + 0x28u) = te2s_w[i][8]; MEM(rw + 0x2Cu) = te2s_w[i][9];
+        MEM(rw + 0x30u) = te2s_w[i][10]; MEM(rw + 0x38u) = te2s_w[i][11]; MEM(rw + 0x3Cu) = te2s_w[i][12]; MEM(rw + 0xD0u) = te2s_w[i][13];
+    }
+    te2_geo = -2; lcd_out = 0; lcd_w = 0;
+}
+PROP_HANDLER(PROP_TERMINATE_SHUT_REQ)
+{
+    if (len >= 4 && buf[0] == 0) fx_crop_undo();
 }
 /* FX8 POJISTKA (06.10., user: zaseknuta LCD vetev ⇒ foťák nejde vypnout, baterka): patch zapnuty a adresa ch5 (C0F04508) 2 s beze zmeny
  * ⇒ patch pryc, te2 radky zpet, fx8_off (do vypnuti uz ne), lv_bounce. Mimo x1 (x5/x10) patch hned pryc (zdroj 6 by rozbil zoom). */
@@ -6685,6 +6704,10 @@ MODULE_CONFIGS_START()
     MODULE_CONFIG(bs_on)
     MODULE_CONFIG(lvfix_arb)
 MODULE_CONFIGS_END()
+
+MODULE_PROPHANDLERS_START()
+    MODULE_PROPHANDLER(PROP_TERMINATE_SHUT_REQ)   /* FX28 */
+MODULE_PROPHANDLERS_END()
 
 MODULE_CBRS_START()
     MODULE_CBR(CBR_DISPLAY_FILTER, swr_filter, 0)
