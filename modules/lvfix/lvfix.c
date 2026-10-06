@@ -3684,12 +3684,27 @@ static void te2_geom(uint32_t rw, int r)
     }
 }
 static void et_start(int ph, uint32_t now);   /* FX20 */
+/* FX21 (06.10. noc, NALEZ tracerem FX20 + Ghidra): orez B se na KONCI snimku UVOLNUJE (C0F11920←0, 11924←1, FUN_01e06dc8) jen pro mi1 5/6:
+ * platno FUN_01e179d2 (+0xD0 == 0): 0x01E17A28 `cmp r0,#5; beq rel; cmp r0,#6; bne ret`; LCD FUN_01e18aa8 jen kdyz +0x1C == 0 (v x1 platno aktivni).
+ * Tracer: x10 11920/11924 = 0/1 zapsano 134× (kazdy snimek), x1 jen 5×. ⇒ v x1 orez spusten, NIKDY uvolnen ⇒ po 1. snimku stoji ⇒ ch5 (maska 8).
+ * Patch stejny jako start: 0x01E17A28 0xD0012805 → 0xD2012805 (bcs) a 0x01E17A2C 0xD1252806 → 0xD1252801 (cmp #1) ⇒ uvolneni pro mi1 ≥ 5 a == 1. */
+#define EEKO_REL_A1   0x01E17A28u
+#define EEKO_REL_O1   0xD0012805u
+#define EEKO_REL_N1   0xD2012805u
+#define EEKO_REL_A2   0x01E17A2Cu
+#define EEKO_REL_O2   0xD1252806u
+#define EEKO_REL_N2   0xD1252801u
+#define FX21_REL 1
 static void eeko_crop_patch(int on)
 {
     uint32_t w = MEM(EEKO_CROP_A), w2 = MEM(EEKO_SRC_A);
     if (on && !eeko_crop_on && !fx8_off) { eeko_crop_was = w; eeko_src_was = w2; if (w != EEKO_CROP_ORG || w2 != EEKO_SRC_ORG) return;   /* zdroj kontrolovan vzdy (cisty stav) */
+        if (FX21_REL && (MEM(EEKO_REL_A1) != EEKO_REL_O1 || MEM(EEKO_REL_A2) != EEKO_REL_O2)) return;
+        if (FX21_REL) { MEM(EEKO_REL_A1) = EEKO_REL_N1; MEM(EEKO_REL_A2) = EEKO_REL_N2; }   /* FX21: uvolneni orezu i pro x1 */
         if (FX8_SRC) MEM(EEKO_SRC_A) = EEKO_SRC_NEW; MEM(EEKO_CROP_A) = EEKO_CROP_NEW; sync_caches(); eeko_crop_on = 1; eeko_crop_n++; et_start('B', (uint32_t)get_ms_clock()); }   /* FX20: faze B od patche (vc. initu LCD cesty) */
-    else if (!on && eeko_crop_on) { if (w == EEKO_CROP_NEW) MEM(EEKO_CROP_A) = EEKO_CROP_ORG; if (w2 == EEKO_SRC_NEW) MEM(EEKO_SRC_A) = EEKO_SRC_ORG; sync_caches(); eeko_crop_on = 0; }
+    else if (!on && eeko_crop_on) { if (w == EEKO_CROP_NEW) MEM(EEKO_CROP_A) = EEKO_CROP_ORG; if (w2 == EEKO_SRC_NEW) MEM(EEKO_SRC_A) = EEKO_SRC_ORG;
+        if (MEM(EEKO_REL_A1) == EEKO_REL_N1) MEM(EEKO_REL_A1) = EEKO_REL_O1; if (MEM(EEKO_REL_A2) == EEKO_REL_N2) MEM(EEKO_REL_A2) = EEKO_REL_O2;   /* FX21 */
+        sync_caches(); eeko_crop_on = 0; }
 }
 static void te2s_save(uint32_t rw)
 {
@@ -4453,7 +4468,7 @@ static void fx7d_step(uint32_t now)
  * zaznamena {addr, val, LR, lv_dispsize, ts} a sama provede puvodni zapis (stin + MMIO). Kruh ET_N udalosti. v257 substituce VYP (mode 0).
  * Faze: B = x1 s orezovym patchem od zapisu patche; C = x1 po pojistce (bez patche, reference); A = vstup do x10 (Canon nativni orez).
  * Kazda faze ⇒ souhrn unikatnich C0Fxxxxx registru (prvni/posledni hodnota, pocet, LR) ⇒ 1× ML/LOGS/ETR_x.TXT (jen kdyz LV bezi, ne pri vypinani). */
-#define FX20_ON 1
+#define FX20_ON 0   /* FX21: tracer VYP (data mame; s nim dioda po vypnuti — hacek zustava v EEKO; nazvy souboru %c v ML snprintf nefunguje) */
 #define ET_N 16384u
 #define ET_HOOK 0x01E50000u
 #define ET_TGT  0x01E02A00u
