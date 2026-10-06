@@ -3635,7 +3635,13 @@ static volatile uint32_t te2s_n = 0, lvfix_rest = 0;
 #define EEKO_CROP_A   0x01E176B8u
 #define EEKO_CROP_ORG 0x2D06D001u
 #define EEKO_CROP_NEW 0x2D01D201u
-static volatile int eeko_crop_on = 0; static volatile uint32_t eeko_crop_was = 0, eeko_crop_n = 0;
+/* FX8: FX7d/FX7e — s patchem maska EEKO trvale 8 (ch5 nedokoncen) i pri PLNEM orezu (T1 geometrie v 2.46) ⇒ vadi ZDROJ orezove vetve:
+ * 0x01E176BE `movs r0,#16` (zdroj 0x10 = vystup inst2, v x1 BYPASS / bez dat), bezna x1 cesta bere zdroj 6/7 (inst1 H, 0x01E176E6/EA; +0x14 119 < +0x10 120 ⇒ 6).
+ * ⇒ slovo 0x01E176BC 0x2010D108 → 0x2006D108 (`movs r0,#6`). Plati i pro x5/x10 ⇒ mimo x1 patch HNED pryc (fx8_step). */
+#define EEKO_SRC_A    0x01E176BCu
+#define EEKO_SRC_ORG  0x2010D108u
+#define EEKO_SRC_NEW  0x2006D108u
+static volatile int eeko_crop_on = 0, fx8_off = 0; static volatile uint32_t eeko_crop_was = 0, eeko_crop_n = 0, eeko_src_was = 0;
 /* FX7 (#16 T2) — GEOMETRIE LCD PODLE POMERU (plan project_PLAN_169 §3, odvozeno: develop sloupec = RAW − 154, desqueeze 3:1):
  *   16:9 (crop_rec ratios 3): orez 278,0,1360,2266 · H ÷1 · 9/17 (1360 → 720) · V ÷2 · 6/17 (1133 → 399) ⇒ 720×399, pruhy 40/41.
  *   ostatni: T1 = orez cely vstup, H/V jako dosud (desqueeze deskriptoru, 714×283). H frakce NIKDY 1/1 (bypass celeho bloku i V). */
@@ -3666,9 +3672,10 @@ static void te2_geom(uint32_t rw, int r)
 }
 static void eeko_crop_patch(int on)
 {
-    uint32_t w = MEM(EEKO_CROP_A);
-    if (on && !eeko_crop_on) { eeko_crop_was = w; if (w != EEKO_CROP_ORG) return; MEM(EEKO_CROP_A) = EEKO_CROP_NEW; sync_caches(); eeko_crop_on = 1; eeko_crop_n++; }
-    else if (!on && eeko_crop_on) { if (w == EEKO_CROP_NEW) { MEM(EEKO_CROP_A) = EEKO_CROP_ORG; sync_caches(); } eeko_crop_on = 0; }
+    uint32_t w = MEM(EEKO_CROP_A), w2 = MEM(EEKO_SRC_A);
+    if (on && !eeko_crop_on && !fx8_off) { eeko_crop_was = w; eeko_src_was = w2; if (w != EEKO_CROP_ORG || w2 != EEKO_SRC_ORG) return;
+        MEM(EEKO_SRC_A) = EEKO_SRC_NEW; MEM(EEKO_CROP_A) = EEKO_CROP_NEW; sync_caches(); eeko_crop_on = 1; eeko_crop_n++; }
+    else if (!on && eeko_crop_on) { if (w == EEKO_CROP_NEW) MEM(EEKO_CROP_A) = EEKO_CROP_ORG; if (w2 == EEKO_SRC_NEW) MEM(EEKO_SRC_A) = EEKO_SRC_ORG; sync_caches(); eeko_crop_on = 0; }
 }
 static void te2s_save(uint32_t rw)
 {
@@ -3831,8 +3838,8 @@ static void ctl_apply(uint32_t now, uint32_t since)
             if (FX6_T1 && te2r_row) {   /* FX6: patch az s orezem v te2 (pred initem cest) */
                 eeko_crop_patch(1);
                 FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
-                if (f) { char b[200]; int n = snprintf(b, sizeof(b), "t=%d FX6/7 EEKO orez: slovo bylo %x ⇒ %x (patch %d, n %d) | te2 %x +00 %d +08 %d orez %d,%d,%d,%d | 6804 %x pomer %d lcd_out %d\n",
-                         (int)now, (unsigned)eeko_crop_was, (unsigned)MEM(EEKO_CROP_A), (int)eeko_crop_on, (int)eeko_crop_n, (unsigned)te2r_row, (int)MEM(te2r_row), (int)MEM(te2r_row + 8u),
+                if (f) { char b[200]; int n = snprintf(b, sizeof(b), "t=%d FX8 EEKO orez: slova %x/%x ⇒ %x/%x (patch %d, n %d) | te2 %x +00 %d +08 %d orez %d,%d,%d,%d | 6804 %x pomer %d lcd_out %d\n",
+                         (int)now, (unsigned)eeko_crop_was, (unsigned)eeko_src_was, (unsigned)MEM(EEKO_CROP_A), (unsigned)MEM(EEKO_SRC_A), (int)eeko_crop_on, (int)eeko_crop_n, (unsigned)te2r_row, (int)MEM(te2r_row), (int)MEM(te2r_row + 8u),
                          (int)MEM(te2r_row + 0x20u), (int)MEM(te2r_row + 0x24u), (int)MEM(te2r_row + 0x28u), (int)MEM(te2r_row + 0x2Cu), (unsigned)shamem_read(0xC0F06804u), te2_geo, (int)lcd_out);
                          FIO_WriteFile(f, b, n); FIO_CloseFile(f); }
             }
@@ -4418,9 +4425,30 @@ static void fx7d_step(uint32_t now)
     #undef U
     FIO_WriteFile(f, b, m); FIO_CloseFile(f); n++;
 }
+/* FX8 POJISTKA (06.10., user: zaseknuta LCD vetev ⇒ foťák nejde vypnout, baterka): patch zapnuty a adresa ch5 (C0F04508) 2 s beze zmeny
+ * ⇒ patch pryc, te2 radky zpet, fx8_off (do vypnuti uz ne), lv_bounce. Mimo x1 (x5/x10) patch hned pryc (zdroj 6 by rozbil zoom). */
+static volatile uint32_t fx8_trip = 0;
+static void fx8_step(uint32_t now)
+{
+    static uint32_t lp = 0, same = 0;
+    if (!eeko_crop_on) { same = 0; return; }
+    if (lv_dispsize != 1) { eeko_crop_patch(0); same = 0; return; }
+    if (!lv || LV_PAUSED || gui_menu_shown()) { same = 0; return; }
+    uint32_t p = MEM(0xC0F04508u);
+    if (p == lp) same++; else same = 0;
+    lp = p;
+    if (same < 10u) return;
+    same = 0; fx8_trip++; fx8_off = 1;
+    eeko_crop_patch(0);
+    for (uint32_t i = 0; i < te2s_n; i++) for (int k = 0; k < TE2S_N; k++) MEM(te2s_rw[i] + te2s_off[k]) = te2s_w[i][k];
+    te2s_n = 0; te2p_n = 0; lcd_out = 0; lcd_w = 0; te2_geo = -2; hist_win_tick(0);
+    if (fio_ok()) { FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { char b[120]; int n = snprintf(b, sizeof(b), "t=%d FX8 POJISTKA: ch5 %x stoji 2 s ⇒ patch pryc, te2 zpet, lv_bounce\n", (int)now, (unsigned)p); FIO_WriteFile(f, b, n); FIO_CloseFile(f); } }
+    lv_bounce();
+}
 static void wd_step(uint32_t now, int sec)   /* BETA9: 5×/s registry, 1×/s statistika developu */
 {
     fx7d_step(now);   /* FX7d */
+    fx8_step(now);    /* FX8 */
     static uint32_t prev[WD_NR]; static int frames_bad = 0;
     fx5_step(now);   /* FX5 */
     if (sec) {
