@@ -4388,8 +4388,36 @@ static void fx5_step(uint32_t now)
                  FIO_WriteFile(f, b, n); FIO_CloseFile(f); }
     }
 }
+/* FX7d (06.10., #16) — PASIVNI ZAZNAM LCD vetve EEKO pri orezu (FX7c porad stoji, histogram okno nebylo jedinou pricinou).
+ * 1×/s (max 40 r.) do ML/LOGS/FX7D.TXT: maska cekajicich bitu 0x01E80548 (1 vstup, 8 ch5 LCD, 0x80 histogram, 0x10/0x90 platno, 6/0x60),
+ * vystupni rozmer retezce 0x1E81F74 (6 slov), stav 0x1E8053C (+0x10 mi1, +0x14 mi2, +0x28 hotove kroky, +0x90), ch5 C0F04500..14,
+ * histogram C0F16080..8C. Necachovany alias 0x4xxxxxxx (EEKO RAM). Jen cteni. */
+#define FX7D_ON 1
+static void fx7d_step(uint32_t now)
+{
+    static uint32_t n = 0, last = 0, row_done = 0;
+    if (!FX7D_ON || !lv || n >= 40u || now - last < 1000u || !fio_ok()) return;
+    last = now;
+    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/FX7D.TXT"); if (!f) return;
+    static char b[900]; int m = 0;
+    #define U(a) (*(volatile uint32_t *)((a) | 0x40000000u))
+    if (!row_done && te2r_row) { row_done = 1; m += snprintf(b + m, sizeof(b) - m, "te2 radek %x +00..+64:", (unsigned)te2r_row);
+        for (uint32_t o = 0; o <= 0x64u; o += 4u) m += snprintf(b + m, sizeof(b) - m, " %x", (unsigned)U(te2r_row + o)); m += snprintf(b + m, sizeof(b) - m, "\n"); }
+    m += snprintf(b + m, sizeof(b) - m, "t=%d geo %d fz %d full %d 6804 %x ds %d | maska %x | out", (int)now, te2_geo, (int)wd_frozen, (int)dv_s_full,
+                  (unsigned)shamem_read(0xC0F06804u), (int)lv_dispsize, (unsigned)U(0x01E80548u));
+    for (uint32_t o = 0; o < 0x18u; o += 4u) m += snprintf(b + m, sizeof(b) - m, " %x", (unsigned)U(0x01E81F74u + o));
+    m += snprintf(b + m, sizeof(b) - m, " | st mi %d/%d +28 %x +90 %x | ch5", (int)U(0x01E8053Cu + 0x10u), (int)U(0x01E8053Cu + 0x14u), (unsigned)U(0x01E8053Cu + 0x28u), (unsigned)U(0x01E8053Cu + 0x90u));
+    for (uint32_t a = 0xC0F04500u; a <= 0xC0F04514u; a += 4u) m += snprintf(b + m, sizeof(b) - m, " %x", (unsigned)MEM(a));
+    m += snprintf(b + m, sizeof(b) - m, " | hist");
+    for (uint32_t a = 0xC0F16080u; a <= 0xC0F1608Cu; a += 4u) m += snprintf(b + m, sizeof(b) - m, " %x", (unsigned)MEM(a));
+    m += snprintf(b + m, sizeof(b) - m, " | okno %x %x %x %x\n", (unsigned)hw_ctx ? (unsigned)MEM(hw_ctx + 0xA0u) : 0u, hw_ctx ? (unsigned)MEM(hw_ctx + 0xA4u) : 0u,
+                  hw_ctx ? (unsigned)MEM(hw_ctx + 0xA8u) : 0u, hw_ctx ? (unsigned)MEM(hw_ctx + 0xACu) : 0u);
+    #undef U
+    FIO_WriteFile(f, b, m); FIO_CloseFile(f); n++;
+}
 static void wd_step(uint32_t now, int sec)   /* BETA9: 5×/s registry, 1×/s statistika developu */
 {
+    fx7d_step(now);   /* FX7d */
     static uint32_t prev[WD_NR]; static int frames_bad = 0;
     fx5_step(now);   /* FX5 */
     if (sec) {
