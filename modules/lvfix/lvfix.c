@@ -4607,6 +4607,22 @@ static void fx8_step(uint32_t now)
     static uint32_t lp = 0, same = 0;
     fx17_write(now);
     et_step(now);   /* FX20 */
+    /* FX24 (#16): 2× jednorazovy vypis ZOBRAZOVANEHO LCD bufferu pri bezici orezove ceste (12 s a 12,5 s od patche) ⇒ FXV1/2.422 + meta do BOOTFIX
+     * (video FX22/FX23: ruzovy, stridave radky, zkoseni — rozteč 720 to nebyla) ⇒ pixel po pixelu: format / prokladani / rozteč. */
+    {   static int nd = 0; static uint32_t lt = 0;
+        if (eeko_crop_on && nd < 2 && fx17_t0 && now - fx17_t0 > 12000u && (!lt || now - lt >= 500u) && lv && !LV_PAUSED && !gui_menu_shown() && fio_ok()) {
+            struct vram_info *v = get_yuv422_vram();
+            if (v && v->vram) {
+                char fn[24]; snprintf(fn, sizeof(fn), "ML/LOGS/FXV%d.422", nd + 1);
+                FILE *f = FIO_CreateFile(fn);
+                if (f) { FIO_WriteFile(f, v->vram, v->pitch * v->height); FIO_CloseFile(f); }
+                FILE *g = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
+                if (g) { char b[160]; int n = snprintf(b, sizeof(b), "t=%d FX24 LCD vypis %d: vram %x w %d pitch %d h %d | ch5 %x | maska %x\n", (int)now, nd + 1, (unsigned)v->vram,
+                         v->width, v->pitch, v->height, (unsigned)MEM(0xC0F04508u), (unsigned)(*(volatile uint32_t *)0x41E80548u)); FIO_WriteFile(g, b, n); FIO_CloseFile(g); }
+                nd++; lt = now ? now : 1u;
+            }
+        }
+    }
     if (!eeko_crop_on) { same = 0; return; }
     if (!fx17_t0) fx17_t0 = now ? now : 1u;
     if (!fx17_have && now - fx17_t0 > 15000u && lv && !LV_PAUSED) fx17_snap(now, 0);
