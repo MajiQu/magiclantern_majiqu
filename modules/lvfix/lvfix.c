@@ -3638,7 +3638,7 @@ static volatile uint32_t te2s_n = 0, lvfix_rest = 0;
  * x1 FIRE: +0xD0 = 3 ⇒ platno spusti jen blok 0x20 (FUN_01e060ec). Jedine pole srovnani x1/x10 (FX9 dump), ktere ridi orezovou cestu
  * (+0x04/+0x0C/+0xE4 jen HDMI vetve) ⇒ x1 radky +0xD0 = 0 jako Canon x10. Zdroj orezu = Canonuv 0x10 (bez FX8 patche zdroje). */
 #define FX17_D0 0   /* FX25: platno nativni (+0xD0 3) */
-#define FX19_I1 1
+#define FX19_I1 0   /* FX26: inst1 AKTIVNI — v x1 z nej bere platno (topologie 3, blok 0x20); FX25 s bypassem: maska 0x10 = platno bez dat */
 #define FX8_SRC 0   /* FX19: zpet Canonuv zdroj 0x10 (= VSTUPNI EDMAC, ne inst2!). FX18: zdroj orezu 6 (inst1 H) + topologie x10 (FX17: vsechny bloky spusteny, ch5 nedokoncen ⇒ zdroj 0x10 = inst2 v x1 bez vstupu) */
 #define EEKO_CROP_A   0x01E176B8u
 #define EEKO_CROP_ORG 0x2D06D001u
@@ -4651,7 +4651,8 @@ static void fx8_step(uint32_t now)
     eeko_crop_patch(0);
     lcd_w = 0; hist_win_tick(1);   /* FX22: okno histogramu zpet na 720 (bezna cesta) */
     for (uint32_t i = 0; i < te2s_n; i++) { MEM(te2s_rw[i] + 0x10u) = te2s_w[i][14]; MEM(te2s_rw[i] + 0x14u) = te2s_w[i][15];
-        MEM(te2s_rw[i] + 0x18u) = 1u; MEM(te2s_rw[i] + 0x1Cu) = 1u; }   /* FX19: inst1 zpet na FIRE stav (H nativ, V 1/1 = B1477) */
+        MEM(te2s_rw[i] + 0x18u) = 1u; MEM(te2s_rw[i] + 0x1Cu) = 1u;   /* FX19: inst1 zpet na FIRE stav (H nativ, V 1/1 = B1477) */
+        MEM(te2s_rw[i] + 0x30u) = te2s_w[i][10]; MEM(te2s_rw[i] + 0x38u) = te2s_w[i][11]; MEM(te2s_rw[i] + 0x3Cu) = te2s_w[i][12]; }   /* FX26: H decim/frakce zpet (FX25: po pojistce „mixer“ s 90/119) */
     for (uint32_t i = 0; i < te2s_n; i++) MEM(te2s_rw[i] + 0xD0u) = te2s_w[i][13];   /* FX17: topologie platna zpet (jinak platno bez orezu = nic nespusti) */   /* FX9: te2 NEvracet (bez patche se pole orezu nepouzivaji; navrat nativnich radku + hned bounce = rozsypany obraz FX8) */
     if (fio_ok()) { FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { char b[120]; int n = snprintf(b, sizeof(b), "t=%d FX8 POJISTKA: ch5 %x stoji 2 s ⇒ patch pryc, te2 zpet, lv_bounce\n", (int)now, (unsigned)p); FIO_WriteFile(f, b, n); FIO_CloseFile(f); } }
     et_start('C', now);   /* FX20: reference x1 bez patche vc. reinitu */
