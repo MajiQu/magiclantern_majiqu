@@ -1,0 +1,127 @@
+/* lvfix_m0.inc — M0: PASIVNI ZAZNAMNIK REZIMU NAHLEDU (06.10.2026, priprava dalsich nahledu bez kamery)
+ *
+ * Kazdy ustaleny rezim LV (novy C0F06804, LV bezi >= 3 s, ne REC, ne menu) se JEDNOU za zapnuti zapise do ML/LOGS/M0_<6804>.TXT:
+ * registry, ze kterych se sklada sada FIRE (prepro/PSET/DSET/HEAD/develop/EEKO/LESRSZ/Hiv), zive kopie SSLT deskriptoru a master cfg,
+ * okno histogramu a te2 radky x1/720p/x5. U znamych rezimu vedle hodnoty PREDIKCE z vyzkumu (R9 25p, R10 720p, R11 x5)
+ * ⇒ „OK“ / „!!“. NIC NEZAPISUJE do HW ani RAM; na kartu jen pres fio_create (ne za REC / start REC).
+ * Postup na kamere: projet rezimy (1x3 24p, 1x3 16:9, 1x3 25p, 3x3 45/48/50/60p, 3.3K, 3.5K, nativ 1080p/720p, x5/x10), v kazdem
+ * nechat LV bezet ~5 s. Vysledek: memory research_2026_10_06_nahled_binningy/R9..R11 + project_PRIPRAVA_dalsi_nahledy_2026_10_06. */
+#define M0_ON 1
+
+/* registr: S = stin engio (shamem_read), M = zivy MEM (EDMAC / RAM) */
+typedef struct { uint32_t a; uint8_t mem; const char *nm; } m0_reg_t;
+static const m0_reg_t m0_regs[] = {
+    { 0xC0F06800u, 0, "6800 readout start" }, { 0xC0F06804u, 0, "6804 readout" }, { 0xC0F06008u, 0, "6008 timer A" },
+    { 0xC0F06014u, 0, "6014 timer B" }, { 0xC0F0713Cu, 0, "713C HEAD3" }, { 0xC0F07150u, 0, "7150 HEAD4" },
+    { 0xC0F08184u, 0, "08184 prepro V-1" }, { 0xC0F08548u, 0, "08548 RSHD" }, { 0xC0F08180u, 0, "08180 (720p bit)" },
+    { 0xC0F37014u, 0, "37014 (720p 0x22)" }, { 0xC0F37A70u, 0, "37A70 PSET" }, { 0xC0F37B8Cu, 0, "37B8C PSET" },
+    { 0xC0F37AD0u, 0, "37AD0 PSET" }, { 0xC0F2E02Cu, 0, "2E02C PSET" }, { 0xC0F08B64u, 0, "08B64 PSET" },
+    { 0xC0F080B0u, 0, "080B0 PSET" }, { 0xC0F08B6Cu, 0, "08B6C 08184-7" }, { 0xC0F2E03Cu, 0, "2E03C 08184-8" },
+    { 0xC0F38024u, 0, "38024 develop in" }, { 0xC0F383D4u, 0, "383D4 okno x0y0" }, { 0xC0F383DCu, 0, "383DC okno x1y1" },
+    { 0xC0F38070u, 0, "38070 DSET" }, { 0xC0F38080u, 0, "38080 DSET" }, { 0xC0F38094u, 0, "38094 DSET" },
+    { 0xC0F42014u, 0, "42014 DSET" }, { 0xC0F4204Cu, 0, "4204C DSET" }, { 0xC0F11394u, 0, "11394 EEKO size" },
+    { 0xC0F1A00Cu, 0, "1A00C develop" }, { 0xC0F1155Cu, 0, "1155C LESRSZ i1 in" }, { 0xC0F11548u, 0, "11548 LESRSZ i1 V" },
+    { 0xC0F11508u, 0, "11508 LESRSZ i1 H" }, { 0xC0F11AC8u, 0, "11AC8 LESRSZ i2 V" }, { 0xC0F11ACCu, 0, "11ACC LESRSZ i2 V ratio" },
+    { 0xC0F11B88u, 0, "11B88 LESRSZ i4" }, { 0xC0F04210u, 0, "04210 YUV ch02" }, { 0xC0F04A10u, 0, "04A10 hdsz ch0A" },
+    { 0xC0F04410u, 1, "04410 ch4 RAW yb|xb" }, { 0xC0F26808u, 1, "26808 Hiv adresa" }, { 0xC0F26810u, 1, "26810 Hiv yb|xb" },
+    { 0xC0F04A08u, 1, "04A08 develop ptr" }, { 0xC0F26308u, 1, "26308 ch13 ptr" },
+    { 0x000567C8u + 0x14u, 1, "SSLT S+0x14 W" }, { 0x000567C8u + 0x1Cu, 1, "SSLT S+0x1C H" },
+    { 0x000567C8u + 0x28u, 1, "SSLT S+0x28 x0" }, { 0x000567C8u + 0x2Cu, 1, "SSLT S+0x2C y0" },
+    { 0x00056910u + 0x24u, 1, "mcfg +0x24" }, { 0x00056910u + 0x40u, 1, "mcfg +0x40" },
+    { 0x000329F8u, 1, "Hiv struct yb (0x329F8)" }, { 0x0002D324u + 0x18u, 1, "2D324+18 vystup" },
+    { 0x0002D324u + 0x24u, 1, "2D324+24 p1" }, { 0x0002D324u + 0x28u, 1, "2D324+28 p2" },
+};
+#define M0_NR (sizeof(m0_regs) / sizeof(m0_regs[0]))
+
+/* predikce: { 6804, nazev, { {reg, hodnota} ..., {0,0} } } — hodnota 0x0 = neznama (jen zapsat) */
+typedef struct { uint32_t r6804; const char *nm; uint32_t p[24][2]; } m0_pred_t;
+static const m0_pred_t m0_pred[] = {
+    { 0x0962011Bu, "1x3 2.46 24p (FIRE; ref.)", { { 0xC0F08184u, 0x905u }, { 0xC0F0713Cu, 0x930u }, { 0xC0F07150u, 2311u }, { 0x000567E4u, 2272u } /* FIRE stin SSLT ⇒ ziva kopie [O] */, { 0, 0 } } },
+    { 0x093A011Bu, "1x3 16:9/2.39 24p (FIRE)", { { 0xC0F0713Cu, 0x930u }, { 0xC0F07150u, 2311u }, { 0, 0 } } },
+    { 0x0528011Bu, "nativ 1080p (ref.)", { { 0xC0F08184u, 0x525u }, { 0xC0F38024u, 0x05250207u }, { 0xC0F383DCu, 0x05250207u },
+      { 0xC0F11394u, 0x04F9076Fu }, { 0xC0F1A00Cu, 0x04F9076Fu }, { 0xC0F07150u, 0x527u }, { 0x000567E4u, 1280u }, { 0, 0 } } },
+    /* R9: 25p — FIRE nema (init_gate 0) ⇒ ocekavan nativ downstream (pozor: ctl_apply muze menit te2) */
+    { 0x08F8011Bu, "1x3 2.46 25p (R9)", { { 0xC0F06014u, 0x9BDu }, { 0xC0F06008u, 0x01800180u }, { 0xC0F0713Cu, 0x8F8u }, { 0xC0F07150u, 0x527u },
+      { 0xC0F08184u, 0x525u }, { 0xC0F38024u, 0x05250207u }, { 0xC0F383DCu, 0x05250207u }, { 0xC0F11394u, 0x04F9076Fu }, { 0xC0F1A00Cu, 0x04F9076Fu }, { 0, 0 } } },
+    { 0x08D6011Bu, "1x3 pomer 25p (R9)", { { 0xC0F06014u, 0x9BDu }, { 0xC0F06008u, 0x01800180u }, { 0xC0F0713Cu, 0x8D6u }, { 0xC0F07150u, 0x527u },
+      { 0xC0F08184u, 0x525u }, { 0xC0F11394u, 0x04F9076Fu }, { 0xC0F1A00Cu, 0x04F9076Fu }, { 0, 0 } } },
+    /* R10: 720p — nativ a 3x3 presety (downstream = nativ 720p) */
+    { 0x02B6011Bu, "nativ 720p (R10 ref.)", { { 0xC0F08184u, 0x2B3u }, { 0xC0F1A00Cu, 0x0281076Fu }, { 0xC0F11394u, 0x027F076Fu }, { 0xC0F1155Cu, 0x028104FFu },
+      { 0xC0F11ACCu, 0x00030004u }, { 0xC0F38024u, 0x02B30207u }, { 0xC0F383D4u, 0x001D0020u }, { 0xC0F383DCu, 0x02B40207u },
+      { 0xC0F0713Cu, 0x2B4u }, { 0xC0F07150u, 0x26Du }, { 0x000567E4u, 656u }, { 0xC0F04210u, 0x018A06F0u }, { 0, 0 } } },
+#define M0_720 { 0xC0F08184u, 0x2B3u }, { 0xC0F1A00Cu, 0x0281076Fu }, { 0xC0F11394u, 0x027F076Fu }, { 0xC0F11ACCu, 0x00030004u }, { 0xC0F38024u, 0x02B30207u }, { 0x000567E4u, 656u }
+    { 0x0343011Bu, "3x3 60p (R10)", { { 0xC0F06014u, 0x3E8u }, { 0xC0F0713Cu, 0x32Bu }, { 0xC0F07150u, 0x2E5u }, { 0xC0F04410u, 0x03400E38u }, M0_720, { 0, 0 } } },
+    { 0x03DE011Bu, "3x3 50p (R10)", { { 0xC0F06014u, 0x4AFu }, { 0xC0F0713Cu, 0x3DEu }, { 0xC0F07150u, 0x3D2u }, { 0xC0F04410u, 0x03DB0E38u }, M0_720, { 0, 0 } } },
+    { 0x0438011Bu, "3x3 48p (R10)", { { 0xC0F06014u, 0x4E1u }, { 0xC0F0713Cu, 0x421u }, { 0xC0F07150u, 0x3DBu }, { 0xC0F04410u, 0x04350E38u }, M0_720, { 0, 0 } } },
+    { 0x0456011Bu, "3x3 45p (R10)", { { 0xC0F06014u, 0x531u }, { 0xC0F0713Cu, 0x440u }, { 0xC0F07150u, 0x3CFu }, { 0xC0F04410u, 0x04530E38u }, M0_720, { 0, 0 } } },
+    /* R11: x5 — nativ, 3.3K, 3.5K CENTER_Z (downstream = nativ x5) */
+#define M0_X5 { 0xC0F08184u, 0x563u }, { 0xC0F37A70u, 0x056303A7u }, { 0xC0F08548u, 0x05630E9Cu }, { 0xC0F26810u, 0x05630008u }, { 0xC0F1A00Cu, 0x02FF047Fu }, \
+              { 0xC0F11394u, 0x02FF047Fu }, { 0xC0F1155Cu, 0x02FF047Fu }, { 0xC0F11ACCu, 0x0020002Du }, { 0xC0F38070u, 0x0317012Au }, { 0xC0F42014u, 0x0317012Au }, \
+              { 0xC0F4204Cu, 0x0316012Au }, { 0xC0F04A10u, 0x03000900u }, { 0xC0F07150u, 0x538u }, { 0x000567E4u, 784u }, { 0x00056934u, 792u }, { 0x000329F8u, 0x563u }
+    { 0x056601EBu, "nativ x5 (R11 ref.)", { M0_X5, { 0xC0F383D4u, 0x02080261u }, { 0, 0 } } },
+    { 0x076A01C3u, "3.3K x5 (R11)", { M0_X5, { 0xC0F0713Cu, 0x76Au }, { 0xC0F06014u, 0x848u }, { 0xC0F06008u, 0x01D701D7u }, { 0xC0F38024u, 0x05630357u },
+      { 0xC0F383D4u, 0x81448145u }, { 0xC0F383DCu, 0x845C8270u }, { 0xC0F04410u, 0x07671768u }, { 0, 0 } } },
+    { 0x070001EBu, "3.5K x5 CENTER_Z (R11)", { M0_X5, { 0xC0F0713Cu, 0x700u }, { 0xC0F04410u, 0x06FD1998u }, { 0, 0 } } },
+};
+#define M0_NP (sizeof(m0_pred) / sizeof(m0_pred[0]))
+
+#define M0_SEEN 24
+static uint32_t m0_seen[M0_SEEN]; static int m0_nseen = 0;
+static uint32_t m0_cur = 0, m0_since = 0;
+static void m0_val(uint32_t a, uint8_t mem, uint32_t *v)
+{
+    *v = (mem || a < 0xC0000000u) ? MEM(a) : (uint32_t)shamem_read(a);
+}
+static void m0_write(uint32_t r6, uint32_t now)
+{
+    const m0_pred_t *pp = 0; for (unsigned i = 0; i < M0_NP; i++) if (m0_pred[i].r6804 == r6) pp = &m0_pred[i];
+    char fn[32]; snprintf(fn, sizeof(fn), "ML/LOGS/M0_%08X.TXT", (unsigned)r6);
+    FILE *f = fio_create(fn); if (!f) return;
+    static char b[8192]; int m = 0, ok = 0, bad = 0;
+    m += snprintf(b + m, sizeof(b) - m, "M0 %s | 6804 %08x | %s | t=%d ms | ds %d | lvfix_on %d armed %d init_gate %d crop_preset %d\n",
+                  LVFIX_BUILD, (unsigned)r6, pp ? pp->nm : "neznamy rezim (bez predikce)", (int)now, (int)lv_dispsize, (int)lvfix_on, (int)pset_armed, init_gate(),
+                  &crop_preset_index ? crop_preset_index : -1);
+    m += snprintf(b + m, sizeof(b) - m, "registr                    hodnota     predikce\n");
+    for (unsigned k = 0; k < M0_NR; k++) {
+        uint32_t v; m0_val(m0_regs[k].a, m0_regs[k].mem, &v);
+        uint32_t pv = 0; int hp = 0;
+        if (pp) for (int j = 0; pp->p[j][0]; j++) if (pp->p[j][0] == m0_regs[k].a) { pv = pp->p[j][1]; hp = 1; }
+        int eq = hp && v == pv;
+        if (hp) { if (eq) ok++; else bad++; }
+        m += snprintf(b + m, sizeof(b) - m, "%-26s %08x    %s%08x %s\n", m0_regs[k].nm, (unsigned)v, hp ? "" : "--", hp ? (unsigned)pv : 0u, hp ? (eq ? "OK" : "!!") : "");
+        if (m > (int)sizeof(b) - 200) { FIO_WriteFile(f, b, m); m = 0; }
+    }
+    /* predikce mimo seznam (RAM adresy jako 0x567E4 / 0x56934) */
+    if (pp) for (int j = 0; pp->p[j][0]; j++) {
+        int inl = 0; for (unsigned k = 0; k < M0_NR; k++) if (m0_regs[k].a == pp->p[j][0]) inl = 1;
+        if (inl) continue;
+        uint32_t v; m0_val(pp->p[j][0], 0, &v);
+        int eq = v == pp->p[j][1]; if (eq) ok++; else bad++;
+        m += snprintf(b + m, sizeof(b) - m, "%-26x %08x    %08x %s\n", (unsigned)pp->p[j][0], (unsigned)v, (unsigned)pp->p[j][1], eq ? "OK" : "!!");
+    }
+    /* okno histogramu (B1526) */
+    {   uint32_t c = MEM(0x2D30Cu);
+        if (c >= 0x1000u && c < 0x40000000u && !(c & 3u)) m += snprintf(b + m, sizeof(b) - m, "histogram ctx %x: x0 %d y0 %d w %d h %d\n", (unsigned)c,
+            (int)MEM(c + 0xA0u), (int)MEM(c + 0xA4u), (int)MEM(c + 0xA8u), (int)MEM(c + 0xACu)); }
+    /* te2 radky: x1 cd54, 720p d1dc, x5 dbd4 (+0x08..+0x64) */
+    {   static const uint32_t te[3] = { 0x01E4CD54u, 0x01E4D1DCu, 0x01E4DBD4u }; static const char *const tn[3] = { "te2 x1 cd54", "te2 720p d1dc", "te2 x5 dbd4" };
+        for (int t = 0; t < 3; t++) { m += snprintf(b + m, sizeof(b) - m, "%s:", tn[t]); for (uint32_t o = 0x08u; o <= 0x64u; o += 4u) m += snprintf(b + m, sizeof(b) - m, " %x", (unsigned)MEM(te[t] + o)); m += snprintf(b + m, sizeof(b) - m, "\n"); } }
+    /* zive kopie SSLT deskriptoru (0x567C8, 0x11C B) a master cfg (0x56910, 0x5C B) — R11 */
+    m += snprintf(b + m, sizeof(b) - m, "SSLT S 567C8:"); for (uint32_t o = 0; o < 0x11Cu; o += 4u) m += snprintf(b + m, sizeof(b) - m, " %x", (unsigned)MEM(0x567C8u + o));
+    m += snprintf(b + m, sizeof(b) - m, "\nmcfg 56910:"); for (uint32_t o = 0; o < 0x5Cu; o += 4u) m += snprintf(b + m, sizeof(b) - m, " %x", (unsigned)MEM(0x56910u + o));
+    m += snprintf(b + m, sizeof(b) - m, "\nSSLT hook (FIRE, jen lvfix_on): n %d", (int)ssl_n);
+    for (uint32_t i = 0; i < ssl_n && i < SSL_N; i++) m += snprintf(b + m, sizeof(b) - m, " [t %d 6804 %x ds %d S %x +1C %d]", (int)ssl_t[i], (unsigned)ssl_68[i], (int)ssl_ds[i], (unsigned)ssl_src[i], (int)ssl_w[i][7]);
+    m += snprintf(b + m, sizeof(b) - m, "\nPREDIKCE: %d OK, %d LISI (!!)\n", ok, bad);
+    FIO_WriteFile(f, b, m); FIO_CloseFile(f);
+}
+static void m0_tick(uint32_t now)   /* rl_task 10×/s */
+{
+    if (!M0_ON || !lv || LV_PAUSED || RECORDING || gui_menu_shown() || ser_on || ps.on) { m0_since = 0; return; }
+    uint32_t r6 = (uint32_t)shamem_read(0xC0F06804u);
+    if (r6 != m0_cur) { m0_cur = r6; m0_since = now ? now : 1u; return; }
+    if (!m0_since || now - m0_since < 3000u) return;
+    for (int i = 0; i < m0_nseen; i++) if (m0_seen[i] == r6) return;
+    if (m0_nseen >= M0_SEEN || !fio_ok()) return;
+    m0_seen[m0_nseen++] = r6;
+    m0_write(r6, now);
+}

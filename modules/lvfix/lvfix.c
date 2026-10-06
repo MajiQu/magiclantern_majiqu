@@ -5924,6 +5924,7 @@ static CONFIG_INT("lvfix.cpal", cpal_mode, 1);   /* 0 = Canon, 1 = skryt pri Glo
   static uint32_t cpal_n = 0;
 static MENU_UPDATE_FUNC(cpal_upd) { MENU_SET_RINFO("set %d", (int)cpal_n); }   /* kolikrat paleta prepsana (Canon ji vraci?) */
 
+#include "lvfix_m0.inc"   /* M0 pasivni zaznamnik rezimu (06.10.) */
 static void rl_task(void *unused)
 {
     int was = 0; uint32_t t0 = 0, ts = 0, t_recend = 0;
@@ -5957,6 +5958,7 @@ static void rl_task(void *unused)
         bootscr_step(now);   /* PL39 */
         hm_step(now);        /* CL2: hlidac zaseknuti REC */
         rl_beat = now ? now : 1u; hd_log_step(now);   /* CL3 */
+        m0_tick(now);        /* M0: 1× zapis kazdeho noveho rezimu LV */
         /* PL68: obnova FIRE po REC — 1: cekat na bezici LV; 2 s mereni (dv_s_* 1×/s); nezdravy ⇒ lv_bounce (MENU ⇒ zkouset do 10 s) */
         if (!pr_cbr && was && !RECORDING) { pr_state = 1; pr_t = now; pr_n++; pr_bounce = 0; pr_full0 = pr_rows0 = pr_full1 = 0; pr_why = 0; }   /* bez callbacku: konec RECORDING */
         /* PL80: tataz kontrola zdravi FIRE i po KAZDEM jinem startu LV (Crop mood restart 3x3 -> 1x3, Canon MENU) — dosud jen
