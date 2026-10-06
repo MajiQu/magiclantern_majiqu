@@ -6453,6 +6453,9 @@ static unsigned int cam_dump_init(void)
 }
 static unsigned int cam_dump_deinit(void)
 {
+    /* FX11 (#13, bisekce 06.10.: PS2 vypina OK, LP1 = dioda/smycka vypinani): v PS2 (STABLE_7) ukoncoval prehravac TADY, na zacatku deinit lvfix;
+     * od LP1 az deinit modulu lvplay ⇒ vratit puvodni poradi (lvplay vlastni deinit nema). */
+    if (cl && cl->shutdown) cl->shutdown();
     prod_task_stop = 1;   /* B1400 — zastav probe task pred uvolnenim modulu */
     if (hd_suite) {
         if (hd_via == 1) srm_free_suite(hd_suite); else shoot_free_suite(hd_suite);

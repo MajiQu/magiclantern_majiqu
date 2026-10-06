@@ -14,7 +14,7 @@
 #ifndef LVFIX_API_H
 #define LVFIX_API_H
 
-#define LVFIX_API_VER 3   /* DC2: + hw_rd; MD2: + fire_mode */
+#define LVFIX_API_VER 4   /* DC2: + hw_rd; MD2: + fire_mode; FX11: + client shutdown */
 
 enum { LVM_NONE = 0, LVM_13 = 1, LVM_NAT = 2 };   /* rezim LV = typ klipu */
 #define LVFIX_R6804_13  0x0962011Bu                /* 1x3 5.7K 2.46 (crop_rec); FIRE rezimy obecne = api fire_mode() */
@@ -43,6 +43,7 @@ struct lvfix_client {
     void (*release)(void);             /* konec proudu, pred reinitem LV: vratit GUI rezim */
     char *log; int log_cap; int *log_len;   /* souhrn sezeni: logy HW cesty (SP v lvfix) jdou sem, kdyz sezeni bezi */
     void (*log_flush)(void);           /* zapsat souhrn na kartu */
+    void (*shutdown)(void);            /* FX11 (#13): ukonceni prehravace pri vypnuti — vola deinit lvfix (jako PS2/STABLE_7) */
 };
 
 struct lvfix_api {

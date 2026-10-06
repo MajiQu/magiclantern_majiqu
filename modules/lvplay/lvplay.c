@@ -2116,7 +2116,7 @@ static struct menu_entry lvplay_menu[] = {
 /* ── modul: pripojeni k lvfix, menu, klavesy ── */
 static void pl_tick(uint32_t now) { pl_step(now); pl_draw(now); }   /* z rl_task lvfix (10×/s) */
 static struct lvfix_client pl_client = {   /* .log az pl_mem_once */
-    .tick = pl_tick, .release = pl_gui_release,
+    .tick = pl_tick, .release = pl_gui_release, .shutdown = pl_shutdown_now,   /* FX11 */
     .log_cap = PL_LOG_SZ, .log_len = &ser_sn, .log_flush = ser_flush,
 };
 static unsigned int lvplay_init(void)
@@ -2125,11 +2125,6 @@ static unsigned int lvplay_init(void)
     if (lf) { ps = lf->ps; lf->set_client(&pl_client); }
     else printf("lvplay: lvfix chybi (nebo jina verze API) => prehravac neaktivni\n");
     menu_add("Movie", lvplay_menu, COUNT(lvplay_menu));
-    return 0;
-}
-static unsigned int lvplay_deinit(void)
-{
-    pl_shutdown_now();   /* PL24 */
     return 0;
 }
 
@@ -2143,5 +2138,5 @@ MODULE_CBRS_END()
 
 MODULE_INFO_START()
     MODULE_INIT(lvplay_init)
-    MODULE_DEINIT(lvplay_deinit)
+    /* FX11: bez vlastniho deinit — ukonceni vola lvfix (cl->shutdown) jako PS2 */
 MODULE_INFO_END()
