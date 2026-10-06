@@ -2531,6 +2531,10 @@ static void ek_sample(void)
 static volatile uint32_t bars_n = 0;   /* B1527 */
 static volatile uint32_t lcd_out = 0;   /* FX7: vyska LCD obrazu pri orezu (16:9 = 399), 0 = desqueeze deskriptoru */
 #define HW_OUT (lcd_out ? lcd_out : lm_hw_out(LM))
+/* FX7c: sirka LCD vystupu pro okno histogramu. EEKO ceka na IRQ histogramu (bit 0x80 masky 0x01E80548); okno z ICU (ctx+0xA0) mimo
+ * vystup ⇒ IRQ neprijde ⇒ LCD stoji (reference_EEKO_YuvToVram_maska_cekajicich_bitu). T2a: vystup 510 px, okno 720 ⇒ stall. */
+static volatile uint32_t lcd_w = 0;
+#define HW_W (lcd_w ? lcd_w : 720u)
 static volatile uint32_t hw_ctx, hw_orig[4], hw_have, hw_set, hw_rest, hw_bad, hw_now[4];
 static void hist_win_tick(int want)
 {
@@ -2539,13 +2543,13 @@ static void hist_win_tick(int want)
     if (c < 0x1000u || c > 0x20000000u) { hw_bad++; return; }
     hw_ctx = c;
     volatile uint32_t *w = (volatile uint32_t *)(c + 0xA0u);
-    uint32_t nw[4] = { 0u, 0u, 720u, HW_OUT - 1u };
+    uint32_t nw[4] = { 0u, 0u, HW_W, HW_OUT - 1u };
     int ours = (w[0] == nw[0] && w[1] == nw[1] && w[2] == nw[2] && w[3] == nw[3]);
     if (want) {
         if (!ours) {
-            if (w[2] != 0x2D0u || w[3] > 480u) { hw_bad++; }
+            if (!hw_have && (w[2] != 0x2D0u || w[3] > 480u)) { hw_bad++; }
             else {
-                for (int i = 0; i < 4; i++) hw_orig[i] = w[i];
+                if (!hw_have) for (int i = 0; i < 4; i++) hw_orig[i] = w[i];   /* FX7c: puvodni Canon okno jen 1× (ne nase predchozi) */
                 hw_have = 1;
                 for (int i = 0; i < 4; i++) w[i] = nw[i];
                 hw_set++;
@@ -3636,7 +3640,7 @@ static volatile int eeko_crop_on = 0; static volatile uint32_t eeko_crop_was = 0
  *   16:9 (crop_rec ratios 3): orez 278,0,1360,2266 · H ÷1 · 9/17 (1360 → 720) · V ÷2 · 6/17 (1133 → 399) ⇒ 720×399, pruhy 40/41.
  *   ostatni: T1 = orez cely vstup, H/V jako dosud (desqueeze deskriptoru, 714×283). H frakce NIKDY 1/1 (bypass celeho bloku i V). */
 extern int __attribute__((weak)) crop_rec_ratio(void);
-#define FX7_X0 288u   /* FX7b: 278 (RAW 432 − 154) ⇒ LCD stoji; 288 = zarovnani 32 jako Canon x10 */
+#define FX7_X0 278u   /* FX7b: 288 (zarovnani) stalo taky ⇒ zarovnani neni pricina; zpet presny zaznam RAW 432 − 154 */
 #define FX7_SCALE 0   /* FX7a: 0 = jen orez (T2a); 1 = orez + skalovani 720×399 (FX7, LCD stalo) */
 static volatile int te2_geo = -2;   /* pomer, pro ktery jsou radky te2 zapsane */
 static volatile uint32_t fx7_regeo = 0;
@@ -3676,7 +3680,7 @@ static void lvfix_off_tick(void)
 {
     if (lvfix_on) return;
     eeko_crop_patch(0);   /* FX6: patch pryc DRIV nez orez v te2 zpet na 0 */
-    lcd_out = 0; te2_geo = -2;
+    lcd_out = 0; lcd_w = 0; te2_geo = -2;
     if (te2s_n) {
         for (uint32_t i = 0; i < te2s_n; i++)
             for (int k = 0; k < TE2S_N; k++) MEM(te2s_rw[i] + te2s_off[k]) = te2s_w[i][k];
@@ -3699,7 +3703,7 @@ static void lvfix_native_tick(uint32_t now)
     if (now - t_nat < 2500u) return;
     if (!te2s_n && !pset_armed && !hw_have && !eeko_crop_on) return;
     eeko_crop_patch(0);   /* FX6 */
-    lcd_out = 0; te2_geo = -2;
+    lcd_out = 0; lcd_w = 0; te2_geo = -2;
     if (te2s_n) {
         for (uint32_t i = 0; i < te2s_n; i++)
             for (int k = 0; k < TE2S_N; k++) MEM(te2s_rw[i] + te2s_off[k]) = te2s_w[i][k];
@@ -3772,7 +3776,7 @@ static void ctl_apply(uint32_t now, uint32_t since)
         /* FX7: zmena pomeru v 1x3 (2.46 ⇄ 16:9, Crop mood) ⇒ prepsat ulozene radky te2 hned (EEKO je prevezme pri initu LCD cesty) */
         if (FX6_T1 && te2p_n && te2s_n && te2_geo != -2) {
             int r = fx7_ratio();
-            if (r != te2_geo) { for (uint32_t i = 0; i < te2s_n; i++) te2_geom(te2s_rw[i], r); te2_geo = r; lcd_out = (r == 3 && FX7_SCALE) ? 399u : 0u; hist_win_tick(1); fx7_regeo++; }
+            if (r != te2_geo) { for (uint32_t i = 0; i < te2s_n; i++) te2_geom(te2s_rw[i], r); te2_geo = r; lcd_out = (r == 3 && FX7_SCALE) ? 399u : 0u; lcd_w = (r == 3 && !FX7_SCALE) ? 510u : 0u; hist_win_tick(1); fx7_regeo++; }
         }
         if (te2r_run && pset_armed && !te2p_n && lv && !decl_gate()) {
             for (uint32_t ii = 0; ii < 8u; ii++)
@@ -3815,7 +3819,7 @@ static void ctl_apply(uint32_t now, uint32_t since)
                          * (B1477: 438 r. => cerne pruhy 21+21) ⇒ black bars ~98/99 r. */
                         MEM(rw + 0x40u) = DSQ_NUM;
                         MEM(rw + 0x44u) = DSQ_DEN;
-                        if (FX6_T1) { int r = fx7_ratio(); te2_geom(rw, r); te2_geo = r; lcd_out = (r == 3 && FX7_SCALE) ? 399u : 0u; }   /* FX6 T1 / FX7 T2 */
+                        if (FX6_T1) { int r = fx7_ratio(); te2_geom(rw, r); te2_geo = r; lcd_out = (r == 3 && FX7_SCALE) ? 399u : 0u; lcd_w = (r == 3 && !FX7_SCALE) ? 510u : 0u; }   /* FX6 T1 / FX7 T2 */
                         hist_win_tick(1);   /* B1526: okno histogramu uvnitr vystupu PRED initem */
                         if ((uint32_t)MEM(rw + 0x08u) == TE2R_VIN) te2p_rows++;   /* read-back */
                         if (!te2r_row) te2r_row = rw;
