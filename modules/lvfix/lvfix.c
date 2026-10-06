@@ -3639,7 +3639,7 @@ static volatile uint32_t te2s_n = 0, lvfix_rest = 0;
  * (+0x04/+0x0C/+0xE4 jen HDMI vetve) ⇒ x1 radky +0xD0 = 0 jako Canon x10. Zdroj orezu = Canonuv 0x10 (bez FX8 patche zdroje). */
 #define FX17_D0 0   /* FX29b: platno nativni (FX26). FX27: zpet FX24 konfigurace (topologie 0 — cesta dokoncuje snimky) */
 #define FX19_I1 0   /* FX29b: inst1 aktivni (FX26). FX27: zpet bypass (FX24). FX26: inst1 AKTIVNI — v x1 z nej bere platno (topologie 3, blok 0x20); FX25 s bypassem: maska 0x10 = platno bez dat */
-#define FX8_SRC 1   /* FX29b: zdroj orezu 6 = vystup inst1 (FX26 se zdrojem 0x10: vstup cetli inst1 i orez ⇒ maska 0x80). FX19: zpet Canonuv zdroj 0x10 (= VSTUPNI EDMAC, ne inst2!). FX18: zdroj orezu 6 (inst1 H) + topologie x10 (FX17: vsechny bloky spusteny, ch5 nedokoncen ⇒ zdroj 0x10 = inst2 v x1 bez vstupu) */
+#define FX8_SRC 0   /* FX30: zdroj 0x10 (konfigurace FX26). FX29b: zdroj orezu 6 = vystup inst1 (FX26 se zdrojem 0x10: vstup cetli inst1 i orez ⇒ maska 0x80). FX19: zpet Canonuv zdroj 0x10 (= VSTUPNI EDMAC, ne inst2!). FX18: zdroj orezu 6 (inst1 H) + topologie x10 (FX17: vsechny bloky spusteny, ch5 nedokoncen ⇒ zdroj 0x10 = inst2 v x1 bez vstupu) */
 #define EEKO_CROP_A   0x01E176B8u
 #define EEKO_CROP_ORG 0x2D06D001u
 #define EEKO_CROP_NEW 0x2D01D201u
@@ -4483,14 +4483,16 @@ static void fx7d_step(uint32_t now)
  * zaznamena {addr, val, LR, lv_dispsize, ts} a sama provede puvodni zapis (stin + MMIO). Kruh ET_N udalosti. v257 substituce VYP (mode 0).
  * Faze: B = x1 s orezovym patchem od zapisu patche; C = x1 po pojistce (bez patche, reference); A = vstup do x10 (Canon nativni orez).
  * Kazda faze ⇒ souhrn unikatnich C0Fxxxxx registru (prvni/posledni hodnota, pocet, LR) ⇒ 1× ML/LOGS/ETR_x.TXT (jen kdyz LV bezi, ne pri vypinani). */
-#define FX20_ON 0   /* FX21: tracer VYP (data mame; s nim dioda po vypnuti — hacek zustava v EEKO; nazvy souboru %c v ML snprintf nefunguje) */
-#define ET_N (FX20_ON ? 16384u : 1u)   /* FX28c: bez traceru zadne pole (FX20+ .bss +340 kB ⇔ dioda pri vypnuti od FX20) */
+#define FX20_ON 1   /* FX30: tracer ZAP s dynamickou pameti. FX21: tracer VYP (data mame; s nim dioda po vypnuti — hacek zustava v EEKO; nazvy souboru %c v ML snprintf nefunguje) */
+/* FX30 (06.10. noc): tracer s DYNAMICKOU pameti (pravidlo feedback_zadna_velka_staticka_pole_v_modulu — FX20 static 327 kB ⇒ dioda).
+ * Buffer fio_malloc az pri 1. fazi, hacek instalovan az tehdy; po posledni fazi / pri vypinani hacek pryc (puvodni slovo) a buffer uvolnen. */
+#define ET_N 16384u
 #define ET_HOOK 0x01E50000u
 #define ET_TGT  0x01E02A00u
 #define ET_ORG  0xF3C04B33u
 typedef struct { uint32_t addr, val, caller, mode, ts; } et_evt_t;
 static volatile uint8_t et_active = 0; static volatile uint32_t et_count = 0, et_over = 0, et_installed = 0, et_orig = 0;
-static volatile et_evt_t et_evts[ET_N];
+static uint8_t *et_raw = 0; static volatile et_evt_t *et_evts = 0;   /* et_evts = necachovany alias pro cteni ARM */
 static volatile uint32_t et_v257_mode = 0, et_v257_cnt = 0; static volatile uint32_t et_v257_table[24][2];
 static const uint8_t et_tmpl[218] = {
 0x1f,0xb5,0x4c,0xf6,0xef,0x52,0xca,0xf6,0xab,0x32,0x13,0x78,
@@ -4527,16 +4529,28 @@ static uint32_t et_bw(uint32_t src, uint32_t tgt)
     uint16_t hw1 = 0xF000 | (S << 10) | ((u >> 12) & 0x3FF), hw2 = 0x9000 | (J1 << 13) | (J2 << 11) | ((u >> 1) & 0x7FF);
     return ((uint32_t)hw2 << 16) | hw1;
 }
+#define ET_U 1024
+static uint32_t *et_ua = 0, *et_uf, *et_ul, *et_un, *et_uc; static int et_nu = 0;
+static int et_alloc(void)
+{
+    if (et_raw) return 1;
+    et_raw = fio_malloc(ET_N * sizeof(et_evt_t) + 64u);
+    et_ua = fio_malloc(ET_U * 5u * 4u);
+    if (!et_raw || !et_ua) { if (et_raw) fio_free(et_raw); if (et_ua) fio_free(et_ua); et_raw = 0; et_ua = 0; return 0; }
+    et_uf = et_ua + ET_U; et_ul = et_uf + ET_U; et_un = et_ul + ET_U; et_uc = et_un + ET_U;
+    et_evts = (volatile et_evt_t *)((uint32_t)et_raw | 0x40000000u);
+    return 1;
+}
 static void et_install(void)
 {
-    if (!FX20_ON || et_installed) return;
+    if (!FX20_ON || et_installed || !et_raw) return;
     if (MEM(ET_TGT) != ET_ORG) return;
     uint8_t *h = (uint8_t *)ET_HOOK;
     for (unsigned i = 0; i < sizeof(et_tmpl); i++) h[i] = et_tmpl[i];
     et_pair(h, 0x02, 2, (uint32_t)&et_active);
     et_pair(h, 0x10, 2, (uint32_t)&et_count);
-    et_pair(h, 0x1a, 4, ET_N);   /* strop kruhu (sablona 0x10000) */
-    et_pair(h, 0x26, 4, (uint32_t)&et_evts[0]);
+    et_pair(h, 0x1a, 4, ET_N);
+    et_pair(h, 0x26, 4, (uint32_t)et_raw & ~0x40000000u);   /* EEKO pise fyzicky (cachovatelna adresa) */
     et_pair(h, 0x3e, 3, (uint32_t)&lv_dispsize);
     et_pair(h, 0x60, 2, (uint32_t)&et_over);
     et_pair(h, 0x70, 2, (uint32_t)&et_v257_mode);
@@ -4548,15 +4562,28 @@ static void et_install(void)
     sync_caches();
     et_installed = 1;
 }
-static volatile int et_phase = 0;   /* 0 nic, 'A'/'B'/'C' bezi */
-static volatile uint32_t et_t0 = 0, et_done_mask = 0;
-static void et_start(int ph, uint32_t now) { if (!et_installed || (et_done_mask & (1u << (ph - 'A'))) || et_phase) return; et_active = 0; et_count = 0; et_over = 0; et_phase = ph; et_t0 = now ? now : 1u; et_active = 1; }
-#define ET_U (FX20_ON ? 1024 : 1)
-static uint32_t et_ua[ET_U], et_uf[ET_U], et_ul[ET_U], et_un[ET_U], et_uc[ET_U]; static int et_nu = 0;
-static volatile int et_pending = 0; static volatile uint32_t et_wn = 0, et_wover = 0;
-static void et_stop(void)
+static volatile uint32_t et_free_t = 0;
+static void et_uninstall(uint32_t now)
 {
     et_active = 0;
+    if (et_installed) { MEM(ET_TGT) = et_orig; sync_caches(); et_installed = 0; }
+    if (et_raw && !et_free_t) et_free_t = now ? now : 1u;   /* uvolnit az za chvili (EEKO muze byt prave v hacku) */
+}
+static volatile int et_phase = 0;   /* 0 nic, 'B'/'C' bezi */
+static volatile uint32_t et_t0 = 0, et_done_mask = 0, et_tB = 0;
+static void et_start(int ph, uint32_t now)
+{
+    if (!FX20_ON || (et_done_mask & (1u << (ph - 'A'))) || et_phase || ml_shutdown_requested) return;
+    if (!et_alloc()) return;
+    et_active = 0; et_count = 0; et_over = 0;
+    et_install(); if (!et_installed) return;
+    et_phase = ph; et_t0 = now ? now : 1u; et_active = 1;
+}
+static void et_stop(uint32_t now)
+{
+    et_active = 0;
+    int ph = et_phase; et_phase = 0; if (!ph) return;
+    et_done_mask |= 1u << (ph - 'A');
     uint32_t n = et_count; if (n > ET_N) n = ET_N;
     et_nu = 0;
     for (uint32_t i = 0; i < n; i++) {
@@ -4566,29 +4593,25 @@ static void et_stop(void)
         if (k == et_nu) { if (et_nu >= ET_U) continue; et_ua[k] = a; et_uf[k] = v; et_un[k] = 0; et_nu++; }
         et_ul[k] = v; et_un[k]++; et_uc[k] = et_evts[i].caller;
     }
-    et_wn = n; et_wover = et_over; et_pending = et_phase;
-    et_done_mask |= 1u << (et_phase - 'A'); et_phase = 0;
-}
-static void et_write(uint32_t now)
-{
-    if (!et_pending || !lv || ml_shutdown_requested || !fio_ok()) return;
-    char fn[24]; snprintf(fn, sizeof(fn), "ML/LOGS/ETR_%c.TXT", et_pending);
-    FILE *f = FIO_CreateFile(fn); if (!f) { et_pending = 0; return; }
-    static char b[1024]; int m = snprintf(b, sizeof(b), "ETR %c %s | udalosti %d preteceni %d unikatnich C0F %d | ds %d 6804 %x | patch %d | t=%d\nreg prvni posledni pocet LR\n",
-        et_pending, LVFIX_BUILD, (int)et_wn, (int)et_wover, et_nu, (int)lv_dispsize, (unsigned)shamem_read(0xC0F06804u), eeko_crop_on, (int)now);
+    if (ml_shutdown_requested || !fio_ok()) return;
+    char fn[24]; snprintf(fn, sizeof(fn), "ML/LOGS/ETR_%s.TXT", ph == 'B' ? "B" : ph == 'C' ? "C" : "A");
+    FILE *f = FIO_CreateFile(fn); if (!f) return;
+    static char b[1024]; int m = snprintf(b, sizeof(b), "ETR %s %s | udalosti %d preteceni %d unikatnich C0F %d | ds %d 6804 %x | patch %d | t=%d\nreg prvni posledni pocet LR\n",
+        ph == 'B' ? "B orez" : "C nativ", LVFIX_BUILD, (int)n, (int)et_over, et_nu, (int)lv_dispsize, (unsigned)shamem_read(0xC0F06804u), eeko_crop_on, (int)now);
     for (int k = 0; k < et_nu; k++) {
         m += snprintf(b + m, sizeof(b) - m, "%08x %08x %08x %d %08x\n", (unsigned)et_ua[k], (unsigned)et_uf[k], (unsigned)et_ul[k], (int)et_un[k], (unsigned)et_uc[k]);
         if (m > (int)sizeof(b) - 64) { FIO_WriteFile(f, b, m); m = 0; }
     }
     if (m) FIO_WriteFile(f, b, m);
-    FIO_CloseFile(f); et_pending = 0;
+    FIO_CloseFile(f);
 }
 static void et_step(uint32_t now)   /* z fx8_step 5×/s */
 {
     if (!FX20_ON) return;
-    et_write(now);
-    if (et_phase && (et_count >= ET_N || now - et_t0 > 3000u)) et_stop();
-    {   static int lds = 1; if (lv_dispsize == 10 && lds != 10 && !et_pending) et_start('A', now); lds = lv_dispsize; }
+    if (ml_shutdown_requested) { if (et_installed) et_uninstall(now); return; }
+    if (et_phase && (et_count >= ET_N || now - et_t0 > 3000u)) { int ph = et_phase; et_stop(now); if (ph == 'B') et_tB = now ? now : 1u; if (ph == 'C') et_uninstall(now); }
+    if (et_tB && !et_phase && !(et_done_mask & (1u << ('C' - 'A'))) && now - et_tB > 15000u) { et_uninstall(now); et_tB = 0; }   /* bez zaseku C neprijde ⇒ konec */
+    if (et_free_t && now - et_free_t > 2000u) { fio_free(et_raw); fio_free(et_ua); et_raw = 0; et_ua = 0; et_evts = 0; et_free_t = 0; }
 }
 /* FX28 (#13 pri orezove ceste, user: „nechci fotak nicit“): pri POZADAVKU NA VYPNUTI (prop PROP_TERMINATE_SHUT_REQ = 0, jadro ML ho vola synchronne
  * pred zastavenim LV) HNED vratit patch EEKO i vsechna pole te2, ktera orezova cesta meni (inst1, orez, H decim/frakce, topologie) — driv az
@@ -4665,7 +4688,7 @@ static void fx8_step(uint32_t now)
     if (same < 10u) return;
     same = 0; fx8_trip++; fx8_off = 1;
     if (!fx17_have) fx17_snap(now, 1);   /* FX17: stav PRED vracenim patche */
-    if (et_phase == 'B') et_stop();   /* FX20: konec faze B (zasek) */
+    if (et_phase == 'B') et_stop(now);   /* FX20: konec faze B (zasek) */
     eeko_crop_patch(0);
     lcd_w = 0; hist_win_tick(1);   /* FX22: okno histogramu zpet na 720 (bezna cesta) */
     for (uint32_t i = 0; i < te2s_n; i++) { MEM(te2s_rw[i] + 0x10u) = te2s_w[i][14]; MEM(te2s_rw[i] + 0x14u) = te2s_w[i][15];
@@ -6572,7 +6595,6 @@ static unsigned int cam_dump_init(void)
 {
     sk_fn = ((void *)mlv_rec_skip_frames != (void *)ret_0) ? mlv_rec_skip_frames : 0;   /* PL65: zahazovani jen na startu klipu (SK_OK) */
     rl_buf = (char *)fio_malloc(RL_BUF_SZ);   /* PL71 */
-    et_install();   /* FX20: EEKO zapisovy tracer (pasivni, dokud et_active 0) */
     if ((void *)mlv_rec_register_cbr != (void *)ret_0) pr_cbr = mlv_rec_register_cbr(1u << 3, (void *)pr_stopped_cbr, 0) ? 1u : 0u;   /* PL68 */
     lvfix_hold = (lvfix_cfg && lvfix_bootdly) ? 1 : 0;   /* PL35 */
     if (bs_on) { bs_active = 1; be_install(); bmp_fill(COLOR_BLACK, 0, 0, 720, 480); task_create("lvfix_boot", 0x1e, 0x1000, bs_task, 0); }   /* PL42: hned pri nacteni modulu; PL46 diag hacky */
