@@ -6458,7 +6458,9 @@ static unsigned int cam_dump_deinit(void)
     /* FX15 (#13 DIODA PO VYPNUTI — bisekce 06.10.: STABLE_7/PS2 OK, LP1+ sviti; FX13 lvplay pasivni OK, FX12 aktivni bez tick sviti,
      * FX14 bez tohoto volani OK) ⇒ ukonceni prehravace pri vypnuti JEN kdyz sezeni bezi (jinak funkce nic nedela a vypnuti zablokuje;
      * presny mechanismus neznamy). Za prehravani zastavi uz hacek vypinace PL28 (pl_fast_stop). */
-    if (ps.on && cl && cl->shutdown) cl->shutdown();
+    /* FX16: FX15 (jen pri ps.on) = vypnuti ZA PREHRAVANI dioda sviti dal ⇒ z deinit NEVOLAT VUBEC (FX14 = zhasne).
+     * Prehravani pri vypnuti zastavi hacek vypinace PL28 (pl_evt_hook ⇒ pl_fast_stop) jeste pred deinit. */
+    (void)0;
     prod_task_stop = 1;   /* B1400 — zastav probe task pred uvolnenim modulu */
     if (hd_suite) {
         if (hd_via == 1) srm_free_suite(hd_suite); else shoot_free_suite(hd_suite);
