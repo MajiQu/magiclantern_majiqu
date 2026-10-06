@@ -4484,7 +4484,7 @@ static void fx7d_step(uint32_t now)
  * Faze: B = x1 s orezovym patchem od zapisu patche; C = x1 po pojistce (bez patche, reference); A = vstup do x10 (Canon nativni orez).
  * Kazda faze ⇒ souhrn unikatnich C0Fxxxxx registru (prvni/posledni hodnota, pocet, LR) ⇒ 1× ML/LOGS/ETR_x.TXT (jen kdyz LV bezi, ne pri vypinani). */
 #define FX20_ON 0   /* FX21: tracer VYP (data mame; s nim dioda po vypnuti — hacek zustava v EEKO; nazvy souboru %c v ML snprintf nefunguje) */
-#define ET_N 16384u
+#define ET_N (FX20_ON ? 16384u : 1u)   /* FX28c: bez traceru zadne pole (FX20+ .bss +340 kB ⇔ dioda pri vypnuti od FX20) */
 #define ET_HOOK 0x01E50000u
 #define ET_TGT  0x01E02A00u
 #define ET_ORG  0xF3C04B33u
@@ -4551,7 +4551,7 @@ static void et_install(void)
 static volatile int et_phase = 0;   /* 0 nic, 'A'/'B'/'C' bezi */
 static volatile uint32_t et_t0 = 0, et_done_mask = 0;
 static void et_start(int ph, uint32_t now) { if (!et_installed || (et_done_mask & (1u << (ph - 'A'))) || et_phase) return; et_active = 0; et_count = 0; et_over = 0; et_phase = ph; et_t0 = now ? now : 1u; et_active = 1; }
-#define ET_U 1024
+#define ET_U (FX20_ON ? 1024 : 1)
 static uint32_t et_ua[ET_U], et_uf[ET_U], et_ul[ET_U], et_un[ET_U], et_uc[ET_U]; static int et_nu = 0;
 static volatile int et_pending = 0; static volatile uint32_t et_wn = 0, et_wover = 0;
 static void et_stop(void)
