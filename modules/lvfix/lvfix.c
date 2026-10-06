@@ -4402,7 +4402,8 @@ static void fx7d_step(uint32_t now)
     static char b[900]; int m = 0;
     #define U(a) (*(volatile uint32_t *)((a) | 0x40000000u))
     if (!row_done && te2r_row) { row_done = 1; m += snprintf(b + m, sizeof(b) - m, "te2 radek %x +00..+64:", (unsigned)te2r_row);
-        for (uint32_t o = 0; o <= 0x64u; o += 4u) m += snprintf(b + m, sizeof(b) - m, " %x", (unsigned)U(te2r_row + o)); m += snprintf(b + m, sizeof(b) - m, "\n"); }
+        for (uint32_t o = 0; o <= 0x64u; o += 4u) { m += snprintf(b + m, sizeof(b) - m, " %x", (unsigned)U(te2r_row + o)); }
+        m += snprintf(b + m, sizeof(b) - m, "\n"); }
     m += snprintf(b + m, sizeof(b) - m, "t=%d geo %d fz %d full %d 6804 %x ds %d | maska %x | out", (int)now, te2_geo, (int)wd_frozen, (int)dv_s_full,
                   (unsigned)shamem_read(0xC0F06804u), (int)lv_dispsize, (unsigned)U(0x01E80548u));
     for (uint32_t o = 0; o < 0x18u; o += 4u) m += snprintf(b + m, sizeof(b) - m, " %x", (unsigned)U(0x01E81F74u + o));
