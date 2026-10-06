@@ -3623,8 +3623,8 @@ static inline uint32_t hivt_src(uint32_t r)
     return s;
 }
 /* LVFIX3 — ulozeni/navrat te2 radku (EEKO RAM) pro prepinac */
-#define TE2S_N 13   /* FX6: + orez +0x20..+0x2C; FX7: + H decim/frakce +0x30/+0x38/+0x3C */
-static const uint32_t te2s_off[TE2S_N] = { 0x08u, 0x18u, 0x1Cu, 0x34u, 0x40u, 0x44u, 0x20u, 0x24u, 0x28u, 0x2Cu, 0x30u, 0x38u, 0x3Cu };
+#define TE2S_N 14   /* FX6: + orez +0x20..+0x2C; FX7: + H decim/frakce +0x30/+0x38/+0x3C; FX17: + topologie platna +0xD0 */
+static const uint32_t te2s_off[TE2S_N] = { 0x08u, 0x18u, 0x1Cu, 0x34u, 0x40u, 0x44u, 0x20u, 0x24u, 0x28u, 0x2Cu, 0x30u, 0x38u, 0x3Cu, 0xD0u };
 static uint32_t te2s_rw[64], te2s_w[64][TE2S_N];
 static volatile uint32_t te2s_n = 0, lvfix_rest = 0;
 /* FX6 (06.10., #16 krok T1 — plan project_PLAN_169): LCD OREZ CANONU i v x1. EEKO FUN_01e17666 vola orez (blok C0F11928.., zdroj 0x15)
@@ -3632,7 +3632,13 @@ static volatile uint32_t te2s_n = 0, lvfix_rest = 0;
  * (`bcs crop; cmp r5,#1`) ⇒ orez pro mi1 ≥ 5 (beze zmeny) a mi1 == 1. Overeno v eeko_main.bin; precedens v228 (MEM + sync_caches).
  * T1 = orez PRES CELY obraz (0,0,+0x00,+0x08) ⇒ obraz se nema zmenit, jen LCD zdroj 110C0 6 → 0x15. VZDY vratit pred navratem te2
  * (nativ x1 s orezem 0×0 = rozbite LCD). */
-#define FX6_T1 0   /* FX9: VYP — orezova vetev EEKO v x1 nedokonci ch5 se zdrojem 0x10 (FX7e) ani 6 (FX8) ⇒ offline vyzkum */
+#define FX6_T1 1   /* FX17: ZAP s topologii x10 (+0xD0 = 0) — FX9 bylo VYP (ch5 nedokoncen se zdrojem 0x10 i 6) */
+/* FX17 (06.10., Ghidra range_yuv.c): start snimku FUN_01e188b8 nuluje +0x2C (spustene bloky) a vola vetev LCD (+0x18 ⇒ FUN_01e187f6, topologie +0xCC)
+ * a platno (+0x1C ⇒ FUN_01e186ac, topologie +0xD0). Canon x10 (orezova cesta): +0xD0 = 0 ⇒ platno spusti OREZ (FUN_01e0617e) a inst2 (FUN_01e1866a).
+ * x1 FIRE: +0xD0 = 3 ⇒ platno spusti jen blok 0x20 (FUN_01e060ec). Jedine pole srovnani x1/x10 (FX9 dump), ktere ridi orezovou cestu
+ * (+0x04/+0x0C/+0xE4 jen HDMI vetve) ⇒ x1 radky +0xD0 = 0 jako Canon x10. Zdroj orezu = Canonuv 0x10 (bez FX8 patche zdroje). */
+#define FX17_D0 1
+#define FX8_SRC 0
 #define EEKO_CROP_A   0x01E176B8u
 #define EEKO_CROP_ORG 0x2D06D001u
 #define EEKO_CROP_NEW 0x2D01D201u
@@ -3654,6 +3660,7 @@ static volatile uint32_t fx7_regeo = 0;
 static int fx7_ratio(void) { return &crop_rec_ratio ? crop_rec_ratio() : 0; }
 static void te2_geom(uint32_t rw, int r)
 {
+    if (FX17_D0) MEM(rw + 0xD0u) = 0u;   /* FX17: topologie platna jako Canon x10 */
     if (r == 3 && FX7_SCALE) {
         MEM(rw + 0x20u) = 278u; MEM(rw + 0x24u) = 0u; MEM(rw + 0x28u) = 1360u; MEM(rw + 0x2Cu) = MEM(rw + 0x08u);
         MEM(rw + 0x30u) = 0u; MEM(rw + 0x38u) = 9u; MEM(rw + 0x3Cu) = 17u;
@@ -3674,8 +3681,8 @@ static void te2_geom(uint32_t rw, int r)
 static void eeko_crop_patch(int on)
 {
     uint32_t w = MEM(EEKO_CROP_A), w2 = MEM(EEKO_SRC_A);
-    if (on && !eeko_crop_on && !fx8_off) { eeko_crop_was = w; eeko_src_was = w2; if (w != EEKO_CROP_ORG || w2 != EEKO_SRC_ORG) return;
-        MEM(EEKO_SRC_A) = EEKO_SRC_NEW; MEM(EEKO_CROP_A) = EEKO_CROP_NEW; sync_caches(); eeko_crop_on = 1; eeko_crop_n++; }
+    if (on && !eeko_crop_on && !fx8_off) { eeko_crop_was = w; eeko_src_was = w2; if (w != EEKO_CROP_ORG || w2 != EEKO_SRC_ORG) return;   /* zdroj kontrolovan vzdy (cisty stav) */
+        if (FX8_SRC) MEM(EEKO_SRC_A) = EEKO_SRC_NEW; MEM(EEKO_CROP_A) = EEKO_CROP_NEW; sync_caches(); eeko_crop_on = 1; eeko_crop_n++; }
     else if (!on && eeko_crop_on) { if (w == EEKO_CROP_NEW) MEM(EEKO_CROP_A) = EEKO_CROP_ORG; if (w2 == EEKO_SRC_NEW) MEM(EEKO_SRC_A) = EEKO_SRC_ORG; sync_caches(); eeko_crop_on = 0; }
 }
 static void te2s_save(uint32_t rw)
@@ -4438,10 +4445,35 @@ static void fx7d_step(uint32_t now)
 /* FX8 POJISTKA (06.10., user: zaseknuta LCD vetev ⇒ foťák nejde vypnout, baterka): patch zapnuty a adresa ch5 (C0F04508) 2 s beze zmeny
  * ⇒ patch pryc, te2 radky zpet, fx8_off (do vypnuti uz ne), lv_bounce. Mimo x1 (x5/x10) patch hned pryc (zdroj 6 by rozbil zoom). */
 static volatile uint32_t fx8_trip = 0;
+/* FX17 PASIVNE: stav EEKO LCD vetve (0x01E8053C) pri zaseku / po 15 s zdravi — 1× do BOOTFIX az kdyz LV bezi a nevypina se */
+static uint32_t fx17_st[12]; static volatile uint32_t fx17_have = 0, fx17_wt = 0, fx17_done = 0, fx17_t0 = 0;
+static void fx17_snap(uint32_t now, int stall)
+{
+    #define U(a) (*(volatile uint32_t *)((a) | 0x40000000u))
+    uint32_t mi1 = U(0x01E8053Cu + 0x10u), mi2 = U(0x01E8053Cu + 0x14u), ar = 0x01E4C52Cu + mi1 * 0x488u + mi2 * 0xE8u;
+    fx17_st[0] = (uint32_t)stall; fx17_st[1] = U(0x01E80548u); fx17_st[2] = U(0x01E8053Cu + 0x18u); fx17_st[3] = U(0x01E8053Cu + 0x1Cu);
+    fx17_st[4] = U(0x01E8053Cu + 0x20u); fx17_st[5] = U(0x01E8053Cu + 0x28u); fx17_st[6] = U(0x01E8053Cu + 0x2Cu); fx17_st[7] = (mi1 << 16) | mi2;
+    fx17_st[8] = U(ar + 0xCCu); fx17_st[9] = U(ar + 0xD0u); fx17_st[10] = U(0x01E81F74u + 4u); fx17_st[11] = U(0x01E81F74u + 0x10u);
+    #undef U
+    fx17_have = 1; fx17_wt = now + 3000u;
+}
+static void fx17_write(uint32_t now)
+{
+    if (!fx17_have || fx17_done || (int32_t)(now - fx17_wt) < 0 || !lv || ml_shutdown_requested || !fio_ok()) return;
+    fx17_done = 1;
+    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
+    char b[220]; int n = snprintf(b, sizeof(b), "t=%d FX17 %s | maska %x | vetve LCD %d platno %d hdmi %d | +28 konfig %x +2C spusteno %x | mi %x | radek +CC %d +D0 %d | out %dx%d\n",
+        (int)now, fx17_st[0] ? "ZASEK" : "ZDRAVY 15 s", (unsigned)fx17_st[1], (int)fx17_st[2], (int)fx17_st[3], (int)fx17_st[4], (unsigned)fx17_st[5], (unsigned)fx17_st[6],
+        (unsigned)fx17_st[7], (int)fx17_st[8], (int)fx17_st[9], (int)fx17_st[10], (int)fx17_st[11]);
+    FIO_WriteFile(f, b, n); FIO_CloseFile(f);
+}
 static void fx8_step(uint32_t now)
 {
     static uint32_t lp = 0, same = 0;
+    fx17_write(now);
     if (!eeko_crop_on) { same = 0; return; }
+    if (!fx17_t0) fx17_t0 = now ? now : 1u;
+    if (!fx17_have && now - fx17_t0 > 15000u && lv && !LV_PAUSED) fx17_snap(now, 0);
     if (lv_dispsize != 1 || ml_shutdown_requested) { eeko_crop_patch(0); same = 0; return; }   /* FX9: i pri vypinani */
     if (!lv || LV_PAUSED || gui_menu_shown()) { same = 0; return; }
     uint32_t p = MEM(0xC0F04508u);
@@ -4449,6 +4481,7 @@ static void fx8_step(uint32_t now)
     lp = p;
     if (same < 10u) return;
     same = 0; fx8_trip++; fx8_off = 1;
+    if (!fx17_have) fx17_snap(now, 1);   /* FX17: stav PRED vracenim patche */
     eeko_crop_patch(0);   /* FX9: te2 NEvracet (bez patche se pole orezu nepouzivaji; navrat nativnich radku + hned bounce = rozsypany obraz FX8) */
     if (fio_ok()) { FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { char b[120]; int n = snprintf(b, sizeof(b), "t=%d FX8 POJISTKA: ch5 %x stoji 2 s ⇒ patch pryc, te2 zpet, lv_bounce\n", (int)now, (unsigned)p); FIO_WriteFile(f, b, n); FIO_CloseFile(f); } }
     lv_bounce();
