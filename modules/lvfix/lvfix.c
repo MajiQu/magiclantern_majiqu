@@ -3621,6 +3621,7 @@ static inline uint32_t hivt_src(uint32_t r)
 #define TE2S_N 13   /* FX6: + orez +0x20..+0x2C; FX7: + H decim/frakce +0x30/+0x38/+0x3C */
 static const uint32_t te2s_off[TE2S_N] = { 0x08u, 0x18u, 0x1Cu, 0x34u, 0x40u, 0x44u, 0x20u, 0x24u, 0x28u, 0x2Cu, 0x30u, 0x38u, 0x3Cu };
 static uint32_t te2s_rw[64], te2s_w[64][TE2S_N];
+static volatile uint32_t te2s_n = 0, lvfix_rest = 0;
 /* FX6 (06.10., #16 krok T1 — plan project_PLAN_169): LCD OREZ CANONU i v x1. EEKO FUN_01e17666 vola orez (blok C0F11928.., zdroj 0x15)
  * jen pro mi1 5/6 (x5/x10): 0x01E176B6 `cmp r5,#5; beq crop; cmp r5,#6; bne nocrop`. Patch slova 0x01E176B8 0x2D06D001 → 0x2D01D201
  * (`bcs crop; cmp r5,#1`) ⇒ orez pro mi1 ≥ 5 (beze zmeny) a mi1 == 1. Overeno v eeko_main.bin; precedens v228 (MEM + sync_caches).
@@ -3656,7 +3657,6 @@ static void eeko_crop_patch(int on)
     if (on && !eeko_crop_on) { eeko_crop_was = w; if (w != EEKO_CROP_ORG) return; MEM(EEKO_CROP_A) = EEKO_CROP_NEW; sync_caches(); eeko_crop_on = 1; eeko_crop_n++; }
     else if (!on && eeko_crop_on) { if (w == EEKO_CROP_NEW) { MEM(EEKO_CROP_A) = EEKO_CROP_ORG; sync_caches(); } eeko_crop_on = 0; }
 }
-static volatile uint32_t te2s_n = 0, lvfix_rest = 0;
 static void te2s_save(uint32_t rw)
 {
     for (uint32_t i = 0; i < te2s_n; i++) if (te2s_rw[i] == rw) return;
