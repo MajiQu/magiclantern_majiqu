@@ -1189,7 +1189,8 @@ static void sk_bad(int ab)   /* MOD58: vadny snimek mimo timeout — (abort ch4 
 #define SV_DEC3  16384u   /* off1b = 2·xb ⇒ kazdy 3. radek (lichy krok ⇒ Bayer zachovan); yb beze zmeny ⇒ cte za konec snimku */
 #define SV_DEC2  32768u   /* off1b = xb ⇒ kazdy 2. radek (KONTROLA: sudy krok ⇒ Bayer rozbity, cekame spatne barvy) */
 #define SV_DEC3S 65536u   /* DEC3 ve skupinach: ya+1 = 780 r., yn = 2, off3 skok na zacatek ⇒ 3× tentyz decimovany snimek, nic za koncem */
-static volatile uint32_t dc_rb[3] = { 0, 0, 0 };   /* R7: zpetne cteni RD 0x2A po SetEDmac: +0x0C (xb/yb), +0x14 (ya/yn?), +0x28 (off3) */
+static volatile uint32_t dc_rb[3] = { 0, 0, 0 };
+static volatile uint32_t hr_step = 1, hr_n = 0, hr_skip = 0; static volatile int32_t hr_row0 = 0;   /* DC2: decimace sezeni prehravace (api hw_rd) */   /* R7: zpetne cteni RD 0x2A po SetEDmac: +0x0C (xb/yb), +0x14 (ya/yn?), +0x28 (off3) */
 static volatile uint32_t dc_off1b = 0, dc_ya = 0, dc_yn = 0, dc_yb = 0, dc_skip = 0; static volatile int32_t dc_off3 = 0; static volatile uint32_t dc_span = 0, dc_src = 0;
 static uint8_t *ser_seq[32]; static volatile uint32_t ser_seq_n = 0, ser_seq_hold = 1;
 /* SER29/PL1: stav sezeni prehravace (zdroj displeje ps.show = posledni dekodovany snimek, nekesovana adresa) — sdileny s lvplay */
@@ -4806,6 +4807,11 @@ static void e2_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* engio: C0
     static struct edmac_info inf; memset(&inf, 0, sizeof(inf)); inf.xb = 3640u; inf.yb = 2309u + E4_EXTRA; 
     inf.xb = 3640u; inf.off1b = 0u; inf.yb = (E10_PAT == 4) ? 2341u : 2279u;
     inf.yb = hg->rd_yb(inf.yb);   /* GL5; PL87: nativ H + 62 radku (1x3: 2280 + 62 = 2342) */
+    if (src && ps.on && hg == &hg_nat && hr_step > 1u) {   /* DC2: 1x3 klip v nativu — jen ctecka; geometrie Shreku/developu nativni */
+        uint32_t s2 = src + (uint32_t)(hr_row0 * (int32_t)inf.xb), hi = s2 + (inf.yb * hr_step + 1u) * inf.xb;
+        if ((s2 & 0xE0000000u) == 0x40000000u && hi < 0x5F000000u && hi > s2) { src = s2; inf.off1b = (hr_step - 1u) * inf.xb; hr_n++; }
+        else hr_skip++;
+    }
     if (src && ser_on && (ser_fl & (SV_DEC3 | SV_DEC2 | SV_DEC3S))) {   /* DC1: decimace jen v ctecim deskriptoru; pocet radku pro Shrek (yb+1) beze zmeny */
         struct edmac_info d = inf;
         if (ser_fl & SV_DEC2) d.off1b = d.xb;
@@ -5690,7 +5696,13 @@ static int api_hivt_ready(void) { return hivt_ready; }
 static void api_fire_stats(uint32_t *full, uint32_t *rows, uint32_t *armed) { *full = dv_s_full; *rows = dv_lastrows; *armed = pset_armed; }
 static int api_fb_bounce(void) { return fb_by_bounce; }
 static int api_fio_ok(void) { return fio_ok(); }
-static void api_hw_mode(int kind) { hg = kind == LVM_NAT ? &hg_nat : &hg_13; }
+static void api_hw_mode(int kind) { hg = kind == LVM_NAT ? &hg_nat : &hg_13; hr_step = 1; }
+static void api_hw_rd(uint32_t step, int32_t row0)   /* DC2 */
+{
+    if (step < 1u || step > 5u) step = 1u;
+    if (step != hr_step || row0 != hr_row0) SP("DC2 hw_rd: krok %d -> %d, row0 %d -> %d (snimku decimovano %d, mimo RAM %d)\n", (int)hr_step, (int)step, (int)hr_row0, (int)row0, (int)hr_n, (int)hr_skip);
+    hr_row0 = row0; hr_step = step;
+}
 static int api_nat_enter(char *msg, int n)   /* PL87: nativni geometrie ze stinu (PRED jakymkoli nasim zapisem) + nauceni sad pyramidy ze zprav developu */
 {
     pn_80 = (uint32_t)shamem_read(0xC0F38080u); pn_88 = (uint32_t)shamem_read(0xC0F38088u); pn_90 = (uint32_t)shamem_read(0xC0F38090u); pn_94 = (uint32_t)shamem_read(0xC0F38094u);
@@ -5719,8 +5731,8 @@ static void api_nat_report(void)   /* PL88: denik sad (STOP = c13 ⇒ sada Shrek
 }
 static void api_session(int on)   /* sezeni prehravace: HW cesta „serie“ (ser_on), logy do souhrnu lvplay */
 {
-    if (on) { ser_vi = 0; ser_abort = 0; ser_nv = 1; ser_t_start = (uint32_t)get_ms_clock(); e43_set = 0; sp_cl = cl != 0; ser_on = 1; }   /* PL87: e43 nezdedit z minuleho sezeni */
-    else { ser_on = 0; sp_cl = 0; }
+    if (on) { ser_vi = 0; ser_abort = 0; ser_nv = 1; ser_t_start = (uint32_t)get_ms_clock(); e43_set = 0; hr_step = 1; hr_n = 0; hr_skip = 0; hr_row0 = 0; sp_cl = cl != 0; ser_on = 1; }   /* PL87: e43 nezdedit z minuleho sezeni */
+    else { if (hr_n || hr_skip) SP("DC2 sezeni: snimku decimovano %d, mimo RAM (bez decimace) %d\n", (int)hr_n, (int)hr_skip); hr_step = 1; ser_on = 0; sp_cl = 0; }
 }
 static ser_var_t api_v;
 static int api_stream_begin(const char *name, uint32_t frames) { api_v = ser_TB1; api_v.fl |= SV_SEQ; api_v.frames = frames; api_v.name = name; return ser_var_begin(&api_v); }
@@ -5756,6 +5768,7 @@ static const struct lvfix_api lvfix_api_v1 = {
     .stream_begin = api_stream_begin, .stream_poll = ser_var_poll, .stream_end = ser_var_end,
     .hw_status = api_hw_status, .hw_finish_soon = api_hw_finish_soon, .hw_emergency = ser_emergency, .hw_fast_stop = api_hw_fast_stop,
     .lv_check = ser_check, .lv_reinit = ser_bounce, .dec_live = ser_dec_live, .dec_paused = api_dec_paused,
+    .hw_rd = api_hw_rd,
 };
 const struct lvfix_api *lvfix_get_api(int ver) { return ver == LVFIX_API_VER && !lvfix_blocked ? &lvfix_api_v1 : 0; }
 static MENU_UPDATE_FUNC(ser_menu_upd) { MENU_SET_RINFO("%s", ser_stat); }

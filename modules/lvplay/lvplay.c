@@ -199,6 +199,8 @@ static volatile int pl_gal_selm = 0, pl_del_cnt = 0, pl_del_all = 0; static vola
 static void pl_mk_clear(void) { for (int i = 0; i < ser_nmlv; i++) ser_mlv[i].mk = 0; pl_gal_mver++; }   /* PL74: oznaceni = ser_mlv[i].mk (dřív bitova maska ⇒ strop 32) */
 static int pl_mk_count(void) { int k = 0; for (int i = 0; i < ser_nmlv; i++) k += ser_mlv[i].mk != 0; return k; }
 static volatile int pl_mode = 0, pl_gal_start = 0, pl_gal_sel = 0, pl_gal_dirty = 0, pl_gal_old = -1, pl_gal_busy = 0;   /* PL15: 0 prehravac, 1 galerie */
+static CONFIG_INT("lvplay.dec13", pl_dec13, 0);   /* DC2: 1x3 klip hrat v nativu 1080p se svislou decimaci 3:1 (ctverc. px, bez desqueeze) */
+static volatile int pl_dec_clip = 0, pl_dec_top = 0, pl_dec_row0 = 0, pl_dec_set = 0, pl_dec_y0 = 0, pl_dec_y1 = 480;   /* DC2 */
 static CONFIG_INT("lvplay.playbtn", pl_playbtn, 1); static volatile int pl_req_key = 0;   /* PL15: PLAY v 1x3 LV ⇒ galerie prehravace (config) */   /* PL12: prepnuti klipu do zobrazeni 1. snimku ⇒ OSD „Nacitam“ */
 static volatile int pl_ap_moved = 0; static volatile uint8_t pl_ap_orig = 0;   /* PL21: puvodni clona (vratit na konci) */
 static volatile int pl_hold_dir = 0; static volatile uint32_t pl_hold_t0 = 0, pl_dial_n[2];   /* PL8: drzeni joysticku ⇒ zrychlene posouvani; kolecka pres expozici */   /* PL7: po konci proudu klavesy hned volne (kos/menu nesel ~4 s) */
@@ -413,7 +415,7 @@ static void pl_wlog(const char *t);
 static volatile int pl_xm_state = 0, pl_xm_want = 0, pl_xm_active = 0, pl_xm_checked = 0, pl_relaunch = -1, pl_raw_carry = 0, pl_xm_restore = 0;
 static volatile int pl_raw_after = 0;   /* PX6: RAW video zapnout az po navratu rezimu */
 static volatile uint32_t pl_xm_t = 0, pl_xm_n = 0; static volatile int pl_xm_dark = 0;   /* PX5: displej zhasnut kvuli navratu */ static int pl_xm_orig = 0;   /* PX2: rezim pred 1. prepnutim (1 = 1x3, 2 = 3x3, 0 = jiny) */
-static int pl_kind_of(ser_mlv_t *m) { return !(pl_inf.vcls & 0x20u) ? LVM_NONE : pl_13_fit(m) ? LVM_13 : pl_nat_fit(m) ? LVM_NAT : LVM_NONE; }   /* po pl_head(m); GL5: = lg->kind rezimu, kde hraje */
+static int pl_kind_of(ser_mlv_t *m) { return !(pl_inf.vcls & 0x20u) ? LVM_NONE : pl_13_fit(m) ? (pl_dec13 ? LVM_NAT : LVM_13) : pl_nat_fit(m) ? LVM_NAT : LVM_NONE; }   /* DC2: 1x3 + volba ⇒ nativ */   /* po pl_head(m); GL5: = lg->kind rezimu, kde hraje */
 static int lv_mode_of(uint32_t r6804) { return fire_tgt13() ? LVM_13 : r6804 == lg_nat.r6804 ? LVM_NAT : LVM_NONE; }   /* GL5: bezici (cileny) rezim LV */
 static int pl_xm_can(int k) { return &crop_mood_play != 0 && (k == 2 || (k == 1 && fire_cfg())); }
 /* PX2 (04.10.) — JEDNA SOUVISLA OBRAZOVKA „Loading“ (user: po vstupu do prehravace uz zadne dalsi nacitani / LV / Applying):
@@ -526,6 +528,14 @@ static int pl_load(int c)
     pl_W = m->xr; pl_H = m->yr;
     pl_noff = (pl_inf.cy + 1u) * D_PITCH + pl_inf.cx / 8u * 14u;
     if (pl_nat) SP("NATIV umisteni %s: crop %d,%d ⇒ radek %d, x %d B (offset %d)\n", pl_base(m->path), pl_inf.cx, pl_inf.cy, pl_inf.cy + 1, pl_inf.cx / 8 * 14, (int)pl_noff);
+    pl_dec_clip = pl_nat && m->yr == 2340u;   /* DC2: 1x3 v nativu ⇒ RD kazdy 3. radek (780 r.), obraz na stred vystupu IN-A (H) */
+    if (pl_dec_clip) {
+        int H = lf->nat_H() ? (int)lf->nat_H() : 1288;
+        pl_dec_top = ((H - 780) / 2) | 1;   /* LICHY: Shrek r. k nese fazi raw r. k−1, klip r. 0 = raw r. cy (sude) ⇒ k−1 sude */
+        pl_dec_row0 = (int)pl_inf.cy + 1 - 3 * pl_dec_top;
+        pl_dec_y0 = -1;   /* pruhy BMP dopocita pl_dec_tick (mapovani galerie) */
+        SP("DC2 1x3 v nativu: H %d, obraz = radky IN-A %d..%d, ctecka od radku slotu %d krok 3\n", H, pl_dec_top, pl_dec_top + 779, pl_dec_row0);
+    }
     snprintf(pr_path[0], sizeof(pr_path[0]), "%s", m->path);
     snprintf(pr_path[1], sizeof(pr_path[1]), "%s", m->path); pr_path[1][0] = 'B'; { int l = strlen(pr_path[1]); pr_path[1][l - 3] = 'M'; pr_path[1][l - 2] = '0'; pr_path[1][l - 1] = '0'; }
     { uint32_t sz; m->span = (FIO_GetFileSize(pr_path[1], &sz) == 0) ? sz : 0; }
@@ -1034,7 +1044,7 @@ static int lg_nat_enter(void)   /* PL87: nativni geometrie (stin IN-A + sady pyr
     gal_nat_map();   /* GL4 */
     return 1;
 }
-static int lg_nat_fits(struct ser_mlv_s *m) { return pl_nat_fit(m); }
+static int lg_nat_fits(struct ser_mlv_s *m) { return pl_nat_fit(m) || (pl_dec13 && pl_13_fit(m)); }   /* DC2 */
 static int lg_13_fits(struct ser_mlv_s *m) { return pl_13_fit(m); }
 static const struct lv_geo lg_13 = {
     .kind = LVM_13, .name = "1x3", .r6804 = LVFIX_R6804_13, .fits = lg_13_fits, .doff = pl_13_doff,
@@ -1725,7 +1735,18 @@ static void pl_tc(char *o, int n, uint32_t ms) { uint32_t s = ms / 1000u; snprin
  * Nahore: stav + klip n/N, pod tim info o klipu. Dole: cas nad casovou osou, osa uplne dole.
  * INFO: zakladni → + napoveda (a vyvojove udaje) → skryte (pri stisku klavesy / pauze se na chvili ukaze). */
 static const char *pl_mode_txt(void) { static char b[32]; snprintf(b, sizeof(b), "%s%s", pl_rt ? "real time" : "all frames", pl_loop ? "  loop" : ""); return pl_pad(b, 24); }
-static void pl_bars_clear(void) { bmp_fill(COLOR_EMPTY, 0, 0, 720, 96); bmp_fill(COLOR_EMPTY, 0, 384, 720, 96); }
+static void pl_dec_bars(void)   /* DC2: mimo obraz cte RD pamet okolo snimku ⇒ cerne pruhy BMP (jen prehravani, ne galerie) */
+{
+    if (pl_dec_set <= 1 || pl_mode != 0 || pl_dec_y0 < 0) return;
+    if (pl_dec_y0 > 0) bmp_fill(COLOR_BLACK, 0, 0, 720, pl_dec_y0);
+    if (pl_dec_y1 < 480) bmp_fill(COLOR_BLACK, 0, pl_dec_y1, 720, 480 - pl_dec_y1);
+}
+static void pl_bars_clear(void)
+{
+    int a = (pl_dec_y0 > 96) ? pl_dec_y0 : 96, b = (pl_dec_y0 >= 0 && pl_dec_y1 < 384) ? pl_dec_y1 : 384;   /* DC2: i pripadne pruhy decimace */
+    bmp_fill(COLOR_EMPTY, 0, 0, 720, a); bmp_fill(COLOR_EMPTY, 0, b, 720, 480 - b);
+    pl_dec_bars();
+}
 /* PL73: znacky vyberu v BMP (paleta ⇒ barva nezavisla na Bayer fazi platna). Mapovani platno ⇒ BMP: sirka 1920 ⇒ 720,
  * viditelne radky bufferu ~21..2290 (PL24) ⇒ BMP 96..384 (obraz 1x3 2.46 mezi pruhy). Bunka: gal_cell (y0 = obraz, buffer = 61 + y0). */
 static uint32_t pl_badge_key = 0xFFFFFFFFu; static int pl_badge_on = 0;
@@ -1768,8 +1789,23 @@ static void pl_gal_badges(void)   /* GL1: popisky dlazdic (rezim uprostred, rozl
     }
     pl_badge_on = 1;
 }
+static void pl_dec_tick(void)   /* DC2: decimace jen pri prehravani 1x3 klipu v nativu (galerie = plna platna) */
+{
+    if (!pl_on) { pl_dec_set = 0; return; }
+    int want = (pl_dec_clip && pl_nat && pl_mode == 0 && pl_streaming) ? 3 : 1;
+    if (want == pl_dec_set) return;
+    if (want > 1 && pl_dec_y0 < 0) {   /* BMP radky, kde je obraz: gn_row(y) = radek IN-A */
+        int y0 = -1, y1 = 480;
+        for (int y = 0; y < 480; y++) { int r = gn_row(y); if (r >= pl_dec_top && r < pl_dec_top + 780) { if (y0 < 0) y0 = y; y1 = y + 1; } }
+        pl_dec_y0 = y0 < 0 ? 0 : y0; pl_dec_y1 = y1;
+        SP("DC2 BMP obraz y %d..%d (gn_src %d)\n", pl_dec_y0, pl_dec_y1, (int)gn_src);
+    }
+    lf->hw_rd((uint32_t)want, want > 1 ? pl_dec_row0 : 0); pl_dec_set = want;
+    if (want > 1 && pl_revealed) pl_dec_bars();
+}
 static void pl_draw(uint32_t now)
 {
+    pl_dec_tick();
     if (pl_clear) { pl_clear = 0; if (!gui_menu_shown() && !xs_on) bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); return; }
     if (!pl_on || gui_menu_shown() || !lv) return;
     {   static int qc = 0; if (pl_quit) { if (!qc) { qc = 1;
@@ -1778,7 +1814,7 @@ static void pl_draw(uint32_t now)
     static uint32_t tl = 0; if (now - tl < 100u) return; tl = now;
     const int FG = COLOR_WHITE, BG = COLOR_BLACK, DIM = COLOR_GRAY(70);
     if (pl_streaming && !pl_revealed) {   /* PL33: odkryt az se obraz rozjede (2 nove snimky) nebo galerie / pauza / 3 s */
-        if (ser_show_new >= 2u || pl_mode == 1 || pl_pause || now - pl_t_start > 3000u) { xs_stop(0); pl_xs_style = 0; bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); pl_revealed = 1; }   /* PX2: predani */
+        if (ser_show_new >= 2u || pl_mode == 1 || pl_pause || now - pl_t_start > 3000u) { xs_stop(0); pl_xs_style = 0; bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); pl_revealed = 1; pl_dec_bars(); }   /* PX2: predani; DC2 pruhy */
     }
     if (!pl_streaming || !pl_revealed) {   /* priprava: cerne pozadi (bez blikani LV) + Nacitam */
         if (xs_on || pl_xs_style) {   /* PX4: sezeni po prepnuti rezimu ⇒ dal tataz obrazovka „Loading“ (po predani bez ulohy, z rl_task) */
@@ -2056,6 +2092,7 @@ static struct menu_entry lvplay_menu[] = {
         { .name = "Play",  .select = pl_play_sel, .update = pl_menu_upd, .help = "Closes the menu and plays the selected clip.", .help2 = "During playback: MENU / PLAY = exit, trash = delete clip (twice = exit)." },
         { .name = "Gallery", .select = pl_gal_sel_menu, .update = pl_menu_upd, .help = "Opens the clip gallery (previews). Also: zoom button during playback." },
         { .name = "PLAY button", .priv = &pl_playbtn, .max = 1, .choices = CHOICES("Canon playback", "MLV player"), .help = "In 1x3 or 1080p LiveView the PLAY button starts the MLV player.", .help2 = "Other modes always use Canon playback." },
+        { .name = "1x3 in 1080p", .priv = &pl_dec13, .max = 1, .choices = CHOICES("OFF", "ON (test)"), .help = "TEST: plays 1x3 clips in 1080p LiveView, every 3rd row (square pixels, no desqueeze).", .help2 = "Less work for the camera; picture has 1/3 of the vertical resolution." },
         { .name = "Clip",     .select = pl_sel_sel, .update = pl_sel_upd, .help = "Clips on CF, newest first. +SD = card spanning (.M00 on SD)." },
         { .name = "Speed", .priv = &pl_rt, .max = 1, .choices = CHOICES("all frames", "real time"), .help = "Real time: skips frames the decoder cannot keep up with. All frames: slower, every frame." },
         { .name = "Loop",   .priv = &pl_loop, .max = 1, .choices = CHOICES("OFF", "ON"), .help = "OFF: stops on the last frame (SET = play again)." },

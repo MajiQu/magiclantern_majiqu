@@ -14,7 +14,7 @@
 #ifndef LVFIX_API_H
 #define LVFIX_API_H
 
-#define LVFIX_API_VER 1
+#define LVFIX_API_VER 2   /* DC2: + hw_rd */
 
 enum { LVM_NONE = 0, LVM_13 = 1, LVM_NAT = 2 };   /* rezim LV = typ klipu */
 #define LVFIX_R6804_13  0x0962011Bu                /* 1x3 5.7K (crop_rec) */
@@ -82,6 +82,10 @@ struct lvfix_api {
     /* HW dekoder LJ92 (Canon lossless) */
     int  (*dec_live)(uint8_t *src_unc, uint32_t sz, uint8_t *dst_unc, uint32_t W, uint32_t H, uint32_t pitch, uint32_t *tus);   /* v zivem LV, 1 = OK */
     int  (*dec_paused)(uint8_t *src_unc, uint32_t sz, uint8_t *dst_unc, uint32_t W, uint32_t H, uint32_t *tus, uint32_t *mask);  /* za pauzy LV (kalibrace), 0 = OK */
+
+    /* DC2: svisla decimace cteni RD 0x2A (jen nativni geometrie): kazdy step-ty radek, start = ps->show + row0 radku (row0 muze byt < 0);
+     * step 1 = vypnuto. Pouziti: 1x3 klip (2340 r.) v nativu 1080p ⇒ step 3 = 780 r. ctvercovych px. Cteni mimo RAM ⇒ snimek bez decimace. */
+    void (*hw_rd)(uint32_t step, int32_t row0);
 };
 
 const struct lvfix_api *lvfix_get_api(int ver);
