@@ -4402,6 +4402,7 @@ static void fx5_step(uint32_t now)
  * 1×/s (max 40 r.) do ML/LOGS/FX7D.TXT: maska cekajicich bitu 0x01E80548 (1 vstup, 8 ch5 LCD, 0x80 histogram, 0x10/0x90 platno, 6/0x60),
  * vystupni rozmer retezce 0x1E81F74 (6 slov), stav 0x1E8053C (+0x10 mi1, +0x14 mi2, +0x28 hotove kroky, +0x90), ch5 C0F04500..14,
  * histogram C0F16080..8C. Necachovany alias 0x4xxxxxxx (EEKO RAM). Jen cteni. */
+#define FX14_SHUT 0   /* FX14 (#13 test): deinit NEvola ukonceni prehravace */
 #define FX12_TICK 0   /* FX12 (#13 test): 0 = lvfix NEvola pl_tick (prehravac nefunguje) — rozlisi, zda diodu dela aktivni lvplay tick */
 #define FX7D_ON 0   /* FX10: VYP — prubezny zapis na kartu = dioda po vypnuti + lag (feedback_zadne_logy_na_kartu); data x1/x10 uz mame (logs_archive/2026_10_06_FX9_test) */
 static void fx7d_step(uint32_t now)
@@ -6456,7 +6457,7 @@ static unsigned int cam_dump_deinit(void)
 {
     /* FX11 (#13, bisekce 06.10.: PS2 vypina OK, LP1 = dioda/smycka vypinani): v PS2 (STABLE_7) ukoncoval prehravac TADY, na zacatku deinit lvfix;
      * od LP1 az deinit modulu lvplay ⇒ vratit puvodni poradi (lvplay vlastni deinit nema). */
-    if (cl && cl->shutdown) cl->shutdown();
+    if (FX14_SHUT && cl && cl->shutdown) cl->shutdown();   /* FX14 test #13: VYP */
     prod_task_stop = 1;   /* B1400 — zastav probe task pred uvolnenim modulu */
     if (hd_suite) {
         if (hd_via == 1) srm_free_suite(hd_suite); else shoot_free_suite(hd_suite);
