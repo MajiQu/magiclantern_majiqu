@@ -4293,9 +4293,38 @@ static int lv_bounce(void)
     wd_have = 0; wd_okrun = 0; wd_badrun = 0;   /* po reinitu naucit znovu */
     return 1;
 }
+/* FX5 (06.10., TODO #8) — DRZET KOHERENCI SADY FIRE. Zamrzy FX4/MD3: ve stinu pri zamrzu NATIVNI 37AD0 (0x5250207, ref 0x9050207),
+ * jinde 08184 0x525 (ref 0x905). 37AD0/08B64/08B6C/2E03C Canon pise cestou mimo hacky (B1507) ⇒ x4_force jen pri initu 1x3;
+ * 08184 hak nahradi jen v okne initu (init_gate / 1 s po listu 1x3) ⇒ pozdejsi nativni zapis Canonu projde. Jediny nativni clen
+ * = nekoherentni sada = zamrz („single-reg = freeze“). ⇒ 5×/s mimo REC: nativni hodnota ve stinu ⇒ vratit FIRE hodnotu (MMIO + stin,
+ * stejne jako x4_force / Canon EngDrvOut). Log kazde opravy (max 20) do BOOTFIX. */
+#define FX5_ON 1
+static volatile uint32_t fx5_n = 0;
+static void fx5_step(uint32_t now)
+{
+    if (!FX5_ON || !lvfix_on || !pset_armed || RECORDING || !lv || LV_PAUSED || ps.on || ser_on || lv_dispsize != 1) return;
+    if (!IS13V((uint32_t)shamem_read(0xC0F06804u))) return;
+    static const uint32_t rr[4] = { 0xC0F08B64u, 0xC0F37AD0u, 0xC0F08B6Cu, 0xC0F2E03Cu }, nat[4] = { 0x525u, 0x525u, 0x51Eu, 0x51Du };
+    uint32_t bad = 0, v84 = (uint32_t)shamem_read(0xC0F08184u);
+    for (int k = 0; k < 4; k++) if (((uint32_t)shamem_read(rr[k]) >> 16) == nat[k]) bad |= 1u << k;
+    if (v84 == LM->nat->p84) bad |= 16u;
+    if (!bad) return;
+    uint32_t sb = *(volatile uint32_t *)(0x00029B7Cu + 8u);
+    if (!sb) return;
+    if (bad & 15u) x4_force();
+    if (bad & 16u) { uint32_t t = stair_cur; *(volatile uint32_t *)0xC0F08184u = t; *(volatile uint32_t *)((0xC0F08184u & 0x3FFFFu) | sb) = t; }
+    fx5_n++;
+    if (fx5_n <= 20u && fio_ok()) {
+        FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
+        if (f) { char b[160]; int n = snprintf(b, sizeof(b), "t=%d FX5 oprava #%d maska %x (1=08B64 2=37AD0 4=08B6C 8=2E03C 16=08184) 8184 bylo %x | fz %d full/s %d\n",
+                                               (int)now, (int)fx5_n, (unsigned)bad, (unsigned)v84, (int)wd_frozen, (int)dv_s_full);
+                 FIO_WriteFile(f, b, n); FIO_CloseFile(f); }
+    }
+}
 static void wd_step(uint32_t now, int sec)   /* BETA9: 5×/s registry, 1×/s statistika developu */
 {
     static uint32_t prev[WD_NR]; static int frames_bad = 0;
+    fx5_step(now);   /* FX5 */
     if (sec) {
         uint32_t late = wd_late; wd_late = 0; wd_fps = late;       /* snimku/s s oknem STOP→START > 2700 us (info) */
         if (late > wd_late_max) wd_late_max = late;
