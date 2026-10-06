@@ -3637,7 +3637,7 @@ static volatile uint32_t te2s_n = 0, lvfix_rest = 0;
  * a platno (+0x1C ⇒ FUN_01e186ac, topologie +0xD0). Canon x10 (orezova cesta): +0xD0 = 0 ⇒ platno spusti OREZ (FUN_01e0617e) a inst2 (FUN_01e1866a).
  * x1 FIRE: +0xD0 = 3 ⇒ platno spusti jen blok 0x20 (FUN_01e060ec). Jedine pole srovnani x1/x10 (FX9 dump), ktere ridi orezovou cestu
  * (+0x04/+0x0C/+0xE4 jen HDMI vetve) ⇒ x1 radky +0xD0 = 0 jako Canon x10. Zdroj orezu = Canonuv 0x10 (bez FX8 patche zdroje). */
-#define FX17_D0 1
+#define FX17_D0 0   /* FX25: platno nativni (+0xD0 3) */
 #define FX19_I1 1
 #define FX8_SRC 0   /* FX19: zpet Canonuv zdroj 0x10 (= VSTUPNI EDMAC, ne inst2!). FX18: zdroj orezu 6 (inst1 H) + topologie x10 (FX17: vsechny bloky spusteny, ch5 nedokoncen ⇒ zdroj 0x10 = inst2 v x1 bez vstupu) */
 #define EEKO_CROP_A   0x01E176B8u
@@ -3696,16 +3696,29 @@ static void et_start(int ph, uint32_t now);   /* FX20 */
 #define EEKO_REL_A2   0x01E17A2Cu
 #define EEKO_REL_O2   0xD1252806u
 #define EEKO_REL_N2   0xD1252801u
-#define FX21_REL 1
+#define FX21_REL 0   /* FX25: VYP — uvolneni v PLATNE vyzaduje +0xD0 0 a platno pak zapisuje svuj vystup (1920) pres LCD (FX24 vypis: buffer SPRAVNY, LCD ukazuje ruzove pruhy) */
+/* FX25: uvolneni orezu v LCD vetvi FUN_01e18aa8 (+0xCC 0): @0x01E18B06 `cmp #5; beq; cmp #6; bne ret` a @0x01E18B0E `ldr +0x1C; cmp #0; bne ret` (jen kdyz platno neni aktivni).
+ * v x1 platno aktivni ⇒ 0x01E18B08 0x2806D001 → 0x2801D201 (bcs; cmp #1) a 0x01E18B10 0xD1092800 → 0xBF002800 (nop) ⇒ uvolneni pro mi1 ≥5 / ==1 i s platnem.
+ * Patch jen v x1 (lvfix vraci pri lv_dispsize != 1) ⇒ x5/x10 nedotceny. Platno zustava nativni (+0xD0 = 3). */
+#define EEKO_L1_A 0x01E18B08u
+#define EEKO_L1_O 0x2806D001u
+#define EEKO_L1_N 0x2801D201u
+#define EEKO_L2_A 0x01E18B10u
+#define EEKO_L2_O 0xD1092800u
+#define EEKO_L2_N 0xBF002800u
+#define FX25_LREL 1
 static void eeko_crop_patch(int on)
 {
     uint32_t w = MEM(EEKO_CROP_A), w2 = MEM(EEKO_SRC_A);
     if (on && !eeko_crop_on && !fx8_off) { eeko_crop_was = w; eeko_src_was = w2; if (w != EEKO_CROP_ORG || w2 != EEKO_SRC_ORG) return;   /* zdroj kontrolovan vzdy (cisty stav) */
         if (FX21_REL && (MEM(EEKO_REL_A1) != EEKO_REL_O1 || MEM(EEKO_REL_A2) != EEKO_REL_O2)) return;
         if (FX21_REL) { MEM(EEKO_REL_A1) = EEKO_REL_N1; MEM(EEKO_REL_A2) = EEKO_REL_N2; }   /* FX21: uvolneni orezu i pro x1 */
+        if (FX25_LREL && (MEM(EEKO_L1_A) != EEKO_L1_O || MEM(EEKO_L2_A) != EEKO_L2_O)) return;
+        if (FX25_LREL) { MEM(EEKO_L1_A) = EEKO_L1_N; MEM(EEKO_L2_A) = EEKO_L2_N; }   /* FX25 */
         if (FX8_SRC) MEM(EEKO_SRC_A) = EEKO_SRC_NEW; MEM(EEKO_CROP_A) = EEKO_CROP_NEW; sync_caches(); eeko_crop_on = 1; eeko_crop_n++; et_start('B', (uint32_t)get_ms_clock()); }   /* FX20: faze B od patche (vc. initu LCD cesty) */
     else if (!on && eeko_crop_on) { if (w == EEKO_CROP_NEW) MEM(EEKO_CROP_A) = EEKO_CROP_ORG; if (w2 == EEKO_SRC_NEW) MEM(EEKO_SRC_A) = EEKO_SRC_ORG;
         if (MEM(EEKO_REL_A1) == EEKO_REL_N1) MEM(EEKO_REL_A1) = EEKO_REL_O1; if (MEM(EEKO_REL_A2) == EEKO_REL_N2) MEM(EEKO_REL_A2) = EEKO_REL_O2;   /* FX21 */
+        if (MEM(EEKO_L1_A) == EEKO_L1_N) MEM(EEKO_L1_A) = EEKO_L1_O; if (MEM(EEKO_L2_A) == EEKO_L2_N) MEM(EEKO_L2_A) = EEKO_L2_O;   /* FX25 */
         sync_caches(); eeko_crop_on = 0; }
 }
 static void te2s_save(uint32_t rw)
