@@ -399,12 +399,18 @@ static int pl_head(ser_mlv_t *m)
 /* PL13: ML printf nezna zarovnani %-Ns / %-Nd (vypise doslova „-14s“) ⇒ vlastni doplneni mezerami */
 static const char *pl_pad(const char *src, int w) { static char rb[6][72]; static int ri = 0; char *o = rb[ri++ % 6]; int n = 0; while (src[n] && n < 70) { o[n] = src[n]; n++; } while (n < w && n < 70) o[n++] = ' '; o[n] = 0; return o; }
 static const char *pl_base(const char *p) { const char *b = p; for (const char *q = p; *q; q++) if (*q == '/') b = q + 1; return b; }
+/* FX4 (06.10., TODO #17): 1x3 klip = vyssi nez siroky (1x3 2.46 1920×2340, 16:9 1360×2296; 3x3 1920×1080/1280). Driv jen 1920×2340
+ * ⇒ 16:9 klip sel do nativu (3x3) a krajni sloupce se roztahly. */
+static int pl_tall(ser_mlv_t *m) { return m->yr > m->xr; }
+static int32_t pl_13base = 0;   /* FX4: (cy+1)·D_PITCH + cx/8·14 − 266 (posun vuci kalibrovanemu pr_xoff klipu 1920 @152,60) */
+static uint32_t pl_dec_n = 780u;   /* FX4: radku 1x3 klipu po decimaci 3:1 (vyska/3) */
 static int pl_nat_fit(ser_mlv_t *m)   /* PL87: klip se vejde do nativni LV cesty (radky 0..H-1 vstupu IN-A, 2080 px) */
 {
     uint32_t H = lf->nat_H() ? lf->nat_H() : 1290u;
-    return pl_inf.v0sz && m->xr >= 640u && !(m->xr & 7u) && !(pl_inf.cx & 7u) && pl_inf.cx + m->xr <= 2080u && pl_inf.cy + 1u + 64u < H && pl_inf.cy + 1u + m->yr <= D_ROWS + 64u && m->yr != 2340u;   /* spodek pod H ořízne IN-A — jako zivy nahled (1x3 taky: 2280 z 2400) */
+    return pl_inf.v0sz && m->xr >= 640u && !(m->xr & 7u) && !(pl_inf.cx & 7u) && pl_inf.cx + m->xr <= 2080u && pl_inf.cy + 1u + 64u < H && pl_inf.cy + 1u + m->yr <= D_ROWS + 64u && !pl_tall(m);   /* spodek pod H ořízne IN-A — jako zivy nahled (1x3 taky: 2280 z 2400) */
 }
-static int pl_13_fit(ser_mlv_t *m) { return m->xr == 1920u && m->yr == 2340u; }   /* GL5: 1x3 = jen 1920×2340 */
+static int pl_13_fit(ser_mlv_t *m)   /* FX4: obecny 1x3 vyrez (2.46, 16:9, 2.39 …) — vejde se do slotu 1x3 */
+{ return pl_tall(m) && pl_inf.v0sz && m->xr >= 640u && !(m->xr & 7u) && !(pl_inf.cx & 7u) && pl_inf.cx + m->xr <= 2080u && pl_inf.cy + 1u + m->yr <= D_ROWS + 64u; }
 static int pl_fmt_ok(ser_mlv_t *m) { return (pl_inf.vcls & 0x20u) && lg->fits(m); }   /* LJ92 + vejde se do bezici LV (GL5 deskriptor); 1x3 1920×2340, PL87: v nativu klipy 1080p (3x3) */
 /* PX1 (04.10.) — PREHRAVANI ODKUDKOLI: typ klipu z hlavicky (1 = 1x3 1920x2340, 2 = 1080p nativ, 0 = nehratelny);
  * jiny nez bezici LV ⇒ crop_rec crop_mood_play() prepne rezim (prekryv „Applying“ + zoom bounce = overena cesta CM33–CM35),
@@ -473,7 +479,7 @@ static void xs_stop(int reveal_lv)   /* reveal_lv = 1: zpet na zive LV (konec); 
 }
 static uint32_t pl_noff = 0;   /* PL87: cil dekodu v nativu = (cy + 1) radku + cx px (1x3: cy 60 ⇒ r. 61, cx 152 ⇒ 266 B — tentyz vztah) */
 #define PL_DOFF() (lg->doff())   /* GL5 */
-static uint32_t pl_13_doff(void) { return 61u * D_PITCH + pr_xoff; }
+static uint32_t pl_13_doff(void) { return (uint32_t)(pl_13base + (int32_t)pr_xoff); }   /* FX4: klip 1920 @152,60 ⇒ 61·D_PITCH + pr_xoff jako driv */
 static uint32_t pl_nat_doff(void) { return pl_noff; }
 static uint32_t pl_kelvin(void) { return (pl_inf.wbmode == 9u && pl_inf.kelvin >= 2500u && pl_inf.kelvin <= 10000u) ? pl_inf.kelvin : 5500u; }
 /* nacteni klipu c: hlavicky, sken A (+ B .M00), razeni, otevreni souboru. Vola ctecka (nebo sezeni pred startem uloh). */
@@ -522,19 +528,21 @@ static int pl_load(int c)
     if (!pl_head(m)) { PL_MSG("%s: cannot read header", pl_base(m->path)); pl_loading = 0; return 0; }
     if (!pl_fmt_ok(m) && pl_streaming && pl_kind_of(m) && pl_kind_of(m) != lg->kind && pl_xm_can(pl_kind_of(m))) {   /* PX1: jiny rezim ⇒ konec sezeni, prepnout LV, znovu */
         pl_relaunch = c; xs_start(pl_kind_of(m) == 1 ? "Switching to 1x3" : "Switching to 3x3"); pl_quit = 1; SP("PX1 KLIP %s typ %d ⇒ RESTART sezeni v jinem rezimu\n", m->path, pl_kind_of(m)); pl_loading = 0; return 0; }
-    if (!pl_fmt_ok(m)) { if (pl_nat && m->yr == 2340u) PL_MSG("%s: 1x3 clip - play it in 1x3 LiveView", pl_base(m->path));
+    if (!pl_fmt_ok(m)) { if (pl_nat && pl_tall(m)) PL_MSG("%s: 1x3 clip - play it in 1x3 LiveView", pl_base(m->path));
         else if (pl_nat) PL_MSG("%s: %dx%d @%d,%d does not fit 1080p LiveView", pl_base(m->path), m->xr, m->yr, pl_inf.cx, pl_inf.cy);
         else PL_MSG("%s: %dx%d not supported (1x3 LJ92 only)", pl_base(m->path), m->xr, m->yr); pl_loading = 0; return 0; }
     pl_W = m->xr; pl_H = m->yr;
     pl_noff = (pl_inf.cy + 1u) * D_PITCH + pl_inf.cx / 8u * 14u;
+    pl_13base = (int32_t)pl_noff - 266; pl_dec_n = m->yr / 3u;   /* FX4 */
+    if (!pl_nat) SP("1x3 umisteni %s: %dx%d crop %d,%d ⇒ offset %d (+pr_xoff %d − 266)\n", pl_base(m->path), m->xr, m->yr, pl_inf.cx, pl_inf.cy, (int)(pl_13base + (int32_t)pr_xoff), (int)pr_xoff);
     if (pl_nat) SP("NATIV umisteni %s: crop %d,%d ⇒ radek %d, x %d B (offset %d)\n", pl_base(m->path), pl_inf.cx, pl_inf.cy, pl_inf.cy + 1, pl_inf.cx / 8 * 14, (int)pl_noff);
-    pl_dec_clip = pl_nat && m->yr == 2340u;   /* DC2: 1x3 v nativu ⇒ RD kazdy 3. radek (780 r.), obraz na stred vystupu IN-A (H) */
+    pl_dec_clip = pl_nat && pl_tall(m);   /* DC2: 1x3 v nativu ⇒ RD kazdy 3. radek (780 r.), obraz na stred vystupu IN-A (H) */
     if (pl_dec_clip) {
         int H = lf->nat_H() ? (int)lf->nat_H() : 1288;
-        pl_dec_top = ((H - 780) / 2) | 1;   /* LICHY: Shrek r. k nese fazi raw r. k−1, klip r. 0 = raw r. cy (sude) ⇒ k−1 sude */
+        pl_dec_top = ((H - (int)pl_dec_n) / 2) | 1;   /* LICHY: Shrek r. k nese fazi raw r. k−1, klip r. 0 = raw r. cy (sude) ⇒ k−1 sude */
         pl_dec_row0 = (int)pl_inf.cy + 1 - 3 * pl_dec_top;
         pl_dec_y0 = -1;   /* pruhy BMP dopocita pl_dec_tick (mapovani galerie) */
-        SP("DC2 1x3 v nativu: H %d, obraz = radky IN-A %d..%d, ctecka od radku slotu %d krok 3\n", H, pl_dec_top, pl_dec_top + 779, pl_dec_row0);
+        SP("DC2 1x3 v nativu: H %d, obraz = radky IN-A %d..%d, ctecka od radku slotu %d krok 3\n", H, pl_dec_top, pl_dec_top + (int)pl_dec_n - 1, pl_dec_row0);
     }
     snprintf(pr_path[0], sizeof(pr_path[0]), "%s", m->path);
     snprintf(pr_path[1], sizeof(pr_path[1]), "%s", m->path); pr_path[1][0] = 'B'; { int l = strlen(pr_path[1]); pr_path[1][l - 3] = 'M'; pr_path[1][l - 2] = '0'; pr_path[1][l - 1] = '0'; }
@@ -1241,10 +1249,12 @@ static void pl_session(void)
         if (c < 0) { PL_MSG("no clip with readable first frame"); goto out; }
         ser_mlv_t *m = &ser_mlv[c]; pr_m = m; pl_W = m->xr; pl_H = m->yr; pv_n = 0;
         pl_noff = pl_nat_fit(m) ? (pl_inf.cy + 1u) * D_PITCH + pl_inf.cx / 8u * 14u : 61u * D_PITCH + pr_xoff;   /* GL4: pl_load se v galerii nevola */
+        pl_13base = (int32_t)((pl_inf.cy + 1u) * D_PITCH + pl_inf.cx / 8u * 14u) - 266; pl_dec_n = m->yr / 3u;   /* FX4 */
         fsz0 = pl_inf.v0sz;
         SP("GALERIE start: klipu %d, 1. snimek z %s (%d B)\n", ser_nmlv, m->path, (int)fsz0);
     }
     PL_T("klip nacten");
+    if (!pl_nat && (pl_W != 1920u || pl_H != 2340u)) for (int i = 0; i < PR_NB; i++) if (pr_ring[i]) memset(pr_ring[i], 0, RB);   /* FX4: boky mimo mensi klip (16:9) cerne, ne stare snimky */
     uint32_t W = pl_W, H = pl_H, tus;
     if (!pl_warm) {   /* PL6: nejdriv rovnou zive (kalibrace 7,7 s jen kdyz zivy dekod selze) */
         int r0 = lf->dec_live(pr_sb[0], fsz0, pr_ring[0] + PL_DOFF(), W, H, D_PITCH, &tus);
@@ -1262,21 +1272,22 @@ static void pl_session(void)
         msleep(1500);
         { int b = lf->lv_reinit(), h = lf->lv_check(); (void)b; if (!h) { lf->lv_reinit(); if (!lf->lv_check()) { PL_MSG("LiveView did not recover"); goto out; } } }
         SP("REFERENCE (pauza LV): navrat %d maska %x\n", dr0, (unsigned)mask);
-        static const uint32_t xo[2] = { 266u, 280u }; int placed = -1;
+        const uint32_t cxb = pl_inf.cx / 8u * 14u, prow = W / 8u * 14u, r0w = pl_inf.cy + 1u;   /* FX4: rozmery klipu (driv 1920×2340 natvrdo) */
+        const uint32_t xo[2] = { cxb, cxb + 14u }; int placed = -1;
         for (int q = 0; q < 2 && placed < 0; q++) {
             uint8_t *rb = pr_ring[q]; memset(rb, 0, RB);
-            int r = lf->dec_live(pr_sb[0], fsz0, rb + 61u * D_PITCH + xo[q], W, H, D_PITCH, &tus);
+            int r = lf->dec_live(pr_sb[0], fsz0, rb + r0w * D_PITCH + xo[q], W, H, D_PITCH, &tus);
             uint32_t bad = 0;
-            for (uint32_t row = 0; row < 2340u; row++) {
-                volatile uint32_t *a32 = (volatile uint32_t *)(pr_ring[2] + row * 3360u); volatile uint8_t *pb = rb + (61u + row) * D_PITCH + xo[q];
-                for (uint32_t kk = 0; kk < 3360u / 4u; kk += 7u) { uint32_t w = a32[kk]; uint8_t *wb = (uint8_t *)&w; if (pb[4*kk] != wb[0] || pb[4*kk+1] != wb[1] || pb[4*kk+2] != wb[2] || pb[4*kk+3] != wb[3]) { bad++; break; } }
+            for (uint32_t row = 0; row < H; row++) {
+                volatile uint32_t *a32 = (volatile uint32_t *)(pr_ring[2] + row * prow); volatile uint8_t *pb = rb + (r0w + row) * D_PITCH + xo[q];
+                for (uint32_t kk = 0; kk < prow / 4u; kk += 7u) { uint32_t w = a32[kk]; uint8_t *wb = (uint8_t *)&w; if (pb[4*kk] != wb[0] || pb[4*kk+1] != wb[1] || pb[4*kk+2] != wb[2] || pb[4*kk+3] != wb[3]) { bad++; break; } }
             }
-            SP("UMISTENI x %d: navrat %d za %d us | neshodnych radku %d / 2340\n", (int)xo[q], r, (int)tus, (int)bad);
+            SP("UMISTENI x %d: navrat %d za %d us | neshodnych radku %d / %d\n", (int)xo[q], r, (int)tus, (int)bad, (int)H);
             if (r == 1 && bad == 0u) placed = q;
         }
         if (placed < 0) { PL_MSG("decoder placement failed"); goto out; }
-        pr_xoff = xo[placed]; pl_warm = 1;
-        if (placed != 0) { memset(pr_ring[0], 0, RB); lf->dec_live(pr_sb[0], fsz0, pr_ring[0] + 61u * D_PITCH + pr_xoff, W, H, D_PITCH, &tus); }
+        pr_xoff = xo[placed] - cxb + 266u; pl_warm = 1;   /* FX4: pr_xoff vztazeny ke klipu @152 (jako driv) */
+        if (placed != 0) { memset(pr_ring[0], 0, RB); lf->dec_live(pr_sb[0], fsz0, pr_ring[0] + PL_DOFF(), W, H, D_PITCH, &tus); }
         memset(pr_ring[2], 0, RB);
     } else {
         int r = lf->dec_live(pr_sb[0], fsz0, pr_ring[0] + PL_DOFF(), W, H, D_PITCH, &tus);
@@ -1796,7 +1807,7 @@ static void pl_dec_tick(void)   /* DC2: decimace jen pri prehravani 1x3 klipu v 
     if (want == pl_dec_set) return;
     if (want > 1 && pl_dec_y0 < 0) {   /* BMP radky, kde je obraz: gn_row(y) = radek IN-A */
         int y0 = -1, y1 = 480;
-        for (int y = 0; y < 480; y++) { int r = gn_row(y); if (r >= pl_dec_top && r < pl_dec_top + 780) { if (y0 < 0) y0 = y; y1 = y + 1; } }
+        for (int y = 0; y < 480; y++) { int r = gn_row(y); if (r >= pl_dec_top && r < pl_dec_top + (int)pl_dec_n) { if (y0 < 0) y0 = y; y1 = y + 1; } }
         pl_dec_y0 = y0 < 0 ? 0 : y0; pl_dec_y1 = y1;
         SP("DC2 BMP obraz y %d..%d (gn_src %d)\n", pl_dec_y0, pl_dec_y1, (int)gn_src);
     }

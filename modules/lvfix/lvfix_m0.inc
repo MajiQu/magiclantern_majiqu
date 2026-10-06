@@ -30,6 +30,10 @@ static const m0_reg_t m0_regs[] = {
     { 0x00056910u + 0x24u, 1, "mcfg +0x24" }, { 0x00056910u + 0x40u, 1, "mcfg +0x40" },
     { 0x000329F8u, 1, "Hiv struct yb (0x329F8)" }, { 0x0002D324u + 0x18u, 1, "2D324+18 vystup" },
     { 0x0002D324u + 0x24u, 1, "2D324+24 p1" }, { 0x0002D324u + 0x28u, 1, "2D324+28 p2" },
+    /* FX4 T0 (#16, plan project_PLAN_169): LCD orez Canonu (x5/x10) — predikce x10: 11930 0x00C00120, 11934 0x02400361, 110C0 0x15; x1: 110C0 6 */
+    { 0xC0F110C0u, 0, "110C0 LCD zdroj" }, { 0xC0F110D8u, 0, "110D8 vyber zdroje" }, { 0xC0F11928u, 0, "11928 orez" },
+    { 0xC0F1192Cu, 0, "1192C orez" }, { 0xC0F11930u, 0, "11930 orez x0y0" }, { 0xC0F11934u, 0, "11934 orez x1y1" },
+    { 0xC0F11938u, 0, "11938 orez" }, { 0xC0F1193Cu, 0, "1193C orez" }, { 0xC0F11940u, 0, "11940 orez" }, { 0xC0F11944u, 0, "11944 orez" },
 };
 #define M0_NR (sizeof(m0_regs) / sizeof(m0_regs[0]))
 
@@ -75,7 +79,7 @@ static void m0_val(uint32_t a, uint8_t mem, uint32_t *v)
 static void m0_write(uint32_t r6, uint32_t now)
 {
     const m0_pred_t *pp = 0; for (unsigned i = 0; i < M0_NP; i++) if (m0_pred[i].r6804 == r6) pp = &m0_pred[i];
-    char fn[32]; snprintf(fn, sizeof(fn), "ML/LOGS/M0_%08X.TXT", (unsigned)r6);
+    char fn[40]; snprintf(fn, sizeof(fn), lv_dispsize == 10 ? "ML/LOGS/M0_%08X_X10.TXT" : "ML/LOGS/M0_%08X.TXT", (unsigned)r6);   /* FX4: x10 = tentyz 6804 jako x5 */
     FILE *f = fio_create(fn); if (!f) return;
     static char b[8192]; int m = 0, ok = 0, bad = 0;
     m += snprintf(b + m, sizeof(b) - m, "M0 %s | 6804 %08x | %s | t=%d ms | ds %d | lvfix_on %d armed %d init_gate %d crop_preset %d\n",
@@ -119,11 +123,11 @@ static void m0_write(uint32_t r6, uint32_t now)
 static void m0_tick(uint32_t now)   /* rl_task 10×/s */
 {
     if (!M0_ON || !lv || LV_PAUSED || RECORDING || gui_menu_shown() || ser_on || ps.on) { m0_since = 0; return; }
-    uint32_t r6 = (uint32_t)shamem_read(0xC0F06804u);
-    if (r6 != m0_cur) { m0_cur = r6; m0_since = now ? now : 1u; return; }
+    uint32_t r6 = (uint32_t)shamem_read(0xC0F06804u), key = r6 ^ (lv_dispsize == 10 ? 0x80000000u : 0u);   /* FX4: x10 vlastni zaznam */
+    if (key != m0_cur) { m0_cur = key; m0_since = now ? now : 1u; return; }
     if (!m0_since || now - m0_since < 3000u) return;
-    for (int i = 0; i < m0_nseen; i++) if (m0_seen[i] == r6) return;
+    for (int i = 0; i < m0_nseen; i++) if (m0_seen[i] == key) return;
     if (m0_nseen >= M0_SEEN || !fio_ok()) return;
-    m0_seen[m0_nseen++] = r6;
+    m0_seen[m0_nseen++] = key;
     m0_write(r6, now);
 }
