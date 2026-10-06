@@ -3683,11 +3683,12 @@ static void te2_geom(uint32_t rw, int r)
         MEM(rw + 0x34u) = DSQ_DECIM; MEM(rw + 0x40u) = DSQ_NUM; MEM(rw + 0x44u) = DSQ_DEN;
     }
 }
+static void et_start(int ph, uint32_t now);   /* FX20 */
 static void eeko_crop_patch(int on)
 {
     uint32_t w = MEM(EEKO_CROP_A), w2 = MEM(EEKO_SRC_A);
     if (on && !eeko_crop_on && !fx8_off) { eeko_crop_was = w; eeko_src_was = w2; if (w != EEKO_CROP_ORG || w2 != EEKO_SRC_ORG) return;   /* zdroj kontrolovan vzdy (cisty stav) */
-        if (FX8_SRC) MEM(EEKO_SRC_A) = EEKO_SRC_NEW; MEM(EEKO_CROP_A) = EEKO_CROP_NEW; sync_caches(); eeko_crop_on = 1; eeko_crop_n++; }
+        if (FX8_SRC) MEM(EEKO_SRC_A) = EEKO_SRC_NEW; MEM(EEKO_CROP_A) = EEKO_CROP_NEW; sync_caches(); eeko_crop_on = 1; eeko_crop_n++; et_start('B', (uint32_t)get_ms_clock()); }   /* FX20: faze B od patche (vc. initu LCD cesty) */
     else if (!on && eeko_crop_on) { if (w == EEKO_CROP_NEW) MEM(EEKO_CROP_A) = EEKO_CROP_ORG; if (w2 == EEKO_SRC_NEW) MEM(EEKO_SRC_A) = EEKO_SRC_ORG; sync_caches(); eeko_crop_on = 0; }
 }
 static void te2s_save(uint32_t rw)
@@ -4447,6 +4448,118 @@ static void fx7d_step(uint32_t now)
     #undef U
     FIO_WriteFile(f, b, m); FIO_CloseFile(f); n++;
 }
+/* ═══ FX20 (06.10. noc, #16) — EEKO ZAPISOVY TRACER (port v228, crop_rec_id947 05-2026; user pref v247/v228 tracer pro EEKO reverz) ═══
+ * Hook = B.W z EEKO_EngDrvOut (0x01E02A00, puvodni slovo 0xF3C04B33) na sablonu v EEKO RAM mezere 0x01E50000 (v172 overeno), ktera
+ * zaznamena {addr, val, LR, lv_dispsize, ts} a sama provede puvodni zapis (stin + MMIO). Kruh ET_N udalosti. v257 substituce VYP (mode 0).
+ * Faze: B = x1 s orezovym patchem od zapisu patche; C = x1 po pojistce (bez patche, reference); A = vstup do x10 (Canon nativni orez).
+ * Kazda faze ⇒ souhrn unikatnich C0Fxxxxx registru (prvni/posledni hodnota, pocet, LR) ⇒ 1× ML/LOGS/ETR_x.TXT (jen kdyz LV bezi, ne pri vypinani). */
+#define FX20_ON 1
+#define ET_N 16384u
+#define ET_HOOK 0x01E50000u
+#define ET_TGT  0x01E02A00u
+#define ET_ORG  0xF3C04B33u
+typedef struct { uint32_t addr, val, caller, mode, ts; } et_evt_t;
+static volatile uint8_t et_active = 0; static volatile uint32_t et_count = 0, et_over = 0, et_installed = 0, et_orig = 0;
+static volatile et_evt_t et_evts[ET_N];
+static volatile uint32_t et_v257_mode = 0, et_v257_cnt = 0; static volatile uint32_t et_v257_table[24][2];
+static const uint8_t et_tmpl[218] = {
+0x1f,0xb5,0x4c,0xf6,0xef,0x52,0xca,0xf6,0xab,0x32,0x13,0x78,
+    0x00,0x2b,0x2f,0xd0,0x4c,0xf6,0xef,0x52,0xca,0xf6,0xab,0x32,
+    0x13,0x68,0x40,0xf2,0x00,0x04,0xc0,0xf2,0x01,0x04,0xa3,0x42,
+    0x1c,0xda,0x4c,0xf6,0xef,0x54,0xca,0xf6,0xab,0x34,0x04,0xeb,
+    0x03,0x14,0x04,0xeb,0x83,0x04,0x20,0x60,0x61,0x60,0x05,0x9b,
+    0xa3,0x60,0x4c,0xf6,0xef,0x53,0xca,0xf6,0xab,0x33,0x1b,0x68,
+    0xe3,0x60,0x42,0xf2,0x14,0x03,0xcc,0xf2,0x24,0x03,0x1b,0x68,
+    0x23,0x61,0x13,0x68,0x03,0xf1,0x01,0x03,0x13,0x60,0x07,0xe0,
+    0x4c,0xf6,0xef,0x52,0xca,0xf6,0xab,0x32,0x13,0x68,0x03,0xf1,
+    0x01,0x03,0x13,0x60,0x4c,0xf6,0xef,0x52,0xca,0xf6,0xab,0x32,
+    0x14,0x68,0x00,0x2c,0x20,0xd0,0x4c,0xf6,0xef,0x53,0xca,0xf6,
+    0xab,0x33,0x1b,0x68,0x01,0x2b,0x19,0xd1,0x01,0x2c,0x01,0xd1,
+    0x0a,0x23,0x00,0xe0,0x14,0x23,0x00,0x98,0x4c,0xf6,0xef,0x52,
+    0xca,0xf6,0xab,0x32,0x14,0x68,0x84,0x42,0x09,0xd1,0x54,0x68,
+    0x01,0x94,0x4c,0xf6,0xef,0x52,0xca,0xf6,0xab,0x32,0x14,0x68,
+    0x01,0x34,0x14,0x60,0x02,0xe0,0x08,0x32,0x01,0x3b,0xef,0xd1,
+    0xbd,0xe8,0x1f,0x40,0x42,0xf6,0xd0,0x23,0xc0,0xf2,0xe0,0x13,
+    0x1b,0x68,0x1b,0x68,0xc0,0xf3,0x12,0x02,0xd1,0x50,0x01,0x60,
+    0x70,0x47,
+};
+static void et_movw(uint8_t *p, uint8_t rd, uint16_t v, int top)
+{
+    uint32_t imm4 = (v >> 12) & 0xF, i = (v >> 11) & 1, imm3 = (v >> 8) & 7, imm8 = v & 0xFF;
+    uint16_t hw1 = (top ? 0xF2C0 : 0xF240) | (i << 10) | imm4, hw2 = (imm3 << 12) | ((uint16_t)rd << 8) | imm8;
+    p[0] = hw1 & 0xFF; p[1] = hw1 >> 8; p[2] = hw2 & 0xFF; p[3] = hw2 >> 8;
+}
+static void et_pair(uint8_t *b, uint32_t off, uint8_t rd, uint32_t a) { et_movw(b + off, rd, (uint16_t)(a & 0xFFFF), 0); et_movw(b + off + 4, rd, (uint16_t)(a >> 16), 1); }
+static uint32_t et_bw(uint32_t src, uint32_t tgt)
+{
+    uint32_t u = (uint32_t)((int32_t)(tgt - (src + 4))), S = (u >> 24) & 1, I1 = (u >> 23) & 1, I2 = (u >> 22) & 1;
+    uint32_t J1 = (~(I1 ^ S)) & 1, J2 = (~(I2 ^ S)) & 1;
+    uint16_t hw1 = 0xF000 | (S << 10) | ((u >> 12) & 0x3FF), hw2 = 0x9000 | (J1 << 13) | (J2 << 11) | ((u >> 1) & 0x7FF);
+    return ((uint32_t)hw2 << 16) | hw1;
+}
+static void et_install(void)
+{
+    if (!FX20_ON || et_installed) return;
+    if (MEM(ET_TGT) != ET_ORG) return;
+    uint8_t *h = (uint8_t *)ET_HOOK;
+    for (unsigned i = 0; i < sizeof(et_tmpl); i++) h[i] = et_tmpl[i];
+    et_pair(h, 0x02, 2, (uint32_t)&et_active);
+    et_pair(h, 0x10, 2, (uint32_t)&et_count);
+    et_pair(h, 0x1a, 4, ET_N);   /* strop kruhu (sablona 0x10000) */
+    et_pair(h, 0x26, 4, (uint32_t)&et_evts[0]);
+    et_pair(h, 0x3e, 3, (uint32_t)&lv_dispsize);
+    et_pair(h, 0x60, 2, (uint32_t)&et_over);
+    et_pair(h, 0x70, 2, (uint32_t)&et_v257_mode);
+    et_pair(h, 0x7e, 3, (uint32_t)&lv_dispsize);
+    et_pair(h, 0x98, 2, (uint32_t)&et_v257_table[0][0]);
+    et_pair(h, 0xaa, 2, (uint32_t)&et_v257_cnt);
+    et_orig = MEM(ET_TGT);
+    MEM(ET_TGT) = et_bw(ET_TGT, ET_HOOK);
+    sync_caches();
+    et_installed = 1;
+}
+static volatile int et_phase = 0;   /* 0 nic, 'A'/'B'/'C' bezi */
+static volatile uint32_t et_t0 = 0, et_done_mask = 0;
+static void et_start(int ph, uint32_t now) { if (!et_installed || (et_done_mask & (1u << (ph - 'A'))) || et_phase) return; et_active = 0; et_count = 0; et_over = 0; et_phase = ph; et_t0 = now ? now : 1u; et_active = 1; }
+#define ET_U 1024
+static uint32_t et_ua[ET_U], et_uf[ET_U], et_ul[ET_U], et_un[ET_U], et_uc[ET_U]; static int et_nu = 0;
+static volatile int et_pending = 0; static volatile uint32_t et_wn = 0, et_wover = 0;
+static void et_stop(void)
+{
+    et_active = 0;
+    uint32_t n = et_count; if (n > ET_N) n = ET_N;
+    et_nu = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        uint32_t a = et_evts[i].addr, v = et_evts[i].val;
+        if ((a & 0xFFF00000u) != 0xC0F00000u) continue;
+        int k; for (k = 0; k < et_nu && et_ua[k] != a; k++) { }
+        if (k == et_nu) { if (et_nu >= ET_U) continue; et_ua[k] = a; et_uf[k] = v; et_un[k] = 0; et_nu++; }
+        et_ul[k] = v; et_un[k]++; et_uc[k] = et_evts[i].caller;
+    }
+    et_wn = n; et_wover = et_over; et_pending = et_phase;
+    et_done_mask |= 1u << (et_phase - 'A'); et_phase = 0;
+}
+static void et_write(uint32_t now)
+{
+    if (!et_pending || !lv || ml_shutdown_requested || !fio_ok()) return;
+    char fn[24]; snprintf(fn, sizeof(fn), "ML/LOGS/ETR_%c.TXT", et_pending);
+    FILE *f = FIO_CreateFile(fn); if (!f) { et_pending = 0; return; }
+    static char b[1024]; int m = snprintf(b, sizeof(b), "ETR %c %s | udalosti %d preteceni %d unikatnich C0F %d | ds %d 6804 %x | patch %d | t=%d\nreg prvni posledni pocet LR\n",
+        et_pending, LVFIX_BUILD, (int)et_wn, (int)et_wover, et_nu, (int)lv_dispsize, (unsigned)shamem_read(0xC0F06804u), eeko_crop_on, (int)now);
+    for (int k = 0; k < et_nu; k++) {
+        m += snprintf(b + m, sizeof(b) - m, "%08x %08x %08x %d %08x\n", (unsigned)et_ua[k], (unsigned)et_uf[k], (unsigned)et_ul[k], (int)et_un[k], (unsigned)et_uc[k]);
+        if (m > (int)sizeof(b) - 64) { FIO_WriteFile(f, b, m); m = 0; }
+    }
+    if (m) FIO_WriteFile(f, b, m);
+    FIO_CloseFile(f); et_pending = 0;
+}
+static void et_step(uint32_t now)   /* z fx8_step 5×/s */
+{
+    if (!FX20_ON) return;
+    et_write(now);
+    if (et_phase && (et_count >= ET_N || now - et_t0 > 3000u)) et_stop();
+    {   static int lds = 1; if (lv_dispsize == 10 && lds != 10 && !et_pending) et_start('A', now); lds = lv_dispsize; }
+}
 /* FX8 POJISTKA (06.10., user: zaseknuta LCD vetev ⇒ foťák nejde vypnout, baterka): patch zapnuty a adresa ch5 (C0F04508) 2 s beze zmeny
  * ⇒ patch pryc, te2 radky zpet, fx8_off (do vypnuti uz ne), lv_bounce. Mimo x1 (x5/x10) patch hned pryc (zdroj 6 by rozbil zoom). */
 static volatile uint32_t fx8_trip = 0;
@@ -4476,6 +4589,7 @@ static void fx8_step(uint32_t now)
 {
     static uint32_t lp = 0, same = 0;
     fx17_write(now);
+    et_step(now);   /* FX20 */
     if (!eeko_crop_on) { same = 0; return; }
     if (!fx17_t0) fx17_t0 = now ? now : 1u;
     if (!fx17_have && now - fx17_t0 > 15000u && lv && !LV_PAUSED) fx17_snap(now, 0);
@@ -4487,11 +4601,13 @@ static void fx8_step(uint32_t now)
     if (same < 10u) return;
     same = 0; fx8_trip++; fx8_off = 1;
     if (!fx17_have) fx17_snap(now, 1);   /* FX17: stav PRED vracenim patche */
+    if (et_phase == 'B') et_stop();   /* FX20: konec faze B (zasek) */
     eeko_crop_patch(0);
     for (uint32_t i = 0; i < te2s_n; i++) { MEM(te2s_rw[i] + 0x10u) = te2s_w[i][14]; MEM(te2s_rw[i] + 0x14u) = te2s_w[i][15];
         MEM(te2s_rw[i] + 0x18u) = 1u; MEM(te2s_rw[i] + 0x1Cu) = 1u; }   /* FX19: inst1 zpet na FIRE stav (H nativ, V 1/1 = B1477) */
     for (uint32_t i = 0; i < te2s_n; i++) MEM(te2s_rw[i] + 0xD0u) = te2s_w[i][13];   /* FX17: topologie platna zpet (jinak platno bez orezu = nic nespusti) */   /* FX9: te2 NEvracet (bez patche se pole orezu nepouzivaji; navrat nativnich radku + hned bounce = rozsypany obraz FX8) */
     if (fio_ok()) { FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { char b[120]; int n = snprintf(b, sizeof(b), "t=%d FX8 POJISTKA: ch5 %x stoji 2 s ⇒ patch pryc, te2 zpet, lv_bounce\n", (int)now, (unsigned)p); FIO_WriteFile(f, b, n); FIO_CloseFile(f); } }
+    et_start('C', now);   /* FX20: reference x1 bez patche vc. reinitu */
     lv_bounce();
 }
 static void wd_step(uint32_t now, int sec)   /* BETA9: 5×/s registry, 1×/s statistika developu */
@@ -6390,6 +6506,7 @@ static unsigned int cam_dump_init(void)
 {
     sk_fn = ((void *)mlv_rec_skip_frames != (void *)ret_0) ? mlv_rec_skip_frames : 0;   /* PL65: zahazovani jen na startu klipu (SK_OK) */
     rl_buf = (char *)fio_malloc(RL_BUF_SZ);   /* PL71 */
+    et_install();   /* FX20: EEKO zapisovy tracer (pasivni, dokud et_active 0) */
     if ((void *)mlv_rec_register_cbr != (void *)ret_0) pr_cbr = mlv_rec_register_cbr(1u << 3, (void *)pr_stopped_cbr, 0) ? 1u : 0u;   /* PL68 */
     lvfix_hold = (lvfix_cfg && lvfix_bootdly) ? 1 : 0;   /* PL35 */
     if (bs_on) { bs_active = 1; be_install(); bmp_fill(COLOR_BLACK, 0, 0, 720, 480); task_create("lvfix_boot", 0x1e, 0x1000, bs_task, 0); }   /* PL42: hned pri nacteni modulu; PL46 diag hacky */
