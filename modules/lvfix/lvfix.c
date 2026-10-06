@@ -2529,7 +2529,8 @@ static void ek_sample(void)
  * +0xA4 y0, +0xA8 w, +0xAC h. Canon: 0/0x25/0x2D0/0x195 (y1 = 441) > vystup 283 r. ⇒ bit 0x80 visi (B1525).
  * Oprava: okno uvnitr vystupu LCD (0,0,720,out-1); mimo 1x3 vratit puvodni. */
 static volatile uint32_t bars_n = 0;   /* B1527 */
-#define HW_OUT lm_hw_out(LM)
+static volatile uint32_t lcd_out = 0;   /* FX7: vyska LCD obrazu pri orezu (16:9 = 399), 0 = desqueeze deskriptoru */
+#define HW_OUT (lcd_out ? lcd_out : lm_hw_out(LM))
 static volatile uint32_t hw_ctx, hw_orig[4], hw_have, hw_set, hw_rest, hw_bad, hw_now[4];
 static void hist_win_tick(int want)
 {
@@ -3617,8 +3618,8 @@ static inline uint32_t hivt_src(uint32_t r)
     return s;
 }
 /* LVFIX3 — ulozeni/navrat te2 radku (EEKO RAM) pro prepinac */
-#define TE2S_N 10   /* FX6: + orez +0x20..+0x2C */
-static const uint32_t te2s_off[TE2S_N] = { 0x08u, 0x18u, 0x1Cu, 0x34u, 0x40u, 0x44u, 0x20u, 0x24u, 0x28u, 0x2Cu };
+#define TE2S_N 13   /* FX6: + orez +0x20..+0x2C; FX7: + H decim/frakce +0x30/+0x38/+0x3C */
+static const uint32_t te2s_off[TE2S_N] = { 0x08u, 0x18u, 0x1Cu, 0x34u, 0x40u, 0x44u, 0x20u, 0x24u, 0x28u, 0x2Cu, 0x30u, 0x38u, 0x3Cu };
 static uint32_t te2s_rw[64], te2s_w[64][TE2S_N];
 /* FX6 (06.10., #16 krok T1 — plan project_PLAN_169): LCD OREZ CANONU i v x1. EEKO FUN_01e17666 vola orez (blok C0F11928.., zdroj 0x15)
  * jen pro mi1 5/6 (x5/x10): 0x01E176B6 `cmp r5,#5; beq crop; cmp r5,#6; bne nocrop`. Patch slova 0x01E176B8 0x2D06D001 → 0x2D01D201
@@ -3630,6 +3631,25 @@ static uint32_t te2s_rw[64], te2s_w[64][TE2S_N];
 #define EEKO_CROP_ORG 0x2D06D001u
 #define EEKO_CROP_NEW 0x2D01D201u
 static volatile int eeko_crop_on = 0; static volatile uint32_t eeko_crop_was = 0, eeko_crop_n = 0;
+/* FX7 (#16 T2) — GEOMETRIE LCD PODLE POMERU (plan project_PLAN_169 §3, odvozeno: develop sloupec = RAW − 154, desqueeze 3:1):
+ *   16:9 (crop_rec ratios 3): orez 278,0,1360,2266 · H ÷1 · 9/17 (1360 → 720) · V ÷2 · 6/17 (1133 → 399) ⇒ 720×399, pruhy 40/41.
+ *   ostatni: T1 = orez cely vstup, H/V jako dosud (desqueeze deskriptoru, 714×283). H frakce NIKDY 1/1 (bypass celeho bloku i V). */
+extern int __attribute__((weak)) crop_rec_ratio(void);
+static volatile int te2_geo = -2;   /* pomer, pro ktery jsou radky te2 zapsane */
+static volatile uint32_t fx7_regeo = 0;
+static int fx7_ratio(void) { return &crop_rec_ratio ? crop_rec_ratio() : 0; }
+static void te2_geom(uint32_t rw, int r)
+{
+    if (r == 3) {
+        MEM(rw + 0x20u) = 278u; MEM(rw + 0x24u) = 0u; MEM(rw + 0x28u) = 1360u; MEM(rw + 0x2Cu) = MEM(rw + 0x08u);
+        MEM(rw + 0x30u) = 0u; MEM(rw + 0x38u) = 9u; MEM(rw + 0x3Cu) = 17u;
+        MEM(rw + 0x34u) = 1u; MEM(rw + 0x40u) = 6u; MEM(rw + 0x44u) = 17u;
+    } else {
+        MEM(rw + 0x20u) = 0u; MEM(rw + 0x24u) = 0u; MEM(rw + 0x28u) = MEM(rw + 0x00u); MEM(rw + 0x2Cu) = MEM(rw + 0x08u);
+        for (uint32_t i = 0; i < te2s_n; i++) if (te2s_rw[i] == rw) { MEM(rw + 0x30u) = te2s_w[i][10]; MEM(rw + 0x38u) = te2s_w[i][11]; MEM(rw + 0x3Cu) = te2s_w[i][12]; }
+        MEM(rw + 0x34u) = DSQ_DECIM; MEM(rw + 0x40u) = DSQ_NUM; MEM(rw + 0x44u) = DSQ_DEN;
+    }
+}
 static void eeko_crop_patch(int on)
 {
     uint32_t w = MEM(EEKO_CROP_A);
@@ -3649,6 +3669,7 @@ static void lvfix_off_tick(void)
 {
     if (lvfix_on) return;
     eeko_crop_patch(0);   /* FX6: patch pryc DRIV nez orez v te2 zpet na 0 */
+    lcd_out = 0; te2_geo = -2;
     if (te2s_n) {
         for (uint32_t i = 0; i < te2s_n; i++)
             for (int k = 0; k < TE2S_N; k++) MEM(te2s_rw[i] + te2s_off[k]) = te2s_w[i][k];
@@ -3671,6 +3692,7 @@ static void lvfix_native_tick(uint32_t now)
     if (now - t_nat < 2500u) return;
     if (!te2s_n && !pset_armed && !hw_have && !eeko_crop_on) return;
     eeko_crop_patch(0);   /* FX6 */
+    lcd_out = 0; te2_geo = -2;
     if (te2s_n) {
         for (uint32_t i = 0; i < te2s_n; i++)
             for (int k = 0; k < TE2S_N; k++) MEM(te2s_rw[i] + te2s_off[k]) = te2s_w[i][k];
@@ -3740,6 +3762,11 @@ static void ctl_apply(uint32_t now, uint32_t since)
         /* B1460 — te2 radek (resizer 2340 -> 1274) PRED initem: projit vsech 8x8
          * radku tabulky a prepsat JEN ty s klicem X1 1x3 (640/637/1274).
          * B1434 zjistil, ze EEKO radek prebira az pri prujezdu x5 -> x1 = pri initu. */
+        /* FX7: zmena pomeru v 1x3 (2.46 ⇄ 16:9, Crop mood) ⇒ prepsat ulozene radky te2 hned (EEKO je prevezme pri initu LCD cesty) */
+        if (FX6_T1 && te2p_n && te2s_n && te2_geo != -2) {
+            int r = fx7_ratio();
+            if (r != te2_geo) { for (uint32_t i = 0; i < te2s_n; i++) te2_geom(te2s_rw[i], r); te2_geo = r; lcd_out = (r == 3) ? 399u : 0u; hist_win_tick(1); fx7_regeo++; }
+        }
         if (te2r_run && pset_armed && !te2p_n && lv && !decl_gate()) {
             for (uint32_t ii = 0; ii < 8u; ii++)
                 for (uint32_t jj = 0; jj < 8u; jj++) {
@@ -3781,7 +3808,7 @@ static void ctl_apply(uint32_t now, uint32_t since)
                          * (B1477: 438 r. => cerne pruhy 21+21) ⇒ black bars ~98/99 r. */
                         MEM(rw + 0x40u) = DSQ_NUM;
                         MEM(rw + 0x44u) = DSQ_DEN;
-                        if (FX6_T1) { MEM(rw + 0x20u) = 0u; MEM(rw + 0x24u) = 0u; MEM(rw + 0x28u) = MEM(rw + 0x00u); MEM(rw + 0x2Cu) = MEM(rw + 0x08u); }   /* FX6 T1: orez = cely vstup */
+                        if (FX6_T1) { int r = fx7_ratio(); te2_geom(rw, r); te2_geo = r; lcd_out = (r == 3) ? 399u : 0u; }   /* FX6 T1 / FX7 T2 */
                         hist_win_tick(1);   /* B1526: okno histogramu uvnitr vystupu PRED initem */
                         if ((uint32_t)MEM(rw + 0x08u) == TE2R_VIN) te2p_rows++;   /* read-back */
                         if (!te2r_row) te2r_row = rw;
@@ -3791,9 +3818,9 @@ static void ctl_apply(uint32_t now, uint32_t since)
             if (FX6_T1 && te2r_row) {   /* FX6: patch az s orezem v te2 (pred initem cest) */
                 eeko_crop_patch(1);
                 FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
-                if (f) { char b[200]; int n = snprintf(b, sizeof(b), "t=%d FX6 T1 EEKO orez: slovo bylo %x ⇒ %x (patch %d, n %d) | te2 %x +00 %d +08 %d orez %d,%d,%d,%d | 6804 %x\n",
+                if (f) { char b[200]; int n = snprintf(b, sizeof(b), "t=%d FX6/7 EEKO orez: slovo bylo %x ⇒ %x (patch %d, n %d) | te2 %x +00 %d +08 %d orez %d,%d,%d,%d | 6804 %x pomer %d lcd_out %d\n",
                          (int)now, (unsigned)eeko_crop_was, (unsigned)MEM(EEKO_CROP_A), (int)eeko_crop_on, (int)eeko_crop_n, (unsigned)te2r_row, (int)MEM(te2r_row), (int)MEM(te2r_row + 8u),
-                         (int)MEM(te2r_row + 0x20u), (int)MEM(te2r_row + 0x24u), (int)MEM(te2r_row + 0x28u), (int)MEM(te2r_row + 0x2Cu), (unsigned)shamem_read(0xC0F06804u));
+                         (int)MEM(te2r_row + 0x20u), (int)MEM(te2r_row + 0x24u), (int)MEM(te2r_row + 0x28u), (int)MEM(te2r_row + 0x2Cu), (unsigned)shamem_read(0xC0F06804u), te2_geo, (int)lcd_out);
                          FIO_WriteFile(f, b, n); FIO_CloseFile(f); }
             }
             hiv_pending = 1;
@@ -3949,7 +3976,8 @@ static void mask_tick(uint32_t now)
 {
     static uint32_t last = 0;
     int want = lvfix_on && pset_armed && lv && lv_dispsize == 1 && !ps.on && !bs_active
-            && (uint32_t)shamem_read(0xC0F06804u) == LM->r6804[1];   /* MD2: readout s pomerem (0x093A011B) */
+            && (uint32_t)shamem_read(0xC0F06804u) == LM->r6804[1]   /* MD2: readout s pomerem (0x093A011B) */
+            && te2_geo != 3;   /* FX7: pri orezu 16:9 obraz pres celou sirku ⇒ bez masky */
     if (gui_menu_shown()) { msk_drawn = 0; return; }   /* menu si BMP prekresli samo */
     if (!want) { if (msk_drawn) { bmp_fill(COLOR_EMPTY, 0, MSK_TOP, msk_l, MSK_H); bmp_fill(COLOR_EMPTY, msk_r, MSK_TOP, 720 - msk_r, MSK_H); msk_drawn = 0; } return; }
     if (msk_drawn && now - last < 500u) return;

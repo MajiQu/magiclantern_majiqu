@@ -35,6 +35,7 @@ static CONFIG_INT("crop.x3crop", x3crop, 0);
 static CONFIG_INT("crop.zoomaid", zoomaid, 0);
 static CONFIG_INT("crop.set_25fps", set_25fps_cfg, 0);
 static int set_25fps = 0;                         /* CM4: efektivni */
+int crop_rec_ratio(void) { return set_25fps ? -1 : ratios; }   /* FX7 (lvfix #16): 0 2.46, 1 2.39, 2 2.35, 3 16:9; 25p = -1 (jina geometrie) */
 static CONFIG_INT("crop.framestop", framestop, 0);
 static CONFIG_INT("crop.frameburst", frameburst, 0);
 static CONFIG_INT("crop.isoaverage", isoaverage, 0);
