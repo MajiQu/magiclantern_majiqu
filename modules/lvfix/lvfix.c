@@ -41,6 +41,8 @@
 #include <config.h>
 #include <vram.h>
 #include "lvfix_api.h"   /* rozhrani pro lvplay (prehravac); task/ld_dots pomucky */
+#include "lvfix_mode.h"  /* deskriptor rezimu nahledu (06.10. refaktor) */
+#define LM (&lm_1x3_24)     /* krok 1: jediny rezim, konstantni ukazatel ⇒ gcc slozi na konstanty */
 
 /* PL71 (04.10.): MERENI startu klipu — prvnich 24 STOPu kazdeho klipu (fl, rows, wait, okno STOP→START PRED snimkem) a LVR
  * zapsany JEDNIM FIO_WriteFile z nekesovaneho bufferu (PL70: logy vadnych klipu useknute hned za hlavickou). */
@@ -114,7 +116,7 @@ static inline uint32_t tbr_94(void)  { return hg->pad(LGR_94); }
 /* R169 (03.10.) — FIRE i pro 1x3 s pomerem (2.39/2.35/16:9) 24p: crop_rec pise 6804 = 0x093A011B (readout 2362 r.,
  * sirka stejna 0x11B = 2080 px, Timer B stejny 0xA27) a HEAD3 713C = 0x93A. Sada FIRE (08184 2309, SSLT 2272, DEV 2266,
  * HEAD3 0x930) lezi cela pod 2362 ⇒ beze zmeny. 25p (0x08D6/0x08F8, 2262/2296 r.) NE — 08184 2309 je nad readoutem. */
-#define IS13V(v)  (((uint32_t)(v)) == 0x0962011Bu || ((uint32_t)(v)) == 0x093A011Bu)
+#define IS13V(v)  lm_is(LM, (uint32_t)(v))
 #include <patch.h>
 #include <notify_box.h>
 #include <beep.h>
@@ -208,13 +210,13 @@ static FILE *fio_append(const char *p)        { return fio_ok() ? FIO_CreateFile
 /* B1510: hypoteza PARITA PYRAMIDY — SSLT 2256 ⇒ L4 = 2256/16 = 141 (LICHE), nativ 1280 ⇒ 80,
  * drive 2352 ⇒ 147 (liche) ⇒ posledni radek L4 ceka na par z dalsiho snimku (Shrek done vzdy
  * r. ~15 dalsiho snimku, nezavisle na vysce). SSLT dělitelne 32 ⇒ 2272 (L4 = 142). */
-#define DEV_V          2266u   /* B1514: STROP — 2336 DeadLine 96 pct (B1511), 2304 DeadLine 51 pct (B1513), 2272 ~4 pct */
+#define DEV_V          (LM->dev_v)   /* = 2266, B1514: STROP — 2336 DeadLine 96 pct (B1511), 2304 DeadLine 51 pct (B1513), 2272 ~4 pct */
 #define FAST_HOOKS     1              /* B1504: rychle hooky (rov/engio/edo) */
-#define DSQ_NUM        16u            /* B1520: desqueeze LCD (bylo 16/39 = 464 r.) */
-#define DSQ_DEN        64u            /* B1524: 16/32 (0,5 — bezpecne pasmo; 16/39 OK, 16/64+16/63 = stall) */
-#define DSQ_DECIM      1u             /* B1524: te2 +0x34 V decimace: 1 = /2 (nativ), 3 = /4 (B1474 /4·32/39 = 480 r. zil) */
-#define DSQ_DIV        2u             /* delitel odpovidajici DSQ_DECIM (1->2, 3->4) */
-#define SSLT_SH_V      2272u          /* = ceil16(DEV_V+6) = 71*32 (L4 142) */
+#define DSQ_NUM        (LM->dsq_num)  /* 16; B1520: desqueeze LCD (bylo 16/39 = 464 r.) */
+#define DSQ_DEN        (LM->dsq_den)  /* 64; B1524: 16/32 (0,5 — bezpecne pasmo; 16/39 OK, 16/64+16/63 = stall) */
+#define DSQ_DECIM      (LM->dsq_decim) /* 1; B1524: te2 +0x34 V decimace: 1 = /2 (nativ), 3 = /4 (B1474 /4·32/39 = 480 r. zil) */
+#define DSQ_DIV        (LM->dsq_div)  /* 2; delitel odpovidajici DSQ_DECIM (1->2, 3->4) */
+#define SSLT_SH_V      lm_sslt(LM)    /* = ceil32(DEV_V+6) = 2272 = 71*32 (L4 142) */
 static uint32_t __attribute__((aligned(32))) sslt_sh[0x120 / 4];
 static volatile uint32_t sslt_sh_n = 0;
 #define SSL_N 8
@@ -610,8 +612,8 @@ static volatile uint32_t __attribute__((used, section(".data"))) prod_run = PROD
  * Poradi: tabulka -> redirect dosedne (e24_a_sub) -> teprve pak 08184.
  * ⇒ [[project_B1451_vysledek_Hiv_tabulka_a_capture_ma_celou_vysku_2026_09_26]] */
 #define HIVT_ON          1
-#define HIVT_ROWS        2402u
-#define HIVT_NAT         0x01BD2C78u
+#define HIVT_ROWS        (LM->hivt_rows)   /* 2402 */
+#define HIVT_NAT         (LM->nat->hivt)   /* 0x01BD2C78 */
 #define HIVT_KEY(v)      ((((uint32_t)(v)) & ~0x40000000u) == HIVT_NAT)
 static volatile uint32_t hivt_ready = 0, hivt_addr = 0, hivt_try = 0, hivt_bad = 0;
 static volatile uint32_t hivt_hdr = 0, hivt_t = 0, hivt_chk = 0, hivt_nomem = 0;
@@ -666,8 +668,8 @@ static volatile uint32_t stair_cur = 0x961u;
 #define DSET_N 5
 static const uint32_t dset_reg[DSET_N] = { 0xC0F38070u, 0xC0F38080u, 0xC0F38094u, 0xC0F42014u, 0xC0F4204Cu };
 static volatile uint32_t dset_seen[DSET_N], dset_subn[DSET_N], dset_last[DSET_N];
-#define DSET_DELTA (DEV_V + 4u - 1278u)   /* B1498: bylo 0x42A (2344-1278) */
-#define DSET_KEY(v)  (((((uint32_t)(v)) >> 16) >= 0x500u) && ((((uint32_t)(v)) >> 16) <= 0x510u))
+#define DSET_DELTA lm_dset_delta(LM)   /* B1498: bylo 0x42A (2344-1278) */
+#define DSET_KEY(v)  (((((uint32_t)(v)) >> 16) >= LM->nat->dset_lo) && ((((uint32_t)(v)) >> 16) <= LM->nat->dset_hi))
 #define DSET_MAP(v)  (((((uint32_t)(v)) >> 16) + DSET_DELTA) << 16 | (((uint32_t)(v)) & 0xFFFFu))
 static inline int dset_idx(uint32_t r)
 {
@@ -687,23 +689,23 @@ static inline int dset_idx(uint32_t r)
  * HEAD3 = RAW_V+1 („image freeze when going above ... because of HeadTimer 3").
  * B1490: SSLT stin 2352 SAM zpusobi capture 2355 r. + kazdy 2. snimek pryc
  * (B1489 bez stinu 24/s). ⚠️ tez PODEZRELY PRI NAHRAVANI (jako HEAD4). Vyp: H3_ON 0. */
-#define H3_NAT  0x94Au
-#define H3_KEY(v) ((v) == H3_NAT || (v) == 0x93Au)   /* R169: 1x3 s pomerem 24p ma HEAD3 0x93A (= RAW_V 2362) */
+#define H3_NAT  (LM->h3_nat[0])   /* 0x94A */
+#define H3_KEY(v) lm_h3_key(LM, (v))   /* R169: 1x3 s pomerem 24p ma HEAD3 0x93A (= RAW_V 2362) */
 /* B1492: B1491 (0x963, +25 r.) = HORSI: capture kazdy 3. snimek (125 ms) + disco
  * mozaika ⇒ zavislost monotonni, jsme na hrane casovani ⇒ opacny smer: DRIV. */
-#define H3_NEW  0x930u
+#define H3_NEW  lm_h3(LM)   /* = 08184 + 43 = 0x930 */
 static volatile uint32_t h3_seen = 0, h3_sub = 0, h3_last = 0;
-#define H4_NAT  0x527u
+#define H4_NAT  (LM->nat->h4)   /* 0x527 */
 /* B1485: B1484 (0x957) = UPLNY FREEZE pri initu 1x3 — HEAD4 lezel ZA HEAD3 (0x94A,
  * Bilal: HEAD3 = strop, nad nim zamrzne) ⇒ udalost HEAD4 nikdy neprisla.
  * Ted presne Bilaluv vzorec HEAD4 = RAW_V - 0x3A = 0x962 - 0x3A = 0x928 (< HEAD3). */
 /* B1502: NATIVNI VZTAH HEAD4 = 08184 + 2 (nativ 0x525 -> 0x527). B1484 (0x957 = 2389+2) lezel
  * ZA HEAD3 0x94A ⇒ freeze; ted je 08184 = ARM_ROWS-1 = 2293 ⇒ HEAD4 = 2295 < HEAD3 2378.
  * Hypoteza: HEAD4 = „konec LV okna" ⇒ dokonceni pyramidy (SHREK) jeste pred Stopem. */
-#define H4_NEW  (SSLT_SH_V + 39u)   /* = ARM_ROWS+1 = 08184+2 = 2295 */
+#define H4_NEW  lm_h4(LM)   /* = ARM_ROWS+1 = 08184+2 = 2295 */
 static volatile uint32_t l13_ms = 0, p84_late = 0;   /* B1499: cas posledniho 1x3 listu (rov) */
 static volatile uint32_t h4_seen = 0, h4_sub = 0, h4_eseen = 0, h4_esub = 0, h4_last = 0;
-#define PSET_KEY(v)  (((((uint32_t)(v)) >> 16) >= 0x524u) && ((((uint32_t)(v)) >> 16) <= 0x961u))
+#define PSET_KEY(v)  lm_pset_key(LM, (uint32_t)(v))   /* hi16 0x524..0x961 */
 #define PSET_MAP(v)  ((stair_cur << 16) | (((uint32_t)(v)) & 0xFFFFu))
 
 static volatile uint32_t e24_a_seen = 0, e24_a_sub = 0;   /* C0F26808 adresa */
@@ -1220,7 +1222,7 @@ static void sw_stop_wait(uint32_t *b)
         uint32_t p = MEM(0xC0F04A08u) & 0x3FFFFFFFu, rows = 0xFFFFu;
         if (p >= 0x0C580000u && p < 0x0C580000u + 0x880000u) rows = (p - 0x0C580000u) / 3808u;
         else if (p >= 0x11680000u && p < 0x11680000u + 0x880000u) rows = (p - 0x11680000u) / 3808u;
-        if (p == dv_lastp) dv_drop++; else if (rows == 0xFFFFu) dv_other++; else if (rows >= 2200u) { dv_full++; ser_cf++; } else dv_part++;
+        if (p == dv_lastp) dv_drop++; else if (rows == 0xFFFFu) dv_other++; else if (rows >= LM->rows_full) { dv_full++; ser_cf++; } else dv_part++;
         dv_lastp = p; dv_lastrows = rows; ser_cs++;   /* SER1: kumulativni (celych snimku developu / STOPu) */
     }
     if (ser_on) { uint32_t c1 = (uint32_t)shamem_read(0xC0F05024u); ser_conn1_last = c1; if (c1 == 0x0Eu && !e3_route) ser_conn1_bad++; }   /* SER1: conn 1 mimo test */
@@ -1237,12 +1239,12 @@ static void sw_stop_wait(uint32_t *b)
     if (!(MEM(0xC0F04400u) & 1u)) { fr_note(0, 0xFFFu, 0); if (sk_prev) sk_bad(0); sk_prev = 0; win_open(); return; }   /* jen 1 snimek po poruse, neretezit */
     sk_prev = 0;
     uint32_t r = sw_rows();
-    if (r == 0xFFFFu || r >= 2400u) { fr_note(8, 0xFFFu, 0); sk_bad(1); win_open(); return; }
-    if (r < 1500u) { sw_low++; fr_note(4, r, 0); sk_bad(1); win_open(); return; }   /* MOD42: RAW moc brzo — MOD58: abort + zahodit */
+    if (r == 0xFFFFu || r >= LM->ch4_max) { fr_note(8, 0xFFFu, 0); sk_bad(1); win_open(); return; }
+    if (r < LM->ch4_low) { sw_low++; fr_note(4, r, 0); sk_bad(1); win_open(); return; }   /* MOD42: RAW moc brzo — MOD58: abort + zahodit */
     /* PL69 (04.10.): r < 2375 pri STOPu ⇒ snimek NIKDY nedojede (logy 03.–04.10.: 290/290 fl3, cekani 470–640 us), protoze mu chybi
      * zacatek (pozdni START predchoziho snimku). Cekani do zastaveni ukazatele posouva START ⇒ dalsi snimek zase prijde o zacatek ⇒
      * RETEZ timeoutu (serie 8–26 snimku, CE -3). ⇒ necekat, hned abort (jako timeout) ⇒ START vcas ⇒ dalsi snimek cely. */
-    if (r < 2375u) {
+    if (r < LM->ch4_early) {
         uint32_t fl = 3u;
         sw_to++; sw_early++;
         AbortEDmac(4);
@@ -2518,7 +2520,7 @@ static void ek_sample(void)
  * +0xA4 y0, +0xA8 w, +0xAC h. Canon: 0/0x25/0x2D0/0x195 (y1 = 441) > vystup 283 r. ⇒ bit 0x80 visi (B1525).
  * Oprava: okno uvnitr vystupu LCD (0,0,720,out-1); mimo 1x3 vratit puvodni. */
 static volatile uint32_t bars_n = 0;   /* B1527 */
-#define HW_OUT ((DEV_V / DSQ_DIV) * DSQ_NUM / DSQ_DEN)
+#define HW_OUT lm_hw_out(LM)
 static volatile uint32_t hw_ctx, hw_orig[4], hw_have, hw_set, hw_rest, hw_bad, hw_now[4];
 static void hist_win_tick(int want)
 {
@@ -2732,7 +2734,7 @@ static const uint32_t pya_A[5]   = { 0x4B600000u, 0x4BF40000u, 0x4C3E0000u, 0x4C
 static const uint32_t pya_B[5]   = { 0x50700000u, 0x51040000u, 0x514E0000u, 0x51610000u, 0x51660000u };
 static volatile uint32_t pya_dummy[2];
 #define DEVA_BASE 0x4C580000u      /* volna oblast poolu A (kanarek GAP 0x4C580000..0x4CE00000) */
-#define DEVA_SIZE 0x880000u        /* >= (2266+1) x 3808 = 0x83B9A0 */
+#define DEVA_SIZE (LM->dev_buf)       /* >= (2266+1) x 3808 = 0x83B9A0 */
 /* B1519 — B1518: develop B (0x54000000) ma ruzove radky 1280–1397 (za nativnim koncem 1274 lezi 0x544A2000,
  * kam nekdo zapisuje), A po presunu cisty ⇒ presun i B do volne mezery poolu B za pyramidou
  * (kanarek B1469: 0x506E7C00–0x52000000 bez zapisu; pyramida B do 0x51672600). */
@@ -3592,7 +3594,7 @@ static volatile int cfg_state = 0;
  * inkrementuje KAZDY SNIMEK (zapis 26808, SetEDmac(0x18), 37A70) + adresa
  * zobrazovaneho bufferu ⇒ presny okamzik zamrznuti. Zapis 020_TL.txt kazde 2 s.
  * User 2026-09-26: „musis se te kamery zmocnit kodem, cim driv, tim lip." */
-#define ARM_ROWS (SSLT_SH_V + 38u)   /* B1498: = 2294 (08184 = SSLT+37) */   /* B1463: nativne 08184 = S+0x1C+37 (1280+37=1317) ⇒ 2352+37 = 2389 = rows-1 */
+#define ARM_ROWS (lm_p84(LM) + 1u)   /* B1498: = 2294 (08184 = SSLT+37) */   /* B1463: nativne 08184 = S+0x1C+37 (1280+37=1317) ⇒ 2352+37 = 2389 = rows-1 */
 static volatile uint32_t stair_i = 0, stair_t = 0, hiv_pending = 0;
 /* B1511 — RUZOVY SUM od ~56 % vysky: tovarni Hiv-V tabulka (1318 r.) je profil „misa" — licha/suda
  * radka se nejvic lisi na okrajich (r. 1316: 205 vs 116/112). Prodlouzeni opakovalo OKRAJOVE radky
@@ -3600,9 +3602,9 @@ static volatile uint32_t stair_i = 0, stair_t = 0, hiv_pending = 0;
  * Ted: profil svisle ROZTAZEN 1318 -> HIVT_ROWS, parita radku zachovana (Bayer). */
 static inline uint32_t hivt_src(uint32_t r)
 {
-    uint32_t s = (r * 1317u) / (HIVT_ROWS - 1u);
+    uint32_t s = (r * (LM->nat->hivt_rows - 1u)) / (HIVT_ROWS - 1u);
     s = (s & ~1u) | (r & 1u);
-    if (s > 1317u) s -= 2u;
+    if (s > LM->nat->hivt_rows - 1u) s -= 2u;
     return s;
 }
 /* LVFIX3 — ulozeni/navrat te2 radku (EEKO RAM) pro prepinac */
@@ -3857,7 +3859,7 @@ static volatile uint32_t bars_since = 0, bars_step = 0;   /* bars_n deklarovan u
 static void bars_fill(void)
 {
     static const uint32_t db[4] = { 0x47000000u, 0x470AF000u, 0x4715E000u, 0x4B546800u };
-    uint32_t out = (DEV_V / DSQ_DIV) * DSQ_NUM / DSQ_DEN;      /* radky obrazu (B1524 DSQ_DIV) */
+    uint32_t out = HW_OUT;      /* radky obrazu (B1524 DSQ_DIV) */
     uint32_t top = (480u - out) / 2u, bot = top + out;
     for (int k = 0; k < 4; k++) {
         volatile uint32_t *p = (volatile uint32_t *)db[k];
@@ -3903,8 +3905,8 @@ static void bars_tick(uint32_t now)
 static volatile int bs_active;
 #define MSK_RAW_X0  154
 #define MSK_LCD_X0  3
-#define MSK_TOP     98
-#define MSK_H       283
+#define MSK_TOP     ((int)(480u - HW_OUT) / 2)   /* 98 */
+#define MSK_H       ((int)HW_OUT)                /* 283 */
 static int msk_drawn = 0, msk_l = 0, msk_r = 720;
 static void mask_tick(uint32_t now)
 {
@@ -4458,7 +4460,7 @@ static void bootscr_step(uint32_t now)
     if (!bs_lv0) { bs_lv0 = now ? now : 1u; return; }
     if (!lvfix_on || lv_dispsize != 1 || (!decl_gate() && now - bs_lv0 > 1500u)) { if (now - bs_lv0 >= 1000u) bs_end(); return; }   /* mimo FIRE / 1x3 */
     {   static uint32_t lastchk = 0; if (now - lastchk < 1000u) return; lastchk = now; }   /* dv_s_* se obnovuje 1×/s (wd_step) */
-    int healthy = pset_armed && decl_gate() && dv_s_full >= FIRE_FULL_MIN && dv_lastrows >= 2200u && dv_lastrows != 0xFFFFu && !wd_frozen;
+    int healthy = pset_armed && decl_gate() && dv_s_full >= FIRE_FULL_MIN && dv_lastrows >= LM->rows_full && dv_lastrows != 0xFFFFu && !wd_frozen;
     if (healthy) { if (++bs_ok_s >= 2u) { bs_ref_save(); bs_closing = 1; bs_close_t = now; } return; }   /* PL49: nejdriv smazat text, konec az za 150 ms */
     bs_ok_s = 0;
     if (now - bs_lv0 >= 5000u && bs_fix_n < 2u) {
@@ -5691,7 +5693,7 @@ static int api_fire_on(void) { return lvfix_on; }
 static int api_fire_cfg(void) { return lvfix_cfg; }
 static int api_tgt13(void) { return lvfix_tgt13(); }
 static int api_armed(void) { return pset_armed; }
-static int api_healthy(void) { return pset_armed && decl_gate() && dv_s_full >= FIRE_FULL_MIN && dv_lastrows >= 2200u && dv_lastrows != 0xFFFFu && !wd_frozen; }   /* = PL68/PL80 */
+static int api_healthy(void) { return pset_armed && decl_gate() && dv_s_full >= FIRE_FULL_MIN && dv_lastrows >= LM->rows_full && dv_lastrows != 0xFFFFu && !wd_frozen; }   /* = PL68/PL80 */
 static int api_hivt_ready(void) { return hivt_ready; }
 static void api_fire_stats(uint32_t *full, uint32_t *rows, uint32_t *armed) { *full = dv_s_full; *rows = dv_lastrows; *armed = pset_armed; }
 static int api_fb_bounce(void) { return fb_by_bounce; }
@@ -5960,7 +5962,7 @@ static void rl_task(void *unused)
         if (pr_state && !lvfix_on) pr_state = 0;                       /* PL85: mimo 1x3 (3x3, OFF) neni FIRE co kontrolovat — driv
                                                                         * pr_state viselo do 10 s ⇒ „Saving“ (PL83 zamek) i LVR zapis ~10 s */
         if (pr_state == 1 && now - pr_t >= 2200u && lv && !LV_PAUSED && lvfix_on && lv_dispsize == 1) {
-            int healthy = pset_armed && decl_gate() && dv_s_full >= FIRE_FULL_MIN && dv_lastrows >= 2200u && dv_lastrows != 0xFFFFu && !wd_frozen;
+            int healthy = pset_armed && decl_gate() && dv_s_full >= FIRE_FULL_MIN && dv_lastrows >= LM->rows_full && dv_lastrows != 0xFFFFu && !wd_frozen;
             if (!pr_full0) { pr_full0 = dv_s_full | 0x10000u; pr_rows0 = dv_lastrows; pr_why = (uint32_t)(!pset_armed) | ((uint32_t)!decl_gate() << 1) | ((uint32_t)(dv_s_full < FIRE_FULL_MIN) << 2) | ((uint32_t)(dv_lastrows < 2200u || dv_lastrows == 0xFFFFu) << 3) | ((uint32_t)wd_frozen << 4); }
             if (healthy) pr_state = 0;
             else if (lv_bounce()) { pr_bounce = 1; pr_state = 2; pr_t = now; }
