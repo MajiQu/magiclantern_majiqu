@@ -3623,8 +3623,8 @@ static inline uint32_t hivt_src(uint32_t r)
     return s;
 }
 /* LVFIX3 — ulozeni/navrat te2 radku (EEKO RAM) pro prepinac */
-#define TE2S_N 14   /* FX6: + orez +0x20..+0x2C; FX7: + H decim/frakce +0x30/+0x38/+0x3C; FX17: + topologie platna +0xD0 */
-static const uint32_t te2s_off[TE2S_N] = { 0x08u, 0x18u, 0x1Cu, 0x34u, 0x40u, 0x44u, 0x20u, 0x24u, 0x28u, 0x2Cu, 0x30u, 0x38u, 0x3Cu, 0xD0u };
+#define TE2S_N 16   /* FX6: + orez +0x20..+0x2C; FX7: + H decim/frakce +0x30/+0x38/+0x3C; FX17: + topologie platna +0xD0; FX19: + inst1 H +0x10/+0x14 */
+static const uint32_t te2s_off[TE2S_N] = { 0x08u, 0x18u, 0x1Cu, 0x34u, 0x40u, 0x44u, 0x20u, 0x24u, 0x28u, 0x2Cu, 0x30u, 0x38u, 0x3Cu, 0xD0u, 0x10u, 0x14u };
 static uint32_t te2s_rw[64], te2s_w[64][TE2S_N];
 static volatile uint32_t te2s_n = 0, lvfix_rest = 0;
 /* FX6 (06.10., #16 krok T1 — plan project_PLAN_169): LCD OREZ CANONU i v x1. EEKO FUN_01e17666 vola orez (blok C0F11928.., zdroj 0x15)
@@ -3638,7 +3638,8 @@ static volatile uint32_t te2s_n = 0, lvfix_rest = 0;
  * x1 FIRE: +0xD0 = 3 ⇒ platno spusti jen blok 0x20 (FUN_01e060ec). Jedine pole srovnani x1/x10 (FX9 dump), ktere ridi orezovou cestu
  * (+0x04/+0x0C/+0xE4 jen HDMI vetve) ⇒ x1 radky +0xD0 = 0 jako Canon x10. Zdroj orezu = Canonuv 0x10 (bez FX8 patche zdroje). */
 #define FX17_D0 1
-#define FX8_SRC 1   /* FX18: zdroj orezu 6 (inst1 H) + topologie x10 (FX17: vsechny bloky spusteny, ch5 nedokoncen ⇒ zdroj 0x10 = inst2 v x1 bez vstupu) */
+#define FX19_I1 1
+#define FX8_SRC 0   /* FX19: zpet Canonuv zdroj 0x10 (= VSTUPNI EDMAC, ne inst2!). FX18: zdroj orezu 6 (inst1 H) + topologie x10 (FX17: vsechny bloky spusteny, ch5 nedokoncen ⇒ zdroj 0x10 = inst2 v x1 bez vstupu) */
 #define EEKO_CROP_A   0x01E176B8u
 #define EEKO_CROP_ORG 0x2D06D001u
 #define EEKO_CROP_NEW 0x2D01D201u
@@ -3661,6 +3662,10 @@ static int fx7_ratio(void) { return &crop_rec_ratio ? crop_rec_ratio() : 0; }
 static void te2_geom(uint32_t rw, int r)
 {
     if (FX17_D0) MEM(rw + 0xD0u) = 0u;   /* FX17: topologie platna jako Canon x10 */
+    /* FX19 (Ghidra FUN_01e17758 + M0 stin): inst1 konfiguruji te2 +0x10/+0x14 (H) a +0x18/+0x1C (V), vstup inst1 = zdroj 0x10 = VSTUPNI EDMAC.
+     * Canon v orezovych rezimech x5/x10: +0x10..+0x1C = 0 ⇒ 11508 i 11548 = 0x80000000 (inst1 BYPASS), orez bere zdroj 0x10 primo.
+     * x1 FIRE: 11508 = 0x2001 (inst1 H AKTIVNI) ⇒ s orezem kombinace, kterou Canon nepouziva ⇒ inst1 bypass jako x5/x10. */
+    if (FX19_I1) { MEM(rw + 0x10u) = 0u; MEM(rw + 0x14u) = 0u; MEM(rw + 0x18u) = 0u; MEM(rw + 0x1Cu) = 0u; }
     if (r == 3 && FX7_SCALE) {
         MEM(rw + 0x20u) = 278u; MEM(rw + 0x24u) = 0u; MEM(rw + 0x28u) = 1360u; MEM(rw + 0x2Cu) = MEM(rw + 0x08u);
         MEM(rw + 0x30u) = 0u; MEM(rw + 0x38u) = 9u; MEM(rw + 0x3Cu) = 17u;
@@ -4483,6 +4488,8 @@ static void fx8_step(uint32_t now)
     same = 0; fx8_trip++; fx8_off = 1;
     if (!fx17_have) fx17_snap(now, 1);   /* FX17: stav PRED vracenim patche */
     eeko_crop_patch(0);
+    for (uint32_t i = 0; i < te2s_n; i++) { MEM(te2s_rw[i] + 0x10u) = te2s_w[i][14]; MEM(te2s_rw[i] + 0x14u) = te2s_w[i][15];
+        MEM(te2s_rw[i] + 0x18u) = 1u; MEM(te2s_rw[i] + 0x1Cu) = 1u; }   /* FX19: inst1 zpet na FIRE stav (H nativ, V 1/1 = B1477) */
     for (uint32_t i = 0; i < te2s_n; i++) MEM(te2s_rw[i] + 0xD0u) = te2s_w[i][13];   /* FX17: topologie platna zpet (jinak platno bez orezu = nic nespusti) */   /* FX9: te2 NEvracet (bez patche se pole orezu nepouzivaji; navrat nativnich radku + hned bounce = rozsypany obraz FX8) */
     if (fio_ok()) { FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { char b[120]; int n = snprintf(b, sizeof(b), "t=%d FX8 POJISTKA: ch5 %x stoji 2 s ⇒ patch pryc, te2 zpet, lv_bounce\n", (int)now, (unsigned)p); FIO_WriteFile(f, b, n); FIO_CloseFile(f); } }
     lv_bounce();
