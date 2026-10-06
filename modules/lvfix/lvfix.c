@@ -133,6 +133,7 @@ static volatile uint32_t hm_kt = 0;           /* cas posledniho stisku klavesy z
 static volatile uint32_t fio_blk = 0, fio_blk_rec = 0;
 static int fio_ok(void)
 {
+    if (ml_shutdown_requested) { fio_blk++; return 0; }   /* FX9 (#13): pri vypinani NIC na kartu (dioda / smycka vypinani, user 06.10.) */
     if (RECORDING) { fio_blk++; fio_blk_rec++; return 0; }
     if (hm_kt && (uint32_t)get_ms_clock() - hm_kt < 6000u) { fio_blk++; return 0; }
     return 1;
@@ -3631,7 +3632,7 @@ static volatile uint32_t te2s_n = 0, lvfix_rest = 0;
  * (`bcs crop; cmp r5,#1`) ⇒ orez pro mi1 ≥ 5 (beze zmeny) a mi1 == 1. Overeno v eeko_main.bin; precedens v228 (MEM + sync_caches).
  * T1 = orez PRES CELY obraz (0,0,+0x00,+0x08) ⇒ obraz se nema zmenit, jen LCD zdroj 110C0 6 → 0x15. VZDY vratit pred navratem te2
  * (nativ x1 s orezem 0×0 = rozbite LCD). */
-#define FX6_T1 1
+#define FX6_T1 0   /* FX9: VYP — orezova vetev EEKO v x1 nedokonci ch5 se zdrojem 0x10 (FX7e) ani 6 (FX8) ⇒ offline vyzkum */
 #define EEKO_CROP_A   0x01E176B8u
 #define EEKO_CROP_ORG 0x2D06D001u
 #define EEKO_CROP_NEW 0x2D01D201u
@@ -4405,11 +4406,20 @@ static void fx5_step(uint32_t now)
 static void fx7d_step(uint32_t now)
 {
     static uint32_t n = 0, last = 0, row_done = 0;
-    if (!FX7D_ON || !lv || n >= 40u || now - last < 1000u || !fio_ok()) return;
+    if (!FX7D_ON || !lv || n >= 40u || now - last < (n >= 10u ? 5000u : 1000u) || !fio_ok()) return;   /* FX9: po 10 r. jen 1×/5 s */
     last = now;
     FILE *f = FIO_CreateFileOrAppend("ML/LOGS/FX7D.TXT"); if (!f) return;
-    static char b[900]; int m = 0;
+    static char b[1600]; int m = 0;
     #define U(a) (*(volatile uint32_t *)((a) | 0x40000000u))
+    {   static int dumped = 0; int bit = lv_dispsize == 10 ? 2 : lv_dispsize == 1 ? 1 : 0;   /* FX9: aktivni radek te2 (mi1/mi2 ze stavu) + vstup 0x1E81F14 */
+        if (bit && !(dumped & bit) && now > 3000u) { dumped |= bit;
+            uint32_t mi1 = U(0x01E8053Cu + 0x10u), mi2 = U(0x01E8053Cu + 0x14u), ar = 0x01E4C52Cu + mi1 * 0x488u + mi2 * 0xE8u;
+            m += snprintf(b + m, sizeof(b) - m, "FX9 ds %d mi %d/%d radek %x +00..+E4:", (int)lv_dispsize, (int)mi1, (int)mi2, (unsigned)ar);
+            for (uint32_t o = 0; o <= 0xE4u; o += 4u) { m += snprintf(b + m, sizeof(b) - m, " %x", (unsigned)U(ar + o)); }
+            m += snprintf(b + m, sizeof(b) - m, "\n  vstup 1E81F14:");
+            for (uint32_t o = 0; o < 0x18u; o += 4u) { m += snprintf(b + m, sizeof(b) - m, " %x", (unsigned)U(0x01E81F14u + o)); }
+            m += snprintf(b + m, sizeof(b) - m, " | 110D8 %x 11928 %x 1192C %x 11930 %x 11934 %x\n", (unsigned)MEM(0xC0F110D8u), (unsigned)MEM(0xC0F11928u),
+                          (unsigned)MEM(0xC0F1192Cu), (unsigned)MEM(0xC0F11930u), (unsigned)MEM(0xC0F11934u)); } }
     if (!row_done && te2r_row) { row_done = 1; m += snprintf(b + m, sizeof(b) - m, "te2 radek %x +00..+64:", (unsigned)te2r_row);
         for (uint32_t o = 0; o <= 0x64u; o += 4u) { m += snprintf(b + m, sizeof(b) - m, " %x", (unsigned)U(te2r_row + o)); }
         m += snprintf(b + m, sizeof(b) - m, "\n"); }
@@ -4432,16 +4442,14 @@ static void fx8_step(uint32_t now)
 {
     static uint32_t lp = 0, same = 0;
     if (!eeko_crop_on) { same = 0; return; }
-    if (lv_dispsize != 1) { eeko_crop_patch(0); same = 0; return; }
+    if (lv_dispsize != 1 || ml_shutdown_requested) { eeko_crop_patch(0); same = 0; return; }   /* FX9: i pri vypinani */
     if (!lv || LV_PAUSED || gui_menu_shown()) { same = 0; return; }
     uint32_t p = MEM(0xC0F04508u);
     if (p == lp) same++; else same = 0;
     lp = p;
     if (same < 10u) return;
     same = 0; fx8_trip++; fx8_off = 1;
-    eeko_crop_patch(0);
-    for (uint32_t i = 0; i < te2s_n; i++) for (int k = 0; k < TE2S_N; k++) MEM(te2s_rw[i] + te2s_off[k]) = te2s_w[i][k];
-    te2s_n = 0; te2p_n = 0; lcd_out = 0; lcd_w = 0; te2_geo = -2; hist_win_tick(0);
+    eeko_crop_patch(0);   /* FX9: te2 NEvracet (bez patche se pole orezu nepouzivaji; navrat nativnich radku + hned bounce = rozsypany obraz FX8) */
     if (fio_ok()) { FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { char b[120]; int n = snprintf(b, sizeof(b), "t=%d FX8 POJISTKA: ch5 %x stoji 2 s ⇒ patch pryc, te2 zpet, lv_bounce\n", (int)now, (unsigned)p); FIO_WriteFile(f, b, n); FIO_CloseFile(f); } }
     lv_bounce();
 }
