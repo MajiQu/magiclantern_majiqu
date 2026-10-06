@@ -231,6 +231,9 @@ static inline int lvfix_tgt13(void)   /* PL79/PL81: aktivni jen pri 1x3; cil = a
      * (Hiv-V tabulka 1x/s, armovani, te2) v zivem nativu je bezpecna a potrebuje cas — PL81 (jen crop_lv_target) zapinal
      * 300 ms pred restartem ⇒ po bootu ve 3x3 FIRE nabehl polovicaty ⇒ rozsypany obraz, MENU ⇒ ERR70 Memory.c:568.
      * Vypnout az pri aplikaci (crop_lv_target) ⇒ 1x3 -> 3x3 bez sumu pod menu (PL81). */
+    /* FX1 (06.10., TODO #21): FIRE sada je jen pro 1080p. crop_rec aplikuje 1x3 i v Canon 720p (is_supported_mode: 1080p || 720p)
+     * ⇒ preset 1x3 + video 1280x720 + lvfix ⇒ LV zamrzne pri kazdem startu (jen baterka). Mimo 1080p video lvfix NIC. */
+    if (is_movie_mode() && video_mode_resolution != 0) return 0;
     if (!&crop_preset_index) return 1;
     if (crop_preset_index == 1) return 1;
     return &crop_lv_target && crop_lv_target == 1;

@@ -88,7 +88,9 @@ static void m0_write(uint32_t r6, uint32_t now)
         if (pp) for (int j = 0; pp->p[j][0]; j++) if (pp->p[j][0] == m0_regs[k].a) { pv = pp->p[j][1]; hp = 1; }
         int eq = hp && v == pv;
         if (hp) { if (eq) ok++; else bad++; }
-        m += snprintf(b + m, sizeof(b) - m, "%-26s %08x    %s%08x %s\n", m0_regs[k].nm, (unsigned)v, hp ? "" : "--", hp ? (unsigned)pv : 0u, hp ? (eq ? "OK" : "!!") : "");
+        int nl = snprintf(b + m, sizeof(b) - m, "%s", m0_regs[k].nm); m += nl;   /* DryOS vsnprintf neumi %-26s (06.10.: tiskl „-26s“) */
+        while (nl++ < 26 && m < (int)sizeof(b) - 1) b[m++] = ' ';
+        m += snprintf(b + m, sizeof(b) - m, " %08x    %s%08x %s\n", (unsigned)v, hp ? "" : "--", hp ? (unsigned)pv : 0u, hp ? (eq ? "OK" : "!!") : "");
         if (m > (int)sizeof(b) - 200) { FIO_WriteFile(f, b, m); m = 0; }
     }
     /* predikce mimo seznam (RAM adresy jako 0x567E4 / 0x56934) */
