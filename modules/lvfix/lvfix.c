@@ -3668,7 +3668,9 @@ static void te2_geom(uint32_t rw, int r)
     if (FX19_I1) { MEM(rw + 0x10u) = 0u; MEM(rw + 0x14u) = 0u; MEM(rw + 0x18u) = 0u; MEM(rw + 0x1Cu) = 0u; }
     if (r == 3 && FX7_SCALE) {
         MEM(rw + 0x20u) = 278u; MEM(rw + 0x24u) = 0u; MEM(rw + 0x28u) = 1360u; MEM(rw + 0x2Cu) = MEM(rw + 0x08u);
-        MEM(rw + 0x30u) = 0u; MEM(rw + 0x38u) = 9u; MEM(rw + 0x3Cu) = 17u;
+        /* FX33: H decimace NATIVNI /2 + frakce 18/17 (1360/2 = 680 * 18/17 = 720). FX31/FX32 s H /1 * 9/17: od vystupu x=542 (= 1024 px vstupu)
+         * zisk ~1/2 + chroma ~0 (tmavy pruh vpravo) — stejna trida jako 1x3 overlay x=512 (HORI2 B1479: nenativni decimace v LCD vetvi). */
+        MEM(rw + 0x30u) = 1u; MEM(rw + 0x38u) = 18u; MEM(rw + 0x3Cu) = 17u;
         MEM(rw + 0x34u) = 1u; MEM(rw + 0x40u) = 6u; MEM(rw + 0x44u) = 17u;
     } else if (r == 3) {   /* FX7a (T2a): JEN orez 278/1360, skalovani jako T1 (H ÷2·3/4, V desqueeze) ⇒ 510×283 — FX7 (orez + H ÷1 9/17 + V 6/17) = LCD stoji */
         /* FX7b: T2a (x0 278) = LCD stoji taky ⇒ zarovnani x0 jako Canon x10 (0x120 = 288, nasobek 32; w 578 Canon nezarovnava) */
