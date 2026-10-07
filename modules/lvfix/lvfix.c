@@ -3752,6 +3752,10 @@ static void et_start(int ph, uint32_t now);   /* FX20 */
 #define EEKO_L2_O 0xD1092800u
 #define EEKO_L2_N 0xBF002800u
 #define FX25_LREL 1   /* FX29b: uvolneni v LCD vetvi (FX26) */
+/* FX40 (07.10., FX39 test: po 2. kosi „orez 0 geo 3“ = patch VYP, ale geometrie orezu v te2 zustala ⇒ prekryty obraz + prouzek, LCD 18 sn/s):
+ * kazde vypnuti patche vrati i te2 (koherentni par), a zaloguje DUVOD (1 off_tick, 2 native_tick, 3 vypinac, 4 zoom/vypinani fx8_step, 5 pojistka). */
+static volatile uint32_t fx40_why = 0, fx40_t = 0, fx40_n = 0, fx40_geo = 0;
+static void fx40_te2_restore(void);
 static void eeko_crop_patch(int on)
 {
     uint32_t w = MEM(EEKO_CROP_A), w2 = MEM(EEKO_SRC_A);
@@ -3764,7 +3768,9 @@ static void eeko_crop_patch(int on)
     else if (!on && eeko_crop_on) { if (w == EEKO_CROP_NEW) MEM(EEKO_CROP_A) = EEKO_CROP_ORG; if (w2 == EEKO_SRC_NEW) MEM(EEKO_SRC_A) = EEKO_SRC_ORG;
         if (MEM(EEKO_REL_A1) == EEKO_REL_N1) MEM(EEKO_REL_A1) = EEKO_REL_O1; if (MEM(EEKO_REL_A2) == EEKO_REL_N2) MEM(EEKO_REL_A2) = EEKO_REL_O2;   /* FX21 */
         if (MEM(EEKO_L1_A) == EEKO_L1_N) MEM(EEKO_L1_A) = EEKO_L1_O; if (MEM(EEKO_L2_A) == EEKO_L2_N) MEM(EEKO_L2_A) = EEKO_L2_O;   /* FX25 */
-        sync_caches(); eeko_crop_on = 0; }
+        sync_caches(); eeko_crop_on = 0;
+        fx40_t = (uint32_t)get_ms_clock(); fx40_n++; fx40_geo = (uint32_t)te2_geo;
+        fx40_te2_restore(); }   /* FX40 */
 }
 static void te2s_save(uint32_t rw)
 {
@@ -3777,7 +3783,7 @@ static void te2s_save(uint32_t rw)
 static void lvfix_off_tick(void)
 {
     if (lvfix_on) return;
-    eeko_crop_patch(0);   /* FX6: patch pryc DRIV nez orez v te2 zpet na 0 */
+    fx40_why = 1; eeko_crop_patch(0);   /* FX6: patch pryc DRIV nez orez v te2 zpet na 0 */
     lcd_out = 0; lcd_w = 0; te2_geo = -2;
     if (te2s_n) {
         for (uint32_t i = 0; i < te2s_n; i++)
@@ -3800,7 +3806,7 @@ static void lvfix_native_tick(uint32_t now)
     if (!t_nat) { t_nat = now ? now : 1; return; }
     if (now - t_nat < 2500u) return;
     if (!te2s_n && !pset_armed && !hw_have && !eeko_crop_on) return;
-    eeko_crop_patch(0);   /* FX6 */
+    fx40_why = 2; eeko_crop_patch(0);   /* FX6 */
     lcd_out = 0; lcd_w = 0; te2_geo = -2;
     if (te2s_n) {
         for (uint32_t i = 0; i < te2s_n; i++)
@@ -4661,17 +4667,23 @@ static void et_step(uint32_t now)   /* z fx8_step 5×/s */
 /* FX28 (#13 pri orezove ceste, user: „nechci fotak nicit“): pri POZADAVKU NA VYPNUTI (prop PROP_TERMINATE_SHUT_REQ = 0, jadro ML ho vola synchronne
  * pred zastavenim LV) HNED vratit patch EEKO i vsechna pole te2, ktera orezova cesta meni (inst1, orez, H decim/frakce, topologie) — driv az
  * fx8_step 5×/s ⇒ pozde ⇒ LV se zastavovalo v nestandardni konfiguraci EEKO ⇒ vypnuti se nedokoncilo (dioda). */
-static void fx_crop_undo(void)
+static void fx40_te2_restore(void)   /* FX40: geometrie orezu v te2 zpet na ulozeny FIRE stav (z FX28 fx_crop_undo) */
 {
-    if (!eeko_crop_on && te2_geo == -2) return;
-    eeko_crop_patch(0);
+    if (te2_geo == -2) return;
     for (uint32_t i = 0; i < te2s_n; i++) {
         uint32_t rw = te2s_rw[i];
         MEM(rw + 0x10u) = te2s_w[i][14]; MEM(rw + 0x14u) = te2s_w[i][15]; MEM(rw + 0x18u) = 1u; MEM(rw + 0x1Cu) = 1u;
         MEM(rw + 0x20u) = te2s_w[i][6]; MEM(rw + 0x24u) = te2s_w[i][7]; MEM(rw + 0x28u) = te2s_w[i][8]; MEM(rw + 0x2Cu) = te2s_w[i][9];
         MEM(rw + 0x30u) = te2s_w[i][10]; MEM(rw + 0x38u) = te2s_w[i][11]; MEM(rw + 0x3Cu) = te2s_w[i][12]; MEM(rw + 0xD0u) = te2s_w[i][13];
+        MEM(rw + 0x34u) = DSQ_DECIM; MEM(rw + 0x40u) = DSQ_NUM; MEM(rw + 0x44u) = DSQ_DEN;   /* FX40: V zpet na FIRE desqueeze (FX32/34 menily i V) */
     }
     te2_geo = -2; lcd_out = 0; lcd_w = 0;
+}
+static void fx_crop_undo(void)
+{
+    if (!eeko_crop_on && te2_geo == -2) return;
+    fx40_why = 3; eeko_crop_patch(0);
+    fx40_te2_restore();
 }
 /* FX35 (#13 s orezem: FX34 dioda po vypnuti): HACEK VYPINACE vlastni lvfix (driv lvplay PL28 — ML dovoli na adresu jen 1 hacek).
  * Udalost vypinace (95/91/89) prijde za ZIVEHO LV, driv nez Canon LV zastavi (PL27 log) ⇒ vratit orez EEKO + te2 synchronne (jen zapisy RAM,
@@ -4740,7 +4752,7 @@ static void fx8_step(uint32_t now)
     if (!eeko_crop_on) { same = 0; return; }
     if (!fx17_t0) fx17_t0 = now ? now : 1u;
     if (!fx17_have && now - fx17_t0 > 15000u && lv && !LV_PAUSED) fx17_snap(now, 0);
-    if (lv_dispsize != 1 || ml_shutdown_requested) { eeko_crop_patch(0); same = 0; return; }   /* FX9: i pri vypinani */
+    if (lv_dispsize != 1 || ml_shutdown_requested) { if (eeko_crop_on) fx40_why = ml_shutdown_requested ? 6u : 40u + (uint32_t)lv_dispsize; eeko_crop_patch(0); same = 0; return; }   /* FX9: i pri vypinani */
     if (!lv || LV_PAUSED || gui_menu_shown()) { same = 0; return; }
     uint32_t p = MEM(0xC0F04508u);
     if (p == lp) same++; else same = 0;
@@ -4749,7 +4761,7 @@ static void fx8_step(uint32_t now)
     same = 0; fx8_trip++; fx8_off = 1;
     if (!fx17_have) fx17_snap(now, 1);   /* FX17: stav PRED vracenim patche */
     if (et_phase == 'B') et_stop(now);   /* FX20: konec faze B (zasek) */
-    eeko_crop_patch(0);
+    fx40_why = 5; eeko_crop_patch(0);
     lcd_w = 0; hist_win_tick(1);   /* FX22: okno histogramu zpet na 720 (bezna cesta) */
     for (uint32_t i = 0; i < te2s_n; i++) { MEM(te2s_rw[i] + 0x10u) = te2s_w[i][14]; MEM(te2s_rw[i] + 0x14u) = te2s_w[i][15];
         MEM(te2s_rw[i] + 0x18u) = 1u; MEM(te2s_rw[i] + 0x1Cu) = 1u;   /* FX19: inst1 zpet na FIRE stav (H nativ, V 1/1 = B1477) */
@@ -6149,6 +6161,10 @@ static void hm_lv_step(uint32_t now)
 }
 static void hd_log_step(uint32_t now)   /* z rl_task: 1× za epizodu, 5 s od zacatku */
 {
+    {   static uint32_t ln = 0;   /* FX40: kazde vypnuti patche ⇒ radek s duvodem */
+        if (fx40_n != ln && fio_ok()) { FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
+            if (f) { char b[140]; int n = snprintf(b, sizeof(b), "t=%d FX40 PATCH VYP #%d duvod %d (1 off 2 nativ 3 vypinac 4x zoom 6 vypinani 5 pojistka) t=%d geo pred %d | dispsize %d menu %d\n",
+                     (int)now, (int)fx40_n, (int)fx40_why, (int)fx40_t, (int)(int32_t)fx40_geo, (int)lv_dispsize, (int)gui_menu_shown()); FIO_WriteFile(f, b, n); FIO_CloseFile(f); ln = fx40_n; } } }
     {   static uint32_t lw = 0;   /* FX39: kazde nove previnuti 0x13/0x14 ⇒ 1 radek (FIO jen z rl_task, ne z hacku) */
         uint32_t w = fx39_rw + fx39_fail;
         if (w != lw && fio_ok()) { FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
