@@ -1043,6 +1043,7 @@ static void fx39_rearm(void);
 typedef struct { uint32_t t, ch4p, p13, p14, p0a; uint8_t ch4st, r, c, h; } fx42_e;
 static fx42_e fx42_r[FX42_N]; static volatile uint32_t fx42_n = 0, fx42_dump_at = 0, fx42_ep = 0, fx42_giveup = 0;
 static fx42_e fx42_d[FX42_N]; static volatile uint32_t fx42_have = 0;
+static volatile uint32_t fx44_ep = 0, fx44_t = 0, fx44_p13 = 0, fx44_p14 = 0, fx44_r = 0, fx44_ch4 = 0;   /* FX44: kazda epizoda zviseni (trvala diagnostika) */
 static uint32_t fx41_blk[2][66]; static volatile uint32_t fx41_have = 0, fx41_t[2];
 static void fx41_snap(int k) { for (int i = 0; i < 32; i++) { fx41_blk[k][i] = MEM(0xC0F26300u + 4u * i); fx41_blk[k][32 + i] = MEM(0xC0F26400u + 4u * i); }
     fx41_blk[k][64] = MEM(0x2D328u) | (MEM(0x2D32Cu) << 8); fx41_blk[k][65] = MEM(0xC0F26808u); fx41_t[k] = (uint32_t)get_ms_clock(); fx41_have |= 1u << k; }
@@ -1281,7 +1282,11 @@ static void sw_stop_wait(uint32_t *b)
             {   fx42_e *e = &fx42_r[fx42_n % FX42_N]; fx42_n++;   /* FX42: kruh po snimcich */
                 e->t = (uint32_t)get_us_clock(); e->ch4p = MEM(0xC0F04408u); e->ch4st = (uint8_t)(MEM(0xC0F04400u) & 1u); e->p13 = MEM(0xC0F26308u); e->p14 = MEM(0xC0F26408u);
                 e->p0a = MEM(0xC0F04A08u); e->r = (uint8_t)((MEM(0xC0F26300u) & 1u) | ((MEM(0xC0F26400u) & 1u) << 1)); e->c = (uint8_t)((MEM(0x2D328u) ? 1u : 0u) | (MEM(0x2D32Cu) ? 2u : 0u)); e->h = (uint8_t)hang;
-                if (hang && !fx42_have && !fx42_dump_at) fx42_dump_at = fx42_n + 8u;   /* zachytit i 8 snimku PO zacatku (jen 1. epizoda) */
+                {   static uint32_t warm = 0, prevh = 0;   /* FX44: vyzbrojit az po 10 s zdraveho FIRE (FX43: falesny zachyt prechodu nativ→FIRE pri bootu) */
+                    if (!hang && IS13V((uint32_t)shamem_read(0xC0F06804u))) warm++; else if (!hang) warm = 0;
+                    if (hang && !prevh && warm >= 240u) { fx44_ep++; fx44_t = (uint32_t)get_ms_clock(); fx44_p13 = e->p13; fx44_p14 = e->p14; fx44_r = e->r; fx44_ch4 = e->ch4p; }
+                    if (hang && warm >= 240u && !fx42_have && !fx42_dump_at) fx42_dump_at = fx42_n + 8u;
+                    prevh = (uint32_t)hang; }   /* zachytit i 8 snimku PO zacatku (1. epizoda) */
                 if (fx42_dump_at && fx42_n >= fx42_dump_at && !fx42_have) { for (uint32_t i = 0; i < FX42_N; i++) fx42_d[i] = fx42_r[(fx42_n + i) % FX42_N]; fx42_have = 1; } }
             if (!hang) { fx39_hang = 0; fx42_ep = 0; if (!(fx41_have & 1u) && sw_n > 480u) fx41_snap(0); }   /* FX41b: zdravy ~20 s */
             else if (++fx39_hang >= 2u && lvfix_on && !RECORDING && !ps.on && !ser_on) { if (!(fx41_have & 2u)) fx41_snap(1);
@@ -6181,6 +6186,10 @@ static void hm_lv_step(uint32_t now)
 }
 static void hd_log_step(uint32_t now)   /* z rl_task: 1× za epizodu, 5 s od zacatku */
 {
+    {   static uint32_t le = 0;   /* FX44: radek na kazdou epizodu zviseni 0x13/0x14 */
+        if (fx44_ep != le && fio_ok()) { FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
+            if (f) { char b[140]; int n = snprintf(b, sizeof(b), "t=%d FX44 SSLT VISI #%d t=%d | r %d p13 %x p14 %x ch4 %x | fz %d\n", (int)now, (int)fx44_ep, (int)fx44_t, (int)fx44_r,
+                     (unsigned)fx44_p13, (unsigned)fx44_p14, (unsigned)fx44_ch4, (int)wd_frozen); FIO_WriteFile(f, b, n); FIO_CloseFile(f); le = fx44_ep; } } }
     {   static int done = 0; static uint32_t lg = 0;   /* FX42: kruh pri 1. zviseni + vzdani rearm */
         if (fx42_giveup != lg && fio_ok()) { FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
             if (f) { char b[100]; int n = snprintf(b, sizeof(b), "t=%d FX42 REARM NEPOMOHL (3×) epizoda %d | rearm ok %d\n", (int)now, (int)fx42_giveup, (int)fx39_rw); FIO_WriteFile(f, b, n); FIO_CloseFile(f); lg = fx42_giveup; } }
