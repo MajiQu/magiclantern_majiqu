@@ -1033,6 +1033,7 @@ static volatile uint32_t fx38_c13 = 0, fx38_c14 = 0;
  * MEM(0x2D328/0x2D32C) = 0 trvale; Canon za behu nikdy neobnovi (jen teardown LV AbortWrDmac FF345468) ⇒ develop/LCD stara pyramida + ch4 (#8) + dioda.
  * Zasah = PLAY6 e6_rewind (Canonovo AbortEDmac + SetCLC 0x13734 + ConnectWrite, 47× OK): JEN kdyz 2 STOPy po sobe visi bez dokonceni
  * (1-snimkove samo-zotaveni nechat). Zatim mimo REC / prehravac / serii. */
+#define FX39_ON 0   /* FX43: rearm VYP — FX41: 262× bez efektu; FX41b: po 1. rearmu visi znovu kazdych ~8 snimku (142×) ⇒ rearm skodi; ted jen pozorovani */
 static volatile uint32_t fx39_hang = 0, fx39_rw = 0, fx39_fail = 0, fx39_t = 0;
 static void fx39_rearm(void);
 /* FX41b (M1 agent 07.10.): pasivni snimek bloku registru ch 0x13/0x14 (C0F26300..7C, C0F26400..7C) + 0x2D328/2C + C0F26808 —
@@ -1284,7 +1285,7 @@ static void sw_stop_wait(uint32_t *b)
                 if (fx42_dump_at && fx42_n >= fx42_dump_at && !fx42_have) { for (uint32_t i = 0; i < FX42_N; i++) fx42_d[i] = fx42_r[(fx42_n + i) % FX42_N]; fx42_have = 1; } }
             if (!hang) { fx39_hang = 0; fx42_ep = 0; if (!(fx41_have & 1u) && sw_n > 480u) fx41_snap(0); }   /* FX41b: zdravy ~20 s */
             else if (++fx39_hang >= 2u && lvfix_on && !RECORDING && !ps.on && !ser_on) { if (!(fx41_have & 2u)) fx41_snap(1);
-                if (fx42_ep < 3u) { fx39_rearm(); fx42_ep++; } else if (fx42_ep == 3u) { fx42_ep++; fx42_giveup++; }   /* FX42: max 3× za epizodu */
+                if (FX39_ON && fx42_ep < 3u) { fx39_rearm(); fx42_ep++; } else if (FX39_ON && fx42_ep == 3u) { fx42_ep++; fx42_giveup++; }   /* FX42: max 3× za epizodu */
                 fx39_hang = 0; } }
         l18 = h; }
     if (ser_on) { uint32_t c1 = (uint32_t)shamem_read(0xC0F05024u); ser_conn1_last = c1; if (c1 == 0x0Eu && !e3_route) ser_conn1_bad++; }   /* SER1: conn 1 mimo test */
