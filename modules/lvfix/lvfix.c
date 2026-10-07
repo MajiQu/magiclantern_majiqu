@@ -1021,6 +1021,9 @@ static volatile uint32_t dv_lastp = 0, dv_lastrows = 0, dv_full = 0, dv_part = 0
 /* FX36 (07.10., user: v 16:9 orezu „mini zaseky“ = vynechane snimky) — PASIVNI mereni plynulosti po snimcich (STOP list): kumulativne
  * develop vynechal (ukazatel ch 0x0A beze zmeny) a LCD nove snimky (ch5 C0F04508 presel do jineho ze 4 display bufferu). Osa 1×/s v ht[]. */
 static volatile uint32_t fx36_dvd = 0, fx36_lcd = 0, fx36_lcd_k = 9;
+/* FX37 (07.10.): FX36 = 16:9 30 s plynule (lcd = sw, dvd 0), pak zamrz s ZDRAVYM ch4 a developem 25 celych/s (fz 7) ⇒ develop zpracovava STARA data.
+ * Vstup developu = pyramida/Shrek zapisovaci kanaly 0x13/0x14 (C0F26308/C0F26408; 26.09. SHREK1[W]/SHREK2[W] nedobehl). Po snimcich: ukazatel beze zmeny = kanal stal. */
+static volatile uint32_t fx37_s13 = 0, fx37_s14 = 0;
 /* PX7 (04.10.): prah zdraveho FIRE (celych snimku developu za s). Dosud 12 (boot: nezdravy 7–8 sn/s). Data: ~110 zaznamu
  * „PO REC“ v LVR = zdravy 24–34, nikdy min; PX6 navrat do 1x3 prosel s 13 ⇒ user: 1x3 laggy, pak zaseknute ⇒ 20. */
 #define FIRE_FULL_MIN 20u
@@ -1242,6 +1245,10 @@ static void sw_stop_wait(uint32_t *b)
         uint32_t c5 = MEM(0xC0F04508u) & 0x0FFFFFFFu, k = 8u;
         for (uint32_t q = 0; q < 4u; q++) if (c5 >= lb[q] && c5 < lb[q] + 0xAF000u) { k = q; break; }
         if (k != fx36_lcd_k) { fx36_lcd_k = k; fx36_lcd++; } }
+    {   static uint32_t l13 = 0, l14 = 0; uint32_t a = MEM(0xC0F26308u), c = MEM(0xC0F26408u);   /* FX37 */
+        if (a == l13) fx37_s13++;
+        if (c == l14) fx37_s14++;
+        l13 = a; l14 = c; }
     if (ser_on) { uint32_t c1 = (uint32_t)shamem_read(0xC0F05024u); ser_conn1_last = c1; if (c1 == 0x0Eu && !e3_route) ser_conn1_bad++; }   /* SER1: conn 1 mimo test */
     if (e2_state == 2u) e2_rollback();                                        /* PLAY2 */
     else if (e2_state == 3u && e2_rows_i < 4u) e2_rows_after[e2_rows_i++] = dv_lastrows;
@@ -6073,17 +6080,18 @@ static char hd_line[5][96];
  * NErestartuje LV) a obraz se rozpadl; fz 1 pri 25 plnych/s, registry FIRE = reference, ch4 pak „bezi dal“ (nelze zastavit RAW).
  * Pri zamrznuti se kruh zapise do BOOTFIX: menu/GUI rezim, lv/pauza, sw/full za s, fz, ch4 stav/ukazatel/velikost (C0F04410 yb<<16|xb), 6804. */
 #define HT_N 30
-typedef struct { uint32_t t, ch4st, ch4p, ch4sz, r6804; uint16_t sw, full; uint8_t menu, gm, lvp, fz, lcd, dvd; } ht_t;   /* FX36: + lcd, dvd za s */
+typedef struct { uint32_t t, ch4st, ch4p, ch4sz, r6804; uint16_t sw, full; uint8_t menu, gm, lvp, fz, lcd, dvd, s13, s14; uint32_t p13; } ht_t;   /* FX36: + lcd, dvd za s; FX37: + 0x13/0x14 stoji za s, ukazatel 0x13 */
 static ht_t ht[HT_N]; static volatile uint32_t ht_n = 0;
 static void hm_lv_step(uint32_t now)
 {
-    static uint32_t t1 = 0, sw1 = 0, cf1 = 0, hd1 = 0, sws = 0, cfs = 0, hds = 0, drawn = 0, bad_since = 0, lc1 = 0, dd1 = 0;
+    static uint32_t t1 = 0, sw1 = 0, cf1 = 0, hd1 = 0, sws = 0, cfs = 0, hds = 0, drawn = 0, bad_since = 0, lc1 = 0, dd1 = 0, a1 = 0, c1 = 0;
     if (now - t1 >= 1000u) { sws = sw_n - sw1; cfs = ser_cf - cf1; hds = hd_n - hd1; sw1 = sw_n; cf1 = ser_cf; hd1 = hd_n; t1 = now;
         ht_t *e = &ht[ht_n % HT_N]; ht_n++;   /* CL8 */
         e->t = now; e->ch4st = MEM(0xC0F04400u); e->ch4p = MEM(0xC0F04408u); e->ch4sz = MEM(0xC0F04410u); e->r6804 = (uint32_t)shamem_read(0xC0F06804u);
         e->sw = (uint16_t)sws; e->full = (uint16_t)cfs; e->menu = (uint8_t)gui_menu_shown(); e->gm = (uint8_t)MEM(0x26574u);   /* CURRENT_GUI_MODE (platform/5D3.123/consts.h, RAM Canonu) */
         e->lvp = (uint8_t)((lv ? 1 : 0) | (LV_PAUSED ? 2 : 0) | (RECORDING ? 4 : 0)); e->fz = (uint8_t)(wd_frozen | (fz_half << 1));
-        e->lcd = (uint8_t)(fx36_lcd - lc1); e->dvd = (uint8_t)(fx36_dvd - dd1); lc1 = fx36_lcd; dd1 = fx36_dvd; }   /* FX36 */   /* CL10: bit0 cely, bit1 horni, bit2 spodni */
+        e->lcd = (uint8_t)(fx36_lcd - lc1); e->dvd = (uint8_t)(fx36_dvd - dd1); lc1 = fx36_lcd; dd1 = fx36_dvd;   /* FX36 */
+        e->s13 = (uint8_t)(fx37_s13 - a1); e->s14 = (uint8_t)(fx37_s14 - c1); a1 = fx37_s13; c1 = fx37_s14; e->p13 = MEM(0xC0F26308u); }   /* FX37 */   /* CL10: bit0 cely, bit1 horni, bit2 spodni */
     uint32_t rl_age = rl_beat ? now - rl_beat : 0;
     int scope = lvfix_on && lv && !RECORDING && !LV_PAUSED && !gui_menu_shown() && !ps.on && !ser_on && !bs_active && lv_dispsize == 1;
     int bad = scope && (sws == 0u || cfs * 2u < sws || wd_frozen || fz_half || rl_age >= 3000u);   /* CL10: i pul obrazu */
@@ -6112,30 +6120,30 @@ static void hd_log_step(uint32_t now)   /* z rl_task: 1× za epizodu, 5 s od zac
     {   static int done = 0;   /* FX36: osa plynulosti 1× po 32 s (jakykoli rezim) — 16:9 orez vs 2.46 vs nativ stejnym buildem */
         if (!done && ht_n >= 32u && lv && !gui_menu_shown() && fio_ok()) { done = 1;
             FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
-            if (f) { static char b[2400]; uint32_t ssw = 0, sfu = 0, slc = 0, sdd = 0, mlc = 255; int n = 0;
-                n += snprintf(b + n, sizeof(b) - n, "t=%d FX36 PLYNULOST %s | 6804 %x orez %d geo %d | t sw full lcd dvd fz:\n", (int)now, LVFIX_BUILD,
+            if (f) { static char b[3000]; uint32_t ssw = 0, sfu = 0, slc = 0, sdd = 0, mlc = 255; int n = 0;
+                n += snprintf(b + n, sizeof(b) - n, "t=%d FX36 PLYNULOST %s | 6804 %x orez %d geo %d | t sw full lcd dvd fz s13 s14:\n", (int)now, LVFIX_BUILD,
                               (unsigned)shamem_read(0xC0F06804u), (int)eeko_crop_on, te2_geo);
                 for (uint32_t i = ht_n - HT_N; i < ht_n; i++) { ht_t *e = &ht[i % HT_N];
                     ssw += e->sw; sfu += e->full; slc += e->lcd; sdd += e->dvd; if (e->lcd < mlc) mlc = e->lcd;
-                    n += snprintf(b + n, sizeof(b) - n, " %d:%d/%d/%d/%d/%d", (int)(e->t / 1000u), e->sw, e->full, e->lcd, e->dvd, e->fz); }
+                    n += snprintf(b + n, sizeof(b) - n, " %d:%d/%d/%d/%d/%d/%d/%d", (int)(e->t / 1000u), e->sw, e->full, e->lcd, e->dvd, e->fz, e->s13, e->s14); }
                 n += snprintf(b + n, sizeof(b) - n, "\n  SOUCET 30 s: sw %d full %d lcd %d (min %d/s) dvd %d\n", (int)ssw, (int)sfu, (int)slc, (int)mlc, (int)sdd);
                 FIO_WriteFile(f, b, n); FIO_CloseFile(f); } } }
     if (!hd_since || hd_log || now - hd_since < 5000u) return;
     hd_log = 1;
     bs_regs_log("LV FREEZE (CL3)");
     FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
-    static char b[3000]; int n = 0;
+    static char b[4200]; int n = 0;
     for (int k = 0; k < 5; k++) n += snprintf(b + n, sizeof(b) - n, "  %s\n", hd_line[k]);
     /* FX4 (#8, pasivne): datova cesta senzor→prepro stoji? STOP list dava prepro vstup do resetu (08020/08090/08130/08180 = 0x80000000),
      * START ho uvolni. Stin (co se naposled zapsalo) v okamziku zamrzu. */
     n += snprintf(b + n, sizeof(b) - n, "  FX4 prepro stin:");
     {   static const uint32_t pr[] = { 0xC0F08000u, 0xC0F0800Cu, 0xC0F08020u, 0xC0F08090u, 0xC0F08130u, 0xC0F08180u, 0xC0F08184u, 0xC0F08BF0u, 0xC0F05020u, 0xC0F05024u };
         for (unsigned q = 0; q < sizeof(pr) / sizeof(pr[0]); q++) n += snprintf(b + n, sizeof(b) - n, " %x=%x", (unsigned)(pr[q] & 0xFFFFFu), (unsigned)shamem_read(pr[q])); }
-    n += snprintf(b + n, sizeof(b) - n, "\n  CL8 osa (t_ms menu gm lv|pau<<1|rec<<2 sw full fz ch4st ch4p ch4sz 6804):\n");
+    n += snprintf(b + n, sizeof(b) - n, "\n  CL8 osa (t_ms menu gm lv|pau<<1|rec<<2 sw full fz ch4st ch4p ch4sz 6804 | FX36 lcd dvd | FX37 s13 s14 p13):\n");
     uint32_t i0 = ht_n > HT_N ? ht_n - HT_N : 0;
     for (uint32_t i = i0; i < ht_n && n < (int)sizeof(b) - 90; i++) { ht_t *e = &ht[i % HT_N];
-        n += snprintf(b + n, sizeof(b) - n, "  %d %d %d %d %d %d %d %x %x %x %x\n", (int)e->t, e->menu, e->gm, e->lvp, e->sw, e->full, e->fz,
-                      (unsigned)e->ch4st, (unsigned)e->ch4p, (unsigned)e->ch4sz, (unsigned)e->r6804); }
+        n += snprintf(b + n, sizeof(b) - n, "  %d %d %d %d %d %d %d %x %x %x %x | %d %d | %d %d %x\n", (int)e->t, e->menu, e->gm, e->lvp, e->sw, e->full, e->fz,
+                      (unsigned)e->ch4st, (unsigned)e->ch4p, (unsigned)e->ch4sz, (unsigned)e->r6804, e->lcd, e->dvd, e->s13, e->s14, (unsigned)e->p13); }
     if (n >= (int)sizeof(b)) n = (int)sizeof(b) - 1;
     FIO_WriteFile(f, b, n); FIO_CloseFile(f);
 }
