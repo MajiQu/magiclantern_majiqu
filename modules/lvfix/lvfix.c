@@ -3655,7 +3655,7 @@ static volatile int eeko_crop_on = 0, fx8_off = 0; static volatile uint32_t eeko
  *   ostatni: T1 = orez cely vstup, H/V jako dosud (desqueeze deskriptoru, 714×283). H frakce NIKDY 1/1 (bypass celeho bloku i V). */
 extern int __attribute__((weak)) crop_rec_ratio(void);
 #define FX7_X0 278u   /* FX7b: 288 (zarovnani) stalo taky ⇒ zarovnani neni pricina; zpet presny zaznam RAW 432 − 154 */
-#define FX7_SCALE 0   /* FX7a: 0 = jen orez (T2a); 1 = orez + skalovani 720×399 (FX7, LCD stalo) */
+#define FX7_SCALE 1   /* FX32: V 6/17 ⇒ 720×399 (16:9) v konfiguraci FX26 (FX31 T2a 720×283 ZDRAVY). FX7a: 0 = jen orez (T2a); 1 = orez + skalovani 720×399 (FX7, LCD stalo) */
 static volatile int te2_geo = -2;   /* pomer, pro ktery jsou radky te2 zapsane */
 static volatile uint32_t fx7_regeo = 0;
 static int fx7_ratio(void) { return &crop_rec_ratio ? crop_rec_ratio() : 0; }
