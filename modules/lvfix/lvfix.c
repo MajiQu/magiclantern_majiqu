@@ -6224,6 +6224,25 @@ static void hd_log_step(uint32_t now)   /* z rl_task: 1× za epizodu, 5 s od zac
         if (w != lw && fio_ok()) { FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
             if (f) { char b[120]; int n = snprintf(b, sizeof(b), "t=%d FX39 SSLT REARM ok %d fail %d (posledni t=%d) | ch4 %x fz %d\n", (int)now, (int)fx39_rw, (int)fx39_fail,
                      (int)fx39_t, (unsigned)MEM(0xC0F04408u), (int)wd_frozen); FIO_WriteFile(f, b, n); FIO_CloseFile(f); lw = w; } } }
+    {   /* FX48 (07.10., user: po jednom prepnuti 3x3 → 1x3 4.1K horsi fps) — PASIVNE, bez zasahu: pri kazde zmene 6804 do FIRE rezimu
+         * (crop_rec prepina pres zoom x1→x5→x1 ⇒ lv zustava 1 ⇒ kontrola zdravi PL80 na hrane lv 0→1 NEbezi) zapsat 20 s osy + slozky
+         * fire_healthy v +3 s a +12 s a stav kontroly pr. Rozlisi: FIRE nezdravy (full < 20 pri sw 24) vs displej (lcd < sw pri full 24). */
+        static uint32_t l6804 = 0, st = 0, i0 = 0, ep = 0; static char hb[2][120];
+        if (ht_n) { ht_t *e = &ht[(ht_n - 1u) % HT_N];
+            if (e->r6804 != l6804) { if (!st && lvfix_on && e->r6804 != LVFIX_R6804_NAT && l6804) { st = 1; i0 = ht_n - 1u; ep++; } l6804 = e->r6804; } }
+        if (st && st <= 2u && ht_n - i0 >= (st == 1u ? 3u : 12u)) {
+            snprintf(hb[st - 1u], sizeof(hb[0]), "+%ds armed %d decl %d full/s %d rows %d frozen %d half %d | pr st %d n %d why %x full0 %x",
+                     st == 1u ? 3 : 12, (int)pset_armed, decl_gate(), (int)dv_s_full, (int)dv_lastrows, (int)wd_frozen, (int)fz_half, (int)pr_state, (int)pr_n, (unsigned)pr_why, (unsigned)pr_full0);
+            st++; }
+        if (st == 3u && ht_n - i0 > HT_N - 1u) st = 0;   /* kruh mezitim prepsan (menu otevrene dlouho) ⇒ epizodu zahodit */
+        if (st == 3u && ht_n - i0 >= 21u && !gui_menu_shown() && fio_ok()) { st = 0;
+            FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
+            if (f) { static char b[1600]; int n = snprintf(b, sizeof(b), "t=%d FX48 VSTUP FIRE #%d %s | 6804 %x orez %d | t sw full lcd dvd fz:", (int)now, (int)ep, LVFIX_BUILD,
+                         (unsigned)ht[i0 % HT_N].r6804, (int)eeko_crop_on);
+                for (uint32_t i = i0; i < i0 + 21u && n < (int)sizeof(b) - 40; i++) { ht_t *e = &ht[i % HT_N];
+                    n += snprintf(b + n, sizeof(b) - n, " %d:%d/%d/%d/%d/%d", (int)(e->t / 1000u), e->sw, e->full, e->lcd, e->dvd, e->fz); }
+                n += snprintf(b + n, sizeof(b) - n, "\n  %s\n  %s\n", hb[0], hb[1]);
+                FIO_WriteFile(f, b, n); FIO_CloseFile(f); } } }
     {   static int done = 0;   /* FX36: osa plynulosti 1× po 32 s (jakykoli rezim) — 16:9 orez vs 2.46 vs nativ stejnym buildem */
         if (!done && ht_n >= 32u && lv && !gui_menu_shown() && fio_ok()) { done = 1;
             FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
