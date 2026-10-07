@@ -3682,13 +3682,13 @@ static volatile uint32_t te2s_n = 0, lvfix_rest = 0;
 #define FX17_D0 0   /* FX29b: platno nativni (FX26). FX27: zpet FX24 konfigurace (topologie 0 — cesta dokoncuje snimky) */
 #define FX19_I1 0   /* FX29b: inst1 aktivni (FX26). FX27: zpet bypass (FX24). FX26: inst1 AKTIVNI — v x1 z nej bere platno (topologie 3, blok 0x20); FX25 s bypassem: maska 0x10 = platno bez dat */
 #define FX8_SRC 0   /* FX30: zdroj 0x10 (konfigurace FX26). FX29b: zdroj orezu 6 = vystup inst1 (FX26 se zdrojem 0x10: vstup cetli inst1 i orez ⇒ maska 0x80). FX19: zpet Canonuv zdroj 0x10 (= VSTUPNI EDMAC, ne inst2!). FX18: zdroj orezu 6 (inst1 H) + topologie x10 (FX17: vsechny bloky spusteny, ch5 nedokoncen ⇒ zdroj 0x10 = inst2 v x1 bez vstupu) */
-#define EEKO_CROP_A   0x01E176B8u
+#define EEKO_CROP_A (0x01E176B8u | 0x40000000u)   /* FX41: necachovany alias */
 #define EEKO_CROP_ORG 0x2D06D001u
 #define EEKO_CROP_NEW 0x2D01D201u
 /* FX8: FX7d/FX7e — s patchem maska EEKO trvale 8 (ch5 nedokoncen) i pri PLNEM orezu (T1 geometrie v 2.46) ⇒ vadi ZDROJ orezove vetve:
  * 0x01E176BE `movs r0,#16` (zdroj 0x10 = vystup inst2, v x1 BYPASS / bez dat), bezna x1 cesta bere zdroj 6/7 (inst1 H, 0x01E176E6/EA; +0x14 119 < +0x10 120 ⇒ 6).
  * ⇒ slovo 0x01E176BC 0x2010D108 → 0x2006D108 (`movs r0,#6`). Plati i pro x5/x10 ⇒ mimo x1 patch HNED pryc (fx8_step). */
-#define EEKO_SRC_A    0x01E176BCu
+#define EEKO_SRC_A (0x01E176BCu | 0x40000000u)   /* FX41: necachovany alias */
 #define EEKO_SRC_ORG  0x2010D108u
 #define EEKO_SRC_NEW  0x2006D108u
 static volatile int eeko_crop_on = 0, fx8_off = 0; static volatile uint32_t eeko_crop_was = 0, eeko_crop_n = 0, eeko_src_was = 0;
@@ -3735,20 +3735,20 @@ static void et_start(int ph, uint32_t now);   /* FX20 */
  * platno FUN_01e179d2 (+0xD0 == 0): 0x01E17A28 `cmp r0,#5; beq rel; cmp r0,#6; bne ret`; LCD FUN_01e18aa8 jen kdyz +0x1C == 0 (v x1 platno aktivni).
  * Tracer: x10 11920/11924 = 0/1 zapsano 134× (kazdy snimek), x1 jen 5×. ⇒ v x1 orez spusten, NIKDY uvolnen ⇒ po 1. snimku stoji ⇒ ch5 (maska 8).
  * Patch stejny jako start: 0x01E17A28 0xD0012805 → 0xD2012805 (bcs) a 0x01E17A2C 0xD1252806 → 0xD1252801 (cmp #1) ⇒ uvolneni pro mi1 ≥ 5 a == 1. */
-#define EEKO_REL_A1   0x01E17A28u
+#define EEKO_REL_A1 (0x01E17A28u | 0x40000000u)   /* FX41: necachovany alias */
 #define EEKO_REL_O1   0xD0012805u
 #define EEKO_REL_N1   0xD2012805u
-#define EEKO_REL_A2   0x01E17A2Cu
+#define EEKO_REL_A2   (0x01E17A2Cu | 0x40000000u)   /* FX41 */
 #define EEKO_REL_O2   0xD1252806u
 #define EEKO_REL_N2   0xD1252801u
 #define FX21_REL 0   /* FX29b (FX26). FX27: zpet (FX24). FX25: VYP — uvolneni v PLATNE vyzaduje +0xD0 0 a platno pak zapisuje svuj vystup (1920) pres LCD (FX24 vypis: buffer SPRAVNY, LCD ukazuje ruzove pruhy) */
 /* FX25: uvolneni orezu v LCD vetvi FUN_01e18aa8 (+0xCC 0): @0x01E18B06 `cmp #5; beq; cmp #6; bne ret` a @0x01E18B0E `ldr +0x1C; cmp #0; bne ret` (jen kdyz platno neni aktivni).
  * v x1 platno aktivni ⇒ 0x01E18B08 0x2806D001 → 0x2801D201 (bcs; cmp #1) a 0x01E18B10 0xD1092800 → 0xBF002800 (nop) ⇒ uvolneni pro mi1 ≥5 / ==1 i s platnem.
  * Patch jen v x1 (lvfix vraci pri lv_dispsize != 1) ⇒ x5/x10 nedotceny. Platno zustava nativni (+0xD0 = 3). */
-#define EEKO_L1_A 0x01E18B08u
+#define EEKO_L1_A (0x01E18B08u | 0x40000000u)   /* FX41: necachovany alias */
 #define EEKO_L1_O 0x2806D001u
 #define EEKO_L1_N 0x2801D201u
-#define EEKO_L2_A 0x01E18B10u
+#define EEKO_L2_A (0x01E18B10u | 0x40000000u)   /* FX41 */
 #define EEKO_L2_O 0xD1092800u
 #define EEKO_L2_N 0xBF002800u
 #define FX25_LREL 1   /* FX29b: uvolneni v LCD vetvi (FX26) */
@@ -3885,7 +3885,9 @@ static void ctl_apply(uint32_t now, uint32_t since)
         if (te2r_run && pset_armed && !te2p_n && lv && !decl_gate()) {
             for (uint32_t ii = 0; ii < 8u; ii++)
                 for (uint32_t jj = 0; jj < 8u; jj++) {
-                    uint32_t rw = TE2R_BASE + ii * 0x488u + jj * 0xE8u;
+                    uint32_t rw = (TE2R_BASE + ii * 0x488u + jj * 0xE8u) | 0x40000000u;   /* FX41: NECACHOVANY alias — EEKO (jine jadro) cte RAM; cachovane zapisy
+                                                                       * se propsaly po kouskach (radky cache 32 B) ⇒ prikaz 2 EEKO precetl roztrzeny radek (ořez novy, +0x2C.. stary)
+                                                                       * ⇒ frakce 540×0 ⇒ ch5 0 radku ⇒ zasek pri startu (FX40, agent 07.10.) */
                     if ((uint32_t)MEM(rw + 0x18u) == 640u && (uint32_t)MEM(rw + 0x1Cu) == 637u
                         && (uint32_t)MEM(rw + 0x08u) == 1274u) {
                         te2s_save(rw);   /* LVFIX3: puvodni hodnoty pro navrat pri OFF */
