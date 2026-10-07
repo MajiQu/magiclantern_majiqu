@@ -3828,7 +3828,9 @@ static void lvfix_native_tick(uint32_t now)
 {
     static uint32_t t_nat = 0;
     if (!lv || lv_dispsize != 1 || IS13V((uint32_t)shamem_read(0xC0F06804u))) { t_nat = 0; return; }
-    if (gui_menu_shown()) { t_nat = 0; return; }   /* FX46: v otevrenem menu (1x3 vybrany, LV jeste nativ) neprepinat — FX45: patch ZAP/VYP kazdych 50 ms */
+    if (&crop_preset_index && crop_preset_index == 1 && !(&crop_lv_target && crop_lv_target == 1)) { t_nat = 0; return; }   /* FX47: 1x3 VYBRANY, ale jeste
+                                       * neaplikovany (menu) ⇒ priprava (te2 + patch, PL82) MUSI zustat — aplikace (zoom x1→x5→x1) probehne jeste v menu; FX45 smycka
+                                       * ZAP/VYP = native_tick proti prvnimu pruchodu, FX46 hradlo na menu priprave branilo ⇒ patch az po initu ⇒ pojistka ⇒ nativ */
     if (!t_nat) { t_nat = now ? now : 1; return; }
     if (now - t_nat < 2500u) return;
     if (!te2s_n && !pset_armed && !hw_have && !eeko_crop_on) return;
@@ -3908,7 +3910,7 @@ static void ctl_apply(uint32_t now, uint32_t since)
             int r = fx7_ratio();
             if (r != te2_geo) { for (uint32_t i = 0; i < te2s_n; i++) te2_geom(te2s_rw[i], r); te2_geo = r; lcd_out = (r == 3 && FX7_SCALE) ? 377u : 0u; lcd_w = 0u; hist_win_tick(1); fx7_regeo++; }
         }
-        if (te2r_run && pset_armed && !te2p_n && lv && !decl_gate() && !gui_menu_shown()) {   /* FX46: ne v menu (smycka s native_tick) */
+        if (te2r_run && pset_armed && !te2p_n && lv && !decl_gate()) {
             for (uint32_t ii = 0; ii < 8u; ii++)
                 for (uint32_t jj = 0; jj < 8u; jj++) {
                     uint32_t rw = (TE2R_BASE + ii * 0x488u + jj * 0xE8u) | 0x40000000u;   /* FX41: NECACHOVANY alias — EEKO (jine jadro) cte RAM; cachovane zapisy
