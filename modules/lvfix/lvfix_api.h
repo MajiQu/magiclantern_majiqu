@@ -14,7 +14,7 @@
 #ifndef LVFIX_API_H
 #define LVFIX_API_H
 
-#define LVFIX_API_VER 4   /* DC2: + hw_rd; MD2: + fire_mode; FX11: + client shutdown */
+#define LVFIX_API_VER 5   /* DC2: + hw_rd; MD2: + fire_mode; FX11: + client shutdown; FX35: + client power (hacek vypinace vlastni lvfix) */
 
 enum { LVM_NONE = 0, LVM_13 = 1, LVM_NAT = 2 };   /* rezim LV = typ klipu */
 #define LVFIX_R6804_13  0x0962011Bu                /* 1x3 5.7K 2.46 (crop_rec); FIRE rezimy obecne = api fire_mode() */
@@ -44,6 +44,7 @@ struct lvfix_client {
     char *log; int log_cap; int *log_len;   /* souhrn sezeni: logy HW cesty (SP v lvfix) jdou sem, kdyz sezeni bezi */
     void (*log_flush)(void);           /* zapsat souhrn na kartu */
     void (*shutdown)(void);            /* FX11 (#13): ukonceni prehravace pri vypnuti — vola deinit lvfix (jako PS2/STABLE_7) */
+    void (*power)(int ev);             /* FX35: GUI udalost vypinace (95/91/89) za ziveho LV — hacek vlastni lvfix, prehravac jen zastavi proud */
 };
 
 struct lvfix_api {

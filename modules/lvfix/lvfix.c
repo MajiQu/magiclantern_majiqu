@@ -4631,6 +4631,21 @@ static void fx_crop_undo(void)
     }
     te2_geo = -2; lcd_out = 0; lcd_w = 0;
 }
+/* FX35 (#13 s orezem: FX34 dioda po vypnuti): HACEK VYPINACE vlastni lvfix (driv lvplay PL28 — ML dovoli na adresu jen 1 hacek).
+ * Udalost vypinace (95/91/89) prijde za ZIVEHO LV, driv nez Canon LV zastavi (PL27 log) ⇒ vratit orez EEKO + te2 synchronne (jen zapisy RAM,
+ * zadne cekani/FIO — [[feedback-gui-hacek-neblokovat]]), pak prehravac (cl->power ⇒ pl_fast_stop). fx8_step to delal az 5×/s pres ml_shutdown_requested. */
+extern int handle_common_events_startup(struct event * event);
+static int fx_pwr_ret = -99; static volatile uint32_t fx_pwr_ev = 0, fx_pwr_undo = 0;
+static void fx_pwr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
+{
+    struct event *e = (struct event *)regs[0];
+    if (!e || e->type != 0) return;
+    int p = e->param;
+    if (p != 95 && p != 91 && p != 89) return;
+    fx_pwr_ev = (uint32_t)p;
+    if (eeko_crop_on || te2_geo != -2) { fx_crop_undo(); fx_pwr_undo++; }
+    if (cl && cl->power) cl->power(p);
+}
 /* FX8 POJISTKA (06.10., user: zaseknuta LCD vetev ⇒ foťák nejde vypnout, baterka): patch zapnuty a adresa ch5 (C0F04508) 2 s beze zmeny
  * ⇒ patch pryc, te2 radky zpet, fx8_off (do vypnuti uz ne), lv_bounce. Mimo x1 (x5/x10) patch hned pryc (zdroj 6 by rozbil zoom). */
 static volatile uint32_t fx8_trip = 0;
@@ -4651,9 +4666,9 @@ static void fx17_write(uint32_t now)
     if (!fx17_have || fx17_done || (int32_t)(now - fx17_wt) < 0 || !lv || ml_shutdown_requested || !fio_ok()) return;
     fx17_done = 1;
     FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
-    char b[220]; int n = snprintf(b, sizeof(b), "t=%d FX17 %s | maska %x | vetve LCD %d platno %d hdmi %d | +28 konfig %x +2C spusteno %x | mi %x | radek +CC %d +D0 %d | out %dx%d\n",
+    char b[240]; int n = snprintf(b, sizeof(b), "t=%d FX17 %s | maska %x | vetve LCD %d platno %d hdmi %d | +28 konfig %x +2C spusteno %x | mi %x | radek +CC %d +D0 %d | out %dx%d | hacek vypinace %d\n",
         (int)now, fx17_st[0] ? "ZASEK" : "ZDRAVY 15 s", (unsigned)fx17_st[1], (int)fx17_st[2], (int)fx17_st[3], (int)fx17_st[4], (unsigned)fx17_st[5], (unsigned)fx17_st[6],
-        (unsigned)fx17_st[7], (int)fx17_st[8], (int)fx17_st[9], (int)fx17_st[10], (int)fx17_st[11]);
+        (unsigned)fx17_st[7], (int)fx17_st[8], (int)fx17_st[9], (int)fx17_st[10], (int)fx17_st[11], fx_pwr_ret);
     FIO_WriteFile(f, b, n); FIO_CloseFile(f);
 }
 static void fx8_step(uint32_t now)
@@ -6636,6 +6651,7 @@ static unsigned int cam_dump_init(void)
      *   nezamrza      ⇒ zamrznuti delame my a vsechna dosavadni mereni jsou
      *                   podezrela ⇒ merit se musi bez hooku. */
 
+    fx_pwr_ret = patch_hook_function((uint32_t)&handle_common_events_startup, MEM((uint32_t)&handle_common_events_startup), &fx_pwr_hook, "lvfix: vypinac (orez + prehravac)");   /* FX35 */
     sslt_ret = patch_hook_function(SSLT_HOOK_ADDR, SSLT_HOOK_ORIG, &sslt_hook,
                                    "cam_dump RAMP: SSLT out-window +0x1c");
     /* B1252 — pasivni hooky na ICU obalky EekoRawToSsrawToYuvPath.c.

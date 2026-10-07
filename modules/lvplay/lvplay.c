@@ -1404,8 +1404,7 @@ static void sh_dump(const char *tag)
  * LV se zastavi s nasim smerovanim a cisteni cykli. Vypinac prijde do ML jako GUI udalost 95/91/89 (START_AS_CHECK, OPEN_SLOT_COVER,
  * LOCK_OFF), kterou ML modulum nepreda (powersave vetev) ⇒ hacek na ML handle_common_events_startup (0x861D0, 5D3_123.sym; vola se
  * pro KAZDOU udalost jako prvni) ⇒ dokoncit snimek a vratit smerovani Canonu jeste za behu LV. */
-extern int handle_common_events_startup(struct event * event);
-#define PL_EVHOOK_ADDR ((uint32_t)&handle_common_events_startup)   /* PL53: podle symbolu (driv 0x861D0 z jadra na karte) */
+/* FX35: hacek presunut do lvfix (fx_pwr_hook) — ML dovoli na adresu jen jeden; lvplay dostava udalost pres client.power. */
 static void pl_fast_stop(void)   /* PL31: OKAMZITE vypnout vsechna nase presmerovani (zadne cekani, zadny EDMAC abort, zadne FIO).
                                   * PL29/30 (jen e3_left=1) ⇒ substituce engio + HP timer 200 us (AbortEDmac ch4) bezely dal, kdyz Canon
                                   * zastavoval LV ⇒ fotak „vypnuty“, ale zaseknuty (nesel znovu zapnout bez baterky). */
@@ -1414,17 +1413,12 @@ static void pl_fast_stop(void)   /* PL31: OKAMZITE vypnout vsechna nase presmero
     lf->hw_fast_stop();   /* HW smerovani + HP timery + e2_finish (lvfix), bez cekani/FIO */
     pl_byp_n++;
 }
-static void pl_evt_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
+static void pl_power(int p)   /* FX35: hacek vypinace vlastni lvfix (fx_pwr_hook) a vola tohle — driv PL28 vlastni hacek zde */
 {
-    struct event *e = (struct event *)regs[0];
-    if (!e || e->type != 0) return;
-    int p = e->param;
-    if (p != 95 && p != 91 && p != 89) return;
     pl_pwr_ev = (uint32_t)p; pl_pwr_t = (uint32_t)get_ms_clock();
     SH_EV("pwr%d@%d ", p, (int)pl_pwr_t);
     if (pl_on && !pl_shut) pl_fast_stop();
 }
-static void pl_evhook_install(void) { if (pl_evhook_ret == -99) pl_evhook_ret = patch_hook_function(PL_EVHOOK_ADDR, MEM(PL_EVHOOK_ADDR), &pl_evt_hook, "lvfix: vypinac behem prehravani"); }
 static void pl_shutdown_now(void)   /* PL25: ne natvrdo uprostred snimku (PL24 ser_emergency ⇒ stale zamrznuti), ale konec na hranici snimku jako normalne */
 {
     if (!sh_deinit_t) { sh_deinit_t = (uint32_t)get_ms_clock(); SH_EV("deinit(clean %d gui %d) ", (int)sensor_cleaning, (int)PL_GUIMODE); }
@@ -1503,7 +1497,7 @@ static int pl_mem_once(void)
 static void pl_task(void *unused)
 {
     pl_mem_once();
-    pl_evhook_install();   /* PL28 */
+    pl_evhook_ret = 1;   /* FX35: hacek vypinace v lvfix (client.power) */
     pl_tq0 = (uint32_t)get_ms_clock(); pl_nkeys = 0; pl_keys_free = 0; gal_gen_n = gal_cache_n = gal_play_n = 0; pl_dial_n[0] = pl_dial_n[1] = 0; pl_wheel_n = 0;
     ser_sn = 0;
     {   uint32_t sz; int i; char fn[32];
@@ -2116,7 +2110,7 @@ static struct menu_entry lvplay_menu[] = {
 /* ── modul: pripojeni k lvfix, menu, klavesy ── */
 static void pl_tick(uint32_t now) { pl_step(now); pl_draw(now); }   /* z rl_task lvfix (10×/s) */
 static struct lvfix_client pl_client = {   /* .log az pl_mem_once */
-    .tick = pl_tick, .release = pl_gui_release, .shutdown = pl_shutdown_now,   /* FX11 */
+    .tick = pl_tick, .release = pl_gui_release, .shutdown = pl_shutdown_now, .power = pl_power,   /* FX11, FX35 */
     .log_cap = PL_LOG_SZ, .log_len = &ser_sn, .log_flush = ser_flush,
 };
 static unsigned int lvplay_init(void)
