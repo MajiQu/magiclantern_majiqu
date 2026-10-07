@@ -3667,11 +3667,12 @@ static void te2_geom(uint32_t rw, int r)
      * x1 FIRE: 11508 = 0x2001 (inst1 H AKTIVNI) ⇒ s orezem kombinace, kterou Canon nepouziva ⇒ inst1 bypass jako x5/x10. */
     if (FX19_I1) { MEM(rw + 0x10u) = 0u; MEM(rw + 0x14u) = 0u; MEM(rw + 0x18u) = 0u; MEM(rw + 0x1Cu) = 0u; }
     if (r == 3 && FX7_SCALE) {
-        MEM(rw + 0x20u) = 278u; MEM(rw + 0x24u) = 0u; MEM(rw + 0x28u) = 1360u; MEM(rw + 0x2Cu) = MEM(rw + 0x08u);
-        /* FX33: H decimace NATIVNI /2 + frakce 18/17 (1360/2 = 680 * 18/17 = 720). FX31/FX32 s H /1 * 9/17: od vystupu x=542 (= 1024 px vstupu)
-         * zisk ~1/2 + chroma ~0 (tmavy pruh vpravo) — stejna trida jako 1x3 overlay x=512 (HORI2 B1479: nenativni decimace v LCD vetvi). */
-        MEM(rw + 0x30u) = 1u; MEM(rw + 0x38u) = 18u; MEM(rw + 0x3Cu) = 17u;
-        MEM(rw + 0x34u) = 1u; MEM(rw + 0x40u) = 6u; MEM(rw + 0x44u) = 17u;
+        /* FX34: OREZ 1440 (x0 238 = zaznam 278/1360 vycentrovany, +40 px raw na kazde strane) ⇒ jen NATIVNI /2 + ZMENSENI (presne jako 2.46):
+         * H /2 * 1/1 = 720, V /2 * 1/3 = 1133/3 = 377 r. (4320:2266 = 720:377,7). FX33 (H /2 * 18/17 = ZVETSENI) ⇒ HW 720,74 px/radek = diagonala;
+         * FX31/32 (H /1 * 9/17) ⇒ od 1024 px vstupu tmavy pruh. Canon v LCD vetvi zvetseni nepouziva (te2 x1/720p/x5 jen zmenseni). */
+        MEM(rw + 0x20u) = 238u; MEM(rw + 0x24u) = 0u; MEM(rw + 0x28u) = 1440u; MEM(rw + 0x2Cu) = MEM(rw + 0x08u);
+        MEM(rw + 0x30u) = 1u; MEM(rw + 0x38u) = 1u; MEM(rw + 0x3Cu) = 1u;
+        MEM(rw + 0x34u) = 1u; MEM(rw + 0x40u) = 1u; MEM(rw + 0x44u) = 3u;
     } else if (r == 3) {   /* FX7a (T2a): JEN orez 278/1360, skalovani jako T1 (H ÷2·3/4, V desqueeze) ⇒ 510×283 — FX7 (orez + H ÷1 9/17 + V 6/17) = LCD stoji */
         /* FX7b: T2a (x0 278) = LCD stoji taky ⇒ zarovnani x0 jako Canon x10 (0x120 = 288, nasobek 32; w 578 Canon nezarovnava) */
         MEM(rw + 0x20u) = FX7_X0; MEM(rw + 0x24u) = 0u; MEM(rw + 0x28u) = 1360u; MEM(rw + 0x2Cu) = MEM(rw + 0x08u);
@@ -3831,7 +3832,7 @@ static void ctl_apply(uint32_t now, uint32_t since)
         /* FX7: zmena pomeru v 1x3 (2.46 ⇄ 16:9, Crop mood) ⇒ prepsat ulozene radky te2 hned (EEKO je prevezme pri initu LCD cesty) */
         if (FX6_T1 && te2p_n && te2s_n && te2_geo != -2) {
             int r = fx7_ratio();
-            if (r != te2_geo) { for (uint32_t i = 0; i < te2s_n; i++) te2_geom(te2s_rw[i], r); te2_geo = r; lcd_out = (r == 3 && FX7_SCALE) ? 399u : 0u; lcd_w = 0u; hist_win_tick(1); fx7_regeo++; }
+            if (r != te2_geo) { for (uint32_t i = 0; i < te2s_n; i++) te2_geom(te2s_rw[i], r); te2_geo = r; lcd_out = (r == 3 && FX7_SCALE) ? 377u : 0u; lcd_w = 0u; hist_win_tick(1); fx7_regeo++; }
         }
         if (te2r_run && pset_armed && !te2p_n && lv && !decl_gate()) {
             for (uint32_t ii = 0; ii < 8u; ii++)
@@ -3874,7 +3875,7 @@ static void ctl_apply(uint32_t now, uint32_t since)
                          * (B1477: 438 r. => cerne pruhy 21+21) ⇒ black bars ~98/99 r. */
                         MEM(rw + 0x40u) = DSQ_NUM;
                         MEM(rw + 0x44u) = DSQ_DEN;
-                        if (FX6_T1) { int r = fx7_ratio(); te2_geom(rw, r); te2_geo = r; lcd_out = (r == 3 && FX7_SCALE) ? 399u : 0u; lcd_w = 0u; }   /* FX23: vystup 720 ⇒ okno 720. FX22: okno histogramu = sirka vystupu orezove cesty (FX21: maska 0x80 = histogram, okno 720 > vystup 714) */   /* FX6 T1 / FX7 T2 */
+                        if (FX6_T1) { int r = fx7_ratio(); te2_geom(rw, r); te2_geo = r; lcd_out = (r == 3 && FX7_SCALE) ? 377u : 0u; lcd_w = 0u; }   /* FX23: vystup 720 ⇒ okno 720. FX22: okno histogramu = sirka vystupu orezove cesty (FX21: maska 0x80 = histogram, okno 720 > vystup 714) */   /* FX6 T1 / FX7 T2 */
                         hist_win_tick(1);   /* B1526: okno histogramu uvnitr vystupu PRED initem */
                         if ((uint32_t)MEM(rw + 0x08u) == TE2R_VIN) te2p_rows++;   /* read-back */
                         if (!te2r_row) te2r_row = rw;
