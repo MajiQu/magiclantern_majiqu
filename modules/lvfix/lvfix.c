@@ -4777,7 +4777,11 @@ static void fx8_step(uint32_t now)
     if (!eeko_crop_on) { same = 0; return; }
     if (!fx17_t0) fx17_t0 = now ? now : 1u;
     if (!fx17_have && now - fx17_t0 > 15000u && lv && !LV_PAUSED) fx17_snap(now, 0);
-    if (lv_dispsize != 1 || ml_shutdown_requested) { if (eeko_crop_on) fx40_why = ml_shutdown_requested ? 6u : 40u + (uint32_t)lv_dispsize; eeko_crop_patch(0); same = 0; return; }   /* FX9: i pri vypinani */
+    if (ml_shutdown_requested || (FX8_SRC && lv_dispsize != 1)) { if (eeko_crop_on) fx40_why = ml_shutdown_requested ? 6u : 40u + (uint32_t)lv_dispsize; eeko_crop_patch(0); same = 0; return; }
+    /* FX45 (07.10., user: po navratu na 4.1K 16:9 vzdy opravena varianta): pri zoomu patch + te2 NECHAT — oba patche jen rozsiruji Canonovu
+     * podminku mi1 == 5/6 (x5/x10) na >= 1 ⇒ v x5/x10 beze zmeny chovani (pravidlo „mimo x1 pryc“ platilo pro patch zdroje FX8_SRC).
+     * crop_rec aplikuje preset zoomem x1→x5→x1 ⇒ x1 init (prikaz 2) si nacte orez + patch jako pri bootu. V zoomu jen bez pojistky. */
+    if (lv_dispsize != 1) { same = 0; return; }   /* FX9: i pri vypinani */
     if (!lv || LV_PAUSED || gui_menu_shown()) { same = 0; return; }
     uint32_t p = MEM(0xC0F04508u);
     if (p == lp) same++; else same = 0;
