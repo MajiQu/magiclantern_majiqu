@@ -1035,6 +1035,11 @@ static volatile uint32_t fx38_c13 = 0, fx38_c14 = 0;
  * (1-snimkove samo-zotaveni nechat). Zatim mimo REC / prehravac / serii. */
 static volatile uint32_t fx39_hang = 0, fx39_rw = 0, fx39_fail = 0, fx39_t = 0;
 static void fx39_rearm(void);
+/* FX41b (M1 agent 07.10.): pasivni snimek bloku registru ch 0x13/0x14 (C0F26300..7C, C0F26400..7C) + 0x2D328/2C + C0F26808 —
+ * [0] zdravy STOP (~20 s), [1] prvni visici STOP (pred previnutim) ⇒ hledat citac zbytku (ocasy L1–L4) a konecne p13 zdrave. */
+static uint32_t fx41_blk[2][66]; static volatile uint32_t fx41_have = 0, fx41_t[2];
+static void fx41_snap(int k) { for (int i = 0; i < 32; i++) { fx41_blk[k][i] = MEM(0xC0F26300u + 4u * i); fx41_blk[k][32 + i] = MEM(0xC0F26400u + 4u * i); }
+    fx41_blk[k][64] = MEM(0x2D328u) | (MEM(0x2D32Cu) << 8); fx41_blk[k][65] = MEM(0xC0F26808u); fx41_t[k] = (uint32_t)get_ms_clock(); fx41_have |= 1u << k; }
 /* PX7 (04.10.): prah zdraveho FIRE (celych snimku developu za s). Dosud 12 (boot: nezdravy 7–8 sn/s). Data: ~110 zaznamu
  * „PO REC“ v LVR = zdravy 24–34, nikdy min; PX6 navrat do 1x3 prosel s 13 ⇒ user: 1x3 laggy, pak zaseknute ⇒ 20. */
 #define FIRE_FULL_MIN 20u
@@ -1267,8 +1272,8 @@ static void sw_stop_wait(uint32_t *b)
         if (MEM(0x2D328u)) fx38_c13++;
         if (MEM(0x2D32Cu)) fx38_c14++;
         {   int hang = ((MEM(0xC0F26300u) & 1u) && !MEM(0x2D328u)) || ((MEM(0xC0F26400u) & 1u) && !MEM(0x2D32Cu));   /* FX39 */
-            if (!hang) fx39_hang = 0;
-            else if (++fx39_hang >= 2u && lvfix_on && !RECORDING && !ps.on && !ser_on) { fx39_rearm(); fx39_hang = 0; } }
+            if (!hang) { fx39_hang = 0; if (!(fx41_have & 1u) && sw_n > 480u) fx41_snap(0); }   /* FX41b: zdravy ~20 s */
+            else if (++fx39_hang >= 2u && lvfix_on && !RECORDING && !ps.on && !ser_on) { if (!(fx41_have & 2u)) fx41_snap(1); fx39_rearm(); fx39_hang = 0; } }
         l18 = h; }
     if (ser_on) { uint32_t c1 = (uint32_t)shamem_read(0xC0F05024u); ser_conn1_last = c1; if (c1 == 0x0Eu && !e3_route) ser_conn1_bad++; }   /* SER1: conn 1 mimo test */
     if (e2_state == 2u) e2_rollback();                                        /* PLAY2 */
@@ -6163,6 +6168,14 @@ static void hm_lv_step(uint32_t now)
 }
 static void hd_log_step(uint32_t now)   /* z rl_task: 1× za epizodu, 5 s od zacatku */
 {
+    {   static uint32_t lh = 0;   /* FX41b: snimky bloku 0x13/0x14 */
+        if ((fx41_have & ~lh) && fio_ok()) { FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
+            if (f) { static char b[1400]; for (int k = 0; k < 2; k++) if ((fx41_have & ~lh) & (1u << k)) { int n = snprintf(b, sizeof(b), "t=%d FX41b BLOK %s t=%d | c %x h18 %x\n  13:", (int)now,
+                         k ? "VISI" : "ZDRAVY", (int)fx41_t[k], (unsigned)fx41_blk[k][64], (unsigned)fx41_blk[k][65]);
+                     for (int i = 0; i < 32; i++) n += snprintf(b + n, sizeof(b) - n, " %x", (unsigned)fx41_blk[k][i]);
+                     n += snprintf(b + n, sizeof(b) - n, "\n  14:"); for (int i = 0; i < 32; i++) n += snprintf(b + n, sizeof(b) - n, " %x", (unsigned)fx41_blk[k][32 + i]);
+                     n += snprintf(b + n, sizeof(b) - n, "\n"); FIO_WriteFile(f, b, n); }
+                FIO_CloseFile(f); lh = fx41_have; } } }
     {   static uint32_t ln = 0;   /* FX40: kazde vypnuti patche ⇒ radek s duvodem */
         if (fx40_n != ln && fio_ok()) { FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
             if (f) { char b[140]; int n = snprintf(b, sizeof(b), "t=%d FX40 PATCH VYP #%d duvod %d (1 off 2 nativ 3 vypinac 4x zoom 6 vypinani 5 pojistka) t=%d geo pred %d | dispsize %d menu %d\n",
