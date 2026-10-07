@@ -2930,6 +2930,12 @@ static struct menu_entry cm_menu[];
 static const int    cm_57w[4] = { 1920, 1808, 1808, 1360 };
 static const int    cm_57h[4] = { 2340, 2268, 2300, 2296 };
 static const char * cm_arn[4] = { "2.46:1", "2.39:1", "2.35:1", "16:9" };
+/* CM50 (07.10., user): Preset = KONKRETNI rozliseni + JEDEN pomer (ne Danneho Highest/Higher × Aspect). Tabulka = jediny zdroj;
+ * menu z ni jen cte (pozdeji pujde i pohled „napred pomer“). Jmeno = sirka × 3 v K + pomer. Jen presety s odladenym nahledem. */
+typedef struct { const char * name; int ar; } cm_p13_t;
+static const cm_p13_t cm_p13[] = { { "5.7K 2.46", 0 }, { "4.1K 16:9", 3 } };
+#define CM_P13_N ((int)(sizeof(cm_p13) / sizeof(cm_p13[0])))
+static int cm_p13_idx(void) { for (int i = 0; i < CM_P13_N; i++) if (cm_p13[i].ar == (cm_ar & 3)) return i; return -1; }
 
 /* PX1 (04.10.): docasny rezim pro prehravac lvfix (crop_mood_play) — jen RAM, config crop.cm_mode se nemeni
  * (vypnuti foťaku behem prehravani ⇒ po startu puvodni rezim). 0 = zadny, 1 = 1x3 5.7K 2.46, 2 = 3x3 1080p 3:2. */
@@ -3018,7 +3024,7 @@ static MENU_UPDATE_FUNC(cm_main_update)
     if (!cm_mode) { MENU_SET_VALUE("OFF"); MENU_SET_ENABLED(0); MENU_SET_HELP("OFF = sensor set by the old Presets menu."); return; }
     /* podmenu jen pro rezim (jako EOSM) */
     struct menu_entry * c = cm_menu[0].children;
-    c[1].shidden = (cm_mode != 1);   /* Aspect ratio: jen 5.7K (3:2 je dano presetem) */
+    c[1].shidden = 1;   /* CM50: Aspect ratio skryte — pomer je soucast presetu */
     if (cm_mode == 2) {
         int f = fps_get_current_x1000();
         MENU_SET_VALUE("1080p 3:2 3x3");
@@ -3027,7 +3033,8 @@ static MENU_UPDATE_FUNC(cm_main_update)
         if (lv && !is_1080p()) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Set Canon movie mode to 1080p.");
         return;
     }
-    MENU_SET_VALUE("5.7K 1x3");
+    int pi = cm_p13_idx();
+    if (pi >= 0) MENU_SET_VALUE("%s 1x3", cm_p13[pi].name); else MENU_SET_VALUE("5.7K %s 1x3", cm_arn[cm_ar & 3]);   /* CM50 */
     MENU_SET_ENABLED(1);
     cm_help(info);
     crop_update(entry, info);   /* varovani zoom x1 / 1080p jako Presets */
@@ -3035,9 +3042,20 @@ static MENU_UPDATE_FUNC(cm_main_update)
 static MENU_UPDATE_FUNC(cm_preset_update)
 {
     if (cm_mode == 2) { MENU_SET_VALUE("1080p 3:2"); MENU_SET_HELP("1920x1280 · 3:2 · native 1080p readout (no crop_rec)"); return; }
-    MENU_SET_VALUE("5.7K");
+    int pi = cm_p13_idx();   /* CM50 */
+    if (pi >= 0) MENU_SET_VALUE("%s", cm_p13[pi].name);
+    else { MENU_SET_VALUE("5.7K %s", cm_arn[cm_ar & 3]); MENU_SET_WARNING(MENU_WARN_ADVICE, "Not in the tested list - choose a preset."); }
     cm_help(info);
     if (!cm_mode) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Crop mood is OFF.");
+}
+static MENU_SELECT_FUNC(cm_preset_select)   /* CM50: listovani tabulkou cm_p13 (jen 1x3) */
+{
+    if (cm_mode != 1) return;
+    int i = cm_p13_idx(); if (i < 0) i = (delta > 0) ? -1 : 0;
+    i += delta; while (i < 0) i += CM_P13_N; while (i >= CM_P13_N) i -= CM_P13_N;
+    cm_preset = i; cm_ar = cm_p13[i].ar;
+    cm_sync();
+    cm_mlv_set();
 }
 static MENU_SELECT_FUNC(cm_ar_select)
 {
@@ -3103,8 +3121,8 @@ static struct menu_entry cm_menu[] =
         .help2      = "Only finished, tested settings. Q: settings.",
         .submenu_width = 710,
         .children =  (struct menu_entry[]) {
-            { .name = "Preset",       .priv = &cm_preset, .max = 0, .update = cm_preset_update, .icon_type = IT_DICE,
-              .help = "Preset of the selected mode." },
+            { .name = "Preset",       .priv = &cm_preset, .max = 1, .select = cm_preset_select, .update = cm_preset_update, .icon_type = IT_DICE,
+              .help = "Resolution and aspect ratio of the selected mode (tested presets only)." },   /* CM50 */
             { .name = "Aspect ratio", .priv = &cm_ar,     .max = 3, .select = cm_ar_select, .update = cm_ar_update, .icon_type = IT_DICE,
               .choices = CHOICES("2.46:1", "2.39:1", "2.35:1", "16:9"),
               .help = "Crop of the same 5.7K sensor readout (smaller files)." },
