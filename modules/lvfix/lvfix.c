@@ -1021,6 +1021,7 @@ static volatile uint32_t dv_lastp = 0, dv_lastrows = 0, dv_full = 0, dv_part = 0
 /* FX36 (07.10., user: v 16:9 orezu „mini zaseky“ = vynechane snimky) — PASIVNI mereni plynulosti po snimcich (STOP list): kumulativne
  * develop vynechal (ukazatel ch 0x0A beze zmeny) a LCD nove snimky (ch5 C0F04508 presel do jineho ze 4 display bufferu). Osa 1×/s v ht[]. */
 static volatile uint32_t fx36_dvd = 0, fx36_lcd = 0, fx36_lcd_k = 9;
+static volatile uint32_t is13_cache = 0;   /* B1508: zivy 6804 = rezim 1x3 (ctl uloha) — FX46 deklarace driv kvuli STOP hacku */
 /* FX37 (07.10.): FX36 = 16:9 30 s plynule (lcd = sw, dvd 0), pak zamrz s ZDRAVYM ch4 a developem 25 celych/s (fz 7) ⇒ develop zpracovava STARA data.
  * Vstup developu = pyramida/Shrek zapisovaci kanaly 0x13/0x14 (C0F26308/C0F26408; 26.09. SHREK1[W]/SHREK2[W] nedobehl). Po snimcich: ukazatel beze zmeny = kanal stal. */
 static volatile uint32_t fx37_s13 = 0, fx37_s14 = 0;
@@ -1283,7 +1284,8 @@ static void sw_stop_wait(uint32_t *b)
                 e->t = (uint32_t)get_us_clock(); e->ch4p = MEM(0xC0F04408u); e->ch4st = (uint8_t)(MEM(0xC0F04400u) & 1u); e->p13 = MEM(0xC0F26308u); e->p14 = MEM(0xC0F26408u);
                 e->p0a = MEM(0xC0F04A08u); e->r = (uint8_t)((MEM(0xC0F26300u) & 1u) | ((MEM(0xC0F26400u) & 1u) << 1)); e->c = (uint8_t)((MEM(0x2D328u) ? 1u : 0u) | (MEM(0x2D32Cu) ? 2u : 0u)); e->h = (uint8_t)hang;
                 {   static uint32_t warm = 0, prevh = 0;   /* FX44: vyzbrojit az po 10 s zdraveho FIRE (FX43: falesny zachyt prechodu nativ→FIRE pri bootu) */
-                    if (!hang && IS13V((uint32_t)shamem_read(0xC0F06804u))) warm++; else if (!hang) warm = 0;
+                    if (!hang && is13_cache) warm++; else if (!hang) warm = 0;   /* FX46: ZADNY shamem_read v STOP hacku (FX44/45: per-snimek shamem_read
+                                                                     * zdrzel okno STOP→START ⇒ sady pyramidy A/B se prestaly stridat, s13 436/30 s vs 4–19) */
                     if (hang && !prevh && warm >= 240u) { fx44_ep++; fx44_t = (uint32_t)get_ms_clock(); fx44_p13 = e->p13; fx44_p14 = e->p14; fx44_r = e->r; fx44_ch4 = e->ch4p; }
                     if (hang && warm >= 240u && !fx42_have && !fx42_dump_at) fx42_dump_at = fx42_n + 8u;
                     prevh = (uint32_t)hang; }   /* zachytit i 8 snimku PO zacatku (1. epizoda) */
@@ -1530,7 +1532,7 @@ static volatile int dm_armed = 0;
  *   kruh 1024, a hlavne: sber se ARMUJE az pri prepnuti do 1x3 a ZASTAVI se,
  *   kdyz je kruh plny ⇒ dostaneme presne to okno, ktere nas zajima. */
 static volatile uint32_t dm_lv[1024], dm_cap[1024], dm_hiv[1024];
-static volatile uint32_t dmc_stop = 0, dmc_herr = 0, dmc_dl = 0, dmc_shw = 0, dmc_shd = 0, is13_cache = 0;
+static volatile uint32_t dmc_stop = 0, dmc_herr = 0, dmc_dl = 0, dmc_shw = 0, dmc_shd = 0;   /* is13_cache presunut nahoru (FX46) */
 
 static volatile uint32_t s15_n = 0;                      /* single-write na C0F115xx */
 
@@ -3826,6 +3828,7 @@ static void lvfix_native_tick(uint32_t now)
 {
     static uint32_t t_nat = 0;
     if (!lv || lv_dispsize != 1 || IS13V((uint32_t)shamem_read(0xC0F06804u))) { t_nat = 0; return; }
+    if (gui_menu_shown()) { t_nat = 0; return; }   /* FX46: v otevrenem menu (1x3 vybrany, LV jeste nativ) neprepinat — FX45: patch ZAP/VYP kazdych 50 ms */
     if (!t_nat) { t_nat = now ? now : 1; return; }
     if (now - t_nat < 2500u) return;
     if (!te2s_n && !pset_armed && !hw_have && !eeko_crop_on) return;
@@ -3905,7 +3908,7 @@ static void ctl_apply(uint32_t now, uint32_t since)
             int r = fx7_ratio();
             if (r != te2_geo) { for (uint32_t i = 0; i < te2s_n; i++) te2_geom(te2s_rw[i], r); te2_geo = r; lcd_out = (r == 3 && FX7_SCALE) ? 377u : 0u; lcd_w = 0u; hist_win_tick(1); fx7_regeo++; }
         }
-        if (te2r_run && pset_armed && !te2p_n && lv && !decl_gate()) {
+        if (te2r_run && pset_armed && !te2p_n && lv && !decl_gate() && !gui_menu_shown()) {   /* FX46: ne v menu (smycka s native_tick) */
             for (uint32_t ii = 0; ii < 8u; ii++)
                 for (uint32_t jj = 0; jj < 8u; jj++) {
                     uint32_t rw = (TE2R_BASE + ii * 0x488u + jj * 0xE8u) | 0x40000000u;   /* FX41: NECACHOVANY alias — EEKO (jine jadro) cte RAM; cachovane zapisy
