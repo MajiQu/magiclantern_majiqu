@@ -3024,7 +3024,7 @@ static MENU_UPDATE_FUNC(cm_main_update)
     if (!cm_mode) { MENU_SET_VALUE("OFF"); MENU_SET_ENABLED(0); MENU_SET_HELP("OFF = sensor set by the old Presets menu."); return; }
     /* podmenu jen pro rezim (jako EOSM) */
     struct menu_entry * c = cm_menu[0].children;
-    c[1].shidden = 1;   /* CM50: Aspect ratio skryte — pomer je soucast presetu */
+    c[1].shidden = (cm_mode != 1);   /* CM51: Aspect ratio VIDET (jen 1x3), ale jen pro cteni — pomer dava preset */
     if (cm_mode == 2) {
         int f = fps_get_current_x1000();
         MENU_SET_VALUE("1080p 3:2 3x3");
@@ -3043,6 +3043,7 @@ static MENU_UPDATE_FUNC(cm_preset_update)
 {
     if (cm_mode == 2) { MENU_SET_VALUE("1080p 3:2"); MENU_SET_HELP("1920x1280 · 3:2 · native 1080p readout (no crop_rec)"); return; }
     int pi = cm_p13_idx();   /* CM50 */
+    if (pi >= 0 && cm_preset != pi) cm_preset = pi;   /* CM51: seznam ukazuje priv */
     if (pi >= 0) MENU_SET_VALUE("%s", cm_p13[pi].name);
     else { MENU_SET_VALUE("5.7K %s", cm_arn[cm_ar & 3]); MENU_SET_WARNING(MENU_WARN_ADVICE, "Not in the tested list - choose a preset."); }
     cm_help(info);
@@ -3057,16 +3058,13 @@ static MENU_SELECT_FUNC(cm_preset_select)   /* CM50: listovani tabulkou cm_p13 (
     cm_sync();
     cm_mlv_set();
 }
-static MENU_SELECT_FUNC(cm_ar_select)
+static MENU_SELECT_FUNC(cm_ar_select)   /* CM51: jen pro cteni — pomer meni Preset */
 {
-    int r = (cm_ar & 3) + delta; while (r < 0) r += 4; while (r > 3) r -= 4;
-    cm_ar = r;
-    cm_sync();
-    cm_mlv_set();
 }
 static MENU_UPDATE_FUNC(cm_ar_update)
 {
     MENU_SET_VALUE("%s", cm_arn[cm_ar & 3]);
+    MENU_SET_RINFO("by preset");
     cm_help(info);
     if (!cm_mode) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Crop mood is OFF.");
 }
@@ -3122,10 +3120,11 @@ static struct menu_entry cm_menu[] =
         .submenu_width = 710,
         .children =  (struct menu_entry[]) {
             { .name = "Preset",       .priv = &cm_preset, .max = 1, .select = cm_preset_select, .update = cm_preset_update, .icon_type = IT_DICE,
+              .choices = CHOICES("5.7K 2.46", "4.1K 16:9"),   /* CM51: seznam jako Crop mood OFF/1x3/3x3 — MUSI odpovidat cm_p13[] */
               .help = "Resolution and aspect ratio of the selected mode (tested presets only)." },   /* CM50 */
             { .name = "Aspect ratio", .priv = &cm_ar,     .max = 3, .select = cm_ar_select, .update = cm_ar_update, .icon_type = IT_DICE,
               .choices = CHOICES("2.46:1", "2.39:1", "2.35:1", "16:9"),
-              .help = "Crop of the same 5.7K sensor readout (smaller files)." },
+              .help = "Given by the preset (read only)." },
             { .name = "Frame rate",   .priv = &cm_fps,    .max = 0, .update = cm_fps_update,  .icon_type = IT_DICE,
               .help = "Only tested frame rates are listed." },
             { .name = "Bit depth",    .priv = &bitdepth_cfg, .max = 4, .update = cm_bits_update, .icon_type = IT_DICE,
