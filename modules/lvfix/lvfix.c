@@ -1037,6 +1037,11 @@ static volatile uint32_t fx39_hang = 0, fx39_rw = 0, fx39_fail = 0, fx39_t = 0;
 static void fx39_rearm(void);
 /* FX41b (M1 agent 07.10.): pasivni snimek bloku registru ch 0x13/0x14 (C0F26300..7C, C0F26400..7C) + 0x2D328/2C + C0F26808 —
  * [0] zdravy STOP (~20 s), [1] prvni visici STOP (pred previnutim) ⇒ hledat citac zbytku (ocasy L1–L4) a konecne p13 zdrave. */
+/* FX42 (07.10., FX41: po zviseni 262× rearm, p13 STEJNY ⇒ Shrek neprodukuje vubec): kruh 48 snimku pri STOP + rearm max 3× za epizodu. */
+#define FX42_N 48
+typedef struct { uint32_t t, ch4p, p13, p14, p0a; uint8_t ch4st, r, c, h; } fx42_e;
+static fx42_e fx42_r[FX42_N]; static volatile uint32_t fx42_n = 0, fx42_dump_at = 0, fx42_ep = 0, fx42_giveup = 0;
+static fx42_e fx42_d[FX42_N]; static volatile uint32_t fx42_have = 0;
 static uint32_t fx41_blk[2][66]; static volatile uint32_t fx41_have = 0, fx41_t[2];
 static void fx41_snap(int k) { for (int i = 0; i < 32; i++) { fx41_blk[k][i] = MEM(0xC0F26300u + 4u * i); fx41_blk[k][32 + i] = MEM(0xC0F26400u + 4u * i); }
     fx41_blk[k][64] = MEM(0x2D328u) | (MEM(0x2D32Cu) << 8); fx41_blk[k][65] = MEM(0xC0F26808u); fx41_t[k] = (uint32_t)get_ms_clock(); fx41_have |= 1u << k; }
@@ -1272,8 +1277,15 @@ static void sw_stop_wait(uint32_t *b)
         if (MEM(0x2D328u)) fx38_c13++;
         if (MEM(0x2D32Cu)) fx38_c14++;
         {   int hang = ((MEM(0xC0F26300u) & 1u) && !MEM(0x2D328u)) || ((MEM(0xC0F26400u) & 1u) && !MEM(0x2D32Cu));   /* FX39 */
-            if (!hang) { fx39_hang = 0; if (!(fx41_have & 1u) && sw_n > 480u) fx41_snap(0); }   /* FX41b: zdravy ~20 s */
-            else if (++fx39_hang >= 2u && lvfix_on && !RECORDING && !ps.on && !ser_on) { if (!(fx41_have & 2u)) fx41_snap(1); fx39_rearm(); fx39_hang = 0; } }
+            {   fx42_e *e = &fx42_r[fx42_n % FX42_N]; fx42_n++;   /* FX42: kruh po snimcich */
+                e->t = (uint32_t)get_us_clock(); e->ch4p = MEM(0xC0F04408u); e->ch4st = (uint8_t)(MEM(0xC0F04400u) & 1u); e->p13 = MEM(0xC0F26308u); e->p14 = MEM(0xC0F26408u);
+                e->p0a = MEM(0xC0F04A08u); e->r = (uint8_t)((MEM(0xC0F26300u) & 1u) | ((MEM(0xC0F26400u) & 1u) << 1)); e->c = (uint8_t)((MEM(0x2D328u) ? 1u : 0u) | (MEM(0x2D32Cu) ? 2u : 0u)); e->h = (uint8_t)hang;
+                if (hang && !fx42_have && !fx42_dump_at) fx42_dump_at = fx42_n + 8u;   /* zachytit i 8 snimku PO zacatku (jen 1. epizoda) */
+                if (fx42_dump_at && fx42_n >= fx42_dump_at && !fx42_have) { for (uint32_t i = 0; i < FX42_N; i++) fx42_d[i] = fx42_r[(fx42_n + i) % FX42_N]; fx42_have = 1; } }
+            if (!hang) { fx39_hang = 0; fx42_ep = 0; if (!(fx41_have & 1u) && sw_n > 480u) fx41_snap(0); }   /* FX41b: zdravy ~20 s */
+            else if (++fx39_hang >= 2u && lvfix_on && !RECORDING && !ps.on && !ser_on) { if (!(fx41_have & 2u)) fx41_snap(1);
+                if (fx42_ep < 3u) { fx39_rearm(); fx42_ep++; } else if (fx42_ep == 3u) { fx42_ep++; fx42_giveup++; }   /* FX42: max 3× za epizodu */
+                fx39_hang = 0; } }
         l18 = h; }
     if (ser_on) { uint32_t c1 = (uint32_t)shamem_read(0xC0F05024u); ser_conn1_last = c1; if (c1 == 0x0Eu && !e3_route) ser_conn1_bad++; }   /* SER1: conn 1 mimo test */
     if (e2_state == 2u) e2_rollback();                                        /* PLAY2 */
@@ -6168,6 +6180,14 @@ static void hm_lv_step(uint32_t now)
 }
 static void hd_log_step(uint32_t now)   /* z rl_task: 1× za epizodu, 5 s od zacatku */
 {
+    {   static int done = 0; static uint32_t lg = 0;   /* FX42: kruh pri 1. zviseni + vzdani rearm */
+        if (fx42_giveup != lg && fio_ok()) { FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
+            if (f) { char b[100]; int n = snprintf(b, sizeof(b), "t=%d FX42 REARM NEPOMOHL (3×) epizoda %d | rearm ok %d\n", (int)now, (int)fx42_giveup, (int)fx39_rw); FIO_WriteFile(f, b, n); FIO_CloseFile(f); lg = fx42_giveup; } }
+        if (fx42_have && !done && fio_ok()) { done = 1; FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
+            if (f) { static char b[4400]; int n = snprintf(b, sizeof(b), "t=%d FX42 KRUH 48 snimku (dt_us ch4st ch4p p13 p14 0A r c hang):\n", (int)now);
+                for (int i = 0; i < FX42_N && n < (int)sizeof(b) - 80; i++) { fx42_e *e = &fx42_d[i];
+                    n += snprintf(b + n, sizeof(b) - n, " %d %d %x %x %x %x %d %d %d\n", i ? (int)(e->t - fx42_d[i - 1].t) : 0, e->ch4st, (unsigned)e->ch4p, (unsigned)e->p13, (unsigned)e->p14, (unsigned)e->p0a, e->r, e->c, e->h); }
+                FIO_WriteFile(f, b, n); FIO_CloseFile(f); } } }
     {   static uint32_t lh = 0;   /* FX41b: snimky bloku 0x13/0x14 */
         if ((fx41_have & ~lh) && fio_ok()) { FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
             if (f) { static char b[1400]; for (int k = 0; k < 2; k++) if ((fx41_have & ~lh) & (1u << k)) { int n = snprintf(b, sizeof(b), "t=%d FX41b BLOK %s t=%d | c %x h18 %x\n  13:", (int)now,
