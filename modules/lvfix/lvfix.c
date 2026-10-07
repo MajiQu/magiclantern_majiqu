@@ -4483,7 +4483,7 @@ static void fx7d_step(uint32_t now)
  * zaznamena {addr, val, LR, lv_dispsize, ts} a sama provede puvodni zapis (stin + MMIO). Kruh ET_N udalosti. v257 substituce VYP (mode 0).
  * Faze: B = x1 s orezovym patchem od zapisu patche; C = x1 po pojistce (bez patche, reference); A = vstup do x10 (Canon nativni orez).
  * Kazda faze ⇒ souhrn unikatnich C0Fxxxxx registru (prvni/posledni hodnota, pocet, LR) ⇒ 1× ML/LOGS/ETR_x.TXT (jen kdyz LV bezi, ne pri vypinani). */
-#define FX20_ON 1   /* FX30: tracer ZAP s dynamickou pameti. FX21: tracer VYP (data mame; s nim dioda po vypnuti — hacek zustava v EEKO; nazvy souboru %c v ML snprintf nefunguje) */
+#define FX20_ON 0   /* FX31: tracer VYP (FX30 s tracerem NEzamrzl ⇒ test: je zasek FX26 casovanim/.bss?). FX30: tracer ZAP s dynamickou pameti. FX21: tracer VYP (data mame; s nim dioda po vypnuti — hacek zustava v EEKO; nazvy souboru %c v ML snprintf nefunguje) */
 /* FX30 (06.10. noc): tracer s DYNAMICKOU pameti (pravidlo feedback_zadna_velka_staticka_pole_v_modulu — FX20 static 327 kB ⇒ dioda).
  * Buffer fio_malloc az pri 1. fazi, hacek instalovan az tehdy; po posledni fazi / pri vypinani hacek pryc (puvodni slovo) a buffer uvolnen. */
 #define ET_N 16384u
