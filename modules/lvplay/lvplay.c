@@ -1818,6 +1818,14 @@ static int pl_optest = 0;
 #define PU_BOT_H 48   /* PU2: spodni lista */
 #define TB COLOR_TRANSPARENT_BLACK   /* PU2: pozadi lisu a textu prehravace (test PU1 „A“) */
 static const uint32_t pu_val[6] = { 0x00000000u, 0x01000000u, 0x02000000u, 0x03000000u, 0x01100000u, 0x00100000u };
+/* PU3 (08.10., user: „pozadi prvku je jen oramovani, ne jednotny podklad“): listu po nakresleni neco smaze (zustane jen pozadi textu)
+ * ⇒ kazdych 200 ms dobarvit v lisach JEN prazdne pixely (COLOR_EMPTY) na TB — texty se neprekresluji ⇒ zadne blikani. */
+static void pu_bars_fill_holes(void)
+{
+    uint8_t *bv = bmp_vram(); if (!bv) return;
+    for (int y = 0; y < 480; y++) { if (y == PU_TOP_H) y = 480 - PU_BOT_H;
+        uint8_t *r = bv + y * BMPPITCH; for (int x = 0; x < 720; x++) if (r[x] == COLOR_EMPTY) r[x] = TB; }
+}
 static void pu_palette(void)
 {
     for (int k = 0; k < 6; k++) { int i = PU_SLOT0 + k; LCD_Palette[i * 3 + 2] = pu_val[k];
@@ -1905,6 +1913,7 @@ static void pl_draw(uint32_t now)
      * (test PU1: A nejlepsi); text ma stejne pozadi ⇒ zadny tmavsi obdelnik kolem pismen. Mimo lisy jen docasne zpravy/napoveda (taky TB). */
     if (vis != last_vis) { pl_bars_clear(); last_vis = vis; if (vis) { bmp_fill(TB, 0, 0, 720, PU_TOP_H); bmp_fill(TB, 0, 480 - PU_BOT_H, 720, PU_BOT_H); } }
     if (!vis) return;
+    {   static uint32_t lh = 0; if (now - lh >= 200u) { lh = now; pu_bars_fill_holes(); } }   /* PU3 */
     /* nahore — 1 radek (PL14): stav, klip n/N, info; pri prehravani tlumene barvy (nizsi „opacita“) */
     int playing = !pl_pause && !pl_switching && !pl_loading;
     int idle = playing && now - pl_key_t > 2500u;   /* PL18: po chvili bez klaves jeste tlumeneji */
@@ -1938,9 +1947,9 @@ static void pl_draw(uint32_t now)
     uint32_t cur = (!pl_switching && pl_cur_fr >= fr0) ? pl_cur_fr - fr0 : 0, tot = frl - fr0 + 1u;
     if (pl_switching) { snprintf(a, sizeof(a), "--:--"); snprintf(b, sizeof(b), "--:--"); }
     else { pl_tc(a, sizeof(a), pl_fr_ms(cur)); pl_tc(b, sizeof(b), pl_fr_ms(tot)); }
-    bmp_printf(FONT(FONT_MED, fg, TB), 20, 436, "%s ", a);
+    bmp_printf(FONT(FONT_SMALL, fg, TB), 20, 442, "%s ", a);   /* PU3: casy mensim pismem (user) */
     bmp_printf(FONT(FONT_SMALL, dim, TB), 290, 442, "%s", pl_mode_txt());
-    bmp_printf(FONT(FONT_MED, fg, TB), 640, 436, "%s", b);
+    bmp_printf(FONT(FONT_SMALL, fg, TB), 700 - bmp_string_width(FONT(FONT_SMALL, fg, TB), b), 442, "%s", b);
     {   const int x0 = 20, w = 680, y = 466;
         int p = tot > 1u ? (int)((uint64_t)cur * (uint32_t)w / (tot - 1u)) : 0; if (p > w) p = w;
         static int lp = -1;
