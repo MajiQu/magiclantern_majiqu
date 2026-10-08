@@ -2932,8 +2932,8 @@ static const int    cm_57h[4] = { 2340, 2268, 2300, 2296 };
 static const char * cm_arn[4] = { "2.46:1", "2.39:1", "2.35:1", "16:9" };
 /* CM50 (07.10., user): Preset = KONKRETNI rozliseni + JEDEN pomer (ne Danneho Highest/Higher × Aspect). Tabulka = jediny zdroj;
  * menu z ni jen cte (pozdeji pujde i pohled „napred pomer“). Jmeno = sirka × 3 v K + pomer. Jen presety s odladenym nahledem. */
-typedef struct { const char * name; int ar; } cm_p13_t;
-static const cm_p13_t cm_p13[] = { { "5.7K 2.46", 0 }, { "4.1K 16:9", 3 } };
+typedef struct { const char * name; int ar; const char * res; } cm_p13_t;   /* CM52 (#19): res = sirka zaznamu ×3 v K (jako Danne) pro hlavni radek */
+static const cm_p13_t cm_p13[] = { { "5.7K 2.46", 0, "5.7K" }, { "4.1K 16:9", 3, "4.1K" } };
 #define CM_P13_N ((int)(sizeof(cm_p13) / sizeof(cm_p13[0])))
 static int cm_p13_idx(void) { for (int i = 0; i < CM_P13_N; i++) if (cm_p13[i].ar == (cm_ar & 3)) return i; return -1; }
 
@@ -3034,7 +3034,7 @@ static MENU_UPDATE_FUNC(cm_main_update)
         return;
     }
     int pi = cm_p13_idx();
-    if (pi >= 0) MENU_SET_VALUE("%s 1x3", cm_p13[pi].name); else MENU_SET_VALUE("5.7K %s 1x3", cm_arn[cm_ar & 3]);   /* CM50 */
+    if (pi >= 0) MENU_SET_VALUE("%s 1x3", cm_p13[pi].res); else MENU_SET_VALUE("5.7K %s 1x3", cm_arn[cm_ar & 3]);   /* CM50; CM52 #19: „4.1K 1x3“ / „5.7K 1x3“ */
     MENU_SET_ENABLED(1);
     cm_help(info);
     crop_update(entry, info);   /* varovani zoom x1 / 1080p jako Presets */
@@ -3424,7 +3424,8 @@ static uint32_t cm_ov_addr[4]; static int cm_ov_ret[4] = { -1, -1, -1, -1 };
 static void cm_ov_draw(int full)
 {
     static const char * const dt[4] = { "", ".", "..", "..." };   /* PX5: nabihajici tecky misto |/-\ */
-    const char * m = CM_EFF == 1 ? "5.7K 1x3" : CM_EFF == 2 ? "1080p 3:2 3x3" : "OFF";
+    int pi = cm_p13_idx(); char m1[16]; snprintf(m1, sizeof(m1), "%s 1x3", pi >= 0 ? cm_p13[pi].res : "5.7K");   /* CM52 #19: „4.1K 1x3“ */
+    const char * m = CM_EFF == 1 ? m1 : CM_EFF == 2 ? "1080p 3:2 3x3" : "OFF";
     char t[24]; snprintf(t, sizeof(t), "Applying%s", dt[(get_ms_clock() / 350) & 3]);
     int f1 = FONT(FONT_LARGE, COLOR_WHITE, COLOR_BLACK), f2 = FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK);
     if (full)
