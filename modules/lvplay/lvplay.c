@@ -776,7 +776,8 @@ static uint32_t gal_th(void) { return pl_gal_grid ? GT3_H : GT_H; }
 static void gal_cell(int c, uint32_t *x0, int *y0)   /* PL23: FIRE ukaze radky BUFFERU ~0..2271 = obraz −61..2210 ⇒ mrizka od −40; y0 SUDE (faze Bayer, jinak fialova) */
 {
     if (pl_gal_grid) { *x0 = (uint32_t)(c % 4) * 480u + 8u; *y0 = -20 + (c / 4) * 744; }   /* PL24: viditelne ~buffer 21..2290 ⇒ od −20 (buffer 41), ramecek 12 r. */
-    else { *x0 = (uint32_t)(c % 3) * 640u + 16u; *y0 = -20 + (c / 3) * 1124; }
+    else { *x0 = (uint32_t)(c % 3) * 632u + 24u; *y0 = -20 + (c / 3) * 1124; }   /* GL11 (user: v 3×2 neni videt leva hrana ramecku): bylo 640·c + 16 ⇒ levy ramecek
+                                                                                      * RAW 160..167 = hrana LCD (develop od RAW ~154); ted +8 dovnitr, pravy konci 1903 (driv 1911) */
 }
 static uint8_t *gal_cur = 0;   /* staging s nahledem pro aktualni mrizku */
 /* GL4 (04.10.) — GALERIE I V NATIVU 3x3 (user: galerie globalni, bez zbytecneho prepinani senzoru). Rozlozeni je definovane
