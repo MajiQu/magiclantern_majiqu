@@ -2025,6 +2025,12 @@ static void pu_fill_holes(int x0, int y0, int w, int h)
 static void pu_help_hide(void) { if (pu_help_on) { pu_help_on = 0; bmp_fill(COLOR_EMPTY, PU_HLP_X, PU_HLP_Y, PU_HLP_W, PU_HLP_H); } }
 /* PU4 (user: misto „real time / all frames“ ikona play/pause, velka jako maly text): 12 px vysoka (= FONT_SMALL), 10 px siroka, stred cx.
  * k: 1 play (trojuhelnik), 2 pause (2 sloupky), 3 stop (ctverec, konec klipu), 0 nic. Kresli jen pixely ikony (bez mazani) ⇒ bez blikani. */
+/* PU10: plne trojuhelnicky sipek (napoveda misto < > ^ v): d 0 vlevo, 1 vpravo (5×9), 2 nahoru, 3 dolu (9×5); x,y = levy horni roh radku textu (12 px) */
+static void pu_arrow(int d, int x, int y, int col)
+{
+    if (d < 2) for (int r = 0; r < 9; r++) { int m = r < 5 ? r : 8 - r; bmp_fill(col, d ? x : x + 4 - m, y + 1 + r, m + 1, 1); }
+    else for (int r = 0; r < 5; r++) { int m = d == 2 ? r : 4 - r; bmp_fill(col, x + 4 - m, y + 3 + r, 2 * m + 1, 1); }
+}
 static void pu_icon(int k, int cx, int y, int col)
 {
     int x = cx - 5;
@@ -2034,6 +2040,12 @@ static void pu_icon(int k, int cx, int y, int col)
     else if (k == 4) {   /* AU2: ztlumeno — reproduktor + krizek, 13×10 */
         bmp_fill(col, x, y + 4, 3, 4); bmp_fill(col, x + 3, y + 3, 1, 6); bmp_fill(col, x + 4, y + 2, 1, 8); bmp_fill(col, x + 5, y + 1, 1, 10);
         for (int i = 0; i < 5; i++) { bmp_fill(col, x + 8 + i, y + 3 + i, 1, 1); bmp_fill(col, x + 12 - i, y + 3 + i, 1, 1); } }
+    else if (k == 6 || k == 7) {   /* PU10: opakovani (smycka) 11×11 — horni rameno s plnou sipkou vpravo, dolni vlevo; 7 = preskrtnute (loop VYP) */
+        bmp_fill(col, x + 1, y + 2, 7, 1); bmp_fill(col, x + 1, y + 2, 1, 5);      /* horni rameno + levy bok */
+        bmp_fill(col, x + 7, y, 1, 5); bmp_fill(col, x + 8, y + 1, 1, 3); bmp_fill(col, x + 9, y + 2, 1, 1);      /* ▶ */
+        bmp_fill(col, x + 4, y + 8, 7, 1); bmp_fill(col, x + 10, y + 4, 1, 5);     /* dolni rameno + pravy bok */
+        bmp_fill(col, x + 4, y + 6, 1, 5); bmp_fill(col, x + 3, y + 7, 1, 3); bmp_fill(col, x + 2, y + 8, 1, 1);  /* ◀ */
+        if (k == 7) for (int i = 0; i < 11; i++) bmp_fill(col, x + i, y + 10 - i, 1, 1); }      /* preskrtnuti */
     else if (k == 5) {   /* PU8: reproduktor hraje — telo + 2 vlny, 12×10 */
         bmp_fill(col, x, y + 4, 3, 4); bmp_fill(col, x + 3, y + 3, 1, 6); bmp_fill(col, x + 4, y + 2, 1, 8); bmp_fill(col, x + 5, y + 1, 1, 10);
         bmp_fill(col, x + 7, y + 3, 1, 1); bmp_fill(col, x + 8, y + 4, 1, 4); bmp_fill(col, x + 7, y + 8, 1, 1);
@@ -2131,7 +2143,7 @@ static void pl_draw(uint32_t now)
         bmp_printf(FONT(FONT_SMALL, fg, TB), 704 - bmp_string_width(FONT(FONT_SMALL, fg, TB), nb), 10, "%s", nb);
     }
     if (vis == 2) {   /* PU4: napoveda (ovladani + aktualni rychlost/smycka) a vyvojove udaje v jednolitem pruhlednem bloku uprostred */
-        static const char * const hk[11] = { "SET", "< >", "^ v, top dial", "rear dial", "Q", "RATE", "Creative photo", "INFO", "zoom", "trash", "MENU, PLAY" };
+        static const char * const hk[11] = { "SET", "", "    top dial", "rear dial",   /* PU10: sipky kreslene (pu_arrow) */ "Q", "RATE", "Creative photo", "INFO", "zoom", "trash", "MENU, PLAY" };
         static const char * const ha[11] = { "pause / play", "frame (hold = fast)", "previous / next clip", "-5 s / +5 s", 0, 0, 0, "OSD: basic, + help, auto hide", "gallery", "delete clip", "exit" };
         const int x0 = PU_HLP_X + 16, xa = x0 + 15 * 8, y0 = PU_HLP_Y + 12;
         static int lkey = -1; static uint32_t lt = 0; int key = pl_rt | (pl_loop << 1) | (pl_mute << 2), full = 0;
@@ -2143,6 +2155,8 @@ static void pl_draw(uint32_t now)
                 bmp_printf(FONT(FONT_SMALL, FG, TB), x0, y0 + i * 16, "%s", hk[i]);
                 bmp_printf(FONT(FONT_SMALL, DIM, TB), xa, y0 + i * 16, "%s", pl_pad(t, 32));
             }
+            pu_arrow(0, x0, y0 + 16, FG); pu_arrow(1, x0 + 10, y0 + 16, FG);           /* ◀ ▶ */
+            pu_arrow(2, x0, y0 + 32, FG); pu_arrow(3, x0 + 12, y0 + 32, FG);           /* ▲ ▼ + „top dial“ */
         }
         uint32_t el = now - pl_t_start; if (!el) el = 1; char db[72];
         snprintf(db, sizeof(db), "frame %d (%d/%d)  decode %d.%d fps  SD %s",
@@ -2167,7 +2181,10 @@ static void pl_draw(uint32_t now)
         pu_icon(ik, 25, 442, pl_pause && !pl_eof ? COLOR_YELLOW : fg);
         static int lsp = -1; int sp = !au_clip_ok() ? 0 : (pl_mute || !pl_snd) ? 4 : 5;   /* PU8: reproduktor vpravo — 5 hraje, 4 ztlumeno, 0 klip bez zvuku */
         if (sp != lsp) { lsp = sp; bmp_fill(TB, 684, 440, 20, 16); }
-        if (sp) pu_icon(sp, 692, 442, fg); }
+        if (sp) pu_icon(sp, 692, 442, fg);
+        static int llp = -1; int lp = pl_loop ? 6 : 7;   /* PU10 (user): opakovani pred reproduktorem, preskrtnute = loop VYP (RATE) */
+        if (lp != llp) { llp = lp; bmp_fill(TB, 662, 440, 20, 16); }
+        pu_icon(lp, 670, 442, fg); }
     {   const int x0 = 20, w = 680, y = 466;
         int p = tot > 1u ? (int)((uint64_t)cur * (uint32_t)w / (tot - 1u)) : 0; if (p > w) p = w;
         static int lp = -1;
