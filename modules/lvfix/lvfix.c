@@ -1055,7 +1055,7 @@ static void fx39_rearm(void);
  * [0] zdravy STOP (~20 s), [1] prvni visici STOP (pred previnutim) ⇒ hledat citac zbytku (ocasy L1–L4) a konecne p13 zdrave. */
 /* FX42 (07.10., FX41: po zviseni 262× rearm, p13 STEJNY ⇒ Shrek neprodukuje vubec): kruh 48 snimku pri STOP + rearm max 3× za epizodu. */
 #define FX42_N 48
-typedef struct { uint32_t t, ch4p, p13, p14, p0a, sl; uint8_t ch4st, r, c, h, sln, sb; } fx42_e;
+typedef struct { uint32_t t, ch4p, p13, p14, p0a, sl; uint8_t ch4st, r, c, h, sln, sb, w7, r7, wp, rp; } fx42_e;
 /* FX57 (08.10., FX54–FX56: zviseni typu B — bez pozdniho STOPu; u PRVNIHO visiciho snimku 3/3 ch4 bezi a stoji na ZACATKU raw bufferu
  * d31a000..d31ae20, zdrave snimky s ch4 v behu ~db3xxxx = skoro cely snimek) — HLIDAC CASOVANI RAW SLURPU (ML raw.c raw_lv_vsync ⇒
  * edmac_raw_slurp ⇒ ch4): hacek na vstup edmac_raw_slurp (&symbol jadra) = cas startu ch4 + pocet; v kruhu FX42 u kazdeho STOPu
@@ -1115,6 +1115,9 @@ static void shw_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
     if ((MEM(0xC0F26300u) | MEM(0xC0F26400u)) & 1u) shw_to++;
 }
 static fx42_e fx42_r[FX42_N]; static volatile uint32_t fx42_n = 0, fx42_dump_at = 0, fx42_ep = 0, fx42_giveup = 0;
+static volatile uint32_t py_w7 = 0, py_r7 = 0, py_wp = 0, py_rp = 0, py_w7_lr = 0, py_r7_lr = 0, py_w7_t = 0, py_r7_t = 0;
+static char py_w7_task[11], py_r7_task[11];
+static fx42_e fx63_d[2][FX42_N]; static volatile uint32_t fx63_have = 0, fx63_done = 0, fx63_t[2];   /* FX63: kruh 0 = zdravy, 1 = laggy (pyramida po dvou) */
 static fx42_e fx42_d[FX42_N]; static volatile uint32_t fx42_have = 0;
 static volatile uint32_t lat_prev = 0, lat_avg = 0, lat_n = 0, lat_t = 0; static volatile int32_t lat_dv = 0, lat_smax = 0, lat_smax_s = 0; static char lat_task[11];   /* DBG LAT */
 /* DBG TASKS (08.10., FX53: pred zvisenim Shreku STOP +1,2 ms pozde, pak −1,35 ms; 2/2 epizody) — ZAZNAMNIK PREPINANI ULOH:
@@ -1401,6 +1404,7 @@ static void sw_stop_wait(uint32_t *b)
                 e->t = (uint32_t)get_us_clock(); e->ch4p = MEM(0xC0F04408u); e->ch4st = (uint8_t)(MEM(0xC0F04400u) & 1u); e->p13 = MEM(0xC0F26308u); e->p14 = MEM(0xC0F26408u);
                 e->p0a = MEM(0xC0F04A08u); e->r = (uint8_t)((MEM(0xC0F26300u) & 1u) | ((MEM(0xC0F26400u) & 1u) << 1)); e->c = (uint8_t)((MEM(0x2D328u) ? 1u : 0u) | (MEM(0x2D32Cu) ? 2u : 0u)); e->h = (uint8_t)hang;
                 {   uint32_t tn = e->t; e->sl = slr_t ? tn - slr_t : 0xFFFFFFFFu; e->sln = (uint8_t)(slr_n - slr_prev_n); slr_prev_n = slr_n; e->sb = (uint8_t)slr_b; }   /* FX57, FX59 b = ch4 bezel pri startu slurpu */
+                e->w7 = (uint8_t)py_w7; e->r7 = (uint8_t)py_r7; e->wp = (uint8_t)py_wp; e->rp = (uint8_t)py_rp; py_w7 = 0; py_r7 = 0;   /* FX63 */
                 {   static uint32_t warm = 0, prevh = 0;   /* FX44: vyzbrojit az po 10 s zdraveho FIRE (FX43: falesny zachyt prechodu nativ→FIRE pri bootu) */
                     if (!hang && is13_cache) warm++; else if (!hang) warm = 0;   /* FX46: ZADNY shamem_read v STOP hacku (FX44/45: per-snimek shamem_read
                                                                      * zdrzel okno STOP→START ⇒ sady pyramidy A/B se prestaly stridat, s13 436/30 s vs 4–19) */
@@ -2942,10 +2946,23 @@ static uint32_t pya_A_dyn[5], pya_B_dyn[5];
 static volatile uint32_t pya_srm_ok = 0, pya_srm_got = 0, pya_srm_chunks = 0;
 static int pya_gr_ret = -1, pya_aw_ret = -1;
 static volatile uint32_t pya_gr_n = 0, pya_aw_n = 0, pya_skip = 0, pya_pool_last = 0;
+/* FX63 (08.10.) HLIDAC SAD PYRAMIDY: laggy stav = Shrek pise tutez sadu 2 snimky po sobe (s13). Ghidra: mnavLvAllocateWriteMemory FF165E30
+ * PREPNE index sady (struct+0x49+sel*2, (i+1)%2) pri KAZDEM volani ⇒ AABB = zapis sel 7 (L0) se nevola 1× za snimek. Za snimek (mezi STOPy):
+ * pocet volani W7 (AllocateWrite) / R7 (GetRead) a sada posledniho (1 = pool A 0x4AE00000, 2 = pool B); + LR a uloha posledniho W7/R7. */
+static void py_note(int w, uint32_t pool, uint32_t lr)
+{
+    uint32_t pp = pool == 0x4AE00000u ? 1u : pool == 0x50000000u ? 2u : 3u;
+    const char *tn = get_current_task_name(); char *dst = w ? py_w7_task : py_r7_task; int i = 0;
+    if (tn) for (; i < 10 && tn[i]; i++) dst[i] = tn[i];
+    dst[i] = 0;
+    if (w) { py_w7++; py_wp = pp; py_w7_lr = lr; py_w7_t = (uint32_t)get_us_clock(); }
+    else   { py_r7++; py_rp = pp; py_r7_lr = lr; py_r7_t = (uint32_t)get_us_clock(); }
+}
 static void pya_apply(uint32_t *regs, volatile uint32_t *cnt)
 {
-    if (!lvfix_on) return;   /* LVFIX3 prepinac */
     uint32_t sel = regs[3];
+    if (sel == 7u && DBG(DBG_SHREK)) py_note(cnt == &pya_aw_n, *(volatile uint32_t *)(regs[2] + (regs[12] << 2) + 0xCu), regs[13]);   /* FX63 */
+    if (!lvfix_on) return;   /* LVFIX3 prepinac */
     /* B1519: sel 0xD obou sad */
     /* B1517 — DEVELOP BUFFER A (sel 0xD, pool A 0x4EE00000) PRETEKAL do sel 0xE @0x4F2A2000 (TA10/JPEG):
      * nativne 1274 r. konci presne na 0x4F2A2000; s 2266 r. zapisujeme do JPEG pameti a JPEG do nas
@@ -2980,10 +2997,11 @@ static void pya_aw_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
     (void)stack; (void)pc;
     uint32_t sel = regs[3];
     if (sel > 0x20u) return;                       /* ROM stejne skoci na default (r7 = sel-7 >= 17) */
-    uint32_t r[13];
+    uint32_t r[14];
     r[0] = regs[0]; r[1] = regs[1]; r[3] = sel;
     r[2] = *(volatile uint32_t *)regs[2];          /* = ldr r2,[r2] */
     r[12] = (uint32_t)(int32_t)*(volatile int8_t *)(r[2] + (sel << 1) + 0x49u);   /* = ldrsb r12,[r4,#0x49] */
+    r[13] = regs[13];   /* FX63: LR volajiciho */
     pya_apply(r, &pya_aw_n);
     regs[0] = r[0]; regs[1] = r[1];
 }
@@ -6436,6 +6454,9 @@ static void hm_lv_step(uint32_t now)
         e->lcd = (uint8_t)(fx36_lcd - lc1); e->dvd = (uint8_t)(fx36_dvd - dd1); lc1 = fx36_lcd; dd1 = fx36_dvd;   /* FX36 */
         e->s13 = (uint8_t)(fx37_s13 - a1); e->s14 = (uint8_t)(fx37_s14 - c1); a1 = fx37_s13; c1 = fx37_s14; e->p13 = MEM(0xC0F26308u);   /* FX37 */
         pyr_rep_s = e->s13;   /* FX56: kriterium zdravi */
+        if (DBG(DBG_SHREK) && is13_cache && fx42_n > FX42_N) {   /* FX63: snimek kruhu zdravy (pyramida 0/s po >= 25 s) a prvni laggy */
+            int k = (pyr_rep_s > PYR_REP_MAX) ? 1 : (pyr_rep_s == 0 && ht_n > 25u) ? 0 : -1;
+            if (k >= 0 && !(fx63_have & (1u << k))) { uint32_t n0 = fx42_n; for (uint32_t i = 0; i < FX42_N; i++) fx63_d[k][i] = fx42_r[(n0 + i) % FX42_N]; fx63_t[k] = now; fx63_have |= 1u << k; } }
         e->r13 = (uint8_t)(fx38_r13 - r1); e->r14 = (uint8_t)(fx38_r14 - q1); e->m18 = (uint8_t)(fx38_m18 - m1); r1 = fx38_r13; q1 = fx38_r14; m1 = fx38_m18;
         e->c13 = (uint8_t)(fx38_c13 - k1); e->c14 = (uint8_t)(fx38_c14 - k2); k1 = fx38_c13; k2 = fx38_c14;   /* FX38b */
         e->lmax = (uint16_t)(lat_smax_s > 65535 ? 65535 : lat_smax_s); lat_smax_s = 0;   /* FX55: max |odchylka STOPu| za s */
@@ -6497,8 +6518,18 @@ static void hd_log_step(uint32_t now)   /* z rl_task: 1× za epizodu, 5 s od zac
         if (fx42_have && !done && fio_ok()) { done = 1; FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
             if (f) { static char b[4400]; int n = snprintf(b, sizeof(b), "t=%d FX42 KRUH 48 snimku (dt_us ch4st ch4p p13 p14 0A r c hang | sl = us od startu RAW slurpu, n = startu za snimek):\n", (int)now);
                 for (int i = 0; i < FX42_N && n < (int)sizeof(b) - 80; i++) { fx42_e *e = &fx42_d[i];
-                    n += snprintf(b + n, sizeof(b) - n, " %d %d %x %x %x %x %d %d %d sl %d n%d b%d\n", i ? (int)(e->t - fx42_d[i - 1].t) : 0, e->ch4st, (unsigned)e->ch4p, (unsigned)e->p13, (unsigned)e->p14, (unsigned)e->p0a, e->r, e->c, e->h, (int)e->sl, e->sln, e->sb); }
+                    n += snprintf(b + n, sizeof(b) - n, " %d %d %x %x %x %x %d %d %d sl %d n%d b%d W%d%s R%d%s\n", i ? (int)(e->t - fx42_d[i - 1].t) : 0, e->ch4st, (unsigned)e->ch4p, (unsigned)e->p13, (unsigned)e->p14, (unsigned)e->p0a, e->r, e->c, e->h, (int)e->sl, e->sln, e->sb, e->w7, e->wp == 1 ? "A" : e->wp == 2 ? "B" : "-", e->r7, e->rp == 1 ? "A" : e->rp == 2 ? "B" : "-"); }
                 FIO_WriteFile(f, b, n); FIO_CloseFile(f); } } }
+    {   /* FX63: kruh snimku se sadami pyramidy (W = AllocateWrite sel 7, R = GetRead sel 7; pocet za snimek + sada A/B) */
+        for (int k = 0; k < 2; k++) if ((fx63_have & ~fx63_done & (1u << k)) && fio_ok()) { FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
+            if (f) { static char b[5200]; int n = snprintf(b, sizeof(b), "t=%d FX63 KRUH %s t=%d | posl. W7 lr %x %s | R7 lr %x %s (dt_us ch4st ch4p p13 p14 0A r c hang sl n b W R):\n",
+                         (int)now, k ? "LAGGY (pyramida po dvou)" : "ZDRAVY", (int)fx63_t[k], (unsigned)py_w7_lr, py_w7_task, (unsigned)py_r7_lr, py_r7_task);
+                for (int i = 0; i < FX42_N && n < (int)sizeof(b) - 110; i++) { fx42_e *e = &fx63_d[k][i];
+                    n += snprintf(b + n, sizeof(b) - n, " %d %d %x %x %x %x %d %d %d sl %d n%d b%d W%d%s R%d%s\n", i ? (int)(e->t - fx63_d[k][i - 1].t) : 0, e->ch4st, (unsigned)e->ch4p,
+                                  (unsigned)e->p13, (unsigned)e->p14, (unsigned)e->p0a, e->r, e->c, e->h, (int)e->sl, e->sln, e->sb,
+                                  e->w7, e->wp == 1 ? "A" : e->wp == 2 ? "B" : "-", e->r7, e->rp == 1 ? "A" : e->rp == 2 ? "B" : "-"); }
+                FIO_WriteFile(f, b, n); FIO_CloseFile(f); }
+            fx63_done |= 1u << k; } }
     {   static uint32_t lh = 0;   /* FX41b: snimky bloku 0x13/0x14 */
         if ((fx41_have & ~lh) && fio_ok()) { FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
             if (f) { static char b[1400]; for (int k = 0; k < 2; k++) if ((fx41_have & ~lh) & (1u << k)) { int n = snprintf(b, sizeof(b), "t=%d FX41b BLOK %s t=%d | c %x h18 %x\n  13:", (int)now,
