@@ -205,7 +205,7 @@ static CONFIG_INT("lvplay.playbtn", pl_playbtn, 1); static volatile int pl_req_k
 static volatile int pl_ap_moved = 0; static volatile uint8_t pl_ap_orig = 0;   /* PL21: puvodni clona (vratit na konci) */
 static volatile int pl_hold_dir = 0; static volatile uint32_t pl_hold_t0 = 0, pl_dial_n[2];   /* PL8: drzeni joysticku ⇒ zrychlene posouvani; kolecka pres expozici */   /* PL7: po konci proudu klavesy hned volne (kos/menu nesel ~4 s) */
 #define PL_T(tag) SP("CAS %s: %d ms od Prehrat\n", tag, (int)((uint32_t)get_ms_clock() - pl_tq0))   /* ML src/tasks.c (exportovano) */
-static int pl_menu_sel = 0, pl_rt = 1, pl_loop = 0, pl_osd = 1;
+static int pl_menu_sel = 0, pl_rt = 1, pl_loop = 0, pl_osd = 0;   /* PU6: vychozi OSD = auto skryti (user) */
 static volatile int pl_req = 0, pl_pause = 0, pl_clip_req = -1, pl_cur_clip = -1, pl_loading = 0, pl_streaming = 0, pl_need1 = 0, pl_dec_busy = 0, pl_rescan_req = 0;
 static volatile int32_t pl_seek_k = -1;
 static volatile uint32_t pl_gen = 1, pl_t_base = 0, pl_fr_base = 0, pl_cur_k = 0, pl_cur_fr = 0, pl_eof = 0, pl_skip = 0, pl_t_start = 0, pl_key_t = 0, pl_clear = 0;
@@ -1900,7 +1900,8 @@ static void pl_draw(uint32_t now)
         return;
     }
     static int last_vis = -1;
-    int vis = pl_osd ? pl_osd : ((pl_pause || now - pl_key_t < 2500u || pl_switching || (pl_msg_t && now - pl_msg_t < 3000u)) ? 1 : 0);
+    /* PU6 (08.10., user: „at to zmizi chvili po tom, co se snizi opacita“): auto OSD — po klavese 2,5 s plne, pak tlumene (idle), ve 4 s pryc */
+    int vis = pl_osd ? pl_osd : ((pl_pause || now - pl_key_t < 4000u || pl_switching || (pl_msg_t && now - pl_msg_t < 3000u)) ? 1 : 0);
     /* PU2 (08.10., user): video pres celou vysku, lisy PRUHLEDNE pres obraz — nahore 0..31, dole 432..479, krytí A = COLOR_TRANSPARENT_BLACK
      * (test PU1: A nejlepsi); text ma stejne pozadi ⇒ zadny tmavsi obdelnik kolem pismen. Mimo lisy jen docasne zpravy/napoveda (taky TB). */
     if (vis != last_vis) { if (vis != 2) pu_help_hide(); pl_bars_clear(); last_vis = vis; if (vis) { bmp_fill(TB, 0, 0, 720, PU_TOP_H); bmp_fill(TB, 0, 480 - PU_BOT_H, 720, PU_BOT_H); } }
@@ -1926,7 +1927,7 @@ static void pl_draw(uint32_t now)
     }
     if (vis == 2) {   /* PU4: napoveda (ovladani + aktualni rychlost/smycka) a vyvojove udaje v jednolitem pruhlednem bloku uprostred */
         static const char * const hk[10] = { "SET", "< >", "^ v, top dial", "rear dial", "Q", "RATE", "INFO", "zoom", "trash", "MENU, PLAY" };
-        static const char * const ha[10] = { "pause / play", "frame (hold = fast)", "previous / next clip", "-5 s / +5 s", 0, 0, "OSD: basic, + help, hidden", "gallery", "delete clip", "exit" };
+        static const char * const ha[10] = { "pause / play", "frame (hold = fast)", "previous / next clip", "-5 s / +5 s", 0, 0, "OSD: basic, + help, auto hide", "gallery", "delete clip", "exit" };
         const int x0 = PU_HLP_X + 16, xa = x0 + 15 * 8, y0 = PU_HLP_Y + 12;
         static int lkey = -1; static uint32_t lt = 0; int key = pl_rt | (pl_loop << 1), full = 0;
         if (!pu_help_on) { pu_help_on = 1; bmp_fill(TB, PU_HLP_X, PU_HLP_Y, PU_HLP_W, PU_HLP_H); full = 1; }
@@ -2148,7 +2149,7 @@ static struct menu_entry lvplay_menu[] = {
         { .name = "Loop",   .priv = &pl_loop, .max = 1, .choices = CHOICES("OFF", "ON"), .help = "OFF: stops on the last frame (SET = play again)." },
         { .name = "SD clock",  .priv = &pl_sdclk, .max = 2, .choices = CHOICES("160 MHz (OC)", "96 MHz playback", "TEST 160 alt"), .help = "Reading .M00 from SD at 160 MHz causes errors (1-3 s recovery each).", .help2 = "96 MHz only during playback, back to 160 MHz for recording." },
         { .name = "CPU usage", .priv = &show_cpu_usage_flag, .max = 3, .choices = CHOICES("OFF", "Percentage", "Busy tasks (ABS)", "Busy tasks (REL)"), .help = "Same as Debug > Show CPU usage." },
-        { .name = "OSD",      .priv = &pl_osd, .max = 2, .choices = CHOICES("hidden", "basic", "+ help"), .help = "INFO during playback cycles: basic, + help, hidden." },
+        { .name = "OSD",      .priv = &pl_osd, .max = 2, .choices = CHOICES("auto hide", "basic", "+ help"), .help = "INFO during playback cycles: basic, + help, auto hide.", .help2 = "Auto hide: bars show on any key or pause, fade after 2.5 s, hide after 4 s." },
         MENU_EOL } },
 };
 
