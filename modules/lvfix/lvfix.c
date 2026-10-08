@@ -3840,6 +3840,13 @@ static volatile int eeko_crop_on = 0, fx8_off = 0; static volatile uint32_t eeko
  *   ostatni: T1 = orez cely vstup, H/V jako dosud (desqueeze deskriptoru, 714×283). H frakce NIKDY 1/1 (bypass celeho bloku i V). */
 extern int __attribute__((weak)) crop_rec_ratio(void);
 #define FX7_X0 278u   /* FX7b: 288 (zarovnani) stalo taky ⇒ zarovnani neni pricina; zpet presny zaznam RAW 432 − 154 */
+/* FX62 (08.10., user: „proc to neroztahne/nepriblizi? zbavime se toho, co se realne nenahrava“): 16:9 PRESNE 1360 (= zaznam) pres celou sirku.
+ * Dosud FX34: orez 1440, H ÷2·1/1, V ÷2·1/3 ⇒ 720×377 + ±20 px nezaznamenane. Pokusy: FX31/32 H ÷1·9/17 + V ÷2 ⇒ V decimator ma limit radku
+ * 1024 px ⇒ pruh od x=542; FX33 H ÷2·18/17 (zvetseni) ⇒ diagonala 720,74 px/r. Canon pro siroke vyrezy (x5 1152, 720p 1280) V decimator
+ * VYPINA (H ÷1 + V ÷1) a zmensuje jen frakci ⇒ limit 1024 neplati (reference_EEKO_LCD_retezec). ⇒ orez 278/1360, +0x30 0, +0x34 0,
+ * H 9/17 (1360→720), V 3/17 (2266→399). RIZIKO: V frakce 0,176 < dosud zmerenych 0,25; pri zaseku LCD vrati pojistka FX8.
+ * Predikce registru: C0F11588 1→0, 11590 → 0x08D9054F, 11308 → 0x00550311, 11314 → 0x08D902CF. Volba Movie „1x3 16:9 preview“ (po restartu LV). */
+static CONFIG_INT("lvfix.fit169", fit169, 1);
 #define FX7_SCALE 1   /* FX32: V 6/17 ⇒ 720×399 (16:9) v konfiguraci FX26 (FX31 T2a 720×283 ZDRAVY). FX7a: 0 = jen orez (T2a); 1 = orez + skalovani 720×399 (FX7, LCD stalo) */
 static volatile int te2_geo = -2;   /* pomer, pro ktery jsou radky te2 zapsane */
 static volatile uint32_t fx7_regeo = 0;
@@ -3851,7 +3858,11 @@ static void te2_geom(uint32_t rw, int r)
      * Canon v orezovych rezimech x5/x10: +0x10..+0x1C = 0 ⇒ 11508 i 11548 = 0x80000000 (inst1 BYPASS), orez bere zdroj 0x10 primo.
      * x1 FIRE: 11508 = 0x2001 (inst1 H AKTIVNI) ⇒ s orezem kombinace, kterou Canon nepouziva ⇒ inst1 bypass jako x5/x10. */
     if (FX19_I1) { MEM(rw + 0x10u) = 0u; MEM(rw + 0x14u) = 0u; MEM(rw + 0x18u) = 0u; MEM(rw + 0x1Cu) = 0u; }
-    if (r == 3 && FX7_SCALE) {
+    if (r == 3 && FX7_SCALE && fit169) {   /* FX62: presne 1360 ⇒ 720×399, bez decimatoru (jako Canon x5/720p) */
+        MEM(rw + 0x20u) = FX7_X0; MEM(rw + 0x24u) = 0u; MEM(rw + 0x28u) = 1360u; MEM(rw + 0x2Cu) = MEM(rw + 0x08u);
+        MEM(rw + 0x30u) = 0u; MEM(rw + 0x38u) = 9u; MEM(rw + 0x3Cu) = 17u;
+        MEM(rw + 0x34u) = 0u; MEM(rw + 0x40u) = 3u; MEM(rw + 0x44u) = 17u;
+    } else if (r == 3 && FX7_SCALE) {
         /* FX34: OREZ 1440 (x0 238 = zaznam 278/1360 vycentrovany, +40 px raw na kazde strane) ⇒ jen NATIVNI /2 + ZMENSENI (presne jako 2.46):
          * H /2 * 1/1 = 720, V /2 * 1/3 = 1133/3 = 377 r. (4320:2266 = 720:377,7). FX33 (H /2 * 18/17 = ZVETSENI) ⇒ HW 720,74 px/radek = diagonala;
          * FX31/32 (H /1 * 9/17) ⇒ od 1024 px vstupu tmavy pruh. Canon v LCD vetvi zvetseni nepouziva (te2 x1/720p/x5 jen zmenseni). */
@@ -4026,7 +4037,7 @@ static void ctl_apply(uint32_t now, uint32_t since)
         /* FX7: zmena pomeru v 1x3 (2.46 ⇄ 16:9, Crop mood) ⇒ prepsat ulozene radky te2 hned (EEKO je prevezme pri initu LCD cesty) */
         if (FX6_T1 && te2p_n && te2s_n && te2_geo != -2) {
             int r = fx7_ratio();
-            if (r != te2_geo) { for (uint32_t i = 0; i < te2s_n; i++) te2_geom(te2s_rw[i], r); te2_geo = r; lcd_out = (r == 3 && FX7_SCALE) ? DEV_V / 2u / 3u : 0u; lcd_w = 0u; hist_win_tick(1); fx7_regeo++; }
+            if (r != te2_geo) { for (uint32_t i = 0; i < te2s_n; i++) te2_geom(te2s_rw[i], r); te2_geo = r; lcd_out = (r == 3 && FX7_SCALE) ? (fit169 ? DEV_V * 3u / 17u : DEV_V / 2u / 3u) : 0u; lcd_w = 0u; hist_win_tick(1); fx7_regeo++; }
         }
         if (te2r_run && pset_armed && !te2p_n && lv && !decl_gate()) {
             for (uint32_t ii = 0; ii < 8u; ii++)
@@ -4071,7 +4082,7 @@ static void ctl_apply(uint32_t now, uint32_t since)
                          * (B1477: 438 r. => cerne pruhy 21+21) ⇒ black bars ~98/99 r. */
                         MEM(rw + 0x40u) = DSQ_NUM;
                         MEM(rw + 0x44u) = DSQ_DEN;
-                        if (FX6_T1) { int r = fx7_ratio(); te2_geom(rw, r); te2_geo = r; lcd_out = (r == 3 && FX7_SCALE) ? DEV_V / 2u / 3u : 0u; lcd_w = 0u; }   /* FX23: vystup 720 ⇒ okno 720. FX22: okno histogramu = sirka vystupu orezove cesty (FX21: maska 0x80 = histogram, okno 720 > vystup 714) */   /* FX6 T1 / FX7 T2 */
+                        if (FX6_T1) { int r = fx7_ratio(); te2_geom(rw, r); te2_geo = r; lcd_out = (r == 3 && FX7_SCALE) ? (fit169 ? DEV_V * 3u / 17u : DEV_V / 2u / 3u) : 0u; lcd_w = 0u; }   /* FX23: vystup 720 ⇒ okno 720. FX22: okno histogramu = sirka vystupu orezove cesty (FX21: maska 0x80 = histogram, okno 720 > vystup 714) */   /* FX6 T1 / FX7 T2 */
                         hist_win_tick(1);   /* B1526: okno histogramu uvnitr vystupu PRED initem */
                         if ((uint32_t)MEM(rw + 0x08u) == TE2R_VIN) te2p_rows++;   /* read-back */
                         if (!te2r_row) te2r_row = rw;
@@ -4253,7 +4264,7 @@ static void rl_erase(void)
 static void rl_tick(uint32_t now)
 {
     static uint32_t last = 0;
-    int want = rl_on && lvfix_on && pset_armed && lv && lv_dispsize == 1 && !ps.on && !bs_active && eeko_crop_on && te2_geo == 3 && lcd_out;
+    int want = rl_on && !fit169 && lvfix_on && pset_armed && lv && lv_dispsize == 1 && !ps.on && !bs_active && eeko_crop_on && te2_geo == 3 && lcd_out;   /* FX62: pri Fit zaznam = cely obraz ⇒ bez car */
     if (gui_menu_shown()) { rl_drawn = 0; return; }   /* menu si BMP prekresli samo */
     if (!want) { rl_erase(); return; }
     if (rl_drawn && now - last < 500u) return;
@@ -5004,9 +5015,13 @@ static void fx17_write(uint32_t now)
     if (!fx17_have || fx17_done || (int32_t)(now - fx17_wt) < 0 || !lv || ml_shutdown_requested || !fio_ok()) return;
     fx17_done = 1;
     FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
-    char b[240]; int n = snprintf(b, sizeof(b), "t=%d FX17 %s | maska %x | vetve LCD %d platno %d hdmi %d | +28 konfig %x +2C spusteno %x | mi %x | radek +CC %d +D0 %d | out %dx%d | hacek vypinace %d\n",
+    char b[360]; int n = snprintf(b, sizeof(b), "t=%d FX17 %s | maska %x | vetve LCD %d platno %d hdmi %d | +28 konfig %x +2C spusteno %x | mi %x | radek +CC %d +D0 %d | out %dx%d | hacek vypinace %d"
+        " | FX62 fit %d te2 %d lcd_out %d | 11588 %x 11590 %x 11308 %x 11314 %x 112C8 %x 110C0 %x\n",
         (int)now, fx17_st[0] ? "ZASEK" : "ZDRAVY 15 s", (unsigned)fx17_st[1], (int)fx17_st[2], (int)fx17_st[3], (int)fx17_st[4], (unsigned)fx17_st[5], (unsigned)fx17_st[6],
-        (unsigned)fx17_st[7], (int)fx17_st[8], (int)fx17_st[9], (int)fx17_st[10], (int)fx17_st[11], fx_pwr_ret);
+        (unsigned)fx17_st[7], (int)fx17_st[8], (int)fx17_st[9], (int)fx17_st[10], (int)fx17_st[11], fx_pwr_ret,
+        fit169, te2_geo, (int)lcd_out, (unsigned)MEM(0xC0F11588u), (unsigned)MEM(0xC0F11590u), (unsigned)MEM(0xC0F11308u), (unsigned)MEM(0xC0F11314u),
+        (unsigned)MEM(0xC0F112C8u), (unsigned)MEM(0xC0F110C0u));
+    if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
     FIO_WriteFile(f, b, n); FIO_CloseFile(f);
 }
 static void fx8_step(uint32_t now)
@@ -6961,6 +6976,14 @@ static struct menu_entry lvfix_menu[] = {
         .help2   = "Problems are logged to ML/LOGS/BOOTFIX.TXT.",
     },
     {
+        .name    = "1x3 16:9 preview",
+        .priv    = &fit169,
+        .max     = 1,
+        .choices = CHOICES("Wide + lines", "Fit record"),
+        .help    = "Fit record: the 4.1K 16:9 preview shows exactly the recorded width (1360) over the full screen width.",
+        .help2   = "Wide + lines: ~20 px more per side + record lines. Applies after an LV restart (mode switch / power cycle).",
+    },
+    {
         .name    = "1x3 16:9 record lines",
         .priv    = &rl_on,
         .max     = 1,
@@ -7194,6 +7217,7 @@ MODULE_CONFIGS_START()
     MODULE_CONFIG(bs_on)
     MODULE_CONFIG(lvfix_arb)
     MODULE_CONFIG(rl_on)   /* RL1 */
+    MODULE_CONFIG(fit169)  /* FX62 */
 MODULE_CONFIGS_END()
 
 /* FX28b: obsluha PROP_TERMINATE_SHUT_REQ v modulu ODSTRANENA — FX28 s ni dioda pri vypnuti i bez orezu */
