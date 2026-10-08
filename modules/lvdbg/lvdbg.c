@@ -1,0 +1,142 @@
+/*
+ * lvdbg — LADICI MENU pro lvfix (5D3.123), 08.10.2026.
+ *
+ * User 08.10.: „detailnejsi debug, moznost zapnout specificke kontroly, vypisy na obrazovku; cele menu schovat za modul —
+ * kdyz se modul vypne, z nabidky moznost zmizi.“ ⇒ modul = prepinac release/debug:
+ *   bez lvdbg  — lvfix bezi jako RELEASE (vsechny prepinace DBG 0: zadne logy na kartu, vypisy, hlidace, OSD),
+ *   s lvdbg    — menu Debug → „1x3 debug“ (Checks & logs / Screen / Tests), hodnoty ulozene v konfiguraci lvdbg
+ *                (prvni spusteni = vychozi hodnoty z lvfix, tj. dosavadni chovani dev buildu).
+ * Polozky definuje lvfix (lvfix_dbg.h, tabulka dbg_items) ⇒ nova kontrola = 1 radek v lvfix, lvdbg se nemeni.
+ * Zadna uloha, zadne hacky; jen menu. UI anglicky, komentare cesky. ⚠️ ML snprintf umi jen %d %x %08x %s.
+ */
+
+#include <module.h>
+#include <dryos.h>
+#include <menu.h>
+#include <config.h>
+#include "../lvfix/lvfix_dbg.h"
+
+extern const struct lvfix_dbg *lvfix_get_dbg(int ver) __attribute__((weak));
+
+/* ulozene hodnoty prepinacu persist (po 4 bitech, poradi = poradi v tabulce lvfix); -1 = jeste neulozeno ⇒ def */
+static CONFIG_INT("lvdbg.m1", dbg_m1, -1);
+static CONFIG_INT("lvdbg.m2", dbg_m2, -1);
+#define DBG_PMAX 16
+
+static const struct lvfix_dbg *D = 0;
+static uint32_t last_m1 = 0, last_m2 = 0;
+
+static void masks_now(uint32_t *m1, uint32_t *m2)
+{
+    *m1 = *m2 = 0; int k = 0;
+    for (int i = 0; i < D->n && k < DBG_PMAX; i++) { const struct lvfix_dbg_item *it = &D->items[i];
+        if (!it->persist || !it->val) continue;
+        uint32_t v = (uint32_t)*it->val & 0xFu;
+        if (k < 8) *m1 |= v << (4 * k); else *m2 |= v << (4 * (k - 8));
+        k++; }
+}
+static void apply_saved(void)
+{
+    int k = 0;
+    for (int i = 0; i < D->n && k < DBG_PMAX; i++) { const struct lvfix_dbg_item *it = &D->items[i];
+        if (!it->persist || !it->val) continue;
+        int m = k < 8 ? dbg_m1 : dbg_m2, v = it->def;
+        if (m != -1) v = ((uint32_t)m >> (4 * (k & 7))) & 0xFu;
+        if (v > it->max) v = it->def;
+        *it->val = v; k++; }
+    masks_now(&last_m1, &last_m2);
+    if (D->changed) D->changed();
+}
+/* po kazde zmene v menu: ulozit masku (ML zapise konfiguraci pri vypnuti) a dat vedet lvfix */
+static void sync_masks(void)
+{
+    uint32_t m1, m2; masks_now(&m1, &m2);
+    if (m1 == last_m1 && m2 == last_m2) return;
+    last_m1 = m1; last_m2 = m2; dbg_m1 = (int)m1; dbg_m2 = (int)m2;
+    if (D->changed) D->changed();
+}
+
+static MENU_SELECT_FUNC(act_select)
+{
+    const struct lvfix_dbg_item *it = (const struct lvfix_dbg_item *)priv;
+    if (it && it->action) it->action();
+}
+static MENU_UPDATE_FUNC(item_upd)
+{
+    if (!D) return;
+    const struct lvfix_dbg_item *it = 0;
+    if (entry->select == act_select) it = (const struct lvfix_dbg_item *)entry->priv;
+    else for (int i = 0; i < D->n; i++) if ((void *)D->items[i].val == entry->priv) { it = &D->items[i]; break; }
+    if (!it) return;
+    if (it->persist) sync_masks();
+    if (it->info) { char b[48]; b[0] = 0; it->info(b, sizeof(b)); if (b[0]) MENU_SET_RINFO("%s", b); }
+}
+static MENU_UPDATE_FUNC(top_upd)
+{
+    if (!D) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "lvfix not loaded (or other version) - nothing to debug.");
+    else MENU_SET_RINFO("%s", LVDBG_BUILD);
+}
+
+static const char *grp_name[DBG_GRP_N] = { "Checks & logs", "Screen", "Tests" };
+static const char *grp_help[DBG_GRP_N] = {
+    "Passive checks and logs to the card (all OFF without this module).",
+    "Live debug text on the LiveView screen.",
+    "1x3 tests and experiments (moved here from the Movie menu).",
+};
+static struct menu_entry grp_entries[DBG_GRP_N + 1];
+static struct menu_entry lvdbg_menu[] = {
+    {
+        .name     = "1x3 debug",
+        .select   = menu_open_submenu,
+        .update   = top_upd,
+        .help     = "lvfix debug: checks, logs, on-screen stats, tests.",
+        .help2    = "Unload the lvdbg module (Modules) = release: no checks, no logs.",
+        .children = grp_entries,
+    },
+};
+
+/* podmenu se staví z tabulky lvfix za behu (pocty polozek zna jen lvfix) */
+static int build_menu(void)
+{
+    int ng = 0;
+    for (int g = 0; g < DBG_GRP_N; g++) {
+        int c = 0; for (int i = 0; i < D->n; i++) if (D->items[i].group == g) c++;
+        if (!c) continue;
+        struct menu_entry *ch = malloc(sizeof(struct menu_entry) * (c + 1));
+        if (!ch) return -1;
+        memset(ch, 0, sizeof(struct menu_entry) * (c + 1));
+        int k = 0;
+        for (int i = 0; i < D->n; i++) { const struct lvfix_dbg_item *it = &D->items[i];
+            if (it->group != g) continue;
+            struct menu_entry *e = &ch[k++];
+            e->name = it->name; e->help = it->help; e->help2 = it->help2; e->update = item_upd;
+            if (it->val) { e->priv = it->val; e->max = it->max; e->choices = (const char **)it->choices; }
+            else { e->priv = (void *)it; e->select = act_select; } }
+        ch[c].priv = MENU_EOL_PRIV;
+        struct menu_entry *ge = &grp_entries[ng++];
+        ge->name = grp_name[g]; ge->help = grp_help[g]; ge->select = menu_open_submenu; ge->children = ch;
+    }
+    grp_entries[ng].priv = MENU_EOL_PRIV;
+    return ng;
+}
+
+static unsigned int lvdbg_init(void)
+{
+    D = &lvfix_get_dbg ? lvfix_get_dbg(LVFIX_DBG_VER) : 0;
+    if (D) { apply_saved(); build_menu(); }
+    else grp_entries[0].priv = MENU_EOL_PRIV;
+    menu_add("Debug", lvdbg_menu, COUNT(lvdbg_menu));
+    return 0;
+}
+
+static unsigned int lvdbg_deinit(void) { return 0; }
+
+MODULE_INFO_START()
+    MODULE_INIT(lvdbg_init)
+    MODULE_DEINIT(lvdbg_deinit)
+MODULE_INFO_END()
+
+MODULE_CONFIGS_START()
+    MODULE_CONFIG(dbg_m1)
+    MODULE_CONFIG(dbg_m2)
+MODULE_CONFIGS_END()

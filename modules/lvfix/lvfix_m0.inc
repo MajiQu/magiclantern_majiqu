@@ -122,7 +122,7 @@ static void m0_write(uint32_t r6, uint32_t now)
 }
 static void m0_tick(uint32_t now)   /* rl_task 10×/s */
 {
-    if (!M0_ON || !lv || LV_PAUSED || RECORDING || gui_menu_shown() || ser_on || ps.on) { m0_since = 0; return; }
+    if (!M0_ON || !DBG(DBG_M0) || !lv || LV_PAUSED || RECORDING || gui_menu_shown() || ser_on || ps.on) { m0_since = 0; return; }
     uint32_t r6 = (uint32_t)shamem_read(0xC0F06804u), key = r6 ^ (lv_dispsize == 10 ? 0x80000000u : 0u);   /* FX4: x10 vlastni zaznam */
     if (key != m0_cur) { m0_cur = key; m0_since = now ? now : 1u; return; }
     if (!m0_since || now - m0_since < 3000u) return;
