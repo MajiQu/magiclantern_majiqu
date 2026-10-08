@@ -892,8 +892,8 @@ static void gal_thumb_from(const uint8_t *img, uint32_t W, uint32_t H, int sx)  
     gal_s_min = mn; gal_s_max = mx; gal_s_avg = (uint32_t)(sum / N); gal_s_sat = sat;
 }
 static const uint8_t *gal_img(uint8_t *slot) { return (const uint8_t *)(((uint32_t)slot & ~0x40000000u) + 61u * D_PITCH + pr_xoff); }
-#define GAL_MAG_BIG   0x36544C50u   /* GL2: „PLT6“ (GL1 PLT4 bez kontroly platnosti ⇒ pregenerovat), GL1: „PLT4“ (dřív PLT2 16 B hlavicka, smacknuty pomer) ⇒ stare .THM se pregeneruji */
-#define GAL_MAG_SMALL 0x37544C50u   /* GL2: „PLT7“, GL1: „PLT5“ (dřív PLT3) */
+#define GAL_MAG_BIG   0x38544C50u   /* GL7: „PLT8“ (nahledy 4.1K z prehravani posunute ⇒ vse 1× pregenerovat); GL2: „PLT6“ (GL1 PLT4 bez kontroly platnosti ⇒ pregenerovat), GL1: „PLT4“ (dřív PLT2 16 B hlavicka, smacknuty pomer) ⇒ stare .THM se pregeneruji */
+#define GAL_MAG_SMALL 0x39544C50u   /* GL7: „PLT9“; GL2: „PLT7“, GL1: „PLT5“ (dřív PLT3) */
 static void gal_thm_name(char *o, int n, const char *path) { pl_idx_name(o, n, path); int l = strlen(o); if (l > 3) { o[l - 3] = 'T'; o[l - 2] = 'H'; o[l - 1] = 'M'; } }
 static uint32_t gal_l_flag, gal_l_st, gal_l_st2;   /* GL2: hlavicka posledniho nacteneho .THM (diagnostika kurzoru) */
 static int gal_thm_load(ser_mlv_t *m, uint8_t *stg)   /* PLT4 ⇒ stg (nekesovany, primo z karty); 1 OK, 2 nevalidni, 0 neni */
@@ -914,12 +914,21 @@ static void gal_thm_save(ser_mlv_t *m, uint8_t *stg)
     FIO_WriteFile(f, h, sizeof(h)); FIO_WriteFile(f, (void *)((uint32_t)stg | 0x40000000u), GT_SZ); FIO_CloseFile(f);
 }
 static volatile uint32_t gal_gen_n = 0, gal_cache_n = 0, gal_ms = 0, gal_play_n = 0, gal_t_clear = 0, gal_t_load = 0, gal_t_blit = 0, gal_t_gen = 0;
-static int gal_thm_exists(ser_mlv_t *m) { char fn[40]; uint32_t sz; gal_thm_name(fn, sizeof(fn), m->path); return FIO_GetFileSize(fn, &sz) == 0 && sz == 32u + GT_SZ; }
-static void gal_thumb_save_from(uint8_t *slot, uint8_t *stg, ser_mlv_t *m, int wipe)
+static int gal_thm_exists(ser_mlv_t *m)   /* GL7: i magie (stary posunuty nahled ⇒ prehravani ho prepise spravnym) */
 {
-    gal_thumb_from(gal_img(slot), m->xr, m->yr, gal_sx(m->xr, m->yr)); gal_pack_stg(stg); gal_thm_save(m, stg);
+    char fn[40]; uint32_t sz, h = 0; gal_thm_name(fn, sizeof(fn), m->path);
+    if (FIO_GetFileSize(fn, &sz) != 0 || sz != 32u + GT_SZ) return 0;
+    FILE *f = FIO_OpenFile(fn, O_RDONLY | O_SYNC); if (!f) return 0;
+    int ok = pl_fread(f, &h, 4) == 4 && h == GAL_MAG_BIG; FIO_CloseFile(f); return ok;
+}
+/* GL7 (08.10., user: „nahledy 1x3 4.1K se generuji po leve strane s prazdnou casti“): pri prehravani se nahled bral z gal_img
+ * (radek 61 + pr_xoff = umisteni 5.7K @152,60), ale snimek lezi na PL_DOFF (4.1K @432,62 ⇒ o 280 px vpravo, 2 r. niz) ⇒ img = skutecny zacatek. */
+static void gal_thumb_save_img(const uint8_t *img, uint8_t *stg, ser_mlv_t *m, int wipe)
+{
+    gal_thumb_from(img, m->xr, m->yr, gal_sx(m->xr, m->yr)); gal_pack_stg(stg); gal_thm_save(m, stg);
     if (wipe) { memset((void *)((uint32_t)stg & ~0x40000000u), 0, GT_SZ); sync_caches(); }   /* PL19: staging v kruhu ⇒ vycistit (okraj slotu je videt: barevna linka nahore) */
 }
+static void gal_thumb_save_from(uint8_t *slot, uint8_t *stg, ser_mlv_t *m, int wipe) { gal_thumb_save_img(gal_img(slot), stg, m, wipe); }   /* galerie: dekod na pr_xoff, radek 61 */
 static void gal_th3_name(char *o, int n, const char *path) { gal_thm_name(o, n, path); int l = strlen(o); if (l > 1) o[l - 1] = '3'; }
 static int gal_th3_load(ser_mlv_t *m, uint8_t *stg)
 {
@@ -1368,7 +1377,7 @@ static void pl_dec_loop(void)
         uint32_t tt = (uint32_t)get_ms_clock() - t0;
         if (r == 1 && pl_bg[pick] == g) {
             if (k == 0 && lg->thm_on_play && pr_m && gt_buf && !gal_thm_exists(pr_m)) { int sh = pl_slot_of(ser_show), st = 0; while (st == (int)slot || st == sh) st++;   /* PL18: staging = volny slot kruhu */
-                gal_thumb_save_from(pr_ring[slot], pr_ring[st], pr_m, 1); gal_play_n++; }
+                gal_thumb_save_img((const uint8_t *)(((uint32_t)pr_ring[slot] & ~0x40000000u) + PL_DOFF()), pr_ring[st], pr_m, 1); gal_play_n++; }   /* GL7 */
             ser_show = (uint32_t)pr_ring[slot] & ~0x40000000u;
             if (!pl_pause && pl_rt && k > pl_cur_k) { pl_play_shown++; pl_play_gap += k - pl_cur_k - 1u; }
             if (pl_need1 && pl_rt && !pl_pause) { pl_fr_base = pv_fr[k]; pl_t_base = (uint32_t)get_ms_clock(); }   /* PL33: bez +42 (zaporny rozdil ⇒ hned „konec klipu“) */   /* PL32: hodiny od zobrazeneho snimku (skok/klip/smycka) */
@@ -1951,6 +1960,13 @@ static void pl_bars_clear(void)
 /* PL73: znacky vyberu v BMP (paleta ⇒ barva nezavisla na Bayer fazi platna). Mapovani platno ⇒ BMP: sirka 1920 ⇒ 720,
  * viditelne radky bufferu ~21..2290 (PL24) ⇒ BMP 96..384 (obraz 1x3 2.46 mezi pruhy). Bunka: gal_cell (y0 = obraz, buffer = 61 + y0). */
 static uint32_t pl_badge_key = 0xFFFFFFFFu; static int pl_badge_on = 0;
+/* GL8 (user: „u nahledu nahore nad binningem ratio“): pomer obrazu po desqueeze (sirka·sx / vyska) */
+static void gal_ratio(char *o, int n, ser_mlv_t *m, int sx)
+{
+    uint32_t a = m->yr ? m->xr * (uint32_t)sx * 100u / m->yr : 0;
+    if (a >= 175u && a <= 180u) snprintf(o, n, "16:9"); else if (a >= 148u && a <= 152u) snprintf(o, n, "3:2"); else if (a >= 132u && a <= 134u) snprintf(o, n, "4:3");
+    else snprintf(o, n, "%d.%02d", (int)(a / 100u), (int)(a % 100u));
+}
 static void pl_gal_badges(void)   /* GL1: popisky dlazdic (rezim uprostred, rozliseni dole; 4×3 jen rezim), sede pole bez nahledu, znacky vyberu (PL73) */
 {
     int n = ser_nmlv, per = gal_per(), page = n ? pl_gal_sel / per : 0;
@@ -1972,6 +1988,9 @@ static void pl_gal_badges(void)   /* GL1: popisky dlazdic (rezim uprostred, rozl
             int fm = pl_gal_grid ? FONT_MED : FONT_LARGE;
             int tw = bmp_string_width(FONT(fm, COLOR_WHITE, COLOR_BLACK), md), th = fontspec_height(fm);
             bmp_printf(SHADOW_FONT(FONT(fm, COLOR_WHITE, COLOR_BLACK)), bx + (cw - tw) / 2, by + (ch - th) / 2, "%s", md);
+            {   char ar[12]; gal_ratio(ar, sizeof(ar), m, sx); int fr = pl_gal_grid ? FONT_SMALL : FONT_MED;   /* GL8 */
+                int aw = bmp_string_width(FONT(fr, COLOR_WHITE, COLOR_BLACK), ar);
+                bmp_printf(SHADOW_FONT(FONT(fr, COLOR_WHITE, COLOR_BLACK)), bx + (cw - aw) / 2, by + (ch - th) / 2 - fontspec_height(fr) - 2, "%s", ar); }
             {   int rw = bmp_string_width(FONT(FONT_SMALL, COLOR_WHITE, COLOR_BLACK), rs);   /* GL2: i ve 4×3 (user) */
                 bmp_printf(SHADOW_FONT(FONT(FONT_SMALL, COLOR_WHITE, COLOR_BLACK)), bx + (cw - rw) / 2, by + ch - fontspec_height(FONT_SMALL) - (pl_gal_grid ? 3 : 6), "%s", rs); }
         } else if (st == 2) {
@@ -2014,7 +2033,7 @@ static void pl_dec_tick(void)   /* DC2: decimace jen pri prehravani 1x3 klipu v 
 #define PU_HLP_W 432
 #define PU_HLP_Y 130
 #define PU_HLP_H 220
-static int pu_help_on = 0;
+static int pu_help_on = 0, pu_gal_bars = 0;   /* GL9: lisy galerie nakresleny */
 /* PU3 (08.10., user: „pozadi prvku je jen oramovani, ne jednotny podklad“): plochu po nakresleni neco smaze (zustane jen pozadi textu)
  * ⇒ kazdych 200 ms dobarvit JEN prazdne pixely (COLOR_EMPTY) na TB — texty se neprekresluji ⇒ zadne blikani. PU4: i blok napovedy. */
 static void pu_fill_holes(int x0, int y0, int w, int h)
@@ -2078,42 +2097,69 @@ static void pl_draw(uint32_t now)
         if (pl_msg_t) bmp_printf(FONT(FONT_MED, COLOR_ORANGE, BG), 20, 420, "%s", pl_pad(pl_msg, 44));
         return;
     }
-    {   static int was = 0;   /* PL17: dialog smazani uprostred obrazu */
-        static int ly = -1;
-        if (pl_del_dlg && (!was || ly != pl_del_yes)) {
-            was = 1; ly = pl_del_yes; bmp_fill(BG, 200, 170, 320, 120); bmp_fill(COLOR_GRAY(40), 200, 170, 320, 2); bmp_fill(COLOR_GRAY(40), 200, 288, 320, 2);
-            int n = ser_nmlv, c = pl_mode == 1 ? pl_gal_sel : pl_cur_clip;
-            if (pl_del_cnt > 0) {   /* PL73: hromadne */
-                bmp_printf(FONT(FONT_MED, FG, BG), 220, 182, pl_del_cnt >= n ? "Delete ALL %d clips?" : "Delete %d clip%s?", pl_del_cnt, pl_del_cnt == 1 ? "" : "s");
-                bmp_printf(FONT(FONT_SMALL, DIM, BG), 220, 214, "%s", pl_del_all ? "whole card, CF + SD" : "marked clips, CF + SD");
-            } else {
-            bmp_printf(FONT(FONT_MED, FG, BG), 220, 182, "Delete clip?");
-            bmp_printf(FONT(FONT_SMALL, DIM, BG), 220, 214, "%s", c >= 0 && c < n ? pl_base(ser_mlv[c].path) : "-");
+    {   /* PU11 (08.10., user: „popup pri odstraneni hezky cisty s polopruhlednym pozadim“): jednolity pruhledny panel (TB jako lisy),
+         * nadpis + podtitul na stred, tlacitka No / Yes (vybrane plne: No bile, Yes cervene; druhe jen obrys). Pri otevreni / zmene
+         * volby plne prekresleni, jinak co 300 ms doplnit diry pozadi a texty (bez mazani ⇒ neblika). */
+        enum { DX = 180, DY = 168, DW = 360, DH = 136, BW = 104, BH = 30, BY = DY + 88, BX0 = 360 - 12 - BW, BX1 = 360 + 12 };
+        static int was = 0, ly = -1; static uint32_t lr = 0;
+        if (pl_del_dlg) {
+            int full = !was || ly != pl_del_yes;
+            if (full || now - lr >= 300u) {
+                lr = now;
+                if (!was) { pu_help_hide(); bmp_fill(TB, DX, DY, DW, DH); } else pu_fill_holes(DX, DY, DW, DH);   /* napoveda by panel prekryvala */
+                was = 1;
+                int n = ser_nmlv, c = pl_mode == 1 ? pl_gal_sel : pl_cur_clip; char t1[48], t2[48];
+                if (pl_del_cnt > 0) { snprintf(t1, sizeof(t1), pl_del_cnt >= n ? "Delete ALL %d clips?" : "Delete %d clip%s?", pl_del_cnt, pl_del_cnt == 1 ? "" : "s");
+                                      snprintf(t2, sizeof(t2), "%s", pl_del_all ? "whole card, CF + SD" : "marked clips, CF + SD"); }   /* PL73 */
+                else { snprintf(t1, sizeof(t1), "Delete clip?"); snprintf(t2, sizeof(t2), "%s", c >= 0 && c < n ? pl_base(ser_mlv[c].path) : "-"); }
+                bmp_printf(FONT(FONT_MED, FG, TB), 360 - bmp_string_width(FONT(FONT_MED, FG, TB), t1) / 2, DY + 18, "%s", t1);
+                bmp_printf(FONT(FONT_SMALL, DIM, TB), 360 - bmp_string_width(FONT(FONT_SMALL, DIM, TB), t2) / 2, DY + 54, "%s", t2);
+                if (full) { ly = pl_del_yes; bmp_fill(TB, BX0 - 2, BY - 2, BW + 4, BH + 4); bmp_fill(TB, BX1 - 2, BY - 2, BW + 4, BH + 4); }
+                for (int k = 0; k < 2; k++) {
+                    int x = k ? BX1 : BX0, sel = k == pl_del_yes, bg = sel ? (k ? COLOR_RED : COLOR_WHITE) : TB, fg = sel ? (k ? COLOR_WHITE : COLOR_BLACK) : COLOR_GRAY(70);
+                    const char *bt = k ? "Yes" : "No";
+                    if (sel) bmp_fill(bg, x, BY, BW, BH); else { bmp_draw_rect(COLOR_GRAY(50), x, BY, BW - 1, BH - 1); }
+                    bmp_printf(FONT(FONT_MED, fg, bg), x + (BW - bmp_string_width(FONT(FONT_MED, fg, bg), bt)) / 2, BY + (BH - fontspec_height(FONT_MED)) / 2, "%s", bt);
+                }
             }
-            bmp_printf(FONT(FONT_MED, pl_del_yes ? DIM : COLOR_BLACK, pl_del_yes ? BG : COLOR_WHITE), 250, 244, "  No  ");
-            bmp_printf(FONT(FONT_MED, pl_del_yes ? COLOR_WHITE : DIM, pl_del_yes ? COLOR_RED : BG), 380, 244, "  Yes  ");
-        } else if (!pl_del_dlg && was) { was = 0; ly = -1; bmp_fill(COLOR_EMPTY, 200, 170, 320, 120); }
+        } else if (was) { was = 0; ly = -1; bmp_fill(COLOR_EMPTY, DX, DY, DW, DH); }
     }
-    {   static int lm = -1; if (lm != pl_mode) { pu_help_hide(); pl_bars_clear(); if (lm == 1 && pl_badge_on) { bmp_fill(COLOR_EMPTY, 0, 96, 720, 288); pl_badge_on = 0; } pl_badge_key = 0xFFFFFFFFu; lm = pl_mode; } }   /* PL73: + znacky vyberu */
-    if (pl_mode == 1) {   /* PL15: galerie — nahore vybrany klip, dole napoveda */
-        static int lsel = -2; static uint32_t lt = 0, lmv = 0;
-        if (lsel != pl_gal_sel || lmv != pl_gal_mver || now - lt > 1000u) { lsel = pl_gal_sel; lmv = pl_gal_mver; lt = now; pl_bars_clear();
-            int n = ser_nmlv, sel = pl_gal_sel < n ? pl_gal_sel : 0; static char nb[64], rb[48];
-            snprintf(nb, sizeof(nb), "%s", n ? pl_base(ser_mlv[sel].path) : "-");
-            snprintf(rb, sizeof(rb), "%d MB%s   %d/%d%s", n ? (int)(ser_mlv[sel].size >> 20) : 0, n && ser_mlv[sel].span ? " +SD" : "", sel + 1, n, ser_mlv_total > n ? "+" : "");   /* PL74: + = na karte jich je vic */
-            bmp_printf(FONT(FONT_MED, FG, BG), 16, 12, "%s", nb);
-            bmp_printf(FONT(FONT_MED, DIM, BG), 704 - bmp_string_width(FONT(FONT_MED, DIM, BG), rb), 12, "%s", rb);
+    {   static int lm = -1; if (lm != pl_mode) { pu_help_hide(); pu_gal_bars = 0; pl_bars_clear(); if (lm == 1 && pl_badge_on) { bmp_fill(COLOR_EMPTY, 0, 96, 720, 288); pl_badge_on = 0; } pl_badge_key = 0xFFFFFFFFu; lm = pl_mode; } }   /* PL73: + znacky vyberu */
+    if (pl_mode == 1) {   /* PL15: galerie. GL9 (08.10., user: „pocet a nazev klipu doprava, stejne jako v prehravaci“): pruhledne lisy 32/48 px
+                           * jako prehravac — nahore vlevo info vybraneho klipu (rozliseni po desqueeze, pomer, MB, +SD), vpravo nazev + n/N; dole napoveda.
+                           * Texty se prekresluji bez mazani (driv pl_bars_clear kazdou 1 s = blik), lisa jen pri vstupu + dopln. der. */
+        static uint32_t lt = 0, lh = 0; static char lk[200]; static int lselm = -1;
+        if (!pu_gal_bars) { pu_gal_bars = 1; bmp_fill(TB, 0, 0, 720, PU_TOP_H); bmp_fill(TB, 0, 480 - PU_BOT_H, 720, PU_BOT_H); lk[0] = 0; lselm = -1; }
+        if (now - lh >= 200u) { lh = now; pu_fill_holes(0, 0, 720, PU_TOP_H); pu_fill_holes(0, 480 - PU_BOT_H, 720, PU_BOT_H); }
+        int n = ser_nmlv, sel = pl_gal_sel < n ? pl_gal_sel : 0; char ib[64], nb[48], k[200];
+        if (n) { ser_mlv_t *m = &ser_mlv[sel]; int sx = gal_sx(m->xr, m->yr); char ar[12]; gal_ratio(ar, sizeof(ar), m, sx);
+            if (m->xr && m->yr) snprintf(ib, sizeof(ib), "%dx%d  %s  %d MB%s", (int)m->xr * sx, (int)m->yr, ar, (int)(m->size >> 20), m->span ? " +SD" : "");
+            else snprintf(ib, sizeof(ib), "%d MB%s", (int)(m->size >> 20), m->span ? " +SD" : ""); }
+        else snprintf(ib, sizeof(ib), "no clips");
+        snprintf(nb, sizeof(nb), "%s %d/%d%s", n ? pl_base(ser_mlv[sel].path) : "-", n ? sel + 1 : 0, n, ser_mlv_total > n ? "+" : "");   /* PL74: + = na karte jich je vic */
+        snprintf(k, sizeof(k), "%s|%s|%d", ib, nb, pl_gal_selm);
+        int chg = strcmp(k, lk) != 0;
+        if (chg || now - lt > 1000u) { lt = now;
+            if (chg) { snprintf(lk, sizeof(lk), "%s", k); bmp_fill(TB, 0, 8, 720, 16); }
+            bmp_printf(FONT(FONT_SMALL, DIM, TB), 16, 10, "%s", ib);
+            bmp_printf(FONT(FONT_SMALL, FG, TB), 704 - bmp_string_width(FONT(FONT_SMALL, FG, TB), nb), 10, "%s", nb);
+            if (lselm != pl_gal_selm) { lselm = pl_gal_selm; bmp_fill(pl_gal_selm ? TB : COLOR_EMPTY, 0, 36, 720, 28); bmp_fill(TB, 0, 440, 720, 14); }
             if (pl_gal_selm) {   /* PL73 */
                 int nm = pl_mk_count();
-                if (nm >= n && ser_mlv_total > n) bmp_printf(FONT(FONT_MED, COLOR_RED, BG), 16, 50, "SELECT  ALL %d clips on card", ser_mlv_total);   /* PL74 */
-                else bmp_printf(FONT(FONT_MED, nm ? COLOR_RED : COLOR_YELLOW, BG), 16, 50, "SELECT  %d/%d marked", nm, n);
-                bmp_printf(FONT(FONT_SMALL, DIM, BG), 20, 440, "SET mark   Q all/none   trash delete marked   RATE done   zoom play");
-            } else bmp_printf(FONT(FONT_SMALL, DIM, BG), 20, 440, "SET play  <>^v move  dial page  INFO grid  RATE select  trash delete  PLAY exit");
+                if (nm >= n && ser_mlv_total > n) bmp_printf(FONT(FONT_MED, COLOR_RED, TB), 16, 38, "SELECT  ALL %d clips on card", ser_mlv_total);   /* PL74 */
+                else bmp_printf(FONT(FONT_MED, nm ? COLOR_RED : COLOR_YELLOW, TB), 16, 38, "SELECT  %d/%d marked   ", nm, n);
+                bmp_printf(FONT(FONT_SMALL, DIM, TB), 20, 442, "SET mark   Q all/none   trash delete marked   RATE done   zoom play");
+            } else {   /* GL9: sipky kreslene jako v napovede prehravace */
+                bmp_printf(FONT(FONT_SMALL, DIM, TB), 20, 442, "SET play");
+                pu_arrow(0, 100, 442, DIM); pu_arrow(1, 108, 442, DIM); pu_arrow(2, 120, 442, DIM); pu_arrow(3, 132, 442, DIM);
+                bmp_printf(FONT(FONT_SMALL, DIM, TB), 148, 442, "move   dial page   INFO grid   RATE select   trash delete   PLAY exit");
+            }
         }
         pl_gal_badges();
-        if (pl_gal_busy) bmp_printf(FONT(FONT_SMALL, COLOR_YELLOW, BG), 20, 414, "Generating previews...");
-        else bmp_fill(BG, 20, 410, 300, 22);
-        if (pl_msg_t && now - pl_msg_t < 4000u) bmp_printf(FONT(FONT_MED, COLOR_ORANGE, BG), 20, 392, "%s", pl_pad(pl_msg, 44));
+        {   static int lb = -1; if (pl_gal_busy) bmp_printf(FONT(FONT_SMALL, COLOR_YELLOW, TB), 20, 414, "Generating previews...");
+            else if (lb) bmp_fill(COLOR_EMPTY, 20, 410, 300, 22);
+            lb = pl_gal_busy; }
+        if (pl_msg_t && now - pl_msg_t < 4000u) bmp_printf(FONT(FONT_MED, COLOR_ORANGE, TB), 20, 392, "%s", pl_pad(pl_msg, 44));
         return;
     }
     static int last_vis = -1;
@@ -2142,7 +2188,7 @@ static void pl_draw(uint32_t now)
         bmp_printf(FONT(FONT_SMALL, ld ? COLOR_YELLOW : dim, TB), 16, 10, "%s", ib);
         bmp_printf(FONT(FONT_SMALL, fg, TB), 704 - bmp_string_width(FONT(FONT_SMALL, fg, TB), nb), 10, "%s", nb);
     }
-    if (vis == 2) {   /* PU4: napoveda (ovladani + aktualni rychlost/smycka) a vyvojove udaje v jednolitem pruhlednem bloku uprostred */
+    if (vis == 2 && !pl_del_dlg) {   /* PU4: napoveda (ovladani + aktualni rychlost/smycka) a vyvojove udaje v jednolitem pruhlednem bloku uprostred */
         static const char * const hk[11] = { "SET", "", "    top dial", "rear dial",   /* PU10: sipky kreslene (pu_arrow) */ "Q", "RATE", "Creative photo", "INFO", "zoom", "trash", "MENU, PLAY" };
         static const char * const ha[11] = { "pause / play", "frame (hold = fast)", "previous / next clip", "-5 s / +5 s", 0, 0, 0, "OSD: basic, + help, auto hide", "gallery", "delete clip", "exit" };
         const int x0 = PU_HLP_X + 16, xa = x0 + 15 * 8, y0 = PU_HLP_Y + 12;
