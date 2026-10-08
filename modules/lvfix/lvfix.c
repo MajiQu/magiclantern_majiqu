@@ -58,7 +58,7 @@ static void rl_app(const void *p, int n) { if (!rl_buf || n <= 0) return; if (rl
  * (watchdog v PL buildech VYP) ⇒ 2. klip se spanningem rozpadly (T1 04.10.: i bez OC SD). Po MLV_REC_EVENT_STOPPED zmerit zdravi
  * (stejne kriterium jako boot screen) a nezdravy FIRE reinitovat (lv_bounce). Vysledek do LVR klipu. */
 static volatile uint32_t pr_state = 0, pr_t = 0, pr_cbr = 0, pr_n = 0, pr_bounce = 0, pr_full0 = 0, pr_rows0 = 0, pr_full1 = 0, pr_why = 0;
-static volatile uint32_t pr_pyr0 = 0, pr_pyr1 = 0;   /* FX61: opakovani pyramidy za s pri 1. kontrole / po poslednim reinitu */
+static volatile uint32_t pr_pyr0 = 0, pr_pyr1 = 0, pyr_watch_until = 0;   /* FX61: opakovani pyramidy za s pri 1. kontrole / po poslednim reinitu */
 static volatile uint32_t rr_recend = 0;   /* PL83: cas konce posledniho REC (zamek „Please wait“) */
 #include <raw.h>
 /* LVFIX3 — PREPINAC V MENU (Overlay): LV fix 1x3 ON/OFF. OFF = vsechny hooky pasivni, te2 radky + okno histogramu
@@ -1037,8 +1037,9 @@ static volatile uint32_t fx37_s13 = 0, fx37_s14 = 0;
 /* FX56 (08.10., FX55: 1. beh „laggy“ od startu — sady pyramidy A/B se opakuji po dvou, s13 6–12/s, pak zviseni Shreku ve 46 s;
  * 2. beh s13 0/s, 246 s bez zaseku; zdrave FIRE ~0–0,6/s) ⇒ opakovani pyramidy za posledni s je kriterium zdravi FIRE: > PYR_REP_MAX
  * ⇒ nezdravy ⇒ boot screen / PL80 udela reinit LV (jako u malo celych snimku). */
-static volatile uint32_t pyr_rep_s = 0;
+static volatile uint32_t pyr_rep_s = 0, pyr_bad_s = 0;   /* FX64: pyr_bad_s = sekund v kuse s opakovanim > PYR_REP_MAX */
 #define PYR_REP_MAX 3u
+#define PYR_BAD_SEC 3u
 /* FX38 (07.10.): FX37 zachytil zamrz — 0x13/0x14 stoji od te same sekundy jako ch4 (#8), p13 = PRESNY konec L0 (0x8DFF00 = 2272 r. × 4096) ⇒ kanal dopsal snimek
  * a uz nebyl znovu spusten. Po snimcich pri STOP: bezi-li 0x13/0x14 (C0F26300/C0F26400 bit 0) a posunul-li se vstup prepro ch 0x18 (C0F26808). */
 static volatile uint32_t fx38_r13 = 0, fx38_r14 = 0, fx38_m18 = 0;
@@ -1171,7 +1172,7 @@ static volatile uint32_t wd_frozen = 0, e3_left, e2_arm;   /* PLAY4e */
 static inline int fire_healthy(void)
 {
     return pset_armed && decl_gate() && dv_s_full >= FIRE_FULL_MIN && dv_lastrows >= LM->rows_full && dv_lastrows != 0xFFFFu && !wd_frozen
-        && pyr_rep_s <= PYR_REP_MAX;   /* FX56 */
+        && pyr_bad_s < PYR_BAD_SEC;   /* FX56; FX64: jen TRVALE opakovani (>= 3 s v kuse) — kratke vypadky pri zatezi (ukladani po REC, vypis na kartu) ne */
 }
 static volatile uint32_t fz_half = 0;   /* CL10: 1 = stoji horni cast (r. < 1318), 2 = stoji spodni (>= 1318) — jen hlidac */
 /* MOD56: vadny (roztrzeny) snimek k zahodit v mlv_lite PRED kompresi — mlv_rec_skip_frames je exportovana (mlv_snd ji vola),
@@ -5272,7 +5273,7 @@ static void bootscr_step(uint32_t now)
     if (!lvfix_on || lv_dispsize != 1 || (!decl_gate() && now - bs_lv0 > 1500u)) { if (now - bs_lv0 >= 1000u) bs_end(); return; }   /* mimo FIRE / 1x3 */
     {   static uint32_t lastchk = 0; if (now - lastchk < 1000u) return; lastchk = now; }   /* dv_s_* se obnovuje 1×/s (wd_step) */
     int healthy = fire_healthy();
-    if (healthy) { if (++bs_ok_s >= 2u) { bs_ref_save(); bs_closing = 1; bs_close_t = now; } return; }   /* PL49: nejdriv smazat text, konec az za 150 ms */
+    if (healthy) { if (++bs_ok_s >= 2u) { bs_ref_save(); bs_closing = 1; bs_close_t = now; pyr_watch_until = now + 10000u; } return; }   /* FX64: po bootu 10 s hlidat trvale opakovani pyramidy */   /* PL49: nejdriv smazat text, konec az za 150 ms */
     bs_ok_s = 0;
     if (now - bs_lv0 >= 5000u && bs_fix_n < 2u) {
         bs_regs_log(bs_fix_n ? "NEZDRAVY - 2. reinit" : "NEZDRAVY - reinit");
@@ -6454,6 +6455,7 @@ static void hm_lv_step(uint32_t now)
         e->lcd = (uint8_t)(fx36_lcd - lc1); e->dvd = (uint8_t)(fx36_dvd - dd1); lc1 = fx36_lcd; dd1 = fx36_dvd;   /* FX36 */
         e->s13 = (uint8_t)(fx37_s13 - a1); e->s14 = (uint8_t)(fx37_s14 - c1); a1 = fx37_s13; c1 = fx37_s14; e->p13 = MEM(0xC0F26308u);   /* FX37 */
         pyr_rep_s = e->s13;   /* FX56: kriterium zdravi */
+        if (pyr_rep_s > PYR_REP_MAX && !RECORDING && !(rr_recend && now - rr_recend < 15000u && rr_busy(now))) pyr_bad_s++; else pyr_bad_s = 0;   /* FX64: ne za REC / ukladani po REC */
         if (DBG(DBG_SHREK) && is13_cache && fx42_n > FX42_N) {   /* FX63: snimek kruhu zdravy (pyramida 0/s po >= 25 s) a prvni laggy */
             int k = (pyr_rep_s > PYR_REP_MAX) ? 1 : (pyr_rep_s == 0 && ht_n > 25u) ? 0 : -1;
             if (k >= 0 && !(fx63_have & (1u << k))) { uint32_t n0 = fx42_n; for (uint32_t i = 0; i < FX42_N; i++) fx63_d[k][i] = fx42_r[(n0 + i) % FX42_N]; fx63_t[k] = now; fx63_have |= 1u << k; } }
@@ -6903,8 +6905,8 @@ static void rl_task(void *unused)
                                                                         * pr_state viselo do 10 s ⇒ „Saving“ (PL83 zamek) i LVR zapis ~10 s */
         if (pr_state == 1 && now - pr_t >= 2200u && lv && !LV_PAUSED && lvfix_on && lv_dispsize == 1) {
             int healthy = fire_healthy();
-            if (!pr_full0) { pr_full0 = dv_s_full | 0x10000u; pr_rows0 = dv_lastrows; pr_why = (uint32_t)(!pset_armed) | ((uint32_t)!decl_gate() << 1) | ((uint32_t)(dv_s_full < FIRE_FULL_MIN) << 2) | ((uint32_t)(dv_lastrows < 2200u || dv_lastrows == 0xFFFFu) << 3) | ((uint32_t)wd_frozen << 4) | ((uint32_t)(pyr_rep_s > PYR_REP_MAX) << 5); pr_pyr0 = pyr_rep_s; }
-            if (healthy) pr_state = 0;
+            if (!pr_full0) { pr_full0 = dv_s_full | 0x10000u; pr_rows0 = dv_lastrows; pr_why = (uint32_t)(!pset_armed) | ((uint32_t)!decl_gate() << 1) | ((uint32_t)(dv_s_full < FIRE_FULL_MIN) << 2) | ((uint32_t)(dv_lastrows < 2200u || dv_lastrows == 0xFFFFu) << 3) | ((uint32_t)wd_frozen << 4) | ((uint32_t)(pyr_bad_s >= PYR_BAD_SEC) << 5); pr_pyr0 = pyr_rep_s; }
+            if (healthy) { pr_state = 0; pyr_watch_until = now + 8000u; }   /* FX64: trvale opakovani pyramidy (>= 3 s) potrebuje cas ⇒ hlidat dalsich 8 s (bez zamku REC) */
             else if (lv_bounce()) { pr_bounce = 1; pr_state = 2; pr_t = now; }
             else if (now - pr_t >= 10000u) pr_state = 0;              /* menu otevrene apod. ⇒ vzdat */
         }
@@ -6916,6 +6918,9 @@ static void rl_task(void *unused)
             else pr_state = 0;
         }
         if (pr_state == 1 && now - pr_t >= 10000u) pr_state = 0;
+        if (pyr_watch_until && (int32_t)(pyr_watch_until - now) > 0 && !pr_state && pyr_bad_s >= PYR_BAD_SEC && lv && !LV_PAUSED && !RECORDING && lvfix_on
+            && lv_dispsize == 1 && !gui_menu_shown() && !ps.on) { pyr_watch_until = 0; if (lv_bounce()) { pr_bounce++; pr_state = 2; pr_t = now; pr_why |= 0x20u; } }   /* FX64 */
+        if (pyr_watch_until && (int32_t)(pyr_watch_until - now) <= 0) pyr_watch_until = 0;
         {   static uint32_t nb = 0;   /* PL83: hlaska po dobu pripravy po REC */
             static int shown = 0;   /* PL90: user — hlaska vpravo nahore v miste indikatoru nahravani mlv_lite (500,40), ne NotifyBox uprostred */
             if (rr_recend && now - rr_recend < 15000u && rr_busy(now) && !gui_menu_shown() && !ps.on) {
@@ -7052,7 +7057,7 @@ static const struct lvfix_dbg_item dbg_items[] = {
     { "Log to card",              "All lvfix logs on the card (BOOTFIX.TXT, LVR, FIOGRD...). OFF = nothing written by lvfix.", "Master switch: the checks below write only when this is ON.",
       &dbg_v[DBG_LOG], 1, 1, 0, DBG_GRP_CHECK, 1, 0, 0 },
     { "LCD dumps (FX24)",         "2x dump of the 4 LCD buffers 12 s after the crop starts (6 files, ~4 MB).", "Heavy card write - turn OFF when not needed.",
-      &dbg_v[DBG_LCDDUMP], 1, 1, 0, DBG_GRP_CHECK, 1, 0, 0 },
+      &dbg_v[DBG_LCDDUMP], 1, 0, 0, DBG_GRP_CHECK, 1, 0, 0 },   /* FX64: def 0 — 4 MB vypis pri bootu sam zpusobuje vypadky snimku pyramidy */
     { "Shrek hang guard",         "Ring of 48 frames (FX42) + line per hang of pyramid ch 0x13/0x14 (FX44 SSLT VISI).", "Each hang line also shows bars_fill / card ops / frame latency before it.",
       &dbg_v[DBG_SHREK], 1, 1, 0, DBG_GRP_CHECK, 1, 0, 0 },
     { "Frame latency guard",      "Frame-to-frame time (STOP) vs average; > 0.4 ms off = spike (when, how much, which task ran).", "Shown in the hang line and on screen.",
