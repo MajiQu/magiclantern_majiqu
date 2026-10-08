@@ -10,11 +10,13 @@
  * stejne jako Canon ve vetvi HDMI (0xFF359328(dlg,item,0) + flush 0xFF453EF8).
  * Zdroj: research_canon_169_listy_kdo_kresli_2026_10_03 + ddecomp 0xFF65AC38 / 0xFF65B300 (07.10.).
  *
- * UI2 (08.10.): CANON LV INFO LISTY VYP (horni/spodni lista, audio metr, REC cas Canonu, spodni lista pri kolecku). Vse je JEDNO okno
- * dialogu DlgLiveView (handle MEM(0x3326C)); zobrazuje ho jen SetDisplayDlgLiveView 0xFF4B4BA4(1) instrukci 0xFF4B4BFC `bl dialog_redraw`
- * (0xFF456524, r0 = handle) ⇒ patch na `bl 0xFF45657C` (skryti okna: FUN_ff477194(win), stejna signatura; Ghidra rom1_deep 08.10.).
- * Stav Canonu (+0x74) zustava konzistentni, AF ramecek, vodovaha a mrizka dal fungujI (volaji se za tim). Cache index 0x3E0 (volny).
- * Kdyz uz LV bezi (okno zobrazene), jednou ho skryjeme primo. Zdroj: research_canon_LV_info_prekryvy_2026_10_07.
+ * UI2b (08.10.): CANON CLEAN DISPLEJ BEZ BLIKNUTI SPODNI LISTY. UI2 (skryti celeho okna DlgLiveView, patch 0xFF4B4BFC) vyrazen —
+ * v tom okne je i Q a INFO (user: „Q a INFO nefunguje“). Canon ma vlastni cisty displej = LvInfoType 3 (INFO tlacitko, ulozeny v property);
+ * v nem zbyva jen spodni lista na 3 s po zmene nastaveni: rozhoduje JudgeBottomInfoDispTimerState 0xFF4B7584 (typ 3/5 ⇒ 1/2, jinak 0;
+ * vola StartLiveViewApp 0xFF4BC718 a LOCAL_DIALOG_REFRESH_LV 0xFF4BB3B4: +0x60 = vysledek, 0 ⇒ FUN_ff4bd0bc). Patch 1 instrukce
+ * 0xFF4B759C `bne 0xFF4B75E0` (0x1A00000F) → `b` (0xEA00000F) ⇒ vzdy vetev `mov r0,r4(=0)` ⇒ lista se v typu 3/5 neukaze.
+ * Q, INFO (cykl typu), AF ramecek, vodovaha beze zmeny; v jinych typech INFO Canon ukazuje info normalne. Cache index 0x580 (volny).
+ * Ghidra rom1_deep 08.10. Zdroj: research_canon_LV_info_prekryvy_2026_10_07 (M2).
  *
  * UI anglicky, logy a komentare cesky. ⚠️ ML snprintf umi jen %d %x %08x %s.
  */
@@ -40,16 +42,14 @@
 
 static CONFIG_INT("ui.cbars", cb_hide, 1);   /* 1 = Canon 16:9 pruhy skryte, 0 = Canon */
 
-#define LI_ADDR     0xFF4B4BFCu   /* SetDisplayDlgLiveView: bl dialog_redraw(MEM(0x3326C)) */
-#define LI_ORIG     0xEBFE8648u   /* bl 0xFF456524 (dialog_redraw) */
-#define LI_HIDE     0xEBFE865Eu   /* bl 0xFF45657C (skryti okna dialogu) */
-#define LI_DLG      0x0003326Cu   /* MEM = handle dialogu DlgLiveView (0 = neni) */
-#define LI_DISP     (0x00033268u + 0x74u)   /* stav Disp (1) / Undisp (0) */
-#define LI_FN_HIDE  0xFF45657Cu
-#define LI_FN_SHOW  0xFF456524u   /* dialog_redraw */
-static CONFIG_INT("ui.lvinfo", li_hide, 1);  /* UI2: 1 = Canon LV info lista skryta, 0 = Canon */
+#define LI_ADDR     0xFF4B759Cu   /* JudgeBottomInfoDispTimerState: bne 0xFF4B75E0 (typ 3/5?) */
+#define LI_ORIG     0x1A00000Fu   /* bne */
+#define LI_NEW      0xEA00000Fu   /* b ⇒ vzdy return 0 (bez spodni listy) */
+#define LI_DLG      0x0003326Cu   /* MEM = handle dialogu DlgLiveView (0 = neni) — jen log */
+#define LI_DISP     (0x00033268u + 0x74u)   /* stav Disp (1) / Undisp (0) — jen log */
+static CONFIG_INT("ui.lvinfo2", li_hide, 1); /* UI2b: 1 = v cistem displeji (INFO typ 3) bez 3s spodni listy; nova polozka konfigurace (UI2 se nenacte) */
 static int li_ret = -99;                     /* navrat patch_instruction (0 = aktivni) */
-static int li_hid = 0;                       /* kolikrat jsme okno skryli primo (LV uz bezelo) */
+static int li_hid = 0;                       /* nepouzito (UI2) */
 static uint32_t li_win_vis(void) { uint32_t d = MEM(LI_DLG); return d ? MEM(MEM(d + 4u) + 4u) : 0xFFu; }
 static int cb_ret = -99;                     /* navrat patch_instruction (0 = aktivni) */
 static int cb_hid = 0;                       /* kolikrat jsme skryli uz zobrazene polozky */
@@ -90,17 +90,11 @@ static void cb_apply(void)
     }
 }
 
-/* UI2: patch + jednorazove skryti uz zobrazeneho okna; navrat = unpatch + dialog_redraw, kdyz je LV ve stavu Disp */
+/* UI2b: 1 instrukce; ucinek od dalsiho rozhodnuti Canonu (zmena nastaveni / refresh LV) */
 static void li_apply(void)
 {
-    if (li_hide && li_ret != 0) {
-        li_ret = patch_instruction(LI_ADDR, LI_ORIG, LI_HIDE, "ui: Canon LV info off");
-        if (li_ret == 0 && MEM(LI_DLG) && MEM(LI_DISP) == 1u) { ((int (*)(uint32_t))LI_FN_HIDE)(MEM(LI_DLG)); li_hid++; }
-    } else if (!li_hide && li_ret == 0) {
-        unpatch_memory(LI_ADDR);
-        li_ret = -99;
-        if (MEM(LI_DLG) && MEM(LI_DISP) == 1u) ((int (*)(uint32_t))LI_FN_SHOW)(MEM(LI_DLG));
-    }
+    if (li_hide && li_ret != 0) li_ret = patch_instruction(LI_ADDR, LI_ORIG, LI_NEW, "ui: no 3 s bottom bar in clean display");
+    else if (!li_hide && li_ret == 0) { unpatch_memory(LI_ADDR); li_ret = -99; }
 }
 
 static MENU_SELECT_FUNC(li_select)
@@ -139,14 +133,14 @@ static struct menu_entry ui_menu[] = {
         .help    = "Hide Canon black 16:9 frames and grey lines in LiveView (GD ON and OFF).",
     },
     {
-        .name    = "Canon LV info",
+        .name    = "Canon info flash",
         .priv    = &li_hide,
         .select  = li_select,
         .update  = li_update,
         .max     = 1,
         .choices = CHOICES("Show", "Hide"),
-        .help    = "Hide Canon LiveView info bars (top/bottom bar, audio meter, Canon REC time), like during REC.",
-        .help2   = "AF frame and level stay. Canon menu, Q and errors still work (Q may be hidden too).",
+        .help    = "Canon clean display (press INFO until the info bars are gone): no bottom bar flash after a setting change.",
+        .help2   = "Q and INFO work as usual; other INFO displays show Canon info normally.",
     },
 };
 
