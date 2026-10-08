@@ -10,6 +10,12 @@
  * stejne jako Canon ve vetvi HDMI (0xFF359328(dlg,item,0) + flush 0xFF453EF8).
  * Zdroj: research_canon_169_listy_kdo_kresli_2026_10_03 + ddecomp 0xFF65AC38 / 0xFF65B300 (07.10.).
  *
+ * UI2 (08.10.): CANON LV INFO LISTY VYP (horni/spodni lista, audio metr, REC cas Canonu, spodni lista pri kolecku). Vse je JEDNO okno
+ * dialogu DlgLiveView (handle MEM(0x3326C)); zobrazuje ho jen SetDisplayDlgLiveView 0xFF4B4BA4(1) instrukci 0xFF4B4BFC `bl dialog_redraw`
+ * (0xFF456524, r0 = handle) ⇒ patch na `bl 0xFF45657C` (skryti okna: FUN_ff477194(win), stejna signatura; Ghidra rom1_deep 08.10.).
+ * Stav Canonu (+0x74) zustava konzistentni, AF ramecek, vodovaha a mrizka dal fungujI (volaji se za tim). Cache index 0x3E0 (volny).
+ * Kdyz uz LV bezi (okno zobrazene), jednou ho skryjeme primo. Zdroj: research_canon_LV_info_prekryvy_2026_10_07.
+ *
  * UI anglicky, logy a komentare cesky. ⚠️ ML snprintf umi jen %d %x %08x %s.
  */
 
@@ -33,14 +39,29 @@
 #define CB_FLUSH    0xFF453EF8u   /* (dlg) = flush dirty obdelniku */
 
 static CONFIG_INT("ui.cbars", cb_hide, 1);   /* 1 = Canon 16:9 pruhy skryte, 0 = Canon */
+
+#define LI_ADDR     0xFF4B4BFCu   /* SetDisplayDlgLiveView: bl dialog_redraw(MEM(0x3326C)) */
+#define LI_ORIG     0xEBFE8648u   /* bl 0xFF456524 (dialog_redraw) */
+#define LI_HIDE     0xEBFE865Eu   /* bl 0xFF45657C (skryti okna dialogu) */
+#define LI_DLG      0x0003326Cu   /* MEM = handle dialogu DlgLiveView (0 = neni) */
+#define LI_DISP     (0x00033268u + 0x74u)   /* stav Disp (1) / Undisp (0) */
+#define LI_FN_HIDE  0xFF45657Cu
+#define LI_FN_SHOW  0xFF456524u   /* dialog_redraw */
+static CONFIG_INT("ui.lvinfo", li_hide, 1);  /* UI2: 1 = Canon LV info lista skryta, 0 = Canon */
+static int li_ret = -99;                     /* navrat patch_instruction (0 = aktivni) */
+static int li_hid = 0;                       /* kolikrat jsme okno skryli primo (LV uz bezelo) */
+static uint32_t li_win_vis(void) { uint32_t d = MEM(LI_DLG); return d ? MEM(MEM(d + 4u) + 4u) : 0xFFu; }
 static int cb_ret = -99;                     /* navrat patch_instruction (0 = aktivni) */
 static int cb_hid = 0;                       /* kolikrat jsme skryli uz zobrazene polozky */
 
 static void ui_log(const char *what)
 {
-    char b[256];
-    int n = snprintf(b, sizeof(b), "ui %s | %s | KONFIG cbars %d | patch 0x%08x ret %d (ROM 0x%08x) | dlg 0x%08x laid %d | hid %d | t %d ms\n",
-                     UI_BUILD, what, cb_hide, CB_FN, cb_ret, MEM(CB_FN), MEM(CB_DLG), MEM(CB_LAID), cb_hid, (int)get_ms_clock());
+    char b[400];
+    int n = snprintf(b, sizeof(b), "ui %s | %s | KONFIG cbars %d | patch 0x%08x ret %d (ROM 0x%08x) | dlg 0x%08x laid %d | hid %d"
+                     " | UI2 lvinfo %d patch ret %d (0x%08x) dlg 0x%08x disp %d win_vis %d hid %d infotype %d | t %d ms\n",
+                     UI_BUILD, what, cb_hide, CB_FN, cb_ret, MEM(CB_FN), MEM(CB_DLG), MEM(CB_LAID), cb_hid,
+                     li_hide, li_ret, MEM(LI_ADDR), MEM(LI_DLG), (int)MEM(LI_DISP), (int)li_win_vis(), li_hid, (int)MEM(0x46B54u), (int)get_ms_clock());
+    if (n > (int)sizeof(b) - 1) n = sizeof(b) - 1;
     FILE *f = FIO_CreateFileOrAppend("ML/LOGS/UI.TXT");
     if (f) { FIO_WriteFile(f, b, n); FIO_CloseFile(f); }
 }
@@ -69,6 +90,31 @@ static void cb_apply(void)
     }
 }
 
+/* UI2: patch + jednorazove skryti uz zobrazeneho okna; navrat = unpatch + dialog_redraw, kdyz je LV ve stavu Disp */
+static void li_apply(void)
+{
+    if (li_hide && li_ret != 0) {
+        li_ret = patch_instruction(LI_ADDR, LI_ORIG, LI_HIDE, "ui: Canon LV info off");
+        if (li_ret == 0 && MEM(LI_DLG) && MEM(LI_DISP) == 1u) { ((int (*)(uint32_t))LI_FN_HIDE)(MEM(LI_DLG)); li_hid++; }
+    } else if (!li_hide && li_ret == 0) {
+        unpatch_memory(LI_ADDR);
+        li_ret = -99;
+        if (MEM(LI_DLG) && MEM(LI_DISP) == 1u) ((int (*)(uint32_t))LI_FN_SHOW)(MEM(LI_DLG));
+    }
+}
+
+static MENU_SELECT_FUNC(li_select)
+{
+    li_hide = !li_hide;
+    li_apply();
+    ui_log("menu lvinfo");
+}
+
+static MENU_UPDATE_FUNC(li_update)
+{
+    if (li_hide && li_ret != 0) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Patch failed (%d), see ML/LOGS/UI.TXT.", li_ret);
+}
+
 static MENU_SELECT_FUNC(cb_select)
 {
     cb_hide = !cb_hide;
@@ -92,11 +138,22 @@ static struct menu_entry ui_menu[] = {
         .choices = CHOICES("Show", "Hide"),
         .help    = "Hide Canon black 16:9 frames and grey lines in LiveView (GD ON and OFF).",
     },
+    {
+        .name    = "Canon LV info",
+        .priv    = &li_hide,
+        .select  = li_select,
+        .update  = li_update,
+        .max     = 1,
+        .choices = CHOICES("Show", "Hide"),
+        .help    = "Hide Canon LiveView info bars (top/bottom bar, audio meter, Canon REC time), like during REC.",
+        .help2   = "AF frame and level stay. Canon menu, Q and errors still work (Q may be hidden too).",
+    },
 };
 
 static unsigned int ui_init(void)
 {
     cb_apply();
+    li_apply();   /* UI2 */
     ui_log("init");
     menu_add("Overlay", ui_menu, COUNT(ui_menu));
     return 0;
@@ -108,4 +165,5 @@ MODULE_INFO_END()
 
 MODULE_CONFIGS_START()
     MODULE_CONFIG(cb_hide)
+    MODULE_CONFIG(li_hide)
 MODULE_CONFIGS_END()
