@@ -1830,7 +1830,7 @@ static void pu_help_hide(void) { if (pu_help_on) { pu_help_on = 0; bmp_fill(COLO
 static void pu_icon(int k, int cx, int y, int col)
 {
     int x = cx - 5;
-    if (k == 1) for (int r = 0; r < 12; r++) { int m = r < 6 ? r : 11 - r; bmp_fill(col, x, y + r, ((m + 1) * 10 + 3) / 6, 1); }
+    if (k == 1) for (int r = 0; r < 10; r++) { int m = r < 5 ? r : 9 - r; bmp_fill(col, cx - 4, y + 1 + r, ((m + 1) * 8 + 2) / 5, 1); }   /* PU5: play mensi (user) — 8×10, svisle na stred */
     else if (k == 2) { bmp_fill(col, x, y, 4, 12); bmp_fill(col, x + 6, y, 4, 12); }
     else if (k == 3) bmp_fill(col, x, y + 1, 10, 10);
 }
