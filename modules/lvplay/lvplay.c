@@ -1988,9 +1988,9 @@ static void pl_gal_badges(void)   /* GL1: popisky dlazdic (rezim uprostred, rozl
             int fm = pl_gal_grid ? FONT_MED : FONT_LARGE;
             int tw = bmp_string_width(FONT(fm, COLOR_WHITE, COLOR_BLACK), md), th = fontspec_height(fm);
             bmp_printf(SHADOW_FONT(FONT(fm, COLOR_WHITE, COLOR_BLACK)), bx + (cw - tw) / 2, by + (ch - th) / 2, "%s", md);
-            {   char ar[12]; gal_ratio(ar, sizeof(ar), m, sx); int fr = pl_gal_grid ? FONT_SMALL : FONT_MED;   /* GL8 */
-                int aw = bmp_string_width(FONT(fr, COLOR_WHITE, COLOR_BLACK), ar);
-                bmp_printf(SHADOW_FONT(FONT(fr, COLOR_WHITE, COLOR_BLACK)), bx + (cw - aw) / 2, by + (ch - th) / 2 - fontspec_height(fr) - 2, "%s", ar); }
+            {   char ar[12]; gal_ratio(ar, sizeof(ar), m, sx);   /* GL8; GL10 (user): pomer k HORNI strane (zrcadlove k rozliseni dole), stejne pismo */
+                int aw = bmp_string_width(FONT(FONT_SMALL, COLOR_WHITE, COLOR_BLACK), ar);
+                bmp_printf(SHADOW_FONT(FONT(FONT_SMALL, COLOR_WHITE, COLOR_BLACK)), bx + (cw - aw) / 2, by + (pl_gal_grid ? 3 : 6), "%s", ar); }
             {   int rw = bmp_string_width(FONT(FONT_SMALL, COLOR_WHITE, COLOR_BLACK), rs);   /* GL2: i ve 4×3 (user) */
                 bmp_printf(SHADOW_FONT(FONT(FONT_SMALL, COLOR_WHITE, COLOR_BLACK)), bx + (cw - rw) / 2, by + ch - fontspec_height(FONT_SMALL) - (pl_gal_grid ? 3 : 6), "%s", rs); }
         } else if (st == 2) {
@@ -1998,12 +1998,21 @@ static void pl_gal_badges(void)   /* GL1: popisky dlazdic (rezim uprostred, rozl
             bmp_printf(FONT(FONT_SMALL, COLOR_GRAY(80), COLOR_GRAY(35)), bx + (cw - tw) / 2, by + (ch - fontspec_height(FONT_SMALL)) / 2, "%s", t);
         }
         if (pl_gal_selm) {
-            int qx = bx + 8, qy = by + 6, mk = m->mk;
-            bmp_fill(mk ? COLOR_RED : COLOR_BLACK, qx, qy, 26, 26);
-            bmp_draw_rect(COLOR_WHITE, qx, qy, 26, 26); bmp_draw_rect(COLOR_WHITE, qx + 1, qy + 1, 24, 24);
-            if (mk) {   /* fajfka: kratke rameno (6,13)→(10,17), dlouhe (10,17)→(19,8), tloustka 3 */
-                for (int k = 0; k <= 4; k++) bmp_fill(COLOR_WHITE, qx + 6 + k, qy + 12 + k, 3, 3);
-                for (int k = 0; k <= 9; k++) bmp_fill(COLOR_WHITE, qx + 10 + k, qy + 16 - k, 3, 3);
+            int mk = m->mk;
+            if (pl_gal_grid) {   /* GL10 (user): ve 4×3 (3 radky) mensi ctverecek 18×18, fajfka tloustka 2 */
+                int qx = bx + 5, qy = by + 4;
+                bmp_fill(mk ? COLOR_RED : COLOR_BLACK, qx, qy, 18, 18);
+                bmp_draw_rect(COLOR_WHITE, qx, qy, 18, 18); bmp_draw_rect(COLOR_WHITE, qx + 1, qy + 1, 16, 16);
+                if (mk) { for (int k = 0; k < 4; k++) bmp_fill(COLOR_WHITE, qx + 4 + k, qy + 9 + k, 2, 2);
+                          for (int k = 0; k < 8; k++) bmp_fill(COLOR_WHITE, qx + 7 + k, qy + 12 - k, 2, 2); }
+            } else {
+                int qx = bx + 8, qy = by + 6;
+                bmp_fill(mk ? COLOR_RED : COLOR_BLACK, qx, qy, 26, 26);
+                bmp_draw_rect(COLOR_WHITE, qx, qy, 26, 26); bmp_draw_rect(COLOR_WHITE, qx + 1, qy + 1, 24, 24);
+                if (mk) {   /* fajfka: kratke rameno (6,13)→(10,17), dlouhe (10,17)→(19,8), tloustka 3 */
+                    for (int k = 0; k <= 4; k++) bmp_fill(COLOR_WHITE, qx + 6 + k, qy + 12 + k, 3, 3);
+                    for (int k = 0; k <= 9; k++) bmp_fill(COLOR_WHITE, qx + 10 + k, qy + 16 - k, 3, 3);
+                }
             }
         }
     }
