@@ -1044,6 +1044,7 @@ static volatile uint32_t fx37_s13 = 0, fx37_s14 = 0;
 static volatile uint32_t he_n = 0, dl_n = 0, hede_bad_s = 0; static int he_ret = -99, dla_ret = -99, dlb_ret = -99;
 static void he_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { he_n++; }
 static void dl_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (regs[0] && MEM(regs[0] + 0x38u)) dl_n++; }
+static void dl_hook2(uint32_t *regs, uint32_t *stack, uint32_t pc) { dl_n++; }   /* FX66: 0xFF16ABE4 = jen vetev „Blanking DeadLine“ (FF16ABD0 vstup koliduje v cache) */
 static volatile uint32_t pyr_rep_s = 0, pyr_bad_s = 0;   /* FX64: pyr_bad_s = sekund v kuse s opakovanim > PYR_REP_MAX */
 #define PYR_REP_MAX 3u
 #define PYR_BAD_SEC 3u
@@ -6933,8 +6934,17 @@ static void rl_task(void *unused)
         if (pyr_watch_until && (int32_t)(pyr_watch_until - now) > 0 && !pr_state && (pyr_bad_s >= PYR_BAD_SEC || hede_bad_s >= 2u) && lv && !LV_PAUSED && !RECORDING && lvfix_on
             && lv_dispsize == 1 && !gui_menu_shown() && !ps.on) {
             pyr_watch_until = 0;
-            {   char w[80]; snprintf(w, sizeof(w), "FX65 LAGGY pred reinitem (pyr %d/%ds, he+dl %ds)", (int)pyr_rep_s, (int)pyr_bad_s, (int)hede_bad_s); bs_regs_log(w); }
-            if (lv_bounce()) { pr_bounce++; pr_state = 2; pr_t = now; pr_why |= 0x20u; } }   /* FX64/FX65 */
+            {   char w[80]; snprintf(w, sizeof(w), "FX66 LAGGY jen zaznam (pyr %d/%ds, he+dl %ds)", (int)pyr_rep_s, (int)pyr_bad_s, (int)hede_bad_s); bs_regs_log(w); }
+            /* FX66: BEZ restartu LV — FX65: 2 restarty po REC lag nespravily (zdravo az za ~30 s), jen pridaly vypadky; ted jen merit */ }
+        {   static uint32_t lre = 0, due = 0; static int nax = 0;   /* FX66: OSA PO REC — 30 s po sekundach od konce klipu (bez zasahu) */
+            if (rr_recend && rr_recend != lre) { lre = rr_recend; due = rr_recend + 28000u; }   /* kruh ht = 30 s ⇒ pokryje −2..+28 s */
+            if (due && (int32_t)(now - due) >= 0 && nax < 6 && fio_ok() && DBG(DBG_LOG)) { due = 0; nax++;
+                FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
+                if (f) { static char b[2400]; int n = snprintf(b, sizeof(b), "t=%d FX66 OSA PO REC (konec REC t=%d) | s od konce: sw/full/lcd/pyr(s13)/he/dl/fz/lv:", (int)now, (int)lre);
+                    for (uint32_t i = ht_n > HT_N ? ht_n - HT_N : 0; i < ht_n && n < (int)sizeof(b) - 48; i++) { const ht_t *e = &ht[i % HT_N];
+                        if ((int32_t)(e->t - lre) < -2000) continue;
+                        n += snprintf(b + n, sizeof(b) - n, " %d:%d/%d/%d/%d/%d/%d/%d/%d", (int)((int32_t)(e->t - lre) / 1000), e->sw, e->full, e->lcd, e->s13, e->he, e->dl, e->fz, e->lvp); }
+                    n += snprintf(b + n, sizeof(b) - n, "\n"); FIO_WriteFile(f, b, n); FIO_CloseFile(f); } } }
         {   static int ok_done = 0;   /* FX65: reference registru ve zdravem stavu (1× za beh) pro srovnani s „LAGGY“ */
             if (!ok_done && is13_cache && ht_n > 30u && !RECORDING && !pr_state && pyr_bad_s == 0 && hede_bad_s == 0 && ht[(ht_n - 1u) % HT_N].he + ht[(ht_n - 1u) % HT_N].dl == 0)
             { ok_done = 1; bs_regs_log("FX65 ZDRAVY (stav pro srovnani)"); } }
@@ -7231,7 +7241,7 @@ static unsigned int cam_dump_init(void)
         slr_ret = fg_safe(ins) ? patch_hook_function(a, ins, slr_hook, "lvfix: FX59 wait for RAW ch4") : -2; }
     he_ret  = patch_hook_function(0xFF16AB64u, 0xE92D4010u, &he_hook, "lvfix: FX65 HeadError count");   /* stmdb sp!,{r4,lr} */
     dla_ret = patch_hook_function(0xFF16AB00u, 0xE92D4038u, &dl_hook, "lvfix: FX65 DeadLine A count");  /* stmdb sp!,{r3,r4,r5,lr} */
-    dlb_ret = patch_hook_function(0xFF16ABD0u, 0xE92D4038u, &dl_hook, "lvfix: FX65 DeadLine B count");
+    dlb_ret = patch_hook_function(0xFF16ABE4u, 0xE5940010u, &dl_hook2, "lvfix: FX66 DeadLine B count");   /* ldr r0,[r4,#0x10] po beq (cache idx 0x3E0) */
     fg_hooks_done = 1; fg_install();   /* FX49 hlidac karty — az posledni (sloty hacku: pri nedostatku selze jen hlidac); DBG: jinak dodatecne z rl_task */
 
     /* R021 — PRVNI BEH VRATIL ins=8 = E_PATCH_OLD_VALUE_MISMATCH ⇒ na 0x5B90
