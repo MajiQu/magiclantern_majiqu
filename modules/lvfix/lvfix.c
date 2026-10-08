@@ -128,7 +128,7 @@ static volatile int lvfix_blocked = 0;   /* 1 = nacten cam_dump ⇒ lvfix neakti
 /* ═══ DBG (08.10.) — LADICI PREPINACE (user: debug menu za modulem, release/debug). Hodnoty nastavuje JEN modul lvdbg
  * (menu Debug → „1x3 debug“, lvfix_dbg.h). Bez lvdbg = RELEASE: vse 0 ⇒ zadne logy/vypisy na kartu, hlidace ani OSD. */
 #include "lvfix_dbg.h"
-enum { DBG_LOG, DBG_LCDDUMP, DBG_SHREK, DBG_LAT, DBG_FIRE, DBG_SMOOTH, DBG_FREEZE, DBG_M0, DBG_RECLOG, DBG_CARDGRD, DBG_OSD, DBG_N };
+enum { DBG_LOG, DBG_LCDDUMP, DBG_SHREK, DBG_LAT, DBG_TASKS, DBG_FIRE, DBG_SMOOTH, DBG_FREEZE, DBG_M0, DBG_RECLOG, DBG_CARDGRD, DBG_OSD, DBG_N };
 static int dbg_v[DBG_N];
 #define DBG(i) (dbg_v[(i)])
 
@@ -1053,6 +1053,36 @@ typedef struct { uint32_t t, ch4p, p13, p14, p0a; uint8_t ch4st, r, c, h; } fx42
 static fx42_e fx42_r[FX42_N]; static volatile uint32_t fx42_n = 0, fx42_dump_at = 0, fx42_ep = 0, fx42_giveup = 0;
 static fx42_e fx42_d[FX42_N]; static volatile uint32_t fx42_have = 0;
 static volatile uint32_t lat_prev = 0, lat_avg = 0, lat_n = 0, lat_t = 0; static volatile int32_t lat_dv = 0, lat_smax = 0; static char lat_task[11];   /* DBG LAT */
+/* DBG TASKS (08.10., FX53: pred zvisenim Shreku STOP +1,2 ms pozde, pak −1,35 ms; 2/2 epizody) — ZAZNAMNIK PREPINANI ULOH:
+ * ML hacek dispecera DryOS (task_dispatch_hook, retezime predchozi) zapise (us, jmeno nove ulohy) do kruhu 64; pri POZDNIM STOPu
+ * (dv > +400 us) se zkopiruje poslednich 24 prepnuti ⇒ BOOTFIX „TASKS LAT“: kdo bezel v ~2 ms pred pozdnim STOPem (napraska zdrzovatele). */
+extern void (*task_dispatch_hook)();
+static void (*ts_prev)() = 0; static volatile int ts_inst = 0;
+#define TS_N 64
+#define TS_CAP 24
+typedef struct { uint32_t t; const char *nm; } ts_e;
+static ts_e ts_r[TS_N]; static volatile uint32_t ts_n = 0;
+static ts_e ts_cap[TS_CAP]; static volatile uint32_t ts_cap_stop = 0, ts_cap_n = 0, ts_cap_have = 0; static volatile int32_t ts_cap_dv = 0;
+static void ts_hook(void *a, void *b, void *c)
+{
+    if (ts_prev) ((void (*)(void *, void *, void *))ts_prev)(a, b, c);
+    if (!DBG(DBG_TASKS)) return;
+    struct task *t = current_task;   /* 5D3 (stary DryOS): HIJACK_TASK_ADDR = current_task = nova uloha */
+    ts_e *e = &ts_r[ts_n % TS_N]; ts_n++;
+    e->t = (uint32_t)get_us_clock(); e->nm = t ? t->name : 0;
+}
+static void ts_install(void)   /* z rl_task, az kdyz zapnuto (lvdbg) */
+{
+    if (ts_inst || !DBG(DBG_TASKS)) return;
+    ts_inst = 1; ts_prev = task_dispatch_hook; task_dispatch_hook = (void (*)())ts_hook;
+}
+static void ts_capture(uint32_t stop_us, int32_t dv)   /* ze STOP hacku pri pozdnim STOPu */
+{
+    if (!ts_inst || ts_cap_have) return;   /* 1 zachyt ceka na zapis z rl_task */
+    uint32_t n = ts_n, k0 = n > TS_CAP ? n - TS_CAP : 0;
+    for (uint32_t i = k0; i < n; i++) ts_cap[i - k0] = ts_r[i % TS_N];
+    ts_cap_n = n - k0; ts_cap_stop = stop_us; ts_cap_dv = dv; ts_cap_have = 1;
+}
 static volatile uint32_t fx44_ep = 0, fx44_t = 0, fx44_p13 = 0, fx44_p14 = 0, fx44_r = 0, fx44_ch4 = 0;   /* FX44: kazda epizoda zviseni (trvala diagnostika) */
 static uint32_t fx41_blk[2][66]; static volatile uint32_t fx41_have = 0, fx41_t[2];
 static void fx41_snap(int k) { for (int i = 0; i < 32; i++) { fx41_blk[k][i] = MEM(0xC0F26300u + 4u * i); fx41_blk[k][32 + i] = MEM(0xC0F26400u + 4u * i); }
@@ -1295,6 +1325,7 @@ static void sw_stop_wait(uint32_t *b)
                 if (dt > 30000u && dt < 60000u) {
                     if (!lat_avg) lat_avg = dt; else lat_avg = (lat_avg * 15u + dt) / 16u;
                     int32_t dv = (int32_t)dt - (int32_t)lat_avg;
+                    if (dv > 400 && DBG(DBG_TASKS)) ts_capture(tu, dv);   /* DBG TASKS: kdo bezel pred pozdnim STOPem */
                     if (dv > 400 || dv < -400) { lat_n++; lat_t = (uint32_t)get_ms_clock(); lat_dv = dv;
                         const char *tn = get_current_task_name(); int i = 0; if (tn) for (; i < 10 && tn[i]; i++) lat_task[i] = tn[i]; lat_task[i] = 0; }
                     if (dv > lat_smax) { lat_smax = dv; }
@@ -6305,6 +6336,13 @@ static void hm_lv_step(uint32_t now)
 }
 static void hd_log_step(uint32_t now)   /* z rl_task: 1× za epizodu, 5 s od zacatku */
 {
+    {   static int nw = 0;   /* DBG TASKS: zachyt pozdniho STOPu ⇒ 1 radek (max 20 za beh) */
+        if (ts_cap_have && fio_ok()) { if (nw < 20) { FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
+            if (f) { char b[700]; int n = snprintf(b, sizeof(b), "t=%d TASKS LAT dv +%d us | prepnuti pred STOP (us pred STOP:uloha):", (int)now, (int)ts_cap_dv);
+                for (uint32_t i = 0; i < ts_cap_n && n < (int)sizeof(b) - 40; i++) { int32_t d = (int32_t)(ts_cap_stop - ts_cap[i].t); if (d > 6000) continue;
+                    n += snprintf(b + n, sizeof(b) - n, " %d:%s", (int)d, ts_cap[i].nm ? ts_cap[i].nm : "?"); }
+                n += snprintf(b + n, sizeof(b) - n, "\n"); FIO_WriteFile(f, b, n); FIO_CloseFile(f); nw++; } }
+            ts_cap_have = 0; } }
     {   static uint32_t le = 0;   /* FX44: radek na kazdou epizodu zviseni 0x13/0x14 */
         if (fx44_ep != le && fio_ok()) { FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
             if (f) { char b[400]; int n = snprintf(b, sizeof(b), "t=%d FX44 SSLT VISI #%d t=%d | r %d p13 %x p14 %x ch4 %x | fz %d", (int)now, (int)fx44_ep, (int)fx44_t, (int)fx44_r,
@@ -6656,7 +6694,7 @@ static void rl_task(void *unused)
     fg_owner = (void *)current_task;   /* FX49 */
     for (;;) {
         msleep(100);
-        fg_install(); fg_step();   /* FX49: hlidac karty (instalace az po zapnuti v lvdbg) — v okne vypinani HNED, pred vsemi ostatnimi kroky */
+        ts_install(); fg_install(); fg_step();   /* FX49: hlidac karty (instalace az po zapnuti v lvdbg) — v okne vypinani HNED, pred vsemi ostatnimi kroky */
         dbg_osd_step((uint32_t)get_ms_clock());   /* DBG OSD */
         int rec = RECORDING ? 1 : 0;
         uint32_t now = (uint32_t)get_ms_clock();
@@ -6834,6 +6872,8 @@ static const struct lvfix_dbg_item dbg_items[] = {
       &dbg_v[DBG_SHREK], 1, 1, 0, DBG_GRP_CHECK, 1, 0, 0 },
     { "Frame latency guard",      "Frame-to-frame time (STOP) vs average; > 0.4 ms off = spike (when, how much, which task ran).", "Shown in the hang line and on screen.",
       &dbg_v[DBG_LAT], 1, 1, 0, DBG_GRP_CHECK, 1, 0, 0 },
+    { "Task switch recorder",     "Records every DryOS task switch; on a late frame (> 0.4 ms) logs which tasks ran in the last ~6 ms (TASKS LAT).", "Needs Frame latency guard. Hook stays until power off.",
+      &dbg_v[DBG_TASKS], 1, 1, 0, DBG_GRP_CHECK, 1, 0, 0 },
     { "FIRE entry log (FX48)",    "20 s axis after each switch into a 1x3 mode (sw/full/lcd fps, health check).", 0,
       &dbg_v[DBG_FIRE], 1, 1, 0, DBG_GRP_CHECK, 1, 0, 0 },
     { "Smoothness axis (FX36)",   "Once 32 s after start: 30 s per-second axis (fps, Shrek channels).", 0,
