@@ -1054,14 +1054,45 @@ static void fx39_rearm(void);
  * [0] zdravy STOP (~20 s), [1] prvni visici STOP (pred previnutim) ⇒ hledat citac zbytku (ocasy L1–L4) a konecne p13 zdrave. */
 /* FX42 (07.10., FX41: po zviseni 262× rearm, p13 STEJNY ⇒ Shrek neprodukuje vubec): kruh 48 snimku pri STOP + rearm max 3× za epizodu. */
 #define FX42_N 48
-typedef struct { uint32_t t, ch4p, p13, p14, p0a, sl; uint8_t ch4st, r, c, h, sln; } fx42_e;
+typedef struct { uint32_t t, ch4p, p13, p14, p0a, sl; uint8_t ch4st, r, c, h, sln, sb; } fx42_e;
 /* FX57 (08.10., FX54–FX56: zviseni typu B — bez pozdniho STOPu; u PRVNIHO visiciho snimku 3/3 ch4 bezi a stoji na ZACATKU raw bufferu
  * d31a000..d31ae20, zdrave snimky s ch4 v behu ~db3xxxx = skoro cely snimek) — HLIDAC CASOVANI RAW SLURPU (ML raw.c raw_lv_vsync ⇒
  * edmac_raw_slurp ⇒ ch4): hacek na vstup edmac_raw_slurp (&symbol jadra) = cas startu ch4 + pocet; v kruhu FX42 u kazdeho STOPu
  * „sl“ = us od posledniho startu slurpu a „sln“ = kolik startu od minuleho STOPu (zdrave 1). */
 extern void edmac_raw_slurp(void *dst, int w, int h);
 static volatile uint32_t slr_t = 0, slr_n = 0, slr_prev_n = 0; static int slr_ret = -99, slr_inst = 0;
-static void slr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { slr_t = (uint32_t)get_us_clock(); slr_n++; }
+/* FX59 (08.10.) — PRICINA ZAMRZU #8 (typ B): ML jadro edmac_raw_slurp (src/edmac-memcpy.c) pri KAZDEM vsyncu udela ConnectWriteEDmac(4,0)
+ * + SetEDmac + StartEDmac BEZ kontroly, zda ch4 jeste nebezi. V 1x3 FIRE posledni RAW radky prichazeji az PO vsyncu ⇒ ch4 se casto
+ * preprogramuje uprostred proudu dat. Dukaz (kruh FX58): po snimku „ch4 bezi u konce“ (db3a618, chybi 0x10E28 B) nasleduje snimek
+ * „ch4 stoji na zacatku“ PRESNE o tentyz zbytek (d32ae28 = d31a000 + 0x10E28; db397e0 → d32bc60 = 0x11C60) ⇒ kanal dopsal zbytek starych
+ * dat na novou adresu a novy prenos se nespustil. Obcas prepojeni spojeni 0 uprostred proudu zadrhne cestu ze senzoru (FX58: snimek pred
+ * zvisenim ch4 jen 608 r.) ⇒ prepro stoji ⇒ Shrek nedostane data ⇒ 0x13/0x14 visi navzdy (FX58: cekani 400 us u visiciho STOPu 4/4 timeout).
+ * Tytez jev za REC uz resi MOD51/PL69 v sw_stop_wait: „po timeoutu ~45 r. RAW uz NETECE, ch4 by zustal bezet ⇒ mlv_lite ho prearmuje
+ * zivy ⇒ roztrzeny buffer … Abort ⇒ cisty prearm“ ⇒ MIMO REC nikdo ch4 neabortoval ⇒ ML ho prearmuje zivy ⇒ obcas zvisnuti.
+ * ⇒ v hacku na VSTUP edmac_raw_slurp (vsync, ne STOP ⇒ okno STOP→START beze zmeny): bezi-li ch4, kratce pockat (SLW_WAIT_US),
+ * pak AbortEDmac(4) a pockat na zastaveni (<= 200 us, jako sw_stop_wait) ⇒ ML ho preprogramuje uz STOJICI. Za REC nic (resi STOP). */
+#define SLW_WAIT_US 150u
+static struct lvfix_play_state ps;   /* predbezna deklarace (definice nize u prehravace) */
+static int slw_on = 1;
+static volatile uint32_t slr_b = 0, slw_busy = 0, slw_to = 0, slw_max = 0, slw_last = 0, slw_ab = 0;
+static void slr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
+{
+    uint32_t t0 = (uint32_t)get_us_clock();
+    slr_t = t0; slr_n++;
+    slr_b = MEM(0xC0F04400u) & 1u;   /* ch4 (raw_write_chan 4 na 5D3.123) jeste bezi? */
+    if (!slr_b) return;
+    slw_busy++;
+    if (!slw_on || !lvfix_on || RECORDING || ps.on) return;
+    uint32_t d = 0;
+    while ((MEM(0xC0F04400u) & 1u) && (d = (uint32_t)get_us_clock() - t0) < SLW_WAIT_US) { }
+    if (MEM(0xC0F04400u) & 1u) {   /* zbytek RAW uz neprijde ⇒ cisty abort */
+        AbortEDmac(4u); slw_ab++;
+        uint32_t ta = (uint32_t)get_us_clock();
+        while ((MEM(0xC0F04400u) & 1u) && ((uint32_t)get_us_clock() - ta) < 200u) { }
+        if (MEM(0xC0F04400u) & 1u) slw_to++;   /* abort nezabral */
+    }
+    d = (uint32_t)get_us_clock() - t0; slw_last = d; if (d > slw_max) slw_max = d;
+}
 /* FX58 (08.10., GHIDRA): STOP cesta LVx1_StopPreproPath FF491EE8 → SSLT DRV Stop FF344FE0 → FF509F14 + 12× 0x80000000 = reset bloku
  * Shreku BEZ kontroly, zda zapis pyramidy ch 0x13/0x14 dobehl (Canon kontroluje jen 0x12 pro debug hlasku; dokonceni hlasi az CBR
  * FF344BA8/FF344B80 ⇒ 0x2D328/0x2D32C). Reset mezi poslednimi daty a koncem kanalu ⇒ kanal „bezi“ s poctem 0 navzdy (FX41b BLOK VISI)
@@ -1071,7 +1102,7 @@ static void slr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { slr_t = (ui
 #define SHW_ADDR   0xFF344FE0u
 #define SHW_ORIG   0xE92D4010u   /* stmdb sp!,{r4,lr} (Ghidra disasm rom1_deep) */
 #define SHW_MAX_US 400u
-static int shw_on = 1, shw_ret = -99;
+static int shw_on = 0, shw_ret = -99;   /* FX59: VYP — FX58 test: u visiciho STOPu 4/4 timeout (kanal nedostal data, ne useknuty konec) */
 static volatile uint32_t shw_n = 0, shw_to = 0, shw_max = 0, shw_last = 0;
 static void shw_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
 {
@@ -1368,7 +1399,7 @@ static void sw_stop_wait(uint32_t *b)
             if (DBG(DBG_SHREK)) {   fx42_e *e = &fx42_r[fx42_n % FX42_N]; fx42_n++;   /* FX42: kruh po snimcich (DBG Shrek hang guard) */
                 e->t = (uint32_t)get_us_clock(); e->ch4p = MEM(0xC0F04408u); e->ch4st = (uint8_t)(MEM(0xC0F04400u) & 1u); e->p13 = MEM(0xC0F26308u); e->p14 = MEM(0xC0F26408u);
                 e->p0a = MEM(0xC0F04A08u); e->r = (uint8_t)((MEM(0xC0F26300u) & 1u) | ((MEM(0xC0F26400u) & 1u) << 1)); e->c = (uint8_t)((MEM(0x2D328u) ? 1u : 0u) | (MEM(0x2D32Cu) ? 2u : 0u)); e->h = (uint8_t)hang;
-                {   uint32_t tn = e->t; e->sl = slr_t ? tn - slr_t : 0xFFFFFFFFu; e->sln = (uint8_t)(slr_n - slr_prev_n); slr_prev_n = slr_n; }   /* FX57 */
+                {   uint32_t tn = e->t; e->sl = slr_t ? tn - slr_t : 0xFFFFFFFFu; e->sln = (uint8_t)(slr_n - slr_prev_n); slr_prev_n = slr_n; e->sb = (uint8_t)slr_b; }   /* FX57, FX59 b = ch4 bezel pri startu slurpu */
                 {   static uint32_t warm = 0, prevh = 0;   /* FX44: vyzbrojit az po 10 s zdraveho FIRE (FX43: falesny zachyt prechodu nativ→FIRE pri bootu) */
                     if (!hang && is13_cache) warm++; else if (!hang) warm = 0;   /* FX46: ZADNY shamem_read v STOP hacku (FX44/45: per-snimek shamem_read
                                                                      * zdrzel okno STOP→START ⇒ sady pyramidy A/B se prestaly stridat, s13 436/30 s vs 4–19) */
@@ -6402,6 +6433,7 @@ static void hd_log_step(uint32_t now)   /* z rl_task: 1× za epizodu, 5 s od zac
                  * (kruh FX49: task, op, velikost) do 1 s pred STOPem se zvisenim; d = ms PRED zvisenim */
                 n += snprintf(b + n, sizeof(b) - n, " | bars d %d dur %d", bars_t0 ? (int)(fx44_t - bars_t0) : -1, (int)bars_dur);
                 n += snprintf(b + n, sizeof(b) - n, " | shw hook %d on %d n %d to %d max %d last %d", shw_ret, shw_on, (int)shw_n, (int)shw_to, (int)shw_max, (int)shw_last);   /* FX58 */
+                n += snprintf(b + n, sizeof(b) - n, " | ch4 fix on %d busy %d/%d abort %d fail %d max %d us", slw_on, (int)slw_busy, (int)slr_n, (int)slw_ab, (int)slw_to, (int)slw_max);   /* FX59 */
                 n += snprintf(b + n, sizeof(b) - n, " | slurp hook %d sl %d", slr_ret, slr_t ? (int)((uint32_t)(fx44_t * 1000u) - slr_t) : -1);   /* FX57 (sl jen orientacne: ms×1000 vs us) */
                 if (DBG(DBG_LAT)) n += snprintf(b + n, sizeof(b) - n, " | lat d %d dv %d task %s n %d", lat_t ? (int)(fx44_t - lat_t) : -1, (int)lat_dv, lat_task, (int)lat_n);
                 if (DBG(DBG_LAT) && ht_n >= 3u) n += snprintf(b + n, sizeof(b) - n, " | lmax3s %d %d %d", ht[(ht_n - 3u) % HT_N].lmax, ht[(ht_n - 2u) % HT_N].lmax, ht[(ht_n - 1u) % HT_N].lmax);   /* FX55 */
@@ -6417,7 +6449,7 @@ static void hd_log_step(uint32_t now)   /* z rl_task: 1× za epizodu, 5 s od zac
         if (fx42_have && !done && fio_ok()) { done = 1; FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
             if (f) { static char b[4400]; int n = snprintf(b, sizeof(b), "t=%d FX42 KRUH 48 snimku (dt_us ch4st ch4p p13 p14 0A r c hang | sl = us od startu RAW slurpu, n = startu za snimek):\n", (int)now);
                 for (int i = 0; i < FX42_N && n < (int)sizeof(b) - 80; i++) { fx42_e *e = &fx42_d[i];
-                    n += snprintf(b + n, sizeof(b) - n, " %d %d %x %x %x %x %d %d %d sl %d n%d\n", i ? (int)(e->t - fx42_d[i - 1].t) : 0, e->ch4st, (unsigned)e->ch4p, (unsigned)e->p13, (unsigned)e->p14, (unsigned)e->p0a, e->r, e->c, e->h, (int)e->sl, e->sln); }
+                    n += snprintf(b + n, sizeof(b) - n, " %d %d %x %x %x %x %d %d %d sl %d n%d b%d\n", i ? (int)(e->t - fx42_d[i - 1].t) : 0, e->ch4st, (unsigned)e->ch4p, (unsigned)e->p13, (unsigned)e->p14, (unsigned)e->p0a, e->r, e->c, e->h, (int)e->sl, e->sln, e->sb); }
                 FIO_WriteFile(f, b, n); FIO_CloseFile(f); } } }
     {   static uint32_t lh = 0;   /* FX41b: snimky bloku 0x13/0x14 */
         if ((fx41_have & ~lh) && fio_ok()) { FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
@@ -6739,7 +6771,7 @@ static void dbg_osd_step(uint32_t now)
     bmp_printf(f, 8, 34, "%s%s a%d | sw %d full %d lcd %d | fz %d   ", lvfix_on ? "1x3" : "nat", eeko_crop_on ? " crop" : "", (int)pset_armed,
                e->sw, e->full, e->lcd, e->fz);
     bmp_printf(f, 8, 48, "SSLT hang %d s13 %d s14 %d | lat n %d max %d us %s   ", (int)fx44_ep, e->s13, e->s14, (int)lat_n, (int)lat_smax, lat_task);
-    if (DBG(DBG_OSD) >= 2) bmp_printf(f, 8, 62, "6804 %x rows %d | pr %d n %d | shw %d/%d to %d max %d   ", (unsigned)e->r6804, (int)dv_lastrows, (int)pr_state, (int)pr_n, shw_ret, (int)shw_n, (int)shw_to, (int)shw_max);
+    if (DBG(DBG_OSD) >= 2) bmp_printf(f, 8, 62, "6804 %x rows %d | pr %d n %d | ch4 busy %d/%d ab %d fail %d   ", (unsigned)e->r6804, (int)dv_lastrows, (int)pr_state, (int)pr_n, (int)slw_busy, (int)slr_n, (int)slw_ab, (int)slw_to);
     lat_smax = 0;
 }
 static void rl_task(void *unused)
@@ -6748,8 +6780,6 @@ static void rl_task(void *unused)
     fg_owner = (void *)current_task;   /* FX49 */
     for (;;) {
         msleep(100);
-        if (!slr_inst && fg_hooks_done && DBG(DBG_SHREK)) { uint32_t a = (uint32_t)&edmac_raw_slurp, ins = MEM(a); slr_inst = 1;   /* FX57 */
-            slr_ret = fg_safe(ins) ? patch_hook_function(a, ins, slr_hook, "lvfix: FX57 RAW slurp cas") : -2; }
         ts_install(); fg_install(); fg_step();   /* FX49: hlidac karty (instalace az po zapnuti v lvdbg) — v okne vypinani HNED, pred vsemi ostatnimi kroky */
         dbg_osd_step((uint32_t)get_ms_clock());   /* DBG OSD */
         int rec = RECORDING ? 1 : 0;
@@ -6944,6 +6974,8 @@ static const struct lvfix_dbg_item dbg_items[] = {
       &dbg_v[DBG_CARDGRD], 1, 1, 0, DBG_GRP_CHECK, 1, 0, 0 },
     { "On-screen stats",          "Live text in 1x3 LV: fps sw/full/lcd, freeze, Shrek hangs, frame latency.", "Detail = + 6804, rows, armed, health check.",
       &dbg_v[DBG_OSD], 2, 0, dch_osd, DBG_GRP_SCREEN, 1, 0, 0 },
+    { "Clean RAW ch4 re-arm",     "FX59: if the RAW channel 4 still runs when ML re-arms it at vsync (last rows never come), abort it first - like lvfix does in REC (1x3, not in REC).", "OFF = ML behaviour (re-arms a running channel) - A/B test of the preview hang fix.",
+      &slw_on, 1, 0, 0, DBG_GRP_TEST, 0, 0, 0 },
     { "Shrek wait at STOP",       "FX58: before Canon resets Shrek at frame end, wait up to 0.4 ms until pyramid channels 0x13/0x14 finish (1x3, not in REC).", "OFF = Canon behaviour (A/B test of the preview hang fix).",
       &shw_on, 1, 0, 0, DBG_GRP_TEST, 0, 0, 0 },
     { "1x3 serie testu",          "SER1: serie testu prehravani. Normalne se spusti sama, kdyz je na karte ML/SERIE.CFG.", "ON = spustit rucne (5 s po zavreni menu v 1x3 LV). Vysledek ML/LOGS/SnnSUM.TXT.",
@@ -7070,6 +7102,8 @@ static unsigned int cam_dump_init(void)
     pya_gr_ret = patch_hook_function(PYA_GR, PYA_GR_O, &pya_gr_hook, "cam_dump: B1473 pyramida cteni");
     pya_aw_ret = patch_hook_function(PYA_AW, PYA_AW_O, &pya_aw_hook, "cam_dump: B1473 pyramida zapis");
     shw_ret = patch_hook_function(SHW_ADDR, SHW_ORIG, &shw_hook, "lvfix: FX58 Shrek wait at STOP");   /* FX58 */
+    {   uint32_t a = (uint32_t)&edmac_raw_slurp, ins = MEM(a); slr_inst = 1;   /* FX59: oprava (ne diagnostika) ⇒ vzdy, v initu s ostatnimi hacky */
+        slr_ret = fg_safe(ins) ? patch_hook_function(a, ins, slr_hook, "lvfix: FX59 wait for RAW ch4") : -2; }
     fg_hooks_done = 1; fg_install();   /* FX49 hlidac karty — az posledni (sloty hacku: pri nedostatku selze jen hlidac); DBG: jinak dodatecne z rl_task */
 
     /* R021 — PRVNI BEH VRATIL ins=8 = E_PATCH_OLD_VALUE_MISMATCH ⇒ na 0x5B90
