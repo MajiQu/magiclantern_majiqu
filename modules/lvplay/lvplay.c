@@ -1814,6 +1814,9 @@ static void pl_dec_tick(void)   /* DC2: decimace jen pri prehravani 1x3 klipu v 
 /* LCD_Palette[] deklaruje bmp.h (uint32_t) */
 static int pl_optest = 0;
 #define PU_SLOT0 27
+#define PU_TOP_H 32   /* PU2: horni lista */
+#define PU_BOT_H 48   /* PU2: spodni lista */
+#define TB COLOR_TRANSPARENT_BLACK   /* PU2: pozadi lisu a textu prehravace (test PU1 „A“) */
 static const uint32_t pu_val[6] = { 0x00000000u, 0x01000000u, 0x02000000u, 0x03000000u, 0x01100000u, 0x00100000u };
 static void pu_palette(void)
 {
@@ -1898,48 +1901,50 @@ static void pl_draw(uint32_t now)
     }
     static int last_vis = -1;
     int vis = pl_osd ? pl_osd : ((pl_pause || now - pl_key_t < 2500u || pl_switching || (pl_msg_t && now - pl_msg_t < 3000u)) ? 1 : 0);
-    if (vis != last_vis) { pl_bars_clear(); last_vis = vis; }
+    /* PU2 (08.10., user): video pres celou vysku, lisy PRUHLEDNE pres obraz — nahore 0..31, dole 432..479, krytí A = COLOR_TRANSPARENT_BLACK
+     * (test PU1: A nejlepsi); text ma stejne pozadi ⇒ zadny tmavsi obdelnik kolem pismen. Mimo lisy jen docasne zpravy/napoveda (taky TB). */
+    if (vis != last_vis) { pl_bars_clear(); last_vis = vis; if (vis) { bmp_fill(TB, 0, 0, 720, PU_TOP_H); bmp_fill(TB, 0, 480 - PU_BOT_H, 720, PU_BOT_H); } }
     if (!vis) return;
     /* nahore — 1 radek (PL14): stav, klip n/N, info; pri prehravani tlumene barvy (nizsi „opacita“) */
     int playing = !pl_pause && !pl_switching && !pl_loading;
     int idle = playing && now - pl_key_t > 2500u;   /* PL18: po chvili bez klaves jeste tlumeneji */
     int fg = idle ? COLOR_GRAY(18) : playing ? COLOR_GRAY(40) : FG, dim = idle ? COLOR_GRAY(10) : playing ? COLOR_GRAY(28) : DIM;   /* PL20: tlumeneji */
     const char *st = (pl_switching || pl_loading) ? "..." : pl_eof ? "[]" : pl_pause ? "||" : ">";
-    bmp_printf(FONT(FONT_MED, (pl_switching || pl_loading || pl_pause) ? COLOR_YELLOW : fg, BG), 16, 12, "%s", pl_pad(st, 3));
+    bmp_printf(FONT(FONT_MED, (pl_switching || pl_loading || pl_pause) ? COLOR_YELLOW : fg, TB), 16, 6, "%s", pl_pad(st, 3));
     {   static char nb[32]; snprintf(nb, sizeof(nb), "%s %d/%d", pr_m ? pl_base(pr_m->path) : "-", pl_cur_clip + 1, ser_nmlv);
-        bmp_printf(FONT(FONT_MED, fg, BG), 56, 12, "%s", pl_pad(nb, 15)); }
-    if (pl_switching || pl_loading) { bmp_fill(BG, 262, 14, 450, 22); bmp_printf(FONT(FONT_SMALL, COLOR_YELLOW, BG), 704 - bmp_string_width(FONT(FONT_SMALL, COLOR_YELLOW, BG), "Loading..."), 18, "Loading..."); }
+        bmp_printf(FONT(FONT_MED, fg, TB), 56, 6, "%s", pl_pad(nb, 15)); }
+    if (pl_switching || pl_loading) { bmp_fill(TB, 262, 6, 450, 22); bmp_printf(FONT(FONT_SMALL, COLOR_YELLOW, TB), 704 - bmp_string_width(FONT(FONT_SMALL, COLOR_YELLOW, TB), "Loading..."), 10, "Loading..."); }
     else {
         uint32_t f100 = pl_fps100(); static char ib[80];
         snprintf(ib, sizeof(ib), "%dx%d %d.%02dp ISO%d 1/%d f%d.%d %dK %02d.%02d %02d:%02d", (int)pl_W, (int)pl_H, (int)(f100 / 100u), (int)(f100 % 100u), (int)pl_inf.iso,
                  pl_inf.shut_us ? (int)(1000000u / pl_inf.shut_us) : 0, (int)(pl_inf.apert / 100u), (int)((pl_inf.apert / 10u) % 10u), (int)pl_kelvin(), pl_inf.d, pl_inf.mo, pl_inf.h, pl_inf.mi);
-        {   static char lib[80]; if (strcmp(lib, ib)) { snprintf(lib, sizeof(lib), "%s", ib); bmp_fill(BG, 262, 14, 450, 22); }   /* PL15: info zarovnane vpravo */
-            bmp_printf(FONT(FONT_SMALL, dim, BG), 704 - bmp_string_width(FONT(FONT_SMALL, dim, BG), ib), 18, "%s", ib); }
+        {   static char lib[80]; if (strcmp(lib, ib)) { snprintf(lib, sizeof(lib), "%s", ib); bmp_fill(TB, 262, 6, 450, 22); }   /* PL15: info zarovnane vpravo */
+            bmp_printf(FONT(FONT_SMALL, dim, TB), 704 - bmp_string_width(FONT(FONT_SMALL, dim, TB), ib), 10, "%s", ib); }
     }
     if (vis == 2) {   /* vyvojove udaje */
         uint32_t el = now - pl_t_start; if (!el) el = 1;
-        bmp_printf(FONT(FONT_SMALL, DIM, BG), 16, 48, "frame %d (%d/%d)  decode %d.%d fps  SD %s                    ",
+        bmp_printf(FONT(FONT_SMALL, DIM, TB), 16, 36, "frame %d (%d/%d)  decode %d.%d fps  SD %s                    ",
                    (int)pl_cur_fr, (int)pl_cur_k + 1, (int)pv_n, (int)(pr_ok * 1000u / el), (int)((pr_ok * 10000u / el) % 10u),
                    !pr_path[1][0] ? "-" : rd_dead[1] ? "ERROR" : rd_okm[1][0] + rd_okm[1][1] + rd_okm[1][2] + rd_okm[1][3] ? "OK" : "?");
     }
     /* dole: zprava / napoveda, cas, osa */
-    if (pl_msg_t && now - pl_msg_t < 4000u) bmp_printf(FONT(FONT_MED, COLOR_ORANGE, BG), 20, 392, "%s", pl_pad(pl_msg, 44));
+    if (pl_msg_t && now - pl_msg_t < 4000u) bmp_printf(FONT(FONT_MED, COLOR_ORANGE, TB), 20, 392, "%s", pl_pad(pl_msg, 44));
     else if (vis == 2) {
-        bmp_printf(FONT(FONT_SMALL, DIM, BG), 20, 390, "SET pause   <> frame (hold = fast)   ^v / top dial = clip   rear dial +-5 s");
-        bmp_printf(FONT(FONT_SMALL, DIM, BG), 20, 408, "Q speed   RATE loop   INFO osd   zoom gallery   trash delete   MENU/PLAY exit");
-    } else bmp_fill(BG, 0, 388, 720, 38);
+        bmp_printf(FONT(FONT_SMALL, DIM, TB), 20, 390, "SET pause   <> frame (hold = fast)   ^v / top dial = clip   rear dial +-5 s");
+        bmp_printf(FONT(FONT_SMALL, DIM, TB), 20, 408, "Q speed   RATE loop   INFO osd   zoom gallery   trash delete   MENU/PLAY exit");
+    } else bmp_fill(COLOR_EMPTY, 0, 388, 720, 480 - PU_BOT_H - 388);   /* PU2: mimo lisu nic (driv cerny obdelnik) */
     char a[16], b[16];
     uint32_t fr0 = pv_n ? pv_fr[0] : 0, frl = pv_n ? pv_fr[pv_n - 1] : 0;
     uint32_t cur = (!pl_switching && pl_cur_fr >= fr0) ? pl_cur_fr - fr0 : 0, tot = frl - fr0 + 1u;
     if (pl_switching) { snprintf(a, sizeof(a), "--:--"); snprintf(b, sizeof(b), "--:--"); }
     else { pl_tc(a, sizeof(a), pl_fr_ms(cur)); pl_tc(b, sizeof(b), pl_fr_ms(tot)); }
-    bmp_printf(FONT(FONT_MED, fg, BG), 20, 432, "%s ", a);
-    bmp_printf(FONT(FONT_SMALL, dim, BG), 290, 440, "%s", pl_mode_txt());
-    bmp_printf(FONT(FONT_MED, fg, BG), 640, 432, "%s", b);
+    bmp_printf(FONT(FONT_MED, fg, TB), 20, 436, "%s ", a);
+    bmp_printf(FONT(FONT_SMALL, dim, TB), 290, 442, "%s", pl_mode_txt());
+    bmp_printf(FONT(FONT_MED, fg, TB), 640, 436, "%s", b);
     {   const int x0 = 20, w = 680, y = 466;
         int p = tot > 1u ? (int)((uint64_t)cur * (uint32_t)w / (tot - 1u)) : 0; if (p > w) p = w;
         static int lp = -1;
-        if (lp >= 0 && lp != p) bmp_fill(BG, x0 + lp - 2 < x0 ? x0 : x0 + lp - 2, y - 4, 5, 14);
+        if (lp >= 0 && lp != p) bmp_fill(TB, x0 + lp - 2 < x0 ? x0 : x0 + lp - 2, y - 4, 5, 14);
         lp = p;
         bmp_fill(COLOR_GRAY(30), x0, y, w, 6);
         if (p > 0) bmp_fill(fg, x0, y, p, 6);
