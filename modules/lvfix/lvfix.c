@@ -4237,9 +4237,41 @@ static volatile int bs_active;
 #define MSK_TOP     ((int)(480u - HW_OUT) / 2)   /* 98 */
 #define MSK_H       ((int)HW_OUT)                /* 283 */
 static int msk_drawn = 0, msk_l = 0, msk_r = 720;
+/* RL1 (08.10., user: cary hranice zaznamu v 16:9): pri orezu 16:9 (te2_geo 3: develop sloupce 238..1678 → LCD ÷2 = 720 px) se zaznamenava
+ * jen RAW active_area (16:9 426..1798) ⇒ LCD x = (RAW − MSK_RAW_X0 − 238) / 2 ≈ 17 a 703 (FX34: „+40 px raw na kazde strane“ ⇒ ±20 px).
+ * Svisle cary pres vysku obrazu (lcd_out), cerna + bila 1 px (viditelne na svetlem i tmavem), BMP, obnova 500 ms; menu Movie prepinac. */
+static CONFIG_INT("lvfix.reclines", rl_on, 1);
+#define RL_CROP_X0 238
+static int rl_drawn = 0, rl_l = 0, rl_r = 0, rl_top = 0, rl_h = 0;
+static void rl_erase(void)
+{
+    if (!rl_drawn) return;
+    bmp_fill(COLOR_EMPTY, rl_l - 1, rl_top, 2, rl_h); bmp_fill(COLOR_EMPTY, rl_r - 1, rl_top, 2, rl_h);
+    rl_drawn = 0;
+}
+static void rl_tick(uint32_t now)
+{
+    static uint32_t last = 0;
+    int want = rl_on && lvfix_on && pset_armed && lv && lv_dispsize == 1 && !ps.on && !bs_active && eeko_crop_on && te2_geo == 3 && lcd_out;
+    if (gui_menu_shown()) { rl_drawn = 0; return; }   /* menu si BMP prekresli samo */
+    if (!want) { rl_erase(); return; }
+    if (rl_drawn && now - last < 500u) return;
+    last = now;
+    int sl = raw_info.active_area.x1, sx2 = raw_info.active_area.x2;
+    if (sl < 100 || sl > 900 || sx2 < 1200 || sx2 > 2080 || sx2 <= sl) return;   /* raw_info jeste neplatne */
+    int l = (sl - MSK_RAW_X0 - RL_CROP_X0) / 2, r = (sx2 - MSK_RAW_X0 - RL_CROP_X0) / 2;
+    int h = (int)lcd_out, top = (480 - h) / 2;
+    if (l < 1 || r > 719 || r <= l) return;
+    if (rl_drawn && (l != rl_l || r != rl_r || top != rl_top)) rl_erase();
+    rl_l = l; rl_r = r; rl_top = top; rl_h = h;
+    bmp_fill(COLOR_BLACK, l - 1, top, 1, h); bmp_fill(COLOR_WHITE, l, top, 1, h);       /* vlevo: cerna venku, bila uvnitr */
+    bmp_fill(COLOR_WHITE, r - 1, top, 1, h); bmp_fill(COLOR_BLACK, r, top, 1, h);       /* vpravo: bila uvnitr, cerna venku */
+    rl_drawn = 1;
+}
 static void mask_tick(uint32_t now)
 {
     static uint32_t last = 0;
+    rl_tick(now);   /* RL1 */
     int want = lvfix_on && pset_armed && lv && lv_dispsize == 1 && !ps.on && !bs_active
             && (uint32_t)shamem_read(0xC0F06804u) == LM->r6804[1]   /* MD2: readout s pomerem (0x093A011B) */
             && te2_geo != 3;   /* FX7: pri orezu 16:9 obraz pres celou sirku ⇒ bez masky */
@@ -6922,6 +6954,12 @@ static struct menu_entry lvfix_menu[] = {
         .help2   = "Problems are logged to ML/LOGS/BOOTFIX.TXT.",
     },
     {
+        .name    = "1x3 16:9 record lines",
+        .priv    = &rl_on,
+        .max     = 1,
+        .help    = "In the 1x3 16:9 preview: two vertical lines where the recorded frame ends (the preview shows ~20 px more per side).",
+    },
+    {
         .name    = "Canon 16:9 bars",
         .priv    = &cpal_mode,
         .max     = 1,
@@ -7101,7 +7139,7 @@ static unsigned int cam_dump_init(void)
     /* B1530: odstraneno omylem zdedene `if (VBUF_ON)` — hlidalo pya_gr (ve FIRE VBUF_ON=1 ⇒ instalovano) */
     pya_gr_ret = patch_hook_function(PYA_GR, PYA_GR_O, &pya_gr_hook, "cam_dump: B1473 pyramida cteni");
     pya_aw_ret = patch_hook_function(PYA_AW, PYA_AW_O, &pya_aw_hook, "cam_dump: B1473 pyramida zapis");
-    shw_ret = patch_hook_function(SHW_ADDR, SHW_ORIG, &shw_hook, "lvfix: FX58 Shrek wait at STOP");   /* FX58 */
+    if (shw_on) shw_ret = patch_hook_function(SHW_ADDR, SHW_ORIG, &shw_hook, "lvfix: FX58 Shrek wait at STOP");   /* FX58 — VYP ⇒ ROM hacek ani neinstalovat (cache slot 0x7E0 volny) */
     {   uint32_t a = (uint32_t)&edmac_raw_slurp, ins = MEM(a); slr_inst = 1;   /* FX59: oprava (ne diagnostika) ⇒ vzdy, v initu s ostatnimi hacky */
         slr_ret = fg_safe(ins) ? patch_hook_function(a, ins, slr_hook, "lvfix: FX59 wait for RAW ch4") : -2; }
     fg_hooks_done = 1; fg_install();   /* FX49 hlidac karty — az posledni (sloty hacku: pri nedostatku selze jen hlidac); DBG: jinak dodatecne z rl_task */
@@ -7148,6 +7186,7 @@ MODULE_CONFIGS_START()
     MODULE_CONFIG(lvfix_bootdly)
     MODULE_CONFIG(bs_on)
     MODULE_CONFIG(lvfix_arb)
+    MODULE_CONFIG(rl_on)   /* RL1 */
 MODULE_CONFIGS_END()
 
 /* FX28b: obsluha PROP_TERMINATE_SHUT_REQ v modulu ODSTRANENA — FX28 s ni dioda pri vypnuti i bez orezu */
