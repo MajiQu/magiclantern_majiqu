@@ -47,7 +47,8 @@ static CONFIG_INT("ui.cbars", cb_hide, 1);   /* 1 = Canon 16:9 pruhy skryte, 0 =
 #define LI_NEW      0xEA00000Fu   /* b ⇒ vzdy return 0 (bez spodni listy) */
 #define LI_DLG      0x0003326Cu   /* MEM = handle dialogu DlgLiveView (0 = neni) — jen log */
 #define LI_DISP     (0x00033268u + 0x74u)   /* stav Disp (1) / Undisp (0) — jen log */
-static CONFIG_INT("ui.lvinfo2", li_hide, 1); /* UI2b: 1 = v cistem displeji (INFO typ 3) bez 3s spodni listy; nova polozka konfigurace (UI2 se nenacte) */
+static CONFIG_INT("ui.lvinfo3", li_hide, 0); /* UI2b: 1 = v cistem displeji (INFO typ 3) bez 3s spodni listy. Default 0 (Show): user 08.10. —
+                                             * bez bliknuti neni pri kolecku videt cas zaverky ⇒ Canon chovani je to spravne; novy klic (stary ulozeny 1 se nenacte) */
 static int li_ret = -99;                     /* navrat patch_instruction (0 = aktivni) */
 static int li_hid = 0;                       /* nepouzito (UI2) */
 static uint32_t li_win_vis(void) { uint32_t d = MEM(LI_DLG); return d ? MEM(MEM(d + 4u) + 4u) : 0xFFu; }

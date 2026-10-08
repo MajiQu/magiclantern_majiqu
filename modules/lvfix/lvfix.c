@@ -58,6 +58,7 @@ static void rl_app(const void *p, int n) { if (!rl_buf || n <= 0) return; if (rl
  * (watchdog v PL buildech VYP) ⇒ 2. klip se spanningem rozpadly (T1 04.10.: i bez OC SD). Po MLV_REC_EVENT_STOPPED zmerit zdravi
  * (stejne kriterium jako boot screen) a nezdravy FIRE reinitovat (lv_bounce). Vysledek do LVR klipu. */
 static volatile uint32_t pr_state = 0, pr_t = 0, pr_cbr = 0, pr_n = 0, pr_bounce = 0, pr_full0 = 0, pr_rows0 = 0, pr_full1 = 0, pr_why = 0;
+static volatile uint32_t pr_pyr0 = 0, pr_pyr1 = 0;   /* FX61: opakovani pyramidy za s pri 1. kontrole / po poslednim reinitu */
 static volatile uint32_t rr_recend = 0;   /* PL83: cas konce posledniho REC (zamek „Please wait“) */
 #include <raw.h>
 /* LVFIX3 — PREPINAC V MENU (Overlay): LV fix 1x3 ON/OFF. OFF = vsechny hooky pasivni, te2 radky + okno histogramu
@@ -4493,8 +4494,8 @@ static void rl_write(uint32_t t0)
     n = snprintf(b, sizeof(b), LVFIX_BUILD " %s | REC start t=%d ms | start-skip %d | early-abort %d | rov preskoceno %d listu %d rychle %d prenauc %d | ZAHOZENO %d (z toho fl0 %d, fl4/8 %d; skip_fn %x) | flicker OFF %d/%d tab=%x +4=%x puvodni=%x | abort ch4 %d (selhal %d) | fix=%d arb=%d | konzole @%x idx @%x (idx=%d) | CL2 fio blok %d (za REC %d) | CL6 uloh %d/%d (ML %d)\n",
                  fn, (int)t0, (int)rs_sk, (int)sw_early, (int)rc_skip, (int)rc_used, (int)rc_fast, (int)rc_relearn, (int)sk_n, (int)sk_n0, (int)sk_n4, (unsigned)sk_fn, (int)flk_n, (int)flk_rest, (unsigned)flk_cur, (unsigned)flk_cur4, (unsigned)flk_orig, (int)sw_ab, (int)sw_abf, (int)lvfix_on, (int)lvfix_arb, (unsigned)cs_buf, (unsigned)cs_idx, cs_idx ? (int)MEM(cs_idx) : -1, (int)fio_blk, (int)fio_blk_rec, lvr_tall, (int)task_max, lvr_tml);
     rl_app(b, n);
-    n = snprintf(b, sizeof(b), "\n=== PO REC (PL68): cbr %d obnov %d | pred: full/s %d rows %d duvod %x (1 pset 2 gate 4 full 8 rows 16 frozen) | reinit %d | po reinitu full/s %d ===\n",
-                 (int)pr_cbr, (int)pr_n, (int)(pr_full0 & 0xFFFFu), (int)pr_rows0, (unsigned)pr_why, (int)pr_bounce, pr_full1 ? (int)(pr_full1 & 0xFFFFu) : -1);
+    n = snprintf(b, sizeof(b), "\n=== PO REC (PL68): cbr %d obnov %d | pred: full/s %d rows %d pyramida %d duvod %x (1 pset 2 gate 4 full 8 rows 10 frozen 20 pyramida) | reinit %d | po reinitu full/s %d pyramida %d ===\n",
+                 (int)pr_cbr, (int)pr_n, (int)(pr_full0 & 0xFFFFu), (int)pr_rows0, (int)pr_pyr0, (unsigned)pr_why, (int)pr_bounce, pr_full1 ? (int)(pr_full1 & 0xFFFFu) : -1, (int)pr_pyr1);
     if (n >= (int)sizeof(b)) n = (int)sizeof(b) - 1;
     rl_app(b, n);
     {   /* CL9: jmena uloh ML (CL8: po „Raw detect error“ ML 20 → 21 natrvalo = visici uloha — ktera?) */
@@ -6503,12 +6504,12 @@ static void hd_log_step(uint32_t now)   /* z rl_task: 1× za epizodu, 5 s od zac
     {   /* FX48 (07.10., user: po jednom prepnuti 3x3 → 1x3 4.1K horsi fps) — PASIVNE, bez zasahu: pri kazde zmene 6804 do FIRE rezimu
          * (crop_rec prepina pres zoom x1→x5→x1 ⇒ lv zustava 1 ⇒ kontrola zdravi PL80 na hrane lv 0→1 NEbezi) zapsat 20 s osy + slozky
          * fire_healthy v +3 s a +12 s a stav kontroly pr. Rozlisi: FIRE nezdravy (full < 20 pri sw 24) vs displej (lcd < sw pri full 24). */
-        static uint32_t l6804 = 0, st = 0, i0 = 0, ep = 0; static char hb[2][120];
+        static uint32_t l6804 = 0, st = 0, i0 = 0, ep = 0; static char hb[2][170];
         if (ht_n) { ht_t *e = &ht[(ht_n - 1u) % HT_N];
             if (e->r6804 != l6804) { if (!st && DBG(DBG_FIRE) && lvfix_on && e->r6804 != LVFIX_R6804_NAT && l6804) { st = 1; i0 = ht_n - 1u; ep++; } l6804 = e->r6804; } }
         if (st && st <= 2u && ht_n - i0 >= (st == 1u ? 3u : 12u)) {
-            snprintf(hb[st - 1u], sizeof(hb[0]), "+%ds armed %d decl %d full/s %d rows %d frozen %d half %d | pr st %d n %d why %x full0 %x",
-                     st == 1u ? 3 : 12, (int)pset_armed, decl_gate(), (int)dv_s_full, (int)dv_lastrows, (int)wd_frozen, (int)fz_half, (int)pr_state, (int)pr_n, (unsigned)pr_why, (unsigned)pr_full0);
+            snprintf(hb[st - 1u], sizeof(hb[0]), "+%ds armed %d decl %d full/s %d rows %d frozen %d half %d pyr %d | pr st %d n %d why %x full0 %x b %d",
+                     st == 1u ? 3 : 12, (int)pset_armed, decl_gate(), (int)dv_s_full, (int)dv_lastrows, (int)wd_frozen, (int)fz_half, (int)pyr_rep_s, (int)pr_state, (int)pr_n, (unsigned)pr_why, (unsigned)pr_full0, (int)pr_bounce);
             st++; }
         if (st == 3u && ht_n - i0 > HT_N - 1u) st = 0;   /* kruh mezitim prepsan (menu otevrene dlouho) ⇒ epizodu zahodit */
         if (st == 3u && ht_n - i0 >= 21u && !gui_menu_shown() && fio_ok()) { st = 0;
@@ -6856,12 +6857,18 @@ static void rl_task(void *unused)
                                                                         * pr_state viselo do 10 s ⇒ „Saving“ (PL83 zamek) i LVR zapis ~10 s */
         if (pr_state == 1 && now - pr_t >= 2200u && lv && !LV_PAUSED && lvfix_on && lv_dispsize == 1) {
             int healthy = fire_healthy();
-            if (!pr_full0) { pr_full0 = dv_s_full | 0x10000u; pr_rows0 = dv_lastrows; pr_why = (uint32_t)(!pset_armed) | ((uint32_t)!decl_gate() << 1) | ((uint32_t)(dv_s_full < FIRE_FULL_MIN) << 2) | ((uint32_t)(dv_lastrows < 2200u || dv_lastrows == 0xFFFFu) << 3) | ((uint32_t)wd_frozen << 4) | ((uint32_t)(pyr_rep_s > PYR_REP_MAX) << 5); }
+            if (!pr_full0) { pr_full0 = dv_s_full | 0x10000u; pr_rows0 = dv_lastrows; pr_why = (uint32_t)(!pset_armed) | ((uint32_t)!decl_gate() << 1) | ((uint32_t)(dv_s_full < FIRE_FULL_MIN) << 2) | ((uint32_t)(dv_lastrows < 2200u || dv_lastrows == 0xFFFFu) << 3) | ((uint32_t)wd_frozen << 4) | ((uint32_t)(pyr_rep_s > PYR_REP_MAX) << 5); pr_pyr0 = pyr_rep_s; }
             if (healthy) pr_state = 0;
             else if (lv_bounce()) { pr_bounce = 1; pr_state = 2; pr_t = now; }
             else if (now - pr_t >= 10000u) pr_state = 0;              /* menu otevrene apod. ⇒ vzdat */
         }
-        if (pr_state == 2 && now - pr_t >= 3000u) { pr_full1 = dv_s_full | 0x10000u; pr_state = 0; }   /* zdravi po reinitu */
+        /* FX61 (08.10., FX60b: po KAZDEM REC 3/3 „duvod 20“ = pyramida po dvou ⇒ 1 reinit; kontrola po nem jen fps ⇒ user: po REC nahled
+         * „delsi cas, mene fps“ = lag zustal). Po reinitu znovu cele zdravi (vc. pyramidy); nezdravy ⇒ dalsi reinit, max 3. */
+        if (pr_state == 2 && now - pr_t >= 3000u) {
+            pr_full1 = dv_s_full | 0x10000u; pr_pyr1 = pyr_rep_s;
+            if (!fire_healthy() && pr_bounce < 3u && lv && !LV_PAUSED && !RECORDING && lvfix_on && lv_bounce()) { pr_bounce++; pr_t = now; }
+            else pr_state = 0;
+        }
         if (pr_state == 1 && now - pr_t >= 10000u) pr_state = 0;
         {   static uint32_t nb = 0;   /* PL83: hlaska po dobu pripravy po REC */
             static int shown = 0;   /* PL90: user — hlaska vpravo nahore v miste indikatoru nahravani mlv_lite (500,40), ne NotifyBox uprostred */
