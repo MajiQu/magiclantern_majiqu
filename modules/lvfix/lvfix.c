@@ -1052,7 +1052,7 @@ static void fx39_rearm(void);
 typedef struct { uint32_t t, ch4p, p13, p14, p0a; uint8_t ch4st, r, c, h; } fx42_e;
 static fx42_e fx42_r[FX42_N]; static volatile uint32_t fx42_n = 0, fx42_dump_at = 0, fx42_ep = 0, fx42_giveup = 0;
 static fx42_e fx42_d[FX42_N]; static volatile uint32_t fx42_have = 0;
-static volatile uint32_t lat_prev = 0, lat_avg = 0, lat_n = 0, lat_t = 0; static volatile int32_t lat_dv = 0, lat_smax = 0; static char lat_task[11];   /* DBG LAT */
+static volatile uint32_t lat_prev = 0, lat_avg = 0, lat_n = 0, lat_t = 0; static volatile int32_t lat_dv = 0, lat_smax = 0, lat_smax_s = 0; static char lat_task[11];   /* DBG LAT */
 /* DBG TASKS (08.10., FX53: pred zvisenim Shreku STOP +1,2 ms pozde, pak −1,35 ms; 2/2 epizody) — ZAZNAMNIK PREPINANI ULOH:
  * ML hacek dispecera DryOS (task_dispatch_hook, retezime predchozi) zapise (us, jmeno nove ulohy) do kruhu 64; pri POZDNIM STOPu
  * (dv > +400 us) se zkopiruje poslednich 24 prepnuti ⇒ BOOTFIX „TASKS LAT“: kdo bezel v ~2 ms pred pozdnim STOPem (napraska zdrzovatele). */
@@ -1329,7 +1329,9 @@ static void sw_stop_wait(uint32_t *b)
                     if (dv > 400 || dv < -400) { lat_n++; lat_t = (uint32_t)get_ms_clock(); lat_dv = dv;
                         const char *tn = get_current_task_name(); int i = 0; if (tn) for (; i < 10 && tn[i]; i++) lat_task[i] = tn[i]; lat_task[i] = 0; }
                     if (dv > lat_smax) { lat_smax = dv; }
-                    if (-dv > lat_smax) { lat_smax = -dv; } } }
+                    if (-dv > lat_smax) { lat_smax = -dv; }
+                    if (dv > lat_smax_s) { lat_smax_s = dv; }
+                    if (-dv > lat_smax_s) { lat_smax_s = -dv; } } }
             if (DBG(DBG_SHREK)) {   fx42_e *e = &fx42_r[fx42_n % FX42_N]; fx42_n++;   /* FX42: kruh po snimcich (DBG Shrek hang guard) */
                 e->t = (uint32_t)get_us_clock(); e->ch4p = MEM(0xC0F04408u); e->ch4st = (uint8_t)(MEM(0xC0F04400u) & 1u); e->p13 = MEM(0xC0F26308u); e->p14 = MEM(0xC0F26408u);
                 e->p0a = MEM(0xC0F04A08u); e->r = (uint8_t)((MEM(0xC0F26300u) & 1u) | ((MEM(0xC0F26400u) & 1u) << 1)); e->c = (uint8_t)((MEM(0x2D328u) ? 1u : 0u) | (MEM(0x2D32Cu) ? 2u : 0u)); e->h = (uint8_t)hang;
@@ -4786,6 +4788,14 @@ typedef struct { uint32_t t, lr, a0, a2; uint8_t op; char task[11]; char s[28]; 
 static fg_e fg_d[FG_N];
 static volatile uint32_t fg_n = 0, fg_win_t = 0, fg_self = 0, fg_skip = 0;
 static volatile uint32_t fx_pwr_ev = 0;
+/* FX55 (08.10., dioda pri vypnuti se ZAMRZLYM LV — Shrek 0x13/0x14 visi): stav pri vypinaci a pak 2×/s v okne ⇒ dobehne Canon teardown LV?
+ * bity: 0 lv, 1 LV_PAUSED, 2 r13 (C0F26300 bezi), 3 r14, 4 c13 (0x2D328 hotovo), 5 c14, 6 ch4 bezi (C0F04400), 7 ml_shutdown_requested */
+static uint32_t fg_state(void)
+{
+    return (lv ? 1u : 0u) | (LV_PAUSED ? 2u : 0u) | ((MEM(0xC0F26300u) & 1u) << 2) | ((MEM(0xC0F26400u) & 1u) << 3) | (MEM(0x2D328u) ? 16u : 0u)
+         | (MEM(0x2D32Cu) ? 32u : 0u) | ((MEM(0xC0F04400u) & 1u) << 6) | (ml_shutdown_requested ? 128u : 0u);
+}
+static volatile uint32_t fg_st0 = 0;
 static void *fg_owner = 0;
 static int fg_ret[4] = { -99, -99, -99, -99 }; static uint32_t fg_ins[4];
 static void fg_rec(uint32_t *regs, int op)
@@ -4834,12 +4844,16 @@ static void fg_step(void)
     if (!w && ml_shutdown_requested) w = fg_win_t = (uint32_t)get_ms_clock() | 1u;
     if (!w) return;
     uint32_t n = fg_n;
+    {   static uint32_t lt = 0, ns = 0; uint32_t t = (uint32_t)get_ms_clock();   /* FX55: stav LV/Shrek v okne 2×/s, max 8× */
+        if (hdr && ns < 8u && t - lt >= 500u) { lt = t; ns++; fg_self = 1; FILE *f = FIO_CreateFileOrAppend("ML/LOGS/FIOGRD.TXT");
+            if (f) { char b[64]; int k = snprintf(b, sizeof(b), " STAV d=%d ms %x\n", (int)(t - w), (unsigned)fg_state()); FIO_WriteFile(f, b, k); FIO_CloseFile(f); }
+            fg_self = 0; } }
     if (hdr && n == done) return;
     fg_self = 1;
     FILE *f = hdr ? FIO_CreateFileOrAppend("ML/LOGS/FIOGRD.TXT") : FIO_CreateFile("ML/LOGS/FIOGRD.TXT");
     if (f) {
-        if (!hdr) { char b[200]; int k = snprintf(b, sizeof(b), "FX49 HLIDAC KARTY | okno t=%d (vypinac ev %d, shutreq %d) | hacky C/O/W/X %d %d %d %d (ins %x %x %x %x) | lvfix ref &fg_rec %x &rl_task %x\n--- %d operaci PRED oknem:\n",
-                (int)w, (int)fx_pwr_ev, (int)ml_shutdown_requested, fg_ret[0], fg_ret[1], fg_ret[2], fg_ret[3], (unsigned)fg_ins[0], (unsigned)fg_ins[1], (unsigned)fg_ins[2], (unsigned)fg_ins[3],
+        if (!hdr) { char b[240]; int k = snprintf(b, sizeof(b), "FX49 HLIDAC KARTY | okno t=%d (vypinac ev %d, shutreq %d) | FX55 stav pri vypinaci %x (1 lv 2 pau 4 r13 8 r14 10 c13 20 c14 40 ch4 80 shutreq) | hacky C/O/W/X %d %d %d %d (ins %x %x %x %x) | lvfix ref &fg_rec %x &rl_task %x\n--- %d operaci PRED oknem:\n",
+                (int)w, (int)fx_pwr_ev, (int)ml_shutdown_requested, (unsigned)fg_st0, fg_ret[0], fg_ret[1], fg_ret[2], fg_ret[3], (unsigned)fg_ins[0], (unsigned)fg_ins[1], (unsigned)fg_ins[2], (unsigned)fg_ins[3],
                 (unsigned)&fg_rec, (unsigned)&rl_task, 24);
             FIO_WriteFile(f, b, k);
             uint32_t s = n > FG_N ? n - FG_N : 0, pre = s;
@@ -4866,7 +4880,7 @@ static void fx_pwr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
     if (!e || e->type != 0) return;
     int p = e->param;
     if (p != 95 && p != 91 && p != 89) return;
-    if (!fx_pwr_ev) fg_win_t = (uint32_t)get_ms_clock() | 1u;   /* FX49: okno hlidace karty od 1. udalosti vypinace */
+    if (!fx_pwr_ev) { fg_win_t = (uint32_t)get_ms_clock() | 1u; fg_st0 = fg_state(); }   /* FX49: okno hlidace karty od 1. udalosti vypinace; FX55 stav LV/Shrek */
     fx_pwr_ev = (uint32_t)p;
     if (eeko_crop_on || te2_geo != -2) { fx_crop_undo(); fx_pwr_undo++; }
     if (cl && cl->power) cl->power(p);
@@ -6295,7 +6309,7 @@ static char hd_line[5][96];
  * NErestartuje LV) a obraz se rozpadl; fz 1 pri 25 plnych/s, registry FIRE = reference, ch4 pak „bezi dal“ (nelze zastavit RAW).
  * Pri zamrznuti se kruh zapise do BOOTFIX: menu/GUI rezim, lv/pauza, sw/full za s, fz, ch4 stav/ukazatel/velikost (C0F04410 yb<<16|xb), 6804. */
 #define HT_N 30
-typedef struct { uint32_t t, ch4st, ch4p, ch4sz, r6804; uint16_t sw, full; uint8_t menu, gm, lvp, fz, lcd, dvd, s13, s14, r13, r14, m18, c13, c14, rw; uint32_t p13, p14, h18; } ht_t;   /* FX36: + lcd, dvd za s; FX37: + 0x13/0x14 stoji za s, ukazatel 0x13 */
+typedef struct { uint32_t t, ch4st, ch4p, ch4sz, r6804; uint16_t sw, full; uint8_t menu, gm, lvp, fz, lcd, dvd, s13, s14, r13, r14, m18, c13, c14, rw; uint32_t p13, p14, h18; uint16_t lmax; } ht_t;   /* FX36: + lcd, dvd za s; FX37: + 0x13/0x14 stoji za s, ukazatel 0x13 */
 static ht_t ht[HT_N]; static volatile uint32_t ht_n = 0;
 static void hm_lv_step(uint32_t now)
 {
@@ -6309,6 +6323,7 @@ static void hm_lv_step(uint32_t now)
         e->s13 = (uint8_t)(fx37_s13 - a1); e->s14 = (uint8_t)(fx37_s14 - c1); a1 = fx37_s13; c1 = fx37_s14; e->p13 = MEM(0xC0F26308u);   /* FX37 */
         e->r13 = (uint8_t)(fx38_r13 - r1); e->r14 = (uint8_t)(fx38_r14 - q1); e->m18 = (uint8_t)(fx38_m18 - m1); r1 = fx38_r13; q1 = fx38_r14; m1 = fx38_m18;
         e->c13 = (uint8_t)(fx38_c13 - k1); e->c14 = (uint8_t)(fx38_c14 - k2); k1 = fx38_c13; k2 = fx38_c14;   /* FX38b */
+        e->lmax = (uint16_t)(lat_smax_s > 65535 ? 65535 : lat_smax_s); lat_smax_s = 0;   /* FX55: max |odchylka STOPu| za s */
         e->rw = (uint8_t)((fx39_rw + fx39_fail) - w1); w1 = fx39_rw + fx39_fail;   /* FX39 */
         e->p14 = MEM(0xC0F26408u); e->h18 = MEM(0xC0F26808u); }   /* FX38 */   /* CL10: bit0 cely, bit1 horni, bit2 spodni */
     uint32_t rl_age = rl_beat ? now - rl_beat : 0;
@@ -6351,6 +6366,7 @@ static void hd_log_step(uint32_t now)   /* z rl_task: 1× za epizodu, 5 s od zac
                  * (kruh FX49: task, op, velikost) do 1 s pred STOPem se zvisenim; d = ms PRED zvisenim */
                 n += snprintf(b + n, sizeof(b) - n, " | bars d %d dur %d", bars_t0 ? (int)(fx44_t - bars_t0) : -1, (int)bars_dur);
                 if (DBG(DBG_LAT)) n += snprintf(b + n, sizeof(b) - n, " | lat d %d dv %d task %s n %d", lat_t ? (int)(fx44_t - lat_t) : -1, (int)lat_dv, lat_task, (int)lat_n);
+                if (DBG(DBG_LAT) && ht_n >= 3u) n += snprintf(b + n, sizeof(b) - n, " | lmax3s %d %d %d", ht[(ht_n - 3u) % HT_N].lmax, ht[(ht_n - 2u) % HT_N].lmax, ht[(ht_n - 1u) % HT_N].lmax);   /* FX55 */
                 {   static const char *on[5] = { "?", "CREATE", "OPEN", "WRITE", "CLOSE" }; uint32_t fn = fg_n, k = 0;
                     for (uint32_t i = fn; i > 0 && i + FG_N > fn && k < 4u && n < (int)sizeof(b) - 60; i--) { const fg_e *e = &fg_d[(i - 1u) % FG_N];
                         int32_t d = (int32_t)(fx44_t - e->t); if (d < 0) continue; if (d > 1000) break;
