@@ -206,6 +206,7 @@ extern int show_cpu_usage_flag;
 static uint32_t pl_tq0 = 0;
 static volatile uint32_t pl_keys[16], pl_nkeys = 0;
 static volatile int pl_keys_free = 0;
+static volatile uint32_t pl_rawk[16], pl_nrawk = 0; static int pl_keypress_raw_n = 0;   /* AU3: surove BGMT kody (hlidac) */
 static volatile int pl_switching = 0;
 static volatile int pl_clk_wait = 0, pl_revealed = 1;   /* PL32: hodiny realneho casu az od zobrazeni 1. snimku */
 static volatile int pl_del_dlg = 0, pl_del_yes = 0, pl_del_req = -1;   /* PL17: kos = smazat klip (No/Yes), 2× kos = konec */
@@ -1533,6 +1534,7 @@ static void pl_session(void)
         SP("GALERIE: nahledu vytvoreno %d (+ %d pri prehravani), z cache %d, posledni vykresleni %d ms (clear %d, nacteni %d, blit %d, generovani %d) | DMA kopii %d\n", (int)gal_gen_n, (int)gal_play_n, (int)gal_cache_n, (int)gal_ms, (int)gal_t_clear, (int)gal_t_load, (int)gal_t_blit, (int)gal_t_gen, (int)gal_dma_n);
         SP("KOLECKA: jako klavesy %d (GUI 86 %s) | pres expozici horni %d, zadni %d\n", (int)pl_wheel_n, pl_gui_grab ? "ano" : "ne", (int)pl_dial_n[0], (int)pl_dial_n[1]);
         SP("KLAVESY (posl. 16, 5/6 = zadni kolecko, 7/8 = horni, 29 = Q):"); for (uint32_t q = pl_nkeys > 16u ? pl_nkeys - 16u : 0; q < pl_nkeys; q++) SP(" %d", (int)pl_keys[q & 15u]); SP(" | celkem %d\n", (int)pl_nkeys);
+        SP("SUROVE BGMT (posl. 16, 23 = Creative photo):"); for (uint32_t q = pl_nrawk > 16u ? pl_nrawk - 16u : 0; q < pl_nrawk; q++) SP(" %x", (unsigned)pl_rawk[q & 15u]); SP(" | celkem %d, mute stisku %d, mute %d\n", (int)pl_nrawk, pl_keypress_raw_n, pl_mute);
         sd_regs_sp("konec"); SP("SD odemceni priznaku celkem %d, alt ⇒ 96 %d\n", (int)sd_clr, (int)sd_alt_fb);
         if (pl_nat) lf->nat_report();   /* PL88: denik sad (STOP = c13 ⇒ sada Shreku; DEV = zprava developu L0 ⇒ ktera sada, substituce) */
         if (!pl_shut) ser_flush();   /* PL5: hned; PL24: ne pri vypinani */
@@ -1692,7 +1694,7 @@ static void pl_task(void *unused)
 {
     pl_mem_once();
     pl_evhook_ret = 1;   /* FX35: hacek vypinace v lvfix (client.power) */
-    pl_tq0 = (uint32_t)get_ms_clock(); pl_nkeys = 0; pl_keys_free = 0; gal_gen_n = gal_cache_n = gal_play_n = 0; pl_dial_n[0] = pl_dial_n[1] = 0; pl_wheel_n = 0;
+    pl_tq0 = (uint32_t)get_ms_clock(); pl_nkeys = 0; pl_nrawk = 0; pl_keypress_raw_n = 0; pl_keys_free = 0; gal_gen_n = gal_cache_n = gal_play_n = 0; pl_dial_n[0] = pl_dial_n[1] = 0; pl_wheel_n = 0;
     ser_sn = 0;
     {   uint32_t sz; int i; char fn[32];
         for (i = 0; i < 99; i++) { snprintf(fn, sizeof(fn), "ML/LOGS/P%02dSUM.TXT", i); if (FIO_GetFileSize(fn, &sz) != 0) break; }
@@ -2209,6 +2211,21 @@ static void pl_stall_check(uint32_t now)
        (int)pl_bg[0], (int)pl_bg[1], (int)pl_bg[2], pl_dec_busy, (int)pr_run, (int)rd_runn);
 }
 /* ── klavesy ── */
+/* AU3 (08.10., user: „creative button nefunguje“): Ghidra gui_massive_event_loop FF1A7BBC — BGMT kod → GUI udalost: 0x12 → 0x10000012
+ * = IDLEHandler PRESS_MAGNIFY_BUTTON (= ML BGMT_PRESS_ZOOM_IN, kalibrace), 0x23 → 0x10000018 = PRESS_PICTURE_EDIT (Creative photo,
+ * nad RATE); ML 5D3 gui.h ma BGMT_PICSTYLE 0x13 (→ 0x10000013, v IDLE nic) ⇒ modul tlacitko nedostal (preklad 0 ⇒ pl_keypress ho
+ * spolkl). ⇒ surova udalost (bez zmeny jadra ML): param 0x23 = mute. Posledni surove kody do PnnSUM (hlidac). */
+#define PL_BGMT_CREATIVE 0x23
+static unsigned int pl_keypress_raw(unsigned int raw)
+{
+    struct event *e = (struct event *)raw;
+    if (!lf || !pl_on || !e || (pl_keys_free && pl_on)) return 1;
+    if (e->type == 0) pl_rawk[pl_nrawk++ & 15u] = (uint32_t)e->param;
+    if (e->type == 0 && e->param == PL_BGMT_CREATIVE && pl_streaming) {   /* mute ZAP/VYP, drzi do odtlumeni */
+        pl_mute = !pl_mute; pl_keypress_raw_n++; pl_key_t = (uint32_t)get_ms_clock();
+        PL_MSG("sound %s", pl_mute ? "muted" : !pl_snd ? "off in menu" : !au_clip_ok() ? "on (clip has no sound)" : "on"); return 0; }
+    return 1;
+}
 static unsigned int pl_keypress(unsigned int key)
 {
     if (!lf) return 1;   /* bez lvfix nic */
@@ -2295,14 +2312,12 @@ static unsigned int pl_keypress(unsigned int key)
             if (c < 0) c = ser_nmlv - 1;
             if (c >= ser_nmlv) c = 0;
             pl_clip_req = c; pl_switching = 1; pl_gen++; return 0; }
-        case MODULE_KEY_INFO:
-            pl_osd = pl_osd == 1 ? 2 : pl_osd == 2 ? 0 : 1; return 0;   /* PL12: zakladni → + napoveda → skryte */
+        case MODULE_KEY_INFO: {   /* PU7 (user: „napoveda az na druhy klik“ — auto ⇒ basic nic nezmenilo): INFO = napoveda ZAP/VYP, navrat na predchozi rezim */
+            static int prev = 0; if (pl_osd == 2) pl_osd = prev; else { prev = pl_osd; pl_osd = 2; } return 0; }
         case MODULE_KEY_Q:
             pl_rt = !pl_rt; pl_seek((int32_t)pl_cur_k, pl_pause); PL_MSG("speed: %s", pl_rt ? "real time" : "all frames (slow)"); return 0;
         case MODULE_KEY_RATE:
             pl_loop = !pl_loop; PL_MSG("loop %s", pl_loop ? "on" : "off"); return 0;
-        case MODULE_KEY_PICSTYLE:   /* AU2 (user): tlacitko nad RATE = mute, drzi do dalsiho stisku */
-            pl_mute = !pl_mute; PL_MSG("sound %s", pl_mute ? "muted" : !pl_snd ? "off in menu" : !au_clip_ok() ? "on (clip has no sound)" : "on"); return 0;
     }
     return 0;   /* PL22: v GUI rezimu 86 nic nepoustet Canonu */
 }
@@ -2351,7 +2366,7 @@ static struct menu_entry lvplay_menu[] = {
         { .name = "1x3 in 1080p", .priv = &pl_dec13, .max = 1, .choices = CHOICES("OFF", "ON (test)"), .help = "TEST: plays 1x3 clips in 1080p LiveView, every 3rd row (square pixels, no desqueeze).", .help2 = "Less work for the camera; picture has 1/3 of the vertical resolution." },
         { .name = "Clip",     .select = pl_sel_sel, .update = pl_sel_upd, .help = "Clips on CF, newest first. +SD = card spanning (.M00 on SD)." },
         { .name = "Speed", .priv = &pl_rt, .max = 1, .choices = CHOICES("all frames", "real time"), .help = "Real time: skips frames the decoder cannot keep up with. All frames: slower, every frame." },
-        { .name = "Mute",   .priv = &pl_mute, .max = 1, .choices = CHOICES("OFF", "ON"), .help = "Mutes the player until you unmute it (kept after power off).", .help2 = "During playback: the Creative photo button (above RATE)." },
+        { .name = "Mute",   .priv = &pl_mute, .max = 1, .choices = CHOICES("OFF", "ON"), .help = "Mutes the player until you unmute it (kept after power off).", .help2 = "During playback: the Creative photo button (above RATE, BGMT 0x23)." },
         { .name = "Sound",  .priv = &pl_snd, .max = 5, .choices = CHOICES("OFF", "1", "2", "3", "4", "5"), .help = "Clip sound (mlv_snd) through the speaker, or headphones when connected.", .help2 = "Real time speed only. Volume 1-5 (5 = Canon playback level)." },
         { .name = "Loop",   .priv = &pl_loop, .max = 1, .choices = CHOICES("OFF", "ON"), .help = "OFF: stops on the last frame (SET = play again)." },
         { .name = "SD clock",  .priv = &pl_sdclk, .max = 2, .choices = CHOICES("160 MHz (OC)", "96 MHz playback", "TEST 160 alt"), .help = "Reading .M00 from SD at 160 MHz causes errors (1-3 s recovery each).", .help2 = "96 MHz only during playback, back to 160 MHz for recording." },
@@ -2381,6 +2396,7 @@ MODULE_CONFIGS_START()
 MODULE_CONFIGS_END()
 
 MODULE_CBRS_START()
+    MODULE_CBR(CBR_KEYPRESS_RAW, pl_keypress_raw, 0)   /* AU3: PRED CBR_KEYPRESS (ten nepreklopene kody spolkne jako 0) */
     MODULE_CBR(CBR_KEYPRESS, pl_keypress, 0)   /* PL1 */
 MODULE_CBRS_END()
 
