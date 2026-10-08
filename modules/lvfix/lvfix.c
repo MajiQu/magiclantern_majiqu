@@ -4065,8 +4065,10 @@ static volatile uint32_t pnk_n = 0, pnk_done = 0, pnk_best = 0, pnk_bestsum = 0,
 static int bars_on_cfg = 1;   /* PL37: test T2 (menu) */
 #define BARS_ON bars_on_cfg   /* B1527: HW desqueeze (B1526) zije ⇒ cerne pruhy = vynulovat radky mimo obraz ve 4 display bufferech */
 static volatile uint32_t bars_since = 0, bars_step = 0;   /* bars_n deklarovan u HISTWIN (B1527) */
+static volatile uint32_t bars_t0 = 0, bars_dur = 0;   /* FX51: kdy a jak dlouho CPU mazalo pruhy (hlidac zviseni Shreku) */
 static void bars_fill(void)
 {
+    uint32_t t_in = (uint32_t)get_ms_clock();
     static const uint32_t db[4] = { 0x47000000u, 0x470AF000u, 0x4715E000u, 0x4B546800u };
     uint32_t out = HW_OUT;      /* radky obrazu (B1524 DSQ_DIV) */
     uint32_t top = (480u - out) / 2u, bot = top + out;
@@ -4078,6 +4080,7 @@ static void bars_fill(void)
         }
     }
     bars_n++;
+    bars_t0 = t_in | 1u; bars_dur = (uint32_t)get_ms_clock() - t_in;
 }
 /* PL40: pruhy mazat EDMAC kopii z cerne plochy (rychle) a po kazde zmene (start/reinit LV, zavreni menu, konec prehravace)
  * hned 1,5 s kazdych 50 ms — jinak po reinitu ~0,3–2 s problikl v pruzich obsah od Canonu. */
@@ -6283,8 +6286,17 @@ static void hd_log_step(uint32_t now)   /* z rl_task: 1× za epizodu, 5 s od zac
 {
     {   static uint32_t le = 0;   /* FX44: radek na kazdou epizodu zviseni 0x13/0x14 */
         if (fx44_ep != le && fio_ok()) { FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
-            if (f) { char b[140]; int n = snprintf(b, sizeof(b), "t=%d FX44 SSLT VISI #%d t=%d | r %d p13 %x p14 %x ch4 %x | fz %d\n", (int)now, (int)fx44_ep, (int)fx44_t, (int)fx44_r,
-                     (unsigned)fx44_p13, (unsigned)fx44_p14, (unsigned)fx44_ch4, (int)wd_frozen); FIO_WriteFile(f, b, n); FIO_CloseFile(f); le = fx44_ep; } } }
+            if (f) { char b[400]; int n = snprintf(b, sizeof(b), "t=%d FX44 SSLT VISI #%d t=%d | r %d p13 %x p14 %x ch4 %x | fz %d", (int)now, (int)fx44_ep, (int)fx44_t, (int)fx44_r,
+                     (unsigned)fx44_p13, (unsigned)fx44_p14, (unsigned)fx44_ch4, (int)wd_frozen);
+                /* FX51 HLIDAC ZVISENI: kdo zatezoval pamet tesne pred zvisenim — CPU mazani pruhu (bars_fill, kazde 2 s) a operace karty
+                 * (kruh FX49: task, op, velikost) do 1 s pred STOPem se zvisenim; d = ms PRED zvisenim */
+                n += snprintf(b + n, sizeof(b) - n, " | bars d %d dur %d", bars_t0 ? (int)(fx44_t - bars_t0) : -1, (int)bars_dur);
+                {   static const char *on[5] = { "?", "CREATE", "OPEN", "WRITE", "CLOSE" }; uint32_t fn = fg_n, k = 0;
+                    for (uint32_t i = fn; i > 0 && i + FG_N > fn && k < 4u && n < (int)sizeof(b) - 60; i--) { const fg_e *e = &fg_d[(i - 1u) % FG_N];
+                        int32_t d = (int32_t)(fx44_t - e->t); if (d < 0) continue; if (d > 1000) break;
+                        n += snprintf(b + n, sizeof(b) - n, " | fio d %d %s %s n %d", (int)d, on[e->op < 5 ? e->op : 0], e->task, e->op == 3 ? (int)e->a2 : 0); k++; } }
+                n += snprintf(b + n, sizeof(b) - n, "\n");
+                FIO_WriteFile(f, b, n); FIO_CloseFile(f); le = fx44_ep; } } }
     {   static int done = 0; static uint32_t lg = 0;   /* FX42: kruh pri 1. zviseni + vzdani rearm */
         if (fx42_giveup != lg && fio_ok()) { FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
             if (f) { char b[100]; int n = snprintf(b, sizeof(b), "t=%d FX42 REARM NEPOMOHL (3×) epizoda %d | rearm ok %d\n", (int)now, (int)fx42_giveup, (int)fx39_rw); FIO_WriteFile(f, b, n); FIO_CloseFile(f); lg = fx42_giveup; } }
