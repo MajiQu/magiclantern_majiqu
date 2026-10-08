@@ -1736,10 +1736,8 @@ static void pl_step(uint32_t now)
 }
 /* ── OSD v cernych pruzich (obraz LCD ~ radky 98..381) ── */
 static void pl_tc(char *o, int n, uint32_t ms) { uint32_t s = ms / 1000u; snprintf(o, n, "%02d:%02d", (int)(s / 60u), (int)(s % 60u)); }
-/* PL12 OSD: jednoduche a prehledne, jen v cernych pruzich (obraz LCD ~ r. 98..381).
- * Nahore: stav + klip n/N, pod tim info o klipu. Dole: cas nad casovou osou, osa uplne dole.
- * INFO: zakladni → + napoveda (a vyvojove udaje) → skryte (pri stisku klavesy / pauze se na chvili ukaze). */
-static const char *pl_mode_txt(void) { static char b[32]; snprintf(b, sizeof(b), "%s%s", pl_rt ? "real time" : "all frames", pl_loop ? "  loop" : ""); return pl_pad(b, 24); }
+/* PL12 OSD (PU2–PU4 08.10.): pruhledne lisy pres obraz. Nahore vlevo info o klipu, vpravo klip n/N. Dole cas | ikona stavu | delka, osa.
+ * INFO: zakladni → + napoveda (blok uprostred, s vyvojovymi udaji) → skryte (pri stisku klavesy / pauze se na chvili ukaze). */
 static void pl_dec_bars(void)   /* DC2: mimo obraz cte RD pamet okolo snimku ⇒ cerne pruhy BMP (jen prehravani, ne galerie) */
 {
     if (pl_dec_set <= 1 || pl_mode != 0 || pl_dec_y0 < 0) return;
@@ -1808,53 +1806,47 @@ static void pl_dec_tick(void)   /* DC2: decimace jen pri prehravani 1x3 klipu v 
     lf->hw_rd((uint32_t)want, want > 1 ? pl_dec_row0 : 0); pl_dec_set = want;
     if (want > 1 && pl_revealed) pl_dec_bars();
 }
-/* PU1 (08.10., user: lišty přehrávače PRŮHLEDNĚ přes obraz, nahoře 32 / dole 48 px, ideál ~20 % krytí) — TEST úrovní krytí palety.
- * DIGIC 5 paleta: horní bajt = krytí (ML bmp.c: RGBA alfa 0x80 → 0x00000000, alfa 0xFF → 0x03000000, 0x00FC0000 = průhledná; Canon
- * šedé 0x01200000/0x01120000); přesné % neznámé ⇒ 6 pruhů A–F přes přehrávané video, user vybere. Indexy 27–32 (Canon ani ML je nepoužívá). */
-/* LCD_Palette[] deklaruje bmp.h (uint32_t) */
-static int pl_optest = 0;
-#define PU_SLOT0 27
+/* PU2 (08.10., user): lisy prehravace PRUHLEDNE pres obraz, nahore 32 / dole 48 px; kryti = test PU1 „A“ = COLOR_TRANSPARENT_BLACK
+ * (paleta 0x00000000). PU4: test kryti (menu „Bar opacity test“, sloty palety 27–32) odstranen — vybrano. */
 #define PU_TOP_H 32   /* PU2: horni lista */
 #define PU_BOT_H 48   /* PU2: spodni lista */
-#define TB COLOR_TRANSPARENT_BLACK   /* PU2: pozadi lisu a textu prehravace (test PU1 „A“) */
-static const uint32_t pu_val[6] = { 0x00000000u, 0x01000000u, 0x02000000u, 0x03000000u, 0x01100000u, 0x00100000u };
-/* PU3 (08.10., user: „pozadi prvku je jen oramovani, ne jednotny podklad“): listu po nakresleni neco smaze (zustane jen pozadi textu)
- * ⇒ kazdych 200 ms dobarvit v lisach JEN prazdne pixely (COLOR_EMPTY) na TB — texty se neprekresluji ⇒ zadne blikani. */
-static void pu_bars_fill_holes(void)
+#define TB COLOR_TRANSPARENT_BLACK   /* PU2: pozadi lisu a textu prehravace */
+/* PU4 (08.10., user: „napovedu do stejne pruhledneho bloku na stredu“): blok napovedy uprostred obrazovky, OSD „+ help“ */
+#define PU_HLP_X 144
+#define PU_HLP_W 432
+#define PU_HLP_Y 136
+#define PU_HLP_H 208
+static int pu_help_on = 0;
+/* PU3 (08.10., user: „pozadi prvku je jen oramovani, ne jednotny podklad“): plochu po nakresleni neco smaze (zustane jen pozadi textu)
+ * ⇒ kazdych 200 ms dobarvit JEN prazdne pixely (COLOR_EMPTY) na TB — texty se neprekresluji ⇒ zadne blikani. PU4: i blok napovedy. */
+static void pu_fill_holes(int x0, int y0, int w, int h)
 {
     uint8_t *bv = bmp_vram(); if (!bv) return;
-    for (int y = 0; y < 480; y++) { if (y == PU_TOP_H) y = 480 - PU_BOT_H;
-        uint8_t *r = bv + y * BMPPITCH; for (int x = 0; x < 720; x++) if (r[x] == COLOR_EMPTY) r[x] = TB; }
+    for (int y = y0; y < y0 + h; y++) { uint8_t *r = bv + y * BMPPITCH; for (int x = x0; x < x0 + w; x++) if (r[x] == COLOR_EMPTY) r[x] = TB; }
 }
-static void pu_palette(void)
+static void pu_help_hide(void) { if (pu_help_on) { pu_help_on = 0; bmp_fill(COLOR_EMPTY, PU_HLP_X, PU_HLP_Y, PU_HLP_W, PU_HLP_H); } }
+/* PU4 (user: misto „real time / all frames“ ikona play/pause, velka jako maly text): 12 px vysoka (= FONT_SMALL), 10 px siroka, stred cx.
+ * k: 1 play (trojuhelnik), 2 pause (2 sloupky), 3 stop (ctverec, konec klipu), 0 nic. Kresli jen pixely ikony (bez mazani) ⇒ bez blikani. */
+static void pu_icon(int k, int cx, int y, int col)
 {
-    for (int k = 0; k < 6; k++) { int i = PU_SLOT0 + k; LCD_Palette[i * 3 + 2] = pu_val[k];
-        EngDrvOut(LCD_Palette[i * 3], pu_val[k]); EngDrvOut(LCD_Palette[i * 3 + 0x300], pu_val[k]); }
-}
-static void pu_draw(uint32_t now)
-{
-    static uint32_t lt = 0; static int on = 0;
-    if (!pl_optest) { if (on) { on = 0; bmp_fill(COLOR_EMPTY, 0, 60, 720, 6 * 52); } return; }
-    if (on && now - lt < 500u) return;
-    lt = now; on = 1; pu_palette();
-    static const char *lab = "ABCDEF";
-    for (int k = 0; k < 6; k++) { int y = 64 + k * 52; char t[4] = { lab[k], 0, 0, 0 };
-        bmp_fill(PU_SLOT0 + k, 0, y, 720, 40);
-        bmp_printf(FONT(FONT_MED, COLOR_WHITE, PU_SLOT0 + k), 16, y + 8, "%s  %08x", t, (unsigned)pu_val[k]); }
+    int x = cx - 5;
+    if (k == 1) for (int r = 0; r < 12; r++) { int m = r < 6 ? r : 11 - r; bmp_fill(col, x, y + r, ((m + 1) * 10 + 3) / 6, 1); }
+    else if (k == 2) { bmp_fill(col, x, y, 4, 12); bmp_fill(col, x + 6, y, 4, 12); }
+    else if (k == 3) bmp_fill(col, x, y + 1, 10, 10);
 }
 static void pl_draw(uint32_t now)
 {
     pl_dec_tick();
-    if (pl_clear) { pl_clear = 0; if (!gui_menu_shown() && !xs_on) bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); return; }
+    if (pl_clear) { pl_clear = 0; if (!gui_menu_shown() && !xs_on) { bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); pu_help_on = 0; } return; }
     if (!pl_on || gui_menu_shown() || !lv) return;
-    if (pl_streaming && pl_revealed) pu_draw(now);   /* PU1 */
     {   static int qc = 0; if (pl_quit) { if (!qc) { qc = 1;
             if (!xs_on && pl_relaunch < 0 && pl_xm_active && crop_mood_play(0x800) > 0) { display_off(); pl_xm_dark = 1; }   /* PX5: odchod se zmenou rezimu = jako odchod z ML menu (CM40): displej hned zhasnout, LV az ciste */
-            else if (!xs_on) bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); } return; } qc = 0; }
+            else if (!xs_on) bmp_fill(COLOR_EMPTY, 0, 0, 720, 480);
+            pu_help_on = 0; } return; } qc = 0; }
     static uint32_t tl = 0; if (now - tl < 100u) return; tl = now;
     const int FG = COLOR_WHITE, BG = COLOR_BLACK, DIM = COLOR_GRAY(70);
     if (pl_streaming && !pl_revealed) {   /* PL33: odkryt az se obraz rozjede (2 nove snimky) nebo galerie / pauza / 3 s */
-        if (ser_show_new >= 2u || pl_mode == 1 || pl_pause || now - pl_t_start > 3000u) { xs_stop(0); pl_xs_style = 0; bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); pl_revealed = 1; pl_dec_bars(); }   /* PX2: predani; DC2 pruhy */
+        if (ser_show_new >= 2u || pl_mode == 1 || pl_pause || now - pl_t_start > 3000u) { xs_stop(0); pl_xs_style = 0; bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); pu_help_on = 0; pl_revealed = 1; pl_dec_bars(); }   /* PX2: predani; DC2 pruhy */
     }
     if (!pl_streaming || !pl_revealed) {   /* priprava: cerne pozadi (bez blikani LV) + Nacitam */
         if (xs_on || pl_xs_style) {   /* PX4: sezeni po prepnuti rezimu ⇒ dal tataz obrazovka „Loading“ (po predani bez ulohy, z rl_task) */
@@ -1885,7 +1877,7 @@ static void pl_draw(uint32_t now)
             bmp_printf(FONT(FONT_MED, pl_del_yes ? COLOR_WHITE : DIM, pl_del_yes ? COLOR_RED : BG), 380, 244, "  Yes  ");
         } else if (!pl_del_dlg && was) { was = 0; ly = -1; bmp_fill(COLOR_EMPTY, 200, 170, 320, 120); }
     }
-    {   static int lm = -1; if (lm != pl_mode) { pl_bars_clear(); if (lm == 1 && pl_badge_on) { bmp_fill(COLOR_EMPTY, 0, 96, 720, 288); pl_badge_on = 0; } pl_badge_key = 0xFFFFFFFFu; lm = pl_mode; } }   /* PL73: + znacky vyberu */
+    {   static int lm = -1; if (lm != pl_mode) { pu_help_hide(); pl_bars_clear(); if (lm == 1 && pl_badge_on) { bmp_fill(COLOR_EMPTY, 0, 96, 720, 288); pl_badge_on = 0; } pl_badge_key = 0xFFFFFFFFu; lm = pl_mode; } }   /* PL73: + znacky vyberu */
     if (pl_mode == 1) {   /* PL15: galerie — nahore vybrany klip, dole napoveda */
         static int lsel = -2; static uint32_t lt = 0, lmv = 0;
         if (lsel != pl_gal_sel || lmv != pl_gal_mver || now - lt > 1000u) { lsel = pl_gal_sel; lmv = pl_gal_mver; lt = now; pl_bars_clear();
@@ -1911,44 +1903,59 @@ static void pl_draw(uint32_t now)
     int vis = pl_osd ? pl_osd : ((pl_pause || now - pl_key_t < 2500u || pl_switching || (pl_msg_t && now - pl_msg_t < 3000u)) ? 1 : 0);
     /* PU2 (08.10., user): video pres celou vysku, lisy PRUHLEDNE pres obraz — nahore 0..31, dole 432..479, krytí A = COLOR_TRANSPARENT_BLACK
      * (test PU1: A nejlepsi); text ma stejne pozadi ⇒ zadny tmavsi obdelnik kolem pismen. Mimo lisy jen docasne zpravy/napoveda (taky TB). */
-    if (vis != last_vis) { pl_bars_clear(); last_vis = vis; if (vis) { bmp_fill(TB, 0, 0, 720, PU_TOP_H); bmp_fill(TB, 0, 480 - PU_BOT_H, 720, PU_BOT_H); } }
+    if (vis != last_vis) { if (vis != 2) pu_help_hide(); pl_bars_clear(); last_vis = vis; if (vis) { bmp_fill(TB, 0, 0, 720, PU_TOP_H); bmp_fill(TB, 0, 480 - PU_BOT_H, 720, PU_BOT_H); } }
     if (!vis) return;
-    {   static uint32_t lh = 0; if (now - lh >= 200u) { lh = now; pu_bars_fill_holes(); } }   /* PU3 */
-    /* nahore — 1 radek (PL14): stav, klip n/N, info; pri prehravani tlumene barvy (nizsi „opacita“) */
+    {   static uint32_t lh = 0; if (now - lh >= 200u) { lh = now;   /* PU3 */
+            pu_fill_holes(0, 0, 720, PU_TOP_H); pu_fill_holes(0, 480 - PU_BOT_H, 720, PU_BOT_H);
+            if (pu_help_on) pu_fill_holes(PU_HLP_X, PU_HLP_Y, PU_HLP_W, PU_HLP_H); } }
+    /* nahore — 1 radek: PU4 (user) vlevo info o klipu, vpravo nazev + poradi, oboje malym pismem; pri prehravani tlumene barvy */
     int playing = !pl_pause && !pl_switching && !pl_loading;
     int idle = playing && now - pl_key_t > 2500u;   /* PL18: po chvili bez klaves jeste tlumeneji */
     int fg = idle ? COLOR_GRAY(18) : playing ? COLOR_GRAY(40) : FG, dim = idle ? COLOR_GRAY(10) : playing ? COLOR_GRAY(28) : DIM;   /* PL20: tlumeneji */
-    const char *st = (pl_switching || pl_loading) ? "..." : pl_eof ? "[]" : pl_pause ? "||" : ">";
-    bmp_printf(FONT(FONT_MED, (pl_switching || pl_loading || pl_pause) ? COLOR_YELLOW : fg, TB), 16, 6, "%s", pl_pad(st, 3));
-    {   static char nb[32]; snprintf(nb, sizeof(nb), "%s %d/%d", pr_m ? pl_base(pr_m->path) : "-", pl_cur_clip + 1, ser_nmlv);
-        bmp_printf(FONT(FONT_MED, fg, TB), 56, 6, "%s", pl_pad(nb, 15)); }
-    if (pl_switching || pl_loading) { bmp_fill(TB, 262, 6, 450, 22); bmp_printf(FONT(FONT_SMALL, COLOR_YELLOW, TB), 704 - bmp_string_width(FONT(FONT_SMALL, COLOR_YELLOW, TB), "Loading..."), 10, "Loading..."); }
-    else {
-        uint32_t f100 = pl_fps100(); static char ib[80];
-        snprintf(ib, sizeof(ib), "%dx%d %d.%02dp ISO%d 1/%d f%d.%d %dK %02d.%02d %02d:%02d", (int)pl_W, (int)pl_H, (int)(f100 / 100u), (int)(f100 % 100u), (int)pl_inf.iso,
-                 pl_inf.shut_us ? (int)(1000000u / pl_inf.shut_us) : 0, (int)(pl_inf.apert / 100u), (int)((pl_inf.apert / 10u) % 10u), (int)pl_kelvin(), pl_inf.d, pl_inf.mo, pl_inf.h, pl_inf.mi);
-        {   static char lib[80]; if (strcmp(lib, ib)) { snprintf(lib, sizeof(lib), "%s", ib); bmp_fill(TB, 262, 6, 450, 22); }   /* PL15: info zarovnane vpravo */
-            bmp_printf(FONT(FONT_SMALL, dim, TB), 704 - bmp_string_width(FONT(FONT_SMALL, dim, TB), ib), 10, "%s", ib); }
+    {   int ld = pl_switching || pl_loading; static char ib[80], nb[48], lk[132];
+        if (ld) snprintf(ib, sizeof(ib), "Loading...");
+        else {
+            uint32_t f100 = pl_fps100();
+            snprintf(ib, sizeof(ib), "%dx%d %d.%02dp ISO%d 1/%d f%d.%d %dK %02d.%02d %02d:%02d", (int)pl_W, (int)pl_H, (int)(f100 / 100u), (int)(f100 % 100u), (int)pl_inf.iso,
+                     pl_inf.shut_us ? (int)(1000000u / pl_inf.shut_us) : 0, (int)(pl_inf.apert / 100u), (int)((pl_inf.apert / 10u) % 10u), (int)pl_kelvin(), pl_inf.d, pl_inf.mo, pl_inf.h, pl_inf.mi);
+        }
+        snprintf(nb, sizeof(nb), "%s %d/%d", pr_m ? pl_base(pr_m->path) : "-", pl_cur_clip + 1, ser_nmlv);
+        {   char k[132]; snprintf(k, sizeof(k), "%s|%s", ib, nb); if (strcmp(lk, k)) { snprintf(lk, sizeof(lk), "%s", k); bmp_fill(TB, 0, 8, 720, 16); } }   /* zmena textu ⇒ smazat radek */
+        bmp_printf(FONT(FONT_SMALL, ld ? COLOR_YELLOW : dim, TB), 16, 10, "%s", ib);
+        bmp_printf(FONT(FONT_SMALL, fg, TB), 704 - bmp_string_width(FONT(FONT_SMALL, fg, TB), nb), 10, "%s", nb);
     }
-    if (vis == 2) {   /* vyvojove udaje */
-        uint32_t el = now - pl_t_start; if (!el) el = 1;
-        bmp_printf(FONT(FONT_SMALL, DIM, TB), 16, 36, "frame %d (%d/%d)  decode %d.%d fps  SD %s                    ",
-                   (int)pl_cur_fr, (int)pl_cur_k + 1, (int)pv_n, (int)(pr_ok * 1000u / el), (int)((pr_ok * 10000u / el) % 10u),
-                   !pr_path[1][0] ? "-" : rd_dead[1] ? "ERROR" : rd_okm[1][0] + rd_okm[1][1] + rd_okm[1][2] + rd_okm[1][3] ? "OK" : "?");
+    if (vis == 2) {   /* PU4: napoveda (ovladani + aktualni rychlost/smycka) a vyvojove udaje v jednolitem pruhlednem bloku uprostred */
+        static const char * const hk[10] = { "SET", "< >", "^ v, top dial", "rear dial", "Q", "RATE", "INFO", "zoom", "trash", "MENU, PLAY" };
+        static const char * const ha[10] = { "pause / play", "frame (hold = fast)", "previous / next clip", "-5 s / +5 s", 0, 0, "OSD: basic, + help, hidden", "gallery", "delete clip", "exit" };
+        const int x0 = PU_HLP_X + 16, xa = x0 + 15 * 8, y0 = PU_HLP_Y + 12;
+        static int lkey = -1; static uint32_t lt = 0; int key = pl_rt | (pl_loop << 1), full = 0;
+        if (!pu_help_on) { pu_help_on = 1; bmp_fill(TB, PU_HLP_X, PU_HLP_Y, PU_HLP_W, PU_HLP_H); full = 1; }
+        if (full || key != lkey || now - lt >= 1000u) {   /* staticky text: jen pri zmene / 1× za s (kdyby ho neco smazalo) */
+            lkey = key; lt = now;
+            for (int i = 0; i < 10; i++) {
+                const char *t = ha[i] ? ha[i] : i == 4 ? (pl_rt ? "speed: real time" : "speed: all frames") : (pl_loop ? "loop: ON" : "loop: OFF");
+                bmp_printf(FONT(FONT_SMALL, FG, TB), x0, y0 + i * 16, "%s", hk[i]);
+                bmp_printf(FONT(FONT_SMALL, DIM, TB), xa, y0 + i * 16, "%s", pl_pad(t, 32));
+            }
+        }
+        uint32_t el = now - pl_t_start; if (!el) el = 1; char db[72];
+        snprintf(db, sizeof(db), "frame %d (%d/%d)  decode %d.%d fps  SD %s",
+                 (int)pl_cur_fr, (int)pl_cur_k + 1, (int)pv_n, (int)(pr_ok * 1000u / el), (int)((pr_ok * 10000u / el) % 10u),
+                 !pr_path[1][0] ? "-" : rd_dead[1] ? "ERROR" : rd_okm[1][0] + rd_okm[1][1] + rd_okm[1][2] + rd_okm[1][3] ? "OK" : "?");
+        bmp_printf(FONT(FONT_SMALL, COLOR_GRAY(50), TB), x0, y0 + 10 * 16 + 8, "%s", pl_pad(db, 50));
     }
-    /* dole: zprava / napoveda, cas, osa */
+    /* dole: zprava, cas, ikona stavu, osa */
     if (pl_msg_t && now - pl_msg_t < 4000u) bmp_printf(FONT(FONT_MED, COLOR_ORANGE, TB), 20, 392, "%s", pl_pad(pl_msg, 44));
-    else if (vis == 2) {
-        bmp_printf(FONT(FONT_SMALL, DIM, TB), 20, 390, "SET pause   <> frame (hold = fast)   ^v / top dial = clip   rear dial +-5 s");
-        bmp_printf(FONT(FONT_SMALL, DIM, TB), 20, 408, "Q speed   RATE loop   INFO osd   zoom gallery   trash delete   MENU/PLAY exit");
-    } else bmp_fill(COLOR_EMPTY, 0, 388, 720, 480 - PU_BOT_H - 388);   /* PU2: mimo lisu nic (driv cerny obdelnik) */
+    else bmp_fill(COLOR_EMPTY, 0, 388, 720, 480 - PU_BOT_H - 388);   /* PU2: mimo lisu nic (driv cerny obdelnik) */
     char a[16], b[16];
     uint32_t fr0 = pv_n ? pv_fr[0] : 0, frl = pv_n ? pv_fr[pv_n - 1] : 0;
     uint32_t cur = (!pl_switching && pl_cur_fr >= fr0) ? pl_cur_fr - fr0 : 0, tot = frl - fr0 + 1u;
     if (pl_switching) { snprintf(a, sizeof(a), "--:--"); snprintf(b, sizeof(b), "--:--"); }
     else { pl_tc(a, sizeof(a), pl_fr_ms(cur)); pl_tc(b, sizeof(b), pl_fr_ms(tot)); }
     bmp_printf(FONT(FONT_SMALL, fg, TB), 20, 442, "%s ", a);   /* PU3: casy mensim pismem (user) */
-    bmp_printf(FONT(FONT_SMALL, dim, TB), 290, 442, "%s", pl_mode_txt());
+    {   int ik = (pl_switching || pl_loading) ? 0 : pl_eof ? 3 : pl_pause ? 2 : 1; static int lik = -1;   /* PU4: ikona misto „real time / all frames“ */
+        if (ik != lik) { lik = ik; bmp_fill(TB, 352, 440, 16, 16); }
+        pu_icon(ik, 360, 442, pl_pause && !pl_eof ? COLOR_YELLOW : fg); }
     bmp_printf(FONT(FONT_SMALL, fg, TB), 700 - bmp_string_width(FONT(FONT_SMALL, fg, TB), b), 442, "%s", b);
     {   const int x0 = 20, w = 680, y = 466;
         int p = tot > 1u ? (int)((uint64_t)cur * (uint32_t)w / (tot - 1u)) : 0; if (p > w) p = w;
@@ -2138,7 +2145,6 @@ static struct menu_entry lvplay_menu[] = {
         { .name = "1x3 in 1080p", .priv = &pl_dec13, .max = 1, .choices = CHOICES("OFF", "ON (test)"), .help = "TEST: plays 1x3 clips in 1080p LiveView, every 3rd row (square pixels, no desqueeze).", .help2 = "Less work for the camera; picture has 1/3 of the vertical resolution." },
         { .name = "Clip",     .select = pl_sel_sel, .update = pl_sel_upd, .help = "Clips on CF, newest first. +SD = card spanning (.M00 on SD)." },
         { .name = "Speed", .priv = &pl_rt, .max = 1, .choices = CHOICES("all frames", "real time"), .help = "Real time: skips frames the decoder cannot keep up with. All frames: slower, every frame." },
-        { .name = "Bar opacity test", .priv = &pl_optest, .max = 1, .help = "TEST: 6 labelled black stripes A-F over the playing clip, each a different transparency.", .help2 = "Tell which one looks best for the player bars (goal ~20 % cover)." },
         { .name = "Loop",   .priv = &pl_loop, .max = 1, .choices = CHOICES("OFF", "ON"), .help = "OFF: stops on the last frame (SET = play again)." },
         { .name = "SD clock",  .priv = &pl_sdclk, .max = 2, .choices = CHOICES("160 MHz (OC)", "96 MHz playback", "TEST 160 alt"), .help = "Reading .M00 from SD at 160 MHz causes errors (1-3 s recovery each).", .help2 = "96 MHz only during playback, back to 160 MHz for recording." },
         { .name = "CPU usage", .priv = &show_cpu_usage_flag, .max = 3, .choices = CHOICES("OFF", "Percentage", "Busy tasks (ABS)", "Busy tasks (REL)"), .help = "Same as Debug > Show CPU usage." },
