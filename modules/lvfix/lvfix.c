@@ -1062,6 +1062,26 @@ typedef struct { uint32_t t, ch4p, p13, p14, p0a, sl; uint8_t ch4st, r, c, h, sl
 extern void edmac_raw_slurp(void *dst, int w, int h);
 static volatile uint32_t slr_t = 0, slr_n = 0, slr_prev_n = 0; static int slr_ret = -99, slr_inst = 0;
 static void slr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { slr_t = (uint32_t)get_us_clock(); slr_n++; }
+/* FX58 (08.10., GHIDRA): STOP cesta LVx1_StopPreproPath FF491EE8 → SSLT DRV Stop FF344FE0 → FF509F14 + 12× 0x80000000 = reset bloku
+ * Shreku BEZ kontroly, zda zapis pyramidy ch 0x13/0x14 dobehl (Canon kontroluje jen 0x12 pro debug hlasku; dokonceni hlasi az CBR
+ * FF344BA8/FF344B80 ⇒ 0x2D328/0x2D32C). Reset mezi poslednimi daty a koncem kanalu ⇒ kanal „bezi“ s poctem 0 navzdy (FX41b BLOK VISI)
+ * = zviseni typu B; START (FF34554C) bezici kanal nerestartuje. Nativ 1280 r. konci davno pred STOPem, FIRE 2272 r. ~0,7 ms.
+ * ⇒ hacek na vstup FF344FE0: v 1x3 FIRE, kdyz 0x13 nebo 0x14 jeste bezi (C0F26300/C0F26400 bit 0), cekat <= SHW_MAX_US na doběhnuti.
+ * Zdrave snimky: oba stoji (kruh FX42 r 0) ⇒ zadne cekani. Statistika: kolikrat, nejdele, kolikrat timeout. */
+#define SHW_ADDR   0xFF344FE0u
+#define SHW_ORIG   0xE92D4010u   /* stmdb sp!,{r4,lr} (Ghidra disasm rom1_deep) */
+#define SHW_MAX_US 400u
+static int shw_on = 1, shw_ret = -99;
+static volatile uint32_t shw_n = 0, shw_to = 0, shw_max = 0, shw_last = 0;
+static void shw_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
+{
+    if (!shw_on || !lvfix_on || RECORDING) return;
+    if (!((MEM(0xC0F26300u) | MEM(0xC0F26400u)) & 1u)) return;
+    uint32_t t0 = (uint32_t)get_us_clock(), d = 0;
+    while (((MEM(0xC0F26300u) | MEM(0xC0F26400u)) & 1u) && (d = (uint32_t)get_us_clock() - t0) < SHW_MAX_US) { }
+    shw_n++; shw_last = d; if (d > shw_max) shw_max = d;
+    if ((MEM(0xC0F26300u) | MEM(0xC0F26400u)) & 1u) shw_to++;
+}
 static fx42_e fx42_r[FX42_N]; static volatile uint32_t fx42_n = 0, fx42_dump_at = 0, fx42_ep = 0, fx42_giveup = 0;
 static fx42_e fx42_d[FX42_N]; static volatile uint32_t fx42_have = 0;
 static volatile uint32_t lat_prev = 0, lat_avg = 0, lat_n = 0, lat_t = 0; static volatile int32_t lat_dv = 0, lat_smax = 0, lat_smax_s = 0; static char lat_task[11];   /* DBG LAT */
@@ -6381,6 +6401,7 @@ static void hd_log_step(uint32_t now)   /* z rl_task: 1× za epizodu, 5 s od zac
                 /* FX51 HLIDAC ZVISENI: kdo zatezoval pamet tesne pred zvisenim — CPU mazani pruhu (bars_fill, kazde 2 s) a operace karty
                  * (kruh FX49: task, op, velikost) do 1 s pred STOPem se zvisenim; d = ms PRED zvisenim */
                 n += snprintf(b + n, sizeof(b) - n, " | bars d %d dur %d", bars_t0 ? (int)(fx44_t - bars_t0) : -1, (int)bars_dur);
+                n += snprintf(b + n, sizeof(b) - n, " | shw hook %d on %d n %d to %d max %d last %d", shw_ret, shw_on, (int)shw_n, (int)shw_to, (int)shw_max, (int)shw_last);   /* FX58 */
                 n += snprintf(b + n, sizeof(b) - n, " | slurp hook %d sl %d", slr_ret, slr_t ? (int)((uint32_t)(fx44_t * 1000u) - slr_t) : -1);   /* FX57 (sl jen orientacne: ms×1000 vs us) */
                 if (DBG(DBG_LAT)) n += snprintf(b + n, sizeof(b) - n, " | lat d %d dv %d task %s n %d", lat_t ? (int)(fx44_t - lat_t) : -1, (int)lat_dv, lat_task, (int)lat_n);
                 if (DBG(DBG_LAT) && ht_n >= 3u) n += snprintf(b + n, sizeof(b) - n, " | lmax3s %d %d %d", ht[(ht_n - 3u) % HT_N].lmax, ht[(ht_n - 2u) % HT_N].lmax, ht[(ht_n - 1u) % HT_N].lmax);   /* FX55 */
@@ -6718,7 +6739,7 @@ static void dbg_osd_step(uint32_t now)
     bmp_printf(f, 8, 34, "%s%s a%d | sw %d full %d lcd %d | fz %d   ", lvfix_on ? "1x3" : "nat", eeko_crop_on ? " crop" : "", (int)pset_armed,
                e->sw, e->full, e->lcd, e->fz);
     bmp_printf(f, 8, 48, "SSLT hang %d s13 %d s14 %d | lat n %d max %d us %s   ", (int)fx44_ep, e->s13, e->s14, (int)lat_n, (int)lat_smax, lat_task);
-    if (DBG(DBG_OSD) >= 2) bmp_printf(f, 8, 62, "6804 %x rows %d | pr %d n %d | card blk %d   ", (unsigned)e->r6804, (int)dv_lastrows, (int)pr_state, (int)pr_n, (int)fio_blk);
+    if (DBG(DBG_OSD) >= 2) bmp_printf(f, 8, 62, "6804 %x rows %d | pr %d n %d | shw %d/%d to %d max %d   ", (unsigned)e->r6804, (int)dv_lastrows, (int)pr_state, (int)pr_n, shw_ret, (int)shw_n, (int)shw_to, (int)shw_max);
     lat_smax = 0;
 }
 static void rl_task(void *unused)
@@ -6923,6 +6944,8 @@ static const struct lvfix_dbg_item dbg_items[] = {
       &dbg_v[DBG_CARDGRD], 1, 1, 0, DBG_GRP_CHECK, 1, 0, 0 },
     { "On-screen stats",          "Live text in 1x3 LV: fps sw/full/lcd, freeze, Shrek hangs, frame latency.", "Detail = + 6804, rows, armed, health check.",
       &dbg_v[DBG_OSD], 2, 0, dch_osd, DBG_GRP_SCREEN, 1, 0, 0 },
+    { "Shrek wait at STOP",       "FX58: before Canon resets Shrek at frame end, wait up to 0.4 ms until pyramid channels 0x13/0x14 finish (1x3, not in REC).", "OFF = Canon behaviour (A/B test of the preview hang fix).",
+      &shw_on, 1, 0, 0, DBG_GRP_TEST, 0, 0, 0 },
     { "1x3 serie testu",          "SER1: serie testu prehravani. Normalne se spusti sama, kdyz je na karte ML/SERIE.CFG.", "ON = spustit rucne (5 s po zavreni menu v 1x3 LV). Vysledek ML/LOGS/SnnSUM.TXT.",
       &ser_menu, 1, 0, dch_ser, DBG_GRP_TEST, 0, 0, ser_info },
     { "1x3 test prehravani E2",   "TEST: po zavreni menu 1x prepne Shrek (pyramidu) na RAW z pameti pres ADUNPACK na 1 snimek.", "Log ML/LOGS/LVEnn.TXT. Pri zamrznuti vypni fotak.",
@@ -7046,6 +7069,7 @@ static unsigned int cam_dump_init(void)
     /* B1530: odstraneno omylem zdedene `if (VBUF_ON)` — hlidalo pya_gr (ve FIRE VBUF_ON=1 ⇒ instalovano) */
     pya_gr_ret = patch_hook_function(PYA_GR, PYA_GR_O, &pya_gr_hook, "cam_dump: B1473 pyramida cteni");
     pya_aw_ret = patch_hook_function(PYA_AW, PYA_AW_O, &pya_aw_hook, "cam_dump: B1473 pyramida zapis");
+    shw_ret = patch_hook_function(SHW_ADDR, SHW_ORIG, &shw_hook, "lvfix: FX58 Shrek wait at STOP");   /* FX58 */
     fg_hooks_done = 1; fg_install();   /* FX49 hlidac karty — az posledni (sloty hacku: pri nedostatku selze jen hlidac); DBG: jinak dodatecne z rl_task */
 
     /* R021 — PRVNI BEH VRATIL ins=8 = E_PATCH_OLD_VALUE_MISMATCH ⇒ na 0x5B90
