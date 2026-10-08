@@ -38,11 +38,12 @@ struct lvfix_mode {
     uint32_t ch4_early;    /* r < ch4_early ⇒ snimek nedojede ⇒ hned abort (PL69) */
     uint32_t ch4_low;      /* r < ch4_low ⇒ RAW moc brzo (MOD42) */
     uint32_t dev_buf;      /* develop buffer A/B (≥ (dev_v + 1) · 3808) */
+    uint32_t p84_fix;      /* FX50 F2: 0 = 08184 odvodit (SSLT + 37); jinak pevne 08184 ⇒ HEAD3/HEAD4/STOP a REC okno beze zmeny, Shrek kratsi */
 };
 
 /* ── odvozene velicny (stejne vztahy jako nativ: 1280 → 1317 → 1319) ── */
 static inline uint32_t lm_sslt(const struct lvfix_mode *m)  { return (m->dev_v + 6u + 31u) / 32u * 32u; }   /* ceil32(DEV+6): L4 pyramidy sude (B1510) */
-static inline uint32_t lm_p84(const struct lvfix_mode *m)   { return lm_sslt(m) + 37u; }                    /* 08184 = SSLT + 37 */
+static inline uint32_t lm_p84(const struct lvfix_mode *m)   { return m->p84_fix ? m->p84_fix : lm_sslt(m) + 37u; }   /* 08184 = SSLT + 37 (FX50: pevne) */
 static inline uint32_t lm_h4(const struct lvfix_mode *m)    { return lm_p84(m) + 2u; }                      /* HEAD4 = 08184 + 2 */
 static inline uint32_t lm_h3(const struct lvfix_mode *m)    { return lm_p84(m) + m->h3_off; }
 static inline uint32_t lm_dset_delta(const struct lvfix_mode *m) { return m->dev_v + 4u - m->nat->prev_v; } /* Preview_V = DEV + 4 */
@@ -60,10 +61,13 @@ static const struct lvfix_native lm_nat_x1 = {
 /* 1x3 5.7K 24p: 2.46 (0x0962011B, 2402 r.) a 2.39/2.35/16:9 (0x093A011B, 2362 r., R169) — tataz sada lezi pod obema readouty */
 static const struct lvfix_mode lm_1x3_24 = {
     .name = "1x3 24p", .r6804 = { 0x0962011Bu, 0x093A011Bu }, .h3_nat = { 0x94Au, 0x93Au }, .nat = &lm_nat_x1,
-    .dev_v = 2266u, .h3_off = 43u, .hivt_rows = 2402u,
+    /* FX50 F2 (08.10., zamrz #8 = Shrek 0x13/0x14 resetovan STOPem pred ocasy L1–L4): develop 2266 → 2234 ⇒ SSLT 2272 → 2240 (−32 r.),
+     * 08184 PEVNE 2309 (= puvodni 2272 + 37) ⇒ HEAD3/HEAD4 a STOP se neposunou (REC okno, prahy ch4 beze zmeny) ⇒ Shrek konci o 32 r. driv
+     * pred STOPem. Nahled −1,4 % vysky; RAW zaznam (Hiv-V 2402 r., ch4) se nemeni. */
+    .dev_v = 2234u, .h3_off = 43u, .hivt_rows = 2402u,
     .dsq_decim = 1u, .dsq_div = 2u, .dsq_num = 16u, .dsq_den = 64u,
-    .rows_full = 2200u, .ch4_max = 2400u, .ch4_early = 2375u, .ch4_low = 1500u,
-    .dev_buf = 0x880000u,
+    .rows_full = 2168u, .ch4_max = 2400u, .ch4_early = 2375u, .ch4_low = 1500u,   /* rows_full = dev_v − 66 */
+    .dev_buf = 0x880000u, .p84_fix = 2309u,
 };
 
 #endif

@@ -3908,7 +3908,7 @@ static void ctl_apply(uint32_t now, uint32_t since)
         /* FX7: zmena pomeru v 1x3 (2.46 ⇄ 16:9, Crop mood) ⇒ prepsat ulozene radky te2 hned (EEKO je prevezme pri initu LCD cesty) */
         if (FX6_T1 && te2p_n && te2s_n && te2_geo != -2) {
             int r = fx7_ratio();
-            if (r != te2_geo) { for (uint32_t i = 0; i < te2s_n; i++) te2_geom(te2s_rw[i], r); te2_geo = r; lcd_out = (r == 3 && FX7_SCALE) ? 377u : 0u; lcd_w = 0u; hist_win_tick(1); fx7_regeo++; }
+            if (r != te2_geo) { for (uint32_t i = 0; i < te2s_n; i++) te2_geom(te2s_rw[i], r); te2_geo = r; lcd_out = (r == 3 && FX7_SCALE) ? DEV_V / 2u / 3u : 0u; lcd_w = 0u; hist_win_tick(1); fx7_regeo++; }
         }
         if (te2r_run && pset_armed && !te2p_n && lv && !decl_gate()) {
             for (uint32_t ii = 0; ii < 8u; ii++)
@@ -3953,7 +3953,7 @@ static void ctl_apply(uint32_t now, uint32_t since)
                          * (B1477: 438 r. => cerne pruhy 21+21) ⇒ black bars ~98/99 r. */
                         MEM(rw + 0x40u) = DSQ_NUM;
                         MEM(rw + 0x44u) = DSQ_DEN;
-                        if (FX6_T1) { int r = fx7_ratio(); te2_geom(rw, r); te2_geo = r; lcd_out = (r == 3 && FX7_SCALE) ? 377u : 0u; lcd_w = 0u; }   /* FX23: vystup 720 ⇒ okno 720. FX22: okno histogramu = sirka vystupu orezove cesty (FX21: maska 0x80 = histogram, okno 720 > vystup 714) */   /* FX6 T1 / FX7 T2 */
+                        if (FX6_T1) { int r = fx7_ratio(); te2_geom(rw, r); te2_geo = r; lcd_out = (r == 3 && FX7_SCALE) ? DEV_V / 2u / 3u : 0u; lcd_w = 0u; }   /* FX23: vystup 720 ⇒ okno 720. FX22: okno histogramu = sirka vystupu orezove cesty (FX21: maska 0x80 = histogram, okno 720 > vystup 714) */   /* FX6 T1 / FX7 T2 */
                         hist_win_tick(1);   /* B1526: okno histogramu uvnitr vystupu PRED initem */
                         if ((uint32_t)MEM(rw + 0x08u) == TE2R_VIN) te2p_rows++;   /* read-back */
                         if (!te2r_row) te2r_row = rw;
@@ -4734,7 +4734,6 @@ static volatile uint32_t fg_n = 0, fg_win_t = 0, fg_self = 0, fg_skip = 0;
 static volatile uint32_t fx_pwr_ev = 0;
 static void *fg_owner = 0;
 static int fg_ret[4] = { -99, -99, -99, -99 }; static uint32_t fg_ins[4];
-static const char fg_opc[5] = "?COWX";   /* 1 Create, 2 Open, 3 Write, 4 Close(X) */
 static void fg_rec(uint32_t *regs, int op)
 {
     if (fg_self && (void *)current_task == fg_owner) { fg_skip++; return; }
@@ -4765,7 +4764,9 @@ static void fg_install(void)
 }
 static void fg_line(FILE *f, const fg_e *e, uint32_t w)
 {
-    char b[128]; int n = snprintf(b, sizeof(b), " %c t=%d (%+d ms) %-10s lr %x a0 %x n %d %s\n", fg_opc[e->op < 5 ? e->op : 0], (int)e->t,
+    /* FX50: jen %s/%d/%x — FX49 formát s %c/%+d/%-10s ML snprintf rozbil (radky = 128× pismeno) */
+    static const char *on[5] = { "?", "CREATE", "OPEN", "WRITE", "CLOSE" };
+    char b[128]; int n = snprintf(b, sizeof(b), " %s t=%d d=%d ms task %s lr %x a0 %x n %d %s\n", on[e->op < 5 ? e->op : 0], (int)e->t,
         w ? (int)(e->t - w) : 0, e->task, (unsigned)e->lr, (unsigned)e->a0, e->op == 3 ? (int)e->a2 : 0, e->s);
     FIO_WriteFile(f, b, n);
 }
@@ -4798,7 +4799,7 @@ static void fg_step(void)
     fg_self = 0;
     if (hdr && n > done && !shown) {   /* napraskat i na displej: prvni operace v okne */
         const fg_e *e = &fg_d[done % FG_N]; shown = 1;
-        bmp_printf(FONT(FONT_LARGE, COLOR_RED, COLOR_BLACK), 10, 200, "KARTA PO VYPINACI: %c %s", fg_opc[e->op < 5 ? e->op : 0], e->task);
+        bmp_printf(FONT(FONT_LARGE, COLOR_RED, COLOR_BLACK), 10, 200, "KARTA PO VYPINACI: %d %s", (int)e->op, e->task);
         bmp_printf(FONT(FONT_MED, COLOR_WHITE, COLOR_BLACK), 10, 250, "lr %x %s", (unsigned)e->lr, e->s);
     }
     done = n;
