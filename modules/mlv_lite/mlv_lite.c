@@ -3484,8 +3484,33 @@ void raw_video_rec_task(uint32_t thread)
         wait_lv_frames(2);
         
         /* detect raw parameters (geometry, black level etc) */
+        /* 5D3 MLVFIX5 (08.10., user: "Raw detect error" right after switching to 1x3 5.7K): raw_update_params fails while the
+         * LiveView raw geometry is still changing (Crop mood restarts LV; core retries only 3 frames) => keep retrying up to 2 s,
+         * and log every attempt that was not first-time OK to ML/LOGS/RAWDET.TXT (why it failed). */
         raw_set_dirty();
-        if (!raw_update_params())
+        int rd_ok = raw_update_params(), rd_n = 1;
+        int rd_t0 = get_ms_clock();
+        while (!rd_ok && lv && get_ms_clock() - rd_t0 < 2000)
+        {
+            msleep(100);
+            raw_set_dirty();
+            rd_ok = raw_update_params();
+            rd_n++;
+        }
+        if (!rd_ok || rd_n > 1)
+        {
+            FILE * f = FIO_CreateFileOrAppend("ML/LOGS/RAWDET.TXT");
+            if (f)
+            {
+                char b[200];
+                int n = snprintf(b, sizeof(b), "t=%d raw detect %s tries %d ms %d | lv %d zoom %d raw_lv %d | raw %dx%d bpp %d buf %x | black %d\n",
+                    get_ms_clock(), rd_ok ? "OK" : "FAIL", rd_n, get_ms_clock() - rd_t0, lv ? 1 : 0, lv_dispsize, raw_lv_is_enabled(),
+                    raw_info.width, raw_info.height, raw_info.bits_per_pixel, (int)raw_info.buffer, raw_info.black_level);
+                FIO_WriteFile(f, b, n);
+                FIO_CloseFile(f);
+            }
+        }
+        if (!rd_ok)
         {
             NotifyBox(5000, "Raw detect error");
             goto cleanup;
