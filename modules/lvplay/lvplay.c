@@ -149,6 +149,20 @@ static void ser_mlv_scan(void)
 /* ── index snimku klipu (VIDF v .MLV A: a .M00 B:, serazeny podle cisla snimku) ── */
 #define PV_N 16384   /* PL11: 4096 → 16384 (~11 min pri 24 sn/s) */
 static uint32_t *pv_off = 0, *pv_sz = 0, *pv_fr = 0, pv_n = 0; static uint8_t *pv_fi = 0;   /* LP2: PV_N × 13 B az pri 1. prehravani */
+/* AU1 (08.10.) ZVUK — index AUDF (mlv_snd: blok = 1/5 s, 48 kHz 16 bit stereo = 38 400 B dat za hlavickou 0x100, cislo audio snimku od 0).
+ * au_off[k] = offset dat audio snimku k v souboru au_fi[k] (0 A .MLV, 1 B .M00); AU_NONE = chybi ⇒ ticho. Ulozeno podle cisla snimku
+ * (A a B se prekryvaji, spanning) ⇒ zadne trideni. Alokace s pv (pl_mem_once), drzet do vypnuti. */
+#define AU_N 4096   /* ~13,6 min pri 5 blocich/s (PV_N ~11 min) */
+#define AU_NONE 0xFFFFFFFFu
+static uint32_t *au_off = 0, au_n = 0, au_bsz = 0; static uint8_t *au_fi = 0;
+static uint32_t au_fmt = 0, au_ch = 0, au_rate = 0, au_bits = 0;   /* WAVI */
+static uint32_t au_sc_bad = 0, au_sc_out = 0, au_sc_n = 0, au_sc_fnmin = 0xFFFFFFFFu, au_sc_frmin = 0xFFFFFFFFu;   /* sken: jina velikost, mimo AU_N, pocet, min. cislo */
+static uint32_t au_sc_tsa[2], au_sc_tsv[2];   /* sken: timestamp (us, lo/hi) AUDF s min. cislem a VIDF s min. cislem snimku */
+static int32_t au_t0_us = 0;   /* zacatek audio stopy (AUDF 0) − 1. snimek videa, us (z timestampu MLV) */
+static void au_idx_reset(void) { if (au_off) for (uint32_t i = 0; i < AU_N; i++) au_off[i] = AU_NONE; au_n = 0; au_bsz = 0; au_sc_bad = au_sc_out = au_sc_n = 0; au_sc_fnmin = au_sc_frmin = 0xFFFFFFFFu; au_t0_us = 0; }
+#define AU_BMAX 65536u   /* max. dat jednoho AUDF (1 buffer DAC) */
+static int au_clip_ok(void) { return au_n && au_bsz && au_bsz <= AU_BMAX && au_fmt == 1u && au_bits == 16u && (au_ch == 1u || au_ch == 2u) && au_rate == 48000u && !(au_bsz % (au_ch * 2u)); }
+static void au_wavi(const uint8_t *h) { au_fmt = *(uint16_t *)(h + 16); au_ch = *(uint16_t *)(h + 18); au_rate = *(uint32_t *)(h + 20); au_bits = *(uint16_t *)(h + 30); }
 static void pv_sort(void)   /* podle cisla snimku (insertion sort; pl_merge ho vola jen pri neserazenych castech) */
 {
     for (uint32_t i = 1; i < pv_n; i++) {
@@ -205,6 +219,7 @@ static CONFIG_INT("lvplay.playbtn", pl_playbtn, 1); static volatile int pl_req_k
 static volatile int pl_ap_moved = 0; static volatile uint8_t pl_ap_orig = 0;   /* PL21: puvodni clona (vratit na konci) */
 static volatile int pl_hold_dir = 0; static volatile uint32_t pl_hold_t0 = 0, pl_dial_n[2];   /* PL8: drzeni joysticku ⇒ zrychlene posouvani; kolecka pres expozici */   /* PL7: po konci proudu klavesy hned volne (kos/menu nesel ~4 s) */
 #define PL_T(tag) SP("CAS %s: %d ms od Prehrat\n", tag, (int)((uint32_t)get_ms_clock() - pl_tq0))   /* ML src/tasks.c (exportovano) */
+static int pl_snd = 5;   /* AU1: zvuk 0 = VYP, 1..5 hlasitost (5 = Canon pri prehravani WAV, FF139138) */
 static int pl_menu_sel = 0, pl_rt = 1, pl_loop = 0, pl_osd = 0;   /* PU6: vychozi OSD = auto skryti (user) */
 static volatile int pl_req = 0, pl_pause = 0, pl_clip_req = -1, pl_cur_clip = -1, pl_loading = 0, pl_streaming = 0, pl_need1 = 0, pl_dec_busy = 0, pl_rescan_req = 0;
 static volatile int32_t pl_seek_k = -1;
@@ -352,7 +367,15 @@ static int pl_scan_f(const char *path, uint32_t fsize, int fid)
         retry = 0;
         uint32_t bs = *(uint32_t *)(buf + 4);
         if (bs < 16u || bs > 0x4000000u) { pl_scan_err[fid] = 4; break; }
-        if (!memcmp(buf, "VIDF", 4)) { uint32_t fs = *(uint32_t *)(buf + 28); pv_off[pv_n] = fo + 32u + fs; pv_sz[pv_n] = bs - 32u - fs; pv_fr[pv_n] = *(uint32_t *)(buf + 16); pv_fi[pv_n] = (uint8_t)fid; pv_n++; }
+        if (!memcmp(buf, "VIDF", 4)) { uint32_t fs = *(uint32_t *)(buf + 28); pv_off[pv_n] = fo + 32u + fs; pv_sz[pv_n] = bs - 32u - fs; pv_fr[pv_n] = *(uint32_t *)(buf + 16); pv_fi[pv_n] = (uint8_t)fid;
+            if (pv_fr[pv_n] < au_sc_frmin) { au_sc_frmin = pv_fr[pv_n]; au_sc_tsv[0] = *(uint32_t *)(buf + 8); au_sc_tsv[1] = *(uint32_t *)(buf + 12); }   /* AU1 */
+            pv_n++; }
+        else if (!memcmp(buf, "AUDF", 4) && au_off) {   /* AU1: audio snimek — data za frameSpace (mlv_snd 0x100 od zacatku bloku) */
+            uint32_t fs = *(uint32_t *)(buf + 20), fn = *(uint32_t *)(buf + 16), dsz = bs - 24u - fs; au_sc_n++;
+            if (!au_bsz) au_bsz = dsz; else if (dsz != au_bsz) au_sc_bad++;
+            if (fn < au_sc_fnmin) { au_sc_fnmin = fn; au_sc_tsa[0] = *(uint32_t *)(buf + 8); au_sc_tsa[1] = *(uint32_t *)(buf + 12); }
+            if (fn < AU_N) { au_off[fn] = fo + 24u + fs; au_fi[fn] = (uint8_t)fid; if (fn + 1u > au_n) au_n = fn + 1u; } else au_sc_out++; }
+        else if (!memcmp(buf, "WAVI", 4) && !au_rate) au_wavi(buf);
         fo += bs;
     }
     pl_scan_off[fid] = fo; pl_scan_n[fid] = pv_n - n0;
@@ -362,7 +385,7 @@ static int pl_scan_f(const char *path, uint32_t fsize, int fid)
 /* ── hlavicky MLV: MLVI RAWI EXPO LENS RTCI WBAL (do prvniho VIDF) ── */
 static int pl_head(ser_mlv_t *m)
 {
-    memset(&pl_inf, 0, sizeof(pl_inf)); pl_inf.fpsn = 24000; pl_inf.fpsd = 1001;
+    memset(&pl_inf, 0, sizeof(pl_inf)); pl_inf.fpsn = 24000; pl_inf.fpsd = 1001; au_fmt = au_ch = au_rate = au_bits = 0;
     FILE *f = FIO_OpenFile(m->path, O_RDONLY | O_SYNC); if (!f) return 0;
     int got = FIO_ReadFile(f, pl_hbuf, 8192); FIO_CloseFile(f);
     if (got < 64 || memcmp(pl_hbuf, "MLVI", 4)) return 0;
@@ -379,6 +402,7 @@ static int pl_head(ser_mlv_t *m)
         if (!memcmp(h, "LENS", 4) && whole) { pl_inf.focal = *(uint16_t *)(h + 16); pl_inf.apert = *(uint16_t *)(h + 20); memcpy(pl_inf.lens, h + 32, 32); pl_inf.lens[32] = 0; }
         if (!memcmp(h, "RTCI", 4) && whole) { pl_inf.mi = *(uint16_t *)(h + 18); pl_inf.h = *(uint16_t *)(h + 20); pl_inf.d = *(uint16_t *)(h + 22); pl_inf.mo = *(uint16_t *)(h + 24) + 1u; pl_inf.y = *(uint16_t *)(h + 26) + 1900u; }
         if (!memcmp(h, "WBAL", 4) && whole) { pl_inf.wbmode = *(uint32_t *)(h + 16); pl_inf.kelvin = *(uint32_t *)(h + 20); }
+        if (!memcmp(h, "WAVI", 4) && whole) au_wavi(h);   /* AU1 */
         fo += bs;
     }
     if (!pl_inf.v0sz) {   /* PL88: 1. VIDF za prvnimi 8 kB (M04-1950: crop „@0,0“ ⇒ does not fit) ⇒ projit retez bloku v souboru */
@@ -485,7 +509,7 @@ static uint32_t pl_kelvin(void) { return (pl_inf.wbmode == 9u && pl_inf.kelvin >
 /* nacteni klipu c: hlavicky, sken A (+ B .M00), razeni, otevreni souboru. Vola ctecka (nebo sezeni pred startem uloh). */
 /* PL6: CACHE INDEXU SNIMKU (ML/DATA/<klip>.IDX): sken A+B trval 1–2 s (B na 96 MHz 1,0–1,3 s) ⇒ podruhe ~10 ms.
  * Klic = velikost .MLV + velikost .M00 + cas souboru. */
-#define PLI_MAGIC 0x31494C50u   /* "PLI1" */
+#define PLI_MAGIC 0x32494C50u   /* "PLI2" (AU1: + index AUDF; stare PLI1 ⇒ jednou znovu sken) */
 static void pl_idx_name(char *o, int n, const char *path) { const char *b = pl_base(path); int l = 0; char nm[16]; while (b[l] && b[l] != '.' && l < 8) { nm[l] = b[l]; l++; } nm[l] = 0; snprintf(o, n, "ML/DATA/%s.IDX", nm); }
 /* PL16: ML FIO_ReadFile do KESOVANE pameti umi max 8 kB (jinak ASSERT count <= 8192, PL15 pad pl_dec) ⇒ po kusech */
 static int pl_fread(FILE *f, void *dst, uint32_t n)
@@ -502,7 +526,10 @@ static int pl_idx_load(ser_mlv_t *m)
     uint32_t h[6]; int ok = FIO_ReadFile(f, h, sizeof(h)) == (int)sizeof(h) && h[0] == PLI_MAGIC && h[1] == m->size && h[2] == m->span && h[3] == m->ts && h[4] > 0u && h[4] <= PV_N;
     if (ok) { uint32_t n = h[4];
         ok = pl_fread(f, pv_off, n * 4u) == (int)(n * 4u) && pl_fread(f, pv_sz, n * 4u) == (int)(n * 4u) && pl_fread(f, pv_fr, n * 4u) == (int)(n * 4u) && pl_fread(f, pv_fi, n) == (int)n;
-        if (ok) pv_n = n; }
+        if (ok) pv_n = n;
+        if (ok && h[5] && au_off) {   /* AU1: [au_n, au_bsz, au_t0_us, 0] + au_off[au_n] + au_fi[au_n] */
+            uint32_t a[4]; ok = h[5] <= AU_N && pl_fread(f, a, 16) == 16 && a[0] == h[5] && pl_fread(f, au_off, a[0] * 4u) == (int)(a[0] * 4u) && pl_fread(f, au_fi, a[0]) == (int)a[0];
+            if (ok) { au_n = a[0]; au_bsz = a[1]; au_t0_us = (int32_t)a[2]; } else { au_idx_reset(); pv_n = 0; } } }
     FIO_CloseFile(f);
     if (!ok) pv_n = 0;
     return ok;
@@ -512,8 +539,9 @@ static void pl_idx_save(ser_mlv_t *m)
     char fn[40]; pl_idx_name(fn, sizeof(fn), m->path);
     FIO_CreateDirectory("ML/DATA");
     FILE *f = FIO_CreateFile(fn); if (!f) return;
-    uint32_t h[6] = { PLI_MAGIC, m->size, m->span, m->ts, pv_n, 0 };
+    uint32_t h[6] = { PLI_MAGIC, m->size, m->span, m->ts, pv_n, au_n };
     FIO_WriteFile(f, h, sizeof(h)); FIO_WriteFile(f, pv_off, pv_n * 4u); FIO_WriteFile(f, pv_sz, pv_n * 4u); FIO_WriteFile(f, pv_fr, pv_n * 4u); FIO_WriteFile(f, pv_fi, pv_n);
+    if (au_n) { uint32_t a[4] = { au_n, au_bsz, (uint32_t)au_t0_us, 0 }; FIO_WriteFile(f, a, 16); FIO_WriteFile(f, au_off, au_n * 4u); FIO_WriteFile(f, au_fi, au_n); }   /* AU1 */
     FIO_CloseFile(f);
 }
 static void pl_merge(uint32_t na);
@@ -547,12 +575,19 @@ static int pl_load(int c)
     snprintf(pr_path[0], sizeof(pr_path[0]), "%s", m->path);
     snprintf(pr_path[1], sizeof(pr_path[1]), "%s", m->path); pr_path[1][0] = 'B'; { int l = strlen(pr_path[1]); pr_path[1][l - 3] = 'M'; pr_path[1][l - 2] = '0'; pr_path[1][l - 1] = '0'; }
     { uint32_t sz; m->span = (FIO_GetFileSize(pr_path[1], &sz) == 0) ? sz : 0; }
+    au_idx_reset();   /* AU1 */
     int na = 0, nb = -5, cached = pl_idx_load(m);
     if (cached) { for (uint32_t i = 0; i < pv_n; i++) { if (pv_fi[i]) nb = nb < 0 ? 1 : nb + 1; else na++; } if (!m->span) nb = -5; }
     else na = pl_scan_f(m->path, m->size, 0);
     uint32_t t1 = (uint32_t)get_ms_clock();
     if (!cached && m->span) { sd_regs_sp("pred skenem B"); nb = pl_scan_f(pr_path[1], m->span, 1); sd_regs_sp("po skenu B"); SP("SD odemceni priznaku: %d (posledni 38=%x 4c=%x 50=%x)\n", (int)sd_clr, (unsigned)sd_f38, (unsigned)sd_f4c, (unsigned)sd_f50); }
     if (nb <= 0) pr_path[1][0] = 0;
+    if (!cached && au_n && au_sc_fnmin != 0xFFFFFFFFu && au_sc_frmin != 0xFFFFFFFFu && au_rate) {   /* AU1: posun zvuku z timestampu MLV (us od startu zaznamu) */
+        uint64_t ta = ((uint64_t)au_sc_tsa[1] << 32) | au_sc_tsa[0], tv = ((uint64_t)au_sc_tsv[1] << 32) | au_sc_tsv[0];
+        int64_t d = (int64_t)ta - (int64_t)tv - (int64_t)au_sc_fnmin * 1000000 * (int64_t)au_bsz / ((int64_t)au_rate * (au_ch ? au_ch : 1u) * (au_bits ? au_bits / 8u : 2u));
+        au_t0_us = (d > 2000000 || d < -2000000) ? 0 : (int32_t)d;
+        SP("ZVUK casy: AUDF %d ts %d us, VIDF %d ts %d us ⇒ posun %d us%s\n", (int)au_sc_fnmin, (int)ta, (int)au_sc_frmin, (int)tv, (int)d, au_t0_us != (int32_t)d ? " (MIMO ±2 s ⇒ 0)" : "");
+    }
     if (!cached) { pl_merge((uint32_t)(na > 0 ? na : 0)); if (pv_n && (!m->span || !pl_scan_err[1] || pl_scan_err[1] == 4u) && (!pl_scan_err[0] || pl_scan_err[0] == 4u)) pl_idx_save(m); }
     SP("INDEX: %s (%d ms)\n", cached ? "z cache ML/DATA" : "sken + ulozeno", (int)((uint32_t)get_ms_clock() - t0));
     uint32_t gaps = 0; for (uint32_t i = 1; i < pv_n; i++) if (pv_fr[i] != pv_fr[i - 1] + 1u) gaps++;
@@ -562,6 +597,9 @@ static int pl_load(int c)
     SP("SKEN A: %d VIDF (%d ms, chyba %d navrat %d @%x) | B %s: %d VIDF (%d ms, chyba %d navrat %d @%x z %x) | celkem %d, snimky %d..%d, mezer %d\n",
        na, (int)(t1 - t0), (int)pl_scan_err[0], pl_scan_r[0], (unsigned)pl_scan_off[0], m->span ? "M00" : "-", nb, (int)((uint32_t)get_ms_clock() - t1), (int)pl_scan_err[1], pl_scan_r[1],
        (unsigned)pl_scan_off[1], (unsigned)m->span, (int)pv_n, (int)(pv_n ? pv_fr[0] : 0), (int)(pv_n ? pv_fr[pv_n - 1] : 0), (int)gaps);
+    {   uint32_t miss = 0; for (uint32_t i = 0; i < au_n; i++) if (au_off[i] == AU_NONE) miss++;   /* AU1 */
+        SP("ZVUK klip: WAVI fmt %d, %d kan., %d Hz, %d bit | AUDF %d (sken %d, blok %d B, jina vel. %d, mimo %d, chybi %d) | posun %d us | %s\n", (int)au_fmt, (int)au_ch, (int)au_rate, (int)au_bits,
+           (int)au_n, (int)au_sc_n, (int)au_bsz, (int)au_sc_bad, (int)au_sc_out, (int)miss, (int)au_t0_us, au_clip_ok() ? "PREHRAJE" : "bez zvuku"); }
     if (m->span && nb <= 0 && m->span >= (1u << 20)) PL_MSG("SD (.M00) unreadable - CF frames only");   /* PL89: .M00 bez snimku (jen hlavicka, M04-1950: 512 B) neni chyba */
     else if (m->span && pl_scan_err[1] && pl_scan_err[1] != 4u) PL_MSG("SD (.M00) read interrupted - frames missing");
     pl_open(0); if (pr_path[1][0]) pl_open(1);
@@ -1069,6 +1107,140 @@ static void pl_end_or_loop(void)
     if (pl_loop) { pl_want_k = 0; pl_fr_base = pv_fr[0]; pl_t_base = (uint32_t)get_ms_clock(); pl_gen++; pl_need1 = 1; pr_loops++; }
     else { pl_eof = 1; pl_pause = 1; pl_gen++; }
 }
+/* ── AU1 (08.10.) ZVUK V PREHRAVACI — ASIF DAC jako Canon pri prehravani WAV (Ghidra FF139138):
+ *   SetSamplingRate(rate, 1) → FF10E968 SetASIFDACModeInterleaveINT16 (C0920210 = 6 + ASIF ctx+0x28 = 1) → PowerAudioOutput
+ *   (reproduktor / sluchatka podle AudioIC) → SetAudioVolumeOut → StartASIFDMADAC(b0, n0, b1, n1, cbr, 0); konec: StopASIFDMADAC
+ *   + FF13758C (Unpower — volaji ho Canon SoundDevStopOut FF111698 / SoundDevStandbyOut).
+ * Callback vola Canon uloha „ASIF“ (FF10E1F8; preruseni jen probudi semafor) ⇒ smi FIO (jako ML wav_play). Kod 2 = DAC dohral buffer,
+ * dalsi je volny (Canon StartOutCBR FF111314 i WAV cbr FF1376D4 pri 2 podavaji dalsi), kod 1 = DMA dobehlo bez dalsiho, 3 = stop.
+ * ⚠️ ASIF ma JEDINY slot callbacku pro ADC i DAC (ctx 0x24404 +8) ⇒ bezi-li jeste Canon vstup (ADC), jeho udalosti chodi k nam
+ * ⇒ filtr podle stavu ctx+0xC (0x24410): DAC = 0x10x, ADC = 0x00x. Canon vstup tim prijde o callback (stejne jako pri mlv_snd REC).
+ * Synchronizace: zvuk startuje z pozice hodin videa (pl_t_base / pl_fr_base) + posun z timestampu MLV; kazdy skok/pauza/klip = stop
+ * a novy start. Jen realny cas (pl_rt). Hlidac: Canon stav pred/po, kody callbacku, drift (prehrano vs hodiny), podteceni. */
+extern void StartASIFDMADAC(void *buf1, int n1, void *buf2, int n2, void (*cbr)(void *, int, int), void *arg);
+extern void StopASIFDMADAC(void (*cbr)(void *, int, int), void *arg);
+extern void SetNextASIFDACBuffer(void *buf, int n);
+extern void SetSamplingRate(int rate, int unk);
+extern void PowerAudioOutput(void);
+extern void SetAudioVolumeOut(int vol);
+#define AU_ASIF_CTX 0x24404u      /* ASIF.c ctx (iRamff10e3f8): +4 inicializovano, +8 callback, +0xC stav udalosti */
+#define AU_AIC_CTX  0x24988u      /* AudioIC.c ctx (iRamff137114): +0xC inicializovano */
+#define AU_SDEV_CTX 0x24460u      /* SoundDevice ctx (iRamff11123c): +0xC m_fStarted */
+static void (*const au_dac_st16)(void) = (void (*)(void))0xFF10E968;   /* SetASIFDACModeInterleaveINT16 */
+static void (*const au_dac_mo16)(void) = (void (*)(void))0xFF10E98C;   /* SetASIFDACModeSingleINT16 */
+static void (*const au_unpower)(void) = (void (*)(void))0xFF13758C;    /* Unpower vystupu (par k PowerAudioOutput) */
+static uint8_t *au_raw = 0, *au_buf[2]; static FILE *au_f[2];
+static volatile int au_run = 0, au_busy = 0, au_stall = 0, au_end = 0, au_ib = 0;
+static volatile uint32_t au_nb = 0, au_len[2], au_played = 0, au_cb[8], au_cb_adc = 0, au_rd_err = 0, au_rd_max = 0, au_fed = 0;
+static volatile int32_t au_dr_min = 0, au_dr_max = 0, au_dr_last = 0;
+static uint32_t au_t_start = 0, au_key_t = 0, au_key_fr = 0, au_t_stop = 0, au_starts = 0, au_stops = 0, au_under = 0, au_ends = 0, au_pow = 0, au_vol = 0, au_bps = 0, au_skip_max = 0;
+static int au_dma = 0, au_logged = 0, au_dis = 0;   /* au_dis: v tomto sezeni zvuk nejde (pamet / ASIF) */
+static void au_state_sp(const char *tag)   /* hlidac: Canon zvuk (pred startem / po konci) */
+{
+    SP("ZVUK %s: ASIF init %d cb %x stav %x | SoundDev 0C %d 10 %d 14 %d 18 %d | AudioIC 0C %d 10 %d 14 %d 18 %d 24 %d vol %d | ASIF 118 %x 120 %x 20C %x 210 %x 220 %x\n", tag,
+       (int)MEM(AU_ASIF_CTX + 4u), (unsigned)MEM(AU_ASIF_CTX + 8u), (unsigned)MEM(AU_ASIF_CTX + 0xCu),
+       (int)MEM(AU_SDEV_CTX + 0xCu), (int)MEM(AU_SDEV_CTX + 0x10u), (int)MEM(AU_SDEV_CTX + 0x14u), (int)MEM(AU_SDEV_CTX + 0x18u),
+       (int)MEM(AU_AIC_CTX + 0xCu), (int)MEM(AU_AIC_CTX + 0x10u), (int)MEM(AU_AIC_CTX + 0x14u), (int)MEM(AU_AIC_CTX + 0x18u), (int)MEM(AU_AIC_CTX + 0x24u), (int)*(uint8_t *)(AU_AIC_CTX + 8u),
+       (unsigned)MEM(0xC0920118u), (unsigned)MEM(0xC0920120u), (unsigned)MEM(0xC092020Cu), (unsigned)MEM(0xC0920210u), (unsigned)MEM(0xC0920220u));
+}
+/* data audio snimku blk od bajtu off do dst (blk mimo stopu / chybi ⇒ ticho); vola start i callback */
+static uint32_t au_fill(uint8_t *dst, int32_t blk, uint32_t off)
+{
+    uint32_t len = au_bsz - off;
+    FILE *f = (blk >= 0 && (uint32_t)blk < au_n && au_off[blk] != AU_NONE) ? au_f[au_fi[blk]] : 0;
+    if (!f) { memset(dst, 0, len); return len; }
+    uint32_t t0 = (uint32_t)get_ms_clock(), pos = au_off[blk] + off;
+    int r = (FIO_SeekSkipFile(f, (int64_t)pos, SEEK_SET) == (int64_t)pos) ? FIO_ReadFile(f, dst, len) : -1;
+    uint32_t dt = (uint32_t)get_ms_clock() - t0; if (dt > au_rd_max) au_rd_max = dt;
+    if (r != (int)len) { au_rd_err++; if (r < 0) r = 0; memset(dst + r, 0, len - (uint32_t)r); }
+    return len;
+}
+static void au_cbr(void *arg, int code, int n)
+{
+    uint32_t st = MEM(AU_ASIF_CTX + 0xCu);   /* udalost, kvuli ktere uloha ASIF vola (pred volanim se nenuluje) */
+    au_cb[code & 7]++;
+    if (!(st & 0x100u)) { au_cb_adc++; return; }   /* ADC (Canon vstup) — ne nase */
+    if (!au_run) return;
+    if (code == 1) { au_stall = 1; return; }       /* DAC dobehl bez dalsiho bufferu: podteceni nebo konec stopy */
+    if (code != 2) return;
+    au_busy = 1;
+    int i = au_ib;
+    au_played += au_len[i];
+    int32_t d = (int32_t)((uint64_t)au_played * 1000u / au_bps) - (int32_t)((uint32_t)get_ms_clock() - au_t_start);
+    au_dr_last = d; if (d < au_dr_min) au_dr_min = d; if (d > au_dr_max) au_dr_max = d;
+    if (au_nb >= au_n) au_end = 1;   /* konec stopy: nic nepodat ⇒ dohraje druhy buffer, pak kod 1 */
+    else { uint32_t len = au_fill(au_buf[i], (int32_t)au_nb, 0); au_len[i] = len; au_nb++;
+        if (au_run) { SetNextASIFDACBuffer(au_buf[i], (int)len); au_fed++; } }
+    au_ib = i ^ 1;
+    au_busy = 0;
+}
+static void au_stop_cbr(void *arg, int code, int n) { }
+static void au_close(void) { for (int q = 0; q < 2; q++) if (au_f[q]) { FIO_CloseFile(au_f[q]); au_f[q] = 0; } }
+static void au_stop(void)
+{
+    if (!au_dma) return;
+    au_run = 0;
+    { uint32_t t = (uint32_t)get_ms_clock(); while (au_busy && (uint32_t)get_ms_clock() - t < 500u) msleep(5); }
+    if (!au_stall) StopASIFDMADAC(au_stop_cbr, 0);   /* Canon SoundDevStopOut taky jen kdyz jeste bezi (po kodu 1 ne) */
+    au_dma = 0; au_stops++; au_t_stop = (uint32_t)get_ms_clock();
+}
+static void au_start(void)
+{
+    if (!au_raw) { au_raw = malloc(2u * AU_BMAX + 64u); sync_caches(); if (!au_raw) { SP("ZVUK: neni pamet\n"); au_dis = 1; return; }
+        au_buf[0] = (uint8_t *)((((uint32_t)au_raw + 31u) & ~31u) | 0x40000000u); au_buf[1] = au_buf[0] + AU_BMAX; }   /* nekesovany alias: FIO i DAC primo */
+    if (!MEM(AU_ASIF_CTX + 4u) || !MEM(AU_AIC_CTX + 0xCu)) { SP("ZVUK: ASIF/AudioIC neinicializovano (%d/%d) ⇒ bez zvuku\n", (int)MEM(AU_ASIF_CTX + 4u), (int)MEM(AU_AIC_CTX + 0xCu)); au_dis = 1; return; }
+    for (int q = 0; q < 2; q++) if (!au_f[q] && pr_path[q][0]) au_f[q] = FIO_OpenFile(pr_path[q], O_RDONLY | O_SYNC);
+    if (!au_logged) { au_logged = 1; au_state_sp("pred startem"); }
+    au_bps = au_rate * au_ch * 2u;
+    SetSamplingRate((int)au_rate, 1);
+    if (au_ch == 2u) au_dac_st16(); else au_dac_mo16();
+    if (!au_pow) { PowerAudioOutput(); au_pow = 1; }   /* sluchatka: Canon ceka ~200 ms (DelayHeadPhoneOut) ⇒ jen 1× za sezeni */
+    SetAudioVolumeOut(pl_snd); au_vol = (uint32_t)pl_snd;
+    /* pozice: cas videa (od 1. snimku) − posun zvuku */
+    uint32_t tc = (uint32_t)get_ms_clock(), kt = pl_t_base, kf = pl_fr_base;
+    int64_t tv_us = (int64_t)(kf - pv_fr[0]) * pl_inf.fpsd * 1000000 / (pl_inf.fpsn ? pl_inf.fpsn : 24000u) + (int64_t)(int32_t)(tc - kt) * 1000;
+    int64_t pos = (tv_us - au_t0_us) * (int64_t)au_bps / 1000000; pos -= pos % (int64_t)(au_ch * 2u);
+    int64_t blk = pos >= 0 ? pos / au_bsz : -((-pos + au_bsz - 1) / au_bsz);
+    uint32_t off = (uint32_t)(pos - blk * (int64_t)au_bsz);
+    if (blk >= (int64_t)au_n) { au_end = 1; au_key_t = kt; au_key_fr = kf; return; }   /* za koncem stopy ⇒ do dalsiho skoku nic */
+    au_len[0] = au_fill(au_buf[0], (int32_t)blk, off); au_len[1] = au_fill(au_buf[1], (int32_t)blk + 1, 0);
+    /* cteni trvalo ⇒ preskocit tolik dat v 1. bufferu (jinak by zvuk byl o dobu cteni pozadu) */
+    uint32_t sk = ((uint32_t)get_ms_clock() - tc) * au_bps / 1000u; sk -= sk % (au_ch * 2u); if (sk + 4096u > au_len[0]) sk = 0; if (sk > au_skip_max) au_skip_max = sk;
+    au_nb = (uint32_t)(blk + 2); au_ib = 0; au_played = 0; au_stall = 0; au_end = 0; au_busy = 0;
+    au_len[0] -= sk; au_dr_last = 0;
+    au_key_t = kt; au_key_fr = kf; au_run = 1; au_dma = 1; au_starts++;
+    au_t_start = (uint32_t)get_ms_clock();
+    StartASIFDMADAC(au_buf[0] + sk, (int)au_len[0], au_buf[1], (int)au_len[1], au_cbr, 0);
+}
+/* rizeni z ulohy prehravace (pl_dec_loop, kazde kolo): zvuk ma hrat ⇔ realny cas, hraje, nic se nemeni */
+static void au_tick(void)
+{
+    int want = pl_snd && au_clip_ok() && pl_rt && pl_streaming && !pr_stop && !pl_quit && pl_mode == 0 && !pl_pause && !pl_eof && !pl_loading && !pl_switching
+               && !pl_need1 && !pl_clk_wait && pl_clip_req < 0 && pl_seek_k < 0 && pl_del_req == -1 && !pl_del_dlg && pv_n;
+    if (au_dma && (!want || au_key_t != pl_t_base || au_key_fr != pl_fr_base || au_stall)) {
+        if (au_stall && !au_end && want) au_under++;
+        if (au_end) au_ends++;
+        au_stop();
+    }
+    if (!want || au_dis) { au_end = 0; return; }
+    if (au_end && au_key_t == pl_t_base && au_key_fr == pl_fr_base) return;   /* stopa dohrala ⇒ do dalsiho skoku ticho */
+    if (!au_dma && (uint32_t)get_ms_clock() - au_t_stop >= 150u) au_start();
+    if (au_dma && au_vol != (uint32_t)pl_snd) { SetAudioVolumeOut(pl_snd); au_vol = (uint32_t)pl_snd; }
+}
+static void au_session_end(void)   /* uloha prehravace, po konci proudu */
+{
+    if (pl_shut) { au_run = 0; return; }   /* vypinani: zadny uklid (PL24) */
+    au_stop(); au_close(); au_dis = 0;
+    if (au_pow) { au_unpower(); au_pow = 0; }
+    if (au_starts || au_logged) {
+        SP("ZVUK AU1: startu %d, zastaveni %d, podteceni %d, konec stopy %d | callback kody 1:%d 2:%d 3:%d 4:%d, ADC udalosti %d | podano %d bufferu, cteni max %d ms, chyb %d, preskok max %d B | drift posl. %d ms (min %d, max %d)\n",
+           (int)au_starts, (int)au_stops, (int)au_under, (int)au_ends, (int)au_cb[1], (int)au_cb[2], (int)au_cb[3], (int)au_cb[4], (int)au_cb_adc, (int)au_fed, (int)au_rd_max, (int)au_rd_err, (int)au_skip_max,
+           (int)au_dr_last, (int)au_dr_min, (int)au_dr_max);
+        au_state_sp("po konci");
+    }
+    au_starts = au_stops = au_under = au_ends = au_fed = au_rd_max = au_rd_err = au_cb_adc = au_skip_max = 0; au_dr_min = au_dr_max = 0; for (int i = 0; i < 8; i++) au_cb[i] = 0; au_logged = 0;
+    if (au_raw) { free(au_raw); au_raw = 0; }
+}
 /* LP2 (05.10.) — DEKODER BEZI V ULOZE SEZENI (driv vlastni uloha pl_dec). Tabulka uloh DryOS je plna od startu (101/104),
  * prehravac bral 4 ⇒ ted 3 (lvplay + 2 ctecky). Proud HW cesty (lvfix stream_poll) se hlida tady na zacatku kazdeho kola
  * (po >= 20 ms, pri pr_stop hned) — konec proudu = konec smycky. Hlidac zaseknuti (PS2) bezi z rl_task (pl_step). */
@@ -1081,12 +1253,14 @@ static void pl_dec_loop(void)
             if (pr_stop || tn - tpoll >= 20u) { tpoll = tn; if (lf->stream_poll(tn)) break; if (pr_stop) { msleep(20); continue; } }   /* pr_stop jen s quit/shut ⇒ poll brzy skonci */
             if (!pl_pause && !pl_loading && pv_n && pl_clip_req < 0) pl_play_ms += tn - tlast;
             tlast = tn; }
+        au_tick();   /* AU1 */
         if (pl_del_req >= 0 || pl_del_req == -2) {   /* PL17: smazat klip — zastavit ctecky, zavrit soubory, smazat, znovu seznam; PL73: −2 = vsechny oznacene */
             int c = pl_del_req; pl_del_req = -1;
             pl_hold = 1; pl_gen++;
             { uint32_t tw = (uint32_t)get_ms_clock(); while ((!rd_idle[0] || !rd_idle[1]) && (uint32_t)get_ms_clock() - tw < 8000u) msleep(10); }
             for (int b = 0; b < PL_NSB; b++) pl_bst[b] = 0;
             for (int q = 0; q < 2; q++) if (pl_f[q]) { FIO_CloseFile(pl_f[q]); pl_f[q] = 0; }
+            au_stop(); au_close();   /* AU1 */
             if (c == -2) {
                 uint32_t t0 = (uint32_t)get_ms_clock(); int tot = pl_del_all ? ser_mlv_total : pl_mk_count(), k = 0, ok = 0, nf = 0, first = -1, pass = 0;
                 for (;;) {   /* PL74: „vse na karte“ ⇒ po davce znovu seznam a dalsi davka, dokud karta neni prazdna */
@@ -1121,7 +1295,7 @@ static void pl_dec_loop(void)
             if (!rd_idle[0] || !rd_idle[1]) { msleep(5); continue; }
             pl_gal_tick(&slot); continue; }   /* PL15: galerie */
         if (pl_clip_req >= 0) {   /* jiny klip: zastavit ctecky, nacist, znovu */
-            pl_hold = 1; pl_gen++;
+            pl_hold = 1; pl_gen++; au_stop(); au_close();   /* AU1 */
             uint32_t tw = (uint32_t)get_ms_clock();
             while ((!rd_idle[0] || !rd_idle[1]) && (uint32_t)get_ms_clock() - tw < 8000u) msleep(10);
             for (int b = 0; b < PL_NSB; b++) pl_bst[b] = 0;
@@ -1318,8 +1492,9 @@ static void pl_session(void)
         pl_ph[0] = 0; PL_T("proud start"); pl_gui(1); pl_revealed = 0; pl_streaming = 1;   /* PL33: cerny prekryv az do rozjezdu */ pl_t_start = (uint32_t)get_ms_clock(); pl_key_t = pl_t_start;
         if (lf->stream_begin("PREHRAVAC", 200000u)) {   /* HW cesta se zdrojem ser_show; dekoder plni kruh */
             pl_dec_loop();
+            au_session_end();   /* AU1: pred stream_end (LV restart) */
             lf->stream_end();
-        }
+        } else au_session_end();
         uint32_t dt = (uint32_t)get_ms_clock() - pl_t_start; if (!dt) dt = 1;
         pl_streaming = 0; pl_keys_free = 1;
         pr_stop = 1; { uint32_t t = (uint32_t)get_ms_clock(); while ((pr_run || rd_runn) && (uint32_t)get_ms_clock() - t < 3000u) msleep(20); }
@@ -1410,6 +1585,7 @@ static void pl_fast_stop(void)   /* PL31: OKAMZITE vypnout vsechna nase presmero
                                   * zastavoval LV ⇒ fotak „vypnuty“, ale zaseknuty (nesel znovu zapnout bez baterky). */
 {
     pl_shut = 1; pl_quit = 1; pr_stop = 1;
+    au_run = 0;   /* AU1: callback uz nic nepoda ⇒ DAC sam dobehne (≤ 0,4 s), zadne cekani */
     lf->hw_fast_stop();   /* HW smerovani + HP timery + e2_finish (lvfix), bez cekani/FIO */
     pl_byp_n++;
 }
@@ -1491,6 +1667,7 @@ static struct lvfix_client pl_client;
 static int pl_mem_once(void)
 {
     if (!pv_off) { uint8_t *b = malloc(PV_N * 13u); if (b) { pv_off = (uint32_t *)b; pv_sz = pv_off + PV_N; pv_fr = pv_sz + PV_N; pv_fi = (uint8_t *)(pv_fr + PV_N); } }
+    if (!au_off) { uint8_t *b = malloc(AU_N * 5u); if (b) { au_off = (uint32_t *)b; au_fi = (uint8_t *)(au_off + AU_N); au_idx_reset(); } }   /* AU1: 20 kB */
     if (!pl_log) { pl_log = malloc(PL_LOG_SZ); pl_client.log = pl_log; }
     return pv_off != 0;
 }
@@ -2146,6 +2323,7 @@ static struct menu_entry lvplay_menu[] = {
         { .name = "1x3 in 1080p", .priv = &pl_dec13, .max = 1, .choices = CHOICES("OFF", "ON (test)"), .help = "TEST: plays 1x3 clips in 1080p LiveView, every 3rd row (square pixels, no desqueeze).", .help2 = "Less work for the camera; picture has 1/3 of the vertical resolution." },
         { .name = "Clip",     .select = pl_sel_sel, .update = pl_sel_upd, .help = "Clips on CF, newest first. +SD = card spanning (.M00 on SD)." },
         { .name = "Speed", .priv = &pl_rt, .max = 1, .choices = CHOICES("all frames", "real time"), .help = "Real time: skips frames the decoder cannot keep up with. All frames: slower, every frame." },
+        { .name = "Sound",  .priv = &pl_snd, .max = 5, .choices = CHOICES("OFF", "1", "2", "3", "4", "5"), .help = "Clip sound (mlv_snd) through the speaker, or headphones when connected.", .help2 = "Real time speed only. Volume 1-5 (5 = Canon playback level)." },
         { .name = "Loop",   .priv = &pl_loop, .max = 1, .choices = CHOICES("OFF", "ON"), .help = "OFF: stops on the last frame (SET = play again)." },
         { .name = "SD clock",  .priv = &pl_sdclk, .max = 2, .choices = CHOICES("160 MHz (OC)", "96 MHz playback", "TEST 160 alt"), .help = "Reading .M00 from SD at 160 MHz causes errors (1-3 s recovery each).", .help2 = "96 MHz only during playback, back to 160 MHz for recording." },
         { .name = "CPU usage", .priv = &show_cpu_usage_flag, .max = 3, .choices = CHOICES("OFF", "Percentage", "Busy tasks (ABS)", "Busy tasks (REL)"), .help = "Same as Debug > Show CPU usage." },
