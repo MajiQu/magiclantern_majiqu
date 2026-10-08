@@ -2943,8 +2943,9 @@ static volatile int cm_play_ovr = 0;
 #define CM_EFF (cm_play_ovr ? cm_play_ovr : (int)cm_mode)
 static void cm_sync(void)
 {
-    if (cm_play_ovr == 1) {                    /* PX1: prehravac 1x3 klipu = 5.7K 2.46 (6804 0x0962011B, jen tam FIRE prehravac) */
-        crop_preset_index = 1; ratios = 0; set_25fps = 0; bitdepth = bitdepth_cfg; return;
+    if (cm_play_ovr == 1 || cm_play_ovr == 3) {   /* PX1: prehravac 1x3 klipu = 5.7K 2.46 (6804 0x0962011B, jen tam FIRE prehravac);
+                                                 * CM53 (08.10.): 3 = 1x3 16:9 (4.1K klip) ⇒ ratios 3 ⇒ lvfix LCD geometrie FX62 (720×399) jako LV nahled */
+        crop_preset_index = 1; ratios = cm_play_ovr == 3 ? 3 : 0; set_25fps = 0; bitdepth = bitdepth_cfg; return;
     }
     if (cm_mode == 2 || cm_play_ovr == 2) {                        /* CM5: 3x3 1080p 3:2 = crop_rec OFF (nativni 1080p) + mlv_lite 1920 x 3:2 */
         crop_preset_index = 0;
@@ -3425,7 +3426,7 @@ static void cm_ov_draw(int full)
 {
     static const char * const dt[4] = { "", ".", "..", "..." };   /* PX5: nabihajici tecky misto |/-\ */
     int pi = cm_p13_idx(); char m1[16]; snprintf(m1, sizeof(m1), "%s 1x3", pi >= 0 ? cm_p13[pi].res : "5.7K");   /* CM52 #19: „4.1K 1x3“ */
-    const char * m = CM_EFF == 1 ? m1 : CM_EFF == 2 ? "1080p 3:2 3x3" : "OFF";
+    const char * m = (CM_EFF == 1 || CM_EFF == 3) ? m1 : CM_EFF == 2 ? "1080p 3:2 3x3" : "OFF";
     char t[24]; snprintf(t, sizeof(t), "Applying%s", dt[(get_ms_clock() / 350) & 3]);
     int f1 = FONT(FONT_LARGE, COLOR_WHITE, COLOR_BLACK), f2 = FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK);
     if (full)
@@ -3532,7 +3533,7 @@ static void cm_lv_apply(int in_menu);
 int crop_mood_play(int mode)   /* PX2: | 0x100 = bez prekryvu (kresli volajici) */
 {
     int quiet = (mode & 0x100) != 0, prep = (mode & 0x200) != 0, exitr = (mode & 0x400) != 0, query = (mode & 0x800) != 0; mode &= 0xFF;
-    if (!is_5D3 || mode < 0 || mode > 2) return -1;
+    if (!is_5D3 || mode < 0 || mode > 3) return -1;   /* CM53: 3 = 1x3 16:9 */
     if (query) {   /* PX5: zmeni navrat k puvodnimu rezimu bezici LV? (bez zasahu do globalu — lvfix je cte 20×/s) */
         if (!cm_play_ovr || !lv || RECORDING || !is_movie_mode()) return 0;
         int idx = cm_mode == 2 ? 0 : cm_mode == 1 ? 1 : crop_preset_cfg, rt = cm_mode == 1 ? (cm_ar & 3) : cm_mode == 2 ? 0 : ratios_cfg;
