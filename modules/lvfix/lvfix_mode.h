@@ -64,10 +64,10 @@ static const struct lvfix_mode lm_1x3_24 = {
     /* FX50 F2 (08.10., zamrz #8 = Shrek 0x13/0x14 resetovan STOPem pred ocasy L1–L4): develop 2266 → 2234 ⇒ SSLT 2272 → 2240 (−32 r.),
      * 08184 PEVNE 2309 (= puvodni 2272 + 37) ⇒ HEAD3/HEAD4 a STOP se neposunou (REC okno, prahy ch4 beze zmeny) ⇒ Shrek konci o 32 r. driv
      * pred STOPem. Nahled −1,4 % vysky; RAW zaznam (Hiv-V 2402 r., ch4) se nemeni. */
-    .dev_v = 2234u, .h3_off = 43u, .hivt_rows = 2402u,
+    .dev_v = 2266u, .h3_off = 43u, .hivt_rows = 2402u,   /* FX52: F2 (2234) VYVRACENA — FX50 zvisel v 22,9 s, user tearing + freeze */
     .dsq_decim = 1u, .dsq_div = 2u, .dsq_num = 16u, .dsq_den = 64u,
-    .rows_full = 2168u, .ch4_max = 2400u, .ch4_early = 2375u, .ch4_low = 1500u,   /* rows_full = dev_v − 66 */
-    .dev_buf = 0x880000u, .p84_fix = 2309u,
+    .rows_full = 2200u, .ch4_max = 2400u, .ch4_early = 2375u, .ch4_low = 1500u,   /* rows_full = dev_v − 66 */
+    .dev_buf = 0x880000u, .p84_fix = 0u,
 };
 
 #endif
