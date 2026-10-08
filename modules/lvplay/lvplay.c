@@ -2158,11 +2158,13 @@ static void pl_draw(uint32_t now)
     uint32_t cur = (!pl_switching && pl_cur_fr >= fr0) ? pl_cur_fr - fr0 : 0, tot = frl - fr0 + 1u;
     if (pl_switching) { snprintf(a, sizeof(a), "--:--"); snprintf(b, sizeof(b), "--:--"); }
     else { pl_tc(a, sizeof(a), pl_fr_ms(cur)); pl_tc(b, sizeof(b), pl_fr_ms(tot)); }
-    {   char t[40]; snprintf(t, sizeof(t), "%s / %s", a, b);   /* PU8 (user): vlevo „ted / celkem“, vpravo reproduktor */
-        bmp_printf(FONT(FONT_SMALL, fg, TB), 20, 442, "%s", pl_pad(t, 17)); }
+    {   char t[40]; snprintf(t, sizeof(t), "%s / %s", a, b);   /* PU8 (user): „ted / celkem“; PU9: cas uprostred, play vlevo, reproduktor vpravo */
+        static int lw = -1; int w = bmp_string_width(FONT(FONT_SMALL, fg, TB), t);
+        if (w != lw) { lw = w; bmp_fill(TB, 200, 440, 320, 14); }   /* jina delka (hodina+) ⇒ smazat zbytky */
+        bmp_printf(FONT(FONT_SMALL, fg, TB), 360 - w / 2, 442, "%s", t); }
     {   int ik = (pl_switching || pl_loading) ? 0 : pl_eof ? 3 : pl_pause ? 2 : 1; static int lik = -1;   /* PU4: ikona misto „real time / all frames“ */
-        if (ik != lik) { lik = ik; bmp_fill(TB, 352, 440, 16, 16); }
-        pu_icon(ik, 360, 442, pl_pause && !pl_eof ? COLOR_YELLOW : fg);
+        if (ik != lik) { lik = ik; bmp_fill(TB, 17, 440, 16, 16); }   /* PU9: vlevo, zarovnane se zacatkem osy (x 20) */
+        pu_icon(ik, 25, 442, pl_pause && !pl_eof ? COLOR_YELLOW : fg);
         static int lsp = -1; int sp = !au_clip_ok() ? 0 : (pl_mute || !pl_snd) ? 4 : 5;   /* PU8: reproduktor vpravo — 5 hraje, 4 ztlumeno, 0 klip bez zvuku */
         if (sp != lsp) { lsp = sp; bmp_fill(TB, 684, 440, 20, 16); }
         if (sp) pu_icon(sp, 692, 442, fg); }
