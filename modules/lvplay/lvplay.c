@@ -2034,6 +2034,10 @@ static void pu_icon(int k, int cx, int y, int col)
     else if (k == 4) {   /* AU2: ztlumeno — reproduktor + krizek, 13×10 */
         bmp_fill(col, x, y + 4, 3, 4); bmp_fill(col, x + 3, y + 3, 1, 6); bmp_fill(col, x + 4, y + 2, 1, 8); bmp_fill(col, x + 5, y + 1, 1, 10);
         for (int i = 0; i < 5; i++) { bmp_fill(col, x + 8 + i, y + 3 + i, 1, 1); bmp_fill(col, x + 12 - i, y + 3 + i, 1, 1); } }
+    else if (k == 5) {   /* PU8: reproduktor hraje — telo + 2 vlny, 12×10 */
+        bmp_fill(col, x, y + 4, 3, 4); bmp_fill(col, x + 3, y + 3, 1, 6); bmp_fill(col, x + 4, y + 2, 1, 8); bmp_fill(col, x + 5, y + 1, 1, 10);
+        bmp_fill(col, x + 7, y + 3, 1, 1); bmp_fill(col, x + 8, y + 4, 1, 4); bmp_fill(col, x + 7, y + 8, 1, 1);
+        bmp_fill(col, x + 9, y + 1, 1, 1); bmp_fill(col, x + 10, y + 2, 1, 1); bmp_fill(col, x + 11, y + 3, 1, 6); bmp_fill(col, x + 10, y + 9, 1, 1); bmp_fill(col, x + 9, y + 10, 1, 1); }
 }
 static void pl_draw(uint32_t now)
 {
@@ -2154,14 +2158,14 @@ static void pl_draw(uint32_t now)
     uint32_t cur = (!pl_switching && pl_cur_fr >= fr0) ? pl_cur_fr - fr0 : 0, tot = frl - fr0 + 1u;
     if (pl_switching) { snprintf(a, sizeof(a), "--:--"); snprintf(b, sizeof(b), "--:--"); }
     else { pl_tc(a, sizeof(a), pl_fr_ms(cur)); pl_tc(b, sizeof(b), pl_fr_ms(tot)); }
-    bmp_printf(FONT(FONT_SMALL, fg, TB), 20, 442, "%s ", a);   /* PU3: casy mensim pismem (user) */
+    {   char t[40]; snprintf(t, sizeof(t), "%s / %s", a, b);   /* PU8 (user): vlevo „ted / celkem“, vpravo reproduktor */
+        bmp_printf(FONT(FONT_SMALL, fg, TB), 20, 442, "%s", pl_pad(t, 17)); }
     {   int ik = (pl_switching || pl_loading) ? 0 : pl_eof ? 3 : pl_pause ? 2 : 1; static int lik = -1;   /* PU4: ikona misto „real time / all frames“ */
         if (ik != lik) { lik = ik; bmp_fill(TB, 352, 440, 16, 16); }
         pu_icon(ik, 360, 442, pl_pause && !pl_eof ? COLOR_YELLOW : fg);
-        static int lmu = -1; int mu = pl_mute && au_clip_ok();   /* AU2: ikona ztlumeni vpravo od stavu */
-        if (mu != lmu) { lmu = mu; bmp_fill(TB, 374, 440, 20, 16); }
-        if (mu) pu_icon(4, 380, 442, fg); }
-    bmp_printf(FONT(FONT_SMALL, fg, TB), 700 - bmp_string_width(FONT(FONT_SMALL, fg, TB), b), 442, "%s", b);
+        static int lsp = -1; int sp = !au_clip_ok() ? 0 : (pl_mute || !pl_snd) ? 4 : 5;   /* PU8: reproduktor vpravo — 5 hraje, 4 ztlumeno, 0 klip bez zvuku */
+        if (sp != lsp) { lsp = sp; bmp_fill(TB, 684, 440, 20, 16); }
+        if (sp) pu_icon(sp, 692, 442, fg); }
     {   const int x0 = 20, w = 680, y = 466;
         int p = tot > 1u ? (int)((uint64_t)cur * (uint32_t)w / (tot - 1u)) : 0; if (p > w) p = w;
         static int lp = -1;
