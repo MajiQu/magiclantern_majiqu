@@ -4719,13 +4719,98 @@ static void fx_crop_undo(void)
  * Udalost vypinace (95/91/89) prijde za ZIVEHO LV, driv nez Canon LV zastavi (PL27 log) ⇒ vratit orez EEKO + te2 synchronne (jen zapisy RAM,
  * zadne cekani/FIO — [[feedback-gui-hacek-neblokovat]]), pak prehravac (cl->power ⇒ pl_fast_stop). fx8_step to delal az 5×/s pres ml_shutdown_requested. */
 extern int handle_common_events_startup(struct event * event);
-static int fx_pwr_ret = -99; static volatile uint32_t fx_pwr_ev = 0, fx_pwr_undo = 0;
+/* FX49 HLIDAC KARTY (08.10., user: dioda po vypnuti ⇒ baterka; historie: pokazde zapis/otevreny soubor na karte pri vypinani — MOD33, FX7D,
+ * bs_end, PLSHUT, FX40 radek „duvod 3“ zapsany z rl_task AZ PO stisku vypinace). PASIVNE: hacky na vstup FIO_CreateFile/OpenFile/WriteFile
+ * (jadro ML, LR = skutecny volajici) a FIO_CloseFile (Canon stub, volany primo) ⇒ kruh v RAM (kdo, kdy, co, LR). Od 1. udalosti vypinace
+ * (fx_pwr_hook) nebo ml_shutdown_requested ⇒ rl_task HNED zapise ML/LOGS/FIOGRD.TXT: 24 operaci pred oknem + kazdou operaci v okne
+ * (task, LR, cesta/handle, ms od vypinace) + napis na displej. Vlastni zapisy hlidace (rl_task pri fg_self) se nezaznamenavaji.
+ * ⚠️ Zapis hlidace je sam zapis v okne — pro overeni opravy pak vypnout (FX49_ON 0). */
+#define FX49_ON 1
+static void rl_task(void *unused);
+#define FG_N 64
+typedef struct { uint32_t t, lr, a0, a2; uint8_t op; char task[11]; char s[28]; } fg_e;
+static fg_e fg_d[FG_N];
+static volatile uint32_t fg_n = 0, fg_win_t = 0, fg_self = 0, fg_skip = 0;
+static volatile uint32_t fx_pwr_ev = 0;
+static void *fg_owner = 0;
+static int fg_ret[4] = { -99, -99, -99, -99 }; static uint32_t fg_ins[4];
+static const char fg_opc[5] = "?COWX";   /* 1 Create, 2 Open, 3 Write, 4 Close(X) */
+static void fg_rec(uint32_t *regs, int op)
+{
+    if (fg_self && (void *)current_task == fg_owner) { fg_skip++; return; }
+    uint32_t o = cli();
+    fg_e *e = &fg_d[fg_n % FG_N]; fg_n++;
+    sei(o);
+    e->t = (uint32_t)get_ms_clock(); e->lr = regs[13]; e->a0 = regs[0]; e->a2 = regs[2]; e->op = (uint8_t)op;
+    const char *tn = get_current_task_name(); int i = 0;
+    if (tn) for (; i < 10 && tn[i]; i++) e->task[i] = tn[i];
+    e->task[i] = 0; e->s[0] = 0;
+    if (op <= 2) { const char *p = (const char *)regs[0];   /* cesta: poslednich 27 znaku */
+        if ((uint32_t)p > 0x1000u && (uint32_t)p < 0x60000000u) { int n = 0; while (n < 200 && p[n]) n++; int s0 = n > 27 ? n - 27 : 0, k = 0;
+            for (; s0 + k < n; k++) { e->s[k] = p[s0 + k]; }
+            e->s[k] = 0; } }
+}
+static void fg_h_create(uint32_t *regs, uint32_t *stack, uint32_t pc) { fg_rec(regs, 1); }
+static void fg_h_open(uint32_t *regs, uint32_t *stack, uint32_t pc)   { fg_rec(regs, 2); }
+static void fg_h_write(uint32_t *regs, uint32_t *stack, uint32_t pc)  { fg_rec(regs, 3); }
+static void fg_h_close(uint32_t *regs, uint32_t *stack, uint32_t pc)  { fg_rec(regs, 4); }
+/* prvni instrukce musi byt premistitelna (push / str lr / tst imm) — jinak hacek NEinstalovat (ret -2) */
+static int fg_safe(uint32_t ins) { return (ins & 0xFFFF0000u) == 0xE92D0000u || ins == 0xE52DE004u || (ins & 0xFFF00000u) == 0xE3100000u; }
+static void fg_install(void)
+{
+    if (!FX49_ON) return;
+    const uint32_t a[4] = { (uint32_t)&FIO_CreateFile, (uint32_t)&FIO_OpenFile, (uint32_t)&FIO_WriteFile, (uint32_t)&FIO_CloseFile };
+    patch_hook_function_cbr h[4] = { fg_h_create, fg_h_open, fg_h_write, fg_h_close };
+    for (int i = 0; i < 4; i++) { fg_ins[i] = MEM(a[i]); fg_ret[i] = fg_safe(fg_ins[i]) ? patch_hook_function(a[i], fg_ins[i], h[i], "lvfix: FX49 hlidac karty") : -2; }
+}
+static void fg_line(FILE *f, const fg_e *e, uint32_t w)
+{
+    char b[128]; int n = snprintf(b, sizeof(b), " %c t=%d (%+d ms) %-10s lr %x a0 %x n %d %s\n", fg_opc[e->op < 5 ? e->op : 0], (int)e->t,
+        w ? (int)(e->t - w) : 0, e->task, (unsigned)e->lr, (unsigned)e->a0, e->op == 3 ? (int)e->a2 : 0, e->s);
+    FIO_WriteFile(f, b, n);
+}
+/* volat z rl_task (fg_owner = rl_task): v okne vypinani hned zapsat nove operace */
+static void fg_step(void)
+{
+    static uint32_t done = 0, hdr = 0; static int shown = 0;
+    if (!FX49_ON) return;
+    uint32_t w = fg_win_t;
+    if (!w && ml_shutdown_requested) w = fg_win_t = (uint32_t)get_ms_clock() | 1u;
+    if (!w) return;
+    uint32_t n = fg_n;
+    if (hdr && n == done) return;
+    fg_self = 1;
+    FILE *f = hdr ? FIO_CreateFileOrAppend("ML/LOGS/FIOGRD.TXT") : FIO_CreateFile("ML/LOGS/FIOGRD.TXT");
+    if (f) {
+        if (!hdr) { char b[200]; int k = snprintf(b, sizeof(b), "FX49 HLIDAC KARTY | okno t=%d (vypinac ev %d, shutreq %d) | hacky C/O/W/X %d %d %d %d (ins %x %x %x %x) | lvfix ref &fg_rec %x &rl_task %x\n--- %d operaci PRED oknem:\n",
+                (int)w, (int)fx_pwr_ev, (int)ml_shutdown_requested, fg_ret[0], fg_ret[1], fg_ret[2], fg_ret[3], (unsigned)fg_ins[0], (unsigned)fg_ins[1], (unsigned)fg_ins[2], (unsigned)fg_ins[3],
+                (unsigned)&fg_rec, (unsigned)&rl_task, 24);
+            FIO_WriteFile(f, b, k);
+            uint32_t s = n > FG_N ? n - FG_N : 0, pre = s;
+            for (uint32_t i = s; i < n; i++) { if ((int32_t)(fg_d[i % FG_N].t - w) < 0) pre = i + 1; }   /* konec „pred oknem“ */
+            for (uint32_t i = (pre > s + 24u ? pre - 24u : s); i < pre; i++) fg_line(f, &fg_d[i % FG_N], w);
+            FIO_WriteFile(f, "--- V OKNE (po vypinaci):\n", 26);
+            done = pre; hdr = 1; }
+        if (n - done > FG_N) { char b[48]; int k = snprintf(b, sizeof(b), " ... ztraceno %d\n", (int)(n - done - FG_N)); FIO_WriteFile(f, b, k); done = n - FG_N; }
+        for (uint32_t i = done; i < n; i++) fg_line(f, &fg_d[i % FG_N], w);
+        FIO_CloseFile(f);
+    }
+    fg_self = 0;
+    if (hdr && n > done && !shown) {   /* napraskat i na displej: prvni operace v okne */
+        const fg_e *e = &fg_d[done % FG_N]; shown = 1;
+        bmp_printf(FONT(FONT_LARGE, COLOR_RED, COLOR_BLACK), 10, 200, "KARTA PO VYPINACI: %c %s", fg_opc[e->op < 5 ? e->op : 0], e->task);
+        bmp_printf(FONT(FONT_MED, COLOR_WHITE, COLOR_BLACK), 10, 250, "lr %x %s", (unsigned)e->lr, e->s);
+    }
+    done = n;
+}
+static int fx_pwr_ret = -99; static volatile uint32_t fx_pwr_undo = 0;
 static void fx_pwr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
 {
     struct event *e = (struct event *)regs[0];
     if (!e || e->type != 0) return;
     int p = e->param;
     if (p != 95 && p != 91 && p != 89) return;
+    if (!fx_pwr_ev) fg_win_t = (uint32_t)get_ms_clock() | 1u;   /* FX49: okno hlidace karty od 1. udalosti vypinace */
     fx_pwr_ev = (uint32_t)p;
     if (eeko_crop_on || te2_geo != -2) { fx_crop_undo(); fx_pwr_undo++; }
     if (cl && cl->power) cl->power(p);
@@ -6517,8 +6602,10 @@ static MENU_UPDATE_FUNC(cpal_upd) { MENU_SET_RINFO("set %d", (int)cpal_n); }   /
 static void rl_task(void *unused)
 {
     int was = 0; uint32_t t0 = 0, ts = 0, t_recend = 0;
+    fg_owner = (void *)current_task;   /* FX49 */
     for (;;) {
         msleep(100);
+        fg_step();   /* FX49: hlidac karty — v okne vypinani HNED, pred vsemi ostatnimi kroky */
         int rec = RECORDING ? 1 : 0;
         uint32_t now = (uint32_t)get_ms_clock();
         if (rec && lvfix_on) flk_apply(); else flk_restore();
@@ -6851,6 +6938,7 @@ static unsigned int cam_dump_init(void)
     /* B1530: odstraneno omylem zdedene `if (VBUF_ON)` — hlidalo pya_gr (ve FIRE VBUF_ON=1 ⇒ instalovano) */
     pya_gr_ret = patch_hook_function(PYA_GR, PYA_GR_O, &pya_gr_hook, "cam_dump: B1473 pyramida cteni");
     pya_aw_ret = patch_hook_function(PYA_AW, PYA_AW_O, &pya_aw_hook, "cam_dump: B1473 pyramida zapis");
+    fg_install();   /* FX49 hlidac karty — az posledni (sloty hacku: pri nedostatku selze jen hlidac) */
 
     /* R021 — PRVNI BEH VRATIL ins=8 = E_PATCH_OLD_VALUE_MISMATCH ⇒ na 0x5B90
      * neni `0xE92D000F`. Adresa je nejspis spravna (ML ji pouziva pro stub
