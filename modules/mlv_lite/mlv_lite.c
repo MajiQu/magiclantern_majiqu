@@ -1050,8 +1050,10 @@ void refresh_raw_settings(int force)
             setup_buffers();
             setup_bit_depth_digital_gain(0);
 
-            /* update compression ratio once every 2 seconds */
-            if (OUTPUT_COMPRESSION && compress_mq && should_run_polling_action(2000, &aux2))
+            /* update compression ratio once every 2 seconds - only while the ML menu is shown (where the ratio is displayed).
+             * 5D3 1x3 (lvfix FX54, 08.10.): in LiveView this test frame (shoot_task ~2 ms + compress_task prio 0x0F ~1.7 ms)
+             * delayed Canon's Evf end-of-frame (STOP) by ~1 ms every 2 s => pyramid ch 0x13/0x14 cut short => preview hang. */
+            if (OUTPUT_COMPRESSION && compress_mq && gui_menu_shown() && should_run_polling_action(2000, &aux2))
             {
         measure_compression_ratio(); 
             }
