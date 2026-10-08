@@ -647,7 +647,15 @@ static void pl_seek(int32_t k, int pause) { if (!pv_n) return; if (k < 0) k = 0;
  * Ted dekoder pri dekodu drzi 1 buffer, ctecky plni zbyle 2 ⇒ dekoder (50 ms) neceka. Pamet +4,25 MB (3 × 4,75 MB misto 2 × 5 MB). */
 #define PL_NSB 3
 #define PL_SBSZ (4864u * 1024u)
-static uint8_t *pl_sb[PL_NSB]; static volatile uint32_t pl_bst[PL_NSB], pl_bk[PL_NSB], pl_bg[PL_NSB]; static volatile int pl_bfi[PL_NSB];   /* stav 0 volny, 1 plni se, 2 plny, 3 dekoduje */
+static uint8_t *pl_sb[PL_NSB]; static volatile uint32_t pl_bst[PL_NSB], pl_bk[PL_NSB], pl_bg[PL_NSB]; static volatile int pl_bfi[PL_NSB];
+/* PB1 (08.10., user: „vyzkum rychlosti prehravani, u 5.7K lepsi snimky“) — HLIDAC casove osy: 5.7K CF dekod 49 ms (strop ~20 sn/s),
+ * ale zobrazeno 16,3 sn/s ⇒ ~12 ms/snimek mimo HW dekod. Kde: rezie volani dec_live (tt − hw), cekani dekoderu na buffer (wait),
+ * stari bufferu (age), zahozene stare / predcasne. 48 po sobe jdoucich dekodu (od 30. v realnem case) + 48 cteni, souhrn. Chovani beze zmeny. */
+#define TL_N 48
+static volatile uint32_t pl_bt[PL_NSB];   /* cas, kdy ctecka buffer dokoncila */
+static uint16_t tl_k[TL_N], tl_ck[TL_N], tl_w[TL_N], tl_tt[TL_N], tl_hw[TL_N], tl_age[TL_N], tl_fl[TL_N]; static uint32_t tl_t[TL_N], tl_n = 0;
+static uint16_t tr_k[TL_N], tr_dt[TL_N], tr_ck[TL_N]; static uint8_t tr_fi[TL_N]; static uint32_t tr_t[TL_N]; static volatile uint32_t tr_n = 0;
+static uint32_t tl_wsum = 0, tl_ovsum = 0, tl_cnt = 0; static volatile uint32_t tl_ok0 = 0;   /* pr_ok pri startu klipu */   /* stav 0 volny, 1 plni se, 2 plny, 3 dekoduje */
 static volatile int32_t pl_want_k = 0, rd_pos[2] = { -1, -1 };
 static volatile uint32_t rd_pgen[2];   /* generace, ke ktere patri rd_pos */
 static volatile int pl_hold = 0, rd_idle[2] = { 1, 1 }, rd_live[2] = { 0, 0 };
@@ -697,6 +705,8 @@ static void pl_reader_task(void *arg)
         rd_n[fi]++; rd_ms_sum[fi] += dt; if (dt > rd_ms_max[fi]) rd_ms_max[fi] = dt; rd_hist_add(fi, dt);
         rd_avg[fi] = (rd_avg[fi] * 7u + (dt > 1000u ? 1000u : dt)) / 8u;
         if (g != pl_gen) { pl_bst[b] = 0; rd_pos[fi] = base; rd_pgen[fi] = g; continue; }   /* mezitim pauza/skok/klip ⇒ zahodit */
+        pl_bt[b] = (uint32_t)get_ms_clock();   /* PB1 */
+        if (pl_rt && !pl_pause && pr_ok - tl_ok0 >= 30u && tr_n < TL_N) { uint32_t q = tr_n++; tr_k[q] = (uint16_t)base; tr_dt[q] = (uint16_t)dt; tr_fi[q] = (uint8_t)fi; tr_t[q] = t0 - pl_t_start; tr_ck[q] = (uint16_t)pl_clock_k(0); }
         pl_bk[b] = (uint32_t)base; pl_bg[b] = g; pl_bst[b] = 2u; rd_pos[fi] = base; rd_pgen[fi] = g;
     }
     if (pl_f[fi]) { FIO_CloseFile(pl_f[fi]); pl_f[fi] = 0; }   /* PL30: soubory zustavaly otevrene i po konci prehravani */
@@ -1268,6 +1278,18 @@ static void au_session_end(void)   /* uloha prehravace, po konci proudu */
     au_starts = au_stops = au_under = au_ends = au_fed = au_rd_max = au_rd_err = au_cb_adc = au_skip_max = 0; au_dr_min = au_dr_max = 0; for (int i = 0; i < 8; i++) au_cb[i] = 0; au_logged = 0;
     if (au_raw) { free(au_raw); au_raw = 0; }
 }
+/* PB1: vypis casove osy posledniho klipu (pri prepnuti klipu a na konci sezeni) + nulovani */
+static void pb1_dump(const char *tag)
+{
+    uint32_t c = tl_cnt ? tl_cnt : 1u;
+    SP("PB1 %s — %s: v realnem case (od 30. sn.) %d dekodu: rezie volani mimo HW prum %d ms, cekani mezi dekody prum %d ms\n",
+       tag, pr_m ? pl_base(pr_m->path) : "-", (int)tl_cnt, (int)(tl_ovsum / c), (int)(tl_wsum / c));
+    if (tl_n) { SP("PB1 TL dekod (t ms od startu | k snimek, ck hodiny | w = od konce minuleho dekodu | tt volani | hw | age = buffer cekal | l/e/n = zahozene stare / predcasne / bez bufferu):\n");
+        for (uint32_t q = 0; q < tl_n; q++) SP(" %d k%d ck%d w%d tt%d hw%d age%d l%d e%d n%d\n", (int)tl_t[q], tl_k[q], tl_ck[q], tl_w[q], tl_tt[q], tl_hw[q], tl_age[q], tl_fl[q] & 0xF, (tl_fl[q] >> 4) & 0xF, tl_fl[q] >> 8); }
+    if (tr_n) { SP("PB1 TL cteni (t ms | karta | k snimek, ck hodiny pri dokonceni | dt ms):\n");
+        for (uint32_t q = 0; q < tr_n; q++) SP(" %d %s k%d ck%d dt%d\n", (int)tr_t[q], tr_fi[q] ? "B" : "A", tr_k[q], tr_ck[q], tr_dt[q]); }
+    tl_n = 0; tr_n = 0; tl_wsum = tl_ovsum = tl_cnt = 0; tl_ok0 = pr_ok;
+}
 /* LP2 (05.10.) — DEKODER BEZI V ULOZE SEZENI (driv vlastni uloha pl_dec). Tabulka uloh DryOS je plna od startu (101/104),
  * prehravac bral 4 ⇒ ted 3 (lvplay + 2 ctecky). Proud HW cesty (lvfix stream_poll) se hlida tady na zacatku kazdeho kola
  * (po >= 20 ms, pri pr_stop hned) — konec proudu = konec smycky. Hlidac zaseknuti (PS2) bezi z rl_task (pl_step). */
@@ -1324,6 +1346,7 @@ static void pl_dec_loop(void)
             pl_gal_tick(&slot); continue; }   /* PL15: galerie */
         if (pl_clip_req >= 0) {   /* jiny klip: zastavit ctecky, nacist, znovu */
             pl_hold = 1; pl_gen++; au_stop(); au_close();   /* AU1 */
+            if (tl_cnt || tr_n) pb1_dump("prepnuti klipu");   /* PB1 */
             uint32_t tw = (uint32_t)get_ms_clock();
             while ((!rd_idle[0] || !rd_idle[1]) && (uint32_t)get_ms_clock() - tw < 8000u) msleep(10);
             for (int b = 0; b < PL_NSB; b++) pl_bst[b] = 0;
@@ -1373,9 +1396,16 @@ static void pl_dec_loop(void)
         if (pick < 0) { dc_wait++; msleep(2); continue; }
         pl_bst[pick] = 3u; pl_dec_busy = 1;
         uint32_t k = pl_bk[pick], t0 = (uint32_t)get_ms_clock(), tus = 0;
+        static uint32_t tl_end = 0, tl_late0 = 0, tl_early0 = 0, tl_dcw0 = 0; int tl_rec = pl_rt && !pl_pause && !pl_need1 && pr_ok - tl_ok0 >= 30u;   /* PB1 */
+        uint32_t tl_ckv = pl_clock_k(0), tl_wait = tl_end && tl_rec ? t0 - tl_end : 0, tl_agev = t0 - pl_bt[pick];
         int r = lf->dec_live(pl_sb[pick], pv_sz[k], pr_ring[slot] + PL_DOFF(), pl_W, pl_H, D_PITCH, &tus);
         pl_bst[pick] = 0;
         uint32_t tt = (uint32_t)get_ms_clock() - t0;
+        if (tl_rec) { tl_wsum += tl_wait; tl_ovsum += tt > tus / 1000u ? tt - tus / 1000u : 0; tl_cnt++;
+            if (tl_n < TL_N) { uint32_t q = tl_n++; tl_k[q] = (uint16_t)k; tl_ck[q] = (uint16_t)tl_ckv; tl_w[q] = (uint16_t)tl_wait; tl_tt[q] = (uint16_t)tt; tl_hw[q] = (uint16_t)(tus / 1000u);
+                tl_age[q] = (uint16_t)(tl_agev > 65535u ? 65535u : tl_agev); tl_t[q] = t0 - pl_t_start;
+                tl_fl[q] = (uint16_t)(((pl_late - tl_late0) & 0xFu) | ((pl_early - tl_early0) & 0xFu) << 4 | ((dc_wait - tl_dcw0) > 255u ? 255u : (dc_wait - tl_dcw0)) << 8); } }
+        tl_end = (uint32_t)get_ms_clock(); tl_late0 = pl_late; tl_early0 = pl_early; tl_dcw0 = dc_wait;
         if (r == 1 && pl_bg[pick] == g) {
             if (k == 0 && lg->thm_on_play && pr_m && gt_buf && !gal_thm_exists(pr_m)) { int sh = pl_slot_of(ser_show), st = 0; while (st == (int)slot || st == sh) st++;   /* PL18: staging = volny slot kruhu */
                 gal_thumb_save_img((const uint8_t *)(((uint32_t)pr_ring[slot] & ~0x40000000u) + PL_DOFF()), pr_ring[st], pr_m, 1); gal_play_n++; }   /* GL7 */
@@ -1502,6 +1532,7 @@ static void pl_session(void)
     PL_T("pred proudem");
     /* proud */
     pr_stop = 0; pr_ok = pr_bad = pr_rsum = pr_rmax = pr_dsum = pr_dmax = pr_tsum = pr_tmax = pr_last_err = pr_loops = 0;
+    tl_n = 0; tr_n = 0; tl_wsum = tl_ovsum = tl_cnt = 0; tl_ok0 = 0;   /* PB1 */
     rd_wait = dc_wait = 0; pl_skip = 0; pl_gen++; pl_play_ms = pl_play_shown = pl_play_gap = 0;
     for (int q = 0; q < 2; q++) { rd_ms_min[q] = 0xFFFFFFFFu; for (int b = 0; b < 6; b++) rd_hist[q][b] = 0; }
     ser_show = (uint32_t)pr_ring[0] & ~0x40000000u; ser_show_last = 0; ser_show_new = 0; ser_shown_n = 0;
@@ -1530,6 +1561,8 @@ static void pl_session(void)
         SP("VERDIKT PL1: %d s | dekodovano %d (%d.%d sn/s), chyb %d (posl. %d) | dekod prum %d max %d us | preskoceno (realny cas) %d, pozde %d | smycek %d | displej %d sn., novych %d\n",
            (int)(dt / 1000u), (int)pr_ok, (int)(pr_ok * 1000u / dt), (int)((pr_ok * 10000u / dt) % 10u), (int)pr_bad, (int)pr_last_err, (int)(pr_dsum / n), (int)pr_dmax,
            (int)pl_skip, (int)pl_late, (int)pr_loops, (int)ser_shown_n, (int)ser_show_new);
+        SP("PB1 DEKODER (cele sezeni): volani dec_live prum %d max %d ms, HW prum %d ms\n", (int)(pr_tsum / n), (int)pr_tmax, (int)(pr_dsum / n / 1000u));
+        pb1_dump("konec sezeni");
         for (int q = 0; q < 2; q++) {
             SP("CTENI %s: OK %d chyb %d, prum %d max %d ms | rezim %d%s | reopen %d | po rezimech (cele/1M/256k/64k) OK %d/%d/%d/%d chyb %d/%d/%d/%d navrat %d/%d/%d/%d\n",
                q ? "B (SD .M00)" : "A (CF)", (int)rd_n[q], (int)rd_bad[q], rd_n[q] ? (int)(rd_ms_sum[q] / rd_n[q]) : 0, (int)rd_ms_max[q], (int)rd_mode[q], rd_dead[q] ? " MRTVE" : "", (int)rd_reopen[q],
