@@ -1033,6 +1033,11 @@ static volatile uint32_t is13_cache = 0;   /* B1508: zivy 6804 = rezim 1x3 (ctl 
 /* FX37 (07.10.): FX36 = 16:9 30 s plynule (lcd = sw, dvd 0), pak zamrz s ZDRAVYM ch4 a developem 25 celych/s (fz 7) ⇒ develop zpracovava STARA data.
  * Vstup developu = pyramida/Shrek zapisovaci kanaly 0x13/0x14 (C0F26308/C0F26408; 26.09. SHREK1[W]/SHREK2[W] nedobehl). Po snimcich: ukazatel beze zmeny = kanal stal. */
 static volatile uint32_t fx37_s13 = 0, fx37_s14 = 0;
+/* FX56 (08.10., FX55: 1. beh „laggy“ od startu — sady pyramidy A/B se opakuji po dvou, s13 6–12/s, pak zviseni Shreku ve 46 s;
+ * 2. beh s13 0/s, 246 s bez zaseku; zdrave FIRE ~0–0,6/s) ⇒ opakovani pyramidy za posledni s je kriterium zdravi FIRE: > PYR_REP_MAX
+ * ⇒ nezdravy ⇒ boot screen / PL80 udela reinit LV (jako u malo celych snimku). */
+static volatile uint32_t pyr_rep_s = 0;
+#define PYR_REP_MAX 3u
 /* FX38 (07.10.): FX37 zachytil zamrz — 0x13/0x14 stoji od te same sekundy jako ch4 (#8), p13 = PRESNY konec L0 (0x8DFF00 = 2272 r. × 4096) ⇒ kanal dopsal snimek
  * a uz nebyl znovu spusten. Po snimcich pri STOP: bezi-li 0x13/0x14 (C0F26300/C0F26400 bit 0) a posunul-li se vstup prepro ch 0x18 (C0F26808). */
 static volatile uint32_t fx38_r13 = 0, fx38_r14 = 0, fx38_m18 = 0;
@@ -1103,7 +1108,8 @@ static volatile uint32_t wd_frozen = 0, e3_left, e2_arm;   /* PLAY4e */
  * Jedine kriterium pro boot screen, obnovu po REC (pr_state) a api healthy (drive 3 kopie, R8). */
 static inline int fire_healthy(void)
 {
-    return pset_armed && decl_gate() && dv_s_full >= FIRE_FULL_MIN && dv_lastrows >= LM->rows_full && dv_lastrows != 0xFFFFu && !wd_frozen;
+    return pset_armed && decl_gate() && dv_s_full >= FIRE_FULL_MIN && dv_lastrows >= LM->rows_full && dv_lastrows != 0xFFFFu && !wd_frozen
+        && pyr_rep_s <= PYR_REP_MAX;   /* FX56 */
 }
 static volatile uint32_t fz_half = 0;   /* CL10: 1 = stoji horni cast (r. < 1318), 2 = stoji spodni (>= 1318) — jen hlidac */
 /* MOD56: vadny (roztrzeny) snimek k zahodit v mlv_lite PRED kompresi — mlv_rec_skip_frames je exportovana (mlv_snd ji vola),
@@ -4850,11 +4856,12 @@ static void fg_step(void)
             fg_self = 0; } }
     if (hdr && n == done) return;
     fg_self = 1;
-    FILE *f = hdr ? FIO_CreateFileOrAppend("ML/LOGS/FIOGRD.TXT") : FIO_CreateFile("ML/LOGS/FIOGRD.TXT");
+    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/FIOGRD.TXT");   /* FX56: pripojovat (FX55: 2. zapnuti prepsalo zaznam 1. vypnuti) */
     if (f) {
-        if (!hdr) { char b[240]; int k = snprintf(b, sizeof(b), "FX49 HLIDAC KARTY | okno t=%d (vypinac ev %d, shutreq %d) | FX55 stav pri vypinaci %x (1 lv 2 pau 4 r13 8 r14 10 c13 20 c14 40 ch4 80 shutreq) | hacky C/O/W/X %d %d %d %d (ins %x %x %x %x) | lvfix ref &fg_rec %x &rl_task %x\n--- %d operaci PRED oknem:\n",
-                (int)w, (int)fx_pwr_ev, (int)ml_shutdown_requested, (unsigned)fg_st0, fg_ret[0], fg_ret[1], fg_ret[2], fg_ret[3], (unsigned)fg_ins[0], (unsigned)fg_ins[1], (unsigned)fg_ins[2], (unsigned)fg_ins[3],
+        if (!hdr) { char b[480]; int k = snprintf(b, sizeof(b), "=== %s FX49 HLIDAC KARTY | okno t=%d (vypinac ev %d, shutreq %d) | FX55 stav pri vypinaci %x (1 lv 2 pau 4 r13 8 r14 10 c13 20 c14 40 ch4 80 shutreq) | hacky C/O/W/X %d %d %d %d (ins %x %x %x %x) | lvfix ref &fg_rec %x &rl_task %x\n--- %d operaci PRED oknem:\n",
+                LVFIX_BUILD, (int)w, (int)fx_pwr_ev, (int)ml_shutdown_requested, (unsigned)fg_st0, fg_ret[0], fg_ret[1], fg_ret[2], fg_ret[3], (unsigned)fg_ins[0], (unsigned)fg_ins[1], (unsigned)fg_ins[2], (unsigned)fg_ins[3],
                 (unsigned)&fg_rec, (unsigned)&rl_task, 24);
+            if (k > (int)sizeof(b) - 1) k = (int)sizeof(b) - 1;
             FIO_WriteFile(f, b, k);
             uint32_t s = n > FG_N ? n - FG_N : 0, pre = s;
             for (uint32_t i = s; i < n; i++) { if ((int32_t)(fg_d[i % FG_N].t - w) < 0) pre = i + 1; }   /* konec „pred oknem“ */
@@ -6321,6 +6328,7 @@ static void hm_lv_step(uint32_t now)
         e->lvp = (uint8_t)((lv ? 1 : 0) | (LV_PAUSED ? 2 : 0) | (RECORDING ? 4 : 0)); e->fz = (uint8_t)(wd_frozen | (fz_half << 1));
         e->lcd = (uint8_t)(fx36_lcd - lc1); e->dvd = (uint8_t)(fx36_dvd - dd1); lc1 = fx36_lcd; dd1 = fx36_dvd;   /* FX36 */
         e->s13 = (uint8_t)(fx37_s13 - a1); e->s14 = (uint8_t)(fx37_s14 - c1); a1 = fx37_s13; c1 = fx37_s14; e->p13 = MEM(0xC0F26308u);   /* FX37 */
+        pyr_rep_s = e->s13;   /* FX56: kriterium zdravi */
         e->r13 = (uint8_t)(fx38_r13 - r1); e->r14 = (uint8_t)(fx38_r14 - q1); e->m18 = (uint8_t)(fx38_m18 - m1); r1 = fx38_r13; q1 = fx38_r14; m1 = fx38_m18;
         e->c13 = (uint8_t)(fx38_c13 - k1); e->c14 = (uint8_t)(fx38_c14 - k2); k1 = fx38_c13; k2 = fx38_c14;   /* FX38b */
         e->lmax = (uint16_t)(lat_smax_s > 65535 ? 65535 : lat_smax_s); lat_smax_s = 0;   /* FX55: max |odchylka STOPu| za s */
@@ -6754,7 +6762,7 @@ static void rl_task(void *unused)
                                                                         * pr_state viselo do 10 s ⇒ „Saving“ (PL83 zamek) i LVR zapis ~10 s */
         if (pr_state == 1 && now - pr_t >= 2200u && lv && !LV_PAUSED && lvfix_on && lv_dispsize == 1) {
             int healthy = fire_healthy();
-            if (!pr_full0) { pr_full0 = dv_s_full | 0x10000u; pr_rows0 = dv_lastrows; pr_why = (uint32_t)(!pset_armed) | ((uint32_t)!decl_gate() << 1) | ((uint32_t)(dv_s_full < FIRE_FULL_MIN) << 2) | ((uint32_t)(dv_lastrows < 2200u || dv_lastrows == 0xFFFFu) << 3) | ((uint32_t)wd_frozen << 4); }
+            if (!pr_full0) { pr_full0 = dv_s_full | 0x10000u; pr_rows0 = dv_lastrows; pr_why = (uint32_t)(!pset_armed) | ((uint32_t)!decl_gate() << 1) | ((uint32_t)(dv_s_full < FIRE_FULL_MIN) << 2) | ((uint32_t)(dv_lastrows < 2200u || dv_lastrows == 0xFFFFu) << 3) | ((uint32_t)wd_frozen << 4) | ((uint32_t)(pyr_rep_s > PYR_REP_MAX) << 5); }
             if (healthy) pr_state = 0;
             else if (lv_bounce()) { pr_bounce = 1; pr_state = 2; pr_t = now; }
             else if (now - pr_t >= 10000u) pr_state = 0;              /* menu otevrene apod. ⇒ vzdat */
