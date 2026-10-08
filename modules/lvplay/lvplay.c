@@ -1808,11 +1808,35 @@ static void pl_dec_tick(void)   /* DC2: decimace jen pri prehravani 1x3 klipu v 
     lf->hw_rd((uint32_t)want, want > 1 ? pl_dec_row0 : 0); pl_dec_set = want;
     if (want > 1 && pl_revealed) pl_dec_bars();
 }
+/* PU1 (08.10., user: lišty přehrávače PRŮHLEDNĚ přes obraz, nahoře 32 / dole 48 px, ideál ~20 % krytí) — TEST úrovní krytí palety.
+ * DIGIC 5 paleta: horní bajt = krytí (ML bmp.c: RGBA alfa 0x80 → 0x00000000, alfa 0xFF → 0x03000000, 0x00FC0000 = průhledná; Canon
+ * šedé 0x01200000/0x01120000); přesné % neznámé ⇒ 6 pruhů A–F přes přehrávané video, user vybere. Indexy 27–32 (Canon ani ML je nepoužívá). */
+/* LCD_Palette[] deklaruje bmp.h (uint32_t) */
+static int pl_optest = 0;
+#define PU_SLOT0 27
+static const uint32_t pu_val[6] = { 0x00000000u, 0x01000000u, 0x02000000u, 0x03000000u, 0x01100000u, 0x00100000u };
+static void pu_palette(void)
+{
+    for (int k = 0; k < 6; k++) { int i = PU_SLOT0 + k; LCD_Palette[i * 3 + 2] = pu_val[k];
+        EngDrvOut(LCD_Palette[i * 3], pu_val[k]); EngDrvOut(LCD_Palette[i * 3 + 0x300], pu_val[k]); }
+}
+static void pu_draw(uint32_t now)
+{
+    static uint32_t lt = 0; static int on = 0;
+    if (!pl_optest) { if (on) { on = 0; bmp_fill(COLOR_EMPTY, 0, 60, 720, 6 * 52); } return; }
+    if (on && now - lt < 500u) return;
+    lt = now; on = 1; pu_palette();
+    static const char *lab = "ABCDEF";
+    for (int k = 0; k < 6; k++) { int y = 64 + k * 52; char t[4] = { lab[k], 0, 0, 0 };
+        bmp_fill(PU_SLOT0 + k, 0, y, 720, 40);
+        bmp_printf(FONT(FONT_MED, COLOR_WHITE, PU_SLOT0 + k), 16, y + 8, "%s  %08x", t, (unsigned)pu_val[k]); }
+}
 static void pl_draw(uint32_t now)
 {
     pl_dec_tick();
     if (pl_clear) { pl_clear = 0; if (!gui_menu_shown() && !xs_on) bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); return; }
     if (!pl_on || gui_menu_shown() || !lv) return;
+    if (pl_streaming && pl_revealed) pu_draw(now);   /* PU1 */
     {   static int qc = 0; if (pl_quit) { if (!qc) { qc = 1;
             if (!xs_on && pl_relaunch < 0 && pl_xm_active && crop_mood_play(0x800) > 0) { display_off(); pl_xm_dark = 1; }   /* PX5: odchod se zmenou rezimu = jako odchod z ML menu (CM40): displej hned zhasnout, LV az ciste */
             else if (!xs_on) bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); } return; } qc = 0; }
@@ -2100,6 +2124,7 @@ static struct menu_entry lvplay_menu[] = {
         { .name = "1x3 in 1080p", .priv = &pl_dec13, .max = 1, .choices = CHOICES("OFF", "ON (test)"), .help = "TEST: plays 1x3 clips in 1080p LiveView, every 3rd row (square pixels, no desqueeze).", .help2 = "Less work for the camera; picture has 1/3 of the vertical resolution." },
         { .name = "Clip",     .select = pl_sel_sel, .update = pl_sel_upd, .help = "Clips on CF, newest first. +SD = card spanning (.M00 on SD)." },
         { .name = "Speed", .priv = &pl_rt, .max = 1, .choices = CHOICES("all frames", "real time"), .help = "Real time: skips frames the decoder cannot keep up with. All frames: slower, every frame." },
+        { .name = "Bar opacity test", .priv = &pl_optest, .max = 1, .help = "TEST: 6 labelled black stripes A-F over the playing clip, each a different transparency.", .help2 = "Tell which one looks best for the player bars (goal ~20 % cover)." },
         { .name = "Loop",   .priv = &pl_loop, .max = 1, .choices = CHOICES("OFF", "ON"), .help = "OFF: stops on the last frame (SET = play again)." },
         { .name = "SD clock",  .priv = &pl_sdclk, .max = 2, .choices = CHOICES("160 MHz (OC)", "96 MHz playback", "TEST 160 alt"), .help = "Reading .M00 from SD at 160 MHz causes errors (1-3 s recovery each).", .help2 = "96 MHz only during playback, back to 160 MHz for recording." },
         { .name = "CPU usage", .priv = &show_cpu_usage_flag, .max = 3, .choices = CHOICES("OFF", "Percentage", "Busy tasks (ABS)", "Busy tasks (REL)"), .help = "Same as Debug > Show CPU usage." },
