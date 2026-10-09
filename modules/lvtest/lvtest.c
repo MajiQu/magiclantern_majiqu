@@ -243,7 +243,10 @@ static void t0_tick(uint32_t now)
 {
     if (st == ST_OFF || st == ST_DONE) return;
     if (st != ST_ARM && gui_menu_shown()) { t0_abort("menu otevreno", now); return; }
-    if (st != ST_ARM && !lv) { t0_abort("neni LiveView", now); return; }
+    {   static uint32_t nolv = 0;   /* T1b: po REC lvfix obnovi visici Shrek restartem LV (lv kratce 0) — T1 tim skoncil; prerusit az po 20 s bez LV */
+        if (lv || st == ST_ARM) nolv = 0;
+        else if (!nolv) nolv = now | 1u;
+        else if (now - nolv > 20000u) { nolv = 0; t0_abort("neni LiveView 20 s", now); return; } }
     struct lvplay_tstat s; T->stat(&s);
     switch (st) {
     case ST_ARM:   /* po zavreni menu 3 s klid */
