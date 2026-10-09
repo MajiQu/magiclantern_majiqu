@@ -6239,6 +6239,7 @@ static volatile uint32_t dec_mask, dec_wrp, dec_wrr, dec_rdp, dec_rdr;
 /* FX67 (09.10., PB2: RAW zobrazovaneho slotu 0/0/0 a LCD cerne, prestoze dekoder hlasi OK za plnych 48 ms) — kam dekoder skutecne zapsal:
  * cil, WR kanal, ukazatel WR po SetEDmac (pred START) a po dokonceni, stav WR; + pokusy/cas TryLock (PB1: rezie uvnitr dec_live). Chovani beze zmeny. */
 static volatile uint32_t dec_dst, dec_wrch_used, dec_wrp0, dec_tl_n, dec_tl_us;
+static volatile uint32_t dec_rcon_fix = 0;   /* FX70: kolikrat se vracelo cteci pripojeni dekoderu (C0F050F4 / C0F05034) */
 void enter_play_mode(void); void exit_play_qr_mode(void); void force_liveview(void); int is_play_mode(void);
 /* SER4: own = vlastni zamek + RD2B/WR21 (jinak presne ML mlv_play: Canon zamek + RD0A/WR2, ale zamceny TryLockem ⇒ nemuze uviznout);
  * pitch = 0 ⇒ rozteč z Setupu (W·14/8), jinak SetEDmac(WR) s off1b = pitch − xb */
@@ -6285,6 +6286,11 @@ static int ser_decode(uint8_t *src_unc, uint32_t src_sz, uint8_t *dst_unc, uint3
     uint32_t wb = (wr >> 4 == 0 ? 0xC0F04000u : wr >> 4 == 1 ? 0xC0F26000u : 0xC0F30000u) + ((wr & 0xFu) << 8);
     uint32_t rb = (rd >> 4 == 0 ? 0xC0F04000u : rd >> 4 == 1 ? 0xC0F26000u : 0xC0F30000u) + ((rd & 0xFu) << 8);
     dec_dst = (uint32_t)dst_unc; dec_wrch_used = wr;   /* FX67 */
+    /* FX70 (09.10. noc, OPRAVA prazdnych nahravek po prehravani): FX69 otisk ve 2 bootech, 14/14 srovnani — jediny TRVALY rozdil po
+     * prehrani je C0F050F4 (cteci pripojeni 0x35 = C0F05020 + 4·0x35, hodnota = index RD) 0 ⇒ 0xF: Setup sem pripoji nas RD 0x2B
+     * (zamek 0x30035 = RCon53) a Cleanup ho nevraci ⇒ kazda dalsi nahravka = LJ92 jednolite plochy (5 b/px) az do restartu.
+     * Pripojeni (0x35, jinak 0x05 — stejna podminka jako v zamku ser_lock_for) se po dekodu vraci na hodnotu pred Setupem. */
+    uint32_t rcon_reg = 0xC0F05020u + 4u * (MEM(0x31D9Cu) ? 0x35u : 0x05u), rcon_val = (uint32_t)shamem_read(rcon_reg);
     dec_args_t a = { dst_unc, 4, 1, 0, (int)W, 0, 0, (int)H, 0 };
     int ctx = 0, err = 0;
     dec_rd_n = 0;
@@ -6315,6 +6321,7 @@ static int ser_decode(uint8_t *src_unc, uint32_t src_sz, uint8_t *dst_unc, uint3
     uint32_t t1 = (uint32_t)get_us_clock();
     dec_mask = MEM(0x3131Cu); dec_wrp = MEM(wb + 8u); dec_wrr = MEM(wb); dec_rdp = MEM(rb + 8u); dec_rdr = MEM(rb);
     DEC_CLEANUP();
+    if ((uint32_t)shamem_read(rcon_reg) != rcon_val) { EngDrvOut(rcon_reg, rcon_val); dec_rcon_fix++; }   /* FX70 */
     MEM(0x31314u) = m14; MEM(0x31324u) = m24; MEM(0x31328u) = m28;
     p0_take(2);
     *lk_out = ((uint32_t *)lock)[1];                              /* 2 = zamceno, 3 = volno */
@@ -6751,7 +6758,9 @@ static void api_session(int on)   /* sezeni prehravace: HW cesta „serie“ (se
 {
     if (on && !ot69_lv.have) ot69_take(&ot69_lv);   /* FX69: reference LV pred 1. prehranim (LV jeste beze zmen) */
     if (on) { ser_vi = 0; ser_abort = 0; ser_nv = 1; ser_t_start = (uint32_t)get_ms_clock(); e43_set = 0; hr_step = 1; hr_n = 0; hr_skip = 0; hr_row0 = 0; sp_cl = cl != 0; ser_on = 1; }   /* PL87: e43 nezdedit z minuleho sezeni */
-    else { if (hr_n || hr_skip) SP("DC2 sezeni: snimku decimovano %d, mimo RAM (bez decimace) %d\n", (int)hr_n, (int)hr_skip); hr_step = 1; ser_on = 0; sp_cl = 0; }
+    else { if (hr_n || hr_skip) SP("DC2 sezeni: snimku decimovano %d, mimo RAM (bez decimace) %d\n", (int)hr_n, (int)hr_skip);
+           SP("FX70 cteci pripojeni dekoderu %x vraceno %d x (C0F050F4 ted %x)\n", (unsigned)(0xC0F05020u + 4u * (MEM(0x31D9Cu) ? 0x35u : 0x05u)), (int)dec_rcon_fix, (unsigned)shamem_read(0xC0F050F4u));
+           dec_rcon_fix = 0; hr_step = 1; ser_on = 0; sp_cl = 0; }
 }
 static ser_var_t api_v;
 static int api_stream_begin(const char *name, uint32_t frames) { api_v = ser_TB1; api_v.fl |= SV_SEQ; api_v.frames = frames; api_v.name = name; return ser_var_begin(&api_v); }
