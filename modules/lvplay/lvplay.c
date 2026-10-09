@@ -1293,9 +1293,10 @@ static int32_t pb2_w0[PB2_N], pb2_w1[PB2_N]; static uint8_t pb2_wst[PB2_N];
  * ⇒ dekoder vyrobil nuly; HW cas ∝ pixelum (rozmery ze Setupu) ⇒ cas nic nedokazuje). CO DOSTAL NA VSTUPU: velikost, prvni bajty,
  * hlavicka LJ92 SOF3 (presnost P, vyska Y, sirka X, slozek Nf), promile nul v prvnich 4 kB. Zdroj se cte, dokud ho drzi dekoder (pl_bst 3). */
 static uint32_t pb4_sz, pb4_b0, pb4_b4, pb4_zm, pb4_P, pb4_Y, pb4_X, pb4_Nf; static int pb4_have = 0;
+static uint32_t pb4c_n, pb4c_min, pb4c_max;   /* T1: velikosti snimku u vzorku prave hraneho klipu (stejne vsechny ⇒ prazdny klip: 5 b/px, 09.10.) */
 static uint32_t pb2_ssz[PB2_N], pb2_sb0[PB2_N], pb2_sb4[PB2_N]; static uint16_t pb2_szm[PB2_N], pb2_sY[PB2_N], pb2_sX[PB2_N]; static uint8_t pb2_sP[PB2_N], pb2_sNf[PB2_N];
 static uint32_t pb2s_n, pb2s_rz, pb2s_lb, pb2s_ra, pb2s_rl, pb2s_ya, pb2s_yl; static int32_t pb2s_wr, pb2s_wexp;
-static void pb2_sess_reset(void) { pb2_n = 0; pb2_last = 0; pb2s_n = pb2s_rz = pb2s_lb = pb2s_ra = pb2s_rl = pb2s_ya = pb2s_yl = 0; pb2s_wr = pb2s_wexp = 0; }
+static void pb2_sess_reset(void) { pb2_n = 0; pb2_last = 0; pb4c_n = pb4c_min = pb4c_max = 0; pb2s_n = pb2s_rz = pb2s_lb = pb2s_ra = pb2s_rl = pb2s_ya = pb2s_yl = 0; pb2s_wr = pb2s_wexp = 0; }
 static void pb2_raw(const uint8_t *img, uint32_t W, uint32_t H, uint32_t q)   /* img = pixel (0,0), roztec D_PITCH */
 {
     uint32_t v[8], lo = 0xFFFFu, hi = 0, a = 0, l = 0;
@@ -1343,7 +1344,9 @@ static void pb2_step(const uint8_t *img, uint32_t k, uint32_t slot)   /* po zobr
     pb2_t[q] = now - pl_t_start; pb2_k[q] = (uint16_t)k; pb2_sl[q] = (uint8_t)slot; pb2_nk[q] = (uint8_t)pl_nkeys;
     pb2_raw(img, pl_W, pl_H, q); pb2_yuv(q);
     pb2_ssz[q] = pb4_have ? pb4_sz : 0; pb2_sb0[q] = pb4_b0; pb2_sb4[q] = pb4_b4; pb2_szm[q] = (uint16_t)pb4_zm;   /* PB4 */
-    pb2_sY[q] = (uint16_t)pb4_Y; pb2_sX[q] = (uint16_t)pb4_X; pb2_sP[q] = (uint8_t)pb4_P; pb2_sNf[q] = (uint8_t)pb4_Nf; pb4_have = 0;
+    pb2_sY[q] = (uint16_t)pb4_Y; pb2_sX[q] = (uint16_t)pb4_X; pb2_sP[q] = (uint8_t)pb4_P; pb2_sNf[q] = (uint8_t)pb4_Nf;
+    if (pb4_have) { if (!pb4c_n || pb4_sz < pb4c_min) pb4c_min = pb4_sz; if (pb4_sz > pb4c_max) pb4c_max = pb4_sz; pb4c_n++; }
+    pb4_have = 0;
     {   uint32_t d[10] = { 0 }; lf->dec_diag(d, 10);   /* FX67: posledni dekod = prave zobrazeny snimek */
         pb2_w0[q] = (int32_t)((d[2] & 0x3FFFFFFFu) - (d[0] & 0x3FFFFFFFu)); pb2_w1[q] = (int32_t)((d[3] & 0x3FFFFFFFu) - (d[0] & 0x3FFFFFFFu)); pb2_wst[q] = (uint8_t)d[4];
         pb2s_wr = pb2_w1[q]; pb2s_wexp = (int32_t)((pl_H - 1u) * D_PITCH + pl_W * 14u / 8u); }
@@ -1361,7 +1364,7 @@ static void pb2_dump(void)
                pb2_rmn[q], pb2_ra[q], pb2_rmx[q], pb2_rl[q], pb2_ya[q], pb2_yl[q], pb2_nk[q], (int)pb2_w0[q], (int)pb2_w1[q], pb2_wst[q],
                (int)pb2_ssz[q], (unsigned)pb2_sb0[q], (unsigned)pb2_sb4[q], pb2_szm[q], pb2_sP[q], pb2_sX[q], pb2_sY[q], pb2_sNf[q]); }
         SP("PB2 souhrn (%d vzorku): RAW prum %d lok %d | LCD Y prum %d lok %d\n", (int)pb2_n, (int)(ra / pb2_n), (int)(rl / pb2_n), (int)(ya / pb2_n), (int)(yl / pb2_n)); }
-    pb2_n = 0; pb2_last = 0;
+    pb2_n = 0; pb2_last = 0; pb4c_n = pb4c_min = pb4c_max = 0;   /* T1: velikosti za klip */
 }
 /* PB1: vypis casove osy posledniho klipu (pri prepnuti klipu a na konci sezeni) + nulovani */
 static void pb1_dump(const char *tag)
@@ -2614,11 +2617,13 @@ static void tapi_stat(struct lvplay_tstat *s)
     s->pb2_n = pb2s_n; s->pb2_rzero = pb2s_rz; s->pb2_lblack = pb2s_lb;
     s->pb2_ra = pb2s_ra; s->pb2_rl = pb2s_rl; s->pb2_ya = pb2s_ya; s->pb2_yl = pb2s_yl;
     s->wr_rel = pb2s_wr; s->wr_exp = pb2s_wexp;
+    s->pb4_n = pb4c_n; s->pb4_min = pb4c_min; s->pb4_max = pb4c_max;
     snprintf(s->why, sizeof(s->why), "%s", pl_on || !pl_why[0] ? pl_stat : pl_why);
 }
+static int tapi_find(const char *name) { for (int i = 0; i < ser_nmlv; i++) if (!strcmp(pl_base(ser_mlv[i].path), name)) return i; return -1; }
 static const struct lvplay_tapi lvplay_tapi_v1 = {
     .ver = LVPLAY_TAPI_VER, .set_tick = tapi_set_tick, .clips = tapi_clips, .clip = tapi_clip, .play = tapi_play,
-    .goto_clip = tapi_goto_clip, .quit = tapi_quit, .stat = tapi_stat,
+    .goto_clip = tapi_goto_clip, .quit = tapi_quit, .stat = tapi_stat, .find = tapi_find,
 };
 const struct lvplay_tapi *lvplay_get_tapi(int ver) { return ver == LVPLAY_TAPI_VER ? &lvplay_tapi_v1 : 0; }   /* poradi initu modulu neni dane ⇒ bez podminky na lf (akce lf kontroluji) */
 

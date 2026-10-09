@@ -8,7 +8,7 @@
 #ifndef LVPLAY_TAPI_H
 #define LVPLAY_TAPI_H
 
-#define LVPLAY_TAPI_VER 1
+#define LVPLAY_TAPI_VER 2   /* T02→T1: + find, + pb4 velikosti snimku klipu */
 
 enum { TK_NONE = 0, TK_57 = 1, TK_41 = 2, TK_NAT = 3 };   /* typ klipu: 1x3 2.46 (5.7K), 1x3 16:9 (4.1K), nativ 1080p */
 
@@ -27,6 +27,7 @@ struct lvplay_tstat {
     uint32_t pb2_n, pb2_rzero, pb2_lblack;   /* PB2 vzorku v sezeni, z toho RAW prazdny (max 0) / LCD cerne (Y prum < 8) */
     uint32_t pb2_ra, pb2_rl, pb2_ya, pb2_yl; /* SOUCTY za sezeni (prumer = soucet / pb2_n; tester pocita rozdily po usecich) */
     int32_t wr_rel, wr_exp;              /* FX67: ukazatel WR dekoderu po poslednim vzorkovanem dekodu − cil; ocekavany konec */
+    uint32_t pb4_n, pb4_min, pb4_max;    /* PB4: velikost snimku (B) u vzorku PB2 PRAVE HRANEHO klipu — min == max u >= 5 vzorku ⇒ klip prazdny */
     char why[64];                        /* proc nejde spustit / stav */
 };
 
@@ -39,6 +40,7 @@ struct lvplay_tapi {
     void (*goto_clip)(int i);                /* za proudu: jako ▲▼ na klip i (jiny typ klipu ⇒ restart sezeni v jinem rezimu) */
     void (*quit)(void);                      /* za sezeni: jako MENU */
     void (*stat)(struct lvplay_tstat *s);
+    int  (*find)(const char *name);          /* v2: index klipu podle jmena (M09-1706.MLV), -1 = neni; bez cteni karty */
 };
 
 const struct lvplay_tapi *lvplay_get_tapi(int ver);
