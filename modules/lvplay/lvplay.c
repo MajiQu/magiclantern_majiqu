@@ -30,6 +30,7 @@
 #include <edmac.h>
 #include <powersave.h>
 #include "../lvfix/lvfix_api.h"
+#include "lvplay_tapi.h"
 
 #ifndef LVPLAY_BUILD
 #define LVPLAY_BUILD "dev"
@@ -656,6 +657,7 @@ static volatile uint32_t pl_bt[PL_NSB];   /* cas, kdy ctecka buffer dokoncila */
 static uint16_t tl_k[TL_N], tl_ck[TL_N], tl_w[TL_N], tl_tt[TL_N], tl_hw[TL_N], tl_age[TL_N], tl_fl[TL_N]; static uint32_t tl_t[TL_N], tl_n = 0;
 static uint16_t tr_k[TL_N], tr_dt[TL_N], tr_ck[TL_N]; static uint8_t tr_fi[TL_N]; static uint32_t tr_t[TL_N]; static volatile uint32_t tr_n = 0;
 static uint32_t tl_wsum = 0, tl_ovsum = 0, tl_cnt = 0; static volatile uint32_t tl_ok0 = 0;   /* pr_ok pri startu klipu */   /* stav 0 volny, 1 plni se, 2 plny, 3 dekoduje */
+static uint8_t tl_lk[TL_N], tl_lkm[TL_N]; static uint32_t tl_lksum = 0, tl_lkus = 0;   /* FX67: pokusu TryLock a ms v nem (lf->dec_diag) */
 static volatile int32_t pl_want_k = 0, rd_pos[2] = { -1, -1 };
 static volatile uint32_t rd_pgen[2];   /* generace, ke ktere patri rd_pos */
 static volatile int pl_hold = 0, rd_idle[2] = { 1, 1 }, rd_live[2] = { 0, 0 };
@@ -1285,6 +1287,10 @@ static void au_session_end(void)   /* uloha prehravace, po konci proudu */
 #define PB2_N 64
 static uint32_t pb2_t[PB2_N], pb2_n = 0, pb2_last = 0, pb2_vw = 0, pb2_vh = 0, pb2_vp = 0, pb2_va = 0;
 static uint16_t pb2_k[PB2_N], pb2_rmn[PB2_N], pb2_ra[PB2_N], pb2_rmx[PB2_N], pb2_rl[PB2_N]; static uint8_t pb2_sl[PB2_N], pb2_ya[PB2_N], pb2_yl[PB2_N], pb2_nk[PB2_N];
+/* FX67: kam dekoder zapsal (lf->dec_diag): ukazatel WR pred START / po dokonceni − cil (dst), stav WR; souhrn sezeni pro lvtest */
+static int32_t pb2_w0[PB2_N], pb2_w1[PB2_N]; static uint8_t pb2_wst[PB2_N];
+static uint32_t pb2s_n, pb2s_rz, pb2s_lb, pb2s_ra, pb2s_rl, pb2s_ya, pb2s_yl; static int32_t pb2s_wr, pb2s_wexp;
+static void pb2_sess_reset(void) { pb2_n = 0; pb2_last = 0; pb2s_n = pb2s_rz = pb2s_lb = pb2s_ra = pb2s_rl = pb2s_ya = pb2s_yl = 0; pb2s_wr = pb2s_wexp = 0; }
 static void pb2_raw(const uint8_t *img, uint32_t W, uint32_t H, uint32_t q)   /* img = pixel (0,0), roztec D_PITCH */
 {
     uint32_t v[8], lo = 0xFFFFu, hi = 0, a = 0, l = 0;
@@ -1318,14 +1324,21 @@ static void pb2_step(const uint8_t *img, uint32_t k, uint32_t slot)   /* po zobr
     uint32_t q = pb2_n++; pb2_last = now;
     pb2_t[q] = now - pl_t_start; pb2_k[q] = (uint16_t)k; pb2_sl[q] = (uint8_t)slot; pb2_nk[q] = (uint8_t)pl_nkeys;
     pb2_raw(img, pl_W, pl_H, q); pb2_yuv(q);
+    {   uint32_t d[10] = { 0 }; lf->dec_diag(d, 10);   /* FX67: posledni dekod = prave zobrazeny snimek */
+        pb2_w0[q] = (int32_t)((d[2] & 0x3FFFFFFFu) - (d[0] & 0x3FFFFFFFu)); pb2_w1[q] = (int32_t)((d[3] & 0x3FFFFFFFu) - (d[0] & 0x3FFFFFFFu)); pb2_wst[q] = (uint8_t)d[4];
+        pb2s_wr = pb2_w1[q]; pb2s_wexp = (int32_t)((pl_H - 1u) * D_PITCH + pl_W * 14u / 8u); }
+    pb2s_n++; if (!pb2_rmx[q]) pb2s_rz++; if (pb2_ya[q] < 8u) pb2s_lb++;
+    pb2s_ra += pb2_ra[q]; pb2s_rl += pb2_rl[q]; pb2s_ya += pb2_ya[q]; pb2s_yl += pb2_yl[q];
 }
 static void pb2_dump(void)
 {
     if (pb2_n) { uint32_t ra = 0, rl = 0, ya = 0, yl = 0;
-        SP("PB2 OBRAZ (t ms od startu | k snimek, s slot | RAW min/prum/max, lok = prum. |p(x)-p(x+2)| | LCD Y prum, lok | nk = klaves dosud) LCD %dx%d roztec %d @%x:\n",
-           (int)pb2_vw, (int)pb2_vh, (int)pb2_vp, (unsigned)pb2_va);
+        SP("PB2 OBRAZ (t ms od startu | k snimek, s slot | RAW min/prum/max, lok = prum. |p(x)-p(x+2)| | LCD Y prum, lok | nk = klaves dosud"
+           " | W = ukazatel WR dekoderu pred START → po konci, minus cil; ocekavany konec +%d; st = stav WR) LCD %dx%d roztec %d @%x:\n",
+           (int)((pl_H - 1u) * D_PITCH + pl_W * 14u / 8u), (int)pb2_vw, (int)pb2_vh, (int)pb2_vp, (unsigned)pb2_va);
         for (uint32_t q = 0; q < pb2_n; q++) { ra += pb2_ra[q]; rl += pb2_rl[q]; ya += pb2_ya[q]; yl += pb2_yl[q];
-            SP(" %d k%d s%d | R %d/%d/%d lok %d | Y %d lok %d | nk %d\n", (int)pb2_t[q], pb2_k[q], pb2_sl[q], pb2_rmn[q], pb2_ra[q], pb2_rmx[q], pb2_rl[q], pb2_ya[q], pb2_yl[q], pb2_nk[q]); }
+            SP(" %d k%d s%d | R %d/%d/%d lok %d | Y %d lok %d | nk %d | W %d → %d st %x\n", (int)pb2_t[q], pb2_k[q], pb2_sl[q], pb2_rmn[q], pb2_ra[q], pb2_rmx[q], pb2_rl[q],
+               pb2_ya[q], pb2_yl[q], pb2_nk[q], (int)pb2_w0[q], (int)pb2_w1[q], pb2_wst[q]); }
         SP("PB2 souhrn (%d vzorku): RAW prum %d lok %d | LCD Y prum %d lok %d\n", (int)pb2_n, (int)(ra / pb2_n), (int)(rl / pb2_n), (int)(ya / pb2_n), (int)(yl / pb2_n)); }
     pb2_n = 0; pb2_last = 0;
 }
@@ -1333,14 +1346,14 @@ static void pb2_dump(void)
 static void pb1_dump(const char *tag)
 {
     uint32_t c = tl_cnt ? tl_cnt : 1u;
-    SP("PB1 %s — %s: v realnem case (od 30. sn.) %d dekodu: rezie volani mimo HW prum %d ms, cekani mezi dekody prum %d ms\n",
-       tag, pr_m ? pl_base(pr_m->path) : "-", (int)tl_cnt, (int)(tl_ovsum / c), (int)(tl_wsum / c));
-    if (tl_n) { SP("PB1 TL dekod (t ms od startu | k snimek, ck hodiny | w = od konce minuleho dekodu | tt volani | hw | age = buffer cekal | l/e/n = zahozene stare / predcasne / bez bufferu):\n");
-        for (uint32_t q = 0; q < tl_n; q++) SP(" %d k%d ck%d w%d tt%d hw%d age%d l%d e%d n%d\n", (int)tl_t[q], tl_k[q], tl_ck[q], tl_w[q], tl_tt[q], tl_hw[q], tl_age[q], tl_fl[q] & 0xF, (tl_fl[q] >> 4) & 0xF, tl_fl[q] >> 8); }
+    SP("PB1 %s — %s: v realnem case (od 30. sn.) %d dekodu: rezie volani mimo HW prum %d ms, cekani mezi dekody prum %d ms | TryLock prum %d.%d pokusu, %d ms\n",
+       tag, pr_m ? pl_base(pr_m->path) : "-", (int)tl_cnt, (int)(tl_ovsum / c), (int)(tl_wsum / c), (int)(tl_lksum / c), (int)(tl_lksum * 10u / c % 10u), (int)(tl_lkus / c / 1000u));
+    if (tl_n) { SP("PB1 TL dekod (t ms od startu | k snimek, ck hodiny | w = od konce minuleho dekodu | tt volani | hw | age = buffer cekal | l/e/n = zahozene stare / predcasne / bez bufferu | lk = pokusu TryLock / ms):\n");
+        for (uint32_t q = 0; q < tl_n; q++) SP(" %d k%d ck%d w%d tt%d hw%d age%d l%d e%d n%d lk%d/%d\n", (int)tl_t[q], tl_k[q], tl_ck[q], tl_w[q], tl_tt[q], tl_hw[q], tl_age[q], tl_fl[q] & 0xF, (tl_fl[q] >> 4) & 0xF, tl_fl[q] >> 8, tl_lk[q], tl_lkm[q]); }
     if (tr_n) { SP("PB1 TL cteni (t ms | karta | k snimek, ck hodiny pri dokonceni | dt ms):\n");
         for (uint32_t q = 0; q < tr_n; q++) SP(" %d %s k%d ck%d dt%d\n", (int)tr_t[q], tr_fi[q] ? "B" : "A", tr_k[q], tr_ck[q], tr_dt[q]); }
     pb2_dump();   /* PB2 */
-    tl_n = 0; tr_n = 0; tl_wsum = tl_ovsum = tl_cnt = 0; tl_ok0 = pr_ok;
+    tl_n = 0; tr_n = 0; tl_wsum = tl_ovsum = tl_cnt = tl_lksum = tl_lkus = 0; tl_ok0 = pr_ok;
 }
 /* LP2 (05.10.) — DEKODER BEZI V ULOZE SEZENI (driv vlastni uloha pl_dec). Tabulka uloh DryOS je plna od startu (101/104),
  * prehravac bral 4 ⇒ ted 3 (lvplay + 2 ctecky). Proud HW cesty (lvfix stream_poll) se hlida tady na zacatku kazdeho kola
@@ -1453,8 +1466,9 @@ static void pl_dec_loop(void)
         int r = lf->dec_live(pl_sb[pick], pv_sz[k], pr_ring[slot] + PL_DOFF(), pl_W, pl_H, D_PITCH, &tus);
         pl_bst[pick] = 0;
         uint32_t tt = (uint32_t)get_ms_clock() - t0;
-        if (tl_rec) { tl_wsum += tl_wait; tl_ovsum += tt > tus / 1000u ? tt - tus / 1000u : 0; tl_cnt++;
-            if (tl_n < TL_N) { uint32_t q = tl_n++; tl_k[q] = (uint16_t)k; tl_ck[q] = (uint16_t)tl_ckv; tl_w[q] = (uint16_t)tl_wait; tl_tt[q] = (uint16_t)tt; tl_hw[q] = (uint16_t)(tus / 1000u);
+        uint32_t tl_d[10] = { 0 }; lf->dec_diag(tl_d, 10);   /* FX67 */
+        if (tl_rec) { tl_wsum += tl_wait; tl_ovsum += tt > tus / 1000u ? tt - tus / 1000u : 0; tl_cnt++; tl_lksum += tl_d[8]; tl_lkus += tl_d[9];
+            if (tl_n < TL_N) { uint32_t q = tl_n++; tl_k[q] = (uint16_t)k; tl_lk[q] = (uint8_t)tl_d[8]; tl_lkm[q] = (uint8_t)(tl_d[9] / 1000u > 255u ? 255u : tl_d[9] / 1000u); tl_ck[q] = (uint16_t)tl_ckv; tl_w[q] = (uint16_t)tl_wait; tl_tt[q] = (uint16_t)tt; tl_hw[q] = (uint16_t)(tus / 1000u);
                 tl_age[q] = (uint16_t)(tl_agev > 65535u ? 65535u : tl_agev); tl_t[q] = t0 - pl_t_start;
                 tl_fl[q] = (uint16_t)(((pl_late - tl_late0) & 0xFu) | ((pl_early - tl_early0) & 0xFu) << 4 | ((dc_wait - tl_dcw0) > 255u ? 255u : (dc_wait - tl_dcw0)) << 8); } }
         tl_end = (uint32_t)get_ms_clock(); tl_late0 = pl_late; tl_early0 = pl_early; tl_dcw0 = dc_wait;
@@ -1585,7 +1599,7 @@ static void pl_session(void)
     PL_T("pred proudem");
     /* proud */
     pr_stop = 0; pr_ok = pr_bad = pr_rsum = pr_rmax = pr_dsum = pr_dmax = pr_tsum = pr_tmax = pr_last_err = pr_loops = 0;
-    tl_n = 0; tr_n = 0; tl_wsum = tl_ovsum = tl_cnt = 0; tl_ok0 = 0; pb2_n = 0; pb2_last = 0;   /* PB1, PB2 */
+    tl_n = 0; tr_n = 0; tl_wsum = tl_ovsum = tl_cnt = tl_lksum = tl_lkus = 0; tl_ok0 = 0; pb2_sess_reset();   /* PB1, PB2 */
     rd_wait = dc_wait = 0; pl_skip = 0; pl_gen++; pl_play_ms = pl_play_shown = pl_play_gap = 0;
     for (int q = 0; q < 2; q++) { rd_ms_min[q] = 0xFFFFFFFFu; for (int b = 0; b < 6; b++) rd_hist[q][b] = 0; }
     ser_show = (uint32_t)pr_ring[0] & ~0x40000000u; ser_show_last = 0; ser_show_new = 0; ser_shown_n = 0;
@@ -2540,8 +2554,54 @@ static struct menu_entry lvplay_menu[] = {
         MENU_EOL } },
 };
 
+/* ── TESTOVACI ROZHRANI pro modul lvtest (lvplay_tapi.h, 09.10.) — akce jako menu / klavesy uzivatele, stav jen ke cteni ── */
+static void (*pl_ttick)(uint32_t now) = 0;
+static void tapi_set_tick(void (*t)(uint32_t now)) { pl_ttick = t; }
+static int tapi_clips(void) { if (lf && !pl_on && !pl_req) pl_rescan(); return ser_nmlv; }
+static int tapi_clip(int i, struct lvplay_tclip *c)   /* hlavicka jako PX1 v pl_step (docasny buffer, jen mimo sezeni) */
+{
+    memset(c, 0, sizeof(*c));
+    if (!lf || pl_on || pl_req || i < 0 || i >= ser_nmlv) return 0;
+    ser_mlv_t *m = &ser_mlv[i]; int ok = 0;
+    uint8_t *raw = malloc(8192u + 64u); if (!raw) return 0;
+    sync_caches(); uint8_t *ob = pl_hbuf; pl_hbuf = (uint8_t *)((((uint32_t)raw + 63u) & ~63u) | 0x40000000u);
+    if (pl_head(m)) { ok = 1;
+        c->kind = !(pl_inf.vcls & 0x20u) ? TK_NONE : pl_tall(m) ? (pl_13_fit(m) ? (pl_geo_of(m) == 3 ? TK_41 : TK_57) : TK_NONE) : pl_nat_fit(m) ? TK_NAT : TK_NONE; }
+    pl_hbuf = ob; free(raw);
+    snprintf(c->name, sizeof(c->name), "%s", pl_base(m->path)); c->W = m->xr; c->H = m->yr; c->span = m->span;
+    return ok;
+}
+static int tapi_play(int i)   /* = pl_play_sel s vybranym klipem */
+{
+    if (!lf || pl_on || pl_req || i < 0 || i >= ser_nmlv) { snprintf(pl_why, sizeof(pl_why), "test: busy or bad clip %d/%d", i, ser_nmlv); return 0; }
+    if (!fire_on() && !pl_xm_can(2) && (uint32_t)shamem_read(0xC0F06804u) != lg_nat.r6804) { snprintf(pl_why, sizeof(pl_why), "needs 1x3 or 1080p LiveView"); return 0; }
+    pl_menu_sel = i; pl_gal_start = 0; pl_req_key = 0; pl_req = 1; snprintf(pl_stat, sizeof(pl_stat), "starting (test)...");
+    return 1;
+}
+static void tapi_goto_clip(int i)   /* = ▲▼ / horni kolecko */
+{
+    if (!pl_on || !pl_streaming || pl_mode != 0 || i < 0 || i >= ser_nmlv) return;
+    pl_key_t = (uint32_t)get_ms_clock(); pl_clip_req = i; pl_switching = 1; pl_gen++;
+}
+static void tapi_quit(void) { if (pl_on) pl_quit = 1; else if (pl_req) { pl_req = 0; snprintf(pl_stat, sizeof(pl_stat), "cancelled (test)"); } }   /* = MENU / PLAY */
+static void tapi_stat(struct lvplay_tstat *s)
+{
+    s->on = pl_on; s->req = pl_req; s->streaming = pl_streaming; s->switching = pl_switching;
+    s->idle = lf && !pl_on && !pl_req && pl_xm_state == 0 && !pl_xm_restore && !pl_xm_active && !xs_on && pl_relaunch < 0 && pl_ready();
+    s->cur_clip = pl_cur_clip; s->pfile = ser_idx; s->dec_ok = pr_ok; s->dec_bad = pr_bad;
+    s->pb2_n = pb2s_n; s->pb2_rzero = pb2s_rz; s->pb2_lblack = pb2s_lb;
+    s->pb2_ra = pb2s_ra; s->pb2_rl = pb2s_rl; s->pb2_ya = pb2s_ya; s->pb2_yl = pb2s_yl;
+    s->wr_rel = pb2s_wr; s->wr_exp = pb2s_wexp;
+    snprintf(s->why, sizeof(s->why), "%s", pl_on || !pl_why[0] ? pl_stat : pl_why);
+}
+static const struct lvplay_tapi lvplay_tapi_v1 = {
+    .ver = LVPLAY_TAPI_VER, .set_tick = tapi_set_tick, .clips = tapi_clips, .clip = tapi_clip, .play = tapi_play,
+    .goto_clip = tapi_goto_clip, .quit = tapi_quit, .stat = tapi_stat,
+};
+const struct lvplay_tapi *lvplay_get_tapi(int ver) { return ver == LVPLAY_TAPI_VER ? &lvplay_tapi_v1 : 0; }   /* poradi initu modulu neni dane ⇒ bez podminky na lf (akce lf kontroluji) */
+
 /* ── modul: pripojeni k lvfix, menu, klavesy ── */
-static void pl_tick(uint32_t now) { pl_step(now); pl_draw(now); }   /* z rl_task lvfix (10×/s) */
+static void pl_tick(uint32_t now) { pl_step(now); pl_draw(now); if (pl_ttick) pl_ttick(now); }   /* z rl_task lvfix (10×/s); lvtest: tick testu */
 static struct lvfix_client pl_client = {   /* .log az pl_mem_once */
     .tick = pl_tick, .release = pl_gui_release, .shutdown = pl_shutdown_now, .power = pl_power,   /* FX11, FX35 */
     .log_cap = PL_LOG_SZ, .log_len = &ser_sn, .log_flush = ser_flush,

@@ -14,7 +14,7 @@
 #ifndef LVFIX_API_H
 #define LVFIX_API_H
 
-#define LVFIX_API_VER 5   /* DC2: + hw_rd; MD2: + fire_mode; FX11: + client shutdown; FX35: + client power (hacek vypinace vlastni lvfix) */
+#define LVFIX_API_VER 6   /* DC2: + hw_rd; MD2: + fire_mode; FX11: + client shutdown; FX35: + client power (hacek vypinace vlastni lvfix); FX67: + dec_diag */
 
 enum { LVM_NONE = 0, LVM_13 = 1, LVM_NAT = 2 };   /* rezim LV = typ klipu */
 #define LVFIX_R6804_13  0x0962011Bu                /* 1x3 5.7K 2.46 (crop_rec); FIRE rezimy obecne = api fire_mode() */
@@ -91,6 +91,10 @@ struct lvfix_api {
 
     /* MD2: zivy C0F06804 patri rezimu s opravou nahledu FIRE (radek tabulky lvfix_mode.h) — misto porovnani natvrdo */
     int  (*fire_mode)(uint32_t r6804);
+
+    /* FX67: diagnostika posledniho dekodu (dec_live / dec_paused): o[0] cil (dst_unc), [1] WR kanal, [2] ukazatel WR pred START,
+     * [3] ukazatel WR po dokonceni, [4] stav WR po, [5] ukazatel RD po, [6] stav RD po, [7] maska chyb, [8] pokusu TryLock, [9] cas TryLock us. n <= 10. */
+    void (*dec_diag)(uint32_t *o, int n);
 };
 
 const struct lvfix_api *lvfix_get_api(int ver);

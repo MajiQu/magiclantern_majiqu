@@ -6206,6 +6206,9 @@ static uint32_t smp_f[SMP_N], smp_mn[SMP_N], smp_mx[SMP_N], smp_ch[SMP_N], smp_p
 static void dec_done_cbr(int *c) { dec_done_t = (uint32_t)get_us_clock(); dec_done_n++; give_semaphore(dec_sem); }
 static void dec_read_cbr(int *c) { dec_rd_n++; }
 static volatile uint32_t dec_mask, dec_wrp, dec_wrr, dec_rdp, dec_rdr;
+/* FX67 (09.10., PB2: RAW zobrazovaneho slotu 0/0/0 a LCD cerne, prestoze dekoder hlasi OK za plnych 48 ms) — kam dekoder skutecne zapsal:
+ * cil, WR kanal, ukazatel WR po SetEDmac (pred START) a po dokonceni, stav WR; + pokusy/cas TryLock (PB1: rezie uvnitr dec_live). Chovani beze zmeny. */
+static volatile uint32_t dec_dst, dec_wrch_used, dec_wrp0, dec_tl_n, dec_tl_us;
 void enter_play_mode(void); void exit_play_qr_mode(void); void force_liveview(void); int is_play_mode(void);
 /* SER4: own = vlastni zamek + RD2B/WR21 (jinak presne ML mlv_play: Canon zamek + RD0A/WR2, ale zamceny TryLockem ⇒ nemuze uviznout);
  * pitch = 0 ⇒ rozteč z Setupu (W·14/8), jinak SetEDmac(WR) s off1b = pitch − xb */
@@ -6240,13 +6243,18 @@ static int ser_decode(uint8_t *src_unc, uint32_t src_sz, uint8_t *dst_unc, uint3
     struct memSuite *su = CreateMemorySuite(src_unc, (src_sz + 0xFFFu) & ~0xFFFu, 0);
     if (!su) return -12;
     void *lock = own == 1 ? dec_lock : (void *)MEM(0x31314u);
-    int tl = -1; for (int k = 0; k < 50; k++) { tl = RES_TRYLOCK(lock); if (tl == 0 || tl == 1) break; msleep(1); }
+    uint32_t tlt0 = (uint32_t)get_us_clock(); int tl = -1, tk = 0;
+    for (; tk < 50; tk++) { tl = RES_TRYLOCK(lock); if (tl == 0 || tl == 1) break; msleep(1); }
+    dec_tl_n = (uint32_t)tk; dec_tl_us = (uint32_t)get_us_clock() - tlt0;   /* FX67 */
     *tl_out = tl;
     if (tl != 0 && tl != 1) { DeleteMemorySuite(su); return -13; }
     uint32_t m14 = MEM(0x31314u), m24 = MEM(0x31324u), m28 = MEM(0x31328u);
     if (own == 1) { MEM(0x31314u) = (uint32_t)dec_lock; MEM(0x31324u) = dec_rdch; MEM(0x31328u) = dec_wrch; }
     if (own == 2) MEM(0x31328u) = dec_wrch;   /* SER6 T1: Canon zamek + RD 0x0A, jen WR kanal */
     uint32_t wr = MEM(0x31328u), rd = MEM(0x31324u);
+    uint32_t wb = (wr >> 4 == 0 ? 0xC0F04000u : wr >> 4 == 1 ? 0xC0F26000u : 0xC0F30000u) + ((wr & 0xFu) << 8);
+    uint32_t rb = (rd >> 4 == 0 ? 0xC0F04000u : rd >> 4 == 1 ? 0xC0F26000u : 0xC0F30000u) + ((rd & 0xFu) << 8);
+    dec_dst = (uint32_t)dst_unc; dec_wrch_used = wr;   /* FX67 */
     dec_args_t a = { dst_unc, 4, 1, 0, (int)W, 0, 0, (int)H, 0 };
     int ctx = 0, err = 0;
     dec_rd_n = 0;
@@ -6260,6 +6268,7 @@ static int ser_decode(uint8_t *src_unc, uint32_t src_sz, uint8_t *dst_unc, uint3
         SetEDmac(wr, dst_unc, &inf, 0);
     }
     p0_take(1);
+    dec_wrp0 = MEM(wb + 8u);   /* FX67: ukazatel WR tesne pred START */
     uint32_t t0 = (uint32_t)get_us_clock();
     DEC_START(su);
     int r;
@@ -6274,9 +6283,7 @@ static int ser_decode(uint8_t *src_unc, uint32_t src_sz, uint8_t *dst_unc, uint3
         r = take_semaphore(dec_sem, 200);
     } else r = take_semaphore(dec_sem, 500);
     uint32_t t1 = (uint32_t)get_us_clock();
-    {   uint32_t wb = (wr >> 4 == 0 ? 0xC0F04000u : wr >> 4 == 1 ? 0xC0F26000u : 0xC0F30000u) + ((wr & 0xFu) << 8);
-        uint32_t rb = (rd >> 4 == 0 ? 0xC0F04000u : rd >> 4 == 1 ? 0xC0F26000u : 0xC0F30000u) + ((rd & 0xFu) << 8);
-        dec_mask = MEM(0x3131Cu); dec_wrp = MEM(wb + 8u); dec_wrr = MEM(wb); dec_rdp = MEM(rb + 8u); dec_rdr = MEM(rb); }
+    dec_mask = MEM(0x3131Cu); dec_wrp = MEM(wb + 8u); dec_wrr = MEM(wb); dec_rdp = MEM(rb + 8u); dec_rdr = MEM(rb);
     DEC_CLEANUP();
     MEM(0x31314u) = m14; MEM(0x31324u) = m24; MEM(0x31328u) = m28;
     p0_take(2);
@@ -6693,6 +6700,11 @@ static int api_dec_paused(uint8_t *src_unc, uint32_t sz, uint8_t *dst_unc, uint3
     dec_full = 0; *mask = dec_mask;
     return r;
 }
+static void api_dec_diag(uint32_t *o, int n)   /* FX67: posledni dekod — viz lvfix_api.h */
+{
+    const uint32_t v[10] = { dec_dst, dec_wrch_used, dec_wrp0, dec_wrp, dec_wrr, dec_rdp, dec_rdr, dec_mask, dec_tl_n, dec_tl_us };
+    for (int i = 0; i < n && i < 10; i++) o[i] = v[i];
+}
 static const struct lvfix_api lvfix_api_v1 = {
     .ver = LVFIX_API_VER, .ps = &ps, .set_client = api_set_client,
     .fire_on = api_fire_on, .fire_cfg = api_fire_cfg, .tgt13 = api_tgt13, .armed = api_armed, .healthy = api_healthy, .hivt_ready = api_hivt_ready,
@@ -6701,7 +6713,7 @@ static const struct lvfix_api lvfix_api_v1 = {
     .stream_begin = api_stream_begin, .stream_poll = ser_var_poll, .stream_end = ser_var_end,
     .hw_status = api_hw_status, .hw_finish_soon = api_hw_finish_soon, .hw_emergency = ser_emergency, .hw_fast_stop = api_hw_fast_stop,
     .lv_check = ser_check, .lv_reinit = ser_bounce, .dec_live = ser_dec_live, .dec_paused = api_dec_paused,
-    .hw_rd = api_hw_rd, .fire_mode = api_fire_mode,
+    .hw_rd = api_hw_rd, .fire_mode = api_fire_mode, .dec_diag = api_dec_diag,
 };
 const struct lvfix_api *lvfix_get_api(int ver) { return ver == LVFIX_API_VER && !lvfix_blocked ? &lvfix_api_v1 : 0; }
 static void ser_info(char *b, int n) { snprintf(b, n, "%s", ser_stat); }   /* DBG: RINFO v lvdbg */
