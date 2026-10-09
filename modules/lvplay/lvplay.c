@@ -1278,6 +1278,57 @@ static void au_session_end(void)   /* uloha prehravace, po konci proudu */
     au_starts = au_stops = au_under = au_ends = au_fed = au_rd_max = au_rd_err = au_cb_adc = au_skip_max = 0; au_dr_min = au_dr_max = 0; for (int i = 0; i < 8; i++) au_cb[i] = 0; au_logged = 0;
     if (au_raw) { free(au_raw); au_raw = 0; }
 }
+/* PB2 (09.10., user: rano 4.1K po prepnuti z 1080p = „rozsypany sum“, odpoledne 5.7K podruhe po sobe = „jen cerno“; dekoder 0 chyb,
+ * LV CISTE, v PnnSUM zadna stopa) — HLIDAC OBRAZU: 2×/s vzorek prave zobrazeneho RAW (slot kruhu, 16×12 bloku po 8 px) a LCD YUV
+ * (get_yuv422_vram, 16×12 bodu): prumer + lok = prumerny rozdil sousednich pixelu stejne barvy (sum ⇒ velky, cerno ⇒ prumer u cerne).
+ * RAW dobre + LCD spatne ⇒ cesta develop/zobrazeni; RAW spatne ⇒ dekod/cteni. Chovani beze zmeny. */
+#define PB2_N 64
+static uint32_t pb2_t[PB2_N], pb2_n = 0, pb2_last = 0, pb2_vw = 0, pb2_vh = 0, pb2_vp = 0, pb2_va = 0;
+static uint16_t pb2_k[PB2_N], pb2_rmn[PB2_N], pb2_ra[PB2_N], pb2_rmx[PB2_N], pb2_rl[PB2_N]; static uint8_t pb2_sl[PB2_N], pb2_ya[PB2_N], pb2_yl[PB2_N], pb2_nk[PB2_N];
+static void pb2_raw(const uint8_t *img, uint32_t W, uint32_t H, uint32_t q)   /* img = pixel (0,0), roztec D_PITCH */
+{
+    uint32_t v[8], lo = 0xFFFFu, hi = 0, a = 0, l = 0;
+    for (uint32_t gy = 0; gy < 12u; gy++) {
+        const uint16_t *r = (const uint16_t *)(img + ((2u * gy + 1u) * H / 24u) * D_PITCH);
+        for (uint32_t gx = 0; gx < 16u; gx++) {
+            raw_unpack8(r + ((2u * gx + 1u) * W / 32u / 8u) * 7u, v);
+            for (int i = 0; i < 8; i++) { a += v[i]; if (v[i] < lo) lo = v[i]; if (v[i] > hi) hi = v[i];
+                if (i < 6) l += v[i] > v[i + 2] ? v[i] - v[i + 2] : v[i + 2] - v[i]; }
+        }
+    }
+    pb2_rmn[q] = (uint16_t)lo; pb2_rmx[q] = (uint16_t)hi; pb2_ra[q] = (uint16_t)(a / (192u * 8u)); pb2_rl[q] = (uint16_t)(l / (192u * 6u));
+}
+static void pb2_yuv(uint32_t q)   /* UYVY: Y pixelu x na bajtu 2x+1 */
+{
+    struct vram_info *vi = get_yuv422_vram(); pb2_ya[q] = pb2_yl[q] = 255;
+    if (!vi || !vi->vram || vi->width < 64 || vi->height < 32 || vi->pitch < 2 * vi->width) return;
+    pb2_vw = (uint32_t)vi->width; pb2_vh = (uint32_t)vi->height; pb2_vp = (uint32_t)vi->pitch; pb2_va = (uint32_t)vi->vram;
+    const volatile uint8_t *b = (const volatile uint8_t *)((uint32_t)vi->vram | 0x40000000u); uint32_t a = 0, l = 0;
+    for (uint32_t gy = 0; gy < 12u; gy++) {
+        const volatile uint8_t *r = b + ((2u * gy + 1u) * pb2_vh / 24u) * pb2_vp;
+        for (uint32_t gx = 0; gx < 16u; gx++) { uint32_t x = ((2u * gx + 1u) * pb2_vw / 32u) & ~1u, y0 = r[2u * x + 1u], y1 = r[2u * x + 5u];
+            a += y0; l += y0 > y1 ? y0 - y1 : y1 - y0; }
+    }
+    pb2_ya[q] = (uint8_t)(a / 192u); pb2_yl[q] = (uint8_t)(l / 192u > 255u ? 255u : l / 192u);
+}
+static void pb2_step(const uint8_t *img, uint32_t k, uint32_t slot)   /* po zobrazeni snimku: 1. hned, pak po 500 ms */
+{
+    uint32_t now = (uint32_t)get_ms_clock();
+    if (pb2_n >= PB2_N || (pb2_n && now - pb2_last < 500u)) return;
+    uint32_t q = pb2_n++; pb2_last = now;
+    pb2_t[q] = now - pl_t_start; pb2_k[q] = (uint16_t)k; pb2_sl[q] = (uint8_t)slot; pb2_nk[q] = (uint8_t)pl_nkeys;
+    pb2_raw(img, pl_W, pl_H, q); pb2_yuv(q);
+}
+static void pb2_dump(void)
+{
+    if (pb2_n) { uint32_t ra = 0, rl = 0, ya = 0, yl = 0;
+        SP("PB2 OBRAZ (t ms od startu | k snimek, s slot | RAW min/prum/max, lok = prum. |p(x)-p(x+2)| | LCD Y prum, lok | nk = klaves dosud) LCD %dx%d roztec %d @%x:\n",
+           (int)pb2_vw, (int)pb2_vh, (int)pb2_vp, (unsigned)pb2_va);
+        for (uint32_t q = 0; q < pb2_n; q++) { ra += pb2_ra[q]; rl += pb2_rl[q]; ya += pb2_ya[q]; yl += pb2_yl[q];
+            SP(" %d k%d s%d | R %d/%d/%d lok %d | Y %d lok %d | nk %d\n", (int)pb2_t[q], pb2_k[q], pb2_sl[q], pb2_rmn[q], pb2_ra[q], pb2_rmx[q], pb2_rl[q], pb2_ya[q], pb2_yl[q], pb2_nk[q]); }
+        SP("PB2 souhrn (%d vzorku): RAW prum %d lok %d | LCD Y prum %d lok %d\n", (int)pb2_n, (int)(ra / pb2_n), (int)(rl / pb2_n), (int)(ya / pb2_n), (int)(yl / pb2_n)); }
+    pb2_n = 0; pb2_last = 0;
+}
 /* PB1: vypis casove osy posledniho klipu (pri prepnuti klipu a na konci sezeni) + nulovani */
 static void pb1_dump(const char *tag)
 {
@@ -1288,6 +1339,7 @@ static void pb1_dump(const char *tag)
         for (uint32_t q = 0; q < tl_n; q++) SP(" %d k%d ck%d w%d tt%d hw%d age%d l%d e%d n%d\n", (int)tl_t[q], tl_k[q], tl_ck[q], tl_w[q], tl_tt[q], tl_hw[q], tl_age[q], tl_fl[q] & 0xF, (tl_fl[q] >> 4) & 0xF, tl_fl[q] >> 8); }
     if (tr_n) { SP("PB1 TL cteni (t ms | karta | k snimek, ck hodiny pri dokonceni | dt ms):\n");
         for (uint32_t q = 0; q < tr_n; q++) SP(" %d %s k%d ck%d dt%d\n", (int)tr_t[q], tr_fi[q] ? "B" : "A", tr_k[q], tr_ck[q], tr_dt[q]); }
+    pb2_dump();   /* PB2 */
     tl_n = 0; tr_n = 0; tl_wsum = tl_ovsum = tl_cnt = 0; tl_ok0 = pr_ok;
 }
 /* LP2 (05.10.) — DEKODER BEZI V ULOZE SEZENI (driv vlastni uloha pl_dec). Tabulka uloh DryOS je plna od startu (101/104),
@@ -1346,7 +1398,7 @@ static void pl_dec_loop(void)
             pl_gal_tick(&slot); continue; }   /* PL15: galerie */
         if (pl_clip_req >= 0) {   /* jiny klip: zastavit ctecky, nacist, znovu */
             pl_hold = 1; pl_gen++; au_stop(); au_close();   /* AU1 */
-            if (tl_cnt || tr_n) pb1_dump("prepnuti klipu");   /* PB1 */
+            if (tl_cnt || tr_n || pb2_n) pb1_dump("prepnuti klipu");   /* PB1, PB2 */
             uint32_t tw = (uint32_t)get_ms_clock();
             while ((!rd_idle[0] || !rd_idle[1]) && (uint32_t)get_ms_clock() - tw < 8000u) msleep(10);
             for (int b = 0; b < PL_NSB; b++) pl_bst[b] = 0;
@@ -1410,6 +1462,7 @@ static void pl_dec_loop(void)
             if (k == 0 && lg->thm_on_play && pr_m && gt_buf && !gal_thm_exists(pr_m)) { int sh = pl_slot_of(ser_show), st = 0; while (st == (int)slot || st == sh) st++;   /* PL18: staging = volny slot kruhu */
                 gal_thumb_save_img((const uint8_t *)(((uint32_t)pr_ring[slot] & ~0x40000000u) + PL_DOFF()), pr_ring[st], pr_m, 1); gal_play_n++; }   /* GL7 */
             ser_show = (uint32_t)pr_ring[slot] & ~0x40000000u;
+            pb2_step(pr_ring[slot] + PL_DOFF(), k, slot);   /* PB2 */
             if (!pl_pause && pl_rt && k > pl_cur_k) { pl_play_shown++; pl_play_gap += k - pl_cur_k - 1u; }
             if (pl_need1 && pl_rt && !pl_pause) { pl_fr_base = pv_fr[k]; pl_t_base = (uint32_t)get_ms_clock(); }   /* PL33: bez +42 (zaporny rozdil ⇒ hned „konec klipu“) */   /* PL32: hodiny od zobrazeneho snimku (skok/klip/smycka) */
             pl_cur_k = k; pl_cur_fr = pv_fr[k]; pr_ok++; slot = (slot + 1u) % PR_NB; pl_need1 = 0; pl_switching = 0;
@@ -1532,7 +1585,7 @@ static void pl_session(void)
     PL_T("pred proudem");
     /* proud */
     pr_stop = 0; pr_ok = pr_bad = pr_rsum = pr_rmax = pr_dsum = pr_dmax = pr_tsum = pr_tmax = pr_last_err = pr_loops = 0;
-    tl_n = 0; tr_n = 0; tl_wsum = tl_ovsum = tl_cnt = 0; tl_ok0 = 0;   /* PB1 */
+    tl_n = 0; tr_n = 0; tl_wsum = tl_ovsum = tl_cnt = 0; tl_ok0 = 0; pb2_n = 0; pb2_last = 0;   /* PB1, PB2 */
     rd_wait = dc_wait = 0; pl_skip = 0; pl_gen++; pl_play_ms = pl_play_shown = pl_play_gap = 0;
     for (int q = 0; q < 2; q++) { rd_ms_min[q] = 0xFFFFFFFFu; for (int b = 0; b < 6; b++) rd_hist[q][b] = 0; }
     ser_show = (uint32_t)pr_ring[0] & ~0x40000000u; ser_show_last = 0; ser_show_new = 0; ser_shown_n = 0;
