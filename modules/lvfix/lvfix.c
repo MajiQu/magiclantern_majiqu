@@ -6240,6 +6240,14 @@ static volatile uint32_t dec_mask, dec_wrp, dec_wrr, dec_rdp, dec_rdr;
  * cil, WR kanal, ukazatel WR po SetEDmac (pred START) a po dokonceni, stav WR; + pokusy/cas TryLock (PB1: rezie uvnitr dec_live). Chovani beze zmeny. */
 static volatile uint32_t dec_dst, dec_wrch_used, dec_wrp0, dec_tl_n, dec_tl_us;
 static volatile uint32_t dec_rcon_fix = 0;   /* FX70: kolikrat se vracelo cteci pripojeni dekoderu (C0F050F4 / C0F05034) */
+/* FX71 (09.10. vecer, Ghidra + ROM, reference_RABBIT_C0F13_dekoder_vs_TTL_kodek): FX70 nezabral (50f4 jen pruvodni jev). Setup dekoderu
+ * (FUN_ff3d4248, LV vetev MEM(0x31D9C) != 0) zapise RABBIT 13050=0x10, 13054=0, podjednotku 13100=0x10, 13104=1, 13108=0, 1310C=0 (start);
+ * Cleanup (ff420508) vraci jen 13048/130FC/13060. Koder mlv_lite (TTL RAW sablona 0xFFA1BBBC) z nich pise jen 13100, LV listy 0xFF92xxxx
+ * 13050/54/108/10C = 0, ale C0F13104 v ROM nepise nikdo krome MRAW sablony ⇒ po 1. dekodu 1 az do restartu (i po zmene rezimu).
+ * Sada se po Cleanupu vraci na hodnoty pred Setupem (1310C se stop bitem jako prvni, jinak posledni). + JP57 0/4/8/50 pred/po (jen cteni). */
+static const uint32_t rb71_r[6] = { 0xC0F13050u, 0xC0F13054u, 0xC0F13100u, 0xC0F13104u, 0xC0F13108u, 0xC0F1310Cu };
+static const uint32_t rb71_jr[4] = { 0xC0E20000u, 0xC0E20004u, 0xC0E20008u, 0xC0E20050u };
+static uint32_t rb71_first[6], rb71_first_m[6], rb71_pre[6], rb71_post[6], rb71_jp[2][4]; static int rb71_have = 0; static volatile uint32_t rb71_fix = 0, rb71_dec = 0;
 void enter_play_mode(void); void exit_play_qr_mode(void); void force_liveview(void); int is_play_mode(void);
 /* SER4: own = vlastni zamek + RD2B/WR21 (jinak presne ML mlv_play: Canon zamek + RD0A/WR2, ale zamceny TryLockem ⇒ nemuze uviznout);
  * pitch = 0 ⇒ rozteč z Setupu (W·14/8), jinak SetEDmac(WR) s off1b = pitch − xb */
@@ -6291,6 +6299,9 @@ static int ser_decode(uint8_t *src_unc, uint32_t src_sz, uint8_t *dst_unc, uint3
      * (zamek 0x30035 = RCon53) a Cleanup ho nevraci ⇒ kazda dalsi nahravka = LJ92 jednolite plochy (5 b/px) az do restartu.
      * Pripojeni (0x35, jinak 0x05 — stejna podminka jako v zamku ser_lock_for) se po dekodu vraci na hodnotu pred Setupem. */
     uint32_t rcon_reg = 0xC0F05020u + 4u * (MEM(0x31D9Cu) ? 0x35u : 0x05u), rcon_val = (uint32_t)shamem_read(rcon_reg);
+    uint32_t rb_pre[6]; for (int q = 0; q < 6; q++) rb_pre[q] = (uint32_t)shamem_read(rb71_r[q]);   /* FX71 */
+    if (!rb71_have) for (int q = 0; q < 6; q++) rb71_first_m[q] = MEM(rb71_r[q]);                   /* FX71: HW vs stin pred 1. Setupem */
+    for (int q = 0; q < 4; q++) rb71_jp[0][q] = MEM(rb71_jr[q]);                                      /* FX71: drzime zamek ⇒ koder nebezi */
     dec_args_t a = { dst_unc, 4, 1, 0, (int)W, 0, 0, (int)H, 0 };
     int ctx = 0, err = 0;
     dec_rd_n = 0;
@@ -6322,6 +6333,17 @@ static int ser_decode(uint8_t *src_unc, uint32_t src_sz, uint8_t *dst_unc, uint3
     dec_mask = MEM(0x3131Cu); dec_wrp = MEM(wb + 8u); dec_wrr = MEM(wb); dec_rdp = MEM(rb + 8u); dec_rdr = MEM(rb);
     DEC_CLEANUP();
     if ((uint32_t)shamem_read(rcon_reg) != rcon_val) { EngDrvOut(rcon_reg, rcon_val); dec_rcon_fix++; }   /* FX70 */
+    {   int ch = 0;   /* FX71: RABBIT sada zpet na hodnoty pred Setupem */
+        for (int q = 0; q < 4; q++) rb71_jp[1][q] = MEM(rb71_jr[q]);
+        for (int q = 0; q < 6; q++) { rb71_post[q] = (uint32_t)shamem_read(rb71_r[q]); rb71_pre[q] = rb_pre[q]; if (rb71_post[q] != rb_pre[q]) ch = 1; }
+        if (ch) {
+            if (rb_pre[5] & 0x80000000u) EngDrvOut(rb71_r[5], rb_pre[5]);   /* podjednotka byla zastavena ⇒ nejdriv stop */
+            for (int q = 0; q < 5; q++) EngDrvOut(rb71_r[q], rb_pre[q]);
+            if (!(rb_pre[5] & 0x80000000u)) EngDrvOut(rb71_r[5], rb_pre[5]);
+            rb71_fix++;
+        }
+        if (!rb71_have) { for (int q = 0; q < 6; q++) rb71_first[q] = rb_pre[q]; rb71_have = 1; }
+        rb71_dec++; }
     MEM(0x31314u) = m14; MEM(0x31324u) = m24; MEM(0x31328u) = m28;
     p0_take(2);
     *lk_out = ((uint32_t *)lock)[1];                              /* 2 = zamceno, 3 = volno */
@@ -6712,10 +6734,17 @@ static void api_nat_report(void)   /* PL88: denik sad (STOP = c13 ⇒ sada Shrek
  * + citace napajeni bloku zamku (RAM 0x4F320..0x4F35C). Reference: LV pred 1. prehranim (start sezeni) a 1. REC (+1 s), kdyz jeste
  * nic nehralo. Srovnani: 8 s po kazdem prehrani (vs LV ref) a 1 s po startu kazdeho REC (vs REC ref). Zapis do BOOTFIX az mimo REC.
  * Chovani beze zmeny. */
-#define OT69_N 768
+#define OT69_N 896   /* FX71: + stin RABBIT C0F13000..C0F131FC (FX69 ho nesledoval) */
 static uint32_t ot69_reg(int i) { return i < 64 ? 0xC0F05000u + 4u * (uint32_t)i : i < 128 ? 0xC0F05200u + 4u * (uint32_t)(i - 64)
-                                       : i < 384 ? 0xC0F37000u + 4u * (uint32_t)(i - 128) : 0xC0F08000u + 4u * (uint32_t)(i - 384); }
-typedef struct { uint32_t v[OT69_N], rc[16], r6804, t; int have; } ot69_t;
+                                       : i < 384 ? 0xC0F37000u + 4u * (uint32_t)(i - 128) : i < 768 ? 0xC0F08000u + 4u * (uint32_t)(i - 384)
+                                       : 0xC0F13000u + 4u * (uint32_t)(i - 768); }
+/* FX71: primo MEM (ne stin) — jen registry RABBIT z literaloveho poolu dekoderu (ff420534..ff42058c) + JP57 0/4/8/50; jen mimo REC */
+static const uint32_t ot71_mr[] = { 0xC0F13000u, 0xC0F13004u, 0xC0F13008u, 0xC0F1300Cu, 0xC0F13010u, 0xC0F13014u, 0xC0F13018u, 0xC0F1301Cu,
+                                    0xC0F13048u, 0xC0F1304Cu, 0xC0F13050u, 0xC0F13054u, 0xC0F13058u, 0xC0F13060u, 0xC0F13064u, 0xC0F13068u,
+                                    0xC0F130FCu, 0xC0F13100u, 0xC0F13104u, 0xC0F13108u, 0xC0F1310Cu,
+                                    0xC0E20000u, 0xC0E20004u, 0xC0E20008u, 0xC0E20050u };
+#define OT71_M ((int)(sizeof(ot71_mr) / sizeof(ot71_mr[0])))
+typedef struct { uint32_t v[OT69_N], rc[16], mm[OT71_M], r6804, t; int have, have_mm; } ot69_t;
 static ot69_t ot69_lv, ot69_rec;   /* reference: LV pred 1. prehranim, 1. REC pred prehranim */
 static int ot69_played = 0; static uint32_t ot69_rec_t = 0, ot69_after_t = 0;
 static char ot69_pend[2400]; static int ot69_pend_n = 0;
@@ -6723,6 +6752,7 @@ static void ot69_take(ot69_t *r)
 {
     for (int i = 0; i < OT69_N; i++) r->v[i] = (uint32_t)shamem_read(ot69_reg(i));
     for (int k = 0; k < 16; k++) r->rc[k] = MEM(0x4F320u + 4u * (uint32_t)k);
+    r->have_mm = !RECORDING; if (r->have_mm) for (int k = 0; k < OT71_M; k++) r->mm[k] = MEM(ot71_mr[k]);   /* FX71 */
     r->r6804 = (uint32_t)shamem_read(0xC0F06804u); r->t = (uint32_t)get_ms_clock(); r->have = 1;
 }
 static void ot69_diff(const char *kde, const ot69_t *r, const char *rn)
@@ -6735,7 +6765,10 @@ static void ot69_diff(const char *kde, const ot69_t *r, const char *rn)
     for (int i = 0; i < OT69_N; i++) { uint32_t v = (uint32_t)shamem_read(ot69_reg(i)); if (v == r->v[i]) continue;
         if (++cnt <= 60 && n < cap - 40) n += snprintf(b + n, cap - n, " %x:%x(%x)", (unsigned)(ot69_reg(i) & 0xFFFFFu), (unsigned)v, (unsigned)r->v[i]); }
     for (int k = 0; k < 16; k++) { uint32_t v = MEM(0x4F320u + 4u * (uint32_t)k); if (v != r->rc[k] && n < cap - 40) n += snprintf(b + n, cap - n, " rc%x:%d(%d)", (unsigned)(0x4F320u + 4u * (uint32_t)k), (int)v, (int)r->rc[k]); }
-    n += snprintf(b + n, cap - n, " | celkem stinu %d\n", cnt);
+    int cm = 0;   /* FX71: MEM RABBIT/JP57, jen kdyz ref i ted mimo REC */
+    if (r->have_mm && !RECORDING) for (int k = 0; k < OT71_M; k++) { uint32_t v = MEM(ot71_mr[k]); if (v == r->mm[k]) continue;
+        cm++; if (n < cap - 40) n += snprintf(b + n, cap - n, " m%x:%x(%x)", (unsigned)(ot71_mr[k] & 0xFFFFFFu), (unsigned)v, (unsigned)r->mm[k]); }
+    n += snprintf(b + n, cap - n, " | celkem stinu %d, MEM %d%s\n", cnt, cm, r->have_mm && !RECORDING ? "" : " (MEM necteno: REC)");
     ot69_pend_n += n;
 }
 static void ot69_step(uint32_t now, int rec_start)   /* z rl_task */
@@ -6760,7 +6793,18 @@ static void api_session(int on)   /* sezeni prehravace: HW cesta „serie“ (se
     if (on) { ser_vi = 0; ser_abort = 0; ser_nv = 1; ser_t_start = (uint32_t)get_ms_clock(); e43_set = 0; hr_step = 1; hr_n = 0; hr_skip = 0; hr_row0 = 0; sp_cl = cl != 0; ser_on = 1; }   /* PL87: e43 nezdedit z minuleho sezeni */
     else { if (hr_n || hr_skip) SP("DC2 sezeni: snimku decimovano %d, mimo RAM (bez decimace) %d\n", (int)hr_n, (int)hr_skip);
            SP("FX70 cteci pripojeni dekoderu %x vraceno %d x (C0F050F4 ted %x)\n", (unsigned)(0xC0F05020u + 4u * (MEM(0x31D9Cu) ? 0x35u : 0x05u)), (int)dec_rcon_fix, (unsigned)shamem_read(0xC0F050F4u));
-           dec_rcon_fix = 0; hr_step = 1; ser_on = 0; sp_cl = 0; }
+           SP("FX71 RABBIT 13050/54/100/104/108/10C: 1. dekod od zapnuti pred %x %x %x %x %x %x (MEM %x %x %x %x %x %x) | posledni pred %x %x %x %x %x %x"
+              " po Cleanupu %x %x %x %x %x %x | vraceno %d z %d dekodu | ted %x %x %x %x %x %x\n",
+              (unsigned)rb71_first[0], (unsigned)rb71_first[1], (unsigned)rb71_first[2], (unsigned)rb71_first[3], (unsigned)rb71_first[4], (unsigned)rb71_first[5],
+              (unsigned)rb71_first_m[0], (unsigned)rb71_first_m[1], (unsigned)rb71_first_m[2], (unsigned)rb71_first_m[3], (unsigned)rb71_first_m[4], (unsigned)rb71_first_m[5],
+              (unsigned)rb71_pre[0], (unsigned)rb71_pre[1], (unsigned)rb71_pre[2], (unsigned)rb71_pre[3], (unsigned)rb71_pre[4], (unsigned)rb71_pre[5],
+              (unsigned)rb71_post[0], (unsigned)rb71_post[1], (unsigned)rb71_post[2], (unsigned)rb71_post[3], (unsigned)rb71_post[4], (unsigned)rb71_post[5],
+              (int)rb71_fix, (int)rb71_dec, (unsigned)shamem_read(rb71_r[0]), (unsigned)shamem_read(rb71_r[1]), (unsigned)shamem_read(rb71_r[2]),
+              (unsigned)shamem_read(rb71_r[3]), (unsigned)shamem_read(rb71_r[4]), (unsigned)shamem_read(rb71_r[5]));
+           SP("FX71 JP57 (MEM) C0E20000/04/08/50 posledni dekod pred Setupem %x %x %x %x po Cleanupu %x %x %x %x\n",
+              (unsigned)rb71_jp[0][0], (unsigned)rb71_jp[0][1], (unsigned)rb71_jp[0][2], (unsigned)rb71_jp[0][3],
+              (unsigned)rb71_jp[1][0], (unsigned)rb71_jp[1][1], (unsigned)rb71_jp[1][2], (unsigned)rb71_jp[1][3]);
+           dec_rcon_fix = 0; rb71_fix = 0; rb71_dec = 0; hr_step = 1; ser_on = 0; sp_cl = 0; }
 }
 static ser_var_t api_v;
 static int api_stream_begin(const char *name, uint32_t frames) { api_v = ser_TB1; api_v.fl |= SV_SEQ; api_v.frames = frames; api_v.name = name; return ser_var_begin(&api_v); }
