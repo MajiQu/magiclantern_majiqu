@@ -6249,7 +6249,11 @@ static volatile uint32_t dec_rcon_fix = 0;   /* FX70: kolikrat se vracelo cteci 
  * ⇒ bloky RABBIT/JP57 mimo zamek prostredku (bez napajeni/hodin) se NESMI cist primo — jen stin. Vraceni se dela PRED Cleanupem
  * (drzime zamek, blok napajeny; Cleanup tyto registry nemeni ⇒ vysledek stejny). */
 static const uint32_t rb71_r[6] = { 0xC0F13050u, 0xC0F13054u, 0xC0F13100u, 0xC0F13104u, 0xC0F13108u, 0xC0F1310Cu };
-static uint32_t rb71_first[6], rb71_pre[6], rb71_post[6]; static int rb71_have = 0; static volatile uint32_t rb71_fix = 0, rb71_dec = 0;
+static uint32_t rb71_first[6], rb71_pre[6], rb71_post[6]; static int rb71_have = 0;
+/* FX72 (09.10. noc): citace napajeni/zamku bloku RAM 0x4F320.. (v prazdnych REC jine nez v dobrem: rc4f328 2(1), rc4f330 20(17)) pred Setupem
+ * a po Cleanupu kazdeho dekodu — nechava dekod citac jinak? Souhrn sezeni do BOOTFIX (SP v session(0) se do Pnn uz nezapsal: az po ser_flush). */
+static uint32_t rc72_pre[16], rc72_post[16]; static volatile uint32_t rc72_dec = 0, rc72_leak = 0;
+static char s72[720]; static volatile int s72_req = 0; static volatile uint32_t rb71_fix = 0, rb71_dec = 0;
 void enter_play_mode(void); void exit_play_qr_mode(void); void force_liveview(void); int is_play_mode(void);
 /* SER4: own = vlastni zamek + RD2B/WR21 (jinak presne ML mlv_play: Canon zamek + RD0A/WR2, ale zamceny TryLockem ⇒ nemuze uviznout);
  * pitch = 0 ⇒ rozteč z Setupu (W·14/8), jinak SetEDmac(WR) s off1b = pitch − xb */
@@ -6302,6 +6306,7 @@ static int ser_decode(uint8_t *src_unc, uint32_t src_sz, uint8_t *dst_unc, uint3
      * Pripojeni (0x35, jinak 0x05 — stejna podminka jako v zamku ser_lock_for) se po dekodu vraci na hodnotu pred Setupem. */
     uint32_t rcon_reg = 0xC0F05020u + 4u * (MEM(0x31D9Cu) ? 0x35u : 0x05u), rcon_val = (uint32_t)shamem_read(rcon_reg);
     uint32_t rb_pre[6]; for (int q = 0; q < 6; q++) rb_pre[q] = (uint32_t)shamem_read(rb71_r[q]);   /* FX71: jen stin (RAM) */
+    uint32_t rc_pre[16]; for (int k = 0; k < 16; k++) rc_pre[k] = MEM(0x4F320u + 4u * (uint32_t)k);   /* FX72: RAM */
     dec_args_t a = { dst_unc, 4, 1, 0, (int)W, 0, 0, (int)H, 0 };
     int ctx = 0, err = 0;
     dec_rd_n = 0;
@@ -6342,6 +6347,9 @@ static int ser_decode(uint8_t *src_unc, uint32_t src_sz, uint8_t *dst_unc, uint3
         if (!rb71_have) { for (int q = 0; q < 6; q++) rb71_first[q] = rb_pre[q]; rb71_have = 1; }
         rb71_dec++; }
     DEC_CLEANUP();
+    {   int lk = 0;   /* FX72 */
+        for (int k = 0; k < 16; k++) { uint32_t v = MEM(0x4F320u + 4u * (uint32_t)k); if (v != rc_pre[k]) lk = 1; if (!rc72_dec) { rc72_pre[k] = rc_pre[k]; rc72_post[k] = v; } }
+        rc72_leak += (uint32_t)lk; rc72_dec++; }
     if ((uint32_t)shamem_read(rcon_reg) != rcon_val) { EngDrvOut(rcon_reg, rcon_val); dec_rcon_fix++; }   /* FX70 */
     MEM(0x31314u) = m14; MEM(0x31324u) = m24; MEM(0x31328u) = m28;
     p0_take(2);
@@ -6775,6 +6783,7 @@ static void ot69_step(uint32_t now, int rec_start)   /* z rl_task */
         else ot69_diff("REC +1 s (REC ref neni)", &ot69_lv, "LV pred prehranim");
     }
     if (ot69_after_t && now - ot69_after_t >= 8000u && lv && !LV_PAUSED && lv_dispsize == 1 && !RECORDING && !ps.on) { ot69_after_t = 0; ot69_diff("po prehrani +8 s", &ot69_lv, "LV pred prehranim"); }
+    if (s72_req && ot69_pend_n + (int)strlen(s72) < (int)sizeof(ot69_pend) - 2) { memcpy(ot69_pend + ot69_pend_n, s72, strlen(s72)); ot69_pend_n += (int)strlen(s72); s72_req = 0; }   /* FX72 */
     if (ot69_pend_n && fio_ok() && DBG(DBG_LOG)) { FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, ot69_pend, ot69_pend_n); FIO_CloseFile(f); } ot69_pend_n = 0; }
 }
 static void api_session(int on)   /* sezeni prehravace: HW cesta „serie“ (ser_on), logy do souhrnu lvplay */
@@ -6782,14 +6791,15 @@ static void api_session(int on)   /* sezeni prehravace: HW cesta „serie“ (se
     if (on && !ot69_lv.have) ot69_take(&ot69_lv);   /* FX69: reference LV pred 1. prehranim (LV jeste beze zmen) */
     if (on) { ser_vi = 0; ser_abort = 0; ser_nv = 1; ser_t_start = (uint32_t)get_ms_clock(); e43_set = 0; hr_step = 1; hr_n = 0; hr_skip = 0; hr_row0 = 0; sp_cl = cl != 0; ser_on = 1; }   /* PL87: e43 nezdedit z minuleho sezeni */
     else { if (hr_n || hr_skip) SP("DC2 sezeni: snimku decimovano %d, mimo RAM (bez decimace) %d\n", (int)hr_n, (int)hr_skip);
-           SP("FX70 cteci pripojeni dekoderu %x vraceno %d x (C0F050F4 ted %x)\n", (unsigned)(0xC0F05020u + 4u * (MEM(0x31D9Cu) ? 0x35u : 0x05u)), (int)dec_rcon_fix, (unsigned)shamem_read(0xC0F050F4u));
-           SP("FX71b RABBIT (stin) 13050/54/100/104/108/10C: 1. dekod od zapnuti pred %x %x %x %x %x %x | posledni pred %x %x %x %x %x %x"
-              " po dekodu %x %x %x %x %x %x | vraceno %d z %d dekodu | ted %x %x %x %x %x %x\n",
-              (unsigned)rb71_first[0], (unsigned)rb71_first[1], (unsigned)rb71_first[2], (unsigned)rb71_first[3], (unsigned)rb71_first[4], (unsigned)rb71_first[5],
-              (unsigned)rb71_pre[0], (unsigned)rb71_pre[1], (unsigned)rb71_pre[2], (unsigned)rb71_pre[3], (unsigned)rb71_pre[4], (unsigned)rb71_pre[5],
-              (unsigned)rb71_post[0], (unsigned)rb71_post[1], (unsigned)rb71_post[2], (unsigned)rb71_post[3], (unsigned)rb71_post[4], (unsigned)rb71_post[5],
-              (int)rb71_fix, (int)rb71_dec, (unsigned)shamem_read(rb71_r[0]), (unsigned)shamem_read(rb71_r[1]), (unsigned)shamem_read(rb71_r[2]),
-              (unsigned)shamem_read(rb71_r[3]), (unsigned)shamem_read(rb71_r[4]), (unsigned)shamem_read(rb71_r[5]));
+           if (!s72_req) {   /* FX72: souhrn sezeni ⇒ BOOTFIX (ot69_step v rl_task) */
+               int n = snprintf(s72, sizeof(s72), "t=%d FX72 SEZENI dekodu %d, citac 0x4F320.. jiny po Cleanupu %d x | 1. dekod pred/po:", (int)get_ms_clock(), (int)rc72_dec, (int)rc72_leak);
+               for (int k = 0; k < 16 && n < (int)sizeof(s72) - 300; k++) if (rc72_pre[k] != rc72_post[k]) n += snprintf(s72 + n, sizeof(s72) - n, " rc%x:%d>%d", (unsigned)(0x4F320u + 4u * (uint32_t)k), (int)rc72_pre[k], (int)rc72_post[k]);
+               n += snprintf(s72 + n, sizeof(s72) - n, " | FX70 vraceno %d (50F4 ted %x) | FX71b RABBIT 1. pred %x %x %x %x %x %x, posl. po dekodu %x %x %x %x %x %x, vraceno %d z %d\n",
+                             (int)dec_rcon_fix, (unsigned)shamem_read(0xC0F050F4u), (unsigned)rb71_first[0], (unsigned)rb71_first[1], (unsigned)rb71_first[2], (unsigned)rb71_first[3],
+                             (unsigned)rb71_first[4], (unsigned)rb71_first[5], (unsigned)rb71_post[0], (unsigned)rb71_post[1], (unsigned)rb71_post[2], (unsigned)rb71_post[3],
+                             (unsigned)rb71_post[4], (unsigned)rb71_post[5], (int)rb71_fix, (int)rb71_dec);
+               s72_req = 1; }
+           rc72_dec = 0; rc72_leak = 0;
            dec_rcon_fix = 0; rb71_fix = 0; rb71_dec = 0; hr_step = 1; ser_on = 0; sp_cl = 0; }
 }
 static ser_var_t api_v;

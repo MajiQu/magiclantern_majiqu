@@ -194,6 +194,7 @@ static void ser_wb_restore(uint32_t om, uint32_t ok)   /* SER24: obnova WB s ove
 }
 
 static void pl_tasks_dump(void);   /* CL5: definice u klaves */
+static void pl_lv_reset(void);     /* PB6: definice u PX6 (pl_fire_wait) */
 static void pl_stall_check(uint32_t now);   /* PS1: definice u klaves */
 /* ═══ PL1 — PREHRAVAC MLV v kamere (03.10.) ═══════════════════════════════════════════════════════════════════
  * Jadro = SER30 (dekod v zivem LV ser_dec_live, WR primo na pozici x 266 / y 61 / roztec 3640, LV cesta TB1 + SV_SEQ,
@@ -1855,6 +1856,7 @@ static void pl_task(void *unused)
     int relaunch = pl_relaunch; pl_relaunch = -1;
     if (relaunch >= 0 && relaunch < ser_nmlv) pl_raw_carry = was_raw;   /* PX1: hned dalsi sezeni ⇒ RAW nechat vypnute */
     else { relaunch = -1;
+        pl_lv_reset();   /* PB6: pred RAW ON */
         if (was_raw && pl_xm_active && !pl_shut && crop_mood_play(0x800) > 0) pl_raw_after = 1;   /* PX6: RAW az po navratu rezimu */
         else if (was_raw) { snprintf(pl_ph, sizeof(pl_ph), "RAW video on..."); pl_raw(1); } }
     { int rm = pl_cleanup_data(); SP("UKLID ML/DATA: smazano %d souboru po smazanych klipech\n", rm); }
@@ -1879,6 +1881,39 @@ static void pl_task(void *unused)
  * PX5 navrat pres Pause/Resume (CM40) + RAW zapnute PRED restartem ⇒ 3x3 rozbite (user); tataz zmena 1x3 ⇒ 3x3 zoom bouncem
  * pri restartu sezeni (RAW vypnute) byla ve stejnem behu cista (PLWAIT klipy 1, 7) ⇒ navrat jde ted presne tou cestou.
  * Novy rezim = jen radek v pl_kind_of (typ klipu) a crop_mood_play (cm_sync); prechod se nemeni. */
+static int pl_fire_wait(void)   /* PX6 krok 3 (PB6: i po resetu LV): zdravy FIRE po restartu LV; 1 = zdravy, 2 = zdravy po bounce, 0 = nezdravy */
+{
+    int bounced = 0; uint32_t tb = (uint32_t)get_ms_clock();
+    for (;;) {
+        uint32_t el = (uint32_t)get_ms_clock() - tb;
+        int healthy = fire_on() && lf->healthy();
+        if (el >= 1200u && healthy) return 1 + bounced;   /* dv_s_* 1×/s ⇒ aspon 1 cela sekunda po restartu */
+        if (el >= 3500u) { if (bounced) return 0; if (xs_on) snprintf(xs_sub, sizeof(xs_sub), "Preparing 1x3..."); if (lf->lv_bounce()) bounced = 1; tb = (uint32_t)get_ms_clock(); continue; }
+        msleep(100);
+    }
+}
+/* PB6 (09.10. noc) — PRAZDNE NAHRAVKY PO PREHRAVANI: archiv 551 LVR (tools/scan_rec_empty.py) ⇒ prazdny klip (vsechny snimky stejne
+ * velke, 5 b/px) je PRVNI REC po kazdem sezeni prehravace, dalsi REC uz OK (PL74, cl10, PL90); spravi to az uplny stop/start LV
+ * (Pause/Resume: mlv_lite na konci REC, Crop mood — PL84), zoom bounce ne (T1b 1080p). Co presne zustane rozbite, nevime (otisk stinu nic).
+ * Proto na konci sezeni (ne pri restartu na dalsi klip) Pause/Resume jako Crop mood (CM18): zhasnuty displej, UI zamek, RAW jeste
+ * VYP (PX5: Pause/Resume s RAW ON rozbil 3x3); v 1x3 pak zdravy FIRE stejne jako PX6. Pri PX navratu displej zustane zhasnuty (pl_xm_dark). */
+static void pl_lv_reset(void)
+{
+    if (pl_shut || !lv || RECORDING) { SP("PB6 RESET LV vynechan (shut %d lv %d rec %d)\n", pl_shut, lv, RECORDING); return; }
+    uint32_t t0 = (uint32_t)get_ms_clock(); int was_on = display_is_on(), hz = -1;
+    snprintf(pl_ph, sizeof(pl_ph), "LiveView reset...");
+    if (was_on) display_off();
+    gui_uilock(UILOCK_EVERYTHING);
+    PauseLiveView();
+    ResumeLiveView();
+    gui_uilock(UILOCK_NONE);
+    for (int i = 0; i < 80 && (!lv || LV_PAUSED); i++) msleep(100);
+    msleep(700);                                   /* prvni snimky po re-initu (CM18) */
+    if (fire_on()) hz = pl_fire_wait();
+    if (was_on) { if (pl_xm_active) pl_xm_dark = 1; else display_on(); }
+    SP("PB6 RESET LV po sezeni (Pause/Resume): %d ms, lv %d, 6804 %x, FIRE %s\n", (int)((uint32_t)get_ms_clock() - t0), lv, (unsigned)shamem_read(0xC0F06804u),
+       hz < 0 ? "-" : hz == 1 ? "zdravy" : hz == 2 ? "zdravy po bounce" : "NEZDRAVY");
+}
 static int pl_lv_goto(int w, uint32_t *tprep, int *health)   /* w: 1 = 1x3, 2 = 3x3, 0 = puvodni; navrat crop_mood_play (-2 = 1x3 nezdravy) */
 {
     uint32_t tp = (uint32_t)get_ms_clock(); int hz = -1, r;
@@ -1888,14 +1923,7 @@ static int pl_lv_goto(int w, uint32_t *tprep, int *health)   /* w: 1 = 1x3, 2 = 
     *tprep = (uint32_t)get_ms_clock() - tp;
     r = crop_mood_play(w | 0x100);                                                                   /* 2) restart */
     if (r >= 0 && to13) {                                                                            /* 3) cil */
-        int bounced = 0; uint32_t tb = (uint32_t)get_ms_clock();
-        for (;;) {
-            uint32_t el = (uint32_t)get_ms_clock() - tb;
-            int healthy = fire_on() && lf->healthy();
-            if (el >= 1200u && healthy) { hz = 1 + bounced; break; }   /* dv_s_* 1×/s ⇒ aspon 1 cela sekunda po restartu */
-            if (el >= 3500u) { if (bounced) { hz = 0; break; } if (xs_on) snprintf(xs_sub, sizeof(xs_sub), "Preparing 1x3..."); if (lf->lv_bounce()) bounced = 1; tb = (uint32_t)get_ms_clock(); continue; }
-            msleep(100);
-        }
+        hz = pl_fire_wait();
         if (!hz) r = -2;
     } else if (r >= 0) {
         uint32_t tb = (uint32_t)get_ms_clock(), last = 0; int same = 0;
