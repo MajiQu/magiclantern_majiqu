@@ -81,6 +81,7 @@ static void t0_log(const char *fmt, ...)
     FIO_WriteFile(f, b, n); FIO_CloseFile(f);
 }
 static void go(int s, uint32_t now) { st = s; st_t = now; }
+static const char *const SEG[3] = { "A", "B", "C" };   /* T02: ML snprintf nezna znakovy format (T01: radky = 128× pismeno, nazvy snimku rozbite) */
 static void go_end(uint32_t now) { idle_since = 0; go(ST_WAIT_END, now); }   /* konec sezeni + navrat LV */
 
 /* snimek LCD: kazdy 2. radek, kazda 2. dvojice pixelu (UYVY 4 B) ⇒ 360×240 */
@@ -97,7 +98,7 @@ static void snap_take(int k)
 static void snap_write(int k)
 {
     if (!snap_have[k]) return;
-    char fn[32]; snprintf(fn, sizeof(fn), "ML/LOGS/T0R%dS%d%c.YUV", round_i + 1, step_i + 1, 'A' + k);
+    char fn[32]; snprintf(fn, sizeof(fn), "ML/LOGS/T0R%dS%d%s.YUV", round_i + 1, step_i + 1, SEG[k]);
     FILE *f = FIO_CreateFile(fn); if (f) { FIO_WriteFile(f, snap[k], SNAP_SZ); FIO_CloseFile(f); }
     snap_have[k] = 0;
 }
@@ -130,8 +131,8 @@ static void seg_eval(int k, int want, int fail_start)
         if (pn && lb * 2u >= pn) bad |= F_LCDBLACK;
     }
     seg_bad[k] = bad; seg_pfile[k] = s1.pfile;
-    snprintf(seg_line[k], sizeof(seg_line[k]), "%c %s %s %dx%d%s | P%02d | dek %d (%d.%d/s) chyb %d | PB2 %d vz.: RAW prum %d lok %d prazdnych %d | LCD Y %d lok %d cernych %d | W %d/%d",
-             'A' + k, cat_name[want], cat_info[want].name, (int)cat_info[want].W, (int)cat_info[want].H, cat_info[want].span ? " +SD" : "", s1.pfile,
+    snprintf(seg_line[k], sizeof(seg_line[k]), "%s %s %s %dx%d%s | P%02d | dek %d (%d.%d/s) chyb %d | PB2 %d vz.: RAW prum %d lok %d prazdnych %d | LCD Y %d lok %d cernych %d | W %d/%d",
+             SEG[k], cat_name[want], cat_info[want].name, (int)cat_info[want].W, (int)cat_info[want].H, cat_info[want].span ? " +SD" : "", s1.pfile,
              (int)dn, (int)(dn * 1000u / SEG_MS), (int)(dn * 10000u / SEG_MS % 10u), (int)db, (int)pn,
              (int)((s1.pb2_ra - s0.pb2_ra) / d), (int)((s1.pb2_rl - s0.pb2_rl) / d), (int)rz,
              (int)((s1.pb2_ya - s0.pb2_ya) / d), (int)((s1.pb2_yl - s0.pb2_yl) / d), (int)lb, (int)s1.wr_rel, (int)s1.wr_exp);
@@ -236,13 +237,13 @@ static void t0_tick(uint32_t now)
         if (s.streaming && !s.switching && s.cur_clip == want) { s0 = s; seg_t = now; go(ST_RUN, now); return; }
         if (now - st_t > START_TO) {
             s0 = s1 = s; seg_eval(seg_i, t0_steps[step_i].c[seg_i], 1); seg_n = seg_i + 1;
-            t0_log("   usek %c nespustil do %d s: %s (on %d req %d stream %d prep %d klip %d)\n", 'A' + seg_i, (int)(START_TO / 1000u), s.why, s.on, s.req, s.streaming, s.switching, s.cur_clip);
+            t0_log("   usek %s nespustil do %d s: %s (on %d req %d stream %d prep %d klip %d)\n", SEG[seg_i], (int)(START_TO / 1000u), s.why, s.on, s.req, s.streaming, s.switching, s.cur_clip);
             T->quit(); go_end(now); }
         return; }
     case ST_RUN:
         if (!s.streaming || s.cur_clip != cat_clip[(int)t0_steps[step_i].c[seg_i]]) {   /* proud skoncil sam */
             s1 = s; seg_eval(seg_i, t0_steps[step_i].c[seg_i], 0); seg_bad[seg_i] |= F_FEWDEC; seg_n = seg_i + 1;
-            t0_log("   usek %c: proud skoncil sam po %d ms\n", 'A' + seg_i, (int)(now - seg_t)); go_end(now); return; }
+            t0_log("   usek %s: proud skoncil sam po %d ms\n", SEG[seg_i], (int)(now - seg_t)); go_end(now); return; }
         if (!snap_have[seg_i] && now - seg_t >= SNAP_MS) snap_take(seg_i);
         if (now - seg_t < SEG_MS) return;
         s1 = s; seg_eval(seg_i, t0_steps[step_i].c[seg_i], 0); seg_n = seg_i + 1;

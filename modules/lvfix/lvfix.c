@@ -4331,6 +4331,33 @@ static void mask_tick(uint32_t now)
     msk_drawn = 1;
 }
 static void hm_lv_step(uint32_t now);   /* CL3: hlidac zamrznuti nahledu (definice u hm_step) */
+/* FX68 (09.10., dioda po vypnuti s FX67_PB3_T01): po vypinaci rl_task zapsala jen hlavicku FIOGRD — chybi FX40 (34/34 drivejsich
+ * vypnuti ho melo +0,2–0,3 s) i stavove radky (2×/s) ⇒ rl_task uvizla do 0,3 s. KDE: rl_task si znaci krok smycky (rl_ph + cas, RLPH);
+ * ctl_task (50 ms, vyssi priorita) po vypinaci: fotak zije >= 4 s (normalni vypnuti konci do ~2 s) a rl_task stoji v kroku >= 1,5 s
+ * ⇒ ML/LOGS/VYPHANG.TXT (1× a za 5 s jeste 1×): krok, doba, shutreq, lv, fio_ok, beh ctl + vsechny ulohy (stav, cekani, priorita).
+ * Pri normalnim vypnuti se nezapise nic. Chovani beze zmeny. */
+static volatile uint32_t rl_ph = 0, rl_ph_t = 0, rl_ph_n = 0;
+#define RLPH(n) do { rl_ph = (n); rl_ph_t = (uint32_t)get_ms_clock(); rl_ph_n++; } while (0)
+static uint32_t fg_win_t_fx68(void); static void fg_self_fx68(uint32_t v);   /* FX68: hlidac karty je v souboru az za ctl_task */
+static void vh_step(uint32_t now)
+{
+    static int nw = 0; static uint32_t lw = 0;
+    uint32_t w = fg_win_t_fx68();
+    if (!w || nw >= 2 || now - w < 4000u || !rl_ph_t || now - rl_ph_t < 1500u || (lw && now - lw < 5000u)) return;
+    lw = now; nw++;
+    static char b[3072]; int n = snprintf(b, sizeof(b), "=== %s FX68 VISICI VYPNUTI #%d t=%d | od vypinace %d ms | rl_task krok %d stoji %d ms (kroku celkem %d) | shutreq %d lv %d fio_ok %d | ctl smycek %d\n"
+        "kroky: 0 msleep, 1 fg_step, 2 dbg_osd, 3 flicker, 4 bootdly, 5 heapwatch, 6 bootscr, 7 hm, 8 hd_log, 9 m0, 10 ser, 11 klient tick (lvplay/lvtest), 12 m15, 13 wd, 14 REC log\nulohy (jmeno:stav/cekani/pri):",
+        LVFIX_BUILD, nw, (int)now, (int)(now - w), (int)rl_ph, (int)(now - rl_ph_t), (int)rl_ph_n, (int)ml_shutdown_requested, (int)(lv ? 1 : 0), fio_ok(), (int)ctl_loops);
+    tattr_t a;
+    for (int id = 1; id <= (int)task_max && n < (int)sizeof(b) - 48; id++) {
+        if (is_taskid_valid(1, id, &a) != 0) continue;
+        n += snprintf(b + n, sizeof(b) - n, " %s:%d/%d/%x", a.name ? a.name : "?", (int)a.state, (int)a.wait_id, (int)a.pri);
+    }
+    n += snprintf(b + n, sizeof(b) - n, "\n");
+    fg_self_fx68(1);   /* vlastni zapis — hlidac karty ho nezapocita */
+    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/VYPHANG.TXT"); if (f) { FIO_WriteFile(f, b, n); FIO_CloseFile(f); }
+    fg_self_fx68(0);
+}
 static void ctl_task(void *unused)
 {
     (void)unused;
@@ -4353,6 +4380,7 @@ static void ctl_task(void *unused)
         bars_tick(now);   /* B1521 */
         mask_tick(now);   /* PL51 */
         hm_lv_step(now);  /* CL3 */
+        vh_step(now);     /* FX68 */
         (void)last_flush;   /* B1458: FIO JEN z pollu — B1457 task ustal v 7,8 s (nejspis FIO) */
         msleep(50);
     }
@@ -4924,6 +4952,8 @@ typedef struct { uint32_t t, lr, a0, a2; uint8_t op; char task[11]; char s[28]; 
 static fg_e fg_d[FG_N];
 static volatile uint32_t fg_n = 0, fg_win_t = 0, fg_self = 0, fg_skip = 0;
 static volatile uint32_t fx_pwr_ev = 0;
+static uint32_t fg_win_t_fx68(void) { return fg_win_t; }   /* FX68: ctl_task je v souboru drive */
+static void fg_self_fx68(uint32_t v) { fg_self = v; }
 /* FX55 (08.10., dioda pri vypnuti se ZAMRZLYM LV — Shrek 0x13/0x14 visi): stav pri vypinaci a pak 2×/s v okne ⇒ dobehne Canon teardown LV?
  * bity: 0 lv, 1 LV_PAUSED, 2 r13 (C0F26300 bezi), 3 r14, 4 c13 (0x2D328 hotovo), 5 c14, 6 ch4 bezi (C0F04400), 7 ml_shutdown_requested */
 static uint32_t fg_state(void)
@@ -6882,12 +6912,12 @@ static void rl_task(void *unused)
     int was = 0; uint32_t t0 = 0, ts = 0, t_recend = 0;
     fg_owner = (void *)current_task;   /* FX49 */
     for (;;) {
-        msleep(100);
+        RLPH(0); msleep(100); RLPH(1);   /* FX68 */
         ts_install(); fg_install(); fg_step();   /* FX49: hlidac karty (instalace az po zapnuti v lvdbg) — v okne vypinani HNED, pred vsemi ostatnimi kroky */
-        dbg_osd_step((uint32_t)get_ms_clock());   /* DBG OSD */
+        RLPH(2); dbg_osd_step((uint32_t)get_ms_clock());   /* DBG OSD */
         int rec = RECORDING ? 1 : 0;
         uint32_t now = (uint32_t)get_ms_clock();
-        if (rec && lvfix_on) flk_apply(); else flk_restore();
+        RLPH(3); if (rec && lvfix_on) flk_apply(); else flk_restore();
         if (ply_arm && ply_n >= 6u) { ply_arm = 0; ply_write(); }   /* PLAY1 */
         /* PLAY2: menu ⇒ po zavreni menu +1 s ⇒ jednorazove E2 */
         { static uint32_t e2_mt = 0;
@@ -6908,12 +6938,12 @@ static void rl_task(void *unused)
               if (e6_bounce_req) { e6_bounce_req = 0; msleep(200); lv_bounce(); } e7_post = (uint32_t)get_ms_clock(); }   /* PLAY6 */
           if (!ser_on && e2_state == 9u) { e2_write(); e2_state = 0; e2_arm = 0; }
         }
-        bootdly_step(now);   /* PL35 */
-        heapwatch_step(now);   /* PL37 */
-        bootscr_step(now);   /* PL39 */
-        hm_step(now);        /* CL2: hlidac zaseknuti REC */
-        rl_beat = now ? now : 1u; hd_log_step(now);   /* CL3 */
-        m0_tick(now);        /* M0: 1× zapis kazdeho noveho rezimu LV */
+        RLPH(4); bootdly_step(now);   /* PL35 */
+        RLPH(5); heapwatch_step(now);   /* PL37 */
+        RLPH(6); bootscr_step(now);   /* PL39 */
+        RLPH(7); hm_step(now);        /* CL2: hlidac zaseknuti REC */
+        RLPH(8); rl_beat = now ? now : 1u; hd_log_step(now);   /* CL3 */
+        RLPH(9); m0_tick(now);        /* M0: 1× zapis kazdeho noveho rezimu LV */
         /* PL68: obnova FIRE po REC — 1: cekat na bezici LV; 2 s mereni (dv_s_* 1×/s); nezdravy ⇒ lv_bounce (MENU ⇒ zkouset do 10 s) */
         if (!pr_cbr && was && !RECORDING) { pr_state = 1; pr_t = now; pr_n++; pr_bounce = 0; pr_full0 = pr_rows0 = pr_full1 = 0; pr_why = 0; }   /* bez callbacku: konec RECORDING */
         /* PL80: tataz kontrola zdravi FIRE i po KAZDEM jinem startu LV (Crop mood restart 3x3 -> 1x3, Canon MENU) — dosud jen
@@ -6970,12 +7000,12 @@ static void rl_task(void *unused)
                 if (now - nb >= 200u) { nb = now; bmp_printf(FONT(FONT_MED, COLOR_YELLOW, COLOR_BLACK), 500, 40, RR_TEXT); shown = 1; } }
             else if (shown) { shown = 0; if (!gui_menu_shown()) bmp_fill(COLOR_EMPTY, 500, 40, 720 - 500, 32); } }
         if (fb_by_bounce && (int32_t)(now - fb_bounce_until) > 0) { fb_by_bounce = 0; if (!bs_active && !ps.gui_grab) canon_gui_enable_front_buffer(0); }   /* PL42 */
-        ser_step(now);   /* SER1 */
+        RLPH(10); ser_step(now);   /* SER1 */
         ser_draw(now);   /* SER1b */
-        if (cl && cl->tick) cl->tick(now);   /* PL1: prehravac (lvplay) — pl_step + pl_draw */
-        m15_step(now);   /* PLAY15 */
+        RLPH(11); if (cl && cl->tick) cl->tick(now);   /* PL1: prehravac (lvplay) — pl_step + pl_draw */
+        RLPH(12); m15_step(now);   /* PLAY15 */
         /* PL58: cb_step (diag + auto log CBARnn) vypnut — diagnostika hotova, zbytecna zatez LV */
-        { static uint32_t wt = 0, ws = 0; if (now - wt >= 200u) { wt = now; int sec = (now - ws >= 1000u); if (sec) ws = now; wd_step(now, sec); } }   /* BETA9: 5×/s */
+        RLPH(13); { static uint32_t wt = 0, ws = 0; if (now - wt >= 200u) { wt = now; int sec = (now - ws >= 1000u); if (sec) ws = now; wd_step(now, sec); } }   /* BETA9: 5×/s */
         /* BETA8 TEST: 8 s po zapnuti prepinace uminne rozbit nahled — C0F08184 (okno prepro) = nativ 0x525 do MMIO i stinu
          * (B1495: bez 08184 jen horni pulka) ⇒ watchdog ma do ~2–3 s sam opravit reinitem LV. Prepinac se pak sam vypne. */
         if (wd_test_menu && !wd_test_t) wd_test_t = now;
@@ -6985,7 +7015,7 @@ static void rl_task(void *unused)
             if (sb) { *(volatile uint32_t *)0xC0F08184u = 0x525u; *(volatile uint32_t *)((0xC0F08184u & 0x3FFFFu) | sb) = 0x525u; wd_test_n++; }
             wd_test_menu = 0; wd_test_t = 0;
         }
-        if (rec && !was && !rl_state) {
+        RLPH(14); if (rec && !was && !rl_state) {
             rl_hn = 0; rl_lastrow = 0xFFFFFFFFu; rl_ns = 0;
             fr_n = 0; fr_on = 1;   /* MOD50 */
             cs_snap(cs0); for (int q = 0; q < PSET_N; q++) ps0[q] = pset_subn[q];   /* MOD63/64 */

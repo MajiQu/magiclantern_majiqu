@@ -1289,6 +1289,11 @@ static uint32_t pb2_t[PB2_N], pb2_n = 0, pb2_last = 0, pb2_vw = 0, pb2_vh = 0, p
 static uint16_t pb2_k[PB2_N], pb2_rmn[PB2_N], pb2_ra[PB2_N], pb2_rmx[PB2_N], pb2_rl[PB2_N]; static uint8_t pb2_sl[PB2_N], pb2_ya[PB2_N], pb2_yl[PB2_N], pb2_nk[PB2_N];
 /* FX67: kam dekoder zapsal (lf->dec_diag): ukazatel WR pred START / po dokonceni − cil (dst), stav WR; souhrn sezeni pro lvtest */
 static int32_t pb2_w0[PB2_N], pb2_w1[PB2_N]; static uint8_t pb2_wst[PB2_N];
+/* PB4 (09.10. vecer, autotest T0: M09-1706 a M09-1729 = RAW 0/0/0 vzdy, ale FX67: dekoder zapsal CELY snimek (ukazatel WR = ocekavany konec)
+ * ⇒ dekoder vyrobil nuly; HW cas ∝ pixelum (rozmery ze Setupu) ⇒ cas nic nedokazuje). CO DOSTAL NA VSTUPU: velikost, prvni bajty,
+ * hlavicka LJ92 SOF3 (presnost P, vyska Y, sirka X, slozek Nf), promile nul v prvnich 4 kB. Zdroj se cte, dokud ho drzi dekoder (pl_bst 3). */
+static uint32_t pb4_sz, pb4_b0, pb4_b4, pb4_zm, pb4_P, pb4_Y, pb4_X, pb4_Nf; static int pb4_have = 0;
+static uint32_t pb2_ssz[PB2_N], pb2_sb0[PB2_N], pb2_sb4[PB2_N]; static uint16_t pb2_szm[PB2_N], pb2_sY[PB2_N], pb2_sX[PB2_N]; static uint8_t pb2_sP[PB2_N], pb2_sNf[PB2_N];
 static uint32_t pb2s_n, pb2s_rz, pb2s_lb, pb2s_ra, pb2s_rl, pb2s_ya, pb2s_yl; static int32_t pb2s_wr, pb2s_wexp;
 static void pb2_sess_reset(void) { pb2_n = 0; pb2_last = 0; pb2s_n = pb2s_rz = pb2s_lb = pb2s_ra = pb2s_rl = pb2s_ya = pb2s_yl = 0; pb2s_wr = pb2s_wexp = 0; }
 static void pb2_raw(const uint8_t *img, uint32_t W, uint32_t H, uint32_t q)   /* img = pixel (0,0), roztec D_PITCH */
@@ -1317,6 +1322,19 @@ static void pb2_yuv(uint32_t q)   /* UYVY: Y pixelu x na bajtu 2x+1 */
     }
     pb2_ya[q] = (uint8_t)(a / 192u); pb2_yl[q] = (uint8_t)(l / 192u > 255u ? 255u : l / 192u);
 }
+static int pb2_due(void) { uint32_t now = (uint32_t)get_ms_clock(); return pb2_n < PB2_N && (!pb2_n || now - pb2_last >= 500u); }
+static void pb4_probe(const uint8_t *src, uint32_t sz)   /* PB4: hned po dekodu, kdyz bude vzorek PB2 */
+{
+    pb4_have = 0;
+    if (!pb2_due() || !src || sz < 64u) return;
+    const volatile uint8_t *q = (const volatile uint8_t *)src;   /* pl_sb = nekesovany alias (zapsala ctecka DMA) */
+    pb4_sz = sz; pb4_b0 = (uint32_t)q[0] << 24 | (uint32_t)q[1] << 16 | (uint32_t)q[2] << 8 | q[3]; pb4_b4 = (uint32_t)q[4] << 24 | (uint32_t)q[5] << 16 | (uint32_t)q[6] << 8 | q[7];
+    uint32_t n = sz < 4096u ? sz : 4096u, z = 0; for (uint32_t i = 0; i < n; i++) if (!q[i]) z++;
+    pb4_zm = z * 1000u / n; pb4_P = pb4_Y = pb4_X = pb4_Nf = 0;
+    for (uint32_t i = 0; i + 10u < 512u && i + 10u < sz; i++) if (q[i] == 0xFFu && q[i + 1] == 0xC3u) {   /* SOF3: FF C3 Lf(2) P Y(2) X(2) Nf */
+        pb4_P = q[i + 4]; pb4_Y = (uint32_t)q[i + 5] << 8 | q[i + 6]; pb4_X = (uint32_t)q[i + 7] << 8 | q[i + 8]; pb4_Nf = q[i + 9]; break; }
+    pb4_have = 1;
+}
 static void pb2_step(const uint8_t *img, uint32_t k, uint32_t slot)   /* po zobrazeni snimku: 1. hned, pak po 500 ms */
 {
     uint32_t now = (uint32_t)get_ms_clock();
@@ -1324,6 +1342,8 @@ static void pb2_step(const uint8_t *img, uint32_t k, uint32_t slot)   /* po zobr
     uint32_t q = pb2_n++; pb2_last = now;
     pb2_t[q] = now - pl_t_start; pb2_k[q] = (uint16_t)k; pb2_sl[q] = (uint8_t)slot; pb2_nk[q] = (uint8_t)pl_nkeys;
     pb2_raw(img, pl_W, pl_H, q); pb2_yuv(q);
+    pb2_ssz[q] = pb4_have ? pb4_sz : 0; pb2_sb0[q] = pb4_b0; pb2_sb4[q] = pb4_b4; pb2_szm[q] = (uint16_t)pb4_zm;   /* PB4 */
+    pb2_sY[q] = (uint16_t)pb4_Y; pb2_sX[q] = (uint16_t)pb4_X; pb2_sP[q] = (uint8_t)pb4_P; pb2_sNf[q] = (uint8_t)pb4_Nf; pb4_have = 0;
     {   uint32_t d[10] = { 0 }; lf->dec_diag(d, 10);   /* FX67: posledni dekod = prave zobrazeny snimek */
         pb2_w0[q] = (int32_t)((d[2] & 0x3FFFFFFFu) - (d[0] & 0x3FFFFFFFu)); pb2_w1[q] = (int32_t)((d[3] & 0x3FFFFFFFu) - (d[0] & 0x3FFFFFFFu)); pb2_wst[q] = (uint8_t)d[4];
         pb2s_wr = pb2_w1[q]; pb2s_wexp = (int32_t)((pl_H - 1u) * D_PITCH + pl_W * 14u / 8u); }
@@ -1337,8 +1357,9 @@ static void pb2_dump(void)
            " | W = ukazatel WR dekoderu pred START → po konci, minus cil; ocekavany konec +%d; st = stav WR) LCD %dx%d roztec %d @%x:\n",
            (int)((pl_H - 1u) * D_PITCH + pl_W * 14u / 8u), (int)pb2_vw, (int)pb2_vh, (int)pb2_vp, (unsigned)pb2_va);
         for (uint32_t q = 0; q < pb2_n; q++) { ra += pb2_ra[q]; rl += pb2_rl[q]; ya += pb2_ya[q]; yl += pb2_yl[q];
-            SP(" %d k%d s%d | R %d/%d/%d lok %d | Y %d lok %d | nk %d | W %d → %d st %x\n", (int)pb2_t[q], pb2_k[q], pb2_sl[q], pb2_rmn[q], pb2_ra[q], pb2_rmx[q], pb2_rl[q],
-               pb2_ya[q], pb2_yl[q], pb2_nk[q], (int)pb2_w0[q], (int)pb2_w1[q], pb2_wst[q]); }
+            SP(" %d k%d s%d | R %d/%d/%d lok %d | Y %d lok %d | nk %d | W %d → %d st %x | ZDROJ %d B %08x %08x nul %d/1000 SOF3 P%d %dx%d Nf%d\n", (int)pb2_t[q], pb2_k[q], pb2_sl[q],
+               pb2_rmn[q], pb2_ra[q], pb2_rmx[q], pb2_rl[q], pb2_ya[q], pb2_yl[q], pb2_nk[q], (int)pb2_w0[q], (int)pb2_w1[q], pb2_wst[q],
+               (int)pb2_ssz[q], (unsigned)pb2_sb0[q], (unsigned)pb2_sb4[q], pb2_szm[q], pb2_sP[q], pb2_sX[q], pb2_sY[q], pb2_sNf[q]); }
         SP("PB2 souhrn (%d vzorku): RAW prum %d lok %d | LCD Y prum %d lok %d\n", (int)pb2_n, (int)(ra / pb2_n), (int)(rl / pb2_n), (int)(ya / pb2_n), (int)(yl / pb2_n)); }
     pb2_n = 0; pb2_last = 0;
 }
@@ -1464,6 +1485,7 @@ static void pl_dec_loop(void)
         static uint32_t tl_end = 0, tl_late0 = 0, tl_early0 = 0, tl_dcw0 = 0; int tl_rec = pl_rt && !pl_pause && !pl_need1 && pr_ok - tl_ok0 >= 30u;   /* PB1 */
         uint32_t tl_ckv = pl_clock_k(0), tl_wait = tl_end && tl_rec ? t0 - tl_end : 0, tl_agev = t0 - pl_bt[pick];
         int r = lf->dec_live(pl_sb[pick], pv_sz[k], pr_ring[slot] + PL_DOFF(), pl_W, pl_H, D_PITCH, &tus);
+        pb4_probe(pl_sb[pick], pv_sz[k]);   /* PB4: zdroj jeste drzi dekoder */
         pl_bst[pick] = 0;
         uint32_t tt = (uint32_t)get_ms_clock() - t0;
         uint32_t tl_d[10] = { 0 }; lf->dec_diag(tl_d, 10);   /* FX67 */
