@@ -6699,8 +6699,57 @@ static void api_nat_report(void)   /* PL88: denik sad (STOP = c13 ⇒ sada Shrek
                                             (int)(pn_dx[i] & 0xFFu), (int)((pn_dx[i] >> 8) & 0xFFu), (int)(pn_dx[i] >> 16));
     SP("\n");
 }
+/* FX69 (09.10. noc, T1: po JAKEMKOLI prehrani jsou vsechny dalsi nahravky prazdne az do restartu — snimky stejne velke = 5 b/px;
+ * REC pred prehranim OK). Kandidat: Setup dekoderu v zivem LV meni pripojeni EDMAC / PACK32 (connection 0 = LV RAW, z nej ch4 → mlv_lite)
+ * a po dekodu se vraci jen 8 registru (dlv_r) ⇒ CO ZUSTANE JINAK? OTISK 768 stinu (C0F05000.., C0F05200.., C0F37000.., C0F08000..)
+ * + citace napajeni bloku zamku (RAM 0x4F320..0x4F35C). Reference: LV pred 1. prehranim (start sezeni) a 1. REC (+1 s), kdyz jeste
+ * nic nehralo. Srovnani: 8 s po kazdem prehrani (vs LV ref) a 1 s po startu kazdeho REC (vs REC ref). Zapis do BOOTFIX az mimo REC.
+ * Chovani beze zmeny. */
+#define OT69_N 768
+static uint32_t ot69_reg(int i) { return i < 64 ? 0xC0F05000u + 4u * (uint32_t)i : i < 128 ? 0xC0F05200u + 4u * (uint32_t)(i - 64)
+                                       : i < 384 ? 0xC0F37000u + 4u * (uint32_t)(i - 128) : 0xC0F08000u + 4u * (uint32_t)(i - 384); }
+typedef struct { uint32_t v[OT69_N], rc[16], r6804, t; int have; } ot69_t;
+static ot69_t ot69_lv, ot69_rec;   /* reference: LV pred 1. prehranim, 1. REC pred prehranim */
+static int ot69_played = 0; static uint32_t ot69_rec_t = 0, ot69_after_t = 0;
+static char ot69_pend[2400]; static int ot69_pend_n = 0;
+static void ot69_take(ot69_t *r)
+{
+    for (int i = 0; i < OT69_N; i++) r->v[i] = (uint32_t)shamem_read(ot69_reg(i));
+    for (int k = 0; k < 16; k++) r->rc[k] = MEM(0x4F320u + 4u * (uint32_t)k);
+    r->r6804 = (uint32_t)shamem_read(0xC0F06804u); r->t = (uint32_t)get_ms_clock(); r->have = 1;
+}
+static void ot69_diff(const char *kde, const ot69_t *r, const char *rn)
+{
+    if (!r->have || ot69_pend_n > (int)sizeof(ot69_pend) - 200) return;
+    char *b = ot69_pend + ot69_pend_n; int cap = (int)sizeof(ot69_pend) - ot69_pend_n - 2, cnt = 0;
+    uint32_t m = (uint32_t)shamem_read(0xC0F06804u);
+    int n = snprintf(b, cap, "t=%d FX69 OTISK %s | 6804 %x vs ref %s (t=%d, 6804 %x)%s | lisi se (reg:ted(ref)):", (int)get_ms_clock(), kde, (unsigned)m, rn, (int)r->t,
+                     (unsigned)r->r6804, m != r->r6804 ? " JINY REZIM" : "");
+    for (int i = 0; i < OT69_N; i++) { uint32_t v = (uint32_t)shamem_read(ot69_reg(i)); if (v == r->v[i]) continue;
+        if (++cnt <= 60 && n < cap - 40) n += snprintf(b + n, cap - n, " %x:%x(%x)", (unsigned)(ot69_reg(i) & 0xFFFFFu), (unsigned)v, (unsigned)r->v[i]); }
+    for (int k = 0; k < 16; k++) { uint32_t v = MEM(0x4F320u + 4u * (uint32_t)k); if (v != r->rc[k] && n < cap - 40) n += snprintf(b + n, cap - n, " rc%x:%d(%d)", (unsigned)(0x4F320u + 4u * (uint32_t)k), (int)v, (int)r->rc[k]); }
+    n += snprintf(b + n, cap - n, " | celkem stinu %d\n", cnt);
+    ot69_pend_n += n;
+}
+static void ot69_step(uint32_t now, int rec_start)   /* z rl_task */
+{
+    {   static int on_prev = 0;
+        if (ps.on && !on_prev) { ot69_played = 1; }
+        if (!ps.on && on_prev) ot69_after_t = now ? now : 1u;
+        on_prev = ps.on; }
+    if (rec_start) ot69_rec_t = now ? now : 1u;
+    if (ot69_rec_t && now - ot69_rec_t >= 1000u) {
+        ot69_rec_t = 0;
+        if (!ot69_played && !ot69_rec.have) ot69_take(&ot69_rec);
+        else if (ot69_rec.have) ot69_diff("REC +1 s", &ot69_rec, "1. REC");
+        else ot69_diff("REC +1 s (REC ref neni)", &ot69_lv, "LV pred prehranim");
+    }
+    if (ot69_after_t && now - ot69_after_t >= 8000u && lv && !LV_PAUSED && lv_dispsize == 1 && !RECORDING && !ps.on) { ot69_after_t = 0; ot69_diff("po prehrani +8 s", &ot69_lv, "LV pred prehranim"); }
+    if (ot69_pend_n && fio_ok() && DBG(DBG_LOG)) { FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, ot69_pend, ot69_pend_n); FIO_CloseFile(f); } ot69_pend_n = 0; }
+}
 static void api_session(int on)   /* sezeni prehravace: HW cesta „serie“ (ser_on), logy do souhrnu lvplay */
 {
+    if (on && !ot69_lv.have) ot69_take(&ot69_lv);   /* FX69: reference LV pred 1. prehranim (LV jeste beze zmen) */
     if (on) { ser_vi = 0; ser_abort = 0; ser_nv = 1; ser_t_start = (uint32_t)get_ms_clock(); e43_set = 0; hr_step = 1; hr_n = 0; hr_skip = 0; hr_row0 = 0; sp_cl = cl != 0; ser_on = 1; }   /* PL87: e43 nezdedit z minuleho sezeni */
     else { if (hr_n || hr_skip) SP("DC2 sezeni: snimku decimovano %d, mimo RAM (bez decimace) %d\n", (int)hr_n, (int)hr_skip); hr_step = 1; ser_on = 0; sp_cl = 0; }
 }
@@ -7015,7 +7064,8 @@ static void rl_task(void *unused)
             if (sb) { *(volatile uint32_t *)0xC0F08184u = 0x525u; *(volatile uint32_t *)((0xC0F08184u & 0x3FFFFu) | sb) = 0x525u; wd_test_n++; }
             wd_test_menu = 0; wd_test_t = 0;
         }
-        RLPH(14); if (rec && !was && !rl_state) {
+        RLPH(14); ot69_step(now, rec && !was);   /* FX69 */
+        if (rec && !was && !rl_state) {
             rl_hn = 0; rl_lastrow = 0xFFFFFFFFu; rl_ns = 0;
             fr_n = 0; fr_on = 1;   /* MOD50 */
             cs_snap(cs0); for (int q = 0; q < PSET_N; q++) ps0[q] = pset_subn[q];   /* MOD63/64 */
