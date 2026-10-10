@@ -1751,7 +1751,8 @@ static void pl_fast_stop(void)   /* PL31: OKAMZITE vypnout vsechna nase presmero
 static void pl_power(int p)   /* FX35: hacek vypinace vlastni lvfix (fx_pwr_hook) a vola tohle — driv PL28 vlastni hacek zde */
 {
     pl_pwr_ev = (uint32_t)p; pl_pwr_t = (uint32_t)get_ms_clock();
-    pl_sd_fix();   /* PB11: zamceny ovladac SD ⇒ Canon nedokonci vypnuti (dioda, baterka) — odemknout hned (jen 2 slova RAM) */
+    /* PB12 (10.10. vecer): PB11 tady volal pl_sd_fix() (dev+0x50=0, 0x4C=1 = Canon ma SD REKONFIGUROVAT) presne ve chvili, kdy Canon zacina
+     * karty zavirat ⇒ do ovladace SD po vypinaci NESAHAT (user: „po rozdeleni modulu spolu komunikovaly“ = cl->power/cl->tick z lvfix). */
     SH_EV("pwr%d@%d ", p, (int)pl_pwr_t);
     if (pl_on && !pl_shut) pl_fast_stop();
 }
@@ -2690,12 +2691,12 @@ const struct lvplay_tapi *lvplay_get_tapi(int ver) { return ver == LVPLAY_TAPI_V
  * Canon pri dalsim pristupu SD_ReConfiguration pod svym mutexem, totez dela prehravac pri cteni B). Pocet v tapi sd_unlocks + PLWAIT. */
 static void sd_watchdog(uint32_t now)
 {
-    if (pl_on || RECORDING) return;
+    if (pl_on || RECORDING || pl_pwr_ev) return;   /* PB12: po vypinaci nikdy (Canon pri zavirani karty muze 0x50 nastavit sam; nase 0x4C=1 = rekonfigurace uprostred vypinani) */
     uint32_t d = sd_dev(); if (!d || MEM(d + 0x50u) != 1u) return;
     pl_sd_fix(); sd_wd_n++; sd_wd_t = now;
     if (sd_wd_n <= 20u) { char t[64]; snprintf(t, sizeof(t), "PB11 SD zamek odemknut #%d t=%d", (int)sd_wd_n, (int)now); pl_wlog(t); }
 }
-static void pl_tick(uint32_t now) { sd_watchdog(now); pl_step(now); pl_draw(now); if (pl_ttick) pl_ttick(now); }   /* z rl_task lvfix (10×/s); lvtest: tick testu */
+static void pl_tick(uint32_t now) { if (pl_pwr_ev) return; sd_watchdog(now); pl_step(now); pl_draw(now); if (pl_ttick) pl_ttick(now); }   /* PB12: po vypinaci nic (ani kresleni) */   /* z rl_task lvfix (10×/s); lvtest: tick testu */
 static struct lvfix_client pl_client = {   /* .log az pl_mem_once */
     .tick = pl_tick, .release = pl_gui_release, .shutdown = pl_shutdown_now, .power = pl_power,   /* FX11, FX35 */
     .log_cap = PL_LOG_SZ, .log_len = &ser_sn, .log_flush = ser_flush,
