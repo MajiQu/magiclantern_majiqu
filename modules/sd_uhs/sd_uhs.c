@@ -117,6 +117,12 @@ static void WriteClock5D3(uint32_t* regs, uint32_t* stack, uint32_t pc)
 		msleep(100);
 	}
 	
+    /* SDU1 (5D3, 10.10.2026): the 160 MHz preset is write-tuned; Canon sdReadBlk has no retry and locks the driver (dev+0x50) on the
+     * first read error, after which every SD read returns 0 blocks and every write goes nowhere until restart (spanning chunk
+     * 'File create error', zero-filled appended files, shutdown never completes = red LED). Measured 10.10.: the lock reappeared
+     * every ~5 s at 160 MHz. Same hybrid as the 192/240 presets: writes at the preset clock, reads at 96 MHz (sdr50), switched
+     * by these hooks before every DMA chunk (sd_setup_mode re-applies uhs_vals per chunk). */
+    if (sd_overclock == 1) memcpy(uhs_vals, sdr_160MHz2, sizeof(uhs_vals));
     if (sd_overclock == 2) memcpy(uhs_vals, sdr_192MHz, sizeof(uhs_vals));
 	if (sd_overclock == 3) memcpy(uhs_vals, sdr_240MHz, sizeof(uhs_vals));
 }
@@ -128,7 +134,8 @@ static void ReadClock5D3(uint32_t* regs, uint32_t* stack, uint32_t pc)
 		msleep(100);
 	}
 	
-    memcpy(uhs_vals, sdr_160MHz2, sizeof(uhs_vals));
+    if (sd_overclock == 1) memcpy(uhs_vals, sdr50_700D, sizeof(uhs_vals));   /* SDU1: reads at 96 MHz (reliable), writes stay at 160 MHz */
+    else memcpy(uhs_vals, sdr_160MHz2, sizeof(uhs_vals));
 }
 
 static void WriteClock(uint32_t* regs, uint32_t* stack, uint32_t pc)
@@ -232,13 +239,7 @@ static void sd_overclock_task()
 		
 		overclock_task_in_progress = 0; // Disable SD Overclocking task flag
 		
-		/* Not needed anymore for 160 MHz preset */
-		if (sd_overclock == 1)
-		{
-			msleep(100);
-			unpatch_memory(sd_read_clock);
-			unpatch_memory(sd_write_clock);
-		}
+		/* SDU1: the read/write clock hooks now stay for the 160 MHz preset too (reads at 96 MHz, writes at 160 MHz) */
 		
 		/* CID hook isn't needed anymore */
 		unpatch_memory(CID_hook);
