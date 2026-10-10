@@ -6239,21 +6239,18 @@ static volatile uint32_t dec_mask, dec_wrp, dec_wrr, dec_rdp, dec_rdr;
 /* FX67 (09.10., PB2: RAW zobrazovaneho slotu 0/0/0 a LCD cerne, prestoze dekoder hlasi OK za plnych 48 ms) — kam dekoder skutecne zapsal:
  * cil, WR kanal, ukazatel WR po SetEDmac (pred START) a po dokonceni, stav WR; + pokusy/cas TryLock (PB1: rezie uvnitr dec_live). Chovani beze zmeny. */
 static volatile uint32_t dec_dst, dec_wrch_used, dec_wrp0, dec_tl_n, dec_tl_us;
-static volatile uint32_t dec_rcon_fix = 0;   /* FX70: kolikrat se vracelo cteci pripojeni dekoderu (C0F050F4 / C0F05034) */
-/* FX71 (09.10. vecer, Ghidra + ROM, reference_RABBIT_C0F13_dekoder_vs_TTL_kodek): FX70 nezabral (50f4 jen pruvodni jev). Setup dekoderu
- * (FUN_ff3d4248, LV vetev MEM(0x31D9C) != 0) zapise RABBIT 13050=0x10, 13054=0, podjednotku 13100=0x10, 13104=1, 13108=0, 1310C=0 (start);
- * Cleanup (ff420508) vraci jen 13048/130FC/13060. Koder mlv_lite (TTL RAW sablona 0xFFA1BBBC) z nich pise jen 13100, LV listy 0xFF92xxxx
- * 13050/54/108/10C = 0, ale C0F13104 v ROM nepise nikdo krome MRAW sablony ⇒ po 1. dekodu 1 az do restartu (i po zmene rezimu).
- * Sada se vraci na hodnoty pred Setupem (1310C se stop bitem jako prvni, jinak posledni).
- * FX71b: FX71 zamrzl hned po START 1. prehrani (pred 1. dekodem) = prvni nova operace bylo PRIME cteni MMIO C0F13xxx/C0E2xxxx v otisku
- * ⇒ bloky RABBIT/JP57 mimo zamek prostredku (bez napajeni/hodin) se NESMI cist primo — jen stin. Vraceni se dela PRED Cleanupem
- * (drzime zamek, blok napajeny; Cleanup tyto registry nemeni ⇒ vysledek stejny). */
+/* FX73 (10.10., uklid, feedback_ne_fix_na_fix): FX70 (vraceni cteciho pripojeni C0F050F4 po dekodu) a FX71b (vraceni RABBIT
+ * C0F13050/54/100/104/108/10C pred Cleanupem) byly VYVRACENE hypotezy prazdnych nahravek po prehravani — bez efektu (T1 09.10.);
+ * opravou je PB6 (lvplay: Pause/Resume LV na konci sezeni). Zasahy odstraneny, zustava jen DIAGNOSTIKA: stin RABBIT pred Setupem /
+ * po dekodu (rb71_*) a citace 0x4F320.. (FX72), souhrn sezeni v BOOTFIX (jen DBG). Ghidra pozn. (reference_RABBIT_C0F13_dekoder_vs_TTL_kodek):
+ * Setup dekoderu (FUN_ff3d4248) zapise 13050=0x10, 13054=0, 13100=0x10, 13104=1, 13108=0, 1310C=0; Cleanup (ff420508) vraci jen
+ * 13048/130FC/13060. FX71 pouceni: bloky RABBIT/JP57 mimo zamek se NESMI cist primo (freeze) — jen stin shamem_read. */
 static const uint32_t rb71_r[6] = { 0xC0F13050u, 0xC0F13054u, 0xC0F13100u, 0xC0F13104u, 0xC0F13108u, 0xC0F1310Cu };
 static uint32_t rb71_first[6], rb71_pre[6], rb71_post[6]; static int rb71_have = 0;
 /* FX72 (09.10. noc): citace napajeni/zamku bloku RAM 0x4F320.. (v prazdnych REC jine nez v dobrem: rc4f328 2(1), rc4f330 20(17)) pred Setupem
  * a po Cleanupu kazdeho dekodu — nechava dekod citac jinak? Souhrn sezeni do BOOTFIX (SP v session(0) se do Pnn uz nezapsal: az po ser_flush). */
 static uint32_t rc72_pre[16], rc72_post[16]; static volatile uint32_t rc72_dec = 0, rc72_leak = 0;
-static char s72[720]; static volatile int s72_req = 0; static volatile uint32_t rb71_fix = 0, rb71_dec = 0;
+static char s72[720]; static volatile int s72_req = 0; static volatile uint32_t rb71_chg = 0, rb71_dec = 0;   /* FX73: chg = dekodu se zmenenym stinem RABBIT */
 void enter_play_mode(void); void exit_play_qr_mode(void); void force_liveview(void); int is_play_mode(void);
 /* SER4: own = vlastni zamek + RD2B/WR21 (jinak presne ML mlv_play: Canon zamek + RD0A/WR2, ale zamceny TryLockem ⇒ nemuze uviznout);
  * pitch = 0 ⇒ rozteč z Setupu (W·14/8), jinak SetEDmac(WR) s off1b = pitch − xb */
@@ -6300,12 +6297,7 @@ static int ser_decode(uint8_t *src_unc, uint32_t src_sz, uint8_t *dst_unc, uint3
     uint32_t wb = (wr >> 4 == 0 ? 0xC0F04000u : wr >> 4 == 1 ? 0xC0F26000u : 0xC0F30000u) + ((wr & 0xFu) << 8);
     uint32_t rb = (rd >> 4 == 0 ? 0xC0F04000u : rd >> 4 == 1 ? 0xC0F26000u : 0xC0F30000u) + ((rd & 0xFu) << 8);
     dec_dst = (uint32_t)dst_unc; dec_wrch_used = wr;   /* FX67 */
-    /* FX70 (09.10. noc, OPRAVA prazdnych nahravek po prehravani): FX69 otisk ve 2 bootech, 14/14 srovnani — jediny TRVALY rozdil po
-     * prehrani je C0F050F4 (cteci pripojeni 0x35 = C0F05020 + 4·0x35, hodnota = index RD) 0 ⇒ 0xF: Setup sem pripoji nas RD 0x2B
-     * (zamek 0x30035 = RCon53) a Cleanup ho nevraci ⇒ kazda dalsi nahravka = LJ92 jednolite plochy (5 b/px) az do restartu.
-     * Pripojeni (0x35, jinak 0x05 — stejna podminka jako v zamku ser_lock_for) se po dekodu vraci na hodnotu pred Setupem. */
-    uint32_t rcon_reg = 0xC0F05020u + 4u * (MEM(0x31D9Cu) ? 0x35u : 0x05u), rcon_val = (uint32_t)shamem_read(rcon_reg);
-    uint32_t rb_pre[6]; for (int q = 0; q < 6; q++) rb_pre[q] = (uint32_t)shamem_read(rb71_r[q]);   /* FX71: jen stin (RAM) */
+    uint32_t rb_pre[6]; for (int q = 0; q < 6; q++) rb_pre[q] = (uint32_t)shamem_read(rb71_r[q]);   /* FX71/FX73: jen stin (RAM), diagnostika */
     uint32_t rc_pre[16]; for (int k = 0; k < 16; k++) rc_pre[k] = MEM(0x4F320u + 4u * (uint32_t)k);   /* FX72: RAM */
     dec_args_t a = { dst_unc, 4, 1, 0, (int)W, 0, 0, (int)H, 0 };
     int ctx = 0, err = 0;
@@ -6336,21 +6328,15 @@ static int ser_decode(uint8_t *src_unc, uint32_t src_sz, uint8_t *dst_unc, uint3
     } else r = take_semaphore(dec_sem, 500);
     uint32_t t1 = (uint32_t)get_us_clock();
     dec_mask = MEM(0x3131Cu); dec_wrp = MEM(wb + 8u); dec_wrr = MEM(wb); dec_rdp = MEM(rb + 8u); dec_rdr = MEM(rb);
-    {   int ch = 0;   /* FX71b: RABBIT sada zpet na hodnoty pred Setupem — jeste PRED Cleanupem (drzime zamek) */
+    {   int ch = 0;   /* FX73: stin RABBIT po dekodu vs pred Setupem — jen diagnostika (FX71b vraceni sady nic nespravilo) */
         for (int q = 0; q < 6; q++) { rb71_post[q] = (uint32_t)shamem_read(rb71_r[q]); rb71_pre[q] = rb_pre[q]; if (rb71_post[q] != rb_pre[q]) ch = 1; }
-        if (ch) {
-            if (rb_pre[5] & 0x80000000u) EngDrvOut(rb71_r[5], rb_pre[5]);   /* podjednotka byla zastavena ⇒ nejdriv stop */
-            for (int q = 0; q < 5; q++) EngDrvOut(rb71_r[q], rb_pre[q]);
-            if (!(rb_pre[5] & 0x80000000u)) EngDrvOut(rb71_r[5], rb_pre[5]);
-            rb71_fix++;
-        }
+        rb71_chg += (uint32_t)ch;
         if (!rb71_have) { for (int q = 0; q < 6; q++) rb71_first[q] = rb_pre[q]; rb71_have = 1; }
         rb71_dec++; }
     DEC_CLEANUP();
     {   int lk = 0;   /* FX72 */
         for (int k = 0; k < 16; k++) { uint32_t v = MEM(0x4F320u + 4u * (uint32_t)k); if (v != rc_pre[k]) lk = 1; if (!rc72_dec) { rc72_pre[k] = rc_pre[k]; rc72_post[k] = v; } }
         rc72_leak += (uint32_t)lk; rc72_dec++; }
-    if ((uint32_t)shamem_read(rcon_reg) != rcon_val) { EngDrvOut(rcon_reg, rcon_val); dec_rcon_fix++; }   /* FX70 */
     MEM(0x31314u) = m14; MEM(0x31324u) = m24; MEM(0x31328u) = m28;
     p0_take(2);
     *lk_out = ((uint32_t *)lock)[1];                              /* 2 = zamceno, 3 = volno */
@@ -6794,13 +6780,13 @@ static void api_session(int on)   /* sezeni prehravace: HW cesta „serie“ (se
            if (!s72_req) {   /* FX72: souhrn sezeni ⇒ BOOTFIX (ot69_step v rl_task) */
                int n = snprintf(s72, sizeof(s72), "t=%d FX72 SEZENI dekodu %d, citac 0x4F320.. jiny po Cleanupu %d x | 1. dekod pred/po:", (int)get_ms_clock(), (int)rc72_dec, (int)rc72_leak);
                for (int k = 0; k < 16 && n < (int)sizeof(s72) - 300; k++) if (rc72_pre[k] != rc72_post[k]) n += snprintf(s72 + n, sizeof(s72) - n, " rc%x:%d>%d", (unsigned)(0x4F320u + 4u * (uint32_t)k), (int)rc72_pre[k], (int)rc72_post[k]);
-               n += snprintf(s72 + n, sizeof(s72) - n, " | FX70 vraceno %d (50F4 ted %x) | FX71b RABBIT 1. pred %x %x %x %x %x %x, posl. po dekodu %x %x %x %x %x %x, vraceno %d z %d\n",
-                             (int)dec_rcon_fix, (unsigned)shamem_read(0xC0F050F4u), (unsigned)rb71_first[0], (unsigned)rb71_first[1], (unsigned)rb71_first[2], (unsigned)rb71_first[3],
+               n += snprintf(s72 + n, sizeof(s72) - n, " | 50F4 %x | RABBIT stin 1. pred %x %x %x %x %x %x, posl. po dekodu %x %x %x %x %x %x, jiny po dekodu %d z %d (FX73: jen diagnostika)\n",
+                             (unsigned)shamem_read(0xC0F050F4u), (unsigned)rb71_first[0], (unsigned)rb71_first[1], (unsigned)rb71_first[2], (unsigned)rb71_first[3],
                              (unsigned)rb71_first[4], (unsigned)rb71_first[5], (unsigned)rb71_post[0], (unsigned)rb71_post[1], (unsigned)rb71_post[2], (unsigned)rb71_post[3],
-                             (unsigned)rb71_post[4], (unsigned)rb71_post[5], (int)rb71_fix, (int)rb71_dec);
+                             (unsigned)rb71_post[4], (unsigned)rb71_post[5], (int)rb71_chg, (int)rb71_dec);
                s72_req = 1; }
            rc72_dec = 0; rc72_leak = 0;
-           dec_rcon_fix = 0; rb71_fix = 0; rb71_dec = 0; hr_step = 1; ser_on = 0; sp_cl = 0; }
+           rb71_chg = 0; rb71_dec = 0; hr_step = 1; ser_on = 0; sp_cl = 0; }
 }
 static ser_var_t api_v;
 static int api_stream_begin(const char *name, uint32_t frames) { api_v = ser_TB1; api_v.fl |= SV_SEQ; api_v.frames = frames; api_v.name = name; return ser_var_begin(&api_v); }

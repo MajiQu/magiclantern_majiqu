@@ -8,15 +8,17 @@
 #ifndef LVPLAY_TAPI_H
 #define LVPLAY_TAPI_H
 
-#define LVPLAY_TAPI_VER 2   /* T02→T1: + find, + pb4 velikosti snimku klipu */
+#define LVPLAY_TAPI_VER 3   /* T02→T1: + find, + pb4 velikosti snimku klipu; T1c (PB7, 10.10.): + path, black v tclip (kontrola klipu ze souboru bez prehravani, LCD kriterium pro tmavou scenu) */
 
 enum { TK_NONE = 0, TK_57 = 1, TK_41 = 2, TK_NAT = 3 };   /* typ klipu: 1x3 2.46 (5.7K), 1x3 16:9 (4.1K), nativ 1080p */
 
 struct lvplay_tclip {
     char name[16];      /* M09-1706.MLV */
+    char path[48];      /* v3: A:/DCIM/100EOS5D/M09-1706.MLV (lvtest cte VIDF velikosti sam, bez prehravani) */
     uint32_t W, H;
     uint32_t span;      /* velikost .M00 na SD (0 = jen CF) */
     int kind;           /* TK_* */
+    uint32_t black;     /* v3: cerna z RAWI (0 = hlavicka nenactena) */
 };
 
 struct lvplay_tstat {

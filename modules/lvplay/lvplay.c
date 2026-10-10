@@ -2618,10 +2618,10 @@ static int tapi_clip(int i, struct lvplay_tclip *c)   /* hlavicka jako PX1 v pl_
     ser_mlv_t *m = &ser_mlv[i]; int ok = 0;
     uint8_t *raw = malloc(8192u + 64u); if (!raw) return 0;
     sync_caches(); uint8_t *ob = pl_hbuf; pl_hbuf = (uint8_t *)((((uint32_t)raw + 63u) & ~63u) | 0x40000000u);
-    if (pl_head(m)) { ok = 1;
+    if (pl_head(m)) { ok = 1; c->black = pl_inf.black;   /* PB7 (tapi v3) */
         c->kind = !(pl_inf.vcls & 0x20u) ? TK_NONE : pl_tall(m) ? (pl_13_fit(m) ? (pl_geo_of(m) == 3 ? TK_41 : TK_57) : TK_NONE) : pl_nat_fit(m) ? TK_NAT : TK_NONE; }
     pl_hbuf = ob; free(raw);
-    snprintf(c->name, sizeof(c->name), "%s", pl_base(m->path)); c->W = m->xr; c->H = m->yr; c->span = m->span;
+    snprintf(c->name, sizeof(c->name), "%s", pl_base(m->path)); snprintf(c->path, sizeof(c->path), "%s", m->path); c->W = m->xr; c->H = m->yr; c->span = m->span;
     return ok;
 }
 static int tapi_play(int i)   /* = pl_play_sel s vybranym klipem */
