@@ -4988,12 +4988,14 @@ static void fx_crop_undo(void)
 #define PP_LEDOFF 0x838C00u
 static volatile uint32_t pp_beat = 0, pp_on = 0, pp_n = 0, pp_last_beat = 0, pp_beat_n = 0, pp_led = 0, pp_alive = 0, pp_ring_n = 0;
 static char pp_ring[16][8];
+static struct task *volatile pp_ctrl = 0;   /* FX83 */
 static void pp_tick(int last_expiry, void *priv)
 {
     pp_n++;
     uint32_t b = pp_beat; if (b != pp_last_beat) { pp_last_beat = b; pp_beat_n = pp_n; }
     pp_alive = (pp_n - pp_beat_n) < 10u;
-    { struct task *t = current_task; const char *nm = t ? t->name : 0; char *d = pp_ring[pp_ring_n % 16u]; int i = 0; if (nm) for (; i < 7 && nm[i]; i++) d[i] = nm[i]; d[i] = 0; pp_ring_n++; }
+    { struct task *t = current_task; const char *nm = t ? t->name : 0; char *d = pp_ring[pp_ring_n % 16u]; int i = 0; if (nm) for (; i < 7 && nm[i]; i++) d[i] = nm[i]; d[i] = 0; pp_ring_n++;
+      if (nm && nm[0] == 'C' && nm[1] == 't' && nm[2] == 'r' && nm[3] == 'l') pp_ctrl = t; }   /* FX83: ukazatel na CtrlSrv (bezi-li prave ona) */
     if (ml_shutdown_requested || pp_n > 600u) { pp_on = 0; return; }
     if (pp_alive || (pp_n % 10u) == 0u) { pp_led ^= 1u; *(volatile uint32_t *)PP_LED_ADDR = pp_led ? PP_LEDON : PP_LEDOFF; }
     SetHPTimerAfterNow(100000, pp_tick, pp_tick, 0);
@@ -5003,6 +5005,28 @@ static int pp_text(char *b, int n)   /* do STAV: tiky ISR, tep, poslednich 8 jme
     int k = snprintf(b, n, " | FX82 isr %d tep %d %s ring", (int)pp_n, (int)pp_beat, pp_on ? (pp_alive ? "ZIJE" : "HLADOVI") : "off");
     uint32_t r = pp_ring_n, s0 = r > 8u ? r - 8u : 0u;
     for (uint32_t i = s0; i < r && k < n - 10; i++) k += snprintf(b + k, n - k, " %s", pp_ring[i % 16u]);
+    return k;
+}
+/* FX83 (10.10.): KDE STOJI CtrlSrv (Winsys/CtrlMan server dialogu — FX82 dioda beh: ISR 8/8 vzorku CtrlSrv; cisty beh: PowerMgr = idle smycka).
+ * Z rl_task (CtrlSrv tedy prave nebezi ⇒ kontext ulozeny): stav/wait/prio z tabulky uloh, PC/LR z ulozeneho kontextu (ukazatel z ISR) a
+ * navratove adresy ROM (0xFF......) ze zasobniku od odhadu SP (stack + size - used) — bez cekani, jen cteni RAM. Stejne pro GuiMainTask, PropMgr, Evf. */
+static int pp_tasks(char *b, int n)
+{
+    static const char *const want[4] = { "CtrlSrv", "GuiMain", "PropMgr", "Evf" };
+    int k = snprintf(b, n, " TASKS");
+    tattr_t a;
+    for (int id = 1; id <= (int)task_max && k < n - 60; id++) {
+        if (is_taskid_valid(1, id, &a) != 0 || !a.name) continue;
+        int w = -1; for (int i = 0; i < 4 && w < 0; i++) { int j = 0; while (want[i][j] && a.name[j] == want[i][j]) j++; if (!want[i][j]) w = i; }
+        if (w < 0) continue;
+        k += snprintf(b + k, n - k, " | %s st %d w %x f %x p %x", want[w], (int)a.state, (int)a.wait_id, (unsigned)a.flags, (int)a.pri);
+        if (w == 0 && pp_ctrl && pp_ctrl->context && (uint32_t)pp_ctrl->context > 0x1000u && (uint32_t)pp_ctrl->context < 0x40000000u)
+            k += snprintf(b + k, n - k, " pc %x lr %x", (unsigned)pp_ctrl->context->pc, (unsigned)pp_ctrl->context->lr);
+        if (a.stack > 0x1000u && a.size && a.used <= a.size) {
+            uint32_t sp = a.stack + a.size - a.used, top = a.stack + a.size, m = 0; k += snprintf(b + k, n - k, " bt");
+            for (uint32_t q = sp & ~3u; q < top && m < 8u && k < n - 12; q += 4) { uint32_t v = MEM(q); if (v >= 0xFF000000u && v < 0xFFFFFFF0u && (v & 3u) == 0) { k += snprintf(b + k, n - k, " %x", (unsigned)v); m++; } }
+        }
+    }
     return k;
 }
 /* FX35 (#13 s orezem: FX34 dioda po vypnuti): HACEK VYPINACE vlastni lvfix (driv lvplay PL28 — ML dovoli na adresu jen 1 hacek).
@@ -5066,7 +5090,7 @@ static void fg_install(void)
 }
 /* FX78 (10.10.): FIOGRD se drzi v RAM a pise se VZDY CELY (CreateFile) — pripojovani na teto SD dava od FX74 same nuly (hlidac byl slepy
  * presne tam, kde ma merit: STAV radky po vypinaci). STAV navic: udalost abortu 0x2D330, ukazatele ch 0x13/0x14 (C0F26308/26408). */
-#define FGB_SZ 4096
+#define FGB_SZ 8192   /* FX83: + radky TASKS */
 static char fgb[FGB_SZ]; static int fgb_n = 0;
 static void fgb_add(const char *b, int n) { if (n <= 0) return; if (fgb_n + n >= FGB_SZ) n = FGB_SZ - 1 - fgb_n; if (n > 0) { memcpy(fgb + fgb_n, b, n); fgb_n += n; } }
 static void fg_flush(void) { fg_self = 1; FILE *f = (FIO_CreateFile)("ML/LOGS/FIOGRD.TXT"); if (f) { FIO_WriteFile(f, fgb, fgb_n); FIO_CloseFile(f); } fg_self = 0; }
@@ -5112,7 +5136,8 @@ static void fg_step(void)
                             (unsigned)MEM(0x33208u), (unsigned)MEM(0x2D324u + 0x18u), (unsigned)MEM(0x32570u + 4u), as); }
             k += pp_text(b + k, (int)sizeof(b) - k);
             if (k < (int)sizeof(b) - 1) { b[k++] = '\n'; b[k] = 0; }
-            fgb_add(b, k); dirty = 1; } }
+            fgb_add(b, k); dirty = 1;
+            if (ns <= 6u) { static char tb[560]; int tk = pp_tasks(tb, sizeof(tb) - 2); tb[tk++] = '\n'; tb[tk] = 0; fgb_add(tb, tk); } } }   /* FX83 */
     if (n != done) {
         if (n - done > FG_N) { char b[48]; int k = snprintf(b, sizeof(b), " ... ztraceno %d\n", (int)(n - done - FG_N)); fgb_add(b, k); done = n - FG_N; }
         for (uint32_t i = done; i < n; i++) fg_line(&fg_d[i % FG_N], w);
