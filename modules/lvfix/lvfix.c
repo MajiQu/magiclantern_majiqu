@@ -4360,7 +4360,8 @@ static void vh_step(uint32_t now)
     }
     n += snprintf(b + n, sizeof(b) - n, "\n");
     fg_self_fx68(1);   /* vlastni zapis — hlidac karty ho nezapocita */
-    FILE *f = DBG(DBG_CARDGRD) ? (FIO_CreateFileOrAppend)("ML/LOGS/VYPHANG.TXT") : 0; if (f) { FIO_WriteFile(f, b, n); FIO_CloseFile(f); }   /* FX77: jen s Card guard */
+    char vfn[32]; snprintf(vfn, sizeof(vfn), "ML/LOGS/VYPHANG%d.TXT", nw);   /* FX78: cely soubor (CreateFile), pripojovani na SD dava nuly */
+    FILE *f = DBG(DBG_CARDGRD) ? (FIO_CreateFile)(vfn) : 0; if (f) { FIO_WriteFile(f, b, n); FIO_CloseFile(f); }   /* FX77: jen s Card guard */
     fg_self_fx68(0);
 }
 static void ctl_task(void *unused)
@@ -5000,13 +5001,19 @@ static void fg_install(void)
     patch_hook_function_cbr h[4] = { fg_h_create, fg_h_open, fg_h_write, fg_h_close };
     for (int i = 0; i < 4; i++) { fg_ins[i] = MEM(a[i]); fg_ret[i] = fg_safe(fg_ins[i]) ? patch_hook_function(a[i], fg_ins[i], h[i], "lvfix: FX49 hlidac karty") : -2; }
 }
-static void fg_line(FILE *f, const fg_e *e, uint32_t w)
+/* FX78 (10.10.): FIOGRD se drzi v RAM a pise se VZDY CELY (CreateFile) — pripojovani na teto SD dava od FX74 same nuly (hlidac byl slepy
+ * presne tam, kde ma merit: STAV radky po vypinaci). STAV navic: udalost abortu 0x2D330, ukazatele ch 0x13/0x14 (C0F26308/26408). */
+#define FGB_SZ 4096
+static char fgb[FGB_SZ]; static int fgb_n = 0;
+static void fgb_add(const char *b, int n) { if (n <= 0) return; if (fgb_n + n >= FGB_SZ) n = FGB_SZ - 1 - fgb_n; if (n > 0) { memcpy(fgb + fgb_n, b, n); fgb_n += n; } }
+static void fg_flush(void) { fg_self = 1; FILE *f = (FIO_CreateFile)("ML/LOGS/FIOGRD.TXT"); if (f) { FIO_WriteFile(f, fgb, fgb_n); FIO_CloseFile(f); } fg_self = 0; }
+static void fg_line(const fg_e *e, uint32_t w)
 {
     /* FX50: jen %s/%d/%x — FX49 formát s %c/%+d/%-10s ML snprintf rozbil (radky = 128× pismeno) */
     static const char *on[5] = { "?", "CREATE", "OPEN", "WRITE", "CLOSE" };
     char b[128]; int n = snprintf(b, sizeof(b), " %s t=%d d=%d ms task %s lr %x a0 %x n %d %s\n", on[e->op < 5 ? e->op : 0], (int)e->t,
         w ? (int)(e->t - w) : 0, e->task, (unsigned)e->lr, (unsigned)e->a0, e->op == 3 ? (int)e->a2 : 0, e->s);
-    FIO_WriteFile(f, b, n);
+    fgb_add(b, n);
 }
 /* volat z rl_task (fg_owner = rl_task): v okne vypinani hned zapsat nove operace */
 static void fg_step(void)
@@ -5016,30 +5023,30 @@ static void fg_step(void)
     uint32_t w = fg_win_t;
     if (!w && ml_shutdown_requested) w = fg_win_t = (uint32_t)get_ms_clock() | 1u;
     if (!w) return;
-    uint32_t n = fg_n;
-    {   static uint32_t lt = 0, ns = 0; uint32_t t = (uint32_t)get_ms_clock();   /* FX55: stav LV/Shrek v okne 2×/s, max 8× */
-        if (hdr && ns < 8u && t - lt >= 500u) { lt = t; ns++; fg_self = 1; FILE *f = (FIO_CreateFileOrAppend)("ML/LOGS/FIOGRD.TXT");   /* FX77: mimo makro (jen DBG Card guard, viz fg_step) */
-            if (f) { char b[64]; int k = snprintf(b, sizeof(b), " STAV d=%d ms %x\n", (int)(t - w), (unsigned)fg_state()); FIO_WriteFile(f, b, k); FIO_CloseFile(f); }
-            fg_self = 0; } }
-    if (hdr && n == done) return;
-    fg_self = 1;
-    FILE *f = (FIO_CreateFileOrAppend)("ML/LOGS/FIOGRD.TXT");   /* FX56: pripojovat (FX55: 2. zapnuti prepsalo zaznam 1. vypnuti); FX77: mimo makro (jen DBG Card guard) */
-    if (f) {
-        if (!hdr) { char b[480]; int k = snprintf(b, sizeof(b), "=== %s FX49 HLIDAC KARTY | okno t=%d (vypinac ev %d, shutreq %d) | FX55 stav pri vypinaci %x (1 lv 2 pau 4 r13 8 r14 10 c13 20 c14 40 ch4 80 shutreq) | hacky C/O/W/X %d %d %d %d (ins %x %x %x %x) | lvfix ref &fg_rec %x &rl_task %x\n--- %d operaci PRED oknem:\n",
+    uint32_t n = fg_n; int dirty = 0;
+    if (!hdr) {
+        char b[480]; int k = snprintf(b, sizeof(b), "=== %s FX49 HLIDAC KARTY | okno t=%d (vypinac ev %d, shutreq %d) | FX55 stav pri vypinaci %x (1 lv 2 pau 4 r13 8 r14 10 c13 20 c14 40 ch4 80 shutreq) | hacky C/O/W/X %d %d %d %d (ins %x %x %x %x) | lvfix ref &fg_rec %x &rl_task %x\n--- %d operaci PRED oknem:\n",
                 LVFIX_BUILD, (int)w, (int)fx_pwr_ev, (int)ml_shutdown_requested, (unsigned)fg_st0, fg_ret[0], fg_ret[1], fg_ret[2], fg_ret[3], (unsigned)fg_ins[0], (unsigned)fg_ins[1], (unsigned)fg_ins[2], (unsigned)fg_ins[3],
                 (unsigned)&fg_rec, (unsigned)&rl_task, 24);
             if (k > (int)sizeof(b) - 1) k = (int)sizeof(b) - 1;
-            FIO_WriteFile(f, b, k);
-            uint32_t s = n > FG_N ? n - FG_N : 0, pre = s;
-            for (uint32_t i = s; i < n; i++) { if ((int32_t)(fg_d[i % FG_N].t - w) < 0) pre = i + 1; }   /* konec „pred oknem“ */
-            for (uint32_t i = (pre > s + 24u ? pre - 24u : s); i < pre; i++) fg_line(f, &fg_d[i % FG_N], w);
-            FIO_WriteFile(f, "--- V OKNE (po vypinaci):\n", 26);
-            done = pre; hdr = 1; }
-        if (n - done > FG_N) { char b[48]; int k = snprintf(b, sizeof(b), " ... ztraceno %d\n", (int)(n - done - FG_N)); FIO_WriteFile(f, b, k); done = n - FG_N; }
-        for (uint32_t i = done; i < n; i++) fg_line(f, &fg_d[i % FG_N], w);
-        FIO_CloseFile(f);
+            fgb_add(b, k);
+            uint32_t s0 = n > FG_N ? n - FG_N : 0, pre = s0;
+            for (uint32_t i = s0; i < n; i++) { if ((int32_t)(fg_d[i % FG_N].t - w) < 0) pre = i + 1; }   /* konec „pred oknem“ */
+            for (uint32_t i = (pre > s0 + 24u ? pre - 24u : s0); i < pre; i++) fg_line(&fg_d[i % FG_N], w);
+            fgb_add("--- V OKNE (po vypinaci):\n", 26);
+            done = pre; hdr = 1; dirty = 1;
     }
-    fg_self = 0;
+    {   static uint32_t lt = 0, ns = 0; uint32_t t = (uint32_t)get_ms_clock();   /* FX55/FX78: stav LV/Shrek v okne 2×/s, max 16× */
+        if (ns < 16u && t - lt >= 500u) { lt = t; ns++; char b[112];
+            int k = snprintf(b, sizeof(b), " STAV d=%d ms %x | abort 2D330 %x | p13 %x p14 %x | lv %d shutreq %d\n", (int)(t - w), (unsigned)fg_state(), (unsigned)MEM(0x2D330u),
+                             (unsigned)MEM(0xC0F26308u), (unsigned)MEM(0xC0F26408u), lv ? 1 : 0, (int)ml_shutdown_requested);
+            fgb_add(b, k); dirty = 1; } }
+    if (n != done) {
+        if (n - done > FG_N) { char b[48]; int k = snprintf(b, sizeof(b), " ... ztraceno %d\n", (int)(n - done - FG_N)); fgb_add(b, k); done = n - FG_N; }
+        for (uint32_t i = done; i < n; i++) fg_line(&fg_d[i % FG_N], w);
+        dirty = 1;
+    }
+    if (dirty) fg_flush();
     if (hdr && n > done && !shown) {   /* napraskat i na displej: prvni operace v okne */
         const fg_e *e = &fg_d[done % FG_N]; shown = 1;
         bmp_printf(FONT(FONT_LARGE, COLOR_RED, COLOR_BLACK), 10, 200, "KARTA PO VYPINACI: %d %s", (int)e->op, e->task);
