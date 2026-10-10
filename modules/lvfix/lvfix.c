@@ -4364,6 +4364,32 @@ static void vh_step(uint32_t now)
     FILE *f = DBG(DBG_CARDGRD) ? (FIO_CreateFile)(vfn) : 0; if (f) { FIO_WriteFile(f, b, n); FIO_CloseFile(f); }   /* FX77: jen s Card guard */
     fg_self_fx68(0);
 }
+/* FX79 (10.10., dioda trva i se zdravou SD): OSA VYPNUTI z rl_task (prezije deinit modulu — ctl_task konci na prod_task_stop, proto FX68
+ * po deinitu nic nevidi). Kdyz fotak zije >= 6 s po vypinaci: casy vypinac → shutreq → lvfix deinit in/out, stav LV/GUI, ASIF/SoundDev/AudioIC
+ * (prehravac AU1 pouziva DAC), SD ovladac, tabulka uloh (stav/cekani). Jen DBG Card guard, cely soubor ML/LOGS/SHUTSEQ.TXT. */
+static volatile uint32_t sq_shutreq_t = 0, sq_deinit_in = 0, sq_deinit_out = 0, sq_done = 0;
+static uint32_t fg_state(void);
+static void sq_step(uint32_t now)
+{
+    if (ml_shutdown_requested && !sq_shutreq_t) sq_shutreq_t = now | 1u;
+    uint32_t w = fg_win_t_fx68(); if (!w || sq_done || now - w < 6000u) return;
+    sq_done = 1;
+    uint32_t d = MEM(0x39960u + 4u); if (!(d >= 0x1000u && d < 0x40000000u && !(d & 3u))) d = 0;
+    static char b[2048];
+    int n = snprintf(b, sizeof(b), "=== %s FX79 OSA VYPNUTI t=%d | vypinac t=%d (ev %d) | shutreq t=%d | lvfix deinit in %d out %d | lv %d pau %d rec %d gui %x | stav %x (1 lv 2 pau 4 r13 8 r14 10 c13 20 c14 40 ch4 80 shutreq) | SD dev %x 50=%x 4c=%x | ASIF init %x cb %x st %x | SoundDev started %x | AudioIC init %x | ctl bezi %d\nulohy (jmeno:stav/cekani/pri):",
+        LVFIX_BUILD, (int)now, (int)w, (int)fx_pwr_ev, (int)sq_shutreq_t, (int)sq_deinit_in, (int)sq_deinit_out, lv ? 1 : 0, LV_PAUSED ? 1 : 0, RECORDING ? 1 : 0, (unsigned)MEM(0x26574u), (unsigned)fg_state(),
+        (unsigned)d, d ? (unsigned)MEM(d + 0x50u) : 0, d ? (unsigned)MEM(d + 0x4Cu) : 0, (unsigned)MEM(0x24404u + 4u), (unsigned)MEM(0x24404u + 8u), (unsigned)MEM(0x24404u + 0xCu),
+        (unsigned)MEM(0x24460u + 0xCu), (unsigned)MEM(0x24988u + 0xCu), (int)!prod_task_stop);
+    tattr_t a;
+    for (int id = 1; id <= (int)task_max && n < (int)sizeof(b) - 48; id++) {
+        if (is_taskid_valid(1, id, &a) != 0) continue;
+        n += snprintf(b + n, sizeof(b) - n, " %s:%d/%d/%x", a.name ? a.name : "?", (int)a.state, (int)a.wait_id, (int)a.pri);
+    }
+    n += snprintf(b + n, sizeof(b) - n, "\n");
+    fg_self_fx68(1);
+    FILE *f = DBG(DBG_CARDGRD) ? (FIO_CreateFile)("ML/LOGS/SHUTSEQ.TXT") : 0; if (f) { FIO_WriteFile(f, b, n); FIO_CloseFile(f); }
+    fg_self_fx68(0);
+}
 static void ctl_task(void *unused)
 {
     (void)unused;
@@ -7025,6 +7051,7 @@ static void rl_task(void *unused)
         RLPH(2); dbg_osd_step((uint32_t)get_ms_clock());   /* DBG OSD */
         int rec = RECORDING ? 1 : 0;
         uint32_t now = (uint32_t)get_ms_clock();
+        sq_step(now);   /* FX79: osa vypnuti (prezije deinit) */
         RLPH(3); if (rec && lvfix_on) flk_apply(); else flk_restore();
         if (ply_arm && ply_n >= 6u) { ply_arm = 0; ply_write(); }   /* PLAY1 */
         /* PLAY2: menu ⇒ po zavreni menu +1 s ⇒ jednorazove E2 */
@@ -7424,12 +7451,14 @@ static unsigned int cam_dump_deinit(void)
     /* FX16: FX15 (jen pri ps.on) = vypnuti ZA PREHRAVANI dioda sviti dal ⇒ z deinit NEVOLAT VUBEC (FX14 = zhasne).
      * Prehravani pri vypnuti zastavi hacek vypinace PL28 (pl_evt_hook ⇒ pl_fast_stop) jeste pred deinit. */
     (void)0;
+    sq_deinit_in = (uint32_t)get_ms_clock() | 1u;   /* FX79 */
     prod_task_stop = 1;   /* B1400 — zastav probe task pred uvolnenim modulu */
     if (hd_suite) {
         if (hd_via == 1) srm_free_suite(hd_suite); else shoot_free_suite(hd_suite);
         hd_suite = 0;
     }
     if (hd_ptr) { free(hd_ptr); hd_ptr = 0; }
+    sq_deinit_out = (uint32_t)get_ms_clock() | 1u;   /* FX79 */
     return 0;
 }
 
