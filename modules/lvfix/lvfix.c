@@ -3879,6 +3879,7 @@ extern int __attribute__((weak)) crop_rec_ratio(void);
  * H 9/17 (1360→720), V 3/17 (2266→399). RIZIKO: V frakce 0,176 < dosud zmerenych 0,25; pri zaseku LCD vrati pojistka FX8.
  * Predikce registru: C0F11588 1→0, 11590 → 0x08D9054F, 11308 → 0x00550311, 11314 → 0x08D902CF. Volba Movie „1x3 16:9 preview“ (po restartu LV). */
 static CONFIG_INT("lvfix.fit169", fit169, 1);
+static CONFIG_INT("lvfix.eekocrop", eekocrop_cfg, 1);   /* FX80: A/B diody po vypnuti — 0 = Canon LCD cestu (EEKO) nepatchovat (06.10. FX9/FX16 base) */
 #define FX7_SCALE 1   /* FX32: V 6/17 ⇒ 720×399 (16:9) v konfiguraci FX26 (FX31 T2a 720×283 ZDRAVY). FX7a: 0 = jen orez (T2a); 1 = orez + skalovani 720×399 (FX7, LCD stalo) */
 static volatile int te2_geo = -2;   /* pomer, pro ktery jsou radky te2 zapsane */
 static volatile uint32_t fx7_regeo = 0;
@@ -4122,7 +4123,7 @@ static void ctl_apply(uint32_t now, uint32_t since)
                 }
             te2p_n++; te2p_t = now ? now : 1;
             if (FX6_T1 && te2r_row) {   /* FX6: patch az s orezem v te2 (pred initem cest) */
-                eeko_crop_patch(1);
+                if (eekocrop_cfg) eeko_crop_patch(1);   /* FX80: prepinac v menu (A/B dioda) */
                 FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
                 if (f) { char b[200]; int n = snprintf(b, sizeof(b), "t=%d FX8 EEKO orez: slova %x/%x ⇒ %x/%x (patch %d, n %d) | te2 %x +00 %d +08 %d orez %d,%d,%d,%d | 6804 %x pomer %d lcd_out %d\n",
                          (int)now, (unsigned)eeko_crop_was, (unsigned)eeko_src_was, (unsigned)MEM(EEKO_CROP_A), (unsigned)MEM(EEKO_SRC_A), (int)eeko_crop_on, (int)eeko_crop_n, (unsigned)te2r_row, (int)MEM(te2r_row), (int)MEM(te2r_row + 8u),
@@ -4374,12 +4375,14 @@ static void sq_step(uint32_t now)
     if (ml_shutdown_requested && !sq_shutreq_t) sq_shutreq_t = now | 1u;
     uint32_t w = fg_win_t_fx68(); if (!w || sq_done || now - w < 6000u) return;
     sq_done = 1;
+    uint32_t rlph = rl_ph, rlst = now - rl_ph_t, rlpn = rl_ph_n;   /* FX80: kde stoji rl_task (FX68 kroky) */
     uint32_t d = MEM(0x39960u + 4u); if (!(d >= 0x1000u && d < 0x40000000u && !(d & 3u))) d = 0;
     static char b[2048];
-    int n = snprintf(b, sizeof(b), "=== %s FX79 OSA VYPNUTI t=%d | vypinac t=%d (ev %d) | shutreq t=%d | lvfix deinit in %d out %d | lv %d pau %d rec %d gui %x | stav %x (1 lv 2 pau 4 r13 8 r14 10 c13 20 c14 40 ch4 80 shutreq) | SD dev %x 50=%x 4c=%x | ASIF init %x cb %x st %x | SoundDev started %x | AudioIC init %x | ctl bezi %d\nulohy (jmeno:stav/cekani/pri):",
-        LVFIX_BUILD, (int)now, (int)w, (int)fx_pwr_ev, (int)sq_shutreq_t, (int)sq_deinit_in, (int)sq_deinit_out, lv ? 1 : 0, LV_PAUSED ? 1 : 0, RECORDING ? 1 : 0, (unsigned)MEM(0x26574u), (unsigned)fg_state(),
+    int n = snprintf(b, sizeof(b), "=== %s FX79 OSA VYPNUTI t=%d | vypinac t=%d (ev %d) | shutreq t=%d | lvfix deinit in %d out %d | rl_task krok %d stoji %d ms (kroku %d) | lv %d pau %d rec %d gui %x | stav %x (1 lv 2 pau 4 r13 8 r14 10 c13 20 c14 40 ch4 80 shutreq) | ch5 %x mask %x mi %x/%x orez %d | SD dev %x 50=%x 4c=%x | ASIF init %x cb %x st %x | SoundDev started %x | AudioIC init %x | prod_task_stop %d\nulohy (jmeno:stav/cekani/pri):",
+        LVFIX_BUILD, (int)now, (int)w, (int)fx_pwr_ev, (int)sq_shutreq_t, (int)sq_deinit_in, (int)sq_deinit_out, (int)rlph, (int)rlst, (int)rlpn, lv ? 1 : 0, LV_PAUSED ? 1 : 0, RECORDING ? 1 : 0, (unsigned)MEM(0x26574u), (unsigned)fg_state(),
+        (unsigned)MEM(0xC0F04508u), (unsigned)MEM(0x01E80548u | 0x40000000u), (unsigned)MEM((0x01E8053Cu + 0x10u) | 0x40000000u), (unsigned)MEM((0x01E8053Cu + 0x14u) | 0x40000000u), (int)eeko_crop_on,
         (unsigned)d, d ? (unsigned)MEM(d + 0x50u) : 0, d ? (unsigned)MEM(d + 0x4Cu) : 0, (unsigned)MEM(0x24404u + 4u), (unsigned)MEM(0x24404u + 8u), (unsigned)MEM(0x24404u + 0xCu),
-        (unsigned)MEM(0x24460u + 0xCu), (unsigned)MEM(0x24988u + 0xCu), (int)!prod_task_stop);
+        (unsigned)MEM(0x24460u + 0xCu), (unsigned)MEM(0x24988u + 0xCu), (int)prod_task_stop);
     tattr_t a;
     for (int id = 1; id <= (int)task_max && n < (int)sizeof(b) - 48; id++) {
         if (is_taskid_valid(1, id, &a) != 0) continue;
@@ -4394,8 +4397,9 @@ static void ctl_task(void *unused)
 {
     (void)unused;
     uint32_t since = 0, last_flush = 0;
-    while (!prod_task_stop) {
+    while (!prod_task_stop || (fx_pwr_ev && !sq_done)) {   /* FX80: po deinitu (vypinani) jen osa vypnuti — rl_task se po shutreq zastavi (FIOGRD konci u 1,7 s) */
         uint32_t now = (uint32_t)get_ms_clock();
+        if (prod_task_stop) { sq_step(now); msleep(50); continue; }
         ctl_loops++;
         if (lv && IS13V((uint32_t)shamem_read(0xC0F06804u))) {
             if (!since) since = now ? now : 1;
@@ -5064,8 +5068,9 @@ static void fg_step(void)
     }
     {   static uint32_t lt = 0, ns = 0; uint32_t t = (uint32_t)get_ms_clock();   /* FX55/FX78: stav LV/Shrek v okne 2×/s, max 16× */
         if (ns < 16u && t - lt >= 500u) { lt = t; ns++; char b[112];
-            int k = snprintf(b, sizeof(b), " STAV d=%d ms %x | abort 2D330 %x | p13 %x p14 %x | lv %d shutreq %d\n", (int)(t - w), (unsigned)fg_state(), (unsigned)MEM(0x2D330u),
-                             (unsigned)MEM(0xC0F26308u), (unsigned)MEM(0xC0F26408u), lv ? 1 : 0, (int)ml_shutdown_requested);
+            int k = snprintf(b, sizeof(b), " STAV d=%d ms %x | abort 2D330 %x | p13 %x p14 %x | lv %d shutreq %d | ch5 %x mask %x mi %x/%x orez %d\n", (int)(t - w), (unsigned)fg_state(), (unsigned)MEM(0x2D330u),
+                             (unsigned)MEM(0xC0F26308u), (unsigned)MEM(0xC0F26408u), lv ? 1 : 0, (int)ml_shutdown_requested,
+                             (unsigned)MEM(0xC0F04508u), (unsigned)MEM(0x01E80548u | 0x40000000u), (unsigned)MEM((0x01E8053Cu + 0x10u) | 0x40000000u), (unsigned)MEM((0x01E8053Cu + 0x14u) | 0x40000000u), (int)eeko_crop_on);   /* FX80: LCD vetev EEKO */
             fgb_add(b, k); dirty = 1; } }
     if (n != done) {
         if (n - done > FG_N) { char b[48]; int k = snprintf(b, sizeof(b), " ... ztraceno %d\n", (int)(n - done - FG_N)); fgb_add(b, k); done = n - FG_N; }
@@ -7221,6 +7226,14 @@ static struct menu_entry lvfix_menu[] = {
         .help2   = "Problems are logged to ML/LOGS/BOOTFIX.TXT.",
     },
     {
+        .name    = "1x3 EEKO crop patch",
+        .priv    = &eekocrop_cfg,
+        .max     = 1,
+        .choices = CHOICES("OFF", "ON"),
+        .help    = "ON: clean 16:9/2.46 preview (Canon LCD path patched). OFF: Canon LCD path untouched (bars). Applies after a power cycle.",
+        .help2   = "A/B for the red LED after power off (06.10.: stuck LCD branch blocked shutdown).",
+    },
+    {
         .name    = "1x3 16:9 preview",
         .priv    = &fit169,
         .max     = 1,
@@ -7469,6 +7482,7 @@ MODULE_CONFIGS_START()
     MODULE_CONFIG(lvfix_arb)
     MODULE_CONFIG(rl_on)   /* RL1 */
     MODULE_CONFIG(fit169)  /* FX62 */
+    MODULE_CONFIG(eekocrop_cfg)   /* FX80 */
 MODULE_CONFIGS_END()
 
 /* FX28b: obsluha PROP_TERMINATE_SHUT_REQ v modulu ODSTRANENA — FX28 s ni dioda pri vypnuti i bez orezu */
