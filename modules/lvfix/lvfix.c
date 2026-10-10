@@ -5119,6 +5119,15 @@ typedef struct { uint32_t t, lr, a0, a2; uint8_t op; char task[11]; char s[28]; 
 static fg_e fg_d[FG_N];
 static volatile uint32_t fg_n = 0, fg_win_t = 0, fg_self = 0, fg_skip = 0;
 static volatile uint32_t fx_pwr_ev = 0;
+/* FX93 (10.10. noc 3, derivace Ghidrou REPORT2 + maska EEKO): TurnOffDisplay (FF12F32C) ceka BEZ TIMEOUTU na display Vd
+ * (FF12C60C → take_semaphore(+0xBC,0)); EEKO LCD vetev dokonci snimek jen pri masce 0x01E80548==0 (take bez timeoutu).
+ * MERENI: dioda behy (fx86/89/91) zamrzla maska na 0x99 (bit 0x80 = histogram CEKA), cisty fx83 na 0x19 (bez 0x80).
+ * PRICINA 0x80: `hist_win_tick(0)` pri vypinaci vraci NATIVNI histogramove okno, ale vystup je porad DESQUEEZED
+ * ⇒ okno mimo vystup ⇒ IRQ histogramu neprijde ⇒ bit 0x80 visi ⇒ snimek se nedokonci ⇒ zadny Vd ⇒ TurnOffDisplay visi.
+ * 5 buildu od 07.10 (FX35/FX40/FX90/FX91) vracelo EEKO/te2/histogram na nativni pri vypinaci — vzdy dioda.
+ * JEDNA PROMENNA vs FX91: pri vypinaci NEVRACET nic (nechat zive-koherentni desqueezed stav), aby snimek dokoncil.
+ * fx_pwr_restore=1 = stare chovani (diagnostika, nemazat — feedback_diagnostiku_nemazat_prepinac). Default 0 = nevracet. */
+static volatile uint32_t __attribute__((used, section(".data"))) fx_pwr_restore = 0;
 static uint32_t fg_win_t_fx68(void) { return fg_win_t; }   /* FX68: ctl_task je v souboru drive */
 static void fg_self_fx68(uint32_t v) { fg_self = v; }
 /* FX55 (08.10., dioda pri vypnuti se ZAMRZLYM LV — Shrek 0x13/0x14 visi): stav pri vypinaci a pak 2×/s v okne ⇒ dobehne Canon teardown LV?
@@ -5186,9 +5195,9 @@ static void fg_step(void)
     if (!w) return;
     uint32_t n = fg_n; int dirty = 0;
     if (!hdr) {
-        char b[480]; int k = snprintf(b, sizeof(b), "=== %s FX49 HLIDAC KARTY | okno t=%d (vypinac ev %d, shutreq %d) | FX55 stav pri vypinaci %x (1 lv 2 pau 4 r13 8 r14 10 c13 20 c14 40 ch4 80 shutreq) | hacky C/O/W/X %d %d %d %d (ins %x %x %x %x) | lvfix ref &fg_rec %x &rl_task %x\n--- %d operaci PRED oknem:\n",
+        char b[480]; int k = snprintf(b, sizeof(b), "=== %s FX49 HLIDAC KARTY | okno t=%d (vypinac ev %d, shutreq %d) | FX55 stav pri vypinaci %x (1 lv 2 pau 4 r13 8 r14 10 c13 20 c14 40 ch4 80 shutreq) | hacky C/O/W/X %d %d %d %d (ins %x %x %x %x) | lvfix ref &fg_rec %x &rl_task %x | FX93 restore %d\n--- %d operaci PRED oknem:\n",
                 LVFIX_BUILD, (int)w, (int)fx_pwr_ev, (int)ml_shutdown_requested, (unsigned)fg_st0, fg_ret[0], fg_ret[1], fg_ret[2], fg_ret[3], (unsigned)fg_ins[0], (unsigned)fg_ins[1], (unsigned)fg_ins[2], (unsigned)fg_ins[3],
-                (unsigned)&fg_rec, (unsigned)&rl_task, 24);
+                (unsigned)&fg_rec, (unsigned)&rl_task, (int)fx_pwr_restore, 24);
             if (k > (int)sizeof(b) - 1) k = (int)sizeof(b) - 1;
             fgb_add(b, k);
             uint32_t s0 = n > FG_N ? n - FG_N : 0, pre = s0;
@@ -5256,10 +5265,14 @@ static void fx_pwr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
     /* FX90 (10.10. vecer, user: „jiny pristup“): jediny tvrdy fakt dne = „1x3 LV fix OFF“ v menu ⇒ vypnuti ciste. Diff lvfix_off_tick vs tento hacek:
      * off-cesta vraci VSECHNA ulozena slova te2 (vcetne V desqueeze +34/+40/+44, ktere fx40_te2_restore nechava na FIRE hodnotach), nuluje pripravu
      * (te2p_n, pset_armed) a vraci okno histogramu Canonu (hist_win_tick(0)). Hacek delal jen podmnozinu ⇒ od vypinace udelat PRESNE to, co LV fix OFF. */
-    fx40_why = 4; eeko_crop_patch(0);
-    lcd_out = 0; lcd_w = 0; te2_geo = -2;
-    if (te2s_n) { for (uint32_t i = 0; i < te2s_n; i++) for (int k = 0; k < TE2S_N; k++) MEM(te2s_rw[i] + te2s_off[k]) = te2s_w[i][k]; te2s_n = 0; fx_pwr_undo++; }
-    te2p_n = 0; pset_armed = 0; hist_win_tick(0);
+    /* FX93: default fx_pwr_restore=0 ⇒ NEVRACET nic (nechat zive-koherentni desqueezed stav dojet; viz komentar u fx_pwr_restore).
+     * fx_pwr_restore=1 ⇒ stare chovani FX90 (vratit vse na nativni) = diagnostika / navrat. */
+    if (fx_pwr_restore) {
+        fx40_why = 4; eeko_crop_patch(0);
+        lcd_out = 0; lcd_w = 0; te2_geo = -2;
+        if (te2s_n) { for (uint32_t i = 0; i < te2s_n; i++) for (int k = 0; k < TE2S_N; k++) MEM(te2s_rw[i] + te2s_off[k]) = te2s_w[i][k]; te2s_n = 0; fx_pwr_undo++; }
+        te2p_n = 0; pset_armed = 0; hist_win_tick(0);
+    }
     if (cl && cl->power) cl->power(p);
 }
 /* FX8 POJISTKA (06.10., user: zaseknuta LCD vetev ⇒ foťák nejde vypnout, baterka): patch zapnuty a adresa ch5 (C0F04508) 2 s beze zmeny
