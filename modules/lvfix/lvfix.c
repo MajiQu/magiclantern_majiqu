@@ -2779,7 +2779,7 @@ static void dsq_gate_sample(void)
 }
 static unsigned int swr_filter(unsigned int ctx)
 {
-    if (lvfix_blocked) return 0;
+    if (lvfix_blocked || fx_pwr_ev) return 0;   /* FX91 (REPORT2 TOP1): po vypinaci ML display filter VYP ⇒ displej zpet na nativni YUV buffer, nez Canon zhasina displej (OTHER_SUSPEND ceka na display driver bez timeoutu) */
     if (ctx == 0) {                       /* ma filtr vubec bezet? */
         swr_calls++;
         if (!swr_run) return 0;
@@ -5210,6 +5210,13 @@ static void fg_step(void)
                             (unsigned)MEM(0x33208u), (unsigned)MEM(0x2D324u + 0x18u), (unsigned)MEM(0x32570u + 4u), as, (int)MEM(0x23F4Cu)); }   /* FX85: svset = terminateShutdown_save_settings (ML assert ho nuluje ⇒ Canon neulozi nastaveni do FROM) */
             k += pp_text(b + k, (int)sizeof(b) - k);
             k += pp_census(b + k, (int)sizeof(b) - k);   /* FX88 */
+            /* FX91 (REPORT2 §13): retezec zhasnuti displeje v OTHER_SUSPEND = 3 semafory bez timeoutu (GUILock 0x24154+0x28 → DisplayMgr 0x2488C+0x20 → display driver
+             * 0x24684+0xBC, WaitBmpCBR FF12BF84); typ displeje 0x24684+0x34 (0 LCD, 0xD = zhasnuto), cb +0x74; stav DisplayMgr; RecordingState 0x26518+0x138 (≠0 ⇒ cb odlozen);
+             * zaznam suspend 0x2E79C+0x1C; CancelCounter 0x24154+0x2C; Terminate 0x23F2C +0x10 pozadano / +0x28 stav EXECUTE; CancelQueue CtrlSrv byte 0x29F0C; ML display filter */
+            { uint32_t dm = MEM(0x2488Cu + 0x28u), dms = 0xFFFFu;
+              if (dm > 0x1000u && dm < 0x1000000u) { uint32_t so = MEM(dm + 8u); if (so > 0x1000u && so < 0x1000000u) dms = MEM(so + 0x1Cu); }
+              k += snprintf(b + k, sizeof(b) - k, " | DISP typ %x cb %x dm %d rec %d susp %x cc %d term %d/%d cq %d dfe %d swr %d", (unsigned)MEM(0x24684u + 0x34u), (unsigned)MEM(0x24684u + 0x74u), (int)dms,
+                            (int)MEM(0x26518u + 0x138u), (unsigned)MEM(0x2E79Cu + 0x1Cu), (int)MEM(0x24154u + 0x2Cu), (int)MEM(0x23F2Cu + 0x10u), (int)MEM(0x23F2Cu + 0x28u), (int)(*(volatile uint8_t *)0x29F0Cu), display_filter_enabled(), (int)swr_run); }
             k += snprintf(b + k, sizeof(b) - k, " | FX85 tc %d last %d req %d exec %d rm %d hooks %d/%d ledp %d", (int)tc_n, (int)tc_last, (int)tc_req_t, (int)tc_exec_t, (int)rm_t, tc_ret, rm_ret, pq_lp);
             if (k < (int)sizeof(b) - 1) { b[k++] = '\n'; b[k] = 0; }
             fgb_add(b, k); dirty = 1;
