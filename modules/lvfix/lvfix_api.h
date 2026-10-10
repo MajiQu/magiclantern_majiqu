@@ -14,7 +14,7 @@
 #ifndef LVFIX_API_H
 #define LVFIX_API_H
 
-#define LVFIX_API_VER 6   /* DC2: + hw_rd; MD2: + fire_mode; FX11: + client shutdown; FX35: + client power (hacek vypinace vlastni lvfix); FX67: + dec_diag */
+#define LVFIX_API_VER 7   /* DC2: + hw_rd; MD2: + fire_mode; FX11: + client shutdown; FX35: + client power (hacek vypinace vlastni lvfix); FX67: + dec_diag; FX74 (T2 STABLE test): + lv_sec */
 
 enum { LVM_NONE = 0, LVM_13 = 1, LVM_NAT = 2 };   /* rezim LV = typ klipu */
 #define LVFIX_R6804_13  0x0962011Bu                /* 1x3 5.7K 2.46 (crop_rec); FIRE rezimy obecne = api fire_mode() */
@@ -95,6 +95,13 @@ struct lvfix_api {
     /* FX67: diagnostika posledniho dekodu (dec_live / dec_paused): o[0] cil (dst_unc), [1] WR kanal, [2] ukazatel WR pred START,
      * [3] ukazatel WR po dokonceni, [4] stav WR po, [5] ukazatel RD po, [6] stav RD po, [7] maska chyb, [8] pokusu TryLock, [9] cas TryLock us. n <= 10. */
     void (*dec_diag)(uint32_t *o, int n);
+
+    /* FX74 / T2 (STABLE test, lvtest): sekundovy zaznam LV z kruhu ht (hm_lv_step v rl_task 1×/s, 30 s zpet, bezi vzdy — i mimo 1x3).
+     * Vraci pocet zaznamu od zapnuti (ht_n); pro k + 1 < ht_n a ht_n − k <= 30 vyplni o[]: [0] t ms, [1] sw (STOPy senzoru/s),
+     * [2] full (cele snimky FIRE/s; v nativu 0), [3] lcd (obnoveni LCD/s), [4] pyramida 0x13 opakovana/s (lag = opakovane snimky),
+     * [5] HeadError/s, [6] DeadLine/s, [7] fz (1 zamrzle, 2 pul), [8] lv | paused<<1 | REC<<2, [9] C0F06804, [10] epizod zviseni SSLT
+     * (FX44, kumulativne), [11] 0x14 stoji/s. n <= 12. Posledni zaznam (ht_n − 1) se prave plni ⇒ cist jen starsi. */
+    uint32_t (*lv_sec)(uint32_t k, uint32_t *o, int n);
 };
 
 const struct lvfix_api *lvfix_get_api(int ver);

@@ -8,7 +8,7 @@
 #ifndef LVPLAY_TAPI_H
 #define LVPLAY_TAPI_H
 
-#define LVPLAY_TAPI_VER 3   /* T02→T1: + find, + pb4 velikosti snimku klipu; T1c (PB7, 10.10.): + path, black v tclip (kontrola klipu ze souboru bez prehravani, LCD kriterium pro tmavou scenu) */
+#define LVPLAY_TAPI_VER 4   /* T02→T1: + find, + pb4 velikosti snimku klipu; T1c (PB7, 10.10.): + path, black v tclip; T2 (PB8, 10.10.): + lv_goto / lv_goto_stat (prepnuti rezimu LV jako prehravac, pro STABLE test vsech rezimu) */
 
 enum { TK_NONE = 0, TK_57 = 1, TK_41 = 2, TK_NAT = 3 };   /* typ klipu: 1x3 2.46 (5.7K), 1x3 16:9 (4.1K), nativ 1080p */
 
@@ -43,6 +43,12 @@ struct lvplay_tapi {
     void (*quit)(void);                      /* za sezeni: jako MENU */
     void (*stat)(struct lvplay_tstat *s);
     int  (*find)(const char *name);          /* v2: index klipu podle jmena (M09-1706.MLV), -1 = neni; bez cteni karty */
+    /* v4 (T2): prepnuti rezimu LV TOUTEZ cestou jako prehravac u klipu jineho typu (pl_lv_goto: crop_rec crop_mood_play, prekryv „Applying“
+     * + zoom bounce, v 1x3 cekani na zdravy FIRE). w: 1 = 1x3 5.7K 2.46, 3 = 1x3 4.1K 16:9, 2 = 3x3 1080p, 0 = puvodni (Crop mood z configu).
+     * Bezi v docasne uloze (~1–5 s); 0 = nejde (sezeni / REC / menu / jine prepinani / rezim bez LV fix). Stav: busy, navrat crop_mood_play
+     * (1 prepnuto, 0 nebylo treba, -1 nelze, -2 1x3 nezdravy), zdravi FIRE (1 zdravy, 2 po bounce, 0 nezdravy, -1 bez FIRE), trvani ms. */
+    int  (*lv_goto)(int w);
+    void (*lv_goto_stat)(int *busy, int *ret, int *health, uint32_t *ms);
 };
 
 const struct lvplay_tapi *lvplay_get_tapi(int ver);

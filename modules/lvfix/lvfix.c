@@ -6814,6 +6814,16 @@ static int api_dec_paused(uint8_t *src_unc, uint32_t sz, uint8_t *dst_unc, uint3
     dec_full = 0; *mask = dec_mask;
     return r;
 }
+static uint32_t api_lv_sec(uint32_t k, uint32_t *o, int n)   /* FX74 / T2: sekundovy zaznam LV (kruh ht z hm_lv_step) — viz lvfix_api.h */
+{
+    uint32_t hn = ht_n;
+    if (o && n > 0 && k + 1u < hn && hn - k <= HT_N) {   /* posledni zaznam (hn − 1) se prave muze plnit ⇒ jen starsi */
+        const ht_t *e = &ht[k % HT_N];
+        const uint32_t v[12] = { e->t, e->sw, e->full, e->lcd, e->s13, e->he, e->dl, e->fz, e->lvp, e->r6804, fx44_ep, e->s14 };
+        for (int i = 0; i < n && i < 12; i++) o[i] = v[i];
+    }
+    return hn;
+}
 static void api_dec_diag(uint32_t *o, int n)   /* FX67: posledni dekod — viz lvfix_api.h */
 {
     const uint32_t v[10] = { dec_dst, dec_wrch_used, dec_wrp0, dec_wrp, dec_wrr, dec_rdp, dec_rdr, dec_mask, dec_tl_n, dec_tl_us };
@@ -6827,7 +6837,7 @@ static const struct lvfix_api lvfix_api_v1 = {
     .stream_begin = api_stream_begin, .stream_poll = ser_var_poll, .stream_end = ser_var_end,
     .hw_status = api_hw_status, .hw_finish_soon = api_hw_finish_soon, .hw_emergency = ser_emergency, .hw_fast_stop = api_hw_fast_stop,
     .lv_check = ser_check, .lv_reinit = ser_bounce, .dec_live = ser_dec_live, .dec_paused = api_dec_paused,
-    .hw_rd = api_hw_rd, .fire_mode = api_fire_mode, .dec_diag = api_dec_diag,
+    .hw_rd = api_hw_rd, .fire_mode = api_fire_mode, .dec_diag = api_dec_diag, .lv_sec = api_lv_sec,
 };
 const struct lvfix_api *lvfix_get_api(int ver) { return ver == LVFIX_API_VER && !lvfix_blocked ? &lvfix_api_v1 : 0; }
 static void ser_info(char *b, int n) { snprintf(b, n, "%s", ser_stat); }   /* DBG: RINFO v lvdbg */

@@ -17,6 +17,12 @@
  * T1c (10.10.): (1) novy klip se overuje ZE SOUBORU (A_CHECK: hlavicky VIDF po blocich, velikosti snimku) BEZ prehravani — T1b tim,
  * ze kazdy novy klip hned prehral, sam vyrabel „prvni REC po prehrani“ a falesne hlasil „prazdne az do restartu“; (2) „LCD cerne“
  * je chyba jen u svetle sceny (RAW prum − cerna z RAWI > 300), tmava scena (FX72 T1: LCD Y 7, snimek platny) = OK.
+ * T2 STABLE (10.10., user: „stable nesmi projit bez kontroly LV mimo nahravani, behem nahravani atd.; LV nesmi vynechavat / opakovat
+ * snimky; vsechny rezimy, prehravac, LV“): pro kazdy rezim (1x3 5.7K 2.46, 1x3 4.1K 16:9, 3x3 1080p — prepnuti tapi lv_goto = cesta
+ * prehravace / Crop mood) okna LV mereni ze sekundoveho zaznamu lvfix (API 7 lv_sec: sw/full/lcd za s, opakovana pyramida 0x13 = lag,
+ * HeadError/DeadLine, zamrznuti, lv/pauza, 6804, epizody SSLT) + 2 snimky LCD (stejne = stoji): po prepnuti, po REC (15 s), po ML menu,
+ * po prehravaci; REC 8 s s kontrolou klipu ze souboru CF (+SD .M00): pocet VIDF vs delka, cisla snimku bez mezer, velikosti ruzne.
+ * Na konci navrat puvodniho rezimu. Log T2SUM.TXT; PC brana tools/stable_check.py T2 vyzaduje.
  * Menu otevrene za testu / konec LV ⇒ test prerusen. Bez lvplay (tapi v2) se nespusti. UI anglicky, logy a komentare cesky.
  * ⚠️ ML snprintf umi jen %d %x %08x %s (zadne %c — T01 tim rozbil log).
  */
@@ -32,6 +38,7 @@
 #include <shoot.h>
 #include <notify_box.h>
 #include "../lvplay/lvplay_tapi.h"
+#include "../lvfix/lvfix_api.h"
 
 #ifndef LVTEST_BUILD
 #define LVTEST_BUILD "dev"
@@ -39,11 +46,15 @@
 
 extern const struct lvplay_tapi *lvplay_get_tapi(int ver) __attribute__((weak));
 static const struct lvplay_tapi *T = 0;
+extern const struct lvfix_api *lvfix_get_api(int ver) __attribute__((weak));   /* T2: lv_sec, fire_mode (jen cteni) */
+static const struct lvfix_api *LF = 0;
 
 /* ── scenare ── */
 enum { C57 = 0, C57SD = 1, C41 = 2, CNAT = 3, NCAT };
 static const char *const cat_name[NCAT] = { "5.7K CF", "5.7K+SD", "4.1K", "1080p" };
-enum { A_END = 0, A_PLAY, A_GOTO, A_REC, A_PLAYNEW, A_CHECK };   /* A_CHECK (T1c): nejnovejsi klip ze souboru, bez prehravani */
+enum { A_END = 0, A_PLAY, A_GOTO, A_REC, A_PLAYNEW, A_CHECK, A_MODE, A_LVMEAS, A_MENU };
+/* A_CHECK (T1c): nejnovejsi klip ze souboru, bez prehravani; A_REC c = sekund (0 = REC_MS)
+ * T2: A_MODE c = rezim (1 = 1x3 5.7K 2.46, 3 = 1x3 4.1K 16:9, 2 = 3x3 1080p, 0 = puvodni); A_LVMEAS c = sekund mereni LV; A_MENU = ML menu otevrit + zavrit */
 typedef struct { uint8_t a; int8_t c; } act_t;
 typedef struct { const char *name; act_t act[4]; } tstep_t;
 static const tstep_t t0_steps[] = {
@@ -63,7 +74,19 @@ static const tstep_t t1_steps[] = {
     { "1080p (zmena rezimu), pak REC",    { { A_PLAY, CNAT }, { A_REC, 0 }, { A_CHECK, 0 }, { A_PLAYNEW, 0 } } },
     { "REC po prehrani noveho klipu",     { { A_REC, 0 }, { A_CHECK, 0 } } },
 };   /* T1c: kazdy REC se overi ze souboru (A_CHECK) drive, nez se cokoli prehraje */
-static const struct { const char *tag; const tstep_t *st; int n; } SC[2] = { { "T0", t0_steps, (int)COUNT(t0_steps) }, { "T1", t1_steps, (int)COUNT(t1_steps) } };
+#define T2_MODE(NM, W) \
+    { NM ": rezim + LV 12 s",                    { { A_MODE, W }, { A_LVMEAS, 12 } } }, \
+    { NM ": REC 8 s + kontrola + LV po REC 15 s", { { A_REC, 8 }, { A_CHECK, 0 }, { A_LVMEAS, 15 } } }, \
+    { NM ": ML menu + LV 8 s",                   { { A_MENU, 0 }, { A_LVMEAS, 8 } } }, \
+    { NM ": prehrani noveho klipu + LV 10 s",    { { A_PLAYNEW, 0 }, { A_LVMEAS, 10 } } }, \
+    { NM ": REC po prehrani + kontrola",         { { A_REC, 8 }, { A_CHECK, 0 } } }
+static const tstep_t t2_steps[] = {   /* T2 STABLE: vsechny rezimy LV, kazdy: klid / REC / po REC / menu / prehravac / REC po prehrani */
+    T2_MODE("1x3 5.7K 2.46", 1),
+    T2_MODE("1x3 4.1K 16:9", 3),
+    T2_MODE("3x3 1080p", 2),
+    { "navrat puvodniho rezimu + LV 10 s",       { { A_MODE, 0 }, { A_LVMEAS, 10 } } },
+};
+static const struct { const char *tag; const tstep_t *st; int n; } SC[3] = { { "T0", t0_steps, (int)COUNT(t0_steps) }, { "T1", t1_steps, (int)COUNT(t1_steps) }, { "T2", t2_steps, (int)COUNT(t2_steps) } };
 #define SEG_MS   6000u    /* delka useku prehravani od rozjezdu proudu */
 #define SNAP_MS  3000u    /* snimek LCD v useku */
 #define START_TO 30000u   /* start / prepnuti (vcetne zmeny rezimu LV) */
@@ -72,8 +95,13 @@ static const struct { const char *tag; const tstep_t *st; int n; } SC[2] = { { "
 #define IDLE_MS  2000u    /* prehravac idle tak dlouho pred akci */
 #define REC_MS   5000u    /* delka zaznamu */
 #define CHK_PER_TICK 12   /* T1c: hlavicek bloku MLV na tick (seek + 32 B z CF) */
-#define CHK_FRAMES   48   /* T1c: kolik VIDF staci (5 s = ~120) */
-#define CHK_BLOCKS   400  /* T1c: pojistka proti nekonecnemu retezu */
+#define CHK_FRAMES   48   /* T1c: kolik ruznych velikosti VIDF si pamatovat (pocitaji se vsechny) */
+#define CHK_BLOCKS   900  /* T1c: pojistka proti nekonecnemu retezu (8 s = ~190 VIDF + AUDF/ostatni, CF + SD) */
+#define MEAS_GRACE   3    /* T2: prvni sekundy okna LV se nehodnoti (prechod po REC / menu / prehravaci) */
+#define FPS_MIN      20u  /* T2: sw / full (FIRE) / lcd za s pod touto hodnotou = vynechane snimky */
+#define PYR_MAX      3u   /* T2: opakovana pyramida 0x13 za s nad touto hodnotou = zretelny lag (zdravy 0–1/s) */
+#define HEDL_MAX     3u   /* T2: HeadError + DeadLine za s */
+#define MODE_TO      45000u /* T2: prepnuti rezimu LV */
 #define DARK_MARGIN  300u /* T1c: RAW prum − cerna <= 300 ⇒ tmava scena, „LCD cerne“ neni chyba */
 #define SNAP_W 360u
 #define SNAP_H 240u
@@ -81,10 +109,10 @@ static const struct { const char *tag; const tstep_t *st; int n; } SC[2] = { { "
 
 static CONFIG_INT("lvtest.rounds", t0_rounds, 2);
 
-enum { ST_OFF = 0, ST_ARM, ST_SCAN, ST_STEP, ST_IDLE_WAIT, ST_WAIT_STREAM, ST_RUN, ST_WAIT_END, ST_REC_ON, ST_REC_RUN, ST_REC_OFF, ST_CHECK, ST_DONE };
+enum { ST_OFF = 0, ST_ARM, ST_SCAN, ST_STEP, ST_IDLE_WAIT, ST_WAIT_STREAM, ST_RUN, ST_WAIT_END, ST_REC_ON, ST_REC_RUN, ST_REC_OFF, ST_CHECK, ST_MODE, ST_MEAS, ST_MENU, ST_DONE };
 static volatile int st = ST_OFF;
 static int sc = 0;                       /* scenar (SC) */
-static uint32_t st_t = 0, seg_t = 0, idle_since = 0, rec_t = 0, rec_dt = 0;
+static uint32_t st_t = 0, seg_t = 0, idle_since = 0, rec_t = 0, rec_dt = 0, rec_ms = REC_MS, rec_len = 0;   /* rec_len = zmerena delka posledniho REC (ms) */
 static int round_i = 0, step_i = 0, act_i = 0, seg_i = 0, scan_i = 0, scan_n = 0, step_bad = 0;
 static char cat_name_clip[NCAT][16];     /* nejnovejsi klip kazdeho typu (jmeno; index se po REC posune ⇒ hledat podle jmena) */
 static struct lvplay_tclip cat_info[NCAT];
@@ -96,7 +124,11 @@ static uint8_t *snap[3]; static int snap_have[3];
 static int seg_n = 0, seg_pfile[3], seg_bad[3], seg_want = -1; static char seg_line[3][260]; static struct lvplay_tclip seg_clip[3];
 static const char *const SEG[3] = { "A", "B", "C" };
 /* T1c: kontrola klipu ze souboru (bez prehravani): retez bloku MLV, u VIDF velikost dat = blockSize − 32 − frameSpace */
-static FILE *chk_f = 0; static uint32_t chk_off = 0, chk_blocks = 0, chk_n = 0, chk_min = 0, chk_max = 0, chk_sizes[CHK_FRAMES]; static int chk_distinct = 0, chk_err = 0; static struct lvplay_tclip chk_clip;
+static FILE *chk_f = 0; static uint32_t chk_off = 0, chk_blocks = 0, chk_n = 0, chk_nA = 0, chk_min = 0, chk_max = 0, chk_fnmin = 0, chk_fnmax = 0, chk_sizes[CHK_FRAMES];
+static int chk_distinct = 0, chk_err = 0, chk_fid = 0, chk_berr = 0; static struct lvplay_tclip chk_clip;   /* chk_fid 0 = A .MLV (CF), 1 = B .M00 (SD) */
+/* T2: okno mereni LV (lv_sec) */
+static uint32_t ms_k0 = 0, ms_t0 = 0, ms_len = 0; static const char *ms_ctx = "";
+static const char *mode_name(int w) { return w == 1 ? "1x3 5.7K 2.46" : w == 3 ? "1x3 4.1K 16:9" : w == 2 ? "3x3 1080p" : "puvodni (Crop mood)"; }
 
 static const act_t *cur_act(void) { return act_i < 4 ? &SC[sc].st[step_i].act[act_i] : 0; }
 static int step_no(void) { return round_i * SC[sc].n + step_i + 1; }
@@ -147,7 +179,9 @@ static int pfile_emerg(int p)
 }
 
 /* ── verdikt useku prehravani z rozdilu stavu (s0 = po rozjezdu, s1 = po SEG_MS) ── */
-enum { F_START = 1, F_FEWDEC = 2, F_DECERR = 4, F_RAW0 = 8, F_LCDBLACK = 16, F_NOSAMP = 32, F_EMERG = 64, F_END = 128, F_SAMESZ = 256, F_NOCLIP = 512, F_REC = 1024, F_FILE = 2048 };
+enum { F_START = 1, F_FEWDEC = 2, F_DECERR = 4, F_RAW0 = 8, F_LCDBLACK = 16, F_NOSAMP = 32, F_EMERG = 64, F_END = 128, F_SAMESZ = 256, F_NOCLIP = 512, F_REC = 1024, F_FILE = 2048,
+       F_MODE = 4096, F_LVFPS = 8192, F_LVLAG = 16384, F_LVFZ = 32768, F_LVOFF = 65536, F_LCDSTILL = 131072, F_FRAMES = 262144, F_MENU = 524288 };
+#define F_N 20
 static void seg_eval(int k, int fail_start)
 {
     uint32_t dn = s1.dec_ok - s0.dec_ok, db = s1.dec_bad - s0.dec_bad, pn = s1.pb2_n - s0.pb2_n;
@@ -174,11 +208,13 @@ static void seg_eval(int k, int fail_start)
 }
 static void reasons(int bad, char *o, int n)
 {
-    static const char *const nm[12] = { "nespustilo se", "malo dekodu", "chyby dekodu", "RAW prazdny", "LCD cerne", "zadny vzorek PB2",
-                                        "NOUZOVY UKLID", "LV se nevratilo", "vsechny snimky stejne velke (prazdny klip)", "novy klip nevznikl", "REC selhal",
-                                        "soubor klipu nejde precist" };
+    static const char *const nm[F_N] = { "nespustilo se", "malo dekodu", "chyby dekodu", "RAW prazdny", "LCD cerne", "zadny vzorek PB2",
+                                         "NOUZOVY UKLID", "LV se nevratilo", "vsechny snimky stejne velke (prazdny klip)", "novy klip nevznikl", "REC selhal",
+                                         "soubor klipu nejde precist", "rezim LV se neprepnul / zmenil", "LV vynechava snimky (sw/full/lcd < 20/s)",
+                                         "LV opakuje snimky (pyramida / HeadError+DeadLine)", "LV zamrzle", "LV neni / pauza", "LCD obraz stoji",
+                                         "klipu chybi snimky", "ML menu se neotevrelo / nezavrelo" };
     int m = 0; o[0] = 0;
-    for (int i = 0; i < 12; i++) if (bad & (1 << i)) m += snprintf(o + m, n - m, "%s%s", m ? ", " : "", nm[i]);
+    for (int i = 0; i < F_N; i++) if (bad & (1 << i)) m += snprintf(o + m, n - m, "%s%s", m ? ", " : "", nm[i]);
 }
 static void step_finish(int end_bad)
 {
@@ -232,18 +268,35 @@ static void act_run(uint32_t now)
 {
     const act_t *a = cur_act();
     if (a->a == A_REC) {
+        rec_ms = a->c > 0 ? (uint32_t)a->c * 1000u : REC_MS;
         T->clips(); struct lvplay_tclip c; snprintf(rec_prev, sizeof(rec_prev), "%s", T->clip(0, &c) ? c.name : "-");
-        t0_log("   REC %d s (nejnovejsi pred REC %s, LV 6804 %x)\n", (int)(REC_MS / 1000u), rec_prev, (unsigned)shamem_read(0xC0F06804u));
+        t0_log("   REC %d s (nejnovejsi pred REC %s, LV 6804 %x)\n", (int)(rec_ms / 1000u), rec_prev, (unsigned)shamem_read(0xC0F06804u));
         schedule_movie_start(); go(ST_REC_ON, now); return;
     }
-    if (a->a == A_CHECK) {   /* T1c: nejnovejsi klip ze souboru, bez prehravani */
+    if (a->a == A_CHECK) {   /* T1c: nejnovejsi klip ze souboru, bez prehravani (A .MLV na CF, pak B .M00 na SD, kdyz je spanning) */
         T->clips(); struct lvplay_tclip c;
         if (!T->clip(0, &c) || !strcmp(c.name, rec_prev)) { step_bad |= F_NOCLIP; t0_log("   novy klip nevznikl (nejnovejsi %s)\n", c.name); act_next(now); return; }
         chk_clip = c; chk_f = FIO_OpenFile(c.path, O_RDONLY | O_SYNC);
-        chk_off = 0; chk_blocks = 0; chk_n = 0; chk_min = chk_max = 0; chk_distinct = 0; chk_err = chk_f ? 0 : 1;
+        chk_off = 0; chk_blocks = 0; chk_n = 0; chk_nA = 0; chk_min = chk_max = 0; chk_fnmin = 0xFFFFFFFFu; chk_fnmax = 0; chk_distinct = 0; chk_fid = 0; chk_berr = 0; chk_err = chk_f ? 0 : 1;
         t0_log("   kontrola %s ze souboru (bez prehravani)%s\n", c.path, chk_f ? "" : ": NEJDE OTEVRIT");
         go(ST_CHECK, now); return;
     }
+    if (a->a == A_MODE) {   /* T2: prepnuti rezimu LV cestou prehravace (docasna uloha v lvplay) */
+        struct lvplay_tstat s; T->stat(&s);
+        t0_log("   prepnout LV rezim ⇒ %s (ted 6804 %x)\n", mode_name(a->c), (unsigned)shamem_read(0xC0F06804u));
+        if (!T->lv_goto(a->c)) { step_bad |= F_MODE; t0_log("   prepnuti odmitnuto: %s\n", s.why); act_next(now); return; }
+        go(ST_MODE, now); return;
+    }
+    if (a->a == A_LVMEAS) {   /* T2: okno mereni LV ze sekundoveho zaznamu lvfix + 2 snimky LCD */
+        if (!LF) { step_bad |= F_LVOFF; t0_log("   LV mereni: lvfix API %d chybi\n", LVFIX_API_VER); act_next(now); return; }
+        ms_k0 = LF->lv_sec(0, 0, 0); ms_t0 = now; ms_len = (uint32_t)a->c * 1000u; if (ms_len > 28000u) ms_len = 28000u;   /* kruh = 30 s */
+        {   const act_t *pv = act_i ? &SC[sc].st[step_i].act[act_i - 1] : 0;
+            ms_ctx = !pv ? "po startu kroku" : pv->a == A_MODE ? "po prepnuti rezimu" : pv->a == A_CHECK || pv->a == A_REC ? "po REC" : pv->a == A_MENU ? "po ML menu" : "po prehravaci"; }
+        snap_take(1);
+        t0_log("   LV mereni %d s (%s)\n", (int)(ms_len / 1000u), ms_ctx);
+        go(ST_MEAS, now); return;
+    }
+    if (a->a == A_MENU) { t0_log("   ML menu otevrit (2,5 s) + zavrit\n"); gui_open_menu(); go(ST_MENU, now); return; }
     if (seg_n >= 3) { t0_log("   (vic nez 3 useky v kroku — konec kroku)\n"); step_finish(0); next_step(now); return; }
     int k = seg_n, idx = -1;
     if (a->a == A_PLAYNEW) {
@@ -264,7 +317,7 @@ static void act_run(uint32_t now)
 static void t0_tick(uint32_t now)
 {
     if (st == ST_OFF || st == ST_DONE) return;
-    if (st != ST_ARM && gui_menu_shown()) { t0_abort("menu otevreno", now); return; }
+    if (st != ST_ARM && st != ST_MENU && gui_menu_shown()) { t0_abort("menu otevreno", now); return; }
     {   static uint32_t nolv = 0;   /* T1b: po REC lvfix obnovi visici Shrek restartem LV (lv kratce 0) — T1 tim skoncil; prerusit az po 20 s bez LV */
         if (lv || st == ST_ARM) nolv = 0;
         else if (!nolv) nolv = now | 1u;
@@ -290,7 +343,9 @@ static void t0_tick(uint32_t now)
                SC[sc].tag, LVTEST_BUILD, T->ver, t0_rounds, SC[sc].n, (unsigned)shamem_read(0xC0F06804u), scan_n, (int)SEG_MS, (int)REC_MS);
         for (int c = 0; c < NCAT; c++) t0_log("   %s: %s\n", cat_name[c], cat_name_clip[c][0] ? cat_name_clip[c] : "NENI ⇒ kroky s nim VYNECHANY");
         t0_log("   kriteria useku: dek >= 30, 0 chyb, RAW ne prazdny, LCD Y >= 8 v >= 1/2 vzorku (jen svetla scena: RAW prum − cerna > %d), velikosti snimku ruzne (>= 5 vz.), bez NOUZOVY UKLID, LV zpet do %d s\n", (int)DARK_MARGIN, (int)(END_TO / 1000u));
-        if (sc == 1) t0_log("   kriteria REC (T1c): klip ze souboru bez prehravani: >= 5 VIDF (max %d) a velikosti snimku ruzne\n", (int)CHK_FRAMES);
+        if (sc >= 1) t0_log("   kriteria REC: klip ze souboru (CF .MLV + SD .M00) bez prehravani: >= 5 VIDF, velikosti snimku ruzne, >= 80 %% snimku za delku REC (23,976/s), cisla snimku bez mezer\n");
+        if (sc == 2) t0_log("   kriteria LV (T2, bez prvnich %d s okna): sw/lcd (a full ve FIRE) >= %d/s v >= 90 %% sekund; pyramida 0x13 opakovana prum <= 1/s a > %d/s v <= 10 %% sekund; HeadError+DeadLine stejne (> %d); fz 0; LV bezi; 6804 stejny; 2 snimky LCD ruzne\n",
+                            (int)MEAS_GRACE, (int)FPS_MIN, (int)PYR_MAX, (int)HEDL_MAX);
         for (int k = 0; k < 3; k++) { snap[k] = malloc(SNAP_SZ); snap_have[k] = 0; }
         if (!snap[0]) t0_log("   (bez snimku LCD: malloc %d B selhal)\n", (int)SNAP_SZ);
         round_i = 0; step_i = 0; n_ok = n_fail = n_skip = 0;
@@ -337,37 +392,101 @@ static void t0_tick(uint32_t now)
         return;
     case ST_REC_RUN:
         if (!RECORDING) { step_bad |= F_REC; t0_log("   REC skoncil sam po %d ms\n", (int)(now - rec_t)); rec_dt = 0; go(ST_REC_OFF, now); return; }
-        if (now - rec_t < REC_MS) return;
+        if (now - rec_t < rec_ms) return;
         schedule_movie_end(); go(ST_REC_OFF, now); return;
-    case ST_CHECK: {   /* T1c: CHK_PER_TICK hlavicek bloku na tick; konec = dost VIDF / konec souboru / chyba */
+    case ST_CHECK: {   /* T1c/T2: CHK_PER_TICK hlavicek bloku na tick; A .MLV (CF) cely, pak B .M00 (SD) pri spanningu; konec = konec souboru / chyba */
         static uint8_t h[64] __attribute__((aligned(64))); int done = chk_err || !chk_f;   /* staticky buffer jako pfile_emerg (ne zasobnik) */
         for (int i = 0; i < CHK_PER_TICK && !done; i++) {
             if (FIO_SeekSkipFile(chk_f, (int64_t)chk_off, SEEK_SET) != (int64_t)chk_off || FIO_ReadFile(chk_f, h, 32) != 32) { done = 1; break; }   /* konec souboru */
             uint32_t bs = *(uint32_t *)(h + 4);
-            if (bs < 16u || bs > 0x4000000u) { chk_err = 2; done = 1; break; }
+            if (bs < 16u || bs > 0x4000000u) { if (chk_fid) chk_berr = 2; else chk_err = 2; done = 1; break; }
             if (!memcmp(h, "VIDF", 4)) {
-                uint32_t fs = *(uint32_t *)(h + 28), sz = bs >= 32u + fs ? bs - 32u - fs : 0u;
+                uint32_t fs = *(uint32_t *)(h + 28), sz = bs >= 32u + fs ? bs - 32u - fs : 0u, fn = *(uint32_t *)(h + 16);
                 if (!chk_n || sz < chk_min) chk_min = sz;
                 if (sz > chk_max) chk_max = sz;
+                if (fn < chk_fnmin) chk_fnmin = fn;
+                if (fn > chk_fnmax) chk_fnmax = fn;
                 int seen = 0; for (int q = 0; q < chk_distinct; q++) if (chk_sizes[q] == sz) seen = 1;
                 if (!seen && chk_distinct < CHK_FRAMES) chk_sizes[chk_distinct++] = sz;
-                if (++chk_n >= CHK_FRAMES) done = 1;
+                chk_n++; if (!chk_fid) chk_nA++;
             }
             chk_off += bs; if (++chk_blocks >= CHK_BLOCKS) done = 1;
         }
         if (!done) return;
         if (chk_f) { FIO_CloseFile(chk_f); chk_f = 0; }
+        if (!chk_fid && !chk_err && chk_clip.span) {   /* B .M00 na SD: tataz cesta, jiny disk a pripona */
+            char pb[48]; snprintf(pb, sizeof(pb), "%s", chk_clip.path); pb[0] = 'B'; { int l = strlen(pb); if (l > 3) { pb[l - 3] = 'M'; pb[l - 2] = '0'; pb[l - 1] = '0'; } }
+            chk_f = FIO_OpenFile(pb, O_RDONLY | O_SYNC); chk_fid = 1; chk_off = 0;
+            if (chk_f) return;
+            chk_berr = 1;
+        }
         int empty = chk_n >= 5u && chk_min == chk_max;
+        uint32_t expf = rec_len ? rec_len * 24u / 1001u : 0u;   /* 23,976 sn/s za zmerenou delku REC */
+        uint32_t span_n = chk_n ? chk_fnmax - chk_fnmin + 1u : 0u, gaps = (chk_berr || span_n < chk_n) ? 0u : span_n - chk_n;   /* mezery jen kdyz jsou oba soubory (B precten nebo neni) */
+        int few = expf && chk_n * 100u < expf * 80u;
         if (chk_err || chk_n < 5u) step_bad |= F_FILE;
         if (empty) step_bad |= F_SAMESZ;
-        t0_log("   KONTROLA %s %dx%d%s cerna %d: bloku %d, VIDF %d, velikosti %d..%d B, ruznych %d%s ⇒ %s\n", chk_clip.name, (int)chk_clip.W, (int)chk_clip.H,
-               chk_clip.span ? " +SD" : "", (int)chk_clip.black, (int)chk_blocks, (int)chk_n, (int)chk_min, (int)chk_max, chk_distinct,
-               chk_err == 1 ? ", soubor nejde otevrit" : chk_err == 2 ? ", vadny blok" : "",
-               chk_err || chk_n < 5u ? "CHYBA (nejde precist)" : empty ? "PRAZDNY (5 b/px)" : "PLNY");
+        if (!chk_err && chk_n >= 5u && (few || gaps)) step_bad |= F_FRAMES;
+        t0_log("   KONTROLA %s %dx%d%s cerna %d: bloku %d, VIDF A %d + B %d = %d (ocekavano ~%d za %d ms), cisla %d..%d (mezer %d), velikosti %d..%d B, ruznych %d%s%s ⇒ %s\n",
+               chk_clip.name, (int)chk_clip.W, (int)chk_clip.H, chk_clip.span ? " +SD" : "", (int)chk_clip.black, (int)chk_blocks, (int)chk_nA, (int)(chk_n - chk_nA), (int)chk_n,
+               (int)expf, (int)rec_len, chk_n ? (int)chk_fnmin : 0, (int)chk_fnmax, (int)gaps, (int)chk_min, (int)chk_max, chk_distinct,
+               chk_err == 1 ? ", soubor nejde otevrit" : chk_err == 2 ? ", vadny blok" : "", chk_berr == 1 ? ", SD .M00 nejde otevrit" : chk_berr == 2 ? ", SD .M00 vadny blok" : "",
+               chk_err || chk_n < 5u ? "CHYBA (nejde precist)" : empty ? "PRAZDNY (5 b/px)" : few ? "CHYBI SNIMKY (malo)" : gaps ? "CHYBI SNIMKY (mezery)" : "PLNY");
         act_next(now); return; }
+    case ST_MODE: {   /* T2: prepnuti rezimu bezi v uloze lvplay */
+        int busy, r, hz; uint32_t ms; T->lv_goto_stat(&busy, &r, &hz, &ms);
+        if (busy) { if (now - st_t > MODE_TO) { step_bad |= F_MODE; t0_log("   prepnuti rezimu nedobehlo do %d s\n", (int)(MODE_TO / 1000u)); act_next(now); } return; }
+        t0_log("   REZIM %s: navrat %d (%s), FIRE %s, %d ms, 6804 %x, lv %d\n", mode_name(cur_act()->c), r, r == 1 ? "prepnuto" : r == 0 ? "nebylo treba" : r == -2 ? "1x3 nezdravy" : "NELZE",
+               hz < 0 ? "-" : hz == 1 ? "zdravy" : hz == 2 ? "zdravy po bounce" : "NEZDRAVY", (int)ms, (unsigned)shamem_read(0xC0F06804u), lv ? 1 : 0);
+        if (r < 0) step_bad |= F_MODE;
+        act_next(now); return; }
+    case ST_MEAS: {   /* T2: konec okna ⇒ vyhodnotit sekundy ms_k0.. (bez prvnich MEAS_GRACE s) */
+        if (now - st_t < ms_len) return;
+        snap_take(2);
+        uint32_t hn = LF->lv_sec(0, 0, 0), o[12], first6804 = 0, ep0 = 0, ep1 = 0, ssw = 0, sfull = 0, slcd = 0, spyr = 0, shd = 0, mpyr = 0, mhd = 0;
+        int n = 0, bfps = 0, bpyr = 0, bhd = 0, nfz = 0, nlv = 0, nmode = 0, fire = -1;
+        for (uint32_t k = ms_k0; k + 1u < hn; k++) {
+            memset(o, 0, sizeof(o)); LF->lv_sec(k, o, 12);
+            if (k == ms_k0) ep0 = o[10];
+            ep1 = o[10];
+            if ((int32_t)(o[0] - ms_t0) < MEAS_GRACE * 1000) continue;
+            if (fire < 0) { fire = LF->fire_mode(o[9]) ? 1 : 0; first6804 = o[9]; }
+            n++; ssw += o[1]; sfull += o[2]; slcd += o[3]; spyr += o[4]; shd += o[5] + o[6];
+            if (o[4] > mpyr) mpyr = o[4];
+            if (o[5] + o[6] > mhd) mhd = o[5] + o[6];
+            if (o[1] < FPS_MIN || o[3] < FPS_MIN || (fire && o[2] < FPS_MIN)) bfps++;
+            if (o[4] > PYR_MAX) bpyr++;
+            if (o[5] + o[6] > HEDL_MAX) bhd++;
+            if (o[7]) nfz++;
+            if (!(o[8] & 1u) || (o[8] & 2u)) nlv++;
+            if (o[9] != first6804) nmode++;
+        }
+        int still = snap_have[1] && snap_have[2] && !memcmp(snap[1], snap[2], SNAP_SZ); snap_have[1] = snap_have[2] = 0;   /* snimky LCD se nezapisuji */
+        int bad = 0;
+        if (n < 3) bad |= F_LVOFF;
+        if (n && bfps * 10 > n) bad |= F_LVFPS;
+        if (n && (spyr > (uint32_t)n || bpyr * 10 > n || shd > (uint32_t)n || bhd * 10 > n)) bad |= F_LVLAG;
+        if (nfz) bad |= F_LVFZ;
+        if (nlv) bad |= F_LVOFF;
+        if (nmode) bad |= F_MODE;
+        if (still) bad |= F_LCDSTILL;
+        uint32_t d = n ? (uint32_t)n : 1u; char r[200]; reasons(bad, r, sizeof(r));
+        t0_log("   LV %s %d s (%d s hodnoceno, %s 6804 %x): sw %d.%d full %d.%d lcd %d.%d /s | pyr prum %d.%d max %d (s>%d: %d) | he+dl prum %d.%d max %d (s>%d: %d) | fz %d s | bez LV %d s | SSLT epizod +%d | LCD %s ⇒ %s%s\n",
+               ms_ctx, (int)(ms_len / 1000u), n, fire > 0 ? "FIRE" : fire == 0 ? "nativ" : "?", (unsigned)first6804,
+               (int)(ssw / d), (int)(ssw * 10u / d % 10u), (int)(sfull / d), (int)(sfull * 10u / d % 10u), (int)(slcd / d), (int)(slcd * 10u / d % 10u),
+               (int)(spyr / d), (int)(spyr * 10u / d % 10u), (int)mpyr, (int)PYR_MAX, bpyr, (int)(shd / d), (int)(shd * 10u / d % 10u), (int)mhd, (int)HEDL_MAX, bhd,
+               nfz, nlv, (int)(ep1 - ep0), still ? "STOJI" : "bezi", bad ? "CHYBA: " : "OK", r);
+        step_bad |= bad;
+        act_next(now); return; }
+    case ST_MENU:   /* T2: ML menu otevrene 2,5 s, pak zavrit; verdikt po 4,5 s */
+        if (now - st_t >= 2500u && gui_menu_shown()) gui_stop_menu();
+        if (now - st_t < 4500u) return;
+        if (gui_menu_shown()) { step_bad |= F_MENU; t0_log("   ML menu se nezavrelo\n"); gui_stop_menu(); }
+        else t0_log("   ML menu otevreno + zavreno (lv %d, 6804 %x)\n", lv ? 1 : 0, (unsigned)shamem_read(0xC0F06804u));
+        act_next(now); return;
     case ST_REC_OFF:   /* REC dobehl + 3 s na dopsani; pak pripraveny prehravac (ST_IDLE_WAIT) */
         if (RECORDING) { rec_dt = 0; if (now - st_t > 20000u) { step_bad |= F_REC; t0_log("   REC se nezastavil do 20 s\n"); t0_abort("REC nejde zastavit", now); } return; }
-        if (!rec_dt) { rec_dt = now | 1u; t0_log("   REC zastaven za %d ms (delka %d ms)\n", (int)(now - st_t), (int)(st_t - rec_t)); return; }
+        if (!rec_dt) { rec_dt = now | 1u; rec_len = st_t - rec_t; t0_log("   REC zastaven za %d ms (delka %d ms)\n", (int)(now - st_t), (int)rec_len); return; }
         if (now - rec_dt < 3000u) return;
         act_next(now); return;
     }
@@ -377,18 +496,21 @@ static void t0_tick(uint32_t now)
 static int t0_attach(void)   /* poradi initu modulu neni dane ⇒ pripojit i pozdeji (pri spusteni testu) */
 {
     if (!T) { T = &lvplay_get_tapi ? lvplay_get_tapi(LVPLAY_TAPI_VER) : 0; if (T) T->set_tick(t0_tick); }
+    if (!LF) LF = &lvfix_get_api ? lvfix_get_api(LVFIX_API_VER) : 0;
     return T != 0;
 }
 static void t_start(int which)
 {
     if (!t0_attach()) { snprintf(t0_stat, sizeof(t0_stat), "needs lvplay (tapi v%d)", LVPLAY_TAPI_VER); return; }
     if (st != ST_OFF && st != ST_DONE) { t0_abort("zastaveno z menu", (uint32_t)get_ms_clock()); return; }
+    if (which == 2 && !LF) { snprintf(t0_stat, sizeof(t0_stat), "needs lvfix (API v%d)", LVFIX_API_VER); return; }
     sc = which; snprintf(t0_stat, sizeof(t0_stat), "%s starting...", SC[sc].tag);
     go(ST_ARM, (uint32_t)get_ms_clock());
     gui_stop_menu();
 }
 static MENU_SELECT_FUNC(t0_run_sel) { t_start(0); }
 static MENU_SELECT_FUNC(t1_run_sel) { t_start(1); }
+static MENU_SELECT_FUNC(t2_run_sel) { t_start(2); }
 static MENU_UPDATE_FUNC(t0_upd)
 {
     if (!t0_attach()) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Needs lvplay + lvfix modules.");
@@ -396,7 +518,7 @@ static MENU_UPDATE_FUNC(t0_upd)
 }
 static struct menu_entry lvtest_menu[] = {
     { .name = "LV autotest", .select = menu_open_submenu, .update = t0_upd,
-      .help = "Automatic tests: T0 MLV player, T1 recording + playback. Log: ML/LOGS/T0SUM.TXT / T1SUM.TXT + LCD snapshots.",
+      .help = "Automatic tests: T0 MLV player, T1 recording + playback, T2 STABLE (all LV modes). Log: ML/LOGS/T0SUM / T1SUM / T2SUM.TXT.",
       .children = (struct menu_entry[]) {
         { .name = "Run T0 (player)", .select = t0_run_sel, .update = t0_upd,
           .help = "Plays every clip type on the card (5.7K CF, 5.7K+SD, 4.1K, 1080p), twice, with clip switches.",
@@ -404,6 +526,9 @@ static struct menu_entry lvtest_menu[] = {
         { .name = "Run T1 (REC)", .select = t1_run_sel, .update = t0_upd,
           .help = "Records 5 s clips (before/after playback), checks each clip from the file (no playback), then plays some back. Needs 5.7K CF + 1080p clips.",
           .help2 = "Run right after power on. Point the camera at a detailed scene. The test clips stay on the card." },
+        { .name = "Run T2 (STABLE)", .select = t2_run_sel, .update = t0_upd,
+          .help = "Every LV mode (5.7K 2.46, 4.1K 16:9, 3x3 1080p): LV smoothness idle / after REC / after menu / after playback, 8 s REC checked from file.",
+          .help2 = "~7 min per round. Point the camera at a detailed, lit scene. Needs lvfix + lvplay + crop_rec (Crop mood). Returns to the original mode." },
         { .name = "Rounds", .priv = &t0_rounds, .min = 1, .max = 3, .help = "How many times the whole sequence runs." },
         MENU_EOL } },
 };

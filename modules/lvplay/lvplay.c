@@ -2649,9 +2649,30 @@ static void tapi_stat(struct lvplay_tstat *s)
     snprintf(s->why, sizeof(s->why), "%s", pl_on || !pl_why[0] ? pl_stat : pl_why);
 }
 static int tapi_find(const char *name) { for (int i = 0; i < ser_nmlv; i++) if (!strcmp(pl_base(ser_mlv[i].path), name)) return i; return -1; }
+/* PB8 (tapi v4, T2 STABLE test): prepnuti rezimu LV mimo sezeni — tataz cesta jako PX (pl_lv_goto), docasna uloha jako pl_xm_task */
+static volatile int tx_busy = 0, tx_ret = -99, tx_hz = -1, tx_w = 0; static volatile uint32_t tx_ms = 0;
+static void tapi_xm_task(void *unused)
+{
+    uint32_t tp, t0 = (uint32_t)get_ms_clock(); int hz;
+    int r = pl_lv_goto(tx_w, &tp, &hz);
+    if (!lf->fb_bounce()) canon_gui_enable_front_buffer(0);   /* quiet restart crop_rec Canon kresleni vypnul (jako pl_xm_task) */
+    if (!display_is_on()) display_on();
+    if (!gui_menu_shown()) { bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); redraw(); }
+    { char t[112]; snprintf(t, sizeof(t), "PB8 test rezim %d: priprava %d ms, navrat %d, FIRE %s, 6804 %x", tx_w, (int)tp, r, hz < 0 ? "-" : hz == 1 ? "zdravy" : hz == 2 ? "zdravy po bounce" : "NEZDRAVY", (unsigned)shamem_read(0xC0F06804u)); pl_wlog(t); }
+    tx_ret = r; tx_hz = hz; tx_ms = (uint32_t)get_ms_clock() - t0; tx_busy = 0;
+}
+static int tapi_lv_goto(int w)
+{
+    if (!lf || pl_on || pl_req || tx_busy || pl_xm_state || pl_xm_active || RECORDING || !lv || gui_menu_shown()) return 0;
+    if (w && !pl_xm_can(w)) return 0;
+    tx_w = w; tx_busy = 1; tx_ret = -99; tx_hz = -1; tx_ms = 0;
+    task_create("pl_xmode", 0x1a, 0x1000, tapi_xm_task, 0);
+    return 1;
+}
+static void tapi_lv_goto_stat(int *busy, int *ret, int *health, uint32_t *ms) { *busy = tx_busy; *ret = tx_ret; *health = tx_hz; *ms = tx_ms; }
 static const struct lvplay_tapi lvplay_tapi_v1 = {
     .ver = LVPLAY_TAPI_VER, .set_tick = tapi_set_tick, .clips = tapi_clips, .clip = tapi_clip, .play = tapi_play,
-    .goto_clip = tapi_goto_clip, .quit = tapi_quit, .stat = tapi_stat, .find = tapi_find,
+    .goto_clip = tapi_goto_clip, .quit = tapi_quit, .stat = tapi_stat, .find = tapi_find, .lv_goto = tapi_lv_goto, .lv_goto_stat = tapi_lv_goto_stat,
 };
 const struct lvplay_tapi *lvplay_get_tapi(int ver) { return ver == LVPLAY_TAPI_VER ? &lvplay_tapi_v1 : 0; }   /* poradi initu modulu neni dane ⇒ bez podminky na lf (akce lf kontroluji) */
 
