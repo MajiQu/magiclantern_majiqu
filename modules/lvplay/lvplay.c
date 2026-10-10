@@ -62,10 +62,8 @@ static int hw_idle(void) { uint32_t a, st, left, br; hw_st(&a, &st, &left, &br);
 
 /* CL2: pojistka zapisu na kartu jako v lvfix (za REC a 6 s po klavese zaznamu nic) */
 static FILE *pl_fcreate(const char *p) { return (!lf || lf->fio_ok()) ? FIO_CreateFile(p) : 0; }
-/* PB9 (FX77, 10.10.): VSECHNY zapisy lvplay pres branu lvfix fio_ok (po vypinaci / pri vypinani / za REC nic) — makro nize pokryva i PLSHUT/PLWAIT/PLREST/THM/IDX */
 static FILE *pl_fappend(const char *p) { return (!lf || lf->fio_ok()) ? FIO_CreateFileOrAppend(p) : 0; }
-#define FIO_CreateFile(p) pl_fcreate(p)
-#define FIO_CreateFileOrAppend(p) pl_fappend(p)
+/* PB9 (FX77, 10.10.): vsechny zapisy lvplay (vc. PLSHUT/PLWAIT/PLREST/THM/IDX) jdou timto makrem pres branu lvfix fio_ok — od FX77 i po vypinaci 0 */
 #define FIO_CreateFile(p)         pl_fcreate(p)
 #define FIO_CreateFileOrAppend(p) pl_fappend(p)
 

@@ -150,12 +150,8 @@ static int fio_ok(void)
 }
 /* DBG: kazdy soubor lvfix = diagnostika ⇒ jen s „Log to card“ (lvdbg). api->fio_ok pro lvplay (index, nahledy) zustava bez DBG. */
 /* FX77 (10.10., chkdsk SD: exFAT poskozeny — duplicitni \ML\SETTINGS, vadna bitmapa; FIOGRD: lvfix_rlog psal BOOTFIX 290 ms PO vypinaci v kazdem behu):
- * ZADNY zapis na kartu po 1. udalosti vypinace ani pri vypinani — centralne pro VSECHNA mista v lvfix (makro nize). Vyjimky jen s DBG „Card guard“:
- * FIOGRD (FX49) a VYPHANG (FX68) pisi v okne vypinani zamerne (diagnostika diody) ⇒ volaji (FIO_CreateFileOrAppend)() mimo makro. */
-static FILE *fx77_append(const char *p) { if (fx_pwr_ev || ml_shutdown_requested) { fio_blk++; return 0; } return FIO_CreateFileOrAppend(p); }
-static FILE *fx77_create(const char *p) { if (fx_pwr_ev || ml_shutdown_requested) { fio_blk++; return 0; } return FIO_CreateFile(p); }
-#define FIO_CreateFileOrAppend(p) fx77_append(p)
-#define FIO_CreateFile(p) fx77_create(p)
+ * ZADNY zapis na kartu po 1. udalosti vypinace — fio_ok() vyse (fx_pwr_ev); vsechna mista v lvfix jdou pres makra FIO_CreateFile* ⇒ fio_create/fio_append
+ * nize. Vyjimky jen s DBG „Card guard“: FIOGRD (FX49) a VYPHANG (FX68) pisi v okne vypinani zamerne (diagnostika diody) ⇒ (FIO_CreateFileOrAppend)() mimo makro. */
 static FILE *fio_create(const char *p)        { return (DBG(DBG_LOG) && fio_ok()) ? FIO_CreateFile(p) : 0; }
 static FILE *fio_append(const char *p)        { return (DBG(DBG_LOG) && fio_ok()) ? FIO_CreateFileOrAppend(p) : 0; }
 #define FIO_CreateFile(p)         fio_create(p)
