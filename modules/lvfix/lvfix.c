@@ -4401,7 +4401,7 @@ static void ctl_task(void *unused)
     uint32_t since = 0, last_flush = 0;
     while (!prod_task_stop || (fx_pwr_ev && !sq_done)) {   /* FX80: po deinitu (vypinani) jen osa vypnuti — rl_task se po shutreq zastavi (FIOGRD konci u 1,7 s) */
         uint32_t now = (uint32_t)get_ms_clock();
-        if (ml_shutdown_requested && fx_pwr_ev && DBG(DBG_CARDGRD)) pq_led_patch_fx86();   /* FX86 */
+        /* FX87: FX86 patch LED jadra po SHUT_REQ vypnut (viz pp_tick) */
         if (prod_task_stop) { sq_step(now); msleep(50); continue; }
         sq_step(now);   /* FX81: i bez deinitu (shutreq nemusi nikdy prijit) */
         ctl_loops++;
@@ -4999,8 +4999,9 @@ static void pp_tick(int last_expiry, void *priv)
     pp_alive = (pp_n - pp_beat_n) < 10u;
     { struct task *t = current_task; const char *nm = t ? t->name : 0; char *d = pp_ring[pp_ring_n % 16u]; int i = 0; if (nm) for (; i < 7 && nm[i]; i++) d[i] = nm[i]; d[i] = 0; pp_ring_n++;
       if (nm && nm[0] == 'C' && nm[1] == 't' && nm[2] == 'r' && nm[3] == 'l') pp_ctrl = t; }   /* FX83: ukazatel na CtrlSrv (bezi-li prave ona) */
-    if (ml_shutdown_requested) { pp_on = 0; if (!pq_on) { pq_on = 1; pq_ms = 0; SetHPTimerAfterNow(1000, pq_tick, pq_tick, 0); } return; }   /* FX85: po SHUT_REQ kod bliknuti */
-    if (pp_n > 600u) { pp_on = 0; return; }
+    /* FX87: po SHUT_REQ ZADNY timer (FX85/86 1ms pq_tick ⇒ fotak „vypnuty“, ale zamrzly, nejde zapnout bez baterky = PL30 03.10.; PL31 pravidlo:
+     * po vypinaci nic naseho nesmi bezet behem Canon vypinani). Diagnostika po SHUT_REQ jen pasivne (hooky tc/rm vypnuty). */
+    if (ml_shutdown_requested || pp_n > 600u) { pp_on = 0; return; }
     /* FX84: LED jen 10 % casu (1 tik z 10 ZAP kdyz ulohy ziji, 1 z 30 kdyz hladovi) ⇒ po zamrznuti je LED skoro jiste ZHASNUTA.
      * User: „dioda vzdy stoji, sviti plne“ ⇒ kdyz i s timhle sviti, rozsvitil ji nekdo jiny (DryOS assert/panic, nebo jadro ML po SHUT_REQ). */
     pp_led = (pp_n % (pp_alive ? 10u : 30u)) == 0u ? 1u : 0u; *(volatile uint32_t *)PP_LED_ADDR = pp_led ? PP_LEDON : PP_LEDOFF;
@@ -5136,9 +5137,8 @@ static void fg_install(void)
     const uint32_t a[4] = { (uint32_t)&FIO_CreateFile, (uint32_t)&FIO_OpenFile, (uint32_t)&FIO_WriteFile, (uint32_t)&FIO_CloseFile };
     patch_hook_function_cbr h[4] = { fg_h_create, fg_h_open, fg_h_write, fg_h_close };
     for (int i = 0; i < 4; i++) { fg_ins[i] = MEM(a[i]); fg_ret[i] = fg_safe(fg_ins[i]) ? patch_hook_function(a[i], fg_ins[i], h[i], "lvfix: FX49 hlidac karty") : -2; }
-    { uint32_t ta = 0xFF0CDC48u, ra = 0xFF30E51Cu; uint32_t ti = MEM(ta), ri = MEM(ra);   /* FX85 */
-      tc_ret = fg_safe(ti) ? patch_hook_function(ta, ti, tc_hook, "lvfix: FX85 terminateChangeCBR") : -2;
-      rm_ret = fg_safe(ri) ? patch_hook_function(ra, ri, rm_hook, "lvfix: FX85 FIO_RemoveFile") : -2; }
+    /* FX87: hooky FX85 (terminateChangeCBR FF0CDC48, FIO_RemoveFile FF30E51C) VYPNUTY — od FX85 „LV rozjebane“ + zamrznuti po vypnuti (user). */
+    (void)tc_hook; (void)rm_hook;
 }
 /* FX78 (10.10.): FIOGRD se drzi v RAM a pise se VZDY CELY (CreateFile) — pripojovani na teto SD dava od FX74 same nuly (hlidac byl slepy
  * presne tam, kde ma merit: STAV radky po vypinaci). STAV navic: udalost abortu 0x2D330, ukazatele ch 0x13/0x14 (C0F26308/26408). */
