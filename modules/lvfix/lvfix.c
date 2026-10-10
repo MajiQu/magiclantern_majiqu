@@ -4997,7 +4997,9 @@ static void pp_tick(int last_expiry, void *priv)
     { struct task *t = current_task; const char *nm = t ? t->name : 0; char *d = pp_ring[pp_ring_n % 16u]; int i = 0; if (nm) for (; i < 7 && nm[i]; i++) d[i] = nm[i]; d[i] = 0; pp_ring_n++;
       if (nm && nm[0] == 'C' && nm[1] == 't' && nm[2] == 'r' && nm[3] == 'l') pp_ctrl = t; }   /* FX83: ukazatel na CtrlSrv (bezi-li prave ona) */
     if (ml_shutdown_requested || pp_n > 600u) { pp_on = 0; return; }
-    if (pp_alive || (pp_n % 10u) == 0u) { pp_led ^= 1u; *(volatile uint32_t *)PP_LED_ADDR = pp_led ? PP_LEDON : PP_LEDOFF; }
+    /* FX84: LED jen 10 % casu (1 tik z 10 ZAP kdyz ulohy ziji, 1 z 30 kdyz hladovi) ⇒ po zamrznuti je LED skoro jiste ZHASNUTA.
+     * User: „dioda vzdy stoji, sviti plne“ ⇒ kdyz i s timhle sviti, rozsvitil ji nekdo jiny (DryOS assert/panic, nebo jadro ML po SHUT_REQ). */
+    pp_led = (pp_n % (pp_alive ? 10u : 30u)) == 0u ? 1u : 0u; *(volatile uint32_t *)PP_LED_ADDR = pp_led ? PP_LEDON : PP_LEDOFF;
     SetHPTimerAfterNow(100000, pp_tick, pp_tick, 0);
 }
 static int pp_text(char *b, int n)   /* do STAV: tiky ISR, tep, poslednich 8 jmen z kruhu */
