@@ -28,6 +28,10 @@
  * kontrola, ze SD cast (.M00) ma snimky (b_frames ze sezeni, cteno pri 96 MHz). SD cast chybi / REC selhal ⇒ dalsi kroky s REC se
  * VYNECHAJI (nepsat dal do karty), sd_fix (odemknout ovladac). Na konci testu sd_fix + hlaska „SAFE TO POWER OFF“ + pipnuti.
  * T3 = rychly SD test (~1,5 min): 2x REC 5 s + kontrola + prehrani noveho klipu.
+ * T2g (10.10.): log testu se drzi v RAM (16 kB) a pise se VZDY CELY (FIO_CreateFile) — od vypnuti FX74 dava Canon na teto SD u KAZDEHO
+ * pripojovaneho souboru (BOOTFIX, TnSUM, FIOGRD; open+seek end+write) samé nuly (94–97 %), jednorazove zapisy (Pnn, LVR) jsou OK;
+ * i na STABLE_7 ⇒ stav exFAT karty, ne kod. T4 „FIO“ (3 s): create / append / append z uncached bufferu + cteni zpet na A: i B:
+ * ⇒ FIOTEST.TXT (jeden zapis) + NotifyBox — overeni karty po formatu.
  * Menu otevrene za testu / konec LV ⇒ test prerusen. Bez lvplay (tapi v2) se nespusti. UI anglicky, logy a komentare cesky.
  * ⚠️ ML snprintf umi jen %d %x %08x %s (zadne %c — T01 tim rozbil log).
  */
@@ -147,16 +151,23 @@ static const char *mode_name(int w) { return w == 1 ? "1x3 5.7K 2.46" : w == 3 ?
 static const act_t *cur_act(void) { return act_i < 4 ? &SC[sc].st[step_i].act[act_i] : 0; }
 static int step_no(void) { return round_i * SC[sc].n + step_i + 1; }
 
+#define TLOG_SZ 16384
+static char *tlog = 0; static int tlog_n = 0, tlog_full = 0;   /* T2g: cely log testu v RAM (fio_malloc = necachovany, primo pro FIO), soubor se prepisuje cely */
 static void t0_log(const char *fmt, ...)
 {
     static char b[420]; va_list ap; va_start(ap, fmt); int n = vsnprintf(b, sizeof(b), fmt, ap); va_end(ap);   /* T2b: staticky (zasobnik rl_task; volano jen z ticku) */
     if (n <= 0) return;
     if (n > (int)sizeof(b) - 1) n = sizeof(b) - 1;
+    if (!tlog) { tlog = fio_malloc(TLOG_SZ); tlog_n = 0; tlog_full = 0; }
+    if (!tlog) return;
+    if (tlog_n + n >= TLOG_SZ) { if (!tlog_full) { tlog_full = 1; const char *m = "\n(LOG PLNY)\n"; int k = strlen(m); if (tlog_n + k < TLOG_SZ) { memcpy(tlog + tlog_n, m, k); tlog_n += k; } } }
+    else { memcpy(tlog + tlog_n, b, n); tlog_n += n; }
     if (LF && !LF->fio_ok()) return;   /* T2e (FX77): nic na kartu po vypinaci / za REC */
     char fn[32]; snprintf(fn, sizeof(fn), "ML/LOGS/%sSUM.TXT", SC[sc].tag);
-    FILE *f = FIO_CreateFileOrAppend(fn); if (!f) return;
-    FIO_WriteFile(f, b, n); FIO_CloseFile(f);
+    FILE *f = FIO_CreateFile(fn); if (!f) return;   /* T2g: cely soubor znovu (zadne pripojovani) */
+    FIO_WriteFile(f, tlog, tlog_n); FIO_CloseFile(f);
 }
+static void t0_log_reset(void) { tlog_n = 0; tlog_full = 0; }
 static void go(int s, uint32_t now) { st = s; st_t = now; }
 static void go_end(uint32_t now) { idle_since = 0; go(ST_WAIT_END, now); }    /* konec sezeni + navrat LV */
 static void go_idle(uint32_t now) { idle_since = 0; go(ST_IDLE_WAIT, now); }  /* pockat na pripraveny prehravac, pak dalsi akce */
@@ -274,7 +285,7 @@ static void t0_abort(const char *why, uint32_t now)
     snprintf(t0_stat, sizeof(t0_stat), "aborted: %s", why);
     if (T->sd_fix) T->sd_fix();
     sd_log("po preruseni");
-    NotifyBox(20000, "Autotest %s ABORTED: %s\nSAFE TO POWER OFF", SC[sc].tag, why); beep();
+    NotifyBox(20000, "Autotest %s ABORTED: %s\nSAFE TO POWER OFF", SC[sc].tag, why); beep_times(3);
     t0_free(); go(ST_OFF, now);
 }
 static void next_step(uint32_t now)
@@ -286,7 +297,7 @@ static void next_step(uint32_t now)
         snprintf(t0_stat, sizeof(t0_stat), "%s done: %d OK, %d FAIL, %d skipped", SC[sc].tag, n_ok, n_fail, n_skip);
         if (T->sd_fix) T->sd_fix();   /* T2f: odemknout ovladac SD, pak teprve „muzes vypnout“ */
         sd_log("konec testu");
-        NotifyBox(30000, "Autotest %s done: %d OK, %d FAIL, %d skipped\nSAFE TO POWER OFF (wait for the card LED)", SC[sc].tag, n_ok, n_fail, n_skip); beep();
+        NotifyBox(30000, "Autotest %s done: %d OK, %d FAIL, %d skipped\nSAFE TO POWER OFF (wait for the card LED)", SC[sc].tag, n_ok, n_fail, n_skip); beep_times(3);
         t0_free(); go(ST_DONE, now); return;
     }
     go(ST_STEP, now);
@@ -536,6 +547,42 @@ static void t0_tick(uint32_t now)
     }
 }
 
+/* ── T4 FIO test (10.10.): pripojovani vs jednorazovy zapis na obou kartach, cteni zpet ── */
+static char fio_res[512];
+static int fio_one(const char *path, int mode, char *o, int on)   /* mode 0 = create+1 zapis; 1 = create + 3x append (staticky buf); 2 = 3x append z fio_malloc; vrati pocet spatnych bajtu (-1 = chyba) */
+{
+    static char sbuf[64]; char *ubuf = fio_malloc(64); if (!ubuf) return -9;
+    for (int i = 0; i < 64; i++) { sbuf[i] = (char)('A' + (i % 26)); ubuf[i] = sbuf[i]; }
+    FIO_RemoveFile(path);
+    FILE *f = FIO_CreateFile(path); if (!f) { fio_free(ubuf); snprintf(o, on, "%s: create FAIL", path); return -1; }
+    int w = FIO_WriteFile(f, mode == 2 ? ubuf : sbuf, 64); FIO_CloseFile(f);
+    int reps = mode ? 3 : 0;
+    for (int r = 0; r < reps; r++) { f = FIO_CreateFileOrAppend(path); if (!f) { fio_free(ubuf); snprintf(o, on, "%s: append FAIL", path); return -2; } w += FIO_WriteFile(f, mode == 2 ? ubuf : sbuf, 64); FIO_CloseFile(f); }
+    int exp = 64 * (1 + reps), bad = -3; uint32_t sz = 0;
+    f = FIO_OpenFile(path, O_RDONLY | O_SYNC);
+    if (f) { char *rb = fio_malloc(exp); if (rb) { int n = FIO_ReadFile(f, rb, exp); bad = 0; for (int i = 0; i < exp; i++) if (i >= n || rb[i] != (char)('A' + ((i % 64) % 26))) bad++; fio_free(rb); } FIO_CloseFile(f); }
+    FIO_GetFileSize(path, &sz);
+    snprintf(o, on, "%s: zapsano %d/%d vel %d spatnych %d%s", path, w, exp, (int)sz, bad, bad == 0 ? " OK" : bad > 0 ? " NULY/ZMET" : " cteni FAIL");
+    FIO_RemoveFile(path); fio_free(ubuf);
+    return bad;
+}
+static void fio_test(void)
+{
+    int n = 0, bad = 0; char line[96];
+    n += snprintf(fio_res + n, sizeof(fio_res) - n, "T4 FIO (lvtest %s) t=%d\n", LVTEST_BUILD, (int)get_ms_clock());
+    const char *cards[2] = { "A:/", "B:/" }; const char *fn[3] = { "ML_FIO0.TXT", "ML_FIO1.TXT", "ML_FIO2.TXT" };
+    for (int c = 0; c < 2; c++) {
+        if (!is_dir(cards[c])) { n += snprintf(fio_res + n, sizeof(fio_res) - n, "%s neni\n", cards[c]); continue; }
+        for (int m = 0; m < 3; m++) { char p[32]; snprintf(p, sizeof(p), "%s%s", cards[c], fn[m]); int r = fio_one(p, m, line, sizeof(line)); if (r) bad++;
+            n += snprintf(fio_res + n, sizeof(fio_res) - n, "  %s %s\n", m == 0 ? "create 1x " : m == 1 ? "append 3x " : "append unc", line); }
+    }
+    n += snprintf(fio_res + n, sizeof(fio_res) - n, "VYSLEDEK: %s\n", bad ? "CHYBA (pripojovani na karte selhava ⇒ format karty ve fotaku)" : "OK");
+    FILE *f = FIO_CreateFile("ML/LOGS/FIOTEST.TXT"); if (f) { FIO_WriteFile(f, fio_res, n); FIO_CloseFile(f); }
+    NotifyBox(15000, "T4 FIO: %s\nsee ML/LOGS/FIOTEST.TXT", bad ? "APPEND BROKEN - format the card in camera" : "OK (create + append on A: and B:)");
+    beep_times(bad ? 3 : 1);
+}
+static MENU_SELECT_FUNC(t4_run_sel) { if (!RECORDING) fio_test(); }
+
 /* ── menu ── */
 static int t0_attach(void)   /* poradi initu modulu neni dane ⇒ pripojit i pozdeji (pri spusteni testu) */
 {
@@ -549,6 +596,7 @@ static void t_start(int which)
     if (st != ST_OFF && st != ST_DONE) { t0_abort("zastaveno z menu", (uint32_t)get_ms_clock()); return; }
     if (which == 2 && !LF) { snprintf(t0_stat, sizeof(t0_stat), "needs lvfix (API v%d)", LVFIX_API_VER); return; }
     sc = which; snprintf(t0_stat, sizeof(t0_stat), "%s starting...", SC[sc].tag);
+    t0_log_reset();   /* T2g: novy beh = novy soubor TnSUM (predchozi uz watcher odnesl, jinak se prepise) */
     go(ST_ARM, (uint32_t)get_ms_clock());
     gui_stop_menu();
 }
@@ -577,6 +625,9 @@ static struct menu_entry lvtest_menu[] = {
         { .name = "Run T3 (SD quick)", .select = t3_run_sel, .update = t0_upd,
           .help = "~1.5 min: 2x REC 5 s + clip check + playback of the new clip; logs SD driver flags and whether the SD part (.M00) has frames.",
           .help2 = "Stops recording after the first SD failure (card protection). Ends with SAFE TO POWER OFF." },
+        { .name = "Run T4 (FIO test)", .select = t4_run_sel,
+          .help = "3 s: creates and appends small files on A: and B:, reads them back. Appends broken = exFAT state, format the card in camera.",
+          .help2 = "Writes ML/LOGS/FIOTEST.TXT in one write (survives the broken-append state)." },
         { .name = "Rounds", .priv = &t0_rounds, .min = 1, .max = 3, .help = "How many times the whole sequence runs." },
         MENU_EOL } },
 };
@@ -591,6 +642,7 @@ static unsigned int lvtest_deinit(void)
 {
     if (T) T->set_tick(0);
     t0_free();
+    if (tlog) { fio_free(tlog); tlog = 0; }
     return 0;
 }
 
