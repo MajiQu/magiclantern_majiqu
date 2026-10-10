@@ -135,7 +135,7 @@ static int step_no(void) { return round_i * SC[sc].n + step_i + 1; }
 
 static void t0_log(const char *fmt, ...)
 {
-    char b[420]; va_list ap; va_start(ap, fmt); int n = vsnprintf(b, sizeof(b), fmt, ap); va_end(ap);
+    static char b[420]; va_list ap; va_start(ap, fmt); int n = vsnprintf(b, sizeof(b), fmt, ap); va_end(ap);   /* T2b: staticky (zasobnik rl_task; volano jen z ticku) */
     if (n <= 0) return;
     if (n > (int)sizeof(b) - 1) n = sizeof(b) - 1;
     char fn[32]; snprintf(fn, sizeof(fn), "ML/LOGS/%sSUM.TXT", SC[sc].tag);
@@ -223,11 +223,11 @@ static void step_finish(int end_bad)
         if (pfile_emerg(seg_pfile[k]) > 0) seg_bad[k] |= F_EMERG;
         if ((end_bad & F_END) && k == seg_n - 1) seg_bad[k] |= F_END;   /* nevraceni LV patri poslednimu useku */
         any |= seg_bad[k];
-        char r[200]; reasons(seg_bad[k], r, sizeof(r));
+        static char r[200]; reasons(seg_bad[k], r, sizeof(r));
         t0_log("   %s | %s%s\n", seg_line[k], seg_bad[k] ? "CHYBA: " : "OK", r);
         snap_write(k);
     }
-    if (step_bad) { char r[200]; reasons(step_bad, r, sizeof(r)); t0_log("   krok: CHYBA: %s\n", r); }
+    if (step_bad) { static char r[200]; reasons(step_bad, r, sizeof(r)); t0_log("   krok: CHYBA: %s\n", r); }
     if (any) n_fail++; else n_ok++;
     t0_log("KROK %d/%d %s ⇒ %s\n", step_no(), t0_rounds * SC[sc].n, SC[sc].st[step_i].name, any ? "CHYBA" : "OK");
 }
@@ -443,7 +443,8 @@ static void t0_tick(uint32_t now)
     case ST_MEAS: {   /* T2: konec okna ⇒ vyhodnotit sekundy ms_k0.. (bez prvnich MEAS_GRACE s) */
         if (now - st_t < ms_len) return;
         snap_take(2);
-        uint32_t hn = LF->lv_sec(0, 0, 0), o[12], first6804 = 0, ep0 = 0, ep1 = 0, ssw = 0, sfull = 0, slcd = 0, spyr = 0, shd = 0, mpyr = 0, mhd = 0;
+        static uint32_t o[12]; static char r[200];   /* T2b: mimo zasobnik rl_task (FX74: stack overflow) */
+        uint32_t hn = LF->lv_sec(0, 0, 0), first6804 = 0, ep0 = 0, ep1 = 0, ssw = 0, sfull = 0, slcd = 0, spyr = 0, shd = 0, mpyr = 0, mhd = 0;
         int n = 0, bfps = 0, bpyr = 0, bhd = 0, nfz = 0, nlv = 0, nmode = 0, fire = -1;
         for (uint32_t k = ms_k0; k + 1u < hn; k++) {
             memset(o, 0, sizeof(o)); LF->lv_sec(k, o, 12);
@@ -470,7 +471,7 @@ static void t0_tick(uint32_t now)
         if (nlv) bad |= F_LVOFF;
         if (nmode) bad |= F_MODE;
         if (still) bad |= F_LCDSTILL;
-        uint32_t d = n ? (uint32_t)n : 1u; char r[200]; reasons(bad, r, sizeof(r));
+        uint32_t d = n ? (uint32_t)n : 1u; reasons(bad, r, sizeof(r));
         t0_log("   LV %s %d s (%d s hodnoceno, %s 6804 %x): sw %d.%d full %d.%d lcd %d.%d /s | pyr prum %d.%d max %d (s>%d: %d) | he+dl prum %d.%d max %d (s>%d: %d) | fz %d s | bez LV %d s | SSLT epizod +%d | LCD %s ⇒ %s%s\n",
                ms_ctx, (int)(ms_len / 1000u), n, fire > 0 ? "FIRE" : fire == 0 ? "nativ" : "?", (unsigned)first6804,
                (int)(ssw / d), (int)(ssw * 10u / d % 10u), (int)(sfull / d), (int)(sfull * 10u / d % 10u), (int)(slcd / d), (int)(slcd * 10u / d % 10u),

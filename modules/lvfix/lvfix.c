@@ -7295,7 +7295,8 @@ static unsigned int cam_dump_init(void)
     {   void *bb = fio_malloc(1440u * 100u + 64u);   /* PL40: cerna plocha pro DMA mazani pruhu (UYVY 0) */
         if (bb) { bars_blk = (uint8_t *)((((uint32_t)bb + 31u) & ~31u) | 0x40000000u); memset(bars_blk, 0, 1440u * 100u); } }
     menu_add("Movie", lvfix_menu, COUNT(lvfix_menu));   /* lvfix: prepinac (Movie, vedle crop_rec) */
-    task_create("lvfix_rlog", 0x1f, 0x1000, rl_task, 0);   /* MOD49: 15 s REC log */
+    task_create("lvfix_rlog", 0x1f, 0x3000, rl_task, 0);   /* MOD49: 15 s REC log. FX75 (10.10.): 4 kB ⇒ 12 kB — v rl_task bezi i tick prehravace (pl_tick)
+                                                            * a tick autotestu (lvtest t0_tick 588 B + cteni hlavicek klipu + FIO); FX74 T2 ⇒ ML „stack overflow“ (tskmon, free < 256) */
     for (int m = module_get_next_loaded(-1); m >= 0; m = module_get_next_loaded(m)) {
         const char *mn = module_get_name(m);
         if (mn && !strcmp(mn, "cam_dump")) { lvfix_blocked = 1; break; }
