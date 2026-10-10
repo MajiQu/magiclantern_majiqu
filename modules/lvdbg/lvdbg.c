@@ -122,6 +122,11 @@ static int build_menu(void)
 
 static unsigned int lvdbg_init(void)
 {
+    /* DBGOFF (10.10. vecer, user: „rovnou ho vypni“): vsechny dnesni dioda behy mely lvdbg ZAP, jedina serie cistych vypnuti mela lvdbg VYP ⇒ modul
+     * se nepripoji k lvfix (dbg_v zustanou 0 = release, nic na kartu, zadne diag hooky) a nema menu. Puvodni chovani: #define LVDBG_ACTIVE 1. */
+#ifndef LVDBG_ACTIVE
+    return 0;
+#endif
     D = &lvfix_get_dbg ? lvfix_get_dbg(LVFIX_DBG_VER) : 0;
     if (D) { apply_saved(); build_menu(); }
     else grp_entries[0].priv = MENU_EOL_PRIV;
