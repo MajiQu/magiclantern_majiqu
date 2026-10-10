@@ -1092,6 +1092,7 @@ static int slw_on = 1;
 static volatile uint32_t slr_b = 0, slw_busy = 0, slw_to = 0, slw_max = 0, slw_last = 0, slw_ab = 0;
 static void slr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
 {
+    if (fx_pwr_ev) return;   /* FX81: po vypinaci nic (viz fx_pwr_hook) */
     uint32_t t0 = (uint32_t)get_us_clock();
     slr_t = t0; slr_n++;
     slr_b = MEM(0xC0F04400u) & 1u;   /* ch4 (raw_write_chan 4 na 5D3.123) jeste bezi? */
@@ -1121,7 +1122,7 @@ static int shw_on = 0, shw_ret = -99;   /* FX59: VYP — FX58 test: u visiciho S
 static volatile uint32_t shw_n = 0, shw_to = 0, shw_max = 0, shw_last = 0;
 static void shw_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
 {
-    if (!shw_on || !lvfix_on || RECORDING) return;
+    if (!shw_on || !lvfix_on || RECORDING || fx_pwr_ev) return;   /* FX81 */
     if (!((MEM(0xC0F26300u) | MEM(0xC0F26400u)) & 1u)) return;
     uint32_t t0 = (uint32_t)get_us_clock(), d = 0;
     while (((MEM(0xC0F26300u) | MEM(0xC0F26400u)) & 1u) && (d = (uint32_t)get_us_clock() - t0) < SHW_MAX_US) { }
@@ -4400,6 +4401,7 @@ static void ctl_task(void *unused)
     while (!prod_task_stop || (fx_pwr_ev && !sq_done)) {   /* FX80: po deinitu (vypinani) jen osa vypnuti — rl_task se po shutreq zastavi (FIOGRD konci u 1,7 s) */
         uint32_t now = (uint32_t)get_ms_clock();
         if (prod_task_stop) { sq_step(now); msleep(50); continue; }
+        sq_step(now);   /* FX81: i bez deinitu (shutreq nemusi nikdy prijit) */
         ctl_loops++;
         if (lv && IS13V((uint32_t)shamem_read(0xC0F06804u))) {
             if (!since) since = now ? now : 1;
@@ -5067,7 +5069,7 @@ static void fg_step(void)
             done = pre; hdr = 1; dirty = 1;
     }
     {   static uint32_t lt = 0, ns = 0; uint32_t t = (uint32_t)get_ms_clock();   /* FX55/FX78: stav LV/Shrek v okne 2×/s, max 16× */
-        if (ns < 16u && t - lt >= 500u) { lt = t; ns++; char b[112];
+        if (ns < 16u && t - lt >= 500u) { lt = t; ns++; char b[224];
             int k = snprintf(b, sizeof(b), " STAV d=%d ms %x | abort 2D330 %x | p13 %x p14 %x | lv %d shutreq %d | ch5 %x mask %x mi %x/%x orez %d\n", (int)(t - w), (unsigned)fg_state(), (unsigned)MEM(0x2D330u),
                              (unsigned)MEM(0xC0F26308u), (unsigned)MEM(0xC0F26408u), lv ? 1 : 0, (int)ml_shutdown_requested,
                              (unsigned)MEM(0xC0F04508u), (unsigned)MEM(0x01E80548u | 0x40000000u), (unsigned)MEM((0x01E8053Cu + 0x10u) | 0x40000000u), (unsigned)MEM((0x01E8053Cu + 0x14u) | 0x40000000u), (int)eeko_crop_on);   /* FX80: LCD vetev EEKO */
@@ -5093,7 +5095,12 @@ static void fx_pwr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
     int p = e->param;
     if (p != 95 && p != 91 && p != 89) return;
     if (!fx_pwr_ev) { fg_win_t = (uint32_t)get_ms_clock() | 1u; fg_st0 = fg_state(); }   /* FX49: okno hlidace karty od 1. udalosti vypinace; FX55 stav LV/Shrek */
+    /* FX81 (10.10., R3 plan z 08.10.): fx_pwr_ev != 0 = PWR BYPASS vsech hooku FIRE (sslt/engio/edo/rov/sed/ssd/pya/slr/shw) — Canon LV zastavi
+     * do 60 ms po vypinaci (FIOGRD lv 0), ale shutreq nikdy neprijde a nase ulohy po ~2 s uz nebezi (Canon smycka s vyssi prioritou mezi koncem LV
+     * a vypnutim); s „1x3 LV fix“ VYP vypnuti projde, EEKO patch vyvracen (FX80 A/B). Jako pl_fast_stop u prehravace: od vypinace Canon dostane
+     * svuj vlastni LV (zadne substituce), zadne cekani, zadne FIO. Plati do restartu. */
     fx_pwr_ev = (uint32_t)p;
+    /* HP timery / zbrojeni HW cesty prehravace zastavi cl->power ⇒ pl_fast_stop ⇒ api_hw_fast_stop (nize) */
     if (eeko_crop_on || te2_geo != -2) { fx_crop_undo(); fx_pwr_undo++; }
     if (cl && cl->power) cl->power(p);
 }
@@ -7328,17 +7335,17 @@ static const struct lvfix_dbg_item dbg_items[] = {
 static const struct lvfix_dbg lvfix_dbg_v1 = { LVFIX_DBG_VER, (int)COUNT(dbg_items), dbg_items, dbg_changed };
 const struct lvfix_dbg *lvfix_get_dbg(int ver) { return ver == LVFIX_DBG_VER && !lvfix_blocked ? &lvfix_dbg_v1 : 0; }
 /* MOD61: obalky hooku (mereni casu v okne STOP→START) */
-static void sslt_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { hk_calls[0]++; sslt_hook_b(regs, stack, pc); }
-static void engio_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (RECORDING) return;   /* PL64: za REC hned (jako FIRE_BETA: engio za REC nic) — Canon okno +130 us od 28.09. */
+static void sslt_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; hk_calls[0]++; sslt_hook_b(regs, stack, pc); }
+static void engio_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; if (RECORDING) return;   /* PL64: za REC hned (jako FIRE_BETA: engio za REC nic) — Canon okno +130 us od 28.09. */
     if (m15_st == 2u || ser_rec) m15_note(1, regs[0], regs[1]);
     hk_calls[1]++; if (in_win) eng_win++; engio_hook_b(regs, stack, pc); }
-static void edo_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (RECORDING) return;   /* PL64 */
+static void edo_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; if (RECORDING) return;   /* PL64 */
     if ((m15_st == 2u || ser_rec) && regs[1] && !(regs[1] & 3u)) { uint32_t *bb = (uint32_t *)regs[1]; uint32_t c = regs[2] > 64u ? 64u : regs[2]; for (uint32_t k = 0; k < c; k++) m15_note(3, regs[0] + 4u * k, bb[k]); } hk_calls[3]++; edo_hook_b(regs, stack, pc); }
-static void rov_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (!RECORDING && (m15_st == 2u || ser_rec) && regs[0] && !(regs[0] & 3u)) { uint32_t *bb = (uint32_t *)regs[0]; for (uint32_t q = 0; q < 512u && bb[2*q] != 0xFFFFFFFFu; q++) m15_note(2, bb[2*q], bb[2*q+1]); } hk_calls[5]++; if (in_win) rov_win++; uint32_t t = hk_t0(); rov_hook_b(regs, stack, pc); hk_t1(t, 5, regs); }
-static void sed_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { hk_calls[6]++; if (in_win) sed_win++; sed_hook_b(regs, stack, pc); }
-static void ssd_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { hk_calls[7]++; ssd_hook_b(regs, stack, pc); }
-static void pya_gr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { hk_calls[9]++; pya_gr_hook_b(regs, stack, pc); }
-static void pya_aw_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { hk_calls[10]++; pya_aw_hook_b(regs, stack, pc); }
+static void rov_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; if (!RECORDING && (m15_st == 2u || ser_rec) && regs[0] && !(regs[0] & 3u)) { uint32_t *bb = (uint32_t *)regs[0]; for (uint32_t q = 0; q < 512u && bb[2*q] != 0xFFFFFFFFu; q++) m15_note(2, bb[2*q], bb[2*q+1]); } hk_calls[5]++; if (in_win) rov_win++; uint32_t t = hk_t0(); rov_hook_b(regs, stack, pc); hk_t1(t, 5, regs); }
+static void sed_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; hk_calls[6]++; if (in_win) sed_win++; sed_hook_b(regs, stack, pc); }
+static void ssd_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; hk_calls[7]++; ssd_hook_b(regs, stack, pc); }
+static void pya_gr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; hk_calls[9]++; pya_gr_hook_b(regs, stack, pc); }
+static void pya_aw_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; hk_calls[10]++; pya_aw_hook_b(regs, stack, pc); }
 static unsigned int cam_dump_init(void)
 {
     sk_fn = ((void *)mlv_rec_skip_frames != (void *)ret_0) ? mlv_rec_skip_frames : 0;   /* PL65: zahazovani jen na startu klipu (SK_OK) */
