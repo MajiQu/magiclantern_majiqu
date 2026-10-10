@@ -4989,6 +4989,7 @@ static void fx_crop_undo(void)
 static volatile uint32_t pp_beat = 0, pp_on = 0, pp_n = 0, pp_last_beat = 0, pp_beat_n = 0, pp_led = 0, pp_alive = 0, pp_ring_n = 0;
 static char pp_ring[16][8];
 static struct task *volatile pp_ctrl = 0;   /* FX83 */
+static volatile uint32_t pq_on, pq_ms; static void pq_tick(int last_expiry, void *priv);   /* FX85 (definice nize) */
 static void pp_tick(int last_expiry, void *priv)
 {
     pp_n++;
@@ -4996,7 +4997,8 @@ static void pp_tick(int last_expiry, void *priv)
     pp_alive = (pp_n - pp_beat_n) < 10u;
     { struct task *t = current_task; const char *nm = t ? t->name : 0; char *d = pp_ring[pp_ring_n % 16u]; int i = 0; if (nm) for (; i < 7 && nm[i]; i++) d[i] = nm[i]; d[i] = 0; pp_ring_n++;
       if (nm && nm[0] == 'C' && nm[1] == 't' && nm[2] == 'r' && nm[3] == 'l') pp_ctrl = t; }   /* FX83: ukazatel na CtrlSrv (bezi-li prave ona) */
-    if (ml_shutdown_requested || pp_n > 600u) { pp_on = 0; return; }
+    if (ml_shutdown_requested) { pp_on = 0; if (!pq_on) { pq_on = 1; pq_ms = 0; SetHPTimerAfterNow(1000, pq_tick, pq_tick, 0); } return; }   /* FX85: po SHUT_REQ kod bliknuti */
+    if (pp_n > 600u) { pp_on = 0; return; }
     /* FX84: LED jen 10 % casu (1 tik z 10 ZAP kdyz ulohy ziji, 1 z 30 kdyz hladovi) ⇒ po zamrznuti je LED skoro jiste ZHASNUTA.
      * User: „dioda vzdy stoji, sviti plne“ ⇒ kdyz i s timhle sviti, rozsvitil ji nekdo jiny (DryOS assert/panic, nebo jadro ML po SHUT_REQ). */
     pp_led = (pp_n % (pp_alive ? 10u : 30u)) == 0u ? 1u : 0u; *(volatile uint32_t *)PP_LED_ADDR = pp_led ? PP_LEDON : PP_LEDOFF;
@@ -5008,6 +5010,33 @@ static int pp_text(char *b, int n)   /* do STAV: tiky ISR, tep, poslednich 8 jme
     uint32_t r = pp_ring_n, s0 = r > 8u ? r - 8u : 0u;
     for (uint32_t i = s0; i < r && k < n - 10; i++) k += snprintf(b + k, n - k, " %s", pp_ring[i % 16u]);
     return k;
+}
+/* FX85 (10.10., user: „LED blika a pak se rozsviti presne ve chvili, kdy se ma fotak vypnout“ = jadro ML leds_on po SHUT_REQ ⇒ SHUT_REQ PRISEL,
+ * zasek je AZ PO NEM; karta po SHUT_REQ nejde pouzit (SHUTSEQ nikdy nevznikl), LED drzi jadro ML (delayed_call 20 ms). ⇒ KANAL = LED s vlastnim
+ * 1ms HP timerem (prebije leds_on) a KOD = pocet bliknuti v serii (pauza 1 s mezi seriemi):
+ *   1 = SHUT_REQ (ml_shutdown_requested)
+ *   2 = + deinit lvfix hotov (sq_deinit_out) ⇒ ML module_shutdown dosel k lvfix
+ *   3 = + FIO_RemoveFile (LOADING.LCK) zavolan ⇒ ml_shutdown() CELY DOBEHL, PropMgr volny
+ *   4 = + Canon terminateChangeCBR(3) = SHUTDOWN_EXECUTE od MPU ⇒ ICU poslala „init comp“, MPU odpovedela; zasek je v EXECUTE (FM_Suspend / FROM)
+ *   5 = + terminateChangeCBR(4) CANCEL (MPU vypnuti zrusila)
+ * Hacky (jen Card guard): terminateChangeCBR FF0CDC48 (r0 = 0 req / 3 exec / 4 cancel), _FIO_RemoveFile FF30E51C. ISR jen cte RAM + 1 registr LED. */
+static volatile uint32_t tc_n = 0, tc_req_t = 0, tc_exec_t = 0, tc_cancel_t = 0, tc_last = 0, rm_t = 0, rm_n = 0;
+static void tc_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
+{
+    uint32_t v = regs[0], t = (uint32_t)get_ms_clock() | 1u; tc_n++; tc_last = v;
+    if (v == 0u && !tc_req_t) tc_req_t = t;
+    if (v == 3u && !tc_exec_t) tc_exec_t = t;
+    if (v == 4u && !tc_cancel_t) tc_cancel_t = t;
+}
+static void rm_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { rm_n++; if (fx_pwr_ev && !rm_t) rm_t = (uint32_t)get_ms_clock() | 1u; }
+static int tc_ret = -99, rm_ret = -99;
+static uint32_t pq_code(void) { return 1u + (sq_deinit_out ? 1u : 0u) + (rm_t ? 1u : 0u) + (tc_exec_t ? 1u : 0u) + (tc_cancel_t ? 1u : 0u); }
+static void pq_tick(int last_expiry, void *priv)
+{
+    uint32_t ms = pq_ms++; if (ms > 180000u) { pq_on = 0; return; }   /* strop 3 min */
+    uint32_t n = pq_code(), cyc = n * 250u + 1000u, ph = ms % cyc, on = (ph < n * 250u) && (ph % 250u) < 100u;
+    *(volatile uint32_t *)PP_LED_ADDR = on ? PP_LEDON : PP_LEDOFF;
+    SetHPTimerAfterNow(1000, pq_tick, pq_tick, 0);
 }
 /* FX83 (10.10.): KDE STOJI CtrlSrv (Winsys/CtrlMan server dialogu — FX82 dioda beh: ISR 8/8 vzorku CtrlSrv; cisty beh: PowerMgr = idle smycka).
  * Z rl_task (CtrlSrv tedy prave nebezi ⇒ kontext ulozeny): stav/wait/prio z tabulky uloh, PC/LR z ulozeneho kontextu (ukazatel z ISR) a
@@ -5089,6 +5118,9 @@ static void fg_install(void)
     const uint32_t a[4] = { (uint32_t)&FIO_CreateFile, (uint32_t)&FIO_OpenFile, (uint32_t)&FIO_WriteFile, (uint32_t)&FIO_CloseFile };
     patch_hook_function_cbr h[4] = { fg_h_create, fg_h_open, fg_h_write, fg_h_close };
     for (int i = 0; i < 4; i++) { fg_ins[i] = MEM(a[i]); fg_ret[i] = fg_safe(fg_ins[i]) ? patch_hook_function(a[i], fg_ins[i], h[i], "lvfix: FX49 hlidac karty") : -2; }
+    { uint32_t ta = 0xFF0CDC48u, ra = 0xFF30E51Cu; uint32_t ti = MEM(ta), ri = MEM(ra);   /* FX85 */
+      tc_ret = fg_safe(ti) ? patch_hook_function(ta, ti, tc_hook, "lvfix: FX85 terminateChangeCBR") : -2;
+      rm_ret = fg_safe(ri) ? patch_hook_function(ra, ri, rm_hook, "lvfix: FX85 FIO_RemoveFile") : -2; }
 }
 /* FX78 (10.10.): FIOGRD se drzi v RAM a pise se VZDY CELY (CreateFile) — pripojovani na teto SD dava od FX74 same nuly (hlidac byl slepy
  * presne tam, kde ma merit: STAV radky po vypinaci). STAV navic: udalost abortu 0x2D330, ukazatele ch 0x13/0x14 (C0F26308/26408). */
@@ -5134,9 +5166,10 @@ static void fg_step(void)
              * dialog cisteni 0x33208, SSLT sada 0x2D324+0x18, prepro cesta 0x32570+4, ADST stavy ch 0,0x12,2,3,0x10,0xf (evfEnd chce 2) */
             { uint32_t ad = MEM(0x2D018u + 4u); static const uint8_t chs[6] = { 0, 0x12, 2, 3, 0x10, 0xf }; char as[8] = "------";
               if (ad >= 0x1000u && ad < 0x1000000u) for (int i = 0; i < 6; i++) { uint32_t v = *(volatile uint16_t *)(ad + chs[i] * 2u + 0x260u); as[i] = v < 10u ? (char)('0' + v) : '?'; }
-              k += snprintf(b + k, sizeof(b) - k, " | sweep %d/%d dlg %x sslt %x prepro %x adst %s", (int)MEM(0x26700u + 0x244u), (int)MEM(0x26700u + 0x24Cu),
-                            (unsigned)MEM(0x33208u), (unsigned)MEM(0x2D324u + 0x18u), (unsigned)MEM(0x32570u + 4u), as); }
+              k += snprintf(b + k, sizeof(b) - k, " | sweep %d/%d dlg %x sslt %x prepro %x adst %s svset %d", (int)MEM(0x26700u + 0x244u), (int)MEM(0x26700u + 0x24Cu),
+                            (unsigned)MEM(0x33208u), (unsigned)MEM(0x2D324u + 0x18u), (unsigned)MEM(0x32570u + 4u), as, (int)MEM(0x23F4Cu)); }   /* FX85: svset = terminateShutdown_save_settings (ML assert ho nuluje ⇒ Canon neulozi nastaveni do FROM) */
             k += pp_text(b + k, (int)sizeof(b) - k);
+            k += snprintf(b + k, sizeof(b) - k, " | FX85 tc %d last %d req %d exec %d rm %d hooks %d/%d", (int)tc_n, (int)tc_last, (int)tc_req_t, (int)tc_exec_t, (int)rm_t, tc_ret, rm_ret);
             if (k < (int)sizeof(b) - 1) { b[k++] = '\n'; b[k] = 0; }
             fgb_add(b, k); dirty = 1;
             if (ns <= 6u) { static char tb[560]; int tk = pp_tasks(tb, sizeof(tb) - 2); tb[tk++] = '\n'; tb[tk] = 0; fgb_add(tb, tk); } } }   /* FX83 */
