@@ -5219,7 +5219,11 @@ static void fg_step(void)
         for (uint32_t i = done; i < n; i++) fg_line(&fg_d[i % FG_N], w);
         dirty = 1;
     }
-    if (dirty) fg_flush();
+    /* FX89 (10.10. vecer): ZAPIS FIOGRD JEN JEDNOU, hned po vypinaci (< 200 ms, LV jeste bezi) — pak uz NIKDY. fx89 dioda beh: SHUT_REQ prisel (2,19 s),
+     * cfg ulozeny, 6 volnych slotu uloh ⇒ hypoteza plne tabulky vyvracena. Spolecny jmenovatel vsech dioda behu = Card guard ZAP = nase flushe FIOGRD
+     * kazdych 250–500 ms i PO SHUT_REQ, kdy Canon (ShutdownRequestAdapterControl, sekvencer Terminate, W7 bez timeoutu) zavira adaptery karet
+     * ⇒ rozpracovany zapis muze zavreni karty zablokovat ⇒ „init comp“ neodejde ⇒ dioda. lvdbg VYP (= bez flushu) = cisto. Test: Card guard ZAP + tahle zmena. */
+    if (dirty && (!w || (uint32_t)get_ms_clock() - w < 200u)) fg_flush();
     if (hdr && n > done && !shown) {   /* napraskat i na displej: prvni operace v okne */
         const fg_e *e = &fg_d[done % FG_N]; shown = 1;
         bmp_printf(FONT(FONT_LARGE, COLOR_RED, COLOR_BLACK), 10, 200, "KARTA PO VYPINACI: %d %s", (int)e->op, e->task);
