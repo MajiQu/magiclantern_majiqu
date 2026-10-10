@@ -48,6 +48,7 @@ extern const struct lvplay_tapi *lvplay_get_tapi(int ver) __attribute__((weak));
 static const struct lvplay_tapi *T = 0;
 extern const struct lvfix_api *lvfix_get_api(int ver) __attribute__((weak));   /* T2: lv_sec, fire_mode (jen cteni) */
 static const struct lvfix_api *LF = 0;
+extern int GetFreeMemForMalloc(void); extern int GetFreeMemForAllocateMemory(void);   /* T2d (FX76): pamet do logu (SD „File create error“ po FX74/75) */
 
 /* ── scenare ── */
 enum { C57 = 0, C57SD = 1, C41 = 2, CNAT = 3, NCAT };
@@ -270,7 +271,7 @@ static void act_run(uint32_t now)
     if (a->a == A_REC) {
         rec_ms = a->c > 0 ? (uint32_t)a->c * 1000u : REC_MS;
         T->clips(); struct lvplay_tclip c; snprintf(rec_prev, sizeof(rec_prev), "%s", T->clip(0, &c) ? c.name : "-");
-        t0_log("   REC %d s (nejnovejsi pred REC %s, LV 6804 %x)\n", (int)(rec_ms / 1000u), rec_prev, (unsigned)shamem_read(0xC0F06804u));
+        t0_log("   REC %d s (nejnovejsi pred REC %s, LV 6804 %x, pamet malloc %d alloc %d)\n", (int)(rec_ms / 1000u), rec_prev, (unsigned)shamem_read(0xC0F06804u), GetFreeMemForMalloc(), GetFreeMemForAllocateMemory());
         schedule_movie_start(); go(ST_REC_ON, now); return;
     }
     if (a->a == A_CHECK) {   /* T1c: nejnovejsi klip ze souboru, bez prehravani (A .MLV na CF, pak B .M00 na SD, kdyz je spanning) */
@@ -339,8 +340,8 @@ static void t0_tick(uint32_t now)
             }
             scan_i++; return;
         }
-        t0_log("\n=== %s AUTOTEST (lvtest %s, tapi v%d) | kol %d x %d kroku | LV 6804 %x | klipu na karte %d | usek %d ms, REC %d ms ===\n",
-               SC[sc].tag, LVTEST_BUILD, T->ver, t0_rounds, SC[sc].n, (unsigned)shamem_read(0xC0F06804u), scan_n, (int)SEG_MS, (int)REC_MS);
+        t0_log("\n=== %s AUTOTEST (lvtest %s, tapi v%d) | kol %d x %d kroku | LV 6804 %x | klipu na karte %d | usek %d ms, REC %d ms | pamet malloc %d alloc %d ===\n",
+               SC[sc].tag, LVTEST_BUILD, T->ver, t0_rounds, SC[sc].n, (unsigned)shamem_read(0xC0F06804u), scan_n, (int)SEG_MS, (int)REC_MS, GetFreeMemForMalloc(), GetFreeMemForAllocateMemory());
         for (int c = 0; c < NCAT; c++) t0_log("   %s: %s\n", cat_name[c], cat_name_clip[c][0] ? cat_name_clip[c] : "NENI ⇒ kroky s nim VYNECHANY");
         t0_log("   kriteria useku: dek >= 30, 0 chyb, RAW ne prazdny, LCD Y >= 8 v >= 1/2 vzorku (jen svetla scena: RAW prum − cerna > %d), velikosti snimku ruzne (>= 5 vz.), bez NOUZOVY UKLID, LV zpet do %d s\n", (int)DARK_MARGIN, (int)(END_TO / 1000u));
         if (sc >= 1) t0_log("   kriteria REC: klip ze souboru (jen CF .MLV; SD .M00 se necte — zamek ovladace SD na 160 MHz) bez prehravani: >= 5 VIDF, velikosti ruzne, >= 80 %% snimku za delku REC (23,976/s; +SD odhad z max cisla), cisla bez mezer (jen bez spanningu)\n");
