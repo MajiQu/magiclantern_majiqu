@@ -4411,7 +4411,7 @@ static void ctl_task(void *unused)
         } else since = 0;
         lvfix_off_tick();   /* LVFIX3 */
         lvfix_native_tick(now);   /* PL52 */
-        if (lv) ctl_apply(now, since);   /* B1459: i mimo 1x3 (tabulka + armovani) */
+        if (lv && !fx_pwr_ev) ctl_apply(now, since);   /* B1459: i mimo 1x3 (tabulka + armovani); FX90: po vypinaci nic nearmovat */
         tl_sample(now);
         cpu_sample(now);   /* B1486 */
         is13_cache = lv && IS13V((uint32_t)shamem_read(0xC0F06804u));   /* B1508 */
@@ -5246,7 +5246,13 @@ static void fx_pwr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
     fx_pwr_ev = (uint32_t)p;
     if (!pp_on && DBG(DBG_CARDGRD)) { pp_on = 1; pp_n = 0; pp_last_beat = pp_beat; pp_beat_n = 0; SetHPTimerAfterNow(100000, pp_tick, pp_tick, 0); }   /* FX82 */
     /* HP timery / zbrojeni HW cesty prehravace zastavi cl->power ⇒ pl_fast_stop ⇒ api_hw_fast_stop (nize) */
-    if (eeko_crop_on || te2_geo != -2) { fx_crop_undo(); fx_pwr_undo++; }
+    /* FX90 (10.10. vecer, user: „jiny pristup“): jediny tvrdy fakt dne = „1x3 LV fix OFF“ v menu ⇒ vypnuti ciste. Diff lvfix_off_tick vs tento hacek:
+     * off-cesta vraci VSECHNA ulozena slova te2 (vcetne V desqueeze +34/+40/+44, ktere fx40_te2_restore nechava na FIRE hodnotach), nuluje pripravu
+     * (te2p_n, pset_armed) a vraci okno histogramu Canonu (hist_win_tick(0)). Hacek delal jen podmnozinu ⇒ od vypinace udelat PRESNE to, co LV fix OFF. */
+    fx40_why = 4; eeko_crop_patch(0);
+    lcd_out = 0; lcd_w = 0; te2_geo = -2;
+    if (te2s_n) { for (uint32_t i = 0; i < te2s_n; i++) for (int k = 0; k < TE2S_N; k++) MEM(te2s_rw[i] + te2s_off[k]) = te2s_w[i][k]; te2s_n = 0; fx_pwr_undo++; }
+    te2p_n = 0; pset_armed = 0; hist_win_tick(0);
     if (cl && cl->power) cl->power(p);
 }
 /* FX8 POJISTKA (06.10., user: zaseknuta LCD vetev ⇒ foťák nejde vypnout, baterka): patch zapnuty a adresa ch5 (C0F04508) 2 s beze zmeny
