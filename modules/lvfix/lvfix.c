@@ -139,14 +139,23 @@ static int dbg_v[DBG_N];
  * pres fio_ok() — za REC a 6 s po stisku klavesy zaznamu (PREPARING, mlv_lite zaklada soubory) se NEzapise nic, jen se pocita. */
 static volatile uint32_t hm_kt = 0;           /* cas posledniho stisku klavesy zaznamu (LV/REC), viz hm_key() */
 static volatile uint32_t fio_blk = 0, fio_blk_rec = 0;
+static volatile uint32_t fx_pwr_ev;   /* FX35: 1. GUI udalost vypinace (95/91/89); definice u fx_pwr_hook */
 static int fio_ok(void)
 {
     if (ml_shutdown_requested) { fio_blk++; return 0; }   /* FX9 (#13): pri vypinani NIC na kartu (dioda / smycka vypinani, user 06.10.) */
+    if (fx_pwr_ev) { fio_blk++; return 0; }                /* FX77 (10.10.): po 1. udalosti vypinace uz NIC — ml_shutdown_requested prijde az ~2 s po ni */
     if (RECORDING) { fio_blk++; fio_blk_rec++; return 0; }
     if (hm_kt && (uint32_t)get_ms_clock() - hm_kt < 6000u) { fio_blk++; return 0; }
     return 1;
 }
 /* DBG: kazdy soubor lvfix = diagnostika ⇒ jen s „Log to card“ (lvdbg). api->fio_ok pro lvplay (index, nahledy) zustava bez DBG. */
+/* FX77 (10.10., chkdsk SD: exFAT poskozeny — duplicitni \ML\SETTINGS, vadna bitmapa; FIOGRD: lvfix_rlog psal BOOTFIX 290 ms PO vypinaci v kazdem behu):
+ * ZADNY zapis na kartu po 1. udalosti vypinace ani pri vypinani — centralne pro VSECHNA mista v lvfix (makro nize). Vyjimky jen s DBG „Card guard“:
+ * FIOGRD (FX49) a VYPHANG (FX68) pisi v okne vypinani zamerne (diagnostika diody) ⇒ volaji (FIO_CreateFileOrAppend)() mimo makro. */
+static FILE *fx77_append(const char *p) { if (fx_pwr_ev || ml_shutdown_requested) { fio_blk++; return 0; } return FIO_CreateFileOrAppend(p); }
+static FILE *fx77_create(const char *p) { if (fx_pwr_ev || ml_shutdown_requested) { fio_blk++; return 0; } return FIO_CreateFile(p); }
+#define FIO_CreateFileOrAppend(p) fx77_append(p)
+#define FIO_CreateFile(p) fx77_create(p)
 static FILE *fio_create(const char *p)        { return (DBG(DBG_LOG) && fio_ok()) ? FIO_CreateFile(p) : 0; }
 static FILE *fio_append(const char *p)        { return (DBG(DBG_LOG) && fio_ok()) ? FIO_CreateFileOrAppend(p) : 0; }
 #define FIO_CreateFile(p)         fio_create(p)
@@ -4355,7 +4364,7 @@ static void vh_step(uint32_t now)
     }
     n += snprintf(b + n, sizeof(b) - n, "\n");
     fg_self_fx68(1);   /* vlastni zapis — hlidac karty ho nezapocita */
-    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/VYPHANG.TXT"); if (f) { FIO_WriteFile(f, b, n); FIO_CloseFile(f); }
+    FILE *f = DBG(DBG_CARDGRD) ? (FIO_CreateFileOrAppend)("ML/LOGS/VYPHANG.TXT") : 0; if (f) { FIO_WriteFile(f, b, n); FIO_CloseFile(f); }   /* FX77: jen s Card guard */
     fg_self_fx68(0);
 }
 static void ctl_task(void *unused)
@@ -5013,12 +5022,12 @@ static void fg_step(void)
     if (!w) return;
     uint32_t n = fg_n;
     {   static uint32_t lt = 0, ns = 0; uint32_t t = (uint32_t)get_ms_clock();   /* FX55: stav LV/Shrek v okne 2×/s, max 8× */
-        if (hdr && ns < 8u && t - lt >= 500u) { lt = t; ns++; fg_self = 1; FILE *f = FIO_CreateFileOrAppend("ML/LOGS/FIOGRD.TXT");
+        if (hdr && ns < 8u && t - lt >= 500u) { lt = t; ns++; fg_self = 1; FILE *f = (FIO_CreateFileOrAppend)("ML/LOGS/FIOGRD.TXT");   /* FX77: mimo makro (jen DBG Card guard, viz fg_step) */
             if (f) { char b[64]; int k = snprintf(b, sizeof(b), " STAV d=%d ms %x\n", (int)(t - w), (unsigned)fg_state()); FIO_WriteFile(f, b, k); FIO_CloseFile(f); }
             fg_self = 0; } }
     if (hdr && n == done) return;
     fg_self = 1;
-    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/FIOGRD.TXT");   /* FX56: pripojovat (FX55: 2. zapnuti prepsalo zaznam 1. vypnuti) */
+    FILE *f = (FIO_CreateFileOrAppend)("ML/LOGS/FIOGRD.TXT");   /* FX56: pripojovat (FX55: 2. zapnuti prepsalo zaznam 1. vypnuti); FX77: mimo makro (jen DBG Card guard) */
     if (f) {
         if (!hdr) { char b[480]; int k = snprintf(b, sizeof(b), "=== %s FX49 HLIDAC KARTY | okno t=%d (vypinac ev %d, shutreq %d) | FX55 stav pri vypinaci %x (1 lv 2 pau 4 r13 8 r14 10 c13 20 c14 40 ch4 80 shutreq) | hacky C/O/W/X %d %d %d %d (ins %x %x %x %x) | lvfix ref &fg_rec %x &rl_task %x\n--- %d operaci PRED oknem:\n",
                 LVFIX_BUILD, (int)w, (int)fx_pwr_ev, (int)ml_shutdown_requested, (unsigned)fg_st0, fg_ret[0], fg_ret[1], fg_ret[2], fg_ret[3], (unsigned)fg_ins[0], (unsigned)fg_ins[1], (unsigned)fg_ins[2], (unsigned)fg_ins[3],

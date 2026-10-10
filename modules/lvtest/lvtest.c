@@ -139,6 +139,7 @@ static void t0_log(const char *fmt, ...)
     static char b[420]; va_list ap; va_start(ap, fmt); int n = vsnprintf(b, sizeof(b), fmt, ap); va_end(ap);   /* T2b: staticky (zasobnik rl_task; volano jen z ticku) */
     if (n <= 0) return;
     if (n > (int)sizeof(b) - 1) n = sizeof(b) - 1;
+    if (LF && !LF->fio_ok()) return;   /* T2e (FX77): nic na kartu po vypinaci / za REC */
     char fn[32]; snprintf(fn, sizeof(fn), "ML/LOGS/%sSUM.TXT", SC[sc].tag);
     FILE *f = FIO_CreateFileOrAppend(fn); if (!f) return;
     FIO_WriteFile(f, b, n); FIO_CloseFile(f);
@@ -161,6 +162,7 @@ static void snap_take(int k)
 static void snap_write(int k)
 {
     if (!snap_have[k]) return;
+    if (LF && !LF->fio_ok()) { snap_have[k] = 0; return; }   /* T2e */
     char fn[32]; snprintf(fn, sizeof(fn), "ML/LOGS/%sR%dS%d%s.YUV", SC[sc].tag, round_i + 1, step_i + 1, SEG[k]);
     FILE *f = FIO_CreateFile(fn); if (f) { FIO_WriteFile(f, snap[k], SNAP_SZ); FIO_CloseFile(f); }
     snap_have[k] = 0;
