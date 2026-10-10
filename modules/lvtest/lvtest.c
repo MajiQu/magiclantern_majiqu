@@ -239,7 +239,7 @@ static void seg_eval(int k, int fail_start)
 static void sd_log(const char *kde)   /* T2f: priznaky ovladace SD (jen RAM) */
 {
     struct lvplay_tstat s; T->stat(&s);
-    t0_log("   SD %s: dev+50=%x (zamek po chybe) 4c=%x\n", kde, (unsigned)s.sd_f50, (unsigned)s.sd_f4c);
+    t0_log("   SD %s: dev+50=%x (zamek po chybe) 4c=%x | hlidac odemkl %dx\n", kde, (unsigned)s.sd_f50, (unsigned)s.sd_f4c, (int)s.sd_unlocks);
 }
 static void sd_protect(const char *why)   /* T2f: dal uz nenahravat, odemknout ovladac */
 {
@@ -575,6 +575,15 @@ static void fio_test(void)
         if (!is_dir(cards[c])) { n += snprintf(fio_res + n, sizeof(fio_res) - n, "%s neni\n", cards[c]); continue; }
         for (int m = 0; m < 3; m++) { char p[32]; snprintf(p, sizeof(p), "%s%s", cards[c], fn[m]); int r = fio_one(p, m, line, sizeof(line)); if (r) bad++;
             n += snprintf(fio_res + n, sizeof(fio_res) - n, "  %s %s\n", m == 0 ? "create 1x " : m == 1 ? "append 3x " : "append unc", line); }
+    }
+    if (bad && T && T->sd_fix) {   /* T4b: zamceny ovladac SD? odemknout a zkusit B: jeste jednou */
+        struct lvplay_tstat st; T->stat(&st); T->sd_fix(); msleep(200);
+        int bad2 = 0; for (int m = 0; m < 3; m++) { char p[32]; snprintf(p, sizeof(p), "B:/%s", fn[m]); int r = fio_one(p, m, line, sizeof(line)); if (r) bad2++;
+            n += snprintf(fio_res + n, sizeof(fio_res) - n, "  po sd_fix (50 bylo %x): %s %s\n", (unsigned)st.sd_f50, m == 0 ? "create 1x " : m == 1 ? "append 3x " : "append unc", line); }
+        n += snprintf(fio_res + n, sizeof(fio_res) - n, "VYSLEDEK: %s\n", bad2 ? "CHYBA i po odemknuti (karta / souborovy system ⇒ format ve fotaku)" : "OK po odemknuti ovladace SD (zamek dev+0x50 — sd_uhs 160 MHz)");
+        NotifyBox(15000, "T4 FIO: %s", bad2 ? "STILL BROKEN after unlock - format the card" : "OK after SD unlock (driver lock, 160 MHz)"); beep_times(bad2 ? 3 : 2);
+        FILE *f = FIO_CreateFile("ML/LOGS/FIOTEST.TXT"); if (f) { FIO_WriteFile(f, fio_res, n); FIO_CloseFile(f); }
+        return;
     }
     n += snprintf(fio_res + n, sizeof(fio_res) - n, "VYSLEDEK: %s\n", bad ? "CHYBA (pripojovani na karte selhava ⇒ format karty ve fotaku)" : "OK");
     FILE *f = FIO_CreateFile("ML/LOGS/FIOTEST.TXT"); if (f) { FIO_WriteFile(f, fio_res, n); FIO_CloseFile(f); }

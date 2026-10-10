@@ -559,6 +559,7 @@ static void pl_idx_save(ser_mlv_t *m)
 }
 static void pl_merge(uint32_t na);
 static volatile int32_t pl_last_nb = -5;   /* PB10: VIDF v .M00 posledniho sezeni */
+static volatile uint32_t sd_wd_n = 0, sd_wd_t = 0;   /* PB11: hlidac zamku ovladace SD (sd_watchdog u pl_tick) */
 static int pl_load(int c)
 {
     pl_loading = 1; snprintf(pl_ph, sizeof(pl_ph), "reading clip...");
@@ -1750,6 +1751,7 @@ static void pl_fast_stop(void)   /* PL31: OKAMZITE vypnout vsechna nase presmero
 static void pl_power(int p)   /* FX35: hacek vypinace vlastni lvfix (fx_pwr_hook) a vola tohle — driv PL28 vlastni hacek zde */
 {
     pl_pwr_ev = (uint32_t)p; pl_pwr_t = (uint32_t)get_ms_clock();
+    pl_sd_fix();   /* PB11: zamceny ovladac SD ⇒ Canon nedokonci vypnuti (dioda, baterka) — odemknout hned (jen 2 slova RAM) */
     SH_EV("pwr%d@%d ", p, (int)pl_pwr_t);
     if (pl_on && !pl_shut) pl_fast_stop();
 }
@@ -2650,6 +2652,7 @@ static void tapi_stat(struct lvplay_tstat *s)
     s->wr_rel = pb2s_wr; s->wr_exp = pb2s_wexp;
     s->pb4_n = pb4c_n; s->pb4_min = pb4c_min; s->pb4_max = pb4c_max;
     s->b_frames = pl_last_nb; { uint32_t d = sd_dev(); s->sd_f50 = d ? MEM(d + 0x50u) : 0xFFFFFFFFu; s->sd_f4c = d ? MEM(d + 0x4Cu) : 0xFFFFFFFFu; }   /* PB10 */
+    s->sd_unlocks = sd_wd_n;   /* PB11 */
     snprintf(s->why, sizeof(s->why), "%s", pl_on || !pl_why[0] ? pl_stat : pl_why);
 }
 static int tapi_find(const char *name) { for (int i = 0; i < ser_nmlv; i++) if (!strcmp(pl_base(ser_mlv[i].path), name)) return i; return -1; }
@@ -2682,7 +2685,17 @@ static const struct lvplay_tapi lvplay_tapi_v1 = {
 const struct lvplay_tapi *lvplay_get_tapi(int ver) { return ver == LVPLAY_TAPI_VER ? &lvplay_tapi_v1 : 0; }   /* poradi initu modulu neni dane ⇒ bez podminky na lf (akce lf kontroluji) */
 
 /* ── modul: pripojeni k lvfix, menu, klavesy ── */
-static void pl_tick(uint32_t now) { pl_step(now); pl_draw(now); if (pl_ttick) pl_ttick(now); }   /* z rl_task lvfix (10×/s); lvtest: tick testu */
+/* PB11 (10.10., T3/T4 fx78: dev+0x50 = 1 uz 33 s po bootu pri sd_uhs 160 MHz ⇒ SD cteni vraci nuly, spanning „File create error“, logy nuly,
+ * vypnuti nedobehne = dioda; bez pretaktovani / bez modulu vse ciste): HLIDAC ZAMKU — mimo sezeni a mimo REC odemknout (0x50 = 0, 0x4C = 1 ⇒
+ * Canon pri dalsim pristupu SD_ReConfiguration pod svym mutexem, totez dela prehravac pri cteni B). Pocet v tapi sd_unlocks + PLWAIT. */
+static void sd_watchdog(uint32_t now)
+{
+    if (pl_on || RECORDING) return;
+    uint32_t d = sd_dev(); if (!d || MEM(d + 0x50u) != 1u) return;
+    pl_sd_fix(); sd_wd_n++; sd_wd_t = now;
+    if (sd_wd_n <= 20u) { char t[64]; snprintf(t, sizeof(t), "PB11 SD zamek odemknut #%d t=%d", (int)sd_wd_n, (int)now); pl_wlog(t); }
+}
+static void pl_tick(uint32_t now) { sd_watchdog(now); pl_step(now); pl_draw(now); if (pl_ttick) pl_ttick(now); }   /* z rl_task lvfix (10×/s); lvtest: tick testu */
 static struct lvfix_client pl_client = {   /* .log az pl_mem_once */
     .tick = pl_tick, .release = pl_gui_release, .shutdown = pl_shutdown_now, .power = pl_power,   /* FX11, FX35 */
     .log_cap = PL_LOG_SZ, .log_len = &ser_sn, .log_flush = ser_flush,
