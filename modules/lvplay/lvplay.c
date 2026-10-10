@@ -558,6 +558,7 @@ static void pl_idx_save(ser_mlv_t *m)
     FIO_CloseFile(f);
 }
 static void pl_merge(uint32_t na);
+static volatile int32_t pl_last_nb = -5;   /* PB10: VIDF v .M00 posledniho sezeni */
 static int pl_load(int c)
 {
     pl_loading = 1; snprintf(pl_ph, sizeof(pl_ph), "reading clip...");
@@ -598,6 +599,7 @@ static int pl_load(int c)
     uint32_t t1 = (uint32_t)get_ms_clock();
     if (!cached && m->span) { sd_regs_sp("pred skenem B"); nb = pl_scan_f(pr_path[1], m->span, 1); sd_regs_sp("po skenu B"); SP("SD odemceni priznaku: %d (posledni 38=%x 4c=%x 50=%x)\n", (int)sd_clr, (unsigned)sd_f38, (unsigned)sd_f4c, (unsigned)sd_f50); }
     if (nb <= 0) pr_path[1][0] = 0;
+    pl_last_nb = nb;   /* PB10: pro tapi (SD cast klipu) */
     if (!cached && au_n && au_sc_fnmin != 0xFFFFFFFFu && au_sc_frmin != 0xFFFFFFFFu && au_rate) {   /* AU1: posun zvuku z timestampu MLV (us od startu zaznamu) */
         uint64_t ta = ((uint64_t)au_sc_tsa[1] << 32) | au_sc_tsa[0], tv = ((uint64_t)au_sc_tsv[1] << 32) | au_sc_tsv[0];
         int64_t d = (int64_t)ta - (int64_t)tv - (int64_t)au_sc_fnmin * 1000000 * (int64_t)au_bsz / ((int64_t)au_rate * (au_ch ? au_ch : 1u) * (au_bits ? au_bits / 8u : 2u));
@@ -1964,10 +1966,10 @@ static void pl_rescan(void)
 {
     ser_nmlv = 0; ser_mlv_scan(); pl_mk_clear();   /* PL73: indexy se preradi ⇒ oznaceni neplati */
     for (int i = 0; i < ser_nmlv; i++) { int b = i; for (int j = i + 1; j < ser_nmlv; j++) if (ser_mlv[j].ts > ser_mlv[b].ts) b = j; if (b != i) { ser_mlv_t t = ser_mlv[i]; ser_mlv[i] = ser_mlv[b]; ser_mlv[b] = t; } }   /* nejnovejsi prvni; PL74: max n kopii (stovky klipu) */
-    for (int i = 0; i < ser_nmlv; i++) {
-        char m00[56]; uint32_t sz; snprintf(m00, sizeof(m00), "%s", ser_mlv[i].path); m00[0] = 'B'; { int l = strlen(m00); m00[l - 3] = 'M'; m00[l - 2] = '0'; m00[l - 1] = '0'; }
-        ser_mlv[i].span = (FIO_GetFileSize(m00, &sz) == 0) ? sz : 0;
-    }
+    /* PB10 (10.10.): ZADNY pristup na SD (B:) mimo sezeni — stat .M00 tady bezel pri 160 MHz OC a po 1 chybe prenosu zamkl ovladac SD
+     * (dev+0x50 ⇒ „File create error“ spanningu pri dalsim REC, visici zapisovac, dioda; T1/T2 to delaly pred kazdym REC). span se zjisti
+     * az v sezeni (pl_load) po prepnuti na 96 MHz; do te doby 0 = neznamo (menu bez „+SD“). */
+    for (int i = 0; i < ser_nmlv; i++) ser_mlv[i].span = 0;
     if (pl_menu_sel >= ser_nmlv) pl_menu_sel = 0;
 }
 static char pl_why[64] = "";
@@ -2647,6 +2649,7 @@ static void tapi_stat(struct lvplay_tstat *s)
     s->pb2_ra = pb2s_ra; s->pb2_rl = pb2s_rl; s->pb2_ya = pb2s_ya; s->pb2_yl = pb2s_yl;
     s->wr_rel = pb2s_wr; s->wr_exp = pb2s_wexp;
     s->pb4_n = pb4c_n; s->pb4_min = pb4c_min; s->pb4_max = pb4c_max;
+    s->b_frames = pl_last_nb; { uint32_t d = sd_dev(); s->sd_f50 = d ? MEM(d + 0x50u) : 0xFFFFFFFFu; s->sd_f4c = d ? MEM(d + 0x4Cu) : 0xFFFFFFFFu; }   /* PB10 */
     snprintf(s->why, sizeof(s->why), "%s", pl_on || !pl_why[0] ? pl_stat : pl_why);
 }
 static int tapi_find(const char *name) { for (int i = 0; i < ser_nmlv; i++) if (!strcmp(pl_base(ser_mlv[i].path), name)) return i; return -1; }
@@ -2671,9 +2674,10 @@ static int tapi_lv_goto(int w)
     return 1;
 }
 static void tapi_lv_goto_stat(int *busy, int *ret, int *health, uint32_t *ms) { *busy = tx_busy; *ret = tx_ret; *health = tx_hz; *ms = tx_ms; }
+static void tapi_sd_fix(void) { if (!pl_on) pl_sd_fix(); }   /* PB10: mimo sezeni; v sezeni to dela cteni B samo */
 static const struct lvplay_tapi lvplay_tapi_v1 = {
     .ver = LVPLAY_TAPI_VER, .set_tick = tapi_set_tick, .clips = tapi_clips, .clip = tapi_clip, .play = tapi_play,
-    .goto_clip = tapi_goto_clip, .quit = tapi_quit, .stat = tapi_stat, .find = tapi_find, .lv_goto = tapi_lv_goto, .lv_goto_stat = tapi_lv_goto_stat,
+    .goto_clip = tapi_goto_clip, .quit = tapi_quit, .stat = tapi_stat, .find = tapi_find, .lv_goto = tapi_lv_goto, .lv_goto_stat = tapi_lv_goto_stat, .sd_fix = tapi_sd_fix,
 };
 const struct lvplay_tapi *lvplay_get_tapi(int ver) { return ver == LVPLAY_TAPI_VER ? &lvplay_tapi_v1 : 0; }   /* poradi initu modulu neni dane ⇒ bez podminky na lf (akce lf kontroluji) */
 

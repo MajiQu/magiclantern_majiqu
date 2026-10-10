@@ -8,7 +8,7 @@
 #ifndef LVPLAY_TAPI_H
 #define LVPLAY_TAPI_H
 
-#define LVPLAY_TAPI_VER 4   /* T02→T1: + find, + pb4 velikosti snimku klipu; T1c (PB7, 10.10.): + path, black v tclip; T2 (PB8, 10.10.): + lv_goto / lv_goto_stat (prepnuti rezimu LV jako prehravac, pro STABLE test vsech rezimu) */
+#define LVPLAY_TAPI_VER 5   /* v5 (PB10, 10.10.): + b_frames, sd_f50/sd_f4c v tstat, + sd_fix (zamek ovladace SD po chybe na 160 MHz); T02→T1: + find, + pb4 velikosti snimku klipu; T1c (PB7, 10.10.): + path, black v tclip; T2 (PB8, 10.10.): + lv_goto / lv_goto_stat (prepnuti rezimu LV jako prehravac, pro STABLE test vsech rezimu) */
 
 enum { TK_NONE = 0, TK_57 = 1, TK_41 = 2, TK_NAT = 3 };   /* typ klipu: 1x3 2.46 (5.7K), 1x3 16:9 (4.1K), nativ 1080p */
 
@@ -30,6 +30,8 @@ struct lvplay_tstat {
     uint32_t pb2_ra, pb2_rl, pb2_ya, pb2_yl; /* SOUCTY za sezeni (prumer = soucet / pb2_n; tester pocita rozdily po usecich) */
     int32_t wr_rel, wr_exp;              /* FX67: ukazatel WR dekoderu po poslednim vzorkovanem dekodu − cil; ocekavany konec */
     uint32_t pb4_n, pb4_min, pb4_max;    /* PB4: velikost snimku (B) u vzorku PB2 PRAVE HRANEHO klipu — min == max u >= 5 vzorku ⇒ klip prazdny */
+    int32_t b_frames;                    /* v5: VIDF v SD casti (.M00) posledniho sezeni: > 0 OK, 0 = prazdna, -5 = .M00 neni / necitelna (sken v sezeni pri 96 MHz) */
+    uint32_t sd_f50, sd_f4c;             /* v5: priznaky Canon ovladace SD (dev+0x50 = zamek po chybe prenosu, dev+0x4C = rekonfigurovat); jen RAM */
     char why[64];                        /* proc nejde spustit / stav */
 };
 
@@ -49,6 +51,7 @@ struct lvplay_tapi {
      * (1 prepnuto, 0 nebylo treba, -1 nelze, -2 1x3 nezdravy), zdravi FIRE (1 zdravy, 2 po bounce, 0 nezdravy, -1 bez FIRE), trvani ms. */
     int  (*lv_goto)(int w);
     void (*lv_goto_stat)(int *busy, int *ret, int *health, uint32_t *ms);
+    void (*sd_fix)(void);                    /* v5: odemknout ovladac SD (dev+0x50 = 0, 0x4C = 1 ⇒ Canon rekonfiguruje pri dalsim pristupu) — po chybe / na konci testu */
 };
 
 const struct lvplay_tapi *lvplay_get_tapi(int ver);
