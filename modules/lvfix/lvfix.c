@@ -5060,6 +5060,28 @@ static void pq_led_patch_fx86(void) { pq_led_patch(); }
 /* FX83 (10.10.): KDE STOJI CtrlSrv (Winsys/CtrlMan server dialogu — FX82 dioda beh: ISR 8/8 vzorku CtrlSrv; cisty beh: PowerMgr = idle smycka).
  * Z rl_task (CtrlSrv tedy prave nebezi ⇒ kontext ulozeny): stav/wait/prio z tabulky uloh, PC/LR z ulozeneho kontextu (ukazatel z ISR) a
  * navratove adresy ROM (0xFF......) ze zasobniku od odhadu SP (stack + size - used) — bez cekani, jen cteni RAM. Stejne pro GuiMainTask, PropMgr, Evf. */
+/* FX88 (10.10. vecer): SCITANI ULOH pri vypinani. VYPHANG1 (fx86): 101/104 uloh pri vypinaci = 3 volne sloty. Canon pri SHUT_REQ vola
+ * CreateSequencer FF0F8F48 = task_create („Terminate“), pri EXECUTE dalsi sekvencer; kdyz task_create selze (tabulka plna) ⇒ „SEQ ERROR CreateTaskClass“,
+ * terminateChangeCBR pokracuje BEZ sekvenceru ⇒ ICU nikdy neposle „init comp“ ⇒ MPU nevypne napajeni = dioda (ML leds_on), bez zapisu FROM.
+ * Pasivne: pocet uloh / max, volne sloty, jmena nove vzniklych a zaniklych uloh mezi vzorky (po 250 ms). */
+static char tc_prev[112][12]; static int tc_prev_n = -1;
+static int pp_census(char *b, int n)
+{
+    static char cur[112][12]; int cn = 0; tattr_t a;
+    for (int id = 1; id <= (int)task_max && cn < 112; id++) {
+        if (is_taskid_valid(1, id, &a) != 0) continue;
+        const char *nm = a.name ? a.name : "?"; int j = 0; for (; j < 11 && nm[j]; j++) cur[cn][j] = nm[j]; cur[cn][j] = 0; cn++;
+    }
+    int k = snprintf(b, n, " | ulohy %d/%d volno %d", cn, (int)task_max, (int)task_max - cn);
+    if (tc_prev_n >= 0) {
+        int first = 1;
+        for (int i = 0; i < cn && k < n - 16; i++) { int f = 0; for (int j = 0; j < tc_prev_n; j++) if (!strcmp(cur[i], tc_prev[j])) { f = 1; break; } if (!f) { k += snprintf(b + k, n - k, "%s%s", first ? " nove:" : ",", cur[i]); first = 0; } }
+        first = 1;
+        for (int j = 0; j < tc_prev_n && k < n - 16; j++) { int f = 0; for (int i = 0; i < cn; i++) if (!strcmp(cur[i], tc_prev[j])) { f = 1; break; } if (!f) { k += snprintf(b + k, n - k, "%s%s", first ? " pryc:" : ",", tc_prev[j]); first = 0; } }
+    }
+    memcpy(tc_prev, cur, sizeof(cur)); tc_prev_n = cn;
+    return k;
+}
 static int pp_tasks(char *b, int n)
 {
     static const char *const want[4] = { "CtrlSrv", "GuiMain", "PropMgr", "Evf" };
@@ -5175,8 +5197,8 @@ static void fg_step(void)
             fgb_add("--- V OKNE (po vypinaci):\n", 26);
             done = pre; hdr = 1; dirty = 1;
     }
-    {   static uint32_t lt = 0, ns = 0; uint32_t t = (uint32_t)get_ms_clock();   /* FX55/FX78: stav LV/Shrek v okne 2×/s, max 16× */
-        if (ns < 16u && t - lt >= 500u) { lt = t; ns++; static char b[400];
+    {   static uint32_t lt = 0, ns = 0; uint32_t t = (uint32_t)get_ms_clock();   /* FX55/FX78: stav LV/Shrek v okne, FX88: 4×/s, max 16× */
+        if (ns < 16u && t - lt >= 250u) { lt = t; ns++; static char b[560];   /* FX88: po 250 ms (16 vzorku = 4 s) */
             int k = snprintf(b, sizeof(b), " STAV d=%d ms %x | abort 2D330 %x | p13 %x p14 %x | lv %d shutreq %d | ch5 %x mask %x mi %x/%x orez %d", (int)(t - w), (unsigned)fg_state(), (unsigned)MEM(0x2D330u),
                              (unsigned)MEM(0xC0F26308u), (unsigned)MEM(0xC0F26408u), lv ? 1 : 0, (int)ml_shutdown_requested,
                              (unsigned)MEM(0xC0F04508u), (unsigned)MEM(0x01E80548u | 0x40000000u), (unsigned)MEM((0x01E8053Cu + 0x10u) | 0x40000000u), (unsigned)MEM((0x01E8053Cu + 0x14u) | 0x40000000u), (int)eeko_crop_on);   /* FX80: LCD vetev EEKO */
@@ -5187,6 +5209,7 @@ static void fg_step(void)
               k += snprintf(b + k, sizeof(b) - k, " | sweep %d/%d dlg %x sslt %x prepro %x adst %s svset %d", (int)MEM(0x26700u + 0x244u), (int)MEM(0x26700u + 0x24Cu),
                             (unsigned)MEM(0x33208u), (unsigned)MEM(0x2D324u + 0x18u), (unsigned)MEM(0x32570u + 4u), as, (int)MEM(0x23F4Cu)); }   /* FX85: svset = terminateShutdown_save_settings (ML assert ho nuluje ⇒ Canon neulozi nastaveni do FROM) */
             k += pp_text(b + k, (int)sizeof(b) - k);
+            k += pp_census(b + k, (int)sizeof(b) - k);   /* FX88 */
             k += snprintf(b + k, sizeof(b) - k, " | FX85 tc %d last %d req %d exec %d rm %d hooks %d/%d ledp %d", (int)tc_n, (int)tc_last, (int)tc_req_t, (int)tc_exec_t, (int)rm_t, tc_ret, rm_ret, pq_lp);
             if (k < (int)sizeof(b) - 1) { b[k++] = '\n'; b[k] = 0; }
             fgb_add(b, k); dirty = 1;
