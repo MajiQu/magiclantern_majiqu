@@ -5128,6 +5128,19 @@ static volatile uint32_t fx_pwr_ev = 0;
  * JEDNA PROMENNA vs FX91: pri vypinaci NEVRACET nic (nechat zive-koherentni desqueezed stav), aby snimek dokoncil.
  * fx_pwr_restore=1 = stare chovani (diagnostika, nemazat — feedback_diagnostiku_nemazat_prepinac). Default 0 = nevracet. */
 static volatile uint32_t __attribute__((used, section(".data"))) fx_pwr_restore = 0;
+/* FX94 (10.10. noc 4, karta jako pasivni sonda — bez noveho kodu ve fotaku): jadro ML v PROP_TERMINATE_SHUT_REQ (bezi v PropMgr) dela
+ * config_save_at_shutdown (magic.cfg + MENUS + .cfg kazdeho modulu = _FIO_RemoveFile + _FIO_CreateFile + zapis) a jako POSLEDNI krok
+ * module_shutdown ⇒ FIO_RemoveFile(LOADING.LCK). Vypisy karty 14:07–21:45 (20×): po KAZDE diode od FX89 LCK na karte zustal, po kazdem
+ * cistem vypnuti chybel; handler se zastavil v nahodnem miste (3× pred magic.cfg, 2× magic.cfg ZMIZEL = mezi remove a create, 1× lvdbg.cfg
+ * zmizel, 1× mezi lvtest a mlv_lite, ~10× az po vsech .cfg u LCK) ⇒ operace se soubory pri SHUT_REQ se zasekne ⇒ PropMgr stoji ⇒ Canon
+ * krok „prop 0x80010001:=2“ (REPORT2) nikdy ⇒ zadne init comp ⇒ dioda. Test 15:23 „Config autosave OFF“ NECHAL FIO_RemoveFile(LCK).
+ * JEDNA PROMENNA vs FX93: od vypinace jadro ML pri SHUT_REQ na kartu NESAHA — jen RAM: config_autosave=0 PRVNI (config_save_at_shutdown
+ * nic; ML uklada pri zavreni menu, menu.c), pak module_autoload_disabled=1 (module_shutdown preskoci FIO_RemoveFile(LCK); neulozi se,
+ * protoze autosave=0; LCK pri dalsim bootu nevadi — module.ignore_crashes=1: PB12 3 diody za sebou = 3 booty s lvfix).
+ * fx_pwr_nofs=0 = stare chovani (diagnostika). */
+static volatile uint32_t __attribute__((used, section(".data"))) fx_pwr_nofs = 1;
+static volatile int fx94_as0 = -1, fx94_ad0 = -1;   /* hodnoty pred zapisem ⇒ hlavicka FIOGRD (proces. pravidlo 4: efektivni konfigurace) */
+extern int config_autosave, module_autoload_disabled;
 static uint32_t fg_win_t_fx68(void) { return fg_win_t; }   /* FX68: ctl_task je v souboru drive */
 static void fg_self_fx68(uint32_t v) { fg_self = v; }
 /* FX55 (08.10., dioda pri vypnuti se ZAMRZLYM LV — Shrek 0x13/0x14 visi): stav pri vypinaci a pak 2×/s v okne ⇒ dobehne Canon teardown LV?
@@ -5195,9 +5208,9 @@ static void fg_step(void)
     if (!w) return;
     uint32_t n = fg_n; int dirty = 0;
     if (!hdr) {
-        char b[480]; int k = snprintf(b, sizeof(b), "=== %s FX49 HLIDAC KARTY | okno t=%d (vypinac ev %d, shutreq %d) | FX55 stav pri vypinaci %x (1 lv 2 pau 4 r13 8 r14 10 c13 20 c14 40 ch4 80 shutreq) | hacky C/O/W/X %d %d %d %d (ins %x %x %x %x) | lvfix ref &fg_rec %x &rl_task %x | FX93 restore %d\n--- %d operaci PRED oknem:\n",
+        char b[480]; int k = snprintf(b, sizeof(b), "=== %s FX49 HLIDAC KARTY | okno t=%d (vypinac ev %d, shutreq %d) | FX55 stav pri vypinaci %x (1 lv 2 pau 4 r13 8 r14 10 c13 20 c14 40 ch4 80 shutreq) | hacky C/O/W/X %d %d %d %d (ins %x %x %x %x) | lvfix ref &fg_rec %x &rl_task %x | FX93 restore %d | FX94 nofs %d autosave %d>%d autoload_dis %d>%d\n--- %d operaci PRED oknem:\n",
                 LVFIX_BUILD, (int)w, (int)fx_pwr_ev, (int)ml_shutdown_requested, (unsigned)fg_st0, fg_ret[0], fg_ret[1], fg_ret[2], fg_ret[3], (unsigned)fg_ins[0], (unsigned)fg_ins[1], (unsigned)fg_ins[2], (unsigned)fg_ins[3],
-                (unsigned)&fg_rec, (unsigned)&rl_task, (int)fx_pwr_restore, 24);
+                (unsigned)&fg_rec, (unsigned)&rl_task, (int)fx_pwr_restore, (int)fx_pwr_nofs, fx94_as0, config_autosave, fx94_ad0, module_autoload_disabled, 24);
             if (k > (int)sizeof(b) - 1) k = (int)sizeof(b) - 1;
             fgb_add(b, k);
             uint32_t s0 = n > FG_N ? n - FG_N : 0, pre = s0;
@@ -5260,6 +5273,10 @@ static void fx_pwr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
      * a vypnutim); s „1x3 LV fix“ VYP vypnuti projde, EEKO patch vyvracen (FX80 A/B). Jako pl_fast_stop u prehravace: od vypinace Canon dostane
      * svuj vlastni LV (zadne substituce), zadne cekani, zadne FIO. Plati do restartu. */
     fx_pwr_ev = (uint32_t)p;
+    if (fx_pwr_nofs && fx94_as0 < 0) {   /* FX94: jadro ML pri SHUT_REQ bez operaci se soubory (jen RAM; autosave PRVNI ⇒ module.autoload=1 se nikdy neulozi) */
+        fx94_as0 = config_autosave; fx94_ad0 = module_autoload_disabled;
+        config_autosave = 0; module_autoload_disabled = 1;
+    }
     if (!pp_on && DBG(DBG_CARDGRD)) { pp_on = 1; pp_n = 0; pp_last_beat = pp_beat; pp_beat_n = 0; SetHPTimerAfterNow(100000, pp_tick, pp_tick, 0); }   /* FX82 */
     /* HP timery / zbrojeni HW cesty prehravace zastavi cl->power ⇒ pl_fast_stop ⇒ api_hw_fast_stop (nize) */
     /* FX90 (10.10. vecer, user: „jiny pristup“): jediny tvrdy fakt dne = „1x3 LV fix OFF“ v menu ⇒ vypnuti ciste. Diff lvfix_off_tick vs tento hacek:
