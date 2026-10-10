@@ -343,7 +343,7 @@ static void t0_tick(uint32_t now)
                SC[sc].tag, LVTEST_BUILD, T->ver, t0_rounds, SC[sc].n, (unsigned)shamem_read(0xC0F06804u), scan_n, (int)SEG_MS, (int)REC_MS);
         for (int c = 0; c < NCAT; c++) t0_log("   %s: %s\n", cat_name[c], cat_name_clip[c][0] ? cat_name_clip[c] : "NENI ⇒ kroky s nim VYNECHANY");
         t0_log("   kriteria useku: dek >= 30, 0 chyb, RAW ne prazdny, LCD Y >= 8 v >= 1/2 vzorku (jen svetla scena: RAW prum − cerna > %d), velikosti snimku ruzne (>= 5 vz.), bez NOUZOVY UKLID, LV zpet do %d s\n", (int)DARK_MARGIN, (int)(END_TO / 1000u));
-        if (sc >= 1) t0_log("   kriteria REC: klip ze souboru (CF .MLV + SD .M00) bez prehravani: >= 5 VIDF, velikosti snimku ruzne, >= 80 %% snimku za delku REC (23,976/s), cisla snimku bez mezer\n");
+        if (sc >= 1) t0_log("   kriteria REC: klip ze souboru (jen CF .MLV; SD .M00 se necte — zamek ovladace SD na 160 MHz) bez prehravani: >= 5 VIDF, velikosti ruzne, >= 80 %% snimku za delku REC (23,976/s; +SD odhad z max cisla), cisla bez mezer (jen bez spanningu)\n");
         if (sc == 2) t0_log("   kriteria LV (T2, bez prvnich %d s okna): sw/lcd (a full ve FIRE) >= %d/s v >= 90 %% sekund; pyramida 0x13 opakovana prum <= 1/s a > %d/s v <= 10 %% sekund; HeadError+DeadLine stejne (> %d); fz 0; LV bezi; 6804 stejny; 2 snimky LCD ruzne\n",
                             (int)MEAS_GRACE, (int)FPS_MIN, (int)PYR_MAX, (int)HEDL_MAX);
         for (int k = 0; k < 3; k++) { snap[k] = malloc(SNAP_SZ); snap_have[k] = 0; }
@@ -399,7 +399,7 @@ static void t0_tick(uint32_t now)
         for (int i = 0; i < CHK_PER_TICK && !done; i++) {
             if (FIO_SeekSkipFile(chk_f, (int64_t)chk_off, SEEK_SET) != (int64_t)chk_off || FIO_ReadFile(chk_f, h, 32) != 32) { done = 1; break; }   /* konec souboru */
             uint32_t bs = *(uint32_t *)(h + 4);
-            if (bs < 16u || bs > 0x4000000u) { if (chk_fid) chk_berr = 2; else chk_err = 2; done = 1; break; }
+            if (bs < 16u || bs > 0x4000000u) { chk_err = 2; done = 1; break; }
             if (!memcmp(h, "VIDF", 4)) {
                 uint32_t fs = *(uint32_t *)(h + 28), sz = bs >= 32u + fs ? bs - 32u - fs : 0u, fn = *(uint32_t *)(h + 16);
                 if (!chk_n || sz < chk_min) chk_min = sz;
@@ -414,23 +414,21 @@ static void t0_tick(uint32_t now)
         }
         if (!done) return;
         if (chk_f) { FIO_CloseFile(chk_f); chk_f = 0; }
-        if (!chk_fid && !chk_err && chk_clip.span) {   /* B .M00 na SD: tataz cesta, jiny disk a pripona */
-            char pb[48]; snprintf(pb, sizeof(pb), "%s", chk_clip.path); pb[0] = 'B'; { int l = strlen(pb); if (l > 3) { pb[l - 3] = 'M'; pb[l - 2] = '0'; pb[l - 1] = '0'; } }
-            chk_f = FIO_OpenFile(pb, O_RDONLY | O_SYNC); chk_fid = 1; chk_off = 0;
-            if (chk_f) return;
-            chk_berr = 1;
-        }
+        /* T2c (10.10.): SD .M00 (B:) se NECTE — cteni SD na 160 MHz mimo sezeni prehravace po 1 chybe prenosu zamkne ovladac
+         * (dev+0x50, lvplay.c pl_sd_fix) ⇒ vsechna dalsi SD cteni i zapisy selzou az do restartu: FX75 T2 ⇒ mlv_lite „Write error /
+         * Card full?“, logy na SD s prazdnymi bloky, prehravac bez .M00. U spanningu se pocet snimku odhadne z nejvyssiho cisla v A. */
         int empty = chk_n >= 5u && chk_min == chk_max;
         uint32_t expf = rec_len ? rec_len * 24u / 1001u : 0u;   /* 23,976 sn/s za zmerenou delku REC */
-        uint32_t span_n = chk_n ? chk_fnmax - chk_fnmin + 1u : 0u, gaps = (chk_berr || span_n < chk_n) ? 0u : span_n - chk_n;   /* mezery jen kdyz jsou oba soubory (B precten nebo neni) */
-        int few = expf && chk_n * 100u < expf * 80u;
+        uint32_t total = chk_clip.span ? (chk_n ? chk_fnmax + 1u : 0u) : chk_n;   /* +SD: odhad = nejvyssi cislo snimku v A + 1 */
+        uint32_t span_n = chk_n ? chk_fnmax - chk_fnmin + 1u : 0u, gaps = (chk_clip.span || span_n < chk_n) ? 0u : span_n - chk_n;   /* mezery jen bez spanningu */
+        int few = expf && total * 100u < expf * 80u;
         if (chk_err || chk_n < 5u) step_bad |= F_FILE;
         if (empty) step_bad |= F_SAMESZ;
         if (!chk_err && chk_n >= 5u && (few || gaps)) step_bad |= F_FRAMES;
-        t0_log("   KONTROLA %s %dx%d%s cerna %d: bloku %d, VIDF A %d + B %d = %d (ocekavano ~%d za %d ms), cisla %d..%d (mezer %d), velikosti %d..%d B, ruznych %d%s%s ⇒ %s\n",
-               chk_clip.name, (int)chk_clip.W, (int)chk_clip.H, chk_clip.span ? " +SD" : "", (int)chk_clip.black, (int)chk_blocks, (int)chk_nA, (int)(chk_n - chk_nA), (int)chk_n,
+        t0_log("   KONTROLA %s %dx%d%s cerna %d: bloku %d, VIDF A %d%s (ocekavano ~%d za %d ms), cisla %d..%d (mezer %d), velikosti %d..%d B, ruznych %d%s ⇒ %s\n",
+               chk_clip.name, (int)chk_clip.W, (int)chk_clip.H, chk_clip.span ? " +SD" : "", (int)chk_clip.black, (int)chk_blocks, (int)chk_nA, chk_clip.span ? " (SD necteno, odhad celkem = max cislo + 1)" : "",
                (int)expf, (int)rec_len, chk_n ? (int)chk_fnmin : 0, (int)chk_fnmax, (int)gaps, (int)chk_min, (int)chk_max, chk_distinct,
-               chk_err == 1 ? ", soubor nejde otevrit" : chk_err == 2 ? ", vadny blok" : "", chk_berr == 1 ? ", SD .M00 nejde otevrit" : chk_berr == 2 ? ", SD .M00 vadny blok" : "",
+               chk_err == 1 ? ", soubor nejde otevrit" : chk_err == 2 ? ", vadny blok" : "",
                chk_err || chk_n < 5u ? "CHYBA (nejde precist)" : empty ? "PRAZDNY (5 b/px)" : few ? "CHYBI SNIMKY (malo)" : gaps ? "CHYBI SNIMKY (mezery)" : "PLNY");
         act_next(now); return; }
     case ST_MODE: {   /* T2: prepnuti rezimu bezi v uloze lvplay */
