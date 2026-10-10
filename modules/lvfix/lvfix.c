@@ -4394,12 +4394,14 @@ static void sq_step(uint32_t now)
     FILE *f = DBG(DBG_CARDGRD) ? (FIO_CreateFile)("ML/LOGS/SHUTSEQ.TXT") : 0; if (f) { FIO_WriteFile(f, b, n); FIO_CloseFile(f); }
     fg_self_fx68(0);
 }
+static void pq_led_patch_fx86(void);   /* FX86 (definice nize) */
 static void ctl_task(void *unused)
 {
     (void)unused;
     uint32_t since = 0, last_flush = 0;
     while (!prod_task_stop || (fx_pwr_ev && !sq_done)) {   /* FX80: po deinitu (vypinani) jen osa vypnuti — rl_task se po shutreq zastavi (FIOGRD konci u 1,7 s) */
         uint32_t now = (uint32_t)get_ms_clock();
+        if (ml_shutdown_requested && fx_pwr_ev && DBG(DBG_CARDGRD)) pq_led_patch_fx86();   /* FX86 */
         if (prod_task_stop) { sq_step(now); msleep(50); continue; }
         sq_step(now);   /* FX81: i bez deinitu (shutreq nemusi nikdy prijit) */
         ctl_loops++;
@@ -5028,16 +5030,32 @@ static void tc_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
     if (v == 3u && !tc_exec_t) tc_exec_t = t;
     if (v == 4u && !tc_cancel_t) tc_cancel_t = t;
 }
-static void rm_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { rm_n++; if (fx_pwr_ev && !rm_t) rm_t = (uint32_t)get_ms_clock() | 1u; }
+static void rm_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { rm_n++; if (ml_shutdown_requested && !rm_t) rm_t = (uint32_t)get_ms_clock() | 1u; }   /* FX86: jen po SHUT_REQ (Canon maze soubor i 158 ms po vypinaci) */
 static int tc_ret = -99, rm_ret = -99;
 static uint32_t pq_code(void) { return 1u + (sq_deinit_out ? 1u : 0u) + (rm_t ? 1u : 0u) + (tc_exec_t ? 1u : 0u) + (tc_cancel_t ? 1u : 0u); }
 static void pq_tick(int last_expiry, void *priv)
 {
     uint32_t ms = pq_ms++; if (ms > 180000u) { pq_on = 0; return; }   /* strop 3 min */
-    uint32_t n = pq_code(), cyc = n * 250u + 1000u, ph = ms % cyc, on = (ph < n * 250u) && (ph % 250u) < 100u;
+    /* FX86: serie n bliknuti 300 ms ZAP / 300 ms VYP, pauza 1,5 s (citelne okem; video IMG_5614 ukazalo, ze 100/150 ms + leds_on jadra kazdych 20 ms = necitelne) */
+    uint32_t n = pq_code(), cyc = n * 600u + 1500u, ph = ms % cyc, on = (ph < n * 600u) && (ph % 600u) < 300u;
     *(volatile uint32_t *)PP_LED_ADDR = on ? PP_LEDON : PP_LEDOFF;
-    SetHPTimerAfterNow(1000, pq_tick, pq_tick, 0);
+    SetHPTimerNextTick(last_expiry, 1000, pq_tick, pq_tick, 0);
 }
+/* FX86: jadro ML po SHUT_REQ drzi LED (tasks.c leds_on: _card_led_on + info_led_on, delayed_call 20 ms) ⇒ nas kod neni videt (IMG_5614: perioda ~20 ms).
+ * _card_led_on neni exportovana, ale lezi 0x30 pred info_led_on (debug.c poradi, overeno v autoexec.bin: 4 funkce ldr/ldr/str/bx + pool c022c000/138800).
+ * Po SHUT_REQ (z ctl_task, ne z ISR — patch manager) obe prepsat na `bx lr`, jen kdyz bajty sedi. Jen Card guard. */
+extern void info_led_on(void);
+static volatile int pq_lp = 0;   /* 0 neproslo, 1 patch OK, -1 bajty nesedi, -2 patch selhal */
+static void pq_led_patch(void)
+{
+    if (pq_lp) return;
+    uint32_t a1 = (uint32_t)&info_led_on, a0 = a1 - 0x30u; int ok = 0;
+    for (int i = 0; i < 2; i++) { uint32_t a = i ? a1 : a0; if (MEM(a) == 0xE59F3008u && MEM(a + 4u) == 0xE59F2008u && MEM(a + 8u) == 0xE583206Cu && MEM(a + 12u) == 0xE12FFF1Eu && MEM(a + 16u) == 0xC022C000u && MEM(a + 20u) == 0x00138800u) ok++; }
+    if (ok != 2) { pq_lp = -1; return; }
+    int r0 = patch_instruction(a0, 0xE59F3008u, 0xE12FFF1Eu, "lvfix FX86 _card_led_on off"), r1 = patch_instruction(a1, 0xE59F3008u, 0xE12FFF1Eu, "lvfix FX86 info_led_on off");
+    pq_lp = (r0 == 0 && r1 == 0) ? 1 : -2;
+}
+static void pq_led_patch_fx86(void) { pq_led_patch(); }
 /* FX83 (10.10.): KDE STOJI CtrlSrv (Winsys/CtrlMan server dialogu — FX82 dioda beh: ISR 8/8 vzorku CtrlSrv; cisty beh: PowerMgr = idle smycka).
  * Z rl_task (CtrlSrv tedy prave nebezi ⇒ kontext ulozeny): stav/wait/prio z tabulky uloh, PC/LR z ulozeneho kontextu (ukazatel z ISR) a
  * navratove adresy ROM (0xFF......) ze zasobniku od odhadu SP (stack + size - used) — bez cekani, jen cteni RAM. Stejne pro GuiMainTask, PropMgr, Evf. */
@@ -5169,7 +5187,7 @@ static void fg_step(void)
               k += snprintf(b + k, sizeof(b) - k, " | sweep %d/%d dlg %x sslt %x prepro %x adst %s svset %d", (int)MEM(0x26700u + 0x244u), (int)MEM(0x26700u + 0x24Cu),
                             (unsigned)MEM(0x33208u), (unsigned)MEM(0x2D324u + 0x18u), (unsigned)MEM(0x32570u + 4u), as, (int)MEM(0x23F4Cu)); }   /* FX85: svset = terminateShutdown_save_settings (ML assert ho nuluje ⇒ Canon neulozi nastaveni do FROM) */
             k += pp_text(b + k, (int)sizeof(b) - k);
-            k += snprintf(b + k, sizeof(b) - k, " | FX85 tc %d last %d req %d exec %d rm %d hooks %d/%d", (int)tc_n, (int)tc_last, (int)tc_req_t, (int)tc_exec_t, (int)rm_t, tc_ret, rm_ret);
+            k += snprintf(b + k, sizeof(b) - k, " | FX85 tc %d last %d req %d exec %d rm %d hooks %d/%d ledp %d", (int)tc_n, (int)tc_last, (int)tc_req_t, (int)tc_exec_t, (int)rm_t, tc_ret, rm_ret, pq_lp);
             if (k < (int)sizeof(b) - 1) { b[k++] = '\n'; b[k] = 0; }
             fgb_add(b, k); dirty = 1;
             if (ns <= 6u) { static char tb[560]; int tk = pp_tasks(tb, sizeof(tb) - 2); tb[tk++] = '\n'; tb[tk] = 0; fgb_add(tb, tk); } } }   /* FX83 */
