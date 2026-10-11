@@ -104,14 +104,15 @@ static void x5_ssd_hook(uint32_t *regs)   /* ssd_hook (init LV, vzacne). X5T0: s
         uint32_t w = x5_act(), h150 = MEM(d + 0x150u);
         if (h150 != 1152u && h150 != w) continue;
         x5_ssd_pre150 = h150;
-        if (w && h150 == 1152u) {   /* X5T1: H rada (W_SET §2; pro 1904 = x1 slot k1) */
+        const x5w_t *e = x5w_find(w);
+        if (w && e && h150 == 1152u) {   /* X5T1: H rada (W_SET §2; pro 1904 = x1 slot k1) */
             MEM(d + 0x13Cu) = w; MEM(d + 0x150u) = w; MEM(d + 0x15Cu) = w; MEM(d + 0x170u) = w; MEM(d + 0x1E4u) = w;
             for (uint32_t l = 0; l < 5u; l++) MEM(d + 0x40u + l * 0x34u) = (w >> l) << 16;   /* 1904/952/476/238/119, lo16 0 */
-            MEM(d + 0x178u) = (MEM(d + 0x178u) & 0xFFFF0000u) | ((w >> 1) + 8u);              /* lo = L1 H + 8 (k5 584 = 576 + 8) */
+            MEM(d + 0x178u) = (MEM(d + 0x178u) & 0xFFFF0000u) | e->l1;                        /* lo = lvlW1 − 12 (k5 584 = 596 − 12; 1904 → 960) */
             /* X5T1c (PYR_LEVEL_FIELDS.md): PADY urovni pyramidy (slovo +0x28 bloku urovne, bloky po 0x34 od +0x38) = (pad + {0,0,12,8,4}) << 16 | {24,12,12,8,4};
              * pad = zarovnani sirky urovne (FUN_0050c464, emulator pyr_emu.py reprodukuje k1–k6). x5 nechal pady x5 (88/44/0/2/3) ⇒ cteni 2032 px = 1778 B
              * (ne nasobek 16) vs zapis 2048 px ⇒ develop nezacal (FX105: 04A08 = start − 1 radek). SSLT W 1920 ⇒ pady 104/52/0/0/0 = x1 slot k1. */
-            if (w == 1904u) { MEM(d + 0x060u) = 0x00680018u; MEM(d + 0x094u) = 0x0034000Cu; MEM(d + 0x0FCu) = 0x00080008u; MEM(d + 0x130u) = 0x00040004u; }
+            for (uint32_t l = 0; l < 5u; l++) MEM(d + 0x060u + l * 0x34u) = e->pad[l];   /* X5T2: pady dle sirky (pyr_emu.py) */
             x5_ssd_sub++;
         }
         for (uint32_t k = 0; k < 124u; k++) x5_ssd[k] = MEM(d + 4u * k);   /* po zasahu = co develop dostal */
@@ -134,12 +135,14 @@ static void x5_hist_tick(void)
     uint32_t c = MEM(0x2D30Cu);
     if (c < 0x1000u || c >= 0x20000000u || (c & 3u)) return;
     volatile uint32_t *hw = (volatile uint32_t *)(c + 0xA0u);
-    if (x5t_w) {
+    const x5w_t *e = x5w_find(x5t_w);
+    uint32_t y1 = e ? e->out - 1u : 287u;
+    if (x5t_w && e) {
         if (c != x5h_ctx) { x5h_ctx = c; x5h_have = 0; }
-        if (hw[0] == 0u && hw[1] == 0u && hw[2] == 720u && hw[3] == 287u) return;
+        if (hw[0] == 0u && hw[1] == 0u && hw[2] == 720u && hw[3] == y1) return;
         if (!x5h_have && hw[2] == 0x2D0u && hw[3] <= 480u) { for (int i = 0; i < 4; i++) x5h_orig[i] = hw[i]; x5h_have = 1; }
-        hw[0] = 0u; hw[1] = 0u; hw[2] = 720u; hw[3] = 287u; x5h_fix++;
-    } else if (x5h_have && c == x5h_ctx && hw[0] == 0u && hw[1] == 0u && hw[2] == 720u && hw[3] == 287u) {
+        hw[0] = 0u; hw[1] = 0u; hw[2] = 720u; hw[3] = y1; x5h_fix++;
+    } else if (x5h_have && c == x5h_ctx && hw[0] == 0u && hw[1] == 0u && hw[2] == 720u && hw[3] < 480u) {
         for (int i = 0; i < 4; i++) hw[i] = x5h_orig[i];
         x5h_have = 0;
     }
@@ -152,10 +155,35 @@ static void x5_out1_hash(int k)
     for (int b = 0; b < 16; b++) { uint32_t h = 2166136261u, a = 0x485F0000u + (uint32_t)b * 0x11B00u; for (uint32_t i = 0; i < 0x11B00u; i += 256u) h = (h ^ MEM(a + i)) * 16777619u; x5o_h[k][b] = h; }
     x5o_n++;
 }
+/* X5T2: CERNE PRUHY nad/pod pasem LCD (jako FIRE bars_fill B1521): Canon vystup vystredi, radky mimo nikdo neprepisuje ⇒ zmrzly stary obraz
+ * (FX106: „nahore/dole zmrzly artefakt“). 4 display buffery 5D3 (platform consts YUV422_LV_BUFFER_1..4, nezavisle na rezimu).
+ * Plan: po aktivaci +0,3 / +1 / +3 s, pak kazde 2 s; po zavreni menu znovu. */
+static volatile uint32_t x5b_since = 0, x5b_step = 0, x5b_n = 0;
+static void x5_bars_fill(uint32_t out)
+{
+    static const uint32_t db[4] = { 0x47000000u, 0x470AF000u, 0x4715E000u, 0x4B546800u };
+    uint32_t top = (480u - out) / 2u, bot = top + out;
+    for (int k = 0; k < 4; k++) {
+        volatile uint32_t *p = (volatile uint32_t *)db[k];
+        for (uint32_t y = 0; y < 480u; y++) { if (y >= top && y < bot) continue; for (uint32_t x = 0; x < 360u; x++) p[y * 360u + x] = 0u; }
+    }
+    x5b_n++;
+}
+static void x5_bars_tick(uint32_t now)
+{
+    const x5w_t *e = x5w_find(x5_act());
+    static int pm = 0; int ms = gui_menu_shown();
+    if (!e || !lv || LV_PAUSED || RECORDING || ms) { if (!e || !lv) x5b_since = 0; if (pm && !ms) {} pm = ms; if (ms) x5b_since = 0; return; }
+    pm = ms;
+    if (!x5b_since) { x5b_since = now ? now : 1u; x5b_step = 0; return; }
+    uint32_t dt = now - x5b_since;
+    if ((x5b_step == 0 && dt > 300u) || (x5b_step == 1 && dt > 1000u) || (x5b_step == 2 && dt > 3000u) || (x5b_step >= 3 && dt > 3000u + 2000u * (x5b_step - 2u)))
+        { x5_bars_fill(e->out); x5b_step++; }
+}
 static void x5_te2_tick(void)
 {
     uint32_t want = x5t_w;
-    if (!RECORDING) want = (&crop_preset_index && crop_preset_index == 3 && &crop_x5_w_req && crop_x5_w_req == 1904) ? 1904u : 0u;
+    if (!RECORDING) want = (&crop_preset_index && crop_preset_index == 3 && &crop_x5_w_req && x5w_find((uint32_t)crop_x5_w_req)) ? (uint32_t)crop_x5_w_req : 0u;
     if (want == x5t_w) return;
     if (x5t_w) {   /* navrat (okno histogramu vrati x5_hist_tick) */
         for (uint32_t i = 0; i < x5t_n; i++) for (int k = 0; k < 13; k++) MEM(x5t_rw[i] + x5t_off[k]) = x5t_sv[i][k];
@@ -169,9 +197,10 @@ static void x5_te2_tick(void)
                 || MEM(rw + 0x38u) != 5u || MEM(rw + 0x3Cu) != 8u || MEM(rw + 0x40u) != 5u || MEM(rw + 0x44u) != 8u || x5t_n >= X5T_N) continue;
             for (int k = 0; k < 13; k++) x5t_sv[x5t_n][k] = MEM(rw + x5t_off[k]);
             MEM(rw + 0x00u) = want; MEM(rw + 0x04u) = want; MEM(rw + 0x28u) = want;    /* vstup + orez sirka */
-            MEM(rw + 0x30u) = 1u; MEM(rw + 0x38u) = 90u; MEM(rw + 0x3Cu) = 119u;      /* H ÷2 · 90/119: 1904 → 952 → 720 (FX23) */
-            MEM(rw + 0x34u) = 1u; MEM(rw + 0x40u) = 3u;  MEM(rw + 0x44u) = 4u;        /* V ÷2 · 3/4: 768 → 384 → 288 (x1 cd54) */
-            MEM(rw + 0x48u) = 1u; MEM(rw + 0x4Cu) = 1u; MEM(rw + 0x50u) = 1u; MEM(rw + 0x54u) = 1u;   /* platno 1/1 (45/32 ⇒ 2677 > 1920) */
+            const x5w_t *e = x5w_find(want);   /* X5T2: H decim (0 ÷1, 1 ÷2, 3 ÷4) + frakce ⇒ 720; V totez meritko (V decim jen kdyz sirka po H decim ≤ 1024) */
+            MEM(rw + 0x30u) = e->hd; MEM(rw + 0x38u) = e->hn; MEM(rw + 0x3Cu) = e->hdn;
+            MEM(rw + 0x34u) = e->vd; MEM(rw + 0x40u) = e->vn; MEM(rw + 0x44u) = e->vdn;
+            MEM(rw + 0x48u) = e->i2n; MEM(rw + 0x4Cu) = e->i2d; MEM(rw + 0x50u) = e->i2n; MEM(rw + 0x54u) = e->i2d;   /* platno ≤ 1920x1080 */
             x5t_rw[x5t_n++] = rw;
         }
     if (!x5t_n) return;
@@ -236,8 +265,8 @@ static void m0_write(uint32_t r6, uint32_t now)
     m += snprintf(b + m, sizeof(b) - m, "\nPREDIKCE: %d OK, %d LISI (!!)\n", ok, bad);
     if (x5t0_on) {   /* X5T0 */
         FIO_WriteFile(f, b, m); m = 0;
-        m += snprintf(b + m, sizeof(b) - m, "X5T1 req %d apl %d te2 %d act %d | sslt stin n %d (ign %d) | ssd sub %d miss %d pred150 %d | te2 radku %d set %d rest %d | hist set %d fix %d now %d,%d,%d,%d\n",
-            &crop_x5_w_req ? crop_x5_w_req : -1, &crop_x5_w ? crop_x5_w : -1, (int)x5t_w, (int)x5_act(), (int)x5_sl_n, (int)x5_sl_ign, (int)x5_ssd_sub, (int)x5_ssd_miss,
+        m += snprintf(b + m, sizeof(b) - m, "X5T2 bars %d dev_mv %d | X5T1 req %d apl %d te2 %d act %d | sslt stin n %d (ign %d) | ssd sub %d miss %d pred150 %d | te2 radku %d set %d rest %d | hist set %d fix %d now %d,%d,%d,%d\n",
+            (int)x5b_n, (int)x5_dev_mv, &crop_x5_w_req ? crop_x5_w_req : -1, &crop_x5_w ? crop_x5_w : -1, (int)x5t_w, (int)x5_act(), (int)x5_sl_n, (int)x5_sl_ign, (int)x5_ssd_sub, (int)x5_ssd_miss,
             (int)x5_ssd_pre150, (int)x5t_n, (int)x5t_set, (int)x5t_rest, (int)x5h_set, (int)x5h_fix,
             (int)MEM(MEM(0x2D30Cu) + 0xA0u), (int)MEM(MEM(0x2D30Cu) + 0xA4u), (int)MEM(MEM(0x2D30Cu) + 0xA8u), (int)MEM(MEM(0x2D30Cu) + 0xACu));
         x5_out1_hash(1);
@@ -264,6 +293,7 @@ static void m0_tick(uint32_t now)   /* rl_task 10×/s */
     x5t0_on = (&crop_preset_index && crop_preset_index == 3) ? 1u : 0u;   /* X5T0: 3.3K vybrany */
     x5_te2_tick();   /* X5T1 (pred hradly M0: bezi i bez debug zaznamu) */
     x5_hist_tick();  /* X5T1b: okno histogramu kazdy tik (novy ctx po restartu LV) */
+    x5_bars_tick(now);   /* X5T2: cerne pruhy */
     if (!M0_ON || !DBG(DBG_M0) || !lv || LV_PAUSED || RECORDING || gui_menu_shown() || ser_on || ps.on) { m0_since = 0; return; }
     uint32_t r6 = (uint32_t)shamem_read(0xC0F06804u), key = r6 ^ (lv_dispsize == 10 ? 0x80000000u : 0u) ^ (x5_act() ? 0x40000000u : 0u);   /* FX4: x10; X5T1: sirka vlastni zaznam */
     if (key != m0_cur) { m0_cur = key; m0_since = now ? now : 1u; return; }

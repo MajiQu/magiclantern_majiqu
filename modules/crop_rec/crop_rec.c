@@ -2245,6 +2245,7 @@ static inline uint32_t reg_override_zoom_fps_33k(uint32_t reg, uint32_t old_val)
     {   /* X5T1: okno = P10 = W_dev + 44 sirokeho (Canon x5: 1152 + 44 = 1196 = 299·4), stred sloupec 1784 (W_SET §2) */
         int x1 = 297, x2 = 596;
         if (crop_x5_w >= 1904) { x1 = (1784 - (crop_x5_w + 44) / 2) / 4; x2 = x1 + (crop_x5_w + 44) / 4; }   /* 1904: 202..689 */
+        if (x2 > 856) { x1 -= x2 - 856; x2 = 856; }   /* X5T2: konec cteni 3424 px (38024 lo 0x357) ⇒ 3264: 29..856, stred 14 px vlevo (W_SET) */
             EngDrvOutLV(0xc0f383d4, 0x822A8000 + x1 + reg_83d4);   /* y1 554, x1 297 (X5C1) */
             EngDrvOutLV(0xc0f383dc, 0x85428000 + x2 + reg_83dc);   /* y2 1346, x2 596 */
     }
@@ -2994,7 +2995,8 @@ static const cm_p11_t cm_p11t[] = { { "3.3K 16:9", 10, "16:9", 1836 }, { "3.3K 2
 /* X5T1 (11.10.2026) — 3.3K: sirsi develop nahledu (krok k celemu zaberu, memory research_2026_10_11_x5_sirka/W_SET.md). Jen RAM (po zapnuti
  * vzdy nativ). crop_x5_w_req = volba v menu (lvfix podle ni hned prepise te2 radky x5 — plati az pri initu); crop_x5_w = APLIKOVANA sirka,
  * nastavi se tesne pred restartem LV (cm_lv_apply / cm_lv_apply_menu) ⇒ okno 383D4/DC tady i sada lvfix (SSLT/SSDEV) se prepnou pri tomtez initu. */
-static int cm_x5w = 0;   /* 0 nativ, 1 = 1904 (crop_x5_w / crop_x5_w_req definovany u reg_override_zoom_fps_33k) */
+static int cm_x5w = 0;   /* 0 nativ, 1..3 = 1904/2560/3152 (X5T2; crop_x5_w / crop_x5_w_req definovany u reg_override_zoom_fps_33k) */
+static const int cm_x5wt[4] = { 0, 1904, 2560, 3264 };   /* X5T2: 3264 = cely zaznam (lvfix presune buffer developu jako FIRE) */
 
 /* PX1 (04.10.): docasny rezim pro prehravac lvfix (crop_mood_play) — jen RAM, config crop.cm_mode se nemeni
  * (vypnuti foťaku behem prehravani ⇒ po startu puvodni rezim). 0 = zadny, 1 = 1x3 5.7K 2.46, 2 = 3x3 1080p 3:2. */
@@ -3002,7 +3004,7 @@ static volatile int cm_play_ovr = 0;
 #define CM_EFF (cm_play_ovr ? cm_play_ovr : (int)cm_mode)
 static void cm_sync(void)
 {
-    crop_x5_w_req = (!cm_play_ovr && cm_mode == 3 && cm_x5w == 1) ? 1904 : 0;   /* X5T1 */
+    crop_x5_w_req = (!cm_play_ovr && cm_mode == 3 && cm_x5w >= 1 && cm_x5w <= 3) ? cm_x5wt[cm_x5w] : 0;   /* X5T1/X5T2 */
     if (cm_play_ovr == 1 || cm_play_ovr == 3) {   /* PX1: prehravac 1x3 klipu = 5.7K 2.46 (6804 0x0962011B, jen tam FIRE prehravac);
                                                  * CM53 (08.10.): 3 = 1x3 16:9 (4.1K klip) ⇒ ratios 3 ⇒ lvfix LCD geometrie FX62 (720×399) jako LV nahled */
         crop_preset_index = 1; ratios = cm_play_ovr == 3 ? 3 : 0; set_25fps = 0; bitdepth = bitdepth_cfg; return;
@@ -3099,14 +3101,16 @@ static void cm_raw_find(void)
 static MENU_SELECT_FUNC(cm_x5w_select)   /* X5T1 */
 {
     if (cm_mode != 3) return;
-    cm_x5w = !cm_x5w;
+    cm_x5w += delta; while (cm_x5w < 0) cm_x5w += 4; while (cm_x5w > 3) cm_x5w -= 4;   /* X5T2 */
     cm_sync();
 }
 static MENU_UPDATE_FUNC(cm_x5w_update)   /* X5T1 */
 {
-    MENU_SET_VALUE(cm_x5w ? "1904 (test)" : "native");
-    if (crop_x5_w != crop_x5_w_req) MENU_SET_RINFO("on LV restart"); else MENU_SET_RINFO("%s", crop_x5_w ? "58% width" : "35% width");
-    MENU_SET_HELP("TEST X5T1: wider 3.3K preview (develop %d px). Applied when the menu closes (LV restart).", cm_x5w ? 1904 : 1152);
+    static const char * const pc[4] = { "35% width", "58% width", "78% width", "100% width" };
+    int i = (cm_x5w >= 0 && cm_x5w <= 3) ? cm_x5w : 0;
+    if (i) MENU_SET_VALUE("%d (test)", cm_x5wt[i]); else MENU_SET_VALUE("native");
+    if (crop_x5_w != crop_x5_w_req) MENU_SET_RINFO("on LV restart"); else MENU_SET_RINFO("%s", pc[i]);
+    MENU_SET_HELP("TEST X5T2: wider 3.3K preview (develop %d px wide, height not yet). Applied when the menu closes (LV restart).", i ? cm_x5wt[i] : 1152);
     MENU_SET_WARNING(MENU_WARN_ADVICE, "Test step to the full-frame 3.3K preview. Freeze/garbage: set native. Not saved (native after power on).");
 }
 static MENU_UPDATE_FUNC(cm_main_update)
@@ -3256,7 +3260,7 @@ static struct menu_entry cm_menu[] =
               .help = "Same setting as Movie > Bitdepth (applied while recording)." },   /* CM6 */
             { .name = "Resolution",   .priv = &cm_dummy,  .update = cm_res_update, .icon_type = IT_ALWAYS_ON,
               .help = "Recorded RAW size (read only)." },
-            { .name = "X5T1 preview width", .priv = &cm_x5w, .max = 1, .choices = CHOICES("native", "1904 (test)"), .update = cm_x5w_update,
+            { .name = "X5T1 preview width", .priv = &cm_x5w, .max = 3, .choices = CHOICES("native", "1904 (test)", "2560 (test)", "3264 (test)"), .update = cm_x5w_update,
               .select = cm_x5w_select, .icon_type = IT_DICE, .help = "TEST: wider 3.3K preview." },   /* X5T1 */
 #ifdef CROP_CM53
             { .name = "ADTG cache outside REC", .priv = &ac_live, .max = 1, .choices = CHOICES("OFF", "ON (test)"), .update = ac_live_update,

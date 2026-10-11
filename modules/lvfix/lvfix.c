@@ -273,14 +273,24 @@ static inline int lvfix_tgt13(void)   /* PL79/PL81: aktivni jen pri 1x3; cil = a
 extern int __attribute__((weak)) crop_x5_w;
 extern int __attribute__((weak)) crop_x5_w_req;
 static volatile uint32_t x5t_w = 0;   /* sirka, pro kterou jsou te2 radky prepsane */
+/* X5T2: podporovane sirky developu (W_SET + pyr_emu.py emulace Canon FUN_0050c464 pro SSLT W+16). 3264 = cely zaznam: develop 769·6528 B = 5,0 MB
+ * > nativni sel 0xD 0x4A2000 ⇒ pya_apply presune A/B na FIRE oblasti DEVA_BASE 0x4C580000 / DEVB_BASE 0x51680000 (0x880000, kanarek B1469):
+ * l1 = +0x178 lo (lvlW1 − 12), pad = slova +0x60/+0x94/+0xC8/+0xFC/+0x130 slotu SSDEV, te2 H decim/frakce, V decim/frakce, platno inst2, vystup LCD. */
+typedef struct { uint32_t w, l1, pad[5], hd, hn, hdn, vd, vn, vdn, i2n, i2d, out; } x5w_t;
+static const x5w_t x5wt[3] = {
+    { 1904u,  960u, { 0x00680018u, 0x0034000Cu, 0x000C000Cu, 0x00080008u, 0x00040004u }, 1u,  90u, 119u, 1u,   3u,   4u, 1u, 1u, 288u },   /* FX106 zive */
+    { 2560u, 1288u, { 0x00580018u, 0x002C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 1u,   9u,  16u, 0u,   9u,  32u, 3u, 4u, 216u },   /* pady = nativ x5 */
+    { 3264u, 1640u, { 0x00180018u, 0x000C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 3u,  15u,  17u, 3u,  15u,  17u, 10u, 17u, 169u },   /* develop 5,0 MB > 0x4A2000 ⇒ relokace (pya sel 0xD) */
+};
+static inline const x5w_t *x5w_find(uint32_t w) { for (int i = 0; i < 3; i++) if (x5wt[i].w == w) return &x5wt[i]; return 0; }
 static inline uint32_t x5_act(void)
 {
     if (!&crop_preset_index || crop_preset_index != 3 || !&crop_x5_w) return 0;
     uint32_t w = (uint32_t)crop_x5_w;
-    return (w == 1904u && w == x5t_w) ? w : 0u;
+    return (x5w_find(w) && w == x5t_w) ? w : 0u;
 }
 static uint32_t __attribute__((aligned(32))) x5_S[0x120 / 4], x5_M[0x60 / 4];
-static volatile uint32_t x5_sl_n = 0, x5_sl_w = 0, x5_sl_ign = 0;
+static volatile uint32_t x5_sl_n = 0, x5_sl_w = 0, x5_sl_ign = 0, x5_dev_mv = 0;
 static void x5_sslt(uint32_t *regs)
 {
     if (regs[0] != 0xFF9600BCu) return;   /* x5 deskriptor S (x10 = 0xFF961DFC nesahat) */
@@ -3026,6 +3036,17 @@ static void pya_apply(uint32_t *regs, volatile uint32_t *cnt)
 {
     uint32_t sel = regs[3];
     if (sel == 7u && DBG(DBG_SHREK)) py_note(cnt == &pya_aw_n, *(volatile uint32_t *)(regs[2] + (regs[12] << 2) + 0xCu), regs[13]);   /* FX63 */
+    if (!lvfix_on && sel == 0xDu && x5_act() == 3264u && regs[0] && regs[1]) {   /* X5T2: 3.3K develop 3264 ⇒ buffer A/B jako FIRE (x5: L0 pyramidy A 0x4CE00000 = konec DEVA, B 0x52000000 > konec DEVB) */
+        uint32_t pool = *(volatile uint32_t *)(regs[2] + (regs[12] << 2) + 0xCu);
+        if (pool == 0x4AE00000u || pool == 0x50000000u) {
+            *(volatile uint32_t *)regs[0] = (pool == 0x4AE00000u) ? DEVA_BASE : DEVB_BASE;
+            *(volatile uint32_t *)regs[1] = 0x880000u;
+            regs[0] = (uint32_t)&pya_dummy[0];
+            regs[1] = (uint32_t)&pya_dummy[1];
+            (*cnt)++; x5_dev_mv++;
+        }
+        return;
+    }
     if (!lvfix_on) return;   /* LVFIX3 prepinac */
     /* B1519: sel 0xD obou sad */
     /* B1517 — DEVELOP BUFFER A (sel 0xD, pool A 0x4EE00000) PRETEKAL do sel 0xE @0x4F2A2000 (TA10/JPEG):
