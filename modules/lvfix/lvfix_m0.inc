@@ -317,8 +317,8 @@ static void m0_write(uint32_t r6, uint32_t now)
     m += snprintf(b + m, sizeof(b) - m, "\nPREDIKCE: %d OK, %d LISI (!!)\n", ok, bad);
     if (x5t0_on) {   /* X5T0 */
         FIO_WriteFile(f, b, m); m = 0;
-        m += snprintf(b + m, sizeof(b) - m, "X5T7 job hak %d n %d prava %d leva %d vraceno %d j0 %x j6 %x h85 %x | X5T5 bb vol %d zapis %d znovu %d pred 38 %x 88 %x | X5T2 bars %d dev_mv %d | X5T1 req %d apl %d te2 %d act %d | sslt stin n %d (ign %d) | ssd sub %d miss %d pred150 %d | te2 radku %d set %d rest %d | hist set %d fix %d now %d,%d,%d,%d\n",
-            x5j_ret, (int)x5j_n, (int)x5j_r, (int)x5j_l, (int)x5j_undo, (unsigned)x5j_j0, (unsigned)x5j_j6, (unsigned)x5j_h85,
+        m += snprintf(b + m, sizeof(b) - m, "X5T8b fc %d okno subst %d AW prava %d leva %d faze %d | X5T7 job hak %d n %d prava %d leva %d vraceno %d j0 %x j6 %x h85 %x | X5T5 bb vol %d zapis %d znovu %d pred 38 %x 88 %x | X5T2 bars %d dev_mv %d | X5T1 req %d apl %d te2 %d act %d | sslt stin n %d (ign %d) | ssd sub %d miss %d pred150 %d | te2 radku %d set %d rest %d | hist set %d fix %d now %d,%d,%d,%d\n",
+            (int)x5_fc, (int)x5_wsub, (int)x5_aw_r, (int)x5_aw_l, &crop_x5_phase ? crop_x5_phase : -1, x5j_ret, (int)x5j_n, (int)x5j_r, (int)x5j_l, (int)x5j_undo, (unsigned)x5j_j0, (unsigned)x5j_j6, (unsigned)x5j_h85,
             &crop_x5_bb ? crop_x5_bb : -1, (int)x5bb_n, (int)x5bb_re, (unsigned)x5bb_pre38, (unsigned)x5bb_pre88, (int)x5b_n, (int)x5_dev_mv, &crop_x5_w_req ? crop_x5_w_req : -1, &crop_x5_w ? crop_x5_w : -1, (int)x5t_w, (int)x5_act(), (int)x5_sl_n, (int)x5_sl_ign, (int)x5_ssd_sub, (int)x5_ssd_miss,
             (int)x5_ssd_pre150, (int)x5t_n, (int)x5t_set, (int)x5t_rest, (int)x5h_set, (int)x5h_fix,
             (int)MEM(MEM(0x2D30Cu) + 0xA0u), (int)MEM(MEM(0x2D30Cu) + 0xA4u), (int)MEM(MEM(0x2D30Cu) + 0xA8u), (int)MEM(MEM(0x2D30Cu) + 0xACu));
