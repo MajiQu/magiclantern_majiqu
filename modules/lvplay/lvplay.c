@@ -2719,6 +2719,11 @@ static unsigned int lvplay_init(void)
     if (lf) { ps = lf->ps; lf->set_client(&pl_client); }
     else printf("lvplay: lvfix chybi (nebo jina verze API) => prehravac neaktivni\n");
     menu_add("Movie", lvplay_menu, COUNT(lvplay_menu));
+    {   /* PK1: efektivni konfigurace A/B do BOOTFIX (procesni pravidlo 4) — 1 radek pri startu */
+        FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
+        if (f) { char b[96]; int n = snprintf(b, sizeof(b), "PK1 lvplay A/B | tick %d keys %d | lvfix %s\n", pl_ko_tick, pl_ko_keys, lf ? "ok" : "chybi");
+                 FIO_WriteFile(f, b, n); FIO_CloseFile(f); }
+    }
     return 0;
 }
 
