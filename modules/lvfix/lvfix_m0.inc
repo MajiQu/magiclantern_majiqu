@@ -42,6 +42,12 @@ static const m0_reg_t m0_regs[] = {
     { 0xC0F38450u, 0, "38450 pyr L0" }, { 0xC0F38454u, 0, "38454 pyr L0" }, { 0xC0F38458u, 0, "38458 pyr L0" }, { 0xC0F3845Cu, 0, "3845C pyr L0" },
     { 0xC0F38460u, 0, "38460 pyr L0" }, { 0xC0F38464u, 0, "38464 pyr L0" }, { 0xC0F38468u, 0, "38468 pyr L0" }, { 0xC0F3846Cu, 0, "3846C pyr L0 pitch" },
     { 0xC0F38470u, 0, "38470 pyr L0" }, { 0xC0F38474u, 0, "38474 pyr L0" }, { 0xC0F38478u, 0, "38478 pyr L0" }, { 0xC0F3847Cu, 0, "3847C pyr L0" },
+    /* X5T3 (LCD_WIDTH_PATH.md): LCD decim/frakce + EEKO ctx 0x01E8053C */
+    { 0xC0F11184u, 0, "11184 H decim" }, { 0xC0F11188u, 0, "11188 H decim" }, { 0xC0F11588u, 0, "11588 V decim" }, { 0xC0F11590u, 0, "11590 V decim" },
+    { 0xC0F112C8u, 0, "112C8 H frakce" }, { 0xC0F11308u, 0, "11308 V frakce" }, { 0xC0F11314u, 0, "11314 V frakce" },
+    { 0x01E8053Cu + 0x0Cu, 1, "EEKO ctx +0C" }, { 0x01E8053Cu + 0x10u, 1, "EEKO ctx +10" }, { 0x01E8053Cu + 0x14u, 1, "EEKO ctx +14" },
+    { 0x01E8053Cu + 0x18u, 1, "EEKO ctx +18" }, { 0x01E8053Cu + 0x1Cu, 1, "EEKO ctx +1C" }, { 0x01E8053Cu + 0x20u, 1, "EEKO ctx +20" },
+    { 0x01E8053Cu + 0x28u, 1, "EEKO ctx +28" }, { 0x01E8053Cu + 0x2Cu, 1, "EEKO ctx +2C" }, { 0x01E8053Cu + 0x90u, 1, "EEKO ctx +90" },
 };
 #define M0_NR (sizeof(m0_regs) / sizeof(m0_regs[0]))
 
