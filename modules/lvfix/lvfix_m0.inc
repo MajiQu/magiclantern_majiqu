@@ -316,6 +316,19 @@ static void m0_write(uint32_t r6, uint32_t now)
         }
     }
     FIO_WriteFile(f, b, m); FIO_CloseFile(f);
+    /* X5D (11.10.2026): VYPIS OBRAZU pri siroke sade — develop OUT (= ML „HD buffer“, REG_EDMAC_WRITE_HD_ADDR 0xC0F04A08) W×768 UYVY a LCD buffer 720×480.
+     * Otazka: je vyvolany obraz CELY a spravny (pak je chyba jen v LCD vetvi — radkova pamet orezu ~2048 px, FX108)? Bere se buffer, do ktereho se PRAVE NEPISE. */
+    uint32_t w = x5_act();
+    if (w) {
+        uint32_t a08 = MEM(0xC0F04A08u) & 0x0FFFFFFFu, sz = w * 2u * 768u, A, B;
+        if (w == 3264u) { A = 0x0C580000u; B = 0x11680000u; } else { A = 0x0EE00000u; B = 0x14000000u; }   /* DEVA/DEVB (relokace) / nativ sel 0xD A/B */
+        uint32_t src = (a08 >= A && a08 < A + sz + 0x10000u) ? B : A;
+        char fn2[48]; snprintf(fn2, sizeof(fn2), "ML/LOGS/X5DEV%d.YUV", (int)w);
+        FILE *g = fio_create(fn2); if (g) { FIO_WriteFile(g, (void *)(src | 0x40000000u), sz); FIO_CloseFile(g); }
+        struct vram_info *lv5 = get_yuv422_vram(); uint32_t lcd = lv5 ? (uint32_t)lv5->vram : 0u;   /* ML: aktualne zobrazovany LV buffer */
+        snprintf(fn2, sizeof(fn2), "ML/LOGS/X5LCD%d.YUV", (int)w);
+        if (lcd >= 0x40000000u && lcd < 0x60000000u) { g = fio_create(fn2); if (g) { FIO_WriteFile(g, (void *)lcd, 720u * 480u * 2u); FIO_CloseFile(g); } }
+    }
 }
 static void m0_tick(uint32_t now)   /* rl_task 10×/s */
 {
