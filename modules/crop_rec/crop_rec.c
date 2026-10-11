@@ -33,7 +33,6 @@ static CONFIG_INT("crop.ratios", ratios_cfg, 1);
 static int ratios = 1;                            /* CM4: efektivni */
 static CONFIG_INT("crop.x3crop", x3crop, 0);
 static CONFIG_INT("crop.zoomaid", zoomaid, 0);
-static CONFIG_INT("crop.aclive", ac_live, 0);   /* CM53: ADTG cache i mimo REC (A/B lag po REC), vychozi VYP */
 static CONFIG_INT("crop.set_25fps", set_25fps_cfg, 0);
 static int set_25fps = 0;                         /* CM4: efektivni */
 int crop_rec_ratio(void) { return set_25fps ? -1 : ratios; }   /* FX7 (lvfix #16): 0 2.46, 1 2.39, 2 2.35, 3 16:9; 25p = -1 (jina geometrie) */
@@ -1450,6 +1449,8 @@ static void sio_note(uint32_t key, uint32_t *lst, int base)
 #define AC_N 16
 #define AC_W 96
 static uint32_t ac_key[AC_N], ac_in[AC_N], ac_len[AC_N], ac_out[AC_N][AC_W], ac_used = 0, ac_rec = 0, ac_hit = 0, ac_miss = 0;
+#ifdef CROP_CM53   /* CL1 (11.10.): CM53 odlozeno — test 11.10.: lag po REC se neobjevil, ON = drobne zaseky; -DCROP_CM53 vrati */
+static CONFIG_INT("crop.aclive", ac_live, 0);   /* CM53: ADTG cache i mimo REC (A/B lag po REC), vychozi VYP */
 /* CM53 (11.10.2026, lag po REC): cache i MIMO REC jako A/B prepinac „ADTG cache outside REC“ (crop.aclive, vychozi VYP = puvodni chovani).
  * Okno STOP→START mimo REC: FIRE ~2,65 ms proti prahu ~2,7 ms (HLAVNI_POZNATEK 28.09.), tenhle hook v nem ~446 us vs ~107 us s cache ⇒ za REC
  * je rezerva, mimo REC ne ⇒ po REC staci malo navic (SD, AE/WB po unhack mlv_lite) a kazdy 2. snimek vypadne (lag az do dalsiho REC).
@@ -1457,8 +1458,13 @@ static uint32_t ac_key[AC_N], ac_in[AC_N], ac_len[AC_N], ac_out[AC_N][AC_W], ac_
  * mezera > 300 ms mezi volanimi (restart LV, Canon menu, zoom) = prazdna cache; prechod REC <-> mimo REC = prazdna cache.
  * Kontrola: kazdy 128. zasah mimo REC plny vypocet + porovnani s ulozenym (ac_mism = neshody ⇒ menu). */
 static uint32_t ac_sig = 0, ac_last_ms = 0, ac_vchk = 0, ac_mism = 0, ac_lhit = 0;
+#endif
 static void FAST adtg_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
+#ifndef CROP_CM53
+    if (!RECORDING) { ac_rec = 0; adtg_hook_body(regs, stack, pc); return; }
+    if (!ac_rec) { ac_rec = 1; ac_used = 0; }                       /* novy REC ⇒ prazdna cache */
+#else
     if (!RECORDING && !ac_live) { ac_rec = 0; adtg_hook_body(regs, stack, pc); return; }
     int vk = -1;
     if (!RECORDING) {
@@ -1467,26 +1473,37 @@ static void FAST adtg_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
         if (ac_rec != 2 || gap > 300u || sig != ac_sig || gui_menu_shown()) { ac_rec = 2; ac_sig = sig; ac_used = 0; adtg_hook_body(regs, stack, pc); return; }
     }
     else if (ac_rec != 1) { ac_rec = 1; ac_used = 0; }               /* novy REC ⇒ prazdna cache */
+#endif
     uint32_t t = get_us_clock();
     uint32_t key = regs[1] ^ (regs[0] << 28);
     uint32_t *in = (uint32_t *)regs[1], n = 0, h = 2166136261u;
     for (uint32_t *b = in; b && *b != 0xFFFFFFFF && n < AC_W; b++, n++) h = (h ^ *b) * 16777619u;
     int k = -1;
     for (uint32_t i = 0; i < ac_used; i++) if (ac_key[i] == key) { k = (int)i; break; }
+#ifndef CROP_CM53
+    if (k >= 0 && ac_in[k] == h && ac_len[k] == n && n < AC_W && is_supported_mode() && cmos_vidmode_ok) {
+#else
     int hit = (k >= 0 && ac_in[k] == h && ac_len[k] == n && n < AC_W && is_supported_mode() && cmos_vidmode_ok);
     if (hit && !RECORDING && ((++ac_vchk & 127u) == 0u)) { hit = 0; vk = k; }   /* CM53 kontrola */
     if (hit) {
+#endif
         fps_override_shutter_blanking();                            /* jako telo hooku (levne, kdyz FPS override vyp.) */
         const int bz = (is_5D3) ? 0x805E : 0x805F, bn = (is_5D3) ? 0x8060 : 0x8061;
         for (uint32_t i = 0; i < n; i++) { int reg = in[i] >> 16; if (reg == bz || reg == bn) *(uint16_t *)&in[i] = (uint16_t)ac_out[k][i]; }
         regs[1] = (uint32_t)ac_out[k];
+#ifndef CROP_CM53
+        ac_hit++; sio_st[2]++;
+#else
         ac_hit++; sio_st[2]++; if (!RECORDING) ac_lhit++;
+#endif
     } else {
         adtg_hook_body(regs, stack, pc);
         uint32_t *out = (uint32_t *)regs[1], m = 0;
         if (out != in && n < AC_W) {
             while (m < AC_W - 1 && out[m] != 0xFFFFFFFF) m++;
+#ifdef CROP_CM53
             if (vk >= 0) { int d = (m != ac_len[vk]); for (uint32_t i = 0; !d && i <= m; i++) if (ac_out[vk][i] != out[i]) d = 1; if (d) ac_mism++; }
+#endif
             if (m == n) {
                 if (k < 0 && ac_used < AC_N) k = (int)ac_used++;
                 if (k >= 0) { ac_key[k] = key; ac_in[k] = h; ac_len[k] = n; for (uint32_t i = 0; i <= m; i++) ac_out[k][i] = out[i]; }
@@ -3124,11 +3141,13 @@ static MENU_UPDATE_FUNC(cm_old_presets_update)
     crop_update(entry, info);
 }
 
+#ifdef CROP_CM53
 static MENU_UPDATE_FUNC(ac_live_update)   /* CM53 */
 {
     MENU_SET_RINFO("%d hit / %d mism", (int)ac_lhit, (int)ac_mism);
     if (ac_mism) MENU_SET_WARNING(MENU_WARN_ADVICE, "Cached output differed from a fresh one %d times - report this.", (int)ac_mism);
 }
+#endif
 static struct menu_entry cm_menu[] =
 {
     {
@@ -3154,9 +3173,11 @@ static struct menu_entry cm_menu[] =
               .help = "Same setting as Movie > Bitdepth (applied while recording)." },   /* CM6 */
             { .name = "Resolution",   .priv = &cm_dummy,  .update = cm_res_update, .icon_type = IT_ALWAYS_ON,
               .help = "Recorded RAW size (read only)." },
+#ifdef CROP_CM53
             { .name = "ADTG cache outside REC", .priv = &ac_live, .max = 1, .choices = CHOICES("OFF", "ON (test)"), .update = ac_live_update,
               .help = "TEST (lag after REC): reuse the sensor (ADTG) lists outside REC like during REC (~0.34 ms less work per frame).",
               .help2 = "Cleared on preset/zoom/ISO change, ML menu, LV restart. Right: hits / mismatches (must stay 0)." },
+#endif
             MENU_EOL,
         },
     },
