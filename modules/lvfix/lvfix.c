@@ -132,6 +132,14 @@ static volatile int lvfix_blocked = 0;   /* 1 = nacten cam_dump ⇒ lvfix neakti
 enum { DBG_LOG, DBG_LCDDUMP, DBG_SHREK, DBG_LAT, DBG_TASKS, DBG_FIRE, DBG_SMOOTH, DBG_FREEZE, DBG_M0, DBG_RECLOG, DBG_CARDGRD, DBG_OSD, DBG_N };
 static int dbg_v[DBG_N];
 #define DBG(i) (dbg_v[(i)])
+/* CL1 (11.10.2026, user: „vycisti, odloz a rovnou vypni“ — 2 dny na lagu, ktery jsme si vyrobili sami): ciste MERICI bloky (ROM hacky FX65/FX66
+ * HeadError/DeadLine, cteni FX36/FX38/FX39/FX41b/FX42/FX44/LAT v okne STOP, FX69 otisk stinu, FX72 souhrn, logy FX36/39/41b/42/44/48/63/65/66, TASKS)
+ * jsou pod LVFIX_DIAG — vychozi 0 = neprekladaji se (uvolni 3 sloty patchu, ~10 nekeš. cteni v okne STOP). Nic se nemaze; -DLVFIX_DIAG=1 vrati.
+ * Funkcni zasahy, zdravi FIRE (FX37 s13 = kriterium pyr_bad_s), KONFIG, M0, Card guard a REC log (LVR) zustavaji. lvdbg „Shrek hang guard“
+ * a „Frame latency guard“ pri LVFIX_DIAG 0 nic nedelaji. */
+#ifndef LVFIX_DIAG
+#define LVFIX_DIAG 0
+#endif
 
 /* CL2 (05.10.) — POJISTKA ZAPISU NA KARTU pro cely lvfix. PL67 (04.10.): nas FIO zapis soubezne s mlv_lite (CF+SD) ⇒ „busy“,
  * REC nejde zastavit ani vypnout ⇒ baterka. CL1 brana: v 1x3 2/3 starty REC presne takhle; uvodni obrazovka (bs) pri strop 15 s
@@ -1047,9 +1055,11 @@ static volatile uint32_t fx37_s13 = 0, fx37_s14 = 0;
  * FF16AB00/FF16ABD0 (kdyz ctx+0x38 != 0 = zpracovani snimku nedobehlo) ⇒ po REC kazdy snimek HeadError nebo DeadLine (Ghidra 08.10.).
  * Hacky na vstup: pocet HeadError / DeadLine za s (ht, OSD, logy); po REC + hlidani PO ukladani (rr_busy) ⇒ 1 restart LV. */
 static volatile uint32_t he_n = 0, dl_n = 0, hede_bad_s = 0; static int he_ret = -99, dla_ret = -99, dlb_ret = -99;
+#if LVFIX_DIAG   /* CL1: mereni odlozeno (vychozi 0) */
 static void he_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { he_n++; }
 static void dl_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (regs[0] && MEM(regs[0] + 0x38u)) dl_n++; }
 static void dl_hook2(uint32_t *regs, uint32_t *stack, uint32_t pc) { dl_n++; }   /* FX66: 0xFF16ABE4 = jen vetev „Blanking DeadLine“ (FF16ABD0 vstup koliduje v cache) */
+#endif   /* LVFIX_DIAG */
 static volatile uint32_t pyr_rep_s = 0, pyr_bad_s = 0;   /* FX64: pyr_bad_s = sekund v kuse s opakovanim > PYR_REP_MAX */
 #define PYR_REP_MAX 3u
 #define PYR_BAD_SEC 3u
@@ -1133,7 +1143,10 @@ static fx42_e fx42_r[FX42_N]; static volatile uint32_t fx42_n = 0, fx42_dump_at 
 static volatile uint32_t py_w7 = 0, py_r7 = 0, py_wp = 0, py_rp = 0, py_w7_lr = 0, py_r7_lr = 0, py_w7_t = 0, py_r7_t = 0;
 static char py_w7_task[11], py_r7_task[11];
 static fx42_e fx63_d[2][FX42_N]; static volatile uint32_t fx63_have = 0, fx63_done = 0, fx63_t[2];   /* FX63: kruh 0 = zdravy, 1 = laggy (pyramida po dvou) */
-static fx42_e fx42_d[FX42_N]; static volatile uint32_t fx42_have = 0;
+#if LVFIX_DIAG   /* CL1 */
+static fx42_e fx42_d[FX42_N];
+#endif
+static volatile uint32_t fx42_have = 0;
 static volatile uint32_t lat_prev = 0, lat_avg = 0, lat_n = 0, lat_t = 0; static volatile int32_t lat_dv = 0, lat_smax = 0, lat_smax_s = 0; static char lat_task[11];   /* DBG LAT */
 /* DBG TASKS (08.10., FX53: pred zvisenim Shreku STOP +1,2 ms pozde, pak −1,35 ms; 2/2 epizody) — ZAZNAMNIK PREPINANI ULOH:
  * ML hacek dispecera DryOS (task_dispatch_hook, retezime predchozi) zapise (us, jmeno nove ulohy) do kruhu 64; pri POZDNIM STOPu
@@ -1387,14 +1400,17 @@ static void sw_stop_wait(uint32_t *b)
         if (p == dv_lastp) { dv_drop++; fx36_dvd++; } else if (rows == 0xFFFFu) dv_other++; else if (rows >= LM->rows_full) { dv_full++; ser_cf++; } else dv_part++;
         dv_lastp = p; dv_lastrows = rows; ser_cs++;   /* SER1: kumulativni (celych snimku developu / STOPu) */
     }
+#if LVFIX_DIAG   /* CL1: mereni odlozeno (vychozi 0) */
     {   static const uint32_t lb[4] = { 0x07000000u, 0x070AF000u, 0x0715E000u, 0x0B546800u };   /* FX36: display buffery (FX27 db[]) */
         uint32_t c5 = MEM(0xC0F04508u) & 0x0FFFFFFFu, k = 8u;
         for (uint32_t q = 0; q < 4u; q++) if (c5 >= lb[q] && c5 < lb[q] + 0xAF000u) { k = q; break; }
         if (k != fx36_lcd_k) { fx36_lcd_k = k; fx36_lcd++; } }
+#endif   /* LVFIX_DIAG */
     {   static uint32_t l13 = 0, l14 = 0; uint32_t a = MEM(0xC0F26308u), c = MEM(0xC0F26408u);   /* FX37 */
         if (a == l13) fx37_s13++;
         if (c == l14) fx37_s14++;
         l13 = a; l14 = c; }
+#if LVFIX_DIAG   /* CL1: mereni odlozeno (vychozi 0) */
     {   static uint32_t l18 = 0; uint32_t h = MEM(0xC0F26808u);   /* FX38 */
         if (MEM(0xC0F26300u) & 1u) fx38_r13++;
         if (MEM(0xC0F26400u) & 1u) fx38_r14++;
@@ -1432,6 +1448,7 @@ static void sw_stop_wait(uint32_t *b)
                 if (FX39_ON && fx42_ep < 3u) { fx39_rearm(); fx42_ep++; } else if (FX39_ON && fx42_ep == 3u) { fx42_ep++; fx42_giveup++; }   /* FX42: max 3× za epizodu */
                 fx39_hang = 0; } }
         l18 = h; }
+#endif   /* LVFIX_DIAG */
     if (ser_on) { uint32_t c1 = (uint32_t)shamem_read(0xC0F05024u); ser_conn1_last = c1; if (c1 == 0x0Eu && !e3_route) ser_conn1_bad++; }   /* SER1: conn 1 mimo test */
     if (e2_state == 2u) e2_rollback();                                        /* PLAY2 */
     else if (e2_state == 3u && e2_rows_i < 4u) e2_rows_after[e2_rows_i++] = dv_lastrows;
@@ -6605,7 +6622,10 @@ static uint32_t rb71_first[6], rb71_pre[6], rb71_post[6]; static int rb71_have =
 /* FX72 (09.10. noc): citace napajeni/zamku bloku RAM 0x4F320.. (v prazdnych REC jine nez v dobrem: rc4f328 2(1), rc4f330 20(17)) pred Setupem
  * a po Cleanupu kazdeho dekodu — nechava dekod citac jinak? Souhrn sezeni do BOOTFIX (SP v session(0) se do Pnn uz nezapsal: az po ser_flush). */
 static uint32_t rc72_pre[16], rc72_post[16]; static volatile uint32_t rc72_dec = 0, rc72_leak = 0;
-static char s72[720]; static volatile int s72_req = 0; static volatile uint32_t rb71_chg = 0, rb71_dec = 0;   /* FX73: chg = dekodu se zmenenym stinem RABBIT */
+#if LVFIX_DIAG   /* CL1 */
+static char s72[720];
+#endif
+static volatile int s72_req = 0; static volatile uint32_t rb71_chg = 0, rb71_dec = 0;   /* FX73: chg = dekodu se zmenenym stinem RABBIT */
 void enter_play_mode(void); void exit_play_qr_mode(void); void force_liveview(void); int is_play_mode(void);
 /* SER4: own = vlastni zamek + RD2B/WR21 (jinak presne ML mlv_play: Canon zamek + RD0A/WR2, ale zamceny TryLockem ⇒ nemuze uviznout);
  * pitch = 0 ⇒ rozteč z Setupu (W·14/8), jinak SetEDmac(WR) s off1b = pitch − xb */
@@ -6913,6 +6933,7 @@ static void hm_lv_step(uint32_t now)
 }
 static void hd_log_step(uint32_t now)   /* z rl_task: 1× za epizodu, 5 s od zacatku */
 {
+#if LVFIX_DIAG   /* CL1: mereni odlozeno (vychozi 0) */
     {   static int nw = 0;   /* DBG TASKS: zachyt pozdniho STOPu ⇒ 1 radek (max 20 za beh) */
         if (ts_cap_have && fio_ok()) { if (nw < 20) { FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
             if (f) { char b[700]; int n = snprintf(b, sizeof(b), "t=%d TASKS LAT dv +%d us | prepnuti pred STOP (us pred STOP:uloha):", (int)now, (int)ts_cap_dv);
@@ -6964,10 +6985,12 @@ static void hd_log_step(uint32_t now)   /* z rl_task: 1× za epizodu, 5 s od zac
                      n += snprintf(b + n, sizeof(b) - n, "\n  14:"); for (int i = 0; i < 32; i++) n += snprintf(b + n, sizeof(b) - n, " %x", (unsigned)fx41_blk[k][32 + i]);
                      n += snprintf(b + n, sizeof(b) - n, "\n"); FIO_WriteFile(f, b, n); }
                 FIO_CloseFile(f); lh = fx41_have; } } }
+#endif   /* LVFIX_DIAG */
     {   static uint32_t ln = 0;   /* FX40: kazde vypnuti patche ⇒ radek s duvodem */
         if (fx40_n != ln && fio_ok()) { FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
             if (f) { char b[140]; int n = snprintf(b, sizeof(b), "t=%d FX40 PATCH VYP #%d duvod %d (1 off 2 nativ 3 vypinac 4x zoom 6 vypinani 5 pojistka) t=%d geo pred %d | dispsize %d menu %d\n",
                      (int)now, (int)fx40_n, (int)fx40_why, (int)fx40_t, (int)(int32_t)fx40_geo, (int)lv_dispsize, (int)gui_menu_shown()); FIO_WriteFile(f, b, n); FIO_CloseFile(f); ln = fx40_n; } } }
+#if LVFIX_DIAG   /* CL1: mereni odlozeno (vychozi 0) */
     {   static uint32_t lw = 0;   /* FX39: kazde nove previnuti 0x13/0x14 ⇒ 1 radek (FIO jen z rl_task, ne z hacku) */
         uint32_t w = fx39_rw + fx39_fail;
         if (w != lw && fio_ok()) { FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
@@ -7003,6 +7026,7 @@ static void hd_log_step(uint32_t now)   /* z rl_task: 1× za epizodu, 5 s od zac
                     n += snprintf(b + n, sizeof(b) - n, " %d:%d/%d/%d/%d/%d/%d/%d/%d/%d/%d/%d/%d/%d", (int)(e->t / 1000u), e->sw, e->full, e->lcd, e->dvd, e->fz, e->s13, e->s14, e->r13, e->r14, e->m18, e->c13, e->c14, e->rw); }
                 n += snprintf(b + n, sizeof(b) - n, "\n  SOUCET 30 s: sw %d full %d lcd %d (min %d/s) dvd %d\n", (int)ssw, (int)sfu, (int)slc, (int)mlc, (int)sdd);
                 FIO_WriteFile(f, b, n); FIO_CloseFile(f); } } }
+#endif   /* LVFIX_DIAG */
     if (!DBG(DBG_FREEZE) || !hd_since || hd_log || now - hd_since < 5000u) return;
     hd_log = 1;
     bs_regs_log("LV FREEZE (CL3)");
@@ -7076,6 +7100,7 @@ static void api_nat_report(void)   /* PL88: denik sad (STOP = c13 ⇒ sada Shrek
                                             (int)(pn_dx[i] & 0xFFu), (int)((pn_dx[i] >> 8) & 0xFFu), (int)(pn_dx[i] >> 16));
     SP("\n");
 }
+#if LVFIX_DIAG   /* CL1: mereni odlozeno (vychozi 0) */
 /* FX69 (09.10. noc, T1: po JAKEMKOLI prehrani jsou vsechny dalsi nahravky prazdne az do restartu — snimky stejne velke = 5 b/px;
  * REC pred prehranim OK). Kandidat: Setup dekoderu v zivem LV meni pripojeni EDMAC / PACK32 (connection 0 = LV RAW, z nej ch4 → mlv_lite)
  * a po dekodu se vraci jen 8 registru (dlv_r) ⇒ CO ZUSTANE JINAK? OTISK 768 stinu (C0F05000.., C0F05200.., C0F37000.., C0F08000..)
@@ -7127,11 +7152,15 @@ static void ot69_step(uint32_t now, int rec_start)   /* z rl_task */
     if (s72_req && ot69_pend_n + (int)strlen(s72) < (int)sizeof(ot69_pend) - 2) { memcpy(ot69_pend + ot69_pend_n, s72, strlen(s72)); ot69_pend_n += (int)strlen(s72); s72_req = 0; }   /* FX72 */
     if (ot69_pend_n && fio_ok() && DBG(DBG_LOG)) { FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, ot69_pend, ot69_pend_n); FIO_CloseFile(f); } ot69_pend_n = 0; }
 }
+#endif   /* LVFIX_DIAG */
 static void api_session(int on)   /* sezeni prehravace: HW cesta „serie“ (ser_on), logy do souhrnu lvplay */
 {
+#if LVFIX_DIAG   /* CL1: mereni odlozeno (vychozi 0) */
     if (on && !ot69_lv.have) ot69_take(&ot69_lv);   /* FX69: reference LV pred 1. prehranim (LV jeste beze zmen) */
+#endif   /* LVFIX_DIAG */
     if (on) { ser_vi = 0; ser_abort = 0; ser_nv = 1; ser_t_start = (uint32_t)get_ms_clock(); e43_set = 0; hr_step = 1; hr_n = 0; hr_skip = 0; hr_row0 = 0; sp_cl = cl != 0; ser_on = 1; }   /* PL87: e43 nezdedit z minuleho sezeni */
     else { if (hr_n || hr_skip) SP("DC2 sezeni: snimku decimovano %d, mimo RAM (bez decimace) %d\n", (int)hr_n, (int)hr_skip);
+#if LVFIX_DIAG   /* CL1: mereni odlozeno (vychozi 0) */
            if (!s72_req) {   /* FX72: souhrn sezeni ⇒ BOOTFIX (ot69_step v rl_task) */
                int n = snprintf(s72, sizeof(s72), "t=%d FX72 SEZENI dekodu %d, citac 0x4F320.. jiny po Cleanupu %d x | 1. dekod pred/po:", (int)get_ms_clock(), (int)rc72_dec, (int)rc72_leak);
                for (int k = 0; k < 16 && n < (int)sizeof(s72) - 300; k++) if (rc72_pre[k] != rc72_post[k]) n += snprintf(s72 + n, sizeof(s72) - n, " rc%x:%d>%d", (unsigned)(0x4F320u + 4u * (uint32_t)k), (int)rc72_pre[k], (int)rc72_post[k]);
@@ -7140,6 +7169,7 @@ static void api_session(int on)   /* sezeni prehravace: HW cesta „serie“ (se
                              (unsigned)rb71_first[4], (unsigned)rb71_first[5], (unsigned)rb71_post[0], (unsigned)rb71_post[1], (unsigned)rb71_post[2], (unsigned)rb71_post[3],
                              (unsigned)rb71_post[4], (unsigned)rb71_post[5], (int)rb71_chg, (int)rb71_dec);
                s72_req = 1; }
+#endif   /* LVFIX_DIAG */
            rc72_dec = 0; rc72_leak = 0;
            rb71_chg = 0; rb71_dec = 0; hr_step = 1; ser_on = 0; sp_cl = 0; }
 }
@@ -7426,6 +7456,7 @@ static void rl_task(void *unused)
         {   static int rb_prev = 0; int rb = rr_recend && rr_busy(now);   /* FX65: po REC hlidat az PO skonceni ukladani (FX64 okno vyprselo behem rr_busy) */
             if (rb_prev && !rb && lvfix_on) pyr_watch_until = now + 10000u;
             rb_prev = rb; }
+#if LVFIX_DIAG   /* CL1: mereni odlozeno (vychozi 0) */
         if (pyr_watch_until && (int32_t)(pyr_watch_until - now) > 0 && !pr_state && (pyr_bad_s >= PYR_BAD_SEC || hede_bad_s >= 2u) && lv && !LV_PAUSED && !RECORDING && lvfix_on
             && lv_dispsize == 1 && !gui_menu_shown() && !ps.on) {
             pyr_watch_until = 0;
@@ -7443,6 +7474,7 @@ static void rl_task(void *unused)
         {   static int ok_done = 0;   /* FX65: reference registru ve zdravem stavu (1× za beh) pro srovnani s „LAGGY“ */
             if (!ok_done && is13_cache && ht_n > 30u && !RECORDING && !pr_state && pyr_bad_s == 0 && hede_bad_s == 0 && ht[(ht_n - 1u) % HT_N].he + ht[(ht_n - 1u) % HT_N].dl == 0)
             { ok_done = 1; bs_regs_log("FX65 ZDRAVY (stav pro srovnani)"); } }
+#endif   /* LVFIX_DIAG */
         if (pyr_watch_until && (int32_t)(pyr_watch_until - now) <= 0) pyr_watch_until = 0;
         {   static uint32_t nb = 0;   /* PL83: hlaska po dobu pripravy po REC */
             static int shown = 0;   /* PL90: user — hlaska vpravo nahore v miste indikatoru nahravani mlv_lite (500,40), ne NotifyBox uprostred */
@@ -7469,7 +7501,10 @@ static void rl_task(void *unused)
             if (sb) { *(volatile uint32_t *)0xC0F08184u = 0x525u; *(volatile uint32_t *)((0xC0F08184u & 0x3FFFFu) | sb) = 0x525u; wd_test_n++; }
             wd_test_menu = 0; wd_test_t = 0;
         }
-        RLPH(14); ot69_step(now, rec && !was);   /* FX69 */
+        RLPH(14);
+#if LVFIX_DIAG   /* CL1: mereni odlozeno (vychozi 0) */
+        ot69_step(now, rec && !was);   /* FX69 */
+#endif   /* LVFIX_DIAG */
         if (rec && !was && !rl_state) {
             rl_hn = 0; rl_lastrow = 0xFFFFFFFFu; rl_ns = 0;
             fr_n = 0; fr_on = 1;   /* MOD50 */
@@ -7745,9 +7780,11 @@ static unsigned int cam_dump_init(void)
     if (shw_on) shw_ret = patch_hook_function(SHW_ADDR, SHW_ORIG, &shw_hook, "lvfix: FX58 Shrek wait at STOP");   /* FX58 — VYP ⇒ ROM hacek ani neinstalovat (cache slot 0x7E0 volny) */
     {   uint32_t a = (uint32_t)&edmac_raw_slurp, ins = MEM(a); slr_inst = 1;   /* FX59: oprava (ne diagnostika) ⇒ vzdy, v initu s ostatnimi hacky */
         slr_ret = fg_safe(ins) ? patch_hook_function(a, ins, slr_hook, "lvfix: FX59 wait for RAW ch4") : -2; }
+#if LVFIX_DIAG   /* CL1: mereni odlozeno (vychozi 0) */
     he_ret  = patch_hook_function(0xFF16AB64u, 0xE92D4010u, &he_hook, "lvfix: FX65 HeadError count");   /* stmdb sp!,{r4,lr} */
     dla_ret = patch_hook_function(0xFF16AB00u, 0xE92D4038u, &dl_hook, "lvfix: FX65 DeadLine A count");  /* stmdb sp!,{r3,r4,r5,lr} */
     dlb_ret = patch_hook_function(0xFF16ABE4u, 0xE5940010u, &dl_hook2, "lvfix: FX66 DeadLine B count");   /* ldr r0,[r4,#0x10] po beq (cache idx 0x3E0) */
+#endif   /* LVFIX_DIAG */
     kg_install();   /* FX97 brana karty — datovy patch 10 literalu veneeru jadra ML + samotest */
     fg_hooks_done = 1; fg_install();   /* FX49 hlidac karty — az posledni (sloty hacku: pri nedostatku selze jen hlidac); DBG: jinak dodatecne z rl_task */
 
