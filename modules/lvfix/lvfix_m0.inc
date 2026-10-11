@@ -275,7 +275,8 @@ static void m0_val(uint32_t a, uint8_t mem, uint32_t *v)
 static void m0_write(uint32_t r6, uint32_t now)
 {
     const m0_pred_t *pp = 0; for (unsigned i = 0; i < M0_NP; i++) if (m0_pred[i].r6804 == r6) pp = &m0_pred[i];
-    char fn[40]; if (x5_act()) snprintf(fn, sizeof(fn), "ML/LOGS/M0_%08X_W%d%s.TXT", (unsigned)r6, (int)x5_act(), (&crop_x5_bb && crop_x5_bb) ? "B" : "");   /* X5T1; X5T5 „B“ = Black_Bar */
+    char x5p[8] = ""; if (x5_act() >= 3270u) snprintf(x5p, sizeof(x5p), "P%d", (int)x5_ph());   /* X5T9: kazda faze dlazdic vlastni zaznam */
+    char fn[40]; if (x5_act()) snprintf(fn, sizeof(fn), "ML/LOGS/M0_%08X_W%d%s%s.TXT", (unsigned)r6, (int)x5_act(), x5p, (&crop_x5_bb && crop_x5_bb) ? "B" : "");   /* X5T1; X5T5 „B“ = Black_Bar */
     else snprintf(fn, sizeof(fn), lv_dispsize == 10 ? "ML/LOGS/M0_%08X_X10.TXT" : "ML/LOGS/M0_%08X.TXT", (unsigned)r6);   /* FX4: x10 = tentyz 6804 jako x5 */
     FILE *f = fio_create(fn); if (!f) return;
     static char b[8192]; int m = 0, ok = 0, bad = 0;
@@ -317,6 +318,13 @@ static void m0_write(uint32_t r6, uint32_t now)
     m += snprintf(b + m, sizeof(b) - m, "\nPREDIKCE: %d OK, %d LISI (!!)\n", ok, bad);
     if (x5t0_on) {   /* X5T0 */
         FIO_WriteFile(f, b, m); m = 0;
+        m += snprintf(b + m, sizeof(b) - m, "X5T9 AW7 A %d B %d c7 %d tof %d %d wt %d | AWD vystupA L %d R %d vystupB L %d R %d | j0 mimo %d | dt AW7->AWD %d..%d us | ev",
+            (int)x5_w7[0], (int)x5_w7[1], (int)x5_c7, (int)x5_tof[0], (int)x5_tof[1], (int)x5_wt, (int)x5_dq[0][0], (int)x5_dq[0][1], (int)x5_dq[1][0], (int)x5_dq[1][1],
+            (int)x5_j0bad, (int)(x5_dtmin == 0xFFFFFFFFu ? -1 : (int)x5_dtmin), (int)x5_dtmax);
+        for (uint32_t q = (x5_evn > 32u ? x5_evn - 32u : 0u); q < x5_evn; q++) { uint8_t e = x5_ev[q & 31u];
+            if (e & 0x80u) m += snprintf(b + m, sizeof(b) - m, " W%c%c", (e & 2u) ? 'B' : 'A', (e & 1u) ? 'R' : 'L');
+            else m += snprintf(b + m, sizeof(b) - m, " D%c%c%c", (e & 4u) ? 'B' : 'A', (e & 2u) ? 'B' : 'A', (e & 1u) ? 'R' : 'L'); }
+        m += snprintf(b + m, sizeof(b) - m, "\n");
         m += snprintf(b + m, sizeof(b) - m, "X5T8b fc %d okno subst %d AW prava %d leva %d faze %d | X5T7 job hak %d n %d prava %d leva %d vraceno %d j0 %x j6 %x h85 %x | X5T5 bb vol %d zapis %d znovu %d pred 38 %x 88 %x | X5T2 bars %d dev_mv %d | X5T1 req %d apl %d te2 %d act %d | sslt stin n %d (ign %d) | ssd sub %d miss %d pred150 %d | te2 radku %d set %d rest %d | hist set %d fix %d now %d,%d,%d,%d\n",
             (int)x5_fc, (int)x5_wsub, (int)x5_aw_r, (int)x5_aw_l, &crop_x5_phase ? crop_x5_phase : -1, x5j_ret, (int)x5j_n, (int)x5j_r, (int)x5j_l, (int)x5j_undo, (unsigned)x5j_j0, (unsigned)x5j_j6, (unsigned)x5j_h85,
             &crop_x5_bb ? crop_x5_bb : -1, (int)x5bb_n, (int)x5bb_re, (unsigned)x5bb_pre38, (unsigned)x5bb_pre88, (int)x5b_n, (int)x5_dev_mv, &crop_x5_w_req ? crop_x5_w_req : -1, &crop_x5_w ? crop_x5_w : -1, (int)x5t_w, (int)x5_act(), (int)x5_sl_n, (int)x5_sl_ign, (int)x5_ssd_sub, (int)x5_ssd_miss,
@@ -354,8 +362,13 @@ static void m0_write(uint32_t r6, uint32_t now)
         if (sww == 3264u) { A = 0x0C580000u; B = 0x11680000u; } else { A = 0x0EE00000u; B = 0x14000000u; }   /* DEVA/DEVB (relokace) / nativ sel 0xD A/B */
         uint32_t src = (a08 >= A && a08 < A + sz + 0x10000u) ? B : A;
         if (de && de->tile) src = 0x0C582000u;   /* X5T7: spolecny buffer X = DEVA_BASE + 0x2000 */
-        char fn2[48]; snprintf(fn2, sizeof(fn2), "ML/LOGS/X5DEV%d%s.YUV", (int)w, (&crop_x5_bb && crop_x5_bb) ? "B" : "");
+        char x5p[8] = ""; if (w >= 3270u) snprintf(x5p, sizeof(x5p), "P%d", (int)x5_ph());
+        char fn2[48]; snprintf(fn2, sizeof(fn2), "ML/LOGS/X5DEV%d%s%s.YUV", (int)w, x5p, (&crop_x5_bb && crop_x5_bb) ? "B" : "");
         FILE *g = fio_create(fn2); if (g) { FIO_WriteFile(g, (void *)(src | 0x40000000u), sz); FIO_CloseFile(g); }
+        if (de && de->tile == 8u) {   /* X5T9 2buf: i buffer B (DEVB_BASE + 0x2000) */
+            snprintf(fn2, sizeof(fn2), "ML/LOGS/X5DEV%d%sb.YUV", (int)w, x5p);
+            g = fio_create(fn2); if (g) { FIO_WriteFile(g, (void *)(0x11682000u | 0x40000000u), sz); FIO_CloseFile(g); }
+        }
         struct vram_info *lv5 = get_yuv422_vram(); uint32_t lcd = lv5 ? (uint32_t)lv5->vram : 0u;   /* ML: aktualne zobrazovany LV buffer */
         snprintf(fn2, sizeof(fn2), "ML/LOGS/X5LCD%d.YUV", (int)w);
         if (lcd >= 0x40000000u && lcd < 0x60000000u) { g = fio_create(fn2); if (g) { FIO_WriteFile(g, (void *)lcd, 720u * 480u * 2u); FIO_CloseFile(g); } }
@@ -370,7 +383,7 @@ static void m0_tick(uint32_t now)   /* rl_task 10×/s */
     x5r_tick(now);       /* X5T2b: osa prechodu */
     x5bb_tick(now);      /* X5T5: Bilal Black_Bar (jen s volbou) */
     if (!M0_ON || !DBG(DBG_M0) || !lv || LV_PAUSED || RECORDING || gui_menu_shown() || ser_on || ps.on) { m0_since = 0; return; }
-    uint32_t r6 = (uint32_t)shamem_read(0xC0F06804u), key = r6 ^ (lv_dispsize == 10 ? 0x80000000u : 0u) ^ (x5_act() * 0x9E3779B1u) ^ ((&crop_x5_bb && crop_x5_bb) ? 0x00800000u : 0u);   /* FX4: x10; X5T2b: KAZDA sirka vlastni zaznam; X5T5: s Black_Bar zvlast */
+    uint32_t r6 = (uint32_t)shamem_read(0xC0F06804u), key = r6 ^ (lv_dispsize == 10 ? 0x80000000u : 0u) ^ (x5_act() * 0x9E3779B1u) ^ ((&crop_x5_bb && crop_x5_bb) ? 0x00800000u : 0u) ^ (x5_act() >= 3270u ? (x5_ph() + 1u) << 24 : 0u);   /* X5T9: faze; FX4: x10; X5T2b: KAZDA sirka vlastni zaznam; X5T5: s Black_Bar zvlast */
     if (key != m0_cur) { m0_cur = key; m0_since = now ? now : 1u; return; }
     { static uint32_t x5o_since = 0; if (m0_since && now - m0_since >= 2000u && x5o_since != m0_since && x5t0_on) { x5o_since = m0_since; x5_out1_hash(0); } }   /* X5T1c: 1. vzorek ~1 s pred zapisem */
     if (!m0_since || now - m0_since < 3000u) return;
