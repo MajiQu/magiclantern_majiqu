@@ -3880,7 +3880,11 @@ extern int __attribute__((weak)) crop_rec_ratio(void);
  * H 9/17 (1360→720), V 3/17 (2266→399). RIZIKO: V frakce 0,176 < dosud zmerenych 0,25; pri zaseku LCD vrati pojistka FX8.
  * Predikce registru: C0F11588 1→0, 11590 → 0x08D9054F, 11308 → 0x00550311, 11314 → 0x08D902CF. Volba Movie „1x3 16:9 preview“ (po restartu LV). */
 static CONFIG_INT("lvfix.fit169", fit169, 1);
-static CONFIG_INT("lvfix.eekocrop", eekocrop_cfg, 1);   /* FX80: A/B diody po vypnuti — 0 = Canon LCD cestu (EEKO) nepatchovat (06.10. FX9/FX16 base) */
+static CONFIG_INT("lvfix.eekocrop", eekocrop_cfg, 1);
+/* FX98 (11.10.): FX97 brana zablokovala zapis FIOGRD (FIOGRD po vypinaci nevznikl), a PRESTO Card guard ZAP + Auto cleaning Disable = 4/4 dioda
+ * (VYP 1/7) ⇒ vadi NECO JINEHO, co Card guard po vypinaci dela. Puleni v menu (lvdbg): 0 vse, 1 jen hacky FIO (okno po vypinaci nic),
+ * 2 okno bez volani jadra DryOS (is_taskid_valid ×104 v pp_census/pp_tasks, msg_queue_count na frontach Winsys), 3 okno bez textu na displeji a bez pokusu o flush. */
+static CONFIG_INT("lvfix.cgmode", cg_mode, 0);   /* FX80: A/B diody po vypnuti — 0 = Canon LCD cestu (EEKO) nepatchovat (06.10. FX9/FX16 base) */
 #define FX7_SCALE 1   /* FX32: V 6/17 ⇒ 720×399 (16:9) v konfiguraci FX26 (FX31 T2a 720×283 ZDRAVY). FX7a: 0 = jen orez (T2a); 1 = orez + skalovani 720×399 (FX7, LCD stalo) */
 static volatile int te2_geo = -2;   /* pomer, pro ktery jsou radky te2 zapsane */
 static volatile uint32_t fx7_regeo = 0;
@@ -5228,13 +5232,15 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
                     (int)MEM(0x26878u), beep_enabled, raw_lv_is_enabled(), (int)lvfix_cfg, (int)eekocrop_cfg, (int)MEM(0x32334u + 0x2Cu),
                     get_config_preset_name() ? get_config_preset_name() : "-", GetBatteryLevel(), GetBatteryPerformance(), (int)efic_temp * 60 / 100 - 65, (int)MEM(0x26700u + 0x244u));
     if (r > n - 1) r = n - 1;
+    r += snprintf(b + r, n - r, " | FX98 cardguard %d parts %d", DBG(DBG_CARDGRD) ? 1 : 0, (int)cg_mode);
+    if (r > n - 1) r = n - 1;
     return r + kg_text(b + r, n - r);
 }
 /* volat z rl_task (fg_owner = rl_task): v okne vypinani hned zapsat nove operace */
 static void fg_step(void)
 {
     static uint32_t done = 0, hdr = 0; static int shown = 0;
-    if (!fg_inst || !DBG(DBG_CARDGRD)) return;
+    if (!fg_inst || !DBG(DBG_CARDGRD) || cg_mode == 1) return;   /* FX98: 1 = jen hacky, okno nic */
     uint32_t w = fg_win_t;
     if (!w && ml_shutdown_requested) w = fg_win_t = (uint32_t)get_ms_clock() | 1u;
     if (!w) return;
@@ -5271,7 +5277,7 @@ static void fg_step(void)
               k += snprintf(b + k, sizeof(b) - k, " | sweep %d/%d dlg %x sslt %x prepro %x adst %s svset %d", (int)MEM(0x26700u + 0x244u), (int)MEM(0x26700u + 0x24Cu),
                             (unsigned)MEM(0x33208u), (unsigned)MEM(0x2D324u + 0x18u), (unsigned)MEM(0x32570u + 4u), as, (int)MEM(0x23F4Cu)); }   /* FX85: svset = terminateShutdown_save_settings (ML assert ho nuluje ⇒ Canon neulozi nastaveni do FROM) */
             k += pp_text(b + k, (int)sizeof(b) - k);
-            k += pp_census(b + k, (int)sizeof(b) - k);   /* FX88 */
+            if (cg_mode != 2) k += pp_census(b + k, (int)sizeof(b) - k);   /* FX88; FX98 2 = bez volani jadra */
             /* FX91 (REPORT2 §13): retezec zhasnuti displeje v OTHER_SUSPEND = 3 semafory bez timeoutu (GUILock 0x24154+0x28 → DisplayMgr 0x2488C+0x20 → display driver
              * 0x24684+0xBC, WaitBmpCBR FF12BF84); typ displeje 0x24684+0x34 (0 LCD, 0xD = zhasnuto), cb +0x74; stav DisplayMgr; RecordingState 0x26518+0x138 (≠0 ⇒ cb odlozen);
              * zaznam suspend 0x2E79C+0x1C; CancelCounter 0x24154+0x2C; Terminate 0x23F2C +0x10 pozadano / +0x28 stav EXECUTE; CancelQueue CtrlSrv byte 0x29F0C; ML display filter */
@@ -5283,12 +5289,12 @@ static void fg_step(void)
             {   /* FX95: P2 props dorucene GUI od vypinace (+ seznam max 6), P3 fronty Winsys, fbneg, ASIF slot / SoundDev */
                 uint32_t i0 = fx95_pidx0, i1 = MEM(0x26D48u), d = (i0 == 0xFFFFFFFFu) ? 0u : (i1 + FX95_PN - (i0 % FX95_PN)) % FX95_PN;
                 k += snprintf(b + k, sizeof(b) - k, " | FX95 beep %d pidx %x +%d q %d/%d fbneg %d asif %x sd %x po:", (int)MEM(0x26878u), (unsigned)i1, (int)d,
-                              fx95_qc(MEM(0x29F0Cu + 0x1Cu)), fx95_qc(MEM(0x29F0Cu + 0x24u)), (int)MEM(0x32334u + 0x2Cu), (unsigned)MEM(0x2440Cu), (unsigned)MEM(0x2446Cu));
+                              cg_mode == 2 ? -9 : fx95_qc(MEM(0x29F0Cu + 0x1Cu)), cg_mode == 2 ? -9 : fx95_qc(MEM(0x29F0Cu + 0x24u)), (int)MEM(0x32334u + 0x2Cu), (unsigned)MEM(0x2440Cu), (unsigned)MEM(0x2446Cu));
                 if (i0 != 0xFFFFFFFFu) k += fx95_props(b + k, (int)sizeof(b) - k, i0 % FX95_PN, d < 6u ? d : 6u);
             }
             if (k < (int)sizeof(b) - 1) { b[k++] = '\n'; b[k] = 0; }
             fgb_add(b, k); dirty = 1;
-            if (ns <= 6u) { static char tb[560]; int tk = pp_tasks(tb, sizeof(tb) - 2); tb[tk++] = '\n'; tb[tk] = 0; fgb_add(tb, tk); } } }   /* FX83 */
+            if (ns <= 6u && cg_mode != 2) { static char tb[560]; int tk = pp_tasks(tb, sizeof(tb) - 2); tb[tk++] = '\n'; tb[tk] = 0; fgb_add(tb, tk); } } }   /* FX83 */
     if (n != done) {
         if (n - done > FG_N) { char b[48]; int k = snprintf(b, sizeof(b), " ... ztraceno %d\n", (int)(n - done - FG_N)); fgb_add(b, k); done = n - FG_N; }
         for (uint32_t i = done; i < n; i++) fg_line(&fg_d[i % FG_N], w);
@@ -5298,8 +5304,8 @@ static void fg_step(void)
      * cfg ulozeny, 6 volnych slotu uloh ⇒ hypoteza plne tabulky vyvracena. Spolecny jmenovatel vsech dioda behu = Card guard ZAP = nase flushe FIOGRD
      * kazdych 250–500 ms i PO SHUT_REQ, kdy Canon (ShutdownRequestAdapterControl, sekvencer Terminate, W7 bez timeoutu) zavira adaptery karet
      * ⇒ rozpracovany zapis muze zavreni karty zablokovat ⇒ „init comp“ neodejde ⇒ dioda. lvdbg VYP (= bez flushu) = cisto. Test: Card guard ZAP + tahle zmena. */
-    if (dirty && (!w || (uint32_t)get_ms_clock() - w < 200u)) fg_flush();
-    if (hdr && n > done && !shown) {   /* napraskat i na displej: prvni operace v okne */
+    if (cg_mode != 3 && dirty && (!w || (uint32_t)get_ms_clock() - w < 200u)) fg_flush();   /* FX98 3 = bez flush a bez textu */
+    if (cg_mode != 3 && hdr && n > done && !shown) {   /* napraskat i na displej: prvni operace v okne */
         const fg_e *e = &fg_d[done % FG_N]; shown = 1;
         bmp_printf(FONT(FONT_LARGE, COLOR_RED, COLOR_BLACK), 10, 200, "KARTA PO VYPINACI: %d %s", (int)e->op, e->task);
         bmp_printf(FONT(FONT_MED, COLOR_WHITE, COLOR_BLACK), 10, 250, "lr %x %s", (unsigned)e->lr, e->s);
@@ -7569,6 +7575,7 @@ static const char *const dch_e2[]  = { "OFF", "ON (2 s z pameti, posun)" };
 static const char *const dch_m15[] = { "OFF", "ON (vicenas. expozice)" };
 static const char *const dch_wdt[] = { "OFF", "ON (za 8 s rozbije)" };
 static const char *const dch_dly[] = { "OFF", "1 s", "2 s", "3 s" };
+static const char *const dch_cg[]  = { "all", "hooks only", "no task scan", "no screen+flush" };   /* FX98 */
 static void dbg_changed(void) { }   /* hlidac karty se doinstaluje z rl_task (po hacich lvfix) */
 static const struct lvfix_dbg_item dbg_items[] = {
     { "Log to card",              "All lvfix logs on the card (BOOTFIX.TXT, LVR, FIOGRD...). OFF = nothing written by lvfix.", "Master switch: the checks below write only when this is ON.",
@@ -7593,6 +7600,8 @@ static const struct lvfix_dbg_item dbg_items[] = {
       &dbg_v[DBG_RECLOG], 1, 1, 0, DBG_GRP_CHECK, 1, 0, 0 },
     { "Card guard at power off",  "Hooks card access; from the power key on, logs who touches the card (FIOGRD.TXT) + red text.", "Needs Log to card. Its own write happens while shutting down.",
       &dbg_v[DBG_CARDGRD], 1, 1, 0, DBG_GRP_CHECK, 1, 0, 0 },
+    { "Card guard parts (test)",  "FX98 A/B for the LED after power off: which part of Card guard blocks Canon's shutdown.", "all / hooks only (nothing after the switch) / no task scan / no screen text + flush. Kept after restart.",
+      &cg_mode, 3, 0, dch_cg, DBG_GRP_TEST, 0, 0, 0 },
     { "On-screen stats",          "Live text in 1x3 LV: fps sw/full/lcd, freeze, Shrek hangs, frame latency.", "Detail = + 6804, rows, armed, health check.",
       &dbg_v[DBG_OSD], 2, 0, dch_osd, DBG_GRP_SCREEN, 1, 0, 0 },
     { "Clean RAW ch4 re-arm",     "FX59: if the RAW channel 4 still runs when ML re-arms it at vsync (last rows never come), abort it first - like lvfix does in REC (1x3, not in REC).", "OFF = ML behaviour (re-arms a running channel) - A/B test of the preview hang fix.",
@@ -7779,6 +7788,7 @@ MODULE_CONFIGS_START()
     MODULE_CONFIG(rl_on)   /* RL1 */
     MODULE_CONFIG(fit169)  /* FX62 */
     MODULE_CONFIG(eekocrop_cfg)   /* FX80 */
+    MODULE_CONFIG(cg_mode)        /* FX98 */
 MODULE_CONFIGS_END()
 
 /* FX28b: obsluha PROP_TERMINATE_SHUT_REQ v modulu ODSTRANENA — FX28 s ni dioda pri vypnuti i bez orezu */
