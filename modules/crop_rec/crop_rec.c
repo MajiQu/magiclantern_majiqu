@@ -2230,6 +2230,7 @@ static inline uint32_t reg_override_zoom_fps(uint32_t reg, uint32_t old_val)
 
 
 int crop_x5_w = 0, crop_x5_w_req = 0;   /* X5T1: aplikovana / pozadovana sirka developu 3.3K (0 = nativ), cte lvfix — viz Crop mood */
+int crop_x5_bb = 0;   /* X5T5: Bilaluv Black_Bar (C0F3B038/B088 = 2, „Exceed black bar width limit“) — test, jen RAM */
 static inline uint32_t reg_override_zoom_fps_33k(uint32_t reg, uint32_t old_val)
 {
     int timerA = 472 + reg_6008;
@@ -3117,7 +3118,7 @@ static MENU_UPDATE_FUNC(cm_main_update)
 {
     cm_mode_ui = cm_m2ui(cm_mode);   /* CM55 */
     for (int i = 0; i < 10 && cm_menu[0].children[i].name; i++)   /* X5T1: sirka jen v 1x1 */
-        if (streq(cm_menu[0].children[i].name, "X5T1 preview width")) cm_menu[0].children[i].shidden = (cm_mode != 3);
+        if (streq(cm_menu[0].children[i].name, "X5T1 preview width") || streq(cm_menu[0].children[i].name, "X5T5 Bilal black bar")) cm_menu[0].children[i].shidden = (cm_mode != 3);
     cm_sync();
     if (!cm_mode) { MENU_SET_VALUE("OFF"); MENU_SET_ENABLED(0); MENU_SET_HELP("OFF = sensor set by the old Presets menu."); return; }
     /* podmenu jen pro rezim (jako EOSM) */
@@ -3262,6 +3263,9 @@ static struct menu_entry cm_menu[] =
               .help = "Recorded RAW size (read only)." },
             { .name = "X5T1 preview width", .priv = &cm_x5w, .max = 2, .choices = CHOICES("native", "1904 (test)", "3264 (test)"), .update = cm_x5w_update,
               .select = cm_x5w_select, .icon_type = IT_DICE, .help = "TEST: wider 3.3K preview." },   /* X5T1 */
+            { .name = "X5T5 Bilal black bar", .priv = &crop_x5_bb, .max = 1, .choices = CHOICES("OFF", "ON (test)"), .icon_type = IT_DICE,
+              .help = "TEST: Bilal Black_Bar = 2 (C0F3B038/B088) for develop width > 2048 (3264). Live, not saved.",
+              .help2 = "FX109: develop output stops at 2048 px. Bilal sets this for every preset wider than ~2048." },   /* X5T5 */
 #ifdef CROP_CM53
             { .name = "ADTG cache outside REC", .priv = &ac_live, .max = 1, .choices = CHOICES("OFF", "ON (test)"), .update = ac_live_update,
               .help = "TEST (lag after REC): reuse the sensor (ADTG) lists outside REC like during REC (~0.34 ms less work per frame).",
