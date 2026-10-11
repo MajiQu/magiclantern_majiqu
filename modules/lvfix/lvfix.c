@@ -334,7 +334,7 @@ extern void edmac_copy_rectangle_adv_cleanup(void) __attribute__((weak));
 extern void edmac_memcpy_res_lock(void) __attribute__((weak));
 extern void edmac_memcpy_res_unlock(void) __attribute__((weak));
 static volatile uint32_t x5_cur_t = 0, x5_cur_po = 0, x5cp_src = 0, x5cp_dst = 0, x5cp_x = 0, x5cp_busy = 0, x5cp_n = 0, x5cp_skip = 0, x5cp_fail = 0, x5cp_last = 0, x5cp_max = 0;
-static volatile uint32_t x5cp_flag = 0, x5cp_to = 0, x5cp_lk_last = 0, x5cp_lk_max = 0, x5cp_min = 0xFFFFFFFFu;
+static volatile uint32_t x5cp_req_t = 0, x5cp_stale = 0, x5_wm = 0, x5cp_flag = 0, x5cp_to = 0, x5cp_lk_last = 0, x5cp_lk_max = 0, x5cp_min = 0xFFFFFFFFu;
 static void *x5cp_sem = 0, *x5cp_done = 0;
 static void x5cp_rcbr(void *c) { (void)c; x5cp_flag = 1; give_semaphore(x5cp_done); }
 static void x5cp_wcbr(void *c) { (void)c; }
@@ -345,6 +345,9 @@ static void x5cp_task(void)
         uint32_t t0 = (uint32_t)get_us_clock();
         edmac_memcpy_res_lock();
         uint32_t t1 = (uint32_t)get_us_clock(); x5cp_lk_last = t1 - t0; if (x5cp_lk_last > x5cp_lk_max) x5cp_lk_max = x5cp_lk_last;
+        /* X5T12 R1 (SAMEFRAME_REC.md): mlv_lite bere zamek PRED RECORDING ⇒ muzeme cekat cely REC a po nem kopirovat stara data tesne pred PauseLiveView
+         * ⇒ po zamku znovu overit: LV bezi, nenahrava se, rezim 3273, zadost mladsi nez 50 ms. */
+        if (RECORDING || !lv || LV_PAUSED || x5_wm != 3273u || t1 - x5cp_req_t > 50000u) { x5cp_stale++; edmac_memcpy_res_unlock(); x5cp_busy = 0; continue; }
         x5cp_flag = 0;
         void *r = edmac_copy_rectangle_cbr_start((void *)x5cp_dst, (void *)x5cp_src, 6528, (int)x5cp_x, 0, 6528, (int)x5cp_x, 0, 2560, 768, x5cp_rcbr, x5cp_wcbr, 0);
         if (r) {
@@ -367,7 +370,7 @@ static void x5cp_kick(void)   /* z haku startu develop jobu k: develop k-1 je ho
     x5cp_dst = (po ? DEVB_BASE_X5 : DEVA_BASE_X5) + 0x2000u;
     x5cp_src = (po ? DEVA_BASE_X5 : DEVB_BASE_X5) + 0x2000u;
     x5cp_x = x5_cur_t ? 0u : 3968u;   /* prava dlazdice [1280,3264) ⇒ kopie [0,1280); leva [0,1984) ⇒ kopie [1984,3264) */
-    x5cp_busy = 1; give_semaphore(x5cp_sem);
+    x5cp_req_t = (uint32_t)get_us_clock(); x5cp_busy = 1; give_semaphore(x5cp_sem);
 }
 static void x5_win_write(uint32_t t)   /* okno 383D4/DC hned (MMIO + stin, jako x4_force / Canon FUN_ff290c80) */
 {
@@ -7881,7 +7884,8 @@ const struct lvfix_dbg *lvfix_get_dbg(int ver) { return ver == LVFIX_DBG_VER && 
 static void sslt_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; hk_calls[0]++; sslt_hook_b(regs, stack, pc); }
 static void engio_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return;
     uint32_t xa;
-    if ((regs[0] == 0xC0F383D4u || regs[0] == 0xC0F383DCu) && (xa = x5_act()) >= 3270u && xa <= 3273u) {   /* X5T8b: okno leve/prave dlazdice (crop_rec pise levou); X5T9: x5_wt */
+    if ((regs[0] == 0xC0F383D4u || regs[0] == 0xC0F383DCu) && (xa = x5_wm) >= 3270u && xa <= 3273u
+        && crop_preset_index == 3 && (uint32_t)crop_x5_w == xa) {   /* X5T12 R2: predpocitany rezim (m0_tick) + levna ziva kontrola (prepnuti presetu), ne x5_act() ~470×/snimek */   /* X5T8b: okno leve/prave dlazdice (crop_rec pise levou); X5T9: x5_wt */
         uint32_t x1 = ((xa == 3270u) ? x5_win_tile() : x5_wt) ? 349u : 29u, x2 = x1 + 507u;
         regs[1] = (regs[0] == 0xC0F383D4u) ? (0x822A8000u | x1) : (0x85428000u | x2); x5_wsub++; }
     if (RECORDING) return;   /* PL64: za REC hned (jako FIRE_BETA: engio za REC nic) — Canon okno +130 us od 28.09. */
