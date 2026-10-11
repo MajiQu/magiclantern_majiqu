@@ -5206,6 +5206,7 @@ static void fg_line(const fg_e *e, uint32_t w)
 /* msg_queue_count: dryos.h */
 extern int beep_enabled;
 extern char *get_config_preset_name(void);
+extern int GetBatteryLevel(void), GetBatteryPerformance(void);
 static volatile uint32_t fx95_pidx0 = 0xFFFFFFFFu;   /* index kruhu props pri 1. udalosti vypinace */
 #define FX95_PN 0x401u
 static int fx95_qc(uint32_t h) { uint32_t c = 0; if (h < 0x1000u || h >= 0x20000000u) return -1; if (msg_queue_count((struct msg_queue *)h, &c)) return -2; return (int)c; }
@@ -5220,9 +5221,11 @@ static int fx95_props(char *b, int n, uint32_t from, uint32_t cnt)   /* zaznamy 
 }
 static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni pravidlo 4) */
 {
-    return snprintf(b, n, "FX95 KONFIG | beep canon %d ml %d | raw %d | lvfix %d eeko %d | fbneg %d | preset %s",
+    /* FX96 (11.10.): + baterie % / vykon (PROP_BATTERY_REPORT), teplota EFIC raw (PROP_EFIC_TEMP), Auto cleaning (sweep mode 0x26700+0x244: 1 = Enable)
+     * — dioda dnes rano ~65 %, odpoledne 1/25 pri stejnem kodu ⇒ podminky prostredi do logu, ne z pameti */
+    return snprintf(b, n, "FX95 KONFIG | beep canon %d ml %d | raw %d | lvfix %d eeko %d | fbneg %d | preset %s | FX96 bat %d%% perf %d teplota %d C autoclean %d",
                     (int)MEM(0x26878u), beep_enabled, raw_lv_is_enabled(), (int)lvfix_cfg, (int)eekocrop_cfg, (int)MEM(0x32334u + 0x2Cu),
-                    get_config_preset_name() ? get_config_preset_name() : "-");
+                    get_config_preset_name() ? get_config_preset_name() : "-", GetBatteryLevel(), GetBatteryPerformance(), (int)efic_temp * 60 / 100 - 65, (int)MEM(0x26700u + 0x244u));
 }
 /* volat z rl_task (fg_owner = rl_task): v okne vypinani hned zapsat nove operace */
 static void fg_step(void)
