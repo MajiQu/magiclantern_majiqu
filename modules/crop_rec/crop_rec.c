@@ -3023,10 +3023,17 @@ static void cm_sync(void)
     cm_57w[cm_ar & 3], cm_57h[cm_ar & 3], cm_arn[cm_ar & 3], cm_57w[cm_ar & 3] * 3, cm_57h[cm_ar & 3])
 #define cm_help11(info) MENU_SET_HELP("3264x%d · %s · 23.976 fps · 1:1 crop, camera zoom x5", CM_P11.h, CM_P11.as)   /* CM54 */
 
+/* CM55 (user 11.10.): poradi v menu OFF / 1x1 / 1x3 / 3x3. Ulozena hodnota crop.cm_mode beze zmeny (0 OFF, 1 1x3, 2 3x3, 3 1x1);
+ * menu ukazuje cm_mode_ui (jen RAM) ⇒ seznam (pickbox) i listovani maji stejne poradi. */
+static int cm_mode_ui = 0;
+static const int cm_ui2m[4] = { 0, 3, 1, 2 };
+static int cm_m2ui(int m) { return m == 3 ? 1 : m == 1 ? 2 : m == 2 ? 3 : 0; }
 static MENU_SELECT_FUNC(cm_mode_select)
 {
-    int m = cm_mode + delta; while (m < 0) m += 4; while (m > 3) m -= 4;   /* OFF / 1x3 / 3x3 / 1x1 (CM54) */
-    cm_mode = m;
+    int p = cm_m2ui(cm_mode) + delta;   /* CM55: listuje se v poradi menu */
+    while (p < 0) p += 4;
+    while (p > 3) p -= 4;
+    cm_mode = cm_ui2m[p]; cm_mode_ui = p;
     cm_sync();
     cm_mlv_set();
 }
@@ -3081,6 +3088,7 @@ static void cm_raw_find(void)
 }
 static MENU_UPDATE_FUNC(cm_main_update)
 {
+    cm_mode_ui = cm_m2ui(cm_mode);   /* CM55 */
     cm_sync();
     if (!cm_mode) { MENU_SET_VALUE("OFF"); MENU_SET_ENABLED(0); MENU_SET_HELP("OFF = sensor set by the old Presets menu."); return; }
     /* podmenu jen pro rezim (jako EOSM) */
@@ -3202,9 +3210,9 @@ static struct menu_entry cm_menu[] =
 {
     {
         .name       = "Crop mood",
-        .priv       = &cm_mode,
+        .priv       = &cm_mode_ui,   /* CM55: poradi menu; ulozeny cm_mode meni cm_mode_select */
         .max        = 3,
-        .choices    = CHOICES("OFF", "1x3", "3x3", "1x1"),   /* CM54: 1x1 = 3.3K */
+        .choices    = CHOICES("OFF", "1x1", "1x3", "3x3"),   /* CM54/CM55: 1x1 = 3.3K */
         .select     = cm_mode_select,
         .update     = cm_main_update,
         .depends_on = DEP_LIVEVIEW | DEP_MOVIE_MODE,
