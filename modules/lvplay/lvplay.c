@@ -223,6 +223,13 @@ static CONFIG_INT("lvplay.playbtn", pl_playbtn, 1); static volatile int pl_req_k
 static volatile int pl_ap_moved = 0; static volatile uint8_t pl_ap_orig = 0;   /* PL21: puvodni clona (vratit na konci) */
 static volatile int pl_hold_dir = 0; static volatile uint32_t pl_hold_t0 = 0, pl_dial_n[2];   /* PL8: drzeni joysticku ⇒ zrychlene posouvani; kolecka pres expozici */   /* PL7: po konci proudu klavesy hned volne (kos/menu nesel ~4 s) */
 #define PL_T(tag) SP("CAS %s: %d ms od Prehrat\n", tag, (int)((uint32_t)get_ms_clock() - pl_tq0))   /* ML src/tasks.c (exportovano) */
+/* PK1 (11.10.2026, bisekce DIODY po vypnuti): S6T (STABLE_6) 9/9 ciste a B1 (FX95D, lvplay = prazdna nahrazka) 8/8 ciste se stejnym
+ * nastavenim (Beep ON, SD OC 160, RAW, 1x3) ⇒ dioda potrebuje lvplay. Mimo prehravani lvplay dela jen: pl_tick z rl_task lvfix 10×/s
+ * (sd_watchdog = zapis do ovladace SD pri zamku; pl_step = stavovy automat + pl_rescan CF pri otevreni menu; pl_draw), klavesove CBR,
+ * pl_power pri vypinaci (jen promenne). A/B PREPINACE v menu (0 = normal = PB12): tick 1 = nic, 2 = bez sd_watchdog, 3 = bez pl_step+pl_draw;
+ * klavesy 1 = CBR hned vraci 1. Prehravac s tick 1/3 nefunguje (test). */
+static CONFIG_INT("lvplay.ko_tick", pl_ko_tick, 0);
+static CONFIG_INT("lvplay.ko_keys", pl_ko_keys, 0);
 static CONFIG_INT("lvplay.mute", pl_mute, 0);   /* AU2: ztlumeno tlacitkem nad RATE (Creative photo), drzi do odtlumeni (i po vypnuti) */
 static int pl_snd = 5;   /* AU1: zvuk 0 = VYP, 1..5 hlasitost (5 = Canon pri prehravani WAV, FF139138) */
 static int pl_menu_sel = 0, pl_rt = 1, pl_loop = 0, pl_osd = 0;   /* PU6: vychozi OSD = auto skryti (user) */
@@ -2457,6 +2464,7 @@ static void pl_stall_check(uint32_t now)
 static unsigned int pl_keypress_raw(unsigned int raw)
 {
     struct event *e = (struct event *)raw;
+    if (pl_ko_keys) return 1;   /* PK1 */
     if (!lf || !pl_on || !e || (pl_keys_free && pl_on)) return 1;
     if (e->type == 0) pl_rawk[pl_nrawk++ & 15u] = (uint32_t)e->param;
     if (e->type == 0 && e->param == PL_BGMT_CREATIVE && pl_streaming) {   /* mute ZAP/VYP, drzi do odtlumeni */
@@ -2466,7 +2474,7 @@ static unsigned int pl_keypress_raw(unsigned int raw)
 }
 static unsigned int pl_keypress(unsigned int key)
 {
-    if (!lf) return 1;   /* bez lvfix nic */
+    if (!lf || pl_ko_keys) return 1;   /* bez lvfix nic; PK1 A/B */
     if (pl_keys_free && pl_on) return 1;   /* PL20: jen do konce sezeni (PL19: zustalo 1 ⇒ dalsi PLAY = Canon / mlv_play) */
     if (pl_on && key) pl_keys[pl_nkeys++ & 15u] = key;   /* PL6: ktere klavesy prichazeji (kolecka/Q nefungovaly) */
     if (!pl_on && xs_on && key) return 0;   /* PX2: prepinani rezimu pod „Loading“ */
@@ -2609,6 +2617,10 @@ static struct menu_entry lvplay_menu[] = {
         { .name = "Loop",   .priv = &pl_loop, .max = 1, .choices = CHOICES("OFF", "ON"), .help = "OFF: stops on the last frame (SET = play again)." },
         { .name = "SD clock",  .priv = &pl_sdclk, .max = 2, .choices = CHOICES("160 MHz (OC)", "96 MHz playback", "TEST 160 alt"), .help = "Reading .M00 from SD at 160 MHz causes errors (1-3 s recovery each).", .help2 = "96 MHz only during playback, back to 160 MHz for recording." },
         { .name = "CPU usage", .priv = &show_cpu_usage_flag, .max = 3, .choices = CHOICES("OFF", "Percentage", "Busy tasks (ABS)", "Busy tasks (REL)"), .help = "Same as Debug > Show CPU usage." },
+        { .name = "A/B tick (power-off test)", .priv = &pl_ko_tick, .max = 3, .choices = CHOICES("normal", "off (nothing)", "no SD watchdog", "no step+draw"),
+          .help = "TEST for the red LED after power off: what lvplay does 10x/s outside playback.", .help2 = "normal = as before. off/no step: the player does not work." },
+        { .name = "A/B keys (power-off test)", .priv = &pl_ko_keys, .max = 1, .choices = CHOICES("normal", "off"),
+          .help = "TEST for the red LED after power off: lvplay key handlers return at once." },
         { .name = "OSD",      .priv = &pl_osd, .max = 2, .choices = CHOICES("auto hide", "basic", "+ help"), .help = "INFO during playback cycles: basic, + help, auto hide.", .help2 = "Auto hide: bars show on any key or pause, fade after 2.5 s, hide after 4 s." },
         MENU_EOL } },
 };
@@ -2696,7 +2708,7 @@ static void sd_watchdog(uint32_t now)
     pl_sd_fix(); sd_wd_n++; sd_wd_t = now;
     if (sd_wd_n <= 20u) { char t[64]; snprintf(t, sizeof(t), "PB11 SD zamek odemknut #%d t=%d", (int)sd_wd_n, (int)now); pl_wlog(t); }
 }
-static void pl_tick(uint32_t now) { if (pl_pwr_ev) return; sd_watchdog(now); pl_step(now); pl_draw(now); if (pl_ttick) pl_ttick(now); }   /* PB12: po vypinaci nic (ani kresleni) */   /* z rl_task lvfix (10×/s); lvtest: tick testu */
+static void pl_tick(uint32_t now) { if (pl_pwr_ev || pl_ko_tick == 1) return; if (pl_ko_tick != 2) sd_watchdog(now); if (pl_ko_tick != 3) { pl_step(now); pl_draw(now); } if (pl_ttick) pl_ttick(now); }   /* PK1: A/B */   /* PB12: po vypinaci nic (ani kresleni) */   /* z rl_task lvfix (10×/s); lvtest: tick testu */
 static struct lvfix_client pl_client = {   /* .log az pl_mem_once */
     .tick = pl_tick, .release = pl_gui_release, .shutdown = pl_shutdown_now, .power = pl_power,   /* FX11, FX35 */
     .log_cap = PL_LOG_SZ, .log_len = &ser_sn, .log_flush = ser_flush,
@@ -2713,6 +2725,8 @@ static unsigned int lvplay_init(void)
 MODULE_CONFIGS_START()
     MODULE_CONFIG(pl_playbtn)   /* PL15 */
     MODULE_CONFIG(pl_mute)      /* AU2 */
+    MODULE_CONFIG(pl_ko_tick)   /* PK1 */
+    MODULE_CONFIG(pl_ko_keys)   /* PK1 */
 MODULE_CONFIGS_END()
 
 MODULE_CBRS_START()
