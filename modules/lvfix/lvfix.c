@@ -326,24 +326,43 @@ static inline uint32_t x5_ph(void) { return (&crop_x5_phase) ? (uint32_t)crop_x5
 #define DEVA_BASE_X5 0x4C580000u   /* = DEVA_BASE / DEVB_BASE (definovane az u pya_apply) */
 #define DEVB_BASE_X5 0x51680000u
 /* X5T10 kopie: ML edmac_copy_rectangle_adv (kanaly 0x19/0x11 jako mlv_lite za REC), ve vlastni uloze (semafor nejde z preruseni); za REC NE (mlv_lite drzi kanaly). */
-extern void *edmac_copy_rectangle_adv(void *dst, void *src, int src_width, int src_x, int src_y, int dst_width, int dst_x, int dst_y, int w, int h) __attribute__((weak));
+/* X5T11 (FX117: KAZDA kopie = „EDMAC timeout“ 1 s, n 16 / skip 168; SetEDmac 0x19/0x11 spravne) ⇒ jako mlv_lite: zamek prostredku EDMAC
+ * (edmac_memcpy_res_lock = LockEngineResources kanalu 0x19/0x11 + spojeni 6) KOLEM kazde kopie (drzet jen ~ms ⇒ mlv_lite se pri REC nezablokuje),
+ * vlastni cekani 100 ms bez NotifyBox, pri timeoutu AbortEDmac obou kanalu (FX117 je nechaval viset). */
+extern void *edmac_copy_rectangle_cbr_start(void *dst, void *src, int src_width, int src_x, int src_y, int dst_width, int dst_x, int dst_y, int w, int h, void (*cbr_r)(void *), void (*cbr_w)(void *), void *cbr_ctx) __attribute__((weak));
+extern void edmac_copy_rectangle_adv_cleanup(void) __attribute__((weak));
+extern void edmac_memcpy_res_lock(void) __attribute__((weak));
+extern void edmac_memcpy_res_unlock(void) __attribute__((weak));
 static volatile uint32_t x5_cur_t = 0, x5_cur_po = 0, x5cp_src = 0, x5cp_dst = 0, x5cp_x = 0, x5cp_busy = 0, x5cp_n = 0, x5cp_skip = 0, x5cp_fail = 0, x5cp_last = 0, x5cp_max = 0;
-static void *x5cp_sem = 0;
+static volatile uint32_t x5cp_flag = 0, x5cp_to = 0, x5cp_lk_last = 0, x5cp_lk_max = 0, x5cp_min = 0xFFFFFFFFu;
+static void *x5cp_sem = 0, *x5cp_done = 0;
+static void x5cp_rcbr(void *c) { (void)c; x5cp_flag = 1; give_semaphore(x5cp_done); }
+static void x5cp_wcbr(void *c) { (void)c; }
 static void x5cp_task(void)
 {
     while (1) {
         if (take_semaphore(x5cp_sem, 0) != 0) continue;   /* bez timeoutu: po vypinaci zadna cinnost (hak job ma fx_pwr_ev) */
         uint32_t t0 = (uint32_t)get_us_clock();
-        void *r = edmac_copy_rectangle_adv((void *)x5cp_dst, (void *)x5cp_src, 6528, (int)x5cp_x, 0, 6528, (int)x5cp_x, 0, 2560, 768);
-        uint32_t dt = (uint32_t)get_us_clock() - t0;
-        x5cp_last = dt; if (dt > x5cp_max) x5cp_max = dt;
-        if (r) x5cp_n++; else x5cp_fail++;
+        edmac_memcpy_res_lock();
+        uint32_t t1 = (uint32_t)get_us_clock(); x5cp_lk_last = t1 - t0; if (x5cp_lk_last > x5cp_lk_max) x5cp_lk_max = x5cp_lk_last;
+        x5cp_flag = 0;
+        void *r = edmac_copy_rectangle_cbr_start((void *)x5cp_dst, (void *)x5cp_src, 6528, (int)x5cp_x, 0, 6528, (int)x5cp_x, 0, 2560, 768, x5cp_rcbr, x5cp_wcbr, 0);
+        if (r) {
+            uint32_t tw = (uint32_t)get_us_clock();
+            while (!x5cp_flag && (uint32_t)get_us_clock() - tw < 100000u) take_semaphore(x5cp_done, 20);   /* stare „give“ jen probudi smycku */
+            if (!x5cp_flag) { AbortEDmac(0x19u); AbortEDmac(0x11u); x5cp_to++; }
+            else x5cp_n++;
+            edmac_copy_rectangle_adv_cleanup();
+        } else x5cp_fail++;
+        edmac_memcpy_res_unlock();
+        uint32_t dt = (uint32_t)get_us_clock() - t1;
+        x5cp_last = dt; if (dt > x5cp_max) x5cp_max = dt; if (dt < x5cp_min) x5cp_min = dt;
         x5cp_busy = 0;
     }
 }
 static void x5cp_kick(void)   /* z haku startu develop jobu k: develop k-1 je hotovy; kopie nezapisovane pulky (k-1 buffer → k buffer) */
 {
-    if (RECORDING || !x5cp_sem || x5cp_busy || !&edmac_copy_rectangle_adv) { x5cp_skip++; return; }
+    if (RECORDING || !x5cp_sem || x5cp_busy || !&edmac_copy_rectangle_cbr_start || !&edmac_memcpy_res_lock) { x5cp_skip++; return; }
     uint32_t po = x5_cur_po & 1u;
     x5cp_dst = (po ? DEVB_BASE_X5 : DEVA_BASE_X5) + 0x2000u;
     x5cp_src = (po ? DEVA_BASE_X5 : DEVB_BASE_X5) + 0x2000u;

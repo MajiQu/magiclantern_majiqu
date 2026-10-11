@@ -321,7 +321,9 @@ static void m0_write(uint32_t r6, uint32_t now)
         m += snprintf(b + m, sizeof(b) - m, "X5T9 AW7 A %d B %d c7 %d tof %d %d wt %d | AWD vystupA L %d R %d vystupB L %d R %d | j0 mimo %d | dt AW7->AWD %d..%d us | ev",
             (int)x5_w7[0], (int)x5_w7[1], (int)x5_c7, (int)x5_tof[0], (int)x5_tof[1], (int)x5_wt, (int)x5_dq[0][0], (int)x5_dq[0][1], (int)x5_dq[1][0], (int)x5_dq[1][1],
             (int)x5_j0bad, (int)(x5_dtmin == 0xFFFFFFFFu ? -1 : (int)x5_dtmin), (int)x5_dtmax);
-        m += snprintf(b + m, sizeof(b) - m, " | X5T10 kopie n %d skip %d fail %d posledni %d max %d us fn %d", (int)x5cp_n, (int)x5cp_skip, (int)x5cp_fail, (int)x5cp_last, (int)x5cp_max, &edmac_copy_rectangle_adv ? 1 : 0);
+        m += snprintf(b + m, sizeof(b) - m, " | X5T11 kopie ok %d timeout %d skip %d fail %d trvani %d..%d (posl %d) us zamek posl %d max %d us fn %d",
+            (int)x5cp_n, (int)x5cp_to, (int)x5cp_skip, (int)x5cp_fail, (int)(x5cp_min == 0xFFFFFFFFu ? -1 : (int)x5cp_min), (int)x5cp_max, (int)x5cp_last, (int)x5cp_lk_last, (int)x5cp_lk_max,
+            (&edmac_copy_rectangle_cbr_start && &edmac_memcpy_res_lock) ? 1 : 0);
         for (uint32_t q = (x5_evn > 32u ? x5_evn - 32u : 0u); q < x5_evn; q++) { uint8_t e = x5_ev[q & 31u];
             if (e & 0x80u) m += snprintf(b + m, sizeof(b) - m, " W%s%s", (e & 2u) ? "B" : "A", (e & 1u) ? "R" : "L");   /* %c v DryOS snprintf tiskne 1. argument (FX116) */
             else m += snprintf(b + m, sizeof(b) - m, " D%s%s%s", (e & 4u) ? "B" : "A", (e & 2u) ? "B" : "A", (e & 1u) ? "R" : "L"); }
@@ -379,7 +381,7 @@ static void m0_tick(uint32_t now)   /* rl_task 10×/s */
 {
     x5t0_on = (&crop_preset_index && crop_preset_index == 3) ? 1u : 0u;   /* X5T0: 3.3K vybrany */
     x5_te2_tick();   /* X5T1 (pred hradly M0: bezi i bez debug zaznamu) */
-    if (!x5cp_sem && x5_act() == 3273u) { x5cp_sem = create_named_semaphore("lvfix_x5cp", 0); if (x5cp_sem) task_create("lvfix_x5cp", 0x1a, 0x1000, x5cp_task, 0); }   /* X5T10: uloha az pri 1. pouziti */
+    if (!x5cp_sem && x5_act() == 3273u) { x5cp_done = create_named_semaphore("lvfix_x5cd", 0); x5cp_sem = create_named_semaphore("lvfix_x5cp", 0); if (x5cp_sem && x5cp_done) task_create("lvfix_x5cp", 0x1a, 0x1000, x5cp_task, 0); }   /* X5T10: uloha az pri 1. pouziti */
     x5_hist_tick();  /* X5T1b: okno histogramu kazdy tik (novy ctx po restartu LV) */
     x5_bars_tick(now);   /* X5T2: cerne pruhy */
     x5r_tick(now);       /* X5T2b: osa prechodu */
