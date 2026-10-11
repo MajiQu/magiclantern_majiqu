@@ -34,6 +34,9 @@ static const m0_reg_t m0_regs[] = {
     { 0xC0F110C0u, 0, "110C0 LCD zdroj" }, { 0xC0F110D8u, 0, "110D8 vyber zdroje" }, { 0xC0F11928u, 0, "11928 orez" },
     { 0xC0F1192Cu, 0, "1192C orez" }, { 0xC0F11930u, 0, "11930 orez x0y0" }, { 0xC0F11934u, 0, "11934 orez x1y1" },
     { 0xC0F11938u, 0, "11938 orez" }, { 0xC0F1193Cu, 0, "1193C orez" }, { 0xC0F11940u, 0, "11940 orez" }, { 0xC0F11944u, 0, "11944 orez" },
+    /* X5T0 (11.10.): sirkove zavisle vystupy SSLT (W_SET §2, predikce nativ 299/298/300) */
+    { 0xC0F38078u, 0, "38078 SSLT W" }, { 0xC0F3807Cu, 0, "3807C SSLT W" }, { 0xC0F38084u, 0, "38084 SSLT W" },
+    { 0xC0F380A0u, 0, "380A0 SSLT W" }, { 0xC0F380A4u, 0, "380A4 SSLT W" },
 };
 #define M0_NR (sizeof(m0_regs) / sizeof(m0_regs[0]))
 
@@ -64,7 +67,7 @@ static const m0_pred_t m0_pred[] = {
               { 0xC0F4204Cu, 0x0316012Au }, { 0xC0F04A10u, 0x03000900u }, { 0xC0F07150u, 0x538u }, { 0x000567E4u, 784u }, { 0x00056934u, 792u }, { 0x000329F8u, 0x563u }
     { 0x056601EBu, "nativ x5 (R11 ref.)", { M0_X5, { 0xC0F383D4u, 0x02080261u }, { 0, 0 } } },
     { 0x076A01C3u, "3.3K x5 (R11)", { M0_X5, { 0xC0F0713Cu, 0x76Au }, { 0xC0F06014u, 0x848u }, { 0xC0F06008u, 0x01D701D7u }, { 0xC0F38024u, 0x05630357u },
-      { 0xC0F383D4u, 0x81448145u }, { 0xC0F383DCu, 0x845C8270u }, { 0xC0F04410u, 0x07671768u }, { 0, 0 } } },
+      { 0xC0F383D4u, 0x822A8129u }, { 0xC0F383DCu, 0x85428254u } /* X5C1 */, { 0xC0F04410u, 0x07671768u }, { 0, 0 } } },
     { 0x070001EBu, "3.5K x5 CENTER_Z (R11)", { M0_X5, { 0xC0F0713Cu, 0x700u }, { 0xC0F04410u, 0x06FD1998u }, { 0, 0 } } },
 };
 #define M0_NP (sizeof(m0_pred) / sizeof(m0_pred[0]))
@@ -72,6 +75,34 @@ static const m0_pred_t m0_pred[] = {
 #define M0_SEEN 24
 static uint32_t m0_seen[M0_SEEN]; static int m0_nseen = 0;
 static uint32_t m0_cur = 0, m0_since = 0;
+/* ═══ X5T0 (11.10.2026) — PASIVNI zaznam pro 3.3K PLNY ZABER (memory research_2026_10_11_x5_sirka/W_SET.md §4) ═══════════════════
+ * Pred sirsim developem (W 1904/2560/3264) zmerit, co W_SET neumi odvodit: zivy blok SSDEV k5 (pole +0x38..+0x18C — adresy bufferu,
+ * nebo float konstanty? 0x42440000 = 49.0 = pyramida L4 V, 0x48364000 = 186624 = 432² a +0x184 = 432), vsechna SetEDmac v 3.3K
+ * (kanal, adresa, 11 slov deskriptoru: off1a off1b off2a off2b off3 xa xb ya yb xn yn), cely te2 x5 radek dbd4. NIC nezapisuje.
+ * Hradlo: crop_rec preset 3.3K (crop_preset_index 3). sed hak = horka cesta ⇒ jen 1 nacteni priznaku mimo 3.3K. */
+static volatile uint32_t x5t0_on = 0;
+static uint32_t x5_ssd[124], x5_ssd_d = 0, x5_ssd_n = 0, x5_ssd_t = 0;
+#define X5_SED_N 32
+static uint32_t x5_sed_n[X5_SED_N], x5_sed_a[X5_SED_N], x5_sed_fl[X5_SED_N], x5_sed_p[X5_SED_N], x5_sed_w[X5_SED_N][11];
+static void x5t0_ssd(uint32_t *regs)   /* ssd_hook (init LV, vzacne) */
+{
+    if (!x5t0_on && !(&crop_preset_index && crop_preset_index == 3)) return;
+    uint32_t h1, h2, h = ssd_handle(regs[4], &h1, &h2);
+    if (!h) return;
+    uint32_t d = h + 8u;
+    if (MEM(d + 0x150u) != 1152u || MEM(d + 0x144u) != 768u) return;   /* jen slot x5 (k5/k6) */
+    for (uint32_t i = 0; i < 124u; i++) x5_ssd[i] = MEM(d + 4u * i);
+    x5_ssd_d = d; x5_ssd_n++; x5_ssd_t = (uint32_t)get_ms_clock();
+}
+static void x5t0_sed(uint32_t *regs)   /* sed_hook */
+{
+    if (!x5t0_on) return;
+    uint32_t ch = regs[0];
+    if (ch >= X5_SED_N) return;
+    x5_sed_n[ch]++; x5_sed_a[ch] = regs[1]; x5_sed_fl[ch] = regs[3];
+    uint32_t p = regs[2];
+    if (p >= 0x1000u && p < 0x20000000u && !(p & 3u)) { x5_sed_p[ch] = p; for (int k = 0; k < 11; k++) x5_sed_w[ch][k] = MEM(p + 4u * (uint32_t)k); }
+}
 static void m0_val(uint32_t a, uint8_t mem, uint32_t *v)
 {
     *v = (mem || a < 0xC0000000u) ? MEM(a) : (uint32_t)shamem_read(a);
@@ -118,10 +149,26 @@ static void m0_write(uint32_t r6, uint32_t now)
     m += snprintf(b + m, sizeof(b) - m, "\nSSLT hook (FIRE, jen lvfix_on): n %d", (int)ssl_n);
     for (uint32_t i = 0; i < ssl_n && i < SSL_N; i++) m += snprintf(b + m, sizeof(b) - m, " [t %d 6804 %x ds %d S %x +1C %d]", (int)ssl_t[i], (unsigned)ssl_68[i], (int)ssl_ds[i], (unsigned)ssl_src[i], (int)ssl_w[i][7]);
     m += snprintf(b + m, sizeof(b) - m, "\nPREDIKCE: %d OK, %d LISI (!!)\n", ok, bad);
+    if (x5t0_on) {   /* X5T0 */
+        FIO_WriteFile(f, b, m); m = 0;
+        m += snprintf(b + m, sizeof(b) - m, "X5T0 SSDEV slot d %x n %d t %d (+0x000..+0x1EC):", (unsigned)x5_ssd_d, (int)x5_ssd_n, (int)x5_ssd_t);
+        for (uint32_t i = 0; i < 124u; i++) m += snprintf(b + m, sizeof(b) - m, "%s %x", (i & 7u) ? "" : "\n ", (unsigned)x5_ssd[i]);
+        m += snprintf(b + m, sizeof(b) - m, "\nX5T0 te2 dbd4 (+0x00..+0xFC):");
+        for (uint32_t o = 0; o < 0x100u; o += 4u) m += snprintf(b + m, sizeof(b) - m, "%s %x", (o & 0x1Fu) ? "" : "\n ", (unsigned)MEM(0x01E4DBD4u + o));
+        m += snprintf(b + m, sizeof(b) - m, "\nX5T0 SetEDmac (ch n adresa flags desk: off1a off1b off2a off2b off3 xa xb ya yb xn yn):\n");
+        for (int c = 0; c < X5_SED_N; c++) {
+            if (!x5_sed_n[c]) continue;
+            m += snprintf(b + m, sizeof(b) - m, " ch %x n %d a %x fl %x p %x:", c, (int)x5_sed_n[c], (unsigned)x5_sed_a[c], (unsigned)x5_sed_fl[c], (unsigned)x5_sed_p[c]);
+            for (int k = 0; k < 11; k++) m += snprintf(b + m, sizeof(b) - m, " %x", (unsigned)x5_sed_w[c][k]);
+            m += snprintf(b + m, sizeof(b) - m, "\n");
+            if (m > (int)sizeof(b) - 300) { FIO_WriteFile(f, b, m); m = 0; }
+        }
+    }
     FIO_WriteFile(f, b, m); FIO_CloseFile(f);
 }
 static void m0_tick(uint32_t now)   /* rl_task 10×/s */
 {
+    x5t0_on = (&crop_preset_index && crop_preset_index == 3) ? 1u : 0u;   /* X5T0: 3.3K vybrany */
     if (!M0_ON || !DBG(DBG_M0) || !lv || LV_PAUSED || RECORDING || gui_menu_shown() || ser_on || ps.on) { m0_since = 0; return; }
     uint32_t r6 = (uint32_t)shamem_read(0xC0F06804u), key = r6 ^ (lv_dispsize == 10 ? 0x80000000u : 0u);   /* FX4: x10 vlastni zaznam */
     if (key != m0_cur) { m0_cur = key; m0_since = now ? now : 1u; return; }
