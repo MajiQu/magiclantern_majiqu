@@ -114,12 +114,12 @@ static void x5_ssd_hook(uint32_t *regs)   /* ssd_hook (init LV, vzacne). X5T0: s
         uint32_t d = h + 8u;
         if (MEM(d) != 5u || MEM(d + 0x144u) != 768u) continue;   /* slot x5 (k5): rezim 5, vystup V 768 */
         uint32_t w = x5_act(), h150 = MEM(d + 0x150u);
-        if (h150 != 1152u && h150 != w) continue;
-        x5_ssd_pre150 = h150;
         const x5w_t *e = x5w_find(w);
-        if (w && e && h150 == 1152u) {   /* X5T1: H rada (W_SET §2; pro 1904 = x1 slot k1) */
-            MEM(d + 0x13Cu) = w; MEM(d + 0x150u) = w; MEM(d + 0x15Cu) = w; MEM(d + 0x170u) = w; MEM(d + 0x1E4u) = w;
-            for (uint32_t l = 0; l < 5u; l++) MEM(d + 0x40u + l * 0x34u) = (w >> l) << 16;   /* 1904/952/476/238/119, lo16 0 */
+        if (h150 != 1152u && !(e && h150 == e->wp)) continue;
+        x5_ssd_pre150 = h150;
+        if (w && e && h150 == 1152u) {   /* X5T1: H rada (W_SET §2; pro 1904 = x1 slot k1); X5T7: sirka pruchodu wd ≠ roztec wp (jako k7) */
+            MEM(d + 0x13Cu) = e->wd; MEM(d + 0x150u) = e->wp; MEM(d + 0x15Cu) = e->wd; MEM(d + 0x170u) = e->wp; MEM(d + 0x1E4u) = e->wd;
+            for (uint32_t l = 0; l < 5u; l++) MEM(d + 0x40u + l * 0x34u) = (e->wd >> l) << 16;   /* 1904/952/476/238/119, lo16 0 */
             MEM(d + 0x178u) = (MEM(d + 0x178u) & 0xFFFF0000u) | e->l1;                        /* lo = lvlW1 − 12 (k5 584 = 596 − 12; 1904 → 960) */
             /* X5T1c (PYR_LEVEL_FIELDS.md): PADY urovni pyramidy (slovo +0x28 bloku urovne, bloky po 0x34 od +0x38) = (pad + {0,0,12,8,4}) << 16 | {24,12,12,8,4};
              * pad = zarovnani sirky urovne (FUN_0050c464, emulator pyr_emu.py reprodukuje k1–k6). x5 nechal pady x5 (88/44/0/2/3) ⇒ cteni 2032 px = 1778 B
@@ -247,7 +247,8 @@ static void x5_te2_tick(void)
             if (MEM(rw) != 1152u || MEM(rw + 0x08u) != 768u || MEM(rw + 0x28u) != 1152u || MEM(rw + 0x2Cu) != 768u
                 || MEM(rw + 0x38u) != 5u || MEM(rw + 0x3Cu) != 8u || MEM(rw + 0x40u) != 5u || MEM(rw + 0x44u) != 8u || x5t_n >= X5T_N) continue;
             for (int k = 0; k < 13; k++) x5t_sv[x5t_n][k] = MEM(rw + x5t_off[k]);
-            MEM(rw + 0x00u) = want; MEM(rw + 0x04u) = want; MEM(rw + 0x28u) = want;    /* vstup + orez sirka */
+            { const x5w_t *ee = x5w_find(want); uint32_t sw = ee ? ee->sw : want;   /* X5T7: LCD cte cely radek X */
+              MEM(rw + 0x00u) = sw; MEM(rw + 0x04u) = sw; MEM(rw + 0x28u) = sw; }    /* vstup + orez sirka */
             const x5w_t *e = x5w_find(want);   /* X5T2: H decim (0 ÷1, 1 ÷2, 3 ÷4) + frakce ⇒ 720; V totez meritko (V decim jen kdyz sirka po H decim ≤ 1024) */
             MEM(rw + 0x30u) = e->hd; MEM(rw + 0x38u) = e->hn; MEM(rw + 0x3Cu) = e->hdn;
             MEM(rw + 0x34u) = e->vd; MEM(rw + 0x40u) = e->vn; MEM(rw + 0x44u) = e->vdn;
@@ -316,7 +317,8 @@ static void m0_write(uint32_t r6, uint32_t now)
     m += snprintf(b + m, sizeof(b) - m, "\nPREDIKCE: %d OK, %d LISI (!!)\n", ok, bad);
     if (x5t0_on) {   /* X5T0 */
         FIO_WriteFile(f, b, m); m = 0;
-        m += snprintf(b + m, sizeof(b) - m, "X5T5 bb vol %d zapis %d znovu %d pred 38 %x 88 %x | X5T2 bars %d dev_mv %d | X5T1 req %d apl %d te2 %d act %d | sslt stin n %d (ign %d) | ssd sub %d miss %d pred150 %d | te2 radku %d set %d rest %d | hist set %d fix %d now %d,%d,%d,%d\n",
+        m += snprintf(b + m, sizeof(b) - m, "X5T7 job hak %d n %d prava %d leva %d vraceno %d j0 %x j6 %x h85 %x | X5T5 bb vol %d zapis %d znovu %d pred 38 %x 88 %x | X5T2 bars %d dev_mv %d | X5T1 req %d apl %d te2 %d act %d | sslt stin n %d (ign %d) | ssd sub %d miss %d pred150 %d | te2 radku %d set %d rest %d | hist set %d fix %d now %d,%d,%d,%d\n",
+            x5j_ret, (int)x5j_n, (int)x5j_r, (int)x5j_l, (int)x5j_undo, (unsigned)x5j_j0, (unsigned)x5j_j6, (unsigned)x5j_h85,
             &crop_x5_bb ? crop_x5_bb : -1, (int)x5bb_n, (int)x5bb_re, (unsigned)x5bb_pre38, (unsigned)x5bb_pre88, (int)x5b_n, (int)x5_dev_mv, &crop_x5_w_req ? crop_x5_w_req : -1, &crop_x5_w ? crop_x5_w : -1, (int)x5t_w, (int)x5_act(), (int)x5_sl_n, (int)x5_sl_ign, (int)x5_ssd_sub, (int)x5_ssd_miss,
             (int)x5_ssd_pre150, (int)x5t_n, (int)x5t_set, (int)x5t_rest, (int)x5h_set, (int)x5h_fix,
             (int)MEM(MEM(0x2D30Cu) + 0xA0u), (int)MEM(MEM(0x2D30Cu) + 0xA4u), (int)MEM(MEM(0x2D30Cu) + 0xA8u), (int)MEM(MEM(0x2D30Cu) + 0xACu));
@@ -347,9 +349,11 @@ static void m0_write(uint32_t r6, uint32_t now)
      * Otazka: je vyvolany obraz CELY a spravny (pak je chyba jen v LCD vetvi — radkova pamet orezu ~2048 px, FX108)? Bere se buffer, do ktereho se PRAVE NEPISE. */
     uint32_t w = x5_act();
     if (w) {
-        uint32_t a08 = MEM(0xC0F04A08u) & 0x0FFFFFFFu, sz = w * 2u * 768u, A, B;
-        if (w == 3264u) { A = 0x0C580000u; B = 0x11680000u; } else { A = 0x0EE00000u; B = 0x14000000u; }   /* DEVA/DEVB (relokace) / nativ sel 0xD A/B */
+        const x5w_t *de = x5w_find(w); uint32_t sww = de ? de->sw : w;
+        uint32_t a08 = MEM(0xC0F04A08u) & 0x0FFFFFFFu, sz = sww * 2u * 768u, A, B;
+        if (sww == 3264u) { A = 0x0C580000u; B = 0x11680000u; } else { A = 0x0EE00000u; B = 0x14000000u; }   /* DEVA/DEVB (relokace) / nativ sel 0xD A/B */
         uint32_t src = (a08 >= A && a08 < A + sz + 0x10000u) ? B : A;
+        if (de && de->tile) src = 0x0C582000u;   /* X5T7: spolecny buffer X = DEVA_BASE + 0x2000 */
         char fn2[48]; snprintf(fn2, sizeof(fn2), "ML/LOGS/X5DEV%d%s.YUV", (int)w, (&crop_x5_bb && crop_x5_bb) ? "B" : "");
         FILE *g = fio_create(fn2); if (g) { FIO_WriteFile(g, (void *)(src | 0x40000000u), sz); FIO_CloseFile(g); }
         struct vram_info *lv5 = get_yuv422_vram(); uint32_t lcd = lv5 ? (uint32_t)lv5->vram : 0u;   /* ML: aktualne zobrazovany LV buffer */
