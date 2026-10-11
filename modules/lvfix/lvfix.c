@@ -5219,13 +5219,16 @@ static int fx95_props(char *b, int n, uint32_t from, uint32_t cnt)   /* zaznamy 
     }
     return k;
 }
+static int kg_text(char *b, int n);   /* FX97 brana karty (definice u fx_pwr_hook) */
 static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni pravidlo 4) */
 {
     /* FX96 (11.10.): + baterie % / vykon (PROP_BATTERY_REPORT), teplota EFIC raw (PROP_EFIC_TEMP), Auto cleaning (sweep mode 0x26700+0x244: 1 = Enable)
      * — dioda dnes rano ~65 %, odpoledne 1/25 pri stejnem kodu ⇒ podminky prostredi do logu, ne z pameti */
-    return snprintf(b, n, "FX95 KONFIG | beep canon %d ml %d | raw %d | lvfix %d eeko %d | fbneg %d | preset %s | FX96 bat %d%% perf %d teplota %d C autoclean %d",
+    int r = snprintf(b, n, "FX95 KONFIG | beep canon %d ml %d | raw %d | lvfix %d eeko %d | fbneg %d | preset %s | FX96 bat %d%% perf %d teplota %d C autoclean %d",
                     (int)MEM(0x26878u), beep_enabled, raw_lv_is_enabled(), (int)lvfix_cfg, (int)eekocrop_cfg, (int)MEM(0x32334u + 0x2Cu),
                     get_config_preset_name() ? get_config_preset_name() : "-", GetBatteryLevel(), GetBatteryPerformance(), (int)efic_temp * 60 / 100 - 65, (int)MEM(0x26700u + 0x244u));
+    if (r > n - 1) r = n - 1;
+    return r + kg_text(b + r, n - r);
 }
 /* volat z rl_task (fg_owner = rl_task): v okne vypinani hned zapsat nove operace */
 static void fg_step(void)
@@ -5243,7 +5246,7 @@ static void fg_step(void)
             if (k > (int)sizeof(b) - 1) k = (int)sizeof(b) - 1;
             fgb_add(b, k);
             {   /* FX95: efektivni konfigurace + 8 poslednich props dorucenych GUI PRED vypinacem */
-                static char kb[400]; int kk = fx95_konfig(kb, sizeof(kb));
+                static char kb[600]; int kk = fx95_konfig(kb, sizeof(kb));
                 uint32_t i0 = fx95_pidx0;
                 kk += snprintf(kb + kk, sizeof(kb) - kk, " | props idx0 %x pred:", (unsigned)i0);
                 if (i0 != 0xFFFFFFFFu) kk += fx95_props(kb + kk, (int)sizeof(kb) - kk, (i0 + FX95_PN - 8u) % FX95_PN, 8u);
@@ -5303,6 +5306,56 @@ static void fg_step(void)
     }
     done = n;
 }
+/* FX97 BRANA KARTY (11.10.2026, user: „zajistit a overit, ze po vypinaci uz nic STOPROCENTNE nezapise“). MERENI dne: Auto cleaning Disable
+ * (Canon zavira kartu hned po vypinaci) + Card guard (zapis FIOGRD do 200 ms + HP timer) = 6/6 problem (dioda / dalsi boot jen horni LCD),
+ * bez Card guard 1/7; 10.10. vzdy zbyl JINY zdroj (zamek SD 160 MHz / jadro ML .cfg pri SHUT_REQ / Card guard) ⇒ mechanismus = JAKAKOLI
+ * operace ML s kartou v okamziku, kdy ji Canon zavira.
+ * VSECHNY moduly (i lua, mlv_lite, mlv_play, silent…) i jadro ML pristupuji ke karte JEN pres FIO_* jadra ML (nm -u vsech .mo na karte)
+ * a jadro vola Canon FIO VYHRADNE pres veneery „ldr pc,[pc,#-4]; .word <stub>“ — kazdy stub ma v autoexec.bin PRAVE 1 literal
+ * (sken 11.10., baze 0x693B0 = RESTARTSTART 0x69500 − hlavicka 0x150). ⇒ Prepis 10 literalu na nase brany = jedine misto, pres ktere
+ * MUSI projit kazdy pristup ML ke karte. Pred vypinacem brana jen pocita a vola Canon (stejne registry r0–r3, max 4 argumenty);
+ * od vypinace (mimo REC) vraci chybu BEZ volani Canonu (open/create PTR_INVALID ⇒ jadro vrati 0; ostatni −1; FindFirst IS_ERROR).
+ * CloseFile a FindClose zamerne NEBLOKOVAT (uklid otevrenych souboru musi probehnout). Zadny hacek/timer/zapis — jen datovy patch pri bootu. */
+#define KG_N 10
+static const uint32_t kg_tgt[KG_N] = { 0xFF30E470u, 0xFF30E3B4u, 0xFF30E764u, 0xFF30E5C4u, 0xFF30E51Cu,
+                                       0xFF30F070u, 0xFF30F638u, 0xFF30F72Cu, 0xFF30E990u, 0xFF30E674u };
+static const char *const kg_nm[KG_N] = { "create", "open", "write", "read", "remove", "mkdir", "find1", "findn", "size", "seek" };
+static uint32_t kg_lit[KG_N]; static int kg_ret[KG_N] = { -99, -99, -99, -99, -99, -99, -99, -99, -99, -99 };
+static volatile uint32_t kg_on = 0;                 /* 1 = od vypinace, 2 = az po SHUT_REQ (fallback / konec REC) */
+static volatile void *kg_test_task = 0; static int kg_test = -1, kg_inst = 0;
+static volatile uint32_t kg_pass[KG_N], kg_blk[KG_N];
+typedef uint32_t (*kg_fn)(uint32_t, uint32_t, uint32_t, uint32_t);
+#define KG_GATE(i) static uint32_t kg_g##i(uint32_t a, uint32_t b, uint32_t c, uint32_t d) { \
+    if (kg_on || (kg_test_task && (void *)current_task == kg_test_task)) { kg_blk[i]++; return 0xFFFFFFFFu; } \
+    kg_pass[i]++; return ((kg_fn)kg_tgt[i])(a, b, c, d); }
+KG_GATE(0) KG_GATE(1) KG_GATE(2) KG_GATE(3) KG_GATE(4) KG_GATE(5) KG_GATE(6) KG_GATE(7) KG_GATE(8) KG_GATE(9)
+static const kg_fn kg_g[KG_N] = { kg_g0, kg_g1, kg_g2, kg_g3, kg_g4, kg_g5, kg_g6, kg_g7, kg_g8, kg_g9 };
+static void kg_install(void)
+{
+    const uint32_t lo = 0x00069500u, hi = 0x00069500u + 0x74ED0u;   /* .text jadra ML (autoexec.bin bez hlavicky) */
+    for (int i = 0; i < KG_N; i++) {
+        uint32_t hit = 0, n = 0;
+        for (uint32_t a = lo + 4u; a < hi; a += 4u) if (MEM(a) == kg_tgt[i] && MEM(a - 4u) == 0xE51FF004u) { hit = a; n++; }
+        kg_lit[i] = hit;
+        /* PRIMY zapis datoveho slova (ne patch_memory): sloty spravce patchu jsou plne (ui „patch ret 4“ = E_PATCH_TOO_MANY_PATCHES);
+         * jedna 32bit zapis je atomicka ⇒ soubezne volani vidi starou nebo novou adresu, obe platne. Literal se cte datovym cyklem. */
+        if (n == 1u) { MEM(hit) = (uint32_t)kg_g[i]; sync_caches(); kg_ret[i] = (MEM(hit) == (uint32_t)kg_g[i]) ? 0 : -1; }
+        else kg_ret[i] = -(int)(n + 10u);   /* −10 = nenalezeno, −12+ = vic vyskytu ⇒ NEpatchovat */
+        if (kg_ret[i] == 0) kg_inst++;
+    }
+    /* SAMOTEST: jen v teto uloze brana blokuje ⇒ FIO_GetFileSize musi vratit chybu a pripocist blokaci, Canon se nevola */
+    if (kg_ret[8] == 0) { uint32_t sz = 0; kg_test_task = (void *)current_task; int r = FIO_GetFileSize("ML/LOGS/BOOTFIX.TXT", &sz);
+                          kg_test = (r != 0 && kg_blk[8] == 1u) ? 1 : 0; kg_test_task = 0; kg_blk[8] = 0; }
+}
+static int kg_text(char *b, int n)   /* do KONFIG radku */
+{
+    uint32_t p = 0, k = 0; for (int i = 0; i < KG_N; i++) { p += kg_pass[i]; k += kg_blk[i]; }
+    int r = snprintf(b, n, " | FX97 brana %d/%d test %s on %d pruchodu %d blok %d", kg_inst, KG_N, kg_test == 1 ? "OK" : kg_test == 0 ? "SELHAL" : "-", (int)kg_on, (int)p, (int)k);
+    for (int i = 0; i < KG_N && r < n - 24; i++) if (kg_ret[i] != 0) r += snprintf(b + r, n - r, " %s:%d", kg_nm[i], kg_ret[i]);
+    return r;
+}
+/* FX97: FX82 sonda (HP timer pp_tick od vypinace do SHUT_REQ) porusuje feedback-po-vypinaci-zadny-timer — default VYP, 1 = diagnostika */
+static volatile uint32_t __attribute__((used, section(".data"))) fx_pwr_probe = 0;
 static int fx_pwr_ret = -99; static volatile uint32_t fx_pwr_undo = 0;
 static void fx_pwr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
 {
@@ -5310,6 +5363,7 @@ static void fx_pwr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
     if (!e || e->type != 0) return;
     int p = e->param;
     if (p != 95 && p != 91 && p != 89) return;
+    if (!kg_on && !RECORDING) kg_on = 1;   /* FX97: od teto chvile ML na kartu nesahne (brana v jadre ML) — PRVNI, pred cimkoli dalsim */
     if (!fx_pwr_ev) { fg_win_t = (uint32_t)get_ms_clock() | 1u; fg_st0 = fg_state(); fx95_pidx0 = MEM(0x26D48u); }   /* FX49: okno hlidace karty od 1. udalosti vypinace; FX55 stav LV/Shrek */
     /* FX81 (10.10., R3 plan z 08.10.): fx_pwr_ev != 0 = PWR BYPASS vsech hooku FIRE (sslt/engio/edo/rov/sed/ssd/pya/slr/shw) — Canon LV zastavi
      * do 60 ms po vypinaci (FIOGRD lv 0), ale shutreq nikdy neprijde a nase ulohy po ~2 s uz nebezi (Canon smycka s vyssi prioritou mezi koncem LV
@@ -5320,7 +5374,7 @@ static void fx_pwr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
         fx94_as0 = config_autosave; fx94_ad0 = module_autoload_disabled;
         config_autosave = 0; module_autoload_disabled = 1;
     }
-    if (!pp_on && DBG(DBG_CARDGRD)) { pp_on = 1; pp_n = 0; pp_last_beat = pp_beat; pp_beat_n = 0; SetHPTimerAfterNow(100000, pp_tick, pp_tick, 0); }   /* FX82 */
+    if (fx_pwr_probe && !pp_on && DBG(DBG_CARDGRD)) { pp_on = 1; pp_n = 0; pp_last_beat = pp_beat; pp_beat_n = 0; SetHPTimerAfterNow(100000, pp_tick, pp_tick, 0); }   /* FX82 */
     /* HP timery / zbrojeni HW cesty prehravace zastavi cl->power ⇒ pl_fast_stop ⇒ api_hw_fast_stop (nize) */
     /* FX90 (10.10. vecer, user: „jiny pristup“): jediny tvrdy fakt dne = „1x3 LV fix OFF“ v menu ⇒ vypnuti ciste. Diff lvfix_off_tick vs tento hacek:
      * off-cesta vraci VSECHNA ulozena slova te2 (vcetne V desqueeze +34/+40/+44, ktere fx40_te2_restore nechava na FIRE hodnotach), nuluje pripravu
@@ -5579,7 +5633,7 @@ static void bs_task(void *unused)   /* PL43: hlidac kazdych 25 ms — BMP vrstva
     }
 }
 static void bs_end(void) { { int a, m; tasks_count(&a, &m); FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
-    if (f) { char b[400]; int n = snprintf(b, sizeof(b), "CL6 uloh po startu %d/%d (ML %d) | FX76 pamet: malloc %d, AllocateMemory %d\n", a, (int)task_max, m, GetFreeMemForMalloc(), GetFreeMemForAllocateMemory());
+    if (f) { char b[600]; int n = snprintf(b, sizeof(b), "CL6 uloh po startu %d/%d (ML %d) | FX76 pamet: malloc %d, AllocateMemory %d\n", a, (int)task_max, m, GetFreeMemForMalloc(), GetFreeMemForAllocateMemory());
         n += fx95_konfig(b + n, (int)sizeof(b) - n - 2); if (n > (int)sizeof(b) - 2) n = (int)sizeof(b) - 2; b[n++] = '\n';   /* FX95: konfigurace kazdeho startu */
         FIO_WriteFile(f, b, n); FIO_CloseFile(f); } }
     be_dump(); be_remove(); bs_active = 0; if (!gui_menu_shown()) bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); if (bs_fb_off) { if (!fb_by_bounce) canon_gui_enable_front_buffer(0); bs_fb_off = 0; } bars_burst((uint32_t)get_ms_clock()); }
@@ -7382,6 +7436,7 @@ static void rl_task(void *unused)
         if (fb_by_bounce && (int32_t)(now - fb_bounce_until) > 0) { fb_by_bounce = 0; if (!bs_active && !ps.gui_grab) canon_gui_enable_front_buffer(0); }   /* PL42 */
         RLPH(10); ser_step(now);   /* SER1 */
         ser_draw(now);   /* SER1b */
+        if (!kg_on && ml_shutdown_requested && !RECORDING) kg_on = 2;   /* FX97 fallback: SHUT_REQ bez udalosti vypinace / konec REC */
         RLPH(11); if (cl && cl->tick) cl->tick(now);   /* PL1: prehravac (lvplay) — pl_step + pl_draw */
         RLPH(12); m15_step(now);   /* PLAY15 */
         /* PL58: cb_step (diag + auto log CBARnn) vypnut — diagnostika hotova, zbytecna zatez LV */
@@ -7674,6 +7729,7 @@ static unsigned int cam_dump_init(void)
     he_ret  = patch_hook_function(0xFF16AB64u, 0xE92D4010u, &he_hook, "lvfix: FX65 HeadError count");   /* stmdb sp!,{r4,lr} */
     dla_ret = patch_hook_function(0xFF16AB00u, 0xE92D4038u, &dl_hook, "lvfix: FX65 DeadLine A count");  /* stmdb sp!,{r3,r4,r5,lr} */
     dlb_ret = patch_hook_function(0xFF16ABE4u, 0xE5940010u, &dl_hook2, "lvfix: FX66 DeadLine B count");   /* ldr r0,[r4,#0x10] po beq (cache idx 0x3E0) */
+    kg_install();   /* FX97 brana karty — datovy patch 10 literalu veneeru jadra ML + samotest */
     fg_hooks_done = 1; fg_install();   /* FX49 hlidac karty — az posledni (sloty hacku: pri nedostatku selze jen hlidac); DBG: jinak dodatecne z rl_task */
 
     /* R021 — PRVNI BEH VRATIL ins=8 = E_PATCH_OLD_VALUE_MISMATCH ⇒ na 0x5B90
