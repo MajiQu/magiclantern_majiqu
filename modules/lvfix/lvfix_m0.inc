@@ -116,16 +116,33 @@ static void x5_ssd_hook(uint32_t *regs)   /* ssd_hook (init LV, vzacne). X5T0: s
 static const uint8_t x5t_off[13] = { 0x00, 0x04, 0x28, 0x30, 0x34, 0x38, 0x3C, 0x40, 0x44, 0x48, 0x4C, 0x50, 0x54 };
 static uint32_t x5t_rw[X5T_N], x5t_sv[X5T_N][13];
 static volatile uint32_t x5t_n = 0, x5t_set = 0, x5t_rest = 0, x5h_have = 0, x5h_orig[4], x5h_set = 0, x5h_bad = 0;
+static volatile uint32_t x5h_ctx = 0, x5h_fix = 0;
+/* X5T1b: okno histogramu OBNOVOVAT kazdy tik (jako FIRE hist_win_tick v ctl_task). X5T1 ho zapsal jen 1× pred restartem; Canon pri restartu LV
+ * zalozil NOVY ctx (MEM(0x2D30C) 0x6a9e4c → 0x6a9d70) s oknem 0,0,720,480 > vystup 288 r. ⇒ IRQ histogramu (bit 0x80) neprijde ⇒ LCD stoji
+ * (B1525/B1526) ⇒ ResumeLiveView v crop_rec nedobehl ⇒ displej vypnuty + uilock (FX104 test 11.10.). */
+static void x5_hist_tick(void)
+{
+    uint32_t c = MEM(0x2D30Cu);
+    if (c < 0x1000u || c >= 0x20000000u || (c & 3u)) return;
+    volatile uint32_t *hw = (volatile uint32_t *)(c + 0xA0u);
+    if (x5t_w) {
+        if (c != x5h_ctx) { x5h_ctx = c; x5h_have = 0; }
+        if (hw[0] == 0u && hw[1] == 0u && hw[2] == 720u && hw[3] == 287u) return;
+        if (!x5h_have && hw[2] == 0x2D0u && hw[3] <= 480u) { for (int i = 0; i < 4; i++) x5h_orig[i] = hw[i]; x5h_have = 1; }
+        hw[0] = 0u; hw[1] = 0u; hw[2] = 720u; hw[3] = 287u; x5h_fix++;
+    } else if (x5h_have && c == x5h_ctx && hw[0] == 0u && hw[1] == 0u && hw[2] == 720u && hw[3] == 287u) {
+        for (int i = 0; i < 4; i++) hw[i] = x5h_orig[i];
+        x5h_have = 0;
+    }
+}
 static void x5_te2_tick(void)
 {
     uint32_t want = x5t_w;
     if (!RECORDING) want = (&crop_preset_index && crop_preset_index == 3 && &crop_x5_w_req && crop_x5_w_req == 1904) ? 1904u : 0u;
     if (want == x5t_w) return;
-    uint32_t c = MEM(0x2D30Cu); volatile uint32_t *hw = (c >= 0x1000u && c < 0x20000000u && !(c & 3u)) ? (volatile uint32_t *)(c + 0xA0u) : 0;
-    if (x5t_w) {   /* navrat */
+    if (x5t_w) {   /* navrat (okno histogramu vrati x5_hist_tick) */
         for (uint32_t i = 0; i < x5t_n; i++) for (int k = 0; k < 13; k++) MEM(x5t_rw[i] + x5t_off[k]) = x5t_sv[i][k];
-        if (hw && x5h_have) for (int i = 0; i < 4; i++) hw[i] = x5h_orig[i];
-        x5h_have = 0; x5t_n = 0; x5t_w = 0; x5t_rest++;
+        x5t_n = 0; x5t_w = 0; x5t_rest++;
     }
     if (!want) return;
     for (uint32_t ii = 0; ii < 8u; ii++)
@@ -141,11 +158,8 @@ static void x5_te2_tick(void)
             x5t_rw[x5t_n++] = rw;
         }
     if (!x5t_n) return;
-    if (hw) {   /* okno histogramu uvnitr vystupu 720x288 (B1526: jinak bit 0x80 visi ⇒ LCD stoji) */
-        if (hw[2] == 0x2D0u && hw[3] <= 480u) { for (int i = 0; i < 4; i++) x5h_orig[i] = hw[i]; x5h_have = 1; hw[0] = 0u; hw[1] = 0u; hw[2] = 720u; hw[3] = 287u; x5h_set++; }
-        else x5h_bad++;
-    }
     x5t_w = want; x5t_set++;
+    x5h_set++;   /* okno histogramu nastavi x5_hist_tick (hned i kazdy dalsi tik) */
 }
 static void x5t0_sed(uint32_t *regs)   /* sed_hook */
 {
@@ -205,9 +219,9 @@ static void m0_write(uint32_t r6, uint32_t now)
     m += snprintf(b + m, sizeof(b) - m, "\nPREDIKCE: %d OK, %d LISI (!!)\n", ok, bad);
     if (x5t0_on) {   /* X5T0 */
         FIO_WriteFile(f, b, m); m = 0;
-        m += snprintf(b + m, sizeof(b) - m, "X5T1 req %d apl %d te2 %d act %d | sslt stin n %d (ign %d) | ssd sub %d miss %d pred150 %d | te2 radku %d set %d rest %d | hist set %d bad %d now %d,%d,%d,%d\n",
+        m += snprintf(b + m, sizeof(b) - m, "X5T1 req %d apl %d te2 %d act %d | sslt stin n %d (ign %d) | ssd sub %d miss %d pred150 %d | te2 radku %d set %d rest %d | hist set %d fix %d now %d,%d,%d,%d\n",
             &crop_x5_w_req ? crop_x5_w_req : -1, &crop_x5_w ? crop_x5_w : -1, (int)x5t_w, (int)x5_act(), (int)x5_sl_n, (int)x5_sl_ign, (int)x5_ssd_sub, (int)x5_ssd_miss,
-            (int)x5_ssd_pre150, (int)x5t_n, (int)x5t_set, (int)x5t_rest, (int)x5h_set, (int)x5h_bad,
+            (int)x5_ssd_pre150, (int)x5t_n, (int)x5t_set, (int)x5t_rest, (int)x5h_set, (int)x5h_fix,
             (int)MEM(MEM(0x2D30Cu) + 0xA0u), (int)MEM(MEM(0x2D30Cu) + 0xA4u), (int)MEM(MEM(0x2D30Cu) + 0xA8u), (int)MEM(MEM(0x2D30Cu) + 0xACu));
         m += snprintf(b + m, sizeof(b) - m, "X5T0 SSDEV slot d %x n %d t %d (+0x000..+0x1EC):", (unsigned)x5_ssd_d, (int)x5_ssd_n, (int)x5_ssd_t);
         for (uint32_t i = 0; i < 124u; i++) m += snprintf(b + m, sizeof(b) - m, "%s %x", (i & 7u) ? "" : "\n ", (unsigned)x5_ssd[i]);
@@ -228,6 +242,7 @@ static void m0_tick(uint32_t now)   /* rl_task 10×/s */
 {
     x5t0_on = (&crop_preset_index && crop_preset_index == 3) ? 1u : 0u;   /* X5T0: 3.3K vybrany */
     x5_te2_tick();   /* X5T1 (pred hradly M0: bezi i bez debug zaznamu) */
+    x5_hist_tick();  /* X5T1b: okno histogramu kazdy tik (novy ctx po restartu LV) */
     if (!M0_ON || !DBG(DBG_M0) || !lv || LV_PAUSED || RECORDING || gui_menu_shown() || ser_on || ps.on) { m0_since = 0; return; }
     uint32_t r6 = (uint32_t)shamem_read(0xC0F06804u), key = r6 ^ (lv_dispsize == 10 ? 0x80000000u : 0u) ^ (x5_act() ? 0x40000000u : 0u);   /* FX4: x10; X5T1: sirka vlastni zaznam */
     if (key != m0_cur) { m0_cur = key; m0_since = now ? now : 1u; return; }
