@@ -277,14 +277,17 @@ static volatile uint32_t x5t_w = 0;   /* sirka, pro kterou jsou te2 radky prepsa
  * > nativni sel 0xD 0x4A2000 ⇒ pya_apply presune A/B na FIRE oblasti DEVA_BASE 0x4C580000 / DEVB_BASE 0x51680000 (0x880000, kanarek B1469):
  * l1 = +0x178 lo (lvlW1 − 12), pad = slova +0x60/+0x94/+0xC8/+0xFC/+0x130 slotu SSDEV, te2 H decim/frakce, V decim/frakce, platno inst2, vystup LCD. */
 typedef struct { uint32_t w, l1, pad[5], hd, hn, hdn, vd, vn, vdn, i2n, i2d, out; } x5w_t;
-static const x5w_t x5wt[3] = {
+static const x5w_t x5wt[4] = {
+    /* X5T6 (BLACK_BAR_5D3.md): 2048 = HW sirka jednoho pruchodu developem 5D3 (FX109/110: data jen sloupce 0..2047; Bilal EOSM 2868). Pady = nativ x5,
+     * l1 = lvlW1 1044 − 12; LCD H ÷2 → 1024 · 45/64 → 720, V ÷1 · 45/128 → 270; platno 15/16 (1920×720); develop 3,1 MB bez relokace; Black_Bar 2 (cisty pravy okraj). */
+    { 2048u, 1032u, { 0x00580018u, 0x002C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 1u,  45u,  64u, 0u,  45u, 128u, 15u, 16u, 270u },
     { 1904u,  960u, { 0x00680018u, 0x0034000Cu, 0x000C000Cu, 0x00080008u, 0x00040004u }, 1u,  90u, 119u, 1u,   3u,   4u, 1u, 1u, 288u },   /* FX106 zive */
     { 2560u, 1288u, { 0x00580018u, 0x002C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 1u,   9u,  16u, 0u,   9u,  32u, 3u, 4u, 216u },   /* FX107B: LCD jen ~80 % ⇒ v menu vypnuto */
     /* X5T3 (LCD_WIDTH_PATH.md): FX107B pas 63 % = radkova pamet V decim (÷4 ≤ 512 px; 512/816) nebo vstup 2048 px ⇒ V ÷1 a cele svisle zmenseni frakci:
      * H ÷4 → 816 · 15/17 → 720, V ÷1 · 15/68 → 169 (FX62 zije s V frakci 0,176). Zustane-li 63 % ⇒ mez 2048 na vstupu orezu/H decim. */
     { 3264u, 1640u, { 0x00180018u, 0x000C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 3u,  15u,  17u, 0u,  15u,  68u, 10u, 17u, 169u },   /* develop 5,0 MB > 0x4A2000 ⇒ relokace (pya sel 0xD) */
 };
-static inline const x5w_t *x5w_find(uint32_t w) { for (int i = 0; i < 3; i++) if (x5wt[i].w == w) return &x5wt[i]; return 0; }
+static inline const x5w_t *x5w_find(uint32_t w) { for (int i = 0; i < 4; i++) if (x5wt[i].w == w) return &x5wt[i]; return 0; }
 static inline uint32_t x5_act(void)
 {
     if (!&crop_preset_index || crop_preset_index != 3 || !&crop_x5_w) return 0;

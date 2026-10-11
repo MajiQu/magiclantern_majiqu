@@ -223,7 +223,9 @@ static void x5bb_write(void)
 }
 static void x5bb_tick(uint32_t now)
 {
-    if (!(&crop_x5_bb && crop_x5_bb) || x5_act() != 3264u || !lv || LV_PAUSED || RECORDING) { x5bb_t = 0; return; }
+    /* X5T6: Black_Bar 2 automaticky pro 2048 (EEKO ho nuluje jen pri startu LV cesty FUN_01e08b5c ⇒ zapis po startu drzi); 3264 jen s volbou (test) */
+    uint32_t aw = x5_act();
+    if (!(aw == 2048u || (aw == 3264u && &crop_x5_bb && crop_x5_bb)) || !lv || LV_PAUSED || RECORDING) { x5bb_t = 0; x5bb_n = 0; return; }
     if (!x5bb_t) { x5bb_t = now ? now : 1u; return; }
     if (now - x5bb_t < 1000u) return;
     if (!x5bb_n) { x5bb_pre38 = (uint32_t)shamem_read(0xC0F3B038u); x5bb_pre88 = (uint32_t)shamem_read(0xC0F3B088u); x5bb_write(); x5bb_n = 1; return; }
