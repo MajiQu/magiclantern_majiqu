@@ -4410,6 +4410,10 @@ static void ctl_task(void *unused)
         uint32_t now = (uint32_t)get_ms_clock();
         /* FX87: FX86 patch LED jadra po SHUT_REQ vypnut (viz pp_tick) */
         if (prod_task_stop) { sq_step(now); msleep(50); continue; }
+        /* FX100 (11.10.): od vypinace (89 LOCK_OFF / 91 OPEN_SLOT_COVER / 95 START_AS_CHECK) ctl_task JEN SPI — driv az do SHUT_REQ (~2,2 s)
+         * psal do HW/Canon RAM (hist_win_tick, bars_tick, mask_tick, lvfix_off/native_tick, hm_lv_step) prave kdyz Canon zastavuje LV
+         * a zhasina displej. Mereni dne: cim vic nase cinnost po vypinaci, tim jistejsi dioda (Card guard okno 18/18, jen hacky 0/3). */
+        if (fx_pwr_ev) { msleep(50); continue; }
         sq_step(now);   /* FX81: i bez deinitu (shutreq nemusi nikdy prijit) */
         ctl_loops++;
         if (lv && IS13V((uint32_t)shamem_read(0xC0F06804u))) {
@@ -7358,6 +7362,9 @@ static void rl_task(void *unused)
     fg_owner = (void *)current_task;   /* FX49 */
     for (;;) {
         RLPH(0); msleep(100); RLPH(1); pp_beat++;   /* FX68; FX82 tep pro sondu vypnuti */
+        /* FX100: od vypinace rl_task JEN SPI (zadna kontrola zdravi FIRE / lv_bounce / hlidace / klient lvplay / logy / instalace hacku);
+         * jedine: branu karty FX97 zavrit, az skonci REC (vypinac za REC). */
+        if (fx_pwr_ev) { if (!kg_on && !RECORDING) kg_on = 1; continue; }
         ts_install(); fg_install(); fg_step();   /* FX49: hlidac karty (instalace az po zapnuti v lvdbg) — v okne vypinani HNED, pred vsemi ostatnimi kroky */
         RLPH(2); dbg_osd_step((uint32_t)get_ms_clock());   /* DBG OSD */
         int rec = RECORDING ? 1 : 0;
