@@ -279,7 +279,7 @@ static volatile uint32_t x5t_w = 0;   /* sirka, pro kterou jsou te2 radky prepsa
 /* X5T7: sw = sirka SSLT/pyramidy/LCD (cely radek), wd = sirka pruchodu developem (slot +0x13C/+0x15C), wp = roztec vystupu (slot +0x150/+0x170),
  * tile = 0 jeden pruchod, 1 jen prava dlazdice napevno (T7a), 2 strídani dlazdic po snimcich (T7b) — memory research_2026_10_11_x5_sirka/TWO_PASS.md. */
 typedef struct { uint32_t w, l1, pad[5], hd, hn, hdn, vd, vn, vdn, i2n, i2d, out, sw, wd, wp, tile; } x5w_t;
-static const x5w_t x5wt[6] = {
+static const x5w_t x5wt[8] = {
     /* X5T6 (BLACK_BAR_5D3.md): 2048 = HW sirka jednoho pruchodu developem 5D3 (FX109/110: data jen sloupce 0..2047; Bilal EOSM 2868). Pady = nativ x5,
      * l1 = lvlW1 1044 − 12; LCD H ÷2 → 1024 · 45/64 → 720, V ÷1 · 45/128 → 270; platno 15/16 (1920×720); develop 3,1 MB bez relokace; Black_Bar 2 (cisty pravy okraj). */
     { 2048u, 1032u, { 0x00580018u, 0x002C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 1u,  45u,  64u, 0u,  45u, 128u, 15u, 16u, 270u, 2048u, 2048u, 2048u, 0u },
@@ -292,8 +292,12 @@ static const x5w_t x5wt[6] = {
      * pady pro 1984 = pady 3264 (pyr_emu), l1 1000; spolecny buffer X = DEVA_BASE + 0x2000; prava dlazdice x0 = 1280 (presah 704 px). */
     { 3265u, 1000u, { 0x00180018u, 0x000C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 3u,  15u,  17u, 0u,  15u,  68u, 10u, 17u, 169u, 3264u, 1984u, 3264u, 1u },   /* T7a: jen prava napevno */
     { 3266u, 1000u, { 0x00180018u, 0x000C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 3u,  15u,  17u, 0u,  15u,  68u, 10u, 17u, 169u, 3264u, 1984u, 3264u, 2u },   /* T7b: stridani */
+    /* X5T7b (FX112: T7a/T7b = SUM vlevo 0..1983, vystup NEposunut): rozlozit na 1 promennou — 3267 bez posunu (geometrie sirka ≠ roztec dava obraz?),
+     * 3268 jen posun VYSTUPU job+0x18 (+2560 B: obraz z leve casti sceny se presune na sloupce 1280..3263?). */
+    { 3267u, 1000u, { 0x00180018u, 0x000C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 3u,  15u,  17u, 0u,  15u,  68u, 10u, 17u, 169u, 3264u, 1984u, 3264u, 3u },   /* T7c: bez posunu */
+    { 3268u, 1000u, { 0x00180018u, 0x000C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 3u,  15u,  17u, 0u,  15u,  68u, 10u, 17u, 169u, 3264u, 1984u, 3264u, 4u },   /* T7d: jen vystup */
 };
-static inline const x5w_t *x5w_find(uint32_t w) { for (int i = 0; i < 6; i++) if (x5wt[i].w == w) return &x5wt[i]; return 0; }
+static inline const x5w_t *x5w_find(uint32_t w) { for (int i = 0; i < 8; i++) if (x5wt[i].w == w) return &x5wt[i]; return 0; }
 static inline uint32_t x5_act(void)
 {
     if (!&crop_preset_index || crop_preset_index != 3 || !&crop_x5_w) return 0;
@@ -332,9 +336,9 @@ static void x5_job_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
     if (!e || !e->tile || (uint32_t)job < 0x1000u || ((uint32_t)job & 3u)) return;
     x5j_n++;
     for (int k = 0; k < 7; k++) if (x5j_off[k] && job[k] == x5j_wr[k]) { job[k] = x5j_org[k]; x5j_undo++; }   /* neobnoveny job ⇒ vratit */
-    int right = (e->tile == 1) ? 1 : (((job[0] & 0x0FFFFFFFu) >= 0x10000000u) ? 1 : 0);
+    int right = (e->tile == 1 || e->tile == 4) ? 1 : (e->tile == 3) ? 0 : (((job[0] & 0x0FFFFFFFu) >= 0x10000000u) ? 1 : 0);
     for (int k = 0; k < 7; k++) {
-        if (!x5j_off[k]) continue;
+        if (!x5j_off[k] || (e->tile == 4 && k != 6)) continue;   /* X5T7b: tile 4 = jen vystup (k 6) */
         if (right) { x5j_org[k] = job[k]; job[k] = x5j_org[k] + x5j_off[k]; x5j_wr[k] = job[k]; }
         else x5j_wr[k] = 0xFFFFFFFFu;
     }
