@@ -247,7 +247,7 @@ static void x5_te2_tick(void)
             if (MEM(rw) != 1152u || MEM(rw + 0x08u) != 768u || MEM(rw + 0x28u) != 1152u || MEM(rw + 0x2Cu) != 768u
                 || MEM(rw + 0x38u) != 5u || MEM(rw + 0x3Cu) != 8u || MEM(rw + 0x40u) != 5u || MEM(rw + 0x44u) != 8u || x5t_n >= X5T_N) continue;
             for (int k = 0; k < 13; k++) x5t_sv[x5t_n][k] = MEM(rw + x5t_off[k]);
-            { const x5w_t *ee = x5w_find(want); uint32_t sw = ee ? ee->sw : want;   /* X5T7: LCD cte cely radek X */
+            { const x5w_t *ee = x5w_find(want); uint32_t sw = ee ? (ee->lw ? ee->lw : ee->sw) : want;   /* X5T7/X5T8: LCD cte cely radek X */
               MEM(rw + 0x00u) = sw; MEM(rw + 0x04u) = sw; MEM(rw + 0x28u) = sw; }    /* vstup + orez sirka */
             const x5w_t *e = x5w_find(want);   /* X5T2: H decim (0 ÷1, 1 ÷2, 3 ÷4) + frakce ⇒ 720; V totez meritko (V decim jen kdyz sirka po H decim ≤ 1024) */
             MEM(rw + 0x30u) = e->hd; MEM(rw + 0x38u) = e->hn; MEM(rw + 0x3Cu) = e->hdn;
@@ -349,7 +349,7 @@ static void m0_write(uint32_t r6, uint32_t now)
      * Otazka: je vyvolany obraz CELY a spravny (pak je chyba jen v LCD vetvi — radkova pamet orezu ~2048 px, FX108)? Bere se buffer, do ktereho se PRAVE NEPISE. */
     uint32_t w = x5_act();
     if (w) {
-        const x5w_t *de = x5w_find(w); uint32_t sww = de ? de->sw : w;
+        const x5w_t *de = x5w_find(w); uint32_t sww = de ? (de->lw ? de->lw : de->sw) : w;
         uint32_t a08 = MEM(0xC0F04A08u) & 0x0FFFFFFFu, sz = sww * 2u * 768u, A, B;
         if (sww == 3264u) { A = 0x0C580000u; B = 0x11680000u; } else { A = 0x0EE00000u; B = 0x14000000u; }   /* DEVA/DEVB (relokace) / nativ sel 0xD A/B */
         uint32_t src = (a08 >= A && a08 < A + sz + 0x10000u) ? B : A;
