@@ -37,6 +37,11 @@ static const m0_reg_t m0_regs[] = {
     /* X5T0 (11.10.): sirkove zavisle vystupy SSLT (W_SET §2, predikce nativ 299/298/300) */
     { 0xC0F38078u, 0, "38078 SSLT W" }, { 0xC0F3807Cu, 0, "3807C SSLT W" }, { 0xC0F38084u, 0, "38084 SSLT W" },
     { 0xC0F380A0u, 0, "380A0 SSLT W" }, { 0xC0F380A4u, 0, "380A4 SSLT W" },
+    /* X5T1c: pyramida L0 (FUN_0068ff40: 3846C = pitch S+0xCC & 0x7FFF0) + 38434/38444 */
+    { 0xC0F38434u, 0, "38434 pyr" }, { 0xC0F38444u, 0, "38444 pyr" }, { 0xC0F38448u, 0, "38448 pyr L0" }, { 0xC0F3844Cu, 0, "3844C pyr L0" },
+    { 0xC0F38450u, 0, "38450 pyr L0" }, { 0xC0F38454u, 0, "38454 pyr L0" }, { 0xC0F38458u, 0, "38458 pyr L0" }, { 0xC0F3845Cu, 0, "3845C pyr L0" },
+    { 0xC0F38460u, 0, "38460 pyr L0" }, { 0xC0F38464u, 0, "38464 pyr L0" }, { 0xC0F38468u, 0, "38468 pyr L0" }, { 0xC0F3846Cu, 0, "3846C pyr L0 pitch" },
+    { 0xC0F38470u, 0, "38470 pyr L0" }, { 0xC0F38474u, 0, "38474 pyr L0" }, { 0xC0F38478u, 0, "38478 pyr L0" }, { 0xC0F3847Cu, 0, "3847C pyr L0" },
 };
 #define M0_NR (sizeof(m0_regs) / sizeof(m0_regs[0]))
 
@@ -103,6 +108,10 @@ static void x5_ssd_hook(uint32_t *regs)   /* ssd_hook (init LV, vzacne). X5T0: s
             MEM(d + 0x13Cu) = w; MEM(d + 0x150u) = w; MEM(d + 0x15Cu) = w; MEM(d + 0x170u) = w; MEM(d + 0x1E4u) = w;
             for (uint32_t l = 0; l < 5u; l++) MEM(d + 0x40u + l * 0x34u) = (w >> l) << 16;   /* 1904/952/476/238/119, lo16 0 */
             MEM(d + 0x178u) = (MEM(d + 0x178u) & 0xFFFF0000u) | ((w >> 1) + 8u);              /* lo = L1 H + 8 (k5 584 = 576 + 8) */
+            /* X5T1c (PYR_LEVEL_FIELDS.md): PADY urovni pyramidy (slovo +0x28 bloku urovne, bloky po 0x34 od +0x38) = (pad + {0,0,12,8,4}) << 16 | {24,12,12,8,4};
+             * pad = zarovnani sirky urovne (FUN_0050c464, emulator pyr_emu.py reprodukuje k1–k6). x5 nechal pady x5 (88/44/0/2/3) ⇒ cteni 2032 px = 1778 B
+             * (ne nasobek 16) vs zapis 2048 px ⇒ develop nezacal (FX105: 04A08 = start − 1 radek). SSLT W 1920 ⇒ pady 104/52/0/0/0 = x1 slot k1. */
+            if (w == 1904u) { MEM(d + 0x060u) = 0x00680018u; MEM(d + 0x094u) = 0x0034000Cu; MEM(d + 0x0FCu) = 0x00080008u; MEM(d + 0x130u) = 0x00040004u; }
             x5_ssd_sub++;
         }
         for (uint32_t k = 0; k < 124u; k++) x5_ssd[k] = MEM(d + 4u * k);   /* po zasahu = co develop dostal */
@@ -134,6 +143,14 @@ static void x5_hist_tick(void)
         for (int i = 0; i < 4; i++) hw[i] = x5h_orig[i];
         x5h_have = 0;
     }
+}
+/* X5T1c: OUT1 slotu (+0x154, pevne 0x48440000; 1152x768x2 konci 0x485F0000, 1904x768x2 az 0x4870B000) — kdo pouziva pamet ZA nativnim koncem?
+ * Hash 16 bloku po 0x11B00 B (= 0x485F0000..0x4870B000), 2 vzorky (pri zapisu M0 a o 1 s driv) ⇒ meni se = nekdo ji pouziva. */
+static uint32_t x5o_h[2][16]; static volatile uint32_t x5o_n = 0;
+static void x5_out1_hash(int k)
+{
+    for (int b = 0; b < 16; b++) { uint32_t h = 2166136261u, a = 0x485F0000u + (uint32_t)b * 0x11B00u; for (uint32_t i = 0; i < 0x11B00u; i += 256u) h = (h ^ MEM(a + i)) * 16777619u; x5o_h[k][b] = h; }
+    x5o_n++;
 }
 static void x5_te2_tick(void)
 {
@@ -223,6 +240,10 @@ static void m0_write(uint32_t r6, uint32_t now)
             &crop_x5_w_req ? crop_x5_w_req : -1, &crop_x5_w ? crop_x5_w : -1, (int)x5t_w, (int)x5_act(), (int)x5_sl_n, (int)x5_sl_ign, (int)x5_ssd_sub, (int)x5_ssd_miss,
             (int)x5_ssd_pre150, (int)x5t_n, (int)x5t_set, (int)x5t_rest, (int)x5h_set, (int)x5h_fix,
             (int)MEM(MEM(0x2D30Cu) + 0xA0u), (int)MEM(MEM(0x2D30Cu) + 0xA4u), (int)MEM(MEM(0x2D30Cu) + 0xA8u), (int)MEM(MEM(0x2D30Cu) + 0xACu));
+        x5_out1_hash(1);
+        m += snprintf(b + m, sizeof(b) - m, "X5T1c OUT1 ocas 0x485F0000..0x4870B000 (16 bloku, 2 vzorky ~1 s, n %d) zmeneno:", (int)x5o_n);
+        for (int bb = 0; bb < 16; bb++) m += snprintf(b + m, sizeof(b) - m, " %d", x5o_h[0][bb] != x5o_h[1][bb]);
+        m += snprintf(b + m, sizeof(b) - m, " | h1 %x %x %x %x\n", (unsigned)x5o_h[1][0], (unsigned)x5o_h[1][1], (unsigned)x5o_h[1][8], (unsigned)x5o_h[1][15]);
         m += snprintf(b + m, sizeof(b) - m, "X5T0 SSDEV slot d %x n %d t %d (+0x000..+0x1EC):", (unsigned)x5_ssd_d, (int)x5_ssd_n, (int)x5_ssd_t);
         for (uint32_t i = 0; i < 124u; i++) m += snprintf(b + m, sizeof(b) - m, "%s %x", (i & 7u) ? "" : "\n ", (unsigned)x5_ssd[i]);
         m += snprintf(b + m, sizeof(b) - m, "\nX5T0 te2 dbd4 (+0x00..+0xFC):");
@@ -246,6 +267,7 @@ static void m0_tick(uint32_t now)   /* rl_task 10×/s */
     if (!M0_ON || !DBG(DBG_M0) || !lv || LV_PAUSED || RECORDING || gui_menu_shown() || ser_on || ps.on) { m0_since = 0; return; }
     uint32_t r6 = (uint32_t)shamem_read(0xC0F06804u), key = r6 ^ (lv_dispsize == 10 ? 0x80000000u : 0u) ^ (x5_act() ? 0x40000000u : 0u);   /* FX4: x10; X5T1: sirka vlastni zaznam */
     if (key != m0_cur) { m0_cur = key; m0_since = now ? now : 1u; return; }
+    { static uint32_t x5o_since = 0; if (m0_since && now - m0_since >= 2000u && x5o_since != m0_since && x5t0_on) { x5o_since = m0_since; x5_out1_hash(0); } }   /* X5T1c: 1. vzorek ~1 s pred zapisem */
     if (!m0_since || now - m0_since < 3000u) return;
     for (int i = 0; i < m0_nseen; i++) if (m0_seen[i] == key) return;
     if (m0_nseen >= M0_SEEN || !fio_ok()) return;
