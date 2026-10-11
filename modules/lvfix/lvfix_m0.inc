@@ -84,15 +84,68 @@ static volatile uint32_t x5t0_on = 0;
 static uint32_t x5_ssd[124], x5_ssd_d = 0, x5_ssd_n = 0, x5_ssd_t = 0;
 #define X5_SED_N 32
 static uint32_t x5_sed_n[X5_SED_N], x5_sed_a[X5_SED_N], x5_sed_fl[X5_SED_N], x5_sed_p[X5_SED_N], x5_sed_w[X5_SED_N][11];
-static void x5t0_ssd(uint32_t *regs)   /* ssd_hook (init LV, vzacne) */
+static volatile uint32_t x5_ssd_sub = 0, x5_ssd_miss = 0, x5_ssd_pre150 = 0;
+static void x5_ssd_hook(uint32_t *regs)   /* ssd_hook (init LV, vzacne). X5T0: ssd_chk pousti jen rezim 1..3 ⇒ x5 slot (word0 5) hledat primo */
 {
     if (!x5t0_on && !(&crop_preset_index && crop_preset_index == 3)) return;
-    uint32_t h1, h2, h = ssd_handle(regs[4], &h1, &h2);
-    if (!h) return;
-    uint32_t d = h + 8u;
-    if (MEM(d + 0x150u) != 1152u || MEM(d + 0x144u) != 768u) return;   /* jen slot x5 (k5/k6) */
-    for (uint32_t i = 0; i < 124u; i++) x5_ssd[i] = MEM(d + 4u * i);
-    x5_ssd_d = d; x5_ssd_n++; x5_ssd_t = (uint32_t)get_ms_clock();
+    uint32_t hs[2] = { 0u, 0u }, b = MEM(SSD_OBJP);
+    if (regs[4] >= 0x1000u && regs[4] < 0x20000000u && !(regs[4] & 3u)) hs[0] = MEM(regs[4] + 0xCu);
+    if (b >= 0x1000u && b < 0x20000000u && !(b & 3u)) hs[1] = MEM(b + 0xCu);
+    for (int i = 0; i < 2; i++) {
+        uint32_t h = hs[i];
+        if (h < 0x1000u || h >= 0x20000000u || (h & 3u)) continue;
+        uint32_t d = h + 8u;
+        if (MEM(d) != 5u || MEM(d + 0x144u) != 768u) continue;   /* slot x5 (k5): rezim 5, vystup V 768 */
+        uint32_t w = x5_act(), h150 = MEM(d + 0x150u);
+        if (h150 != 1152u && h150 != w) continue;
+        x5_ssd_pre150 = h150;
+        if (w && h150 == 1152u) {   /* X5T1: H rada (W_SET §2; pro 1904 = x1 slot k1) */
+            MEM(d + 0x13Cu) = w; MEM(d + 0x150u) = w; MEM(d + 0x15Cu) = w; MEM(d + 0x170u) = w; MEM(d + 0x1E4u) = w;
+            for (uint32_t l = 0; l < 5u; l++) MEM(d + 0x40u + l * 0x34u) = (w >> l) << 16;   /* 1904/952/476/238/119, lo16 0 */
+            MEM(d + 0x178u) = (MEM(d + 0x178u) & 0xFFFF0000u) | ((w >> 1) + 8u);              /* lo = L1 H + 8 (k5 584 = 576 + 8) */
+            x5_ssd_sub++;
+        }
+        for (uint32_t k = 0; k < 124u; k++) x5_ssd[k] = MEM(d + 4u * k);   /* po zasahu = co develop dostal */
+        x5_ssd_d = d; x5_ssd_n++; x5_ssd_t = (uint32_t)get_ms_clock();
+        return;
+    }
+    x5_ssd_miss++;
+}
+/* X5T1 te2 radky x5 + okno histogramu: zapis HNED pri volbe v menu (EEKO radek prebira az pri initu), navrat pri nativ / mimo 3.3K. */
+#define X5T_N 6
+static const uint8_t x5t_off[13] = { 0x00, 0x04, 0x28, 0x30, 0x34, 0x38, 0x3C, 0x40, 0x44, 0x48, 0x4C, 0x50, 0x54 };
+static uint32_t x5t_rw[X5T_N], x5t_sv[X5T_N][13];
+static volatile uint32_t x5t_n = 0, x5t_set = 0, x5t_rest = 0, x5h_have = 0, x5h_orig[4], x5h_set = 0, x5h_bad = 0;
+static void x5_te2_tick(void)
+{
+    uint32_t want = x5t_w;
+    if (!RECORDING) want = (&crop_preset_index && crop_preset_index == 3 && &crop_x5_w_req && crop_x5_w_req == 1904) ? 1904u : 0u;
+    if (want == x5t_w) return;
+    uint32_t c = MEM(0x2D30Cu); volatile uint32_t *hw = (c >= 0x1000u && c < 0x20000000u && !(c & 3u)) ? (volatile uint32_t *)(c + 0xA0u) : 0;
+    if (x5t_w) {   /* navrat */
+        for (uint32_t i = 0; i < x5t_n; i++) for (int k = 0; k < 13; k++) MEM(x5t_rw[i] + x5t_off[k]) = x5t_sv[i][k];
+        if (hw && x5h_have) for (int i = 0; i < 4; i++) hw[i] = x5h_orig[i];
+        x5h_have = 0; x5t_n = 0; x5t_w = 0; x5t_rest++;
+    }
+    if (!want) return;
+    for (uint32_t ii = 0; ii < 8u; ii++)
+        for (uint32_t jj = 0; jj < 5u; jj++) {
+            uint32_t rw = (TE2R_BASE + ii * 0x488u + jj * 0xE8u) | 0x40000000u;   /* necachovany alias (FX41) */
+            if (MEM(rw) != 1152u || MEM(rw + 0x08u) != 768u || MEM(rw + 0x28u) != 1152u || MEM(rw + 0x2Cu) != 768u
+                || MEM(rw + 0x38u) != 5u || MEM(rw + 0x3Cu) != 8u || MEM(rw + 0x40u) != 5u || MEM(rw + 0x44u) != 8u || x5t_n >= X5T_N) continue;
+            for (int k = 0; k < 13; k++) x5t_sv[x5t_n][k] = MEM(rw + x5t_off[k]);
+            MEM(rw + 0x00u) = want; MEM(rw + 0x04u) = want; MEM(rw + 0x28u) = want;    /* vstup + orez sirka */
+            MEM(rw + 0x30u) = 1u; MEM(rw + 0x38u) = 90u; MEM(rw + 0x3Cu) = 119u;      /* H ÷2 · 90/119: 1904 → 952 → 720 (FX23) */
+            MEM(rw + 0x34u) = 1u; MEM(rw + 0x40u) = 3u;  MEM(rw + 0x44u) = 4u;        /* V ÷2 · 3/4: 768 → 384 → 288 (x1 cd54) */
+            MEM(rw + 0x48u) = 1u; MEM(rw + 0x4Cu) = 1u; MEM(rw + 0x50u) = 1u; MEM(rw + 0x54u) = 1u;   /* platno 1/1 (45/32 ⇒ 2677 > 1920) */
+            x5t_rw[x5t_n++] = rw;
+        }
+    if (!x5t_n) return;
+    if (hw) {   /* okno histogramu uvnitr vystupu 720x288 (B1526: jinak bit 0x80 visi ⇒ LCD stoji) */
+        if (hw[2] == 0x2D0u && hw[3] <= 480u) { for (int i = 0; i < 4; i++) x5h_orig[i] = hw[i]; x5h_have = 1; hw[0] = 0u; hw[1] = 0u; hw[2] = 720u; hw[3] = 287u; x5h_set++; }
+        else x5h_bad++;
+    }
+    x5t_w = want; x5t_set++;
 }
 static void x5t0_sed(uint32_t *regs)   /* sed_hook */
 {
@@ -110,7 +163,8 @@ static void m0_val(uint32_t a, uint8_t mem, uint32_t *v)
 static void m0_write(uint32_t r6, uint32_t now)
 {
     const m0_pred_t *pp = 0; for (unsigned i = 0; i < M0_NP; i++) if (m0_pred[i].r6804 == r6) pp = &m0_pred[i];
-    char fn[40]; snprintf(fn, sizeof(fn), lv_dispsize == 10 ? "ML/LOGS/M0_%08X_X10.TXT" : "ML/LOGS/M0_%08X.TXT", (unsigned)r6);   /* FX4: x10 = tentyz 6804 jako x5 */
+    char fn[40]; if (x5_act()) snprintf(fn, sizeof(fn), "ML/LOGS/M0_%08X_W%d.TXT", (unsigned)r6, (int)x5_act());   /* X5T1 */
+    else snprintf(fn, sizeof(fn), lv_dispsize == 10 ? "ML/LOGS/M0_%08X_X10.TXT" : "ML/LOGS/M0_%08X.TXT", (unsigned)r6);   /* FX4: x10 = tentyz 6804 jako x5 */
     FILE *f = fio_create(fn); if (!f) return;
     static char b[8192]; int m = 0, ok = 0, bad = 0;
     m += snprintf(b + m, sizeof(b) - m, "M0 %s | 6804 %08x | %s | t=%d ms | ds %d | lvfix_on %d armed %d init_gate %d crop_preset %d\n",
@@ -151,6 +205,10 @@ static void m0_write(uint32_t r6, uint32_t now)
     m += snprintf(b + m, sizeof(b) - m, "\nPREDIKCE: %d OK, %d LISI (!!)\n", ok, bad);
     if (x5t0_on) {   /* X5T0 */
         FIO_WriteFile(f, b, m); m = 0;
+        m += snprintf(b + m, sizeof(b) - m, "X5T1 req %d apl %d te2 %d act %d | sslt stin n %d (ign %d) | ssd sub %d miss %d pred150 %d | te2 radku %d set %d rest %d | hist set %d bad %d now %d,%d,%d,%d\n",
+            &crop_x5_w_req ? crop_x5_w_req : -1, &crop_x5_w ? crop_x5_w : -1, (int)x5t_w, (int)x5_act(), (int)x5_sl_n, (int)x5_sl_ign, (int)x5_ssd_sub, (int)x5_ssd_miss,
+            (int)x5_ssd_pre150, (int)x5t_n, (int)x5t_set, (int)x5t_rest, (int)x5h_set, (int)x5h_bad,
+            (int)MEM(MEM(0x2D30Cu) + 0xA0u), (int)MEM(MEM(0x2D30Cu) + 0xA4u), (int)MEM(MEM(0x2D30Cu) + 0xA8u), (int)MEM(MEM(0x2D30Cu) + 0xACu));
         m += snprintf(b + m, sizeof(b) - m, "X5T0 SSDEV slot d %x n %d t %d (+0x000..+0x1EC):", (unsigned)x5_ssd_d, (int)x5_ssd_n, (int)x5_ssd_t);
         for (uint32_t i = 0; i < 124u; i++) m += snprintf(b + m, sizeof(b) - m, "%s %x", (i & 7u) ? "" : "\n ", (unsigned)x5_ssd[i]);
         m += snprintf(b + m, sizeof(b) - m, "\nX5T0 te2 dbd4 (+0x00..+0xFC):");
@@ -169,8 +227,9 @@ static void m0_write(uint32_t r6, uint32_t now)
 static void m0_tick(uint32_t now)   /* rl_task 10×/s */
 {
     x5t0_on = (&crop_preset_index && crop_preset_index == 3) ? 1u : 0u;   /* X5T0: 3.3K vybrany */
+    x5_te2_tick();   /* X5T1 (pred hradly M0: bezi i bez debug zaznamu) */
     if (!M0_ON || !DBG(DBG_M0) || !lv || LV_PAUSED || RECORDING || gui_menu_shown() || ser_on || ps.on) { m0_since = 0; return; }
-    uint32_t r6 = (uint32_t)shamem_read(0xC0F06804u), key = r6 ^ (lv_dispsize == 10 ? 0x80000000u : 0u);   /* FX4: x10 vlastni zaznam */
+    uint32_t r6 = (uint32_t)shamem_read(0xC0F06804u), key = r6 ^ (lv_dispsize == 10 ? 0x80000000u : 0u) ^ (x5_act() ? 0x40000000u : 0u);   /* FX4: x10; X5T1: sirka vlastni zaznam */
     if (key != m0_cur) { m0_cur = key; m0_since = now ? now : 1u; return; }
     if (!m0_since || now - m0_since < 3000u) return;
     for (int i = 0; i < m0_nseen; i++) if (m0_seen[i] == key) return;

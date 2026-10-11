@@ -262,6 +262,38 @@ static inline int lvfix_tgt13(void)   /* PL79/PL81: aktivni jen pri 1x3; cil = a
     return &crop_lv_target && crop_lv_target == 1;
 }
 
+/* ═══ X5T1 (11.10.2026) — 3.3K (x5): SIRSI DEVELOP NAHLEDU, krok k CELEMU zaberu (memory research_2026_10_11_x5_sirka/W_SET.md) ═══
+ * crop_rec Crop mood 1x1 → „X5T1 preview width“: crop_x5_w_req (volba) / crop_x5_w (aplikovano pred restartem LV). Koherentni sada pri initu:
+ *   SSLT stin S (0xFF9600BC) +0x14 = W+16 a master cfg (0xFF960060) +0x20/+0x3C = W+44 — Canon z nich odvodi 38070/78/7C/80/84/94/A0/A4,
+ *   42014/4C/194 a pyramidu SSLT (W_SET §1, R11); okno 383D4/DC (W+44, stred 1784) pise crop_rec; 38024 uz cte celou sirku (0x357);
+ *   slot SSDEV x5 (word0 5) H pole +0x13C/+0x150/+0x15C/+0x170/+0x1E4 = W, pyramida H pulenim (= x1 slot k1 pri W 1904), +0x178 lo = W/2+8;
+ *   te2 radky x5 (LCD 720x480, klic 1152/768/5:8) ⇒ W, H ÷2·90/119, V ÷2·3/4 ⇒ 720x288, platno inst2 1/1; okno histogramu 0,0,720,287.
+ *   Develop 1904x768x2 = 2,9 MB < 0x4A2000; pyramida L0 1904x784 < VBT sel 7 0x500000 (x1 nativ 1904x1280) ⇒ bez relokace.
+ * Hradlo x5_act(): aplikovana sirka == sirka zapsana do te2 (jinak NIC — napr. po zapnuti). Mimo 3.3K / nativ = beze zmeny. */
+extern int __attribute__((weak)) crop_x5_w;
+extern int __attribute__((weak)) crop_x5_w_req;
+static volatile uint32_t x5t_w = 0;   /* sirka, pro kterou jsou te2 radky prepsane */
+static inline uint32_t x5_act(void)
+{
+    if (!&crop_preset_index || crop_preset_index != 3 || !&crop_x5_w) return 0;
+    uint32_t w = (uint32_t)crop_x5_w;
+    return (w == 1904u && w == x5t_w) ? w : 0u;
+}
+static uint32_t __attribute__((aligned(32))) x5_S[0x120 / 4], x5_M[0x60 / 4];
+static volatile uint32_t x5_sl_n = 0, x5_sl_w = 0, x5_sl_ign = 0;
+static void x5_sslt(uint32_t *regs)
+{
+    if (regs[0] != 0xFF9600BCu) return;   /* x5 deskriptor S (x10 = 0xFF961DFC nesahat) */
+    uint32_t w = x5_act();
+    if (!w || regs[2] != 0xFF960060u) { if (w) x5_sl_ign++; return; }
+    for (int k = 0; k < (int)(0x11Cu / 4u); k++) x5_S[k] = MEM(regs[0] + 4u * (uint32_t)k);
+    for (int k = 0; k < (int)(0x5Cu / 4u); k++) x5_M[k] = MEM(regs[2] + 4u * (uint32_t)k);
+    x5_S[0x14 / 4] = w + 16u;                       /* Ws: 1168 → 1920 */
+    x5_M[0x20 / 4] = w + 44u; x5_M[0x3C / 4] = w + 44u;   /* okno: 1196 → 1948 */
+    regs[0] = (uint32_t)x5_S; regs[2] = (uint32_t)x5_M;
+    x5_sl_n++; x5_sl_w = w;
+}
+
 static volatile int      sslt_ret     = -1;
 static volatile uint32_t sslt_hits    = 0;
 static volatile uint32_t sslt_applied = 0;
@@ -3730,6 +3762,7 @@ static volatile uint32_t b4set_n = 0;
 
 static void sslt_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
 {
+    x5_sslt(regs);           /* X5T1: 3.3K sirka (lvfix_on je v 3.3K 0) */
     if (!lvfix_on) return;   /* LVFIX3 prepinac */
     sslt_hits++;
     uint32_t a = regs[0];
@@ -7685,7 +7718,7 @@ static void edo_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_
     if ((m15_st == 2u || ser_rec) && regs[1] && !(regs[1] & 3u)) { uint32_t *bb = (uint32_t *)regs[1]; uint32_t c = regs[2] > 64u ? 64u : regs[2]; for (uint32_t k = 0; k < c; k++) m15_note(3, regs[0] + 4u * k, bb[k]); } hk_calls[3]++; edo_hook_b(regs, stack, pc); }
 static void rov_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; if (!RECORDING && (m15_st == 2u || ser_rec) && regs[0] && !(regs[0] & 3u)) { uint32_t *bb = (uint32_t *)regs[0]; for (uint32_t q = 0; q < 512u && bb[2*q] != 0xFFFFFFFFu; q++) m15_note(2, bb[2*q], bb[2*q+1]); } hk_calls[5]++; if (in_win) rov_win++; uint32_t t = hk_t0(); rov_hook_b(regs, stack, pc); hk_t1(t, 5, regs); }
 static void sed_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; hk_calls[6]++; if (in_win) sed_win++; x5t0_sed(regs); sed_hook_b(regs, stack, pc); }   /* X5T0 */
-static void ssd_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; hk_calls[7]++; x5t0_ssd(regs); ssd_hook_b(regs, stack, pc); }   /* X5T0 */
+static void ssd_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; hk_calls[7]++; x5_ssd_hook(regs); ssd_hook_b(regs, stack, pc); }   /* X5T0/X5T1 */
 static void pya_gr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; hk_calls[9]++; pya_gr_hook_b(regs, stack, pc); }
 static void pya_aw_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; hk_calls[10]++; pya_aw_hook_b(regs, stack, pc); }
 static unsigned int cam_dump_init(void)

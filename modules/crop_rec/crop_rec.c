@@ -2229,6 +2229,7 @@ static inline uint32_t reg_override_zoom_fps(uint32_t reg, uint32_t old_val)
 }
 
 
+int crop_x5_w = 0, crop_x5_w_req = 0;   /* X5T1: aplikovana / pozadovana sirka developu 3.3K (0 = nativ), cte lvfix — viz Crop mood */
 static inline uint32_t reg_override_zoom_fps_33k(uint32_t reg, uint32_t old_val)
 {
     int timerA = 472 + reg_6008;
@@ -2241,8 +2242,12 @@ static inline uint32_t reg_override_zoom_fps_33k(uint32_t reg, uint32_t old_val)
      * 0x8000 = priznak „vycentrovano“. Velikost beze zmeny (Δx 299, Δy 792 = Canon okno (W+28)×(H+8), W 1168, H 784).
      * y: prepro dava jen radky 0..1379 (08184 = 0x563) ⇒ stred max 950 (crop_rec COERCE 444..950, Canon y0 ≤ 588) ⇒ y 554..1346
      * (o 28 r. nad stredem zaznamu); x: 297..596 (stred 446,5·4 = 1786). y1 sude (ruzova). */
-            EngDrvOutLV(0xc0f383d4, 0x822A8129 + reg_83d4);   /* y1 554, x1 297 */
-            EngDrvOutLV(0xc0f383dc, 0x85428254 + reg_83dc);   /* y2 1346, x2 596 */
+    {   /* X5T1: okno = P10 = W_dev + 44 sirokeho (Canon x5: 1152 + 44 = 1196 = 299·4), stred sloupec 1784 (W_SET §2) */
+        int x1 = 297, x2 = 596;
+        if (crop_x5_w >= 1904) { x1 = (1784 - (crop_x5_w + 44) / 2) / 4; x2 = x1 + (crop_x5_w + 44) / 4; }   /* 1904: 202..689 */
+            EngDrvOutLV(0xc0f383d4, 0x822A8000 + x1 + reg_83d4);   /* y1 554, x1 297 (X5C1) */
+            EngDrvOutLV(0xc0f383dc, 0x85428000 + x2 + reg_83dc);   /* y2 1346, x2 596 */
+    }
             EngDrvOutLV(0xC0F38024, 0x5630357 + reg_8024);
         
     switch (reg)
@@ -2986,6 +2991,10 @@ static const cm_p11_t cm_p11t[] = { { "3.3K 16:9", 10, "16:9", 1836 }, { "3.3K 2
 #define CM_P11_N ((int)(sizeof(cm_p11t) / sizeof(cm_p11t[0])))
 #define CM_P11 (cm_p11t[(unsigned)cm_p11 < (unsigned)CM_P11_N ? cm_p11 : 0])
 #define CM_33K_IDX 3   /* crop_presets_5d3[3] = CROP_PRESET_33K */
+/* X5T1 (11.10.2026) — 3.3K: sirsi develop nahledu (krok k celemu zaberu, memory research_2026_10_11_x5_sirka/W_SET.md). Jen RAM (po zapnuti
+ * vzdy nativ). crop_x5_w_req = volba v menu (lvfix podle ni hned prepise te2 radky x5 — plati az pri initu); crop_x5_w = APLIKOVANA sirka,
+ * nastavi se tesne pred restartem LV (cm_lv_apply / cm_lv_apply_menu) ⇒ okno 383D4/DC tady i sada lvfix (SSLT/SSDEV) se prepnou pri tomtez initu. */
+static int cm_x5w = 0;   /* 0 nativ, 1 = 1904 (crop_x5_w / crop_x5_w_req definovany u reg_override_zoom_fps_33k) */
 
 /* PX1 (04.10.): docasny rezim pro prehravac lvfix (crop_mood_play) — jen RAM, config crop.cm_mode se nemeni
  * (vypnuti foťaku behem prehravani ⇒ po startu puvodni rezim). 0 = zadny, 1 = 1x3 5.7K 2.46, 2 = 3x3 1080p 3:2. */
@@ -2993,6 +3002,7 @@ static volatile int cm_play_ovr = 0;
 #define CM_EFF (cm_play_ovr ? cm_play_ovr : (int)cm_mode)
 static void cm_sync(void)
 {
+    crop_x5_w_req = (!cm_play_ovr && cm_mode == 3 && cm_x5w == 1) ? 1904 : 0;   /* X5T1 */
     if (cm_play_ovr == 1 || cm_play_ovr == 3) {   /* PX1: prehravac 1x3 klipu = 5.7K 2.46 (6804 0x0962011B, jen tam FIRE prehravac);
                                                  * CM53 (08.10.): 3 = 1x3 16:9 (4.1K klip) ⇒ ratios 3 ⇒ lvfix LCD geometrie FX62 (720×399) jako LV nahled */
         crop_preset_index = 1; ratios = cm_play_ovr == 3 ? 3 : 0; set_25fps = 0; bitdepth = bitdepth_cfg; return;
@@ -3086,9 +3096,24 @@ static void cm_raw_find(void)
         return;
     }
 }
+static MENU_SELECT_FUNC(cm_x5w_select)   /* X5T1 */
+{
+    if (cm_mode != 3) return;
+    cm_x5w = !cm_x5w;
+    cm_sync();
+}
+static MENU_UPDATE_FUNC(cm_x5w_update)   /* X5T1 */
+{
+    MENU_SET_VALUE(cm_x5w ? "1904 (test)" : "native");
+    if (crop_x5_w != crop_x5_w_req) MENU_SET_RINFO("on LV restart"); else MENU_SET_RINFO("%s", crop_x5_w ? "58% width" : "35% width");
+    MENU_SET_HELP("TEST X5T1: wider 3.3K preview (develop %d px). Applied when the menu closes (LV restart).", cm_x5w ? 1904 : 1152);
+    MENU_SET_WARNING(MENU_WARN_ADVICE, "Test step to the full-frame 3.3K preview. Freeze/garbage: set native. Not saved (native after power on).");
+}
 static MENU_UPDATE_FUNC(cm_main_update)
 {
     cm_mode_ui = cm_m2ui(cm_mode);   /* CM55 */
+    for (int i = 0; i < 10 && cm_menu[0].children[i].name; i++)   /* X5T1: sirka jen v 1x1 */
+        if (streq(cm_menu[0].children[i].name, "X5T1 preview width")) cm_menu[0].children[i].shidden = (cm_mode != 3);
     cm_sync();
     if (!cm_mode) { MENU_SET_VALUE("OFF"); MENU_SET_ENABLED(0); MENU_SET_HELP("OFF = sensor set by the old Presets menu."); return; }
     /* podmenu jen pro rezim (jako EOSM) */
@@ -3231,6 +3256,8 @@ static struct menu_entry cm_menu[] =
               .help = "Same setting as Movie > Bitdepth (applied while recording)." },   /* CM6 */
             { .name = "Resolution",   .priv = &cm_dummy,  .update = cm_res_update, .icon_type = IT_ALWAYS_ON,
               .help = "Recorded RAW size (read only)." },
+            { .name = "X5T1 preview width", .priv = &cm_x5w, .max = 1, .choices = CHOICES("native", "1904 (test)"), .update = cm_x5w_update,
+              .select = cm_x5w_select, .icon_type = IT_DICE, .help = "TEST: wider 3.3K preview." },   /* X5T1 */
 #ifdef CROP_CM53
             { .name = "ADTG cache outside REC", .priv = &ac_live, .max = 1, .choices = CHOICES("OFF", "ON (test)"), .update = ac_live_update,
               .help = "TEST (lag after REC): reuse the sensor (ADTG) lists outside REC like during REC (~0.34 ms less work per frame).",
@@ -3270,7 +3297,8 @@ static int cm_change_pending(void)
 {
     if (!is_5D3 || !lv || RECORDING || !is_movie_mode()) return 0;
     int active = patch_active ? crop_preset : CROP_PRESET_OFF;
-    return CROP_PRESET_MENU != active || (active == CROP_PRESET_1x3 && cm_lv_ratios >= 0 && ratios != cm_lv_ratios);
+    return CROP_PRESET_MENU != active || (active == CROP_PRESET_1x3 && cm_lv_ratios >= 0 && ratios != cm_lv_ratios)
+        || (active == CROP_PRESET_33K && crop_x5_w != crop_x5_w_req);   /* X5T1 */
 }
 /* CM23: kurzor ML menu stoji na Crop mood (nebo v jeho podmenu) v zalozce Movie */
 static int cm_on_cursor(void)
@@ -3612,6 +3640,7 @@ static void cm_lv_apply_menu(void)
     msleep(300);
     if (lv && !RECORDING)
     {
+        crop_x5_w = crop_x5_w_req;                 /* X5T1: aplikovat tesne pred re-initem (lvfix uz ma te2 pripravene z volby v menu) */
         info_led_on();
         gui_uilock(UILOCK_EVERYTHING);
         int z = 5; prop_request_change_wait(PROP_LV_DISPSIZE, &z, 4, 1000);
@@ -3686,6 +3715,7 @@ static void cm_lv_apply(int in_menu)   /* CM23: in_menu = potvrzeno SET v otevre
     msleep(300);                                   /* menu se mohlo hned znovu otevrit; lvfix (50 ms tick) se vypne/zapne v zivem LV */
     if (gui_menu_shown() || !lv || RECORDING) { cm_exit_ov = 0; display_on(); if (gui_menu_shown()) cm_menu_was_shown = 1; return; }
     info_led_on();
+    crop_x5_w = crop_x5_w_req;                     /* X5T1 */
     gui_uilock(UILOCK_EVERYTHING);
     PauseLiveView();
     ResumeLiveView();
@@ -3708,6 +3738,7 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
     else if (cm_menu_was_shown) { cm_menu_was_shown = 0; cm_lv_apply(0); }   /* CM9 */
     if (cm_confirm) { cm_confirm = 0; if (gui_menu_shown()) cm_lv_apply(1); }   /* CM23 */
     if (!lv) cm_lv_ratios = ratios;                /* CM23: start LV pouzije aktualni pomer */
+    if (!lv) crop_x5_w = crop_x5_w_req;            /* X5T1 */
     if (cm_exit_ov && gui_menu_shown() && (int)get_ms_clock() - cm_exit_ov > 1000) cm_exit_ov = 0;   /* CM40: menu nezavrel */
     if (!gui_menu_shown() && !cm_exit_ov) cm_menu_applied = 0;   /* menu zavrene (a odchod vyrizen) */
     if (!lv || (!gui_menu_shown() && !RECORDING)) crop_lv_target = crop_preset_index;   /* CM19 (po cm_lv_apply; za REC lvfix nemenit) */
