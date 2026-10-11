@@ -5198,6 +5198,32 @@ static void fg_line(const fg_e *e, uint32_t w)
         w ? (int)(e->t - w) : 0, e->task, (unsigned)e->lr, (unsigned)e->a0, e->op == 3 ? (int)e->a2 : 0, e->s);
     fgb_add(b, n);
 }
+/* FX95 (11.10., PASIVNI diagnostika — jen cteni RAM, chovani beze zmeny): Canon Beep OFF = 5/5 ciste, ON = 6/9 dioda; REPORT3_beep.md:
+ * v ICU cesta vypnuti na PROP_BEEP nezavisi (pipak = MPU), jedina vazba = GUI prepousti props do WinSys jako udalosti (H1: MPU dorucuje
+ * PROP_BEEP pri vypinani ⇒ CtrlSrv preklesluje = „inflate“ v FX83/FX86). P1 Beep cache GUI 0x26878 (1 = Enable), P2 kruh props GUI
+ * 0x4A11C (12 B: prop, hodnota/ukazatel, velikost; 0x401 zaznamu, index 0x26D48), P3 fronty Winsys (msg_queue 0x29F0C+0x1C / Timer +0x24),
+ * fbneg = WINSYS_BMP_DIRTY_BIT_NEG (0x32334+0x2C, 1 = Canon GUI front buffer vypnut), ASIF slot 0x2440C / SoundDev 0x2446C. */
+/* msg_queue_count: dryos.h */
+extern int beep_enabled;
+extern char *get_config_preset_name(void);
+static volatile uint32_t fx95_pidx0 = 0xFFFFFFFFu;   /* index kruhu props pri 1. udalosti vypinace */
+#define FX95_PN 0x401u
+static int fx95_qc(uint32_t h) { uint32_t c = 0; if (h < 0x1000u || h >= 0x20000000u) return -1; if (msg_queue_count((struct msg_queue *)h, &c)) return -2; return (int)c; }
+static int fx95_props(char *b, int n, uint32_t from, uint32_t cnt)   /* zaznamy kruhu [from, from+cnt) mod 0x401 */
+{
+    int k = 0;
+    for (uint32_t j = 0; j < cnt && k < n - 32; j++) {
+        uint32_t a = 0x4A11Cu + 12u * ((from + j) % FX95_PN);
+        k += snprintf(b + k, n - k, " %x:%x/%d", (unsigned)MEM(a), (unsigned)MEM(a + 4u), (int)MEM(a + 8u));
+    }
+    return k;
+}
+static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni pravidlo 4) */
+{
+    return snprintf(b, n, "FX95 KONFIG | beep canon %d ml %d | raw %d | lvfix %d eeko %d | fbneg %d | preset %s",
+                    (int)MEM(0x26878u), beep_enabled, raw_lv_is_enabled(), (int)lvfix_cfg, (int)eekocrop_cfg, (int)MEM(0x32334u + 0x2Cu),
+                    get_config_preset_name() ? get_config_preset_name() : "-");
+}
 /* volat z rl_task (fg_owner = rl_task): v okne vypinani hned zapsat nove operace */
 static void fg_step(void)
 {
@@ -5213,6 +5239,14 @@ static void fg_step(void)
                 (unsigned)&fg_rec, (unsigned)&rl_task, (int)fx_pwr_restore, (int)fx_pwr_nofs, fx94_as0, config_autosave, fx94_ad0, module_autoload_disabled, 24);
             if (k > (int)sizeof(b) - 1) k = (int)sizeof(b) - 1;
             fgb_add(b, k);
+            {   /* FX95: efektivni konfigurace + 8 poslednich props dorucenych GUI PRED vypinacem */
+                static char kb[400]; int kk = fx95_konfig(kb, sizeof(kb));
+                uint32_t i0 = fx95_pidx0;
+                kk += snprintf(kb + kk, sizeof(kb) - kk, " | props idx0 %x pred:", (unsigned)i0);
+                if (i0 != 0xFFFFFFFFu) kk += fx95_props(kb + kk, (int)sizeof(kb) - kk, (i0 + FX95_PN - 8u) % FX95_PN, 8u);
+                if (kk > (int)sizeof(kb) - 2) kk = (int)sizeof(kb) - 2;
+                kb[kk++] = '\n'; kb[kk] = 0; fgb_add(kb, kk);
+            }
             uint32_t s0 = n > FG_N ? n - FG_N : 0, pre = s0;
             for (uint32_t i = s0; i < n; i++) { if ((int32_t)(fg_d[i % FG_N].t - w) < 0) pre = i + 1; }   /* konec „pred oknem“ */
             for (uint32_t i = (pre > s0 + 24u ? pre - 24u : s0); i < pre; i++) fg_line(&fg_d[i % FG_N], w);
@@ -5220,7 +5254,7 @@ static void fg_step(void)
             done = pre; hdr = 1; dirty = 1;
     }
     {   static uint32_t lt = 0, ns = 0; uint32_t t = (uint32_t)get_ms_clock();   /* FX55/FX78: stav LV/Shrek v okne, FX88: 4×/s, max 16× */
-        if (ns < 16u && t - lt >= 250u) { lt = t; ns++; static char b[560];   /* FX88: po 250 ms (16 vzorku = 4 s) */
+        if (ns < 16u && t - lt >= 250u) { lt = t; ns++; static char b[900];   /* FX88: po 250 ms (16 vzorku = 4 s) */
             int k = snprintf(b, sizeof(b), " STAV d=%d ms %x | abort 2D330 %x | p13 %x p14 %x | lv %d shutreq %d | ch5 %x mask %x mi %x/%x orez %d", (int)(t - w), (unsigned)fg_state(), (unsigned)MEM(0x2D330u),
                              (unsigned)MEM(0xC0F26308u), (unsigned)MEM(0xC0F26408u), lv ? 1 : 0, (int)ml_shutdown_requested,
                              (unsigned)MEM(0xC0F04508u), (unsigned)MEM(0x01E80548u | 0x40000000u), (unsigned)MEM((0x01E8053Cu + 0x10u) | 0x40000000u), (unsigned)MEM((0x01E8053Cu + 0x14u) | 0x40000000u), (int)eeko_crop_on);   /* FX80: LCD vetev EEKO */
@@ -5240,6 +5274,12 @@ static void fg_step(void)
               k += snprintf(b + k, sizeof(b) - k, " | DISP typ %x cb %x dm %d rec %d susp %x cc %d term %d/%d cq %d dfe %d swr %d", (unsigned)MEM(0x24684u + 0x34u), (unsigned)MEM(0x24684u + 0x74u), (int)dms,
                             (int)MEM(0x26518u + 0x138u), (unsigned)MEM(0x2E79Cu + 0x1Cu), (int)MEM(0x24154u + 0x2Cu), (int)MEM(0x23F2Cu + 0x10u), (int)MEM(0x23F2Cu + 0x28u), (int)(*(volatile uint8_t *)0x29F0Cu), display_filter_enabled(), (int)swr_run); }
             k += snprintf(b + k, sizeof(b) - k, " | FX85 tc %d last %d req %d exec %d rm %d hooks %d/%d ledp %d", (int)tc_n, (int)tc_last, (int)tc_req_t, (int)tc_exec_t, (int)rm_t, tc_ret, rm_ret, pq_lp);
+            {   /* FX95: P2 props dorucene GUI od vypinace (+ seznam max 6), P3 fronty Winsys, fbneg, ASIF slot / SoundDev */
+                uint32_t i0 = fx95_pidx0, i1 = MEM(0x26D48u), d = (i0 == 0xFFFFFFFFu) ? 0u : (i1 + FX95_PN - (i0 % FX95_PN)) % FX95_PN;
+                k += snprintf(b + k, sizeof(b) - k, " | FX95 beep %d pidx %x +%d q %d/%d fbneg %d asif %x sd %x po:", (int)MEM(0x26878u), (unsigned)i1, (int)d,
+                              fx95_qc(MEM(0x29F0Cu + 0x1Cu)), fx95_qc(MEM(0x29F0Cu + 0x24u)), (int)MEM(0x32334u + 0x2Cu), (unsigned)MEM(0x2440Cu), (unsigned)MEM(0x2446Cu));
+                if (i0 != 0xFFFFFFFFu) k += fx95_props(b + k, (int)sizeof(b) - k, i0 % FX95_PN, d < 6u ? d : 6u);
+            }
             if (k < (int)sizeof(b) - 1) { b[k++] = '\n'; b[k] = 0; }
             fgb_add(b, k); dirty = 1;
             if (ns <= 6u) { static char tb[560]; int tk = pp_tasks(tb, sizeof(tb) - 2); tb[tk++] = '\n'; tb[tk] = 0; fgb_add(tb, tk); } } }   /* FX83 */
@@ -5267,7 +5307,7 @@ static void fx_pwr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
     if (!e || e->type != 0) return;
     int p = e->param;
     if (p != 95 && p != 91 && p != 89) return;
-    if (!fx_pwr_ev) { fg_win_t = (uint32_t)get_ms_clock() | 1u; fg_st0 = fg_state(); }   /* FX49: okno hlidace karty od 1. udalosti vypinace; FX55 stav LV/Shrek */
+    if (!fx_pwr_ev) { fg_win_t = (uint32_t)get_ms_clock() | 1u; fg_st0 = fg_state(); fx95_pidx0 = MEM(0x26D48u); }   /* FX49: okno hlidace karty od 1. udalosti vypinace; FX55 stav LV/Shrek */
     /* FX81 (10.10., R3 plan z 08.10.): fx_pwr_ev != 0 = PWR BYPASS vsech hooku FIRE (sslt/engio/edo/rov/sed/ssd/pya/slr/shw) — Canon LV zastavi
      * do 60 ms po vypinaci (FIOGRD lv 0), ale shutreq nikdy neprijde a nase ulohy po ~2 s uz nebezi (Canon smycka s vyssi prioritou mezi koncem LV
      * a vypnutim); s „1x3 LV fix“ VYP vypnuti projde, EEKO patch vyvracen (FX80 A/B). Jako pl_fast_stop u prehravace: od vypinace Canon dostane
@@ -5536,7 +5576,9 @@ static void bs_task(void *unused)   /* PL43: hlidac kazdych 25 ms — BMP vrstva
     }
 }
 static void bs_end(void) { { int a, m; tasks_count(&a, &m); FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
-    if (f) { char b[160]; int n = snprintf(b, sizeof(b), "CL6 uloh po startu %d/%d (ML %d) | FX76 pamet: malloc %d, AllocateMemory %d\n", a, (int)task_max, m, GetFreeMemForMalloc(), GetFreeMemForAllocateMemory()); FIO_WriteFile(f, b, n); FIO_CloseFile(f); } }
+    if (f) { char b[400]; int n = snprintf(b, sizeof(b), "CL6 uloh po startu %d/%d (ML %d) | FX76 pamet: malloc %d, AllocateMemory %d\n", a, (int)task_max, m, GetFreeMemForMalloc(), GetFreeMemForAllocateMemory());
+        n += fx95_konfig(b + n, (int)sizeof(b) - n - 2); if (n > (int)sizeof(b) - 2) n = (int)sizeof(b) - 2; b[n++] = '\n';   /* FX95: konfigurace kazdeho startu */
+        FIO_WriteFile(f, b, n); FIO_CloseFile(f); } }
     be_dump(); be_remove(); bs_active = 0; if (!gui_menu_shown()) bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); if (bs_fb_off) { if (!fb_by_bounce) canon_gui_enable_front_buffer(0); bs_fb_off = 0; } bars_burst((uint32_t)get_ms_clock()); }
 static void bootscr_step(uint32_t now)
 {
