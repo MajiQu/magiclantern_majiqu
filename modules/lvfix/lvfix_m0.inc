@@ -180,6 +180,24 @@ static void x5_bars_tick(uint32_t now)
     if ((x5b_step == 0 && dt > 300u) || (x5b_step == 1 && dt > 1000u) || (x5b_step == 2 && dt > 3000u) || (x5b_step >= 3 && dt > 3000u + 2000u * (x5b_step - 2u)))
         { x5_bars_fill(e->out); x5b_step++; }
 }
+/* X5T2b: OSA PRECHODU — kazdou zmenu sirky (aplikovana/te2/act) + 6 s po ni kazdych 500 ms jeden radek do RAM kruhu; M0 ho vypise
+ * (FX107: zamrz/„3D efekt“ pri 2560/3264 bez zaznamu). Jen cteni. */
+#define X5R_N 48
+typedef struct { uint32_t t, req, apl, te2, act, a08, r1a, r94, r10c0, r1192c, rhist, dmv, ssd, sl; } x5r_t;
+static x5r_t x5r[X5R_N]; static volatile uint32_t x5r_n = 0, x5r_key = 0xFFFFFFFFu, x5r_t0 = 0, x5r_last = 0;
+static void x5r_tick(uint32_t now)
+{
+    uint32_t key = (&crop_x5_w ? (uint32_t)crop_x5_w : 0u) ^ (x5t_w << 12) ^ (x5_act() << 20) ^ ((uint32_t)lv << 31) ^ ((uint32_t)LV_PAUSED << 30);
+    if (key != x5r_key) { x5r_key = key; x5r_t0 = now; x5r_last = 0; }
+    if (!x5t0_on || now - x5r_t0 > 6000u || (x5r_last && now - x5r_last < 500u)) return;
+    x5r_last = now ? now : 1u;
+    uint32_t i = x5r_n % X5R_N, c = MEM(0x2D30Cu);
+    x5r[i].t = now; x5r[i].req = &crop_x5_w_req ? (uint32_t)crop_x5_w_req : 0u; x5r[i].apl = &crop_x5_w ? (uint32_t)crop_x5_w : 0u;
+    x5r[i].te2 = x5t_w; x5r[i].act = x5_act(); x5r[i].a08 = MEM(0xC0F04A08u); x5r[i].r1a = (uint32_t)shamem_read(0xC0F1A00Cu);
+    x5r[i].r94 = (uint32_t)shamem_read(0xC0F11394u); x5r[i].r10c0 = (uint32_t)shamem_read(0xC0F110C0u); x5r[i].r1192c = (uint32_t)shamem_read(0xC0F1192Cu);
+    x5r[i].rhist = (c >= 0x1000u && c < 0x20000000u && !(c & 3u)) ? MEM(c + 0xACu) : 0xFFFFu; x5r[i].dmv = x5_dev_mv; x5r[i].ssd = x5_ssd_sub; x5r[i].sl = x5_sl_n;
+    x5r_n++;
+}
 static void x5_te2_tick(void)
 {
     uint32_t want = x5t_w;
@@ -270,6 +288,11 @@ static void m0_write(uint32_t r6, uint32_t now)
             (int)x5_ssd_pre150, (int)x5t_n, (int)x5t_set, (int)x5t_rest, (int)x5h_set, (int)x5h_fix,
             (int)MEM(MEM(0x2D30Cu) + 0xA0u), (int)MEM(MEM(0x2D30Cu) + 0xA4u), (int)MEM(MEM(0x2D30Cu) + 0xA8u), (int)MEM(MEM(0x2D30Cu) + 0xACu));
         x5_out1_hash(1);
+        m += snprintf(b + m, sizeof(b) - m, "X5T2b OSA (t req apl te2 act 04A08 1A00C 11394 110C0 1192C hist_y1 dev_mv ssd sslt), n %d:\n", (int)x5r_n);
+        for (uint32_t q = (x5r_n > X5R_N ? x5r_n - X5R_N : 0); q < x5r_n; q++) { const x5r_t *r = &x5r[q % X5R_N];
+            m += snprintf(b + m, sizeof(b) - m, " %d %d %d %d %d %x %x %x %x %x %d %d %d %d\n", (int)r->t, (int)r->req, (int)r->apl, (int)r->te2, (int)r->act, (unsigned)r->a08,
+                (unsigned)r->r1a, (unsigned)r->r94, (unsigned)r->r10c0, (unsigned)r->r1192c, (int)r->rhist, (int)r->dmv, (int)r->ssd, (int)r->sl);
+            if (m > (int)sizeof(b) - 300) { FIO_WriteFile(f, b, m); m = 0; } }
         m += snprintf(b + m, sizeof(b) - m, "X5T1c OUT1 ocas 0x485F0000..0x4870B000 (16 bloku, 2 vzorky ~1 s, n %d) zmeneno:", (int)x5o_n);
         for (int bb = 0; bb < 16; bb++) m += snprintf(b + m, sizeof(b) - m, " %d", x5o_h[0][bb] != x5o_h[1][bb]);
         m += snprintf(b + m, sizeof(b) - m, " | h1 %x %x %x %x\n", (unsigned)x5o_h[1][0], (unsigned)x5o_h[1][1], (unsigned)x5o_h[1][8], (unsigned)x5o_h[1][15]);
@@ -294,8 +317,9 @@ static void m0_tick(uint32_t now)   /* rl_task 10×/s */
     x5_te2_tick();   /* X5T1 (pred hradly M0: bezi i bez debug zaznamu) */
     x5_hist_tick();  /* X5T1b: okno histogramu kazdy tik (novy ctx po restartu LV) */
     x5_bars_tick(now);   /* X5T2: cerne pruhy */
+    x5r_tick(now);       /* X5T2b: osa prechodu */
     if (!M0_ON || !DBG(DBG_M0) || !lv || LV_PAUSED || RECORDING || gui_menu_shown() || ser_on || ps.on) { m0_since = 0; return; }
-    uint32_t r6 = (uint32_t)shamem_read(0xC0F06804u), key = r6 ^ (lv_dispsize == 10 ? 0x80000000u : 0u) ^ (x5_act() ? 0x40000000u : 0u);   /* FX4: x10; X5T1: sirka vlastni zaznam */
+    uint32_t r6 = (uint32_t)shamem_read(0xC0F06804u), key = r6 ^ (lv_dispsize == 10 ? 0x80000000u : 0u) ^ (x5_act() * 0x9E3779B1u);   /* FX4: x10; X5T2b: KAZDA sirka vlastni zaznam (FX107: 0x40000000 pro vsechny sirky ⇒ po W1904 uz nic) */
     if (key != m0_cur) { m0_cur = key; m0_since = now ? now : 1u; return; }
     { static uint32_t x5o_since = 0; if (m0_since && now - m0_since >= 2000u && x5o_since != m0_since && x5t0_on) { x5o_since = m0_since; x5_out1_hash(0); } }   /* X5T1c: 1. vzorek ~1 s pred zapisem */
     if (!m0_since || now - m0_since < 3000u) return;
