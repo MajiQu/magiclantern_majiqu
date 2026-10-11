@@ -279,7 +279,7 @@ static volatile uint32_t x5t_w = 0;   /* sirka, pro kterou jsou te2 radky prepsa
 /* X5T7: sw = sirka SSLT/pyramidy/LCD (cely radek), wd = sirka pruchodu developem (slot +0x13C/+0x15C), wp = roztec vystupu (slot +0x150/+0x170),
  * tile = 0 jeden pruchod, 1 jen prava dlazdice napevno (T7a), 2 strídani dlazdic po snimcich (T7b) — memory research_2026_10_11_x5_sirka/TWO_PASS.md. */
 typedef struct { uint32_t w, l1, pad[5], hd, hn, hdn, vd, vn, vdn, i2n, i2d, out, sw, wd, wp, tile, lw; } x5w_t;   /* X5T8: lw = sirka radku pro LCD (0 = sw) */
-static const x5w_t x5wt[12] = {
+static const x5w_t x5wt[13] = {
     /* X5T6 (BLACK_BAR_5D3.md): 2048 = HW sirka jednoho pruchodu developem 5D3 (FX109/110: data jen sloupce 0..2047; Bilal EOSM 2868). Pady = nativ x5,
      * l1 = lvlW1 1044 − 12; LCD H ÷2 → 1024 · 45/64 → 720, V ÷1 · 45/128 → 270; platno 15/16 (1920×720); develop 3,1 MB bez relokace; Black_Bar 2 (cisty pravy okraj). */
     { 2048u, 1032u, { 0x00580018u, 0x002C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 1u,  45u,  64u, 0u,  45u, 128u, 15u, 16u, 270u, 2048u, 2048u, 2048u, 0u },
@@ -306,8 +306,11 @@ static const x5w_t x5wt[12] = {
      * 3271 = L R L R, spolecny buffer X (jako 3270, bez faze); 3272 = L L R R + vystup A/B (DEVA/DEVB) ⇒ kazdy buffer strídave obe dlazdice, LCD necte rozepsany buffer. */
     { 3271u, 1000u, { 0x00180018u, 0x000C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 3u,  15u,  17u, 0u,  15u,  68u, 10u, 17u, 169u, 1984u, 1984u, 3264u, 7u, 3264u },   /* T9a: sync */
     { 3272u, 1000u, { 0x00180018u, 0x000C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 3u,  15u,  17u, 0u,  15u,  68u, 10u, 17u, 169u, 1984u, 1984u, 3264u, 8u, 3264u },   /* T9b: sync + 2 buffery */
+    /* X5T10 (FX116: 2buf cisty, ale okraje „warp“ = kazdy buffer ma druhou pulku o 2 snimky starsi ⇒ zobrazeni skace v case tam a zpet; tiles sync = tearing):
+     * L R L R + vystup A/B + po startu jobu EDMAC kopie nezapisovane casti (1280 px) z predchoziho bufferu ⇒ kazdy buffer ma obe nejnovejsi pulky, LCD necte rozepsany. */
+    { 3273u, 1000u, { 0x00180018u, 0x000C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 3u,  15u,  17u, 0u,  15u,  68u, 10u, 17u, 169u, 1984u, 1984u, 3264u, 9u, 3264u },   /* T10: 2buf + kopie */
 };
-static inline const x5w_t *x5w_find(uint32_t w) { for (int i = 0; i < 12; i++) if (x5wt[i].w == w) return &x5wt[i]; return 0; }
+static inline const x5w_t *x5w_find(uint32_t w) { for (int i = 0; i < 13; i++) if (x5wt[i].w == w) return &x5wt[i]; return 0; }
 /* X5T8b: hodiny dlazdic */
 extern int __attribute__((weak)) crop_x5_phase;
 static volatile uint32_t x5_fc = 0, x5_wsub = 0, x5_aw_r = 0, x5_aw_l = 0;
@@ -320,6 +323,33 @@ static inline uint32_t x5_dev_tile(void) { uint32_t ph = (&crop_x5_phase) ? (uin
 static volatile uint32_t x5_wt = 0, x5_tprev = 0, x5_c7 = 0, x5_tof[2], x5_w7[2], x5_dq[2][2], x5_j0bad = 0, x5_t7 = 0, x5_dtmin = 0xFFFFFFFFu, x5_dtmax = 0, x5_evn = 0;
 static volatile uint8_t x5_ev[32];   /* posledni udalosti: 0x80|sada<<1|dlazdice = AW sel 7, 0x40|vystup<<2|sada job[0]<<1|dlazdice = AW sel 0xD */
 static inline uint32_t x5_ph(void) { return (&crop_x5_phase) ? (uint32_t)crop_x5_phase : 0u; }
+#define DEVA_BASE_X5 0x4C580000u   /* = DEVA_BASE / DEVB_BASE (definovane az u pya_apply) */
+#define DEVB_BASE_X5 0x51680000u
+/* X5T10 kopie: ML edmac_copy_rectangle_adv (kanaly 0x19/0x11 jako mlv_lite za REC), ve vlastni uloze (semafor nejde z preruseni); za REC NE (mlv_lite drzi kanaly). */
+extern void *edmac_copy_rectangle_adv(void *dst, void *src, int src_width, int src_x, int src_y, int dst_width, int dst_x, int dst_y, int w, int h) __attribute__((weak));
+static volatile uint32_t x5_cur_t = 0, x5_cur_po = 0, x5cp_src = 0, x5cp_dst = 0, x5cp_x = 0, x5cp_busy = 0, x5cp_n = 0, x5cp_skip = 0, x5cp_fail = 0, x5cp_last = 0, x5cp_max = 0;
+static void *x5cp_sem = 0;
+static void x5cp_task(void)
+{
+    while (1) {
+        if (take_semaphore(x5cp_sem, 0) != 0) continue;   /* bez timeoutu: po vypinaci zadna cinnost (hak job ma fx_pwr_ev) */
+        uint32_t t0 = (uint32_t)get_us_clock();
+        void *r = edmac_copy_rectangle_adv((void *)x5cp_dst, (void *)x5cp_src, 6528, (int)x5cp_x, 0, 6528, (int)x5cp_x, 0, 2560, 768);
+        uint32_t dt = (uint32_t)get_us_clock() - t0;
+        x5cp_last = dt; if (dt > x5cp_max) x5cp_max = dt;
+        if (r) x5cp_n++; else x5cp_fail++;
+        x5cp_busy = 0;
+    }
+}
+static void x5cp_kick(void)   /* z haku startu develop jobu k: develop k-1 je hotovy; kopie nezapisovane pulky (k-1 buffer → k buffer) */
+{
+    if (RECORDING || !x5cp_sem || x5cp_busy || !&edmac_copy_rectangle_adv) { x5cp_skip++; return; }
+    uint32_t po = x5_cur_po & 1u;
+    x5cp_dst = (po ? DEVB_BASE_X5 : DEVA_BASE_X5) + 0x2000u;
+    x5cp_src = (po ? DEVA_BASE_X5 : DEVB_BASE_X5) + 0x2000u;
+    x5cp_x = x5_cur_t ? 0u : 3968u;   /* prava dlazdice [1280,3264) ⇒ kopie [0,1280); leva [0,1984) ⇒ kopie [1984,3264) */
+    x5cp_busy = 1; give_semaphore(x5cp_sem);
+}
 static void x5_win_write(uint32_t t)   /* okno 383D4/DC hned (MMIO + stin, jako x4_force / Canon FUN_ff290c80) */
 {
     uint32_t x1 = t ? 349u : 29u, v1 = 0x822A8000u | x1, v2 = 0x85428000u | (x1 + 507u), sb = *(volatile uint32_t *)(0x00029B7Cu + 8u);
@@ -361,7 +391,7 @@ static void x5_job_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
     (void)stack; (void)pc;
     const x5w_t *e = x5w_find(x5_act());
     uint32_t *job = (uint32_t *)regs[1];
-    if (e && e->tile >= 6u) { if (e->tile == 6u) x5_fc++; return; }   /* X5T8b: hodiny strídani (1 develop job = 1 snimek); X5T9: job beze zmeny */
+    if (e && e->tile >= 6u) { if (e->tile == 6u) x5_fc++; if (e->tile == 9u) x5cp_kick(); return; }   /* X5T8b: hodiny strídani (1 develop job = 1 snimek); X5T9: job beze zmeny */
     if (!e || !e->tile || e->tile == 5u || (uint32_t)job < 0x1000u || ((uint32_t)job & 3u)) return;   /* X5T8: tile 5 = okno, job beze zmeny */
     x5j_n++;
     for (int k = 0; k < 7; k++) if (x5j_off[k] && job[k] == x5j_wr[k]) { job[k] = x5j_org[k]; x5j_undo++; }   /* neobnoveny job ⇒ vratit */
@@ -3111,9 +3141,9 @@ static void pya_apply(uint32_t *regs, volatile uint32_t *cnt)
     if (sel == 7u && DBG(DBG_SHREK)) py_note(cnt == &pya_aw_n, *(volatile uint32_t *)(regs[2] + (regs[12] << 2) + 0xCu), regs[13]);   /* FX63 */
     if (!lvfix_on && sel == 7u && cnt == &pya_aw_n) {   /* X5T9: AllocateWrite L0 pyramidy = nova sada pro SSLT ⇒ dlazdice + okno hned */
         uint32_t a = x5_act();
-        if (a == 3271u || a == 3272u) {
+        if (a >= 3271u && a <= 3273u) {
             uint32_t pool = *(volatile uint32_t *)(regs[2] + (regs[12] << 2) + 0xCu), pi = (pool == 0x50000000u) ? 1u : 0u, ph = x5_ph();
-            uint32_t t = (a == 3271u) ? (x5_c7 & 1u) : ((x5_c7 >> 1) & 1u);   /* 3271 L R L R, 3272 L L R R */
+            uint32_t t = (a != 3272u) ? (x5_c7 & 1u) : ((x5_c7 >> 1) & 1u);   /* 3271/3273 L R L R, 3272 L L R R */
             x5_c7++; x5_w7[pi]++;
             x5_tof[pi] = (((ph & 1u) ? x5_tprev : t) ^ ((ph >> 1) & 1u)) & 1u;
             x5_tprev = t; x5_wt = t; x5_win_write(t); x5_t7 = (uint32_t)get_us_clock();
@@ -3133,9 +3163,10 @@ static void pya_apply(uint32_t *regs, volatile uint32_t *cnt)
                 uint32_t t = x5_tof[pj] & 1u, dt = (uint32_t)get_us_clock() - x5_t7;
                 if (t) woff = 2560u;
                 x5_dq[po][t]++; if (dt < x5_dtmin) x5_dtmin = dt; if (dt > x5_dtmax) x5_dtmax = dt;
+                x5_cur_t = t; x5_cur_po = po;   /* X5T10: pro kopii pri startu jobu */
                 x5_ev[x5_evn & 31u] = (uint8_t)(0x40u | (po << 2) | (pj << 1) | t); x5_evn++;
             }
-            uint32_t xb = (xe->tile == 8u && pool == 0x50000000u) ? DEVB_BASE : DEVA_BASE;   /* X5T9 2buf: sada B vystupu ⇒ DEVB (A/B jako X5T2 3264) */
+            uint32_t xb = (xe->tile >= 8u && pool == 0x50000000u) ? DEVB_BASE : DEVA_BASE;   /* X5T9 2buf: sada B vystupu ⇒ DEVB (A/B jako X5T2 3264) */
             *(volatile uint32_t *)regs[0] = xe->tile ? (xb + 0x2000u + woff) : (pool == 0x4AE00000u) ? DEVA_BASE : DEVB_BASE;
             *(volatile uint32_t *)regs[1] = xe->tile ? (0x880000u - 0x2000u) : 0x880000u;
             regs[0] = (uint32_t)&pya_dummy[0];
@@ -7831,7 +7862,7 @@ const struct lvfix_dbg *lvfix_get_dbg(int ver) { return ver == LVFIX_DBG_VER && 
 static void sslt_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; hk_calls[0]++; sslt_hook_b(regs, stack, pc); }
 static void engio_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return;
     uint32_t xa;
-    if ((regs[0] == 0xC0F383D4u || regs[0] == 0xC0F383DCu) && (xa = x5_act()) >= 3270u && xa <= 3272u) {   /* X5T8b: okno leve/prave dlazdice (crop_rec pise levou); X5T9: x5_wt */
+    if ((regs[0] == 0xC0F383D4u || regs[0] == 0xC0F383DCu) && (xa = x5_act()) >= 3270u && xa <= 3273u) {   /* X5T8b: okno leve/prave dlazdice (crop_rec pise levou); X5T9: x5_wt */
         uint32_t x1 = ((xa == 3270u) ? x5_win_tile() : x5_wt) ? 349u : 29u, x2 = x1 + 507u;
         regs[1] = (regs[0] == 0xC0F383D4u) ? (0x822A8000u | x1) : (0x85428000u | x2); x5_wsub++; }
     if (RECORDING) return;   /* PL64: za REC hned (jako FIRE_BETA: engio za REC nic) — Canon okno +130 us od 28.09. */

@@ -321,9 +321,10 @@ static void m0_write(uint32_t r6, uint32_t now)
         m += snprintf(b + m, sizeof(b) - m, "X5T9 AW7 A %d B %d c7 %d tof %d %d wt %d | AWD vystupA L %d R %d vystupB L %d R %d | j0 mimo %d | dt AW7->AWD %d..%d us | ev",
             (int)x5_w7[0], (int)x5_w7[1], (int)x5_c7, (int)x5_tof[0], (int)x5_tof[1], (int)x5_wt, (int)x5_dq[0][0], (int)x5_dq[0][1], (int)x5_dq[1][0], (int)x5_dq[1][1],
             (int)x5_j0bad, (int)(x5_dtmin == 0xFFFFFFFFu ? -1 : (int)x5_dtmin), (int)x5_dtmax);
+        m += snprintf(b + m, sizeof(b) - m, " | X5T10 kopie n %d skip %d fail %d posledni %d max %d us fn %d", (int)x5cp_n, (int)x5cp_skip, (int)x5cp_fail, (int)x5cp_last, (int)x5cp_max, &edmac_copy_rectangle_adv ? 1 : 0);
         for (uint32_t q = (x5_evn > 32u ? x5_evn - 32u : 0u); q < x5_evn; q++) { uint8_t e = x5_ev[q & 31u];
-            if (e & 0x80u) m += snprintf(b + m, sizeof(b) - m, " W%c%c", (e & 2u) ? 'B' : 'A', (e & 1u) ? 'R' : 'L');
-            else m += snprintf(b + m, sizeof(b) - m, " D%c%c%c", (e & 4u) ? 'B' : 'A', (e & 2u) ? 'B' : 'A', (e & 1u) ? 'R' : 'L'); }
+            if (e & 0x80u) m += snprintf(b + m, sizeof(b) - m, " W%s%s", (e & 2u) ? "B" : "A", (e & 1u) ? "R" : "L");   /* %c v DryOS snprintf tiskne 1. argument (FX116) */
+            else m += snprintf(b + m, sizeof(b) - m, " D%s%s%s", (e & 4u) ? "B" : "A", (e & 2u) ? "B" : "A", (e & 1u) ? "R" : "L"); }
         m += snprintf(b + m, sizeof(b) - m, "\n");
         m += snprintf(b + m, sizeof(b) - m, "X5T8b fc %d okno subst %d AW prava %d leva %d faze %d | X5T7 job hak %d n %d prava %d leva %d vraceno %d j0 %x j6 %x h85 %x | X5T5 bb vol %d zapis %d znovu %d pred 38 %x 88 %x | X5T2 bars %d dev_mv %d | X5T1 req %d apl %d te2 %d act %d | sslt stin n %d (ign %d) | ssd sub %d miss %d pred150 %d | te2 radku %d set %d rest %d | hist set %d fix %d now %d,%d,%d,%d\n",
             (int)x5_fc, (int)x5_wsub, (int)x5_aw_r, (int)x5_aw_l, &crop_x5_phase ? crop_x5_phase : -1, x5j_ret, (int)x5j_n, (int)x5j_r, (int)x5j_l, (int)x5j_undo, (unsigned)x5j_j0, (unsigned)x5j_j6, (unsigned)x5j_h85,
@@ -365,7 +366,7 @@ static void m0_write(uint32_t r6, uint32_t now)
         char x5p[8] = ""; if (w >= 3270u) snprintf(x5p, sizeof(x5p), "P%d", (int)x5_ph());
         char fn2[48]; snprintf(fn2, sizeof(fn2), "ML/LOGS/X5DEV%d%s%s.YUV", (int)w, x5p, (&crop_x5_bb && crop_x5_bb) ? "B" : "");
         FILE *g = fio_create(fn2); if (g) { FIO_WriteFile(g, (void *)(src | 0x40000000u), sz); FIO_CloseFile(g); }
-        if (de && de->tile == 8u) {   /* X5T9 2buf: i buffer B (DEVB_BASE + 0x2000) */
+        if (de && de->tile >= 8u) {   /* X5T9 2buf: i buffer B (DEVB_BASE + 0x2000) */
             snprintf(fn2, sizeof(fn2), "ML/LOGS/X5DEV%d%sb.YUV", (int)w, x5p);
             g = fio_create(fn2); if (g) { FIO_WriteFile(g, (void *)(0x11682000u | 0x40000000u), sz); FIO_CloseFile(g); }
         }
@@ -378,6 +379,7 @@ static void m0_tick(uint32_t now)   /* rl_task 10×/s */
 {
     x5t0_on = (&crop_preset_index && crop_preset_index == 3) ? 1u : 0u;   /* X5T0: 3.3K vybrany */
     x5_te2_tick();   /* X5T1 (pred hradly M0: bezi i bez debug zaznamu) */
+    if (!x5cp_sem && x5_act() == 3273u) { x5cp_sem = create_named_semaphore("lvfix_x5cp", 0); if (x5cp_sem) task_create("lvfix_x5cp", 0x1a, 0x1000, x5cp_task, 0); }   /* X5T10: uloha az pri 1. pouziti */
     x5_hist_tick();  /* X5T1b: okno histogramu kazdy tik (novy ctx po restartu LV) */
     x5_bars_tick(now);   /* X5T2: cerne pruhy */
     x5r_tick(now);       /* X5T2b: osa prechodu */
