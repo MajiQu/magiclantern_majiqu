@@ -2235,8 +2235,14 @@ static inline uint32_t reg_override_zoom_fps_33k(uint32_t reg, uint32_t old_val)
     int timerB = 2121 + reg_6014;
     
     // experimenting with expanding width and real time preview
-            EngDrvOutLV(0xc0f383d4, 0x81448145 + reg_83d4);
-            EngDrvOutLV(0xc0f383dc, 0x845c8270 + reg_83dc);
+    /* X5C1 (11.10.2026): okno nahledu VYCENTROVANE na zaznam 3264x1836. Puvodni 0x81448145/0x845c8270 = stred nativniho x5
+     * (center_canon_preview: raw_yc = (60+1380)/2 = 720, x 325..624·4) ⇒ nahled byl ~258 r. nahore a ~114 px vpravo od stredu
+     * zaznamu (radky 60..1895, sloupce 152..3415 ⇒ stred 978 / 1784 = 446·4). Format = center_canon_preview: lo16 x (4 px), hi16 y,
+     * 0x8000 = priznak „vycentrovano“. Velikost beze zmeny (Δx 299, Δy 792 = Canon okno (W+28)×(H+8), W 1168, H 784).
+     * y: prepro dava jen radky 0..1379 (08184 = 0x563) ⇒ stred max 950 (crop_rec COERCE 444..950, Canon y0 ≤ 588) ⇒ y 554..1346
+     * (o 28 r. nad stredem zaznamu); x: 297..596 (stred 446,5·4 = 1786). y1 sude (ruzova). */
+            EngDrvOutLV(0xc0f383d4, 0x822A8129 + reg_83d4);   /* y1 554, x1 297 */
+            EngDrvOutLV(0xc0f383dc, 0x85428254 + reg_83dc);   /* y2 1346, x2 596 */
             EngDrvOutLV(0xC0F38024, 0x5630357 + reg_8024);
         
     switch (reg)
