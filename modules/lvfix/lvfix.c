@@ -279,7 +279,8 @@ static volatile uint32_t x5t_w = 0;   /* sirka, pro kterou jsou te2 radky prepsa
 /* X5T7: sw = sirka SSLT/pyramidy/LCD (cely radek), wd = sirka pruchodu developem (slot +0x13C/+0x15C), wp = roztec vystupu (slot +0x150/+0x170),
  * tile = 0 jeden pruchod, 1 jen prava dlazdice napevno (T7a), 2 strídani dlazdic po snimcich (T7b) — memory research_2026_10_11_x5_sirka/TWO_PASS.md. */
 typedef struct { uint32_t w, l1, pad[5], hd, hn, hdn, vd, vn, vdn, i2n, i2d, out, sw, wd, wp, tile, lw, rz, ab, l1b; } x5w_t;   /* X5L1: l1b = develop z pyramidy L1 (1 = +0x178 L2, 2 = +0x178 beze zmeny) */   /* X5T16: ab = proud B L0/L1 na A+0xB80 */   /* X5T8: lw = sirka radku pro LCD (0 = sw); X5T13: rz = inst1 H 2:1 */
-static const x5w_t x5wt[26] = {
+#define X5WT_N 27
+static const x5w_t x5wt[X5WT_N] = {
     /* X5T6 (BLACK_BAR_5D3.md): 2048 = HW sirka jednoho pruchodu developem 5D3 (FX109/110: data jen sloupce 0..2047; Bilal EOSM 2868). Pady = nativ x5,
      * l1 = lvlW1 1044 − 12; LCD H ÷2 → 1024 · 45/64 → 720, V ÷1 · 45/128 → 270; platno 15/16 (1920×720); develop 3,1 MB bez relokace; Black_Bar 2 (cisty pravy okraj). */
     { 2048u, 1032u, { 0x00580018u, 0x002C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 1u,  45u,  64u, 0u,  45u, 128u, 15u, 16u, 270u, 2048u, 2048u, 2048u, 0u },
@@ -347,8 +348,13 @@ static const x5w_t x5wt[26] = {
      * vystup 1632×376; zprava cmd3 (ply_hook, po AB): adresy urovni posunute o 1 (L1 → blok 0). LCD 1632 ÷2·15/17 × ÷1·15/34 ⇒ 720×166. */
     { 3285u, 1640u, { 0x00180018u, 0x000C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 1u,  15u,  17u, 0u,  15u,  34u,  1u,  1u, 166u, 3264u, 1632u, 1632u, 0u, 1632u, 0u, 1u, 1u },   /* L1 base */
     { 3286u, 1640u, { 0x00180018u, 0x000C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 1u,  15u,  17u, 0u,  15u,  34u,  1u,  1u, 166u, 3264u, 1632u, 1632u, 0u, 1632u, 0u, 1u, 2u },   /* L1 base, +0x178 beze zmeny */
+    /* X5L1c (12.10. noc, memory research_2026_10_12_noc_L1/NOC_L1_SYNTEZA.md): FX129 3285 = cmd2 OK, 0 jobu. Emulace EEKO (20/20 vs M0) ⇒ jedina hodnota
+     * mimo rozsah = orez ctecky L0 C0F3AC04/AC38 = 0x7FFD7FFD = (pad 8 − okraj 14) >> 1 (okraj bloku 0 = 14, FUN_01e130ee). 1 promenna: sirka developu
+     * 1632 → 1620 (Canon k4 1620×1080) ⇒ pady bloku 0 14/14 (x5_ssd_hook), radek ctecky dal 14+1620+14+16 = 1664 px = 2912 B = radek SSLT L1;
+     * vystup 1620×376 (roztec 3240 B jako k4), LCD 1620 ÷2·15/17 → 714 (sirka jako FIRE). Pyramida/SSLT/okno/AB/+0x178/+0x188 = 3285. */
+    { 3287u, 1640u, { 0x00180018u, 0x000C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 1u,  15u,  17u, 0u,  15u,  34u,  1u,  1u, 166u, 3264u, 1620u, 1620u, 0u, 1620u, 0u, 1u, 1u },   /* L1 1620, pady 14/14 */
 };
-static inline const x5w_t *x5w_find(uint32_t w) { for (int i = 0; i < 26; i++) if (x5wt[i].w == w) return &x5wt[i]; return 0; }
+static inline const x5w_t *x5w_find(uint32_t w) { for (int i = 0; i < X5WT_N; i++) if (x5wt[i].w == w) return &x5wt[i]; return 0; }
 /* X5T8b: hodiny dlazdic */
 extern int __attribute__((weak)) crop_x5_phase;
 static volatile uint32_t x5_fc = 0, x5_wsub = 0, x5_aw_r = 0, x5_aw_l = 0;
@@ -426,6 +432,7 @@ static uint32_t __attribute__((aligned(32))) x5_S[0x120 / 4], x5_M[0x60 / 4];
 #define X5AB_OFF 0xB80u   /* X5T16: offset proudu B L0/L1 (Canon 0x800) */
 static volatile uint32_t x5ab_sl = 0, x5ab_n = 0, x5ab_bad = 0, x5ab_skip = 0;
 static volatile uint32_t x5l1_live = 0, x5l1_sub = 0, x5l1_n = 0, x5j_all = 0;   /* X5L1: slot predany EEKO je „L1 base“ (ply_hook posouva adresy urovni) */
+static volatile uint32_t x5l1_rb[4];   /* X5L1c: readback slotu po zapisu: blok 0 +0x40 (xb), +0x60 (pady), +0x13C (wd), +0x150 (wp) */
 static volatile uint32_t x5_sl_n = 0, x5_sl_w = 0, x5_sl_ign = 0, x5_dev_mv = 0;
 static void x5_sslt(uint32_t *regs)
 {
@@ -515,6 +522,24 @@ static int x5d_done(int a, int b, int c, int d)   /* bunka (vstup 2, stav 3); be
         } else if (e && (e->tile == 13u || one)) x5d_skip++;
     }
     return ((int (*)(int, int, int, int))X5D_PC_ROM)(a, b, c, d);
+}
+/* X5L1c sonda (jen cteni): ctx 0x26408 (ROM FF1839E0): [0] = fronta jobu (FF4855E4(5): +8 kapacita, +0xC pocet), [1]+8 = obj SsDevelopStage (+0x1C stav,
+ * typ obj[0] == MEM(0x22F08)). Predikce 3285: stav 3 trvale, fronta az 5; funkcni rezim: stav 1↔3, fronta 0–1. 0xFFFFFFFF = neplatny ukazatel. */
+static uint32_t x5_stage(uint32_t *ty)
+{
+    uint32_t c1 = MEM(0x26408u + 4u); *ty = 0;
+    if (c1 < 0x1000u || c1 >= 0x20000000u || (c1 & 3u)) return 0xFFFFFFFFu;
+    uint32_t o = MEM(c1 + 8u);
+    if (o < 0x1000u || o >= 0x20000000u || (o & 3u)) return 0xFFFFFFFFu;
+    *ty = (MEM(o) == MEM(0x22F08u)) ? 1u : 0u;
+    return MEM(o + 0x1Cu);
+}
+static uint32_t x5_jobq(uint32_t *cap)
+{
+    uint32_t q = MEM(0x26408u); *cap = 0;
+    if (q < 0x1000u || q >= 0x20000000u || (q & 3u)) return 0xFFFFFFFFu;
+    *cap = MEM(q + 8u);
+    return MEM(q + 0xCu);
 }
 static void x5d_install(int want)   /* z x5_job_hook (uloha stage, 1×/snimek); 1 slovo obj+0x10 = atomicke */
 {
@@ -675,6 +700,27 @@ static int x5at_go(uint32_t w)
     return (lv && !LV_PAUSED && x5_act() == w) ? r : -5;
 }
 static int x5at_alive(void) { return !fx_pwr_ev && lv && !RECORDING; }
+/* X5L1c sonda (NOC_L1_SYNTEZA §6, jen cteni): ctecka urovne 0 ze stinu engio (jako 3A04C v M0) + readback slotu L1 + stav/fronta developu.
+ * Predikce: 3279 orez 0x00020002 · 3285 0x7FFD7FFD (A i B), radek 0x01870B60, sirka 0x33F, roztec 0xBA0, stav 3 · 3287 orez 0, sirka 0x33F, stav 1↔3. */
+static void x5at_sonda(char *t, int sz, const char *tag)
+{
+    uint32_t ty, cap, st = x5_stage(&ty), qn = x5_jobq(&cap);
+    snprintf(t, sz, "  %s sonda: L0 orez A %x B %x radek %x sirka %x roztec %x | slot L1 sub %d +40 %x +60 %x +13C %d +150 %d | stav %d (typ %d) fronta %d/%d\n", tag,
+             (unsigned)shamem_read(0xC0F3AC04u), (unsigned)shamem_read(0xC0F3AC38u), (unsigned)shamem_read(0xC0F3ABE0u), (unsigned)shamem_read(0xC0F3ABFCu), (unsigned)shamem_read(0xC0F3ABECu),
+             (int)x5l1_sub, (unsigned)x5l1_rb[0], (unsigned)x5l1_rb[1], (int)x5l1_rb[2], (int)x5l1_rb[3], (int)st, (int)ty, (int)qn, (int)cap);
+}
+/* cekani ms se vzorkem stavu/fronty kazdych 100 ms: pocty stavu 1 / 3 / jiny, posledni stav, max a posledni fronta (vzorek „posledni + pocet“) */
+static void x5at_stw(uint32_t ms, uint32_t *c, uint32_t *stl, uint32_t *qmx, uint32_t *ql)
+{
+    uint32_t t0 = (uint32_t)get_ms_clock(), ty, cap; c[0] = c[1] = c[2] = 0; *stl = 0xFFFFFFFFu; *qmx = 0; *ql = 0xFFFFFFFFu;
+    while ((uint32_t)get_ms_clock() - t0 < ms && !fx_pwr_ev) {
+        uint32_t st = x5_stage(&ty), q = x5_jobq(&cap);
+        c[st == 1u ? 0 : st == 3u ? 1 : 2]++; *stl = st;
+        if (q != 0xFFFFFFFFu && q > *qmx) *qmx = q;
+        *ql = q;
+        msleep(100);
+    }
+}
 static volatile uint32_t x5at_suite = 1;   /* 1 = L1 (X1 + X2b), 2 = V0b (X3..X5) — po zaseknuti EEKO se uz nic dalsiho nezmeri ⇒ 2 behy */
 static void x5at_mark(uint32_t suite)   /* X5AT: znacka „spusteno“ (zapis PRED sadou) */
 {
@@ -690,7 +736,7 @@ static void x5at_boot(void)   /* jednou po startu (fio_ok + LV): ktera sada je n
     if (read_file(X5AT_MRK, b, sizeof(b) - 1) <= 0 || strncmp(b, LVFIX_BUILD, (size_t)n) != 0 || b[n] != ' ') { x5at_auto = 1; x5at_mk[0] = 0; x5at_cm0 = -1; return; }
     memcpy(x5at_mk, b, sizeof(x5at_mk) - 1); x5at_mk[sizeof(x5at_mk) - 1] = 0;
     { char *c = strstr(b, "cm="); x5at_cm0 = c ? (c[3] == '-' ? -1 : c[3] - '0') : -1; if (x5at_cm0 > 3) x5at_cm0 = -1; }
-    x5at_auto = !strstr(b, " L1") ? 1u : !strstr(b, " V0B") ? 2u : 0u;
+    x5at_auto = !strstr(b, " L1") ? 1u : 0u;   /* X5L1c: autostart jen sada L1; V0b jen z menu (RUN V0b) */
 }
 static void x5at_task(void)
 {
@@ -711,6 +757,9 @@ static void x5at_task(void)
     }
     eek_ret = patch_hook_function(0xFF5139E0u, 0xE92D407Cu, &eek_hook, "lvfix: X5AT P0 starteeko");   /* jen po dobu testeru */
     snprintf(t, sizeof(t), "X5AT %s | sada %s | crop_preset %d | start %d ms | P0 hak %d\n", LVFIX_BUILD, x5at_suite == 1 ? "L1" : "V0b", &crop_preset_index ? crop_preset_index : -1, (int)get_ms_clock(), eek_ret); x5at_put(t);
+    { const x5w_t *a = x5w_find(3287u); uint32_t p0 = a ? ((a->sw >> 1) + 16u - a->wd) / 2u : 0u;   /* X5L1c: efektivni konfigurace sady L1 */
+      snprintf(t, sizeof(t), "  konfigurace X5L1c: X1 3279 -> X2b 3287 (wd %d wp %d lw %d, pady bloku 0 %d/%d) -> OK: drzeni 10 s -> X2c 3285 kontrola (predikce zamrz) | autostart jen L1, V0b z menu\n",
+               a ? (int)a->wd : -1, a ? (int)a->wp : -1, a ? (int)a->lw : -1, (int)p0, (int)p0); x5at_put(t); }
     x5at_eek(t, sizeof(t)); x5at_put(t);
     /* X1 / X2: dlazdice L / R z plne pyramidy + AB (spolecny buffer X) */
     static const uint32_t tw[2] = { 3279u, 3281u }, tx0[2] = { 0u, 1280u }, tx1[2] = { 1984u, 3264u };
@@ -721,32 +770,57 @@ static void x5at_task(void)
         x5at_px(0x4C582000u, tx0[k], tx1[k], &mg, &n, &ym);
         snprintf(t, sizeof(t), "  X%d prepnuti %d | magenta %d/%d jas %d | AB cteni %d bad %d | %s\n", k + 1, r, (int)mg, (int)n, (int)ym, (int)x5ab_n, (int)x5ab_bad,
                  (r >= 0 && mg == 0u && ym > 8u) ? "OK" : "CHYBA"); x5at_put(t);
+        x5at_sonda(t, sizeof(t), "X1"); x5at_put(t);   /* X5L1c: kontrola 3279 */
     }
-    /* X2b: „JAKO FIRE“ — develop z pyramidy L1 (3285; zamrz ⇒ 3286 bez zmeny SUSAN +0x178; i ten ⇒ STOP) */
-    static const uint32_t l1w[2] = { 3285u, 3286u };
+    /* X2b/X2c: „JAKO FIRE“ — develop z pyramidy L1. X5L1c (NOC_L1_SYNTEZA): nejdriv 3287 = sirka 1620 + pady bloku 0 14/14 (1 promenna proti 3285);
+     * uspech ⇒ 10 s nechat zivy nahled (user se diva) a pak kontrola 3285 (predikce: orez L0 0x7FFD7FFD, stav 3, 0 jobu = zamrz ⇒ konec, dal se neprepina).
+     * Zamrz 3287 ⇒ assert EEKO + STOP hned (restart LV po zamrzu developu = ERR70). V0b se uz neretezi (jen z menu RUN V0b). */
+    static const uint32_t l1w[2] = { 3287u, 3285u };
     int l1ok = -1, l1stop = 0;
-    for (int k = 0; k < 1 && x5at_suite == 1 && x5at_alive() && l1ok != 1; k++) {   /* X5AT v2: jen 3285; zamrz ⇒ zapsat assert EEKO a STOP */
-        snprintf(t, sizeof(t), "KROK X2%s w %d start (develop z L1)\n", k ? "c" : "b", (int)l1w[k]); x5at_put(t);
-        x5at_osd("X5 autotest L1: X2b develop z L1 (3285)", COLOR_YELLOW);
+    for (int k = 0; k < 2 && x5at_suite == 1 && x5at_alive(); k++) {
+        if (k == 1 && l1ok != 1) break;   /* kontrola 3285 jen po uspechu 3287 (jeji zamrz konci sadu) */
+        const x5w_t *le = x5w_find(l1w[k]);
+        const char *xs = k ? "c" : "b";
+        snprintf(t, sizeof(t), "KROK X2%s w %d start (develop z L1, sirka %d%s)\n", xs, (int)l1w[k], (int)le->wd, k ? ", kontrola: predikce zamrz" : ""); x5at_put(t);
+        snprintf(t, sizeof(t), "X5 autotest L1: X2%s develop z L1 %d px (%d)", xs, (int)le->wd, (int)l1w[k]); x5at_osd(t, COLOR_YELLOW);
         uint32_t s0 = x5l1_sub, n0 = x5l1_n;
         int r = x5at_go(l1w[k]);
-        uint32_t j0 = x5j_all, t0 = (uint32_t)get_ms_clock(); msleep(3000);
+        snprintf(t, sizeof(t), "X2%s po prepnuti", xs); { char u[256]; x5at_sonda(u, sizeof(u), t); x5at_put(u); }
+        uint32_t j0 = x5j_all, t0 = (uint32_t)get_ms_clock(), sc[3], stl, qmx, ql;
+        x5at_stw(3000u, sc, &stl, &qmx, &ql);
         uint32_t ms = (uint32_t)get_ms_clock() - t0, nj = x5j_all - j0, fps10 = nj * 10000u / (ms ? ms : 1u);
-        x5at_pxp(0x4C580000u, 3264u, 376u, 0u, 1632u, &mg, &n, &ym); x5at_pxp(0x51680000u, 3264u, 376u, 0u, 1632u, &mg2, &n2, &ym2);
+        x5at_pxp(0x4C580000u, le->wp * 2u, 376u, 0u, le->wd, &mg, &n, &ym); x5at_pxp(0x51680000u, le->wp * 2u, 376u, 0u, le->wd, &mg2, &n2, &ym2);
         int ok = (r >= 0 && fps10 >= 200u && x5l1_n > n0 && mg == 0u && mg2 == 0u && ym > 8u && ym2 > 8u);
         snprintf(t, sizeof(t), "  X2%s prepnuti %d | slot L1 %d zprava posun %d | %d ms joby %d (%d.%d/s) | A magenta %d/%d jas %d B magenta %d/%d jas %d | 1A00C %x hdsz %x | %s\n",
-                 k ? "c" : "b", r, (int)(x5l1_sub - s0), (int)(x5l1_n - n0), (int)ms, (int)nj, (int)(fps10 / 10u), (int)(fps10 % 10u), (int)mg, (int)n, (int)ym, (int)mg2, (int)n2, (int)ym2,
+                 xs, r, (int)(x5l1_sub - s0), (int)(x5l1_n - n0), (int)ms, (int)nj, (int)(fps10 / 10u), (int)(fps10 % 10u), (int)mg, (int)n, (int)ym, (int)mg2, (int)n2, (int)ym2,
                  (unsigned)shamem_read(0xC0F1A00Cu), (unsigned)shamem_read(0xC0F04A10u), ok ? "OK" : (fps10 < 100u ? "ZAMRZ" : "CHYBA")); x5at_put(t);
+        snprintf(t, sizeof(t), "  X2%s stav 3 s (100 ms): stav1 %d stav3 %d jiny %d posledni %d | fronta max %d posledni %d | 04A08 %x\n",
+                 xs, (int)sc[0], (int)sc[1], (int)sc[2], (int)stl, (int)qmx, (int)ql, (unsigned)MEM(0xC0F04A08u)); x5at_put(t);
+        snprintf(t, sizeof(t), "X2%s po mereni", xs); { char u[256]; x5at_sonda(u, sizeof(u), t); x5at_put(u); }
         l1ok = ok ? 1 : 0;
         x5at_ekas(t, sizeof(t)); x5at_put(t);
-        if (!ok && fps10 < 100u) { msleep(1500); x5at_ekas(t, sizeof(t)); x5at_put(t); x5at_ekdump("X2b L1 zamrz"); x5at_put("  ⇒ surovy vypis assertu EEKO: ML/LOGS/X5EEKO.TXT\n"); l1stop = 1; }   /* zamrz: assert + zasobnik EEKO a STOP */
-        if (!ok && fps10 >= 100u) break;   /* bezi, jen obraz/ostatni ⇒ zaloha 3286 nepomuze */
+        if (!ok && fps10 < 100u) {   /* zamrz: assert + zasobnik EEKO a STOP */
+            msleep(1500); x5at_ekas(t, sizeof(t)); x5at_put(t);
+            x5at_ekdump(k ? "X2c 3285 zamrz" : "X2b 3287 zamrz"); x5at_put("  ⇒ surovy vypis assertu EEKO: ML/LOGS/X5EEKO.TXT\n"); l1stop = k + 1; break;
+        }
+        if (!ok) break;   /* bezi, jen obraz/ostatni ⇒ dal nic, navrat nativ */
+        if (k == 0) {   /* uspech 3287: 10 s zivy nahled pro usera + 2. mereni stability */
+            x5at_osd("X5 L1 1620 BEZI - divej se na displej (10 s)", COLOR_GREEN1);
+            uint32_t j1 = x5j_all, t1 = (uint32_t)get_ms_clock();
+            x5at_stw(10000u, sc, &stl, &qmx, &ql);
+            uint32_t ms1 = (uint32_t)get_ms_clock() - t1, nj1 = x5j_all - j1;
+            snprintf(t, sizeof(t), "  X2b drzeni %d ms joby %d (%d/s) | stav1 %d stav3 %d jiny %d | fronta max %d\n", (int)ms1, (int)nj1, (int)(nj1 * 1000u / (ms1 ? ms1 : 1u)),
+                     (int)sc[0], (int)sc[1], (int)sc[2], (int)qmx); x5at_put(t);
+        }
     }
-    if (l1stop) { x5at_put("STOP: develop z L1 zamrzl ⇒ NEPREPINAM dal (restart LV by skoncil ERR70). Vypnout fotak, karta do PC.\n"); if (!eek_ret) unpatch_memory(0xFF5139E0u);
-                  x5at_osd("X5 autotest: STOP (L1 zamrzl) - vypni fotak, zapni = sada V0b", COLOR_RED); x5at_end = (uint32_t)get_ms_clock();
-                  if (!display_is_on()) display_on();   /* v3: crop_rec LV restart displej zhasl — at je STOP videt */
-                  NotifyBox(15000, "X5 autotest STOP (L1)\nvypni fotak a znovu zapni\n= sada V0b"); x5at_busy = 0; return; }
-    if (x5at_suite == 1 && &crop_x5_cm && x5at_alive()) { x5at_suite = 2; x5at_mark(2); x5at_put("L1 sada bez zaseknuti ⇒ pokracuji sadou V0b ve stejnem zapnuti\n"); }   /* X5AT autostart: retezeni */
+    if (l1stop) { x5at_put(l1stop == 2 ? "KONEC: 3287 OK, kontrola 3285 zamrzla (= predikce) ⇒ NEPREPINAM dal (restart LV by skoncil ERR70). Vypnout fotak, karta do PC.\n"
+                                       : "STOP: develop z L1 1620 (3287) zamrzl ⇒ NEPREPINAM dal (restart LV by skoncil ERR70). Vypnout fotak, karta do PC.\n");
+                  if (!eek_ret) unpatch_memory(0xFF5139E0u);
+                  if (l1stop == 2) x5at_osd("X5 HOTOVO: 3287 OK, 3285 zamrzl - vypni, karta do PC", COLOR_GREEN1);
+                  else x5at_osd("X5 STOP: L1 1620 zamrzl - vypni fotak, karta do PC", COLOR_RED);
+                  x5at_end = (uint32_t)get_ms_clock();
+                  if (!display_is_on()) display_on();   /* v3: crop_rec LV restart displej zhasl — at je stav videt */
+                  NotifyBox(15000, l1stop == 2 ? "X5 autotest HOTOVO\n3287 OK, 3285 zamrzl (predikce)\nvypni fotak, karta do PC" : "X5 autotest STOP (L1 1620)\nvypni fotak, karta do PC"); x5at_busy = 0; return; }
     /* X3: V0b pasivni + AB + sonda detektoru */
     int det = 0;
     if (x5at_suite == 2 && x5at_alive()) {

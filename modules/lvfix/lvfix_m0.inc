@@ -55,6 +55,9 @@ static const m0_reg_t m0_regs[] = {
     { 0xC0F3B038u, 0, "3B038 Black_Bar" }, { 0xC0F3B088u, 0, "3B088 Black_Bar" }, { 0xC0F3B054u, 0, "3B054 (Pv+6,Ph+7)" },
     { 0xC0F3B070u, 0, "3B070 (Pv+6,Ph+57)" }, { 0xC0F3B074u, 0, "3B074 (Pv,Ph+57)" }, { 0xC0F3B0D8u, 0, "3B0D8" }, { 0xC0F3B0DCu, 0, "3B0DC (Pv,Ph+4F)" },
     { 0xC0F3A04Cu, 0, "3A04C (Pv+6,Ph/4+5)" }, { 0xC0F3A0A0u, 0, "3A0A0 (Pv+A,Ph+B)" }, { 0xC0F3A0B0u, 0, "3A0B0 (Pv+A,Ph+8)" },
+    /* X5L1c (NOC_L1_SYNTEZA §6): ctecka urovne 0 — orez (pad − okraj 14) >> 1 (3279 0x00020002, 3285 0x7FFD7FFD, 3287 0), radek, sirka, roztec */
+    { 0xC0F3AC04u, 0, "3AC04 L0A orez" }, { 0xC0F3AC38u, 0, "3AC38 L0B orez" }, { 0xC0F3ABE0u, 0, "3ABE0 L0 radek" }, { 0xC0F3ABFCu, 0, "3ABFC L0 sirka" },
+    { 0xC0F3ABECu, 0, "3ABEC L0 roztec" },
     { 0xC0F38934u, 0, "38934" }, { 0xC0F38960u, 0, "38960" }, { 0xC0F389A4u, 0, "389A4" }, { 0xC0F389B4u, 0, "389B4" },
     { 0xC0F389D4u, 0, "389D4" }, { 0xC0F389E4u, 0, "389E4" }, { 0xC0F389ECu, 0, "389EC" },
 };
@@ -152,7 +155,10 @@ static void x5_ssd_hook(uint32_t *regs)   /* ssd_hook (init LV, vzacne). X5T0: s
             }
             if (e->l1b) {   /* X5L1 (FIRE_LIKE_L1.md §3): develop z L1 — blok 0 ← blok 1, pocet urovni 0, pady 8/8, vystup 1632×376 */
                 for (uint32_t k = 0; k < 13u; k++) MEM(d + 0x30u + 4u * k) = MEM(d + 0x64u + 4u * k);
-                MEM(d + 0x5Cu) = 0u; MEM(d + 0x60u) = 0x00080008u;
+                /* X5L1c (NOC_L1_SYNTEZA): blok 0 xb = sirka pruchodu wd; pady = okraj ctecky tak, aby radek zustal radkem SSLT L1 ((sw >> 1) + 32 px = 2912 B):
+                 * pad = ((sw >> 1) + 16 − wd) / 2 ⇒ 3285/3286 (1632) 8/8 beze zmeny, 3287 (1620) 14/14 = okraj Canonu 14 ⇒ orez ctecky L0 0 (ne 0x7FFD) */
+                { uint32_t p0 = ((e->sw >> 1) + 16u - e->wd) / 2u;
+                  MEM(d + 0x40u) = (e->wd << 16) | (MEM(d + 0x40u) & 0xFFFFu); MEM(d + 0x5Cu) = 0u; MEM(d + 0x60u) = (p0 << 16) | p0; }
                 MEM(d + 0x28u) = 0u;
                 if (e->l1b == 1u) MEM(d + 0x178u) = (196u << 16) | 824u;   /* SUSAN-0: rozmery „dalsi“ urovne = L2 */
                 MEM(d + 0x144u) = 376u; MEM(d + 0x164u) = 376u; MEM(d + 0x1E8u) = 376u;
@@ -160,6 +166,7 @@ static void x5_ssd_hook(uint32_t *regs)   /* ssd_hook (init LV, vzacne). X5T0: s
                  * ((+0x188 << 16) / V_in) / [+0x1A2] ≤ 0x8000 — 1146/376/6 = 33290 ✗ (nativ 1146/768 = 16298) ⇒ +0x188 · 376/768 (561 ⇒ 16296 = nativ krok) */
                 MEM(d + 0x188u) = (MEM(d + 0x188u) * 376u) / 768u;
                 x5l1_live = 1; x5l1_sub++;
+                x5l1_rb[0] = MEM(d + 0x40u); x5l1_rb[1] = MEM(d + 0x60u); x5l1_rb[2] = MEM(d + 0x13Cu); x5l1_rb[3] = MEM(d + 0x150u);   /* X5L1c readback */
             }
             x5_ssd_sub++;
         }
@@ -375,6 +382,9 @@ static void m0_write(uint32_t r6, uint32_t now)
             (int)(x5d_dlmin == 0xFFFFFFFFu ? -1 : (int)x5d_dlmin), (int)x5d_dlmax, (int)x5d_dl, (int)(x5d_drmin == 0xFFFFFFFFu ? -1 : (int)x5d_drmin), (int)x5d_drmax, (int)x5d_dr,
             (int)x5ab_sl, (int)x5ab_n, (int)x5ab_bad, (int)x5ab_skip, (unsigned)(MEM(0x567C8u + 0xA4u) - MEM(0x567C8u + 0x90u)), (unsigned)(MEM(0x567C8u + 0xA8u) - MEM(0x567C8u + 0x94u)),
             (int)x5d_shot, (int)x5d_resc, (int)x5d_tl_n);
+        { uint32_t ty, cap, st = x5_stage(&ty), qn = x5_jobq(&cap);   /* X5L1c */
+          m += snprintf(b + m, sizeof(b) - m, "X5L1c slot L1 sub %d live %d rb +40 %x +60 %x +13C %d +150 %d | stav %d (typ %d) fronta %d/%d | joby %d posun %d\n",
+              (int)x5l1_sub, (int)x5l1_live, (unsigned)x5l1_rb[0], (unsigned)x5l1_rb[1], (int)x5l1_rb[2], (int)x5l1_rb[3], (int)st, (int)ty, (int)qn, (int)cap, (int)x5j_all, (int)x5l1_n); }
         if (x5d_tl_n) {   /* X5T16 osa 1-shot */
             m += snprintf(b + m, sizeof(b) - m, "X5T16 osa (dt us od 1. udalosti, udalost, hodnota):");
             for (uint32_t q = 0; q < x5d_tl_n && q < 48u; q++) m += snprintf(b + m, sizeof(b) - m, " %d/%d/%x", (int)(x5d_tl[q][0] - x5d_tl[0][0]), (int)x5d_tl[q][1], (unsigned)x5d_tl[q][2]);
