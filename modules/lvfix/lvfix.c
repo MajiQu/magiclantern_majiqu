@@ -708,6 +708,21 @@ static void eek_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { (void)regs;
 static volatile uint32_t x5ev_n = 0, x5ev_3c = 0, x5ev_r7 = 0, x5ev_30z = 0, x5ev_ctx = 0, x5ev_p3c = 0, x5ev_p30 = 0, x5ev_2c = 0, x5ev_38 = 0, x5ev_40 = 0;
 /* X5L1o (FX140 [M]: nativ 3.3K ctx+3C = 0, alloc +192/s ZIVE; 3279/3288 ctx+3C ≠ 0 kazdy snimek, ZAMRZLE): OSA SNIMKU OD REKONFIGURACE — kruh se nuluje
  * v x5at_go PRED prepnutim; kazde volani readout-done: t ms, prirustek MEMNAVI alloc od minuleho volani (8 = pyramida + develop, 1 = jen develop), ctx+3C, r7&1. */
+/* X5L1p (vyzkum research_2026_10_12_zamrz_pyramidy/SYNTEZA.md): ctx+0x3C nastavuje HW preruseni 0x6C HEADERROR (ISR FF4FA3C4 → NotifyHeadErrorCBR FF16AB64,
+ * typ v C0F070DC & 0x7C: 0x04 CCD SHIFTER, 0x08 FIFO, 0x10 AF SHIFTER, 0x20 SMO SHIFTER, 0x40 SMO FIFO) nebo Blanking DeadLine (VD pri bezicim ReadOutDone).
+ * Tester v kazdem kroku na 1,5 s prepne slot haku na vstup ISR (ARM push {r2-r6,lr} 0xE92D407C, overeno ROM): pocet, typ, perioda. Jen cteni. */
+#define X5HE_ADDR 0xFF4FA3C4u
+#define X5HE_ORIG 0xE92D407Cu
+static volatile uint32_t x5he_n = 0, x5he_st = 0, x5he_bits[5], x5he_t0 = 0, x5he_t1 = 0;
+static void x5he_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
+{
+    (void)regs; (void)stack; (void)pc;
+    if (fx_pwr_ev) return;
+    uint32_t st = MEM(0xC0F070DCu), t = (uint32_t)get_us_clock();
+    if (!x5he_n) x5he_t0 = t;
+    x5he_t1 = t; x5he_n++; x5he_st = st;
+    for (int b = 0; b < 5; b++) if (st & (4u << b)) x5he_bits[b]++;
+}
 #define X5EVR_N 96
 static volatile uint32_t x5evr[X5EVR_N], x5evr_n = 0, x5evr_alast = 0;
 static void x5ev_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
@@ -889,7 +904,7 @@ static void x5at_task(void)
     eek_ret = patch_hook_function(X5EV_ADDR, X5EV_ORIG, &x5ev_hook, "lvfix: X5AT readout-done sonda");   /* X5L1n: jen po dobu testeru (slot driv P0) */
     snprintf(t, sizeof(t), "X5AT %s | sada %s | crop_preset %d | start %d ms | P0 hak %d\n", LVFIX_BUILD, x5at_suite == 1 ? "L1" : "V0b", &crop_preset_index ? crop_preset_index : -1, (int)get_ms_clock(), eek_ret); x5at_put(t);
     { const x5w_t *a = x5w_find(3288u); uint32_t p0 = a ? ((a->sw >> 1) + 16u - a->wd) / 2u : 0u;   /* X5L1c: efektivni konfigurace sady L1 */
-      snprintf(t, sizeof(t), "  konfigurace X5L1j: X1 3279 -> X2b 3288 (wd %d wp %d lw %d, pady bloku 0 %d/%d) -> ROZMITANI SIRKY SSLT nativ/1904/2048/2560/3274/3288/nativ: zivost, MEMNAVI, readout-done hak + OSA snimku od rekonfigurace | autostart jen L1\n",
+      snprintf(t, sizeof(t), "  konfigurace X5L1j: X1 3279 -> X2b 3288 (wd %d wp %d lw %d, pady bloku 0 %d/%d) -> ROZMITANI SIRKY SSLT nativ/1904/2048/2560/3274/3288/nativ: zivost, MEMNAVI, readout-done hak + OSA od rekonfigurace + HEADERROR ISR 1,5 s | autostart jen L1\n",
                a ? (int)a->wd : -1, a ? (int)a->wp : -1, a ? (int)a->lw : -1, (int)p0, (int)p0); x5at_put(t); }
     x5at_eek(t, sizeof(t)); x5at_put(t);
     /* X1 / X2: dlazdice L / R z plne pyramidy + AB (spolecny buffer X) */
@@ -936,6 +951,17 @@ static void x5at_task(void)
                 m = snprintf(u, sizeof(u), "  Z%d osa skip:", k + 1);
                 for (uint32_t i = 0; i < nn && m < (int)sizeof(u) - 3; i++) { uint32_t v = x5evr[i]; u[m++] = (v & 2u) ? 'S' : (v & 1u) ? 'r' : '.'; }
                 u[m++] = '\n'; u[m] = 0; x5at_put(u);
+            }
+            {   /* X5L1p: faze HEADERROR — slot haku z readout-done na ISR FF4FA3C4 na 1,5 s, pak zpet */
+                if (!eek_ret) unpatch_memory(X5EV_ADDR);
+                x5he_n = 0; x5he_st = 0; x5he_t0 = x5he_t1 = 0; for (int b = 0; b < 5; b++) x5he_bits[b] = 0;
+                int hr = patch_hook_function(X5HE_ADDR, X5HE_ORIG, &x5he_hook, "lvfix: X5AT HEADERROR sonda");
+                msleep(1500);
+                if (!hr) unpatch_memory(X5HE_ADDR);
+                uint32_t hn = x5he_n, per = hn > 1u ? (x5he_t1 - x5he_t0) / (hn - 1u) : 0u;
+                eek_ret = patch_hook_function(X5EV_ADDR, X5EV_ORIG, &x5ev_hook, "lvfix: X5AT readout-done sonda");
+                snprintf(u, sizeof(u), "  Z%d HEADERROR ISR hak %d: 1,5 s volani %d | C0F070DC posl %x | CCD %d FIFO %d AF %d SMO %d SMOFIFO %d | perioda %d us | readout hak zpet %d\n",
+                         k + 1, hr, (int)hn, (unsigned)x5he_st, (int)x5he_bits[0], (int)x5he_bits[1], (int)x5he_bits[2], (int)x5he_bits[3], (int)x5he_bits[4], (int)per, eek_ret); x5at_put(u);
             }
         }
     }
