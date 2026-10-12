@@ -279,7 +279,7 @@ static volatile uint32_t x5t_w = 0;   /* sirka, pro kterou jsou te2 radky prepsa
 /* X5T7: sw = sirka SSLT/pyramidy/LCD (cely radek), wd = sirka pruchodu developem (slot +0x13C/+0x15C), wp = roztec vystupu (slot +0x150/+0x170),
  * tile = 0 jeden pruchod, 1 jen prava dlazdice napevno (T7a), 2 strídani dlazdic po snimcich (T7b) — memory research_2026_10_11_x5_sirka/TWO_PASS.md. */
 typedef struct { uint32_t w, l1, pad[5], hd, hn, hdn, vd, vn, vdn, i2n, i2d, out, sw, wd, wp, tile, lw, rz; } x5w_t;   /* X5T8: lw = sirka radku pro LCD (0 = sw); X5T13: rz = inst1 H 2:1 */
-static const x5w_t x5wt[16] = {
+static const x5w_t x5wt[18] = {
     /* X5T6 (BLACK_BAR_5D3.md): 2048 = HW sirka jednoho pruchodu developem 5D3 (FX109/110: data jen sloupce 0..2047; Bilal EOSM 2868). Pady = nativ x5,
      * l1 = lvlW1 1044 − 12; LCD H ÷2 → 1024 · 45/64 → 720, V ÷1 · 45/128 → 270; platno 15/16 (1920×720); develop 3,1 MB bez relokace; Black_Bar 2 (cisty pravy okraj). */
     { 2048u, 1032u, { 0x00580018u, 0x002C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 1u,  45u,  64u, 0u,  45u, 128u, 15u, 16u, 270u, 2048u, 2048u, 2048u, 0u },
@@ -320,8 +320,14 @@ static const x5w_t x5wt[16] = {
      * (job[0..4] += x5j_off, vystup AW sel 0xD +2560 jako FX114). Krok k 2 jobum za snimek ze stejne sady (bez casoveho svu). */
     { 3275u, 1000u, { 0x00180018u, 0x000C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 3u,  15u,  17u, 0u,  15u,  68u, 10u, 17u, 169u, 3264u, 1984u, 3264u, 10u },   /* V0a L */
     { 3276u, 1000u, { 0x00180018u, 0x000C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 3u,  15u,  17u, 0u,  15u,  68u, 10u, 17u, 169u, 3264u, 1984u, 3264u, 11u },   /* V0a R */
+    /* X5T15 = V0b (PHOTO_STRIPES_C.md): geometrie V0a (plna pyramida, develop 1984, rozteč 3264, off1b), vystup A/B DEVA/DEVB jako „3264“ (ne spolecny X).
+     * SsDevelopStage (DryOS state object, matice ROM 0xFF8055BC 5×5) — bunka (vstup 2 „path done“, stav 3 „bezi“) = Canon ssdevPathComplete 0xFF184450
+     * presmerovana na x5d_done (RAM kopie matice, obj+0x10). tile 12 = PASIVNI (jen meri a vola Canon), tile 13 = po leve dlazdici 2. start
+     * SSDEV_StartSsDevelopPath 0xFF34310C s pravou (job[0..4] += x5j_off, job[6]/[7] += 2560), Canon dokonceni az po prave ⇒ obe pulky z TEHOZ snimku. */
+    { 3277u, 1000u, { 0x00180018u, 0x000C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 3u,  15u,  17u, 0u,  15u,  68u, 10u, 17u, 169u, 3264u, 1984u, 3264u, 12u },   /* V0b-0 pasivni */
+    { 3278u, 1000u, { 0x00180018u, 0x000C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 3u,  15u,  17u, 0u,  15u,  68u, 10u, 17u, 169u, 3264u, 1984u, 3264u, 13u },   /* V0b-1 2 joby */
 };
-static inline const x5w_t *x5w_find(uint32_t w) { for (int i = 0; i < 16; i++) if (x5wt[i].w == w) return &x5wt[i]; return 0; }
+static inline const x5w_t *x5w_find(uint32_t w) { for (int i = 0; i < 18; i++) if (x5wt[i].w == w) return &x5wt[i]; return 0; }
 /* X5T8b: hodiny dlazdic */
 extern int __attribute__((weak)) crop_x5_phase;
 static volatile uint32_t x5_fc = 0, x5_wsub = 0, x5_aw_r = 0, x5_aw_l = 0;
@@ -419,11 +425,67 @@ static const uint32_t x5j_off[7] = { 1120u, 1120u, 1280u, 640u, 320u, 0u, 2560u 
 static uint32_t x5j_org[7], x5j_wr[7] = { 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu };
 static volatile uint32_t x5j_n = 0, x5j_r = 0, x5j_l = 0, x5j_undo = 0, x5j_j0 = 0, x5j_j6 = 0, x5j_h85 = 0;
 static volatile int x5j_ret = -99;
+/* X5T15 V0b — 2 develop joby za snimek pres matici SsDevelopStage (overeno ROM 12.10.: matice 0xFF8055BC bunka 13 = {1, 0xFF184450}; dispecer FFA080AC
+ * nastavi stav = next PRED volanim (BLX r3) ⇒ SetState 3 v handleru vyhraje; PathComplete vraci *(ctx[1]+8) = obj; typ obj[0] == MEM(0x22F08);
+ * StartSsDevelopPath pri handle[0x85] == 1 jen posle cmd3 + kick, zadny priznak „bezi“). ctx 0x26408: [1]+8 = obj, [3] = handle. */
+#define X5D_MAT_ROM 0xFF8055BCu
+#define X5D_PC_ROM  0xFF184450u
+static uint32_t x5d_mat[50];
+static volatile uint32_t x5d_obj = 0, x5d_inst = 0, x5d_uninst = 0, x5d_bad = 0, x5d_pass = 0, x5d_inner = 0, x5d_h = 0, x5d_t0 = 0, x5d_t1 = 0;
+static volatile uint32_t *x5d_job = 0;
+static volatile uint32_t x5d_js = 0, x5d_n = 0, x5d_n2 = 0, x5d_fail = 0, x5d_skip = 0, x5d_hang = 0;
+static volatile uint32_t x5d_dl = 0, x5d_dlmin = 0xFFFFFFFFu, x5d_dlmax = 0, x5d_dr = 0, x5d_drmin = 0xFFFFFFFFu, x5d_drmax = 0, x5d_r = 0;
+static int x5d_done(int a, int b, int c, int d)   /* bunka (vstup 2, stav 3); bezi v uloze stage (tamtez odkud Canon vola start) */
+{
+    uint32_t now = (uint32_t)get_us_clock();
+    x5d_n++;
+    const x5w_t *e = x5w_find(x5_wm);   /* predpocitany rezim (m0_tick) — zadne x5_act() v ceste dokonceni */
+    if (x5d_pass) {   /* dokoncena PRAVA ⇒ Canon jednou za snimek */
+        uint32_t dt = now - x5d_t1; x5d_dr = dt; if (dt < x5d_drmin) x5d_drmin = dt; if (dt > x5d_drmax) x5d_drmax = dt;
+        x5d_pass = 0; x5d_n2++;
+    } else {
+        uint32_t dt = now - x5d_t0; x5d_dl = dt; if (dt < x5d_dlmin) x5d_dlmin = dt; if (dt > x5d_dlmax) x5d_dlmax = dt;
+        volatile uint32_t *job = x5d_job;
+        if (!fx_pwr_ev && e && e->tile == 13u && lv && !LV_PAUSED && !RECORDING && job && x5d_h && x5d_obj) {
+            uint32_t sv[8];
+            for (int k = 0; k < 8; k++) sv[k] = job[k];
+            for (int k = 0; k < 5; k++) job[k] = sv[k] + x5j_off[k];   /* L0..L4 + 1280 px */
+            job[6] = sv[6] + 2560u; job[7] = sv[7] + 2560u;            /* reference (GetRead, ch 0x0A) i zapis (AllocateWrite, OUT1) */
+            x5d_pass = 1; x5d_inner = 1; x5d_t1 = (uint32_t)get_us_clock();
+            x5d_r = (uint32_t)((int (*)(void *, void *))0xFF34310Cu)((void *)x5d_h, (void *)job);   /* cmd3 + kick (payload se kopiruje) */
+            x5d_inner = 0;
+            for (int k = 0; k < 8; k++) job[k] = sv[k];
+            if (x5d_r == 0u) { MEM(x5d_obj + 0x1Cu) = 3u; return (int)x5d_obj; }   /* stav zpet „bezi“ ⇒ dalsi „path done“ sem */
+            x5d_pass = 0; x5d_fail++;   /* start selhal ⇒ normalni dokonceni */
+        } else if (e && e->tile == 13u) x5d_skip++;
+    }
+    return ((int (*)(int, int, int, int))X5D_PC_ROM)(a, b, c, d);
+}
+static void x5d_install(int want)   /* z x5_job_hook (uloha stage, 1×/snimek); 1 slovo obj+0x10 = atomicke */
+{
+    uint32_t c1 = MEM(0x26408u + 4u);
+    if (c1 < 0x1000u || c1 >= 0x20000000u || (c1 & 3u)) return;
+    uint32_t o = MEM(c1 + 8u);
+    if (o < 0x1000u || o >= 0x20000000u || (o & 3u)) return;
+    uint32_t m = MEM(o + 0x10u);
+    if (want) {
+        if (m == (uint32_t)x5d_mat) return;
+        if (MEM(o) != MEM(0x22F08u) || MEM(o + 0x14u) != 5u || MEM(o + 0x18u) != 5u || m != X5D_MAT_ROM) { x5d_bad++; return; }
+        for (int i = 0; i < 50; i++) x5d_mat[i] = MEM(X5D_MAT_ROM + 4u * (uint32_t)i);
+        if (x5d_mat[26] != 1u || x5d_mat[27] != X5D_PC_ROM) { x5d_bad++; return; }
+        x5d_mat[27] = (uint32_t)&x5d_done;
+        x5d_obj = o; MEM(o + 0x10u) = (uint32_t)x5d_mat; x5d_inst++;
+    } else if (m == (uint32_t)x5d_mat) { MEM(o + 0x10u) = X5D_MAT_ROM; x5d_uninst++; }
+}
 static void x5_job_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
 {
     (void)stack; (void)pc;
     const x5w_t *e = x5w_find(x5_act());
     uint32_t *job = (uint32_t *)regs[1];
+    if (x5d_inner) return;   /* X5T15: nas 2. start (prava) — nic neposouvat */
+    { int vb = (e && e->tile >= 12u) ? 1 : 0;   /* X5T15: matice jen ve V0b, jinak vratit ROM */
+      if (vb || x5d_inst != x5d_uninst) x5d_install(vb);
+      if (vb) { if (x5d_pass) x5d_hang++; x5d_pass = 0; x5d_job = job; x5d_h = regs[0]; x5d_t0 = (uint32_t)get_us_clock(); x5d_js++; return; } }
     if (e && e->tile == 10u) return;   /* X5T14 V0a L: job beze zmeny (cte levych 1984 px plne pyramidy) */
     if (e && e->tile >= 6u && e->tile <= 9u) { if (e->tile == 6u) x5_fc++; if (e->tile == 9u) x5cp_kick(); return; }   /* X5T8b: hodiny strídani (1 develop job = 1 snimek); X5T9: job beze zmeny */
     if (!e || !e->tile || e->tile == 5u || (uint32_t)job < 0x1000u || ((uint32_t)job & 3u)) return;   /* X5T8: tile 5 = okno, job beze zmeny */
@@ -3201,8 +3263,9 @@ static void pya_apply(uint32_t *regs, volatile uint32_t *cnt)
                 x5_ev[x5_evn & 31u] = (uint8_t)(0x40u | (po << 2) | (pj << 1) | t); x5_evn++;
             }
             uint32_t xb = (xe->tile >= 8u && xe->tile <= 9u && pool == 0x50000000u) ? DEVB_BASE : DEVA_BASE;   /* X5T9 2buf: sada B vystupu ⇒ DEVB (A/B jako X5T2 3264) */
-            *(volatile uint32_t *)regs[0] = xe->tile ? (xb + 0x2000u + woff) : (pool == 0x4AE00000u) ? DEVA_BASE : DEVB_BASE;
-            *(volatile uint32_t *)regs[1] = xe->tile ? (0x880000u - 0x2000u) : 0x880000u;
+            uint32_t xt = (xe->tile && xe->tile < 12u) ? 1u : 0u;   /* X5T15: V0b (tile 12/13) = A/B DEVA/DEVB jako „3264“, ne spolecny X */
+            *(volatile uint32_t *)regs[0] = xt ? (xb + 0x2000u + woff) : (pool == 0x4AE00000u) ? DEVA_BASE : DEVB_BASE;
+            *(volatile uint32_t *)regs[1] = xt ? (0x880000u - 0x2000u) : 0x880000u;
             regs[0] = (uint32_t)&pya_dummy[0];
             regs[1] = (uint32_t)&pya_dummy[1];
             (*cnt)++; x5_dev_mv++;

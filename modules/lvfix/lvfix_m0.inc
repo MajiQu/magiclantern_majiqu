@@ -353,8 +353,11 @@ static void m0_write(uint32_t r6, uint32_t now)
             if (e & 0x80u) m += snprintf(b + m, sizeof(b) - m, " W%s%s", (e & 2u) ? "B" : "A", (e & 1u) ? "R" : "L");   /* %c v DryOS snprintf tiskne 1. argument (FX116) */
             else m += snprintf(b + m, sizeof(b) - m, " D%s%s%s", (e & 4u) ? "B" : "A", (e & 2u) ? "B" : "A", (e & 1u) ? "R" : "L"); }
         m += snprintf(b + m, sizeof(b) - m, "\n");
-        m += snprintf(b + m, sizeof(b) - m, "X5T13 T-A tab5 %d/%d/%d/%d on %d set %d rest %d bad %d ulozeno %d/%d | X5T14 off1b %d\n", (int)MEM(X5TA_TAB), (int)MEM(X5TA_TAB + 4u), (int)MEM(X5TA_TAB + 8u), (int)MEM(X5TA_TAB + 12u),
-            (int)x5ta_on, (int)x5ta_set, (int)x5ta_rest, (int)x5ta_bad, (int)x5ta_sv[0], (int)x5ta_sv[1], (int)x5_ssd_off1b);
+        m += snprintf(b + m, sizeof(b) - m, "X5T13 T-A tab5 %d/%d/%d/%d on %d set %d rest %d bad %d ulozeno %d/%d | X5T14 off1b %d\n"
+            "X5T15 V0b inst %d uninst %d bad %d obj %x mat %x | joby %d done %d prava %d skip %d fail %d visi %d r %d | dtL %d..%d (posl %d) dtR %d..%d (posl %d) us\n", (int)MEM(X5TA_TAB), (int)MEM(X5TA_TAB + 4u), (int)MEM(X5TA_TAB + 8u), (int)MEM(X5TA_TAB + 12u),
+            (int)x5ta_on, (int)x5ta_set, (int)x5ta_rest, (int)x5ta_bad, (int)x5ta_sv[0], (int)x5ta_sv[1], (int)x5_ssd_off1b,
+            (int)x5d_inst, (int)x5d_uninst, (int)x5d_bad, (unsigned)x5d_obj, (unsigned)(x5d_obj ? MEM(x5d_obj + 0x10u) : 0u), (int)x5d_js, (int)x5d_n, (int)x5d_n2, (int)x5d_skip, (int)x5d_fail, (int)x5d_hang, (int)x5d_r,
+            (int)(x5d_dlmin == 0xFFFFFFFFu ? -1 : (int)x5d_dlmin), (int)x5d_dlmax, (int)x5d_dl, (int)(x5d_drmin == 0xFFFFFFFFu ? -1 : (int)x5d_drmin), (int)x5d_drmax, (int)x5d_dr);
         m += snprintf(b + m, sizeof(b) - m, "X5T8b fc %d okno subst %d AW prava %d leva %d faze %d | X5T7 job hak %d n %d prava %d leva %d vraceno %d j0 %x j6 %x h85 %x | X5T5 bb vol %d zapis %d znovu %d pred 38 %x 88 %x | X5T2 bars %d dev_mv %d | X5T1 req %d apl %d te2 %d act %d | sslt stin n %d (ign %d) | ssd sub %d miss %d pred150 %d | te2 radku %d set %d rest %d | hist set %d fix %d now %d,%d,%d,%d\n",
             (int)x5_fc, (int)x5_wsub, (int)x5_aw_r, (int)x5_aw_l, &crop_x5_phase ? crop_x5_phase : -1, x5j_ret, (int)x5j_n, (int)x5j_r, (int)x5j_l, (int)x5j_undo, (unsigned)x5j_j0, (unsigned)x5j_j6, (unsigned)x5j_h85,
             &crop_x5_bb ? crop_x5_bb : -1, (int)x5bb_n, (int)x5bb_re, (unsigned)x5bb_pre38, (unsigned)x5bb_pre88, (int)x5b_n, (int)x5_dev_mv, &crop_x5_w_req ? crop_x5_w_req : -1, &crop_x5_w ? crop_x5_w : -1, (int)x5t_w, (int)x5_act(), (int)x5_sl_n, (int)x5_sl_ign, (int)x5_ssd_sub, (int)x5_ssd_miss,
@@ -391,13 +394,14 @@ static void m0_write(uint32_t r6, uint32_t now)
         uint32_t a08 = MEM(0xC0F04A08u) & 0x0FFFFFFFu, sz = sww * 2u * 768u, A, B;
         if (de && (de->sw == 3264u || de->tile)) { A = 0x0C580000u; B = 0x11680000u; } else { A = 0x0EE00000u; B = 0x14000000u; }   /* DEVA/DEVB (relokace = podminka pya_apply) / nativ sel 0xD A/B */
         uint32_t src = (a08 >= A && a08 < A + sz + 0x10000u) ? B : A;
-        if (de && de->tile) src = 0x0C582000u;   /* X5T7: spolecny buffer X = DEVA_BASE + 0x2000 */
+        if (de && de->tile && de->tile < 12u) src = 0x0C582000u;   /* X5T7: spolecny buffer X = DEVA_BASE + 0x2000 (X5T15 V0b ma A/B) */
         char x5p[8] = ""; if (w >= 3270u) snprintf(x5p, sizeof(x5p), "P%d", (int)x5_ph());
         char fn2[48]; snprintf(fn2, sizeof(fn2), "ML/LOGS/X5DEV%d%s%s.YUV", (int)w, x5p, (&crop_x5_bb && crop_x5_bb) ? "B" : "");
         FILE *g = fio_create(fn2); if (g) { FIO_WriteFile(g, (void *)(src | 0x40000000u), sz); FIO_CloseFile(g); }
-        if (de && de->tile >= 8u && de->tile <= 9u) {   /* X5T9 2buf: i buffer B (DEVB_BASE + 0x2000) */
+        if (de && ((de->tile >= 8u && de->tile <= 9u) || de->tile >= 12u)) {   /* X5T9 2buf: i buffer B (DEVB_BASE + 0x2000); X5T15 V0b: druhy z A/B */
             snprintf(fn2, sizeof(fn2), "ML/LOGS/X5DEV%d%sb.YUV", (int)w, x5p);
-            g = fio_create(fn2); if (g) { FIO_WriteFile(g, (void *)(0x11682000u | 0x40000000u), sz); FIO_CloseFile(g); }
+            uint32_t sb2 = (de->tile >= 12u) ? ((src == A) ? B : A) : 0x11682000u;
+            g = fio_create(fn2); if (g) { FIO_WriteFile(g, (void *)(sb2 | 0x40000000u), sz); FIO_CloseFile(g); }
         }
         struct vram_info *lv5 = get_yuv422_vram(); uint32_t lcd = lv5 ? (uint32_t)lv5->vram : 0u;   /* ML: aktualne zobrazovany LV buffer */
         snprintf(fn2, sizeof(fn2), "ML/LOGS/X5LCD%d.YUV", (int)w);

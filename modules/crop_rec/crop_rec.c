@@ -2246,7 +2246,7 @@ static inline uint32_t reg_override_zoom_fps_33k(uint32_t reg, uint32_t old_val)
      * (o 28 r. nad stredem zaznamu); x: 297..596 (stred 446,5·4 = 1786). y1 sude (ruzova). */
     {   /* X5T1: okno = P10 = W_dev + 44 sirokeho (Canon x5: 1152 + 44 = 1196 = 299·4), stred sloupec 1784 (W_SET §2) */
         int x1 = 297, x2 = 596;
-        int xw = (crop_x5_w >= 3274 && crop_x5_w <= 3276) ? 3264 : crop_x5_w;   /* X5T14 V0a: plna pyramida (cte celych 3264) */   /* X5T13 T-A: cte celych 3264 (develop zmensi az za jadrem) ⇒ okno jako „3264“ (29..856) */
+        int xw = (crop_x5_w >= 3274 && crop_x5_w <= 3278) ? 3264 : crop_x5_w;   /* X5T14 V0a: plna pyramida (cte celych 3264) */   /* X5T13 T-A: cte celych 3264 (develop zmensi az za jadrem) ⇒ okno jako „3264“ (29..856) */
         if (xw >= 1904) { x1 = (1784 - (xw + 44) / 2) / 4; x2 = x1 + (xw + 44) / 4; }   /* 1904: 202..689 */
         if (x2 > 856) { x1 -= x2 - 856; x2 = 856; }   /* X5T2: konec cteni 3424 px (38024 lo 0x357) ⇒ 3264: 29..856, stred 14 px vlevo (W_SET) */
         if (crop_x5_w == 3269) { x2 = 856; x1 = 856 - (1984 + 44) / 4; }   /* X5T8: prava dlazdice oknem (349..856 ·4 px = sloupce 1396..3424) */
@@ -3001,7 +3001,7 @@ static const cm_p11_t cm_p11t[] = { { "3.3K 16:9", 10, "16:9", 1836 }, { "3.3K 2
  * vzdy nativ). crop_x5_w_req = volba v menu (lvfix podle ni hned prepise te2 radky x5 — plati az pri initu); crop_x5_w = APLIKOVANA sirka,
  * nastavi se tesne pred restartem LV (cm_lv_apply / cm_lv_apply_menu) ⇒ okno 383D4/DC tady i sada lvfix (SSLT/SSDEV) se prepnou pri tomtez initu. */
 static int cm_x5w = 0;   /* 0 nativ, 1..3 = 1904/2560/3152 (X5T2; crop_x5_w / crop_x5_w_req definovany u reg_override_zoom_fps_33k) */
-static const int cm_x5wt[16] = { 0, 1904, 2048, 3264, 3265, 3266, 3267, 3268, 3269, 3270, 3271, 3272, 3273, 3274, 3275, 3276 };   /* X5T14: 3275/3276 = V0a L/R */   /* X5T13: 3274 = T-A (inst1 H 2:1) */   /* X5T9: 3271 tiles sync, 3272 tiles 2buf */   /* X5T6: 2048 = HW mez developu 5D3 (63 %); X5T7: 3265 = dlazdice prava napevno, 3266 = strídani */
+static const int cm_x5wt[18] = { 0, 1904, 2048, 3264, 3265, 3266, 3267, 3268, 3269, 3270, 3271, 3272, 3273, 3274, 3275, 3276, 3277, 3278 };   /* X5T15: 3277/3278 = V0b pasivni / 2 joby */   /* X5T14: 3275/3276 = V0a L/R */   /* X5T13: 3274 = T-A (inst1 H 2:1) */   /* X5T9: 3271 tiles sync, 3272 tiles 2buf */   /* X5T6: 2048 = HW mez developu 5D3 (63 %); X5T7: 3265 = dlazdice prava napevno, 3266 = strídani */
 
 /* PX1 (04.10.): docasny rezim pro prehravac lvfix (crop_mood_play) — jen RAM, config crop.cm_mode se nemeni
  * (vypnuti foťaku behem prehravani ⇒ po startu puvodni rezim). 0 = zadny, 1 = 1x3 5.7K 2.46, 2 = 3x3 1080p 3:2. */
@@ -3009,7 +3009,7 @@ static volatile int cm_play_ovr = 0;
 #define CM_EFF (cm_play_ovr ? cm_play_ovr : (int)cm_mode)
 static void cm_sync(void)
 {
-    crop_x5_w_req = (!cm_play_ovr && cm_mode == 3 && cm_x5w >= 1 && cm_x5w <= 15) ? cm_x5wt[cm_x5w] : 0;   /* X5T1/X5T7/X5T8 */
+    crop_x5_w_req = (!cm_play_ovr && cm_mode == 3 && cm_x5w >= 1 && cm_x5w <= 17) ? cm_x5wt[cm_x5w] : 0;   /* X5T1/X5T7/X5T8 */
     if (cm_play_ovr == 1 || cm_play_ovr == 3) {   /* PX1: prehravac 1x3 klipu = 5.7K 2.46 (6804 0x0962011B, jen tam FIRE prehravac);
                                                  * CM53 (08.10.): 3 = 1x3 16:9 (4.1K klip) ⇒ ratios 3 ⇒ lvfix LCD geometrie FX62 (720×399) jako LV nahled */
         crop_preset_index = 1; ratios = cm_play_ovr == 3 ? 3 : 0; set_25fps = 0; bitdepth = bitdepth_cfg; return;
@@ -3106,15 +3106,15 @@ static void cm_raw_find(void)
 static MENU_SELECT_FUNC(cm_x5w_select)   /* X5T1 */
 {
     if (cm_mode != 3) return;
-    cm_x5w += delta; while (cm_x5w < 0) cm_x5w += 16; while (cm_x5w > 15) cm_x5w -= 16;   /* X5T7: native / 1904 / 2048 / 3264 / tiles R / tiles alt / tile 0off / tile out */
+    cm_x5w += delta; while (cm_x5w < 0) cm_x5w += 18; while (cm_x5w > 17) cm_x5w -= 18;   /* X5T7: native / 1904 / 2048 / 3264 / tiles R / tiles alt / tile 0off / tile out */
     cm_sync();
 }
 static MENU_UPDATE_FUNC(cm_x5w_update)   /* X5T1 */
 {
-    static const char * const pc[16] = { "35% width", "58% width", "63% width (max)", "2048 px used", "right tile only", "2 tiles 12 fps", "tile, no shifts", "tile, output shift only", "right tile by window", "2 tiles by window", "2 tiles, no phase", "2 tiles, 2 buffers", "2 buffers + copy", "1 pass, resizer 2:1", "left tile of full pyramid", "right tile of full pyramid" };
-    int i = (cm_x5w >= 0 && cm_x5w <= 15) ? cm_x5w : 0;
+    static const char * const pc[18] = { "35% width", "58% width", "63% width (max)", "2048 px used", "right tile only", "2 tiles 12 fps", "tile, no shifts", "tile, output shift only", "right tile by window", "2 tiles by window", "2 tiles, no phase", "2 tiles, 2 buffers", "2 buffers + copy", "1 pass, resizer 2:1", "left tile of full pyramid", "right tile of full pyramid", "stage hook, measure only", "2 jobs per frame, no seam" };
+    int i = (cm_x5w >= 0 && cm_x5w <= 17) ? cm_x5w : 0;
     if (i == 4) MENU_SET_VALUE("3264 tile R (test)"); else if (i == 5) MENU_SET_VALUE("3264 tiles (test)");
-    else if (i == 6) MENU_SET_VALUE("tile 0-shift (test)"); else if (i == 7) MENU_SET_VALUE("tile out-shift (test)"); else if (i == 8) MENU_SET_VALUE("tile R window (test)"); else if (i == 9) MENU_SET_VALUE("tiles window (test)"); else if (i == 10) MENU_SET_VALUE("tiles sync (test)"); else if (i == 11) MENU_SET_VALUE("tiles 2buf (test)"); else if (i == 12) MENU_SET_VALUE("tiles copy (test)"); else if (i == 13) MENU_SET_VALUE("3264 dev 2:1 (test)"); else if (i == 14) MENU_SET_VALUE("V0a pyr L (test)"); else if (i == 15) MENU_SET_VALUE("V0a pyr R (test)"); else if (i) MENU_SET_VALUE("%d (test)", cm_x5wt[i]); else MENU_SET_VALUE("native");
+    else if (i == 6) MENU_SET_VALUE("tile 0-shift (test)"); else if (i == 7) MENU_SET_VALUE("tile out-shift (test)"); else if (i == 8) MENU_SET_VALUE("tile R window (test)"); else if (i == 9) MENU_SET_VALUE("tiles window (test)"); else if (i == 10) MENU_SET_VALUE("tiles sync (test)"); else if (i == 11) MENU_SET_VALUE("tiles 2buf (test)"); else if (i == 12) MENU_SET_VALUE("tiles copy (test)"); else if (i == 13) MENU_SET_VALUE("3264 dev 2:1 (test)"); else if (i == 14) MENU_SET_VALUE("V0a pyr L (test)"); else if (i == 15) MENU_SET_VALUE("V0a pyr R (test)"); else if (i == 16) MENU_SET_VALUE("V0b passive (test)"); else if (i == 17) MENU_SET_VALUE("V0b 2 jobs (test)"); else if (i) MENU_SET_VALUE("%d (test)", cm_x5wt[i]); else MENU_SET_VALUE("native");
     if (crop_x5_w != crop_x5_w_req) MENU_SET_RINFO("on LV restart"); else MENU_SET_RINFO("%s", pc[i]);
     MENU_SET_HELP("TEST X5T2: wider 3.3K preview (develop %d px wide, height not yet). Applied when the menu closes (LV restart).", i ? cm_x5wt[i] : 1152);
     MENU_SET_WARNING(MENU_WARN_ADVICE, "Test step to the full-frame 3.3K preview. Freeze/garbage: set native. Not saved (native after power on).");
@@ -3266,7 +3266,7 @@ static struct menu_entry cm_menu[] =
               .help = "Same setting as Movie > Bitdepth (applied while recording)." },   /* CM6 */
             { .name = "Resolution",   .priv = &cm_dummy,  .update = cm_res_update, .icon_type = IT_ALWAYS_ON,
               .help = "Recorded RAW size (read only)." },
-            { .name = "X5T1 preview width", .priv = &cm_x5w, .max = 15, .choices = CHOICES("native", "1904 (test)", "2048 (test)", "3264 (test)", "3264 tile R", "3264 tiles", "tile 0-shift", "tile out-shift", "tile R window", "tiles window", "tiles sync", "tiles 2buf", "tiles copy", "3264 dev 2:1", "V0a pyr L", "V0a pyr R"), .update = cm_x5w_update,
+            { .name = "X5T1 preview width", .priv = &cm_x5w, .max = 17, .choices = CHOICES("native", "1904 (test)", "2048 (test)", "3264 (test)", "3264 tile R", "3264 tiles", "tile 0-shift", "tile out-shift", "tile R window", "tiles window", "tiles sync", "tiles 2buf", "tiles copy", "3264 dev 2:1", "V0a pyr L", "V0a pyr R", "V0b passive", "V0b 2 jobs"), .update = cm_x5w_update,
               .select = cm_x5w_select, .icon_type = IT_DICE, .help = "TEST: wider 3.3K preview." },   /* X5T1 */
             { .name = "X5T8 tile phase", .priv = &crop_x5_phase, .max = 3, .icon_type = IT_DICE,
               .help = "TEST tiles: window/develop phase. tiles window: 0..3 = frame offset. tiles sync/2buf: 0 = expected, 1 = 1 frame window lag, 2/3 = swapped." },   /* X5T8b */
