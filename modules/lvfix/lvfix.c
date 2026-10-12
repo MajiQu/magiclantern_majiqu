@@ -551,7 +551,12 @@ static uint32_t x5_jobq(uint32_t *cap)
 #define X5NR_SZ  (0xEF0u / 4u)
 static uint32_t __attribute__((aligned(32))) x5nr_buf[3][X5NR_SZ], x5nr_bi[0x118u / 4u];
 static volatile uint32_t x5nr_var = 0, x5nr_ok = 0, x5nr_seen = 0, x5nr_sub = 0, x5nr_rest = 0, x5nr_f0 = 0xFFFFFFFFu, x5nr_sv = 0;
-static uint32_t x5nr_svj[6]; static uint32_t *x5nr_job = 0;
+static uint32_t x5nr_svj[6], x5nr_wr[6] = { 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu }; static uint32_t *x5nr_job = 0;
+/* X5L1f (FX132 [M]: puvodni job[0xF] = 0 ⇒ Canon v LV posila DYNAMICKE tabulky z ukazatelu jobu, ne ROM; P0 (ROM kopie) proto meni obraz; V2 A450/A454 = 0x10002000
+ * posune chroma na 0 (U 90 → −1, V 69 → 1)). var 4 = ZIVE tabulky Canonu (job[0xA..0xF] beze zmeny) + jen blok SUSAN (job[0xB]) zkopirovany do dvojiteho bufferu
+ * (zapis pres necache alias ⇒ EEKO cte RAM) s A450/A454 = 0x10002000 = 1 promenna proti OFF. Kontrola struktury zdroje: slovo 150 (A44C) = 0x0F2600B5. */
+static uint32_t __attribute__((aligned(32))) x5nr_dyn[2][X5NR_SZ];
+static volatile uint32_t x5nr_db = 0, x5nr_dyn_n = 0, x5nr_dyn_bad = 0, x5nr_src = 0, x5nr_s151 = 0xFFFFFFFFu, x5nr_s152 = 0xFFFFFFFFu, x5nr_s150 = 0;
 static int x5nr_fill(void)   /* 1× z testeru: kopie ROM tabulek (idx 0 = idx 1 = idx 2, overeno H4) + varianty; 1 = ROM sedi */
 {
     static const uint32_t src[5] = { 0xFF942FD4u, 0xFF943D3Cu, 0xFF944600u, 0xFF944EC4u, 0xFF945788u }, len[5] = { 0x478u, 0x2ECu, 0x2ECu, 0x2ECu, 0x1B4u };
@@ -569,12 +574,31 @@ static int x5nr_fill(void)   /* 1× z testeru: kopie ROM tabulek (idx 0 = idx 1 
 static void x5nr_job_set(uint32_t *job, int want)   /* z x5_job_hook (vstup FF34310C, job = r1) */
 {
     if ((uint32_t)job < 0x1000u || ((uint32_t)job & 3u)) return;
-    if (want >= 1 && want <= 3 && x5nr_ok) {
+    if (want >= 1 && want <= 4 && x5nr_ok) {
         x5nr_seen++;
-        if (!x5nr_sv || job != x5nr_job) { for (int k = 0; k < 6; k++) x5nr_svj[k] = job[10 + k]; x5nr_job = job; x5nr_sv = 1; x5nr_f0 = job[15]; }
-        job[10] = 0xFF940830u; job[11] = (uint32_t)x5nr_buf[want - 1]; job[12] = (uint32_t)x5nr_bi; job[13] = 0xFF941FD4u; job[14] = 0xFF941F7Cu; job[15] = 0u;
+        for (int k = 0; k < 6; k++) if (job != x5nr_job || job[10 + k] != x5nr_wr[k]) x5nr_svj[k] = job[10 + k];   /* hodnota Canonu (nova nebo prvni) */
+        x5nr_job = job; x5nr_sv = 1; x5nr_f0 = x5nr_svj[5];
+        if (want <= 3) { job[10] = 0xFF940830u; job[11] = (uint32_t)x5nr_buf[want - 1]; job[12] = (uint32_t)x5nr_bi; job[13] = 0xFF941FD4u; job[14] = 0xFF941F7Cu; job[15] = 0u; }
+        else {   /* var 4: zive tabulky Canonu, jen SUSAN blok s A450/A454 */
+            uint32_t src = x5nr_svj[1]; x5nr_src = src;
+            if (x5nr_svj[5] != 0u || src < 0x1000u || (src & 3u) || (src & 0x0FFFFFFFu) >= 0x20000000u) { x5nr_dyn_bad++; for (int k = 0; k < 6; k++) job[10 + k] = x5nr_svj[k]; }
+            else {
+                const uint32_t *sp = (const uint32_t *)src;   /* cist tak, jak Canon ukazatel dal (kes vidi jeho zapis) */
+                x5nr_s150 = sp[150]; x5nr_s151 = sp[151]; x5nr_s152 = sp[152];
+                if (sp[150] != 0x0F2600B5u) { x5nr_dyn_bad++; for (int k = 0; k < 6; k++) job[10 + k] = x5nr_svj[k]; }
+                else {
+                    x5nr_db ^= 1u;
+                    uint32_t *d = (uint32_t *)((uint32_t)x5nr_dyn[x5nr_db] | 0x40000000u);   /* necache alias ⇒ sender necisti, EEKO cte RAM */
+                    for (uint32_t k = 0; k < X5NR_SZ; k++) d[k] = sp[k];
+                    d[151] = 0x10002000u; d[152] = 0x10002000u;
+                    for (int k = 0; k < 6; k++) job[10 + k] = x5nr_svj[k];
+                    job[11] = (uint32_t)d; x5nr_dyn_n++;
+                }
+            }
+        }
+        for (int k = 0; k < 6; k++) x5nr_wr[k] = job[10 + k];
         x5nr_sub++;
-    } else if (x5nr_sv && job == x5nr_job) { for (int k = 0; k < 6; k++) job[10 + k] = x5nr_svj[k]; x5nr_sv = 0; x5nr_rest++; }
+    } else if (x5nr_sv && job == x5nr_job) { for (int k = 0; k < 6; k++) if (job[10 + k] == x5nr_wr[k]) job[10 + k] = x5nr_svj[k]; x5nr_sv = 0; x5nr_rest++; }
 }
 static void x5d_install(int want)   /* z x5_job_hook (uloha stage, 1×/snimek); 1 slovo obj+0x10 = atomicke */
 {
@@ -793,7 +817,7 @@ static void x5at_task(void)
     eek_ret = patch_hook_function(0xFF5139E0u, 0xE92D407Cu, &eek_hook, "lvfix: X5AT P0 starteeko");   /* jen po dobu testeru */
     snprintf(t, sizeof(t), "X5AT %s | sada %s | crop_preset %d | start %d ms | P0 hak %d\n", LVFIX_BUILD, x5at_suite == 1 ? "L1" : "V0b", &crop_preset_index ? crop_preset_index : -1, (int)get_ms_clock(), eek_ret); x5at_put(t);
     { const x5w_t *a = x5w_find(3287u); uint32_t p0 = a ? ((a->sw >> 1) + 16u - a->wd) / 2u : 0u;   /* X5L1c: efektivni konfigurace sady L1 */
-      snprintf(t, sizeof(t), "  konfigurace X5L1c: X1 3279 -> X2b 3287 (wd %d wp %d lw %d, pady bloku 0 %d/%d) -> X3n NR tabulky bloku 0 OFF/P0/V2(A450/454)/P0/V3(A450..45C)/OFF | L1DUMP v M0 | autostart jen L1\n",
+      snprintf(t, sizeof(t), "  konfigurace X5L1c: X1 3279 -> X2b 3287 (wd %d wp %d lw %d, pady bloku 0 %d/%d) -> X3n ROM OFF/P0/V2/P0/V3/OFF -> X3d zive Canon + A450/454 OFF/C2/OFF/C2/OFF + X5NR_OFF/C2.YUV | autostart jen L1\n",
                a ? (int)a->wd : -1, a ? (int)a->wp : -1, a ? (int)a->lw : -1, (int)p0, (int)p0); x5at_put(t); }
     x5at_eek(t, sizeof(t)); x5at_put(t);
     /* X1 / X2: dlazdice L / R z plne pyramidy + AB (spolecny buffer X) */
@@ -876,6 +900,37 @@ static void x5at_task(void)
         }
         x5nr_var = 0; msleep(500);
         snprintf(t, sizeof(t), "  X3n konec: var 0 | seen %d sub %d rest %d\n", (int)x5nr_seen, (int)x5nr_sub, (int)x5nr_rest); x5at_put(t);
+        /* X3d (X5L1f): zive tabulky Canonu + A450/A454 (var 4) proti OFF, ABAB, vypis obrazu v OFF a v C2 */
+        static const uint8_t sd[5] = { 0, 4, 0, 4, 0 };
+        snprintf(t, sizeof(t), "KROK X3d zive tabulky Canonu + A450/A454 (var 4): OFF C2 OFF C2 OFF | Canon job[A..F] %x %x %x %x %x %x\n",
+                 (unsigned)x5nr_svj[0], (unsigned)x5nr_svj[1], (unsigned)x5nr_svj[2], (unsigned)x5nr_svj[3], (unsigned)x5nr_svj[4], (unsigned)x5nr_svj[5]); x5at_put(t);
+        for (int k = 0; k < 5 && l1stop != 3 && x5nr_ok && x5at_alive(); k++) {
+            x5nr_var = sd[k];
+            snprintf(t, sizeof(t), "X5 NR zive krok %d/5: %s", k + 1, sd[k] ? "C2 (oprava)" : "OFF"); x5at_osd(t, sd[k] ? COLOR_GREEN1 : COLOR_YELLOW);
+            uint32_t s0 = x5nr_dyn_n; msleep(1200);
+            uint32_t j0 = x5j_all, t0 = (uint32_t)get_ms_clock(); msleep(sd[k] ? 4000u : 1800u);
+            uint32_t ms = (uint32_t)get_ms_clock() - t0, nj = x5j_all - j0;
+            int sy = 0, su = 0, sv2 = 0, n = 0, sat = 0;
+            for (int b = 0; b < 2; b++) {
+                const uint32_t base = b ? 0x51680000u : 0x4C580000u;
+                for (uint32_t y = 8u; y < 368u; y += 12u) for (uint32_t x = 0; x < 1620u; x += 16u) {
+                    const volatile uint8_t *q = (const volatile uint8_t *)(base + y * 3240u + x * 2u);
+                    int u = (int8_t)q[0], v = (int8_t)q[2]; sy += q[1]; su += u; sv2 += v; n++; if (v >= 120) sat++;
+                }
+            }
+            if (!n) n = 1;
+            snprintf(t, sizeof(t), "  D%d var %d | %d ms joby %d (%d/s) | Y %d U %d V %d satV %d/1000 | dyn +%d bad %d src %x s150 %x s151 %x s152 %x\n",
+                     k + 1, (int)sd[k], (int)ms, (int)nj, (int)(nj * 1000u / (ms ? ms : 1u)), sy / n, su / n, sv2 / n, sat * 1000 / n,
+                     (int)(x5nr_dyn_n - s0), (int)x5nr_dyn_bad, (unsigned)x5nr_src, (unsigned)x5nr_s150, (unsigned)x5nr_s151, (unsigned)x5nr_s152); x5at_put(t);
+            if ((k == 0 || k == 1) && fio_ok() && !RECORDING) {   /* vypis obrazu (buffer, do ktereho se prave nepise) 1620×376 UYVY */
+                uint32_t a08 = MEM(0xC0F04A08u) & 0x0FFFFFFFu, src = (a08 >= 0x0C580000u && a08 < 0x0C580000u + 0x200000u) ? 0x51680000u : 0x4C580000u;
+                char fn[40]; snprintf(fn, sizeof(fn), "ML/LOGS/X5NR_%s.YUV", k ? "C2" : "OFF");
+                FILE *g = fio_create(fn); if (g) { FIO_WriteFile(g, (void *)src, 1620u * 2u * 376u); FIO_CloseFile(g); }
+            }
+            if (nj * 1000u < 10u * ms) { x5nr_var = 0; x5at_ekas(t, sizeof(t)); x5at_put(t); x5at_ekdump("X3d NR zamrz"); l1stop = 3; break; }
+        }
+        x5nr_var = 0; msleep(500);
+        snprintf(t, sizeof(t), "  X3d konec: var 0 | dyn %d bad %d rest %d\n", (int)x5nr_dyn_n, (int)x5nr_dyn_bad, (int)x5nr_rest); x5at_put(t);
     }
     if (l1stop == 3) { x5at_put("STOP: NR serie - develop zamrzl ⇒ NEPREPINAM dal. Vypnout fotak, karta do PC.\n"); if (!eek_ret) unpatch_memory(0xFF5139E0u);
                        x5at_osd("X5 STOP: NR serie zamrz - vypni fotak, karta do PC", COLOR_RED); x5at_end = (uint32_t)get_ms_clock();
