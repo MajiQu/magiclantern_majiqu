@@ -156,6 +156,9 @@ static void x5_ssd_hook(uint32_t *regs)   /* ssd_hook (init LV, vzacne). X5T0: s
                 MEM(d + 0x28u) = 0u;
                 if (e->l1b == 1u) MEM(d + 0x178u) = (196u << 16) | 824u;   /* SUSAN-0: rozmery „dalsi“ urovne = L2 */
                 MEM(d + 0x144u) = 376u; MEM(d + 0x164u) = 376u; MEM(d + 0x1E8u) = 376u;
+                /* X5L1b (FX128 X5EEKO.TXT: assert EekoOhyearKiPrm.c r. 167 v FUN_01e04300 ← FUN_01e14e92 ← cmd2): svisly krok mapy „Ohyear“
+                 * ((+0x188 << 16) / V_in) / [+0x1A2] ≤ 0x8000 — 1146/376/6 = 33290 ✗ (nativ 1146/768 = 16298) ⇒ +0x188 · 376/768 (561 ⇒ 16296 = nativ krok) */
+                MEM(d + 0x188u) = (MEM(d + 0x188u) * 376u) / 768u;
                 x5l1_live = 1; x5l1_sub++;
             }
             x5_ssd_sub++;
