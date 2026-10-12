@@ -419,12 +419,32 @@ static void m0_write(uint32_t r6, uint32_t now)
         if (lcd >= 0x40000000u && lcd < 0x60000000u) { g = fio_create(fn2); if (g) { FIO_WriteFile(g, (void *)lcd, 720u * 480u * 2u); FIO_CloseFile(g); } }
     }
 }
+/* X5T16: osa 1-shot HNED do vlastniho souboru (M0 az za 3 s — kdyby LV mezitim zamrzlo, aspon tohle) */
+static volatile uint32_t x5d_fw = 0;
+static void x5d_file(void)
+{
+    if (!x5d_shot) { x5d_fw = 0; return; }
+    if (x5d_fw || !x5d_tl_n) return;
+    uint32_t age = (uint32_t)get_us_clock() - x5d_tl[0][0];
+    if (!(x5d_n2 || x5d_resc || age > 400000u) || RECORDING || !fio_ok()) return;
+    x5d_fw = 1;
+    FILE *f = fio_create("ML/LOGS/X5D1SHOT.TXT"); if (!f) return;
+    static char b[2048]; int m = 0;
+    m += snprintf(b + m, sizeof(b) - m, "X5T16 1-shot %s | prava %d strazce %d stari %d us r %d | dtL %d dtR %d | osa:", LVFIX_BUILD, (int)x5d_n2, (int)x5d_resc, (int)age, (int)x5d_r, (int)x5d_dl, (int)x5d_dr);
+    for (uint32_t q = 0; q < x5d_tl_n && q < 48u && m < (int)sizeof(b) - 40; q++) m += snprintf(b + m, sizeof(b) - m, " %d/%d/%x", (int)(x5d_tl[q][0] - x5d_tl[0][0]), (int)x5d_tl[q][1], (unsigned)x5d_tl[q][2]);
+    m += snprintf(b + m, sizeof(b) - m, "\npred:"); for (int k = 0; k < 16; k++) m += snprintf(b + m, sizeof(b) - m, " %x", (unsigned)x5d_ek1[k]);
+    m += snprintf(b + m, sizeof(b) - m, "\npo kicku:"); for (int k = 0; k < 16; k++) m += snprintf(b + m, sizeof(b) - m, " %x", (unsigned)x5d_ek3[k]);
+    m += snprintf(b + m, sizeof(b) - m, "\nstrazce:"); for (int k = 0; k < 16; k++) m += snprintf(b + m, sizeof(b) - m, " %x", (unsigned)x5d_ekw[k]);
+    m += snprintf(b + m, sizeof(b) - m, "\n");
+    FIO_WriteFile(f, b, m); FIO_CloseFile(f);
+}
 static void m0_tick(uint32_t now)   /* rl_task 10×/s */
 {
     x5t0_on = (&crop_preset_index && crop_preset_index == 3) ? 1u : 0u;   /* X5T0: 3.3K vybrany */
     x5_te2_tick();   /* X5T1 (pred hradly M0: bezi i bez debug zaznamu) */
     x5_wm = x5_act();   /* X5T12 R2: rezim pro engio hak a kopii (10×/s) */
     x5d_watch();        /* X5T16: strazce 1-shot */
+    x5d_file();         /* X5T16: osa do X5D1SHOT.TXT */
     if (!x5cp_sem && x5_act() == 3273u) { x5cp_done = create_named_semaphore("lvfix_x5cd", 0); x5cp_sem = create_named_semaphore("lvfix_x5cp", 0); if (x5cp_sem && x5cp_done) task_create("lvfix_x5cp", 0x1a, 0x1000, x5cp_task, 0); }   /* X5T10: uloha az pri 1. pouziti */
     x5_hist_tick();  /* X5T1b: okno histogramu kazdy tik (novy ctx po restartu LV) */
     x5_bars_tick(now);   /* X5T2: cerne pruhy */
