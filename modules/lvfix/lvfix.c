@@ -437,7 +437,14 @@ static uint32_t __attribute__((aligned(32))) x5_S[0x120 / 4], x5_M[0x60 / 4];
 static volatile uint32_t x5ab_sl = 0, x5ab_n = 0, x5ab_bad = 0, x5ab_skip = 0;
 static volatile uint32_t x5l1_live = 0, x5l1_sub = 0, x5l1_n = 0, x5j_all = 0;   /* X5L1: slot predany EEKO je „L1 base“ (ply_hook posouva adresy urovni) */
 static volatile uint32_t x5l1_rb[4];   /* X5L1c: readback slotu po zapisu: blok 0 +0x40 (xb), +0x60 (pady), +0x13C (wd), +0x150 (wp) */
-static volatile uint32_t x5py_adr[10], x5py_n = 0;   /* X5L1d: adresy urovni L0..L4 A/B ze zpravy cmd3 (po AB, PRED posunem L1) — pro pasivni dump pyramidy v M0 */
+static volatile uint32_t x5py_adr[10], x5py_n = 0;
+/* X5L1k (FX137 [M]: vystup developu 3288 BITOVE stejny 30 s ⇒ zamrzly vstup; snimky: cmd3 vzdy sada A 0x4CE/0x4AE, zivy S SSLT vzdy sada B 0x520/0x500):
+ * PASIVNI kruhy sad pyramidy — AllocateWrite (zapis SSLT) a GetRead (cteni develop) sel 7 (L0) / 8 (L1) a adresy L0/L1 ve zprave cmd3.
+ * zaznam = (t ms & 0xFFFFF) << 12 | typ << 8 | sel << 4 | sada (1 = pool A 0x4AE00000, 2 = pool B 0x50000000, 3 = jiny); typ 1 AW, 2 GR, 3 cmd3 L0, 4 cmd3 L1. */
+#define X5PR_N 48
+static volatile uint32_t x5pr[X5PR_N], x5pr_n = 0;
+static inline uint32_t x5pr_set(uint32_t a) { a &= 0x1FFFFFFFu; return (a >= 0x0AE00000u && a < 0x10000000u) ? 1u : (a >= 0x10000000u && a < 0x15500000u) ? 2u : 3u; }
+static inline void x5pr_put(uint32_t typ, uint32_t sel, uint32_t set) { uint32_t i = x5pr_n; x5pr[i % X5PR_N] = ((((uint32_t)get_ms_clock()) & 0xFFFFFu) << 12) | (typ << 8) | ((sel & 0xFu) << 4) | (set & 0xFu); x5pr_n = i + 1u; }   /* X5L1d: adresy urovni L0..L4 A/B ze zpravy cmd3 (po AB, PRED posunem L1) — pro pasivni dump pyramidy v M0 */
 static volatile uint32_t x5_sl_n = 0, x5_sl_w = 0, x5_sl_ign = 0, x5_dev_mv = 0;
 static void x5_sslt(uint32_t *regs)
 {
@@ -773,6 +780,26 @@ static int x5at_go(uint32_t w)
     return (lv && !LV_PAUSED && x5_act() == w) ? r : -5;
 }
 static int x5at_alive(void) { return !fx_pwr_ev && lv && !RECORDING; }
+/* X5L1k: zivost vystupu = otisk tychz adres v case (pravidlo: ne podle citacu jobu) */
+static uint32_t x5at_hash(uint32_t base, uint32_t pitch, uint32_t w)
+{
+    uint32_t h = 2166136261u;
+    for (uint32_t y = 8u; y < 368u; y += 6u) for (uint32_t x = 0; x < w * 2u; x += 32u) h = (h ^ *(const volatile uint32_t *)(base + y * pitch + x)) * 16777619u;
+    return h;
+}
+static void x5at_live(char *t, int sz, const char *tag, uint32_t a, uint32_t b, uint32_t pitch, uint32_t w)
+{
+    uint32_t a0 = x5at_hash(a, pitch, w), b0 = b ? x5at_hash(b, pitch, w) : 0u; msleep(1000);
+    uint32_t a1 = x5at_hash(a, pitch, w), b1 = b ? x5at_hash(b, pitch, w) : 0u;
+    snprintf(t, sz, "  %s zivost (otisk tychz adres, 1 s): A %x→%x B %x→%x ⇒ %s\n", tag, (unsigned)a0, (unsigned)a1, (unsigned)b0, (unsigned)b1, (a0 != a1 || b0 != b1) ? "ZIVE" : "ZAMRZLE");
+}
+static void x5at_pr(char *t, int sz, const char *tag)   /* posledni zaznamy kruhu sad pyramidy */
+{
+    int m = snprintf(t, sz, "  %s sady (t mod 1000, typ sel sada; typ 1 AW 2 GR 3 cmd3L0 4 cmd3L1):", tag);
+    uint32_t n = x5pr_n, s0 = n > 24u ? n - 24u : 0u;
+    for (uint32_t i = s0; i < n && m < sz - 24; i++) { uint32_t v = x5pr[i % X5PR_N]; m += snprintf(t + m, sz - m, " %d:%d%d%d", (int)(((v >> 12) & 0xFFFFFu) % 1000u), (int)((v >> 8) & 0xFu), (int)((v >> 4) & 0xFu), (int)(v & 0xFu)); }
+    if (m < sz - 2) { t[m++] = '\n'; t[m] = 0; }
+}
 /* X5L1c sonda (NOC_L1_SYNTEZA §6, jen cteni): ctecka urovne 0 ze stinu engio (jako 3A04C v M0) + readback slotu L1 + stav/fronta developu.
  * Predikce: 3279 orez 0x00020002 · 3285 0x7FFD7FFD (A i B), radek 0x01870B60, sirka 0x33F, roztec 0xBA0, stav 3 · 3287 orez 0, sirka 0x33F, stav 1↔3. */
 static void x5at_sonda(char *t, int sz, const char *tag)
@@ -845,6 +872,7 @@ static void x5at_task(void)
         snprintf(t, sizeof(t), "  X%d prepnuti %d | magenta %d/%d jas %d | AB cteni %d bad %d | %s\n", k + 1, r, (int)mg, (int)n, (int)ym, (int)x5ab_n, (int)x5ab_bad,
                  (r >= 0 && mg == 0u && ym > 8u) ? "OK" : "CHYBA"); x5at_put(t);
         x5at_sonda(t, sizeof(t), "X1"); x5at_put(t);   /* X5L1c: kontrola 3279 */
+        { char u[256]; x5at_live(u, sizeof(u), "X1 3279", 0x4C582000u, 0u, 6528u, 1984u); x5at_put(u); x5at_pr(u, sizeof(u), "X1 3279"); x5at_put(u); }   /* X5L1k */
     }
     /* X2b/X2c: „JAKO FIRE“ — develop z pyramidy L1. X5L1c (NOC_L1_SYNTEZA): nejdriv 3287 = sirka 1620 + pady bloku 0 14/14 (1 promenna proti 3285);
      * uspech ⇒ 10 s nechat zivy nahled (user se diva) a pak kontrola 3285 (predikce: orez L0 0x7FFD7FFD, stav 3, 0 jobu = zamrz ⇒ konec, dal se neprepina).
@@ -872,6 +900,7 @@ static void x5at_task(void)
         snprintf(t, sizeof(t), "  X2%s stav 3 s (100 ms): stav1 %d stav3 %d jiny %d posledni %d | fronta max %d posledni %d | 04A08 %x\n",
                  xs, (int)sc[0], (int)sc[1], (int)sc[2], (int)stl, (int)qmx, (int)ql, (unsigned)MEM(0xC0F04A08u)); x5at_put(t);
         snprintf(t, sizeof(t), "X2%s po mereni", xs); { char u[256]; x5at_sonda(u, sizeof(u), t); x5at_put(u); }
+        { char u[256]; x5at_live(u, sizeof(u), "X2b", 0x4C580000u, 0x51680000u, le->wp * 2u, le->wd); x5at_put(u); x5at_pr(u, sizeof(u), "X2b"); x5at_put(u); }   /* X5L1k */
         l1ok = ok ? 1 : 0;
         x5at_ekas(t, sizeof(t)); x5at_put(t);
         if (!ok && fps10 < 100u) {   /* zamrz: assert + zasobnik EEKO a STOP */
@@ -3848,6 +3877,7 @@ static void pya_apply(uint32_t *regs, volatile uint32_t *cnt)
 {
     uint32_t sel = regs[3];
     if (sel == 7u && DBG(DBG_SHREK)) py_note(cnt == &pya_aw_n, *(volatile uint32_t *)(regs[2] + (regs[12] << 2) + 0xCu), regs[13]);   /* FX63 */
+    if ((sel == 7u || sel == 8u) && x5t_w) { uint32_t pl = *(volatile uint32_t *)(regs[2] + (regs[12] << 2) + 0xCu); x5pr_put(cnt == &pya_aw_n ? 1u : 2u, sel, pl == 0x4AE00000u ? 1u : pl == 0x50000000u ? 2u : 3u); }   /* X5L1k pasivne */
     if (!lvfix_on && sel == 7u && cnt == &pya_aw_n) {   /* X5T9: AllocateWrite L0 pyramidy = nova sada pro SSLT ⇒ dlazdice + okno hned */
         uint32_t a = x5_act();
         if (a >= 3271u && a <= 3273u) {
@@ -6608,7 +6638,7 @@ static void ply_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
         } else if (d0 == X5AB_OFF || d1 == X5AB_OFF) x5ab_skip++;
         if (x5t_w) {   /* X5L1d: jen zapamatovat adresy urovni (10 slov, zadny zapis) */
             uint32_t *mm = (uint32_t *)regs[0];
-            if (mm && !((uint32_t)mm & 3u)) { for (int k = 0; k < 10; k++) x5py_adr[k] = mm[7 + k]; x5py_n++; }
+            if (mm && !((uint32_t)mm & 3u)) { for (int k = 0; k < 10; k++) x5py_adr[k] = mm[7 + k]; x5py_n++; x5pr_put(3u, 7u, x5pr_set(mm[7])); x5pr_put(4u, 8u, x5pr_set(mm[9])); }   /* X5L1k */
         }
         if (x5l1_live) {   /* X5L1: blok 0 = L1 ⇒ adresy urovni o 1 nahoru (mm[7..8] L0 A/B ← L1, …) — i za REC (zprava kazdy snimek) */
             uint32_t *mm = (uint32_t *)regs[0];
