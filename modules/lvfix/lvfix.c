@@ -821,7 +821,7 @@ static void x5at_stw(uint32_t ms, uint32_t *c, uint32_t *stl, uint32_t *qmx, uin
         msleep(100);
     }
 }
-static volatile uint32_t x5at_x3n = 0, x5at_x2c = 0;   /* X5L1g: serie ROM tabulek X3n (hotova) */
+static volatile uint32_t x5at_x3n = 0, x5at_x2c = 0, x5at_x2b = 0;   /* X5L1g: serie ROM tabulek X3n (hotova) */
 static volatile uint32_t x5at_suite = 1;   /* 1 = L1 (X1 + X2b), 2 = V0b (X3..X5) — po zaseknuti EEKO se uz nic dalsiho nezmeri ⇒ 2 behy */
 static void x5at_mark(uint32_t suite)   /* X5AT: znacka „spusteno“ (zapis PRED sadou) */
 {
@@ -859,7 +859,7 @@ static void x5at_task(void)
     eek_ret = patch_hook_function(0xFF5139E0u, 0xE92D407Cu, &eek_hook, "lvfix: X5AT P0 starteeko");   /* jen po dobu testeru */
     snprintf(t, sizeof(t), "X5AT %s | sada %s | crop_preset %d | start %d ms | P0 hak %d\n", LVFIX_BUILD, x5at_suite == 1 ? "L1" : "V0b", &crop_preset_index ? crop_preset_index : -1, (int)get_ms_clock(), eek_ret); x5at_put(t);
     { const x5w_t *a = x5w_find(3288u); uint32_t p0 = a ? ((a->sw >> 1) + 16u - a->wd) / 2u : 0u;   /* X5L1c: efektivni konfigurace sady L1 */
-      snprintf(t, sizeof(t), "  konfigurace X5L1j: X1 3279 -> X2b 3288 (wd %d wp %d lw %d, pady bloku 0 %d/%d) -> X2b 3288 drzeni 10 s + X5LCD_0..3 -> X3L slova cerne 97..101 po jednom (=0x400) + X5NR_V*.YUV | autostart jen L1\n",
+      snprintf(t, sizeof(t), "  konfigurace X5L1j: X1 3279 -> X2b 3288 (wd %d wp %d lw %d, pady bloku 0 %d/%d) -> SERIE ZIVOSTI 3275(bez AB)/3279(AB)/3274(bez AB)/3288(AB): otisk 1 s, sady AW/GR, MEMNAVI alloc/free | autostart jen L1\n",
                a ? (int)a->wd : -1, a ? (int)a->wp : -1, a ? (int)a->lw : -1, (int)p0, (int)p0); x5at_put(t); }
     x5at_eek(t, sizeof(t)); x5at_put(t);
     /* X1 / X2: dlazdice L / R z plne pyramidy + AB (spolecny buffer X) */
@@ -874,12 +874,33 @@ static void x5at_task(void)
         x5at_sonda(t, sizeof(t), "X1"); x5at_put(t);   /* X5L1c: kontrola 3279 */
         { char u[256]; x5at_live(u, sizeof(u), "X1 3279", 0x4C582000u, 0u, 6528u, 1984u); x5at_put(u); x5at_pr(u, sizeof(u), "X1 3279"); x5at_put(u); }   /* X5L1k */
     }
+    /* X5L1m: SERIE ZIVOSTI (FX138 [M]: 3279 i 3288 ZAMRZLE, zadny AllocateWrite sel 7/8 ⇒ evfReadOutDoneInterrupt preskakuje alokaci sad pyramidy
+     * (ctx+0x3C HeadError/DeadLine). FX115/116 (3264 SSLT bez AB) byly zive ⇒ hypoteza H_AB: proud B SSLT na A+0xB80 (oprava AB) zpusobi HeadError/DeadLine.
+     * 1 promenna = AB: 3275 (V0a L bez AB) / 3279 (V0a L + AB) / 3274 (T-A bez AB) / 3288 (L1 + AB). Kazdy: prepnuti, 2 s, zivost (otisk 1 s),
+     * kruh sad, citace MEMNAVI alloc/free S=MEM(0x25E50) +0xCC/+0xD0 za 1 s. */
+    if (x5at_suite == 1 && x5at_alive()) {
+        static const uint32_t lw4[4] = { 3275u, 3279u, 3274u, 3288u };
+        for (int k = 0; k < 4 && x5at_alive(); k++) {
+            const x5w_t *we = x5w_find(lw4[k]); if (!we) continue;
+            snprintf(t, sizeof(t), "KROK Z%d w %d start (AB %d, l1b %d)\n", k + 1, (int)lw4[k], (int)we->ab, (int)we->l1b); x5at_put(t);
+            snprintf(t, sizeof(t), "X5 serie zivosti %d/4: %d (AB %d)", k + 1, (int)lw4[k], (int)we->ab); x5at_osd(t, COLOR_YELLOW);
+            int r = x5at_go(lw4[k]); msleep(2000);
+            uint32_t sm = MEM(0x25E50u), ok = (sm >= 0x1000u && sm < 0x20000000u && !(sm & 3u)) ? 1u : 0u;
+            uint32_t a0 = ok ? MEM(sm + 0xCCu) : 0u, f0 = ok ? MEM(sm + 0xD0u) : 0u, j0 = x5j_all, t0 = (uint32_t)get_ms_clock();
+            char u[256];
+            if (we->tile >= 10u) x5at_live(u, sizeof(u), "Z", 0x4C582000u, 0u, 6528u, 1984u);   /* V0a: spolecny buffer X */
+            else x5at_live(u, sizeof(u), "Z", 0x4C580000u, 0x51680000u, we->wp * 2u, we->wd);
+            uint32_t ms = (uint32_t)get_ms_clock() - t0, a1 = ok ? MEM(sm + 0xCCu) : 0u, f1 = ok ? MEM(sm + 0xD0u) : 0u, nj = x5j_all - j0;
+            snprintf(t, sizeof(t), "  Z%d prepnuti %d | %d ms joby %d | MEMNAVI S %x alloc +%d free +%d\n", k + 1, r, (int)ms, (int)nj, (unsigned)sm, (int)(a1 - a0), (int)(f1 - f0)); x5at_put(t);
+            x5at_put(u); x5at_pr(u, sizeof(u), "Z"); x5at_put(u);
+        }
+    }
     /* X2b/X2c: „JAKO FIRE“ — develop z pyramidy L1. X5L1c (NOC_L1_SYNTEZA): nejdriv 3287 = sirka 1620 + pady bloku 0 14/14 (1 promenna proti 3285);
      * uspech ⇒ 10 s nechat zivy nahled (user se diva) a pak kontrola 3285 (predikce: orez L0 0x7FFD7FFD, stav 3, 0 jobu = zamrz ⇒ konec, dal se neprepina).
      * Zamrz 3287 ⇒ assert EEKO + STOP hned (restart LV po zamrzu developu = ERR70). V0b se uz neretezi (jen z menu RUN V0b). */
     static const uint32_t l1w[2] = { 3288u, 3285u };   /* X5L1j: hlavni L1 rezim = 3288 (1600, LCD rovne — FX136) */
     int l1ok = -1, l1stop = 0; uint32_t l1f = 0;
-    for (int k = 0; k < 1 && x5at_suite == 1 && x5at_alive(); k++) {   /* X5L1g: kontrola 3285 (zamrz) vynechana — H1 potvrzena FX130 */
+    for (int k = 0; k < 1 && x5at_suite == 1 && x5at_x2b && x5at_alive(); k++) {   /* X5L1g: kontrola 3285 (zamrz) vynechana; X5L1m: X2b vypnuto (serie zivosti) */
         if (k == 1 && l1ok != 1) break;   /* kontrola 3285 jen po uspechu 3287 (jeji zamrz konci sadu) */
         const x5w_t *le = x5w_find(l1w[k]);
         const char *xs = k ? "c" : "b";
