@@ -582,6 +582,13 @@ static void x5p_cb(int last_expiry, void *priv)
  * s visicim kickem skoncil ERR70). */
 extern int __attribute__((weak)) crop_x5_autotest;
 extern int __attribute__((weak)) crop_x5_test(int w);
+extern int __attribute__((weak)) crop_x5_cm(int m);
+/* X5AT AUTOSTART (user 12.10.: „at se spusti hned po vlozeni karty, jako minule“ = vzor SERIE/DC1): znacka ML/DATA/X5AT.MRK „<build> cm=<puvodni> L1 V0B“
+ * se pise PRI STARTU sady (po padu/zamrzu se netoci dokola). Novy build ⇒ znovu od L1. 1. zapnuti = L1 (projde-li bez zaseknuti ⇒ hned V0b), dalsi zapnuti = V0b,
+ * pak nic. Fotak mimo Crop mood 1x1 ⇒ tester ho tam prepne sam a po posledni sade vrati puvodni rezim. */
+#define X5AT_MRK "ML/DATA/X5AT.MRK"
+static volatile uint32_t x5at_auto = 0, x5at_boot_done = 0, x5at_ok_since = 0;
+static int x5at_cm0 = -1; static char x5at_mk[96];
 static volatile uint32_t x5at_busy = 0;
 /* X5AT P0 (FIRE_LIKE_TILES.md): pasivni hak na starteeko FF5139E0 (EEKO v resetu: C022320C = 6 → 7; kazde probuzeni EEKO, LV gmtStart FF333900) — jen citac.
  * Jen po dobu testeru (sloty patchu jsou vzacne), na konci unpatch. Odpovi: restartuje restart LV z crop_rec EEKO? (rozhoduje o V1 patchi pri resetu). */
@@ -643,11 +650,38 @@ static int x5at_go(uint32_t w)
 }
 static int x5at_alive(void) { return !fx_pwr_ev && lv && !RECORDING; }
 static volatile uint32_t x5at_suite = 1;   /* 1 = L1 (X1 + X2b), 2 = V0b (X3..X5) — po zaseknuti EEKO se uz nic dalsiho nezmeri ⇒ 2 behy */
+static void x5at_mark(uint32_t suite)   /* X5AT: znacka „spusteno“ (zapis PRED sadou) */
+{
+    int l1 = (suite >= 1) || strstr(x5at_mk, " L1") != 0, vb = (suite == 2);
+    snprintf(x5at_mk, sizeof(x5at_mk), "%s cm=%d%s%s\n", LVFIX_BUILD, x5at_cm0, l1 ? " L1" : "", vb ? " V0B" : "");
+    if (!fio_ok() || RECORDING) return;
+    FILE *f = fio_create(X5AT_MRK); if (f) { FIO_WriteFile(f, x5at_mk, strlen(x5at_mk)); FIO_CloseFile(f); }
+}
+static void x5at_boot(void)   /* jednou po startu (fio_ok + LV): ktera sada je na rade */
+{
+    char b[96]; int n = (int)strlen(LVFIX_BUILD);
+    x5at_boot_done = 1; memset(b, 0, sizeof(b));
+    if (read_file(X5AT_MRK, b, sizeof(b) - 1) <= 0 || strncmp(b, LVFIX_BUILD, (size_t)n) != 0 || b[n] != ' ') { x5at_auto = 1; x5at_mk[0] = 0; x5at_cm0 = -1; return; }
+    memcpy(x5at_mk, b, sizeof(x5at_mk) - 1); x5at_mk[sizeof(x5at_mk) - 1] = 0;
+    { char *c = strstr(b, "cm="); x5at_cm0 = c ? (c[3] == '-' ? -1 : c[3] - '0') : -1; if (x5at_cm0 > 3) x5at_cm0 = -1; }
+    x5at_auto = !strstr(b, " L1") ? 1u : !strstr(b, " V0B") ? 2u : 0u;
+}
 static void x5at_task(void)
 {
     char t[256]; uint32_t mg, n, ym, mg2, n2, ym2;
     x5at_m = 0; x5at_t0 = (uint32_t)get_ms_clock(); x5at_end = 0;
     x5at_osd(x5at_suite == 1 ? "X5 autotest L1: start" : "X5 autotest V0b: start", COLOR_YELLOW);
+    if (&crop_x5_cm) {   /* X5AT autostart: puvodni rezim, znacka PRED vsim rizikovym, pak Crop mood 1x1 */
+        if (x5at_cm0 < 0) x5at_cm0 = crop_x5_cm(-1);
+        x5at_mark(x5at_suite);
+        if (!&crop_preset_index || crop_preset_index != 3) {
+            x5at_osd("X5 autotest: prepinam na Crop mood 1x1 (3.3K)", COLOR_YELLOW);
+            crop_x5_cm(3);
+            uint32_t tw = (uint32_t)get_ms_clock();
+            while ((uint32_t)get_ms_clock() - tw < 6000u && !(lv && !LV_PAUSED && &crop_preset_index && crop_preset_index == 3)) msleep(100);
+            msleep(1500);
+        }
+    }
     eek_ret = patch_hook_function(0xFF5139E0u, 0xE92D407Cu, &eek_hook, "lvfix: X5AT P0 starteeko");   /* jen po dobu testeru */
     snprintf(t, sizeof(t), "X5AT %s | sada %s | crop_preset %d | start %d ms | P0 hak %d\n", LVFIX_BUILD, x5at_suite == 1 ? "L1" : "V0b", &crop_preset_index ? crop_preset_index : -1, (int)get_ms_clock(), eek_ret); x5at_put(t);
     x5at_eek(t, sizeof(t)); x5at_put(t);
@@ -682,7 +716,8 @@ static void x5at_task(void)
         if (!ok && fps10 >= 100u) break;   /* bezi, jen obraz/ostatni ⇒ zaloha 3286 nepomuze */
     }
     if (l1stop) { x5at_put("STOP: develop z L1 zamrzl ⇒ NEPREPINAM dal (restart LV by skoncil ERR70). Vypnout fotak, karta do PC.\n"); if (!eek_ret) unpatch_memory(0xFF5139E0u);
-                  x5at_osd("X5 autotest: STOP (L1 zamrzl) - vypni fotak, karta do PC", COLOR_RED); x5at_end = (uint32_t)get_ms_clock(); x5at_busy = 0; return; }
+                  x5at_osd("X5 autotest: STOP (L1 zamrzl) - vypni fotak, zapni = sada V0b", COLOR_RED); x5at_end = (uint32_t)get_ms_clock(); x5at_busy = 0; return; }
+    if (x5at_suite == 1 && &crop_x5_cm && x5at_alive()) { x5at_suite = 2; x5at_mark(2); x5at_put("L1 sada bez zaseknuti ⇒ pokracuji sadou V0b ve stejnem zapnuti\n"); }   /* X5AT autostart: retezeni */
     /* X3: V0b pasivni + AB + sonda detektoru */
     int det = 0;
     if (x5at_suite == 2 && x5at_alive()) {
@@ -739,7 +774,10 @@ static void x5at_task(void)
     }
     if (stop) { x5at_put("STOP: selhani druheho jobu ⇒ NEPREPINAM (restart LV by skoncil ERR70). Vypnout fotak (pripadne baterka), karta do PC.\n");
                 x5at_osd("X5 autotest: STOP (V0b) - vypni fotak, karta do PC", COLOR_RED); }
+    if (stop) NotifyBox(10000, "X5 autotest STOP\nvypni fotak, karta do PC");
     else if (x5at_alive()) { x5at_put("KROK X6 native start\n"); x5at_osd("X5 autotest: navrat native", COLOR_YELLOW); int r = x5at_go(0u); snprintf(t, sizeof(t), "  X6 prepnuti %d | KONEC\n", r); x5at_put(t);
+                             if (&crop_x5_cm && x5at_cm0 >= 0 && x5at_cm0 != 3 && x5at_alive()) { crop_x5_cm(x5at_cm0); snprintf(t, sizeof(t), "  puvodni Crop mood %d vracen\n", x5at_cm0); x5at_put(t); }
+                             NotifyBox(10000, "X5 autotest HOTOVO\nkarta do PC: ML/LOGS/X5TSUM.TXT");
                              x5at_osd("X5 autotest: HOTOVO - karta do PC (X5TSUM.TXT)", COLOR_GREEN1); }
     x5at_end = (uint32_t)get_ms_clock();
     if (!eek_ret) unpatch_memory(0xFF5139E0u);   /* P0 jen po dobu testeru */
@@ -751,6 +789,20 @@ static void x5at_tick(void)   /* rl_task (m0_tick) */
         uint32_t now = (uint32_t)get_ms_clock();
         if ((x5at_busy || (x5at_end && now - x5at_end < 60000u)) && x5at_st[0] && lv && !gui_menu_shown() && !fx_pwr_ev && display_is_on())
             bmp_printf(FONT(FONT_MED, x5at_col ? x5at_col : COLOR_YELLOW, COLOR_BLACK), 10, 40, "%s  %d s ", x5at_st, (int)((now - x5at_t0) / 1000u));
+    }
+    if (!x5at_boot_done && lv && fio_ok() && !fx_pwr_ev) x5at_boot();   /* X5AT autostart */
+    if (x5at_auto && !x5at_busy && &crop_x5_test && &crop_x5_cm && !fx_pwr_ev) {
+        uint32_t now = (uint32_t)get_ms_clock(); char t[80];
+        if (!lv || LV_PAUSED || RECORDING || gui_menu_shown() || !is_movie_mode()) { x5at_ok_since = 0; return; }
+        if (!x5at_ok_since) { x5at_ok_since = now ? now : 1u; x5at_t0 = now; }
+        if (now - x5at_ok_since < 5000u) {
+            snprintf(t, sizeof(t), "X5 autotest %s: start za %d s (nesahat)", x5at_auto == 1 ? "L1" : "V0b", (int)((5000u - (now - x5at_ok_since)) / 1000u) + 1); x5at_osd(t, COLOR_YELLOW);
+            if (display_is_on() && !gui_menu_shown()) bmp_printf(FONT(FONT_MED, COLOR_YELLOW, COLOR_BLACK), 10, 40, "%s ", x5at_st);
+            return;
+        }
+        x5at_suite = x5at_auto; x5at_auto = 0; x5at_busy = 1;
+        task_create("lvfix_x5at", 0x1e, 0x1000, x5at_task, 0);
+        return;
     }
     if (!&crop_x5_autotest || !crop_x5_autotest || x5at_busy || !&crop_x5_test) return;
     if (!lv || LV_PAUSED || RECORDING || gui_menu_shown() || fx_pwr_ev) return;

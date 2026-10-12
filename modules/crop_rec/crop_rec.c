@@ -3764,6 +3764,20 @@ int crop_x5_test(int w)
     return (crop_x5_w == w) ? 1 : -1;
 }
 
+/* X5AT (12.10.): Crop mood rezim BEZ menu pro autostart testeru (lvfix). m < 0 = jen zjistit; jinak prepnout (tataz cesta jako zavreni menu se zmenou).
+ * Navrat: puvodni cm_mode, -1 = nelze. Cil 1x3 ⇒ lvfix (FIRE) pripravit 1,3 s pred restartem (PL82). */
+int crop_x5_cm(int m)
+{
+    if (m < 0) return (int)cm_mode;
+    if (!is_5D3 || m > 3 || cm_play_ovr || !lv || RECORDING || gui_menu_shown() || !is_movie_mode()) return -1;
+    int prev = (int)cm_mode;
+    if (m != 3) cm_x5w = 0;
+    cm_mode = m; cm_sync();
+    msleep(m == 1 ? 1300 : 400);
+    if (cm_change_pending()) { cm_menu_applied = 0; cm_lv_apply(0); }
+    return prev;
+}
+
 static unsigned int crop_rec_polling_cbr(unsigned int unused)
 {
     cm_sync();   /* CM4: efektivni hodnoty (Crop mood ma prednost) */
