@@ -278,8 +278,8 @@ static volatile uint32_t x5t_w = 0;   /* sirka, pro kterou jsou te2 radky prepsa
  * l1 = +0x178 lo (lvlW1 − 12), pad = slova +0x60/+0x94/+0xC8/+0xFC/+0x130 slotu SSDEV, te2 H decim/frakce, V decim/frakce, platno inst2, vystup LCD. */
 /* X5T7: sw = sirka SSLT/pyramidy/LCD (cely radek), wd = sirka pruchodu developem (slot +0x13C/+0x15C), wp = roztec vystupu (slot +0x150/+0x170),
  * tile = 0 jeden pruchod, 1 jen prava dlazdice napevno (T7a), 2 strídani dlazdic po snimcich (T7b) — memory research_2026_10_11_x5_sirka/TWO_PASS.md. */
-typedef struct { uint32_t w, l1, pad[5], hd, hn, hdn, vd, vn, vdn, i2n, i2d, out, sw, wd, wp, tile, lw; } x5w_t;   /* X5T8: lw = sirka radku pro LCD (0 = sw) */
-static const x5w_t x5wt[13] = {
+typedef struct { uint32_t w, l1, pad[5], hd, hn, hdn, vd, vn, vdn, i2n, i2d, out, sw, wd, wp, tile, lw, rz; } x5w_t;   /* X5T8: lw = sirka radku pro LCD (0 = sw); X5T13: rz = inst1 H 2:1 */
+static const x5w_t x5wt[14] = {
     /* X5T6 (BLACK_BAR_5D3.md): 2048 = HW sirka jednoho pruchodu developem 5D3 (FX109/110: data jen sloupce 0..2047; Bilal EOSM 2868). Pady = nativ x5,
      * l1 = lvlW1 1044 − 12; LCD H ÷2 → 1024 · 45/64 → 720, V ÷1 · 45/128 → 270; platno 15/16 (1920×720); develop 3,1 MB bez relokace; Black_Bar 2 (cisty pravy okraj). */
     { 2048u, 1032u, { 0x00580018u, 0x002C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 1u,  45u,  64u, 0u,  45u, 128u, 15u, 16u, 270u, 2048u, 2048u, 2048u, 0u },
@@ -309,8 +309,13 @@ static const x5w_t x5wt[13] = {
     /* X5T10 (FX116: 2buf cisty, ale okraje „warp“ = kazdy buffer ma druhou pulku o 2 snimky starsi ⇒ zobrazeni skace v case tam a zpet; tiles sync = tearing):
      * L R L R + vystup A/B + po startu jobu EDMAC kopie nezapisovane casti (1280 px) z predchoziho bufferu ⇒ kazdy buffer ma obe nejnovejsi pulky, LCD necte rozepsany. */
     { 3273u, 1000u, { 0x00180018u, 0x000C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 3u,  15u,  17u, 0u,  15u,  68u, 10u, 17u, 169u, 1984u, 1984u, 3264u, 9u, 3264u },   /* T10: 2buf + kopie */
+    /* X5T13 = T-A (12.10., H_REDUCE.md §7): JEDEN pruchod, develop LESRSZ inst1 ZMENSI vodorovne 2:1 ZA jadrem. Jediny rozdil proti „3264“ = pomer inst1 H
+     * (EEKO tabulka 0x01E4C284 radek 5 [0]/[1] 1/1 → 160/80) + vystupni pole slotu 1632. EEKO cmd2 FUN_01e15178: vstup jadra = tab[0]·slot+0x15C / tab[1]
+     * = 160·1632/80 = 3264 (1A00C jako „3264“); inst1 FUN_01e14bd6/01e05b70: 3264·80/160 = 1632, d 80 ⇒ p 6 / 819 (= Canon 720p 119/80). Pyramida/SSLT/okno/pady
+     * = „3264“ (rz ⇒ pyramida H z sw, ne z wd); LCD 1632 ÷2 → 816 · 15/17 → 720, V ÷1 · 15/68 → 169, platno 1/1; vystup DEVA/DEVB jako „3264“. */
+    { 3274u, 1640u, { 0x00180018u, 0x000C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 1u,  15u,  17u, 0u,  15u,  68u,  1u,  1u, 169u, 3264u, 1632u, 1632u, 0u, 1632u, 1u },   /* T-A: inst1 H 2:1 */
 };
-static inline const x5w_t *x5w_find(uint32_t w) { for (int i = 0; i < 13; i++) if (x5wt[i].w == w) return &x5wt[i]; return 0; }
+static inline const x5w_t *x5w_find(uint32_t w) { for (int i = 0; i < 14; i++) if (x5wt[i].w == w) return &x5wt[i]; return 0; }
 /* X5T8b: hodiny dlazdic */
 extern int __attribute__((weak)) crop_x5_phase;
 static volatile uint32_t x5_fc = 0, x5_wsub = 0, x5_aw_r = 0, x5_aw_l = 0;

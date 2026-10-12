@@ -21,7 +21,10 @@ static const m0_reg_t m0_regs[] = {
     { 0xC0F38070u, 0, "38070 DSET" }, { 0xC0F38080u, 0, "38080 DSET" }, { 0xC0F38094u, 0, "38094 DSET" },
     { 0xC0F42014u, 0, "42014 DSET" }, { 0xC0F4204Cu, 0, "4204C DSET" }, { 0xC0F11394u, 0, "11394 EEKO size" },
     { 0xC0F1A00Cu, 0, "1A00C develop" }, { 0xC0F1155Cu, 0, "1155C LESRSZ i1 in" }, { 0xC0F11548u, 0, "11548 LESRSZ i1 V" },
-    { 0xC0F11508u, 0, "11508 LESRSZ i1 H" }, { 0xC0F11AC8u, 0, "11AC8 LESRSZ i2 V" }, { 0xC0F11ACCu, 0, "11ACC LESRSZ i2 V ratio" },
+    { 0xC0F11508u, 0, "11508 LESRSZ i1 H" }, { 0xC0F1150Cu, 0, "1150C i1 H n|d" }, { 0xC0F11510u, 0, "11510 i1 H p|k" },
+    { 0xC0F11514u, 0, "11514 i1 H" }, { 0xC0F11518u, 0, "11518 i1 H out-1" }, { 0xC0F1151Cu, 0, "1151C i1 H in" }, { 0xC0F1154Cu, 0, "1154C i1 V n|d" },
+    { 0xC0F11558u, 0, "11558 i1 V out-1" }, { 0x41E81A80u, 1, "EEKO slot idx (81A80)" }, { 0x41E4C284u + 5u * 0x38u, 1, "EEKO tab5 [0] H n" },
+    { 0x41E4C284u + 5u * 0x38u + 4u, 1, "EEKO tab5 [1] H d" }, { 0x41E4C284u + 5u * 0x38u + 8u, 1, "EEKO tab5 [2] V n" }, { 0xC0F11AC8u, 0, "11AC8 LESRSZ i2 V" }, { 0xC0F11ACCu, 0, "11ACC LESRSZ i2 V ratio" },
     { 0xC0F11B88u, 0, "11B88 LESRSZ i4" }, { 0xC0F04210u, 0, "04210 YUV ch02" }, { 0xC0F04A10u, 0, "04A10 hdsz ch0A" },
     { 0xC0F04410u, 1, "04410 ch4 RAW yb|xb" }, { 0xC0F26808u, 1, "26808 Hiv adresa" }, { 0xC0F26810u, 1, "26810 Hiv yb|xb" },
     { 0xC0F04A08u, 1, "04A08 develop ptr" }, { 0xC0F26308u, 1, "26308 ch13 ptr" },
@@ -102,9 +105,22 @@ static uint32_t x5_ssd[124], x5_ssd_d = 0, x5_ssd_n = 0, x5_ssd_t = 0;
 #define X5_SED_N 32
 static uint32_t x5_sed_n[X5_SED_N], x5_sed_a[X5_SED_N], x5_sed_fl[X5_SED_N], x5_sed_p[X5_SED_N], x5_sed_w[X5_SED_N][11];
 static volatile uint32_t x5_ssd_sub = 0, x5_ssd_miss = 0, x5_ssd_pre150 = 0;
+/* X5T13 T-A: EEKO tabulka pomeru developu 0x01E4C284 radek 5 (x5 slot k5; idx = slot word0 = MEM 0x01E81A80) [0]/[1] = H n/d. Cte ji JEN EEKO cmd2
+ * FUN_01e15178 (jediny volajici FUN_01e1b938 case 2 = SetPathParam se slotem 0x1F0) hned po memcpy slotu ⇒ tabulka se prepina VYHRADNE v ssd haku spolu
+ * se slotem (T-A slot ⇒ 160/80, jakykoli jiny ⇒ zpet 1/1) ⇒ nativni x5 nikdy nedostane 160/80. Sdili ji nativni x5 zoom; radek 6 (x10) se nesaha. Necachovany alias. */
+#define X5TA_TAB (0x41E4C284u + 5u * 0x38u)
+static volatile uint32_t x5ta_on = 0, x5ta_sv[2], x5ta_set = 0, x5ta_rest = 0, x5ta_bad = 0;
+static void x5ta_restore(void) { if (!x5ta_on) return; MEM(X5TA_TAB) = x5ta_sv[0]; MEM(X5TA_TAB + 4u) = x5ta_sv[1]; x5ta_on = 0; x5ta_rest++; }
+static void x5ta_apply(void)   /* jen z nativniho 1/1 (jinak nesahat a pocitat) */
+{
+    if (x5ta_on) return;
+    uint32_t n0 = MEM(X5TA_TAB), d0 = MEM(X5TA_TAB + 4u);
+    if (n0 != 1u || d0 != 1u) { x5ta_bad++; return; }
+    x5ta_sv[0] = n0; x5ta_sv[1] = d0; MEM(X5TA_TAB) = 160u; MEM(X5TA_TAB + 4u) = 80u; x5ta_on = 1; x5ta_set++;
+}
 static void x5_ssd_hook(uint32_t *regs)   /* ssd_hook (init LV, vzacne). X5T0: ssd_chk pousti jen rezim 1..3 ⇒ x5 slot (word0 5) hledat primo */
 {
-    if (!x5t0_on && !(&crop_preset_index && crop_preset_index == 3)) return;
+    if (!x5t0_on && !(&crop_preset_index && crop_preset_index == 3)) { x5ta_restore(); return; }   /* X5T13 */
     uint32_t hs[2] = { 0u, 0u }, b = MEM(SSD_OBJP);
     if (regs[4] >= 0x1000u && regs[4] < 0x20000000u && !(regs[4] & 3u)) hs[0] = MEM(regs[4] + 0xCu);
     if (b >= 0x1000u && b < 0x20000000u && !(b & 3u)) hs[1] = MEM(b + 0xCu);
@@ -117,9 +133,11 @@ static void x5_ssd_hook(uint32_t *regs)   /* ssd_hook (init LV, vzacne). X5T0: s
         const x5w_t *e = x5w_find(w);
         if (h150 != 1152u && !(e && h150 == e->wp)) continue;
         x5_ssd_pre150 = h150;
+        if (w && e && e->rz) x5ta_apply(); else x5ta_restore();   /* X5T13: tabulka podle slotu, ktery EEKO prave dostane */
         if (w && e && h150 == 1152u) {   /* X5T1: H rada (W_SET §2; pro 1904 = x1 slot k1); X5T7: sirka pruchodu wd ≠ roztec wp (jako k7) */
             MEM(d + 0x13Cu) = e->wd; MEM(d + 0x150u) = e->wp; MEM(d + 0x15Cu) = e->wd; MEM(d + 0x170u) = e->wp; MEM(d + 0x1E4u) = e->wd;
-            for (uint32_t l = 0; l < 5u; l++) MEM(d + 0x40u + l * 0x34u) = (e->wd >> l) << 16;   /* 1904/952/476/238/119, lo16 0 */
+            { uint32_t pw = e->rz ? e->sw : e->wd;   /* X5T13 T-A: pyramida = VSTUP developu (3264), vystupni pole = 1632 (Canon k2: pyramida jako k1, vystup 1280) */
+              for (uint32_t l = 0; l < 5u; l++) MEM(d + 0x40u + l * 0x34u) = (pw >> l) << 16; }   /* 1904/952/476/238/119, lo16 0 */
             MEM(d + 0x178u) = (MEM(d + 0x178u) & 0xFFFF0000u) | e->l1;                        /* lo = lvlW1 − 12 (k5 584 = 596 − 12; 1904 → 960) */
             /* X5T1c (PYR_LEVEL_FIELDS.md): PADY urovni pyramidy (slovo +0x28 bloku urovne, bloky po 0x34 od +0x38) = (pad + {0,0,12,8,4}) << 16 | {24,12,12,8,4};
              * pad = zarovnani sirky urovne (FUN_0050c464, emulator pyr_emu.py reprodukuje k1–k6). x5 nechal pady x5 (88/44/0/2/3) ⇒ cteni 2032 px = 1778 B
@@ -132,6 +150,7 @@ static void x5_ssd_hook(uint32_t *regs)   /* ssd_hook (init LV, vzacne). X5T0: s
         return;
     }
     x5_ssd_miss++;
+    x5ta_restore();   /* X5T13: slot nepoznan ⇒ nativ */
 }
 /* X5T1 te2 radky x5 + okno histogramu: zapis HNED pri volbe v menu (EEKO radek prebira az pri initu), navrat pri nativ / mimo 3.3K. */
 #define X5T_N 6
@@ -239,6 +258,7 @@ static void x5_te2_tick(void)
     if (x5t_w) {   /* navrat (okno histogramu vrati x5_hist_tick) */
         for (uint32_t i = 0; i < x5t_n; i++) for (int k = 0; k < 13; k++) MEM(x5t_rw[i] + x5t_off[k]) = x5t_sv[i][k];
         x5t_n = 0; x5t_w = 0; x5t_rest++;
+        x5ta_restore();   /* X5T13: odchod z T-A (EEKO tabulku cte jen cmd2 = priprava cesty pres ssd hak ⇒ za behu neskodne) */
     }
     if (!want) return;
     for (uint32_t ii = 0; ii < 8u; ii++)
@@ -328,6 +348,8 @@ static void m0_write(uint32_t r6, uint32_t now)
             if (e & 0x80u) m += snprintf(b + m, sizeof(b) - m, " W%s%s", (e & 2u) ? "B" : "A", (e & 1u) ? "R" : "L");   /* %c v DryOS snprintf tiskne 1. argument (FX116) */
             else m += snprintf(b + m, sizeof(b) - m, " D%s%s%s", (e & 4u) ? "B" : "A", (e & 2u) ? "B" : "A", (e & 1u) ? "R" : "L"); }
         m += snprintf(b + m, sizeof(b) - m, "\n");
+        m += snprintf(b + m, sizeof(b) - m, "X5T13 T-A tab5 %d/%d/%d/%d on %d set %d rest %d bad %d ulozeno %d/%d\n", (int)MEM(X5TA_TAB), (int)MEM(X5TA_TAB + 4u), (int)MEM(X5TA_TAB + 8u), (int)MEM(X5TA_TAB + 12u),
+            (int)x5ta_on, (int)x5ta_set, (int)x5ta_rest, (int)x5ta_bad, (int)x5ta_sv[0], (int)x5ta_sv[1]);
         m += snprintf(b + m, sizeof(b) - m, "X5T8b fc %d okno subst %d AW prava %d leva %d faze %d | X5T7 job hak %d n %d prava %d leva %d vraceno %d j0 %x j6 %x h85 %x | X5T5 bb vol %d zapis %d znovu %d pred 38 %x 88 %x | X5T2 bars %d dev_mv %d | X5T1 req %d apl %d te2 %d act %d | sslt stin n %d (ign %d) | ssd sub %d miss %d pred150 %d | te2 radku %d set %d rest %d | hist set %d fix %d now %d,%d,%d,%d\n",
             (int)x5_fc, (int)x5_wsub, (int)x5_aw_r, (int)x5_aw_l, &crop_x5_phase ? crop_x5_phase : -1, x5j_ret, (int)x5j_n, (int)x5j_r, (int)x5j_l, (int)x5j_undo, (unsigned)x5j_j0, (unsigned)x5j_j6, (unsigned)x5j_h85,
             &crop_x5_bb ? crop_x5_bb : -1, (int)x5bb_n, (int)x5bb_re, (unsigned)x5bb_pre38, (unsigned)x5bb_pre88, (int)x5b_n, (int)x5_dev_mv, &crop_x5_w_req ? crop_x5_w_req : -1, &crop_x5_w ? crop_x5_w : -1, (int)x5t_w, (int)x5_act(), (int)x5_sl_n, (int)x5_sl_ign, (int)x5_ssd_sub, (int)x5_ssd_miss,
@@ -362,7 +384,7 @@ static void m0_write(uint32_t r6, uint32_t now)
     if (w) {
         const x5w_t *de = x5w_find(w); uint32_t sww = de ? (de->lw ? de->lw : de->sw) : w;
         uint32_t a08 = MEM(0xC0F04A08u) & 0x0FFFFFFFu, sz = sww * 2u * 768u, A, B;
-        if (sww == 3264u) { A = 0x0C580000u; B = 0x11680000u; } else { A = 0x0EE00000u; B = 0x14000000u; }   /* DEVA/DEVB (relokace) / nativ sel 0xD A/B */
+        if (de && (de->sw == 3264u || de->tile)) { A = 0x0C580000u; B = 0x11680000u; } else { A = 0x0EE00000u; B = 0x14000000u; }   /* DEVA/DEVB (relokace = podminka pya_apply) / nativ sel 0xD A/B */
         uint32_t src = (a08 >= A && a08 < A + sz + 0x10000u) ? B : A;
         if (de && de->tile) src = 0x0C582000u;   /* X5T7: spolecny buffer X = DEVA_BASE + 0x2000 */
         char x5p[8] = ""; if (w >= 3270u) snprintf(x5p, sizeof(x5p), "P%d", (int)x5_ph());
