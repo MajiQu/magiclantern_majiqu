@@ -58,6 +58,15 @@ static const m0_reg_t m0_regs[] = {
     /* X5L1c (NOC_L1_SYNTEZA §6): ctecka urovne 0 — orez (pad − okraj 14) >> 1 (3279 0x00020002, 3285 0x7FFD7FFD, 3287 0), radek, sirka, roztec */
     { 0xC0F3AC04u, 0, "3AC04 L0A orez" }, { 0xC0F3AC38u, 0, "3AC38 L0B orez" }, { 0xC0F3ABE0u, 0, "3ABE0 L0 radek" }, { 0xC0F3ABFCu, 0, "3ABFC L0 sirka" },
     { 0xC0F3ABECu, 0, "3ABEC L0 roztec" },
+    /* X5L1d (research_2026_10_12_L1_uroven/SYNTEZA §2): tabulky develop od ARM kazdy job (FF34310C) — predikce ze statickych ROM tabulek, stejne 3279 i 3287 */
+    { 0xC0F2C044u, 0, "2C044 0x31C b20/16" }, { 0xC0F2C058u, 0, "2C058 Postpro" }, { 0xC0F2C05Cu, 0, "2C05C Postpro" }, { 0xC0F2C060u, 0, "2C060 Postpro" },
+    { 0xC0F2C064u, 0, "2C064 Postpro" }, { 0xC0F2C068u, 0, "2C068 Postpro" }, { 0xC0F2C06Cu, 0, "2C06C Postpro" }, { 0xC0F2C070u, 0, "2C070 Postpro" },
+    { 0xC0F2C074u, 0, "2C074 Postpro" }, { 0xC0F2C078u, 0, "2C078 Postpro" }, { 0xC0F2C07Cu, 0, "2C07C Postpro" }, { 0xC0F2C080u, 0, "2C080 Postpro" },
+    { 0xC0F2C084u, 0, "2C084 Postpro" }, { 0xC0F2C088u, 0, "2C088 Postpro" }, { 0xC0F2C08Cu, 0, "2C08C Postpro" }, { 0xC0F2C090u, 0, "2C090 Postpro" },
+    { 0xC0F2C094u, 0, "2C094 Postpro" }, { 0xC0F2C098u, 0, "2C098 Postpro" }, { 0xC0F2C09Cu, 0, "2C09C Postpro" }, { 0xC0F2C0A0u, 0, "2C0A0 Postpro" },
+    { 0xC0F2C0A4u, 0, "2C0A4 Postpro" }, { 0xC0F2C0A8u, 0, "2C0A8 Postpro" }, { 0xC0F2C0ACu, 0, "2C0AC Postpro" },
+    { 0xC0F20000u, 0, "20000 Lotus LUT" }, { 0xC0F20004u, 0, "20004 Lotus LUT" }, { 0xC0F20008u, 0, "20008 Lotus LUT" }, { 0xC0F2000Cu, 0, "2000C Lotus LUT" },
+    { 0xC0F3D020u, 0, "3D020 0x318" }, { 0xC0F3D024u, 0, "3D024 0x318" }, { 0xC0F3D028u, 0, "3D028 0x318" }, { 0xC0F3D02Cu, 0, "3D02C 0x318" },
     { 0xC0F38934u, 0, "38934" }, { 0xC0F38960u, 0, "38960" }, { 0xC0F389A4u, 0, "389A4" }, { 0xC0F389B4u, 0, "389B4" },
     { 0xC0F389D4u, 0, "389D4" }, { 0xC0F389E4u, 0, "389E4" }, { 0xC0F389ECu, 0, "389EC" },
 };
@@ -441,6 +450,19 @@ static void m0_write(uint32_t r6, uint32_t now)
         struct vram_info *lv5 = get_yuv422_vram(); uint32_t lcd = lv5 ? (uint32_t)lv5->vram : 0u;   /* ML: aktualne zobrazovany LV buffer */
         snprintf(fn2, sizeof(fn2), "ML/LOGS/X5LCD%d.YUV", (int)w);
         if (lcd >= 0x40000000u && lcd < 0x60000000u) { g = fio_create(fn2); if (g) { FIO_WriteFile(g, (void *)lcd, 720u * 480u * 2u); FIO_CloseFile(g); } }
+        /* X5L1d L1DUMP (research_2026_10_12_L1_uroven/SYNTEZA §2): PASIVNI dump pyramidy L0 (784 r.) a L1 (392 r.) × roztec 5888 B (A + B na +0xB80) z adres
+         * posledni zpravy cmd3 (x5py_adr, pred posunem L1) ⇒ offline: cerna L1 vs L0 (H1 L1 tma ≈ 2048 / H2 ≤ 64). Jen rezimy s AB (3279, 3285–3287). */
+        if (de && de->ab && x5py_n) {
+            uint32_t a0 = x5py_adr[0] & 0x1FFFFFFFu, a1 = x5py_adr[2] & 0x1FFFFFFFu, s0 = 784u * 5888u, s1 = 392u * 5888u;
+            snprintf(fn2, sizeof(fn2), "ML/LOGS/X5PYR%d.TXT", (int)w);
+            g = fio_create(fn2);
+            if (g) { char h[256]; int hn = snprintf(h, sizeof(h), "X5L1d %s w %d | zprav %d | L0..L4 A/B %x %x %x %x %x %x %x %x %x %x | L0 784 r L1 392 r roztec 5888 B (B na +0xB80)\n",
+                         LVFIX_BUILD, (int)w, (int)x5py_n, (unsigned)x5py_adr[0], (unsigned)x5py_adr[1], (unsigned)x5py_adr[2], (unsigned)x5py_adr[3], (unsigned)x5py_adr[4],
+                         (unsigned)x5py_adr[5], (unsigned)x5py_adr[6], (unsigned)x5py_adr[7], (unsigned)x5py_adr[8], (unsigned)x5py_adr[9]);
+                     FIO_WriteFile(g, h, hn); FIO_CloseFile(g); }
+            if (a0 >= 0x00100000u && a0 + s0 < 0x20000000u) { snprintf(fn2, sizeof(fn2), "ML/LOGS/X5L0_%d.BIN", (int)w); g = fio_create(fn2); if (g) { FIO_WriteFile(g, (void *)(a0 | 0x40000000u), s0); FIO_CloseFile(g); } }
+            if (a1 >= 0x00100000u && a1 + s1 < 0x20000000u) { snprintf(fn2, sizeof(fn2), "ML/LOGS/X5L1_%d.BIN", (int)w); g = fio_create(fn2); if (g) { FIO_WriteFile(g, (void *)(a1 | 0x40000000u), s1); FIO_CloseFile(g); } }
+        }
     }
 }
 /* X5T16: osa 1-shot HNED do vlastniho souboru (M0 az za 3 s — kdyby LV mezitim zamrzlo, aspon tohle) */
