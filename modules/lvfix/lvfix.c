@@ -279,7 +279,7 @@ static volatile uint32_t x5t_w = 0;   /* sirka, pro kterou jsou te2 radky prepsa
 /* X5T7: sw = sirka SSLT/pyramidy/LCD (cely radek), wd = sirka pruchodu developem (slot +0x13C/+0x15C), wp = roztec vystupu (slot +0x150/+0x170),
  * tile = 0 jeden pruchod, 1 jen prava dlazdice napevno (T7a), 2 strídani dlazdic po snimcich (T7b) — memory research_2026_10_11_x5_sirka/TWO_PASS.md. */
 typedef struct { uint32_t w, l1, pad[5], hd, hn, hdn, vd, vn, vdn, i2n, i2d, out, sw, wd, wp, tile, lw, rz; } x5w_t;   /* X5T8: lw = sirka radku pro LCD (0 = sw); X5T13: rz = inst1 H 2:1 */
-static const x5w_t x5wt[14] = {
+static const x5w_t x5wt[16] = {
     /* X5T6 (BLACK_BAR_5D3.md): 2048 = HW sirka jednoho pruchodu developem 5D3 (FX109/110: data jen sloupce 0..2047; Bilal EOSM 2868). Pady = nativ x5,
      * l1 = lvlW1 1044 − 12; LCD H ÷2 → 1024 · 45/64 → 720, V ÷1 · 45/128 → 270; platno 15/16 (1920×720); develop 3,1 MB bez relokace; Black_Bar 2 (cisty pravy okraj). */
     { 2048u, 1032u, { 0x00580018u, 0x002C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 1u,  45u,  64u, 0u,  45u, 128u, 15u, 16u, 270u, 2048u, 2048u, 2048u, 0u },
@@ -314,8 +314,14 @@ static const x5w_t x5wt[14] = {
      * = 160·1632/80 = 3264 (1A00C jako „3264“); inst1 FUN_01e14bd6/01e05b70: 3264·80/160 = 1632, d 80 ⇒ p 6 / 819 (= Canon 720p 119/80). Pyramida/SSLT/okno/pady
      * = „3264“ (rz ⇒ pyramida H z sw, ne z wd); LCD 1632 ÷2 → 816 · 15/17 → 720, V ÷1 · 15/68 → 169, platno 1/1; vystup DEVA/DEVB jako „3264“. */
     { 3274u, 1640u, { 0x00180018u, 0x000C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 1u,  15u,  17u, 0u,  15u,  68u,  1u,  1u, 169u, 3264u, 1632u, 1632u, 0u, 1632u, 1u },   /* T-A: inst1 H 2:1 */
+    /* X5T14 = V0a (12.10., PHOTO_STRIPES.md): FX120 T-A = mez v jadre ⇒ dlazdice; fork A nasel, proc FX113 „tile 0-shift“ (3267) dal SUM: off1b ctecky urovne
+     * (slot blok l +0x1C) zustal pro sirku 1984 ⇒ rozteč cteni 1792+0xBA0 = 4768 B, SSLT 3264 zapisuje 2912+0xBA0 = 5888 B. Jedina zmena proti 3267:
+     * off1b_l += ((sw>>l) − (wd>>l))·bpp_l/8 = 1120/1120/1280/640/320 ⇒ vyrez 1984 px z PLNE pyramidy. tile 10 = leva (bez posunu), tile 11 = prava
+     * (job[0..4] += x5j_off, vystup AW sel 0xD +2560 jako FX114). Krok k 2 jobum za snimek ze stejne sady (bez casoveho svu). */
+    { 3275u, 1000u, { 0x00180018u, 0x000C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 3u,  15u,  17u, 0u,  15u,  68u, 10u, 17u, 169u, 3264u, 1984u, 3264u, 10u },   /* V0a L */
+    { 3276u, 1000u, { 0x00180018u, 0x000C000Cu, 0x000C000Cu, 0x000A0008u, 0x00070004u }, 3u,  15u,  17u, 0u,  15u,  68u, 10u, 17u, 169u, 3264u, 1984u, 3264u, 11u },   /* V0a R */
 };
-static inline const x5w_t *x5w_find(uint32_t w) { for (int i = 0; i < 14; i++) if (x5wt[i].w == w) return &x5wt[i]; return 0; }
+static inline const x5w_t *x5w_find(uint32_t w) { for (int i = 0; i < 16; i++) if (x5wt[i].w == w) return &x5wt[i]; return 0; }
 /* X5T8b: hodiny dlazdic */
 extern int __attribute__((weak)) crop_x5_phase;
 static volatile uint32_t x5_fc = 0, x5_wsub = 0, x5_aw_r = 0, x5_aw_l = 0;
@@ -418,13 +424,14 @@ static void x5_job_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
     (void)stack; (void)pc;
     const x5w_t *e = x5w_find(x5_act());
     uint32_t *job = (uint32_t *)regs[1];
-    if (e && e->tile >= 6u) { if (e->tile == 6u) x5_fc++; if (e->tile == 9u) x5cp_kick(); return; }   /* X5T8b: hodiny strídani (1 develop job = 1 snimek); X5T9: job beze zmeny */
+    if (e && e->tile == 10u) return;   /* X5T14 V0a L: job beze zmeny (cte levych 1984 px plne pyramidy) */
+    if (e && e->tile >= 6u && e->tile <= 9u) { if (e->tile == 6u) x5_fc++; if (e->tile == 9u) x5cp_kick(); return; }   /* X5T8b: hodiny strídani (1 develop job = 1 snimek); X5T9: job beze zmeny */
     if (!e || !e->tile || e->tile == 5u || (uint32_t)job < 0x1000u || ((uint32_t)job & 3u)) return;   /* X5T8: tile 5 = okno, job beze zmeny */
     x5j_n++;
     for (int k = 0; k < 7; k++) if (x5j_off[k] && job[k] == x5j_wr[k]) { job[k] = x5j_org[k]; x5j_undo++; }   /* neobnoveny job ⇒ vratit */
-    int right = (e->tile == 1 || e->tile == 4) ? 1 : (e->tile == 3) ? 0 : (((job[0] & 0x0FFFFFFFu) >= 0x10000000u) ? 1 : 0);
+    int right = (e->tile == 1 || e->tile == 4 || e->tile == 11) ? 1 : (e->tile == 3) ? 0 : (((job[0] & 0x0FFFFFFFu) >= 0x10000000u) ? 1 : 0);
     for (int k = 0; k < 7; k++) {
-        if (!x5j_off[k] || (e->tile == 4 && k != 6)) continue;   /* X5T7b: tile 4 = jen vystup (k 6) */
+        if (!x5j_off[k] || (e->tile == 4 && k != 6) || (e->tile == 11 && k == 6)) continue;   /* X5T7b: tile 4 = jen vystup (k 6); X5T14: tile 11 vystup pres AW, ne job+0x18 (FX113) */
         if (right) { x5j_org[k] = job[k]; job[k] = x5j_org[k] + x5j_off[k]; x5j_wr[k] = job[k]; }
         else x5j_wr[k] = 0xFFFFFFFFu;
     }
@@ -3182,9 +3189,9 @@ static void pya_apply(uint32_t *regs, volatile uint32_t *cnt)
         uint32_t pool = *(volatile uint32_t *)(regs[2] + (regs[12] << 2) + 0xCu);
         if (pool == 0x4AE00000u || pool == 0x50000000u) {   /* X5T7 dlazdice: JEDEN spolecny buffer X (obe sady, cteni i zapis) — dlazdice se skladaji */
             uint32_t woff = 0u;
-            if (cnt == &pya_aw_n && (xe->tile == 5u || (xe->tile == 6u && x5_dev_tile()))) woff = 2560u;   /* X5T8/8b: zapis +1280 px (prava dlazdice) */
+            if (cnt == &pya_aw_n && (xe->tile == 5u || xe->tile == 11u || (xe->tile == 6u && x5_dev_tile()))) woff = 2560u;   /* X5T14: 11 = prava napevno */   /* X5T8/8b: zapis +1280 px (prava dlazdice) */
             if (cnt == &pya_aw_n && xe->tile == 6u) { if (woff) x5_aw_r++; else x5_aw_l++; }
-            if (cnt == &pya_aw_n && xe->tile >= 7u) {   /* X5T9: dlazdice podle sady pyramidy, kterou tento develop cte (job[0] zapsan pred touto alokaci) */
+            if (cnt == &pya_aw_n && xe->tile >= 7u && xe->tile <= 9u) {   /* X5T9: dlazdice podle sady pyramidy, kterou tento develop cte (job[0] zapsan pred touto alokaci) */
                 uint32_t j0 = *(volatile uint32_t *)0x46690u | 0x40000000u, pj = (j0 >= 0x50000000u) ? 1u : 0u, po = (pool == 0x50000000u) ? 1u : 0u;
                 if (j0 < 0x4AE00000u || j0 >= 0x55200000u) x5_j0bad++;
                 uint32_t t = x5_tof[pj] & 1u, dt = (uint32_t)get_us_clock() - x5_t7;
@@ -3193,7 +3200,7 @@ static void pya_apply(uint32_t *regs, volatile uint32_t *cnt)
                 x5_cur_t = t; x5_cur_po = po;   /* X5T10: pro kopii pri startu jobu */
                 x5_ev[x5_evn & 31u] = (uint8_t)(0x40u | (po << 2) | (pj << 1) | t); x5_evn++;
             }
-            uint32_t xb = (xe->tile >= 8u && pool == 0x50000000u) ? DEVB_BASE : DEVA_BASE;   /* X5T9 2buf: sada B vystupu ⇒ DEVB (A/B jako X5T2 3264) */
+            uint32_t xb = (xe->tile >= 8u && xe->tile <= 9u && pool == 0x50000000u) ? DEVB_BASE : DEVA_BASE;   /* X5T9 2buf: sada B vystupu ⇒ DEVB (A/B jako X5T2 3264) */
             *(volatile uint32_t *)regs[0] = xe->tile ? (xb + 0x2000u + woff) : (pool == 0x4AE00000u) ? DEVA_BASE : DEVB_BASE;
             *(volatile uint32_t *)regs[1] = xe->tile ? (0x880000u - 0x2000u) : 0x880000u;
             regs[0] = (uint32_t)&pya_dummy[0];

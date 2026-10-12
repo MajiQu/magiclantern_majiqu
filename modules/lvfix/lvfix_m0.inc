@@ -104,7 +104,7 @@ static volatile uint32_t x5t0_on = 0;
 static uint32_t x5_ssd[124], x5_ssd_d = 0, x5_ssd_n = 0, x5_ssd_t = 0;
 #define X5_SED_N 32
 static uint32_t x5_sed_n[X5_SED_N], x5_sed_a[X5_SED_N], x5_sed_fl[X5_SED_N], x5_sed_p[X5_SED_N], x5_sed_w[X5_SED_N][11];
-static volatile uint32_t x5_ssd_sub = 0, x5_ssd_miss = 0, x5_ssd_pre150 = 0;
+static volatile uint32_t x5_ssd_sub = 0, x5_ssd_miss = 0, x5_ssd_pre150 = 0, x5_ssd_off1b = 0;
 /* X5T13 T-A: EEKO tabulka pomeru developu 0x01E4C284 radek 5 (x5 slot k5; idx = slot word0 = MEM 0x01E81A80) [0]/[1] = H n/d. Cte ji JEN EEKO cmd2
  * FUN_01e15178 (jediny volajici FUN_01e1b938 case 2 = SetPathParam se slotem 0x1F0) hned po memcpy slotu ⇒ tabulka se prepina VYHRADNE v ssd haku spolu
  * se slotem (T-A slot ⇒ 160/80, jakykoli jiny ⇒ zpet 1/1) ⇒ nativni x5 nikdy nedostane 160/80. Sdili ji nativni x5 zoom; radek 6 (x10) se nesaha. Necachovany alias. */
@@ -143,6 +143,11 @@ static void x5_ssd_hook(uint32_t *regs)   /* ssd_hook (init LV, vzacne). X5T0: s
              * pad = zarovnani sirky urovne (FUN_0050c464, emulator pyr_emu.py reprodukuje k1–k6). x5 nechal pady x5 (88/44/0/2/3) ⇒ cteni 2032 px = 1778 B
              * (ne nasobek 16) vs zapis 2048 px ⇒ develop nezacal (FX105: 04A08 = start − 1 radek). SSLT W 1920 ⇒ pady 104/52/0/0/0 = x1 slot k1. */
             for (uint32_t l = 0; l < 5u; l++) MEM(d + 0x060u + l * 0x34u) = e->pad[l];   /* X5T2: pady dle sirky (pyr_emu.py) */
+            if (e->tile >= 10u && e->sw > e->wd) {   /* X5T14 V0a (PHOTO_STRIPES_A §4): off1b ctecky urovne (blok l +0x1C) += rozdil delky radku plne pyramidy a vyrezu */
+                static const uint8_t bpp[5] = { 7u, 14u, 32u, 32u, 32u };   /* bity/px: L0 14b/2, L1 2×14b/2, L2–L4 2×16b (FUN_01e11760) */
+                for (uint32_t l = 0; l < 5u; l++) MEM(d + 0x04Cu + l * 0x34u) += (((e->sw >> l) - (e->wd >> l)) * bpp[l]) / 8u;   /* 1120/1120/1280/640/320 */
+                x5_ssd_off1b++;
+            }
             x5_ssd_sub++;
         }
         for (uint32_t k = 0; k < 124u; k++) x5_ssd[k] = MEM(d + 4u * k);   /* po zasahu = co develop dostal */
@@ -348,8 +353,8 @@ static void m0_write(uint32_t r6, uint32_t now)
             if (e & 0x80u) m += snprintf(b + m, sizeof(b) - m, " W%s%s", (e & 2u) ? "B" : "A", (e & 1u) ? "R" : "L");   /* %c v DryOS snprintf tiskne 1. argument (FX116) */
             else m += snprintf(b + m, sizeof(b) - m, " D%s%s%s", (e & 4u) ? "B" : "A", (e & 2u) ? "B" : "A", (e & 1u) ? "R" : "L"); }
         m += snprintf(b + m, sizeof(b) - m, "\n");
-        m += snprintf(b + m, sizeof(b) - m, "X5T13 T-A tab5 %d/%d/%d/%d on %d set %d rest %d bad %d ulozeno %d/%d\n", (int)MEM(X5TA_TAB), (int)MEM(X5TA_TAB + 4u), (int)MEM(X5TA_TAB + 8u), (int)MEM(X5TA_TAB + 12u),
-            (int)x5ta_on, (int)x5ta_set, (int)x5ta_rest, (int)x5ta_bad, (int)x5ta_sv[0], (int)x5ta_sv[1]);
+        m += snprintf(b + m, sizeof(b) - m, "X5T13 T-A tab5 %d/%d/%d/%d on %d set %d rest %d bad %d ulozeno %d/%d | X5T14 off1b %d\n", (int)MEM(X5TA_TAB), (int)MEM(X5TA_TAB + 4u), (int)MEM(X5TA_TAB + 8u), (int)MEM(X5TA_TAB + 12u),
+            (int)x5ta_on, (int)x5ta_set, (int)x5ta_rest, (int)x5ta_bad, (int)x5ta_sv[0], (int)x5ta_sv[1], (int)x5_ssd_off1b);
         m += snprintf(b + m, sizeof(b) - m, "X5T8b fc %d okno subst %d AW prava %d leva %d faze %d | X5T7 job hak %d n %d prava %d leva %d vraceno %d j0 %x j6 %x h85 %x | X5T5 bb vol %d zapis %d znovu %d pred 38 %x 88 %x | X5T2 bars %d dev_mv %d | X5T1 req %d apl %d te2 %d act %d | sslt stin n %d (ign %d) | ssd sub %d miss %d pred150 %d | te2 radku %d set %d rest %d | hist set %d fix %d now %d,%d,%d,%d\n",
             (int)x5_fc, (int)x5_wsub, (int)x5_aw_r, (int)x5_aw_l, &crop_x5_phase ? crop_x5_phase : -1, x5j_ret, (int)x5j_n, (int)x5j_r, (int)x5j_l, (int)x5j_undo, (unsigned)x5j_j0, (unsigned)x5j_j6, (unsigned)x5j_h85,
             &crop_x5_bb ? crop_x5_bb : -1, (int)x5bb_n, (int)x5bb_re, (unsigned)x5bb_pre38, (unsigned)x5bb_pre88, (int)x5b_n, (int)x5_dev_mv, &crop_x5_w_req ? crop_x5_w_req : -1, &crop_x5_w ? crop_x5_w : -1, (int)x5t_w, (int)x5_act(), (int)x5_sl_n, (int)x5_sl_ign, (int)x5_ssd_sub, (int)x5_ssd_miss,
@@ -390,7 +395,7 @@ static void m0_write(uint32_t r6, uint32_t now)
         char x5p[8] = ""; if (w >= 3270u) snprintf(x5p, sizeof(x5p), "P%d", (int)x5_ph());
         char fn2[48]; snprintf(fn2, sizeof(fn2), "ML/LOGS/X5DEV%d%s%s.YUV", (int)w, x5p, (&crop_x5_bb && crop_x5_bb) ? "B" : "");
         FILE *g = fio_create(fn2); if (g) { FIO_WriteFile(g, (void *)(src | 0x40000000u), sz); FIO_CloseFile(g); }
-        if (de && de->tile >= 8u) {   /* X5T9 2buf: i buffer B (DEVB_BASE + 0x2000) */
+        if (de && de->tile >= 8u && de->tile <= 9u) {   /* X5T9 2buf: i buffer B (DEVB_BASE + 0x2000) */
             snprintf(fn2, sizeof(fn2), "ML/LOGS/X5DEV%d%sb.YUV", (int)w, x5p);
             g = fio_create(fn2); if (g) { FIO_WriteFile(g, (void *)(0x11682000u | 0x40000000u), sz); FIO_CloseFile(g); }
         }
