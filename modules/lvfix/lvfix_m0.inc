@@ -120,7 +120,7 @@ static void x5ta_apply(void)   /* jen z nativniho 1/1 (jinak nesahat a pocitat) 
 }
 static void x5_ssd_hook(uint32_t *regs)   /* ssd_hook (init LV, vzacne). X5T0: ssd_chk pousti jen rezim 1..3 ⇒ x5 slot (word0 5) hledat primo */
 {
-    if (!x5t0_on && !(&crop_preset_index && crop_preset_index == 3)) { x5ta_restore(); return; }   /* X5T13 */
+    if (!x5t0_on && !(&crop_preset_index && crop_preset_index == 3)) { x5ta_restore(); x5l1_live = 0; return; }   /* X5T13, X5L1 */
     uint32_t hs[2] = { 0u, 0u }, b = MEM(SSD_OBJP);
     if (regs[4] >= 0x1000u && regs[4] < 0x20000000u && !(regs[4] & 3u)) hs[0] = MEM(regs[4] + 0xCu);
     if (b >= 0x1000u && b < 0x20000000u && !(b & 3u)) hs[1] = MEM(b + 0xCu);
@@ -128,15 +128,17 @@ static void x5_ssd_hook(uint32_t *regs)   /* ssd_hook (init LV, vzacne). X5T0: s
         uint32_t h = hs[i];
         if (h < 0x1000u || h >= 0x20000000u || (h & 3u)) continue;
         uint32_t d = h + 8u;
-        if (MEM(d) != 5u || MEM(d + 0x144u) != 768u) continue;   /* slot x5 (k5): rezim 5, vystup V 768 */
+        uint32_t v144 = MEM(d + 0x144u);
+        if (MEM(d) != 5u || (v144 != 768u && v144 != 376u)) continue;   /* slot x5 (k5): rezim 5, vystup V 768 (X5L1: 376 = uz prevedeny na L1) */
         uint32_t w = x5_act(), h150 = MEM(d + 0x150u);
         const x5w_t *e = x5w_find(w);
         if (h150 != 1152u && !(e && h150 == e->wp)) continue;
         x5_ssd_pre150 = h150;
+        x5l1_live = (v144 == 376u && e && e->l1b) ? 1u : 0u;   /* X5L1: znovu predany prevedeny slot */
         if (w && e && e->rz) x5ta_apply(); else x5ta_restore();   /* X5T13: tabulka podle slotu, ktery EEKO prave dostane */
         if (w && e && h150 == 1152u) {   /* X5T1: H rada (W_SET §2; pro 1904 = x1 slot k1); X5T7: sirka pruchodu wd ≠ roztec wp (jako k7) */
             MEM(d + 0x13Cu) = e->wd; MEM(d + 0x150u) = e->wp; MEM(d + 0x15Cu) = e->wd; MEM(d + 0x170u) = e->wp; MEM(d + 0x1E4u) = e->wd;
-            { uint32_t pw = e->rz ? e->sw : e->wd;   /* X5T13 T-A: pyramida = VSTUP developu (3264), vystupni pole = 1632 (Canon k2: pyramida jako k1, vystup 1280) */
+            { uint32_t pw = (e->rz || e->l1b) ? e->sw : e->wd;   /* X5T13 T-A: pyramida = VSTUP developu (3264), vystupni pole = 1632 (Canon k2: pyramida jako k1, vystup 1280) */
               for (uint32_t l = 0; l < 5u; l++) MEM(d + 0x40u + l * 0x34u) = (pw >> l) << 16; }   /* 1904/952/476/238/119, lo16 0 */
             MEM(d + 0x178u) = (MEM(d + 0x178u) & 0xFFFF0000u) | e->l1;                        /* lo = lvlW1 − 12 (k5 584 = 596 − 12; 1904 → 960) */
             /* X5T1c (PYR_LEVEL_FIELDS.md): PADY urovni pyramidy (slovo +0x28 bloku urovne, bloky po 0x34 od +0x38) = (pad + {0,0,12,8,4}) << 16 | {24,12,12,8,4};
@@ -148,6 +150,14 @@ static void x5_ssd_hook(uint32_t *regs)   /* ssd_hook (init LV, vzacne). X5T0: s
                 for (uint32_t l = 0; l < 5u; l++) MEM(d + 0x04Cu + l * 0x34u) += (((e->sw >> l) - (e->wd >> l)) * bpp[l]) / 8u;   /* 1120/1120/1280/640/320 */
                 x5_ssd_off1b++;
             }
+            if (e->l1b) {   /* X5L1 (FIRE_LIKE_L1.md §3): develop z L1 — blok 0 ← blok 1, pocet urovni 0, pady 8/8, vystup 1632×376 */
+                for (uint32_t k = 0; k < 13u; k++) MEM(d + 0x30u + 4u * k) = MEM(d + 0x64u + 4u * k);
+                MEM(d + 0x5Cu) = 0u; MEM(d + 0x60u) = 0x00080008u;
+                MEM(d + 0x28u) = 0u;
+                if (e->l1b == 1u) MEM(d + 0x178u) = (196u << 16) | 824u;   /* SUSAN-0: rozmery „dalsi“ urovne = L2 */
+                MEM(d + 0x144u) = 376u; MEM(d + 0x164u) = 376u; MEM(d + 0x1E8u) = 376u;
+                x5l1_live = 1; x5l1_sub++;
+            }
             x5_ssd_sub++;
         }
         for (uint32_t k = 0; k < 124u; k++) x5_ssd[k] = MEM(d + 4u * k);   /* po zasahu = co develop dostal */
@@ -156,6 +166,7 @@ static void x5_ssd_hook(uint32_t *regs)   /* ssd_hook (init LV, vzacne). X5T0: s
     }
     x5_ssd_miss++;
     x5ta_restore();   /* X5T13: slot nepoznan ⇒ nativ */
+    x5l1_live = 0;    /* X5L1 */
 }
 /* X5T1 te2 radky x5 + okno histogramu: zapis HNED pri volbe v menu (EEKO radek prebira az pri initu), navrat pri nativ / mimo 3.3K. */
 #define X5T_N 6
