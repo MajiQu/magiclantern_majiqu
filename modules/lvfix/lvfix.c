@@ -609,13 +609,13 @@ static void x5at_ekas(char *t, int sz)
 static char x5at_st[96]; static volatile uint32_t x5at_col = 0, x5at_end = 0, x5at_t0 = 0;
 static void x5at_osd(const char *st, uint32_t col) { int i = 0; for (; st[i] && i < (int)sizeof(x5at_st) - 1; i++) x5at_st[i] = st[i]; x5at_st[i] = 0; x5at_col = col; }
 static void x5at_eek(char *t, int sz) { snprintf(t, sz, "  P0 EEKO start %d (posl %d ms) ref %d (ted %d) assert hak %x reset %x\n", (int)eek_n, (int)eek_t, (int)eek_ref, (int)MEM(0x304D4u + 4u), (unsigned)MEM(0x41E80000u), (unsigned)MEM(0xC022320Cu)); }
-static char x5at_b[6144]; static int x5at_m = 0;
+static char x5at_b[6144]; static int x5at_m = 0; static const char *x5at_fn = "ML/LOGS/X5TSUM.TXT";   /* samostatna sada V0b ⇒ X5TSUM2 (neprepsat assert L1) */
 static void x5at_put(const char *t)
 {
     int l = (int)strlen(t); if (x5at_m + l >= (int)sizeof(x5at_b)) return;
     memcpy(x5at_b + x5at_m, t, (size_t)l); x5at_m += l;
     if (!fio_ok() || RECORDING) return;
-    FILE *f = fio_create("ML/LOGS/X5TSUM.TXT"); if (f) { FIO_WriteFile(f, x5at_b, x5at_m); FIO_CloseFile(f); }
+    FILE *f = fio_create(x5at_fn); if (f) { FIO_WriteFile(f, x5at_b, x5at_m); FIO_CloseFile(f); }
 }
 static void x5at_pxp(uint32_t base, uint32_t pitch, uint32_t rows, uint32_t x0, uint32_t x1, uint32_t *mag, uint32_t *n, uint32_t *ym)   /* UYVY, chroma int8 */
 {
@@ -670,6 +670,7 @@ static void x5at_task(void)
 {
     char t[256]; uint32_t mg, n, ym, mg2, n2, ym2;
     x5at_m = 0; x5at_t0 = (uint32_t)get_ms_clock(); x5at_end = 0;
+    x5at_fn = (x5at_suite == 2) ? "ML/LOGS/X5TSUM2.TXT" : "ML/LOGS/X5TSUM.TXT";
     x5at_osd(x5at_suite == 1 ? "X5 autotest L1: start" : "X5 autotest V0b: start", COLOR_YELLOW);
     if (&crop_x5_cm) {   /* X5AT autostart: puvodni rezim, znacka PRED vsim rizikovym, pak Crop mood 1x1 */
         if (x5at_cm0 < 0) x5at_cm0 = crop_x5_cm(-1);
