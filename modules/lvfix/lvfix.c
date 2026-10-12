@@ -700,6 +700,25 @@ static volatile uint32_t x5at_busy = 0;
 static volatile uint32_t eek_n = 0, eek_t = 0, eek_ref = 0;
 static int eek_ret = -99;
 static void eek_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { (void)regs; (void)stack; (void)pc; if (fx_pwr_ev) return; eek_n++; eek_t = (uint32_t)get_ms_clock(); eek_ref = MEM(0x304D4u + 4u); }
+/* X5L1n (FX139 [M]: 3275/3279/3274/3288 VSECHNY zamrzle, MEMNAVI alloc +24/s = jen 1 alokace/snimek ⇒ pyramida se nealokuje nikdy; H_AB ❌):
+ * slot testeru (driv P0 starteeko) ⇒ PASIVNI hak na vstup evfReadOutDoneInterrupt FF16C1F4 (ARM push {r4-r8,lr}, overeno ROM): r0 = ctx, r7 volajiciho.
+ * Skip alokace kdyz ctx+0x3C ≠ 0 (HeadError FF16AB64 / DeadLine FF16AB00, FF16ABD0) nebo r7&1; ctx+0x30 == 0 ⇒ jina vetev. Jen cteni + citace. */
+#define X5EV_ADDR 0xFF16C1F4u
+#define X5EV_ORIG 0xE92D41F0u
+static volatile uint32_t x5ev_n = 0, x5ev_3c = 0, x5ev_r7 = 0, x5ev_30z = 0, x5ev_ctx = 0, x5ev_p3c = 0, x5ev_p30 = 0, x5ev_2c = 0, x5ev_38 = 0, x5ev_40 = 0;
+static void x5ev_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
+{
+    (void)stack; (void)pc;
+    if (fx_pwr_ev) return;
+    uint32_t c = regs[0]; x5ev_n++; x5ev_ctx = c;
+    if (regs[7] & 1u) x5ev_r7++;
+    if (c >= 0x1000u && c < 0x20000000u && !(c & 3u)) {
+        uint32_t v3c = MEM(c + 0x3Cu), v30 = MEM(c + 0x30u);
+        if (v3c) x5ev_3c++;
+        if (!v30) x5ev_30z++;
+        x5ev_p3c = v3c; x5ev_p30 = v30; x5ev_2c = MEM(c + 0x2Cu); x5ev_38 = MEM(c + 0x38u); x5ev_40 = MEM(c + 0x40u);
+    }
+}
 /* X5AT: assert EEKO (FUN_01e002d0 → hak MEM 0x01E80000 = 0x01E022D7 [M FX125] = FUN_01e022d6: priznak 0x01E80128 = 1, soubor/radek/cas 0x01E815C0..,
  * zaznam pro ARM *(0x01E80128+0x14): +0x20 radek, +0x24 jmeno souboru 32 zn.) — EEKO D-cache WB ⇒ nemusi byt videt, i tak cist. */
 static void x5at_cpy(char *dst, int n, uint32_t ea) { int i = 0; if (ea >= 0x01E00000u && ea < 0x01F00000u) { const volatile char *c = (const volatile char *)(ea | 0x40000000u); for (; i < n - 1 && c[i] >= 0x20 && c[i] < 0x7F; i++) dst[i] = c[i]; } if (!i) dst[i++] = '-'; dst[i] = 0; }
@@ -856,10 +875,10 @@ static void x5at_task(void)
             msleep(1500);
         }
     }
-    eek_ret = patch_hook_function(0xFF5139E0u, 0xE92D407Cu, &eek_hook, "lvfix: X5AT P0 starteeko");   /* jen po dobu testeru */
+    eek_ret = patch_hook_function(X5EV_ADDR, X5EV_ORIG, &x5ev_hook, "lvfix: X5AT readout-done sonda");   /* X5L1n: jen po dobu testeru (slot driv P0) */
     snprintf(t, sizeof(t), "X5AT %s | sada %s | crop_preset %d | start %d ms | P0 hak %d\n", LVFIX_BUILD, x5at_suite == 1 ? "L1" : "V0b", &crop_preset_index ? crop_preset_index : -1, (int)get_ms_clock(), eek_ret); x5at_put(t);
     { const x5w_t *a = x5w_find(3288u); uint32_t p0 = a ? ((a->sw >> 1) + 16u - a->wd) / 2u : 0u;   /* X5L1c: efektivni konfigurace sady L1 */
-      snprintf(t, sizeof(t), "  konfigurace X5L1j: X1 3279 -> X2b 3288 (wd %d wp %d lw %d, pady bloku 0 %d/%d) -> SERIE ZIVOSTI 3275(bez AB)/3279(AB)/3274(bez AB)/3288(AB): otisk 1 s, sady AW/GR, MEMNAVI alloc/free | autostart jen L1\n",
+      snprintf(t, sizeof(t), "  konfigurace X5L1j: X1 3279 -> X2b 3288 (wd %d wp %d lw %d, pady bloku 0 %d/%d) -> SERIE ZIVOSTI nativ/3279/3288/nativ: otisk 1 s, sady, MEMNAVI, readout-done hak (ctx+3C, r7, ctx+30) | autostart jen L1\n",
                a ? (int)a->wd : -1, a ? (int)a->wp : -1, a ? (int)a->lw : -1, (int)p0, (int)p0); x5at_put(t); }
     x5at_eek(t, sizeof(t)); x5at_put(t);
     /* X1 / X2: dlazdice L / R z plne pyramidy + AB (spolecny buffer X) */
@@ -879,19 +898,23 @@ static void x5at_task(void)
      * 1 promenna = AB: 3275 (V0a L bez AB) / 3279 (V0a L + AB) / 3274 (T-A bez AB) / 3288 (L1 + AB). Kazdy: prepnuti, 2 s, zivost (otisk 1 s),
      * kruh sad, citace MEMNAVI alloc/free S=MEM(0x25E50) +0xCC/+0xD0 za 1 s. */
     if (x5at_suite == 1 && x5at_alive()) {
-        static const uint32_t lw4[4] = { 3275u, 3279u, 3274u, 3288u };
+        static const uint32_t lw4[4] = { 0u, 3279u, 3288u, 0u };   /* X5L1n: nativ 3.3K (bez nasich sirek) / 3279 / 3288 / nativ (ABAB) */
         for (int k = 0; k < 4 && x5at_alive(); k++) {
-            const x5w_t *we = x5w_find(lw4[k]); if (!we) continue;
-            snprintf(t, sizeof(t), "KROK Z%d w %d start (AB %d, l1b %d)\n", k + 1, (int)lw4[k], (int)we->ab, (int)we->l1b); x5at_put(t);
-            snprintf(t, sizeof(t), "X5 serie zivosti %d/4: %d (AB %d)", k + 1, (int)lw4[k], (int)we->ab); x5at_osd(t, COLOR_YELLOW);
+            const x5w_t *we = x5w_find(lw4[k]);
+            snprintf(t, sizeof(t), "KROK Z%d w %d start (%s)\n", k + 1, (int)lw4[k], we ? (we->l1b ? "L1" : "V0a") : "NATIV 3.3K"); x5at_put(t);
+            snprintf(t, sizeof(t), "X5 serie zivosti %d/4: %d", k + 1, (int)lw4[k]); x5at_osd(t, COLOR_YELLOW);
             int r = x5at_go(lw4[k]); msleep(2000);
             uint32_t sm = MEM(0x25E50u), ok = (sm >= 0x1000u && sm < 0x20000000u && !(sm & 3u)) ? 1u : 0u;
             uint32_t a0 = ok ? MEM(sm + 0xCCu) : 0u, f0 = ok ? MEM(sm + 0xD0u) : 0u, j0 = x5j_all, t0 = (uint32_t)get_ms_clock();
+            uint32_t e0 = x5ev_n, e3c = x5ev_3c, er7 = x5ev_r7, e30 = x5ev_30z;
             char u[256];
-            if (we->tile >= 10u) x5at_live(u, sizeof(u), "Z", 0x4C582000u, 0u, 6528u, 1984u);   /* V0a: spolecny buffer X */
+            if (!we) x5at_live(u, sizeof(u), "Z", 0x4EE00000u, 0x54000000u, 2304u, 1152u);          /* nativ sel 0xD A/B (1152×768) */
+            else if (we->tile >= 10u) x5at_live(u, sizeof(u), "Z", 0x4C582000u, 0u, 6528u, 1984u);   /* V0a: spolecny buffer X */
             else x5at_live(u, sizeof(u), "Z", 0x4C580000u, 0x51680000u, we->wp * 2u, we->wd);
             uint32_t ms = (uint32_t)get_ms_clock() - t0, a1 = ok ? MEM(sm + 0xCCu) : 0u, f1 = ok ? MEM(sm + 0xD0u) : 0u, nj = x5j_all - j0;
             snprintf(t, sizeof(t), "  Z%d prepnuti %d | %d ms joby %d | MEMNAVI S %x alloc +%d free +%d\n", k + 1, r, (int)ms, (int)nj, (unsigned)sm, (int)(a1 - a0), (int)(f1 - f0)); x5at_put(t);
+            snprintf(t, sizeof(t), "  Z%d readout-done hak %d: volani +%d | ctx+3C!=0 %d | r7&1 %d | ctx+30==0 %d | ctx %x +3C %x +30 %x +2C %x +38 %x +40 %x\n", k + 1, eek_ret,
+                     (int)(x5ev_n - e0), (int)(x5ev_3c - e3c), (int)(x5ev_r7 - er7), (int)(x5ev_30z - e30), (unsigned)x5ev_ctx, (unsigned)x5ev_p3c, (unsigned)x5ev_p30, (unsigned)x5ev_2c, (unsigned)x5ev_38, (unsigned)x5ev_40); x5at_put(t);
             x5at_put(u); x5at_pr(u, sizeof(u), "Z"); x5at_put(u);
         }
     }
@@ -1031,12 +1054,12 @@ static void x5at_task(void)
         if (nj * 1000u < 10u * ms) { x5at_ekas(t, sizeof(t)); x5at_put(t); x5at_ekdump("X2c 3288 zamrz"); l1stop = 3; }
         else x5at_stw(4000u, sc, &stl, &qmx, &ql);
     }
-    if (l1stop == 3) { x5at_put("STOP: develop zamrzl (NR serie / 3288) ⇒ NEPREPINAM dal. Vypnout fotak, karta do PC.\n"); if (!eek_ret) unpatch_memory(0xFF5139E0u);
+    if (l1stop == 3) { x5at_put("STOP: develop zamrzl (NR serie / 3288) ⇒ NEPREPINAM dal. Vypnout fotak, karta do PC.\n"); if (!eek_ret) unpatch_memory(X5EV_ADDR);
                        x5at_osd("X5 STOP: NR serie zamrz - vypni fotak, karta do PC", COLOR_RED); x5at_end = (uint32_t)get_ms_clock();
                        if (!display_is_on()) display_on(); NotifyBox(15000, "X5 autotest STOP (NR serie)\nvypni fotak, karta do PC"); x5at_busy = 0; return; }
     if (l1stop) { x5at_put(l1stop == 2 ? "KONEC: 3287 OK, kontrola 3285 zamrzla (= predikce) ⇒ NEPREPINAM dal (restart LV by skoncil ERR70). Vypnout fotak, karta do PC.\n"
                                        : "STOP: develop z L1 1620 (3287) zamrzl ⇒ NEPREPINAM dal (restart LV by skoncil ERR70). Vypnout fotak, karta do PC.\n");
-                  if (!eek_ret) unpatch_memory(0xFF5139E0u);
+                  if (!eek_ret) unpatch_memory(X5EV_ADDR);
                   if (l1stop == 2) x5at_osd("X5 HOTOVO: 3287 OK, 3285 zamrzl - vypni, karta do PC", COLOR_GREEN1);
                   else x5at_osd("X5 STOP: L1 1620 zamrzl - vypni fotak, karta do PC", COLOR_RED);
                   x5at_end = (uint32_t)get_ms_clock();
@@ -1104,7 +1127,7 @@ static void x5at_task(void)
                              NotifyBox(10000, "X5 autotest HOTOVO\nkarta do PC: ML/LOGS/X5TSUM.TXT");
                              x5at_osd("X5 autotest: HOTOVO - karta do PC (X5TSUM.TXT)", COLOR_GREEN1); }
     x5at_end = (uint32_t)get_ms_clock();
-    if (!eek_ret) unpatch_memory(0xFF5139E0u);   /* P0 jen po dobu testeru */
+    if (!eek_ret) unpatch_memory(X5EV_ADDR);   /* P0 jen po dobu testeru */
     x5at_busy = 0;
 }
 static void x5at_tick(void)   /* rl_task (m0_tick) */
