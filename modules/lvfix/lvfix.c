@@ -550,6 +550,7 @@ static uint32_t x5_jobq(uint32_t *cap)
  * Hak na vstupu FF34310C (pred ctenim job[0xF]); navrat job[0xA..0xF] pri var 0 / mimo L1. Runtime volatile x5nr_var (tester), cetace seen/sub/rest. */
 #define X5NR_SZ  (0xEF0u / 4u)
 static uint32_t __attribute__((aligned(32))) x5nr_buf[3][X5NR_SZ], x5nr_bi[0x118u / 4u];
+static volatile uint32_t x5nr_tst = 0;   /* X5L1g: 1 = tester ridi x5nr_var, jinak v L1 rezimu trvale var 4 (stred chroma, FX132/FX133 ABAB) */
 static volatile uint32_t x5nr_var = 0, x5nr_ok = 0, x5nr_seen = 0, x5nr_sub = 0, x5nr_rest = 0, x5nr_f0 = 0xFFFFFFFFu, x5nr_sv = 0;
 static uint32_t x5nr_svj[6], x5nr_wr[6] = { 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu }; static uint32_t *x5nr_job = 0;
 /* X5L1f (FX132 [M]: puvodni job[0xF] = 0 ⇒ Canon v LV posila DYNAMICKE tabulky z ukazatelu jobu, ne ROM; P0 (ROM kopie) proto meni obraz; V2 A450/A454 = 0x10002000
@@ -574,7 +575,7 @@ static int x5nr_fill(void)   /* 1× z testeru: kopie ROM tabulek (idx 0 = idx 1 
 static void x5nr_job_set(uint32_t *job, int want)   /* z x5_job_hook (vstup FF34310C, job = r1) */
 {
     if ((uint32_t)job < 0x1000u || ((uint32_t)job & 3u)) return;
-    if (want >= 1 && want <= 4 && x5nr_ok) {
+    if (want >= 1 && want <= 4 && (want == 4 || x5nr_ok)) {
         x5nr_seen++;
         for (int k = 0; k < 6; k++) if (job != x5nr_job || job[10 + k] != x5nr_wr[k]) x5nr_svj[k] = job[10 + k];   /* hodnota Canonu (nova nebo prvni) */
         x5nr_job = job; x5nr_sv = 1; x5nr_f0 = x5nr_svj[5];
@@ -780,6 +781,7 @@ static void x5at_stw(uint32_t ms, uint32_t *c, uint32_t *stl, uint32_t *qmx, uin
         msleep(100);
     }
 }
+static volatile uint32_t x5at_x3n = 0;   /* X5L1g: serie ROM tabulek X3n (hotova) */
 static volatile uint32_t x5at_suite = 1;   /* 1 = L1 (X1 + X2b), 2 = V0b (X3..X5) — po zaseknuti EEKO se uz nic dalsiho nezmeri ⇒ 2 behy */
 static void x5at_mark(uint32_t suite)   /* X5AT: znacka „spusteno“ (zapis PRED sadou) */
 {
@@ -817,7 +819,7 @@ static void x5at_task(void)
     eek_ret = patch_hook_function(0xFF5139E0u, 0xE92D407Cu, &eek_hook, "lvfix: X5AT P0 starteeko");   /* jen po dobu testeru */
     snprintf(t, sizeof(t), "X5AT %s | sada %s | crop_preset %d | start %d ms | P0 hak %d\n", LVFIX_BUILD, x5at_suite == 1 ? "L1" : "V0b", &crop_preset_index ? crop_preset_index : -1, (int)get_ms_clock(), eek_ret); x5at_put(t);
     { const x5w_t *a = x5w_find(3287u); uint32_t p0 = a ? ((a->sw >> 1) + 16u - a->wd) / 2u : 0u;   /* X5L1c: efektivni konfigurace sady L1 */
-      snprintf(t, sizeof(t), "  konfigurace X5L1c: X1 3279 -> X2b 3287 (wd %d wp %d lw %d, pady bloku 0 %d/%d) -> X3n ROM OFF/P0/V2/P0/V3/OFF -> X3d zive Canon + A450/454 OFF/C2/OFF/C2/OFF + X5NR_OFF/C2.YUV | autostart jen L1\n",
+      snprintf(t, sizeof(t), "  konfigurace X5L1c: X1 3279 -> X2b 3287 (wd %d wp %d lw %d, pady bloku 0 %d/%d) -> drzeni 10 s (C2 trvale, te2 V 376) -> X3d OFF/C2/OFF/C2/OFF + X5NR_*.YUV + X5TAB.BIN | autostart jen L1\n",
                a ? (int)a->wd : -1, a ? (int)a->wp : -1, a ? (int)a->lw : -1, (int)p0, (int)p0); x5at_put(t); }
     x5at_eek(t, sizeof(t)); x5at_put(t);
     /* X1 / X2: dlazdice L / R z plne pyramidy + AB (spolecny buffer X) */
@@ -836,7 +838,7 @@ static void x5at_task(void)
      * Zamrz 3287 ⇒ assert EEKO + STOP hned (restart LV po zamrzu developu = ERR70). V0b se uz neretezi (jen z menu RUN V0b). */
     static const uint32_t l1w[2] = { 3287u, 3285u };
     int l1ok = -1, l1stop = 0; uint32_t l1f = 0;
-    for (int k = 0; k < 2 && x5at_suite == 1 && x5at_alive(); k++) {
+    for (int k = 0; k < 1 && x5at_suite == 1 && x5at_alive(); k++) {   /* X5L1g: kontrola 3285 (zamrz) vynechana — H1 potvrzena FX130 */
         if (k == 1 && l1ok != 1) break;   /* kontrola 3285 jen po uspechu 3287 (jeji zamrz konci sadu) */
         const x5w_t *le = x5w_find(l1w[k]);
         const char *xs = k ? "c" : "b";
@@ -878,7 +880,8 @@ static void x5at_task(void)
         static const uint8_t sv[6] = { 0, 1, 2, 1, 3, 0 };   /* OFF, P0, V2, P0, V3, OFF (prokladane) */
         x5nr_ok = (uint32_t)x5nr_fill();
         snprintf(t, sizeof(t), "KROK X3n serie NR tabulek bloku 0 (3287): OFF P0 V2 P0 V3 OFF | ROM sedi %d | buf %x bi %x\n", (int)x5nr_ok, (unsigned)x5nr_buf, (unsigned)x5nr_bi); x5at_put(t);
-        for (int k = 0; k < 6 && x5nr_ok && x5at_alive(); k++) {
+        x5nr_tst = 1; x5nr_var = 0;
+        for (int k = 0; k < 6 && x5at_x3n && x5nr_ok && x5at_alive(); k++) {   /* X5L1g: X3n hotova (FX132/FX133) ⇒ vypnuto */
             x5nr_var = sv[k];
             snprintf(t, sizeof(t), "X5 NR serie krok %d/6: var %d", k + 1, (int)sv[k]); x5at_osd(t, sv[k] == 2u ? COLOR_GREEN1 : COLOR_YELLOW);
             uint32_t s0 = x5nr_sub; msleep(1200);
@@ -931,6 +934,14 @@ static void x5at_task(void)
         }
         x5nr_var = 0; msleep(500);
         snprintf(t, sizeof(t), "  X3d konec: var 0 | dyn %d bad %d rest %d\n", (int)x5nr_dyn_n, (int)x5nr_dyn_bad, (int)x5nr_rest); x5at_put(t);
+        /* X5L1g: dump ZIVYCH tabulek Canonu (podstavec jasu: kde je cerna/ofset po Ashramu?) — C0F3D 0x7C4 | SUSAN 0xEF0 | BI 0x118 | LUT 0x1000 | Postpro 0x58 */
+        if (fio_ok() && !RECORDING) {
+            static const uint32_t tl[5] = { 0x7C4u, 0xEF0u, 0x118u, 0x1000u, 0x58u };
+            FILE *g = fio_create("ML/LOGS/X5TAB.BIN");
+            if (g) { for (int i = 0; i < 5; i++) { uint32_t a = x5nr_svj[i]; if (a >= 0x1000u && !(a & 3u)) FIO_WriteFile(g, (void *)a, tl[i]); } FIO_CloseFile(g); }
+            snprintf(t, sizeof(t), "  X5TAB.BIN: C0F3D %x SUSAN %x BI %x LUT %x Postpro %x (delky 7C4 EF0 118 1000 58)\n", (unsigned)x5nr_svj[0], (unsigned)x5nr_svj[1], (unsigned)x5nr_svj[2], (unsigned)x5nr_svj[3], (unsigned)x5nr_svj[4]); x5at_put(t);
+        }
+        x5nr_tst = 0;   /* zpet trvale var 4 */
     }
     if (l1stop == 3) { x5at_put("STOP: NR serie - develop zamrzl ⇒ NEPREPINAM dal. Vypnout fotak, karta do PC.\n"); if (!eek_ret) unpatch_memory(0xFF5139E0u);
                        x5at_osd("X5 STOP: NR serie zamrz - vypni fotak, karta do PC", COLOR_RED); x5at_end = (uint32_t)get_ms_clock();
@@ -1041,7 +1052,7 @@ static void x5_job_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
     uint32_t *job = (uint32_t *)regs[1];
     if (x5d_inner) return;   /* X5T15: nas 2. start (prava) — nic neposouvat */
     x5j_all++;   /* X5L1: develop joby Canonu (fps testeru) */
-    x5nr_job_set(job, (e && e->l1b && !RECORDING) ? (int)x5nr_var : 0);   /* X5L1e: NR tabulky jen v L1 rezimu, jinak navrat */
+    x5nr_job_set(job, (e && e->l1b && !RECORDING) ? (x5nr_tst ? (int)x5nr_var : 4) : 0);   /* X5L1e/g: L1 rezim = stred chroma (var 4), tester muze prepnout; jinak navrat */
     { int vb = (e && e->tile >= 12u) ? 1 : 0;   /* X5T15: matice jen ve V0b, jinak vratit ROM */
       if (vb || x5d_inst != x5d_uninst) x5d_install(vb);
       if (vb) { if (e->w != x5d_mode) { x5d_mode = e->w; x5d_js = 0; x5d_shot = 0; x5d_trk = 0; x5d_tl_n = 0; }   /* X5T16: nova aktivace */

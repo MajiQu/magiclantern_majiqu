@@ -189,8 +189,9 @@ static void x5_ssd_hook(uint32_t *regs)   /* ssd_hook (init LV, vzacne). X5T0: s
 }
 /* X5T1 te2 radky x5 + okno histogramu: zapis HNED pri volbe v menu (EEKO radek prebira az pri initu), navrat pri nativ / mimo 3.3K. */
 #define X5T_N 6
-static const uint8_t x5t_off[13] = { 0x00, 0x04, 0x28, 0x30, 0x34, 0x38, 0x3C, 0x40, 0x44, 0x48, 0x4C, 0x50, 0x54 };
-static uint32_t x5t_rw[X5T_N], x5t_sv[X5T_N][13];
+#define X5T_NO 16   /* X5L1g: + V vstup/orez +0x08/+0x0C/+0x2C (L1 vystup 376 r.) */
+static const uint8_t x5t_off[X5T_NO] = { 0x00, 0x04, 0x08, 0x0C, 0x28, 0x2C, 0x30, 0x34, 0x38, 0x3C, 0x40, 0x44, 0x48, 0x4C, 0x50, 0x54 };
+static uint32_t x5t_rw[X5T_N], x5t_sv[X5T_N][X5T_NO];
 static volatile uint32_t x5t_n = 0, x5t_set = 0, x5t_rest = 0, x5h_have = 0, x5h_orig[4], x5h_set = 0, x5h_bad = 0;
 static volatile uint32_t x5h_ctx = 0, x5h_fix = 0;
 /* X5T1b: okno histogramu OBNOVOVAT kazdy tik (jako FIRE hist_win_tick v ctl_task). X5T1 ho zapsal jen 1× pred restartem; Canon pri restartu LV
@@ -291,7 +292,7 @@ static void x5_te2_tick(void)
     if (!RECORDING) want = (&crop_preset_index && crop_preset_index == 3 && &crop_x5_w_req && x5w_find((uint32_t)crop_x5_w_req)) ? (uint32_t)crop_x5_w_req : 0u;
     if (want == x5t_w) return;
     if (x5t_w) {   /* navrat (okno histogramu vrati x5_hist_tick) */
-        for (uint32_t i = 0; i < x5t_n; i++) for (int k = 0; k < 13; k++) MEM(x5t_rw[i] + x5t_off[k]) = x5t_sv[i][k];
+        for (uint32_t i = 0; i < x5t_n; i++) for (int k = 0; k < X5T_NO; k++) MEM(x5t_rw[i] + x5t_off[k]) = x5t_sv[i][k];
         x5t_n = 0; x5t_w = 0; x5t_rest++;
         x5ta_restore();   /* X5T13: odchod z T-A (EEKO tabulku cte jen cmd2 = priprava cesty pres ssd hak ⇒ za behu neskodne) */
     }
@@ -301,13 +302,14 @@ static void x5_te2_tick(void)
             uint32_t rw = (TE2R_BASE + ii * 0x488u + jj * 0xE8u) | 0x40000000u;   /* necachovany alias (FX41) */
             if (MEM(rw) != 1152u || MEM(rw + 0x08u) != 768u || MEM(rw + 0x28u) != 1152u || MEM(rw + 0x2Cu) != 768u
                 || MEM(rw + 0x38u) != 5u || MEM(rw + 0x3Cu) != 8u || MEM(rw + 0x40u) != 5u || MEM(rw + 0x44u) != 8u || x5t_n >= X5T_N) continue;
-            for (int k = 0; k < 13; k++) x5t_sv[x5t_n][k] = MEM(rw + x5t_off[k]);
+            for (int k = 0; k < X5T_NO; k++) x5t_sv[x5t_n][k] = MEM(rw + x5t_off[k]);
             { const x5w_t *ee = x5w_find(want); uint32_t sw = ee ? (ee->lw ? ee->lw : ee->sw) : want;   /* X5T7/X5T8: LCD cte cely radek X */
               MEM(rw + 0x00u) = sw; MEM(rw + 0x04u) = sw; MEM(rw + 0x28u) = sw; }    /* vstup + orez sirka */
             const x5w_t *e = x5w_find(want);   /* X5T2: H decim (0 ÷1, 1 ÷2, 3 ÷4) + frakce ⇒ 720; V totez meritko (V decim jen kdyz sirka po H decim ≤ 1024) */
             MEM(rw + 0x30u) = e->hd; MEM(rw + 0x38u) = e->hn; MEM(rw + 0x3Cu) = e->hdn;
             MEM(rw + 0x34u) = e->vd; MEM(rw + 0x40u) = e->vn; MEM(rw + 0x44u) = e->vdn;
             MEM(rw + 0x48u) = e->i2n; MEM(rw + 0x4Cu) = e->i2d; MEM(rw + 0x50u) = e->i2n; MEM(rw + 0x54u) = e->i2d;   /* platno ≤ 1920x1080 */
+            if (e->l1b) { MEM(rw + 0x08u) = 376u; MEM(rw + 0x0Cu) = 376u; MEM(rw + 0x2Cu) = 376u; }   /* X5L1g (FX133: LCD cetlo 768 r. z vystupu 376 r. ⇒ dole cizi pamet): V vstup = vystup L1 */
             x5t_rw[x5t_n++] = rw;
         }
     if (!x5t_n) return;
