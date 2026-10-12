@@ -606,6 +606,32 @@ static void x5at_ekas(char *t, int sz)
     if (rp >= 0x01E00000u && rp < 0x01F00000u) { uint32_t r = MEM(rp | 0x40000000u); if (r >= 0x01E00000u && r < 0x01F00000u) { rl = MEM((r | 0x40000000u) + 0x20u); x5at_cpy(rn, sizeof(rn), r + 0x24u); } }
     snprintf(t, sz, "  EEKO assert priznak %x | %s r. %d (t %x) | zaznam %s r. %d\n", (unsigned)MEM(0x41E80128u), fn, (int)MEM(0x41E815C4u), (unsigned)MEM(0x41E815C8u), rn, (int)rl);
 }
+/* X5AT v3: surovy vypis assertu EEKO do ML/LOGS/X5EEKO.TXT — FUN_01e022d6: v kontextu ulohy se soubor/radek NEukladaji na 0x01E815C0, jen printf (UART)
+ * + zaznam pro ARM (*(+0x14), kdyz +0x0C == 0xC) + VYPIS ZASOBNIKU 0x80 slov do *(+0x08) ⇒ navratove adresy ⇒ Ghidra urci funkci. Radek 0x01E80120..3F je
+ * v RAM videt (priznak 1 [M FX127]). Adresy EEKO → ARM: BTCM 0x4000xxxx → 0xD0280000+, ATCM 0x0000xxxx → 0xD0288000+, RAM 0x01Exxxxx → |0x40000000. */
+void display_on(void);   /* ML (deklarovano az nize u FX59) */
+static uint32_t ek2arm(uint32_t x)
+{
+    if (x >= 0x40000000u && x < 0x40010000u) return 0xD0280000u + (x - 0x40000000u);
+    if (x >= 0x100u && x < 0x8000u) return 0xD0288000u + x;
+    if (x >= 0x01E00000u && x < 0x01F40000u) return x | 0x40000000u;
+    return 0u;
+}
+static void x5at_ekdump(const char *tag)
+{
+    if (!fio_ok() || RECORDING) return;
+    static char b[4096]; int m = 0;
+    m += snprintf(b + m, sizeof(b) - m, "X5EEKO %s %s | t %d ms\nstav 0x01E80120..: ", LVFIX_BUILD, tag, (int)get_ms_clock());
+    for (int k = 0; k < 8; k++) m += snprintf(b + m, sizeof(b) - m, " %x", (unsigned)MEM(0x41E80120u + 4u * (uint32_t)k));
+    uint32_t sd = ek2arm(MEM(0x41E80128u + 8u)), rp = MEM(0x41E80128u + 0x14u), ra = ek2arm(rp), r = ra ? MEM(ra) : 0u, rr = ek2arm(r);
+    m += snprintf(b + m, sizeof(b) - m, "\nzasobnik ptr %x → %x | zaznam pp %x → %x → p %x → %x\nzaznam (0x80 B):", (unsigned)MEM(0x41E80128u + 8u), (unsigned)sd, (unsigned)rp, (unsigned)ra, (unsigned)r, (unsigned)rr);
+    if (rr) for (uint32_t k = 0; k < 32u; k++) m += snprintf(b + m, sizeof(b) - m, "%s %x", (k & 7u) ? "" : "\n ", (unsigned)MEM(rr + 4u * k));
+    if (rr) { char nm[36]; int i = 0; const volatile char *c = (const volatile char *)(rr + 0x24u); for (; i < 32 && c[i] >= 0x20 && c[i] < 0x7F; i++) nm[i] = c[i]; nm[i] = 0; m += snprintf(b + m, sizeof(b) - m, "\nsoubor „%s“ radek %d", nm, (int)MEM(rr + 0x20u)); }
+    m += snprintf(b + m, sizeof(b) - m, "\nzasobnik (0x80 slov, * = kod EEKO 0x01E0..0x01E4 lichy):");
+    if (sd) for (uint32_t k = 0; k < 128u; k++) { uint32_t v = MEM(sd + 4u * k); m += snprintf(b + m, sizeof(b) - m, "%s %x%s", (k & 7u) ? "" : "\n ", (unsigned)v, (v >= 0x01E00000u && v < 0x01E4F684u && (v & 1u)) ? "*" : ""); if (m > (int)sizeof(b) - 40) break; }
+    m += snprintf(b + m, sizeof(b) - m, "\n");
+    FILE *f = fio_create("ML/LOGS/X5EEKO.TXT"); if (f) { FIO_WriteFile(f, b, m); FIO_CloseFile(f); }
+}
 static char x5at_st[96]; static volatile uint32_t x5at_col = 0, x5at_end = 0, x5at_t0 = 0;
 static void x5at_osd(const char *st, uint32_t col) { int i = 0; for (; st[i] && i < (int)sizeof(x5at_st) - 1; i++) x5at_st[i] = st[i]; x5at_st[i] = 0; x5at_col = col; }
 static void x5at_eek(char *t, int sz) { snprintf(t, sz, "  P0 EEKO start %d (posl %d ms) ref %d (ted %d) assert hak %x reset %x\n", (int)eek_n, (int)eek_t, (int)eek_ref, (int)MEM(0x304D4u + 4u), (unsigned)MEM(0x41E80000u), (unsigned)MEM(0xC022320Cu)); }
@@ -713,11 +739,13 @@ static void x5at_task(void)
                  (unsigned)shamem_read(0xC0F1A00Cu), (unsigned)shamem_read(0xC0F04A10u), ok ? "OK" : (fps10 < 100u ? "ZAMRZ" : "CHYBA")); x5at_put(t);
         l1ok = ok ? 1 : 0;
         x5at_ekas(t, sizeof(t)); x5at_put(t);
-        if (!ok && fps10 < 100u) { msleep(1500); x5at_ekas(t, sizeof(t)); x5at_put(t); l1stop = 1; }   /* zamrz: assert znovu (EEKO cache) a STOP */
+        if (!ok && fps10 < 100u) { msleep(1500); x5at_ekas(t, sizeof(t)); x5at_put(t); x5at_ekdump("X2b L1 zamrz"); x5at_put("  ⇒ surovy vypis assertu EEKO: ML/LOGS/X5EEKO.TXT\n"); l1stop = 1; }   /* zamrz: assert + zasobnik EEKO a STOP */
         if (!ok && fps10 >= 100u) break;   /* bezi, jen obraz/ostatni ⇒ zaloha 3286 nepomuze */
     }
     if (l1stop) { x5at_put("STOP: develop z L1 zamrzl ⇒ NEPREPINAM dal (restart LV by skoncil ERR70). Vypnout fotak, karta do PC.\n"); if (!eek_ret) unpatch_memory(0xFF5139E0u);
-                  x5at_osd("X5 autotest: STOP (L1 zamrzl) - vypni fotak, zapni = sada V0b", COLOR_RED); x5at_end = (uint32_t)get_ms_clock(); x5at_busy = 0; return; }
+                  x5at_osd("X5 autotest: STOP (L1 zamrzl) - vypni fotak, zapni = sada V0b", COLOR_RED); x5at_end = (uint32_t)get_ms_clock();
+                  if (!display_is_on()) display_on();   /* v3: crop_rec LV restart displej zhasl — at je STOP videt */
+                  NotifyBox(15000, "X5 autotest STOP (L1)\nvypni fotak a znovu zapni\n= sada V0b"); x5at_busy = 0; return; }
     if (x5at_suite == 1 && &crop_x5_cm && x5at_alive()) { x5at_suite = 2; x5at_mark(2); x5at_put("L1 sada bez zaseknuti ⇒ pokracuji sadou V0b ve stejnem zapnuti\n"); }   /* X5AT autostart: retezeni */
     /* X3: V0b pasivni + AB + sonda detektoru */
     int det = 0;
@@ -753,7 +781,7 @@ static void x5at_task(void)
             int ok = (x5d_n2 > n20 && x5d_resc == rs0 && (!x5k_rty || x5k_nost == ns0));
             snprintf(t, sizeof(t), "  D %d us: %s | prava done %d strazce %d | start lat %d us pokusu %d (opak %d) | dtR %d us | arm %d\n", (int)dl[k], ok ? "OK" : "SELHALO",
                      (int)(x5d_n2 - n20), (int)(x5d_resc - rs0), (int)x5k_lat, (int)x5k_att, (int)(x5k_retry - rt0), (int)x5d_dr, (int)x5k_arm); x5at_put(t);
-            if (!ok) { x5at_edmac("pri selhani"); x5at_ekas(t, sizeof(t)); x5at_put(t); stop = 1; break; }
+            if (!ok) { x5at_edmac("pri selhani"); x5at_ekas(t, sizeof(t)); x5at_put(t); x5at_ekdump("X4 V0b selhani"); stop = 1; break; }
             dmin = dl[k]; msleep(800);
         }
     }
@@ -775,7 +803,7 @@ static void x5at_task(void)
     }
     if (stop) { x5at_put("STOP: selhani druheho jobu ⇒ NEPREPINAM (restart LV by skoncil ERR70). Vypnout fotak (pripadne baterka), karta do PC.\n");
                 x5at_osd("X5 autotest: STOP (V0b) - vypni fotak, karta do PC", COLOR_RED); }
-    if (stop) NotifyBox(10000, "X5 autotest STOP\nvypni fotak, karta do PC");
+    if (stop) { if (!display_is_on()) display_on(); NotifyBox(15000, "X5 autotest STOP\nvypni fotak, karta do PC"); }
     else if (x5at_alive()) { x5at_put("KROK X6 native start\n"); x5at_osd("X5 autotest: navrat native", COLOR_YELLOW); int r = x5at_go(0u); snprintf(t, sizeof(t), "  X6 prepnuti %d | KONEC\n", r); x5at_put(t);
                              if (&crop_x5_cm && x5at_cm0 >= 0 && x5at_cm0 != 3 && x5at_alive()) { crop_x5_cm(x5at_cm0); snprintf(t, sizeof(t), "  puvodni Crop mood %d vracen\n", x5at_cm0); x5at_put(t); }
                              NotifyBox(10000, "X5 autotest HOTOVO\nkarta do PC: ML/LOGS/X5TSUM.TXT");
