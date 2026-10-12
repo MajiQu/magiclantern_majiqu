@@ -445,6 +445,8 @@ static void m0_tick(uint32_t now)   /* rl_task 10×/s */
     x5_wm = x5_act();   /* X5T12 R2: rezim pro engio hak a kopii (10×/s) */
     x5d_watch();        /* X5T16: strazce 1-shot */
     x5d_file();         /* X5T16: osa do X5D1SHOT.TXT */
+    x5at_tick();        /* X5AT: start testeru z menu */
+    if (!x5k_sem && (x5_wm == 3283u || x5_wm == 3284u)) x5k_need();   /* X5AT: odlozeny kick i pri rucni volbe */
     if (!x5cp_sem && x5_act() == 3273u) { x5cp_done = create_named_semaphore("lvfix_x5cd", 0); x5cp_sem = create_named_semaphore("lvfix_x5cp", 0); if (x5cp_sem && x5cp_done) task_create("lvfix_x5cp", 0x1a, 0x1000, x5cp_task, 0); }   /* X5T10: uloha az pri 1. pouziti */
     x5_hist_tick();  /* X5T1b: okno histogramu kazdy tik (novy ctx po restartu LV) */
     x5_bars_tick(now);   /* X5T2: cerne pruhy */
