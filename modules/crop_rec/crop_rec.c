@@ -3269,8 +3269,8 @@ static struct menu_entry cm_menu[] =
               .help = "Recorded RAW size (read only)." },
             { .name = "X5T1 preview width", .priv = &cm_x5w, .max = 25, .choices = CHOICES("native", "1904 (test)", "2048 (test)", "3264 (test)", "3264 tile R", "3264 tiles", "tile 0-shift", "tile out-shift", "tile R window", "tiles window", "tiles sync", "tiles 2buf", "tiles copy", "3264 dev 2:1", "V0a pyr L", "V0a pyr R", "V0b passive", "V0b 2 jobs", "V0a L+AB", "V0b 1-shot", "V0a R+AB", "V0b pas+AB", "V0b dly 1x", "V0b dly", "L1 base", "L1 base B"), .update = cm_x5w_update,
               .select = cm_x5w_select, .icon_type = IT_DICE, .help = "TEST: wider 3.3K preview." },   /* X5T1 */
-            { .name = "X5 autotest", .priv = &crop_x5_autotest, .max = 1, .choices = CHOICES("OFF", "RUN on menu close"), .icon_type = IT_BOOL,
-              .help = "TEST X5AT: lvfix runs all 3.3K width steps by itself (~2 min), result ML/LOGS/X5TSUM.TXT. Keep camera still, do not touch." },   /* X5AT */
+            { .name = "X5 autotest", .priv = &crop_x5_autotest, .max = 2, .choices = CHOICES("OFF", "RUN L1", "RUN V0b"), .icon_type = IT_DICE,
+              .help = "TEST X5AT: runs on menu close. RUN L1 = develop from pyramid L1, RUN V0b = 2 jobs per frame. Result ML/LOGS/X5TSUM.TXT, status on screen." },   /* X5AT */
             { .name = "X5T8 tile phase", .priv = &crop_x5_phase, .max = 3, .icon_type = IT_DICE,
               .help = "TEST tiles: window/develop phase. tiles window: 0..3 = frame offset. tiles sync/2buf: 0 = expected, 1 = 1 frame window lag, 2/3 = swapped." },   /* X5T8b */
             { .name = "X5T5 Bilal black bar", .priv = &crop_x5_bb, .max = 1, .choices = CHOICES("OFF", "ON (test)"), .icon_type = IT_DICE,
