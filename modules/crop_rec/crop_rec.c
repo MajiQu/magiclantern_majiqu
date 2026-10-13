@@ -3783,6 +3783,31 @@ int crop_x5_test_t(int w, int ta, int tb)
     return (crop_x5_w == w) ? 1 : -1;
 }
 
+/* X5L1s (FX145, research_2026_10_13_2xkos_barvy_vyska): TEST pro tester lvfix — (1) zoom bounce PRESNE jako po zavreni ML menu („2x kos“: polling
+ * vetev lv_dirty ⇒ crop_rec_needs_lv_refresh ⇒ set_zoom x1 a zpet, v bezicim LV, bez Pause/Resume); (2) vynuceny Pause/Resume beze zmeny (CM38 force).
+ * FX138 [M]: po 2x kosi 3288 zivy pres celou sirku; FX143/144 [M]: po Pause/Resume SMO FIFO kazdy snimek. Navrat 1 = provedeno, -1 nelze, -2 neni x5. */
+int crop_x5_bounce(void)
+{
+    if (!is_5D3 || cm_mode != 3 || cm_play_ovr || !lv || RECORDING || gui_menu_shown() || !is_movie_mode()) return -1;
+    if (lv_dispsize != 5) return -2;
+    info_led_on();
+    gui_uilock(UILOCK_EVERYTHING);
+    int old_zoom = lv_dispsize;
+    set_zoom(1);
+    set_zoom(old_zoom);
+    gui_uilock(UILOCK_NONE);
+    info_led_off();
+    lv_dirty = 0;
+    return 1;
+}
+int crop_x5_pr(void)
+{
+    if (!is_5D3 || cm_mode != 3 || cm_play_ovr || !lv || RECORDING || gui_menu_shown() || !is_movie_mode()) return -1;
+    cm_menu_applied = 1;                           /* CM38: restart i bez zmeny */
+    cm_lv_apply(0);
+    return 1;
+}
+
 /* X5AT (12.10.): Crop mood rezim BEZ menu pro autostart testeru (lvfix). m < 0 = jen zjistit; jinak prepnout (tataz cesta jako zavreni menu se zmenou).
  * Navrat: puvodni cm_mode, -1 = nelze. Cil 1x3 ⇒ lvfix (FIRE) pripravit 1,3 s pred restartem (PL82). */
 int crop_x5_cm(int m)

@@ -333,7 +333,7 @@ static void m0_write(uint32_t r6, uint32_t now)
 {
     const m0_pred_t *pp = 0; for (unsigned i = 0; i < M0_NP; i++) if (m0_pred[i].r6804 == r6) pp = &m0_pred[i];
     char x5p[8] = ""; if (x5_act() >= 3270u) snprintf(x5p, sizeof(x5p), "P%d", (int)x5_ph());   /* X5T9: kazda faze dlazdic vlastni zaznam */
-    char fn[40]; if (x5_act()) snprintf(fn, sizeof(fn), "ML/LOGS/M0_%08X_W%d%s%s.TXT", (unsigned)r6, (int)x5_act(), x5p, (&crop_x5_bb && crop_x5_bb) ? "B" : "");   /* X5T1; X5T5 „B“ = Black_Bar */
+    char fn[40]; if (x5_act()) snprintf(fn, sizeof(fn), "ML/LOGS/M0_%08X_W%d%s%s%s.TXT", (unsigned)r6, (int)x5_act(), x5p, (&crop_x5_bb && crop_x5_bb) ? "B" : "", m0_sfx);   /* X5L1s: m0_sfx „K1“ = po 2x kosi */   /* X5T1; X5T5 „B“ = Black_Bar */
     else snprintf(fn, sizeof(fn), lv_dispsize == 10 ? "ML/LOGS/M0_%08X_X10.TXT" : "ML/LOGS/M0_%08X.TXT", (unsigned)r6);   /* FX4: x10 = tentyz 6804 jako x5 */
     FILE *f = fio_create(fn); if (!f) return;
     static char b[8192]; int m = 0, ok = 0, bad = 0;
@@ -442,7 +442,7 @@ static void m0_write(uint32_t r6, uint32_t now)
         uint32_t src = (a08 >= A && a08 < A + sz + 0x10000u) ? B : A;
         if (de && de->tile && de->tile < 12u) src = 0x0C582000u;   /* X5T7: spolecny buffer X = DEVA_BASE + 0x2000 (X5T15 V0b ma A/B) */
         char x5p[8] = ""; if (w >= 3270u) snprintf(x5p, sizeof(x5p), "P%d", (int)x5_ph());
-        char fn2[48]; snprintf(fn2, sizeof(fn2), "ML/LOGS/X5DEV%d%s%s.YUV", (int)w, x5p, (&crop_x5_bb && crop_x5_bb) ? "B" : "");
+        char fn2[48]; snprintf(fn2, sizeof(fn2), "ML/LOGS/X5DEV%d%s%s%s.YUV", (int)w, x5p, (&crop_x5_bb && crop_x5_bb) ? "B" : "", m0_sfx);
         FILE *g = fio_create(fn2); if (g) { FIO_WriteFile(g, (void *)(src | 0x40000000u), sz); FIO_CloseFile(g); }
         if (de && ((de->tile >= 8u && de->tile <= 9u) || de->tile >= 12u)) {   /* X5T9 2buf: i buffer B (DEVB_BASE + 0x2000); X5T15 V0b: druhy z A/B */
             snprintf(fn2, sizeof(fn2), "ML/LOGS/X5DEV%d%sb.YUV", (int)w, x5p);
@@ -450,20 +450,20 @@ static void m0_write(uint32_t r6, uint32_t now)
             g = fio_create(fn2); if (g) { FIO_WriteFile(g, (void *)(sb2 | 0x40000000u), sz); FIO_CloseFile(g); }
         }
         struct vram_info *lv5 = get_yuv422_vram(); uint32_t lcd = lv5 ? (uint32_t)lv5->vram : 0u;   /* ML: aktualne zobrazovany LV buffer */
-        snprintf(fn2, sizeof(fn2), "ML/LOGS/X5LCD%d.YUV", (int)w);
+        snprintf(fn2, sizeof(fn2), "ML/LOGS/X5LCD%d%s.YUV", (int)w, m0_sfx);
         if (lcd >= 0x40000000u && lcd < 0x60000000u) { g = fio_create(fn2); if (g) { FIO_WriteFile(g, (void *)lcd, 720u * 480u * 2u); FIO_CloseFile(g); } }
         /* X5L1d L1DUMP (research_2026_10_12_L1_uroven/SYNTEZA §2): PASIVNI dump pyramidy L0 (784 r.) a L1 (392 r.) × roztec 5888 B (A + B na +0xB80) z adres
          * posledni zpravy cmd3 (x5py_adr, pred posunem L1) ⇒ offline: cerna L1 vs L0 (H1 L1 tma ≈ 2048 / H2 ≤ 64). Jen rezimy s AB (3279, 3285–3287). */
         if (de && de->ab && x5py_n) {
             uint32_t a0 = x5py_adr[0] & 0x1FFFFFFFu, a1 = x5py_adr[2] & 0x1FFFFFFFu, s0 = 784u * 5888u, s1 = 392u * 5888u;
-            snprintf(fn2, sizeof(fn2), "ML/LOGS/X5PYR%d.TXT", (int)w);
+            snprintf(fn2, sizeof(fn2), "ML/LOGS/X5PYR%d%s.TXT", (int)w, m0_sfx);
             g = fio_create(fn2);
             if (g) { char h[256]; int hn = snprintf(h, sizeof(h), "X5L1d %s w %d | zprav %d | L0..L4 A/B %x %x %x %x %x %x %x %x %x %x | L0 784 r L1 392 r roztec 5888 B (B na +0xB80)\n",
                          LVFIX_BUILD, (int)w, (int)x5py_n, (unsigned)x5py_adr[0], (unsigned)x5py_adr[1], (unsigned)x5py_adr[2], (unsigned)x5py_adr[3], (unsigned)x5py_adr[4],
                          (unsigned)x5py_adr[5], (unsigned)x5py_adr[6], (unsigned)x5py_adr[7], (unsigned)x5py_adr[8], (unsigned)x5py_adr[9]);
                      FIO_WriteFile(g, h, hn); FIO_CloseFile(g); }
-            if (a0 >= 0x00100000u && a0 + s0 < 0x20000000u) { snprintf(fn2, sizeof(fn2), "ML/LOGS/X5L0_%d.BIN", (int)w); g = fio_create(fn2); if (g) { FIO_WriteFile(g, (void *)(a0 | 0x40000000u), s0); FIO_CloseFile(g); } }
-            if (a1 >= 0x00100000u && a1 + s1 < 0x20000000u) { snprintf(fn2, sizeof(fn2), "ML/LOGS/X5L1_%d.BIN", (int)w); g = fio_create(fn2); if (g) { FIO_WriteFile(g, (void *)(a1 | 0x40000000u), s1); FIO_CloseFile(g); } }
+            if (a0 >= 0x00100000u && a0 + s0 < 0x20000000u) { snprintf(fn2, sizeof(fn2), "ML/LOGS/X5L0_%d%s.BIN", (int)w, m0_sfx); g = fio_create(fn2); if (g) { FIO_WriteFile(g, (void *)(a0 | 0x40000000u), s0); FIO_CloseFile(g); } }
+            if (a1 >= 0x00100000u && a1 + s1 < 0x20000000u) { snprintf(fn2, sizeof(fn2), "ML/LOGS/X5L1_%d%s.BIN", (int)w, m0_sfx); g = fio_create(fn2); if (g) { FIO_WriteFile(g, (void *)(a1 | 0x40000000u), s1); FIO_CloseFile(g); } }
         }
     }
 }
