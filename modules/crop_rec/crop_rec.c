@@ -2231,6 +2231,7 @@ static inline uint32_t reg_override_zoom_fps(uint32_t reg, uint32_t old_val)
 
 int crop_x5_w = 0, crop_x5_w_req = 0;   /* X5T1: aplikovana / pozadovana sirka developu 3.3K (0 = nativ), cte lvfix — viz Crop mood */
 int crop_x5_phase = 0;   /* X5T8b: faze strídani dlazdic 0..3 (zive, RAM) */
+int crop_x5_dy = 0, crop_x5_h4 = 0;   /* X5L1t (FX146): TEST posun okna 383D4/DC v radcich (sude, <= 0 = nahoru) / HEAD4 C0F07150 (0 = nativ) — RAM, vychozi 0, jen tester lvfix */
 int crop_x5_ta = 0, crop_x5_tb = 0;   /* X5L1q (FX143): TEST pridavek k casovaci A (delka radku) / B (pocet radku) jen 3.3K — RAM, vychozi 0, nastavuje jen tester lvfix (crop_x5_test_t) */
 int crop_x5_bb = 0;   /* X5T5: Bilaluv Black_Bar (C0F3B038/B088 = 2, „Exceed black bar width limit“) — test, jen RAM */
 static inline uint32_t reg_override_zoom_fps_33k(uint32_t reg, uint32_t old_val)
@@ -2252,8 +2253,11 @@ static inline uint32_t reg_override_zoom_fps_33k(uint32_t reg, uint32_t old_val)
         if (x2 > 856) { x1 -= x2 - 856; x2 = 856; }   /* X5T2: konec cteni 3424 px (38024 lo 0x357) ⇒ 3264: 29..856, stred 14 px vlevo (W_SET) */
         if (crop_x5_w == 3269) { x2 = 856; x1 = 856 - (1984 + 44) / 4; }   /* X5T8: prava dlazdice oknem (349..856 ·4 px = sloupce 1396..3424) */
         if (crop_x5_w >= 3270 && crop_x5_w <= 3273) { x1 = 29; x2 = 29 + (1984 + 44) / 4; }     /* X5T8b: leva dlazdice (lvfix engio hak strida s pravou) */
-            EngDrvOutLV(0xc0f383d4, 0x822A8000 + x1 + reg_83d4);   /* y1 554, x1 297 (X5C1) */
-            EngDrvOutLV(0xc0f383dc, 0x85428000 + x2 + reg_83dc);   /* y2 1346, x2 596 */
+        /* X5L1t (FX145 [M]: SMO FIFO pri Ws 3280 kazdy snimek; po bounce L0 cista az na posledni ~12 r. = senzor ~1326..1337 ≈ HEAD4 0x538 = 1336 (SetParam);
+         * okno X5C1 konci 1346 = ZA HEAD4, nativ x5 konci 1116) ⇒ TEST crop_x5_dy posune okno nahoru (konec pred HEAD4). Vychozi 0 = beze zmeny. */
+        int dy = (crop_x5_dy <= 0 && crop_x5_dy >= -400) ? (crop_x5_dy & ~1) : 0;
+            EngDrvOutLV(0xc0f383d4, ((uint32_t)(0x822A + dy) << 16) + 0x8000 + x1 + reg_83d4);   /* y1 554, x1 297 (X5C1) */
+            EngDrvOutLV(0xc0f383dc, ((uint32_t)(0x8542 + dy) << 16) + 0x8000 + x2 + reg_83dc);   /* y2 1346, x2 596 */
     }
             EngDrvOutLV(0xC0F38024, 0x5630357 + reg_8024);
         
@@ -2264,6 +2268,10 @@ static inline uint32_t reg_override_zoom_fps_33k(uint32_t reg, uint32_t old_val)
 
         case 0xC0F0713c:
             return 0x76a + reg_713c;
+
+        case 0xC0F07150:   /* X5L1t: TEST HEAD4 (SetParam) — jen kdyz tester nastavi crop_x5_h4 (nativ x5 0x538; mez < 08184 0x563) */
+            if (crop_x5_h4 >= 0x538 && crop_x5_h4 <= 0x562) return (uint32_t)crop_x5_h4;
+            break;
     }
     
     return reg_override_fps_nocheck(reg, timerA, timerB, old_val);
