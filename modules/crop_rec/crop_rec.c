@@ -2231,11 +2231,12 @@ static inline uint32_t reg_override_zoom_fps(uint32_t reg, uint32_t old_val)
 
 int crop_x5_w = 0, crop_x5_w_req = 0;   /* X5T1: aplikovana / pozadovana sirka developu 3.3K (0 = nativ), cte lvfix — viz Crop mood */
 int crop_x5_phase = 0;   /* X5T8b: faze strídani dlazdic 0..3 (zive, RAM) */
+int crop_x5_ta = 0, crop_x5_tb = 0;   /* X5L1q (FX143): TEST pridavek k casovaci A (delka radku) / B (pocet radku) jen 3.3K — RAM, vychozi 0, nastavuje jen tester lvfix (crop_x5_test_t) */
 int crop_x5_bb = 0;   /* X5T5: Bilaluv Black_Bar (C0F3B038/B088 = 2, „Exceed black bar width limit“) — test, jen RAM */
 static inline uint32_t reg_override_zoom_fps_33k(uint32_t reg, uint32_t old_val)
 {
-    int timerA = 472 + reg_6008;
-    int timerB = 2121 + reg_6014;
+    int timerA = 472 + reg_6008 + crop_x5_ta;    /* X5L1q: tester (0 = beze zmeny) */
+    int timerB = 2121 + reg_6014 + crop_x5_tb;
     
     // experimenting with expanding width and real time preview
     /* X5C1 (11.10.2026): okno nahledu VYCENTROVANE na zaznam 3264x1836. Puvodni 0x81448145/0x845c8270 = stred nativniho x5
@@ -3001,7 +3002,7 @@ static const cm_p11_t cm_p11t[] = { { "3.3K 16:9", 10, "16:9", 1836 }, { "3.3K 2
  * vzdy nativ). crop_x5_w_req = volba v menu (lvfix podle ni hned prepise te2 radky x5 — plati az pri initu); crop_x5_w = APLIKOVANA sirka,
  * nastavi se tesne pred restartem LV (cm_lv_apply / cm_lv_apply_menu) ⇒ okno 383D4/DC tady i sada lvfix (SSLT/SSDEV) se prepnou pri tomtez initu. */
 static int cm_x5w = 0;   /* 0 nativ, 1..3 = 1904/2560/3152 (X5T2; crop_x5_w / crop_x5_w_req definovany u reg_override_zoom_fps_33k) */
-static const int cm_x5wt[28] = { 0, 1904, 2048, 3264, 3265, 3266, 3267, 3268, 3269, 3270, 3271, 3272, 3273, 3274, 3275, 3276, 3277, 3278, 3279, 3280, 3281, 3282, 3283, 3284, 3285, 3286, 3287, 3288 };   /* X5L1i: 3288 = L1 1600 (LCD zarovnani) */   /* X5L1c: 3287 = L1 sirka 1620 + pady bloku 0 14/14 */   /* X5L1: 3285/3286 develop z L1 */   /* X5AT: 3281 R+AB, 3282 V0b pasivni+AB, 3283 V0b odlozeny 1-shot+AB, 3284 V0b odlozeny+AB */
+static const int cm_x5wt[29] = { 0, 1904, 2048, 3264, 3265, 3266, 3267, 3268, 3269, 3270, 3271, 3272, 3273, 3274, 3275, 3276, 3277, 3278, 3279, 3280, 3281, 3282, 3283, 3284, 3285, 3286, 3287, 3288, 2560 };   /* X5L1q: 2560 = index 28 jen pro tester (menu max 27) */   /* X5L1i: 3288 = L1 1600 (LCD zarovnani) */   /* X5L1c: 3287 = L1 sirka 1620 + pady bloku 0 14/14 */   /* X5L1: 3285/3286 develop z L1 */   /* X5AT: 3281 R+AB, 3282 V0b pasivni+AB, 3283 V0b odlozeny 1-shot+AB, 3284 V0b odlozeny+AB */
 int crop_x5_autotest = 0;   /* X5AT: menu „X5 autotest“ ⇒ lvfix spusti sekvenci (a vynuluje) */   /* X5T16: 3279 V0a L + AB, 3280 V0b 1-shot */   /* X5T15: 3277/3278 = V0b pasivni / 2 joby */   /* X5T14: 3275/3276 = V0a L/R */   /* X5T13: 3274 = T-A (inst1 H 2:1) */   /* X5T9: 3271 tiles sync, 3272 tiles 2buf */   /* X5T6: 2048 = HW mez developu 5D3 (63 %); X5T7: 3265 = dlazdice prava napevno, 3266 = strídani */
 
 /* PX1 (04.10.): docasny rezim pro prehravac lvfix (crop_mood_play) — jen RAM, config crop.cm_mode se nemeni
@@ -3010,7 +3011,7 @@ static volatile int cm_play_ovr = 0;
 #define CM_EFF (cm_play_ovr ? cm_play_ovr : (int)cm_mode)
 static void cm_sync(void)
 {
-    crop_x5_w_req = (!cm_play_ovr && cm_mode == 3 && cm_x5w >= 1 && cm_x5w <= 27) ? cm_x5wt[cm_x5w] : 0;   /* X5T1/X5T7/X5T8 */
+    crop_x5_w_req = (!cm_play_ovr && cm_mode == 3 && cm_x5w >= 1 && cm_x5w <= 28) ? cm_x5wt[cm_x5w] : 0;   /* X5T1/X5T7/X5T8 */
     if (cm_play_ovr == 1 || cm_play_ovr == 3) {   /* PX1: prehravac 1x3 klipu = 5.7K 2.46 (6804 0x0962011B, jen tam FIRE prehravac);
                                                  * CM53 (08.10.): 3 = 1x3 16:9 (4.1K klip) ⇒ ratios 3 ⇒ lvfix LCD geometrie FX62 (720×399) jako LV nahled */
         crop_preset_index = 1; ratios = cm_play_ovr == 3 ? 3 : 0; set_25fps = 0; bitdepth = bitdepth_cfg; return;
@@ -3754,12 +3755,30 @@ static void cm_lv_apply(int in_menu)   /* CM23: in_menu = potvrzeno SET v otevre
 int crop_x5_test(int w)
 {
     if (!is_5D3 || cm_mode != 3 || cm_play_ovr || !lv || RECORDING || gui_menu_shown() || !is_movie_mode()) return -1;
-    int i = -1; for (int k = 0; k < 28; k++) if (cm_x5wt[k] == w) i = k;
+    int i = -1; for (int k = 0; k < 29; k++) if (cm_x5wt[k] == w) i = k;
     if (i < 0) return -1;
     cm_x5w = i; cm_sync();                         /* crop_x5_w_req = w ⇒ lvfix te2 tick (10×/s) pripravi radky */
     msleep(400);
     if (!cm_change_pending()) return 0;
     cm_menu_applied = 0;
+    cm_lv_apply(0);
+    return (crop_x5_w == w) ? 1 : -1;
+}
+
+/* X5L1q (FX143): jako crop_x5_test + pridavky casovacu A/B (TEST, jen RAM; 0/0 = nativni 472/2121). Zmena casovacu pri stejne sirce ⇒ vynuceny
+ * restart LV (CM38 force = tataz cesta jako zavreni menu po aplikaci). Navrat: 1 = prepnuto, 0 = netreba, -1 = nelze. */
+int crop_x5_test_t(int w, int ta, int tb)
+{
+    if (!is_5D3 || cm_mode != 3 || cm_play_ovr || !lv || RECORDING || gui_menu_shown() || !is_movie_mode()) return -1;
+    if (ta < 0 || ta > 400 || tb < 0 || tb > 400) return -1;
+    int i = -1; for (int k = 0; k < 29; k++) if (cm_x5wt[k] == w) i = k;
+    if (i < 0) return -1;
+    int dt = (ta != crop_x5_ta || tb != crop_x5_tb);
+    crop_x5_ta = ta; crop_x5_tb = tb;
+    cm_x5w = i; cm_sync();
+    msleep(400);
+    if (!cm_change_pending() && !dt) return 0;
+    cm_menu_applied = dt;                          /* CM38: restart i bez zmeny sirky */
     cm_lv_apply(0);
     return (crop_x5_w == w) ? 1 : -1;
 }
