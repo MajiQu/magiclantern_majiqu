@@ -2234,18 +2234,14 @@ int crop_x5_phase = 0;   /* X5T8b: faze strídani dlazdic 0..3 (zive, RAM) */
 int crop_x5_dy = 0, crop_x5_h4 = 0;   /* X5L1t (FX146): TEST posun okna 383D4/DC v radcich (sude, <= 0 = nahoru) / HEAD4 C0F07150 (0 = nativ) — RAM, vychozi 0, jen tester lvfix */
 int crop_x5_ta = 0, crop_x5_tb = 0;   /* X5L1q (FX143): TEST pridavek k casovaci A (delka radku) / B (pocet radku) jen 3.3K — RAM, vychozi 0, nastavuje jen tester lvfix (crop_x5_test_t) */
 int crop_x5_bb = 0;   /* X5T5: Bilaluv Black_Bar (C0F3B038/B088 = 2, „Exceed black bar width limit“) — test, jen RAM */
-static inline uint32_t reg_override_zoom_fps_33k(uint32_t reg, uint32_t old_val)
+/* ═══ FX157 (x5t50, 14.10.2026) L1 — memory research_2026_10_14_okno_zpomaleni/SYNTEZA.md ═══
+ * [K] zapisy okna 383D4/383DC/38024 nezavisi na paru, ale bezely PRO KAZDY PAR kazdeho listu (3 × EngDrvOutLV, kazde i pres trampolinu lvfix)
+ * ⇒ ~228 volani v okne STOP→START; [M fit 17 useku r 0,99] FX156: +1,3 us na kazde (rozlozeni kodu) ⇒ okno +450 us, nativ RAW posun, a1 DeadLine.
+ * Paka crop_edo_once (RAM, vychozi 0 = puvodni chovani; nastavuje jen tester lvfix): zapsat jednou za volani haku engio_write (pred listem, Canon
+ * mezi pary nic nespousti ⇒ stejny konecny stav registru). Citace: crop_edo_n1 (zapis za hak), crop_edo_skip (vynechane zapisy za par). */
+volatile int crop_edo_once = 0, crop_edo_n1 = 0, crop_edo_skip = 0;
+static void x5_win_write(void)
 {
-    int timerA = 472 + reg_6008 + crop_x5_ta;    /* X5L1q: tester (0 = beze zmeny) */
-    int timerB = 2121 + reg_6014 + crop_x5_tb;
-    
-    // experimenting with expanding width and real time preview
-    /* X5C1 (11.10.2026): okno nahledu VYCENTROVANE na zaznam 3264x1836. Puvodni 0x81448145/0x845c8270 = stred nativniho x5
-     * (center_canon_preview: raw_yc = (60+1380)/2 = 720, x 325..624·4) ⇒ nahled byl ~258 r. nahore a ~114 px vpravo od stredu
-     * zaznamu (radky 60..1895, sloupce 152..3415 ⇒ stred 978 / 1784 = 446·4). Format = center_canon_preview: lo16 x (4 px), hi16 y,
-     * 0x8000 = priznak „vycentrovano“. Velikost beze zmeny (Δx 299, Δy 792 = Canon okno (W+28)×(H+8), W 1168, H 784).
-     * y: prepro dava jen radky 0..1379 (08184 = 0x563) ⇒ stred max 950 (crop_rec COERCE 444..950, Canon y0 ≤ 588) ⇒ y 554..1346
-     * (o 28 r. nad stredem zaznamu); x: 297..596 (stred 446,5·4 = 1786). y1 sude (ruzova). */
     {   /* X5T1: okno = P10 = W_dev + 44 sirokeho (Canon x5: 1152 + 44 = 1196 = 299·4), stred sloupec 1784 (W_SET §2) */
         int x1 = 297, x2 = 596;
         int xw = (crop_x5_w >= 3274 && crop_x5_w <= 3288) ? 3264 : crop_x5_w;   /* X5T14 V0a: plna pyramida (cte celych 3264) */   /* X5T13 T-A: cte celych 3264 (develop zmensi az za jadrem) ⇒ okno jako „3264“ (29..856) */
@@ -2260,6 +2256,21 @@ static inline uint32_t reg_override_zoom_fps_33k(uint32_t reg, uint32_t old_val)
             EngDrvOutLV(0xc0f383dc, ((uint32_t)(0x8542 + dy) << 16) + 0x8000 + x2 + reg_83dc);   /* y2 1346, x2 596 */
     }
             EngDrvOutLV(0xC0F38024, 0x5630357 + reg_8024);
+}
+static inline uint32_t reg_override_zoom_fps_33k(uint32_t reg, uint32_t old_val)
+{
+    int timerA = 472 + reg_6008 + crop_x5_ta;    /* X5L1q: tester (0 = beze zmeny) */
+    int timerB = 2121 + reg_6014 + crop_x5_tb;
+    
+    // experimenting with expanding width and real time preview
+    /* X5C1 (11.10.2026): okno nahledu VYCENTROVANE na zaznam 3264x1836. Puvodni 0x81448145/0x845c8270 = stred nativniho x5
+     * (center_canon_preview: raw_yc = (60+1380)/2 = 720, x 325..624·4) ⇒ nahled byl ~258 r. nahore a ~114 px vpravo od stredu
+     * zaznamu (radky 60..1895, sloupce 152..3415 ⇒ stred 978 / 1784 = 446·4). Format = center_canon_preview: lo16 x (4 px), hi16 y,
+     * 0x8000 = priznak „vycentrovano“. Velikost beze zmeny (Δx 299, Δy 792 = Canon okno (W+28)×(H+8), W 1168, H 784).
+     * y: prepro dava jen radky 0..1379 (08184 = 0x563) ⇒ stred max 950 (crop_rec COERCE 444..950, Canon y0 ≤ 588) ⇒ y 554..1346
+     * (o 28 r. nad stredem zaznamu); x: 297..596 (stred 446,5·4 = 1786). y1 sude (ruzova). */
+    if (crop_edo_once) crop_edo_skip++;   /* FX157 L1: zapisy okna jednou za hak (engio_write_hook), ne za par */
+    else x5_win_write();
         
     switch (reg)
     {
@@ -2336,6 +2347,7 @@ static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
         return;
     }
     
+    if (crop_edo_once && reg_override_func == reg_override_zoom_fps_33k && *(uint32_t *) regs[0] != 0xFFFFFFFF) { x5_win_write(); crop_edo_n1++; }   /* FX157 L1 */
     for (uint32_t * buf = (uint32_t *) regs[0]; *buf != 0xFFFFFFFF; buf += 2)
     {
         uint32_t reg = *buf;
