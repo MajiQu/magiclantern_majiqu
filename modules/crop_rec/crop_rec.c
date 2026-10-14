@@ -2249,6 +2249,7 @@ static void x5_win_write(void)
         if (x2 > 856) { x1 -= x2 - 856; x2 = 856; }   /* X5T2: konec cteni 3424 px (38024 lo 0x357) ⇒ 3264: 29..856, stred 14 px vlevo (W_SET) */
         if (crop_x5_w == 3269) { x2 = 856; x1 = 856 - (1984 + 44) / 4; }   /* X5T8: prava dlazdice oknem (349..856 ·4 px = sloupce 1396..3424) */
         if (crop_x5_w >= 3270 && crop_x5_w <= 3273) { x1 = 29; x2 = 29 + (1984 + 44) / 4; }     /* X5T8b: leva dlazdice (lvfix engio hak strida s pravou) */
+        if (crop_x5_w == 1632) { x1 = 14; x2 = 14 + (1632 + 44) / 4; }   /* FX160 (zuzeni_sirky §4): sada 1632 — okno x 56..1732 IN-A px (s G8 = RAW 160..3415, bez G8 = RAW 80..1711) */
         /* X5L1t (FX145 [M]: SMO FIFO pri Ws 3280 kazdy snimek; po bounce L0 cista az na posledni ~12 r. = senzor ~1326..1337 ≈ HEAD4 0x538 = 1336 (SetParam);
          * okno X5C1 konci 1346 = ZA HEAD4, nativ x5 konci 1116) ⇒ TEST crop_x5_dy posune okno nahoru (konec pred HEAD4). Vychozi 0 = beze zmeny. */
         int dy = (crop_x5_dy <= 0 && crop_x5_dy >= -400) ? (crop_x5_dy & ~1) : 0;
@@ -3022,7 +3023,7 @@ static const cm_p11_t cm_p11t[] = { { "3.3K 16:9", 10, "16:9", 1836 }, { "3.3K 2
  * vzdy nativ). crop_x5_w_req = volba v menu (lvfix podle ni hned prepise te2 radky x5 — plati az pri initu); crop_x5_w = APLIKOVANA sirka,
  * nastavi se tesne pred restartem LV (cm_lv_apply / cm_lv_apply_menu) ⇒ okno 383D4/DC tady i sada lvfix (SSLT/SSDEV) se prepnou pri tomtez initu. */
 static int cm_x5w = 0;   /* 0 nativ, 1..3 = 1904/2560/3152 (X5T2; crop_x5_w / crop_x5_w_req definovany u reg_override_zoom_fps_33k) */
-static const int cm_x5wt[29] = { 0, 1904, 2048, 3264, 3265, 3266, 3267, 3268, 3269, 3270, 3271, 3272, 3273, 3274, 3275, 3276, 3277, 3278, 3279, 3280, 3281, 3282, 3283, 3284, 3285, 3286, 3287, 3288, 2560 };   /* X5L1q: 2560 = index 28 jen pro tester (menu max 27) */   /* X5L1i: 3288 = L1 1600 (LCD zarovnani) */   /* X5L1c: 3287 = L1 sirka 1620 + pady bloku 0 14/14 */   /* X5L1: 3285/3286 develop z L1 */   /* X5AT: 3281 R+AB, 3282 V0b pasivni+AB, 3283 V0b odlozeny 1-shot+AB, 3284 V0b odlozeny+AB */
+static const int cm_x5wt[30] = { 0, 1904, 2048, 3264, 3265, 3266, 3267, 3268, 3269, 3270, 3271, 3272, 3273, 3274, 3275, 3276, 3277, 3278, 3279, 3280, 3281, 3282, 3283, 3284, 3285, 3286, 3287, 3288, 2560, 1632 };   /* FX160: 1632 = index 29 jen pro tester (sada G8, okno x1 56 px) */   /* X5L1q: 2560 = index 28 jen pro tester (menu max 27) */   /* X5L1i: 3288 = L1 1600 (LCD zarovnani) */   /* X5L1c: 3287 = L1 sirka 1620 + pady bloku 0 14/14 */   /* X5L1: 3285/3286 develop z L1 */   /* X5AT: 3281 R+AB, 3282 V0b pasivni+AB, 3283 V0b odlozeny 1-shot+AB, 3284 V0b odlozeny+AB */
 int crop_x5_autotest = 0;   /* X5AT: menu „X5 autotest“ ⇒ lvfix spusti sekvenci (a vynuluje) */   /* X5T16: 3279 V0a L + AB, 3280 V0b 1-shot */   /* X5T15: 3277/3278 = V0b pasivni / 2 joby */   /* X5T14: 3275/3276 = V0a L/R */   /* X5T13: 3274 = T-A (inst1 H 2:1) */   /* X5T9: 3271 tiles sync, 3272 tiles 2buf */   /* X5T6: 2048 = HW mez developu 5D3 (63 %); X5T7: 3265 = dlazdice prava napevno, 3266 = strídani */
 
 /* PX1 (04.10.): docasny rezim pro prehravac lvfix (crop_mood_play) — jen RAM, config crop.cm_mode se nemeni
@@ -3031,7 +3032,7 @@ static volatile int cm_play_ovr = 0;
 #define CM_EFF (cm_play_ovr ? cm_play_ovr : (int)cm_mode)
 static void cm_sync(void)
 {
-    crop_x5_w_req = (!cm_play_ovr && cm_mode == 3 && cm_x5w >= 1 && cm_x5w <= 28) ? cm_x5wt[cm_x5w] : 0;   /* X5T1/X5T7/X5T8 */
+    crop_x5_w_req = (!cm_play_ovr && cm_mode == 3 && cm_x5w >= 1 && cm_x5w <= 29) ? cm_x5wt[cm_x5w] : 0;   /* FX160: + 1632 (index 29, tester) */   /* X5T1/X5T7/X5T8 */
     if (cm_play_ovr == 1 || cm_play_ovr == 3) {   /* PX1: prehravac 1x3 klipu = 5.7K 2.46 (6804 0x0962011B, jen tam FIRE prehravac);
                                                  * CM53 (08.10.): 3 = 1x3 16:9 (4.1K klip) ⇒ ratios 3 ⇒ lvfix LCD geometrie FX62 (720×399) jako LV nahled */
         crop_preset_index = 1; ratios = cm_play_ovr == 3 ? 3 : 0; set_25fps = 0; bitdepth = bitdepth_cfg; return;
@@ -3775,7 +3776,7 @@ static void cm_lv_apply(int in_menu)   /* CM23: in_menu = potvrzeno SET v otevre
 int crop_x5_test(int w)
 {
     if (!is_5D3 || cm_mode != 3 || cm_play_ovr || !lv || RECORDING || gui_menu_shown() || !is_movie_mode()) return -1;
-    int i = -1; for (int k = 0; k < 29; k++) if (cm_x5wt[k] == w) i = k;
+    int i = -1; for (int k = 0; k < 30; k++) if (cm_x5wt[k] == w) i = k;
     if (i < 0) return -1;
     cm_x5w = i; cm_sync();                         /* crop_x5_w_req = w ⇒ lvfix te2 tick (10×/s) pripravi radky */
     msleep(400);
@@ -3791,7 +3792,7 @@ int crop_x5_test_t(int w, int ta, int tb)
 {
     if (!is_5D3 || cm_mode != 3 || cm_play_ovr || !lv || RECORDING || gui_menu_shown() || !is_movie_mode()) return -1;
     if (ta < 0 || ta > 400 || tb < 0 || tb > 400) return -1;
-    int i = -1; for (int k = 0; k < 29; k++) if (cm_x5wt[k] == w) i = k;
+    int i = -1; for (int k = 0; k < 30; k++) if (cm_x5wt[k] == w) i = k;
     if (i < 0) return -1;
     int dt = (ta != crop_x5_ta || tb != crop_x5_tb);
     crop_x5_ta = ta; crop_x5_tb = tb;
