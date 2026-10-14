@@ -2243,6 +2243,8 @@ volatile int crop_edo_once = 0, crop_edo_n1 = 0, crop_edo_skip = 0;
 /* FX161 (memory research_2026_10_14_vyska_a1/SYNTEZA.md §2 B): paka IN-A 38024 (0 = nativ 0x05630357 + reg_8024) — nastavuje JEN tester lvfix v kroku a1
  * (po 1. snimku a1, nula pred Pause/Resume) ⇒ vstup IN-A jen y2 + 3 radku (V624 0x02980357, V608 0x02880357). Mimo krok testeru vzdy 0. */
 volatile int crop_x5_8024 = 0;
+/* FX162 (FX161_VYSLEDEK H_TAIL vs H_EARLY): TEST y1 okna sady vysky 1634/1635 (0 = 30; jen sude, okno cele do 1346 jako 1632) — nastavuje JEN tester lvfix pred restartem LV. */
+volatile int crop_x5_hy1 = 0;
 static void x5_win_write(void)
 {
     {   /* X5T1: okno = P10 = W_dev + 44 sirokeho (Canon x5: 1152 + 44 = 1196 = 299·4), stred sloupec 1784 (W_SET §2) */
@@ -2260,7 +2262,10 @@ static void x5_win_write(void)
         int yh1 = 0x822A + dy, yh2 = 0x8542 + dy;
         /* FX161 (vyska_a1 §1/§2): okno y 30..30+h+8 (V608 30..646 = 0x801E/0x8286, V624 30..662 = 0x801E/0x8296) — uz pri initu; zivy nahled = horni pas 1:1,
          * a1 (RD krok 3 z RAM, r0 −49 / −69) = okno r. 0 ↔ RAW 50 / 30 ⇒ cely zaznam. Senzor 1:1 v prepro 0..1379 ⇒ okno uvnitr; 38024 beze zmeny (paka B vyse). */
-        if (crop_x5_w == 1634 || crop_x5_w == 1635) { yh1 = 0x801E; yh2 = 0x801E + (crop_x5_w == 1635 ? 624 : 608) + 8; }
+        if (crop_x5_w == 1634 || crop_x5_w == 1635) {
+            int hh = (crop_x5_w == 1635 ? 624 : 608) + 8, y1 = (crop_x5_hy1 > 30 && crop_x5_hy1 + hh <= 1346) ? (crop_x5_hy1 & ~1) : 30;   /* FX162: TEST y1 (0 = 30) */
+            yh1 = 0x8000 + y1; yh2 = yh1 + hh;
+        }
             EngDrvOutLV(0xc0f383d4, ((uint32_t)yh1 << 16) + 0x8000 + x1 + reg_83d4);   /* y1 554, x1 297 (X5C1) */
             EngDrvOutLV(0xc0f383dc, ((uint32_t)yh2 << 16) + 0x8000 + x2 + reg_83dc);   /* y2 1346, x2 596 */
     }
