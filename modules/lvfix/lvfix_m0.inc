@@ -150,7 +150,8 @@ static void x5_ssd_hook(uint32_t *regs)   /* ssd_hook (init LV, vzacne). X5T0: s
         if (h < 0x1000u || h >= 0x20000000u || (h & 3u)) continue;
         uint32_t d = h + 8u;
         uint32_t v144 = MEM(d + 0x144u);
-        if (MEM(d) != 5u || (v144 != 768u && v144 != 376u)) continue;   /* slot x5 (k5): rezim 5, vystup V 768 (X5L1: 376 = uz prevedeny na L1) */
+        { const x5w_t *ev = x5w_find(x5_act());   /* FX161: + uz prevedeny slot sady vysky (vystup V h − 16) */
+          if (MEM(d) != 5u || (v144 != 768u && v144 != 376u && !(ev && ev->h && v144 == ev->h - 16u))) continue; }   /* slot x5 (k5): rezim 5, vystup V 768 (X5L1: 376 = uz prevedeny na L1) */
         uint32_t w = x5_act(), h150 = MEM(d + 0x150u);
         const x5w_t *e = x5w_find(w);
         if (h150 != 1152u && !(e && h150 == e->wp)) continue;
@@ -168,6 +169,13 @@ static void x5_ssd_hook(uint32_t *regs)   /* ssd_hook (init LV, vzacne). X5T0: s
              * pad = zarovnani sirky urovne (FUN_0050c464, emulator pyr_emu.py reprodukuje k1–k6). x5 nechal pady x5 (88/44/0/2/3) ⇒ cteni 2032 px = 1778 B
              * (ne nasobek 16) vs zapis 2048 px ⇒ develop nezacal (FX105: 04A08 = start − 1 radek). SSLT W 1920 ⇒ pady 104/52/0/0/0 = x1 slot k1. */
             for (uint32_t l = 0; l < 5u; l++) MEM(d + 0x060u + l * 0x34u) = e->pad[l];   /* X5T2: pady dle sirky (pyr_emu.py) */
+            if (e->h) {   /* FX161 (vyska_a1 §2, emulace EEKO cmd2..cmd3 0 assertu): svisla pole = VSTUPY derivace — urovne L0..L4 V hi16 = h >> l (lo16 beze zmeny),
+                           * vystup V +0x144/+0x164/+0x1E8 = h − 16, +0x178 hi = L1 V; Ohyear +0x188/+0x19C beze zmeny (krok V 20 587 ≤ 0x8000). Jen cela sada (jinak assert :1140). */
+                for (uint32_t l = 0; l < 5u; l++) MEM(d + 0x44u + l * 0x34u) = ((e->h >> l) << 16) | (MEM(d + 0x44u + l * 0x34u) & 0xFFFFu);
+                MEM(d + 0x144u) = e->h - 16u; MEM(d + 0x164u) = e->h - 16u; MEM(d + 0x1E8u) = e->h - 16u;
+                MEM(d + 0x178u) = ((e->h >> 1) << 16) | (MEM(d + 0x178u) & 0xFFFFu);
+                x5hh_sd++; x5hh_rb[0] = MEM(d + 0x44u); x5hh_rb[1] = MEM(d + 0x114u); x5hh_rb[2] = MEM(d + 0x144u); x5hh_rb[3] = MEM(d + 0x178u);   /* readback */
+            }
             if (e->tile >= 10u && e->sw > e->wd) {   /* X5T14 V0a (PHOTO_STRIPES_A §4): off1b ctecky urovne (blok l +0x1C) += rozdil delky radku plne pyramidy a vyrezu */
                 static const uint8_t bpp[5] = { 7u, 14u, 32u, 32u, 32u };   /* bity/px: L0 14b/2, L1 2×14b/2, L2–L4 2×16b (FUN_01e11760) */
                 for (uint32_t l = 0; l < 5u; l++) MEM(d + 0x04Cu + l * 0x34u) += (((e->sw >> l) - (e->wd >> l)) * bpp[l]) / 8u;   /* 1120/1120/1280/640/320 */
@@ -321,6 +329,7 @@ static void x5_te2_tick(void)
             MEM(rw + 0x34u) = e->vd; MEM(rw + 0x40u) = e->vn; MEM(rw + 0x44u) = e->vdn;
             MEM(rw + 0x48u) = e->i2n; MEM(rw + 0x4Cu) = e->i2d; MEM(rw + 0x50u) = e->i2n; MEM(rw + 0x54u) = e->i2d;   /* platno ≤ 1920x1080 */
             if (e->l1b) { MEM(rw + 0x08u) = 376u; MEM(rw + 0x0Cu) = 376u; MEM(rw + 0x2Cu) = 376u; }   /* X5L1g (FX133: LCD cetlo 768 r. z vystupu 376 r. ⇒ dole cizi pamet): V vstup = vystup L1 */
+            if (e->h) { MEM(rw + 0x08u) = e->h - 16u; MEM(rw + 0x0Cu) = e->h - 16u; MEM(rw + 0x2Cu) = e->h - 16u; x5hh_te2++; }   /* FX161: V vstup = vystup developu (emu_lcd: 720×405 / 720×394) */
             x5t_rw[x5t_n++] = rw;
         }
     if (!x5t_n) return;
