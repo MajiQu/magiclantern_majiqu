@@ -1526,6 +1526,19 @@ static void FAST cmos_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 }
 
 /* changing bits */
+/* FX169 L2 (HLAVNI_POZNATEK_okno_STOP_START_crop_rec_per_par „kandidat L2“; FX168 [M] cely beh +150–230 us po prekladu crop_rec, user: 1x3 laggy):
+ * C0F0815C (white level pro raw.c / lens.c mimo REC) se psal v reg_override_bits za KAZDY par engio listu (~76×/snimek, vsechny presety) — hodnota na paru nezavisi
+ * ⇒ zapis jednou za hak engio_write (pred listem; Canon zapisy listu az po haku ⇒ konecny stav registru stejny, vzor L1 [M FX157 ABA]).
+ * crop_l2 1 = jednou za hak (vychozi, produkt), 0 = puvodni per par (jen tester ABA). Citace: crop_l2_n1 (zapis za hak), crop_l2_skip (vynechano za par). */
+volatile int crop_l2 = 1, crop_l2_n1 = 0, crop_l2_skip = 0;
+static inline void crop_0815c(void)
+{
+    if (!bitdepth) EngDrvOutLV(0xc0f0815c, 0x2);
+    if (OUTPUT_8BIT) EngDrvOutLV(0xc0f0815c, 0x3);
+    if (OUTPUT_9BIT) EngDrvOutLV(0xc0f0815c, 0x4);
+    if (OUTPUT_10BIT) EngDrvOutLV(0xc0f0815c, 0x5);
+    if (OUTPUT_12BIT) EngDrvOutLV(0xc0f0815c, 0x6);
+}
 static inline uint32_t reg_override_bits(uint32_t reg, uint32_t old_val)
 {
 
@@ -1576,30 +1589,8 @@ static inline uint32_t reg_override_bits(uint32_t reg, uint32_t old_val)
     /* used to check raw.c and lens.c displaying correct white level */
     if (!RECORDING && is_5D3)
     {
-        if (!bitdepth)
-        {
-            EngDrvOutLV(0xc0f0815c, 0x2);
-        }
-        
-        if (OUTPUT_8BIT)
-        {
-            EngDrvOutLV(0xc0f0815c, 0x3);
-        }
-        
-        if (OUTPUT_9BIT)
-        {
-            EngDrvOutLV(0xc0f0815c, 0x4);
-        }
-        
-        if (OUTPUT_10BIT)
-        {
-            EngDrvOutLV(0xc0f0815c, 0x5);
-        }
-        
-        if (OUTPUT_12BIT)
-        {
-            EngDrvOutLV(0xc0f0815c, 0x6);
-        }
+        if (crop_l2) crop_l2_skip++;   /* FX169 L2: zapis jednou za hak (engio_write_hook) */
+        else crop_0815c();             /* puvodni per par (tester ABA) */
     }
     
     if (is_5D3 && !RECORDING)
@@ -2365,6 +2356,7 @@ static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
     }
     
     if (reg_override_func == reg_override_zoom_fps_33k && *(uint32_t *) regs[0] != 0xFFFFFFFF) { x5_win_write(); crop_edo_n1++; }   /* FX157 L1; FX168: natrvalo */
+    if (crop_l2 && !RECORDING && is_5D3 && *(uint32_t *) regs[0] != 0xFFFFFFFF) { crop_0815c(); crop_l2_n1++; }   /* FX169 L2: 0815C jednou za hak (vsechny presety) */
     for (uint32_t * buf = (uint32_t *) regs[0]; *buf != 0xFFFFFFFF; buf += 2)
     {
         uint32_t reg = *buf;
