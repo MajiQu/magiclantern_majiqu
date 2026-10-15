@@ -2238,8 +2238,14 @@ volatile int crop_x5_8024 = 0;
 volatile int crop_x5_hy1 = 0;
 /* FX168 I1 (memory research_2026_10_15_integrace_a1 R2 §7, FX166 [M] P1S): okno a1 nahore (y1 30) — nastavuje JEN lvfix (hak STOP listu x5 / tester); 0 = zive okno sady 1634/1635
  * y1 554 (vychozi; drive 0 = y1 30 ⇒ SMO FIFO zive [M FX161–163]; y1 554 SMO FIFO 0 [M FX164B–FX167 Z2/Z8]). Za REC vzdy zive (pojistka v x5_win_write).
- * crop_a1_hold / crop_a1_live = rozhrani pro automat lvfix (I2: crop_rec/lvplay zada stop a1 pred restartem LV / lvfix hlasi bezici a1) — zatim inertni. */
-volatile int crop_x5_a1win = 0, crop_a1_hold = 0, crop_a1_live = 0;
+ * crop_a1_hold / crop_a1_live = rozhrani pro automat lvfix (FX170 I2): crop_a1_hold 1 = a1 nespoustet / zastavit (od otevreni ML menu do konce zoom bounce po jeho zavreni
+ * (polling lv_dirty) a pred kazdym restartem LV / zoomem crop_rec); crop_a1_live 1 = lvfix prave smeruje HW cestu a1. Hold vychozi 1: po startu prijde zoom bounce lv_dirty (CM9). */
+volatile int crop_x5_a1win = 0, crop_a1_hold = 1, crop_a1_live = 0;
+static void cm_a1_off(void)   /* FX170: a1 (lvfix) zastavit pred restartem LV / zoomem — hold 1 (lvfix STOP do ~100 ms + dobehnuti snimku), cekat <= 400 ms na crop_a1_live 0 */
+{
+    crop_a1_hold = 1;
+    for (int i = 0; i < 40 && crop_a1_live; i++) msleep(10);
+}
 static void x5_win_write(void)
 {
     {   /* X5T1: okno = P10 = W_dev + 44 sirokeho (Canon x5: 1152 + 44 = 1196 = 299·4), stred sloupec 1784 (W_SET §2) */
@@ -3168,7 +3174,7 @@ static MENU_UPDATE_FUNC(cm_main_update)
         MENU_SET_VALUE("3.3K 1x1");
         MENU_SET_ENABLED(1);
         cm_help11(info);
-        if (CM_P11.x5w) { MENU_SET_WARNING(MENU_WARN_ADVICE, "3.3K full: live view shows a 1:1 part of the frame (full-frame preview comes with the next build)."); }   /* FX168 */
+        if (CM_P11.x5w) { MENU_SET_WARNING(MENU_WARN_ADVICE, "3.3K full: full-frame preview starts 1-3 s after LiveView start (1:1 part until then). REC not available yet in this preset."); }   /* FX168 */
         else { MENU_SET_WARNING(MENU_WARN_ADVICE, "Live view shows the centre of the frame 1:1 (not the whole frame yet)."); }
         return;
     }
@@ -3687,6 +3693,7 @@ static int cm_quiet = 0;                           /* PX2: prehravac kresli vlas
 static void cm_lv_apply_menu(void)
 {
     if (!lv || RECORDING) return;
+    cm_a1_off();   /* FX170: a1 pryc pred zoom bounce */
     if (!cm_quiet) cm_ov_start(1);                 /* + zamek klaves (cm_ov_on) */
     else canon_gui_disable_front_buffer(0);
     crop_lv_target = crop_preset_index;            /* CM19: lvfix se prepne ted (50 ms tick), pod prekryvem */
@@ -3763,6 +3770,7 @@ static void cm_lv_apply(int in_menu)   /* CM23: in_menu = potvrzeno SET v otevre
      * pak re-init Canonu), blikne ~1 s. Ruční 2x MENU ten mezistav schova za Canon menu; tady displej vypnout hned na
      * hrane zavreni menu a zapnout az po ustaleni noveho rezimu. Cerna BMP (CM12) nestaci — clrscr v PauseLiveView a
      * prekreslovani ML ji maze; vypnuty displej se nema cim prekreslit. */
+    cm_a1_off();                                   /* FX170: a1 pryc pred Pause/Resume */
     display_off();
     crop_lv_target = crop_preset_index;            /* CM19: lvfix se prepne az TED, za zhasnutym displejem */
     msleep(300);                                   /* menu se mohlo hned znovu otevrit; lvfix (50 ms tick) se vypne/zapne v zivem LV */
@@ -3872,6 +3880,7 @@ int crop_x5_test_end(void)
 static unsigned int crop_rec_polling_cbr(unsigned int unused)
 {
     cm_sync();   /* CM4: efektivni hodnoty (Crop mood ma prednost) */
+    if (lv && gui_menu_shown()) crop_a1_hold = 1;   /* FX170: menu ⇒ po zavreni cm_lv_apply / zoom bounce (lv_dirty) — a1 do te doby nespoustet (lvfix ho pod menu zastavi) */
     if (gui_menu_shown()) cm_menu_was_shown = 1;
     else if (cm_menu_was_shown) { cm_menu_was_shown = 0; cm_lv_apply(0); }   /* CM9 */
     if (cm_confirm) { cm_confirm = 0; if (gui_menu_shown()) cm_lv_apply(1); }   /* CM23 */
@@ -3921,6 +3930,7 @@ if (CROP_PRESET_MENU == CROP_PRESET_1x3 || CROP_PRESET_MENU == CROP_PRESET_anamo
         if (!get_halfshutter_pressed()) last_hs_photo = get_ms_clock();
         if (get_ms_clock() - last_hs_photo > 500 && get_halfshutter_pressed())
         {
+            cm_a1_off();   /* FX170: zoom x10 (zoomaid) ⇒ a1 pryc */
             set_lv_zoom(10);
             photo = 1;
             while (get_halfshutter_pressed())
@@ -3981,6 +3991,7 @@ if (CROP_PRESET_MENU == CROP_PRESET_1x3 || CROP_PRESET_MENU == CROP_PRESET_anamo
             msleep(500);
             if (crop_rec_needs_lv_refresh())
             {
+                cm_a1_off();   /* FX170: hold uz 1 od menu; pojistka */
                 info_led_on();
                 gui_uilock(UILOCK_EVERYTHING);
                 int old_zoom = lv_dispsize;
@@ -3992,6 +4003,7 @@ if (CROP_PRESET_MENU == CROP_PRESET_1x3 || CROP_PRESET_MENU == CROP_PRESET_anamo
         }
         lv_dirty = 0;
     }
+    crop_a1_hold = 0;   /* FX170: LV bezi, menu zavrene, zoom bounce po menu (lv_dirty) hotovy ⇒ lvfix smi a1 (po svem ustaleni) */
     
     if ((crop_preset == CROP_PRESET_CENTER_Z || crop_preset ==  CROP_PRESET_33K) &&
         (lv_dispsize == 5 || lv_dispsize == 10))

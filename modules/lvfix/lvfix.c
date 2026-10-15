@@ -771,6 +771,7 @@ static int l2_get(void) { return &crop_l2 ? (int)crop_l2 : -1; }   /* FX168: kon
 extern int __attribute__((weak)) crop_x5_test_t(int w, int ta, int tb);   /* X5L1q (FX143): + TEST pridavky casovacu A/B (crop_rec, RAM, 0 = nativ) */
 extern int __attribute__((weak)) crop_x5_ta;
 extern volatile int __attribute__((weak)) crop_edo_once, crop_edo_n1, crop_edo_skip;
+extern volatile int __attribute__((weak)) crop_a1_hold, crop_a1_live;   /* FX170 I2: crop_rec zada stop a1 / lvfix hlasi bezici a1 */
 extern volatile int __attribute__((weak)) crop_x5_8024, crop_x5_hy1, crop_x5_a1win;   /* FX161 paka B, FX162 TEST y1 okna (crop_rec) */   /* FX157 L1 (crop_rec): zapisy okna jednou za hak engio_write */
 static void x5at_put(const char *t);   /* FX157: dopredna deklarace (definice nize) */
 extern int GetBatteryLevel(void);      /* FX157: hlavicka testeru (extern i u FX95 nize) */
@@ -907,6 +908,15 @@ static volatile uint32_t x5a1_fr = 400u;   /* FX165: snimku na krok a1 (= X5A_FR
  * (crop_rec hak 0xFF290F98 pak zapise okno v dalsich listech TEHOZ okna STOP→START), 1. latch overi stin 383D4 (y1 30, jinak ceka snimek = wmiss), konec: okno zpet v e2_finish (hak);
  * a1_nore = konec a1 bez Pause/Resume; a1_lite = start-sonda (HEADERROR hak pres start i konec, bez merici faze); a1_sec = po sekundach; a1_menu = v a1_sec ML menu s 8..16. Vse jen tester. */
 static volatile uint32_t __attribute__((used, section(".data"))) a1_p1s = 0, a1_nore = 0, a1_lite = 0, a1_sec = 0, a1_menu = 0;
+/* FX170 I2 (memory research_2026_10_15_integrace_a1 R1 §2/§5, R6 I2): automat a1 v presetu „3.3K full 16:9“ (a1a_*, kod u enginu a1e_*). a1a_en 1 = produkt (0 = jen zivy vyrez 1:1
+ * jako FX168), a1a_settle = ms klidu LV pred startem a1; x5at_autoen 0 = tester X5AT se po novem buildu NESPOUSTI sam (jen z menu crop_rec). */
+static volatile uint32_t __attribute__((used, section(".data"))) a1a_en = 1, a1a_settle = 1000, x5at_autoen = 0;
+#define A1A_OFF 0u
+#define A1A_WAIT 1u
+#define A1A_ON 2u
+#define A1A_STOP 3u
+#define A1A_FAULT 4u
+static volatile uint32_t a1a_st = 0, a1a_kreq = 0, a1a_tk = 0, a1a_kkey = 0, a1a_why = 0, a1a_non = 0, a1a_nstop = 0, a1a_nkill = 0, a1a_nrec = 0;   /* a1a_kreq/tk/kkey: lvfix_keypress (jen priznaky) */
 static volatile uint32_t a1s_req = 0, a1s_ok = 0, a1s_wmiss = 0, a1s_rb0 = 0, a1s_rb1 = 0, a1s_end = 0, a1s_tarm = 0, a1s_tl = 0, a1s_te = 0, a1s_dl = 0;
 static volatile uint32_t e2_rdab = 0, a1_late = 0, a1_latemax = 0;   /* FX166: RD jeste bezi pri STOP (abort) / latch > 3,5 ms po STOP x5 */
 static inline void a1h_endnote(void)   /* konec V-tabulky PRAVE skonceneho snimku (adresa ch 0x18 vs tabulka, kterou dostal v tomto snimku) — 1 cteni MMIO; Canon abortuje ch 0x18 az ve StopPreproPath PO STOP listu [K FF494A04] */
@@ -1324,6 +1334,7 @@ static void x5at_boot(void)   /* jednou po startu (fio_ok + LV): ktera sada je n
 {
     char b[96]; int n = (int)strlen(LVFIX_BUILD);
     x5at_boot_done = 1; memset(b, 0, sizeof(b));
+    if (!x5at_autoen) { x5at_auto = 0; return; }   /* FX170: produkt — tester jen z menu crop_rec (autostart by po novem buildu prebil automat a1) */
     if (read_file(X5AT_MRK, b, sizeof(b) - 1) <= 0 || strncmp(b, LVFIX_BUILD, (size_t)n) != 0 || b[n] != ' ') { x5at_auto = 1; x5at_mk[0] = 0; x5at_cm0 = -1; return; }
     memcpy(x5at_mk, b, sizeof(x5at_mk) - 1); x5at_mk[sizeof(x5at_mk) - 1] = 0;
     { char *c = strstr(b, "cm="); x5at_cm0 = c ? (c[3] == '-' ? -1 : c[3] - '0') : -1; if (x5at_cm0 > 3) x5at_cm0 = -1; }
@@ -2096,6 +2107,7 @@ static void x5at_task(void)
     x5at_m = 0; x5at_t0 = (uint32_t)get_ms_clock(); x5at_end = 0;
     x5at_fn = (x5at_suite == 2) ? "ML/LOGS/X5TSUM2.TXT" : "ML/LOGS/X5TSUM.TXT";
     x5at_osd(x5at_suite == 1 ? "X5 autotest L1: start" : "X5 autotest V0b: start", COLOR_YELLOW);
+    { uint32_t tw = (uint32_t)get_ms_clock(); while ((a1a_st == A1A_ON || a1a_st == A1A_STOP) && (uint32_t)get_ms_clock() - tw < 2000u) msleep(50); }   /* FX170: automat vidi x5at_busy ⇒ STOP a1; tester az po nem */
     if (&crop_x5_cm) {   /* X5AT autostart: puvodni rezim, znacka PRED vsim rizikovym, pak Crop mood 1x1 */
         if (x5at_cm0 < 0) x5at_cm0 = crop_x5_cm(-1);
         x5at_mark(x5at_suite);
@@ -2390,8 +2402,10 @@ static void x5_sess_log(uint32_t now)
     if (n > 0) FIO_WriteFile(f, b, (size_t)n);
     FIO_CloseFile(f);
 }
+static void a1a_tick(uint32_t now);   /* FX170 I2: automat a1 (definice u enginu a1e_*) */
 static void x5at_tick(void)   /* rl_task (m0_tick) */
 {
+    a1a_tick((uint32_t)get_ms_clock());   /* FX170 */
     x5_sess_log((uint32_t)get_ms_clock());   /* FX168 */
     {   /* X5AT v2: stav na displeji (jako lvtest/serie) — za behu a 60 s po konci */
         uint32_t now = (uint32_t)get_ms_clock();
@@ -7523,6 +7537,8 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX99 cardguard %d okno %d", DBG(DBG_CARDGRD) ? 1 : 0, (int)fx_cg_window);
     if (r > n - 1) r = n - 1;
+    r += snprintf(b + r, n - r, " | FX170 a1 automat %d settle %d ms tester autostart %d", (int)a1a_en, (int)a1a_settle, (int)x5at_autoen);
+    if (r > n - 1) r = n - 1;
     return r + kg_text(b + r, n - r);
 }
 /* volat z rl_task (fg_owner = rl_task): v okne vypinani hned zapsat nove operace */
@@ -9582,6 +9598,120 @@ static void a1e_end(void)   /* uklid z ulohy po a1e_poll == 1 (BEZ Pause/Resume,
     x5a1_on = 0; a1_fast = 0; a1_v1 = 0; a1_k = 0; a1_g1 = 0; a1_g8 = 0; hg = &hg_13; ser_on = 0;
     a1e_on = 0; a1e_nend++;
 }
+/* ═══ FX170 I2 — AUTOMAT a1 v presetu „3.3K full 16:9“ (memory research_2026_10_15_integrace_a1 R1 §2/§5/§7, R6 I2; FX166–169 [M]) ═══
+ * rl_task 10×/s (x5at_tick). OFF → WAIT (x5_act 1635: raw_lv_request + slw_x5 [FX151]) → po a1a_settle ms klidu (LV x5 bez pauzy a REC, bez ML menu, crop_a1_hold 0, bez prehravace
+ * a testeru, bez klavesy MENU/PLAY/zoom) a1e_begin: jas 0x12 + P + H (FX165; bez tabulky H 0x10), P1S = okno a1 i start v haku STOP x5 (FX166) → ON (nekonecny proud) → STOP
+ * (a1e_stop_req opakovane; hak dobehne snimek, vrati smerovani, P/H i okno) → a1e_end BEZ Pause/Resume (H_NOREINIT [M FX166]) → WAIT. KILL jen kdyz LV zmizi (pauza / !lv /
+ * zoom ≠ x5 / REC: api_hw_fast_stop, vzor vypinace PL31) nebo kdyz STOP nedobehne do 500 ms / a1 nenabehne do 4 s (a1e_kill = ser_emergency). 5 selhani brany za LV sezeni ⇒ FAULT
+ * do dalsiho startu LV. Po vypinaci nic (fx_pwr_hook dela api_hw_fast_stop sam). BOOTFIX: radek ON (~1 s po startu a1), STOP (duvod, cas, citace), START NELZE; max 30 na zapnuti.
+ * Duvod (bity a1a_why): 1 ML menu, 2 crop_rec hold (restart LV / zoom bounce), 4 klavesa MENU/PLAY/zoom, 8 rezim opusten, 16 tester, 32 prehravac,
+ * 64 LV zmizelo (KILL), 128 REC (KILL), 256 STOP > 500 ms (KILL), 512 nenabehl za 4 s (KILL). */
+static uint32_t a1a_tc = 0, a1a_tlv = 0, a1a_lvok = 0, a1a_raw = 0, a1a_slw = 0, a1a_nfail = 0, a1a_nflog = 0, a1a_t0 = 0, a1a_tsr = 0, a1a_logon = 0, a1a_nlog = 0;
+static uint32_t a1a_al0 = 0, a1a_tf = 0, a1a_jok = 0, a1a_hp = 0, a1a_lst = 0, a1a_lkill = 0, a1a_lv[16];
+static char a1a_tb[640];
+static void a1a_put(const char *b)   /* 1 radek do BOOTFIX (FIO_CreateFileOrAppend = fio_append: fio_ok + DBG_LOG); ne za REC, ne po vypinaci, max 30 na zapnuti */
+{
+    if (a1a_nlog >= 30u || RECORDING || fx_pwr_ev) return;
+    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
+    a1a_nlog++; FIO_WriteFile(f, (void *)b, strlen(b)); FIO_CloseFile(f);
+}
+static uint32_t a1a_alloc(void) { uint32_t S = MEM(0x25E50u); return (S >= 0x1000u && S < 0x40000000u && !(S & 3u)) ? MEM(S + 0xCCu) : 0u; }   /* MEMNAVI alloc (jako tester x5a1_al) */
+static void a1a_off(void)   /* rezim opusten: RAW LV a FX59 x5 zpet (jen co automat sam zapnul) */
+{
+    if (a1a_raw) { raw_lv_release(); a1a_raw = 0; }
+    if (a1a_slw) { slw_x5 = 0; a1a_slw = 0; }
+    a1a_st = A1A_OFF; a1a_tc = 0; a1a_lvok = 0; a1a_nfail = 0;
+}
+static void a1a_begin(uint32_t now)
+{
+    x5a1_wt = 1635u; x5a1_rdw = 1u; x5_a1sw = 1u; a1_p1s = 1u; a1_8024 = 0u; a1_nore = 1u;   /* = tester FX166–169 Z7 (P1S, bez PR) */
+    int hp = a1h_on ? -9 : a1h_prep(1u);   /* vlastni V-tabulka H (1733 r.) jen kdyz ji hak sed prave nepouziva */
+    a1a_hp = (uint32_t)hp; a1a_jok = hp == 0 ? 1u : 0u;
+    a1e_cfg_t c; c.frames = 0x7FFFFFFFu; c.step = 3u; c.r0 = -69; c.v1 = 1u; c.g8 = 1u; c.tap = a1a_jok ? 0x12u : 0x10u; c.p = a1a_jok ? 0x06C403A7u : 0u; c.h = a1a_jok; c.p1s = 1u;
+    a1s_reset(); a1h_reset(); a1p_bad = 0;
+    a1a_al0 = a1a_alloc();
+    if (&crop_a1_live) crop_a1_live = 1;   /* PRED zbrojenim: crop_rec pred restartem LV ceka na 0 */
+    int r = a1e_begin(&c, a1a_tb, sizeof(a1a_tb), "FX170");
+    if (r <= 0) {
+        if (&crop_a1_live) crop_a1_live = 0;
+        a1a_nfail++; a1a_tc = 0;
+        if (a1a_nfail >= 5u) a1a_st = A1A_FAULT;
+        if (a1a_nflog < 3u) { static char b[200]; a1a_nflog++;
+            snprintf(b, sizeof(b), "t=%d FX170 A1 START NELZE #%d (a1e_begin %d, H %d) | selhani v LV sezeni %d%s\n", (int)now, (int)a1a_nflog, r, hp, (int)a1a_nfail, a1a_st == A1A_FAULT ? " => FAULT do dalsiho startu LV" : "");
+            a1a_put(b); a1a_put(a1a_tb); }
+        return;
+    }
+    a1a_st = A1A_ON; a1a_t0 = now; a1a_tf = 0; a1a_logon = 0; a1a_why = 0; a1a_non++;
+}
+static void a1a_end(uint32_t now, uint32_t kill)   /* z ulohy: po dobehnuti haku (kill 0) / po nouzovem uklidu (kill 1) */
+{
+    uint32_t dt = now - a1a_t0;
+    a1a_lv[0] = e3_done; a1a_lv[1] = dt; a1a_lv[2] = a1a_tsr ? now - a1a_tsr : 0u; a1a_lv[3] = e2_rdab; a1a_lv[4] = e6_rw; a1a_lv[5] = a1_late; a1a_lv[6] = a1_latemax;
+    a1a_lv[7] = v1_cnt[0]; a1a_lv[8] = v1_cnt[1]; a1a_lv[9] = v1_cnt[2]; a1a_lv[10] = a1h_e1733; a1a_lv[11] = a1h_e1380 + a1h_eoth; a1a_lv[12] = dt >= 100000u ? (a1a_alloc() - a1a_al0) / (dt / 1000u) : dt ? (a1a_alloc() - a1a_al0) * 1000u / dt : 0u;   /* bez preteceni i pro hodiny */
+    a1a_lv[13] = a1a_why; a1a_lv[14] = a1s_wmiss; a1a_lv[15] = a1p_on;
+    a1e_end();
+    if (&crop_a1_live) crop_a1_live = 0;
+    if (kill) a1a_nkill++; else a1a_nstop++;
+    a1a_lkill = kill; a1a_lst = now | 1u;   /* radek STOP az za 200 ms (stin okna po konci = 1. STOP x5 po a1, a1s_rb1) */
+    a1a_st = A1A_WAIT; a1a_tc = 0; a1a_tsr = 0;
+}
+static void a1a_log_on(uint32_t now)
+{
+    static char b[560];
+    snprintf(b, sizeof(b), "t=%d FX170 A1 ON #%d: od LV x5 1635 %d ms, od klidu %d ms (settle %d) | 1. snimek do %d ms po zbrojeni | jas %s (H prep %d) | rb0 %x wmiss %d arm->latch %d us | okno 383D4 %x a1win %d | P on %d bad %d H notab %d Vsub %d | snimku %d | a1e beg %d end %d kill %d fail %d\n",
+             (int)now, (int)a1a_non, (int)(a1a_t0 - a1a_tlv), (int)(a1a_t0 - a1a_tc), (int)a1a_settle, a1a_tf ? (int)(a1a_tf - a1a_t0) : -1, a1a_jok ? "0x12+P+H" : "0x10 bez P/H", (int)a1a_hp,
+             (unsigned)a1s_rb0, (int)a1s_wmiss, (int)a1s_dl, (unsigned)shamem_read(0xC0F383D4u), &crop_x5_a1win ? crop_x5_a1win : -1, (int)a1p_on, (int)a1p_bad, (int)a1h_notab, (int)a1h_vsub,
+             (int)e3_done, (int)a1e_nbeg, (int)a1e_nend, (int)a1e_nkill, (int)a1e_fail);
+    a1a_put(b);
+}
+static void a1a_log_stop(void)
+{
+    static char b[640]; const uint32_t *v = a1a_lv, dt = v[1] ? v[1] : 1u, f10 = dt >= 100000u ? v[0] * 10u / (dt / 1000u) : v[0] * 10000u / dt;
+    snprintf(b, sizeof(b), "t=%d FX170 A1 STOP #%d %s duvod %x | %d ms, snimku %d (%d.%d sn/s) | pozadavek->konec %d ms | RD abort %d rewind %d | latch>3,5ms %d max %d us | V1 cely %d 6336 %d jiny %d | konec V 1733 %d jiny %d | alloc %d/s | wmiss %d P on %d | po konci: 383D4 %x a1win %d lv %d pauza %d ds %d | starty %d stopy %d kill %d\n",
+             (int)get_ms_clock(), (int)(a1a_nstop + a1a_nkill), a1a_lkill ? "KILL" : "ok", (unsigned)v[13], (int)v[1], (int)v[0], (int)(f10 / 10u), (int)(f10 % 10u), (int)v[2], (int)v[3], (int)v[4],
+             (int)v[5], (int)v[6], (int)v[7], (int)v[8], (int)v[9], (int)v[10], (int)v[11], (int)v[12], (int)v[14], (int)v[15],
+             (unsigned)a1s_rb1, &crop_x5_a1win ? crop_x5_a1win : -1, lv ? 1 : 0, LV_PAUSED ? 1 : 0, (int)lv_dispsize, (int)a1a_non, (int)a1a_nstop, (int)a1a_nkill);
+    a1a_put(b);
+}
+static void a1a_tick(uint32_t now)
+{
+    if (fx_pwr_ev) return;   /* pravidlo 1 (rl_task od vypinace stejne spi; fx_pwr_hook uz vratil smerovani) */
+    if (a1a_lst && now - a1a_lst >= 200u) { a1a_lst = 0; a1a_log_stop(); }
+    const uint32_t lvok = (lv && !LV_PAUSED && lv_dispsize == 5 && !RECORDING) ? 1u : 0u;
+    const uint32_t mode = (a1a_en && is_movie_mode() && x5_act() == 1635u) ? 1u : 0u;
+    const uint32_t hold = (&crop_a1_hold && crop_a1_hold) ? 1u : 0u;
+    if (a1a_st == A1A_ON || a1a_st == A1A_STOP) {
+        if (e2_state == 3u && !e3_left) { a1a_end(now, 0u); return; }   /* hak dobehl (e2_finish: smerovani + okno zpet) ⇒ uklid z ulohy */
+        uint32_t k = !lvok ? (RECORDING ? 128u : 64u) : (a1a_st == A1A_STOP && now - a1a_tsr > 500u) ? 256u : (a1a_st == A1A_ON && !e3_done && now - a1a_t0 > 4000u) ? 512u : 0u;
+        if (k) {
+            a1a_why |= k;
+            if (!lvok) { api_hw_fast_stop(); a1e_nkill++; } else a1e_kill();   /* LV mizi ⇒ jen zapisy registru (PL31); LV bezi ⇒ ser_emergency (+ abort RD) */
+            a1a_end(now, 1u); return;
+        }
+        if (a1a_st == A1A_ON) {
+            if (!a1a_tf && e3_done) a1a_tf = now;
+            uint32_t w = (gui_menu_shown() ? 1u : 0u) | (hold ? 2u : 0u) | (a1a_kreq ? 4u : 0u) | (!mode ? 8u : 0u) | (x5at_busy ? 16u : 0u) | (ps.on ? 32u : 0u);
+            if (w) { a1a_why = w; a1a_st = A1A_STOP; a1a_tsr = (a1a_kreq && a1a_tk) ? a1a_tk : now; a1a_kreq = 0; a1a_tk = 0; }
+            else if (!a1a_logon && e3_done >= 24u) { a1a_logon = 1; a1a_log_on(now); }
+        }
+        if (a1a_st == A1A_STOP) a1e_stop_req();   /* opakovat (zavod s e3_left-- v haku) */
+        return;
+    }
+    if (x5at_busy) { if (a1a_raw) { raw_lv_release(); a1a_raw = 0; } a1a_slw = 0; a1a_st = A1A_OFF; a1a_tc = 0; return; }   /* tester ma vlastni paky (slw_x5, RAW LV) */
+    if (!mode) { if (a1a_st != A1A_OFF) a1a_off(); return; }
+    if (a1a_st == A1A_OFF) {
+        if (!a1a_raw) { raw_lv_request(); a1a_raw = 1; }   /* RAW v LV (ch4) = zdroj a1; uvolni a1a_off */
+        slw_x5 = 1; slw_max = 0; a1a_slw = 1;   /* FX59 i v x5 (FX151; tester Z4–Z10; a1e_begin ho stejne nastavi) — v rezimu ho vlastni automat, a1a_off vrati 0 */
+        a1a_st = A1A_WAIT; a1a_tc = 0; a1a_lvok = 0;
+    }
+    if (!lvok) { a1a_tc = 0; a1a_lvok = 0; a1a_nfail = 0; if (a1a_st == A1A_FAULT) a1a_st = A1A_WAIT; return; }
+    if (!a1a_lvok) { a1a_lvok = 1; a1a_tlv = now; }
+    if (a1a_st == A1A_FAULT) return;
+    if (gui_menu_shown() || hold || a1a_kreq || ps.on) { a1a_kreq = 0; a1a_tk = 0; a1a_tc = 0; return; }
+    if (!a1a_tc) { a1a_tc = now ? now : 1u; return; }
+    if (now - a1a_tc < a1a_settle) return;
+    a1a_begin(now);
+}
 /* 1 krok a1: zdroj = RAW v RAM pres HW cestu prehravace (TB), krok cteni step, r0 = posun zdroje v radcich RAW */
 static void x5g_regs(const char *tag)   /* FX158: zisky prepro + IN-A (jen cteni stinu shamem_read; C0F37xxx MMIO cte 0) */
 {
@@ -10260,6 +10390,13 @@ static unsigned int lvfix_keypress(unsigned int key)   /* PL83 zamek „Saving�
 {
     if (ps.on || (ps.ui_lock && key)) return 1;   /* sezeni / obrazovka Loading prehravace: klavesy patri lvplay */
     if ((key == MODULE_KEY_LV || key == MODULE_KEY_REC) && !gui_menu_shown() && rr_busy((uint32_t)get_ms_clock())) { NotifyBox(1200, RR_TEXT); return 0; }   /* PL83/PL84 */
+    if (lv && !gui_menu_shown() && is_movie_mode() && x5_act() == 1635u) {   /* FX170 I2: „3.3K full“ — jen priznaky (pravidlo 4), cekani a uklid dela automat v rl_task */
+        if (key == MODULE_KEY_LV || key == MODULE_KEY_REC) { a1a_nrec++; NotifyBox(2000, "3.3K full: REC not available yet"); return 0; }   /* REC az R0/R2 */
+        if (a1a_en && (key == MODULE_KEY_MENU || key == MODULE_KEY_PLAY || key == MODULE_KEY_PRESS_ZOOMIN)) {
+            a1a_kkey = key; a1a_tk = (uint32_t)get_ms_clock() | 1u; a1a_kreq = 1;
+            if (a1e_on) a1e_stop_req();   /* hak STOP x5 dobehne snimek (e2_finish) driv, nez Canon LV zastavi / prepne zoom */
+        }
+    }
     hm_key(key);   /* CL2 */
     return 1;
 }
