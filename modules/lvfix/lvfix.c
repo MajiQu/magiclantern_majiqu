@@ -398,7 +398,7 @@ static const x5w_t x5wt[X5WT_N] = {
     { 1636u,  824u, { 0x00780018u, 0x003C000Cu, 0x000C000Cu, 0x000A0008u, 0x00050004u }, 3u,  15u,  17u, 0u,   2u,   3u, 10u, 17u, 405u, 1632u, 1632u, 3264u, 0u, 3264u, 0u, 0u, 0u, 624u, 1u },   /* FX172 a1T */
     /* FX181 Half (memory research_2026_10_16_half_preview/PLAN.md A): stred 2032 px (< mez jadra ~2037) 1:1 bez G8, svisle krok 3 (h 400 ⇒ DEV 2032×384 = 1152 r. RAW),
      * pady/l1 z pyr_emu Ws 2048 (= radek 1904, l1 1024), LCD H ÷2·2/3 → 677, V ÷1 bypass → 384 (presny pomer 1,764), bez relokace (nativni sel 0xD 1,56 MB). [E] LCD + cmd2 0 assertu. */
-    { 1637u, 1024u, { 0x00680018u, 0x0034000Cu, 0x000C000Cu, 0x00080008u, 0x00040004u }, 1u,   2u,   3u, 0u,   1u,   1u,  1u,  1u, 384u, 2032u, 2032u, 2032u, 0u, 0u, 0u, 0u, 0u, 400u, 0u },   /* FX181 Half */
+    { 1637u, 1024u, { 0x00680018u, 0x0034000Cu, 0x000C000Cu, 0x00080008u, 0x00040004u }, 1u,  13u,  20u, 0u,  31u,  32u,  1u,  1u, 372u, 2032u, 2032u, 2032u, 0u, 0u, 0u, 0u, 0u, 400u, 0u },   /* FX181 Half; FX182: V 31/32 (ne bypass 1/1 = 11308/11314 0 ⇒ sum), H 13/20 ⇒ 660×372 */
 };
 static inline const x5w_t *x5w_find(uint32_t w) { for (int i = 0; i < X5WT_N; i++) if (x5wt[i].w == w) return &x5wt[i]; return 0; }
 /* X5T8b: hodiny dlazdic */
@@ -9775,13 +9775,14 @@ static void a1a_log_stop(void)
              (int)v[5], (int)v[6], (int)v[7], (int)v[8], (int)v[9], (int)v[10], (int)v[11], (int)v[12], (int)v[14], (int)v[15],
              (unsigned)a1s_rb1, &crop_x5_a1win ? crop_x5_a1win : -1, lv ? 1 : 0, LV_PAUSED ? 1 : 0, (int)lv_dispsize, (int)a1a_non, (int)a1a_nstop, (int)a1a_nkill);
     a1a_put(b);
-    {   static char c2[1100];   /* FX172: sada + cas RD (1635 = G8, 1636 = plochy) + a1T (dlazdice, poradi, vystup, kopie) */
-        snprintf(c2, sizeof(c2), "t=%d FX172 a1 sada %d: RD %d..%d us | a1T RD L %d R %d | AW7->RD %d..%d us ord ok %d bad %d | dq A %d/%d/%d B %d/%d/%d | kopie ok %d to %d skip %d fail %d stara %d %d..%d us posl %d zamek max %d | uloha kopie alive %d konce %d | dump %d | FX173 kopie %s casnych %d | LCD cte %d zavod %d (%d..%d us po AW) | sutr %d iso %d | cerna %d | FX175 cerny start %d (naplneni %d, zahozeni %d) | FX178 zoom 5x %d (%d ms) menu bez bounce %d zi %d | FX179 cerno zoom %d (GetRead %d) | FX180 navrat z 10x %d (%d ms)\n",
+    {   static char c2[1200];   /* FX172: sada + cas RD (1635 = G8, 1636 = plochy) + a1T (dlazdice, poradi, vystup, kopie) */
+        snprintf(c2, sizeof(c2), "t=%d FX172 a1 sada %d: RD %d..%d us | a1T RD L %d R %d | AW7->RD %d..%d us ord ok %d bad %d | dq A %d/%d/%d B %d/%d/%d | kopie ok %d to %d skip %d fail %d stara %d %d..%d us posl %d zamek max %d | uloha kopie alive %d konce %d | dump %d | FX173 kopie %s casnych %d | LCD cte %d zavod %d (%d..%d us po AW) | sutr %d iso %d | cerna %d | FX175 cerny start %d (naplneni %d, zahozeni %d) | FX178 zoom 5x %d (%d ms) menu bez bounce %d zi %d | FX179 cerno zoom %d (GetRead %d) | FX180 navrat z 10x %d (%d ms) | FX182 LCD 112C8 %x 11308 %x 11314 %x 1192C %x\n",
                  (int)get_ms_clock(), (int)x5a1_wt, (int)e3_rdmin, (int)e3_rdmax, (int)a1t_rd[0], (int)a1t_rd[1], (int)a1t_dtmin, (int)a1t_dtmax, (int)a1t_ord_ok, (int)a1t_ord_bad,
                  (int)a1t_dq[0][0], (int)a1t_dq[0][1], (int)a1t_dq[0][2], (int)a1t_dq[1][0], (int)a1t_dq[1][1], (int)a1t_dq[1][2],
                  (int)x5cp_n, (int)x5cp_to, (int)x5cp_skip, (int)x5cp_fail, (int)x5cp_stale, (int)x5cp_min, (int)x5cp_max, (int)x5cp_last, (int)x5cp_lk_max, (int)x5cp_alive, (int)x5cp_nq, (int)a1t_dumpn,
                  x5a1_wt != 1636u ? "-" : a1t_mode ? "CASNA" : "POZDNI", (int)a1t_kne, (int)a1t_gr, (int)a1t_race, (int)a1t_grdmin, (int)a1t_grdmax, (int)lens_info.raw_shutter, (int)lens_info.raw_iso, (int)a1t_nclr, (int)a1t_nblk, (int)a1t_nfill, (int)a1t_ninv,
-                 &crop_zm_n ? crop_zm_n : -1, &crop_zm_t ? crop_zm_t : -1, &crop_nb_n ? crop_nb_n : -1, &crop_zi_ret ? crop_zi_ret : -1, (int)a1t_nzb, (int)a1t_nzbg, &crop_zm_xn ? crop_zm_xn : -1, &crop_zm_xt ? crop_zm_xt : -1);
+                 &crop_zm_n ? crop_zm_n : -1, &crop_zm_t ? crop_zm_t : -1, &crop_nb_n ? crop_nb_n : -1, &crop_zi_ret ? crop_zi_ret : -1, (int)a1t_nzb, (int)a1t_nzbg, &crop_zm_xn ? crop_zm_xn : -1, &crop_zm_xt ? crop_zm_xt : -1,
+                 (unsigned)shamem_read(0xC0F112C8u), (unsigned)shamem_read(0xC0F11308u), (unsigned)shamem_read(0xC0F11314u), (unsigned)shamem_read(0xC0F1192Cu));
         a1a_put(c2); }
 }
 /* FX172: 1× za zapnuti (paka a1t_dump) po 10 s a1T vypis bufferu vystupu, do ktereho se prave nepise (DEVA/DEVB + 0x2000, 3264×608 UYVY = 3,97 MB) ⇒ sev/zarovnani pulek
