@@ -242,7 +242,7 @@ static char pl_stat[48] = "SET = play";
 static char pl_ph[48] = "";
 static char pl_msg[64] = ""; static volatile uint32_t pl_msg_t = 0;
 #define PL_MSG(...) do { snprintf(pl_msg, sizeof(pl_msg), __VA_ARGS__); pl_msg_t = (uint32_t)get_ms_clock() | 1u; SP("HLASKA: %s\n", pl_msg); } while (0)
-typedef struct { uint32_t v0off, v0sz, fpsn, fpsd, nfr, iso, shut_us, focal, apert, wbmode, kelvin, bpp, black, white, vcls; uint16_t y, mo, d, h, mi, cx, cy; char lens[33]; } pl_info_t;
+typedef struct { uint32_t v0off, v0sz, fpsn, fpsd, nfr, iso, shut_us, focal, apert, wbmode, kelvin, bpp, black, white, vcls, diso; int32_t disov; uint16_t y, mo, d, h, mi, cx, cy; char lens[33]; } pl_info_t;
 static pl_info_t pl_inf;
 static uint8_t *pl_hbuf = 0;   /* nekesovany, 8 kB: hlavicky + sken */
 /* ── cteni s diagnostikou: 4 rezimy (cele / 1 MB / 256 kB / 64 kB kusy), po chybe znovu otevrit ── */
@@ -415,6 +415,7 @@ static int pl_head(ser_mlv_t *m)
         if (!memcmp(h, "RTCI", 4) && whole) { pl_inf.mi = *(uint16_t *)(h + 18); pl_inf.h = *(uint16_t *)(h + 20); pl_inf.d = *(uint16_t *)(h + 22); pl_inf.mo = *(uint16_t *)(h + 24) + 1u; pl_inf.y = *(uint16_t *)(h + 26) + 1900u; }
         if (!memcmp(h, "WBAL", 4) && whole) { pl_inf.wbmode = *(uint32_t *)(h + 16); pl_inf.kelvin = *(uint32_t *)(h + 20); }
         if (!memcmp(h, "WAVI", 4) && whole) au_wavi(h);   /* AU1 */
+        if (!memcmp(h, "DISO", 4) && whole) { pl_inf.diso = *(uint32_t *)(h + 16); pl_inf.disov = *(int32_t *)(h + 20); }   /* DIS1: dual ISO klip (dual_iso v PREPARING) */
         fo += bs;
     }
     if (!pl_inf.v0sz) {   /* PL88: 1. VIDF za prvnimi 8 kB (M04-1950: crop „@0,0“ ⇒ does not fit) ⇒ projit retez bloku v souboru */
@@ -457,7 +458,7 @@ static void pl_wlog(const char *t);
 static volatile int pl_xm_state = 0, pl_xm_want = 0, pl_xm_active = 0, pl_xm_checked = 0, pl_relaunch = -1, pl_raw_carry = 0, pl_xm_restore = 0;
 static volatile int pl_raw_after = 0;   /* PX6: RAW video zapnout az po navratu rezimu */
 static volatile uint32_t pl_xm_t = 0, pl_xm_n = 0; static volatile int pl_xm_dark = 0;   /* PX5: displej zhasnut kvuli navratu */ static int pl_xm_orig = 0;   /* PX2: rezim pred 1. prepnutim (1 = 1x3, 2 = 3x3, 0 = jiny) */
-static int pl_kind_of(ser_mlv_t *m) { return !(pl_inf.vcls & 0x20u) ? LVM_NONE : pl_13_fit(m) ? (pl_dec13 ? LVM_NAT : LVM_13) : pl_nat_fit(m) ? LVM_NAT : LVM_NONE; }   /* DC2: 1x3 + volba ⇒ nativ */   /* po pl_head(m); GL5: = lg->kind rezimu, kde hraje */
+static int pl_kind_of(ser_mlv_t *m) { return !(pl_inf.vcls & 0x20u) ? LVM_NONE : pl_13_fit(m) ? ((pl_dec13 && !pl_inf.diso) ? LVM_NAT : LVM_13) : pl_nat_fit(m) ? LVM_NAT : LVM_NONE; }   /* DC2: 1x3 + volba ⇒ nativ */   /* po pl_head(m); GL5: = lg->kind rezimu, kde hraje */
 static int lv_mode_of(uint32_t r6804) { return fire_tgt13() ? LVM_13 : r6804 == lg_nat.r6804 ? LVM_NAT : LVM_NONE; }   /* GL5: bezici (cileny) rezim LV */
 static int pl_xm_can(int k) { return &crop_mood_play != 0 && (k == 2 || ((k == 1 || k == 3) && fire_cfg())); }   /* PX8: 3 = 1x3 16:9 */
 /* PX8 (08.10., user: „4.1K neni roztazeno jako nahled LV“): lvfix kresli LCD podle pomeru crop_rec (crop_rec_ratio, FX7/FX62): 16:9 = orez
@@ -637,8 +638,8 @@ static int pl_load(int c)
     if (!cached) { pl_merge((uint32_t)(na > 0 ? na : 0)); if (pv_n && (!m->span || !pl_scan_err[1] || pl_scan_err[1] == 4u) && (!pl_scan_err[0] || pl_scan_err[0] == 4u)) pl_idx_save(m); }
     SP("INDEX: %s (%d ms)\n", cached ? "z cache ML/DATA" : "sken + ulozeno", (int)((uint32_t)get_ms_clock() - t0));
     uint32_t gaps = 0; for (uint32_t i = 1; i < pv_n; i++) if (pv_fr[i] != pv_fr[i - 1] + 1u) gaps++;
-    SP("KLIP %s %dx%d vcls %x bpp %d black %d white %d | fps %d/%d | ISO %d cas %d us | %d mm f/%d.%d %s | WB rezim %d %d K | %04d-%02d-%02d %02d:%02d\n",
-       m->path, m->xr, m->yr, (unsigned)pl_inf.vcls, (int)pl_inf.bpp, (int)pl_inf.black, (int)pl_inf.white, (int)pl_inf.fpsn, (int)pl_inf.fpsd, (int)pl_inf.iso, (int)pl_inf.shut_us,
+    SP("KLIP %s %dx%d vcls %x bpp %d black %d white %d | fps %d/%d | ISO %d cas %d us | DISO %d %d | %d mm f/%d.%d %s | WB rezim %d %d K | %04d-%02d-%02d %02d:%02d\n",
+       m->path, m->xr, m->yr, (unsigned)pl_inf.vcls, (int)pl_inf.bpp, (int)pl_inf.black, (int)pl_inf.white, (int)pl_inf.fpsn, (int)pl_inf.fpsd, (int)pl_inf.iso, (int)pl_inf.shut_us, (int)pl_inf.diso, (int)pl_inf.disov,
        (int)pl_inf.focal, (int)(pl_inf.apert / 100u), (int)((pl_inf.apert / 10u) % 10u), pl_inf.lens, (int)pl_inf.wbmode, (int)pl_inf.kelvin, pl_inf.y, pl_inf.mo, pl_inf.d, pl_inf.h, pl_inf.mi);
     pl_push = pl_push_of(pl_inf.black, pl_inf.white);   /* BPP1 */
     SP("BPP1 jas klipu: white %d black %d => ISO push %d EV (C0F42744 %x, zapisu %d, obnov %d)\n", (int)pl_inf.white, (int)pl_inf.black, (int)pl_push,
@@ -1160,7 +1161,7 @@ static int lg_nat_enter(void)   /* PL87: nativni geometrie (stin IN-A + sady pyr
     gal_nat_map();   /* GL4 */
     return 1;
 }
-static int lg_nat_fits(struct ser_mlv_s *m) { return pl_nat_fit(m) || (pl_dec13 && pl_13_fit(m)); }   /* DC2 */
+static int lg_nat_fits(struct ser_mlv_s *m) { return pl_nat_fit(m) || (pl_dec13 && !pl_inf.diso && pl_13_fit(m)); }   /* DC2; DIS1: ne dual ISO */
 static int lg_13_fits(struct ser_mlv_s *m) { return pl_13_fit(m); }
 static const struct lv_geo lg_13 = {
     .kind = LVM_13, .name = "1x3", .r6804 = LVFIX_R6804_13, .fits = lg_13_fits, .doff = pl_13_doff,
@@ -2379,7 +2380,7 @@ static void pl_draw(uint32_t now)
         if (ld) snprintf(ib, sizeof(ib), "Loading...");
         else {
             uint32_t f100 = pl_fps100();
-            snprintf(ib, sizeof(ib), "%dx%d %d.%02dp ISO%d 1/%d f%d.%d %dK %02d.%02d %02d:%02d", (int)pl_W, (int)pl_H, (int)(f100 / 100u), (int)(f100 % 100u), (int)pl_inf.iso,
+            snprintf(ib, sizeof(ib), "%dx%d %d.%02dp ISO%d%s 1/%d f%d.%d %dK %02d.%02d %02d:%02d", (int)pl_W, (int)pl_H, (int)(f100 / 100u), (int)(f100 % 100u), (int)pl_inf.iso, pl_inf.diso ? " DUAL" : "",
                      pl_inf.shut_us ? (int)(1000000u / pl_inf.shut_us) : 0, (int)(pl_inf.apert / 100u), (int)((pl_inf.apert / 10u) % 10u), (int)pl_kelvin(), pl_inf.d, pl_inf.mo, pl_inf.h, pl_inf.mi);
         }
         snprintf(nb, sizeof(nb), "%s %d/%d", pr_m ? pl_base(pr_m->path) : "-", pl_cur_clip + 1, ser_nmlv);

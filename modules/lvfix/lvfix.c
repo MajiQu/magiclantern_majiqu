@@ -299,6 +299,9 @@ static inline int lvfix_tgt13(void)   /* PL79/PL81: aktivni jen pri 1x3; cil = a
 extern int __attribute__((weak)) crop_x5_w;
 extern int __attribute__((weak)) crop_x5_w_req;
 extern int __attribute__((weak)) crop_cm_norec;   /* FX191 */
+/* DIS1 (crop_rec, memory research_2026_10_16_dualiso_kompat): dual ISO — volby + citace jen pro log (cteni) */
+extern int __attribute__((weak)) crop_diso_lv, crop_diso_tb, crop_diso_3x3, crop_diso_seen, crop_diso_c0, crop_diso_prep, crop_diso_n1, crop_diso_nd, crop_diso_nk, crop_diso_tbn, crop_diso_tbv, crop_diso_tbnat, crop_diso_hkn;
+#define DIS_RD(x) (&(x) ? (int)(x) : -1)
 extern volatile int __attribute__((weak)) mlvl_rx, mlvl_ry, mlvl_sx, mlvl_sy;   /* FX193: mlv_lite res_x/res_y/skip_x/skip_y (pasivni export) — kontrola ramovani v logu */
 static volatile uint32_t x5t_w = 0;   /* sirka, pro kterou jsou te2 radky prepsane */
 volatile uint32_t lvfix_te2w = 0;     /* FX178: zrcadlo x5t_w pro crop_rec (prechod do nativniho 5× ceka na te2 nativ) */
@@ -7164,6 +7167,10 @@ static void rl_write(uint32_t t0)
         n += snprintf(b + n, sizeof(b) - n, "\n"); if (n >= (int)sizeof(b)) n = (int)sizeof(b) - 1;
         rl_app(b, n);
     }
+    n = snprintf(b, sizeof(b), "\n=== DIS1 dual ISO: seen %d c0 %x lv %d prep %d | listy jedno ISO %d dual %d recovery %d | Timer B preset %d nativ %d posl %x | haky 3x3 %d ===\n",
+                 DIS_RD(crop_diso_seen), (unsigned)DIS_RD(crop_diso_c0), DIS_RD(crop_diso_lv), DIS_RD(crop_diso_prep), DIS_RD(crop_diso_n1), DIS_RD(crop_diso_nd), DIS_RD(crop_diso_nk),
+                 DIS_RD(crop_diso_tbn), DIS_RD(crop_diso_tbnat), (unsigned)DIS_RD(crop_diso_tbv), DIS_RD(crop_diso_hkn));
+    rl_app(b, n);
     n = snprintf(b, sizeof(b), "\n=== CITACE (kumulativni od zapnuti) ===\nt_ms rec stop_listu cekano max_us to br start_listu zh\n");
     rl_app(b, n);
     for (int k = 0; k < rl_ns; k++) {
@@ -7805,6 +7812,8 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     r += snprintf(b + r, n - r, " | FX188 kopie ABAB %d | FX190 zaznam vadnych snimku", (int)o4_ckab);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX191 1x1 2K sada 1641 %d, REC blok 1x1 %d", x5w_find(1641u) ? 1 : 0, &crop_cm_norec ? crop_cm_norec : -1);
+    if (r > n - 1) r = n - 1;   /* FX195: orez i pred DIS1 */
+    r += snprintf(b + r, n - r, " | DIS1 dual ISO lv %d tb %d 3x3 %d seen %d c0 %x", DIS_RD(crop_diso_lv), DIS_RD(crop_diso_tb), DIS_RD(crop_diso_3x3), DIS_RD(crop_diso_seen), (unsigned)DIS_RD(crop_diso_c0));
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX193 presne nahledy: tab %d, crop_rec rec %d, mlv_lite ramovani %d", (int)X5RC_N, &crop_x5_rec_req ? 1 : 0, &mlvl_rx ? 1 : 0);
     if (r > n - 1) r = n - 1;
@@ -7831,7 +7840,7 @@ static void fg_step(void)
             if (k > (int)sizeof(b) - 1) k = (int)sizeof(b) - 1;
             fgb_add(b, k);
             {   /* FX95: efektivni konfigurace + 8 poslednich props dorucenych GUI PRED vypinacem */
-                static char kb[1000]; int kk = fx95_konfig(kb, sizeof(kb));
+                static char kb[1600]; int kk = fx95_konfig(kb, sizeof(kb));   /* FX195: 1000 → 1600 (FX193/194/DIS1 na konci se orezavaly) */
                 uint32_t i0 = fx95_pidx0;
                 kk += snprintf(kb + kk, sizeof(kb) - kk, " | props idx0 %x pred:", (unsigned)i0);
                 if (i0 != 0xFFFFFFFFu) kk += fx95_props(kb + kk, (int)sizeof(kb) - kk, (i0 + FX95_PN - 8u) % FX95_PN, 8u);
@@ -8228,7 +8237,7 @@ static void bs_task(void *unused)   /* PL43: hlidac kazdych 25 ms — BMP vrstva
     }
 }
 static void bs_end(void) { { int a, m; tasks_count(&a, &m); FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
-    if (f) { static char b[1000]; int n = snprintf(b, sizeof(b), "CL6 uloh po startu %d/%d (ML %d) | FX76 pamet: malloc %d, AllocateMemory %d\n", a, (int)task_max, m, GetFreeMemForMalloc(), GetFreeMemForAllocateMemory());
+    if (f) { static char b[1600]; int n = snprintf(b, sizeof(b), "CL6 uloh po startu %d/%d (ML %d) | FX76 pamet: malloc %d, AllocateMemory %d\n", a, (int)task_max, m, GetFreeMemForMalloc(), GetFreeMemForAllocateMemory());
         n += fx95_konfig(b + n, (int)sizeof(b) - n - 2); if (n > (int)sizeof(b) - 2) n = (int)sizeof(b) - 2; b[n++] = '\n';   /* FX95: konfigurace kazdeho startu */
         FIO_WriteFile(f, b, n); FIO_CloseFile(f); } }
     be_dump(); be_remove(); bs_active = 0; if (!gui_menu_shown()) bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); if (bs_fb_off) { if (!fb_by_bounce) canon_gui_enable_front_buffer(0); bs_fb_off = 0; } bars_burst((uint32_t)get_ms_clock()); }

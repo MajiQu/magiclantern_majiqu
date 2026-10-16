@@ -38,6 +38,22 @@ static int set_25fps = 0;                         /* CM4: efektivni */
 int crop_rec_ratio(void) { return set_25fps ? -1 : ratios; }   /* FX7 (lvfix #16): 0 2.46, 1 2.39, 2 2.35, 3 16:9; 25p = -1 (jina geometrie) */
 static CONFIG_INT("crop.framestop", framestop, 0);
 static CONFIG_INT("crop.frameburst", frameburst, 0);
+/* DIS1 (16.10., memory research_2026_10_16_dualiso_kompat/SYNTEZA.md): DUAL ISO VE VSECH REZIMECH. dual_iso.mo (stock, core modul) patchuje pole iso1
+ * (bity 4..7) slova CMOS[0] v RAM tabulce 0x40452C72 (9 ISO × 30 B); TUTEZ polozku cte Canon v 1080p (CMOS[1] 0x800), 720p (0xBC2) i x5 (0xA89, Canon
+ * prepisuje jen [1]/[2]/[6]) [M adtg 16.08./18.08.: pc ff4f7284 addr 0x40452CEA] ⇒ dual ISO dojde do senzoru v kazdem LV rezimu.
+ * crop_diso_lv 0 (vychozi) = nahled JEDNO ISO (iso1 = iso2 = Canon ISO) mimo zaznam, dual od PREPARING mlv_lite do STOPPED (cerna v PREPARING
+ * i vsechny zaznamenane snimky dual jako stock); 1 = dual vzdy (stock). crop_diso_tb 1 = Timer B ≡ 3 mod 4 (radku snimku = TimerB+1 delitelne 4 ⇒ vzor
+ * 2+2 se mezi snimky neposouva — Bilal 116abc38c, a1ex: 5D3 25p OK) jen u presetu, ktere Timer B samy pisou, a ne v Crop mood 1x1 (REC blokovany). */
+CONFIG_INT("crop.diso_lv", crop_diso_lv, 0);   /* ne static: cte lvfix (log efektivni konfigurace) */
+CONFIG_INT("crop.diso_tb", crop_diso_tb, 1);
+volatile int crop_diso_seen = 0, crop_diso_c0 = -1, crop_diso_prep = 0, crop_diso_prep_t = 0;   /* seen = posledni CMOS[0] ma iso1 != iso2 a flag 3 (dual_iso aktivni) */
+volatile int crop_diso_n1 = 0, crop_diso_nd = 0, crop_diso_nk = 0, crop_diso_tbn = 0, crop_diso_tbv = 0;   /* citace: listy s jednim ISO (nahled), dual (REC), recovery vraceno po isoauto/isoclimb; Timer B upraven + posledni hodnota */
+extern volatile int crop_cm_norec;   /* FX191 (definice u cm_sync) */
+/* DIS2: Crop mood 3x3 / OFF (crop_rec bez presetu ⇒ bez haku) — pri zapnutem Dual ISO jen hak CMOS (CMOS[0] jedno ISO mimo zaznam) a ENGIO (nativni Timer B
+ * ≡ 3 mod 4), ADTG ne. Paka crop_diso_3x3 (RAM): 1 = ano (vychozi), 0 = jako drive (stock dual ISO, pruhovany nahled, Timer B nativ). patch_active 2 = jen tyto 2 haky. */
+volatile int __attribute__((used, section(".data"))) crop_diso_3x3 = 1;
+extern WEAK_FUNC(ret_0) int dual_iso_is_enabled();
+volatile int crop_diso_hkn = 0, crop_diso_tbnat = 0;   /* citace: instalace haku DIS2, nativni Timer B upraven */
 static CONFIG_INT("crop.isoaverage", isoaverage, 0);
 static CONFIG_INT("crop.isoclimb", isoclimb, 0);
 static CONFIG_INT("crop.presets", presets, 0);
@@ -541,13 +557,46 @@ static int FAST check_cmos_vidmode(uint16_t* data_buf)
 /* pack two 16-bit values into a 32-bit one */
 #define PACK32(lo,hi) (((uint32_t)(lo) & 0xFFFF) | ((uint32_t)(hi) << 16))
 
+/* DIS1: dual ISO — „ted dual“ = volba Always dual, zaznam (RECORDING) nebo PREPARING mlv_lite (pojistka 10 s, kdyby STOPPED neprisel) */
+static inline int crop_diso_dual_now(void)
+{
+    if (crop_diso_lv || RECORDING) return 1;
+    return crop_diso_prep && (uint32_t)(get_ms_clock() - crop_diso_prep_t) < 10000u;
+}
+static inline int crop_diso_scan(uint16_t *b)   /* CMOS[0] puvodniho listu Canonu (s patchem dual_iso), -1 = list bez reg 0 (stav beze zmeny) */
+{
+    for (int n = 0; n < 64 && *b != 0xFFFF; b++, n++)
+        if ((*b >> 12) == 0)
+        {
+            int c0 = *b & 0xFFF;
+            crop_diso_c0 = c0;
+            crop_diso_seen = ((c0 & 0xF) == 3 && ((c0 >> 4) & 0xF) != ((c0 >> 8) & 0xF)) ? 1 : 0;
+            return c0;
+        }
+    return -1;
+}
+static inline int crop_diso_single(int v) { return (v & 0xF0F) | ((v >> 4) & 0x0F0); }   /* iso1 = iso2 (Canon ISO) */
+/* mimo normalni cestu haku (zoom x5/x10 z 1x3, focus aid, jiny rezim): jen CMOS[0] jedno ISO ve vlastni kopii listu; foto rezim nikdy */
+static void FAST crop_diso_only(uint32_t *regs, int c0)
+{
+    if (c0 < 0 || !crop_diso_seen || !is_5D3 || !lv || !is_movie_mode() || crop_diso_dual_now()) return;
+    static uint16_t dcp[64];
+    uint16_t *b = (uint16_t *)regs[0]; int n = 0;
+    for (; n < 63 && b[n] != 0xFFFF; n++) dcp[n] = ((b[n] >> 12) == 0) ? (uint16_t)crop_diso_single(b[n]) : b[n];
+    if (b[n] != 0xFFFF) return;   /* delsi list ⇒ nechat Canonu */
+    dcp[n] = 0xFFFF;
+    regs[0] = (uint32_t)dcp; crop_diso_n1++;
+}
+
 static void FAST cmos_hook_body(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
+    int diso_c0 = crop_diso_scan((uint16_t *) regs[0]);   /* DIS1 */
     /* make sure we are in 1080p/720p mode */
     if (!is_supported_mode())
     {
         /* looks like checking properties works fine for detecting
          * changes in video mode, but not for detecting the zoom change */
+        crop_diso_only(regs, diso_c0);   /* DIS1 */
         return;
     }
     
@@ -568,6 +617,7 @@ static void FAST cmos_hook_body(uint32_t* regs, uint32_t* stack, uint32_t pc)
     
     if (ret != 1)
     {
+        crop_diso_only(regs, diso_c0);   /* DIS1: x5/x10 zoom z 1x3 apod. — nahled jedno ISO */
         return;
     }
     
@@ -846,7 +896,7 @@ static void FAST cmos_hook_body(uint32_t* regs, uint32_t* stack, uint32_t pc)
     }
     
     /* iso averaging. Merge your mlv in Mlv App using the tmix filter */
-    if ((isoaverage == 1 || isoaverage == 2) && lv_dispsize != 10 && !frameburst)
+    if ((isoaverage == 1 || isoaverage == 2) && lv_dispsize != 10 && !frameburst && !crop_diso_seen)   /* DIS1: s dual ISO nesmysl (prepisuje cele CMOS[0]) */
     {
         /* iso reg */
         if (RECORDING) cmos_new[0] = cmos0;
@@ -907,7 +957,7 @@ static void FAST cmos_hook_body(uint32_t* regs, uint32_t* stack, uint32_t pc)
     }
     
     /* iso averaging. Merge your mlv in Mlv App using the tmix filter */
-    if ((isoaverage == 3 || isoaverage == 4) && lv_dispsize != 10)
+    if ((isoaverage == 3 || isoaverage == 4) && lv_dispsize != 10 && !crop_diso_seen)   /* DIS1 */
     {
         /* iso reg */
         if (RECORDING) cmos_new[0] = cmos0;
@@ -993,6 +1043,21 @@ static void FAST cmos_hook_body(uint32_t* regs, uint32_t* stack, uint32_t pc)
         
     }
     
+    /* DIS1: dual ISO — mimo zaznam jedno ISO (nahled), za zaznamu dual; isoauto/isoclimb nesmi prepsat recovery ISO (pole iso1 z tabulky dual_iso) */
+    if (diso_c0 >= 0 && crop_diso_seen && is_movie_mode())
+    {
+        if (crop_diso_dual_now())
+        {
+            if (cmos_new[0] != -1) { cmos_new[0] = (cmos_new[0] & 0xF0F) | (diso_c0 & 0x0F0); crop_diso_nk++; }
+            crop_diso_nd++;
+        }
+        else
+        {
+            cmos_new[0] = crop_diso_single(cmos_new[0] != -1 ? cmos_new[0] : diso_c0);
+            crop_diso_n1++;
+        }
+    }
+
     /* copy data into a buffer, to make the override temporary */
     /* that means: as soon as we stop executing the hooks, values are back to normal */
     static uint16_t copy[512];
@@ -2345,6 +2410,17 @@ static void * get_engio_reg_override_func()
     return reg_override_func;
 }
 
+/* DIS2: nativni Timer B Canonu (1080p/720p, x1) ≡ 3 mod 4 — jen kdyz stara hodnota = ocekavana nativni (default_timerB − 1), jako reg_override_fps */
+static void FAST crop_diso_tb_native(uint32_t *regs)
+{
+    if (!crop_diso_3x3 || !crop_diso_tb || !crop_diso_seen || !is_5D3 || !lv || !is_movie_mode() || lv_dispsize != 1) return;
+    int idx = get_video_mode_index();
+    if (idx < 0 || idx > 4) return;
+    uint32_t exp = (uint32_t)default_timerB[idx] - 1u;
+    if ((exp & 3u) == 3u) return;   /* 25p 1999, 30p 1819, 50p 999 uz ≡ 3 */
+    for (uint32_t *b = (uint32_t *)regs[0]; *b != 0xFFFFFFFF; b += 2)
+        if (*b == 0xC0F06014 && b[1] == exp) { b[1] = exp | 3u; crop_diso_tbnat++; crop_diso_tbv = (int)b[1]; }
+}
 static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
     uint32_t (*reg_override_func)(uint32_t, uint32_t) =
@@ -2352,6 +2428,7 @@ static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
     
     if (!reg_override_func)
     {
+        crop_diso_tb_native(regs);   /* DIS2 */
         return;
     }
     
@@ -2387,6 +2464,12 @@ static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
         uint32_t old = *(buf+1);
         
         int new = reg_override_func(reg, old);
+        if (new && reg == 0xC0F06014 && crop_diso_tb && crop_diso_seen && !crop_cm_norec && is_5D3)   /* DIS1: Timer B ≡ 3 mod 4 (jen kde ho preset sam pise) */
+        {
+            int a = (new & ~3) | 3;
+            if (a != new) { new = a; crop_diso_tbn++; }
+            crop_diso_tbv = new;
+        }
         if (new)
         {
             dbg_printf("[%x] %x: %x -> %x\n", regs[0], reg, old, new);
@@ -2397,8 +2480,36 @@ static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 
 static int patch_active = 0;
 
+static int crop_diso_hk(void)   /* DIS2: haky jen pro dual ISO (preset OFF = Crop mood 3x3 / OFF) */
+{
+    return is_5D3 && crop_diso_3x3 && !CROP_PRESET_MENU && is_movie_mode() && dual_iso_is_enabled() && (!crop_diso_lv || crop_diso_tb);   /* FX195: Always dual + line fix OFF = stock (bez haku) — vypinac z menu */
+}
 static void update_patch()
 {
+    if (patch_active == 2 && (CROP_PRESET_MENU || !crop_diso_hk()))   /* DIS2: z „jen dual ISO“ pryc (preset nebo dual ISO vypnut) */
+    {
+        unpatch_memory(CMOS_WRITE);
+        if (ENGIO_WRITE) unpatch_memory(ENGIO_WRITE);
+        patch_active = 0;
+    }
+    if (!CROP_PRESET_MENU && crop_diso_hk())   /* DIS2 */
+    {
+        if (patch_active == 1)   /* z presetu (jen z PROP_LV_ACTION / DISPSIZE): nejdriv vsechny haky presetu pryc jako puvodni vetev OFF */
+        {
+            unpatch_memory(CMOS_WRITE);
+            unpatch_memory(ADTG_WRITE);
+            if (ENGIO_WRITE) unpatch_memory(ENGIO_WRITE);
+            patch_active = 0;
+            crop_preset = 0;
+        }
+        if (!patch_active)
+        {
+            patch_hook_function(CMOS_WRITE, MEM_CMOS_WRITE, &cmos_hook, "crop_rec: dual ISO CMOS[0] (3x3)");
+            if (ENGIO_WRITE) patch_hook_function(ENGIO_WRITE, MEM_ENGIO_WRITE, engio_write_hook, "crop_rec: dual ISO Timer B (3x3)");
+            patch_active = 2; crop_diso_hkn++;
+        }
+        return;
+    }
     
     if (CROP_PRESET_MENU)
     {
@@ -3347,6 +3458,14 @@ static MENU_UPDATE_FUNC(cm_bits_update)
                                : "Same setting as Movie > Bitdepth (applied while recording).");
     if (!cm_mode) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Crop mood is OFF.");
 }
+/* DIS1: dual_iso_is_enabled (dual_iso.mo, Expo > Dual ISO; bez modulu 0) — deklarace nahore (DIS2) */
+static MENU_UPDATE_FUNC(cm_diso_update)   /* DIS1 */
+{
+    if (!dual_iso_is_enabled()) { if (entry->priv == &crop_diso_lv) MENU_SET_VALUE("OFF"); MENU_SET_RINFO("Expo > Dual ISO"); MENU_SET_ICON(MNI_OFF, 0); return; }
+    if (entry->priv == &crop_diso_tb) { MENU_SET_RINFO("Timer B %x", crop_diso_tbv); return; }
+    MENU_SET_RINFO("%s%s", crop_diso_seen ? "active" : "waiting", bitdepth ? ", 14-bit best" : "");
+    if (isoaverage) MENU_SET_WARNING(MENU_WARN_ADVICE, "ISO averaging is disabled while Dual ISO is active.");
+}
 static MENU_UPDATE_FUNC(cm_res_update)
 {
     if (cm_mode == 2) { MENU_SET_VALUE("1920x1280"); return; }
@@ -3422,6 +3541,14 @@ static struct menu_entry cm_menu[] =
               .help = "Only tested frame rates are listed." },
             { .name = "Bit depth",    .priv = &bitdepth_cfg, .max = 4, .update = cm_bits_update, .icon_type = IT_DICE,
               .help = "Same setting as Movie > Bitdepth (applied while recording)." },   /* CM6 */
+            { .name = "Dual ISO",     .priv = &crop_diso_lv, .max = 1, .update = cm_diso_update, .icon_type = IT_DICE,
+              .choices = CHOICES("Clean preview", "Always dual"),
+              .help = "Dual ISO (Expo > Dual ISO). Clean preview: one ISO in LiveView, dual ISO only while recording.",
+              .help2 = "Always dual: stock behaviour (striped preview). Lossless 14-bit recommended." },   /* DIS1 */
+            { .name = "Dual ISO line fix", .priv = &crop_diso_tb, .max = 1, .update = cm_diso_update, .icon_type = IT_BOOL,
+              .choices = CHOICES("OFF", "ON"),
+              .help = "Dual ISO: keeps the bright/dark line pattern still from frame to frame (frame lines = multiple of 4).",
+              .help2 = "Slightly lower fps in some modes (3x3 1080p24: 23.965). 1x3 5.7K 24p unchanged." },   /* DIS1 */
             { .name = "Resolution",   .priv = &cm_dummy,  .update = cm_res_update, .icon_type = IT_ALWAYS_ON,
               .help = "Recorded RAW size (read only)." },
             { .name = "Crop factor",  .priv = &cm_dummy,  .update = cm_crop_update, .icon_type = IT_ALWAYS_ON,
@@ -4000,6 +4127,7 @@ int crop_x5_test_end(void)
 static unsigned int crop_rec_polling_cbr(unsigned int unused)
 {
     cm_sync();   /* CM4: efektivni hodnoty (Crop mood ma prednost) */
+    if (!CROP_PRESET_MENU && patch_active != 1 && (crop_diso_hk() ? 1 : 0) != (patch_active == 2 ? 1 : 0)) update_patch();   /* DIS2: Dual ISO zapnut/vypnut v 3x3 / OFF (haky presetu nikdy z pollingu) */
     if (lv && gui_menu_shown() && crop_zm) { crop_zm = 0; cm_sync(); }   /* FX178: ML menu z 5×/10× ⇒ po zavreni cm_lv_apply (sada zpet) ⇒ cely zaber */
     if (lv && gui_menu_shown() && !crop_menu_run) crop_a1_hold = 1;   /* FX170: menu ⇒ po zavreni cm_lv_apply / zoom bounce (lv_dirty) — a1 do te doby nespoustet (lvfix ho pod menu zastavi) */
     if (gui_menu_shown()) cm_menu_was_shown = 1;
@@ -4434,6 +4562,15 @@ static unsigned int raw_info_update_cbr(unsigned int unused)
     return 0;
 }
 
+/* DIS1: stav zaznamu mlv_lite pres jeho rozhrani CBR (mlv_rec_interface.h; pole registrace je .bss mlv_lite ⇒ poradi initu modulu nevadi) */
+extern WEAK_FUNC(ret_0) uint32_t mlv_rec_register_cbr(uint32_t event, void (*cbr)(uint32_t, void *, void *), void *ctx);
+#define DIS_EV_STOPPED   (1U << 3)   /* MLV_REC_EVENT_STOPPED */
+#define DIS_EV_PREPARING (1U << 7)   /* MLV_REC_EVENT_PREPARING (pred raw_update_params/cernou a pred 1. snimkem) */
+static void crop_diso_rec_cbr(uint32_t event, void *ctx, void *hdr)
+{
+    if (event & DIS_EV_PREPARING) { crop_diso_prep_t = get_ms_clock(); crop_diso_prep = 1; }
+    if (event & DIS_EV_STOPPED) crop_diso_prep = 0;
+}
 static unsigned int crop_rec_init()
 {
     cm_sync();   /* CM4: efektivni hodnoty z configu PRED hooky */
@@ -4516,6 +4653,7 @@ static unsigned int crop_rec_init()
     menu_add("Movie", ratios_menu, COUNT(ratios_menu));
     if (is_5D3) { menu_add("Movie", cm_menu, COUNT(cm_menu)); cm_move_to_top(); }   /* CM4 */
     lvinfo_add_items (info_items, COUNT(info_items));
+    mlv_rec_register_cbr(DIS_EV_PREPARING | DIS_EV_STOPPED, crop_diso_rec_cbr, 0);   /* DIS1: zaznam od PREPARING (bez mlv_lite = ret_0) */
     
     return 0;
 }
@@ -4550,6 +4688,8 @@ MODULE_CONFIG(isoaverage)
 MODULE_CONFIG(isoauto)
 MODULE_CONFIG(isoclimb)
 MODULE_CONFIG(zoomaid)
+MODULE_CONFIG(crop_diso_lv)   /* DIS1 */
+MODULE_CONFIG(crop_diso_tb)
 MODULE_CONFIGS_END()
 
 MODULE_CBRS_START()
