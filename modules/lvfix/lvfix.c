@@ -299,6 +299,7 @@ static inline int lvfix_tgt13(void)   /* PL79/PL81: aktivni jen pri 1x3; cil = a
 extern int __attribute__((weak)) crop_x5_w;
 extern int __attribute__((weak)) crop_x5_w_req;
 static volatile uint32_t x5t_w = 0;   /* sirka, pro kterou jsou te2 radky prepsane */
+volatile uint32_t lvfix_te2w = 0;     /* FX178: zrcadlo x5t_w pro crop_rec (prechod do nativniho 5× ceka na te2 nativ) */
 /* X5T2: podporovane sirky developu (W_SET + pyr_emu.py emulace Canon FUN_0050c464 pro SSLT W+16). 3264 = cely zaznam: develop 769·6528 B = 5,0 MB
  * > nativni sel 0xD 0x4A2000 ⇒ pya_apply presune A/B na FIRE oblasti DEVA_BASE 0x4C580000 / DEVB_BASE 0x51680000 (0x880000, kanarek B1469):
  * l1 = +0x178 lo (lvlW1 − 12), pad = slova +0x60/+0x94/+0xC8/+0xFC/+0x130 slotu SSDEV, te2 H decim/frakce, V decim/frakce, platno inst2, vystup LCD. */
@@ -810,7 +811,8 @@ extern volatile int __attribute__((weak)) crop_x5_8024, crop_x5_hy1, crop_x5_a1w
 static void x5at_put(const char *t);   /* FX157: dopredna deklarace (definice nize) */
 extern int GetBatteryLevel(void);      /* FX157: hlavicka testeru (extern i u FX95 nize) */
 extern volatile int __attribute__((weak)) crop_f10, crop_x5_wn10;
-extern int __attribute__((weak)) crop_zi_ret;   /* FX177 (crop_rec): skryti Canon indikatoru zoomu v 1x1 */   /* FX171 F10 (crop_rec): okno X5C1 v x10, citac haku s potlacenou sadou */
+extern int __attribute__((weak)) crop_zi_ret;
+extern volatile int __attribute__((weak)) crop_zm, crop_zm_req, crop_zm_n, crop_zm_t, crop_menu_run, crop_nb_n;   /* FX178 (crop_rec): rezim zoomu, menu bez bounce */   /* FX177 (crop_rec): skryti Canon indikatoru zoomu v 1x1 */   /* FX171 F10 (crop_rec): okno X5C1 v x10, citac haku s potlacenou sadou */
 static void x5_l1(int on) { if (&crop_edo_once) crop_edo_once = on ? 1 : 0; if (&crop_edo_n1) crop_edo_n1 = 0; if (&crop_edo_skip) crop_edo_skip = 0; }
 static int x5_l1_get(void) { return &crop_edo_once ? (int)crop_edo_once : -1; }
 static void l2_log(const char *tag)   /* FX169: stav paky L2 crop_rec + citace */
@@ -7611,6 +7613,8 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX177 x5 indikator ret %d (ROM %x)", &crop_zi_ret ? crop_zi_ret : -1, (unsigned)MEM(0xFF637D74u));
     if (r > n - 1) r = n - 1;
+    r += snprintf(b + r, n - r, " | FX178 a1 pod menu %d, diag haky %d", &crop_menu_run ? crop_menu_run : -1, (int)LVFIX_DIAG);
+    if (r > n - 1) r = n - 1;
     return r + kg_text(b + r, n - r);
 }
 /* volat z rl_task (fg_owner = rl_task): v okne vypinani hned zapsat nove operace */
@@ -7975,7 +7979,11 @@ static void be_install(void)
 {
     be_addr_init();
     void (*const h[6])(uint32_t *, uint32_t *, uint32_t) = { be_h0, be_h1, be_h2, be_h3, be_h4, be_h5 };
+#if LVFIX_DIAG   /* FX178: 4 diagnosticke haky (jen zaznam udalosti boot screen) za LVFIX_DIAG — FX177 [M] „sloty volne 0“ v dobe initu ui; 3 funkcni nopy PL47 zustavaji */
     for (int i = 0; i < 6; i++) if (i != 2 && i != 4) be_ret[i] = patch_hook_function(be_addr[i], MEM(be_addr[i]), h[i], "lvfix: boot blik diag");
+#else
+    (void)h;
+#endif
     be_nop_ret[0] = patch_instruction(be_addr[2], MEM(be_addr[2]), 0xE12FFF1Eu, "lvfix boot: clrscr = nop");
     be_nop_ret[1] = patch_instruction(be_addr[4], MEM(be_addr[4]), 0xE12FFF1Eu, "lvfix boot: canon fb enable = nop");
     be_nop_ret[2] = patch_instruction(BE_NOTIFYBOX, MEM(BE_NOTIFYBOX), 0xE12FFF1Eu, "lvfix boot: NotifyBox = nop");
@@ -9762,11 +9770,12 @@ static void a1a_log_stop(void)
              (unsigned)a1s_rb1, &crop_x5_a1win ? crop_x5_a1win : -1, lv ? 1 : 0, LV_PAUSED ? 1 : 0, (int)lv_dispsize, (int)a1a_non, (int)a1a_nstop, (int)a1a_nkill);
     a1a_put(b);
     {   static char c2[900];   /* FX172: sada + cas RD (1635 = G8, 1636 = plochy) + a1T (dlazdice, poradi, vystup, kopie) */
-        snprintf(c2, sizeof(c2), "t=%d FX172 a1 sada %d: RD %d..%d us | a1T RD L %d R %d | AW7->RD %d..%d us ord ok %d bad %d | dq A %d/%d/%d B %d/%d/%d | kopie ok %d to %d skip %d fail %d stara %d %d..%d us posl %d zamek max %d | uloha kopie alive %d konce %d | dump %d | FX173 kopie %s casnych %d | LCD cte %d zavod %d (%d..%d us po AW) | sutr %d iso %d | cerna %d | FX175 cerny start %d (naplneni %d, zahozeni %d)\n",
+        snprintf(c2, sizeof(c2), "t=%d FX172 a1 sada %d: RD %d..%d us | a1T RD L %d R %d | AW7->RD %d..%d us ord ok %d bad %d | dq A %d/%d/%d B %d/%d/%d | kopie ok %d to %d skip %d fail %d stara %d %d..%d us posl %d zamek max %d | uloha kopie alive %d konce %d | dump %d | FX173 kopie %s casnych %d | LCD cte %d zavod %d (%d..%d us po AW) | sutr %d iso %d | cerna %d | FX175 cerny start %d (naplneni %d, zahozeni %d) | FX178 zoom 5x %d (%d ms) menu bez bounce %d zi %d\n",
                  (int)get_ms_clock(), (int)x5a1_wt, (int)e3_rdmin, (int)e3_rdmax, (int)a1t_rd[0], (int)a1t_rd[1], (int)a1t_dtmin, (int)a1t_dtmax, (int)a1t_ord_ok, (int)a1t_ord_bad,
                  (int)a1t_dq[0][0], (int)a1t_dq[0][1], (int)a1t_dq[0][2], (int)a1t_dq[1][0], (int)a1t_dq[1][1], (int)a1t_dq[1][2],
                  (int)x5cp_n, (int)x5cp_to, (int)x5cp_skip, (int)x5cp_fail, (int)x5cp_stale, (int)x5cp_min, (int)x5cp_max, (int)x5cp_last, (int)x5cp_lk_max, (int)x5cp_alive, (int)x5cp_nq, (int)a1t_dumpn,
-                 x5a1_wt != 1636u ? "-" : a1t_mode ? "CASNA" : "POZDNI", (int)a1t_kne, (int)a1t_gr, (int)a1t_race, (int)a1t_grdmin, (int)a1t_grdmax, (int)lens_info.raw_shutter, (int)lens_info.raw_iso, (int)a1t_nclr, (int)a1t_nblk, (int)a1t_nfill, (int)a1t_ninv);
+                 x5a1_wt != 1636u ? "-" : a1t_mode ? "CASNA" : "POZDNI", (int)a1t_kne, (int)a1t_gr, (int)a1t_race, (int)a1t_grdmin, (int)a1t_grdmax, (int)lens_info.raw_shutter, (int)lens_info.raw_iso, (int)a1t_nclr, (int)a1t_nblk, (int)a1t_nfill, (int)a1t_ninv,
+                 &crop_zm_n ? crop_zm_n : -1, &crop_zm_t ? crop_zm_t : -1, &crop_nb_n ? crop_nb_n : -1, &crop_zi_ret ? crop_zi_ret : -1);
         a1a_put(c2); }
 }
 /* FX172: 1× za zapnuti (paka a1t_dump) po 10 s a1T vypis bufferu vystupu, do ktereho se prave nepise (DEVA/DEVB + 0x2000, 3264×608 UYVY = 3,97 MB) ⇒ sev/zarovnani pulek
@@ -9782,7 +9791,7 @@ static void a1t_dump_file(void)
 static void a1t_fill_blk(void)   /* FX175: cerny snimek pro LCD v zive fazi (UYVY Y 16, U/V 128), ~4 MB necachovane, z rl_task; v 3.3K oblast nikdo jiny nepouziva */
 {
     volatile uint32_t *p = (volatile uint32_t *)A1T_BLK;
-    for (uint32_t k = 0; k < A1T_BLK_SZ / 4u; k++) p[k] = 0x10801080u;
+    for (uint32_t k = 0; k < A1T_BLK_SZ / 4u; k++) p[k] = 0x00000000u;
     a1t_nfill++;
 }
 static void a1t_clear_r(void)
@@ -9790,7 +9799,7 @@ static void a1t_clear_r(void)
     for (uint32_t b = 0; b < 2u; b++) {
         volatile uint32_t *p = (volatile uint32_t *)((b ? DEVB_BASE_X5 : DEVA_BASE_X5) + 0x2000u + 3264u);
         for (uint32_t r = 0; r < 608u; r++, p += 6528u / 4u)
-            for (uint32_t k = 0; k < 3264u / 4u; k++) p[k] = 0x10801080u;
+            for (uint32_t k = 0; k < 3264u / 4u; k++) p[k] = 0x00000000u;
     }
     a1t_nclr++;
 }
@@ -9823,7 +9832,7 @@ static void a1a_tick(uint32_t now)
          * cerny snimek zahodit a NEPSAT; jiny rezim (1x3 FIRE) ji taky prepisuje ⇒ znovu naplnit az za behu LV v 3.3K. */
         if (!full || !lvrun) { if (a1t_blk_ok) a1t_ninv++; a1t_blk_ok = 0; }
         else if (!a1t_blk_ok && a1t_blank) { a1t_fill_blk(); a1t_blk_ok = 1; }
-        if (!(lv && !LV_PAUSED && lv_dispsize == 5 && !RECORDING) || gui_menu_shown()) a1t_blk_until = now + 8000u;   /* okno 8 s od zacatku x5 zive faze / zavreni menu */
+        if (!(lv && !LV_PAUSED && lv_dispsize == 5 && !RECORDING) ) a1t_blk_until = now + 8000u;   /* okno 8 s od zacatku x5 zive faze / zavreni menu */
         a1t_full_ok = (a1a_st == A1A_ON && e3_done >= 2u) ? 1u : 0u; }
     if (a1a_lst && now - a1a_lst >= 200u) { a1a_lst = 0; a1a_log_stop(); }
     const uint32_t lvok = (lv && !LV_PAUSED && lv_dispsize == 5 && !RECORDING) ? 1u : 0u;
@@ -9847,7 +9856,7 @@ static void a1a_tick(uint32_t now)
         }
         if (a1a_st == A1A_ON) {
             if (!a1a_tf && e3_done) a1a_tf = now;
-            uint32_t w = (gui_menu_shown() ? 1u : 0u) | (hold ? 2u : 0u) | (a1a_kreq ? 4u : 0u) | (!mode ? 8u : 0u) | (x5at_busy ? 16u : 0u) | (ps.on ? 32u : 0u);
+            uint32_t w = ((gui_menu_shown() && !(&crop_menu_run && crop_menu_run)) ? 1u : 0u) | (hold ? 2u : 0u) | (a1a_kreq ? 4u : 0u) | (!mode ? 8u : 0u) | (x5at_busy ? 16u : 0u) | (ps.on ? 32u : 0u);
             if (w) { a1a_why = w; a1a_st = A1A_STOP; a1a_tsr = (a1a_kreq && a1a_tk) ? a1a_tk : now; a1a_kreq = 0; a1a_tk = 0; }
             else if (!a1a_logon && e3_done >= 24u) { a1a_logon = 1; a1a_log_on(now); }
             else if (a1t_dump && !a1t_dumped && x5a1_wt == 1636u && e3_done >= 240u && x5_cur_t <= 1u) { a1t_dumped = 1; a1t_dump_file(); }   /* FX172: 1× za zapnuti */
@@ -9865,7 +9874,7 @@ static void a1a_tick(uint32_t now)
     if (!lvok) { a1a_tc = 0; a1a_lvok = 0; a1a_nfail = 0; if (a1a_st == A1A_FAULT) a1a_st = A1A_WAIT; return; }
     if (!a1a_lvok) { a1a_lvok = 1; a1a_tlv = now; }
     if (a1a_st == A1A_FAULT) return;
-    if (gui_menu_shown() || hold || a1a_kreq || ps.on) { a1a_kreq = 0; a1a_tk = 0; a1a_tc = 0; return; }
+    if ((gui_menu_shown() && !(&crop_menu_run && crop_menu_run)) || hold || a1a_kreq || ps.on) { a1a_kreq = 0; a1a_tk = 0; a1a_tc = 0; return; }   /* FX178: start i pod menu */
     if (!a1a_tc) { a1a_tc = now ? now : 1u; return; }
     if (now - a1a_tc < a1a_settle) return;
     a1a_begin(now);
@@ -10548,8 +10557,14 @@ static unsigned int lvfix_keypress(unsigned int key)   /* PL83 zamek „Saving�
 {
     if (ps.on || (ps.ui_lock && key)) return 1;   /* sezeni / obrazovka Loading prehravace: klavesy patri lvplay */
     if ((key == MODULE_KEY_LV || key == MODULE_KEY_REC) && !gui_menu_shown() && rr_busy((uint32_t)get_ms_clock())) { NotifyBox(1200, RR_TEXT); return 0; }   /* PL83/PL84 */
+    if (lv && !gui_menu_shown() && is_movie_mode() && &crop_zm && crop_zm && (key == MODULE_KEY_LV || key == MODULE_KEY_REC)) { a1a_nrec++; NotifyBox(2000, "3.3K: REC not available yet"); return 0; }   /* FX178: 5×/10× */
     if (lv && !gui_menu_shown() && is_movie_mode() && x5_full(x5_act())) {   /* FX170 I2: „3.3K full“ — jen priznaky (pravidlo 4), cekani a uklid dela automat v rl_task */
-        if (key == MODULE_KEY_LV || key == MODULE_KEY_REC) { a1a_nrec++; NotifyBox(2000, "3.3K full: REC not available yet"); return 0; }   /* REC az R0/R2 */
+        if (key == MODULE_KEY_LV || key == MODULE_KEY_REC) { a1a_nrec++; NotifyBox(2000, "3.3K: REC not available yet"); return 0; }   /* REC az R0/R2 */
+        if (key == MODULE_KEY_PRESS_ZOOMIN && lv_dispsize == 5 && &crop_zm_req && &crop_zm && !crop_zm) {   /* FX178: celý záběr ⇒ nativni 5× (crop_rec); klavesa Canonu NEjde */
+            crop_zm_req = 1; a1a_kkey = key; a1a_tk = (uint32_t)get_ms_clock() | 1u; a1a_kreq = 1;
+            if (a1e_on) a1e_stop_req();
+            return 0;
+        }
         if (a1a_en && (key == MODULE_KEY_MENU || key == MODULE_KEY_PLAY || key == MODULE_KEY_PRESS_ZOOMIN)) {
             a1a_kkey = key; a1a_tk = (uint32_t)get_ms_clock() | 1u; a1a_kreq = 1;
             if (a1e_on) a1e_stop_req();   /* hak STOP x5 dobehne snimek (e2_finish) driv, nez Canon LV zastavi / prepne zoom */

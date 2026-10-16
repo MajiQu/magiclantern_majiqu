@@ -2241,6 +2241,11 @@ volatile int crop_x5_hy1 = 0;
  * crop_a1_hold / crop_a1_live = rozhrani pro automat lvfix (FX170 I2): crop_a1_hold 1 = a1 nespoustet / zastavit (od otevreni ML menu do konce zoom bounce po jeho zavreni
  * (polling lv_dirty) a pred kazdym restartem LV / zoomem crop_rec); crop_a1_live 1 = lvfix prave smeruje HW cestu a1. Hold vychozi 1: po startu prijde zoom bounce lv_dirty (CM9). */
 volatile int crop_x5_a1win = 0, crop_a1_hold = 1, crop_a1_live = 0;
+/* FX178 (user 16.10.): crop_zm = rezim zoomu z celeho zaberu (nativni Canon 5× / 10×, sada 0, indikator zoomu videt) — od lupy v celem zaberu (lvfix crop_zm_req) do navratu
+ * pres x1; crop_menu_run 1 = a1 bezi i pod ML menu (zadny hold pri otevreni) a po zavreni menu v 1x1 bez zmeny zadny zoom bounce (jako 1x3 FIRE). Citace crop_zm_n/t, crop_nb_n. */
+volatile int crop_zm = 0, crop_zm_req = 0, crop_zm_n = 0, crop_zm_t = 0, crop_menu_run = 1, crop_nb_n = 0;
+extern volatile uint32_t __attribute__((weak)) lvfix_te2w;   /* lvfix: sirka, pro kterou jsou prave te2 radky x5 (0 = nativ) */
+static int cm_lvd_menu = 0;   /* FX178: lv_dirty nastavil otevreny ML menu (ne start LV) */
 static void cm_a1_off(void)   /* FX170: a1 (lvfix) zastavit pred restartem LV / zoomem — hold 1 (lvfix STOP do ~100 ms + dobehnuti snimku), cekat <= 400 ms na crop_a1_live 0 */
 {
     crop_a1_hold = 1;
@@ -3068,7 +3073,7 @@ static volatile int cm_play_ovr = 0;
 int crop_zi_ret = -99;
 static void zi_apply(void)
 {
-    const int want = is_5D3 && cm_mode == 3 && !cm_play_ovr;
+    const int want = is_5D3 && cm_mode == 3 && !cm_play_ovr && !crop_zm && lv_dispsize != 10;   /* FX178: v rezimu zoomu (5×/10×) indikator Canonu videt */
     if (want && crop_zi_ret != 0) crop_zi_ret = patch_instruction(ZI_ADDR, ZI_ORIG, ZI_NEW, "crop_rec: hide Canon zoom indicator in 1x1");
     else if (!want && crop_zi_ret == 0) { unpatch_memory(ZI_ADDR); crop_zi_ret = -99; }
 }
@@ -3076,7 +3081,7 @@ static void cm_sync(void)
 {
     zi_apply();   /* FX177 */
     {   int wt = (cm_x5w >= 1 && cm_x5w <= 31) ? cm_x5wt[cm_x5w] : 0;   /* FX168: preset „3.3K full“ (CM_P11.x5w) — test (cm_x5w_ovr) ma prednost */
-        crop_x5_w_req = (!cm_play_ovr && cm_mode == 3) ? (cm_x5w_ovr ? wt : (CM_P11.x5w ? ((CM_P11.x5w == 1635 && cm_fr) ? 1636 : CM_P11.x5w) : wt)) : 0; }   /* FX161: + 1634/1635 (index 30/31, tester) */   /* FX160: + 1632 (index 29, tester) */   /* X5T1/X5T7/X5T8 */
+        crop_x5_w_req = (!cm_play_ovr && cm_mode == 3) ? (cm_x5w_ovr ? wt : (crop_zm ? 0 : CM_P11.x5w ? ((CM_P11.x5w == 1635 && cm_fr) ? 1636 : CM_P11.x5w) : wt)) : 0; }   /* FX161: + 1634/1635 (index 30/31, tester) */   /* FX160: + 1632 (index 29, tester) */   /* X5T1/X5T7/X5T8 */
     if (cm_play_ovr == 1 || cm_play_ovr == 3) {   /* PX1: prehravac 1x3 klipu = 5.7K 2.46 (6804 0x0962011B, jen tam FIRE prehravac);
                                                  * CM53 (08.10.): 3 = 1x3 16:9 (4.1K klip) ⇒ ratios 3 ⇒ lvfix LCD geometrie FX62 (720×399) jako LV nahled */
         crop_preset_index = 1; ratios = cm_play_ovr == 3 ? 3 : 0; set_25fps = 0; bitdepth = bitdepth_cfg; return;
@@ -3927,11 +3932,13 @@ int crop_x5_test_end(void)
 static unsigned int crop_rec_polling_cbr(unsigned int unused)
 {
     cm_sync();   /* CM4: efektivni hodnoty (Crop mood ma prednost) */
-    if (lv && gui_menu_shown()) crop_a1_hold = 1;   /* FX170: menu ⇒ po zavreni cm_lv_apply / zoom bounce (lv_dirty) — a1 do te doby nespoustet (lvfix ho pod menu zastavi) */
+    if (lv && gui_menu_shown() && crop_zm) { crop_zm = 0; cm_sync(); }   /* FX178: ML menu z 5×/10× ⇒ po zavreni cm_lv_apply (sada zpet) ⇒ cely zaber */
+    if (lv && gui_menu_shown() && !crop_menu_run) crop_a1_hold = 1;   /* FX170: menu ⇒ po zavreni cm_lv_apply / zoom bounce (lv_dirty) — a1 do te doby nespoustet (lvfix ho pod menu zastavi) */
     if (gui_menu_shown()) cm_menu_was_shown = 1;
     else if (cm_menu_was_shown) { cm_menu_was_shown = 0; cm_lv_apply(0); }   /* CM9 */
     if (cm_confirm) { cm_confirm = 0; if (gui_menu_shown()) cm_lv_apply(1); }   /* CM23 */
     if (!lv) cm_lv_ratios = ratios;                /* CM23: start LV pouzije aktualni pomer */
+    if (!lv && crop_zm) { crop_zm = 0; cm_sync(); }   /* FX178: Canon MENU / PLAY ⇒ konec rezimu zoomu */
     if (!lv) crop_x5_w = crop_x5_w_req;            /* X5T1 */
     if (cm_exit_ov && gui_menu_shown() && (int)get_ms_clock() - cm_exit_ov > 1000) cm_exit_ov = 0;   /* CM40: menu nezavrel */
     if (!gui_menu_shown() && !cm_exit_ov) cm_menu_applied = 0;   /* menu zavrene (a odchod vyrizen) */
@@ -4017,6 +4024,7 @@ if (CROP_PRESET_MENU == CROP_PRESET_1x3 || CROP_PRESET_MENU == CROP_PRESET_anamo
     if (lv && menu_shown)
     {
         lv_dirty = 1;
+        cm_lvd_menu = 1;   /* FX178 */
     }
     
     if (!lv || menu_shown || RECORDING_RAW)
@@ -4028,6 +4036,11 @@ if (CROP_PRESET_MENU == CROP_PRESET_1x3 || CROP_PRESET_MENU == CROP_PRESET_anamo
         return CBR_RET_CONTINUE;
     }
     
+    if (lv_dirty && cm_lvd_menu && crop_menu_run && cm_mode == 3 && !cm_play_ovr && !crop_zm && lv_dispsize == 5 && !cm_change_pending())
+    {   /* FX178: po zavreni ML menu v 1x1 bez zmeny ⇒ zadny zoom bounce (a1 bezi dal, okamzity navrat jako 1x3 FIRE); zmena ⇒ cm_lv_apply (vyse) */
+        lv_dirty = 0; crop_nb_n++;
+    }
+    cm_lvd_menu = 0;
     if (lv_dirty)
     {
         /* do we need to refresh LiveView? */
@@ -4049,6 +4062,25 @@ if (CROP_PRESET_MENU == CROP_PRESET_1x3 || CROP_PRESET_MENU == CROP_PRESET_anamo
             }
         }
         lv_dirty = 0;
+    }
+    if (crop_zm_req)
+    {   /* FX178: lupa v celem zaberu (lvfix zablokoval klavesu) ⇒ nativni Canon 5× (sada 0): a1 stop, indikator zobrazit, te2 nativ, bounce */
+        crop_zm_req = 0;
+        if (lv && lv_dispsize == 5 && cm_mode == 3 && !cm_play_ovr && CM_P11.x5w && !RECORDING && !crop_zm)
+        {
+            int t0 = get_ms_clock();
+            cm_a1_off();
+            crop_zm = 1; cm_sync();   /* req 0 + zi_apply (unpatch ⇒ „x5“ videt) */
+            for (int i = 0; i < 40 && &lvfix_te2w && lvfix_te2w != (uint32_t)crop_x5_w_req; i++) msleep(10);   /* lvfix te2 tick (10×/s) prepise radky na nativ */
+            crop_x5_w = crop_x5_w_req;
+            info_led_on();
+            gui_uilock(UILOCK_EVERYTHING);
+            set_zoom(1);
+            set_zoom(5);
+            gui_uilock(UILOCK_NONE);
+            info_led_off();
+            crop_zm_n++; crop_zm_t = get_ms_clock() - t0;
+        }
     }
     crop_a1_hold = 0;   /* FX170: LV bezi, menu zavrene, zoom bounce po menu (lv_dirty) hotovy ⇒ lvfix smi a1 (po svem ustaleni) */
     
@@ -4120,6 +4152,9 @@ if (CROP_PRESET_MENU == CROP_PRESET_1x3 || CROP_PRESET_MENU == CROP_PRESET_anamo
     
     if ((CROP_PRESET_MENU == CROP_PRESET_CENTER_Z || CROP_PRESET_MENU ==  CROP_PRESET_33K) && lv_dispsize == 1)
     {
+        if (crop_zm) { crop_zm = 0; cm_sync(); }   /* FX178: 10× → x1 ⇒ konec rezimu zoomu (sada zpet, indikator skryt) pred navratem do x5 */
+        zi_apply(); crop_x5_w = crop_x5_w_req;
+        for (int i = 0; i < 40 && &lvfix_te2w && lvfix_te2w != (uint32_t)crop_x5_w_req; i++) msleep(10);   /* FX178: te2 radky cilove sady pred initem x5 */
         info_led_on();
         gui_uilock(UILOCK_EVERYTHING);
         int old_zoom = lv_dispsize;
