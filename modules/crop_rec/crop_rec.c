@@ -3050,16 +3050,22 @@ typedef struct { const char * name; int ai; const char * as; int h; int x5w; int
  * a orezy 2.39 / 2.35 zatim pryc (vratit = radky { "3.3K 16:9", 10, "16:9", 1836, 0 }, { "3.3K 2.39", 5, "2.39:1", 1366, 0 }, { "3.3K 2.35", 6, "2.35:1", 1388, 0 }). */
 /* FX191 (user 16.10.: „ostatni mody do Crop mood, rovnou rozliseni, cropy“): 3.3K a 3K = cteni 3.3K x5 (crop_rec 33K), zaznam = vycentrovany orez mlv_lite (sirka + pomer);
  * 2K = totez cteni + sada 1641 (plny nahled 1:1, kazdy radek); 3.5K = CENTER_Z x5 (nahled zatim nativni stred). Vyska = calc_res_y mlv_lite (sirka·den/num + 1, suda). */
-static const cm_p11_t cm_p11t[] = {
-    { "3.3K 16:9", 10, "16:9",   1836, 1635, 3264, 11, "5796", 3, "full frame (Preview: Fast / Full / Half)" },
-    { "3.3K 2.39",  5, "2.39:1", 1366, 1635, 3264, 11, "5796", 3, "full 16:9 area shown, record 2.39 (Preview: Fast / Full / Half)" },
-    { "3.3K 2.35",  6, "2.35:1", 1388, 1635, 3264, 11, "5796", 3, "full 16:9 area shown, record 2.35 (Preview: Fast / Full / Half)" },
-    { "3K 16:9",   10, "16:9",   1728, 1635, 3072,  8, "3072", 3, "3.3K area shown (~6% wider than record)" },
-    { "3K 2.39",    5, "2.39:1", 1286, 1635, 3072,  8, "3072", 3, "3.3K 16:9 area shown, record 3K 2.39" },
-    { "3K 2.35",    6, "2.35:1", 1308, 1635, 3072,  8, "3072", 3, "3.3K 16:9 area shown, record 3K 2.35" },
-    { "2K 16:9",   10, "16:9",   1080, 1641, 1920,  4, "1920", 3, "full frame 1:1, every row" },
-    { "3.5K 2.39",  5, "2.39:1", 1472,    0, 3520,  9, "3520", 5, "centre 1:1 only (full-frame preview later)" },
-    { "3.5K 2.35",  6, "2.35:1", 1498,    0, 3520,  9, "3520", 5, "centre 1:1 only (full-frame preview later)" },
+static const cm_p11_t cm_p11t[] = {   /* FX192: poradi = CHOICES polozky Preset 1x1 (index = ulozeny cm_p11; 0 = 3.3K 16:9 beze zmeny) */
+    { "3.3K 16:9", 10, "16:9", 1836, 1635, 3264, 11, "5796", 3, "full frame (Preview: Fast / Full / Half)" },
+    { "3.3K 2.39", 5, "2.39:1", 1366, 1635, 3264, 11, "5796", 3, "full 16:9 area shown, record 2.39 (Preview: Fast / Full / Half)" },
+    { "3.3K 2.35", 6, "2.35:1", 1388, 1635, 3264, 11, "5796", 3, "full 16:9 area shown, record 2.35 (Preview: Fast / Full / Half)" },
+    { "3.5K 2.39", 5, "2.39:1", 1472, 0, 3520, 9, "3520", 5, "centre 1:1 only (full-frame preview later)" },
+    { "3.5K 2.35", 6, "2.35:1", 1498, 0, 3520, 9, "3520", 5, "centre 1:1 only (full-frame preview later)" },
+    { "3K 16:9", 10, "16:9", 1728, 1635, 3072, 8, "3072", 3, "3.3K area shown (~6% wider than record)" },
+    { "3K 2.39", 5, "2.39:1", 1286, 1635, 3072, 8, "3072", 3, "3.3K 16:9 area shown, record 3K 2.39" },
+    { "3K 2.35", 6, "2.35:1", 1308, 1635, 3072, 8, "3072", 3, "3.3K 16:9 area shown, record 3K 2.35" },
+    { "2.8K 16:9", 10, "16:9", 1620, 1635, 2880, 7, "2880", 3, "3.3K area shown (~13% wider than record)" },
+    { "2.8K 2.39", 5, "2.39:1", 1206, 1635, 2880, 7, "2880", 3, "3.3K 16:9 area shown, record 2.8K 2.39" },
+    { "2.8K 2.35", 6, "2.35:1", 1226, 1635, 2880, 7, "2880", 3, "3.3K 16:9 area shown, record 2.8K 2.35" },
+    { "2.5K 16:9", 10, "16:9", 1440, 1635, 2560, 6, "2560", 3, "3.3K area shown (~27% wider than record)" },
+    { "2.5K 2.39", 5, "2.39:1", 1072, 1635, 2560, 6, "2560", 3, "3.3K 16:9 area shown, record 2.5K 2.39" },
+    { "2.5K 2.35", 6, "2.35:1", 1090, 1635, 2560, 6, "2560", 3, "3.3K 16:9 area shown, record 2.5K 2.35" },
+    { "2K 16:9", 10, "16:9", 1080, 1641, 1920, 4, "1920", 3, "full frame 1:1, every row" },
 };   /* FX174: nahled Fast (1635) / Full res (1636 a1T) volbou „Preview“ (cm_fr) */   /* FX168 I1: sada V624 (1632×608, a1 = cely zaber od I2) */
 #define CM_P11_N ((int)(sizeof(cm_p11t) / sizeof(cm_p11t[0])))
 #ifndef CROP_X5_TESTMENU
@@ -3219,7 +3225,9 @@ static MENU_UPDATE_FUNC(cm_main_update)
     if (!cm_mode) { MENU_SET_VALUE("OFF"); MENU_SET_ENABLED(0); MENU_SET_HELP("OFF = sensor set by the old Presets menu."); return; }
     /* podmenu jen pro rezim (jako EOSM) */
     struct menu_entry * c = cm_menu[0].children;
-    c[1].shidden = (cm_mode != 1 && cm_mode != 3);   /* CM51: Aspect ratio VIDET (1x3, CM54 i 1x1), ale jen pro cteni — pomer dava preset */
+    c[0].shidden = (cm_mode == 3);   /* FX192: Preset 1x3 (seznam cm_p13) */
+    c[1].shidden = (cm_mode != 3);   /* FX192: Preset 1x1 (seznam cm_p11t) */
+    c[2].shidden = (cm_mode != 1 && cm_mode != 3);   /* Preview (FX174; FX192 index 2) */   /* CM51: Aspect ratio VIDET (1x3, CM54 i 1x1), ale jen pro cteni — pomer dava preset */
     if (cm_mode == 3) {   /* CM54 */
         MENU_SET_VALUE("%s 1x1", CM_P11.name);   /* FX191 */
         MENU_SET_ENABLED(1);
@@ -3252,6 +3260,24 @@ static MENU_UPDATE_FUNC(cm_preset_update)
     else { MENU_SET_VALUE("5.7K %s", cm_arn[cm_ar & 3]); MENU_SET_WARNING(MENU_WARN_ADVICE, "Not in the tested list - choose a preset."); }
     cm_help(info);
     if (!cm_mode) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Crop mood is OFF.");
+}
+static MENU_SELECT_FUNC(cm_p11_select)   /* FX192: 1x1 Preset jako seznam (pickbox jako Preview) — poradi = cm_p11t */
+{
+    (void)priv;
+    int k = ((unsigned)cm_p11 < (unsigned)CM_P11_N ? cm_p11 : 0) + delta;
+    while (k < 0) k += CM_P11_N;
+    while (k >= CM_P11_N) k -= CM_P11_N;
+    cm_p11 = k; cm_x5w_ovr = 0;   /* FX168: volba uzivatele ruci testovaci prepsani */
+    cm_sync();
+    cm_mlv_set();
+}
+static MENU_UPDATE_FUNC(cm_p11_update)   /* FX192 */
+{
+    MENU_SET_VALUE("%s", CM_P11.name);
+    cm_help11(info);
+    if (cm_mode != 3) { MENU_SET_ENABLED(0); return; }
+    MENU_SET_ENABLED(1);
+    if (crop_x5_w != crop_x5_w_req) MENU_SET_RINFO("on LV restart");
 }
 static MENU_SELECT_FUNC(cm_preset_select)   /* CM50: listovani tabulkou cm_p13 (jen 1x3) */
 {
@@ -3372,6 +3398,10 @@ static struct menu_entry cm_menu[] =
             { .name = "Preset",       .priv = &cm_preset, .max = 1, .select = cm_preset_select, .update = cm_preset_update, .icon_type = IT_DICE,
               .choices = CHOICES("5.7K 2.46", "4.1K 16:9"),   /* CM51: seznam jako Crop mood OFF/1x3/3x3 — MUSI odpovidat cm_p13[] */
               .help = "Resolution and aspect ratio of the selected mode (tested presets only)." },   /* CM50 */
+            { .name = "Preset",       .priv = &cm_p11,    .max = 14, .select = cm_p11_select, .update = cm_p11_update, .icon_type = IT_DICE,
+              .choices = CHOICES("3.3K 16:9", "3.3K 2.39", "3.3K 2.35", "3.5K 2.39", "3.5K 2.35", "3K 16:9", "3K 2.39", "3K 2.35", "2.8K 16:9", "2.8K 2.39", "2.8K 2.35", "2.5K 16:9", "2.5K 2.39", "2.5K 2.35", "2K 16:9"),   /* FX192: 1x1 — MUSI odpovidat cm_p11t */
+              .help = "1x1: every sensor pixel (centre crop of the sensor). Resolution and aspect ratio.",
+              .help2 = "3.3K / 3K / 2.8K / 2.5K: same 3.3K x5 readout, smaller record crop. 2K: full 1:1 preview. 3.5K: centre preview for now." },
             { .name = "Preview",      .priv = &cm_fr,     .max = 2, .select = cm_fr_select, .update = cm_fr_update, .icon_type = IT_DICE,
               .choices = CHOICES("Fast", "Full", "Half"),
               .help = "Full-frame preview. Fast: whole frame every frame (24 fps), fine detail skipped (jagged edges).",
