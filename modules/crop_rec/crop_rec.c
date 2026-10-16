@@ -2243,7 +2243,8 @@ volatile int crop_x5_hy1 = 0;
 volatile int crop_x5_a1win = 0, crop_a1_hold = 1, crop_a1_live = 0;
 /* FX178 (user 16.10.): crop_zm = rezim zoomu z celeho zaberu (nativni Canon 5× / 10×, sada 0, indikator zoomu videt) — od lupy v celem zaberu (lvfix crop_zm_req) do navratu
  * pres x1; crop_menu_run 1 = a1 bezi i pod ML menu (zadny hold pri otevreni) a po zavreni menu v 1x1 bez zmeny zadny zoom bounce (jako 1x3 FIRE). Citace crop_zm_n/t, crop_nb_n. */
-volatile int crop_zm = 0, crop_zm_req = 0, crop_zm_n = 0, crop_zm_t = 0, crop_menu_run = 1, crop_nb_n = 0, crop_zm_done = 0;   /* FX179: crop_zm_done = ms konce obsluhy zadosti */
+volatile int crop_zm = 0, crop_zm_req = 0, crop_zm_n = 0, crop_zm_t = 0, crop_menu_run = 1, crop_nb_n = 0, crop_zm_done = 0, crop_zm_xreq = 0, crop_zm_xn = 0, crop_zm_xt = 0;   /* FX180: crop_zm_xreq = lupa v 10× (lvfix) ⇒ rovnou 10× → 5× */
+static int zi_go = 0, zi_go_t = 0;   /* FX180: zi smi patchovat i v x10 (tesne pred 10× → 5×), do videneho x5 / 1,5 s */   /* FX179: crop_zm_done = ms konce obsluhy zadosti */
 extern volatile uint32_t __attribute__((weak)) lvfix_te2w;   /* lvfix: sirka, pro kterou jsou prave te2 radky x5 (0 = nativ) */
 static int cm_lvd_menu = 0;   /* FX178: lv_dirty nastavil otevreny ML menu (ne start LV) */
 static void cm_a1_off(void)   /* FX170: a1 (lvfix) zastavit pred restartem LV / zoomem — hold 1 (lvfix STOP do ~100 ms + dobehnuti snimku), cekat <= 400 ms na crop_a1_live 0 */
@@ -3073,7 +3074,7 @@ static volatile int cm_play_ovr = 0;
 int crop_zi_ret = -99;
 static void zi_apply(void)
 {
-    const int want = is_5D3 && cm_mode == 3 && !cm_play_ovr && !crop_zm && lv_dispsize != 10;   /* FX178: v rezimu zoomu (5×/10×) indikator Canonu videt */
+    const int want = is_5D3 && cm_mode == 3 && !cm_play_ovr && !crop_zm && (lv_dispsize != 10 || zi_go);   /* FX180: zi_go = prechod 10× → 5× */   /* FX178: v rezimu zoomu (5×/10×) indikator Canonu videt */
     if (want && crop_zi_ret != 0) crop_zi_ret = patch_instruction(ZI_ADDR, ZI_ORIG, ZI_NEW, "crop_rec: hide Canon zoom indicator in 1x1");
     else if (!want && crop_zi_ret == 0) { unpatch_memory(ZI_ADDR); crop_zi_ret = -99; }
 }
@@ -4082,6 +4083,25 @@ if (CROP_PRESET_MENU == CROP_PRESET_1x3 || CROP_PRESET_MENU == CROP_PRESET_anamo
             crop_zm_n++; crop_zm_t = get_ms_clock() - t0;
         }
         crop_zm_done = get_ms_clock();   /* FX179: lvfix ukonci cerno 200 ms po dokonceni (i kdyz zadost odmitnuta) */
+    }
+    if (zi_go && (lv_dispsize != 10 || get_ms_clock() - zi_go_t > 1500)) zi_go = 0;   /* FX180: x5 dosazeno (nebo pojistka) ⇒ zi zase podle zoomu */
+    if (crop_zm_xreq)
+    {   /* FX180: lupa v 10× (rezim zoomu; lvfix zablokoval klavesu) ⇒ ROVNOU 10× → 5× s cilovou sadou — bez x1 faze (snimky x1 4,85 MB pres cerny snimek = bily prouzek) */
+        crop_zm_xreq = 0;
+        if (lv && crop_zm && lv_dispsize == 10 && cm_mode == 3 && !cm_play_ovr && !RECORDING)
+        {
+            int t0 = get_ms_clock();
+            crop_zm = 0; zi_go = 1; zi_go_t = t0; cm_sync();   /* req = cilova sada (Fast/Full), zi patch ⇒ „x5“ skryty uz pri vstupu do x5 */
+            crop_x5_w = crop_x5_w_req;
+            for (int i = 0; i < 40 && &lvfix_te2w && lvfix_te2w != (uint32_t)crop_x5_w_req; i++) msleep(10);   /* te2 radky cilove sady pred initem x5 */
+            info_led_on();
+            gui_uilock(UILOCK_EVERYTHING);
+            set_zoom(5);
+            gui_uilock(UILOCK_NONE);
+            info_led_off();
+            crop_zm_xn++; crop_zm_xt = get_ms_clock() - t0;
+        }
+        crop_zm_done = get_ms_clock();
     }
     crop_a1_hold = 0;   /* FX170: LV bezi, menu zavrene, zoom bounce po menu (lv_dirty) hotovy ⇒ lvfix smi a1 (po svem ustaleni) */
     
