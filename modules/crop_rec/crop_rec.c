@@ -3038,9 +3038,13 @@ static int cm_p13_idx(void) { for (int i = 0; i < CM_P13_N; i++) if (cm_p13[i].a
  * X5C1 (vycentrovany 1:1 vyrez zaznamu). Pomer = jen mlv_lite Aspect ratio (snimac 3424x1896 beze zmeny; mlv_lite rez vycentruje svisle
  * ⇒ stred nahledu plati pro vsechny pomery). Vyska = calc_res_y mlv_lite (res_x*den/num + 1, sude): 1836 / 1366 / 1388. */
 typedef struct { const char * name; int ai; const char * as; int h; int x5w; } cm_p11_t;   /* FX168: x5w = sada nahledu lvfix (0 = nativni x5 stred) */
-static const cm_p11_t cm_p11t[] = { { "3.3K 16:9", 10, "16:9", 1836, 0 }, { "3.3K 2.39", 5, "2.39:1", 1366, 0 }, { "3.3K 2.35", 6, "2.35:1", 1388, 0 },
-                                    { "3.3K full 16:9", 10, "16:9", 1836, 1635 } };   /* FX174: nahled Fast (1635) / Full res (1636 a1T) volbou „Preview“ (cm_fr) */   /* FX168 I1: sada V624 (1632×608, a1 = cely zaber od I2) */
+/* FX175 (user 16.10.): 1x1 jen jedna moznost — 3.3K 16:9 s nahledem celeho zaberu (Preview Fast = sada 1635 / Full = 1636); nativni zoomovany 3.3K 16:9 (x5w 0)
+ * a orezy 2.39 / 2.35 zatim pryc (vratit = radky { "3.3K 16:9", 10, "16:9", 1836, 0 }, { "3.3K 2.39", 5, "2.39:1", 1366, 0 }, { "3.3K 2.35", 6, "2.35:1", 1388, 0 }). */
+static const cm_p11_t cm_p11t[] = { { "3.3K 16:9", 10, "16:9", 1836, 1635 } };   /* FX174: nahled Fast (1635) / Full res (1636 a1T) volbou „Preview“ (cm_fr) */   /* FX168 I1: sada V624 (1632×608, a1 = cely zaber od I2) */
 #define CM_P11_N ((int)(sizeof(cm_p11t) / sizeof(cm_p11t[0])))
+#ifndef CROP_X5_TESTMENU
+#define CROP_X5_TESTMENU 0   /* FX175: testovaci polozky Crop mood (X5T1 sirka, X5 autotest, X5T8 faze, X5T5 Black_Bar) — 1 = vyvojovy build */
+#endif
 #define CM_P11 (cm_p11t[(unsigned)cm_p11 < (unsigned)CM_P11_N ? cm_p11 : 0])
 #define CM_33K_IDX 3   /* crop_presets_5d3[3] = CROP_PRESET_33K */
 /* X5T1 (11.10.2026) — 3.3K: sirsi develop nahledu (krok k celemu zaberu, memory research_2026_10_11_x5_sirka/W_SET.md). Jen RAM (po zapnuti
@@ -3087,7 +3091,7 @@ static void cm_sync(void)
 }
 #define cm_help(info) MENU_SET_HELP("%dx%d · %s · 23.976 fps · desqueeze %dx%d", \
     cm_57w[cm_ar & 3], cm_57h[cm_ar & 3], cm_arn[cm_ar & 3], cm_57w[cm_ar & 3] * 3, cm_57h[cm_ar & 3])
-#define cm_help11(info) MENU_SET_HELP("3264x%d · %s · 23.976 fps · 1:1 crop, camera zoom x5", CM_P11.h, CM_P11.as)   /* CM54 */
+#define cm_help11(info) MENU_SET_HELP("3264x%d · %s · 23.976 fps · full-frame preview (Preview: Fast / Full)", CM_P11.h, CM_P11.as)   /* CM54 */
 
 /* CM55 (user 11.10.): poradi v menu OFF / 1x1 / 1x3 / 3x3. Ulozena hodnota crop.cm_mode beze zmeny (0 OFF, 1 1x3, 2 3x3, 3 1x1);
  * menu ukazuje cm_mode_ui (jen RAM) ⇒ seznam (pickbox) i listovani maji stejne poradi. */
@@ -3152,6 +3156,7 @@ static void cm_raw_find(void)
         return;
     }
 }
+static MENU_SELECT_FUNC(cm_x5w_select) __attribute__((unused));   /* FX175: jen v CROP_X5_TESTMENU */
 static MENU_SELECT_FUNC(cm_x5w_select)   /* X5T1 */
 {
     if (cm_mode != 3) return;
@@ -3183,7 +3188,7 @@ static MENU_UPDATE_FUNC(cm_main_update)
         MENU_SET_VALUE("3.3K 1x1");
         MENU_SET_ENABLED(1);
         cm_help11(info);
-        if (CM_P11.x5w) { MENU_SET_WARNING(MENU_WARN_ADVICE, "3.3K full: full-frame preview starts 1-3 s after LiveView start (1:1 part until then). REC not available yet in this preset."); }   /* FX168 */
+        if (CM_P11.x5w) { MENU_SET_WARNING(MENU_WARN_ADVICE, "3.3K: preview loads 1-3 s after LiveView start. REC not available yet in this mode."); }   /* FX168 */
         else { MENU_SET_WARNING(MENU_WARN_ADVICE, "Live view shows the centre of the frame 1:1 (not the whole frame yet)."); }
         return;
     }
@@ -3238,8 +3243,8 @@ static MENU_SELECT_FUNC(cm_fr_select)   /* FX174: Fast / Full res — zmena sady
 }
 static MENU_UPDATE_FUNC(cm_fr_update)
 {
-    MENU_SET_VALUE("%s", cm_fr ? "Full res" : "Fast");
-    if (cm_mode != 3 || !CM_P11.x5w) { MENU_SET_ENABLED(0); MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Only for preset 3.3K full 16:9."); return; }
+    MENU_SET_VALUE("%s", cm_fr ? "Full" : "Fast");
+    if (cm_mode != 3 || !CM_P11.x5w) { MENU_SET_ENABLED(0); MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Only for Crop mood 1x1 (3.3K 16:9)."); return; }
     MENU_SET_ENABLED(1);
     if (crop_x5_w != crop_x5_w_req) MENU_SET_RINFO("on LV restart");
 }
@@ -3322,9 +3327,9 @@ static struct menu_entry cm_menu[] =
               .choices = CHOICES("5.7K 2.46", "4.1K 16:9"),   /* CM51: seznam jako Crop mood OFF/1x3/3x3 — MUSI odpovidat cm_p13[] */
               .help = "Resolution and aspect ratio of the selected mode (tested presets only)." },   /* CM50 */
             { .name = "Preview",      .priv = &cm_fr,     .max = 1, .select = cm_fr_select, .update = cm_fr_update, .icon_type = IT_DICE,
-              .choices = CHOICES("Fast", "Full res"),
-              .help = "3.3K full 16:9 preview. Fast: whole frame every frame (24 fps), fine detail skipped (jagged edges).",
-              .help2 = "Full res: full resolution, left/right halves update alternately (12x/s each): sharp edges for focusing, choppier motion." },   /* FX174 */
+              .choices = CHOICES("Fast", "Full"),
+              .help = "Full-frame preview. Fast: whole frame every frame (24 fps), fine detail skipped (jagged edges).",
+              .help2 = "Full: full resolution, left/right halves update alternately (12x/s each): sharp edges for focusing, choppier motion." },   /* FX174; FX175 Full res → Full */
             { .name = "Aspect ratio", .priv = &cm_ar,     .max = 3, .select = cm_ar_select, .update = cm_ar_update, .icon_type = IT_DICE,
               .choices = CHOICES("2.46:1", "2.39:1", "2.35:1", "16:9"),
               .help = "Given by the preset (read only)." },
@@ -3334,6 +3339,7 @@ static struct menu_entry cm_menu[] =
               .help = "Same setting as Movie > Bitdepth (applied while recording)." },   /* CM6 */
             { .name = "Resolution",   .priv = &cm_dummy,  .update = cm_res_update, .icon_type = IT_ALWAYS_ON,
               .help = "Recorded RAW size (read only)." },
+#if CROP_X5_TESTMENU   /* FX175: testovaci polozky jen ve vyvojovem buildu */
             { .name = "X5T1 preview width", .priv = &cm_x5w, .max = 27, .choices = CHOICES("native", "1904 (test)", "2048 (test)", "3264 (test)", "3264 tile R", "3264 tiles", "tile 0-shift", "tile out-shift", "tile R window", "tiles window", "tiles sync", "tiles 2buf", "tiles copy", "3264 dev 2:1", "V0a pyr L", "V0a pyr R", "V0b passive", "V0b 2 jobs", "V0a L+AB", "V0b 1-shot", "V0a R+AB", "V0b pas+AB", "V0b dly 1x", "V0b dly", "L1 base", "L1 base B", "L1 1620", "L1 1600"), .update = cm_x5w_update,
               .select = cm_x5w_select, .icon_type = IT_DICE, .help = "TEST: wider 3.3K preview." },   /* X5T1 */
             { .name = "X5 autotest", .priv = &crop_x5_autotest, .max = 2, .choices = CHOICES("OFF", "RUN L1", "RUN V0b"), .icon_type = IT_DICE,
@@ -3343,6 +3349,7 @@ static struct menu_entry cm_menu[] =
             { .name = "X5T5 Bilal black bar", .priv = &crop_x5_bb, .max = 1, .choices = CHOICES("OFF", "ON (test)"), .icon_type = IT_DICE,
               .help = "TEST: Bilal Black_Bar = 2 (C0F3B038/B088) for develop width > 2048 (3264). Live, not saved.",
               .help2 = "FX109: develop output stops at 2048 px. Bilal sets this for every preset wider than ~2048." },   /* X5T5 */
+#endif   /* CROP_X5_TESTMENU */
 #ifdef CROP_CM53
             { .name = "ADTG cache outside REC", .priv = &ac_live, .max = 1, .choices = CHOICES("OFF", "ON (test)"), .update = ac_live_update,
               .help = "TEST (lag after REC): reuse the sensor (ADTG) lists outside REC like during REC (~0.34 ms less work per frame).",
@@ -4396,6 +4403,7 @@ MODULE_CONFIG(cm_ar)
 MODULE_CONFIG(cm_fps)
 MODULE_CONFIG(cm_bits)
 MODULE_CONFIG(cm_p11)
+MODULE_CONFIG(cm_fr)   /* FX175: oprava FX174 — bez registrace se Preview neukladalo do configu */
 MODULE_CONFIG(x3crop)
 MODULE_CONFIG(set_25fps_cfg)
 MODULE_CONFIG(framestop)
