@@ -208,8 +208,8 @@ static void x5_ssd_hook(uint32_t *regs)   /* ssd_hook (init LV, vzacne). X5T0: s
 }
 /* X5T1 te2 radky x5 + okno histogramu: zapis HNED pri volbe v menu (EEKO radek prebira az pri initu), navrat pri nativ / mimo 3.3K. */
 #define X5T_N 6
-#define X5T_NO 16   /* X5L1g: + V vstup/orez +0x08/+0x0C/+0x2C (L1 vystup 376 r.) */
-static const uint8_t x5t_off[X5T_NO] = { 0x00, 0x04, 0x08, 0x0C, 0x28, 0x2C, 0x30, 0x34, 0x38, 0x3C, 0x40, 0x44, 0x48, 0x4C, 0x50, 0x54 };
+#define X5T_NO 18   /* X5L1g: + V vstup/orez +0x08/+0x0C/+0x2C (L1 vystup 376 r.); FX193: + orez x0/y0 +0x20/+0x24 */
+static const uint8_t x5t_off[X5T_NO] = { 0x00, 0x04, 0x08, 0x0C, 0x28, 0x2C, 0x30, 0x34, 0x38, 0x3C, 0x40, 0x44, 0x48, 0x4C, 0x50, 0x54, 0x20, 0x24 };
 static uint32_t x5t_rw[X5T_N], x5t_sv[X5T_N][X5T_NO];
 static volatile uint32_t x5t_n = 0, x5t_set = 0, x5t_rest = 0, x5h_have = 0, x5h_orig[4], x5h_set = 0, x5h_bad = 0;
 static volatile uint32_t x5h_ctx = 0, x5h_fix = 0;
@@ -222,7 +222,7 @@ static void x5_hist_tick(void)
     if (c < 0x1000u || c >= 0x20000000u || (c & 3u)) return;
     volatile uint32_t *hw = (volatile uint32_t *)(c + 0xA0u);
     const x5w_t *e = x5w_find(x5t_w);
-    uint32_t y1 = e ? e->out - 1u : 287u;
+    uint32_t y1 = (e && x5_out_eff()) ? x5_out_eff() - 1u : e ? e->out - 1u : 287u;   /* FX193: vyska vystupu dle orezu zaznamu */
     if (x5t_w && e) {
         if (c != x5h_ctx) { x5h_ctx = c; x5h_have = 0; }
         if (hw[0] == 0u && hw[1] == 0u && hw[2] == 720u && hw[3] == y1) return;
@@ -264,7 +264,7 @@ static void x5_bars_tick(uint32_t now)
     if (!x5b_since) { x5b_since = now ? now : 1u; x5b_step = 0; return; }
     uint32_t dt = now - x5b_since;
     if ((x5b_step == 0 && dt > 300u) || (x5b_step == 1 && dt > 1000u) || (x5b_step == 2 && dt > 3000u) || (x5b_step >= 3 && dt > 3000u + 2000u * (x5b_step - 2u)))
-        { x5_bars_fill(e->out); x5b_step++; }
+        { x5_bars_fill((x5_act() == x5t_w && x5_out_eff()) ? x5_out_eff() : e->out); x5b_step++; }   /* FX193: letterbox dle orezu zaznamu */
 }
 /* X5T2b: OSA PRECHODU — kazdou zmenu sirky (aplikovana/te2/act) + 6 s po ni kazdych 500 ms jeden radek do RAM kruhu; M0 ho vypise
  * (FX107: zamrz/„3D efekt“ pri 2560/3264 bez zaznamu). Jen cteni. */
@@ -307,12 +307,14 @@ static void x5bb_tick(uint32_t now)
 }
 static void x5_te2_tick(void)
 {
-    uint32_t want = x5t_w;
+    uint32_t want = x5t_w, wrec = x5t_rec;
     if (!RECORDING) want = (&crop_preset_index && crop_preset_index == 3 && &crop_x5_w_req && x5w_find((uint32_t)crop_x5_w_req)) ? (uint32_t)crop_x5_w_req : 0u;
-    if (want == x5t_w) return;
+    if (!RECORDING) wrec = (want && &crop_x5_rec_req) ? (uint32_t)crop_x5_rec_req : 0u;   /* FX193: geometrie zaznamu (te2 orez) */
+    if (want == x5t_w && wrec == x5t_rec) return;
     if (x5t_w) {   /* navrat (okno histogramu vrati x5_hist_tick) */
         for (uint32_t i = 0; i < x5t_n; i++) for (int k = 0; k < X5T_NO; k++) MEM(x5t_rw[i] + x5t_off[k]) = x5t_sv[i][k];
         x5t_n = 0; x5t_w = 0; x5t_rest++;
+        x5t_out = 0; x5t_rec = 0;   /* FX193 */
         x5ta_restore();   /* X5T13: odchod z T-A (EEKO tabulku cte jen cmd2 = priprava cesty pres ssd hak ⇒ za behu neskodne) */
     }
     if (!want) return;
@@ -329,11 +331,17 @@ static void x5_te2_tick(void)
             MEM(rw + 0x34u) = e->vd; MEM(rw + 0x40u) = e->vn; MEM(rw + 0x44u) = e->vdn;
             MEM(rw + 0x48u) = e->i2n; MEM(rw + 0x4Cu) = e->i2d; MEM(rw + 0x50u) = e->i2n; MEM(rw + 0x54u) = e->i2d;   /* platno ≤ 1920x1080 */
             if (e->l1b) { MEM(rw + 0x08u) = 376u; MEM(rw + 0x0Cu) = 376u; MEM(rw + 0x2Cu) = 376u; }   /* X5L1g (FX133: LCD cetlo 768 r. z vystupu 376 r. ⇒ dole cizi pamet): V vstup = vystup L1 */
-            if (e->h) { uint32_t v = (e->at == 2u) ? O4_H : e->h - 16u; MEM(rw + 0x08u) = v; MEM(rw + 0x0Cu) = v; MEM(rw + 0x2Cu) = v; x5hh_te2++; }   /* FX185 O4: LCD cte jen horni blok (608 r.) — odpojeno od vysky developu 1264 [M FX133 + E cmd2/LCD] */   /* FX161: V vstup = vystup developu (emu_lcd: 720×405 / 720×394) */
+            if (e->h) { uint32_t v = (e->at == 2u) ? O4_H : e->h - 16u; MEM(rw + 0x08u) = v; MEM(rw + 0x0Cu) = v; MEM(rw + 0x2Cu) = v; x5hh_te2++; }
+            {   const x5rc_t *q = x5rc_find(want, wrec);   /* FX193: orez na zaznam (vstup +0x00/+0x08 beze zmeny = cely vystup developu) */
+                if (q) { MEM(rw + 0x20u) = q->x0; MEM(rw + 0x24u) = q->y0; MEM(rw + 0x28u) = q->cw; MEM(rw + 0x2Cu) = q->ch;
+                         MEM(rw + 0x30u) = q->hd; MEM(rw + 0x38u) = q->hn; MEM(rw + 0x3Cu) = q->hdn; MEM(rw + 0x34u) = q->vd; MEM(rw + 0x40u) = q->vn; MEM(rw + 0x44u) = q->vdn; } }   /* FX185 O4: LCD cte jen horni blok (608 r.) — odpojeno od vysky developu 1264 [M FX133 + E cmd2/LCD] */   /* FX161: V vstup = vystup developu (emu_lcd: 720×405 / 720×394) */
             x5t_rw[x5t_n++] = rw;
         }
     if (!x5t_n) return;
-    x5t_w = want; x5t_set++;
+    {   const x5rc_t *q = x5rc_find(want, wrec); const x5w_t *e0 = x5w_find(want);   /* FX193 */
+        if (wrec && !q) x5rc_miss++; else if (q) x5rc_n++;
+        x5t_out = q ? q->out : e0 ? e0->out : 0u; }
+    x5t_w = want; x5t_rec = wrec; x5t_set++;
     x5h_set++;   /* okno histogramu nastavi x5_hist_tick (hned i kazdy dalsi tik) */
 }
 static void x5t0_sed(uint32_t *regs)   /* sed_hook */
@@ -511,6 +519,7 @@ static void m0_tick(uint32_t now)   /* rl_task 10×/s */
     x5t0_on = (&crop_preset_index && crop_preset_index == 3) ? 1u : 0u;   /* X5T0: 3.3K vybrany */
     x5_te2_tick();   /* X5T1 (pred hradly M0: bezi i bez debug zaznamu) */
     lvfix_te2w = x5t_w;   /* FX178 */
+    lvfix_te2rec = x5t_rec;   /* FX193 */
     x5_wm = x5_act();   /* X5T12 R2: rezim pro engio hak a kopii (10×/s) */
     x5d_watch();        /* X5T16: strazce 1-shot */
     x5d_file();         /* X5T16: osa do X5D1SHOT.TXT */

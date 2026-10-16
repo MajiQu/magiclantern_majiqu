@@ -299,8 +299,56 @@ static inline int lvfix_tgt13(void)   /* PL79/PL81: aktivni jen pri 1x3; cil = a
 extern int __attribute__((weak)) crop_x5_w;
 extern int __attribute__((weak)) crop_x5_w_req;
 extern int __attribute__((weak)) crop_cm_norec;   /* FX191 */
+extern volatile int __attribute__((weak)) mlvl_rx, mlvl_ry, mlvl_sx, mlvl_sy;   /* FX193: mlv_lite res_x/res_y/skip_x/skip_y (pasivni export) — kontrola ramovani v logu */
 static volatile uint32_t x5t_w = 0;   /* sirka, pro kterou jsou te2 radky prepsane */
 volatile uint32_t lvfix_te2w = 0;     /* FX178: zrcadlo x5t_w pro crop_rec (prechod do nativniho 5× ceka na te2 nativ) */
+/* FX193 PRESNE NAHLEDY (user 16.10. odpoledne: „oprav nahledy at jsou presne k zobrazeni“; feedback_nahled_rameckem_odpovida_zaznamu): LCD orez te2 na PRESNY obdelnik
+ * zaznamu mlv_lite (33K x5: sloupce 152 + (3264 − w)/2, radky 60 + (1836 − h)/2, focus box delta 0 = „centered zoom mode“ shoot.c). Orez +0x20 x0 / +0x24 y0 / +0x28 w / +0x2C h
+ * = nativni orezovy blok LCD cesty x5 (C0F11930 = y0<<16|x0, C0F11934 = y1<<16|x1 [E]), H decim + frakce na 720 px, V frakce stejnym meritkem na RAW radek ⇒ 2.39/2.35 letterbox
+ * (pruhy x5_bars_fill), 3K/2.8K/2.5K jen sirka zaznamu. Klic = sada × sirka × vyska zaznamu (crop_rec crop_x5_rec_req = w<<16 | h; 0 = beze zmeny = FX192).
+ * Tabulka /ml_5d/analysis_presne_nahledy/gen_presne.py: 25 radku, emulace LCD retezce 0 assertu, vystup 720, vyska = out. SSLT/pyramida/develop/RD BEZE ZMENY. */
+typedef struct { uint16_t set, w, h, x0, y0, cw, ch; uint8_t hd, hn, hdn, vd, vn, vdn; uint16_t out; } x5rc_t;
+static const x5rc_t x5rc_tab[] = {
+    { 1635u, 3264u, 1366u,    0u,   76u, 1632u,  456u, 1u,  15u,  17u, 0u,   2u,   3u, 304u },   /* 3.3K 2.39: RAW 160..3423 × 294..1661, zaznam 152..3415 × 294..1659 [E 0 assertu, 720×304] */
+    { 1639u, 3264u, 1366u,    0u,   76u, 3264u,  456u, 3u,  15u,  17u, 0u,   2u,   3u, 304u },   /* 3.3K 2.39: RAW 142..3405 × 294..1661, zaznam 152..3415 × 294..1659 [E 0 assertu, 720×304] */
+    { 1635u, 3264u, 1388u,    0u,   73u, 1632u,  462u, 1u,  15u,  17u, 0u,   2u,   3u, 308u },   /* 3.3K 2.35: RAW 160..3423 × 285..1670, zaznam 152..3415 × 284..1671 [E 0 assertu, 720×308] */
+    { 1639u, 3264u, 1388u,    0u,   73u, 3264u,  462u, 3u,  15u,  17u, 0u,   2u,   3u, 308u },   /* 3.3K 2.35: RAW 142..3405 × 285..1670, zaznam 152..3415 × 284..1671 [E 0 assertu, 720×308] */
+    { 1635u, 3072u, 1728u,   44u,   16u, 1536u,  576u, 1u,  15u,  16u, 0u,  45u,  64u, 405u },   /* 3K 16:9: RAW 248..3319 × 114..1841, zaznam 248..3319 × 114..1841 [E 0 assertu, 720×405] */
+    { 1639u, 3072u, 1728u,  106u,   16u, 3072u,  576u, 3u,  15u,  16u, 0u,  45u,  64u, 405u },   /* 3K 16:9: RAW 248..3319 × 114..1841, zaznam 248..3319 × 114..1841 [E 0 assertu, 720×405] */
+    { 1635u, 3072u, 1286u,   44u,   90u, 1536u,  428u, 1u,  15u,  16u, 0u,  45u,  64u, 300u },   /* 3K 2.39: RAW 248..3319 × 336..1619, zaznam 248..3319 × 334..1619 [E 0 assertu, 720×300] */
+    { 1639u, 3072u, 1286u,  106u,   90u, 3072u,  428u, 3u,  15u,  16u, 0u,  45u,  64u, 300u },   /* 3K 2.39: RAW 248..3319 × 336..1619, zaznam 248..3319 × 334..1619 [E 0 assertu, 720×300] */
+    { 1635u, 3072u, 1308u,   44u,   86u, 1536u,  436u, 1u,  15u,  16u, 0u,  45u,  64u, 306u },   /* 3K 2.35: RAW 248..3319 × 324..1631, zaznam 248..3319 × 324..1631 [E 0 assertu, 720×306] */
+    { 1639u, 3072u, 1308u,  106u,   86u, 3072u,  436u, 3u,  15u,  16u, 0u,  45u,  64u, 306u },   /* 3K 2.35: RAW 248..3319 × 324..1631, zaznam 248..3319 × 324..1631 [E 0 assertu, 720×306] */
+    { 1635u, 2880u, 1620u,   92u,   34u, 1440u,  540u, 0u,   2u,   4u, 0u,   3u,   4u, 405u },   /* 2.8K 16:9: RAW 344..3223 × 168..1787, zaznam 344..3223 × 168..1787 [E 0 assertu, 720×405] */
+    { 1639u, 2880u, 1620u,  202u,   34u, 2880u,  540u, 1u,   2u,   4u, 0u,   3u,   4u, 405u },   /* 2.8K 16:9: RAW 344..3223 × 168..1787, zaznam 344..3223 × 168..1787 [E 0 assertu, 720×405] */
+    { 1635u, 2880u, 1206u,   92u,  103u, 1440u,  402u, 0u,   2u,   4u, 0u,   3u,   4u, 301u },   /* 2.8K 2.39: RAW 344..3223 × 375..1580, zaznam 344..3223 × 374..1579 [E 0 assertu, 720×301] */
+    { 1639u, 2880u, 1206u,  202u,  103u, 2880u,  402u, 1u,   2u,   4u, 0u,   3u,   4u, 301u },   /* 2.8K 2.39: RAW 344..3223 × 375..1580, zaznam 344..3223 × 374..1579 [E 0 assertu, 720×301] */
+    { 1635u, 2880u, 1226u,   92u,  100u, 1440u,  408u, 0u,   2u,   4u, 0u,   3u,   4u, 306u },   /* 2.8K 2.35: RAW 344..3223 × 366..1589, zaznam 344..3223 × 364..1589 [E 0 assertu, 720×306] */
+    { 1639u, 2880u, 1226u,  202u,  100u, 2880u,  408u, 1u,   2u,   4u, 0u,   3u,   4u, 306u },   /* 2.8K 2.35: RAW 344..3223 × 366..1589, zaznam 344..3223 × 364..1589 [E 0 assertu, 720×306] */
+    { 1635u, 2560u, 1440u,  172u,   64u, 1280u,  480u, 0u,   9u,  16u, 0u,  27u,  32u, 405u },   /* 2.5K 16:9: RAW 504..3063 × 258..1697, zaznam 504..3063 × 258..1697 [E 0 assertu, 720×405] */
+    { 1639u, 2560u, 1440u,  362u,   64u, 2560u,  480u, 1u,   9u,  16u, 0u,  27u,  32u, 405u },   /* 2.5K 16:9: RAW 504..3063 × 258..1697, zaznam 504..3063 × 258..1697 [E 0 assertu, 720×405] */
+    { 1635u, 2560u, 1072u,  172u,  126u, 1280u,  356u, 0u,   9u,  16u, 0u,  27u,  32u, 300u },   /* 2.5K 2.39: RAW 504..3063 × 444..1511, zaznam 504..3063 × 442..1513 [E 0 assertu, 720×300] */
+    { 1639u, 2560u, 1072u,  362u,  126u, 2560u,  356u, 1u,   9u,  16u, 0u,  27u,  32u, 300u },   /* 2.5K 2.39: RAW 504..3063 × 444..1511, zaznam 504..3063 × 442..1513 [E 0 assertu, 720×300] */
+    { 1637u, 2560u, 1072u,    0u,   14u, 2032u,  356u, 1u,  90u, 127u, 0u,  31u,  32u, 344u },   /* 2.5K 2.39: RAW 766..2797 × 444..1511, zaznam 504..3063 × 442..1513 [E 0 assertu, 720×344] */
+    { 1635u, 2560u, 1090u,  172u,  122u, 1280u,  364u, 0u,   9u,  16u, 0u,  27u,  32u, 307u },   /* 2.5K 2.35: RAW 504..3063 × 432..1523, zaznam 504..3063 × 432..1521 [E 0 assertu, 720×307] */
+    { 1639u, 2560u, 1090u,  362u,  122u, 2560u,  364u, 1u,   9u,  16u, 0u,  27u,  32u, 307u },   /* 2.5K 2.35: RAW 504..3063 × 432..1523, zaznam 504..3063 × 432..1521 [E 0 assertu, 720×307] */
+    { 1637u, 2560u, 1090u,    0u,   10u, 2032u,  364u, 1u,  90u, 127u, 0u,  31u,  32u, 352u },   /* 2.5K 2.35: RAW 766..2797 × 432..1523, zaznam 504..3063 × 432..1521 [E 0 assertu, 720×352] */
+    { 1641u, 1920u, 1080u,   58u,   44u, 1920u, 1080u, 1u,   3u,   4u, 1u,   3u,   4u, 405u },   /* 2K 16:9: RAW 824..2743 × 438..1517, zaznam 824..2743 × 438..1517 [E 0 assertu, 720×405] */
+};
+#define X5RC_N ((int)(sizeof(x5rc_tab) / sizeof(x5rc_tab[0])))
+static inline const x5rc_t *x5rc_find(uint32_t set, uint32_t rec) { if (!rec) return 0; for (int i = 0; i < X5RC_N; i++) if (x5rc_tab[i].set == set && x5rc_tab[i].w == (rec >> 16) && x5rc_tab[i].h == (rec & 0xFFFFu)) return &x5rc_tab[i]; return 0; }
+extern int __attribute__((weak)) crop_x5_rec_req;   /* FX193: crop_rec (w<<16 | h zaznamu, 0 = beze zmeny) — volba v menu */
+extern int __attribute__((weak)) crop_x5_rec;       /* FX193: crop_rec — aplikovano tesne pred restartem LV */
+static volatile uint32_t x5t_rec = 0, x5t_out = 0, x5t_out_run = 0, x5rc_n = 0, x5rc_miss = 0;   /* FX193: geometrie zaznamu v te2 radcich, vyska LCD vystupu (te2 radky / bezici LV) */
+volatile uint32_t lvfix_te2rec = 0;   /* FX193: zrcadlo x5t_rec pro crop_rec (ceka pred initem x5 jako lvfix_te2w) */
+static inline uint32_t x5_out_eff(void)   /* FX193: vyska vystupu LCD pro okno histogramu / pruhy; behem cekani na restart LV (volba v menu) mensi z bezici a nove — okno nesmi presahnout vystup (B1525 zasek LCD) */
+{
+    uint32_t o = x5t_out;
+    int pend = (&crop_x5_w && &crop_x5_w_req && crop_x5_w != crop_x5_w_req) || (&crop_x5_rec && &crop_x5_rec_req && crop_x5_rec != crop_x5_rec_req);
+    if (!pend) { x5t_out_run = o; return o; }   /* volaji ho tiky 10×/s ⇒ bezici geometrie = posledni bez cekani */
+    if (x5t_out_run && x5t_out_run < o) o = x5t_out_run;
+    return o;
+}
 /* X5T2: podporovane sirky developu (W_SET + pyr_emu.py emulace Canon FUN_0050c464 pro SSLT W+16). 3264 = cely zaznam: develop 769·6528 B = 5,0 MB
  * > nativni sel 0xD 0x4A2000 ⇒ pya_apply presune A/B na FIRE oblasti DEVA_BASE 0x4C580000 / DEVB_BASE 0x51680000 (0x880000, kanarek B1469):
  * l1 = +0x178 lo (lvlW1 − 12), pad = slova +0x60/+0x94/+0xC8/+0xFC/+0x130 slotu SSDEV, te2 H decim/frakce, V decim/frakce, platno inst2, vystup LCD. */
@@ -2516,12 +2564,19 @@ static void x5_sess_log(uint32_t now)
     if (x5ss_st == 1u && now - x5ss_t >= 2000u) { x5ss_a0 = al; x5ss_st = 2; return; }
     if (x5ss_st != 2u || now - x5ss_t < 3000u) return;
     x5ss_st = 3; x5ss_n++;
+    if (!fio_ok()) return;   /* FX193 */
     FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
     char b[300]; int n = snprintf(b, sizeof(b), "t=%d FX168 X5 sezeni %d (%s): x5_act %d crop_x5_w %d req %d x5t_w %d | okno 383D4 %x 383DC %x a1win %d hy1 %d | SSLT vyska subst %d | L1 n1 %d skip %d | alloc %d/s | 6804 %x\n",
                          (int)now, (int)x5ss_n, LVFIX_BUILD, (int)x5_act(), &crop_x5_w ? crop_x5_w : -1, &crop_x5_w_req ? crop_x5_w_req : -1, (int)x5t_w,
                          (unsigned)shamem_read(0xC0F383D4u), (unsigned)shamem_read(0xC0F383DCu), &crop_x5_a1win ? crop_x5_a1win : -1, &crop_x5_hy1 ? crop_x5_hy1 : -1, (int)x5hh_sl,
                          &crop_edo_n1 ? crop_edo_n1 : -1, &crop_edo_skip ? crop_edo_skip : -1, (int)(al - x5ss_a0), (unsigned)shamem_read(0xC0F06804u));
     if (n > 0) FIO_WriteFile(f, b, (size_t)n);
+    {   uint32_t c2 = MEM(0x2D30Cu), hy = (c2 >= 0x1000u && c2 < 0x20000000u && !(c2 & 3u)) ? MEM(c2 + 0xACu) : 0xFFFFu;   /* FX193: ramovani = zaznam (predikce README) */
+        n = snprintf(b, sizeof(b), "t=%d FX193 RAMOVANI sada %d zaznam %x (apl %x, te2 %x) out %d/%d hist y1 %d | LCD 11930 %x 11934 %x 112C8 %x 11308 %x 118B0 %x | mlv_lite %dx%d @ %d,%d | tab %d miss %d\n",
+                     (int)now, (int)x5t_w, &crop_x5_rec_req ? (unsigned)crop_x5_rec_req : 0u, &crop_x5_rec ? (unsigned)crop_x5_rec : 0u, (unsigned)x5t_rec, (int)x5t_out, (int)x5_out_eff(), (int)hy,
+                     (unsigned)shamem_read(0xC0F11930u), (unsigned)shamem_read(0xC0F11934u), (unsigned)shamem_read(0xC0F112C8u), (unsigned)shamem_read(0xC0F11308u), (unsigned)shamem_read(0xC0F118B0u),
+                     &mlvl_rx ? mlvl_rx : -1, &mlvl_ry ? mlvl_ry : -1, &mlvl_sx ? mlvl_sx : -1, &mlvl_sy ? mlvl_sy : -1, (int)x5rc_n, (int)x5rc_miss);
+        if (n > 0) FIO_WriteFile(f, b, (size_t)n); }
     FIO_CloseFile(f);
 }
 static void a1a_tick(uint32_t now);   /* FX170 I2: automat a1 (definice u enginu a1e_*) */
@@ -7740,6 +7795,8 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     r += snprintf(b + r, n - r, " | FX188 kopie ABAB %d | FX190 zaznam vadnych snimku", (int)o4_ckab);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX191 1x1 2K sada 1641 %d, REC blok 1x1 %d", x5w_find(1641u) ? 1 : 0, &crop_cm_norec ? crop_cm_norec : -1);
+    if (r > n - 1) r = n - 1;
+    r += snprintf(b + r, n - r, " | FX193 presne nahledy: tab %d, crop_rec rec %d, mlv_lite ramovani %d", (int)X5RC_N, &crop_x5_rec_req ? 1 : 0, &mlvl_rx ? 1 : 0);
     if (r > n - 1) r = n - 1;
     return r + kg_text(b + r, n - r);
 }

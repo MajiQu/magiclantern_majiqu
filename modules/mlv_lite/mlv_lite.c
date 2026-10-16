@@ -376,6 +376,7 @@ static GUARDED_BY(settings_sem) void * fullsize_buffers[2];         /* original 
 /* lvfix FX187 RAW2 (5D3 O4 3.3K): pasivni export fullsize_buffers[0] (mimo REC necinny) — lvfix v O4 a1 strida cil RAW slurpu mimo REC; mlv_lite beze zmeny chovani.
  * fs0 = 0 kdyz neexistuje nebo = raw_info.buffer (single buffering); gen++ pri kazde zmene. */
 volatile uint32_t mlvl_fs0 = 0, mlvl_fs0_sz = 0, mlvl_fs0_gen = 0;
+volatile int mlvl_rx = 0, mlvl_ry = 0, mlvl_sx = 0, mlvl_sy = 0;   /* lvfix FX193: pasivni export ramovani zaznamu (res_x/res_y, orez (skip_x + 7) & ~7 / skip_y & ~1) — kontrola presneho nahledu v logu */
 static GUARDED_BY(LiveViewTask) int fullsize_buffer_pos = 0;        /* which of the full size buffers (double buffering) is currently in use */
 
 /* Semaphore for protecting frame slots and the queue, for card spanning where
@@ -698,6 +699,7 @@ void update_cropping_offsets()
 
     skip_x = sx;
     skip_y = sy;
+    mlvl_rx = res_x; mlvl_ry = res_y; mlvl_sx = (skip_x + 7) & ~7; mlvl_sy = skip_y & ~1;   /* lvfix FX193 (pasivne; mv640crop nize se na 5D3 1x1 nepouziva) */
     
     refresh_cropmarks();
     
