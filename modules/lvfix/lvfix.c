@@ -438,7 +438,7 @@ static volatile uint32_t a1t_mode = 0, a1t_nses = 0, a1t_gr = 0, a1t_race = 0, a
 #define A1T_BLK (DEVA_BASE_X5 + 0x4A4000u)
 #define A1T_BLK_SZ 0x3DC000u
 static volatile uint32_t __attribute__((used, section(".data"))) a1t_blank = 1;
-static volatile uint32_t a1t_blk_ok = 0, a1t_blk_until = 0, a1t_full_ok = 0, a1t_nblk = 0, a1t_nfill = 0;   /* FX174: a1t_nclr = cerne prave pulky (zive faze 1636) */
+static volatile uint32_t a1t_blk_ok = 0, a1t_blk_until = 0, a1t_full_ok = 0, a1t_nblk = 0, a1t_nfill = 0, a1t_ninv = 0;   /* FX176: a1t_ninv = cerny snimek zahozen (LV vypnuto) */   /* FX174: a1t_nclr = cerne prave pulky (zive faze 1636) */
 static void x5cp_rcbr(void *c) { (void)c; x5cp_flag = 1; give_semaphore(x5cp_done); }
 static void x5cp_wcbr(void *c) { (void)c; }
 static void x5cp_task(void)
@@ -9758,12 +9758,12 @@ static void a1a_log_stop(void)
              (int)v[5], (int)v[6], (int)v[7], (int)v[8], (int)v[9], (int)v[10], (int)v[11], (int)v[12], (int)v[14], (int)v[15],
              (unsigned)a1s_rb1, &crop_x5_a1win ? crop_x5_a1win : -1, lv ? 1 : 0, LV_PAUSED ? 1 : 0, (int)lv_dispsize, (int)a1a_non, (int)a1a_nstop, (int)a1a_nkill);
     a1a_put(b);
-    {   static char c2[760];   /* FX172: sada + cas RD (1635 = G8, 1636 = plochy) + a1T (dlazdice, poradi, vystup, kopie) */
-        snprintf(c2, sizeof(c2), "t=%d FX172 a1 sada %d: RD %d..%d us | a1T RD L %d R %d | AW7->RD %d..%d us ord ok %d bad %d | dq A %d/%d/%d B %d/%d/%d | kopie ok %d to %d skip %d fail %d stara %d %d..%d us posl %d zamek max %d | uloha kopie alive %d konce %d | dump %d | FX173 kopie %s casnych %d | LCD cte %d zavod %d (%d..%d us po AW) | sutr %d iso %d | cerna %d | FX175 cerny start %d (naplneni %d)\n",
+    {   static char c2[900];   /* FX172: sada + cas RD (1635 = G8, 1636 = plochy) + a1T (dlazdice, poradi, vystup, kopie) */
+        snprintf(c2, sizeof(c2), "t=%d FX172 a1 sada %d: RD %d..%d us | a1T RD L %d R %d | AW7->RD %d..%d us ord ok %d bad %d | dq A %d/%d/%d B %d/%d/%d | kopie ok %d to %d skip %d fail %d stara %d %d..%d us posl %d zamek max %d | uloha kopie alive %d konce %d | dump %d | FX173 kopie %s casnych %d | LCD cte %d zavod %d (%d..%d us po AW) | sutr %d iso %d | cerna %d | FX175 cerny start %d (naplneni %d, zahozeni %d)\n",
                  (int)get_ms_clock(), (int)x5a1_wt, (int)e3_rdmin, (int)e3_rdmax, (int)a1t_rd[0], (int)a1t_rd[1], (int)a1t_dtmin, (int)a1t_dtmax, (int)a1t_ord_ok, (int)a1t_ord_bad,
                  (int)a1t_dq[0][0], (int)a1t_dq[0][1], (int)a1t_dq[0][2], (int)a1t_dq[1][0], (int)a1t_dq[1][1], (int)a1t_dq[1][2],
                  (int)x5cp_n, (int)x5cp_to, (int)x5cp_skip, (int)x5cp_fail, (int)x5cp_stale, (int)x5cp_min, (int)x5cp_max, (int)x5cp_last, (int)x5cp_lk_max, (int)x5cp_alive, (int)x5cp_nq, (int)a1t_dumpn,
-                 x5a1_wt != 1636u ? "-" : a1t_mode ? "CASNA" : "POZDNI", (int)a1t_kne, (int)a1t_gr, (int)a1t_race, (int)a1t_grdmin, (int)a1t_grdmax, (int)lens_info.raw_shutter, (int)lens_info.raw_iso, (int)a1t_nclr, (int)a1t_nblk, (int)a1t_nfill);
+                 x5a1_wt != 1636u ? "-" : a1t_mode ? "CASNA" : "POZDNI", (int)a1t_kne, (int)a1t_gr, (int)a1t_race, (int)a1t_grdmin, (int)a1t_grdmax, (int)lens_info.raw_shutter, (int)lens_info.raw_iso, (int)a1t_nclr, (int)a1t_nblk, (int)a1t_nfill, (int)a1t_ninv);
         a1a_put(c2); }
 }
 /* FX172: 1× za zapnuti (paka a1t_dump) po 10 s a1T vypis bufferu vystupu, do ktereho se prave nepise (DEVA/DEVB + 0x2000, 3264×608 UYVY = 3,97 MB) ⇒ sev/zarovnani pulek
@@ -9815,8 +9815,10 @@ static void a1a_tick(uint32_t now)
         const uint32_t on = (lv && !LV_PAUSED && lv_dispsize == 5 && !RECORDING && x5_wm == 1636u) ? 1u : 0u;
         if (on && !clr_on && a1a_st != A1A_ON && a1a_st != A1A_STOP) a1t_clear_r();
         clr_on = on; }
-    {   const uint32_t full = x5_full(x5_wm);   /* FX175 klik a nacist */
-        if (!full) a1t_blk_ok = 0;   /* jiny rezim (1x3 FIRE) muze DEVA prepsat ⇒ pri navratu znovu naplnit */
+    {   const uint32_t full = x5_full(x5_wm), lvrun = (lv && !LV_PAUSED) ? 1u : 0u;   /* FX175 klik a nacist */
+        /* FX176: oblast DEVA patri nam jen za behu LV — mimo LV ji Canon pouziva (FX175 [M user]: po Canon MENU zelena = prepsany cerny snimek) ⇒ pri lv 0 / pauze
+         * cerny snimek zahodit a NEPSAT; jiny rezim (1x3 FIRE) ji taky prepisuje ⇒ znovu naplnit az za behu LV v 3.3K. */
+        if (!full || !lvrun) { if (a1t_blk_ok) a1t_ninv++; a1t_blk_ok = 0; }
         else if (!a1t_blk_ok && a1t_blank) { a1t_fill_blk(); a1t_blk_ok = 1; }
         if (!(lv && !LV_PAUSED && lv_dispsize == 5 && !RECORDING) || gui_menu_shown()) a1t_blk_until = now + 8000u;   /* okno 8 s od zacatku x5 zive faze / zavreni menu */
         a1t_full_ok = (a1a_st == A1A_ON && e3_done >= 2u) ? 1u : 0u; }
