@@ -2246,25 +2246,33 @@ static void cm_a1_off(void)   /* FX170: a1 (lvfix) zastavit pred restartem LV / 
     crop_a1_hold = 1;
     for (int i = 0; i < 40 && crop_a1_live; i++) msleep(10);
 }
+/* FX171 F10 (memory research_2026_10_15_x10_pink/SYNTEZA.md H_WIN): v x10 je cela cesta Canon nativni x10 (DSET 38070 0x0317012a, mcfg 1196×792, SSLT 1168×784,
+ * develop 1152×768 [M M0 x10 FX170 = nativ x10 FX21]), ale x5_win_write psala okno sady (1635: x 14..433 = 1676 px, y 554..1186 = 632 r.) ⇒ pink noise [M user FX170].
+ * crop_f10 1 (vychozi) = pri lv_dispsize 10 okno X5C1 (x 297..596, y 554..1346 = nativni „3.3K 16:9“, sedi na x10 DSET); vse ostatni (x5, prechod ds 1 → 5 pri initu)
+ * beze zmeny = sada jako FX170 (hradlo „== 10“, ne „!= 5“: init x5 nesmi dostat X5C1, kdyby prop lv_dispsize prisel az po 1. listu). 0 = puvodni chovani.
+ * Citac: crop_x5_wn10 = haky v x10 s potlacenou sadou (lvfix BOOTFIX „FX171 F10 x10“: predikce = vsechny haky 33K v x10, tj. Δwn10 == Δcrop_edo_n1 > 0). */
+volatile int crop_f10 = 1, crop_x5_wn10 = 0;
 static void x5_win_write(void)
 {
+    int ws = crop_x5_w;   /* FX171 F10: sirka sady pro okno (0 = X5C1) */
+    if (ws && crop_f10 && lv_dispsize == 10) { ws = 0; crop_x5_wn10++; }
     {   /* X5T1: okno = P10 = W_dev + 44 sirokeho (Canon x5: 1152 + 44 = 1196 = 299·4), stred sloupec 1784 (W_SET §2) */
         int x1 = 297, x2 = 596;
-        int xw = (crop_x5_w >= 3274 && crop_x5_w <= 3288) ? 3264 : crop_x5_w;   /* X5T14 V0a: plna pyramida (cte celych 3264) */   /* X5T13 T-A: cte celych 3264 (develop zmensi az za jadrem) ⇒ okno jako „3264“ (29..856) */
+        int xw = (ws >= 3274 && ws <= 3288) ? 3264 : ws;   /* X5T14 V0a: plna pyramida (cte celych 3264) */   /* X5T13 T-A: cte celych 3264 (develop zmensi az za jadrem) ⇒ okno jako „3264“ (29..856) */
         if (xw >= 1904) { x1 = (1784 - (xw + 44) / 2) / 4; x2 = x1 + (xw + 44) / 4; }   /* 1904: 202..689 */
         if (x2 > 856) { x1 -= x2 - 856; x2 = 856; }   /* X5T2: konec cteni 3424 px (38024 lo 0x357) ⇒ 3264: 29..856, stred 14 px vlevo (W_SET) */
-        if (crop_x5_w == 3269) { x2 = 856; x1 = 856 - (1984 + 44) / 4; }   /* X5T8: prava dlazdice oknem (349..856 ·4 px = sloupce 1396..3424) */
-        if (crop_x5_w >= 3270 && crop_x5_w <= 3273) { x1 = 29; x2 = 29 + (1984 + 44) / 4; }     /* X5T8b: leva dlazdice (lvfix engio hak strida s pravou) */
-        if (crop_x5_w == 1632) { x1 = 14; x2 = 14 + (1632 + 44) / 4; }   /* FX160 (zuzeni_sirky §4): sada 1632 — okno x 56..1732 IN-A px (s G8 = RAW 160..3415, bez G8 = RAW 80..1711) */
-        if (crop_x5_w == 1634 || crop_x5_w == 1635) { x1 = 14; x2 = 14 + (1632 + 44) / 4; }   /* FX161: sady vysky = sirka 1632 (okno x jako FX160) */
+        if (ws == 3269) { x2 = 856; x1 = 856 - (1984 + 44) / 4; }   /* X5T8: prava dlazdice oknem (349..856 ·4 px = sloupce 1396..3424) */
+        if (ws >= 3270 && ws <= 3273) { x1 = 29; x2 = 29 + (1984 + 44) / 4; }     /* X5T8b: leva dlazdice (lvfix engio hak strida s pravou) */
+        if (ws == 1632) { x1 = 14; x2 = 14 + (1632 + 44) / 4; }   /* FX160 (zuzeni_sirky §4): sada 1632 — okno x 56..1732 IN-A px (s G8 = RAW 160..3415, bez G8 = RAW 80..1711) */
+        if (ws == 1634 || ws == 1635) { x1 = 14; x2 = 14 + (1632 + 44) / 4; }   /* FX161: sady vysky = sirka 1632 (okno x jako FX160) */
         /* X5L1t (FX145 [M]: SMO FIFO pri Ws 3280 kazdy snimek; po bounce L0 cista az na posledni ~12 r. = senzor ~1326..1337 ≈ HEAD4 0x538 = 1336 (SetParam);
          * okno X5C1 konci 1346 = ZA HEAD4, nativ x5 konci 1116) ⇒ TEST crop_x5_dy posune okno nahoru (konec pred HEAD4). Vychozi 0 = beze zmeny. */
         int dy = (crop_x5_dy <= 0 && crop_x5_dy >= -400) ? (crop_x5_dy & ~1) : 0;
         int yh1 = 0x822A + dy, yh2 = 0x8542 + dy;
         /* FX161 (vyska_a1 §1/§2): okno y 30..30+h+8 (V608 30..646 = 0x801E/0x8286, V624 30..662 = 0x801E/0x8296) — uz pri initu; zivy nahled = horni pas 1:1,
          * a1 (RD krok 3 z RAM, r0 −49 / −69) = okno r. 0 ↔ RAW 50 / 30 ⇒ cely zaznam. Senzor 1:1 v prepro 0..1379 ⇒ okno uvnitr; 38024 beze zmeny (paka B vyse). */
-        if (crop_x5_w == 1634 || crop_x5_w == 1635) {
-            int hh = (crop_x5_w == 1635 ? 624 : 608) + 8, y1 = (crop_x5_a1win && !RECORDING) ? 30 : (crop_x5_hy1 > 30 && crop_x5_hy1 + hh <= 1346) ? (crop_x5_hy1 & ~1) : 554;   /* FX168: a1 y1 30 (lvfix) / TEST y1 / zive 554 (drive 0 = 30) */
+        if (ws == 1634 || ws == 1635) {
+            int hh = (ws == 1635 ? 624 : 608) + 8, y1 = (crop_x5_a1win && !RECORDING) ? 30 : (crop_x5_hy1 > 30 && crop_x5_hy1 + hh <= 1346) ? (crop_x5_hy1 & ~1) : 554;   /* FX168: a1 y1 30 (lvfix) / TEST y1 / zive 554 (drive 0 = 30) */
             yh1 = 0x8000 + y1; yh2 = yh1 + hh;
         }
             EngDrvOutLV(0xc0f383d4, ((uint32_t)yh1 << 16) + 0x8000 + x1 + reg_83d4);   /* y1 554, x1 297 (X5C1) */
