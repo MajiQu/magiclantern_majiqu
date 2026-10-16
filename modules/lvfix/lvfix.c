@@ -398,7 +398,7 @@ static const x5w_t x5wt[X5WT_N] = {
     { 1636u,  824u, { 0x00780018u, 0x003C000Cu, 0x000C000Cu, 0x000A0008u, 0x00050004u }, 3u,  15u,  17u, 0u,   2u,   3u, 10u, 17u, 405u, 1632u, 1632u, 3264u, 0u, 3264u, 0u, 0u, 0u, 624u, 1u },   /* FX172 a1T */
     /* FX181 Half (memory research_2026_10_16_half_preview/PLAN.md A): stred 2032 px (< mez jadra ~2037) 1:1 bez G8, svisle krok 3 (h 400 ⇒ DEV 2032×384 = 1152 r. RAW),
      * pady/l1 z pyr_emu Ws 2048 (= radek 1904, l1 1024), LCD H ÷2·2/3 → 677, V ÷1 bypass → 384 (presny pomer 1,764), bez relokace (nativni sel 0xD 1,56 MB). [E] LCD + cmd2 0 assertu. */
-    { 1637u, 1024u, { 0x00680018u, 0x0034000Cu, 0x000C000Cu, 0x00080008u, 0x00040004u }, 1u,  13u,  20u, 0u,  31u,  32u,  1u,  1u, 372u, 2032u, 2032u, 2032u, 0u, 0u, 0u, 0u, 0u, 400u, 0u },   /* FX181 Half; FX182: V 31/32 (ne bypass 1/1 = 11308/11314 0 ⇒ sum), H 13/20 ⇒ 660×372 */
+    { 1637u, 1024u, { 0x00680018u, 0x0034000Cu, 0x000C000Cu, 0x00080008u, 0x00040004u }, 1u,  90u, 127u, 0u,  31u,  32u,  1u,  1u, 372u, 2032u, 2032u, 2032u, 0u, 0u, 0u, 0u, 0u, 400u, 0u },   /* FX181 Half; FX182 V 31/32; FX184: H 90/127 ⇒ 720×372 (VRAM vzdy 720/radek, 660 = smyk [M FX183]) */
 };
 static inline const x5w_t *x5w_find(uint32_t w) { for (int i = 0; i < X5WT_N; i++) if (x5wt[i].w == w) return &x5wt[i]; return 0; }
 /* X5T8b: hodiny dlazdic */
@@ -7623,7 +7623,7 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX181 Half sada 1637 %d", x5w_find(1637u) ? 1 : 0);
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | FX183 Half dump %d", (int)h1d_on);
+    r += snprintf(b + r, n - r, " | FX183 Half dump %d | FX184 Half LCD 720x372", (int)h1d_on);
     if (r > n - 1) r = n - 1;
     return r + kg_text(b + r, n - r);
 }
