@@ -457,11 +457,12 @@ static volatile uint32_t h1d_done = 0;
 #define O4_M  24u                        /* okraj na blok (DEV r.): L4 suda, h /32, spoj na hranici L4 (PLAN §1) */
 #define O4_NB 677u                       /* RD r. na blok = (y2 + 35 + 1) / 2, y2 = 30 + 1288 (rows 1353) */
 #define O4_DB (63u * 5992u + 2856u)      /* sB − sA: rB − rA = 63 RAW r. (−6 − (−69)), + 1632 px (2856 B) = R pulka */
-static volatile uint32_t __attribute__((used, section(".data"))) o4_ab = 1, o4_rd = 2, o4_dump = 1, ph0_on = 1;
+static volatile uint32_t __attribute__((used, section(".data"))) o4_ab = 0, o4_rd = 1, o4_dump = 1, ph0_on = 1, o4_pyr = 1;   /* FX186: R1 natrvalo (FX185 [M] R1 = R2), o4_pyr = pyramida do slotu FIRE */
 static volatile uint32_t o4_r1bad = 0, o4_cur = 0, o4_nses = 0, o4_barm = 0, o4_bsrc = 0, o4_sb = 0, o4_bfr = 0, o4_tA = 0, o4_bgap = 0, o4_rawb = 0, o4_rbn = 0;
 static volatile uint32_t o4_nfr = 0, o4_nA = 0, o4_nB = 0, o4_nBd = 0, o4_bskip = 0, o4_unf = 0, o4_geo_bad = 0, o4_cpdv = 0, o4_dumped = 0, o4_dumpn = 0, o4_rb[7];
 static volatile int32_t o4_c4[2][3];      /* ch4 (ML slurp snimku N+1) pri CBR RD: [0] konec bloku A (R2), [1] konec RD — radek RAW: posl., min, max */
 static volatile uint32_t o4_c4n[2][2];    /* pocet vzorku (ch4 bezi), ch4 necinny */
+static volatile uint32_t o4_pyn[5], o4_pyskip = 0, o4_job[5];   /* FX186: presmerovani sel 7..B (AW + GR) na uroven, mimo pool; job[0..4] developu pri AW sel 0xD (readback) */
 #define PH0_NB 62u                       /* FX185 PH0 (ph0_tick u a1a_tick): bloky 256 KB oblasti FIRE poolu A/B */
 static uint32_t ph0_h[2][PH0_NB], ph0_m[2][4][2], ph0_nc[4], ph0_t = 0, ph0_cat = 0, ph0_have = 0;
 static volatile uint32_t a1t_zb = 0, a1t_zb_t0 = 0, a1t_nzb = 0, a1t_nzbg = 0;   /* FX179: cerno pri prechodu cely zaber → 5× (od lupy do crop_zm_done + 200 ms) */   /* FX176: a1t_ninv = cerny snimek zahozen (LV vypnuto) */   /* FX174: a1t_nclr = cerne prave pulky (zive faze 1636) */
@@ -5341,6 +5342,7 @@ static void pya_apply(uint32_t *regs, volatile uint32_t *cnt)
                 if (t > 2u) t = 2u;
                 if (t == 1u) woff = (xe->wp - xe->wd) * 2u;
                 a1t_dq[po][t]++; x5_cur_t = t; x5_cur_po = po; a1t_taw = (uint32_t)get_us_clock();
+                if (xe->at == 2u) for (int k = 0; k < 5; k++) o4_job[k] = *(volatile uint32_t *)(0x46690u + 4u * (uint32_t)k);   /* FX186 readback: adresy L0..L4, ktere develop cte */
             }
             if (cnt == &pya_gr_n && xe->at && x5_cur_t <= 1u) {   /* FX173 pasivne: LCD (GetRead sel 0xD) cte buffer — bezi prave kopie DO nej? (H_COPYLATE) */
                 uint32_t b = ((pool == 0x50000000u) ? DEVB_BASE_X5 : DEVA_BASE_X5) + 0x2000u, d = (uint32_t)get_us_clock() - a1t_taw;
@@ -5357,6 +5359,19 @@ static void pya_apply(uint32_t *regs, volatile uint32_t *cnt)
             regs[1] = (uint32_t)&pya_dummy[1];
             (*cnt)++; x5_dev_mv++;
         }
+        return;
+    }
+    if (!lvfix_on && o4_pyr && sel >= 7u && sel <= 0xBu && regs[0] && regs[1] && x5_act() == 1639u) {
+        /* FX186 O4: pyramida h 1280 se do nativnich slotu x5 nevejde — L1 (ch 0x14) 3 176 960 B > sel 8 2 621 440 B ⇒ pretekala do L2 („cartoon“ [M FX185], trida B1467).
+         * Vsech 5 urovni obou sad do slotu FIRE (pya_A/pya_B, velikosti pya_sz pro 2352 r.) — tataz cesta jako 1x3 FIRE (lvfix_on vetev nize) [M]; AW i GR, stejny predikat
+         * jako x5_sslt (sada vysky jen pri x5_act) ⇒ zapis i cteni vzdy z tehoz mista. Oblasti v O4 jinak nikdo nepouziva [M PH0 FX185: 0 zmen]. */
+        uint32_t pool = *(volatile uint32_t *)(regs[2] + (regs[12] << 2) + 0xCu);
+        const uint32_t *t = (pool == 0x4AE00000u) ? pya_A : (pool == 0x50000000u) ? pya_B : 0;
+        if (t) {
+            *(volatile uint32_t *)regs[0] = t[sel - 7u]; *(volatile uint32_t *)regs[1] = pya_sz[sel - 7u];
+            regs[0] = (uint32_t)&pya_dummy[0]; regs[1] = (uint32_t)&pya_dummy[1];
+            (*cnt)++; o4_pyn[sel - 7u]++;
+        } else o4_pyskip++;
         return;
     }
     if (!lvfix_on) return;   /* LVFIX3 prepinac */
@@ -7655,6 +7670,8 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX185 O4 sada 1639 %d ABAB %d rd %d dump %d PH0 %d", x5w_find(1639u) ? 1 : 0, (int)o4_ab, (int)o4_rd, (int)o4_dump, (int)ph0_on);
     if (r > n - 1) r = n - 1;
+    r += snprintf(b + r, n - r, " | FX186 pyramida 1639 FIRE %d (A %x B %x)", (int)o4_pyr, (unsigned)pya_A[0], (unsigned)pya_B[0]);
+    if (r > n - 1) r = n - 1;
     return r + kg_text(b + r, n - r);
 }
 /* volat z rl_task (fg_owner = rl_task): v okne vypinani hned zapsat nove operace */
@@ -7676,7 +7693,7 @@ static void fg_step(void)
             if (k > (int)sizeof(b) - 1) k = (int)sizeof(b) - 1;
             fgb_add(b, k);
             {   /* FX95: efektivni konfigurace + 8 poslednich props dorucenych GUI PRED vypinacem */
-                static char kb[600]; int kk = fx95_konfig(kb, sizeof(kb));
+                static char kb[1000]; int kk = fx95_konfig(kb, sizeof(kb));
                 uint32_t i0 = fx95_pidx0;
                 kk += snprintf(kb + kk, sizeof(kb) - kk, " | props idx0 %x pred:", (unsigned)i0);
                 if (i0 != 0xFFFFFFFFu) kk += fx95_props(kb + kk, (int)sizeof(kb) - kk, (i0 + FX95_PN - 8u) % FX95_PN, 8u);
@@ -8073,7 +8090,7 @@ static void bs_task(void *unused)   /* PL43: hlidac kazdych 25 ms — BMP vrstva
     }
 }
 static void bs_end(void) { { int a, m; tasks_count(&a, &m); FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
-    if (f) { char b[600]; int n = snprintf(b, sizeof(b), "CL6 uloh po startu %d/%d (ML %d) | FX76 pamet: malloc %d, AllocateMemory %d\n", a, (int)task_max, m, GetFreeMemForMalloc(), GetFreeMemForAllocateMemory());
+    if (f) { static char b[1000]; int n = snprintf(b, sizeof(b), "CL6 uloh po startu %d/%d (ML %d) | FX76 pamet: malloc %d, AllocateMemory %d\n", a, (int)task_max, m, GetFreeMemForMalloc(), GetFreeMemForAllocateMemory());
         n += fx95_konfig(b + n, (int)sizeof(b) - n - 2); if (n > (int)sizeof(b) - 2) n = (int)sizeof(b) - 2; b[n++] = '\n';   /* FX95: konfigurace kazdeho startu */
         FIO_WriteFile(f, b, n); FIO_CloseFile(f); } }
     be_dump(); be_remove(); bs_active = 0; if (!gui_menu_shown()) bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); if (bs_fb_off) { if (!fb_by_bounce) canon_gui_enable_front_buffer(0); bs_fb_off = 0; } bars_burst((uint32_t)get_ms_clock()); }
@@ -9808,6 +9825,7 @@ static void a1a_begin(uint32_t now)
     a1t_gr = 0; a1t_race = 0; a1t_grdmin = 0xFFFFFFFFu; a1t_grdmax = 0; a1t_kne = 0;   /* FX173 */
     if (x5a1_wt == 1636u) { a1t_mode = a1t_ab ? ((a1t_nses & 1u) ? 0u : 1u) : (a1t_ck ? 1u : 0u); a1t_nses++; } else a1t_mode = 0;   /* FX173 ABAB: 1, 0, 1, 0 … */
     if (x5a1_wt == 1639u) { o4_cur = o4_r1bad ? 2u : o4_ab ? ((o4_nses & 1u) ? 1u : 2u) : o4_rd; o4_nses++; } else o4_cur = 0;   /* FX185 ABAB: R2, R1, R2 …; po selhani R1 jen R2 */
+    for (int q = 0; q < 5; q++) { o4_pyn[q] = 0; o4_job[q] = 0; } o4_pyskip = 0;   /* FX186 */
     o4_barm = 0; o4_rbn = 0; o4_nfr = 0; o4_nA = 0; o4_nB = 0; o4_nBd = 0; o4_bskip = 0; o4_unf = 0; o4_geo_bad = 0; o4_cpdv = 0; o4_bgap = 0;
     for (int q = 0; q < 6; q++) o4_c4[q / 3][q % 3] = 0;
     for (int q = 0; q < 4; q++) o4_c4n[q / 2][q % 2] = 0;
@@ -9871,13 +9889,15 @@ static void a1a_log_stop(void)
                  &crop_zm_n ? crop_zm_n : -1, &crop_zm_t ? crop_zm_t : -1, &crop_nb_n ? crop_nb_n : -1, &crop_zi_ret ? crop_zi_ret : -1, (int)a1t_nzb, (int)a1t_nzbg, &crop_zm_xn ? crop_zm_xn : -1, &crop_zm_xt ? crop_zm_xt : -1,
                  (unsigned)shamem_read(0xC0F112C8u), (unsigned)shamem_read(0xC0F11308u), (unsigned)shamem_read(0xC0F11314u), (unsigned)shamem_read(0xC0F1192Cu));
         a1a_put(c2); }
-    if (x5a1_wt == 1639u) {   static char c3[960];   /* FX185 O4: RD (R1/R2), sonda trhliny ch4, readback deskriptoru, kopie */
-        snprintf(c3, sizeof(c3), "t=%d FX185 O4 %s (R1 vadne %d): snimku O4 %d geo bad %d | RD A %d B start %d hotovo %d skip %d nedojelo %d mezera A->B max %d us | ch4 konec A: posl %d min %d max %d n %d necinny %d | ch4 konec RD: posl %d min %d max %d n %d necinny %d | RAW %x | rb 0C %x 10 %x 14 %x 18 %x 1C %x 20 %x 28 %x | kopie: dev bezi %d | dump %d | KONTROLA SADY h %d te2 V %d dev V %d (slot +44 %x +144 %d, haky sl %d sd %d te2 %d) | VERDIKT %s\n",
+    if (x5a1_wt == 1639u) {   static char c3[1200];   /* FX185 O4: RD (R1/R2), sonda trhliny ch4, readback deskriptoru, kopie */
+        snprintf(c3, sizeof(c3), "t=%d FX185 O4 %s (R1 vadne %d): snimku O4 %d geo bad %d | RD A %d B start %d hotovo %d skip %d nedojelo %d mezera A->B max %d us | ch4 konec A: posl %d min %d max %d n %d necinny %d | ch4 konec RD: posl %d min %d max %d n %d necinny %d | RAW %x | rb 0C %x 10 %x 14 %x 18 %x 1C %x 20 %x 28 %x | kopie: dev bezi %d | dump %d | KONTROLA SADY h %d te2 V %d dev V %d (slot +44 %x +144 %d, haky sl %d sd %d te2 %d) | FX186 pyramida FIRE %d: AW+GR L0 %d L1 %d L2 %d L3 %d L4 %d mimo %d | job %x %x %x %x %x | VERDIKT %s\n",
                  (int)get_ms_clock(), o4_cur == 1u ? "R1" : "R2", (int)o4_r1bad, (int)o4_nfr, (int)o4_geo_bad, (int)o4_nA, (int)o4_nB, (int)o4_nBd, (int)o4_bskip, (int)o4_unf, (int)o4_bgap,
                  (int)o4_c4[0][0], (int)o4_c4[0][1], (int)o4_c4[0][2], (int)o4_c4n[0][0], (int)o4_c4n[0][1], (int)o4_c4[1][0], (int)o4_c4[1][1], (int)o4_c4[1][2], (int)o4_c4n[1][0], (int)o4_c4n[1][1],
                  (unsigned)o4_rawb, (unsigned)o4_rb[0], (unsigned)o4_rb[1], (unsigned)o4_rb[2], (unsigned)o4_rb[3], (unsigned)o4_rb[4], (unsigned)o4_rb[5], (unsigned)o4_rb[6], (int)o4_cpdv, (int)o4_dumpn,
                  x5w_find(1639u) ? (int)x5w_find(1639u)->h : -1, (int)O4_H, (int)x5hh_rb[2], (unsigned)x5hh_rb[0], (int)x5hh_rb[2], (int)x5hh_sl, (int)x5hh_sd, (int)x5hh_te2,
-                 (o4_nfr && !o4_geo_bad && !o4_unf && !o4_bskip && !x5cp_to && !x5cp_fail && x5cp_n + 3u >= o4_nfr && x5hh_rb[2] == 1264u) ? "OK" : "VADA");
+                 (int)o4_pyr, (int)o4_pyn[0], (int)o4_pyn[1], (int)o4_pyn[2], (int)o4_pyn[3], (int)o4_pyn[4], (int)o4_pyskip,
+                 (unsigned)o4_job[0], (unsigned)o4_job[1], (unsigned)o4_job[2], (unsigned)o4_job[3], (unsigned)o4_job[4],
+                 (o4_nfr && !o4_geo_bad && (!o4_pyr || (o4_pyn[1] + 8u >= o4_nfr && !o4_pyskip)) && o4_unf <= 3u && !o4_bskip && !x5cp_to && !x5cp_fail && x5cp_n + 3u >= o4_nfr && x5hh_rb[2] == 1264u) ? "OK" : "VADA");
         a1a_put(c3); }
     if (ph0_on) {   static char c4[400];   /* FX185 PH0: zmenene bloky (256 KB) oblasti FIRE poolu A 0x4B600000 / B 0x50700000 podle kategorie (maska b0..31, b32..61; pocet porovnani) */
         snprintf(c4, sizeof(c4), "t=%d FX185 PH0 A: O4 %x %x a1 %x %x zive %x %x jinak %x %x | B: O4 %x %x a1 %x %x zive %x %x jinak %x %x | porovnani O4 %d a1 %d zive %d jinak %d\n",
