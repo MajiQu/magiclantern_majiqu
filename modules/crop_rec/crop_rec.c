@@ -3059,8 +3059,22 @@ int crop_x5_autotest = 0;   /* X5AT: menu „X5 autotest“ ⇒ lvfix spusti sek
  * (vypnuti foťaku behem prehravani ⇒ po startu puvodni rezim). 0 = zadny, 1 = 1x3 5.7K 2.46, 2 = 3x3 1080p 3:2. */
 static volatile int cm_play_ovr = 0;
 #define CM_EFF (cm_play_ovr ? cm_play_ovr : (int)cm_mode)
+/* FX177 (memory research_2026_10_16_zoom_ux/PLAN.md §1–2): Canon indikator zoomu („x5“ + ramecky polohy) v Crop mood 1x1 skryt — UpdateLvAvailableAreaIndicator
+ * 0xFF637B38 kresli jen pri zoomu 5/10 ([r5,#0x50]); patch 1 instrukce ldr r0,[r5,#0x50] → mov r0,#0 ⇒ vzdy vetev skryti (cache index 0x560 volny [K]).
+ * Bez haku a bez ulohy; ucinek od dalsiho rozhodnuti Canonu (start LV / zmena zoomu). crop_zi_ret: 0 aktivni, −99 neaktivni, jinak chyba patch (4 = sloty). */
+#define ZI_ADDR 0xFF637D74u
+#define ZI_ORIG 0xE5950050u   /* ldr r0,[r5,#0x50] */
+#define ZI_NEW  0xE3A00000u   /* mov r0,#0 */
+int crop_zi_ret = -99;
+static void zi_apply(void)
+{
+    const int want = is_5D3 && cm_mode == 3 && !cm_play_ovr;
+    if (want && crop_zi_ret != 0) crop_zi_ret = patch_instruction(ZI_ADDR, ZI_ORIG, ZI_NEW, "crop_rec: hide Canon zoom indicator in 1x1");
+    else if (!want && crop_zi_ret == 0) { unpatch_memory(ZI_ADDR); crop_zi_ret = -99; }
+}
 static void cm_sync(void)
 {
+    zi_apply();   /* FX177 */
     {   int wt = (cm_x5w >= 1 && cm_x5w <= 31) ? cm_x5wt[cm_x5w] : 0;   /* FX168: preset „3.3K full“ (CM_P11.x5w) — test (cm_x5w_ovr) ma prednost */
         crop_x5_w_req = (!cm_play_ovr && cm_mode == 3) ? (cm_x5w_ovr ? wt : (CM_P11.x5w ? ((CM_P11.x5w == 1635 && cm_fr) ? 1636 : CM_P11.x5w) : wt)) : 0; }   /* FX161: + 1634/1635 (index 30/31, tester) */   /* FX160: + 1632 (index 29, tester) */   /* X5T1/X5T7/X5T8 */
     if (cm_play_ovr == 1 || cm_play_ovr == 3) {   /* PX1: prehravac 1x3 klipu = 5.7K 2.46 (6804 0x0962011B, jen tam FIRE prehravac);
@@ -4319,6 +4333,7 @@ static unsigned int crop_rec_init()
         MEM_ENGIO_WRITE = 0xE51FC15C;
         
         is_5D3 = 1;
+        zi_apply();   /* FX177: 1. cm_sync v initu bezel pred is_5D3 ⇒ indikator skryt hned pri startu do 1x1 */
         crop_presets                = crop_presets_5d3;
         crop_rec_menu[0].choices    = crop_choices_5d3;
         crop_rec_menu[0].max        = COUNT(crop_choices_5d3) - 1;

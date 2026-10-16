@@ -53,15 +53,16 @@ static int li_ret = -99;                     /* navrat patch_instruction (0 = ak
 static int li_hid = 0;                       /* nepouzito (UI2) */
 static uint32_t li_win_vis(void) { uint32_t d = MEM(LI_DLG); return d ? MEM(MEM(d + 4u) + 4u) : 0xFFu; }
 static int cb_ret = -99;                     /* navrat patch_instruction (0 = aktivni) */
-static int cb_hid = 0;                       /* kolikrat jsme skryli uz zobrazene polozky */
+static int cb_hid = 0;
+static int ui_free = -1;                    /* FX177: volne sloty patchu pri initu ui (sonda) */                       /* kolikrat jsme skryli uz zobrazene polozky */
 
 static void ui_log(const char *what)
 {
     char b[400];
     int n = snprintf(b, sizeof(b), "ui %s | %s | KONFIG cbars %d | patch 0x%08x ret %d (ROM 0x%08x) | dlg 0x%08x laid %d | hid %d"
-                     " | UI2 lvinfo %d patch ret %d (0x%08x) dlg 0x%08x disp %d win_vis %d hid %d infotype %d | t %d ms\n",
+                     " | UI2 lvinfo %d patch ret %d (0x%08x) dlg 0x%08x disp %d win_vis %d hid %d infotype %d | FX177 sloty volne %d | t %d ms\n",
                      UI_BUILD, what, cb_hide, CB_FN, cb_ret, MEM(CB_FN), MEM(CB_DLG), MEM(CB_LAID), cb_hid,
-                     li_hide, li_ret, MEM(LI_ADDR), MEM(LI_DLG), (int)MEM(LI_DISP), (int)li_win_vis(), li_hid, (int)MEM(0x46B54u), (int)get_ms_clock());
+                     li_hide, li_ret, MEM(LI_ADDR), MEM(LI_DLG), (int)MEM(LI_DISP), (int)li_win_vis(), li_hid, (int)MEM(0x46B54u), ui_free, (int)get_ms_clock());
     if (n > (int)sizeof(b) - 1) n = sizeof(b) - 1;
     FILE *f = FIO_CreateFileOrAppend("ML/LOGS/UI.TXT");
     if (f) { FIO_WriteFile(f, b, n); FIO_CloseFile(f); }
@@ -145,10 +146,21 @@ static struct menu_entry ui_menu[] = {
     },
 };
 
+/* FX177 (zoom_ux PLAN §2): ui se nacita posledni ⇒ v initu zmerit volne sloty tabulky patchu (MAX_PATCHES 32) sondou patch_memory na vlastni RAM promenne
+ * (bez cache lock), hned vratit (unpatch_memory) ⇒ log „sloty volne N“. Rozhodnuti pro dalsi trvale patche: N ≥ 5 (4 prechodne Crop mood „Applying“ + 1). */
+static uint32_t ui_probe[32];
+static void ui_slots(void)
+{
+    int n = 0;
+    for (; n < 32; n++) if (patch_memory((uintptr_t)&ui_probe[n], 0, 1, "ui: slot probe") != 0) break;
+    for (int i = 0; i < n; i++) unpatch_memory((uintptr_t)&ui_probe[i]);
+    ui_free = n;
+}
 static unsigned int ui_init(void)
 {
     cb_apply();
     li_apply();   /* UI2 */
+    ui_slots();   /* FX177 */
     ui_log("init");
     menu_add("Overlay", ui_menu, COUNT(ui_menu));
     return 0;

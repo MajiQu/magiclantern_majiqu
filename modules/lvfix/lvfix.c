@@ -809,7 +809,8 @@ extern volatile int __attribute__((weak)) crop_a1_hold, crop_a1_live;   /* FX170
 extern volatile int __attribute__((weak)) crop_x5_8024, crop_x5_hy1, crop_x5_a1win;   /* FX161 paka B, FX162 TEST y1 okna (crop_rec) */   /* FX157 L1 (crop_rec): zapisy okna jednou za hak engio_write */
 static void x5at_put(const char *t);   /* FX157: dopredna deklarace (definice nize) */
 extern int GetBatteryLevel(void);      /* FX157: hlavicka testeru (extern i u FX95 nize) */
-extern volatile int __attribute__((weak)) crop_f10, crop_x5_wn10;   /* FX171 F10 (crop_rec): okno X5C1 v x10, citac haku s potlacenou sadou */
+extern volatile int __attribute__((weak)) crop_f10, crop_x5_wn10;
+extern int __attribute__((weak)) crop_zi_ret;   /* FX177 (crop_rec): skryti Canon indikatoru zoomu v 1x1 */   /* FX171 F10 (crop_rec): okno X5C1 v x10, citac haku s potlacenou sadou */
 static void x5_l1(int on) { if (&crop_edo_once) crop_edo_once = on ? 1 : 0; if (&crop_edo_n1) crop_edo_n1 = 0; if (&crop_edo_skip) crop_edo_skip = 0; }
 static int x5_l1_get(void) { return &crop_edo_once ? (int)crop_edo_once : -1; }
 static void l2_log(const char *tag)   /* FX169: stav paky L2 crop_rec + citace */
@@ -7607,6 +7608,8 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     r += snprintf(b + r, n - r, " | FX173 kopie casna %d ABAB %d", (int)a1t_ck, (int)a1t_ab);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX175 cerny start %d", (int)a1t_blank);
+    if (r > n - 1) r = n - 1;
+    r += snprintf(b + r, n - r, " | FX177 x5 indikator ret %d (ROM %x)", &crop_zi_ret ? crop_zi_ret : -1, (unsigned)MEM(0xFF637D74u));
     if (r > n - 1) r = n - 1;
     return r + kg_text(b + r, n - r);
 }
