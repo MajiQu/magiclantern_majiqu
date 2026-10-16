@@ -373,6 +373,9 @@ static GUARDED_BY(settings_sem) struct memSuite * shoot_mem_suite = 0;  /* memor
 static GUARDED_BY(settings_sem) struct memSuite * srm_mem_suite = 0;
 
 static GUARDED_BY(settings_sem) void * fullsize_buffers[2];         /* original image, before cropping, double-buffered */
+/* lvfix FX187 RAW2 (5D3 O4 3.3K): pasivni export fullsize_buffers[0] (mimo REC necinny) — lvfix v O4 a1 strida cil RAW slurpu mimo REC; mlv_lite beze zmeny chovani.
+ * fs0 = 0 kdyz neexistuje nebo = raw_info.buffer (single buffering); gen++ pri kazde zmene. */
+volatile uint32_t mlvl_fs0 = 0, mlvl_fs0_sz = 0, mlvl_fs0_gen = 0;
 static GUARDED_BY(LiveViewTask) int fullsize_buffer_pos = 0;        /* which of the full size buffers (double buffering) is currently in use */
 
 /* Semaphore for protecting frame slots and the queue, for card spanning where
@@ -1551,6 +1554,7 @@ void free_buffers()
 
     /* this buffer is allocated from one of the suites -> nothing to do */
     fullsize_buffers[0] = 0;
+    mlvl_fs0 = 0; mlvl_fs0_sz = 0; mlvl_fs0_gen++;   /* lvfix FX187 */
 
     if (fullsize_buffers[1] && raw_info.buffer)
     {
@@ -1624,6 +1628,7 @@ int setup_buffers()
 
     /* discard old full-size buffers */
     fullsize_buffers[0] = fullsize_buffers[1] = 0;
+    mlvl_fs0 = 0; mlvl_fs0_sz = 0; mlvl_fs0_gen++;   /* lvfix FX187 */
 
     if (fullres_buf_size > 20 * 1024 * 1024 - 1024 && !OUTPUT_COMPRESSION)
     {
@@ -1660,6 +1665,7 @@ int setup_buffers()
         printf("Could not allocate full-size buffers.\n");
         return 0;
     }
+    if (fullsize_buffers[0] != fullsize_buffers[1]) { mlvl_fs0 = (uint32_t)fullsize_buffers[0]; mlvl_fs0_sz = (uint32_t)fullres_buf_size; mlvl_fs0_gen++; }   /* lvfix FX187: jen skutecny 2. buffer */
 
     /* allocate frame slots from the two memory suites */
     total_slot_count = 0;
