@@ -3084,7 +3084,7 @@ static void cm_sync(void)
 {
     zi_apply();   /* FX177 */
     {   int wt = (cm_x5w >= 1 && cm_x5w <= 31) ? cm_x5wt[cm_x5w] : 0;   /* FX168: preset „3.3K full“ (CM_P11.x5w) — test (cm_x5w_ovr) ma prednost */
-        crop_x5_w_req = (!cm_play_ovr && cm_mode == 3) ? (cm_x5w_ovr ? wt : (crop_zm ? 0 : CM_P11.x5w ? ((CM_P11.x5w == 1635 && cm_fr) ? (cm_fr == 3 ? 1639 : cm_fr == 2 ? 1637 : 1636) : CM_P11.x5w) : wt)) : 0; }   /* FX161: + 1634/1635 (index 30/31, tester) */   /* FX160: + 1632 (index 29, tester) */   /* X5T1/X5T7/X5T8 */
+        crop_x5_w_req = (!cm_play_ovr && cm_mode == 3) ? (cm_x5w_ovr ? wt : (crop_zm ? 0 : CM_P11.x5w ? ((CM_P11.x5w == 1635 && cm_fr) ? (cm_fr == 2 ? 1637 : 1639) : CM_P11.x5w) : wt)) : 0; }   /* FX161: + 1634/1635 (index 30/31, tester) */   /* FX160: + 1632 (index 29, tester) */   /* X5T1/X5T7/X5T8 */
     if (cm_play_ovr == 1 || cm_play_ovr == 3) {   /* PX1: prehravac 1x3 klipu = 5.7K 2.46 (6804 0x0962011B, jen tam FIRE prehravac);
                                                  * CM53 (08.10.): 3 = 1x3 16:9 (4.1K klip) ⇒ ratios 3 ⇒ lvfix LCD geometrie FX62 (720×399) jako LV nahled */
         crop_preset_index = 1; ratios = cm_play_ovr == 3 ? 3 : 0; set_25fps = 0; bitdepth = bitdepth_cfg; return;
@@ -3260,12 +3260,12 @@ static MENU_SELECT_FUNC(cm_preset_select)   /* CM50: listovani tabulkou cm_p13 (
 static MENU_SELECT_FUNC(cm_fr_select)   /* FX174: Fast / Full res — zmena sady ⇒ restart LV po zavreni menu (crop_x5_w != crop_x5_w_req, jako preset) */
 {
     (void)priv; (void)delta;
-    cm_fr = (cm_fr + (delta < 0 ? 3 : 1)) % 4;   /* FX181: Fast → Full → Half; FX185: → Full24 (test, O4 sada 1639) */
+    cm_fr = ((cm_fr > 2 ? 1 : cm_fr) + (delta < 0 ? 2 : 1)) % 3;   /* FX181: Fast → Full → Half; FX189: Full = O4 (1639), stare 3 (Full24 test) = Full */
     cm_sync();
 }
 static MENU_UPDATE_FUNC(cm_fr_update)
 {
-    MENU_SET_VALUE("%s", cm_fr == 3 ? "Full24 (test)" : cm_fr == 2 ? "Half" : cm_fr ? "Full" : "Fast");
+    MENU_SET_VALUE("%s", cm_fr == 2 ? "Half" : cm_fr ? "Full" : "Fast");   /* FX189: cm_fr 3 (FX185–188) = Full */
     if (cm_mode != 3 || !CM_P11.x5w) { MENU_SET_ENABLED(0); MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Only for Crop mood 1x1 (3.3K 16:9)."); return; }
     MENU_SET_ENABLED(1);
     if (crop_x5_w != crop_x5_w_req) MENU_SET_RINFO("on LV restart");
@@ -3356,10 +3356,10 @@ static struct menu_entry cm_menu[] =
             { .name = "Preset",       .priv = &cm_preset, .max = 1, .select = cm_preset_select, .update = cm_preset_update, .icon_type = IT_DICE,
               .choices = CHOICES("5.7K 2.46", "4.1K 16:9"),   /* CM51: seznam jako Crop mood OFF/1x3/3x3 — MUSI odpovidat cm_p13[] */
               .help = "Resolution and aspect ratio of the selected mode (tested presets only)." },   /* CM50 */
-            { .name = "Preview",      .priv = &cm_fr,     .max = 3, .select = cm_fr_select, .update = cm_fr_update, .icon_type = IT_DICE,
-              .choices = CHOICES("Fast", "Full", "Half", "Full24 (test)"),
+            { .name = "Preview",      .priv = &cm_fr,     .max = 2, .select = cm_fr_select, .update = cm_fr_update, .icon_type = IT_DICE,
+              .choices = CHOICES("Fast", "Full", "Half"),
               .help = "Full-frame preview. Fast: whole frame every frame (24 fps), fine detail skipped (jagged edges).",
-              .help2 = "Full: sharp, halves 12x/s. Half: centre crop 24 fps. Full24 (test): sharp whole frame, one develop pass, 24 fps." },   /* FX185 */   /* FX174; FX175 Full res → Full */
+              .help2 = "Full: sharp whole frame, full resolution, 24 fps. Half: centre crop 1:1, 24 fps (best for focus)." },   /* FX185; FX189: Full = O4 */   /* FX174; FX175 Full res → Full */
             { .name = "Aspect ratio", .priv = &cm_ar,     .max = 3, .select = cm_ar_select, .update = cm_ar_update, .icon_type = IT_DICE,
               .choices = CHOICES("2.46:1", "2.39:1", "2.35:1", "16:9"),
               .help = "Given by the preset (read only)." },

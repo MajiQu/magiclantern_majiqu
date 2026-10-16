@@ -457,7 +457,7 @@ static volatile uint32_t h1d_done = 0;
 #define O4_M  24u                        /* okraj na blok (DEV r.): L4 suda, h /32, spoj na hranici L4 (PLAN §1) */
 #define O4_NB 677u                       /* RD r. na blok = (y2 + 35 + 1) / 2, y2 = 30 + 1288 (rows 1353) */
 #define O4_DB (63u * 5992u + 2856u)      /* sB − sA: rB − rA = 63 RAW r. (−6 − (−69)), + 1632 px (2856 B) = R pulka */
-static volatile uint32_t __attribute__((used, section(".data"))) o4_ab = 0, o4_rd = 1, o4_dump = 1, ph0_on = 1, o4_pyr = 1;   /* FX186: R1 natrvalo (FX185 [M] R1 = R2), o4_pyr = pyramida do slotu FIRE */
+static volatile uint32_t __attribute__((used, section(".data"))) o4_ab = 0, o4_rd = 1, o4_dump = 0, ph0_on = 0, o4_pyr = 1;   /* FX189: vypis O4BUF a PH0 jen pro recon (produkt 0) */   /* FX186: R1 natrvalo (FX185 [M] R1 = R2), o4_pyr = pyramida do slotu FIRE */
 static volatile uint32_t o4_r1bad = 0, o4_cur = 0, o4_nses = 0, o4_barm = 0, o4_bsrc = 0, o4_sb = 0, o4_bfr = 0, o4_tA = 0, o4_bgap = 0, o4_rawb = 0, o4_rbn = 0;
 static volatile uint32_t o4_nfr = 0, o4_nA = 0, o4_nB = 0, o4_nBd = 0, o4_bskip = 0, o4_unf = 0, o4_geo_bad = 0, o4_cpdv = 0, o4_dumped = 0, o4_dumpn = 0, o4_rb[7];
 static volatile int32_t o4_c4[2][3];      /* ch4 (ML slurp snimku N+1) pri CBR RD: [0] konec bloku A (R2), [1] konec RD — radek RAW: posl., min, max */
@@ -475,7 +475,7 @@ static volatile uint32_t o4_c4x[2];   /* FX187: ch4 pri CBR RD mimo cteny buffer
 /* FX188 recon: o4_ckab 1 = ON sezeni stridaji kopii POZDNI (A, z e2_hook_in snimku k+1 = FX185–187) a CASNOU (B, HP casovac po AW sel 0xD developu k, hned po konci zapisu);
  * citace: start kopie po AW, rezerva konec kopie → GetRead (LCD) tehoz bufferu, zavod (GetRead behem kopie do nej), bez kopie (GetRead bufferu bez cerstve kopie);
  * otisk RAW zdroje RD pri startu (e2_hook_in) a konci RD (CBR): zmena = buffer prepsan behem cteni (trhlina RAW) — zvlast RAW1 / RAW2. */
-static volatile uint32_t __attribute__((used, section(".data"))) o4_ckab = 1;
+static volatile uint32_t __attribute__((used, section(".data"))) o4_ckab = 0;   /* FX189: produkt = CASNA kopie (FX188 [M] B zavod 0, user „uplne cisty“); 1 = ABAB test */
 static volatile uint32_t o4_ck = 0, o4_cknses = 0, o4_cpbuf = 0, o4_cpend_buf = 0, o4_cpend_t = 0, o4_race = 0, o4_nocp = 0, o4_mgmin = 0xFFFFFFFFu, o4_mgmax = 0;
 static volatile uint32_t o4_csmin = 0xFFFFFFFFu, o4_csmax = 0, o4_epo = 0, o4_etaw = 0, o4_etry = 0, o4_etmax = 0, o4_eto = 0, o4_erun = 0, o4_ekick = 0, o4_midl = 0;
 static volatile uint32_t o4_h0 = 0, o4_hsrc = 0, o4_rch[2], o4_rsm[2];
@@ -9891,7 +9891,7 @@ static void a1a_begin(uint32_t now)
     if (x5a1_wt == 1636u) { a1t_mode = a1t_ab ? ((a1t_nses & 1u) ? 0u : 1u) : (a1t_ck ? 1u : 0u); a1t_nses++; } else a1t_mode = 0;   /* FX173 ABAB: 1, 0, 1, 0 … */
     if (x5a1_wt == 1639u) { o4_cur = o4_r1bad ? 2u : o4_ab ? ((o4_nses & 1u) ? 1u : 2u) : o4_rd; o4_nses++; } else o4_cur = 0;   /* FX185 ABAB: R2, R1, R2 …; po selhani R1 jen R2 */
     for (int q = 0; q < 5; q++) { o4_pyn[q] = 0; o4_job[q] = 0; } o4_pyskip = 0;   /* FX186 */
-    if (x5a1_wt == 1639u) { o4_ck = o4_ckab ? (o4_cknses & 1u) : 0u; o4_cknses++; } else o4_ck = 0;   /* FX188 ABAB: A pozdni, B casna, A … */
+    if (x5a1_wt == 1639u) { o4_ck = o4_ckab ? (o4_cknses & 1u) : 1u; o4_cknses++; } else o4_ck = 0;   /* FX188 ABAB: A pozdni, B casna, A …; FX189: bez ABAB casna (B) */
     o4_cpbuf = 0; o4_cpend_buf = 0; o4_race = 0; o4_nocp = 0; o4_mgmin = 0xFFFFFFFFu; o4_mgmax = 0; o4_csmin = 0xFFFFFFFFu; o4_csmax = 0; o4_etmax = 0; o4_eto = 0; o4_ekick = 0; o4_midl = 0;
     o4_rch[0] = o4_rch[1] = 0; o4_rsm[0] = o4_rsm[1] = 0;
     r2_act = 0; r2_tgt = 0; r2_done = 0; r2_wr = 0; r2_ok = 1u; r2_n[0] = r2_n[1] = 0; r2_rd[0] = r2_rd[1] = 0; r2_skip = 0; r2_inv = 0; o4_c4x[0] = o4_c4x[1] = 0;   /* FX187 */
@@ -9939,7 +9939,7 @@ static void a1a_log_on(uint32_t now)
              (int)e3_done, (int)a1e_nbeg, (int)a1e_nend, (int)a1e_nkill, (int)a1e_fail);
     a1a_put(b);
     if (x5a1_wt == 1636u && a1t_ab) NotifyBox(3000, a1t_mode ? "a1T: copy EARLY (B)" : "a1T: copy LATE (A)");   /* FX173: rezim pro usera (ABAB) */
-    if (x5a1_wt == 1639u) NotifyBox(3000, o4_ck ? "Full24 test: copy EARLY (B)" : "Full24 test: copy LATE (A)");   /* FX188 ABAB (RAW2 stav v logu) */
+    if (x5a1_wt == 1639u && o4_ckab) NotifyBox(3000, o4_ck ? "Full24 test: copy EARLY (B)" : "Full24 test: copy LATE (A)");   /* FX189: jen v testu */   /* FX188 ABAB (RAW2 stav v logu) */
 }
 static void o4_log(void);   /* FX188 */
 static void a1a_log_stop(void)
