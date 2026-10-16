@@ -455,7 +455,7 @@ static void m0_write(uint32_t r6, uint32_t now)
     /* X5D (11.10.2026): VYPIS OBRAZU pri siroke sade — develop OUT (= ML „HD buffer“, REG_EDMAC_WRITE_HD_ADDR 0xC0F04A08) W×768 UYVY a LCD buffer 720×480.
      * Otazka: je vyvolany obraz CELY a spravny (pak je chyba jen v LCD vetvi — radkova pamet orezu ~2048 px, FX108)? Bere se buffer, do ktereho se PRAVE NEPISE. */
     uint32_t w = x5_act();
-    if (w && lv_dispsize != 10) {   /* FX171: v x10 develop pise jinam (1152×768, 04A08) ⇒ vypis = stary obsah pameti (x10_pink SYNTEZA) — nezapisovat 2,5 MB zbytecne */
+    if (w && lv_dispsize != 10 && !(x5w_find(w) && x5w_find(w)->at)) {   /* FX172: a1T — M0 jen v zive fazi (stlaceny vyrez), 2× 4 MB zbytecne */   /* FX171: v x10 develop pise jinam (1152×768, 04A08) ⇒ vypis = stary obsah pameti (x10_pink SYNTEZA) — nezapisovat 2,5 MB zbytecne */
         const x5w_t *de = x5w_find(w); uint32_t sww = de ? (de->lw ? de->lw : de->sw) : w;
         uint32_t a08 = MEM(0xC0F04A08u) & 0x0FFFFFFFu, sz = sww * 2u * 768u, A, B;
         if (de && (de->sw == 3264u || de->tile)) { A = 0x0C580000u; B = 0x11680000u; } else { A = 0x0EE00000u; B = 0x14000000u; }   /* DEVA/DEVB (relokace = podminka pya_apply) / nativ sel 0xD A/B */
@@ -515,7 +515,14 @@ static void m0_tick(uint32_t now)   /* rl_task 10×/s */
     x5d_file();         /* X5T16: osa do X5D1SHOT.TXT */
     x5at_tick();        /* X5AT: start testeru z menu */
     if (!x5k_sem && (x5_wm == 3283u || x5_wm == 3284u)) x5k_need();   /* X5AT: odlozeny kick i pri rucni volbe */
-    if (!x5cp_sem && x5_act() == 3273u) { x5cp_done = create_named_semaphore("lvfix_x5cd", 0); x5cp_sem = create_named_semaphore("lvfix_x5cp", 0); if (x5cp_sem && x5cp_done) task_create("lvfix_x5cp", 0x1a, 0x1000, x5cp_task, 0); }   /* X5T10: uloha az pri 1. pouziti */
+    if ((x5_wm == 3273u || x5_wm == 1636u) && !x5cp_alive) {   /* X5T10 + FX172: uloha az pri pouziti (3273 / a1T 1636) */
+        if (!x5cp_sem) { x5cp_done = create_named_semaphore("lvfix_x5cd", 0); x5cp_sem = create_named_semaphore("lvfix_x5cp", 0); }
+        if (x5cp_sem && x5cp_done) { x5cp_quit = 0; x5cp_busy = 0; x5cp_alive = 1; task_create("lvfix_x5cp", 0x1a, 0x1000, x5cp_task, 0); }
+    }
+    if (x5cp_alive && x5_wm != 3273u && x5_wm != 1636u) {   /* FX172: mimo rezim ≥ 2 s a bez rozpracovane kopie ⇒ uloha skonci (slot zpet); rl_task po vypinaci sem nejde */
+        if (!x5cp_off_t) x5cp_off_t = now | 1u;
+        else if (now - x5cp_off_t >= 2000u && !x5cp_busy && !x5cp_quit) { x5cp_quit = 1; x5cp_nq++; give_semaphore(x5cp_sem); }
+    } else x5cp_off_t = 0;   /* X5T10: uloha az pri 1. pouziti */
     x5_hist_tick();  /* X5T1b: okno histogramu kazdy tik (novy ctx po restartu LV) */
     x5_bars_tick(now);   /* X5T2: cerne pruhy */
     x5r_tick(now);       /* X5T2b: osa prechodu */
