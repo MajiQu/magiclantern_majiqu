@@ -443,6 +443,8 @@ static volatile uint32_t a1t_mode = 0, a1t_nses = 0, a1t_gr = 0, a1t_race = 0, a
 #define A1T_BLK_SZ 0x3DC000u
 static volatile uint32_t __attribute__((used, section(".data"))) a1t_blank = 1;
 static volatile uint32_t a1t_blk_ok = 0, a1t_blk_until = 0, a1t_full_ok = 0, a1t_nblk = 0, a1t_nfill = 0, a1t_ninv = 0;
+static volatile uint32_t __attribute__((used, section(".data"))) h1d_on = 1;   /* FX183 recon: 1× vypis LCD + developu v Half (1637) po 10 s a1 */
+static volatile uint32_t h1d_done = 0;
 static volatile uint32_t a1t_zb = 0, a1t_zb_t0 = 0, a1t_nzb = 0, a1t_nzbg = 0;   /* FX179: cerno pri prechodu cely zaber → 5× (od lupy do crop_zm_done + 200 ms) */   /* FX176: a1t_ninv = cerny snimek zahozen (LV vypnuto) */   /* FX174: a1t_nclr = cerne prave pulky (zive faze 1636) */
 static void x5cp_rcbr(void *c) { (void)c; x5cp_flag = 1; give_semaphore(x5cp_done); }
 static void x5cp_wcbr(void *c) { (void)c; }
@@ -7621,6 +7623,8 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX181 Half sada 1637 %d", x5w_find(1637u) ? 1 : 0);
     if (r > n - 1) r = n - 1;
+    r += snprintf(b + r, n - r, " | FX183 Half dump %d", (int)h1d_on);
+    if (r > n - 1) r = n - 1;
     return r + kg_text(b + r, n - r);
 }
 /* volat z rl_task (fg_owner = rl_task): v okne vypinani hned zapsat nove operace */
@@ -9795,6 +9799,29 @@ static void a1t_dump_file(void)
 }
 /* FX174 (FX172 [M user] „pred prepnutim leva cast ziva, prava noise“): zive faze 1636 (start LV sezeni, nez naskoci a1) pise jen levou pulku ⇒ prava pulka obou vystupnich
  * bufferu (DEVA/DEVB + 0x2000 + 3264 B, 608 r. po 3264 B, rozteč 6528) CERNA (UYVY Y 16, U/V 128). CPU zapis do necachovane pameti (~4 MB), z rl_task, jen v 1636 mimo a1. */
+/* FX183 recon (FX182 [M user] „sediva cast stale“, LCD registry dle predikce): kde je seda cast — LCD okraje mimo 660×372, nebo uz vystup developu v a1?
+ * Z rl_task (automat a1, A1A_ON), 1× za zapnuti; fio_create = fio_ok + DBG_LOG; ne za REC, ne po vypinaci. ~5,6 MB, zapis ~0,5 s (staticka scena). */
+static void h1d_wr(const char *nm, uint32_t a, uint32_t n)
+{
+    FILE *g = fio_create(nm); if (!g) return;
+    FIO_WriteFile(g, (void *)((a & 0x1FFFFFFFu) | 0x40000000u), n); FIO_CloseFile(g);
+}
+static void h1d_dump(void)
+{
+    static char t[300];
+    if (!fio_ok() || RECORDING || fx_pwr_ev) return;
+    struct vram_info *v = get_yuv422_vram(); uint32_t w = v ? (uint32_t)v->width : 0u, pi = v ? (uint32_t)v->pitch : 0u, h = v ? (uint32_t)v->height : 0u;
+    uint32_t p = MEM(0x24758u), a = (p >= 0x1000u && p < 0x20000000u && !(p & 3u)) ? (MEM(p + 4u) & 0x1FFFFFFFu) : 0u, vr = v ? (uint32_t)v->vram : 0u;
+    const uint32_t a08 = MEM(0xC0F04A08u), a10 = MEM(0xC0F04A10u), e0 = e3_done;
+    if (a >= 0x00100000u && w && pi >= 2u * w && h && h <= 1200u) h1d_wr("ML/LOGS/H1D_LCD.422", a, pi * h);
+    h1d_wr("ML/LOGS/H1D_DEVA.YUV", 0x4EE00000u, 4064u * 400u);
+    h1d_wr("ML/LOGS/H1D_DEVB.YUV", 0x54000000u, 4064u * 400u);
+    h1d_wr("ML/LOGS/H1D_BLK.YUV", A1T_BLK, 4064u * 400u);
+    snprintf(t, sizeof(t), "FX183 Half dump: LCD %x (vram %x %dx%d pitch %d, 24758 %x) | 04A08 %x 04A10 %x po zapisu %x | snimku %d..%d | cerny %d naplneni %d zahozeni %d\n",
+             (unsigned)a, (unsigned)vr, (int)w, (int)h, (int)pi, (unsigned)p, (unsigned)a08, (unsigned)a10, (unsigned)MEM(0xC0F04A08u), (int)e0, (int)e3_done,
+             (int)a1t_nblk, (int)a1t_nfill, (int)a1t_ninv);
+    a1a_put(t);
+}
 static void a1t_fill_blk(void)   /* FX175: cerny snimek pro LCD v zive fazi (UYVY Y 16, U/V 128), ~4 MB necachovane, z rl_task; v 3.3K oblast nikdo jiny nepouziva */
 {
     volatile uint32_t *p = (volatile uint32_t *)A1T_BLK;
@@ -9875,6 +9902,7 @@ static void a1a_tick(uint32_t now)
             if (w) { a1a_why = w; a1a_st = A1A_STOP; a1a_tsr = (a1a_kreq && a1a_tk) ? a1a_tk : now; a1a_kreq = 0; a1a_tk = 0; }
             else if (!a1a_logon && e3_done >= 24u) { a1a_logon = 1; a1a_log_on(now); }
             else if (a1t_dump && !a1t_dumped && x5a1_wt == 1636u && e3_done >= 240u && x5_cur_t <= 1u) { a1t_dumped = 1; a1t_dump_file(); }   /* FX172: 1× za zapnuti */
+            else if (h1d_on && !h1d_done && x5a1_wt == 1637u && e3_done >= 240u) { h1d_done = 1; h1d_dump(); }   /* FX183 recon: 1× za zapnuti */
         }
         if (a1a_st == A1A_STOP) a1e_stop_req();   /* opakovat (zavod s e3_left-- v haku) */
         return;
