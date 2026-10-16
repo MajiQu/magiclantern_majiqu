@@ -424,14 +424,14 @@ static volatile uint32_t x5cp_req_t = 0, x5cp_stale = 0, x5_wm = 0, x5cp_flag = 
 static void *x5cp_sem = 0, *x5cp_done = 0;
 /* FX172 a1T (memory research_2026_10_16_fx172_a1T/PLAN.md): paky (.data, runtime) — a1t_en 1 = dlazdice L/R v sade 1636, a1t_b0 = zakladni posun zdroje RD v B (112 = 64 px ⇒ RAW 142..3405),
  * a1t_dump 1 = 1× za zapnuti vypis slozeneho vystupu A1T3264.YUV (3264×608 UYVY) po 10 s a1T. Citace: RD L/R, poradi AW sel 7 → RD (ord), vystup A/B × L/R/zive (dq). */
-static volatile uint32_t __attribute__((used, section(".data"))) a1t_en = 1, a1t_b0 = 112, a1t_dump = 1;
+static volatile uint32_t __attribute__((used, section(".data"))) a1t_en = 1, a1t_b0 = 112, a1t_dump = 0;   /* FX174: vypis jen na vyzadani (produkt) */
 static volatile uint32_t a1t_pi = 0, a1t_c = 0, a1t_n7 = 0, a1t_t7 = 0, a1t_ord_ok = 0, a1t_ord_bad = 0, a1t_dtmin = 0xFFFFFFFFu, a1t_dtmax = 0, a1t_rd[2], a1t_dq[2][3], a1t_dumped = 0, a1t_dumpn = 0;
 /* FX172: geometrie kopie z tabulky (3273 = 2560 B × 768 beze zmeny, 1636 = 3264 B × 608); uloha lvfix_x5cp konci returnem 2 s po odchodu z 3273/1636 (slot ulohy 102/104 zpet) */
 static volatile uint32_t x5cp_w = 2560u, x5cp_h = 768u, x5cp_quit = 0, x5cp_alive = 0, x5cp_off_t = 0, x5cp_nq = 0;
 /* FX173 (FX172_VYSLEDEK „motion blur“): a1t_ck = cas kopie v 1636 (0 pozdni = FX172 pri startu jobu k, 1 casna = pri startu SSLT snimku k), a1t_ab 1 = ON sezeni 1636 stridaji
  * 1, 0, 1, 0 … (ABAB v jednom behu, NotifyBox ukaze rezim). Citace: a1t_gr = GetRead sel 0xD (LCD cte vystup), a1t_race = z toho buffer, do ktereho prave bezi kopie. */
-static volatile uint32_t __attribute__((used, section(".data"))) a1t_ck = 1, a1t_ab = 1;
-static volatile uint32_t a1t_mode = 0, a1t_nses = 0, a1t_gr = 0, a1t_race = 0, a1t_grdmin = 0xFFFFFFFFu, a1t_grdmax = 0, a1t_taw = 0, a1t_kne = 0;
+static volatile uint32_t __attribute__((used, section(".data"))) a1t_ck = 0, a1t_ab = 0;   /* FX174: produkt = pozdni kopie (FX172), bez ABAB — FX173 [M] bez rozdilu, LCD cte o 1 snimek pozdeji */
+static volatile uint32_t a1t_mode = 0, a1t_nses = 0, a1t_gr = 0, a1t_race = 0, a1t_grdmin = 0xFFFFFFFFu, a1t_grdmax = 0, a1t_taw = 0, a1t_kne = 0, a1t_nclr = 0;   /* FX174: a1t_nclr = cerne prave pulky (zive faze 1636) */
 static void x5cp_rcbr(void *c) { (void)c; x5cp_flag = 1; give_semaphore(x5cp_done); }
 static void x5cp_wcbr(void *c) { (void)c; }
 static void x5cp_task(void)
@@ -9730,7 +9730,7 @@ static void a1a_log_on(uint32_t now)
              (unsigned)a1s_rb0, (int)a1s_wmiss, (int)a1s_dl, (unsigned)shamem_read(0xC0F383D4u), &crop_x5_a1win ? crop_x5_a1win : -1, (int)a1p_on, (int)a1p_bad, (int)a1h_notab, (int)a1h_vsub,
              (int)e3_done, (int)a1e_nbeg, (int)a1e_nend, (int)a1e_nkill, (int)a1e_fail);
     a1a_put(b);
-    if (x5a1_wt == 1636u) NotifyBox(3000, a1t_mode ? "a1T: copy EARLY (B)" : "a1T: copy LATE (A)");   /* FX173: rezim pro usera (ABAB) */
+    if (x5a1_wt == 1636u && a1t_ab) NotifyBox(3000, a1t_mode ? "a1T: copy EARLY (B)" : "a1T: copy LATE (A)");   /* FX173: rezim pro usera (ABAB) */
 }
 static void a1a_log_stop(void)
 {
@@ -9741,11 +9741,11 @@ static void a1a_log_stop(void)
              (unsigned)a1s_rb1, &crop_x5_a1win ? crop_x5_a1win : -1, lv ? 1 : 0, LV_PAUSED ? 1 : 0, (int)lv_dispsize, (int)a1a_non, (int)a1a_nstop, (int)a1a_nkill);
     a1a_put(b);
     {   static char c2[760];   /* FX172: sada + cas RD (1635 = G8, 1636 = plochy) + a1T (dlazdice, poradi, vystup, kopie) */
-        snprintf(c2, sizeof(c2), "t=%d FX172 a1 sada %d: RD %d..%d us | a1T RD L %d R %d | AW7->RD %d..%d us ord ok %d bad %d | dq A %d/%d/%d B %d/%d/%d | kopie ok %d to %d skip %d fail %d stara %d %d..%d us posl %d zamek max %d | uloha kopie alive %d konce %d | dump %d | FX173 kopie %s casnych %d | LCD cte %d zavod %d (%d..%d us po AW) | sutr %d iso %d\n",
+        snprintf(c2, sizeof(c2), "t=%d FX172 a1 sada %d: RD %d..%d us | a1T RD L %d R %d | AW7->RD %d..%d us ord ok %d bad %d | dq A %d/%d/%d B %d/%d/%d | kopie ok %d to %d skip %d fail %d stara %d %d..%d us posl %d zamek max %d | uloha kopie alive %d konce %d | dump %d | FX173 kopie %s casnych %d | LCD cte %d zavod %d (%d..%d us po AW) | sutr %d iso %d | cerna %d\n",
                  (int)get_ms_clock(), (int)x5a1_wt, (int)e3_rdmin, (int)e3_rdmax, (int)a1t_rd[0], (int)a1t_rd[1], (int)a1t_dtmin, (int)a1t_dtmax, (int)a1t_ord_ok, (int)a1t_ord_bad,
                  (int)a1t_dq[0][0], (int)a1t_dq[0][1], (int)a1t_dq[0][2], (int)a1t_dq[1][0], (int)a1t_dq[1][1], (int)a1t_dq[1][2],
                  (int)x5cp_n, (int)x5cp_to, (int)x5cp_skip, (int)x5cp_fail, (int)x5cp_stale, (int)x5cp_min, (int)x5cp_max, (int)x5cp_last, (int)x5cp_lk_max, (int)x5cp_alive, (int)x5cp_nq, (int)a1t_dumpn,
-                 x5a1_wt != 1636u ? "-" : a1t_mode ? "CASNA" : "POZDNI", (int)a1t_kne, (int)a1t_gr, (int)a1t_race, (int)a1t_grdmin, (int)a1t_grdmax, (int)lens_info.raw_shutter, (int)lens_info.raw_iso);
+                 x5a1_wt != 1636u ? "-" : a1t_mode ? "CASNA" : "POZDNI", (int)a1t_kne, (int)a1t_gr, (int)a1t_race, (int)a1t_grdmin, (int)a1t_grdmax, (int)lens_info.raw_shutter, (int)lens_info.raw_iso, (int)a1t_nclr);
         a1a_put(c2); }
 }
 /* FX172: 1× za zapnuti (paka a1t_dump) po 10 s a1T vypis bufferu vystupu, do ktereho se prave nepise (DEVA/DEVB + 0x2000, 3264×608 UYVY = 3,97 MB) ⇒ sev/zarovnani pulek
@@ -9755,6 +9755,17 @@ static void a1t_dump_file(void)
     uint32_t po = x5_cur_po & 1u, src = (po ? DEVA_BASE_X5 : DEVB_BASE_X5) + 0x2000u;
     FILE *f = fio_create("ML/LOGS/A1T3264.YUV"); if (!f) return;
     FIO_WriteFile(f, (void *)src, 6528u * 608u); FIO_CloseFile(f); a1t_dumpn++;
+}
+/* FX174 (FX172 [M user] „pred prepnutim leva cast ziva, prava noise“): zive faze 1636 (start LV sezeni, nez naskoci a1) pise jen levou pulku ⇒ prava pulka obou vystupnich
+ * bufferu (DEVA/DEVB + 0x2000 + 3264 B, 608 r. po 3264 B, rozteč 6528) CERNA (UYVY Y 16, U/V 128). CPU zapis do necachovane pameti (~4 MB), z rl_task, jen v 1636 mimo a1. */
+static void a1t_clear_r(void)
+{
+    for (uint32_t b = 0; b < 2u; b++) {
+        volatile uint32_t *p = (volatile uint32_t *)((b ? DEVB_BASE_X5 : DEVA_BASE_X5) + 0x2000u + 3264u);
+        for (uint32_t r = 0; r < 608u; r++, p += 6528u / 4u)
+            for (uint32_t k = 0; k < 3264u / 4u; k++) p[k] = 0x10801080u;
+    }
+    a1t_nclr++;
 }
 /* FX171 F10 (memory research_2026_10_15_x10_pink/SYNTEZA.md): kontrola okna IN-A v x10 presetu „3.3K full“ — 1 radek BOOTFIX za x10 sezeni po 2 s klidu:
  * stin 383D4/DC (readback zapisu crop_rec) + citace haku za okno (wn10 = haky s potlacenou sadou, edo = vsechny haky 33K; predikce wn10 == edo > 0). Jen cteni. */
@@ -9776,6 +9787,10 @@ static void a1a_tick(uint32_t now)
 {
     if (fx_pwr_ev) return;   /* pravidlo 1 (rl_task od vypinace stejne spi; fx_pwr_hook uz vratil smerovani) */
     f10_tick(now);   /* FX171 */
+    {   static uint32_t clr_on = 0;   /* FX174: 1× za LV sezeni v 1636 (nabezna hrana), jen kdyz a1 nebezi */
+        const uint32_t on = (lv && !LV_PAUSED && lv_dispsize == 5 && !RECORDING && x5_wm == 1636u) ? 1u : 0u;
+        if (on && !clr_on && a1a_st != A1A_ON && a1a_st != A1A_STOP) a1t_clear_r();
+        clr_on = on; }
     if (a1a_lst && now - a1a_lst >= 200u) { a1a_lst = 0; a1a_log_stop(); }
     const uint32_t lvok = (lv && !LV_PAUSED && lv_dispsize == 5 && !RECORDING) ? 1u : 0u;
     const uint32_t mode = (a1a_en && is_movie_mode() && x5_full(x5_act())) ? 1u : 0u;

@@ -3000,6 +3000,7 @@ static CONFIG_INT("crop.cm_ar",     cm_ar,     0);   /* 0 2.46, 1 2.39, 2 2.35, 
 static CONFIG_INT("crop.cm_fps",    cm_fps,    0);   /* 0 = 23.976 (jedina overena) */
 static CONFIG_INT("crop.cm_bits",   cm_bits,   0);   /* 0 = 14 bit (jedina overena) */
 static CONFIG_INT("crop.cm_p11",    cm_p11,    0);   /* CM54: 1x1 preset (index cm_p11t) */
+static CONFIG_INT("crop.cm_fr",     cm_fr,     0);   /* FX174: nahled „3.3K full 16:9“: 0 Fast (sada 1635, G8, 24 obnov/s), 1 Full res (sada 1636 a1T, pulky L/R 1:1) */
 static int cm_dummy = 0;
 static void cm_mlv_set(void);                       /* CM22 */
 static volatile int cm_ov_draw_on = 0;             /* CM35: hlidac prekryvu bezi */
@@ -3038,8 +3039,7 @@ static int cm_p13_idx(void) { for (int i = 0; i < CM_P13_N; i++) if (cm_p13[i].a
  * ⇒ stred nahledu plati pro vsechny pomery). Vyska = calc_res_y mlv_lite (res_x*den/num + 1, sude): 1836 / 1366 / 1388. */
 typedef struct { const char * name; int ai; const char * as; int h; int x5w; } cm_p11_t;   /* FX168: x5w = sada nahledu lvfix (0 = nativni x5 stred) */
 static const cm_p11_t cm_p11t[] = { { "3.3K 16:9", 10, "16:9", 1836, 0 }, { "3.3K 2.39", 5, "2.39:1", 1366, 0 }, { "3.3K 2.35", 6, "2.35:1", 1388, 0 },
-                                    { "3.3K full 16:9", 10, "16:9", 1836, 1635 },
-                                    { "3.3K full sharp (test)", 10, "16:9", 1836, 1636 } };   /* FX172 a1T: casove dlazdice L/R 1:1 (lvfix sada 1636) — test */   /* FX168 I1: sada V624 (1632×608, a1 = cely zaber od I2) */
+                                    { "3.3K full 16:9", 10, "16:9", 1836, 1635 } };   /* FX174: nahled Fast (1635) / Full res (1636 a1T) volbou „Preview“ (cm_fr) */   /* FX168 I1: sada V624 (1632×608, a1 = cely zaber od I2) */
 #define CM_P11_N ((int)(sizeof(cm_p11t) / sizeof(cm_p11t[0])))
 #define CM_P11 (cm_p11t[(unsigned)cm_p11 < (unsigned)CM_P11_N ? cm_p11 : 0])
 #define CM_33K_IDX 3   /* crop_presets_5d3[3] = CROP_PRESET_33K */
@@ -3058,7 +3058,7 @@ static volatile int cm_play_ovr = 0;
 static void cm_sync(void)
 {
     {   int wt = (cm_x5w >= 1 && cm_x5w <= 31) ? cm_x5wt[cm_x5w] : 0;   /* FX168: preset „3.3K full“ (CM_P11.x5w) — test (cm_x5w_ovr) ma prednost */
-        crop_x5_w_req = (!cm_play_ovr && cm_mode == 3) ? (cm_x5w_ovr ? wt : (CM_P11.x5w ? CM_P11.x5w : wt)) : 0; }   /* FX161: + 1634/1635 (index 30/31, tester) */   /* FX160: + 1632 (index 29, tester) */   /* X5T1/X5T7/X5T8 */
+        crop_x5_w_req = (!cm_play_ovr && cm_mode == 3) ? (cm_x5w_ovr ? wt : (CM_P11.x5w ? ((CM_P11.x5w == 1635 && cm_fr) ? 1636 : CM_P11.x5w) : wt)) : 0; }   /* FX161: + 1634/1635 (index 30/31, tester) */   /* FX160: + 1632 (index 29, tester) */   /* X5T1/X5T7/X5T8 */
     if (cm_play_ovr == 1 || cm_play_ovr == 3) {   /* PX1: prehravac 1x3 klipu = 5.7K 2.46 (6804 0x0962011B, jen tam FIRE prehravac);
                                                  * CM53 (08.10.): 3 = 1x3 16:9 (4.1K klip) ⇒ ratios 3 ⇒ lvfix LCD geometrie FX62 (720×399) jako LV nahled */
         crop_preset_index = 1; ratios = cm_play_ovr == 3 ? 3 : 0; set_25fps = 0; bitdepth = bitdepth_cfg; return;
@@ -3230,6 +3230,19 @@ static MENU_SELECT_FUNC(cm_preset_select)   /* CM50: listovani tabulkou cm_p13 (
     cm_sync();
     cm_mlv_set();
 }
+static MENU_SELECT_FUNC(cm_fr_select)   /* FX174: Fast / Full res — zmena sady ⇒ restart LV po zavreni menu (crop_x5_w != crop_x5_w_req, jako preset) */
+{
+    (void)priv; (void)delta;
+    cm_fr = !cm_fr;
+    cm_sync();
+}
+static MENU_UPDATE_FUNC(cm_fr_update)
+{
+    MENU_SET_VALUE("%s", cm_fr ? "Full res" : "Fast");
+    if (cm_mode != 3 || !CM_P11.x5w) { MENU_SET_ENABLED(0); MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Only for preset 3.3K full 16:9."); return; }
+    MENU_SET_ENABLED(1);
+    if (crop_x5_w != crop_x5_w_req) MENU_SET_RINFO("on LV restart");
+}
 static MENU_SELECT_FUNC(cm_ar_select)   /* CM51: jen pro cteni — pomer meni Preset */
 {
 }
@@ -3308,6 +3321,10 @@ static struct menu_entry cm_menu[] =
             { .name = "Preset",       .priv = &cm_preset, .max = 1, .select = cm_preset_select, .update = cm_preset_update, .icon_type = IT_DICE,
               .choices = CHOICES("5.7K 2.46", "4.1K 16:9"),   /* CM51: seznam jako Crop mood OFF/1x3/3x3 — MUSI odpovidat cm_p13[] */
               .help = "Resolution and aspect ratio of the selected mode (tested presets only)." },   /* CM50 */
+            { .name = "Preview",      .priv = &cm_fr,     .max = 1, .select = cm_fr_select, .update = cm_fr_update, .icon_type = IT_DICE,
+              .choices = CHOICES("Fast", "Full res"),
+              .help = "3.3K full 16:9 preview. Fast: whole frame every frame (24 fps), fine detail skipped (jagged edges).",
+              .help2 = "Full res: full resolution, left/right halves update alternately (12x/s each): sharp edges for focusing, choppier motion." },   /* FX174 */
             { .name = "Aspect ratio", .priv = &cm_ar,     .max = 3, .select = cm_ar_select, .update = cm_ar_update, .icon_type = IT_DICE,
               .choices = CHOICES("2.46:1", "2.39:1", "2.35:1", "16:9"),
               .help = "Given by the preset (read only)." },
