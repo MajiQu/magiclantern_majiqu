@@ -2243,7 +2243,7 @@ volatile int crop_x5_hy1 = 0;
 volatile int crop_x5_a1win = 0, crop_a1_hold = 1, crop_a1_live = 0;
 /* FX178 (user 16.10.): crop_zm = rezim zoomu z celeho zaberu (nativni Canon 5× / 10×, sada 0, indikator zoomu videt) — od lupy v celem zaberu (lvfix crop_zm_req) do navratu
  * pres x1; crop_menu_run 1 = a1 bezi i pod ML menu (zadny hold pri otevreni) a po zavreni menu v 1x1 bez zmeny zadny zoom bounce (jako 1x3 FIRE). Citace crop_zm_n/t, crop_nb_n. */
-volatile int crop_zm = 0, crop_zm_req = 0, crop_zm_n = 0, crop_zm_t = 0, crop_menu_run = 1, crop_nb_n = 0;
+volatile int crop_zm = 0, crop_zm_req = 0, crop_zm_n = 0, crop_zm_t = 0, crop_menu_run = 1, crop_nb_n = 0, crop_zm_done = 0;   /* FX179: crop_zm_done = ms konce obsluhy zadosti */
 extern volatile uint32_t __attribute__((weak)) lvfix_te2w;   /* lvfix: sirka, pro kterou jsou prave te2 radky x5 (0 = nativ) */
 static int cm_lvd_menu = 0;   /* FX178: lv_dirty nastavil otevreny ML menu (ne start LV) */
 static void cm_a1_off(void)   /* FX170: a1 (lvfix) zastavit pred restartem LV / zoomem — hold 1 (lvfix STOP do ~100 ms + dobehnuti snimku), cekat <= 400 ms na crop_a1_live 0 */
@@ -4081,6 +4081,7 @@ if (CROP_PRESET_MENU == CROP_PRESET_1x3 || CROP_PRESET_MENU == CROP_PRESET_anamo
             info_led_off();
             crop_zm_n++; crop_zm_t = get_ms_clock() - t0;
         }
+        crop_zm_done = get_ms_clock();   /* FX179: lvfix ukonci cerno 200 ms po dokonceni (i kdyz zadost odmitnuta) */
     }
     crop_a1_hold = 0;   /* FX170: LV bezi, menu zavrene, zoom bounce po menu (lv_dirty) hotovy ⇒ lvfix smi a1 (po svem ustaleni) */
     
