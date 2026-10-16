@@ -565,6 +565,26 @@ static void pl_idx_save(ser_mlv_t *m)
     FIO_CloseFile(f);
 }
 static void pl_merge(uint32_t na);
+/* BPP1 (16.10.2026): klipy se snizenym signalem (crop_rec Bit depth 12/10/9/8 = white 6000/2840/2550/2250, ML lossless 12…8 b = white 5586…2269)
+ * dekoduje HW jako 14 b ⇒ nahled o 2–6 EV tmavsi. ISO push C0F42744 (ML lv-img-engio ISO_PUSH_REGISTER_D5: cele EV na kanal, za odbockou RAW —
+ * stejny registr kompenzuje crop_rec za REC 0x02/04/05/06) = round(log2((16200 − black) / (white − black))). 14b klip ⇒ 0 ⇒ zadny zapis. */
+static volatile uint32_t pl_push = 0, pl_push_w = 0, pl_push_n = 0, pl_push_re = 0, pl_push_pre = 0;
+static volatile uint32_t __attribute__((used, section(".data"))) pl_push_on = 1;   /* FX194: paka — 0 = bez ISO push (jas jako drive) */
+static uint32_t pl_push_of(uint32_t black, uint32_t white)
+{
+    if (white <= black + 16u || white >= 15000u || black >= 4096u) return 0;
+    uint32_t r16 = (16200u - black) * 16u / (white - black), n = 0;   /* 16 × pomer */
+    while (n < 7u && r16 >= (23u << n)) n++;   /* 23/16 ≈ √2 ⇒ zaokrouhleni log2 */
+    return n;
+}
+static void pl_push_tick(void)   /* z pl_tick (rl_task lvfix 10×/s, ne z haku GUI) */
+{
+    uint32_t want = (pl_push_on && pl_streaming && lv && !RECORDING) ? pl_push : 0u;
+    want = want | (want << 8) | (want << 16) | (want << 24);
+    if (want == pl_push_w) { if (want && (uint32_t)shamem_read(0xC0F42744u) != want) { EngDrvOutLV(0xC0F42744u, want); pl_push_re++; } return; }
+    if (!pl_push_w) pl_push_pre = (uint32_t)shamem_read(0xC0F42744u);
+    EngDrvOutLV(0xC0F42744u, want ? want : pl_push_pre); pl_push_w = want; pl_push_n++;
+}
 static volatile int32_t pl_last_nb = -5;   /* PB10: VIDF v .M00 posledniho sezeni */
 static volatile uint32_t sd_wd_n = 0, sd_wd_t = 0;   /* PB11: hlidac zamku ovladace SD (sd_watchdog u pl_tick) */
 static int pl_load(int c)
@@ -620,6 +640,9 @@ static int pl_load(int c)
     SP("KLIP %s %dx%d vcls %x bpp %d black %d white %d | fps %d/%d | ISO %d cas %d us | %d mm f/%d.%d %s | WB rezim %d %d K | %04d-%02d-%02d %02d:%02d\n",
        m->path, m->xr, m->yr, (unsigned)pl_inf.vcls, (int)pl_inf.bpp, (int)pl_inf.black, (int)pl_inf.white, (int)pl_inf.fpsn, (int)pl_inf.fpsd, (int)pl_inf.iso, (int)pl_inf.shut_us,
        (int)pl_inf.focal, (int)(pl_inf.apert / 100u), (int)((pl_inf.apert / 10u) % 10u), pl_inf.lens, (int)pl_inf.wbmode, (int)pl_inf.kelvin, pl_inf.y, pl_inf.mo, pl_inf.d, pl_inf.h, pl_inf.mi);
+    pl_push = pl_push_of(pl_inf.black, pl_inf.white);   /* BPP1 */
+    SP("BPP1 jas klipu: white %d black %d => ISO push %d EV (C0F42744 %x, zapisu %d, obnov %d)\n", (int)pl_inf.white, (int)pl_inf.black, (int)pl_push,
+       (unsigned)shamem_read(0xC0F42744u), (int)pl_push_n, (int)pl_push_re);
     SP("SKEN A: %d VIDF (%d ms, chyba %d navrat %d @%x) | B %s: %d VIDF (%d ms, chyba %d navrat %d @%x z %x) | celkem %d, snimky %d..%d, mezer %d\n",
        na, (int)(t1 - t0), (int)pl_scan_err[0], pl_scan_r[0], (unsigned)pl_scan_off[0], m->span ? "M00" : "-", nb, (int)((uint32_t)get_ms_clock() - t1), (int)pl_scan_err[1], pl_scan_r[1],
        (unsigned)pl_scan_off[1], (unsigned)m->span, (int)pv_n, (int)(pv_n ? pv_fr[0] : 0), (int)(pv_n ? pv_fr[pv_n - 1] : 0), (int)gaps);
@@ -2708,7 +2731,7 @@ static void sd_watchdog(uint32_t now)
     pl_sd_fix(); sd_wd_n++; sd_wd_t = now;
     if (sd_wd_n <= 20u) { char t[64]; snprintf(t, sizeof(t), "PB11 SD zamek odemknut #%d t=%d", (int)sd_wd_n, (int)now); pl_wlog(t); }
 }
-static void pl_tick(uint32_t now) { if (pl_pwr_ev || pl_ko_tick == 1) return; if (pl_ko_tick != 2) sd_watchdog(now); if (pl_ko_tick != 3) { pl_step(now); pl_draw(now); } if (pl_ttick) pl_ttick(now); }   /* PK1: A/B */   /* PB12: po vypinaci nic (ani kresleni) */   /* z rl_task lvfix (10×/s); lvtest: tick testu */
+static void pl_tick(uint32_t now) { if (pl_pwr_ev || pl_ko_tick == 1) return; if (pl_ko_tick != 2) sd_watchdog(now); if (pl_ko_tick != 3) { pl_step(now); pl_draw(now); pl_push_tick(); }   /* BPP1 */ if (pl_ttick) pl_ttick(now); }   /* PK1: A/B */   /* PB12: po vypinaci nic (ani kresleni) */   /* z rl_task lvfix (10×/s); lvtest: tick testu */
 static struct lvfix_client pl_client = {   /* .log az pl_mem_once */
     .tick = pl_tick, .release = pl_gui_release, .shutdown = pl_shutdown_now, .power = pl_power,   /* FX11, FX35 */
     .log_cap = PL_LOG_SZ, .log_len = &ser_sn, .log_flush = ser_flush,

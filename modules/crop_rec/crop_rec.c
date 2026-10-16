@@ -3101,10 +3101,15 @@ static void zi_apply(void)
     else if (!want && crop_zi_ret == 0) { unpatch_memory(ZI_ADDR); crop_zi_ret = -99; }
 }
 volatile int crop_cm_norec = 0;   /* FX191: 1x1 Crop mood ⇒ lvfix blokuje REC (ochrana ch4 v x5 zatim neni) */
+/* BPP1 (16.10.2026): Crop mood 3x3 = crop_rec bez presetu ⇒ analogove snizeni (ADTG 888x za REC) se neaplikuje; Bit depth se tu splni
+ * digitalnim ziskem mlv_lite (odbocka 0x12 + SHAD 08030, jako ML „12-bit lossless“ [M klipy M10 white 5586]). Hodnota = cilove bity (0 = 14). */
+volatile int crop_cm_ldbits = 0;
 static void cm_sync(void)
 {
     zi_apply();   /* FX177 */
     crop_cm_norec = (cm_mode == 3 && !cm_play_ovr) ? 1 : 0;   /* FX191 */
+    {   static const int ldb[5] = { 0, 8, 9, 10, 12 };   /* BPP1: bitdepth_cfg 0 14 b, 1 8, 2 9, 3 10, 4 12 */
+        crop_cm_ldbits = (cm_mode == 2 && !cm_play_ovr && (unsigned)bitdepth_cfg < 5u) ? ldb[bitdepth_cfg] : 0; }
     {   int wt = (cm_x5w >= 1 && cm_x5w <= 31) ? cm_x5wt[cm_x5w] : 0;   /* FX168: preset „3.3K full“ (CM_P11.x5w) — test (cm_x5w_ovr) ma prednost */
         crop_x5_w_req = (!cm_play_ovr && cm_mode == 3) ? (cm_x5w_ovr ? wt : (crop_zm ? 0 : CM_P11.x5w ? ((CM_P11.x5w == 1635 && cm_fr) ? (cm_fr == 2 ? 1637 : 1639) : CM_P11.x5w) : wt)) : 0;
         crop_x5_rec_req = (crop_x5_w_req && !cm_x5w_ovr && CM_P11.x5w && !(CM_P11.w == 3264 && CM_P11.h == 1836)) ? ((CM_P11.w << 16) | CM_P11.h) : 0; }   /* FX193: orez nahledu = zaznam (3.3K 16:9 beze zmeny) */   /* FX161: + 1634/1635 (index 30/31, tester) */   /* FX160: + 1632 (index 29, tester) */   /* X5T1/X5T7/X5T8 */
@@ -3338,7 +3343,8 @@ static MENU_UPDATE_FUNC(cm_bits_update)
     static const char *bn[5] = { "14 bit", "8 bit", "9 bit", "10 bit", "12 bit" };
     MENU_SET_VALUE("%s", bn[(unsigned)bitdepth_cfg < 5u ? bitdepth_cfg : 0]);
     MENU_SET_RINFO("shared");
-    MENU_SET_HELP("Same setting as Movie > Bitdepth (applied while recording).");
+    MENU_SET_HELP(cm_mode == 2 ? "3x3: digital gain before lossless compression (RAW video > Data format lossless)."   /* BPP1 */
+                               : "Same setting as Movie > Bitdepth (applied while recording).");
     if (!cm_mode) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Crop mood is OFF.");
 }
 static MENU_UPDATE_FUNC(cm_res_update)

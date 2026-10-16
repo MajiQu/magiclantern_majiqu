@@ -141,6 +141,17 @@ extern int WEAK_FUNC(crop_presets) crop_preset_index;
 static int isoau = 0; /* coming from crop_rec.c */
 extern int WEAK_FUNC(isoau) isoauto;
 
+/* BPP1 (16.10.2026, research_2026_10_16_bitdepth): lvfix hlasi plnou sadu prepro FIRE 1x3 (plocha 37A70/37B8C/37AD0 + Hiv 08184 = cela vyska RAW)
+ * ⇒ odbocka 0x12 (digitalni zisk) nese cely snimek i nad heuristikou 2080 r. (FX165 [M] tentyz mechanismus v x5) */
+static int ldok0 = 0;
+extern int WEAK_FUNC(ldok0) lvfix_ld_ok;
+/* BPP1: 1x1 Crop mood (crop_rec) ⇒ fullsize_buffers[0] vzdy pro 14 b — lvfix O4 (RAW2) do nej slurpuje mimo REC v 14 b i pri formatu 12/10 b */
+static int cmnr0 = 0;
+extern int WEAK_FUNC(cmnr0) crop_cm_norec;
+/* BPP1: Crop mood 3x3 „Bit depth“ (crop_rec bez presetu ⇒ analogove snizeni nejde) = digitalni zisk teto hloubky (8/9/10/12, 0 = beze zmeny) */
+static int cmld0 = 0;
+extern int WEAK_FUNC(cmld0) crop_cm_ldbits;
+
 CONFIG_INT("raw.video.enabled", raw_video_enabled, 1);
 static CONFIG_INT("raw.killgd", kill_gd, 0);
 
@@ -205,10 +216,12 @@ static CONFIG_INT("raw.output_format", output_format, 3);
 #define OUTPUT_14BIT_LOSSLESS 3
 #define OUTPUT_12BIT_LOSSLESS 4
 #define OUTPUT_AUTO_BIT_LOSSLESS 5
+#define OUTPUT_11BIT_LOSSLESS 6      /* BPP1: pevne 11/10/9/8 b lossless (6..9) = signal / 8 / 16 / 32 / 64 */
+#define OUTPUT_FORMAT_MAX 9
 #define OUTPUT_COMPRESSION (output_format>2)
 
 /* container BPP (variable for uncompressed, always 14 for lossless JPEG) */
-static const int bpp_container[] = { 14, 12, 10, 14, 14, 14, 14, 14, 14 };
+static const int bpp_container[] = { 14, 12, 10, 14, 14, 14, 14, 14, 14, 14 };   /* BPP1: + 8L (index 9) */
 
 /* "fake" lower bit depths using digital gain (for lossless JPEG) */
 //static const int bpp_digi_gain[] = { 14, 14, 14, 14, 12, 11, 10,  9,  8 };
@@ -218,6 +231,18 @@ static const int bpp_container[] = { 14, 12, 10, 14, 14, 14, 14, 14, 14 };
 
 static int bpp_digital_gain()
 {
+    if (crop_cm_ldbits >= 8 && crop_cm_ldbits <= 12 && output_format >= OUTPUT_14BIT_LOSSLESS)
+    {
+        /* BPP1: Crop mood 3x3 Bit depth ma prednost pred 14-bit lossless / auto */
+        return crop_cm_ldbits;
+    }
+
+    if (output_format >= OUTPUT_11BIT_LOSSLESS && output_format <= OUTPUT_FORMAT_MAX)
+    {
+        /* BPP1: pevna hloubka 11/10/9/8 b */
+        return 11 - (output_format - OUTPUT_11BIT_LOSSLESS);
+    }
+
     if (output_format <= OUTPUT_14BIT_LOSSLESS)
     {
         return 14;
@@ -272,6 +297,18 @@ static int bpp_digital_gain()
 
 static int raw_digital_gain_ok()
 {
+    if (bitdepth && crop_preset_index && output_format > OUTPUT_14BIT_LOSSLESS)
+    {
+        /* BPP1: crop_rec Bit depth (analogove snizeni za REC) + digitalni zisk = dvoji snizeni, white level nesedi ⇒ jen analogove */
+        return 0;
+    }
+
+    if (output_format > OUTPUT_14BIT_LOSSLESS && lvfix_ld_ok && lv_dispsize == 1)
+    {
+        /* BPP1: 1x3 FIRE — plocha prepro a Hiv na celou vysku RAW (lvfix pset) ⇒ odbocka 0x12 cela */
+        return 1;
+    }
+
     if (output_format > OUTPUT_14BIT_LOSSLESS)
     {
         /* fixme: not working in modes with higher resolution */
@@ -861,6 +898,15 @@ static int get_estimated_compression_ratio()
             return 60;
         case OUTPUT_12BIT_LOSSLESS:
             return 52;
+        /* BPP1: odhad (pomery k 14b lossless 0,74 / 0,66 / 0,59 / 0,53 — research_2026_10_16_1x1_rec) */
+        case OUTPUT_11BIT_LOSSLESS:
+            return 44;
+        case OUTPUT_11BIT_LOSSLESS + 1:
+            return 40;
+        case OUTPUT_11BIT_LOSSLESS + 2:
+            return 35;
+        case OUTPUT_11BIT_LOSSLESS + 3:
+            return 32;
         default:
             /* handle possible overflows from old config */
             output_format = OUTPUT_AUTO_BIT_LOSSLESS;
@@ -1248,13 +1294,16 @@ static MENU_UPDATE_FUNC(output_format_update)
             break;
     }
 
-    if (output_format > OUTPUT_14BIT_LOSSLESS)
+    if (output_format > OUTPUT_14BIT_LOSSLESS || (output_format == OUTPUT_14BIT_LOSSLESS && BPP_D != 14))   /* BPP1: + Crop mood 3x3 Bit depth */
     {
         MENU_SET_VALUE("%d-bit lossless", BPP_D);
 
         if (!raw_digital_gain_ok())
         {
-            MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Lossless 8...12-bit not working in video modes with increased resolution.");
+            if (bitdepth && crop_preset_index)   /* BPP1 */
+                MENU_SET_WARNING(MENU_WARN_INFO, "Crop mood Bit depth (analog, %s) is used instead - 14-bit container.", OUTPUT_8BIT ? "8-bit" : OUTPUT_9BIT ? "9-bit" : OUTPUT_10BIT ? "10-bit" : "12-bit");
+            else
+                MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Lossless 8...12-bit not working in video modes with increased resolution.");
         }
     }
 }
@@ -1607,7 +1656,9 @@ int setup_buffers()
      * depending on how the EDMAC size was interpreted back then
      * todo: double-check (for now, allocate a bit more, just in case)
      */
-    int fullres_buf_size = raw_info.width * (raw_info.height + 2) * BPP/8;
+    /* BPP1: v 1x1 Crop mood vzdy 14 b — lvfix O4 RAW2 slurpuje do fullsize_buffers[0] mimo REC (PACK32 14 b); s 12/10 b by byl kratsi
+     * (3424 × 1898 × 12/8 = 9 748 128 < 11 372 816) ⇒ lvfix RAW2 vypne ⇒ trhlina O4 zpet. Za REC se pouzije jen cast (pitch × vyska). */
+    int fullres_buf_size = raw_info.width * (raw_info.height + 2) * (crop_cm_norec ? 14 : BPP)/8;
 
     int pre_recording_settings = pre_record | (rec_trigger << 8);
 
@@ -3181,6 +3232,18 @@ void init_mlv_chunk_headers(struct raw_info * raw_info)
     /* scale black and white levels, minimizing the roundoff error */
     int black14 = rawi_hdr.raw_info.black_level;
     int white14 = rawi_hdr.raw_info.white_level;
+
+    /* BPP1: white level analogoveho snizeni (crop_rec Bit depth) je v 14b jednotkach ⇒ nastavit PRED prepoctem na BPP (driv po nem ⇒ 12/10 b
+     * nekomprimovane mely white 16200/6000 v 12/10b datech); s digitalnim ziskem (BPP_D < 14) plati white z raw.c (get_default_white_level) ⇒ neprepisovat */
+    if ((cam_5d3_113 || cam_5d3_123) && crop_preset_index && BPP_D == 14)
+    {
+        if (OUTPUT_8BIT) white14 = 2250;
+        else if (OUTPUT_9BIT) white14 = 2550;
+        else if (OUTPUT_10BIT) white14 = (lens_info.raw_iso == ISO_100) ? 2840 : 2890;
+        else if (OUTPUT_12BIT) white14 = 6000;
+        else if (!bitdepth) white14 = 16200;
+    }
+
     int bpp_scaling = (1 << (14 - BPP));
     rawi_hdr.raw_info.black_level = (black14 + bpp_scaling/2) / bpp_scaling;
     rawi_hdr.raw_info.white_level = (white14 + bpp_scaling/2) / bpp_scaling;
@@ -3188,16 +3251,7 @@ void init_mlv_chunk_headers(struct raw_info * raw_info)
 /* round trip analog gain bits reduction. Only EOSM for now. Setting registry flag. Hopefully not affection output. Connected with raw_lv_settings_still_valid() in raw.c */
 if (cam_5d3_113 || cam_5d3_123)
 {
-/* 8bit */
-    if (OUTPUT_8BIT && crop_preset_index) rawi_hdr.raw_info.white_level = 2250;
-/* 9bit */
-    if (OUTPUT_9BIT && crop_preset_index) rawi_hdr.raw_info.white_level = 2550;
-/* 10bit */
-    if (OUTPUT_10BIT && crop_preset_index) rawi_hdr.raw_info.white_level = (lens_info.raw_iso == ISO_100) ? 2840 : 2890;
-/* 12bit */
-    if (OUTPUT_12BIT && crop_preset_index) rawi_hdr.raw_info.white_level = 6000;
-/* 14bit */
-    if (!bitdepth && crop_preset_index) rawi_hdr.raw_info.white_level = 16200;
+    /* BPP1: white level analogoveho snizeni presunut nahoru (pred prepocet na BPP) */
 
 /* Set corrected iso when selected max iso preset in crop_rec.c */
     if (lens_info.raw_iso == 0x0) 
@@ -4134,7 +4188,7 @@ static struct menu_entry raw_video_menu[] =
                 },
                 {.name = "Data format",
                  .priv = &output_format,
-                 .max = 5,
+                 .max = OUTPUT_FORMAT_MAX,   /* BPP1: + pevne 11/10/9/8-bit lossless */
                  .update = output_format_update,
                  .choices = CHOICES(
                      "14-bit",
@@ -4142,14 +4196,22 @@ static struct menu_entry raw_video_menu[] =
                      "10-bit",
                      "14-bit lossless",
                      "12-bit lossless",
-                     "11...8-bit lossless", ),
+                     "11...8-bit lossless",
+                     "11-bit lossless",
+                     "10-bit lossless",
+                     "9-bit lossless",
+                     "8-bit lossless", ),
                  .help = "Choose the output format (bit depth, compression) for the raw stream:",
                  .help2 = "14-bit: native uncompressed format used in Canon firmware.\n"
                           "12-bit: uncompressed, 2 LSB trimmed (nearly lossless on current sensor).\n"
                           "10-bit: uncompressed, 4 LSB trimmed (small loss of detail in shadows).\n"
                           "14-bit compressed with Canon's Lossless JPEG. Recommended ISO < 100.\n"
                           "Signal divided by 4 before compression. Recommended ISO 100-1600.\n"
-                          "Signal divided by 8/16/32/64 before compression, depending on ISO.\n"},
+                          "Signal divided by 8/16/32/64 before compression, depending on ISO.\n"
+                          "Signal divided by 8 before compression (11-bit), fixed.\n"
+                          "Signal divided by 16 before compression (10-bit), fixed.\n"
+                          "Signal divided by 32 before compression (9-bit), fixed.\n"
+                          "Signal divided by 64 before compression (8-bit), fixed.\n"},
                 {
                     .name = "Preview",
                     .priv = &preview_mode,

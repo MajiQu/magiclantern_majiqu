@@ -3390,11 +3390,16 @@ static void edo_fast(uint32_t *regs)
  * FIRE (HEAD3 0x930) ⇒ Stop ~39,1 ms, RAW konci 39,37 ms. Tady: kdyz jde STOP list a ML RAW slurp (ch4) jeste
  * dobiha posledni radky (2200..2399), pockame (max 800 us) ⇒ RAW cely, nic v RAW/crop_rec nemenime. */
 static volatile uint32_t sw_dst4 = 0, sw_n = 0, sw_w = 0, sw_max = 0, sw_to = 0, sw_low = 0, sw_ab = 0, sw_abf = 0;   /* MOD51: abort ch4 / abort selhal */
+/* BPP1 (16.10.2026): roztec ch4 z deskriptoru slurpu (SetEDmac(4) xb = raw_info.pitch) — driv pevne 0xE38 = 2080 · 14/8 ⇒ s nekomprimovanym
+ * 12/10 b (PACK32 za REC: 3120 / 2600 B) by r vychazel 0,857× / 0,714× ⇒ r < ch4_early 2375 ⇒ PL69 abort ch4 KAZDY snimek. 14 b beze zmeny. */
+static volatile uint32_t sw_pitch4 = 0xE38u, sw_p4n = 0, sw_p4clip = 0;
+volatile int lvfix_ld_ok = 0;   /* BPP1: export pro mlv_lite — 1x3 FIRE s plnou sadou prepro (digitalni zisk 0x12 nese celou vysku) */
+static volatile uint32_t __attribute__((used, section(".data"))) ld_fire_on = 1;   /* FX194: paka — 0 = mlv_lite heuristika jako driv (LD ve FIRE tise 14 b) */
 extern void AbortEDmac(unsigned int channel);
 static inline uint32_t sw_rows(void)
 {
     uint32_t d = sw_dst4 & 0x3FFFFFFFu, p = MEM(0xC0F04408u) & 0x3FFFFFFFu;
-    return (d && p >= d && p - d < 0x01000000u) ? (p - d) / 0xE38u : 0xFFFFu;
+    return (d && p >= d && p - d < 0x01000000u) ? (p - d) / sw_pitch4 : 0xFFFFu;   /* BPP1 */
 }
 /* ═══ MOD61 — KOLIK CASU ZABEROU NASE HOOKY V OKNE STOP→START ═══════════════════════════════
  * MOD60: Canon STOP→START (bez naseho cekani) < 2,7 ms ⇒ 0 timeoutu (201 sn.); ≥ 2,9 ms ⇒ 4/4 timeout ⇒ var. 5 = casovani.
@@ -3869,7 +3874,7 @@ static void sw_stop_wait(uint32_t *b)
     /* BETA5: cekani na RAW + abort JEN ZA REC. FIRE_ALPHA: po REC lag / po reinitu 1 s cisto pak lag — cekani/abort bezelo kazdy snimek
      * i mimo REC (MOD39+ bylo kvuli nahravani); nahled RAW nepotrebuje ⇒ mimo REC STOP list jako FIRE B1527. */
     if (!RECORDING) { sw_prev_nr++; rs_was = 0; return; }
-    if (!rs_was) { rs_was = 1; rs_n = 0; rs_sk = 0; sk_prev = 0; pm_n = 0; }   /* PL65: novy klip; PL71 pm */
+    if (!rs_was) { rs_was = 1; rs_n = 0; rs_sk = 0; sk_prev = 0; pm_n = 0; sw_p4clip = sw_pitch4; }   /* PL65: novy klip; PL71 pm; BPP1: roztec ch4 klipu */
     rs_n++;
     /* MOD58: MOD57 zbyla 3× -3 = snimky, ktere nedobehly „cisty“ (fl 4 = ch4 bezi s ~30 r., fl 0 = ch4 skoncil PRED STOPem) —
      * v 5 bezich je normalni snimek VZDY fl=1 (bezi, dojede do 400 us); 0/4/8 jen v poruchovych sekvencich ⇒ i ty zahodit. */
@@ -5787,6 +5792,8 @@ static void sed_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
     if (regs[0] == 0x0Au) wd_dev++;   /* BETA6 watchdog: develop-OUT ch 0x0A armovan = 1 vyvolany snimek nahledu */
     if (regs[0] == 0x04u) {
         sw_dst4 = regs[1];   /* MOD39: cil ML RAW slurpu */
+        {   uint32_t ip = regs[2];   /* BPP1: struct edmac_info (xb = rozteč RAW pri aktualni hloubce) */
+            if (ip >= 0x1000u && ip < 0x60000000u && !(ip & 3u)) { uint32_t xb = ((volatile uint32_t *)ip)[6]; if (xb >= 1000u && xb <= 8000u) { sw_pitch4 = xb; sw_p4n++; } } }
         s4_note((uint32_t)PATCH_HOOK_CALLER(), regs[1], fr_on ? 1 : 0);   /* MOD55 */
         uint32_t t = (uint32_t)get_us_clock(); sw_dst4_t = t;
         int k = tbx_act; if (k >= 0 && tbx && !tbx[k].tsed) { tbx[k].tsed = t - tbx[k].t0; tbx[k].dsed = regs[1]; }   /* MOD52 */
@@ -7140,6 +7147,9 @@ static void rl_write(uint32_t t0)
     rl_app(b, n);
     n = snprintf(b, sizeof(b), "FX76 PAMET pri REC: malloc %d, AllocateMemory %d\n", GetFreeMemForMalloc(), GetFreeMemForAllocateMemory());   /* 10.10.: SD „File create error / Write error“ po FX74/75 (+17 kB) — halda? */
     rl_app(b, n);
+    n = snprintf(b, sizeof(b), "BPP1 RAW hloubka: roztec ch4 klipu %d (posledni %d, SetEDmac(4) %d) => %d b | ld_ok %d\n", (int)sw_p4clip, (int)sw_pitch4, (int)sw_p4n,
+                 (int)(sw_p4clip * 8u / 2080u), (int)lvfix_ld_ok);
+    rl_app(b, n);
     n = snprintf(b, sizeof(b), "\n=== PO REC (PL68): cbr %d obnov %d | pred: full/s %d rows %d pyramida %d duvod %x (1 pset 2 gate 4 full 8 rows 10 frozen 20 pyramida) | reinit %d | po reinitu full/s %d pyramida %d ===\n",
                  (int)pr_cbr, (int)pr_n, (int)(pr_full0 & 0xFFFFu), (int)pr_rows0, (int)pr_pyr0, (unsigned)pr_why, (int)pr_bounce, pr_full1 ? (int)(pr_full1 & 0xFFFFu) : -1, (int)pr_pyr1);
     if (n >= (int)sizeof(b)) n = (int)sizeof(b) - 1;
@@ -7797,6 +7807,8 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     r += snprintf(b + r, n - r, " | FX191 1x1 2K sada 1641 %d, REC blok 1x1 %d", x5w_find(1641u) ? 1 : 0, &crop_cm_norec ? crop_cm_norec : -1);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX193 presne nahledy: tab %d, crop_rec rec %d, mlv_lite ramovani %d", (int)X5RC_N, &crop_x5_rec_req ? 1 : 0, &mlvl_rx ? 1 : 0);
+    if (r > n - 1) r = n - 1;
+    r += snprintf(b + r, n - r, " | FX194 BPP1: roztec ch4 %d, LD ve FIRE %d (ld_ok %d)", (int)sw_pitch4, (int)ld_fire_on, (int)lvfix_ld_ok);
     if (r > n - 1) r = n - 1;
     return r + kg_text(b + r, n - r);
 }
