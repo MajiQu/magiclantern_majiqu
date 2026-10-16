@@ -53,7 +53,7 @@ extern volatile int crop_cm_norec;   /* FX191 (definice u cm_sync) */
  * ≡ 3 mod 4), ADTG ne. Paka crop_diso_3x3 (RAM): 1 = ano (vychozi), 0 = jako drive (stock dual ISO, pruhovany nahled, Timer B nativ). patch_active 2 = jen tyto 2 haky. */
 volatile int __attribute__((used, section(".data"))) crop_diso_3x3 = 1;
 extern WEAK_FUNC(ret_0) int dual_iso_is_enabled();
-volatile int crop_diso_hkn = 0, crop_diso_tbnat = 0;   /* citace: instalace haku DIS2, nativni Timer B upraven */
+volatile int crop_diso_hkn = 0, crop_diso_tbnat = 0, crop_diso_hkerr = 0;   /* FX197: + chyba instalace haku DIS2 */   /* citace: instalace haku DIS2, nativni Timer B upraven */
 static CONFIG_INT("crop.isoaverage", isoaverage, 0);
 static CONFIG_INT("crop.isoclimb", isoclimb, 0);
 static CONFIG_INT("crop.presets", presets, 0);
@@ -2484,7 +2484,10 @@ static int crop_diso_hk(void)   /* DIS2: haky jen pro dual ISO (preset OFF = Cro
 {
     return is_5D3 && crop_diso_3x3 && !CROP_PRESET_MENU && is_movie_mode() && dual_iso_is_enabled() && (!crop_diso_lv || crop_diso_tb);   /* FX195: Always dual + line fix OFF = stock (bez haku) — vypinac z menu */
 }
-static void update_patch()
+static volatile int up_busy = 0, up_t = 0;   /* FX197 R4: update_patch bezi (PropMgr / polling) + cas posledniho behu */
+static void update_patch_body(void);
+static void update_patch() { up_busy = 1; update_patch_body(); up_t = get_ms_clock(); up_busy = 0; }
+static void update_patch_body(void)
 {
     if (patch_active == 2 && (CROP_PRESET_MENU || !crop_diso_hk()))   /* DIS2: z „jen dual ISO“ pryc (preset nebo dual ISO vypnut) */
     {
@@ -2504,8 +2507,10 @@ static void update_patch()
         }
         if (!patch_active)
         {
-            patch_hook_function(CMOS_WRITE, MEM_CMOS_WRITE, &cmos_hook, "crop_rec: dual ISO CMOS[0] (3x3)");
-            if (ENGIO_WRITE) patch_hook_function(ENGIO_WRITE, MEM_ENGIO_WRITE, engio_write_hook, "crop_rec: dual ISO Timer B (3x3)");
+            int e1 = patch_hook_function(CMOS_WRITE, MEM_CMOS_WRITE, &cmos_hook, "crop_rec: dual ISO CMOS[0] (3x3)");
+            if (e1) { crop_diso_hkerr = e1; return; }   /* FX197 R4: sloty plne ⇒ bez haku (stock dual ISO) */
+            int e2 = ENGIO_WRITE ? patch_hook_function(ENGIO_WRITE, MEM_ENGIO_WRITE, engio_write_hook, "crop_rec: dual ISO Timer B (3x3)") : 0;
+            if (e2) { unpatch_memory(CMOS_WRITE); crop_diso_hkerr = e2; return; }
             patch_active = 2; crop_diso_hkn++;
         }
         return;
@@ -3338,7 +3343,7 @@ static MENU_UPDATE_FUNC(cm_x5w_update)   /* X5T1 */
 static MENU_UPDATE_FUNC(cm_main_update)
 {
     cm_mode_ui = cm_m2ui(cm_mode);   /* CM55 */
-    for (int i = 0; i < 10 && cm_menu[0].children[i].name; i++)   /* X5T1: sirka jen v 1x1 */
+    for (int i = 0; i < 32 && cm_menu[0].children[i].name; i++)   /* X5T1: sirka jen v 1x1; FX197 R6: 10 → 32 (+2 polozky Dual ISO) */
         if (streq(cm_menu[0].children[i].name, "X5T1 preview width") || streq(cm_menu[0].children[i].name, "X5T5 Bilal black bar") || streq(cm_menu[0].children[i].name, "X5T8 tile phase") || streq(cm_menu[0].children[i].name, "X5 autotest")) cm_menu[0].children[i].shidden = (cm_mode != 3);
     cm_sync();
     if (!cm_mode) { MENU_SET_VALUE("OFF"); MENU_SET_ENABLED(0); MENU_SET_HELP("OFF = sensor set by the old Presets menu."); return; }
@@ -3947,6 +3952,7 @@ static void cm_lv_apply_menu(void)
     msleep(300);
     if (lv && !RECORDING)
     {
+        for (int i = 0; i < 40 && &lvfix_te2w && (lvfix_te2w != (uint32_t)crop_x5_w_req || (&lvfix_te2rec && lvfix_te2rec != (uint32_t)crop_x5_rec_req)); i++) msleep(10);   /* FX197 R5: te2 radky pred re-initem */
         crop_x5_w = crop_x5_w_req; crop_x5_rec = crop_x5_rec_req;                 /* X5T1: aplikovat tesne pred re-initem (lvfix uz ma te2 pripravene z volby v menu) */
         info_led_on();
         gui_uilock(UILOCK_EVERYTHING);
@@ -4023,6 +4029,7 @@ static void cm_lv_apply(int in_menu)   /* CM23: in_menu = potvrzeno SET v otevre
     msleep(300);                                   /* menu se mohlo hned znovu otevrit; lvfix (50 ms tick) se vypne/zapne v zivem LV */
     if (gui_menu_shown() || !lv || RECORDING) { cm_exit_ov = 0; display_on(); if (gui_menu_shown()) cm_menu_was_shown = 1; return; }
     info_led_on();
+    for (int i = 0; i < 40 && &lvfix_te2w && (lvfix_te2w != (uint32_t)crop_x5_w_req || (&lvfix_te2rec && lvfix_te2rec != (uint32_t)crop_x5_rec_req)); i++) msleep(10);   /* FX197 R5: te2 radky pred re-initem */
     crop_x5_w = crop_x5_w_req; crop_x5_rec = crop_x5_rec_req;                     /* X5T1 */
     gui_uilock(UILOCK_EVERYTHING);
     PauseLiveView();
@@ -4127,7 +4134,8 @@ int crop_x5_test_end(void)
 static unsigned int crop_rec_polling_cbr(unsigned int unused)
 {
     cm_sync();   /* CM4: efektivni hodnoty (Crop mood ma prednost) */
-    if (!CROP_PRESET_MENU && patch_active != 1 && (crop_diso_hk() ? 1 : 0) != (patch_active == 2 ? 1 : 0)) update_patch();   /* DIS2: Dual ISO zapnut/vypnut v 3x3 / OFF (haky presetu nikdy z pollingu) */
+    if (!dual_iso_is_enabled()) crop_diso_seen = 0;   /* FX197 R3: po vypnuti dual ISO zadna Timer B uprava / isoaverage blok / „active“ */
+    if (!CROP_PRESET_MENU && patch_active != 1 && !up_busy && !crop_diso_hkerr && (int)get_ms_clock() - up_t > 1000 && (crop_diso_hk() ? 1 : 0) != (patch_active == 2 ? 1 : 0)) update_patch();   /* FX197 R4 */   /* DIS2: Dual ISO zapnut/vypnut v 3x3 / OFF (haky presetu nikdy z pollingu) */
     if (lv && gui_menu_shown() && crop_zm) { crop_zm = 0; cm_sync(); }   /* FX178: ML menu z 5×/10× ⇒ po zavreni cm_lv_apply (sada zpet) ⇒ cely zaber */
     if (lv && gui_menu_shown() && !crop_menu_run) crop_a1_hold = 1;   /* FX170: menu ⇒ po zavreni cm_lv_apply / zoom bounce (lv_dirty) — a1 do te doby nespoustet (lvfix ho pod menu zastavi) */
     if (gui_menu_shown()) cm_menu_was_shown = 1;
@@ -4388,7 +4396,7 @@ static LVINFO_UPDATE_FUNC(crop_info)
 {
     LVINFO_BUFFER(16);
     
-    if (patch_active)
+    if (patch_active == 1)   /* FX197 R1: stav 2 = jen dual ISO haky (preset OFF) */
     {
         if (lv_dispsize > 1)
         {
@@ -4485,7 +4493,7 @@ static struct lvinfo_item info_items[] = {
 
 static unsigned int raw_info_update_cbr(unsigned int unused)
 {
-    if (patch_active)
+    if (patch_active == 1)   /* FX197 R1: stav 2 (DIS2, preset OFF) nesmi menit geometrii RAW (720p skip_top 20 ⇒ 28) */
     {
         /* not implemented yet */
         raw_capture_info.offset_x = raw_capture_info.offset_y   = SHRT_MIN;

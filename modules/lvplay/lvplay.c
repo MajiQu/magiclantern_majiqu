@@ -571,6 +571,7 @@ static void pl_merge(uint32_t na);
  * stejny registr kompenzuje crop_rec za REC 0x02/04/05/06) = round(log2((16200 − black) / (white − black))). 14b klip ⇒ 0 ⇒ zadny zapis. */
 static volatile uint32_t pl_push = 0, pl_push_w = 0, pl_push_n = 0, pl_push_re = 0, pl_push_pre = 0;
 static volatile uint32_t __attribute__((used, section(".data"))) pl_push_on = 1;   /* FX194: paka — 0 = bez ISO push (jas jako drive) */
+static volatile uint32_t pl_push_stop = 0;   /* FX197 R2: 1 = sezeni konci (pred stream_end / restartem LV) ⇒ zadny dalsi zapis z ticku */
 static uint32_t pl_push_of(uint32_t black, uint32_t white)
 {
     if (white <= black + 16u || white >= 15000u || black >= 4096u) return 0;
@@ -580,11 +581,17 @@ static uint32_t pl_push_of(uint32_t black, uint32_t white)
 }
 static void pl_push_tick(void)   /* z pl_tick (rl_task lvfix 10×/s, ne z haku GUI) */
 {
+    if (pl_push_stop) return;   /* FX197 R2: obnova probehla synchronne v pl_push_end; restart LV vraci registr Canonu */
     uint32_t want = (pl_push_on && pl_streaming && lv && !RECORDING) ? pl_push : 0u;
     want = want | (want << 8) | (want << 16) | (want << 24);
     if (want == pl_push_w) { if (want && (uint32_t)shamem_read(0xC0F42744u) != want) { EngDrvOutLV(0xC0F42744u, want); pl_push_re++; } return; }
     if (!pl_push_w) pl_push_pre = (uint32_t)shamem_read(0xC0F42744u);
     EngDrvOutLV(0xC0F42744u, want ? want : pl_push_pre); pl_push_w = want; pl_push_n++;
+}
+static void pl_push_end(void)   /* FX197 R2: pred stream_end — puvodni hodnota (jednou), pak uz nic (Canon pri restartu LV nastavi svou) */
+{
+    pl_push_stop = 1;
+    if (pl_push_w) { EngDrvOutLV(0xC0F42744u, pl_push_pre); pl_push_w = 0; pl_push_n++; }
 }
 static volatile int32_t pl_last_nb = -5;   /* PB10: VIDF v .M00 posledniho sezeni */
 static volatile uint32_t sd_wd_n = 0, sd_wd_t = 0;   /* PB11: hlidac zamku ovladace SD (sd_watchdog u pl_tick) */
@@ -1676,12 +1683,13 @@ static void pl_session(void)
         void *tb = task_create("pl_rdB", 0x1e, 0x2000, pl_reader_task, (void *)1);
         SP("ULOHY: pl_rdA %x pl_rdB %x | dekoder v uloze sezeni (LP2) | loading %d\n", (unsigned)ta, (unsigned)tb, (int)xs_run);   /* PL61 */
         if ((uint32_t)ta < 0x10000u || (uint32_t)tb < 0x10000u) { pl_tasks_dump(); PL_MSG("cannot start player tasks (%x) - restart camera", (unsigned)((uint32_t)ta < 0x10000u ? ta : tb)); pl_quit = 1; }   /* PX4: radeji konec nez zamrzly obraz */
-        pl_ph[0] = 0; PL_T("proud start"); pl_gui(1); pl_revealed = 0; pl_streaming = 1;   /* PL33: cerny prekryv az do rozjezdu */ pl_t_start = (uint32_t)get_ms_clock(); pl_key_t = pl_t_start;
+        pl_ph[0] = 0; PL_T("proud start"); pl_gui(1); pl_revealed = 0; pl_push_stop = 0; pl_streaming = 1;   /* FX197 R2 */   /* PL33: cerny prekryv az do rozjezdu */ pl_t_start = (uint32_t)get_ms_clock(); pl_key_t = pl_t_start;
         if (lf->stream_begin("PREHRAVAC", 200000u)) {   /* HW cesta se zdrojem ser_show; dekoder plni kruh */
             pl_dec_loop();
             au_session_end();   /* AU1: pred stream_end (LV restart) */
+            pl_push_end();      /* FX197 R2 */
             lf->stream_end();
-        } else au_session_end();
+        } else { au_session_end(); pl_push_end(); }
         uint32_t dt = (uint32_t)get_ms_clock() - pl_t_start; if (!dt) dt = 1;
         pl_streaming = 0; pl_keys_free = 1;
         pr_stop = 1; { uint32_t t = (uint32_t)get_ms_clock(); while ((pr_run || rd_runn) && (uint32_t)get_ms_clock() - t < 3000u) msleep(20); }
