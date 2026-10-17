@@ -1150,6 +1150,9 @@ static volatile uint32_t r4a_k = 1, r4a_fc = 0, r4a_sk = 0, r4a_rds = 0, r4a_rdd
  * (UNPACK24) po 10 s, radek do BOOTFIX za fazi; volba latchnuta 1× za snimek v e2_hookA (a0_fb). Paka a0_on (.data), za REC nikdy; konec sezeni vraci LV hodnoty. */
 static volatile uint32_t __attribute__((used, section(".data"))) a0_on = 1;
 static volatile uint32_t a0_b = 0, a0_fb = 0, a0_used = 0, a0_rdmin = 0xFFFFFFFFu, a0_rdmax = 0, a0_rb[5], a0_rbn = 0;
+/* A0 B2 (FX217, DRUHE_DVERE „FX216 vysledek + B2/B3“ [K ARM FF3C2F34 RawToSsrawToYuv]): FX216 B1 [M] UNPACK24 data cte (RD 240/240), ale do Shreku nic (rewind 239)
+ * ⇒ Canon UNPACK24 zapina crossbar 37070[29:24] = 0x0E (pametovy vstup, konstanta ROM 0xFF9505E4), DSUNPACK 37074[13:8] = 0x0E (nas dnesni recept). B2 = B1 + 37070 pole. */
+static volatile uint32_t a0_37070 = 0, a0_70w = 0, a0_70sv = 0;
 static inline void a1h_endnote(void)   /* konec V-tabulky PRAVE skonceneho snimku (adresa ch 0x18 vs tabulka, kterou dostal v tomto snimku) — 1 cteni MMIO; Canon abortuje ch 0x18 az ve StopPreproPath PO STOP listu [K FF494A04] */
 {
     uint32_t b = a1h_curad & 0x1FFFFFFFu; a1h_curad = 0;
@@ -7978,7 +7981,7 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     r += snprintf(b + r, n - r, " | CZ3 3.5K Fast sada 1795 %d Full sada 1799 %d (r0 -75, H %d r., cerny start Fast) lcd dump %d | CZ7 cekani RAW pred STOP %d | CZ10 ABAB RD po slurpu %d | CZ12 3.5K Centre/Fast/Full cteni -%d r.", x5w_find(1795u) ? 1 : 0, x5w_find(1799u) ? 1 : 0, (int)A1H_N35, (int)cz_dump, (int)cz7_on, (int)cz10_on, &crop_cz_cut ? (int)crop_cz_cut : -1);
     r += snprintf(b + r, n - r, " | CZ4 test 3.5K (Canon/Zero/Off/Row+1) volba %d", &crop_x5_hiv ? (int)crop_x5_hiv : -1);
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | R4a RD kazdy k-ty snimek (Full; Half jen bez A0, k 1/2/3 po 10 s, mimo REC) on %d | A0 vstup A conn1 DSUNPACK / B conn0 UNPACK24 (Half, po 10 s, mimo REC) on %d", (int)r4a_on, (int)a0_on);
+    r += snprintf(b + r, n - r, " | R4a RD kazdy k-ty snimek (Full; Half jen bez A0, k 1/2/3 po 10 s, mimo REC) on %d | A0 vstup A conn1 DSUNPACK / B1 conn0 UNPACK24 / B2 + 37070[29:24] 0x0E (Half, A-B1-A-B2 po 10 s, mimo REC) on %d", (int)r4a_on, (int)a0_on);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | R0 REC 1x1 (Fast 1635 / Half 1637 / 3.5K Centre, CF nebo spanning) en %d cbr %d mlv_lite cf %d tc %d", (int)r0_en, (int)r0_cbr,
                   (void *)mlvl_rec_cf != (void *)ret_0 ? 1 : 0, &mlvl_tc[0] != 0 ? 1 : 0);
@@ -8762,7 +8765,12 @@ static void e2_hookA(void)   /* engio: pred zapisem C0F380F0=0 (latch) */
     W(0xC0F38804u, 0x80000000u); W(0xC0F38860u, 0);                                   /* reset vstupu B */
     if (TB_ON()) W(0xC0F3801Cu, 0x22u);   /* SER17: A ← port 2 (DSUNPACK); vystup A ← vstup A (nativne) */
     else { W(0xC0F3881Cu, 0x22u); W(0xC0F38120u, 2); W(0xC0F38018u, 1); W(0xC0F38124u, 0); }    /* B ← port 2; vystup A ← vstup B */
-    a0_fb = (a0_b && x5a1_on && !RECORDING) ? 1u : 0u;   /* A0: volba vstupu pro tento snimek */
+    a0_fb = (a0_b && x5a1_on && !RECORDING) ? a0_b : 0u;   /* A0: volba vstupu pro tento snimek (1 = B1, 2 = B2) */
+    if (a0_70w && a0_fb != 2u) { W(0xC0F37070u, a0_37070); a0_70w = 0u; }   /* B2 → A/B1: 37070 zpet na LV */
+    if (a0_fb == 2u) {   /* B2: + crossbar 37070[29:24] = 0x0E (cil UNPACK24 ← pametovy vstup) jako Canon RawToSsrawToYuv */
+        if (!a0_70sv) { a0_37070 = (uint32_t)shamem_read(0xC0F37070u); a0_70sv = a0_37070 ? 1u : 2u; }   /* LV 0xE12 [M E0]; stin 0 ⇒ neznama hodnota ⇒ B2 nepise (= B1) */
+        if (a0_70sv == 1u) { W(0xC0F37070u, (a0_37070 & ~0x3F000000u) | 0x0E000000u); a0_70w = 1u; }
+    }
     if (a0_fb) {   /* A0 B: UNPACK24 08070 na read conn 0 (EEKO RawToSsraw core: 08BB8 1, 08074 fmt, 08260 0, 08BC0 1 [E]); DSUNPACK/37270 stoji */
         W(0xC0F37270u, 0x80000000u); W(0xC0F08060u, 0x80000000u); W(0xC0F08070u, 0x80000000u);
         W(0xC0F08BB8u, 1u); W(0xC0F08074u, E23_FMT); W(0xC0F08260u, 0u); W(0xC0F08BC0u, 1u); a0_used = 1u;
@@ -9046,6 +9054,7 @@ static void e2_finish(void)   /* konec testu (STOP list posledniho snimku; SER1:
             W(0xC0F08BA8u, 0); if (e21_saved) { W(0xC0F37274u, e21_o37274); e21_saved = 0; }
             W(0xC0F08214u, 1); W(0xC0F08DB0u, 1);
             if (a0_used) { W(0xC0F08BC0u, 0u); W(0xC0F08BB8u, 0u); W(0xC0F08074u, 0u); W(0xC0F05020u, 0u); a0_used = 0u; }   /* A0: UNPACK24 + conn 0 na LV hodnoty (E0 [M]) */
+            if (a0_70w) { W(0xC0F37070u, a0_37070); a0_70w = 0u; }   /* A0 B2: 37070 na LV hodnotu */
             if (e13_saved) { for (int k = 5; k >= 0; k--) W(e14_r[k], e14_o[k]); e13_saved = 0; }   /* PLAY14 zpet (opacne) */   /* PLAY9: zpet na LV (EEKO FUN_01e13acc) */
             e3_route = 0;
         }
@@ -10260,22 +10269,22 @@ static void a0_snap(uint32_t now)
 static void a0_log(uint32_t now, uint32_t end)
 {
     static char b[400]; const uint32_t dt = now - a0_ts, al = a1a_alloc() - a0_s[6];
-    snprintf(b, sizeof(b), "t=%d A0 sada %d vstup %s%s | %d ms snimku %d RD start %d dojel %d abort %d | rewind %d fail %d | alloc/s %d | RD %d..%d us | latch max %d us | slurp max %d us | rb 08074 %x 08BC0 %x 08BB8 %x 05020 %x 05024 %x\n",
-             (int)now, (int)x5a1_wt, a0_ph == 2u ? "B (conn0 UNPACK24)" : "A (conn1 DSUNPACK)", end ? " (konec sezeni)" : "", (int)dt, (int)(e3_done - a0_s[0]), (int)(r4a_rds - a0_s[1]),
+    snprintf(b, sizeof(b), "t=%d A0 sada %d vstup %s%s | %d ms snimku %d RD start %d dojel %d abort %d | rewind %d fail %d | alloc/s %d | RD %d..%d us | latch max %d us | slurp max %d us | 37070 LV %x stin %x | rb 08074 %x 08BC0 %x 08BB8 %x 05020 %x 05024 %x\n",
+             (int)now, (int)x5a1_wt, a0_ph == 2u ? "B1 (conn0 UNPACK24)" : a0_ph == 4u ? "B2 (conn0 UNPACK24 + 37070 0x0E)" : "A (conn1 DSUNPACK)", end ? " (konec sezeni)" : "", (int)dt, (int)(e3_done - a0_s[0]), (int)(r4a_rds - a0_s[1]),
              (int)(r4a_rdd - a0_s[2]), (int)(e2_rdab - a0_s[3]), (int)(e6_rw - a0_s[4]), (int)(e6_rw_fail - a0_s[5]), dt ? (int)(al * 1000u / dt) : 0,
-             a0_rdmin == 0xFFFFFFFFu ? -1 : (int)a0_rdmin, (int)a0_rdmax, (int)r4a_latmax, (int)r4a_slmax,
+             a0_rdmin == 0xFFFFFFFFu ? -1 : (int)a0_rdmin, (int)a0_rdmax, (int)r4a_latmax, (int)r4a_slmax, (unsigned)a0_37070, (unsigned)shamem_read(0xC0F37070u),
              (unsigned)a0_rb[0], (unsigned)a0_rb[1], (unsigned)a0_rb[2], (unsigned)a0_rb[3], (unsigned)a0_rb[4]);
     a1a_put(b);
 }
-static void a0_tick(uint32_t now)   /* a1a_tick ve stavu ON: Half 1637 faze A → B → A … po 10 s (mimo REC, po 1 s behu a1) */
+static void a0_tick(uint32_t now)   /* a1a_tick ve stavu ON: Half 1637 faze A → B1 → A → B2 → … po 10 s (mimo REC, po 1 s behu a1) */
 {
     const uint32_t ok = a0_on && x5a1_wt == 1637u && e3_done >= 24u && !RECORDING;
     if (!ok) { a0_b = 0u; return; }
     if (!a0_t0) { a0_t0 = now | 1u; a0_ph = 1u; a0_b = 0u; a0_snap(now); NotifyBox(2500, "A0: preview input A (conn 1)"); return; }
-    const uint32_t ph = 1u + ((now - a0_t0) / 10000u) % 2u;
+    const uint32_t ph = 1u + ((now - a0_t0) / 10000u) % 4u;   /* 1 A, 2 B1, 3 A, 4 B2 */
     if (ph == a0_ph) return;
-    a0_log(now, 0u); a0_ph = ph; a0_snap(now); a0_b = (ph == 2u) ? 1u : 0u;
-    NotifyBox(2500, ph == 2u ? "A0: preview input B (conn 0, UNPACK24)" : "A0: preview input A (conn 1)");
+    a0_log(now, 0u); a0_ph = ph; a0_snap(now); a0_b = (ph == 2u) ? 1u : (ph == 4u) ? 2u : 0u;
+    NotifyBox(2500, ph == 2u ? "A0: preview input B1 (conn 0, UNPACK24)" : ph == 4u ? "A0: preview input B2 (+ crossbar 37070)" : "A0: preview input A (conn 1)");
 }
 static void r4a_tick(uint32_t now)   /* a1a_tick ve stavu ON: k 1 → 2 → 3 → 1 … po 10 s (jen Half 1637 / Full 1639, mimo REC, po 1 s behu a1) */
 {
