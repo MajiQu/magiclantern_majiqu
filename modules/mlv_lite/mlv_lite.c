@@ -425,8 +425,8 @@ static void mlvl_tc_note(uint32_t us, int sz)
     mlvl_tc[4]++; mlvl_tc[5] += us; if (!mlvl_tc[6] || us < mlvl_tc[6]) mlvl_tc[6] = us; if (us > mlvl_tc[7]) mlvl_tc[7] = us; if (us > 41708u) mlvl_tc[8]++;
     if (sz > 0) { mlvl_tc[9] += (uint32_t)sz >> 10; mlvl_tc[13] = (uint32_t)sz; }
 }
-/* lvfix R0: zapisuje REC jen na CF? (stejna logika jako get_cf_dcim_dir; jen promenne, zadne FIO — vola se z klavesy) */
-int mlvl_cf_only(void) { return cam_dualcard && !card_spanning && !h264_proxy_menu && pref_card != 2; }
+/* lvfix R0: REC 1x1 zapisuje na CF (samotnou, nebo spanning CF+SD — user 17.10.), NE jen na SD? (logika get_cf_dcim_dir; jen promenne, zadne FIO — vola se z klavesy) */
+int mlvl_rec_cf(void) { return cam_dualcard && !h264_proxy_menu && (card_spanning || pref_card != 2); }
 extern WEAK_FUNC(ret_0) int lvfix_a1_active(void);   /* lvfix R0: nahled a1 bezi (RD z RAM na read conn 1) */
 static GUARDED_BY(LiveViewTask) int fullsize_buffer_pos = 0;        /* which of the full size buffers (double buffering) is currently in use */
 
