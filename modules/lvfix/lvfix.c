@@ -8781,7 +8781,8 @@ static void e2_hookA(void)   /* engio: pred zapisem C0F380F0=0 (latch) */
     if (ser_on && ser_xl) for (const uint32_t *xp = ser_xl; xp[0]; xp += 2) W(xp[0], xp[1]);   /* SER9: koherentni sada */
     W(0xC0F08214u, 0); W(0xC0F08DB0u, 0);   /* PLAY9 (agent 10, EEKO FUN_01e13a72): otevreni privodu portu 2; LV ma 1 */
     if (a0_fb == 9u && !TB_ON()) {   /* FX222 B3: Canon vstup IN-B (emulace EEKO core, Half) — po kopii bloku A→B a padu B, pred smerovanim */
-        W(0xC0F38820u, 0u); W(0xC0F38824u, ((x5a1_rows - 1u) << 16) | 0x357u); W(0xC0F38828u, 0u); W(0xC0F3882Cu, 0xDDDFFFE8u);
+        W(0xC0F38820u, 0u); W(0xC0F38824u, ((x5a1_rows - 1u) << 16) | 0x357u); W(0xC0F38828u, 0u);   /* FX224: 3882C (fazova tabulka CFA 16×2 b) NEprepisovat — 0xDDDFFFE8
+                                                                                                    * byl artefakt emulace (p[8] = sirka misto kodu faze) ⇒ bila + cary [M FX222/223]; kopie A→B = 0xDDDD8888 = Canon jadro s p[8] 0 */
         W(0xC0F38864u, 0x21u); W(0xC0F38868u, 0x100020A0u); W(0xC0F3886Cu, 0u);
         W(0xC0F38870u, 0x01970206u); W(0xC0F38874u, 1u); W(0xC0F38878u, 0x02070001u); W(0xC0F3887Cu, 0x02060000u);
         W(0xC0F38880u, 0x01980000u); W(0xC0F38884u, 0x01730000u); W(0xC0F388A0u, 0x02070000u); W(0xC0F388A4u, 0x02080000u);
@@ -10316,13 +10317,13 @@ static void a0_log(uint32_t now, uint32_t end)
              a0_rdmin == 0xFFFFFFFFu ? -1 : (int)a0_rdmin, (int)a0_rdmax, (int)r4a_latmax, (int)r4a_slmax, (unsigned)a0_37070, (unsigned)shamem_read(0xC0F37070u),
              (unsigned)a0_rb[0], (unsigned)a0_rb[1], (unsigned)a0_rb[2], (unsigned)a0_rb[3], (unsigned)a0_rb[4]);
     a1a_put(b);
-    snprintf(b, sizeof(b), "  A0 stiny: 08074 %x 08078 %x 08260 %x 08BC0 %x 08BB8 %x 08064 %x 08068 %x | 37070 %x 37074 %x 37010 %x 3801C %x | 08078 ulozeno %x (sv %d) | 38024 %x 38080 %x 38094 %x | B5 flush %d B6 RD %d (y2 %d) | B7 %d B8 %d B3 %d (sezeni %d, vzorku %d) | 08580 %x 08654 %x 08DB8 %x 08214 %x 08DB0 %x (ulozeno %x %x %x)\n",
+    snprintf(b, sizeof(b), "  A0 stiny: 08074 %x 08078 %x 08260 %x 08BC0 %x 08BB8 %x 08064 %x 08068 %x | 37070 %x 37074 %x 37010 %x 3801C %x | 08078 ulozeno %x (sv %d) | 38024 %x 38080 %x 38094 %x | B5 flush %d B6 RD %d (y2 %d) | B7 %d B8 %d B3 %d (sezeni %d, vzorku %d) | 08580 %x 08654 %x 08DB8 %x 08214 %x 08DB0 %x (ulozeno %x %x %x) | CFA 3802C %x 3882C %x\n",
              (unsigned)shamem_read(0xC0F08074u), (unsigned)shamem_read(0xC0F08078u), (unsigned)shamem_read(0xC0F08260u), (unsigned)shamem_read(0xC0F08BC0u), (unsigned)shamem_read(0xC0F08BB8u),
              (unsigned)shamem_read(0xC0F08064u), (unsigned)shamem_read(0xC0F08068u), (unsigned)shamem_read(0xC0F37070u), (unsigned)shamem_read(0xC0F37074u), (unsigned)shamem_read(0xC0F37010u),
              (unsigned)shamem_read(0xC0F3801Cu), (unsigned)a0_78, (int)a0_78sv,
              (unsigned)shamem_read(0xC0F38024u), (unsigned)shamem_read(0xC0F38080u), (unsigned)shamem_read(0xC0F38094u), (int)a0_b5n, (int)a0_b6n, (int)x5a1_y2, (int)a0_b7n, (int)a0_b8n, (int)a0_b3n, (int)a0_nses, (int)a0_ln,
              (unsigned)shamem_read(0xC0F08580u), (unsigned)shamem_read(0xC0F08654u), (unsigned)shamem_read(0xC0F08DB8u), (unsigned)shamem_read(0xC0F08214u), (unsigned)shamem_read(0xC0F08DB0u),
-             (unsigned)a0_580, (unsigned)a0_654, (unsigned)a0_db8);
+             (unsigned)a0_580, (unsigned)a0_654, (unsigned)a0_db8, (unsigned)shamem_read(0xC0F3802Cu), (unsigned)shamem_read(0xC0F3882Cu));
     a1a_put(b);
 }
 static void a0_lcd(uint32_t hv)   /* FX220: jen LV buffer 720×480 UYVY (bez RAW) ⇒ ML/LOGS/CZLCD1637_<hv>.YUV; rl_task, fio_ok, mimo REC */
