@@ -7981,7 +7981,7 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     r += snprintf(b + r, n - r, " | CZ3 3.5K Fast sada 1795 %d Full sada 1799 %d (r0 -75, H %d r., cerny start Fast) lcd dump %d | CZ7 cekani RAW pred STOP %d | CZ10 ABAB RD po slurpu %d | CZ12 3.5K Centre/Fast/Full cteni -%d r.", x5w_find(1795u) ? 1 : 0, x5w_find(1799u) ? 1 : 0, (int)A1H_N35, (int)cz_dump, (int)cz7_on, (int)cz10_on, &crop_cz_cut ? (int)crop_cz_cut : -1);
     r += snprintf(b + r, n - r, " | CZ4 test 3.5K (Canon/Zero/Off/Row+1) volba %d", &crop_x5_hiv ? (int)crop_x5_hiv : -1);
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | R4a RD kazdy k-ty snimek (Full; Half jen bez A0, k 1/2/3 po 10 s, mimo REC) on %d | A0 vstup A conn1 DSUNPACK / B1 conn0 UNPACK24 / B2 + 37070[29:24] 0x0E (Half, A-B1-A-B2 po 10 s, mimo REC) on %d", (int)r4a_on, (int)a0_on);
+    r += snprintf(b + r, n - r, " | R4a RD kazdy k-ty snimek (Full; Half jen bez A0, k 1/2/3 po 10 s, mimo REC) on %d | A0 vstup A conn1 DSUNPACK / B2 conn0 UNPACK24 + 37070[29:24] 0x0E (Half, A-B2 po 10 s, 1x vypis LCD+RAW v A a B2, mimo REC) on %d", (int)r4a_on, (int)a0_on);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | R0 REC 1x1 (Fast 1635 / Half 1637 / 3.5K Centre, CF nebo spanning) en %d cbr %d mlv_lite cf %d tc %d", (int)r0_en, (int)r0_cbr,
                   (void *)mlvl_rec_cf != (void *)ret_0 ? 1 : 0, &mlvl_tc[0] != 0 ? 1 : 0);
@@ -10260,7 +10260,8 @@ static void r4a_log(uint32_t now, uint32_t end)
              (int)(e6_rw - r4a_s[4]), (int)(e6_rw_fail - r4a_s[5]), dt ? (int)(al * 1000u / dt) : 0, (int)r4a_latmax, (int)r4a_slmax);
     a1a_put(b);
 }
-static uint32_t a0_t0 = 0, a0_ph = 0, a0_ts = 0, a0_s[8];
+static uint32_t a0_t0 = 0, a0_ph = 0, a0_ts = 0, a0_s[8], a0_dat = 0, a0_dmask = 0;
+static void cz_lcd_dump(uint32_t w, uint32_t hv);   /* CZ3 vypis LCD 720×480 + RAW pas (definice u ph0_tick) */
 static void a0_snap(uint32_t now)
 {
     a0_ts = now; a0_s[0] = e3_done; a0_s[1] = r4a_rds; a0_s[2] = r4a_rdd; a0_s[3] = e2_rdab; a0_s[4] = e6_rw; a0_s[5] = e6_rw_fail; a0_s[6] = a1a_alloc();
@@ -10270,21 +10271,25 @@ static void a0_log(uint32_t now, uint32_t end)
 {
     static char b[400]; const uint32_t dt = now - a0_ts, al = a1a_alloc() - a0_s[6];
     snprintf(b, sizeof(b), "t=%d A0 sada %d vstup %s%s | %d ms snimku %d RD start %d dojel %d abort %d | rewind %d fail %d | alloc/s %d | RD %d..%d us | latch max %d us | slurp max %d us | 37070 LV %x stin %x | rb 08074 %x 08BC0 %x 08BB8 %x 05020 %x 05024 %x\n",
-             (int)now, (int)x5a1_wt, a0_ph == 2u ? "B1 (conn0 UNPACK24)" : a0_ph == 4u ? "B2 (conn0 UNPACK24 + 37070 0x0E)" : "A (conn1 DSUNPACK)", end ? " (konec sezeni)" : "", (int)dt, (int)(e3_done - a0_s[0]), (int)(r4a_rds - a0_s[1]),
+             (int)now, (int)x5a1_wt, a0_b == 1u ? "B1 (conn0 UNPACK24)" : a0_b == 2u ? "B2 (conn0 UNPACK24 + 37070 0x0E)" : "A (conn1 DSUNPACK)", end ? " (konec sezeni)" : "", (int)dt, (int)(e3_done - a0_s[0]), (int)(r4a_rds - a0_s[1]),
              (int)(r4a_rdd - a0_s[2]), (int)(e2_rdab - a0_s[3]), (int)(e6_rw - a0_s[4]), (int)(e6_rw_fail - a0_s[5]), dt ? (int)(al * 1000u / dt) : 0,
              a0_rdmin == 0xFFFFFFFFu ? -1 : (int)a0_rdmin, (int)a0_rdmax, (int)r4a_latmax, (int)r4a_slmax, (unsigned)a0_37070, (unsigned)shamem_read(0xC0F37070u),
              (unsigned)a0_rb[0], (unsigned)a0_rb[1], (unsigned)a0_rb[2], (unsigned)a0_rb[3], (unsigned)a0_rb[4]);
     a1a_put(b);
 }
-static void a0_tick(uint32_t now)   /* a1a_tick ve stavu ON: Half 1637 faze A → B1 → A → B2 → … po 10 s (mimo REC, po 1 s behu a1) */
+static void a0_tick(uint32_t now)   /* a1a_tick ve stavu ON: Half 1637 faze A → B2 → A → B2 … po 10 s (mimo REC, po 1 s behu a1); FX218: 1× vypis LCD+RAW v A a v B2 */
 {
     const uint32_t ok = a0_on && x5a1_wt == 1637u && e3_done >= 24u && !RECORDING;
     if (!ok) { a0_b = 0u; return; }
-    if (!a0_t0) { a0_t0 = now | 1u; a0_ph = 1u; a0_b = 0u; a0_snap(now); NotifyBox(2500, "A0: preview input A (conn 1)"); return; }
-    const uint32_t ph = 1u + ((now - a0_t0) / 10000u) % 4u;   /* 1 A, 2 B1, 3 A, 4 B2 */
+    if (!a0_t0) { a0_t0 = now | 1u; a0_ph = 1u; a0_b = 0u; a0_snap(now); a0_dat = now | 1u; NotifyBox(2500, "A0: preview input A (conn 1)"); return; }
+    if (a0_dat && now - a0_dat >= 4000u) {   /* FX218: 4 s po zacatku faze 1× vypis (A ⇒ CZLCD1637_0 / CZRAW1637_0, B2 ⇒ _2) — rozbor „ruzove“ v B2 */
+        const uint32_t v = a0_b; a0_dat = 0;
+        if (!(a0_dmask & (1u << v))) { a0_dmask |= 1u << v; cz_lcd_dump(1637u, v); }
+    }
+    const uint32_t ph = 1u + ((now - a0_t0) / 10000u) % 2u;   /* FX218: 1 A, 2 B2 (B1 [M] FX216/217 = do Shreku nic) */
     if (ph == a0_ph) return;
-    a0_log(now, 0u); a0_ph = ph; a0_snap(now); a0_b = (ph == 2u) ? 1u : (ph == 4u) ? 2u : 0u;
-    NotifyBox(2500, ph == 2u ? "A0: preview input B1 (conn 0, UNPACK24)" : ph == 4u ? "A0: preview input B2 (+ crossbar 37070)" : "A0: preview input A (conn 1)");
+    a0_log(now, 0u); a0_ph = ph; a0_snap(now); a0_b = (ph == 2u) ? 2u : 0u; a0_dat = now | 1u;
+    NotifyBox(2500, ph == 2u ? "A0: preview input B2 (conn 0 + crossbar 37070)" : "A0: preview input A (conn 1)");
 }
 static void r4a_tick(uint32_t now)   /* a1a_tick ve stavu ON: k 1 → 2 → 3 → 1 … po 10 s (jen Half 1637 / Full 1639, mimo REC, po 1 s behu a1) */
 {
