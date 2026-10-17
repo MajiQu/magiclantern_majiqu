@@ -3340,18 +3340,25 @@ static MENU_UPDATE_FUNC(cm_x5w_update)   /* X5T1 */
     MENU_SET_HELP("TEST X5T2: wider 3.3K preview (develop %d px wide, height not yet). Applied when the menu closes (LV restart).", i ? cm_x5wt[i] : 1152);
     MENU_SET_WARNING(MENU_WARN_ADVICE, "Test step to the full-frame 3.3K preview. Freeze/garbage: set native. Not saved (native after power on).");
 }
+/* FX198: 2× „Preset“ (1x3 / 1x1) — vzdy prave jedna viditelna. ML check_duplicate_entries bezi pri 1. vykresleni menu (a po kazdem menu_add)
+ * PRED update funkcemi ⇒ s obema viditelnymi console_show + „Duplicate menu: Crop mood -> Preset (2)“ (FX197 [M] user 17.10.).
+ * Volani: init (pred menu_add) a cm_main_update — obe mimo soubeh s kontrolou (ta bezi v uloze menu jako update), poradi zapisu proto nehraje roli. */
+static void cm_vis_sync(void)
+{
+    struct menu_entry * c = cm_menu[0].children;
+    if (cm_mode == 3) { c[0].shidden = 1; c[1].shidden = 0; }   /* FX192: Preset 1x1 (seznam cm_p11t) */
+    else              { c[1].shidden = 1; c[0].shidden = 0; }   /* FX192: Preset 1x3 (seznam cm_p13); i v OFF */
+    c[2].shidden = (cm_mode != 1 && cm_mode != 3);   /* Preview (FX174; FX192 index 2) */   /* CM51: Aspect ratio VIDET (1x3, CM54 i 1x1), ale jen pro cteni — pomer dava preset */
+}
 static MENU_UPDATE_FUNC(cm_main_update)
 {
     cm_mode_ui = cm_m2ui(cm_mode);   /* CM55 */
+    cm_vis_sync();   /* FX198: i v OFF (drive return pred skrytim ⇒ obe „Preset“ videt) */
     for (int i = 0; i < 32 && cm_menu[0].children[i].name; i++)   /* X5T1: sirka jen v 1x1; FX197 R6: 10 → 32 (+2 polozky Dual ISO) */
         if (streq(cm_menu[0].children[i].name, "X5T1 preview width") || streq(cm_menu[0].children[i].name, "X5T5 Bilal black bar") || streq(cm_menu[0].children[i].name, "X5T8 tile phase") || streq(cm_menu[0].children[i].name, "X5 autotest")) cm_menu[0].children[i].shidden = (cm_mode != 3);
     cm_sync();
     if (!cm_mode) { MENU_SET_VALUE("OFF"); MENU_SET_ENABLED(0); MENU_SET_HELP("OFF = sensor set by the old Presets menu."); return; }
-    /* podmenu jen pro rezim (jako EOSM) */
-    struct menu_entry * c = cm_menu[0].children;
-    c[0].shidden = (cm_mode == 3);   /* FX192: Preset 1x3 (seznam cm_p13) */
-    c[1].shidden = (cm_mode != 3);   /* FX192: Preset 1x1 (seznam cm_p11t) */
-    c[2].shidden = (cm_mode != 1 && cm_mode != 3);   /* Preview (FX174; FX192 index 2) */   /* CM51: Aspect ratio VIDET (1x3, CM54 i 1x1), ale jen pro cteni — pomer dava preset */
+    /* podmenu jen pro rezim (jako EOSM); viditelnost Preset/Preview = cm_vis_sync (FX198) */
     if (cm_mode == 3) {   /* CM54 */
         MENU_SET_VALUE("%s 1x1", CM_P11.name);   /* FX191 */
         MENU_SET_ENABLED(1);
@@ -4659,7 +4666,7 @@ static unsigned int crop_rec_init()
     menu_add("Movie", shutter_range_menu, COUNT(shutter_range_menu));
     menu_add("Movie", bitdepth_menu, COUNT(bitdepth_menu));
     menu_add("Movie", ratios_menu, COUNT(ratios_menu));
-    if (is_5D3) { menu_add("Movie", cm_menu, COUNT(cm_menu)); cm_move_to_top(); }   /* CM4 */
+    if (is_5D3) { cm_vis_sync(); menu_add("Movie", cm_menu, COUNT(cm_menu)); cm_move_to_top(); }   /* CM4; FX198: jedna „Preset“ uz pred 1. kontrolou duplicit */
     lvinfo_add_items (info_items, COUNT(info_items));
     mlv_rec_register_cbr(DIS_EV_PREPARING | DIS_EV_STOPPED, crop_diso_rec_cbr, 0);   /* DIS1: zaznam od PREPARING (bez mlv_lite = ret_0) */
     
