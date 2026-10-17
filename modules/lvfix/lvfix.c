@@ -1098,7 +1098,7 @@ static volatile uint32_t __attribute__((used, section(".data"))) a1_h = 0;
 #define A1H_N35  1700u   /* CZ6 3.5K: proud 0x12 3744 × 1700 = 11 138 400 B (89 r. pred koncem RAW) — FX206 [M]: s 1789 r. (rezerva ~2 r. do HEAD3 0x700) proud v kazdem 2. snimku
                           * pri STOP x5 jeste bezel (~30–38 r. chybi) ⇒ V1 abort uprostred proudu ⇒ zbytek na zacatek dalsiho snimku ⇒ posun (sum / zarolovany obraz s fialovou casti, CZ5 20–30 % N);
                           * 1700 r. ⇒ konec proudu ~1,9 ms pred STOP; r. 1700..1789 se v a1 neobnovuji (LCD orez konci r. 1670, REC a1 nepouziva). CZ1 puvodne 1789. */
-#define A1H_NMAX A1H_N35
+#define A1H_NMAX 1789u   /* CZ10b: velikost alokace / horni mez n = max(3.3K 1733, 3.5K CZ1 1789) — FX207–210 omylem A1H_N35 (1700) ⇒ 3.3K a1h_prep(1733) −5 ⇒ 3.3K bez P+H (jas 0,65×) [M FX209/210] */
 static volatile uint32_t a1h_n = A1H_N;   /* CZ1: radku vlastni V-tabulky / HIV (1733 3.3K, 3.5K A1H_N35 = 1700 od CZ6) — meni jen a1h_prep (a1h_on 0) */
 #define A1H_DESC 0x000329D8u   /* desc V-tabulky ch 0x18 (literal ROM FF494960) [K]; H1st/H2nd maji 0x329AC ⇒ netknute */
 static volatile uint32_t a1h_on = 0, a1h_seen = 0, a1h_sub = 0, a1h_rst = 0, a1h_bad = 0, a1h_notab = 0, a1h_vseen = 0, a1h_vsub = 0, a1h_vbad = 0, a1h_amis = 0;
@@ -1233,7 +1233,7 @@ static cz9_t cz9_r[16];
 #define CZ9_EV(f) do { if (cz8_tstop) { uint32_t _d = (uint32_t)get_us_clock() - cz8_tstop; cz9_t *_e = &cz9_r[cz8_n & 15u]; if (!_e->f) _e->f = (uint16_t)(_d > 65535u ? 65535u : (_d ? _d : 1u)); } } while (0)
 /* CZ10 (1 promenna, ABAB po sezenich a1 ve 3.5K): B = start RD (cteni RAW z RAM) az PO slurpu ML (ze slr_hook; zaloha HP casovac do 3,8 ms po STOP) — RD ~450 MB/s dnes startuje
  * ~2,9 ms po STOP, tesne pred slurpem (3.3K R4 [M]: RD0 2884, SLURP 3214) ⇒ hypoteza H_BUS: RD zdrzuje slurp. A = jako drive. Lichá sezeni A, suda B. */
-static volatile uint32_t __attribute__((used, section(".data"))) cz10_on = 1;
+static volatile uint32_t __attribute__((used, section(".data"))) cz10_on = 0;   /* CZ10: ❌ FX210 [M]: B (RD po slurpu) slurp neurychlil (A 0/967, B 0/521 celych), B trha nahore ⇒ vyp */
 static volatile uint32_t cz10_b = 0, cz10_nses = 0, cz10_sl = 0, cz10_pend = 0, cz10_r13 = 0, cz10_gsl = 0, cz10_gto = 0;
 static volatile uint32_t cz7_n = 0, cz7_nmv = 0, cz7_mvmax = 0, cz7_wmax = 0, cz7_wsum = 0, cz7_to = 0;
 static volatile int32_t v1_so[16]; static volatile uint32_t v1_son = 0, v1_srun = 0;   /* CZ5: ch4 − baze RAW pri STOP x5 (posl. 16 snimku a1) + bezel (bity) */
