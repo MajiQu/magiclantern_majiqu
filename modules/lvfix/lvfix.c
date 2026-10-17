@@ -1095,9 +1095,11 @@ static inline void a1p_w(uint32_t r, uint32_t v) { uint32_t sb = *(volatile uint
 static volatile uint32_t __attribute__((used, section(".data"))) a1_h = 0;
 #define A1H_N0   1380u
 #define A1H_N    1733u
-#define A1H_N35  1789u   /* CZ1 3.5K: proud 0x12 3744 × 1789 = 11 721 528 B ≤ ch4 6552 × 1790 (sf 6608) — jako 3.3K 1733 (sf 6336) [O, research_2026_10_16_35k_nahled §5] */
+#define A1H_N35  1700u   /* CZ6 3.5K: proud 0x12 3744 × 1700 = 11 138 400 B (89 r. pred koncem RAW) — FX206 [M]: s 1789 r. (rezerva ~2 r. do HEAD3 0x700) proud v kazdem 2. snimku
+                          * pri STOP x5 jeste bezel (~30–38 r. chybi) ⇒ V1 abort uprostred proudu ⇒ zbytek na zacatek dalsiho snimku ⇒ posun (sum / zarolovany obraz s fialovou casti, CZ5 20–30 % N);
+                          * 1700 r. ⇒ konec proudu ~1,9 ms pred STOP; r. 1700..1789 se v a1 neobnovuji (LCD orez konci r. 1670, REC a1 nepouziva). CZ1 puvodne 1789. */
 #define A1H_NMAX A1H_N35
-static volatile uint32_t a1h_n = A1H_N;   /* CZ1: radku vlastni V-tabulky / HIV (1733 3.3K, 1789 3.5K) — meni jen a1h_prep (a1h_on 0) */
+static volatile uint32_t a1h_n = A1H_N;   /* CZ1: radku vlastni V-tabulky / HIV (1733 3.3K, 3.5K A1H_N35 = 1700 od CZ6) — meni jen a1h_prep (a1h_on 0) */
 #define A1H_DESC 0x000329D8u   /* desc V-tabulky ch 0x18 (literal ROM FF494960) [K]; H1st/H2nd maji 0x329AC ⇒ netknute */
 static volatile uint32_t a1h_on = 0, a1h_seen = 0, a1h_sub = 0, a1h_rst = 0, a1h_bad = 0, a1h_notab = 0, a1h_vseen = 0, a1h_vsub = 0, a1h_vbad = 0, a1h_amis = 0;
 static volatile uint32_t a1h_src = 0, a1h_csrc = 0, a1h_tab = 0, a1h_mode = 0, a1h_chk = 0, a1h_hdr = 0, a1h_crc = 0, a1h_pre84 = 0, a1h_post84 = 0, a1h_rst84 = 0;
@@ -9543,7 +9545,7 @@ static inline uint32_t a1h_srow(uint32_t r, uint32_t mode)   /* zdrojovy radek t
 {
     return r < A1H_N0 ? r : (mode == 2u ? (A1H_N0 - 2u) + (r & 1u) : 2u * (A1H_N0 - 1u) - r);
 }
-static int a1h_prep(uint32_t mode, uint32_t n)   /* vlastni V-tabulka n × 8 B (1733 3.3K / 1789 3.5K); 0 OK, −1 tabulka Canonu nevidena, −2 deskriptor neni nativ, −3 pamet, −4 kontrola kopie, −5 n */
+static int a1h_prep(uint32_t mode, uint32_t n)   /* vlastni V-tabulka n × 8 B (1733 3.3K / 1700 3.5K); 0 OK, −1 tabulka Canonu nevidena, −2 deskriptor neni nativ, −3 pamet, −4 kontrola kopie, −5 n */
 {
     a1h_tab = 0; a1h_mode = 0; a1h_chk = 0; a1h_crc = 0;
     if (n < A1H_N0 || n > A1H_NMAX) return -5;
