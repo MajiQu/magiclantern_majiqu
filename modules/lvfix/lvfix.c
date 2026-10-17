@@ -338,15 +338,17 @@ static const x5rc_t x5rc_tab[] = {
     { 1637u, 2560u, 1090u,    0u,   10u, 2032u,  364u, 1u,  90u, 127u, 0u,  31u,  32u, 352u },   /* 2.5K 2.35: RAW 766..2797 × 432..1523, zaznam 504..3063 × 432..1521 [E 0 assertu, 720×352] */
     { 1641u, 1920u, 1080u,   58u,   44u, 1920u, 1080u, 1u,   3u,   4u, 1u,   3u,   4u, 405u },   /* 2K 16:9: RAW 824..2743 × 438..1517, zaznam 824..2743 × 438..1517 [E 0 assertu, 720×405] */
     /* CZ1 3.5K (CENTER_Z, sada 1795, DEV 1792×576 ↔ RAW 152 + 2c, 60 + 3r [O r0 −75]; analysis_35k/emu_lcd_35k_crop.py): H ÷2·9/11, V 27/44 = 3·720/3520 (ctvercovy pixel) */
-    { 1795u, 3520u, 1472u,   16u,   43u, 1760u,  490u, 1u,   9u,  11u, 0u,  27u,  44u, 300u },   /* 3.5K 2.39: RAW 184..3703 × 189..1658, zaznam 184..3703 × 188..1659 [E 0 assertu, 720×300] */
-    { 1795u, 3520u, 1498u,   16u,   39u, 1760u,  498u, 1u,   9u,  11u, 0u,  27u,  44u, 305u },   /* 3.5K 2.35: RAW 184..3703 × 177..1670, zaznam 184..3703 × 176..1673 [E 0 assertu, 720×305] */
+    /* CZ11: crop_rec cte ve 3.5K Fast/Full 1730 r. (crop_cz_cut 60) ⇒ max zaznam 1670 r. ⇒ zaznam 2.39 r. 158..1629, 2.35 r. 146..1643 ⇒ y0 43 → 33, 39 → 29 [E emu 0 assertu, 720×300/305] */
+    { 1795u, 3520u, 1472u,   16u,   33u, 1760u,  490u, 1u,   9u,  11u, 0u,  27u,  44u, 300u },   /* 3.5K 2.39: RAW 184..3703 × 159..1628, zaznam 184..3703 × 158..1629 [E 0 assertu, 720×300] */
+    { 1795u, 3520u, 1498u,   16u,   29u, 1760u,  498u, 1u,   9u,  11u, 0u,  27u,  44u, 305u },   /* 3.5K 2.35: RAW 184..3703 × 147..1640, zaznam 184..3703 × 146..1643 [E 0 assertu, 720×305] */
     /* CZ3 3.5K Full (sada 1799, LCD 3584 × 576 ↔ RAW 138 + c, 60 + 3r [O]; analysis_35k/emu_lcd_35k_full.py): H ÷4·9/11, V 27/44 */
-    { 1799u, 3520u, 1472u,   46u,   43u, 3520u,  490u, 3u,   9u,  11u, 0u,  27u,  44u, 300u },   /* 3.5K 2.39: RAW 184..3703 × 189..1658 [E 0 assertu, 720×300] */
-    { 1799u, 3520u, 1498u,   46u,   39u, 3520u,  498u, 3u,   9u,  11u, 0u,  27u,  44u, 305u },   /* 3.5K 2.35: RAW 184..3703 × 177..1670 [E 0 assertu, 720×305] */
+    { 1799u, 3520u, 1472u,   46u,   33u, 3520u,  490u, 3u,   9u,  11u, 0u,  27u,  44u, 300u },   /* 3.5K 2.39 (CZ11): RAW 184..3703 × 159..1628 [E 0 assertu, 720×300] */
+    { 1799u, 3520u, 1498u,   46u,   29u, 3520u,  498u, 3u,   9u,  11u, 0u,  27u,  44u, 305u },   /* 3.5K 2.35 (CZ11): RAW 184..3703 × 147..1640 [E 0 assertu, 720×305] */
 };
 #define X5RC_N ((int)(sizeof(x5rc_tab) / sizeof(x5rc_tab[0])))
 static inline const x5rc_t *x5rc_find(uint32_t set, uint32_t rec) { if (!rec) return 0; for (int i = 0; i < X5RC_N; i++) if (x5rc_tab[i].set == set && x5rc_tab[i].w == (rec >> 16) && x5rc_tab[i].h == (rec & 0xFFFFu)) return &x5rc_tab[i]; return 0; }
 extern int __attribute__((weak)) crop_x5_rec_req;   /* FX193: crop_rec (w<<16 | h zaznamu, 0 = beze zmeny) — volba v menu */
+extern volatile int __attribute__((weak)) crop_cz_cut;   /* CZ11: crop_rec — radku cteni senzoru mene ve 3.5K Fast/Full (jen log) */
 extern int __attribute__((weak)) crop_x5_rec;       /* FX193: crop_rec — aplikovano tesne pred restartem LV */
 static volatile uint32_t x5t_rec = 0, x5t_out = 0, x5t_out_run = 0, x5rc_n = 0, x5rc_miss = 0;   /* FX193: geometrie zaznamu v te2 radcich, vyska LCD vystupu (te2 radky / bezici LV) */
 volatile uint32_t lvfix_te2rec = 0;   /* FX193: zrcadlo x5t_rec pro crop_rec (ceka pred initem x5 jako lvfix_te2w) */
@@ -7945,7 +7947,7 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     r += snprintf(b + r, n - r, " | FX194 BPP1: roztec ch4 %d, LD ve FIRE %d (ld_ok %d)", (int)sw_pitch4, (int)ld_fire_on, (int)lvfix_ld_ok);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | %s CON1 konzole log %d", LVFIX_BUILD, (int)con_on);   /* FX199 (+ ID buildu v KONFIG) */
-    r += snprintf(b + r, n - r, " | CZ3 3.5K Fast sada 1795 %d Full sada 1799 %d (r0 -75, H %d r., cerny start Fast) lcd dump %d | CZ7 cekani RAW pred STOP %d | CZ10 ABAB RD po slurpu %d", x5w_find(1795u) ? 1 : 0, x5w_find(1799u) ? 1 : 0, (int)A1H_N35, (int)cz_dump, (int)cz7_on, (int)cz10_on);
+    r += snprintf(b + r, n - r, " | CZ3 3.5K Fast sada 1795 %d Full sada 1799 %d (r0 -75, H %d r., cerny start Fast) lcd dump %d | CZ7 cekani RAW pred STOP %d | CZ10 ABAB RD po slurpu %d | CZ11 3.5K Fast/Full cteni -%d r.", x5w_find(1795u) ? 1 : 0, x5w_find(1799u) ? 1 : 0, (int)A1H_N35, (int)cz_dump, (int)cz7_on, (int)cz10_on, &crop_cz_cut ? (int)crop_cz_cut : -1);
     r += snprintf(b + r, n - r, " | CZ4 test 3.5K (Canon/Zero/Off/Row+1) volba %d", &crop_x5_hiv ? (int)crop_x5_hiv : -1);
     if (r > n - 1) r = n - 1;
     return r + kg_text(b + r, n - r);

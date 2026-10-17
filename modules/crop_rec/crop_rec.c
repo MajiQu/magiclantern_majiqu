@@ -2254,6 +2254,12 @@ static inline uint32_t reg_override_fps_nocheck(uint32_t reg, uint32_t timerA, u
     return reg_override_bits(reg, old_val);
 }
 
+/* CZ11 (17.10., user „zkus C“; lvfix FX209/210 [M]: v nahledu 3.5K prijde ML slurp (prezbrojeni ch4) 3,0–3,9 ms po STOP, proud dalsiho snimku startuje uz ~3,0–3,4 ms
+ * (po HEAD3 0x700 jen 163 r. do konce snimku; 3.3K 223 r.) ⇒ snimek bez zacatku = sum/blikani): v 3.5K Fast/Full (sady 1795/1799) cist o crop_cz_cut radku mene
+ * (6804 hi + HEAD3 713C 0x700 → 0x6C4 ⇒ RAW 1790 → 1730 r., max zaznam 1670 r.) ⇒ 223 r. po HEAD3 jako 3.3K. Centre (nativ) beze zmeny. Paka RAM, 0 = FX211. */
+extern int crop_x5_w;
+volatile int crop_cz_cut = 60;
+static inline int cz_cut(void) { return (crop_x5_w == 1795 || crop_x5_w == 1799) && crop_cz_cut > 0 && crop_cz_cut <= 120 ? (crop_cz_cut & ~1) : 0; }
 static inline uint32_t reg_override_zoom_fps(uint32_t reg, uint32_t old_val)
 {
     /* attempt to reconfigure the x5 zoom at the FPS selected in Canon menu */
@@ -2275,10 +2281,10 @@ static inline uint32_t reg_override_zoom_fps(uint32_t reg, uint32_t old_val)
     switch (reg)
     {
         case 0xC0F06804:
-            return (video_mode_fps == 25) ?  0x6b001eb + reg_6804_width + (reg_6804_height << 16): 0x70001eb + reg_6804_width + (reg_6804_height << 16);
+            return ((video_mode_fps == 25) ?  0x6b001eb + reg_6804_width + (reg_6804_height << 16): 0x70001eb + reg_6804_width + (reg_6804_height << 16)) - ((uint32_t)cz_cut() << 16);   /* CZ11 */
             
         case 0xC0F0713c:
-            return (video_mode_fps == 25) ? 0x6b0 + reg_713c: 0x700 + reg_713c;
+            return ((video_mode_fps == 25) ? 0x6b0 + reg_713c: 0x700 + reg_713c) - (uint32_t)cz_cut();   /* CZ11: HEAD3 = vyska cteni (jako 6804) */
     }
      
     return reg_override_fps_nocheck(reg, timerA, timerB, old_val);
