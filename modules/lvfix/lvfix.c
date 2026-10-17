@@ -7034,6 +7034,41 @@ static void cs_write(FILE *f)
         t[e] = '\n'; FIO_WriteFile(f, t, e + 1u);
     }
 }
+/* CON1 (17.10., user: „na displeji vyskocil log … uloz ho hned po zapnuti / moznost zapnout ukladani, pred vypnutim neukladat“):
+ * snimek konzole ML (cs_write, MOD48) do ML/LOGS/CONSOLE.TXT — kdyz konzole vyskoci (console_visible 0→1) za 1,5 s (text dopsany)
+ * a 1× 20 s po startu, pokud v ni neco je. Max 4 za zapnuti. Jen z rl_task (ten po vypinaci spi), pres fio_append (fio_ok: po vypinaci /
+ * za REC / PREPARING nic, snimek se jen odlozi). Movie → „Console log to card“ OFF = nic. Jen cteni RAM jadra (adresy z literalu, MOD48). */
+static CONFIG_INT("lvfix.conlog", con_on, 1);
+extern int console_visible;
+static uint32_t con_n = 0, con_tv = 0, con_vis0 = 0, con_boot = 0, con_fail = 0;
+static int con_has_text(void)
+{
+    cs_find(); if (!cs_buf) return 0;
+    const volatile char *cb = (const volatile char *)cs_buf;
+    for (uint32_t k = 0; k < CS_W * CS_H; k++) if (cb[k] != ' ') return 1;
+    return 0;
+}
+static int con_save(uint32_t now, const char *why)
+{
+    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/CONSOLE.TXT"); if (!f) return 0;
+    char h[160]; int hn = snprintf(h, sizeof(h), "\nt=%d CON1 konzole #%d (%s): %s | visible %d | buf %x idx %x\n",
+                                   (int)now, (int)con_n + 1, LVFIX_BUILD, why, console_visible, (unsigned)cs_buf, (unsigned)cs_idx);
+    if (hn > (int)sizeof(h) - 1) hn = (int)sizeof(h) - 1;
+    FIO_WriteFile(f, h, hn); cs_write(f); FIO_CloseFile(f);
+    con_n++; return 1;
+}
+static void con_step(uint32_t now)   /* rl_task, 10×/s */
+{
+    if (!con_on || con_n >= 4u || con_fail >= 5u || RECORDING) return;   /* za REC nic (cekajici snimek zustane) */
+    int v = console_visible ? 1 : 0;
+    if (v && !con_vis0) con_tv = now ? now : 1u;
+    con_vis0 = v;
+    int k = (con_tv && now - con_tv >= 1500u) ? 1 : (!con_boot && now >= 20000u) ? 2 : 0;
+    if (k == 2 && !con_has_text()) { con_boot = 1; return; }
+    if (!k || !fio_ok()) return;
+    if (!con_save(now, k == 1 ? "konzole vyskocila" : "20 s po startu")) { con_fail++; return; }
+    if (k == 1) con_tv = 0; else con_boot = 1;
+}
 static MENU_SELECT_FUNC(lvfix_zapis)
 {
     char fn[32]; uint32_t sz; int i;
@@ -7819,6 +7854,8 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     r += snprintf(b + r, n - r, " | FX193 presne nahledy: tab %d, crop_rec rec %d, mlv_lite ramovani %d", (int)X5RC_N, &crop_x5_rec_req ? 1 : 0, &mlvl_rx ? 1 : 0);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX194 BPP1: roztec ch4 %d, LD ve FIRE %d (ld_ok %d)", (int)sw_pitch4, (int)ld_fire_on, (int)lvfix_ld_ok);
+    if (r > n - 1) r = n - 1;
+    r += snprintf(b + r, n - r, " | %s CON1 konzole log %d", LVFIX_BUILD, (int)con_on);   /* FX199 (+ ID buildu v KONFIG) */
     if (r > n - 1) r = n - 1;
     return r + kg_text(b + r, n - r);
 }
@@ -11315,6 +11352,7 @@ static void rl_task(void *unused)
         if (fx_pwr_ev) { if (!kg_on && !RECORDING) kg_on = 1; continue; }
         ts_install(); fg_install(); fg_step();   /* FX49: hlidac karty (instalace az po zapnuti v lvdbg) — v okne vypinani HNED, pred vsemi ostatnimi kroky */
         RLPH(2); dbg_osd_step((uint32_t)get_ms_clock());   /* DBG OSD */
+        con_step((uint32_t)get_ms_clock());   /* CON1: snimek konzole ML (az za kontrolou vypinace vyse) */
         int rec = RECORDING ? 1 : 0;
         uint32_t now = (uint32_t)get_ms_clock();
         sq_step(now);   /* FX79: osa vypnuti (prezije deinit) */
@@ -11522,6 +11560,14 @@ static struct menu_entry lvfix_menu[] = {
         .choices = CHOICES("Canon", "Hide (Global Draw OFF)"),
         .help    = "Hide Canon 16:9 bars in LiveView when Global Draw is OFF (palette only, no task).",
         .help2   = "Bars come back with Global Draw ON, in menus and in playback.",
+    },
+    {
+        .name    = "Console log to card",   /* CON1 (FX199) */
+        .priv    = &con_on,
+        .max     = 1,
+        .choices = CHOICES("OFF", "ON"),
+        .help    = "Saves the ML console text to ML/LOGS/CONSOLE.TXT when it pops up, and once 20 s after power on (max 4x).",
+        .help2   = "Never writes after the power switch or during REC (waits until REC ends). OFF = nothing written.",
     },
     {
         .name    = "1x3 LV fix",

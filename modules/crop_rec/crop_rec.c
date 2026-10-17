@@ -3340,8 +3340,9 @@ static MENU_UPDATE_FUNC(cm_x5w_update)   /* X5T1 */
     MENU_SET_HELP("TEST X5T2: wider 3.3K preview (develop %d px wide, height not yet). Applied when the menu closes (LV restart).", i ? cm_x5wt[i] : 1152);
     MENU_SET_WARNING(MENU_WARN_ADVICE, "Test step to the full-frame 3.3K preview. Freeze/garbage: set native. Not saved (native after power on).");
 }
-/* FX198: 2× „Preset“ (1x3 / 1x1) — vzdy prave jedna viditelna. ML check_duplicate_entries bezi pri 1. vykresleni menu (a po kazdem menu_add)
- * PRED update funkcemi ⇒ s obema viditelnymi console_show + „Duplicate menu: Crop mood -> Preset (2)“ (FX197 [M] user 17.10.).
+/* FX198: 2 polozky Preset (1x3 / 1x1) — vzdy prave jedna viditelna (i v OFF a uz pred menu_add).
+ * ❌ FX198 tim chtel odstranit konzoli „Duplicate menu: Crop mood -> Preset (2)“ — NESTACI [M FX198 user 17.10.]: entry_find_by_name pocita
+ * i skryte polozky (preskakuje jen placeholdery) ⇒ FX199: 1x1 polozka ma vnitrni jmeno „Preset 1x1“ (MENU_SET_NAME „Preset“).
  * Volani: init (pred menu_add) a cm_main_update — obe mimo soubeh s kontrolou (ta bezi v uloze menu jako update), poradi zapisu proto nehraje roli. */
 static void cm_vis_sync(void)
 {
@@ -3404,6 +3405,7 @@ static MENU_SELECT_FUNC(cm_p11_select)   /* FX192: 1x1 Preset jako seznam (pickb
 }
 static MENU_UPDATE_FUNC(cm_p11_update)   /* FX192 */
 {
+    MENU_SET_NAME("Preset");   /* FX199: vnitrni jmeno „Preset 1x1“ (unikatni pro check_duplicate_entries), na displeji „Preset“ */
     MENU_SET_VALUE("%s", CM_P11.name);
     cm_help11(info);
     if (cm_mode != 3) { MENU_SET_ENABLED(0); return; }
@@ -3538,7 +3540,7 @@ static struct menu_entry cm_menu[] =
             { .name = "Preset",       .priv = &cm_preset, .max = 1, .select = cm_preset_select, .update = cm_preset_update, .icon_type = IT_DICE,
               .choices = CHOICES("5.7K 2.46", "4.1K 16:9"),   /* CM51: seznam jako Crop mood OFF/1x3/3x3 — MUSI odpovidat cm_p13[] */
               .help = "Resolution and aspect ratio of the selected mode (tested presets only)." },   /* CM50 */
-            { .name = "Preset",       .priv = &cm_p11,    .max = 14, .select = cm_p11_select, .update = cm_p11_update, .icon_type = IT_DICE,
+            { .name = "Preset 1x1",   .priv = &cm_p11,    .max = 14, .select = cm_p11_select, .update = cm_p11_update, .icon_type = IT_DICE,   /* FX199: vlastni jmeno (zobrazi se „Preset“, MENU_SET_NAME) */
               .choices = CHOICES("3.3K 16:9", "3.3K 2.39", "3.3K 2.35", "3.5K 2.39", "3.5K 2.35", "3K 16:9", "3K 2.39", "3K 2.35", "2.8K 16:9", "2.8K 2.39", "2.8K 2.35", "2.5K 16:9", "2.5K 2.39", "2.5K 2.35", "2K 16:9"),   /* FX192: 1x1 — MUSI odpovidat cm_p11t */
               .help = "1x1: every sensor pixel (centre crop of the sensor). Resolution and aspect ratio.",
               .help2 = "3.3K / 3K / 2.8K / 2.5K: same 3.3K x5 readout, smaller record crop. 2K: full 1:1 preview. 3.5K: centre preview for now." },
