@@ -10098,6 +10098,7 @@ static void a1a_log_on(uint32_t now)
              (unsigned)a1s_rb0, (int)a1s_wmiss, (int)a1s_dl, (unsigned)shamem_read(0xC0F383D4u), &crop_x5_a1win ? crop_x5_a1win : -1, (int)a1p_on, (int)a1p_bad, (int)a1h_notab, (int)a1h_vsub,
              (int)e3_done, (int)a1e_nbeg, (int)a1e_nend, (int)a1e_nkill, (int)a1e_fail);
     a1a_put(b);
+    if (x5a1_wt == 1795u && a1a_non <= 4u) a1a_put(a1a_tb);   /* CZ1: geometrie brany (RAW/ch4/okno/pady/STOP) i pri uspechu — 3.5K dosud nemerena [O] */
     if (x5a1_wt == 1636u && a1t_ab) NotifyBox(3000, a1t_mode ? "a1T: copy EARLY (B)" : "a1T: copy LATE (A)");   /* FX173: rezim pro usera (ABAB) */
     if (x5a1_wt == 1639u && o4_ckab) NotifyBox(3000, o4_ck ? "Full24 test: copy EARLY (B)" : "Full24 test: copy LATE (A)");   /* FX189: jen v testu */   /* FX188 ABAB (RAW2 stav v logu) */
 }
