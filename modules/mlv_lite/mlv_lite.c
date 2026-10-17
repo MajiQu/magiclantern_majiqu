@@ -429,6 +429,11 @@ static void mlvl_tc_note(uint32_t us, int sz)
 int mlvl_rec_cf(void) { return cam_dualcard && !h264_proxy_menu && (card_spanning || pref_card != 2); }
 extern WEAK_FUNC(ret_0) int lvfix_a1_active(void);   /* lvfix R0: nahled a1 bezi (RD z RAM na read conn 1) */
 extern WEAK_FUNC(ret_0) int lvfix_ttl_wait(uint32_t ms);   /* lvfix R4b1: protokol RD × TTL na read conn 1 */
+extern WEAK_FUNC(ret_0) int lvfix_c1_sync(uint32_t ms);    /* lvfix C1 (FX227): start TTL sondy podle RD a1 (A behem RD / B po RD) */
+/* lvfix C1 (FX227): sonda konfliktu read conn 1 MIMO REC — 1 snimek lossless TTL (slot 0, RAW buffer ML) na pozadani lvfix; 0 pozadavku, 1 hotovo, 2 T_c us,
+ * 3 velikost B, 4 chyb, 5 C0F05024 pred TTL, 6 po TTL, 7 sync (0 ok / 1 termin / 2 bez lvfix), 8 cas startu TTL (us), 9 cas konce */
+volatile uint32_t mlvl_c1[12] = { 0 };
+#define MLVL_C1_MSG 0x7FFE0000u
 static GUARDED_BY(LiveViewTask) int fullsize_buffer_pos = 0;        /* which of the full size buffers (double buffering) is currently in use */
 
 /* Semaphore for protecting frame slots and the queue, for card spanning where
@@ -1088,6 +1093,24 @@ static void measure_compression_ratio()
 
     /* fixme: may not succeed from the first try (allow some retries) */
     //ASSERT(measured_compression_ratio);
+}
+
+/* lvfix C1 (FX227): z rl_task lvfix, synchronne (~50–90 ms); jako measure_compression_ratio pod settings_sem; 0 = hotovo, < 0 = nespusteno / nedobehlo */
+int mlvl_c1_probe(void)
+{
+    if (!RAW_IS_IDLE || !OUTPUT_COMPRESSION || !compress_mq || gui_menu_shown()) return -1;
+    take_semaphore(settings_sem, 0);
+    int r = -2;
+    if (RAW_IS_IDLE && valid_slot_count && slots[0].ptr && fullsize_buffers[1] && slots[0].status != SLOT_CAPTURING)
+    {
+        mlvl_c1[0]++;
+        slots[0].status = SLOT_CAPTURING;
+        msg_queue_post(compress_mq, MLVL_C1_MSG);
+        for (int w = 0; w < 100 && slots[0].status == SLOT_CAPTURING; w++) msleep(10);
+        r = (slots[0].status == SLOT_CAPTURING) ? -3 : 0;
+    }
+    give_semaphore(settings_sem);
+    return r;
 }
 
 static int setup_buffers();
@@ -2877,6 +2900,31 @@ static void compress_task()
 
             edmac_stop_spy();
 
+            continue;
+        }
+
+        if (msg == MLVL_C1_MSG)
+        {
+            /* lvfix C1 (FX227): sonda conn 1 — 1 snimek TTL z RAW bufferu ML (fullsize_buffers[1]) do slotu 0, start podle lvfix (A behem RD / B po RD) */
+            void* c1_out = slots[0].ptr + VIDF_HDR_SIZE;
+            struct memSuite * c1_suite = CreateMemorySuite(c1_out, max_frame_size, 0);
+            if (c1_suite)
+            {
+                mlvl_c1[7] = (uint32_t)lvfix_c1_sync(200);
+                mlvl_c1[5] = MEM(0xC0F05024);
+                uint32_t c1_t0 = (uint32_t)get_us_clock();
+                int c1_sz = lossless_compress_raw_rectangle(
+                    c1_suite, fullsize_buffers[1],
+                    raw_info.width, (skip_x + 7) & ~7, skip_y & ~1,
+                    res_x, res_y
+                );
+                uint32_t c1_t1 = (uint32_t)get_us_clock();
+                mlvl_c1[6] = MEM(0xC0F05024);
+                DeleteMemorySuite(c1_suite);
+                mlvl_c1[2] = c1_t1 - c1_t0; mlvl_c1[3] = c1_sz > 0 ? (uint32_t)c1_sz : 0; if (c1_sz < 0) mlvl_c1[4]++;
+                mlvl_c1[8] = c1_t0; mlvl_c1[9] = c1_t1; mlvl_c1[1]++;
+            }
+            slots[0].status = SLOT_FULL;
             continue;
         }
 
