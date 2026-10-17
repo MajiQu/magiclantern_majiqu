@@ -1224,7 +1224,8 @@ typedef struct { uint32_t f; uint16_t tin, tout; } v1_e;   /* f: b0..23 sf B (0x
 static v1_e v1_a[V1_N];
 static volatile uint32_t v1_cnt[3];   /* FX166: ch4 pri STOP cely / kratky o 6336 (P+H) / jiny — za cely krok */
 static volatile uint32_t v1_bo = 0xFFFFFFFFu, v1_brun = 0;
-static volatile uint32_t __attribute__((used, section(".data"))) cz7_on = 1;   /* CZ7: cekat na dotekani RAW pred STOP listem x5 ve 3.5K a1 (0 = FX207) */
+static volatile uint32_t __attribute__((used, section(".data"))) cz7_on = 0;   /* CZ7: cekat na dotekani RAW pred STOP listem x5 ve 3.5K a1 — ❌ FX208 [M]: 0 B dotekalo v 941/941 snimcich (chybi ZACATEK, ne konec) + 51 us v okne ⇒ vyp */
+static volatile uint32_t cz8_tstop = 0, cz8_n = 0, cz8_run = 0; static volatile int32_t cz8_so[16], cz8_dt[16];   /* CZ8: cas STOP x5 (vzdy), ch4 − baze pri STOP (vzdy, i nativ), slurp − STOP */
 static volatile uint32_t cz7_n = 0, cz7_nmv = 0, cz7_mvmax = 0, cz7_wmax = 0, cz7_wsum = 0, cz7_to = 0;
 static volatile int32_t v1_so[16]; static volatile uint32_t v1_son = 0, v1_srun = 0;   /* CZ5: ch4 − baze RAW pri STOP x5 (posl. 16 snimku a1) + bezel (bity) */
 static volatile int32_t slr_to[16]; static volatile uint32_t slr_ton = 0;               /* CZ5: cil slurpu ML (regs[0]) − Canon RAW (posl. 16, i nativ) */   /* CZ3: offset ch4 od baze RAW pri poslednim „jiny“ (0xFFFFFFFF = mimo) + bezel */
@@ -3550,7 +3551,7 @@ static void slr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
     if (x5a1_on && !RECORDING) { uint32_t tp = a1_tap ? a1_tap : (a1_g1 ? 0x12u : 0u); if (tp) { EngDrvOut(0xC0F37014u, tp); a1g1_n++; if (a1_tap) a1tap_n++; } }   /* FX158 G1 / FX164 a1_tap: RAW odbocka (jen a1, nikdy REC) */
     uint32_t t0 = (uint32_t)get_us_clock();
     slr_t = t0; slr_n++;
-    { uint32_t cr = MEM(0x25F1Cu + 0x34u) & 0x1FFFFFFFu; slr_to[slr_ton++ & 15u] = (int32_t)((regs[0] & 0x1FFFFFFFu) - cr); }   /* CZ5: kam ML prave prezbroji ch4 (pred RAW2 zmenou) */
+    { uint32_t cr = MEM(0x25F1Cu + 0x34u) & 0x1FFFFFFFu; slr_to[slr_ton & 15u] = (int32_t)((regs[0] & 0x1FFFFFFFu) - cr); cz8_dt[slr_ton & 15u] = cz8_tstop ? (int32_t)(t0 - cz8_tstop) : -1; slr_ton++; }   /* CZ5: kam ML prave prezbroji ch4; CZ8: slurp − posledni STOP x5 (us) */
     if (raw2_on && x5a1_on && x5_o4(x5_wm) && !RECORDING && &mlvl_fs0) {   /* CZ3: + 1799 */   /* FX187 RAW2: cil slurpu = buffer, ktery RD necte (r2_done ^ 1) */
         uint32_t fs = mlvl_fs0 & 0x1FFFFFFFu, g = &mlvl_fs0_gen ? mlvl_fs0_gen : 0u, fsz = &mlvl_fs0_sz ? mlvl_fs0_sz : 0u, d = regs[0] & 0x1FFFFFFFu, r1 = v1_rb;
         if (fs && r1 && fs != r1 && v1_full4 && fsz >= v1_full4 && d == r1) {   /* jen z vychoziho RAW1 (redirect mlv_lite nikdy neprebit) */
@@ -3852,6 +3853,9 @@ static void sw_stop_wait(uint32_t *b)
 {
     if (x5r_on) { uint32_t a = ((uint32_t)b) & 0x0FFFFFFFu; x5r_nall++; if (x5r_l5 && a == (x5r_l5 & 0x0FFFFFFFu)) x5r_n5++; else if (a == (0xFF95C360u & 0x0FFFFFFFu)) x5r_n1++; }
     if (x5a1_stop && (((uint32_t)b) & 0x0FFFFFFFu) == (x5a1_stop & 0x0FFFFFFFu)) {   /* X5A (FX152): STOP list x5 (0xFF95FD6C, obsah = x1 0xFF95C360 [K]) */
+        {   uint32_t k = cz8_n++ & 15u, cb = MEM(0x25F1Cu + 0x34u) & 0x1FFFFFFFu;   /* CZ8 pasivne (3 cteni): ch4 pri STOP i v nativu + cas STOP pro slurp */
+            cz8_so[k] = (int32_t)((MEM(0xC0F04408u) & 0x1FFFFFFFu) - cb); if (MEM(0xC0F04400u) & 1u) cz8_run |= 1u << k; else cz8_run &= ~(1u << k);
+            cz8_tstop = (uint32_t)get_us_clock(); }
         if (cz7_on && x5a1_on && !fx_pwr_ev && !RECORDING && (x5a1_wt == 1795u || x5a1_wt == 1799u) && (MEM(0xC0F04400u) & 1u)) {
             /* CZ7 (= MOD39/MOD56 FIRE v x1, research RE 27.09.: StopPreproPath da prepro do resetu ⇒ RAW radky, ktere jeste neprosly, uviznou do STARTu dalsiho snimku
              * ⇒ posun RAW = sum / zarolovany obraz [M FX206/FX207 3.5K: ch4 pri STOP stridave hotovo / jeste tece 10–38 r.]): pred Canon STOP listem pockat, dokud ch4 TECE
