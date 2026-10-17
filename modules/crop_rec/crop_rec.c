@@ -3585,17 +3585,33 @@ static MENU_UPDATE_FUNC(cm_diso_update)   /* DIS1; FX201 jedna polozka */
     else MENU_SET_RINFO("%s%s", crop_diso_seen ? "active" : "waiting", bitdepth ? ", 14-bit best" : "");
     if (isoaverage) MENU_SET_WARNING(MENU_WARN_ADVICE, "ISO averaging is disabled while Dual ISO is active.");
 }
-static MENU_UPDATE_FUNC(cm_sum_update)   /* FX201 (user 17.10.): souhrn zaznamu na konci (drive Recorded + Crop factor) — jen informace */
+static MENU_UPDATE_FUNC(cm_rec_update)   /* FX200: drive „Resolution“ (jen cteni) — presny rozmer zaznamu + MP; FX202 (user 17.10.): zpet misto Summary */
 {
-    static const int bb[5] = { 14, 8, 9, 10, 12 };   /* bitdepth_cfg 0 14, 1 8, 2 9, 3 10, 4 12 */
-    const int w = cm_mode == 3 ? CM_P11.w : cm_mode == 2 ? 1920 : cm_57w[cm_ar & 3], h = cm_mode == 3 ? CM_P11.h : cm_mode == 2 ? 1280 : cm_57h[cm_ar & 3];
-    const int sw = cm_mode == 3 ? w : cm_mode == 2 ? 5760 : w * 3;   /* sirka na senzoru: 1x1 1:1, 3x3 a 1x3 ×3 */
-    const int x100 = 576000 / sw, mm10 = 360 * sw / 5760, mp10 = (w * h + 50000) / 100000;
-    const int b = bb[(unsigned)bitdepth_cfg < 5u ? bitdepth_cfg : 0], f = cm_mode == 2 ? fps_get_current_x1000() : 23976;
-    if (!cm_mode) { MENU_SET_VALUE("-"); MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Crop mood is OFF."); return; }
-    MENU_SET_VALUE("%dx%d %dbit %d.%03d %d.%02dx", w, h, b, f / 1000, f % 1000, x100 / 100, x100 % 100);
-    if (cm_mode == 1) MENU_SET_HELP("%d.%d MP, desqueeze %dx%d, %d bit, %d.%03d fps, crop %d.%02dx (full width).", mp10 / 10, mp10 % 10, w * 3, h, b, f / 1000, f % 1000, x100 / 100, x100 % 100);
-    else MENU_SET_HELP("%d.%d MP, %d bit, %d.%03d fps, crop %d.%02dx = %d.%d mm of 36 mm sensor width.", mp10 / 10, mp10 % 10, b, f / 1000, f % 1000, x100 / 100, x100 % 100, mm10 / 10, mm10 % 10);
+    {   const int w = cm_mode == 3 ? CM_P11.w : cm_mode == 2 ? 1920 : cm_57w[cm_ar & 3], h = cm_mode == 3 ? CM_P11.h : cm_mode == 2 ? 1280 : cm_57h[cm_ar & 3];
+        const int mp10 = (w * h + 50000) / 100000;
+        MENU_SET_RINFO("%d.%d MP", mp10 / 10, mp10 % 10); }
+    if (cm_mode == 2) { MENU_SET_VALUE("1920x1280"); return; }
+    if (cm_mode == 3) {   /* CM54 */
+        MENU_SET_VALUE("%dx%d", CM_P11.w, CM_P11.h);   /* FX191 */
+        int w = raw_info.active_area.x2 - raw_info.active_area.x1, h = raw_info.active_area.y2 - raw_info.active_area.y1;
+        if (lv && w > 0 && h > 0 && w < 8000 && h < 8000) MENU_SET_HELP("Recorded size. Live sensor area now: %dx%d.", w, h);
+        return;
+    }
+    int r = cm_ar & 3;
+    MENU_SET_VALUE("%dx%d", cm_57w[r], cm_57h[r]);
+    int w = raw_info.active_area.x2 - raw_info.active_area.x1, h = raw_info.active_area.y2 - raw_info.active_area.y1;
+    MENU_SET_HELP("Recorded RAW size; 1x3 desqueeze to %dx%d.", cm_57w[r] * 3, cm_57h[r]);
+    if (cm_mode && lv && w > 0 && h > 0 && w < 8000 && h < 8000) MENU_SET_HELP("Recorded RAW size (desqueeze %dx%d). Live sensor area now: %dx%d.", cm_57w[r] * 3, cm_57h[r], w, h);
+    if (!cm_mode) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Crop mood is OFF.");
+}
+/* stare menu: kdyz Crop mood bezi, jen informovat (hodnota se ulozi, ale neuplatni) */
+static MENU_UPDATE_FUNC(cm_crop_update)   /* FX181 (user 16.10.): crop zaznamu vuci full frame — sirka na senzoru / 5760 px (36 mm) */
+{
+    const int sw = (cm_mode == 3) ? CM_P11.w : (cm_mode == 2) ? 1920 * 3 : cm_57w[cm_ar & 3] * 3;   /* FX191: sirka zaznamu presetu */   /* 1x1 3264 px 1:1; 3x3 a 1x3 = sirka zaznamu × 3 */
+    const int x100 = 576000 / sw, mm10 = 360 * sw / 5760;
+    MENU_SET_VALUE("%d.%02dx", x100 / 100, x100 % 100);
+    MENU_SET_HELP("Crop vs full frame: %d px of 5760 px sensor width = %d.%d mm of 36 mm.", sw, mm10 / 10, mm10 % 10);
+    if (!cm_mode) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Crop mood is OFF.");
 }
 static MENU_UPDATE_FUNC(cm_old_update)
 {
@@ -3665,8 +3681,10 @@ static struct menu_entry cm_menu[] =
               .help = "TEST (lag after REC): reuse the sensor (ADTG) lists outside REC like during REC (~0.34 ms less work per frame).",
               .help2 = "Cleared on preset/zoom/ISO change, ML menu, LV restart. Right: hits / mismatches (must stay 0)." },
 #endif
-            { .name = "Summary",      .priv = &cm_dummy,  .update = cm_sum_update, .icon_type = IT_ALWAYS_ON,   /* FX201: souhrn zaznamu (jen informace) */
-              .help = "What will be recorded: size, bit depth, fps, crop factor (read only)." },
+            { .name = "Recorded",     .priv = &cm_dummy,  .update = cm_rec_update, .icon_type = IT_ALWAYS_ON,   /* FX202 (user 17.10.): Recorded + Crop factor na konci misto Summary */
+              .help = "Recorded RAW size (read only)." },
+            { .name = "Crop factor",  .priv = &cm_dummy,  .update = cm_crop_update, .icon_type = IT_ALWAYS_ON,
+              .help = "Recorded sensor area vs full frame (read only)." },   /* FX181 */
             MENU_EOL,
         },
     },
