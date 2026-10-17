@@ -141,7 +141,7 @@ static void x5_vnx_apply(uint32_t d)
 }
 static void x5_ssd_hook(uint32_t *regs)   /* ssd_hook (init LV, vzacne). X5T0: ssd_chk pousti jen rezim 1..3 ⇒ x5 slot (word0 5) hledat primo */
 {
-    if (!x5t0_on && !(&crop_preset_index && crop_preset_index == 3)) { x5ta_restore(); x5l1_live = 0; return; }   /* X5T13, X5L1 */
+    if (!x5t0_on && !(&crop_preset_index && (crop_preset_index == 3 || crop_preset_index == 5))) { x5ta_restore(); x5l1_live = 0; return; }   /* X5T13, X5L1; CZ1: + 3.5K */
     uint32_t hs[2] = { 0u, 0u }, b = MEM(SSD_OBJP);
     if (regs[4] >= 0x1000u && regs[4] < 0x20000000u && !(regs[4] & 3u)) hs[0] = MEM(regs[4] + 0xCu);
     if (b >= 0x1000u && b < 0x20000000u && !(b & 3u)) hs[1] = MEM(b + 0xCu);
@@ -308,7 +308,7 @@ static void x5bb_tick(uint32_t now)
 static void x5_te2_tick(void)
 {
     uint32_t want = x5t_w, wrec = x5t_rec;
-    if (!RECORDING) want = (&crop_preset_index && crop_preset_index == 3 && &crop_x5_w_req && x5w_find((uint32_t)crop_x5_w_req)) ? (uint32_t)crop_x5_w_req : 0u;
+    if (!RECORDING) want = (&crop_preset_index && (crop_preset_index == 3 || crop_preset_index == 5) && &crop_x5_w_req && x5w_find((uint32_t)crop_x5_w_req)) ? (uint32_t)crop_x5_w_req : 0u;   /* CZ1: + 3.5K (sada 1795) */
     if (!RECORDING) wrec = (want && &crop_x5_rec_req) ? (uint32_t)crop_x5_rec_req : 0u;   /* FX193: geometrie zaznamu (te2 orez) */
     if (want == x5t_w && wrec == x5t_rec) return;
     if (x5t_w) {   /* navrat (okno histogramu vrati x5_hist_tick) */
@@ -581,7 +581,7 @@ static void cz0_tick(uint32_t now)   /* rl_task (m0_tick) */
 }
 static void m0_tick(uint32_t now)   /* rl_task 10×/s */
 {
-    x5t0_on = (&crop_preset_index && crop_preset_index == 3) ? 1u : 0u;   /* X5T0: 3.3K vybrany */
+    x5t0_on = (&crop_preset_index && (crop_preset_index == 3 || crop_preset_index == 5)) ? 1u : 0u;   /* X5T0: 3.3K vybrany; CZ1: + 3.5K (pasivni zaznam) */
     x5_te2_tick();   /* X5T1 (pred hradly M0: bezi i bez debug zaznamu) */
     lvfix_te2w = x5t_w;   /* FX178 */
     lvfix_ld_ok = (ld_fire_on && lvfix_on && pset_armed && lv_dispsize == 1 && !LV_PAUSED) ? 1 : 0;   /* BPP1: plna sada prepro FIRE; FX194 paka ld_fire_on */
