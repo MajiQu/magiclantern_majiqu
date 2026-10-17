@@ -3133,6 +3133,10 @@ static CONFIG_INT("crop.cm_fr",     cm_fr,     0);   /* FX174: nahled „3.3K fu
 /* CZ1/CZ3 (17.10., memory research_2026_10_16_35k_nahled §4/§7): nahled 3.5K (CENTER_Z) — 0 Centre (nativni stred x5, vychozi = beze zmeny), 1 Fast (sada 1795 G8 + a1, P+H jako 3.3K Fast),
  * 2 Full (sada 1799 = O4 2 × 1792 jako 3.3K Full 1639). FX203 test „Fast no H“ (drive 2) splnen [M: H 1789 konec V 161/167] ⇒ pryc. */
 static CONFIG_INT("crop.cm_35p",    cm_35p,    0);
+/* CZ4 (17.10., user FX204 „pink noise … pink tint, obcas zelena“ ve 3.5K): TEST 1 promenne v lvfix (crop_x5_hiv): 0 Canon (= FX204), 1 Zero (nulova V-tabulka HIV),
+ * 2 Off (bez P+H, odbocka 0x10), 3 Row+1 (r0 −74). Jen RAM (po zapnuti vzdy Canon = FX204); plati jen ve 3.5K Fast/Full; zmena = nove sezeni a1 (bez restartu LV). */
+static int cm_35t = 0;
+volatile int crop_x5_hiv = 0;
 static int cm_dummy = 0;
 static void cm_mlv_set(void);                       /* CM22 */
 static volatile int cm_ov_draw_on = 0;             /* CM35: hlidac prekryvu bezi */
@@ -3236,6 +3240,7 @@ static void cm_sync(void)
         int pw = CM_P11.x5w;
         if (pw == 1635 && cm_fr) pw = (cm_fr == 2) ? 1637 : 1639;
         if (pw == 1795) pw = (cm_35p == 2) ? 1799 : cm_35p ? 1795 : 0;   /* CZ1/CZ3: 3.5K Centre = nativni stred (jako FX191), Fast 1795, Full 1799 */
+        crop_x5_hiv = ((pw == 1795 || pw == 1799) && (unsigned)cm_35t <= 3u) ? cm_35t : 0;   /* CZ4 */
         crop_x5_w_req = (!cm_play_ovr && cm_mode == 3) ? (cm_x5w_ovr ? wt : (crop_zm ? 0 : pw ? pw : wt)) : 0;
         crop_x5_rec_req = (crop_x5_w_req && !cm_x5w_ovr && CM_P11.x5w && !(CM_P11.w == 3264 && CM_P11.h == 1836)) ? ((CM_P11.w << 16) | CM_P11.h) : 0; }   /* FX193: orez nahledu = zaznam (3.3K 16:9 beze zmeny) */   /* FX161: + 1634/1635 (index 30/31, tester) */   /* FX160: + 1632 (index 29, tester) */   /* X5T1/X5T7/X5T8 */
     if (cm_play_ovr == 1 || cm_play_ovr == 3) {   /* PX1: prehravac 1x3 klipu = 5.7K 2.46 (6804 0x0962011B, jen tam FIRE prehravac);
@@ -3413,6 +3418,8 @@ static void cm_pick2(struct menu_entry * e, struct menu_display_info * info, int
 }
 static void cm_vis_sync(void)   /* FX201: Preview jen tam, kde ma vic moznosti (1x1 3.3K / 3K / 2.8K / 2.5K = sada 1635); 3.5K, 2K, 1x3, 3x3 ne */
 {
+    struct menu_entry * t = cm_ent("3.5K test");   /* CZ4: jen 3.5K Fast / Full */
+    if (t) t->shidden = !(cm_mode == 3 && CM_P11.x5w == 1795 && cm_35p);
     struct menu_entry * p = cm_ent("Preview");
     if (p) p->shidden = !(cm_mode == 3 && (CM_P11.x5w == 1635 || CM_P11.x5w == 1795));   /* CZ1: + 3.5K (Centre / Fast / Fast no H) */
 }
@@ -3537,6 +3544,17 @@ static MENU_UPDATE_FUNC(cm_fr_update)
     if (cm_mode != 3 || !CM_P11.x5w) { MENU_SET_ENABLED(0); MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Only for Crop mood 1x1 (3.3K / 3K presets)."); return; }
     MENU_SET_ENABLED(1);
     if (crop_x5_w != crop_x5_w_req || crop_x5_rec != crop_x5_rec_req) MENU_SET_RINFO("on LV restart");
+}
+static MENU_SELECT_FUNC(cm_35t_select)   /* CZ4 */
+{
+    (void)priv;
+    cm_35t = ((cm_35t > 3 ? 0 : cm_35t) + (delta < 0 ? 3 : 1)) % 4;
+    cm_sync();
+}
+static MENU_UPDATE_FUNC(cm_35t_update)
+{
+    MENU_SET_VALUE("%s", cm_35t == 1 ? "Zero" : cm_35t == 2 ? "Off" : cm_35t == 3 ? "Row+1" : "Canon");
+    MENU_SET_WARNING(MENU_WARN_ADVICE, "TEST (pink noise): switch, wait 15 s each. Not saved (Canon after power on).");
 }
 static MENU_UPDATE_FUNC(cm_fps_update)
 {
@@ -3685,6 +3703,10 @@ static struct menu_entry cm_menu[] =
               .choices = cm_frch,   /* CZ1: ve 3.5K update prepne na cm_35ch / cm_35p */
               .help = "Full-frame preview. Fast: whole frame every frame (24 fps), fine detail skipped (jagged edges).",
               .help2 = "Full: sharp whole frame, full resolution, 24 fps. Half: centre crop 1:1, 24 fps (best for focus)." },   /* FX185; FX189: Full = O4 */   /* FX174; FX175 Full res → Full */
+            { .name = "3.5K test",    .priv = &cm_35t,    .max = 3, .select = cm_35t_select, .update = cm_35t_update, .icon_type = IT_DICE,   /* CZ4 */
+              .choices = CHOICES("Canon", "Zero", "Off", "Row+1"),
+              .help = "TEST 3.5K preview noise: Canon (as before), Zero (empty HIV table), Off (no full-height set), Row+1 (rows shifted by 1).",
+              .help2 = "Each switch restarts the preview session; a note shows the active variant. Logs + LCD/RAW dumps go to ML/LOGS." },
 #if CROP_X5_TESTMENU   /* FX175: testovaci polozky jen ve vyvojovem buildu */
             { .name = "X5T1 preview width", .priv = &cm_x5w, .max = 27, .choices = CHOICES("native", "1904 (test)", "2048 (test)", "3264 (test)", "3264 tile R", "3264 tiles", "tile 0-shift", "tile out-shift", "tile R window", "tiles window", "tiles sync", "tiles 2buf", "tiles copy", "3264 dev 2:1", "V0a pyr L", "V0a pyr R", "V0b passive", "V0b 2 jobs", "V0a L+AB", "V0b 1-shot", "V0a R+AB", "V0b pas+AB", "V0b dly 1x", "V0b dly", "L1 base", "L1 base B", "L1 1620", "L1 1600"), .update = cm_x5w_update,
               .select = cm_x5w_select, .icon_type = IT_DICE, .help = "TEST: wider 3.3K preview." },   /* X5T1 */
