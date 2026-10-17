@@ -428,6 +428,7 @@ static void mlvl_tc_note(uint32_t us, int sz)
 /* lvfix R0: REC 1x1 zapisuje na CF (samotnou, nebo spanning CF+SD — user 17.10.), NE jen na SD? (logika get_cf_dcim_dir; jen promenne, zadne FIO — vola se z klavesy) */
 int mlvl_rec_cf(void) { return cam_dualcard && !h264_proxy_menu && (card_spanning || pref_card != 2); }
 extern WEAK_FUNC(ret_0) int lvfix_a1_active(void);   /* lvfix R0: nahled a1 bezi (RD z RAM na read conn 1) */
+extern WEAK_FUNC(ret_0) int lvfix_ttl_wait(uint32_t ms);   /* lvfix R4b1: protokol RD × TTL na read conn 1 */
 static GUARDED_BY(LiveViewTask) int fullsize_buffer_pos = 0;        /* which of the full size buffers (double buffering) is currently in use */
 
 /* Semaphore for protecting frame slots and the queue, for card spanning where
@@ -2899,6 +2900,7 @@ static void compress_task()
             struct memSuite * outSuite = CreateMemorySuite(out_ptr, max_frame_size, 0);
             ASSERT(outSuite);
 
+            if (!RAW_IS_IDLE) lvfix_ttl_wait(8);   /* lvfix R4b1: za REC pockat na RD nahledu (dnes fiktivni 6 ms), termin 8 ms — nahravani ma prednost */
             uint32_t tc0 = (uint32_t)get_us_clock();   /* lvfix R0: T_c */
             int compressed_size = lossless_compress_raw_rectangle(
                 outSuite, fullSizeBuffer,
