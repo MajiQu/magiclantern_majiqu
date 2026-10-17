@@ -1224,13 +1224,16 @@ typedef struct { uint32_t f; uint16_t tin, tout; } v1_e;   /* f: b0..23 sf B (0x
 static v1_e v1_a[V1_N];
 static volatile uint32_t v1_cnt[3];   /* FX166: ch4 pri STOP cely / kratky o 6336 (P+H) / jiny — za cely krok */
 static volatile uint32_t v1_bo = 0xFFFFFFFFu, v1_brun = 0;
+static volatile uint32_t __attribute__((used, section(".data"))) cz7_on = 1;   /* CZ7: cekat na dotekani RAW pred STOP listem x5 ve 3.5K a1 (0 = FX207) */
+static volatile uint32_t cz7_n = 0, cz7_nmv = 0, cz7_mvmax = 0, cz7_wmax = 0, cz7_wsum = 0, cz7_to = 0;
 static volatile int32_t v1_so[16]; static volatile uint32_t v1_son = 0, v1_srun = 0;   /* CZ5: ch4 − baze RAW pri STOP x5 (posl. 16 snimku a1) + bezel (bity) */
 static volatile int32_t slr_to[16]; static volatile uint32_t slr_ton = 0;               /* CZ5: cil slurpu ML (regs[0]) − Canon RAW (posl. 16, i nativ) */   /* CZ3: offset ch4 od baze RAW pri poslednim „jiny“ (0xFFFFFFFF = mimo) + bezel */
 static volatile uint32_t v1_n = 0, v1_ts = 0, v1_full4 = 0, v1_rb = 0, v1_ab = 0, v1_abmax = 0, v1_pin = 0xFFFFu, v1_pout = 0xFFFFu, v1_pfl = 0, v1_sfh = 6336u;   /* CZ1: v1_sfh = ocekavany kratky ch4 s P+H */
 static void v1_reset(uint32_t full, uint32_t rb)   /* jen z ulohy testeru, PRED x5a1_on */
 {
     v1_n = 0; v1_ts = 0; v1_ab = 0; v1_abmax = 0; v1_pin = 0xFFFFu; v1_pout = 0xFFFFu; v1_pfl = 0; v1_full4 = full; v1_rb = rb & 0x1FFFFFFFu; v1_bo = 0xFFFFFFFFu; v1_brun = 0;
-    v1_sfh = (full > 6552u * a1h_n) ? full - ((6552u * a1h_n) & ~127u) : 0u;   /* CZ1: proud 0x12 = plocha 3744 px (6552 B) × a1h_n, ch4 hlasi floor128 ⇒ 3.3K 6336, 3.5K 6608 */
+    v1_sfh = (full > 6552u * a1h_n) ? full - ((6552u * a1h_n) & ~127u) : 0u;
+    cz7_n = 0; cz7_nmv = 0; cz7_mvmax = 0; cz7_wmax = 0; cz7_wsum = 0; cz7_to = 0;   /* CZ7 */   /* CZ1: proud 0x12 = plocha 3744 px (6552 B) × a1h_n, ch4 hlasi floor128 ⇒ 3.3K 6336, 3.5K 6608 */
     a1k_sf = 0; a1k_n = 0; a1k_sum = 0; a1k_max = 0; a1k_inv = 0; a1k_big = 0; a1k_mis = 0;   /* FX156 */
 }
 static void v1_stop(void)   /* ze sw_stop_wait (STOP list x5) jen pri x5a1_on && !fx_pwr_ev: 2 cteni MMIO + get_us_clock; AbortEDmac jen s pakou V1 a jen kdyz ch4 bezi */
@@ -3849,6 +3852,22 @@ static void sw_stop_wait(uint32_t *b)
 {
     if (x5r_on) { uint32_t a = ((uint32_t)b) & 0x0FFFFFFFu; x5r_nall++; if (x5r_l5 && a == (x5r_l5 & 0x0FFFFFFFu)) x5r_n5++; else if (a == (0xFF95C360u & 0x0FFFFFFFu)) x5r_n1++; }
     if (x5a1_stop && (((uint32_t)b) & 0x0FFFFFFFu) == (x5a1_stop & 0x0FFFFFFFu)) {   /* X5A (FX152): STOP list x5 (0xFF95FD6C, obsah = x1 0xFF95C360 [K]) */
+        if (cz7_on && x5a1_on && !fx_pwr_ev && !RECORDING && (x5a1_wt == 1795u || x5a1_wt == 1799u) && (MEM(0xC0F04400u) & 1u)) {
+            /* CZ7 (= MOD39/MOD56 FIRE v x1, research RE 27.09.: StopPreproPath da prepro do resetu ⇒ RAW radky, ktere jeste neprosly, uviznou do STARTu dalsiho snimku
+             * ⇒ posun RAW = sum / zarolovany obraz [M FX206/FX207 3.5K: ch4 pri STOP stridave hotovo / jeste tece 10–38 r.]): pred Canon STOP listem pockat, dokud ch4 TECE
+             * (ukazatel se hybe); stoji-li 50 us (= proud skoncil, ch4 ceka jen na chybejici radky) nebo strop 1000 us ⇒ dal (V1 abort jako dosud). Jen 3.5K a1, ne REC, ne po vypinaci. */
+            uint32_t t0 = (uint32_t)get_us_clock(), lp = MEM(0xC0F04408u), tl = t0, now = t0, pre = lp;
+            while (MEM(0xC0F04400u) & 1u) {
+                now = (uint32_t)get_us_clock(); uint32_t p = MEM(0xC0F04408u);
+                if (p != lp) { lp = p; tl = now; }
+                else if (now - tl > 50u) break;
+                if (now - t0 > 1000u) { cz7_to++; break; }
+            }
+            uint32_t w = now - t0, mv = (lp & 0x1FFFFFFFu) - (pre & 0x1FFFFFFFu);
+            cz7_n++; if (mv) { cz7_nmv++; if (mv > cz7_mvmax) cz7_mvmax = mv; }
+            if (w > cz7_wmax) cz7_wmax = w;
+            cz7_wsum += w;
+        }
         if (a1s_end == 1u) { a1s_rb1 = (uint32_t)shamem_read(0xC0F383D4u); a1s_end = 2u; }   /* FX166: stin okna v 1. STOP po konci a1 (crop_rec uz zapsal) */
         if (x5a1_cnt) x5s_ev(3u);
         a1o_ev(0u, 0u);   /* FX153: osa — reference (Stop ff331178, uz po C3EC ctx+0x3C = 0) */
@@ -7905,7 +7924,7 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     r += snprintf(b + r, n - r, " | FX194 BPP1: roztec ch4 %d, LD ve FIRE %d (ld_ok %d)", (int)sw_pitch4, (int)ld_fire_on, (int)lvfix_ld_ok);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | %s CON1 konzole log %d", LVFIX_BUILD, (int)con_on);   /* FX199 (+ ID buildu v KONFIG) */
-    r += snprintf(b + r, n - r, " | CZ3 3.5K Fast sada 1795 %d Full sada 1799 %d (r0 -75, H %d r., cerny start Fast) lcd dump %d", x5w_find(1795u) ? 1 : 0, x5w_find(1799u) ? 1 : 0, (int)A1H_N35, (int)cz_dump);
+    r += snprintf(b + r, n - r, " | CZ3 3.5K Fast sada 1795 %d Full sada 1799 %d (r0 -75, H %d r., cerny start Fast) lcd dump %d | CZ7 cekani RAW pred STOP %d", x5w_find(1795u) ? 1 : 0, x5w_find(1799u) ? 1 : 0, (int)A1H_N35, (int)cz_dump, (int)cz7_on);
     r += snprintf(b + r, n - r, " | CZ4 test 3.5K (Canon/Zero/Off/Row+1) volba %d", &crop_x5_hiv ? (int)crop_x5_hiv : -1);
     if (r > n - 1) r = n - 1;
     return r + kg_text(b + r, n - r);
@@ -10173,8 +10192,8 @@ static void a1a_log_stop(void)
         a1a_put(c2); }
     if (x5a1_wt == 1795u || x5a1_wt == 1799u) {   /* CZ3: kde ch4 skoncil (FX203: V1 „jiny“ ve vsech snimcich 3.5K) — je RAW cely? */
         static char c6[240];
-        snprintf(c6, sizeof(c6), "t=%d CZ3 V1 3.5K sada %d test %d: posl jiny ch4 o %d B bezel %d | cely %d ocek. %d jiny %d | CZ4 Canon V-tab nenul %d/2760 crc %x | 08180 v a1 %x (n %d) | vypisu %d\n", (int)get_ms_clock(), (int)x5a1_wt, (int)a1a_hv,
-                 (int)v1_bo, (int)v1_brun, (int)v1_cnt[0], (int)v1_cnt[1], (int)v1_cnt[2], (int)a1h_cnz, (unsigned)a1h_ccrc, (unsigned)a1a_s8180, (int)a1a_s8180n, (int)cz_dumpn);
+        snprintf(c6, sizeof(c6), "t=%d CZ3 V1 3.5K sada %d: cely %d jiny %d | CZ7 cekani na RAW pred STOP: on %d n %d dotekalo %d (max %d B) cekani max %d us prumer %d us strop %d | vypisu %d\n", (int)get_ms_clock(), (int)x5a1_wt,
+                 (int)v1_cnt[0], (int)v1_cnt[2], (int)cz7_on, (int)cz7_n, (int)cz7_nmv, (int)cz7_mvmax, (int)cz7_wmax, cz7_n ? (int)(cz7_wsum / cz7_n) : 0, (int)cz7_to, (int)cz_dumpn);
         a1a_put(c6); }
     o4_log();
 }
