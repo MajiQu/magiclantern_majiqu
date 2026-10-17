@@ -622,7 +622,7 @@ static void cz5_tick(uint32_t now)   /* rl_task (m0_tick) */
     cz5_nl++;
     if (!fio_ok()) return;
     FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
-    static char b[1100]; int n;
+    static char b[2048]; int n;
     n = snprintf(b, sizeof(b), "t=%d CZ5 RAW sum (%s) cpi %d sada %d a1 %d menu %d pitch %d | RAW %s m %d..%d | fs0 %s | ch4 STOP-baze:", (int)now, LVFIX_BUILD, cpi, (int)x5_wm, (int)a1on, (int)ms, (int)pitch,
                  cz5_s1, cz5_mn == 0xFFFFFFFFu ? -1 : (int)cz5_mn, (int)cz5_mx, cz5_s2);
     for (uint32_t k = 0; k < 16u && n < (int)sizeof(b) - 40; k++) { uint32_t q = (v1_son - 16u + k) & 15u; n += snprintf(b + n, sizeof(b) - n, " %d%s", (int)v1_so[q], (v1_srun >> q) & 1u ? "b" : ""); }
@@ -632,6 +632,9 @@ static void cz5_tick(uint32_t now)   /* rl_task (m0_tick) */
     for (uint32_t k = 0; k < 16u && n < (int)sizeof(b) - 40; k++) { uint32_t q = (cz8_n - 16u + k) & 15u; n += snprintf(b + n, sizeof(b) - n, " %d%s", (int)cz8_so[q], (cz8_run >> q) & 1u ? "b" : ""); }
     n += snprintf(b + n, sizeof(b) - n, " | slurp po STOP us:");
     for (uint32_t k = 0; k < 16u && n < (int)sizeof(b) - 20; k++) { uint32_t q = (slr_ton - 16u + k) & 15u; n += snprintf(b + n, sizeof(b) - n, " %d", (int)cz8_dt[q]); }
+    n += snprintf(b + n, sizeof(b) - n, " | CZ9 osa us od STOP (sstop/latch/sstart/e2out/RD/slurp ch4):");
+    for (uint32_t k = 1; k <= 16u && n < (int)sizeof(b) - 60; k++) { const cz9_t *e = &cz9_r[(cz8_n + k) & 15u];   /* nejstarsi → nejnovejsi (posledni = rozpracovane okno) */
+        n += snprintf(b + n, sizeof(b) - n, " %d/%d/%d/%d/%d/%d:%d", (int)e->ss, (int)e->la, (int)e->st, (int)e->eo, (int)e->rd, (int)e->sl, (int)e->c4); }
     if (n < (int)sizeof(b) - 2) { b[n++] = '\n'; b[n] = 0; } else { n = (int)sizeof(b) - 1; b[n - 1] = '\n'; }
     FIO_WriteFile(f, b, (size_t)n); FIO_CloseFile(f);
 }

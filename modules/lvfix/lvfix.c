@@ -1226,6 +1226,15 @@ static volatile uint32_t v1_cnt[3];   /* FX166: ch4 pri STOP cely / kratky o 633
 static volatile uint32_t v1_bo = 0xFFFFFFFFu, v1_brun = 0;
 static volatile uint32_t __attribute__((used, section(".data"))) cz7_on = 0;   /* CZ7: cekat na dotekani RAW pred STOP listem x5 ve 3.5K a1 — ❌ FX208 [M]: 0 B dotekalo v 941/941 snimcich (chybi ZACATEK, ne konec) + 51 us v okne ⇒ vyp */
 static volatile uint32_t cz8_tstop = 0, cz8_n = 0, cz8_run = 0; static volatile int32_t cz8_so[16], cz8_dt[16];   /* CZ8: cas STOP x5 (vzdy), ch4 − baze pri STOP (vzdy, i nativ), slurp − STOP */
+/* CZ9 (17.10., user volba A „zrychlit nas nahled“; FX209 [M]: slurp ML po ~3,0–3,4 ms ⇒ snimek bez zacatku): PASIVNI osa okna po snimcich — us od STOP x5 pro SSLT stop,
+ * latch (C0F380F0=0), SSLT start (C0F42000=1), konec e2_hook_in, start RD, slurp ML; ch4 − baze pri STOP; 16 snimku (vypis v radku CZ5). Jen get_us_clock + zapis do RAM. */
+typedef struct { uint16_t ss, la, st, eo, rd, sl; int32_t c4; } cz9_t;
+static cz9_t cz9_r[16];
+#define CZ9_EV(f) do { if (cz8_tstop) { uint32_t _d = (uint32_t)get_us_clock() - cz8_tstop; cz9_t *_e = &cz9_r[cz8_n & 15u]; if (!_e->f) _e->f = (uint16_t)(_d > 65535u ? 65535u : (_d ? _d : 1u)); } } while (0)
+/* CZ10 (1 promenna, ABAB po sezenich a1 ve 3.5K): B = start RD (cteni RAW z RAM) az PO slurpu ML (ze slr_hook; zaloha HP casovac do 3,8 ms po STOP) — RD ~450 MB/s dnes startuje
+ * ~2,9 ms po STOP, tesne pred slurpem (3.3K R4 [M]: RD0 2884, SLURP 3214) ⇒ hypoteza H_BUS: RD zdrzuje slurp. A = jako drive. Lichá sezeni A, suda B. */
+static volatile uint32_t __attribute__((used, section(".data"))) cz10_on = 1;
+static volatile uint32_t cz10_b = 0, cz10_nses = 0, cz10_sl = 0, cz10_pend = 0, cz10_r13 = 0, cz10_gsl = 0, cz10_gto = 0;
 static volatile uint32_t cz7_n = 0, cz7_nmv = 0, cz7_mvmax = 0, cz7_wmax = 0, cz7_wsum = 0, cz7_to = 0;
 static volatile int32_t v1_so[16]; static volatile uint32_t v1_son = 0, v1_srun = 0;   /* CZ5: ch4 − baze RAW pri STOP x5 (posl. 16 snimku a1) + bezel (bity) */
 static volatile int32_t slr_to[16]; static volatile uint32_t slr_ton = 0;               /* CZ5: cil slurpu ML (regs[0]) − Canon RAW (posl. 16, i nativ) */   /* CZ3: offset ch4 od baze RAW pri poslednim „jiny“ (0xFFFFFFFF = mimo) + bezel */
@@ -3545,6 +3554,7 @@ static int slw_on = 1;
  * posunuty o par B (FX150R [M]: „smeti“ = platny 14b RAW s posunem 4–6 B). Runtime paka testeru (ABAB), vychozi 0 = chovani beze zmeny; mimo REC a prehravac jako 1x3. */
 static volatile int slw_x5 = 0;
 static volatile uint32_t slr_b = 0, slw_busy = 0, slw_to = 0, slw_max = 0, slw_last = 0, slw_ab = 0;
+static void cz10_slurp(void);   /* CZ10 (definice u e11_go) */
 static void slr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
 {
     if (fx_pwr_ev) return;   /* FX81: po vypinaci nic (viz fx_pwr_hook) */
@@ -3562,6 +3572,9 @@ static void slr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
     }
     slr_b = MEM(0xC0F04400u) & 1u;   /* ch4 (raw_write_chan 4 na 5D3.123) jeste bezi? */
     a1o_ev(6u, slr_b);   /* FX153: osa — slurp vstup (a1o_ev sam hlida hradlo a1o_on; mimo tester jen load + skok) */
+    CZ9_EV(sl);
+    cz10_sl = 1u;
+    if (cz10_pend && !fx_pwr_ev) cz10_slurp();   /* CZ10 B: start RD az ted (po slurpu ML) */
     if (x5a1_on && v1_ts) { v1_pin = t0 - v1_ts; v1_pfl = (1u << 28) | (slr_b << 26); }   /* FX155: slurp v a1 (cas od STOP x5) */
     if (!slr_b) { a1o_ev(7u, 0u); V1_OUT(0u); return; }
     slw_busy++;
@@ -3855,6 +3868,8 @@ static void sw_stop_wait(uint32_t *b)
     if (x5a1_stop && (((uint32_t)b) & 0x0FFFFFFFu) == (x5a1_stop & 0x0FFFFFFFu)) {   /* X5A (FX152): STOP list x5 (0xFF95FD6C, obsah = x1 0xFF95C360 [K]) */
         {   uint32_t k = cz8_n++ & 15u, cb = MEM(0x25F1Cu + 0x34u) & 0x1FFFFFFFu;   /* CZ8 pasivne (3 cteni): ch4 pri STOP i v nativu + cas STOP pro slurp */
             cz8_so[k] = (int32_t)((MEM(0xC0F04408u) & 0x1FFFFFFFu) - cb); if (MEM(0xC0F04400u) & 1u) cz8_run |= 1u << k; else cz8_run &= ~(1u << k);
+            { cz9_t *e = &cz9_r[(k + 1u) & 15u]; e->ss = 0; e->la = 0; e->st = 0; e->eo = 0; e->rd = 0; e->sl = 0; e->c4 = cz8_so[k]; }   /* CZ9: zaznam okna po tomto STOP (index cz8_n) */
+            cz10_sl = 0;
             cz8_tstop = (uint32_t)get_us_clock(); }
         if (cz7_on && x5a1_on && !fx_pwr_ev && !RECORDING && (x5a1_wt == 1795u || x5a1_wt == 1799u) && (MEM(0xC0F04400u) & 1u)) {
             /* CZ7 (= MOD39/MOD56 FIRE v x1, research RE 27.09.: StopPreproPath da prepro do resetu ⇒ RAW radky, ktere jeste neprosly, uviznou do STARTu dalsiho snimku
@@ -5704,6 +5719,8 @@ static void engio_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
         if (regs[0] == 0xC0F380F0u && regs[1] == 0u) x5s_ev(0u);
         else if (regs[0] == 0xC0F42000u) { if (regs[1] == 1u) x5s_ev(1u); else if (regs[1] == 0x80000000u) x5s_ev(2u); }
     }
+    if (regs[0] == 0xC0F380F0u && regs[1] == 0u) CZ9_EV(la);   /* CZ9 */
+    else if (regs[0] == 0xC0F42000u) { if (regs[1] == 1u) CZ9_EV(st); else if (regs[1] == 0x80000000u) CZ9_EV(ss); }
     if (a1o_on) {   /* FX153: osa (jen cteni) — 1 SSLT stop, 2 latch, 3 SSLT start */
         if (regs[0] == 0xC0F380F0u && regs[1] == 0u) a1o_ev(2u, 0u);
         else if (regs[0] == 0xC0F42000u) { if (regs[1] == 1u) a1o_ev(3u, 0u); else if (regs[1] == 0x80000000u) a1o_ev(1u, 0u); }
@@ -7928,7 +7945,7 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     r += snprintf(b + r, n - r, " | FX194 BPP1: roztec ch4 %d, LD ve FIRE %d (ld_ok %d)", (int)sw_pitch4, (int)ld_fire_on, (int)lvfix_ld_ok);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | %s CON1 konzole log %d", LVFIX_BUILD, (int)con_on);   /* FX199 (+ ID buildu v KONFIG) */
-    r += snprintf(b + r, n - r, " | CZ3 3.5K Fast sada 1795 %d Full sada 1799 %d (r0 -75, H %d r., cerny start Fast) lcd dump %d | CZ7 cekani RAW pred STOP %d", x5w_find(1795u) ? 1 : 0, x5w_find(1799u) ? 1 : 0, (int)A1H_N35, (int)cz_dump, (int)cz7_on);
+    r += snprintf(b + r, n - r, " | CZ3 3.5K Fast sada 1795 %d Full sada 1799 %d (r0 -75, H %d r., cerny start Fast) lcd dump %d | CZ7 cekani RAW pred STOP %d | CZ10 ABAB RD po slurpu %d", x5w_find(1795u) ? 1 : 0, x5w_find(1799u) ? 1 : 0, (int)A1H_N35, (int)cz_dump, (int)cz7_on, (int)cz10_on);
     r += snprintf(b + r, n - r, " | CZ4 test 3.5K (Canon/Zero/Off/Row+1) volba %d", &crop_x5_hiv ? (int)crop_x5_hiv : -1);
     if (r > n - 1) r = n - 1;
     return r + kg_text(b + r, n - r);
@@ -8744,6 +8761,19 @@ static void e38_tick(int last_expiry, void *priv)
     if (MEM(0xC0F04400u) & 1u) { if (ser_on && (ser_fl & SV_NO_CH4AB)) ser_ch4_seen++; else { AbortEDmac(4u); e38_ab++; } }   /* SER1 T3 */
     if (e38_cont || ++e38_n < 30u) SetHPTimerAfterNow(200, e38_tick, e38_tick, 0); else { e38_on = 0; e38_loop = 0; }
 }
+static void e11_go(uint32_t now, int run13);
+static void cz10_slurp(void)   /* ze slr_hook (uloha vsync ML): RD cekajici na slurp ⇒ start */
+{
+    int old = cli(); uint32_t go = cz10_pend; cz10_pend = 0; sei(old);
+    if (go && e2_state == 2u) { cz10_gsl++; e11_go((uint32_t)get_us_clock(), (int)cz10_r13); }
+}
+static void cz10_tick(int last_expiry, void *priv)   /* CZ10 B zaloha: slurp do 3,8 ms po STOP neprisel ⇒ start RD ted */
+{
+    (void)last_expiry; (void)priv;
+    if (fx_pwr_ev) return;
+    int old = cli(); uint32_t go = cz10_pend; cz10_pend = 0; sei(old);
+    if (go && e2_state == 2u) { cz10_gto++; e11_go((uint32_t)get_us_clock(), (int)cz10_r13); }
+}
 static void e11_tick(int last_expiry, void *priv)
 {
     if (fx_pwr_ev) return;   /* FX152 (R10 §2.2 bod 5, pravidlo 1): po 1. udalosti vypinace zadny start RD ani prevzbrojeni casovace */
@@ -8751,6 +8781,15 @@ static void e11_tick(int last_expiry, void *priv)
     int run13 = (MEM(0xC0F26300u) & 1u) != 0;
     if (!run13 && now - e11_t < 4000u && e2_state == 2u) { e11_n++; SetHPTimerAfterNow(50, e11_tick, e11_tick, 0); return; }
     if (e2_state != 2u) return;
+    if (cz10_b && !cz10_sl && cz8_tstop && now - cz8_tstop < 3800u) {   /* CZ10 B: RD az ve slr_hook (po slurpu ML) */
+        cz10_r13 = run13 ? 1u : 0u; cz10_pend = 1u;
+        SetHPTimerAfterNow((int)(3800u - (now - cz8_tstop)), cz10_tick, cz10_tick, 0);
+        return;
+    }
+    e11_go(now, run13);
+}
+static void e11_go(uint32_t now, int run13)   /* start RD (drive telo e11_tick) */
+{
     if (run13) e11_ok++; else e11_to++;
     if (d4_n < 48u) e11_w[d4_n] = (now - e11_t) | (run13 ? 0 : 0x80000000u);
     if (TA_ON()) {   /* SER15 T-A: nejdriv RD, pak ctecka 085D0=1 (poradi foto cesty ff3a98bc) */
@@ -8765,6 +8804,7 @@ static void e11_tick(int last_expiry, void *priv)
     }
     if (MEM(0xC0F04400u) & 1u) { if (ser_on && (ser_fl & SV_NO_CH4AB)) ser_ch4_seen++; else { AbortEDmac(4u); e38_ab++; } }   /* SER1 T3 */
     a1o_ev(4u, run13 ? 0u : 1u);   /* FX153: osa — start RD (spec 1 = ch13 timeout) */
+    CZ9_EV(rd);
     if (!A1F()) { e38_n = 0; e38_on = 1; if (!e38_loop) { e38_loop = 1; SetHPTimerAfterNow(200, e38_tick, e38_tick, 0); } }   /* PLAY38 (PLAY40: jediny timer); FX154 F1: a1_fast bez e38 */
     if (d4_n == 10u && !e32_n && !A1F()) { e32_t0 = e2_t0; e32_src = e2_src; e32_on = 1; SetHPTimerAfterNow(500, e32_tick, e32_tick, 0); }   /* PLAY32; FX154 F2 */
 }
@@ -8883,7 +8923,7 @@ static void e2_hook_in(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* engio:
 static void e2_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* FX156: obal — osa E2IN/E2OUT jen pri zbrojeni (a1o_ev sam hlida a1o_on; jinak 1 load + skok) */
 {
     if (e2_arm != 3u) { e2_hook_in(regs, stack, pc); return; }
-    a1o_ev(11u, 0u); e2_hook_in(regs, stack, pc); a1o_ev(12u, 0u);
+    a1o_ev(11u, 0u); e2_hook_in(regs, stack, pc); a1o_ev(12u, 0u); CZ9_EV(eo);
 }
 static uint32_t ser_mb[D4_N][3];   /* SER1 MB1 */
 static void o4_evcap(void)   /* FX190: z e2_rollback (STOP) jen ve vadnem snimku O4 — par cteni MMIO */
@@ -10112,6 +10152,7 @@ static void a1a_begin(uint32_t now)
     a1t_gr = 0; a1t_race = 0; a1t_grdmin = 0xFFFFFFFFu; a1t_grdmax = 0; a1t_kne = 0;   /* FX173 */
     if (x5a1_wt == 1636u) { a1t_mode = a1t_ab ? ((a1t_nses & 1u) ? 0u : 1u) : (a1t_ck ? 1u : 0u); a1t_nses++; } else a1t_mode = 0;   /* FX173 ABAB: 1, 0, 1, 0 … */
     o4q = o4p_of(x5a1_wt);   /* CZ3 */
+    cz10_b = (cz10_on && (x5a1_wt == 1795u || x5a1_wt == 1799u)) ? (cz10_nses++ & 1u) : 0u; cz10_pend = 0; cz10_gsl = 0; cz10_gto = 0;   /* CZ10: A, B, A, B … */
     if (x5_o4(x5a1_wt)) { o4_cur = o4_r1bad ? 2u : o4_ab ? ((o4_nses & 1u) ? 1u : 2u) : o4_rd; o4_nses++; } else o4_cur = 0;   /* FX185 ABAB: R2, R1, R2 …; po selhani R1 jen R2 */
     for (int q = 0; q < 5; q++) { o4_pyn[q] = 0; o4_job[q] = 0; } o4_pyskip = 0;   /* FX186 */
     if (x5_o4(x5a1_wt)) { o4_ck = o4_ckab ? (o4_cknses & 1u) : 1u; o4_cknses++; } else o4_ck = 0;   /* FX188 ABAB: A pozdni, B casna, A …; FX189: bez ABAB casna (B) */
@@ -10164,7 +10205,7 @@ static void a1a_log_on(uint32_t now)
              (int)e3_done, (int)a1e_nbeg, (int)a1e_nend, (int)a1e_nkill, (int)a1e_fail);
     a1a_put(b);
     if ((x5a1_wt == 1795u || x5a1_wt == 1799u) && a1a_non <= 6u) a1a_put(a1a_tb);   /* CZ4: + Full */
-    if (x5a1_wt == 1795u || x5a1_wt == 1799u) { static const char *const hn[4] = { "3.5K test: Canon", "3.5K test: Zero", "3.5K test: Off", "3.5K test: Row+1" }; NotifyBox(2500, "%s", hn[a1a_hv & 3u]); }   /* CZ4 */   /* CZ1: geometrie brany (RAW/ch4/okno/pady/STOP) i pri uspechu — 3.5K dosud nemerena [O] */
+    if (x5a1_wt == 1795u || x5a1_wt == 1799u) NotifyBox(2500, cz10_b ? "3.5K test B: RD after slurp" : "3.5K test A: RD as before");   /* CZ10 */   /* CZ1: geometrie brany (RAW/ch4/okno/pady/STOP) i pri uspechu — 3.5K dosud nemerena [O] */
     if (x5a1_wt == 1636u && a1t_ab) NotifyBox(3000, a1t_mode ? "a1T: copy EARLY (B)" : "a1T: copy LATE (A)");   /* FX173: rezim pro usera (ABAB) */
     if (x5a1_wt == 1639u && o4_ckab) NotifyBox(3000, o4_ck ? "Full24 test: copy EARLY (B)" : "Full24 test: copy LATE (A)");   /* FX189: jen v testu */   /* FX188 ABAB (RAW2 stav v logu) */
 }
@@ -10195,8 +10236,8 @@ static void a1a_log_stop(void)
                  (unsigned)shamem_read(0xC0F112C8u), (unsigned)shamem_read(0xC0F11308u), (unsigned)shamem_read(0xC0F11314u), (unsigned)shamem_read(0xC0F1192Cu));
         a1a_put(c2); }
     if (x5a1_wt == 1795u || x5a1_wt == 1799u) {   /* CZ3: kde ch4 skoncil (FX203: V1 „jiny“ ve vsech snimcich 3.5K) — je RAW cely? */
-        static char c6[240];
-        snprintf(c6, sizeof(c6), "t=%d CZ3 V1 3.5K sada %d: cely %d jiny %d | CZ7 cekani na RAW pred STOP: on %d n %d dotekalo %d (max %d B) cekani max %d us prumer %d us strop %d | vypisu %d\n", (int)get_ms_clock(), (int)x5a1_wt,
+        static char c6[300];
+        snprintf(c6, sizeof(c6), "t=%d CZ3 V1 3.5K sada %d CZ10 %s (RD ze slurpu %d, zaloha %d): cely %d jiny %d | CZ7 cekani na RAW pred STOP: on %d n %d dotekalo %d (max %d B) cekani max %d us prumer %d us strop %d | vypisu %d\n", (int)get_ms_clock(), (int)x5a1_wt, cz10_b ? "B" : "A", (int)cz10_gsl, (int)cz10_gto,
                  (int)v1_cnt[0], (int)v1_cnt[2], (int)cz7_on, (int)cz7_n, (int)cz7_nmv, (int)cz7_mvmax, (int)cz7_wmax, cz7_n ? (int)(cz7_wsum / cz7_n) : 0, (int)cz7_to, (int)cz_dumpn);
         a1a_put(c6); }
     o4_log();
