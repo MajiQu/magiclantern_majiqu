@@ -2339,16 +2339,16 @@ static void x5_win_write(void)
         if (ws == 1632) { x1 = 14; x2 = 14 + (1632 + 44) / 4; }   /* FX160 (zuzeni_sirky §4): sada 1632 — okno x 56..1732 IN-A px (s G8 = RAW 160..3415, bez G8 = RAW 80..1711) */
         if (ws == 1637 || ws == 1641) { x1 = 186; x2 = 705; }   /* FX191: 2K (1641) = sirka Half */   /* FX181 Half: stred zaznamu (vystup = okno + 22 px ⇒ sl. 766..2797, 2032 + 44) */
         if (ws == 1634 || ws == 1635 || ws == 1636 || ws == 1639) { x1 = 14; x2 = 14 + (1632 + 44) / 4; }
-        if (ws == 1795) { x1 = 13; x2 = 13 + (1792 + 44) / 4; }   /* CZ1 3.5K (CENTER_Z): IN-A 52..1888 = G8 cast 1872 px + 16 ≤ pad 22 (pravidlo 1635: 1732 vs 1712) [research_2026_10_16_35k_nahled §4] */   /* FX185: 1639 (O4) = okno 1636 */   /* FX172: 1636 (a1T) = okno 1635 */   /* FX161: sady vysky = sirka 1632 (okno x jako FX160) */
+        if (ws == 1795 || ws == 1799) { x1 = 13; x2 = 13 + (1792 + 44) / 4; }   /* CZ3: 1799 (O4) = okno 1795 jako 1639 = 1635 */   /* CZ1 3.5K (CENTER_Z): IN-A 52..1888 = G8 cast 1872 px + 16 ≤ pad 22 (pravidlo 1635: 1732 vs 1712) [research_2026_10_16_35k_nahled §4] */   /* FX185: 1639 (O4) = okno 1636 */   /* FX172: 1636 (a1T) = okno 1635 */   /* FX161: sady vysky = sirka 1632 (okno x jako FX160) */
         /* X5L1t (FX145 [M]: SMO FIFO pri Ws 3280 kazdy snimek; po bounce L0 cista az na posledni ~12 r. = senzor ~1326..1337 ≈ HEAD4 0x538 = 1336 (SetParam);
          * okno X5C1 konci 1346 = ZA HEAD4, nativ x5 konci 1116) ⇒ TEST crop_x5_dy posune okno nahoru (konec pred HEAD4). Vychozi 0 = beze zmeny. */
         int dy = (crop_x5_dy <= 0 && crop_x5_dy >= -400) ? (crop_x5_dy & ~1) : 0;
         int yh1 = 0x822A + dy, yh2 = 0x8542 + dy;
         /* FX161 (vyska_a1 §1/§2): okno y 30..30+h+8 (V608 30..646 = 0x801E/0x8286, V624 30..662 = 0x801E/0x8296) — uz pri initu; zivy nahled = horni pas 1:1,
          * a1 (RD krok 3 z RAM, r0 −49 / −69) = okno r. 0 ↔ RAW 50 / 30 ⇒ cely zaznam. Senzor 1:1 v prepro 0..1379 ⇒ okno uvnitr; 38024 beze zmeny (paka B vyse). */
-        if (ws == 1634 || ws == 1635 || ws == 1636 || ws == 1637 || ws == 1639 || ws == 1641 || ws == 1795) {   /* CZ1: + 3.5K h 592 (zive y1 554 ⇒ konec 1154 < HEAD4 1336) */   /* FX191: + 2K h 1184 */   /* FX172: 1636 = vyska 1635 (V624); FX181: 1637 h 400; FX185: 1639 h 1280 */
+        if (ws == 1634 || ws == 1635 || ws == 1636 || ws == 1637 || ws == 1639 || ws == 1641 || ws == 1795 || ws == 1799) {   /* CZ3: + 3.5K Full h 1216 (zive y1 44 jako 1639 ⇒ konec 1268 < HEAD4 1336) */   /* CZ1: + 3.5K h 592 (zive y1 554 ⇒ konec 1154 < HEAD4 1336) */   /* FX191: + 2K h 1184 */   /* FX172: 1636 = vyska 1635 (V624); FX181: 1637 h 400; FX185: 1639 h 1280 */
             /* FX185 O4 (PLAN §1/§7): hh 1288 ⇒ a1 y 30..1318 (< HEAD4 1336), zive y1 44 (554 + 1288 > IN-A 1380; konec 1332 < HEAD4) — zive faze v zone SMO FIFO (FX163: y1 60/120 ⇒ ~24/s, LV zije) */
-            int hh = (ws == 1634 ? 608 : ws == 1637 ? 400 : ws == 1639 ? 1280 : ws == 1641 ? 1184 : ws == 1795 ? 592 : 624) + 8, y1 = (crop_x5_a1win && !RECORDING) ? 30 : (crop_x5_hy1 > 30 && crop_x5_hy1 + hh <= 1346) ? (crop_x5_hy1 & ~1) : (ws == 1639 ? 44 : ws == 1641 ? 144 : 554);   /* FX191: 2K zive y1 144 (konec 1336 = HEAD4) */   /* FX168: a1 y1 30 (lvfix) / TEST y1 / zive 554 (drive 0 = 30) */
+            int hh = (ws == 1634 ? 608 : ws == 1637 ? 400 : ws == 1639 ? 1280 : ws == 1641 ? 1184 : ws == 1795 ? 592 : ws == 1799 ? 1216 : 624) + 8, y1 = (crop_x5_a1win && !RECORDING) ? 30 : (crop_x5_hy1 > 30 && crop_x5_hy1 + hh <= 1346) ? (crop_x5_hy1 & ~1) : ((ws == 1639 || ws == 1799) ? 44 : ws == 1641 ? 144 : 554);   /* FX191: 2K zive y1 144 (konec 1336 = HEAD4) */   /* FX168: a1 y1 30 (lvfix) / TEST y1 / zive 554 (drive 0 = 30) */
             yh1 = 0x8000 + y1; yh2 = yh1 + hh;
         }
             EngDrvOutLV(0xc0f383d4, ((uint32_t)yh1 << 16) + 0x8000 + x1 + reg_83d4);   /* y1 554, x1 297 (X5C1) */
@@ -2459,7 +2459,7 @@ static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
         return;
     }
     
-    if ((reg_override_func == reg_override_zoom_fps_33k || (reg_override_func == reg_override_zoom_fps && crop_x5_w == 1795 && lv_dispsize != 10)) && *(uint32_t *) regs[0] != 0xFFFFFFFF) { x5_win_write(); crop_edo_n1++; }   /* FX157 L1; FX168: natrvalo; CZ1: 3.5K Fast (sada 1795) jako 33K, v x10 center_canon_preview jako dnes */
+    if ((reg_override_func == reg_override_zoom_fps_33k || (reg_override_func == reg_override_zoom_fps && (crop_x5_w == 1795 || crop_x5_w == 1799) && lv_dispsize != 10)) && *(uint32_t *) regs[0] != 0xFFFFFFFF) { x5_win_write(); crop_edo_n1++; }   /* FX157 L1; FX168: natrvalo; CZ1: 3.5K Fast (sada 1795) jako 33K, v x10 center_canon_preview jako dnes */
     if (crop_l2 && !RECORDING && is_5D3 && *(uint32_t *) regs[0] != 0xFFFFFFFF) { crop_0815c(); crop_l2_n1++; }   /* FX169 L2: 0815C jednou za hak (vsechny presety) */
     for (uint32_t * buf = (uint32_t *) regs[0]; *buf != 0xFFFFFFFF; buf += 2)
     {
@@ -3130,10 +3130,9 @@ static CONFIG_INT("crop.cm_fps",    cm_fps,    0);   /* 0 = 23.976 (jedina overe
 static CONFIG_INT("crop.cm_bits",   cm_bits,   0);   /* 0 = 14 bit (jedina overena) */
 static CONFIG_INT("crop.cm_p11",    cm_p11,    0);   /* CM54: 1x1 preset (index cm_p11t) */
 static CONFIG_INT("crop.cm_fr",     cm_fr,     0);   /* FX174: nahled „3.3K full 16:9“: 0 Fast (sada 1635, G8, 24 obnov/s), 1 Full res (sada 1636 a1T, pulky L/R 1:1); FX181 2 Half (1637); FX185 3 Full24 test (1639 O4) */
-/* CZ1 (17.10., memory research_2026_10_16_35k_nahled §4): nahled 3.5K (CENTER_Z) — 0 Centre (nativni stred x5, vychozi = beze zmeny), 1 Fast (sada 1795 G8 + a1, P+H jako 3.3K Fast),
- * 2 Fast no H (test: tataz sada bez P+H = odbocka 0x10). crop_x5_noh = volba 2 pro lvfix (automat a1 pri zmene zacne nove sezeni). */
+/* CZ1/CZ3 (17.10., memory research_2026_10_16_35k_nahled §4/§7): nahled 3.5K (CENTER_Z) — 0 Centre (nativni stred x5, vychozi = beze zmeny), 1 Fast (sada 1795 G8 + a1, P+H jako 3.3K Fast),
+ * 2 Full (sada 1799 = O4 2 × 1792 jako 3.3K Full 1639). FX203 test „Fast no H“ (drive 2) splnen [M: H 1789 konec V 161/167] ⇒ pryc. */
 static CONFIG_INT("crop.cm_35p",    cm_35p,    0);
-volatile int crop_x5_noh = 0;
 static int cm_dummy = 0;
 static void cm_mlv_set(void);                       /* CM22 */
 static volatile int cm_ov_draw_on = 0;             /* CM35: hlidac prekryvu bezi */
@@ -3179,8 +3178,8 @@ static const cm_p11_t cm_p11t[] = {   /* FX192: poradi = CHOICES polozky Preset 
     { "3.3K 16:9", 10, "16:9", 1836, 1635, 3264, 11, "5796", 3, "full frame (Preview: Fast / Full / Half)" },
     { "3.3K 2.39", 5, "2.39:1", 1366, 1635, 3264, 11, "5796", 3, "exact 2.39 framing (Preview: Fast / Full / Half)" },
     { "3.3K 2.35", 6, "2.35:1", 1388, 1635, 3264, 11, "5796", 3, "exact 2.35 framing (Preview: Fast / Full / Half)" },
-    { "3.5K 2.39", 5, "2.39:1", 1472, 1795, 3520, 9, "3520", 5, "exact 2.39 framing (Preview: Centre / Fast)" },   /* CZ1: sada 1795 jen s Preview Fast (cm_35p) */
-    { "3.5K 2.35", 6, "2.35:1", 1498, 1795, 3520, 9, "3520", 5, "exact 2.35 framing (Preview: Centre / Fast)" },
+    { "3.5K 2.39", 5, "2.39:1", 1472, 1795, 3520, 9, "3520", 5, "exact 2.39 framing (Preview: Centre / Fast / Full)" },   /* CZ1/CZ3: sada 1795 / 1799 podle Preview (cm_35p) */
+    { "3.5K 2.35", 6, "2.35:1", 1498, 1795, 3520, 9, "3520", 5, "exact 2.35 framing (Preview: Centre / Fast / Full)" },
     { "3K 16:9", 10, "16:9", 1728, 1635, 3072, 8, "3072", 3, "exact 3K framing (Preview: Fast / Full / Half)" },
     { "3K 2.39", 5, "2.39:1", 1286, 1635, 3072, 8, "3072", 3, "exact 3K 2.39 framing (Preview: Fast / Full / Half)" },
     { "3K 2.35", 6, "2.35:1", 1308, 1635, 3072, 8, "3072", 3, "exact 3K 2.35 framing (Preview: Fast / Full / Half)" },
@@ -3236,8 +3235,7 @@ static void cm_sync(void)
     {   int wt = (cm_x5w >= 1 && cm_x5w <= 31) ? cm_x5wt[cm_x5w] : 0;   /* FX168: preset „3.3K full“ (CM_P11.x5w) — test (cm_x5w_ovr) ma prednost */
         int pw = CM_P11.x5w;
         if (pw == 1635 && cm_fr) pw = (cm_fr == 2) ? 1637 : 1639;
-        if (pw == 1795 && !cm_35p) pw = 0;   /* CZ1: 3.5K Centre = nativni stred (jako FX191) */
-        crop_x5_noh = (pw == 1795 && cm_35p == 2) ? 1 : 0;
+        if (pw == 1795) pw = (cm_35p == 2) ? 1799 : cm_35p ? 1795 : 0;   /* CZ1/CZ3: 3.5K Centre = nativni stred (jako FX191), Fast 1795, Full 1799 */
         crop_x5_w_req = (!cm_play_ovr && cm_mode == 3) ? (cm_x5w_ovr ? wt : (crop_zm ? 0 : pw ? pw : wt)) : 0;
         crop_x5_rec_req = (crop_x5_w_req && !cm_x5w_ovr && CM_P11.x5w && !(CM_P11.w == 3264 && CM_P11.h == 1836)) ? ((CM_P11.w << 16) | CM_P11.h) : 0; }   /* FX193: orez nahledu = zaznam (3.3K 16:9 beze zmeny) */   /* FX161: + 1634/1635 (index 30/31, tester) */   /* FX160: + 1632 (index 29, tester) */   /* X5T1/X5T7/X5T8 */
     if (cm_play_ovr == 1 || cm_play_ovr == 3) {   /* PX1: prehravac 1x3 klipu = 5.7K 2.46 (6804 0x0962011B, jen tam FIRE prehravac);
@@ -3517,20 +3515,19 @@ static MENU_UPDATE_FUNC(cm_ar_update)   /* FX200 */
 static MENU_SELECT_FUNC(cm_fr_select)   /* FX174: Fast / Full res — zmena sady ⇒ restart LV po zavreni menu (crop_x5_w != crop_x5_w_req, jako preset) */
 {
     (void)priv; (void)delta;
-    if (cm_mode == 3 && CM_P11.x5w == 1795) { cm_35p = ((cm_35p > 2 ? 0 : cm_35p) + (delta < 0 ? 2 : 1)) % 3; cm_sync(); return; }   /* CZ1: Centre → Fast → Fast no H */
+    if (cm_mode == 3 && CM_P11.x5w == 1795) { cm_35p = ((cm_35p > 2 ? 0 : cm_35p) + (delta < 0 ? 2 : 1)) % 3; cm_sync(); return; }   /* CZ1/CZ3: Centre → Fast → Full */
     cm_fr = ((cm_fr > 2 ? 1 : cm_fr) + (delta < 0 ? 2 : 1)) % 3;   /* FX181: Fast → Full → Half; FX189: Full = O4 (1639), stare 3 (Full24 test) = Full */
     cm_sync();
 }
 static const char * cm_frch[3] = { "Fast", "Full", "Half" };
-static const char * cm_35ch[3] = { "Centre", "Fast", "Fast no H" };   /* CZ1 */
+static const char * cm_35ch[3] = { "Centre", "Fast", "Full" };   /* CZ1/CZ3 */
 static MENU_UPDATE_FUNC(cm_fr_update)
 {
     if (cm_mode == 3 && CM_P11.x5w == 1795) {   /* CZ1: 3.5K — vlastni volba (cm_35p), tataz polozka */
         entry->priv = &cm_35p; entry->choices = cm_35ch;
         MENU_SET_VALUE("%s", cm_35ch[(unsigned)cm_35p < 3u ? cm_35p : 0]);
         MENU_SET_ENABLED(1);
-        MENU_SET_HELP("Centre: centre 1:1 (focus check). Fast: whole 3520 frame, exact framing (jagged edges).");
-        if (cm_35p == 2) MENU_SET_WARNING(MENU_WARN_ADVICE, "TEST: Fast without the full-height set (bottom may freeze, darker).");
+        MENU_SET_HELP("Centre: centre 1:1 (focus check). Fast: whole 3520 frame, jagged edges. Full: whole frame, full resolution, 24 fps.");
         if (crop_x5_w != crop_x5_w_req || crop_x5_rec != crop_x5_rec_req) MENU_SET_RINFO("on LV restart");
         return;
     }

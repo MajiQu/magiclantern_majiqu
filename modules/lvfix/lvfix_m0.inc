@@ -331,7 +331,7 @@ static void x5_te2_tick(void)
             MEM(rw + 0x34u) = e->vd; MEM(rw + 0x40u) = e->vn; MEM(rw + 0x44u) = e->vdn;
             MEM(rw + 0x48u) = e->i2n; MEM(rw + 0x4Cu) = e->i2d; MEM(rw + 0x50u) = e->i2n; MEM(rw + 0x54u) = e->i2d;   /* platno ≤ 1920x1080 */
             if (e->l1b) { MEM(rw + 0x08u) = 376u; MEM(rw + 0x0Cu) = 376u; MEM(rw + 0x2Cu) = 376u; }   /* X5L1g (FX133: LCD cetlo 768 r. z vystupu 376 r. ⇒ dole cizi pamet): V vstup = vystup L1 */
-            if (e->h) { uint32_t v = (e->at == 2u) ? O4_H : e->h - 16u; MEM(rw + 0x08u) = v; MEM(rw + 0x0Cu) = v; MEM(rw + 0x2Cu) = v; x5hh_te2++; }
+            if (e->h) { uint32_t v = (e->at == 2u) ? (uint32_t)o4p_of(want)->h : e->h - 16u;   /* CZ3: O4 blok sady volby (1639 608 / 1799 576) */ MEM(rw + 0x08u) = v; MEM(rw + 0x0Cu) = v; MEM(rw + 0x2Cu) = v; x5hh_te2++; }
             {   const x5rc_t *q = x5rc_find(want, wrec);   /* FX193: orez na zaznam (vstup +0x00/+0x08 beze zmeny = cely vystup developu) */
                 if (q) { MEM(rw + 0x20u) = q->x0; MEM(rw + 0x24u) = q->y0; MEM(rw + 0x28u) = q->cw; MEM(rw + 0x2Cu) = q->ch;
                          MEM(rw + 0x30u) = q->hd; MEM(rw + 0x38u) = q->hn; MEM(rw + 0x3Cu) = q->hdn; MEM(rw + 0x34u) = q->vd; MEM(rw + 0x40u) = q->vn; MEM(rw + 0x44u) = q->vdn; } }   /* FX185 O4: LCD cte jen horni blok (608 r.) — odpojeno od vysky developu 1264 [M FX133 + E cmd2/LCD] */   /* FX161: V vstup = vystup developu (emu_lcd: 720×405 / 720×394) */
@@ -591,11 +591,11 @@ static void m0_tick(uint32_t now)   /* rl_task 10×/s */
     x5d_file();         /* X5T16: osa do X5D1SHOT.TXT */
     x5at_tick();        /* X5AT: start testeru z menu */
     if (!x5k_sem && (x5_wm == 3283u || x5_wm == 3284u)) x5k_need();   /* X5AT: odlozeny kick i pri rucni volbe */
-    if ((x5_wm == 3273u || x5_wm == 1636u || x5_wm == 1639u) && !x5cp_alive) {   /* FX185: + O4 */   /* X5T10 + FX172: uloha az pri pouziti (3273 / a1T 1636) */
+    if ((x5_wm == 3273u || x5_wm == 1636u || x5_o4(x5_wm)) && !x5cp_alive) {   /* CZ3: + 1799 */   /* FX185: + O4 */   /* X5T10 + FX172: uloha az pri pouziti (3273 / a1T 1636) */
         if (!x5cp_sem) { x5cp_done = create_named_semaphore("lvfix_x5cd", 0); x5cp_sem = create_named_semaphore("lvfix_x5cp", 0); }
         if (x5cp_sem && x5cp_done) { x5cp_quit = 0; x5cp_busy = 0; x5cp_alive = 1; task_create("lvfix_x5cp", 0x1a, 0x1000, x5cp_task, 0); }
     }
-    if (x5cp_alive && x5_wm != 3273u && x5_wm != 1636u && x5_wm != 1639u) {   /* FX172: mimo rezim ≥ 2 s a bez rozpracovane kopie ⇒ uloha skonci (slot zpet); rl_task po vypinaci sem nejde */
+    if (x5cp_alive && x5_wm != 3273u && x5_wm != 1636u && !x5_o4(x5_wm)) {   /* FX172: mimo rezim ≥ 2 s a bez rozpracovane kopie ⇒ uloha skonci (slot zpet); rl_task po vypinaci sem nejde */
         if (!x5cp_off_t) x5cp_off_t = now | 1u;
         else if (now - x5cp_off_t >= 2000u && !x5cp_busy && !x5cp_quit) { x5cp_quit = 1; x5cp_nq++; give_semaphore(x5cp_sem); }
     } else x5cp_off_t = 0;   /* X5T10: uloha az pri 1. pouziti */
