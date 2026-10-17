@@ -414,6 +414,20 @@ static GUARDED_BY(settings_sem) void * fullsize_buffers[2];         /* original 
  * fs0 = 0 kdyz neexistuje nebo = raw_info.buffer (single buffering); gen++ pri kazde zmene. */
 volatile uint32_t mlvl_fs0 = 0, mlvl_fs0_sz = 0, mlvl_fs0_gen = 0;
 volatile int mlvl_rx = 0, mlvl_ry = 0, mlvl_sx = 0, mlvl_sy = 0;   /* lvfix FX193: pasivni export ramovani zaznamu (res_x/res_y, orez (skip_x + 7) & ~7 / skip_y & ~1) — kontrola presneho nahledu v logu */
+/* lvfix R0 (17.10., REC 1x1, pasivni): T_c = cas lossless komprese snimku [us] + velikost; [0..3] menu (mereni pomeru v pohotovosti) n/posledni/min/max,
+ * [4..9] klip n/soucet/min/max/nad 41,7 ms/soucet kB, [10] mereni v menu vynechano (bezi nahled a1 lvfix = RD na read conn 1 jako TTL), [11] snimku klipu,
+ * [12] buffer_full na konci, [13] posledni velikost B, [14] chyb komprese za REC. Nuluje se v PREPARING (krome menu). */
+volatile uint32_t mlvl_tc[16] = { 0 };
+static void mlvl_tc_note(uint32_t us, int sz)
+{
+    if (RAW_IS_IDLE) { mlvl_tc[0]++; mlvl_tc[1] = us; if (!mlvl_tc[2] || us < mlvl_tc[2]) mlvl_tc[2] = us; if (us > mlvl_tc[3]) mlvl_tc[3] = us; mlvl_tc[13] = sz > 0 ? (uint32_t)sz : 0; return; }
+    if (sz < 0) mlvl_tc[14]++;
+    mlvl_tc[4]++; mlvl_tc[5] += us; if (!mlvl_tc[6] || us < mlvl_tc[6]) mlvl_tc[6] = us; if (us > mlvl_tc[7]) mlvl_tc[7] = us; if (us > 41708u) mlvl_tc[8]++;
+    if (sz > 0) { mlvl_tc[9] += (uint32_t)sz >> 10; mlvl_tc[13] = (uint32_t)sz; }
+}
+/* lvfix R0: zapisuje REC jen na CF? (stejna logika jako get_cf_dcim_dir; jen promenne, zadne FIO — vola se z klavesy) */
+int mlvl_cf_only(void) { return cam_dualcard && !card_spanning && !h264_proxy_menu && pref_card != 2; }
+extern WEAK_FUNC(ret_0) int lvfix_a1_active(void);   /* lvfix R0: nahled a1 bezi (RD z RAM na read conn 1) */
 static GUARDED_BY(LiveViewTask) int fullsize_buffer_pos = 0;        /* which of the full size buffers (double buffering) is currently in use */
 
 /* Semaphore for protecting frame slots and the queue, for card spanning where
@@ -1055,6 +1069,9 @@ static void measure_compression_ratio()
     
     ASSERT(slots[0].ptr);
     ASSERT(fullsize_buffers[0]);
+
+    /* lvfix R0: nahled a1 (1x1) cte RAW z RAM pres read conn 1 = tentyz prostredek jako lossless TTL ⇒ soubezne nekomprimovat */
+    if (lvfix_a1_active()) { mlvl_tc[10]++; return; }
 
     slots[0].status = SLOT_CAPTURING;
 
@@ -2882,11 +2899,13 @@ static void compress_task()
             struct memSuite * outSuite = CreateMemorySuite(out_ptr, max_frame_size, 0);
             ASSERT(outSuite);
 
+            uint32_t tc0 = (uint32_t)get_us_clock();   /* lvfix R0: T_c */
             int compressed_size = lossless_compress_raw_rectangle(
                 outSuite, fullSizeBuffer,
                 raw_info.width, (skip_x + 7) & ~7, skip_y & ~1,
                 res_x, res_y
             );
+            mlvl_tc_note((uint32_t)get_us_clock() - tc0, compressed_size);
 
             /* only report compression errors while recording
              * some of them appear during video mode switches
@@ -3499,6 +3518,7 @@ void raw_video_rec_task(uint32_t thread)
         raw_recording_state = RAW_PREPARING;
         give_semaphore(settings_sem);
 
+        for (int q = 4; q < 16; q++) if (q != 10) mlvl_tc[q] = 0;   /* lvfix R0: statistika klipu */
         mlv_rec_call_cbr(MLV_REC_EVENT_PREPARING, NULL);
 
         /* globals - updated by vsync hook */
@@ -4099,6 +4119,7 @@ cleanup:
             raw_start_stop();
         }
         
+        mlvl_tc[11] = (uint32_t)frame_count; mlvl_tc[12] = (uint32_t)buffer_full;   /* lvfix R0 */
         mlv_rec_call_cbr(MLV_REC_EVENT_STOPPED, NULL);
     }
 }
