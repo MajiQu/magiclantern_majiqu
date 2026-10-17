@@ -2256,10 +2256,10 @@ static inline uint32_t reg_override_fps_nocheck(uint32_t reg, uint32_t timerA, u
 
 /* CZ11 (17.10., user „zkus C“; lvfix FX209/210 [M]: v nahledu 3.5K prijde ML slurp (prezbrojeni ch4) 3,0–3,9 ms po STOP, proud dalsiho snimku startuje uz ~3,0–3,4 ms
  * (po HEAD3 0x700 jen 163 r. do konce snimku; 3.3K 223 r.) ⇒ snimek bez zacatku = sum/blikani): v 3.5K Fast/Full (sady 1795/1799) cist o crop_cz_cut radku mene
- * (6804 hi + HEAD3 713C 0x700 → 0x6C4 ⇒ RAW 1790 → 1730 r., max zaznam 1670 r.) ⇒ 223 r. po HEAD3 jako 3.3K. Centre (nativ) beze zmeny. Paka RAM, 0 = FX211. */
-extern int crop_x5_w;
+ * (6804 hi + HEAD3 713C 0x700 → 0x6C4 ⇒ RAW 1790 → 1730 r., max zaznam 1670 r.) ⇒ 223 r. po HEAD3 jako 3.3K. Paka RAM, 0 = FX211.
+ * CZ12 (17.10., user „sjednotit“): plati pro cely CENTER_Z (i Preview Centre) ⇒ zaznam 3.5K nezavisi na volbe Preview (Centre drive 1790 r., zaznam o 30 r. niz). */
 volatile int crop_cz_cut = 60;
-static inline int cz_cut(void) { return (crop_x5_w == 1795 || crop_x5_w == 1799) && crop_cz_cut > 0 && crop_cz_cut <= 120 ? (crop_cz_cut & ~1) : 0; }
+static inline int cz_cut(void) { return crop_cz_cut > 0 && crop_cz_cut <= 120 ? (crop_cz_cut & ~1) : 0; }   /* vola jen reg_override_zoom_fps (= CENTER_Z) */
 static inline uint32_t reg_override_zoom_fps(uint32_t reg, uint32_t old_val)
 {
     /* attempt to reconfigure the x5 zoom at the FPS selected in Canon menu */
