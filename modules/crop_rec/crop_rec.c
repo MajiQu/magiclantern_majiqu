@@ -3364,32 +3364,48 @@ static void cm_split(const char * n, char * r, char * a)   /* „2.8K 2.39“ �
     while (n[k] && j < 7) a[j++] = n[k++];
     a[j] = 0;
 }
-static struct menu_entry * cm_ent(void * priv)
+static struct menu_entry * cm_ent(const char * name)   /* FX201: podle jmena (jmena v Crop mood jsou unikatni; priv se u 2 voleb meni, viz cm_pick2) */
 {
-    for (int i = 0; i < 32 && cm_menu[0].children[i].name; i++) if (cm_menu[0].children[i].priv == priv) return &cm_menu[0].children[i];
+    for (int i = 0; i < 32 && cm_menu[0].children[i].name; i++) if (!strcmp(cm_menu[0].children[i].name, name)) return &cm_menu[0].children[i];
     return 0;
 }
+static int cm_pw(int i) { return cm_mode == 3 ? cm_p11t[i].w : cm_mode == 2 ? 1920 : cm_57w[cm_p13[i].ar & 3] * 3; }   /* sirka zaznamu presetu (1x3 po desqueeze) */
 static void cm_lists(void)   /* seznamy Resolution / Aspect ratio pro aktualni rezim a preset (+ max polozek pro pickbox) */
 {
     char r[8], a[8], rc[8], ac[8];
+    int rw[CM_RMAX];
     const int n = cm_np(), cur = cm_pcur();
     cm_split(cm_pn(cur), rc, ac);
     cm_nres = 0; cm_nar = 0; cm_ui_res = 0; cm_ui_ar = 0;
     for (int i = 0; i < n; i++) {
         cm_split(cm_pn(i), r, a);
         int k = 0; while (k < cm_nres && strcmp(cm_rbuf[k], r)) k++;
-        if (k == cm_nres && cm_nres < CM_RMAX) { strcpy(cm_rbuf[k], r); cm_rch[k] = cm_rbuf[k]; cm_nres++; }
+        if (k == cm_nres && cm_nres < CM_RMAX) { strcpy(cm_rbuf[k], r); rw[k] = cm_pw(i); cm_nres++; }
         if (!strcmp(r, rc) && cm_nar < 4) { strcpy(cm_abuf[cm_nar], a); cm_ach[cm_nar] = cm_abuf[cm_nar]; cm_amap[cm_nar] = i; if (i == cur) cm_ui_ar = cm_nar; cm_nar++; }
     }
-    for (int k = 0; k < cm_nres; k++) if (!strcmp(cm_rbuf[k], rc)) cm_ui_res = k;
-    struct menu_entry * er = cm_ent(&cm_ui_res), * ea = cm_ent(&cm_ui_ar);
-    if (er) er->max = cm_nres > 0 ? cm_nres - 1 : 0;
-    if (ea) ea->max = cm_nar > 0 ? cm_nar - 1 : 0;
+    for (int k = 1; k < cm_nres; k++)   /* FX201 (user 17.10.): rozliseni vzdy od nejvetsiho (sirka), tabulka presetu (= ulozene indexy) beze zmeny */
+        for (int m = k; m > 0 && rw[m] > rw[m - 1]; m--) {
+            char t[8]; strcpy(t, cm_rbuf[m]); strcpy(cm_rbuf[m], cm_rbuf[m - 1]); strcpy(cm_rbuf[m - 1], t);
+            int x = rw[m]; rw[m] = rw[m - 1]; rw[m - 1] = x;
+        }
+    for (int k = 0; k < cm_nres; k++) { cm_rch[k] = cm_rbuf[k]; if (!strcmp(cm_rbuf[k], rc)) cm_ui_res = k; }
+    struct menu_entry * er = cm_ent("Resolution"), * ea = cm_ent("Aspect ratio");
+    if (er) er->max = (cm_mode && cm_nres > 1) ? cm_nres - 1 : 0;   /* jedna volba nebo zasedle (OFF) ⇒ max 0 ⇒ seznam se neotevre */
+    if (ea) ea->max = (cm_mode && cm_nar > 1) ? cm_nar - 1 : 0;
 }
-static void cm_vis_sync(void)   /* FX200: Preview jen v 1x1; Resolution / Aspect ratio / Recorded ve vsech rezimech */
+/* FX201 (user 17.10.: „chci si vybrat“ i u 2 voleb): ML bere polozku se 2 volbami jako prepinac (IS_BOOL = max − min == 1 && IS_ML_PTR(priv))
+ * ⇒ SET jen prepne. Mimo vyber priv = 0 ⇒ IS_BOOL ne ⇒ SET zapne vyber (edit_mode); v nem update vrati skutecny priv ⇒ CAN_HAVE_PICKBOX ⇒ seznam.
+ * Ikonu kostky (jinak z MENU_INT = 0) nastavi update. Volat z update funkce AZ po nastaveni max (cm_lists). Jen menu. */
+static void cm_pick2(struct menu_entry * e, struct menu_display_info * info, int * var)
 {
-    struct menu_entry * p = cm_ent(&cm_fr);
-    if (p) p->shidden = (cm_mode != 3);
+    const int two = (e->max - e->min == 1);
+    e->priv = (!two || (get_menu_edit_mode() && e->selected)) ? (void *)var : 0;
+    if (!e->priv) MENU_SET_ICON(MNI_DICE, (*var - e->min) | ((e->max - e->min + 1) << 16));
+}
+static void cm_vis_sync(void)   /* FX201: Preview jen tam, kde ma vic moznosti (1x1 3.3K / 3K / 2.8K / 2.5K = sada 1635); 3.5K, 2K, 1x3, 3x3 ne */
+{
+    struct menu_entry * p = cm_ent("Preview");
+    if (p) p->shidden = !(cm_mode == 3 && CM_P11.x5w == 1635);
 }
 static MENU_UPDATE_FUNC(cm_main_update)
 {
@@ -3449,7 +3465,7 @@ static MENU_SELECT_FUNC(cm_resl_select)   /* FX200: dalsi rozliseni; pomer = nap
         if (!strcmp(a, cm_want)) { best = i; break; }
     }
     if (best >= 0) cm_pset(best);
-    cm_lists();
+    cm_lists(); cm_vis_sync();
 }
 static MENU_SELECT_FUNC(cm_ar_select)   /* FX200: dalsi pomer v ramci rozliseni */
 {
@@ -3465,7 +3481,8 @@ static MENU_SELECT_FUNC(cm_ar_select)   /* FX200: dalsi pomer v ramci rozliseni 
 }
 static MENU_UPDATE_FUNC(cm_resl_update)   /* FX200 */
 {
-    cm_lists();
+    cm_lists(); cm_vis_sync();
+    cm_pick2(entry, info, &cm_ui_res);   /* FX201 */
     MENU_SET_VALUE("%s", cm_rch[cm_ui_res]);
     if (cm_nres < 2) MENU_SET_RINFO("only option");
     if (cm_mode == 3) { cm_help11(info); if (crop_x5_w != crop_x5_w_req || crop_x5_rec != crop_x5_rec_req) MENU_SET_RINFO("on LV restart"); return; }
@@ -3477,6 +3494,7 @@ static MENU_UPDATE_FUNC(cm_resl_update)   /* FX200 */
 static MENU_UPDATE_FUNC(cm_ar_update)   /* FX200 */
 {
     cm_lists();
+    cm_pick2(entry, info, &cm_ui_ar);   /* FX201 */
     MENU_SET_VALUE("%s", cm_ach[cm_ui_ar]);
     if (cm_nar < 2) MENU_SET_RINFO("only option");
     if (cm_mode == 3) { cm_help11(info); if (crop_x5_w != crop_x5_w_req || crop_x5_rec != crop_x5_rec_req) MENU_SET_RINFO("on LV restart"); return; }
@@ -3528,41 +3546,56 @@ static MENU_UPDATE_FUNC(cm_bits_update)
                                : "Same setting as Movie > Bitdepth (applied while recording).");
     if (!cm_mode) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Crop mood is OFF.");
 }
-/* DIS1: dual_iso_is_enabled (dual_iso.mo, Expo > Dual ISO; bez modulu 0) — deklarace nahore (DIS2) */
-static MENU_UPDATE_FUNC(cm_diso_update)   /* DIS1 */
+/* DIS1: dual_iso_is_enabled (dual_iso.mo, Expo > Dual ISO; bez modulu 0) — deklarace nahore (DIS2)
+ * FX201 (user 17.10.: „dual iso a line fix — co to dela? idealne pod jednu polozku“): jedna polozka Crop mood „Dual ISO“ =
+ *   OFF            Expo > Dual ISO vypnuto (dual_iso_set_enabled 0)
+ *   Clean preview  dual ISO jen za REC (od PREPARING), nahled jedno ISO; line fix ON (crop_diso_lv 0, crop_diso_tb 1) — doporuceno
+ *   Always dual    dual i v nahledu (pruhy); line fix ON (lv 1, tb 1)
+ *   Stock          puvodni modul bez nasich uprav: dual vzdy, bez line fixu, 3x3 bez haku DIS2 (lv 1, tb 0)
+ * Line fix = Timer B tak, aby pocet radku snimku byl nasobek 4 ⇒ dvojice radku ISO A/B na stejnych radcich v kazdem snimku
+ * (3x3 1080p24 23.976 → 23.965 fps; 1x3 5.7K 24p uz splnuje; v 1x1 se nemeni) — hypoteza Bilal/a1ex, kamerou neovereno.
+ * Klice crop.diso_lv / crop.diso_tb / isoless.hdr beze zmeny (lvfix je loguje). Recovery ISO zustava v Expo > Dual ISO. */
+extern WEAK_FUNC(ret_0) int dual_iso_set_enabled(bool enabled);
+static int cm_ui_diso = 0;
+static int cm_diso_mod(void) { return dual_iso_set_enabled(dual_iso_is_enabled() ? 1 : 0); }   /* stav se nemeni; 1 = modul nacten (ret_0 = 0) */
+static int cm_diso_cur(void) { return !dual_iso_is_enabled() ? 0 : !crop_diso_lv ? 1 : crop_diso_tb ? 2 : 3; }
+static MENU_SELECT_FUNC(cm_diso_select)
 {
-    if (!dual_iso_is_enabled()) { if (entry->priv == &crop_diso_lv) MENU_SET_VALUE("OFF"); MENU_SET_RINFO("Expo > Dual ISO"); MENU_SET_ICON(MNI_OFF, 0); return; }
-    if (entry->priv == &crop_diso_tb) { MENU_SET_RINFO("Timer B %x", crop_diso_tbv); return; }
-    MENU_SET_RINFO("%s%s", crop_diso_seen ? "active" : "waiting", bitdepth ? ", 14-bit best" : "");
+    (void)priv;
+    if (!cm_diso_mod()) return;
+    int k = cm_diso_cur() + (delta < 0 ? -1 : 1);
+    while (k < 0) k += 4;
+    while (k > 3) k -= 4;
+    if (!k) dual_iso_set_enabled(0);
+    else { crop_diso_lv = (k >= 2) ? 1 : 0; crop_diso_tb = (k == 3) ? 0 : 1; dual_iso_set_enabled(1); }
+    cm_ui_diso = k;
+}
+static MENU_UPDATE_FUNC(cm_diso_update)   /* DIS1; FX201 jedna polozka */
+{
+    static const char * dh[4] = { "Dual ISO off (Expo > Dual ISO). Dual ISO = alternate ISO every 2 rows, more DR in post.",
+                                  "Clean preview: one ISO in LiveView, dual ISO only while recording. Line fix on.",
+                                  "Always dual: dual ISO also in LiveView (striped preview). Line fix on.",
+                                  "Stock: original Dual ISO module, no Crop mood fixes (striped preview, no line fix)." };
+    if (!cm_diso_mod()) { MENU_SET_VALUE("OFF"); MENU_SET_RINFO("no module"); MENU_SET_ENABLED(0); entry->max = 0; MENU_SET_HELP("dual_iso.mo is not loaded."); return; }
+    entry->max = 3;
+    cm_ui_diso = cm_diso_cur();
+    MENU_SET_HELP("%s", dh[cm_ui_diso]);
+    if (!cm_ui_diso) { MENU_SET_ICON(MNI_OFF, 0); return; }
+    if (!crop_diso_lv && !crop_diso_tb) MENU_SET_RINFO("no line fix");   /* jen ze stare polozky „Dual ISO line fix“ (FX195–FX200) */
+    else MENU_SET_RINFO("%s%s", crop_diso_seen ? "active" : "waiting", bitdepth ? ", 14-bit best" : "");
     if (isoaverage) MENU_SET_WARNING(MENU_WARN_ADVICE, "ISO averaging is disabled while Dual ISO is active.");
 }
-static MENU_UPDATE_FUNC(cm_rec_update)   /* FX200: drive „Resolution“ (jen cteni) — presny rozmer zaznamu + MP */
+static MENU_UPDATE_FUNC(cm_sum_update)   /* FX201 (user 17.10.): souhrn zaznamu na konci (drive Recorded + Crop factor) — jen informace */
 {
-    {   const int w = cm_mode == 3 ? CM_P11.w : cm_mode == 2 ? 1920 : cm_57w[cm_ar & 3], h = cm_mode == 3 ? CM_P11.h : cm_mode == 2 ? 1280 : cm_57h[cm_ar & 3];
-        const int mp10 = (w * h + 50000) / 100000;
-        MENU_SET_RINFO("%d.%d MP", mp10 / 10, mp10 % 10); }
-    if (cm_mode == 2) { MENU_SET_VALUE("1920x1280"); return; }
-    if (cm_mode == 3) {   /* CM54 */
-        MENU_SET_VALUE("%dx%d", CM_P11.w, CM_P11.h);   /* FX191 */
-        int w = raw_info.active_area.x2 - raw_info.active_area.x1, h = raw_info.active_area.y2 - raw_info.active_area.y1;
-        if (lv && w > 0 && h > 0 && w < 8000 && h < 8000) MENU_SET_HELP("Recorded size. Live sensor area now: %dx%d.", w, h);
-        return;
-    }
-    int r = cm_ar & 3;
-    MENU_SET_VALUE("%dx%d", cm_57w[r], cm_57h[r]);
-    int w = raw_info.active_area.x2 - raw_info.active_area.x1, h = raw_info.active_area.y2 - raw_info.active_area.y1;
-    MENU_SET_HELP("Recorded RAW size; 1x3 desqueeze to %dx%d.", cm_57w[r] * 3, cm_57h[r]);
-    if (cm_mode && lv && w > 0 && h > 0 && w < 8000 && h < 8000) MENU_SET_HELP("Recorded RAW size (desqueeze %dx%d). Live sensor area now: %dx%d.", cm_57w[r] * 3, cm_57h[r], w, h);
-    if (!cm_mode) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Crop mood is OFF.");
-}
-/* stare menu: kdyz Crop mood bezi, jen informovat (hodnota se ulozi, ale neuplatni) */
-static MENU_UPDATE_FUNC(cm_crop_update)   /* FX181 (user 16.10.): crop zaznamu vuci full frame — sirka na senzoru / 5760 px (36 mm) */
-{
-    const int sw = (cm_mode == 3) ? CM_P11.w : (cm_mode == 2) ? 1920 * 3 : cm_57w[cm_ar & 3] * 3;   /* FX191: sirka zaznamu presetu */   /* 1x1 3264 px 1:1; 3x3 a 1x3 = sirka zaznamu × 3 */
-    const int x100 = 576000 / sw, mm10 = 360 * sw / 5760;
-    MENU_SET_VALUE("%d.%02dx", x100 / 100, x100 % 100);
-    MENU_SET_HELP("Crop vs full frame: %d px of 5760 px sensor width = %d.%d mm of 36 mm.", sw, mm10 / 10, mm10 % 10);
-    if (!cm_mode) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Crop mood is OFF.");
+    static const int bb[5] = { 14, 8, 9, 10, 12 };   /* bitdepth_cfg 0 14, 1 8, 2 9, 3 10, 4 12 */
+    const int w = cm_mode == 3 ? CM_P11.w : cm_mode == 2 ? 1920 : cm_57w[cm_ar & 3], h = cm_mode == 3 ? CM_P11.h : cm_mode == 2 ? 1280 : cm_57h[cm_ar & 3];
+    const int sw = cm_mode == 3 ? w : cm_mode == 2 ? 5760 : w * 3;   /* sirka na senzoru: 1x1 1:1, 3x3 a 1x3 ×3 */
+    const int x100 = 576000 / sw, mm10 = 360 * sw / 5760, mp10 = (w * h + 50000) / 100000;
+    const int b = bb[(unsigned)bitdepth_cfg < 5u ? bitdepth_cfg : 0], f = cm_mode == 2 ? fps_get_current_x1000() : 23976;
+    if (!cm_mode) { MENU_SET_VALUE("-"); MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Crop mood is OFF."); return; }
+    MENU_SET_VALUE("%dx%d %dbit %d.%03d %d.%02dx", w, h, b, f / 1000, f % 1000, x100 / 100, x100 % 100);
+    if (cm_mode == 1) MENU_SET_HELP("%d.%d MP, desqueeze %dx%d, %d bit, %d.%03d fps, crop %d.%02dx (full width).", mp10 / 10, mp10 % 10, w * 3, h, b, f / 1000, f % 1000, x100 / 100, x100 % 100);
+    else MENU_SET_HELP("%d.%d MP, %d bit, %d.%03d fps, crop %d.%02dx = %d.%d mm of 36 mm sensor width.", mp10 / 10, mp10 % 10, b, f / 1000, f % 1000, x100 / 100, x100 % 100, mm10 / 10, mm10 % 10);
 }
 static MENU_UPDATE_FUNC(cm_old_update)
 {
@@ -3603,27 +3636,19 @@ static struct menu_entry cm_menu[] =
             { .name = "Aspect ratio", .priv = &cm_ui_ar,  .max = 0, .select = cm_ar_select, .update = cm_ar_update, .icon_type = IT_DICE, .choices = cm_ach,   /* FX200 */
               .help = "Aspect ratios available for this resolution.",
               .help2 = "1x1: width stays, height is cropped (2.8K 2.39 = 2880x1206). 1x3: height is fixed by the sensor." },
-            { .name = "Recorded",     .priv = &cm_dummy,  .update = cm_rec_update, .icon_type = IT_ALWAYS_ON,   /* FX200: drive „Resolution“ (jen cteni) */
-              .help = "Recorded RAW size (read only)." },
+            { .name = "Frame rate",   .priv = &cm_fps,    .max = 0, .update = cm_fps_update,  .icon_type = IT_DICE,
+              .help = "Only tested frame rates are listed (more after testing)." },
+            { .name = "Bit depth",    .priv = &cm_ui_bits, .max = 4, .select = cm_bits_select, .update = cm_bits_update, .icon_type = IT_DICE,   /* FX200: seznam 14/12/10/9/8 */
+              .choices = CHOICES("14 bit", "12 bit", "10 bit", "9 bit", "8 bit"),
+              .help = "Same setting as Movie > Bitdepth (applied while recording)." },   /* CM6 */
+            { .name = "Dual ISO",     .priv = &cm_ui_diso, .max = 3, .select = cm_diso_select, .update = cm_diso_update, .icon_type = IT_DICE,   /* FX201: jedna polozka */
+              .choices = CHOICES("OFF", "Clean preview", "Always dual", "Stock"),
+              .help = "Dual ISO (alternate ISO every 2 rows). Clean preview: one ISO in LiveView, dual only while recording.",
+              .help2 = "Line fix (Clean / Always): ISO rows stay on the same lines every frame. Recovery ISO: Expo > Dual ISO." },   /* DIS1 */
             { .name = "Preview",      .priv = &cm_fr,     .max = 2, .select = cm_fr_select, .update = cm_fr_update, .icon_type = IT_DICE,
               .choices = CHOICES("Fast", "Full", "Half"),
               .help = "Full-frame preview. Fast: whole frame every frame (24 fps), fine detail skipped (jagged edges).",
               .help2 = "Full: sharp whole frame, full resolution, 24 fps. Half: centre crop 1:1, 24 fps (best for focus)." },   /* FX185; FX189: Full = O4 */   /* FX174; FX175 Full res → Full */
-            { .name = "Frame rate",   .priv = &cm_fps,    .max = 0, .update = cm_fps_update,  .icon_type = IT_DICE,
-              .help = "Only tested frame rates are listed." },
-            { .name = "Bit depth",    .priv = &cm_ui_bits, .max = 4, .select = cm_bits_select, .update = cm_bits_update, .icon_type = IT_DICE,   /* FX200: seznam 14/12/10/9/8 */
-              .choices = CHOICES("14 bit", "12 bit", "10 bit", "9 bit", "8 bit"),
-              .help = "Same setting as Movie > Bitdepth (applied while recording)." },   /* CM6 */
-            { .name = "Dual ISO",     .priv = &crop_diso_lv, .max = 1, .update = cm_diso_update, .icon_type = IT_DICE,
-              .choices = CHOICES("Clean preview", "Always dual"),
-              .help = "Dual ISO (Expo > Dual ISO). Clean preview: one ISO in LiveView, dual ISO only while recording.",
-              .help2 = "Always dual: stock behaviour (striped preview). Lossless 14-bit recommended." },   /* DIS1 */
-            { .name = "Dual ISO line fix", .priv = &crop_diso_tb, .max = 1, .update = cm_diso_update, .icon_type = IT_BOOL,
-              .choices = CHOICES("OFF", "ON"),
-              .help = "Dual ISO: keeps the bright/dark line pattern still from frame to frame (frame lines = multiple of 4).",
-              .help2 = "Slightly lower fps in some modes (3x3 1080p24: 23.965). 1x3 5.7K 24p unchanged." },   /* DIS1 */
-            { .name = "Crop factor",  .priv = &cm_dummy,  .update = cm_crop_update, .icon_type = IT_ALWAYS_ON,
-              .help = "Recorded sensor area vs full frame (read only)." },   /* FX181 */
 #if CROP_X5_TESTMENU   /* FX175: testovaci polozky jen ve vyvojovem buildu */
             { .name = "X5T1 preview width", .priv = &cm_x5w, .max = 27, .choices = CHOICES("native", "1904 (test)", "2048 (test)", "3264 (test)", "3264 tile R", "3264 tiles", "tile 0-shift", "tile out-shift", "tile R window", "tiles window", "tiles sync", "tiles 2buf", "tiles copy", "3264 dev 2:1", "V0a pyr L", "V0a pyr R", "V0b passive", "V0b 2 jobs", "V0a L+AB", "V0b 1-shot", "V0a R+AB", "V0b pas+AB", "V0b dly 1x", "V0b dly", "L1 base", "L1 base B", "L1 1620", "L1 1600"), .update = cm_x5w_update,
               .select = cm_x5w_select, .icon_type = IT_DICE, .help = "TEST: wider 3.3K preview." },   /* X5T1 */
@@ -3640,6 +3665,8 @@ static struct menu_entry cm_menu[] =
               .help = "TEST (lag after REC): reuse the sensor (ADTG) lists outside REC like during REC (~0.34 ms less work per frame).",
               .help2 = "Cleared on preset/zoom/ISO change, ML menu, LV restart. Right: hits / mismatches (must stay 0)." },
 #endif
+            { .name = "Summary",      .priv = &cm_dummy,  .update = cm_sum_update, .icon_type = IT_ALWAYS_ON,   /* FX201: souhrn zaznamu (jen informace) */
+              .help = "What will be recorded: size, bit depth, fps, crop factor (read only)." },
             MENU_EOL,
         },
     },
