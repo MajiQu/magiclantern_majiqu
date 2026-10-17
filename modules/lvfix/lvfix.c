@@ -1221,7 +1221,9 @@ static volatile uint32_t a1k_sf = 0, a1k_n = 0, a1k_sum = 0, a1k_max = 0, a1k_in
 typedef struct { uint32_t f; uint16_t tin, tout; } v1_e;   /* f: b0..23 sf B (0xFFFFFF = jiny stav) | b24 ch4 bezi pri STOP | b25 abort V1 | b26 slurp: ch4 bezel | b27 slurp: abort FX59 | b28 slurp viden */
 static v1_e v1_a[V1_N];
 static volatile uint32_t v1_cnt[3];   /* FX166: ch4 pri STOP cely / kratky o 6336 (P+H) / jiny — za cely krok */
-static volatile uint32_t v1_bo = 0xFFFFFFFFu, v1_brun = 0;   /* CZ3: offset ch4 od baze RAW pri poslednim „jiny“ (0xFFFFFFFF = mimo) + bezel */
+static volatile uint32_t v1_bo = 0xFFFFFFFFu, v1_brun = 0;
+static volatile int32_t v1_so[16]; static volatile uint32_t v1_son = 0, v1_srun = 0;   /* CZ5: ch4 − baze RAW pri STOP x5 (posl. 16 snimku a1) + bezel (bity) */
+static volatile int32_t slr_to[16]; static volatile uint32_t slr_ton = 0;               /* CZ5: cil slurpu ML (regs[0]) − Canon RAW (posl. 16, i nativ) */   /* CZ3: offset ch4 od baze RAW pri poslednim „jiny“ (0xFFFFFFFF = mimo) + bezel */
 static volatile uint32_t v1_n = 0, v1_ts = 0, v1_full4 = 0, v1_rb = 0, v1_ab = 0, v1_abmax = 0, v1_pin = 0xFFFFu, v1_pout = 0xFFFFu, v1_pfl = 0, v1_sfh = 6336u;   /* CZ1: v1_sfh = ocekavany kratky ch4 s P+H */
 static void v1_reset(uint32_t full, uint32_t rb)   /* jen z ulohy testeru, PRED x5a1_on */
 {
@@ -1233,7 +1235,8 @@ static void v1_stop(void)   /* ze sw_stop_wait (STOP list x5) jen pri x5a1_on &&
 {
     uint32_t t = (uint32_t)get_us_clock(), run = MEM(0xC0F04400u) & 1u, a = MEM(0xC0F04408u) & 0x1FFFFFFFu, full = v1_full4, rb = (r2_act && r2_tgt) ? r2_fs : v1_rb, sf = 0xFFFFFFu;   /* FX187: baze = cil ch4 */
     if (full && rb && a >= rb && a - rb <= full) { uint32_t o = a - rb; if (!run && o == full) sf = 0; else if (run && o < full) sf = full - o; }
-    if (sf == 0xFFFFFFu) { a1k_sf = 0; a1k_inv++; v1_bo = (a >= rb) ? a - rb : 0xFFFFFFFFu; v1_brun = run; } else a1k_sf = sf;   /* FX156 K: chybejici bajty snimku N pro start RD snimku N (e2_hook); CZ3: posledni „jiny“ (FX203 3.5K: 166/166) */
+    if (sf == 0xFFFFFFu) { a1k_sf = 0; a1k_inv++; v1_bo = (a >= rb) ? a - rb : 0xFFFFFFFFu; v1_brun = run; } else a1k_sf = sf;
+    { uint32_t k = v1_son++ & 15u; v1_so[k] = (int32_t)(a - rb); if (run) v1_srun |= 1u << k; else v1_srun &= ~(1u << k); }   /* CZ5 */   /* FX156 K: chybejici bajty snimku N pro start RD snimku N (e2_hook); CZ3: posledni „jiny“ (FX203 3.5K: 166/166) */
     if (!sf) v1_cnt[0]++; else if (sf == v1_sfh) v1_cnt[1]++; else v1_cnt[2]++;   /* FX166; CZ1: v1_sfh (6336 / 6608) */
     uint32_t fl = (sf & 0xFFFFFFu) | (run << 24) | v1_pfl, i = v1_n;
     if (a1_v1 && run && !RECORDING) { uint32_t ta = (uint32_t)get_us_clock(); AbortEDmac(4u); uint32_t d = (uint32_t)get_us_clock() - ta; v1_ab++; if (d > v1_abmax) v1_abmax = d; fl |= 1u << 25; }
@@ -3542,6 +3545,7 @@ static void slr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
     if (x5a1_on && !RECORDING) { uint32_t tp = a1_tap ? a1_tap : (a1_g1 ? 0x12u : 0u); if (tp) { EngDrvOut(0xC0F37014u, tp); a1g1_n++; if (a1_tap) a1tap_n++; } }   /* FX158 G1 / FX164 a1_tap: RAW odbocka (jen a1, nikdy REC) */
     uint32_t t0 = (uint32_t)get_us_clock();
     slr_t = t0; slr_n++;
+    { uint32_t cr = MEM(0x25F1Cu + 0x34u) & 0x1FFFFFFFu; slr_to[slr_ton++ & 15u] = (int32_t)((regs[0] & 0x1FFFFFFFu) - cr); }   /* CZ5: kam ML prave prezbroji ch4 (pred RAW2 zmenou) */
     if (raw2_on && x5a1_on && x5_o4(x5_wm) && !RECORDING && &mlvl_fs0) {   /* CZ3: + 1799 */   /* FX187 RAW2: cil slurpu = buffer, ktery RD necte (r2_done ^ 1) */
         uint32_t fs = mlvl_fs0 & 0x1FFFFFFFu, g = &mlvl_fs0_gen ? mlvl_fs0_gen : 0u, fsz = &mlvl_fs0_sz ? mlvl_fs0_sz : 0u, d = regs[0] & 0x1FFFFFFFu, r1 = v1_rb;
         if (fs && r1 && fs != r1 && v1_full4 && fsz >= v1_full4 && d == r1) {   /* jen z vychoziho RAW1 (redirect mlv_lite nikdy neprebit) */
@@ -10282,6 +10286,7 @@ static void o4_dump_file(void)
 }
 /* CZ3 (17.10., user FX203: „mozaika noise v 3.5K“): 1× za zapnuti na sadu 3.5K (1795 Fast / 1799 Full) po 10 s a1 vypis zobrazovaneho LV bufferu 720 × 480 UYVY
  * (get_yuv422_vram, jako M0 X5LCD) ⇒ ML/LOGS/CZLCD1795.YUV / CZLCD1799.YUV (691 kB) — offline: mozaika = G8 (jen Fast) nebo zdroj RAW (i Full). Z rl_task, fio_ok, ne REC, ne po vypinaci. */
+static inline uint32_t cz_bit(uint32_t w, uint32_t hv) { return (w == 1635u) ? 0x200u : (w == 1639u) ? 0x400u : 1u << ((w == 1799u ? 4u : 0u) + (hv & 3u)); }   /* CZ5: 0x100 = HIV */
 static void cz_lcd_dump(uint32_t w, uint32_t hv)   /* CZ4: FX204 nic nezapsal — vram je kesovana adresa (< 0x40000000) ⇒ jako e7_vsave: zapis v->vram primo (DMA cte RAM) */
 {
     if (!fio_ok() || RECORDING || fx_pwr_ev) return;
@@ -10291,10 +10296,10 @@ static void cz_lcd_dump(uint32_t w, uint32_t hv)   /* CZ4: FX204 nic nezapsal �
         snprintf(fn, sizeof(fn), "ML/LOGS/CZLCD%d_%d.YUV", (int)w, (int)hv);
         FILE *f = fio_create(fn); if (f) { FIO_WriteFile(f, (void *)a, sz); FIO_CloseFile(f); cz_dumpn++; }
     }
-    uint32_t rb = x5a1_rawb & 0x1FFFFFFFu;   /* RAW1 (Canon) — pas 64 r. od r. 800 (14b, 6552 B/r.) */
-    if (rb >= 0x00100000u && rb + 864u * 6552u < 0x1F000000u) {
+    uint32_t rb = x5a1_rawb & 0x1FFFFFFFu, rp = (int)raw_info.pitch > 0 ? (uint32_t)raw_info.pitch : 6552u;   /* RAW1 (Canon) — pas 64 r. od r. 800 (14b; CZ5: rozteč dle rezimu, 3.3K 5992) */
+    if (rb >= 0x00100000u && rp <= 8000u && rb + 864u * rp < 0x1F000000u) {
         snprintf(fn, sizeof(fn), "ML/LOGS/CZRAW%d_%d.BIN", (int)w, (int)hv);
-        FILE *f = fio_create(fn); if (f) { FIO_WriteFile(f, (void *)((rb + 800u * 6552u) | 0x40000000u), 64u * 6552u); FIO_CloseFile(f); cz_dumpn++; }
+        FILE *f = fio_create(fn); if (f) { FIO_WriteFile(f, (void *)((rb + 800u * rp) | 0x40000000u), 64u * rp); FIO_CloseFile(f); cz_dumpn++; }
     }
     uint32_t sa = a1h_src & 0x1FFFFFFFu;   /* V-tabulka HIV Canonu (1380 × 8 B + 8) 1× */
     if (!(cz_dumped & 0x100u) && sa >= 0x00100000u && sa + A1H_N0 * 8u + 8u < 0x1F000000u) {
@@ -10379,7 +10384,7 @@ static void a1a_tick(uint32_t now)
             else if (a1t_dump && !a1t_dumped && x5a1_wt == 1636u && e3_done >= 240u && x5_cur_t <= 1u) { a1t_dumped = 1; a1t_dump_file(); }   /* FX172: 1× za zapnuti */
             else if (h1d_on && !h1d_done && x5a1_wt == 1637u && e3_done >= 240u) { h1d_done = 1; h1d_dump(); }   /* FX183 recon: 1× za zapnuti */
             else if (o4_dump && !o4_dumped && x5a1_wt == 1639u && e3_done >= 240u && x5_cur_t == 0u) { o4_dumped = 1; o4_dump_file(); }   /* FX185: 1× za zapnuti */
-            else if (cz_dump && (x5a1_wt == 1795u || x5a1_wt == 1799u) && !(cz_dumped & (1u << ((x5a1_wt == 1799u ? 4u : 0u) + (a1a_hv & 3u)))) && e3_done >= 240u) { cz_dumped |= 1u << ((x5a1_wt == 1799u ? 4u : 0u) + (a1a_hv & 3u)); cz_lcd_dump(x5a1_wt, a1a_hv); }   /* CZ3/CZ4: 1× na sadu a variantu */
+            else if (cz_dump && (x5a1_wt == 1795u || x5a1_wt == 1799u || x5a1_wt == 1635u || x5a1_wt == 1639u) && e3_done >= 240u && !(cz_dumped & cz_bit(x5a1_wt, a1a_hv))) { cz_dumped |= cz_bit(x5a1_wt, a1a_hv); cz_lcd_dump(x5a1_wt, a1a_hv); }   /* CZ3/CZ4: 1× na sadu a variantu; CZ5: + 3.3K reference */
             else if ((x5_o4(x5a1_wt) || x5a1_wt == 1641u) && !o4_midl && e3_done >= 720u) { o4_midl = 1; o4_log(); }   /* FX188: radky O4 po 30 s (i kdyz se vypne bez STOPu) */
             else if (o4_evp < o4_evn && o4_evp < 12u) { o4_evlog(o4_evp); o4_evp++; }   /* FX190: vadny snimek hned do logu */
         }

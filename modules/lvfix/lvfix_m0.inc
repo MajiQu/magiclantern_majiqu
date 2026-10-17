@@ -579,6 +579,60 @@ static void cz0_tick(uint32_t now)   /* rl_task (m0_tick) */
         n = (n > (int)sizeof(b) - 1) ? (int)sizeof(b) - 1 : n; if (n > 0) FIO_WriteFile(f, b, (size_t)n); }
     FIO_CloseFile(f);
 }
+/* ═══ CZ5 (17.10., user FX205: „delalo to vsude … barva preskakuje, chvili sum, pak ruzova, zelena, cely blika“; CZRAW1799_1 = sum vsude krome
+ * prepaleneho okna = 14b RAW posunuty o ne-nasobek 14 B [jako FX150R 3.3K]) — PASIVNI vzorkovac sumu RAW 10×/s: 32 px RAW r. 900 od sl. 1400 (56 B, necache),
+ * metrika m = Σ|p − p+2| / 30 (cisty obraz ~10–300, posun/smeti ~3000–5500). Klic stavu = rezim (cpi) × sada × a1 × menu; 1 radek BOOTFIX na klic po 64 vzorcich
+ * (max 12 / zapnuti): retezec C/N (RAW Canonu) a c/n (fs0 = RAW2, kdyz aktivni) + min..max + ch4 pri STOP (16 snimku a1) + cile slurpu ML. Nic nezapisuje do HW/RAM. */
+static uint32_t cz5_key = 0xFFFFFFFFu, cz5_i = 0, cz5_nl = 0, cz5_mn = 0, cz5_mx = 0, cz5_done[12], cz5_nd = 0;
+static char cz5_s1[68], cz5_s2[68];
+static uint32_t cz5_m(uint32_t base, uint32_t pitch)
+{
+    if (!base || !pitch || pitch > 8000u) return 0xFFFFFFFFu;
+    const uint32_t a = ((base & 0x1FFFFFFFu) + 900u * pitch + 2450u);   /* 2450 = 175 × 14 B (zarovnano na blok 8 px) */
+    if (a < 0x00100000u || a + 64u > 0x1F000000u) return 0xFFFFFFFFu;
+    const volatile uint16_t *w = (const volatile uint16_t *)(a | 0x40000000u);
+    uint32_t px[32];
+    for (uint32_t k = 0; k < 4u; k++) {
+        const volatile uint16_t *q = w + 7u * k; uint32_t w0 = q[0], w1 = q[1], w2 = q[2], w3 = q[3], w4 = q[4], w5 = q[5], w6 = q[6];
+        px[8u * k + 0u] = w0 >> 2; px[8u * k + 1u] = ((w0 & 3u) << 12) | (w1 >> 4); px[8u * k + 2u] = ((w1 & 0xFu) << 10) | (w2 >> 6); px[8u * k + 3u] = ((w2 & 0x3Fu) << 8) | (w3 >> 8);
+        px[8u * k + 4u] = ((w3 & 0xFFu) << 6) | (w4 >> 10); px[8u * k + 5u] = ((w4 & 0x3FFu) << 4) | (w5 >> 12); px[8u * k + 6u] = ((w5 & 0xFFFu) << 2) | (w6 >> 14); px[8u * k + 7u] = w6 & 0x3FFFu;
+    }
+    uint32_t sm = 0; for (uint32_t i = 0; i < 30u; i++) sm += (px[i] > px[i + 2u]) ? px[i] - px[i + 2u] : px[i + 2u] - px[i];
+    return sm / 30u;
+}
+static void cz5_tick(uint32_t now)   /* rl_task (m0_tick) */
+{
+    const int cpi = &crop_preset_index ? crop_preset_index : -1;
+    if (!lv || LV_PAUSED || RECORDING || fx_pwr_ev || !(cpi == 3 || cpi == 5) || lv_dispsize != 5 || cz5_nl >= 12u) { cz5_key = 0xFFFFFFFFu; return; }
+    const uint32_t a1on = (a1a_st == A1A_ON) ? 1u : 0u, ms = gui_menu_shown() ? 1u : 0u;
+    const uint32_t key = ((uint32_t)cpi << 28) | (x5_wm << 4) | (a1on << 1) | ms;
+    if (key != cz5_key) { cz5_key = key; cz5_i = 0; cz5_mn = 0xFFFFFFFFu; cz5_mx = 0; return; }
+    for (uint32_t k = 0; k < cz5_nd; k++) if (cz5_done[k] == key) return;   /* 1 radek na klic za zapnuti */
+    const uint32_t pitch = (int)raw_info.pitch > 0 ? (uint32_t)raw_info.pitch : 0u;
+    const uint32_t m1 = cz5_m(MEM(0x25F1Cu + 0x34u), pitch), m2 = (r2_act && r2_fs) ? cz5_m(r2_fs, pitch) : 0xFFFFFFFFu;
+    if (cz5_i < 64u) {
+        cz5_s1[cz5_i] = (m1 == 0xFFFFFFFFu) ? '?' : (m1 >= 1500u) ? 'N' : 'C';
+        cz5_s2[cz5_i] = (m2 == 0xFFFFFFFFu) ? '-' : (m2 >= 1500u) ? 'n' : 'c';
+        if (m1 != 0xFFFFFFFFu) { if (m1 < cz5_mn) cz5_mn = m1; if (m1 > cz5_mx) cz5_mx = m1; }
+        cz5_i++;
+        if (cz5_i < 64u) return;
+    }
+    cz5_s1[64] = 0; cz5_s2[64] = 0;
+    if (cz5_nd < 12u) cz5_done[cz5_nd++] = key;
+    cz5_nl++;
+    if (!fio_ok()) return;
+    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
+    static char b[900]; int n;
+    n = snprintf(b, sizeof(b), "t=%d CZ5 RAW sum (%s) cpi %d sada %d a1 %d menu %d pitch %d | RAW %s m %d..%d | fs0 %s | ch4 STOP-baze:", (int)now, LVFIX_BUILD, cpi, (int)x5_wm, (int)a1on, (int)ms, (int)pitch,
+                 cz5_s1, cz5_mn == 0xFFFFFFFFu ? -1 : (int)cz5_mn, (int)cz5_mx, cz5_s2);
+    for (uint32_t k = 0; k < 16u && n < (int)sizeof(b) - 40; k++) { uint32_t q = (v1_son - 16u + k) & 15u; n += snprintf(b + n, sizeof(b) - n, " %d%s", (int)v1_so[q], (v1_srun >> q) & 1u ? "b" : ""); }
+    n += snprintf(b + n, sizeof(b) - n, " | zisk 3803C %x 38040 %x 38048 %x 3804C %x 08030 %x 08024 %x 37AE4 %x 37014 %x", (unsigned)shamem_read(0xC0F3803Cu), (unsigned)shamem_read(0xC0F38040u),
+                  (unsigned)shamem_read(0xC0F38048u), (unsigned)shamem_read(0xC0F3804Cu), (unsigned)shamem_read(0xC0F08030u), (unsigned)shamem_read(0xC0F08024u), (unsigned)shamem_read(0xC0F37AE4u), (unsigned)shamem_read(0xC0F37014u));
+    n += snprintf(b + n, sizeof(b) - n, " | slurp cil-RAW:");
+    for (uint32_t k = 0; k < 16u && n < (int)sizeof(b) - 20; k++) { uint32_t q = (slr_ton - 16u + k) & 15u; n += snprintf(b + n, sizeof(b) - n, " %d", (int)slr_to[q]); }
+    if (n < (int)sizeof(b) - 2) { b[n++] = '\n'; b[n] = 0; } else { n = (int)sizeof(b) - 1; b[n - 1] = '\n'; }
+    FIO_WriteFile(f, b, (size_t)n); FIO_CloseFile(f);
+}
 static void m0_tick(uint32_t now)   /* rl_task 10×/s */
 {
     x5t0_on = (&crop_preset_index && (crop_preset_index == 3 || crop_preset_index == 5)) ? 1u : 0u;   /* X5T0: 3.3K vybrany; CZ1: + 3.5K (pasivni zaznam) */
@@ -604,6 +658,7 @@ static void m0_tick(uint32_t now)   /* rl_task 10×/s */
     x5r_tick(now);       /* X5T2b: osa prechodu */
     x5bb_tick(now);      /* X5T5: Bilal Black_Bar (jen s volbou) */
     cz0_tick(now);       /* CZ0: pasivni recon 3.5K (CENTER_Z) */
+    cz5_tick(now);       /* CZ5: vzorkovac sumu RAW (3.3K i 3.5K, nativ i a1) */
     if (!M0_ON || !DBG(DBG_M0) || !lv || LV_PAUSED || RECORDING || gui_menu_shown() || ser_on || ps.on) { m0_since = 0; return; }
     uint32_t r6 = (uint32_t)shamem_read(0xC0F06804u), key = r6 ^ (lv_dispsize == 10 ? 0x80000000u : 0u) ^ (x5_act() * 0x9E3779B1u) ^ ((&crop_x5_bb && crop_x5_bb) ? 0x00800000u : 0u) ^ (x5_act() >= 3270u ? (x5_ph() + 1u) << 24 : 0u);   /* X5T9: faze; FX4: x10; X5T2b: KAZDA sirka vlastni zaznam; X5T5: s Black_Bar zvlast */
     if (key != m0_cur) { m0_cur = key; m0_since = now ? now : 1u; return; }
