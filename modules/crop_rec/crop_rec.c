@@ -1514,22 +1514,25 @@ static void sio_note(uint32_t key, uint32_t *lst, int base)
 #define AC_N 16
 #define AC_W 96
 static uint32_t ac_key[AC_N], ac_in[AC_N], ac_len[AC_N], ac_out[AC_N][AC_W], ac_used = 0, ac_rec = 0, ac_hit = 0, ac_miss = 0;
-#ifdef CROP_CM53   /* CL1 (11.10.): CM53 odlozeno — test 11.10.: lag po REC se neobjevil, ON = drobne zaseky; -DCROP_CM53 vrati */
-static CONFIG_INT("crop.aclive", ac_live, 0);   /* CM53: ADTG cache i mimo REC (A/B lag po REC), vychozi VYP */
+/* FX252 (18.10.): CM53 zpet jako RUNTIME paka crop_aclive (bez menu, bez CONFIG) — ridi ji lvfix: ABAB po 20 s MIMO REC jen v 1x3, stav + citace kazde faze
+ * v logu lvfix (11.10. se ramena nelogovala ⇒ „ON = drobne zaseky“ nebylo prirazeno). Novy argument: FX250/FX251 [M] okno mimo REC 2,7–3,3 ms, lag (pyramida
+ * 3–9/s) pri max/s o ~100 us vys; tenhle hook mimo REC ~340–446 us primo v okne [M CM7]. Vychozi 0 = puvodni chovani (cache jen za REC). */
+volatile int crop_aclive = 0;
+volatile uint32_t crop_ac_lhit = 0, crop_ac_lmiss = 0, crop_ac_mism = 0;   /* FX252: mimo REC zasahy / plne vypocty / neshody kontroly (export pro log lvfix) */
+#define ac_live crop_aclive
+#define ac_lhit crop_ac_lhit
+#define ac_mism crop_ac_mism
+#ifdef CROP_CM53   /* CL1 (11.10.): CM53 menu odlozeno; FX252: logika cache mimo REC bezi vzdy (paka crop_aclive), menu jen s -DCROP_CM53 */
 /* CM53 (11.10.2026, lag po REC): cache i MIMO REC jako A/B prepinac „ADTG cache outside REC“ (crop.aclive, vychozi VYP = puvodni chovani).
  * Okno STOP→START mimo REC: FIRE ~2,65 ms proti prahu ~2,7 ms (HLAVNI_POZNATEK 28.09.), tenhle hook v nem ~446 us vs ~107 us s cache ⇒ za REC
  * je rezerva, mimo REC ne ⇒ po REC staci malo navic (SD, AE/WB po unhack mlv_lite) a kazdy 2. snimek vypadne (lag az do dalsiho REC).
  * Vystup zavisi i na stavu MIMO vstupni seznam (predvolba, zoom, auto ISO) ⇒ zmena = prazdna cache; ML menu otevrene = vzdy plny vypocet;
  * mezera > 300 ms mezi volanimi (restart LV, Canon menu, zoom) = prazdna cache; prechod REC <-> mimo REC = prazdna cache.
  * Kontrola: kazdy 128. zasah mimo REC plny vypocet + porovnani s ulozenym (ac_mism = neshody ⇒ menu). */
-static uint32_t ac_sig = 0, ac_last_ms = 0, ac_vchk = 0, ac_mism = 0, ac_lhit = 0;
 #endif
+static uint32_t ac_sig = 0, ac_last_ms = 0, ac_vchk = 0;
 static void FAST adtg_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
-#ifndef CROP_CM53
-    if (!RECORDING) { ac_rec = 0; adtg_hook_body(regs, stack, pc); return; }
-    if (!ac_rec) { ac_rec = 1; ac_used = 0; }                       /* novy REC ⇒ prazdna cache */
-#else
     if (!RECORDING && !ac_live) { ac_rec = 0; adtg_hook_body(regs, stack, pc); return; }
     int vk = -1;
     if (!RECORDING) {
@@ -1538,37 +1541,27 @@ static void FAST adtg_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
         if (ac_rec != 2 || gap > 300u || sig != ac_sig || gui_menu_shown()) { ac_rec = 2; ac_sig = sig; ac_used = 0; adtg_hook_body(regs, stack, pc); return; }
     }
     else if (ac_rec != 1) { ac_rec = 1; ac_used = 0; }               /* novy REC ⇒ prazdna cache */
-#endif
     uint32_t t = get_us_clock();
     uint32_t key = regs[1] ^ (regs[0] << 28);
     uint32_t *in = (uint32_t *)regs[1], n = 0, h = 2166136261u;
     for (uint32_t *b = in; b && *b != 0xFFFFFFFF && n < AC_W; b++, n++) h = (h ^ *b) * 16777619u;
     int k = -1;
     for (uint32_t i = 0; i < ac_used; i++) if (ac_key[i] == key) { k = (int)i; break; }
-#ifndef CROP_CM53
-    if (k >= 0 && ac_in[k] == h && ac_len[k] == n && n < AC_W && is_supported_mode() && cmos_vidmode_ok) {
-#else
     int hit = (k >= 0 && ac_in[k] == h && ac_len[k] == n && n < AC_W && is_supported_mode() && cmos_vidmode_ok);
     if (hit && !RECORDING && ((++ac_vchk & 127u) == 0u)) { hit = 0; vk = k; }   /* CM53 kontrola */
     if (hit) {
-#endif
         fps_override_shutter_blanking();                            /* jako telo hooku (levne, kdyz FPS override vyp.) */
         const int bz = (is_5D3) ? 0x805E : 0x805F, bn = (is_5D3) ? 0x8060 : 0x8061;
         for (uint32_t i = 0; i < n; i++) { int reg = in[i] >> 16; if (reg == bz || reg == bn) *(uint16_t *)&in[i] = (uint16_t)ac_out[k][i]; }
         regs[1] = (uint32_t)ac_out[k];
-#ifndef CROP_CM53
-        ac_hit++; sio_st[2]++;
-#else
         ac_hit++; sio_st[2]++; if (!RECORDING) ac_lhit++;
-#endif
     } else {
+        if (!RECORDING) crop_ac_lmiss++;   /* FX252 */
         adtg_hook_body(regs, stack, pc);
         uint32_t *out = (uint32_t *)regs[1], m = 0;
         if (out != in && n < AC_W) {
             while (m < AC_W - 1 && out[m] != 0xFFFFFFFF) m++;
-#ifdef CROP_CM53
             if (vk >= 0) { int d = (m != ac_len[vk]); for (uint32_t i = 0; !d && i <= m; i++) if (ac_out[vk][i] != out[i]) d = 1; if (d) ac_mism++; }
-#endif
             if (m == n) {
                 if (k < 0 && ac_used < AC_N) k = (int)ac_used++;
                 if (k >= 0) { ac_key[k] = key; ac_in[k] = h; ac_len[k] = n; for (uint32_t i = 0; i <= m; i++) ac_out[k][i] = out[i]; }
