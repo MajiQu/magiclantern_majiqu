@@ -570,7 +570,7 @@ static volatile uint32_t o4l_tes = 0, o4l_ten = 0, o4l_temin = 0xFFFFFFFFu, o4l_
  * crop_x5_a1rec), kopie R bloku na vlastnich kanalech 0x1D → 0x21 (spojeni 6; 0x19/0x11 drzi za REC komprese). Jas za REC ~0,65× (bez 0x12/P/H) — OBWB pozdeji. */
 static volatile uint32_t __attribute__((used, section(".data"))) r5_on = 1, r5_cp = 1;   /* experiment FX232; pracovni build 0 */
 static volatile uint32_t r5_keep = 0, r5_rm = 0, r5_slr = 0, r5_done = 0, r5_srcn = 0, r5_srcno = 0, r5_ch4 = 0, r5_v1 = 0, r5_dl = 0, r5_tc = 0;
-static volatile uint32_t r5_rdgive = 0, r5_dlgive = 0, r5_rmstops = 0, r5_res = 0, r5_twait = 0, r5_kill = 0;
+static volatile uint32_t r5_rdgive = 0, r5_dlgive = 0, r5_rmstops = 0, r5_res = 0, r5_twait = 0, r5_kill = 0, r5_eng = 0;
 static volatile uint32_t r5cp_n = 0, r5cp_busy = 0, r5cp_lkfail = 0;
 #define R5_RCH 0x1Du
 #define R5_WCH 0x21u
@@ -4005,7 +4005,7 @@ static void sw_stop_wait(uint32_t *b)
         r0_tstop = (uint32_t)get_us_clock();
         if (r5_keep && !r5_dl && &mlvl_rx && &mlvl_ry && mlvl_rx > 0 && mlvl_ry > 0) {   /* FX232: termin komprese = STOP + 44,6 ms − T_c − 0,7 ms (T_c ≈ 1,8 + 5,17 ms/Mpx [M FX214]) */
             const uint32_t kp = (uint32_t)mlvl_rx * (uint32_t)mlvl_ry / 1000u; r5_tc = 1800u + kp * 517u / 100u;
-            r5_dl = (r5_tc + 3700u < 44600u) ? 44600u - 700u - r5_tc : 1u; if (r5_dl > 30000u) r5_dl = 30000u; }
+            { const uint32_t tcl = r5_tc + r5_tc / 16u; r5_dl = (tcl + 4000u < 44600u) ? 44600u - 1000u - tcl : 1u; } if (r5_dl > 30000u) r5_dl = 30000u; }   /* FX233: T_c ×1,06 + 1 ms (FX232 [M] 2.39 T_c 25,9 vs odhad 24,85) */
         const uint32_t r5res = (r5_keep && x5a1_on && e3_left > 1u && r5_dl >= 3000u) ? 1u : 0u;   /* FX232: RD tohoto snimku pobezi ⇒ komprese pocka na jeho konec */
         if ((r4b1_on || r5res) && r4b_sem && &crop_cm_norec && crop_cm_norec && !fx_pwr_ev) {   /* R4b1 v2: fiktivni RD snimku = STOP + 2,9 … 8,9 ms (komprese predchoziho snimku ceka) */
             r4b_arm++; r4b_pend = 1; if (r5res) r5_res++;
@@ -8099,7 +8099,7 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     r += snprintf(b + r, n - r, " | CZ4 test 3.5K (Canon/Zero/Off/Row+1) volba %d", &crop_x5_hiv ? (int)crop_x5_hiv : -1);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | R4a RD kazdy k-ty snimek on %d | A0 druhe dvere (conn0 UNPACK24 / IN-B) on %d", (int)r4a_on, (int)a0_on);
-    r += snprintf(b + r, n - r, " | FX232 R5 O4 za REC (Full 1639: a1 pres REC, RAW REC rezim, RD prvni, kopie 0x1D/0x21) on %d kopie %d crop_rec a1rec %d mlv_lite a38 %d", (int)r5_on, (int)r5_cp, &crop_x5_a1rec ? 1 : 0, &mlvl_a38[0] != 0 ? 1 : 0);
+    r += snprintf(b + r, n - r, " | FX233 R5 O4 za REC (engio hak i za REC; Full 1639: a1 pres REC, RAW REC rezim, RD prvni, kopie 0x1D/0x21) on %d kopie %d crop_rec a1rec %d mlv_lite a38 %d", (int)r5_on, (int)r5_cp, &crop_x5_a1rec ? 1 : 0, &mlvl_a38[0] != 0 ? 1 : 0);
     r += snprintf(b + r, n - r, " | FX231 O4L Full 1639 lean (2 trvale, 1 recon O/L; 38024 %x, RD radek %d B) on %d", (unsigned)O4L_W, (int)O4L_RL, (int)o4l_ab);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | R4b1 v2 fiktivni RD za REC 1x1 STOP+2,9..8,9 ms (rezervace ve STOP x5), komprese ceka max 8 ms: on %d", (int)r4b1_on);
@@ -10911,7 +10911,7 @@ static void r0_rec_cbr(uint32_t ev, void *ctx, void *hdr)   /* MLV_REC_EVENT_PRE
         r0_mode = x5_act() | ((&crop_preset_index ? (uint32_t)crop_preset_index : 99u) << 16);
         r0_was = (a1a_st == A1A_ON || a1a_st == A1A_STOP) ? 1u : 0u;
         const uint32_t keep = (r5_on && a1a_st == A1A_ON && x5a1_wt == 1639u && x5_act() == 1639u && o4_cur == 1u && x5a1_on) ? 1u : 0u;   /* FX232 R5: O4 bezi dal */
-        r5_dl = 0; r5_tc = 0; r5_rmstops = 0; r5_res = 0; r5_rdgive = 0; r5_dlgive = 0; r5_srcn = 0; r5_srcno = 0; r5_ch4 = 0; r5_v1 = 0; r5_twait = 0; r5cp_n = 0; r5cp_busy = 0;
+        r5_dl = 0; r5_tc = 0; r5_rmstops = 0; r5_res = 0; r5_eng = 0; r5_rdgive = 0; r5_dlgive = 0; r5_srcn = 0; r5_srcno = 0; r5_ch4 = 0; r5_v1 = 0; r5_twait = 0; r5cp_n = 0; r5cp_busy = 0;
         if (keep) { r2_act = 0; r2_ok = 0; r5_done = 0; r5_slr = 0; r5_rm = 1u; if (&crop_x5_a1rec) crop_x5_a1rec = 1; r5_keep = 1u; }   /* RAW strana do REC rezimu od dalsiho STOP (synchronne) */
         r0_hold = 1u; r0_tprep = t0 | 1u; r0_trec = 0; r0_npre++;
         /* min. 150 ms (> 1 tik rl_task): a1a_begin rozpracovany v rl_task by jinak nastavil ON az po nasem testu; pak cekat na STOP (duvod 8192 → hak → a1a_end) */
@@ -10947,8 +10947,8 @@ static void r0_log(uint32_t now)   /* 1 radek po klipu 1x1 (rl_task, mimo REC a 
     FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
     r0_nlog++; FIO_WriteFile(f, b, (size_t)n); FIO_CloseFile(f);
     {   static char c[640]; uint32_t a[16]; for (int q = 0; q < 16; q++) a[q] = (&mlvl_a38[0] != 0) ? mlvl_a38[q] : 0u;   /* FX232: R5 + R5-0 (1. neshoda VIDF) */
-        int m = snprintf(c, sizeof(c), "  R5 O4 za REC: on %d keep pri PREPARING %d | REC rezim STOPu %d cekani %d ms (to %d) | T_c odhad %d us termin STOP+%d us | rezervace %d, komprese pustena RD %d / terminem %d | zdroj RD cil slurpu %d bez %d | ch4 bezel pri RD (bez abortu) %d V1 %d | kopie 0x1D/0x21 %d busy %d zamek %d | A3803 neshod %d: slot %d ptr %x size %d st %d fn %d hdr fn %d bs %d fc %d t %d | sous %x %d / %x %d | fs %x %x\n",
-                     (int)r5_on, (int)(r5_res ? 1 : 0), (int)r5_rmstops, (int)r0_wait, (int)r5_twait, (int)r5_tc, (int)r5_dl, (int)r5_res, (int)r5_rdgive, (int)r5_dlgive, (int)r5_srcn, (int)r5_srcno,
+        int m = snprintf(c, sizeof(c), "  R5 O4 za REC: on %d keep pri PREPARING %d | engio za REC %d | REC rezim STOPu %d cekani %d ms (to %d) | T_c odhad %d us termin STOP+%d us | rezervace %d, komprese pustena RD %d / terminem %d | zdroj RD cil slurpu %d bez %d | ch4 bezel pri RD (bez abortu) %d V1 %d | kopie 0x1D/0x21 %d busy %d zamek %d | A3803 neshod %d: slot %d ptr %x size %d st %d fn %d hdr fn %d bs %d fc %d t %d | sous %x %d / %x %d | fs %x %x\n",
+                     (int)r5_on, (int)(r5_res ? 1 : 0), (int)r5_eng, (int)r5_rmstops, (int)r0_wait, (int)r5_twait, (int)r5_tc, (int)r5_dl, (int)r5_res, (int)r5_rdgive, (int)r5_dlgive, (int)r5_srcn, (int)r5_srcno,
                      (int)r5_ch4, (int)r5_v1, (int)r5cp_n, (int)r5cp_busy, (int)r5cp_lkfail,
                      (int)a[0], (int)a[1], (unsigned)a[2], (int)a[3], (int)a[4], (int)a[5], (int)a[6], (int)a[7], (int)a[8], (int)a[9], (unsigned)a[10], (int)a[11], (unsigned)a[12], (int)a[13], (unsigned)a[14], (unsigned)a[15]);
         if (m > (int)sizeof(c) - 1) m = (int)sizeof(c) - 1;
@@ -12404,7 +12404,7 @@ static void engio_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pw
         && crop_preset_index == 3 && (uint32_t)crop_x5_w == xa) {   /* X5T12 R2: predpocitany rezim (m0_tick) + levna ziva kontrola (prepnuti presetu), ne x5_act() ~470×/snimek */   /* X5T8b: okno leve/prave dlazdice (crop_rec pise levou); X5T9: x5_wt */
         uint32_t x1 = ((xa == 3270u) ? x5_win_tile() : x5_wt) ? 349u : 29u, x2 = x1 + 507u;
         regs[1] = (regs[0] == 0xC0F383D4u) ? (0x822A8000u | x1) : (0x85428000u | x2); x5_wsub++; }
-    if (RECORDING) return;   /* PL64: za REC hned (jako FIRE_BETA: engio za REC nic) — Canon okno +130 us od 28.09. */
+    if (RECORDING) { if (r5_keep) { r5_eng++; hk_calls[1]++; engio_hook_b(regs, stack, pc); } return; }   /* PL64: za REC hned (jako FIRE_BETA: engio za REC nic) — Canon okno +130 us od 28.09.; FX233: s R5 a1 hak i za REC (bez m15; v x5 lvfix_on 0 ⇒ engio_fast ne) */
     if (m15_st == 2u || ser_rec) m15_note(1, regs[0], regs[1]);
     hk_calls[1]++; if (in_win) eng_win++; engio_hook_b(regs, stack, pc); }
 static void edo_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; if (RECORDING) return;   /* PL64 */
