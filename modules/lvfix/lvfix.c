@@ -572,7 +572,8 @@ static inline const o4p_t *o4p_of(uint32_t w) { return (w == 1799u) ? &o4p_tab[1
 static const o4p_t *volatile o4q = &o4p_tab[0];   /* sada O4 beziciho a1 sezeni (nastavi a1a_begin; te2 radky pripravuje o4p_of(volba) driv, nez sada bezi) */
 static inline uint32_t x5_o4(uint32_t w) { return (w == 1639u || w == 1799u || w == 1643u || w == 1803u) ? 1u : 0u; }   /* FX237: + K5 1643; FX244: + 3.5K Full REC 1803 */
 #define O4L_SET(w) ((w) == 1639u || (w) == 1643u || (w) == 1803u)   /* FX237: sady s O4-lean (W 1760, radek 3080 B; 1799 = 3.5K bez lean); FX244: + 1803 (W 1920, 3360 B) */
-#define X5_35(w) ((w) == 1795u || (w) == 1799u || (w) == 1803u)   /* FX244: sady 3.5K (CENTER_Z): Fast, Full, Full REC */
+#define X5_35(w) ((w) == 1795u || (w) == 1799u || (w) == 1803u)
+#define R5_SET(w) ((w) == 1643u || (w) == 1803u)   /* FX247: REC s nahledem jen v sadach Full REC (K5 3.3K / 3.5K); Full 1639 za REC = tezke O4 bez zkraceni cteni [M FX233–241] */   /* FX244: sady 3.5K (CENTER_Z): Fast, Full, Full REC */
 /* FX237 K5: LCD svisle (368 → 404/405) — 0 = V kod 9 (×2) + frakce (navrh B), 1 = jen frakce zvetseni ×2·vn/vdn (zaloha A), 2 = bez V skalovani 720×368 (zaloha C, nouze)
  * FX239: vychozi 3 = BEZ kodu 9, V 1:1 (bypass 11308/11310/11314 = 0, jako Half FX181 [M]) pro VSECHNY radky 1643 — FX238 [M]: s kodem 9 displej zaseknuty.
  * Zmenseni nejde nikde: DEV radky orezu = zaznam/5, LCD cil = zaznam·720/sirka (3.3K 0,2206·zaznam) ⇒ vzdy zvetseni ×1,10+ ⇒ C = 720 × orez (pomer 3.3K −9 %, 3K −14 %,
@@ -3724,6 +3725,7 @@ static volatile uint32_t slr_t = 0, slr_n = 0, slr_prev_n = 0; static int slr_re
 extern void raw_lv_vsync(void);
 extern WEAK_FUNC(ret_0) uint32_t mlvl_next_raw(void);
 static volatile uint32_t __attribute__((used, section(".data"))) r5_es = 1;
+static volatile uint32_t __attribute__((used, section(".data"))) r5_es169 = 0;   /* FX247: 16:9 Full REC s nahledem za REC (FX246 [M] ✗ sbernice) — jen experiment */
 static volatile uint32_t es_site = 0, es_ok = 0, es_dst = 0, es_w = 0, es_h = 0, es_ing = 0;
 static volatile uint32_t es_arm = 0, es_skip = 0, es_flow = 0, es_lost = 0, es_mis = 0, es_mab = 0, es_busy = 0, es_tmin = 0, es_tmax = 0;
 static int es_ret = -99;
@@ -8220,7 +8222,7 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     r += snprintf(b + r, n - r, " | FX239 K5 sada 1643 %d (Preview Full REC, krok RD %d, blok %d r., x5rc %d) LCD V varianta %d (0 kod 9 x2, 1 frakce x2, 2/3 bez kodu 9 V 1:1) | Full REC: REC s nahledem 2.39/2.35 (16:9 jen s ES FX246)", x5w_find(1643u) ? 1 : 0, (int)o4p_of(1643u)->st, (int)o4p_of(1643u)->h, (int)(x5rc_find(1643u, (3264u << 16) | 1836u) ? 1 : 0), (int)k5_lcdv);
     r += snprintf(b + r, n - r, " | FX242 3.3K Full REC 2.39/2.35 cteni -%d r. (blanking pro slurp)", &crop_33k_cut ? (int)crop_33k_cut : -1);
     r += snprintf(b + r, n - r, " | FX243 zaznam na miste nahledu (mlv_lite sy + cut/2) | termin komprese od STOP+%d us", (int)r5_dlb);
-    r += snprintf(b + r, n - r, " | FX246 ES early slurp %d (brana %d ret %d site %x, termin min %d us, 16:9 Full REC s nahledem %d)", (int)r5_es, (int)es_ok, es_ret, (unsigned)es_site, (int)r5_dlmin, (int)(r5_es && es_ok));
+    r += snprintf(b + r, n - r, " | FX246 ES early slurp %d (brana %d ret %d site %x, termin min %d us, 16:9 Full REC s nahledem %d) | FX247 REC s nahledem jen Full REC (1643/1803)", (int)r5_es, (int)es_ok, es_ret, (unsigned)es_site, (int)r5_dlmin, (int)(r5_es && es_ok && r5_es169));
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX244 3.5K Full REC sada 1803 %d (krok RD %d, blok %d r., lean 38024 %x / %d B, x5rc %d) cteni -%d r. navic (blanking pro slurp)", x5w_find(1803u) ? 1 : 0, (int)o4p_of(1803u)->st, (int)o4p_of(1803u)->h, (unsigned)O4L_W35, (int)O4L_RL35, x5rc_find(1803u, (3520u << 16) | 1472u) ? 1 : 0, &crop_35k_cut ? (int)crop_35k_cut : -1);
     if (r > n - 1) r = n - 1;
@@ -11061,12 +11063,12 @@ static const char *r0_rec_no(void)   /* NULL = REC v 1x1 povolen; jinak hlaska (
     if (!r0_en) return "1x1: REC not available yet";
     const uint32_t a = x5_act();
     const int c35 = (a == 0u && &crop_preset_index && crop_preset_index == 5 && lv_dispsize == 5) ? 1 : 0;   /* 3.5K Centre */
-    if (a != 1635u && a != 1637u && !c35 && !(r5_on && O4L_SET(a))) return "1x1 REC test: Preview Fast, Half, Full or Full REC (3.5K: Centre)";   /* FX237: + Full REC 1643 */   /* FX232: + Full 1639 (R5) */
+    if (a != 1635u && a != 1637u && !c35 && !(r5_on && R5_SET(a))) return "1x1 REC: use Preview Full REC (or Fast / Half; 3.5K: Centre)";   /* FX247: Full 1639 ne */   /* FX237: + Full REC 1643 */   /* FX232: + Full 1639 (R5) */
     if (!mlvl_rec_cf()) return "1x1 REC test: needs CF card (RAW video: Preferred card OFF/CF)";
     if (a == 1643u) {   /* FX239: Full REC (K5) — REC s nahledem jen v siroke obrazovce (16:9 T_c ~33 ms se s RD nevejde [M FX232/233]) */
         const uint32_t rq = (&crop_x5_rec_req && crop_x5_rec_req) ? (uint32_t)crop_x5_rec_req : 0u;
         const uint32_t rw = rq ? (rq >> 16) : (&mlvl_rx && mlvl_rx > 0) ? (uint32_t)mlvl_rx : 0u, rh = rq ? (rq & 0xFFFFu) : (&mlvl_ry && mlvl_ry > 0) ? (uint32_t)mlvl_ry : 0u;
-        if (!rw || !rh || (rh * 100u > rw * 45u && !(r5_es && es_ok))) return "Full REC: REC preview only in 2.39/2.35";   /* FX246: 16:9 s ES */
+        if (!rw || !rh || (rh * 100u > rw * 45u && !(r5_es && es_ok && r5_es169))) return "Full REC: REC preview only in 2.39/2.35";   /* FX246/FX247: 16:9 jen experiment */
     }
     return 0;
 }
@@ -11081,7 +11083,7 @@ static void r0_rec_cbr(uint32_t ev, void *ctx, void *hdr)   /* MLV_REC_EVENT_PRE
         r4b_arm = 0; r4b_give = 0; r4b_hpbad = 0; r4b_n = 0; r4b_sum = 0; r4b_max = 0; r4b_to = 0; r4b_nw = 0; r4b_pend = 0; r4b_wait = 0;   /* R4b1 */
         r0_mode = x5_act() | ((&crop_preset_index ? (uint32_t)crop_preset_index : 99u) << 16);
         r0_was = (a1a_st == A1A_ON || a1a_st == A1A_STOP) ? 1u : 0u;
-        const uint32_t keep = (r5_on && a1a_st == A1A_ON && O4L_SET(x5a1_wt) && x5_act() == x5a1_wt && o4_cur == 1u && x5a1_on) ? 1u : 0u;   /* FX237: + 1643 */   /* FX232 R5: O4 bezi dal */
+        const uint32_t keep = (r5_on && a1a_st == A1A_ON && R5_SET(x5a1_wt) && x5_act() == x5a1_wt && o4_cur == 1u && x5a1_on) ? 1u : 0u;   /* FX247: jen Full REC */   /* FX237: + 1643 */   /* FX232 R5: O4 bezi dal */
         es_arm = 0; es_skip = 0; es_flow = 0; es_lost = 0; es_mis = 0; es_mab = 0; es_busy = 0; es_tmin = 0; es_tmax = 0; es_dst = 0;   /* FX246 */
         r5_dl = 0; r5_tc = 0; r5_rmstops = 0; r5_res = 0; r5_eng = 0; r5w_n = 0; r5w_id = 0xFFFFFFFFu; r5w_k = R5W_N; r5_xoffn = 0; r5_skipn = 0; r5_lskip = 0; r5_rbskip = 0; r5_ttlstop = 0; r5_cpend = 0; r5_tfl = 0; r5_sw = 0; r5_c4w = 0; r5_c4wsum = 0; r5_c4wmax = 0; r5_c4wto = 0; r5_tw = 0; r5_twmax = 0; r5_rdskip = 0; r5_bufskip = 0; r5_tear = 0; r5_trn = 0; r5_rdgive = 0; r5_dlgive = 0; r5_srcn = 0; r5_srcno = 0; r5_ch4 = 0; r5_v1 = 0; r5_twait = 0; r5cp_n = 0; r5cp_busy = 0;
         if (keep) { r2_act = 0; r2_ok = 0; r5_done = 0; r5_slr = 0; r5_rm = 1u; if (&crop_x5_a1rec) crop_x5_a1rec = 1; r5_keep = 1u; }   /* RAW strana do REC rezimu od dalsiho STOP (synchronne) */
