@@ -556,7 +556,7 @@ static volatile uint32_t __attribute__((used, section(".data"))) o4_ab = 0, o4_r
  * lean RD JEN kdyz readback 38024 lo = 0x1B1 (W a RD vzdy z tehoz snimku). Okno 383D4/DC, SSLT, pyramida, develop, te2, kopie beze zmeny. Paka o4l_ab (.data), pracovni build 0. */
 #define O4L_W  0x056301B7u   /* FX230: W 1760 (nasobek 16 px ⇒ radek 3080 B = 110 × 28 B, ≡ 0 mod 8) — FX229 W 1736 / 3038 B: RD nikdy nedojel [M], ukazatel stal presne na konci dat */
 #define O4L_RL 3080u
-static volatile uint32_t __attribute__((used, section(".data"))) o4l_ab = 1;
+static volatile uint32_t __attribute__((used, section(".data"))) o4l_ab = 2;   /* FX231: 2 = lean TRVALE ve Full 1639 (mimo REC, bez fazi/sond/vypisu; FX230 [M] RD 18,4 → 11,0 ms, obraz shodny); 1 = recon O/L (FX229/230); 0 = vyp */
 static volatile uint32_t o4l_req = 0, o4l_sw = 0, o4l_nl = 0, o4l_mis = 0, o4l_bad = 0, o4l_rdn = 0, o4l_rdsum = 0, o4l_rdmin = 0xFFFFFFFFu, o4l_rdmax = 0, o4l_rbf = 0xFFFFFFFFu, o4l_rbq = 0, o4l_rb[4];
 /* FX230: lean RD, ktery do STOP nedojel, se NEpocita do o4_unf (FX229: 24× ⇒ STOP 0x800 + o4_r1bad ⇒ zbytek zapnuti R2, serie O4L skoncila po 1 s faze L) — vlastni citac,
  * faze L se po 12 nedojetych vrati na O (stall). Ukazatel RD (C0F30A08) po 1 ms od startu ⇒ radky v case a konec dat i bez dokonceni RD (jen cteni). */
@@ -8057,7 +8057,7 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     r += snprintf(b + r, n - r, " | CZ4 test 3.5K (Canon/Zero/Off/Row+1) volba %d", &crop_x5_hiv ? (int)crop_x5_hiv : -1);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | R4a RD kazdy k-ty snimek on %d | A0 druhe dvere (conn0 UNPACK24 / IN-B) on %d", (int)r4a_on, (int)a0_on);
-    r += snprintf(b + r, n - r, " | FX230 O4L faze O/L Full 1639 (38024 %x, RD radek %d B) on %d", (unsigned)O4L_W, (int)O4L_RL, (int)o4l_ab);
+    r += snprintf(b + r, n - r, " | FX231 O4L Full 1639 lean (2 trvale, 1 recon O/L; 38024 %x, RD radek %d B) on %d", (unsigned)O4L_W, (int)O4L_RL, (int)o4l_ab);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | R4b1 v2 fiktivni RD za REC 1x1 STOP+2,9..8,9 ms (rezervace ve STOP x5), komprese ceka max 8 ms: on %d", (int)r4b1_on);
     if (r > n - 1) r = n - 1;
@@ -9007,7 +9007,7 @@ static void e11_go(uint32_t now, int run13)   /* start RD (drive telo e11_tick) 
     StartEDmac(E18_CH, 2);
     }
     if (c1_arm) c1_rdgo(e2_t0);   /* C1 */
-    if (o4l_ab && o4l_ph && x5a1_wt == 1639u && o4_barm == 4u && !o4l_hpon && !fx_pwr_ev) { o4l_hpon = 1u; o4l_si = 0u; o4l_inb = 0u; o4l_lastp = 0u; o4l_tgot = 0u; SetHPTimerAfterNow(1000, o4l_samp, o4l_samp, 0); }   /* FX230 O4L */
+    if (o4l_ab == 1u && o4l_ph && x5a1_wt == 1639u && o4_barm == 4u && !o4l_hpon && !fx_pwr_ev) { o4l_hpon = 1u; o4l_si = 0u; o4l_inb = 0u; o4l_lastp = 0u; o4l_tgot = 0u; SetHPTimerAfterNow(1000, o4l_samp, o4l_samp, 0); }   /* FX230 O4L */
     if (MEM(0xC0F04400u) & 1u) { if (ser_on && (ser_fl & SV_NO_CH4AB)) ser_ch4_seen++; else { AbortEDmac(4u); e38_ab++; } }   /* SER1 T3 */
     a1o_ev(4u, run13 ? 0u : 1u);   /* FX153: osa — start RD (spec 1 = ch13 timeout) */
     CZ9_EV(rd);
@@ -10497,7 +10497,7 @@ static void o4l_log(uint32_t now, uint32_t end)
 {
     static char b[520]; const uint32_t dt = now - o4l_ts, al = a1a_alloc() - o4l_s[3];
     snprintf(b, sizeof(b), "t=%d O4L faze %d %s%s | %d ms snimku %d | RD n %d min %d max %d prum %d us | lean RD %d mis %d bad %d prepnuti %d | rewind %d fail %d | alloc/s %d | ord ok %d bad %d geo_bad %d | 38024 prvni %x posl %x | RD rb 10 %x 14 %x 18 %x 1C %x | latch max %d us | slurp max %d us\n",
-             (int)now, (int)o4l_ph, (o4l_ph & 1u) ? "O (dnes, radek 5992 B)" : "L (lean W 1736, radek 3038 B)", end ? " (konec sezeni)" : "", (int)dt, (int)(e3_done - o4l_s[0]),
+             (int)now, (int)o4l_ph, o4l_ph == 7u ? "trvale L (lean W 1760, radek 3080 B)" : (o4l_ph & 1u) ? "O (dnes, radek 5992 B)" : "L (lean W 1760, radek 3080 B)", end ? " (konec sezeni)" : "", (int)dt, (int)(e3_done - o4l_s[0]),
              (int)o4l_rdn, o4l_rdmin == 0xFFFFFFFFu ? -1 : (int)o4l_rdmin, (int)o4l_rdmax, o4l_rdn ? (int)(o4l_rdsum / o4l_rdn) : -1,
              (int)(o4l_nl - o4l_s[7]), (int)(o4l_mis - o4l_s[8]), (int)(o4l_bad - o4l_s[9]), (int)o4l_sw,
              (int)(e6_rw - o4l_s[1]), (int)(e6_rw_fail - o4l_s[2]), dt ? (int)(al * 1000u / dt) : 0,
@@ -10522,6 +10522,12 @@ static void o4l_lcd(uint32_t hv)   /* FX229: LV buffer 720×480 UYVY ⇒ ML/LOGS
 }
 static void o4l_tick(uint32_t now)   /* a1a_tick ve stavu ON: 6 fazi O/L po 10 s (jen Full 1639 R1, mimo REC a menu, po 1 s a1), 1× za zapnuti; 1× vypis LCD ve 2. O a 2. L (+5 s) */
 {
+    if (o4l_ab == 2u) {   /* FX231: lean trvale — 1 radek logu za sezeni (faze 7, a1a_end); po 12 nedojetych lean RD v sezeni zpet na dnesni cteni (o4l_stl) */
+        if (x5a1_wt == 1639u && o4_cur == 1u && !o4l_ph) { o4l_ph = 7u; o4l_snap(now); }
+        if (o4l_ph == 7u && !o4l_stl && o4l_unf - o4l_s[10] >= 12u) o4l_stl = 1u;
+        o4l_req = (o4l_ph == 7u && x5a1_wt == 1639u && o4_cur == 1u && !RECORDING && !o4l_stl) ? 1u : 0u;
+        return;
+    }
     const uint32_t ok = (o4l_ab && !o4l_done && x5a1_wt == 1639u && o4_cur == 1u && e3_done >= 24u && !RECORDING && !gui_menu_shown()) ? 1u : 0u;
     if (!ok) { o4l_req = 0u; return; }
     if (!o4l_t0) { o4l_t0 = now | 1u; o4l_ph = 1u; o4l_req = 0u; o4l_snap(now); NotifyBox(3000, "O4L 1/6: lean OFF (today) - keep camera still"); return; }
