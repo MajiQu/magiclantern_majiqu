@@ -3506,9 +3506,9 @@ static uint32_t rc_val[32][6];
  * Runtime paka: hp_ab 1 = ABAB po klipech 1x3 (lichy klip ON, sudy OFF), hp_ab 0 = hp_def. */
 #define RQ_N 12u
 static struct { volatile uint32_t on, n, a[RQ_N], hit; } rq __attribute__((aligned(32)));
-static volatile uint32_t __attribute__((used, section(".data"))) hp_ab = 1;
+static volatile uint32_t __attribute__((used, section(".data"))) hp_ab = 0;   /* FX251: HP natrvalo (FX250 [M] ON med 2555 / max 2729 / 0 vadnych vs OFF 2645 / 2890 / 4 + ASSERT) */
 static volatile uint32_t __attribute__((used, section(".data"))) hp_def = 1;
-static volatile uint32_t hp_clip = 0;
+static volatile uint32_t hp_clip = 0, hp_log_on = 0, hp_log_n = 0, rs_tear = 0;   /* FX251: stav paky zachyceny pred vynulovanim (LVR az ~3 s po REC); roztrzene snimky za CELY klip */
 static uint8_t rc_rq[RC_N];
 static volatile uint32_t eng_rwin = 0;   /* FX250: zapisy EngDrvOut v okne za REC (engio_hook vraci hned, PL64) */
 /* FX250: okno STOP→START MIMO REC po sekundach (max, pocet > 2,6 ms, > 2,7 ms = wd_late, opakovani pyramidy) — 16 s pred REC do LVR */
@@ -4273,7 +4273,7 @@ static void sw_stop_wait(uint32_t *b)
     /* BETA5: cekani na RAW + abort JEN ZA REC. FIRE_ALPHA: po REC lag / po reinitu 1 s cisto pak lag — cekani/abort bezelo kazdy snimek
      * i mimo REC (MOD39+ bylo kvuli nahravani); nahled RAW nepotrebuje ⇒ mimo REC STOP list jako FIRE B1527. */
     if (!RECORDING) { sw_prev_nr++; rs_was = 0; return; }
-    if (!rs_was) { rs_was = 1; rs_n = 0; rs_sk = 0; sk_prev = 0; pm_n = 0; sw_p4clip = sw_pitch4; hp_clip++; rq.hit = 0; eng_rwin = 0; rq.on = hp_ab ? (hp_clip & 1u) : (hp_def ? 1u : 0u); }   /* FX250 HP: ABAB po klipech */   /* PL65: novy klip; PL71 pm; BPP1: roztec ch4 klipu */
+    if (!rs_was) { rs_was = 1; rs_n = 0; rs_sk = 0; sk_prev = 0; pm_n = 0; sw_p4clip = sw_pitch4; hp_clip++; rq.hit = 0; eng_rwin = 0; rs_tear = 0; hp_log_on = 0; hp_log_n = 0; rq.on = hp_ab ? (hp_clip & 1u) : (hp_def ? 1u : 0u); }   /* FX250 HP: ABAB po klipech */   /* PL65: novy klip; PL71 pm; BPP1: roztec ch4 klipu */
     rs_n++;
     /* MOD58: MOD57 zbyla 3× -3 = snimky, ktere nedobehly „cisty“ (fl 4 = ch4 bezi s ~30 r., fl 0 = ch4 skoncil PRED STOPem) —
      * v 5 bezich je normalni snimek VZDY fl=1 (bezi, dojede do 400 us); 0/4/8 jen v poruchovych sekvencich ⇒ i ty zahodit. */
@@ -4288,7 +4288,7 @@ static void sw_stop_wait(uint32_t *b)
      * RETEZ timeoutu (serie 8–26 snimku, CE -3). ⇒ necekat, hned abort (jako timeout) ⇒ START vcas ⇒ dalsi snimek cely. */
     if (r < LM->ch4_early) {
         uint32_t fl = 3u;
-        sw_to++; sw_early++;
+        sw_to++; sw_early++; rs_tear++;   /* FX251 */
         AbortEDmac(4);
         uint32_t ta = (uint32_t)get_us_clock();
         while ((MEM(0xC0F04400u) & 1u) && ((uint32_t)get_us_clock() - ta) < 200u) { }
@@ -4313,7 +4313,7 @@ static void sw_stop_wait(uint32_t *b)
     uint32_t fl = 1u;
     rg_trigger(to ? 1u : 0u);         /* MOD59 (TB MOD52 vypnuta) */
     if (to) {
-        sw_to++; fl |= 2u;
+        sw_to++; fl |= 2u; rs_tear++;   /* FX251 */
         /* MOD51 (MOD50 zmereno): po timeoutu ~45 r. RAW uz NETECE, ch4 by zustal bezet ⇒ mlv_lite ho prearmuje zivy ⇒
          * roztrzeny buffer 11–13 MB preteče slot ⇒ -3 v paru. Abort ⇒ cisty prearm; cena = spodek tohoto snimku stary. */
         AbortEDmac(4);
@@ -7594,9 +7594,9 @@ static void rl_write(uint32_t t0)
             if ((fr_f[i] & 2u) || (((fr_f[i] >> 4) & 0xFFFu) < LM->ch4_early)) nbad++; }
         uint32_t med = 0, p95 = 0, c = 0;
         for (uint32_t k = 0; k < 256u && nw; k++) { c += hh[k]; if (!med && c * 2u >= nw) med = 1500u + k * 10u + 5u; if (!p95 && c * 100u >= nw * 95u) { p95 = 1500u + k * 10u + 5u; break; } }
-        const uint32_t fs = fr_n ? fr_n : 1u;
-        n = snprintf(b, sizeof(b), "FX250 HP %d (klip %d, ABAB %d) | rychla vetev rov: listu %d, preskoceno %d (%d/100 sn) | EDO v okne za REC %d/100 sn | okno klipu med %d p95 %d max %d us (n %d, vadnych %d) | mimo REC 16 s pred REC (%d): max/s",
-                     (int)rq.on, (int)hp_clip, (int)hp_ab, (int)rq.n, (int)rq.hit, (int)(rq.hit * 100u / fs), (int)(eng_rwin * 100u / fs), (int)med, (int)p95, (int)wmax, (int)nw, (int)nbad, (int)ow_snap_ok);
+        const uint32_t fs = rs_n ? rs_n : (fr_n ? fr_n : 1u);   /* FX251: jmenovatel = vsechny snimky klipu (fr_* jen prvnich ~15 s) */
+        n = snprintf(b, sizeof(b), "FX250 HP %d (klip %d, ABAB %d, snimku klipu %d, roztrzenych v klipu %d) | rychla vetev rov: listu %d, preskoceno %d (%d/100 sn) | EDO v okne za REC %d/100 sn | okno prvnich %d sn med %d p95 %d max %d us (vadnych %d) | mimo REC 16 s pred REC (%d): max/s",
+                     (int)(rq.on | hp_log_on), (int)hp_clip, (int)hp_ab, (int)rs_n, (int)rs_tear, (int)(rq.n ? rq.n : hp_log_n), (int)rq.hit, (int)(rq.hit * 100u / fs), (int)(eng_rwin * 100u / fs), (int)nw, (int)med, (int)p95, (int)wmax, (int)nbad, (int)ow_snap_ok);
         static const char *const ow_nm[4] = { "", " | >2600/s", " | >2700/s", " | pyramida/s" };
         for (int q = 0; q < 4; q++) {
             if (q && n < (int)sizeof(b) - 24) n += snprintf(b + n, sizeof(b) - n, "%s", ow_nm[q]);
@@ -8557,7 +8557,7 @@ static void wd_step(uint32_t now, int sec)   /* BETA9: 5×/s registry, 1×/s sta
             ow_r[k][0] = (uint16_t)(om > 65535u ? 65535u : om); ow_r[k][1] = (uint16_t)ow_26; ow_r[k][2] = (uint16_t)late; ow_r[k][3] = (uint16_t)pyr_rep_s;
             ow_i++; ow_max = 0; ow_26 = 0;
             if (RECORDING) { if (!ow_snap_ok) { for (uint32_t j = 0; j < 16u; j++) for (int q = 0; q < 4; q++) ow_snap[j][q] = ow_r[(ow_i + j) & 15u][q]; ow_snap_ok = 1; } }
-            else { ow_snap_ok = 0; if (rq.n || rq.on) { rq.on = 0; rq.n = 0; } } }
+            else { ow_snap_ok = 0; if (rq.n || rq.on) { hp_log_on = rq.on; hp_log_n = rq.n; rq.on = 0; rq.n = 0; } } }
         uint32_t df = dv_full, dp = dv_part, dd = dv_drop, dox = dv_other; dv_full = dv_part = dv_drop = dv_other = 0;
         dv_s_full = df; dv_s_part = dp; dv_s_drop = dd; dv_s_other = dox;
         uint32_t fr = df + dp + dd + dox; frames_bad = (fr >= 10u && df * 2u < fr);   /* < 1/2 snimku celych */
