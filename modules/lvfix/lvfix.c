@@ -554,10 +554,15 @@ static volatile uint32_t __attribute__((used, section(".data"))) o4_ab = 0, o4_r
 /* FX229 O4L (memory research_2026_10_18_o4_rec/O4_LEAN_NAVRH.md): O4-lean K3 — vstup IN-A W 1736 (C0F38024 0x056301B1 pres crop_rec crop_x5_8024, zapis ve STOP x5 jako okno P1S)
  * + RD jen 3038 B z kazdeho radku (dnes cely radek 5992 B, IN-A z nej bere 1632 px) ⇒ RD ~½? Faze O/L po 10 s v jednom sezeni 1639 (6 fazi, zacina O), 1× za zapnuti;
  * lean RD JEN kdyz readback 38024 lo = 0x1B1 (W a RD vzdy z tehoz snimku). Okno 383D4/DC, SSLT, pyramida, develop, te2, kopie beze zmeny. Paka o4l_ab (.data), pracovni build 0. */
-#define O4L_W  0x056301B1u
-#define O4L_RL 3038u
+#define O4L_W  0x056301B7u   /* FX230: W 1760 (nasobek 16 px ⇒ radek 3080 B = 110 × 28 B, ≡ 0 mod 8) — FX229 W 1736 / 3038 B: RD nikdy nedojel [M], ukazatel stal presne na konci dat */
+#define O4L_RL 3080u
 static volatile uint32_t __attribute__((used, section(".data"))) o4l_ab = 1;
 static volatile uint32_t o4l_req = 0, o4l_sw = 0, o4l_nl = 0, o4l_mis = 0, o4l_bad = 0, o4l_rdn = 0, o4l_rdsum = 0, o4l_rdmin = 0xFFFFFFFFu, o4l_rdmax = 0, o4l_rbf = 0xFFFFFFFFu, o4l_rbq = 0, o4l_rb[4];
+/* FX230: lean RD, ktery do STOP nedojel, se NEpocita do o4_unf (FX229: 24× ⇒ STOP 0x800 + o4_r1bad ⇒ zbytek zapnuti R2, serie O4L skoncila po 1 s faze L) — vlastni citac,
+ * faze L se po 12 nedojetych vrati na O (stall). Ukazatel RD (C0F30A08) po 1 ms od startu ⇒ radky v case a konec dat i bez dokonceni RD (jen cteni). */
+static volatile uint32_t o4l_ph = 0, o4l_cur = 0, o4l_unf = 0, o4l_unfend = 0, o4l_stl = 0, o4l_end = 0, o4l_a0 = 0, o4l_b0 = 0;
+static volatile uint32_t o4l_hpon = 0, o4l_si = 0, o4l_inb = 0, o4l_lastp = 0, o4l_tgot = 0, o4l_r4 = 0, o4l_t4 = 0, o4l_r8 = 0, o4l_t8 = 0, o4l_rsn = 0;
+static volatile uint32_t o4l_tes = 0, o4l_ten = 0, o4l_temin = 0xFFFFFFFFu, o4l_temax = 0, o4l_temiss = 0;
 static volatile uint32_t o4_r1bad = 0, o4_cur = 0, o4_nses = 0, o4_barm = 0, o4_bsrc = 0, o4_sb = 0, o4_bfr = 0, o4_tA = 0, o4_bgap = 0, o4_rawb = 0, o4_rbn = 0;
 static volatile uint32_t o4_nfr = 0, o4_nA = 0, o4_nB = 0, o4_nBd = 0, o4_bskip = 0, o4_unf = 0, o4_geo_bad = 0, o4_cpdv = 0, o4_dumped = 0, o4_dumpn = 0, o4_rb[7];
 static volatile int32_t o4_c4[2][3];      /* ch4 (ML slurp snimku N+1) pri CBR RD: [0] konec bloku A (R2), [1] konec RD — radek RAW: posl., min, max */
@@ -8052,7 +8057,7 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     r += snprintf(b + r, n - r, " | CZ4 test 3.5K (Canon/Zero/Off/Row+1) volba %d", &crop_x5_hiv ? (int)crop_x5_hiv : -1);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | R4a RD kazdy k-ty snimek on %d | A0 druhe dvere (conn0 UNPACK24 / IN-B) on %d", (int)r4a_on, (int)a0_on);
-    r += snprintf(b + r, n - r, " | FX229 O4L faze O/L Full 1639 (38024 %x, RD radek %d B) on %d", (unsigned)O4L_W, (int)O4L_RL, (int)o4l_ab);
+    r += snprintf(b + r, n - r, " | FX230 O4L faze O/L Full 1639 (38024 %x, RD radek %d B) on %d", (unsigned)O4L_W, (int)O4L_RL, (int)o4l_ab);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | R4b1 v2 fiktivni RD za REC 1x1 STOP+2,9..8,9 ms (rezervace ve STOP x5), komprese ceka max 8 ms: on %d", (int)r4b1_on);
     if (r > n - 1) r = n - 1;
@@ -8707,6 +8712,21 @@ static uint32_t d4_c13[D4_N], d4_c14[D4_N], d4_rd[D4_N], d4_ply[D4_N], d4_c08[D4
 #define E18_CH 0x2Au   /* PLAY19: 0x28 pouziva Canon v LV (C0F05040=0xC kazdy snimek) ⇒ volny idx 14 (edmac-memcpy.c 5D3: read 0 5 7 11 14 15) */
 #define E18_BASE 0xC0F30A00u
 #define C1_TTLRD 0xC0F26900u   /* C1: baze TTL RD1 = edmac_read_chan 0x19 (edmac.c: bases[1] + 9 << 8) */
+static void o4l_samp(int last_expiry, void *priv)   /* FX230 O4L: ukazatel RD po ~1 ms od startu (jen cteni MMIO) ⇒ radky hotove v case + konec dat, i kdyz RD nehlasi dokonceni */
+{
+    (void)last_expiry; (void)priv;
+    if (fx_pwr_ev || !o4l_hpon) { o4l_hpon = 0u; return; }
+    const uint32_t p = MEM(E18_BASE + 8u) & 0x1FFFFFFFu, t = (uint32_t)get_us_clock() - e2_t0, nb = O4_NB, rs = 3u * x5a1_xb, k = o4l_si++;
+    if (!o4l_inb && o4l_lastp && p < o4l_lastp) o4l_inb = 1u;   /* skok off2b zpet ⇒ blok B */
+    o4l_lastp = p;
+    uint32_t r = o4l_inb ? nb + ((p >= o4l_b0 && rs) ? (p - o4l_b0) / rs : 0u) : ((p >= o4l_a0 && rs) ? (p - o4l_a0) / rs : 0u);
+    if (r > 2u * nb) r = 2u * nb;
+    if (k == 3u) { o4l_r4 += r; o4l_t4 += t; }
+    if (k == 7u) { o4l_r8 += r; o4l_t8 += t; o4l_rsn++; }
+    if (!o4l_tgot && o4l_inb && p >= o4l_end) { o4l_tgot = 1u; o4l_tes += t; o4l_ten++; if (t < o4l_temin) o4l_temin = t; if (t > o4l_temax) o4l_temax = t; }
+    if ((o4l_tgot && k >= 7u) || o4l_si >= 26u) { if (!o4l_tgot) o4l_temiss++; o4l_hpon = 0u; return; }
+    SetHPTimerAfterNow(1000, o4l_samp, o4l_samp, 0);
+}
 static void c1_samp(int last_expiry, void *priv)   /* C1: vzorek 1..3 po 1,5 ms od startu sondy (HP casovac, jen cteni) */
 {
     (void)last_expiry; (void)priv;
@@ -8987,6 +9007,7 @@ static void e11_go(uint32_t now, int run13)   /* start RD (drive telo e11_tick) 
     StartEDmac(E18_CH, 2);
     }
     if (c1_arm) c1_rdgo(e2_t0);   /* C1 */
+    if (o4l_ab && o4l_ph && x5a1_wt == 1639u && o4_barm == 4u && !o4l_hpon && !fx_pwr_ev) { o4l_hpon = 1u; o4l_si = 0u; o4l_inb = 0u; o4l_lastp = 0u; o4l_tgot = 0u; SetHPTimerAfterNow(1000, o4l_samp, o4l_samp, 0); }   /* FX230 O4L */
     if (MEM(0xC0F04400u) & 1u) { if (ser_on && (ser_fl & SV_NO_CH4AB)) ser_ch4_seen++; else { AbortEDmac(4u); e38_ab++; } }   /* SER1 T3 */
     a1o_ev(4u, run13 ? 0u : 1u);   /* FX153: osa — start RD (spec 1 = ch13 timeout) */
     CZ9_EV(rd);
@@ -9054,10 +9075,11 @@ static void e2_hook_in(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* engio:
             if (o4 && o4_cur == 1u) {   /* FX185 R1: 1 start, 2 dlazdice (xn 1, yn 0) — A O4_NB r. z sA, skok off2b, B O4_NB r. z sB [E o4_geom model R7]; ⚠️ DC1 D3 (xn 0 + yn, zaporny off3) dojel 2/48 */
                 const uint32_t i24 = (o4l_ab && x5a1_wt == 1639u && xb == 5992u && st == 3u) ? ((uint32_t)shamem_read(0xC0F38024u) & 0xFFFFu) : 0u, rl = (i24 == (O4L_W & 0xFFFFu)) ? O4L_RL : xb;   /* FX229 O4L: delka cteni podle IN-A W tohoto snimku */
                 if (o4l_ab && x5a1_wt == 1639u) { if (o4l_rbf == 0xFFFFFFFFu) o4l_rbf = (uint32_t)shamem_read(0xC0F38024u); if (rl != xb) o4l_nl++; if (o4l_req && rl == xb) o4l_mis++; if (!o4l_req && rl != xb) o4l_bad++; }
+                o4l_cur = (rl != xb) ? 1u : 0u; o4l_a0 = s2 & 0x1FFFFFFFu; o4l_b0 = o4_sb & 0x1FFFFFFFu; o4l_end = (o4_sb + (O4_NB - 1u) * st * xb + rl) & 0x1FFFFFFFu;   /* FX230 */
                 inf.xn = 1u; inf.xa = rl; inf.xb = rl; inf.ya = 0u; inf.yb = O4_NB - 1u; inf.off1b = xb * st - rl; inf.off1a = inf.off1b; inf.off2a = 0u; inf.yn = 0u; inf.off3 = 0u;   /* rl = xb ⇒ totez co driv (off1 xb·(st−1)) */
                 inf.off2b = (uint32_t)((int32_t)o4_sb - (int32_t)(s2 + (O4_NB - 1u) * st * xb + rl));   /* −11 777 416 = 0xFF4C4A78 (rl = xb); O4L rl 3038 ⇒ 0xFF4C5602 [E o4_lean_geom] */
                 o4_barm = 4u;
-            } else if (o4) { inf.yb = O4_NB - 1u; o4_bsrc = o4_sb; o4_bfr = e3_done; o4_barm = 1u; }   /* FX185 R2: blok A ted, blok B z CBR (o4_btick) */
+            } else if (o4) { o4l_cur = 0u; inf.yb = O4_NB - 1u; o4_bsrc = o4_sb; o4_bfr = e3_done; o4_barm = 1u; }   /* FX185 R2: blok A ted, blok B z CBR (o4_btick) */
         } else { x5a1_rd_bad++; e2_src = 0; e3_left = 1; e2_state = 2; return; }   /* mimo RAM ⇒ 1 prazdny snimek + normalni uklid (jako PLAY40) */
     }
     if (src && ps.on && hg == &hg_nat && hr_step > 1u) {   /* DC2: 1x3 klip v nativu — jen ctecka; geometrie Shreku/developu nativni */
@@ -9156,7 +9178,7 @@ static void e2_rollback(void)   /* STOP list kazdeho snimku testu */
             if (S >= 0x1000u && S < 0x40000000u && !(S & 3u)) { ser_mb[i][0] = MEM(S + 0xCCu); ser_mb[i][1] = MEM(S + 0xD0u); ser_mb[i][2] = MEM(S + 0x54u); }
             else ser_mb[i][0] = ser_mb[i][1] = ser_mb[i][2] = 0xDEADu; } }
         else d4_int[i] = 0u; }   /* FX154 F2 */
-    if (o4_barm) { if (x5_o4(x5_wm)) o4_evcap(); o4_unf++; o4_barm = 0u; }   /* FX190: zaznam */   /* FX185: RD O4 do STOP nedojel (R1 nebo blok B) */
+    if (o4_barm) { if (x5_o4(x5_wm)) o4_evcap(); if (o4l_cur) { o4l_unf++; if ((MEM(E18_BASE + 8u) & 0x1FFFFFFFu) == o4l_end) o4l_unfend++; } else o4_unf++; o4_barm = 0u; }   /* FX230: lean nedojel ⇒ vlastni citac (ne R1 vadne) */   /* FX190: zaznam */   /* FX185: RD O4 do STOP nedojel (R1 nebo blok B) */
     if (MEM(E18_BASE) & 1u) { AbortEDmac(E18_CH); e2_rdab++; }   /* ch 0x08 base C0F04800; FX166: citac */
     if (TB_ON() && e3_left <= 1u) { W(0xC0F3801Cu, 0x21u); W(0xC0F38088u, tbr_88()); W(0xC0F38080u, tbr_80()); W(0xC0F38090u, tbr_90()); W(0xC0F38094u, tbr_94()); }   /* SER17; PL87 nativ = ulozene */
     if (TA_ON()) {   /* SER15 T-A: ctecku stop; na poslednim snimku RCon8 zpet na RD 0x0B (jinak DEFM bez tabulky ⇒ zamrznuti jako PLAY19) */
@@ -10462,11 +10484,12 @@ static void a0_lwrite(void)   /* konec sezeni: ML/LOGS/A0L_<n>.BIN = hlavicka �
     a0_ln = 0;
 }
 /* ═══ FX229 O4L — faze O/L po 10 s v sezeni 1639 (6 fazi, 1× za zapnuti) ═══ */
-static uint32_t o4l_t0 = 0, o4l_ph = 0, o4l_ts = 0, o4l_done = 0, o4l_dat = 0, o4l_dmask = 0, o4l_s[10];
+static uint32_t o4l_t0 = 0, o4l_ts = 0, o4l_done = 0, o4l_dat = 0, o4l_dmask = 0, o4l_s[12];
 static void o4l_snap(uint32_t now)
 {
     o4l_ts = now; o4l_s[0] = e3_done; o4l_s[1] = e6_rw; o4l_s[2] = e6_rw_fail; o4l_s[3] = a1a_alloc(); o4l_s[4] = a1t_ord_ok; o4l_s[5] = a1t_ord_bad; o4l_s[6] = o4_geo_bad;
-    o4l_s[7] = o4l_nl; o4l_s[8] = o4l_mis; o4l_s[9] = o4l_bad;
+    o4l_s[7] = o4l_nl; o4l_s[8] = o4l_mis; o4l_s[9] = o4l_bad; o4l_s[10] = o4l_unf; o4l_s[11] = o4l_unfend;
+    o4l_r4 = 0; o4l_t4 = 0; o4l_r8 = 0; o4l_t8 = 0; o4l_rsn = 0; o4l_tes = 0; o4l_ten = 0; o4l_temin = 0xFFFFFFFFu; o4l_temax = 0; o4l_temiss = 0; o4l_stl = 0;
     o4l_rdn = 0; o4l_rdsum = 0; o4l_rdmin = 0xFFFFFFFFu; o4l_rdmax = 0; o4l_rbf = 0xFFFFFFFFu; o4l_rbq = 3u; for (int q = 0; q < 4; q++) o4l_rb[q] = 0;
     r4a_latmax = 0; r4a_slmax = 0;
 }
@@ -10480,6 +10503,13 @@ static void o4l_log(uint32_t now, uint32_t end)
              (int)(e6_rw - o4l_s[1]), (int)(e6_rw_fail - o4l_s[2]), dt ? (int)(al * 1000u / dt) : 0,
              (int)(a1t_ord_ok - o4l_s[4]), (int)(a1t_ord_bad - o4l_s[5]), (int)(o4_geo_bad - o4l_s[6]),
              (unsigned)o4l_rbf, (unsigned)shamem_read(0xC0F38024u), (unsigned)o4l_rb[0], (unsigned)o4l_rb[1], (unsigned)o4l_rb[2], (unsigned)o4l_rb[3], (int)r4a_latmax, (int)r4a_slmax);
+    a1a_put(b);
+    const uint32_t dr = o4l_r8 - o4l_r4, dtt = o4l_t8 - o4l_t4;
+    snprintf(b, sizeof(b), "  O4L faze %d ukazatel: RD nedojel %d (ukazatel na konci dat %d) stall %d | radku @%d us %d, @%d us %d (n %d) => %d radku/10 ms | konec dat prum %d min %d max %d us (n %d, nedosazeno %d)\n",
+             (int)o4l_ph, (int)(o4l_unf - o4l_s[10]), (int)(o4l_unfend - o4l_s[11]), (int)o4l_stl,
+             o4l_rsn ? (int)(o4l_t4 / o4l_rsn) : -1, o4l_rsn ? (int)(o4l_r4 / o4l_rsn) : -1, o4l_rsn ? (int)(o4l_t8 / o4l_rsn) : -1, o4l_rsn ? (int)(o4l_r8 / o4l_rsn) : -1, (int)o4l_rsn,
+             (dtt >= 10u && o4l_r8 >= o4l_r4) ? (int)(dr * 1000u / (dtt / 10u)) : -1,
+             o4l_ten ? (int)(o4l_tes / o4l_ten) : -1, o4l_temin == 0xFFFFFFFFu ? -1 : (int)o4l_temin, (int)o4l_temax, (int)o4l_ten, (int)o4l_temiss);
     a1a_put(b);
 }
 static void o4l_lcd(uint32_t hv)   /* FX229: LV buffer 720×480 UYVY ⇒ ML/LOGS/O4LLCD_<hv>.YUV (0 = faze O, 1 = faze L); rl_task, fio_ok, mimo REC (jako a0_lcd) */
@@ -10496,6 +10526,7 @@ static void o4l_tick(uint32_t now)   /* a1a_tick ve stavu ON: 6 fazi O/L po 10 s
     if (!ok) { o4l_req = 0u; return; }
     if (!o4l_t0) { o4l_t0 = now | 1u; o4l_ph = 1u; o4l_req = 0u; o4l_snap(now); NotifyBox(3000, "O4L 1/6: lean OFF (today) - keep camera still"); return; }
     if (o4l_dat && now - o4l_dat >= 5000u) { const uint32_t hv = (o4l_ph & 1u) ? 0u : 1u; o4l_dat = 0; if (!(o4l_dmask & (1u << hv))) { o4l_dmask |= 1u << hv; o4l_lcd(hv); } }
+    if (o4l_req && o4l_unf - o4l_s[10] >= 12u) { o4l_req = 0u; o4l_stl++; NotifyBox(2500, "O4L %d/6: lean RD stall - OFF", (int)o4l_ph); }   /* FX230: 12 nedojetych ⇒ zbytek faze O (mereni ukazatelem uz ma vzorky) */
     const uint32_t ph = 1u + (now - o4l_t0) / 10000u;
     if (ph == o4l_ph) return;
     o4l_log(now, 0u);
