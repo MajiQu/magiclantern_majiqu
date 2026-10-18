@@ -606,6 +606,11 @@ static volatile uint32_t __attribute__((used, section(".data"))) r5_c4p = 1;
 static volatile uint32_t r5_c4w = 0, r5_c4wsum = 0, r5_c4wmax = 0, r5_c4wto = 0;
 static volatile uint32_t __attribute__((used, section(".data"))) r5_xoff = 1;   /* FX240 */
 static volatile uint32_t r5_xoffn = 0;
+/* FX241 (FX234–240 [M]: 7/7 visicich kompresi bezelo jeste pri dalsim STOP, 0 z ostatnich): kdyz TTL pri STOP za REC bezi, v dalsim snimku NIC do C0F37/C0F08 —
+ * rollback bez 08060/37270/08070, latch bez e2_hookA (snimek a1 vynechan, SSLT zive), lean W ne, bez rezervace. Paka r5_ttlg (.data). */
+static volatile uint32_t __attribute__((used, section(".data"))) r5_ttlg = 1;
+static volatile uint32_t r5_skipn = 0, r5_lskip = 0, r5_rbskip = 0, r5_ttlstop = 0;
+static inline uint32_t r5_ttl_on(void) { return (&mlvl_ttl[0] != 0 && mlvl_ttl[0]) ? 1u : 0u; }
 /* FX238 hlidac TTL (FX236 [M]: komprese #5 visela, prestoze RAW snimku byl cely a nas RD skoncil pred jejim startem): kdyz TTL za REC bezi > 36 ms, 2 snimky stavu
  * (A ve STOP, B o 3 ms pozdeji): TTL cteni 0x19 / zapis 0x11 (stav, prectene/zapsane B, delka), nas RD 0x2A, ch4, kopie 0x1D/0x21, SSLT ch13/14, DSUNPACK 08060, krizovy 37270.
  * Vstup stoji (0x19 ukazatel se nehybe, 0x11 pod limitem) ⇒ TTL nedostava data; vystup na konci bufferu ⇒ preteceni (nekomprimovatelne). Jen cteni MMIO. */
@@ -4088,7 +4093,8 @@ static void sw_stop_wait(uint32_t *b)
         if (r5_keep && !r5_dl && &mlvl_rx && &mlvl_ry && mlvl_rx > 0 && mlvl_ry > 0) {   /* FX232: termin komprese = STOP + 44,6 ms − T_c − 0,7 ms (T_c ≈ 1,8 + 5,17 ms/Mpx [M FX214]) */
             const uint32_t kp = (uint32_t)mlvl_rx * (uint32_t)mlvl_ry / 1000u; r5_tc = 1800u + kp * 517u / 100u;
             { const uint32_t tcl = r5_tc + r5_tc / 16u; r5_dl = (tcl + 4000u < 44600u) ? 44600u - 1000u - tcl : 1u; } if (r5_dl > 30000u) r5_dl = 30000u; }   /* FX233: T_c ×1,06 + 1 ms (FX232 [M] 2.39 T_c 25,9 vs odhad 24,85) */
-        const uint32_t r5res = (r5_keep && x5a1_on && e3_left > 1u && r5_dl >= 3000u) ? 1u : 0u;   /* FX232: RD tohoto snimku pobezi ⇒ komprese pocka na jeho konec */
+        if (r5_ttlg && r5_keep && r5_ttl_on()) { r5_skipn = 1u; r5_ttlstop++; }   /* FX241: komprese jeste bezi ⇒ dalsi snimek bez a1 (zadne zapisy C0F37/C0F08) */
+        const uint32_t r5res = (r5_keep && x5a1_on && e3_left > 1u && r5_dl >= 3000u && !r5_skipn) ? 1u : 0u;   /* FX232: RD tohoto snimku pobezi ⇒ komprese pocka na jeho konec */
         if ((r4b1_on || r5res) && r4b_sem && &crop_cm_norec && crop_cm_norec && !fx_pwr_ev) {   /* R4b1 v2: fiktivni RD snimku = STOP + 2,9 … 8,9 ms (komprese predchoziho snimku ceka) */
             r4b_arm++; r4b_pend = 1; if (r5res) r5_res++;
             if ((uint32_t)SetHPTimerAfterNow(r5res ? (int)r5_dl : 8900, r4b_tick, r4b_tick, 0) & 1u) { r4b_hpbad++; r4b_pend = 0; }
@@ -4128,7 +4134,7 @@ static void sw_stop_wait(uint32_t *b)
             else if (e2_state == 3u && e2_rows_i < 4u) e2_rows_after[e2_rows_i++] = dv_lastrows;
             if (r5_rm) { r5_done = r5_slr; if (!a1p_on && !a1h_on) r5_rmstops++; }   /* FX232: snimek N je v cili posledniho slurpu; REC rezim RAW potvrzen (P/H vraceny) */
             if (a1s_req) { if (&crop_x5_a1win) crop_x5_a1win = 1; a1s_req = 0; a1s_tarm = (uint32_t)get_us_clock(); e2_arm = 1; }   /* FX166 P1S: okno a1 + start v TEMZE haku (pravidlo 7) */
-            if (o4l_ab && O4L_SET(x5a1_wt) && &crop_x5_8024 && !a1_8024 && !x5_live8024) { const int v = (o4l_req && (!RECORDING || r5_keep) && e3_left > 1u) ? (int)O4L_W : 0; if (crop_x5_8024 != v) { crop_x5_8024 = v; o4l_sw++; } }   /* FX229 O4L: IN-A W od dalsiho snimku (crop_rec v okne STOP→START, jako okno P1S) */
+            if (o4l_ab && O4L_SET(x5a1_wt) && &crop_x5_8024 && !a1_8024 && !x5_live8024) { const int v = (o4l_req && (!RECORDING || r5_keep) && e3_left > 1u && !r5_skipn) ? (int)O4L_W : 0; if (crop_x5_8024 != v) { crop_x5_8024 = v; o4l_sw++; } }   /* FX229 O4L: IN-A W od dalsiho snimku (crop_rec v okne STOP→START, jako okno P1S) */
         }
         return;
     }
@@ -8981,6 +8987,7 @@ static void e2_hookA(void)   /* engio: pred zapisem C0F380F0=0 (latch) */
 {
     if (e2_arm != 1u || !e6_first) return;   /* PLAY6: az po prvnim previnuti */
     if (MEM(0x0002D324u + 0x18u) != 0u) return;                 /* jen LV rezim s vystupem A */
+    if (r5_skipn || (r5_ttlg && r5_keep && RECORDING && r5_ttl_on())) { r5_skipn = 0; r5_lskip++; { r5t_t *e = r5_trc(); if (e) e->fl |= 4u; } return; }   /* FX241: TTL bezi ⇒ tento snimek bez a1 (e2_arm zustava 1) */
     if (x5a1_on) {   /* FX166: 1. snimek a1 = stin okna (P1S: y1 30, jinak cekat snimek); kazdy snimek latch od STOP x5 (v1_ts) */
         uint32_t tn = (uint32_t)get_us_clock();
         if (e3_done == 0u && !a1s_ok) {
@@ -9338,8 +9345,9 @@ static void e2_rollback(void)   /* STOP list kazdeho snimku testu */
     /* PLAY6: abort-only (PLAY4d) nahrazen previnutim ch13/14 na zastaveni SSLT (e6_rewind) */
     if (a0_fb == 5u || a0_fb == 7u) { W(0xC0F08BC0u, 0u); W(0xC0F08BB8u, 0u); if (a0_70sv == 1u) W(0xC0F37070u, a0_37070); a0_b5n++;
         if (a0_fb == 7u) { W(0xC0F08074u, 0u); W(0xC0F05020u, 0u); a0_b7n++; } }   /* B7: + UNPACK24 necinny a conn 0 odpojeny jako A (dalsi snimek e2_hookA + ConnectRead znovu) */   /* A0 B5: stop seznam UNPACK24 (ROM FFA203A4) pred 08070 stop; e2_hookA ho dalsi snimek znovu nastavi */
-    W(0xC0F08060u, 0x80000000u); W(0xC0F37270u, 0x80000000u);
-    W(0xC0F08070u, 0x80000000u); W(0xC0F38808u, 0); W(0xC0F38804u, 0x80000000u); W(0xC0F38860u, 0);
+    if (r5_ttlg && r5_keep && RECORDING && r5_ttl_on()) r5_rbskip++;   /* FX241: TTL bezi ⇒ C0F37/C0F08 nechat (08060/37270 zastavene uz po RD — FX240) */
+    else { W(0xC0F08060u, 0x80000000u); W(0xC0F37270u, 0x80000000u); W(0xC0F08070u, 0x80000000u); }
+    W(0xC0F38808u, 0); W(0xC0F38804u, 0x80000000u); W(0xC0F38860u, 0);
     e2_rb_t = (uint32_t)get_us_clock();
     e2_state = 3;
     {   uint32_t d = e2_rd_n ? e2_rd_t - e2_t0 : 0xFFFFFFFFu;
@@ -11019,7 +11027,7 @@ static void r0_rec_cbr(uint32_t ev, void *ctx, void *hdr)   /* MLV_REC_EVENT_PRE
         r0_mode = x5_act() | ((&crop_preset_index ? (uint32_t)crop_preset_index : 99u) << 16);
         r0_was = (a1a_st == A1A_ON || a1a_st == A1A_STOP) ? 1u : 0u;
         const uint32_t keep = (r5_on && a1a_st == A1A_ON && O4L_SET(x5a1_wt) && x5_act() == x5a1_wt && o4_cur == 1u && x5a1_on) ? 1u : 0u;   /* FX237: + 1643 */   /* FX232 R5: O4 bezi dal */
-        r5_dl = 0; r5_tc = 0; r5_rmstops = 0; r5_res = 0; r5_eng = 0; r5w_n = 0; r5w_id = 0xFFFFFFFFu; r5w_k = R5W_N; r5_xoffn = 0; r5_cpend = 0; r5_tfl = 0; r5_sw = 0; r5_c4w = 0; r5_c4wsum = 0; r5_c4wmax = 0; r5_c4wto = 0; r5_tw = 0; r5_twmax = 0; r5_rdskip = 0; r5_bufskip = 0; r5_tear = 0; r5_trn = 0; r5_rdgive = 0; r5_dlgive = 0; r5_srcn = 0; r5_srcno = 0; r5_ch4 = 0; r5_v1 = 0; r5_twait = 0; r5cp_n = 0; r5cp_busy = 0;
+        r5_dl = 0; r5_tc = 0; r5_rmstops = 0; r5_res = 0; r5_eng = 0; r5w_n = 0; r5w_id = 0xFFFFFFFFu; r5w_k = R5W_N; r5_xoffn = 0; r5_skipn = 0; r5_lskip = 0; r5_rbskip = 0; r5_ttlstop = 0; r5_cpend = 0; r5_tfl = 0; r5_sw = 0; r5_c4w = 0; r5_c4wsum = 0; r5_c4wmax = 0; r5_c4wto = 0; r5_tw = 0; r5_twmax = 0; r5_rdskip = 0; r5_bufskip = 0; r5_tear = 0; r5_trn = 0; r5_rdgive = 0; r5_dlgive = 0; r5_srcn = 0; r5_srcno = 0; r5_ch4 = 0; r5_v1 = 0; r5_twait = 0; r5cp_n = 0; r5cp_busy = 0;
         if (keep) { r2_act = 0; r2_ok = 0; r5_done = 0; r5_slr = 0; r5_rm = 1u; if (&crop_x5_a1rec) crop_x5_a1rec = 1; r5_keep = 1u; }   /* RAW strana do REC rezimu od dalsiho STOP (synchronne) */
         r0_hold = 1u; r0_tprep = t0 | 1u; r0_trec = 0; r0_npre++;
         /* min. 150 ms (> 1 tik rl_task): a1a_begin rozpracovany v rl_task by jinak nastavil ON az po nasem testu; pak cekat na STOP (duvod 8192 → hak → a1a_end) */
@@ -11055,8 +11063,8 @@ static void r0_log(uint32_t now)   /* 1 radek po klipu 1x1 (rl_task, mimo REC a 
     FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
     r0_nlog++; FIO_WriteFile(f, b, (size_t)n); FIO_CloseFile(f);
     {   static char c[640]; uint32_t a[16]; for (int q = 0; q < 16; q++) a[q] = (&mlvl_a38[0] != 0) ? mlvl_a38[q] : 0u;   /* FX232: R5 + R5-0 (1. neshoda VIDF) */
-        int m = snprintf(c, sizeof(c), "  R5 O4 za REC: on %d keep pri PREPARING %d | engio za REC %d | DSUNPACK stop po RD %d (paka %d) | ch4 cekani pred slurpem n %d prum %d max %d us timeout %d | RD cekal na slurp %d (paka %d) na TTL %d (max STOP+%d us) vynechan TTL %d buffer %d roztrzen %d | REC rezim STOPu %d cekani %d ms (to %d) | T_c odhad %d us termin STOP+%d us | rezervace %d, komprese pustena RD %d / terminem %d | zdroj RD cil slurpu %d bez %d | ch4 bezel pri RD (bez abortu) %d V1 %d | kopie 0x1D/0x21 %d busy %d zamek %d | A3803 neshod %d: slot %d ptr %x size %d st %d fn %d hdr fn %d bs %d fc %d t %d | sous %x %d / %x %d | fs %x %x\n",
-                     (int)r5_on, (int)(r5_res ? 1 : 0), (int)r5_eng, (int)r5_xoffn, (int)r5_xoff, (int)r5_c4w, r5_c4w ? (int)(r5_c4wsum / r5_c4w) : 0, (int)r5_c4wmax, (int)r5_c4wto, (int)r5_sw, (int)r5_aslr, (int)r5_tw, (int)r5_twmax, (int)r5_rdskip, (int)r5_bufskip, (int)r5_tear, (int)r5_rmstops, (int)r0_wait, (int)r5_twait, (int)r5_tc, (int)r5_dl, (int)r5_res, (int)r5_rdgive, (int)r5_dlgive, (int)r5_srcn, (int)r5_srcno,
+        int m = snprintf(c, sizeof(c), "  R5 O4 za REC: on %d keep pri PREPARING %d | engio za REC %d | TTL bezi pri STOP %d ⇒ snimek bez a1 %d, rollback bez C0F37/08 %d (paka %d) | DSUNPACK stop po RD %d (paka %d) | ch4 cekani pred slurpem n %d prum %d max %d us timeout %d | RD cekal na slurp %d (paka %d) na TTL %d (max STOP+%d us) vynechan TTL %d buffer %d roztrzen %d | REC rezim STOPu %d cekani %d ms (to %d) | T_c odhad %d us termin STOP+%d us | rezervace %d, komprese pustena RD %d / terminem %d | zdroj RD cil slurpu %d bez %d | ch4 bezel pri RD (bez abortu) %d V1 %d | kopie 0x1D/0x21 %d busy %d zamek %d | A3803 neshod %d: slot %d ptr %x size %d st %d fn %d hdr fn %d bs %d fc %d t %d | sous %x %d / %x %d | fs %x %x\n",
+                     (int)r5_on, (int)(r5_res ? 1 : 0), (int)r5_eng, (int)r5_ttlstop, (int)r5_lskip, (int)r5_rbskip, (int)r5_ttlg, (int)r5_xoffn, (int)r5_xoff, (int)r5_c4w, r5_c4w ? (int)(r5_c4wsum / r5_c4w) : 0, (int)r5_c4wmax, (int)r5_c4wto, (int)r5_sw, (int)r5_aslr, (int)r5_tw, (int)r5_twmax, (int)r5_rdskip, (int)r5_bufskip, (int)r5_tear, (int)r5_rmstops, (int)r0_wait, (int)r5_twait, (int)r5_tc, (int)r5_dl, (int)r5_res, (int)r5_rdgive, (int)r5_dlgive, (int)r5_srcn, (int)r5_srcno,
                      (int)r5_ch4, (int)r5_v1, (int)r5cp_n, (int)r5cp_busy, (int)r5cp_lkfail,
                      (int)a[0], (int)a[1], (unsigned)a[2], (int)a[3], (int)a[4], (int)a[5], (int)a[6], (int)a[7], (int)a[8], (int)a[9], (unsigned)a[10], (int)a[11], (unsigned)a[12], (int)a[13], (unsigned)a[14], (unsigned)a[15]);
         if (m > (int)sizeof(c) - 1) m = (int)sizeof(c) - 1;
