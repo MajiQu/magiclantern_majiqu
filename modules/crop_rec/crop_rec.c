@@ -2365,6 +2365,12 @@ static void x5_win_write(void)
     else
             EngDrvOutLV(0xC0F38024, crop_x5_8024 ? (uint32_t)crop_x5_8024 : (uint32_t)(0x5630357 + reg_8024));   /* FX161: paka B (jen krok a1 testeru) */
 }
+/* FX242 (lvfix FX241 [M] + HLAVNI_POZNATEK_35k_blikani_slurp_blanking): 3.3K blanking po HEAD3 jen 223 r. (4,39 ms ⇒ proud dalsiho snimku ~3,9 ms po STOP); za REC s nahledem
+ * Full REC prijde slurp ML 2,6–5,4 ms ⇒ ch4 zacne uprostred proudu ⇒ posunuty RAW (mozaika), ch4 pri STOP kratky. Jako CZ11 ve 3.5K: v sade 1643 (Full REC) a zaznamu
+ * <= 1400 r. (2.39/2.35) cist o crop_33k_cut radku mene (6804 hi + HEAD3) ⇒ blanking 223 + cut r. (120 ⇒ 6,8 ms). mlv_lite centruje zaznam na kratsi aktivni oblast
+ * (o cut/2 r. vys). Paka RAM, 0 = beze zmeny. */
+volatile int crop_33k_cut = 120;
+static inline int k5_cut(void) { return (crop_33k_cut > 0 && crop_33k_cut <= 400 && crop_x5_w == 1643 && crop_x5_rec && (crop_x5_rec & 0xFFFF) <= 1400) ? (crop_33k_cut & ~1) : 0; }
 static inline uint32_t reg_override_zoom_fps_33k(uint32_t reg, uint32_t old_val)
 {
     int timerA = 472 + reg_6008 + crop_x5_ta;    /* X5L1q: tester (0 = beze zmeny) */
@@ -2382,10 +2388,10 @@ static inline uint32_t reg_override_zoom_fps_33k(uint32_t reg, uint32_t old_val)
     switch (reg)
     {
         case 0xC0F06804:
-            return 0x76a01c3 + reg_6804_width + (reg_6804_height << 16);
+            return 0x76a01c3 + reg_6804_width + (reg_6804_height << 16) - ((uint32_t)k5_cut() << 16);   /* FX242 */
 
         case 0xC0F0713c:
-            return 0x76a + reg_713c;
+            return 0x76a + reg_713c - (uint32_t)k5_cut();   /* FX242: HEAD3 = vyska cteni */
 
         case 0xC0F07150:   /* X5L1t: TEST HEAD4 (SetParam) — jen kdyz tester nastavi crop_x5_h4 (nativ x5 0x538; mez < 08184 0x563) */
             if (crop_x5_h4 >= 0x538 && crop_x5_h4 <= 0x562) return (uint32_t)crop_x5_h4;

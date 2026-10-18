@@ -1078,7 +1078,8 @@ extern int __attribute__((weak)) crop_x5_test_t(int w, int ta, int tb);   /* X5L
 extern int __attribute__((weak)) crop_x5_ta;
 extern volatile int __attribute__((weak)) crop_edo_once, crop_edo_n1, crop_edo_skip;
 extern volatile int __attribute__((weak)) crop_a1_hold, crop_a1_live;   /* FX170 I2: crop_rec zada stop a1 / lvfix hlasi bezici a1 */
-extern volatile int __attribute__((weak)) crop_x5_a1rec;   /* FX232 R5: okno a1 (y 30) i za REC */
+extern volatile int __attribute__((weak)) crop_x5_a1rec;
+extern volatile int __attribute__((weak)) crop_33k_cut;   /* FX242: crop_rec — 3.3K Full REC 2.39/2.35 cist o N r. mene (blanking pro slurp) */   /* FX232 R5: okno a1 (y 30) i za REC */
 extern volatile int __attribute__((weak)) crop_x5_8024, crop_x5_hy1, crop_x5_a1win;   /* FX161 paka B, FX162 TEST y1 okna (crop_rec) */   /* FX157 L1 (crop_rec): zapisy okna jednou za hak engio_write */
 static void x5at_put(const char *t);   /* FX157: dopredna deklarace (definice nize) */
 extern int GetBatteryLevel(void);      /* FX157: hlavicka testeru (extern i u FX95 nize) */
@@ -8168,6 +8169,7 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX185 O4 sada 1639 %d ABAB %d rd %d dump %d PH0 %d", x5w_find(1639u) ? 1 : 0, (int)o4_ab, (int)o4_rd, (int)o4_dump, (int)ph0_on);
     r += snprintf(b + r, n - r, " | FX239 K5 sada 1643 %d (Preview Full REC, krok RD %d, blok %d r., x5rc %d) LCD V varianta %d (0 kod 9 x2, 1 frakce x2, 2/3 bez kodu 9 V 1:1) | Full REC: REC s nahledem jen 2.39/2.35", x5w_find(1643u) ? 1 : 0, (int)o4p_of(1643u)->st, (int)o4p_of(1643u)->h, (int)(x5rc_find(1643u, (3264u << 16) | 1836u) ? 1 : 0), (int)k5_lcdv);
+    r += snprintf(b + r, n - r, " | FX242 3.3K Full REC 2.39/2.35 cteni -%d r. (blanking pro slurp)", &crop_33k_cut ? (int)crop_33k_cut : -1);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX186 pyramida 1639 FIRE %d (A %x B %x)", (int)o4_pyr, (unsigned)pya_A[0], (unsigned)pya_B[0]);
     if (r > n - 1) r = n - 1;
