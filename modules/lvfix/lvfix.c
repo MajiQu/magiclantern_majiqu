@@ -564,8 +564,11 @@ static inline const o4p_t *o4p_of(uint32_t w) { return (w == 1799u) ? &o4p_tab[1
 static const o4p_t *volatile o4q = &o4p_tab[0];   /* sada O4 beziciho a1 sezeni (nastavi a1a_begin; te2 radky pripravuje o4p_of(volba) driv, nez sada bezi) */
 static inline uint32_t x5_o4(uint32_t w) { return (w == 1639u || w == 1799u || w == 1643u) ? 1u : 0u; }   /* FX237: + K5 1643 */
 #define O4L_SET(w) ((w) == 1639u || (w) == 1643u)   /* FX237: sady s O4-lean (W 1760, radek 3080 B; 1799 = 3.5K bez lean) */
-/* FX237 K5: LCD svisle (368 → 404/405) — 0 = V kod 9 (×2) + frakce (navrh B, vychozi), 1 = jen frakce zvetseni ×2·vn/vdn (zaloha A), 2 = bez V skalovani 720×368 (zaloha C, nouze) */
-static volatile uint32_t __attribute__((used, section(".data"))) k5_lcdv = 0;
+/* FX237 K5: LCD svisle (368 → 404/405) — 0 = V kod 9 (×2) + frakce (navrh B), 1 = jen frakce zvetseni ×2·vn/vdn (zaloha A), 2 = bez V skalovani 720×368 (zaloha C, nouze)
+ * FX239: vychozi 3 = BEZ kodu 9, V 1:1 (bypass 11308/11310/11314 = 0, jako Half FX181 [M]) pro VSECHNY radky 1643 — FX238 [M]: s kodem 9 displej zaseknuty.
+ * Zmenseni nejde nikde: DEV radky orezu = zaznam/5, LCD cil = zaznam·720/sirka (3.3K 0,2206·zaznam) ⇒ vzdy zvetseni ×1,10+ ⇒ C = 720 × orez (pomer 3.3K −9 %, 3K −14 %,
+ * 2.8K −20 %, 2.5K −29 %) [E gen_k5_rc_c.py 13 radku 0 assertu, 118B0 = 720 × orez]. 3 = 2 + x5t_out (pruhy/histogram) = skutecna vyska. */
+static volatile uint32_t __attribute__((used, section(".data"))) k5_lcdv = 3;
 static volatile uint32_t k5_lcdv_n = 0;
 static volatile uint32_t __attribute__((used, section(".data"))) cz_dump = 0;   /* CZ3: 1× vypis LCD ve 3.5K (cz_lcd_dump u ph0_tick); CZ12: VYP (~4 MB na kartu za zapnuti) */
 static volatile uint32_t cz_dumped = 0, cz_dumpn = 0;
@@ -8156,7 +8159,7 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     r += snprintf(b + r, n - r, " | FX183 Half dump %d | FX184 Half LCD 720x372", (int)h1d_on);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX185 O4 sada 1639 %d ABAB %d rd %d dump %d PH0 %d", x5w_find(1639u) ? 1 : 0, (int)o4_ab, (int)o4_rd, (int)o4_dump, (int)ph0_on);
-    r += snprintf(b + r, n - r, " | FX237 K5 sada 1643 %d (Preview Full REC, krok RD %d, blok %d r., x5rc %d) LCD V varianta %d (0 kod 9 x2, 1 frakce x2, 2 bez)", x5w_find(1643u) ? 1 : 0, (int)o4p_of(1643u)->st, (int)o4p_of(1643u)->h, (int)(x5rc_find(1643u, (3264u << 16) | 1836u) ? 1 : 0), (int)k5_lcdv);
+    r += snprintf(b + r, n - r, " | FX239 K5 sada 1643 %d (Preview Full REC, krok RD %d, blok %d r., x5rc %d) LCD V varianta %d (0 kod 9 x2, 1 frakce x2, 2/3 bez kodu 9 V 1:1) | Full REC: REC s nahledem jen 2.39/2.35", x5w_find(1643u) ? 1 : 0, (int)o4p_of(1643u)->st, (int)o4p_of(1643u)->h, (int)(x5rc_find(1643u, (3264u << 16) | 1836u) ? 1 : 0), (int)k5_lcdv);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX186 pyramida 1639 FIRE %d (A %x B %x)", (int)o4_pyr, (unsigned)pya_A[0], (unsigned)pya_B[0]);
     if (r > n - 1) r = n - 1;
@@ -10994,6 +10997,11 @@ static const char *r0_rec_no(void)   /* NULL = REC v 1x1 povolen; jinak hlaska (
     const int c35 = (a == 0u && &crop_preset_index && crop_preset_index == 5 && lv_dispsize == 5) ? 1 : 0;   /* 3.5K Centre */
     if (a != 1635u && a != 1637u && !c35 && !(r5_on && O4L_SET(a))) return "1x1 REC test: Preview Fast, Half, Full or Full REC (3.5K: Centre)";   /* FX237: + Full REC 1643 */   /* FX232: + Full 1639 (R5) */
     if (!mlvl_rec_cf()) return "1x1 REC test: needs CF card (RAW video: Preferred card OFF/CF)";
+    if (a == 1643u) {   /* FX239: Full REC (K5) — REC s nahledem jen v siroke obrazovce (16:9 T_c ~33 ms se s RD nevejde [M FX232/233]) */
+        const uint32_t rq = (&crop_x5_rec_req && crop_x5_rec_req) ? (uint32_t)crop_x5_rec_req : 0u;
+        const uint32_t rw = rq ? (rq >> 16) : (&mlvl_rx && mlvl_rx > 0) ? (uint32_t)mlvl_rx : 0u, rh = rq ? (rq & 0xFFFFu) : (&mlvl_ry && mlvl_ry > 0) ? (uint32_t)mlvl_ry : 0u;
+        if (!rw || !rh || rh * 100u > rw * 45u) return "Full REC: REC preview only in 2.39/2.35";
+    }
     return 0;
 }
 static void r0_rec_cbr(uint32_t ev, void *ctx, void *hdr)   /* MLV_REC_EVENT_PREPARING (1<<7) / STOPPED (1<<3) */
