@@ -782,6 +782,24 @@ static void x5cp_kick_o4p(uint32_t po, uint32_t taw)   /* FX188: buffer po + cas
     x5cp_pitch = o4q->wpb; x5cp_src = b + (O4_H + 2u * O4_M) * o4q->wpb; x5cp_dst = b + o4q->cpw; x5cp_x = 0u; x5cp_w = o4q->cpw; x5cp_h = O4_H;   /* 1639 +0x415800 → +3264, 3264 B × 608; CZ3 1799 +0x444000 → +3584, 3584 B × 576 (w·h mod 16 = 0) */
     x5cp_req_t = (uint32_t)get_us_clock(); x5cp_busy = 1; a1t_kne++; give_semaphore(x5cp_sem);
 }
+/* FX253 (18.10.): HP casovace retezu nahledu S KONTROLOU NAVRATU. FX190/FX252 [M]: „RD nezacal“ 0,3 % snimku mimo REC / 2,2 % za REC = spodek prave pulky
+ * 1 snimek stary (FX190 README H_NOSTART; user „prava strana zpomali + horizontalni trhnuti vpravo“). FX190 #1 navrat 0x15 = OVERRUN (src/timer.h); retez e11 se
+ * nastavuje znovu az ~74×/snimek z preruseni a navrat se nekontroloval ⇒ 1 OVERRUN = RD toho snimku nikdy nezacne. Pri chybe 2 pokusy s +100 us, pak obsluha HNED
+ * (cas uz uplynul). Paka hpk_on (.data) 0 = puvodni chovani. Citace kumulativne (FX252 KOPIE R radek): [0] e11 RD, [1] o4_etick kopie R, [2] e38, [3] cz10. */
+static volatile uint32_t __attribute__((used, section(".data"))) hpk_on = 1;
+static volatile uint32_t hpk_ovr[4], hpk_err[4], hpk_now[4], hpk_last = 0;
+static volatile int hpk_depth = 0;
+static void hpk_arm(int us, timerCbr_t cb, int k)
+{
+    if (!hpk_on) { SetHPTimerAfterNow(us, cb, cb, 0); return; }
+    for (int i = 0; i < 3; i++) {
+        const uint32_t r = (uint32_t)SetHPTimerAfterNow(us, cb, cb, 0);
+        if (!(r & 1u)) return;
+        hpk_last = r; if (r == 0x15u) hpk_ovr[k]++; else hpk_err[k]++;
+        us += 100;
+    }
+    if (hpk_depth < 2) { hpk_depth++; hpk_now[k]++; cb(0, 0); hpk_depth--; }   /* casovac nejde nastavit ⇒ obsluha hned */
+}
 /* FX188 casna kopie (sezeni B): HP casovac od AW sel 0xD developu k (O4) — ceka, az vystup developu (ch 0x0A) dobehne, pak kopie R bloku hned (~15–20 ms drive nez z e2_hook_in k+1).
  * Hotovo = kanal stoji a (byl viden v behu nebo ukazatel za r. 1200 bufferu). Max 60 × 300 us. Po vypinaci / mimo a1 / za REC nic (pravidlo 1). */
 static void o4_etick(int last_expiry, void *priv)
@@ -791,7 +809,7 @@ static void o4_etick(int last_expiry, void *priv)
     uint32_t b = ((o4_epo & 1u) ? DEVB_BASE_X5 : DEVA_BASE_X5) + 0x2000u, run = MEM(0xC0F04A00u) & 1u, p = (MEM(0xC0F04A08u) & 0x1FFFFFFFu) | 0x40000000u;
     if (run) o4_erun = 1u;
     if (run || !(o4_erun || (p >= b + (2u * O4_H + 2u * O4_M - 64u) * o4q->wpb && p < b + 0x880000u))) {   /* CZ3: konec vystupu − 64 r. (1639: 1200 r. × 6528 jako drive) */
-        if (++o4_etry < 60u) { SetHPTimerAfterNow(300, o4_etick, o4_etick, 0); return; }
+        if (++o4_etry < 60u) { hpk_arm(300, o4_etick, 1); return; }   /* FX253 */
         o4_eto++; return;
     }
     if (o4_etry > o4_etmax) o4_etmax = o4_etry;
@@ -5892,7 +5910,7 @@ static void pya_apply(uint32_t *regs, volatile uint32_t *cnt)
                 if (t == 1u) woff = (xe->wp - xe->wd) * 2u;
                 a1t_dq[po][t]++; x5_cur_t = t; x5_cur_po = po; a1t_taw = (uint32_t)get_us_clock();
                 if (xe->at == 2u) for (int k = 0; k < 5; k++) o4_job[k] = *(volatile uint32_t *)(0x46690u + 4u * (uint32_t)k);   /* FX186 readback: adresy L0..L4, ktere develop cte */
-                if (xe->at == 2u && t == 0u && o4_ck && x5cp_alive && !fx_pwr_ev && (!RECORDING || r5_keep)) { o4_epo = po; o4_etaw = a1t_taw; o4_etry = 0; o4_erun = 0; SetHPTimerAfterNow(1000, o4_etick, o4_etick, 0); }   /* FX188 B */
+                if (xe->at == 2u && t == 0u && o4_ck && x5cp_alive && !fx_pwr_ev && (!RECORDING || r5_keep)) { o4_epo = po; o4_etaw = a1t_taw; o4_etry = 0; o4_erun = 0; hpk_arm(1000, o4_etick, 1); }   /* FX253 */   /* FX188 B */
             }
             if (cnt == &pya_gr_n && xe->at && x5_cur_t <= 1u) {   /* FX173 pasivne: LCD (GetRead sel 0xD) cte buffer — bezi prave kopie DO nej? (H_COPYLATE) */
                 uint32_t b = ((pool == 0x50000000u) ? DEVB_BASE_X5 : DEVA_BASE_X5) + 0x2000u, d = (uint32_t)get_us_clock() - a1t_taw;
@@ -8302,7 +8320,7 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     r += snprintf(b + r, n - r, " | FX243 zaznam na miste nahledu (mlv_lite sy + cut/2) | termin komprese od STOP+%d us", (int)r5_dlb);
     r += snprintf(b + r, n - r, " | FX246 ES early slurp %d (brana %d ret %d site %x, termin min %d us, 16:9 Full REC s nahledem %d) | FX247 REC s nahledem jen Full REC (1643/1803)", (int)r5_es, (int)es_ok, es_ret, (unsigned)es_site, (int)r5_dlmin, (int)(r5_es && es_ok && r5_es169));
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | FX250 HP rychla vetev rov za REC 1x3 (ABAB po klipech %d, jinak %d; lichy klip ON), PL64 engio za REC hned 1, okno mimo REC po s -> LVR | FX252 CM53 cache adtg mimo REC ABAB %d (%d s/faze, crop_rec %d) + rozklad kopie R", (int)hp_ab, (int)hp_def, (int)cm_ab, (int)CM_PH_S, &crop_aclive ? 1 : 0);
+    r += snprintf(b + r, n - r, " | FX250 HP rychla vetev rov za REC 1x3 (ABAB po klipech %d, jinak %d; lichy klip ON), PL64 engio za REC hned 1, okno mimo REC po s -> LVR | FX252 CM53 cache adtg mimo REC ABAB %d (%d s/faze, crop_rec %d) + rozklad kopie R | FX253 HP casovace s kontrolou navratu %d", (int)hp_ab, (int)hp_def, (int)cm_ab, (int)CM_PH_S, &crop_aclive ? 1 : 0, (int)hpk_on);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX244 3.5K Full REC sada 1803 %d (krok RD %d, blok %d r., lean 38024 %x / %d B, x5rc %d) cteni -%d r. navic (blanking pro slurp)", x5w_find(1803u) ? 1 : 0, (int)o4p_of(1803u)->st, (int)o4p_of(1803u)->h, (unsigned)O4L_W35, (int)O4L_RL35, x5rc_find(1803u, (3520u << 16) | 1472u) ? 1 : 0, &crop_35k_cut ? (int)crop_35k_cut : -1);
     if (r > n - 1) r = n - 1;
@@ -9259,7 +9277,7 @@ static void e38_tick(int last_expiry, void *priv)
     if ((!e38_on && !e38_cont) || fx_pwr_ev) { e38_loop = 0; return; }   /* FX152: + pravidlo 1 */
     e38_tk++;   /* FX154: tiky e38 (cena v okne Stop→Start) */
     if (MEM(0xC0F04400u) & 1u) { if (RECORDING || r5_rm) r5_ch4++; else if (ser_on && (ser_fl & SV_NO_CH4AB)) ser_ch4_seen++; else { AbortEDmac(4u); e38_ab++; } }   /* SER1 T3; FX232: za REC ch4 = zaznam ⇒ nikdy abort */
-    if (e38_cont || ++e38_n < 30u) SetHPTimerAfterNow(200, e38_tick, e38_tick, 0); else { e38_on = 0; e38_loop = 0; }
+    if (e38_cont || ++e38_n < 30u) hpk_arm(200, e38_tick, 2); else { e38_on = 0; e38_loop = 0; }   /* FX253 */
 }
 static void e11_go(uint32_t now, int run13);
 static void cz10_slurp(void)   /* ze slr_hook (uloha vsync ML): RD cekajici na slurp ⇒ start */
@@ -9279,18 +9297,18 @@ static void e11_tick(int last_expiry, void *priv)
     if (fx_pwr_ev) return;   /* FX152 (R10 §2.2 bod 5, pravidlo 1): po 1. udalosti vypinace zadny start RD ani prevzbrojeni casovace */
     uint32_t now = (uint32_t)get_us_clock();
     int run13 = (MEM(0xC0F26300u) & 1u) != 0;
-    if (!run13 && now - e11_t < 4000u && e2_state == 2u) { e11_n++; SetHPTimerAfterNow(50, e11_tick, e11_tick, 0); return; }
+    if (!run13 && now - e11_t < 4000u && e2_state == 2u) { e11_n++; hpk_arm(50, e11_tick, 0); return; }   /* FX253 */
     if (e2_state != 2u) return;
     if (cz10_b && !cz10_sl && cz8_tstop && now - cz8_tstop < 3800u) {   /* CZ10 B: RD az ve slr_hook (po slurpu ML) */
         cz10_r13 = run13 ? 1u : 0u; cz10_pend = 1u;
-        SetHPTimerAfterNow((int)(3800u - (now - cz8_tstop)), cz10_tick, cz10_tick, 0);
+        hpk_arm((int)(3800u - (now - cz8_tstop)), cz10_tick, 3);   /* FX253 */
         return;
     }
     if (r5_cpend) {   /* FX234 H_CONN/H_BUF: RD za REC */
         const uint32_t ttl = (&mlvl_ttl[0] != 0) ? mlvl_ttl[0] : 0u, ds = now - r0_tstop;
         r5t_t *e = r5_trc();
-        if (r5_aslr && slr_n == r5_slrn0 && ds < 5000u) { if (!(r5_tfl & 32u)) { r5_sw++; r5_tfl |= 32u; if (e) e->fl |= 32u; } SetHPTimerAfterNow(100, e11_tick, e11_tick, 0); return; }   /* FX235: RD az po slurpu ML (vsync mlv_lite + slurp bez naseho RD na sbernici) */
-        if (ttl && ds < 22000u) { if (!(r5_tfl & 16u)) { r5_tw++; r5_tfl |= 16u; if (e) e->fl |= 16u; } SetHPTimerAfterNow(100, e11_tick, e11_tick, 0); return; }
+        if (r5_aslr && slr_n == r5_slrn0 && ds < 5000u) { if (!(r5_tfl & 32u)) { r5_sw++; r5_tfl |= 32u; if (e) e->fl |= 32u; } hpk_arm(100, e11_tick, 0); return; }   /* FX235: RD az po slurpu ML (vsync mlv_lite + slurp bez naseho RD na sbernici) */
+        if (ttl && ds < 22000u) { if (!(r5_tfl & 16u)) { r5_tw++; r5_tfl |= 16u; if (e) e->fl |= 16u; } hpk_arm(100, e11_tick, 0); return; }
         r5_cpend = 0;
         const uint32_t bufc = (slr_n != r5_slrn0 && r5_slr == r5_done) ? 1u : 0u;
         if (ttl || bufc) {   /* snimek bez RD: SSLT bez dat ⇒ ve STOP rollback + rewind (jako R4a); komprese uz necekat */
@@ -9327,7 +9345,7 @@ static void e11_go(uint32_t now, int run13)   /* start RD (drive telo e11_tick) 
     if (MEM(0xC0F04400u) & 1u) { if (RECORDING || r5_rm) r5_ch4++; else if (ser_on && (ser_fl & SV_NO_CH4AB)) ser_ch4_seen++; else { AbortEDmac(4u); e38_ab++; } }   /* SER1 T3; FX232: za REC ch4 = zaznam ⇒ nikdy abort */
     a1o_ev(4u, run13 ? 0u : 1u);   /* FX153: osa — start RD (spec 1 = ch13 timeout) */
     CZ9_EV(rd);
-    if (!A1F()) { e38_n = 0; e38_on = 1; if (!e38_loop) { e38_loop = 1; SetHPTimerAfterNow(200, e38_tick, e38_tick, 0); } }   /* PLAY38 (PLAY40: jediny timer); FX154 F1: a1_fast bez e38 */
+    if (!A1F()) { e38_n = 0; e38_on = 1; if (!e38_loop) { e38_loop = 1; hpk_arm(200, e38_tick, 2); } }   /* PLAY38 (PLAY40: jediny timer); FX154 F1: a1_fast bez e38 */
     if (d4_n == 10u && !e32_n && !A1F()) { e32_t0 = e2_t0; e32_src = e2_src; e32_on = 1; SetHPTimerAfterNow(500, e32_tick, e32_tick, 0); }   /* PLAY32; FX154 F2 */
 }
 static void e2_hook_in(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* engio: C0F42000=1 (po Canon enables); FX156: telo, obal e2_hook nize */
@@ -9430,7 +9448,7 @@ static void e2_hook_in(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* engio:
         ConnectReadEDmac(E18_CH, 8u);
         SetEDmac(E18_CH, (void *)src, &inf, 0x1000);
         e11_t = (uint32_t)get_us_clock(); e11_n = 0;
-        SetHPTimerAfterNow(50, e11_tick, e11_tick, 0);
+        hpk_arm(50, e11_tick, 0);   /* FX253 */
         e2_state = 2;
         if (d4_n < D4_N) e7_regs(e7_st[d4_n]);
         return;
@@ -9448,7 +9466,7 @@ static void e2_hook_in(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* engio:
     if (ser_on && (ser_fl & (SV_DEC3 | SV_DEC2 | SV_DEC3S))) { dc_rb[0] = shamem_read(E18_BASE + 0x0Cu); dc_rb[1] = shamem_read(E18_BASE + 0x14u); dc_rb[2] = shamem_read(E18_BASE + 0x28u); }   /* R7: pasivne */
     /* PLAY33: +4 bit12 (p7=2, EEKO FUN_01e02d34); 0x20000 = fakticky 0 (StartEDmac prepise b16..18) */
     e11_t = (uint32_t)get_us_clock(); e11_n = 0;
-    o4_hpr = (uint32_t)SetHPTimerAfterNow(50, e11_tick, e11_tick, 0); if (o4_hpr & 1u) o4_hpbad++;   /* FX190: navrat (DryOS chyba = bit 0) */   /* PLAY11: start az po StartEDmac(0x13) Canonem (poradi EEKO 1ad9a) */
+    o4_hpr = (uint32_t)SetHPTimerAfterNow(50, e11_tick, e11_tick, 0); if (o4_hpr & 1u) { o4_hpbad++; if (hpk_on) { if (o4_hpr == 0x15u) hpk_ovr[0]++; else hpk_err[0]++; hpk_arm(150, e11_tick, 0); } }   /* FX253: chyba ⇒ znovu / hned */   /* FX190: navrat (DryOS chyba = bit 0) */   /* PLAY11: start az po StartEDmac(0x13) Canonem (poradi EEKO 1ad9a) */
     e2_state = 2;
     if (d4_n < D4_N && !A1F()) e7_regs(e7_st[d4_n]);   /* FX154 F2 */
     if (d4_n == 10u && !A1F()) e7_block(2);
@@ -9873,7 +9891,7 @@ static int ser_var_begin(const ser_var_t *v)   /* 0 = LV neni pripraveno (nic ne
     /* zbrojeni jako PLAY43 (rl_task E2 blok), bez dumpu */
     e7_idx = -1;
     e10_fill();
-    e38_cont = 1; if (!e38_loop) { e38_loop = 1; SetHPTimerAfterNow(200, e38_tick, e38_tick, 0); }
+    e38_cont = 1; if (!e38_loop) { e38_loop = 1; hpk_arm(200, e38_tick, 2); }
     msleep(100);
     int have_src;
     if (v->fl & SV_EXT_SRC) { e39_buf = ser_ext; have_src = (ser_ext != 0); }   /* SER2 D4 */
@@ -11035,6 +11053,9 @@ static void o4_log(void)   /* FX188: radky O4 / RAW2 / kopie + PH0 — za STOP a
         {   static char c5[720];   /* FX252 rozklad kopie R */
             int m = snprintf(c5, sizeof(c5), "t=%d FX252 KOPIE R: kopii %d | probuzeni max %d (>5 ms %d) | zamek max %d | EDMAC max %d (>5 ms %d) | CBR->uloha max %d (>5 ms %d) | zavod pravy %d / pozdni probuzeni %d | bez kopie zadana %d / nezadana %d (vynech. develop bezi %d, skip %d) | nejhorsi [t ms wake/lock/edma/post kick-po-AW fl]:",
                              (int)get_ms_clock(), (int)cpx_n, (int)cpx_wmax, (int)cpx_w5, (int)cpx_lmax, (int)cpx_emax, (int)cpx_e5, (int)cpx_pmax, (int)cpx_p5, (int)o4_race_t, (int)o4_race_l, (int)o4_nocp_k, (int)o4_nocp_s, (int)o4_cpdv, (int)x5cp_skip);
+            m += snprintf(c5 + m, sizeof(c5) - m, " | FX253 HP casovace (kumul., paka %d): OVERRUN e11 %d kopie %d e38 %d cz10 %d | chyba %d %d %d %d | hned %d %d %d %d | posl %x |",
+                          (int)hpk_on, (int)hpk_ovr[0], (int)hpk_ovr[1], (int)hpk_ovr[2], (int)hpk_ovr[3], (int)hpk_err[0], (int)hpk_err[1], (int)hpk_err[2], (int)hpk_err[3],
+                          (int)hpk_now[0], (int)hpk_now[1], (int)hpk_now[2], (int)hpk_now[3], (unsigned)hpk_last);
             for (int i = 0; i < 6 && m < (int)sizeof(c5) - 64; i++) if (cpx_w[i].t) m += snprintf(c5 + m, sizeof(c5) - m, " [%d %d/%d/%d/%d %d %d]", (int)cpx_w[i].t, (int)cpx_w[i].wake, (int)cpx_w[i].lock, (int)cpx_w[i].edma, (int)cpx_w[i].post, (int)cpx_w[i].kaw, (int)cpx_w[i].fl);
             if (m > (int)sizeof(c5) - 2) m = (int)sizeof(c5) - 2;
             c5[m++] = '\n'; c5[m] = 0;
@@ -12436,7 +12457,7 @@ static void rl_task(void *unused)
                   { char fn[32]; uint32_t sz; int i; for (i = 0; i < 100; i++) { snprintf(fn, sizeof(fn), "ML/LOGS/LVE%02d.TXT", i); if (FIO_GetFileSize(fn, &sz) != 0) break; }
                     e7_idx = i < 100 ? i : -1; e7_vn = e7_dn = 0; e7_t0 = now; e7_tv = now; for (int w = 0; w < 4; w++) e7_bt[w] = 0; e7_post = 0; }
                   e10_fill();
-                  e38_cont = 1; if (!e38_loop) { e38_loop = 1; SetHPTimerAfterNow(200, e38_tick, e38_tick, 0); } msleep(100); if (!e39_fill()) NotifyBox(3000, "PLAY40: bez RAW bufferu");
+                  e38_cont = 1; if (!e38_loop) { e38_loop = 1; hpk_arm(200, e38_tick, 2); } msleep(100); if (!e39_fill()) NotifyBox(3000, "PLAY40: bez RAW bufferu");
                   e7_vsave(e7_t0);                                                    /* PLAY7: V0 = LCD pred testem */
                   pf_base_pre = pf_take(pf_pre); e7_dsave(pf_base_pre, e7_t0); pf_have = 1; RegisterEDmacCompleteCBR(E18_CH, e2_rd_done, 0); e2_rows_i = 0; e3_left = E3_FRAMES; e3_done = 0; d4_n = 0; d4_ply0 = ply_calls; e3_rdmin = 0xFFFFFFFFu; e3_rdmax = 0; e2_arm = 1; e2_menu = 0; e2_mt = 0; }
           }
