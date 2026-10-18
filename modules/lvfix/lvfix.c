@@ -1149,7 +1149,7 @@ static volatile uint32_t r4a_k = 1, r4a_fc = 0, r4a_sk = 0, r4a_rds = 0, r4a_rdd
  * [K] (lossless.c 0x30001; ROM ffa02f28 = MEM(C0F05000 + 4·conn) = idx kanalu: 0x2A = 0xE, 0x19 = 0x7). Mimo REC v Half 1637: 40 sond po 0,5 s, faze ABAB po 10;
  * mlv_lite (compress_task) zkomprimuje 1 snimek RAW bufferu ML (= totez cteni jako za REC) se startem A = hned po startu RD (soubezne), B = po e2_rd_done (seriove = „RD prvni“).
  * Vzorky RD 0x2A / TTL RD 0x19 (ukazatel, bezi) + C0F05024 pri startu a po 1,5 / 3 / 4,5 ms. 1× za zapnuti, radek do BOOTFIX za fazi. Paka c1_on (.data), za REC nikdy. */
-static volatile uint32_t __attribute__((used, section(".data"))) c1_on = 1;
+static volatile uint32_t __attribute__((used, section(".data"))) c1_on = 0;   /* FX228: 0 — C1 zmeren [M FX227], v pracovnim buildu VYP */
 extern int __attribute__((weak)) mlvl_c1_probe(void);
 extern volatile uint32_t __attribute__((weak)) mlvl_c1[12];
 static void *c1_sem = 0;
@@ -3514,7 +3514,7 @@ static volatile uint32_t r0_sln = 0, r0_slmin = 0, r0_slmax = 0, r0_sllate = 0, 
  * FX227 v2: FX226 [M] „cekala prum 9 us“ = mereni NEPLATNE — (1) pocitaci semafor nastradal give ze snimku pred 1. kompresi (arm 213 / komprese 195), (2) CBR_VSYNC
  * (mlv_lite posle kompresi) bezi PRED raw_lv_vsync (slurp; state-object.c r. 83/87) ⇒ casovac od slurpu startoval az po zacatku komprese. Ted: rezervace ve STOP x5
  * (r4b_pend, jako c1_res v R4b2), konec fiktivniho RD = STOP + 8,9 ms (RD a1 startuje ~2,9 ms po STOP [M] + 6 ms); give jen kdyz komprese opravdu ceka (r4b_wait pod cli). */
-static volatile uint32_t __attribute__((used, section(".data"))) r4b1_on = 1;
+static volatile uint32_t __attribute__((used, section(".data"))) r4b1_on = 0;   /* FX228: 0 — R4b1 v2 podezrely z ASSERT mlv_lite 3803 [M FX227]; komprese za REC bez cekani jako FX225 */
 static void *r4b_sem = 0;
 static volatile uint32_t r4b_arm = 0, r4b_give = 0, r4b_hpbad = 0, r4b_n = 0, r4b_sum = 0, r4b_max = 0, r4b_to = 0, r4b_pend = 0, r4b_wait = 0, r4b_nw = 0;
 /* BPP1 (16.10.2026): roztec ch4 z deskriptoru slurpu (SetEDmac(4) xb = raw_info.pitch) — driv pevne 0xE38 = 2080 · 14/8 ⇒ s nekomprimovanym
