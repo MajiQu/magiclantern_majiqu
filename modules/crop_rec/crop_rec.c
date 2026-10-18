@@ -2313,6 +2313,7 @@ volatile int crop_x5_hy1 = 0;
  * crop_a1_hold / crop_a1_live = rozhrani pro automat lvfix (FX170 I2): crop_a1_hold 1 = a1 nespoustet / zastavit (od otevreni ML menu do konce zoom bounce po jeho zavreni
  * (polling lv_dirty) a pred kazdym restartem LV / zoomem crop_rec); crop_a1_live 1 = lvfix prave smeruje HW cestu a1. Hold vychozi 1: po startu prijde zoom bounce lv_dirty (CM9). */
 volatile int crop_x5_a1win = 0, crop_a1_hold = 1, crop_a1_live = 0;
+volatile int crop_x5_a1rec = 0;   /* FX232 R5 (lvfix): a1 bezi i za REC ⇒ okno a1 (y 30) i za REC */
 /* FX178 (user 16.10.): crop_zm = rezim zoomu z celeho zaberu (nativni Canon 5× / 10×, sada 0, indikator zoomu videt) — od lupy v celem zaberu (lvfix crop_zm_req) do navratu
  * pres x1; crop_menu_run 1 = a1 bezi i pod ML menu (zadny hold pri otevreni) a po zavreni menu v 1x1 bez zmeny zadny zoom bounce (jako 1x3 FIRE). Citace crop_zm_n/t, crop_nb_n. */
 volatile int crop_zm = 0, crop_zm_req = 0, crop_zm_n = 0, crop_zm_t = 0, crop_menu_run = 1, crop_nb_n = 0, crop_zm_done = 0, crop_zm_xreq = 0, crop_zm_xn = 0, crop_zm_xt = 0;   /* FX180: crop_zm_xreq = lupa v 10× (lvfix) ⇒ rovnou 10× → 5× */
@@ -2354,7 +2355,7 @@ static void x5_win_write(void)
          * a1 (RD krok 3 z RAM, r0 −49 / −69) = okno r. 0 ↔ RAW 50 / 30 ⇒ cely zaznam. Senzor 1:1 v prepro 0..1379 ⇒ okno uvnitr; 38024 beze zmeny (paka B vyse). */
         if (ws == 1634 || ws == 1635 || ws == 1636 || ws == 1637 || ws == 1639 || ws == 1641 || ws == 1795 || ws == 1799) {   /* CZ3: + 3.5K Full h 1216 (zive y1 44 jako 1639 ⇒ konec 1268 < HEAD4 1336) */   /* CZ1: + 3.5K h 592 (zive y1 554 ⇒ konec 1154 < HEAD4 1336) */   /* FX191: + 2K h 1184 */   /* FX172: 1636 = vyska 1635 (V624); FX181: 1637 h 400; FX185: 1639 h 1280 */
             /* FX185 O4 (PLAN §1/§7): hh 1288 ⇒ a1 y 30..1318 (< HEAD4 1336), zive y1 44 (554 + 1288 > IN-A 1380; konec 1332 < HEAD4) — zive faze v zone SMO FIFO (FX163: y1 60/120 ⇒ ~24/s, LV zije) */
-            int hh = (ws == 1634 ? 608 : ws == 1637 ? 400 : ws == 1639 ? 1280 : ws == 1641 ? 1184 : ws == 1795 ? 592 : ws == 1799 ? 1216 : 624) + 8, y1 = (crop_x5_a1win && !RECORDING) ? 30 : (crop_x5_hy1 > 30 && crop_x5_hy1 + hh <= 1346) ? (crop_x5_hy1 & ~1) : ((ws == 1639 || ws == 1799) ? 44 : ws == 1641 ? 144 : 554);   /* FX191: 2K zive y1 144 (konec 1336 = HEAD4) */   /* FX168: a1 y1 30 (lvfix) / TEST y1 / zive 554 (drive 0 = 30) */
+            int hh = (ws == 1634 ? 608 : ws == 1637 ? 400 : ws == 1639 ? 1280 : ws == 1641 ? 1184 : ws == 1795 ? 592 : ws == 1799 ? 1216 : 624) + 8, y1 = (crop_x5_a1win && (!RECORDING || crop_x5_a1rec)) ? 30 : (crop_x5_hy1 > 30 && crop_x5_hy1 + hh <= 1346) ? (crop_x5_hy1 & ~1) : ((ws == 1639 || ws == 1799) ? 44 : ws == 1641 ? 144 : 554);   /* FX191: 2K zive y1 144 (konec 1336 = HEAD4) */   /* FX168: a1 y1 30 (lvfix) / TEST y1 / zive 554 (drive 0 = 30) */
             yh1 = 0x8000 + y1; yh2 = yh1 + hh;
         }
             EngDrvOutLV(0xc0f383d4, ((uint32_t)yh1 << 16) + 0x8000 + x1 + reg_83d4);   /* y1 554, x1 297 (X5C1) */

@@ -433,6 +433,7 @@ extern WEAK_FUNC(ret_0) int lvfix_c1_sync(uint32_t ms);    /* lvfix C1 (FX227): 
 /* lvfix C1 (FX227): sonda konfliktu read conn 1 MIMO REC — 1 snimek lossless TTL (slot 0, RAW buffer ML) na pozadani lvfix; 0 pozadavku, 1 hotovo, 2 T_c us,
  * 3 velikost B, 4 chyb, 5 C0F05024 pred TTL, 6 po TTL, 7 sync (0 ok / 1 termin / 2 bez lvfix), 8 cas startu TTL (us), 9 cas konce */
 volatile uint32_t mlvl_c1[12] = { 0 };
+volatile uint32_t mlvl_a38[16] = { 0 };   /* lvfix FX232 R5-0: 1. neshoda VIDF frameNumber (ASSERT 3803) — [0] pocet, [1..15] slot/ptr/size/status/fn/hdr fn/hdr bs/frame_count/ms/sousedi/fs */
 #define MLVL_C1_MSG 0x7FFE0000u
 static GUARDED_BY(LiveViewTask) int fullsize_buffer_pos = 0;        /* which of the full size buffers (double buffering) is currently in use */
 
@@ -3569,6 +3570,7 @@ void raw_video_rec_task(uint32_t thread)
         give_semaphore(settings_sem);
 
         for (int q = 4; q < 16; q++) if (q != 10) mlvl_tc[q] = 0;   /* lvfix R0: statistika klipu */
+        for (int q = 0; q < 16; q++) mlvl_a38[q] = 0;   /* lvfix FX232 R5-0 */
         mlv_rec_call_cbr(MLV_REC_EVENT_PREPARING, NULL);
 
         /* globals - updated by vsync hook */
@@ -3800,6 +3802,15 @@ void raw_video_rec_task(uint32_t thread)
             if (!slots[slot_index].is_meta)
             {
                 ASSERT(((mlv_vidf_hdr_t*)slots[slot_index].ptr)->blockSize == (uint32_t) slots[slot_index].size);
+                {   mlv_vidf_hdr_t *vh = (mlv_vidf_hdr_t*)slots[slot_index].ptr;   /* lvfix FX232 R5-0: zaznam 1. neshody PRED ASSERT (pasivne) */
+                    if (vh->frameNumber != (uint32_t) slots[slot_index].frame_number - 1 && !mlvl_a38[0]++) {
+                        const int pi = slot_index > 0 ? slot_index - 1 : slot_index, ni = slot_index + 1 < total_slot_count ? slot_index + 1 : slot_index;
+                        mlvl_a38[1] = (uint32_t)slot_index; mlvl_a38[2] = (uint32_t)slots[slot_index].ptr; mlvl_a38[3] = (uint32_t)slots[slot_index].size; mlvl_a38[4] = (uint32_t)slots[slot_index].status;
+                        mlvl_a38[5] = (uint32_t)slots[slot_index].frame_number; mlvl_a38[6] = vh->frameNumber; mlvl_a38[7] = vh->blockSize; mlvl_a38[8] = (uint32_t)frame_count; mlvl_a38[9] = (uint32_t)get_ms_clock();
+                        mlvl_a38[10] = (uint32_t)slots[pi].ptr; mlvl_a38[11] = (uint32_t)slots[pi].frame_number; mlvl_a38[12] = (uint32_t)slots[ni].ptr; mlvl_a38[13] = (uint32_t)slots[ni].frame_number;
+                        mlvl_a38[14] = (uint32_t)fullsize_buffers[0]; mlvl_a38[15] = (uint32_t)fullsize_buffers[1];
+                    }
+                }
                 ASSERT(((mlv_vidf_hdr_t*)slots[slot_index].ptr)->frameNumber == (uint32_t) slots[slot_index].frame_number - 1);
                 
                 if (OUTPUT_COMPRESSION)
