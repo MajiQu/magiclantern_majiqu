@@ -2264,7 +2264,7 @@ static inline int cz_cut(void) { return crop_cz_cut > 0 && crop_cz_cut <= 120 ? 
  * (HEAD3 0x6C4 → 0x674 ⇒ RAW 1650 r., blanking 223 + 80 = 303 r. × 21,33 us = 6,5 ms, proud ~6,0–6,4 ms po STOP). Zaznam 2.35 (r. 146..1643) zustava na miste: cut <= 86,
  * mlv_lite pricte cut/2 (crop_rec_ycut). Paka RAM, 0 = jako 1799. */
 extern int crop_x5_w;   /* definice nize (sada Crop mood) */
-volatile int crop_35k_cut = 80;
+volatile int crop_35k_cut = 70;   /* FX245: 80 → 70 — FX244 [M] 2.35 cerveny proužek dole (DEV 318–319 = RAW 1650..1659 za koncem cteni 1650 r.); 70 ⇒ RAW 1660, DEV 319 platny, blanking 293 r. = 6,25 ms */
 static inline int c35_cut(void) { return (crop_35k_cut > 0 && crop_35k_cut <= 86 && crop_x5_w == 1803) ? (crop_35k_cut & ~1) : 0; }
 static inline uint32_t reg_override_zoom_fps(uint32_t reg, uint32_t old_val)
 {
