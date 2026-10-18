@@ -3151,6 +3151,12 @@ unsigned int FAST raw_rec_vsync_cbr(unsigned int unused)
     return 0;
 }
 
+uint32_t mlvl_next_raw(void)   /* lvfix FX246 ES: cil pristiho slurpu za REC (= presmerovani v raw_rec_vsync_cbr), 0 = ML slurpne jinam */
+{
+    if (!raw_video_enabled || !compress_mq || !RAW_IS_RECORDING || buffer_full) return 0;
+    return (uint32_t)CACHEABLE(fullsize_buffers[fullsize_buffer_pos % 2]);
+}
+
 static REQUIRES(LiveViewTask)
 unsigned int FAST raw_rec_vsync_setparam_cbr(unsigned int unused)
 {
