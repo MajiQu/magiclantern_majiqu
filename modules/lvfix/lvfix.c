@@ -610,6 +610,9 @@ static volatile uint32_t r5_xoffn = 0;
  * rollback bez 08060/37270/08070, latch bez e2_hookA (snimek a1 vynechan, SSLT zive), lean W ne, bez rezervace. Paka r5_ttlg (.data). */
 static volatile uint32_t __attribute__((used, section(".data"))) r5_ttlg = 1;
 static volatile uint32_t r5_skipn = 0, r5_lskip = 0, r5_rbskip = 0, r5_ttlstop = 0;
+/* FX243 (FX242 [M]: komprese pustena terminem 4× ⇒ TTL bezel pri dalsim STOP 4× ⇒ dalsi snimek bez a1): termin pocitat od dalsiho STOP (41 700 us), ne od dalsiho RD
+ * (44 600, z doby pred FX241) ⇒ komprese pustena terminem skonci pred STOP. Paka r5_dlb (.data, us), 44600 = jako FX242. */
+static volatile uint32_t __attribute__((used, section(".data"))) r5_dlb = 41700;
 static inline uint32_t r5_ttl_on(void) { return (&mlvl_ttl[0] != 0 && mlvl_ttl[0]) ? 1u : 0u; }
 /* FX238 hlidac TTL (FX236 [M]: komprese #5 visela, prestoze RAW snimku byl cely a nas RD skoncil pred jejim startem): kdyz TTL za REC bezi > 36 ms, 2 snimky stavu
  * (A ve STOP, B o 3 ms pozdeji): TTL cteni 0x19 / zapis 0x11 (stav, prectene/zapsane B, delka), nas RD 0x2A, ch4, kopie 0x1D/0x21, SSLT ch13/14, DSUNPACK 08060, krizovy 37270.
@@ -4093,7 +4096,7 @@ static void sw_stop_wait(uint32_t *b)
         }
         if (r5_keep && !r5_dl && &mlvl_rx && &mlvl_ry && mlvl_rx > 0 && mlvl_ry > 0) {   /* FX232: termin komprese = STOP + 44,6 ms − T_c − 0,7 ms (T_c ≈ 1,8 + 5,17 ms/Mpx [M FX214]) */
             const uint32_t kp = (uint32_t)mlvl_rx * (uint32_t)mlvl_ry / 1000u; r5_tc = 1800u + kp * 517u / 100u;
-            { const uint32_t tcl = r5_tc + r5_tc / 16u; r5_dl = (tcl + 4000u < 44600u) ? 44600u - 1000u - tcl : 1u; } if (r5_dl > 30000u) r5_dl = 30000u; }   /* FX233: T_c ×1,06 + 1 ms (FX232 [M] 2.39 T_c 25,9 vs odhad 24,85) */
+            { const uint32_t tcl = r5_tc + r5_tc / 16u; r5_dl = (tcl + 4000u < r5_dlb) ? r5_dlb - 1000u - tcl : 1u; } if (r5_dl > 30000u) r5_dl = 30000u; }   /* FX233: T_c ×1,06 + 1 ms (FX232 [M] 2.39 T_c 25,9 vs odhad 24,85) */
         if (r5_ttlg && r5_keep && r5_ttl_on()) { r5_skipn = 1u; r5_ttlstop++; }   /* FX241: komprese jeste bezi ⇒ dalsi snimek bez a1 (zadne zapisy C0F37/C0F08) */
         const uint32_t r5res = (r5_keep && x5a1_on && e3_left > 1u && r5_dl >= 3000u && !r5_skipn) ? 1u : 0u;   /* FX232: RD tohoto snimku pobezi ⇒ komprese pocka na jeho konec */
         if ((r4b1_on || r5res) && r4b_sem && &crop_cm_norec && crop_cm_norec && !fx_pwr_ev) {   /* R4b1 v2: fiktivni RD snimku = STOP + 2,9 … 8,9 ms (komprese predchoziho snimku ceka) */
@@ -8170,6 +8173,7 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     r += snprintf(b + r, n - r, " | FX185 O4 sada 1639 %d ABAB %d rd %d dump %d PH0 %d", x5w_find(1639u) ? 1 : 0, (int)o4_ab, (int)o4_rd, (int)o4_dump, (int)ph0_on);
     r += snprintf(b + r, n - r, " | FX239 K5 sada 1643 %d (Preview Full REC, krok RD %d, blok %d r., x5rc %d) LCD V varianta %d (0 kod 9 x2, 1 frakce x2, 2/3 bez kodu 9 V 1:1) | Full REC: REC s nahledem jen 2.39/2.35", x5w_find(1643u) ? 1 : 0, (int)o4p_of(1643u)->st, (int)o4p_of(1643u)->h, (int)(x5rc_find(1643u, (3264u << 16) | 1836u) ? 1 : 0), (int)k5_lcdv);
     r += snprintf(b + r, n - r, " | FX242 3.3K Full REC 2.39/2.35 cteni -%d r. (blanking pro slurp)", &crop_33k_cut ? (int)crop_33k_cut : -1);
+    r += snprintf(b + r, n - r, " | FX243 zaznam na miste nahledu (mlv_lite sy + cut/2) | termin komprese od STOP+%d us", (int)r5_dlb);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX186 pyramida 1639 FIRE %d (A %x B %x)", (int)o4_pyr, (unsigned)pya_A[0], (unsigned)pya_B[0]);
     if (r > n - 1) r = n - 1;

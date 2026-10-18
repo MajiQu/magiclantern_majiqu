@@ -2371,6 +2371,7 @@ static void x5_win_write(void)
  * (o cut/2 r. vys). Paka RAM, 0 = beze zmeny. */
 volatile int crop_33k_cut = 120;
 static inline int k5_cut(void) { return (crop_33k_cut > 0 && crop_33k_cut <= 400 && crop_x5_w == 1643 && crop_x5_rec && (crop_x5_rec & 0xFFFF) <= 1400) ? (crop_33k_cut & ~1) : 0; }
+int crop_k5_ycut(void) { return k5_cut(); }   /* FX243: mlv_lite — cteni je kratsi jen DOLE ⇒ zaznam drzet na puvodnim miste (= ramecek nahledu K5) */
 static inline uint32_t reg_override_zoom_fps_33k(uint32_t reg, uint32_t old_val)
 {
     int timerA = 472 + reg_6008 + crop_x5_ta;    /* X5L1q: tester (0 = beze zmeny) */
