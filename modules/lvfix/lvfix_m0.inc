@@ -334,7 +334,10 @@ static void x5_te2_tick(void)
             if (e->h) { uint32_t v = (e->at == 2u) ? (uint32_t)o4p_of(want)->h : e->h - 16u;   /* CZ3: O4 blok sady volby (1639 608 / 1799 576) */ MEM(rw + 0x08u) = v; MEM(rw + 0x0Cu) = v; MEM(rw + 0x2Cu) = v; x5hh_te2++; }
             {   const x5rc_t *q = x5rc_find(want, wrec);   /* FX193: orez na zaznam (vstup +0x00/+0x08 beze zmeny = cely vystup developu) */
                 if (q) { MEM(rw + 0x20u) = q->x0; MEM(rw + 0x24u) = q->y0; MEM(rw + 0x28u) = q->cw; MEM(rw + 0x2Cu) = q->ch;
-                         MEM(rw + 0x30u) = q->hd; MEM(rw + 0x38u) = q->hn; MEM(rw + 0x3Cu) = q->hdn; MEM(rw + 0x34u) = q->vd; MEM(rw + 0x40u) = q->vn; MEM(rw + 0x44u) = q->vdn; } }   /* FX185 O4: LCD cte jen horni blok (608 r.) — odpojeno od vysky developu 1264 [M FX133 + E cmd2/LCD] */   /* FX161: V vstup = vystup developu (emu_lcd: 720×405 / 720×394) */
+                         MEM(rw + 0x30u) = q->hd; MEM(rw + 0x38u) = q->hn; MEM(rw + 0x3Cu) = q->hdn; MEM(rw + 0x34u) = q->vd; MEM(rw + 0x40u) = q->vn; MEM(rw + 0x44u) = q->vdn; } }
+            if (want == 1643u && k5_lcdv && MEM(rw + 0x34u) == 9u) {   /* FX237 K5 zaloha: 1 = stejne meritko bez kodu 9 (frakce ×2·vn/vdn = zvetseni), 2 = bez V skalovani */
+                if (k5_lcdv == 1u) { MEM(rw + 0x34u) = 0u; MEM(rw + 0x40u) = 2u * MEM(rw + 0x40u); } else { MEM(rw + 0x34u) = 0u; MEM(rw + 0x40u) = 1u; MEM(rw + 0x44u) = 1u; }
+                k5_lcdv_n++; }   /* FX185 O4: LCD cte jen horni blok (608 r.) — odpojeno od vysky developu 1264 [M FX133 + E cmd2/LCD] */   /* FX161: V vstup = vystup developu (emu_lcd: 720×405 / 720×394) */
             x5t_rw[x5t_n++] = rw;
         }
     if (!x5t_n) return;
