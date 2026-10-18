@@ -427,7 +427,7 @@ static void mlvl_tc_note(uint32_t us, int sz)
 }
 /* lvfix R0: REC 1x1 zapisuje na CF (samotnou, nebo spanning CF+SD — user 17.10.), NE jen na SD? (logika get_cf_dcim_dir; jen promenne, zadne FIO — vola se z klavesy) */
 int mlvl_rec_cf(void) { return cam_dualcard && !h264_proxy_menu && (card_spanning || pref_card != 2); }
-extern WEAK_FUNC(ret_0) int crop_k5_ycut(void);   /* crop_rec FX243: radku cteni mene dole (3.3K Full REC 2.39/2.35), 0 = beze zmeny */
+extern WEAK_FUNC(ret_0) int crop_rec_ycut(void);   /* crop_rec FX243/FX244: radku cteni mene DOLE navic (3.3K / 3.5K Full REC), 0 = beze zmeny */
 extern WEAK_FUNC(ret_0) int lvfix_a1_active(void);   /* lvfix R0: nahled a1 bezi (RD z RAM na read conn 1) */
 extern WEAK_FUNC(ret_0) int lvfix_ttl_wait(uint32_t ms);   /* lvfix R4b1: protokol RD × TTL na read conn 1 */
 extern WEAK_FUNC(ret_0) int lvfix_c1_sync(uint32_t ms);    /* lvfix C1 (FX227): start TTL sondy podle RD a1 (A behem RD / B po RD) */
@@ -739,7 +739,7 @@ void update_cropping_offsets()
 
     int sx = left_margin + (max_res_x - res_x) / 2;
     int sy = top_margin  + (max_res_y - res_y) / 2;
-    { const int yc = crop_k5_ycut(); if (yc > 0) sy = COERCE(sy + yc / 2, top_margin, raw_info.active_area.y2 - res_y); }   /* FX243: FX242 [M] sy 234 = o cut/2 vys nez ramecek nahledu (x5rc 2.39 294, 2.35 284) */
+    { const int yc = crop_rec_ycut(); if (yc > 0) sy = COERCE(sy + yc / 2, top_margin, raw_info.active_area.y2 - res_y); }   /* FX243: FX242 [M] sy 234 = o cut/2 vys nez ramecek nahledu (x5rc 2.39 294, 2.35 284) */
 
     if (FRAMING_PANNING)
     {
