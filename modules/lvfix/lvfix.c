@@ -691,6 +691,45 @@ static volatile uint32_t o4_race_tm = 0, cpx_menu = 0;   /* FX256: pravy zavod p
  * (2) sev L/R: Y posledniho sloupce bloku A (B cpw−1) proti 1. sloupci R (B cpw+1), radky 8..h−8 po 8; zaklad = sousedni sloupce uvnitr pulek;
  *     nejlepsi svisly posun R −3..+3 r. ⇒ skok = sev ≥ 3× zaklad a ≥ 6/vzorek. Mimo REC / REC zvlast; kruh 12 poslednich skoku. ~0,6k necach. cteni na kopii. */
 static volatile uint32_t cpk_p = 0, cpk_run = 0;
+/* FX261 JAS (research_2026_10_19_jas_rec, fork): za REC odbocka 0x10 ⇒ nahled 0,65× [M FX157] ⇒ zisk SSLT C0F42748 (0x400 = 1,0; za Shrekem, RAW pro MLV netknuty)
+ * = round(0x400·g_reg) v REC rezimu O4, zpet pri odchodu. Kalibracni ABAB po klipech (liche ON, sude OFF); pasivne Y bloku A developu (mrizka 16×16):
+ * prumer + tma (prumer 8 nejnizsich) — 24 sn. pred REC vs sn. 48–72 za REC. Paka jas_ab (.data) 0 = nikdy nepsat. */
+static volatile uint32_t __attribute__((used, section(".data"))) jas_ab = 1;
+static volatile uint32_t jas_g = 0, jas_on = 0, jas_w = 0, jas_sv = 0, jas_rb = 0, jas_klip = 0, jas_n = 0, jas_rst = 0, jas_want = 0;
+static volatile uint32_t jy_pre[24], jy_pret[24], jy_pn = 0, jy_ym = 0, jy_tm = 0, jy_recn = 0, jy_rs = 0, jy_rt = 0, jy_rk = 0, jy_ps = 0, jy_pt = 0, jy_pk = 0;
+static void jy_note(uint32_t b, uint32_t pitch, uint32_t cpw, uint32_t h)   /* z kopie R (uloha): Y bloku A po kopii */
+{
+    if (!b || h < 64u || cpw < 64u) return;
+    uint32_t sum = 0, lo[8]; for (int i = 0; i < 8; i++) lo[i] = 255u;
+    for (uint32_t r = 0; r < 16u; r++) { const volatile uint8_t *rw = (const volatile uint8_t *)(b + (16u + r * ((h - 32u) / 16u)) * pitch);
+        for (uint32_t c = 0; c < 16u; c++) { const uint32_t y = rw[1u + 2u * (8u + c * ((cpw / 2u - 16u) / 16u))]; sum += y;
+            if (y < lo[7]) { int k = 7; while (k > 0 && lo[k - 1] > y) { lo[k] = lo[k - 1]; k--; } lo[k] = y; } } }
+    uint32_t t = 0; for (int i = 0; i < 8; i++) t += lo[i];
+    const uint32_t ym = sum * 10u / 256u, tm = t * 10u / 8u;   /* Y × 10 */
+    if (!RECORDING) { jy_pre[jy_pn % 24u] = ym; jy_pret[jy_pn % 24u] = tm; jy_pn++; jy_recn = 0; return; }
+    if (jy_recn == 0u) { uint32_t a = 0, bb = 0, n = jy_pn < 24u ? jy_pn : 24u; for (uint32_t i = 0; i < n; i++) { a += jy_pre[i]; bb += jy_pret[i]; } jy_ps = n ? a / n : 0; jy_pt = n ? bb / n : 0; jy_pk = jas_want; jy_rs = 0; jy_rt = 0; jy_rk = 0; }
+    jy_recn++;
+    if (jy_recn >= 48u && jy_recn < 72u) { jy_rs += ym; jy_rt += tm; jy_rk++; }
+}
+static void jas_step(void)   /* ze slr_hook (synchronne, jako odbocka 37014) */
+{
+    if (jas_on && (!r5_rm || !x5a1_on)) { EngDrvOut(0xC0F42748u, jas_sv); jas_on = 0; jas_rst++; jas_rb = (uint32_t)shamem_read(0xC0F42748u); }
+    if (!x5a1_on || !x5_o4(x5_wm)) return;
+    if (!r5_rm) {
+        if (!RECORDING) {   /* g_reg ze zive cesty 0x12 tesne pred REC (× 1000) */
+            const uint32_t s30 = (uint32_t)shamem_read(0xC0F08030u) & 0xFFFFu, s24 = (uint32_t)shamem_read(0xC0F08024u), sae4 = (uint32_t)shamem_read(0xC0F37AE4u) & 0xFFFFu;
+            if (s30 && sae4) jas_g = (uint32_t)(((uint64_t)s30 * ((s24 & 0x100u) ? 2u : 1u) * sae4 * 1000u) / (4096u * 512u));
+        }
+        jas_w = 0; return;
+    }
+    if (jas_w) return;   /* tento klip uz rozhodnut */
+    jas_w = 1; jas_klip++; jas_want = jas_ab ? (jas_klip & 1u) : 0u;
+    if (jas_want && jas_g >= 500u && jas_g <= 4000u) {
+        jas_sv = (uint32_t)shamem_read(0xC0F42748u); if (!jas_sv) jas_sv = 0x400u;
+        EngDrvOut(0xC0F42748u, (jas_g * 0x400u + 500u) / 1000u); jas_on = 1; jas_n++;
+    } else jas_want = 0u;
+    jas_rb = (uint32_t)shamem_read(0xC0F42748u);
+}
 /* FX259 oprava (FX258 [M]: za REC 37 kicku kopie R 1 ms po AW, z toho 37 „predcasne“ a VSECH 7 skoku svu L/R; user „17. s“ = skok t 269010):
  * 1. dotaz o4_etick projde, protoze ukazatel ch 0x0A STOJI na konci bufferu b z developu o 2 snimky driv (develop k jeste nezacal). Ted: kdyz se ukazatel
  * od AW nepohnul a develop nebyl viden bezet, cekat dal (develop k musi probehnout). Paka pk_on (.data) 0 = puvodni podminka. */
@@ -798,7 +837,7 @@ static void x5cp_task(void)
             if (r) { const uint32_t fl = (RECORDING ? 1u : 0u) | (gui_menu_shown() ? 2u : 0u) | (x5cp_flag ? 0u : 4u) | (kp_cur == kp_hi ? 8u : 0u);   /* FX252: rozklad (pasivne); FX254: 8 = rameno kp_hi */
                 cpx_menu = (fl & 2u) ? 1u : 0u;   /* FX256 */
                 cpx_note(t0 - x5cp_req_t, t1 - t0, x5cp_flag ? x5cp_cbr_t - ts : 0u, x5cp_flag ? o4_cpend_t - x5cp_cbr_t : 0u, fl);
-                if (x5cp_flag) sm_note(x5cp_dst - x5cp_w, x5cp_pitch, x5cp_w, x5cp_h, cpx_kaw); } }   /* FX258 recon */
+                if (x5cp_flag) { sm_note(x5cp_dst - x5cp_w, x5cp_pitch, x5cp_w, x5cp_h, cpx_kaw); jy_note(x5cp_dst - x5cp_w, x5cp_pitch, x5cp_w, x5cp_h); } } }   /* FX258 recon; FX261 jas */
         x5cp_busy = 0;
     }
 }
@@ -3925,6 +3964,7 @@ static void slr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
         { r5t_t *e = r5_trc(); if (e) e->x = (uint8_t)(tw / 10u > 255u ? 255u : tw / 10u); }
     }
     if (x5a1_on && !RECORDING && !r5_rm) { uint32_t tp = a1_tap ? a1_tap : (a1_g1 ? 0x12u : 0u); if (tp) { EngDrvOut(0xC0F37014u, tp); a1g1_n++; if (a1_tap) a1tap_n++; } }   /* FX158 G1 / FX164 a1_tap: RAW odbocka (jen a1, nikdy REC) */
+    jas_step();   /* FX261 */
     uint32_t t0 = (uint32_t)get_us_clock();
     slr_t = t0; slr_n++;
     { uint32_t cr = MEM(0x25F1Cu + 0x34u) & 0x1FFFFFFFu; slr_to[slr_ton & 15u] = (int32_t)((regs[0] & 0x1FFFFFFFu) - cr); cz8_dt[slr_ton & 15u] = cz8_tstop ? (int32_t)(t0 - cz8_tstop) : -1; slr_ton++; }   /* CZ5: kam ML prave prezbroji ch4; CZ8: slurp − posledni STOP x5 (us) */
@@ -8406,7 +8446,7 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     r += snprintf(b + r, n - r, " | FX243 zaznam na miste nahledu (mlv_lite sy + cut/2) | termin komprese od STOP+%d us", (int)r5_dlb);
     r += snprintf(b + r, n - r, " | FX246 ES early slurp %d (brana %d ret %d site %x, termin min %d us, 16:9 Full REC s nahledem %d) | FX247 REC s nahledem jen Full REC (1643/1803) | FX249 r5_ttlmax %d us", (int)r5_es, (int)es_ok, es_ret, (unsigned)es_site, (int)r5_dlmin, (int)(r5_es && es_ok && r5_es169), (int)r5_ttlmax);
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | FX250 HP rychla vetev rov za REC 1x3 (ABAB po klipech %d, jinak %d; lichy klip ON), PL64 engio za REC hned 1, okno mimo REC po s -> LVR | FX252 CM53 cache adtg mimo REC ABAB %d (%d s/faze, crop_rec %d) + rozklad kopie R | FX253 HP casovace s kontrolou navratu %d (FX256: 0x15 bez opakovani, e2_state pred armovanim e11, recon HPTimer maska %x) | FX254 priorita ulohy kopie R ABAB %d (liche %x, sude %x)", (int)hp_ab, (int)hp_def, (int)cm_ab, (int)CM_PH_S, &crop_aclive ? 1 : 0, (int)hpk_on, (unsigned)HPT_MASK, (int)kp_ab, (unsigned)kp_hi, (unsigned)kp_lo);
+    r += snprintf(b + r, n - r, " | FX250 HP rychla vetev rov za REC 1x3 (ABAB po klipech %d, jinak %d; lichy klip ON), PL64 engio za REC hned 1, okno mimo REC po s -> LVR | FX252 CM53 cache adtg mimo REC ABAB %d (%d s/faze, crop_rec %d) + rozklad kopie R | FX253 HP casovace s kontrolou navratu %d (FX256: 0x15 bez opakovani, e2_state pred armovanim e11, recon HPTimer maska %x) | FX254 priorita ulohy kopie R ABAB %d (liche %x, sude %x) | FX259 kick po developu %d | FX261 jas za REC C0F42748 ABAB po klipech %d", (int)hp_ab, (int)hp_def, (int)cm_ab, (int)CM_PH_S, &crop_aclive ? 1 : 0, (int)hpk_on, (unsigned)HPT_MASK, (int)kp_ab, (unsigned)kp_hi, (unsigned)kp_lo, (int)pk_on, (int)jas_ab);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX244 3.5K Full REC sada 1803 %d (krok RD %d, blok %d r., lean 38024 %x / %d B, x5rc %d) cteni -%d r. navic (blanking pro slurp)", x5w_find(1803u) ? 1 : 0, (int)o4p_of(1803u)->st, (int)o4p_of(1803u)->h, (unsigned)O4L_W35, (int)O4L_RL35, x5rc_find(1803u, (3520u << 16) | 1472u) ? 1 : 0, &crop_35k_cut ? (int)crop_35k_cut : -1);
     if (r > n - 1) r = n - 1;
@@ -11153,10 +11193,11 @@ static void o4_log(void)   /* FX188: radky O4 / RAW2 / kopie + PH0 — za STOP a
             if (m > (int)sizeof(c5) - 2) m = (int)sizeof(c5) - 2;
             c5[m++] = '\n'; c5[m] = 0;
             a1a_put(c5); }
-        {   static char c6[1100];   /* FX256 recon retezu e11 + ISR HPTimer DryOS (za sezeni); FX258: + sev L/R a predcasny kick kopie R */
+        {   static char c6[1400];   /* FX256 recon retezu e11 + ISR HPTimer DryOS (za sezeni); FX258: + sev L/R a predcasny kick kopie R */
             int m = snprintf(c6, sizeof(c6), "t=%d FX256 HPTimer: ISR zahozeno za sezeni %d (celkem %d) bity %x maska %x | e11 tiche konce %d stare tiky %d (posl. %d us) tiku/snimek max %d | zavod pravy v menu %d",
                      (int)get_ms_clock(), (int)(HPT_DISC - hpt_d0), (int)HPT_DISC, (unsigned)HPT_BITS, (unsigned)HPT_MASK, (int)e11_xs, (int)e11_old, (int)e11_oldage, (int)e11_tkmax, (int)o4_race_tm);
-            m += snprintf(c6 + m, sizeof(c6) - m, " | FX260 ziva faze LCD: n %d adr %x vel %x (max %x) pool %x | DEV ukazatel max ziva %x a1 %x | FX259 zadrzeno (stary ukazatel) %d timeout %d (paka %d) | FX258 sev (mimo/REC): kopii %d/%d predcasne %d/%d kick<3ms %d/%d 3-8ms %d/%d | skok %d/%d posun %d/%d (textura %d/%d) | skoky [t rec kaw pre sev/zaklad posun-3 n]:",
+            m += snprintf(c6 + m, sizeof(c6) - m, " | FX261 JAS: paka %d klip %d (ON %d) g_reg x1000 %d zapisu %d navratu %d stin 42748 %x | Y x10 pred %d za %d (n %d) tma pred %d za %d | FX260 ziva faze LCD: n %d adr %x vel %x (max %x) pool %x | DEV ukazatel max ziva %x a1 %x | FX259 zadrzeno (stary ukazatel) %d timeout %d (paka %d) | FX258 sev (mimo/REC): kopii %d/%d predcasne %d/%d kick<3ms %d/%d 3-8ms %d/%d | skok %d/%d posun %d/%d (textura %d/%d) | skoky [t rec kaw pre sev/zaklad posun-3 n]:",
+                          (int)jas_ab, (int)jas_klip, (int)jy_pk, (int)jas_g, (int)jas_n, (int)jas_rst, (unsigned)jas_rb, (int)jy_ps, jy_rk ? (int)(jy_rs / jy_rk) : -1, (int)jy_rk, (int)jy_pt, jy_rk ? (int)(jy_rt / jy_rk) : -1,
                           (int)lgr_n, (unsigned)lgr_a, (unsigned)lgr_sz, (unsigned)lgr_szmax, (unsigned)lgr_pool, (unsigned)lgr_dmax[0], (unsigned)lgr_dmax[1],
                           (int)o4_estale, (int)o4_eto, (int)pk_on, (int)sm_n[0], (int)sm_n[1], (int)sm_pre[0], (int)sm_pre[1], (int)sm_k3[0], (int)sm_k3[1], (int)sm_k8[0], (int)sm_k8[1], (int)sm_jmp[0], (int)sm_jmp[1], (int)sm_sh[0], (int)sm_sh[1], (int)sm_tex[0], (int)sm_tex[1]);
             for (uint32_t j = 0; j < 12u && j < sm_jn && m < (int)sizeof(c6) - 64; j++) { const smj_t *q = &sm_j[(sm_jn - 1u - j) % 12u];
