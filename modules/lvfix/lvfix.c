@@ -687,6 +687,11 @@ static volatile uint32_t o4_race_tm = 0, cpx_menu = 0;   /* FX256: pravy zavod p
  * (2) sev L/R: Y posledniho sloupce bloku A (B cpw−1) proti 1. sloupci R (B cpw+1), radky 8..h−8 po 8; zaklad = sousedni sloupce uvnitr pulek;
  *     nejlepsi svisly posun R −3..+3 r. ⇒ skok = sev ≥ 3× zaklad a ≥ 6/vzorek. Mimo REC / REC zvlast; kruh 12 poslednich skoku. ~0,6k necach. cteni na kopii. */
 static volatile uint32_t cpk_p = 0, cpk_run = 0;
+/* FX259 oprava (FX258 [M]: za REC 37 kicku kopie R 1 ms po AW, z toho 37 „predcasne“ a VSECH 7 skoku svu L/R; user „17. s“ = skok t 269010):
+ * 1. dotaz o4_etick projde, protoze ukazatel ch 0x0A STOJI na konci bufferu b z developu o 2 snimky driv (develop k jeste nezacal). Ted: kdyz se ukazatel
+ * od AW nepohnul a develop nebyl viden bezet, cekat dal (develop k musi probehnout). Paka pk_on (.data) 0 = puvodni podminka. */
+static volatile uint32_t __attribute__((used, section(".data"))) pk_on = 1;
+static volatile uint32_t o4_ep0 = 0, o4_estf = 0, o4_estale = 0;
 static volatile uint32_t sm_n[2], sm_pre[2], sm_jmp[2], sm_sh[2], sm_k3[2], sm_k8[2], sm_tex[2], sm_jn = 0;
 typedef struct { uint32_t t, kaw, seam, base; uint8_t rec, pre, sh, n; } smj_t;
 static smj_t sm_j[12];
@@ -861,7 +866,10 @@ static void o4_etick(int last_expiry, void *priv)
     if (fx_pwr_ev || !x5a1_on || !x5_o4(x5_wm) || (RECORDING && !r5_keep)) return;   /* CZ3: + 1799; FX232: za REC s R5 */
     uint32_t b = ((o4_epo & 1u) ? DEVB_BASE_X5 : DEVA_BASE_X5) + 0x2000u, run = MEM(0xC0F04A00u) & 1u, p = (MEM(0xC0F04A08u) & 0x1FFFFFFFu) | 0x40000000u;
     if (run) o4_erun = 1u;
-    if (run || !(o4_erun || (p >= b + (2u * O4_H + 2u * O4_M - 64u) * o4q->wpb && p < b + 0x880000u))) {   /* CZ3: konec vystupu − 64 r. (1639: 1200 r. × 6528 jako drive) */
+    const uint32_t inend = (p >= b + (2u * O4_H + 2u * O4_M - 64u) * o4q->wpb && p < b + 0x880000u) ? 1u : 0u;   /* CZ3: konec vystupu − 64 r. (1639: 1200 r. × 6528 jako drive) */
+    const uint32_t stale = (pk_on && !o4_erun && inend && p == o4_ep0) ? 1u : 0u;   /* FX259: ukazatel od AW stoji (konec b z developu k−2) ⇒ develop k jeste nebezel */
+    if (stale && !o4_estf) { o4_estf = 1u; o4_estale++; }
+    if (run || stale || !(o4_erun || inend)) {
         if (++o4_etry < 60u) { hpk_arm(300, o4_etick, 1, 0); return; }   /* FX253 */
         o4_eto++; return;
     }
@@ -5977,7 +5985,7 @@ static void pya_apply(uint32_t *regs, volatile uint32_t *cnt)
                 if (t == 1u) woff = (xe->wp - xe->wd) * 2u;
                 a1t_dq[po][t]++; x5_cur_t = t; x5_cur_po = po; a1t_taw = (uint32_t)get_us_clock();
                 if (xe->at == 2u) for (int k = 0; k < 5; k++) o4_job[k] = *(volatile uint32_t *)(0x46690u + 4u * (uint32_t)k);   /* FX186 readback: adresy L0..L4, ktere develop cte */
-                if (xe->at == 2u && t == 0u && o4_ck && x5cp_alive && !fx_pwr_ev && (!RECORDING || r5_keep)) { o4_epo = po; o4_etaw = a1t_taw; o4_etry = 0; o4_erun = 0; hpk_arm(1000, o4_etick, 1, 0); }   /* FX253 */   /* FX188 B */
+                if (xe->at == 2u && t == 0u && o4_ck && x5cp_alive && !fx_pwr_ev && (!RECORDING || r5_keep)) { o4_epo = po; o4_etaw = a1t_taw; o4_etry = 0; o4_erun = 0; o4_ep0 = (MEM(0xC0F04A08u) & 0x1FFFFFFFu) | 0x40000000u; o4_estf = 0; hpk_arm(1000, o4_etick, 1, 0); }   /* FX253 */   /* FX188 B */
             }
             if (cnt == &pya_gr_n && xe->at && x5_cur_t <= 1u) {   /* FX173 pasivne: LCD (GetRead sel 0xD) cte buffer — bezi prave kopie DO nej? (H_COPYLATE) */
                 uint32_t b = ((pool == 0x50000000u) ? DEVB_BASE_X5 : DEVA_BASE_X5) + 0x2000u, d = (uint32_t)get_us_clock() - a1t_taw;
@@ -10787,6 +10795,7 @@ static void a1a_begin(uint32_t now)
     if (x5_o4(x5a1_wt)) { kp_nses++; kp_want = kp_ab ? ((kp_nses & 1u) ? kp_hi : kp_lo) : kp_hi;   /* FX254 ABAB: liche sezeni kp_hi */
         if (x5cp_alive && x5cp_sem && kp_cur != kp_want && !x5cp_quit) { x5cp_quit = 1; kp_rst++; give_semaphore(x5cp_sem); } }   /* uloha skonci, m0_tick ji vytvori s kp_want */   /* FX188 ABAB: A pozdni, B casna, A …; FX189: bez ABAB casna (B) */
     o4_race_tm = 0; hpt_d0 = HPT_DISC; e11_xs = 0; e11_old = 0; e11_oldage = 0; e11_tkmax = 0;   /* FX256 */
+    o4_estale = 0;   /* FX259 */
     for (int q = 0; q < 2; q++) { sm_n[q] = 0; sm_pre[q] = 0; sm_jmp[q] = 0; sm_sh[q] = 0; sm_k3[q] = 0; sm_k8[q] = 0; sm_tex[q] = 0; } sm_jn = 0; memset(sm_j, 0, sizeof(sm_j));   /* FX258 */
     o4_cbr_buf = 0; o4_race_t = 0; o4_race_l = 0; o4_nocp_k = 0; o4_nocp_s = 0; cpx_n = 0; cpx_wmax = 0; cpx_lmax = 0; cpx_emax = 0; cpx_pmax = 0; cpx_w5 = 0; cpx_e5 = 0; cpx_p5 = 0; memset(cpx_w, 0, sizeof(cpx_w));   /* FX252 */
     o4_cpbuf = 0; o4_cpend_buf = 0; o4_race = 0; o4_nocp = 0; o4_mgmin = 0xFFFFFFFFu; o4_mgmax = 0; o4_csmin = 0xFFFFFFFFu; o4_csmax = 0; o4_etmax = 0; o4_eto = 0; o4_ekick = 0; o4_midl = 0;
@@ -11136,8 +11145,8 @@ static void o4_log(void)   /* FX188: radky O4 / RAW2 / kopie + PH0 — za STOP a
         {   static char c6[1100];   /* FX256 recon retezu e11 + ISR HPTimer DryOS (za sezeni); FX258: + sev L/R a predcasny kick kopie R */
             int m = snprintf(c6, sizeof(c6), "t=%d FX256 HPTimer: ISR zahozeno za sezeni %d (celkem %d) bity %x maska %x | e11 tiche konce %d stare tiky %d (posl. %d us) tiku/snimek max %d | zavod pravy v menu %d",
                      (int)get_ms_clock(), (int)(HPT_DISC - hpt_d0), (int)HPT_DISC, (unsigned)HPT_BITS, (unsigned)HPT_MASK, (int)e11_xs, (int)e11_old, (int)e11_oldage, (int)e11_tkmax, (int)o4_race_tm);
-            m += snprintf(c6 + m, sizeof(c6) - m, " | FX258 sev (mimo/REC): kopii %d/%d predcasne %d/%d kick<3ms %d/%d 3-8ms %d/%d | skok %d/%d posun %d/%d (textura %d/%d) | skoky [t rec kaw pre sev/zaklad posun-3 n]:",
-                          (int)sm_n[0], (int)sm_n[1], (int)sm_pre[0], (int)sm_pre[1], (int)sm_k3[0], (int)sm_k3[1], (int)sm_k8[0], (int)sm_k8[1], (int)sm_jmp[0], (int)sm_jmp[1], (int)sm_sh[0], (int)sm_sh[1], (int)sm_tex[0], (int)sm_tex[1]);
+            m += snprintf(c6 + m, sizeof(c6) - m, " | FX259 zadrzeno (stary ukazatel) %d timeout %d (paka %d) | FX258 sev (mimo/REC): kopii %d/%d predcasne %d/%d kick<3ms %d/%d 3-8ms %d/%d | skok %d/%d posun %d/%d (textura %d/%d) | skoky [t rec kaw pre sev/zaklad posun-3 n]:",
+                          (int)o4_estale, (int)o4_eto, (int)pk_on, (int)sm_n[0], (int)sm_n[1], (int)sm_pre[0], (int)sm_pre[1], (int)sm_k3[0], (int)sm_k3[1], (int)sm_k8[0], (int)sm_k8[1], (int)sm_jmp[0], (int)sm_jmp[1], (int)sm_sh[0], (int)sm_sh[1], (int)sm_tex[0], (int)sm_tex[1]);
             for (uint32_t j = 0; j < 12u && j < sm_jn && m < (int)sizeof(c6) - 64; j++) { const smj_t *q = &sm_j[(sm_jn - 1u - j) % 12u];
                 m += snprintf(c6 + m, sizeof(c6) - m, " [%d %d %d %d %d/%d %d %d]", (int)q->t, (int)q->rec, (int)q->kaw, (int)q->pre, (int)q->seam, (int)q->base, (int)q->sh - 3, (int)q->n); }
             if (m > (int)sizeof(c6) - 2) m = (int)sizeof(c6) - 2;
