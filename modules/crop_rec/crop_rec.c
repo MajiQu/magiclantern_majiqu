@@ -3546,7 +3546,7 @@ static MENU_UPDATE_FUNC(cm_fr_update)
     }
     entry->priv = &cm_fr; entry->choices = cm_frch;
     MENU_SET_VALUE("%s", cm_fr == 3 ? "Full REC" : cm_fr == 2 ? "Half" : cm_fr ? "Full" : "Fast");
-    MENU_SET_HELP("%s", cm_fr == 3 ? "Full REC: whole frame, every 5th row - preview stays on while recording."   /* FX249: co dela REC v kazde volbe */
+    MENU_SET_HELP("%s", cm_fr == 3 ? "Full REC: whole frame, every 5th row - preview stays on while recording (2.39 / 2.35; 16:9 not yet)."   /* FX249: co dela REC v kazde volbe; FX262: 16:9 ne */
                         : cm_fr == 2 ? "Half: centre 1:1. While recording: partial live view only."
                         : cm_fr ? "Full: whole frame, full resolution. No recording - use Full REC." : "Fast: whole frame, jagged edges. While recording: partial live view only.");   /* FX189; FX237: 3 = Full REC (K5) */
     if (cm_mode == 3 && CM_P11.x5w == 1641) { MENU_SET_VALUE("Full 1:1"); MENU_SET_ENABLED(0); MENU_SET_WARNING(MENU_WARN_ADVICE, "2K: full frame 1:1, every row (no choice needed)."); return; }   /* FX191 */

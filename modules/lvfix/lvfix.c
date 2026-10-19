@@ -356,7 +356,7 @@ static const x5rc_t x5rc_tab[] = {
     { 1803u, 3520u, 1472u,   46u,   19u, 3520u,  296u, 3u,   9u,  11u, 0u,   1u,   1u, 296u },   /* 3.5K 2.39: RAW 184..3703 × 155..1634, zaznam 184..3703 × 158..1629 [E 0 assertu, 720×296, −1,7 %] */
     { 1803u, 3520u, 1498u,   46u,   17u, 3520u,  300u, 3u,   9u,  11u, 0u,   1u,   1u, 300u },   /* 3.5K 2.35: RAW 184..3703 × 145..1644, zaznam 184..3703 × 146..1643 [E 0 assertu, 720×300, −2,0 %] */
     /* FX237 K5 (memory research_2026_10_18_o4_rec/K5_NAVRH.md, /ml_5d/analysis_o4_k5/gen_k5_rc.py): sada 1643 = O4 krok 5 (blok 368 r.), LCD V kod 9 (×2) + frakce [E 0 assertu] */
-    { 1643u, 3264u, 1836u,    0u,    0u, 3264u,  366u, 3u,  15u,  17u, 9u,  31u,  56u, 405u },   /* K5 3.3K 16:9: RAW 142..3405 × 66..1895, zaznam 152..3415 × 60..1895 [E 0 assertu, 720×405] */
+    { 1643u, 3264u, 1836u,    0u,    0u, 3264u,  364u, 3u,  15u,  17u, 9u,  31u,  56u, 405u },   /* K5 3.3K 16:9: RAW 142..3405 × 66..1885, zaznam 152..3415 × 60..1895 [E 0 assertu, 720×405]; FX262: ch 366 → 364 (FX260 [M user] dole 1px cervenosedy radek = posledni radky bloku 368) */
     { 1643u, 3264u, 1366u,    0u,   45u, 3264u,  274u, 3u,  15u,  17u, 9u,  11u,  20u, 301u },   /* K5 3.3K 2.39: RAW 142..3405 × 291..1660, zaznam 152..3415 × 294..1659 [E 0 assertu, 720×301] */
     { 1643u, 3264u, 1388u,    0u,   43u, 3264u,  278u, 3u,  15u,  17u, 9u,  16u,  29u, 306u },   /* K5 3.3K 2.35: RAW 142..3405 × 281..1670, zaznam 152..3415 × 284..1671 [E 0 assertu, 720×306] */
     { 1643u, 3072u, 1728u,  106u,    9u, 3072u,  346u, 3u,  15u,  16u, 9u,  17u,  29u, 405u },   /* K5 3K 16:9: RAW 248..3319 × 111..1840, zaznam 248..3319 × 114..1841 [E 0 assertu, 720×405] */
@@ -365,9 +365,12 @@ static const x5rc_t x5rc_tab[] = {
     { 1643u, 2880u, 1620u,  202u,   20u, 2880u,  326u, 2u,   3u,   4u, 9u,  23u,  37u, 405u },   /* K5 2.8K 16:9: RAW 344..3223 × 166..1795, zaznam 344..3223 × 168..1787 [E 0 assertu, 720×405] */
     { 1643u, 2880u, 1206u,  202u,   61u, 2880u,  242u, 2u,   3u,   4u, 9u,   5u,   8u, 302u },   /* K5 2.8K 2.39: RAW 344..3223 × 371..1580, zaznam 344..3223 × 374..1579 [E 0 assertu, 720×302] */
     { 1643u, 2880u, 1226u,  202u,   59u, 2880u,  246u, 2u,   3u,   4u, 9u,   5u,   8u, 307u },   /* K5 2.8K 2.35: RAW 344..3223 × 361..1590, zaznam 344..3223 × 364..1589 [E 0 assertu, 720×307] */
-    { 1643u, 2560u, 1440u,  362u,   38u, 2560u,  290u, 2u,  38u,  45u, 9u,  44u,  63u, 405u },   /* K5 2.5K 16:9: RAW 504..3063 × 256..1705, zaznam 504..3063 × 258..1697 [E 0 assertu, 720×405] */
-    { 1643u, 2560u, 1072u,  362u,   75u, 2560u,  216u, 2u,  38u,  45u, 9u,   7u,  10u, 302u },   /* K5 2.5K 2.39: RAW 504..3063 × 441..1520, zaznam 504..3063 × 442..1513 [E 0 assertu, 720×302] */
-    { 1643u, 2560u, 1090u,  362u,   73u, 2560u,  218u, 2u,  38u,  45u, 9u,  12u,  17u, 307u },   /* K5 2.5K 2.35: RAW 504..3063 × 431..1520, zaznam 504..3063 × 432..1521 [E 0 assertu, 720×307] */
+    /* FX262: K5 2.5K — FX260 [M user] nahled zamrzly hned (16:9 i 2.39). Jedine radky, kde H decim ÷3 (kod 2) dostava sirku nedelitelnou 3 (2560/3 = 853,3)
+     * a frakce nedava presne 720 (38/45 ⇒ 720,4); vsechny overene radky davaji presne 720 (3,3K 816·15/17, 3K 768·15/16, 2,8K 960·3/4) [O ⇒ hypoteza].
+     * ⇒ cw 2556 (= 3 × 852), 852 · 60/71 = 720 presne, x0 364 (stred, nahled o 2 px z kazde strany uzsi nez zaznam). */
+    { 1643u, 2560u, 1440u,  364u,   38u, 2556u,  290u, 2u,  60u,  71u, 9u,  44u,  63u, 405u },   /* K5 2.5K 16:9: RAW 504..3063 × 256..1705, zaznam 504..3063 × 258..1697 [E 0 assertu, 720×405] */
+    { 1643u, 2560u, 1072u,  364u,   75u, 2556u,  216u, 2u,  60u,  71u, 9u,   7u,  10u, 302u },   /* K5 2.5K 2.39: RAW 504..3063 × 441..1520, zaznam 504..3063 × 442..1513 [E 0 assertu, 720×302] */
+    { 1643u, 2560u, 1090u,  364u,   73u, 2556u,  218u, 2u,  60u,  71u, 9u,  12u,  17u, 307u },   /* K5 2.5K 2.35: RAW 504..3063 × 431..1520, zaznam 504..3063 × 432..1521 [E 0 assertu, 720×307] */
 };
 #define X5RC_N ((int)(sizeof(x5rc_tab) / sizeof(x5rc_tab[0])))
 static inline const x5rc_t *x5rc_find(uint32_t set, uint32_t rec) { if (!rec) return 0; for (int i = 0; i < X5RC_N; i++) if (x5rc_tab[i].set == set && x5rc_tab[i].w == (rec >> 16) && x5rc_tab[i].h == (rec & 0xFFFFu)) return &x5rc_tab[i]; return 0; }
@@ -11351,6 +11354,7 @@ static const char *r0_rec_no(void)   /* NULL = REC v 1x1 povolen; jinak hlaska (
         const uint32_t tc = 1800u + (rw * rh / 1000u) * 517u / 100u;   /* T_c [M FX214 model; FX243 2.39 25,2 / FX245 3.5K 29,0 / FX247 16:9 32,8 ms] */
         const uint32_t rde = (a == 1803u || rh <= 1400u) ? 8400u : 9000u;   /* konec RD: se zkracenym ctenim ≤ 8,4 ms [M FX247], plne cteni ≤ 8,9 [M FX246 16:9] */
         if (!rw || !rh) return "Full REC: recording size unknown - reopen LiveView";
+        if (rde == 9000u && !(r5_es && es_ok && r5_es169)) return "Full REC: 16:9 cannot record with live preview yet.\nUse Preview Fast (no live preview while recording).";   /* FX262: FX260 [M] 2.8K 16:9 chyb 117 (model 35,7 ms), 3K 16:9 chyb 18 — plne cteni 1896 r. (bez zkraceni jako 2.39/2.35/3.5K) ⇒ zpet jen 2.39/2.35 */
         if (rde + tc + tc / 32u > r5_ttlmax && !(r5_es && es_ok && r5_es169)) return "Full REC: this size is too large to record with preview.\nUse Preview Fast (no live preview while recording).";   /* FX249: 3.3K 16:9 (42,8 ms) */
     }
     return 0;
