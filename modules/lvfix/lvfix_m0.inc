@@ -251,10 +251,10 @@ static void x5_vram_probe(uint32_t out)
 {
     static const uint32_t db2[2] = { 0x47000000u, 0x470AF000u };
     const uint32_t bot = (480u - out) / 2u + out;
-    for (int b = 0; b < 2; b++) for (int i = 0; i < 8; i++) {
-        const int r = (int)bot - 4 + i; uint32_t sy = 0, su = 0, sv = 0;
-        if (r >= 0 && r < 480) for (uint32_t k = 0; k < 32u; k++) { const volatile uint8_t *q = (const volatile uint8_t *)(db2[b] + (uint32_t)r * 1440u + (8u + k * 22u) * 4u); su += q[0]; sy += q[1]; sv += q[2]; }
-        vr_y[b][i] = (uint8_t)(sy / 32u); vr_u[b][i] = (uint8_t)(su / 32u); vr_v[b][i] = (uint8_t)(sv / 32u);
+    for (int b = 0; b < 2; b++) for (int i = 0; i < 8; i++) {   /* FX270: b = 0 leva / 1 prava pulka bufferu 0 (user „vpravo dole“) */
+        const int r = (int)bot - 6 + i; uint32_t sy = 0, su = 0, sv = 0;
+        if (r >= 0 && r < 480) for (uint32_t k = 0; k < 16u; k++) { const volatile uint8_t *q = (const volatile uint8_t *)(db2[0] + (uint32_t)r * 1440u + ((uint32_t)b * 180u + 4u + k * 11u) * 4u); su += q[0]; sy += q[1]; sv += q[2]; }
+        vr_y[b][i] = (uint8_t)(sy / 16u); vr_u[b][i] = (uint8_t)(su / 16u); vr_v[b][i] = (uint8_t)(sv / 16u);
     }
     vr_out = out; vr_bot = bot; vr_n++;
 }
