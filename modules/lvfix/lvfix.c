@@ -585,8 +585,21 @@ static inline uint32_t x5_o4(uint32_t w) { return (w == 1639u || w == 1799u || w
  * FX239: vychozi 3 = BEZ kodu 9, V 1:1 (bypass 11308/11310/11314 = 0, jako Half FX181 [M]) pro VSECHNY radky 1643 — FX238 [M]: s kodem 9 displej zaseknuty.
  * Zmenseni nejde nikde: DEV radky orezu = zaznam/5, LCD cil = zaznam·720/sirka (3.3K 0,2206·zaznam) ⇒ vzdy zvetseni ×1,10+ ⇒ C = 720 × orez (pomer 3.3K −9 %, 3K −14 %,
  * 2.8K −20 %, 2.5K −29 %) [E gen_k5_rc_c.py 13 radku 0 assertu, 118B0 = 720 × orez]. 3 = 2 + x5t_out (pruhy/histogram) = skutecna vyska. */
-static volatile uint32_t __attribute__((used, section(".data"))) k5_lcdv = 3;
-static volatile uint32_t k5_lcdv_n = 0;
+static volatile uint32_t __attribute__((used, section(".data"))) k5_lcdv = 4;   /* FX264: 4 = V frakce ZVETSENI (bez kodu 9); 3 = V 1:1 (FX239–FX263, svisle smacknuto) */
+static volatile uint32_t k5_lcdv_n = 0, k5_vup_n = 0, k5_vup_nd = 0;
+/* FX264 POMER (memory research_2026_10_19_pomer_k5): V 1:1 pri kroku RD 5 smackne nahled svisle faktorem 5·720/cw (2.5K −29 % … 3.3K −10 % [M user FX262]).
+ * Kod 9 (V ×2) zamrazil LCD [M FX238]; FX33 diagonala byla H zvetseni (720,74 px/r.). Tady H zustava zmenseni na presne 720 a jen V frakce zvetsuje
+ * n/d = krok·720/cw (11304 0x11 = rezim zvetseni, V stupen vidi 720 px, 0 assertu ve 12 radcich [E analysis_pomer_k5/emu_vup.py, kalibrace FX262 5/5]).
+ * Canon sam pouziva V zvetseni 5/4 v LCD frakci v x10 [M+K R6_scaler]; vic nez 1,25 (2.5K 1,41) neovereno. */
+static int k5_vfrac(uint32_t cw, uint32_t *n, uint32_t *d)
+{
+    uint32_t a = 5u * 720u, b = cw, x = a, y = b;
+    if (!cw) return 0;
+    while (y) { const uint32_t t = x % y; x = y; y = t; }
+    a /= x; b /= x;
+    if (a < 2u || b < 2u || a > 255u || b > 255u || a <= b) return 0;   /* jen zvetseni, cleny 2..255 [K R6] */
+    *n = a; *d = b; return 1;
+}
 static volatile uint32_t __attribute__((used, section(".data"))) cz_dump = 0;   /* CZ3: 1× vypis LCD ve 3.5K (cz_lcd_dump u ph0_tick); CZ12: VYP (~4 MB na kartu za zapnuti) */
 static volatile uint32_t cz_dumped = 0, cz_dumpn = 0;
 #define O4_H  ((uint32_t)o4q->h)
@@ -697,7 +710,7 @@ static volatile uint32_t cpk_p = 0, cpk_run = 0;
 /* FX261 JAS (research_2026_10_19_jas_rec, fork): za REC odbocka 0x10 ⇒ nahled 0,65× [M FX157] ⇒ zisk SSLT C0F42748 (0x400 = 1,0; za Shrekem, RAW pro MLV netknuty)
  * = round(0x400·g_reg) v REC rezimu O4, zpet pri odchodu. Kalibracni ABAB po klipech (liche ON, sude OFF); pasivne Y bloku A developu (mrizka 16×16):
  * prumer + tma (prumer 8 nejnizsich) — 24 sn. pred REC vs sn. 48–72 za REC. Paka jas_ab (.data) 0 = nikdy nepsat. */
-static volatile uint32_t __attribute__((used, section(".data"))) jas_ab = 2;   /* FX263: 2 = test ucinku (klip 1 42748 = 0x800 ×2, klip 3 42744 = +1 EV, 2/4 nic); 1 = g_reg ABAB (FX261/262 [M]: g 1,112, ON 0,938 / OFF 0,974 ⇒ nerozhodne) */
+static volatile uint32_t __attribute__((used, section(".data"))) jas_ab = 0;   /* FX263: 2 = test ucinku (klip 1 42748 = 0x800 ×2, klip 3 42744 = +1 EV, 2/4 nic); 1 = g_reg ABAB (FX261/262 [M]: g 1,112, ON 0,938 / OFF 0,974 ⇒ nerozhodne) */
 static volatile uint32_t jas_sv44 = 0, jas_arm = 0;
 static volatile uint32_t jas_g = 0, jas_on = 0, jas_w = 0, jas_sv = 0, jas_rb = 0, jas_klip = 0, jas_n = 0, jas_rst = 0, jas_want = 0;
 static volatile uint32_t jy_pre[24], jy_pret[24], jy_pn = 0, jy_ym = 0, jy_tm = 0, jy_recn = 0, jy_rs = 0, jy_rt = 0, jy_rk = 0, jy_ps = 0, jy_pt = 0, jy_pk = 0;
@@ -893,6 +906,7 @@ static volatile uint32_t __attribute__((used, section(".data"))) hpk_on = 1;
 #define HPT_BITS (*(volatile uint32_t *)0x00024CBCu)
 #define HPT_MASK (*(volatile uint32_t *)0x00024CACu)
 static volatile uint32_t hpk_ovr[4], hpk_err[4], hpk_now[4], hpk_last = 0;
+static volatile uint32_t vr_out = 0, vr_n = 0, vr_bot = 0; static uint8_t vr_y[2][8], vr_u[2][8], vr_v[2][8];   /* FX266 recon VRAM spodni hrana (plni lvfix_m0.inc x5_vram_probe) */
 static volatile int hpk_depth = 0;
 /* FX256 [K ROM SetHPTimerAfterNow FF9F79D8]: pri 0x15 (OVERRUN) ROM SAM zavola overrun cbr (= cb) synchronne a vrati 0x15 ⇒ opakovani z FX253
  * zakladalo 2. paralelni retez (e11: 2× e11_go, kopie R: 2× kick). Ted: 0x15 = jen citac; opakovat jen jine chyby (0x05 pamet, 0x17), kdy cb nebezi. */
@@ -2951,16 +2965,17 @@ static void x5_sess_log(uint32_t now)
     x5ss_st = 3; x5ss_n++;
     if (!fio_ok()) return;   /* FX193 */
     FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
-    static char b[400]; int n = snprintf(b, sizeof(b), "t=%d FX168 X5 sezeni %d (%s): x5_act %d crop_x5_w %d req %d x5t_w %d | okno 383D4 %x 383DC %x a1win %d hy1 %d | SSLT vyska subst %d | L1 n1 %d skip %d | alloc %d/s | 6804 %x\n",
+    static char b[560]; int n = snprintf(b, sizeof(b), "t=%d FX168 X5 sezeni %d (%s): x5_act %d crop_x5_w %d req %d x5t_w %d | okno 383D4 %x 383DC %x a1win %d hy1 %d | SSLT vyska subst %d | L1 n1 %d skip %d | alloc %d/s | 6804 %x\n",
                          (int)now, (int)x5ss_n, LVFIX_BUILD, (int)x5_act(), &crop_x5_w ? crop_x5_w : -1, &crop_x5_w_req ? crop_x5_w_req : -1, (int)x5t_w,
                          (unsigned)shamem_read(0xC0F383D4u), (unsigned)shamem_read(0xC0F383DCu), &crop_x5_a1win ? crop_x5_a1win : -1, &crop_x5_hy1 ? crop_x5_hy1 : -1, (int)x5hh_sl,
                          &crop_edo_n1 ? crop_edo_n1 : -1, &crop_edo_skip ? crop_edo_skip : -1, (int)(al - x5ss_a0), (unsigned)shamem_read(0xC0F06804u));
     if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;   /* FX196: static 400 + orez */
     if (n > 0) FIO_WriteFile(f, b, (size_t)n);
     {   uint32_t c2 = MEM(0x2D30Cu), hy = (c2 >= 0x1000u && c2 < 0x20000000u && !(c2 & 3u)) ? MEM(c2 + 0xACu) : 0xFFFFu;   /* FX193: ramovani = zaznam (predikce README) */
-        n = snprintf(b, sizeof(b), "t=%d FX193 RAMOVANI sada %d zaznam %x (apl %x, te2 %x) out %d/%d hist y1 %d | LCD 11930 %x 11934 %x 112C8 %x 11308 %x 118B0 %x | mlv_lite %dx%d @ %d,%d | tab %d miss %d\n",
+        n = snprintf(b, sizeof(b), "t=%d FX193 RAMOVANI sada %d zaznam %x (apl %x, te2 %x) out %d/%d hist y1 %d | LCD 11930 %x 11934 %x 112C8 %x 11308 %x 118B0 %x 11304 %x 11310 %x | K5 V var %d vup %d nd %x | mlv_lite %dx%d @ %d,%d | tab %d miss %d\n",
                      (int)now, (int)x5t_w, &crop_x5_rec_req ? (unsigned)crop_x5_rec_req : 0u, &crop_x5_rec ? (unsigned)crop_x5_rec : 0u, (unsigned)x5t_rec, (int)x5t_out, (int)x5_out_eff(), (int)hy,
                      (unsigned)shamem_read(0xC0F11930u), (unsigned)shamem_read(0xC0F11934u), (unsigned)shamem_read(0xC0F112C8u), (unsigned)shamem_read(0xC0F11308u), (unsigned)shamem_read(0xC0F118B0u),
+                     (unsigned)shamem_read(0xC0F11304u), (unsigned)shamem_read(0xC0F11310u), (int)k5_lcdv, (int)k5_vup_n, (unsigned)k5_vup_nd,
                      &mlvl_rx ? mlvl_rx : -1, &mlvl_ry ? mlvl_ry : -1, &mlvl_sx ? mlvl_sx : -1, &mlvl_sy ? mlvl_sy : -1, (int)x5rc_n, (int)x5rc_miss);
         n = (n > (int)sizeof(b) - 1) ? (int)sizeof(b) - 1 : n; if (n > 0) FIO_WriteFile(f, b, (size_t)n); }
     FIO_CloseFile(f);
@@ -8449,7 +8464,7 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     r += snprintf(b + r, n - r, " | FX183 Half dump %d | FX184 Half LCD 720x372", (int)h1d_on);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX185 O4 sada 1639 %d ABAB %d rd %d dump %d PH0 %d", x5w_find(1639u) ? 1 : 0, (int)o4_ab, (int)o4_rd, (int)o4_dump, (int)ph0_on);
-    r += snprintf(b + r, n - r, " | FX239 K5 sada 1643 %d (Preview Full REC, krok RD %d, blok %d r., x5rc %d) LCD V varianta %d (0 kod 9 x2, 1 frakce x2, 2/3 bez kodu 9 V 1:1) | Full REC: REC s nahledem podle rozpoctu komprese (FX249 konec RD + T_c ≤ r5_ttlmax)", x5w_find(1643u) ? 1 : 0, (int)o4p_of(1643u)->st, (int)o4p_of(1643u)->h, (int)(x5rc_find(1643u, (3264u << 16) | 1836u) ? 1 : 0), (int)k5_lcdv);
+    r += snprintf(b + r, n - r, " | FX239 K5 sada 1643 %d (Preview Full REC, krok RD %d, blok %d r., x5rc %d) LCD V varianta %d (0 kod 9 x2, 1 frakce x2, 2/3 bez kodu 9 V 1:1, 4 V frakce zvetseni krok*720/cw) | Full REC: REC s nahledem podle rozpoctu komprese (FX249 konec RD + T_c ≤ r5_ttlmax)", x5w_find(1643u) ? 1 : 0, (int)o4p_of(1643u)->st, (int)o4p_of(1643u)->h, (int)(x5rc_find(1643u, (3264u << 16) | 1836u) ? 1 : 0), (int)k5_lcdv);
     r += snprintf(b + r, n - r, " | FX242 3.3K Full REC 2.39/2.35 cteni -%d r. (blanking pro slurp)", &crop_33k_cut ? (int)crop_33k_cut : -1);
     r += snprintf(b + r, n - r, " | FX243 zaznam na miste nahledu (mlv_lite sy + cut/2) | termin komprese od STOP+%d us", (int)r5_dlb);
     r += snprintf(b + r, n - r, " | FX246 ES early slurp %d (brana %d ret %d site %x, termin min %d us, 16:9 Full REC s nahledem %d) | FX247 REC s nahledem jen Full REC (1643/1803) | FX249 r5_ttlmax %d us", (int)r5_es, (int)es_ok, es_ret, (unsigned)es_site, (int)r5_dlmin, (int)(r5_es && es_ok && r5_es169), (int)r5_ttlmax);
@@ -11201,7 +11216,7 @@ static void o4_log(void)   /* FX188: radky O4 / RAW2 / kopie + PH0 — za STOP a
             if (m > (int)sizeof(c5) - 2) m = (int)sizeof(c5) - 2;
             c5[m++] = '\n'; c5[m] = 0;
             a1a_put(c5); }
-        {   static char c6[1400];   /* FX256 recon retezu e11 + ISR HPTimer DryOS (za sezeni); FX258: + sev L/R a predcasny kick kopie R */
+        {   static char c6[1800];   /* FX256 recon retezu e11 + ISR HPTimer DryOS (za sezeni); FX258: + sev L/R a predcasny kick kopie R */
             int m = snprintf(c6, sizeof(c6), "t=%d FX256 HPTimer: ISR zahozeno za sezeni %d (celkem %d) bity %x maska %x | e11 tiche konce %d stare tiky %d (posl. %d us) tiku/snimek max %d | zavod pravy v menu %d",
                      (int)get_ms_clock(), (int)(HPT_DISC - hpt_d0), (int)HPT_DISC, (unsigned)HPT_BITS, (unsigned)HPT_MASK, (int)e11_xs, (int)e11_old, (int)e11_oldage, (int)e11_tkmax, (int)o4_race_tm);
             m += snprintf(c6 + m, sizeof(c6) - m, " | FX261 JAS: paka %d klip %d (ON %d) g_reg x1000 %d zapisu %d navratu %d stin 42748 %x | Y x10 pred %d za %d (n %d) tma pred %d za %d | FX260 ziva faze LCD: n %d adr %x vel %x (max %x) pool %x | DEV ukazatel max ziva %x a1 %x | FX259 zadrzeno (stary ukazatel) %d timeout %d (paka %d) | FX258 sev (mimo/REC): kopii %d/%d predcasne %d/%d kick<3ms %d/%d 3-8ms %d/%d | skok %d/%d posun %d/%d (textura %d/%d) | skoky [t rec kaw pre sev/zaklad posun-3 n]:",
@@ -11210,6 +11225,8 @@ static void o4_log(void)   /* FX188: radky O4 / RAW2 / kopie + PH0 — za STOP a
                           (int)o4_estale, (int)o4_eto, (int)pk_on, (int)sm_n[0], (int)sm_n[1], (int)sm_pre[0], (int)sm_pre[1], (int)sm_k3[0], (int)sm_k3[1], (int)sm_k8[0], (int)sm_k8[1], (int)sm_jmp[0], (int)sm_jmp[1], (int)sm_sh[0], (int)sm_sh[1], (int)sm_tex[0], (int)sm_tex[1]);
             for (uint32_t j = 0; j < 12u && j < sm_jn && m < (int)sizeof(c6) - 64; j++) { const smj_t *q = &sm_j[(sm_jn - 1u - j) % 12u];
                 m += snprintf(c6 + m, sizeof(c6) - m, " [%d %d %d %d %d/%d %d %d]", (int)q->t, (int)q->rec, (int)q->kaw, (int)q->pre, (int)q->seam, (int)q->base, (int)q->sh - 3, (int)q->n); }
+            if (m < (int)sizeof(c6) - 300) { m += snprintf(c6 + m, sizeof(c6) - m, " | FX266 VRAM spodni hrana out %d bot %d (n %d) [b0 r-4..r+3 Y.U.V | b1]:", (int)vr_out, (int)vr_bot, (int)vr_n);
+                for (int b = 0; b < 2; b++) for (int i = 0; i < 8 && m < (int)sizeof(c6) - 20; i++) m += snprintf(c6 + m, sizeof(c6) - m, " %x.%x.%x", (unsigned)vr_y[b][i], (unsigned)vr_u[b][i], (unsigned)vr_v[b][i]); }
             if (m > (int)sizeof(c6) - 2) m = (int)sizeof(c6) - 2;
             c6[m++] = '\n'; c6[m] = 0;
             a1a_put(c6); lgr_n = 0; lgr_szmax = 0; lgr_dmax[0] = 0; lgr_dmax[1] = 0; } }   /* FX260: ziva faze se sbira mezi sezenimi ⇒ nulovat az po vypisu */

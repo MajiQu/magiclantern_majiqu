@@ -245,6 +245,19 @@ static void x5_out1_hash(int k)
  * (FX106: „nahore/dole zmrzly artefakt“). 4 display buffery 5D3 (platform consts YUV422_LV_BUFFER_1..4, nezavisle na rezimu).
  * Plan: po aktivaci +0,3 / +1 / +3 s, pak kazde 2 s; po zavreni menu znovu. */
 static volatile uint32_t x5b_since = 0, x5b_step = 0, x5b_n = 0;
+/* FX266 recon „vlasek dole“ (3.3K 16:9; FX262 orez 364 i FX263 pruhy ±1 r. nepomohly): 1× za sezeni ~5 s po startu prumer Y/U/V 32 vzorku v radcich bot−4..bot+3
+ * VRAM bufferu 0 a 1 (bot = spodni hrana obrazu dle out) ⇒ ktery radek je „cizi“ a jakou ma barvu. Jen cteni. */
+static void x5_vram_probe(uint32_t out)
+{
+    static const uint32_t db2[2] = { 0x47000000u, 0x470AF000u };
+    const uint32_t bot = (480u - out) / 2u + out;
+    for (int b = 0; b < 2; b++) for (int i = 0; i < 8; i++) {
+        const int r = (int)bot - 4 + i; uint32_t sy = 0, su = 0, sv = 0;
+        if (r >= 0 && r < 480) for (uint32_t k = 0; k < 32u; k++) { const volatile uint8_t *q = (const volatile uint8_t *)(db2[b] + (uint32_t)r * 1440u + (8u + k * 22u) * 4u); su += q[0]; sy += q[1]; sv += q[2]; }
+        vr_y[b][i] = (uint8_t)(sy / 32u); vr_u[b][i] = (uint8_t)(su / 32u); vr_v[b][i] = (uint8_t)(sv / 32u);
+    }
+    vr_out = out; vr_bot = bot; vr_n++;
+}
 static void x5_bars_fill(uint32_t out)
 {
     static const uint32_t db[4] = { 0x47000000u, 0x470AF000u, 0x4715E000u, 0x4B546800u };
@@ -264,7 +277,7 @@ static void x5_bars_tick(uint32_t now)
     if (!x5b_since) { x5b_since = now ? now : 1u; x5b_step = 0; return; }
     uint32_t dt = now - x5b_since;
     if ((x5b_step == 0 && dt > 300u) || (x5b_step == 1 && dt > 1000u) || (x5b_step == 2 && dt > 3000u) || (x5b_step >= 3 && dt > 3000u + 2000u * (x5b_step - 2u)))
-        { x5_bars_fill((x5_act() == x5t_w && x5_out_eff()) ? x5_out_eff() : e->out); x5b_step++; }   /* FX193: letterbox dle orezu zaznamu */
+        { const uint32_t o = (x5_act() == x5t_w && x5_out_eff()) ? x5_out_eff() : e->out; x5_bars_fill(o); x5b_step++; if (x5b_step == 4u) x5_vram_probe(o); }   /* FX193: letterbox dle orezu zaznamu; FX266 recon */
 }
 /* X5T2b: OSA PRECHODU — kazdou zmenu sirky (aplikovana/te2/act) + 6 s po ni kazdych 500 ms jeden radek do RAM kruhu; M0 ho vypise
  * (FX107: zamrz/„3D efekt“ pri 2560/3264 bez zaznamu). Jen cteni. */
@@ -336,7 +349,10 @@ static void x5_te2_tick(void)
                 if (q) { MEM(rw + 0x20u) = q->x0; MEM(rw + 0x24u) = q->y0; MEM(rw + 0x28u) = q->cw; MEM(rw + 0x2Cu) = q->ch;
                          MEM(rw + 0x30u) = q->hd; MEM(rw + 0x38u) = q->hn; MEM(rw + 0x3Cu) = q->hdn; MEM(rw + 0x34u) = q->vd; MEM(rw + 0x40u) = q->vn; MEM(rw + 0x44u) = q->vdn; } }
             if (want == 1643u && k5_lcdv && MEM(rw + 0x34u) == 9u) {   /* FX237 K5 zaloha: 1 = stejne meritko bez kodu 9 (frakce ×2·vn/vdn = zvetseni), 2/3 = bez V skalovani (FX239 vychozi 3) */
-                if (k5_lcdv == 1u) { MEM(rw + 0x34u) = 0u; MEM(rw + 0x40u) = 2u * MEM(rw + 0x40u); } else { MEM(rw + 0x34u) = 0u; MEM(rw + 0x40u) = 1u; MEM(rw + 0x44u) = 1u; }
+                uint32_t vn = 0, vd = 0;
+                if (k5_lcdv == 1u) { MEM(rw + 0x34u) = 0u; MEM(rw + 0x40u) = 2u * MEM(rw + 0x40u); }
+                else if (k5_lcdv == 4u && k5_vfrac(MEM(rw + 0x28u), &vn, &vd)) { MEM(rw + 0x34u) = 0u; MEM(rw + 0x40u) = vn; MEM(rw + 0x44u) = vd; k5_vup_n++; k5_vup_nd = vn << 16 | vd; }   /* FX264 */
+                else { MEM(rw + 0x34u) = 0u; MEM(rw + 0x40u) = 1u; MEM(rw + 0x44u) = 1u; }
                 k5_lcdv_n++; }   /* FX185 O4: LCD cte jen horni blok (608 r.) — odpojeno od vysky developu 1264 [M FX133 + E cmd2/LCD] */   /* FX161: V vstup = vystup developu (emu_lcd: 720×405 / 720×394) */
             x5t_rw[x5t_n++] = rw;
         }
@@ -344,7 +360,8 @@ static void x5_te2_tick(void)
     {   const x5rc_t *q = x5rc_find(want, wrec); const x5w_t *e0 = x5w_find(want);   /* FX193 */
         if (wrec && !q) x5rc_miss++; else if (q) x5rc_n++;
         x5t_out = q ? q->out : e0 ? e0->out : 0u;
-        if (want == 1643u && k5_lcdv >= 2u) x5t_out = q ? q->ch : (uint32_t)o4p_of(1643u)->h; }   /* FX239: V 1:1 ⇒ LCD vyska = orez (pruhy a okno histogramu) */
+        if (want == 1643u && k5_lcdv >= 2u) { uint32_t vn = 0, vd = 0; const uint32_t ch = q ? q->ch : (uint32_t)o4p_of(1643u)->h, cw = q ? q->cw : 3264u;
+            x5t_out = (k5_lcdv == 4u && k5_vfrac(cw, &vn, &vd)) ? ch * vn / vd : ch; } }   /* FX239: V 1:1 ⇒ LCD vyska = orez; FX264: V zvetseni ⇒ floor(ch·n/d) [E emu_vup] */   /* FX239: V 1:1 ⇒ LCD vyska = orez (pruhy a okno histogramu) */
     x5t_w = want; x5t_rec = wrec; x5t_set++;
     x5h_set++;   /* okno histogramu nastavi x5_hist_tick (hned i kazdy dalsi tik) */
 }
