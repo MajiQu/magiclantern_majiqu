@@ -561,6 +561,22 @@ static volatile uint32_t a1t_blk_ok = 0, a1t_blk_until = 0, a1t_full_ok = 0, a1t
  * (a1 nebezi) pasivne GetRead sel 0xD — puvodni adresa + velikost bufferu LCD, pool, a nejvzdalenejsi ukazatel developu (ch 0x0A) od zacatku DEV v zive fazi / v a1
  * ⇒ volne misto pro cerny snimek (dalsi build). */
 static volatile uint32_t lgr_n = 0, lgr_a = 0, lgr_sz = 0, lgr_szmax = 0, lgr_pool = 0, lgr_dmax[2];
+/* FX268 recon (FX260 adresa/velikost z GetRead = 0 — hak bezi pred vyplnenim): v zive fazi O4 (10. GetRead) projit EDMAC kanaly 0x00–0x2F, ktere maji adresu
+ * v DEVA/DEVB (mimo zapis developu 0x0A) ⇒ kanal, kterym LCD cte, a jeho registry +0/+8/+C/+10/+14/+18 (velikost cteni ⇒ misto pro cerny snimek). Jen cteni MMIO. */
+static volatile uint32_t ecs_n = 0, ecs_done = 0; static uint32_t ecs_r[4][7];
+static void ecs_scan(void)
+{
+    ecs_n = 0;
+    for (uint32_t ch = 0; ch < 0x30u && ecs_n < 4u; ch++) {
+        if (ch == 0x0Au) continue;
+        const uint32_t base = (ch < 0x10u) ? 0xC0F04000u + ch * 0x100u : (ch < 0x20u) ? 0xC0F26000u + (ch - 0x10u) * 0x100u : 0xC0F30000u + (ch - 0x20u) * 0x100u;
+        const uint32_t a = MEM(base + 8u) & 0x1FFFFFFFu, da = DEVA_BASE_X5 & 0x1FFFFFFFu, dbb = DEVB_BASE_X5 & 0x1FFFFFFFu;
+        if ((a >= da && a < da + 0x1000000u) || (a >= dbb && a < dbb + 0x1000000u)) {
+            uint32_t *e = ecs_r[ecs_n++]; e[0] = ch; e[1] = MEM(base); e[2] = MEM(base + 8u); e[3] = MEM(base + 0xCu); e[4] = MEM(base + 0x10u); e[5] = MEM(base + 0x14u); e[6] = MEM(base + 0x18u);
+        }
+    }
+    ecs_done++;
+}
 static volatile uint32_t __attribute__((used, section(".data"))) h1d_on = 0;   /* FX183 recon: 1× vypis LCD + developu v Half (1637) po 10 s a1; FX185: 0 (FX184 [M user] 2 skoky obrazu — hypoteza vypis 5,6 MB) */
 static volatile uint32_t h1d_done = 0;
 /* FX185 O4 „skladani“ (memory research_2026_10_16_o4_skladani/PLAN.md): sada 1639 = L a R pulka pod sebou (1632 × 1264, okraj O4_M r.), 1 develop pruchod za snimek, kopie R bloku
@@ -718,19 +734,21 @@ static volatile uint32_t jas_g = 0, jas_on = 0, jas_w = 0, jas_sv = 0, jas_rb = 
 static volatile uint32_t jy_pre[24], jy_pret[24], jy_pn = 0, jy_ym = 0, jy_tm = 0, jy_recn = 0, jy_rs = 0, jy_rt = 0, jy_rk = 0, jy_ps = 0, jy_pt = 0, jy_pk = 0;
 /* FX267 recon „za REC malinko tmavsi po stisknuti“ (FX266 [M] OFF klip 1 0,807 / klip 2 1,00): Y×10 po 0,5 s (12 sn.) — 6 binu pred REC, 16 binu (8 s) za REC. */
 static uint32_t jt_pre[6], jt_pfz[6], jt_racc[16], jt_rn[16], jt_acc = 0, jt_an = 0, jt_pi = 0;
+static uint32_t jb_pre[6], jb_pfz[6], jb_racc[16], jb_acc = 0;   /* FX268: totez pro dolni pulku bloku A (P/H ⇒ jas dole?) */
+static volatile uint32_t jrm_t = 0, jrec_t = 0;   /* FX268: cas prvniho REC rezimu (r5_rm) a prvniho snimku za RECORDING ⇒ odstup */
 static void jy_note(uint32_t b, uint32_t pitch, uint32_t cpw, uint32_t h)   /* z kopie R (uloha): Y bloku A po kopii */
 {
     if (!b || h < 64u || cpw < 64u) return;
-    uint32_t sum = 0, lo[8]; for (int i = 0; i < 8; i++) lo[i] = 255u;
+    uint32_t sum = 0, sumb = 0, lo[8]; for (int i = 0; i < 8; i++) lo[i] = 255u;
     for (uint32_t r = 0; r < 16u; r++) { const volatile uint8_t *rw = (const volatile uint8_t *)(b + (16u + r * ((h - 32u) / 16u)) * pitch);
-        for (uint32_t c = 0; c < 16u; c++) { const uint32_t y = rw[1u + 2u * (8u + c * ((cpw / 2u - 16u) / 16u))]; sum += y;
+        for (uint32_t c = 0; c < 16u; c++) { const uint32_t y = rw[1u + 2u * (8u + c * ((cpw / 2u - 16u) / 16u))]; sum += y; if (r >= 8u) sumb += y;
             if (y < lo[7]) { int k = 7; while (k > 0 && lo[k - 1] > y) { lo[k] = lo[k - 1]; k--; } lo[k] = y; } } }
     uint32_t t = 0; for (int i = 0; i < 8; i++) t += lo[i];
-    const uint32_t ym = sum * 10u / 256u, tm = t * 10u / 8u;   /* Y × 10 */
+    const uint32_t ym = sum * 10u / 256u, tm = t * 10u / 8u, yb = sumb * 10u / 128u;   /* Y × 10; FX268 yb = dolni pulka */
     if (!RECORDING) { jy_pre[jy_pn % 24u] = ym; jy_pret[jy_pn % 24u] = tm; jy_pn++; jy_recn = 0;
-        jt_acc += ym; if (++jt_an >= 12u) { jt_pre[jt_pi % 6u] = jt_acc / 12u; jt_pi++; jt_acc = 0; jt_an = 0; } return; }   /* FX267 */
-    if (jy_recn == 0u) { for (uint32_t i = 0; i < 6u; i++) jt_pfz[i] = (jt_pi >= 6u - i) ? jt_pre[(jt_pi + i) % 6u] : 0u; for (int i = 0; i < 16; i++) { jt_racc[i] = 0; jt_rn[i] = 0; } }   /* FX267: zmrazit pred-REC biny */
-    if (jy_recn / 12u < 16u) { jt_racc[jy_recn / 12u] += ym; jt_rn[jy_recn / 12u]++; }   /* FX267 */
+        jt_acc += ym; jb_acc += yb; if (++jt_an >= 12u) { jt_pre[jt_pi % 6u] = jt_acc / 12u; jb_pre[jt_pi % 6u] = jb_acc / 12u; jt_pi++; jt_acc = 0; jb_acc = 0; jt_an = 0; } return; }   /* FX267; FX268 dolni */
+    if (jy_recn == 0u) { jrec_t = (uint32_t)get_ms_clock(); for (uint32_t i = 0; i < 6u; i++) { jt_pfz[i] = (jt_pi >= 6u - i) ? jt_pre[(jt_pi + i) % 6u] : 0u; jb_pfz[i] = (jt_pi >= 6u - i) ? jb_pre[(jt_pi + i) % 6u] : 0u; } for (int i = 0; i < 16; i++) { jt_racc[i] = 0; jt_rn[i] = 0; jb_racc[i] = 0; } }   /* FX267: zmrazit pred-REC biny */
+    if (jy_recn / 12u < 16u) { jt_racc[jy_recn / 12u] += ym; jb_racc[jy_recn / 12u] += yb; jt_rn[jy_recn / 12u]++; }   /* FX267; FX268 */
     if (jy_recn == 0u) { uint32_t a = 0, bb = 0, n = jy_pn < 24u ? jy_pn : 24u; for (uint32_t i = 0; i < n; i++) { a += jy_pre[i]; bb += jy_pret[i]; } jy_ps = n ? a / n : 0; jy_pt = n ? bb / n : 0; jy_pk = jas_want; jy_rs = 0; jy_rt = 0; jy_rk = 0; }
     jy_recn++;
     if (jy_recn >= 48u && jy_recn < 72u) { jy_rs += ym; jy_rt += tm; jy_rk++; }
@@ -747,7 +765,7 @@ static void jas_step(void)   /* ze slr_hook (synchronne, jako odbocka 37014) */
         jas_w = 0; return;
     }
     if (jas_w) return;   /* tento klip uz rozhodnut */
-    jas_w = 1; jas_klip++; jas_arm = (jas_ab == 2u) ? (jas_klip & 3u) : (jas_ab && (jas_klip & 1u)) ? 1u : 0u; jas_want = (jas_arm == 1u || jas_arm == 3u) ? jas_arm : 0u;
+    jas_w = 1; jas_klip++; jrm_t = (uint32_t)get_ms_clock();   /* FX268: 1. snimek REC rezimu */ jas_arm = (jas_ab == 2u) ? (jas_klip & 3u) : (jas_ab && (jas_klip & 1u)) ? 1u : 0u; jas_want = (jas_arm == 1u || jas_arm == 3u) ? jas_arm : 0u;
     if (jas_arm == 3u) {   /* FX263 rameno B: ISO push +1 EV (4 kanaly po bajtu) */
         jas_sv44 = (uint32_t)shamem_read(0xC0F42744u); EngDrvOut(0xC0F42744u, 0x01010101u); jas_on = 1; jas_n++;
         jas_rb = (uint32_t)shamem_read(0xC0F42744u); return;
@@ -6034,7 +6052,7 @@ static void pya_apply(uint32_t *regs, volatile uint32_t *cnt)
         const uint32_t on = (a1a_st == A1A_ON) ? 1u : 0u, pp = (MEM(0xC0F04A08u) & 0x1FFFFFFFu) | 0x40000000u;
         const uint32_t ba = DEVA_BASE_X5 + 0x2000u, bb = DEVB_BASE_X5 + 0x2000u, d = (pp >= ba && pp < ba + 0x1000000u) ? pp - ba : (pp >= bb && pp < bb + 0x1000000u) ? pp - bb : 0u;
         if (d > lgr_dmax[on]) lgr_dmax[on] = d;
-        if (!on) { lgr_n++; lgr_a = *(volatile uint32_t *)regs[0]; lgr_sz = *(volatile uint32_t *)regs[1]; if (lgr_sz > lgr_szmax) lgr_szmax = lgr_sz; lgr_pool = *(volatile uint32_t *)(regs[2] + (regs[12] << 2) + 0xCu); }
+        if (!on) { lgr_n++; if (lgr_n == 10u) ecs_scan(); lgr_a = *(volatile uint32_t *)regs[0]; lgr_sz = *(volatile uint32_t *)regs[1]; if (lgr_sz > lgr_szmax) lgr_szmax = lgr_sz; lgr_pool = *(volatile uint32_t *)(regs[2] + (regs[12] << 2) + 0xCu); }
     }
     if (cnt == &pya_gr_n && !lvfix_on && sel == 0xDu && a1t_blank && a1t_blk_ok && lv_dispsize == 5 && regs[0] && regs[1] && !RECORDING && !r0_hold   /* FX225: za PREPARING/REC nikdy cerno (zivy obraz) */
         && ((xe && x5_full(xe->w) && !a1t_full_ok && (int32_t)(a1t_blk_until - (uint32_t)get_ms_clock()) > 0) || a1t_zb)) {   /* FX179: + prechod do 5× (i nativni sada) */   /* FX175: zive faze 3.3K 16:9 ⇒ LCD cte cerny snimek (klik a nacist) */
@@ -11224,7 +11242,7 @@ static void o4_log(void)   /* FX188: radky O4 / RAW2 / kopie + PH0 — za STOP a
             if (m > (int)sizeof(c5) - 2) m = (int)sizeof(c5) - 2;
             c5[m++] = '\n'; c5[m] = 0;
             a1a_put(c5); }
-        {   static char c6[2100];   /* FX256 recon retezu e11 + ISR HPTimer DryOS (za sezeni); FX258: + sev L/R a predcasny kick kopie R */
+        {   static char c6[2700];   /* FX256 recon retezu e11 + ISR HPTimer DryOS (za sezeni); FX258: + sev L/R a predcasny kick kopie R */
             int m = snprintf(c6, sizeof(c6), "t=%d FX256 HPTimer: ISR zahozeno za sezeni %d (celkem %d) bity %x maska %x | e11 tiche konce %d stare tiky %d (posl. %d us) tiku/snimek max %d | zavod pravy v menu %d",
                      (int)get_ms_clock(), (int)(HPT_DISC - hpt_d0), (int)HPT_DISC, (unsigned)HPT_BITS, (unsigned)HPT_MASK, (int)e11_xs, (int)e11_old, (int)e11_oldage, (int)e11_tkmax, (int)o4_race_tm);
             m += snprintf(c6 + m, sizeof(c6) - m, " | FX261 JAS: paka %d klip %d (ON %d) g_reg x1000 %d zapisu %d navratu %d stin 42748 %x | Y x10 pred %d za %d (n %d) tma pred %d za %d | FX260 ziva faze LCD: n %d adr %x vel %x (max %x) pool %x | DEV ukazatel max ziva %x a1 %x | FX259 zadrzeno (stary ukazatel) %d timeout %d (paka %d) | FX258 sev (mimo/REC): kopii %d/%d predcasne %d/%d kick<3ms %d/%d 3-8ms %d/%d | skok %d/%d posun %d/%d (textura %d/%d) | skoky [t rec kaw pre sev/zaklad posun-3 n]:",
@@ -11236,7 +11254,14 @@ static void o4_log(void)   /* FX188: radky O4 / RAW2 / kopie + PH0 — za STOP a
             if (m < (int)sizeof(c6) - 200) { m += snprintf(c6 + m, sizeof(c6) - m, " | FX267 Y x10 po 0,5 s pred REC:");
                 for (int i = 0; i < 6; i++) m += snprintf(c6 + m, sizeof(c6) - m, " %d", (int)jt_pfz[i]);
                 m += snprintf(c6 + m, sizeof(c6) - m, " | za REC:");
-                for (int i = 0; i < 16 && m < (int)sizeof(c6) - 12; i++) m += snprintf(c6 + m, sizeof(c6) - m, " %d", jt_rn[i] ? (int)(jt_racc[i] / jt_rn[i]) : -1); }
+                for (int i = 0; i < 16 && m < (int)sizeof(c6) - 12; i++) m += snprintf(c6 + m, sizeof(c6) - m, " %d", jt_rn[i] ? (int)(jt_racc[i] / jt_rn[i]) : -1);
+                m += snprintf(c6 + m, sizeof(c6) - m, " | FX268 dolni pulka pred:");
+                for (int i = 0; i < 6 && m < (int)sizeof(c6) - 12; i++) m += snprintf(c6 + m, sizeof(c6) - m, " %d", (int)jb_pfz[i]);
+                m += snprintf(c6 + m, sizeof(c6) - m, " za:");
+                for (int i = 0; i < 16 && m < (int)sizeof(c6) - 12; i++) m += snprintf(c6 + m, sizeof(c6) - m, " %d", jt_rn[i] ? (int)(jb_racc[i] / jt_rn[i]) : -1);
+                m += snprintf(c6 + m, sizeof(c6) - m, " | REC rezim pred RECORDING %d ms", (jrm_t && jrec_t) ? (int)(jrec_t - jrm_t) : -9999); }
+            if (m < (int)sizeof(c6) - 260) { m += snprintf(c6 + m, sizeof(c6) - m, " | FX268 EDMAC v DEV (sken %d) [ch st adr +C +10 +14 +18]:", (int)ecs_done);
+                for (uint32_t j = 0; j < ecs_n && j < 4u && m < (int)sizeof(c6) - 64; j++) m += snprintf(c6 + m, sizeof(c6) - m, " [%x %x %x %x %x %x %x]", (unsigned)ecs_r[j][0], (unsigned)ecs_r[j][1], (unsigned)ecs_r[j][2], (unsigned)ecs_r[j][3], (unsigned)ecs_r[j][4], (unsigned)ecs_r[j][5], (unsigned)ecs_r[j][6]); }
             if (m < (int)sizeof(c6) - 300) { m += snprintf(c6 + m, sizeof(c6) - m, " | FX266 VRAM spodni hrana out %d bot %d (n %d) [b0 r-4..r+3 Y.U.V | b1]:", (int)vr_out, (int)vr_bot, (int)vr_n);
                 for (int b = 0; b < 2; b++) for (int i = 0; i < 8 && m < (int)sizeof(c6) - 20; i++) m += snprintf(c6 + m, sizeof(c6) - m, " %x.%x.%x", (unsigned)vr_y[b][i], (unsigned)vr_u[b][i], (unsigned)vr_v[b][i]); }
             if (m > (int)sizeof(c6) - 2) m = (int)sizeof(c6) - 2;
