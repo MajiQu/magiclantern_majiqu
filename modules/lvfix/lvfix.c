@@ -784,6 +784,23 @@ static volatile uint32_t o4_ep0 = 0, o4_estf = 0, o4_estale = 0;
 static volatile uint32_t sm_n[2], sm_pre[2], sm_jmp[2], sm_sh[2], sm_k3[2], sm_k8[2], sm_tex[2], sm_jn = 0;
 typedef struct { uint32_t t, kaw, seam, base; uint8_t rec, pre, sh, n; } smj_t;
 static smj_t sm_j[12];
+/* FX269 VLASEK (memory research_2026_10_19_vlasek_lcd): posledni radek, ktery LCD zapise do VRAM, = (posledni radek orezu + nulovy radek)/2 pocitano po bajtech
+ * BEZ znamenka [M FX266/267 VRAM 24/24: Y, U, V = polovina radku nad] ⇒ U zaporne chroma (0xEE) → 0x77 = barevny „vlasek“ na spodni hrane letterboxu.
+ * Oprava jen vstupem (develop buffer, pravidlo 8): po kopii R zacernit posledni radek orezu LCD (y0 + ch − 1, sloupce x0..x0+cw) ⇒ prolnuti 0 s 0 = cerna.
+ * Ztrata 1 radku obrazu (~0,3 %). Paka vl_on (.data) 0 = beze zmeny. */
+static volatile uint32_t __attribute__((used, section(".data"))) vl_on = 1;
+static volatile uint32_t vl_n = 0, vl_r = 0, vl_skip = 0;
+static void vl_black(uint32_t b, uint32_t pitch, uint32_t h)
+{
+    if (!vl_on || !b || x5t_w != x5_wm) return;
+    const x5rc_t *q = x5rc_find(x5t_w, x5t_rec);
+    if (!q || !q->ch || (q->x0 & 1u) || (q->cw & 1u)) { vl_skip++; return; }
+    const uint32_t r = (uint32_t)q->y0 + (uint32_t)q->ch - 1u;
+    if (r >= h) { vl_skip++; return; }
+    volatile uint32_t *p = (volatile uint32_t *)(b + r * pitch + 2u * (uint32_t)q->x0);
+    for (uint32_t i = 0; i < (uint32_t)q->cw / 2u; i++) p[i] = 0u;   /* UYVY: 2 px = 4 B, cerna se znamenkem = 0 */
+    vl_n++; vl_r = r;
+}
 static void sm_note(uint32_t b, uint32_t pitch, uint32_t cpw, uint32_t h, uint32_t kaw)
 {
     const int rc = RECORDING ? 1 : 0;
@@ -883,7 +900,7 @@ static void x5cp_task(void)
             if (r) { const uint32_t fl = (RECORDING ? 1u : 0u) | (gui_menu_shown() ? 2u : 0u) | (x5cp_flag ? 0u : 4u) | (kp_cur == kp_hi ? 8u : 0u);   /* FX252: rozklad (pasivne); FX254: 8 = rameno kp_hi */
                 cpx_menu = (fl & 2u) ? 1u : 0u;   /* FX256 */
                 cpx_note(t0 - x5cp_req_t, t1 - t0, x5cp_flag ? x5cp_cbr_t - ts : 0u, x5cp_flag ? o4_cpend_t - x5cp_cbr_t : 0u, fl);
-                if (x5cp_flag) { sm_note(x5cp_dst - x5cp_w, x5cp_pitch, x5cp_w, x5cp_h, cpx_kaw); jy_note(x5cp_dst - x5cp_w, x5cp_pitch, x5cp_w, x5cp_h); } } }   /* FX258 recon; FX261 jas */
+                if (x5cp_flag) { sm_note(x5cp_dst - x5cp_w, x5cp_pitch, x5cp_w, x5cp_h, cpx_kaw); jy_note(x5cp_dst - x5cp_w, x5cp_pitch, x5cp_w, x5cp_h); vl_black(x5cp_dst - x5cp_w, x5cp_pitch, x5cp_h); }   /* FX269 */ } }   /* FX258 recon; FX261 jas */
         x5cp_busy = 0;
     }
 }
@@ -11260,7 +11277,7 @@ static void o4_log(void)   /* FX188: radky O4 / RAW2 / kopie + PH0 — za STOP a
                 m += snprintf(c6 + m, sizeof(c6) - m, " za:");
                 for (int i = 0; i < 16 && m < (int)sizeof(c6) - 12; i++) m += snprintf(c6 + m, sizeof(c6) - m, " %d", jt_rn[i] ? (int)(jb_racc[i] / jt_rn[i]) : -1);
                 m += snprintf(c6 + m, sizeof(c6) - m, " | REC rezim pred RECORDING %d ms", (jrm_t && jrec_t) ? (int)(jrec_t - jrm_t) : -9999); }
-            if (m < (int)sizeof(c6) - 260) { m += snprintf(c6 + m, sizeof(c6) - m, " | FX268 EDMAC v DEV (sken %d) [ch st adr +C +10 +14 +18]:", (int)ecs_done);
+            if (m < (int)sizeof(c6) - 260) { m += snprintf(c6 + m, sizeof(c6) - m, " | FX269 vlasek paka %d zacerneno %d (radek %d) vynech %d | FX268 EDMAC v DEV (sken %d) [ch st adr +C +10 +14 +18]:", (int)vl_on, (int)vl_n, (int)vl_r, (int)vl_skip, (int)ecs_done);
                 for (uint32_t j = 0; j < ecs_n && j < 4u && m < (int)sizeof(c6) - 64; j++) m += snprintf(c6 + m, sizeof(c6) - m, " [%x %x %x %x %x %x %x]", (unsigned)ecs_r[j][0], (unsigned)ecs_r[j][1], (unsigned)ecs_r[j][2], (unsigned)ecs_r[j][3], (unsigned)ecs_r[j][4], (unsigned)ecs_r[j][5], (unsigned)ecs_r[j][6]); }
             if (m < (int)sizeof(c6) - 300) { m += snprintf(c6 + m, sizeof(c6) - m, " | FX266 VRAM spodni hrana out %d bot %d (n %d) [b0 r-4..r+3 Y.U.V | b1]:", (int)vr_out, (int)vr_bot, (int)vr_n);
                 for (int b = 0; b < 2; b++) for (int i = 0; i < 8 && m < (int)sizeof(c6) - 20; i++) m += snprintf(c6 + m, sizeof(c6) - m, " %x.%x.%x", (unsigned)vr_y[b][i], (unsigned)vr_u[b][i], (unsigned)vr_v[b][i]); }
