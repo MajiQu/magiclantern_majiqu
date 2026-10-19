@@ -657,7 +657,7 @@ static void m0_tick(uint32_t now)   /* rl_task 10×/s */
     if ((x5_wm == 3273u || x5_wm == 1636u || x5_o4(x5_wm)) && !x5cp_alive) {   /* CZ3: + 1799 */   /* FX185: + O4 */   /* X5T10 + FX172: uloha az pri pouziti (3273 / a1T 1636) */
         if (!x5cp_sem) { x5cp_done = create_named_semaphore("lvfix_x5cd", 0); x5cp_sem = create_named_semaphore("lvfix_x5cp", 0); }
         if (r5_cp && !r5cp_lk) { uint32_t ids[4] = { 0x00000000u + edmac_channel_to_index(R5_WCH), 0x00010000u + edmac_channel_to_index(R5_RCH), 0x00020006u, 0x00030006u }; r5cp_lk = CreateResLockEntry(ids, 4); }   /* FX232: zamek kanalu 0x21/0x1D + spojeni 6 (jako ML memcpy, jine kanaly) */
-        if (x5cp_sem && x5cp_done) { x5cp_quit = 0; x5cp_busy = 0; x5cp_alive = 1; task_create("lvfix_x5cp", 0x1a, 0x1000, x5cp_task, 0); }
+        if (x5cp_sem && x5cp_done) { x5cp_quit = 0; x5cp_busy = 0; x5cp_alive = 1; kp_cur = kp_want; task_create("lvfix_x5cp", (int)kp_cur, 0x1000, x5cp_task, 0); }   /* FX254: priorita podle ramene sezeni */
     }
     if (x5cp_alive && x5_wm != 3273u && x5_wm != 1636u && !x5_o4(x5_wm)) {   /* FX172: mimo rezim ≥ 2 s a bez rozpracovane kopie ⇒ uloha skonci (slot zpet); rl_task po vypinaci sem nejde */
         if (!x5cp_off_t) x5cp_off_t = now | 1u;
