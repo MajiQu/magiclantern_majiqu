@@ -2369,7 +2369,17 @@ static void x5_win_write(void)
  * <= 1400 r. (2.39/2.35) cist o crop_33k_cut radku mene (6804 hi + HEAD3) ⇒ blanking 223 + cut r. (120 ⇒ 6,8 ms). mlv_lite centruje zaznam na kratsi aktivni oblast
  * (o cut/2 r. vys). Paka RAM, 0 = beze zmeny. */
 volatile int crop_33k_cut = 120;
-static inline int k5_cut(void) { return (crop_33k_cut > 0 && crop_33k_cut <= 400 && crop_x5_w == 1643 && crop_x5_rec && (crop_x5_rec & 0xFFFF) <= 1400) ? (crop_33k_cut & ~1) : 0; }
+/* FX265 (lvfix FX260 [M]: 3K/2.8K 16:9 Full REC s plnym ctenim 1896 r. — ES nezbroji (ch4 pri STOP jeste bezi 27/226×), pozdni slurp ML 4,4–4,6 ms > blanking 4,39 ms
+ * ⇒ c4 1861–1865 ⇒ posunuty RAW ⇒ Compression error kaskada): i 16:9 mensi nez 3.3K cist o N r. mene DOLE (jako 2.39/2.35), zaznam na miste (crop_rec_ycut, FX243).
+ * Mez = posledni radek RAW, ktery cte nahled K5 (x5rc 1643): 3K 1840 ⇒ cut ≤ 54, 2.8K 1795 ⇒ ≤ 100, 2.5K 1705 ⇒ ≤ 190 (+ 4 r. rezerva). 0 = plne cteni (16:9 bez REC s nahledem). */
+volatile int crop_169_cut3k = 50, crop_169_cut28 = 96, crop_169_cut25 = 120;
+static inline int k5_cut(void)
+{
+    if (crop_x5_w != 1643 || !crop_x5_rec) return 0;
+    const int h = crop_x5_rec & 0xFFFF;
+    const int c = (h <= 1400) ? crop_33k_cut : (h == 1728) ? MIN(crop_169_cut3k, 50) : (h == 1620) ? MIN(crop_169_cut28, 96) : (h == 1440) ? MIN(crop_169_cut25, 186) : 0;   /* FX265: 3.3K 16:9 (1836) bez zkraceni */
+    return (c > 0 && c <= 400) ? (c & ~1) : 0;
+}
 int crop_rec_ycut(void) { return k5_cut() + c35_cut(); }   /* FX243/FX244: mlv_lite — cteni je kratsi jen DOLE ⇒ zaznam drzet na puvodnim miste (= ramecek nahledu K5 / 3.5K Full REC) */
 static inline uint32_t reg_override_zoom_fps_33k(uint32_t reg, uint32_t old_val)
 {
@@ -3546,7 +3556,7 @@ static MENU_UPDATE_FUNC(cm_fr_update)
     }
     entry->priv = &cm_fr; entry->choices = cm_frch;
     MENU_SET_VALUE("%s", cm_fr == 3 ? "Full REC" : cm_fr == 2 ? "Half" : cm_fr ? "Full" : "Fast");
-    MENU_SET_HELP("%s", cm_fr == 3 ? "Full REC: whole frame, every 5th row - preview stays on while recording (2.39 / 2.35; 16:9 not yet)."   /* FX249: co dela REC v kazde volbe; FX262: 16:9 ne */
+    MENU_SET_HELP("%s", cm_fr == 3 ? "Full REC: whole frame, every 5th row - preview stays on while recording (3.3K 16:9: no)."   /* FX249: co dela REC v kazde volbe; FX262: 16:9 ne; FX265: 3K/2.8K/2.5K 16:9 ano (zkracene cteni) */
                         : cm_fr == 2 ? "Half: centre 1:1. While recording: partial live view only."
                         : cm_fr ? "Full: whole frame, full resolution. No recording - use Full REC." : "Fast: whole frame, jagged edges. While recording: partial live view only.");   /* FX189; FX237: 3 = Full REC (K5) */
     if (cm_mode == 3 && CM_P11.x5w == 1641) { MENU_SET_VALUE("Full 1:1"); MENU_SET_ENABLED(0); MENU_SET_WARNING(MENU_WARN_ADVICE, "2K: full frame 1:1, every row (no choice needed)."); return; }   /* FX191 */

@@ -175,7 +175,9 @@ static volatile uint32_t hm_kt = 0;           /* cas posledniho stisku klavesy z
 static volatile uint32_t r0_hold = 0;         /* R0 (REC 1x1): od PREPARING mlv_lite do STOPPED — a1 dole, lvfix nic nezapisuje (viz r0_rec_cbr) */
 static volatile int r0_en = 1;                /* R0 paka: 0 = REC v 1x1 blokovany jako FX213 */
 static volatile uint32_t r0_cbr = 0;          /* R0: callback PREPARING/STOPPED registrovan */
-extern WEAK_FUNC(ret_0) int mlvl_rec_cf(void);                    /* R0: mlv_lite zapisuje na CF (samotnou nebo spanning CF+SD), ne jen na SD */
+extern WEAK_FUNC(ret_0) int mlvl_rec_cf(void);
+extern WEAK_FUNC(ret_0) int crop_rec_ycut(void);   /* FX265: crop_rec — o kolik r. je cteni kratsi DOLE (0 = plne cteni) */
+extern volatile int __attribute__((weak)) crop_169_cut3k, crop_169_cut28, crop_169_cut25;   /* FX265: zkraceni cteni 16:9 (jen log) */                    /* R0: mlv_lite zapisuje na CF (samotnou nebo spanning CF+SD), ne jen na SD */
 extern volatile uint32_t __attribute__((weak)) mlvl_ttl[4];      /* FX234: mlv_lite TTL bezi / start / konec / pocet */
 extern volatile uint32_t __attribute__((weak)) mlvl_a38[16];      /* FX232 R5-0: mlv_lite 1. neshoda VIDF frameNumber (ASSERT 3803) */
 extern volatile uint32_t __attribute__((weak)) mlvl_tc[16];       /* R0: mlv_lite T_c (cas lossless komprese) — popis u mlvl_tc_note */
@@ -714,6 +716,8 @@ static volatile uint32_t __attribute__((used, section(".data"))) jas_ab = 0;   /
 static volatile uint32_t jas_sv44 = 0, jas_arm = 0;
 static volatile uint32_t jas_g = 0, jas_on = 0, jas_w = 0, jas_sv = 0, jas_rb = 0, jas_klip = 0, jas_n = 0, jas_rst = 0, jas_want = 0;
 static volatile uint32_t jy_pre[24], jy_pret[24], jy_pn = 0, jy_ym = 0, jy_tm = 0, jy_recn = 0, jy_rs = 0, jy_rt = 0, jy_rk = 0, jy_ps = 0, jy_pt = 0, jy_pk = 0;
+/* FX267 recon „za REC malinko tmavsi po stisknuti“ (FX266 [M] OFF klip 1 0,807 / klip 2 1,00): Y×10 po 0,5 s (12 sn.) — 6 binu pred REC, 16 binu (8 s) za REC. */
+static uint32_t jt_pre[6], jt_pfz[6], jt_racc[16], jt_rn[16], jt_acc = 0, jt_an = 0, jt_pi = 0;
 static void jy_note(uint32_t b, uint32_t pitch, uint32_t cpw, uint32_t h)   /* z kopie R (uloha): Y bloku A po kopii */
 {
     if (!b || h < 64u || cpw < 64u) return;
@@ -723,7 +727,10 @@ static void jy_note(uint32_t b, uint32_t pitch, uint32_t cpw, uint32_t h)   /* z
             if (y < lo[7]) { int k = 7; while (k > 0 && lo[k - 1] > y) { lo[k] = lo[k - 1]; k--; } lo[k] = y; } } }
     uint32_t t = 0; for (int i = 0; i < 8; i++) t += lo[i];
     const uint32_t ym = sum * 10u / 256u, tm = t * 10u / 8u;   /* Y × 10 */
-    if (!RECORDING) { jy_pre[jy_pn % 24u] = ym; jy_pret[jy_pn % 24u] = tm; jy_pn++; jy_recn = 0; return; }
+    if (!RECORDING) { jy_pre[jy_pn % 24u] = ym; jy_pret[jy_pn % 24u] = tm; jy_pn++; jy_recn = 0;
+        jt_acc += ym; if (++jt_an >= 12u) { jt_pre[jt_pi % 6u] = jt_acc / 12u; jt_pi++; jt_acc = 0; jt_an = 0; } return; }   /* FX267 */
+    if (jy_recn == 0u) { for (uint32_t i = 0; i < 6u; i++) jt_pfz[i] = (jt_pi >= 6u - i) ? jt_pre[(jt_pi + i) % 6u] : 0u; for (int i = 0; i < 16; i++) { jt_racc[i] = 0; jt_rn[i] = 0; } }   /* FX267: zmrazit pred-REC biny */
+    if (jy_recn / 12u < 16u) { jt_racc[jy_recn / 12u] += ym; jt_rn[jy_recn / 12u]++; }   /* FX267 */
     if (jy_recn == 0u) { uint32_t a = 0, bb = 0, n = jy_pn < 24u ? jy_pn : 24u; for (uint32_t i = 0; i < n; i++) { a += jy_pre[i]; bb += jy_pret[i]; } jy_ps = n ? a / n : 0; jy_pt = n ? bb / n : 0; jy_pk = jas_want; jy_rs = 0; jy_rt = 0; jy_rk = 0; }
     jy_recn++;
     if (jy_recn >= 48u && jy_recn < 72u) { jy_rs += ym; jy_rt += tm; jy_rk++; }
@@ -8465,7 +8472,8 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX185 O4 sada 1639 %d ABAB %d rd %d dump %d PH0 %d", x5w_find(1639u) ? 1 : 0, (int)o4_ab, (int)o4_rd, (int)o4_dump, (int)ph0_on);
     r += snprintf(b + r, n - r, " | FX239 K5 sada 1643 %d (Preview Full REC, krok RD %d, blok %d r., x5rc %d) LCD V varianta %d (0 kod 9 x2, 1 frakce x2, 2/3 bez kodu 9 V 1:1, 4 V frakce zvetseni krok*720/cw) | Full REC: REC s nahledem podle rozpoctu komprese (FX249 konec RD + T_c ≤ r5_ttlmax)", x5w_find(1643u) ? 1 : 0, (int)o4p_of(1643u)->st, (int)o4p_of(1643u)->h, (int)(x5rc_find(1643u, (3264u << 16) | 1836u) ? 1 : 0), (int)k5_lcdv);
-    r += snprintf(b + r, n - r, " | FX242 3.3K Full REC 2.39/2.35 cteni -%d r. (blanking pro slurp)", &crop_33k_cut ? (int)crop_33k_cut : -1);
+    r += snprintf(b + r, n - r, " | FX242 3.3K Full REC 2.39/2.35 cteni -%d r. (blanking pro slurp) | FX265 16:9 cteni -%d/-%d/-%d r. (3K/2.8K/2.5K, 3.3K plne)", &crop_33k_cut ? (int)crop_33k_cut : -1,
+                  &crop_169_cut3k ? (int)crop_169_cut3k : -1, &crop_169_cut28 ? (int)crop_169_cut28 : -1, &crop_169_cut25 ? (int)crop_169_cut25 : -1);
     r += snprintf(b + r, n - r, " | FX243 zaznam na miste nahledu (mlv_lite sy + cut/2) | termin komprese od STOP+%d us", (int)r5_dlb);
     r += snprintf(b + r, n - r, " | FX246 ES early slurp %d (brana %d ret %d site %x, termin min %d us, 16:9 Full REC s nahledem %d) | FX247 REC s nahledem jen Full REC (1643/1803) | FX249 r5_ttlmax %d us", (int)r5_es, (int)es_ok, es_ret, (unsigned)es_site, (int)r5_dlmin, (int)(r5_es && es_ok && r5_es169), (int)r5_ttlmax);
     if (r > n - 1) r = n - 1;
@@ -11216,7 +11224,7 @@ static void o4_log(void)   /* FX188: radky O4 / RAW2 / kopie + PH0 — za STOP a
             if (m > (int)sizeof(c5) - 2) m = (int)sizeof(c5) - 2;
             c5[m++] = '\n'; c5[m] = 0;
             a1a_put(c5); }
-        {   static char c6[1800];   /* FX256 recon retezu e11 + ISR HPTimer DryOS (za sezeni); FX258: + sev L/R a predcasny kick kopie R */
+        {   static char c6[2100];   /* FX256 recon retezu e11 + ISR HPTimer DryOS (za sezeni); FX258: + sev L/R a predcasny kick kopie R */
             int m = snprintf(c6, sizeof(c6), "t=%d FX256 HPTimer: ISR zahozeno za sezeni %d (celkem %d) bity %x maska %x | e11 tiche konce %d stare tiky %d (posl. %d us) tiku/snimek max %d | zavod pravy v menu %d",
                      (int)get_ms_clock(), (int)(HPT_DISC - hpt_d0), (int)HPT_DISC, (unsigned)HPT_BITS, (unsigned)HPT_MASK, (int)e11_xs, (int)e11_old, (int)e11_oldage, (int)e11_tkmax, (int)o4_race_tm);
             m += snprintf(c6 + m, sizeof(c6) - m, " | FX261 JAS: paka %d klip %d (ON %d) g_reg x1000 %d zapisu %d navratu %d stin 42748 %x | Y x10 pred %d za %d (n %d) tma pred %d za %d | FX260 ziva faze LCD: n %d adr %x vel %x (max %x) pool %x | DEV ukazatel max ziva %x a1 %x | FX259 zadrzeno (stary ukazatel) %d timeout %d (paka %d) | FX258 sev (mimo/REC): kopii %d/%d predcasne %d/%d kick<3ms %d/%d 3-8ms %d/%d | skok %d/%d posun %d/%d (textura %d/%d) | skoky [t rec kaw pre sev/zaklad posun-3 n]:",
@@ -11225,6 +11233,10 @@ static void o4_log(void)   /* FX188: radky O4 / RAW2 / kopie + PH0 — za STOP a
                           (int)o4_estale, (int)o4_eto, (int)pk_on, (int)sm_n[0], (int)sm_n[1], (int)sm_pre[0], (int)sm_pre[1], (int)sm_k3[0], (int)sm_k3[1], (int)sm_k8[0], (int)sm_k8[1], (int)sm_jmp[0], (int)sm_jmp[1], (int)sm_sh[0], (int)sm_sh[1], (int)sm_tex[0], (int)sm_tex[1]);
             for (uint32_t j = 0; j < 12u && j < sm_jn && m < (int)sizeof(c6) - 64; j++) { const smj_t *q = &sm_j[(sm_jn - 1u - j) % 12u];
                 m += snprintf(c6 + m, sizeof(c6) - m, " [%d %d %d %d %d/%d %d %d]", (int)q->t, (int)q->rec, (int)q->kaw, (int)q->pre, (int)q->seam, (int)q->base, (int)q->sh - 3, (int)q->n); }
+            if (m < (int)sizeof(c6) - 200) { m += snprintf(c6 + m, sizeof(c6) - m, " | FX267 Y x10 po 0,5 s pred REC:");
+                for (int i = 0; i < 6; i++) m += snprintf(c6 + m, sizeof(c6) - m, " %d", (int)jt_pfz[i]);
+                m += snprintf(c6 + m, sizeof(c6) - m, " | za REC:");
+                for (int i = 0; i < 16 && m < (int)sizeof(c6) - 12; i++) m += snprintf(c6 + m, sizeof(c6) - m, " %d", jt_rn[i] ? (int)(jt_racc[i] / jt_rn[i]) : -1); }
             if (m < (int)sizeof(c6) - 300) { m += snprintf(c6 + m, sizeof(c6) - m, " | FX266 VRAM spodni hrana out %d bot %d (n %d) [b0 r-4..r+3 Y.U.V | b1]:", (int)vr_out, (int)vr_bot, (int)vr_n);
                 for (int b = 0; b < 2; b++) for (int i = 0; i < 8 && m < (int)sizeof(c6) - 20; i++) m += snprintf(c6 + m, sizeof(c6) - m, " %x.%x.%x", (unsigned)vr_y[b][i], (unsigned)vr_u[b][i], (unsigned)vr_v[b][i]); }
             if (m > (int)sizeof(c6) - 2) m = (int)sizeof(c6) - 2;
@@ -11374,9 +11386,10 @@ static const char *r0_rec_no(void)   /* NULL = REC v 1x1 povolen; jinak hlaska (
         const uint32_t rq = (&crop_x5_rec_req && crop_x5_rec_req) ? (uint32_t)crop_x5_rec_req : 0u;
         const uint32_t rw = rq ? (rq >> 16) : (&mlvl_rx && mlvl_rx > 0) ? (uint32_t)mlvl_rx : 0u, rh = rq ? (rq & 0xFFFFu) : (&mlvl_ry && mlvl_ry > 0) ? (uint32_t)mlvl_ry : 0u;
         const uint32_t tc = 1800u + (rw * rh / 1000u) * 517u / 100u;   /* T_c [M FX214 model; FX243 2.39 25,2 / FX245 3.5K 29,0 / FX247 16:9 32,8 ms] */
-        const uint32_t rde = (a == 1803u || rh <= 1400u) ? 8400u : 9000u;   /* konec RD: se zkracenym ctenim ≤ 8,4 ms [M FX247], plne cteni ≤ 8,9 [M FX246 16:9] */
+        const uint32_t shortr = (a == 1803u || rh <= 1400u || (a == 1643u && crop_rec_ycut() > 0)) ? 1u : 0u;   /* FX265: + 16:9 3K/2.8K/2.5K se zkracenym ctenim (crop_rec) */
+        const uint32_t rde = shortr ? 8400u : 9000u;   /* konec RD: se zkracenym ctenim ≤ 8,4 ms [M FX247], plne cteni ≤ 8,9 [M FX246 16:9] */
         if (!rw || !rh) return "Full REC: recording size unknown - reopen LiveView";
-        if (rde == 9000u && !(r5_es && es_ok && r5_es169)) return "Full REC: 16:9 cannot record with live preview yet.\nUse Preview Fast (no live preview while recording).";   /* FX262: FX260 [M] 2.8K 16:9 chyb 117 (model 35,7 ms), 3K 16:9 chyb 18 — plne cteni 1896 r. (bez zkraceni jako 2.39/2.35/3.5K) ⇒ zpet jen 2.39/2.35 */
+        if (!shortr && !(r5_es && es_ok && r5_es169)) return "Full REC: 16:9 cannot record with live preview yet.\nUse Preview Fast (no live preview while recording).";   /* FX262: FX260 [M] 2.8K 16:9 chyb 117 (model 35,7 ms), 3K 16:9 chyb 18 — plne cteni 1896 r. (bez zkraceni jako 2.39/2.35/3.5K) ⇒ zpet jen 2.39/2.35 */
         if (rde + tc + tc / 32u > r5_ttlmax && !(r5_es && es_ok && r5_es169)) return "Full REC: this size is too large to record with preview.\nUse Preview Fast (no live preview while recording).";   /* FX249: 3.3K 16:9 (42,8 ms) */
     }
     return 0;
