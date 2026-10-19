@@ -697,7 +697,8 @@ static volatile uint32_t cpk_p = 0, cpk_run = 0;
 /* FX261 JAS (research_2026_10_19_jas_rec, fork): za REC odbocka 0x10 ⇒ nahled 0,65× [M FX157] ⇒ zisk SSLT C0F42748 (0x400 = 1,0; za Shrekem, RAW pro MLV netknuty)
  * = round(0x400·g_reg) v REC rezimu O4, zpet pri odchodu. Kalibracni ABAB po klipech (liche ON, sude OFF); pasivne Y bloku A developu (mrizka 16×16):
  * prumer + tma (prumer 8 nejnizsich) — 24 sn. pred REC vs sn. 48–72 za REC. Paka jas_ab (.data) 0 = nikdy nepsat. */
-static volatile uint32_t __attribute__((used, section(".data"))) jas_ab = 1;
+static volatile uint32_t __attribute__((used, section(".data"))) jas_ab = 2;   /* FX263: 2 = test ucinku (klip 1 42748 = 0x800 ×2, klip 3 42744 = +1 EV, 2/4 nic); 1 = g_reg ABAB (FX261/262 [M]: g 1,112, ON 0,938 / OFF 0,974 ⇒ nerozhodne) */
+static volatile uint32_t jas_sv44 = 0, jas_arm = 0;
 static volatile uint32_t jas_g = 0, jas_on = 0, jas_w = 0, jas_sv = 0, jas_rb = 0, jas_klip = 0, jas_n = 0, jas_rst = 0, jas_want = 0;
 static volatile uint32_t jy_pre[24], jy_pret[24], jy_pn = 0, jy_ym = 0, jy_tm = 0, jy_recn = 0, jy_rs = 0, jy_rt = 0, jy_rk = 0, jy_ps = 0, jy_pt = 0, jy_pk = 0;
 static void jy_note(uint32_t b, uint32_t pitch, uint32_t cpw, uint32_t h)   /* z kopie R (uloha): Y bloku A po kopii */
@@ -716,7 +717,7 @@ static void jy_note(uint32_t b, uint32_t pitch, uint32_t cpw, uint32_t h)   /* z
 }
 static void jas_step(void)   /* ze slr_hook (synchronne, jako odbocka 37014) */
 {
-    if (jas_on && (!r5_rm || !x5a1_on)) { EngDrvOut(0xC0F42748u, jas_sv); jas_on = 0; jas_rst++; jas_rb = (uint32_t)shamem_read(0xC0F42748u); }
+    if (jas_on && (!r5_rm || !x5a1_on)) { if (jas_arm == 3u) EngDrvOut(0xC0F42744u, jas_sv44); else EngDrvOut(0xC0F42748u, jas_sv); jas_on = 0; jas_rst++; jas_rb = (uint32_t)shamem_read(jas_arm == 3u ? 0xC0F42744u : 0xC0F42748u); }
     if (!x5a1_on || !x5_o4(x5_wm)) return;
     if (!r5_rm) {
         if (!RECORDING) {   /* g_reg ze zive cesty 0x12 tesne pred REC (× 1000) */
@@ -726,11 +727,15 @@ static void jas_step(void)   /* ze slr_hook (synchronne, jako odbocka 37014) */
         jas_w = 0; return;
     }
     if (jas_w) return;   /* tento klip uz rozhodnut */
-    jas_w = 1; jas_klip++; jas_want = jas_ab ? (jas_klip & 1u) : 0u;
-    if (jas_want && jas_g >= 500u && jas_g <= 4000u) {
+    jas_w = 1; jas_klip++; jas_arm = (jas_ab == 2u) ? (jas_klip & 3u) : (jas_ab && (jas_klip & 1u)) ? 1u : 0u; jas_want = (jas_arm == 1u || jas_arm == 3u) ? jas_arm : 0u;
+    if (jas_arm == 3u) {   /* FX263 rameno B: ISO push +1 EV (4 kanaly po bajtu) */
+        jas_sv44 = (uint32_t)shamem_read(0xC0F42744u); EngDrvOut(0xC0F42744u, 0x01010101u); jas_on = 1; jas_n++;
+        jas_rb = (uint32_t)shamem_read(0xC0F42744u); return;
+    }
+    if (jas_arm == 1u && (jas_ab == 2u || (jas_g >= 500u && jas_g <= 4000u))) {
         jas_sv = (uint32_t)shamem_read(0xC0F42748u); if (!jas_sv) jas_sv = 0x400u;
-        EngDrvOut(0xC0F42748u, (jas_g * 0x400u + 500u) / 1000u); jas_on = 1; jas_n++;
-    } else jas_want = 0u;
+        EngDrvOut(0xC0F42748u, jas_ab == 2u ? 0x800u : (jas_g * 0x400u + 500u) / 1000u); jas_on = 1; jas_n++;   /* FX263 rameno A: ×2 */
+    } else { jas_want = 0u; jas_arm = 0u; }
     jas_rb = (uint32_t)shamem_read(0xC0F42748u);
 }
 /* FX259 oprava (FX258 [M]: za REC 37 kicku kopie R 1 ms po AW, z toho 37 „predcasne“ a VSECH 7 skoku svu L/R; user „17. s“ = skok t 269010):
