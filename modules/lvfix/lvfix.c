@@ -682,6 +682,37 @@ static volatile uint32_t a1t_zb = 0, a1t_zb_t0 = 0, a1t_nzb = 0, a1t_nzbg = 0;  
  * Jen cteni casu a citace, nic nemeni (pasivni). */
 static volatile uint32_t x5cp_cbr_t = 0, o4_cbr_buf = 0, o4_race_t = 0, o4_race_l = 0, o4_nocp_k = 0, o4_nocp_s = 0, cpx_kaw = 0;
 static volatile uint32_t o4_race_tm = 0, cpx_menu = 0;   /* FX256: pravy zavod pri otevrenem ML menu (FX253 S1 114 zavodu = hlavne menu) */
+/* FX258 recon „prava cast uskoci uprostred“ (user FX257 za REC; zavod/skip/stara s tim nekoreluji): po kazde kopii R (O4) pasivne
+ * (1) predcasny kick: develop do bufferu b psal i PO kicku (ch 0x0A bezi / ukazatel se pohnul uvnitr b) ⇒ R blok z predchoziho obsahu b (o 2 snimky stary);
+ * (2) sev L/R: Y posledniho sloupce bloku A (B cpw−1) proti 1. sloupci R (B cpw+1), radky 8..h−8 po 8; zaklad = sousedni sloupce uvnitr pulek;
+ *     nejlepsi svisly posun R −3..+3 r. ⇒ skok = sev ≥ 3× zaklad a ≥ 6/vzorek. Mimo REC / REC zvlast; kruh 12 poslednich skoku. ~0,6k necach. cteni na kopii. */
+static volatile uint32_t cpk_p = 0, cpk_run = 0;
+static volatile uint32_t sm_n[2], sm_pre[2], sm_jmp[2], sm_sh[2], sm_k3[2], sm_k8[2], sm_tex[2], sm_jn = 0;
+typedef struct { uint32_t t, kaw, seam, base; uint8_t rec, pre, sh, n; } smj_t;
+static smj_t sm_j[12];
+static void sm_note(uint32_t b, uint32_t pitch, uint32_t cpw, uint32_t h, uint32_t kaw)
+{
+    const int rc = RECORDING ? 1 : 0;
+    const uint32_t p2 = (MEM(0xC0F04A08u) & 0x1FFFFFFFu) | 0x40000000u, r2 = MEM(0xC0F04A00u) & 1u;
+    const uint32_t pre = (r2 || (p2 != cpk_p && p2 >= b && p2 < b + 0x880000u)) ? 1u : 0u;
+    sm_n[rc]++; if (pre) sm_pre[rc]++;
+    if (kaw < 3000u) sm_k3[rc]++; else if (kaw < 8000u) sm_k8[rc]++;
+    if (!b || h < 32u || cpw < 8u) return;
+    uint32_t seam = 0, base = 0, n = 0, sv[7] = { 0, 0, 0, 0, 0, 0, 0 };
+    for (uint32_t y = 8u; y + 8u <= h; y += 8u) {
+        const volatile uint8_t *rw = (const volatile uint8_t *)(b + y * pitch);
+        const int L = rw[cpw - 1u], Lb = rw[cpw - 3u], R = rw[cpw + 1u], Rb = rw[cpw + 3u];
+        seam += (uint32_t)(L > R ? L - R : R - L);
+        base += (uint32_t)(((L > Lb ? L - Lb : Lb - L) + (R > Rb ? R - Rb : Rb - R)) / 2);
+        for (int k = -3; k <= 3; k++) { const int Rs = ((const volatile uint8_t *)(b + (uint32_t)((int)y + k) * pitch))[cpw + 1u]; sv[k + 3] += (uint32_t)(L > Rs ? L - Rs : Rs - L); }
+        n++;
+    }
+    if (!n) return;
+    int bs = 0; for (int k = 1; k < 7; k++) if (sv[k] < sv[bs]) bs = k;
+    if (base >= 4u * n) { sm_tex[rc]++; if (bs != 3 && sv[bs] * 4u < sv[3] * 3u) sm_sh[rc]++; }   /* dost textury: posun R o ≠ 0 r. sedi o ≥ 25 % lip */
+    if (seam >= 3u * base && seam >= 6u * n) { smj_t *e = &sm_j[sm_jn % 12u]; sm_jmp[rc]++; sm_jn++;
+        e->t = (uint32_t)get_ms_clock(); e->kaw = kaw; e->seam = seam; e->base = base; e->rec = (uint8_t)rc; e->pre = (uint8_t)pre; e->sh = (uint8_t)bs; e->n = (uint8_t)(n > 255u ? 255u : n); }
+}
 static volatile uint32_t cpx_n = 0, cpx_wmax = 0, cpx_lmax = 0, cpx_emax = 0, cpx_pmax = 0, cpx_w5 = 0, cpx_e5 = 0, cpx_p5 = 0;
 typedef struct { uint32_t t, wake, lock, edma, post, kaw, fl; } cpx_t;
 static cpx_t cpx_w[6];   /* 6 nejhorsich podle kick → CBR */
@@ -701,7 +732,7 @@ static void cpx_note(uint32_t wake, uint32_t lock, uint32_t edma, uint32_t post,
  * menu_task / menu_redraw_task / shoot_task / cls_task / crop_rec cm_overlay (stejna priorita = bez preruseni), nad ni livev_hiprio / focus / audio 0x18,
  * fps 0x17, write_q 0x16. DryOS/ML neumi menit prioritu za behu ⇒ na zacatku sezeni uloha skonci a m0_tick ji vytvori znovu s kp_want.
  * Uloha bezi ~1×/snimek na < 0,5 ms CPU (zamek, SetEDmac, StartEDmac, pak ceka na CBR) ⇒ nikoho nevyhladovi. Paka kp_ab (.data) 0 = vzdy kp_hi. */
-static volatile uint32_t __attribute__((used, section(".data"))) kp_ab = 1;
+static volatile uint32_t __attribute__((used, section(".data"))) kp_ab = 0;   /* FX258: ABAB vypnut — FX257 [M] 0x15 probuzeni max 6,5 / 0x1a 12,6 ms za REC, zavod 0 vs 2/klip; vzdy kp_hi */
 static volatile uint32_t __attribute__((used, section(".data"))) kp_hi = 0x15;
 static volatile uint32_t __attribute__((used, section(".data"))) kp_lo = 0x1a;
 static volatile uint32_t kp_want = 0x1a, kp_cur = 0x1a, kp_nses = 0, kp_rst = 0;
@@ -757,7 +788,8 @@ static void x5cp_task(void)
         if (x5_o4(x5_wm)) { o4_cpend_buf = o4_cpbuf; o4_cpend_t = (uint32_t)get_us_clock();   /* FX188: kopie do o4_cpbuf hotova */
             if (r) { const uint32_t fl = (RECORDING ? 1u : 0u) | (gui_menu_shown() ? 2u : 0u) | (x5cp_flag ? 0u : 4u) | (kp_cur == kp_hi ? 8u : 0u);   /* FX252: rozklad (pasivne); FX254: 8 = rameno kp_hi */
                 cpx_menu = (fl & 2u) ? 1u : 0u;   /* FX256 */
-                cpx_note(t0 - x5cp_req_t, t1 - t0, x5cp_flag ? x5cp_cbr_t - ts : 0u, x5cp_flag ? o4_cpend_t - x5cp_cbr_t : 0u, fl); } }
+                cpx_note(t0 - x5cp_req_t, t1 - t0, x5cp_flag ? x5cp_cbr_t - ts : 0u, x5cp_flag ? o4_cpend_t - x5cp_cbr_t : 0u, fl);
+                if (x5cp_flag) sm_note(x5cp_dst - x5cp_w, x5cp_pitch, x5cp_w, x5cp_h, cpx_kaw); } }   /* FX258 recon */
         x5cp_busy = 0;
     }
 }
@@ -834,7 +866,7 @@ static void o4_etick(int last_expiry, void *priv)
         o4_eto++; return;
     }
     if (o4_etry > o4_etmax) o4_etmax = o4_etry;
-    o4_ekick++; x5cp_kick_o4p(o4_epo, o4_etaw);
+    o4_ekick++; cpk_p = p; cpk_run = run; x5cp_kick_o4p(o4_epo, o4_etaw);   /* FX258: ukazatel developu pri kicku */
 }
 static void x5_win_write(uint32_t t)   /* okno 383D4/DC hned (MMIO + stin, jako x4_force / Canon FUN_ff290c80) */
 {
@@ -3586,6 +3618,20 @@ static volatile uint32_t __attribute__((used, section(".data"))) cm_ab = 1;
 typedef struct { uint8_t on, s; uint16_t pyr, n27, wmax, hit, miss, mism; } cmph_t;
 static cmph_t cm_r[CM_RN];
 static volatile uint32_t cm_n = 0, cm_on = 0, cm_s = 0, cm_pyr = 0, cm_n27 = 0, cm_wmax = 0, cm_h0 = 0, cm_m0 = 0, cm_x0 = 0, cm_dumped = 0, cm_post = 0;   /* cm_post: faze zacala do 5 s po konci REC (on |= 2) */
+static void cm_close(uint32_t now, uint32_t ch, uint32_t cmi, uint32_t cx)   /* FX256/FX258: uzavrit fazi (i prerusenou ≥ 5 s), prepnout rameno, par hned do BOOTFIX */
+{
+    cmph_t *e = &cm_r[cm_n % CM_RN]; cm_n++;
+    e->on = (uint8_t)(cm_on | (cm_post << 1)); e->s = (uint8_t)cm_s; e->pyr = (uint16_t)(cm_pyr > 65535u ? 65535u : cm_pyr); e->n27 = (uint16_t)(cm_n27 > 65535u ? 65535u : cm_n27);
+    e->wmax = (uint16_t)(cm_wmax > 65535u ? 65535u : cm_wmax); e->hit = (uint16_t)((ch - cm_h0) > 65535u ? 65535u : ch - cm_h0);
+    e->miss = (uint16_t)((cmi - cm_m0) > 65535u ? 65535u : cmi - cm_m0); e->mism = (uint16_t)((cx - cm_x0) > 65535u ? 65535u : cx - cm_x0);
+    cm_on ^= 1u; cm_s = 0;
+    if (!(cm_n & 1u) && cm_n <= 20u && fio_ok()) { cm_dumped = cm_n;
+        FILE *fb = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
+        if (fb) { static char cb[640]; int m = snprintf(cb, sizeof(cb), "t=%d FX252 CM ABAB mimo REC par %d (1x3, %d s/faze, prerusena >= 5 s se pocita) [on: s pyr >2700 max hit miss mism]:", (int)now, (int)(cm_n / 2u), (int)CM_PH_S);
+            for (uint32_t j = cm_n - 2u; j < cm_n && m < (int)sizeof(cb) - 48; j++) { const cmph_t *q = &cm_r[j % CM_RN]; m += snprintf(cb + m, sizeof(cb) - m, " [%d: %d %d %d %d %d %d %d]", (int)q->on, (int)q->s, (int)q->pyr, (int)q->n27, (int)q->wmax, (int)q->hit, (int)q->miss, (int)q->mism); }
+            if (m > (int)sizeof(cb) - 2) m = (int)sizeof(cb) - 2;
+            cb[m++] = '\n'; FIO_WriteFile(fb, cb, (size_t)m); FIO_CloseFile(fb); } }
+}
 static void rov_fast_b(uint32_t *regs);
 static void rov_fast(uint32_t *regs)
 {
@@ -8637,23 +8683,11 @@ static void wd_step(uint32_t now, int sec)   /* BETA9: 5×/s registry, 1×/s sta
             ow_i++; ow_max = 0; ow_26 = 0;
             if (cm_ab && &crop_aclive && &crop_ac_lhit) {   /* FX252 CM ABAB */
                 const uint32_t ch = crop_ac_lhit, cmi = crop_ac_lmiss, cx = crop_ac_mism;
-                if (!lvfix_on || !lv || LV_PAUSED || RECORDING || gui_menu_shown() || fx_pwr_ev) { if (crop_aclive) crop_aclive = 0; cm_s = 0; }   /* rozpracovana faze zahozena, strida se dal (obe ramena i hned po REC) */
+                if (!lvfix_on || !lv || LV_PAUSED || RECORDING || gui_menu_shown() || fx_pwr_ev) { if (crop_aclive) crop_aclive = 0; if (cm_s >= 5u) cm_close(now, ch, cmi, cx); cm_s = 0; }   /* FX258: rozpracovana faze ≥ 5 s se zapocita (driv zahozena ⇒ 3 behy bez paru) */
                 else {
                     if (!cm_s) { cm_h0 = ch; cm_m0 = cmi; cm_x0 = cx; cm_pyr = 0; cm_n27 = 0; cm_wmax = 0; cm_post = (rr_recend && now - rr_recend < 5000u) ? 1u : 0u; crop_aclive = (int)cm_on; }
                     cm_s++; cm_pyr += pyr_rep_s; cm_n27 += late; if (om > cm_wmax) cm_wmax = om;
-                    if (cm_s >= CM_PH_S) {
-                        cmph_t *e = &cm_r[cm_n % CM_RN]; cm_n++;
-                        e->on = (uint8_t)(cm_on | (cm_post << 1)); e->s = (uint8_t)cm_s; e->pyr = (uint16_t)(cm_pyr > 65535u ? 65535u : cm_pyr); e->n27 = (uint16_t)(cm_n27 > 65535u ? 65535u : cm_n27);
-                        e->wmax = (uint16_t)(cm_wmax > 65535u ? 65535u : cm_wmax); e->hit = (uint16_t)((ch - cm_h0) > 65535u ? 65535u : ch - cm_h0);
-                        e->miss = (uint16_t)((cmi - cm_m0) > 65535u ? 65535u : cmi - cm_m0); e->mism = (uint16_t)((cx - cm_x0) > 65535u ? 65535u : cx - cm_x0);
-                        cm_on ^= 1u; crop_aclive = (int)cm_on; cm_s = 0;
-                        if (!(cm_n & 1u) && cm_n <= 20u && fio_ok()) { cm_dumped = cm_n;   /* FX256: kazdy par fazi hned (FX253: zapis az po 12 fazich ⇒ z behu 1 faze) */
-                            FILE *fb = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
-                            if (fb) { static char cb[640]; int m = snprintf(cb, sizeof(cb), "t=%d FX252 CM ABAB mimo REC par %d (1x3, %d s/faze) [on: s pyr >2700 max hit miss mism]:", (int)now, (int)(cm_n / 2u), (int)CM_PH_S);
-                                for (uint32_t j = cm_n - 2u; j < cm_n && m < (int)sizeof(cb) - 48; j++) { const cmph_t *q = &cm_r[j % CM_RN]; m += snprintf(cb + m, sizeof(cb) - m, " [%d: %d %d %d %d %d %d %d]", (int)q->on, (int)q->s, (int)q->pyr, (int)q->n27, (int)q->wmax, (int)q->hit, (int)q->miss, (int)q->mism); }
-                                if (m > (int)sizeof(cb) - 2) m = (int)sizeof(cb) - 2;
-                                cb[m++] = '\n'; FIO_WriteFile(fb, cb, (size_t)m); FIO_CloseFile(fb); } }
-                    }
+                    if (cm_s >= CM_PH_S) { cm_close(now, ch, cmi, cx); crop_aclive = (int)cm_on; }   /* FX258: spolecny helper */
                 }
             }
             if (RECORDING) { if (!ow_snap_ok) { for (uint32_t j = 0; j < 16u; j++) for (int q = 0; q < 4; q++) ow_snap[j][q] = ow_r[(ow_i + j) & 15u][q]; ow_snap_ok = 1; } }
@@ -10723,7 +10757,7 @@ static uint32_t a1a_al0 = 0, a1a_tf = 0, a1a_jok = 0, a1a_hp = 0, a1a_lst = 0, a
 static char a1a_tb[640];
 static void a1a_put(const char *b)   /* 1 radek do BOOTFIX (FIO_CreateFileOrAppend = fio_append: fio_ok + DBG_LOG); ne za REC, ne po vypinaci, max 30 na zapnuti */
 {
-    if (a1a_nlog >= 60u || RECORDING || fx_pwr_ev) return;   /* FX185: 45 → 60 (+ radky O4/PH0) */
+    if (a1a_nlog >= 100u || RECORDING || fx_pwr_ev) return;   /* FX185: 45 → 60 (+ radky O4/PH0); FX258: 60 → 100 (FX257 6 sezeni = 60 ⇒ konec 6. chybel) */
     FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
     a1a_nlog++; FIO_WriteFile(f, (void *)b, strlen(b)); FIO_CloseFile(f);
 }
@@ -10753,6 +10787,7 @@ static void a1a_begin(uint32_t now)
     if (x5_o4(x5a1_wt)) { kp_nses++; kp_want = kp_ab ? ((kp_nses & 1u) ? kp_hi : kp_lo) : kp_hi;   /* FX254 ABAB: liche sezeni kp_hi */
         if (x5cp_alive && x5cp_sem && kp_cur != kp_want && !x5cp_quit) { x5cp_quit = 1; kp_rst++; give_semaphore(x5cp_sem); } }   /* uloha skonci, m0_tick ji vytvori s kp_want */   /* FX188 ABAB: A pozdni, B casna, A …; FX189: bez ABAB casna (B) */
     o4_race_tm = 0; hpt_d0 = HPT_DISC; e11_xs = 0; e11_old = 0; e11_oldage = 0; e11_tkmax = 0;   /* FX256 */
+    for (int q = 0; q < 2; q++) { sm_n[q] = 0; sm_pre[q] = 0; sm_jmp[q] = 0; sm_sh[q] = 0; sm_k3[q] = 0; sm_k8[q] = 0; sm_tex[q] = 0; } sm_jn = 0; memset(sm_j, 0, sizeof(sm_j));   /* FX258 */
     o4_cbr_buf = 0; o4_race_t = 0; o4_race_l = 0; o4_nocp_k = 0; o4_nocp_s = 0; cpx_n = 0; cpx_wmax = 0; cpx_lmax = 0; cpx_emax = 0; cpx_pmax = 0; cpx_w5 = 0; cpx_e5 = 0; cpx_p5 = 0; memset(cpx_w, 0, sizeof(cpx_w));   /* FX252 */
     o4_cpbuf = 0; o4_cpend_buf = 0; o4_race = 0; o4_nocp = 0; o4_mgmin = 0xFFFFFFFFu; o4_mgmax = 0; o4_csmin = 0xFFFFFFFFu; o4_csmax = 0; o4_etmax = 0; o4_eto = 0; o4_ekick = 0; o4_midl = 0;
     o4_rch[0] = o4_rch[1] = 0; o4_rsm[0] = o4_rsm[1] = 0;
@@ -11098,9 +11133,15 @@ static void o4_log(void)   /* FX188: radky O4 / RAW2 / kopie + PH0 — za STOP a
             if (m > (int)sizeof(c5) - 2) m = (int)sizeof(c5) - 2;
             c5[m++] = '\n'; c5[m] = 0;
             a1a_put(c5); }
-        {   static char c6[320];   /* FX256 recon retezu e11 + ISR HPTimer DryOS (za sezeni) */
-            snprintf(c6, sizeof(c6), "t=%d FX256 HPTimer: ISR zahozeno za sezeni %d (celkem %d) bity %x maska %x | e11 tiche konce %d stare tiky %d (posl. %d us) tiku/snimek max %d | zavod pravy v menu %d\n",
+        {   static char c6[1100];   /* FX256 recon retezu e11 + ISR HPTimer DryOS (za sezeni); FX258: + sev L/R a predcasny kick kopie R */
+            int m = snprintf(c6, sizeof(c6), "t=%d FX256 HPTimer: ISR zahozeno za sezeni %d (celkem %d) bity %x maska %x | e11 tiche konce %d stare tiky %d (posl. %d us) tiku/snimek max %d | zavod pravy v menu %d",
                      (int)get_ms_clock(), (int)(HPT_DISC - hpt_d0), (int)HPT_DISC, (unsigned)HPT_BITS, (unsigned)HPT_MASK, (int)e11_xs, (int)e11_old, (int)e11_oldage, (int)e11_tkmax, (int)o4_race_tm);
+            m += snprintf(c6 + m, sizeof(c6) - m, " | FX258 sev (mimo/REC): kopii %d/%d predcasne %d/%d kick<3ms %d/%d 3-8ms %d/%d | skok %d/%d posun %d/%d (textura %d/%d) | skoky [t rec kaw pre sev/zaklad posun-3 n]:",
+                          (int)sm_n[0], (int)sm_n[1], (int)sm_pre[0], (int)sm_pre[1], (int)sm_k3[0], (int)sm_k3[1], (int)sm_k8[0], (int)sm_k8[1], (int)sm_jmp[0], (int)sm_jmp[1], (int)sm_sh[0], (int)sm_sh[1], (int)sm_tex[0], (int)sm_tex[1]);
+            for (uint32_t j = 0; j < 12u && j < sm_jn && m < (int)sizeof(c6) - 64; j++) { const smj_t *q = &sm_j[(sm_jn - 1u - j) % 12u];
+                m += snprintf(c6 + m, sizeof(c6) - m, " [%d %d %d %d %d/%d %d %d]", (int)q->t, (int)q->rec, (int)q->kaw, (int)q->pre, (int)q->seam, (int)q->base, (int)q->sh - 3, (int)q->n); }
+            if (m > (int)sizeof(c6) - 2) m = (int)sizeof(c6) - 2;
+            c6[m++] = '\n'; c6[m] = 0;
             a1a_put(c6); } }
     if (ph0_on) {   static char c4[400];   /* FX185 PH0: zmenene bloky (256 KB) oblasti FIRE poolu A 0x4B600000 / B 0x50700000 podle kategorie (maska b0..31, b32..61; pocet porovnani) */
         snprintf(c4, sizeof(c4), "t=%d FX185 PH0 A: O4 %x %x a1 %x %x zive %x %x jinak %x %x | B: O4 %x %x a1 %x %x zive %x %x jinak %x %x | porovnani O4 %d a1 %d zive %d jinak %d\n",
