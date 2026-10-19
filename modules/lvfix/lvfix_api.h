@@ -14,9 +14,9 @@
 #ifndef LVFIX_API_H
 #define LVFIX_API_H
 
-#define LVFIX_API_VER 7   /* DC2: + hw_rd; MD2: + fire_mode; FX11: + client shutdown; FX35: + client power (hacek vypinace vlastni lvfix); FX67: + dec_diag; FX74 (T2 STABLE test): + lv_sec */
+#define LVFIX_API_VER 8   /* PLAY1 (FX271): + x5_geo/x5_attach/x5_poll (prehravac 1x1 v a1); DC2: + hw_rd; MD2: + fire_mode; FX11: + client shutdown; FX35: + client power (hacek vypinace vlastni lvfix); FX67: + dec_diag; FX74 (T2 STABLE test): + lv_sec */
 
-enum { LVM_NONE = 0, LVM_13 = 1, LVM_NAT = 2 };   /* rezim LV = typ klipu */
+enum { LVM_NONE = 0, LVM_13 = 1, LVM_NAT = 2, LVM_X5 = 3 };   /* rezim LV = typ klipu; PLAY1: LVM_X5 = 1x1 v x5 (a1/O4 nahled Full) */
 #define LVFIX_R6804_13  0x0962011Bu                /* 1x3 5.7K 2.46 (crop_rec); FIRE rezimy obecne = api fire_mode() */
 #define LVFIX_R6804_NAT 0x0528011Bu                /* nativ 1080p (crop OFF) */
 
@@ -102,6 +102,15 @@ struct lvfix_api {
      * [5] HeadError/s, [6] DeadLine/s, [7] fz (1 zamrzle, 2 pul), [8] lv | paused<<1 | REC<<2, [9] C0F06804, [10] epizod zviseni SSLT
      * (FX44, kumulativne), [11] 0x14 stoji/s. n <= 12. Posledni zaznam (ht_n − 1) se prave plni ⇒ cist jen starsi. */
     uint32_t (*lv_sec)(uint32_t k, uint32_t *o, int n);
+
+    /* PLAY1 (FX271): prehravac 1x1 klipu v BEZICIM 1x1 nahledu Full (automat a1 lvfix, sada O4/K5/2K). Zdroj RD a1 = ps->show misto ziveho RAW;
+     * slot = replika RAW bufferu (rozteč o[0], obraz klipu na cropPos), ps->show = adresa „radku 0“ RAW (o[3] radku nad nim cte RD taky).
+     * x5_geo: sada a1 (1643, 1639, 1803 …), 0 = a1 nebezi / paka vypnuta; o[0] rozteč B, [1] vyska RAW, [2] sirka RAW px, [3] radku nad radkem 0, [4] radku od radku 0 dolu. n <= 5.
+     * x5_attach(2): rezervace na start sezeni (a1 se kvuli ps->on nezastavi), 1: zdroj a1 = ps->show (jen kdyz a1 bezi), 0 = zpet zivy RAW + konec rezervace, −1 = odpojit + zastavit a1 a pockat (pred Pause/Resume LV; z ulohy).
+     * x5_poll: 1 = konec (quit / vypinani / a1 nebezi 4 s). */
+    uint32_t (*x5_geo)(uint32_t *o, int n);
+    int  (*x5_attach)(int on);
+    int  (*x5_poll)(uint32_t now);
 };
 
 const struct lvfix_api *lvfix_get_api(int ver);
