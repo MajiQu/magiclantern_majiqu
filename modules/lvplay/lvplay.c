@@ -2305,6 +2305,17 @@ static void gal_ratio(char *o, int n, ser_mlv_t *m, int sx)
     if (a >= 175u && a <= 180u) snprintf(o, n, "16:9"); else if (a >= 148u && a <= 152u) snprintf(o, n, "3:2"); else if (a >= 132u && a <= 134u) snprintf(o, n, "4:3");
     else snprintf(o, n, "%d.%02d", (int)(a / 100u), (int)(a % 100u));
 }
+/* FX282 (user 20.10.: „v galerii u ratio nahore napis pred to kolik K je klip“): 1x1 = jmeno presetu Crop mood („3.3K 2.39“, „2.8K 16:9“, „2K 16:9“),
+ * 1x3 = sirka po desqueeze v K s 1 desetinou orezanim jako Crop mood („5.7K 2.46“, „4.1K 16:9“), 3x3 1920 = „1080p“. */
+static void gal_klabel(char *o, int n, ser_mlv_t *m, int sx)
+{
+    char ar[12]; gal_ratio(ar, sizeof(ar), m, sx);
+    const int i11 = (sx == 1 && pl_p5_ok()) ? crop_mood_p11_find((int)m->xr, (int)m->yr, 0) : -1;
+    const uint32_t w = m->xr * (uint32_t)sx;
+    if (i11 >= 0) snprintf(o, n, "%s", crop_mood_p11_name(i11));
+    else if (sx == 1 && w == 1920u) snprintf(o, n, "1080p %s", ar);
+    else snprintf(o, n, "%d.%dK %s", (int)(w / 1000u), (int)(w / 100u % 10u), ar);
+}
 static void pl_gal_badges(void)   /* GL1: popisky dlazdic (rezim uprostred, rozliseni dole; 4×3 jen rezim), sede pole bez nahledu, znacky vyberu (PL73) */
 {
     int n = ser_nmlv, per = gal_per(), page = n ? pl_gal_sel / per : 0;
@@ -2326,7 +2337,7 @@ static void pl_gal_badges(void)   /* GL1: popisky dlazdic (rezim uprostred, rozl
             int fm = pl_gal_grid ? FONT_MED : FONT_LARGE;
             int tw = bmp_string_width(FONT(fm, COLOR_WHITE, COLOR_BLACK), md), th = fontspec_height(fm);
             bmp_printf(SHADOW_FONT(FONT(fm, COLOR_WHITE, COLOR_BLACK)), bx + (cw - tw) / 2, by + (ch - th) / 2, "%s", md);
-            {   char ar[12]; gal_ratio(ar, sizeof(ar), m, sx);   /* GL8; GL10 (user): pomer k HORNI strane (zrcadlove k rozliseni dole), stejne pismo */
+            {   char ar[28]; gal_klabel(ar, sizeof(ar), m, sx);   /* GL8; GL10 (user): pomer k HORNI strane (zrcadlove k rozliseni dole), stejne pismo; FX282: + K */
                 int aw = bmp_string_width(FONT(FONT_SMALL, COLOR_WHITE, COLOR_BLACK), ar);
                 bmp_printf(SHADOW_FONT(FONT(FONT_SMALL, COLOR_WHITE, COLOR_BLACK)), bx + (cw - aw) / 2, by + (pl_gal_grid ? 3 : 6), "%s", ar); }
             {   int rw = bmp_string_width(FONT(FONT_SMALL, COLOR_WHITE, COLOR_BLACK), rs);   /* GL2: i ve 4×3 (user) */
@@ -2479,7 +2490,7 @@ static void pl_draw(uint32_t now)
         if (!pu_gal_bars) { pu_gal_bars = 1; bmp_fill(TB, 0, 0, 720, PU_TOP_H); bmp_fill(TB, 0, 480 - PU_BOT_H, 720, PU_BOT_H); lk[0] = 0; lselm = -1; }
         if (now - lh >= 200u) { lh = now; pu_fill_holes(0, 0, 720, PU_TOP_H); pu_fill_holes(0, 480 - PU_BOT_H, 720, PU_BOT_H); }
         int n = ser_nmlv, sel = pl_gal_sel < n ? pl_gal_sel : 0; char ib[64], nb[48], k[200];
-        if (n) { ser_mlv_t *m = &ser_mlv[sel]; int sx = gal_sx(m->xr, m->yr); char ar[12]; gal_ratio(ar, sizeof(ar), m, sx);
+        if (n) { ser_mlv_t *m = &ser_mlv[sel]; int sx = gal_sx(m->xr, m->yr); char ar[28]; gal_klabel(ar, sizeof(ar), m, sx);   /* FX282: + K */
             if (m->xr && m->yr) snprintf(ib, sizeof(ib), "%dx%d  %s  %d MB%s", (int)m->xr * sx, (int)m->yr, ar, (int)(m->size >> 20), m->span ? " +SD" : "");
             else snprintf(ib, sizeof(ib), "%d MB%s", (int)(m->size >> 20), m->span ? " +SD" : ""); }
         else snprintf(ib, sizeof(ib), "no clips");
