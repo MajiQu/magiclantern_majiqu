@@ -806,7 +806,12 @@ static void pl_reader_task(void *arg)
 /* ═══ PL15 GALERIE NAHLEDU: nahledy se skladaji do RAW platna (1920×2340, 14 bit) v jednom slotu kruhu a jdou stejnou HW cestou
  * jako video ⇒ barevne, s desqueeze, ramecek vyberu vzdy sedi. Mrizka 3×2, bunka 640×1170 px, nahled 600×1100 (ulozeny 300×550 px =
  * 150×275 Bayer ctveric, ×2 nejblizsi soused). Cache ML/DATA/<klip>.THM (uint16, ~330 kB, klic velikost + cas). */
-#define GT_QW 150u
+/* FX286 GALBIG (user 20.10.: „nezvetsit nahledy? ted je to zbytecne zmacknute v 2.39“): bunky ~2,41:1 (klipy jsou vetsinou 2.39/2.35/2.46) —
+ * velka mrizka 2×2 (nahled 896×1100 platna = LCD 336×139,6), mala 3×3 (576×704 = LCD 216×89,3); klip CELY (pruhy GAL_BLACK, zadny orez).
+ * Sirka nahledu nasobek 64 px ⇒ radek 1568 / 1008 B = nasobek 16 ⇒ DMA w·h % 16 pro libovolnou vysku. Nova magie cache (PLTA/PLTB) ⇒ 1× pregenerovat.
+ * Paka gal_big (.data) 0 = rozlozeni FX285 (3×2 608×1100 / 4×3 464×720, vyrez stredu). [E /ml_5d/builds/FX286_GALBIG/geom.txt] */
+static volatile uint32_t __attribute__((used, section(".data"))) gal_big = 1;
+#define GT_QW (gal_big ? 224u : 150u)
 #define GT_QH 275u
 #define GAL_BLACK 2047u
 #define GAL_SEL 16000u
@@ -831,9 +836,9 @@ static void gal_fill_blocks(uint8_t *slot, int row, uint32_t b0, uint32_t nb, ui
 /* PL18: CPU zapis do obrazove pameti jen ~10 MB/s (PL17: clear 809 ms, blit 1105 ms / 6 nahledu) ⇒ kopirovani EDMAC
  * (ML edmac_copy_rectangle_adv, kanaly 0x19/0x11; RAW video je pri prehravani vyp). Nahled se uklada uz ZABALENY v rozliseni
  * platna (608×1100 px = 1064 B × 1100 r., .THM „PLT2“ ~1,17 MB) ⇒ cteni z karty primo do nekesovaneho bufferu + 1 DMA. */
-#define GT_W 608u
+#define GT_W (gal_big ? 896u : 608u)   /* FX286: 896 (= 224 ctveric × 4 px); FX285 608 */
 #define GT_H 1100u
-#define GT_BPR (GT_W / 8u * 14u)   /* 1064 B na radek; 1064 × 1100 % 16 == 0 (podminka EDMAC) */
+#define GT_BPR (GT_W / 8u * 14u)   /* 1568 B (FX285 1064 B) na radek; × 1100 % 16 == 0 (podminka EDMAC) */
 #define GT_SZ (GT_BPR * GT_H)
 void *edmac_copy_rectangle_adv(void *dst, void *src, int src_width, int src_x, int src_y, int dst_width, int dst_x, int dst_y, int w, int h);
 static uint8_t *gal_stg = 0, *gal_blk = 0;   /* nekesovane: staging nahledu (pl_sb[1]) a cerna dlazdice (pl_sb[2]) */
@@ -853,29 +858,39 @@ static void gal_blk_make(void)   /* cerna dlazdice 1064 × 1100 (1× za sezeni, 
     for (uint32_t r = 1; r < GT_H; r++) memcpy((uint8_t *)c + r * GT_BPR, c, GT_BPR);
     sync_caches(); gal_blk_ok = 1;
 }
+static int gal_xtiles(uint32_t width, uint32_t *xs)   /* FX286: pozice dlazdic GT_BPR pres sirku (posledni zarovnana na konec); FX285 1064 B ⇒ 0/1064/2128/sirka−1064 */
+{
+    const uint32_t w = GT_BPR; int n = 0; uint32_t x = 0;
+    while (n < 7) { if (x + w >= width) { xs[n++] = width - w; break; } xs[n++] = x; x += w; }
+    return n;
+}
 static void gal_nat_clear(uint8_t *slot)   /* GL4: nativ — cely slot (vc. leveho okraje a radku nad obrazem, jsou na LCD videt) */
 {
-    static const uint32_t nx[4] = { 0u, 1064u, 2128u, D_PITCH - 1064u }; static const int ny[3] = { 0, 1100, (int)(D_ROWS + 64u) - 1100 };
-    for (int a = 0; a < 3; a++) for (int b = 0; b < 4; b++) gal_dma_abs(slot, nx[b], ny[a], gal_blk, GT_BPR, GT_H);
+    static const int ny[3] = { 0, 1100, (int)(D_ROWS + 64u) - 1100 }; uint32_t nx[8]; const int nn = gal_xtiles(D_PITCH, nx);   /* FX286 */
+    for (int a = 0; a < 3; a++) for (int b = 0; b < nn; b++) gal_dma_abs(slot, nx[b], ny[a], gal_blk, GT_BPR, GT_H);
 }
-static void gal_13_clear(uint8_t *slot)   /* 4 × 3 dlazdice DMA (sirka 3360 B, 2340 r.) */
+static void gal_13_clear(uint8_t *slot)   /* dlazdice DMA pres obraz (sirka 3360 B, 2340 r.) */
 {
-    static const uint32_t xs[4] = { 0u, 1064u, 2128u, 3360u - 1064u }; static const int ys[3] = { -61, 1039, 2340 - 1100 };   /* PL23: i radky nad obrazem */
-    for (int a = 0; a < 3; a++) for (int b = 0; b < 4; b++) gal_dma(slot, xs[b], ys[a], gal_blk, GT_BPR, GT_H);
+    static const int ys[3] = { -61, 1039, 2340 - 1100 }; uint32_t xs[8]; const int nn = gal_xtiles(3360u, xs);   /* PL23: i radky nad obrazem; FX286: sloupce podle GT_BPR */
+    for (int a = 0; a < 3; a++) for (int b = 0; b < nn; b++) gal_dma(slot, xs[b], ys[a], gal_blk, GT_BPR, GT_H);
 }
 #define gal_clear(slot) (lg->clear(slot))   /* GL5 */
 /* PL22: 2 mrizky se stejnou plochou: G0 3×2 (608×1100), G1 4×3 (400×720, .TH3 „PLT3“ odvozeny z velkeho). FIRE nahled ukaze ~2272 r. */
 static volatile int pl_gal_grid = 0;
-#define GT3_W 464u   /* PL25: 464 (mezera = jen ramecek; pomer +17 pct) */
-#define GT3_H 720u
-#define GT3_BPR (GT3_W / 8u * 14u)   /* 812 B; 812 × 720 % 16 == 0 */
+#define GT3_W (gal_big ? 576u : 464u)   /* PL25: 464 (mezera = jen ramecek; pomer +17 pct); FX286: 576 (3×3) */
+#define GT3_H (gal_big ? 704u : 720u)   /* FX286: 704 ⇒ pomer jako velky (2,42 vs 2,41) */
+#define GT3_BPR (GT3_W / 8u * 14u)   /* 1008 B (FX285 812 B); × vyska % 16 == 0 */
 #define GT3_SZ (GT3_BPR * GT3_H)
-static int gal_cols(void) { return pl_gal_grid ? 4 : 3; }
-static int gal_per(void) { return pl_gal_grid ? 12 : 6; }
+static int gal_cols(void) { return gal_big ? (pl_gal_grid ? 3 : 2) : (pl_gal_grid ? 4 : 3); }   /* FX286: 2×2 / 3×3 */
+static int gal_per(void) { return gal_big ? (pl_gal_grid ? 9 : 4) : (pl_gal_grid ? 12 : 6); }
 static uint32_t gal_tw(void) { return pl_gal_grid ? GT3_W : GT_W; }
 static uint32_t gal_th(void) { return pl_gal_grid ? GT3_H : GT_H; }
 static void gal_cell(int c, uint32_t *x0, int *y0)   /* PL23: FIRE ukaze radky BUFFERU ~0..2271 = obraz −61..2210 ⇒ mrizka od −40; y0 SUDE (faze Bayer, jinak fialova) */
 {
+    if (gal_big) {   /* FX286: okraje 24 px jako FX285 (levy ramecek viditelny, pravy konci 1896 + ramecek) */
+        if (pl_gal_grid) { *x0 = (uint32_t)(c % 3) * 648u + 24u; *y0 = -20 + (c / 3) * 744; }   /* 3×3: 24 / 672 / 1320 (+576 ⇒ 1896) */
+        else { *x0 = (uint32_t)(c % 2) * 976u + 24u; *y0 = -20 + (c / 2) * 1124; }   /* 2×2: 24 / 1000 (+896 ⇒ 1896) */
+        return; }
     if (pl_gal_grid) { *x0 = (uint32_t)(c % 4) * 480u + 8u; *y0 = -20 + (c / 4) * 744; }   /* PL24: viditelne ~buffer 21..2290 ⇒ od −20 (buffer 41), ramecek 12 r. */
     else { *x0 = (uint32_t)(c % 3) * 632u + 24u; *y0 = -20 + (c / 3) * 1124; }   /* GL11 (user: v 3×2 neni videt leva hrana ramecku): bylo 640·c + 16 ⇒ levy ramecek
                                                                                       * RAW 160..167 = hrana LCD (develop od RAW ~154); ted +8 dovnitr, pravy konci 1903 (driv 1911) */
@@ -970,15 +985,41 @@ static void gal_pack_stg(uint8_t *stg)   /* gt_buf (150×275 ctveric) ⇒ zabale
 /* GL1 (04.10.): vzorkovani se SPRAVNYM pomerem stran (dřív 1x3 2.46 smacknuto do bunky ~1.61) a pro libovolny klip (3x3 taky).
  * Bunka 600×1100 platna = na LCD 225 × 139,6 px (mapovani PL73: x·720/1920, y·288/2270) ⇒ pomer GAL_CASP/1000.
  * Zdroj: W×H, sx = 3 pro 1x3 (anamorfni, 3× desqueeze), 1 pro 3x3 ⇒ vyrez stredu (vyplnit bunku), jen sude souradnice (faze Bayer). */
-#define GAL_CASP 1612u
+#define GAL_CASP (gal_big ? 2408u : 1612u)   /* FX286: 336 / 139,56 LCD px = 2,408 */
 static int gal_sx(uint32_t W, uint32_t H) { return W * 5u < H * 6u ? 3 : 1; }   /* 1x3 = vyssi nez siroky (1920×2340); 3x3 1920×1080/1280 */
 static uint32_t gal_s_min, gal_s_max, gal_s_avg, gal_s_sat;   /* GL2: statistika posledniho vzorkovani (diagnostika + platnost) */
 static int gal_valid(void) { return gal_s_avg >= GAL_BLACK - 300u && gal_s_avg <= 15000u && gal_s_max - gal_s_min >= 64u && gal_s_sat < GT_QW * GT_QH * 2u; }   /* GL2: cerny / preexponovany / plochy ⇒ nevalidni (sede pole) */
 static void gal_thumb_from_p(const uint8_t *img, uint32_t W, uint32_t H, int sx, uint32_t pitch);
-static void gal_thumb_from(const uint8_t *img, uint32_t W, uint32_t H, int sx) { gal_thumb_from_p(img, W, H, sx, D_PITCH); }   /* img = kesovany alias pixelu (0,0), roztec D_PITCH ⇒ gt_buf */
+static void gal_thumb_from(const uint8_t *img, uint32_t W, uint32_t H, int sx) { gal_thumb_from_p(img, W, H, sx, D_PITCH); }
+static volatile uint32_t gal_fit_n = 0, gal_fit_qw = 0, gal_fit_qh = 0;   /* FX286: posledni vyrez obrazu v ctvericich (diagnostika) */
+static void gal_thumb_fit(const uint8_t *img, uint32_t W, uint32_t H, uint32_t sasp, uint32_t pitch)   /* FX286: klip CELY do bunky GAL_CASP, mimo obraz GAL_BLACK */
+{
+    uint32_t v[8], qw = GT_QW, qh = GT_QH, qx0 = 0, qy0 = 0;
+    if (sasp >= GAL_CASP) { qh = GT_QH * GAL_CASP / (sasp ? sasp : 1u); if (qh < 2u) qh = 2u; if (qh > GT_QH) qh = GT_QH; qy0 = (GT_QH - qh) / 2u; }   /* sirsi ⇒ pruhy nahore/dole */
+    else { qw = GT_QW * sasp / GAL_CASP; if (qw < 2u) qw = 2u; if (qw > GT_QW) qw = GT_QW; qx0 = (GT_QW - qw) / 2u; }   /* uzsi (16:9, 3:2) ⇒ pruhy po stranach */
+    gal_fit_n++; gal_fit_qw = qw; gal_fit_qh = qh;
+    sync_caches();   /* slot zapsal HW (DMA) ⇒ zahodit pripadne zastarale radky cache */
+    uint32_t mn = 0xFFFFu, mx = 0, sat = 0; uint64_t sum = 0, N = 0;
+    for (uint32_t qy = 0; qy < GT_QH; qy++) {
+        const int iny = qy >= qy0 && qy < qy0 + qh;
+        const uint32_t y = iny ? 2u * ((qy - qy0) * (H / 2u) / qh) : 0u;
+        const uint16_t *r0 = (const uint16_t *)(img + y * pitch), *r1 = (const uint16_t *)(img + (y + 1u) * pitch);
+        for (uint32_t qx = 0; qx < GT_QW; qx++) {
+            uint16_t *o = gt_buf + (qy * GT_QW + qx) * 4u;
+            if (!iny || qx < qx0 || qx >= qx0 + qw) { o[0] = o[1] = o[2] = o[3] = (uint16_t)GAL_BLACK; continue; }
+            const uint32_t x = 2u * ((qx - qx0) * (W / 2u) / qw), b = x / 8u, i = x & 7u;
+            raw_unpack8(r0 + b * 7u, v); o[0] = (uint16_t)v[i]; o[1] = (uint16_t)v[i + 1u];
+            raw_unpack8(r1 + b * 7u, v); o[2] = (uint16_t)v[i]; o[3] = (uint16_t)v[i + 1u];
+            for (int k = 0; k < 4; k++) { const uint32_t q = o[k]; sum += q; if (q < mn) mn = q; if (q > mx) mx = q; if (q >= 16000u) sat++; }
+            N += 4u;
+        }
+    }
+    gal_s_min = mn; gal_s_max = mx; gal_s_avg = N ? (uint32_t)(sum / N) : 0u; gal_s_sat = sat;   /* statistika jen z obrazu (pruhy by ji tahly k cerne) */
+}   /* img = kesovany alias pixelu (0,0), roztec D_PITCH ⇒ gt_buf */
 static void gal_thumb_from_p(const uint8_t *img, uint32_t W, uint32_t H, int sx, uint32_t pitch)   /* FX279: + roztec (1x1 dekod s prirozenou rozteci W·14/8) */
 {
     uint32_t v[8], x0 = 0, y0 = 0, ws = W, hs = H, sasp = W * (uint32_t)sx * 1000u / H;
+    if (gal_big) { gal_thumb_fit(img, W, H, sasp, pitch); return; }   /* FX286: cely klip s pruhy */
     if (sasp > GAL_CASP) { ws = H * GAL_CASP / (1000u * (uint32_t)sx); x0 = ((W - ws) / 2u) & ~1u; }
     else { hs = W * (uint32_t)sx * 1000u / GAL_CASP; y0 = ((H - hs) / 2u) & ~1u; }
     sync_caches();   /* slot zapsal HW (DMA) ⇒ zahodit pripadne zastarale radky cache */
@@ -996,8 +1037,8 @@ static void gal_thumb_from_p(const uint8_t *img, uint32_t W, uint32_t H, int sx,
     gal_s_min = mn; gal_s_max = mx; gal_s_avg = (uint32_t)(sum / N); gal_s_sat = sat;
 }
 static const uint8_t *gal_img(uint8_t *slot) { return (const uint8_t *)(((uint32_t)slot & ~0x40000000u) + 61u * D_PITCH + pr_xoff); }
-#define GAL_MAG_BIG   0x38544C50u   /* GL7: „PLT8“ (nahledy 4.1K z prehravani posunute ⇒ vse 1× pregenerovat); GL2: „PLT6“ (GL1 PLT4 bez kontroly platnosti ⇒ pregenerovat), GL1: „PLT4“ (dřív PLT2 16 B hlavicka, smacknuty pomer) ⇒ stare .THM se pregeneruji */
-#define GAL_MAG_SMALL 0x39544C50u   /* GL7: „PLT9“; GL2: „PLT7“, GL1: „PLT5“ (dřív PLT3) */
+#define GAL_MAG_BIG   (gal_big ? 0x41544C50u : 0x38544C50u)   /* FX286: „PLTA“ (vetsi nahledy ⇒ 1× pregenerovat) */ /* stare:   /* GL7: „PLT8“ (nahledy 4.1K z prehravani posunute ⇒ vse 1× pregenerovat); GL2: „PLT6“ (GL1 PLT4 bez kontroly platnosti ⇒ pregenerovat), GL1: „PLT4“ (dřív PLT2 16 B hlavicka, smacknuty pomer) ⇒ stare .THM se pregeneruji */
+#define GAL_MAG_SMALL (gal_big ? 0x42544C50u : 0x39544C50u)   /* FX286: „PLTB“ */ /* stare:   /* GL7: „PLT9“; GL2: „PLT7“, GL1: „PLT5“ (dřív PLT3) */
 static void gal_thm_name(char *o, int n, const char *path) { pl_idx_name(o, n, path); int l = strlen(o); if (l > 3) { o[l - 3] = 'T'; o[l - 2] = 'H'; o[l - 1] = 'M'; } }
 static uint32_t gal_l_flag, gal_l_st, gal_l_st2;   /* GL2: hlavicka posledniho nacteneho .THM (diagnostika kurzoru) */
 static int gal_thm_load(ser_mlv_t *m, uint8_t *stg)   /* PLT4 ⇒ stg (nekesovany, primo z karty); 1 OK, 2 nevalidni, 0 neni */
@@ -1049,11 +1090,11 @@ static void gal_th3_from_big(uint8_t *big, uint8_t *small, ser_mlv_t *m)   /* za
     sync_caches();
     const uint8_t *bc = (const uint8_t *)((uint32_t)big & ~0x40000000u); uint16_t *sc = (uint16_t *)((uint32_t)small & ~0x40000000u); uint32_t v[8], u[8];
     for (uint32_t r = 0; r < GT3_H; r++) {
-        uint32_t qy = 19u + (r / 2u) * 236u / 360u, br = qy * 4u + (r & 1u);   /* GL1: velky 1,61 ⇒ maly 1,905 = stred 236 z 275 ctveric (bez natazeni) */
+        uint32_t qy = gal_big ? (r / 2u) * GT_QH / (GT3_H / 2u) : 19u + (r / 2u) * 236u / 360u, br = qy * 4u + (r & 1u);   /* GL1: velky 1,61 ⇒ maly 1,905 = stred 236 z 275 ctveric (bez natazeni); FX286: stejny pomer ⇒ cela vyska */
         const uint16_t *brow = (const uint16_t *)(bc + br * GT_BPR); uint16_t *srow = (uint16_t *)((uint8_t *)sc + r * GT3_BPR);
         for (uint32_t b = 0; b < GT3_W / 8u; b++) {
             for (uint32_t k = 0; k < 4u; k++) {
-                uint32_t qx = (b * 4u + k) * 150u / (GT3_W / 2u), x = qx * 4u;
+                uint32_t qx = (b * 4u + k) * (gal_big ? GT_QW : 150u) / (GT3_W / 2u), x = qx * 4u;   /* FX286: 224 ctveric ⇒ 288 paru */
                 raw_unpack8(brow + (x / 8u) * 7u, u);
                 v[2u * k] = u[x & 7u]; v[2u * k + 1u] = u[(x & 7u) + 1u];
             }
@@ -1243,7 +1284,7 @@ static void pl_gal_wipe_now(void)   /* PL24: radky nad obrazem (−61..0) ve vse
     if (!gal_blk || !gal_blk_ok) return;
     for (int k = 0; k < PR_NB; k++) lg->wipe(pr_ring[k]);   /* GL5 */
 }
-static void gal_13_wipe(uint8_t *slot) { static const uint32_t xs[4] = { 0u, 1064u, 2128u, 3360u - 1064u }; for (int b = 0; b < 4; b++) gal_dma(slot, xs[b], -61, gal_blk, GT_BPR, 62); }
+static void gal_13_wipe(uint8_t *slot) { uint32_t xs[8]; const int nn = gal_xtiles(3360u, xs); for (int b = 0; b < nn; b++) gal_dma(slot, xs[b], -61, gal_blk, GT_BPR, 62); }   /* FX286: sloupce podle GT_BPR (1568 × 62 % 16 = 0) */
 /* GL4: nativ — klip nepokryje radky nad sebou ani levy okraj ⇒ cely slot (gal_nat_clear) */
 static int lg_nat_enter(void)   /* PL87: nativni geometrie (stin IN-A + sady pyramidy = lf->nat_enter) + GL4 mapovani galerie */
 {
@@ -1832,7 +1873,8 @@ static void pl_session(void)
                (int)(pl_play_shown * 1000u / pm), (int)((pl_play_shown * 10000u / pm) % 10u), (int)(f100 / 100u), (int)(f100 % 100u), (int)((uint64_t)pl_play_shown * 10000000u / ((uint64_t)pm * (f100 ? f100 : 1u))), (int)pl_play_gap, (int)pl_toobig, (int)pl_early, (int)pl_ahead[0], (int)pl_ahead[1]);
             for (int q = 0; q < 2; q++) SP("CAS CTENI %s: min %d ms | <60 %d, <100 %d, <150 %d, <300 %d, <1000 %d, >=1000 %d\n", q ? "B" : "A", rd_ms_min[q] == 0xFFFFFFFFu ? -1 : (int)rd_ms_min[q],
                (int)rd_hist[q][0], (int)rd_hist[q][1], (int)rd_hist[q][2], (int)rd_hist[q][3], (int)rd_hist[q][4], (int)rd_hist[q][5]); }
-        SP("GALERIE: nahledu vytvoreno %d (+ %d pri prehravani), z cache %d, posledni vykresleni %d ms (clear %d, nacteni %d, blit %d, generovani %d) | DMA kopii %d | FX279 1x1 nahledu %d (slot %d, docasne %d, bez pameti %d, chyb %d, paka %d)\n", (int)gal_gen_n, (int)gal_play_n, (int)gal_cache_n, (int)gal_ms, (int)gal_t_clear, (int)gal_t_load, (int)gal_t_blit, (int)gal_t_gen, (int)gal_dma_n, (int)gal11_n, (int)gal11_slot, (int)gal11_tmp, (int)gal11_nomem, (int)gal11_fail, (int)gal11_on);
+        SP("GALERIE: nahledu vytvoreno %d (+ %d pri prehravani), z cache %d, posledni vykresleni %d ms (clear %d, nacteni %d, blit %d, generovani %d) | DMA kopii %d | FX279 1x1 nahledu %d (slot %d, docasne %d, bez pameti %d, chyb %d, paka %d) | FX286 velke nahledy %d (mrizka %dx%d / %dx%d, bunka %dx%d / %dx%d, vlozeno %d, posl. %dx%d ctveric)\n", (int)gal_gen_n, (int)gal_play_n, (int)gal_cache_n, (int)gal_ms, (int)gal_t_clear, (int)gal_t_load, (int)gal_t_blit, (int)gal_t_gen, (int)gal_dma_n, (int)gal11_n, (int)gal11_slot, (int)gal11_tmp, (int)gal11_nomem, (int)gal11_fail, (int)gal11_on,
+           (int)gal_big, gal_big ? 2 : 3, gal_big ? 2 : 2, gal_big ? 3 : 4, gal_big ? 3 : 3, (int)GT_W, (int)GT_H, (int)GT3_W, (int)GT3_H, (int)gal_fit_n, (int)gal_fit_qw, (int)gal_fit_qh);
         SP("KOLECKA: jako klavesy %d (GUI 86 %s) | pres expozici horni %d, zadni %d\n", (int)pl_wheel_n, pl_gui_grab ? "ano" : "ne", (int)pl_dial_n[0], (int)pl_dial_n[1]);
         SP("KLAVESY (posl. 16, 5/6 = zadni kolecko, 7/8 = horni, 29 = Q):"); for (uint32_t q = pl_nkeys > 16u ? pl_nkeys - 16u : 0; q < pl_nkeys; q++) SP(" %d", (int)pl_keys[q & 15u]); SP(" | celkem %d\n", (int)pl_nkeys);
         SP("SUROVE BGMT (posl. 16, 23 = Creative photo):"); for (uint32_t q = pl_nrawk > 16u ? pl_nrawk - 16u : 0; q < pl_nrawk; q++) SP(" %x", (unsigned)pl_rawk[q & 15u]); SP(" | celkem %d, mute stisku %d, mute %d\n", (int)pl_nrawk, pl_keypress_raw_n, pl_mute);
