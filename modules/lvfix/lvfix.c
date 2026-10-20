@@ -8524,6 +8524,7 @@ static int fx95_props(char *b, int n, uint32_t from, uint32_t cnt)   /* zaznamy 
     return k;
 }
 static int kg_text(char *b, int n);   /* FX97 brana karty (definice u fx_pwr_hook) */
+static int dg_state(int k);   /* FX279: DMA straz (definice u dg_hook) */
 static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni pravidlo 4) */
 {
     /* FX96 (11.10.): + baterie % / vykon (PROP_BATTERY_REPORT), teplota EFIC raw (PROP_EFIC_TEMP), Auto cleaning (sweep mode 0x26700+0x244: 1 = Enable)
@@ -8589,7 +8590,7 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | C1 conn1 sonda (Half, mimo REC, 40x ABAB: A TTL behem RD / B po RD) on %d mlv_lite %d", (int)c1_on, &mlvl_c1_probe ? 1 : 0);
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | PLAY1 prehravac 1x1 v a1 (zdroj RD = slot prehravace, dekod x5 bez PACK32) en %d API %d | FX273 WR dekodu 0x06 %d | FX274 kopie R za prehravani ML memcpy %d", (int)pa_en, (int)LVFIX_API_VER, (int)pa_wr6, (int)pa_cpml);
+    r += snprintf(b + r, n - r, " | PLAY1 prehravac 1x1 v a1 (zdroj RD = slot prehravace, dekod x5 bez PACK32) en %d API %d | FX273 WR dekodu 0x06 %d | FX274 kopie R za prehravani ML memcpy %d | FX279 PL37 DMA straz on %d ret %d", (int)pa_en, (int)LVFIX_API_VER, (int)pa_wr6, (int)pa_cpml, dg_state(0), dg_state(1));
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | R0 REC 1x1 (Fast 1635 / Half 1637 / 3.5K Centre, CF nebo spanning) en %d cbr %d mlv_lite cf %d tc %d | FX276 cerna BMP za REC bez nahledu %d", (int)r0_en, (int)r0_cbr,
                   (void *)mlvl_rec_cf != (void *)ret_0 ? 1 : 0, &mlvl_tc[0] != 0 ? 1 : 0, (int)r0_npblk);
@@ -12695,15 +12696,20 @@ static volatile uint32_t bd_lv0 = 0, bd_done = 0, bd_bounce = 0, bd_release_t = 
  *     ⇒ pipnuti + ML/LOGS/HEAPBAD.TXT (16 slov hlavicky + ukazatele kanalu 04/0A/13/14/15/18) — obsah prozradi pachatele.
  * (b) T3 DMA STRAZ: hacek AddExMem1UnitToShootMemoryObject 0xFF1FA244 (RscMgr, pred vznikem haldy) ⇒ AbortEDmac kanalu s ukazatelem
  *     v 0x4AE00000–0x55000000, kratke cekani bez msleep (≤5 ms). */
-static int dg_on = 0, dg_ret = -99;
+/* FX279 (FX278 [M] 20.10.: ERR70 RscMgr Memory.c:568 pri prechodu 1x3 → 1x1 z prehravace; strazce nikdy nebezel): stráž ZAPNUTA, po vypinaci nic (pravidlo 1),
+ * kazde Add 1 radek do BOOTFIX z rl_task (kanaly, ktere jeste bezely do ExMem1 = pachatel). */
+static int __attribute__((used, section(".data"))) dg_on = 1; static int dg_ret = -99; static volatile uint32_t dg_logged = 0, dg_last_lo = 0, dg_last_hi = 0, dg_last_n = 0;
+static int dg_state(int k) { return k ? dg_ret : dg_on; }
 static volatile uint32_t dg_calls = 0, dg_aborts = 0, dg_mask_lo = 0, dg_mask_hi = 0, dg_wait_max = 0;
 static uint32_t edm_base(uint32_t ch) { return (ch >> 4 == 0 ? 0xC0F04000u : ch >> 4 == 1 ? 0xC0F26000u : 0xC0F30000u) + ((ch & 0xFu) << 8); }
 static inline int dg_inrange(uint32_t p) { p &= 0x3FFFFFFFu; return p >= 0x0AE00000u && p < 0x15000000u; }
 static void dg_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
 {
     dg_calls++;
-    if (!dg_on) return;
-    for (uint32_t ch = 0; ch < 0x30u; ch++) { uint32_t b = edm_base(ch); if ((MEM(b) & 1u) && dg_inrange(MEM(b + 8u))) { AbortEDmac(ch); dg_aborts++; if (ch < 32u) dg_mask_lo |= 1u << ch; else dg_mask_hi |= 1u << (ch - 32u); } }
+    if (!dg_on || fx_pwr_ev) return;   /* FX279: po vypinaci nic */
+    uint32_t lo = 0, hi = 0, na = 0;
+    for (uint32_t ch = 0; ch < 0x30u; ch++) { uint32_t b = edm_base(ch); if ((MEM(b) & 1u) && dg_inrange(MEM(b + 8u))) { AbortEDmac(ch); dg_aborts++; na++; if (ch < 32u) lo |= 1u << ch; else hi |= 1u << (ch - 32u); } }
+    dg_mask_lo |= lo; dg_mask_hi |= hi; dg_last_lo = lo; dg_last_hi = hi; dg_last_n = na;
     uint32_t t0 = (uint32_t)get_us_clock(), busy = 1;
     while (busy && (uint32_t)get_us_clock() - t0 < 5000u) { busy = 0; for (uint32_t ch = 0; ch < 0x30u; ch++) { uint32_t b = edm_base(ch); if ((MEM(b) & 1u) && dg_inrange(MEM(b + 8u))) { busy = 1; break; } } }
     uint32_t w = (uint32_t)get_us_clock() - t0; if (w > dg_wait_max) dg_wait_max = w;
@@ -12825,6 +12831,11 @@ static void rl_task(void *unused)
         }
         RLPH(4); bootdly_step(now);   /* PL35 */
         RLPH(5); heapwatch_step(now);   /* PL37 */
+        if (dg_calls != dg_logged && !fx_pwr_ev && fio_ok()) {   /* FX279: radek za kazde Add (DMA straz) */
+            static char b[200]; dg_logged = dg_calls;
+            int n = snprintf(b, sizeof(b), "t=%d PL37 DMA straz Add #%d: zastaveno %d kanalu (maska lo %x hi %x) | celkem %d, kumul. maska %x %x, cekani max %d us | lv %d\n",
+                             (int)now, (int)dg_calls, (int)dg_last_n, (unsigned)dg_last_lo, (unsigned)dg_last_hi, (int)dg_aborts, (unsigned)dg_mask_lo, (unsigned)dg_mask_hi, (int)dg_wait_max, (int)lv);
+            FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, b, (size_t)(n > (int)sizeof(b) - 1 ? (int)sizeof(b) - 1 : n)); FIO_CloseFile(f); } }
         RLPH(6); bootscr_step(now);   /* PL39 */
         RLPH(7); hm_step(now);        /* CL2: hlidac zaseknuti REC */
         RLPH(8); rl_beat = now ? now : 1u; hd_log_step(now);   /* CL3 */
@@ -13178,7 +13189,7 @@ static unsigned int cam_dump_init(void)
      * (viz R006/R007), tohle je jina funkce v jinem bloku. */
 
     ply_ret = patch_hook_function(PLY_ADDR, PLY_ORIG, &ply_hook, "lvfix: PLAY1 ssdev zprava");   /* PLAY1 pasivni */
-    if (dg_on) dg_ret = patch_hook_function(0xFF1FA244u, MEM(0xFF1FA244u), &dg_hook, "lvfix: AddExMem1Unit DMA straz");   /* PL37 (aktivni jen dg_on) */
+    if (dg_on) dg_ret = patch_hook_function(0xFF1FA244u, 0xE92D4FF8u, &dg_hook, "lvfix: AddExMem1Unit DMA straz");   /* FX279: ocekavana instrukce push {r3-fp,lr} [K ROM1.BIN] */   /* PL37 (aktivni jen dg_on) */
     e2_ret = 0;   /* PLAY2d: ROM hook E2 VYP (za behu nepusobil), spoustec pres engio hook C0F42000=1 */
     /* R028 — F9C, ne F98: crop_rec drzi F98, kolize by shodila 1x3 preset (R006). */
     rov_ret = patch_hook_function(ROV_HOOK_ADDR, ROV_HOOK_ORIG, &rov_hook,

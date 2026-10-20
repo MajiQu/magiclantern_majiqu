@@ -486,6 +486,11 @@ static volatile uint32_t pl_p5_sw = 0, pl_p5_rel = 0, pl_p5_ret = 0, pl_p5_skip3
 /* FX278 (FX277 [M] 20.10.: z galerie 1x3 → 1x1 klip „A1 START NELZE … brana raw 0“ 2×, PLWAIT „nepripraveno 12 s ⇒ ZRUSENO“, RAW video zustalo VYP):
  * restart sezeni prenasel RAW VYP (pl_raw_carry, PX1 pro 1x3 ⇄ 3x3), automat a1 ale bez ziveho RAW nenastartuje ⇒ cil 1x1 = RAW zpet ON pred prepnutim. */
 static volatile int pl_rl_tgt = 0; static volatile uint32_t pl_p5_rawon = 0, pl_p5_rawfix = 0;
+/* FX279 (FX278 [M] 20.10.: 1x3 → prehravac → 1x1 klip ⇒ ERR70 RscMgr Memory.c:568 = prepsana hlavicka haldy, „RAW video := 0 … ch4 stoji po 1881 ms“; RAW buffer
+ * 0x4D31A000..0x4DD795A0 prekryva hlavu ExMem1 U1 0x4D600000 [reference_FIRE_pamet_squatting]): prechod do 1x1 VZDY s RAW VYP (slurp ch4 nebezi pri bourani LV FIRE ani pri
+ * vstupu do x5) a RAW ZAP az v cilovem 1x1 (automat a1 potrebuje zivy RAW). Paka pl_p5rw (.data) 0 = FX278 (bez vypinani pred prepnutim). */
+static volatile uint32_t __attribute__((used, section(".data"))) pl_p5rw = 1;
+static volatile uint32_t pl_p5_roff = 0, pl_p5_ron = 0;
 static volatile int pl_p5_lt = 0; static volatile uint32_t pl_p5_lt_t = 0;   /* posledni cil, do ktereho se prepnulo (pojistka: nepotvrzeny cil ⇒ ne znovu dokola, 20 s) */
 static int pl_p5_again(int t) { if (t && t == pl_p5_lt && (uint32_t)get_ms_clock() - pl_p5_lt_t < 20000u) { pl_p5_loop++; return 1; } return 0; }   /* prepnuti do 1x1 / restart sezeni kvuli cili / navraty z 1x1 prepisu / klip pusten bez ramecku mlv_lite */
 static int pl_p5_ok(void) { return pl_p5 && &crop_mood_play && &crop_mood_p11_find && &crop_mood_p11_now && &crop_mood_is11 && &crop_mood_p11_name && lf && lf->ver >= 8; }
@@ -1970,7 +1975,7 @@ static void pl_task(void *unused)
     int was_raw = c4 > 0 || pl_raw_carry; pl_raw_carry = 0;   /* PX1: RAW vypnulo predchozi sezeni (restart v jinem rezimu) */
     if (lg->kind == LVM_X5) SP("PLAY1 1x1: RAW video VYP jako 1x3 (dekoder sdili PACK32 s zivym RAW), ch4 %d/20, RAW automatu a1 uvolnen pri rezervaci\n", (int)c4);   /* PLAY1 */
     SP("PX1 rezim LV: %s%s | klip %d\n", lg->kind == LVM_X5 ? "1x1 (a1)" : pl_nat ? "nativ 1080p" : "1x3", pl_xm_active ? " (PREPNUTO prehravacem, po konci zpet)" : "", pl_menu_sel);
-    if (pl_p5_ok()) { const int i = crop_mood_p11_now(); SP("P5 rezim sezeni: 1x1 preset %d %s | prepnuti do 1x1 %d, restartu sezeni %d, navratu %d, bez ramecku mlv_lite %d, pojistka smycky %d (paka %d) | FX278 RAW ON pred 1x1 %d, RAW po zruseni %d\n", i, i >= 0 ? crop_mood_p11_name(i) : "-", (int)pl_p5_sw, (int)pl_p5_rel, (int)pl_p5_ret, (int)pl_p5_skip3, (int)pl_p5_loop, (int)pl_p5, (int)pl_p5_rawon, (int)pl_p5_rawfix); }
+    if (pl_p5_ok()) { const int i = crop_mood_p11_now(); SP("P5 rezim sezeni: 1x1 preset %d %s | prepnuti do 1x1 %d, restartu sezeni %d, navratu %d, bez ramecku mlv_lite %d, pojistka smycky %d (paka %d) | FX278 RAW ON pred 1x1 %d, RAW po zruseni %d | FX279 RAW VYP pred 1x1 %d, ZAP v 1x1 %d (paka %d)\n", i, i >= 0 ? crop_mood_p11_name(i) : "-", (int)pl_p5_sw, (int)pl_p5_rel, (int)pl_p5_ret, (int)pl_p5_skip3, (int)pl_p5_loop, (int)pl_p5, (int)pl_p5_rawon, (int)pl_p5_rawfix, (int)pl_p5_roff, (int)pl_p5_ron, (int)pl_p5rw); }
     pl_rest_write(was_raw, lens_info.wb_mode, lens_info.kelvin);   /* PL24 */
     if (was_raw) { snprintf(pl_ph, sizeof(pl_ph), "RAW video off..."); pl_raw(0); } PL_T("raw vyp");
     if (was_raw && !pl_raw_ok) { pl_raw(0); }   /* PL9: 2. pokus */
@@ -1980,8 +1985,7 @@ static void pl_task(void *unused)
     pl_gui(0);   /* PL22: pojistka */
     if (pl_ap_moved) { msleep(200); lens_set_rawaperture(pl_ap_orig); SP("CLONA vracena na %d\n", (int)pl_ap_orig); pl_ap_moved = 0; }   /* PL21 */
     int relaunch = pl_relaunch; pl_relaunch = -1;
-    if (relaunch >= 0 && relaunch < ser_nmlv && was_raw && (pl_rl_tgt & 0xFF) == 4) { snprintf(pl_ph, sizeof(pl_ph), "RAW video on..."); pl_raw(1); pl_p5_rawon++; SP("P5 restart do 1x1 (cil %x): RAW video := 1 pred prepnutim (automat a1 potrebuje zivy RAW)\n", (unsigned)pl_rl_tgt); }   /* FX278 */
-    else if (relaunch >= 0 && relaunch < ser_nmlv) pl_raw_carry = was_raw;   /* PX1: hned dalsi sezeni ⇒ RAW nechat vypnute */
+    if (relaunch >= 0 && relaunch < ser_nmlv) { pl_raw_carry = was_raw; if (was_raw && (pl_rl_tgt & 0xFF) == 4) SP("P5 restart do 1x1 (cil %x): RAW VYP pres prepnuti, ZAP az v 1x1 (pl_xm_task)\n", (unsigned)pl_rl_tgt); }   /* PX1: hned dalsi sezeni ⇒ RAW nechat vypnute; FX279: i pro cil 1x1 (FX278 RAW ON PRED prepnutim ❌ — PX6 bod 4 „RAW az v cilovem rezimu“) */
     else { relaunch = -1;
         pl_lv_reset();   /* PB6: pred RAW ON */
         if (was_raw && pl_xm_active && !pl_shut && crop_mood_play(0x800) > 0) pl_raw_after = 1;   /* PX6: RAW az po navratu rezimu */
@@ -2072,7 +2076,11 @@ static void pl_xm_task(void *unused)   /* PX1: prepnuti rezimu (blokuje ~1–4 s
 {
     int w = pl_xm_want, hz; uint32_t tp;
     if (!w) { if (xs_on) xs_stop(0); if (!pl_xm_dark) { display_off(); pl_xm_dark = 1; } }   /* navrat: jen zhasnuty displej (user) */
+    const int to11 = (w & 0xFF) == 4 && pl_p5rw; int roff = 0;   /* FX279 */
+    if (to11 && !pl_raw_carry) { uint32_t c = 0; for (int k = 0; k < 10; k++) { if (MEM(0xC0F04400u) & 1u) c++; msleep(10); }
+        if (c) { pl_raw(0); roff = 1; pl_p5_roff++; pl_wlog("P5 RAW VYP pred prepnutim do 1x1"); } }
     int r = pl_lv_goto(w, &tp, &hz);
+    if (to11 && (roff || pl_raw_carry)) { pl_raw(1); pl_raw_carry = 0; pl_p5_ron++; pl_wlog(r >= 0 ? "P5 RAW ZAP v cilovem 1x1" : "P5 RAW ZAP (prepnuti selhalo)"); }   /* FX279: a1 potrebuje zivy RAW */
     uint32_t full, rows, armed; lf->fire_stats(&full, &rows, &armed);
     if ((w & 0xFF) == 4 && r >= 0) pl_p5_sw++; else if (!w && r > 0 && &crop_mood_is11 && crop_mood_is11()) pl_p5_ret++;   /* P5 */
     if (w && r >= 0) { pl_p5_lt = w; pl_p5_lt_t = (uint32_t)get_ms_clock(); } else if (!w) pl_p5_lt = 0;   /* P5: pojistka smycky */
@@ -2256,7 +2264,7 @@ static uint32_t pl_badge_key = 0xFFFFFFFFu; static int pl_badge_on = 0;
 /* GL8 (user: „u nahledu nahore nad binningem ratio“): pomer obrazu po desqueeze (sirka·sx / vyska) */
 static void gal_ratio(char *o, int n, ser_mlv_t *m, int sx)
 {
-    uint32_t a = m->yr ? m->xr * (uint32_t)sx * 100u / m->yr : 0;
+    uint32_t a = m->yr ? (m->xr * (uint32_t)sx * 100u + m->yr / 2u) / m->yr : 0;   /* FX279: zaokrouhlit (user „casto 2.38“: 3264/1366 = 2,3895 ⇒ oriznuti 2.38) */
     if (a >= 175u && a <= 180u) snprintf(o, n, "16:9"); else if (a >= 148u && a <= 152u) snprintf(o, n, "3:2"); else if (a >= 132u && a <= 134u) snprintf(o, n, "4:3");
     else snprintf(o, n, "%d.%02d", (int)(a / 100u), (int)(a % 100u));
 }
