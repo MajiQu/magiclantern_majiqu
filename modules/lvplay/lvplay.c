@@ -528,7 +528,7 @@ static volatile int pl_relaunch_gal = 0, pl_gal_relaunch_req = 0;
  * dokonceni navratu. Technika = boot screen PL43–PL49 / crop_rec CM35: hlidac 10 ms (BMP zapnuta, kontrolni body cerne,
  * jinak prekreslit do skryteho bufferu), clrscr / canon fb enable / NotifyBox / bmp_off = bx lr (adresy podle symbolu). */
 static volatile int pl_xs_style = 0;   /* PX4: obrazovka predana prehravaci (kresli pl_draw, zadna uloha navic) */
-static volatile uint32_t xs_ms[3];   /* FX293 znacky xs_stop: cekani na ulohu, unpatch ×4, front buffer (BMP_LOCK) */
+static volatile uint32_t xs_ms[3], xs_tfail = 0;   /* FX293 znacky xs_stop: cekani na ulohu, unpatch ×4, front buffer (BMP_LOCK); FX294: pl_loading nevznikla */
 static volatile int xs_run = 0;   /* xs_on = ps->ui_lock (lvfix pak klavesy necha prehravaci) */ static volatile uint32_t xs_t0 = 0; static char xs_sub[40] = "";
 static uint32_t xs_addr[4]; static int xs_ret[4] = { -1, -1, -1, -1 };
 static void xs_draw(int full, uint32_t now)
@@ -565,7 +565,8 @@ static void xs_start(const char *sub)
     canon_gui_disable_front_buffer(0);
     xs_on = xs_run = 1;
     if (!gui_menu_shown()) xs_draw(1, (uint32_t)get_ms_clock());   /* hned, at neni videt ani jeden snimek mezistavu */
-    task_create("pl_loading", 0x1a, 0x1000, xs_task, 0);
+    void *t = task_create("pl_loading", 0x1a, 0x1000, xs_task, 0);
+    if ((uint32_t)t < 0x10000u) { xs_run = 0; xs_tfail++; }   /* FX294: uloha nevznikla (FX293 [M] galerie z 1x1: „loading 1“ pri 101/104 ML 21 ⇒ uloha neexistuje) ⇒ xs_stop by cekal 300 ms na nic */
 }
 static void xs_stop(int reveal_lv)   /* reveal_lv = 1: zpet na zive LV (konec); 0 = predani prehravaci (on kresli dal) */
 {
@@ -1894,7 +1895,7 @@ static void pl_session(void)
     {
         if (xs_on) { pl_xs_style = 1; xs_stop(0); }   /* PX4: PX3 pl_dec = 5 (task_create SELHAL ⇒ stojici 1. snimek, galerie mrtva) — slot drzela uloha pl_loading (jako PL57 lvfix_cbars) ⇒ predat obrazovku pl_draw a ulohu ukoncit PRED ulohami prehravace */
         PL_TA("xs stop");   /* FX292 znacka: FX291 [M] pred proudem → proud start 310–390 ms jen v casti sezeni */
-        SP("FX293 xs_stop: cekani na ulohu %d ms, unpatch %d ms, front buffer %d ms (posledni volani)\n", (int)xs_ms[0], (int)xs_ms[1], (int)xs_ms[2]);
+        SP("FX293 xs_stop: cekani na ulohu %d ms, unpatch %d ms, front buffer %d ms (posledni volani) | FX294 pl_loading nevznikla celkem %d\n", (int)xs_ms[0], (int)xs_ms[1], (int)xs_ms[2], (int)xs_tfail);
         { int a, m; tasks_count(&a, &m); SP("CL6 uloh pred startem prehravace %d/%d (ML %d)\n", a, (int)task_max, m); }
         void *ta = task_create("pl_rdA", 0x1e, 0x2000, pl_reader_task, (void *)0);
         void *tb = task_create("pl_rdB", 0x1e, 0x2000, pl_reader_task, (void *)1);
