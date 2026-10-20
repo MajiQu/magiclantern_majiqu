@@ -3218,7 +3218,8 @@ static const cm_p11_t cm_p11t[] = {   /* FX192: poradi = CHOICES polozky Preset 
 #ifndef CROP_X5_TESTMENU
 #define CROP_X5_TESTMENU 0   /* FX175: testovaci polozky Crop mood (X5T1 sirka, X5 autotest, X5T8 faze, X5T5 Black_Bar) — 1 = vyvojovy build */
 #endif
-#define CM_P11 (cm_p11t[(unsigned)cm_p11 < (unsigned)CM_P11_N ? cm_p11 : 0])
+static int cm_p11e(void);   /* P5: efektivni 1x1 preset (prepis prehravace cm_play_p11 ma prednost pred configem cm_p11) */
+#define CM_P11 (cm_p11t[cm_p11e()])
 #define CM_33K_IDX 3   /* crop_presets_5d3[3] = CROP_PRESET_33K */
 /* X5T1 (11.10.2026) — 3.3K: sirsi develop nahledu (krok k celemu zaberu, memory research_2026_10_11_x5_sirka/W_SET.md). Jen RAM (po zapnuti
  * vzdy nativ). crop_x5_w_req = volba v menu (lvfix podle ni hned prepise te2 radky x5 — plati az pri initu); crop_x5_w = APLIKOVANA sirka,
@@ -3232,6 +3233,14 @@ int crop_x5_autotest = 0;   /* X5AT: menu „X5 autotest“ ⇒ lvfix spusti sek
  * (vypnuti foťaku behem prehravani ⇒ po startu puvodni rezim). 0 = zadny, 1 = 1x3 5.7K 2.46, 2 = 3x3 1080p 3:2. */
 static volatile int cm_play_ovr = 0;
 #define CM_EFF (cm_play_ovr ? cm_play_ovr : (int)cm_mode)
+/* P5 (20.10., user „implementace pro vsechny momentalni mody do prehravace“): cm_play_ovr 4 = 1x1 preset klipu cm_play_p11 s Preview Full (jen RAM, config
+ * cm_mode/cm_p11/cm_fr/cm_35p ani mlv_lite Resolution se nemeni ⇒ vypnuti fotaku behem prehravani = po startu puvodni rezim). CM_11 = efektivne Crop mood 1x1. */
+static volatile int cm_play_p11 = -1;
+/* P5: vyber 1x1 cile prehravacem (prep) v x1 ⇒ polling by hned sam vstoupil do x5 (konec crop_rec_polling_cbr: 33K/CENTER_Z && x1) DRIV, nez restart
+ * cm_lv_apply_menu prepne crop_lv_target (lvfix) ⇒ do konce restartu drzet (max 10 s). Menu tohle resi tim, ze polling pod menu konci drive. */
+static volatile int cm_p5_hold = 0, cm_p5_hold_t = 0;
+#define CM_11 (cm_play_ovr == 4 || (!cm_play_ovr && cm_mode == 3))
+static int cm_p11e(void) { return (cm_play_ovr == 4 && (unsigned)cm_play_p11 < (unsigned)CM_P11_N) ? cm_play_p11 : ((unsigned)cm_p11 < (unsigned)CM_P11_N ? cm_p11 : 0); }
 /* FX177 (memory research_2026_10_16_zoom_ux/PLAN.md §1–2): Canon indikator zoomu („x5“ + ramecky polohy) v Crop mood 1x1 skryt — UpdateLvAvailableAreaIndicator
  * 0xFF637B38 kresli jen pri zoomu 5/10 ([r5,#0x50]); patch 1 instrukce ldr r0,[r5,#0x50] → mov r0,#0 ⇒ vzdy vetev skryti (cache index 0x560 volny [K]).
  * Bez haku a bez ulohy; ucinek od dalsiho rozhodnuti Canonu (start LV / zmena zoomu). crop_zi_ret: 0 aktivni, −99 neaktivni, jinak chyba patch (4 = sloty). */
@@ -3241,7 +3250,7 @@ static volatile int cm_play_ovr = 0;
 int crop_zi_ret = -99;
 static void zi_apply(void)
 {
-    const int want = is_5D3 && cm_mode == 3 && !cm_play_ovr && !crop_zm && (lv_dispsize != 10 || zi_go);   /* FX180: zi_go = prechod 10× → 5× */   /* FX178: v rezimu zoomu (5×/10×) indikator Canonu videt */
+    const int want = is_5D3 && CM_11 && !crop_zm && (lv_dispsize != 10 || zi_go);   /* P5: + prepis 1x1 prehravace */   /* FX180: zi_go = prechod 10× → 5× */   /* FX178: v rezimu zoomu (5×/10×) indikator Canonu videt */
     if (want && crop_zi_ret != 0) crop_zi_ret = patch_instruction(ZI_ADDR, ZI_ORIG, ZI_NEW, "crop_rec: hide Canon zoom indicator in 1x1");
     else if (!want && crop_zi_ret == 0) { unpatch_memory(ZI_ADDR); crop_zi_ret = -99; }
 }
@@ -3258,15 +3267,19 @@ static void cm_sync(void)
 {
     cm_norm();   /* FX275 */
     zi_apply();   /* FX177 */
-    crop_cm_norec = (cm_mode == 3 && !cm_play_ovr) ? 1 : 0;   /* FX191 */
+    crop_cm_norec = CM_11 ? 1 : 0;   /* FX191; P5: + prepis 1x1 */
     {   static const int ldb[5] = { 0, 8, 9, 10, 12 };   /* BPP1: bitdepth_cfg 0 14 b, 1 8, 2 9, 3 10, 4 12 */
         crop_cm_ldbits = (cm_mode == 2 && !cm_play_ovr && (unsigned)bitdepth_cfg < 5u) ? ldb[bitdepth_cfg] : 0; }
     {   int wt = (cm_x5w >= 1 && cm_x5w <= 31) ? cm_x5wt[cm_x5w] : 0;   /* FX168: preset „3.3K full“ (CM_P11.x5w) — test (cm_x5w_ovr) ma prednost */
         int pw = CM_P11.x5w;
-        if (pw == 1635 && cm_fr) pw = (cm_fr == 2) ? 1637 : (cm_fr == 3) ? 1643 : 1639;   /* FX237: 3 = Full REC (K5 1643) */
-        if (pw == 1795) pw = (cm_35p == 3) ? 1803 : (cm_35p == 2) ? 1799 : cm_35p ? 1795 : 0;   /* CZ1/CZ3: 3.5K Centre = nativni stred (jako FX191), Fast 1795, Full 1799; FX244: Full REC 1803 */
-        crop_x5_w_req = (!cm_play_ovr && cm_mode == 3) ? (cm_x5w_ovr ? wt : (crop_zm ? 0 : pw ? pw : wt)) : 0;
-        crop_x5_rec_req = (crop_x5_w_req && !cm_x5w_ovr && CM_P11.x5w && !(CM_P11.w == 3264 && CM_P11.h == 1836 && crop_x5_w_req != 1643)) ? ((CM_P11.w << 16) | CM_P11.h) : 0; }   /* FX237: K5 i 16:9 pres x5rc (LCD 31/56 ⇒ 405) */   /* FX193: orez nahledu = zaznam (3.3K 16:9 beze zmeny) */   /* FX161: + 1634/1635 (index 30/31, tester) */   /* FX160: + 1632 (index 29, tester) */   /* X5T1/X5T7/X5T8 */
+        const int pov = cm_play_ovr == 4, fr = pov ? 3 : cm_fr, p35 = pov ? 3 : cm_35p, xo = cm_x5w_ovr && !pov, zm = crop_zm && !pov;   /* P5: prepis = Full, bez testu sirky a lupy */
+        if (pw == 1635 && fr) pw = (fr == 2) ? 1637 : (fr == 3) ? 1643 : 1639;   /* FX237: 3 = Full REC (K5 1643) */
+        if (pw == 1795) pw = (p35 == 3) ? 1803 : (p35 == 2) ? 1799 : p35 ? 1795 : 0;   /* CZ1/CZ3: 3.5K Centre = nativni stred (jako FX191), Fast 1795, Full 1799; FX244: Full REC 1803 */
+        crop_x5_w_req = CM_11 ? (xo ? wt : (zm ? 0 : pw ? pw : wt)) : 0;   /* P5: + prepis 1x1 */
+        crop_x5_rec_req = (crop_x5_w_req && !xo && CM_P11.x5w && !(CM_P11.w == 3264 && CM_P11.h == 1836 && crop_x5_w_req != 1643)) ? ((CM_P11.w << 16) | CM_P11.h) : 0; }   /* FX237: K5 i 16:9 pres x5rc (LCD 31/56 ⇒ 405) */   /* FX193: orez nahledu = zaznam (3.3K 16:9 beze zmeny) */   /* FX161: + 1634/1635 (index 30/31, tester) */   /* FX160: + 1632 (index 29, tester) */   /* X5T1/X5T7/X5T8 */
+    if (cm_play_ovr == 4) {   /* P5: prehravac 1x1 klipu = jeho preset (33K / CENTER_Z), Preview Full */
+        crop_preset_index = CM_P11.cp; ratios = 0; set_25fps = 0; bitdepth = bitdepth_cfg; return;
+    }
     if (cm_play_ovr == 1 || cm_play_ovr == 3) {   /* PX1: prehravac 1x3 klipu = 5.7K 2.46 (6804 0x0962011B, jen tam FIRE prehravac);
                                                  * CM53 (08.10.): 3 = 1x3 16:9 (4.1K klip) ⇒ ratios 3 ⇒ lvfix LCD geometrie FX62 (720×399) jako LV nahled */
         crop_preset_index = 1; ratios = cm_play_ovr == 3 ? 3 : 0; set_25fps = 0; bitdepth = bitdepth_cfg; return;
@@ -4146,15 +4159,51 @@ static void cm_lv_apply_menu(void)
  * Tataz overena cesta jako SET v menu (CM33–CM35: prekryv „Applying“ + zoom bounce, displej sviti, GUI rezim beze zmeny);
  * mode 0 = vratit puvodni (Crop mood / stare Presets ze configu). Navrat: 1 = LV prepnuto, 0 = nebylo treba, -1 = nelze. */
 static void cm_lv_apply(int in_menu);
+/* P5: sada / orez zaznamu 1x1 pro preset pi a volby Preview (bez testu sirky a lupy) — pro dotaz „zmeni navrat bezici LV?“ */
+static void cm_x5req(int pi, int fr, int p35, int *w, int *rec)
+{
+    const cm_p11_t *p = &cm_p11t[(unsigned)pi < (unsigned)CM_P11_N ? pi : 0];
+    int pw = p->x5w;
+    if (pw == 1635 && fr) pw = (fr == 2) ? 1637 : (fr == 3) ? 1643 : 1639;
+    if (pw == 1795) pw = (p35 == 3) ? 1803 : (p35 == 2) ? 1799 : p35 ? 1795 : 0;
+    *w = pw;
+    *rec = (pw && p->x5w && !(p->w == 3264 && p->h == 1836 && pw != 1643)) ? ((p->w << 16) | p->h) : 0;
+}
+/* P5 exporty (lvplay, weak): preset podle rozmeru zaznamu (+ rodina RAW: 3.5K CENTER_Z = RAW 3744, ostatni 33K = 3424), bezici 1x1 rezim s nahledem
+ * Full (O4/K5 sada, 2K 1641) jako index presetu, efektivni 1x1, jmeno presetu. Citace cm_p5n: [0] prepisu 1x1, [1] dotazu find bez shody. */
+static volatile int cm_p5n[2] = { 0, 0 };   /* bez COMMON symbolu (zadny modul ho nema) */
+int crop_mood_p11_find(int w, int h, int rw)
+{
+    for (int i = 0; i < CM_P11_N; i++) {
+        const cm_p11_t *p = &cm_p11t[i];
+        if (p->w != w || p->h != h || !p->x5w) continue;
+        if (rw > 0 && ((p->cp == 5) != (rw >= 3600))) continue;
+        return i;
+    }
+    cm_p5n[1]++;
+    return -1;
+}
+int crop_mood_p11_now(void)
+{
+    if (!is_5D3 || !CM_11 || !lv || RECORDING || gui_menu_shown() || cm_change_pending()) return -1;
+    const int w = crop_x5_w;
+    return (w == 1643 || w == 1803 || w == 1641 || w == 1639 || w == 1799) ? cm_p11e() : -1;   /* Full / Full (old) / 2K = PLAY1 v a1 */
+}
+int crop_mood_is11(void) { return CM_11 ? 1 : 0; }
+const char * crop_mood_p11_name(int i) { return (unsigned)i < (unsigned)CM_P11_N ? cm_p11t[i].name : "1x1"; }
 int crop_mood_play(int mode)   /* PX2: | 0x100 = bez prekryvu (kresli volajici) */
 {
-    int quiet = (mode & 0x100) != 0, prep = (mode & 0x200) != 0, exitr = (mode & 0x400) != 0, query = (mode & 0x800) != 0; mode &= 0xFF;
-    if (!is_5D3 || mode < 0 || mode > 3) return -1;   /* CM53: 3 = 1x3 16:9 */
+    int quiet = (mode & 0x100) != 0, prep = (mode & 0x200) != 0, exitr = (mode & 0x400) != 0, query = (mode & 0x800) != 0, p11 = (mode >> 16) & 0xFF; mode &= 0xFF;
+    if (!is_5D3 || mode < 0 || mode > 4) return -1;   /* CM53: 3 = 1x3 16:9; P5: 4 = 1x1 preset p11 (bity 16..23) */
+    if (mode == 4 && ((unsigned)p11 >= (unsigned)CM_P11_N || !cm_p11t[p11].x5w)) return -1;
     if (query) {   /* PX5: zmeni navrat k puvodnimu rezimu bezici LV? (bez zasahu do globalu — lvfix je cte 20×/s) */
         if (!cm_play_ovr || !lv || RECORDING || !is_movie_mode()) return 0;
-        int idx = cm_mode == 3 ? CM_P11.cp : cm_mode == 2 ? 0 : cm_mode == 1 ? 1 : crop_preset_cfg, rt = cm_mode == 1 ? (cm_ar & 3) : (cm_mode == 2 || cm_mode == 3) ? 0 : ratios_cfg;   /* CM54 */
+        const int op = (unsigned)cm_p11 < (unsigned)CM_P11_N ? cm_p11 : 0;   /* P5: PUVODNI preset (CM_P11 = prepis) */
+        int idx = cm_mode == 3 ? cm_p11t[op].cp : cm_mode == 2 ? 0 : cm_mode == 1 ? 1 : crop_preset_cfg, rt = cm_mode == 1 ? (cm_ar & 3) : (cm_mode == 2 || cm_mode == 3) ? 0 : ratios_cfg;   /* CM54 */
         int active = patch_active ? crop_preset : CROP_PRESET_OFF, tgt = crop_presets[idx];
-        return tgt != active || (active == CROP_PRESET_1x3 && cm_lv_ratios >= 0 && rt != cm_lv_ratios);
+        int r = tgt != active || (active == CROP_PRESET_1x3 && cm_lv_ratios >= 0 && rt != cm_lv_ratios);
+        if (!r && cm_mode == 3) { int w, rec; cm_x5req(op, cm_fr, cm_35p, &w, &rec); r = (w != crop_x5_w || rec != crop_x5_rec); }   /* P5: 1x1 → 1x1 (jina sada / orez zaznamu = restart) */
+        return r;
     }
     if (exitr && !mode) {   /* PX5: navrat po prehravani = TATAZ cesta jako odchod z ML menu se zmenou (CM40): zhasnuty displej, plny
                              * restart (Pause/Resume), rozsvitit az ciste LV. Cil 1x3 ⇒ lvfix nejdriv pripravit (PL82, >= 1,2 s). */
@@ -4169,14 +4218,19 @@ int crop_mood_play(int mode)   /* PX2: | 0x100 = bez prekryvu (kresli volajici) 
     if (prep) {   /* PX3: jen vybrat rezim (lvfix se pripravi v zivem LV jako pri vyberu v menu, PL82), restart az dalsim volanim */
         if (!lv || RECORDING || gui_menu_shown()) return -1;
         lv_dirty = 0;                              /* zadny vlastni refresh z pollingu mezitim */
-        cm_play_ovr = mode; cm_sync(); return 0;
+        if (mode == 4) { cm_play_p11 = p11; cm_p5n[0]++; }   /* P5 */
+        cm_play_ovr = mode; cm_sync();
+        cm_p5_hold = CM_11 ? 1 : 0; cm_p5_hold_t = get_ms_clock();   /* P5: cil 1x1 ⇒ vstup do x5 az po restartu */
+        return 0;
     }
     if (mode && (!lv || RECORDING || gui_menu_shown() || !is_movie_mode())) return -1;
+    if (mode == 4) cm_play_p11 = p11;   /* P5 */
     cm_play_ovr = mode;
     cm_sync();
-    if (!lv || RECORDING || gui_menu_shown() || !cm_change_pending()) { crop_lv_target = crop_preset_index; return 0; }
+    if (!lv || RECORDING || gui_menu_shown() || !cm_change_pending()) { crop_lv_target = crop_preset_index; cm_p5_hold = 0; return 0; }
     cm_ov_title = "MLV player"; cm_quiet = quiet;
     cm_lv_apply_menu();
+    cm_p5_hold = 0;   /* P5: restart hotov (crop_lv_target prepnut) ⇒ polling smi do x5 */
     cm_ov_title = "Crop mood"; cm_quiet = 0;
     cm_menu_applied = 0;                           /* mimo menu: zadny odchod z menu k vyrizeni */
     return 1;
@@ -4544,7 +4598,8 @@ if (CROP_PRESET_MENU == CROP_PRESET_1x3 || CROP_PRESET_MENU == CROP_PRESET_anamo
     
     if (zoomaid) crop_patch = 0; //disable patch while off
     
-    if ((CROP_PRESET_MENU == CROP_PRESET_CENTER_Z || CROP_PRESET_MENU ==  CROP_PRESET_33K) && lv_dispsize == 1)
+    if (cm_p5_hold && (int)get_ms_clock() - cm_p5_hold_t > 10000) cm_p5_hold = 0;   /* P5: pojistka */
+    if ((CROP_PRESET_MENU == CROP_PRESET_CENTER_Z || CROP_PRESET_MENU ==  CROP_PRESET_33K) && lv_dispsize == 1 && !cm_p5_hold)   /* P5: ne mezi vyberem a restartem prehravace */
     {
         if (crop_zm) { crop_zm = 0; cm_sync(); }   /* FX178: 10× → x1 ⇒ konec rezimu zoomu (sada zpet, indikator skryt) pred navratem do x5 */
         zi_apply(); crop_x5_w = crop_x5_w_req; crop_x5_rec = crop_x5_rec_req;

@@ -464,7 +464,8 @@ static volatile int pl_raw_after = 0;   /* PX6: RAW video zapnout az po navratu 
 static volatile uint32_t pl_xm_t = 0, pl_xm_n = 0; static volatile int pl_xm_dark = 0;   /* PX5: displej zhasnut kvuli navratu */ static int pl_xm_orig = 0;   /* PX2: rezim pred 1. prepnutim (1 = 1x3, 2 = 3x3, 0 = jiny) */
 static int pl_kind_of(ser_mlv_t *m) { return !(pl_inf.vcls & 0x20u) ? LVM_NONE : pl_13_fit(m) ? ((pl_dec13 && !pl_inf.diso) ? LVM_NAT : LVM_13) : pl_nat_fit(m) ? LVM_NAT : LVM_NONE; }   /* DC2: 1x3 + volba ⇒ nativ */   /* po pl_head(m); GL5: = lg->kind rezimu, kde hraje */
 static int lv_mode_of(uint32_t r6804) { return fire_tgt13() ? LVM_13 : r6804 == lg_nat.r6804 ? LVM_NAT : LVM_NONE; }   /* GL5: bezici (cileny) rezim LV */
-static int pl_xm_can(int k) { return &crop_mood_play != 0 && (k == 2 || ((k == 1 || k == 3) && fire_cfg())); }   /* PX8: 3 = 1x3 16:9 */
+static int pl_p5_ok(void);   /* P5 */
+static int pl_xm_can(int k) { return &crop_mood_play != 0 && (k == 2 || ((k == 1 || k == 3) && fire_cfg()) || ((k & 0xFF) == 4 && pl_p5_ok())); }   /* PX8: 3 = 1x3 16:9; P5: 4 | preset << 16 = 1x1 */
 /* PX8 (08.10., user: „4.1K neni roztazeno jako nahled LV“): lvfix kresli LCD podle pomeru crop_rec (crop_rec_ratio, FX7/FX62): 16:9 = orez
  * 278/1360 + H 9/17, V 3/17 ⇒ 720×399; ostatni (2.46/2.39/2.35) = cely vstup ⇒ 714×283. EEKO prevezme te2 jen pri initu LCD cesty ⇒ klip
  * jine tridy = restart sezeni s prepnutim (crop_mood_play 3 = 1x3 16:9, 1 = 1x3 2.46), stejna cesta jako PX1 1x3 ⇄ 3x3 („Loading“).
@@ -472,6 +473,23 @@ static int pl_xm_can(int k) { return &crop_mood_play != 0 && (k == 2 || ((k == 1
 extern int __attribute__((weak)) crop_rec_ratio(void);
 static int pl_geo_of(ser_mlv_t *m) { uint32_t a = m->yr ? m->xr * 300u / m->yr : 0; return (a >= 170u && a <= 185u) ? 3 : 0; }
 static int pl_geo_now(void) { return (&crop_rec_ratio && crop_rec_ratio() == 3) ? 3 : 0; }
+/* P5 (20.10., user „implementace pro vsechny momentalni mody do prehravace“): CIL = kod crop_mood_play rezimu, ve kterem klip hraje: 1 1x3 2.46, 3 1x3 16:9,
+ * 2 3x3, 4 | preset << 16 = Crop mood 1x1 presetu klipu s Preview Full (crop_rec prepis jen v RAM). Klip jineho cile nez bezici rezim ⇒ prepnout tou PX1/PX6
+ * cestou (vyber + zoom bounce crop_rec, u 1x1 cile pak polling crop_rec x1 → x5 a automat a1), po konci zpet (PX5). 1x1 klip = LJ92, ne vyssi nez siroky, RAW >= 3000 px
+ * (RAWI; 3.3K x5 3424 / 3.5K 3744) a rozmery zaznamu = preset (cm_p11t w×h). Paka pl_p5 (.data) 0 = chovani FX275 (z 1x1 nikam, 1x1 klip hlaska). */
+extern int __attribute__((weak)) crop_mood_p11_find(int w, int h, int rw);
+extern int __attribute__((weak)) crop_mood_p11_now(void);
+extern int __attribute__((weak)) crop_mood_is11(void);
+extern const char * __attribute__((weak)) crop_mood_p11_name(int i);
+static volatile uint32_t __attribute__((used, section(".data"))) pl_p5 = 1;
+static volatile uint32_t pl_p5_sw = 0, pl_p5_rel = 0, pl_p5_ret = 0, pl_p5_skip3 = 0, pl_p5_loop = 0;
+static volatile int pl_p5_lt = 0; static volatile uint32_t pl_p5_lt_t = 0;   /* posledni cil, do ktereho se prepnulo (pojistka: nepotvrzeny cil ⇒ ne znovu dokola, 20 s) */
+static int pl_p5_again(int t) { if (t && t == pl_p5_lt && (uint32_t)get_ms_clock() - pl_p5_lt_t < 20000u) { pl_p5_loop++; return 1; } return 0; }   /* prepnuti do 1x1 / restart sezeni kvuli cili / navraty z 1x1 prepisu / klip pusten bez ramecku mlv_lite */
+static int pl_p5_ok(void) { return pl_p5 && &crop_mood_play && &crop_mood_p11_find && &crop_mood_p11_now && &crop_mood_is11 && &crop_mood_p11_name && lf && lf->ver >= 8; }
+static int pl_p11_of(ser_mlv_t *m) { return (pl_p5_ok() && (pl_inf.vcls & 0x20u) && !pl_tall(m) && pl_inf.rw >= 3000u) ? crop_mood_p11_find((int)m->xr, (int)m->yr, (int)pl_inf.rw) : -1; }   /* po pl_head(m) */
+static int pl_tgt_of(ser_mlv_t *m) { const int k = pl_kind_of(m); if (k == LVM_13) return pl_geo_of(m) == 3 ? 3 : 1; if (k == LVM_NAT) return 2; const int i = pl_p11_of(m); return i >= 0 ? (4 | (i << 16)) : 0; }
+static int pl_tgt_now(uint32_t r6) { const int i = pl_p5_ok() ? crop_mood_p11_now() : -1; if (i >= 0) return 4 | (i << 16); const int c = lv_mode_of(r6); return c == LVM_13 ? (pl_geo_now() == 3 ? 3 : 1) : c == LVM_NAT ? 2 : 0; }
+static const char *pl_sw_text(int t) { static char b[40]; if ((t & 0xFF) == 4) { snprintf(b, sizeof(b), "Switching to %s 1x1", crop_mood_p11_name(t >> 16)); return b; } return t == 3 ? "Switching to 1x3 16:9" : t == 1 ? "Switching to 1x3" : "Switching to 3x3"; }
 static volatile int pl_relaunch_gal = 0, pl_gal_relaunch_req = 0;
 /* PX2 (04.10.) — JEDNA SOUVISLA OBRAZOVKA „Loading“ (user: po vstupu do prehravace uz zadne dalsi nacitani / LV / Applying):
  * cerna + uprostred „Loading“ a pod tim co se deje („Switching to 1x3“, faze prehravace). Bezi od rozhodnuti o prepnuti
@@ -608,6 +626,11 @@ static int pl_load(int c)
     ser_mlv_t *m = &ser_mlv[c]; pr_m = m; pl_cur_clip = c; pl_menu_sel = c;
     uint32_t t0 = (uint32_t)get_ms_clock();
     if (!pl_head(m)) { PL_MSG("%s: cannot read header", pl_base(m->path)); pl_loading = 0; return 0; }
+    if (pl_streaming && pl_p5_ok()) {   /* P5: 1x1 klip jineho presetu / 1x1 klip v 1x3 / 3x3 / 1x3 nebo 3x3 klip v 1x1 sezeni ⇒ konec sezeni, prepnout, znovu */
+        const int t = pl_tgt_of(m), nt = pl_tgt_now((uint32_t)shamem_read(0xC0F06804u));
+        if (t && t != nt && ((t & 0xFF) == 4 || lg->kind == LVM_X5) && pl_xm_can(t) && !pl_p5_again(t)) {
+            pl_relaunch = c; pl_p5_rel++; xs_start(pl_sw_text(t)); pl_quit = 1;
+            SP("P5 KLIP %s %dx%d RAW %d ⇒ RESTART sezeni v cili %x (ted %x)\n", m->path, m->xr, m->yr, (int)pl_inf.rw, (unsigned)t, (unsigned)nt); pl_loading = 0; return 0; } }
     if (lg->kind != LVM_X5 && !pl_fmt_ok(m) && pl_streaming && pl_kind_of(m) && pl_kind_of(m) != lg->kind && pl_xm_can(pl_kind_of(m))) {   /* PX1: jiny rezim ⇒ konec sezeni, prepnout LV, znovu; PLAY1: z 1x1 ne */
         pl_relaunch = c; xs_start(pl_kind_of(m) == 1 ? "Switching to 1x3" : "Switching to 3x3"); pl_quit = 1; SP("PX1 KLIP %s typ %d ⇒ RESTART sezeni v jinem rezimu\n", m->path, pl_kind_of(m)); pl_loading = 0; return 0; }
     if (pl_fmt_ok(m) && pl_streaming && pl_kind_of(m) == LVM_13 && lg->kind == LVM_13 && pl_geo_of(m) != pl_geo_now() && pl_xm_can(pl_geo_of(m) == 3 ? 3 : 1)) {   /* PX8 (lg 1x3 ⇒ PLAY1 nedotceno) */
@@ -1205,6 +1228,7 @@ static int pl_x5_fit(struct ser_mlv_s *m)
     if (pl_tall(m)) { pl_x5_why = 1; return 0; }
     if (pl_inf.rw != pl_x5g[2] || pl_x5g[0] != pl_x5g[2] * 14u / 8u || m->xr < 64u || m->yr < 16u || (m->xr & 7u) || (pl_inf.cx & 7u)) { pl_x5_why = 2; return 0; }   /* RAW sirka = rezim (roztec slotu); vyska jen dosahem (cteni se zkracuje dole [M FX243]) */
     if (pl_inf.cx + m->xr > pl_x5g[2] || pl_inf.cy + m->yr > hmax) { pl_x5_why = 4; return 0; }
+    {   const int i = pl_p11_of(m); if (i >= 0 && i == crop_mood_p11_now()) { pl_p5_skip3++; return 1; } }   /* P5: bezi preset klipu (K5/O4 ramecek = jeho zaznam) */
     if (&mlvl_rx && &mlvl_ry && &mlvl_sx && &mlvl_sy && mlvl_rx >= 64 && mlvl_ry >= 16   /* ramecek nahledu = zaznam rezimu [feedback_nahled_rameckem]: klip musi lezet uvnitr, jinak by nahled usekl */
         && ((int)pl_inf.cx < mlvl_sx || (int)pl_inf.cy < mlvl_sy || (int)(pl_inf.cx + m->xr) > mlvl_sx + mlvl_rx || (int)(pl_inf.cy + m->yr) > mlvl_sy + mlvl_ry)) { pl_x5_why = 3; return 0; }
     return 1;
@@ -1943,6 +1967,7 @@ static void pl_task(void *unused)
     int was_raw = c4 > 0 || pl_raw_carry; pl_raw_carry = 0;   /* PX1: RAW vypnulo predchozi sezeni (restart v jinem rezimu) */
     if (lg->kind == LVM_X5) SP("PLAY1 1x1: RAW video VYP jako 1x3 (dekoder sdili PACK32 s zivym RAW), ch4 %d/20, RAW automatu a1 uvolnen pri rezervaci\n", (int)c4);   /* PLAY1 */
     SP("PX1 rezim LV: %s%s | klip %d\n", lg->kind == LVM_X5 ? "1x1 (a1)" : pl_nat ? "nativ 1080p" : "1x3", pl_xm_active ? " (PREPNUTO prehravacem, po konci zpet)" : "", pl_menu_sel);
+    if (pl_p5_ok()) { const int i = crop_mood_p11_now(); SP("P5 rezim sezeni: 1x1 preset %d %s | prepnuti do 1x1 %d, restartu sezeni %d, navratu %d, bez ramecku mlv_lite %d, pojistka smycky %d (paka %d)\n", i, i >= 0 ? crop_mood_p11_name(i) : "-", (int)pl_p5_sw, (int)pl_p5_rel, (int)pl_p5_ret, (int)pl_p5_skip3, (int)pl_p5_loop, (int)pl_p5); }
     pl_rest_write(was_raw, lens_info.wb_mode, lens_info.kelvin);   /* PL24 */
     if (was_raw) { snprintf(pl_ph, sizeof(pl_ph), "RAW video off..."); pl_raw(0); } PL_T("raw vyp");
     if (was_raw && !pl_raw_ok) { pl_raw(0); }   /* PL9: 2. pokus */
@@ -2026,10 +2051,11 @@ static int pl_lv_goto(int w, uint32_t *tprep, int *health)   /* w: 1 = 1x3, 2 = 
         hz = pl_fire_wait();
         if (!hz) r = -2;
     } else if (r >= 0) {
+        const int x5 = (w & 0xFF) == 4 || (!w && &crop_mood_is11 && crop_mood_is11());   /* P5: 1x1 ⇒ po bounce polling crop_rec x1 → x5 (jako start LV v 1x1) */
         uint32_t tb = (uint32_t)get_ms_clock(), last = 0; int same = 0;
-        while ((uint32_t)get_ms_clock() - tb < 2000u) {   /* 6804 dvakrat po sobe stejny, LV bezi, x1 */
+        while ((uint32_t)get_ms_clock() - tb < (x5 ? 6000u : 2000u)) {   /* 6804 dvakrat po sobe stejny, LV bezi, x1 (P5: 1x1 cil x5) */
             uint32_t v = (uint32_t)shamem_read(0xC0F06804u);
-            same = (v == last && lv && !LV_PAUSED && lv_dispsize == 1) ? same + 1 : 0; last = v;
+            same = (v == last && lv && !LV_PAUSED && lv_dispsize == (x5 ? 5 : 1)) ? same + 1 : 0; last = v;
             if (same >= 3 && (uint32_t)get_ms_clock() - tb >= 300u) break;
             msleep(100);
         }
@@ -2043,7 +2069,9 @@ static void pl_xm_task(void *unused)   /* PX1: prepnuti rezimu (blokuje ~1–4 s
     if (!w) { if (xs_on) xs_stop(0); if (!pl_xm_dark) { display_off(); pl_xm_dark = 1; } }   /* navrat: jen zhasnuty displej (user) */
     int r = pl_lv_goto(w, &tp, &hz);
     uint32_t full, rows, armed; lf->fire_stats(&full, &rows, &armed);
-    { char t[112]; snprintf(t, sizeof(t), "PX6 rezim %d: priprava %d ms, navrat %d, FIRE %s (full %d rows %d armed %d) 6804 %x", w, (int)tp, r, hz < 0 ? "-" : hz == 1 ? "zdravy" : hz == 2 ? "zdravy po bounce" : "NEZDRAVY",
+    if ((w & 0xFF) == 4 && r >= 0) pl_p5_sw++; else if (!w && r > 0 && &crop_mood_is11 && crop_mood_is11()) pl_p5_ret++;   /* P5 */
+    if (w && r >= 0) { pl_p5_lt = w; pl_p5_lt_t = (uint32_t)get_ms_clock(); } else if (!w) pl_p5_lt = 0;   /* P5: pojistka smycky */
+    { char t[112]; snprintf(t, sizeof(t), "PX6 rezim %x: priprava %d ms, navrat %d, FIRE %s (full %d rows %d armed %d) 6804 %x", (unsigned)w, (int)tp, r, hz < 0 ? "-" : hz == 1 ? "zdravy" : hz == 2 ? "zdravy po bounce" : "NEZDRAVY",
                            (int)full, (int)rows, (int)armed, (unsigned)shamem_read(0xC0F06804u)); pl_wlog(t); }
     if (!w) {
         pl_xm_active = 0;
@@ -2147,7 +2175,7 @@ static void pl_step(uint32_t now)
     if (!pl_on && !pl_req && pl_xm_restore && pl_xm_state != 1) {   /* PX1: navrat puvodniho rezimu po prehravani */
         if (!lv || RECORDING) { pl_xm_restore = 0; pl_xm_want = 0; crop_mood_play(0); pl_xm_active = 0; if (pl_xm_dark) { pl_xm_dark = 0; display_on(); }
                                 if (pl_raw_after) { pl_raw_after = 0; pl_raw(1); FIO_RemoveFile("ML/DATA/PLREST.TXT"); } }   /* mimo LV: jen nastaveni (start LV ho pouzije) */
-        else if (!gui_menu_shown() && !LV_PAUSED && lv_dispsize == 1 && now - pl_xm_restore > 200u && hw_idle()) {
+        else if (!gui_menu_shown() && !LV_PAUSED && (lv_dispsize == 1 ? hw_idle() : (pl_p5_ok() && lv_dispsize == 5)) && now - pl_xm_restore > 200u) {   /* P5: + z 1x1 (a1 zastavi crop_rec cm_a1_off) */
             pl_xm_restore = 0; pl_xm_want = 0; pl_xm_state = 1; task_create("pl_xmode", 0x1a, 0x1000, pl_xm_task, 0); }
     }
     if (pl_xm_state == 2 && !pl_req) pl_xm_state = 0;
@@ -2156,24 +2184,26 @@ static void pl_step(uint32_t now)
     if (xs_on && !pl_on && ((!pl_req && !pl_xm_active && !pl_xm_restore && pl_xm_state == 0) || now - xs_t0 > 20000u)) xs_stop(1);   /* PX2: pojistky */
     if (!pl_req || pl_on) { ok_since = 0; req_t = 0; if (!pl_req) { pl_req_key = 0; pl_xm_checked = 0; } return; }
     if (pl_xm_state == 1) { ok_since = 0; return; }   /* PX1: prave se prepina (prekryv crop_rec) */
-    if (!pl_xm_checked && pl_xm_state == 0 && &crop_mood_play && lv && !LV_PAUSED && !RECORDING && !gui_menu_shown() && lv_dispsize == 1 && is_movie_mode()) {
+    if (!pl_xm_checked && pl_xm_state == 0 && &crop_mood_play && lv && !LV_PAUSED && !RECORDING && !gui_menu_shown() && (lv_dispsize == 1 || (pl_p5_ok() && lv_dispsize == 5)) && is_movie_mode()) {   /* P5: + z 1x1 */
         pl_xm_checked = 1;   /* PX1: typ vybraneho klipu (galerie = 1x3) vs bezici rezim */
         if (pl_req_key || !ser_nmlv) { pl_rescan(); if (pl_req_key) pl_menu_sel = 0; }
-        int want = 0, wgeo = 0;
+        int want = 0, wgeo = 0, wt = 0;   /* P5: wt = cil (kod crop_mood_play) */
         uint32_t r6 = (uint32_t)shamem_read(0xC0F06804u);
-        if (pl_gal_start) { int cur = lv_mode_of(r6); want = (cur == LVM_13 && pl_geo_now() == 3) ? LVM_13 : cur ? LVM_NONE : LVM_13; }   /* GL4: galerie v bezicim rezimu (1x3 / 3x3), jinak 1x3; PX8: z 1x3 16:9 ⇒ 1x3 2.46 */
+        if (pl_gal_start) { int cur = lv_mode_of(r6); want = (cur == LVM_13 && pl_geo_now() == 3) ? LVM_13 : cur ? LVM_NONE : LVM_13; wt = want == LVM_13 ? 1 : 0; }   /* GL4: galerie v bezicim rezimu (1x3 / 3x3), jinak 1x3; PX8: z 1x3 16:9 ⇒ 1x3 2.46; P5: z 1x1 ⇒ 1x3 */
         else if (pl_menu_sel < ser_nmlv) {
             uint8_t *raw = malloc(8192u + 64u);
             if (raw) { sync_caches(); uint8_t *ob = pl_hbuf; pl_hbuf = (uint8_t *)((((uint32_t)raw + 63u) & ~63u) | 0x40000000u);
-                       if (pl_head(&ser_mlv[pl_menu_sel])) { want = pl_kind_of(&ser_mlv[pl_menu_sel]); if (want == LVM_13) wgeo = pl_geo_of(&ser_mlv[pl_menu_sel]); }
+                       if (pl_head(&ser_mlv[pl_menu_sel])) { want = pl_kind_of(&ser_mlv[pl_menu_sel]); if (want == LVM_13) wgeo = pl_geo_of(&ser_mlv[pl_menu_sel]); wt = pl_p5_ok() ? pl_tgt_of(&ser_mlv[pl_menu_sel]) : 0; }
                        pl_hbuf = ob; free(raw); }
         }
         int need = want != LVM_NONE && (lv_mode_of(r6) != want || (want == LVM_13 && pl_geo_now() != wgeo));   /* GL5; PX8: i trida geometrie */
         int wm = (want == LVM_13 && wgeo == 3) ? 3 : want;   /* crop_mood_play: 1 1x3 2.46, 3 1x3 16:9, 2 3x3 */
+        if (pl_p5_ok()) { const int nt = pl_tgt_now(r6); need = wt && wt != nt && !pl_p5_again(wt); wm = wt;   /* P5: cil vs bezici rezim (i 1x1 preset / z 1x1) */
+            char t[96]; snprintf(t, sizeof(t), "P5 klip %d cil %x (ted %x) ds %d ⇒ %s", pl_menu_sel, (unsigned)wt, (unsigned)nt, (int)lv_dispsize, need && pl_xm_can(wm) ? "PREPNOUT" : "ne"); pl_wlog(t); }
         { char t[80]; snprintf(t, sizeof(t), "PX1 klip %d typ %d geo %d (LV %d), 6804 %x tgt13 %d ⇒ %s", pl_menu_sel, want, wgeo, pl_geo_now(), (unsigned)r6, fire_tgt13(), need && pl_xm_can(wm) ? "PREPNOUT" : "ne"); pl_wlog(t); }
         if (need && pl_xm_can(wm)) {
             if (!pl_xm_active) pl_xm_orig = lv_mode_of(r6);
-            xs_start(wm == 3 ? "Switching to 1x3 16:9" : wm == 1 ? "Switching to 1x3" : "Switching to 3x3");   /* PX2 */
+            xs_start(pl_sw_text(wm));   /* PX2; P5: + „Switching to <preset> 1x1“ */
             pl_req_key = 0;   /* vyber uz je v pl_menu_sel; po prepnuti 1,5 s ustaleni */
             pl_xm_want = wm; pl_xm_state = 1; ok_since = 0;
             task_create("pl_xmode", 0x1a, 0x1000, pl_xm_task, 0); return; }
@@ -2625,7 +2655,7 @@ static unsigned int pl_keypress(unsigned int key)
         if (c >= n) c = n - 1;
         pl_gal_sel = c; return 0;
     }
-    if (key == MODULE_KEY_PRESS_ZOOMIN) { if (lg->kind == LVM_X5) { PL_MSG("gallery: 1x3 / 1080p only"); return 0; }   /* PLAY1 */
+    if (key == MODULE_KEY_PRESS_ZOOMIN) { if (lg->kind == LVM_X5) { if (pl_p5_ok() && pl_xm_can(1)) { pl_gal_relaunch_req = 1; return 0; } PL_MSG("gallery: 1x3 / 1080p only"); return 0; }   /* PLAY1; P5: galerie ⇒ 1x3 */
         if (lg->kind == LVM_13 && pl_geo_now() == 3 && pl_xm_can(1)) { pl_gal_relaunch_req = 1; return 0; }   /* PX8: galerie jen v 2.46 */
         pl_gal_enter(pl_cur_clip); return 0; }   /* GL4: galerie i v nativu */   /* PL87 */   /* PL15: lupa ⇒ galerie */
     switch (key) {
