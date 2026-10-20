@@ -2558,21 +2558,21 @@ static void pl_draw(uint32_t now)
          * volby plne prekresleni, jinak co 300 ms doplnit diry pozadi a texty (bez mazani ⇒ neblika). */
         enum { DX = 180, DY = 168, DW = 360, DH = 136, BW = 104, BH = 30, BY = DY + 88, BX0 = 360 - 12 - BW, BX1 = 360 + 12 };
         static int was = 0, ly = -1; static uint32_t lr = 0;
-        if (pl_del_dlg) {
+        if (pl_del_dlg) {   /* FX290 (user 20.10.): pozadi jako INFO blok (PU_HB, pu_hb_val) */
             int full = !was || ly != pl_del_yes;
             if (full || now - lr >= 300u) {
                 lr = now;
-                if (!was) { pu_help_hide(); bmp_fill(TB, DX, DY, DW, DH); } else pu_fill_holes(DX, DY, DW, DH);   /* napoveda by panel prekryvala */
+                if (!was) { pu_help_hide(); pu_hb_pal(); bmp_fill(PU_HB, DX, DY, DW, DH); } else { pu_hb_pal(); pu_fill_holes_c(DX, DY, DW, DH, PU_HB); }   /* napoveda by panel prekryvala */
                 was = 1;
                 int n = ser_nmlv, c = pl_mode == 1 ? pl_gal_sel : pl_cur_clip; char t1[48], t2[48];
                 if (pl_del_cnt > 0) { snprintf(t1, sizeof(t1), pl_del_cnt >= n ? "Delete ALL %d clips?" : "Delete %d clip%s?", pl_del_cnt, pl_del_cnt == 1 ? "" : "s");
                                       snprintf(t2, sizeof(t2), "%s", pl_del_all ? "whole card, CF + SD" : "marked clips, CF + SD"); }   /* PL73 */
                 else { snprintf(t1, sizeof(t1), "Delete clip?"); snprintf(t2, sizeof(t2), "%s", c >= 0 && c < n ? pl_base(ser_mlv[c].path) : "-"); }
-                bmp_printf(FONT(FONT_MED, FG, TB), 360 - bmp_string_width(FONT(FONT_MED, FG, TB), t1) / 2, DY + 18, "%s", t1);
-                bmp_printf(FONT(FONT_SMALL, DIM, TB), 360 - bmp_string_width(FONT(FONT_SMALL, DIM, TB), t2) / 2, DY + 54, "%s", t2);
-                if (full) { ly = pl_del_yes; bmp_fill(TB, BX0 - 2, BY - 2, BW + 4, BH + 4); bmp_fill(TB, BX1 - 2, BY - 2, BW + 4, BH + 4); }
+                bmp_printf(FONT(FONT_MED, FG, PU_HB), 360 - bmp_string_width(FONT(FONT_MED, FG, PU_HB), t1) / 2, DY + 18, "%s", t1);
+                bmp_printf(FONT(FONT_SMALL, DIM, PU_HB), 360 - bmp_string_width(FONT(FONT_SMALL, DIM, PU_HB), t2) / 2, DY + 54, "%s", t2);
+                if (full) { ly = pl_del_yes; bmp_fill(PU_HB, BX0 - 2, BY - 2, BW + 4, BH + 4); bmp_fill(PU_HB, BX1 - 2, BY - 2, BW + 4, BH + 4); }
                 for (int k = 0; k < 2; k++) {
-                    int x = k ? BX1 : BX0, sel = k == pl_del_yes, bg = sel ? (k ? COLOR_RED : COLOR_WHITE) : TB, fg = sel ? (k ? COLOR_WHITE : COLOR_BLACK) : COLOR_GRAY(70);
+                    int x = k ? BX1 : BX0, sel = k == pl_del_yes, bg = sel ? (k ? COLOR_RED : COLOR_WHITE) : PU_HB, fg = sel ? (k ? COLOR_WHITE : COLOR_BLACK) : COLOR_GRAY(70);
                     const char *bt = k ? "Yes" : "No";
                     if (sel) bmp_fill(bg, x, BY, BW, BH); else { bmp_draw_rect(COLOR_GRAY(50), x, BY, BW - 1, BH - 1); }
                     bmp_printf(FONT(FONT_MED, fg, bg), x + (BW - bmp_string_width(FONT(FONT_MED, fg, bg), bt)) / 2, BY + (BH - fontspec_height(FONT_MED)) / 2, "%s", bt);
