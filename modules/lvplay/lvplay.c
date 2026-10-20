@@ -1098,6 +1098,7 @@ static int gal_make11(ser_mlv_t *m, uint8_t *tmp)   /* nahled 1x1 klipu do gal_s
     SP("GL11 NAHLED 1x1 %s %dx%d (zdroj %d B%s) dekod do %s %d B: %s min %d prum %d max %d sat %d (dek %d us) | celkem %d, slot %d, docasne %d, bez pameti %d, chyb %d\n",
        pl_base(m->path), m->xr, m->yr, (int)sz, sraw ? " docasny" : "", inslot ? "slotu" : "alokace", (int)need, !ok ? "CHYBA" : gal_valid() ? "OK" : "NEVALIDNI",
        (int)gal_s_min, (int)gal_s_avg, (int)gal_s_max, (int)gal_s_sat, (int)tus, (int)gal11_n, (int)gal11_slot, (int)gal11_tmp, (int)gal11_nomem, (int)gal11_fail);
+    if (!pl_shut && lf && lf->fio_ok()) ser_flush();   /* FX282: souhrn hned (galerie se casto opousti vypnutim — FX280 [M] P01 jen hlavicka) */
 out:
     if (draw) free(draw);
     if (sraw) free(sraw);
