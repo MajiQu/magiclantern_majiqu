@@ -2400,6 +2400,14 @@ static void pu_fill_holes(int x0, int y0, int w, int h)
     uint8_t *bv = bmp_vram(); if (!bv) return;
     for (int y = y0; y < y0 + h; y++) { uint8_t *r = bv + y * BMPPITCH; for (int x = x0; x < x0 + w; x++) if (r[x] == COLOR_EMPTY) r[x] = TB; }
 }
+/* FX284 (user 20.10.: „odebrat ovladani ze spodu, presunout pod info a stylizovat stejne jako u klipu, prepinani malych/velkych nahledu na Q“):
+ * galerie = jen horni lista 2 radky (info / ovladani), spodni lista pryc; ovladani jako napoveda prehravace (klavesa bile, akce tlumene, sipky kreslene). */
+#define PU_GTOP_H 48
+static int pu_hk(int x, int y, const char *k, const char *a, int fg, int dim)   /* FX284: klavesa + akce; vraci x za segmentem */
+{
+    if (k && k[0]) { bmp_printf(FONT(FONT_SMALL, fg, TB), x, y, "%s", k); x += bmp_string_width(FONT(FONT_SMALL, fg, TB), k) + 5; }
+    bmp_printf(FONT(FONT_SMALL, dim, TB), x, y, "%s", a); return x + bmp_string_width(FONT(FONT_SMALL, dim, TB), a) + 11;
+}
 static void pu_help_hide(void) { if (pu_help_on) { pu_help_on = 0; bmp_fill(COLOR_EMPTY, PU_HLP_X, PU_HLP_Y, PU_HLP_W, PU_HLP_H); } }
 /* PU4 (user: misto „real time / all frames“ ikona play/pause, velka jako maly text): 12 px vysoka (= FONT_SMALL), 10 px siroka, stred cx.
  * k: 1 play (trojuhelnik), 2 pause (2 sloupky), 3 stop (ctverec, konec klipu), 0 nic. Kresli jen pixely ikony (bez mazani) ⇒ bez blikani. */
@@ -2488,8 +2496,8 @@ static void pl_draw(uint32_t now)
                            * jako prehravac — nahore vlevo info vybraneho klipu (rozliseni po desqueeze, pomer, MB, +SD), vpravo nazev + n/N; dole napoveda.
                            * Texty se prekresluji bez mazani (driv pl_bars_clear kazdou 1 s = blik), lisa jen pri vstupu + dopln. der. */
         static uint32_t lt = 0, lh = 0; static char lk[200]; static int lselm = -1;
-        if (!pu_gal_bars) { pu_gal_bars = 1; bmp_fill(TB, 0, 0, 720, PU_TOP_H); bmp_fill(TB, 0, 480 - PU_BOT_H, 720, PU_BOT_H); lk[0] = 0; lselm = -1; }
-        if (now - lh >= 200u) { lh = now; pu_fill_holes(0, 0, 720, PU_TOP_H); pu_fill_holes(0, 480 - PU_BOT_H, 720, PU_BOT_H); }
+        if (!pu_gal_bars) { pu_gal_bars = 1; bmp_fill(TB, 0, 0, 720, PU_GTOP_H); bmp_fill(COLOR_EMPTY, 0, 480 - PU_BOT_H, 720, PU_BOT_H); lk[0] = 0; lselm = -1; }   /* FX284: dole nic */
+        if (now - lh >= 200u) { lh = now; pu_fill_holes(0, 0, 720, PU_GTOP_H); }
         int n = ser_nmlv, sel = pl_gal_sel < n ? pl_gal_sel : 0; char ib[64], nb[48], k[200];
         if (n) { ser_mlv_t *m = &ser_mlv[sel]; int sx = gal_sx(m->xr, m->yr); char ar[28]; gal_klabel(ar, sizeof(ar), m, sx);   /* FX282: + K */
             if (m->xr && m->yr) snprintf(ib, sizeof(ib), "%dx%d  %s  %d MB%s", (int)m->xr * sx, (int)m->yr, ar, (int)(m->size >> 20), m->span ? " +SD" : "");
@@ -2502,16 +2510,18 @@ static void pl_draw(uint32_t now)
             if (chg) { snprintf(lk, sizeof(lk), "%s", k); bmp_fill(TB, 0, 8, 720, 16); }
             bmp_printf(FONT(FONT_SMALL, DIM, TB), 16, 10, "%s", ib);
             bmp_printf(FONT(FONT_SMALL, FG, TB), 704 - bmp_string_width(FONT(FONT_SMALL, FG, TB), nb), 10, "%s", nb);
-            if (lselm != pl_gal_selm) { lselm = pl_gal_selm; bmp_fill(pl_gal_selm ? TB : COLOR_EMPTY, 0, 36, 720, 28); bmp_fill(TB, 0, 440, 720, 14); }
+            if (lselm != pl_gal_selm) { lselm = pl_gal_selm; bmp_fill(TB, 0, 26, 720, 16); bmp_fill(pl_gal_selm ? TB : COLOR_EMPTY, 0, 52, 720, 28); }   /* FX284: radek ovladani + pruh vyberu pod listou */
             if (pl_gal_selm) {   /* PL73 */
                 int nm = pl_mk_count();
-                if (nm >= n && ser_mlv_total > n) bmp_printf(FONT(FONT_MED, COLOR_RED, TB), 16, 38, "SELECT  ALL %d clips on card", ser_mlv_total);   /* PL74 */
-                else bmp_printf(FONT(FONT_MED, nm ? COLOR_RED : COLOR_YELLOW, TB), 16, 38, "SELECT  %d/%d marked   ", nm, n);
-                bmp_printf(FONT(FONT_SMALL, DIM, TB), 20, 442, "SET mark   Q all/none   trash delete marked   RATE done   zoom play");
-            } else {   /* GL9: sipky kreslene jako v napovede prehravace */
-                bmp_printf(FONT(FONT_SMALL, DIM, TB), 20, 442, "SET play");
-                pu_arrow(0, 100, 442, DIM); pu_arrow(1, 108, 442, DIM); pu_arrow(2, 120, 442, DIM); pu_arrow(3, 132, 442, DIM);
-                bmp_printf(FONT(FONT_SMALL, DIM, TB), 148, 442, "move   dial page   INFO grid   RATE select   trash delete   PLAY exit");
+                if (nm >= n && ser_mlv_total > n) bmp_printf(FONT(FONT_MED, COLOR_RED, TB), 16, 54, "SELECT  ALL %d clips on card", ser_mlv_total);   /* PL74 */
+                else bmp_printf(FONT(FONT_MED, nm ? COLOR_RED : COLOR_YELLOW, TB), 16, 54, "SELECT  %d/%d marked   ", nm, n);
+                int x = 16; x = pu_hk(x, 28, "SET", "mark", FG, DIM); x = pu_hk(x, 28, "Q", "all / none", FG, DIM); x = pu_hk(x, 28, "trash", "delete marked", FG, DIM);
+                x = pu_hk(x, 28, "RATE", "done", FG, DIM); pu_hk(x, 28, "zoom", "play", FG, DIM);
+            } else {   /* GL9: sipky kreslene jako v napovede prehravace; FX284: pod info, styl napovedy prehravace */
+                int x = 16; x = pu_hk(x, 28, "SET", "play", FG, DIM);
+                pu_arrow(0, x, 28, FG); pu_arrow(1, x + 8, 28, FG); pu_arrow(2, x + 20, 28, FG); pu_arrow(3, x + 32, 28, FG); x += 46;
+                x = pu_hk(x, 28, "", "move", FG, DIM); x = pu_hk(x, 28, "dial", "page", FG, DIM); x = pu_hk(x, 28, "Q", "small / large", FG, DIM);
+                x = pu_hk(x, 28, "RATE", "select", FG, DIM); x = pu_hk(x, 28, "trash", "delete", FG, DIM); pu_hk(x, 28, "PLAY", "exit", FG, DIM);
             }
         }
         pl_gal_badges();
@@ -2707,6 +2717,7 @@ static unsigned int pl_keypress(unsigned int key)
             case MODULE_KEY_RATE: pl_gal_selm = !pl_gal_selm; pl_mk_clear(); SP("GALERIE vyber %s\n", pl_gal_selm ? "ZAP" : "VYP"); return 0;   /* PL73: rezim vyberu */
             case MODULE_KEY_Q:
                 if (pl_gal_selm && n > 0) { int all = pl_mk_count() >= n; for (int i = 0; i < n; i++) ser_mlv[i].mk = !all; pl_gal_mver++; }   /* PL73: vse ↔ nic (i dalsi stranky) */
+                else if (!pl_gal_selm) { pl_gal_grid = !pl_gal_grid; pl_gal_old = -1; }   /* FX284 (user): male ↔ velke nahledy na Q */
                 return 0;
             case MODULE_KEY_PRESS_SET: case MODULE_KEY_JOY_CENTER:
                 if (pl_gal_selm) { if (c >= 0 && c < n) { ser_mlv[c].mk = !ser_mlv[c].mk; pl_gal_mver++; } return 0; }   /* PL73: oznacit / odznacit */
