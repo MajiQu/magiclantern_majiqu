@@ -4033,8 +4033,13 @@ static uint32_t cm_ov_addr[4]; static int cm_ov_ret[4] = { -1, -1, -1, -1 };
 static void cm_ov_draw(int full)
 {
     static const char * const dt[4] = { "", ".", "..", "..." };   /* PX5: nabihajici tecky misto |/-\ */
-    int pi = cm_p13_idx(); char m1[16]; snprintf(m1, sizeof(m1), "%s 1x3", pi >= 0 ? cm_p13[pi].res : "5.7K");   /* CM52 #19: „4.1K 1x3“ */
-    const char * m = (!cm_play_ovr && cm_mode == 3) ? "3.3K 1x1" : (CM_EFF == 1 || CM_EFF == 3) ? m1 : CM_EFF == 2 ? "1080p 3:2 3x3" : "OFF";   /* CM54: cm_mode 3 = 1x1 (cm_play_ovr 3 = prehravac 1x3 16:9) */
+    /* FX276 (user 20.10.: „pri prepinani 1x3 → 1x1 3.5K vidim spatne popsane“ — 1x1 bylo natvrdo „3.3K 1x1“, prehravac 1x3 16:9 bral pomer z menu):
+     * cil = rezim, ktery se opravdu aplikuje — 1x1 nazev presetu (CM_P11, pri 1x1 override prehravace jeho preset), 1x3 podle cm_play_ovr / cm_ar, 3x3 jediny. */
+    int pi = cm_p13_idx(); char m1[24];
+    if (cm_play_ovr == 1 || cm_play_ovr == 3) snprintf(m1, sizeof(m1), "%s 1x3", cm_p13[cm_play_ovr == 3 ? 1 : 0].name);
+    else if (cm_play_ovr >= 4 || (!cm_play_ovr && cm_mode == 3)) snprintf(m1, sizeof(m1), "%s 1x1", CM_P11.name);
+    else snprintf(m1, sizeof(m1), "%s 1x3", pi >= 0 ? cm_p13[pi].name : cm_p13[0].name);   /* CM52 #19 */
+    const char * m = (CM_EFF == 2 && cm_play_ovr < 4) ? "1080p 3:2 3x3" : (cm_play_ovr || cm_mode == 1 || cm_mode == 3) ? m1 : "OFF";   /* CM54: cm_mode 3 = 1x1 (cm_play_ovr 3 = prehravac 1x3 16:9) */
     char t[24]; snprintf(t, sizeof(t), "Applying%s", dt[(get_ms_clock() / 350) & 3]);
     int f1 = FONT(FONT_LARGE, COLOR_WHITE, COLOR_BLACK), f2 = FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK);
     if (full)
