@@ -1037,8 +1037,8 @@ static void gal_thumb_from_p(const uint8_t *img, uint32_t W, uint32_t H, int sx,
     gal_s_min = mn; gal_s_max = mx; gal_s_avg = (uint32_t)(sum / N); gal_s_sat = sat;
 }
 static const uint8_t *gal_img(uint8_t *slot) { return (const uint8_t *)(((uint32_t)slot & ~0x40000000u) + 61u * D_PITCH + pr_xoff); }
-#define GAL_MAG_BIG   (gal_big ? 0x41544C50u : 0x38544C50u)   /* FX286: „PLTA“ (vetsi nahledy ⇒ 1× pregenerovat) */ /* stare:   /* GL7: „PLT8“ (nahledy 4.1K z prehravani posunute ⇒ vse 1× pregenerovat); GL2: „PLT6“ (GL1 PLT4 bez kontroly platnosti ⇒ pregenerovat), GL1: „PLT4“ (dřív PLT2 16 B hlavicka, smacknuty pomer) ⇒ stare .THM se pregeneruji */
-#define GAL_MAG_SMALL (gal_big ? 0x42544C50u : 0x39544C50u)   /* FX286: „PLTB“ */ /* stare:   /* GL7: „PLT9“; GL2: „PLT7“, GL1: „PLT5“ (dřív PLT3) */
+#define GAL_MAG_BIG   (gal_big ? 0x41544C50u : 0x38544C50u)   /* FX286: „PLTA“ (vetsi nahledy ⇒ 1× pregenerovat); stare: GL7: „PLT8“ (nahledy 4.1K z prehravani posunute ⇒ vse 1× pregenerovat); GL2: „PLT6“ (GL1 PLT4 bez kontroly platnosti ⇒ pregenerovat), GL1: „PLT4“ (dřív PLT2 16 B hlavicka, smacknuty pomer) ⇒ stare .THM se pregeneruji */
+#define GAL_MAG_SMALL (gal_big ? 0x42544C50u : 0x39544C50u)   /* FX286: „PLTB“; stare: GL7: „PLT9“; GL2: „PLT7“, GL1: „PLT5“ (dřív PLT3) */
 static void gal_thm_name(char *o, int n, const char *path) { pl_idx_name(o, n, path); int l = strlen(o); if (l > 3) { o[l - 3] = 'T'; o[l - 2] = 'H'; o[l - 1] = 'M'; } }
 static uint32_t gal_l_flag, gal_l_st, gal_l_st2;   /* GL2: hlavicka posledniho nacteneho .THM (diagnostika kurzoru) */
 static int gal_thm_load(ser_mlv_t *m, uint8_t *stg)   /* PLT4 ⇒ stg (nekesovany, primo z karty); 1 OK, 2 nevalidni, 0 neni */
