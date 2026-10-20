@@ -3058,9 +3058,14 @@ static void x5_sess_log(uint32_t now)
     FIO_CloseFile(f);
 }
 static void a1a_tick(uint32_t now);   /* FX170 I2: automat a1 (definice u enginu a1e_*) */
+static void a1c_tick(uint32_t now);   /* FX296: cerny kryt zive faze do startu a1 (definice za a1a_tick) */
+volatile int lvfix_a1cover = 0;   /* FX296: kryt plati ⇒ lvplay / bs_end nemazou BMP do pruhledna (lvplay: weak extern) */
+static volatile uint32_t __attribute__((used, section(".data"))) a1c_on = 1;   /* FX296 paka (0 = FX295) */
+static uint32_t a1c_t0 = 0, a1c_cap = 0, a1c_n = 0, a1c_rd = 0, a1c_last = 0, a1c_ncap = 0;   /* FX296: epizoda, strop, citace, posledni doba krytu */
 static void x5at_tick(void)   /* rl_task (m0_tick) */
 {
     a1a_tick((uint32_t)get_ms_clock());   /* FX170 */
+    a1c_tick((uint32_t)get_ms_clock());   /* FX296 */
     x5_sess_log((uint32_t)get_ms_clock());   /* FX168 */
     {   /* X5AT v2: stav na displeji (jako lvtest/serie) — za behu a 60 s po konci */
         uint32_t now = (uint32_t)get_ms_clock();
@@ -8539,7 +8544,7 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX99 cardguard %d okno %d", DBG(DBG_CARDGRD) ? 1 : 0, (int)fx_cg_window);
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | FX170 a1 automat %d settle %d ms tester autostart %d FX295 ceka na RAW %d", (int)a1a_en, (int)a1a_settle, (int)x5at_autoen, (int)a1a_rawg);
+    r += snprintf(b + r, n - r, " | FX170 a1 automat %d settle %d ms tester autostart %d FX295 ceka na RAW %d FX296 kryt %d", (int)a1a_en, (int)a1a_settle, (int)x5at_autoen, (int)a1a_rawg, (int)a1c_on);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX171 F10 crop_f10 %d (crop_rec %d)", &crop_f10 ? crop_f10 : -1, &crop_f10 ? 1 : 0);
     if (r > n - 1) r = n - 1;
@@ -9035,7 +9040,7 @@ static void bs_end(void) { { int a, m; tasks_count(&a, &m); FILE *f = FIO_Create
     if (f) { static char b[4096]; int n = snprintf(b, sizeof(b), "CL6 uloh po startu %d/%d (ML %d) | FX76 pamet: malloc %d, AllocateMemory %d\n", a, (int)task_max, m, GetFreeMemForMalloc(), GetFreeMemForAllocateMemory());
         n += fx95_konfig(b + n, (int)sizeof(b) - n - 2); if (n > (int)sizeof(b) - 2) n = (int)sizeof(b) - 2; b[n++] = '\n';   /* FX95: konfigurace kazdeho startu */
         FIO_WriteFile(f, b, n); FIO_CloseFile(f); } }
-    be_dump(); be_remove(); bs_active = 0; if (!gui_menu_shown()) bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); if (bs_fb_off) { if (!fb_by_bounce) canon_gui_enable_front_buffer(0); bs_fb_off = 0; } bars_burst((uint32_t)get_ms_clock()); }
+    be_dump(); be_remove(); bs_active = 0; if (!gui_menu_shown()) bmp_fill(lvfix_a1cover ? COLOR_BLACK : COLOR_EMPTY, 0, 0, 720, 480);   /* FX296: v 1x1 Full plynule do cerneho krytu (zadny probliknuti zive faze) */ if (bs_fb_off) { if (!fb_by_bounce) canon_gui_enable_front_buffer(0); bs_fb_off = 0; } bars_burst((uint32_t)get_ms_clock()); }
 static void bootscr_step(uint32_t now)
 {
     if (!bs_active) return;
@@ -11235,10 +11240,10 @@ static void a1a_end(uint32_t now, uint32_t kill)   /* z ulohy: po dobehnuti haku
 static void a1a_log_on(uint32_t now)
 {
     static char b[560];
-    snprintf(b, sizeof(b), "t=%d FX170 A1 ON #%d: od LV x5 %d %d ms, od klidu %d ms (settle %d) | 1. snimek do %d ms po zbrojeni | jas %s (H prep %d) | rb0 %x wmiss %d arm->latch %d us | okno 383D4 %x a1win %d | P on %d bad %d H notab %d Vsub %d | snimku %d | a1e beg %d end %d kill %d fail %d | FX294 WAIT blok %x (posl %x) naposled +%d ms od LV x5\n",
+    snprintf(b, sizeof(b), "t=%d FX170 A1 ON #%d: od LV x5 %d %d ms, od klidu %d ms (settle %d) | 1. snimek do %d ms po zbrojeni | jas %s (H prep %d) | rb0 %x wmiss %d arm->latch %d us | okno 383D4 %x a1win %d | P on %d bad %d H notab %d Vsub %d | snimku %d | a1e beg %d end %d kill %d fail %d | FX294 WAIT blok %x (posl %x) naposled +%d ms od LV x5 | FX296 kryt %d ms (epizod %d, prekresleni %d, strop %d)\n",
              (int)now, (int)a1a_non, (int)x5a1_wt, (int)(a1a_t0 - a1a_tlv), (int)(a1a_t0 - a1a_tc), (int)a1a_settle, a1a_tf ? (int)(a1a_tf - a1a_t0) : -1, a1a_jok ? "0x12+P+H" : "0x10 bez P/H", (int)a1a_hp,
              (unsigned)a1s_rb0, (int)a1s_wmiss, (int)a1s_dl, (unsigned)shamem_read(0xC0F383D4u), &crop_x5_a1win ? crop_x5_a1win : -1, (int)a1p_on, (int)a1p_bad, (int)a1h_notab, (int)a1h_vsub,
-             (int)e3_done, (int)a1e_nbeg, (int)a1e_nend, (int)a1e_nkill, (int)a1e_fail, (unsigned)a1a_sbb, (unsigned)a1a_sbl, (int)a1a_sbt);
+             (int)e3_done, (int)a1e_nbeg, (int)a1e_nend, (int)a1e_nkill, (int)a1e_fail, (unsigned)a1a_sbb, (unsigned)a1a_sbl, (int)a1a_sbt, (int)a1c_last, (int)a1c_n, (int)a1c_rd, (int)a1c_ncap);
     a1a_put(b);
     if (X5_35(x5a1_wt) && a1a_non <= 6u) a1a_put(a1a_tb);   /* CZ4: + Full; FX244: + Full REC */
     if (x5a1_wt == 1795u || x5a1_wt == 1799u) NotifyBox(2500, cz10_b ? "3.5K test B: RD after slurp" : "3.5K test A: RD as before");   /* CZ10 */   /* CZ1: geometrie brany (RAW/ch4/okno/pady/STOP) i pri uspechu — 3.5K dosud nemerena [O] */
@@ -11707,6 +11712,34 @@ static void a1a_tick(uint32_t now)
     if ((int32_t)(now - a1a_tc) < (int32_t)a1a_settle) return;   /* FX294: se znamenkem (a1a_tc = now ? now : 1 — tady bez rizika, sjednoceno s pravidlem) */
     a1a_sbb = a1a_bb; a1a_sbl = a1a_bl; a1a_sbt = a1a_btl ? a1a_btl - a1a_tlv : 0u; a1a_bb = 0; a1a_bl = 0; a1a_btl = 0;   /* FX294 znacka do radku A1 ON */
     a1a_begin(now);
+}
+/* FX296 (user 20.10.: „1x1 se konfiguruje 2× — nejdriv jen pulka vlevo, pak blikne a teprve pak se slozi cely obraz“): CERNY KRYT pres BMP od zive faze LV
+ * (x1 po restartu, x5 pred a1 — O4 zive faze kresli jen levou pulku) do 3. snimku a1 (skryje i bliknuti startu). Cerny start v pameti DEV nejde (FX269: LCD cte ch 0x15
+ * do konce vystupu O4 ⇒ ≥ 4,9 MB, volne ~3,4). Jen rezim a1 (Full), mimo REC / PREPARING, prehravac (ps.on — kresli lvplay), tester, FAULT; ML menu a boot screen
+ * se nekryji (kryji samy); po vypinaci nic; strop 5 s na epizodu (a1 nenabehl ⇒ odkryt, znovu az po novem LV / zivem a1). Paka a1c_on 0 = FX295. */
+static void a1c_tick(uint32_t now)
+{
+    if (fx_pwr_ev) { lvfix_a1cover = 0; return; }   /* pravidlo 1: po vypinaci ani kreslit */
+    if (gui_menu_shown()) { a1c_t0 = 0; lvfix_a1cover = 0; return; }   /* menu kryje samo; epizoda (a strop) znovu od zavreni */
+    const int lvrun = lv && !LV_PAUSED ? 1 : 0;
+    const int a1live = (a1a_st == A1A_ON && e3_done >= 3u) ? 1 : 0;
+    if (!lvrun || a1live) a1c_cap = 0;
+    const int want = a1c_on && a1a_en && is_movie_mode() && x5_full(x5_act()) && lvrun && (lv_dispsize == 5 || lv_dispsize == 1) && !RECORDING && !r0_hold
+                     && !ps.on && !ps.ui_lock && !x5at_busy && a1a_st != A1A_FAULT && !a1live && !a1c_cap;   /* ui_lock = cerna obrazovka Loading prehravace (xs) kryje sama */
+    if (want && !a1c_t0) { a1c_t0 = now ? now : 1u; a1c_n++; }
+    if (want && (int32_t)(now - a1c_t0) > 5000) { a1c_cap = 1; a1c_ncap++; }   /* strop: a1 nenabehl */
+    lvfix_a1cover = want && !a1c_cap;
+    if (lvfix_a1cover) {
+        if (bs_active) return;   /* boot screen kryje sam (bs_end prejde rovnou do cerne) */
+        static const short px[4][2] = { { 4, 4 }, { 715, 475 }, { 360, 240 }, { 100, 300 } };
+        int bad = 0; for (int k = 0; k < 4 && !bad; k++) if (bmp_getpixel(px[k][0], px[k][1]) != COLOR_BLACK) bad = 1;
+        if (bad) { BMP_LOCK( bmp_draw_to_idle(1); bmp_fill(COLOR_BLACK, 0, 0, 720, 480); bmp_idle_copy(1, 0); bmp_draw_to_idle(0); ) a1c_rd++; }   /* jako bs_draw: skryty buffer, pak najednou */
+        return;
+    }
+    if (a1c_t0) {   /* konec epizody (a1 zivy / strop / REC / prehravac / jiny rezim) ⇒ odkryt */
+        a1c_last = now - a1c_t0; a1c_t0 = 0;
+        if (!bs_active && !ps.on && !ps.ui_lock && !RECORDING) { bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); bars_burst(now); }
+    }
 }
 /* 1 krok a1: zdroj = RAW v RAM pres HW cestu prehravace (TB), krok cteni step, r0 = posun zdroje v radcich RAW */
 static void x5g_regs(const char *tag)   /* FX158: zisky prepro + IN-A (jen cteni stinu shamem_read; C0F37xxx MMIO cte 0) */

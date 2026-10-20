@@ -38,6 +38,8 @@
 
 /* ── lvfix: API (weak — bez lvfix 0) a sdileny stav sezeni ── */
 extern const struct lvfix_api *lvfix_get_api(int ver) __attribute__((weak));
+extern volatile int __attribute__((weak)) lvfix_a1cover;   /* FX296: lvfix kryje zivou fazi 1x1 do startu a1 ⇒ BMP nemazat do pruhledna */
+#define A1COVER() (&lvfix_a1cover && lvfix_a1cover)
 static const struct lvfix_api *lf = 0;           /* 0 = lvfix chybi / jina verze ⇒ prehravac neaktivni */
 static struct lvfix_play_state pl_ps_dummy;      /* do pripojeni k lvfix (cteni stavu v menu/klavesach) */
 static struct lvfix_play_state *ps = &pl_ps_dummy;
@@ -2268,7 +2270,7 @@ static void pl_xm_task(void *unused)   /* PX1: prepnuti rezimu (blokuje ~1–4 s
         if (pl_raw_after) { pl_raw_after = 0; pl_raw(1); FIO_RemoveFile("ML/DATA/PLREST.TXT"); }   /* 4) RAW az v cilovem rezimu */
         pl_xm_dark = 0; if (!lf->fb_bounce()) canon_gui_enable_front_buffer(0);   /* quiet restart crop_rec Canon kresleni vypnul */
         if (!display_is_on()) display_on();
-        if (!gui_menu_shown()) { bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); redraw(); }
+        if (!gui_menu_shown() && !A1COVER()) { bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); redraw(); }   /* FX296: navrat do 1x1 ⇒ cerny kryt lvfix az do zivych snimku a1 */
         pl_xm_n++; pl_xm_t = (uint32_t)get_ms_clock() | 1u; pl_xm_state = 0; return;
     }
     if (r == -2) { pl_req = 0; pl_xm_active = 1; snprintf(pl_stat, sizeof(pl_stat), "cancelled: 1x3 preview not ready"); pl_xm_restore = (uint32_t)get_ms_clock() | 1u; pl_xm_state = 0; return; }
@@ -2609,7 +2611,7 @@ static void pu_icon(int k, int cx, int y, int col)
 static void pl_draw(uint32_t now)
 {
     pl_dec_tick();
-    if (pl_clear) { pl_clear = 0; if (!gui_menu_shown() && !xs_on) { bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); pu_help_on = 0; } return; }
+    if (pl_clear) { pl_clear = 0; if (!gui_menu_shown() && !xs_on) { bmp_fill(A1COVER() ? COLOR_BLACK : COLOR_EMPTY, 0, 0, 720, 480); pu_help_on = 0; } return; }   /* FX296 */
     if (!pl_on || gui_menu_shown() || !lv) return;
     {   static int qc = 0; if (pl_quit) { if (!qc) { qc = 1;
             if (!xs_on && pl_relaunch < 0 && pl_xm_active && crop_mood_play(0x800) > 0) { display_off(); pl_xm_dark = 1; }   /* PX5: odchod se zmenou rezimu = jako odchod z ML menu (CM40): displej hned zhasnout, LV az ciste */
