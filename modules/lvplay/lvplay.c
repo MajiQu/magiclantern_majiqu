@@ -1544,7 +1544,7 @@ static void pl_dec_loop(void)
             if (!pl_pause && !pl_loading && pv_n && pl_clip_req < 0) pl_play_ms += tn - tlast;
             tlast = tn; }
         au_tick();   /* AU1 */
-        if (pl_gal_relaunch_req) { pl_gal_relaunch_req = 0; pl_relaunch = pl_cur_clip; pl_relaunch_gal = 1; xs_start("Switching to 1x3"); pl_quit = 1; SP("PX8 GALERIE z 1x3 16:9 ⇒ RESTART sezeni v 2.46\n"); }
+        if (pl_gal_relaunch_req) { pl_gal_relaunch_req = 0; pl_relaunch = pl_cur_clip; pl_relaunch_gal = 1; xs_start(""); pl_quit = 1;   /* FX281 (user): galerie = jen „Loading“ */ SP("PX8 GALERIE z 1x3 16:9 ⇒ RESTART sezeni v 2.46\n"); }
         if (pl_del_req >= 0 || pl_del_req == -2) {   /* PL17: smazat klip — zastavit ctecky, zavrit soubory, smazat, znovu seznam; PL73: −2 = vsechny oznacene */
             int c = pl_del_req; pl_del_req = -1;
             pl_hold = 1; pl_gen++;
@@ -2253,7 +2253,7 @@ static void pl_step(uint32_t now)
         { char t[80]; snprintf(t, sizeof(t), "PX1 klip %d typ %d geo %d (LV %d), 6804 %x tgt13 %d ⇒ %s", pl_menu_sel, want, wgeo, pl_geo_now(), (unsigned)r6, fire_tgt13(), need && pl_xm_can(wm) ? "PREPNOUT" : "ne"); pl_wlog(t); }
         if (need && pl_xm_can(wm)) {
             if (!pl_xm_active) pl_xm_orig = lv_mode_of(r6);
-            xs_start(pl_sw_text(wm));   /* PX2; P5: + „Switching to <preset> 1x1“ */
+            xs_start(pl_gal_start ? "" : pl_sw_text(wm));   /* PX2; P5: + „Switching to <preset> 1x1“; FX281 (user 20.10.): do galerie (1x3) jen „Loading“ bez textu prepnuti */
             pl_req_key = 0;   /* vyber uz je v pl_menu_sel; po prepnuti 1,5 s ustaleni */
             pl_xm_want = wm; pl_xm_state = 1; ok_since = 0;
             task_create("pl_xmode", 0x1a, 0x1000, pl_xm_task, 0); return; }
