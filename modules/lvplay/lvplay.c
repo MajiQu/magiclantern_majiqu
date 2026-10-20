@@ -969,7 +969,9 @@ static void gal_pack_stg(uint8_t *stg)   /* gt_buf (150×275 ctveric) ⇒ zabale
 static int gal_sx(uint32_t W, uint32_t H) { return W * 5u < H * 6u ? 3 : 1; }   /* 1x3 = vyssi nez siroky (1920×2340); 3x3 1920×1080/1280 */
 static uint32_t gal_s_min, gal_s_max, gal_s_avg, gal_s_sat;   /* GL2: statistika posledniho vzorkovani (diagnostika + platnost) */
 static int gal_valid(void) { return gal_s_avg >= GAL_BLACK - 300u && gal_s_avg <= 15000u && gal_s_max - gal_s_min >= 64u && gal_s_sat < GT_QW * GT_QH * 2u; }   /* GL2: cerny / preexponovany / plochy ⇒ nevalidni (sede pole) */
-static void gal_thumb_from(const uint8_t *img, uint32_t W, uint32_t H, int sx)   /* img = kesovany alias pixelu (0,0), roztec D_PITCH ⇒ gt_buf */
+static void gal_thumb_from_p(const uint8_t *img, uint32_t W, uint32_t H, int sx, uint32_t pitch);
+static void gal_thumb_from(const uint8_t *img, uint32_t W, uint32_t H, int sx) { gal_thumb_from_p(img, W, H, sx, D_PITCH); }   /* img = kesovany alias pixelu (0,0), roztec D_PITCH ⇒ gt_buf */
+static void gal_thumb_from_p(const uint8_t *img, uint32_t W, uint32_t H, int sx, uint32_t pitch)   /* FX279: + roztec (1x1 dekod s prirozenou rozteci W·14/8) */
 {
     uint32_t v[8], x0 = 0, y0 = 0, ws = W, hs = H, sasp = W * (uint32_t)sx * 1000u / H;
     if (sasp > GAL_CASP) { ws = H * GAL_CASP / (1000u * (uint32_t)sx); x0 = ((W - ws) / 2u) & ~1u; }
@@ -977,7 +979,7 @@ static void gal_thumb_from(const uint8_t *img, uint32_t W, uint32_t H, int sx)  
     sync_caches();   /* slot zapsal HW (DMA) ⇒ zahodit pripadne zastarale radky cache */
     for (uint32_t qy = 0; qy < GT_QH; qy++) {
         uint32_t y = y0 + 2u * (qy * (hs / 2u) / GT_QH);
-        const uint16_t *r0 = (const uint16_t *)(img + y * D_PITCH), *r1 = (const uint16_t *)(img + (y + 1u) * D_PITCH);
+        const uint16_t *r0 = (const uint16_t *)(img + y * pitch), *r1 = (const uint16_t *)(img + (y + 1u) * pitch);
         for (uint32_t qx = 0; qx < GT_QW; qx++) {
             uint32_t x = x0 + 2u * (qx * (ws / 2u) / GT_QW), b = x / 8u, i = x & 7u; uint16_t *o = gt_buf + (qy * GT_QW + qx) * 4u;
             raw_unpack8(r0 + b * 7u, v); o[0] = (uint16_t)v[i]; o[1] = (uint16_t)v[i + 1u];
@@ -1064,6 +1066,39 @@ static int gal_fit(ser_mlv_t *m)   /* GL1: dekodovatelny do slotu na pozici preh
 {
     return (pl_inf.vcls & 0x20u) && m->xr >= 64u && m->yr >= 64u && !(m->xr & 7u) && pr_xoff + m->xr / 8u * 14u <= D_PITCH && 61u + m->yr <= D_ROWS + 64u;   /* slot = D_PITCH × (D_ROWS + 64), 1x3: 61 + 2340 = 2401 */
 }
+/* FX279 GAL11 (user 20.10. „1x1 nahledy jen sede, nejspise se negeneruji“): gal_fit (1x3 slot: pr_xoff 266 + xr·14/8 ≤ D_PITCH 3640) 1x1 klip
+ * (3264 px = 5712 B) nikdy nesplni ⇒ sede pole. 1x1 = LJ92, sirsi nez 2080 px, ne vyssi nez siroky, 14 bit: dekod s prirozenou rozteci xb = W·14/8 (off1b 0,
+ * zapis presne xb·H B) do volneho slotu kruhu, kdyz xb·H ≤ slot (D_PITCH·(D_ROWS+64) = 8 757 840 B; 3.3K/3K 2.39/2.35, 2.8K, 2.5K), jinak do docasne
+ * alokace (3.3K 16:9, 3K 16:9, 3.5K; uvolnit hned); 1. snimek > PL_SBSZ ⇒ docasny zdroj. Slot po dekodu cely cerne (gal_nat_clear, DMA) ⇒ okraje 1x3 bez zbytku.
+ * Nahled = vyrez stredu se spravnym pomerem (sx 1, bez desqueeze) jako u 3x3. Paka gal11_on (.data) 0 = FX278 (sede). [E /ml_5d/analysis_gal11/geom.txt] */
+static volatile uint32_t __attribute__((used, section(".data"))) gal11_on = 1;
+static volatile uint32_t gal11_n = 0, gal11_slot = 0, gal11_tmp = 0, gal11_nomem = 0, gal11_fail = 0;
+static int gal_is11(ser_mlv_t *m) { return gal11_on && lg->kind != LVM_X5 && (pl_inf.vcls & 0x20u) && pl_inf.bpp == 14u && m->xr > 2080u && !(m->xr & 7u) && m->yr >= 64u && !pl_tall(m) && pl_inf.v0sz; }
+static int gal_make11(ser_mlv_t *m, uint8_t *tmp)   /* nahled 1x1 klipu do gal_stg (po pl_head(m)); 1 OK, 0 sede */
+{
+    const uint32_t xb = m->xr / 8u * 14u, need = xb * m->yr, rb = D_PITCH * (D_ROWS + 64u), sz = pl_inf.v0sz;
+    uint8_t *sraw = 0, *draw = 0, *src = pl_sb[0], *dst = tmp; int ok = 0, inslot = 0; uint32_t tus = 0;
+    if (sz > PL_SBSZ) { sraw = malloc(sz + 0x2000u); if (!sraw) { gal11_nomem++; goto out; } src = (uint8_t *)((((uint32_t)sraw + 0xFFFu) & ~0xFFFu) | 0x40000000u); }   /* +0x2000: zarovnani + CreateMemorySuite zaokrouhli na 4 kB */
+    if (need <= rb) { inslot = 1; gal11_slot++; }
+    else { draw = malloc(need + 0x1000u); if (!draw) { gal11_nomem++; goto out; } dst = (uint8_t *)((((uint32_t)draw + 0xFFFu) & ~0xFFFu) | 0x40000000u); gal11_tmp++; }
+    sync_caches();
+    {   FILE *f = FIO_OpenFile(m->path, O_RDONLY | O_SYNC); if (!f) goto out;
+        ok = FIO_SeekSkipFile(f, (int64_t)pl_inf.v0off, SEEK_SET) == (int64_t)pl_inf.v0off && FIO_ReadFile(f, src, sz) == (int)sz;
+        FIO_CloseFile(f); }
+    if (ok) ok = lf->dec_live(src, sz, dst, m->xr, m->yr, xb, &tus) == 1;   /* roztec = xb (off1b 0) ⇒ zapis presne need B od dst */
+    if (ok) { gal_thumb_from_p((const uint8_t *)((uint32_t)dst & ~0x40000000u), m->xr, m->yr, 1, xb); gal_pack_stg(gal_stg); gal_thm_save(m, gal_stg); gal11_n++; gal_gen_n++; }
+    else gal11_fail++;
+    if (inslot) gal_nat_clear(tmp);   /* slot pak muze byt platnem / cilem videa 1x3 ⇒ cely cerny (DMA, jako nativ) */
+    if (ok) { gal_l_flag = gal_valid() ? 0u : 1u; gal_l_st = gal_s_avg | gal_s_max << 16; gal_l_st2 = gal_s_min; }
+    SP("GL11 NAHLED 1x1 %s %dx%d (zdroj %d B%s) dekod do %s %d B: %s min %d prum %d max %d sat %d (dek %d us) | celkem %d, slot %d, docasne %d, bez pameti %d, chyb %d\n",
+       pl_base(m->path), m->xr, m->yr, (int)sz, sraw ? " docasny" : "", inslot ? "slotu" : "alokace", (int)need, !ok ? "CHYBA" : gal_valid() ? "OK" : "NEVALIDNI",
+       (int)gal_s_min, (int)gal_s_avg, (int)gal_s_max, (int)gal_s_sat, (int)tus, (int)gal11_n, (int)gal11_slot, (int)gal11_tmp, (int)gal11_nomem, (int)gal11_fail);
+out:
+    if (draw) free(draw);
+    if (sraw) free(sraw);
+    if (!ok || !gal_valid()) { gal_placeholder(GAL_BLACK); return 0; }
+    return 1;
+}
 static int gal_make(ser_mlv_t *m, uint8_t *tmp)   /* PL22: podle mrizky; vysledek v gal_cur */
 {
     if (!pl_gal_grid) { gal_cur = gal_stg; return gal_make_big(m, tmp); }
@@ -1078,7 +1113,9 @@ static int gal_make_big(ser_mlv_t *m, uint8_t *tmp)   /* nahled do gal_stg: cach
 {
     { int cb = gal_thm_load(m, gal_stg); if (cb == 2) { gal_placeholder(GAL_BLACK); return 0; } if (cb) { gal_cache_n++; return 1; } }
     if (!tmp) { gal_placeholder(GAL_BLACK); return -1; }   /* 1. pruchod jen cache */
-    if (!pl_head(m) || !gal_fit(m) || !pl_inf.v0sz || pl_inf.v0sz > PL_SBSZ) { gal_placeholder(GAL_BLACK); return 0; }   /* GL1: i 3x3 klipy (dřív pl_fmt_ok = jen 1920×2340) */
+    {   const int hd = pl_head(m);
+        if (hd && !gal_fit(m) && gal_is11(m)) return gal_make11(m, tmp);   /* FX279: 1x1 klip */
+        if (!hd || !gal_fit(m) || !pl_inf.v0sz || pl_inf.v0sz > PL_SBSZ) { gal_placeholder(GAL_BLACK); return 0; } }   /* GL1: i 3x3 klipy (dřív pl_fmt_ok = jen 1920×2340) */
     FILE *f = FIO_OpenFile(m->path, O_RDONLY | O_SYNC); if (!f) { gal_placeholder(GAL_BLACK); return 0; }
     int ok = FIO_SeekSkipFile(f, (int64_t)pl_inf.v0off, SEEK_SET) == (int64_t)pl_inf.v0off && FIO_ReadFile(f, pl_sb[0], pl_inf.v0sz) == (int)pl_inf.v0sz;
     FIO_CloseFile(f);
@@ -1789,7 +1826,7 @@ static void pl_session(void)
                (int)(pl_play_shown * 1000u / pm), (int)((pl_play_shown * 10000u / pm) % 10u), (int)(f100 / 100u), (int)(f100 % 100u), (int)((uint64_t)pl_play_shown * 10000000u / ((uint64_t)pm * (f100 ? f100 : 1u))), (int)pl_play_gap, (int)pl_toobig, (int)pl_early, (int)pl_ahead[0], (int)pl_ahead[1]);
             for (int q = 0; q < 2; q++) SP("CAS CTENI %s: min %d ms | <60 %d, <100 %d, <150 %d, <300 %d, <1000 %d, >=1000 %d\n", q ? "B" : "A", rd_ms_min[q] == 0xFFFFFFFFu ? -1 : (int)rd_ms_min[q],
                (int)rd_hist[q][0], (int)rd_hist[q][1], (int)rd_hist[q][2], (int)rd_hist[q][3], (int)rd_hist[q][4], (int)rd_hist[q][5]); }
-        SP("GALERIE: nahledu vytvoreno %d (+ %d pri prehravani), z cache %d, posledni vykresleni %d ms (clear %d, nacteni %d, blit %d, generovani %d) | DMA kopii %d\n", (int)gal_gen_n, (int)gal_play_n, (int)gal_cache_n, (int)gal_ms, (int)gal_t_clear, (int)gal_t_load, (int)gal_t_blit, (int)gal_t_gen, (int)gal_dma_n);
+        SP("GALERIE: nahledu vytvoreno %d (+ %d pri prehravani), z cache %d, posledni vykresleni %d ms (clear %d, nacteni %d, blit %d, generovani %d) | DMA kopii %d | FX279 1x1 nahledu %d (slot %d, docasne %d, bez pameti %d, chyb %d, paka %d)\n", (int)gal_gen_n, (int)gal_play_n, (int)gal_cache_n, (int)gal_ms, (int)gal_t_clear, (int)gal_t_load, (int)gal_t_blit, (int)gal_t_gen, (int)gal_dma_n, (int)gal11_n, (int)gal11_slot, (int)gal11_tmp, (int)gal11_nomem, (int)gal11_fail, (int)gal11_on);
         SP("KOLECKA: jako klavesy %d (GUI 86 %s) | pres expozici horni %d, zadni %d\n", (int)pl_wheel_n, pl_gui_grab ? "ano" : "ne", (int)pl_dial_n[0], (int)pl_dial_n[1]);
         SP("KLAVESY (posl. 16, 5/6 = zadni kolecko, 7/8 = horni, 29 = Q):"); for (uint32_t q = pl_nkeys > 16u ? pl_nkeys - 16u : 0; q < pl_nkeys; q++) SP(" %d", (int)pl_keys[q & 15u]); SP(" | celkem %d\n", (int)pl_nkeys);
         SP("SUROVE BGMT (posl. 16, 23 = Creative photo):"); for (uint32_t q = pl_nrawk > 16u ? pl_nrawk - 16u : 0; q < pl_nrawk; q++) SP(" %x", (unsigned)pl_rawk[q & 15u]); SP(" | celkem %d, mute stisku %d, mute %d\n", (int)pl_nrawk, pl_keypress_raw_n, pl_mute);
