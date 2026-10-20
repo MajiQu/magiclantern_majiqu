@@ -2409,6 +2409,17 @@ static int __attribute__((unused)) pu_hk(int x, int y, const char *k, const char
     if (k && k[0]) { bmp_printf(FONT(FONT_SMALL, fg, TB), x, y, "%s", k); x += bmp_string_width(FONT(FONT_SMALL, fg, TB), k) + 5; }
     bmp_printf(FONT(FONT_SMALL, dim, TB), x, y, "%s", a); return x + bmp_string_width(FONT(FONT_SMALL, dim, TB), a) + 11;
 }
+/* FX286 (user 20.10.: „mensi opacitu pri INFO, jak v prehravaci tak primo ve videu, cca 2× tolik, at je to vice citelne“): pozadi bloku napovedy / legendy
+ * = vlastni index palety 27 (volne 27–37, PU1) s kryti o 2 stupne vyssim nez lisy (A = 0x00000000 ⇒ C = 0x02000000; 0x03000000 = plna cerna).
+ * Paleta se nastavi pri vykresleni bloku a 1× za s (Canon ji muze prepsat). Paka pu_hb_val (.data): 0 = jako lisy (FX285). */
+#define PU_HB 27
+static volatile uint32_t __attribute__((used, section(".data"))) pu_hb_val = 0x02000000u;
+static void pu_hb_pal(void) { const int i = PU_HB; const uint32_t v = pu_hb_val; LCD_Palette[i * 3 + 2] = v; EngDrvOut(LCD_Palette[i * 3], v); EngDrvOut(LCD_Palette[i * 3 + 0x300], v); }
+static void pu_fill_holes_c(int x0, int y0, int w, int h, int col)
+{
+    uint8_t *bv = bmp_vram(); if (!bv) return;
+    for (int y = y0; y < y0 + h; y++) { uint8_t *r = bv + y * BMPPITCH; for (int x = x0; x < x0 + w; x++) if (r[x] == COLOR_EMPTY) r[x] = (uint8_t)col; }
+}
 static void pu_help_hide(void) { if (pu_help_on) { pu_help_on = 0; bmp_fill(COLOR_EMPTY, PU_HLP_X, PU_HLP_Y, PU_HLP_W, PU_HLP_H); } }
 /* PU4 (user: misto „real time / all frames“ ikona play/pause, velka jako maly text): 12 px vysoka (= FONT_SMALL), 10 px siroka, stred cx.
  * k: 1 play (trojuhelnik), 2 pause (2 sloupky), 3 stop (ctverec, konec klipu), 0 nic. Kresli jen pixely ikony (bez mazani) ⇒ bez blikani. */
@@ -2498,7 +2509,7 @@ static void pl_draw(uint32_t now)
                            * Texty se prekresluji bez mazani (driv pl_bars_clear kazdou 1 s = blik), lisa jen pri vstupu + dopln. der. */
         static uint32_t lt = 0, lh = 0; static char lk[200]; static int lselm = -1;
         if (!pu_gal_bars) { pu_gal_bars = 1; bmp_fill(TB, 0, 0, 720, PU_TOP_H); bmp_fill(COLOR_EMPTY, 0, PU_TOP_H, 720, PU_GTOP_H - PU_TOP_H); bmp_fill(COLOR_EMPTY, 0, 480 - PU_BOT_H, 720, PU_BOT_H); lk[0] = 0; lselm = -1; }   /* FX284: dole nic; FX285: nahore zase 1 radek */
-        if (now - lh >= 200u) { lh = now; pu_fill_holes(0, 0, 720, PU_TOP_H); if (pu_help_on) pu_fill_holes(PU_HLP_X, PU_HLP_Y, PU_HLP_W, PU_HLP_H); }
+        if (now - lh >= 200u) { lh = now; pu_fill_holes(0, 0, 720, PU_TOP_H); if (pu_help_on) { pu_hb_pal(); pu_fill_holes_c(PU_HLP_X, PU_HLP_Y, PU_HLP_W, PU_HLP_H, PU_HB); } }
         int n = ser_nmlv, sel = pl_gal_sel < n ? pl_gal_sel : 0; char ib[64], nb[48], k[200];
         if (n) { ser_mlv_t *m = &ser_mlv[sel]; int sx = gal_sx(m->xr, m->yr); char ar[28]; gal_klabel(ar, sizeof(ar), m, sx);   /* FX282: + K */
             if (m->xr && m->yr) snprintf(ib, sizeof(ib), "%dx%d  %s  %d MB%s", (int)m->xr * sx, (int)m->yr, ar, (int)(m->size >> 20), m->span ? " +SD" : "");
@@ -2527,12 +2538,12 @@ static void pl_draw(uint32_t now)
                 static const char * const sa[6] = { "mark / unmark", "all / none", "delete marked", "done (end select)", "play clip", "legend on / off" };
                 static uint32_t lht = 0;
                 const int x0 = PU_HLP_X + 16, xa = x0 + 15 * 8, y0 = PU_HLP_Y + 12, full = !pu_help_on || hsel != pl_gal_selm || bk != pl_badge_key;
-                if (full) { pu_help_on = 1; hsel = pl_gal_selm; bmp_fill(TB, PU_HLP_X, PU_HLP_Y, PU_HLP_W, PU_HLP_H); }
+                if (full) { pu_help_on = 1; hsel = pl_gal_selm; pu_hb_pal(); bmp_fill(PU_HB, PU_HLP_X, PU_HLP_Y, PU_HLP_W, PU_HLP_H); }   /* FX286: krytejsi pozadi */
                 if (full || now - lht >= 1000u) { lht = now;   /* staticky text: pri zmene / 1× za s */
                     const int nr = pl_gal_selm ? 6 : 11;
                     for (int r = 0; r < nr; r++) {
-                        bmp_printf(FONT(FONT_SMALL, FG, TB), x0, y0 + r * 16, "%s", pl_gal_selm ? sk[r] : hk[r]);
-                        bmp_printf(FONT(FONT_SMALL, DIM, TB), xa, y0 + r * 16, "%s", pl_pad(pl_gal_selm ? sa[r] : ha[r], 32));
+                        bmp_printf(FONT(FONT_SMALL, FG, PU_HB), x0, y0 + r * 16, "%s", pl_gal_selm ? sk[r] : hk[r]);
+                        bmp_printf(FONT(FONT_SMALL, DIM, PU_HB), xa, y0 + r * 16, "%s", pl_pad(pl_gal_selm ? sa[r] : ha[r], 32));
                     }
                     if (!pl_gal_selm) { pu_arrow(0, x0, y0 + 16, FG); pu_arrow(1, x0 + 10, y0 + 16, FG); pu_arrow(2, x0, y0 + 32, FG); pu_arrow(3, x0 + 12, y0 + 32, FG); }   /* ◀ ▶ / ▲ ▼ */
                 }
@@ -2553,7 +2564,7 @@ static void pl_draw(uint32_t now)
     if (!vis) return;
     {   static uint32_t lh = 0; if (now - lh >= 200u) { lh = now;   /* PU3 */
             pu_fill_holes(0, 0, 720, PU_TOP_H); pu_fill_holes(0, 480 - PU_BOT_H, 720, PU_BOT_H);
-            if (pu_help_on) pu_fill_holes(PU_HLP_X, PU_HLP_Y, PU_HLP_W, PU_HLP_H); } }
+            if (pu_help_on) { pu_hb_pal(); pu_fill_holes_c(PU_HLP_X, PU_HLP_Y, PU_HLP_W, PU_HLP_H, PU_HB); } } }
     /* nahore — 1 radek: PU4 (user) vlevo info o klipu, vpravo nazev + poradi, oboje malym pismem; pri prehravani tlumene barvy */
     int playing = !pl_pause && !pl_switching && !pl_loading;
     int idle = playing && now - pl_key_t > 2500u;   /* PL18: po chvili bez klaves jeste tlumeneji */
@@ -2575,13 +2586,13 @@ static void pl_draw(uint32_t now)
         static const char * const ha[11] = { "pause / play", "frame (hold = fast)", "previous / next clip", "-5 s / +5 s", 0, 0, 0, "OSD: basic, + help, auto hide", "gallery", "delete clip", "exit" };
         const int x0 = PU_HLP_X + 16, xa = x0 + 15 * 8, y0 = PU_HLP_Y + 12;
         static int lkey = -1; static uint32_t lt = 0; int key = pl_rt | (pl_loop << 1) | (pl_mute << 2), full = 0;
-        if (!pu_help_on) { pu_help_on = 1; bmp_fill(TB, PU_HLP_X, PU_HLP_Y, PU_HLP_W, PU_HLP_H); full = 1; }
+        if (!pu_help_on) { pu_help_on = 1; pu_hb_pal(); bmp_fill(PU_HB, PU_HLP_X, PU_HLP_Y, PU_HLP_W, PU_HLP_H); full = 1; }   /* FX286: krytejsi pozadi */
         if (full || key != lkey || now - lt >= 1000u) {   /* staticky text: jen pri zmene / 1× za s (kdyby ho neco smazalo) */
             lkey = key; lt = now;
             for (int i = 0; i < 11; i++) {
                 const char *t = ha[i] ? ha[i] : i == 4 ? (pl_rt ? "speed: real time" : "speed: all frames") : i == 5 ? (pl_loop ? "loop: ON" : "loop: OFF") : (pl_mute ? "mute: ON" : "mute: OFF");
-                bmp_printf(FONT(FONT_SMALL, FG, TB), x0, y0 + i * 16, "%s", hk[i]);
-                bmp_printf(FONT(FONT_SMALL, DIM, TB), xa, y0 + i * 16, "%s", pl_pad(t, 32));
+                bmp_printf(FONT(FONT_SMALL, FG, PU_HB), x0, y0 + i * 16, "%s", hk[i]);
+                bmp_printf(FONT(FONT_SMALL, DIM, PU_HB), xa, y0 + i * 16, "%s", pl_pad(t, 32));
             }
             pu_arrow(0, x0, y0 + 16, FG); pu_arrow(1, x0 + 10, y0 + 16, FG);           /* ◀ ▶ */
             pu_arrow(2, x0, y0 + 32, FG); pu_arrow(3, x0 + 12, y0 + 32, FG);           /* ▲ ▼ + „top dial“ */
@@ -2590,7 +2601,7 @@ static void pl_draw(uint32_t now)
         snprintf(db, sizeof(db), "frame %d (%d/%d)  decode %d.%d fps  SD %s",
                  (int)pl_cur_fr, (int)pl_cur_k + 1, (int)pv_n, (int)(pr_ok * 1000u / el), (int)((pr_ok * 10000u / el) % 10u),
                  !pr_path[1][0] ? "-" : rd_dead[1] ? "ERROR" : rd_okm[1][0] + rd_okm[1][1] + rd_okm[1][2] + rd_okm[1][3] ? "OK" : "?");
-        bmp_printf(FONT(FONT_SMALL, COLOR_GRAY(50), TB), x0, y0 + 11 * 16 + 8, "%s", pl_pad(db, 50));
+        bmp_printf(FONT(FONT_SMALL, COLOR_GRAY(50), PU_HB), x0, y0 + 11 * 16 + 8, "%s", pl_pad(db, 50));
     }
     /* dole: zprava, cas, ikona stavu, osa */
     if (pl_msg_t && now - pl_msg_t < 4000u) bmp_printf(FONT(FONT_MED, COLOR_ORANGE, TB), 20, 392, "%s", pl_pad(pl_msg, 44));
