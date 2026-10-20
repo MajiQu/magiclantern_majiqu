@@ -662,6 +662,11 @@ static volatile uint32_t __attribute__((used, section(".data"))) r5_aslr = 0;   
  * neprearmuje (FX233–235 [M]: snimek po neuplnem = smeti 9–61 r. ⇒ nekomprimovatelny ⇒ TTL timeout). Meri i zpozdeni ch4 (jak moc sbernice nestiha). */
 static volatile uint32_t __attribute__((used, section(".data"))) r5_c4p = 1;
 static volatile uint32_t r5_c4w = 0, r5_c4wsum = 0, r5_c4wmax = 0, r5_c4wto = 0;
+/* FX272 (FX271 [M] 20.10. 3.3K 2.39 klip 3): RD #29 16 ms ⇒ komprese pustena terminem behem RD ⇒ ch4 #30 jen 1666/1776 r. i po 2 ms cekani ⇒ ML prearmoval ZIVY ch4
+ * (ConnectWriteEDmac(4,0)+Start bez kontroly) ⇒ cesta ze senzoru zvisla: ch4 bezi s 0 r. pri kazdem STOPu az do konce (197/227), klip i nahled zamrzle i po REC
+ * (= zamrz #8 typ B [M FX58/59]). Po timeoutu cekani ch4 zrusit (≤ 200 us), jako FX59 mimo REC. Paka r5_c4ab (.data) 0 = chovani FX271. */
+static volatile uint32_t __attribute__((used, section(".data"))) r5_c4ab = 1;
+static volatile uint32_t r5_c4abn = 0, r5_c4abf = 0;
 static volatile uint32_t __attribute__((used, section(".data"))) r5_xoff = 1;   /* FX240 */
 static volatile uint32_t r5_xoffn = 0;
 /* FX241 (FX234–240 [M]: 7/7 visicich kompresi bezelo jeste pri dalsim STOP, 0 z ostatnich): kdyz TTL pri STOP za REC bezi, v dalsim snimku NIC do C0F37/C0F08 —
@@ -4036,6 +4041,12 @@ static void slr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
         while ((MEM(0xC0F04400u) & 1u) && (tw = (uint32_t)get_us_clock() - tw0) < 2000u) { }
         tw = (uint32_t)get_us_clock() - tw0; r5_c4w++; r5_c4wsum += tw; if (tw > r5_c4wmax) r5_c4wmax = tw; if (MEM(0xC0F04400u) & 1u) r5_c4wto++;
         { r5t_t *e = r5_trc(); if (e) e->x = (uint8_t)(tw / 10u > 255u ? 255u : tw / 10u); }
+        if (r5_c4ab && (MEM(0xC0F04400u) & 1u)) {   /* FX272: ani po 2 ms nedopsal ⇒ cisty abort, ML prearmuje STOJICI ch4 (pravidlo zamrzu #8 / FX59; mimo REC slw, 1x3 REC MOD51) */
+            AbortEDmac(4u); r5_c4abn++;
+            const uint32_t ta = (uint32_t)get_us_clock();
+            while ((MEM(0xC0F04400u) & 1u) && ((uint32_t)get_us_clock() - ta) < 200u) { }
+            if (MEM(0xC0F04400u) & 1u) r5_c4abf++;
+        }
     }
     if (x5a1_on && !RECORDING && !r5_rm) { uint32_t tp = a1_tap ? a1_tap : (a1_g1 ? 0x12u : 0u); if (tp) { EngDrvOut(0xC0F37014u, tp); a1g1_n++; if (a1_tap) a1tap_n++; } }   /* FX158 G1 / FX164 a1_tap: RAW odbocka (jen a1, nikdy REC) */
     jas_step();   /* FX261 */
@@ -8554,7 +8565,7 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     r += snprintf(b + r, n - r, " | CZ4 test 3.5K (Canon/Zero/Off/Row+1) volba %d", &crop_x5_hiv ? (int)crop_x5_hiv : -1);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | R4a RD kazdy k-ty snimek on %d | A0 druhe dvere (conn0 UNPACK24 / IN-B) on %d", (int)r4a_on, (int)a0_on);
-    r += snprintf(b + r, n - r, " | FX236 R5 O4 za REC (ochrana ch4 pred slurpem, RD az po slurpu %d, conn 1 jen bez TTL, RD ne z psaneho bufferu, osa REC; engio hak i za REC; Full 1639: a1 pres REC, RAW REC rezim, RD prvni, kopie 0x1D/0x21) on %d kopie %d crop_rec a1rec %d mlv_lite a38 %d", (int)r5_aslr, (int)r5_on, (int)r5_cp, &crop_x5_a1rec ? 1 : 0, &mlvl_a38[0] != 0 ? 1 : 0);
+    r += snprintf(b + r, n - r, " | FX236 R5 O4 za REC (ochrana ch4 pred slurpem, RD az po slurpu %d, conn 1 jen bez TTL, RD ne z psaneho bufferu, osa REC; engio hak i za REC; Full 1639: a1 pres REC, RAW REC rezim, RD prvni, kopie 0x1D/0x21) on %d kopie %d crop_rec a1rec %d mlv_lite a38 %d | FX272 abort ch4 po cekani za REC %d", (int)r5_aslr, (int)r5_on, (int)r5_cp, &crop_x5_a1rec ? 1 : 0, &mlvl_a38[0] != 0 ? 1 : 0, (int)r5_c4ab);
     r += snprintf(b + r, n - r, " | FX231 O4L Full 1639 lean (2 trvale, 1 recon O/L; 38024 %x, RD radek %d B) on %d", (unsigned)O4L_W, (int)O4L_RL, (int)o4l_ab);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | R4b1 v2 fiktivni RD za REC 1x1 STOP+2,9..8,9 ms (rezervace ve STOP x5), komprese ceka max 8 ms: on %d", (int)r4b1_on);
@@ -8587,7 +8598,7 @@ static void fg_step(void)
             if (k > (int)sizeof(b) - 1) k = (int)sizeof(b) - 1;
             fgb_add(b, k);
             {   /* FX95: efektivni konfigurace + 8 poslednich props dorucenych GUI PRED vypinacem */
-                static char kb[3200]; int kk = fx95_konfig(kb, sizeof(kb));   /* FX250: 2400 → 3200 (FX247 KONFIG 2310 znaku, konec oriznuty); FX195: 1000 → 1600 (FX193/194/DIS1 na konci se orezavaly) */
+                static char kb[4096]; int kk = fx95_konfig(kb, sizeof(kb));   /* FX272: 3200 → 4096 (FX271 KONFIG oriznut za PLAY1); FX250: 2400 → 3200 (FX247 KONFIG 2310 znaku, konec oriznuty); FX195: 1000 → 1600 (FX193/194/DIS1 na konci se orezavaly) */
                 uint32_t i0 = fx95_pidx0;
                 kk += snprintf(kb + kk, sizeof(kb) - kk, " | props idx0 %x pred:", (unsigned)i0);
                 if (i0 != 0xFFFFFFFFu) kk += fx95_props(kb + kk, (int)sizeof(kb) - kk, (i0 + FX95_PN - 8u) % FX95_PN, 8u);
@@ -8998,7 +9009,7 @@ static void bs_task(void *unused)   /* PL43: hlidac kazdych 25 ms — BMP vrstva
     }
 }
 static void bs_end(void) { { int a, m; tasks_count(&a, &m); FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
-    if (f) { static char b[3200]; int n = snprintf(b, sizeof(b), "CL6 uloh po startu %d/%d (ML %d) | FX76 pamet: malloc %d, AllocateMemory %d\n", a, (int)task_max, m, GetFreeMemForMalloc(), GetFreeMemForAllocateMemory());
+    if (f) { static char b[4096]; int n = snprintf(b, sizeof(b), "CL6 uloh po startu %d/%d (ML %d) | FX76 pamet: malloc %d, AllocateMemory %d\n", a, (int)task_max, m, GetFreeMemForMalloc(), GetFreeMemForAllocateMemory());
         n += fx95_konfig(b + n, (int)sizeof(b) - n - 2); if (n > (int)sizeof(b) - 2) n = (int)sizeof(b) - 2; b[n++] = '\n';   /* FX95: konfigurace kazdeho startu */
         FIO_WriteFile(f, b, n); FIO_CloseFile(f); } }
     be_dump(); be_remove(); bs_active = 0; if (!gui_menu_shown()) bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); if (bs_fb_off) { if (!fb_by_bounce) canon_gui_enable_front_buffer(0); bs_fb_off = 0; } bars_burst((uint32_t)get_ms_clock()); }
@@ -11476,7 +11487,7 @@ static void r0_rec_cbr(uint32_t ev, void *ctx, void *hdr)   /* MLV_REC_EVENT_PRE
         const uint32_t np = (r0_rec_no() == 0 && r0_np_now) ? 1u : 0u; if (np) r0_np_n++;   /* FX270: REC bez nahledu */
         const uint32_t keep = (!np && r5_on && a1a_st == A1A_ON && R5_SET(x5a1_wt) && x5_act() == x5a1_wt && o4_cur == 1u && x5a1_on) ? 1u : 0u;   /* FX247: jen Full REC */   /* FX237: + 1643 */   /* FX232 R5: O4 bezi dal */
         es_arm = 0; es_skip = 0; es_flow = 0; es_lost = 0; es_mis = 0; es_mab = 0; es_busy = 0; es_tmin = 0; es_tmax = 0; es_dst = 0;   /* FX246 */
-        r5_dl = 0; r5_tc = 0; r5_rmstops = 0; r5_res = 0; r5_eng = 0; r5w_n = 0; r5w_id = 0xFFFFFFFFu; r5w_k = R5W_N; r5_xoffn = 0; r5_skipn = 0; r5_lskip = 0; r5_rbskip = 0; r5_ttlstop = 0; r5_cpend = 0; r5_tfl = 0; r5_sw = 0; r5_c4w = 0; r5_c4wsum = 0; r5_c4wmax = 0; r5_c4wto = 0; r5_tw = 0; r5_twmax = 0; r5_rdskip = 0; r5_bufskip = 0; r5_tear = 0; r5_tear_st = 0; r5_ttlp = 0; r5_trn = 0; r5_rdgive = 0; r5_dlgive = 0; r5_srcn = 0; r5_srcno = 0; r5_ch4 = 0; r5_v1 = 0; r5_twait = 0; r5cp_n = 0; r5cp_busy = 0;
+        r5_dl = 0; r5_tc = 0; r5_rmstops = 0; r5_res = 0; r5_eng = 0; r5w_n = 0; r5w_id = 0xFFFFFFFFu; r5w_k = R5W_N; r5_xoffn = 0; r5_skipn = 0; r5_lskip = 0; r5_rbskip = 0; r5_ttlstop = 0; r5_cpend = 0; r5_tfl = 0; r5_sw = 0; r5_c4w = 0; r5_c4wsum = 0; r5_c4wmax = 0; r5_c4wto = 0; r5_c4abn = 0; r5_c4abf = 0; r5_tw = 0; r5_twmax = 0; r5_rdskip = 0; r5_bufskip = 0; r5_tear = 0; r5_tear_st = 0; r5_ttlp = 0; r5_trn = 0; r5_rdgive = 0; r5_dlgive = 0; r5_srcn = 0; r5_srcno = 0; r5_ch4 = 0; r5_v1 = 0; r5_twait = 0; r5cp_n = 0; r5cp_busy = 0;
         if (keep) { r2_act = 0; r2_ok = 0; r5_done = 0; r5_slr = 0; r5_rm = 1u; if (&crop_x5_a1rec) crop_x5_a1rec = 1; r5_keep = 1u; }   /* RAW strana do REC rezimu od dalsiho STOP (synchronne) */
         r0_hold = 1u; r0_tprep = t0 | 1u; r0_trec = 0; r0_npre++;
         /* min. 150 ms (> 1 tik rl_task): a1a_begin rozpracovany v rl_task by jinak nastavil ON az po nasem testu; pak cekat na STOP (duvod 8192 → hak → a1a_end) */
@@ -11518,9 +11529,9 @@ static void r0_log(uint32_t now)   /* 1 radek po klipu 1x1 (rl_task, mimo REC a 
                      (int)a[0], (int)a[1], (unsigned)a[2], (int)a[3], (int)a[4], (int)a[5], (int)a[6], (int)a[7], (int)a[8], (int)a[9], (unsigned)a[10], (int)a[11], (unsigned)a[12], (int)a[13], (unsigned)a[14], (unsigned)a[15]);
         if (m > (int)sizeof(c) - 1) m = (int)sizeof(c) - 1;
         f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, c, (size_t)m); FIO_CloseFile(f); } }
-    {   static char e[300];   /* FX246 ES */
-        int m = snprintf(e, sizeof(e), "  ES early slurp: paka %d brana %d ret %d site %x | zbrojeno ve STOP %d (%d..%d us po STOP), ch4 jeste bezel %d | slurp ML preskocen %d, z toho proud uz tekl %d | ztraceno %d, jiny cil %d (abort %d) | termin min %d us\n",
-                     (int)r5_es, (int)es_ok, es_ret, (unsigned)es_site, (int)es_arm, (int)es_tmin, (int)es_tmax, (int)es_busy, (int)es_skip, (int)es_flow, (int)es_lost, (int)es_mis, (int)es_mab, (int)r5_dlmin);
+    {   static char e[380];   /* FX246 ES; FX272 abort ch4 */
+        int m = snprintf(e, sizeof(e), "  ES early slurp: paka %d brana %d ret %d site %x | zbrojeno ve STOP %d (%d..%d us po STOP), ch4 jeste bezel %d | slurp ML preskocen %d, z toho proud uz tekl %d | ztraceno %d, jiny cil %d (abort %d) | termin min %d us | FX272 ch4 abort po cekani %d nezabral %d (paka %d)\n",
+                     (int)r5_es, (int)es_ok, es_ret, (unsigned)es_site, (int)es_arm, (int)es_tmin, (int)es_tmax, (int)es_busy, (int)es_skip, (int)es_flow, (int)es_lost, (int)es_mis, (int)es_mab, (int)r5_dlmin, (int)r5_c4abn, (int)r5_c4abf, (int)r5_c4ab);
         if (m > (int)sizeof(e) - 1) m = (int)sizeof(e) - 1;
         f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, e, (size_t)m); FIO_CloseFile(f); } }
     for (uint32_t k = 0; k < r5w_n && k < R5W_N; k++) {   /* FX238 hlidac TTL */
