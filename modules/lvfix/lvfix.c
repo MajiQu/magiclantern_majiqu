@@ -129,9 +129,14 @@ static volatile uint32_t pa_set = 0, pa_rawrel = 0; static uint32_t pa_g[5];   /
 static volatile uint32_t pa_x5 = 0, pa_n = 0, pa_t0 = 0, pa_off_t = 0, pa_off_n = 0, pa_s[6];
 static volatile uint32_t dec_x5 = 0, dec_x5n[3];   /* PLAY1: dekod v x5 — podvrzeni STOP x5 / START x5 (RAM) bez PACK32, seznamu se C0F08090 videno */
 /* FX273 (FX272 [M] 20.10.: za prehravani 1x1 kopie R zamek max 49,9 ms, zavod pravy 157, LCD bez cerstve kopie 138 ⇒ prava pulka trhala): dekoder psal WR 0x21 = tentyz
- * kanal jako kopie R (R5_WCH) ⇒ v PLAY1 WR 0x06 (volny dle edmac-memcpy.c 5D3: write 0x06 0x11 0x21; 0x11 = ML memcpy). Paka pa_wr6 (.data) 0 = 0x21 jako FX272. */
-static volatile uint32_t __attribute__((used, section(".data"))) pa_wr6 = 1;
+ * kanal jako kopie R (R5_WCH) ⇒ v PLAY1 WR 0x06 (volny dle edmac-memcpy.c 5D3: write 0x06 0x11 0x21; 0x11 = ML memcpy). Paka pa_wr6 (.data) 0 = 0x21 jako FX272.
+ * ❌ FX273 [M] 20.10.: s WR 0x06 klip „sekal“ a prehravani po ~9 s zamrzlo (P00SUM jen hlavicka, posledni FX190: RD ze slotu stoji 39 ms) ⇒ pa_wr6 0.
+ * FX274: misto toho KOPIE R za prehravani 1x1 pres ML memcpy 0x19 → 0x11 (puvodni cesta mimo REC pred FX232; za prehravani RAW VYP, TTL nebezi, galerie v 1x1 neni)
+ * ⇒ s dekoderem (WR 0x21 + RD 0x2B) uz zadny spolecny prostredek. Paka pa_cpml (.data) 0 = vlastni kanaly 0x1D/0x21 jako FX272. */
+static volatile uint32_t __attribute__((used, section(".data"))) pa_wr6 = 0;
 static volatile uint32_t pa_wr6n[2];   /* FX273: dekodu s WR 0x06 / s 0x21 (paka 0 nebo kanal 0x06 obsazen) */
+static volatile uint32_t __attribute__((used, section(".data"))) pa_cpml = 1;
+static volatile uint32_t pa_cpmln = 0;   /* FX274: kopii R pres ML memcpy za prehravani */
 static volatile uint32_t x5s_n[4], x5s_rn = 0; static uint32_t x5s_ring[32];   /* udalosti: 0 latch C0F380F0=0, 1 SSLT start, 2 SSLT stop, 3 STOP list x5 */
 static inline void x5s_ev(uint32_t k) { x5s_n[k]++; uint32_t i = x5s_rn; if (i < 32u) { x5s_ring[i] = (k << 28) | ((uint32_t)get_us_clock() & 0x0FFFFFFFu); x5s_rn = i + 1u; } }
 static uint32_t hg_x5_yb(uint32_t yb) { (void)yb; return x5a1_rows ? x5a1_rows - 1u : 0u; }
@@ -892,7 +897,9 @@ static void x5cp_task(void)
         if (take_semaphore(x5cp_sem, 0) != 0) continue;   /* bez timeoutu: po vypinaci zadna cinnost (hak job ma fx_pwr_ev) */
         if (x5cp_quit) { x5cp_alive = 0; return; }   /* FX172: konec ulohy (m0_tick, mimo 3273/1636 ≥ 2 s, bez rozpracovane kopie) */
         uint32_t t0 = (uint32_t)get_us_clock();
-        const uint32_t own = (r5_cp && r5cp_lk) ? 1u : 0u;   /* FX232: vlastni kanaly 0x1D/0x21 (zamek kanalu + spojeni 6) — mimo kanaly TTL */
+        const uint32_t pml = (pa_cpml && pa_x5 && !RECORDING) ? 1u : 0u;   /* FX274: za prehravani 1x1 ML memcpy (WR 0x21 drzi dekoder) */
+        const uint32_t own = (r5_cp && r5cp_lk && !pml) ? 1u : 0u;   /* FX232: vlastni kanaly 0x1D/0x21 (zamek kanalu + spojeni 6) — mimo kanaly TTL */
+        if (pml) pa_cpmln++;
         if (own) { if (LockEngineResources(r5cp_lk) & 1u) { r5cp_lkfail++; x5cp_busy = 0; continue; } }
         else edmac_memcpy_res_lock();
         uint32_t t1 = (uint32_t)get_us_clock(); x5cp_lk_last = t1 - t0; if (x5cp_lk_last > x5cp_lk_max) x5cp_lk_max = x5cp_lk_last;
@@ -8576,7 +8583,7 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | C1 conn1 sonda (Half, mimo REC, 40x ABAB: A TTL behem RD / B po RD) on %d mlv_lite %d", (int)c1_on, &mlvl_c1_probe ? 1 : 0);
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | PLAY1 prehravac 1x1 v a1 (zdroj RD = slot prehravace, dekod x5 bez PACK32) en %d API %d | FX273 WR dekodu 0x06 %d", (int)pa_en, (int)LVFIX_API_VER, (int)pa_wr6);
+    r += snprintf(b + r, n - r, " | PLAY1 prehravac 1x1 v a1 (zdroj RD = slot prehravace, dekod x5 bez PACK32) en %d API %d | FX273 WR dekodu 0x06 %d | FX274 kopie R za prehravani ML memcpy %d", (int)pa_en, (int)LVFIX_API_VER, (int)pa_wr6, (int)pa_cpml);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | R0 REC 1x1 (Fast 1635 / Half 1637 / 3.5K Centre, CF nebo spanning) en %d cbr %d mlv_lite cf %d tc %d", (int)r0_en, (int)r0_cbr,
                   (void *)mlvl_rec_cf != (void *)ret_0 ? 1 : 0, &mlvl_tc[0] != 0 ? 1 : 0);
@@ -12565,9 +12572,9 @@ static int api_x5_attach(int on)   /* 1 pripojit, 0 odpojit, −1 = odpojit + za
         return (a1a_st == A1A_ON || a1a_st == A1A_STOP) ? 0 : 1;
     }
     if (!on) {
-        if (pa_x5) SP("PLAY1 a1 ODPOJENO po %d ms: snimku a1 ze slotu %d (a1 celkem %d) | a1 mimo ON %d x | dekod x5: STOP x5 podvrzen %d, list bez PACK32 %d / s C0F08090 %d | RD O4 nedojel %d, RD mimo RAM %d, a1 kill %d | FX273 WR dekodu 0x06 %d / 0x21 %d (paka %d)\n",
+        if (pa_x5) SP("PLAY1 a1 ODPOJENO po %d ms: snimku a1 ze slotu %d (a1 celkem %d) | a1 mimo ON %d x | dekod x5: STOP x5 podvrzen %d, list bez PACK32 %d / s C0F08090 %d | RD O4 nedojel %d, RD mimo RAM %d, a1 kill %d | FX273 WR dekodu 0x06 %d / 0x21 %d (paka %d) | FX274 kopie R pres ML memcpy %d (paka %d)\n",
                       (int)((uint32_t)get_ms_clock() - pa_t0), (int)pa_n, (int)(e3_done - pa_s[0]), (int)pa_off_n, (int)dec_x5n[0], (int)dec_x5n[1], (int)dec_x5n[2],
-                      (int)(o4_unf - pa_s[1]), (int)(x5a1_rd_bad - pa_s[2]), (int)(a1e_nkill - pa_s[3]), (int)pa_wr6n[0], (int)pa_wr6n[1], (int)pa_wr6);
+                      (int)(o4_unf - pa_s[1]), (int)(x5a1_rd_bad - pa_s[2]), (int)(a1e_nkill - pa_s[3]), (int)pa_wr6n[0], (int)pa_wr6n[1], (int)pa_wr6, (int)pa_cpmln, (int)pa_cpml);
         pa_release(); return 1;
     }
     if (on == 2) {   /* start sezeni: a1 nezastavovat kvuli ps.on; RAW automatu uvolnit (dekoder sdili PACK32 s zivym RAW: C0F37014 = RAW_TYPE pise ML raw_lv_vsync + slr_hook kazdy snimek [K SER7, ML raw.c]) */
@@ -12578,7 +12585,7 @@ static int api_x5_attach(int on)   /* 1 pripojit, 0 odpojit, −1 = odpojit + za
         return 1; }
     uint32_t g[5] = { 0 };
     if (RECORDING || !api_x5_geo(g, 5)) return 0;
-    pa_n = 0; pa_off_t = 0; pa_off_n = 0; pa_t0 = (uint32_t)get_ms_clock(); dec_x5n[0] = dec_x5n[1] = dec_x5n[2] = 0; pa_wr6n[0] = pa_wr6n[1] = 0;
+    pa_n = 0; pa_off_t = 0; pa_off_n = 0; pa_t0 = (uint32_t)get_ms_clock(); dec_x5n[0] = dec_x5n[1] = dec_x5n[2] = 0; pa_wr6n[0] = pa_wr6n[1] = 0; pa_cpmln = 0;
     pa_s[0] = e3_done; pa_s[1] = o4_unf; pa_s[2] = x5a1_rd_bad; pa_s[3] = a1e_nkill;
     SP("PLAY1 a1 PRIPOJENO: sada %d krok %d r0 %d radku RD %d O4 %d (nb %d db %d) | RAW %dx%d roztec %d | slot: nad radkem 0 %d r., od radku 0 %d r. | B0 %d | a1 snimku %d\n",
        (int)x5a1_wt, (int)x5a1_step, (int)x5a1_r0, (int)x5a1_rows, (int)x5_o4(x5a1_wt), (int)o4q->nb, (int)o4q->db, (int)g[2], (int)g[1], (int)g[0], (int)g[3], (int)g[4], (int)a1t_b0, (int)e3_done);
