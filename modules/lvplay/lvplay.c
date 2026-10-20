@@ -528,6 +528,7 @@ static volatile int pl_relaunch_gal = 0, pl_gal_relaunch_req = 0;
  * dokonceni navratu. Technika = boot screen PL43–PL49 / crop_rec CM35: hlidac 10 ms (BMP zapnuta, kontrolni body cerne,
  * jinak prekreslit do skryteho bufferu), clrscr / canon fb enable / NotifyBox / bmp_off = bx lr (adresy podle symbolu). */
 static volatile int pl_xs_style = 0;   /* PX4: obrazovka predana prehravaci (kresli pl_draw, zadna uloha navic) */
+static volatile uint32_t xs_ms[3];   /* FX293 znacky xs_stop: cekani na ulohu, unpatch ×4, front buffer (BMP_LOCK) */
 static volatile int xs_run = 0;   /* xs_on = ps->ui_lock (lvfix pak klavesy necha prehravaci) */ static volatile uint32_t xs_t0 = 0; static char xs_sub[40] = "";
 static uint32_t xs_addr[4]; static int xs_ret[4] = { -1, -1, -1, -1 };
 static void xs_draw(int full, uint32_t now)
@@ -570,9 +571,13 @@ static void xs_stop(int reveal_lv)   /* reveal_lv = 1: zpet na zive LV (konec); 
 {
     if (!xs_on) return;
     xs_on = 0;
+    const uint32_t t0 = (uint32_t)get_ms_clock();   /* FX293 znacky: FX292 [M] pred proudem → xs stop 305–342 ms */
     for (int i = 0; i < 30 && xs_run; i++) msleep(5);
+    const uint32_t t1 = (uint32_t)get_ms_clock();
     for (int i = 0; i < 4; i++) if (xs_ret[i] == 0) { unpatch_memory(xs_addr[i]); xs_ret[i] = -1; }
+    const uint32_t t2 = (uint32_t)get_ms_clock();
     canon_gui_enable_front_buffer(0);
+    xs_ms[0] = t1 - t0; xs_ms[1] = t2 - t1; xs_ms[2] = (uint32_t)get_ms_clock() - t2;
     if (reveal_lv && !gui_menu_shown()) { bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); redraw(); }
 }
 static uint32_t pl_noff = 0;   /* PL87: cil dekodu v nativu = (cy + 1) radku + cx px (1x3: cy 60 ⇒ r. 61, cx 152 ⇒ 266 B — tentyz vztah) */
@@ -1889,6 +1894,7 @@ static void pl_session(void)
     {
         if (xs_on) { pl_xs_style = 1; xs_stop(0); }   /* PX4: PX3 pl_dec = 5 (task_create SELHAL ⇒ stojici 1. snimek, galerie mrtva) — slot drzela uloha pl_loading (jako PL57 lvfix_cbars) ⇒ predat obrazovku pl_draw a ulohu ukoncit PRED ulohami prehravace */
         PL_TA("xs stop");   /* FX292 znacka: FX291 [M] pred proudem → proud start 310–390 ms jen v casti sezeni */
+        SP("FX293 xs_stop: cekani na ulohu %d ms, unpatch %d ms, front buffer %d ms (posledni volani)\n", (int)xs_ms[0], (int)xs_ms[1], (int)xs_ms[2]);
         { int a, m; tasks_count(&a, &m); SP("CL6 uloh pred startem prehravace %d/%d (ML %d)\n", a, (int)task_max, m); }
         void *ta = task_create("pl_rdA", 0x1e, 0x2000, pl_reader_task, (void *)0);
         void *tb = task_create("pl_rdB", 0x1e, 0x2000, pl_reader_task, (void *)1);
@@ -2363,7 +2369,7 @@ static void pl_step(uint32_t now)
             pl_xm_restore = 0; pl_xm_want = 0; pl_xm_state = 1; task_create("pl_xmode", 0x1a, 0x1000, pl_xm_task, 0); }
     }
     if (pl_xm_state == 2 && !pl_req) pl_xm_state = 0;
-    if (pl_xm_dark && pl_xm_restore && now - pl_xm_restore > 6000u) { pl_xm_dark = 0; display_on(); pl_wlog("PX5 navrat nezacal 6 s ⇒ displej zpet");
+    if (pl_xm_dark && pl_xm_restore && (int32_t)(now - (uint32_t)pl_xm_restore) > 6000) {   /* FX293: se znamenkem — restore = now|1 = now+1 ⇒ bez znamenka −1 = 0xFFFFFFFF ⇒ pojistka v 1. tiku (FX292 [M] t=64547 91 ms po KONEC, old-20261020-190632 +102 ms) ⇒ displej + RAW ZAP pred navratem */ pl_xm_dark = 0; display_on(); pl_wlog("PX5 navrat nezacal 6 s ⇒ displej zpet");
         if (pl_raw_after) { pl_raw_after = 0; pl_raw(1); } }   /* PX5: pojistka — nikdy nenechat zhasnuto */
     if (xs_on && !pl_on && ((!pl_req && !pl_xm_active && !pl_xm_restore && pl_xm_state == 0) || (int32_t)(now - xs_t0) > 20000)) xs_stop(1);   /* PX2: pojistky; FX278: se znamenkem (xs_start z jine ulohy) */
     if (!pl_req || pl_on) { ok_since = 0; req_t = 0; if (!pl_req) { pl_req_key = 0; pl_xm_checked = 0; } return; }
@@ -2529,6 +2535,7 @@ static void pl_dec_tick(void)   /* DC2: decimace jen pri prehravani 1x3 klipu v 
 #define PU_HLP_Y 130
 #define PU_HLP_H 220
 static int pu_help_on = 0, pu_gal_bars = 0;   /* GL9: lisy galerie nakresleny */
+static int pu_hlp_h = PU_HLP_H;   /* FX293 (user 20.10.: „u infa v galerii at dole neni prazdne odsazeni“): vyska bloku = obsah; prehravac 220 (11 radku + vyvoj. udaje), galerie 16·radku + 20 */
 static int pl_gal_help = 0;   /* FX285: legenda ovladani galerie (INFO) */
 /* PU3 (08.10., user: „pozadi prvku je jen oramovani, ne jednotny podklad“): plochu po nakresleni neco smaze (zustane jen pozadi textu)
  * ⇒ kazdych 200 ms dobarvit JEN prazdne pixely (COLOR_EMPTY) na TB — texty se neprekresluji ⇒ zadne blikani. PU4: i blok napovedy. */
@@ -2569,7 +2576,7 @@ static void pu_fill_holes_c(int x0, int y0, int w, int h, int col)
     uint8_t *bv = bmp_vram(); if (!bv) return;
     for (int y = y0; y < y0 + h; y++) { uint8_t *r = bv + y * BMPPITCH; for (int x = x0; x < x0 + w; x++) if (r[x] == COLOR_EMPTY) r[x] = (uint8_t)col; }
 }
-static void pu_help_hide(void) { if (pu_help_on) { pu_help_on = 0; bmp_fill(COLOR_EMPTY, PU_HLP_X, PU_HLP_Y, PU_HLP_W, PU_HLP_H); } }
+static void pu_help_hide(void) { if (pu_help_on) { pu_help_on = 0; bmp_fill(COLOR_EMPTY, PU_HLP_X, PU_HLP_Y, PU_HLP_W, pu_hlp_h); } }
 /* PU4 (user: misto „real time / all frames“ ikona play/pause, velka jako maly text): 12 px vysoka (= FONT_SMALL), 10 px siroka, stred cx.
  * k: 1 play (trojuhelnik), 2 pause (2 sloupky), 3 stop (ctverec, konec klipu), 0 nic. Kresli jen pixely ikony (bez mazani) ⇒ bez blikani. */
 /* PU10: plne trojuhelnicky sipek (napoveda misto < > ^ v): d 0 vlevo, 1 vpravo (5×9), 2 nahoru, 3 dolu (9×5); x,y = levy horni roh radku textu (12 px) */
@@ -2658,7 +2665,7 @@ static void pl_draw(uint32_t now)
                            * Texty se prekresluji bez mazani (driv pl_bars_clear kazdou 1 s = blik), lisa jen pri vstupu + dopln. der. */
         static uint32_t lt = 0, lh = 0; static char lk[200]; static int lselm = -1;
         if (!pu_gal_bars) { pu_gal_bars = 1; bmp_fill(TB, 0, 0, 720, PU_TOP_H); bmp_fill(COLOR_EMPTY, 0, PU_TOP_H, 720, PU_GTOP_H - PU_TOP_H); bmp_fill(COLOR_EMPTY, 0, 480 - PU_BOT_H, 720, PU_BOT_H); lk[0] = 0; lselm = -1; gal_bk2[0] = 0; }   /* FX284: dole nic; FX285: nahore zase 1 radek; FX288: ve 3x3 dole lista info */
-        if (now - lh >= 200u) { lh = now; pu_fill_holes(0, 0, 720, PU_TOP_H); if (gal_fh()) pu_fill_holes(0, 480 - PU_TOP_H, 720, PU_TOP_H); if (pu_help_on) { pu_hb_pal(); pu_fill_holes_c(PU_HLP_X, PU_HLP_Y, PU_HLP_W, PU_HLP_H, PU_HB); } }
+        if (now - lh >= 200u) { lh = now; pu_fill_holes(0, 0, 720, PU_TOP_H); if (gal_fh()) pu_fill_holes(0, 480 - PU_TOP_H, 720, PU_TOP_H); if (pu_help_on) { pu_hb_pal(); pu_fill_holes_c(PU_HLP_X, PU_HLP_Y, PU_HLP_W, pu_hlp_h, PU_HB); } }
         int n = ser_nmlv, sel = pl_gal_sel < n ? pl_gal_sel : 0; char ib[64], nb[48], k[200];
         if (n) { ser_mlv_t *m = &ser_mlv[sel]; int sx = gal_sx(m->xr, m->yr); char ar[28]; gal_klabel(ar, sizeof(ar), m, sx);   /* FX282: + K */
             if (m->xr && m->yr) snprintf(ib, sizeof(ib), "%dx%d  %s  %d MB%s", (int)m->xr * sx, (int)m->yr, ar, (int)(m->size >> 20), m->span ? " +SD" : "");
@@ -2687,9 +2694,10 @@ static void pl_draw(uint32_t now)
                 static const char * const sa[6] = { "mark / unmark", "all / none", "delete marked", "done (end select)", "play clip", "legend on / off" };
                 static uint32_t lht = 0;
                 const int x0 = PU_HLP_X + 16, xa = x0 + 15 * 8, y0 = PU_HLP_Y + 12, full = !pu_help_on || hsel != pl_gal_selm || bk != pl_badge_key;
-                if (full) { pu_help_on = 1; hsel = pl_gal_selm; pu_hb_pal(); bmp_fill(PU_HB, PU_HLP_X, PU_HLP_Y, PU_HLP_W, PU_HLP_H); }   /* FX286: krytejsi pozadi */
+                const int nr = pl_gal_selm ? 6 : 11, hh = 16 * nr + 20;   /* FX293: 12 px nad 1. a pod poslednim radkem (FONT_SMALL 12 px, krok 16) — 196 / 116 px misto 220 */
+                if (full) { if (pu_help_on && pu_hlp_h > hh) { bmp_fill(COLOR_EMPTY, PU_HLP_X, PU_HLP_Y + hh, PU_HLP_W, pu_hlp_h - hh); pl_badge_key = 0xFFFFFFFFu; }   /* mensi blok (SELECT) ⇒ zbytek smazat, popisky dlazdic pod nim znovu */
+                    pu_help_on = 1; hsel = pl_gal_selm; pu_hlp_h = hh; pu_hb_pal(); bmp_fill(PU_HB, PU_HLP_X, PU_HLP_Y, PU_HLP_W, hh); }   /* FX286: krytejsi pozadi */
                 if (full || now - lht >= 1000u) { lht = now;   /* staticky text: pri zmene / 1× za s */
-                    const int nr = pl_gal_selm ? 6 : 11;
                     for (int r = 0; r < nr; r++) {
                         bmp_printf(FONT(FONT_SMALL, FG, PU_HB), x0, y0 + r * 16, "%s", pl_gal_selm ? sk[r] : hk[r]);
                         bmp_printf(FONT(FONT_SMALL, DIM, PU_HB), xa, y0 + r * 16, "%s", pl_pad(pl_gal_selm ? sa[r] : ha[r], 32));
@@ -2726,7 +2734,7 @@ static void pl_draw(uint32_t now)
     if (!vis) return;
     {   static uint32_t lh = 0; if (now - lh >= 200u) { lh = now;   /* PU3 */
             pu_fill_holes(0, 0, 720, PU_TOP_H); pu_fill_holes(0, 480 - PU_BOT_H, 720, PU_BOT_H);
-            if (pu_help_on) { pu_hb_pal(); pu_fill_holes_c(PU_HLP_X, PU_HLP_Y, PU_HLP_W, PU_HLP_H, PU_HB); } } }
+            if (pu_help_on) { pu_hb_pal(); pu_fill_holes_c(PU_HLP_X, PU_HLP_Y, PU_HLP_W, pu_hlp_h, PU_HB); } } }
     /* nahore — 1 radek: PU4 (user) vlevo info o klipu, vpravo nazev + poradi, oboje malym pismem; pri prehravani tlumene barvy */
     int playing = !pl_pause && !pl_switching && !pl_loading;
     int idle = playing && now - pl_key_t > 2500u;   /* PL18: po chvili bez klaves jeste tlumeneji */
@@ -2748,7 +2756,7 @@ static void pl_draw(uint32_t now)
         static const char * const ha[11] = { "pause / play", "frame (hold = fast)", "previous / next clip", "-5 s / +5 s", 0, 0, 0, "OSD: basic, + help, auto hide", "gallery", "delete clip", "exit" };
         const int x0 = PU_HLP_X + 16, xa = x0 + 15 * 8, y0 = PU_HLP_Y + 12;
         static int lkey = -1; static uint32_t lt = 0; int key = pl_rt | (pl_loop << 1) | (pl_mute << 2), full = 0;
-        if (!pu_help_on) { pu_help_on = 1; pu_hb_pal(); bmp_fill(PU_HB, PU_HLP_X, PU_HLP_Y, PU_HLP_W, PU_HLP_H); full = 1; }   /* FX286: krytejsi pozadi */
+        if (!pu_help_on) { pu_help_on = 1; pu_hlp_h = PU_HLP_H; pu_hb_pal(); bmp_fill(PU_HB, PU_HLP_X, PU_HLP_Y, PU_HLP_W, PU_HLP_H); full = 1; }   /* FX286: krytejsi pozadi */
         if (full || key != lkey || now - lt >= 1000u) {   /* staticky text: jen pri zmene / 1× za s (kdyby ho neco smazalo) */
             lkey = key; lt = now;
             for (int i = 0; i < 11; i++) {
