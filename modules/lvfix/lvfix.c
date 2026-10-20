@@ -748,7 +748,7 @@ static volatile uint32_t cpk_p = 0, cpk_run = 0;
 /* FX261 JAS (research_2026_10_19_jas_rec, fork): za REC odbocka 0x10 ⇒ nahled 0,65× [M FX157] ⇒ zisk SSLT C0F42748 (0x400 = 1,0; za Shrekem, RAW pro MLV netknuty)
  * = round(0x400·g_reg) v REC rezimu O4, zpet pri odchodu. Kalibracni ABAB po klipech (liche ON, sude OFF); pasivne Y bloku A developu (mrizka 16×16):
  * prumer + tma (prumer 8 nejnizsich) — 24 sn. pred REC vs sn. 48–72 za REC. Paka jas_ab (.data) 0 = nikdy nepsat. */
-static volatile uint32_t __attribute__((used, section(".data"))) jas_ab = 3;   /* FX270: 3 = liche klipy 42748 = 0x380, sude nic (cista zakladna pred REC rezimem) */   /* FX263: 2 = test ucinku (klip 1 42748 = 0x800 ×2, klip 3 42744 = +1 EV, 2/4 nic); 1 = g_reg ABAB (FX261/262 [M]: g 1,112, ON 0,938 / OFF 0,974 ⇒ nerozhodne) */
+static volatile uint32_t __attribute__((used, section(".data"))) jas_ab = 0;   /* FX275: 0 (FX272 [M] ON 0,935 = OFF 0,935 ⇒ 42748 bez ucinku na merenem Y) */   /* FX270: 3 = liche klipy 42748 = 0x380, sude nic (cista zakladna pred REC rezimem) */   /* FX263: 2 = test ucinku (klip 1 42748 = 0x800 ×2, klip 3 42744 = +1 EV, 2/4 nic); 1 = g_reg ABAB (FX261/262 [M]: g 1,112, ON 0,938 / OFF 0,974 ⇒ nerozhodne) */
 static volatile uint32_t jas_sv44 = 0, jas_arm = 0;
 static volatile uint32_t jas_g = 0, jas_on = 0, jas_w = 0, jas_sv = 0, jas_rb = 0, jas_klip = 0, jas_n = 0, jas_rst = 0, jas_want = 0;
 static volatile uint32_t jy_pre[24], jy_pret[24], jy_pn = 0, jy_ym = 0, jy_tm = 0, jy_recn = 0, jy_rs = 0, jy_rt = 0, jy_rk = 0, jy_ps = 0, jy_pt = 0, jy_pk = 0;
@@ -11471,7 +11471,7 @@ static const char *r0_rec_no(void)   /* NULL = REC v 1x1 povolen; jinak hlaska (
     const uint32_t a = x5_act();
     const int c35 = (a == 0u && &crop_preset_index && crop_preset_index == 5 && lv_dispsize == 5) ? 1 : 0;   /* 3.5K Centre */
     if (r0_np && a == 1641u) { if (!mlvl_rec_cf()) return "1x1 REC test: needs CF card (RAW video: Preferred card OFF/CF)"; r0_np_now = 1u; return 0; }   /* FX270: 2K bez nahledu */
-    if (a != 1635u && a != 1637u && !c35 && !(r5_on && R5_SET(a))) return "1x1 REC: use Preview Full REC (or Fast / Half; 3.5K: Centre)";   /* FX247: Full 1639 ne */   /* FX237: + Full REC 1643 */   /* FX232: + Full 1639 (R5) */
+    if (a != 1635u && a != 1637u && !c35 && !(r5_on && R5_SET(a))) return "1x1 REC: use Preview Full (or Fast / Half; 3.5K: Centre)";   /* FX247: Full 1639 ne */   /* FX237: + Full REC 1643 */   /* FX232: + Full 1639 (R5) */
     if (!mlvl_rec_cf()) return "1x1 REC test: needs CF card (RAW video: Preferred card OFF/CF)";
     if (R5_SET(a)) {   /* FX249: Full REC (K5 1643 / 3.5K 1803) — REC s nahledem podle rozpoctu komprese, ne podle pomeru (FX239–FX247: jen h·100 ≤ w·45 = 2.39/2.35) */
         const uint32_t rq = (&crop_x5_rec_req && crop_x5_rec_req) ? (uint32_t)crop_x5_rec_req : 0u;
@@ -11479,9 +11479,9 @@ static const char *r0_rec_no(void)   /* NULL = REC v 1x1 povolen; jinak hlaska (
         const uint32_t tc = 1800u + (rw * rh / 1000u) * 517u / 100u;   /* T_c [M FX214 model; FX243 2.39 25,2 / FX245 3.5K 29,0 / FX247 16:9 32,8 ms] */
         const uint32_t shortr = (a == 1803u || rh <= 1400u || (a == 1643u && crop_rec_ycut() > 0)) ? 1u : 0u;   /* FX265: + 16:9 3K/2.8K/2.5K se zkracenym ctenim (crop_rec) */
         const uint32_t rde = shortr ? 8400u : 9000u;   /* konec RD: se zkracenym ctenim ≤ 8,4 ms [M FX247], plne cteni ≤ 8,9 [M FX246 16:9] */
-        if (!rw || !rh) return "Full REC: recording size unknown - reopen LiveView";
-        if (!shortr && !(r5_es && es_ok && r5_es169)) { if (r0_np) { r0_np_now = 1u; return 0; } return "Full REC: 16:9 cannot record with live preview yet.\nUse Preview Fast (no live preview while recording)."; }   /* FX270: 3.3K 16:9 bez nahledu */   /* FX262: FX260 [M] 2.8K 16:9 chyb 117 (model 35,7 ms), 3K 16:9 chyb 18 — plne cteni 1896 r. (bez zkraceni jako 2.39/2.35/3.5K) ⇒ zpet jen 2.39/2.35 */
-        if (rde + tc + tc / 32u > r5_ttlmax && !(r5_es && es_ok && r5_es169)) return "Full REC: this size is too large to record with preview.\nUse Preview Fast (no live preview while recording).";   /* FX249: 3.3K 16:9 (42,8 ms) */
+        if (!rw || !rh) return "Full: recording size unknown - reopen LiveView";
+        if (!shortr && !(r5_es && es_ok && r5_es169)) { if (r0_np) { r0_np_now = 1u; return 0; } return "Full: 16:9 cannot record with live preview yet.\nUse Preview Fast (no live preview while recording)."; }   /* FX270: 3.3K 16:9 bez nahledu */   /* FX262: FX260 [M] 2.8K 16:9 chyb 117 (model 35,7 ms), 3K 16:9 chyb 18 — plne cteni 1896 r. (bez zkraceni jako 2.39/2.35/3.5K) ⇒ zpet jen 2.39/2.35 */
+        if (rde + tc + tc / 32u > r5_ttlmax && !(r5_es && es_ok && r5_es169)) return "Full: this size is too large to record with preview.\nUse Preview Fast (no live preview while recording).";   /* FX249: 3.3K 16:9 (42,8 ms) */
     }
     return 0;
 }

@@ -3198,20 +3198,20 @@ typedef struct { const char * name; int ai; const char * as; int h; int x5w; int
 /* FX191 (user 16.10.: „ostatni mody do Crop mood, rovnou rozliseni, cropy“): 3.3K a 3K = cteni 3.3K x5 (crop_rec 33K), zaznam = vycentrovany orez mlv_lite (sirka + pomer);
  * 2K = totez cteni + sada 1641 (plny nahled 1:1, kazdy radek); 3.5K = CENTER_Z x5 (nahled zatim nativni stred). Vyska = calc_res_y mlv_lite (sirka·den/num + 1, suda). */
 static const cm_p11_t cm_p11t[] = {   /* FX192: poradi = CHOICES polozky Preset 1x1 (index = ulozeny cm_p11; 0 = 3.3K 16:9 beze zmeny) */
-    { "3.3K 16:9", 10, "16:9", 1836, 1635, 3264, 11, "5796", 3, "full frame (Preview: Fast / Full / Half / Full REC)" },
-    { "3.3K 2.39", 5, "2.39:1", 1366, 1635, 3264, 11, "5796", 3, "exact 2.39 framing (Preview: Fast / Full / Half / Full REC)" },
-    { "3.3K 2.35", 6, "2.35:1", 1388, 1635, 3264, 11, "5796", 3, "exact 2.35 framing (Preview: Fast / Full / Half / Full REC)" },
-    { "3.5K 2.39", 5, "2.39:1", 1472, 1795, 3520, 9, "3520", 5, "exact 2.39 framing (Preview: Centre / Fast / Full / Full REC)" },   /* CZ1/CZ3: sada 1795 / 1799 podle Preview (cm_35p) */
-    { "3.5K 2.35", 6, "2.35:1", 1498, 1795, 3520, 9, "3520", 5, "exact 2.35 framing (Preview: Centre / Fast / Full / Full REC)" },
-    { "3K 16:9", 10, "16:9", 1728, 1635, 3072, 8, "3072", 3, "exact 3K framing (Preview: Fast / Full / Half / Full REC)" },
-    { "3K 2.39", 5, "2.39:1", 1286, 1635, 3072, 8, "3072", 3, "exact 3K 2.39 framing (Preview: Fast / Full / Half / Full REC)" },
-    { "3K 2.35", 6, "2.35:1", 1308, 1635, 3072, 8, "3072", 3, "exact 3K 2.35 framing (Preview: Fast / Full / Half / Full REC)" },
-    { "2.8K 16:9", 10, "16:9", 1620, 1635, 2880, 7, "2880", 3, "exact 2.8K framing (Preview: Fast / Full / Half / Full REC)" },
-    { "2.8K 2.39", 5, "2.39:1", 1206, 1635, 2880, 7, "2880", 3, "exact 2.8K 2.39 framing (Preview: Fast / Full / Half / Full REC)" },
-    { "2.8K 2.35", 6, "2.35:1", 1226, 1635, 2880, 7, "2880", 3, "exact 2.8K 2.35 framing (Preview: Fast / Full / Half / Full REC)" },
-    { "2.5K 16:9", 10, "16:9", 1440, 1635, 2560, 6, "2560", 3, "exact 2.5K framing (Preview: Fast / Full / Half / Full REC)" },
-    { "2.5K 2.39", 5, "2.39:1", 1072, 1635, 2560, 6, "2560", 3, "exact 2.5K 2.39 framing (Preview: Fast / Full / Half / Full REC)" },
-    { "2.5K 2.35", 6, "2.35:1", 1090, 1635, 2560, 6, "2560", 3, "exact 2.5K 2.35 framing (Preview: Fast / Full / Half / Full REC)" },
+    { "3.3K 16:9", 10, "16:9", 1836, 1635, 3264, 11, "5796", 3, "full frame (Preview: Fast / Half / Full)" },
+    { "3.3K 2.39", 5, "2.39:1", 1366, 1635, 3264, 11, "5796", 3, "exact 2.39 framing (Preview: Fast / Half / Full)" },
+    { "3.3K 2.35", 6, "2.35:1", 1388, 1635, 3264, 11, "5796", 3, "exact 2.35 framing (Preview: Fast / Half / Full)" },
+    { "3.5K 2.39", 5, "2.39:1", 1472, 1795, 3520, 9, "3520", 5, "exact 2.39 framing (Preview: Centre / Fast / Full)" },   /* CZ1/CZ3: sada 1795 / 1799 podle Preview (cm_35p) */
+    { "3.5K 2.35", 6, "2.35:1", 1498, 1795, 3520, 9, "3520", 5, "exact 2.35 framing (Preview: Centre / Fast / Full)" },
+    { "3K 16:9", 10, "16:9", 1728, 1635, 3072, 8, "3072", 3, "exact 3K framing (Preview: Fast / Half / Full)" },
+    { "3K 2.39", 5, "2.39:1", 1286, 1635, 3072, 8, "3072", 3, "exact 3K 2.39 framing (Preview: Fast / Half / Full)" },
+    { "3K 2.35", 6, "2.35:1", 1308, 1635, 3072, 8, "3072", 3, "exact 3K 2.35 framing (Preview: Fast / Half / Full)" },
+    { "2.8K 16:9", 10, "16:9", 1620, 1635, 2880, 7, "2880", 3, "exact 2.8K framing (Preview: Fast / Half / Full)" },
+    { "2.8K 2.39", 5, "2.39:1", 1206, 1635, 2880, 7, "2880", 3, "exact 2.8K 2.39 framing (Preview: Fast / Half / Full)" },
+    { "2.8K 2.35", 6, "2.35:1", 1226, 1635, 2880, 7, "2880", 3, "exact 2.8K 2.35 framing (Preview: Fast / Half / Full)" },
+    { "2.5K 16:9", 10, "16:9", 1440, 1635, 2560, 6, "2560", 3, "exact 2.5K framing (Preview: Fast / Half / Full)" },
+    { "2.5K 2.39", 5, "2.39:1", 1072, 1635, 2560, 6, "2560", 3, "exact 2.5K 2.39 framing (Preview: Fast / Half / Full)" },
+    { "2.5K 2.35", 6, "2.35:1", 1090, 1635, 2560, 6, "2560", 3, "exact 2.5K 2.35 framing (Preview: Fast / Half / Full)" },
     { "2K 16:9", 10, "16:9", 1080, 1641, 1920, 4, "1920", 3, "full frame 1:1, every row" },
 };   /* FX174: nahled Fast (1635) / Full res (1636 a1T) volbou „Preview“ (cm_fr) */   /* FX168 I1: sada V624 (1632×608, a1 = cely zaber od I2) */
 #define CM_P11_N ((int)(sizeof(cm_p11t) / sizeof(cm_p11t[0])))
@@ -3249,8 +3249,14 @@ volatile int crop_cm_norec = 0;   /* FX191: 1x1 Crop mood ⇒ lvfix blokuje REC 
 /* BPP1 (16.10.2026): Crop mood 3x3 = crop_rec bez presetu ⇒ analogove snizeni (ADTG 888x za REC) se neaplikuje; Bit depth se tu splni
  * digitalnim ziskem mlv_lite (odbocka 0x12 + SHAD 08030, jako ML „12-bit lossless“ [M klipy M10 white 5586]). Hodnota = cilove bity (0 = 14). */
 volatile int crop_cm_ldbits = 0;
+/* FX275 (user 20.10. „Full stranou, nahradit aktualnim Full REC, 3 hodnoty; casem jen Full“): Preview = Fast / Half / Full, kde Full = drivejsi Full REC (K5 1643, 3.5K 1803).
+ * Stara Full (O4 1639 / 3.5K 1799, nahled bez REC) zustava v kodu, jen mimo cyklus menu; ulozena hodnota se premapuje na Full. cm_oldfull 1 = stara volba zpet jako „Full (old)“. */
+static int cm_oldfull = 0;
+static void cm_norm(void) { if (!cm_oldfull) { if (cm_fr == 1) cm_fr = 3; if (cm_35p == 2) cm_35p = 3; } }
+static int cm_step(int v, int delta, const int *seq, int n) { int i = 0; while (i < n && seq[i] != v) i++; if (i >= n) i = 0; return seq[(i + (delta < 0 ? n - 1 : 1)) % n]; }
 static void cm_sync(void)
 {
+    cm_norm();   /* FX275 */
     zi_apply();   /* FX177 */
     crop_cm_norec = (cm_mode == 3 && !cm_play_ovr) ? 1 : 0;   /* FX191 */
     {   static const int ldb[5] = { 0, 8, 9, 10, 12 };   /* BPP1: bitdepth_cfg 0 14 b, 1 8, 2 9, 3 10, 4 12 */
@@ -3538,27 +3544,29 @@ static MENU_UPDATE_FUNC(cm_ar_update)   /* FX200 */
 static MENU_SELECT_FUNC(cm_fr_select)   /* FX174: Fast / Full res — zmena sady ⇒ restart LV po zavreni menu (crop_x5_w != crop_x5_w_req, jako preset) */
 {
     (void)priv; (void)delta;
-    if (cm_mode == 3 && CM_P11.x5w == 1795) { cm_35p = ((cm_35p > 3 ? 0 : cm_35p) + (delta < 0 ? 3 : 1)) % 4; cm_sync(); return; }   /* CZ1/CZ3: Centre → Fast → Full; FX244: → Full REC */
-    cm_fr = ((cm_fr > 3 ? 1 : cm_fr) + (delta < 0 ? 3 : 1)) % 4;   /* FX181: Fast → Full → Half; FX189: Full = O4 (1639); FX237: + Full REC (3 = K5 1643) */
+    static const int s35n[3] = { 0, 1, 3 }, s35o[4] = { 0, 1, 2, 3 }, sfrn[3] = { 0, 2, 3 }, sfro[4] = { 0, 1, 2, 3 };   /* FX275: Centre → Fast → Full / Fast → Half → Full */
+    cm_norm();
+    if (cm_mode == 3 && CM_P11.x5w == 1795) { cm_35p = cm_oldfull ? cm_step(cm_35p, delta, s35o, 4) : cm_step(cm_35p, delta, s35n, 3); cm_sync(); return; }   /* CZ1/CZ3: Centre → Fast → Full; FX244: → Full REC */
+    cm_fr = cm_oldfull ? cm_step(cm_fr, delta, sfro, 4) : cm_step(cm_fr, delta, sfrn, 3);   /* FX181: Fast → Full → Half; FX189: Full = O4 (1639); FX237: + Full REC (3 = K5 1643); FX275: bez stare Full */
     cm_sync();
 }
-static const char * cm_frch[4] = { "Fast", "Full", "Half", "Full REC" };   /* FX237 */
-static const char * cm_35ch[4] = { "Centre", "Fast", "Full", "Full REC" };   /* CZ1/CZ3; FX244: + Full REC (1803) */
+static const char * cm_frch[4] = { "Fast", "Full (old)", "Half", "Full" };   /* FX237; FX275: 3 = Full (K5), 1 = stara Full jen s cm_oldfull */
+static const char * cm_35ch[4] = { "Centre", "Fast", "Full (old)", "Full" };   /* CZ1/CZ3; FX244: + Full REC (1803); FX275: 3 = Full */
 static MENU_UPDATE_FUNC(cm_fr_update)
 {
     if (cm_mode == 3 && CM_P11.x5w == 1795) {   /* CZ1: 3.5K — vlastni volba (cm_35p), tataz polozka */
         entry->priv = &cm_35p; entry->choices = cm_35ch;
         MENU_SET_VALUE("%s", cm_35ch[(unsigned)cm_35p < 4u ? cm_35p : 0]);
         MENU_SET_ENABLED(1);
-        MENU_SET_HELP("%s", cm_35p == 3 ? "Full REC: whole frame, every 5th row (lighter) - preview stays on while recording." : cm_35p == 0 ? "Centre: centre 1:1 (focus check), records normally." : "Fast / Full: preview only, no recording - use Full REC (or Centre).");   /* FX244; FX249: REC v kazde volbe */
+        MENU_SET_HELP("%s", cm_35p == 3 ? "Full: whole frame, every 5th row (lighter) - preview stays on while recording." : cm_35p == 0 ? "Centre: centre 1:1 (focus check), records normally." : "Fast: preview only, no recording - use Full (or Centre).");   /* FX244; FX249: REC v kazde volbe; FX275: Full REC → Full */
         if (crop_x5_w != crop_x5_w_req || crop_x5_rec != crop_x5_rec_req) MENU_SET_RINFO("on LV restart");
         return;
     }
     entry->priv = &cm_fr; entry->choices = cm_frch;
-    MENU_SET_VALUE("%s", cm_fr == 3 ? "Full REC" : cm_fr == 2 ? "Half" : cm_fr ? "Full" : "Fast");
-    MENU_SET_HELP("%s", cm_fr == 3 ? "Full REC: whole frame, every 5th row - preview stays on while recording (3.3K 16:9: no)."   /* FX249: co dela REC v kazde volbe; FX262: 16:9 ne; FX265: 3K/2.8K/2.5K 16:9 ano (zkracene cteni) */
+    MENU_SET_VALUE("%s", cm_fr == 3 ? "Full" : cm_fr == 2 ? "Half" : cm_fr ? "Full (old)" : "Fast");   /* FX275 */
+    MENU_SET_HELP("%s", cm_fr == 3 ? "Full: whole frame, every 5th row - preview stays on while recording (3.3K 16:9: no preview while recording)."   /* FX249: co dela REC v kazde volbe; FX262: 16:9 ne; FX265: 3K/2.8K/2.5K 16:9 ano (zkracene cteni); FX270: 3.3K 16:9 REC bez nahledu */
                         : cm_fr == 2 ? "Half: centre 1:1. While recording: partial live view only."
-                        : cm_fr ? "Full: whole frame, full resolution. No recording - use Full REC." : "Fast: whole frame, jagged edges. While recording: partial live view only.");   /* FX189; FX237: 3 = Full REC (K5) */
+                        : cm_fr ? "Full (old): whole frame, full resolution. No recording - use Full." : "Fast: whole frame, jagged edges. While recording: partial live view only.");   /* FX189; FX237: 3 = Full REC (K5); FX275: 3 = Full */
     if (cm_mode == 3 && CM_P11.x5w == 1641) { MENU_SET_VALUE("Full 1:1"); MENU_SET_ENABLED(0); MENU_SET_WARNING(MENU_WARN_ADVICE, "2K: full frame 1:1, every row (no choice needed)."); return; }   /* FX191 */
     if (cm_mode != 3 || !CM_P11.x5w) { MENU_SET_ENABLED(0); MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Only for Crop mood 1x1 (3.3K / 3K presets)."); return; }
     MENU_SET_ENABLED(1);
@@ -3710,7 +3718,7 @@ static struct menu_entry cm_menu[] =
             { .name = "Preview",      .priv = &cm_fr,     .max = 3, .select = cm_fr_select, .update = cm_fr_update, .icon_type = IT_DICE,   /* FX237: + Full REC */
               .choices = cm_frch,   /* CZ1: ve 3.5K update prepne na cm_35ch / cm_35p */
               .help = "Full-frame preview. Fast: whole frame every frame (24 fps), fine detail skipped (jagged edges).",
-              .help2 = "Full: sharp whole frame 24 fps. Half: centre 1:1. Full REC: whole frame, every 5th row (lighter, for recording)." },   /* FX185; FX189: Full = O4 */   /* FX174; FX175 Full res → Full */
+              .help2 = "Full: whole frame, every 5th row, preview also while recording. Half: centre 1:1." },   /* FX185; FX189: Full = O4 */   /* FX174; FX175 Full res → Full */   /* FX275: Full = drivejsi Full REC */
 #if CROP_X5_TESTMENU   /* FX175: testovaci polozky jen ve vyvojovem buildu */
             { .name = "X5T1 preview width", .priv = &cm_x5w, .max = 27, .choices = CHOICES("native", "1904 (test)", "2048 (test)", "3264 (test)", "3264 tile R", "3264 tiles", "tile 0-shift", "tile out-shift", "tile R window", "tiles window", "tiles sync", "tiles 2buf", "tiles copy", "3264 dev 2:1", "V0a pyr L", "V0a pyr R", "V0b passive", "V0b 2 jobs", "V0a L+AB", "V0b 1-shot", "V0a R+AB", "V0b pas+AB", "V0b dly 1x", "V0b dly", "L1 base", "L1 base B", "L1 1620", "L1 1600"), .update = cm_x5w_update,
               .select = cm_x5w_select, .icon_type = IT_DICE, .help = "TEST: wider 3.3K preview." },   /* X5T1 */
