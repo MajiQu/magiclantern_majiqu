@@ -4125,12 +4125,20 @@ static void cm_ov_stop(void)
  * sviti, GUI rezim se nemeni, menu zustava ⇒ mlv_lite ukaze SKUTECNE nove rozliseni (user test CM33: funguje).
  * CM11 (zoom bounce ⇒ rozpad) bezel pred PL79 (lvfix aktivni behem restartu); ted hradlo crop_lv_target. */
 static int cm_quiet = 0;                           /* PX2: prehravac kresli vlastni „Loading“ ⇒ bez prekryvu a bez cekani pro mlv_lite */
+/* FX298 C1 (memory research_2026_10_21_fx298/NAVRH.md §C): pred restartem misto pevnych 300 ms pockat, az ctl_task lvfix zpracuje novy crop_lv_target
+ * (lvfix_ctl_n +2 = cela smycka lvfix_off_tick/native_tick/ctl_apply po zapisu; PL79: restart 1x3 → 3x3 s aktivnim lvfix ⇒ stojici displej), min 40 / max 300 ms.
+ * Jen cil NE-1x3 (odchod z 1x3, 1x1 ↔ 3x3); vstup do 1x3 dal 300 ms (priprava PL82 / zbrojeni sady). 0 = vzdy 300. */
+extern volatile uint32_t __attribute__((weak)) lvfix_ctl_n;
+static volatile int __attribute__((used, section(".data"))) cm_hs = 1;
+static uint32_t cm_hs_ms = 0, cm_hs_n = 0;
+/* FX298 A (lvplay weak): pocet dokoncenych vstupu do x5 v pollingu (za set_lv_zoom 5) a cas posledniho ⇒ lvplay pozna cil 1x1 bez 3× 6804 po 100 ms */
+volatile uint32_t crop_x5e_n = 0, crop_x5e_t = 0;
 /* FX297 E1 (research_2026_10_20_sensor_switch R2 E1, pasivni): osa zoom bounce. crop_e1[0] = poradi (vypisuje lvfix), casy v ms od req5 +1 (0 = nevideno):
  * [2] ack5 (navrat prop_request_change_wait 5) [3] 1. lv_dispsize 5 [4] 1. zmena 6804 [5] 1. zmena stavu EvfState [6] sekvence stavu (4 b/stav) [7] req1 [8] ack1
  * [9] 1. lv_dispsize 1 po req1 [10] 1. zmena 6804 po req1 [11] 6804 pred req5 [12] posledni vzorek 6804 [13] b0 tichy (cm_quiet), b1 EvfState overen, b16+ vzorku
- * [14] stav EvfState pred req5 [15] konec vzorkovani. Vzorky po ~5 ms JEN uvnitr stavajicich cekani (100 ms mezi pozadavky, 300 ms po ack1 bez cm_quiet), cekani
+ * [14] stav EvfState pred req5 [15] konec vzorkovani. FX298: [16..23] cas k-te zmeny stavu Evf (k-ty nibble [6]), [24] handshake C1 ms +1 (0 = pevnych 300), [25] smycek ctl lvfix. Vzorky po ~5 ms JEN uvnitr stavajicich cekani (100 ms mezi pozadavky, 300 ms po ack1 bez cm_quiet), cekani
  * ohranicene casem (stejna delka jako msleep). EVF_STATE = *(0x25F1C) [R2 §2], current_state +0x1C (ML state-object.h), overeni jmenem „Evf…“ (+4). */
-volatile uint32_t crop_e1[16] = { 0 };   /* inicializovane: bez COMMON symbolu */
+volatile uint32_t crop_e1[32] = { 0 };   /* inicializovane: bez COMMON symbolu */
 static uint32_t e1_t0 = 0, e1_evo = 0, e1_evl = 0, e1_seqn = 0, e1_r6m = 0;
 static uint32_t e1_evf_obj(void)
 {
@@ -4149,14 +4157,15 @@ static void e1_wait(int ph, uint32_t ms)   /* misto msleep(ms): vzorky po ~5 ms,
         const uint32_t dt = e1_dt(), r6 = (uint32_t)shamem_read(0xC0F06804u);
         if (!ph) { if (!crop_e1[3] && lv_dispsize == 5) crop_e1[3] = dt; if (!crop_e1[4] && r6 != crop_e1[11]) crop_e1[4] = dt; }
         else { if (!crop_e1[9] && lv_dispsize == 1) crop_e1[9] = dt; if (!crop_e1[10] && r6 != e1_r6m) crop_e1[10] = dt; }
-        if (e1_evo) { const uint32_t st = MEM(e1_evo + 0x1Cu) & 0xFu; if (st != e1_evl) { e1_evl = st; if (!crop_e1[5]) crop_e1[5] = dt; if (e1_seqn < 8u) { crop_e1[6] |= st << (4u * e1_seqn); e1_seqn++; } } }
+        if (e1_evo) { const uint32_t st = MEM(e1_evo + 0x1Cu) & 0xFu; if (st != e1_evl) { e1_evl = st; if (!crop_e1[5]) crop_e1[5] = dt; if (e1_seqn < 8u) { crop_e1[6] |= st << (4u * e1_seqn); crop_e1[16u + e1_seqn] = dt; e1_seqn++; } } }   /* FX298: + cas kazde zmeny */
         crop_e1[12] = r6; crop_e1[13] += 0x10000u;
         msleep(5);
     } while ((uint32_t)get_ms_clock() - tw < ms);
 }
 static void e1_begin(void)
 {
-    for (int i = 1; i < 16; i++) crop_e1[i] = 0;
+    for (int i = 1; i < 32; i++) crop_e1[i] = 0;
+    crop_e1[24] = cm_hs_ms; crop_e1[25] = cm_hs_n;   /* FX298 C1 (zmereno pred e1_begin) */
     e1_t0 = (uint32_t)get_ms_clock(); e1_evo = e1_evf_obj(); e1_seqn = 0;
     crop_e1[11] = (uint32_t)shamem_read(0xC0F06804u);
     e1_evl = e1_evo ? (MEM(e1_evo + 0x1Cu) & 0xFu) : 0u; crop_e1[14] = e1_evo ? e1_evl : 0xFFu;
@@ -4169,7 +4178,12 @@ static void cm_lv_apply_menu(void)
     if (!cm_quiet) cm_ov_start(1);                 /* + zamek klaves (cm_ov_on) */
     else canon_gui_disable_front_buffer(0);
     crop_lv_target = crop_preset_index;            /* CM19: lvfix se prepne ted (50 ms tick), pod prekryvem */
-    msleep(300);
+    if (cm_hs && &lvfix_ctl_n && crop_preset_index != 1) {   /* FX298 C1: handshake s ctl_task lvfix misto 300 ms (jen cil NE-1x3) */
+        const uint32_t n0 = lvfix_ctl_n, th = (uint32_t)get_ms_clock();
+        msleep(40);
+        while (lvfix_ctl_n - n0 < 2u && (uint32_t)get_ms_clock() - th < 300u) msleep(10);
+        cm_hs_ms = (uint32_t)get_ms_clock() - th + 1u; cm_hs_n = lvfix_ctl_n - n0;
+    } else { msleep(300); cm_hs_ms = 0; cm_hs_n = 0; }
     if (lv && !RECORDING)
     {
         for (int i = 0; i < 40 && &lvfix_te2w && (lvfix_te2w != (uint32_t)crop_x5_w_req || (&lvfix_te2rec && lvfix_te2rec != (uint32_t)crop_x5_rec_req)); i++) msleep(10);   /* FX197 R5: te2 radky pred re-initem */
@@ -4654,6 +4668,7 @@ if (CROP_PRESET_MENU == CROP_PRESET_1x3 || CROP_PRESET_MENU == CROP_PRESET_anamo
         gui_uilock(UILOCK_NONE);
         info_led_off();
         set_lv_zoom(5);
+        crop_x5e_n++; crop_x5e_t = (uint32_t)get_ms_clock();   /* FX298 A: vstup do x5 dokoncen (lvplay cil 1x1) */
     }
     return CBR_RET_CONTINUE;
 }

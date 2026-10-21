@@ -1494,6 +1494,9 @@ static volatile uint32_t __attribute__((used, section(".data"))) a1a_rawg = 2;
 /* FX297 (PLWAIT FX295 [M]: PLAY v zivem 1x1 → START 1x1 1592–1669 ms = A1 STOP „duvod 4“ z klavesy + novy settle 1000; prehravac se pripojuje k BEZICIMU a1 (x5_attach 2)):
  * PLAY, kterou spolkne lvplay (lvplay_takes_play — start / zruseni prehravace, pod Loading), Canon LV neukonci ⇒ a1 nezastavovat. 0 = FX296 (stop na kazde PLAY). */
 static volatile uint32_t __attribute__((used, section(".data"))) a1k_play = 1;
+/* FX298 D-ST (NAVRH: duvod settle 1000 v kodu ani pameti nenalezen, R1 #2): 1 = ABAB — lichy start a1 (2., 4., …) s klidem 400 ms, sudy s a1a_settle. 0 = vzdy a1a_settle. */
+static volatile uint32_t __attribute__((used, section(".data"))) a1a_sab = 1;
+static volatile uint32_t a1a_sset = 1000;   /* klid pouzity pro posledni start (radek A1 ON) */
 static volatile uint32_t a1k_pn = 0;   /* PLAY prevzata lvplay bez stopu a1 */
 extern int __attribute__((weak)) lvplay_takes_play(void);
 #define A1A_OFF 0u
@@ -3068,6 +3071,9 @@ static void a1a_tick(uint32_t now);   /* FX170 I2: automat a1 (definice u enginu
 static void a1c_tick(uint32_t now);   /* FX296: cerny kryt zive faze do startu a1 (definice za a1a_tick) */
 static void fx297_tick(uint32_t now);   /* FX297: znacky E1/E2 (definice za fire_healthy) */
 volatile int lvfix_a1cover = 0;   /* FX296: kryt plati ⇒ lvplay / bs_end nemazou BMP do pruhledna (lvplay: weak extern) */
+volatile int lvfix_nobnc = 0;   /* FX298 D-SE (lvplay weak): pred stream_end — hned nasleduje PB6 nebo restart PX6 do NE-1x3 rezimu ⇒ ser_var_end bez lv_bounce (nuluje ser_var_end) */
+volatile uint32_t lvfix_ctl_n = 0;   /* FX298 C1 (crop_rec weak): kopie ctl_loops — handshake „ctl_task zpracoval novy crop_lv_target“ misto pevnych 300 ms pred restartem */
+static uint32_t fx298_nbn = 0;   /* FX298: stream_end bez bounce */
 static volatile uint32_t __attribute__((used, section(".data"))) a1c_on = 1;   /* FX296 paka (0 = FX295) */
 static uint32_t a1c_t0 = 0, a1c_cap = 0, a1c_n = 0, a1c_rd = 0, a1c_last = 0, a1c_ncap = 0;   /* FX296: epizoda, strop, citace, posledni doba krytu */
 static void x5at_tick(void)   /* rl_task (m0_tick) */
@@ -4235,8 +4241,15 @@ static inline int fire_healthy(void)
     return pset_armed && decl_gate() && dv_s_full >= FIRE_FULL_MIN && dv_lastrows >= LM->rows_full && dv_lastrows != 0xFFFFu && !wd_frozen
         && pyr_bad_s < PYR_BAD_SEC;   /* FX56; FX64: jen TRVALE opakovani (>= 3 s v kuse) — kratke vypadky pri zatezi (ukladani po REC, vypis na kartu) ne */
 }
+/* FX298 B (export, lvplay weak): FIRE nabity a zivy + poslednich n snimku developu plnych v rade (E2 citac STOP haku) + snimek v poslednich 100 ms
+ * (stara rada z doby pred restartem behem mezery neplati). Doplnek fire_healthy (ten dal rozhoduje boot screen a obnovu po REC). */
+int lvfix_fire_run_ok(int n)
+{
+    return pset_armed && decl_gate() && !wd_frozen && pyr_bad_s < PYR_BAD_SEC && dv_lastrows >= LM->rows_full && dv_lastrows != 0xFFFFu
+        && n > 0 && e2f_run >= (uint32_t)n && (uint32_t)get_us_clock() - e2f_tl < 100000u;
+}
 /* FX297: radky E1 (osa zoom bounce z crop_rec cm_lv_apply_menu) a E2 (FIRE po snimcich) do BOOTFIX — vlastni strop 40, ne za REC, po vypinaci nic. */
-extern volatile uint32_t __attribute__((weak)) crop_e1[16];   /* crop_rec FX297 E1: [0] poradi, casy od req5 +1 (0 = nevideno) — popis u crop_e1 */
+extern volatile uint32_t __attribute__((weak)) crop_e1[32];   /* crop_rec FX297 E1: [0] poradi, casy od req5 +1 (0 = nevideno) — popis u crop_e1 */
 static uint32_t fx297_nlog = 0, e2f_epl = 0, e2f_fire = 0, e2f_th = 0, e2f_done = 0, e1_gen = 0;
 static void fx297_put(const char *b)
 {
@@ -4247,7 +4260,7 @@ static void fx297_put(const char *b)
 static void fx297_tick(uint32_t now)   /* rl_task (x5at_tick) */
 {
     if (fx_pwr_ev) return;
-    static char b[300];
+    static char b[440];
     if (e2f_ep != e2f_epl) { e2f_epl = e2f_ep; e2f_fire = lvfix_on ? 1u : 0u; e2f_th = 0; e2f_done = 0; }   /* nova epocha: rezim v 1. tiku */
     if (e2f_ep && !e2f_done) {
         const uint32_t tu = (uint32_t)get_us_clock(), el = (tu - e2f_t0) / 1000u;
@@ -4266,9 +4279,10 @@ static void fx297_tick(uint32_t now)   /* rl_task (x5at_tick) */
     if (&crop_e1[0] && crop_e1[0] != e1_gen) {
         e1_gen = crop_e1[0];
         #define E1V(i) (crop_e1[i] ? (int)crop_e1[i] - 1 : -1)
-        snprintf(b, sizeof(b), "t=%d FX297 E1 bounce #%d (tichy %d, evf ok %d): od req5 ack5 %d | ds5 %d 6804 %d evf %d ms (stavy %x, pred %d) | req1 %d ack1 %d | ds1 %d 6804 %d | 6804 %x -> %x | vzorku %d konec %d ms\n",
+        snprintf(b, sizeof(b), "t=%d FX297 E1 bounce #%d (tichy %d, evf ok %d): od req5 ack5 %d | ds5 %d 6804 %d evf %d ms (stavy %x, pred %d) | req1 %d ack1 %d | ds1 %d 6804 %d | 6804 %x -> %x | vzorku %d konec %d ms | FX298 casy stavu Evf %d %d %d %d %d %d | handshake %d ms smycek %d (0 = pevnych 300)\n",
                  (int)now, (int)e1_gen, (int)(crop_e1[13] & 1u), (int)((crop_e1[13] >> 1) & 1u), E1V(2), E1V(3), E1V(4), E1V(5), (unsigned)crop_e1[6], (int)crop_e1[14],
-                 E1V(7), E1V(8), E1V(9), E1V(10), (unsigned)crop_e1[11], (unsigned)crop_e1[12], (int)(crop_e1[13] >> 16), E1V(15));
+                 E1V(7), E1V(8), E1V(9), E1V(10), (unsigned)crop_e1[11], (unsigned)crop_e1[12], (int)(crop_e1[13] >> 16), E1V(15),
+                 E1V(16), E1V(17), E1V(18), E1V(19), E1V(20), E1V(21), E1V(24), (int)crop_e1[25]);
         #undef E1V
         fx297_put(b);
     }
@@ -7713,7 +7727,7 @@ static void ctl_task(void *unused)
          * a zhasina displej. Mereni dne: cim vic nase cinnost po vypinaci, tim jistejsi dioda (Card guard okno 18/18, jen hacky 0/3). */
         if (fx_pwr_ev) { msleep(50); continue; }
         sq_step(now);   /* FX81: i bez deinitu (shutreq nemusi nikdy prijit) */
-        ctl_loops++;
+        ctl_loops++; lvfix_ctl_n = ctl_loops;   /* FX298 C1: ++ PRED lvfix_off_tick ⇒ +2 = cela smycka s novym cilem */
         if (lv && IS13V((uint32_t)shamem_read(0xC0F06804u))) {
             if (!since) since = now ? now : 1;
             if (!ctl_since_first) ctl_since_first = since;
@@ -8609,7 +8623,7 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX99 cardguard %d okno %d", DBG(DBG_CARDGRD) ? 1 : 0, (int)fx_cg_window);
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | FX170 a1 automat %d settle %d ms tester autostart %d FX295 ceka na RAW %d (FX297 2 = soubezne) FX296 kryt %d FX297 PLAY bez stopu a1 %d", (int)a1a_en, (int)a1a_settle, (int)x5at_autoen, (int)a1a_rawg, (int)a1c_on, (int)a1k_play);
+    r += snprintf(b + r, n - r, " | FX170 a1 automat %d settle %d ms tester autostart %d FX295 ceka na RAW %d (FX297 2 = soubezne) FX296 kryt %d FX297 PLAY bez stopu a1 %d FX298 settle ABAB 400 %d", (int)a1a_en, (int)a1a_settle, (int)x5at_autoen, (int)a1a_rawg, (int)a1c_on, (int)a1k_play, (int)a1a_sab);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX171 F10 crop_f10 %d (crop_rec %d)", &crop_f10 ? crop_f10 : -1, &crop_f10 ? 1 : 0);
     if (r > n - 1) r = n - 1;
@@ -10288,8 +10302,9 @@ static void ser_var_end(void)
     if (ps.on && ps.shut) { ser_fl = 0; ser_xreg = 0; ser_xl = 0; return; }   /* PL24: pri vypinani zadny reinit LV */
     if (ps.on && cl && cl->release) cl->release();
     SER_PH("reinit LV + kontrola");
-    int b1 = ser_bounce(), h = ps.on ? (ck_fps10 = 0, ck_frozen = 0, ck_rows = 0, ck_p = 1, ck_ot = 0, 1) : ser_check();   /* PL7: prehravac bez 3,5 s kontroly (7/7 behu LV CISTE na 1. pokus) */
-    SP("   po reinitu (%s): fps10 %d %s rows %d | p1/p2 %s | otisk rozdilu %d | conn1 mimo test 0E %d", b1 ? "ok" : "SELHAL", (int)ck_fps10, ck_frozen ? "STOJI" : "zive",
+    const int nb = (ps.on && lvfix_nobnc) ? 1 : 0; lvfix_nobnc = 0; if (nb) fx298_nbn++;   /* FX298 D-SE: hned PB6 / restart PX6 ⇒ reinit tady zbytecny (BOD1 §4c: CBR odregistrovan, e2 stoji, RAW VYP) */
+    int b1 = nb ? 1 : ser_bounce(), h = ps.on ? (ck_fps10 = 0, ck_frozen = 0, ck_rows = 0, ck_p = 1, ck_ot = 0, 1) : ser_check();   /* PL7: prehravac bez 3,5 s kontroly (7/7 behu LV CISTE na 1. pokus) */
+    SP("   po reinitu (%s): fps10 %d %s rows %d | p1/p2 %s | otisk rozdilu %d | conn1 mimo test 0E %d", nb ? "VYNECHAN FX298 - nasleduje PB6 / PX6" : b1 ? "ok" : "SELHAL", (int)ck_fps10, ck_frozen ? "STOJI" : "zive",
        (int)ck_rows, ck_p ? "OK" : "JINE", (int)ck_ot, (int)ser_conn1_bad);
     if (!h) {
         int b2 = ser_bounce(); h = ser_check();
@@ -11306,7 +11321,7 @@ static void a1a_log_on(uint32_t now)
 {
     static char b[560];
     snprintf(b, sizeof(b), "t=%d FX170 A1 ON #%d: od LV x5 %d %d ms, od klidu %d ms (settle %d) | 1. snimek do %d ms po zbrojeni | jas %s (H prep %d) | rb0 %x wmiss %d arm->latch %d us | okno 383D4 %x a1win %d | P on %d bad %d H notab %d Vsub %d | snimku %d | a1e beg %d end %d kill %d fail %d | FX294 WAIT blok %x (posl %x) naposled +%d ms od LV x5 | FX296 kryt %d ms (epizod %d, prekresleni %d, strop %d)\n",
-             (int)now, (int)a1a_non, (int)x5a1_wt, (int)(a1a_t0 - a1a_tlv), (int)(a1a_t0 - a1a_tc), (int)a1a_settle, a1a_tf ? (int)(a1a_tf - a1a_t0) : -1, a1a_jok ? "0x12+P+H" : "0x10 bez P/H", (int)a1a_hp,
+             (int)now, (int)a1a_non, (int)x5a1_wt, (int)(a1a_t0 - a1a_tlv), (int)(a1a_t0 - a1a_tc), (int)a1a_sset, a1a_tf ? (int)(a1a_tf - a1a_t0) : -1, a1a_jok ? "0x12+P+H" : "0x10 bez P/H", (int)a1a_hp,
              (unsigned)a1s_rb0, (int)a1s_wmiss, (int)a1s_dl, (unsigned)shamem_read(0xC0F383D4u), &crop_x5_a1win ? crop_x5_a1win : -1, (int)a1p_on, (int)a1p_bad, (int)a1h_notab, (int)a1h_vsub,
              (int)e3_done, (int)a1e_nbeg, (int)a1e_nend, (int)a1e_nkill, (int)a1e_fail, (unsigned)a1a_sbb, (unsigned)a1a_sbl, (int)a1a_sbt, (int)a1c_last, (int)a1c_n, (int)a1c_rd, (int)a1c_ncap);
     a1a_put(b);
@@ -11774,9 +11789,11 @@ static void a1a_tick(uint32_t now)
                          | ((a1a_rawg == 1u && !a1a_rawok()) ? 0x10000u : 0u);   /* FX295: RAW jeste neni pripraveny ⇒ klid az od nej (driv START NELZE + dalsi settle) */
         if (wb) { a1a_bb |= wb; a1a_bl = wb; a1a_btl = now; a1a_kreq = 0; a1a_tk = 0; a1a_tc = 0; return; } }   /* PLAY1: s pripojenym prehravacem smi a1 znovu nabehnout */   /* FX178: start i pod menu; R0: ne od PREPARING do STOPPED */
     if (!a1a_tc) { a1a_tc = now ? now : 1u; return; }
-    if ((int32_t)(now - a1a_tc) < (int32_t)a1a_settle) return;   /* FX294: se znamenkem (a1a_tc = now ? now : 1 — tady bez rizika, sjednoceno s pravidlem) */
+    const uint32_t st = (a1a_sab && (a1a_non & 1u)) ? 400u : a1a_settle;   /* FX298 D-ST ABAB */
+    if ((int32_t)(now - a1a_tc) < (int32_t)st) return;   /* FX294: se znamenkem (a1a_tc = now ? now : 1 — tady bez rizika, sjednoceno s pravidlem) */
     if (a1a_rawg >= 2u && !a1a_rawok()) { a1a_bb |= 0x10000u; a1a_bl = 0x10000u; a1a_btl = now; return; }   /* FX297: klid uz bezel soubezne s RAW ⇒ RAW jen brana startu (klid se nenuluje; znacka jako FX294 bit 0x10000) */
     a1a_sbb = a1a_bb; a1a_sbl = a1a_bl; a1a_sbt = a1a_btl ? a1a_btl - a1a_tlv : 0u; a1a_bb = 0; a1a_bl = 0; a1a_btl = 0;   /* FX294 znacka do radku A1 ON */
+    a1a_sset = st;   /* FX298 */
     a1a_begin(now);
 }
 /* FX296 (user 20.10.: „1x1 se konfiguruje 2× — nejdriv jen pulka vlevo, pak blikne a teprve pak se slozi cely obraz“): CERNY KRYT pres BMP od zive faze LV
