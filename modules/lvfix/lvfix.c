@@ -4064,6 +4064,33 @@ static volatile uint32_t __attribute__((used, section(".data"))) r5_ttlmax = 395
 static volatile uint32_t es_site = 0, es_ok = 0, es_dst = 0, es_w = 0, es_h = 0, es_ing = 0;
 static volatile uint32_t es_arm = 0, es_skip = 0, es_flow = 0, es_lost = 0, es_mis = 0, es_mab = 0, es_busy = 0, es_tmin = 0, es_tmax = 0;
 static int es_ret = -99;
+/* FX301 ES2 (memory research_2026_10_22_169_full_rec/R1_CH4_ISR.md): 3.3K 16:9 Full REC s nahledem se rozbiji v ZACHYTAVANI — ch4 dalsiho snimku zbroji ES (STOP hak)
+ * nebo slurp ML (vsync), oba v uloze Evf; s a1 prijdou o 0,6–2,3 ms pozdeji [M FX246 slurp az 5,4 ms] ⇒ pri blankingu 4,42 ms ch4 prijde o zacatek snimku a dalsi
+ * snimky se retezi (ES nezbroji, protoze ch4 jeste bezi). ES2 = zbrojit ch4 na dalsi slot HNED v ISR dokonceni ch4 (WriteDMACInterrupt FFA028C8 vola complete CBR
+ * v ISR a sam tam restartuje kanaly [R]; Connect/Set/StartEDmac = jen MMIO) ⇒ cas zbrojeni = HW konec snimku, nezavisle na Evf/vsync/compress_task.
+ * Faze: dokonceni ≥ 20 ms po poslednim STOP haku (jinak snimek posunuty ⇒ zalozni ES/slurp), vsync predchoziho snimku probehl (mlvl_next_raw plati), ch4 stoji.
+ * ES2b: ve STOP haku ch4 jeste pise stary (neuplny) cil ⇒ proud uz netece ⇒ hned abort ⇒ ES zbroji dalsi snimek ⇒ ztrata jen 1 snimku misto kaskady.
+ * Paky (.data): es2_on 0 = FX300 (16:9 3.3K Full = REC bez nahledu), es2_ab 0 = bez ES2b. Jen za REC v R5 (r5_keep), po vypinaci nic. */
+static volatile uint32_t __attribute__((used, section(".data"))) es2_on = 1, es2_ab = 1;
+static volatile uint32_t es2_n = 0, es2_late = 0, es2_nov = 0, es2_busy = 0, es2_reg = 0, es2_nd0 = 0, es2_vsn = 0xFFFFFFFFu, es2_tarm = 0, es2_dtn = 0, es2_ab_n = 0, es2_ab_f = 0, es2_ab_mv = 0;
+static volatile int32_t es2_dtmin = 0, es2_dtmax = 0;
+static volatile uint32_t es2_now = 0, es2_act = 0;   /* es2_now = r0_rec_no zvolil 16:9 plne cteni s nahledem (jen pres ES2); es2_act = tento klip (PREPARING ⇒ STOPPED) */
+static volatile uint32_t es2_ivn = 0, es2_ivbad = 0, es2_tprev = 0; static volatile int32_t es2_ivmin = 0, es2_ivmax = 0;   /* R2: interval STOP→STOP − 41 708 us (zpozdeni Evf, M3) */
+static void es2_cbr(void *ctx)   /* ISR WriteDMACInterrupt(4): ch4 dopsal snimek */
+{
+    (void)ctx;
+    if (!es2_act || fx_pwr_ev || !r5_es || !es_ok || !r5_keep || !RECORDING || !es_w || !es_h) return;
+    const uint32_t now = (uint32_t)get_us_clock();
+    if (!r0_tstop || (int32_t)(now - r0_tstop) < 20000) { es2_late++; return; }   /* dokonceno az PO STOP haku tohoto snimku ⇒ posunuty ⇒ zalozni cesta */
+    if (es2_vsn != r0_n) { es2_nov++; return; }   /* vsync predchoziho snimku jeste neprobehl ⇒ cil mlv_lite neznamy */
+    if (MEM(0xC0F04400u) & 1u) { es2_busy++; return; }   /* nikdy neprezbrojit zivy ch4 (zamrz #8 typ B) */
+    const uint32_t nd = mlvl_next_raw();
+    if (!nd) { es2_nd0++; return; }   /* buffer_full / konec REC */
+    struct edmac_info in; memset(&in, 0, sizeof(in)); in.xb = es_w; in.yb = es_h - 1u;   /* jako ML edmac_raw_slurp (bez jeho CBR) */
+    ConnectWriteEDmac(4u, 0u); SetEDmac(4u, (void *)nd, &in, EDMAC_8_BYTES_PER_TRANSFER); StartEDmac(4u, 0);
+    es_dst = nd & 0x1FFFFFFFu; sw_dst4 = nd; es2_tarm = now | 1u; es2_n++;   /* es_gate: ch4 = nas cil ⇒ slurp ML preskoci; sw_rows meri vuci nemu */
+}
+static inline void es2_reg_cbr(void) { if (es2_act && r5_keep && RECORDING && !fx_pwr_ev) { RegisterEDmacCompleteCBR(4, es2_cbr, 0); es2_reg++; } }   /* ML ji prepise pri kazdem svem slurpu */
 /* FX59 (08.10.) — PRICINA ZAMRZU #8 (typ B): ML jadro edmac_raw_slurp (src/edmac-memcpy.c) pri KAZDEM vsyncu udela ConnectWriteEDmac(4,0)
  * + SetEDmac + StartEDmac BEZ kontroly, zda ch4 jeste nebezi. V 1x3 FIRE posledni RAW radky prichazeji az PO vsyncu ⇒ ch4 se casto
  * preprogramuje uprostred proudu dat. Dukaz (kruh FX58): po snimku „ch4 bezi u konce“ (db3a618, chybi 0x10E28 B) nasleduje snimek
@@ -4159,6 +4186,7 @@ static void es_gate(void *dst, int w, int h)   /* FX246: misto BL edmac_raw_slur
 {
     uint32_t rg[16] = { (uint32_t)dst, (uint32_t)w, (uint32_t)h };
     es_w = (uint32_t)w; es_h = (uint32_t)h;
+    es2_vsn = r0_n;   /* FX301 ES2: vsync tohoto snimku probehl (mlvl_next_raw ukazuje na dalsi snimek) */
     const uint32_t a = es_dst; es_dst = 0;
     if (a && !fx_pwr_ev) {
         const uint32_t run = MEM(0xC0F04400u) & 1u, d = (uint32_t)dst & 0x1FFFFFFFu, p = MEM(0xC0F04408u) & 0x1FFFFFFFu;
@@ -4169,6 +4197,7 @@ static void es_gate(void *dst, int w, int h)   /* FX246: misto BL edmac_raw_slur
     }
     slr_hook(rg, 0, 0);
     edmac_raw_slurp((void *)rg[0], (int)rg[1], (int)rg[2]);
+    es2_reg_cbr();   /* FX301 */
 }
 /* FX58 (08.10., GHIDRA): STOP cesta LVx1_StopPreproPath FF491EE8 → SSLT DRV Stop FF344FE0 → FF509F14 + 12× 0x80000000 = reset bloku
  * Shreku BEZ kontroly, zda zapis pyramidy ch 0x13/0x14 dobehl (Canon kontroluje jen 0x12 pro debug hlasku; dokonceni hlasi az CBR
@@ -4513,6 +4542,21 @@ static void sw_stop_wait(uint32_t *b)
         if (r == 0xFFFFu) r0_inv++;
         else { if (r < r0_rmin) r0_rmin = r; if (r > r0_rmax) r0_rmax = r; uint32_t d = h > r ? h - r : 0u; r0_b[d <= 2u ? 0 : d < 32u ? 1 : d < 256u ? 2 : 3]++; }
         r0_tstop = (uint32_t)get_us_clock();
+        if (es2_act && r5_keep && !fx_pwr_ev) {   /* FX301: R2 interval STOP→STOP; ES2 dt (zbrojeni − STOP hak, zaporne = pred STOP); ES2b */
+            if (es2_tprev) { const int32_t iv = (int32_t)(r0_tstop - es2_tprev) - 41708; es2_ivn++; if (iv < es2_ivmin) es2_ivmin = iv; if (iv > es2_ivmax) es2_ivmax = iv; if (iv > 300 || iv < -300) es2_ivbad++; }
+            es2_tprev = r0_tstop;
+            const uint32_t armed = es2_tarm ? 1u : 0u;   /* ES2 zbrojil dalsi snimek pred timto STOPem ⇒ bezici ch4 = ceka na novy proud (OK) */
+            if (es2_tarm) { const int32_t dt = (int32_t)(es2_tarm - r0_tstop); es2_dtn++; if (dt < es2_dtmin) es2_dtmin = dt; if (dt > es2_dtmax) es2_dtmax = dt; es2_tarm = 0; }
+            if (es2_ab && run && !armed) {   /* ES2b: ch4 pri STOP jeste pise snimek zbrojeny pozde (ES/slurp ML) = neuplny ⇒ kaskada by pokracovala */
+                uint32_t lp = MEM(0xC0F04408u), tl = r0_tstop, now = r0_tstop;
+                while (MEM(0xC0F04400u) & 1u) { now = (uint32_t)get_us_clock(); const uint32_t q = MEM(0xC0F04408u); if (q != lp) { lp = q; tl = now; es2_ab_mv++; } else if (now - tl > 50u || now - r0_tstop > 300u) break; }   /* dotece-li (zbytek radku), nechat */
+                if (MEM(0xC0F04400u) & 1u) {   /* stoji ⇒ proud skoncil, ch4 ceka na radky dalsiho snimku ⇒ cisty abort (jako FX272, jen hned) */
+                    AbortEDmac(4u); es2_ab_n++;
+                    const uint32_t ta = (uint32_t)get_us_clock(); while ((MEM(0xC0F04400u) & 1u) && ((uint32_t)get_us_clock() - ta) < 200u) { }
+                    if (MEM(0xC0F04400u) & 1u) es2_ab_f++;
+                }
+            }
+        }
         if (r5_keep && &mlvl_ttl[0] != 0 && mlvl_ttl[0] && r0_tstop - mlvl_ttl[1] > 36000u && r5w_n < R5W_N && mlvl_ttl[3] != r5w_id && !fx_pwr_ev) {   /* FX238 hlidac TTL */
             const uint32_t k = r5w_n++; r5w_id = mlvl_ttl[3]; r5w_snap((uint32_t *)r5w[k], mlvl_ttl[1]); r5w_k = k;
             SetHPTimerAfterNow(3000, r5w_tick, r5w_tick, 0);
@@ -4572,7 +4616,7 @@ static void sw_stop_wait(uint32_t *b)
         if (r5_es && es_ok && r5_keep && RECORDING && x5a1_on && !fx_pwr_ev && es_w && es_h) {   /* FX246 ES: ch4 pro dalsi snimek hned (proud startuje ~3,7 ms po STOP) */
             const uint32_t nd = mlvl_next_raw();
             if (nd && !(MEM(0xC0F04400u) & 1u)) {
-                edmac_raw_slurp((void *)nd, (int)es_w, (int)es_h); es_dst = nd & 0x1FFFFFFFu; es_arm++;
+                edmac_raw_slurp((void *)nd, (int)es_w, (int)es_h); es_dst = nd & 0x1FFFFFFFu; es_arm++; es2_reg_cbr();   /* FX301: ML CBR ⇒ znovu nase */
                 const uint32_t dt = (uint32_t)get_us_clock() - r0_tstop; if (!es_tmin || dt < es_tmin) es_tmin = dt; if (dt > es_tmax) es_tmax = dt;
             } else if (nd) es_busy++;
         }
@@ -8697,8 +8741,8 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     r += snprintf(b + r, n - r, " | R0 REC 1x1 (Fast 1635 / Half 1637 / 3.5K Centre, CF nebo spanning) en %d cbr %d mlv_lite cf %d tc %d | FX276 cerna BMP za REC bez nahledu %d", (int)r0_en, (int)r0_cbr,
                   (void *)mlvl_rec_cf != (void *)ret_0 ? 1 : 0, &mlvl_tc[0] != 0 ? 1 : 0, (int)r0_npblk);
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | FX299 GD1 hradlo %d rect %d msk %d (mlv_lite %d) | FX299 2K Preview cm_2kp %d (0 Full K5 / 1 1:1) | FX299 kryt od PREPARING + predani a1c",
-                  (int)gd1_on, (int)gd1_rect, (int)gd1_msk, &mlvl_gd[0] != 0 ? 1 : 0, &crop_cm_2kp_v ? crop_cm_2kp_v : -1);
+    r += snprintf(b + r, n - r, " | FX299 GD1 hradlo %d rect %d msk %d (mlv_lite %d) | FX299 2K Preview cm_2kp %d (0 Full K5 / 1 1:1) | FX299 kryt od PREPARING + predani a1c | FX301 ES2 %d ES2b %d (3.3K 16:9 Full REC s nahledem %d)",
+                  (int)gd1_on, (int)gd1_rect, (int)gd1_msk, &mlvl_gd[0] != 0 ? 1 : 0, &crop_cm_2kp_v ? crop_cm_2kp_v : -1, (int)es2_on, (int)es2_ab, (int)(r5_es && es_ok && (r5_es169 || es2_on)));
     if (r > n - 1) r = n - 1;
     return r + kg_text(b + r, n - r);
 }
@@ -11656,7 +11700,7 @@ static void gd1_tick(uint32_t now)   /* rl_task (x5at_tick): vzorky 10×/s, 1 ra
  * 3.3K 16:9 Full REC (zaznam = cele cteni 1896 r., blanking 4,4 ms [M FX260]) a 2K (sada 1641 mimo R5). Paka r0_np (.data) 0 = hlaska jako FX262. */
 static const char *r0_rec_no(void)   /* NULL = REC v 1x1 povolen; jinak hlaska (UI anglicky) */
 {
-    r0_np_now = 0u;
+    r0_np_now = 0u; es2_now = 0u;
     if (!r0_en) return "1x1: REC not available yet";
     const uint32_t a = x5_act();
     const int c35 = (a == 0u && &crop_preset_index && crop_preset_index == 5 && lv_dispsize == 5) ? 1 : 0;   /* 3.5K Centre */
@@ -11671,8 +11715,10 @@ static const char *r0_rec_no(void)   /* NULL = REC v 1x1 povolen; jinak hlaska (
         const uint32_t shortr = (a == 1803u || rh <= 1400u || (a == 1643u && crop_rec_ycut() > 0)) ? 1u : 0u;   /* FX265: + 16:9 3K/2.8K/2.5K se zkracenym ctenim (crop_rec) */
         const uint32_t rde = shortr ? 8400u : 9000u;   /* konec RD: se zkracenym ctenim ≤ 8,4 ms [M FX247], plne cteni ≤ 8,9 [M FX246 16:9] */
         if (!rw || !rh) return "Full: recording size unknown - reopen LiveView";
-        if (!shortr && !(r5_es && es_ok && r5_es169)) { if (r0_np) { r0_np_now = 1u; return 0; } return "Full: 16:9 cannot record with live preview yet.\nUse Preview Fast (no live preview while recording)."; }   /* FX270: 3.3K 16:9 bez nahledu */   /* FX262: FX260 [M] 2.8K 16:9 chyb 117 (model 35,7 ms), 3K 16:9 chyb 18 — plne cteni 1896 r. (bez zkraceni jako 2.39/2.35/3.5K) ⇒ zpet jen 2.39/2.35 */
-        if (rde + tc + tc / 32u > r5_ttlmax && !(r5_es && es_ok && r5_es169)) return "Full: this size is too large to record with preview.\nUse Preview Fast (no live preview while recording).";   /* FX249: 3.3K 16:9 (42,8 ms) */
+        const int es169 = r5_es && es_ok && (r5_es169 || es2_on);   /* FX301: ES2 zbroji ch4 v ISR ⇒ 3.3K 16:9 (plne cteni, blanking 4,42 ms) s nahledem */
+        es2_now = (!shortr && es169 && es2_on) ? 1u : 0u;   /* FX301: ES2 jen tam, kde je potreba (ostatni Full REC beze zmeny = ES ve STOP) */
+        if (!shortr && !es169) { if (r0_np) { r0_np_now = 1u; return 0; } return "Full: 16:9 cannot record with live preview yet.\nUse Preview Fast (no live preview while recording)."; }   /* FX270: 3.3K 16:9 bez nahledu */   /* FX262: FX260 [M] 2.8K 16:9 chyb 117 (model 35,7 ms), 3K 16:9 chyb 18 — plne cteni 1896 r. (bez zkraceni jako 2.39/2.35/3.5K) ⇒ zpet jen 2.39/2.35 */
+        if (rde + tc + tc / 32u > r5_ttlmax && !es169) return "Full: this size is too large to record with preview.\nUse Preview Fast (no live preview while recording).";   /* FX249: 3.3K 16:9 (42,8 ms) */
     }
     return 0;
 }
@@ -11692,7 +11738,10 @@ static void r0_rec_cbr(uint32_t ev, void *ctx, void *hdr)   /* MLV_REC_EVENT_PRE
         r0_npcur = np ? (x5_act() == 1641u ? 2u : 1u) : 0u;   /* FX276: 1 = K5 bez nahledu (cerna BMP), 2 = 2K */ r0_blk_n = 0; r0_blk_re = 0; r0_hand = 0;
         const uint32_t keep = (!np && r5_on && a1a_st == A1A_ON && R5_SET(x5a1_wt) && x5_act() == x5a1_wt && o4_cur == 1u && x5a1_on) ? 1u : 0u;   /* FX247: jen Full REC */   /* FX237: + 1643 */   /* FX232 R5: O4 bezi dal */
         es_arm = 0; es_skip = 0; es_flow = 0; es_lost = 0; es_mis = 0; es_mab = 0; es_busy = 0; es_tmin = 0; es_tmax = 0; es_dst = 0;   /* FX246 */
+        es2_n = 0; es2_late = 0; es2_nov = 0; es2_busy = 0; es2_reg = 0; es2_nd0 = 0; es2_vsn = 0xFFFFFFFFu; es2_tarm = 0; es2_dtn = 0; es2_dtmin = 0; es2_dtmax = 0; es2_ab_n = 0; es2_ab_f = 0; es2_ab_mv = 0;   /* FX301 */
+        es2_ivn = 0; es2_ivbad = 0; es2_tprev = 0; es2_ivmin = 0; es2_ivmax = 0;
         r5_dl = 0; r5_tc = 0; r5_rmstops = 0; r5_res = 0; r5_eng = 0; r5w_n = 0; r5w_id = 0xFFFFFFFFu; r5w_k = R5W_N; r5_xoffn = 0; r5_skipn = 0; r5_lskip = 0; r5_rbskip = 0; r5_ttlstop = 0; r5_cpend = 0; r5_tfl = 0; r5_sw = 0; r5_c4w = 0; r5_c4wsum = 0; r5_c4wmax = 0; r5_c4wto = 0; r5_c4abn = 0; r5_c4abf = 0; r5_tw = 0; r5_twmax = 0; r5_rdskip = 0; r5_bufskip = 0; r5_tear = 0; r5_tear_st = 0; r5_ttlp = 0; r5_trn = 0; r5_rdgive = 0; r5_dlgive = 0; r5_srcn = 0; r5_srcno = 0; r5_ch4 = 0; r5_v1 = 0; r5_twait = 0; r5cp_n = 0; r5cp_busy = 0;
+        es2_act = (keep && es2_now) ? 1u : 0u;   /* FX301 */
         if (keep) { r2_act = 0; r2_ok = 0; r5_done = 0; r5_slr = 0; r5_rm = 1u; if (&crop_x5_a1rec) crop_x5_a1rec = 1; r5_keep = 1u; }   /* RAW strana do REC rezimu od dalsiho STOP (synchronne) */
         r0_hold = 1u; r0_tprep = t0 | 1u; r0_trec = 0; r0_npre++;
         /* min. 150 ms (> 1 tik rl_task): a1a_begin rozpracovany v rl_task by jinak nastavil ON az po nasem testu; pak cekat na STOP (duvod 8192 → hak → a1a_end) */
@@ -11739,6 +11788,12 @@ static void r0_log(uint32_t now)   /* 1 radek po klipu 1x1 (rl_task, mimo REC a 
                      (int)r5_es, (int)es_ok, es_ret, (unsigned)es_site, (int)es_arm, (int)es_tmin, (int)es_tmax, (int)es_busy, (int)es_skip, (int)es_flow, (int)es_lost, (int)es_mis, (int)es_mab, (int)r5_dlmin, (int)r5_c4abn, (int)r5_c4abf, (int)r5_c4ab);
         if (m > (int)sizeof(e) - 1) m = (int)sizeof(e) - 1;
         f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, e, (size_t)m); FIO_CloseFile(f); } }
+    if (es2_act) {   static char e2[400];   /* FX301 ES2 (zbrojeni ch4 v ISR) + ES2b + interval STOP — jen klip 3.3K 16:9 Full */
+        int m = snprintf(e2, sizeof(e2), "  FX301 ES2 zbrojeno v ISR %d (dt %d..%d us vuci STOP, n %d) | pozde %d bez vsync %d ch4 bezel %d bez cile %d | CBR registrace %d | ES2b abort %d nezabral %d dotekalo %d (paka %d) | interval STOP-41708 n %d %d..%d us mimo 300 us %d\n",
+                         (int)es2_n, (int)es2_dtmin, (int)es2_dtmax, (int)es2_dtn, (int)es2_late, (int)es2_nov, (int)es2_busy, (int)es2_nd0, (int)es2_reg, (int)es2_ab_n, (int)es2_ab_f, (int)es2_ab_mv, (int)es2_ab,
+                         (int)es2_ivn, (int)es2_ivmin, (int)es2_ivmax, (int)es2_ivbad);
+        if (m > (int)sizeof(e2) - 1) m = (int)sizeof(e2) - 1;
+        f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, e2, (size_t)m); FIO_CloseFile(f); } }
     for (uint32_t k = 0; k < r5w_n && k < R5W_N; k++) {   /* FX238 hlidac TTL */
         static char g[400]; const volatile uint32_t *w = r5w[k];
         const int m = snprintf(g, sizeof(g), "  R5W #%d TTL %d bezi %d us | RD19 st %d cteno %d dl %x | WR11 st %d zapsano %d dl %x | +3 ms: cteno %d zapsano %d st %x | stavy %x (1 RD2A 2 ch4 4 1D 8 21 16 ch13 32 ch14) RD2A %d ch4 %d | 08060 %x 37270 %x\n",

@@ -3595,7 +3595,7 @@ static MENU_UPDATE_FUNC(cm_fr_update)
     entry->priv = &cm_fr; entry->choices = cm_frch;
     MENU_SET_VALUE("%s", cm_fr == 4 ? "Centre" : cm_fr == 3 ? "Full" : cm_fr == 2 ? "Half" : cm_fr ? "Full (old)" : "Fast");   /* FX275; FX300: + Centre */
     MENU_SET_HELP("%s", cm_fr == 4 ? "Centre: centre 1:1 live view (focus check) - preview stays on while recording."   /* FX300 */
-                        : cm_fr == 3 ? "Full: whole frame, every 5th row - preview stays on while recording (3.3K 16:9: not while recording - use Centre)."   /* FX249: co dela REC v kazde volbe; FX262: 16:9 ne; FX265: 3K/2.8K/2.5K 16:9 ano (zkracene cteni); FX270: 3.3K 16:9 REC bez nahledu */
+                        : cm_fr == 3 ? "Full: whole frame, every 5th row - preview stays on while recording."   /* FX301: i 3.3K 16:9 (ES2 v lvfix) */   /* FX249: co dela REC v kazde volbe; FX262: 16:9 ne; FX265: 3K/2.8K/2.5K 16:9 ano (zkracene cteni); FX270: 3.3K 16:9 REC bez nahledu */
                         : cm_fr == 2 ? "Half: centre 1:1. While recording: no preview (black) - use Full."
                         : cm_fr ? "Full (old): whole frame, full resolution. No recording - use Full." : "Fast: whole frame, jagged edges. While recording: no preview (black) - use Full.");   /* FX189; FX237: 3 = Full REC (K5); FX275: 3 = Full */   /* FX299: Fast/Half za REC = cerno [M FX214], driv „partial live view“ */
     if (cm_mode != 3 || !CM_P11.x5w) { MENU_SET_ENABLED(0); MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Only for Crop mood 1x1 (3.3K / 3K presets)."); return; }
