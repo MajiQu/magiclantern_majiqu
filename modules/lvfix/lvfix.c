@@ -750,7 +750,7 @@ static volatile uint32_t awt_smp = 0, awt_n = 0, awt_eng = 0, awt_engn = 0, awt_
  * Nase cast okna STOP→START [M klip 3]: engio hak ~148 volani × ~2,9 us (s merenim) = ~0,43 ms, e2_hookA 0,05, STOP hak 0,11; e2_hook (pred zapisem START) ~0,11 [M CZ9 mimo REC].
  * [R] _EngDrvOut FF290C80 = zapis + stin; shamem_read FF290D1C = 1 cteni stinu (levne); SSLT_DRV_Start FF344F84: p1/p2 0x2D324+0x24/+0x28 cte ff509c6c PRED zapisem
  * C0F42000=1 (⇒ e2_hookA pri latchi musi zustat synchronne, pravidlo 7), pak 11 zapisu ff507ad4 a StartEDmac 0x13/0x14 ⇒ RD (e11) az po nich.
- * Paky (.data; vsechny 0 = chovani FX316 krome aw7_dl):
+ * Paky (.data; vsechny 0 = chovani FX316 krome aw7_dl; g1_* pusobi JEN za REC v klipu ES2 = es2_act, jine REC rezimy beze zmeny):
  *  g1_pf   1: predfiltr engio za REC v a1 od 4. snimku (tam e12 uz neplati, FX154 F4): dal jen C0F42000, C0F380F0, C0F383D4/DC, ostatni = citac a navrat (~0,2–0,35 ms okna)
  *  g1_hash 0: otisk RAW zdroje RD (o4_hash, 2 × 24 necachovanych cteni, FX188 diagnostika) za REC vypnut — 1 = i za REC
  *  g1_v1   0: v1_stop (diagnostika ch4 pri STOP, FX155/CZ5) za REC vypnut, jen v1_ts — 1 = i za REC */
@@ -4662,7 +4662,7 @@ static void sw_stop_wait(uint32_t *b)
         else { if (r < r0_rmin) r0_rmin = r; if (r > r0_rmax) r0_rmax = r; uint32_t d = h > r ? h - r : 0u; r0_b[d <= 2u ? 0 : d < 32u ? 1 : d < 256u ? 2 : 3]++; }
         r0_tstop = (uint32_t)get_us_clock();
         awt_smp = (es2_act && r5_keep && !(r0_n & 3u)) ? 1u : 0u; awt_engw = 0;   /* FX316: vzorek okna STOP→START */
-        g1_pfa = (g1_pf && r5_keep && !ser_on && !x5d_trk && !a1w_act && !x5a1_cnt) ? 1u : 0u;   /* FX317 G1: predfiltr engio jen bez testeru/serie (jejich citace chteji vsechny zapisy) */
+        g1_pfa = (g1_pf && es2_act && r5_keep && !ser_on && !x5d_trk && !a1w_act && !x5a1_cnt) ? 1u : 0u;   /* FX317 G1: jen klip ES2 (mimo opraveny rezim nic); bez testeru/serie (jejich citace chteji vsechny zapisy) */
         if (es2_act && r5_keep && !fx_pwr_ev) {   /* FX301: R2 interval STOP→STOP; ES2 dt (zbrojeni − STOP hak, zaporne = pred STOP); ES2b */
             if (es2_tprev) { const int32_t iv = (int32_t)(r0_tstop - es2_tprev) - 41708; es2_ivn++; if (iv < es2_ivmin) es2_ivmin = iv; if (iv > es2_ivmax) es2_ivmax = iv; if (iv > 300 || iv < -300) es2_ivbad++; }
             es2_tprev = r0_tstop;
@@ -4738,7 +4738,7 @@ static void sw_stop_wait(uint32_t *b)
         if (x5a1_on && !fx_pwr_ev) {   /* = PLAY2 v x1: konec snimku testu (pravidlo 1: po vypinaci nic) */
             x5a1_stops++;
             const uint32_t tq = sm ? (uint32_t)get_us_clock() : 0u;   /* FX316 */
-            if (g1_v1 || !RECORDING || !r5_keep) v1_stop();   /* FX155: ch4 per snimek + paka V1 (abort jen kdyz a1_v1 a ch4 bezi) — pred rollbackem HW cesty */
+            if (g1_v1 || !RECORDING || !r5_keep || !es2_act) v1_stop();   /* FX155: ch4 per snimek + paka V1 (abort jen kdyz a1_v1 a ch4 bezi) — pred rollbackem HW cesty */
             else { v1_ts = (uint32_t)get_us_clock(); g1_v1n++; }   /* FX317 G1: za REC jen cas STOP (latence latche v e2_hookA); statistika ch4 pri STOP je v R0 */
             const uint32_t tr = sm ? (uint32_t)get_us_clock() : 0u; if (sm) { const uint32_t d = tr - tq; awt_v1 += d; if (d > awt_v1max) awt_v1max = d; }   /* FX316 */
             if (e2_state == 2u) { e2_rollback(); if (sm) { const uint32_t d = (uint32_t)get_us_clock() - tr; awt_rb += d; if (d > awt_rbmax) awt_rbmax = d; } }   /* FX316 */
@@ -9945,7 +9945,7 @@ static void e2_hook_in(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* engio:
             a1t_n7 = 0;
             if (!o4_ck && x5_cur_t == 0u && x5cp_alive) x5cp_kick_o4p(x5_cur_po, a1t_taw);   /* FX188 A (pozdni) */   /* develop k−1 = O4 snimek (AW sel 0xD) ⇒ kopie R bloku vpravo nahoru */
             if (o4) { o4_thk = (uint32_t)get_us_clock(); o4_sl0 = slr_n; o4_hsrc = (r2_fs && o4_rawb == r2_fs) ? 1u : 0u;
-                      o4_hon = (g1_hash || !RECORDING) ? 1u : 0u; if (o4_hon) o4_h0 = o4_hash(o4_rawb); else g1_hashn++; }   /* FX317 G1: za REC bez otisku (24 necachovanych cteni pred zapisem START) */   /* FX190: + cas e2_hook_in, slurpy */   /* FX188: otisk RAW zdroje pri startu RD */
+                      o4_hon = (g1_hash || !RECORDING || !es2_act) ? 1u : 0u; if (o4_hon) o4_h0 = o4_hash(o4_rawb); else g1_hashn++; }   /* FX317 G1: za REC bez otisku (24 necachovanych cteni pred zapisem START) */   /* FX190: + cas e2_hook_in, slurpy */   /* FX188: otisk RAW zdroje pri startu RD */
         }
         if (xb && rows > 1u && s2 >= 0x40001000u && s2 < 0x60000000u && span < 0x60000000u - s2) {
             src = s2; e2_src = s2; inf.xb = xb; inf.off1b = xb * (st - 1u); x5a1_rd_ok++; x5a1_src = s2; x5a1_span = span;
