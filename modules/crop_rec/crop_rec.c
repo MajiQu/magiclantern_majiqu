@@ -2369,6 +2369,14 @@ static void x5_win_write(void)
  * <= 1400 r. (2.39/2.35) cist o crop_33k_cut radku mene (6804 hi + HEAD3) ⇒ blanking 223 + cut r. (120 ⇒ 6,8 ms). mlv_lite centruje zaznam na kratsi aktivni oblast
  * (o cut/2 r. vys). Paka RAM, 0 = beze zmeny. */
 volatile int crop_33k_cut = 120;
+/* FX302 R4 (memory research_2026_10_22_169_full_rec/R4_BLANKING.md): 3.3K 16:9 Full cte vsech 1896 r. (zaznam 60..1895) ⇒ mezera DAT mezi snimky jen 223 r. = 4,42 ms
+ * (s nahledem za REC chybi ~1 ms, FX246/FX260 [M]). Ubrat NAHORE N radku horniho OB pruhu (x5: skip_top 60, raw.c:839) posunem ZACATKU zachytavani C0F06800 hi16 o N
+ * (precedens a1ex reg_override_top_bar 0x1F0017 + skip_top 30 v 1:1 presetech) ⇒ zaznam 3264×1836 na tychz radcich senzoru, RAW 1896 − N r., mezera dat +N·19,67 us
+ * (N 50 ⇒ 5,37 ms = overeny 3K 16:9 cut 50, FX267 [M]); konec cteni (6804/HEAD3/HEAD4) beze zmeny. Cerna mlv_lite = levy OB (raw.c:1733). Koherentne: raw_info skip_top 60 − N
+ * (raw_info_update_cbr v x5), mlv_lite skip_y sam (top_margin), lvfix a1 r0 −N (crop_33k_top_ap), lvplay klade klip podle jeho skip_top (RAWI active_area.y1).
+ * Jen 33K + sada 1643 + zaznam 3264×1836 a nativni 6800 0x00010017. Paka crop_33k_top (.data, N sude ≤ 58; 0 = FX301). crop_33k_top_ap = aplikovano pri poslednim initu LV. */
+volatile int __attribute__((used, section(".data"))) crop_33k_top = 50;
+volatile int crop_33k_top_ap = 0;
 /* FX265 (lvfix FX260 [M]: 3K/2.8K 16:9 Full REC s plnym ctenim 1896 r. — ES nezbroji (ch4 pri STOP jeste bezi 27/226×), pozdni slurp ML 4,4–4,6 ms > blanking 4,39 ms
  * ⇒ c4 1861–1865 ⇒ posunuty RAW ⇒ Compression error kaskada): i 16:9 mensi nez 3.3K cist o N r. mene DOLE (jako 2.39/2.35), zaznam na miste (crop_rec_ycut, FX243).
  * Mez = posledni radek RAW, ktery cte nahled K5 (x5rc 1643): 3K 1840 ⇒ cut ≤ 54, 2.8K 1795 ⇒ ≤ 100, 2.5K 1705 ⇒ ≤ 190 (+ 4 r. rezerva). 0 = plne cteni (16:9 bez REC s nahledem). */
@@ -2397,6 +2405,12 @@ static inline uint32_t reg_override_zoom_fps_33k(uint32_t reg, uint32_t old_val)
         
     switch (reg)
     {
+        case 0xC0F06800: {   /* FX302 R4: zacatek zachytavani o N r. horniho OB niz (jen 3.3K 16:9 Full) */
+            const int n = (crop_33k_top > 0 && crop_33k_top <= 58 && crop_x5_w == 1643 && crop_x5_rec == ((3264 << 16) | 1836) && (old_val >> 16) == 1u && (old_val & 0xFFFFu) == 0x17u) ? (crop_33k_top & ~1) : 0;
+            crop_33k_top_ap = n;
+            if (n) return old_val + ((uint32_t)n << 16);
+            break;
+        }
         case 0xC0F06804:
             return 0x76a01c3 + reg_6804_width + (reg_6804_height << 16) - ((uint32_t)k5_cut() << 16);   /* FX242 */
 
@@ -4801,6 +4815,8 @@ static unsigned int raw_info_update_cbr(unsigned int unused)
         if (lv_dispsize > 1)
         {
             /* raw backend gets it right */
+            if (is_5D3 && crop_preset == CROP_PRESET_33K && crop_33k_top_ap > 0)   /* FX302 R4: horni OB pruh x5 (60) mensi o posun zacatku zachytavani; left/right jako raw.c zoom */
+                raw_set_geometry(raw_info.width, raw_info.height, 146, 2, 60 - crop_33k_top_ap, 0);
             return 0;
         }
         

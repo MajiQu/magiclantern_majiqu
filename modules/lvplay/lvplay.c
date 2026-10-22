@@ -273,7 +273,7 @@ static char pl_stat[48] = "SET = play";
 static char pl_ph[48] = "";
 static char pl_msg[64] = ""; static volatile uint32_t pl_msg_t = 0;
 #define PL_MSG(...) do { snprintf(pl_msg, sizeof(pl_msg), __VA_ARGS__); pl_msg_t = (uint32_t)get_ms_clock() | 1u; SP("HLASKA: %s\n", pl_msg); } while (0)
-typedef struct { uint32_t v0off, v0sz, fpsn, fpsd, nfr, iso, shut_us, focal, apert, wbmode, kelvin, bpp, black, white, vcls, diso, rh, rw, rp; int32_t disov; uint16_t y, mo, d, h, mi, cx, cy; char lens[33]; } pl_info_t;
+typedef struct { uint32_t v0off, v0sz, fpsn, fpsd, nfr, iso, shut_us, focal, apert, wbmode, kelvin, bpp, black, white, vcls, diso, rh, rw, rp, ay1; int32_t disov; uint16_t y, mo, d, h, mi, cx, cy; char lens[33]; } pl_info_t;
 static pl_info_t pl_inf;
 static uint32_t pl_x5g[5];   /* PLAY1: x5_geo pri startu sezeni 1x1: roztec, RAW vyska, RAW sirka, radku nad r. 0, radku od r. 0 (definice funkci u lg_x5) */
 static uint32_t pl_x5_doff(void); static uint32_t pl_x5_show(void);
@@ -447,7 +447,7 @@ static int pl_head(ser_mlv_t *m)
         int whole = fo + bs <= (uint32_t)got;
         if (!memcmp(h, "MLVI", 4) && whole) { pl_inf.vcls = *(uint16_t *)(h + 32); pl_inf.nfr = *(uint32_t *)(h + 36);
             if (*(uint32_t *)(h + 44) && *(uint32_t *)(h + 48)) { pl_inf.fpsn = *(uint32_t *)(h + 44); pl_inf.fpsd = *(uint32_t *)(h + 48); } }
-        if (!memcmp(h, "RAWI", 4) && whole) { m->xr = *(uint16_t *)(h + 16); m->yr = *(uint16_t *)(h + 18); pl_inf.bpp = *(uint32_t *)(h + 44); pl_inf.rh = *(uint32_t *)(h + 28); pl_inf.rw = *(uint32_t *)(h + 32); pl_inf.rp = *(uint32_t *)(h + 36);   /* PLAY1: RAW buffer zaznamu */ pl_inf.black = *(uint32_t *)(h + 48); pl_inf.white = *(uint32_t *)(h + 52); }
+        if (!memcmp(h, "RAWI", 4) && whole) { m->xr = *(uint16_t *)(h + 16); m->yr = *(uint16_t *)(h + 18); pl_inf.bpp = *(uint32_t *)(h + 44); pl_inf.rh = *(uint32_t *)(h + 28); pl_inf.rw = *(uint32_t *)(h + 32); pl_inf.rp = *(uint32_t *)(h + 36);   /* PLAY1: RAW buffer zaznamu */ pl_inf.black = *(uint32_t *)(h + 48); pl_inf.white = *(uint32_t *)(h + 52); pl_inf.ay1 = *(uint32_t *)(h + 72); }   /* FX302: RAWI raw_info.active_area.y1 (horni OB pruh zaznamu) */
         if (!memcmp(h, "EXPO", 4) && whole) { pl_inf.iso = *(uint32_t *)(h + 20); pl_inf.shut_us = *(uint32_t *)(h + 32); }
         if (!memcmp(h, "LENS", 4) && whole) { pl_inf.focal = *(uint16_t *)(h + 16); pl_inf.apert = *(uint16_t *)(h + 20); memcpy(pl_inf.lens, h + 32, 32); pl_inf.lens[32] = 0; }
         if (!memcmp(h, "RTCI", 4) && whole) { pl_inf.mi = *(uint16_t *)(h + 18); pl_inf.h = *(uint16_t *)(h + 20); pl_inf.d = *(uint16_t *)(h + 22); pl_inf.mo = *(uint16_t *)(h + 24) + 1u; pl_inf.y = *(uint16_t *)(h + 26) + 1900u; }
@@ -1370,6 +1370,16 @@ static const struct lv_geo lg_nat = {
  * ziveho RAW bufferu: roztec RAW (x5_geo o[0]), radek 0 RAW = ps.show = slot + o[3] radku (RD a1 cte i nad nim, r0 < 0), obraz klipu na cropPos (cx/8·14 B, cy r.)
  * = presne odkud mlv_lite komprimoval [K mlv_lite lossless_compress_raw_rectangle(raw, width, cx, cy)] ⇒ a1 ukaze klip tak, jak nahled ukazal zaznam
  * (pomer, ramovani, faze Bayer). Klip musi byt z TEHOZ rezimu (RAW sirka × vyska z RAWI = zivy RAW); jinak hlaska (prepinani rezimu az P5). */
+/* FX302 R4: radek klipu v BEZICIM RAW = cropPosY + (horni OB ted − horni OB pri zaznamu). crop_rec u 3.3K 16:9 Full zacina zachytavani o N r. horniho OB niz (x5 skip_top 60 − N)
+ * ⇒ klip FX301 (y1 60, cy 60) i FX302 (y1 10, cy 10) lezi na tychz radcich senzoru; posun konce (cut dole) y1 nemeni ⇒ beze zmeny. RAWI bez y1 / mimo x5 ⇒ cy. */
+extern volatile int __attribute__((weak)) crop_33k_top_ap;
+static int pl_x5_cy(void)
+{
+    const int ap = &crop_33k_top_ap ? crop_33k_top_ap : 0, y1 = (int)pl_inf.ay1;
+    if (y1 < 2 || y1 > 200) return (int)pl_inf.cy;
+    const int c = (int)pl_inf.cy + (60 - ap) - y1;
+    return c >= 0 ? c : (int)pl_inf.cy;
+}
 static int pl_x5_fit(struct ser_mlv_s *m)
 {
     const uint32_t hmax = pl_x5g[4] > pl_x5g[1] ? pl_x5g[4] : pl_x5g[1];   /* slot ma max(RAW vyska, dosah RD) radku od r. 0 */
@@ -1377,14 +1387,14 @@ static int pl_x5_fit(struct ser_mlv_s *m)
     if (!pl_x5g[0] || !pl_inf.v0sz || !(pl_inf.vcls & 0x20u)) { pl_x5_why = 2; return 0; }
     if (pl_tall(m)) { pl_x5_why = 1; return 0; }
     if (pl_inf.rw != pl_x5g[2] || pl_x5g[0] != pl_x5g[2] * 14u / 8u || m->xr < 64u || m->yr < 16u || (m->xr & 7u) || (pl_inf.cx & 7u)) { pl_x5_why = 2; return 0; }   /* RAW sirka = rezim (roztec slotu); vyska jen dosahem (cteni se zkracuje dole [M FX243]) */
-    if (pl_inf.cx + m->xr > pl_x5g[2] || pl_inf.cy + m->yr > hmax) { pl_x5_why = 4; return 0; }
+    if (pl_inf.cx + m->xr > pl_x5g[2] || (uint32_t)pl_x5_cy() + m->yr > hmax) { pl_x5_why = 4; return 0; }   /* FX302: radek v bezicim RAW */
     {   const int i = pl_p11_of(m); if (i >= 0 && i == crop_mood_p11_now()) { pl_p5_skip3++; return 1; } }   /* P5: bezi preset klipu (K5/O4 ramecek = jeho zaznam) */
     if (&mlvl_rx && &mlvl_ry && &mlvl_sx && &mlvl_sy && mlvl_rx >= 64 && mlvl_ry >= 16   /* ramecek nahledu = zaznam rezimu [feedback_nahled_rameckem]: klip musi lezet uvnitr, jinak by nahled usekl */
-        && ((int)pl_inf.cx < mlvl_sx || (int)pl_inf.cy < mlvl_sy || (int)(pl_inf.cx + m->xr) > mlvl_sx + mlvl_rx || (int)(pl_inf.cy + m->yr) > mlvl_sy + mlvl_ry)) { pl_x5_why = 3; return 0; }
+        && ((int)pl_inf.cx < mlvl_sx || pl_x5_cy() < mlvl_sy || (int)(pl_inf.cx + m->xr) > mlvl_sx + mlvl_rx || pl_x5_cy() + (int)m->yr > mlvl_sy + mlvl_ry)) { pl_x5_why = 3; return 0; }
     return 1;
 }
 static uint32_t pl_x5_show(void) { return pl_x5g[3] * pl_x5g[0]; }   /* ps.show − zacatek slotu */
-static uint32_t pl_x5_doff(void) { return (pl_x5g[3] + pl_inf.cy) * pl_x5g[0] + pl_inf.cx / 8u * 14u; }
+static uint32_t pl_x5_doff(void) { return (pl_x5g[3] + (uint32_t)pl_x5_cy()) * pl_x5g[0] + pl_inf.cx / 8u * 14u; }   /* FX302: + normalizace horniho OB */
 static uint32_t pl_show_off(void) { return lg->kind == LVM_X5 ? pl_x5_show() : 0u; }
 static void lg_x5_wipe(uint8_t *slot) { (void)slot; }   /* galerie v 1x1 neni */
 static const struct lv_geo lg_x5 = {
