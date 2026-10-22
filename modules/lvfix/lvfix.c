@@ -697,7 +697,7 @@ static volatile uint32_t r5w_n = 0, r5w_id = 0xFFFFFFFFu, r5w_k = 0, r5w[R5W_N][
 static volatile uint32_t r5_sw = 0, r5_cpend = 0, r5_tfl = 0, r5_tw = 0, r5_twmax = 0, r5_rdskip = 0, r5_bufskip = 0, r5_tear = 0, r5_slrn0 = 0, r5_slrnrd = 0, r5_trn = 0, r5_tprev = 0;
 #define R5_TRN 48u
 static volatile uint32_t r5_tear_st = 0, r5_ttlp = 0;   /* FX257: roztrzene bez behu TTL od minuleho RD (= konec klipu, komprese uz nebezi) — pasivne */
-typedef struct { uint16_t sl, c4, rg, re, ts, te; uint8_t fl, x; } r5t_t;   /* casy po STOP v 10 us (0xFFFF = nic), c4 = radky ch4 pri STOP; fl: 1 TTL bezi pri dalsim STOP,
+typedef struct { uint16_t sl, c4, rg, re, ts, te, c4r, hw; uint8_t fl, x; } r5t_t;   /* casy po STOP v 10 us (0xFFFF = nic), c4 = radky ch4 pri STOP; FX303: c4r = radky ch4 noveho snimku pri startu RD, hw = start RD − posledni ISR dokonceni ch4 (HW konec snimku; 10 us); fl: 1 TTL bezi pri dalsim STOP,
                                                                               * 2 RD vynechan (TTL), 4 RD vynechan (buffer), 8 roztrzeny (slurp do cteneho bufferu behem RD), 16 RD cekal na TTL, 32 RD cekal na slurp (FX235), 64 ch4 bezi pri STOP, 128 rewind */
 static r5t_t r5_tr[R5_TRN];
 static inline r5t_t *r5_tre(uint32_t i) { return &r5_tr[i < 40u ? i : 40u + ((i - 40u) & 7u)]; }
@@ -4079,11 +4079,13 @@ static volatile uint32_t es2_n = 0, es2_late = 0, es2_nov = 0, es2_busy = 0, es2
 static volatile int32_t es2_dtmin = 0, es2_dtmax = 0;
 static volatile uint32_t es2_now = 0, es2_act = 0;   /* es2_now = r0_rec_no zvolil 16:9 plne cteni s nahledem (jen pres ES2); es2_act = tento klip (PREPARING ⇒ STOPPED) */
 static volatile uint32_t es2_ivn = 0, es2_ivbad = 0, es2_tprev = 0; static volatile int32_t es2_ivmin = 0, es2_ivmax = 0;   /* R2: interval STOP→STOP − 41 708 us (zpozdeni Evf, M3) */
+static volatile uint32_t es2_tisr = 0;   /* FX303: cas posledniho ISR dokonceni ch4 (= HW konec snimku) pro osu RD vuci proudu (R5T hw) */
 static void es2_cbr(void *ctx)   /* ISR WriteDMACInterrupt(4): ch4 dopsal snimek */
 {
     (void)ctx;
     if (!es2_act || fx_pwr_ev || !r5_es || !es_ok || !r5_keep || !RECORDING || !es_w || !es_h) return;
     const uint32_t now = (uint32_t)get_us_clock();
+    es2_tisr = now | 1u;   /* FX303 */
     if (!r0_tstop || (int32_t)(now - r0_tstop) < 20000) { es2_late++; return; }   /* dokonceno az PO STOP haku tohoto snimku ⇒ posunuty ⇒ zalozni cesta */
     if (es2_vsn != r0_n) { es2_nov++; return; }   /* vsync predchoziho snimku jeste neprobehl ⇒ cil mlv_lite neznamy */
     if (MEM(0xC0F04400u) & 1u) { es2_busy++; return; }   /* nikdy neprezbrojit zivy ch4 (zamrz #8 typ B) */
@@ -9709,7 +9711,7 @@ static void e11_tick(int last_expiry, void *priv)
         }
         if ((r5_tfl & 16u) && ds > r5_twmax) r5_twmax = ds;
         ConnectReadEDmac(E18_CH, 1u);
-        r5_slrnrd = slr_n; if (e) e->rg = r5_t10(now, r0_tstop);
+        r5_slrnrd = slr_n; if (e) { e->rg = r5_t10(now, r0_tstop); const uint32_t c = sw_rows(); e->c4r = (uint16_t)c; e->hw = es2_tisr ? r5_t10(now, es2_tisr) : 0xFFFFu; }   /* FX303: kolik radku noveho snimku uz ch4 ma pri startu RD (0 = RD pred proudem) */
     }
     e11_go(now, run13);
 }
@@ -11770,7 +11772,7 @@ static void r0_rec_cbr(uint32_t ev, void *ctx, void *hdr)   /* MLV_REC_EVENT_PRE
         r0_npcur = np ? (x5_act() == 1641u ? 2u : 1u) : 0u;   /* FX276: 1 = K5 bez nahledu (cerna BMP), 2 = 2K */ r0_blk_n = 0; r0_blk_re = 0; r0_hand = 0;
         const uint32_t keep = (!np && r5_on && a1a_st == A1A_ON && R5_SET(x5a1_wt) && x5_act() == x5a1_wt && o4_cur == 1u && x5a1_on) ? 1u : 0u;   /* FX247: jen Full REC */   /* FX237: + 1643 */   /* FX232 R5: O4 bezi dal */
         es_arm = 0; es_skip = 0; es_flow = 0; es_lost = 0; es_mis = 0; es_mab = 0; es_busy = 0; es_tmin = 0; es_tmax = 0; es_dst = 0;   /* FX246 */
-        es2_n = 0; es2_late = 0; es2_nov = 0; es2_busy = 0; es2_reg = 0; es2_nd0 = 0; es2_vsn = 0xFFFFFFFFu; es2_tarm = 0; es2_dtn = 0; es2_dtmin = 0; es2_dtmax = 0; es2_ab_n = 0; es2_ab_f = 0; es2_ab_mv = 0;   /* FX301 */
+        es2_n = 0; es2_late = 0; es2_nov = 0; es2_busy = 0; es2_reg = 0; es2_nd0 = 0; es2_vsn = 0xFFFFFFFFu; es2_tarm = 0; es2_dtn = 0; es2_dtmin = 0; es2_dtmax = 0; es2_ab_n = 0; es2_ab_f = 0; es2_ab_mv = 0; es2_tisr = 0;   /* FX301; FX303 */
         es2_ivn = 0; es2_ivbad = 0; es2_tprev = 0; es2_ivmin = 0; es2_ivmax = 0;
         r5_dl = 0; r5_tc = 0; r5_rmstops = 0; r5_res = 0; r5_eng = 0; r5w_n = 0; r5w_id = 0xFFFFFFFFu; r5w_k = R5W_N; r5_xoffn = 0; r5_skipn = 0; r5_lskip = 0; r5_rbskip = 0; r5_ttlstop = 0; r5_cpend = 0; r5_tfl = 0; r5_sw = 0; r5_c4w = 0; r5_c4wsum = 0; r5_c4wmax = 0; r5_c4wto = 0; r5_c4abn = 0; r5_c4abf = 0; r5_tw = 0; r5_twmax = 0; r5_rdskip = 0; r5_bufskip = 0; r5_tear = 0; r5_tear_st = 0; r5_ttlp = 0; r5_trn = 0; r5_rdgive = 0; r5_dlgive = 0; r5_srcn = 0; r5_srcno = 0; r5_ch4 = 0; r5_v1 = 0; r5_twait = 0; r5cp_n = 0; r5cp_busy = 0;
         es2_act = (keep && es2_now) ? 1u : 0u;   /* FX301 */
@@ -11840,8 +11842,9 @@ static void r0_log(uint32_t now)   /* 1 radek po klipu 1x1 (rl_task, mimo REC a 
                 uint32_t fi = j;
                 if (j >= 40u && r5_trn > R5_TRN) { const uint32_t base = r5_trn - 8u; for (uint32_t q = 0; q < 8u; q++) if (40u + ((base + q - 40u) & 7u) == j) { fi = base + q; break; } }
                 const r5t_t *e = &r5_tr[j];
-                m += snprintf(d + m, sizeof(d) - m, " | #%d sl %d w %d c4 %d rd %d..%d tt %d..%d fl %x", (int)fi, e->sl == 0xFFFFu ? -1 : (int)(e->sl / 10u), (int)e->x, (int)e->c4,
-                              e->rg == 0xFFFFu ? -1 : (int)(e->rg / 10u), e->re == 0xFFFFu ? -1 : (int)(e->re / 10u), e->ts == 0xFFFFu ? -1 : (int)(e->ts / 10u), e->te == 0xFFFFu ? -1 : (int)(e->te / 10u), (int)e->fl);
+                m += snprintf(d + m, sizeof(d) - m, " | #%d sl %d w %d c4 %d rd %d..%d tt %d..%d fl %x r %d hw %d", (int)fi, e->sl == 0xFFFFu ? -1 : (int)(e->sl / 10u), (int)e->x, (int)e->c4,
+                              e->rg == 0xFFFFu ? -1 : (int)(e->rg / 10u), e->re == 0xFFFFu ? -1 : (int)(e->re / 10u), e->ts == 0xFFFFu ? -1 : (int)(e->ts / 10u), e->te == 0xFFFFu ? -1 : (int)(e->te / 10u), (int)e->fl,
+                              e->c4r == 0xFFFFu ? -1 : (int)e->c4r, e->hw == 0xFFFFu ? -1 : (int)(e->hw / 10u));   /* FX303: r = c4r, hw v 0,1 ms */
                 if (m > (int)sizeof(d) - 2) { m = (int)sizeof(d) - 2; break; }
             }
             d[m++] = '\n';
