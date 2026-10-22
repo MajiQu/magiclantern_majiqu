@@ -8926,7 +8926,7 @@ static void fx_pwr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
 }
 /* FX8 POJISTKA (06.10., user: zaseknuta LCD vetev ⇒ foťák nejde vypnout, baterka): patch zapnuty a adresa ch5 (C0F04508) 2 s beze zmeny
  * ⇒ patch pryc, te2 radky zpet, fx8_off (do vypnuti uz ne), lv_bounce. Mimo x1 (x5/x10) patch hned pryc (zdroj 6 by rozbil zoom). */
-static volatile uint32_t fx8_trip = 0;
+static volatile uint32_t fx8_trip = 0, fx8_psn = 0;   /* FX304: fx8_psn = zasah pojistky potlaceny v sezeni prehravace */
 /* FX17 PASIVNE: stav EEKO LCD vetve (0x01E8053C) pri zaseku / po 15 s zdravi — 1× do BOOTFIX az kdyz LV bezi a nevypina se */
 static uint32_t fx17_st[12]; static volatile uint32_t fx17_have = 0, fx17_wt = 0, fx17_done = 0, fx17_t0 = 0;
 static void fx17_snap(uint32_t now, int stall)
@@ -8990,7 +8990,14 @@ static void fx8_step(uint32_t now)
     if (p == lp) same++; else same = 0;
     lp = p;
     if (same < 10u) return;
-    same = 0; fx8_trip++; fx8_off = 1;
+    same = 0;
+    if (ps.on) {   /* FX304 [M r4ob2 t=179369, okno24 t=354533]: obe zasahy pojistky padly do sezeni prehravace (displej drzi prehravac, ch5 smi stat) ⇒ lepivy fx8_off
+                    * ⇒ kazdy dalsi 1x3 bez orezoveho patche = „mixer“ (user 22.10.) ⇒ v sezeni prehravace jen zapsat, nic nevracet */
+        fx8_psn++;
+        if (fio_ok()) { FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { char b[120]; int n = snprintf(b, sizeof(b), "t=%d FX304 FX8 pojistka v prehravaci potlacena #%d (ch5 %x stoji 2 s)\n", (int)now, (int)fx8_psn, (unsigned)p); FIO_WriteFile(f, b, n); FIO_CloseFile(f); } }
+        return;
+    }
+    fx8_trip++; fx8_off = 1;
     if (!fx17_have) fx17_snap(now, 1);   /* FX17: stav PRED vracenim patche */
     if (et_phase == 'B') et_stop(now);   /* FX20: konec faze B (zasek) */
     fx40_why = 5; eeko_crop_patch(0);
