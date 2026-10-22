@@ -388,6 +388,7 @@ static const x5rc_t x5rc_tab[] = {
     { 1643u, 2560u, 1440u,  364u,   38u, 2556u,  290u, 2u,  60u,  71u, 9u,  44u,  63u, 405u },   /* K5 2.5K 16:9: RAW 504..3063 × 256..1705, zaznam 504..3063 × 258..1697 [E 0 assertu, 720×405] */
     { 1643u, 2560u, 1072u,  364u,   75u, 2556u,  216u, 2u,  60u,  71u, 9u,   7u,  10u, 302u },   /* K5 2.5K 2.39: RAW 504..3063 × 441..1520, zaznam 504..3063 × 442..1513 [E 0 assertu, 720×302] */
     { 1643u, 2560u, 1090u,  364u,   73u, 2556u,  218u, 2u,  60u,  71u, 9u,  12u,  17u, 307u },   /* K5 2.5K 2.35: RAW 504..3063 × 431..1520, zaznam 504..3063 × 432..1521 [E 0 assertu, 720×307] */
+    { 1643u, 1920u, 1080u,  682u,   74u, 1920u,  218u, 1u,   3u,   4u, 9u,  27u,  29u, 405u },   /* FX299 K5 2K 16:9 (Preview Full): RAW 824..2743 × 436..1525, zaznam 824..2743 × 438..1517 [E 0 assertu, 720×405; V4 15/8 → 408] (research_2026_10_22_release/R5_2K.md, /ml_5d/analysis_r5_2k) */
 };
 #define X5RC_N ((int)(sizeof(x5rc_tab) / sizeof(x5rc_tab[0])))
 static inline const x5rc_t *x5rc_find(uint32_t set, uint32_t rec) { if (!rec) return 0; for (int i = 0; i < X5RC_N; i++) if (x5rc_tab[i].set == set && x5rc_tab[i].w == (rec >> 16) && x5rc_tab[i].h == (rec & 0xFFFFu)) return &x5rc_tab[i]; return 0; }
@@ -977,8 +978,8 @@ static volatile uint32_t r0_np_now = 0, r0_np_n = 0;
  * ze sady K5 bez a1 = smeti ⇒ po dobu klipu zakryt obraz cernou BMP (pas y 32..447; horni/dolni pruh volny pro indikatory ML), 10×/s kontrola 6 bodu, smazane ⇒ znovu.
  * Po konci REC odkryt (COLOR_EMPTY) 1×; po vypinaci nic (pravidlo 1). Paka r0_npblk (.data): 0 nic, 1 jen K5 (1643/1803) bez nahledu, 2 vsechny klipy bez nahledu (i 2K). */
 uint8_t bmp_getpixel(int x, int y);
-static volatile uint32_t __attribute__((used, section(".data"))) r0_npblk = 1;
-static volatile uint32_t r0_npcur = 0, r0_blk_on = 0, r0_blk_n = 0, r0_blk_re = 0;
+static volatile uint32_t __attribute__((used, section(".data"))) r0_npblk = 2;   /* FX299: 2 = i 2K 1:1 (1641) za REC cerne (MATICE G1; drive 1 = jen K5) */
+static volatile uint32_t r0_npcur = 0, r0_blk_on = 0, r0_blk_n = 0, r0_blk_re = 0, r0_hand = 0;   /* FX299: r0_hand = kryt predan a1c (FX296) bez odkryti */
 static volatile uint32_t vr_out = 0, vr_n = 0, vr_bot = 0; static uint8_t vr_y[2][8], vr_u[2][8], vr_v[2][8];   /* FX266 recon VRAM spodni hrana (plni lvfix_m0.inc x5_vram_probe) */
 static volatile int hpk_depth = 0;
 /* FX256 [K ROM SetHPTimerAfterNow FF9F79D8]: pri 0x15 (OVERRUN) ROM SAM zavola overrun cbr (= cb) synchronne a vrati 0x15 ⇒ opakovani z FX253
@@ -3069,6 +3070,15 @@ static void x5_sess_log(uint32_t now)
 }
 static void a1a_tick(uint32_t now);   /* FX170 I2: automat a1 (definice u enginu a1e_*) */
 static void a1c_tick(uint32_t now);   /* FX296: cerny kryt zive faze do startu a1 (definice za a1a_tick) */
+/* FX299 GD1 (research_2026_10_22_release/GD_ON_NAVRH.md): Global Draw ON = nas HW nahled + ML overlaye. mlv_lite se pta lvfix_native_preview() (hradlo Framingu,
+ * auto kill GD za REC, ne Frozen LV) a lvfix_gd_rect() (obdelnik zaznamu na LCD ⇒ ML default cropmarks + zrcadlo 0x80 ⇒ zebry/peaking/FC jen v obraze).
+ * S GD OFF nulovy ucinek. Paky (.data): gd1_on 0 = mlv_lite jako FX298 (Framing), gd1_rect 0 = ML obdelnik z Canon geometrie, gd1_msk 0 = 1x3 masky/cary lvfix i s GD. */
+static volatile uint32_t __attribute__((used, section(".data"))) gd1_on = 1, gd1_rect = 1, gd1_msk = 1;
+static volatile uint32_t gd1_q = 0, gd1_nat = 0, gd1_why = 0, gd1_rq = 0, gd1_rok = 0, gd1_lx = 0, gd1_ly = 0, gd1_lw = 0, gd1_lh = 0;
+static volatile uint32_t gd1_sn = 0, gd1_sgd = 0, gd1_sset = 0, gd1_szsr = 0, gd1_sdfe = 0, gd1_smz = 0, gd1_nlog = 0;
+extern volatile uint32_t __attribute__((weak)) mlvl_gd[6];   /* FX299: mlv_lite [0] should_preview dotazu, [1] vraceno 0 hradlem, [2] Framing kresleno, [3] cropmarks z lvfix, [4] kill GD za REC, [5] Frozen LV vynechan */
+extern volatile int __attribute__((weak)) crop_cm_2kp_v;    /* FX299: crop_rec volba Preview 2K (0 Full K5 / 1 1:1) */
+static void gd1_tick(uint32_t now);   /* FX299 (definice u lvfix_native_preview) */
 static void fx297_tick(uint32_t now);   /* FX297: znacky E1/E2 (definice za fire_healthy) */
 volatile int lvfix_a1cover = 0;   /* FX296: kryt plati ⇒ lvplay / bs_end nemazou BMP do pruhledna (lvplay: weak extern) */
 volatile int lvfix_nobnc = 0;   /* FX298 D-SE (lvplay weak): pred stream_end — hned nasleduje PB6 nebo restart PX6 do NE-1x3 rezimu ⇒ ser_var_end bez lv_bounce (nuluje ser_var_end) */
@@ -3080,6 +3090,7 @@ static void x5at_tick(void)   /* rl_task (m0_tick) */
 {
     a1a_tick((uint32_t)get_ms_clock());   /* FX170 */
     a1c_tick((uint32_t)get_ms_clock());   /* FX296 */
+    gd1_tick((uint32_t)get_ms_clock());   /* FX299 GD1 */
     fx297_tick((uint32_t)get_ms_clock());   /* FX297 */
     x5_sess_log((uint32_t)get_ms_clock());   /* FX168 */
     {   /* X5AT v2: stav na displeji (jako lvtest/serie) — za behu a 60 s po konci */
@@ -5899,6 +5910,7 @@ static volatile uint32_t dsq_calls = 0, dsq_draws = 0;
  * kdyz display_filter_enabled() = mdf && zebra_should_run() && !should_draw_zoom_overlay().
  * Vzorkujeme kazde hradlo v zivem 1x3 (ctl_task 50 ms) ⇒ vime, ktere drzi. */
 extern int get_global_draw(void);
+extern int get_global_draw_setting(void);   /* FX299 GD1 */
 extern int liveview_display_idle(void);
 extern int zebra_should_run(void);
 extern int should_draw_zoom_overlay(void);
@@ -7615,7 +7627,8 @@ static void rl_erase(void)
 static void rl_tick(uint32_t now)
 {
     static uint32_t last = 0;
-    int want = rl_on && !fit169 && lvfix_on && pset_armed && lv && lv_dispsize == 1 && !ps.on && !bs_active && eeko_crop_on && te2_geo == 3 && lcd_out;   /* FX62: pri Fit zaznam = cely obraz ⇒ bez car */
+    int want = rl_on && !fit169 && lvfix_on && pset_armed && lv && lv_dispsize == 1 && !ps.on && !bs_active && eeko_crop_on && te2_geo == 3 && lcd_out
+            && !(gd1_msk && gd1_on && gd1_rect && get_global_draw());   /* FX62: pri Fit zaznam = cely obraz ⇒ bez car */   /* FX299: s GD ramecek zaznamu kresli ML */
     if (gui_menu_shown()) { rl_drawn = 0; return; }   /* menu si BMP prekresli samo */
     if (!want) { rl_erase(); return; }
     if (rl_drawn && now - last < 500u) return;
@@ -7637,7 +7650,8 @@ static void mask_tick(uint32_t now)
     rl_tick(now);   /* RL1 */
     int want = lvfix_on && pset_armed && lv && lv_dispsize == 1 && !ps.on && !bs_active
             && (uint32_t)shamem_read(0xC0F06804u) == LM->r6804[1]   /* MD2: readout s pomerem (0x093A011B) */
-            && te2_geo != 3;   /* FX7: pri orezu 16:9 obraz pres celou sirku ⇒ bez masky */
+            && te2_geo != 3   /* FX7: pri orezu 16:9 obraz pres celou sirku ⇒ bez masky */
+            && !(gd1_msk && gd1_on && gd1_rect && get_global_draw());   /* FX299: s GD masku kresli ML (cerna + zrcadlo 0x80) */
     if (gui_menu_shown()) { msk_drawn = 0; return; }   /* menu si BMP prekresli samo */
     if (!want) { if (msk_drawn) { bmp_fill(COLOR_EMPTY, 0, MSK_TOP, msk_l, MSK_H); bmp_fill(COLOR_EMPTY, msk_r, MSK_TOP, 720 - msk_r, MSK_H); msk_drawn = 0; } return; }
     if (msk_drawn && now - last < 500u) return;
@@ -8682,6 +8696,9 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | R0 REC 1x1 (Fast 1635 / Half 1637 / 3.5K Centre, CF nebo spanning) en %d cbr %d mlv_lite cf %d tc %d | FX276 cerna BMP za REC bez nahledu %d", (int)r0_en, (int)r0_cbr,
                   (void *)mlvl_rec_cf != (void *)ret_0 ? 1 : 0, &mlvl_tc[0] != 0 ? 1 : 0, (int)r0_npblk);
+    if (r > n - 1) r = n - 1;
+    r += snprintf(b + r, n - r, " | FX299 GD1 hradlo %d rect %d msk %d (mlv_lite %d) | FX299 2K Preview cm_2kp %d (0 Full K5 / 1 1:1) | FX299 kryt od PREPARING + predani a1c",
+                  (int)gd1_on, (int)gd1_rect, (int)gd1_msk, &mlvl_gd[0] != 0 ? 1 : 0, &crop_cm_2kp_v ? crop_cm_2kp_v : -1);
     if (r > n - 1) r = n - 1;
     return r + kg_text(b + r, n - r);
 }
@@ -11559,6 +11576,82 @@ static void ph0_tick(uint32_t now)
 static volatile uint32_t r0_tprep = 0, r0_wait = 0, r0_was = 0, r0_npre = 0, r0_nto = 0, r0_tstopped = 0, r0_logp = 0, r0_trec = 0, r0_nhto = 0, r0_mode = 0;
 static volatile uint32_t r0_nok = 0, r0_nno = 0, r0_nlog = 0, r0_tcm = 0;
 int lvfix_a1_active(void) { return x5a1_on ? 1 : 0; }   /* mlv_lite: mereni pomeru v menu ne soubezne s RD a1 (read conn 1 = lossless TTL) */
+/* FX299 GD1: bezi nas HW nahled? (mlv_lite: Framing ne, kill GD za REC, ne Frozen LV). Bity duvodu: 1 FIRE 1x3, 2 sada 1x1 lvfix, 4 a1, 8 prehravac, 16 Crop mood (i 3x3 / 3.5K Centre).
+ * 0 = Crop mood OFF bez FIRE ⇒ ML chovani. Vola se i z LiveViewHiPrio (display_filter_enabled) ⇒ jen cteni promennych. */
+int lvfix_native_preview(void)
+{
+    if (!gd1_on || fx_pwr_ev) return 0;
+    uint32_t r = 0;
+    if (lvfix_on) r |= 1u;
+    if (x5_act()) r |= 2u;
+    if (x5a1_on) r |= 4u;
+    if (ps.on || hw_nat) r |= 8u;
+    if (&crop_x5_cm && crop_x5_cm(-1) > 0) r |= 16u;   /* m < 0 = jen cte cm_mode (crop_rec) */
+    gd1_q++; if (r) { gd1_nat++; gd1_why |= r; }
+    return (int)r;
+}
+/* FX299 GD1: obdelnik ZAZNAMU na LCD (BMP souradnice = LCD 1:1 na vestavenem displeji) pro mlv_lite refresh_cropmarks ⇒ ML default cropmarks (cerna mimo + zrcadlo 0x80).
+ * 0 = nevi (3x3 nativ, 3.5K Centre, x10, prehravac, HDMI) ⇒ ML z Canon geometrie. 1x3: vyska HW_OUT, sloupce jako mask_tick (2.46) / rl_tick (16:9 bez Fit); 1x1: 720 × vystup FX193. */
+int lvfix_gd_rect(int *x, int *y, int *w, int *h)
+{
+    gd1_rq++;
+    if (!gd1_on || !gd1_rect || fx_pwr_ev || !lv || ps.on || hdmi_code >= 5 || ext_monitor_hdmi) return 0;   /* _ext_monitor_rca jadro neexportuje (5D3_123.sym) */
+    int rx = 0, ry = 0, rw = 0, rh = 0;
+    if (lvfix_on && pset_armed && lv_dispsize == 1) {   /* 1x3 FIRE */
+        rh = (int)HW_OUT; ry = (480 - rh) / 2; rx = 0; rw = 720;
+        const int sl = raw_info.active_area.x1, sx2 = raw_info.active_area.x2;
+        const int rok = sl >= 100 && sl <= 900 && sx2 >= 1200 && sx2 <= 2080 && sx2 > sl;
+        if (te2_geo != 3) {   /* 2.46: zaznamove sloupce = mask_tick */
+            if (!rok) return 0;
+            rx = (sl - MSK_RAW_X0) * 714 / 1904 + MSK_LCD_X0; rw = (sx2 - MSK_RAW_X0) * 714 / 1904 + MSK_LCD_X0 - rx;
+            if (rx < 0) { rw += rx; rx = 0; }
+            if (rx + rw > 720) rw = 720 - rx;
+        } else if (!fit169) {   /* 16:9 orez bez Fit: zaznam uzsi nez obraz (cary rl_tick) */
+            if (!rok) return 0;
+            rx = (sl - MSK_RAW_X0 - RL_CROP_X0) / 2; rw = (sx2 - MSK_RAW_X0 - RL_CROP_X0) / 2 - rx;
+        }
+    } else if (x5_act() && lv_dispsize == 5) {   /* 1x1: vystup 720 × out, vystredeny Canonem */
+        const uint32_t o = x5_out_eff();
+        if (o >= 100u && o <= 480u) { rh = (int)o; ry = (480 - rh) / 2; rw = 720; }
+    }
+    if (rw < 100 || rh < 100 || ry < 0) return 0;
+    *x = rx; *y = ry; *w = rw; *h = rh;
+    gd1_rok++; gd1_lx = (uint32_t)rx; gd1_ly = (uint32_t)ry; gd1_lw = (uint32_t)rw; gd1_lh = (uint32_t)rh;
+    return 1;
+}
+static int gd1_yrow(int y, int x0, int w)   /* prumer Y 16 vzorku radku zobrazovaneho bufferu (UYVY, pitch 1440), -1 = nelze */
+{
+    const uint32_t b = *(volatile uint32_t *)(*(volatile uint32_t *)0x24758u + 4u);   /* YUV422_LV_BUFFER_DISPLAY_ADDR */
+    if (b < 0x40000000u || b >= 0x60000000u || y < 0 || y > 479 || w < 16) return -1;
+    uint32_t sum = 0;
+    for (int k = 0; k < 16; k++) sum += *(volatile uint8_t *)(b + (uint32_t)y * 1440u + (uint32_t)(x0 + k * w / 16) * 2u + 1u);
+    return (int)(sum / 16u);
+}
+static void gd1_tick(uint32_t now)   /* rl_task (x5at_tick): vzorky 10×/s, 1 radek za 10 s (GD v menu ON, jinak jen 3× za start), strop 30 */
+{
+    static uint32_t lt = 0;
+    if (fx_pwr_ev || !lv) return;
+    gd1_sn++;
+    if (get_global_draw()) gd1_sgd++;
+    if (get_global_draw_setting()) gd1_sset++;
+    if (zebra_should_run()) gd1_szsr++;
+    if (display_filter_enabled()) gd1_sdfe++;
+    if (should_draw_zoom_overlay()) gd1_smz++;
+    if (gd1_nlog >= 30u || gui_menu_shown() || RECORDING || r0_hold || LV_PAUSED) return;
+    if (lt && (int32_t)(now - lt) < 10000) return;
+    if (!get_global_draw_setting() && gd1_nlog >= 3u) return;
+    lt = now | 1u;
+    int yn = -1, yp = -1, yi = -1;
+    if (gd1_rok) { const int x = (int)gd1_lx, y = (int)gd1_ly, w = (int)gd1_lw, h = (int)gd1_lh; yn = gd1_yrow(y - 3, x, w); yp = gd1_yrow(y + h + 2, x, w); yi = gd1_yrow(y + h / 2, x, w); }
+    static char b[560];
+    int n = snprintf(b, sizeof(b), "t=%d GD1 %s: vzorku %d gd %d menu %d zsr %d dfe %d mz %d | hradlo dotazu %d nativ %d bity %x | mlv_lite should %d hradlem %d Framing %d rect %d kill %d frozen %d | lvfix rect dotazu %d ok %d posl %d,%d %dx%d | Y nad %d pod %d uvnitr %d | ctl smycek %d | x5_act %d ds %d lvfix_on %d\n",
+                     (int)now, LVFIX_BUILD, (int)gd1_sn, (int)gd1_sgd, (int)gd1_sset, (int)gd1_szsr, (int)gd1_sdfe, (int)gd1_smz, (int)gd1_q, (int)gd1_nat, (unsigned)gd1_why,
+                     &mlvl_gd[0] ? (int)mlvl_gd[0] : -1, &mlvl_gd[0] ? (int)mlvl_gd[1] : -1, &mlvl_gd[0] ? (int)mlvl_gd[2] : -1, &mlvl_gd[0] ? (int)mlvl_gd[3] : -1, &mlvl_gd[0] ? (int)mlvl_gd[4] : -1, &mlvl_gd[0] ? (int)mlvl_gd[5] : -1,
+                     (int)gd1_rq, (int)gd1_rok, (int)gd1_lx, (int)gd1_ly, (int)gd1_lw, (int)gd1_lh, yn, yp, yi, (int)ctl_loops, (int)x5_act(), (int)lv_dispsize, (int)lvfix_on);
+    if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
+    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
+    gd1_nlog++; FIO_WriteFile(f, b, (size_t)n); FIO_CloseFile(f);
+}
 /* FX270 (user 19.10. „dodelat vsechno nahravani“): kde REC s nahledem nejde, nahravat BEZ nahledu (a1 dolu v PREPARING jako Fast/Half — overena cesta FX214/FX247):
  * 3.3K 16:9 Full REC (zaznam = cele cteni 1896 r., blanking 4,4 ms [M FX260]) a 2K (sada 1641 mimo R5). Paka r0_np (.data) 0 = hlaska jako FX262. */
 static const char *r0_rec_no(void)   /* NULL = REC v 1x1 povolen; jinak hlaska (UI anglicky) */
@@ -11595,7 +11688,7 @@ static void r0_rec_cbr(uint32_t ev, void *ctx, void *hdr)   /* MLV_REC_EVENT_PRE
         r0_mode = x5_act() | ((&crop_preset_index ? (uint32_t)crop_preset_index : 99u) << 16);
         r0_was = (a1a_st == A1A_ON || a1a_st == A1A_STOP) ? 1u : 0u;
         const uint32_t np = (r0_rec_no() == 0 && r0_np_now) ? 1u : 0u; if (np) r0_np_n++;   /* FX270: REC bez nahledu */
-        r0_npcur = np ? (x5_act() == 1641u ? 2u : 1u) : 0u;   /* FX276: 1 = K5 bez nahledu (cerna BMP), 2 = 2K */ r0_blk_n = 0; r0_blk_re = 0;
+        r0_npcur = np ? (x5_act() == 1641u ? 2u : 1u) : 0u;   /* FX276: 1 = K5 bez nahledu (cerna BMP), 2 = 2K */ r0_blk_n = 0; r0_blk_re = 0; r0_hand = 0;
         const uint32_t keep = (!np && r5_on && a1a_st == A1A_ON && R5_SET(x5a1_wt) && x5_act() == x5a1_wt && o4_cur == 1u && x5a1_on) ? 1u : 0u;   /* FX247: jen Full REC */   /* FX237: + 1643 */   /* FX232 R5: O4 bezi dal */
         es_arm = 0; es_skip = 0; es_flow = 0; es_lost = 0; es_mis = 0; es_mab = 0; es_busy = 0; es_tmin = 0; es_tmax = 0; es_dst = 0;   /* FX246 */
         r5_dl = 0; r5_tc = 0; r5_rmstops = 0; r5_res = 0; r5_eng = 0; r5w_n = 0; r5w_id = 0xFFFFFFFFu; r5w_k = R5W_N; r5_xoffn = 0; r5_skipn = 0; r5_lskip = 0; r5_rbskip = 0; r5_ttlstop = 0; r5_cpend = 0; r5_tfl = 0; r5_sw = 0; r5_c4w = 0; r5_c4wsum = 0; r5_c4wmax = 0; r5_c4wto = 0; r5_c4abn = 0; r5_c4abf = 0; r5_tw = 0; r5_twmax = 0; r5_rdskip = 0; r5_bufskip = 0; r5_tear = 0; r5_tear_st = 0; r5_ttlp = 0; r5_trn = 0; r5_rdgive = 0; r5_dlgive = 0; r5_srcn = 0; r5_srcno = 0; r5_ch4 = 0; r5_v1 = 0; r5_twait = 0; r5cp_n = 0; r5cp_busy = 0;
@@ -11618,17 +11711,17 @@ static int rr_busy(uint32_t now);
 static void r0_tc_copy(uint32_t *t) { for (int q = 0; q < 16; q++) t[q] = (&mlvl_tc[0] != 0) ? mlvl_tc[q] : 0u; }
 static void r0_log(uint32_t now)   /* 1 radek po klipu 1x1 (rl_task, mimo REC a po STOPPED, fio_ok) */
 {
-    static char b[900]; uint32_t t[16]; r0_tc_copy(t);   /* FX276: 720 → 900 (+ cerna BMP) */
+    static char b[1024]; uint32_t t[16]; r0_tc_copy(t);   /* FX276: 720 → 900 (+ cerna BMP); FX299: 1024 (+ predano a1c) */
     const uint32_t tn = t[4];
     int n = snprintf(b, sizeof(b), "t=%d R0 REC 1x1 %s: klip %d | x5_act %d preset %d | zaznam %dx%d | a1 pred REC %d cekani %d ms nedobehl %d | STOP x5 %d ch4 bezi %d inv %d radky %d..%d (RAW %d) plny %d / -3..31 %d / -32..255 %d / horsi %d",
                      (int)now, LVFIX_BUILD, (int)r0_npre, (int)(r0_mode & 0xFFFFu), (int)(r0_mode >> 16), &mlvl_rx ? mlvl_rx : -1, &mlvl_ry ? mlvl_ry : -1,
                      (int)r0_was, (int)r0_wait, (int)r0_nto, (int)r0_n, (int)r0_run, (int)r0_inv, r0_rmin == 0xFFFFFFFFu ? -1 : (int)r0_rmin, (int)r0_rmax, (int)raw_info.height,
                      (int)r0_b[0], (int)r0_b[1], (int)r0_b[2], (int)r0_b[3]);
     if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
-    n += snprintf(b + n, sizeof(b) - n, " | slurp po STOP n %d %d..%d us pozde %d ch4 bezi %d | T_c klip n %d prum %d min %d max %d nad 41,7 ms %d | prum %d kB | snimku %d buffer_full %d chyb %d | T_c menu n %d posl %d min %d max %d vynech a1 %d | hold to %d | FX276 cerna BMP bez nahledu %d (kresleni %d, znovu %d, paka %d) | R4b1 v2 fiktivni RD: arm %d give %d hpbad %d | komprese cekala n %d prum %d max %d us bez cekani %d termin %d\n",
+    n += snprintf(b + n, sizeof(b) - n, " | slurp po STOP n %d %d..%d us pozde %d ch4 bezi %d | T_c klip n %d prum %d min %d max %d nad 41,7 ms %d | prum %d kB | snimku %d buffer_full %d chyb %d | T_c menu n %d posl %d min %d max %d vynech a1 %d | hold to %d | FX276 cerna BMP bez nahledu %d (kresleni %d, znovu %d, paka %d, FX299 predano a1c %d) | R4b1 v2 fiktivni RD: arm %d give %d hpbad %d | komprese cekala n %d prum %d max %d us bez cekani %d termin %d\n",
                   (int)r0_sln, r0_slmin == 0xFFFFFFFFu ? -1 : (int)r0_slmin, (int)r0_slmax, (int)r0_sllate, (int)r0_slb,
                   (int)tn, tn ? (int)(t[5] / tn) : 0, (int)t[6], (int)t[7], (int)t[8], tn ? (int)(t[9] / tn) : 0, (int)t[11], (int)t[12], (int)t[14],
-                  (int)t[0], (int)t[1], (int)t[2], (int)t[3], (int)t[10], (int)r0_nhto, (int)r0_npcur, (int)r0_blk_n, (int)r0_blk_re, (int)r0_npblk,
+                  (int)t[0], (int)t[1], (int)t[2], (int)t[3], (int)t[10], (int)r0_nhto, (int)r0_npcur, (int)r0_blk_n, (int)r0_blk_re, (int)r0_npblk, (int)r0_hand,
                   (int)r4b_arm, (int)r4b_give, (int)r4b_hpbad, (int)r4b_n, r4b_n ? (int)(r4b_sum / r4b_n) : 0, (int)r4b_max, (int)r4b_nw, (int)r4b_to);
     if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
     FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
@@ -11686,13 +11779,19 @@ static void r0_tick(uint32_t now)   /* rl_task 10×/s (a1a_tick) */
         uint32_t tl = (r0_trec && (int32_t)(r0_trec - r0_tprep) > 0) ? r0_trec : r0_tprep;
         if (now - tl > 20000u) { r0_hold = 0; r0_nhto++; r0_tstopped = now | 1u; r0_logp = 1u; r5_rm = 0; }
     }
-    {   const uint32_t want = (RECORDING && r0_npcur && r0_npblk && (r0_npblk >= 2u || r0_npcur == 1u) && lv && !gui_menu_shown()) ? 1u : 0u;   /* FX276 */
+    /* FX299 (research_2026_10_22_release/REC_NP_LCD.md §3): kryt uz od PREPARING (a1 jde dolu pred startem REC) pres FINISHING az do STOPPED (r0_hold) — driv
+     * jen RECORDING ⇒ mozaika videt pred 1. tikem REC a po STOP; na konci ho prevezme FX296 kryt a1c (bez odkryti ⇒ zadny zablesk mezi kryty). */
+    {   const uint32_t want = ((RECORDING || r0_hold) && r0_npcur && r0_npblk && (r0_npblk >= 2u || r0_npcur == 1u) && lv && !gui_menu_shown()) ? 1u : 0u;   /* FX276 */
         if (want) {
             static const uint16_t px[6][2] = { { 100, 100 }, { 360, 240 }, { 620, 380 }, { 200, 300 }, { 520, 150 }, { 360, 420 } };
             int bad = r0_blk_on ? 0 : 1;
             for (int i = 0; i < 6 && !bad; i++) if (bmp_getpixel(px[i][0], px[i][1]) != COLOR_BLACK) bad = 1;
             if (bad) { bmp_fill(COLOR_BLACK, 0, 32, 720, 416); if (r0_blk_on) r0_blk_re++; r0_blk_on = 1u; r0_blk_n++; }
-        } else if (r0_blk_on && !RECORDING) { if (!gui_menu_shown()) bmp_fill(COLOR_EMPTY, 0, 32, 720, 416); r0_blk_on = 0u; }
+        } else if (r0_blk_on && !RECORDING && !r0_hold) {
+            const int take = (a1c_on && a1a_en && x5_full(x5_act()) && lv && !LV_PAUSED && !ps.on) ? 1 : 0;   /* FX299: a1c v temze ticku (x5at_tick: a1a_tick → a1c_tick) kryje dal */
+            if (take) r0_hand++; else if (!gui_menu_shown()) bmp_fill(COLOR_EMPTY, 0, 32, 720, 416);
+            r0_blk_on = 0u;
+        }
     }
     if (r0_nlog >= 30u || r0_hold || RECORDING) return;
     if (r0_logp && now - r0_tstopped >= 3000u && !rr_busy(now)) { r0_logp = 0; r0_log(now); return; }

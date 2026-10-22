@@ -429,6 +429,13 @@ static void mlvl_tc_note(uint32_t us, int sz)
 int mlvl_rec_cf(void) { return cam_dualcard && !h264_proxy_menu && (card_spanning || pref_card != 2); }
 extern WEAK_FUNC(ret_0) int crop_rec_ycut(void);   /* crop_rec FX243/FX244: radku cteni mene DOLE navic (3.3K / 3.5K Full REC), 0 = beze zmeny */
 extern WEAK_FUNC(ret_0) int lvfix_a1_active(void);   /* lvfix R0: nahled a1 bezi (RD z RAM na read conn 1) */
+/* FX299 GD1 (memory research_2026_10_22_release/GD_ON_NAVRH.md): Global Draw ON = nas HW nahled lvfix + ML overlaye. lvfix_native_preview != 0 ⇒ zadny Framing
+ * (CPU nahled = lag), za REC overlaye pryc (jen s GD v menu), ne Frozen LV; lvfix_gd_rect = obdelnik zaznamu na LCD pro ML cropmarks. Bez lvfix (WEAK) = puvodni chovani. */
+extern WEAK_FUNC(ret_0) int lvfix_native_preview(void);
+extern WEAK_FUNC(ret_0) int lvfix_gd_rect(int *x, int *y, int *w, int *h);
+extern int get_global_draw_setting(void);
+volatile uint32_t mlvl_gd[6] = { 0 };   /* FX299 pro log lvfix: [0] should_preview dotazu, [1] vraceno 0 hradlem, [2] Framing kresleno, [3] cropmarks z lvfix, [4] kill GD za REC, [5] Frozen LV vynechan */
+static volatile int __attribute__((used, section(".data"))) gd1_kill = 1;   /* FX299 paka: 0 = overlaye za REC jako FX298 (kill_gd jen z menu) */
 extern WEAK_FUNC(ret_0) int lvfix_ttl_wait(uint32_t ms);   /* lvfix R4b1: protokol RD × TTL na read conn 1 */
 extern WEAK_FUNC(ret_0) int lvfix_c1_sync(uint32_t ms);    /* lvfix C1 (FX227): start TTL sondy podle RD a1 (A behem RD / B po RD) */
 /* lvfix C1 (FX227): sonda konfliktu read conn 1 MIMO REC — 1 snimek lossless TTL (slot 0, RAW buffer ML) na pozadani lvfix; 0 pozadavku, 1 hotovo, 2 T_c us,
@@ -673,6 +680,8 @@ static inline int pre_recorded_frames()
 
 static void refresh_cropmarks()
 {
+    {   int x, y, w, h;   /* FX299 GD1: nas nahled ⇒ obdelnik zaznamu z lvfix (ML default cropmarks: cerna mimo + zrcadlo 0x80 ⇒ zebry/peaking/FC jen v obraze); s GD OFF ML nekresli */
+        if (lvfix_gd_rect(&x, &y, &w, &h)) { mlvl_gd[3]++; set_movie_cropmarks(x, y, w, h); return; } }
     if (lv_dispsize > 1 || raw_rec_should_preview() || !raw_video_enabled)
     {
         reset_movie_cropmarks();
@@ -2247,7 +2256,8 @@ else
 }
 */
         
-    if (RAW_IS_RECORDING && PREVIEW_HACKED && frame_count == 0)
+    if (RAW_IS_RECORDING && PREVIEW_HACKED && frame_count == 0 && lvfix_native_preview()) mlvl_gd[5]++;   /* FX299: Frozen LV by umlcel EDMAC LV/HD = nas LCD */
+    if (RAW_IS_RECORDING && PREVIEW_HACKED && frame_count == 0 && !lvfix_native_preview())
     {
         for (int channel = 0; channel < 32; channel++)
         {
@@ -2280,7 +2290,9 @@ int AeWbTask_Disabled()
 static REQUIRES(RawRecTask)
 void hack_liveview(int unhack)
 {
-    if (kill_gd)
+    static int kgd = 0;   /* FX299 GD1: rozhodnuti pri startu REC plati i pro unhack (idle_globaldraw dis/en je citac ⇒ vyvazene) */
+    if (!unhack) { kgd = kill_gd || (gd1_kill && get_global_draw_setting() && lvfix_native_preview()); if (kgd && !kill_gd) mlvl_gd[4]++; }   /* overlaye za REC v nasem nahledu az po mereni (PL61 ASSERT 2828) */
+    if (kgd)
     {
         if (!unhack)
         {
@@ -4711,6 +4723,8 @@ static int raw_rec_should_preview(void)
         if ((raw_active_height > 1300 || raw_active_width > 2000) && RAW_IS_IDLE) preview_mode = 2;
         if (raw_active_height < 1300 && raw_active_width < 2000 && RAW_IS_IDLE) preview_mode = 1;
     }
+    mlvl_gd[0]++;
+    if (lvfix_native_preview()) { mlvl_gd[1]++; return 0; }   /* FX299 GD1: nas HW nahled = nativni zobrazeni i s GD ON (Framing CPU = lag); za automatem ⇒ config preview_mode beze zmeny */
 
     int prefer_framing_preview = 
         (res_x < max_res_x * 80/100) ? 1 :  /* prefer correct framing instead of large black bars */
@@ -4796,6 +4810,7 @@ unsigned int raw_rec_update_preview(unsigned int ctx)
         }
         return enabled;
     }
+    mlvl_gd[2]++;   /* FX299 GD1: Framing skutecne kresli (s hradlem v nasem nahledu 0) */
 
     /* only consider speed when the recorder is actually busy */
     int queued_frames = MOD(writing_queue_tail - writing_queue_head, COUNT(writing_queue));
