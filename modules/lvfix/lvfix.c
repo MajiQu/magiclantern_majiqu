@@ -968,7 +968,7 @@ static void x5cp_task(void)
             if (r && x5cp_flag && RECORDING && r5_keep) { r5t_t *e = r5_trc(); if (e && r5_tprev) { e->kc = r5_t10(o4_cpend_t, r5_tprev);   /* FX312: novy obraz na LCD (kadence nahledu za REC) */
                 if (!(e->x3 & 0x80u) && evf_ctx_ok()) e->x3 |= (MEM(EVF_CTX + 0x3Cu) ? 1u : 0u) | (MEM(EVF_CTX + 0x38u) ? 2u : 0u); else e->x3 |= 0x80u;   /* FX314P: +3C po VD */
                 if (es2_ref_req) { es2_rsample(es2_ref, es2_ref_req, -1); es2_ref_req = 0; }   /* FX316: presunuto ze STOP haku */
-                if (aw7_act && (e->x3 & 1u) && !(e->x3 & 0x82u)) {   /* FX316 aw7_dl */
+                if (aw7_act && !fx_pwr_ev && (e->x3 & 1u) && !(e->x3 & 0x82u)) {   /* FX316 aw7_dl (po vypinaci nic — pravidlo 1) */
                     if (MEM(EVF_CTX + 0x30u) != 4u) aw7_nv++;
                     else if ((uint32_t)e->ds + (uint32_t)e->st < aw7_hmin || !e->st) aw7_keep++;
                     else { const int o = cli(); if (MEM(EVF_CTX + 0x3Cu) == 1u && !MEM(EVF_CTX + 0x38u)) { MEM(EVF_CTX + 0x3Cu) = 0u; aw7_clr++; e->x3 |= 0x10u; } sei(o); } } } }
