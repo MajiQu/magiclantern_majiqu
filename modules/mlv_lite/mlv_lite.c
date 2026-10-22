@@ -442,6 +442,8 @@ extern WEAK_FUNC(ret_0) int lvfix_c1_sync(uint32_t ms);    /* lvfix C1 (FX227): 
  * 3 velikost B, 4 chyb, 5 C0F05024 pred TTL, 6 po TTL, 7 sync (0 ok / 1 termin / 2 bez lvfix), 8 cas startu TTL (us), 9 cas konce */
 volatile uint32_t mlvl_c1[12] = { 0 };
 volatile uint32_t mlvl_a38[16] = { 0 };
+volatile uint32_t mlvl_wg[2 * 16] = { 0 };   /* lvfix FX307 (Full zapisuje po ~6 MB, Centre po ~12 MB): per vlakno [0..3] zapisu s 1/2/3/4+ snimky, [4..7] kB, [8..11] ms ve FIO,
+                                               * [12] skupina ukoncena: snimek nepripraven, [13] nesouvisly, [14] konec fronty, [15] zkraceno pred pretecenim (frame_limit) */
 volatile uint32_t mlvl_wr[2 * 4] = { 0 };   /* lvfix FX304 (buffer_full 3.3K 16:9 Full vs Centre): zapis per vlakno (0 = CF, 1 = SD pri spanning) — [4t] kB, [4t+1] ms ve FIO_WriteFile, [4t+2] ms mimo zapis, [4t+3] zapisu */
 volatile uint32_t mlvl_ttl[4] = { 0 };   /* lvfix FX234: [0] TTL (lossless) prave bezi, [1] start us, [2] konec us, [3] pocet — lvfix nepripoji RD na read conn 1, dokud TTL bezi */   /* lvfix FX232 R5-0: 1. neshoda VIDF frameNumber (ASSERT 3803) — [0] pocet, [1..15] slot/ptr/size/status/fn/hdr fn/hdr bs/frame_count/ms/sousedi/fs */
 #define MLVL_C1_MSG 0x7FFE0000u
@@ -3582,6 +3584,7 @@ void raw_video_rec_task(uint32_t thread)
     writing_time[thread] = 0;
     idle_time[thread] = 0;
     for (int k = 0; k < 4; k++) mlvl_wr[4 * thread + k] = 0;   /* lvfix FX304 */
+    for (int k = 0; k < 16; k++) mlvl_wg[16 * thread + k] = 0;   /* lvfix FX307 */
     measured_write_speed_thread[thread] = 0;
 
     if (thread == 0)
@@ -3812,6 +3815,7 @@ void raw_video_rec_task(uint32_t thread)
         
         int group_size = 0;
         int meta_slots = 0;
+        int gwhy = 14;   /* lvfix FX307: duvod konce skupiny (index v mlvl_wg) */
         for (int i = w_head; i != w_tail; INC_MOD(i, COUNT(writing_queue)))
         {
             int slot_index = writing_queue[i];
@@ -3820,6 +3824,7 @@ void raw_video_rec_task(uint32_t thread)
             {
                 /* frame not yet ready - stop here */
                 ASSERT(i != w_head);
+                gwhy = 12;
                 break;
             }
 
@@ -3854,7 +3859,10 @@ void raw_video_rec_task(uint32_t thread)
             if (slots[slot_index].ptr == slots[first_slot].ptr + group_size)
                 last_grouped = i;
             else
+            {
+                gwhy = 13;
                 break;
+            }
             
             group_size += slots[slot_index].size;
         }
@@ -3878,8 +3886,10 @@ void raw_video_rec_task(uint32_t thread)
             {
                 //printf("will overflow in %d.%d seconds; writing %d/%d frames\n", overflow_time/10, overflow_time%10, frame_limit, num_frames);
                 num_frames = MAX(1, frame_limit);
+                mlvl_wg[16 * thread + 15]++;   /* lvfix FX307 */
             }
         }
+        mlvl_wg[16 * thread + gwhy]++;   /* lvfix FX307 */
         
         int after_last_grouped = MOD(w_head + num_frames, COUNT(writing_queue));
 
@@ -3935,6 +3945,8 @@ void raw_video_rec_task(uint32_t thread)
         last_write_timestamp = get_ms_clock();
         writing_time[thread] += last_write_timestamp - t0;
         mlvl_wr[4 * thread] = (uint32_t)(written_total[thread] >> 10); mlvl_wr[4 * thread + 1] = (uint32_t)writing_time[thread]; mlvl_wr[4 * thread + 2] = (uint32_t)idle_time[thread]; mlvl_wr[4 * thread + 3]++;   /* lvfix FX304 */
+        {   const int nv = num_frames - meta_slots, b = nv <= 1 ? 0 : nv >= 4 ? 3 : nv - 1;   /* lvfix FX307: rychlost podle velikosti zapisu */
+            mlvl_wg[16 * thread + b]++; mlvl_wg[16 * thread + 4 + b] += (uint32_t)group_size >> 10; mlvl_wg[16 * thread + 8 + b] += (uint32_t)(last_write_timestamp - t0); }
 
         /* for detecting early stops */
         last_block_size = MOD(after_last_grouped - w_head, COUNT(writing_queue));
