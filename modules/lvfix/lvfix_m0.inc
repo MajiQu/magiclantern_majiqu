@@ -348,10 +348,10 @@ static void x5_te2_tick(void)
             {   const x5rc_t *q = x5rc_find(want, wrec);   /* FX193: orez na zaznam (vstup +0x00/+0x08 beze zmeny = cely vystup developu) */
                 if (q) { MEM(rw + 0x20u) = q->x0; MEM(rw + 0x24u) = q->y0; MEM(rw + 0x28u) = q->cw; MEM(rw + 0x2Cu) = q->ch;
                          MEM(rw + 0x30u) = q->hd; MEM(rw + 0x38u) = q->hn; MEM(rw + 0x3Cu) = q->hdn; MEM(rw + 0x34u) = q->vd; MEM(rw + 0x40u) = q->vn; MEM(rw + 0x44u) = q->vdn; } }
-            if (want == 1643u && k5_lcdv && MEM(rw + 0x34u) == 9u) {   /* FX237 K5 zaloha: 1 = stejne meritko bez kodu 9 (frakce ×2·vn/vdn = zvetseni), 2/3 = bez V skalovani (FX239 vychozi 3) */
+            if (K5_LCD(want) && k5_lcdv && MEM(rw + 0x34u) == 9u) {   /* FX311: + K9 */   /* FX237 K5 zaloha: 1 = stejne meritko bez kodu 9 (frakce ×2·vn/vdn = zvetseni), 2/3 = bez V skalovani (FX239 vychozi 3) */
                 uint32_t vn = 0, vd = 0;
                 if (k5_lcdv == 1u) { MEM(rw + 0x34u) = 0u; MEM(rw + 0x40u) = 2u * MEM(rw + 0x40u); }
-                else if (k5_lcdv == 4u && k5_vfrac(MEM(rw + 0x28u), &vn, &vd)) { MEM(rw + 0x34u) = 0u; MEM(rw + 0x40u) = vn; MEM(rw + 0x44u) = vd; k5_vup_n++; k5_vup_nd = vn << 16 | vd; }   /* FX264 */
+                else if (k5_lcdv == 4u && k5_vfrac(MEM(rw + 0x28u), o4p_of(want)->st, &vn, &vd)) { MEM(rw + 0x34u) = 0u; MEM(rw + 0x40u) = vn; MEM(rw + 0x44u) = vd; k5_vup_n++; k5_vup_nd = vn << 16 | vd; }   /* FX264 */
                 else { MEM(rw + 0x34u) = 0u; MEM(rw + 0x40u) = 1u; MEM(rw + 0x44u) = 1u; }
                 k5_lcdv_n++; }   /* FX185 O4: LCD cte jen horni blok (608 r.) — odpojeno od vysky developu 1264 [M FX133 + E cmd2/LCD] */   /* FX161: V vstup = vystup developu (emu_lcd: 720×405 / 720×394) */
             x5t_rw[x5t_n++] = rw;
@@ -360,8 +360,8 @@ static void x5_te2_tick(void)
     {   const x5rc_t *q = x5rc_find(want, wrec); const x5w_t *e0 = x5w_find(want);   /* FX193 */
         if (wrec && !q) x5rc_miss++; else if (q) x5rc_n++;
         x5t_out = q ? q->out : e0 ? e0->out : 0u;
-        if (want == 1643u && k5_lcdv >= 2u) { uint32_t vn = 0, vd = 0; const uint32_t ch = q ? q->ch : (uint32_t)o4p_of(1643u)->h, cw = q ? q->cw : 3264u;
-            x5t_out = (k5_lcdv == 4u && k5_vfrac(cw, &vn, &vd)) ? ch * vn / vd : ch; } }   /* FX239: V 1:1 ⇒ LCD vyska = orez; FX264: V zvetseni ⇒ floor(ch·n/d) [E emu_vup] */   /* FX239: V 1:1 ⇒ LCD vyska = orez (pruhy a okno histogramu) */
+        if (K5_LCD(want) && k5_lcdv >= 2u) { uint32_t vn = 0, vd = 0; const uint32_t ch = q ? q->ch : (uint32_t)o4p_of(want)->h, cw = q ? q->cw : 3264u;   /* FX311: + K9 */
+            x5t_out = (k5_lcdv == 4u && k5_vfrac(cw, o4p_of(want)->st, &vn, &vd)) ? ch * vn / vd : ch; } }   /* FX239: V 1:1 ⇒ LCD vyska = orez; FX264: V zvetseni ⇒ floor(ch·n/d) [E emu_vup] */   /* FX239: V 1:1 ⇒ LCD vyska = orez (pruhy a okno histogramu) */
     x5t_w = want; x5t_rec = wrec; x5t_set++;
     x5h_set++;   /* okno histogramu nastavi x5_hist_tick (hned i kazdy dalsi tik) */
 }
