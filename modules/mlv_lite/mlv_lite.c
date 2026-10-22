@@ -2482,6 +2482,15 @@ int choose_next_capture_slot()
     return best_index;
 }
 
+/* lvfix FX308 [M FX307 r4ob6]: 3.3K 16:9 Full s nahledem — komprese snimku k ceka na RD nahledu (lvfix_ttl_wait) a konci az PO vsyncu k+1, ktery uz
+ * slot k+1 vzal (SLOT_CAPTURING) ⇒ shrink_slot(k) neprisune zbytek ⇒ ~3 MB dira mezi snimky ⇒ skupiny zapisu konci „nesouvisly“ (CF 38/41, SD 27/30),
+ * zapisuje se po 1 snimku (CF 1 sn 66 MiB/s vs Centre 4+ sn 80) a buffer se drobi (RESERVED). Slot CAPTURING jeste nebyl komprimovan (jedina uloha
+ * komprese, poradi fronty) a v nem je jen VIDF hlavicka (vsync) + 2 hlidace frame_add_checks ⇒ lze ho posunout: hlavicku presunout, hlidace znovu.
+ * Paka mlvl_linkcap (0 = puvodni ML chovani). */
+volatile int __attribute__((used, section(".data"))) mlvl_linkcap = 1;
+volatile uint32_t mlvl_linkcap_n = 0;
+static void frame_add_checks(int slot_index);
+
 static NO_THREAD_SAFETY_ANALYSIS    /* fixme */
 void shrink_slot(int slot_index, int new_frame_size)
 {
@@ -2509,13 +2518,24 @@ void shrink_slot(int slot_index, int new_frame_size)
     ((mlv_vidf_hdr_t*)slots[i].ptr)->blockSize
         = slots[i].size;
 
+    const int cap =   /* lvfix FX308: dalsi slot uz vzal vsync, ale jeste se nekomprimoval */
+        mlvl_linkcap && (i+1 < total_slot_count) && slots[i+1].status == SLOT_CAPTURING && slots[i+1].size == max_frame_size;
+
     int linked =
         (i+1 < total_slot_count) &&
-        (slots[i+1].status == SLOT_FREE || slots[i+1].status == SLOT_RESERVED) &&
+        (slots[i+1].status == SLOT_FREE || slots[i+1].status == SLOT_RESERVED || cap) &&
         (slots[i+1].ptr == slots[i].ptr + old_size);
 
     if (linked)
     {
+        if (cap)   /* lvfix FX308: VIDF hlavicka (64 B, zapsana ve vsync) jde s ukazatelem; cil lezi niz ⇒ kopie vzestupne */
+        {
+            volatile uint32_t * src = (volatile uint32_t *) slots[i+1].ptr;
+            volatile uint32_t * dst = (volatile uint32_t *) (slots[i+1].ptr - dif_size);
+            for (int k = 0; k < VIDF_HDR_SIZE / 4; k++) dst[k] = src[k];
+            mlvl_linkcap_n++;
+        }
+
         /* adjust the next slot from the same chunk (increase its size) */
         slots[i+1].ptr  -= dif_size;
         slots[i+1].size += dif_size;
@@ -2533,11 +2553,12 @@ void shrink_slot(int slot_index, int new_frame_size)
             {
                 /* existing free slots will get shifted, without changing their size */
                 ASSERT(slots[i+1].size - dif_size == max_frame_size);
-                ASSERT(slots[i+1].status == SLOT_FREE);
+                ASSERT(slots[i+1].status == SLOT_FREE || (cap && slots[i+1].status == SLOT_CAPTURING));   /* lvfix FX308 */
             }
             shrink_slot(i+1, max_frame_size - VIDF_HDR_SIZE - 4);
             ASSERT(slots[i+1].size == max_frame_size);
         }
+        if (cap) frame_add_checks(i+1);   /* lvfix FX308: hlidace na nove misto az po dorovnani velikosti (stare lezi v datech dalsiho slotu) */
     }
 
     sei(old_int);
@@ -3585,6 +3606,7 @@ void raw_video_rec_task(uint32_t thread)
     idle_time[thread] = 0;
     for (int k = 0; k < 4; k++) mlvl_wr[4 * thread + k] = 0;   /* lvfix FX304 */
     for (int k = 0; k < 16; k++) mlvl_wg[16 * thread + k] = 0;   /* lvfix FX307 */
+    if (!thread) mlvl_linkcap_n = 0;   /* lvfix FX308 */
     measured_write_speed_thread[thread] = 0;
 
     if (thread == 0)
