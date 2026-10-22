@@ -708,7 +708,7 @@ static volatile uint32_t r5w_n = 0, r5w_id = 0xFFFFFFFFu, r5w_k = 0, r5w[R5W_N][
 static volatile uint32_t r5_sw = 0, r5_cpend = 0, r5_tfl = 0, r5_tw = 0, r5_twmax = 0, r5_rdskip = 0, r5_bufskip = 0, r5_tear = 0, r5_slrn0 = 0, r5_slrnrd = 0, r5_trn = 0, r5_tprev = 0;
 #define R5_TRN 48u
 static volatile uint32_t r5_tear_st = 0, r5_ttlp = 0;   /* FX257: roztrzene bez behu TTL od minuleho RD (= konec klipu, komprese uz nebezi) — pasivne */
-typedef struct { uint16_t sl, c4, rg, re, ts, te, c4r, hw, c4e; uint8_t fl, x; } r5t_t;   /* FX309: c4e = radky ch4 noveho snimku pri KONCI RD; casy po STOP v 10 us (0xFFFF = nic), c4 = radky ch4 pri STOP; FX303: c4r = radky ch4 noveho snimku pri startu RD, hw = start RD − posledni ISR dokonceni ch4 (HW konec snimku; 10 us); fl: 1 TTL bezi pri dalsim STOP,
+typedef struct { uint16_t sl, c4, rg, re, ts, te, c4r, hw, c4e, kc; uint8_t fl, x, n7, a7; } r5t_t;   /* FX312: kc = konec kopie R na LCD po STOP (10 us), n7 = pocet AW7 (sada pyramidy) od minuleho RD, a7 = AW7→RD (0,1 ms); FX309: c4e = radky ch4 noveho snimku pri KONCI RD; casy po STOP v 10 us (0xFFFF = nic), c4 = radky ch4 pri STOP; FX303: c4r = radky ch4 noveho snimku pri startu RD, hw = start RD − posledni ISR dokonceni ch4 (HW konec snimku; 10 us); fl: 1 TTL bezi pri dalsim STOP,
                                                                               * 2 RD vynechan (TTL), 4 RD vynechan (buffer), 8 roztrzeny (slurp do cteneho bufferu behem RD), 16 RD cekal na TTL, 32 RD cekal na slurp (FX235), 64 ch4 bezi pri STOP, 128 rewind */
 static r5t_t r5_tr[R5_TRN];
 static inline r5t_t *r5_tre(uint32_t i) { return &r5_tr[i < 40u ? i : 40u + ((i - 40u) & 7u)]; }
@@ -933,6 +933,7 @@ static void x5cp_task(void)
         uint32_t dt = (uint32_t)get_us_clock() - t1;
         x5cp_last = dt; if (dt > x5cp_max) x5cp_max = dt; if (dt < x5cp_min) x5cp_min = dt;
         if (x5_o4(x5_wm)) { o4_cpend_buf = o4_cpbuf; o4_cpend_t = (uint32_t)get_us_clock();   /* FX188: kopie do o4_cpbuf hotova */
+            if (r && x5cp_flag && RECORDING && r5_keep) { r5t_t *e = r5_trc(); if (e && r5_tprev) e->kc = r5_t10(o4_cpend_t, r5_tprev); }   /* FX312: novy obraz na LCD (kadence nahledu za REC) */
             if (r) { const uint32_t fl = (RECORDING ? 1u : 0u) | (gui_menu_shown() ? 2u : 0u) | (x5cp_flag ? 0u : 4u) | (kp_cur == kp_hi ? 8u : 0u);   /* FX252: rozklad (pasivne); FX254: 8 = rameno kp_hi */
                 cpx_menu = (fl & 2u) ? 1u : 0u;   /* FX256 */
                 cpx_note(t0 - x5cp_req_t, t1 - t0, x5cp_flag ? x5cp_cbr_t - ts : 0u, x5cp_flag ? o4_cpend_t - x5cp_cbr_t : 0u, fl);
@@ -4612,7 +4613,7 @@ static void sw_stop_wait(uint32_t *b)
         if (r5_keep) {   /* FX234: osa — dokoncit predchozi snimek (TTL start/konec vuci jeho STOP), zalozit novy */
             if (r5_trn) { r5t_t *e = r5_tre(r5_trn - 1u); const uint32_t a = (&mlvl_ttl[0] != 0) ? mlvl_ttl[1] : 0u, z = (&mlvl_ttl[0] != 0) ? mlvl_ttl[2] : 0u;
                 e->ts = a ? r5_t10(a, r5_tprev) : 0xFFFFu; e->te = z ? r5_t10(z, r5_tprev) : 0xFFFFu; if (&mlvl_ttl[0] != 0 && mlvl_ttl[0]) e->fl |= 1u; e->fl |= (uint8_t)r5_tfl; }
-            r5t_t *n = r5_tre(r5_trn); memset(n, 0, sizeof(*n)); n->c4 = (uint16_t)(r > 0xFFFFu ? 0xFFFFu : r); if (run) n->fl |= 64u;
+            r5t_t *n = r5_tre(r5_trn); memset(n, 0, sizeof(*n)); n->kc = 0xFFFFu; n->c4 = (uint16_t)(r > 0xFFFFu ? 0xFFFFu : r); if (run) n->fl |= 64u;   /* FX312: kc −1 = v intervalu bez kopie */
             r5_trn++; r5_tprev = r0_tstop; r5_tfl = 0; r5_cpend = 0; r5_slrn0 = slr_n; r5_rdrun = 0;   /* FX309: RD minuleho intervalu uz neplati */
         }
         if (r5_keep && !r5_dl && &mlvl_rx && &mlvl_ry && mlvl_rx > 0 && mlvl_ry > 0) {   /* FX232: termin komprese = STOP + 44,6 ms − T_c − 0,7 ms (T_c ≈ 1,8 + 5,17 ms/Mpx [M FX214]) */
@@ -9840,6 +9841,7 @@ static void e2_hook_in(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* engio:
             s2 += a1t_b0;
             if (rows == 2u * O4_NB - 1u && st == o4q->st && xb == o4q->xb) { o4 = 1u; o4_sb = s2 + O4_DB; span = O4_DB + ((O4_NB - 1u) * st + 1u) * xb; x5_tof[a1t_pi & 1u] = 0u; o4_nfr++; }
             else o4_geo_bad++;   /* okno/krok jine nez plan ⇒ ploche cteni L, vystup „zive“ (2) bez kopie */
+            if (RECORDING && r5_keep) { r5t_t *e = r5_trc(); if (e) { e->n7 = (uint8_t)(a1t_n7 > 255u ? 255u : a1t_n7); e->a7 = (uint8_t)(dt / 100u > 255u ? 255u : dt / 100u); } }   /* FX312: sada pyramidy pro tento RD */
             if (a1t_n7 == 1u && dt < 5000u) a1t_ord_ok++;
             else a1t_ord_bad++;
             if (dt < a1t_dtmin) a1t_dtmin = dt;
@@ -11911,16 +11913,16 @@ static void r0_log(uint32_t now)   /* 1 radek po klipu 1x1 (rl_task, mimo REC a 
         f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, g, (size_t)(m > (int)sizeof(g) - 1 ? (int)sizeof(g) - 1 : m)); FIO_CloseFile(f); }
     }
     if (r5_trn) {   /* FX234: osa REC — 4 snimky na radek; casy v 0,1 ms po STOP (sl slurp, rd start..konec RD, tt TTL start..konec), c4 radky ch4 pri STOP, fl viz r5t_t */
-        static char d[480]; const uint32_t nn = r5_trn < R5_TRN ? r5_trn : R5_TRN;
+        static char d[560]; const uint32_t nn = r5_trn < R5_TRN ? r5_trn : R5_TRN;   /* FX312: delsi zaznam */
         for (uint32_t j0 = 0; j0 < nn; j0 += 4u) {
             int m = snprintf(d, sizeof(d), "  R5T");
             for (uint32_t j = j0; j < j0 + 4u && j < nn; j++) {
                 uint32_t fi = j;
                 if (j >= 40u && r5_trn > R5_TRN) { const uint32_t base = r5_trn - 8u; for (uint32_t q = 0; q < 8u; q++) if (40u + ((base + q - 40u) & 7u) == j) { fi = base + q; break; } }
                 const r5t_t *e = &r5_tr[j];
-                m += snprintf(d + m, sizeof(d) - m, " | #%d sl %d w %d c4 %d rd %d..%d tt %d..%d fl %x r %d hw %d e %d", (int)fi, e->sl == 0xFFFFu ? -1 : (int)(e->sl / 10u), (int)e->x, (int)e->c4,
+                m += snprintf(d + m, sizeof(d) - m, " | #%d sl %d w %d c4 %d rd %d..%d tt %d..%d fl %x r %d hw %d e %d n %d a %d k %d", (int)fi, e->sl == 0xFFFFu ? -1 : (int)(e->sl / 10u), (int)e->x, (int)e->c4,
                               e->rg == 0xFFFFu ? -1 : (int)(e->rg / 10u), e->re == 0xFFFFu ? -1 : (int)(e->re / 10u), e->ts == 0xFFFFu ? -1 : (int)(e->ts / 10u), e->te == 0xFFFFu ? -1 : (int)(e->te / 10u), (int)e->fl,
-                              e->c4r == 0xFFFFu ? -1 : (int)e->c4r, e->hw == 0xFFFFu ? -1 : (int)(e->hw / 10u), e->c4e == 0xFFFFu ? -1 : (int)e->c4e);   /* FX303: r = c4r, hw v 0,1 ms; FX309: e = c4 pri konci RD */
+                              e->c4r == 0xFFFFu ? -1 : (int)e->c4r, e->hw == 0xFFFFu ? -1 : (int)(e->hw / 10u), e->c4e == 0xFFFFu ? -1 : (int)e->c4e, (int)e->n7, (int)e->a7, e->kc == 0xFFFFu ? -1 : (int)(e->kc / 10u));   /* FX303: r = c4r, hw v 0,1 ms; FX309: e = c4 pri konci RD; FX312: n7, a7, kopie LCD */
                 if (m > (int)sizeof(d) - 2) { m = (int)sizeof(d) - 2; break; }
             }
             d[m++] = '\n';
