@@ -11660,8 +11660,9 @@ static const char *r0_rec_no(void)   /* NULL = REC v 1x1 povolen; jinak hlaska (
     if (!r0_en) return "1x1: REC not available yet";
     const uint32_t a = x5_act();
     const int c35 = (a == 0u && &crop_preset_index && crop_preset_index == 5 && lv_dispsize == 5) ? 1 : 0;   /* 3.5K Centre */
+    const int c33 = (a == 0u && &crop_preset_index && crop_preset_index == 3 && lv_dispsize == 5 && &crop_x5_w_req && crop_x5_w_req == 0 && !(&crop_zm && crop_zm)) ? 1 : 0;   /* FX300: 3.3K Centre (ne lupa crop_zm) (Preview Centre = nativni x5 stred, bez a1 — jako 3.5K Centre) */
     if (r0_np && a == 1641u) { if (!mlvl_rec_cf()) return "1x1 REC test: needs CF card (RAW video: Preferred card OFF/CF)"; r0_np_now = 1u; return 0; }   /* FX270: 2K bez nahledu */
-    if (a != 1635u && a != 1637u && !c35 && !(r5_on && R5_SET(a))) return "1x1 REC: use Preview Full (or Fast / Half; 3.5K: Centre)";   /* FX247: Full 1639 ne */   /* FX237: + Full REC 1643 */   /* FX232: + Full 1639 (R5) */
+    if (a != 1635u && a != 1637u && !c35 && !c33 && !(r5_on && R5_SET(a))) return "1x1 REC: use Preview Full (or Centre / Fast / Half)";   /* FX300: + c33 */   /* FX247: Full 1639 ne */   /* FX237: + Full REC 1643 */   /* FX232: + Full 1639 (R5) */
     if (!mlvl_rec_cf()) return "1x1 REC test: needs CF card (RAW video: Preferred card OFF/CF)";
     if (R5_SET(a)) {   /* FX249: Full REC (K5 1643 / 3.5K 1803) — REC s nahledem podle rozpoctu komprese, ne podle pomeru (FX239–FX247: jen h·100 ≤ w·45 = 2.39/2.35) */
         const uint32_t rq = (&crop_x5_rec_req && crop_x5_rec_req) ? (uint32_t)crop_x5_rec_req : 0u;
@@ -11786,7 +11787,11 @@ static void r0_tick(uint32_t now)   /* rl_task 10×/s (a1a_tick) */
             static const uint16_t px[6][2] = { { 100, 100 }, { 360, 240 }, { 620, 380 }, { 200, 300 }, { 520, 150 }, { 360, 420 } };
             int bad = r0_blk_on ? 0 : 1;
             for (int i = 0; i < 6 && !bad; i++) if (bmp_getpixel(px[i][0], px[i][1]) != COLOR_BLACK) bad = 1;
-            if (bad) { bmp_fill(COLOR_BLACK, 0, 32, 720, 416); if (r0_blk_on) r0_blk_re++; r0_blk_on = 1u; r0_blk_n++; }
+            if (bad) { bmp_fill(COLOR_BLACK, 0, 32, 720, 416); if (r0_blk_on) r0_blk_re++; r0_blk_on = 1u; r0_blk_n++;
+                /* FX300 (user 22.10. „cerno je nepouzitelne“): 1× s krytem rict, co dela nahled za REC — text y 176..227 mimo kontrolni body (y 150 / 240) */
+                const uint32_t fc = FONT(FONT_MED, COLOR_WHITE, COLOR_BLACK) | FONT_ALIGN_CENTER;
+                bmp_printf(fc, 360, 176, r0_npcur == 2u ? "No preview while recording (2K 1:1)" : "No preview while recording (3.3K 16:9 Full)");
+                bmp_printf(fc, 360, 204, r0_npcur == 2u ? "Preview Full: live view while recording" : "Preview Centre: live view while recording"); }
         } else if (r0_blk_on && !RECORDING && !r0_hold) {
             const int take = (a1c_on && a1a_en && x5_full(x5_act()) && lv && !LV_PAUSED && !ps.on) ? 1 : 0;   /* FX299: a1c v temze ticku (x5at_tick: a1a_tick → a1c_tick) kryje dal */
             if (take) r0_hand++; else if (!gui_menu_shown()) bmp_fill(COLOR_EMPTY, 0, 32, 720, 416);
