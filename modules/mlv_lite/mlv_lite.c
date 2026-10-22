@@ -442,6 +442,7 @@ extern WEAK_FUNC(ret_0) int lvfix_c1_sync(uint32_t ms);    /* lvfix C1 (FX227): 
  * 3 velikost B, 4 chyb, 5 C0F05024 pred TTL, 6 po TTL, 7 sync (0 ok / 1 termin / 2 bez lvfix), 8 cas startu TTL (us), 9 cas konce */
 volatile uint32_t mlvl_c1[12] = { 0 };
 volatile uint32_t mlvl_a38[16] = { 0 };
+volatile uint32_t mlvl_wr[2 * 4] = { 0 };   /* lvfix FX304 (buffer_full 3.3K 16:9 Full vs Centre): zapis per vlakno (0 = CF, 1 = SD pri spanning) — [4t] kB, [4t+1] ms ve FIO_WriteFile, [4t+2] ms mimo zapis, [4t+3] zapisu */
 volatile uint32_t mlvl_ttl[4] = { 0 };   /* lvfix FX234: [0] TTL (lossless) prave bezi, [1] start us, [2] konec us, [3] pocet — lvfix nepripoji RD na read conn 1, dokud TTL bezi */   /* lvfix FX232 R5-0: 1. neshoda VIDF frameNumber (ASSERT 3803) — [0] pocet, [1..15] slot/ptr/size/status/fn/hdr fn/hdr bs/frame_count/ms/sousedi/fs */
 #define MLVL_C1_MSG 0x7FFE0000u
 static GUARDED_BY(LiveViewTask) int fullsize_buffer_pos = 0;        /* which of the full size buffers (double buffering) is currently in use */
@@ -3580,6 +3581,7 @@ void raw_video_rec_task(uint32_t thread)
     written_total[thread] = 0; /* in bytes */
     writing_time[thread] = 0;
     idle_time[thread] = 0;
+    for (int k = 0; k < 4; k++) mlvl_wr[4 * thread + k] = 0;   /* lvfix FX304 */
     measured_write_speed_thread[thread] = 0;
 
     if (thread == 0)
@@ -3932,6 +3934,7 @@ void raw_video_rec_task(uint32_t thread)
         
         last_write_timestamp = get_ms_clock();
         writing_time[thread] += last_write_timestamp - t0;
+        mlvl_wr[4 * thread] = (uint32_t)(written_total[thread] >> 10); mlvl_wr[4 * thread + 1] = (uint32_t)writing_time[thread]; mlvl_wr[4 * thread + 2] = (uint32_t)idle_time[thread]; mlvl_wr[4 * thread + 3]++;   /* lvfix FX304 */
 
         /* for detecting early stops */
         last_block_size = MOD(after_last_grouped - w_head, COUNT(writing_queue));
