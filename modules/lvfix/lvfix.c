@@ -708,11 +708,19 @@ static volatile uint32_t r5w_n = 0, r5w_id = 0xFFFFFFFFu, r5w_k = 0, r5w[R5W_N][
 static volatile uint32_t r5_sw = 0, r5_cpend = 0, r5_tfl = 0, r5_tw = 0, r5_twmax = 0, r5_rdskip = 0, r5_bufskip = 0, r5_tear = 0, r5_slrn0 = 0, r5_slrnrd = 0, r5_trn = 0, r5_tprev = 0;
 #define R5_TRN 48u
 static volatile uint32_t r5_tear_st = 0, r5_ttlp = 0;   /* FX257: roztrzene bez behu TTL od minuleho RD (= konec klipu, komprese uz nebezi) — pasivne */
-typedef struct { uint16_t sl, c4, rg, re, ts, te, c4r, hw, c4e, kc; uint8_t fl, x, n7, a7; } r5t_t;   /* FX312: kc = konec kopie R na LCD po STOP (10 us), n7 = pocet AW7 (sada pyramidy) od minuleho RD, a7 = AW7→RD (0,1 ms); FX309: c4e = radky ch4 noveho snimku pri KONCI RD; casy po STOP v 10 us (0xFFFF = nic), c4 = radky ch4 pri STOP; FX303: c4r = radky ch4 noveho snimku pri startu RD, hw = start RD − posledni ISR dokonceni ch4 (HW konec snimku; 10 us); fl: 1 TTL bezi pri dalsim STOP,
+typedef struct { uint16_t sl, c4, rg, re, ts, te, c4r, hw, c4e, kc, st, la; uint8_t fl, x, n7, a7, ds, sd, x3; } r5t_t;   /* FX314P: st/la = Canon START (C0F42000=1) / latch (C0F380F0=0) po STOP (10 us); ds = STOP hak − ISR ch4 (10 us); sd = doba naseho STOP haku (10 us); x3 = ctx evfReadOutDone: 1 +3C pri kopii LCD (po VD), 2 +38 pri kopii, 8 +38 ve STOP haku, 0x80 ctx neovereny */   /* FX312: kc = konec kopie R na LCD po STOP (10 us), n7 = pocet AW7 (sada pyramidy) od minuleho RD, a7 = AW7→RD (0,1 ms); FX309: c4e = radky ch4 noveho snimku pri KONCI RD; casy po STOP v 10 us (0xFFFF = nic), c4 = radky ch4 pri STOP; FX303: c4r = radky ch4 noveho snimku pri startu RD, hw = start RD − posledni ISR dokonceni ch4 (HW konec snimku; 10 us); fl: 1 TTL bezi pri dalsim STOP,
                                                                               * 2 RD vynechan (TTL), 4 RD vynechan (buffer), 8 roztrzeny (slurp do cteneho bufferu behem RD), 16 RD cekal na TTL, 32 RD cekal na slurp (FX235), 64 ch4 bezi pri STOP, 128 rewind */
 static r5t_t r5_tr[R5_TRN];
 static inline r5t_t *r5_tre(uint32_t i) { return &r5_tr[i < 40u ? i : 40u + ((i - 40u) & 7u)]; }
 static inline r5t_t *r5_trc(void) { return (r5_keep && r5_trn) ? r5_tre(r5_trn - 1u) : 0; }
+/* FX314P (memory research_2026_10_22_lehci_full_rec/E_AW7_OB_SNIMEK.md) [M FX312 R5T]: za REC 3.3K 16:9 Full chybi AW7 (sada pyramidy) ob snimek a predpovida to
+ * hw(k) ≥ ~4,0 ms (start RD po ISR ch4) ⇒ podezreni Blanking DeadLine [R]: VD CBR FF16AB00 nastavi ctx+0x3C, kdyz evfReadOutDone FF16C1F4 jeste bezi (ctx+0x38 = 1,
+ * C218 → C56C), a pristi evfReadOutDone na C240 preskoci prideleni sad 7–0xB (AW7) ⇒ develop cte starou sadu. NotifyHeadErrorCBR FF16AB64 dava totez bez podminky.
+ * Pasivne (jen cteni RAM ctx [M FX140 0x006A2B90, overeni +0x30 4 / +0x40 0x14] a casy v existujicich hacich): kdy konci handler (START/latch) vuci ISR,
+ * kolik z toho je nas STOP hak, zda je +0x3C nastaven po VD ⇒ shoda s chybejicim AW7 v dalsim snimku. */
+#define EVF_CTX 0x006A2B90u
+static inline uint32_t evf_ctx_ok(void) { return MEM(EVF_CTX + 0x30u) == 4u && MEM(EVF_CTX + 0x40u) == 0x14u; }
+static volatile uint32_t aw_ag = 0, aw_d1 = 0, aw_d0 = 0, aw_ok = 0, aw_nv = 0;   /* FX314P: +3C(k) vs AW7(k+1): shoda / 3C ale AW7 / bez 3C bez AW7 / oboji ok / ctx neovereny */
 static inline uint16_t r5_t10(uint32_t t, uint32_t t0) { uint32_t d = t - t0; return (d < 655340u) ? (uint16_t)(d / 10u) : (uint16_t)0xFFFFu; }
 #define R5_RCH 0x1Du
 #define R5_WCH 0x21u
@@ -933,7 +941,8 @@ static void x5cp_task(void)
         uint32_t dt = (uint32_t)get_us_clock() - t1;
         x5cp_last = dt; if (dt > x5cp_max) x5cp_max = dt; if (dt < x5cp_min) x5cp_min = dt;
         if (x5_o4(x5_wm)) { o4_cpend_buf = o4_cpbuf; o4_cpend_t = (uint32_t)get_us_clock();   /* FX188: kopie do o4_cpbuf hotova */
-            if (r && x5cp_flag && RECORDING && r5_keep) { r5t_t *e = r5_trc(); if (e && r5_tprev) e->kc = r5_t10(o4_cpend_t, r5_tprev); }   /* FX312: novy obraz na LCD (kadence nahledu za REC) */
+            if (r && x5cp_flag && RECORDING && r5_keep) { r5t_t *e = r5_trc(); if (e && r5_tprev) { e->kc = r5_t10(o4_cpend_t, r5_tprev);   /* FX312: novy obraz na LCD (kadence nahledu za REC) */
+                if (!(e->x3 & 0x80u) && evf_ctx_ok()) e->x3 |= (MEM(EVF_CTX + 0x3Cu) ? 1u : 0u) | (MEM(EVF_CTX + 0x38u) ? 2u : 0u); else e->x3 |= 0x80u; } }   /* FX314P: +3C po VD */
             if (r) { const uint32_t fl = (RECORDING ? 1u : 0u) | (gui_menu_shown() ? 2u : 0u) | (x5cp_flag ? 0u : 4u) | (kp_cur == kp_hi ? 8u : 0u);   /* FX252: rozklad (pasivne); FX254: 8 = rameno kp_hi */
                 cpx_menu = (fl & 2u) ? 1u : 0u;   /* FX256 */
                 cpx_note(t0 - x5cp_req_t, t1 - t0, x5cp_flag ? x5cp_cbr_t - ts : 0u, x5cp_flag ? o4_cpend_t - x5cp_cbr_t : 0u, fl);
@@ -4613,7 +4622,9 @@ static void sw_stop_wait(uint32_t *b)
         if (r5_keep) {   /* FX234: osa — dokoncit predchozi snimek (TTL start/konec vuci jeho STOP), zalozit novy */
             if (r5_trn) { r5t_t *e = r5_tre(r5_trn - 1u); const uint32_t a = (&mlvl_ttl[0] != 0) ? mlvl_ttl[1] : 0u, z = (&mlvl_ttl[0] != 0) ? mlvl_ttl[2] : 0u;
                 e->ts = a ? r5_t10(a, r5_tprev) : 0xFFFFu; e->te = z ? r5_t10(z, r5_tprev) : 0xFFFFu; if (&mlvl_ttl[0] != 0 && mlvl_ttl[0]) e->fl |= 1u; e->fl |= (uint8_t)r5_tfl; }
-            r5t_t *n = r5_tre(r5_trn); memset(n, 0, sizeof(*n)); n->kc = 0xFFFFu; n->c4 = (uint16_t)(r > 0xFFFFu ? 0xFFFFu : r); if (run) n->fl |= 64u;   /* FX312: kc −1 = v intervalu bez kopie */
+            r5t_t *n = r5_tre(r5_trn); memset(n, 0, sizeof(*n)); n->kc = 0xFFFFu; n->c4 = (uint16_t)(r > 0xFFFFu ? 0xFFFFu : r); if (run) n->fl |= 64u;
+            { const uint32_t d = es2_tisr ? r0_tstop - es2_tisr : 0xFFFFFFFFu; n->ds = (uint8_t)(d / 10u > 255u ? 255u : d / 10u);   /* FX314P: ISR ch4 → nas STOP hak */
+              if (!evf_ctx_ok()) n->x3 = 0x80u; else if (MEM(EVF_CTX + 0x38u)) n->x3 = 8u; }   /* FX312: kc −1 = v intervalu bez kopie */
             r5_trn++; r5_tprev = r0_tstop; r5_tfl = 0; r5_cpend = 0; r5_slrn0 = slr_n; r5_rdrun = 0;   /* FX309: RD minuleho intervalu uz neplati */
         }
         if (r5_keep && !r5_dl && &mlvl_rx && &mlvl_ry && mlvl_rx > 0 && mlvl_ry > 0) {   /* FX232: termin komprese = STOP + 44,6 ms − T_c − 0,7 ms (T_c ≈ 1,8 + 5,17 ms/Mpx [M FX214]) */
@@ -4669,6 +4680,7 @@ static void sw_stop_wait(uint32_t *b)
                 const uint32_t dt = (uint32_t)get_us_clock() - r0_tstop; if (!es_tmin || dt < es_tmin) es_tmin = dt; if (dt > es_tmax) es_tmax = dt;
             } else if (nd) es_busy++;
         }
+        if (r5_keep) { r5t_t *e = r5_trc(); if (e) { const uint32_t d = (uint32_t)get_us_clock() - r0_tstop; e->sd = (uint8_t)(d / 10u > 255u ? 255u : d / 10u); } }   /* FX314P: doba naseho STOP haku za REC */
         return;
     }
     if ((((uint32_t)b) & 0x0FFFFFFFu) == (0xFF95C360u & 0x0FFFFFFFu)) hd_tstop = (uint32_t)get_us_clock();   /* MOD41 */
@@ -6523,6 +6535,8 @@ static void engio_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
         else { uint32_t v = regs[1], nv = e12_map(regs[0], v); if (nv != v) regs[1] = nv; e12_note(regs[0], v, nv, 1); } }   /* PLAY12 */
     if ((regs[0] == 0xC0F08214u || regs[0] == 0xC0F08DB0u) && (e2_arm || e3_left || e2_state)) { e9_cw++; e9_last = regs[0] << 12 | (regs[1] & 0xFFFu); }   /* PLAY9: prepisuje Canon? */
     if (regs[0] == 0xC0F42000u && regs[1] == 0x80000000u && (e2_arm || e3_left || e2_state)) e6_sslt_stop();   /* PLAY6 */
+    if (RECORDING && r5_keep && r5_tprev && ((regs[0] == 0xC0F42000u && regs[1] == 1u) || (regs[0] == 0xC0F380F0u && regs[1] == 0u))) {   /* FX314P: konec handleru evfReadOutDone (latch C568, START) */
+        r5t_t *e = r5_trc(); if (e) { const uint16_t t = r5_t10((uint32_t)get_us_clock(), r5_tprev); if (regs[0] == 0xC0F42000u) { if (!e->st) e->st = t; } else if (!e->la) e->la = t; } }
     if (regs[0] == 0xC0F380F0u && regs[1] == 0u && e2_arm == 1u) e2_hookA();              /* PLAY3e: pred latchem */
     if (regs[0] == 0xC0F42000u && regs[1] == 1u && e2_arm == 1u && !e6_first) e7_block(0);   /* PLAY7: nativ start */
     if (regs[0] == 0xC0F42000u && regs[1] == 1u) { uint32_t fr[16]; fr[4] = 0x0002D324u; e2_hook(fr, stack, pc); }
@@ -9841,7 +9855,9 @@ static void e2_hook_in(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* engio:
             s2 += a1t_b0;
             if (rows == 2u * O4_NB - 1u && st == o4q->st && xb == o4q->xb) { o4 = 1u; o4_sb = s2 + O4_DB; span = O4_DB + ((O4_NB - 1u) * st + 1u) * xb; x5_tof[a1t_pi & 1u] = 0u; o4_nfr++; }
             else o4_geo_bad++;   /* okno/krok jine nez plan ⇒ ploche cteni L, vystup „zive“ (2) bez kopie */
-            if (RECORDING && r5_keep) { r5t_t *e = r5_trc(); if (e) { e->n7 = (uint8_t)(a1t_n7 > 255u ? 255u : a1t_n7); e->a7 = (uint8_t)(dt / 100u > 255u ? 255u : dt / 100u); } }   /* FX312: sada pyramidy pro tento RD */
+            if (RECORDING && r5_keep) { r5t_t *e = r5_trc(); if (e) { e->n7 = (uint8_t)(a1t_n7 > 255u ? 255u : a1t_n7); e->a7 = (uint8_t)(dt / 100u > 255u ? 255u : dt / 100u); }   /* FX312: sada pyramidy pro tento RD */
+                const r5t_t *p = (r5_trn >= 2u) ? r5_tre(r5_trn - 2u) : 0;   /* FX314P: +3C predchoziho intervalu (po VD) ⇒ AW7 tohoto snimku? */
+                if (p && p->kc != 0xFFFFu) { if (p->x3 & 0x80u) aw_nv++; else if (p->x3 & 1u) { if (!a1t_n7) aw_ag++; else aw_d1++; } else { if (!a1t_n7) aw_d0++; else aw_ok++; } } }
             if (a1t_n7 == 1u && dt < 5000u) a1t_ord_ok++;
             else a1t_ord_bad++;
             if (dt < a1t_dtmin) a1t_dtmin = dt;
@@ -11836,6 +11852,7 @@ static void r0_rec_cbr(uint32_t ev, void *ctx, void *hdr)   /* MLV_REC_EVENT_PRE
         r5_dl = 0; r5_tc = 0; r5_rmstops = 0; r5_res = 0; r5_eng = 0; r5w_n = 0; r5w_id = 0xFFFFFFFFu; r5w_k = R5W_N; r5_xoffn = 0; r5_skipn = 0; r5_lskip = 0; r5_rbskip = 0; r5_ttlstop = 0; r5_cpend = 0; r5_tfl = 0; r5_sw = 0; r5_c4w = 0; r5_c4wsum = 0; r5_c4wmax = 0; r5_c4wto = 0; r5_c4abn = 0; r5_c4abf = 0; r5_tw = 0; r5_twmax = 0; r5_rdskip = 0; r5_bufskip = 0; r5_tear = 0; r5_tear_st = 0; r5_ttlp = 0; r5_trn = 0; r5_rdgive = 0; r5_dlgive = 0; r5_srcn = 0; r5_srcno = 0; r5_ch4 = 0; r5_v1 = 0; r5_twait = 0; r5cp_n = 0; r5cp_busy = 0;
         es2_act = (keep && es2_now) ? 1u : 0u;   /* FX301 */
         r5_dldefer = 0; r5_rdrun = 0;   /* FX309 */
+        aw_ag = 0; aw_d1 = 0; aw_d0 = 0; aw_ok = 0; aw_nv = 0;   /* FX314P */
         es2_skrd_n = 0; es2_divskip = 0; es2_pk_n = 0; es2_ref_ok = 0; es2_done_dst = 0; es2_div = 1u; memset((void *)es2_pk, 0, sizeof(es2_pk));   /* FX306; FX307: vzorky klipu od nuly */
         if (es2_act) { es2_clip++; es2_div = (r5_a1div > 1u && !(es2_clip & 1u)) ? r5_a1div : 1u; }   /* FX306 ABAB: 1., 3. klip plny nahled, 2., 4. ridsi */
         if (keep) { r2_act = 0; r2_ok = 0; r5_done = 0; r5_slr = 0; r5_rm = 1u; if (&crop_x5_a1rec) crop_x5_a1rec = 1; r5_keep = 1u; }   /* RAW strana do REC rezimu od dalsiho STOP (synchronne) */
@@ -11897,10 +11914,11 @@ static void r0_log(uint32_t now)   /* 1 radek po klipu 1x1 (rl_task, mimo REC a 
                          t ? "SD" : "CF", (int)g[0], (int)g[4], (int)g[8], (int)g[1], (int)g[5], (int)g[9], (int)g[2], (int)g[6], (int)g[10], (int)g[3], (int)g[7], (int)g[11], (int)g[12], (int)g[13], (int)g[14], (int)g[15]);
         if (m > (int)sizeof(w7) - 1) m = (int)sizeof(w7) - 1;
         f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, w7, (size_t)m); FIO_CloseFile(f); } }
-    if (es2_act) {   static char e2[720];   /* FX301 ES2 (zbrojeni ch4 v ISR) + ES2b + interval STOP — jen klip 3.3K 16:9 Full */
-        int m = snprintf(e2, sizeof(e2), "  FX301 ES2 zbrojeno v ISR %d (dt %d..%d us vuci STOP, n %d) | pozde %d bez vsync %d ch4 bezel %d bez cile %d | CBR registrace %d | ES2b abort %d nezabral %d dotekalo %d (paka %d) | interval STOP-41708 n %d %d..%d us mimo 300 us %d | FX304 RD pozde vynechan %d (prah %d us) | FX306 klip ES2 %d a1 kazdy %d. (vynechano %d) | neuplny bez nahledu %d (paka %d) | r. 9/10/levyOB cely %d %d %d | neuplne [c4 r9 r10 OB]: %d %d %d %d | %d %d %d %d | %d %d %d %d | %d %d %d %d (n %d)\n",
+    if (es2_act) {   static char e2[900];   /* FX314P: delsi */   /* FX301 ES2 (zbrojeni ch4 v ISR) + ES2b + interval STOP — jen klip 3.3K 16:9 Full */
+        int m = snprintf(e2, sizeof(e2), "  FX301 ES2 zbrojeno v ISR %d (dt %d..%d us vuci STOP, n %d) | pozde %d bez vsync %d ch4 bezel %d bez cile %d | CBR registrace %d | ES2b abort %d nezabral %d dotekalo %d (paka %d) | interval STOP-41708 n %d %d..%d us mimo 300 us %d | FX304 RD pozde vynechan %d (prah %d us) | FX314P ctx %x (+10 %x +30 %x +40 %x) +3C po VD → bez AW7 %d / ale AW7 %d, bez +3C → bez AW7 %d / ok %d, neovereno %d | FX306 klip ES2 %d a1 kazdy %d. (vynechano %d) | neuplny bez nahledu %d (paka %d) | r. 9/10/levyOB cely %d %d %d | neuplne [c4 r9 r10 OB]: %d %d %d %d | %d %d %d %d | %d %d %d %d | %d %d %d %d (n %d)\n",
                          (int)es2_n, (int)es2_dtmin, (int)es2_dtmax, (int)es2_dtn, (int)es2_late, (int)es2_nov, (int)es2_busy, (int)es2_nd0, (int)es2_reg, (int)es2_ab_n, (int)es2_ab_f, (int)es2_ab_mv, (int)es2_ab,
                          (int)es2_ivn, (int)es2_ivmin, (int)es2_ivmax, (int)es2_ivbad, (int)r5_rdlate_n, (int)r5_rdlate,
+                         (unsigned)EVF_CTX, (unsigned)MEM(EVF_CTX + 0x10u), (unsigned)MEM(EVF_CTX + 0x30u), (unsigned)MEM(EVF_CTX + 0x40u), (int)aw_ag, (int)aw_d1, (int)aw_d0, (int)aw_ok, (int)aw_nv,
                          (int)es2_clip, (int)es2_div, (int)es2_divskip, (int)es2_skrd_n, (int)es2_skrd, (int)es2_ref[1], (int)es2_ref[2], (int)es2_ref[3],
                          (int)es2_pk[0][0], (int)es2_pk[0][1], (int)es2_pk[0][2], (int)es2_pk[0][3], (int)es2_pk[1][0], (int)es2_pk[1][1], (int)es2_pk[1][2], (int)es2_pk[1][3],
                          (int)es2_pk[2][0], (int)es2_pk[2][1], (int)es2_pk[2][2], (int)es2_pk[2][3], (int)es2_pk[3][0], (int)es2_pk[3][1], (int)es2_pk[3][2], (int)es2_pk[3][3], (int)es2_pk_n);
@@ -11913,16 +11931,16 @@ static void r0_log(uint32_t now)   /* 1 radek po klipu 1x1 (rl_task, mimo REC a 
         f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, g, (size_t)(m > (int)sizeof(g) - 1 ? (int)sizeof(g) - 1 : m)); FIO_CloseFile(f); }
     }
     if (r5_trn) {   /* FX234: osa REC — 4 snimky na radek; casy v 0,1 ms po STOP (sl slurp, rd start..konec RD, tt TTL start..konec), c4 radky ch4 pri STOP, fl viz r5t_t */
-        static char d[560]; const uint32_t nn = r5_trn < R5_TRN ? r5_trn : R5_TRN;   /* FX312: delsi zaznam */
+        static char d[700]; const uint32_t nn = r5_trn < R5_TRN ? r5_trn : R5_TRN;   /* FX312: delsi zaznam; FX314P jeste delsi */
         for (uint32_t j0 = 0; j0 < nn; j0 += 4u) {
             int m = snprintf(d, sizeof(d), "  R5T");
             for (uint32_t j = j0; j < j0 + 4u && j < nn; j++) {
                 uint32_t fi = j;
                 if (j >= 40u && r5_trn > R5_TRN) { const uint32_t base = r5_trn - 8u; for (uint32_t q = 0; q < 8u; q++) if (40u + ((base + q - 40u) & 7u) == j) { fi = base + q; break; } }
                 const r5t_t *e = &r5_tr[j];
-                m += snprintf(d + m, sizeof(d) - m, " | #%d sl %d w %d c4 %d rd %d..%d tt %d..%d fl %x r %d hw %d e %d n %d a %d k %d", (int)fi, e->sl == 0xFFFFu ? -1 : (int)(e->sl / 10u), (int)e->x, (int)e->c4,
+                m += snprintf(d + m, sizeof(d) - m, " | #%d sl %d w %d c4 %d rd %d..%d tt %d..%d fl %x r %d hw %d e %d n %d a %d k %d st %d la %d ds %d sd %d x %x", (int)fi, e->sl == 0xFFFFu ? -1 : (int)(e->sl / 10u), (int)e->x, (int)e->c4,
                               e->rg == 0xFFFFu ? -1 : (int)(e->rg / 10u), e->re == 0xFFFFu ? -1 : (int)(e->re / 10u), e->ts == 0xFFFFu ? -1 : (int)(e->ts / 10u), e->te == 0xFFFFu ? -1 : (int)(e->te / 10u), (int)e->fl,
-                              e->c4r == 0xFFFFu ? -1 : (int)e->c4r, e->hw == 0xFFFFu ? -1 : (int)(e->hw / 10u), e->c4e == 0xFFFFu ? -1 : (int)e->c4e, (int)e->n7, (int)e->a7, e->kc == 0xFFFFu ? -1 : (int)(e->kc / 10u));   /* FX303: r = c4r, hw v 0,1 ms; FX309: e = c4 pri konci RD; FX312: n7, a7, kopie LCD */
+                              e->c4r == 0xFFFFu ? -1 : (int)e->c4r, e->hw == 0xFFFFu ? -1 : (int)(e->hw / 10u), e->c4e == 0xFFFFu ? -1 : (int)e->c4e, (int)e->n7, (int)e->a7, e->kc == 0xFFFFu ? -1 : (int)(e->kc / 10u), (int)e->st, (int)e->la, (int)e->ds, (int)e->sd, (unsigned)e->x3);   /* FX303: r = c4r, hw v 0,1 ms; FX309: e = c4 pri konci RD; FX312: n7, a7, kopie LCD */
                 if (m > (int)sizeof(d) - 2) { m = (int)sizeof(d) - 2; break; }
             }
             d[m++] = '\n';
