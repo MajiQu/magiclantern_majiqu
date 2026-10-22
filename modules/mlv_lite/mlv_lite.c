@@ -2488,6 +2488,10 @@ int choose_next_capture_slot()
  * komprese, poradi fronty) a v nem je jen VIDF hlavicka (vsync) + 2 hlidace frame_add_checks ⇒ lze ho posunout: hlavicku presunout, hlidace znovu.
  * Paka mlvl_linkcap (0 = puvodni ML chovani). */
 volatile int __attribute__((used, section(".data"))) mlvl_linkcap = 1;
+/* lvfix FX310 E3 (memory research_2026_10_22_lehci_full_rec/B_CASOVANI_RD_KOMPRESE.md) [M FX306–FX309]: v ustalenem REC startuje RD nahledu ~0,8 ms pozdeji (3,3 vs 2,5 ms
+ * po STOP) — Evf (START list) je zdrzene; compress_task mel stejnou prioritu 0x0F jako Evf a DryOS neprepina podle casu ⇒ komprese o stupen niz (0x10), Evf ji predbehne.
+ * Paka mlvl_cprio (plati pri nacteni modulu; 0x0F = puvodni ML). */
+volatile int __attribute__((used, section(".data"))) mlvl_cprio = 0x10;
 volatile uint32_t mlvl_linkcap_n = 0;
 static void frame_add_checks(int slot_index);
 
@@ -5016,7 +5020,7 @@ static unsigned int raw_rec_init()
     settings_sem = create_named_semaphore(0, 1);
     if (cam_dualcard) queue_sem = create_named_semaphore("queue_sem", 1);
 
-    ASSERT(((uint32_t)task_create("compress_task", 0x0F, 0x1000, compress_task, (void *)0) & 1) == 0);
+    ASSERT(((uint32_t)task_create("compress_task", mlvl_cprio, 0x1000, compress_task, (void *)0) & 1) == 0);   /* lvfix FX310 E3 */
 
     // reinject previously saved preview default values:
     set_framed_preview_param(FRAMED_PREVIEW_PARAM__ENGINE, framed_preview_engine);
