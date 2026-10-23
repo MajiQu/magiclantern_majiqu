@@ -4314,6 +4314,7 @@ int crop_mood_p11_now(void)
 }
 int crop_mood_is11(void) { return CM_11 ? 1 : 0; }
 const char * crop_mood_p11_name(int i) { return (unsigned)i < (unsigned)CM_P11_N ? cm_p11t[i].name : "1x1"; }
+int crop_mood_p11_eff(void) { return (is_5D3 && CM_11) ? cm_p11e() : -1; }   /* T2v10: efektivni preset 1x1 (config / prepis) bez ohledu na sadu nahledu — p11_now vraci jen sady prehravace (ne K9 1649, Fast, Centre) */
 int crop_mood_play(int mode)   /* PX2: | 0x100 = bez prekryvu (kresli volajici) */
 {
     int quiet = (mode & 0x100) != 0, prep = (mode & 0x200) != 0, exitr = (mode & 0x400) != 0, query = (mode & 0x800) != 0, cfg = (mode & 0x1000) != 0, p11 = (mode >> 16) & 0xFF; mode &= 0xFF;   /* T2v9: 0x1000 = jako vyber v menu */

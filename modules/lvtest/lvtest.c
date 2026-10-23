@@ -159,7 +159,8 @@ static uint32_t ms_k0 = 0, ms_t0 = 0, ms_len = 0; static const char *ms_ctx = ""
 static int cfg_span = -1;    /* raw.card_spanning z ML/SETTINGS/mlv_lite.cfg (-1 = necteno) */
 static int sd_abort = 0;     /* SD cast klipu chybela / REC selhal ⇒ dalsi kroky s REC vynechat */
 extern const char * __attribute__((weak)) crop_mood_p11_name(int i);   /* T2v8: crop_rec — jmeno presetu 1x1 (mimo rozsah „1x1“) */
-extern int __attribute__((weak)) crop_mood_p11_now(void);              /* T2v8: crop_rec — aktivni preset 1x1 (-1 = LV neni 1x1) */
+extern int __attribute__((weak)) crop_mood_p11_eff(void);              /* T2v10: crop_rec — efektivni preset 1x1 (-1 = LV neni 1x1); p11_now zna jen sady prehravace (FX331 [M] K9 ⇒ -1) */
+extern int __attribute__((weak)) crop_x5_w;                             /* T2v10: crop_rec — aplikovana sada nahledu 1x1 (jen log) */
 static const char *mode_name(int w)
 {
     if ((w & 0xFF) == 4) { static char b[32]; snprintf(b, sizeof(b), "1x1 %s", &crop_mood_p11_name ? crop_mood_p11_name(w >> 16) : "?"); return b; }
@@ -169,18 +170,23 @@ static const char *mode_name(int w)
 static const act_t *cur_act(void) { return act_i < 4 ? &SC[sc].st[step_i].act[act_i] : 0; }
 static int step_no(void) { return round_i * SC[sc].n + step_i + 1; }
 
-#define TLOG_SZ 16384
-static char *tlog = 0; static int tlog_n = 0, tlog_full = 0;   /* T2g: cely log testu v RAM (fio_malloc = necachovany, primo pro FIO), soubor se prepisuje cely */
+#define TLOG_SZ 49152   /* T2v10: 63 kroku T2 ≈ 45 kB (FX331 [M] 16 kB ⇒ „LOG PLNY“ v kroku 21) */
+static char *tlog = 0; static int tlog_n = 0, tlog_full = 0, tlog_sz = 0;   /* T2g: cely log testu v RAM (fio_malloc = necachovany, primo pro FIO), soubor se prepisuje cely */
 static void t0_log(const char *fmt, ...)
 {
     static char b[420]; va_list ap; va_start(ap, fmt); int n = vsnprintf(b, sizeof(b), fmt, ap); va_end(ap);   /* T2b: staticky (zasobnik rl_task; volano jen z ticku) */
     if (n <= 0) return;
     if (n > (int)sizeof(b) - 1) n = sizeof(b) - 1;
-    if (!tlog) { tlog = fio_malloc(TLOG_SZ); tlog_n = 0; tlog_full = 0; }
+    if (!tlog) { tlog_sz = TLOG_SZ; tlog = fio_malloc(tlog_sz); if (!tlog) { tlog_sz = 16384; tlog = fio_malloc(tlog_sz); } tlog_n = 0; tlog_full = 0; }
     if (!tlog) return;
-    if (tlog_n + n >= TLOG_SZ) { if (!tlog_full) { tlog_full = 1; const char *m = "\n(LOG PLNY)\n"; int k = strlen(m); if (tlog_n + k < TLOG_SZ) { memcpy(tlog + tlog_n, m, k); tlog_n += k; } } }
+    if (tlog_n + n >= tlog_sz) { if (!tlog_full) { tlog_full = 1; const char *m = "\n(LOG PLNY)\n"; int k = strlen(m); if (tlog_n + k < tlog_sz) { memcpy(tlog + tlog_n, m, k); tlog_n += k; } } }
     else { memcpy(tlog + tlog_n, b, n); tlog_n += n; }
-    if (LF && !LF->fio_ok()) return;   /* T2e (FX77): nic na kartu po vypinaci / za REC */
+}
+/* T2v10: na kartu jen na zacatku a konci kroku a na konci / pri preruseni (drive po KAZDEM radku ⇒ 600+ prepisu 16 kB na SD za T2 — pravidlo 3);
+ * pri zamrznuti je v souboru posledni „KROK n“ = kde se zaseklo (jako drive) */
+static void t0_flush(void)
+{
+    if (!tlog || (LF && !LF->fio_ok())) return;   /* T2e (FX77): nic na kartu po vypinaci / za REC */
     char fn[32]; snprintf(fn, sizeof(fn), "ML/LOGS/%sSUM.TXT", SC[sc].tag);
     FILE *f = FIO_CreateFile(fn); if (!f) return;   /* T2g: cely soubor znovu (zadne pripojovani) */
     FIO_WriteFile(f, tlog, tlog_n); FIO_CloseFile(f);
@@ -236,10 +242,11 @@ static void seg_eval(int k, int fail_start)
     uint32_t ra = (s1.pb2_ra - s0.pb2_ra) / d, blk = c->black ? c->black : 2048u;   /* T1c: cerna z RAWI (5D3 14 bit ~2048) */
     int dark = ra <= blk + DARK_MARGIN;                                              /* tmava scena ⇒ LCD cerne neni chyba */
     int bad = fail_start ? F_START : 0;
+    const int p11 = lv_dispsize > 1;   /* T2v10: prehravac 1x1 (PLAY1 v a1, x5) — vzorkovac PB2 je jen 1x3/nativ (FX331 [M] P03 „PB2 0 vz.“, dekod 43 / 0 chyb) ⇒ PB2 kriteria N/A */
     if (!fail_start) {
         if (dn < 30u) bad |= F_FEWDEC;
         if (db) bad |= F_DECERR;
-        if (!pn) bad |= F_NOSAMP;
+        if (!pn && !p11) bad |= F_NOSAMP;
         if (rz) bad |= F_RAW0;
         if (pn && lb * 2u >= pn && !dark) bad |= F_LCDBLACK;
         if (s1.pb4_n >= 5u && s1.pb4_min == s1.pb4_max) bad |= F_SAMESZ;
@@ -253,6 +260,7 @@ static void seg_eval(int k, int fail_start)
              (int)((s1.pb2_ya - s0.pb2_ya) / d), (int)((s1.pb2_yl - s0.pb2_yl) / d), (int)lb, (int)s1.wr_rel, (int)s1.wr_exp,
              (int)s1.pb4_min, (int)s1.pb4_max, (int)s1.pb4_n);
     {   int l = strlen(seg_line[k]); snprintf(seg_line[k] + l, sizeof(seg_line[k]) - l, " | SD cast %d sn. | SD 50=%x 4c=%x", (int)s1.b_frames, (unsigned)s1.sd_f50, (unsigned)s1.sd_f4c); }
+    if (p11 && !pn) { int l = strlen(seg_line[k]); snprintf(seg_line[k] + l, sizeof(seg_line[k]) - l, " | PB2 N/A (1x1 a1)"); }   /* T2v10 */
 }
 static void sd_log(const char *kde)   /* T2f: priznaky ovladace SD (jen RAM) */
 {
@@ -290,6 +298,7 @@ static void step_finish(int end_bad)
     if (step_bad & F_REC) sd_protect("REC selhal");
     if (any) n_fail++; else n_ok++;
     t0_log("KROK %d/%d %s ⇒ %s\n", step_no(), t0_rounds * SC[sc].n, SC[sc].st[step_i].name, any ? "CHYBA" : "OK");
+    t0_flush();
 }
 
 static void t0_free(void) { for (int k = 0; k < 3; k++) if (snap[k]) { free(snap[k]); snap[k] = 0; } }
@@ -302,7 +311,7 @@ static void t0_abort(const char *why, uint32_t now)
     t0_log("PRERUSENO: %s (stav %d, kolo %d, krok %d, akce %d)\n", why, st, round_i + 1, step_i + 1, act_i + 1);
     snprintf(t0_stat, sizeof(t0_stat), "aborted: %s", why);
     if (T->sd_fix) T->sd_fix();
-    sd_log("po preruseni");
+    sd_log("po preruseni"); t0_flush();
     NotifyBox(20000, "Autotest %s ABORTED: %s\nSAFE TO POWER OFF", SC[sc].tag, why); beep_times(3);
     t0_free(); go(ST_OFF, now);
 }
@@ -314,7 +323,7 @@ static void next_step(uint32_t now)
         t0_log("=== %s VYSLEDEK: OK %d, CHYBA %d, VYNECHANO %d (z %d kroku) ⇒ %s ===\n", SC[sc].tag, n_ok, n_fail, n_skip, t0_rounds * SC[sc].n, n_fail ? "NESTABILNI" : "VSE OK");
         snprintf(t0_stat, sizeof(t0_stat), "%s done: %d OK, %d FAIL, %d skipped", SC[sc].tag, n_ok, n_fail, n_skip);
         if (T->sd_fix) T->sd_fix();   /* T2f: odemknout ovladac SD, pak teprve „muzes vypnout“ */
-        sd_log("konec testu");
+        sd_log("konec testu"); t0_flush();
         NotifyBox(30000, "Autotest %s done: %d OK, %d FAIL, %d skipped\nSAFE TO POWER OFF (wait for the card LED)", SC[sc].tag, n_ok, n_fail, n_skip); beep_times(3);
         t0_free(); go(ST_DONE, now); return;
     }
@@ -432,7 +441,7 @@ static void t0_tick(uint32_t now)
                 const int fmb = get_free_space_32k(get_shooting_card()) / 32;
                 if (fmb < 2000) { n_skip++; t0_log("KROK %d/%d %s ⇒ VYNECHANO (na karte jen %d MB)\n", step_no(), t0_rounds * SC[sc].n, p->name, fmb); next_step(now); return; } } }
         snprintf(t0_stat, sizeof(t0_stat), "%s round %d step %d/%d: %s", SC[sc].tag, round_i + 1, step_i + 1, SC[sc].n, p->name);
-        t0_log("KROK %d/%d %s\n", step_no(), t0_rounds * SC[sc].n, p->name);
+        t0_log("KROK %d/%d %s\n", step_no(), t0_rounds * SC[sc].n, p->name); t0_flush();
         act_i = 0; seg_n = 0; step_bad = 0; go_idle(now); return; }
     case ST_IDLE_WAIT:   /* prehravac pripraven IDLE_MS v kuse, pak akce */
         if (!s.idle) { idle_since = 0;
@@ -517,10 +526,10 @@ static void t0_tick(uint32_t now)
         if (r < 0) step_bad |= F_MODE;
         {   const int w = cur_act()->c;   /* T2v8: 1x1 — dosazeny preset = pozadovany a jmeno kroku = jmeno presetu v crop_rec (tabulka T2 nesmi ujet) */
             if ((w & 0xFF) == 4) {
-                const int p = w >> 16, a = &crop_mood_p11_now ? crop_mood_p11_now() : -2;
+                const int p = w >> 16, a = &crop_mood_p11_eff ? crop_mood_p11_eff() : -2;
                 char e[32]; snprintf(e, sizeof(e), "1x1 %s:", &crop_mood_p11_name ? crop_mood_p11_name(p) : "?");
                 const int nm = !strncmp(SC[sc].st[step_i].name, e, strlen(e));
-                t0_log("   1x1 preset %d (%s) aktivni %d, jmeno kroku %s\n", p, e, a, nm ? "sedi" : "NESEDI s crop_rec");
+                t0_log("   1x1 preset %d (%s) aktivni %d, sada %d, jmeno kroku %s\n", p, e, a, &crop_x5_w ? crop_x5_w : -1, nm ? "sedi" : "NESEDI s crop_rec");
                 if (a != p || !nm) step_bad |= F_MODE; } }
         act_next(now); return; }
     case ST_MEAS: {   /* T2: konec okna ⇒ vyhodnotit sekundy ms_k0.. (bez prvnich MEAS_GRACE s) */
