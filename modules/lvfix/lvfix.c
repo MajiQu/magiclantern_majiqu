@@ -797,6 +797,9 @@ static volatile uint32_t es2_ref_req = 0;   /* FX316: reference FX306 (slot cele
 static volatile int32_t es2_ref[4];   /* FX316: predbezna deklarace (definice u FX306) */
 static void es2_rsample(volatile int32_t *q, uint32_t base, int32_t c4);
 static volatile uint32_t awt_smp = 0, awt_n = 0, awt_eng = 0, awt_engn = 0, awt_engmax = 0, awt_engw = 0, awt_hA = 0, awt_hAmax = 0, awt_h = 0, awt_hmax = 0, awt_rb = 0, awt_rbmax = 0, awt_v1 = 0, awt_v1max = 0, awt_a1p = 0, awt_a1pmax = 0;
+/* FX327 (memory research_2026_10_22_lehci_full_rec/FX326_VYSLEDEK.md) [M FX326 klip po prehravaci: neuplne snimky jen po vzorkovanem intervalu (r0_n % 4 == 0), RD 5,09–5,16 ms
+ * po ISR; FX316b uz videl „vzorkovani FX316 zveda H kazdy 4. sn.“]: mereni casu nasich haku v okne STOP→START je diagnostika ⇒ za prepinac, vychozi VYP. */
+static volatile uint32_t __attribute__((used, section(".data"))) awt_on = 0;
 #define AWT_ON() (awt_smp && RECORDING)   /* FX317: FX316 nechaval awt_smp 1 po konci klipu ⇒ do souctu e2_hook/e2_hookA/STOP sly i snimky a1 po REC (prumer > max v klipech 1, 2, 4) */
 /* FX317 G1 (memory research_2026_10_22_169_plynule/G1_NAS_KOD_V_HANDLERU.md) [M FX316 R5T 4 klipy + vzorky klipu 3]: za REC ES2 RD startuje 0,2–0,35 ms po nasem
  * START haku, ale 0,7–0,95 ms, kdyz START hak prisel ≥ ~4,03 ms po ISR ch4 (12/42 snimku klipu 3) ⇒ RD 4,8–5,2 ms ⇒ ch4 prijde o radky; handler konci po VD ⇒ DeadLine.
@@ -4223,7 +4226,8 @@ static void g1_rdnote(uint32_t now, r5t_t *e)   /* FX317: z e11 pri startu RD za
 static volatile uint32_t r0_keepm = 0, r0_lost = 0, r0_lostm = 0; static volatile int32_t r0_ka1 = -1;   /* FX309: podminky keep pri PREPARING, ztraceny souhrn R0 */
 /* FX304 [M FX303]: s posunem OB 50 zacina proud 5,37 ms po HW konci snimku; RD start ≤ 5,0 ms ⇒ snimek cely (n 54), 5,1–5,2 ms ⇒ ch4 prisel o 3–12 r. (3/3)
  * ⇒ start RD pozdeji nez r5_rdlate us po ISR dokonceni ch4 = snimek bez RD (cesta jako TTL: rollback + rewind, komprese neceka). Jen klip ES2 (3.3K 16:9 Full). 0 = vyp. */
-static volatile uint32_t __attribute__((used, section(".data"))) r5_rdlate = 0;   /* FX306: 0 — [M FX305] brana neuplne snimky nesnizila (FX303 3/171, FX305 4/177) a vzala nahledu 27/93 a 13/82 snimku */
+static volatile uint32_t __attribute__((used, section(".data"))) r5_rdlate = 5000;   /* FX306: 0 — [M FX305] brana neuplne snimky nesnizila (FX303 3/171, FX305 4/177) a vzala nahledu 27/93 a 13/82 snimku;
+                                                                                  * FX327: 5000 — po HEAD1 (FX319) [M FX326] neuplne 10/10 po RD 5,09–5,16 ms po ISR, bezne klipy max 4,45 ms ⇒ pojistka zaznamu */
 static volatile uint32_t r5_rdlate_n = 0;
 /* FX306 (user 22.10. „obcas blika ruzovy snimek“) [M FX305]: ruzove bliknuti = nahled snimku, ktery ES2b pri STOP nasel neuplny (ch4 prisel o 6–12 r.; licha ztrata
  * = prohozena Bayer faze) — RD tohoto intervalu cte prave jeho slot (r5_done) ⇒ es2_skrd: neuplny snimek bez a1 (nahled drzi posledni cely snimek).
@@ -4725,7 +4729,7 @@ static void sw_stop_wait(uint32_t *b)
         if (r == 0xFFFFu) r0_inv++;
         else { if (r < r0_rmin) r0_rmin = r; if (r > r0_rmax) r0_rmax = r; uint32_t d = h > r ? h - r : 0u; r0_b[d <= 2u ? 0 : d < 32u ? 1 : d < 256u ? 2 : 3]++; }
         r0_tstop = (uint32_t)get_us_clock();
-        awt_smp = (es2_act && r5_keep && !(r0_n & 3u)) ? 1u : 0u; awt_engw = 0;   /* FX316: vzorek okna STOP→START */
+        awt_smp = (awt_on && es2_act && r5_keep && !(r0_n & 3u)) ? 1u : 0u; awt_engw = 0;   /* FX316: vzorek okna STOP→START; FX327: jen s awt_on */
         g1_pfa = (g1_pf && es2_act && r5_keep && !ser_on && !x5d_trk && !a1w_act && !x5a1_cnt) ? 1u : 0u;   /* FX317 G1: jen klip ES2 (mimo opraveny rezim nic); bez testeru/serie (jejich citace chteji vsechny zapisy) */
         if (es2_act && r5_keep && !fx_pwr_ev) {   /* FX301: R2 interval STOP→STOP; ES2 dt (zbrojeni − STOP hak, zaporne = pred STOP); ES2b */
             if (es2_tprev) { const int32_t iv = (int32_t)(r0_tstop - es2_tprev) - 41708; es2_ivn++; if (iv < es2_ivmin) es2_ivmin = iv; if (iv > es2_ivmax) es2_ivmax = iv; if (iv > 300 || iv < -300) es2_ivbad++; }
