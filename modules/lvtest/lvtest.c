@@ -350,7 +350,7 @@ static void act_run(uint32_t now)
     if (a->a == A_MODE) {   /* T2: prepnuti rezimu LV cestou prehravace (docasna uloha v lvplay) */
         struct lvplay_tstat s; T->stat(&s);
         t0_log("   prepnout LV rezim ⇒ %s (ted 6804 %x)\n", mode_name(a->c), (unsigned)shamem_read(0xC0F06804u));
-        if (!T->lv_goto(a->c)) { step_bad |= F_MODE; t0_log("   prepnuti odmitnuto: %s\n", s.why); act_next(now); return; }
+        if (!T->lv_goto(a->c ? (a->c | 0x1000) : 0)) { step_bad |= F_MODE;   /* T2v9: | 0x1000 = rezim jako vyber v Crop mood (Preview a sady jako user), ne prepis prehravace (FX330 [M] 3.3K 16:9 K5 ⇒ ASSERT) */ t0_log("   prepnuti odmitnuto: %s\n", s.why); act_next(now); return; }
         go(ST_MODE, now); return;
     }
     if (a->a == A_LVMEAS) {   /* T2: okno mereni LV ze sekundoveho zaznamu lvfix + 2 snimky LCD */

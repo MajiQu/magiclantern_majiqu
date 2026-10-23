@@ -3168,7 +3168,7 @@ static void tapi_xm_task(void *unused)
 static int tapi_lv_goto(int w)
 {
     if (!lf || pl_on || pl_req || tx_busy || pl_xm_state || pl_xm_active || RECORDING || !lv || gui_menu_shown()) return 0;
-    if (w && !pl_xm_can(w)) return 0;
+    if (w && !pl_xm_can(w & ~0x1000)) return 0;   /* T2v9: 0x1000 = crop_rec prepis jako vyber v menu (projde pl_lv_goto do crop_mood_play) */
     tx_w = w; tx_busy = 1; tx_ret = -99; tx_hz = -1; tx_ms = 0;
     task_create("pl_xmode", 0x1a, 0x1000, tapi_xm_task, 0);
     return 1;
