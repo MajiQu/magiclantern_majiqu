@@ -418,6 +418,10 @@ volatile int mlvl_rx = 0, mlvl_ry = 0, mlvl_sx = 0, mlvl_sy = 0;   /* lvfix FX19
  * [4..9] klip n/soucet/min/max/nad 41,7 ms/soucet kB, [10] mereni v menu vynechano (bezi nahled a1 lvfix = RD na read conn 1 jako TTL), [11] snimku klipu,
  * [12] buffer_full na konci, [13] posledni velikost B, [14] chyb komprese za REC. Nuluje se v PREPARING (krome menu). */
 volatile uint32_t mlvl_tc[16] = { 0 };
+/* lvfix MEM1 (23.10., FX328 [M]: po T2 bez pameti ⇒ REC bez slotu = prazdny klip + mlv_snd „fatal: no buffers“): [0] realloc_buffers, [1] z toho bez pameti,
+ * [2] bity stavu (prev ^ cur) posledni realokace ze zmeny stavu, [3] uvolneni po REC, [4] uvolneni pri RAW vyp, [5] obnova bez pameti v klidu,
+ * [6] REC bez bufferu ⇒ realokace pri startu, [7] REC odmitnut (ani pak pamet), [8]/[9] shoot/SRM MB pri poslednim startu REC, [10] ted drzi (1 shoot | 2 SRM — cte lvplay pri sve alokaci). Kumulativni od zapnuti. */
+volatile uint32_t mlvl_mem[11] = { 0 };
 static void mlvl_tc_note(uint32_t us, int sz)
 {
     if (RAW_IS_IDLE) { mlvl_tc[0]++; mlvl_tc[1] = us; if (!mlvl_tc[2] || us < mlvl_tc[2]) mlvl_tc[2] = us; if (us > mlvl_tc[3]) mlvl_tc[3] = us; mlvl_tc[13] = sz > 0 ? (uint32_t)sz : 0; return; }
@@ -1681,6 +1685,7 @@ void free_buffers()
         srm_free_suite(srm_mem_suite);
         srm_mem_suite = 0;
     }
+    mlvl_mem[10] = 0;   /* lvfix MEM1 */
 }
 
 static REQUIRES(settings_sem)
@@ -1696,6 +1701,7 @@ void realloc_buffers()
     shoot_mem_suite = shoot_malloc_suite(0);
     srm_mem_suite = use_srm_memory ? srm_malloc_suite(0) : 0;
     info_led_off();
+    mlvl_mem[0]++; if (!shoot_mem_suite && !srm_mem_suite) mlvl_mem[1]++; mlvl_mem[10] = (shoot_mem_suite ? 1u : 0u) | (srm_mem_suite ? 2u : 0u);   /* lvfix MEM1 */
 
     printf("Shoot memory: %s\n", shoot_mem_suite ? format_memory_size(shoot_mem_suite->size) : "N/A");
     printf("SRM memory: %s\n", srm_mem_suite ? format_memory_size(srm_mem_suite->size) : "N/A");
@@ -2202,6 +2208,7 @@ unsigned int raw_rec_polling_cbr(unsigned int unused)
     if (current_state != prev_state)
     {
         realloc = 1;
+        mlvl_mem[2] = (uint32_t)(current_state ^ prev_state);   /* lvfix MEM1 */
     }
     prev_state = current_state;
 
@@ -2215,11 +2222,21 @@ unsigned int raw_rec_polling_cbr(unsigned int unused)
             gui_uilock(UILOCK_EVERYTHING);
             take_semaphore(settings_sem, 0);
             free_buffers();
+            mlvl_mem[4]++;   /* lvfix MEM1 */
             give_semaphore(settings_sem);
             gui_uilock(UILOCK_NONE);
         }
         return 0;
     }
+
+    /* lvfix MEM1: RAW video aktivni a v klidu, ale bez pameti (uvolnena po REC) a zadna zmena stavu realokaci nespusti
+     * (FX328 [M]: po T2 = REC a hned prepnuti rezimu 16× „No memory suites“, stejne 04.–10.10.) ⇒ po 2 s realokovat;
+     * kdyz ani to pamet neda, dal az pri startu REC (raw_video_rec_task), at UI nezamyka kazde 2 s */
+    static uint32_t nomem_t = 0;
+    static int heal_fail = 0;
+    if (shoot_mem_suite || srm_mem_suite || realloc || !RAW_IS_IDLE) nomem_t = 0;
+    else if (!nomem_t) nomem_t = (uint32_t)get_ms_clock() | 1;
+    else if (!heal_fail && (int32_t)((uint32_t)get_ms_clock() - nomem_t) > 2000 && gui_state == GUISTATE_IDLE) { realloc = 2; nomem_t = 0; mlvl_mem[5]++; }
 
     /* reallocate buffers if needed (only if not recording) */
     if (realloc && (RAW_IS_IDLE || RAW_IS_PREPARING) && gui_state == GUISTATE_IDLE)
@@ -2227,6 +2244,7 @@ unsigned int raw_rec_polling_cbr(unsigned int unused)
         gui_uilock(UILOCK_EVERYTHING);
         take_semaphore(settings_sem, 0);
         realloc_buffers();
+        if (shoot_mem_suite || srm_mem_suite) heal_fail = 0; else if (realloc == 2) heal_fail = 1;
         realloc = 0;
         give_semaphore(settings_sem);
         gui_uilock(UILOCK_NONE);
@@ -3739,9 +3757,23 @@ void raw_video_rec_task(uint32_t thread)
 
         take_semaphore(settings_sem, 0);
         update_resolution_params();
-        setup_buffers();
+        int buf_ok = setup_buffers();
+        if (!buf_ok)
+        {
+            /* lvfix MEM1: bez pameti / slotu (napr. po prepnuti rezimu hned po REC) by REC jel bez bufferu = prazdny klip ⇒ realokovat tady */
+            mlvl_mem[6]++;
+            realloc_buffers();
+            buf_ok = setup_buffers();
+        }
+        mlvl_mem[8] = shoot_mem_suite ? (uint32_t)shoot_mem_suite->size >> 20 : 0; mlvl_mem[9] = srm_mem_suite ? (uint32_t)srm_mem_suite->size >> 20 : 0;
         setup_bit_depth();
         give_semaphore(settings_sem);
+        if (!buf_ok)
+        {
+            mlvl_mem[7]++;
+            NotifyBox(5000, "Not enough memory for recording");
+            goto cleanup;
+        }
 
         /* create output file */
         raw_movie_filename = get_next_raw_movie_file_name();
@@ -4242,6 +4274,7 @@ cleanup:
     {
         take_semaphore(settings_sem, 0);
         free_buffers();
+        mlvl_mem[3]++;   /* lvfix MEM1 */
         restore_bit_depth();
         give_semaphore(settings_sem);
 

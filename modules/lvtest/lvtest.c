@@ -90,7 +90,7 @@ static const tstep_t t1_steps[] = {
     { NM ": REC 8 s + kontrola + LV po REC 15 s", { { A_REC, 8 }, { A_CHECK, 0 }, { A_LVMEAS, 15 } } }, \
     { NM ": ML menu + LV 8 s",                   { { A_MENU, 0 }, { A_LVMEAS, 8 } } }, \
     { NM ": prehrani noveho klipu + LV 10 s",    { { A_PLAYNEW, 0 }, { A_LVMEAS, 10 } } }, \
-    { NM ": REC po prehrani + kontrola",         { { A_REC, 8 }, { A_CHECK, 0 } } }
+    { NM ": REC po prehrani + kontrola",         { { A_MODE, W }, { A_REC, 8 }, { A_CHECK, 0 } } }   /* T2v7: prehravac vraci LV do rezimu Crop mood, ne do docasneho rezimu T2 (FX328 [M] 4.1K ⇒ 6f201c3) */
 static const tstep_t t2_steps[] = {   /* T2 STABLE: vsechny rezimy LV, kazdy: klid / REC / po REC / menu / prehravac / REC po prehrani */
     T2_MODE("1x3 5.7K 2.46", 1),
     T2_MODE("1x3 4.1K 16:9", 3),
@@ -389,10 +389,11 @@ static void t0_tick(uint32_t now)
         }
         t0_log("\n=== %s AUTOTEST (lvtest %s, tapi v%d) | kol %d x %d kroku | LV 6804 %x | klipu na karte %d | usek %d ms, REC %d ms | pamet malloc %d alloc %d ===\n",
                SC[sc].tag, LVTEST_BUILD, T->ver, t0_rounds, SC[sc].n, (unsigned)shamem_read(0xC0F06804u), scan_n, (int)SEG_MS, (int)REC_MS, GetFreeMemForMalloc(), GetFreeMemForAllocateMemory());
-        {   static char cb[1024]; cfg_span = 0; FILE *f = FIO_OpenFile("ML/SETTINGS/mlv_lite.cfg", O_RDONLY | O_SYNC);   /* T2f: spanning z configu (SD se nesaha) */
+        static char cfgp[96]; snprintf(cfgp, sizeof(cfgp), "%smlv_lite.cfg", get_config_dir());   /* T2g: config AKTIVNIHO presetu (FX328 [M]: ML/SETTINGS/ = vyp, preset 5.7K2.46 = spanning ZAP) */
+        {   static char cb[1024]; cfg_span = 0; FILE *f = FIO_OpenFile(cfgp, O_RDONLY | O_SYNC);   /* T2f: spanning z configu (SD se nesaha) */
             if (f) { int n = FIO_ReadFile(f, cb, sizeof(cb) - 1); FIO_CloseFile(f); if (n > 0) { cb[n] = 0; for (int i = 0; i + 22 < n; i++) if (!memcmp(cb + i, "raw.card_spanning = 1", 21)) cfg_span = 1; } } else cfg_span = -1; }
         sd_abort = 0;
-        t0_log("   spanning (mlv_lite.cfg): %s | ochrana karty: po chybejici SD casti / selhani REC se dalsi REC vynechaji\n", cfg_span == 1 ? "ZAP" : cfg_span == 0 ? "vyp" : "cfg nejde cist");
+        t0_log("   spanning (%s): %s | ochrana karty: po chybejici SD casti / selhani REC se dalsi REC vynechaji\n", cfgp, cfg_span == 1 ? "ZAP" : cfg_span == 0 ? "vyp" : "cfg nejde cist");
         sd_log("start");
         for (int c = 0; c < NCAT; c++) t0_log("   %s: %s\n", cat_name[c], cat_name_clip[c][0] ? cat_name_clip[c] : "NENI ⇒ kroky s nim VYNECHANY");
         t0_log("   kriteria useku: dek >= 30, 0 chyb, RAW ne prazdny, LCD Y >= 8 v >= 1/2 vzorku (jen svetla scena: RAW prum − cerna > %d), velikosti snimku ruzne (>= 5 vz.), bez NOUZOVY UKLID, LV zpet do %d s\n", (int)DARK_MARGIN, (int)(END_TO / 1000u));
@@ -499,20 +500,24 @@ static void t0_tick(uint32_t now)
         snap_take(2);
         static uint32_t o[12]; static char r[200];   /* T2b: mimo zasobnik rl_task (FX74: stack overflow) */
         uint32_t hn = LF->lv_sec(0, 0, 0), first6804 = 0, ep0 = 0, ep1 = 0, ssw = 0, sfull = 0, slcd = 0, spyr = 0, shd = 0, mpyr = 0, mhd = 0;
-        int n = 0, bfps = 0, bpyr = 0, bhd = 0, nfz = 0, nlv = 0, nmode = 0, fire = -1;
+        int n = 0, bfps = 0, bpyr = 0, bhd = 0, nfz = 0, nlv = 0, nmode = 0, fire = -1, lcdm = 0;
+        /* T2v7 (FX328 [M]: 13 CHYB hlavne z kriterii mimo rezim): lcd jen kdyz ho lvfix meri (DIAG, o[8] bit 3); full + fz = develop FIRE ⇒ jen FIRE;
+         * 1x1 (Crop mood x5) lvfix sw/full/fz nepocita ⇒ jen LV bezi, 6804 a stojici LCD */
+        const int x11 = lv_dispsize > 1;
         for (uint32_t k = ms_k0; k + 1u < hn; k++) {
             memset(o, 0, sizeof(o)); LF->lv_sec(k, o, 12);
             if (k == ms_k0) ep0 = o[10];
             ep1 = o[10];
             if ((int32_t)(o[0] - ms_t0) < MEAS_GRACE * 1000) continue;
             if (fire < 0) { fire = LF->fire_mode(o[9]) ? 1 : 0; first6804 = o[9]; }
+            if (o[8] & 8u) lcdm = 1;
             n++; ssw += o[1]; sfull += o[2]; slcd += o[3]; spyr += o[4]; shd += o[5] + o[6];
             if (o[4] > mpyr) mpyr = o[4];
             if (o[5] + o[6] > mhd) mhd = o[5] + o[6];
-            if (o[1] < FPS_MIN || o[3] < FPS_MIN || (fire && o[2] < FPS_MIN)) bfps++;
+            if ((!x11 && o[1] < FPS_MIN) || ((o[8] & 8u) && o[3] < FPS_MIN) || (fire && !x11 && o[2] < FPS_MIN)) bfps++;
             if (o[4] > PYR_MAX) bpyr++;
             if (o[5] + o[6] > HEDL_MAX) bhd++;
-            if (o[7]) nfz++;
+            if (o[7] && fire && !x11) nfz++;
             if (!(o[8] & 1u) || (o[8] & 2u)) nlv++;
             if (o[9] != first6804) nmode++;
         }
@@ -526,8 +531,9 @@ static void t0_tick(uint32_t now)
         if (nmode) bad |= F_MODE;
         if (still) bad |= F_LCDSTILL;
         uint32_t d = n ? (uint32_t)n : 1u; reasons(bad, r, sizeof(r));
-        t0_log("   LV %s %d s (%d s hodnoceno, %s 6804 %x): sw %d.%d full %d.%d lcd %d.%d /s | pyr prum %d.%d max %d (s>%d: %d) | he+dl prum %d.%d max %d (s>%d: %d) | fz %d s | bez LV %d s | SSLT epizod +%d | LCD %s ⇒ %s%s\n",
-               ms_ctx, (int)(ms_len / 1000u), n, fire > 0 ? "FIRE" : fire == 0 ? "nativ" : "?", (unsigned)first6804,
+        t0_log("   LV %s %d s (%d s hodnoceno, %s 6804 %x%s%s): sw %d.%d full %d.%d lcd %d.%d /s | pyr prum %d.%d max %d (s>%d: %d) | he+dl prum %d.%d max %d (s>%d: %d) | fz %d s | bez LV %d s | SSLT epizod +%d | LCD %s ⇒ %s%s\n",
+               ms_ctx, (int)(ms_len / 1000u), n, x11 ? "1x1" : fire > 0 ? "FIRE" : fire == 0 ? "nativ" : "?", (unsigned)first6804,
+               x11 ? ", sw/full/fz lvfix nepocita" : fire > 0 ? "" : ", full/fz jen FIRE", lcdm ? "" : ", lcd nemereno (DIAG 0)",
                (int)(ssw / d), (int)(ssw * 10u / d % 10u), (int)(sfull / d), (int)(sfull * 10u / d % 10u), (int)(slcd / d), (int)(slcd * 10u / d % 10u),
                (int)(spyr / d), (int)(spyr * 10u / d % 10u), (int)mpyr, (int)PYR_MAX, bpyr, (int)(shd / d), (int)(shd * 10u / d % 10u), (int)mhd, (int)HEDL_MAX, bhd,
                nfz, nlv, (int)(ep1 - ep0), still ? "STOJI" : "bezi", bad ? "CHYBA: " : "OK", r);

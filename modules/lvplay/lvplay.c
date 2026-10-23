@@ -253,6 +253,7 @@ static volatile uint32_t spd_nobnc_n = 0, spd_c2_n = 0, spd_a_n = 0, spd_cfb_n =
 extern volatile int __attribute__((weak)) lvfix_nobnc;            /* lvfix FX298: stream_end bez bounce (nuluje lvfix) */
 extern volatile uint32_t __attribute__((weak)) crop_x5e_n;        /* crop_rec FX298: pocet dokoncenych vstupu do x5 (polling, za set_lv_zoom 5) */
 extern int __attribute__((weak)) lvfix_fire_run_ok(int n);        /* lvfix FX298: FIRE nabity + posledni n snimku developu plnych v rade */
+extern volatile uint32_t __attribute__((weak)) mlvl_mem[11];      /* mlv_lite MEM1: [10] = drzi pamet (1 shoot | 2 SRM) — jen log GL12 */
 #define SPD(x) (spd_on && (x))
 /* PK1 (11.10.2026, bisekce DIODY po vypnuti): S6T (STABLE_6) 9/9 ciste a B1 (FX95D, lvplay = prazdna nahrazka) 8/8 ciste se stejnym
  * nastavenim (Beep ON, SD OC 160, RAW, 1x3) ⇒ dioda potrebuje lvplay. Mimo prehravani lvplay dela jen: pl_tick z rl_task lvfix 10×/s
@@ -1256,6 +1257,9 @@ static void pl_rescan(void);
  * Stejne jako ML menu: Canon kresleni do predniho BMP vypnout, rezim 86, po konci rezim 0 + zapnout. */
 void SetGUIRequestMode(int mode); void redraw(void); void bmp_on(void); void bmp_off(void);
 static volatile uint32_t pl_wheel_n = 0;   /* pl_gui_grab = ps->gui_grab (cte i lvfix) */
+/* GL12 (FX328 [M] P07: galerie 45 s hlucha — za celou dobu zadna BGMT kolecka ani tlacitka, jen PLAY na konci): pasivne GUI rezim Canonu za sezeni
+ * (prvni po zabrani 86, zmen, posledni, epizod / ms mimo 86 pri zabranem GUI) + expozice start ⇒ konec (kolecka sla do casu/clony?) */
+static uint32_t pl_gm_grab = 0, pl_gm_got = 0, pl_gm_ch = 0, pl_gm_last = 0, pl_gm_lostn = 0, pl_gm_lostms = 0, pl_gm_lt = 0; static uint8_t pl_ex_s0 = 0, pl_ex_a0 = 0;
 static void pl_gui(int on)
 {
     if (on && !pl_gui_grab && lv && !RECORDING && !pl_shut) {
@@ -1808,6 +1812,7 @@ static void pl_session(void)
     pr_stop = 0;   /* PL3: po 1. sezeni zustal pr_stop = 1 ⇒ pl_read nic necetl ⇒ 2. spusteni skoncilo hned (P01/P02) */
     snprintf(pl_ph, sizeof(pl_ph), "memory...");
     static uint8_t *sbraw[PL_NSB];
+    const int mlh = &mlvl_mem[0] ? (int)mlvl_mem[10] : -1;   /* GL12: drzi mlv_lite jeste pamet? (FX328 [M] P06/P07 zdroj i kruh ze SRM, ostatni sezeni shoot) */
     hraw = malloc(8192u + 64u); for (int b = 0; b < PL_NSB; b++) sbraw[b] = malloc(PL_SBSZ + 0x1000u);
     gt_raw = malloc(GT_QW * GT_QH * 8u + 64u); sync_caches(); gt_buf = gt_raw ? (uint16_t *)((((uint32_t)gt_raw + 31u) & ~31u) | 0x40000000u) : 0;   /* PL16: nekesovany alias ⇒ prime cteni z karty */
     csrc_raw = sbraw[0]; csrc_raw2 = sbraw[1];
@@ -1815,6 +1820,7 @@ static void pl_session(void)
     SP("PAMET: hlavicky %x zdroj %x %x %x (po %d B) kruh %d x %d B ⇒ celkem %d kB\n", (unsigned)hraw, (unsigned)sbraw[0], (unsigned)sbraw[1], (unsigned)sbraw[2], (int)PL_SBSZ, (int)nb, (int)RB,
        (int)((PL_NSB * (PL_SBSZ + 0x1000u) + nb * (RB + 0x1000u)) >> 10));
     SP("PAMET kruh: %x %x %x\n", nb > 0 ? (unsigned)raw_bufs[0] : 0, nb > 1 ? (unsigned)raw_bufs[1] : 0, nb > 2 ? (unsigned)raw_bufs[2] : 0);
+    SP("GL12 PAMET: mlv_lite pri alokaci prehravace drzi %d (0 nic, 1 shoot, 2 SRM, 3 obe, -1 bez exportu)\n", mlh);
     if (lg->fire_pools) {   /* PL10: kontrola prekryvu s pameti, kterou FIRE pouziva bez alokace (pool A/B 0x0B600000..0x0CE00000, 0x10700000..0x11F00000); PL87: v nativu FIRE neni */
         int bad = 0;
         for (uint32_t k = 0; k < PL_NSB + nb; k++) {   /* PLAY1: jen alokovane (raw_bufs je static) */
@@ -1975,6 +1981,9 @@ static void pl_session(void)
         SP("FX288 GALERIE 3x3 cela vyska: paka %d, sezeni %s, mrizka %dx%d (Q %d), info hlavicek %d | FX289 sirka dlazdice %d px, mapovani %s, INFO kryti %x\n", (int)gal_full, pl_nat ? "nativ 3x3" : "1x3 / 1x1", gal_cols(), gal_per() / gal_cols(), (int)pl_gal_grid, (int)gal_inf_n,
            (int)gal_cwp(), gn_src ? "ML" : "zmerene GL4", (unsigned)pu_hb_get());
         SP("KOLECKA: jako klavesy %d (GUI 86 %s) | pres expozici horni %d, zadni %d\n", (int)pl_wheel_n, pl_gui_grab ? "ano" : "ne", (int)pl_dial_n[0], (int)pl_dial_n[1]);
+        SP("GL12 GUI rezim (pasivne): po zabrani %d (zabrano %d), zmen %d, posledni %d, mimo 86 pri zabranem GUI %d x / %d ms | expozice cas %d clona %d ⇒ %d %d\n",
+           (int)pl_gm_grab, (int)pl_gm_got, (int)pl_gm_ch, (int)pl_gm_last, (int)pl_gm_lostn, (int)(pl_gm_lostms + (pl_gm_lt ? (uint32_t)get_ms_clock() - pl_gm_lt : 0u)),
+           (int)pl_ex_s0, (int)pl_ex_a0, (int)lens_info.raw_shutter, (int)lens_info.raw_aperture);
         SP("KLAVESY (posl. 16, 5/6 = zadni kolecko, 7/8 = horni, 29 = Q):"); for (uint32_t q = pl_nkeys > 16u ? pl_nkeys - 16u : 0; q < pl_nkeys; q++) SP(" %d", (int)pl_keys[q & 15u]); SP(" | celkem %d\n", (int)pl_nkeys);
         SP("SUROVE BGMT (posl. 16, 23 = Creative photo):"); for (uint32_t q = pl_nrawk > 16u ? pl_nrawk - 16u : 0; q < pl_nrawk; q++) SP(" %x", (unsigned)pl_rawk[q & 15u]); SP(" | celkem %d, mute stisku %d, mute %d\n", (int)pl_nrawk, pl_keypress_raw_n, pl_mute);
         sd_regs_sp("konec"); SP("SD odemceni priznaku celkem %d, alt ⇒ 96 %d\n", (int)sd_clr, (int)sd_alt_fb);
@@ -2144,6 +2153,8 @@ static void pl_task(void *unused)
     pl_mem_once();
     pl_evhook_ret = 1;   /* FX35: hacek vypinace v lvfix (client.power) */
     pl_tq0 = (uint32_t)get_ms_clock(); pl_nkeys = 0; pl_nrawk = 0; pl_keypress_raw_n = 0; pl_keys_free = 0; gal_gen_n = gal_cache_n = gal_play_n = 0; pl_dial_n[0] = pl_dial_n[1] = 0; pl_wheel_n = 0;
+    gal_ms = gal_t_clear = gal_t_load = gal_t_blit = gal_t_gen = 0; gal_dma_n = 0;   /* GL12: za sezeni (dřív z minuleho — P06 ukazal casy P05) */
+    pl_gm_grab = pl_gm_got = pl_gm_ch = pl_gm_lostn = pl_gm_lostms = pl_gm_lt = 0; pl_gm_last = (uint32_t)PL_GUIMODE; pl_ex_s0 = lens_info.raw_shutter; pl_ex_a0 = lens_info.raw_aperture;   /* GL12 */
     ser_sn = 0;
     {   uint32_t sz; int i; char fn[32];
         for (i = 0; i < 99; i++) { snprintf(fn, sizeof(fn), "ML/LOGS/P%02dSUM.TXT", i); if (FIO_GetFileSize(fn, &sz) != 0) break; }
@@ -2405,7 +2416,13 @@ static void pl_step(uint32_t now)
         if (ml_shutdown_requested != lsr) { lsr = ml_shutdown_requested; SH_EV("shutreq@%d ", (int)now); }
         if ((lv ? 1 : 0) != llv) { llv = lv ? 1 : 0; SH_EV("lv=%d@%d ", llv, (int)now); }
         {   static uint32_t le3 = 0; uint32_t a, st, left, br; hw_st(&a, &st, &left, &br); if (le3 && !left && pl_shut) SH_EV("e2fin@%d ", (int)now); le3 = left; }
-        if ((uint32_t)PL_GUIMODE != lgm && pl_on) { lgm = (uint32_t)PL_GUIMODE; SH_EV("gui=%d@%d ", (int)lgm, (int)now); } }
+        if ((uint32_t)PL_GUIMODE != lgm && pl_on) { lgm = (uint32_t)PL_GUIMODE; SH_EV("gui=%d@%d ", (int)lgm, (int)now); }
+        if (pl_on) {   /* GL12 pasivne */
+            const uint32_t gm = (uint32_t)PL_GUIMODE;
+            if (gm != pl_gm_last) { pl_gm_last = gm; pl_gm_ch++; }
+            if (pl_gui_grab && !pl_gm_got) { pl_gm_got = 1; pl_gm_grab = gm; }
+            if (pl_gui_grab && gm != 86u) { if (!pl_gm_lt) { pl_gm_lt = now | 1u; pl_gm_lostn++; } }
+            else if (pl_gm_lt) { pl_gm_lostms += now - pl_gm_lt; pl_gm_lt = 0; } } }
     if (pl_on && !pl_shut && (sensor_cleaning || ml_shutdown_requested)) {   /* GUI rezim jen logovat (adresa „not sure“) */   /* PL27: pojistka — GUI uz NEmenit, jen ukoncit prehravani */
         pl_gui_grab = 0; pl_shutdown_now(); }
     if (sh_dump_t && sh_dumps < 3 && now - sh_dump_t > (sh_dumps == 1 ? 1000u : 3000u)) sh_dump(sh_dumps == 1 ? "+1 s" : "+3 s");

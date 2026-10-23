@@ -202,6 +202,7 @@ extern volatile uint32_t __attribute__((weak)) mlvl_wg[32];      /* FX307: mlv_l
 extern volatile int __attribute__((weak)) mlvl_linkcap; extern volatile uint32_t __attribute__((weak)) mlvl_linkcap_n; extern volatile int __attribute__((weak)) mlvl_cprio;   /* FX308: prisunuti slotu CAPTURING (paka, pocet) */
 extern volatile uint32_t __attribute__((weak)) mlvl_a38[16];      /* FX232 R5-0: mlv_lite 1. neshoda VIDF frameNumber (ASSERT 3803) */
 extern volatile uint32_t __attribute__((weak)) mlvl_tc[16];       /* R0: mlv_lite T_c (cas lossless komprese) — popis u mlvl_tc_note */
+extern volatile uint32_t __attribute__((weak)) mlvl_mem[11];      /* MEM1: mlv_lite pamet (realokace, uvolneni, obnova, REC bez bufferu) — popis u deklarace v mlv_lite */
 static volatile uint32_t fio_blk = 0, fio_blk_rec = 0;
 static volatile uint32_t fx_pwr_ev;   /* FX35: 1. GUI udalost vypinace (95/91/89); definice u fx_pwr_hook */
 static int fio_ok(void)
@@ -8202,6 +8203,12 @@ static void rl_write(uint32_t t0)
     rl_app(b, n);
     n = snprintf(b, sizeof(b), "FX76 PAMET pri REC: malloc %d, AllocateMemory %d\n", GetFreeMemForMalloc(), GetFreeMemForAllocateMemory());   /* 10.10.: SD „File create error / Write error“ po FX74/75 (+17 kB) — halda? */
     rl_app(b, n);
+    if (&mlvl_mem[0] != 0)
+    {
+        n = snprintf(b, sizeof(b), "MEM1 mlv_lite pamet (od zapnuti): realokaci %d (bez pameti %d), bity stavu posledni %x | uvolneno po REC %d, RAW vyp %d | obnova v klidu %d | REC: realokace pri startu %d, odmitnuto %d | start REC shoot %d MB SRM %d MB\n",
+                     (int)mlvl_mem[0], (int)mlvl_mem[1], (unsigned)mlvl_mem[2], (int)mlvl_mem[3], (int)mlvl_mem[4], (int)mlvl_mem[5], (int)mlvl_mem[6], (int)mlvl_mem[7], (int)mlvl_mem[8], (int)mlvl_mem[9]);
+        rl_app(b, n);
+    }
     n = snprintf(b, sizeof(b), "BPP1 RAW hloubka: roztec ch4 klipu %d (posledni %d, SetEDmac(4) %d) => %d b | ld_ok %d\n", (int)sw_p4clip, (int)sw_pitch4, (int)sw_p4n,
                  (int)(sw_p4clip * 8u / 2080u), (int)lvfix_ld_ok);
     rl_app(b, n);
@@ -12849,7 +12856,7 @@ static void hm_lv_step(uint32_t now)
         ht_t *e = &ht[ht_n % HT_N]; ht_n++;   /* CL8 */
         e->t = now; e->ch4st = MEM(0xC0F04400u); e->ch4p = MEM(0xC0F04408u); e->ch4sz = MEM(0xC0F04410u); e->r6804 = (uint32_t)shamem_read(0xC0F06804u);
         e->sw = (uint16_t)sws; e->full = (uint16_t)cfs; e->menu = (uint8_t)gui_menu_shown(); e->gm = (uint8_t)MEM(0x26574u);   /* CURRENT_GUI_MODE (platform/5D3.123/consts.h, RAM Canonu) */
-        e->lvp = (uint8_t)((lv ? 1 : 0) | (LV_PAUSED ? 2 : 0) | (RECORDING ? 4 : 0)); e->fz = (uint8_t)(wd_frozen | (fz_half << 1));
+        e->lvp = (uint8_t)((lv ? 1 : 0) | (LV_PAUSED ? 2 : 0) | (RECORDING ? 4 : 0) | (LVFIX_DIAG ? 8 : 0)); e->fz = (uint8_t)(wd_frozen | (fz_half << 1));   /* T2v7: 8 = lcd se meri (jen DIAG) */
         e->lcd = (uint8_t)(fx36_lcd - lc1); e->dvd = (uint8_t)(fx36_dvd - dd1); lc1 = fx36_lcd; dd1 = fx36_dvd;   /* FX36 */
         e->s13 = (uint8_t)(fx37_s13 - a1); e->s14 = (uint8_t)(fx37_s14 - c1); a1 = fx37_s13; c1 = fx37_s14; e->p13 = MEM(0xC0F26308u);   /* FX37 */
         pyr_rep_s = e->s13;   /* FX56: kriterium zdravi */
