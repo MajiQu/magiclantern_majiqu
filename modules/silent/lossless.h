@@ -5,6 +5,9 @@
 
 /* to be called before anything else; 1 = success */
 int lossless_init();
+/* lvfix FX321: cas HW konce posledni komprese (CBR, us | 1) a hak volany hned po TTL_Start (kontext volajici ulohy) */
+extern volatile uint32_t lossless_cbr_t;
+extern void (*lossless_started_hook)(void);
 
 /* returns output size if successful, negative on error */
 int lossless_compress_raw(struct raw_info * raw_info, struct memSuite * output_memsuite);

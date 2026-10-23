@@ -436,6 +436,7 @@ extern WEAK_FUNC(ret_0) int lvfix_gd_rect(int *x, int *y, int *w, int *h);
 extern int get_global_draw_setting(void);
 volatile uint32_t mlvl_gd[6] = { 0 };   /* FX299 pro log lvfix: [0] should_preview dotazu, [1] vraceno 0 hradlem, [2] Framing kresleno, [3] cropmarks z lvfix, [4] kill GD za REC, [5] Frozen LV vynechan */
 static volatile int __attribute__((used, section(".data"))) gd1_kill = 1;   /* FX299 paka: 0 = overlaye za REC jako FX298 (kill_gd jen z menu) */
+extern WEAK_FUNC(ret_0) int lvfix_ttl_prio(void);   /* lvfix FX321: priorita compress_task od cekani na RD do TTL_Start (0 = beze zmeny) */
 extern WEAK_FUNC(ret_0) int lvfix_ttl_wait(uint32_t ms);   /* lvfix R4b1: protokol RD × TTL na read conn 1 */
 extern WEAK_FUNC(ret_0) int lvfix_c1_sync(uint32_t ms);    /* lvfix C1 (FX227): start TTL sondy podle RD a1 (A behem RD / B po RD) */
 /* lvfix C1 (FX227): sonda konfliktu read conn 1 MIMO REC — 1 snimek lossless TTL (slot 0, RAW buffer ML) na pozadani lvfix; 0 pozadavku, 1 hotovo, 2 T_c us,
@@ -2492,6 +2493,31 @@ volatile int __attribute__((used, section(".data"))) mlvl_linkcap = 1;
  * po STOP) — Evf (START list) je zdrzene; compress_task mel stejnou prioritu 0x0F jako Evf a DryOS neprepina podle casu ⇒ komprese o stupen niz (0x10), Evf ji predbehne.
  * Paka mlvl_cprio (plati pri nacteni modulu; 0x0F = puvodni ML). */
 volatile int __attribute__((used, section(".data"))) mlvl_cprio = 0x10;
+/* lvfix FX321 (memory research_2026_10_22_lehci_full_rec/FX320_VYSLEDEK.md) [M FX320: TTL start 1,0–1,1 ms po konci RD (min 0,4; FX317 0,5–0,6) ⇒ v 3.3K 16:9 Full
+ * konec komprese > ~40,75 ms po STOP u 8/8 udalosti, u 0/116 ostatnich ⇒ dalsi snimek bez nahledu]: compress_task (0x10) po give z konce RD ceka na Evf (0x0F).
+ * Jen kdyz lvfix vrati prioritu (lvfix_ttl_prio, klip ES2): od cekani na RD do TTL_Start compress_task nad Evf, hned po TTL_Start (lossless_started_hook) zpet
+ * na mlvl_cprio — dokonceni komprese (TTL_Stop/Finish) dal pod Evf, okno ISR→START beze zmeny. DryOS ChangeTaskPriority(id, prio) = jadro v RAM 0x8D5C
+ * (ROM 0xFF9F951C) [R: volajici s retezcem „ChangeTaskPriority failed“ 0xFF2BF5D8, 0xFF2C6074 pres obal 0x17F54; 0 ok, 3 spatna priorita, 7 spatne id];
+ * pred 1. volanim podpis 2 instrukci. Jine id nez vlastni uloha nelze zasahnout: jadro porovna cele taskId, jinak vrati 7. */
+#define CTP_ADDR 0x8D5Cu
+volatile uint32_t mlvl_cpb[6] = { 0 };   /* lvfix FX321: [0] zvyseni, [1] navraty, [2] chyb (podpis/jadro), [3] posledni navratovy kod, [4] run_prio pred / [5] po zvyseni (posledni) */
+volatile uint32_t mlvl_lag[4] = { 0 };   /* lvfix FX321 (pasivne): konec komprese SW (navrat z lossless) − HW (CBR): n, soucet us, max us, > 1 ms */
+static int cprio_up = 0;   /* compress_task prave bezi s prioritou od lvfix (do TTL_Start) */
+static int cprio_ctp(int prio)
+{
+    static int ok = -1;
+    if (ok < 0) ok = (is_camera("5D3", "1.2.3") && MEM(CTP_ADDR) == 0xE2002001u && MEM(CTP_ADDR + 4u) == 0xE2422001u) ? 1 : 0;
+    if (!ok) { mlvl_cpb[2]++; return -1; }
+    const int r = ((int (*)(int, int))CTP_ADDR)((int)(current_task->taskId << 1), prio);   /* id = taskId·2: jadro (id >> 1) hleda ulohu a overi [task+0x40] == taskId (0xDCBC) */
+    mlvl_cpb[3] = (uint32_t)r; if (r) mlvl_cpb[2]++;
+    return r;
+}
+static void cprio_restore(void)   /* lossless_started_hook: hned po TTL_Start; v compress_task i jako pojistka po kompresi */
+{
+    if (!cprio_up) return;
+    cprio_up = 0;
+    if (!cprio_ctp(mlvl_cprio)) mlvl_cpb[1]++;
+}
 volatile uint32_t mlvl_linkcap_n = 0;
 static void frame_add_checks(int slot_index);
 
@@ -2918,6 +2944,7 @@ static void compress_task()
         if (msg == (uint32_t) INT_MAX)
         {
             /* start recording */
+            for (int k = 0; k < 4; k++) { mlvl_cpb[k] = 0; mlvl_lag[k] = 0; }   /* lvfix FX321: citace za klip */
 
             if (OUTPUT_COMPRESSION == 0)
             {
@@ -2992,7 +3019,11 @@ static void compress_task()
             struct memSuite * outSuite = CreateMemorySuite(out_ptr, max_frame_size, 0);
             ASSERT(outSuite);
 
-            if (!RAW_IS_IDLE) lvfix_ttl_wait(8);   /* lvfix R4b1: za REC pockat na RD nahledu (dnes fiktivni 6 ms), termin 8 ms — nahravani ma prednost */
+            if (!RAW_IS_IDLE) {
+                const int bp = lvfix_ttl_prio();   /* lvfix FX321: nad Evf jen do TTL_Start */
+                if (bp) { mlvl_cpb[4] = current_task->run_prio; if (!cprio_ctp(bp)) { cprio_up = 1; mlvl_cpb[0]++; mlvl_cpb[5] = current_task->run_prio; } }
+                lvfix_ttl_wait(8);   /* lvfix R4b1: za REC pockat na RD nahledu (dnes fiktivni 6 ms), termin 8 ms — nahravani ma prednost */
+            }
             uint32_t tc0 = (uint32_t)get_us_clock();   /* lvfix R0: T_c */
             { int o = cli(); mlvl_ttl[0] = 1; mlvl_ttl[1] = tc0; sei(o); }   /* lvfix FX234: od ted je read conn 1 TTL (lvfix RD nepripoji) */
             int compressed_size = lossless_compress_raw_rectangle(
@@ -3001,6 +3032,8 @@ static void compress_task()
                 res_x, res_y
             );
             mlvl_ttl[2] = (uint32_t)get_us_clock(); mlvl_ttl[3]++; mlvl_ttl[0] = 0;
+            cprio_restore();   /* lvfix FX321: pojistka (chyba pred TTL_Start) */
+            { const uint32_t hw = lossless_cbr_t; if (hw && hw - tc0 < 200000u) { const uint32_t g = mlvl_ttl[2] - hw; mlvl_lag[0]++; mlvl_lag[1] += g; if (g > mlvl_lag[2]) mlvl_lag[2] = g; if (g > 1000u) mlvl_lag[3]++; } }   /* lvfix FX321 D */
             mlvl_tc_note((uint32_t)get_us_clock() - tc0, compressed_size);
 
             /* only report compression errors while recording
@@ -5020,6 +5053,7 @@ static unsigned int raw_rec_init()
     settings_sem = create_named_semaphore(0, 1);
     if (cam_dualcard) queue_sem = create_named_semaphore("queue_sem", 1);
 
+    lossless_started_hook = cprio_restore;   /* lvfix FX321 */
     ASSERT(((uint32_t)task_create("compress_task", mlvl_cprio, 0x1000, compress_task, (void *)0) & 1) == 0);   /* lvfix FX310 E3 */
 
     // reinject previously saved preview default values:

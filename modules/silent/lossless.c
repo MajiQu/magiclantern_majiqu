@@ -57,8 +57,11 @@ static struct LockEntry * TTL_ResLock = 0;
 static struct semaphore * lossless_sem = 0;
 static int verbose = 0;
 
+volatile uint32_t lossless_cbr_t = 0;   /* lvfix FX321 (pasivne): HW konec komprese = CBR (us | 1) */
+void (*lossless_started_hook)(void) = 0;   /* mlv_lite FX321: hned po TTL_Start (0 = nic) */
 static void LosslessCompleteCBR()
 {
+    lossless_cbr_t = (uint32_t)get_us_clock() | 1u;   /* lvfix FX321 */
     DryosDebugMsg(0, 0, "LosslessCompleteCBR\n");
     give_semaphore(lossless_sem);
 }
@@ -412,6 +415,7 @@ int lossless_compress_raw_rectangle(
 
     /* this starts the EDmac channels */
     TTL_Start(&TTL_Args);
+    if (lossless_started_hook) lossless_started_hook();   /* mlv_lite FX321: priorita compress_task zpet hned po startu */
 
     /* wait until finished */
     int err = take_semaphore(lossless_sem, 1000);
