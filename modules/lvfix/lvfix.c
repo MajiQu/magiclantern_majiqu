@@ -193,6 +193,7 @@ static volatile uint32_t r0_cbr = 0;          /* R0: callback PREPARING/STOPPED 
 extern WEAK_FUNC(ret_0) int mlvl_rec_cf(void);
 extern WEAK_FUNC(ret_0) int crop_rec_ycut(void);   /* FX265: crop_rec — o kolik r. je cteni kratsi DOLE (0 = plne cteni) */
 extern volatile int __attribute__((weak)) crop_33k_top, crop_33k_top_ap, crop_k9;   /* FX302 R4: crop_rec posun zacatku zachytavani 3.3K 16:9 (paka / aplikovano) */
+extern volatile int __attribute__((weak)) crop_33k_h1, crop_h1_cur, crop_h1_set, crop_h1_back, crop_h1_skip;   /* FX319 H1: HEAD1 (VD) = posun OB (paka, aktualni, zapisu, navratu, vynechano po vypinaci) */
 extern volatile int __attribute__((weak)) crop_169_cut3k, crop_169_cut28, crop_169_cut25;   /* FX265: zkraceni cteni 16:9 (jen log) */                    /* R0: mlv_lite zapisuje na CF (samotnou nebo spanning CF+SD), ne jen na SD */
 extern volatile uint32_t __attribute__((weak)) mlvl_ttl[4];      /* FX234: mlv_lite TTL bezi / start / konec / pocet */
 extern volatile uint32_t __attribute__((weak)) mlvl_wr[8];       /* FX304: mlv_lite zapis per vlakno (CF, SD): kB, ms zapis, ms mimo zapis, zapisu */
@@ -404,6 +405,7 @@ extern volatile int __attribute__((weak)) crop_35k_cut;   /* FX244: crop_rec —
 extern volatile int __attribute__((weak)) crop_cz_cut;   /* CZ11/CZ12: crop_rec — radku cteni senzoru mene ve 3.5K (vsechny Preview; jen log) */
 extern int __attribute__((weak)) crop_x5_rec;       /* FX193: crop_rec — aplikovano tesne pred restartem LV */
 static volatile uint32_t x5t_rec = 0, x5t_out = 0, x5t_out_run = 0, x5rc_n = 0, x5rc_miss = 0;   /* FX193: geometrie zaznamu v te2 radcich, vyska LCD vystupu (te2 radky / bezici LV) */
+volatile uint32_t lvfix_pwr_ev = 0;   /* FX319: zrcadlo fx_pwr_ev pro crop_rec (HEAD1 — po vypinaci zadny zapis) */
 volatile uint32_t lvfix_te2rec = 0;   /* FX193: zrcadlo x5t_rec pro crop_rec (ceka pred initem x5 jako lvfix_te2w) */
 static inline uint32_t x5_out_eff(void)   /* FX193: vyska vystupu LCD pro okno histogramu / pruhy; behem cekani na restart LV (volba v menu) mensi z bezici a nove — okno nesmi presahnout vystup (B1525 zasek LCD) */
 {
@@ -8886,6 +8888,7 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
                   (int)gd1_on, (int)gd1_rect, (int)gd1_msk, &mlvl_gd[0] != 0 ? 1 : 0, &crop_cm_2kp_v ? crop_cm_2kp_v : -1, (int)es2_on, (int)es2_ab, (int)(r5_es && es_ok && (r5_es169 || es2_on)), &crop_33k_top ? crop_33k_top : -1, &crop_33k_top ? 1 : 0, (int)r5_rdlate, (int)es2_skrd, (int)r5_a1div, &mlvl_linkcap ? (int)mlvl_linkcap : -1, (int)r5_rdexcl, &mlvl_cprio ? (unsigned)mlvl_cprio : 0u, (int)aw7_dl, (int)aw7_hmin);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX317 G1 za REC ES2: predfiltr engio %d, otisk RAW %d, v1_stop %d", (int)g1_pf, (int)g1_hash, (int)g1_v1);   /* FX317: 3 konverze = 3 argumenty */
+    r += snprintf(b + r, n - r, " | FX319 HEAD1 (VD) = posun OB v 3.3K 16:9 x5: paka %d", &crop_33k_h1 ? crop_33k_h1 : -1);   /* FX319: 1 konverze = 1 argument */
     if (r > n - 1) r = n - 1;
     return r + kg_text(b + r, n - r);
 }
@@ -9032,7 +9035,7 @@ static void fx_pwr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
      * do 60 ms po vypinaci (FIOGRD lv 0), ale shutreq nikdy neprijde a nase ulohy po ~2 s uz nebezi (Canon smycka s vyssi prioritou mezi koncem LV
      * a vypnutim); s „1x3 LV fix“ VYP vypnuti projde, EEKO patch vyvracen (FX80 A/B). Jako pl_fast_stop u prehravace: od vypinace Canon dostane
      * svuj vlastni LV (zadne substituce), zadne cekani, zadne FIO. Plati do restartu. */
-    fx_pwr_ev = (uint32_t)p;
+    fx_pwr_ev = (uint32_t)p; lvfix_pwr_ev = 1u;   /* FX319 */
     a1o_on = 0;   /* FX153: osa a1 vypnout (jen priznak; a1o_ev navic hlida fx_pwr_ev) */
     a1_fast = 0; a1w_act = 0; a1w_on = 0;   /* FX154: jen priznaky */
     a1_v1 = 0;                              /* FX155: jen priznak */
@@ -11840,9 +11843,10 @@ static void ob_tick(uint32_t now)
     const int top = ob_mean(0, 10, 200, 3200, 100), img = ob_mean(ay1 + 100, ay1 + 110, 200, 3200, 100), lob = ob_mean(ay1 + 100, ay1 + 300, 16, ax1 > 32 ? ax1 - 16 : 16, 8);
     const uint32_t op = *(volatile uint32_t *)0x2D1D4u; uint16_t oi[6] = { 0 };
     if (op >= 0x1000u && op < 0x20000000u && !(op & 1u)) for (int k = 0; k < 6; k++) oi[k] = *(volatile uint16_t *)(op + 2u * (uint32_t)k);
-    static char b[460];
-    int n = snprintf(b, sizeof(b), "t=%d FX302 R4 OB %s: topskip paka %d aplikovano %d | 6800 %x 6804 %x | RAW %dx%d active y1 %d x1 %d y2 %d | cerna ML %d levy OB %d | RAW r. 0..9 %d obraz %d | ObInteg %d %d %d %d %d %d (priznak %x) | a1 r0 %d | mlv_lite zaznam %dx%d @ %d,%d\n",
+    static char b[560];   /* FX319: + HEAD1 */
+    int n = snprintf(b, sizeof(b), "t=%d FX302 R4 OB %s: topskip paka %d aplikovano %d | 6800 %x 6804 %x | FX319 HEAD1 paka %d akt %d 7050 %x (zapsano %d zpet %d vynech %d) | RAW %dx%d active y1 %d x1 %d y2 %d | cerna ML %d levy OB %d | RAW r. 0..9 %d obraz %d | ObInteg %d %d %d %d %d %d (priznak %x) | a1 r0 %d | mlv_lite zaznam %dx%d @ %d,%d\n",
                      (int)now, LVFIX_BUILD, &crop_33k_top ? crop_33k_top : -1, &crop_33k_top_ap ? crop_33k_top_ap : -1, (unsigned)shamem_read(0xC0F06800u), (unsigned)shamem_read(0xC0F06804u),
+                     &crop_33k_h1 ? crop_33k_h1 : -1, &crop_h1_cur ? crop_h1_cur : -1, (unsigned)shamem_read(0xC0F07050u), &crop_h1_set ? crop_h1_set : -1, &crop_h1_back ? crop_h1_back : -1, &crop_h1_skip ? crop_h1_skip : -1,
                      raw_info.width, raw_info.height, ay1, ax1, raw_info.active_area.y2, raw_info.black_level, lob, top, img,
                      (int)oi[0], (int)oi[1], (int)oi[2], (int)oi[3], (int)oi[4], (int)oi[5], (unsigned)*(volatile uint32_t *)0x2D1C8u, (int)x5a1_r0,
                      &mlvl_rx ? mlvl_rx : -1, &mlvl_ry ? mlvl_ry : -1, &mlvl_sx ? mlvl_sx : -1, &mlvl_sy ? mlvl_sy : -1);

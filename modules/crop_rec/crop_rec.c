@@ -2381,6 +2381,24 @@ volatile int __attribute__((used, section(".data"))) crop_33k_top = 50;
  * (sada jen pri initu LV). Prehravac klipu dal K5. Paka crop_k9 (.data, 0 = FX310 K5). */
 volatile int __attribute__((used, section(".data"))) crop_k9 = 1;
 volatile int crop_33k_top_ap = 0;
+/* FX319 H1 (memory research_2026_10_22_lehci_full_rec/FX317_VYSLEDEK.md; G3_CANON_CAS.md §3B) [R ROM 23.10.]: HEAD1 = VD (preruseni 0x6A, ISR FF4FA08C, VD CBR FF33F818).
+ * Canon ho nastavi jen v SDRV_StartupDevice (FF340020 → RegisterHead1InterruptHandler FF4FA0B4, jediny volajici FF340060, radek 0; seznam 0x33BB8 pres engio_write)
+ * — v seznamech rezimu x5 neni. OB50 posunul zacatek cteni (6800 hi) o N r., VD zustal na r. 0 ⇒ VD ≈ ISR ch4 + 4,27 ms padne do okna START → RD nahledu:
+ * RD start po VD 4,8–5,2 ms, RD start presne na VD visi do ~16 ms ⇒ dalsi snimek prijde o radky = ruzovy v zaznamu [M FX315–FX317, 440 vzorku R5T].
+ * Koherentne s 6800: HEAD1 = N (VD opet ~1 r. pred daty jako v nativu). Zapis synchronne v haku engio (pravidlo 7) se seznamem rezimu x5, kde se N aplikuje;
+ * jiny rezim / x1 / preset OFF ⇒ zpet 0 (= Canon). Po vypinaci nic (lvfix_pwr_ev). Paka crop_33k_h1 (.data, 0 = FX317). */
+volatile int __attribute__((used, section(".data"))) crop_33k_h1 = 1;
+volatile int crop_h1_cur = 0, crop_h1_set = 0, crop_h1_back = 0, crop_h1_skip = 0;
+static int h1_want = -1;   /* tento seznam engio: -1 = bez 6800, jinak cilovy radek HEAD1 */
+extern volatile uint32_t __attribute__((weak)) lvfix_pwr_ev;   /* lvfix: 1. udalost vypinace */
+static void h1_put(int v)   /* jen z engio_write_hook */
+{
+    if (v == crop_h1_cur) return;
+    if (&lvfix_pwr_ev && lvfix_pwr_ev) { crop_h1_skip++; return; }
+    EngDrvOut(0xC0F07050, (uint32_t)v);
+    if (v) crop_h1_set++; else crop_h1_back++;
+    crop_h1_cur = v;
+}
 /* FX265 (lvfix FX260 [M]: 3K/2.8K 16:9 Full REC s plnym ctenim 1896 r. — ES nezbroji (ch4 pri STOP jeste bezi 27/226×), pozdni slurp ML 4,4–4,6 ms > blanking 4,39 ms
  * ⇒ c4 1861–1865 ⇒ posunuty RAW ⇒ Compression error kaskada): i 16:9 mensi nez 3.3K cist o N r. mene DOLE (jako 2.39/2.35), zaznam na miste (crop_rec_ycut, FX243).
  * Mez = posledni radek RAW, ktery cte nahled K5 (x5rc 1643): 3K 1840 ⇒ cut ≤ 54, 2.8K 1795 ⇒ ≤ 100, 2.5K 1705 ⇒ ≤ 190 (+ 4 r. rezerva). 0 = plne cteni (16:9 bez REC s nahledem). */
@@ -2412,6 +2430,7 @@ static inline uint32_t reg_override_zoom_fps_33k(uint32_t reg, uint32_t old_val)
         case 0xC0F06800: {   /* FX302 R4: zacatek zachytavani o N r. horniho OB niz (jen 3.3K 16:9 Full) */
             const int n = (crop_33k_top > 0 && crop_33k_top <= 58 && (crop_x5_w == 1643 || crop_x5_w == 1649) && crop_x5_rec == ((3264 << 16) | 1836) && (old_val >> 16) == 1u && (old_val & 0xFFFFu) == 0x17u) ? (crop_33k_top & ~1) : 0;
             crop_33k_top_ap = n;
+            h1_want = crop_33k_h1 ? n : 0;   /* FX319 H1 */
             if (n) return old_val + ((uint32_t)n << 16);
             break;
         }
@@ -2469,9 +2488,12 @@ static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
     uint32_t (*reg_override_func)(uint32_t, uint32_t) =
     get_engio_reg_override_func();
+    int has6804 = 0;   /* FX319 H1: seznam rezimu */
+    h1_want = -1;
     
     if (!reg_override_func)
     {
+        if (crop_h1_cur) for (uint32_t * buf = (uint32_t *) regs[0]; *buf != 0xFFFFFFFF; buf += 2) if (*buf == 0xC0F06804) { h1_put(0); break; }   /* FX319 H1: preset OFF ⇒ HEAD1 zpet */
         crop_diso_tb_native(regs);   /* DIS2 */
         return;
     }
@@ -2484,6 +2506,7 @@ static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
         uint32_t old = *(buf+1);
         if (reg == 0xC0F06804)
         {
+            has6804 = 1;
             if (is_5D3)
             {
                 engio_vidmode_ok = (crop_preset == CROP_PRESET_CENTER_Z || crop_preset == CROP_PRESET_33K)
@@ -2496,6 +2519,7 @@ static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
     
     if (!is_supported_mode() || !engio_vidmode_ok)
     {
+        if (has6804) h1_put(0);   /* FX319 H1: jiny rezim (x1 …) ⇒ HEAD1 zpet na 0 */
         /* don't patch other video modes */
         return;
     }
@@ -2520,6 +2544,8 @@ static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
             *(buf+1) = new;
         }
     }
+    if (h1_want >= 0) h1_put(h1_want);   /* FX319 H1: seznam s 6800 (x5) — HEAD1 = posun OB (nebo 0) */
+    else if (has6804) h1_put(0);
 }
 
 static int patch_active = 0;
