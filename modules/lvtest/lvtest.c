@@ -65,8 +65,9 @@ enum { C57 = 0, C57SD = 1, C41 = 2, CNAT = 3, NCAT };
 static const char *const cat_name[NCAT] = { "5.7K CF", "5.7K+SD", "4.1K", "1080p" };
 enum { A_END = 0, A_PLAY, A_GOTO, A_REC, A_PLAYNEW, A_CHECK, A_MODE, A_LVMEAS, A_MENU };
 /* A_CHECK (T1c): nejnovejsi klip ze souboru, bez prehravani; A_REC c = sekund (0 = REC_MS)
- * T2: A_MODE c = rezim (1 = 1x3 5.7K 2.46, 3 = 1x3 4.1K 16:9, 2 = 3x3 1080p, 0 = puvodni); A_LVMEAS c = sekund mereni LV; A_MENU = ML menu otevrit + zavrit */
-typedef struct { uint8_t a; int8_t c; } act_t;
+ * T2: A_MODE c = rezim (1 = 1x3 5.7K 2.46, 3 = 1x3 4.1K 16:9, 2 = 3x3 1080p, W11(p) = 1x1 preset p z crop_rec cm_p11t, 0 = puvodni); A_LVMEAS c = sekund mereni LV; A_MENU = ML menu otevrit + zavrit */
+typedef struct { uint8_t a; int32_t c; } act_t;   /* T2v8: c 32 b (1x1 = 4 | preset << 16, kod crop_mood_play) */
+#define W11(p) (4 | ((p) << 16))
 typedef struct { const char *name; act_t act[4]; } tstep_t;
 static const tstep_t t0_steps[] = {
     { "5.7K CF",                 { { A_PLAY, C57 } } },
@@ -85,16 +86,27 @@ static const tstep_t t1_steps[] = {
     { "1080p (zmena rezimu), pak REC",    { { A_PLAY, CNAT }, { A_REC, 0 }, { A_CHECK, 0 }, { A_PLAYNEW, 0 } } },
     { "REC po prehrani noveho klipu",     { { A_REC, 0 }, { A_CHECK, 0 } } },
 };   /* T1c: kazdy REC se overi ze souboru (A_CHECK) drive, nez se cokoli prehraje */
-#define T2_MODE(NM, W) \
+#define T2_MODE(NM, W, R) \
     { NM ": rezim + LV 12 s",                    { { A_MODE, W }, { A_LVMEAS, 12 } } }, \
-    { NM ": REC 8 s + kontrola + LV po REC 15 s", { { A_REC, 8 }, { A_CHECK, 0 }, { A_LVMEAS, 15 } } }, \
+    { NM ": REC " #R " s + kontrola + LV po REC 15 s", { { A_REC, R }, { A_CHECK, 0 }, { A_LVMEAS, 15 } } }, \
     { NM ": ML menu + LV 8 s",                   { { A_MENU, 0 }, { A_LVMEAS, 8 } } }, \
     { NM ": prehrani noveho klipu + LV 10 s",    { { A_PLAYNEW, 0 }, { A_LVMEAS, 10 } } }, \
-    { NM ": REC po prehrani + kontrola",         { { A_MODE, W }, { A_REC, 8 }, { A_CHECK, 0 } } }   /* T2v7: prehravac vraci LV do rezimu Crop mood, ne do docasneho rezimu T2 (FX328 [M] 4.1K ⇒ 6f201c3) */
-static const tstep_t t2_steps[] = {   /* T2 STABLE: vsechny rezimy LV, kazdy: klid / REC / po REC / menu / prehravac / REC po prehrani */
-    T2_MODE("1x3 5.7K 2.46", 1),
-    T2_MODE("1x3 4.1K 16:9", 3),
-    T2_MODE("3x3 1080p", 2),
+    { NM ": REC po prehrani + kontrola",         { { A_MODE, W }, { A_REC, R }, { A_CHECK, 0 } } }   /* T2v7: prehravac vraci LV do rezimu Crop mood, ne do docasneho rezimu T2 (FX328 [M] 4.1K ⇒ 6f201c3) */
+/* T2v8 (user 23.10. „pridat do stable vsechny rozliseni, at se to otestuje vse pri jednom“): ostatni presety 1x1 lehce — rezim, REC 3 s (16:9 Full
+ * buffer_full az po >= 4 s [M FX328 98 sn.]), prehrani; jmeno = jmeno presetu crop_rec (ST_MODE overi crop_mood_p11_name ⇒ tabulka nesmi ujet) */
+#define T2_M11(NM, P) \
+    { "1x1 " NM ": rezim + LV 8 s",                    { { A_MODE, W11(P) }, { A_LVMEAS, 8 } } }, \
+    { "1x1 " NM ": REC 3 s + kontrola + LV po REC 8 s", { { A_REC, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 " NM ": prehrani noveho klipu + LV 8 s",    { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }
+static const tstep_t t2_steps[] = {   /* T2 STABLE: vsechny rezimy Crop mood; plne: klid / REC / po REC / menu / prehravac / REC po prehrani */
+    T2_MODE("1x3 5.7K 2.46", 1, 8),
+    T2_MODE("1x3 4.1K 16:9", 3, 8),
+    T2_MODE("3x3 1080p", 2, 8),
+    T2_MODE("1x1 3.3K 16:9", W11(0), 3),
+    T2_M11("3.3K 2.39", 1), T2_M11("3.3K 2.35", 2), T2_M11("3.5K 2.39", 3), T2_M11("3.5K 2.35", 4),
+    T2_M11("3K 16:9", 5), T2_M11("3K 2.39", 6), T2_M11("3K 2.35", 7),
+    T2_M11("2.8K 16:9", 8), T2_M11("2.8K 2.39", 9), T2_M11("2.8K 2.35", 10),
+    T2_M11("2.5K 16:9", 11), T2_M11("2.5K 2.39", 12), T2_M11("2.5K 2.35", 13), T2_M11("2K 16:9", 14),
     { "navrat puvodniho rezimu + LV 10 s",       { { A_MODE, 0 }, { A_LVMEAS, 10 } } },
 };
 static const tstep_t t3_steps[] = {   /* T3 SD quick: ma spanning .M00 snimky? zamek ovladace SD? */
@@ -146,7 +158,13 @@ static uint32_t ms_k0 = 0, ms_t0 = 0, ms_len = 0; static const char *ms_ctx = ""
 /* T2f: ochrana karty */
 static int cfg_span = -1;    /* raw.card_spanning z ML/SETTINGS/mlv_lite.cfg (-1 = necteno) */
 static int sd_abort = 0;     /* SD cast klipu chybela / REC selhal ⇒ dalsi kroky s REC vynechat */
-static const char *mode_name(int w) { return w == 1 ? "1x3 5.7K 2.46" : w == 3 ? "1x3 4.1K 16:9" : w == 2 ? "3x3 1080p" : "puvodni (Crop mood)"; }
+extern const char * __attribute__((weak)) crop_mood_p11_name(int i);   /* T2v8: crop_rec — jmeno presetu 1x1 (mimo rozsah „1x1“) */
+extern int __attribute__((weak)) crop_mood_p11_now(void);              /* T2v8: crop_rec — aktivni preset 1x1 (-1 = LV neni 1x1) */
+static const char *mode_name(int w)
+{
+    if ((w & 0xFF) == 4) { static char b[32]; snprintf(b, sizeof(b), "1x1 %s", &crop_mood_p11_name ? crop_mood_p11_name(w >> 16) : "?"); return b; }
+    return w == 1 ? "1x3 5.7K 2.46" : w == 3 ? "1x3 4.1K 16:9" : w == 2 ? "3x3 1080p" : "puvodni (Crop mood)";
+}
 
 static const act_t *cur_act(void) { return act_i < 4 ? &SC[sc].st[step_i].act[act_i] : 0; }
 static int step_no(void) { return round_i * SC[sc].n + step_i + 1; }
@@ -409,7 +427,10 @@ static void t0_tick(uint32_t now)
         for (int k = 0; k < 4 && p->act[k].a != A_END; k++) if ((p->act[k].a == A_PLAY || p->act[k].a == A_GOTO) && !cat_name_clip[(int)p->act[k].c][0]) miss = 1;
         if (miss) { n_skip++; t0_log("KROK %d/%d %s ⇒ VYNECHANO (chybi klip)\n", step_no(), t0_rounds * SC[sc].n, p->name); next_step(now); return; }
         {   int has_rec = 0; for (int k = 0; k < 4 && p->act[k].a != A_END; k++) if (p->act[k].a == A_REC) has_rec = 1;
-            if (sd_abort && has_rec) { n_skip++; t0_log("KROK %d/%d %s ⇒ VYNECHANO (ochrana karty)\n", step_no(), t0_rounds * SC[sc].n, p->name); next_step(now); return; } }
+            if (sd_abort && has_rec) { n_skip++; t0_log("KROK %d/%d %s ⇒ VYNECHANO (ochrana karty)\n", step_no(), t0_rounds * SC[sc].n, p->name); next_step(now); return; }
+            if (has_rec) {   /* T2v8: 18 rezimu ≈ 9–12 GB ⇒ REC jen s >= 2 GB volna na karte zaznamu (jinak „Card full“ uprostred testu) */
+                const int fmb = get_free_space_32k(get_shooting_card()) / 32;
+                if (fmb < 2000) { n_skip++; t0_log("KROK %d/%d %s ⇒ VYNECHANO (na karte jen %d MB)\n", step_no(), t0_rounds * SC[sc].n, p->name, fmb); next_step(now); return; } } }
         snprintf(t0_stat, sizeof(t0_stat), "%s round %d step %d/%d: %s", SC[sc].tag, round_i + 1, step_i + 1, SC[sc].n, p->name);
         t0_log("KROK %d/%d %s\n", step_no(), t0_rounds * SC[sc].n, p->name);
         act_i = 0; seg_n = 0; step_bad = 0; go_idle(now); return; }
@@ -494,6 +515,13 @@ static void t0_tick(uint32_t now)
         t0_log("   REZIM %s: navrat %d (%s), FIRE %s, %d ms, 6804 %x, lv %d\n", mode_name(cur_act()->c), r, r == 1 ? "prepnuto" : r == 0 ? "nebylo treba" : r == -2 ? "1x3 nezdravy" : "NELZE",
                hz < 0 ? "-" : hz == 1 ? "zdravy" : hz == 2 ? "zdravy po bounce" : "NEZDRAVY", (int)ms, (unsigned)shamem_read(0xC0F06804u), lv ? 1 : 0);
         if (r < 0) step_bad |= F_MODE;
+        {   const int w = cur_act()->c;   /* T2v8: 1x1 — dosazeny preset = pozadovany a jmeno kroku = jmeno presetu v crop_rec (tabulka T2 nesmi ujet) */
+            if ((w & 0xFF) == 4) {
+                const int p = w >> 16, a = &crop_mood_p11_now ? crop_mood_p11_now() : -2;
+                char e[32]; snprintf(e, sizeof(e), "1x1 %s:", &crop_mood_p11_name ? crop_mood_p11_name(p) : "?");
+                const int nm = !strncmp(SC[sc].st[step_i].name, e, strlen(e));
+                t0_log("   1x1 preset %d (%s) aktivni %d, jmeno kroku %s\n", p, e, a, nm ? "sedi" : "NESEDI s crop_rec");
+                if (a != p || !nm) step_bad |= F_MODE; } }
         act_next(now); return; }
     case ST_MEAS: {   /* T2: konec okna ⇒ vyhodnotit sekundy ms_k0.. (bez prvnich MEAS_GRACE s) */
         if (now - st_t < ms_len) return;
