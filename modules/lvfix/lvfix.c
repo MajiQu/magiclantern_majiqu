@@ -719,12 +719,15 @@ static volatile uint32_t r5_cpbn = 0, r5_hws = 0, r5_hwr = 0, r5_hwsmax = 0, r5_
  * (conn 1) nesla do jeste zapnutych vstupu komprese, propusteni napred zastavi C0F371F0 a C0F375A0 = 0x80000000 — 1. a 2. zapis Canon seznamu TTL_Stop
  * (TTL_Args+0x18 = RAM 0x2B7FC, ROM FFA1BFBC [R]); zbytek seznamu (JPEG jadro C0F12000, RABBIT C0F13060, C0F03090, C0F036xx) udela TTL_Stop pozdeji sam.
  * Nase RD cesta (C0F37270, C0F08060, C0F38xxx, conn 1) v seznamu TTL_Stop neni [R]. 1 = vzdy, 2 = ABAB (liche klipy ES2), 0 = FX321. */
-static volatile uint32_t __attribute__((used, section(".data"))) r5_hwg = 2;
+static volatile uint32_t __attribute__((used, section(".data"))) r5_hwg = 1;   /* FX325: 1 — [M FX324 16:9] s branou propusteno 7/7, RD normalni, neuplne jen posledni, rewind 1;
+                                                                             * bez brany TTL pri STOP 10 ⇒ bez a1 12, rewind 12, RD po ISR 5,12 ms, 1 neuplny (ruzovy) uprostred */
 static volatile uint32_t r5_hwgon = 0, r5_hwgf = 0, r5_hwgn = 0, r5_hwgw = 0, r5_hwgrd = 0, r5_hwgbad = 0, r5_hwghang = 0, r5_hwgsr = 0, r5_hwgsa = 0;
 /* FX322 pasivne (FX321_VYSLEDEK: 2.39 odklad komprese do STOPu = RD visi az do STOP, abort ve STOP 4/4): visici RD — [0] start RD po STOP us, [1] latch, [2] START
  * (10 us), [3] ctx+0x3C pri startu RD, [4] posun kanalu RD pri terminu (B), [5] posun ve STOP (B, -1 = konec RD pred STOP), [6] kanal RD bezi ve STOP. */
 #define R5H_N 4
-static volatile int32_t r5h[R5H_N][12]; static volatile uint32_t r5h_n = 0, r5h_k = 0, r5h_p = 0, r5_vdrd = 0, r5h_ptr = 0, r5h_same = 0;
+#define R5S_N 4
+static volatile uint32_t r5s_a[R5S_N], r5s_c[R5S_N], r5s_x = 0;   /* FX325 sonda: zdroje RD za REC (az 4 ruzne adresy + pocty, x = dalsi) — je zaseknuti vazane na buffer? */
+static volatile int32_t r5h[R5H_N][15]; static volatile uint32_t r5h_n = 0, r5h_k = 0, r5h_p = 0, r5_vdrd = 0, r5h_ptr = 0, r5h_same = 0;
 static void r5h_note(void);
 static void r5h_stop(void);
 /* FX323 (memory research_2026_10_22_lehci_full_rec/FX322_VYSLEDEK.md) [M FX322 2.39: RD start 3,58 ms, latch 2,99, START 3,19; ukazatel kanalu RD pri terminu = ve STOP
@@ -9948,7 +9951,7 @@ static void r5h_note(void)   /* FX322: z r4b_tick pri 1. odkladu terminu (RD jes
     volatile int32_t *h = r5h[r5h_k];
     r5t_t *e = r5_trc();
     h[0] = (int32_t)(e2_t0 - r0_tstop); h[1] = e ? (int32_t)e->la : -1; h[2] = e ? (int32_t)e->st : -1; h[3] = (int32_t)r5_vdrd;
-    h[4] = (int32_t)((MEM(E18_BASE + 8u) & 0x1FFFFFFFu) - (e2_src & 0x1FFFFFFFu)); h[5] = -1; h[6] = -1; h[7] = 0; h[8] = -1; h[9] = -1; h[10] = (int32_t)(e2_src & 0x1FFFFFFFu); h[11] = (int32_t)r0_n; r5h_p = 1u;
+    h[4] = (int32_t)((MEM(E18_BASE + 8u) & 0x1FFFFFFFu) - (e2_src & 0x1FFFFFFFu)); h[5] = -1; h[6] = -1; h[7] = 0; h[8] = -1; h[9] = -1; h[10] = (int32_t)(e2_src & 0x1FFFFFFFu); h[11] = (int32_t)r0_n; h[12] = -1; h[13] = 0; h[14] = 0; r5h_p = 1u;
     r5h_ptr = MEM(E18_BASE + 8u); r5h_same = 0;
 }
 static void r5h_stop(void)   /* FX322: ve STOP, kdyz odklad trval az sem */
@@ -9964,20 +9967,22 @@ static uint32_t r5h_stuck(void)   /* FX323: z r4b_tick (HP casovac) po kazdem 1 
     const uint32_t p = MEM(E18_BASE + 8u);
     if (p != r5h_ptr) { r5h_ptr = p; r5h_same = 0; return 0; }
     if (++r5h_same < 2u) return 0;
-    const int32_t c13 = (MEM(0xC0F26300u) & 1u) ? 1 : 0, c14 = (MEM(0xC0F26400u) & 1u) ? 1 : 0;
+    const int32_t c13 = (MEM(0xC0F26300u) & 1u) ? 1 : 0, c14 = (MEM(0xC0F26400u) & 1u) ? 1 : 0, c4r = (MEM(0xC0F04400u) & 1u) ? 1 : 0;   /* FX325: + ch4 (zapis dalsiho snimku) */
+    const uint32_t c4p = MEM(0xC0F04408u) & 0x1FFFFFFFu;
     AbortEDmac(E18_CH);
     const uint32_t ta = (uint32_t)get_us_clock();
     while ((MEM(E18_BASE) & 1u) && ((uint32_t)get_us_clock() - ta) < 200u) { }
     W(0xC0F08060u, 0x80000000u); W(0xC0F37270u, 0x80000000u);   /* jako e2_rd_done (FX240): proud komprese (read conn 1) nesmi odtekat do nasi cesty */
     r5_rdrun = 0;
     { r5t_t *e = r5_trc(); if (e) e->x3 |= 0x04u; }   /* R5T x3 4 = RD zrusen v terminu (zaseknuty) */
-    if (r5h_p && r5h_k < R5H_N) { volatile int32_t *h = r5h[r5h_k]; h[7] = 1; h[8] = c13; h[9] = c14; h[5] = (int32_t)((p & 0x1FFFFFFFu) - (e2_src & 0x1FFFFFFFu)); h[6] = (MEM(E18_BASE) & 1u) ? 1 : 0; r5h_p = 0; r5h_k++; }
+    if (r5h_p && r5h_k < R5H_N) { volatile int32_t *h = r5h[r5h_k]; h[7] = 1; h[8] = c13; h[9] = c14; h[12] = c4r; h[13] = (int32_t)(c4p - (r5_slr & 0x1FFFFFFFu)); h[14] = (int32_t)(r5_slr & 0x1FFFFFFFu); h[5] = (int32_t)((p & 0x1FFFFFFFu) - (e2_src & 0x1FFFFFFFu)); h[6] = (MEM(E18_BASE) & 1u) ? 1 : 0; r5h_p = 0; r5h_k++; }
     return 1;
 }
 static void e11_go(uint32_t now, int run13)   /* start RD (drive telo e11_tick) */
 {
     if (r5_keep && RECORDING) r5_vdrd = (evf_ctx_ok() && MEM(EVF_CTX + 0x3Cu)) ? 1u : 0u;   /* FX322 sonda: ctx+0x3C pri startu RD */
     if (r5_keep && RECORDING) r5_rdrun = 1u;   /* FX309 Ř1: RD za REC bezi (do e2_rd_done / STOP) */
+    if (r5_keep && RECORDING) { const uint32_t a = e2_src & 0x1FFFFFFFu; uint32_t k = 0; while (k < R5S_N && r5s_a[k] && r5s_a[k] != a) k++; if (k < R5S_N) { r5s_a[k] = a; r5s_c[k]++; } else r5s_x++; }   /* FX325 sonda */
     if (run13) e11_ok++; else e11_to++;
     r4a_rds++;   /* R4a */
     if (d4_n < 48u) e11_w[d4_n] = (now - e11_t) | (run13 ? 0 : 0x80000000u);
@@ -12048,6 +12053,7 @@ static void r0_rec_cbr(uint32_t ev, void *ctx, void *hdr)   /* MLV_REC_EVENT_PRE
         r5_dldefer = 0; r5_rdrun = 0; r5_dlre = 0; r5_dlforce = 0;   /* FX309; FX313 */
         r5_cpbn = 0; r5_hws = 0; r5_hwr = 0; r5_hwsmax = 0; r5_hwl = 0; r5_hwlr = 0; r5_hwp = 0;   /* FX321 */
         r5_hwgf = 0; r5_hwgn = 0; r5_hwgw = 0; r5_hwgrd = 0; r5_hwgbad = 0; r5_hwghang = 0; r5_hwgsr = 0; r5_hwgsa = 0; r5h_n = 0; r5h_k = 0; r5h_p = 0; r5_rdstkn = 0;   /* FX322; FX323 */
+        for (uint32_t k = 0; k < R5S_N; k++) { r5s_a[k] = 0; r5s_c[k] = 0; } r5s_x = 0;   /* FX325 */
         aw_ag = 0; aw_d1 = 0; aw_d0 = 0; aw_ok = 0; aw_nv = 0;   /* FX314P */
         evf_ctx = evf_ctx_find(); es2_ref_req = 0; aw7_clr = 0; aw7_keep = 0; aw7_nv = 0; awt_smp = 0; awt_n = 0; awt_eng = 0; awt_engn = 0; awt_engmax = 0; awt_hA = 0; awt_hAmax = 0; awt_h = 0; awt_hmax = 0; awt_rb = 0; awt_rbmax = 0; awt_v1 = 0; awt_v1max = 0; awt_a1p = 0; awt_a1pmax = 0;   /* FX316 */
         g1_pfa = 0; g1_pfn = 0; g1_pfp = 0; awt_pfw = 0; g1_hashn = 0; g1_v1n = 0; g1_hn = 0; g1_h35 = 0; g1_h37 = 0; g1_h40 = 0; g1_hmax = 0; g1_rdn = 0; g1_rd45 = 0; g1_rd48 = 0; g1_rdmax = 0; g1_vdst = 0; g1_vdrd = 0; g1_lvd = 0; g1_lnvd = 0; awt_r0 = 0; awt_r0max = 0;   /* FX317 */
@@ -12109,11 +12115,12 @@ static void r0_log(uint32_t now)   /* 1 radek po klipu 1x1 (rl_task, mimo REC a 
                          (int)r5_hws, (int)r5_hwsmax, (int)r5_hwr, (int)r5_hwl, (int)r5_hwlr, (int)l[0], l[0] ? (int)(l[1] / l[0]) : 0, (int)l[2], (int)l[3]);   /* 20 konverzi = 20 argumentu */
         if (m > (int)sizeof(p) - 1) m = (int)sizeof(p) - 1;
         f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, p, (size_t)m); FIO_CloseFile(f); } }
-    {   static char h2[760];   /* FX322 */
+    {   static char h2[1100];   /* FX322; FX325 */
         int m = snprintf(h2, sizeof(h2), "  FX322 HW brana (klip ES2 %d, zapnuto %d, paka %d): propusteno %d (stop vstupu komprese %d) | RD v propustenem: dobehl %d, > 6 ms %d, bezi ve STOP %d | TTL_Stop behem RD %d / po RD %d | RD po terminu %d, zaseknuty zrusen %d (paka %d), vzorky:",
                          (int)(es2_act ? es2_clip : 0u), (int)r5_hwgon, (int)r5_hwg, (int)r5_hwgn, (int)r5_hwgw, (int)r5_hwgrd, (int)r5_hwgbad, (int)r5_hwghang, (int)r5_hwgsr, (int)r5_hwgsa, (int)r5h_n, (int)r5_rdstkn, (int)r5_rdstk);   /* 13 konverzi = 13 argumentu */
         for (uint32_t k = 0; k < r5h_k && k < R5H_N && m < (int)sizeof(h2) - 1; k++)
-            m += snprintf(h2 + m, sizeof(h2) - m, " [sn %d rd %d us la %d st %d 3C %d zdroj %x posun termin %d konec %d bezi %d zrusen %d ch13 %d ch14 %d]", (int)r5h[k][11], (int)r5h[k][0], (int)r5h[k][1], (int)r5h[k][2], (int)r5h[k][3], (unsigned)r5h[k][10], (int)r5h[k][4], (int)r5h[k][5], (int)r5h[k][6], (int)r5h[k][7], (int)r5h[k][8], (int)r5h[k][9]);   /* 12 konverzi = 12 argumentu */
+            m += snprintf(h2 + m, sizeof(h2) - m, " [sn %d rd %d us la %d st %d 3C %d zdroj %x posun termin %d konec %d bezi %d zrusen %d ch13 %d ch14 %d ch4 %d zapis %d cil %x]", (int)r5h[k][11], (int)r5h[k][0], (int)r5h[k][1], (int)r5h[k][2], (int)r5h[k][3], (unsigned)r5h[k][10], (int)r5h[k][4], (int)r5h[k][5], (int)r5h[k][6], (int)r5h[k][7], (int)r5h[k][8], (int)r5h[k][9], (int)r5h[k][12], (int)r5h[k][13], (unsigned)r5h[k][14]);   /* 15 konverzi = 15 argumentu */
+        if (m < (int)sizeof(h2) - 1) m += snprintf(h2 + m, sizeof(h2) - m, " | zdroje RD %x %d, %x %d, %x %d, %x %d, jine %d", (unsigned)r5s_a[0], (int)r5s_c[0], (unsigned)r5s_a[1], (int)r5s_c[1], (unsigned)r5s_a[2], (int)r5s_c[2], (unsigned)r5s_a[3], (int)r5s_c[3], (int)r5s_x);   /* 9 konverzi = 9 argumentu */
         if (m < (int)sizeof(h2) - 1) m += snprintf(h2 + m, sizeof(h2) - m, "\n");
         if (m > (int)sizeof(h2) - 1) m = (int)sizeof(h2) - 1;
         f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, h2, (size_t)m); FIO_CloseFile(f); } }
