@@ -474,8 +474,8 @@ static void t0_tick(uint32_t now)
         sd_log("start");
         for (int c = 0; c < NCAT; c++) t0_log("   %s: %s\n", cat_name[c], cat_name_clip[c][0] ? cat_name_clip[c] : "NENI ⇒ kroky s nim VYNECHANY");
         t0_log("   kriteria useku: dek >= 30, 0 chyb, RAW ne prazdny, LCD Y >= 8 v >= 1/2 vzorku (jen svetla scena: RAW prum − cerna > %d), velikosti snimku ruzne (>= 5 vz.), bez NOUZOVY UKLID, LV zpet do %d s\n", (int)DARK_MARGIN, (int)(END_TO / 1000u));
-        if (sc >= 1) t0_log("   kriteria REC: klip ze souboru (jen CF .MLV; SD .M00 se necte — zamek ovladace SD na 160 MHz) bez prehravani: >= 5 VIDF, velikosti ruzne, >= 80 %% snimku za delku REC (23,976/s; +SD odhad z max cisla), cisla bez mezer (jen bez spanningu)\n");
-        if (sc == 2) t0_log("   kriteria LV (T2, bez prvnich %d s okna): sw/lcd (a full ve FIRE) >= %d/s v >= 90 %% sekund; pyramida 0x13 opakovana prum <= 1/s a > %d/s v <= 10 %% sekund; HeadError+DeadLine stejne (> %d); fz 0; LV bezi; 6804 stejny; 2 snimky LCD ruzne\n",
+        if (sc >= 1) t0_log("   kriteria REC: klip ze souboru (jen CF .MLV; SD .M00 se necte — zamek ovladace SD na 160 MHz) bez prehravani: >= 5 VIDF, velikosti ruzne, >= 80 proc. snimku za delku REC (23,976/s; +SD odhad z max cisla), cisla bez mezer (jen bez spanningu)\n");
+        if (sc == 2) t0_log("   kriteria LV (T2, bez prvnich %d s okna): sw/lcd (a full ve FIRE) >= %d/s v >= 90 proc. sekund; pyramida 0x13 opakovana prum <= 1/s a > %d/s v <= 10 proc. sekund; HeadError+DeadLine stejne (> %d); fz 0; LV bezi; 6804 stejny; 2 snimky LCD ruzne\n",
                             (int)MEAS_GRACE, (int)FPS_MIN, (int)PYR_MAX, (int)HEDL_MAX);
         for (int k = 0; k < 3; k++) { snap[k] = malloc(SNAP_SZ); snap_have[k] = 0; }
         if (!snap[0]) t0_log("   (bez snimku LCD: malloc %d B selhal)\n", (int)SNAP_SZ);

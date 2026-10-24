@@ -8869,6 +8869,7 @@ static int fx95_props(char *b, int n, uint32_t from, uint32_t cnt)   /* zaznamy 
 }
 static int kg_text(char *b, int n);   /* FX97 brana karty (definice u fx_pwr_hook) */
 static int dg_state(int k);   /* FX279: DMA straz (definice u dg_hook) */
+static volatile uint32_t fx8_lad;   /* FX8 LAD: definice u fx8_step (tentativni deklarace pro KONFIG) */
 static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni pravidlo 4) */
 {
     /* FX96 (11.10.): + baterie % / vykon (PROP_BATTERY_REPORT), teplota EFIC raw (PROP_EFIC_TEMP), Auto cleaning (sweep mode 0x26700+0x244: 1 = Enable)
@@ -8878,6 +8879,8 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
                     get_config_preset_name() ? get_config_preset_name() : "-", GetBatteryLevel(), GetBatteryPerformance(), (int)efic_temp * 60 / 100 - 65, (int)MEM(0x26700u + 0x244u));
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX99 cardguard %d okno %d", DBG(DBG_CARDGRD) ? 1 : 0, (int)fx_cg_window);
+    if (r > n - 1) r = n - 1;
+    r += snprintf(b + r, n - r, " | FX8 LAD %d (zebrik misto okamzite pojistky)", (int)fx8_lad);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX170 a1 automat %d settle %d ms tester autostart %d FX295 ceka na RAW %d (FX297 2 = soubezne) FX296 kryt %d FX297 PLAY bez stopu a1 %d FX298 settle ABAB 400 %d", (int)a1a_en, (int)a1a_settle, (int)x5at_autoen, (int)a1a_rawg, (int)a1c_on, (int)a1k_play, (int)a1a_sab);
     if (r > n - 1) r = n - 1;
@@ -9144,6 +9147,31 @@ static void fx17_write(uint32_t now)
     if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
     n += snprintf(b + n, sizeof(b) - n, "FX76 pamet: malloc %d, AllocateMemory %d\n", GetFreeMemForMalloc(), GetFreeMemForAllocateMemory()); FIO_WriteFile(f, b, n); FIO_CloseFile(f);
 }
+/* FX8 LAD (24.10., T2 FX331–FX333 [M] 3/3): po sezeni prehravace 1x1 (krok 19) se LV vrati do 1x3, patch se znovu aplikuje (n 2) a ch5 stoji
+ * 2 s (b546800 / 715e000) ⇒ pojistka ⇒ lepivy fx8_off ⇒ kazdy dalsi 1x3 bez patche = „mixer“ (user: na konci T2 obraz slozeny spatne) a po vypnuti ERR70.
+ * Historie: 4/4 zaseky po prehravaci, ~20 jinych reaplikaci od 15.10. bez zaseku; patch kodu EEKO za behu je bezpecny jen pri resetu EEKO (DEAD END 29).
+ * ⇒ zebrik misto okamzite pojistky: 1) FX8_WAIT_MS cekat, zda se ch5 rozjede sam (mereni prirozene osy), 2) lv_bounce S PATCHEM (init EEKO jako pri bootu),
+ * 3) teprve zasek i potom (nebo strop FX8_NB bounce za zapnuti) ⇒ puvodni pojistka. Paka fx8_lad (.data), 0 = FX8 jako drive. */
+static volatile uint32_t __attribute__((used, section(".data"))) fx8_lad = 1;
+#define FX8_WAIT_MS 4000u   /* stupen 1: po detekci (ch5 2 s stoji) jeste 4 s cekat ⇒ celkem ~6 s zaseku pred reinitem */
+#define FX8_OK2_MS  8000u   /* stupen 2: tak dlouho po bounce bez noveho zaseku = vyreseno (bounce ~1–2 s + 6 s provozu) */
+#define FX8_NB      3u      /* strop reinitu s patchem za zapnuti (ochrana pred smyckou) */
+static uint32_t fx8_st = 0, fx8_t = 0, fx8_mv = 0, fx8_nb = 0, fx8_n1 = 0, fx8_ok1 = 0, fx8_ok2 = 0, fx8_fb = 0, fx8_pse = 0, ps_was = 0, fx17s_done = 0;
+static void fx8_lad_log(uint32_t now, const char *what, uint32_t p)
+{
+    if (!fio_ok()) return;
+    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
+    char b[260]; int n = snprintf(b, sizeof(b), "t=%d FX8 LAD %s | ch5 %x | od konce prehravace %d ms | FIRE v rade %d, patch n %d | 6804 %x disp %d | stupen1 %d samo %d, bounce %d ok %d, stara %d\n",
+                                  (int)now, what, (unsigned)p, fx8_pse ? (int)(now - fx8_pse) : -1, (int)e2f_run, (int)eeko_crop_n, (unsigned)shamem_read(0xC0F06804u),
+                                  display_is_on() ? 1 : 0, (int)fx8_n1, (int)fx8_ok1, (int)fx8_nb, (int)fx8_ok2, (int)fx8_fb);
+    FIO_WriteFile(f, b, n); FIO_CloseFile(f);
+}
+static void fx8_lad_ok(uint32_t now, uint32_t k, uint32_t p)   /* ch5 se rozjel (k 1 sam / 2 po bounce s patchem) */
+{
+    if (k == 1u) fx8_ok1++; else fx8_ok2++;
+    fx8_lad_log(now, k == 1u ? "VYRESENO: ch5 se rozjel sam" : "VYRESENO: po bounce s patchem bez zaseku", p);
+    fx8_st = 0u;
+}
 static void fx8_step(uint32_t now)
 {
     static uint32_t lp = 0, same = 0;
@@ -9168,7 +9196,9 @@ static void fx8_step(uint32_t now)
             }
         }
     }
-    if (!eeko_crop_on) { same = 0; return; }
+    if (ps.on) fx8_pse = 0u; else if (ps_was) fx8_pse = now | 1u;   /* LAD: konec sezeni prehravace (do logu) */
+    ps_was = ps.on ? 1u : 0u;
+    if (!eeko_crop_on) { same = 0; fx8_st = 0u; return; }
     if (!fx17_t0) fx17_t0 = now ? now : 1u;
     if (!fx17_have && now - fx17_t0 > 15000u && lv && !LV_PAUSED) fx17_snap(now, 0);
     if (ml_shutdown_requested || (FX8_SRC && lv_dispsize != 1)) { if (eeko_crop_on) fx40_why = ml_shutdown_requested ? 6u : 40u + (uint32_t)lv_dispsize; eeko_crop_patch(0); same = 0; return; }
@@ -9178,8 +9208,14 @@ static void fx8_step(uint32_t now)
     if (lv_dispsize != 1) { same = 0; return; }   /* FX9: i pri vypinani */
     if (!lv || LV_PAUSED || gui_menu_shown()) { same = 0; return; }
     uint32_t p = MEM(0xC0F04508u);
-    if (p == lp) same++; else same = 0;
+    if (p == lp) same++; else { same = 0; if (fx8_st == 1u && ++fx8_mv >= 5u) fx8_lad_ok(now, 1u, p); }   /* rozjezd = >= 5 zmen ch5 (ne jeden zabloudily snimek) */
     lp = p;
+    if (fx8_st == 2u && now - fx8_t >= FX8_OK2_MS) fx8_lad_ok(now, 2u, p);   /* LAD: po bounce s patchem FX8_OK2_MS bez noveho zaseku = vyreseno */
+    if (fx8_st == 1u && now - fx8_t >= FX8_WAIT_MS && !fx_pwr_ev) {   /* LAD stupen 2: sam se nerozjel ⇒ reinit LV S PATCHEM (EEKO si ho nacte pri initu jako pri bootu, DEAD END 29) */
+        fx8_st = 2u; fx8_t = now; fx8_nb++; same = 0;
+        fx8_lad_log(now, "stupen 2: sam se nerozjel ⇒ lv_bounce S PATCHEM", p);
+        lv_bounce(); return;
+    }
     if (same < 10u) return;
     same = 0;
     if (ps.on) {   /* FX304 [M r4ob2 t=179369, okno24 t=354533]: obe zasahy pojistky padly do sezeni prehravace (displej drzi prehravac, ch5 smi stat) ⇒ lepivy fx8_off
@@ -9188,6 +9224,19 @@ static void fx8_step(uint32_t now)
         if (fio_ok()) { FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { char b[120]; int n = snprintf(b, sizeof(b), "t=%d FX304 FX8 pojistka v prehravaci potlacena #%d (ch5 %x stoji 2 s)\n", (int)now, (int)fx8_psn, (unsigned)p); FIO_WriteFile(f, b, n); FIO_CloseFile(f); } }
         return;
     }
+    if (fx8_lad && !fx_pwr_ev) {   /* LAD: zasek mimo prehravac ⇒ nejdriv merit samovolny rozjezd, pak reinit s patchem; stara pojistka az kdyz ani to */
+        if (fx8_st == 1u) return;   /* uz cekame (stupen 2 resi cas vyse) */
+        if (fx8_st == 0u && fx8_nb < FX8_NB) {
+            fx8_st = 1u; fx8_t = now; fx8_n1++; fx8_mv = 0u;
+            if (fx17_done && !fx17s_done) { fx17s_done = 1u; fx17_have = 0; fx17_done = 0; }   /* FX17 jednou i pro zasek (ZDRAVY 15 s ho po bootu spotreboval) */
+            if (!fx17_have) fx17_snap(now, 1);
+            fx8_lad_log(now, "stupen 1: ch5 stoji 2 s ⇒ cekam na samovolny rozjezd", p);
+            return;
+        }
+        fx8_lad_log(now, fx8_st == 2u ? "stupen 3: zasek i po bounce s patchem ⇒ stara pojistka" : "stupen 3: strop bounce ⇒ stara pojistka", p);
+        fx8_fb++;
+    }
+    fx8_st = 0u;
     fx8_trip++; fx8_off = 1;
     if (!fx17_have) fx17_snap(now, 1);   /* FX17: stav PRED vracenim patche */
     if (et_phase == 'B') et_stop(now);   /* FX20: konec faze B (zasek) */
