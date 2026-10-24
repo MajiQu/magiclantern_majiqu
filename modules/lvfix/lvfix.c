@@ -8415,9 +8415,9 @@ static volatile uint32_t wd_have = 0, wd_okrun = 0, wd_badrun = 0, wd_n = 0, wd_
 void canon_gui_disable_front_buffer(int); void canon_gui_enable_front_buffer(int); void display_off(void); void display_on(void);
 static volatile int fb_by_bounce = 0; static volatile uint32_t fb_bounce_until = 0;   /* PL42: pri reinitu skryt Canon ikonu zoomu */
 static volatile uint32_t lb_ph = 0, lb_n = 0;   /* CL3: faze lv_bounce (0 = mimo), pocet dokoncenych */
-static int lv_bounce(void)
+static int lv_bounce_x(int nat)   /* FX340: nat = 1 i v nativnim LV bez lvfix (LAD-OFF; FX339 [M]: PL_HW_ON tam 0 ⇒ bounce se neprovedl) */
 {
-    if (!PL_HW_ON || RECORDING || !lv || LV_PAUSED || lv_dispsize != 1 || gui_menu_shown()) return 0;   /* PL87: i reinit po prehravani v nativu */
+    if ((!PL_HW_ON && !nat) || RECORDING || !lv || LV_PAUSED || lv_dispsize != 1 || gui_menu_shown()) return 0;   /* PL87: i reinit po prehravani v nativu */
     if (!fb_by_bounce) { canon_gui_disable_front_buffer(0); fb_by_bounce = 1; }
     fb_bounce_until = (uint32_t)get_ms_clock() + 1300u;
     lb_ph = 1; gui_uilock(UILOCK_EVERYTHING);
@@ -8428,6 +8428,7 @@ static int lv_bounce(void)
     wd_have = 0; wd_okrun = 0; wd_badrun = 0;   /* po reinitu naucit znovu */
     return 1;
 }
+static int lv_bounce(void) { return lv_bounce_x(0); }
 /* FX5 (06.10., TODO #8) — DRZET KOHERENCI SADY FIRE. Zamrzy FX4/MD3: ve stinu pri zamrzu NATIVNI 37AD0 (0x5250207, ref 0x9050207),
  * jinde 08184 0x525 (ref 0x905). 37AD0/08B64/08B6C/2E03C Canon pise cestou mimo hacky (B1507) ⇒ x4_force jen pri initu 1x3;
  * 08184 hak nahradi jen v okne initu (init_gate / 1 s po listu 1x3) ⇒ pozdejsi nativni zapis Canonu projde. Jediny nativni clen
@@ -8904,7 +8905,7 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX99 cardguard %d okno %d", DBG(DBG_CARDGRD) ? 1 : 0, (int)fx_cg_window);
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | F1 HEAD1 1x3 %d r. ABAB %d (crop_rec)", &crop_13_h1 ? crop_13_h1 : -1, &crop_13_h1ab ? crop_13_h1ab : -1);
+    r += snprintf(b + r, n - r, " | F1 HEAD1 1x3 %d r. ABAB min %d (crop_rec) | FX340 LAD-OFF nativ", &crop_13_h1 ? crop_13_h1 : -1, &crop_13_h1ab ? crop_13_h1ab : -1);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX170 a1 automat %d settle %d ms tester autostart %d FX295 ceka na RAW %d (FX297 2 = soubezne) FX296 kryt %d FX297 PLAY bez stopu a1 %d FX298 settle ABAB 400 %d", (int)a1a_en, (int)a1a_settle, (int)x5at_autoen, (int)a1a_rawg, (int)a1c_on, (int)a1k_play, (int)a1a_sab);
     if (r > n - 1) r = n - 1;
@@ -9184,7 +9185,23 @@ static void fx17_write(uint32_t now)
  * FX8_OFFN tiku (5/s) ⇒ jeden lv_bounce (init EEKO uz bez patche). */
 #define FX8_OFFWIN_MS 15000u
 #define FX8_OFFN      7u   /* ~1,4 s (v nativu ch5 jinak meni buffer kazdy snimek [M FX337: 77–150 zmen / okno]) */
-static uint32_t fx8_offw = 0, fx8_offb = 0;
+/* FX340: FX339 [M] LAD-OFF zasek poznal (2,4 s po vypnuti), ale lv_bounce v nativu nic neudelal (PL_HW_ON 0) ⇒ lv_bounce_x(1) + vysledek do logu
+ * (ch5 po bounce 5 zmen = vyreseno / FX8_OFFN tiku stoji = ne) se stavem LCD vetve EEKO (pole FX17) pri zaseku i po nem = PROC.
+ * Hypoteza (DEAD END 29): EEKO I-cache drzi horky patchovany kod — bounce prepnuti ~100 ms po vypnuti ho nevycisti, bounce po ~2 s zaseku ano (jako FX8 LAD). */
+static uint32_t fx8_offw = 0, fx8_offb = 0, fx8_offr = 0, fx8_offt = 0;   /* fx8_offr navrat lv_bounce_x, fx8_offt cas po bounce (0 = necekame na vysledek) */
+static void lad_off_log(uint32_t now, const char *what, uint32_t p)
+{
+    if (!fio_ok()) return;
+    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
+    #define U(a) (*(volatile uint32_t *)((a) | 0x40000000u))
+    char b[300]; int n = snprintf(b, sizeof(b), "t=%d FX8 LAD-OFF %s | ch5 %x | FX40 #%d pred %d ms duvod %d | bounce #%d ret %d | 6804 %x | EEKO maska %x +28 %x +2C %x mi %x out %dx%d\n",
+                                  (int)now, what, (unsigned)p, (int)fx40_n, (int)(now - fx40_t), (int)fx40_why, (int)fx8_offb, (int)fx8_offr, (unsigned)shamem_read(0xC0F06804u),
+                                  (unsigned)U(0x01E80548u), (unsigned)U(0x01E8053Cu + 0x28u), (unsigned)U(0x01E8053Cu + 0x2Cu),
+                                  (unsigned)((U(0x01E8053Cu + 0x10u) << 16) | (U(0x01E8053Cu + 0x14u) & 0xFFFFu)), (int)U(0x01E81F74u + 4u), (int)U(0x01E81F74u + 0x10u));
+    #undef U
+    if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
+    FIO_WriteFile(f, b, n); FIO_CloseFile(f);
+}
 static uint32_t fx8_st = 0, fx8_t = 0, fx8_nb = 0, fx8_ok2 = 0, fx8_fb = 0, fx8_pse = 0, ps_was = 0, fx17s_done = 0;   /* fx8_st 0 klid, 2 po bounce s patchem */
 static void fx8_lad_log(uint32_t now, const char *what, uint32_t p)
 {
@@ -9197,7 +9214,7 @@ static void fx8_lad_log(uint32_t now, const char *what, uint32_t p)
 }
 static void fx8_step(uint32_t now)
 {
-    static uint32_t lp = 0, same = 0;
+    static uint32_t lp = 0, same = 0, mv = 0;   /* mv: zmeny ch5 po bounce LAD-OFF */
     fx17_write(now);
     et_step(now);   /* FX20 */
     /* FX24 (#16): 2× jednorazovy vypis ZOBRAZOVANEHO LCD bufferu pri bezici orezove ceste (12 s a 12,5 s od patche) ⇒ FXV1/2.422 + meta do BOOTFIX
@@ -9223,14 +9240,26 @@ static void fx8_step(uint32_t now)
     ps_was = ps.on ? 1u : 0u;
     if (!eeko_crop_on) {   /* LAD-OFF: zasek LCD po VYPNUTI patche v nativnim x1 (1x3 → 3x3) */
         fx8_st = 0u;
-        if (fx40_n != fx8_offw && now - fx40_t < FX8_OFFWIN_MS && !fx_pwr_ev && lv && !LV_PAUSED && lv_dispsize == 1 && !gui_menu_shown() && !ps.on && !RECORDING && display_is_on()) {
-            const uint32_t p = MEM(0xC0F04508u);
+        if (fx_pwr_ev) { fx8_offt = 0u; same = 0; return; }   /* po vypinaci nic (ani log) */
+        const int ok = lv && !LV_PAUSED && lv_dispsize == 1 && !gui_menu_shown() && !ps.on && !RECORDING && display_is_on();
+        const uint32_t p = MEM(0xC0F04508u);
+        if (fx8_offt) {   /* FX340: vysledek bounce — 1 s na rozjezd, pak ch5 5 zmen = vyreseno / FX8_OFFN tiku stoji = ne / jinak po FX8_OK2_MS bez vysledku */
+            if ((int32_t)(now - fx8_offt) < 1000) { lp = p; same = 0; mv = 0; return; }
+            if (!ok || (int32_t)(now - fx8_offt) > (int32_t)FX8_OK2_MS) { lad_off_log(now, "bez vysledku (menu / REC / strop)", p); fx8_offt = 0u; same = 0; return; }
+            if (p == lp) same++; else { same = 0; mv++; }
+            lp = p;
+            if (mv >= 5u) { lad_off_log(now, "VYRESENO: ch5 po bounce bezi", p); fx8_offt = 0u; same = 0; }
+            else if (same >= FX8_OFFN) { lad_off_log(now, "NEVYRESENO: ch5 po bounce stoji", p); fx8_offt = 0u; same = 0; }
+            return;
+        }
+        if (fx40_n != fx8_offw && now - fx40_t < FX8_OFFWIN_MS && ok) {
             if (p == lp) same++; else same = 0;
             lp = p;
-            if (same >= FX8_OFFN) { same = 0; fx8_offw = fx40_n; fx8_offb++;
-                if (fio_ok()) { FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { char b[160]; int n = snprintf(b, sizeof(b), "t=%d FX8 LAD-OFF: po vypnuti patche (FX40 #%d pred %d ms, duvod %d) ch5 %x stoji ⇒ lv_bounce #%d | 6804 %x\n",
-                    (int)now, (int)fx40_n, (int)(now - fx40_t), (int)fx40_why, (unsigned)p, (int)fx8_offb, (unsigned)shamem_read(0xC0F06804u)); FIO_WriteFile(f, b, n); FIO_CloseFile(f); } }
-                lv_bounce(); }
+            if (same >= FX8_OFFN) { same = 0; fx8_offw = fx40_n; fx8_offb++; fx8_offr = 0u;
+                lad_off_log(now, "ch5 stoji po vypnuti patche => lv_bounce", p);
+                fx8_offr = (uint32_t)lv_bounce_x(1);
+                if (fx8_offr) fx8_offt = (uint32_t)get_ms_clock() | 1u;
+                else lad_off_log(now, "bounce NEPROVEDEN", p); }
         } else same = 0;
         return;
     }
