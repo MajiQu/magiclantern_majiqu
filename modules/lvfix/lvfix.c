@@ -7574,6 +7574,10 @@ static volatile uint32_t nat_rest = 0;
 static void lvfix_native_tick(uint32_t now)
 {
     static uint32_t t_nat = 0;
+    static int tgt_l = -2;
+    {   const int tg = &crop_lv_target ? crop_lv_target : -1;   /* FX342: tolerance 2,5 s od APLIKACE rezimu, ne od zacatku nativniho sezeni — FX341 [M] 3x3 → 1x3:
+                                                                  * patch ZAP/VYP 25–26× za 1,7 s pred bounce (native_tick proti ctl_apply, FX47 hradlo jen do aplikace) */
+        if (tg != tgt_l) { tgt_l = tg; t_nat = 0; } }
     if (!lv || lv_dispsize != 1 || IS13V((uint32_t)shamem_read(0xC0F06804u))) { t_nat = 0; return; }
     if (&crop_preset_index && crop_preset_index == 1 && !(&crop_lv_target && crop_lv_target == 1)) { t_nat = 0; return; }   /* FX47: 1x3 VYBRANY, ale jeste
                                        * neaplikovany (menu) ⇒ priprava (te2 + patch, PL82) MUSI zustat — aplikace (zoom x1→x5→x1) probehne jeste v menu; FX45 smycka
@@ -8905,7 +8909,7 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX99 cardguard %d okno %d", DBG(DBG_CARDGRD) ? 1 : 0, (int)fx_cg_window);
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | F1 HEAD1 1x3 %d r. ABAB min %d (crop_rec) | FX340 LAD-OFF nativ", &crop_13_h1 ? crop_13_h1 : -1, &crop_13_h1ab ? crop_13_h1ab : -1);
+    r += snprintf(b + r, n - r, " | F1 HEAD1 1x3 %d r. ABAB min %d (crop_rec) | FX342 LAD-OFF nativ, F1b, NAT od apl.", &crop_13_h1 ? crop_13_h1 : -1, &crop_13_h1ab ? crop_13_h1ab : -1);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX170 a1 automat %d settle %d ms tester autostart %d FX295 ceka na RAW %d (FX297 2 = soubezne) FX296 kryt %d FX297 PLAY bez stopu a1 %d FX298 settle ABAB 400 %d", (int)a1a_en, (int)a1a_settle, (int)x5at_autoen, (int)a1a_rawg, (int)a1c_on, (int)a1k_play, (int)a1a_sab);
     if (r > n - 1) r = n - 1;
@@ -9194,12 +9198,19 @@ static void lad_off_log(uint32_t now, const char *what, uint32_t p)
     if (!fio_ok()) return;
     FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
     #define U(a) (*(volatile uint32_t *)((a) | 0x40000000u))
-    char b[300]; int n = snprintf(b, sizeof(b), "t=%d FX8 LAD-OFF %s | ch5 %x | FX40 #%d pred %d ms duvod %d | bounce #%d ret %d | 6804 %x | EEKO maska %x +28 %x +2C %x mi %x out %dx%d\n",
+    char b[520]; int n = snprintf(b, sizeof(b), "t=%d FX8 LAD-OFF %s | ch5 %x | FX40 #%d pred %d ms duvod %d | bounce #%d ret %d | 6804 %x | EEKO maska %x +28 %x +2C %x mi %x out %dx%d",
                                   (int)now, what, (unsigned)p, (int)fx40_n, (int)(now - fx40_t), (int)fx40_why, (int)fx8_offb, (int)fx8_offr, (unsigned)shamem_read(0xC0F06804u),
                                   (unsigned)U(0x01E80548u), (unsigned)U(0x01E8053Cu + 0x28u), (unsigned)U(0x01E8053Cu + 0x2Cu),
                                   (unsigned)((U(0x01E8053Cu + 0x10u) << 16) | (U(0x01E8053Cu + 0x14u) & 0xFFFFu)), (int)U(0x01E81F74u + 4u), (int)U(0x01E81F74u + 0x10u));
+    /* FX342: FX341 [M] zasek = out 1016x224 maska 80 (zdravy 720x480, 99) ⇒ radek te2 (vstup derivace LCD) pri zaseku i po bounce: shodny = te2 nevinne (⇒ I-cache EEKO),
+     * jiny = lvfix vratil spatne hodnoty (te2s_w ulozene za flappingu) */
+    if (te2r_row) { static const uint8_t o[17] = { 0x00, 0x08, 0x10, 0x14, 0x18, 0x1C, 0x20, 0x24, 0x28, 0x2C, 0x30, 0x34, 0x38, 0x3C, 0x40, 0x44, 0xD0 };
+        if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
+        n += snprintf(b + n, sizeof(b) - n, " | te2 %x:", (unsigned)te2r_row);
+        for (int k = 0; k < 17 && n < (int)sizeof(b) - 12; k++) n += snprintf(b + n, sizeof(b) - n, " %x", (unsigned)MEM(te2r_row + o[k])); }
     #undef U
-    if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
+    if (n > (int)sizeof(b) - 2) n = (int)sizeof(b) - 2;
+    b[n++] = '\n';
     FIO_WriteFile(f, b, n); FIO_CloseFile(f);
 }
 static uint32_t fx8_st = 0, fx8_t = 0, fx8_nb = 0, fx8_ok2 = 0, fx8_fb = 0, fx8_pse = 0, ps_was = 0, fx17s_done = 0;   /* fx8_st 0 klid, 2 po bounce s patchem */

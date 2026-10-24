@@ -116,13 +116,13 @@ static const tstep_t t2_steps[] = {   /* T2 STABLE: vsechny rezimy Crop mood; pl
  * 1x3 → 3x3: krok 11 (zasek LCD po vypnuti patche, FX330–FX339 6/9) ABAB — holy prechod / prechod po REC + prehravaci jako v T2 (kroky 6–11 bez menu). */
 #define T2_SW_PLAIN \
     { "1x3 4.1K 16:9: rezim + LV 8 s",                              { { A_MODE, 3 }, { A_LVMEAS, 8 } } }, \
-    { "3x3 1080p po 1x3 4.1K (holy prechod): rezim + LV 12 s",      { { A_MODE, 2 }, { A_LVMEAS, 12 } } }
+    { "3x3 1080p (po 4.1K): rezim + LV 12 s",                       { { A_MODE, 2 }, { A_LVMEAS, 12 } } }
 #define T2_SW_HIST \
     { "1x3 4.1K 16:9: rezim + LV 8 s",                              { { A_MODE, 3 }, { A_LVMEAS, 8 } } }, \
     { "1x3 4.1K 16:9: REC 8 s + kontrola",                          { { A_REC, 8 }, { A_CHECK, 0 } } }, \
     { "1x3 4.1K 16:9: prehrani noveho klipu + LV 8 s",              { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }, \
     { "1x3 4.1K 16:9: REC po prehrani + kontrola",                  { { A_MODE, 3 }, { A_REC, 8 }, { A_CHECK, 0 } } }, \
-    { "3x3 1080p po 1x3 4.1K (po REC a prehravaci): rezim + LV 12 s", { { A_MODE, 2 }, { A_LVMEAS, 12 } } }
+    { "3x3 1080p (po 4.1K REC+prehr.): rezim + LV 12 s",            { { A_MODE, 2 }, { A_LVMEAS, 12 } } }
 static const tstep_t t2p_13[] = { T2_ALL13, T2_BACK };
 static const tstep_t t2p_11[] = { T2_ALL11, T2_BACK };
 static const tstep_t t2p_sw[] = { T2_SW_PLAIN, T2_SW_HIST, T2_SW_PLAIN, T2_SW_HIST, T2_SW_PLAIN, T2_SW_HIST, T2_BACK };
@@ -449,8 +449,8 @@ static void osd_draw(uint32_t now)   /* T2v11 */
         else snprintf(rs, sizeof(rs), "REC %d/%d done", rec_no, rec_tot);
         snprintf(l1, sizeof(l1), "%s step %d/%d   %s   %d:%02d", SC[sc].tag, step_no(), t0_rounds * SC[sc].n, rs, (int)(s / 60u), (int)(s % 60u));
         const char *nm = SC[sc].st[step_i].name; int i = 0;
-        for (; nm[i] && nm[i] != ':' && i < (int)sizeof(md) - 1; i++) md[i] = nm[i];
-        md[i] = 0; if (nm[i] != ':') snprintf(md, sizeof(md), "%s", sc == 2 ? "back to start mode" : "");
+        if (!strchr(nm, ':')) snprintf(md, sizeof(md), "%s", sc == 2 ? "back to start mode" : "");   /* T2v15b: dlouhy nazev se zkrati (FX341: 3x3 > 31 zn. ukazoval „back to start mode“) */
+        else { for (; nm[i] && nm[i] != ':' && i < (int)sizeof(md) - 1; i++) md[i] = nm[i]; md[i] = 0; }
         const act_t *a = cur_act(); const char *an = "";
         if (st == ST_ARM || st == ST_SCAN) an = "starting";
         else if (a) an = recording ? "RECORDING" : a->a == A_REC ? "REC next" : a->a == A_MODE ? "switching mode" : a->a == A_LVMEAS ? "LV check"

@@ -2407,7 +2407,7 @@ static int h1_want = -1;   /* tento seznam engio: -1 = bez 6800, jinak cilovy ra
 extern volatile uint32_t __attribute__((weak)) lvfix_pwr_ev;   /* lvfix: 1. udalost vypinace */
 static void h1_put(int v)   /* jen z engio_write_hook */
 {
-    if (v == crop_h1_cur) return;
+    if (v == crop_h1_cur && (int)shamem_read(0xC0F07050) == v) return;   /* FX342: i shadow — FX341 [M] po prehravaci cur 24 / shadow 0 (Canon prepsal) ⇒ rameno 24 se nezapsalo */
     if (&lvfix_pwr_ev && lvfix_pwr_ev) { crop_h1_skip++; return; }
     EngDrvOut(0xC0F07050, (uint32_t)v);
     if (v) crop_h1_set++; else crop_h1_back++;
@@ -2564,7 +2564,7 @@ static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
     else if (has6804) h1_put(0);
 }
 
-static int patch_active = 0;
+static int patch_active = 0;   /* 0 bez haku, 1 preset, 2 jen dual ISO (DIS2), 3 jen engio do navratu HEAD1 na 0 (F1b) */
 
 static int crop_diso_hk(void)   /* DIS2: haky jen pro dual ISO (preset OFF = Crop mood 3x3 / OFF) */
 {
@@ -2575,6 +2575,11 @@ static void update_patch_body(void);
 static void update_patch() { up_busy = 1; update_patch_body(); up_t = get_ms_clock(); up_busy = 0; }
 static void update_patch_body(void)
 {
+    if (patch_active == 3 && (CROP_PRESET_MENU || !crop_h1_cur || crop_diso_hk()))   /* F1b: HEAD1 vracen (nebo novy preset / dual ISO) ⇒ docasny engio hak pryc */
+    {
+        if (ENGIO_WRITE) unpatch_memory(ENGIO_WRITE);
+        patch_active = 0;
+    }
     if (patch_active == 2 && (CROP_PRESET_MENU || !crop_diso_hk()))   /* DIS2: z „jen dual ISO“ pryc (preset nebo dual ISO vypnut) */
     {
         unpatch_memory(CMOS_WRITE);
@@ -2623,16 +2628,19 @@ static void update_patch_body(void)
     else
     {
         /* undo active patches, if any */
-        if (patch_active)
+        if (patch_active == 1)
         {
             unpatch_memory(CMOS_WRITE);
             unpatch_memory(ADTG_WRITE);
-            if (ENGIO_WRITE)
-            {
-                unpatch_memory(ENGIO_WRITE);
-            }
-            patch_active = 0;
             crop_preset = 0;
+            /* F1b (FX342): HEAD1 (FX319 x5 / F1 1x3) jeste neni 0 a Canon ho v nativu neprepise [M FX341 krok 2: 3x3 shadow 24 po 1x3]
+             * ⇒ engio hak nechat (bez presetu jen vetev h1_put(0) v 1. seznamu s 6804 + DIS2), odpoji ho polling / dalsi update_patch. */
+            if (ENGIO_WRITE && crop_h1_cur) patch_active = 3;
+            else
+            {
+                if (ENGIO_WRITE) unpatch_memory(ENGIO_WRITE);
+                patch_active = 0;
+            }
         }
     }
 }
@@ -3991,7 +3999,7 @@ static int crop_rec_needs_lv_refresh()
     }
     else /* crop disabled */
     {
-        if (patch_active)
+        if (patch_active && patch_active != 3)   /* F1b: stav 3 (jen navrat HEAD1) refresh LV nepotrebuje */
         {
             return 1;
         }
@@ -4499,6 +4507,7 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
 {
     cm_sync();   /* CM4: efektivni hodnoty (Crop mood ma prednost) */
     if (!dual_iso_is_enabled()) crop_diso_seen = 0;   /* FX197 R3: po vypnuti dual ISO zadna Timer B uprava / isoaverage blok / „active“ */
+    if (patch_active == 3 && !crop_h1_cur && !up_busy) update_patch();   /* F1b: HEAD1 vracen ⇒ docasny engio hak pryc */
     if (!CROP_PRESET_MENU && patch_active != 1 && !up_busy && !crop_diso_hkerr && (int)get_ms_clock() - up_t > 1000 && (crop_diso_hk() ? 1 : 0) != (patch_active == 2 ? 1 : 0)) update_patch();   /* FX197 R4 */   /* DIS2: Dual ISO zapnut/vypnut v 3x3 / OFF (haky presetu nikdy z pollingu) */
     if (lv && gui_menu_shown() && crop_zm) { crop_zm = 0; cm_sync(); }   /* FX178: ML menu z 5×/10× ⇒ po zavreni cm_lv_apply (sada zpet) ⇒ cely zaber */
     if (lv && gui_menu_shown() && !crop_menu_run) crop_a1_hold = 1;   /* FX170: menu ⇒ po zavreni cm_lv_apply / zoom bounce (lv_dirty) — a1 do te doby nespoustet (lvfix ho pod menu zastavi) */
