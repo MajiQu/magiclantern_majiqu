@@ -8909,7 +8909,7 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX99 cardguard %d okno %d", DBG(DBG_CARDGRD) ? 1 : 0, (int)fx_cg_window);
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | F1 HEAD1 1x3 %d r. ABAB min %d (crop_rec) | FX342 LAD-OFF nativ, F1b, NAT od apl.", &crop_13_h1 ? crop_13_h1 : -1, &crop_13_h1ab ? crop_13_h1ab : -1);
+    r += snprintf(b + r, n - r, " | F1 HEAD1 1x3 %d r. ABAB min %d (crop_rec) | S9 LAD-OFF nativ, F1b, NAT od apl.", &crop_13_h1 ? crop_13_h1 : -1, &crop_13_h1ab ? crop_13_h1ab : -1);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX170 a1 automat %d settle %d ms tester autostart %d FX295 ceka na RAW %d (FX297 2 = soubezne) FX296 kryt %d FX297 PLAY bez stopu a1 %d FX298 settle ABAB 400 %d", (int)a1a_en, (int)a1a_settle, (int)x5at_autoen, (int)a1a_rawg, (int)a1c_on, (int)a1k_play, (int)a1a_sab);
     if (r > n - 1) r = n - 1;
@@ -9190,8 +9190,10 @@ static void fx17_write(uint32_t now)
 #define FX8_OFFWIN_MS 15000u
 #define FX8_OFFN      7u   /* ~1,4 s (v nativu ch5 jinak meni buffer kazdy snimek [M FX337: 77–150 zmen / okno]) */
 /* FX340: FX339 [M] LAD-OFF zasek poznal (2,4 s po vypnuti), ale lv_bounce v nativu nic neudelal (PL_HW_ON 0) ⇒ lv_bounce_x(1) + vysledek do logu
- * (ch5 po bounce 5 zmen = vyreseno / FX8_OFFN tiku stoji = ne) se stavem LCD vetve EEKO (pole FX17) pri zaseku i po nem = PROC.
- * Hypoteza (DEAD END 29): EEKO I-cache drzi horky patchovany kod — bounce prepnuti ~100 ms po vypnuti ho nevycisti, bounce po ~2 s zaseku ano (jako FX8 LAD). */
+ * (ch5 po bounce 5 zmen = vyreseno / FX8_OFFN tiku stoji = ne) se stavem LCD vetve EEKO (pole FX17) pri zaseku i po nem.
+ * PRICINA (24.10. potvrzeno E+M+K, memory research_2026_10_24_te2_cache/ZPRAVA.md): radek te2 cte EEKO pres WB D-cache (MPU region 2), ARM ji neinvaliduje;
+ * cmd2 nativu (FUN_01e17834) vezme zlomky ze stareho 32B radku (+0x2C..+0x4B, FIRE 9/17 a 3/17) ⇒ out 1016x224/225, 112C8 001C0911 (zdravy 720x480, 00550304).
+ * Radek vypadne jen nahodnym vyhozenim (P ≈ exp(−λΔt), λ ≈ 1/s) ⇒ bounce ~100 ms po obnove selze ~57 %, po ~2,5 s 6/6. Deterministicka oprava = R1 (kopie te2 necache). */
 static uint32_t fx8_offw = 0, fx8_offb = 0, fx8_offr = 0, fx8_offt = 0;   /* fx8_offr navrat lv_bounce_x, fx8_offt cas po bounce (0 = necekame na vysledek) */
 static void lad_off_log(uint32_t now, const char *what, uint32_t p)
 {
@@ -9202,12 +9204,16 @@ static void lad_off_log(uint32_t now, const char *what, uint32_t p)
                                   (int)now, what, (unsigned)p, (int)fx40_n, (int)(now - fx40_t), (int)fx40_why, (int)fx8_offb, (int)fx8_offr, (unsigned)shamem_read(0xC0F06804u),
                                   (unsigned)U(0x01E80548u), (unsigned)U(0x01E8053Cu + 0x28u), (unsigned)U(0x01E8053Cu + 0x2Cu),
                                   (unsigned)((U(0x01E8053Cu + 0x10u) << 16) | (U(0x01E8053Cu + 0x14u) & 0xFFFFu)), (int)U(0x01E81F74u + 4u), (int)U(0x01E81F74u + 0x10u));
-    /* FX342: FX341 [M] zasek = out 1016x224 maska 80 (zdravy 720x480, 99) ⇒ radek te2 (vstup derivace LCD) pri zaseku i po bounce: shodny = te2 nevinne (⇒ I-cache EEKO),
-     * jiny = lvfix vratil spatne hodnoty (te2s_w ulozene za flappingu) */
-    if (te2r_row) { static const uint8_t o[17] = { 0x00, 0x08, 0x10, 0x14, 0x18, 0x1C, 0x20, 0x24, 0x28, 0x2C, 0x30, 0x34, 0x38, 0x3C, 0x40, 0x44, 0xD0 };
+    /* FX342 [M]: radek te2 v DRAM pri zaseku = po bounce (nativ) ⇒ stary radek v D-cache EEKO. S9: aktivni radek z mi (i,j) (log FX342 tiskl te2r_row = (1,0), aktivni je (1,4))
+     * + podpis HW LCD (shamem jako M0): zasek 11590 04F9077F / 04FF077F, 112C8 001C0911, 11308 00550311; zdravy nativ 027F03BF / 00550304 / 00550304. */
+    {   const uint32_t i1 = U(0x01E8053Cu + 0x10u), j1 = U(0x01E8053Cu + 0x14u);
+        const uint32_t row = (i1 < 7u && j1 < 5u) ? (0x41E4C52Cu + i1 * 0x488u + j1 * 0xE8u) : te2r_row;
+        static const uint8_t o[17] = { 0x00, 0x08, 0x10, 0x14, 0x18, 0x1C, 0x20, 0x24, 0x28, 0x2C, 0x30, 0x34, 0x38, 0x3C, 0x40, 0x44, 0xD0 };
         if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
-        n += snprintf(b + n, sizeof(b) - n, " | te2 %x:", (unsigned)te2r_row);
-        for (int k = 0; k < 17 && n < (int)sizeof(b) - 12; k++) n += snprintf(b + n, sizeof(b) - n, " %x", (unsigned)MEM(te2r_row + o[k])); }
+        n += snprintf(b + n, sizeof(b) - n, " | LCD 11590 %x 112C8 %x 11308 %x", (unsigned)shamem_read(0xC0F11590u), (unsigned)shamem_read(0xC0F112C8u), (unsigned)shamem_read(0xC0F11308u));
+        if (row) { if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
+            n += snprintf(b + n, sizeof(b) - n, " | te2 %x:", (unsigned)row);
+            for (int k = 0; k < 17 && n < (int)sizeof(b) - 12; k++) n += snprintf(b + n, sizeof(b) - n, " %x", (unsigned)MEM(row + o[k])); } }
     #undef U
     if (n > (int)sizeof(b) - 2) n = (int)sizeof(b) - 2;
     b[n++] = '\n';
@@ -9218,9 +9224,10 @@ static void fx8_lad_log(uint32_t now, const char *what, uint32_t p)
 {
     if (!fio_ok()) return;
     FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
-    char b[260]; int n = snprintf(b, sizeof(b), "t=%d FX8 LAD %s | ch5 %x | od konce prehravace %d ms | FIRE v rade %d, patch n %d | 6804 %x disp %d | bounce %d ok %d, stara %d\n",
+    char b[320]; int n = snprintf(b, sizeof(b), "t=%d FX8 LAD %s | ch5 %x | od konce prehravace %d ms | FIRE v rade %d, patch n %d | 6804 %x disp %d | bounce %d ok %d, stara %d | LCD 11590 %x 112C8 %x 11308 %x\n",
                                   (int)now, what, (unsigned)p, fx8_pse ? (int)(now - fx8_pse) : -1, (int)e2f_run, (int)eeko_crop_n, (unsigned)shamem_read(0xC0F06804u),
-                                  display_is_on() ? 1 : 0, (int)fx8_nb, (int)fx8_ok2, (int)fx8_fb);
+                                  display_is_on() ? 1 : 0, (int)fx8_nb, (int)fx8_ok2, (int)fx8_fb,
+                                  (unsigned)shamem_read(0xC0F11590u), (unsigned)shamem_read(0xC0F112C8u), (unsigned)shamem_read(0xC0F11308u));   /* S9: zrcadlo te2 v D-cache EEKO pri ZAPNUTI (hypoteza) */
     FIO_WriteFile(f, b, n); FIO_CloseFile(f);
 }
 static void fx8_step(uint32_t now)
