@@ -2395,6 +2395,13 @@ volatile int crop_33k_top_ap = 0;
  * jiny rezim / x1 / preset OFF ⇒ zpet 0 (= Canon). Po vypinaci nic (lvfix_pwr_ev). Paka crop_33k_h1 (.data, 0 = FX317). */
 volatile int __attribute__((used, section(".data"))) crop_33k_h1 = 1;
 volatile int crop_h1_cur = 0, crop_h1_set = 0, crop_h1_back = 0, crop_h1_skip = 0;
+/* F1 (24.10., memory research_2026_10_24_aabb/ZPRAVA.md §1, §4): AABB v 1x3 FIRE = 2-cyklus DeadLine [R]: VD CBR FF16AB00 nastavi ctx+0x3C, kdyz evfReadOutDone
+ * jeste bezi ⇒ dalsi snimek bez alokace sady pyramidy ⇒ kratsi ⇒ dalsi zase s alokaci (o ~0,25–0,3 ms delsi) ⇒ … (~12 opak./s). Pomale sezeni (typ B: okno +0,15–0,35 ms
+ * ve vsech rezimech [M FX335/FX338/kontrola FX337; 3x3 1,88–1,93 vs 1,68–1,75 ms]) posune konec obsluhy do pasma VD. HEAD1 o N r. pozdeji = rezerva jako FX319 v x5
+ * (HEAD1 je jen casovac preruseni, data nehradluje; nahled bere data od r. ~29). 1x3: ~16,04 us/r. ⇒ 24 r. ≈ +0,385 ms. Paka crop_13_h1 (N, 0 = beze zmeny)
+ * + crop_13_h1ab (1 = ABAB po startech LV v 1x3: liche N, sude 0 — srovnani ramen v jednom sezeni; T2 loguje HEAD1 readback u kazdeho okna). */
+volatile int __attribute__((used, section(".data"))) crop_13_h1 = 24, crop_13_h1ab = 1;
+volatile int crop_13_h1n = 0;   /* seznamu rezimu 1x3 (startu LV) od zapnuti */
 static int h1_want = -1;   /* tento seznam engio: -1 = bez 6800, jinak cilovy radek HEAD1 */
 extern volatile uint32_t __attribute__((weak)) lvfix_pwr_ev;   /* lvfix: 1. udalost vypinace */
 static void h1_put(int v)   /* jen z engio_write_hook */
@@ -2550,6 +2557,8 @@ static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
             *(buf+1) = new;
         }
     }
+    if (has6804 && h1_want < 0 && crop_preset == CROP_PRESET_1x3 && crop_13_h1 > 0) {   /* F1: seznam rezimu 1x3 (start LV) */
+        crop_13_h1n++; h1_want = (crop_13_h1ab && !(crop_13_h1n & 1)) ? 0 : crop_13_h1; }
     if (h1_want >= 0) h1_put(h1_want);   /* FX319 H1: seznam s 6800 (x5) — HEAD1 = posun OB (nebo 0) */
     else if (has6804) h1_put(0);
 }

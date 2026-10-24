@@ -3893,6 +3893,7 @@ static uint16_t ow_r[16][4], ow_snap[16][4];
  * (FX272 [M] ABAB: ON 0,55 opak. pyramidy/s vs OFF 7–11/s); mimo 1x3 / za REC / v menu crop_aclive = 0 (= FX251). Za kazdou 20s fazi: sekundy, opakovani
  * pyramidy, oken > 2,7 ms, max okna, zasahy / plne vypocty / neshody kontroly + duvody plnych vypoctu (CC1) ⇒ LVR (posl. 12) + BOOTFIX po parech. */
 extern volatile int crop_aclive __attribute__((weak));
+extern volatile int crop_13_h1 __attribute__((weak)), crop_13_h1ab __attribute__((weak));   /* crop_rec F1 (jen do KONFIG) */
 extern volatile uint32_t crop_ac_lhit __attribute__((weak)), crop_ac_lmiss __attribute__((weak)), crop_ac_mism __attribute__((weak));
 extern volatile uint32_t crop_ac_mnew __attribute__((weak)), crop_ac_mfull __attribute__((weak)), crop_ac_mchg __attribute__((weak)), crop_ac_mlong __attribute__((weak)), crop_ac_fl __attribute__((weak));
 #define CM_PH_S 20u
@@ -8903,6 +8904,8 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX99 cardguard %d okno %d", DBG(DBG_CARDGRD) ? 1 : 0, (int)fx_cg_window);
     if (r > n - 1) r = n - 1;
+    r += snprintf(b + r, n - r, " | F1 HEAD1 1x3 %d r. ABAB %d (crop_rec)", &crop_13_h1 ? crop_13_h1 : -1, &crop_13_h1ab ? crop_13_h1ab : -1);
+    if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX170 a1 automat %d settle %d ms tester autostart %d FX295 ceka na RAW %d (FX297 2 = soubezne) FX296 kryt %d FX297 PLAY bez stopu a1 %d FX298 settle ABAB 400 %d", (int)a1a_en, (int)a1a_settle, (int)x5at_autoen, (int)a1a_rawg, (int)a1c_on, (int)a1k_play, (int)a1a_sab);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX171 F10 crop_f10 %d (crop_rec %d)", &crop_f10 ? crop_f10 : -1, &crop_f10 ? 1 : 0);
@@ -9176,6 +9179,12 @@ static void fx17_write(uint32_t now)
  * [M FX336/FX337: 2×/T2 (krok 19 + zaverecny navrat) vyreseno bounce, zadna pojistka, konec bez mixeru, bez ERR70] ⇒ pevne (paka zrusena). */
 #define FX8_OK2_MS  8000u   /* stupen 2: tak dlouho po bounce bez noveho zaseku = vyreseno (bounce ~1–2 s + 6 s provozu) */
 #define FX8_NB      3u      /* strop reinitu s patchem za zapnuti (ochrana pred smyckou) */
+/* LAD-OFF (24.10., FX338 [M] T2 krok 11: 1x3 4.1K → 3x3 ⇒ patch vypnut ~1,7 s po startu LV v nativu (FX40 duvod 1) ⇒ zobrazovany buffer 0 zmen za 12 s,
+ * user: spodni pulka sum, stoji az do REC; 5/6 behu T2) = zrcadlo zaseku po ZAPNUTI patche (DEAD END 29) ⇒ ch5 v nativnim x1 do FX8_OFFWIN_MS po vypnuti stoji
+ * FX8_OFFN tiku (5/s) ⇒ jeden lv_bounce (init EEKO uz bez patche). */
+#define FX8_OFFWIN_MS 15000u
+#define FX8_OFFN      7u   /* ~1,4 s (v nativu ch5 jinak meni buffer kazdy snimek [M FX337: 77–150 zmen / okno]) */
+static uint32_t fx8_offw = 0, fx8_offb = 0;
 static uint32_t fx8_st = 0, fx8_t = 0, fx8_nb = 0, fx8_ok2 = 0, fx8_fb = 0, fx8_pse = 0, ps_was = 0, fx17s_done = 0;   /* fx8_st 0 klid, 2 po bounce s patchem */
 static void fx8_lad_log(uint32_t now, const char *what, uint32_t p)
 {
@@ -9212,7 +9221,19 @@ static void fx8_step(uint32_t now)
     }
     if (ps.on) fx8_pse = 0u; else if (ps_was) fx8_pse = now | 1u;   /* LAD: konec sezeni prehravace (do logu) */
     ps_was = ps.on ? 1u : 0u;
-    if (!eeko_crop_on) { same = 0; fx8_st = 0u; return; }
+    if (!eeko_crop_on) {   /* LAD-OFF: zasek LCD po VYPNUTI patche v nativnim x1 (1x3 → 3x3) */
+        fx8_st = 0u;
+        if (fx40_n != fx8_offw && now - fx40_t < FX8_OFFWIN_MS && !fx_pwr_ev && lv && !LV_PAUSED && lv_dispsize == 1 && !gui_menu_shown() && !ps.on && !RECORDING && display_is_on()) {
+            const uint32_t p = MEM(0xC0F04508u);
+            if (p == lp) same++; else same = 0;
+            lp = p;
+            if (same >= FX8_OFFN) { same = 0; fx8_offw = fx40_n; fx8_offb++;
+                if (fio_ok()) { FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { char b[160]; int n = snprintf(b, sizeof(b), "t=%d FX8 LAD-OFF: po vypnuti patche (FX40 #%d pred %d ms, duvod %d) ch5 %x stoji ⇒ lv_bounce #%d | 6804 %x\n",
+                    (int)now, (int)fx40_n, (int)(now - fx40_t), (int)fx40_why, (unsigned)p, (int)fx8_offb, (unsigned)shamem_read(0xC0F06804u)); FIO_WriteFile(f, b, n); FIO_CloseFile(f); } }
+                lv_bounce(); }
+        } else same = 0;
+        return;
+    }
     if (!fx17_t0) fx17_t0 = now ? now : 1u;
     if (!fx17_have && now - fx17_t0 > 15000u && lv && !LV_PAUSED) fx17_snap(now, 0);
     if (ml_shutdown_requested || (FX8_SRC && lv_dispsize != 1)) { if (eeko_crop_on) fx40_why = ml_shutdown_requested ? 6u : 40u + (uint32_t)lv_dispsize; eeko_crop_patch(0); same = 0; return; }
