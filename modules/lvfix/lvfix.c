@@ -9180,7 +9180,7 @@ static void fx17_write(uint32_t now)
  * [M FX336/FX337: 2×/T2 (krok 19 + zaverecny navrat) vyreseno bounce, zadna pojistka, konec bez mixeru, bez ERR70] ⇒ pevne (paka zrusena). */
 #define FX8_OK2_MS  8000u   /* stupen 2: tak dlouho po bounce bez noveho zaseku = vyreseno (bounce ~1–2 s + 6 s provozu) */
 #define FX8_NB      3u      /* strop reinitu s patchem za zapnuti (ochrana pred smyckou) */
-/* LAD-OFF (24.10., FX338 [M] T2 krok 11: 1x3 4.1K → 3x3 ⇒ patch vypnut ~1,7 s po startu LV v nativu (FX40 duvod 1) ⇒ zobrazovany buffer 0 zmen za 12 s,
+/* LAD-OFF (24.10., FX338 [M] T2 krok 11: 1x3 4.1K → 3x3 ⇒ patch vypnut (FX40 duvod 1) ~100 ms PRED zoom bounce prepnuti [M FX339 BOOTFIX; „1,7 s po startu“ ❌] ⇒ zobrazovany buffer 0 zmen za 12 s,
  * user: spodni pulka sum, stoji az do REC; 5/6 behu T2) = zrcadlo zaseku po ZAPNUTI patche (DEAD END 29) ⇒ ch5 v nativnim x1 do FX8_OFFWIN_MS po vypnuti stoji
  * FX8_OFFN tiku (5/s) ⇒ jeden lv_bounce (init EEKO uz bez patche). */
 #define FX8_OFFWIN_MS 15000u
