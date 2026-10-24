@@ -4691,6 +4691,23 @@ static void r5w_tick(int last_expiry, void *priv)   /* FX238: snimek B (3 ms po 
     r5w[r5w_k][13] = b[2]; r5w[r5w_k][14] = b[5]; r5w[r5w_k][15] = b[1] | (b[4] << 1) | (b[7] << 2);
     r5w_k = R5W_N;   /* B hotov */
 }
+/* CB1 (24.10., FX335 [M] T2 krok 34 3K 16:9 Full klip 7): 1 pozdni komprese (#4) ⇒ od #10 ch4 ve STOP nedopsany (c4 1755..1822 < 1846) 89/99 STOPu ⇒ ES nezbroji
+ * (ch4 bezi, es_busy 76), slurp ML ceka 2 ms (FX236) ⇒ ch4 zbrojen az po startu proudu ⇒ dalsi snimek zase neuplny = RETEZ do konce klipu ⇒ 52× Compression -3
+ * ⇒ ASSERT mlv_lite 3067. 3.3K 16:9 (klip ES2) retez prerusuje ES2b; ostatni Full REC (3K/2.8K/2.5K 16:9, 2.39/2.35, 3.5K) jistic nemely.
+ * Normalne je ch4 ve STOP dopsany (FX333 [M] 0/101) ⇒ zasah jen pri poruse. Paka cb1_on (.data). */
+static volatile uint32_t __attribute__((used, section(".data"))) cb1_on = 1;
+static volatile uint32_t cb1_n = 0, cb1_ab = 0, cb1_f = 0, cb1_mv = 0;
+/* ES2b / CB1: ch4 ve STOP jeste bezi ⇒ dopisuje-li zbytek radku, nechat (max 300 us, stani 50 us); stoji-li, proud skoncil a ch4 ceka na radky dalsiho snimku
+ * ⇒ cisty abort hned (jako FX272), at ES / slurp ML zbroji dalsi snimek vcas. Vraci 0 = dopsal / nebezi, 1 = abort, 2 = abort nezabral do 200 us. */
+static uint32_t c4_stop_abort(uint32_t t0, volatile uint32_t *mv)
+{
+    uint32_t lp = MEM(0xC0F04408u), tl = t0, now = t0;
+    while (MEM(0xC0F04400u) & 1u) { now = (uint32_t)get_us_clock(); const uint32_t q = MEM(0xC0F04408u); if (q != lp) { lp = q; tl = now; (*mv)++; } else if (now - tl > 50u || now - t0 > 300u) break; }
+    if (!(MEM(0xC0F04400u) & 1u)) return 0u;
+    AbortEDmac(4u);
+    const uint32_t ta = (uint32_t)get_us_clock(); while ((MEM(0xC0F04400u) & 1u) && ((uint32_t)get_us_clock() - ta) < 200u) { }
+    return (MEM(0xC0F04400u) & 1u) ? 2u : 1u;
+}
 static void sw_stop_wait(uint32_t *b)
 {
     if (RECORDING && (((uint32_t)b) & 0x0FFFFFFFu) == (0xFF95FD6Cu & 0x0FFFFFFFu)) {   /* R0: STOP x5 za REC (pasivne, 3 cteni) */
@@ -4706,12 +4723,9 @@ static void sw_stop_wait(uint32_t *b)
             const uint32_t armed = es2_tarm ? 1u : 0u;   /* ES2 zbrojil dalsi snimek pred timto STOPem ⇒ bezici ch4 = ceka na novy proud (OK) */
             if (es2_tarm) { const int32_t dt = (int32_t)(es2_tarm - r0_tstop); es2_dtn++; if (dt < es2_dtmin) es2_dtmin = dt; if (dt > es2_dtmax) es2_dtmax = dt; es2_tarm = 0; }
             if (run && !armed) {   /* ES2b: ch4 pri STOP jeste pise snimek zbrojeny pozde (ES/slurp ML) = neuplny ⇒ kaskada by pokracovala */
-                uint32_t lp = MEM(0xC0F04408u), tl = r0_tstop, now = r0_tstop;
-                while (MEM(0xC0F04400u) & 1u) { now = (uint32_t)get_us_clock(); const uint32_t q = MEM(0xC0F04408u); if (q != lp) { lp = q; tl = now; es2_ab_mv++; } else if (now - tl > 50u || now - r0_tstop > 300u) break; }   /* dotece-li (zbytek radku), nechat */
-                if (MEM(0xC0F04400u) & 1u) {   /* stoji ⇒ proud skoncil, ch4 ceka na radky dalsiho snimku ⇒ cisty abort (jako FX272, jen hned) */
-                    AbortEDmac(4u); es2_ab_n++;
-                    const uint32_t ta = (uint32_t)get_us_clock(); while ((MEM(0xC0F04400u) & 1u) && ((uint32_t)get_us_clock() - ta) < 200u) { }
-                    if (MEM(0xC0F04400u) & 1u) es2_ab_f++;
+                const uint32_t ab = c4_stop_abort(r0_tstop, &es2_ab_mv);
+                if (ab) {   /* stoji ⇒ proud skoncil ⇒ abort hned */
+                    es2_ab_n++; if (ab == 2u) es2_ab_f++;
                     r5_skipn = 1u; es2_skrd_n++;   /* FX306: neuplny snimek nikdy do nahledu */
                     if (es2_pk_n < 4u) es2_rsample(es2_pk[es2_pk_n++], sw_dst4, (int32_t)r);   /* FX306 pasivne: kde chybi radky */
                     { const r5t_t *pe = r5_trc(); const int32_t hw = (pe && pe->hw != 0xFFFFu) ? (int32_t)pe->hw : -1; if (hw >= 480) es2_pc_late++;   /* FX326: RD intervalu, ktery predchazel */
@@ -4719,6 +4733,11 @@ static void sw_stop_wait(uint32_t *b)
                 }
             }
             else if (armed && !es2_ref_ok && r0_n > 5u && es2_done_dst) { es2_ref_req = es2_done_dst; es2_ref_ok = 1u; }   /* FX306: reference = cely snimek; FX316: ~80 necachovanych cteni az po kopii R (mimo okno ISR→START) */
+        }
+        if (cb1_on && r5_keep && !es2_act && run && !fx_pwr_ev) {   /* CB1: ostatni Full REC — retez neuplnych snimku prerusit jako ES2b (pred ES nize) */
+            cb1_n++;
+            const uint32_t ab = c4_stop_abort(r0_tstop, &cb1_mv);
+            if (ab) { cb1_ab++; if (ab == 2u) cb1_f++; r5_skipn = 1u; }   /* neuplny snimek ne do nahledu */
         }
         if (r5_keep && &mlvl_ttl[0] != 0 && mlvl_ttl[0] && r0_tstop - mlvl_ttl[1] > 36000u && r5w_n < R5W_N && mlvl_ttl[3] != r5w_id && !fx_pwr_ev) {   /* FX238 hlidac TTL */
             const uint32_t k = r5w_n++; r5w_id = mlvl_ttl[3]; r5w_snap((uint32_t *)r5w[k], mlvl_ttl[1]); r5w_k = k;
@@ -8880,7 +8899,7 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX99 cardguard %d okno %d", DBG(DBG_CARDGRD) ? 1 : 0, (int)fx_cg_window);
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | FX8 LAD %d (zebrik misto okamzite pojistky)", (int)fx8_lad);
+    r += snprintf(b + r, n - r, " | FX8 LAD %d (zebrik misto okamzite pojistky) | CB1 %d (retez neuplnych snimku za Full REC)", (int)fx8_lad, (int)cb1_on);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX170 a1 automat %d settle %d ms tester autostart %d FX295 ceka na RAW %d (FX297 2 = soubezne) FX296 kryt %d FX297 PLAY bez stopu a1 %d FX298 settle ABAB 400 %d", (int)a1a_en, (int)a1a_settle, (int)x5at_autoen, (int)a1a_rawg, (int)a1c_on, (int)a1k_play, (int)a1a_sab);
     if (r > n - 1) r = n - 1;
@@ -9150,27 +9169,20 @@ static void fx17_write(uint32_t now)
 /* FX8 LAD (24.10., T2 FX331–FX333 [M] 3/3): po sezeni prehravace 1x1 (krok 19) se LV vrati do 1x3, patch se znovu aplikuje (n 2) a ch5 stoji
  * 2 s (b546800 / 715e000) ⇒ pojistka ⇒ lepivy fx8_off ⇒ kazdy dalsi 1x3 bez patche = „mixer“ (user: na konci T2 obraz slozeny spatne) a po vypnuti ERR70.
  * Historie: 4/4 zaseky po prehravaci, ~20 jinych reaplikaci od 15.10. bez zaseku; patch kodu EEKO za behu je bezpecny jen pri resetu EEKO (DEAD END 29).
- * ⇒ zebrik misto okamzite pojistky: 1) FX8_WAIT_MS cekat, zda se ch5 rozjede sam (mereni prirozene osy), 2) lv_bounce S PATCHEM (init EEKO jako pri bootu),
- * 3) teprve zasek i potom (nebo strop FX8_NB bounce za zapnuti) ⇒ puvodni pojistka. Paka fx8_lad (.data), 0 = FX8 jako drive. */
+ * ⇒ zebrik misto okamzite pojistky: 1) zasek ch5 2 s ⇒ lv_bounce S PATCHEM (init EEKO jako pri bootu), 2) zasek i potom (nebo strop FX8_NB bounce
+ * za zapnuti) ⇒ puvodni pojistka. FX335 [M]: samovolny rozjezd za 4 s cekani 0/1 (historie 0/4) ⇒ cekani zruseno (jen prodluzovalo zasek). Paka fx8_lad (.data). */
 static volatile uint32_t __attribute__((used, section(".data"))) fx8_lad = 1;
-#define FX8_WAIT_MS 4000u   /* stupen 1: po detekci (ch5 2 s stoji) jeste 4 s cekat ⇒ celkem ~6 s zaseku pred reinitem */
 #define FX8_OK2_MS  8000u   /* stupen 2: tak dlouho po bounce bez noveho zaseku = vyreseno (bounce ~1–2 s + 6 s provozu) */
 #define FX8_NB      3u      /* strop reinitu s patchem za zapnuti (ochrana pred smyckou) */
-static uint32_t fx8_st = 0, fx8_t = 0, fx8_mv = 0, fx8_nb = 0, fx8_n1 = 0, fx8_ok1 = 0, fx8_ok2 = 0, fx8_fb = 0, fx8_pse = 0, ps_was = 0, fx17s_done = 0;
+static uint32_t fx8_st = 0, fx8_t = 0, fx8_nb = 0, fx8_ok2 = 0, fx8_fb = 0, fx8_pse = 0, ps_was = 0, fx17s_done = 0;   /* fx8_st 0 klid, 2 po bounce s patchem */
 static void fx8_lad_log(uint32_t now, const char *what, uint32_t p)
 {
     if (!fio_ok()) return;
     FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
-    char b[260]; int n = snprintf(b, sizeof(b), "t=%d FX8 LAD %s | ch5 %x | od konce prehravace %d ms | FIRE v rade %d, patch n %d | 6804 %x disp %d | stupen1 %d samo %d, bounce %d ok %d, stara %d\n",
+    char b[260]; int n = snprintf(b, sizeof(b), "t=%d FX8 LAD %s | ch5 %x | od konce prehravace %d ms | FIRE v rade %d, patch n %d | 6804 %x disp %d | bounce %d ok %d, stara %d\n",
                                   (int)now, what, (unsigned)p, fx8_pse ? (int)(now - fx8_pse) : -1, (int)e2f_run, (int)eeko_crop_n, (unsigned)shamem_read(0xC0F06804u),
-                                  display_is_on() ? 1 : 0, (int)fx8_n1, (int)fx8_ok1, (int)fx8_nb, (int)fx8_ok2, (int)fx8_fb);
+                                  display_is_on() ? 1 : 0, (int)fx8_nb, (int)fx8_ok2, (int)fx8_fb);
     FIO_WriteFile(f, b, n); FIO_CloseFile(f);
-}
-static void fx8_lad_ok(uint32_t now, uint32_t k, uint32_t p)   /* ch5 se rozjel (k 1 sam / 2 po bounce s patchem) */
-{
-    if (k == 1u) fx8_ok1++; else fx8_ok2++;
-    fx8_lad_log(now, k == 1u ? "VYRESENO: ch5 se rozjel sam" : "VYRESENO: po bounce s patchem bez zaseku", p);
-    fx8_st = 0u;
 }
 static void fx8_step(uint32_t now)
 {
@@ -9208,14 +9220,9 @@ static void fx8_step(uint32_t now)
     if (lv_dispsize != 1) { same = 0; return; }   /* FX9: i pri vypinani */
     if (!lv || LV_PAUSED || gui_menu_shown()) { same = 0; return; }
     uint32_t p = MEM(0xC0F04508u);
-    if (p == lp) same++; else { same = 0; if (fx8_st == 1u && ++fx8_mv >= 5u) fx8_lad_ok(now, 1u, p); }   /* rozjezd = >= 5 zmen ch5 (ne jeden zabloudily snimek) */
+    if (p == lp) same++; else same = 0;
     lp = p;
-    if (fx8_st == 2u && now - fx8_t >= FX8_OK2_MS) fx8_lad_ok(now, 2u, p);   /* LAD: po bounce s patchem FX8_OK2_MS bez noveho zaseku = vyreseno */
-    if (fx8_st == 1u && now - fx8_t >= FX8_WAIT_MS && !fx_pwr_ev) {   /* LAD stupen 2: sam se nerozjel ⇒ reinit LV S PATCHEM (EEKO si ho nacte pri initu jako pri bootu, DEAD END 29) */
-        fx8_st = 2u; fx8_t = now; fx8_nb++; same = 0;
-        fx8_lad_log(now, "stupen 2: sam se nerozjel ⇒ lv_bounce S PATCHEM", p);
-        lv_bounce(); return;
-    }
+    if (fx8_st == 2u && now - fx8_t >= FX8_OK2_MS) { fx8_ok2++; fx8_lad_log(now, "VYRESENO: po bounce s patchem bez zaseku", p); fx8_st = 0u; }   /* LAD: FX8_OK2_MS bez noveho zaseku */
     if (same < 10u) return;
     same = 0;
     if (ps.on) {   /* FX304 [M r4ob2 t=179369, okno24 t=354533]: obe zasahy pojistky padly do sezeni prehravace (displej drzi prehravac, ch5 smi stat) ⇒ lepivy fx8_off
@@ -9224,16 +9231,15 @@ static void fx8_step(uint32_t now)
         if (fio_ok()) { FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { char b[120]; int n = snprintf(b, sizeof(b), "t=%d FX304 FX8 pojistka v prehravaci potlacena #%d (ch5 %x stoji 2 s)\n", (int)now, (int)fx8_psn, (unsigned)p); FIO_WriteFile(f, b, n); FIO_CloseFile(f); } }
         return;
     }
-    if (fx8_lad && !fx_pwr_ev) {   /* LAD: zasek mimo prehravac ⇒ nejdriv merit samovolny rozjezd, pak reinit s patchem; stara pojistka az kdyz ani to */
-        if (fx8_st == 1u) return;   /* uz cekame (stupen 2 resi cas vyse) */
+    if (fx8_lad && !fx_pwr_ev) {   /* LAD: zasek mimo prehravac ⇒ reinit LV S PATCHEM (EEKO si ho nacte pri initu jako pri bootu, DEAD END 29); stara pojistka az kdyz ani to */
         if (fx8_st == 0u && fx8_nb < FX8_NB) {
-            fx8_st = 1u; fx8_t = now; fx8_n1++; fx8_mv = 0u;
+            fx8_st = 2u; fx8_t = now; fx8_nb++;
             if (fx17_done && !fx17s_done) { fx17s_done = 1u; fx17_have = 0; fx17_done = 0; }   /* FX17 jednou i pro zasek (ZDRAVY 15 s ho po bootu spotreboval) */
             if (!fx17_have) fx17_snap(now, 1);
-            fx8_lad_log(now, "stupen 1: ch5 stoji 2 s ⇒ cekam na samovolny rozjezd", p);
-            return;
+            fx8_lad_log(now, "ch5 stoji 2 s ⇒ lv_bounce S PATCHEM", p);
+            lv_bounce(); return;
         }
-        fx8_lad_log(now, fx8_st == 2u ? "stupen 3: zasek i po bounce s patchem ⇒ stara pojistka" : "stupen 3: strop bounce ⇒ stara pojistka", p);
+        fx8_lad_log(now, fx8_st == 2u ? "zasek i po bounce s patchem ⇒ stara pojistka" : "strop bounce ⇒ stara pojistka", p);
         fx8_fb++;
     }
     fx8_st = 0u;
@@ -12078,6 +12084,7 @@ static void r0_rec_cbr(uint32_t ev, void *ctx, void *hdr)   /* MLV_REC_EVENT_PRE
         r0_keepm = (np ? 1u : 0u) | (r5_on ? 0u : 2u) | (a1a_st == A1A_ON ? 0u : 4u) | (R5_SET(x5a1_wt) ? 0u : 8u) | (x5_act() == x5a1_wt ? 0u : 16u) | (o4_cur == 1u ? 0u : 32u) | (x5a1_on ? 0u : 64u) | (keep ? 0x100u : 0u);
         r0_ka1 = (a1a_st == A1A_ON) ? (int32_t)(t0 - a1a_t0) : -1;   /* FX309 (C F2): ms od A1 ON pri PREPARING */   /* FX237: + 1643 */   /* FX232 R5: O4 bezi dal */
         es_arm = 0; es_skip = 0; es_flow = 0; es_lost = 0; es_mis = 0; es_mab = 0; es_busy = 0; es_tmin = 0; es_tmax = 0; es_dst = 0;   /* FX246 */
+        cb1_n = 0; cb1_ab = 0; cb1_f = 0; cb1_mv = 0;   /* CB1 */
         es2_n = 0; es2_late = 0; es2_nov = 0; es2_busy = 0; es2_reg = 0; es2_nd0 = 0; es2_vsn = 0xFFFFFFFFu; es2_tarm = 0; es2_dtn = 0; es2_dtmin = 0; es2_dtmax = 0; es2_ab_n = 0; es2_ab_f = 0; es2_ab_mv = 0; es2_tisr = 0; r5_rdlate_n = 0;   /* FX301; FX303; FX304 */
         es2_ivn = 0; es2_ivbad = 0; es2_tprev = 0; es2_ivmin = 0; es2_ivmax = 0;
         r5_dl = 0; r5_tc = 0; r5_rmstops = 0; r5_res = 0; r5_eng = 0; r5w_n = 0; r5w_id = 0xFFFFFFFFu; r5w_k = R5W_N; r5_xoffn = 0; r5_skipn = 0; r5_lskip = 0; r5_rbskip = 0; r5_ttlstop = 0; r5_ttlq[0] = r5_ttlq[1] = r5_ttlq[2] = r5_ttlq[3] = 0; r5_dlremax = 0; r5_dlstop = 0; r5_dlrd = 0; r5_gn = 0; r5_gs = 0; r5_gmax = 0; r5_g1 = 0; r5_cpend = 0; r5_tfl = 0; r5_sw = 0; r5_c4w = 0; r5_c4wsum = 0; r5_c4wmax = 0; r5_c4wto = 0; r5_c4abn = 0; r5_c4abf = 0; r5_tw = 0; r5_twmax = 0; r5_rdskip = 0; r5_bufskip = 0; r5_tear = 0; r5_tear_st = 0; r5_ttlp = 0; r5_trn = 0; r5_rdgive = 0; r5_dlgive = 0; r5_srcn = 0; r5_srcno = 0; r5_ch4 = 0; r5_v1 = 0; r5_twait = 0; r5cp_n = 0; r5cp_busy = 0;
@@ -12165,8 +12172,8 @@ static void r0_log(uint32_t now)   /* 1 radek po klipu 1x1 (rl_task, mimo REC a 
         if (m > (int)sizeof(h3) - 1) m = (int)sizeof(h3) - 1;
         f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, h3, (size_t)m); FIO_CloseFile(f); } }
     {   static char e[380];   /* FX246 ES; FX272 abort ch4 */
-        int m = snprintf(e, sizeof(e), "  ES early slurp: paka %d brana %d ret %d site %x | zbrojeno ve STOP %d (%d..%d us po STOP), ch4 jeste bezel %d | slurp ML preskocen %d, z toho proud uz tekl %d | ztraceno %d, jiny cil %d (abort %d) | termin min %d us | FX272 ch4 abort po cekani %d nezabral %d (paka %d)\n",
-                     (int)r5_es, (int)es_ok, es_ret, (unsigned)es_site, (int)es_arm, (int)es_tmin, (int)es_tmax, (int)es_busy, (int)es_skip, (int)es_flow, (int)es_lost, (int)es_mis, (int)es_mab, (int)r5_dlmin, (int)r5_c4abn, (int)r5_c4abf, (int)r5_c4ab);
+        int m = snprintf(e, sizeof(e), "  ES early slurp: paka %d brana %d ret %d site %x | zbrojeno ve STOP %d (%d..%d us po STOP), ch4 jeste bezel %d | slurp ML preskocen %d, z toho proud uz tekl %d | ztraceno %d, jiny cil %d (abort %d) | termin min %d us | FX272 ch4 abort po cekani %d nezabral %d (paka %d) | CB1 ch4 ve STOP bezel %d, abort %d nezabral %d dotekl %d (paka %d)\n",
+                     (int)r5_es, (int)es_ok, es_ret, (unsigned)es_site, (int)es_arm, (int)es_tmin, (int)es_tmax, (int)es_busy, (int)es_skip, (int)es_flow, (int)es_lost, (int)es_mis, (int)es_mab, (int)r5_dlmin, (int)r5_c4abn, (int)r5_c4abf, (int)r5_c4ab, (int)cb1_n, (int)cb1_ab, (int)cb1_f, (int)cb1_mv, (int)cb1_on);
         if (m > (int)sizeof(e) - 1) m = (int)sizeof(e) - 1;
         f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, e, (size_t)m); FIO_CloseFile(f); } }
     if (&mlvl_wr[0] != 0) {   static char w4[520];   /* FX310: 300 nestacilo (FX309 usekly konec radku) */   /* FX304: zapis na karty za klip (mlv_lite vlakno 0 CF, 1 SD) — rychlost ve FIO_WriteFile a cas mimo zapis */

@@ -162,6 +162,7 @@ extern const char * __attribute__((weak)) crop_mood_p11_name(int i);   /* T2v8: 
 extern int __attribute__((weak)) crop_mood_p11_eff(void);              /* T2v10: crop_rec — efektivni preset 1x1 (-1 = LV neni 1x1); p11_now zna jen sady prehravace (FX331 [M] K9 ⇒ -1) */
 extern int __attribute__((weak)) crop_x5_w;                             /* T2v10: crop_rec — aplikovana sada nahledu 1x1 (jen log) */
 extern volatile uint32_t __attribute__((weak)) lvfix_pwr_ev;            /* T2v11: lvfix — vypinac ⇒ ani OSD (pravidlo 1) */
+extern volatile uint32_t __attribute__((weak)) mlvl_tc[16];             /* T2v12: mlv_lite — [14] chyb komprese za REC klipu (nuluje PREPARING) */
 extern int display_is_on(void);
 /* T2v11 OSD (user 24.10. „neukazuje se zluty stav kolik z kolika, kolikaty record to bude“; feedback_tester_stav_na_displeji): 2 radky nahore —
  * zlute krok N/M + REC k/n + cas, rezim + akce; po konci 60 s zelene HOTOVO / cervene STOP. Jen BMP (mereni LCD cte YUV), kresli se max 1×/s nebo pri zmene. */
@@ -240,8 +241,8 @@ static int pfile_emerg(int p)
 /* ── verdikt useku prehravani z rozdilu stavu (s0 = po rozjezdu, s1 = po SEG_MS) ── */
 enum { F_START = 1, F_FEWDEC = 2, F_DECERR = 4, F_RAW0 = 8, F_LCDBLACK = 16, F_NOSAMP = 32, F_EMERG = 64, F_END = 128, F_SAMESZ = 256, F_NOCLIP = 512, F_REC = 1024, F_FILE = 2048,
        F_MODE = 4096, F_LVFPS = 8192, F_LVLAG = 16384, F_LVFZ = 32768, F_LVOFF = 65536, F_LCDSTILL = 131072, F_FRAMES = 262144, F_MENU = 524288,
-       F_SDPART = 1048576 };
-#define F_N 21
+       F_SDPART = 1048576, F_CERR = 2097152 };
+#define F_N 22
 static void seg_eval(int k, int fail_start)
 {
     uint32_t dn = s1.dec_ok - s0.dec_ok, db = s1.dec_bad - s0.dec_bad, pn = s1.pb2_n - s0.pb2_n;
@@ -286,7 +287,8 @@ static void reasons(int bad, char *o, int n)
                                          "NOUZOVY UKLID", "LV se nevratilo", "vsechny snimky stejne velke (prazdny klip)", "novy klip nevznikl", "REC selhal",
                                          "soubor klipu nejde precist", "rezim LV se neprepnul / zmenil", "LV vynechava snimky (sw/full/lcd < 20/s)",
                                          "LV opakuje snimky (pyramida / HeadError+DeadLine)", "LV zamrzle", "LV neni / pauza", "LCD obraz stoji",
-                                         "klipu chybi snimky", "ML menu se neotevrelo / nezavrelo", "SD cast klipu (.M00) chybi nebo je prazdna (spanning)" };
+                                         "klipu chybi snimky", "ML menu se neotevrelo / nezavrelo", "SD cast klipu (.M00) chybi nebo je prazdna (spanning)",
+                                         "chyby komprese za REC (rozbite snimky)" };
     int m = 0; o[0] = 0;
     for (int i = 0; i < F_N; i++) if (bad & (1 << i)) m += snprintf(o + m, n - m, "%s%s", m ? ", " : "", nm[i]);
 }
@@ -564,11 +566,13 @@ static void t0_tick(uint32_t now)
         if (chk_err || chk_n < 5u) step_bad |= F_FILE;
         if (empty) step_bad |= F_SAMESZ;
         if (!chk_err && chk_n >= 5u && (few || gaps)) step_bad |= F_FRAMES;
-        t0_log("   KONTROLA %s %dx%d%s cerna %d: bloku %d, VIDF A %d%s (ocekavano ~%d za %d ms), cisla %d..%d (mezer %d), velikosti %d..%d B, ruznych %d%s ⇒ %s\n",
+        const int cerr = &mlvl_tc[0] ? (int)mlvl_tc[14] : -1;   /* T2v12 (FX335 [M] krok 34: klip s 52× Compression -3 = ASSERT, KONTROLA ho vzala jako PLNY) */
+        if (cerr > 0) step_bad |= F_CERR;
+        t0_log("   KONTROLA %s %dx%d%s cerna %d: bloku %d, VIDF A %d%s (ocekavano ~%d za %d ms), cisla %d..%d (mezer %d), velikosti %d..%d B, ruznych %d%s, chyb komprese %d ⇒ %s\n",
                chk_clip.name, (int)chk_clip.W, (int)chk_clip.H, spn ? " +SD(cfg)" : "", (int)chk_clip.black, (int)chk_blocks, (int)chk_nA, spn ? " (SD necteno, odhad celkem = max cislo + 1)" : "",
                (int)expf, (int)rec_len, chk_n ? (int)chk_fnmin : 0, (int)chk_fnmax, (int)gaps, (int)chk_min, (int)chk_max, chk_distinct,
-               chk_err == 1 ? ", soubor nejde otevrit" : chk_err == 2 ? ", vadny blok" : "",
-               chk_err || chk_n < 5u ? "CHYBA (nejde precist)" : empty ? "PRAZDNY (5 b/px)" : few ? "CHYBI SNIMKY (malo)" : gaps ? "CHYBI SNIMKY (mezery)" : "PLNY");
+               chk_err == 1 ? ", soubor nejde otevrit" : chk_err == 2 ? ", vadny blok" : "", cerr,
+               chk_err || chk_n < 5u ? "CHYBA (nejde precist)" : empty ? "PRAZDNY (5 b/px)" : cerr > 0 ? "ROZBITY (chyby komprese)" : few ? "CHYBI SNIMKY (malo)" : gaps ? "CHYBI SNIMKY (mezery)" : "PLNY");
         act_next(now); return; }
     case ST_MODE: {   /* T2: prepnuti rezimu bezi v uloze lvplay */
         int busy, r, hz; uint32_t ms; T->lv_goto_stat(&busy, &r, &hz, &ms);
