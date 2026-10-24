@@ -422,6 +422,9 @@ volatile uint32_t mlvl_tc[16] = { 0 };
  * [2] bity stavu (prev ^ cur) posledni realokace ze zmeny stavu, [3] uvolneni po REC, [4] uvolneni pri RAW vyp, [5] obnova bez pameti v klidu,
  * [6] REC bez bufferu ⇒ realokace pri startu, [7] REC odmitnut (ani pak pamet), [8]/[9] shoot/SRM MB pri poslednim startu REC, [10] ted drzi (1 shoot | 2 SRM — cte lvplay pri sve alokaci). Kumulativni od zapnuti. */
 volatile uint32_t mlvl_mem[11] = { 0 };
+/* lvfix BLK1 (24.10.): cerna klipu ve 14 b — [0] zmerena raw.c pri startu REC, [1] zapsana do RAWI, [2] nahrazeno pevnou (kumulativni od zapnuti) */
+volatile uint32_t mlvl_blk[3] = { 0 };
+#define BLACK14_5D3 2047   /* = raw.c BLACK_LEVEL (EVF_STATE: 60D a novejsi maji pevnou cernou) */
 static void mlvl_tc_note(uint32_t us, int sz)
 {
     if (RAW_IS_IDLE) { mlvl_tc[0]++; mlvl_tc[1] = us; if (!mlvl_tc[2] || us < mlvl_tc[2]) mlvl_tc[2] = us; if (us > mlvl_tc[3]) mlvl_tc[3] = us; mlvl_tc[13] = sz > 0 ? (uint32_t)sz : 0; return; }
@@ -433,6 +436,7 @@ static void mlvl_tc_note(uint32_t us, int sz)
 int mlvl_rec_cf(void) { return cam_dualcard && !h264_proxy_menu && (card_spanning || pref_card != 2); }
 extern WEAK_FUNC(ret_0) int crop_rec_ycut(void);   /* crop_rec FX243/FX244: radku cteni mene DOLE navic (3.3K / 3.5K Full REC), 0 = beze zmeny */
 extern WEAK_FUNC(ret_0) int lvfix_a1_active(void);   /* lvfix R0: nahled a1 bezi (RD z RAM na read conn 1) */
+extern WEAK_FUNC(ret_0) int lvfix_raw_partial(void);   /* lvfix BLK1: RAW buffer mimo REC neuplny (FIRE 1x3) ⇒ autodetekce cerne z nej neplatna */
 /* FX299 GD1 (memory research_2026_10_22_release/GD_ON_NAVRH.md): Global Draw ON = nas HW nahled lvfix + ML overlaye. lvfix_native_preview != 0 ⇒ zadny Framing
  * (CPU nahled = lag), za REC overlaye pryc (jen s GD v menu), ne Frozen LV; lvfix_gd_rect = obdelnik zaznamu na LCD pro ML cropmarks. Bez lvfix (WEAK) = puvodni chovani. */
 extern WEAK_FUNC(ret_0) int lvfix_native_preview(void);
@@ -3404,6 +3408,13 @@ void init_mlv_chunk_headers(struct raw_info * raw_info)
     /* scale black and white levels, minimizing the roundoff error */
     int black14 = rawi_hdr.raw_info.black_level;
     int white14 = rawi_hdr.raw_info.white_level;
+
+    /* lvfix BLK1 (24.10., TODO prod #11): FIRE 1x3 mimo REC neceka na dopsani RAW ⇒ buffer posunuty o zbytek predchoziho snimku ⇒ raw.c pri startu REC
+     * (jeste NOT_RECORDING) meri cernou z posunutych dat (2157..8108 misto 2047 [M 9/18 klipu 1x3, ostatni rezimy 2047]) ⇒ pevna cerna 5D3
+     * = raw.c BLACK_LEVEL (asintes_orig ji zmeri a zaokrouhli na ni). Zmereno/zapsano pro log lvfix. */
+    mlvl_blk[0] = (uint32_t)black14;
+    if ((cam_5d3_113 || cam_5d3_123) && lvfix_raw_partial()) { black14 = BLACK14_5D3; mlvl_blk[2]++; }
+    mlvl_blk[1] = (uint32_t)black14;
 
     /* BPP1: white level analogoveho snizeni (crop_rec Bit depth) je v 14b jednotkach ⇒ nastavit PRED prepoctem na BPP (driv po nem ⇒ 12/10 b
      * nekomprimovane mely white 16200/6000 v 12/10b datech); s digitalnim ziskem (BPP_D < 14) plati white z raw.c (get_default_white_level) ⇒ neprepisovat */

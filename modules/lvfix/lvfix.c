@@ -203,6 +203,7 @@ extern volatile int __attribute__((weak)) mlvl_linkcap; extern volatile uint32_t
 extern volatile uint32_t __attribute__((weak)) mlvl_a38[16];      /* FX232 R5-0: mlv_lite 1. neshoda VIDF frameNumber (ASSERT 3803) */
 extern volatile uint32_t __attribute__((weak)) mlvl_tc[16];       /* R0: mlv_lite T_c (cas lossless komprese) — popis u mlvl_tc_note */
 extern volatile uint32_t __attribute__((weak)) mlvl_mem[11];      /* MEM1: mlv_lite pamet (realokace, uvolneni, obnova, REC bez bufferu) — popis u deklarace v mlv_lite */
+extern volatile uint32_t __attribute__((weak)) mlvl_blk[3];       /* BLK1: cerna klipu zmerena / zapsana do RAWI / nahrazeno pevnou — popis u deklarace v mlv_lite */
 static volatile uint32_t fio_blk = 0, fio_blk_rec = 0;
 static volatile uint32_t fx_pwr_ev;   /* FX35: 1. GUI udalost vypinace (95/91/89); definice u fx_pwr_hook */
 static int fio_ok(void)
@@ -8209,6 +8210,12 @@ static void rl_write(uint32_t t0)
                      (int)mlvl_mem[0], (int)mlvl_mem[1], (unsigned)mlvl_mem[2], (int)mlvl_mem[3], (int)mlvl_mem[4], (int)mlvl_mem[5], (int)mlvl_mem[6], (int)mlvl_mem[7], (int)mlvl_mem[8], (int)mlvl_mem[9]);
         rl_app(b, n);
     }
+    if (&mlvl_blk[0] != 0)
+    {
+        n = snprintf(b, sizeof(b), "BLK1 cerna klipu (14 b): zmerena %d, zapsana %d | pevna od zapnuti %d | FIRE %d\n",
+                     (int)mlvl_blk[0], (int)mlvl_blk[1], (int)mlvl_blk[2], lvfix_on ? 1 : 0);
+        rl_app(b, n);
+    }
     n = snprintf(b, sizeof(b), "BPP1 RAW hloubka: roztec ch4 klipu %d (posledni %d, SetEDmac(4) %d) => %d b | ld_ok %d\n", (int)sw_p4clip, (int)sw_pitch4, (int)sw_p4n,
                  (int)(sw_p4clip * 8u / 2080u), (int)lvfix_ld_ok);
     rl_app(b, n);
@@ -11868,6 +11875,9 @@ static void ph0_tick(uint32_t now)
 static volatile uint32_t r0_tprep = 0, r0_wait = 0, r0_was = 0, r0_npre = 0, r0_nto = 0, r0_tstopped = 0, r0_logp = 0, r0_trec = 0, r0_nhto = 0, r0_mode = 0;
 static volatile uint32_t r0_nok = 0, r0_nno = 0, r0_nlog = 0, r0_tcm = 0;
 int lvfix_a1_active(void) { return x5a1_on ? 1 : 0; }   /* mlv_lite: mereni pomeru v menu ne soubezne s RD a1 (read conn 1 = lossless TTL) */
+/* BLK1 (24.10., TODO prod #11): FIRE 1x3 ceka na dopsani RAW jen za REC (BETA5, sw_stop_wait) ⇒ mimo REC je RAW buffer posunuty o zbytek predchoziho
+ * snimku (MASTER_RAW §2, R13) ⇒ OB neplatny pro autodetekci cerne; mlv_lite ji meri pri startu REC jeste pred RECORDING ⇒ do RAWI pevnou cernou. */
+int lvfix_raw_partial(void) { return lvfix_on ? 1 : 0; }
 /* FX299 GD1: bezi nas HW nahled? (mlv_lite: Framing ne, kill GD za REC, ne Frozen LV). Bity duvodu: 1 FIRE 1x3, 2 sada 1x1 lvfix, 4 a1, 8 prehravac, 16 Crop mood (i 3x3 / 3.5K Centre).
  * 0 = Crop mood OFF bez FIRE ⇒ ML chovani. Vola se i z LiveViewHiPrio (display_filter_enabled) ⇒ jen cteni promennych. */
 int lvfix_native_preview(void)
