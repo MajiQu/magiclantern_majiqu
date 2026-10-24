@@ -161,6 +161,14 @@ static int sd_abort = 0;     /* SD cast klipu chybela / REC selhal ⇒ dalsi kro
 extern const char * __attribute__((weak)) crop_mood_p11_name(int i);   /* T2v8: crop_rec — jmeno presetu 1x1 (mimo rozsah „1x1“) */
 extern int __attribute__((weak)) crop_mood_p11_eff(void);              /* T2v10: crop_rec — efektivni preset 1x1 (-1 = LV neni 1x1); p11_now zna jen sady prehravace (FX331 [M] K9 ⇒ -1) */
 extern int __attribute__((weak)) crop_x5_w;                             /* T2v10: crop_rec — aplikovana sada nahledu 1x1 (jen log) */
+extern volatile uint32_t __attribute__((weak)) lvfix_pwr_ev;            /* T2v11: lvfix — vypinac ⇒ ani OSD (pravidlo 1) */
+extern int display_is_on(void);
+/* T2v11 OSD (user 24.10. „neukazuje se zluty stav kolik z kolika, kolikaty record to bude“; feedback_tester_stav_na_displeji): 2 radky nahore —
+ * zlute krok N/M + REC k/n + cas, rezim + akce; po konci 60 s zelene HOTOVO / cervene STOP. Jen BMP (mereni LCD cte YUV), kresli se max 1×/s nebo pri zmene. */
+#define OSD_Y  40   /* jako X5 autotest lvfix */
+#define OSD_LH 26   /* vyska radku FONT_MED (sans 23) + mezera; fontspec_height jadro neexportuje */
+static int rec_no = 0, rec_tot = 0;      /* REC spustenych / celkem v testu */
+static uint32_t osd_t0 = 0, osd_end = 0; static uint32_t osd_col = COLOR_YELLOW; static char osd_msg[80];
 static const char *mode_name(int w)
 {
     if ((w & 0xFF) == 4) { static char b[32]; snprintf(b, sizeof(b), "1x1 %s", &crop_mood_p11_name ? crop_mood_p11_name(w >> 16) : "?"); return b; }
@@ -310,6 +318,8 @@ static void t0_abort(const char *why, uint32_t now)
     if (chk_f) { FIO_CloseFile(chk_f); chk_f = 0; }
     t0_log("PRERUSENO: %s (stav %d, kolo %d, krok %d, akce %d)\n", why, st, round_i + 1, step_i + 1, act_i + 1);
     snprintf(t0_stat, sizeof(t0_stat), "aborted: %s", why);
+    snprintf(osd_msg, sizeof(osd_msg), "%s STOP: %s - power off", SC[sc].tag, why);
+    osd_col = COLOR_RED; osd_end = now | 1u;   /* T2v11 OSD */
     if (T->sd_fix) T->sd_fix();
     sd_log("po preruseni"); t0_flush();
     NotifyBox(20000, "Autotest %s ABORTED: %s\nSAFE TO POWER OFF", SC[sc].tag, why); beep_times(3);
@@ -322,6 +332,8 @@ static void next_step(uint32_t now)
     if (round_i >= t0_rounds) {
         t0_log("=== %s VYSLEDEK: OK %d, CHYBA %d, VYNECHANO %d (z %d kroku) ⇒ %s ===\n", SC[sc].tag, n_ok, n_fail, n_skip, t0_rounds * SC[sc].n, n_fail ? "NESTABILNI" : "VSE OK");
         snprintf(t0_stat, sizeof(t0_stat), "%s done: %d OK, %d FAIL, %d skipped", SC[sc].tag, n_ok, n_fail, n_skip);
+        snprintf(osd_msg, sizeof(osd_msg), "%s DONE: %d OK, %d FAIL, %d skipped - power off, card to PC", SC[sc].tag, n_ok, n_fail, n_skip);
+        osd_col = COLOR_GREEN1; osd_end = now | 1u;   /* T2v11 OSD */
         if (T->sd_fix) T->sd_fix();   /* T2f: odemknout ovladac SD, pak teprve „muzes vypnout“ */
         sd_log("konec testu"); t0_flush();
         NotifyBox(30000, "Autotest %s done: %d OK, %d FAIL, %d skipped\nSAFE TO POWER OFF (wait for the card LED)", SC[sc].tag, n_ok, n_fail, n_skip); beep_times(3);
@@ -343,6 +355,7 @@ static void act_run(uint32_t now)
     const act_t *a = cur_act();
     if (a->a == A_REC) {
         rec_ms = a->c > 0 ? (uint32_t)a->c * 1000u : REC_MS;
+        rec_no++;   /* T2v11 OSD */
         T->clips(); struct lvplay_tclip c; snprintf(rec_prev, sizeof(rec_prev), "%s", T->clip(0, &c) ? c.name : "-");
         t0_log("   REC %d s (nejnovejsi pred REC %s, LV 6804 %x, pamet malloc %d alloc %d)\n", (int)(rec_ms / 1000u), rec_prev, (unsigned)shamem_read(0xC0F06804u), GetFreeMemForMalloc(), GetFreeMemForAllocateMemory());
         sd_log("pred REC");
@@ -389,8 +402,45 @@ static void act_run(uint32_t now)
     go(ST_WAIT_STREAM, now);
 }
 
+static void osd_draw(uint32_t now)   /* T2v11 */
+{
+    if (!osd_t0 || (osd_end && now - osd_end > 60000u)) return;
+    if ((&lvfix_pwr_ev && lvfix_pwr_ev) || !lv || gui_menu_shown() || !display_is_on()) return;
+    static char l1[80], l2[80], p1[80], p2[80]; static uint32_t t_last = 0;
+    if (osd_end) { snprintf(l1, sizeof(l1), "%s", osd_msg); l2[0] = 0; }
+    else {
+        const uint32_t s = (now - osd_t0) / 1000u;
+        static char rs[24], md[32];
+        const int recording = (st == ST_REC_ON || st == ST_REC_RUN || st == ST_REC_OFF);
+        if (!rec_tot) rs[0] = 0;
+        else if (recording) snprintf(rs, sizeof(rs), "REC %d/%d now", rec_no, rec_tot);
+        else if (rec_no < rec_tot) snprintf(rs, sizeof(rs), "next REC %d/%d", rec_no + 1, rec_tot);
+        else snprintf(rs, sizeof(rs), "REC %d/%d done", rec_no, rec_tot);
+        snprintf(l1, sizeof(l1), "%s step %d/%d   %s   %d:%02d", SC[sc].tag, step_no(), t0_rounds * SC[sc].n, rs, (int)(s / 60u), (int)(s % 60u));
+        const char *nm = SC[sc].st[step_i].name; int i = 0;
+        for (; nm[i] && nm[i] != ':' && i < (int)sizeof(md) - 1; i++) md[i] = nm[i];
+        md[i] = 0; if (nm[i] != ':') snprintf(md, sizeof(md), "%s", sc == 2 ? "back to start mode" : "");
+        const act_t *a = cur_act(); const char *an = "";
+        if (st == ST_ARM || st == ST_SCAN) an = "starting";
+        else if (a) an = recording ? "RECORDING" : a->a == A_REC ? "REC next" : a->a == A_MODE ? "switching mode" : a->a == A_LVMEAS ? "LV check"
+                       : a->a == A_CHECK ? "checking clip" : a->a == A_MENU ? "ML menu" : "playback";
+        snprintf(l2, sizeof(l2), "%s%s%s", md, md[0] ? " - " : "", an);
+    }
+    if (!strcmp(l1, p1) && !strcmp(l2, p2) && now - t_last < 1000u) return;
+    const uint32_t f = FONT(FONT_MED, osd_col, COLOR_BLACK);
+    static int w1 = 0, w2 = 0;   /* sirka minuleho textu ⇒ kratsi novy text: smazat jen zbytek vpravo (bez blikani) */
+    const int n1 = bmp_string_width(f, l1), n2 = l2[0] ? bmp_string_width(f, l2) : 0;
+    if (w1 > n1) bmp_fill(COLOR_BLACK, 10 + n1, OSD_Y, w1 - n1, OSD_LH);
+    if (w2 > n2) bmp_fill(COLOR_BLACK, 10 + n2, OSD_Y + OSD_LH, w2 - n2, OSD_LH);
+    bmp_printf(f, 10, OSD_Y, "%s", l1);
+    if (l2[0]) bmp_printf(f, 10, OSD_Y + OSD_LH, "%s", l2);
+    w1 = n1; w2 = n2;
+    snprintf(p1, sizeof(p1), "%s", l1); snprintf(p2, sizeof(p2), "%s", l2); t_last = now;
+}
+
 static void t0_tick(uint32_t now)
 {
+    osd_draw(now);
     if (st == ST_OFF || st == ST_DONE) return;
     if (st != ST_ARM && st != ST_MENU && gui_menu_shown()) { t0_abort("menu otevreno", now); return; }
     {   static uint32_t nolv = 0;   /* T1b: po REC lvfix obnovi visici Shrek restartem LV (lv kratce 0) — T1 tim skoncil; prerusit az po 20 s bez LV */
@@ -430,6 +480,8 @@ static void t0_tick(uint32_t now)
         for (int k = 0; k < 3; k++) { snap[k] = malloc(SNAP_SZ); snap_have[k] = 0; }
         if (!snap[0]) t0_log("   (bez snimku LCD: malloc %d B selhal)\n", (int)SNAP_SZ);
         round_i = 0; step_i = 0; n_ok = n_fail = n_skip = 0;
+        rec_tot = 0; for (int i = 0; i < SC[sc].n; i++) for (int k = 0; k < 4 && SC[sc].st[i].act[k].a != A_END; k++) if (SC[sc].st[i].act[k].a == A_REC) rec_tot++;
+        rec_tot *= t0_rounds;   /* T2v11 OSD */
         go(ST_STEP, now); return; }
     case ST_STEP: {
         const tstep_t *p = &SC[sc].st[step_i]; int miss = 0;
@@ -648,6 +700,7 @@ static void t_start(int which)
     if (st != ST_OFF && st != ST_DONE) { t0_abort("zastaveno z menu", (uint32_t)get_ms_clock()); return; }
     if (which == 2 && !LF) { snprintf(t0_stat, sizeof(t0_stat), "needs lvfix (API v%d)", LVFIX_API_VER); return; }
     sc = which; snprintf(t0_stat, sizeof(t0_stat), "%s starting...", SC[sc].tag);
+    osd_t0 = (uint32_t)get_ms_clock() | 1u; osd_end = 0; osd_col = COLOR_YELLOW; rec_no = 0; rec_tot = 0; round_i = 0; step_i = 0; act_i = 0;   /* T2v11 OSD (krok z minuleho behu by ukazal 64/63) */
     t0_log_reset();   /* T2g: novy beh = novy soubor TnSUM (predchozi uz watcher odnesl, jinak se prepise) */
     go(ST_ARM, (uint32_t)get_ms_clock());
     gui_stop_menu();
@@ -672,8 +725,8 @@ static struct menu_entry lvtest_menu[] = {
           .help = "Records 5 s clips (before/after playback), checks each clip from the file (no playback), then plays some back. Needs 5.7K CF + 1080p clips.",
           .help2 = "Run right after power on. Point the camera at a detailed scene. The test clips stay on the card." },
         { .name = "Run T2 (STABLE)", .select = t2_run_sel, .update = t0_upd,
-          .help = "Every LV mode (5.7K 2.46, 4.1K 16:9, 3x3 1080p): LV smoothness idle / after REC / after menu / after playback, 8 s REC checked from file.",
-          .help2 = "~7 min per round. Point the camera at a detailed, lit scene. Needs lvfix + lvplay + crop_rec (Crop mood). Returns to the original mode." },
+          .help = "All 18 Crop mood modes: LV smoothness idle / after REC / after menu / after playback, REC checked from file. Step and REC shown on top.",
+          .help2 = "~20 min, ~10 GB. Point the camera at a detailed, lit scene. Needs lvfix + lvplay + crop_rec (Crop mood). Returns to the original mode." },
         { .name = "Run T3 (SD quick)", .select = t3_run_sel, .update = t0_upd,
           .help = "~1.5 min: 2x REC 5 s + clip check + playback of the new clip; logs SD driver flags and whether the SD part (.M00) has frames.",
           .help2 = "Stops recording after the first SD failure (card protection). Ends with SAFE TO POWER OFF." },
