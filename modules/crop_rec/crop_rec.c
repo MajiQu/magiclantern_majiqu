@@ -1511,7 +1511,7 @@ static void sio_note(uint32_t key, uint32_t *lst, int base)
  * a vystupni seznamy se za REC NEMENI (0 zmen z 3258) ⇒ pri shodnem vstupu (klic Canon ukazatel+cs, FNV hash slov) vratit ulozeny
  * vystup a jen zopakovat vedlejsi ucinek (prepis blanking registru v puvodnim seznamu kvuli indikatorum). Jinak plny vypocet.
  * Jen za RECORDING; cache se maze pri kazdem startu REC. */
-#define AC_N 16
+#define AC_N 32   /* CC1: pole 32; efektivni kapacita mimo REC crop_ac_cap (lvfix), za REC 16 jako drive */
 #define AC_W 96
 static uint32_t ac_key[AC_N], ac_in[AC_N], ac_len[AC_N], ac_out[AC_N][AC_W], ac_used = 0, ac_rec = 0, ac_hit = 0, ac_miss = 0;
 /* FX252 (18.10.): CM53 zpet jako RUNTIME paka crop_aclive (bez menu, bez CONFIG) — ridi ji lvfix: ABAB po 20 s MIMO REC jen v 1x3, stav + citace kazde faze
@@ -1519,6 +1519,12 @@ static uint32_t ac_key[AC_N], ac_in[AC_N], ac_len[AC_N], ac_out[AC_N][AC_W], ac_
  * 3–9/s) pri max/s o ~100 us vys; tenhle hook mimo REC ~340–446 us primo v okne [M CM7]. Vychozi 0 = puvodni chovani (cache jen za REC). */
 volatile int crop_aclive = 0;
 volatile uint32_t crop_ac_lhit = 0, crop_ac_lmiss = 0, crop_ac_mism = 0;   /* FX252: mimo REC zasahy / plne vypocty / neshody kontroly (export pro log lvfix) */
+/* CC1 (24.10., FX332–FX336 [M]: v 20s fazich 1x3 s 2–5 opak. pyramidy/s je ~130 plnych vypoctu/s a okno max 5,7–6,1 ms, v klidnych ~2/s):
+ * hypoteza — po ML menu / prehravaci (flush cache) posila Canon vic ruznych seznamu (klicu), nez se vejde do 16 mist, a cache nic nevytesnuje ⇒ zbytek
+ * se netrefi nikdy. Mimo REC kapacita crop_ac_cap (lvfix ABAB 16/32 po fazich) + duvody plnych vypoctu: novy klic / plna cache / zmeneny obsah /
+ * dlouhy seznam; crop_ac_fl = vyprazdneni cache mimo REC. Jen citace a kapacita, obsah a kontrola cache beze zmeny. */
+volatile int crop_ac_cap = 16;
+volatile uint32_t crop_ac_mnew = 0, crop_ac_mfull = 0, crop_ac_mchg = 0, crop_ac_mlong = 0, crop_ac_fl = 0;
 #define ac_live crop_aclive
 #define ac_lhit crop_ac_lhit
 #define ac_mism crop_ac_mism
@@ -1535,12 +1541,14 @@ static void FAST adtg_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
     if (!RECORDING && !ac_live) { ac_rec = 0; adtg_hook_body(regs, stack, pc); return; }
     int vk = -1;
+    static uint32_t cap_last = 16;
+    const uint32_t cap = RECORDING ? 16u : (crop_ac_cap >= 1 && crop_ac_cap <= AC_N) ? (uint32_t)crop_ac_cap : 16u;   /* CC1 */
     if (!RECORDING) {
         uint32_t now_ms = get_ms_clock(), gap = now_ms - ac_last_ms; ac_last_ms = now_ms;
         uint32_t sig = (uint32_t)crop_preset ^ ((uint32_t)lv_dispsize << 8) ^ ((uint32_t)isoauto << 12) ^ ((uint32_t)lens_info.raw_iso_auto << 16) ^ ((uint32_t)lens_info.raw_iso << 24);
-        if (ac_rec != 2 || gap > 300u || sig != ac_sig || gui_menu_shown()) { ac_rec = 2; ac_sig = sig; ac_used = 0; adtg_hook_body(regs, stack, pc); return; }
+        if (ac_rec != 2 || gap > 300u || sig != ac_sig || gui_menu_shown() || cap != cap_last) { ac_rec = 2; ac_sig = sig; ac_used = 0; cap_last = cap; crop_ac_fl++; adtg_hook_body(regs, stack, pc); return; }
     }
-    else if (ac_rec != 1) { ac_rec = 1; ac_used = 0; }               /* novy REC ⇒ prazdna cache */
+    else if (ac_rec != 1) { ac_rec = 1; ac_used = 0; cap_last = cap; }   /* novy REC ⇒ prazdna cache */
     uint32_t t = get_us_clock();
     uint32_t key = regs[1] ^ (regs[0] << 28);
     uint32_t *in = (uint32_t *)regs[1], n = 0, h = 2166136261u;
@@ -1556,14 +1564,15 @@ static void FAST adtg_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
         regs[1] = (uint32_t)ac_out[k];
         ac_hit++; sio_st[2]++; if (!RECORDING) ac_lhit++;
     } else {
-        if (!RECORDING) crop_ac_lmiss++;   /* FX252 */
+        if (!RECORDING) { crop_ac_lmiss++;   /* FX252 */
+            if (vk < 0) { if (n >= AC_W) crop_ac_mlong++; else if (k < 0) { if (ac_used >= cap) crop_ac_mfull++; else crop_ac_mnew++; } else if (ac_in[k] != h || ac_len[k] != n) crop_ac_mchg++; } }   /* CC1 */
         adtg_hook_body(regs, stack, pc);
         uint32_t *out = (uint32_t *)regs[1], m = 0;
         if (out != in && n < AC_W) {
             while (m < AC_W - 1 && out[m] != 0xFFFFFFFF) m++;
             if (vk >= 0) { int d = (m != ac_len[vk]); for (uint32_t i = 0; !d && i <= m; i++) if (ac_out[vk][i] != out[i]) d = 1; if (d) ac_mism++; }
             if (m == n) {
-                if (k < 0 && ac_used < AC_N) k = (int)ac_used++;
+                if (k < 0 && ac_used < cap) k = (int)ac_used++;
                 if (k >= 0) { ac_key[k] = key; ac_in[k] = h; ac_len[k] = n; for (uint32_t i = 0; i <= m; i++) ac_out[k][i] = out[i]; }
             }
         }

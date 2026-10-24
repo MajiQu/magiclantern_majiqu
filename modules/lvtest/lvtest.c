@@ -148,6 +148,11 @@ static int n_ok = 0, n_fail = 0, n_skip = 0;
 static char t0_stat[64] = "idle";
 static struct lvplay_tstat s0, s1;
 static uint8_t *snap[3]; static int snap_have[3];
+/* T2v13 (krok 11 „LCD stoji“ 4/5 behu i pri videu [M FX336]): zdroj snimku (get_yuv422_vram) vs buffer, ktery Canon prave zobrazuje (0x24758 → +4)
+ * ⇒ meni-li Canon zobrazovany buffer, ale snimky jsou stejne = cteme stary buffer (artefakt testu); nemeni-li ho = displej opravdu stoji. Jen cteni. */
+static uint32_t snap_va[3], snap_da[3], ms_dlast = 0, ms_dchg = 0;
+extern int hdmi_code;
+static uint32_t disp_addr(void) { const uint32_t p = MEM(0x24758u + (hdmi_code >= 5 ? 4u : 0u)); return p ? MEM(p + 4u) : 0u; }
 static int seg_n = 0, seg_pfile[3], seg_bad[3], seg_want = -1; static char seg_line[3][260]; static struct lvplay_tclip seg_clip[3];
 static const char *const SEG[3] = { "A", "B", "C" };
 /* T1c: kontrola klipu ze souboru (bez prehravani): retez bloku MLV, u VIDF velikost dat = blockSize − 32 − frameSpace */
@@ -179,7 +184,7 @@ static const char *mode_name(int w)
 static const act_t *cur_act(void) { return act_i < 4 ? &SC[sc].st[step_i].act[act_i] : 0; }
 static int step_no(void) { return round_i * SC[sc].n + step_i + 1; }
 
-#define TLOG_SZ 49152   /* T2v10: 63 kroku T2 ≈ 45 kB (FX331 [M] 16 kB ⇒ „LOG PLNY“ v kroku 21) */
+#define TLOG_SZ 65536   /* T2v13: FX336 [M] 48 kB plny v kroku 63 (radek VYSLEDEK chybel); T2v10: 63 kroku T2 ≈ 45 kB (FX331 [M] 16 kB ⇒ „LOG PLNY“ v kroku 21) */
 static char *tlog = 0; static int tlog_n = 0, tlog_full = 0, tlog_sz = 0;   /* T2g: cely log testu v RAM (fio_malloc = necachovany, primo pro FIO), soubor se prepisuje cely */
 static void t0_log(const char *fmt, ...)
 {
@@ -214,7 +219,7 @@ static void snap_take(int k)
     const volatile uint32_t *src = (const volatile uint32_t *)((uint32_t)vi->vram | 0x40000000u);
     uint32_t *dst = (uint32_t *)snap[k], pw = (uint32_t)vi->pitch / 4u;
     for (uint32_t y = 0; y < SNAP_H; y++) for (uint32_t x = 0; x < SNAP_W / 2u; x++) dst[y * (SNAP_W / 2u) + x] = src[(2u * y) * pw + 2u * x];
-    snap_have[k] = 1;
+    snap_have[k] = 1; snap_va[k] = (uint32_t)vi->vram; snap_da[k] = disp_addr();
 }
 static void snap_write(int k)
 {
@@ -382,7 +387,7 @@ static void act_run(uint32_t now)
         ms_k0 = LF->lv_sec(0, 0, 0); ms_t0 = now; ms_len = (uint32_t)a->c * 1000u; if (ms_len > 28000u) ms_len = 28000u;   /* kruh = 30 s */
         {   const act_t *pv = act_i ? &SC[sc].st[step_i].act[act_i - 1] : 0;
             ms_ctx = !pv ? "po startu kroku" : pv->a == A_MODE ? "po prepnuti rezimu" : pv->a == A_CHECK || pv->a == A_REC ? "po REC" : pv->a == A_MENU ? "po ML menu" : "po prehravaci"; }
-        snap_take(1);
+        snap_take(1); ms_dlast = disp_addr(); ms_dchg = 0;
         t0_log("   LV mereni %d s (%s)\n", (int)(ms_len / 1000u), ms_ctx);
         go(ST_MEAS, now); return;
     }
@@ -495,7 +500,7 @@ static void t0_tick(uint32_t now)
                 const int fmb = get_free_space_32k(get_shooting_card()) / 32;
                 if (fmb < 2000) { n_skip++; t0_log("KROK %d/%d %s ⇒ VYNECHANO (na karte jen %d MB)\n", step_no(), t0_rounds * SC[sc].n, p->name, fmb); next_step(now); return; } } }
         snprintf(t0_stat, sizeof(t0_stat), "%s round %d step %d/%d: %s", SC[sc].tag, round_i + 1, step_i + 1, SC[sc].n, p->name);
-        t0_log("KROK %d/%d %s\n", step_no(), t0_rounds * SC[sc].n, p->name); t0_flush();
+        t0_log("KROK %d/%d %s (t=%d)\n", step_no(), t0_rounds * SC[sc].n, p->name, (int)now); t0_flush();   /* T2v13: cas pro parovani s BOOTFIX t= */
         act_i = 0; seg_n = 0; step_bad = 0; go_idle(now); return; }
     case ST_IDLE_WAIT:   /* prehravac pripraven IDLE_MS v kuse, pak akce */
         if (!s.idle) { idle_since = 0;
@@ -589,6 +594,7 @@ static void t0_tick(uint32_t now)
                 if (a != p || !nm) step_bad |= F_MODE; } }
         act_next(now); return; }
     case ST_MEAS: {   /* T2: konec okna ⇒ vyhodnotit sekundy ms_k0.. (bez prvnich MEAS_GRACE s) */
+        {   const uint32_t da = disp_addr(); if (da != ms_dlast) { ms_dchg++; ms_dlast = da; } }   /* T2v13: Canon prepina zobrazovany buffer? (10×/s) */
         if (now - st_t < ms_len) return;
         snap_take(2);
         static uint32_t o[12]; static char r[200];   /* T2b: mimo zasobnik rl_task (FX74: stack overflow) */
@@ -624,12 +630,12 @@ static void t0_tick(uint32_t now)
         if (nmode) bad |= F_MODE;
         if (still) bad |= F_LCDSTILL;
         uint32_t d = n ? (uint32_t)n : 1u; reasons(bad, r, sizeof(r));
-        t0_log("   LV %s %d s (%d s hodnoceno, %s 6804 %x%s%s): sw %d.%d full %d.%d lcd %d.%d /s | pyr prum %d.%d max %d (s>%d: %d) | he+dl prum %d.%d max %d (s>%d: %d) | fz %d s | bez LV %d s | SSLT epizod +%d | LCD %s ⇒ %s%s\n",
+        t0_log("   LV %s %d s (%d s hodnoceno, %s 6804 %x%s%s): sw %d.%d full %d.%d lcd %d.%d /s | pyr prum %d.%d max %d (s>%d: %d) | he+dl prum %d.%d max %d (s>%d: %d) | fz %d s | bez LV %d s | SSLT epizod +%d | LCD %s (zobrazovany buffer zmen %d, vram %x %x, disp %x %x) ⇒ %s%s\n",
                ms_ctx, (int)(ms_len / 1000u), n, x11 ? "1x1" : fire > 0 ? "FIRE" : fire == 0 ? "nativ" : "?", (unsigned)first6804,
                x11 ? ", sw/full/fz lvfix nepocita" : fire > 0 ? "" : ", full/fz jen FIRE", lcdm ? "" : ", lcd nemereno (DIAG 0)",
                (int)(ssw / d), (int)(ssw * 10u / d % 10u), (int)(sfull / d), (int)(sfull * 10u / d % 10u), (int)(slcd / d), (int)(slcd * 10u / d % 10u),
                (int)(spyr / d), (int)(spyr * 10u / d % 10u), (int)mpyr, (int)PYR_MAX, bpyr, (int)(shd / d), (int)(shd * 10u / d % 10u), (int)mhd, (int)HEDL_MAX, bhd,
-               nfz, nlv, (int)(ep1 - ep0), still ? "STOJI" : "bezi", bad ? "CHYBA: " : "OK", r);
+               nfz, nlv, (int)(ep1 - ep0), still ? "STOJI" : "bezi", (int)ms_dchg, (unsigned)snap_va[1], (unsigned)snap_va[2], (unsigned)snap_da[1], (unsigned)snap_da[2], bad ? "CHYBA: " : "OK", r);
         step_bad |= bad;
         act_next(now); return; }
     case ST_MENU:   /* T2: ML menu otevrene 2,5 s, pak zavrit; verdikt po 4,5 s */

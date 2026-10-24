@@ -3894,10 +3894,17 @@ static uint16_t ow_r[16][4], ow_snap[16][4];
  * Mimo 1x3 / za REC / v menu crop_aclive = 0 (= FX251). Paka cm_ab (.data) 0 = cache mimo REC nikdy (FX251). */
 extern volatile int crop_aclive __attribute__((weak));
 extern volatile uint32_t crop_ac_lhit __attribute__((weak)), crop_ac_lmiss __attribute__((weak)), crop_ac_mism __attribute__((weak));
-static volatile uint32_t __attribute__((used, section(".data"))) cm_ab = 2;   /* FX273: 2 = cache mimo REC natrvalo ON (1 = ABAB 20 s, 0 = nikdy) */
+/* CC1 (24.10.): cm_ab 3 = cache natrvalo ON + kapacita crop_ac_cap ABAB 16/32 po fazich (crop_rec CC1: duvody plnych vypoctu) — test hypotezy, ze po ML menu /
+ * prehravaci se seznamy Canonu do 16 mist nevejdou (FX332–FX336 [M]: faze s 2–5 opak. pyramidy/s maji ~130 plnych vypoctu/s, okno max 5,7–6,1 ms). */
+static volatile uint32_t __attribute__((used, section(".data"))) cm_ab = 3;   /* FX273: 2 = cache mimo REC natrvalo ON (1 = ABAB 20 s, 0 = nikdy); CC1: 3 = ON + kapacita ABAB */
+extern volatile int crop_ac_cap __attribute__((weak));
+extern volatile uint32_t crop_ac_mnew __attribute__((weak)), crop_ac_mfull __attribute__((weak)), crop_ac_mchg __attribute__((weak)), crop_ac_mlong __attribute__((weak)), crop_ac_fl __attribute__((weak));
 #define CM_PH_S 20u
 #define CM_RN 24u
-typedef struct { uint8_t on, s; uint16_t pyr, n27, wmax, hit, miss, mism; } cmph_t;
+#define CM_LOGMAX 80u   /* CC1: fazi do BOOTFIX (driv 20 ⇒ T2 25 min zalogoval jen prvnich ~5 min) */
+typedef struct { uint8_t on, s; uint16_t pyr, n27, wmax, hit, miss, mism, cap, mnew, mfull, mchg, mlong, fl; } cmph_t;
+static uint32_t cm_cap = 16, cm_c0[5];   /* CC1: kapacita faze; citace crop_rec na zacatku faze (new full chg long fl) */
+static inline uint32_t cm_cc(int i) { return !&crop_ac_mnew ? 0u : i == 0 ? crop_ac_mnew : i == 1 ? crop_ac_mfull : i == 2 ? crop_ac_mchg : i == 3 ? crop_ac_mlong : crop_ac_fl; }
 static cmph_t cm_r[CM_RN];
 static volatile uint32_t cm_n = 0, cm_on = 0, cm_s = 0, cm_pyr = 0, cm_n27 = 0, cm_wmax = 0, cm_h0 = 0, cm_m0 = 0, cm_x0 = 0, cm_dumped = 0, cm_post = 0;   /* cm_post: faze zacala do 5 s po konci REC (on |= 2) */
 static void cm_close(uint32_t now, uint32_t ch, uint32_t cmi, uint32_t cx)   /* FX256/FX258: uzavrit fazi (i prerusenou ≥ 5 s), prepnout rameno, par hned do BOOTFIX */
@@ -3906,11 +3913,16 @@ static void cm_close(uint32_t now, uint32_t ch, uint32_t cmi, uint32_t cx)   /* 
     e->on = (uint8_t)(cm_on | (cm_post << 1)); e->s = (uint8_t)cm_s; e->pyr = (uint16_t)(cm_pyr > 65535u ? 65535u : cm_pyr); e->n27 = (uint16_t)(cm_n27 > 65535u ? 65535u : cm_n27);
     e->wmax = (uint16_t)(cm_wmax > 65535u ? 65535u : cm_wmax); e->hit = (uint16_t)((ch - cm_h0) > 65535u ? 65535u : ch - cm_h0);
     e->miss = (uint16_t)((cmi - cm_m0) > 65535u ? 65535u : cmi - cm_m0); e->mism = (uint16_t)((cx - cm_x0) > 65535u ? 65535u : cx - cm_x0);
-    cm_on = (cm_ab == 2u) ? 1u : (cm_on ^ 1u); cm_s = 0;   /* FX273: 2 = vzdy ON */
-    if (!(cm_n & 1u) && cm_n <= 20u && fio_ok()) { cm_dumped = cm_n;
+    {   uint16_t *cc[5] = { &e->mnew, &e->mfull, &e->mchg, &e->mlong, &e->fl };   /* CC1 */
+        for (int i = 0; i < 5; i++) { const uint32_t d = cm_cc(i) - cm_c0[i]; *cc[i] = (uint16_t)(d > 65535u ? 65535u : d); }
+        e->cap = (uint16_t)cm_cap; }
+    cm_on = (cm_ab >= 2u) ? 1u : (cm_on ^ 1u); cm_s = 0;   /* FX273: 2 = vzdy ON */
+    if (cm_ab == 3u) cm_cap = (cm_cap == 16u) ? 32u : 16u;   /* CC1: kapacita ABAB */
+    if (!(cm_n & 1u) && cm_n <= CM_LOGMAX && fio_ok()) { cm_dumped = cm_n;
         FILE *fb = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
-        if (fb) { static char cb[640]; int m = snprintf(cb, sizeof(cb), "t=%d FX252 CM ABAB mimo REC par %d (1x3, %d s/faze, prerusena >= 5 s se pocita) [on: s pyr >2700 max hit miss mism]:", (int)now, (int)(cm_n / 2u), (int)CM_PH_S);
-            for (uint32_t j = cm_n - 2u; j < cm_n && m < (int)sizeof(cb) - 48; j++) { const cmph_t *q = &cm_r[j % CM_RN]; m += snprintf(cb + m, sizeof(cb) - m, " [%d: %d %d %d %d %d %d %d]", (int)q->on, (int)q->s, (int)q->pyr, (int)q->n27, (int)q->wmax, (int)q->hit, (int)q->miss, (int)q->mism); }
+        if (fb) { static char cb[640]; int m = snprintf(cb, sizeof(cb), "t=%d FX252 CM ABAB mimo REC par %d (1x3, %d s/faze, prerusena >= 5 s se pocita) [on: s pyr >2700 max hit miss mism | CC1 kap novy plna zmena dlouhy vyprazd]:", (int)now, (int)(cm_n / 2u), (int)CM_PH_S);
+            for (uint32_t j = cm_n - 2u; j < cm_n && m < (int)sizeof(cb) - 48; j++) { const cmph_t *q = &cm_r[j % CM_RN]; m += snprintf(cb + m, sizeof(cb) - m, " [%d: %d %d %d %d %d %d %d | %d %d %d %d %d %d]", (int)q->on, (int)q->s, (int)q->pyr, (int)q->n27, (int)q->wmax, (int)q->hit, (int)q->miss, (int)q->mism,
+                                                                                                          (int)q->cap, (int)q->mnew, (int)q->mfull, (int)q->mchg, (int)q->mlong, (int)q->fl); }
             if (m > (int)sizeof(cb) - 2) m = (int)sizeof(cb) - 2;
             cb[m++] = '\n'; FIO_WriteFile(fb, cb, (size_t)m); FIO_CloseFile(fb); } }
 }
@@ -9269,11 +9281,13 @@ static void wd_step(uint32_t now, int sec)   /* BETA9: 5×/s registry, 1×/s sta
             ow_r[k][0] = (uint16_t)(om > 65535u ? 65535u : om); ow_r[k][1] = (uint16_t)ow_26; ow_r[k][2] = (uint16_t)late; ow_r[k][3] = (uint16_t)pyr_rep_s;
             ow_i++; ow_max = 0; ow_26 = 0;
             if (cm_ab && &crop_aclive && &crop_ac_lhit) {   /* FX252 CM ABAB */
-                if (cm_ab == 2u) cm_on = 1u;   /* FX273: CM53 natrvalo ON (FX272 [M] ABAB v 1 behu: ON 0,55 opak. pyramidy/s vs OFF 7–11/s) */
+                if (cm_ab >= 2u) cm_on = 1u;   /* FX273: CM53 natrvalo ON (FX272 [M] ABAB v 1 behu: ON 0,55 opak. pyramidy/s vs OFF 7–11/s); CC1: 3 = ON + kapacita ABAB */
                 const uint32_t ch = crop_ac_lhit, cmi = crop_ac_lmiss, cx = crop_ac_mism;
                 if (!lvfix_on || !lv || LV_PAUSED || RECORDING || gui_menu_shown() || fx_pwr_ev) { if (crop_aclive) crop_aclive = 0; if (cm_s >= 5u) cm_close(now, ch, cmi, cx); cm_s = 0; }   /* FX258: rozpracovana faze ≥ 5 s se zapocita (driv zahozena ⇒ 3 behy bez paru) */
                 else {
-                    if (!cm_s) { cm_h0 = ch; cm_m0 = cmi; cm_x0 = cx; cm_pyr = 0; cm_n27 = 0; cm_wmax = 0; cm_post = (rr_recend && now - rr_recend < 5000u) ? 1u : 0u; crop_aclive = (int)cm_on; }
+                    if (!cm_s) { cm_h0 = ch; cm_m0 = cmi; cm_x0 = cx; cm_pyr = 0; cm_n27 = 0; cm_wmax = 0; cm_post = (rr_recend && now - rr_recend < 5000u) ? 1u : 0u; crop_aclive = (int)cm_on;
+                                 for (int i = 0; i < 5; i++) cm_c0[i] = cm_cc(i);   /* CC1 */
+                                 if (&crop_ac_cap) crop_ac_cap = (cm_ab == 3u) ? (int)cm_cap : 16; }
                     cm_s++; cm_pyr += pyr_rep_s; cm_n27 += late; if (om > cm_wmax) cm_wmax = om;
                     if (cm_s >= CM_PH_S) { cm_close(now, ch, cmi, cx); crop_aclive = (int)cm_on; }   /* FX258: spolecny helper */
                 }
