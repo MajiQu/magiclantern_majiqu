@@ -8966,6 +8966,7 @@ static int fx95_props(char *b, int n, uint32_t from, uint32_t cnt)   /* zaznamy 
     return k;
 }
 static int kg_text(char *b, int n);   /* FX97 brana karty (definice u fx_pwr_hook) */
+static volatile uint32_t apo_seen = 0, apo_last = 0xFFFFFFFFu, apo_zero = 0, apo_93 = 0, apo_logged = 0, apo_log_t = 0;   /* APO2 (definice u fx_pwr_enter) */
 static int dg_state(int k);   /* FX279: DMA straz (definice u dg_hook) */
 static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni pravidlo 4) */
 {
@@ -9024,6 +9025,8 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     r += snprintf(b + r, n - r, " | FX194 BPP1: roztec ch4 %d, LD ve FIRE %d (ld_ok %d)", (int)sw_pitch4, (int)ld_fire_on, (int)lvfix_ld_ok);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | %s CON1 konzole log %d", LVFIX_BUILD, (int)con_on);   /* FX199 (+ ID buildu v KONFIG) */
+    if (r > n - 1) r = n - 1;
+    r += snprintf(b + r, n - r, " | APO2 Auto power off prop h 1 seen %d last %d zero %d GUI 93 %d", (int)apo_seen, (int)apo_last, (int)apo_zero, (int)apo_93);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | R1 te2 kopie bad %d red %d kopie %x pooly pred %d/7 rb %d/7 diff %d pokusu %d", (int)r1_bad, (int)r1_red, (unsigned)r1_copy, (int)r1_pre, (int)r1_rb, (int)r1_diff, (int)r1_try);
     r += snprintf(b + r, n - r, " | CZ3 3.5K Fast sada 1795 %d Full sada 1799 %d (r0 -75, H %d r., cerny start Fast) lcd dump %d | CZ7 cekani RAW pred STOP %d | CZ10 ABAB RD po slurpu %d | CZ12 3.5K Centre/Fast/Full cteni -%d r.", x5w_find(1795u) ? 1 : 0, x5w_find(1799u) ? 1 : 0, (int)A1H_N35, (int)cz_dump, (int)cz7_on, (int)cz10_on, &crop_cz_cut ? (int)crop_cz_cut : -1);
@@ -9180,12 +9183,12 @@ static int kg_text(char *b, int n)   /* do KONFIG radku */
 static volatile uint32_t __attribute__((used, section(".data"))) fx_pwr_probe = 0;
 static int fx_pwr_ret = -99; static volatile uint32_t fx_pwr_undo = 0;
 static void api_hw_fast_stop(void);   /* FX152: predbezna deklarace (definice u API prehravace) */
-static void fx_pwr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
+/* APO2 (25.10., FX345/FX346 [M] + research_2026_10_25_apo/ZPRAVA.md [K]): Canon Auto power off NEPOSILA GUI udalost 95/91/89 — MPU posle 0x80030009 = 0,
+ * EventMgr ji zrcadli do PROP_ICU_AUTO_POWEROFF 0x80030024 (jadro ML ji ma registrovanou) a teprve pak ICU zhasne displej (LV stop) a prijde SHUT_REQ.
+ * Bez toho: brana karty az z rl_task po SHUT_REQ ⇒ FX345 smazany crop_rec.cfg, FX346 zasek vypinani (baterka). ⇒ stejna cesta jako vypinac:
+ * fx_pwr_enter(p) = jen priznaky (vola ji GUI hacek i prop handler v PropMgr — nic necekat, zadne FIO). p: 95/91/89 vypinac, 0x100 | v Auto power off. */
+static void fx_pwr_enter(int p)
 {
-    struct event *e = (struct event *)regs[0];
-    if (!e || e->type != 0) return;
-    int p = e->param;
-    if (p != 95 && p != 91 && p != 89) return;
     if (!kg_on && !RECORDING) kg_on = 1;   /* FX97: od teto chvile ML na kartu nesahne (brana v jadre ML) — PRVNI, pred cimkoli dalsim */
     if (!fx_pwr_ev) { fg_win_t = (uint32_t)get_ms_clock() | 1u; fg_st0 = fg_state(); fx95_pidx0 = MEM(0x26D48u); }   /* FX49: okno hlidace karty od 1. udalosti vypinace; FX55 stav LV/Shrek */
     /* FX81 (10.10., R3 plan z 08.10.): fx_pwr_ev != 0 = PWR BYPASS vsech hooku FIRE (sslt/engio/edo/rov/sed/ssd/pya/slr/shw) — Canon LV zastavi
@@ -9216,6 +9219,29 @@ static void fx_pwr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
     if (x5a1_on) { x5a1_cnt = 0; api_hw_fast_stop(); x5a1_on = 0; hg = &hg_13; }   /* X5A (FX152): krok testeru s HW cestou v x5 ⇒ v hacku udalosti OKAMZITE vratit smerovani
                                                                                   * Canonu (= pl_fast_stop prehravace PL29–31: jen zapisy registru + p1/p2, zadne cekani/FIO/timer) */
     if (cl && cl->power) cl->power(p);
+}
+static void fx_pwr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
+{
+    struct event *e = (struct event *)regs[0];
+    if (!e || e->type != 0) return;
+    int p = e->param;
+    if (p == 93) apo_93++;   /* APO2: GUICMD_PRE_AUTO_POWER_OFF — odesilatel v ROM nenalezen, jen pocitat */
+    if (p != 95 && p != 91 && p != 89) return;
+    fx_pwr_enter(p);
+}
+PROP_HANDLER(PROP_ICU_AUTO_POWEROFF)   /* APO2: PropMgr — 1 permit, 2 prohibit, 3 prolong (ML menu, mlv_lite REC, lvtest T2) ignorovat; 0 = vyprsel, 6 = HDMI-CEC vypnout */
+{
+    const uint32_t v = buf[0];
+    apo_seen++; apo_last = v;
+    if (v == 0u || v == 6u) { apo_zero++; fx_pwr_enter(0x100 | (int)v); }
+}
+static void apo_tick(uint32_t now)   /* rl_task 1×/s: citace APO2 do BOOTFIX (po detekci fio_ok = 0 ⇒ nic) */
+{
+    if (apo_seen == apo_logged || (apo_log_t && now - apo_log_t < 10000u) || !fio_ok()) return;
+    apo_logged = apo_seen; apo_log_t = now ? now : 1u;
+    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
+    char b[120]; int n = snprintf(b, sizeof(b), "t=%d APO2 Auto power off prop: seen %d last %d zero %d | GUI 93 %d\n", (int)now, (int)apo_seen, (int)apo_last, (int)apo_zero, (int)apo_93);
+    FIO_WriteFile(f, b, n); FIO_CloseFile(f);
 }
 /* FX8 POJISTKA (06.10., user: zaseknuta LCD vetev ⇒ foťák nejde vypnout, baterka): patch zapnuty a adresa ch5 (C0F04508) 2 s beze zmeny
  * ⇒ patch pryc, te2 radky zpet, fx8_off (do vypnuti uz ne), lv_bounce. Mimo x1 (x5/x10) patch hned pryc (zdroj 6 by rozbil zoom). */
@@ -9400,6 +9426,7 @@ static void fx8_step(uint32_t now)
 static void wd_step(uint32_t now, int sec)   /* BETA9: 5×/s registry, 1×/s statistika developu */
 {
     r1_tick(now, sec);   /* R1 */
+    if (sec) apo_tick(now);   /* APO2 */
     fx7d_step(now);   /* FX7d */
     fx8_step(now);    /* FX8 */
     static uint32_t prev[WD_NR]; static int frames_bad = 0;
@@ -14143,6 +14170,10 @@ MODULE_CBRS_START()
     MODULE_CBR(CBR_DISPLAY_FILTER, swr_filter, 0)
     MODULE_CBR(CBR_KEYPRESS, lvfix_keypress, 0)   /* PL83 zamek Saving, CL2 */   /* B1420 — SW render capture -> LCD */
 MODULE_CBRS_END()
+
+MODULE_PROPHANDLERS_START()   /* APO2: Canon Auto power off (0 = vyprsel) ⇒ fx_pwr_enter */
+    MODULE_PROPHANDLER(PROP_ICU_AUTO_POWEROFF)
+MODULE_PROPHANDLERS_END()
 
 MODULE_INFO_START()
     MODULE_INIT(cam_dump_init)

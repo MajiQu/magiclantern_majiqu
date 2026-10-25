@@ -4353,6 +4353,7 @@ int crop_mood_p11_now(void)
     return (w == 1643 || w == 1803 || w == 1641 || w == 1639 || w == 1799) ? cm_p11e() : -1;   /* Full / Full (old) / 2K = PLAY1 v a1 */
 }
 int crop_mood_is11(void) { return CM_11 ? 1 : 0; }
+int crop_mood_prev(void) { return (cm_fr & 0xFF) | ((cm_35p & 0xFF) << 8); }   /* APO1: Preview usera (3 = Full) pro lvtest T2 — 3.3K/3K/2.8K/2.5K (cm_fr) a 3.5K (cm_35p) */
 const char * crop_mood_p11_name(int i) { return (unsigned)i < (unsigned)CM_P11_N ? cm_p11t[i].name : "1x1"; }
 int crop_mood_p11_eff(void) { return (is_5D3 && CM_11) ? cm_p11e() : -1; }   /* T2v10: efektivni preset 1x1 (config / prepis) bez ohledu na sadu nahledu — p11_now vraci jen sady prehravace (ne K9 1649, Fast, Centre) */
 int crop_mood_play(int mode)   /* PX2: | 0x100 = bez prekryvu (kresli volajici) */
@@ -4521,6 +4522,9 @@ int crop_x5_test_end(void)
 
 static unsigned int crop_rec_polling_cbr(unsigned int unused)
 {
+    /* APO1 (25.10., FX346 [M] zasek vypinani pri Canon Auto power off ve 3.5K): pri vypinani NIC (pravidlo 1) — zadne cm_sync / set_zoom / cm_lv_apply;
+     * prop_request_change pri vypinani zakazany (reference_5D3_vypnuti_sekvence). lvfix_pwr_ev = vypinac / dvirka / Auto power off (lvfix), ml_shutdown_requested = SHUT_REQ. */
+    if (ml_shutdown_requested || (&lvfix_pwr_ev && lvfix_pwr_ev)) return CBR_RET_CONTINUE;
     cm_sync();   /* CM4: efektivni hodnoty (Crop mood ma prednost) */
     if (!dual_iso_is_enabled()) crop_diso_seen = 0;   /* FX197 R3: po vypnuti dual ISO zadna Timer B uprava / isoaverage blok / „active“ */
     if (patch_active == 3 && !crop_h1_cur && !up_busy) update_patch();   /* F1b: HEAD1 vracen ⇒ docasny engio hak pryc */
@@ -4764,7 +4768,7 @@ if (CROP_PRESET_MENU == CROP_PRESET_1x3 || CROP_PRESET_MENU == CROP_PRESET_anamo
     if (zoomaid) crop_patch = 0; //disable patch while off
     
     if (cm_p5_hold && (int)get_ms_clock() - cm_p5_hold_t > 10000) cm_p5_hold = 0;   /* P5: pojistka */
-    if ((CROP_PRESET_MENU == CROP_PRESET_CENTER_Z || CROP_PRESET_MENU ==  CROP_PRESET_33K) && lv_dispsize == 1 && !cm_p5_hold)   /* P5: ne mezi vyberem a restartem prehravace */
+    if (lv && (CROP_PRESET_MENU == CROP_PRESET_CENTER_Z || CROP_PRESET_MENU ==  CROP_PRESET_33K) && lv_dispsize == 1 && !cm_p5_hold)   /* P5: ne mezi vyberem a restartem prehravace; APO1: jen v bezicim LV (po konci LV — Auto power off — zadny set_zoom) */
     {
         if (crop_zm) { crop_zm = 0; cm_sync(); }   /* FX178: 10× → x1 ⇒ konec rezimu zoomu (sada zpet, indikator skryt) pred navratem do x5 */
         zi_apply(); crop_x5_w = crop_x5_w_req; crop_x5_rec = crop_x5_rec_req;

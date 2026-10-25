@@ -54,6 +54,7 @@
 #include <shoot.h>
 #include <notify_box.h>
 #include <beep.h>
+#include <powersave.h>   /* APO1: powersave_prohibit / permit (Auto power off po dobu testu) */
 #include "../lvplay/lvplay_tapi.h"
 #include "../lvfix/lvfix_api.h"
 
@@ -202,6 +203,7 @@ static uint32_t ms_k0 = 0, ms_t0 = 0, ms_len = 0; static const char *ms_ctx = ""
 /* T2f: ochrana karty */
 static int cfg_span = -1;    /* raw.card_spanning z ML/SETTINGS/mlv_lite.cfg (-1 = necteno) */
 static int sd_abort = 0;     /* SD cast klipu chybela / REC selhal ⇒ dalsi kroky s REC vynechat */
+extern int __attribute__((weak)) crop_mood_prev(void);   /* APO1: crop_rec — Preview usera (bity 0–7 3.3K… , 8–15 3.5K; 3 = Full) */
 extern const char * __attribute__((weak)) crop_mood_p11_name(int i);   /* T2v8: crop_rec — jmeno presetu 1x1 (mimo rozsah „1x1“) */
 extern int __attribute__((weak)) crop_mood_p11_eff(void);              /* T2v10: crop_rec — efektivni preset 1x1 (-1 = LV neni 1x1); p11_now zna jen sady prehravace (FX331 [M] K9 ⇒ -1) */
 extern int __attribute__((weak)) crop_x5_w;                             /* T2v10: crop_rec — aplikovana sada nahledu 1x1 (jen log) */
@@ -455,6 +457,7 @@ static void t0_abort(const char *why, uint32_t now)
     osd_col = COLOR_RED; osd_end = now | 1u;   /* T2v11 OSD */
     if (T->sd_fix) T->sd_fix();
     if (&crop_t2_restore) crop_t2_restore();   /* T2v16: volby zaznamu usera zpet i bez navratu rezimu */
+    powersave_permit();   /* APO1: Auto power off zase povolen */
     sd_log("po preruseni"); t0_flush();
     NotifyBox(20000, "Autotest %s ABORTED: %s\nSAFE TO POWER OFF", SC[sc].tag, why); beep_times(3);
     t0_free(); go(ST_OFF, now);
@@ -502,6 +505,7 @@ static void t0_final(uint32_t now)
     osd_end = now | 1u;   /* T2v11 OSD */
     if (T->sd_fix) T->sd_fix();   /* T2f: odemknout ovladac SD, pak teprve „muzes vypnout“ */
     if (&crop_t2_restore) crop_t2_restore();   /* T2v16: navrat rezimu je uz vratil; pojistka */
+    powersave_permit();   /* APO1: Auto power off zase povolen (Canon odpocet od ted) */
     sd_log("konec testu"); t0_flush();
     NotifyBox(30000, "Autotest %s done: %d OK, %d FAIL, %d skipped%s%s\nSAFE TO POWER OFF (wait for the card LED)", SC[sc].tag, n_ok, n_fail, n_skip, sc == 2 ? "\n" : "", sc == 2 ? vo : ""); beep_times(3);
     t0_free(); go(ST_DONE, now);
@@ -653,6 +657,14 @@ static void t0_tick(uint32_t now)
         if (sc == 2) t0_log("   kriteria T2v16: LCD (otisk zobrazovaneho bufferu po 100 ms) nestoji >= %d ms v okne LV ani za REC (od %d ms); zasek lvfix LAD / LAD-OFF opraveny bounce = VAROVANI, pojistka = CHYBA; "
                             "zaznam 1x1 bez neuplnych snimku (lvfix); bez opakovanych snimku (velikost + 64 B dat po sobe); obraz LCD Y/U/V/dH proti 1. oknu rezimu = INFO | lvfix_tev %s | volno na karte zaznamu %d MB\n",
                             (int)LCDF_MS, (int)REC_GRACE, &lvfix_tev[0] ? "ano" : "CHYBI (lvfix bez T2v16)", get_free_space_32k(get_shooting_card()) / 32);
+        {   /* APO1 (25.10., FX346 [M]: crop_rec.cfg ztracen pri Canon Auto power off ⇒ Preview Fast / 3.5K Centre ⇒ prehravac ceka na „Full“ 45 s × 10 kroku):
+             * 1x1 kroky T2 potrebuji Preview Full (3.3K… i 3.5K) ⇒ jinak test hned zastavit s duvodem. Auto power off po dobu testu zakazan (FX345/FX346 vypnuti
+             * uprostred / po T2), obnova na zacatku kazdeho kroku (mlv_lite ho po kazdem REC povoli). */
+            int n11 = 0; for (int i = 0; i < SC[sc].n; i++) for (int k = 0; k < 4 && SC[sc].st[i].act[k].a != A_END; k++) if (SC[sc].st[i].act[k].a == A_MODE && (SC[sc].st[i].act[k].c & 0xFF) == 4) n11++;
+            const int pv = &crop_mood_prev ? crop_mood_prev() : -1, fr = pv & 0xFF, p35 = (pv >> 8) & 0xFF;
+            t0_log("   Crop mood Preview usera: 3.3K/3K/2.8K/2.5K %d, 3.5K %d (3 = Full) | kroku 1x1 %d | Auto power off po dobu testu ZAKAZAN\n", pv < 0 ? -1 : fr, pv < 0 ? -1 : p35, n11);
+            powersave_prohibit();
+            if (sc == 2 && n11 && pv >= 0 && (fr != 3 || p35 != 3)) { t0_abort("Crop mood Preview not Full (3.3K / 3.5K) - set Full", now); return; } }
         for (int k = 0; k < 3; k++) { snap[k] = malloc(SNAP_SZ); snap_have[k] = 0; }
         if (!snap[0]) t0_log("   (bez snimku LCD: malloc %d B selhal)\n", (int)SNAP_SZ);
         round_i = 0; step_i = 0; n_ok = n_fail = n_skip = 0; n_warn = 0;
@@ -673,6 +685,7 @@ static void t0_tick(uint32_t now)
                 if (fmb < need) { n_skip++; t0_log("KROK %d/%d %s ⇒ VYNECHANO (na karte jen %d MB, treba %d MB)\n", step_no(), t0_rounds * SC[sc].n, p->name, fmb, need); next_step(now); return; } } }
         snprintf(t0_stat, sizeof(t0_stat), "%s round %d step %d/%d: %s", SC[sc].tag, round_i + 1, step_i + 1, SC[sc].n, p->name);
         t0_log("KROK %d/%d %s (t=%d)\n", step_no(), t0_rounds * SC[sc].n, p->name, (int)now); t0_flush();   /* T2v13: cas pro parovani s BOOTFIX t= */
+        powersave_prohibit();   /* APO1: mlv_lite po REC povoli Auto power off ⇒ znovu zakazat */
         act_i = 0; seg_n = 0; step_bad = 0; step_warn = 0; tev_snap(tevS); go_idle(now); return; }
     case ST_IDLE_WAIT:   /* prehravac pripraven IDLE_MS v kuse, pak akce */
         if (!s.idle) { idle_since = 0;
