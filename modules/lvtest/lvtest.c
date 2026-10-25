@@ -329,6 +329,7 @@ static void snap_write_lv(int k, const char *tag)   /* T2v16: snimky okna LV (L 
 /* souhrn testu pro verdikt */
 static uint32_t ag_frz = 0, ag_frzs = 0, ag_rfrz = 0, ag_rfrzs = 0, ag_clips = 0, ag_part = 0, ag_dup = 0, ag_miss = 0, ag_cerr = 0, ag_img = 0, ag_pskip = 0, ag_nsnap = 0, ag_win = 0, ag_dark = 0;
 static char ag_long[96];
+static int mlv_r0 = 0, mlv_a0 = 0;   /* T2v16: mlv_lite Resolution / Aspect ratio usera pred testem (crop_rec prepis T2 je meni jako menu a ma je vratit) */
 static uint32_t goto_idx = 0; static struct lvplay_tclip goto_clip;   /* T2v16: cil A_GOTO c < 0 (zjisten pred sezenim — tapi clip() za sezeni vraci 0) */
 /* NOUZOVY UKLID v souhrnu sezeni (lvfix stream_end pri timeoutu) */
 static int pfile_emerg(int p)
@@ -477,9 +478,11 @@ static void t0_final(uint32_t now)
     if (sc == 2) {   /* T2v16: STABLE VERDIKT — jeden radek pro usera / PC branu, pod nim cisla, ze kterych vznikl */
         const uint32_t l = tev_d(tevT, LT_LAD) + tev_d(tevT, LT_OFF), ok = tev_d(tevT, LT_LAD_OK) + tev_d(tevT, LT_OFF_OK), pj = tev_d(tevT, LT_LAD_POJ) + tev_d(tevT, LT_OFF_BAD);
         const int lit = ag_dark * 3u <= ag_win;   /* zivost LCD hodnocena aspon ve 2/3 oken (pred fotakem svetle video) */
+        if (&crop_t2_restore) crop_t2_restore();
+        const int mr = menu_get_value_from_script("RAW video", "Resolution"), ma = menu_get_value_from_script("RAW video", "Aspect ratio"), mok = mr == mlv_r0 && ma == mlv_a0;
         const int full = !t2_part && !n_skip && ag_long[0] && strstr(ag_long, "PLNY") && lit;
-        v = n_fail || pj || pend ? "NEVHODNY" : !full ? "NEUPLNY" : n_warn ? "VHODNY S VYHRADOU" : "VHODNY";
-        vo = n_fail || pj || pend ? "STABLE FAIL" : !full ? "INCOMPLETE" : n_warn ? "OK WITH NOTES" : "STABLE OK";
+        v = n_fail || pj || pend || !mok ? "NEVHODNY" : !full ? "NEUPLNY" : n_warn ? "VHODNY S VYHRADOU" : "VHODNY";
+        vo = n_fail || pj || pend || !mok ? "STABLE FAIL" : !full ? "INCOMPLETE" : n_warn ? "OK WITH NOTES" : "STABLE OK";
         t0_log("=== STABLE VERDIKT (T2v16, lvtest %s): %s ===\n", LVTEST_BUILD, v);
         t0_log("   kroky: OK %d (z toho s varovanim %d), CHYBA %d, VYNECHANO %d z %d | cast %s\n", n_ok, n_warn, n_fail, n_skip, t0_rounds * SC[sc].n, T2P[t2_part].name);
         t0_log("   LCD: stal max %d ms mimo REC (krok %d), za REC max %d ms (krok %d) | oken LV %d, z toho tmava scena (zivost nehodnocena) %d%s | zasek lvfix LAD / LAD-OFF %d, opraveno bounce %d, pojistka / nevyreseno %d, bez vysledku %d\n",
@@ -487,6 +490,7 @@ static void t0_final(uint32_t now)
         t0_log("   zaznam: klipu %d, neuplnych (ruzovych) snimku %d (1x1, lvfix), opakovanych %d, klipu s chybejicimi snimky %d, s chybami komprese %d | dlouhy klip: %s\n",
                (int)ag_clips, (int)ag_part, (int)ag_dup, (int)ag_miss, (int)ag_cerr, ag_long[0] ? ag_long : "NEBYL");
         t0_log("   obraz LCD: odchylek metrik %d (jen INFO — prahy z tohoto behu), snimku na karte %d (ML/LOGS/T2R*L/M.YUV) | nahled za REC vynechal snimku %d (R5)\n", (int)ag_img, (int)ag_nsnap, (int)ag_pskip);
+        t0_log("   volby zaznamu usera (mlv_lite Resolution / Aspect ratio): pred %d / %d, po %d / %d ⇒ %s\n", mlv_r0, mlv_a0, mr, ma, mok ? "vraceno" : "NEVRACENO (chyba testu)");
         t0_log("   mimo T2 (PC tools/stable_check.py): 5x start bez padu + typ sezeni (BOOTFIX), ERR70 po vypnuti jen okem\n");
     }
     snprintf(t0_stat, sizeof(t0_stat), "%s done: %d OK, %d FAIL, %d skipped%s%s", SC[sc].tag, n_ok, n_fail, n_skip, sc == 2 ? " - " : "", sc == 2 ? vo : "");
@@ -650,6 +654,8 @@ static void t0_tick(uint32_t now)
         for (int k = 0; k < 3; k++) { snap[k] = malloc(SNAP_SZ); snap_have[k] = 0; }
         if (!snap[0]) t0_log("   (bez snimku LCD: malloc %d B selhal)\n", (int)SNAP_SZ);
         round_i = 0; step_i = 0; n_ok = n_fail = n_skip = 0; n_warn = 0;
+        mlv_r0 = menu_get_value_from_script("RAW video", "Resolution"); mlv_a0 = menu_get_value_from_script("RAW video", "Aspect ratio");
+        t0_log("   mlv_lite pred testem: Resolution %d, Aspect ratio %d (T2 je meni jako vyber v Crop mood, na konci se musi vratit)\n", mlv_r0, mlv_a0);
         tev_snap(tevT); ag_frz = ag_frzs = ag_rfrz = ag_rfrzs = ag_clips = ag_part = ag_dup = ag_miss = ag_cerr = ag_img = ag_pskip = ag_nsnap = ag_win = ag_dark = 0; ag_long[0] = 0; im_have = 0;   /* T2v16 */
         rec_tot = 0; for (int i = 0; i < SC[sc].n; i++) for (int k = 0; k < 4 && SC[sc].st[i].act[k].a != A_END; k++) if (SC[sc].st[i].act[k].a == A_REC) rec_tot++;
         rec_tot *= t0_rounds;   /* T2v11 OSD */
