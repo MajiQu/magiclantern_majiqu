@@ -5336,13 +5336,14 @@ static volatile uint32_t te2r_n=0, te2r_row=0, te2r_pre6=0, te2r_pre5=0, te2r_po
  * DEAD END 29 neplati (pravidlo 9): literal se cte LDR [pc] = datovy cyklus pres D-cache, ne I-cache; dokud EEKO drzi starou linku poolu,
  * cte original ⇒ te2 se VZDY pise do OBOU (te2_w) a tabulky jsou obsahove shodne (prechod neskodny, navrat kdykoli). Pravidlo 8: hodnoty
  * stejne jako dnes, meni se jen misto vstupni tabulky. eeko_main se kopiruje jen pri bootu (FF21C0B4) ⇒ pooly preziji prehravac / menu,
- * kazdy WakeUp EEKO invaliduje cache ⇒ od nej 100 %. Po vypinaci NIC (zadna uloha / hak / casovac; r1_tick v rl_task, ten po vypinaci spi). */
+ * kazdy WakeUp EEKO invaliduje cache ⇒ od nej 100 %. Po vypinaci NIC (zadna uloha / hak / casovac; r1_tick v rl_task, ten po vypinaci spi).
+ * [M] FX345 (25.10.): presmerovano v initu (t ~1,4 s, kopie 0x00C8xxxx), T2 cast 1x3 -> 3x3 LAD-OFF 0/6 (driv 6/12), T2 All LAD 0 / LAD-OFF 0 (driv ~2/beh),
+ * podpis LCD bez smisene sady, 23 klipu ciste ⇒ R1 trvale (paka r1_on zrusena; navrat = STABLE_9). */
 #define TE2_SZ 0x1FB8u   /* 6·0x488 + 4·0xE8 + 0xE8 */
 static const uint32_t r1_pool[7] = { 0x41E17540u, 0x41E17980u, 0x41E17D94u, 0x41E181D8u, 0x41E185F0u, 0x41E18A70u, 0x41E18D58u };   /* necache alias ARM */
 static uint32_t r1_buf[(TE2_SZ + 31u) / 4u + 8u];   /* .bss; zarovnana kopie i se vsemi svymi 32B linkami lezi uvnitr pole */
-static volatile int __attribute__((used, section(".data"))) r1_on = 1;   /* R1 test: lvdbg „R1 te2 copy“ (OFF = pooly zpet, dvoji zapis bezi dal) */
 static volatile uint32_t r1_copy = 0;   /* FYZICKA adresa kopie; != 0 ⇒ dvoji zapis */
-static volatile uint32_t r1_red = 0, r1_bad = 0, r1_pre = 0, r1_rb = 0, r1_diff = 0, r1_pass = 0, r1_t = 0, r1_n = 0, r1_back = 0, r1_lost = 0, r1_try = 0, r1_logq = 0;
+static volatile uint32_t r1_red = 0, r1_bad = 0, r1_pre = 0, r1_rb = 0, r1_diff = 0, r1_pass = 0, r1_t = 0, r1_n = 0, r1_lost = 0, r1_try = 0, r1_logq = 0;
 static inline void te2_w(uint32_t a, uint32_t v)   /* a = necache alias v originalu (0x41E4C52C + o); mimo tabulku jen original */
 {
     MEM(a) = v;
@@ -5351,13 +5352,7 @@ static inline void te2_w(uint32_t a, uint32_t v)   /* a = necache alias v origin
 }
 static void r1_set(uint32_t now)   /* init modulu (pred ulohami lvfix) a rl_task 5×/s; zadne cekani */
 {
-    if (r1_bad || lvfix_blocked) return;
-    if (!r1_on) {   /* vypnuto ⇒ pooly zpet na original (kopie se dal udrzuje, navrat kdykoli) */
-        if (!r1_red) return;
-        for (int k = 0; k < 7; k++) if (MEM(r1_pool[k]) == r1_copy) MEM(r1_pool[k]) = TE2R_BASE;
-        r1_red = 0; r1_back++; r1_logq = 1; return;
-    }
-    if (r1_red) return;
+    if (r1_bad || lvfix_blocked || r1_red) return;
     r1_try++;
     uint32_t n = 0;
     for (int k = 0; k < 7; k++) if (MEM(r1_pool[k]) == TE2R_BASE) n++;
@@ -5393,9 +5388,9 @@ static void r1_tick(uint32_t now, int sec)   /* rl_task (wd_step 5×/s) */
     FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
     const uint32_t an = MEM(0x41F2004Cu + 0x24u);
     char nm[24] = "-"; if (an >= 0x01E00000u && an < 0x01F3FFE8u) { for (int i = 0; i < 23; i++) { nm[i] = *(volatile char *)((an + (uint32_t)i) | 0x40000000u); if (!nm[i]) break; } nm[23] = 0; }
-    char b[320]; int n = snprintf(b, sizeof(b), "t=%d R1 te2 kopie: on %d bad %d red %d (#%d, t %d) kopie %x pooly pred %d/7 rb %d/7 diff %d pruchodu %d | vraceno %d ztraceno %d pokusu %d | pool 18A70 %x | EEKO assert ř. %d %s\n",
-                          (int)now, (int)r1_on, (int)r1_bad, (int)r1_red, (int)r1_n, (int)r1_t, (unsigned)r1_copy, (int)r1_pre, (int)r1_rb, (int)r1_diff, (int)r1_pass,
-                          (int)r1_back, (int)r1_lost, (int)r1_try, (unsigned)MEM(r1_pool[5]), (int)MEM(0x41F2004Cu + 0x20u), nm);
+    char b[320]; int n = snprintf(b, sizeof(b), "t=%d R1 te2 kopie: bad %d red %d (#%d, t %d) kopie %x pooly pred %d/7 rb %d/7 diff %d pruchodu %d | ztraceno %d pokusu %d | pool 18A70 %x | EEKO assert ř. %d %s\n",
+                          (int)now, (int)r1_bad, (int)r1_red, (int)r1_n, (int)r1_t, (unsigned)r1_copy, (int)r1_pre, (int)r1_rb, (int)r1_diff, (int)r1_pass,
+                          (int)r1_lost, (int)r1_try, (unsigned)MEM(r1_pool[5]), (int)MEM(0x41F2004Cu + 0x20u), nm);
     if (n > (int)sizeof(b) - 1) { n = (int)sizeof(b) - 1; b[n - 1] = '\n'; }
     FIO_WriteFile(f, b, n); FIO_CloseFile(f);
 }
@@ -9030,7 +9025,7 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | %s CON1 konzole log %d", LVFIX_BUILD, (int)con_on);   /* FX199 (+ ID buildu v KONFIG) */
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | R1 te2 kopie on %d bad %d red %d kopie %x pooly pred %d/7 rb %d/7 diff %d pokusu %d", (int)r1_on, (int)r1_bad, (int)r1_red, (unsigned)r1_copy, (int)r1_pre, (int)r1_rb, (int)r1_diff, (int)r1_try);
+    r += snprintf(b + r, n - r, " | R1 te2 kopie bad %d red %d kopie %x pooly pred %d/7 rb %d/7 diff %d pokusu %d", (int)r1_bad, (int)r1_red, (unsigned)r1_copy, (int)r1_pre, (int)r1_rb, (int)r1_diff, (int)r1_try);
     r += snprintf(b + r, n - r, " | CZ3 3.5K Fast sada 1795 %d Full sada 1799 %d (r0 -75, H %d r., cerny start Fast) lcd dump %d | CZ7 cekani RAW pred STOP %d | CZ10 ABAB RD po slurpu %d | CZ12 3.5K Centre/Fast/Full cteni -%d r.", x5w_find(1795u) ? 1 : 0, x5w_find(1799u) ? 1 : 0, (int)A1H_N35, (int)cz_dump, (int)cz7_on, (int)cz10_on, &crop_cz_cut ? (int)crop_cz_cut : -1);
     r += snprintf(b + r, n - r, " | CZ4 test 3.5K (Canon/Zero/Off/Row+1) volba %d", &crop_x5_hiv ? (int)crop_x5_hiv : -1);
     if (r > n - 1) r = n - 1;
@@ -13929,8 +13924,6 @@ static const struct lvfix_dbg_item dbg_items[] = {
       &dbg_v[DBG_OSD], 2, 0, dch_osd, DBG_GRP_SCREEN, 1, 0, 0 },
     { "Clean RAW ch4 re-arm",     "FX59: if the RAW channel 4 still runs when ML re-arms it at vsync (last rows never come), abort it first - like lvfix does in REC (1x3, not in REC).", "OFF = ML behaviour (re-arms a running channel) - A/B test of the preview hang fix.",
       &slw_on, 1, 0, 0, DBG_GRP_TEST, 0, 0, 0 },
-    { "R1 te2 copy",              "R1: EEKO reads the LCD scaler table (te2) from an uncached copy - fixes the stuck LCD after 1x3 <-> 3x3 and after playback.", "OFF = EEKO reads Canon's table again (the copy stays updated, ON again any time). Logged in BOOTFIX (R1 te2 kopie).",
-      (int *)&r1_on, 1, 0, 0, DBG_GRP_TEST, 0, 0, 0 },
     { "Shrek wait at STOP",       "FX58: before Canon resets Shrek at frame end, wait up to 0.4 ms until pyramid channels 0x13/0x14 finish (1x3, not in REC).", "OFF = Canon behaviour (A/B test of the preview hang fix).",
       &shw_on, 1, 0, 0, DBG_GRP_TEST, 0, 0, 0 },
     { "1x3 serie testu",          "SER1: serie testu prehravani. Normalne se spusti sama, kdyz je na karte ML/SERIE.CFG.", "ON = spustit rucne (5 s po zavreni menu v 1x3 LV). Vysledek ML/LOGS/SnnSUM.TXT.",
