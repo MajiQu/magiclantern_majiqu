@@ -230,7 +230,7 @@ static int step_no(void) { return round_i * SC[sc].n + step_i + 1; }
 static char *tlog = 0; static int tlog_n = 0, tlog_full = 0, tlog_sz = 0;   /* T2g: cely log testu v RAM (fio_malloc = necachovany, primo pro FIO), soubor se prepisuje cely */
 static void t0_log(const char *fmt, ...)
 {
-    static char b[420]; va_list ap; va_start(ap, fmt); int n = vsnprintf(b, sizeof(b), fmt, ap); va_end(ap);   /* T2b: staticky (zasobnik rl_task; volano jen z ticku) */
+    static char b[512]; va_list ap; va_start(ap, fmt); int n = vsnprintf(b, sizeof(b), fmt, ap); va_end(ap);   /* T2b: staticky (zasobnik rl_task; volano jen z ticku) */
     if (n <= 0) return;
     if (n > (int)sizeof(b) - 1) n = sizeof(b) - 1;
     if (!tlog) { tlog_sz = TLOG_SZ; tlog = fio_malloc(tlog_sz); if (!tlog) { tlog_sz = 65536; tlog = fio_malloc(tlog_sz); } tlog_n = 0; tlog_full = 0; }
@@ -281,8 +281,10 @@ static uint32_t tev_d(const uint32_t *d, int i) { return &lvfix_tev[0] ? lvfix_t
  * Tmava scena (prumer Y < LW_DARK; FX343 [M] krok 44: monitor s textem, Y 6) se NEHODNOTI — cerne body se nemeni ani pri zivem obrazu. Jen cteni VRAM. */
 #define LW_NB   4
 #define LW_DARK 16u
-static uint32_t lw_a[LW_NB], lw_h[LW_NB], lw_n = 0, lw_tchg = 0, lw_max = 0, lw_dark = 0, lw_tl = 0, lw_seen = 0, lw_evms = 0;
-static void lw_reset(uint32_t now) { for (int k = 0; k < LW_NB; k++) lw_a[k] = 0; lw_n = 0; lw_tchg = now; lw_max = 0; lw_dark = 0; lw_tl = 0; lw_seen = 0; lw_evms = 0; }
+/* T2v17 (R1, 25.10.): stani i v ROZJEZDU okna (prvni MEAS_GRACE s, nehodnoceno) jako INFO — FX344 [M]: oba zaseky LAD padly do rozjezdu ⇒
+ * detektor bez pozitivni kontroly; LAD (ch5 stoji 2 s ⇒ bounce) musi dat >= ~2000 ms, zdravy rozjezd mene. */
+static uint32_t lw_a[LW_NB], lw_h[LW_NB], lw_n = 0, lw_tchg = 0, lw_max = 0, lw_dark = 0, lw_tl = 0, lw_seen = 0, lw_evms = 0, lw_gmax = 0;
+static void lw_reset(uint32_t now) { for (int k = 0; k < LW_NB; k++) lw_a[k] = 0; lw_n = 0; lw_tchg = now; lw_max = 0; lw_dark = 0; lw_tl = 0; lw_seen = 0; lw_evms = 0; lw_gmax = 0; }
 static void lw_tick(uint32_t now, int eval)
 {
     const uint32_t a = disp_addr();
@@ -296,7 +298,7 @@ static void lw_tick(uint32_t now, int eval)
     int k = 0; while (k < LW_NB && lw_a[k] != a) k++;
     if (k == LW_NB) { k = (int)(lw_n++ % LW_NB); lw_a[k] = a; lw_h[k] = h; lw_tchg = now; }
     else if (lw_h[k] != h) { lw_h[k] = h; lw_tchg = now; }
-    if (!eval) return;
+    if (!eval) { if (ys >= LW_DARK * 384u && now - lw_tchg > lw_gmax) lw_gmax = now - lw_tchg; return; }   /* T2v17: rozjezd jen INFO (tma nehodnocena) */
     if (!lw_seen) { lw_seen = 1; lw_tchg = now; }   /* zacatek hodnoceni: stani pred nim (rozjezd LV) se nepocita */
     const uint32_t dt = lw_tl ? now - lw_tl : 0u; lw_tl = now; lw_evms += dt;
     if (ys < LW_DARK * 384u) { lw_dark += dt; lw_tchg = now; return; }   /* tma = nehodnoceno */
@@ -828,7 +830,7 @@ static void t0_tick(uint32_t now)
             if (have) { im_calc(snap[2], &m); dev = im_dev(&m); if (ref) { im_ref = m; im_have = 1; } }
             if (dev) { step_warn |= W_IMG; ag_img++; }
             const int dk = lw_evms && lw_dark * 2u > lw_evms; if (dk) ag_dark++; ag_win++;
-            t0_log("   obraz LCD: stal max %d ms, tma (nehodnoceno) %d z %d ms%s | Y %d U %d V %d dH %d.%d%s (ref Y %d U %d V %d dH %d.%d) ⇒ %s\n", (int)frz, (int)lw_dark, (int)lw_evms, dk ? " = ZIVOST NEHODNOCENA (tmava scena)" : "",
+            t0_log("   obraz LCD: stal max %d ms (rozjezd %d s: %d ms, INFO), tma (nehodnoceno) %d z %d ms%s | Y %d U %d V %d dH %d.%d%s (ref Y %d U %d V %d dH %d.%d) ⇒ %s\n", (int)frz, (int)MEAS_GRACE, (int)lw_gmax, (int)lw_dark, (int)lw_evms, dk ? " = ZIVOST NEHODNOCENA (tmava scena)" : "",
                    m.y, m.u, m.v, m.dh / 10, m.dh % 10, have ? (ref ? " = reference rezimu" : "") : " (bez snimku)", im_ref.y, im_ref.u, im_ref.v, im_ref.dh / 10, im_ref.dh % 10,
                    frz >= LCDF_MS ? "CHYBA: LCD stal" : dev ? "INFO: odchylka obrazu" : "OK");
             if (have && (ref || dev || frz >= LCDF_MS || still)) {   /* snimky na kartu: reference rezimu (M), pri odchylce / stani oba */
@@ -843,6 +845,7 @@ static void t0_tick(uint32_t now)
                (int)(spyr / d), (int)(spyr * 10u / d % 10u), (int)mpyr, (int)PYR_MAX, bpyr, (int)(shd / d), (int)(shd * 10u / d % 10u), (int)mhd, (int)HEDL_MAX, bhd,
                nfz, nlv, (int)(ep1 - ep0), still ? "STOJI" : "bezi", (int)ms_dchg, (unsigned)snap_va[1], (unsigned)snap_va[2], (unsigned)snap_da[1], (unsigned)snap_da[2],
                &crop_h1_cur ? crop_h1_cur : -1, (int)shamem_read(0xC0F07050u), &crop_13_h1n ? crop_13_h1n : -1, bad ? "CHYBA: " : "OK", r);
+        t0_log("   LCD podpis (EEKO, INFO): 11590 %x 112C8 %x 11308 %x\n", (unsigned)shamem_read(0xC0F11590u), (unsigned)shamem_read(0xC0F112C8u), (unsigned)shamem_read(0xC0F11308u));   /* T2v17 (R1): nativ 720x480 027F03BF/00550304/00550304, 1x3 16:9 08D9054F/001C0911/00550311; zastaraly te2 = 112C8 z druheho rezimu */
         step_bad |= bad; snap_have[1] = snap_have[2] = 0;
         act_next(now); return; }
     case ST_FIN:   /* T2v16: vysledek posledniho zaseku lvfix chodi ~8 s po bounce ⇒ max 12 s pockat, pak verdikt */

@@ -325,34 +325,34 @@ static void x5_te2_tick(void)
     if (!RECORDING) wrec = (want && &crop_x5_rec_req) ? (uint32_t)crop_x5_rec_req : 0u;   /* FX193: geometrie zaznamu (te2 orez) */
     if (want == x5t_w && wrec == x5t_rec) return;
     if (x5t_w) {   /* navrat (okno histogramu vrati x5_hist_tick) */
-        for (uint32_t i = 0; i < x5t_n; i++) for (int k = 0; k < X5T_NO; k++) MEM(x5t_rw[i] + x5t_off[k]) = x5t_sv[i][k];
+        for (uint32_t i = 0; i < x5t_n; i++) for (int k = 0; k < X5T_NO; k++) te2_w(x5t_rw[i] + x5t_off[k], x5t_sv[i][k]);
         x5t_n = 0; x5t_w = 0; x5t_rest++;
         x5t_out = 0; x5t_rec = 0;   /* FX193 */
         x5ta_restore();   /* X5T13: odchod z T-A (EEKO tabulku cte jen cmd2 = priprava cesty pres ssd hak ⇒ za behu neskodne) */
     }
     if (!want) return;
-    for (uint32_t ii = 0; ii < 8u; ii++)
+    for (uint32_t ii = 0; ii < 7u; ii++)   /* R1: jen tabulka te2 (i < 7, j < 5); ii 7 = sousedni tabulka (shoda klice tam neni, eeko_main.bin) */
         for (uint32_t jj = 0; jj < 5u; jj++) {
             uint32_t rw = (TE2R_BASE + ii * 0x488u + jj * 0xE8u) | 0x40000000u;   /* necachovany alias (FX41) */
             if (MEM(rw) != 1152u || MEM(rw + 0x08u) != 768u || MEM(rw + 0x28u) != 1152u || MEM(rw + 0x2Cu) != 768u
                 || MEM(rw + 0x38u) != 5u || MEM(rw + 0x3Cu) != 8u || MEM(rw + 0x40u) != 5u || MEM(rw + 0x44u) != 8u || x5t_n >= X5T_N) continue;
             for (int k = 0; k < X5T_NO; k++) x5t_sv[x5t_n][k] = MEM(rw + x5t_off[k]);
             { const x5w_t *ee = x5w_find(want); uint32_t sw = ee ? (ee->lw ? ee->lw : ee->sw) : want;   /* X5T7/X5T8: LCD cte cely radek X */
-              MEM(rw + 0x00u) = sw; MEM(rw + 0x04u) = sw; MEM(rw + 0x28u) = sw; }    /* vstup + orez sirka */
+              te2_w(rw + 0x00u, sw); te2_w(rw + 0x04u, sw); te2_w(rw + 0x28u, sw); }    /* vstup + orez sirka */
             const x5w_t *e = x5w_find(want);   /* X5T2: H decim (0 ÷1, 1 ÷2, 3 ÷4) + frakce ⇒ 720; V totez meritko (V decim jen kdyz sirka po H decim ≤ 1024) */
-            MEM(rw + 0x30u) = e->hd; MEM(rw + 0x38u) = e->hn; MEM(rw + 0x3Cu) = e->hdn;
-            MEM(rw + 0x34u) = e->vd; MEM(rw + 0x40u) = e->vn; MEM(rw + 0x44u) = e->vdn;
-            MEM(rw + 0x48u) = e->i2n; MEM(rw + 0x4Cu) = e->i2d; MEM(rw + 0x50u) = e->i2n; MEM(rw + 0x54u) = e->i2d;   /* platno ≤ 1920x1080 */
-            if (e->l1b) { MEM(rw + 0x08u) = 376u; MEM(rw + 0x0Cu) = 376u; MEM(rw + 0x2Cu) = 376u; }   /* X5L1g (FX133: LCD cetlo 768 r. z vystupu 376 r. ⇒ dole cizi pamet): V vstup = vystup L1 */
-            if (e->h) { uint32_t v = (e->at == 2u) ? (uint32_t)o4p_of(want)->h : e->h - 16u;   /* CZ3: O4 blok sady volby (1639 608 / 1799 576) */ MEM(rw + 0x08u) = v; MEM(rw + 0x0Cu) = v; MEM(rw + 0x2Cu) = v; x5hh_te2++; }
+            te2_w(rw + 0x30u, e->hd); te2_w(rw + 0x38u, e->hn); te2_w(rw + 0x3Cu, e->hdn);
+            te2_w(rw + 0x34u, e->vd); te2_w(rw + 0x40u, e->vn); te2_w(rw + 0x44u, e->vdn);
+            te2_w(rw + 0x48u, e->i2n); te2_w(rw + 0x4Cu, e->i2d); te2_w(rw + 0x50u, e->i2n); te2_w(rw + 0x54u, e->i2d);   /* platno ≤ 1920x1080 */
+            if (e->l1b) { te2_w(rw + 0x08u, 376u); te2_w(rw + 0x0Cu, 376u); te2_w(rw + 0x2Cu, 376u); }   /* X5L1g (FX133: LCD cetlo 768 r. z vystupu 376 r. ⇒ dole cizi pamet): V vstup = vystup L1 */
+            if (e->h) { uint32_t v = (e->at == 2u) ? (uint32_t)o4p_of(want)->h : e->h - 16u;   /* CZ3: O4 blok sady volby (1639 608 / 1799 576) */ te2_w(rw + 0x08u, v); te2_w(rw + 0x0Cu, v); te2_w(rw + 0x2Cu, v); x5hh_te2++; }
             {   const x5rc_t *q = x5rc_find(want, wrec);   /* FX193: orez na zaznam (vstup +0x00/+0x08 beze zmeny = cely vystup developu) */
-                if (q) { MEM(rw + 0x20u) = q->x0; MEM(rw + 0x24u) = q->y0; MEM(rw + 0x28u) = q->cw; MEM(rw + 0x2Cu) = q->ch;
-                         MEM(rw + 0x30u) = q->hd; MEM(rw + 0x38u) = q->hn; MEM(rw + 0x3Cu) = q->hdn; MEM(rw + 0x34u) = q->vd; MEM(rw + 0x40u) = q->vn; MEM(rw + 0x44u) = q->vdn; } }
+                if (q) { te2_w(rw + 0x20u, q->x0); te2_w(rw + 0x24u, q->y0); te2_w(rw + 0x28u, q->cw); te2_w(rw + 0x2Cu, q->ch);
+                         te2_w(rw + 0x30u, q->hd); te2_w(rw + 0x38u, q->hn); te2_w(rw + 0x3Cu, q->hdn); te2_w(rw + 0x34u, q->vd); te2_w(rw + 0x40u, q->vn); te2_w(rw + 0x44u, q->vdn); } }
             if (K5_LCD(want) && k5_lcdv && MEM(rw + 0x34u) == 9u) {   /* FX311: + K9 */   /* FX237 K5 zaloha: 1 = stejne meritko bez kodu 9 (frakce ×2·vn/vdn = zvetseni), 2/3 = bez V skalovani (FX239 vychozi 3) */
                 uint32_t vn = 0, vd = 0;
-                if (k5_lcdv == 1u) { MEM(rw + 0x34u) = 0u; MEM(rw + 0x40u) = 2u * MEM(rw + 0x40u); }
-                else if (k5_lcdv == 4u && k5_vfrac(MEM(rw + 0x28u), o4p_of(want)->st, &vn, &vd)) { MEM(rw + 0x34u) = 0u; MEM(rw + 0x40u) = vn; MEM(rw + 0x44u) = vd; k5_vup_n++; k5_vup_nd = vn << 16 | vd; }   /* FX264 */
-                else { MEM(rw + 0x34u) = 0u; MEM(rw + 0x40u) = 1u; MEM(rw + 0x44u) = 1u; }
+                if (k5_lcdv == 1u) { te2_w(rw + 0x34u, 0u); te2_w(rw + 0x40u, 2u * MEM(rw + 0x40u)); }
+                else if (k5_lcdv == 4u && k5_vfrac(MEM(rw + 0x28u), o4p_of(want)->st, &vn, &vd)) { te2_w(rw + 0x34u, 0u); te2_w(rw + 0x40u, vn); te2_w(rw + 0x44u, vd); k5_vup_n++; k5_vup_nd = vn << 16 | vd; }   /* FX264 */
+                else { te2_w(rw + 0x34u, 0u); te2_w(rw + 0x40u, 1u); te2_w(rw + 0x44u, 1u); }
                 k5_lcdv_n++; }   /* FX185 O4: LCD cte jen horni blok (608 r.) — odpojeno od vysky developu 1264 [M FX133 + E cmd2/LCD] */   /* FX161: V vstup = vystup developu (emu_lcd: 720×405 / 720×394) */
             x5t_rw[x5t_n++] = rw;
         }
@@ -415,7 +415,7 @@ static void m0_write(uint32_t r6, uint32_t now)
             (int)MEM(c + 0xA0u), (int)MEM(c + 0xA4u), (int)MEM(c + 0xA8u), (int)MEM(c + 0xACu)); }
     /* te2 radky: x1 cd54, 720p d1dc, x5 dbd4 (+0x08..+0x64) */
     {   static const uint32_t te[3] = { 0x01E4CD54u, 0x01E4D1DCu, 0x01E4DBD4u }; static const char *const tn[3] = { "te2 x1 cd54", "te2 720p d1dc", "te2 x5 dbd4" };
-        for (int t = 0; t < 3; t++) { m += snprintf(b + m, sizeof(b) - m, "%s:", tn[t]); for (uint32_t o = 0x08u; o <= 0x64u; o += 4u) m += snprintf(b + m, sizeof(b) - m, " %x", (unsigned)MEM(te[t] + o)); m += snprintf(b + m, sizeof(b) - m, "\n"); } }
+        for (int t = 0; t < 3; t++) { m += snprintf(b + m, sizeof(b) - m, "%s:", tn[t]); for (uint32_t o = 0x08u; o <= 0x64u; o += 4u) m += snprintf(b + m, sizeof(b) - m, " %x", (unsigned)MEM((te[t] + o) | 0x40000000u)); m += snprintf(b + m, sizeof(b) - m, "\n"); } }   /* R1: necache alias (cachovany mohl ukazat starou kopii ARM) */
     /* zive kopie SSLT deskriptoru (0x567C8, 0x11C B) a master cfg (0x56910, 0x5C B) — R11 */
     m += snprintf(b + m, sizeof(b) - m, "SSLT S 567C8:"); for (uint32_t o = 0; o < 0x11Cu; o += 4u) m += snprintf(b + m, sizeof(b) - m, " %x", (unsigned)MEM(0x567C8u + o));
     m += snprintf(b + m, sizeof(b) - m, "\nmcfg 56910:"); for (uint32_t o = 0; o < 0x5Cu; o += 4u) m += snprintf(b + m, sizeof(b) - m, " %x", (unsigned)MEM(0x56910u + o));
@@ -470,7 +470,7 @@ static void m0_write(uint32_t r6, uint32_t now)
         m += snprintf(b + m, sizeof(b) - m, "X5T0 SSDEV slot d %x n %d t %d (+0x000..+0x1EC):", (unsigned)x5_ssd_d, (int)x5_ssd_n, (int)x5_ssd_t);
         for (uint32_t i = 0; i < 124u; i++) m += snprintf(b + m, sizeof(b) - m, "%s %x", (i & 7u) ? "" : "\n ", (unsigned)x5_ssd[i]);
         m += snprintf(b + m, sizeof(b) - m, "\nX5T0 te2 dbd4 (+0x00..+0xFC):");
-        for (uint32_t o = 0; o < 0x100u; o += 4u) m += snprintf(b + m, sizeof(b) - m, "%s %x", (o & 0x1Fu) ? "" : "\n ", (unsigned)MEM(0x01E4DBD4u + o));
+        for (uint32_t o = 0; o < 0x100u; o += 4u) m += snprintf(b + m, sizeof(b) - m, "%s %x", (o & 0x1Fu) ? "" : "\n ", (unsigned)MEM((0x01E4DBD4u + o) | 0x40000000u));   /* R1: necache alias */
         m += snprintf(b + m, sizeof(b) - m, "\nX5T0 SetEDmac (ch n adresa flags desk: off1a off1b off2a off2b off3 xa xb ya yb xn yn):\n");
         for (int c = 0; c < X5_SED_N; c++) {
             if (!x5_sed_n[c]) continue;
