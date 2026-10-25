@@ -409,6 +409,7 @@ extern volatile int __attribute__((weak)) crop_cz_cut;   /* CZ11/CZ12: crop_rec 
 extern int __attribute__((weak)) crop_x5_rec;       /* FX193: crop_rec — aplikovano tesne pred restartem LV */
 static volatile uint32_t x5t_rec = 0, x5t_out = 0, x5t_out_run = 0, x5rc_n = 0, x5rc_miss = 0;   /* FX193: geometrie zaznamu v te2 radcich, vyska LCD vystupu (te2 radky / bezici LV) */
 volatile uint32_t lvfix_pwr_ev = 0;   /* FX319: zrcadlo fx_pwr_ev pro crop_rec (HEAD1 — po vypinaci zadny zapis) */
+volatile uint32_t lvfix_tev[LT_N] = { 0 };   /* T2v16: citace udalosti pro lvtest (lvfix_api.h LT_*), jen se pricita */
 volatile uint32_t lvfix_te2rec = 0;   /* FX193: zrcadlo x5t_rec pro crop_rec (ceka pred initem x5 jako lvfix_te2w) */
 static inline uint32_t x5_out_eff(void)   /* FX193: vyska vystupu LCD pro okno histogramu / pruhy; behem cekani na restart LV (volba v menu) mensi z bezici a nove — okno nesmi presahnout vystup (B1525 zasek LCD) */
 {
@@ -9263,21 +9264,21 @@ static void fx8_step(uint32_t now)
         const uint32_t p = MEM(0xC0F04508u);
         if (fx8_offt) {   /* FX340: vysledek bounce — 1 s na rozjezd, pak ch5 5 zmen = vyreseno / FX8_OFFN tiku stoji = ne / jinak po FX8_OK2_MS bez vysledku */
             if ((int32_t)(now - fx8_offt) < 1000) { lp = p; same = 0; mv = 0; return; }
-            if (!ok || (int32_t)(now - fx8_offt) > (int32_t)FX8_OK2_MS) { lad_off_log(now, "bez vysledku (menu / REC / strop)", p); fx8_offt = 0u; same = 0; return; }
+            if (!ok || (int32_t)(now - fx8_offt) > (int32_t)FX8_OK2_MS) { lvfix_tev[LT_OFF_BAD]++; lad_off_log(now, "bez vysledku (menu / REC / strop)", p); fx8_offt = 0u; same = 0; return; }
             if (p == lp) same++; else { same = 0; mv++; }
             lp = p;
-            if (mv >= 5u) { lad_off_log(now, "VYRESENO: ch5 po bounce bezi", p); fx8_offt = 0u; same = 0; }
-            else if (same >= FX8_OFFN) { lad_off_log(now, "NEVYRESENO: ch5 po bounce stoji", p); fx8_offt = 0u; same = 0; }
+            if (mv >= 5u) { lvfix_tev[LT_OFF_OK]++; lad_off_log(now, "VYRESENO: ch5 po bounce bezi", p); fx8_offt = 0u; same = 0; }
+            else if (same >= FX8_OFFN) { lvfix_tev[LT_OFF_BAD]++; lad_off_log(now, "NEVYRESENO: ch5 po bounce stoji", p); fx8_offt = 0u; same = 0; }
             return;
         }
         if (fx40_n != fx8_offw && now - fx40_t < FX8_OFFWIN_MS && ok) {
             if (p == lp) same++; else same = 0;
             lp = p;
-            if (same >= FX8_OFFN) { same = 0; fx8_offw = fx40_n; fx8_offb++; fx8_offr = 0u;
+            if (same >= FX8_OFFN) { same = 0; fx8_offw = fx40_n; fx8_offb++; fx8_offr = 0u; lvfix_tev[LT_OFF]++;
                 lad_off_log(now, "ch5 stoji po vypnuti patche => lv_bounce", p);
                 fx8_offr = (uint32_t)lv_bounce_x(1);
                 if (fx8_offr) fx8_offt = (uint32_t)get_ms_clock() | 1u;
-                else lad_off_log(now, "bounce NEPROVEDEN", p); }
+                else { lvfix_tev[LT_OFF_BAD]++; lad_off_log(now, "bounce NEPROVEDEN", p); } }
         } else same = 0;
         return;
     }
@@ -9292,7 +9293,7 @@ static void fx8_step(uint32_t now)
     uint32_t p = MEM(0xC0F04508u);
     if (p == lp) same++; else same = 0;
     lp = p;
-    if (fx8_st == 2u && now - fx8_t >= FX8_OK2_MS) { fx8_ok2++; fx8_lad_log(now, "VYRESENO: po bounce s patchem bez zaseku", p); fx8_st = 0u; }   /* LAD: FX8_OK2_MS bez noveho zaseku */
+    if (fx8_st == 2u && now - fx8_t >= FX8_OK2_MS) { fx8_ok2++; lvfix_tev[LT_LAD_OK]++; fx8_lad_log(now, "VYRESENO: po bounce s patchem bez zaseku", p); fx8_st = 0u; }   /* LAD: FX8_OK2_MS bez noveho zaseku */
     if (same < 10u) return;
     same = 0;
     if (ps.on) {   /* FX304 [M r4ob2 t=179369, okno24 t=354533]: obe zasahy pojistky padly do sezeni prehravace (displej drzi prehravac, ch5 smi stat) ⇒ lepivy fx8_off
@@ -9303,7 +9304,7 @@ static void fx8_step(uint32_t now)
     }
     if (!fx_pwr_ev) {   /* LAD: zasek mimo prehravac ⇒ reinit LV S PATCHEM (EEKO si ho nacte pri initu jako pri bootu, DEAD END 29); stara pojistka az kdyz ani to */
         if (fx8_st == 0u && fx8_nb < FX8_NB) {
-            fx8_st = 2u; fx8_t = now; fx8_nb++;
+            fx8_st = 2u; fx8_t = now; fx8_nb++; lvfix_tev[LT_LAD]++;
             if (fx17_done && !fx17s_done) { fx17s_done = 1u; fx17_have = 0; fx17_done = 0; }   /* FX17 jednou i pro zasek (ZDRAVY 15 s ho po bootu spotreboval) */
             if (!fx17_have) fx17_snap(now, 1);
             fx8_lad_log(now, "ch5 stoji 2 s ⇒ lv_bounce S PATCHEM", p);
@@ -9313,7 +9314,7 @@ static void fx8_step(uint32_t now)
         fx8_fb++;
     }
     fx8_st = 0u;
-    fx8_trip++; fx8_off = 1;
+    fx8_trip++; fx8_off = 1; lvfix_tev[LT_LAD_POJ]++;
     if (!fx17_have) fx17_snap(now, 1);   /* FX17: stav PRED vracenim patche */
     if (et_phase == 'B') et_stop(now);   /* FX20: konec faze B (zasek) */
     fx40_why = 5; eeko_crop_patch(0);
@@ -12147,7 +12148,7 @@ static void r0_rec_cbr(uint32_t ev, void *ctx, void *hdr)   /* MLV_REC_EVENT_PRE
         r4b_arm = 0; r4b_give = 0; r4b_hpbad = 0; r4b_n = 0; r4b_sum = 0; r4b_max = 0; r4b_to = 0; r4b_nw = 0; r4b_pend = 0; r4b_wait = 0;   /* R4b1 */
         r0_mode = x5_act() | ((&crop_preset_index ? (uint32_t)crop_preset_index : 99u) << 16);
         r0_was = (a1a_st == A1A_ON || a1a_st == A1A_STOP) ? 1u : 0u;
-        const uint32_t np = (r0_rec_no() == 0 && r0_np_now) ? 1u : 0u; if (np) r0_np_n++;   /* FX270: REC bez nahledu */
+        const uint32_t np = (r0_rec_no() == 0 && r0_np_now) ? 1u : 0u; if (np) { r0_np_n++; lvfix_tev[LT_NOPRV]++; }   /* FX270: REC bez nahledu */
         r0_npcur = np ? (x5_act() == 1641u ? 2u : 1u) : 0u;   /* FX276: 1 = K5 bez nahledu (cerna BMP), 2 = 2K */ r0_blk_n = 0; r0_blk_re = 0; r0_hand = 0;
         const uint32_t keep = (!np && r5_on && a1a_st == A1A_ON && R5_SET(x5a1_wt) && x5_act() == x5a1_wt && o4_cur == 1u && x5a1_on) ? 1u : 0u;   /* FX247: jen Full REC */
         if (r0_logp) { r0_lost++; r0_lostm = r0_keepm; }   /* FX309 (C F1): souhrn minuleho klipu se jeste nezapsal (rr_busy) a ted se prepise */
@@ -12184,7 +12185,9 @@ static void r0_rec_cbr(uint32_t ev, void *ctx, void *hdr)   /* MLV_REC_EVENT_PRE
         if (a1a_st == A1A_ON || a1a_st == A1A_STOP) r0_nto++;   /* nedobehl ⇒ klip jede dal, automat a1 zabije duvodem 128 jako FX213 */
         }
     }
-    if ((ev & (1u << 3)) && r0_hold) { r0_hold = 0; r0_tstopped = (uint32_t)get_ms_clock() | 1u; r0_logp = 1u; r5_rm = 0; }   /* FX232: RAW strana zpet (r5_keep az po !RECORDING v r0_tick) */
+    if ((ev & (1u << 3)) && r0_hold) { r0_hold = 0; r0_tstopped = (uint32_t)get_ms_clock() | 1u; r0_logp = 1u; r5_rm = 0;   /* FX232: RAW strana zpet (r5_keep az po !RECORDING v r0_tick) */
+        lvfix_tev[LT_CLIP11]++; lvfix_tev[LT_PART] += es2_act ? es2_ab_n : r0_b[1] + r0_b[2] + r0_b[3];   /* T2v16: neuplne = FX326 (ES2) / R0 radky pri STOP */
+        if (r5_keep) lvfix_tev[LT_PSKIP] += r5_lskip + r5_rdskip + r5_bufskip; }
 }
 static int rr_busy(uint32_t now);
 static void r0_tc_copy(uint32_t *t) { for (int q = 0; q < 16; q++) t[q] = (&mlvl_tc[0] != 0) ? mlvl_tc[q] : 0u; }

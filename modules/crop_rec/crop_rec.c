@@ -3439,6 +3439,21 @@ static void cm_mlv_set(void)
         cm_pick(cm_raw_ar, CM_P11.ai, CM_P11.as);
     }
 }
+/* T2v16 (25.10., FX343 [M]: T2 nahral 3.3K 2.39 jako 3264×1716 = 16:9 usera orezany na RAW, ne 3264×1366 jako vyber v menu — FX242 [M]):
+ * prepis | 0x1000 (cm_play_cfg, jen lvtest T2) = jako vyber v menu i pro ZAZNAM ⇒ mlv_lite Resolution / Aspect ratio efektivniho rezimu (jako cm_mlv_set);
+ * volby usera se ulozi pri 1. prepisu a vrati, jakmile cm_play_cfg skonci (navrat T2, prehravac bez 0x1000, crop_t2_restore z lvtest pri preruseni).
+ * Prehravac a menu beze zmeny (cm_play_cfg 0). Jen RAM (priv), zadny restart LV navic — rozliseni vezme mlv_lite pri restartu LV prepisu / startu REC. */
+static int cm_t2_res = -1, cm_t2_ar = -1;
+static void cm_t2_mlv(int on)
+{
+    if (!cm_raw_res || !cm_raw_ar || !IS_ML_PTR(cm_raw_res->priv) || !IS_ML_PTR(cm_raw_ar->priv)) return;
+    if (!on) { if (cm_t2_res >= 0) { *(int*)cm_raw_res->priv = cm_t2_res; *(int*)cm_raw_ar->priv = cm_t2_ar; cm_t2_res = cm_t2_ar = -1; } return; }
+    if (cm_t2_res < 0) { cm_t2_res = *(int*)cm_raw_res->priv; cm_t2_ar = *(int*)cm_raw_ar->priv; }
+    if (cm_play_ovr == 4) { cm_pick(cm_raw_res, CM_P11.ri, CM_P11.rs); cm_pick(cm_raw_ar, CM_P11.ai, CM_P11.as); }   /* CM_P11 = prepis (cm_p11e) */
+    else if (cm_play_ovr == 2) { cm_pick(cm_raw_res, 4, "1920"); cm_pick(cm_raw_ar, 12, "3:2"); }
+    else { cm_pick(cm_raw_res, 11, "5796"); cm_pick(cm_raw_ar, 10, "16:9"); }   /* 1x3 2.46 / 16:9 = cm_mlv_set cm_ar 0 / 3 */
+}
+void crop_t2_restore(void) { cm_t2_mlv(0); }   /* T2v16: lvtest pri preruseni testu (weak) */
 /* 1x po nacteni mlv_lite: najit jeho polozky v Movie (stejny seznam jako Crop mood) */
 static void cm_raw_find(void)
 {
@@ -4356,7 +4371,7 @@ int crop_mood_play(int mode)   /* PX2: | 0x100 = bez prekryvu (kresli volajici) 
     }
     if (exitr && !mode) {   /* PX5: navrat po prehravani = TATAZ cesta jako odchod z ML menu se zmenou (CM40): zhasnuty displej, plny
                              * restart (Pause/Resume), rozsvitit az ciste LV. Cil 1x3 ⇒ lvfix nejdriv pripravit (PL82, >= 1,2 s). */
-        cm_play_ovr = 0; cm_play_cfg = 0; cm_sync();
+        cm_play_ovr = 0; cm_play_cfg = 0; cm_sync(); cm_t2_mlv(0);   /* T2v16 */
         if (!lv || RECORDING || gui_menu_shown() || !cm_change_pending()) { crop_lv_target = crop_preset_index; return 0; }
         if (display_is_on()) display_off();
         if (crop_preset_index == 1) msleep(1200);
@@ -4368,14 +4383,14 @@ int crop_mood_play(int mode)   /* PX2: | 0x100 = bez prekryvu (kresli volajici) 
         if (!lv || RECORDING || gui_menu_shown()) return -1;
         lv_dirty = 0;                              /* zadny vlastni refresh z pollingu mezitim */
         if (mode == 4) { cm_play_p11 = p11; cm_p5n[0]++; }   /* P5 */
-        cm_play_ovr = mode; cm_play_cfg = mode && cfg; cm_sync();
+        cm_play_ovr = mode; cm_play_cfg = mode && cfg; cm_sync(); cm_t2_mlv(cm_play_cfg);   /* T2v16 */
         cm_p5_hold = CM_11 ? 1 : 0; cm_p5_hold_t = get_ms_clock();   /* P5: cil 1x1 ⇒ vstup do x5 az po restartu */
         return 0;
     }
     if (mode && (!lv || RECORDING || gui_menu_shown() || !is_movie_mode())) return -1;
     if (mode == 4) cm_play_p11 = p11;   /* P5 */
     cm_play_ovr = mode; cm_play_cfg = mode && cfg;
-    cm_sync();
+    cm_sync(); cm_t2_mlv(cm_play_cfg);   /* T2v16 */
     if (!lv || RECORDING || gui_menu_shown() || !cm_change_pending()) { crop_lv_target = crop_preset_index; cm_p5_hold = 0; return 0; }
     cm_ov_title = "MLV player"; cm_quiet = quiet;
     cm_lv_apply_menu();

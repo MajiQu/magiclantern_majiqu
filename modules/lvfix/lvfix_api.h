@@ -16,6 +16,21 @@
 
 #define LVFIX_API_VER 8   /* PLAY1 (FX271): + x5_geo/x5_attach/x5_poll (prehravac 1x1 v a1); DC2: + hw_rd; MD2: + fire_mode; FX11: + client shutdown; FX35: + client power (hacek vypinace vlastni lvfix); FX67: + dec_diag; FX74 (T2 STABLE test): + lv_sec */
 
+/* T2v16 (25.10., user: „at se na stable muzeme stoprocentne spolehnout a ty z neho mas jasna data“): citace udalosti pro lvtest —
+ * globalni pole lvfix_tev[LT_N] (jako mlvl_tc v mlv_lite, lvtest ho cte weak symbolem), kumulativne od zapnuti. lvfix jen pricita na mistech,
+ * kde udalost uz zapisuje do BOOTFIX (pasivni, chovani beze zmeny); lvtest bere rozdil za krok / klip. */
+enum { LT_LAD = 0,   /* FX8 LAD: ch5 v 1x3 stoji 2 s (po reaplikaci patche) ⇒ lv_bounce s patchem */
+       LT_LAD_OK,    /* … vyreseno (FX8_OK2_MS po bounce bez noveho zaseku) */
+       LT_LAD_POJ,   /* … stara pojistka (patch pryc ⇒ „mixer“) */
+       LT_OFF,       /* LAD-OFF: ch5 v nativu po vypnuti patche stoji ⇒ lv_bounce_x(1) */
+       LT_OFF_OK,    /* … ch5 po bounce bezi */
+       LT_OFF_BAD,   /* … stoji dal / bez vysledku / bounce neproveden */
+       LT_CLIP11,    /* klipu 1x1 (R0) ukonceno */
+       LT_PART,      /* neuplnych snimku v zaznamu 1x1 (= ruzove): ES2 abort ch4 pri STOP (16:9 Full, FX326) / jinak radku pri STOP < vyska − 2 */
+       LT_PSKIP,     /* nahled za REC vynechal snimek (R5: bez a1, RD vynechan TTL / buffer) — informace */
+       LT_NOPRV,     /* klipu 1x1 bez nahledu za REC (cerna BMP / 2K 1:1) */
+       LT_N };
+
 enum { LVM_NONE = 0, LVM_13 = 1, LVM_NAT = 2, LVM_X5 = 3 };   /* rezim LV = typ klipu; PLAY1: LVM_X5 = 1x1 v x5 (a1/O4 nahled Full) */
 #define LVFIX_R6804_13  0x0962011Bu                /* 1x3 5.7K 2.46 (crop_rec); FIRE rezimy obecne = api fire_mode() */
 #define LVFIX_R6804_NAT 0x0528011Bu                /* nativ 1080p (crop OFF) */
