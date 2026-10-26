@@ -647,6 +647,7 @@ static void pl_merge(uint32_t na);
  * dekoduje HW jako 14 b ⇒ nahled o 2–6 EV tmavsi. ISO push C0F42744 (ML lv-img-engio ISO_PUSH_REGISTER_D5: cele EV na kanal, za odbockou RAW —
  * stejny registr kompenzuje crop_rec za REC 0x02/04/05/06) = round(log2((16200 − black) / (white − black))). 14b klip ⇒ 0 ⇒ zadny zapis. */
 static volatile uint32_t pl_push = 0, pl_push_w = 0, pl_push_n = 0, pl_push_re = 0, pl_push_pre = 0;
+static volatile uint32_t pl_push_spn = 0, pl_push_spfix = 0;   /* FX355: zapisy ISO push v CBR_VSYNC_SETPARAM / z toho registr jiny (Canon prepsal) */
 static volatile uint32_t __attribute__((used, section(".data"))) pl_push_on = 1;   /* FX194: paka — 0 = bez ISO push (jas jako drive) */
 static volatile uint32_t pl_push_stop = 0;   /* FX197 R2: 1 = sezeni konci (pred stream_end / restartem LV) ⇒ zadny dalsi zapis z ticku */
 static uint32_t pl_push_of(uint32_t black, uint32_t white)
@@ -1972,8 +1973,8 @@ static void pl_session(void)
                rd_lastr[q][0], rd_lastr[q][1], rd_lastr[q][2], rd_lastr[q][3]);
         }
         {   extern volatile int __attribute__((weak)) crop_push_seen, crop_push_sub;   /* FX354: crop_rec engio C0F42744 */
-            if (pl_push) SP("FX354 ISO push konec: %d EV | tick zapisu %d obnov %d | crop_rec engio C0F42744 videno %d nahrazeno %d | registr %x\n", (int)pl_push, (int)pl_push_n, (int)pl_push_re,
-                            &crop_push_seen ? crop_push_seen : -1, &crop_push_sub ? crop_push_sub : -1, (unsigned)shamem_read(0xC0F42744u)); }
+            if (pl_push) SP("FX354 ISO push konec: %d EV | tick zapisu %d obnov %d | crop_rec engio C0F42744 videno %d nahrazeno %d | FX355 setparam zapisu %d opraveno %d | registr %x\n", (int)pl_push, (int)pl_push_n, (int)pl_push_re,
+                            &crop_push_seen ? crop_push_seen : -1, &crop_push_sub ? crop_push_sub : -1, (int)pl_push_spn, (int)pl_push_spfix, (unsigned)shamem_read(0xC0F42744u)); }
         {   uint32_t pm = pl_play_ms ? pl_play_ms : 1u, f100 = pl_fps100();
             SP("REALNY CAS: prehravano %d ms (bez pauz), zobrazeno %d sn. = %d.%d sn/s z %d.%02d (%d pct), vynechano mezi zobrazenymi %d, prilis velkych %d | dekoder cekal na cas %d x2 ms, ctecka A/B cekala (dopredu) %d/%d x3 ms\n", (int)pm, (int)pl_play_shown,
                (int)(pl_play_shown * 1000u / pm), (int)((pl_play_shown * 10000u / pm) % 10u), (int)(f100 / 100u), (int)(f100 % 100u), (int)((uint64_t)pl_play_shown * 10000000u / ((uint64_t)pm * (f100 ? f100 : 1u))), (int)pl_play_gap, (int)pl_toobig, (int)pl_early, (int)pl_ahead[0], (int)pl_ahead[1]);
@@ -2024,6 +2025,16 @@ static volatile uint32_t pl_pwr_ev = 0, pl_pwr_t = 0, pl_pwr_ms = 0, pl_pwr_hard
  * nahradi hodnotu v seznamu touto (0 = nic). Tick zustava jen pro prvni zapis / nouzi (citac pl_push_re ukaze, zda Canon jeste prepisuje mimo seznam). */
 static int pl_push_want(void) { const uint32_t w = (pl_push_on && pl_streaming && lv && !RECORDING && !pl_push_stop && !pl_pwr_ev) ? pl_push : 0u;   /* pravidlo 1: po vypinaci 0 */ return (int)(w | (w << 8) | (w << 16) | (w << 24)); }
 int lvplay_iso_push(void) { return pl_push_want(); }   /* FX354: cte crop_rec engio_write_hook */
+/* FX355 (26.10. [M] FX354: ve 3x3 prehravani dal blika — crop_rec engio hak tam neni nainstalovan (bez presetu), C0F42744 videno 0 za 3x3, tick obnov 81):
+ * zapis v CBR_VSYNC_SETPARAM = evfSetParamInterrupt (5D3 CONFIG_EVF_STATE_SYNC, hdr_step) — tentyz synchronni bod, kde ML sam nastavuje digitalni ISO
+ * (digic_iso_step, lv-img-engio.c). Jen EngDrvOutLV, nic dalsiho (preruseni). */
+static unsigned int pl_push_setparam(unsigned int ctx)
+{
+    (void)ctx;
+    const uint32_t w = (uint32_t)pl_push_want();
+    if (w) { if ((uint32_t)shamem_read(0xC0F42744u) != w) pl_push_spfix++; EngDrvOutLV(0xC0F42744u, w); pl_push_spn++; }
+    return 0;
+}
 /* PL27 DIAGNOSTIKA VYPNUTI: kruh stavu po 100 ms (rl_task), zapis v deinit (kdy ML uklada config ⇒ FIO bezpecne) a znovu +1 s, +3 s */
 #define SH_N 96
 #define PL_GUIMODE (*(volatile int *)0x26574)   /* 5D3 consts.h CURRENT_GUI_MODE */
@@ -3227,6 +3238,7 @@ MODULE_CONFIGS_START()
 MODULE_CONFIGS_END()
 
 MODULE_CBRS_START()
+    MODULE_CBR(CBR_VSYNC_SETPARAM, pl_push_setparam, 0)   /* FX355: ISO push 12b klipu synchronne (evfSetParamInterrupt) */
     MODULE_CBR(CBR_KEYPRESS_RAW, pl_keypress_raw, 0)   /* AU3: PRED CBR_KEYPRESS (ten nepreklopene kody spolkne jako 0) */
     MODULE_CBR(CBR_KEYPRESS, pl_keypress, 0)   /* PL1 */
 MODULE_CBRS_END()
