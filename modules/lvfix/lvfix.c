@@ -3898,6 +3898,7 @@ extern volatile int crop_aclive __attribute__((weak));
 extern volatile int crop_13_h1 __attribute__((weak)), crop_13_h1ab __attribute__((weak));   /* crop_rec F1 (jen do KONFIG) */
 extern int bitdepth_cfg __attribute__((weak));   /* FX348: crop_rec Bit depth (0 = 14 b, 1..4 = 8/9/10/12 b analog; jen do KONFIG) */
 extern int crop_mood_prev(void) __attribute__((weak));   /* FX348: crop_rec Preview (bity 0–7 cm_fr, 8–15 cm_35p; 3 = Full, 4 / 0 = Centre; jen do KONFIG) */
+extern int sd_overclock __attribute__((weak));   /* FX353 SDU2: sd_uhs preset (0 VYP, 1 160, 2 192, 3 240 MHz zapis; cteni 96 MHz; jen do KONFIG) */
 extern volatile uint32_t crop_ac_lhit __attribute__((weak)), crop_ac_lmiss __attribute__((weak)), crop_ac_mism __attribute__((weak));
 extern volatile uint32_t crop_ac_mnew __attribute__((weak)), crop_ac_mfull __attribute__((weak)), crop_ac_mchg __attribute__((weak)), crop_ac_mlong __attribute__((weak)), crop_ac_fl __attribute__((weak));
 #define CM_PH_S 20u
@@ -8994,6 +8995,8 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     if (r > n - 1) r = n - 1;
     {   const int pv = &crop_mood_prev ? crop_mood_prev() : -1;
         r += snprintf(b + r, n - r, " | FX348 Bit depth cfg %d (0 = 14 b, 4 = 12 b) Preview 3.3K %d 3.5K %d (3 Full, 4/0 Centre)", &bitdepth_cfg ? bitdepth_cfg : -1, pv < 0 ? -1 : pv & 0xFF, pv < 0 ? -1 : (pv >> 8) & 0xFF); }
+    if (r > n - 1) r = n - 1;
+    r += snprintf(b + r, n - r, " | FX353 SD overclock %d (1 160 / 2 192 / 3 240 MHz zapis, cteni 96 MHz)", &sd_overclock ? sd_overclock : -1);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX170 a1 automat %d settle %d ms tester autostart %d FX295 ceka na RAW %d (FX297 2 = soubezne) FX296 kryt %d FX297 PLAY bez stopu a1 %d FX298 settle ABAB 400 %d", (int)a1a_en, (int)a1a_settle, (int)x5at_autoen, (int)a1a_rawg, (int)a1c_on, (int)a1k_play, (int)a1a_sab);
     if (r > n - 1) r = n - 1;

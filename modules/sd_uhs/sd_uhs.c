@@ -31,7 +31,7 @@ static uint32_t sdr_240MHz2[]    = {        0x3,        0x3,                    
 static uint32_t uhs_vals[COUNT(uhs_regs)];  /* current values */
 static int sd_setup_mode_enable = 0;
 static int turned_on = 0;
-static CONFIG_INT("sd.sd_overclock", sd_overclock, 0);
+CONFIG_INT("sd.sd_overclock", sd_overclock, 0);   /* SDU2: bez static — lvfix KONFIG ho cte (pravidlo 13) */
 static CONFIG_INT("sd.sd_access_mode", access_mode, 1);
 
 /* CID info hook, should work on all DIGIC 5 models */
@@ -134,7 +134,10 @@ static void ReadClock5D3(uint32_t* regs, uint32_t* stack, uint32_t pc)
 		msleep(100);
 	}
 	
-    if (sd_overclock == 1) memcpy(uhs_vals, sdr50_700D, sizeof(uhs_vals));   /* SDU1: reads at 96 MHz (reliable), writes stay at 160 MHz */
+    /* SDU1: reads at 96 MHz (reliable), writes stay at 160 MHz.
+     * SDU2 (26.10.2026, TODO prod #14): the same for the 192 / 240 MHz presets - they used to read at 160 MHz, which fails on this
+     * slot + card (same driver lock as SDU1). Writes stay at the preset clock (192 / 240), reads at 96 MHz (sdr50). */
+    if (sd_overclock >= 1) memcpy(uhs_vals, sdr50_700D, sizeof(uhs_vals));
     else memcpy(uhs_vals, sdr_160MHz2, sizeof(uhs_vals));
 }
 
