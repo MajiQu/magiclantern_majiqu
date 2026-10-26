@@ -424,6 +424,9 @@ volatile uint32_t mlvl_tc[16] = { 0 };
 volatile uint32_t mlvl_mem[11] = { 0 };
 /* lvfix BLK1 (24.10.): cerna klipu ve 14 b — [0] zmerena raw.c pri startu REC, [1] zapsana do RAWI, [2] nahrazeno pevnou (kumulativni od zapnuti) */
 volatile uint32_t mlvl_blk[3] = { 0 };
+/* lvfix BIT1 (FX348, pravidlo 13 — efektivni bitova hloubka klipu nebyla v logu): pri startu REC [0] kontejner BPP, [1] efektivni BPP_D (digitalni zisk),
+ * [2] analog crop_rec bitdepth (0 = 14 b, 1..4 = 8/9/10/12 b), [3] white zapsany do RAWI (v BPP), [4] output_format */
+volatile uint32_t mlvl_bits[5] = { 0 };
 #define BLACK14_5D3 2047   /* = raw.c BLACK_LEVEL (EVF_STATE: 60D a novejsi maji pevnou cernou) */
 static void mlvl_tc_note(uint32_t us, int sz)
 {
@@ -3430,6 +3433,8 @@ void init_mlv_chunk_headers(struct raw_info * raw_info)
     int bpp_scaling = (1 << (14 - BPP));
     rawi_hdr.raw_info.black_level = (black14 + bpp_scaling/2) / bpp_scaling;
     rawi_hdr.raw_info.white_level = (white14 + bpp_scaling/2) / bpp_scaling;
+    mlvl_bits[0] = BPP; mlvl_bits[1] = BPP_D; mlvl_bits[2] = (uint32_t)bitdepth;   /* FX348 BIT1 */
+    mlvl_bits[3] = rawi_hdr.raw_info.white_level; mlvl_bits[4] = output_format;
 
 /* round trip analog gain bits reduction. Only EOSM for now. Setting registry flag. Hopefully not affection output. Connected with raw_lv_settings_still_valid() in raw.c */
 if (cam_5d3_113 || cam_5d3_123)
