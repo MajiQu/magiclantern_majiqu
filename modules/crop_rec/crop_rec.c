@@ -2499,12 +2499,16 @@ static void FAST crop_diso_tb_native(uint32_t *regs)
     for (uint32_t *b = (uint32_t *)regs[0]; *b != 0xFFFFFFFF; b += 2)
         if (*b == 0xC0F06014 && b[1] == exp) { b[1] = exp | 3u; crop_diso_tbnat++; crop_diso_tbv = (int)b[1]; }
 }
+extern int __attribute__((weak)) lvplay_iso_push(void);   /* FX354: lvplay — ISO push 12/10/9/8b klipu pri prehravani (0 = nic) */
+volatile int crop_push_seen = 0, crop_push_sub = 0;   /* FX354: C0F42744 v engio seznamu za prehravani / nahrazeno (cte lvplay do P0x) */
 static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
     uint32_t (*reg_override_func)(uint32_t, uint32_t) =
     get_engio_reg_override_func();
     int has6804 = 0;   /* FX319 H1: seznam rezimu */
     h1_want = -1;
+    {   const int pw = &lvplay_iso_push ? lvplay_iso_push() : 0;   /* FX354: synchronne (pravidlo 7) — Canon C0F42744 prepisuje kazdy snimek */
+        if (pw) for (uint32_t * buf = (uint32_t *) regs[0]; *buf != 0xFFFFFFFF; buf += 2) if (*buf == 0xC0F42744u) { crop_push_seen++; if (buf[1] != (uint32_t)pw) { buf[1] = (uint32_t)pw; crop_push_sub++; } } }
     
     if (!reg_override_func)
     {

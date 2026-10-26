@@ -1971,6 +1971,9 @@ static void pl_session(void)
                (int)rd_okm[q][0], (int)rd_okm[q][1], (int)rd_okm[q][2], (int)rd_okm[q][3], (int)rd_badm[q][0], (int)rd_badm[q][1], (int)rd_badm[q][2], (int)rd_badm[q][3],
                rd_lastr[q][0], rd_lastr[q][1], rd_lastr[q][2], rd_lastr[q][3]);
         }
+        {   extern volatile int __attribute__((weak)) crop_push_seen, crop_push_sub;   /* FX354: crop_rec engio C0F42744 */
+            if (pl_push) SP("FX354 ISO push konec: %d EV | tick zapisu %d obnov %d | crop_rec engio C0F42744 videno %d nahrazeno %d | registr %x\n", (int)pl_push, (int)pl_push_n, (int)pl_push_re,
+                            &crop_push_seen ? crop_push_seen : -1, &crop_push_sub ? crop_push_sub : -1, (unsigned)shamem_read(0xC0F42744u)); }
         {   uint32_t pm = pl_play_ms ? pl_play_ms : 1u, f100 = pl_fps100();
             SP("REALNY CAS: prehravano %d ms (bez pauz), zobrazeno %d sn. = %d.%d sn/s z %d.%02d (%d pct), vynechano mezi zobrazenymi %d, prilis velkych %d | dekoder cekal na cas %d x2 ms, ctecka A/B cekala (dopredu) %d/%d x3 ms\n", (int)pm, (int)pl_play_shown,
                (int)(pl_play_shown * 1000u / pm), (int)((pl_play_shown * 10000u / pm) % 10u), (int)(f100 / 100u), (int)(f100 % 100u), (int)((uint64_t)pl_play_shown * 10000000u / ((uint64_t)pm * (f100 ? f100 : 1u))), (int)pl_play_gap, (int)pl_toobig, (int)pl_early, (int)pl_ahead[0], (int)pl_ahead[1]);
@@ -2016,6 +2019,11 @@ out:
 static volatile uint32_t pl_shut_ms = 0, pl_shut_hard = 0, pl_shut_gui = 0;
 static volatile uint32_t pl_byp_n = 0;
 static volatile uint32_t pl_pwr_ev = 0, pl_pwr_t = 0, pl_pwr_ms = 0, pl_pwr_hard = 0; static int pl_evhook_ret = -99;
+/* FX354 (26.10. [M]: prehrani 12b klipu „rychle nepravidelne blika“ — RAW stale 2082 ve 13 vzorcich, LCD Y 6 ↔ 21–23): Canon C0F42744 prepisuje kazdy snimek
+ * v engio seznamu, pl_push_tick (rl_task 10×/s) ho jen dohani ⇒ stridani. Pravidlo 7: zivy registr jen synchronne v engio haku ⇒ crop_rec engio_write_hook
+ * nahradi hodnotu v seznamu touto (0 = nic). Tick zustava jen pro prvni zapis / nouzi (citac pl_push_re ukaze, zda Canon jeste prepisuje mimo seznam). */
+static int pl_push_want(void) { const uint32_t w = (pl_push_on && pl_streaming && lv && !RECORDING && !pl_push_stop && !pl_pwr_ev) ? pl_push : 0u;   /* pravidlo 1: po vypinaci 0 */ return (int)(w | (w << 8) | (w << 16) | (w << 24)); }
+int lvplay_iso_push(void) { return pl_push_want(); }   /* FX354: cte crop_rec engio_write_hook */
 /* PL27 DIAGNOSTIKA VYPNUTI: kruh stavu po 100 ms (rl_task), zapis v deinit (kdy ML uklada config ⇒ FIO bezpecne) a znovu +1 s, +3 s */
 #define SH_N 96
 #define PL_GUIMODE (*(volatile int *)0x26574)   /* 5D3 consts.h CURRENT_GUI_MODE */
