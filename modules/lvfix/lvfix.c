@@ -224,6 +224,13 @@ static FILE *fio_create(const char *p)        { return (DBG(DBG_LOG) && fio_ok()
 static FILE *fio_append(const char *p)        { return (DBG(DBG_LOG) && fio_ok()) ? FIO_CreateFileOrAppend(p) : 0; }
 #define FIO_CreateFile(p)         fio_create(p)
 #define FIO_CreateFileOrAppend(p) fio_append(p)
+/* U3: mazani / prejmenovani / mkdir stejnou branou (bez DBG — ML/DATA a SERIE nejsou log) */
+static int fio_remove(const char *p)                { return fio_ok() ? FIO_RemoveFile(p) : -1; }
+static int fio_rename(const char *a, const char *b) { return fio_ok() ? FIO_RenameFile(a, b) : -1; }
+static int fio_mkdir(const char *p)                 { return fio_ok() ? FIO_CreateDirectory(p) : -1; }
+#define FIO_RemoveFile(p)         fio_remove(p)
+#define FIO_RenameFile(a, b)      fio_rename(a, b)
+#define FIO_CreateDirectory(p)    fio_mkdir(p)
 
 /* CL6 (05.10.) — POCET ULOH DryOS. CL5: prehravac „cannot start player tasks (5)“ = tabulka uloh PLNA (104/104, ML 24 / Canon 80),
  * prehravac potrebuje 4. Roste pocet s REC (unik), nebo je plna od startu? ⇒ pocet v BOOTFIX (konec uvodni obrazovky), v hlavicce

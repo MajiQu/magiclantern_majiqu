@@ -68,6 +68,11 @@ static FILE *pl_fappend(const char *p) { return (!lf || lf->fio_ok()) ? FIO_Crea
 /* PB9 (FX77, 10.10.): vsechny zapisy lvplay (vc. PLSHUT/PLWAIT/PLREST/THM/IDX) jdou timto makrem pres branu lvfix fio_ok — od FX77 i po vypinaci 0 */
 #define FIO_CreateFile(p)         pl_fcreate(p)
 #define FIO_CreateFileOrAppend(p) pl_fappend(p)
+/* U3: mazani (klipy z galerie, PLREST, nahledy, indexy) a mkdir ML/DATA stejnou branou */
+static int pl_fremove(const char *p) { return (!lf || lf->fio_ok()) ? FIO_RemoveFile(p) : -1; }
+static int pl_fmkdir(const char *p)  { return (!lf || lf->fio_ok()) ? FIO_CreateDirectory(p) : -1; }
+#define FIO_RemoveFile(p)         pl_fremove(p)
+#define FIO_CreateDirectory(p)    pl_fmkdir(p)
 
 /* ── souhrn sezeni v RAM, prepis celeho souboru (preziti zamrznuti); lvfix sem pise logy HW cesty ──
  * LP2: buffer az pri 1. prehravani (pl_mem_once), pred tim SP nic nedela. */
