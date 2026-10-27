@@ -985,6 +985,7 @@ static struct menu_entry lvtest_menu[] = {
 
 static unsigned int lvtest_init(void)
 {
+    if (!is_camera("5D3", "1.2.3")) { printf("lvtest: only for 5D3 1.2.3 => disabled\n"); return 1; }   /* U0 */
     if (!t0_attach()) printf("lvtest: lvplay chybi (nebo jina verze tapi) => test neaktivni\n");
     menu_add("Debug", lvtest_menu, COUNT(lvtest_menu));
     return 0;

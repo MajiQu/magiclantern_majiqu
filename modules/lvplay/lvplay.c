@@ -3218,7 +3218,8 @@ static struct lvfix_client pl_client = {   /* .log az pl_mem_once */
 };
 static unsigned int lvplay_init(void)
 {
-    lf = &lvfix_get_api ? lvfix_get_api(LVFIX_API_VER) : 0;
+    if (!is_camera("5D3", "1.2.3")) { printf("lvplay: only for 5D3 1.2.3 => disabled\n"); return 1; }   /* U0: dekoder / LV rezimy jen pro 5D3 1.2.3 */
+    lf =&lvfix_get_api ? lvfix_get_api(LVFIX_API_VER) : 0;
     if (lf) { ps = lf->ps; lf->set_client(&pl_client); }
     else printf("lvplay: lvfix chybi (nebo jina verze API) => prehravac neaktivni\n");
     menu_add("Movie", lvplay_menu, COUNT(lvplay_menu));

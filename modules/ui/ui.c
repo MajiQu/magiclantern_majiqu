@@ -158,6 +158,7 @@ static void ui_slots(void)
 }
 static unsigned int ui_init(void)
 {
+    if (!is_camera("5D3", "1.2.3")) { printf("ui: only for 5D3 1.2.3 => disabled\n"); return 1; }   /* U0: ROM patche (0xFF65AC38, 0xFF4B7584) jen pro 5D3 1.2.3 */
     cb_apply();
     li_apply();   /* UI2 */
     ui_slots();   /* FX177 */

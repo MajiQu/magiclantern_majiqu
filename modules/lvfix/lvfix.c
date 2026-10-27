@@ -14054,7 +14054,8 @@ static void pya_gr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_p
 static void pya_aw_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; hk_calls[10]++; pya_aw_hook_b(regs, stack, pc); }
 static unsigned int cam_dump_init(void)
 {
-    sk_fn = ((void *)mlv_rec_skip_frames != (void *)ret_0) ? mlv_rec_skip_frames : 0;   /* PL65: zahazovani jen na startu klipu (SK_OK) */
+    if (!is_camera("5D3", "1.2.3")) { lvfix_blocked = 1; printf("lvfix: only for 5D3 1.2.3 => disabled\n"); return 1; }   /* U0: ROM patche a MMIO jen pro 5D3 1.2.3; chyba initu ⇒ ML vypne cbr + prop handlery, API vraci 0 */
+    sk_fn =((void *)mlv_rec_skip_frames != (void *)ret_0) ? mlv_rec_skip_frames : 0;   /* PL65: zahazovani jen na startu klipu (SK_OK) */
     rl_buf = (char *)fio_malloc(RL_BUF_SZ);   /* PL71 */
     if ((void *)mlv_rec_register_cbr != (void *)ret_0) pr_cbr = mlv_rec_register_cbr(1u << 3, (void *)pr_stopped_cbr, 0) ? 1u : 0u;   /* PL68 */
     if ((void *)mlv_rec_register_cbr != (void *)ret_0) r0_cbr = mlv_rec_register_cbr((1u << 7) | (1u << 3), (void *)r0_rec_cbr, 0) ? 1u : 0u;
