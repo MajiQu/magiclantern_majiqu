@@ -9612,7 +9612,7 @@ static void bs_draw(uint32_t now)
  * neplati pro foto bez LV / Canon prehravani ani strop 15 s. Texty mimo kontrolni body hlidace bs_task (x 100 / 620 na y 240, x 360 na y 40 / 440). */
 #define INTRO_THANKS_MS 1500
 #define INTRO_MIN_MS    3000
-#define INTRO_LD_Y      365   /* „Loading...“ v obou fazich na stejnem miste (spinner v bs_task kresli jen tecky) */
+#define INTRO_LD_Y      410   /* „Loading...“ v obou fazich na stejnem miste (spinner v bs_task kresli jen tecky); FX361 user: niz (365 → 410, dolni hrana 433 < kontrolni bod y 440) */
 /* Special thanks: 1. blok = kdo pracoval na 5D3 (git + Mercurial archiv ML + forum, research_2026_10_27_credits), 2. blok = dalsi vyvojari ML (git, CREDITS.txt).
  * Rozlozeni overeno nahledem z RBF fontu: tools/intro_preview.py (sirky, kontrolni body) — pri zmene textu pustit znovu. */
 static const char *const intro_names1[] = { "a1ex   g3gg0   Danne   asintes   Bilal", "Ilia3101   names_are_hard   dfort   nanomad", "stephen-e   kitor   Coutts   Audionut   masc", "bouncyball   Chris Miller   David Milligan", "Pawel Pluciennik   Antony Pavlov   Erwin Houtsma" };
@@ -14133,7 +14133,10 @@ static unsigned int cam_dump_init(void)
          * je stejny jako pri prirozenem vyprseni boxu za boot screen, jen driv. */
         NotifyBoxHide();
         if (bp_on) tskmon_update_loads(bp_tl);   /* FX360 BP: vynulovat citace tskmon ⇒ okno 0 od nacteni modulu */
-        task_create("lvfix_boot", 0x1e, 0x1000, bs_task, 0); }   /* PL42: hned pri nacteni modulu; PL46 diag hacky */
+        /* FX361: prio 0x1d (driv 0x1e). FX360 [M] 2/2: jadro ml_init (0x1e) ~1,9 s po startu vola scan_A5A5 (5D3: 16 MB ROM1 po slovech, ~1,6 s CPU
+         * naplno, pak uloha konci = tskmon „?“ 1595/1599 ms) ⇒ bs_task se stejnou prioritou cekal 3,3–3,4 s v msleep (faze 2 az +3,9 s);
+         * b1455_ctl (0x1d) CPU dostaval. UI uloha boot screen nad tim (spotreba ~0,1 s za cele intro). */
+        task_create("lvfix_boot", 0x1d, 0x1000, bs_task, 0); }   /* PL42: hned pri nacteni modulu; PL46 diag hacky */
     {   void *bb = fio_malloc(1440u * 100u + 64u);   /* PL40: cerna plocha pro DMA mazani pruhu (UYVY 0) */
         if (bb) { bars_blk = (uint8_t *)((((uint32_t)bb + 31u) & ~31u) | 0x40000000u); memset(bars_blk, 0, 1440u * 100u); } }
     menu_add("Movie", lvfix_menu, COUNT(lvfix_menu));   /* lvfix: prepinac (Movie, vedle crop_rec) */
