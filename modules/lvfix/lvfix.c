@@ -9411,16 +9411,21 @@ static void bs_text(uint32_t now)
 }
 int bmp_is_on(void); uint8_t bmp_getpixel(int x, int y);
 static volatile uint32_t bs_redraw_n = 0, bs_bmpon_n = 0;
+static uint32_t bs_pal0 = 0;   /* KIB: paleta indexu 0 pri nacteni modulu (radek KIB v BOOTFIX) */
+static volatile uint32_t bp_init_end = 0;   /* KIB: konec lvfix initu (ms) */
+#if LVFIX_DIAG
 /* FX360 BP (recon, jen cteni): kdo drzi CPU za boot screen. FX359 [M]: faze2 − start 3,8–4,1 s (cekano 1,5) ⇒ smycka bs_task po 1. kresleni
  * (1,59 s) stoji; okno lvfix init → ui init 4,1–4,4 s nezmereno (R1_CASOVA_MAPA). tskmon jadra (CONFIG_TSKMON) secte us po ulohach:
  * okno 0 = nacteni modulu → faze 2, okno 1 = faze 2 → konec. Kroky bs_task: max trvani kresleni / tecek / msleep (dlouhy msleep = uloha
- * pripravena, ale nedostala CPU; dlouhe kresleni = ceka na zamek BMP). 3 radky BP do BOOTFIX v bs_end. */
+ * pripravena, ale nedostala CPU; dlouhe kresleni = ceka na zamek BMP). 3 radky BP do BOOTFIX v bs_end.
+ * U STABLE_11 (27.10.): vyreseno (FX361 scan_A5A5) ⇒ jen pri LVFIX_DIAG; v releasu zustava radek KIB (casy obrazovky). */
 extern char *get_task_name_from_id(int id);
-static volatile int bp_on = 1;
 static cd_tl_t bp_tl[128];   /* TSKMON_MAX_TASKS jadra */
 static char bp_txt[2][400];
-static uint32_t bs_pal0 = 0;   /* KIB */
-static volatile uint32_t bp_iter = 0, bp_gap = 0, bp_gap_at = 0, bp_init_end = 0, bp_kmax[3], bp_kat[3];
+static volatile uint32_t bp_iter = 0, bp_gap = 0, bp_gap_at = 0, bp_kmax[3], bp_kat[3];
+#define BP_LOOP(now) do { static uint32_t pt_; if (pt_ && (now) - pt_ > bp_gap) { bp_gap = (now) - pt_; bp_gap_at = pt_; } pt_ = (now); bp_iter++; } while (0)
+#define BP_SNAP(w, from, now) bp_snap(w, from, now)
+#define BP_RESET() tskmon_update_loads(bp_tl)   /* vynulovat citace tskmon ⇒ okno 0 od nacteni modulu */
 #define BP_STEP(k, x) do { const uint32_t a_ = (uint32_t)get_us_clock(); x; const uint32_t d_ = (uint32_t)get_us_clock() - a_; \
                            if (d_ > bp_kmax[k]) { bp_kmax[k] = d_; bp_kat[k] = (uint32_t)get_ms_clock(); } } while (0)
 static void bp_snap(int w, uint32_t t_from, uint32_t now)   /* 8 nejvetsich uloh okna (vcetne idle) v ms; tskmon_update_loads citace zaroven nuluje */
@@ -9435,21 +9440,27 @@ static void bp_snap(int w, uint32_t t_from, uint32_t now)   /* 8 nejvetsich uloh
         bp_tl[b].microseconds = 0;
     }
 }
+#else
+#define BP_STEP(k, x) do { x; } while (0)
+#define BP_LOOP(now) do { } while (0)
+#define BP_SNAP(w, from, now) do { } while (0)
+#define BP_RESET() do { } while (0)
+#endif
 static void bs_task(void *unused)   /* PL43: hlidac kazdych 25 ms — BMP vrstva zapnuta? kontrolni body cerne? jinak hned prekreslit */
 {
     static const short px[8][2] = { { 4, 4 }, { 715, 4 }, { 4, 475 }, { 715, 475 }, { 360, 40 }, { 360, 440 }, { 100, 240 }, { 620, 240 } };
     if (!bs_fb_off) { canon_gui_disable_front_buffer(0); bs_fb_off = 1; }   /* Canon nekresli (ramecek zoomu, ikony) */
-    uint32_t lt = 0, pt = 0;
+    uint32_t lt = 0;
     while (bs_active && bs_on) {
         uint32_t now = (uint32_t)get_ms_clock();
-        if (pt && now - pt > bp_gap) { bp_gap = now - pt; bp_gap_at = pt; } pt = now; bp_iter++;   /* FX360 BP */
+        BP_LOOP(now);
         if (gui_menu_shown()) { msleep(50); continue; }
         if (!bmp_is_on()) { be_add(8); bmp_on(); bs_bmpon_n++; }
         boot_screen_keep();   /* KIB: Canon prepsal paletu ⇒ znovu kryci cerna (citac boot_screen_reiso) */
         int bad = 0; for (int k = 0; k < 8 && !bad; k++) if (bmp_getpixel(px[k][0], px[k][1]) != COLOR_BLACK) bad = 1;
         {   static int pl = -1, pp = -1; int l = lv ? 1 : 0, ps = LV_PAUSED ? 1 : 0; if (l != pl) { be_add(l ? 9 : 10); pl = l; } if (ps != pp) { if (pp >= 0) be_add(ps ? 11 : 12); pp = ps; } }
         if (bs_closing) { static int cl = 0; if (!cl) { cl = 1; BMP_LOCK( bmp_draw_to_idle(1); bmp_fill(COLOR_BLACK, 0, 0, 720, 480); bmp_idle_copy(1, 0); bmp_draw_to_idle(0); ) } msleep(25); continue; }   /* PL49: cista cerna bez textu */
-        if (!intro_ph && (int32_t)(now - intro_t0) >= INTRO_THANKS_MS) { intro_ph = 1; intro_t2 = now; lt = 0; if (bp_on) bp_snap(0, intro_t0, now); }   /* INTRO: 2. faze ⇒ cele prekreslit */
+        if (!intro_ph && (int32_t)(now - intro_t0) >= INTRO_THANKS_MS) { intro_ph = 1; intro_t2 = now; lt = 0; BP_SNAP(0, intro_t0, now); }   /* INTRO: 2. faze ⇒ cele prekreslit */
         if (bad || !lt) { if (bad) be_add(7); BP_STEP(0, bs_draw(now)); lt = now; if (bad) bs_redraw_n++; }   /* PL48: jen kdyz je potreba (ne kazdych 500 ms) */
         else {   /* jen text (spinner) */
             BP_STEP(1, ld_dots(FONT(FONT_MED, COLOR_YELLOW, COLOR_BLACK), LD_X(FONT(FONT_MED, COLOR_YELLOW, COLOR_BLACK), "Loading"), INTRO_LD_Y, "Loading", now));   /* PX5 */
@@ -9461,13 +9472,19 @@ static void bs_end(void) { { int a, m; tasks_count(&a, &m); FILE *f = FIO_Create
     if (f) { static char b[6144]; int n = snprintf(b, sizeof(b), "CL6 uloh po startu %d/%d (ML %d) | FX76 pamet: malloc %d, AllocateMemory %d | INTRO start %d faze2 %d konec %d ms (min %d)\n", a, (int)task_max, m, GetFreeMemForMalloc(), GetFreeMemForAllocateMemory(),
                  (int)intro_t0, (int)intro_t2, (int)get_ms_clock(), INTRO_MIN_MS);
         n += fx95_konfig(b + n, (int)sizeof(b) - n - 2); if (n > (int)sizeof(b) - 2) n = (int)sizeof(b) - 2; b[n++] = '\n';   /* FX95: konfigurace kazdeho startu; FX317: 4096 → 6144 (FX316 KONFIG uriznut na 4006 znaku uprostred „FX316 aw7_dl“) */
-        if (bp_on && n < (int)sizeof(b) - 1) {   /* FX360 BP */
+        if (n < (int)sizeof(b) - 1) {   /* KIB: casy uvodni obrazovky */
+            n += snprintf(b + n, sizeof(b) - n, "KIB %s | jadro obrazovka %d ms, paleta0 pri nacteni %x, znovu izolovano %d | lvfix init %d..%d ms\n",
+                          LVFIX_BUILD, (int)boot_screen_t0, (unsigned)bs_pal0, (int)boot_screen_reiso, (int)intro_t0, (int)bp_init_end);
+            if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1; }
+#if LVFIX_DIAG
+        if (n < (int)sizeof(b) - 1) {   /* FX360 BP */
             const uint32_t t = (uint32_t)get_ms_clock();
             if (intro_t2) bp_snap(1, intro_t2, t); else { bp_snap(0, intro_t0, t); snprintf(bp_txt[1], sizeof(bp_txt[1]), "BP okno1 -"); }
-            n += snprintf(b + n, sizeof(b) - n, "BP %s | KIB jadro obrazovka %d ms, paleta0 pri nacteni %x, znovu izolovano %d | lvfix init %d..%d ms | bs_task smycek %d, max mezera %d ms od %d ms | max us: kresleni %d (konec %d ms) tecky %d (%d) msleep %d (%d)\n%s\n%s\n",
-                          LVFIX_BUILD, (int)boot_screen_t0, (unsigned)bs_pal0, (int)boot_screen_reiso, (int)intro_t0, (int)bp_init_end, (int)bp_iter, (int)bp_gap, (int)bp_gap_at, (int)bp_kmax[0], (int)bp_kat[0], (int)bp_kmax[1], (int)bp_kat[1],
+            n += snprintf(b + n, sizeof(b) - n, "BP bs_task smycek %d, max mezera %d ms od %d ms | max us: kresleni %d (konec %d ms) tecky %d (%d) msleep %d (%d)\n%s\n%s\n",
+                          (int)bp_iter, (int)bp_gap, (int)bp_gap_at, (int)bp_kmax[0], (int)bp_kat[0], (int)bp_kmax[1], (int)bp_kat[1],
                           (int)bp_kmax[2], (int)bp_kat[2], bp_txt[0], bp_txt[1]);
             if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1; }
+#endif
         FIO_WriteFile(f, b, n); FIO_CloseFile(f); } }
     be_dump(); be_remove(); bs_active = 0; boot_screen_end(); if (!gui_menu_shown()) bmp_fill(lvfix_a1cover ? COLOR_BLACK : COLOR_EMPTY, 0, 0, 720, 480);   /* FX296: v 1x1 Full plynule do cerneho krytu (zadny probliknuti zive faze) */ if (bs_fb_off) { if (!fb_by_bounce) canon_gui_enable_front_buffer(0); bs_fb_off = 0; } bars_burst((uint32_t)get_ms_clock()); }
 static void bootscr_step(uint32_t now)
@@ -13905,7 +13922,7 @@ static unsigned int cam_dump_init(void)
         /* KIB: obrazovku od startu kresli jadro (boot_screen.h; bez hlasky „Config“, paleta kryje zivy obraz) ⇒ jen prevzit;
          * vlastni cerny podklad jen kdyz jadro obrazovku nezobrazilo */
         if (boot_screen_active()) boot_screen_claim(); else bmp_fill(COLOR_BLACK, 0, 0, 720, 480);
-        if (bp_on) tskmon_update_loads(bp_tl);   /* FX360 BP: vynulovat citace tskmon ⇒ okno 0 od nacteni modulu */
+        BP_RESET();   /* FX360 BP (jen LVFIX_DIAG) */
         /* FX361: prio 0x1d (driv 0x1e). FX360 [M] 2/2: jadro ml_init (0x1e) ~1,9 s po startu vola scan_A5A5 (5D3: 16 MB ROM1 po slovech, ~1,6 s CPU
          * naplno, pak uloha konci = tskmon „?“ 1595/1599 ms) ⇒ bs_task se stejnou prioritou cekal 3,3–3,4 s v msleep (faze 2 az +3,9 s);
          * b1455_ctl (0x1d) CPU dostaval. UI uloha boot screen nad tim (spotreba ~0,1 s za cele intro). */
@@ -14011,7 +14028,7 @@ static unsigned int cam_dump_init(void)
     kg_install();   /* FX97 brana karty — datovy patch 10 literalu veneeru jadra ML + samotest */
     fg_hooks_done = 1; fg_install();   /* FX49 hlidac karty — az posledni (sloty hacku: pri nedostatku selze jen hlidac); DBG: jinak dodatecne z rl_task */
 
-    bp_init_end = (uint32_t)get_ms_clock();   /* FX360 BP */
+    bp_init_end = (uint32_t)get_ms_clock();   /* KIB: radek v BOOTFIX (bs_end) */
     return 0;
 }
 static unsigned int cam_dump_deinit(void)
