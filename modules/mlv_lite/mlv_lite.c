@@ -2150,12 +2150,9 @@ void show_recording_status()
                 int len = strlen(status);
                 snprintf(status + len, sizeof(status) - len, "               ");
 
-                /* Draw the movie camera icon */
-                rl_icon_width = bfnt_draw_char(
-                    ICON_ML_MOVIE,
-                    rl_x, rl_y,
-                    rl_color, NO_BG_ERASE
-                );
+                /* DOT1 (user 27.10.): misto ikony kamery jen tecka v barve stavu (mene prekazi v obraze); text a MB/s beze zmeny */
+                fill_circle(rl_x + 7, rl_y + 5 + font_med.height / 2, 6, rl_color);
+                rl_icon_width = 14;
 
                 /* Display the Status */
                 bmp_printf(
