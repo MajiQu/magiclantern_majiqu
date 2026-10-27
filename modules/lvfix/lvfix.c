@@ -690,7 +690,7 @@ static volatile uint32_t o4l_tes = 0, o4l_ten = 0, o4l_temin = 0xFFFFFFFFu, o4l_
  * crop_x5_a1rec), kopie R bloku na vlastnich kanalech 0x1D → 0x21 (spojeni 6; 0x19/0x11 drzi za REC komprese). Jas za REC ~0,65× (bez 0x12/P/H) — OBWB pozdeji. */
 static volatile uint32_t __attribute__((used, section(".data"))) r5_on = 1, r5_cp = 1;   /* experiment FX232; pracovni build 0 */
 static volatile uint32_t r5_keep = 0, r5_rm = 0, r5_slr = 0, r5_done = 0, r5_srcn = 0, r5_srcno = 0, r5_ch4 = 0, r5_v1 = 0, r5_dl = 0, r5_tc = 0;
-static volatile uint32_t r5_rdgive = 0, r5_dlgive = 0, r5_rmstops = 0, r5_res = 0, r5_twait = 0, r5_kill = 0, r5_eng = 0;
+static volatile uint32_t r5_rdgive = 0, r5_dlgive = 0, r5_rmstops = 0, r5_res = 0, r5_twait = 0, r5_eng = 0;
 static volatile uint32_t r5cp_n = 0, r5cp_busy = 0, r5cp_lkfail = 0;
 /* FX234 (FX233 [M]: TTL timeout −2 / mozaika): za REC RD pripojit na read conn 1 az v e11 a jen kdyz TTL (mlv_lite mlvl_ttl[0]) nebezi — jinak cekat (≤ STOP + 22 ms),
  * pak snimek bez RD (H_CONN); RD vynechat, kdyz uz probehl slurp N+1 do tehoz bufferu, ze ktereho bychom cetli (H_BUF). Casova osa REC: prvnich 40 STOPu + posl. 8. */
@@ -818,7 +818,7 @@ static uint32_t ph0_h[2][PH0_NB], ph0_m[2][4][2], ph0_nc[4], ph0_t = 0, ph0_cat 
  * Nezavisle na poradi slurp × e2_hook_in (0,3–0,7 ms, nezaruceno). RAW2 plati az po 1. celem zapisu (r2_ok bit 1). Paka raw2_on (.data). */
 extern volatile uint32_t __attribute__((weak)) mlvl_fs0, mlvl_fs0_sz, mlvl_fs0_gen;
 static volatile uint32_t __attribute__((used, section(".data"))) raw2_on = 1;
-static volatile uint32_t r2_act = 0, r2_fs = 0, r2_gen = 0, r2_tgt = 0, r2_done = 0, r2_wr = 0, r2_ok = 1, r2_n[2], r2_skip = 0, r2_inv = 0, r2_rd[2], r2_nact = 0;
+static volatile uint32_t r2_act = 0, r2_fs = 0, r2_gen = 0, r2_tgt = 0, r2_done = 0, r2_wr = 0, r2_ok = 1, r2_n[2], r2_skip = 0, r2_inv = 0, r2_rd[2];
 static volatile uint32_t o4_c4x[2];   /* FX187: ch4 pri CBR RD mimo cteny buffer (= RAW2 funguje) */
 /* FX188 recon: o4_ckab 1 = ON sezeni stridaji kopii POZDNI (A, z e2_hook_in snimku k+1 = FX185–187) a CASNOU (B, HP casovac po AW sel 0xD developu k, hned po konci zapisu);
  * citace: start kopie po AW, rezerva konec kopie → GetRead (LCD) tehoz bufferu, zavod (GetRead behem kopie do nej), bez kopie (GetRead bufferu bez cerstve kopie);
@@ -853,7 +853,7 @@ static volatile uint32_t cpk_p = 0, cpk_run = 0;
 static volatile uint32_t __attribute__((used, section(".data"))) jas_ab = 0;   /* FX275: 0 (FX272 [M] ON 0,935 = OFF 0,935 ⇒ 42748 bez ucinku na merenem Y) */   /* FX270: 3 = liche klipy 42748 = 0x380, sude nic (cista zakladna pred REC rezimem) */   /* FX263: 2 = test ucinku (klip 1 42748 = 0x800 ×2, klip 3 42744 = +1 EV, 2/4 nic); 1 = g_reg ABAB (FX261/262 [M]: g 1,112, ON 0,938 / OFF 0,974 ⇒ nerozhodne) */
 static volatile uint32_t jas_sv44 = 0, jas_arm = 0;
 static volatile uint32_t jas_g = 0, jas_on = 0, jas_w = 0, jas_sv = 0, jas_rb = 0, jas_klip = 0, jas_n = 0, jas_rst = 0, jas_want = 0;
-static volatile uint32_t jy_pre[24], jy_pret[24], jy_pn = 0, jy_ym = 0, jy_tm = 0, jy_recn = 0, jy_rs = 0, jy_rt = 0, jy_rk = 0, jy_ps = 0, jy_pt = 0, jy_pk = 0;
+static volatile uint32_t jy_pre[24], jy_pret[24], jy_pn = 0, jy_recn = 0, jy_rs = 0, jy_rt = 0, jy_rk = 0, jy_ps = 0, jy_pt = 0, jy_pk = 0;
 /* FX267 recon „za REC malinko tmavsi po stisknuti“ (FX266 [M] OFF klip 1 0,807 / klip 2 1,00): Y×10 po 0,5 s (12 sn.) — 6 binu pred REC, 16 binu (8 s) za REC. */
 static uint32_t jt_pre[6], jt_pfz[6], jt_racc[16], jt_rn[16], jt_acc = 0, jt_an = 0, jt_pi = 0;
 static uint32_t jb_pre[6], jb_pfz[6], jb_racc[16], jb_acc = 0;   /* FX268: totez pro dolni pulku bloku A (P/H ⇒ jas dole?) */
@@ -3264,7 +3264,6 @@ static void x5_job_hook_w(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx
 
 static volatile int      sslt_ret     = -1;
 static volatile uint32_t sslt_hits    = 0;
-static volatile uint32_t sslt_applied = 0;
 static volatile uint32_t sslt_nat     = 0;
 
 /* ===== R002 — POSUN OKNA NAHLEDU DOLU =======================================
@@ -3289,18 +3288,9 @@ static volatile uint32_t sslt_nat     = 0;
 #define ENGIO_HOOK_ORIG 0xE5801000       /* str r1,[r0,#0x0] */
 
 static volatile int      lst_ret  = -1;
-static volatile uint32_t lst_hits = 0, lst_seen = 0, lst_subs = 0, lst_skip = 0, lst_nat = 0;
 
 static volatile int      engio_ret  = -1;
-static volatile uint32_t pan_seen   = 0;
-static volatile uint32_t pan_subs   = 0;
-static volatile uint32_t pan_nat_d4 = 0;
-static volatile uint32_t pan_nat_dc = 0;
-static volatile uint32_t prod_seen = 0, prod_subs = 0, prod_rev = 0, prod_nat = 0;
-static volatile uint32_t plane_subs = 0, plane_rev = 0;
-static volatile uint32_t p37_seen = 0, p37_last = 0, p37_ca = 0;
-static volatile uint32_t f37_n = 0;              /* R028: cela rodina C0F37xxx */
-static volatile uint32_t ed9_nat = 0, ed9_subs = 0, ed9_rev = 0;
+static volatile uint32_t prod_seen = 0;
 
 /* ===== R014 — CELY DESKRIPTOR EDMAC#9, PASIVNE =============================
  * Kodovani nalezeno v ML `src/edmac.c` (`edmac_get_info`):
@@ -3317,17 +3307,9 @@ static volatile uint32_t ed9_nat = 0, ed9_subs = 0, ed9_rev = 0;
  * Tenhle blok jen CTE cely deskriptor, aby se dalo urcit, ktere pole nese vysku
  * a jaka hodnota tam patri. Zadny zapis. */
 
-static volatile uint32_t gen_hits, sel_hits;
-static volatile uint32_t dg_poll_n = 0, dg_poll_first = 0, dg_poll_last = 0;
-static volatile uint32_t dg_h_n = 0;
-static volatile uint32_t dg_hda_chg = 0, dg_hda_last = 0, dg_hda_ms = 0;
-static volatile uint32_t dg_hda_burst = 0, dg_hda_b_ms = 0;
  
-static volatile uint32_t dg_rot_n = 0;
-static volatile uint32_t dg_sb_n = 0;
 
  
-static volatile uint32_t dg_ev_n = 0;
 
 /* B1315 — vytazeno z `dg_tick`, aby sla sonda spustit i mimo poll:
  * po zapisu sady potrebujeme vzorky po 500 ms, ne az za dalsich 5 s. */
@@ -3366,14 +3348,7 @@ static volatile uint32_t dg_ev_n = 0;
                                  * +327 je videt na prvni pohled. */
 #define PVS_N    20   /* B1320: +C0F3ABE0 +C0F3AC14 (sonda B1319) */
 
-static volatile uint32_t pvs_v_cur = PVS_V;
-static volatile uint32_t pvs_blk_seen = 0, pvs_blk_sub = 0;
-static volatile uint32_t pvs_sub_n = 0;
-static volatile uint32_t pvs_sgl_seen = 0, pvs_sgl_sub = 0;
-static volatile uint32_t pvs_late_done = 0, pvs_late_n = 0;
 
-static volatile uint32_t pvs_ra_try = 0, pvs_ra_land = 0, pvs_ra_rev = 0;
-static volatile int pvs_ra_burst_done = 0;
 
 /* B1318 BUG z B1317: guard `!= pvs_tab[i][4]` (piš jen registr, který má ještě
  * NATIVNÍ hodnotu) je správný pro JEDNORÁZOVÝ zápis, ale zabíjí schodiště —
@@ -3382,22 +3357,17 @@ static volatile int pvs_ra_burst_done = 0;
  * ⇒ `only_native=0` guard vypne (schodiště přepisuje vlastní předchozí hodnotu). */
 
  
-  /* B1318: +1 = baseline (v=0) */ static volatile uint32_t pvs_st_n = 0;
 
 /* B1318 — zivost tehoz bufferu ve dvou okamzicich (jedine platne mereni,
  * [[feedback_liveness_jen_ze_stejneho_bufferu]]). Vraci 1 = zije. */
 
  
-static volatile uint32_t pvs_slow_n = 0;
 
 /* B1320 — sledovani POMALE smrti po schodisti: 8 vzorku po ~3 s (~24 s).
  * Log `SLOW <cas> zije|ZAMRZLO`; prvni `ZAMRZLO` rika, ZA JAK DLOUHO po zapisu
  * obraz umrel. Bez toho by se pomala smrt (B1317: az ve 20,7 s) jevila jako
  * „schodiste proslo, vse zije". */
 
-static volatile uint32_t pvs_fam_edo = 0, pvs_fam_eng = 0;
-static volatile uint32_t pvs_subs = 0;
-static volatile uint32_t pvs_seen[PVS_N], pvs_hit[PVS_N];
 
 /* ===== R061 — ADRESA RAM PREDLOHY EDMAC#9 ==================================
  * R060 zmerilo, ze `ch9 mm` = same NULY, pritom `MEM()` je v `src/mem.h` (r.81)
@@ -3415,21 +3385,15 @@ static volatile uint32_t pvs_seen[PVS_N], pvs_hit[PVS_N];
  * `regs[1]` = ukazatel na osmislovni buffer, ktery `EngDrvOuts` sype do
  * `C0F0490C`. Tenhle blok ho jen ZAPISE do logu, spolu s casem a `dispsize`,
  * aby se poznalo, ktery ze ctyr zapisu patri 1x3 X1. PASIVNE. */
-static volatile uint32_t ed9r_n = 0;
 /* okoli prvni predlohy: -0x10 .. +0x30 (aby byla videt i pripadna dvojice) */
-static volatile uint32_t ed9_env_rev = 0;   /* kolikrat se predloha za behu zmenila */
-static volatile int ed9_env_cap = 0;
 
-static volatile uint32_t e9v_s = 0, e9v_pre = 0, e9v_post = 0, e9v_skip = 0;
 
 #define EDO_HOOK_ADDR 0xFF290DA4
 #define EDO_HOOK_ORIG 0xE92D47FC
 
 static volatile int      edo_ret  = -1;
-static volatile uint32_t edo_hits = 0, edo_ch9 = 0;
+static volatile uint32_t edo_hits = 0;
 
-static volatile uint32_t edo_pla = 0, edo_plb = 0;
-static volatile uint32_t blk_n = 0;
 
 /* ══ R031: LOV NA C0F115xx — kdo v X1 zapisuje instanci C0F11548 ═════════════
  * R030 dokazal, ze FUN_ff68b91c se v X1 NEVOLA (hits=0), ale hodnota
@@ -3437,8 +3401,6 @@ static volatile uint32_t blk_n = 0;
  *   ROV = engio_write pair-list (0xFF290F9C)  ... 12270 volani/beh
  *   EDO = EngDrvOuts blokovy zapis (0xFF290DA4) ... 7887 volani/beh
  * Filtrujeme obe na C0F115xx. Pasivni. */
-static volatile uint32_t i15_n = 0;                      /* blokovy zapis */
-static volatile uint32_t l15_n = 0;                      /* pair-list */
 
 /* ══ R053: KDO JESTE PISE C0F04A08 ═════════════════════════════════════════
  * R052: `SetEDmac` substituci adresy provedl (`subs=4`) a nase adresa do registru
@@ -3451,13 +3413,10 @@ static volatile uint32_t l15_n = 0;                      /* pair-list */
 /* dopredne deklarace — `engio_hook` je v souboru driv nez definice techto
  * promennych (HDBUF vypadl z podminky, protoze `hd_addr != 0` uz znamena,
  * ze alokace probehla a paka je zapnuta) */
-static volatile uint32_t hdb2_pre = 0, hdb2_a10 = 0, a10_seen = 0;   /* B1368/B1369 */
 static volatile uint32_t te2_n;
 /* R059: TimerB substituce — nativ se ZACHYTI v pollu (2599, ne 2600 — nehadat),
  * a substituuje se v okamziku, kdy hodnotu pise Canon/crop_rec. */
-static volatile uint32_t fx_sub = 0, fx_lsub = 0;
 
-static volatile uint32_t a08_sub = 0, a10_sub = 0;
 
 /* ══ B1427 — LESRSZ instance 1: vstup 1274 -> 2340, pomer 637/640 -> 637/1170 ══
  * PROC TEPRVE TED: oktet `11548..11564` je na dead-listu z B1352 („drzi a presto
@@ -3477,8 +3436,6 @@ static volatile uint32_t a08_sub = 0, a10_sub = 0;
                           * dokud se nenajde skutecny zapisovac.
                           * ⇒ [[project_B1427_DUMP_ROZHODL_produkce_konci_na_1274_2026_09_19]] */
 static volatile uint32_t __attribute__((used, section(".data"))) lsz_run = LSZ_RUN_INIT;
-static volatile uint32_t lsz_seen=0, lsz_sub=0, lsz_pre5=0, lsz_post5=0,
-                         lsz_pre1=0, lsz_post1=0, lsz_t=0;
 
 static void edo_fast(uint32_t *regs);   /* B1507: definice az za rov_fast */
 static void edo_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
@@ -3672,9 +3629,9 @@ static volatile uint32_t arm_t = 0, hivt_last_try = 0;   /* B1459/B1460 */
 #define PSET_N    9
 static const uint32_t pset_reg[PSET_N] = { 0xC0F37A70u, 0xC0F37B8Cu, 0xC0F37AD0u,
     0xC0F2E02Cu, 0xC0F08548u, 0xC0F08B64u, 0xC0F080B0u, 0xC0F38024u, 0xC0F383DCu };
-static volatile uint32_t pset_armed = 0, pset_n_in_list = 0;
+static volatile uint32_t pset_armed = 0;
 static volatile uint32_t ps_rov = 0, ps_eng = 0, in_win = 0, eng_win = 0, rov_win = 0, sed_win = 0;   /* MOD64 */
-static volatile uint32_t pset_seen[PSET_N], pset_subn[PSET_N], pset_pre[PSET_N], pset_post[PSET_N];
+static volatile uint32_t pset_seen[PSET_N], pset_subn[PSET_N], pset_pre[PSET_N];
 static inline int pset_idx(uint32_t r)
 {
     for (int i = 0; i < PSET_N; i++) if (pset_reg[i] == r) return i;
@@ -3738,7 +3695,7 @@ static volatile uint32_t e24_a_seen = 0, e24_a_sub = 0;   /* C0F26808 adresa */
 static volatile uint32_t e24_s_seen = 0, e24_s_sub = 0;   /* C0F26810 velikost */
 static volatile uint32_t e24_sed_seen = 0, e24_sed_sub = 0; /* SetEDmac(0x18) */
 static volatile uint32_t p84_seen = 0, p84_sub = 0, p84_val = 0, p84_lsub = 0;
-static volatile uint32_t w24_seen = 0, w24_sub = 0;
+static volatile uint32_t w24_sub = 0;
 static uint32_t e24_st[12]; static volatile uint32_t e24_st_addr = 0;
 static volatile int e24_st_cap = 0;
 static uint32_t e24_pp[4], e24_pw[4][16];
@@ -3747,7 +3704,6 @@ static volatile uint32_t hd10_sub = 0, hd10_addr = 0, hd10_calls = 0, hd10_gate 
 static uint32_t hd10_r2[4];
 static uint32_t hd10_cw[2][16], hd10_ca[2];
 static volatile uint32_t hd10_ncap = 0;
-static volatile uint32_t hd10_done = 0;
 static volatile int hd10_cap = 0;
 static uint32_t hd10_w[16];
 static volatile uint32_t sedh_n[32];
@@ -3783,8 +3739,7 @@ static inline int init_gate(void)
     return lv && IS13V((uint32_t)shamem_read(0xC0F06804u));
 }
 
-static volatile uint32_t geo_n = 0, geo_seen = 0, geo_lists = 0;
-static volatile uint32_t g94_seen = 0, ga0_seen = 0;
+static volatile uint32_t geo_lists = 0;
 
 #define ROV_HOOK_ADDR 0xFF290F9Cu
 #define ROV_HOOK_ORIG 0xE8900006u        /* ldm r0,{r1,r2} */
@@ -3792,7 +3747,6 @@ static volatile uint32_t g94_seen = 0, ga0_seen = 0;
 
 static volatile int      rov_ret  = -1;
 static volatile uint32_t rov_hits = 0;   /* vsechny commity pair-listu */
-static volatile uint32_t rov_seen = 0;   /* jen listy nesouci C0F37xxx */
 
 /* B1504 — RYCHLE HOOKY. B1503 (nativ + nase hooky + DM): capture i nativne kazdy 2. snimek
  * + HeadError, zatimco E2 (bez cam_dump) plynule ⇒ hooky zdrzuji Canonovu pripravu snimku
@@ -4098,7 +4052,7 @@ static volatile uint32_t hk_us_all[HK_N], hk_us_slow[HK_N], hk_win_all = 0, hk_w
 static volatile uint32_t hk_cur[HK_N], hk_calls[HK_N];   /* MOD63: pocet volani kazdeho hooku */
 #define WL_N 64
 typedef struct { uint32_t n, canon, hk; uint32_t b[WL_N], t[WL_N], d[WL_N]; } wl_t;
-static wl_t wl_buf[3]; static volatile uint32_t wl_used_slow = 0, wl_used_fast = 0; static wl_t wl_cur;
+static wl_t wl_buf[3];  static wl_t wl_cur;
 static uint32_t ml_t[16], ml_d[16], ml_c[16], ml_b[16], ms_t[16], ms_c[16], ml_can = 0, ml_n = 0;   /* MOD65: prumerna osa listu */
 static inline uint32_t hk_t0(void) { return win_on ? (uint32_t)get_us_clock() : 0u; }
 static inline void hk_t1(uint32_t t, int id, uint32_t *regs)
@@ -4538,7 +4492,7 @@ static volatile uint32_t sk_n = 0;
 #define TBX_CAP 2u
 typedef struct { uint32_t t0, dst0, n, tstart, tsed, dsed, fi; uint32_t dt[TBX_N], p[TBX_N], d[TBX_N]; uint8_t a[TBX_N]; } tbx_t;
 static tbx_t * volatile tbx = 0;               /* TBX_CAP zaznamu, malloc pri startu REC */
-static volatile int tbx_act = -1; static volatile uint32_t tbx_used = 0;
+static volatile int tbx_act = -1;
 static volatile uint32_t sw_dst4_t = 0;        /* cas posledniho SetEDmac(4) */
 /* MOD55: KDO vola SetEDmac(4,…)? MOD54: za REC je tabulka Cartridge Rec_HD 0xFF93F490 (+4 = stub) a presto
  * SetEDmac(4, 0x16000064) chodi dal ⇒ jina cesta nez Flicker_StartPath. Unikatni (volajici) + pocty, za REC zvlast. */
@@ -4627,7 +4581,7 @@ static void hd_start_note(uint32_t *b)
 typedef struct { uint32_t kind, fi, trig, end, tot; uint32_t dt[RG_N]; uint32_t p[RG_N][RG_CH + 1]; uint8_t a[RG_N]; } rg_t;
 static rg_t * volatile rg = 0;
 static volatile int rg_run = 0, rg_cur = 0, rg_ref = 0;
-static volatile uint32_t rg_idx = 0, rg_post = 0, rg_used = 0, rg_t0 = 0;
+static volatile uint32_t rg_idx = 0, rg_post = 0, rg_used = 0;
 static void rg_trigger(uint32_t kind)   /* 0 = normalni reference, 1 = timeout */
 {
     if (!rg_run || !rg || rg_post) return;
@@ -5104,13 +5058,10 @@ static void rov_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
  * U zprav s jednim argumentem je to smeti — proto se u kazde radky tiskne i `fmt`,
  * aby slo poznat, kolik argumentu ta zprava vlastne ma. */
 
-static volatile int      dm_ret  = -1;
-static volatile uint32_t dm_seen = 0, dm_n = 0;
 
 /* R021/R023 (cteni DebugMsg trampoliny jadra pres pevnou adresu literalu 0x86004) ODSTRANENO 27.10. (KIB): adresa platila jen v jadre
  * 2024Mar27 — ve vlastnim jadre MEM(0x86004) = instrukce ⇒ cteni z neplatne adresy v initu ⇒ module_task stal, ERR70 hJpegMemSuite
  * (FX362 [M]; stejne CORE_BARS2/3 3.10.). Promenne se nikde necetly. Pravidlo: zadne pevne adresy do jadra ML ([[feedback-moduly-bez-pevnych-adres-jadra]]). */
-static volatile int dm_armed = 0;
 
 /* R027 — UZSI FILTR + OKNO KOLEM PRECHODU.
  * Prvni beh: `videno=367481`, filtrem proslo `15466`, kruh 192 ⇒ ulozeno jen
@@ -5120,21 +5071,11 @@ static volatile int dm_armed = 0;
  * ⇒ filtr jen na `LVx1_*` rodinu (0xFF491000..0xFF492200) + SSDEV + asserty,
  *   kruh 1024, a hlavne: sber se ARMUJE az pri prepnuti do 1x3 a ZASTAVI se,
  *   kdyz je kruh plny ⇒ dostaneme presne to okno, ktere nas zajima. */
-static volatile uint32_t dm_lv[1024], dm_cap[1024], dm_hiv[1024];
-static volatile uint32_t dmc_stop = 0, dmc_herr = 0, dmc_dl = 0, dmc_shw = 0, dmc_shd = 0;   /* is13_cache presunut nahoru (FX46) */
 
-static volatile uint32_t s15_n = 0;                      /* single-write na C0F115xx */
 
-static volatile uint32_t ew_cnt[9];
-static volatile uint32_t b4ra_try = 0, b4ra_land = 0, b4ra_rev = 0, b4ra_t = 0;
 
-static volatile uint32_t b4oc_try = 0, b4oc_land = 0, b4oc_rev = 0;
-static volatile uint32_t rat_n = 0, rat_pre = 0, rat_post = 0;
-static volatile uint32_t b4oc_now[8];
 
 #define EW_M 4
-static volatile uint32_t ew_m68[9][EW_M], ew_mv[9][EW_M], ew_mn[9][EW_M], ew_mt[9][EW_M];
-static volatile int      ew_mc[9];
 
 /* ══ B1356 — SPUSTIT NATIVNI 2:1 SENZOROVY BIN (C0F08) ════════════════════
  * ICU strana je uzavrena: kazde nase nenativni V za senzorem zastavi LV
@@ -5185,7 +5126,6 @@ static volatile int      ew_mc[9];
  *   je ZAMERNE VYPNUTY: pri decimaci se cela scena vejde do nativnich 1274. */
 #define BIN_RUN_INIT 0   /* B1440: VYP — B1439 dokazal, ze je inertni */
 static volatile uint32_t __attribute__((used, section(".data"))) bin_run = BIN_RUN_INIT;
-static volatile uint32_t bin_seen[3], bin_sub[3], bin_pre[3], bin_post[3], bin_t = 0;
 
 /* ══ B1357 — PASIVNI SONDA ALOKATORU LV BUFFERU (nic se nemeni) ═══════════
  * `FUN_00166080` @0xFF166080 = `mnavLvAllocateWriteMemory`.
@@ -5214,15 +5154,9 @@ extern volatile uint32_t __attribute__((weak)) b1380_lc2;
 extern volatile uint32_t __attribute__((weak)) b1380_hits;
 extern volatile uint32_t __attribute__((weak)) b1380_seen;
 
-static volatile uint32_t e9v_seen = 0, e9v_subs = 0, e9v_nat = 0, e9v_after = 0;
 
 #define VBUF_N      12
-static volatile uint32_t vb_n = 0, vb_hits = 0;
-static volatile uint32_t vb_base[VBUF_N], vb_size[VBUF_N], vb_cnt[VBUF_N];
-static volatile uint32_t vb_r12[VBUF_N], vb_lr[VBUF_N];   /* B1358 — pool + volajici */
 /* (c) zije obsah case-0x7 oblasti? hash 32 vzorku pres 0x4A2000 */
-static volatile uint32_t vb7_h1 = 0, vb7_h2 = 0, vb7_n = 0;
-static volatile uint32_t vb3_h[3][4], vb3_n = 0;   /* B1372 — tri pasma vysky (PONECHANO pro kompatibilitu logu) */
 /* ══ B1399 — PROBE PRODUKCE: 5 pasem × 8 vzorku ══════════════════════════
  * B1372 meril pasma 0/1200/2200, ale pasmo C (r2200) bylo MIMO buffer
  * (0x4F5FD500 > buffer 0x4F2A2000) a uvnitr `sel 0xe` (TA10)
@@ -5249,13 +5183,7 @@ static volatile uint32_t vb3_h[3][4], vb3_n = 0;   /* B1372 — tri pasma vysky 
  *      oddeleny od Eeko develop callbacku (kandidat na `hAbortSem` timeout).
  *  (3) MODY: vzorkujeme v OBOU modech (3x3 i 1x3) a kazdy tagujeme ⇒ kontrolni
  *      pasmo A je v logu i kdyz se 1x3 neustali. */
-static volatile uint32_t vb5_h[VB5_BANDS][VB5_SAMP];
-static volatile uint32_t vb5_ms[VB5_SAMP];
-static volatile uint8_t  vb5_mode[VB5_SAMP];   /* 0=3x3/jine, 1=1x3 */
-static volatile uint32_t vb5_n = 0;
 static volatile int      prod_task_stop = 0;
-static volatile uint32_t capd_ch = 0xFF, capd_addr = 0, capd_size = 0, capd_done = 0; /* B1405 */
-static volatile uint32_t devd_addr = 0, devd_size = 0, devd_done = 0, devd_t = 0;     /* B1427 */
 
 /* ══ B1430 — ZIVY snimek konfigurace LESRSZ retezu ═══════════════════════════
  * B1427 cetl tuhle RAM az v `pl_write` na KONCI behu a dostal same nuly —
@@ -5272,10 +5200,6 @@ static volatile uint32_t devd_addr = 0, devd_size = 0, devd_done = 0, devd_t = 0
  *   p7[1] = sirka = MEM[0x0005E498],  p7[4] = vyska = MEM[0x0005E4A4]
  * ⇒ [[reference_C0F11548_JE_SMER_RESIZERU_2026_09_19]] */
 #define LRM_N    40
-static volatile uint32_t lrm_n = 0, lrm_win_done = 0;
-static volatile uint32_t lrm_t[LRM_N], lrm_ds[LRM_N], lrm_68[LRM_N];
-static volatile uint32_t lrm_p5[LRM_N], lrm_p6[LRM_N], lrm_w[LRM_N], lrm_h[LRM_N];
-static volatile uint32_t lrm_48[LRM_N], lrm_4c[LRM_N], lrm_5c[LRM_N];
 /* B1432 — ZIVY radek EEKO tabulky pomeru. Dekompilace EEKO (Ghidra projekt
  * `eeko2`, FUN_01e14bd6) dala uzavreny retez:
  *   idx = MEM(0x01E81A80)        (= g_config[0], literal @0x01E14C24)
@@ -5289,7 +5213,6 @@ static volatile uint32_t lrm_48[LRM_N], lrm_4c[LRM_N], lrm_5c[LRM_N];
  * Sedi bit-presne na 3 merene stavy. Radek `TBL:` se dosud tiskl az na KONCI
  * behu = stejna past jako LRAM v B1427, proto ted do zive sondy.
  * ⇒ [[reference_C0F11548_JE_SMER_RESIZERU_2026_09_19]] */
-static volatile uint32_t lrm_ix[LRM_N], lrm_p5t[LRM_N], lrm_p6t[LRM_N], lrm_r0[LRM_N];
 
 /* ══ B1433 — PRVNI ZAPIS DO te2 RADKU: jen POMER ════════════════════════════
  * Dekompilace EEKO `FUN_01e17758` (projekt eeko2) — LV cesta:
@@ -5309,7 +5232,7 @@ static volatile uint32_t lrm_ix[LRM_N], lrm_p5t[LRM_N], lrm_p6t[LRM_N], lrm_r0[L
 /* definice `te2r_run` je presunuta nahoru (pred blok E24), viz B1436 */
 #define TE2R_BASE 0x01E4C52Cu
 #define TE2R_VIN  DEV_V   /* B1498, bylo 2340 */          /* B1435: +0x08 vstup resizeru, bylo 1274 */
-static volatile uint32_t te2r_n=0, te2r_row=0, te2r_pre6=0, te2r_pre5=0, te2r_post6=0, te2r_post5=0, te2r_t=0;
+static volatile uint32_t te2r_row=0;
 /* ══ R1 (25.10.2026) — PRACOVNI KOPIE te2 PRO EEKO V NECACHOVANE PAMETI ══════════════════════════════════════════════════════════════
  * Pricina zaseku LCD 1x3 → 3x3 (LAD-OFF) i 3x3/prehravac → 1x3 (FX8 LAD), 24.10. E+M+K (memory research_2026_10_24_te2_cache/ZPRAVA.md):
  * EEKO cte te2 pres WB D-cache (MPU region 2 = 0x01E00000–0x01EFFFFF), za behu ji nikdo neinvaliduje ⇒ cmd2 vezme stary 32B radek
@@ -5381,8 +5304,6 @@ static void r1_tick(uint32_t now, int sec)   /* rl_task (wd_step 5×/s) */
  * byly z t=2..10 s ⇒ obrazek ukazoval stav PRED zmenou a nedal se vylozit.
  * Ted se dump prezbroji az v okamziku, kdy uz je `C0F1154C` NASE hodnota.
  * ⇒ [[project_B1433_PRVNI_ZMENA_RESIZERU_2026_09_19]] */
-static volatile uint32_t aft_seen=0, aft_t=0, aft_done=0, aft_1154c=0, aft_11558=0;
-static volatile uint32_t te2r_prei=0, te2r_posti=0, aft_d8=0, aft_dc=0, aft_1155c=0, aft_hdsz=0;
 /* ══ B1437 — PRIMY ZAPIS `C0F08184` (posledni nativni cislo v retezu) ═══════
  * B1436: E24 dosedla (`ch 0x16 = 9610010` = 2401), cela sada 2340 drzi, ale
  * obsah developu konci porad na ~1274 a `C0F08184` zustalo `525` (1317).
@@ -5401,7 +5322,7 @@ static volatile uint32_t te2r_prei=0, te2r_posti=0, aft_d8=0, aft_dc=0, aft_1155
                            * bily sum ⇒ zed neni v ingest okne a zapis jen skodi.
                            * ⇒ [[project_B1437_08184_DOSEDLO_ale_zed_1274_je_v_developu_2026_09_19]] */
 static volatile uint32_t __attribute__((used, section(".data"))) p84w_run = P84W_RUN_INIT;
-static volatile uint32_t p84w_n=0, p84w_pre=0, p84w_post=0, p84w_t=0, p84w_val=0;
+static volatile uint32_t p84w_n=0;
 /* ══ B1440 — BILALUV PAR: RAM PREDLOHA + `C0F08184`, OBOJI NAD RAW_V ═══════
  * Jeho `Preview_V_Recover` (crop_rec.c:2271-2304, uvnitr `reg_override_1X1`)
  * NENI jeden zapis, ale DVE POLOVINY JEDNOHO PARU:
@@ -5422,10 +5343,6 @@ static volatile uint32_t p84w_n=0, p84w_pre=0, p84w_post=0, p84w_t=0, p84w_val=0
  *    RAW). My redirect nedelame ⇒ PRI TOMTO BEHU NENATACET. */
 #define P9R_SEL_INIT 0          /* 0 = VYP · 1 = +64 · 2 = +256 · 3 = +1066 */
 static volatile uint32_t __attribute__((used, section(".data"))) p9r_sel = P9R_SEL_INIT;
-static volatile uint32_t p9r_n=0, p9r_val=0, p9r_t=0,
-                         p9r_yb_pre=0, p9r_yb_post=0, p9r_84_pre=0, p9r_84_post=0;
-static volatile uint32_t lrm_win[24];      /* 0x0005E3F0..0x0005E44C, zivy */
-static volatile uint32_t lrm_win_t = 0;
 
 /* ═══ B1442 — F42: PASIVNI PER-MODE SKEN RODINY C0F42xxx ════════════════════
  * PROC: `MASTER_KOHERENTNI_SADA_2026_09_19` vede rodinu `C0F42xxx` jako
@@ -5502,9 +5419,6 @@ static volatile uint32_t lrm_win_t = 0;
 #define F42W_RUN_INIT 0        /* dvojce: 1 bajt -> 0 = nic se nepise */
 static volatile uint32_t __attribute__((used, section(".data"))) f42w_run = F42W_RUN_INIT;
 #define F42W_N 2
-static volatile uint32_t f42w_seen[F42W_N], f42w_sub[F42W_N];
-static volatile uint32_t f42w_pre[F42W_N], f42w_post[F42W_N];
-static volatile uint32_t f42w_t = 0, f42w_tlast = 0;
 
 #define F42_N     39
 #define F42_MODES 3        /* 0 = X1 nativ(3x3) · 1 = X1 1x3 · 2 = x5 */
@@ -5513,11 +5427,6 @@ static volatile uint32_t __attribute__((used, section(".data"))) f42_run = F42_R
 
 /* prvni (A) a posledni (B) vzorek kazdeho rezimu — rozdil rekne, jestli
  * hodnota DRZI, nebo se za behu meni (to sam jeden vzorek nepozna) */
-static volatile uint32_t f42_shA[F42_MODES][F42_N], f42_shB[F42_MODES][F42_N];
-static volatile uint32_t f42_mmA[F42_MODES][F42_N], f42_mmB[F42_MODES][F42_N];
-static volatile uint32_t f42_cnt[F42_MODES], f42_tA[F42_MODES], f42_tB[F42_MODES];
-static volatile uint32_t f42_68[F42_MODES];
-static volatile uint32_t f42_dump_t = 0;
 
 /* Vlastni soubor — do PAYLOADu se 39 radku nevejde bez rizika truncace
  * ([[feedback_log_buffer_pretekl_a_blok_zmizel]]). Prepisuje se cely. */
@@ -5587,8 +5496,6 @@ static volatile uint32_t f42_dump_t = 0;
  * Když roztažení roste úměrně, je páka potvrzená kvantitativně a spočítá se
  * přesná hodnota pro 2340 → 1274. */
 /* B1387 — koherenční sonda (pasivní) */
-static volatile uint32_t koh_done = 0, koh_nw = 0, koh_nr = 0, koh_t = 0;
-static volatile uint32_t koh_wv[4], koh_rv[4], koh_w[24], koh_r[24];
 /* ══ B1388 — DRUHÁ STRANA PÁRU: `C0F04A18` místo `C0F26518` ═══════════════
  * B1386/87 změřily `off1b` na `C0F26518` KVANTITATIVNĚ:
  *     off1b   0      1904     3808     11424
@@ -5670,16 +5577,9 @@ static volatile uint32_t koh_wv[4], koh_rv[4], koh_w[24], koh_r[24];
  *     off1b = 3808                        ->  0x518 = 0x0EE0
  *     data = 2 425 696 (637 radku), span = 4 847 584 = 0,998x buffer  ✅
  * ⇒ [[project_B1391_S2_a_S3_JSOU_TOTOZNE_2026_09_06]] */
-static volatile uint32_t o1s_i = 0;
-static volatile uint32_t o1s_wr_ms = 0;   /* B1392: cas jedineho zapisu */
-static volatile uint32_t o1s_pre = 0, o1s_post = 0;   /* readback 26518 kolem zapisu */
-static volatile uint32_t o1s_pre10 = 0, o1s_post10 = 0; /* B1393: totez pro 26510 (xb|yb) */
-static volatile uint32_t o1s_n8[4], o1s_n18[4], o1s_f8[4], o1s_f18[4], o1s_ms[4];
-static volatile uint32_t o1b_n = 0, o1b_pre = 0, o1b_post = 0, o1b_t = 0;
 
 static uint32_t vbr_to[3] = { 0, 0, 0 };
-static volatile uint32_t vbr_sub[3], vbr_last = 0;
-static volatile uint32_t vbr_ok = 0, vbr_got = 0, vbr_raw = 0, vbr_try = 0, vbr_via = 0;
+static volatile uint32_t vbr_ok = 0, vbr_try = 0, vbr_via = 0;
 
 /* 🐛 KOREKCE (userova otazka „proc to Bilal delal pres photobuffer?"):
  * moje pamet tvrdila „srm = to, co pouziva mlv_lite" — **to je NEPRAVDA.**
@@ -5778,9 +5678,7 @@ static void vbr_alloc(void)
  *              (`FUN_ff333dfc @ff3342c4`) = JPEG dekod/resize, tedy PREHRAVANI
  * ⇒ [[reference_memtypy_MEMNAVI_kdo_je_alokuje_2026_09_09]]
  * ⚠️ Kolize by se proto projevila v prehravani/quick review, ne v LV. */
-static volatile uint32_t vsz_sub[2], vsz_skip_e = 0, vsz_t0 = 0, vsz_tl = 0;
 /* B1396 — citace SKUTECNYCH engio_write() sady (deklarace nahore, pouziti v logu) */
-static volatile uint32_t w_edmac = 0, w_prod = 0, w_oct = 0;
 
 #define DECIM_OFF1B  3920u               /* 280 + 3640 = 0xF50 */
 /* ══ B1414 — ROZDELENI DECIM NA DVE NEZAVISLE CASTI ═════════════════════════
@@ -5796,7 +5694,6 @@ static volatile uint32_t w_edmac = 0, w_prod = 0, w_oct = 0;
  *   crash zustane ⇒ vinik je pritomnost bloku v `sed_hook` (ne jeho vykonani) */
 #define DECIM_RUN_INIT 0   /* B1423: VYP — runtime hradlo decimace */
 
-static volatile uint32_t decim_n = 0, decim_pre_ybxb = 0, decim_pre_o1 = 0, decim_post_ybxb = 0, decim_post_o1 = 0;
 static volatile uint32_t decim_ybsub = 0, decim_o1sub = 0, decim_sed = 0;   /* B1408: sed_hook cesta */
 
 /* ══ B1418 — RUNTIME HRADLO MISTO `#define` ════════════════════════════════
@@ -5871,7 +5768,7 @@ static const uint16_t ssd_off[SSD_F] = {
 static volatile uint32_t ssd_hits=0, ssd_ns=0, ssd_sub=0, ssd_bad=0, ssd_last=0;
 /* B1423c — `hits = 0` musi byt VYLOZITELNE: bez casu zapisu sondy je nulovy citac
  * jen snimek, ne mereni ⇒ [[feedback_payload_padleho_behu_je_zastaraly_snimek]] */
-static volatile uint32_t ssd_wr_t=0, ssd_wr_n=0, ssd_pre=0, ssd_post=0, ssd_t_sub=0;
+static volatile uint32_t ssd_pre=0, ssd_post=0, ssd_t_sub=0;
 static volatile uint32_t ssd_skip=0, ssd_l55=0, ssd_l54=0;   /* B1428 */
 static volatile int      ssd_ret=-99;
 static uint32_t ssd_t[SSD_N], ssd_ds[SSD_N], ssd_r68[SSD_N], ssd_r4[SSD_N];
@@ -6051,7 +5948,7 @@ static void ssd_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
 #define DUMP_W 720
 #define DUMP_H 480
 
-static volatile uint32_t capd_off = 0, capd_var = 0, capd_df = 0, capd_probed = 0;
+static volatile uint32_t capd_off = 0;
 
 /* bajt na libovolne adrese (MEM je 32b, little-endian — stejne jako 006_ROW) */
 static inline uint32_t capd_byte(uint32_t a)
@@ -6088,7 +5985,6 @@ static inline uint32_t capd_byte(uint32_t a)
  *
  * PASIVNI: jen cteni, zadny zapis do pipeline. */
 #define LIVE_N     4
-static volatile uint32_t live_d[LIVE_N], live_ms[LIVE_N], live_done = 0, live_max = 0;
 
 /* ═══ B1447 — KDE PŘESNĚ KONČÍ OBSAH V CAPTURE BUFFERU ═════════════════════
  * B1446 zmeril DVEMA dumpy v opacnem poradi, ze capture deklaruje yb=2399,
@@ -6117,11 +6013,6 @@ static volatile uint32_t live_d[LIVE_N], live_ms[LIVE_N], live_done = 0, live_ma
  * Modul ma jen 65 vzorku/radek, takze rozsahy vyjdou mensi nez v simulaci
  * => spravny prah se NEHADA, vypisou se hranice pro vsechny tri a rozhodne
  * se z nich. Cely profil je stejne v .bin, takze se da doladit offline. */
-static volatile uint32_t prof_ya0[3], prof_ya1[3], prof_yb0[3], prof_yb1[3];
-static volatile uint32_t prof_ta=0, prof_tb=0, prof_n=0, prof_done=0;
-static volatile uint32_t capd_a2=0, capd_x2=0, capd_y2=0;
-static volatile uint32_t prof_sa=0, prof_la=0, prof_ma=0;   /* A: start, delka, mean */
-static volatile uint32_t prof_sb=0, prof_lb=0, prof_mb=0;   /* B */
 
 /* B1449 — profil do VLASTNIHO textoveho souboru. V B1447 i B1448 se hranice
  * druheho pruchodu nedostaly do payloadu (`done=0`), protoze `# PROF` se tiskne
@@ -6134,7 +6025,6 @@ static volatile uint32_t prof_sb=0, prof_lb=0, prof_mb=0;   /* B */
  * adresa zustava ⇒ radky 1318+ ctou pamet ZA tabulkou (bily sum B1437).
  * Tady jen CTEME: 2600 x 16 B od zive adresy (uncached alias), dvakrat v case.
  * Zadny zapis, zadna nova paka. ⇒ [[project_CHYBEJICI_CLEN_Hiv_V_tabulka_1318_2026_09_26]] */
-static volatile uint32_t hiv_addr[2], hiv_size[2], hiv_t[2], hiv_n = 0;
 static volatile uint32_t pyr_hits, pyr_subA, pyr_subB, pyr_szsub, pyr_last;
 static int pya_gr_ret, pya_aw_ret;
 static volatile uint32_t pya_gr_n, pya_aw_n, pya_skip, pya_pool_last;
@@ -6206,7 +6096,6 @@ static void swr_build_lut(uint32_t xb, uint32_t yb, uint32_t W, uint32_t H)
 /* B1522 — DESQUEEZE NA DISPLEJI. LCD vetev da 464 r. (16/39) vystredene v 720x480 (r. 8..471);
  * spravny pomer 1x3 = 5712:2266 = 2,52:1 ⇒ na 714 px sirky 283 r. Filtr: dst r. [top,top+OUT) = src
  * r. 8 + (y-top)*464/OUT, zbytek cerny (U=Y=V=0, chroma int8). Za Canonem/EEKO ⇒ nemuze zamrznout cestu. */
-static volatile uint32_t dsq_calls = 0, dsq_draws = 0;
 /* B1523 — PROC B1522 NEKRESLIL (dotazu=122 kresleno=0, stejne B1420 545/0): ML kresli filtr jen
  * kdyz display_filter_enabled() = mdf && zebra_should_run() && !should_draw_zoom_overlay().
  * Vzorkujeme kazde hradlo v zivem 1x3 (ctl_task 50 ms) ⇒ vime, ktere drzi. */
@@ -6417,19 +6306,12 @@ static volatile uint32_t sedc_n = 0;      /* celkovy pocet volani SetEDmac(0x19)
 static uint32_t sedc_w[SEDC_SL][SEDC_W];
 static uint32_t sedc_t[SEDC_SL], sedc_p3[SEDC_SL], sedc_a[SEDC_SL], sedc_fl[SEDC_SL];
 static uint32_t sedc_g[SEDC_SL], sedc_m10[SEDC_SL], sedc_m18[SEDC_SL];
-static volatile uint32_t hdsz_try = 0, hdsz_land = 0, hdsz_rev = 0;
-static volatile uint32_t hdsz_pre = 0, hdsz_post = 0, hdsz_t = 0;
-static volatile uint32_t hdsz_gate = 0, hdsz_set = 0;
 /* B1398 — PASIVNI MERENI, ktere v B1397 chybelo.
  * `yn_xn` (C0F04A0C) a `ya_xa` (C0F04A14) v LV NIKDY nebyly zmereny. Kdyz jsou
  * nenulove, je nas jediny zapis do `A10` nekoherentni (trida off1b/B1391). */
 #define ADSC_N 8
-static volatile uint32_t adsc_b4[ADSC_N], adsc_pre[ADSC_N], adsc_post[ADSC_N];
-static volatile uint32_t adsc_b4_n = 0, adsc_n = 0;
 /* B1398 — i1/i2 KOLEM zapisu (B1397 je mel az po zamrzu ⇒ kauzalita neznama) */
 #define TSEL_N 6
-static volatile uint32_t tsel_i1[TSEL_N], tsel_i2[TSEL_N], tsel_ms[TSEL_N];
-static volatile uint32_t tsel_n = 0;
 
 /* ══ B1359 — DRUHY PASIVNI HOOK: spolecny tail `0xFF16610C` ═══════════════
  * Hook na `0xFF166170` vidi jen vetev case `0xd`/`0xe`. Vsechny ostatni case
@@ -6440,8 +6322,6 @@ static volatile uint32_t tsel_n = 0;
  * ⚠️ Selektor = index tabulky + 7 (`sub r6,r3,#7`) — moje drivejsi cisla
  *   case byla o 7 nizsi. ⇒ [[project_B1358_dva_pooly_potvrzeno_2026_09_02]] */
 #define VBT_N      16
-static volatile uint32_t vbt_n = 0, vbt_hits = 0;
-static volatile uint32_t vbt_base[VBT_N], vbt_size[VBT_N], vbt_cnt[VBT_N], vbt_sel[VBT_N];
 
 static volatile uint32_t pyr_hits = 0, pyr_subA = 0, pyr_subB = 0, pyr_szsub = 0, pyr_last = 0;
 
@@ -6478,7 +6358,7 @@ static volatile uint32_t deva_n = 0;
  * = tentyz assert jako ERR70 pri REC ⇒ pyramida v „volne" (nepridelene) pameti poolu A/B prepisuje
  * bloky, ktere si Canon pozdeji alokuje (JPEG/zaznam) ⇒ zamrzy 30–70 s, pad pri REC. */
 static uint32_t pya_A_dyn[5], pya_B_dyn[5];
-static volatile uint32_t pya_srm_ok = 0, pya_srm_got = 0, pya_srm_chunks = 0;
+static volatile uint32_t pya_srm_ok = 0;
 static int pya_gr_ret = -1, pya_aw_ret = -1;
 static volatile uint32_t pya_gr_n = 0, pya_aw_n = 0, pya_skip = 0, pya_pool_last = 0;
 /* FX63 (08.10.) HLIDAC SAD PYRAMIDY: laggy stav = Shrek pise tutez sadu 2 snimky po sobe (s13). Ghidra: mnavLvAllocateWriteMemory FF165E30
@@ -6747,10 +6627,7 @@ static void engio_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
     engio_fast(regs); return;
 }
 
-static volatile int      b4_ret  = -1;
-static volatile uint32_t b4_hits = 0;
 
-static volatile uint32_t b4_subs = 0, g164_subs = 0;
 
 /* ===== B1277 — CELA V-TROJICE V PAYLOADU, U ZDROJE (2026-08-31) ============
  * ROM krok dnesniho rana dohledal `1274` az na konec: je to konstanta v
@@ -6785,68 +6662,34 @@ static volatile uint32_t b4_subs = 0, g164_subs = 0;
  * Kdyz podpis sedne a `6804` ne, zapis se NEUDELA a zaznamena se to jako `mimo=`
  * i s videnou hodnotou ⇒ i nulovy vysledek je rozhodnuti o poradi, ne slepy beh. */
 
-static volatile uint32_t vsp_hits = 0;
-static volatile int      vsp_n = 0;
 
-static volatile uint32_t pv_hits = 0, pv_subs = 0, pv_miss = 0;
-static volatile uint32_t pv_t = 0, pv_6804 = 0, pv_ds = 0;
-static volatile uint32_t pv_armed = 0, pv_a08 = 0, pv_hdadr = 0, pv_a10 = 0;
-static volatile uint32_t pv_b134n = 0, pv_b134w = 0, pv_bufsubs = 0;
 
-static volatile uint32_t pv_g1n = 0, pv_g1s = 0;
 
-static volatile uint32_t pvr_n0 = 0, pvr_d0 = 0, pvr_n1 = 0, pvr_d1 = 0, pvr_s = 0;
 
-static volatile uint32_t ert_try = 0, ert_ok = 0, ert_pre = 0;
 
-static volatile uint32_t pvin_s = 0, pvin_h0 = 0, pvin_v0 = 0;
 
-static volatile uint32_t epx_try = 0, epx_pre = 0, epx_post = 0, epx_t = 0, epx_ok = 0;
 
-static volatile uint32_t pvst_s = 0, pvst_n0 = 0, pvst_w = 0;   /* B1335: 0 = NIC se nesubstituuje. Sonda musi videt
+   /* B1335: 0 = NIC se nesubstituuje. Sonda musi videt
                         * NATIVNI 1x3 a NATIVNI x5, jinak neni co porovnavat. */
-static volatile uint32_t pvi_n0 = 0, pvi_n1 = 0, pvi_s = 0;
 
-static volatile uint32_t pvh_n0 = 0, pvh_n1 = 0, pvh_s = 0;
 
-static volatile uint32_t pvh2_s = 0;
-static volatile uint32_t pvh2_n13c = 0, pvh2_n150 = 0, pvh2_n170 = 0;
-static volatile uint32_t pvh2_w13c = 0, pvh2_w150 = 0;
 
 /* B1327 — `0x01E81CA0/CA8` sledovaly TENTYZ stupen jako `C0F11394` (proto vzdy
  * 1152/768) a zakryly, ze `C0F1A00C` mel spravne spocitane `1785x1135`.
  * Ted se ctou primo tri registry; format `(V-1)<<16 | (H-1)`. */
-static volatile uint32_t pve_r394 = 0, pve_ra0c = 0, pve_r55c = 0;
 /* B1330 — `DGS`/`DGR` se v logu pretaci a prvnich ~25 s (prave to zajimave
  * okno) mizi. Tahle kompaktni osa se vejde na jeden radek a prezije to:
  * pro kazdy poll (max 24) cas + `1A00C` + `11394` + zda LV buffer rotuje. */
 #define PVTL_N 24
-static volatile uint16_t pvtl_t[PVTL_N];
-static volatile uint32_t pvtl_a[PVTL_N], pvtl_q[PVTL_N];
-static volatile uint32_t pvtl_c[PVTL_N];   /* B1352 — `C0F1155C` v case (dosud jen na konci behu) */
-static volatile uint8_t  pvtl_r[PVTL_N], pvtl_m[PVTL_N];
-static volatile int      pvtl_n = 0;
-static volatile uint32_t pve_n = 0, pve_d = 0, pve_h = 0, pve_v = 0;
-static volatile uint32_t pve_vmin = 0xFFFFFFFFu, pve_vmax = 0;
-static volatile uint32_t pve_hmin = 0xFFFFFFFFu, pve_hmax = 0;  /* B1325: bez toho
+  /* B1325: bez toho
                        * neslo dokazat outH=1785; V min/max chytlo 1135, H nic. */
 
-static volatile uint32_t pvq_try = 0, pvq_land = 0, pvq_rev = 0;
-static volatile uint32_t pvq_src = 0, pvq_pre = 0, pvq_post = 0, pvq_t = 0;
 
-static volatile uint32_t pvp_subs = 0, pvp_pre = 0, pvp_post = 0;
-static volatile uint32_t pv_pre[3]  = {0, 0, 0};
-static volatile uint32_t pv_post[3] = {0, 0, 0};
 
-static volatile uint32_t sf_n = 0, sf_rev = 0, sf_t = 0, sf_nat = 0, sf_1155c_pre = 0;
 
-static volatile uint32_t te2_g = 0, te2_act = 0, te2_hit_act = 0;
-static volatile uint32_t te2_n = 0, te2_rev = 0;
-static volatile uint32_t sz_on = 0, sz_rev = 0;
-static volatile uint32_t plb_n = 0, plb_rev = 0, plb_arm = 0, plb_a08 = 0;
+static volatile uint32_t te2_n = 0;
 
 static struct memSuite *hd_suite = 0;
-static volatile uint32_t hd_rev_a = 0, hd_rev_s = 0;
 static uint32_t hd_via = 0;
 static void *hd_ptr = 0;
 
@@ -6879,8 +6722,7 @@ static void *hd_ptr = 0;
 #define SED_RING 12
 static int sed_ret = -1;
 static uint32_t sed_orig = 0;
-static volatile uint32_t sed_hits = 0, sed_ch10 = 0, sed_subs = 0, sed_seen = 0;
-static volatile uint32_t sed_szsub = 0, sed_sseen = 0;
+static volatile uint32_t sed_hits = 0, sed_ch10 = 0, sed_seen = 0;
 static uint32_t sed_c[SED_RING], sed_a[SED_RING], sed_ms[SED_RING];
 
 static void sed_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
@@ -7181,22 +7023,12 @@ static void sed_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
      * cesta na jeden mechanismus a nemichaly se dva zdroje zmeny. */
 }
 
-static volatile uint32_t sc_done = 0, sc_n = 0, sc_c1 = 0, sc_c2 = 0, sc_c3 = 0, sc_c4 = 0;
 
-static volatile int      ctx_done = 0;
-static volatile uint32_t hd_sub = 0, hd_rev = 0, e8_sub = 0, e8_rev = 0, e8_rows = 0;
 
-static volatile uint32_t sel_p1 = 0, sel_p2 = 0;
-static volatile int sel_b = 0, sel_n = 0;
 
-static volatile int mt_b = 0, mt_n = 0;
 
-static volatile uint32_t nv_n = 0, nv_hits = 0, nv_ms = 0, nv_capped = 0;
-static volatile int nv_done = 0;
 
-static volatile uint32_t lot_n = 0, lot_cap = 0;
 
-static volatile int pvw_done = 0;
 
 /* ═══ B1252 — PL: ICU STRANA PAYLOADU PRO EEKO (pasivni hook) ═════════════
  * ⚠️ HOOKY JEN CTOU. Zadny zapis do bloku, zadna substituce. Riziko = jako
@@ -7236,32 +7068,16 @@ static volatile int pvw_done = 0;
  *     FUN_ff511a88(puVar3, 0)
  * (Tabulka `PTR_ff34397c = 0xFF940830`, krok `0x7C4`, je v ROM — prohledana
  * offline a **geometrii nenese**, takze jde o ladici parametry, ne o nas cil.) */
-static volatile uint32_t pl_hits[PL_N], pl_bad[PL_N];
-static volatile uint32_t pl_new = 0, pl_done = 0;
 
-static volatile uint32_t gc_pre = 0, gc_post = 0, gc_now = 0,
-                         gc_hit = 0, gc_min = 0xFFFFFFFFu, gc_max = 0;
-static volatile uint32_t pl_try = 0, pl_sub = 0, pl_sub2 = 0, pl_rev = 0, pl_seen = 0,
-                        pl_t0 = 0, pl_tsub = 0, pl_rb = 0, pl_wait = 0,
-                        pl_sub3 = 0, pl_rb3 = 0;
 
-static volatile uint32_t plb_bs = 0, plb_brev = 0;
 
 /* B1423 — vlastni soubor, at se to nevejde do sdileneho `b[3000]`
  * ⇒ [[feedback_log_buffer_pretekl_a_blok_zmizel]] */
 
-static volatile int      df_phase = 0;   /* 0 cekam, 1 mam A, 2 mam masku, 3 hotovo */
-static volatile uint32_t df_tA=0, df_tB=0, df_tC=0;
-static volatile uint32_t df_noise_n=0, df_hits=0, df_capped=0, df_ms=0;
-static volatile uint32_t df_nsamp=0, df_snap_ms=0;   /* kolik vzorku sumu se stihlo */
 
-static volatile uint32_t e7_n = 0, e7_rev = 0;
 
-static volatile uint32_t fx_n = 0, fx_rev = 0;
 
-static volatile uint32_t t4_rev = 0;
 
-static volatile uint32_t gsel_n = 0, gsel_rev = 0;
 
 /* R042/A: kdy vlastne bezi init? R031 nasel C0F11548 uz v t~876 ms; prvni poll
  * ctecky byva az t~990 ms. Tahle jedna hodnota rozhodne, jestli muze byt modul
@@ -7284,7 +7100,6 @@ static uint32_t t_init = 0;
  *
  * TOHLE KOLO JE PASIVNI: jen zaznam, ktere idx a od koho v realu tecou, at pak
  * substituce miri na konkretni volani a ne naslepo. */
-static volatile uint32_t sel_seen = 0;   /* sel_hits deklarovano vyse */
 
 /* ══ R042/C: SADA ZAPSANA PRI PRESTAVBE CESTY, ne na ustalene LV ════════════
  * R033-R039 psaly celou sadu na USTALENOU LV a vzdy zamrzly. R040/R041 dokazaly,
@@ -7310,7 +7125,6 @@ static volatile uint32_t sel_seen = 0;   /* sel_hits deklarovano vyse */
  * tehdy chybela prave druha pulka a `C0F1A00C` zustaval nativni.
  * Cisla srovnana tak, aby OBE pulky rikaly TOTEZ: **2340 dovnitr → 1274 ven**
  * (dnes overeno, ze vystup musi sednout na platno, jinak zamrzne).          */
-static volatile uint32_t b4set_n = 0;
 /* B1396 — pravidlo #4 doslovne: pocitame SKUTECNE volane engio_write(),
  * ne stav `#define`. B1395 mel B4SET=1 i B4RA_ON=1, ale B1373/B1378 ty
  * zapisy z KODU odstranily => `1155C` nikdo nenapsal a do pipeline sla jen
@@ -7414,17 +7228,13 @@ static void sslt_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
 #define DUMP_H 480
 #endif
 
-static volatile int dumps_done = 0;
 
-static volatile int cnv_done = 0;
-static volatile uint32_t cnv_addr = 0, cnv_size = 0, cnv_t = 0;
 
 /* ══ B1406 — RECON EDMAC deskriptorů (CH19 capture-read vs CH18 0x41, kde crop) ═
  * ROM 3:1 (master mapa): CH19 čte full 2339 z capture (preview-side, recording-safe),
  * crop 2339->1317 je na Hiv okně do 0x41 intermediate — a ten kód v ROM image NENÍ
  * (relokovaný). ⇒ změřit živě: projít kanály, vypsat yb/off1b/adr, najít capture-read
  * (adr 0x_d3_, yb~2339) a 0x41 (yb~1317) + kdo ho plní. PASIVNI, jen shamem_read. */
-static volatile int edrec_done = 0;
 
 /* ══ R030: kdo v X1 vola generator, ktery pise C0F11548 ═══════════════════════
  * FUN_ff68b91c(p1, p2, p3, p4, p5=in, p6=out, p7):
@@ -7437,16 +7247,11 @@ static volatile int edrec_done = 0;
  * Ma 12 volajicich; tenhle hook zjisti, KTERY z nich v X1 strili a s jakymi in/out.
  * AAPCS: p1-p4 v r0-r3, p5=stack[0], p6=stack[1], p7=stack[2].
  * PASIVNI — jen cte, nic nemeni. */
-static volatile uint32_t gen_seen = 0, gen_sub = 0;   /* gen_hits deklarovano vyse */
 
 extern void gui_uilock(int what);
 
-static volatile uint32_t fs_step = 0, gc_wr = 0, gc_rev = 0, g1_rev = 0;
-static volatile uint32_t size_rev = 0;
 
-static volatile uint32_t oct_done = 0, oct_rev = 0, oct_tries = 0;
 
-static volatile int cfg_state = 0;
 
 /* ═══ B1455 — RIDICI TASK: prevzit kameru HNED po prepnuti do 1x3 ════════════
  * Duvod: cela logika bezela v `cam_dump_poll` (CBR_SHOOT_TASK, ~1x za 4 s) ⇒
@@ -7458,7 +7263,7 @@ static volatile int cfg_state = 0;
  * zobrazovaneho bufferu ⇒ presny okamzik zamrznuti. Zapis 020_TL.txt kazde 2 s.
  * User 2026-09-26: „musis se te kamery zmocnit kodem, cim driv, tim lip." */
 #define ARM_ROWS (lm_p84(LM) + 1u)   /* B1498: = 2294 (08184 = SSLT+37) */   /* B1463: nativne 08184 = S+0x1C+37 (1280+37=1317) ⇒ 2352+37 = 2389 = rows-1 */
-static volatile uint32_t stair_i = 0, stair_t = 0, hiv_pending = 0;
+static volatile uint32_t hiv_pending = 0;
 /* B1511 — RUZOVY SUM od ~56 % vysky: tovarni Hiv-V tabulka (1318 r.) je profil „misa" — licha/suda
  * radka se nejvic lisi na okrajich (r. 1316: 205 vs 116/112). Prodlouzeni opakovalo OKRAJOVE radky
  * 1316/1317 na vsech r. 1318+ ⇒ silny rozdil sousednich radku = barevny sum od „druhe pulky".
@@ -7849,7 +7654,6 @@ static void tl_sample(uint32_t now)
  * a pocty volani nasich hooku ⇒ 025_CPU.txt (zapisuje POLL). */
 typedef struct { uint32_t absolute, relative, absolute_avg, relative_avg, microseconds; } cd_tl_t;
 extern int tskmon_update_loads(void *task_loads);
-static volatile uint32_t cpu_n = 0, cpu_last = 0, cpu_pe = 0, cpu_pr = 0, cpu_ps = 0;
 static void cpu_sample(uint32_t now)
 {
     return;
@@ -7857,7 +7661,6 @@ static void cpu_sample(uint32_t now)
 /* B1516 — LOVEC RUZOVEHO SUMU. Snimek LCD z B1514 byl cisty ⇒ sum jen problikava. Task (nizka prio)
  * nasnima 40 snimku LCD po ~70 ms; v kazdem po 16-radkovych pasech spocita „ruzove" body
  * (U i V > lokalni prumer pasu o 10+, chroma int8), a nejhorsi snimek si zkopiruje. Zapis v pollu. */
-static volatile uint32_t pnk_n = 0, pnk_done = 0, pnk_best = 0, pnk_bestsum = 0, pnk_wr = 0;
 /* B1518 — kde pas vznika: RAW (capture 0x4D31A000, 3640 B/r.) r. 1250..1549 = prumer+rozptyl bajtu (64 vzorku),
  * develop A (DEVA_BASE) a B (0x54000000), 3808 B/r., r. 1280..1459 = ruzove body (U,V int8 > 8). */
 
@@ -7887,7 +7690,7 @@ static void bars_fill(void)
 /* PL40: pruhy mazat EDMAC kopii z cerne plochy (rychle) a po kazde zmene (start/reinit LV, zavreni menu, konec prehravace)
  * hned 1,5 s kazdych 50 ms — jinak po reinitu ~0,3–2 s problikl v pruzich obsah od Canonu. */
 void *edmac_copy_rectangle_adv(void *dst, void *src, int src_width, int src_x, int src_y, int dst_width, int dst_x, int dst_y, int w, int h);
-static uint8_t *bars_blk = 0; static volatile uint32_t bars_burst_until = 0, bars_dma_n = 0;
+static uint8_t *bars_blk = 0; static volatile uint32_t bars_burst_until = 0;
 static volatile uint32_t bars_bi = 0;
 static void bars_burst(uint32_t now) { bars_bi = 0; bars_burst_until = (now ? now : 1u) + 1500u; }
 static void bars_fill_fast(void)
@@ -8078,8 +7881,6 @@ static void ctl_task(void *unused)
  * (planovani ⇒ opravitelne)? Kazdych ~100 us cte aktualni ukazatel (MEM base+8)
  * 8 kanalu + us cas. A = 3x3 (2 s po startu LV), B = 1x3 (5 s po 1. vstupu).
  * Soubory 024_PROFA.bin / 024_PROFB.bin (9 slov na vzorek) zapisuje POLL. */
-static volatile uint32_t epf_state[2] = {0, 0};   /* 0 ceka, 1 hotovo (k zapisu), 2 zapsano */
-static volatile uint32_t epf_n[2] = {0, 0}, epf_us[2] = {0, 0};
 
 /* MOD47: user 27.09. vyslovne chce tlacitko ⇒ JEDNORAZOVY zapis citacu na klik (mimo REC).
  * Vyjimka z [[feedback_zadne_logy_na_kartu]]: zadny prubezny log, zadny zapis pri vypinani. */
@@ -9493,8 +9294,7 @@ static void wd_step(uint32_t now, int sec)   /* BETA9: 5×/s registry, 1×/s sta
  * s duvodem a registry, ktere se lisi od reference ML/DATA/FIREREF.TXT (ulozi se pri prvnim zdravem startu). Strop 15 s. */
 static CONFIG_INT("lvfix.bootscr", bs_on, 1);
 void PauseLiveView(void); int ResumeLiveView(void);
-static volatile uint32_t bs_pr_n = 0;
-static volatile int bs_active = 1, bs_closing = 0; static volatile uint32_t bs_close_t = 0; static volatile uint32_t bs_t0 = 0, bs_lv0 = 0, bs_ok_s = 0, bs_fix_n = 0, bs_last_sec = 0;
+static volatile int bs_active = 1, bs_closing = 0; static volatile uint32_t bs_close_t = 0; static volatile uint32_t bs_t0 = 0, bs_lv0 = 0, bs_ok_s = 0, bs_fix_n = 0;
 static void bs_regs_log(const char *why)
 {
     if (!fio_ok()) return;   /* CL2: i cteni FIREREF ne za REC / startu REC */
@@ -10138,7 +9938,7 @@ static volatile uint32_t e11_t = 0, e11_n = 0, e11_to = 0, e11_ok = 0; static ui
 /* FX256 recon „RD nezacal“ (pasivne, chovani beze zmeny): retez e11 nese znacku snimku (priv = e11_gen) ⇒ tiky tohoto snimku, 1. tik od armovani,
  * tiche konce (e2_state != 2), stare tiky (znacka jineho snimku); ISR HPTimer DryOS [K ROM FF9F723C, base 0x24CC0]: obsluhuje JEN celni casovac seznamu,
  * preruseni jineho kanalu zahodi (citac base−8, bity base−4, maska kanalu base−0x14) ⇒ ten casovac nevystreli (az po pretoceni 20bit citace ~1,05 s?). */
-static volatile uint32_t e11_gen = 0, e11_tk = 0, e11_t1 = 0, e11_xs = 0, e11_old = 0, e11_oldage = 0, e11_tkmax = 0, e11_d0 = 0, hpt_d0 = 0, hpt_ses = 0;
+static volatile uint32_t e11_gen = 0, e11_tk = 0, e11_t1 = 0, e11_xs = 0, e11_old = 0, e11_oldage = 0, e11_tkmax = 0, e11_d0 = 0, hpt_d0 = 0;
 /* PLAY32: casova osa spotreby RD (bajty precteny) v 1 snimku testu (sn. 10): HP timer 2 ms × 22 od startu RD */
 static uint32_t e32_t[24], e32_p[24], e32_run[24]; static volatile uint32_t e32_n = 0, e32_on = 0, e32_t0 = 0, e32_src = 0;
 static void e32_tick(int last_expiry, void *priv)
@@ -13732,7 +13532,6 @@ int get_global_draw(void);
 static CONFIG_INT("lvfix.cbars", cbars_mode, 1);
  
 /* PL57: geometrie pruhu po prvnim nalezu (konec horniho / zacatek dolniho) ⇒ hlidat i castecne prekresleni */
-static volatile int cb_top_end = 0, cb_bot_beg = 480;
 /* PL63 — CANON 16:9 LISTY PRES PALETU (bez ulohy, bez prebarvovani pixelu). PL57–61: uloha lvfix_cbars (10 ms) rozbijela REC
  * (ASSERT mlv_lite.c:2828), PL62 bez ni REC OK. CBAR00/01: v LV s Global Draw OFF pouzivaji indexy 02 (03000000) a 2D (03370000)
  * VYHRADNE lisy (24480 = 68 r. x 360, 2880 = 8 r. x 360) ⇒ jen v teto situaci prepnout 02/2D v palete na 00000000 (pruhledna),
