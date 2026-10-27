@@ -9605,6 +9605,7 @@ static void bs_text(uint32_t now)
         for (int i = 0; i < (int)COUNT(intro_names1); i++) intro_center(FONT(FONT_MED, COLOR_GRAY(80), COLOR_BLACK), 95 + 28 * i, intro_names1[i]);
         for (int i = 0; i < (int)COUNT(intro_names2); i++) intro_center(FONT(FONT_SMALL, COLOR_GRAY(60), COLOR_BLACK), 245 + 15 * i, intro_names2[i]);
         intro_center(FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK), 318, "and the whole Magic Lantern community");
+        intro_center(FONT(FONT_SMALL, COLOR_GRAY(60), COLOR_BLACK), 368, "built on their work by MajiQu & Claude");   /* user 27.10.: autori buildu jako podpis pod podekovanim (ne na 1. strane) */
     }
     ld_dots(FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK), LD_X(FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK), "Loading"), INTRO_LD_Y, "Loading", now);   /* PX5 */
 }
