@@ -2600,17 +2600,17 @@ static void pl_gal_badges(void)   /* GL1: popisky dlazdic (rezim uprostred, rozl
             int mk = m->mk;
             if (pl_gal_grid) {   /* GL10 (user): ve 4×3 (3 radky) mensi ctverecek 18×18, fajfka tloustka 2 */
                 int qx = bx + 5, qy = by + 4;
-                bmp_fill(mk ? COLOR_RED : COLOR_BLACK, qx, qy, 18, 18);
+                bmp_fill(mk ? COLOR_YELLOW : COLOR_BLACK, qx, qy, 18, 18);   /* user 27.10.: oznaceny = zluty, cerna fajfka */
                 bmp_draw_rect(COLOR_WHITE, qx, qy, 18, 18); bmp_draw_rect(COLOR_WHITE, qx + 1, qy + 1, 16, 16);
-                if (mk) { for (int k = 0; k < 4; k++) bmp_fill(COLOR_WHITE, qx + 4 + k, qy + 9 + k, 2, 2);
-                          for (int k = 0; k < 8; k++) bmp_fill(COLOR_WHITE, qx + 7 + k, qy + 12 - k, 2, 2); }
+                if (mk) { for (int k = 0; k < 4; k++) bmp_fill(COLOR_BLACK, qx + 4 + k, qy + 9 + k, 2, 2);
+                          for (int k = 0; k < 8; k++) bmp_fill(COLOR_BLACK, qx + 7 + k, qy + 12 - k, 2, 2); }
             } else {
                 int qx = bx + 8, qy = by + 6;
-                bmp_fill(mk ? COLOR_RED : COLOR_BLACK, qx, qy, 26, 26);
+                bmp_fill(mk ? COLOR_YELLOW : COLOR_BLACK, qx, qy, 26, 26);
                 bmp_draw_rect(COLOR_WHITE, qx, qy, 26, 26); bmp_draw_rect(COLOR_WHITE, qx + 1, qy + 1, 24, 24);
                 if (mk) {   /* fajfka: kratke rameno (6,13)→(10,17), dlouhe (10,17)→(19,8), tloustka 3 */
-                    for (int k = 0; k <= 4; k++) bmp_fill(COLOR_WHITE, qx + 6 + k, qy + 12 + k, 3, 3);
-                    for (int k = 0; k <= 9; k++) bmp_fill(COLOR_WHITE, qx + 10 + k, qy + 16 - k, 3, 3);
+                    for (int k = 0; k <= 4; k++) bmp_fill(COLOR_BLACK, qx + 6 + k, qy + 12 + k, 3, 3);
+                    for (int k = 0; k <= 9; k++) bmp_fill(COLOR_BLACK, qx + 10 + k, qy + 16 - k, 3, 3);
                 }
             }
         }
@@ -2736,7 +2736,7 @@ static void pl_draw(uint32_t now)
         static uint32_t bf = 0; if (now - bf > 500u) { bf = now; bmp_fill(BG, 0, 0, 720, 480); }   /* PX4: bez prepnuti puvodni vzhled (user) */
         ld_dots(FONT(FONT_LARGE, FG, BG), 270, 210, "Loading", now);   /* PX5: tecky */
         if (pl_ph[0]) bmp_printf(FONT(FONT_SMALL, DIM, BG), 270, 250, "%s", pl_pad(pl_ph, 30));   /* vyvoj: faze */
-        if (pl_msg_t) bmp_printf(FONT(FONT_MED, COLOR_ORANGE, BG), 20, 420, "%s", pl_pad(pl_msg, 44));
+        if (pl_msg_t) bmp_printf(FONT(FONT_MED, COLOR_YELLOW, BG), 20, 420, "%s", pl_pad(pl_msg, 44));
         return;
     }
     {   /* PU11 (08.10., user: „popup pri odstraneni hezky cisty s polopruhlednym pozadim“): jednolity pruhledny panel (TB jako lisy),
@@ -2815,8 +2815,8 @@ static void pl_draw(uint32_t now)
         }
         if (gal_fh()) {   /* FX288 (user 20.10.: „max na jeden radek“): dolni lista — info vybraneho klipu / SELECT / zprava; vpravo generovani */
             static uint32_t bt2 = 0; char bt[96]; int bc = DIM;
-            if (pl_msg_t && now - pl_msg_t < 4000u) { snprintf(bt, sizeof(bt), "%s", pl_msg); bc = COLOR_ORANGE; }
-            else if (pl_gal_selm) { const int nm = pl_mk_count(); bc = nm ? COLOR_RED : COLOR_YELLOW;
+            if (pl_msg_t && now - pl_msg_t < 4000u) { snprintf(bt, sizeof(bt), "%s", pl_msg); bc = COLOR_YELLOW; }
+            else if (pl_gal_selm) { const int nm = pl_mk_count(); bc = COLOR_YELLOW; (void)nm;   /* user 27.10.: oznacovani zlute (drive cervene pri oznacenych) */
                 if (nm >= n && ser_mlv_total > n) snprintf(bt, sizeof(bt), "SELECT  ALL %d clips on card", ser_mlv_total); else snprintf(bt, sizeof(bt), "SELECT  %d/%d marked", nm, n); }
             else gal_info_text(bt, sizeof(bt), n ? &ser_mlv[sel] : 0);
             char k2[128]; snprintf(k2, sizeof(k2), "%s|%d|%d", bt, bc, (int)pl_gal_busy);
@@ -2829,7 +2829,7 @@ static void pl_draw(uint32_t now)
         {   static int lb = -1; if (pl_gal_busy) bmp_printf(FONT(FONT_SMALL, COLOR_YELLOW, TB), 20, 414, "Generating previews...");
             else if (lb) bmp_fill(COLOR_EMPTY, 20, 410, 300, 22);
             lb = pl_gal_busy; }
-        if (pl_msg_t && now - pl_msg_t < 4000u) bmp_printf(FONT(FONT_MED, COLOR_ORANGE, TB), 20, 392, "%s", pl_pad(pl_msg, 44));
+        if (pl_msg_t && now - pl_msg_t < 4000u) bmp_printf(FONT(FONT_MED, COLOR_YELLOW, TB), 20, 392, "%s", pl_pad(pl_msg, 44));
         return;
     }
     static int last_vis = -1;
@@ -2881,7 +2881,7 @@ static void pl_draw(uint32_t now)
         bmp_printf(FONT(FONT_SMALL, COLOR_GRAY(50), PU_HB), x0, y0 + 11 * 16 + 8, "%s", pl_pad(db, 50));
     }
     /* dole: zprava, cas, ikona stavu, osa */
-    if (pl_msg_t && now - pl_msg_t < 4000u) bmp_printf(FONT(FONT_MED, COLOR_ORANGE, TB), 20, 392, "%s", pl_pad(pl_msg, 44));
+    if (pl_msg_t && now - pl_msg_t < 4000u) bmp_printf(FONT(FONT_MED, COLOR_YELLOW, TB), 20, 392, "%s", pl_pad(pl_msg, 44));
     else bmp_fill(COLOR_EMPTY, 0, 388, 720, 480 - PU_BOT_H - 388);   /* PU2: mimo lisu nic (driv cerny obdelnik) */
     char a[16], b[16];
     uint32_t fr0 = pv_n ? pv_fr[0] : 0, frl = pv_n ? pv_fr[pv_n - 1] : 0;

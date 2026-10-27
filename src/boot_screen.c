@@ -35,11 +35,28 @@ static void bs_center(int fnt, int y, const char *s)
     bmp_printf(fnt, 360 - bmp_string_width(fnt, s) / 2, y, "%s", s);
 }
 
+/* tucne pismo (vetsi RBF font nez 32 px jadro nema): kazdy bod barvy fg se rozsiri o b px doprava; zprava doleva,
+ * takze se ctou jen puvodni body (user 27.10.: „Magic Lantern“ tucne, 2 px) */
+static void bs_center_bold(int fnt, int y, const char *s, uint8_t fg, int b)
+{
+    const int w = bmp_string_width(fnt, s) + b, x0 = 360 - w / 2, h = fontspec_height(fnt);
+    bmp_printf(fnt, x0, y, "%s", s);
+    uint8_t *const v = bmp_vram();
+    if (!v) return;
+    for (int yy = y; yy < y + h; yy++)
+    {
+        uint8_t *const r = v + yy * BMPPITCH;
+        for (int x = x0 + w - 1; x > x0; x--)
+            for (int k = 1; k <= b && x - k >= x0; k++)
+                if (r[x - k] == fg) { r[x] = fg; break; }
+    }
+}
+
 void boot_screen_title(void)
 {
-    bs_center(FONT(FONT_LARGE, COLOR_WHITE, COLOR_BLACK), 130, "Magic Lantern");
-    bs_center(FONT(FONT_LARGE, COLOR_YELLOW, COLOR_BLACK), 180, "THE KING IS BACK");
-    bs_center(FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK), 232, "v1.0 (5D3 1.2.3)");
+    bs_center_bold(FONT(FONT_LARGE, COLOR_WHITE, COLOR_BLACK), 135, "Magic Lantern", COLOR_WHITE, 2);
+    bs_center(FONT(FONT_MED, COLOR_YELLOW, COLOR_BLACK), 182, "THE KING IS BACK");
+    bs_center(FONT(FONT_SMALL, COLOR_GRAY(60), COLOR_BLACK), 218, "v1.0 (5D3 1.2.3)");
 }
 
 int boot_screen_show(void)
@@ -54,7 +71,7 @@ int boot_screen_show(void)
         bmp_draw_to_idle(1);
         bmp_fill(COLOR_BLACK, 0, 0, 720, 480);
         boot_screen_title();
-        bs_center(FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK), BOOT_SCREEN_LD_Y, "Loading...");
+        bs_center(FONT(FONT_MED, COLOR_YELLOW, COLOR_BLACK), BOOT_SCREEN_LD_Y, "Loading...");
         bmp_idle_copy(1, 0);
         bmp_draw_to_idle(0);
     )

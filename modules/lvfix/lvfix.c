@@ -9605,9 +9605,9 @@ static void bs_text(uint32_t now)
         for (int i = 0; i < (int)COUNT(intro_names1); i++) intro_center(FONT(FONT_MED, COLOR_GRAY(80), COLOR_BLACK), 95 + 28 * i, intro_names1[i]);
         for (int i = 0; i < (int)COUNT(intro_names2); i++) intro_center(FONT(FONT_SMALL, COLOR_GRAY(60), COLOR_BLACK), 245 + 15 * i, intro_names2[i]);
         intro_center(FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK), 318, "and the whole Magic Lantern community");
-        intro_center(FONT(FONT_SMALL, COLOR_GRAY(60), COLOR_BLACK), 368, "built on their work by MajiQu & Claude");   /* user 27.10.: autori buildu jako podpis pod podekovanim (ne na 1. strane) */
+        intro_center(FONT(FONT_SMALL, COLOR_GRAY(60), COLOR_BLACK), 368, "by MajiQu & Claude Opus");   /* user 27.10.: autori buildu jako podpis pod podekovanim (ne na 1. strane) */
     }
-    ld_dots(FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK), LD_X(FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK), "Loading"), INTRO_LD_Y, "Loading", now);   /* PX5 */
+    ld_dots(FONT(FONT_MED, COLOR_YELLOW, COLOR_BLACK), LD_X(FONT(FONT_MED, COLOR_YELLOW, COLOR_BLACK), "Loading"), INTRO_LD_Y, "Loading", now);   /* PX5 */
 }
 int bmp_is_on(void); uint8_t bmp_getpixel(int x, int y);
 static volatile uint32_t bs_redraw_n = 0, bs_bmpon_n = 0;
@@ -9652,7 +9652,7 @@ static void bs_task(void *unused)   /* PL43: hlidac kazdych 25 ms — BMP vrstva
         if (!intro_ph && (int32_t)(now - intro_t0) >= INTRO_THANKS_MS) { intro_ph = 1; intro_t2 = now; lt = 0; if (bp_on) bp_snap(0, intro_t0, now); }   /* INTRO: 2. faze ⇒ cele prekreslit */
         if (bad || !lt) { if (bad) be_add(7); BP_STEP(0, bs_draw(now)); lt = now; if (bad) bs_redraw_n++; }   /* PL48: jen kdyz je potreba (ne kazdych 500 ms) */
         else {   /* jen text (spinner) */
-            BP_STEP(1, ld_dots(FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK), LD_X(FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK), "Loading"), INTRO_LD_Y, "Loading", now));   /* PX5 */
+            BP_STEP(1, ld_dots(FONT(FONT_MED, COLOR_YELLOW, COLOR_BLACK), LD_X(FONT(FONT_MED, COLOR_YELLOW, COLOR_BLACK), "Loading"), INTRO_LD_Y, "Loading", now));   /* PX5 */
         }
         BP_STEP(2, msleep(25));
     }
