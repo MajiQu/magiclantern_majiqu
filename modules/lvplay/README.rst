@@ -1,7 +1,7 @@
 lvplay
 ======
 
-:Author: 5D3 1x3 preview project
+:Author: MajiQu & Claude Opus
 :License: GPL
 :Summary: Prehravac MLV (1x3 + 1080p) pres HW cestu lvfix
 

@@ -1,7 +1,7 @@
 lvdbg
 =====
 
-:Author: 5D3 1x3 preview project
+:Author: MajiQu & Claude Opus
 :License: GPL
 :Summary: Debug menu for lvfix (checks, logs, on-screen stats, tests)
 

@@ -1,7 +1,7 @@
 ui
 ==
 
-:Author: 5D3 1x3 preview project
+:Author: MajiQu & Claude Opus
 :License: GPL
 :Summary: UI uprava LV pro 5D3.123 (Canon pruhy 16:9 vypnute)
 

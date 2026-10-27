@@ -1,7 +1,7 @@
 LV autotest
 ===========
 
-:Author: 5D3 1x3 preview project
+:Author: MajiQu & Claude Opus
 :License: GPL
 :Summary: Automatic tests of the 1x3 MLV player (T0) for 5D3.123
 

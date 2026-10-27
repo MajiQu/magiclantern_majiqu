@@ -1,7 +1,7 @@
 lvfix
 =====
 
-:Author: 5D3 1x3 preview project
+:Author: MajiQu & Claude Opus
 :License: GPL
 :Summary: Oprava LV nahledu 1x3 (cela scena, desqueeze) - FIRE
 

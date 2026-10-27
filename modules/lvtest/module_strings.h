@@ -1,7 +1,7 @@
 static char __module_string_a_name [] MODULE_STRINGS_SECTION = "Name";
 static char __module_string_a_value[] MODULE_STRINGS_SECTION = "LV autotest";
 static char __module_string_b_name [] MODULE_STRINGS_SECTION = "Author";
-static char __module_string_b_value[] MODULE_STRINGS_SECTION = "5D3 1x3 preview project";
+static char __module_string_b_value[] MODULE_STRINGS_SECTION = "MajiQu & Claude Opus";
 static char __module_string_c_name [] MODULE_STRINGS_SECTION = "License";
 static char __module_string_c_value[] MODULE_STRINGS_SECTION = "GPL";
 static char __module_string_d_name [] MODULE_STRINGS_SECTION = "Summary";
