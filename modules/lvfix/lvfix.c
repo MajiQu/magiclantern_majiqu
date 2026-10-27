@@ -5106,39 +5106,10 @@ static void rov_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
 
 static volatile int      dm_ret  = -1;
 static volatile uint32_t dm_seen = 0, dm_n = 0;
-static uint32_t dm_words[4];
-static uint32_t dm_tgt = 0, dm_tw[6];
 
-/* ===== R023 — PREVZIT LOGOVANI OD ML, AUTOMATICKY =========================
- * ML ma `dm-spy` uz v jadre a je NAINSTALOVANY (skok na 0x5B90 -> `my_DebugMsg`
- * na 0x85F90, ktera zacina `if (!buf) return;`). Rucne se ovlada polozkou
- * **Debug -> „DM Log"**:
- *     1. stisk  = `buf = fio_malloc(1 MB)` + patch DryosDebugMsg, hlaska
- *                 „Now logging... ALL DebugMsg's :)"
- *     2. stisk  = `dump_seg(buf, len, "dm.log")`, hlaska „Saved %d bytes"
- *
- * Tenhle blok to dela ZA UZIVATELE:
- *   - pri nacteni modulu jednou zavola `debug_intercept()` => zacne logovat
- *     (kdyby uz beh probihal, prvni volani ho ulozi a vynuluje — taky v poradu)
- *   - po poslednim dumpu zavola podruhe => ulozi `dm.log` na kartu
- * Zadne nase patchovani, zadna kolize — jen pouzivame, co ML uz umi.
- *
- * ⚠️ `my_DebugMsg` zahazuje tridu 21 (engio), takze `SetEDmac` v logu nebude.
- * Prepro rodina jede tridou 0xAD, ta se zachyti — a o tu nam jde. */
-/* ⛔ `debug_intercept` NENI v tabulce symbolu jadra (`5D3_123.sym`: 0 vyskytu,
- * zatimco `dump_seg`, `patch_hook_function`, `NotifyBox`, `shamem_read` tam jsou).
- * Volani by zpusobilo, ze se modul VUBEC NENACTE (nerozpusteny symbol).
- * ⇒ Start logovani musi udelat uzivatel jednim stiskem Debug -> „DM Log".
- *
- * Ulozit uz ale zvladneme sami: `dump_seg` exportovany JE, a ukazatel na ML
- * buffer se da precist z literaloveho poolu trampoliny:
- *     0x85F94: `e59f3068` = ldr r3,[pc,#0x68]  ⇒  literal na 0x85F94+8+0x68 = 0x86004
- *     MEM(0x86004)        = &buf
- *     MEM(MEM(0x86004))   = samotny buffer
- * `len` je dalsi static ze stejneho souboru, takze bude nekde vedle `&buf`.
- * Tenhle beh to jen PRECTE, at nehadam. */
-#define DM_LIT  0x00086004u
-static uint32_t dm_lit = 0, dm_bufp = 0, dm_near[6];
+/* R021/R023 (cteni DebugMsg trampoliny jadra pres pevnou adresu literalu 0x86004) ODSTRANENO 27.10. (KIB): adresa platila jen v jadre
+ * 2024Mar27 — ve vlastnim jadre MEM(0x86004) = instrukce ⇒ cteni z neplatne adresy v initu ⇒ module_task stal, ERR70 hJpegMemSuite
+ * (FX362 [M]; stejne CORE_BARS2/3 3.10.). Promenne se nikde necetly. Pravidlo: zadne pevne adresy do jadra ML ([[feedback-moduly-bez-pevnych-adres-jadra]]). */
 static volatile int dm_armed = 0;
 
 /* R027 — UZSI FILTR + OKNO KOLEM PRECHODU.
@@ -14240,22 +14211,6 @@ static unsigned int cam_dump_init(void)
     kg_install();   /* FX97 brana karty — datovy patch 10 literalu veneeru jadra ML + samotest */
     fg_hooks_done = 1; fg_install();   /* FX49 hlidac karty — az posledni (sloty hacku: pri nedostatku selze jen hlidac); DBG: jinak dodatecne z rl_task */
 
-    /* R021 — PRVNI BEH VRATIL ins=8 = E_PATCH_OLD_VALUE_MISMATCH ⇒ na 0x5B90
-     * neni `0xE92D000F`. Adresa je nejspis spravna (ML ji pouziva pro stub
-     * DryosDebugMsg: 0xFF9F6350 - RAM_OFFSET 0xFF9F07C0), ale RAM kopie se od
-     * ROM predlohy lisi — pri bootu se relokuje.
-     * ⇒ NEHADAT. Precist skutecnou instrukci a az podle ni nastavit ORIG.
-     * Patch se v tomhle behu NEPOKOUSI. */
-    dm_lit  = MEM(DM_LIT);
-    dm_bufp = dm_lit ? MEM(dm_lit) : 0;
-    for (int i = 0; i < 6; i++) dm_near[i] = dm_lit ? MEM(dm_lit + (uint32_t)i * 4) : 0;
-    for (int i = 0; i < 4; i++) dm_words[i] = MEM(0x00005B90u + (uint32_t)i * 4);
-    if ((dm_words[0] >> 24) == 0xEAu) {              /* b <target> */
-        uint32_t imm = dm_words[0] & 0x00FFFFFFu;
-        if (imm & 0x00800000u) imm |= 0xFF000000u;   /* znamenko */
-        dm_tgt = 0x00005B90u + 8u + (imm << 2);
-        for (int i = 0; i < 6; i++) dm_tw[i] = MEM(dm_tgt + (uint32_t)i * 4);
-    }
     bp_init_end = (uint32_t)get_ms_clock();   /* FX360 BP */
     return 0;
 }
