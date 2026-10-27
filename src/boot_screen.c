@@ -18,6 +18,8 @@ static int bs_keep(int c)
 
 static void bs_palette(int isolate)
 {
+    /* tabulka Canonu (registr, -, hodnota) musi uz byt naplnena, jinak by EngDrvOut psal na adresu 0 */
+    if ((LCD_Palette[0] & 0xF0000000) != 0xC0000000) return;
     const uint32_t black = LCD_Palette[3 * COLOR_BLACK + 2];
     for (int c = 0; c < 0x100; c++)
     {
