@@ -9612,12 +9612,14 @@ static void bs_draw(uint32_t now)
  * neplati pro foto bez LV / Canon prehravani ani strop 15 s. Texty mimo kontrolni body hlidace bs_task (x 100 / 620 na y 240, x 360 na y 40 / 440). */
 #define INTRO_THANKS_MS 1500
 #define INTRO_MIN_MS    3000
-#define INTRO_LD_Y      370   /* „Loading...“ v obou fazich na stejnem miste (spinner v bs_task kresli jen tecky) */
-/* Special thanks: 1. blok = kdo pracoval na 5D3 (git ML + forum, research_2026_10_27_credits), 2. blok = dalsi vyvojari ML (git, CREDITS.txt).
+#define INTRO_LD_Y      365   /* „Loading...“ v obou fazich na stejnem miste (spinner v bs_task kresli jen tecky) */
+/* Special thanks: 1. blok = kdo pracoval na 5D3 (git + Mercurial archiv ML + forum, research_2026_10_27_credits), 2. blok = dalsi vyvojari ML (git, CREDITS.txt).
  * Rozlozeni overeno nahledem z RBF fontu: tools/intro_preview.py (sirky, kontrolni body) — pri zmene textu pustit znovu. */
-static const char *const intro_names1[] = { "a1ex   g3gg0   Danne   asintes", "Bilal   Ilia3101   names_are_hard", "dfort   nanomad   stephen-e   kitor", "Coutts   Audionut   bouncyball   masc" };
-static const char *const intro_names2[] = { "Trammell Hudson  dmilligan  scrax  Miyake  pravdomil  Marsu42", "Mathew Kelly  Albert Shih  coon  Antony Pavlov  jplxpto  escho",
-                                            "Pelican  Gr3g01  1%  nikfreak  tecgen  Arm.Indy  SztupY  Maqs  Rafael Brune" };
+static const char *const intro_names1[] = { "a1ex   g3gg0   Danne   asintes   Bilal", "Ilia3101   names_are_hard   dfort   nanomad", "stephen-e   kitor   Coutts   Audionut   masc", "bouncyball   Chris Miller   David Milligan", "Pawel Pluciennik   Antony Pavlov   Erwin Houtsma" };
+static const char *const intro_names2[] = { "Trammell Hudson  scrax  Miyake  pravdomil  Marsu42  Mathew Kelly  Albert Shih",
+                                            "coon  jplxpto  escho  Pelican  Gr3g01  1%  nikfreak  tecgen  Arm.Indy  SztupY",
+                                            "Maqs  Rafael Brune  Jarno Paananen  Vinicius Atique  GregoryO  Nicholas Sherlock",
+                                            "ArcziPL  Alessandro Profiti  Andreas Kotes" };
 static volatile int intro_ph = 0; static volatile uint32_t intro_t0 = 0, intro_t2 = 0;
 static int intro_done(uint32_t now) { return (int32_t)(now - intro_t0) >= INTRO_MIN_MS; }
 static void intro_center(int f, int y, const char *s) { bmp_printf(f, 360 - bmp_string_width(f, s) / 2, y, "%s", s); }
@@ -9628,10 +9630,10 @@ static void bs_text(uint32_t now)
         intro_center(FONT(FONT_LARGE, COLOR_YELLOW, COLOR_BLACK), 180, "THE KING IS BACK");
         intro_center(FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK), 232, "v1.0 (5D3 1.2.3)");
     } else {
-        intro_center(FONT(FONT_LARGE, COLOR_WHITE, COLOR_BLACK), 70, "Special thanks");
-        for (int i = 0; i < (int)COUNT(intro_names1); i++) intro_center(FONT(FONT_MED, COLOR_GRAY(80), COLOR_BLACK), 120 + 30 * i, intro_names1[i]);
-        for (int i = 0; i < (int)COUNT(intro_names2); i++) intro_center(FONT(FONT_SMALL, COLOR_GRAY(60), COLOR_BLACK), 252 + 16 * i, intro_names2[i]);
-        intro_center(FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK), 320, "and the whole Magic Lantern community");
+        intro_center(FONT(FONT_LARGE, COLOR_WHITE, COLOR_BLACK), 50, "Special thanks");
+        for (int i = 0; i < (int)COUNT(intro_names1); i++) intro_center(FONT(FONT_MED, COLOR_GRAY(80), COLOR_BLACK), 95 + 28 * i, intro_names1[i]);
+        for (int i = 0; i < (int)COUNT(intro_names2); i++) intro_center(FONT(FONT_SMALL, COLOR_GRAY(60), COLOR_BLACK), 245 + 15 * i, intro_names2[i]);
+        intro_center(FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK), 318, "and the whole Magic Lantern community");
     }
     ld_dots(FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK), LD_X(FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK), "Loading"), INTRO_LD_Y, "Loading", now);   /* PX5 */
 }
