@@ -3228,7 +3228,7 @@ static unsigned int lvplay_init(void)
     menu_add("Movie", lvplay_menu, COUNT(lvplay_menu));
     {   /* PK1: efektivni konfigurace A/B do BOOTFIX (procesni pravidlo 4) — 1 radek pri startu */
         FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
-        if (f) { char b[96]; int n = snprintf(b, sizeof(b), "PK1 lvplay A/B | tick %d keys %d | lvfix %s\n", pl_ko_tick, pl_ko_keys, lf ? "ok" : "chybi");
+        if (f) { char b[96]; int n = snprintf(b, sizeof(b), "PK1 lvplay A/B | tick %d keys %d | lvfix %s | t %d ms\n", pl_ko_tick, pl_ko_keys, lf ? "ok" : "chybi", (int)get_ms_clock());   /* FX360: cas initu (osa startu) */
                  FIO_WriteFile(f, b, n); FIO_CloseFile(f); }
     }
     return 0;
