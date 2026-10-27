@@ -27,6 +27,9 @@
 #include <config.h>
 #include <patch.h>
 #include <mem.h>
+#include <bmp.h>                 /* lvfix_api.h: inline pomucky ld_dots */
+#include "../lvfix/lvfix_api.h"   /* CL2 brana zapisu na kartu (fio_ok) */
+extern const struct lvfix_api *lvfix_get_api(int ver) __attribute__((weak));
 
 #ifndef UI_BUILD
 #define UI_BUILD "dev"
@@ -64,6 +67,10 @@ static void ui_log(const char *what)
                      UI_BUILD, what, cb_hide, CB_FN, cb_ret, MEM(CB_FN), MEM(CB_DLG), MEM(CB_LAID), cb_hid,
                      li_hide, li_ret, MEM(LI_ADDR), MEM(LI_DLG), (int)MEM(LI_DISP), (int)li_win_vis(), li_hid, (int)MEM(0x46B54u), ui_free, (int)get_ms_clock());
     if (n > (int)sizeof(b) - 1) n = sizeof(b) - 1;
+    /* Pravidlo 2 (R1 27.10.: driv primo FIO): zapis jen pres branu lvfix — fio_ok = ne za REC, ne 6 s po klavese zaznamu, ne po vypinaci.
+     * Bez lvfix (nebo jina verze API) nic: UI.TXT je jen diagnostika. */
+    const struct lvfix_api *lf = &lvfix_get_api ? lvfix_get_api(LVFIX_API_VER) : 0;
+    if (!lf || !lf->fio_ok()) return;
     FILE *f = FIO_CreateFileOrAppend("ML/LOGS/UI.TXT");
     if (f) { FIO_WriteFile(f, b, n); FIO_CloseFile(f); }
 }
