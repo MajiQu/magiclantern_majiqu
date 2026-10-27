@@ -22,6 +22,7 @@
  */
 
 #include "dryos.h"
+#include "boot_screen.h"
 #include "config.h"
 #include "version.h"
 #include "bmp.h"
@@ -894,7 +895,7 @@ void config_load()
     config_selected = 1;
     config_preset_name = config_choose_startup_preset();
     
-    if (config_preset_name)
+    if (config_preset_name && !boot_screen_active())   /* KIB: za uvodni obrazovky jadra bez hlasky (kreslila by pres ni) */
     {
         NotifyBox(2000, "Config: %s", config_preset_name);
         if (!DISPLAY_IS_ON) beep();

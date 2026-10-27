@@ -26,6 +26,7 @@
  */
 
 #include "dryos.h"
+#include "boot_screen.h"
 #include "config.h"
 #include "version.h"
 #include "bmp.h"
@@ -523,7 +524,9 @@ static void my_big_init_task()
     menu_init();
     debug_init();
     call_init_funcs();
+    boot_screen_show();   /* KIB: uvodni obrazovka pred config_load a moduly (boot_screen.h) */
     msleep(200); // leave some time for property handlers to run
+    boot_screen_show();   /* KIB: druhy pokus, kdyz BMP vrstva jeste nebyla (jinak nic) */
 
     #if defined(CONFIG_AUTOBACKUP_ROM)
     /* backup ROM first time to be prepared if anything goes wrong. choose low prio */
@@ -568,13 +571,11 @@ static void my_big_init_task()
     msleep(500);
     ml_started = 1;
 
-#ifdef CONFIG_5D3
-    /* scan for the magic number 0xA5A5A5A5 that might have been
-     * written into ROM as a result of a null pointer bug */
-    msleep(1000);
-    void scan_A5A5();
-    scan_A5A5();
-#endif
+    /* KIB: scan_A5A5 (5D3: 16 MB ROM1 po slovech kvuli chybe buildu Apr04 2013) se uz nevola - ~1,6 s CPU naplno
+     * v teto uloze (0x1e) prave pri nabehu LV, s LED; FX360 [M]: dusil uvodni obrazovku i nacitani dalsich modulu.
+     * Uvodni obrazovku, kterou zadny modul neprevzal (lvfix vypnuty / moduly nenactene), ukoncit tady. */
+    for (int i = 0; i < 30 && boot_screen_active() && !boot_screen_claimed(); i++) msleep(100);
+    if (!boot_screen_claimed()) boot_screen_release();
 }
 
 /** Blocks execution until config is read */

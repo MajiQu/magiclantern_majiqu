@@ -1,0 +1,88 @@
+/** \file
+ * KIB: uvodni obrazovka od startu jadra (popis v boot_screen.h).
+ */
+#include "dryos.h"
+#include "bmp.h"
+#include "gui-common.h"
+#include "boot_screen.h"
+
+static volatile int bs_act = 0, bs_own = 0;
+volatile uint32_t boot_screen_t0 = 0, boot_screen_reiso = 0;
+
+/* Barvy obrazovky (jadro + intro lvfix) zustanou, vse ostatni vcetne indexu 0 (pruhledna) = kryci cerna
+ * ⇒ zivy obraz Canonu ani jeho pozdni ikony nejsou videt, at do BMP vrstvy kresli kdokoli. */
+static int bs_keep(int c)
+{
+    return c == COLOR_BLACK || c == COLOR_WHITE || c == COLOR_YELLOW || c == COLOR_GRAY(60) || c == COLOR_GRAY(80);
+}
+
+static void bs_palette(int isolate)
+{
+    const uint32_t black = LCD_Palette[3 * COLOR_BLACK + 2];
+    for (int c = 0; c < 0x100; c++)
+    {
+        if (isolate && bs_keep(c)) continue;
+        const uint32_t v = isolate ? black : LCD_Palette[3 * c + 2];
+        EngDrvOut(LCD_Palette[3 * c], v);
+        EngDrvOut(LCD_Palette[3 * c + 0x300], v);
+    }
+}
+
+static void bs_center(int fnt, int y, const char *s)
+{
+    bmp_printf(fnt, 360 - bmp_string_width(fnt, s) / 2, y, "%s", s);
+}
+
+void boot_screen_title(void)
+{
+    bs_center(FONT(FONT_LARGE, COLOR_WHITE, COLOR_BLACK), 130, "Magic Lantern");
+    bs_center(FONT(FONT_LARGE, COLOR_YELLOW, COLOR_BLACK), 180, "THE KING IS BACK");
+    bs_center(FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK), 232, "v1.0 (5D3 1.2.3)");
+}
+
+int boot_screen_show(void)
+{
+    if (bs_act) return 1;
+    if (!bmp_vram_raw()) return 0;
+    bs_act = 1;
+    boot_screen_t0 = get_ms_clock() | 1;
+    canon_gui_disable_front_buffer();
+    bs_palette(1);
+    BMP_LOCK(
+        bmp_draw_to_idle(1);
+        bmp_fill(COLOR_BLACK, 0, 0, 720, 480);
+        boot_screen_title();
+        bs_center(FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK), BOOT_SCREEN_LD_Y, "Loading...");
+        bmp_idle_copy(1, 0);
+        bmp_draw_to_idle(0);
+    )
+    return 1;
+}
+
+int boot_screen_active(void) { return bs_act; }
+void boot_screen_claim(void) { bs_own = 1; }
+int boot_screen_claimed(void) { return bs_own; }
+
+void boot_screen_keep(void)
+{
+    if (!bs_act) return;
+    const uint32_t v = (uint32_t)shamem_read(LCD_Palette[0]);
+    if (!v || v == LCD_Palette[3 * COLOR_BLACK + 2]) return;   /* 0 = stin registru necitelny ⇒ nic nedelat */
+    bs_palette(1);
+    boot_screen_reiso++;
+}
+
+void boot_screen_end(void)
+{
+    if (!bs_act) return;
+    bs_palette(0);
+    bs_act = 0;
+}
+
+void boot_screen_release(void)
+{
+    if (!bs_act) return;
+    BMP_LOCK( bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); )
+    boot_screen_end();
+    canon_gui_enable_front_buffer(1);
+}

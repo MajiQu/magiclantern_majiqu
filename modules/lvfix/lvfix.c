@@ -40,6 +40,7 @@
 #include <menu.h>
 #include <config.h>
 #include <vram.h>
+#include "boot_screen.h"   /* KIB: uvodni obrazovka jadra (prevzeti, nazev vydani, paleta) */
 #include "lvfix_api.h"   /* rozhrani pro lvplay (prehravac); task/ld_dots pomucky */
 #include "lvfix_mode.h"  /* deskriptor rezimu nahledu (06.10. refaktor) */
 #define LM (&lm_1x3_24)     /* krok 1: jediny rezim, konstantni ukazatel ⇒ gcc slozi na konstanty */
@@ -9182,7 +9183,8 @@ KG_GATE(0) KG_GATE(1) KG_GATE(2) KG_GATE(3) KG_GATE(4) KG_GATE(5) KG_GATE(6) KG_
 static const kg_fn kg_g[KG_N] = { kg_g0, kg_g1, kg_g2, kg_g3, kg_g4, kg_g5, kg_g6, kg_g7, kg_g8, kg_g9 };
 static void kg_install(void)
 {
-    const uint32_t lo = 0x00069500u, hi = 0x00069500u + 0x74ED0u;   /* .text jadra ML (autoexec.bin bez hlavicky) */
+    const uint32_t lo = 0x00069500u, hi = 0x00069500u + 0x80000u;   /* cely obraz jadra ML od RESTARTSTART (autoexec ≤ 512 kB; KIB: driv .text jadra 2024Mar27
+                                                                      * natvrdo 0x74ED0 — vlastni jadro je jinak velke); jedinecnost hlida n == 1 */
     for (int i = 0; i < KG_N; i++) {
         uint32_t hit = 0, n = 0;
         for (uint32_t a = lo + 4u; a < hi; a += 4u) if (MEM(a) == kg_tgt[i] && MEM(a - 4u) == 0xE51FF004u) { hit = a; n++; }
@@ -9612,7 +9614,7 @@ static void bs_draw(uint32_t now)
  * neplati pro foto bez LV / Canon prehravani ani strop 15 s. Texty mimo kontrolni body hlidace bs_task (x 100 / 620 na y 240, x 360 na y 40 / 440). */
 #define INTRO_THANKS_MS 1500
 #define INTRO_MIN_MS    3000
-#define INTRO_LD_Y      410   /* „Loading...“ v obou fazich na stejnem miste (spinner v bs_task kresli jen tecky); FX361 user: niz (365 → 410, dolni hrana 433 < kontrolni bod y 440) */
+#define INTRO_LD_Y      BOOT_SCREEN_LD_Y   /* „Loading...“ v obou fazich na miste, kde ho nakreslilo jadro (spinner v bs_task kresli jen tecky); FX361 user: niz (365 → 410) */
 /* Special thanks: 1. blok = kdo pracoval na 5D3 (git + Mercurial archiv ML + forum, research_2026_10_27_credits), 2. blok = dalsi vyvojari ML (git, CREDITS.txt).
  * Rozlozeni overeno nahledem z RBF fontu: tools/intro_preview.py (sirky, kontrolni body) — pri zmene textu pustit znovu. */
 static const char *const intro_names1[] = { "a1ex   g3gg0   Danne   asintes   Bilal", "Ilia3101   names_are_hard   dfort   nanomad", "stephen-e   kitor   Coutts   Audionut   masc", "bouncyball   Chris Miller   David Milligan", "Pawel Pluciennik   Antony Pavlov   Erwin Houtsma" };
@@ -9626,9 +9628,7 @@ static void intro_center(int f, int y, const char *s) { bmp_printf(f, 360 - bmp_
 static void bs_text(uint32_t now)
 {
     if (!intro_ph) {
-        intro_center(FONT(FONT_LARGE, COLOR_WHITE, COLOR_BLACK), 130, "Magic Lantern");
-        intro_center(FONT(FONT_LARGE, COLOR_YELLOW, COLOR_BLACK), 180, "THE KING IS BACK");
-        intro_center(FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK), 232, "v1.0 (5D3 1.2.3)");
+        boot_screen_title();   /* KIB: totez, co jadro nakreslilo od startu */
     } else {
         intro_center(FONT(FONT_LARGE, COLOR_WHITE, COLOR_BLACK), 50, "Special thanks");
         for (int i = 0; i < (int)COUNT(intro_names1); i++) intro_center(FONT(FONT_MED, COLOR_GRAY(80), COLOR_BLACK), 95 + 28 * i, intro_names1[i]);
@@ -9647,6 +9647,7 @@ extern char *get_task_name_from_id(int id);
 static volatile int bp_on = 1;
 static cd_tl_t bp_tl[128];   /* TSKMON_MAX_TASKS jadra */
 static char bp_txt[2][400];
+static uint32_t bs_pal0 = 0;   /* KIB */
 static volatile uint32_t bp_iter = 0, bp_gap = 0, bp_gap_at = 0, bp_init_end = 0, bp_kmax[3], bp_kat[3];
 #define BP_STEP(k, x) do { const uint32_t a_ = (uint32_t)get_us_clock(); x; const uint32_t d_ = (uint32_t)get_us_clock() - a_; \
                            if (d_ > bp_kmax[k]) { bp_kmax[k] = d_; bp_kat[k] = (uint32_t)get_ms_clock(); } } while (0)
@@ -9672,6 +9673,7 @@ static void bs_task(void *unused)   /* PL43: hlidac kazdych 25 ms — BMP vrstva
         if (pt && now - pt > bp_gap) { bp_gap = now - pt; bp_gap_at = pt; } pt = now; bp_iter++;   /* FX360 BP */
         if (gui_menu_shown()) { msleep(50); continue; }
         if (!bmp_is_on()) { be_add(8); bmp_on(); bs_bmpon_n++; }
+        boot_screen_keep();   /* KIB: Canon prepsal paletu ⇒ znovu kryci cerna (citac boot_screen_reiso) */
         int bad = 0; for (int k = 0; k < 8 && !bad; k++) if (bmp_getpixel(px[k][0], px[k][1]) != COLOR_BLACK) bad = 1;
         {   static int pl = -1, pp = -1; int l = lv ? 1 : 0, ps = LV_PAUSED ? 1 : 0; if (l != pl) { be_add(l ? 9 : 10); pl = l; } if (ps != pp) { if (pp >= 0) be_add(ps ? 11 : 12); pp = ps; } }
         if (bs_closing) { static int cl = 0; if (!cl) { cl = 1; BMP_LOCK( bmp_draw_to_idle(1); bmp_fill(COLOR_BLACK, 0, 0, 720, 480); bmp_idle_copy(1, 0); bmp_draw_to_idle(0); ) } msleep(25); continue; }   /* PL49: cista cerna bez textu */
@@ -9690,12 +9692,12 @@ static void bs_end(void) { { int a, m; tasks_count(&a, &m); FILE *f = FIO_Create
         if (bp_on && n < (int)sizeof(b) - 1) {   /* FX360 BP */
             const uint32_t t = (uint32_t)get_ms_clock();
             if (intro_t2) bp_snap(1, intro_t2, t); else { bp_snap(0, intro_t0, t); snprintf(bp_txt[1], sizeof(bp_txt[1]), "BP okno1 -"); }
-            n += snprintf(b + n, sizeof(b) - n, "BP %s | lvfix init %d..%d ms | bs_task smycek %d, max mezera %d ms od %d ms | max us: kresleni %d (konec %d ms) tecky %d (%d) msleep %d (%d)\n%s\n%s\n",
-                          LVFIX_BUILD, (int)intro_t0, (int)bp_init_end, (int)bp_iter, (int)bp_gap, (int)bp_gap_at, (int)bp_kmax[0], (int)bp_kat[0], (int)bp_kmax[1], (int)bp_kat[1],
+            n += snprintf(b + n, sizeof(b) - n, "BP %s | KIB jadro obrazovka %d ms, paleta0 pri nacteni %x, znovu izolovano %d | lvfix init %d..%d ms | bs_task smycek %d, max mezera %d ms od %d ms | max us: kresleni %d (konec %d ms) tecky %d (%d) msleep %d (%d)\n%s\n%s\n",
+                          LVFIX_BUILD, (int)boot_screen_t0, (unsigned)bs_pal0, (int)boot_screen_reiso, (int)intro_t0, (int)bp_init_end, (int)bp_iter, (int)bp_gap, (int)bp_gap_at, (int)bp_kmax[0], (int)bp_kat[0], (int)bp_kmax[1], (int)bp_kat[1],
                           (int)bp_kmax[2], (int)bp_kat[2], bp_txt[0], bp_txt[1]);
             if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1; }
         FIO_WriteFile(f, b, n); FIO_CloseFile(f); } }
-    be_dump(); be_remove(); bs_active = 0; if (!gui_menu_shown()) bmp_fill(lvfix_a1cover ? COLOR_BLACK : COLOR_EMPTY, 0, 0, 720, 480);   /* FX296: v 1x1 Full plynule do cerneho krytu (zadny probliknuti zive faze) */ if (bs_fb_off) { if (!fb_by_bounce) canon_gui_enable_front_buffer(0); bs_fb_off = 0; } bars_burst((uint32_t)get_ms_clock()); }
+    be_dump(); be_remove(); bs_active = 0; boot_screen_end(); if (!gui_menu_shown()) bmp_fill(lvfix_a1cover ? COLOR_BLACK : COLOR_EMPTY, 0, 0, 720, 480);   /* FX296: v 1x1 Full plynule do cerneho krytu (zadny probliknuti zive faze) */ if (bs_fb_off) { if (!fb_by_bounce) canon_gui_enable_front_buffer(0); bs_fb_off = 0; } bars_burst((uint32_t)get_ms_clock()); }
 static void bootscr_step(uint32_t now)
 {
     if (!bs_active) return;
@@ -14127,11 +14129,11 @@ static unsigned int cam_dump_init(void)
     r4b_sem = create_named_semaphore("lvfix_r4b", 0);   /* R4b1 */
     c1_sem = create_named_semaphore("lvfix_c1", 0);     /* C1 */   /* R0: PREPARING / STOPPED */
     lvfix_hold = (lvfix_cfg && lvfix_bootdly) ? 1 : 0;   /* PL35 */
-    if (bs_on) { intro_t0 = (uint32_t)get_ms_clock() | 1u; bs_active = 1; be_install(); bmp_fill(COLOR_BLACK, 0, 0, 720, 480);
-        /* FX360: „Config: <preset>“ = NotifyBox(2000) jadra (config.c, pred moduly) — notifybox_task (0x1b) ho 2 s kazdych 50 ms kreslil PRES 1. fazi intra
-         * (FX359 video) ⇒ ukoncit hned. PL46 „hide = blik“ platilo bez ochrany: tady uz be_install vypnul clrscr + fb enable, takze redraw() na konci boxu
-         * je stejny jako pri prirozenem vyprseni boxu za boot screen, jen driv. */
-        NotifyBoxHide();
+    bs_pal0 = (uint32_t)shamem_read(LCD_Palette[0]);   /* KIB: paleta indexu 0 pri nacteni (kryci cerna = izolace jadra drzi) */
+    if (bs_on) { intro_t0 = (uint32_t)get_ms_clock() | 1u; bs_active = 1; be_install();
+        /* KIB: obrazovku od startu kresli jadro (boot_screen.h; bez hlasky „Config“, paleta kryje zivy obraz) ⇒ jen prevzit;
+         * vlastni cerny podklad jen kdyz jadro obrazovku nezobrazilo */
+        if (boot_screen_active()) boot_screen_claim(); else bmp_fill(COLOR_BLACK, 0, 0, 720, 480);
         if (bp_on) tskmon_update_loads(bp_tl);   /* FX360 BP: vynulovat citace tskmon ⇒ okno 0 od nacteni modulu */
         /* FX361: prio 0x1d (driv 0x1e). FX360 [M] 2/2: jadro ml_init (0x1e) ~1,9 s po startu vola scan_A5A5 (5D3: 16 MB ROM1 po slovech, ~1,6 s CPU
          * naplno, pak uloha konci = tskmon „?“ 1595/1599 ms) ⇒ bs_task se stejnou prioritou cekal 3,3–3,4 s v msleep (faze 2 az +3,9 s);
