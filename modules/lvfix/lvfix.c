@@ -9600,10 +9600,28 @@ static void bs_draw(uint32_t now)
     if (gui_menu_shown()) return;
     BMP_LOCK( bmp_draw_to_idle(1); bmp_fill(COLOR_BLACK, 0, 0, 720, 480); bs_text(now); bmp_idle_copy(1, 0); bmp_draw_to_idle(0); )   /* PL45: jako EOS M slim — skryty buffer, pak cely najednou */
 }
+/* INTRO (TODO prod #14, user 22.10.): 1. faze = nazev vydani + verze, 2. faze = Special thanks (seznam schvaluje user).
+ * Nacitani samo trva od nacteni modulu ~1,2 s (1x1, mimo FIRE) / ~2,2–3,2 s (1x3) ⇒ obrazovka drzi aspon INTRO_MIN_MS (0 = nikdy neprodluzovat);
+ * neplati pro foto bez LV / Canon prehravani ani strop 15 s. Texty mimo kontrolni body hlidace bs_task (x 100 / 620 na y 240, x 360 na y 40 / 440). */
+#define INTRO_THANKS_MS 1500
+#define INTRO_MIN_MS    3000
+#define INTRO_LD_Y      330   /* „Loading...“ v obou fazich na stejnem miste (spinner v bs_task kresli jen tecky) */
+static const char *const intro_thanks[] = { "a1ex   g3gg0   names_are_hard", "Danne   Bilal   asintes", "Levas   masc   dfort   Ilia3101" };
+static volatile int intro_ph = 0; static volatile uint32_t intro_t0 = 0, intro_t2 = 0;
+static int intro_done(uint32_t now) { return (int32_t)(now - intro_t0) >= INTRO_MIN_MS; }
+static void intro_center(int f, int y, const char *s) { bmp_printf(f, 360 - bmp_string_width(f, s) / 2, y, "%s", s); }
 static void bs_text(uint32_t now)
 {
-    bmp_printf(FONT(FONT_LARGE, COLOR_WHITE, COLOR_BLACK), 360 - bmp_string_width(FONT(FONT_LARGE, COLOR_WHITE, COLOR_BLACK), "Magic Lantern") / 2, 190, "Magic Lantern");
-    ld_dots(FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK), LD_X(FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK), "Loading"), 250, "Loading", now);   /* PX5 */
+    if (!intro_ph) {
+        intro_center(FONT(FONT_LARGE, COLOR_WHITE, COLOR_BLACK), 130, "Magic Lantern");
+        intro_center(FONT(FONT_LARGE, COLOR_YELLOW, COLOR_BLACK), 180, "THE KING IS BACK");
+        intro_center(FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK), 232, "v1.0 (5D3 1.2.3)");
+    } else {
+        intro_center(FONT(FONT_LARGE, COLOR_WHITE, COLOR_BLACK), 110, "Special thanks");
+        for (int i = 0; i < (int)COUNT(intro_thanks); i++) intro_center(FONT(FONT_MED, COLOR_GRAY(80), COLOR_BLACK), 170 + 34 * i, intro_thanks[i]);
+        intro_center(FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK), 280, "and the whole Magic Lantern community");
+    }
+    ld_dots(FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK), LD_X(FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK), "Loading"), INTRO_LD_Y, "Loading", now);   /* PX5 */
 }
 int bmp_is_on(void); uint8_t bmp_getpixel(int x, int y);
 static volatile uint32_t bs_redraw_n = 0, bs_bmpon_n = 0;
@@ -9619,15 +9637,17 @@ static void bs_task(void *unused)   /* PL43: hlidac kazdych 25 ms — BMP vrstva
         int bad = 0; for (int k = 0; k < 8 && !bad; k++) if (bmp_getpixel(px[k][0], px[k][1]) != COLOR_BLACK) bad = 1;
         {   static int pl = -1, pp = -1; int l = lv ? 1 : 0, ps = LV_PAUSED ? 1 : 0; if (l != pl) { be_add(l ? 9 : 10); pl = l; } if (ps != pp) { if (pp >= 0) be_add(ps ? 11 : 12); pp = ps; } }
         if (bs_closing) { static int cl = 0; if (!cl) { cl = 1; BMP_LOCK( bmp_draw_to_idle(1); bmp_fill(COLOR_BLACK, 0, 0, 720, 480); bmp_idle_copy(1, 0); bmp_draw_to_idle(0); ) } msleep(25); continue; }   /* PL49: cista cerna bez textu */
+        if (!intro_ph && (int32_t)(now - intro_t0) >= INTRO_THANKS_MS) { intro_ph = 1; intro_t2 = now; lt = 0; }   /* INTRO: 2. faze ⇒ cele prekreslit */
         if (bad || !lt) { if (bad) be_add(7); bs_draw(now); lt = now; if (bad) bs_redraw_n++; }   /* PL48: jen kdyz je potreba (ne kazdych 500 ms) */
         else {   /* jen text (spinner) */
-            ld_dots(FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK), LD_X(FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK), "Loading"), 250, "Loading", now);   /* PX5 */
+            ld_dots(FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK), LD_X(FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK), "Loading"), INTRO_LD_Y, "Loading", now);   /* PX5 */
         }
         msleep(25);
     }
 }
 static void bs_end(void) { { int a, m; tasks_count(&a, &m); FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
-    if (f) { static char b[6144]; int n = snprintf(b, sizeof(b), "CL6 uloh po startu %d/%d (ML %d) | FX76 pamet: malloc %d, AllocateMemory %d\n", a, (int)task_max, m, GetFreeMemForMalloc(), GetFreeMemForAllocateMemory());
+    if (f) { static char b[6144]; int n = snprintf(b, sizeof(b), "CL6 uloh po startu %d/%d (ML %d) | FX76 pamet: malloc %d, AllocateMemory %d | INTRO start %d faze2 %d konec %d ms (min %d)\n", a, (int)task_max, m, GetFreeMemForMalloc(), GetFreeMemForAllocateMemory(),
+                 (int)intro_t0, (int)intro_t2, (int)get_ms_clock(), INTRO_MIN_MS);
         n += fx95_konfig(b + n, (int)sizeof(b) - n - 2); if (n > (int)sizeof(b) - 2) n = (int)sizeof(b) - 2; b[n++] = '\n';   /* FX95: konfigurace kazdeho startu; FX317: 4096 → 6144 (FX316 KONFIG uriznut na 4006 znaku uprostred „FX316 aw7_dl“) */
         FIO_WriteFile(f, b, n); FIO_CloseFile(f); } }
     be_dump(); be_remove(); bs_active = 0; if (!gui_menu_shown()) bmp_fill(lvfix_a1cover ? COLOR_BLACK : COLOR_EMPTY, 0, 0, 720, 480);   /* FX296: v 1x1 Full plynule do cerneho krytu (zadny probliknuti zive faze) */ if (bs_fb_off) { if (!fb_by_bounce) canon_gui_enable_front_buffer(0); bs_fb_off = 0; } bars_burst((uint32_t)get_ms_clock()); }
@@ -9641,10 +9661,10 @@ static void bootscr_step(uint32_t now)
     if (!lv && (is_play_mode() || now - bs_t0 > 2500u)) { bs_end(); return; }   /* foto bez LV / prehravani Canon: neblokovat */
     if (!lv || LV_PAUSED || RECORDING || gui_menu_shown()) { bs_lv0 = 0; bs_ok_s = 0; return; }
     if (!bs_lv0) { bs_lv0 = now ? now : 1u; return; }
-    if (!lvfix_on || lv_dispsize != 1 || (!decl_gate() && now - bs_lv0 > 1500u)) { if (now - bs_lv0 >= 1000u) bs_end(); return; }   /* mimo FIRE / 1x3 */
+    if (!lvfix_on || lv_dispsize != 1 || (!decl_gate() && now - bs_lv0 > 1500u)) { if (now - bs_lv0 >= 1000u && intro_done(now)) bs_end(); return; }   /* mimo FIRE / 1x3; INTRO min. delka */
     {   static uint32_t lastchk = 0; if (now - lastchk < 1000u) return; lastchk = now; }   /* dv_s_* se obnovuje 1×/s (wd_step) */
     int healthy = fire_healthy();
-    if (healthy) { if (++bs_ok_s >= 2u) { bs_ref_save(); bs_closing = 1; bs_close_t = now; pyr_watch_until = now + 10000u; } return; }   /* FX64: po bootu 10 s hlidat trvale opakovani pyramidy */   /* PL49: nejdriv smazat text, konec az za 150 ms */
+    if (healthy) { if (++bs_ok_s >= 2u && intro_done(now)) { bs_ref_save(); bs_closing = 1; bs_close_t = now; pyr_watch_until = now + 10000u; } return; }   /* FX64: po bootu 10 s hlidat trvale opakovani pyramidy */   /* PL49: nejdriv smazat text, konec az za 150 ms */
     bs_ok_s = 0;
     if (now - bs_lv0 >= 5000u && bs_fix_n < 2u) {
         bs_regs_log(bs_fix_n ? "NEZDRAVY - 2. reinit" : "NEZDRAVY - reinit");
@@ -14062,7 +14082,7 @@ static unsigned int cam_dump_init(void)
     r4b_sem = create_named_semaphore("lvfix_r4b", 0);   /* R4b1 */
     c1_sem = create_named_semaphore("lvfix_c1", 0);     /* C1 */   /* R0: PREPARING / STOPPED */
     lvfix_hold = (lvfix_cfg && lvfix_bootdly) ? 1 : 0;   /* PL35 */
-    if (bs_on) { bs_active = 1; be_install(); bmp_fill(COLOR_BLACK, 0, 0, 720, 480); task_create("lvfix_boot", 0x1e, 0x1000, bs_task, 0); }   /* PL42: hned pri nacteni modulu; PL46 diag hacky */
+    if (bs_on) { intro_t0 = (uint32_t)get_ms_clock() | 1u; bs_active = 1; be_install(); bmp_fill(COLOR_BLACK, 0, 0, 720, 480); task_create("lvfix_boot", 0x1e, 0x1000, bs_task, 0); }   /* PL42: hned pri nacteni modulu; PL46 diag hacky */
     {   void *bb = fio_malloc(1440u * 100u + 64u);   /* PL40: cerna plocha pro DMA mazani pruhu (UYVY 0) */
         if (bb) { bars_blk = (uint8_t *)((((uint32_t)bb + 31u) & ~31u) | 0x40000000u); memset(bars_blk, 0, 1440u * 100u); } }
     menu_add("Movie", lvfix_menu, COUNT(lvfix_menu));   /* lvfix: prepinac (Movie, vedle crop_rec) */
