@@ -219,7 +219,6 @@ static volatile int pl_gal_selm = 0, pl_del_cnt = 0, pl_del_all = 0; static vola
 static void pl_mk_clear(void) { for (int i = 0; i < ser_nmlv; i++) ser_mlv[i].mk = 0; pl_gal_mver++; }   /* PL74: oznaceni = ser_mlv[i].mk (dřív bitova maska ⇒ strop 32) */
 static int pl_mk_count(void) { int k = 0; for (int i = 0; i < ser_nmlv; i++) k += ser_mlv[i].mk != 0; return k; }
 static volatile int pl_mode = 0, pl_gal_start = 0, pl_gal_sel = 0, pl_gal_dirty = 0, pl_gal_old = -1, pl_gal_busy = 0;   /* PL15: 0 prehravac, 1 galerie */
-static CONFIG_INT("lvplay.dec13", pl_dec13, 0);   /* DC2: 1x3 klip hrat v nativu 1080p se svislou decimaci 3:1 (ctverc. px, bez desqueeze) */
 static volatile int pl_dec_clip = 0, pl_dec_top = 0, pl_dec_row0 = 0, pl_dec_set = 0, pl_dec_y0 = 0, pl_dec_y1 = 480;   /* DC2 */
 static CONFIG_INT("lvplay.playbtn", pl_playbtn, 1); static volatile int pl_req_key = 0;   /* PL15: PLAY v 1x3 LV ⇒ galerie prehravace (config) */   /* PL12: prepnuti klipu do zobrazeni 1. snimku ⇒ OSD „Nacitam“ */
 static volatile int pl_ap_moved = 0; static volatile uint8_t pl_ap_orig = 0;   /* PL21: puvodni clona (vratit na konci) */
@@ -503,7 +502,7 @@ static volatile uint32_t pl_lg_trs = 0, pl_lg_tcil = 0, pl_lg_hivt = 0, pl_fw_h1
 static volatile int pl_lg_fast = 0;   /* FX298: cil PX6 rozhodnut 1 = A (x5 crop_rec), 2 = C2 (6804 nativu), 0 = puvodni kriterium */
 static volatile uint32_t pl_xr_ms = 0;   /* FX292 znacka: navrat — od pozadavku (pl_xm_restore) do startu ulohy pl_xmode */
 static volatile uint32_t pl_xm_t = 0, pl_xm_n = 0; static volatile int pl_xm_dark = 0;   /* PX5: displej zhasnut kvuli navratu */ static int pl_xm_orig = 0;   /* PX2: rezim pred 1. prepnutim (1 = 1x3, 2 = 3x3, 0 = jiny) */
-static int pl_kind_of(ser_mlv_t *m) { return !(pl_inf.vcls & 0x20u) ? LVM_NONE : pl_13_fit(m) ? ((pl_dec13 && !pl_inf.diso) ? LVM_NAT : LVM_13) : pl_nat_fit(m) ? LVM_NAT : LVM_NONE; }   /* DC2: 1x3 + volba ⇒ nativ */   /* po pl_head(m); GL5: = lg->kind rezimu, kde hraje */
+static int pl_kind_of(ser_mlv_t *m) { return !(pl_inf.vcls & 0x20u) ? LVM_NONE : pl_13_fit(m) ? LVM_13 : pl_nat_fit(m) ? LVM_NAT : LVM_NONE; }   /* po pl_head(m); GL5: = lg->kind rezimu, kde hraje */
 static int lv_mode_of(uint32_t r6804) { return fire_tgt13() ? LVM_13 : r6804 == lg_nat.r6804 ? LVM_NAT : LVM_NONE; }   /* GL5: bezici (cileny) rezim LV */
 static int pl_p5_ok(void);   /* P5 */
 static int pl_xm_can(int k) { return &crop_mood_play != 0 && (k == 2 || ((k == 1 || k == 3) && fire_cfg()) || ((k & 0xFF) == 4 && pl_p5_ok())); }   /* PX8: 3 = 1x3 16:9; P5: 4 | preset << 16 = 1x1 */
@@ -1361,7 +1360,7 @@ static int lg_nat_enter(void)   /* PL87: nativni geometrie (stin IN-A + sady pyr
     gal_nat_map();   /* GL4 */
     return 1;
 }
-static int lg_nat_fits(struct ser_mlv_s *m) { return pl_nat_fit(m) || (pl_dec13 && !pl_inf.diso && pl_13_fit(m)); }   /* DC2; DIS1: ne dual ISO */
+static int lg_nat_fits(struct ser_mlv_s *m) { return pl_nat_fit(m); }   /* DC2 volba „1x3 in 1080p“ odebrana (user 21.10.: v prehravaci nikdy horsi kvalita) */
 static int lg_13_fits(struct ser_mlv_s *m) { return pl_13_fit(m); }
 static const struct lv_geo lg_13 = {
     .kind = LVM_13, .name = "1x3", .r6804 = LVFIX_R6804_13, .fits = lg_13_fits, .doff = pl_13_doff,
@@ -3111,7 +3110,6 @@ static struct menu_entry lvplay_menu[] = {
         { .name = "Play",  .select = pl_play_sel, .update = pl_menu_upd, .help = "Closes the menu and plays the selected clip.", .help2 = "During playback: MENU / PLAY = exit, trash = delete clip (twice = exit)." },
         { .name = "Gallery", .select = pl_gal_sel_menu, .update = pl_menu_upd, .help = "Opens the clip gallery (previews). Also: zoom button during playback." },
         { .name = "PLAY button", .priv = &pl_playbtn, .max = 1, .choices = CHOICES("Canon playback", "MLV player"), .help = "In 1x3 or 1080p LiveView the PLAY button starts the MLV player.", .help2 = "Other modes always use Canon playback." },
-        { .name = "1x3 in 1080p", .priv = &pl_dec13, .max = 1, .choices = CHOICES("OFF", "ON (test)"), .help = "TEST: plays 1x3 clips in 1080p LiveView, every 3rd row (square pixels, no desqueeze).", .help2 = "Less work for the camera; picture has 1/3 of the vertical resolution." },
         { .name = "Clip",     .select = pl_sel_sel, .update = pl_sel_upd, .help = "Clips on CF, newest first. +SD = card spanning (.M00 on SD)." },
         { .name = "Speed", .priv = &pl_rt, .max = 1, .choices = CHOICES("all frames", "real time"), .help = "Real time: skips frames the decoder cannot keep up with. All frames: slower, every frame." },
         { .name = "Mute",   .priv = &pl_mute, .max = 1, .choices = CHOICES("OFF", "ON"), .help = "Mutes the player until you unmute it (kept after power off).", .help2 = "During playback: the Creative photo button (above RATE, BGMT 0x23)." },
