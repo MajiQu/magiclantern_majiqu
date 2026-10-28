@@ -3874,7 +3874,6 @@ static uint16_t ow_r[16][4], ow_snap[16][4];
  * pyramidy, oken > 2,7 ms, max okna, zasahy / plne vypocty / neshody kontroly + duvody plnych vypoctu (CC1) ⇒ LVR (posl. 12) + BOOTFIX po parech. */
 extern volatile int crop_aclive __attribute__((weak));
 extern volatile int crop_13_h1 __attribute__((weak)), crop_13_h1ab __attribute__((weak));   /* crop_rec F1 (jen do KONFIG) */
-extern volatile int __attribute__((weak)) crop_c560_off; extern volatile uint32_t __attribute__((weak)) crop_c560[2];   /* BLK12: crop_rec paka + citace (popis u deklarace v crop_rec) */
 extern int bitdepth_cfg __attribute__((weak));   /* FX348: crop_rec Bit depth (0 = 14 b, 1..4 = 8/9/10/12 b analog; jen do KONFIG) */
 extern int crop_mood_prev(void) __attribute__((weak));   /* FX348: crop_rec Preview (bity 0–7 cm_fr, 8–15 cm_35p; 3 = Full, 4 / 0 = Centre; jen do KONFIG) */
 extern int sd_overclock __attribute__((weak));   /* FX353 SDU2: sd_uhs preset (0 VYP, 1 160, 2 192, 3 240 MHz zapis; cteni 96 MHz; jen do KONFIG) */
@@ -8122,11 +8121,6 @@ static void rl_write(uint32_t t0)
                      (int)mlvl_bits[0], (int)mlvl_bits[1], mlvl_bits[2] < 5u ? an[mlvl_bits[2]] : -1, (int)mlvl_bits[2], (int)mlvl_bits[3], (int)mlvl_bits[4]);
         rl_app(b, n);
     }
-    if (&crop_c560) {   /* BLK12: C0F08560 za REC 1x3 analog bity (pravidlo 14: citace + readback) */
-        n = snprintf(b, sizeof(b), "BLK12 C0F08560 (1x3 za REC, analog bity): paka %d | zapisu 0x7F6 %d, 0x800 %d (kumul.)\n",
-                     &crop_c560_off ? (int)crop_c560_off : -1, (int)crop_c560[0], (int)crop_c560[1]);
-        rl_app(b, n);
-    }
     n = rs1_text(b, sizeof(b)); if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1; rl_app(b, n);   /* FX349 RS1 */
     n = snprintf(b, sizeof(b), "BPP1 RAW hloubka: roztec ch4 klipu %d (posledni %d, SetEDmac(4) %d) => %d b | ld_ok %d\n", (int)sw_p4clip, (int)sw_pitch4, (int)sw_p4n,
                  (int)(sw_p4clip * 8u / 2080u), (int)lvfix_ld_ok);
@@ -8797,7 +8791,7 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     r += snprintf(b + r, n - r, " | F1 HEAD1 1x3 %d r. ABAB min %d (crop_rec) | S9 LAD-OFF nativ, F1b, NAT od apl.", &crop_13_h1 ? crop_13_h1 : -1, &crop_13_h1ab ? crop_13_h1ab : -1);
     if (r > n - 1) r = n - 1;
     {   const int pv = &crop_mood_prev ? crop_mood_prev() : -1;
-        r += snprintf(b + r, n - r, " | FX348 Bit depth cfg %d (0 = 14 b, 4 = 12 b) BLK12 paka %d Preview 3.3K %d 3.5K %d (3 Full, 4/0 Centre)", &bitdepth_cfg ? bitdepth_cfg : -1, &crop_c560_off ? (int)crop_c560_off : -1, pv < 0 ? -1 : pv & 0xFF, pv < 0 ? -1 : (pv >> 8) & 0xFF); }
+        r += snprintf(b + r, n - r, " | FX348 Bit depth cfg %d (0 = 14 b, 4 = 12 b) Preview 3.3K %d 3.5K %d (3 Full, 4/0 Centre)", &bitdepth_cfg ? bitdepth_cfg : -1, pv < 0 ? -1 : pv & 0xFF, pv < 0 ? -1 : (pv >> 8) & 0xFF); }
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX353 SD overclock %d (1 160 / 2 192 / 3 240 MHz zapis, cteni 96 MHz)", &sd_overclock ? sd_overclock : -1);
     if (r > n - 1) r = n - 1;
