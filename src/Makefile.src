@@ -17,7 +17,9 @@ CFLAGS += \
 	-DCAMERA_MODEL=\"$(MODEL)\" \
 	-DCONFIG_DEBUGMSG=$(CONFIG_DEBUGMSG) \
 	-DCONFIG_FW_VERSION=$(FW_VERSION) \
-	-DCURRENT_CAMERA_SIGNATURE=SIG_$(MODEL)_$(FW_VERSION)
+	-DCURRENT_CAMERA_SIGNATURE=SIG_$(MODEL)_$(FW_VERSION) \
+	-DCONFIG_RELEASE_BUILD=1
+# KIB REL1 B5 (R4 28.10.): release build = bez denniho okna 'This is a development snapshot' pri 1. otevreni ML menu (menu.c beta_should_warn)
 
 ifeq ($(ML_BOOT_HACK_OBJ), n)
 ML_BOOT_HACK_OBJ =
@@ -339,9 +341,9 @@ version.o: $(PLATFORM_DIR)/version.c
 
 $(PLATFORM_DIR)/version.c: FORCE
 	$(call build,"VERSION",echo "const char build_version[] = \"$(VERSION)\";") > $@
-	@echo 'const char build_id[] = "'`hg id`'";' >> $@
+	@echo 'const char build_id[] = "'`git describe --always --dirty --tags 2>/dev/null`'";' >> $@
 	@echo 'const char build_date[] ="'`$(DATE) "+%Y-%m-%d %H:%M:%S %Z"`'";' >> $@
-	@echo 'const char build_user[] = "'`whoami`@`hostname`'";'  >> $@
+	@echo 'const char build_user[] = "$(BUILD_USER)";'  >> $@
 
 # include ML version, camera, firmware, hg changeset, build date,
 # diffs from src and platform/cam directories,

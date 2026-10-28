@@ -271,6 +271,7 @@ draw_version( void )
 
 #ifdef CONFIG_RELEASE_BUILD
 int beta_should_warn() { return 0; }
+static void beta_set_warned() { }   /* KIB REL1 B5: volano i ze select_menu_by_name (upstream release vetev zastarala) */
 #else
 CONFIG_INT("beta.warn", beta_warn, 0);
 static int get_beta_timestamp()

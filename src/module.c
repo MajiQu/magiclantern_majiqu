@@ -1771,52 +1771,9 @@ static void module_load_task(void* unused)
                 FIO_CloseFile(handle);
             }
             
-            /* autoload tlapse lua script on install. Not clean as disabling don´t work directly on testing first restart. Seems related to MENU.CFG not being created on first start */
-            char config_file[0x80];
-            snprintf(config_file, sizeof(config_file), "ML/FIRST", get_config_dir());
-            int first_run = config_flag_file_setting_load(config_file);
-            
-            if(!first_run)
-            {
-                FILE *file = FIO_CreateFile( "ML/SETTINGS/TLAPSE.LEN" );
-                FILE *file2 = FIO_CreateFile( "ML/FIRST" );
-                //throw in custom folder here for now
-                static char* CM1;
-                static char* CM2;
-                static char* CM3;
-                static char* CM4;
-                static char* CM5;
-                static char* CM6;
-                static char* CM7;
-                static char* CM8;
-                char preset_dir1[0x80];
-                char preset_dir2[0x80];
-                char preset_dir3[0x80];
-                char preset_dir4[0x80];
-                char preset_dir5[0x80];
-                char preset_dir6[0x80];
-                char preset_dir7[0x80];
-                char preset_dir8[0x80];
-                snprintf(preset_dir1, sizeof(preset_dir1), "ML/SETTINGS/CM1", get_config_dir());
-                snprintf(preset_dir2, sizeof(preset_dir2), "ML/SETTINGS/CM2", get_config_dir());
-                snprintf(preset_dir3, sizeof(preset_dir3), "ML/SETTINGS/CM3", get_config_dir());
-                snprintf(preset_dir4, sizeof(preset_dir4), "ML/SETTINGS/CM4", get_config_dir());
-                snprintf(preset_dir5, sizeof(preset_dir5), "ML/SETTINGS/CM5", get_config_dir());
-                snprintf(preset_dir6, sizeof(preset_dir6), "ML/SETTINGS/CM6", get_config_dir());
-                snprintf(preset_dir7, sizeof(preset_dir7), "ML/SETTINGS/CM7", get_config_dir());
-                snprintf(preset_dir8, sizeof(preset_dir8), "ML/SETTINGS/CM8", get_config_dir());
-                if (!is_dir(preset_dir1)) { FIO_CreateDirectory(preset_dir1); }
-                if (!is_dir(preset_dir2)) { FIO_CreateDirectory(preset_dir2); }
-                if (!is_dir(preset_dir3)) { FIO_CreateDirectory(preset_dir3); }
-                if (!is_dir(preset_dir4)) { FIO_CreateDirectory(preset_dir4); }
-                if (!is_dir(preset_dir5)) { FIO_CreateDirectory(preset_dir5); }
-                if (!is_dir(preset_dir6)) { FIO_CreateDirectory(preset_dir6); }
-                if (!is_dir(preset_dir7)) { FIO_CreateDirectory(preset_dir7); }
-                if (!is_dir(preset_dir8)) { FIO_CreateDirectory(preset_dir8); }
-                config_load();
-                config_preset_scan();
-            }
-            
+            /* KIB REL1 B6 (R4 28.10.): bez asintes first-run bloku (bez ML/FIRST zakladal ML/SETTINGS/TLAPSE.LEN = Lua autorun
+             * a 8 prazdnych slozek CM1..CM8 = config presety) — v KIB nic z toho nepouziva a Lua uloha navic pri tabulce uloh 101/104 nebyla testovana. */
+
             /* now load modules */
             _module_load_all(0);
             module_menu_update();
