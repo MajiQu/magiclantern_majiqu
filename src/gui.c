@@ -131,6 +131,7 @@ void ml_gui_main_task()
 
         /* KIB KEY1 (research_2026_10_27_noc R5): kruh poslednich 64 GUI udalosti VSECH typu (moduly vidi jen typ 0) — jen ulozeni
          * do RAM (pravidlo 4: v GUI uloze nic tezkeho); vypis dela lvfix pri otevreni ML menu (jen s debug kitem) */
+        if (!(event->type == 2 && event->param == 0x36))   /* KEY1b: typ 2 / 0x36 chodi ~16x/s (FX378 [M]) a vytlacil by vse ostatni */
         {
             struct kib_ev * k = &kib_evr[kib_evn & 63];
             k->ms = get_ms_clock(); k->type = event->type; k->param = event->param; k->obj = (int)event->obj; k->arg = event->arg;

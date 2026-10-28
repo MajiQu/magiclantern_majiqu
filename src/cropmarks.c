@@ -591,6 +591,16 @@ void reset_movie_cropmarks()
     cropmarks_x = cropmarks_y = -1;
 }
 
+/* KIB FC3 (user 28.10.: po navratu z menu „cele black bary ruzove“ = False color pres bary, dokud maska vyrezu chybi): obdelnik zaznamu pro FC;
+ * 0 = neni nastaven (FC kresli jako ML pres cely obraz) */
+int get_movie_cropmarks_rect(int * x1, int * x2, int * y1, int * y2)
+{
+    if (cropmarks_x == -1 || cropmarks_y == -1) return 0;
+    *x1 = cropmarks_x >> 16; *x2 = cropmarks_x & 0xFFFF;
+    *y1 = cropmarks_y >> 16; *y2 = cropmarks_y & 0xFFFF;
+    return 1;
+}
+
 static void cropmark_step()
 {
     /* cropmark frame changed and nobody asked for update? force an update now (once per second) */

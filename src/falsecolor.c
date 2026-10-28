@@ -41,8 +41,12 @@ static int fc_arri_ok = 0;
 
 /* KIB: lvfix nastavi pri 1. udalosti vypinace (jen zapis promenne) ⇒ od te chvile zadne nase zapisy do HW (pravidlo 1) */
 volatile int kib_pwr_off = 0;
-/* KIB FC0 (pasivni, log lvfix): [0] kresleni, [1] posledni us, [2] max us, [3] zapisy palety, [4] vsync ok, [5] vsync timeout */
-volatile uint32_t kib_fc[6];
+/* KIB FC0 (pasivni, log lvfix): [0] kresleni, [1] posledni us, [2] max us, [3] zapisy palety, [4] vsync ok, [5] vsync timeout,
+ * [6] posledni us plneho pruchodu, [7] posledni us pruchodu jen zmen (FC2) */
+volatile uint32_t kib_fc[8];
+/* KIB FC2 (FX378 [M] FC0: kresleni 49–65 ms = az ~75 % ulohy 0x18 pri Every frame): psat jen bunky, jejichz barva se zmenila (zrcadlo = nase posledni barva)
+ * ⇒ staticka scena bez pristupu do BMP; clrscr maze BMP, ne zrcadlo ⇒ kazdy 4. pruchod plny (diry nejdele 4 kresleni). Paka .data: 0 = vzdy plny (ML). */
+volatile int __attribute__((used, section(".data"))) fc_dirty = 1;
 
 static void fc_build_arri(void)
 {
@@ -137,9 +141,22 @@ void draw_false_downsampled( void )
     uint8_t* fc = fc_table(falsecolor_palette);
     if (falsecolor_palette < 2) fc_pal_keep();
     const uint32_t t0 = get_us_clock();
+    static int pass = 0, pal_prev = -1;
+    const int full = !fc_dirty || (pass++ & 3) == 0 || falsecolor_palette != pal_prev;   /* FC2 */
+    pal_prev = falsecolor_palette;
 
     int off = get_y_skip_offset_for_overlays();
-    for(int y = os.y0 + off; y < os.y_max - off; y += 2 )
+    int ya = os.y0 + off, yb = os.y_max - off, xa = os.x0, xb = os.x_max;
+    {   /* FC3: jen uvnitr obdelniku zaznamu (zapis 2x2 ⇒ y+1 a x+1 musi byt uvnitr; x sude kvuli 16bit pristupu) */
+        extern int get_movie_cropmarks_rect(int *, int *, int *, int *);
+        int x1, x2, y1, y2;
+        if (get_movie_cropmarks_rect(&x1, &x2, &y1, &y2))
+        {
+            ya = MAX(ya, y1); yb = MIN(yb, y2);
+            xa = MAX(xa, (x1 + 1) & ~1); xb = MIN(xb, x2);
+        }
+    }
+    for(int y = ya; y + 1 < yb; y += 2 )
     {
         uint32_t * const v_row = (uint32_t*)( lvram        + BM2LV_R(y)    );  // 2 pixels
         uint16_t * const b_row = (uint16_t*)( bvram        + BM_R(y)       );  // 2 pixels
@@ -149,7 +166,7 @@ void draw_false_downsampled( void )
         uint16_t* bp;  // through bmp vram
         uint16_t* mp;  // through mirror
         
-        for (int x = os.x0; x < os.x_max; x += 2)
+        for (int x = xa; x + 1 < xb; x += 2)
         {
             lvp = (uint8_t *)(v_row + BM2LV_X(x)/2); lvp++;
             bp = b_row + x/2;
@@ -160,11 +177,13 @@ void draw_false_downsampled( void )
             #define BN (*(bp + BMPPITCH/2))
             #define MN (*(mp + BMPPITCH/2))
             
+            int c = fc[*lvp]; c |= (c << 8);
+            if (!full && MP == c && MN == c) continue;   /* FC2: beze zmeny ⇒ BMP necist ani nepsat (c < 0x80 ⇒ nikdy priznak vyrezu) */
+
             if (BP != 0 && BP != MP) { little_cleanup(bp, mp); continue; }
             if (BN != 0 && BN != MN) { little_cleanup(bp + BMPPITCH/2, mp + BMPPITCH/2); continue; }
             if ((MP & 0x80808080) || (MN & 0x80808080)) continue;
             
-            int c = fc[*lvp]; c |= (c << 8);
             MP = BP = c;
             MN = BN = c;
 
@@ -176,6 +195,7 @@ void draw_false_downsampled( void )
     }
     const uint32_t dt = get_us_clock() - t0;   /* FC0 */
     kib_fc[0]++; kib_fc[1] = dt; if (dt > kib_fc[2]) kib_fc[2] = dt;
+    kib_fc[full ? 6 : 7] = dt;
 }
 
 char* falsecolor_palette_name()

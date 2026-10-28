@@ -13634,9 +13634,9 @@ static void kib_ov_tick(uint32_t now)
         if (!fc_t) { fc_t = now | 1u; for (int i = 0; i < 6; i++) f0[i] = kib_fc[i]; kib_fc[2] = 0; }
         else if ((int32_t)(now - fc_t) >= 10000 && fc_l < 20u) {
             const uint32_t ms = now - fc_t, n = kib_fc[0] - f0[0];
-            const int r = snprintf(b, sizeof(b), "t=%d FC0 %s: paleta %d obnova %d | kresleni %d za %d ms (x10/s %d) | us posl %d max %d | zapisy palety %d | vsync ok %d timeout %d | gd %d\n",
+            const int r = snprintf(b, sizeof(b), "t=%d FC0 %s: paleta %d obnova %d | kresleni %d za %d ms (x10/s %d) | us posl %d max %d plny %d zmeny %d | zapisy palety %d | vsync ok %d timeout %d | gd %d\n",
                                    (int)now, LVFIX_BUILD, falsecolor_palette, &falsecolor_rate ? falsecolor_rate : -1, (int)n, (int)ms, (int)(n * 10000u / ms),
-                                   (int)kib_fc[1], (int)kib_fc[2], (int)(kib_fc[3] - f0[3]), (int)(kib_fc[4] - f0[4]), (int)(kib_fc[5] - f0[5]), get_global_draw());
+                                   (int)kib_fc[1], (int)kib_fc[2], (int)kib_fc[6], (int)kib_fc[7], (int)(kib_fc[3] - f0[3]), (int)(kib_fc[4] - f0[4]), (int)(kib_fc[5] - f0[5]), get_global_draw());
             FILE *f = fio_append("ML/LOGS/BOOTFIX.TXT");
             if (f) { FIO_WriteFile(f, b, (size_t)(r < (int)sizeof(b) ? r : (int)sizeof(b) - 1)); FIO_CloseFile(f); fc_l++; }
             fc_t = now | 1u; for (int i = 0; i < 6; i++) f0[i] = kib_fc[i]; kib_fc[2] = 0;
