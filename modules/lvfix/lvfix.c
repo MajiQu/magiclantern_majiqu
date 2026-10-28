@@ -12106,9 +12106,9 @@ static const char *r0_rec_no(void)   /* NULL = REC v 1x1 povolen; jinak hlaska (
     const uint32_t a = x5_act();
     const int c35 = (a == 0u && &crop_preset_index && crop_preset_index == 5 && lv_dispsize == 5) ? 1 : 0;   /* 3.5K Centre */
     const int c33 = (a == 0u && &crop_preset_index && crop_preset_index == 3 && lv_dispsize == 5 && &crop_x5_w_req && crop_x5_w_req == 0 && !(&crop_zm && crop_zm)) ? 1 : 0;   /* FX300: 3.3K Centre (ne lupa crop_zm) (Preview Centre = nativni x5 stred, bez a1 — jako 3.5K Centre) */
-    if (r0_np && a == 1641u) { if (!mlvl_rec_cf()) return "1x1 REC test: needs CF card (RAW video: Preferred card OFF/CF)"; r0_np_now = 1u; return 0; }   /* FX270: 2K bez nahledu */
+    if (r0_np && a == 1641u) { if (!mlvl_rec_cf()) return "1x1 REC needs a CF card (RAW video: Preferred card OFF/CF)"; r0_np_now = 1u; return 0; }   /* FX270: 2K bez nahledu */
     if (a != 1635u && a != 1637u && !c35 && !c33 && !(r5_on && R5_SET(a))) return "1x1 REC: use Preview Full (or Centre / Fast / Half)";   /* FX300: + c33 */   /* FX247: Full 1639 ne */   /* FX237: + Full REC 1643 */   /* FX232: + Full 1639 (R5) */
-    if (!mlvl_rec_cf()) return "1x1 REC test: needs CF card (RAW video: Preferred card OFF/CF)";
+    if (!mlvl_rec_cf()) return "1x1 REC needs a CF card (RAW video: Preferred card OFF/CF)";
     if (R5_SET(a)) {   /* FX249: Full REC (K5 1643 / 3.5K 1803) — REC s nahledem podle rozpoctu komprese, ne podle pomeru (FX239–FX247: jen h·100 ≤ w·45 = 2.39/2.35) */
         const uint32_t rq = (&crop_x5_rec_req && crop_x5_rec_req) ? (uint32_t)crop_x5_rec_req : 0u;
         const uint32_t rw = rq ? (rq >> 16) : (&mlvl_rx && mlvl_rx > 0) ? (uint32_t)mlvl_rx : 0u, rh = rq ? (rq & 0xFFFFu) : (&mlvl_ry && mlvl_ry > 0) ? (uint32_t)mlvl_ry : 0u;
@@ -13175,7 +13175,7 @@ static unsigned int lvfix_keypress(unsigned int key)   /* PL83 zamek „Saving�
     if (lv && !gui_menu_shown() && is_movie_mode() && &crop_zm && crop_zm && &crop_zm_xreq && lv_dispsize == 10 && key == MODULE_KEY_PRESS_ZOOMIN) {   /* FX180: 10× + lupa ⇒ rovnou cely zaber */
         a1t_zb = 1; a1t_zb_t0 = (uint32_t)get_ms_clock(); crop_zm_xreq = 1; return 0;   /* jen priznaky (pravidlo 4); crop_rec 10× → 5× v pollingu */
     }
-    if (lv && !gui_menu_shown() && is_movie_mode() && &crop_zm && crop_zm && (key == MODULE_KEY_LV || key == MODULE_KEY_REC)) { a1a_nrec++; NotifyBox(2000, "3.3K: REC not available yet"); return 0; }   /* FX178: 5×/10× */
+    if (lv && !gui_menu_shown() && is_movie_mode() && &crop_zm && crop_zm && (key == MODULE_KEY_LV || key == MODULE_KEY_REC)) { a1a_nrec++; NotifyBox(2000, "3.3K zoom view: exit the zoom to record"); return 0; }   /* FX178: 5×/10× */
     if (lv && !gui_menu_shown() && is_movie_mode() && &crop_cm_norec && crop_cm_norec && (key == MODULE_KEY_LV || key == MODULE_KEY_REC)) {   /* FX191: 1x1; R0: test REC jen Fast/Half + 3.5K Centre, jen CF */
         const char *no = r0_rec_no();
         if (no) { a1a_nrec++; r0_nno++; NotifyBox(3000, "%s", no); return 0; }
@@ -13791,7 +13791,7 @@ static struct menu_entry lvfix_menu[] = {
         .max     = 1,
         .choices = CHOICES("OFF", "ON"),
         .help    = "ON: clean 16:9/2.46 preview (Canon LCD path patched). OFF: Canon LCD path untouched (bars). Applies after a power cycle.",
-        .help2   = "A/B for the red LED after power off (06.10.: stuck LCD branch blocked shutdown).",
+        .help2   = "Leave ON (OFF only for troubleshooting).",
     },
     {
         .name    = "1x3 16:9 preview",
@@ -13830,8 +13830,8 @@ static struct menu_entry lvfix_menu[] = {
         .max     = 1,
         .update  = lvfix_menu_upd,
         .choices = CHOICES("OFF (asintes_orig)", "ON (FIRE)"),
-        .help    = "Oprava nahledu 1x3 (cela scena, desqueeze). OFF = puvodni asintes_orig.",
-        .help2   = "Po zmene restartuj LiveView (prehravani a zpet), aby se projevila cela.",
+        .help    = "1x3 preview fix (whole scene, desqueezed). OFF = original asintes preview.",
+        .help2   = "After a change restart LiveView (playback and back) to apply it fully.",
     },
 };
 /* ═══ DBG TABULKA pro lvdbg (lvfix_dbg.h). persist 1 = prepinace DBG (uklada lvdbg, bez lvdbg 0 = release),

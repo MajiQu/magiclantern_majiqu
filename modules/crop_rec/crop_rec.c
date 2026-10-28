@@ -3584,8 +3584,8 @@ static MENU_UPDATE_FUNC(cm_main_update)
         MENU_SET_VALUE("%s 1x1", CM_P11.name);   /* FX191 */
         MENU_SET_ENABLED(1);
         cm_help11(info);
-        if (crop_x5_w_req) { MENU_SET_WARNING(MENU_WARN_ADVICE, "1x1: preview loads 1-3 s after LiveView start. REC not available yet in 1x1."); }   /* FX168; FX191; CZ1: podle efektivni sady (3.5K Centre = stred) */
-        else { MENU_SET_WARNING(MENU_WARN_ADVICE, "Live view shows the centre of the frame 1:1 (full-frame preview later). REC not available yet in 1x1."); }
+        if (crop_x5_w_req) { MENU_SET_WARNING(MENU_WARN_ADVICE, "1x1: preview loads 1-3 s after LiveView start. REC needs a CF card."); }   /* FX168; FX191; CZ1: podle efektivni sady (3.5K Centre = stred) */
+        else { MENU_SET_WARNING(MENU_WARN_ADVICE, "Live view shows the centre of the frame 1:1. REC needs a CF card."); }
         return;
     }
     if (cm_mode == 2) {
