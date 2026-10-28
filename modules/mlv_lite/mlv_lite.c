@@ -2313,23 +2313,29 @@ int AeWbTask_Disabled()
     return WillSuspendAeWbTask;
 }
 
+/* GD4 (user 28.10.: „s false color REC → error; FC se ma za REC vypnout, nahrat musi jit“): overlaye v nasem nahledu VYP uz od RAW_PREPARING —
+ * driv az v hack_liveview po alokaci bufferu a raw detect ⇒ FC/histogram kreslily celou pripravu (BMP_LOCK 8–25 ms v uloze 0x18 nad ulohami lvfix).
+ * Tentyz citac idle_globaldraw a tataz podminka jako hack_liveview; vyvazene i pri chybe pred hack_liveview (cleanup). */
+static int gd_early = 0;
+static int gd1_kill_now(void) { return kill_gd || (gd1_kill && get_global_draw_setting() && lvfix_native_preview()); }
+
 static REQUIRES(RawRecTask)
 void hack_liveview(int unhack)
 {
     static int kgd = 0;   /* FX299 GD1: rozhodnuti pri startu REC plati i pro unhack (idle_globaldraw dis/en je citac ⇒ vyvazene) */
-    if (!unhack) { kgd = kill_gd || (gd1_kill && get_global_draw_setting() && lvfix_native_preview()); if (kgd && !kill_gd) mlvl_gd[4]++; }   /* overlaye za REC v nasem nahledu az po mereni (PL61 ASSERT 2828) */
+    if (!unhack) { kgd = gd_early || gd1_kill_now(); if (kgd && !kill_gd) mlvl_gd[4]++; }   /* overlaye za REC v nasem nahledu az po mereni (PL61 ASSERT 2828) */
     if (kgd)
     {
         if (!unhack)
         {
-            idle_globaldraw_dis();
-            clrscr();
+            if (!gd_early) { idle_globaldraw_dis(); clrscr(); }   /* GD4: jinak uz od PREPARING */
         }
         else
         {
             idle_globaldraw_en();
         }
     }
+    if (unhack) gd_early = 0;
     if (small_hacks)
     {
         /* disable canon graphics (gains a little speed) */
@@ -3690,6 +3696,7 @@ void raw_video_rec_task(uint32_t thread)
         for (int q = 4; q < 16; q++) if (q != 10) mlvl_tc[q] = 0;   /* lvfix R0: statistika klipu */
         for (int q = 0; q < 16; q++) mlvl_a38[q] = 0;   /* lvfix FX232 R5-0 */
         mlv_rec_call_cbr(MLV_REC_EVENT_PREPARING, NULL);
+        if (gd1_kill_now()) { idle_globaldraw_dis(); clrscr(); gd_early = 1; }   /* GD4: overlaye VYP od PREPARING */
 
         /* globals - updated by vsync hook */
         NO_THREAD_SAFETY_CALL(init_vsync_vars)();
@@ -4299,6 +4306,7 @@ cleanup:
             hack_liveview(1);
             if (WillSuspendAeWbTask) WillSuspendAeWbTask = 0;
         }
+        else if (gd_early) { idle_globaldraw_en(); gd_early = 0; }   /* GD4: chyba pred hack_liveview (Raw detect / pamet / soubor) */
         
         /* re-enable powersaving  */
         powersave_permit();

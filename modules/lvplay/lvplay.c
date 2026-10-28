@@ -3220,7 +3220,20 @@ static void sd_watchdog(uint32_t now)
     pl_sd_fix(); sd_wd_n++; sd_wd_t = now;
     if (sd_wd_n <= 20u) { char t[64]; snprintf(t, sizeof(t), "PB11 SD zamek odemknut #%d t=%d", (int)sd_wd_n, (int)now); pl_wlog(t); }
 }
-static void pl_tick(uint32_t now) { if (pl_pwr_ev || pl_ko_tick == 1) return; if (pl_ko_tick != 2) sd_watchdog(now); if (pl_ko_tick != 3) { pl_step(now); pl_draw(now); pl_push_tick(); }   /* BPP1 */ if (pl_ttick) pl_ttick(now); }   /* PK1: A/B */   /* PB12: po vypinaci nic (ani kresleni) */   /* z rl_task lvfix (10×/s); lvtest: tick testu */
+/* GD3 (user 28.10.: „pri global draw ON, napr. pri nasem prehravaci nez se nastartuje, overlay tam problikava“): ML smycka kresli overlaye
+ * (cropmarks, histogram, FC…) i behem prepnuti LV do rezimu klipu a navratu ⇒ po celou dobu aktivity prehravace overlaye VYP citacem jadra
+ * idle_globaldraw_dis/en (get_global_draw ho respektuje, jako mlv_lite za REC); uvolnit 1,5 s po konci (LV se ustali). Jen promenna. */
+extern void idle_globaldraw_dis(void);
+extern void idle_globaldraw_en(void);
+static void pl_gd_guard(uint32_t now)
+{
+    static int dis = 0; static uint32_t idle_t = 0;
+    if (pl_req || pl_on || pl_xm_state || pl_xm_active || pl_xm_restore) { idle_t = 0; if (!dis) { idle_globaldraw_dis(); dis = 1; } return; }
+    if (!dis) return;
+    if (!idle_t) { idle_t = now | 1u; return; }
+    if ((int32_t)(now - idle_t) >= 1500) { idle_globaldraw_en(); dis = 0; idle_t = 0; }
+}
+static void pl_tick(uint32_t now) { if (pl_pwr_ev || pl_ko_tick == 1) return; pl_gd_guard(now);   /* GD3 */ if (pl_ko_tick != 2) sd_watchdog(now); if (pl_ko_tick != 3) { pl_step(now); pl_draw(now); pl_push_tick(); }   /* BPP1 */ if (pl_ttick) pl_ttick(now); }   /* PK1: A/B */   /* PB12: po vypinaci nic (ani kresleni) */   /* z rl_task lvfix (10×/s); lvtest: tick testu */
 static struct lvfix_client pl_client = {   /* .log az pl_mem_once */
     .tick = pl_tick, .release = pl_gui_release, .shutdown = pl_shutdown_now, .power = pl_power,   /* FX11, FX35 */
     .log_cap = PL_LOG_SZ, .log_len = &ser_sn, .log_flush = ser_flush,
