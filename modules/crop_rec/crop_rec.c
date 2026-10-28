@@ -3347,6 +3347,11 @@ volatile int crop_cm_ldbits = 0;
 static int cm_oldfull = 0;
 static void cm_norm(void) { if (!cm_oldfull) { if (cm_fr != 4) cm_fr = 3; if (cm_35p != 0) cm_35p = 3; } }   /* FX348: mimo Full / Centre ⇒ Full */
 static int cm_step(int v, int delta, const int *seq, int n) { int i = 0; while (i < n && seq[i] != v) i++; if (i >= n) i = 0; return seq[(i + (delta < 0 ? n - 1 : 1)) % n]; }
+/* REL1 B14 (R4 28.10.): 1x3 a 1x1 vnucuji casovace senzoru 23,976 (1x3 A 385 / B 2600, 1x1 A 472 / B 2121) a cele casovani FIRE
+ * (blanking, HP casovace R5/1x1) je zmerene jen v Canon 1080p 23.976; Canon 25/30p (PAL/NTSC vychozi) a 720p 50/60 nikdy netestovane
+ * ⇒ mimo opraveny rezim nic: Crop mood 1x3/1x1 = nativ Canonu (jako 3x3) + varovani v menu. cm_sync bezi v kazdem ticku pollingu ⇒
+ * zmena v Canon menu (LV stoji) se projevi driv, nez LV znovu nabehne. 3x3 bere fps Canonu (beze zmeny). */
+static int cm_fps_off(void) { return is_movie_mode() && video_mode_fps != 24; }
 static void cm_sync(void)
 {
     cm_norm();   /* FX275 */
@@ -3370,6 +3375,11 @@ static void cm_sync(void)
     if (cm_play_ovr == 1 || cm_play_ovr == 3) {   /* PX1: prehravac 1x3 klipu = 5.7K 2.46 (6804 0x0962011B, jen tam FIRE prehravac);
                                                  * CM53 (08.10.): 3 = 1x3 16:9 (4.1K klip) ⇒ ratios 3 ⇒ lvfix LCD geometrie FX62 (720×399) jako LV nahled */
         crop_preset_index = 1; ratios = cm_play_ovr == 3 ? 3 : 0; set_25fps = 0; bitdepth = bitdepth_cfg; return;
+    }
+    if ((cm_mode == 1 || cm_mode == 3) && cm_fps_off()) {   /* REL1 B14: Canon fps != 23.976 ⇒ nativ (crop_rec OFF, lvfix se nezapne) */
+        crop_preset_index = 0; ratios = 0; set_25fps = 0; bitdepth = 0;
+        crop_x5_w_req = 0; crop_x5_rec_req = 0; crop_cm_norec = 0;
+        return;
     }
     if (cm_mode == 2 || cm_play_ovr == 2) {                        /* CM5: 3x3 1080p 3:2 = crop_rec OFF (nativni 1080p) + mlv_lite 1920 x 3:2 */
         crop_preset_index = 0;
@@ -3568,6 +3578,7 @@ static MENU_UPDATE_FUNC(cm_main_update)
         if (streq(cm_menu[0].children[i].name, "X5T1 preview width") || streq(cm_menu[0].children[i].name, "X5T5 Bilal black bar") || streq(cm_menu[0].children[i].name, "X5T8 tile phase") || streq(cm_menu[0].children[i].name, "X5 autotest")) cm_menu[0].children[i].shidden = (cm_mode != 3);
     cm_sync();
     if (!cm_mode) { MENU_SET_VALUE("OFF"); MENU_SET_ENABLED(0); MENU_SET_HELP("OFF = sensor set by the old Presets menu."); return; }
+    if ((cm_mode == 1 || cm_mode == 3) && cm_fps_off()) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Needs Canon movie mode 1920x1080 23.976 fps - now native Canon video.");   /* REL1 B14 */
     /* podmenu jen pro rezim (jako EOSM); viditelnost Preset/Preview = cm_vis_sync (FX198) */
     if (cm_mode == 3) {   /* CM54 */
         MENU_SET_VALUE("%s 1x1", CM_P11.name);   /* FX191 */
