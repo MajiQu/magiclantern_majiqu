@@ -29,7 +29,12 @@ enum { LT_LAD = 0,   /* FX8 LAD: ch5 v 1x3 stoji 2 s (po reaplikaci patche) ⇒ 
        LT_PART,      /* neuplnych snimku v zaznamu 1x1 (= ruzove): ES2 abort ch4 pri STOP (16:9 Full, FX326) / jinak radku pri STOP < vyska − 2 */
        LT_PSKIP,     /* nahled za REC vynechal snimek (R5: bez a1, RD vynechan TTL / buffer) — informace */
        LT_NOPRV,     /* klipu 1x1 bez nahledu za REC (cerna BMP / 2K 1:1) */
-       LT_N };
+       LT_LVG,       /* LVG1: reinit LV proveden arbitrem lvg_bounce (vsechny zdroje: uvodni obrazovka, po REC/startu LV, LAD, LAD-OFF, hlidac, prehravac, testy) */
+       LT_LVG_OK,    /* … kontrola 3 s po reinitu: FIRE zdravy (fire_healthy) */
+       LT_LVG_DENY,  /* … reinit odlozen / odmitnut rozpoctem LVG (jiny zdroj < 5 s, strop za minutu) — 1× za epizodu zdroje */
+       LT_LVG_DET,   /* … hlidac (wd_step) zjistil poruchu ustaleneho 1x3 (incident; i v Log-only) */
+       LT_LVG_GIVEUP,/* … hlidac: strop reinitu na LV sezeni ⇒ dal nic */
+       LT_N };       /* nove polozky jen PRED LT_N (lvtest cte prefix) */
 
 enum { LVM_NONE = 0, LVM_13 = 1, LVM_NAT = 2, LVM_X5 = 3 };   /* rezim LV = typ klipu; PLAY1: LVM_X5 = 1x1 v x5 (a1/O4 nahled Full) */
 #define LVFIX_R6804_13  0x0962011Bu                /* 1x3 5.7K 2.46 (crop_rec); FIRE rezimy obecne = api fire_mode() */
