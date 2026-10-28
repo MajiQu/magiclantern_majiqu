@@ -8676,6 +8676,7 @@ static volatile uint32_t __attribute__((used, section(".data"))) fx_pwr_restore 
  * JEDNA PROMENNA vs FX93: od vypinace jadro ML pri SHUT_REQ na kartu NESAHA — jen RAM: config_autosave=0 PRVNI (config_save_at_shutdown
  * nic; ML uklada pri zavreni menu, menu.c), pak module_autoload_disabled=1 (module_shutdown preskoci FIO_RemoveFile(LCK); neulozi se,
  * protoze autosave=0; LCK pri dalsim bootu nevadi — module.ignore_crashes=1: PB12 3 diody za sebou = 3 booty s lvfix).
+ * REL1 B4: bez ignore_crashes (cista instalace) by LCK vypnul moduly kazdy 2. start ⇒ maze ho lck_step po dobehnutem startu.
  * fx_pwr_nofs=0 = stare chovani (diagnostika). */
 static volatile uint32_t __attribute__((used, section(".data"))) fx_pwr_nofs = 1;
 static volatile int fx94_as0 = -1, fx94_ad0 = -1;   /* hodnoty pred zapisem ⇒ hlavicka FIOGRD (proces. pravidlo 4: efektivni konfigurace) */
@@ -9510,6 +9511,20 @@ static void bootscr_step(uint32_t now)
         bb = lv_bounce();
         if (bb) { bs_fix_n++; bs_lv0 = 0; }
     }
+}
+/* REL1 B4 (R4 28.10.): jadro ML zaklada ML/MODULES/LOADING.LCK pri nacteni modulu a maze ho jen module_shutdown pri SHUT_REQ — to FX94
+ * od vypinace vypina (module_autoload_disabled = 1, po vypinaci nic na kartu) ⇒ zamek zustaval po kazdem vypnuti; bez module.ignore_crashes = 1
+ * (vychozi 0) ⇒ kazdy 2. start „Camera was not shut down cleanly. Skipping module loading.“ ⇒ smazat ho tady, az start dobehl (uvodni
+ * obrazovka skoncila nebo je VYP) a nejdriv LCK_MIN_MS od bootu: pad behem startu dal vypne moduly pri dalsim bootu (ochrana jadra zustava).
+ * Jen pres fio_ok (ne za REC, ne po vypinaci); brana zavrena ⇒ znovu v dalsim tiku. */
+#define LCK_MIN_MS 10000u
+static volatile int lck_done = 0, lck_ret = -99;   /* lck_ret = navrat FIO_RemoveFile (0 = smazan, jinak zamek nebyl) */
+static void lck_step(uint32_t now)
+{
+    if (lck_done || bs_active || now < LCK_MIN_MS || !fio_ok()) return;
+    lck_done = 1; lck_ret = FIO_RemoveFile(MODULE_PATH "LOADING.LCK");
+    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
+    if (f) { static char b[64]; int n = snprintf(b, sizeof(b), "LCK1 LOADING.LCK ret %d v %d ms\n", lck_ret, (int)now); FIO_WriteFile(f, b, n); FIO_CloseFile(f); }
 }
 /* ═══ PLAY1 — DIAGNOSTIKA PRO PREHRAVANI MLV PRES LV DEVELOP (pasivni) ════════════════════════════════
  * Agent Ghidra 28.09.: LV develop (EEKO) necte RAW, ale pyramidu SSLT L0..L4; per-snimek zprava 0x6C pro EEKO se predava
@@ -13618,6 +13633,7 @@ static void rl_task(void *unused)
                              (int)now, (int)dg_calls, (int)dg_last_n, (unsigned)dg_last_lo, (unsigned)dg_last_hi, (int)dg_aborts, (unsigned)dg_mask_lo, (unsigned)dg_mask_hi, (int)dg_wait_max, (int)lv);
             FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, b, (size_t)(n > (int)sizeof(b) - 1 ? (int)sizeof(b) - 1 : n)); FIO_CloseFile(f); } }
         RLPH(6); bootscr_step(now);   /* PL39 */
+        lck_step(now);                /* REL1 B4 */
         RLPH(7); hm_step(now);        /* CL2: hlidac zaseknuti REC */
         RLPH(8); rl_beat = now ? now : 1u; hd_log_step(now);   /* CL3 */
         RLPH(9); m0_tick(now);        /* M0: 1× zapis kazdeho noveho rezimu LV */
