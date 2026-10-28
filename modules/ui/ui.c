@@ -28,6 +28,9 @@
 #include <patch.h>
 #include <mem.h>
 #include <bmp.h>                 /* lvfix_api.h: inline pomucky ld_dots */
+#include <property.h>
+#include <propvalues.h>
+#include <tasks.h>
 #include "../lvfix/lvfix_api.h"   /* CL2 brana zapisu na kartu (fio_ok) */
 extern const struct lvfix_api *lvfix_get_api(int ver) __attribute__((weak));
 
@@ -59,13 +62,52 @@ static int cb_ret = -99;                     /* navrat patch_instruction (0 = ak
 static int cb_hid = 0;
 static int ui_free = -1;                    /* FX177: volne sloty patchu pri initu ui (sonda) */                       /* kolikrat jsme skryli uz zobrazene polozky */
 
+/* RB1 (user 28.10.: „pri REC se obrazovka zesvetli“): podsviceni LCD = PROP_LCD_BRIGHTNESS 1..7 (totez jako Canon menu „LCD brightness“; jadro
+ * set_backlight_level / backlight_level, jako ML powersave „dim“). Tick CBR_SHOOT_TASK: 0,7 s po startu REC zvysit (+1 / +2 / 7), 1 s po konci REC
+ * vratit; zadny zapis v GUI/prop haku (pravidlo 4), po vypinaci nic (pravidlo 1). Jen pri rucnim jasu (PROP_LCD_BRIGHTNESS_MODE 1; v Auto ho ML neumi
+ * vratit, powersave.c). Nastaveni je trvale v Canonu ⇒ vypnuti za REC (navrat nesmi bezet) by nechalo zvyseny jas ⇒ uzivatelska uroven v cfg
+ * (ui.rb_user, uklada ML pri zavreni menu) a ≥ 8 s po startu mimo REC navrat, kdyz backlight_level == zvysena hodnota z rb_user a != rb_user. */
+static CONFIG_INT("ui.recbright", rb_mode, 0);   /* 0 OFF, 1 +1, 2 +2, 3 Max (7) */
+static CONFIG_INT("ui.rb_user", rb_user, 0);     /* posledni uzivatelska uroven mimo REC (0 = nevime) */
+extern int backlight_level;
+extern void set_backlight_level(int level);
+extern volatile uint32_t __attribute__((weak)) lvfix_pwr_ev;   /* lvfix: 1. udalost vypinace / Auto power off */
+static int rb_lcdmode = -1;                      /* 0 auto, 1 manual, -1 nevime */
+static int rb_on = 0, rb_lvl = 0, rb_boot = 0;   /* zvyseno nami / uroven pred zvysenim / kontrola po startu hotova */
+static int rb_up = 0, rb_down = 0, rb_fix = 0;   /* citace: zvyseni, navraty po REC, navrat po startu */
+static int rb_tgt(int lvl) { return rb_mode >= 3 ? 7 : (lvl + rb_mode > 7 ? 7 : lvl + rb_mode); }
+PROP_HANDLER(PROP_LCD_BRIGHTNESS_MODE) { rb_lcdmode = (int)buf[0]; }   /* jen ulozit */
+static unsigned int rb_tick(unsigned int ctx)
+{
+    if (ml_shutdown_requested || (&lvfix_pwr_ev && lvfix_pwr_ev)) return CBR_RET_CONTINUE;
+    const uint32_t now = (uint32_t)get_ms_clock();
+    const int rec = RECORDING ? 1 : 0, lvl = backlight_level;
+    static int prev = -1; static uint32_t edge = 0;
+    if (rec != prev) { prev = rec; edge = now; }
+    if (lvl < 1 || lvl > 7) return CBR_RET_CONTINUE;
+    if (rb_on) {
+        if (!rec && (int32_t)(now - edge) >= 1000) { set_backlight_level(rb_lvl); rb_on = 0; rb_down++; }
+        return CBR_RET_CONTINUE;
+    }
+    if (!rb_boot) {
+        if (rec || now < 8000u) return CBR_RET_CONTINUE;
+        rb_boot = 1;
+        if (rb_mode && rb_user >= 1 && rb_user <= 7 && lvl != rb_user && lvl == rb_tgt(rb_user)) { set_backlight_level(rb_user); rb_fix++; return CBR_RET_CONTINUE; }
+    }
+    if (!rec) { rb_user = lvl; return CBR_RET_CONTINUE; }
+    if (rb_mode && rb_lcdmode == 1 && (int32_t)(now - edge) >= 700 && rb_tgt(lvl) > lvl) { rb_lvl = lvl; set_backlight_level(rb_tgt(lvl)); rb_on = 1; rb_up++; }
+    return CBR_RET_CONTINUE;
+}
+
 static void ui_log(const char *what)
 {
     char b[400];
     int n = snprintf(b, sizeof(b), "ui %s | %s | KONFIG cbars %d | patch 0x%08x ret %d (ROM 0x%08x) | dlg 0x%08x laid %d | hid %d"
-                     " | UI2 lvinfo %d patch ret %d (0x%08x) dlg 0x%08x disp %d win_vis %d hid %d infotype %d | FX177 sloty volne %d | t %d ms\n",
+                     " | UI2 lvinfo %d patch ret %d (0x%08x) dlg 0x%08x disp %d win_vis %d hid %d infotype %d | FX177 sloty volne %d"
+                     " | RB1 rec jas %d user %d lcdmode %d lvl %d zvyseni %d navratu %d po startu %d | t %d ms\n",
                      UI_BUILD, what, cb_hide, CB_FN, cb_ret, MEM(CB_FN), MEM(CB_DLG), MEM(CB_LAID), cb_hid,
-                     li_hide, li_ret, MEM(LI_ADDR), MEM(LI_DLG), (int)MEM(LI_DISP), (int)li_win_vis(), li_hid, (int)MEM(0x46B54u), ui_free, (int)get_ms_clock());
+                     li_hide, li_ret, MEM(LI_ADDR), MEM(LI_DLG), (int)MEM(LI_DISP), (int)li_win_vis(), li_hid, (int)MEM(0x46B54u), ui_free,
+                     rb_mode, rb_user, rb_lcdmode, backlight_level, rb_up, rb_down, rb_fix, (int)get_ms_clock());
     if (n > (int)sizeof(b) - 1) n = sizeof(b) - 1;
     /* Pravidlo 2 (R1 27.10.: driv primo FIO): zapis jen pres branu lvfix — fio_ok = ne za REC, ne 6 s po klavese zaznamu, ne po vypinaci.
      * Bez lvfix (nebo jina verze API) nic: UI.TXT je jen diagnostika. */
@@ -131,6 +173,23 @@ static MENU_UPDATE_FUNC(cb_update)
     else if (!cb_hide) MENU_SET_HELP("Canon bars come back at the next LV layout change (LV start, DISP, zoom).");
 }
 
+static MENU_UPDATE_FUNC(rb_update)
+{
+    if (rb_mode && rb_lcdmode != 1) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Set Canon LCD brightness to Manual (Auto cannot be restored).");
+}
+
+static struct menu_entry rb_menu[] = {
+    {
+        .name    = "REC brightness",
+        .priv    = &rb_mode,
+        .update  = rb_update,
+        .max     = 3,
+        .choices = CHOICES("OFF", "+1", "+2", "Max"),
+        .help    = "Brighter LCD backlight while recording; your level comes back 1 s after REC stops.",
+        .help2   = "Same setting as Canon LCD brightness (Manual only).",
+    },
+};
+
 static struct menu_entry ui_menu[] = {
     {
         .name    = "Canon 16:9 bars",
@@ -171,6 +230,7 @@ static unsigned int ui_init(void)
     ui_slots();   /* FX177 */
     ui_log("init");
     menu_add("Overlay", ui_menu, COUNT(ui_menu));
+    menu_add("Movie", rb_menu, COUNT(rb_menu));   /* RB1 */
     return 0;
 }
 
@@ -178,7 +238,17 @@ MODULE_INFO_START()
     MODULE_INIT(ui_init)
 MODULE_INFO_END()
 
+MODULE_CBRS_START()
+    MODULE_CBR(CBR_SHOOT_TASK, rb_tick, 0)   /* RB1 */
+MODULE_CBRS_END()
+
+MODULE_PROPHANDLERS_START()
+    MODULE_PROPHANDLER(PROP_LCD_BRIGHTNESS_MODE)   /* RB1 */
+MODULE_PROPHANDLERS_END()
+
 MODULE_CONFIGS_START()
     MODULE_CONFIG(cb_hide)
     MODULE_CONFIG(li_hide)
+    MODULE_CONFIG(rb_mode)
+    MODULE_CONFIG(rb_user)
 MODULE_CONFIGS_END()
