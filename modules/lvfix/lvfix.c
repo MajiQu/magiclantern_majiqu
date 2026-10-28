@@ -8320,7 +8320,7 @@ static volatile int fb_by_bounce = 0; static volatile uint32_t fb_bounce_until =
 static volatile uint32_t lb_ph = 0, lb_n = 0;   /* CL3: faze lv_bounce (0 = mimo), pocet dokoncenych */
 static int lv_bounce_x(int nat)   /* FX340: nat = 1 i v nativnim LV bez lvfix (LAD-OFF; FX339 [M]: PL_HW_ON tam 0 ⇒ bounce se neprovedl) */
 {
-    if ((!PL_HW_ON && !nat) || RECORDING || !lv || LV_PAUSED || lv_dispsize != 1 || gui_menu_shown()) return 0;   /* PL87: i reinit po prehravani v nativu */
+    if (fx_pwr_ev || (!PL_HW_ON && !nat) || RECORDING || !lv || LV_PAUSED || lv_dispsize != 1 || gui_menu_shown()) return 0;   /* PL87: i reinit po prehravani v nativu */   /* LVG0 (R11 28.10.): po vypinaci NIC (pravidlo 1) — driv chybelo */
     if (!fb_by_bounce) { canon_gui_disable_front_buffer(0); fb_by_bounce = 1; }
     fb_bounce_until = (uint32_t)get_ms_clock() + 1300u;
     lb_ph = 1; gui_uilock(UILOCK_EVERYTHING);
@@ -13090,7 +13090,7 @@ static void hm_lv_step(uint32_t now)
     if (now - bad_since < 3000u) return;
     if (!hd_since) hd_since = bad_since;
     if (now - drawn < 500u) return;
-    drawn = now; hd_shown = 1;
+    drawn = now; hd_shown = DBG(DBG_OSD) ? 1 : 0;   /* LVG0 (R11 28.10.): text „LV FREEZE“ jen s debug kitem (On-screen stats), driv i v release */
     uint32_t dev = MEM(0x39960u + 4u), s50 = 0xFFu, s4c = 0xFFu;
     if (dev >= 0x1000u && dev < 0x20000000u) { s50 = MEM(dev + 0x50u); s4c = MEM(dev + 0x4Cu); }
     char d[64]; int n = 0; d[0] = 0;
@@ -13103,7 +13103,7 @@ static void hm_lv_step(uint32_t now)
              (unsigned)MEM(0xC0F04A08u), (unsigned)shamem_read(0xC0F06804u), (unsigned)s50, (unsigned)s4c);
     snprintf(hd_line[4], sizeof(hd_line[4]), "diff%s", wd_have ? (n ? d : " none") : " (wd not learned)");
     int fnt = FONT(FONT_MED, COLOR_WHITE, COLOR_BLACK);
-    for (int k = 0; k < 5; k++) bmp_printf(fnt, 0, 60 + 24 * k, "%s            ", hd_line[k]);
+    if (hd_shown) for (int k = 0; k < 5; k++) bmp_printf(fnt, 0, 60 + 24 * k, "%s            ", hd_line[k]);
 }
 static void hd_log_step(uint32_t now)   /* z rl_task: 1× za epizodu, 5 s od zacatku */
 {
