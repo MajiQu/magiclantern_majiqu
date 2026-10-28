@@ -101,12 +101,13 @@ static unsigned int rb_tick(unsigned int ctx)
     return CBR_RET_CONTINUE;
 }
 
-/* KEY2 (user 27.10.: „* = custom (False color)“; research_2026_10_27_noc R5): * = MPU spinac 10 ⇒ GUI udalost typu 0, param 0x10 stisk /
- * 0x11 uvolneni [R, NEZMERENO — overi KEY1 v BOOTFIX; kdyby byla hypoteza 9/10 prohozena, FC prepne vyber AF bodu]. V LV bez Canon
- * dialogu (liveview_display_idle), mimo ML menu a REC: stisk jen nastavi priznak (pravidlo 4), obe udalosti spolkne; prepnuti v rb_tick.
- * False color kresli ML jen s Global Draw ⇒ zapnuti FC s GD VYP zapne GD v LiveView, vypnuti FC tlacitkem ho zase vypne. */
-#define KEY_STAR_PRESS   0x10
-#define KEY_STAR_UNPRESS 0x11
+/* KEY2 (user 28.10.): tlacitko Q v LiveView = volitelna akce (Prefs → Button shortcuts → „Q in LiveView“, vychozi Canon = puvodni Quick Control).
+ * `*` nejde: v movie LV ho MPU posila jen jako „metering start“ 0x4E jako pulku spouste (research_2026_10_28_vecer R8 [R], FX378 [M] bez 0x10).
+ * Q = GUI udalost typu 0 BGMT_Q 0x1D (platform/5D3.123/gui.h). V LV bez Canon dialogu (liveview_display_idle), mimo ML menu a REC: stisk jen
+ * nastavi priznak (pravidlo 4) a udalost spolkne; akce v rb_tick. False color kresli ML jen s Global Draw ⇒ zapnuti FC s GD VYP zapne GD v LV,
+ * vypnuti FC tlacitkem ho vrati. */
+#define KEY_Q 0x1D
+static CONFIG_INT("ui.qbtn", qb_mode, 0);   /* 0 Canon, 1 False color */
 extern int falsecolor_draw;
 extern int kib_global_draw_lv(int on);
 extern int liveview_display_idle(void);
@@ -116,10 +117,10 @@ static int fc_gd_on = 0;   /* GD v LV zapnulo tlacitko (pri vypnuti FC ho vratit
 static unsigned int key_raw(unsigned int ctx)
 {
     const struct event *e = (const struct event *)ctx;
-    if (!e || e->type != 0 || (e->param != KEY_STAR_PRESS && e->param != KEY_STAR_UNPRESS)) return 1;
+    if (qb_mode != 1 || !e || e->type != 0 || e->param != KEY_Q) return 1;
     if (ml_shutdown_requested || (&lvfix_pwr_ev && lvfix_pwr_ev)) return 1;
     if (!lv || gui_menu_shown() || RECORDING || !liveview_display_idle()) return 1;
-    if (e->param == KEY_STAR_PRESS) fc_req = 1;
+    fc_req = 1;
     return 0;
 }
 static void fc_key_step(void)   /* rb_tick (CBR_SHOOT_TASK) */
@@ -222,6 +223,25 @@ static struct menu_entry rb_menu[] = {
     },
 };
 
+static struct menu_entry qb_menu[] = {
+    {
+        .name     = "Button shortcuts",
+        .select   = menu_open_submenu,
+        .help     = "Extra functions for camera buttons in LiveView.",
+        .children = (struct menu_entry[]) {
+            {
+                .name    = "Q in LiveView",
+                .priv    = &qb_mode,
+                .max     = 1,
+                .choices = CHOICES("Canon", "False color"),
+                .help    = "Canon: Quick Control as usual. False color: Q turns False color on/off (and Global Draw with it).",
+                .help2   = "Not in menus and not during REC.",
+            },
+            MENU_EOL
+        },
+    },
+};
+
 static struct menu_entry ui_menu[] = {
     {
         .name    = "Canon 16:9 bars",
@@ -263,6 +283,7 @@ static unsigned int ui_init(void)
     ui_log("init");
     menu_add("Overlay", ui_menu, COUNT(ui_menu));
     menu_add("Display", rb_menu, COUNT(rb_menu));   /* RB1; MNU1: z Movie do Display (jas LCD) */
+    menu_add("Prefs", qb_menu, COUNT(qb_menu));     /* KEY2 */
     return 0;
 }
 
@@ -271,7 +292,7 @@ MODULE_INFO_START()
 MODULE_INFO_END()
 
 MODULE_CBRS_START()
-    MODULE_CBR(CBR_KEYPRESS_RAW, key_raw, 0)  /* KEY2: tlacitko * = False color */
+    MODULE_CBR(CBR_KEYPRESS_RAW, key_raw, 0)  /* KEY2: tlacitko Q = volitelna akce */
     MODULE_CBR(CBR_SHOOT_TASK, rb_tick, 0)   /* RB1 + KEY2 */
 MODULE_CBRS_END()
 
@@ -284,4 +305,5 @@ MODULE_CONFIGS_START()
     MODULE_CONFIG(li_hide)
     MODULE_CONFIG(rb_mode)
     MODULE_CONFIG(rb_user)
+    MODULE_CONFIG(qb_mode)
 MODULE_CONFIGS_END()

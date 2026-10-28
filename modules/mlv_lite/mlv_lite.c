@@ -186,6 +186,10 @@ static CONFIG_INT("raw.dolly", dolly_mode, 0);
 static CONFIG_INT("raw.movie_restart", movie_restart, 0);
 static CONFIG_INT("raw.CropRecPreview", prevmode, 1);
 
+/* MOD1 (user 28.10.: puvodni nahled a prehravac „v buildu nechat, jen vypnout“; research_2026_10_28_vecer R7: v 100 sezenich GD1 hradlo zachytilo
+ * 100 % volani raw_rec_should_preview, Framing/Frozen 0 ⇒ ve vsech nasich rezimech se nepouzije): 0 = polozky Preview / Crop rec preview /
+ * Framed preview / Playback v menu RAW video skryte; 1 = jako upstream. Hodnoty z konfigurace se nemeni. */
+#define MLVL_OLD_PREVIEW_MENU 0
 static CONFIG_INT("raw.preview", preview_mode, 2);
 #define PREVIEW_AUTO   (preview_mode == 0)
 #define PREVIEW_CANON  (preview_mode == 1)
@@ -4445,6 +4449,7 @@ static struct menu_entry raw_video_menu[] =
                           "Signal divided by 16 before compression (10-bit), fixed.\n"
                           "Signal divided by 32 before compression (9-bit), fixed.\n"
                           "Signal divided by 64 before compression (8-bit), fixed.\n"},
+#if MLVL_OLD_PREVIEW_MENU   /* MOD1: puvodni vykreslovany nahled ML (nahrazen nasim FIRE/O4 nahledem) — v menu skryty, kod a hodnoty beze zmeny */
                 {
                     .name = "Preview",
                     .priv = &preview_mode,
@@ -4516,6 +4521,7 @@ static struct menu_entry raw_video_menu[] =
                         {.name = "Statistics", .priv = &framed_preview_statistics, .max = 1, .update = framed_preview_statistics_update, .choices = CHOICES("OFF", "ON"), .help = "Dump preview statistics in the console."},
                         MENU_EOL},
                 },
+#endif
                 {
                     .name = "Card Spanning",
                     .priv = &card_spanning,
@@ -4648,6 +4654,7 @@ static struct menu_entry raw_video_menu[] =
                     .help2 = "If green (RD) is always above red (WR), it's safe to use single-buffering.",
                     .advanced = 1,
                 },
+#if MLVL_OLD_PREVIEW_MENU   /* MOD1: Playback = puvodni prehravac mlv_play (nahrazen lvplay; mlv_play uz neni core modul) */
                 {
                     .name = "Playback",
                     .select = raw_playback_start,
@@ -4655,6 +4662,7 @@ static struct menu_entry raw_video_menu[] =
                     .icon_type = IT_ACTION,
                     .help = "Play back the last raw video clip.",
                 },
+#endif
                 MENU_ADVANCED_TOGGLE,
                 MENU_EOL,
             },
