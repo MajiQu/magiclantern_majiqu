@@ -13660,6 +13660,20 @@ static void kib_ov_tick(uint32_t now)
         if (f) { FIO_WriteFile(f, b, (size_t)(r < (int)sizeof(b) ? r : (int)sizeof(b) - 1)); FIO_CloseFile(f); }
         hg_t = 0; hg_l++;
     }
+    /* F1M (R6 research_2026_10_28_vecer): 1x3 mimo REC jednou za 30 s souhrn osy ht (opakovani sady s13 = zaskuby AABB/DeadLine) + rameno F1
+     * (crop_h1_cur, readback HEAD1) + GD/FC ⇒ srovnani F1 0/24 × GD OFF/ON v jednom sezeni (strop 40) */
+    static uint32_t f1_t = 0, f1_l = 0;
+    if (lv && lvfix_on && !RECORDING && f1_l < 40u && ht_n >= 30u && (!f1_t || (int32_t)(now - f1_t) >= 30000)) {
+        int s13 = 0, n3 = 0, mx = 0, lmin = 255, mn = 0;
+        for (uint32_t j = ht_n - 30u; j < ht_n; j++) { const ht_t *e = &ht[j % HT_N];
+            s13 += e->s13; if (e->s13 > 3) n3++; if (e->s13 > mx) mx = e->s13; if (e->lcd < lmin) lmin = e->lcd; if (e->menu) mn++; }
+        const int r = snprintf(b, sizeof(b), "t=%d F1M %s: 30 s | opak s13 %d (s >3: %d, max %d) | lcd min %d | menu s %d | F1 rameno %d HEAD1 %x | gd %d fc %d obnova %d\n",
+                               (int)now, LVFIX_BUILD, s13, n3, mx, lmin, mn, &crop_h1_cur ? crop_h1_cur : -1, (unsigned)shamem_read(0xC0F07050u),
+                               get_global_draw(), falsecolor_draw, &falsecolor_rate ? falsecolor_rate : -1);
+        FILE *f = fio_append("ML/LOGS/BOOTFIX.TXT");
+        if (f) { FIO_WriteFile(f, b, (size_t)(r < (int)sizeof(b) ? r : (int)sizeof(b) - 1)); FIO_CloseFile(f); f1_l++; }
+        f1_t = now | 1u;
+    }
     /* KEY1 */
     const int m = gui_menu_shown() ? 1 : 0;
     if (m && !menu_prev && key_l < 12u) {

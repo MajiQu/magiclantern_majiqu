@@ -2403,8 +2403,9 @@ volatile int crop_h1_cur = 0, crop_h1_set = 0, crop_h1_back = 0, crop_h1_skip = 
  * (HEAD1 je jen casovac preruseni, data nehradluje; nahled bere data od r. ~29). 1x3: ~16,04 us/r. ⇒ 24 r. ≈ +0,385 ms. Paka crop_13_h1 (N, 0 = beze zmeny)
  * + crop_13_h1ab (1 = ABAB po minutach od zapnuti: licha minuta N, suda 0 — srovnani ramen v jednom sezeni; T2 loguje HEAD1 readback u kazdeho okna).
  * FX340: FX339 [M] parita seznamu nefungovala — kazda udalost (start LV, menu, prehravac) posle 2 seznamy s 6804 (citac jen sude #8…#32) ⇒ vzdy 0. */
-/* STABLE_9 (24.10.): crop_13_h1 = 0 — F1 neovereny (FX339–FX342 jen sezeni typu A), v STABLE vypnuto; pro test sezeni typu B nastavit 24 (ABAB po minutach). */
-volatile int __attribute__((used, section(".data"))) crop_13_h1 = 0, crop_13_h1ab = 1;
+/* STABLE_9 (24.10.): crop_13_h1 = 0 — F1 neovereny (FX339–FX342 jen sezeni typu A), v STABLE vypnuto.
+ * FX380 (28.10., research_2026_10_28_vecer R6: zaskuby 5.7K = opakovani sady AABB/DeadLine, GD ON i OFF stejne): F1 test 24 r., ABAB podle minuty startu LV. */
+volatile int __attribute__((used, section(".data"))) crop_13_h1 = 24, crop_13_h1ab = 1;
 volatile int crop_13_h1n = 0;   /* seznamu rezimu 1x3 od zapnuti (info) */
 static int h1_want = -1;   /* tento seznam engio: -1 = bez 6800, jinak cilovy radek HEAD1 */
 extern volatile uint32_t __attribute__((weak)) lvfix_pwr_ev;   /* lvfix: 1. udalost vypinace */
