@@ -7,6 +7,8 @@
 #include <patch.h>
 #include <console.h>
 #include <config.h>
+#include <propvalues.h>   /* SPAN1: NOT_RECORDING (pojistka) */
+#include <notify_box.h>
 
 /* camera-specific parameters */
 static uint32_t GPIO = 0;
@@ -31,8 +33,18 @@ static uint32_t sdr_240MHz2[]    = {        0x3,        0x3,                    
 static uint32_t uhs_vals[COUNT(uhs_regs)];  /* current values */
 static int sd_setup_mode_enable = 0;
 static int turned_on = 0;
-CONFIG_INT("sd.sd_overclock", sd_overclock, 0);   /* SDU2: bez static — lvfix KONFIG ho cte (pravidlo 13) */
+/* SPAN1 (user 28.10.2026, research_2026_10_28_vecer R11 §2): rezim Auto / ON / OFF, vychozi Auto = CF + SD pri startu ⇒ ON, jedna karta ⇒ OFF.
+ * NOVE klice (stary sd.sd_overclock se nemapuje, pri dalsim ulozeni configu zmizi). Driv init pri jedne karte prepsal volbu na 0 v RAM
+ * a ML ji pri pristim zavreni menu ulozil ⇒ volba ztracena. Efektivni stav sd_overclock se pocita jednou v initu a NEUKLADA se. */
+CONFIG_INT("sd.oc_mode", sd_oc_mode, 0);           /* 0 Auto, 1 ON, 2 OFF (bez static — lvfix KONFIG, pravidlo 13) */
+static CONFIG_INT("sd.oc_clock", sd_oc_clock, 0);  /* takt zapisu: 0 160 MHz, 1 192 MHz, 2 240 MHz (cteni 96 MHz, SDU1/SDU2) */
+CONFIG_INT("sd.oc_block", sd_oc_block, 0);         /* pojistka: zamek ovladace SD pri OC v Auto ⇒ Auto VYP az do rucni volby rezimu (lvfix KONFIG) */
+int sd_overclock = 0;   /* EFEKTIVNI preset od startu: 0 VYP, 1 160 / 2 192 / 3 240 MHz zapis (lvfix KONFIG, lvplay: 1 = OC 160 bezi); neuklada se */
+static int sd_oc_dual = 0;   /* 5D3: CF i SD pri startu (is_dir korene pri initu jako upstream, nativni takt, pred OC) */
 static CONFIG_INT("sd.sd_access_mode", access_mode, 1);
+
+/* co by platilo pri (dalsim) startu: ON vzdy, OFF nikdy, Auto jen s obema kartami a bez zablokovani pojistkou */
+static int sd_oc_want(void) { return sd_oc_mode == 1 || (sd_oc_mode == 0 && sd_oc_dual && !sd_oc_block); }
 
 /* CID info hook, should work on all DIGIC 5 models */
 unsigned int MID;
@@ -474,15 +486,81 @@ static MENU_UPDATE_FUNC(CRC_display)
 	MENU_SET_VALUE("%#02x", (CRC << 0x17) >> 0x18);
 }
 
+/* SPAN1 pojistka (R11 §2.2, pravidlo 3): pri bezicim OC jen PASIVNE z RAM (zadny pristup na SD, zadne MMIO) zamek ovladace SD dev+0x50
+ * (drv 0x39960, dev = MEM(drv+4), jen 5D3 1.2.3 — lvplay sd_dev) + citac odemceni hlidace lvplay PB11 (ten zamek mimo REC uvolni do 100 ms
+ * ⇒ samotne vzorkovani 1×/s by ho minulo). Zamek v Auto ⇒ sd_oc_block = 1 (Auto pri dalsim startu VYP; ulozi se s configem pri pristim
+ * zavreni menu po zmene) + NotifyBox 1× mimo REC. OC se za behu nemeni (zadny unpatch). Po vypinaci NIC (pravidlo 1). CBR 1×/s, levne. */
+extern volatile uint32_t __attribute__((weak)) lvfix_pwr_ev;   /* lvfix: 1. udalost vypinace */
+extern uint32_t __attribute__((weak)) lvplay_sd_unlocks(void);  /* lvplay PB11: kolikrat hlidac zamek odemkl */
+static volatile int sd_oc_guard_on = 0, sd_oc_guard_hit = 0;
+
+static unsigned int sd_oc_guard(unsigned int ctx)
+{
+    if (!sd_oc_guard_on) return 0;
+    if (ml_shutdown_requested || (&lvfix_pwr_ev && lvfix_pwr_ev)) { sd_oc_guard_on = 0; return 0; }
+    if (!sd_oc_guard_hit)
+    {
+        const uint32_t d = MEM(0x39960u + 4u);
+        const int lock = d >= 0x1000u && d < 0x40000000u && !(d & 3u) && MEM(d + 0x50u) != 0;
+        const int unl = &lvplay_sd_unlocks && lvplay_sd_unlocks() != 0;   /* OC bezi od initu ⇒ kazde odemceni padlo do OC */
+        if (!lock && !unl) return 0;
+        sd_oc_guard_hit = 1;
+        if (sd_oc_mode == 0) sd_oc_block = 1;
+    }
+    if (NOT_RECORDING)   /* za REC nic (ani NotifyBox) */
+    {
+        NotifyBox(5000, "SD card errors at overclock! Set SD Overclock OFF.");
+        sd_oc_guard_on = 0;   /* 1× a dal nic */
+    }
+    return 0;
+}
+
+static MENU_SELECT_FUNC(sd_oc_mode_select)
+{
+    menu_numeric_toggle(priv, delta, 0, 2);
+    sd_oc_block = 0;   /* rucni volba rezimu = navrat po pojistce */
+}
+
+static const char * sd_oc_clock_name(int p) { return p == 1 ? "160MHz" : p == 2 ? "192MHz" : p == 3 ? "240MHz" : "?"; }
+
+static MENU_UPDATE_FUNC(sd_oc_mode_update)
+{
+    const int run = sd_overclock != 0;   /* OC bezi od startu (meni se jen restartem) */
+    if (sd_oc_mode == 0) MENU_SET_VALUE(run ? "Auto (ON)" : "Auto (OFF)");
+    if (run) MENU_SET_RINFO("%s", sd_oc_clock_name(sd_overclock));
+    MENU_SET_ENABLED(run);
+    if (sd_oc_guard_hit) MENU_SET_WARNING(MENU_WARN_ADVICE, "SD card errors at overclock. Set OFF and restart.");
+    else if (sd_oc_want() != run) MENU_SET_WARNING(MENU_WARN_ADVICE, "Restart the camera to apply.");
+    else if (sd_oc_mode == 0 && sd_oc_block) MENU_SET_WARNING(MENU_WARN_INFO, "Auto stays OFF after card errors. Select a mode to reset.");
+    else if (sd_oc_mode == 0 && !sd_oc_dual) MENU_SET_WARNING(MENU_WARN_INFO, "Auto: OFF with one card, ON with CF + SD card.");
+}
+
+static MENU_UPDATE_FUNC(sd_oc_clock_update)
+{
+    if (sd_overclock && sd_oc_clock + 1 != sd_overclock) MENU_SET_WARNING(MENU_WARN_ADVICE, "Restart the camera to apply.");
+}
+
 static struct menu_entry sd_uhs_menu[] =
 {
     {
         .name   = "SD Overclock",
-        .priv   = &sd_overclock,
-        .max    = 3,
-        .choices = CHOICES("OFF", "160MHz", "192MHz", "240MHz"),
-        .help   = "Choose a preset then restart the camera.",
+        .priv   = &sd_oc_mode,
+        .max    = 2,
+        .choices = CHOICES("Auto", "ON", "OFF"),
+        .select = sd_oc_mode_select,
+        .update = sd_oc_mode_update,
+        .icon_type = IT_DICE_OFF,
+        .help   = "Auto: ON with CF + SD card, OFF with one card.",
+        .help2  = "Restart the camera to apply.",
 		.children =  (struct menu_entry[]) {
+            {
+                .name       = "Clock",
+                .priv       = &sd_oc_clock,
+                .max        = 2,
+                .choices    = CHOICES("160MHz", "192MHz", "240MHz"),
+                .update     = sd_oc_clock_update,
+                .help       = "Write clock of the overclock. Restart the camera to apply.",
+            },
             {
                 .name       = "Access Mode",
                 .priv       = &access_mode,
@@ -550,40 +628,28 @@ static struct menu_entry sd_uhs_menu[] =
 
 static unsigned int sd_uhs_init()
 {
-    
-    //needs turning off if possibly still on and suddenly only cf card present
-    if (!is_dir("B:/") && is_camera("5D3", "*"))
-    {
-        sd_overclock = 0;
-    }
-    
-    
-    /* stubs present? create the menu */
-    if (is_dir("B:/") && is_camera("5D3", "*"))
-    {
-        menu_add("Movie", sd_uhs_menu, COUNT(sd_uhs_menu));
-    }
-    else
-    {
-        menu_add("Movie", sd_uhs_menu, COUNT(sd_uhs_menu));
-    }
-    
-    
+    /* SPAN1: efektivni stav jednou pri startu, konfiguracni volby se NEPREPISUJI (driv: bez SD sd_overclock = 0 ⇒ ztrata volby) */
+    if (is_camera("5D3", "*")) sd_oc_dual = is_dir("A:/") && is_dir("B:/");   /* jen 5D3 ma 2 sloty; jinde Auto = VYP */
+    sd_overclock = sd_oc_want() ? ((unsigned)sd_oc_clock <= 2u ? sd_oc_clock : 0) + 1 : 0;
+
+	struct menu_entry * clk = &sd_uhs_menu[0].children[0];   /* „Clock“ — volby pred menu_add */
 	if (is_camera("5D3", "*"))
 	{
-		static const char * sd_choices_5d3[] = {"OFF", "160MHz", "192MHz (H)", "240MHz (H)"};
-		static const char sd_choices_help2_5d3[] = "\n"" \n""(H): Hyprid clock speed. Will use 192MHz for Write, 160MHz for Read.\n""(H): Hyprid clock speed. Will use 240MHz for Write, 160MHz for Read.\n";
-		sd_uhs_menu[0].choices = sd_choices_5d3;
-		sd_uhs_menu[0].help2   = sd_choices_help2_5d3;
+		static const char * sd_choices_5d3[] = {"160MHz (H)", "192MHz (H)", "240MHz (H)"};
+		static const char sd_choices_help2_5d3[] = "(H): Hybrid clock. Write 160 MHz, read 96 MHz.\n""(H): Hybrid clock. Write 192 MHz, read 96 MHz.\n""(H): Hybrid clock. Write 240 MHz, read 96 MHz.\n";
+		clk->choices = sd_choices_5d3;
+		clk->help2   = sd_choices_help2_5d3;
 	}
-	
+
 	if (is_camera("EOSM", "*") || is_camera("EOSM2", "*") || is_camera("100D", "*"))
 	{
-		static const char * sd_choices_others[] = {"OFF", "160MHz", "192MHz", "240MHz (H)"};
-		static const char sd_choices_help2_others[] = "\n"" \n"" \n""(H): Hyprid clock speed. Will use 240MHz for Write, 192MHz for Read.\n";
-		sd_uhs_menu[0].choices = sd_choices_others;
-		sd_uhs_menu[0].help2   = sd_choices_help2_others;
+		static const char * sd_choices_others[] = {"160MHz", "192MHz", "240MHz (H)"};
+		static const char sd_choices_help2_others[] = " \n"" \n""(H): Hybrid clock speed. Will use 240MHz for Write, 192MHz for Read.\n";
+		clk->choices = sd_choices_others;
+		clk->help2   = sd_choices_help2_others;
 	}
+
+    menu_add("Movie", sd_uhs_menu, COUNT(sd_uhs_menu));
 		
 	if (is_camera("5D3", "1.1.3"))
     {
@@ -626,6 +692,7 @@ static unsigned int sd_uhs_init()
         {
             sd_overclock_task();
             turned_on = 1;
+            sd_oc_guard_on = 1;   /* SPAN1 pojistka (adresa ovladace 0x39960 plati jen pro 1.2.3) */
         }
     }
 	
@@ -770,7 +837,13 @@ MODULE_INFO_START()
 	MODULE_DEINIT(sd_uhs_deinit)
 MODULE_INFO_END()
 
+MODULE_CBRS_START()
+	MODULE_CBR(CBR_SECONDS_CLOCK, sd_oc_guard, 0)   /* SPAN1 pojistka zamku SD (jen RAM) */
+MODULE_CBRS_END()
+
 MODULE_CONFIGS_START()
-	MODULE_CONFIG(sd_overclock)
+	MODULE_CONFIG(sd_oc_mode)
+	MODULE_CONFIG(sd_oc_clock)
+	MODULE_CONFIG(sd_oc_block)
 	MODULE_CONFIG(access_mode)
 MODULE_CONFIGS_END()

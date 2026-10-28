@@ -296,6 +296,10 @@ static uint32_t pl_scan_err[2], pl_scan_off[2], pl_scan_n[2]; static int pl_scan
 static volatile int sd_alt_fb = 0;
 static volatile uint32_t sd_clr = 0, sd_f38 = 0, sd_f4c = 0, sd_f50 = 0;
 static uint32_t sd_dev(void) { uint32_t d = MEM(0x39960u + 4u); return (d >= 0x1000u && d < 0x40000000u && !(d & 3u)) ? d : 0; }
+/* SPAN1: sd_uhs EFEKTIVNI preset od startu (0 VYP, 1 160 / 2 192 / 3 240 MHz zapis, cteni 96 MHz) — driv hodnota menu „SD Overclock“,
+ * ta je ted volba Auto / ON / OFF (0 = Auto) ⇒ vyznam „1 = OC 160 bezi“ drzi efektivni promenna */
+extern int __attribute__((weak)) sd_overclock;
+static int sd_oc_eff(void) { return &sd_overclock ? sd_overclock : -1; }
 static void sd_regs_sp(const char *tag) { SP("SD %s: dev %x 38=%x 4c=%x 50=%x | C0400600..28:", tag, (unsigned)sd_dev(), sd_dev() ? (unsigned)MEM(sd_dev() + 0x38u) : 0, sd_dev() ? (unsigned)MEM(sd_dev() + 0x4Cu) : 0, sd_dev() ? (unsigned)MEM(sd_dev() + 0x50u) : 0);
     for (uint32_t a = 0xC0400600u; a <= 0xC0400628u; a += 4u) SP(" %x", (unsigned)MEM(a)); SP("\n"); }
 static void pl_sd_fix(void)
@@ -351,7 +355,7 @@ static void sd_clock_play(int on)   /* 1 = 96 MHz na prehravani, 0 = zpet */
     uint32_t d = sd_dev();
     if (on) {
         if (sd_switched || !pl_sdclk || !d) return;
-        if (pl_sdclk == 1 && SPD(spd_sd) && menu_get_value_from_script("Movie", "SD Overclock") == 1 && !MEM(d + 0x50u)) {   /* FX291 bod 2 */
+        if (pl_sdclk == 1 && SPD(spd_sd) && sd_oc_eff() == 1 && !MEM(d + 0x50u)) {   /* FX291 bod 2 */
             spd_sd_n++; SP("SD: SDU1 cte na 96 MHz samo (hacek sdReadBlk pred kazdym kusem) ⇒ bez vynucene rekonfigurace (FX291)\n"); return; }
         if (!sd_find_uhs()) return;
         const uint32_t *v = pl_sdclk == 2 ? sd_v1601 : sd_v50;
@@ -677,6 +681,7 @@ static void pl_push_end(void)   /* FX197 R2: pred stream_end — puvodni hodnota
 }
 static volatile int32_t pl_last_nb = -5;   /* PB10: VIDF v .M00 posledniho sezeni */
 static volatile uint32_t sd_wd_n = 0, sd_wd_t = 0;   /* PB11: hlidac zamku ovladace SD (sd_watchdog u pl_tick) */
+uint32_t lvplay_sd_unlocks(void) { return sd_wd_n; }   /* SPAN1: pro pojistku sd_uhs (zamek pri OC ⇒ Auto VYP), jen cteni promenne */
 static int pl_load(int c)
 {
     pl_loading = 1; snprintf(pl_ph, sizeof(pl_ph), "reading clip...");
@@ -2183,9 +2188,9 @@ static void pl_task(void *unused)
         for (i = 0; i < 99; i++) { snprintf(fn, sizeof(fn), "ML/LOGS/P%02dSUM.TXT", i); if (FIO_GetFileSize(fn, &sz) != 0) break; }
         ser_idx = i; }
     lf->session(1); pl_msg[0] = 0; pl_msg_t = 0;   /* lvfix: HW cesta pro sezeni, logy HW cesty do tohoto souhrnu */
-    SP("PL34 prehravac MLV (lvplay " LVPLAY_BUILD ", lvfix API %d) | soubor P%02d | klip %d/%d %s | KONFIG: rezim %s, rychlost %s, SD takt %s, smycka %d, osd %d, warm %d, lvfix_on %d, PV_N %d, PR_NB %d, xoff %d, FX288 galerie 3x3 %d (velke 2.4 %d), FX291 rychle %d (sd %d raw %d wb %d go %d, SD OC menu %d) FX292 (pb6f %d clean %d mz %d) FX297 (pb6w %d) FX298 (nobnc %d xm50 %d cil20 %d cil11 %d fwn %d)\n",
+    SP("PL34 prehravac MLV (lvplay " LVPLAY_BUILD ", lvfix API %d) | soubor P%02d | klip %d/%d %s | KONFIG: rezim %s, rychlost %s, SD takt %s, smycka %d, osd %d, warm %d, lvfix_on %d, PV_N %d, PR_NB %d, xoff %d, FX288 galerie 3x3 %d (velke 2.4 %d), FX291 rychle %d (sd %d raw %d wb %d go %d, SD OC eff %d) FX292 (pb6f %d clean %d mz %d) FX297 (pb6w %d) FX298 (nobnc %d xm50 %d cil20 %d cil11 %d fwn %d)\n",
        lf->ver, ser_idx, pl_menu_sel + 1, ser_nmlv, pl_menu_sel < ser_nmlv ? ser_mlv[pl_menu_sel].path : "-", lg->kind == LVM_X5 ? "1x1 a1 (PLAY1)" : pl_nat ? "NATIV 1080p (PL87)" : "1x3 FIRE", pl_rt ? "realny cas" : "vsechny snimky", pl_sdclk == 2 ? "160alt" : pl_sdclk ? "96" : "160", pl_loop, pl_osd, pl_warm,
-       (int)fire_on(), PV_N, PR_NB, (int)pr_xoff, (int)gal_full, (int)gal_big, spd_on, (int)spd_sd, (int)spd_raw, (int)spd_wb, (int)spd_go, menu_get_value_from_script("Movie", "SD Overclock"), (int)spd_pb6f, (int)spd_clean, (int)spd_mz, (int)spd_pb6w, (int)spd_nobnc, (int)spd_xm50, (int)spd_cil20, (int)spd_cil11, (int)spd_fwn);
+       (int)fire_on(), PV_N, PR_NB, (int)pr_xoff, (int)gal_full, (int)gal_big, spd_on, (int)spd_sd, (int)spd_raw, (int)spd_wb, (int)spd_go, sd_oc_eff(), (int)spd_pb6f, (int)spd_clean, (int)spd_mz, (int)spd_pb6w, (int)spd_nobnc, (int)spd_xm50, (int)spd_cil20, (int)spd_cil11, (int)spd_fwn);
     SP("PREDIKCE PL1: CF klip ~16 dek. sn/s (SER30 16,4), realny cas 23,976p ⇒ preskoceno ~1/3; sken A po 512 B < 856 ms (SER30 po 64 kB); SD .M00: cele cteni selze (SER30 88/88), "
        "PRICINA (Ghidra sdReadBlk): zamceny priznak dev+0x50 po 1 chybe prenosu pri 160 MHz ⇒ odemceni 0x50=0/0x4C=1 ⇒ cteni B znovu projdou (chyby obcas); pri chybovosti > 20 pct ⇒ 96 MHz a 0 chyb\n");
     ser_flush();

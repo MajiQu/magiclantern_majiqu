@@ -201,7 +201,8 @@ static uint32_t chk_dup = 0, chk_pfn = 0, chk_psz = 0, chk_ph = 0;
 /* T2: okno mereni LV (lv_sec) */
 static uint32_t ms_k0 = 0, ms_t0 = 0, ms_len = 0; static const char *ms_ctx = "";
 /* T2f: ochrana karty */
-static int cfg_span = -1;    /* raw.card_spanning z ML/SETTINGS/mlv_lite.cfg (-1 = necteno) */
+static int cfg_span = -1;    /* SPAN1: efektivni spanning z mlv_lite (mlvl_span_eff; -1 = mlv_lite chybi) — config uz nenese raw.card_spanning */
+extern int __attribute__((weak)) mlvl_span_eff(void);
 static int sd_abort = 0;     /* SD cast klipu chybela / REC selhal ⇒ dalsi kroky s REC vynechat */
 extern int __attribute__((weak)) crop_mood_prev(void);   /* APO1: crop_rec — Preview usera (bity 0–7 3.3K… , 8–15 3.5K; 3 = Full) */
 extern const char * __attribute__((weak)) crop_mood_p11_name(int i);   /* T2v8: crop_rec — jmeno presetu 1x1 (mimo rozsah „1x1“) */
@@ -643,11 +644,9 @@ static void t0_tick(uint32_t now)
         }
         t0_log("\n=== %s AUTOTEST (lvtest %s, tapi v%d) | cast %s | kol %d x %d kroku | LV 6804 %x | klipu na karte %d | usek %d ms, REC %d ms | pamet malloc %d alloc %d ===\n",
                SC[sc].tag, LVTEST_BUILD, T->ver, sc == 2 ? T2P[t2_part].name : "-", t0_rounds, SC[sc].n, (unsigned)shamem_read(0xC0F06804u), scan_n, (int)SEG_MS, (int)REC_MS, GetFreeMemForMalloc(), GetFreeMemForAllocateMemory());
-        static char cfgp[96]; snprintf(cfgp, sizeof(cfgp), "%smlv_lite.cfg", get_config_dir());   /* T2g: config AKTIVNIHO presetu (FX328 [M]: ML/SETTINGS/ = vyp, preset 5.7K2.46 = spanning ZAP) */
-        {   static char cb[1024]; cfg_span = 0; FILE *f = FIO_OpenFile(cfgp, O_RDONLY | O_SYNC);   /* T2f: spanning z configu (SD se nesaha) */
-            if (f) { int n = FIO_ReadFile(f, cb, sizeof(cb) - 1); FIO_CloseFile(f); if (n > 0) { cb[n] = 0; for (int i = 0; i + 22 < n; i++) if (!memcmp(cb + i, "raw.card_spanning = 1", 21)) cfg_span = 1; } } else cfg_span = -1; }
+        cfg_span = &mlvl_span_eff ? mlvl_span_eff() : -1;   /* T2f + SPAN1: efektivni stav z mlv_lite (Auto / ON / OFF + CF a SD), bez cteni configu z karty */
         sd_abort = 0;
-        t0_log("   spanning (%s): %s | ochrana karty: po chybejici SD casti / selhani REC se dalsi REC vynechaji\n", cfgp, cfg_span == 1 ? "ZAP" : cfg_span == 0 ? "vyp" : "cfg nejde cist");
+        t0_log("   spanning (mlv_lite efektivni): %s | ochrana karty: po chybejici SD casti / selhani REC se dalsi REC vynechaji\n", cfg_span == 1 ? "ZAP" : cfg_span == 0 ? "vyp" : "mlv_lite chybi");
         sd_log("start");
         for (int c = 0; c < NCAT; c++) t0_log("   %s: %s\n", cat_name[c], cat_name_clip[c][0] ? cat_name_clip[c] : "NENI ⇒ kroky s nim VYNECHANY");
         t0_log("   kriteria useku: dek >= 30, 0 chyb, RAW ne prazdny, LCD Y >= 8 v >= 1/2 vzorku (jen svetla scena: RAW prum − cerna > %d), velikosti snimku ruzne (>= 5 vz.), bez NOUZOVY UKLID, LV zpet do %d s\n", (int)DARK_MARGIN, (int)(END_TO / 1000u));
