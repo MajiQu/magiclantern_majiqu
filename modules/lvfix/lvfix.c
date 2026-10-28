@@ -3898,6 +3898,9 @@ extern volatile int crop_aclive __attribute__((weak));
 extern volatile int crop_13_h1 __attribute__((weak)), crop_13_h1ab __attribute__((weak));   /* crop_rec F1 (jen do KONFIG) */
 extern int bitdepth_cfg __attribute__((weak));   /* FX348: crop_rec Bit depth (0 = 14 b, 1..4 = 8/9/10/12 b analog; jen do KONFIG) */
 extern int crop_mood_prev(void) __attribute__((weak));   /* FX348: crop_rec Preview (bity 0–7 cm_fr, 8–15 cm_35p; 3 = Full, 4 / 0 = Centre; jen do KONFIG) */
+extern int crop_mood_hfr(int cfg) __attribute__((weak));   /* HFR1: crop_rec — fps×1000 HFR presetu, na ktery cili (0 = fps Canonu; 3x3 40p = 39982); cfg 1 = volba v menu (KONFIG) */
+extern int fps_get_current_x1000();   /* jadro (fps.h): fps ze stinu casovacu A/B */
+static volatile int rl_fps1k = 0, rl_hfr = 0, rl_cpi = -1;   /* HFR1: klip — fps z casovacu, cil HFR crop_rec a crop_preset_index pri startu REC (jen LVR) */
 extern int sd_overclock __attribute__((weak));   /* FX353 SDU2: sd_uhs preset (0 VYP, 1 160, 2 192, 3 240 MHz zapis; cteni 96 MHz; jen do KONFIG) */
 extern volatile uint32_t crop_ac_lhit __attribute__((weak)), crop_ac_lmiss __attribute__((weak)), crop_ac_mism __attribute__((weak));
 extern volatile uint32_t crop_ac_mnew __attribute__((weak)), crop_ac_mfull __attribute__((weak)), crop_ac_mchg __attribute__((weak)), crop_ac_mlong __attribute__((weak)), crop_ac_fl __attribute__((weak));
@@ -4523,8 +4526,10 @@ static volatile uint32_t rs_n = 0, rs_was = 0, rs_sk = 0, sw_early = 0;   /* PL6
 /* PL86 (04.10.): zahazovani vadnych snimku NA STARTU klipu i v NATIVNIM rezimu (Crop mood 3x3 = crop_rec OFF, x1). Brana PL84/85:
  * 3x3 klipy (lvfix vyp, fix=0) — snimky 1 a 3 jen 38 r. RAW (ch4 bezi pri STOPu, fl4), dalsi cele ⇒ CE -3 / ASSERT mlv_lite.c:2828
  * = TATAZ porucha startu klipu jako PL65 v 1x3, jen hradlo bylo lvfix_on. Ostatni crop rezimy (3K, 3.5K...) ne — prahy radku
- * jsou z 1x3, tam neovereno. */
-#define SK_MODE() (lvfix_on || (&crop_preset_index && crop_preset_index == 0 && lv_dispsize == 1))
+ * jsou z 1x3, tam neovereno.
+ * HFR1 (28.10., R9 K1): + 3x3 40p (crop_rec jen casovace, 6804 / STOP list 0xFF95C360 / RAW 1920x1290 nativni ⇒ PL86 vetev r < ch4_low beze zmeny);
+ * zahazuje se dal jen v prvnich RS_START_N snimcich klipu (SK_OK), uprostred klipu nic. */
+#define SK_MODE() (lvfix_on || (&crop_preset_index && lv_dispsize == 1 && (crop_preset_index == 0 || (&crop_mood_hfr && crop_mood_hfr(0)))))
 static volatile uint32_t sk_n = 0;
 #define TBX_N   400u
 #define TBX_CAP 2u
@@ -8144,6 +8149,9 @@ static void rl_write(uint32_t t0)
         rl_app(b, n);
     }
     n = rs1_text(b, sizeof(b)); if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1; rl_app(b, n);   /* FX349 RS1 */
+    n = snprintf(b, sizeof(b), "HFR1 klip: fps x1000 %d (casovace pri startu REC) | crop_rec HFR cil %d (0 = fps Canonu) | crop_preset %d | ds %d | zahozeno na startu %d\n",
+                 rl_fps1k, rl_hfr, rl_cpi, (int)lv_dispsize, (int)rs_sk);
+    rl_app(b, n);
     n = snprintf(b, sizeof(b), "BPP1 RAW hloubka: roztec ch4 klipu %d (posledni %d, SetEDmac(4) %d) => %d b | ld_ok %d\n", (int)sw_p4clip, (int)sw_pitch4, (int)sw_p4n,
                  (int)(sw_p4clip * 8u / 2080u), (int)lvfix_ld_ok);
     rl_app(b, n);
@@ -8814,6 +8822,8 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     if (r > n - 1) r = n - 1;
     {   const int pv = &crop_mood_prev ? crop_mood_prev() : -1;
         r += snprintf(b + r, n - r, " | FX348 Bit depth cfg %d (0 = 14 b, 4 = 12 b) Preview 3.3K %d 3.5K %d (3 Full, 4/0 Centre)", &bitdepth_cfg ? bitdepth_cfg : -1, pv < 0 ? -1 : pv & 0xFF, pv < 0 ? -1 : (pv >> 8) & 0xFF); }
+    if (r > n - 1) r = n - 1;
+    r += snprintf(b + r, n - r, " | HFR1 3x3 Frame rate cfg %d (0 Canon, 1 40p) cil %d fps x1000 (0 = Canon) SK_MODE 3x3 40p", &crop_mood_hfr ? crop_mood_hfr(1) : -1, &crop_mood_hfr ? crop_mood_hfr(0) : -1);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX353 SD overclock %d (1 160 / 2 192 / 3 240 MHz zapis, cteni 96 MHz)", &sd_overclock ? sd_overclock : -1);
     if (r > n - 1) r = n - 1;
@@ -13845,6 +13855,7 @@ static void rl_task(void *unused)
             /* PL65: sk_fn nastaven uz pri startu modulu (lvfix_init), gating SK_OK() */
             /* MOD60: HP sonda MOD59 vypnuta (rusi casovani) */
             t0 = now; ts = now; rl_state = 1; rs1_cap(0, now);   /* FX349 RS1 */
+            rl_fps1k = fps_get_current_x1000(); rl_hfr = &crop_mood_hfr ? crop_mood_hfr(0) : -1; rl_cpi = &crop_preset_index ? crop_preset_index : -1;   /* HFR1 (rl_task, ne hak) */
             { uint32_t *q = crop_rec_sio_stats(); sio_ok = q ? 1u : 0u; if (q) for (int k = 0; k < 12; k++) sio0[k] = q[k]; }   /* PL72 */
             rl_capture(); rl_sample(now);
         }
