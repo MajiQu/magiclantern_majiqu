@@ -257,6 +257,7 @@ static volatile uint32_t spd_nobnc_n = 0, spd_c2_n = 0, spd_a_n = 0, spd_cfb_n =
 extern volatile int __attribute__((weak)) lvfix_nobnc;            /* lvfix FX298: stream_end bez bounce (nuluje lvfix) */
 extern volatile uint32_t __attribute__((weak)) crop_x5e_n;        /* crop_rec FX298: pocet dokoncenych vstupu do x5 (polling, za set_lv_zoom 5) */
 extern int __attribute__((weak)) lvfix_fire_run_ok(int n);        /* lvfix FX298: FIRE nabity + posledni n snimku developu plnych v rade */
+extern volatile uint32_t __attribute__((weak)) lvfix_ext;         /* lvfix HDMI H1: != 0 ⇒ externi vystup (HDMI / AV) — HW cesta prehravace je jen pro LCD */
 extern volatile uint32_t __attribute__((weak)) mlvl_mem[11];      /* mlv_lite MEM1: [10] = drzi pamet (1 shoot | 2 SRM) — jen log GL12 */
 #define SPD(x) (spd_on && (x))
 /* PK1 (11.10.2026, bisekce DIODY po vypnuti): S6T (STABLE_6) 9/9 ciste a B1 (FX95D, lvplay = prazdna nahrazka) 8/8 ciste se stejnym
@@ -2387,6 +2388,7 @@ static void pl_rescan(void)
 static char pl_why[64] = "";
 static int pl_ready(void)   /* PL1b: jako ser_ok_lv + pset_armed + init_gate, ale s DUVODEM (PL1: jen „neni 1x3 LV s FIRE“) */
 {
+    if (&lvfix_ext && lvfix_ext) { snprintf(pl_why, sizeof(pl_why), "HDMI: player is LCD only"); return 0; }   /* HDMI H1: PLAY v LV ⇒ Canon prehravani */
     uint32_t r6804 = (uint32_t)shamem_read(0xC0F06804u);
     if (pl_x5_live() && !gui_menu_shown()) { pl_why[0] = 0; return 1; }   /* PLAY1: 1x1 nahled Full bezi */
     const char *w = !lv ? "no LiveView" : LV_PAUSED ? "LiveView paused" : RECORDING ? "recording" : (lv_dispsize == 5 && !gui_menu_shown()) ? "1x1: waiting for preview (Full)" : lv_dispsize != 1 ? "zoom x5/x10 - back to x1" :
@@ -2482,6 +2484,10 @@ static void pl_step(uint32_t now)
     if (pl_xm_dark && pl_xm_restore && (int32_t)(now - (uint32_t)pl_xm_restore) > 6000) {   /* FX293: se znamenkem — restore = now|1 = now+1 ⇒ bez znamenka −1 = 0xFFFFFFFF ⇒ pojistka v 1. tiku (FX292 [M] t=64547 91 ms po KONEC, old-20261020-190632 +102 ms) ⇒ displej + RAW ZAP pred navratem */ pl_xm_dark = 0; display_on(); pl_wlog("PX5 navrat nezacal 6 s ⇒ displej zpet");
         if (pl_raw_after) { pl_raw_after = 0; pl_raw(1); } }   /* PX5: pojistka — nikdy nenechat zhasnuto */
     if (xs_on && !pl_on && ((!pl_req && !pl_xm_active && !pl_xm_restore && pl_xm_state == 0) || (int32_t)(now - xs_t0) > 20000)) xs_stop(1);   /* PX2: pojistky; FX278: se znamenkem (xs_start z jine ulohy) */
+    if (&lvfix_ext && lvfix_ext) {   /* HDMI H1 (R10 A2): HW cesta prehravace pise do LCD vetve / bufferu ⇒ na externim vystupu nespoustet, bezici sezeni ukoncit */
+        if (pl_on && !pl_quit) pl_quit = 1;
+        if (pl_req && !pl_on) { pl_req = 0; snprintf(pl_stat, sizeof(pl_stat), "cancelled: HDMI (player is LCD only)"); }
+    }
     if (!pl_req || pl_on) { ok_since = 0; req_t = 0; if (!pl_req) { pl_req_key = 0; pl_xm_checked = 0; } return; }
     if (pl_xm_state == 1) { ok_since = 0; return; }   /* PX1: prave se prepina (prekryv crop_rec) */
     if (!pl_xm_checked && pl_xm_state == 0 && &crop_mood_play && lv && !LV_PAUSED && !RECORDING && !gui_menu_shown() && (lv_dispsize == 1 || (pl_p5_ok() && lv_dispsize == 5)) && is_movie_mode()) {   /* P5: + z 1x1 */

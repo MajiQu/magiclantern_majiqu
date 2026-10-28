@@ -71,7 +71,25 @@ static volatile int lvfix_hold = 0;   /* PL35: odklad FIRE po startu (obcasny pa
  * (rucne v menu) tentyz restart cisty. Takze zmena cile = presne to, co dela rucni „1x3 LV fix OFF“: lvfix_off_tick
  * vrati RAM zmeny, hooky jsou hradlovane lvfix_on, ctl_apply nearmuje (konec re-armu v nativu = 3x3 bez desqueeze).
  * Bez crop_rec (slaby symbol 0) = chovani jako driv. */
-#define lvfix_on (lvfix_cfg && !lvfix_hold && lvfix_tgt13())
+/* ═══ H1 (28.10.2026, research_2026_10_28_vecer/R10 A4; user: HDMI musi v prod fungovat) — EXTERNI VYSTUP ⇒ lvfix PASIVNI ═══════════
+ * Vse, co lvfix v LV meni, predpoklada LCD: radek te2 LCD, bars_fill do 4 pevnych LCD bufferu, LAD hlida LCD EDMAC ch5, okno histogramu 720.
+ * S HDMI nas kod nikdy nebezel [M 0 logu]. Detekce = SUROVE property Canonu (jadro ML pri zrcadleni 1.2.3 nuluje ext_monitor_hdmi a hdmi_code):
+ * PROP_HDMI_CHANGE buf[0] (pripojeno), PROP_USBRCA_MONITOR buf[0] (AV vystup) + ext_monitor_hdmi jadra (kdyby modul nedostal pocatecni hodnotu);
+ * PROP_HDMI_CHANGE_CODE a PROP_HOUTPUT_TYPE jen do logu HDMI1. V handleru jen ulozit + prepocet (pravidlo 4), po vypinaci nic (pravidlo 1).
+ *   ho_ext    = surovy priznak, plati hned i za REC: LCD zapisy CPU (bars_fill, x5 pruhy) a LAD / pojistka ch5.
+ *   lvfix_ext = ucinne hradlo (lvfix_on = FIRE 1x3, crop_rec 1x1 ⇒ Centre = nativni x5, lvplay): pripojeni hned, ale NE za REC (sada klipu
+ *               se uprostred nemeni); odpojeni az kdyz LV stoji (Canon MENU / PLAY / zmena rezimu) ⇒ dalsi start LV = jako „1x3 LV fix“ OFF → ON. */
+static volatile uint32_t ho_conn = 0, ho_code = 0, ho_hout = 0, ho_rca = 0, ho_ev = 0, ho_ext = 0, ho_lad = 0, ho_bars = 0;   /* ho_lad/ho_bars: tiky LAD a mazani pruhu potlacene (HD1) */
+volatile uint32_t lvfix_ext = 0;   /* H1: export (crop_rec, lvplay); bit 0 HDMI, 1 AV, 2 ML ext_monitor_hdmi */
+static void ho_upd(void)   /* z prop handleru (jen RAM) a z rl_task 10×/s */
+{
+    const uint32_t e = (ho_conn ? 1u : 0u) | (ho_rca ? 2u : 0u) | (ext_monitor_hdmi ? 4u : 0u);
+    ho_ext = e;
+    if (RECORDING) return;
+    if (e) lvfix_ext = e;
+    else if (lvfix_ext && (!lv || LV_PAUSED)) lvfix_ext = 0;
+}
+#define lvfix_on (lvfix_cfg && !lvfix_hold && !lvfix_ext && lvfix_tgt13())
 /* PL87 (04.10.) — PREHRAVAC v NATIVNIM 1080p (Crop mood 3x3 „1080p 3:2“ = crop_rec OFF, 6804 0x0528011B, lvfix_on 0).
  * HW cesta stejna jako 1x3 (dekod ⇒ DSUNPACK ⇒ Shrek IN-A ⇒ SSLT ⇒ develop ⇒ LCD), ale geometrie NENI z konstant 1x3 FIRE:
  * pad IN-A = nativni stin + 3 radky (stejny vztah jako 1x3: 0x08E50002 → 0x08E80002, 0x08E80000 → 0x08EB0000),
@@ -5292,6 +5310,8 @@ static volatile int      prod_task_stop = 0;
  * Zapis do te2 radku uz jednou probehl a prezil (B1262, sada …+TE2_ROWS). */
 /* definice `te2r_run` je presunuta nahoru (pred blok E24), viz B1436 */
 #define TE2R_BASE 0x01E4C52Cu
+#define TE2_LCD_I 1u   /* H0: radek te2 LCD x1 = (mi1 1, mi2 4) [M FX17 100/100]; ostatni j = HDMI / AV vystupy (viz ctl_apply) */
+#define TE2_LCD_J 4u
 #define TE2R_VIN  DEV_V   /* B1498, bylo 2340 */          /* B1435: +0x08 vstup resizeru, bylo 1274 */
 static volatile uint32_t te2r_row=0;
 /* ══ R1 (25.10.2026) — PRACOVNI KOPIE te2 PRO EEKO V NECACHOVANE PAMETI ══════════════════════════════════════════════════════════════
@@ -7579,8 +7599,11 @@ static void ctl_apply(uint32_t now, uint32_t since)
             if (r != te2_geo) { for (uint32_t i = 0; i < te2s_n; i++) te2_geom(te2s_rw[i], r); te2_geo = r; lcd_out = (r == 3 && FX7_SCALE) ? (fit169 ? DEV_V * 3u / 17u : DEV_V / 2u / 3u) : 0u; lcd_w = 0u; hist_win_tick(1); fx7_regeo++; }
         }
         if (te2r_run && pset_armed && !te2p_n && lv && !decl_gate()) {
-            for (uint32_t ii = 0; ii < 7u; ii++)   /* R1: jen tabulka te2 (i < 7, j < 5) — 8×8 nasel tytez 5 radku (1, 0..4) (j 5–7 = alias (i+1, j−5), ii 7 za tabulkou bez shody, eeko_main.bin) */
-                for (uint32_t jj = 0; jj < 5u; jj++) {
+            /* H0 (28.10., R10 A4): klic 640/637/1274 maji VSECHNY radky x1 (1, 0..4) — dosud se prepisovalo vsech 5 (R1 sken 8×8), ale LCD
+             * cte jen (1, 4) [M FX17 „mi 10004“ 100/100]; (1,0)/(1,1) = HDMI platno 1620×1080 / 1320×880, (1,2)/(1,3) = 656×388/466.
+             * [E] research_2026_10_28_vecer/emu_hdmi_h0.py (cmd2 FUN_01e17834): prepsany (1,0) ⇒ platno 1620×1911 (C0F11450 0x07760653)
+             * do bufferu 1080 r. (nativ 1620×1080), (1,1) ⇒ 1320×1557; kalibrace LCD (1,4) FIRE 720×283 = kamera. ⇒ jen radek LCD. */
+            {   const uint32_t ii = TE2_LCD_I, jj = TE2_LCD_J;
                     uint32_t rw = (TE2R_BASE + ii * 0x488u + jj * 0xE8u) | 0x40000000u;   /* FX41: NECACHOVANY alias — EEKO (jine jadro) cte RAM; cachovane zapisy
                                                                        * se propsaly po kouskach (radky cache 32 B) ⇒ prikaz 2 EEKO precetl roztrzeny radek (ořez novy, +0x2C.. stary)
                                                                        * ⇒ frakce 540×0 ⇒ ch5 0 radku ⇒ zasek pri startu (FX40, agent 07.10.) */
@@ -7734,6 +7757,7 @@ static volatile uint32_t bars_since = 0, bars_step = 0;   /* bars_n deklarovan u
 static volatile uint32_t bars_t0 = 0, bars_dur = 0;   /* FX51: kdy a jak dlouho CPU mazalo pruhy (hlidac zviseni Shreku) */
 static void bars_fill(void)
 {
+    if (ho_ext) { ho_bars++; return; }   /* H1: 4 pevne buffery jsou LCD (720×480); na externim vystupu muze byt pamet jinak pouzita (R10 HC2) */
     uint32_t t_in = (uint32_t)get_ms_clock();
     static const uint32_t db[4] = { 0x47000000u, 0x470AF000u, 0x4715E000u, 0x4B546800u };
     uint32_t out = HW_OUT;      /* radky obrazu (B1524 DSQ_DIV) */
@@ -8955,6 +8979,9 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | %s CON1 konzole log %d", LVFIX_BUILD, (int)con_on);   /* FX199 (+ ID buildu v KONFIG) */
     if (r > n - 1) r = n - 1;
+    r += snprintf(b + r, n - r, " | H0 te2 x1 jen radek LCD (%d,%d) | H1 vnejsi vystup ext %d (surove %d: hdmi %d av %d ML %d) kod %d hout %x", (int)TE2_LCD_I, (int)TE2_LCD_J,
+                  (int)lvfix_ext, (int)ho_ext, (int)ho_conn, (int)ho_rca, ext_monitor_hdmi, (int)ho_code, (unsigned)ho_hout);
+    if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | APO2 Auto power off prop h 1 seen %d last %d zero %d GUI 93 %d", (int)apo_seen, (int)apo_last, (int)apo_zero, (int)apo_93);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | R1 te2 kopie bad %d red %d kopie %x pooly pred %d/7 rb %d/7 diff %d pokusu %d", (int)r1_bad, (int)r1_red, (unsigned)r1_copy, (int)r1_pre, (int)r1_rb, (int)r1_diff, (int)r1_try);
@@ -9168,6 +9195,11 @@ PROP_HANDLER(PROP_ICU_AUTO_POWEROFF)   /* APO2: PropMgr — 1 permit, 2 prohibit
     apo_seen++; apo_last = v;
     if (v == 0u || v == 6u) { apo_zero++; fx_pwr_enter(0x100 | (int)v); }
 }
+/* H1: externi vystup — jen ulozit + prepocet priznaku (pravidlo 4: zadne cekani, zadny HW); po vypinaci nic (pravidlo 1) */
+PROP_HANDLER(PROP_HDMI_CHANGE)      { if (fx_pwr_ev) return; ho_conn = buf[0]; ho_ev++; ho_upd(); }   /* 1 = HDMI pripojeno (i pri zrcadleni) */
+PROP_HANDLER(PROP_HDMI_CHANGE_CODE) { if (fx_pwr_ev) return; ho_code = buf[0]; ho_ev++; }            /* rezim HDMI (ML: 5 = 1080) — jen log */
+PROP_HANDLER(PROP_HOUTPUT_TYPE)     { if (fx_pwr_ev) return; const uint32_t h = (buf[0] & 0xFFu) | (len >= 8u ? (buf[1] & 0xFFu) << 8 : 0u); if ((h ^ ho_hout) & 0x200u) ho_ev++; ho_hout = h; }   /* buf[1] & 2 = zrcadleni — jen log; udalost jen pri zmene zrcadleni (DISP/INFO meni bit 0) */
+PROP_HANDLER(PROP_USBRCA_MONITOR)   { if (fx_pwr_ev) return; ho_rca = buf[0]; ho_ev++; ho_upd(); }    /* AV vystup (radky te2 (1,2)/(1,3)) */
 static void apo_tick(uint32_t now)   /* rl_task 1×/s: citace APO2 do BOOTFIX (po detekci fio_ok = 0 ⇒ nic) */
 {
     if (apo_seen == apo_logged || (apo_log_t && now - apo_log_t < 10000u) || !fio_ok()) return;
@@ -9286,6 +9318,8 @@ static void fx8_step(uint32_t now)
     }
     if (ps.on) fx8_pse = 0u; else if (ps_was) fx8_pse = now | 1u;   /* LAD: konec sezeni prehravace (do logu) */
     ps_was = ps.on ? 1u : 0u;
+    if (ho_ext) { same = 0; mv = 0; fx8_offt = 0u; fx8_st = 0u; ho_lad++; return; }   /* H1: externi vystup ⇒ LCD vetev EEKO stoji z principu (ch5 C0F04508 bez zmen)
+                                                                                     * ⇒ zadny LAD / LAD-OFF bounce ani pojistka (R10 HC3: smycka restartu = resync monitoru) */
     if (!eeko_crop_on) {   /* LAD-OFF: zasek LCD po VYPNUTI patche v nativnim x1 (1x3 → 3x3) */
         fx8_st = 0u;
         if (fx_pwr_ev) { fx8_offt = 0u; same = 0; return; }   /* po vypinaci nic (ani log) */
@@ -13825,6 +13859,66 @@ static void dbg_osd_step(uint32_t now)
     if (DBG(DBG_OSD) >= 2) bmp_printf(f, 8, 62, "6804 %x rows %d | pr %d n %d | ch4 busy %d/%d ab %d fail %d   ", (unsigned)e->r6804, (int)dv_lastrows, (int)pr_state, (int)pr_n, (int)slw_busy, (int)slr_n, (int)slw_ab, (int)slw_to);
     lat_smax = 0;
 }
+/* ═══ HD1 (28.10.2026, R10 A5) — PASIVNI RECON EXTERNIHO VYSTUPU pro pozdejsi test s monitorem: radek HDMI1 do BOOTFIX ═══════════════════
+ * Jen cteni: property vystupu, stav EEKO (necache alias), aktivni radek te2, zobrazovane buffery *(*(0x24758 + 0/4) + 4), vram_lv, adresy zapisovacich
+ * EDMAC (ktery kanal se hybe = kanal HDMI; ch5 = LCD), citace H1/LAD/pruhu/bounce, volna pamet. Zapis jen fio_append (Log to card + fio_ok: ne za REC,
+ * ne 6 s po klavese REC, ne po vypinaci); rl_task po vypinaci spi. Kdy: 1× 10 s po 1. startu LV (reference, i na LCD), 2 s po udalosti vystupu
+ * (pripojeni / odpojeni / kod / zrcadleni) a dokud je externi vystup aktivni 1×/10 s; strop HO1_MAX radku za zapnuti. */
+#define HO1_MAX 40u
+static uint32_t ho1_ea[14];   /* adresy zapisovacich EDMAC ch 0–6 (C0F04x08) a 0x10–0x16 (C0F26x08) pri poslednim vzorku */
+static volatile uint32_t ho1_n = 0, ho1_mv = 0, ho1_evl = 0, ho1_evt = 0, ho1_last = 0, ho1_lv0 = 0, ho1_ref = 0, ho1_s = 0;
+static uint32_t ho1_disp(uint32_t a) { const uint32_t p = MEM(a); return (p >= 0x1000u && p < 0x20000000u && !(p & 3u)) ? MEM(p + 4u) : 0u; }   /* zobrazovany buffer (consts.h 5D3) */
+static void ho1_tick(uint32_t now)   /* rl_task 10×/s */
+{
+    ho_upd();   /* H1: konec REC / zastaveni LV ⇒ ucinne hradlo (odpojeni plati az pri zastavenem LV) */
+    if (now - ho1_s >= 1000u) {   /* 1×/s: ktere zapisovaci EDMAC se za 1 s pohnuly */
+        uint32_t m = 0;
+        for (uint32_t k = 0; k < 14u; k++) {
+            const uint32_t a = MEM(k < 7u ? 0xC0F04008u + k * 0x100u : 0xC0F26008u + (k - 7u) * 0x100u);
+            if (a != ho1_ea[k]) m |= 1u << k;
+            ho1_ea[k] = a;
+        }
+        ho1_mv = m; ho1_s = now;
+    }
+    if (ho1_n >= HO1_MAX) return;
+    if (!lv || LV_PAUSED) ho1_lv0 = 0; else if (!ho1_lv0) ho1_lv0 = now | 1u;
+    if (!ho1_ref) ho1_evl = ho_ev;   /* pocatecni hodnoty property (nacteni modulu) jdou do reference */
+    else if (ho1_evl != ho_ev) { ho1_evl = ho_ev; ho1_evt = now | 1u; }
+    int why = 0;
+    if (ho1_evt && (int32_t)(now - ho1_evt) >= 2000) why = 2;
+    else if (!ho1_ref && ho1_lv0 && (int32_t)(now - ho1_lv0) >= 10000) why = 1;
+    else if (ho1_ref && (ho_ext || lvfix_ext) && (int32_t)(now - ho1_last) >= 10000) why = 3;
+    if (!why) return;
+    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");   /* fio_append */
+    if (!f) return;   /* brana zavrena (REC, release bez logu) ⇒ znovu priste */
+    #define U(a) (*(volatile uint32_t *)((a) | 0x40000000u))
+    const uint32_t st = 0x01E8053Cu, i1 = U(st + 0x10u), j1 = U(st + 0x14u);
+    const uint32_t rw = (i1 < 7u && j1 < 5u) ? TE2R_BASE + i1 * 0x488u + j1 * 0xE8u : 0u;
+    static char b[1024]; int n = 0;
+    n += snprintf(b + n, sizeof(b) - n, "t=%d HDMI1 %s #%d | ext %d (surove %d) prop hdmi %d kod %d hout %x av %d udalosti %d | ML ext_monitor_hdmi %d hdmi_code %d",
+                  (int)now, why == 1 ? "reference po startu LV" : why == 2 ? "udalost vystupu" : "trva", (int)ho1_n + 1, (int)lvfix_ext, (int)ho_ext, (int)ho_conn, (int)ho_code,
+                  (unsigned)ho_hout, (int)ho_rca, (int)ho_ev, ext_monitor_hdmi, hdmi_code);
+    if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
+    n += snprintf(b + n, sizeof(b) - n, " | EEKO vetve lcd %d platno %d hdmi %d mi %d/%d", (int)U(st + 0x18u), (int)U(st + 0x1Cu), (int)U(st + 0x20u), (int)i1, (int)j1);
+    if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
+    if (rw) n += snprintf(b + n, sizeof(b) - n, " radek +08 %d +0C %d platno %d/%d %d/%d +D0 %d +D4 %d", (int)U(rw + 0x08u), (int)U(rw + 0x0Cu),
+                          (int)U(rw + 0x48u), (int)U(rw + 0x4Cu), (int)U(rw + 0x50u), (int)U(rw + 0x54u), (int)U(rw + 0xD0u), (int)U(rw + 0xD4u));
+    if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
+    n += snprintf(b + n, sizeof(b) - n, " | disp LCD %x HDMI %x | vram %x %dx%d p %d | EDMAC zmena 1 s %x (bit 0-6 = ch 0-6, 7-13 = ch 0x10-0x16) ch5 %x",
+                  (unsigned)ho1_disp(0x24758u), (unsigned)ho1_disp(0x24758u + 4u), (unsigned)(uint32_t)vram_lv.vram, vram_lv.width, vram_lv.height, vram_lv.pitch,
+                  (unsigned)ho1_mv, (unsigned)MEM(0xC0F04508u));
+    if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
+    n += snprintf(b + n, sizeof(b) - n, " | lvfix_on %d te2p_rows %d te2s_n %d x5_act %d crop %d | pruhy %d (potlaceno %d, x5 %d) LAD %d poj %d LAD-OFF %d (potlaceno tiku %d) bounce %d off %d nat %d | volno malloc %d kB alloc %d kB\n",
+                  (int)lvfix_on, (int)te2p_rows, (int)te2s_n, (int)x5_act(), &crop_preset_index ? crop_preset_index : -1, (int)bars_n, (int)ho_bars, (int)x5b_n,
+                  (int)lvfix_tev[LT_LAD], (int)lvfix_tev[LT_LAD_POJ], (int)lvfix_tev[LT_OFF], (int)ho_lad, (int)lb_n, (int)lvfix_rest, (int)nat_rest,
+                  GetFreeMemForMalloc() / 1024, GetFreeMemForAllocateMemory() / 1024);
+    if (n > (int)sizeof(b) - 1) { n = (int)sizeof(b) - 1; b[n - 1] = '\n'; }
+    #undef U
+    FIO_WriteFile(f, b, (size_t)n); FIO_CloseFile(f);
+    if (why == 1) ho1_ref = 1;
+    if (why == 2) ho1_evt = 0;
+    ho1_last = now; ho1_n++;
+}
 static void rl_task(void *unused)
 {
     int was = 0; uint32_t t0 = 0, ts = 0, t_recend = 0;
@@ -13873,6 +13967,7 @@ static void rl_task(void *unused)
         RLPH(7); hm_step(now);        /* CL2: hlidac zaseknuti REC */
         RLPH(8); rl_beat = now ? now : 1u; hd_log_step(now);   /* CL3 */
         RLPH(9); m0_tick(now);        /* M0: 1× zapis kazdeho noveho rezimu LV */
+        ho1_tick(now);                /* H1/HD1: hradlo externiho vystupu (konec REC, zastaveni LV) + recon HDMI1 */
         /* PL68: obnova FIRE po REC — 1: cekat na bezici LV; 2 s mereni (dv_s_* 1×/s); nezdravy ⇒ lv_bounce (MENU ⇒ zkouset do 10 s) */
         if (!pr_cbr && was && !RECORDING) { pr_state = 1; pr_t = now; pr_n++; pr_bounce = 0; pr_full0 = pr_rows0 = pr_full1 = 0; pr_why = 0; }   /* bez callbacku: konec RECORDING */
         /* PL80: tataz kontrola zdravi FIRE i po KAZDEM jinem startu LV (Crop mood restart 3x3 -> 1x3, Canon MENU) — dosud jen
@@ -14290,6 +14385,10 @@ MODULE_CBRS_END()
 
 MODULE_PROPHANDLERS_START()   /* APO2: Canon Auto power off (0 = vyprsel) ⇒ fx_pwr_enter */
     MODULE_PROPHANDLER(PROP_ICU_AUTO_POWEROFF)
+    MODULE_PROPHANDLER(PROP_HDMI_CHANGE)        /* H1: externi vystup */
+    MODULE_PROPHANDLER(PROP_HDMI_CHANGE_CODE)
+    MODULE_PROPHANDLER(PROP_HOUTPUT_TYPE)
+    MODULE_PROPHANDLER(PROP_USBRCA_MONITOR)
 MODULE_PROPHANDLERS_END()
 
 MODULE_INFO_START()
