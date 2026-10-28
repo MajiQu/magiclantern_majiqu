@@ -2327,6 +2327,7 @@ volatile int crop_zm = 0, crop_zm_req = 0, crop_zm_n = 0, crop_zm_t = 0, crop_me
 static int zi_go = 0, zi_go_t = 0;   /* FX180: zi smi patchovat i v x10 (tesne pred 10× → 5×), do videneho x5 / 1,5 s */   /* FX179: crop_zm_done = ms konce obsluhy zadosti */
 extern volatile uint32_t __attribute__((weak)) lvfix_te2rec;   /* FX193: lvfix — geometrie zaznamu, pro kterou jsou te2 radky */
 extern volatile uint32_t __attribute__((weak)) lvfix_te2w;   /* lvfix: sirka, pro kterou jsou prave te2 radky x5 (0 = nativ) */
+extern volatile uint32_t __attribute__((weak)) lvfix_ext;    /* HDMI H1 (lvfix): != 0 ⇒ externi vystup (HDMI / AV) — lvfix pasivni, nahled nativni */
 static int cm_lvd_menu = 0;   /* FX178: lv_dirty nastavil otevreny ML menu (ne start LV) */
 static void cm_a1_off(void)   /* FX170: a1 (lvfix) zastavit pred restartem LV / zoomem — hold 1 (lvfix STOP do ~100 ms + dobehnuti snimku), cekat <= 400 ms na crop_a1_live 0 */
 {
@@ -3372,6 +3373,8 @@ static void cm_sync(void)
         crop_cm_2kp_v = cm_2kp;
         crop_x5_w_req = CM_11 ? (xo ? wt : (zm ? 0 : pw ? pw : wt)) : 0;   /* P5: + prepis 1x1 */
         crop_x5_rec_req = (crop_x5_w_req && !xo && CM_P11.x5w && !(CM_P11.w == 3264 && CM_P11.h == 1836 && crop_x5_w_req != 1643 && crop_x5_w_req != 1649)) ? ((CM_P11.w << 16) | CM_P11.h) : 0; }   /* FX311: + K9 */   /* FX237: K5 i 16:9 pres x5rc (LCD 31/56 ⇒ 405) */   /* FX193: orez nahledu = zaznam (3.3K 16:9 beze zmeny) */   /* FX161: + 1634/1635 (index 30/31, tester) */   /* FX160: + 1632 (index 29, tester) */   /* X5T1/X5T7/X5T8 */
+    if (&lvfix_ext && lvfix_ext) { crop_x5_w_req = 0; crop_x5_rec_req = 0; }   /* HDMI H1 (R10 A4): externi vystup ⇒ 1x1 nahled Centre = nativni x5 (jako Preview Centre / lupa crop_zm);
+                                                                             * sady X5T1/a1/O4 jsou jen pro LCD; rezim, cteni senzoru i REC beze zmeny */
     if (cm_play_ovr == 4) {   /* P5: prehravac 1x1 klipu = jeho preset (33K / CENTER_Z), Preview Full */
         crop_preset_index = CM_P11.cp; ratios = 0; set_25fps = 0; bitdepth = bitdepth_cfg; return;
     }
@@ -3582,6 +3585,7 @@ static MENU_UPDATE_FUNC(cm_main_update)
     cm_sync();
     if (!cm_mode) { MENU_SET_VALUE("OFF"); MENU_SET_ENABLED(0); MENU_SET_HELP("OFF = sensor set by the old Presets menu."); return; }
     if ((cm_mode == 1 || cm_mode == 3) && cm_fps_off()) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Needs Canon movie mode 1920x1080 23.976 fps - now native Canon video.");   /* REL1 B14 */
+    if ((cm_mode == 1 || cm_mode == 3) && &lvfix_ext && lvfix_ext) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: native preview, recording OK. Full preview on the camera LCD.");   /* HDMI H1 */
     /* podmenu jen pro rezim (jako EOSM); viditelnost Preset/Preview = cm_vis_sync (FX198) */
     if (cm_mode == 3) {   /* CM54 */
         MENU_SET_VALUE("%s 1x1", CM_P11.name);   /* FX191 */
