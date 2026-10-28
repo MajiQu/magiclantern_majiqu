@@ -965,12 +965,24 @@ static void cpx_note(uint32_t wake, uint32_t lock, uint32_t edma, uint32_t post,
  * FX343–FX363 vzdy ≤ 3 ms pri stejnem klipu/sade): PASIVNE za prehravani (pml) — dekoder bezel pri startu kopie? a pri 1. probuzeni bez dokonceni
  * snimek stavu: dekoder MEM(0x31318), kanaly 0x19/0x11 (stav + prenesene B), dekoder 0x21/0x2B. Prenos 0 B = kopie nezacala (prostredek drzi nekdo jiny). */
 static volatile uint32_t cps_n = 0, cps_d0n = 0, cps_slow = 0, cps_slowd0 = 0, cps_s[8];
+/* CPS2 (vyzkum 28.10. research_2026_10_28_prehravac): edmac_get_address = STIN +8 (SetEDmac ho nemusi psat) ⇒ prenesene B vuci znamym adresam kopie;
+ * pri 1. blokaci za sezeni jednorazove: bezici kanaly 0x00–0x2F (maska po 16), stin spojeni C0F05000–0501C / 05020–0511C / 05200–0523C, PACK32. */
+static volatile uint32_t cps_cn_ok = 0, cps_run[3], cps_cn[88], cps_pk[8];
+static const uint32_t cps_pkr[8] = { 0xC0F08090u, 0xC0F08094u, 0xC0F08264u, 0xC0F08268u, 0xC0F08100u, 0xC0F08114u, 0xC0F08398u, 0xC0F082D4u };
 static void cps_note(uint32_t d0, uint32_t el)
 {
     if (el <= 5000u) return;
     cps_slow++; cps_slowd0 += d0;
-    cps_s[0] = el; cps_s[1] = MEM(0x31318u); cps_s[2] = edmac_get_state(0x19u); cps_s[3] = edmac_get_pointer(0x19u) - edmac_get_address(0x19u);
-    cps_s[4] = edmac_get_state(0x11u); cps_s[5] = edmac_get_pointer(0x11u) - edmac_get_address(0x11u); cps_s[6] = edmac_get_state(0x21u); cps_s[7] = edmac_get_state(0x2Bu);
+    cps_s[0] = el; cps_s[1] = MEM(0x31318u); cps_s[2] = edmac_get_state(0x19u); cps_s[3] = (edmac_get_pointer(0x19u) & 0x1FFFFFFFu) - ((x5cp_src & 0x1FFFFFFFu) + x5cp_x);
+    cps_s[4] = edmac_get_state(0x11u); cps_s[5] = (edmac_get_pointer(0x11u) & 0x1FFFFFFFu) - ((x5cp_dst & 0x1FFFFFFFu) + x5cp_x); cps_s[6] = edmac_get_state(0x21u); cps_s[7] = edmac_get_state(0x2Bu);
+    if (!cps_cn_ok) {   /* CPS2: jednou za sezeni (uloha kopie, ne hak) */
+        cps_cn_ok = 1; cps_run[0] = cps_run[1] = cps_run[2] = 0;
+        for (uint32_t c = 0; c < 48u; c++) if (edmac_get_state(c) & 1u) cps_run[c >> 4] |= 1u << (c & 15u);
+        for (int i = 0; i < 8; i++) cps_cn[i] = (uint32_t)shamem_read(0xC0F05000u + 4u * (uint32_t)i);
+        for (int i = 0; i < 64; i++) cps_cn[8 + i] = (uint32_t)shamem_read(0xC0F05020u + 4u * (uint32_t)i);
+        for (int i = 0; i < 16; i++) cps_cn[72 + i] = (uint32_t)shamem_read(0xC0F05200u + 4u * (uint32_t)i);
+        for (int i = 0; i < 8; i++) cps_pk[i] = (uint32_t)shamem_read(cps_pkr[i]);
+    }
 }
 /* FX254 KP (18.10. noc): priorita ulohy kopie R ABAB po sezenich a1 O4 — liche sezeni kp_hi 0x15 (nad vsemi ulohami ML 0x16–0x1f, pod compress_task 0x0F),
  * sude kp_lo 0x1a (= FX253). FX252 [M]: EDMAC ≤ 4,9 ms, ale probuzeni ulohy po kicku az 22 ms (> 5 ms u 3–5 % kopii), za REC 4 prave zavody. Na 0x1a bezi
@@ -11502,7 +11514,7 @@ static void a1a_begin(uint32_t now)
     o4_estale = 0;   /* FX259 */
     for (int q = 0; q < 2; q++) { sm_n[q] = 0; sm_pre[q] = 0; sm_jmp[q] = 0; sm_sh[q] = 0; sm_k3[q] = 0; sm_k8[q] = 0; sm_tex[q] = 0; } sm_jn = 0; memset(sm_j, 0, sizeof(sm_j));   /* FX258 */
     o4_cbr_buf = 0; o4_race_t = 0; o4_race_l = 0; o4_nocp_k = 0; o4_nocp_s = 0; cpx_n = 0; cpx_wmax = 0; cpx_lmax = 0; cpx_emax = 0; cpx_pmax = 0; cpx_w5 = 0; cpx_e5 = 0; cpx_p5 = 0; memset(cpx_w, 0, sizeof(cpx_w));   /* FX252 */
-    cps_n = 0; cps_d0n = 0; cps_slow = 0; cps_slowd0 = 0; memset((void *)cps_s, 0, sizeof(cps_s));   /* CPS1 */
+    cps_n = 0; cps_d0n = 0; cps_slow = 0; cps_slowd0 = 0; memset((void *)cps_s, 0, sizeof(cps_s)); cps_cn_ok = 0;   /* CPS1/CPS2 */
     o4_cpbuf = 0; o4_cpend_buf = 0; o4_race = 0; o4_nocp = 0; o4_mgmin = 0xFFFFFFFFu; o4_mgmax = 0; o4_csmin = 0xFFFFFFFFu; o4_csmax = 0; o4_etmax = 0; o4_eto = 0; o4_ekick = 0; o4_midl = 0;
     o4_rch[0] = o4_rch[1] = 0; o4_rsm[0] = o4_rsm[1] = 0;
     r2_act = 0; r2_tgt = 0; r2_done = 0; r2_wr = 0; r2_ok = 1u; r2_n[0] = r2_n[1] = 0; r2_rd[0] = r2_rd[1] = 0; r2_skip = 0; r2_inv = 0; o4_c4x[0] = o4_c4x[1] = 0;   /* FX187 */
@@ -11851,7 +11863,16 @@ static void o4_log(void)   /* FX188: radky O4 / RAW2 / kopie + PH0 — za STOP a
             static char c7[300];
             snprintf(c7, sizeof(c7), "t=%d CPS1 kopie R za prehravani: kopii %d (dekoder bezel pri startu %d) | >5 ms %d (z toho dekoder pri startu %d) | posl: %d us dekoder %x | 19 stav %x prenos %d B | 11 stav %x prenos %d B | 21 %x 2B %x\n",
                      (int)get_ms_clock(), (int)cps_n, (int)cps_d0n, (int)cps_slow, (int)cps_slowd0, (int)cps_s[0], (unsigned)cps_s[1], (unsigned)cps_s[2], (int)cps_s[3], (unsigned)cps_s[4], (int)cps_s[5], (unsigned)cps_s[6], (unsigned)cps_s[7]);
-            a1a_put(c7); }
+            a1a_put(c7);
+            if (cps_cn_ok) {   /* CPS2: snimek spojeni pri 1. blokaci (3 radky, kazdy jeden snprintf) */
+                int m = snprintf(c7, sizeof(c7), "CPS2 beh kanalu 00-0F %x 10-1F %x 20-2F %x | PACK32 08090 %x 08094 %x 08264 %x 08268 %x 08100 %x 08114 %x 08398 %x 082D4 %x\n",
+                                 (unsigned)cps_run[0], (unsigned)cps_run[1], (unsigned)cps_run[2], (unsigned)cps_pk[0], (unsigned)cps_pk[1], (unsigned)cps_pk[2], (unsigned)cps_pk[3], (unsigned)cps_pk[4], (unsigned)cps_pk[5], (unsigned)cps_pk[6], (unsigned)cps_pk[7]);
+                a1a_put(c7); (void)m;
+                static char c8[1100]; int k = snprintf(c8, sizeof(c8), "CPS2 stin C0F05000+:");
+                for (int i = 0; i < 88 && k < (int)sizeof(c8) - 12; i++) k += snprintf(c8 + k, sizeof(c8) - k, " %x", (unsigned)cps_cn[i]);
+                if (k > (int)sizeof(c8) - 2) k = (int)sizeof(c8) - 2;
+                c8[k++] = '\n'; c8[k] = 0; a1a_put(c8);
+            } }
         {   static char c6[2700];   /* FX256 recon retezu e11 + ISR HPTimer DryOS (za sezeni); FX258: + sev L/R a predcasny kick kopie R */
             int m = snprintf(c6, sizeof(c6), "t=%d FX256 HPTimer: ISR zahozeno za sezeni %d (celkem %d) bity %x maska %x | e11 tiche konce %d stare tiky %d (posl. %d us) tiku/snimek max %d | zavod pravy v menu %d",
                      (int)get_ms_clock(), (int)(HPT_DISC - hpt_d0), (int)HPT_DISC, (unsigned)HPT_BITS, (unsigned)HPT_MASK, (int)e11_xs, (int)e11_old, (int)e11_oldage, (int)e11_tkmax, (int)o4_race_tm);
