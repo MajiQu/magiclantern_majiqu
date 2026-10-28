@@ -512,7 +512,10 @@ static volatile int pl_lg_fast = 0;   /* FX298: cil PX6 rozhodnut 1 = A (x5 crop
 static volatile uint32_t pl_xr_ms = 0;   /* FX292 znacka: navrat — od pozadavku (pl_xm_restore) do startu ulohy pl_xmode */
 static volatile uint32_t pl_xm_t = 0, pl_xm_n = 0; static volatile int pl_xm_dark = 0;   /* PX5: displej zhasnut kvuli navratu */ static int pl_xm_orig = 0;   /* PX2: rezim pred 1. prepnutim (1 = 1x3, 2 = 3x3, 0 = jiny) */
 static int pl_kind_of(ser_mlv_t *m) { return !(pl_inf.vcls & 0x20u) ? LVM_NONE : pl_13_fit(m) ? LVM_13 : pl_nat_fit(m) ? LVM_NAT : LVM_NONE; }   /* po pl_head(m); GL5: = lg->kind rezimu, kde hraje */
-static int lv_mode_of(uint32_t r6804) { return fire_tgt13() ? LVM_13 : r6804 == lg_nat.r6804 ? LVM_NAT : LVM_NONE; }   /* GL5: bezici (cileny) rezim LV */
+/* HFR1 (28.10., R9 K2): 3x3 40p (crop_rec jen casovace, 6804 nativni) NENI LV prehravace — nativni cesta PL87 (RD H + 62 r., sady pyramidy) merena jen
+ * ve 24p (okno H3→VD 40p 3,3 ms) ⇒ klip 1080p (i 40p) i galerie se prehraji ve 3x3 24p overenou cestou PX1 (crop_mood_play 2) a po konci navrat (PX5). */
+extern int __attribute__((weak)) crop_mood_hfr(int cfg);
+static int lv_mode_of(uint32_t r6804) { return fire_tgt13() ? LVM_13 : (r6804 == lg_nat.r6804 && !(&crop_mood_hfr && crop_mood_hfr(0))) ? LVM_NAT : LVM_NONE; }   /* GL5: bezici (cileny) rezim LV */
 static int pl_p5_ok(void);   /* P5 */
 static int pl_xm_can(int k) { return &crop_mood_play != 0 && (k == 2 || ((k == 1 || k == 3) && fire_cfg()) || ((k & 0xFF) == 4 && pl_p5_ok())); }   /* PX8: 3 = 1x3 16:9; P5: 4 | preset << 16 = 1x1 */
 /* PX8 (08.10., user: „4.1K neni roztazeno jako nahled LV“): lvfix kresli LCD podle pomeru crop_rec (crop_rec_ratio, FX7/FX62): 16:9 = orez
