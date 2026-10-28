@@ -961,6 +961,17 @@ static void cpx_note(uint32_t wake, uint32_t lock, uint32_t edma, uint32_t post,
     int mi = 0; for (int i = 1; i < 6; i++) if (cpx_w[i].wake + cpx_w[i].lock + cpx_w[i].edma < cpx_w[mi].wake + cpx_w[mi].lock + cpx_w[mi].edma) mi = i;
     if (tot > cpx_w[mi].wake + cpx_w[mi].lock + cpx_w[mi].edma) { cpx_t *e = &cpx_w[mi]; e->t = (uint32_t)get_ms_clock(); e->wake = wake; e->lock = lock; e->edma = (fl & 4u) ? 100000u : edma; e->post = post; e->kaw = cpx_kaw; e->fl = fl; }
 }
+/* CPS1 (28.10., FX370 [M]: prehravani 1x1 — prenos kopie R 0x19→0x11 trval az 62,8 ms (112× > 5 ms) = cela doba dekodu, zavod pravy 149 ⇒ trha prava pulka;
+ * FX343–FX363 vzdy ≤ 3 ms pri stejnem klipu/sade): PASIVNE za prehravani (pml) — dekoder bezel pri startu kopie? a pri 1. probuzeni bez dokonceni
+ * snimek stavu: dekoder MEM(0x31318), kanaly 0x19/0x11 (stav + prenesene B), dekoder 0x21/0x2B. Prenos 0 B = kopie nezacala (prostredek drzi nekdo jiny). */
+static volatile uint32_t cps_n = 0, cps_d0n = 0, cps_slow = 0, cps_slowd0 = 0, cps_s[8];
+static void cps_note(uint32_t d0, uint32_t el)
+{
+    if (el <= 5000u) return;
+    cps_slow++; cps_slowd0 += d0;
+    cps_s[0] = el; cps_s[1] = MEM(0x31318u); cps_s[2] = edmac_get_state(0x19u); cps_s[3] = edmac_get_pointer(0x19u) - edmac_get_address(0x19u);
+    cps_s[4] = edmac_get_state(0x11u); cps_s[5] = edmac_get_pointer(0x11u) - edmac_get_address(0x11u); cps_s[6] = edmac_get_state(0x21u); cps_s[7] = edmac_get_state(0x2Bu);
+}
 /* FX254 KP (18.10. noc): priorita ulohy kopie R ABAB po sezenich a1 O4 — liche sezeni kp_hi 0x15 (nad vsemi ulohami ML 0x16–0x1f, pod compress_task 0x0F),
  * sude kp_lo 0x1a (= FX253). FX252 [M]: EDMAC ≤ 4,9 ms, ale probuzeni ulohy po kicku az 22 ms (> 5 ms u 3–5 % kopii), za REC 4 prave zavody. Na 0x1a bezi
  * menu_task / menu_redraw_task / shoot_task / cls_task / crop_rec cm_overlay (stejna priorita = bez preruseni), nad ni livev_hiprio / focus / audio 0x18,
@@ -1010,10 +1021,15 @@ static void x5cp_task(void)
         if ((RECORDING && !(own && r5_keep)) || !lv || LV_PAUSED || (x5_wm != 3273u && x5_wm != 1636u && !x5_o4(x5_wm)) || t1 - x5cp_req_t > 50000u) { x5cp_stale++; if (own) UnLockEngineResources(r5cp_lk); else edmac_memcpy_res_unlock(); x5cp_busy = 0; continue; }   /* CZ3: + 1799; FX232: za REC jen vlastni kanaly */
         x5cp_flag = 0;
         const uint32_t ts = (uint32_t)get_us_clock();   /* FX252 */
+        const uint32_t cps_d0 = (pml && MEM(0x31318u)) ? 1u : 0u;   /* CPS1 */
         void *r = own ? r5cp_start() : edmac_copy_rectangle_cbr_start((void *)x5cp_dst, (void *)x5cp_src, (int)x5cp_pitch, (int)x5cp_x, 0, (int)x5cp_pitch, (int)x5cp_x, 0, (int)x5cp_w, (int)x5cp_h, x5cp_rcbr, x5cp_wcbr, 0);   /* CZ3: rozteč sady */
         if (r) {
-            uint32_t tw = (uint32_t)get_us_clock();
-            while (!x5cp_flag && (uint32_t)get_us_clock() - tw < 100000u) take_semaphore(x5cp_done, 20);   /* stare „give“ jen probudi smycku */
+            uint32_t tw = (uint32_t)get_us_clock(), sn = 0;
+            if (pml) { cps_n++; cps_d0n += cps_d0; }   /* CPS1 */
+            while (!x5cp_flag && (uint32_t)get_us_clock() - tw < 100000u) {
+                take_semaphore(x5cp_done, 20);   /* stare „give“ jen probudi smycku */
+                if (pml && !x5cp_flag && !sn) { sn = 1; cps_note(cps_d0, (uint32_t)get_us_clock() - ts); }   /* CPS1: 1. probuzeni bez dokonceni */
+            }
             if (!x5cp_flag) { if (own) { AbortEDmac(R5_RCH); AbortEDmac(R5_WCH); } else { AbortEDmac(0x19u); AbortEDmac(0x11u); } x5cp_to++; }
             else { x5cp_n++; if (own) r5cp_n++; }
             if (own) r5cp_cleanup(); else edmac_copy_rectangle_adv_cleanup();
@@ -3858,6 +3874,7 @@ static uint16_t ow_r[16][4], ow_snap[16][4];
  * pyramidy, oken > 2,7 ms, max okna, zasahy / plne vypocty / neshody kontroly + duvody plnych vypoctu (CC1) ⇒ LVR (posl. 12) + BOOTFIX po parech. */
 extern volatile int crop_aclive __attribute__((weak));
 extern volatile int crop_13_h1 __attribute__((weak)), crop_13_h1ab __attribute__((weak));   /* crop_rec F1 (jen do KONFIG) */
+extern volatile int __attribute__((weak)) crop_c560_off; extern volatile uint32_t __attribute__((weak)) crop_c560[4];   /* BLK12: crop_rec paka + citace (popis u deklarace v crop_rec) */
 extern int bitdepth_cfg __attribute__((weak));   /* FX348: crop_rec Bit depth (0 = 14 b, 1..4 = 8/9/10/12 b analog; jen do KONFIG) */
 extern int crop_mood_prev(void) __attribute__((weak));   /* FX348: crop_rec Preview (bity 0–7 cm_fr, 8–15 cm_35p; 3 = Full, 4 / 0 = Centre; jen do KONFIG) */
 extern int sd_overclock __attribute__((weak));   /* FX353 SDU2: sd_uhs preset (0 VYP, 1 160, 2 192, 3 240 MHz zapis; cteni 96 MHz; jen do KONFIG) */
@@ -8105,6 +8122,11 @@ static void rl_write(uint32_t t0)
                      (int)mlvl_bits[0], (int)mlvl_bits[1], mlvl_bits[2] < 5u ? an[mlvl_bits[2]] : -1, (int)mlvl_bits[2], (int)mlvl_bits[3], (int)mlvl_bits[4]);
         rl_app(b, n);
     }
+    if (&crop_c560) {   /* BLK12: C0F08560 za REC 1x3 analog bity (pravidlo 14: citace + readback) */
+        n = snprintf(b, sizeof(b), "BLK12 C0F08560 (1x3 za REC, analog bity): paka off %d | zapisu %d preskoceno %d (kumul.) | pre %x post %x\n",
+                     &crop_c560_off ? (int)crop_c560_off : -1, (int)crop_c560[0], (int)crop_c560[1], (unsigned)crop_c560[2], (unsigned)crop_c560[3]);
+        rl_app(b, n);
+    }
     n = rs1_text(b, sizeof(b)); if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1; rl_app(b, n);   /* FX349 RS1 */
     n = snprintf(b, sizeof(b), "BPP1 RAW hloubka: roztec ch4 klipu %d (posledni %d, SetEDmac(4) %d) => %d b | ld_ok %d\n", (int)sw_p4clip, (int)sw_pitch4, (int)sw_p4n,
                  (int)(sw_p4clip * 8u / 2080u), (int)lvfix_ld_ok);
@@ -8775,7 +8797,7 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     r += snprintf(b + r, n - r, " | F1 HEAD1 1x3 %d r. ABAB min %d (crop_rec) | S9 LAD-OFF nativ, F1b, NAT od apl.", &crop_13_h1 ? crop_13_h1 : -1, &crop_13_h1ab ? crop_13_h1ab : -1);
     if (r > n - 1) r = n - 1;
     {   const int pv = &crop_mood_prev ? crop_mood_prev() : -1;
-        r += snprintf(b + r, n - r, " | FX348 Bit depth cfg %d (0 = 14 b, 4 = 12 b) Preview 3.3K %d 3.5K %d (3 Full, 4/0 Centre)", &bitdepth_cfg ? bitdepth_cfg : -1, pv < 0 ? -1 : pv & 0xFF, pv < 0 ? -1 : (pv >> 8) & 0xFF); }
+        r += snprintf(b + r, n - r, " | FX348 Bit depth cfg %d (0 = 14 b, 4 = 12 b) BLK12 paka %d Preview 3.3K %d 3.5K %d (3 Full, 4/0 Centre)", &bitdepth_cfg ? bitdepth_cfg : -1, &crop_c560_off ? (int)crop_c560_off : -1, pv < 0 ? -1 : pv & 0xFF, pv < 0 ? -1 : (pv >> 8) & 0xFF); }
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX353 SD overclock %d (1 160 / 2 192 / 3 240 MHz zapis, cteni 96 MHz)", &sd_overclock ? sd_overclock : -1);
     if (r > n - 1) r = n - 1;
@@ -11486,6 +11508,7 @@ static void a1a_begin(uint32_t now)
     o4_estale = 0;   /* FX259 */
     for (int q = 0; q < 2; q++) { sm_n[q] = 0; sm_pre[q] = 0; sm_jmp[q] = 0; sm_sh[q] = 0; sm_k3[q] = 0; sm_k8[q] = 0; sm_tex[q] = 0; } sm_jn = 0; memset(sm_j, 0, sizeof(sm_j));   /* FX258 */
     o4_cbr_buf = 0; o4_race_t = 0; o4_race_l = 0; o4_nocp_k = 0; o4_nocp_s = 0; cpx_n = 0; cpx_wmax = 0; cpx_lmax = 0; cpx_emax = 0; cpx_pmax = 0; cpx_w5 = 0; cpx_e5 = 0; cpx_p5 = 0; memset(cpx_w, 0, sizeof(cpx_w));   /* FX252 */
+    cps_n = 0; cps_d0n = 0; cps_slow = 0; cps_slowd0 = 0; memset((void *)cps_s, 0, sizeof(cps_s));   /* CPS1 */
     o4_cpbuf = 0; o4_cpend_buf = 0; o4_race = 0; o4_nocp = 0; o4_mgmin = 0xFFFFFFFFu; o4_mgmax = 0; o4_csmin = 0xFFFFFFFFu; o4_csmax = 0; o4_etmax = 0; o4_eto = 0; o4_ekick = 0; o4_midl = 0;
     o4_rch[0] = o4_rch[1] = 0; o4_rsm[0] = o4_rsm[1] = 0;
     r2_act = 0; r2_tgt = 0; r2_done = 0; r2_wr = 0; r2_ok = 1u; r2_n[0] = r2_n[1] = 0; r2_rd[0] = r2_rd[1] = 0; r2_skip = 0; r2_inv = 0; o4_c4x[0] = o4_c4x[1] = 0;   /* FX187 */
@@ -11830,6 +11853,11 @@ static void o4_log(void)   /* FX188: radky O4 / RAW2 / kopie + PH0 — za STOP a
             if (m > (int)sizeof(c5) - 2) m = (int)sizeof(c5) - 2;
             c5[m++] = '\n'; c5[m] = 0;
             a1a_put(c5); }
+        if (cps_n) {   /* CPS1 */
+            static char c7[300];
+            snprintf(c7, sizeof(c7), "t=%d CPS1 kopie R za prehravani: kopii %d (dekoder bezel pri startu %d) | >5 ms %d (z toho dekoder pri startu %d) | posl: %d us dekoder %x | 19 stav %x prenos %d B | 11 stav %x prenos %d B | 21 %x 2B %x\n",
+                     (int)get_ms_clock(), (int)cps_n, (int)cps_d0n, (int)cps_slow, (int)cps_slowd0, (int)cps_s[0], (unsigned)cps_s[1], (unsigned)cps_s[2], (int)cps_s[3], (unsigned)cps_s[4], (int)cps_s[5], (unsigned)cps_s[6], (unsigned)cps_s[7]);
+            a1a_put(c7); }
         {   static char c6[2700];   /* FX256 recon retezu e11 + ISR HPTimer DryOS (za sezeni); FX258: + sev L/R a predcasny kick kopie R */
             int m = snprintf(c6, sizeof(c6), "t=%d FX256 HPTimer: ISR zahozeno za sezeni %d (celkem %d) bity %x maska %x | e11 tiche konce %d stare tiky %d (posl. %d us) tiku/snimek max %d | zavod pravy v menu %d",
                      (int)get_ms_clock(), (int)(HPT_DISC - hpt_d0), (int)HPT_DISC, (unsigned)HPT_BITS, (unsigned)HPT_MASK, (int)e11_xs, (int)e11_old, (int)e11_oldage, (int)e11_tkmax, (int)o4_race_tm);

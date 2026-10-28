@@ -1603,6 +1603,22 @@ static inline void crop_0815c(void)
     if (OUTPUT_10BIT) EngDrvOutLV(0xc0f0815c, 0x5);
     if (OUTPUT_12BIT) EngDrvOutLV(0xc0f0815c, 0x6);
 }
+/* BLK12 (28.10. [M] user + LVR00–08 FX370): cerveny zavoj v nahledu za REC jen 1x3 12 b (14 b ani 1x1 12 b ne, prehravac klip ukaze cisty).
+ * Jediny rozdil 1x3 vs 1x1 v reg_override_bits = primy zapis C0F08560 = 0x7F6 (1x1 presety 33K/CENTER_Z ho vynechavaji) ⇒ paka: 1 = v 1x3 za REC
+ * nezapisovat (C0F08560 zustane Canonu). Runtime, neuklada se (po zapnuti 0 = puvodni chovani). crop_c560: [0] zapisu [1] preskoceno
+ * [2] pre (bit 31 = platne, nuluje se pri startu klipu) [3] post (readback po zapisu / preskoku); [0]/[1] kumulativne od zapnuti. */
+volatile int __attribute__((used, section(".data"))) crop_c560_off = 0;
+volatile uint32_t crop_c560[4];
+static void __attribute__((noinline)) bits_c560(void)   /* jedna kopie (reg_override_bits je inline v kazdem presetu) */
+{
+    static uint32_t lt = 0; const uint32_t now = (uint32_t)get_ms_clock();
+    if ((int32_t)(now - lt) > 1000) crop_c560[2] = 0;   /* > 1 s bez volani = novy klip */
+    lt = now;
+    if (!crop_c560[2]) crop_c560[2] = *(volatile uint32_t*)0xC0F08560 | 0x80000000u;   /* pre (1. za klip) */
+    if (crop_c560_off) crop_c560[1]++;
+    else { *(volatile uint32_t*)0xC0F08560 = 0x7f6; crop_c560[0]++; }
+    crop_c560[3] = *(volatile uint32_t*)0xC0F08560;   /* post */
+}
 static inline uint32_t reg_override_bits(uint32_t reg, uint32_t old_val)
 {
 
@@ -1610,7 +1626,7 @@ static inline uint32_t reg_override_bits(uint32_t reg, uint32_t old_val)
     if (RECORDING && is_5D3 && bitdepth)
     {
         /* compensates for black level issues with analog gain. Used for both 10 and 12 bit */
-        if (CROP_PRESET_MENU != CROP_PRESET_CENTER_Z && CROP_PRESET_MENU != CROP_PRESET_33K) *(volatile uint32_t*)0xC0F08560 = 0x7f6;
+        if (CROP_PRESET_MENU != CROP_PRESET_CENTER_Z && CROP_PRESET_MENU != CROP_PRESET_33K) bits_c560();   /* BLK12 */
         
         if (OUTPUT_8BIT)
         {
@@ -3858,6 +3874,8 @@ static struct menu_entry cm_menu[] =
             { .name = "Bit depth",    .priv = &cm_ui_bits, .max = 4, .select = cm_bits_select, .update = cm_bits_update, .icon_type = IT_DICE,   /* FX200: seznam 14/12/10/9/8 */
               .choices = CHOICES("14 bit", "12 bit", "10 bit", "9 bit", "8 bit"),
               .help = "Same setting as Movie > Bitdepth (applied while recording)." },   /* CM6 */
+            { .name = "12b black test", .priv = (int *)&crop_c560_off, .max = 1, .choices = CHOICES("OFF", "ON"),   /* BLK12 test */
+              .help = "TEST: ON = 1x3 REC at 12/10 bit without the C0F08560 black write (red veil test). Not saved.", },
             { .name = "Dual ISO",     .priv = &cm_ui_diso, .max = 3, .select = cm_diso_select, .update = cm_diso_update, .icon_type = IT_DICE,   /* FX201: jedna polozka */
               .choices = CHOICES("OFF", "Clean preview", "Always dual", "Stock"),
               .help = "Dual ISO (alternate ISO every 2 rows). Clean preview: one ISO in LiveView, dual only while recording.",
