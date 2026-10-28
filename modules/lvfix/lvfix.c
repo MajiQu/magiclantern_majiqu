@@ -13916,7 +13916,9 @@ static const struct lvfix_dbg_item dbg_items[] = {
       &lvfix_bootdly, 3, 0, dch_dly, DBG_GRP_TEST, 0, 0, 0 },
 };
 static const struct lvfix_dbg lvfix_dbg_v1 = { LVFIX_DBG_VER, (int)COUNT(dbg_items), dbg_items, dbg_changed };
-const struct lvfix_dbg *lvfix_get_dbg(int ver) { return ver == LVFIX_DBG_VER && !lvfix_blocked ? &lvfix_dbg_v1 : 0; }
+/* REL2a (28.10.): debug kit pritomen (lvdbg si vyzadal rozhrani) ⇒ ostatni moduly ukazi sve testovaci polozky menu (lvplay); bez lvdbg = release. */
+volatile int lvfix_dbgkit = 0;
+const struct lvfix_dbg *lvfix_get_dbg(int ver) { if (ver != LVFIX_DBG_VER || lvfix_blocked) return 0; lvfix_dbgkit = 1; return &lvfix_dbg_v1; }
 /* MOD61: obalky hooku (mereni casu v okne STOP→START) */
 static void sslt_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; hk_calls[0]++; sslt_hook_b(regs, stack, pc); }
 static void engio_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return;

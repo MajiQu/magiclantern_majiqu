@@ -3107,6 +3107,9 @@ static MENU_SELECT_FUNC(pl_play_sel)
     pl_gal_start = 0; pl_req = 1; snprintf(pl_stat, sizeof(pl_stat), "starting...");
     gui_stop_menu();
 }
+/* REL2a (28.10.): testovaci polozky (srovnavaci paky, CPU, A/B testy diody) jen s debug kitem (lvdbg ⇒ lvfix_dbgkit); bez nej skryte = release. */
+extern volatile int __attribute__((weak)) lvfix_dbgkit;
+static MENU_UPDATE_FUNC(pl_dbg_upd) { entry->shidden = !(&lvfix_dbgkit && lvfix_dbgkit); }
 static struct menu_entry lvplay_menu[] = {
     { .name = "1x3 MLV player", .select = menu_open_submenu, .update = pl_menu_upd,
       .help = "Plays 1x3 and 1080p MLV clips. LiveView switches to the clip's mode and back after playback.",
@@ -3120,12 +3123,12 @@ static struct menu_entry lvplay_menu[] = {
         { .name = "Mute",   .priv = &pl_mute, .max = 1, .choices = CHOICES("OFF", "ON"), .help = "Mutes the player until you unmute it (kept after power off).", .help2 = "During playback: the Creative photo button (above RATE, BGMT 0x23)." },
         { .name = "Sound",  .priv = &pl_snd, .max = 5, .choices = CHOICES("OFF", "1", "2", "3", "4", "5"), .help = "Clip sound (mlv_snd) through the speaker, or headphones when connected.", .help2 = "Real time speed only. Volume 1-5 (5 = Canon playback level)." },
         { .name = "Loop",   .priv = &pl_loop, .max = 1, .choices = CHOICES("OFF", "ON"), .help = "OFF: stops on the last frame (SET = play again)." },
-        { .name = "Fast switching", .priv = &spd_on, .max = 1, .choices = CHOICES("OFF", "ON"), .help = "ON: skips waits that are not needed when switching modes.", .help2 = "OFF: same as before (FX290). For comparison only, not saved." },
+        { .name = "Fast switching", .priv = &spd_on, .update = pl_dbg_upd, .max = 1, .choices = CHOICES("OFF", "ON"), .help = "ON: skips waits that are not needed when switching modes.", .help2 = "OFF: same as before (FX290). For comparison only, not saved." },
         { .name = "SD clock",  .priv = &pl_sdclk, .max = 2, .choices = CHOICES("160 MHz (OC)", "96 MHz playback", "TEST 160 alt"), .help = "Reading .M00 from SD at 160 MHz causes errors (1-3 s recovery each).", .help2 = "96 MHz only during playback, back to 160 MHz for recording." },
-        { .name = "CPU usage", .priv = &show_cpu_usage_flag, .max = 3, .choices = CHOICES("OFF", "Percentage", "Busy tasks (ABS)", "Busy tasks (REL)"), .help = "Same as Debug > Show CPU usage." },
-        { .name = "A/B tick (power-off test)", .priv = &pl_ko_tick, .max = 3, .choices = CHOICES("normal", "off (nothing)", "no SD watchdog", "no step+draw"),
+        { .name = "CPU usage", .priv = &show_cpu_usage_flag, .update = pl_dbg_upd, .max = 3, .choices = CHOICES("OFF", "Percentage", "Busy tasks (ABS)", "Busy tasks (REL)"), .help = "Same as Debug > Show CPU usage." },
+        { .name = "A/B tick (power-off test)", .priv = &pl_ko_tick, .update = pl_dbg_upd, .max = 3, .choices = CHOICES("normal", "off (nothing)", "no SD watchdog", "no step+draw"),
           .help = "TEST for the red LED after power off: what lvplay does 10x/s outside playback.", .help2 = "normal = as before. off/no step: the player does not work." },
-        { .name = "A/B keys (power-off test)", .priv = &pl_ko_keys, .max = 1, .choices = CHOICES("normal", "off"),
+        { .name = "A/B keys (power-off test)", .priv = &pl_ko_keys, .update = pl_dbg_upd, .max = 1, .choices = CHOICES("normal", "off"),
           .help = "TEST for the red LED after power off: lvplay key handlers return at once." },
         { .name = "OSD",      .priv = &pl_osd, .max = 2, .choices = CHOICES("auto hide", "basic", "+ help"), .help = "INFO during playback cycles: basic, + help, auto hide.", .help2 = "Auto hide: bars show on any key or pause, fade after 2.5 s, hide after 4 s." },
         MENU_EOL } },
