@@ -11,6 +11,12 @@ static void menu_nav_help_open(void* priv, int delta)
     menu_help_go_to_label("Magic Lantern menu", 0);
 }
 
+/* KIB MNU2: About rovnou na stranu 1 (stranka verze z menuhelp.c) — bez ML/doc by menu_help_go_to_label ukazal „Help files not found“ */
+static void menu_help_about(void* priv, int delta)
+{
+    menu_help_go_to_page(1);
+}
+
 static MENU_UPDATE_FUNC(user_guide_display)
 {
     MENU_SET_VALUE("");
@@ -140,7 +146,7 @@ static struct menu_entry help_menus[] = {
     },
     {
         .name = "About Magic Lantern",
-        .select = menu_help_go_to_label,
+        .select = menu_help_about,
     },
 };
 

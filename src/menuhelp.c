@@ -100,9 +100,9 @@ void menu_help_show_page(int page)
 {
     menu_help_active = 1;
     
-#ifndef CONFIG_RELEASE_BUILD
+    /* KIB MNU2 (user 28.10.): Help → About = presne byvala stranka „development snapshot“ (verze, build, autor) i v release;
+     * vypnute je jen denni okno pri 1. otevreni menu (CONFIG_RELEASE_BUILD, menu.c beta_should_warn) */
     if (page == 1) { draw_beta_warning(); return; } // display this instead of the main About page
-#endif
 
     if (page == 0) { draw_404_page(); return; } // help page not found
     if (page == -1) { draw_help_not_installed_page(); return; } // help page not found

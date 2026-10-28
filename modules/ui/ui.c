@@ -31,7 +31,6 @@
 #include <property.h>
 #include <propvalues.h>
 #include <tasks.h>
-#include <version.h>             /* MNU1: build_version / build_id / build_date / build_user (About) */
 #include "../lvfix/lvfix_api.h"   /* CL2 brana zapisu na kartu (fio_ok) */
 extern const struct lvfix_api *lvfix_get_api(int ver) __attribute__((weak));
 
@@ -191,40 +190,6 @@ static struct menu_entry rb_menu[] = {
     },
 };
 
-/* MNU1 (user 28.10.: info ze stranky „development snapshot“ do menu): Help → About — jen cteni retezcu jadra (version.c, 5D3_123.sym)
- * a build tagu tohoto modulu; zadny soubor, zadna akce. */
-static MENU_UPDATE_FUNC(ab_ver_upd)
-{
-    /* build_version = "KIB.v1.0.5D3123" ⇒ "v1.0" (bez prefixu a modelu) */
-    const char *s = build_version; char v[16]; int k = 0;
-    if (s[0] == 'K' && s[1] == 'I' && s[2] == 'B' && s[3] == '.') s += 4;
-    while (s[k] && k < (int)sizeof(v) - 1 && !(s[k] == '.' && s[k + 1] == '5' && s[k + 2] == 'D')) { v[k] = s[k]; k++; }
-    v[k] = 0;
-    MENU_SET_VALUE("%s for 5D3 1.2.3", v);
-}
-static MENU_UPDATE_FUNC(ab_mod_upd)  { MENU_SET_VALUE("%s", UI_BUILD); }
-static MENU_UPDATE_FUNC(ab_core_upd) { MENU_SET_VALUE("%s", build_id); }
-static MENU_UPDATE_FUNC(ab_date_upd) { MENU_SET_VALUE("%s", build_date); }
-static MENU_UPDATE_FUNC(ab_user_upd) { MENU_SET_VALUE("%s", build_user); }
-static struct menu_entry ab_menu[] = {
-    {
-        .name     = "About THE KING IS BACK",
-        .select   = menu_open_submenu,
-        .help     = "Version, build and credits of this Magic Lantern build.",
-        .children = (struct menu_entry[]) {
-            { .name = "THE KING IS BACK", .update = ab_ver_upd,  .icon_type = IT_ALWAYS_ON, .help = "Release version (ML core)." },
-            { .name = "Modules",          .update = ab_mod_upd,  .icon_type = IT_ALWAYS_ON, .help = "Build tag of the modules (the same tag is in the logs).", .help2 = "Tell it when reporting a problem." },
-            { .name = "Core",             .update = ab_core_upd, .icon_type = IT_ALWAYS_ON, .help = "Build tag of the ML core (autoexec.bin)." },
-            { .name = "Built on",         .update = ab_date_upd, .icon_type = IT_ALWAYS_ON, .help = "Build date of the ML core." },
-            { .name = "Made by",          .update = ab_user_upd, .icon_type = IT_ALWAYS_ON, .help = "Built on the work of the Magic Lantern community." },
-            { .name = "Special thanks",   .icon_type = IT_ALWAYS_ON,
-              .help  = "a1ex, g3gg0, Danne, asintes, Bilal, Ilia3101, names_are_hard, dfort, nanomad...",
-              .help2 = "Full list on the boot screen. And the whole Magic Lantern community." },
-            MENU_EOL
-        },
-    },
-};
-
 static struct menu_entry ui_menu[] = {
     {
         .name    = "Canon 16:9 bars",
@@ -266,7 +231,6 @@ static unsigned int ui_init(void)
     ui_log("init");
     menu_add("Overlay", ui_menu, COUNT(ui_menu));
     menu_add("Display", rb_menu, COUNT(rb_menu));   /* RB1; MNU1: z Movie do Display (jas LCD) */
-    menu_add("Help", ab_menu, COUNT(ab_menu));      /* MNU1 */
     return 0;
 }
 

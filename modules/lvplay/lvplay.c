@@ -3110,8 +3110,11 @@ static MENU_SELECT_FUNC(pl_play_sel)
 /* REL2a (28.10.) + MNU1: testovaci polozky (srovnavaci paky, CPU, A/B testy diody, SD takt) jen s debug kitem (lvdbg ⇒ lvfix_dbgkit); bez nej skryte = release. */
 extern volatile int __attribute__((weak)) lvfix_dbgkit;
 static MENU_UPDATE_FUNC(pl_dbg_upd) { entry->shidden = !(&lvfix_dbgkit && lvfix_dbgkit); }
+/* MNU2 (user 28.10.: „player menu je pro vyvoj, ne pro uzivatele; ukazat jen s explicitnim nastavenim, ne v Movie“): cele menu v Debug, jen s debug kitem.
+ * Uzivatel prehrava tlacitkem PLAY (lvplay.playbtn vychozi 1 = MLV player) a galerie lupou — bez menu. */
+static MENU_UPDATE_FUNC(pl_top_upd) { pl_dbg_upd(entry, info); pl_menu_upd(entry, info); }
 static struct menu_entry lvplay_menu[] = {
-    { .name = "1x3 MLV player", .select = menu_open_submenu, .update = pl_menu_upd,
+    { .name = "1x3 MLV player", .select = menu_open_submenu, .update = pl_top_upd,
       .help = "Plays 1x3 and 1080p MLV clips. LiveView switches to the clip's mode and back after playback.",
       .help2 = "SET pause, <> frame (hold = fast), ^v / top dial clip, rear dial +-5 s, INFO, Q, RATE, trash delete, MENU/PLAY exit.",
       .children = (struct menu_entry[]) {
@@ -3228,7 +3231,7 @@ static unsigned int lvplay_init(void)
     lf =&lvfix_get_api ? lvfix_get_api(LVFIX_API_VER) : 0;
     if (lf) { ps = lf->ps; lf->set_client(&pl_client); }
     else printf("lvplay: lvfix chybi (nebo jina verze API) => prehravac neaktivni\n");
-    menu_add("Movie", lvplay_menu, COUNT(lvplay_menu));
+    menu_add("Debug", lvplay_menu, COUNT(lvplay_menu));   /* MNU2: z Movie, jen s debug kitem */
     {   /* PK1: efektivni konfigurace A/B do BOOTFIX (procesni pravidlo 4) — 1 radek pri startu */
         FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
         if (f) { char b[96]; int n = snprintf(b, sizeof(b), "PK1 lvplay A/B | tick %d keys %d | lvfix %s | t %d ms\n", pl_ko_tick, pl_ko_keys, lf ? "ok" : "chybi", (int)get_ms_clock());   /* FX360: cas initu (osa startu) */
