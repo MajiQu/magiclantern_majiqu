@@ -2,7 +2,7 @@
  * lvfix — SAMOSTATNY MODUL OPRAVY 1x3 NAHLEDU (2026-09-27), vyrobeny z cam_dump LVFIX3
  * (= FIRE B1527 lean: cela scena, ~23 fps, HW desqueeze, cerne pruhy) BEZ diagnostiky:
  *   - zadny zaznam konzole, zadny RAW dump (vyzkumne sondy cam_dump odstraneny 05.10.2026)
- *   - prepinac v menu Movie -> "1x3 LV fix"; OFF = pasivni (nativni asintes_orig)
+ *   - prepinac "1x3 LV fix" v Debug -> 1x3 debug -> Settings (jen s lvdbg); OFF = pasivni (nativni asintes_orig)
  *   - pojistka: je-li nacten cam_dump (ma tutez opravu), lvfix se NEaktivuje (dvoji hooky)
  * Puvodni hlavicka cam_dump nize.
  *
@@ -13607,13 +13607,6 @@ int get_global_draw(void);
 static CONFIG_INT("lvfix.cbars", cbars_mode, 1);
  
 /* PL57: geometrie pruhu po prvnim nalezu (konec horniho / zacatek dolniho) ⇒ hlidat i castecne prekresleni */
-/* PL63 — CANON 16:9 LISTY PRES PALETU (bez ulohy, bez prebarvovani pixelu). PL57–61: uloha lvfix_cbars (10 ms) rozbijela REC
- * (ASSERT mlv_lite.c:2828), PL62 bez ni REC OK. CBAR00/01: v LV s Global Draw OFF pouzivaji indexy 02 (03000000) a 2D (03370000)
- * VYHRADNE lisy (24480 = 68 r. x 360, 2880 = 8 r. x 360) ⇒ jen v teto situaci prepnout 02/2D v palete na 00000000 (pruhledna),
- * jinak (menu ML/Canon, Global Draw ON, prehravac, boot screen) vratit. Kontrola v rl_task (100 ms), ZA REC NIC (paleta zustava). */
-static CONFIG_INT("lvfix.cpal", cpal_mode, 1);   /* 0 = Canon, 1 = skryt pri Global Draw OFF */
-  static uint32_t cpal_n = 0;
-static MENU_UPDATE_FUNC(cpal_upd) { MENU_SET_RINFO("set %d", (int)cpal_n); }   /* kolikrat paleta prepsana (Canon ji vraci?) */
 
 #include "lvfix_m0.inc"   /* M0 pasivni zaznamnik rezimu (06.10.) */
 /* DBG OSD (08.10., user: vypisy debug na obrazovku) — z rl_task 2×/s v 1x3/nativ LV mimo menu/prehravac/uvodni obrazovku.
@@ -13798,16 +13791,14 @@ static void zapis_info(char *b, int n)
     else snprintf(b, n, "to%d br%d zh%d", (int)sw_to, (int)sw_low, (int)hd_skip);
 }
 static void zapis_act(void) { lvfix_zapis(0, 1); }
-static MENU_UPDATE_FUNC(lvfix_menu_upd)
+static void lvfix_info(char *b, int n)   /* LVFIX_MOD2: selhani instalace hooku (0 = OK); jinak stin E0C (MOD45/46) + citace prepnuti */
 {
-    if (lvfix_blocked) { MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Neaktivni: nacten cam_dump (ma tutez opravu). Vypni cam_dump v Modules."); return; }
-    /* LVFIX_MOD2: modul nema logy ⇒ selhani instalace hooku ukazat v menu (0 = OK) */
     if (sslt_ret || engio_ret || edo_ret || rov_ret || sed_ret || ssd_ret || pya_gr_ret || pya_aw_ret)
-        MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Hook chyba: sslt=%d engio=%d edo=%d rov=%d sed=%d ssd=%d gr=%d aw=%d",
-            (int)sslt_ret, (int)engio_ret, (int)edo_ret, (int)rov_ret, (int)sed_ret, (int)ssd_ret, pya_gr_ret, pya_aw_ret);
+        snprintf(b, n, "HOOK ERR s%d e%d d%d r%d sd%d ss%d g%d a%d", (int)sslt_ret, (int)engio_ret, (int)edo_ret, (int)rov_ret,
+                 (int)sed_ret, (int)ssd_ret, pya_gr_ret, pya_aw_ret);
     else
-        MENU_SET_RINFO("E0C %x s%d/%d to%d br%d zh%d", (unsigned)shamem_read(0xC0F30E0Cu), (int)arb_sub, (int)arb_seen,
-                       (int)sw_to, (int)sw_low, (int)hd_skip);   /* MOD46: E0C prvni (displej orizne konec) */   /* MOD45: stin (MEM cte 0) */
+        snprintf(b, n, "E0C %x s%d/%d to%d br%d zh%d", (unsigned)shamem_read(0xC0F30E0Cu), (int)arb_sub, (int)arb_seen,
+                 (int)sw_to, (int)sw_low, (int)hd_skip);
 }
 static void e2_info(char *b, int n)   /* PLAY2b: stav testu primo v menu (lvdbg) */
 {
@@ -13818,65 +13809,6 @@ static void hw_info(char *b, int n)
     if (hw_bad) snprintf(b, n, "BAD %x lv%d", (unsigned)hw_bad_h, (int)hw_bad_lv);
     else snprintf(b, n, "ok %d | g%d a%d h%d", (int)hw_checks, (int)dg_calls, (int)dg_aborts, dg_ret);
 }
-/* DBG (08.10.): testy a diagnostika presunuty do modulu lvdbg (menu Debug → „1x3 debug“); tady jen uzivatelske polozky. */
-static struct menu_entry lvfix_menu[] = {
-    {
-        .name    = "1x3 boot screen",
-        .priv    = &bs_on,
-        .max     = 1,
-        .choices = CHOICES("OFF", "ON"),
-        .help    = "Black loading screen after power on until the 1x3 preview is ready (auto LV restart if it starts broken).",
-        .help2   = "Problems are logged to ML/LOGS/BOOTFIX.TXT.",
-    },
-    {
-        .name    = "1x3 EEKO crop patch",
-        .priv    = &eekocrop_cfg,
-        .max     = 1,
-        .choices = CHOICES("OFF", "ON"),
-        .help    = "ON: clean 16:9/2.46 preview (Canon LCD path patched). OFF: Canon LCD path untouched (bars). Applies after a power cycle.",
-        .help2   = "Leave ON (OFF only for troubleshooting).",
-    },
-    {
-        .name    = "1x3 16:9 preview",
-        .priv    = &fit169,
-        .max     = 1,
-        .choices = CHOICES("Wide + lines", "Fit record"),
-        .help    = "Fit record: the 4.1K 16:9 preview shows exactly the recorded width (1360) over the full screen width.",
-        .help2   = "Wide + lines: ~20 px more per side + record lines. Applies after an LV restart (mode switch / power cycle).",
-    },
-    {
-        .name    = "1x3 16:9 record lines",
-        .priv    = &rl_on,
-        .max     = 1,
-        .help    = "In the 1x3 16:9 preview: two vertical lines where the recorded frame ends (the preview shows ~20 px more per side).",
-    },
-    {
-        .name    = "Canon 16:9 bars",
-        .priv    = &cpal_mode,
-        .max     = 1,
-        .update  = cpal_upd,
-        .choices = CHOICES("Canon", "Hide (Global Draw OFF)"),
-        .help    = "Hide Canon 16:9 bars in LiveView when Global Draw is OFF (palette only, no task).",
-        .help2   = "Bars come back with Global Draw ON, in menus and in playback.",
-    },
-    {
-        .name    = "Console log to card",   /* CON1 (FX199) */
-        .priv    = &con_on,
-        .max     = 1,
-        .choices = CHOICES("OFF", "ON"),
-        .help    = "Saves the ML console text to ML/LOGS/CONSOLE.TXT when it pops up, and once 20 s after power on (max 4x).",
-        .help2   = "Never writes after the power switch or during REC (waits until REC ends). OFF = nothing written.",
-    },
-    {
-        .name    = "1x3 LV fix",
-        .priv    = &lvfix_cfg,
-        .max     = 1,
-        .update  = lvfix_menu_upd,
-        .choices = CHOICES("OFF (asintes_orig)", "ON (FIRE)"),
-        .help    = "1x3 preview fix (whole scene, desqueezed). OFF = original asintes preview.",
-        .help2   = "After a change restart LiveView (playback and back) to apply it fully.",
-    },
-};
 /* ═══ DBG TABULKA pro lvdbg (lvfix_dbg.h). persist 1 = prepinace DBG (uklada lvdbg, bez lvdbg 0 = release),
  * persist 0 = vlastni promenne / konfigurace lvfix (testy, jako drive v menu Movie). */
 static const char *const dch_osd[] = { "OFF", "Basic", "Detail" };
@@ -13885,6 +13817,8 @@ static const char *const dch_e2[]  = { "OFF", "ON (2 s z pameti, posun)" };
 static const char *const dch_m15[] = { "OFF", "ON (vicenas. expozice)" };
 static const char *const dch_wdt[] = { "OFF", "ON (za 8 s rozbije)" };
 static const char *const dch_dly[] = { "OFF", "1 s", "2 s", "3 s" };
+static const char *const dch_fix[] = { "OFF (asintes_orig)", "ON (FIRE)" };
+static const char *const dch_fit[] = { "Wide + lines", "Fit record" };
 static void dbg_changed(void) { }   /* hlidac karty se doinstaluje z rl_task (po hacich lvfix) */
 static const struct lvfix_dbg_item dbg_items[] = {
     { "Log to card",              "All lvfix logs on the card (BOOTFIX.TXT, LVR, FIOGRD...). OFF = nothing written by lvfix.", "Master switch: the checks below write only when this is ON.",
@@ -13935,6 +13869,20 @@ static const struct lvfix_dbg_item dbg_items[] = {
       &dg_on, 1, 0, 0, DBG_GRP_TEST, 0, 0, hw_info },
     { "1x3 start delay",          "After power on, LiveView first runs natively; the 1x3 fix starts after this delay.", "Test against rare crashes right after power on.",
       &lvfix_bootdly, 3, 0, dch_dly, DBG_GRP_TEST, 0, 0, 0 },
+    /* MNU1 (user 28.10. „uklidit nase polozky“): prepinace lvfix drive v menu Movie — vychozi hodnoty jsou rozhodnute (ON / Fit record),
+     * menit jen pri hledani chyb ⇒ jen s debug kitem; hodnoty dal v lvfix.cfg (ML uklada celou konfiguraci modulu). */
+    { "1x3 LV fix",               "1x3 preview fix (whole scene, desqueezed). OFF = original asintes preview.", "After a change restart LiveView (playback and back) to apply it fully.",
+      &lvfix_cfg, 1, 0, dch_fix, DBG_GRP_SET, 0, 0, lvfix_info },
+    { "1x3 EEKO crop patch",      "ON: clean 16:9/2.46 preview (Canon LCD path patched). OFF: Canon LCD path untouched (bars). Applies after a power cycle.", "Leave ON (OFF only for troubleshooting).",
+      &eekocrop_cfg, 1, 0, 0, DBG_GRP_SET, 0, 0, 0 },
+    { "1x3 boot screen",          "Black loading screen after power on until the 1x3 preview is ready (auto LV restart if it starts broken).", "Problems are logged to ML/LOGS/BOOTFIX.TXT.",
+      &bs_on, 1, 0, 0, DBG_GRP_SET, 0, 0, 0 },
+    { "1x3 16:9 preview",         "Fit record: the 4.1K 16:9 preview shows exactly the recorded width (1360) over the full screen width.", "Wide + lines: ~20 px more per side + record lines. Applies after an LV restart (mode switch / power cycle).",
+      &fit169, 1, 0, dch_fit, DBG_GRP_SET, 0, 0, 0 },
+    { "1x3 16:9 record lines",    "In the 1x3 16:9 preview (Wide + lines): two vertical lines where the recorded frame ends.", 0,
+      &rl_on, 1, 0, 0, DBG_GRP_SET, 0, 0, 0 },
+    { "Console log to card",      "Saves the ML console text to ML/LOGS/CONSOLE.TXT when it pops up, and once 20 s after power on (max 4x).", "Never writes after the power switch or during REC (waits until REC ends). OFF = nothing written.",
+      &con_on, 1, 0, 0, DBG_GRP_SET, 0, 0, 0 },
 };
 static const struct lvfix_dbg lvfix_dbg_v1 = { LVFIX_DBG_VER, (int)COUNT(dbg_items), dbg_items, dbg_changed };
 /* REL2a (28.10.): debug kit pritomen (lvdbg si vyzadal rozhrani) ⇒ ostatni moduly ukazi sve testovaci polozky menu (lvplay); bez lvdbg = release. */
@@ -13990,7 +13938,6 @@ static unsigned int cam_dump_init(void)
         task_create("lvfix_boot", 0x1d, 0x1000, bs_task, 0); }   /* PL42: hned pri nacteni modulu; PL46 diag hacky */
     {   void *bb = fio_malloc(1440u * 100u + 64u);   /* PL40: cerna plocha pro DMA mazani pruhu (UYVY 0) */
         if (bb) { bars_blk = (uint8_t *)((((uint32_t)bb + 31u) & ~31u) | 0x40000000u); memset(bars_blk, 0, 1440u * 100u); } }
-    menu_add("Movie", lvfix_menu, COUNT(lvfix_menu));   /* lvfix: prepinac (Movie, vedle crop_rec) */
     task_create("lvfix_rlog", 0x1f, 0x2000, rl_task, 0);   /* MOD49: 15 s REC log. FX75 (10.10.): 4 kB ⇒ 12 kB, FX76: 8 kB (retezy max ~3,5 kB; setrit haldu) — v rl_task bezi i tick prehravace (pl_tick)
                                                             * a tick autotestu (lvtest t0_tick 588 B + cteni hlavicek klipu + FIO); FX74 T2 ⇒ ML „stack overflow“ (tskmon, free < 256) */
     for (int m = module_get_next_loaded(-1); m >= 0; m = module_get_next_loaded(m)) {

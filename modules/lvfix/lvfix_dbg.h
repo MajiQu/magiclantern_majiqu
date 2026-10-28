@@ -10,7 +10,7 @@
 
 #define LVFIX_DBG_VER 1
 
-enum { DBG_GRP_CHECK = 0, DBG_GRP_SCREEN = 1, DBG_GRP_TEST = 2, DBG_GRP_N };
+enum { DBG_GRP_CHECK = 0, DBG_GRP_SCREEN = 1, DBG_GRP_TEST = 2, DBG_GRP_SET = 3, DBG_GRP_N };   /* SET = MNU1: prepinace lvfix z menu Movie */
 
 struct lvfix_dbg_item {
     const char *name;

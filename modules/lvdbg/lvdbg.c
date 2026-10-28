@@ -4,7 +4,7 @@
  * User 08.10.: „detailnejsi debug, moznost zapnout specificke kontroly, vypisy na obrazovku; cele menu schovat za modul —
  * kdyz se modul vypne, z nabidky moznost zmizi.“ ⇒ modul = prepinac release/debug:
  *   bez lvdbg  — lvfix bezi jako RELEASE (vsechny prepinace DBG 0: zadne logy na kartu, vypisy, hlidace, OSD),
- *   s lvdbg    — menu Debug → „1x3 debug“ (Checks & logs / Screen / Tests), hodnoty ulozene v konfiguraci lvdbg
+ *   s lvdbg    — menu Debug → „1x3 debug“ (Settings / Checks & logs / Screen / Tests), hodnoty ulozene v konfiguraci lvdbg
  *                (prvni spusteni = vychozi hodnoty z lvfix, tj. dosavadni chovani dev buildu).
  * Polozky definuje lvfix (lvfix_dbg.h, tabulka dbg_items) ⇒ nova kontrola = 1 radek v lvfix, lvdbg se nemeni.
  * Zadna uloha, zadne hacky; jen menu. UI anglicky, komentare cesky. ⚠️ ML snprintf umi jen %d %x %08x %s.
@@ -77,12 +77,14 @@ static MENU_UPDATE_FUNC(top_upd)
     else MENU_SET_RINFO("%s", LVDBG_BUILD);
 }
 
-static const char *grp_name[DBG_GRP_N] = { "Checks & logs", "Screen", "Tests" };
+static const char *grp_name[DBG_GRP_N] = { "Checks & logs", "Screen", "Tests", "Settings" };
 static const char *grp_help[DBG_GRP_N] = {
     "Passive checks and logs to the card (all OFF without this module).",
     "Live debug text on the LiveView screen.",
     "1x3 tests and experiments (moved here from the Movie menu).",
+    "lvfix switches (moved here from the Movie menu). Leave at default: ON / Fit record.",
 };
+static const int grp_order[DBG_GRP_N] = { DBG_GRP_SET, DBG_GRP_CHECK, DBG_GRP_SCREEN, DBG_GRP_TEST };   /* MNU1: Settings nahore */
 static struct menu_entry grp_entries[DBG_GRP_N + 1];
 static struct menu_entry lvdbg_menu[] = {
     {
@@ -99,7 +101,7 @@ static struct menu_entry lvdbg_menu[] = {
 static int build_menu(void)
 {
     int ng = 0;
-    for (int g = 0; g < DBG_GRP_N; g++) {
+    for (int gi = 0; gi < DBG_GRP_N; gi++) { const int g = grp_order[gi];
         int c = 0; for (int i = 0; i < D->n; i++) if (D->items[i].group == g) c++;
         if (!c) continue;
         struct menu_entry *ch = malloc(sizeof(struct menu_entry) * (c + 1));
