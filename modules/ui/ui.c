@@ -77,9 +77,11 @@ static int rb_on = 0, rb_lvl = 0, rb_boot = 0;   /* zvyseno nami / uroven pred z
 static int rb_up = 0, rb_down = 0, rb_fix = 0;   /* citace: zvyseni, navraty po REC, navrat po startu */
 static int rb_tgt(int lvl) { return rb_mode >= 3 ? 7 : (lvl + rb_mode > 7 ? 7 : lvl + rb_mode); }
 PROP_HANDLER(PROP_LCD_BRIGHTNESS_MODE) { rb_lcdmode = (int)buf[0]; }   /* jen ulozit */
+static void fc_key_step(void);
 static unsigned int rb_tick(unsigned int ctx)
 {
     if (ml_shutdown_requested || (&lvfix_pwr_ev && lvfix_pwr_ev)) return CBR_RET_CONTINUE;
+    fc_key_step();   /* KEY2 */
     const uint32_t now = (uint32_t)get_ms_clock();
     const int rec = RECORDING ? 1 : 0, lvl = backlight_level;
     static int prev = -1; static uint32_t edge = 0;
@@ -97,6 +99,36 @@ static unsigned int rb_tick(unsigned int ctx)
     if (!rec) { rb_user = lvl; return CBR_RET_CONTINUE; }
     if (rb_mode && rb_lcdmode == 1 && (int32_t)(now - edge) >= 700 && rb_tgt(lvl) > lvl) { rb_lvl = lvl; set_backlight_level(rb_tgt(lvl)); rb_on = 1; rb_up++; }
     return CBR_RET_CONTINUE;
+}
+
+/* KEY2 (user 27.10.: „* = custom (False color)“; research_2026_10_27_noc R5): * = MPU spinac 10 ⇒ GUI udalost typu 0, param 0x10 stisk /
+ * 0x11 uvolneni [R, NEZMERENO — overi KEY1 v BOOTFIX; kdyby byla hypoteza 9/10 prohozena, FC prepne vyber AF bodu]. V LV bez Canon
+ * dialogu (liveview_display_idle), mimo ML menu a REC: stisk jen nastavi priznak (pravidlo 4), obe udalosti spolkne; prepnuti v rb_tick.
+ * False color kresli ML jen s Global Draw ⇒ zapnuti FC s GD VYP zapne GD v LiveView, vypnuti FC tlacitkem ho zase vypne. */
+#define KEY_STAR_PRESS   0x10
+#define KEY_STAR_UNPRESS 0x11
+extern int falsecolor_draw;
+extern int kib_global_draw_lv(int on);
+extern int liveview_display_idle(void);
+extern void redraw(void);
+static volatile int fc_req = 0;
+static int fc_gd_on = 0;   /* GD v LV zapnulo tlacitko (pri vypnuti FC ho vratit) */
+static unsigned int key_raw(unsigned int ctx)
+{
+    const struct event *e = (const struct event *)ctx;
+    if (!e || e->type != 0 || (e->param != KEY_STAR_PRESS && e->param != KEY_STAR_UNPRESS)) return 1;
+    if (ml_shutdown_requested || (&lvfix_pwr_ev && lvfix_pwr_ev)) return 1;
+    if (!lv || gui_menu_shown() || RECORDING || !liveview_display_idle()) return 1;
+    if (e->param == KEY_STAR_PRESS) fc_req = 1;
+    return 0;
+}
+static void fc_key_step(void)   /* rb_tick (CBR_SHOOT_TASK) */
+{
+    if (!fc_req) return;
+    fc_req = 0;
+    if (!falsecolor_draw) { fc_gd_on = (kib_global_draw_lv(1) & 1) ? 0 : 1; falsecolor_draw = 1; }
+    else { falsecolor_draw = 0; if (fc_gd_on) { kib_global_draw_lv(0); fc_gd_on = 0; } }
+    redraw();
 }
 
 static void ui_log(const char *what)
@@ -239,7 +271,8 @@ MODULE_INFO_START()
 MODULE_INFO_END()
 
 MODULE_CBRS_START()
-    MODULE_CBR(CBR_SHOOT_TASK, rb_tick, 0)   /* RB1 */
+    MODULE_CBR(CBR_KEYPRESS_RAW, key_raw, 0)  /* KEY2: tlacitko * = False color */
+    MODULE_CBR(CBR_SHOOT_TASK, rb_tick, 0)   /* RB1 + KEY2 */
 MODULE_CBRS_END()
 
 MODULE_PROPHANDLERS_START()

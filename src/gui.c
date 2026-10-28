@@ -100,6 +100,12 @@ struct gui_main_struct {
 
 extern struct gui_main_struct gui_main_struct;
 
+
+/* KIB KEY1: kruh GUI udalosti (export pro lvfix) */
+struct kib_ev { int ms, type, param, obj, arg; };
+struct kib_ev kib_evr[64];
+volatile uint32_t kib_evn = 0;
+
 void ml_gui_main_task()
 {
     struct event * event = NULL;
@@ -121,6 +127,14 @@ void ml_gui_main_task()
 
         if (event == NULL) {
             continue;
+        }
+
+        /* KIB KEY1 (research_2026_10_27_noc R5): kruh poslednich 64 GUI udalosti VSECH typu (moduly vidi jen typ 0) — jen ulozeni
+         * do RAM (pravidlo 4: v GUI uloze nic tezkeho); vypis dela lvfix pri otevreni ML menu (jen s debug kitem) */
+        {
+            struct kib_ev * k = &kib_evr[kib_evn & 63];
+            k->ms = get_ms_clock(); k->type = event->type; k->param = event->param; k->obj = (int)event->obj; k->arg = event->arg;
+            kib_evn++;
         }
 
         index = event->type;

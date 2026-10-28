@@ -3215,6 +3215,15 @@ static volatile uint32_t gd1_sn = 0, gd1_sgd = 0, gd1_sset = 0, gd1_szsr = 0, gd
 extern volatile uint32_t __attribute__((weak)) mlvl_gd[6];   /* FX299: mlv_lite [0] should_preview dotazu, [1] vraceno 0 hradlem, [2] Framing kresleno, [3] cropmarks z lvfix, [4] kill GD za REC, [5] Frozen LV vynechan */
 extern volatile int __attribute__((weak)) crop_cm_2kp_v;    /* FX299: crop_rec volba Preview 2K (0 Full K5 / 1 1:1) */
 static void gd1_tick(uint32_t now);   /* FX299 (definice u lvfix_native_preview) */
+static void kib_ov_tick(uint32_t now);   /* KIB FC0/HG1/KEY1 (definice u dbg_osd_step) */
+extern volatile int kib_pwr_off __attribute__((weak));              /* KIB jadro (falsecolor.c) */
+extern volatile uint32_t kib_fc[] __attribute__((weak));            /* FC0: kresleni, us posl, us max, zapisy palety, vsync ok, vsync timeout */
+extern volatile uint32_t kib_hg[] __attribute__((weak));            /* HG1: rup pokusu, uspechu, zmen bufferu, ms zmeny, adresa, CBR */
+struct kib_ev { int ms, type, param, obj, arg; };
+extern struct kib_ev kib_evr[] __attribute__((weak));               /* KEY1: kruh 64 GUI udalosti vsech typu (gui.c) */
+extern volatile uint32_t kib_evn __attribute__((weak));
+extern int falsecolor_draw, falsecolor_palette, hist_draw;
+extern int falsecolor_rate __attribute__((weak));
 static void ob_tick(uint32_t now);    /* FX302 R4 (definice u lvfix_native_preview) */
 static void fx297_tick(uint32_t now);   /* FX297: znacky E1/E2 (definice za fire_healthy) */
 volatile int lvfix_a1cover = 0;   /* FX296: kryt plati ⇒ lvplay / bs_end nemazou BMP do pruhledna (lvplay: weak extern) */
@@ -3228,6 +3237,7 @@ static void x5at_tick(void)   /* rl_task (m0_tick) */
     a1a_tick((uint32_t)get_ms_clock());   /* FX170 */
     a1c_tick((uint32_t)get_ms_clock());   /* FX296 */
     gd1_tick((uint32_t)get_ms_clock());   /* FX299 GD1 */
+    kib_ov_tick((uint32_t)get_ms_clock());   /* KIB FC0/HG1/KEY1 */
     ob_tick((uint32_t)get_ms_clock());   /* FX302 R4 */
     fx297_tick((uint32_t)get_ms_clock());   /* FX297 */
     x5_sess_log((uint32_t)get_ms_clock());   /* FX168 */
@@ -9024,6 +9034,7 @@ static void fx_pwr_enter(int p)
      * a vypnutim); s „1x3 LV fix“ VYP vypnuti projde, EEKO patch vyvracen (FX80 A/B). Jako pl_fast_stop u prehravace: od vypinace Canon dostane
      * svuj vlastni LV (zadne substituce), zadne cekani, zadne FIO. Plati do restartu. */
     fx_pwr_ev = (uint32_t)p; lvfix_pwr_ev = 1u;   /* FX319 */
+    if (&kib_pwr_off) kib_pwr_off = 1;     /* KIB: jadro od ted nezapisuje paletu FC (pravidlo 1); jen zapis promenne */
     a1o_on = 0;   /* FX153: osa a1 vypnout (jen priznak; a1o_ev navic hlida fx_pwr_ev) */
     a1_fast = 0; a1w_act = 0; a1w_on = 0;   /* FX154: jen priznaky */
     a1_v1 = 0;                              /* FX155: jen priznak */
@@ -13609,6 +13620,66 @@ static CONFIG_INT("lvfix.cbars", cbars_mode, 1);
 /* PL57: geometrie pruhu po prvnim nalezu (konec horniho / zacatek dolniho) ⇒ hlidat i castecne prekresleni */
 
 #include "lvfix_m0.inc"   /* M0 pasivni zaznamnik rezimu (06.10.) */
+/* KIB FC0 / HG1 / KEY1 (28.10., research_2026_10_27_noc R2/R5 + project_TODO_GD_ON_histogram): pasivni zapis citacu jadra, nic nemeni.
+ * FC0: radek za 10 s, kdyz kresli False color (strop 20). HG1: 28 s po zapnuti histogramu (0→1) radek s osou 30 s z ht (lcd sn/s, menu, fz)
+ * + citace raw (strop 4). KEY1: pri otevreni ML menu nove GUI udalosti z kruhu jadra, 16 na radek (strop 12 radku). Zapis jen fio_append. */
+static void kib_ov_tick(uint32_t now)
+{
+    static uint32_t fc_t = 0, fc_l = 0, f0[6], hg_t = 0, hg_l = 0, h0[6], key_l = 0, key_n = 0;
+    static int hg_prev = 0, menu_prev = 0;
+    if (fx_pwr_ev || !&kib_fc || !&kib_hg || !&kib_evr || !&kib_evn) return;
+    static char b[1100];
+    /* FC0 */
+    if (falsecolor_draw && lv && !gui_menu_shown()) {
+        if (!fc_t) { fc_t = now | 1u; for (int i = 0; i < 6; i++) f0[i] = kib_fc[i]; kib_fc[2] = 0; }
+        else if ((int32_t)(now - fc_t) >= 10000 && fc_l < 20u) {
+            const uint32_t ms = now - fc_t, n = kib_fc[0] - f0[0];
+            const int r = snprintf(b, sizeof(b), "t=%d FC0 %s: paleta %d obnova %d | kresleni %d za %d ms (x10/s %d) | us posl %d max %d | zapisy palety %d | vsync ok %d timeout %d | gd %d\n",
+                                   (int)now, LVFIX_BUILD, falsecolor_palette, &falsecolor_rate ? falsecolor_rate : -1, (int)n, (int)ms, (int)(n * 10000u / ms),
+                                   (int)kib_fc[1], (int)kib_fc[2], (int)(kib_fc[3] - f0[3]), (int)(kib_fc[4] - f0[4]), (int)(kib_fc[5] - f0[5]), get_global_draw());
+            FILE *f = fio_append("ML/LOGS/BOOTFIX.TXT");
+            if (f) { FIO_WriteFile(f, b, (size_t)(r < (int)sizeof(b) ? r : (int)sizeof(b) - 1)); FIO_CloseFile(f); fc_l++; }
+            fc_t = now | 1u; for (int i = 0; i < 6; i++) f0[i] = kib_fc[i]; kib_fc[2] = 0;
+        }
+    } else fc_t = 0;
+    /* HG1 */
+    const int h = hist_draw ? 1 : 0;
+    if (h && !hg_prev && lv && !hg_t && hg_l < 4u) { hg_t = now | 1u; for (int i = 0; i < 6; i++) h0[i] = kib_hg[i]; }
+    hg_prev = h;
+    if (hg_t && (int32_t)(now - hg_t) >= 28000) {
+        int r = snprintf(b, sizeof(b), "t=%d HG1 %s: histogram ON v t=%d | raw_update_params +%d ok +%d | raw_lv_buffer zmen +%d posl t=%d adr %x | CBR_RAW_INFO_UPDATE +%d | hist %d gd %d | osa s od ON:lcd/menu/fz",
+                         (int)now, LVFIX_BUILD, (int)hg_t, (int)(kib_hg[0] - h0[0]), (int)(kib_hg[1] - h0[1]), (int)(kib_hg[2] - h0[2]), (int)kib_hg[3], (unsigned)kib_hg[4],
+                         (int)(kib_hg[5] - h0[5]), h, get_global_draw());
+        const uint32_t nn = ht_n < HT_N ? ht_n : HT_N;
+        for (uint32_t j = ht_n - nn; j < ht_n && r < (int)sizeof(b) - 24; j++) {
+            const ht_t *e = &ht[j % HT_N];
+            r += snprintf(b + r, sizeof(b) - r, " %d:%d/%d/%d", (int)((int32_t)(e->t - hg_t) / 1000), (int)e->lcd, (int)e->menu, (int)e->fz);
+        }
+        r += snprintf(b + r, sizeof(b) - r, "\n");
+        FILE *f = fio_append("ML/LOGS/BOOTFIX.TXT");
+        if (f) { FIO_WriteFile(f, b, (size_t)(r < (int)sizeof(b) ? r : (int)sizeof(b) - 1)); FIO_CloseFile(f); }
+        hg_t = 0; hg_l++;
+    }
+    /* KEY1 */
+    const int m = gui_menu_shown() ? 1 : 0;
+    if (m && !menu_prev && key_l < 12u) {
+        const uint32_t e1 = kib_evn; uint32_t e0 = key_n;
+        if (e1 - e0 > 64u) e0 = e1 - 64u;
+        while (e0 < e1 && key_l < 12u) {
+            int r = snprintf(b, sizeof(b), "t=%d KEY1 %s: udalosti %d..%d (ms pred menu:typ:param:arg)", (int)now, LVFIX_BUILD, (int)e0, (int)e1 - 1);
+            for (int c = 0; c < 16 && e0 < e1; c++, e0++) {
+                const struct kib_ev *k = &kib_evr[e0 & 63u];
+                r += snprintf(b + r, sizeof(b) - r, " %d:%d:%x:%x", (int)(now - (uint32_t)k->ms), k->type, k->param, k->arg);
+            }
+            r += snprintf(b + r, sizeof(b) - r, "\n");
+            FILE *f = fio_append("ML/LOGS/BOOTFIX.TXT");
+            if (f) { FIO_WriteFile(f, b, (size_t)(r < (int)sizeof(b) ? r : (int)sizeof(b) - 1)); FIO_CloseFile(f); }
+            key_l++;
+        }
+        key_n = e1;
+    }
+    menu_prev = m;
+}
 /* DBG OSD (08.10., user: vypisy debug na obrazovku) — z rl_task 2×/s v 1x3/nativ LV mimo menu/prehravac/uvodni obrazovku.
  * Zdroj = posledni sekunda osy ht (CL8/FX36/FX37) + hlidace Shrek/latence. Jen BMP text vlevo nahore, zadny zapis na kartu. */
 static void dbg_osd_step(uint32_t now)

@@ -17,6 +17,7 @@ static CONFIG_INT( "crop.enable", crop_enabled, 0);  // index of crop file
 static CONFIG_INT( "crop.index", crop_index, 0); // index of crop file
 static CONFIG_INT( "crop.movieonly", cropmark_movieonly, 0);
 static CONFIG_INT("crop.playback", cropmarks_play, 0);
+static CONFIG_INT("crop.border", cropmarks_border, 0);   /* KIB GD2 (user 28.10.): sedy 1 px okraj oblasti zaznamu volitelny, vychozi VYP */
 
 static int cropmark_cache_dirty = 1;
 static int crop_dirty = 0; // redraw cropmarks after some time (unit: 0.1s)
@@ -199,6 +200,13 @@ static struct menu_entry cropmarks_menu[] = {
                 .priv = &cropmarks_play, 
                 .max = 1,
                 .help = "You may also have cropmarks in Playback mode.",
+            },
+            {
+                .name = "Record frame",
+                .priv = &cropmarks_border,
+                .max = 1,
+                .help = "Thin gray line around the recorded area (Global Draw ON).",
+                .help2 = "Shown after the next redraw (close the menu).",
             },
             MENU_EOL
         },
@@ -537,7 +545,9 @@ static void FAST default_movie_cropmarks()
             {
                 /* default cropmarks are black */
                 /* border pixels should be brighter, to be visible in dark */
-                int border = (x > x1-2 && x < x2+2 && y > y1-2 && y < y2+2);
+                /* KIB GD2 (user 27.10.: „tenky ramecek kolem celeho obrazu“ pri GD ON = tento okraj; s GD1 je obdelnik cely nas nahled)
+                 * ⇒ jen s volbou Cropmarks → Record frame (vychozi VYP) */
+                int border = cropmarks_border && (x > x1-2 && x < x2+2 && y > y1-2 && y < y2+2);
                 newcolor = border ? COLOR_GRAY(70) : COLOR_BLACK;
             }
             

@@ -16,6 +16,8 @@ void falsecolor_palette_preview(int x, int y);
 extern uint8_t *false_colour[256];
 extern int falsecolor_draw;
 extern int falsecolor_palette;
+extern int falsecolor_rate;        /* KIB FC1: obnova 0 = 1/4, 1 = 1/2, 2 = kazda smycka (mimo REC) */
+int falsecolor_div(void);          /* KIB FC1: kreslit kazdou N-tou smycku zebra */
 
 MENU_UPDATE_FUNC(falsecolor_display);
 

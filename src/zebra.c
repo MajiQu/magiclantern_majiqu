@@ -405,6 +405,14 @@ PROP_HANDLER(PROP_LCD_POSITION)
 /* from powersave.c */
 extern int idle_globaldraw_disable;
 
+/* KIB KEY2 (ui.mo, tlacitko *): zapnout/vypnout Global Draw v LiveView (bit 1), vraci predchozi hodnotu; jen zapis promenne */
+int kib_global_draw_lv(int on)
+{
+    const int prev = global_draw;
+    global_draw = on ? (global_draw | 1) : (global_draw & ~1);
+    return prev;
+}
+
 int get_global_draw() // menu setting, or off if 
 {
 #ifdef FEATURE_GLOBAL_DRAW
@@ -2994,11 +3002,20 @@ struct menu_entry zebra_menus[] = {
             {
                 .name = "Palette      ",
                 .priv = &falsecolor_palette,
-                .max = 5,
+                .max = 7,
                 .icon_type = IT_DICE,
-                .choices = CHOICES("Marshall", "SmallHD", "50-55%", "67-72%", "Banding detection", "GreenScreen"),
+                .choices = CHOICES("ARRI", "ARRI overlay", "Marshall", "SmallHD", "50-55%", "67-72%", "Banding detection", "GreenScreen"),
                 .update = falsecolor_display_palette,
-                .help = "False color palettes for exposure, banding, green screen...",
+                .help = "ARRI: purple/blue = black clip, green 38-42%, pink 52-56% (skin), yellow/red = white clip.",
+                .help2 = "ARRI: the rest gray. ARRI overlay: the rest shows the normal image.",
+            },
+            {
+                .name = "Refresh",
+                .priv = &falsecolor_rate,
+                .max = 2,
+                .choices = CHOICES("1/4 (ML)", "1/2", "Every frame"),
+                .help = "How often false color is redrawn outside REC. Faster = smoother, more CPU.",
+                .help2 = "During REC always 1/4.",
             },
             MENU_EOL
         }
@@ -4135,7 +4152,7 @@ livev_hipriority_task( void* unused )
             #ifdef FEATURE_FALSE_COLOR
             if (falsecolor_draw)
             {
-                if (k % 4 == 0)
+                if (k % falsecolor_div() == 0)   /* KIB FC1: ML 4 ⇒ volba Refresh (za REC vzdy 4) */
                     BMP_LOCK( if (lv) draw_false_downsampled(); )
             }
             else

@@ -675,6 +675,10 @@ static void raw_lv_free_buffer()
 }
 
 /* requires raw_sem */
+/* KIB HG1 (TODO GD ON histogram zamrzne, pasivni, log lvfix): [0] raw_update_params pokusu, [1] uspechu, [2] zmen raw_lv_buffer,
+ * [3] ms posledni zmeny, [4] nova adresa, [5] CBR_RAW_INFO_UPDATE */
+volatile uint32_t kib_hg[6];
+
 static void raw_lv_realloc_buffer()
 {
     int width, height;
@@ -796,7 +800,11 @@ int raw_update_params_work()
         #endif
 
         #ifdef CONFIG_EDMAC_RAW_SLURP
-        raw_lv_realloc_buffer();
+        {
+            void * const old = raw_lv_buffer;   /* KIB HG1: zmeni realokace buffer pod bezicim slurpem? (histogram zamrzne, hypoteza H1) */
+            raw_lv_realloc_buffer();
+            if (raw_lv_buffer != old) { kib_hg[2]++; kib_hg[3] = get_ms_clock(); kib_hg[4] = (uint32_t)raw_lv_buffer; }
+        }
         #endif
 
         raw_info.buffer = raw_get_default_lv_buffer();
@@ -1251,7 +1259,8 @@ static int raw_update_params_once()
     int ans = 0;
     take_semaphore(raw_sem, 0);
     ans = raw_update_params_work();
-    if (ans) module_exec_cbr(CBR_RAW_INFO_UPDATE);
+    kib_hg[0]++; if (ans) kib_hg[1]++;
+    if (ans) { kib_hg[5]++; module_exec_cbr(CBR_RAW_INFO_UPDATE); }
     give_semaphore(raw_sem);
     return ans;
 }
@@ -2773,7 +2782,11 @@ static void raw_lv_enable()
 #endif
 
 #ifdef CONFIG_EDMAC_RAW_SLURP
-    raw_lv_realloc_buffer();
+    {
+        void * const old = raw_lv_buffer;   /* KIB HG1 */
+        raw_lv_realloc_buffer();
+        if (raw_lv_buffer != old) { kib_hg[2]++; kib_hg[3] = get_ms_clock(); kib_hg[4] = (uint32_t)raw_lv_buffer; }
+    }
 #endif
 }
 
