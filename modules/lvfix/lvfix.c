@@ -10399,13 +10399,16 @@ static void e2_hook_in(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* engio:
         if ((s2 & 0xE0000000u) == 0x40000000u && hi < 0x5F000000u && hi > s2) { src = s2; inf.off1b = (hr_step - 1u) * inf.xb; hr_n++; }
         else hr_skip++;
     }
-    if (src && og2_on && hg == &hg_nat) {   /* OG2: zivy RAW open gate / anam. fullres — radek j vstupu IN-A = RAW og2_r0 + 3j; geometrie Shreku/developu/LCD nativni (H + 62 r.) */
-        const uint32_t p = og2_pitch, rows = inf.yb + 1u;
-        const uint32_t s2 = (uint32_t)((int32_t)src + og2_r0 * (int32_t)p + (og2_k == 1u ? og2_c0 : 0));
-        const uint32_t span = ((rows - 1u) * 3u + 1u) * p + 1024u;   /* nejvzdalenejsi cteny bajt (OG: posledni r. konci 10 374 B od zacatku) */
+    if (src && og2_on && hg == &hg_nat) {   /* OG2: zivy RAW open gate / anam. fullres; geometrie Shreku/developu/LCD nativni (H + 62 r.) */
+        const uint32_t p = og2_pitch, rows = inf.yb + 1u, ctr = (og2_k == 1u && og2_en == 2) ? 1u : 0u;
+        /* Full: radek j vstupu IN-A = RAW og2_r0 + 3j (+ og2_c0 B jen OG); Centre (jen OG): stred 1:1 plochy — RAW sl. 1920..3999 (3360 B), r. 1322..2671
+         * (nativ aktivni stred 1111,5 / 672,5 ↔ RAW 3035,5 / 1994,5; sude ⇒ parita CFA), krok 1 */
+        const uint32_t s2 = ctr ? src + 1322u * p + 3360u : (uint32_t)((int32_t)src + og2_r0 * (int32_t)p + (og2_k == 1u ? og2_c0 : 0));
+        const uint32_t span = ctr ? (rows - 1u) * p + 3640u : ((rows - 1u) * 3u + 1u) * p + 1024u;   /* nejvzdalenejsi cteny bajt od s2 */
         if (p && rows > 1u && s2 >= 0x40001000u && s2 < 0x60000000u && span < 0x60000000u - s2) {   /* jako X5A: cteni jen v RAM (necachovany alias) */
             src = s2; e2_src = s2; og2_rdok++;
-            if (og2_k == 1u) {   /* OGF: 259 dlazdic po 14 B se skokem 28 B + posledni 14 B = 3640 B (2080 px) na radek; dalsi o 3 RAW r.: off3 = 3·10388 − (259·42 + 14) = 20 272 */
+            if (ctr) inf.off1b = p - 3640u;   /* 6748 B = zbytek radku RAW; xb 3640 (2080 px) */
+            else if (og2_k == 1u) {   /* OGF: 259 dlazdic po 14 B se skokem 28 B + posledni 14 B = 3640 B (2080 px) na radek; dalsi o 3 RAW r.: off3 = 3·10388 − (259·42 + 14) = 20 272 */
                 inf.xa = 14u; inf.xn = 259u; inf.off2a = 28u; inf.off2b = 28u; inf.xb = 14u; inf.ya = 0u; inf.yb = 0u;
                 inf.yn = rows - 1u; inf.off1a = 0u; inf.off1b = 0u; inf.off3 = 3u * p - (259u * 42u + 14u);
             } else inf.off1b = 2u * p;   /* AF: plne radky 3640 B, krok 3 (DC2 tvar) */
@@ -14266,6 +14269,7 @@ static const char *const dch_dly[] = { "OFF", "1 s", "2 s", "3 s" };
 static const char *const dch_fix[] = { "OFF (asintes_orig)", "ON (FIRE)" };
 static const char *const dch_fit[] = { "Wide + lines", "Fit record" };
 static void dbg_changed(void) { }   /* hlidac karty se doinstaluje z rl_task (po hacich lvfix) */
+static const char * const og2_choices[] = { "OFF", "Full", "Centre" };   /* OG2 paka */
 static const struct lvfix_dbg_item dbg_items[] = {
     { "Log to card",              "All lvfix logs on the card (BOOTFIX.TXT, LVR, FIOGRD...). OFF = nothing written by lvfix.", "Master switch: the checks below write only when this is ON.",
       &dbg_v[DBG_LOG], 1, 1, 0, DBG_GRP_CHECK, 1, 0, 0 },
@@ -14327,8 +14331,8 @@ static const struct lvfix_dbg_item dbg_items[] = {
       &fit169, 1, 0, dch_fit, DBG_GRP_SET, 0, 0, 0 },
     { "1x3 16:9 record lines",    "In the 1x3 16:9 preview (Wide + lines): two vertical lines where the recorded frame ends.", 0,
       &rl_on, 1, 0, 0, DBG_GRP_SET, 0, 0, 0 },
-    { "Open gate preview (test)", "OG2: live preview of Full-res LiveView (open gate) / anamorphic fullres from RAM (native 1080p path), outside REC only.", "During REC: Canon preview (OG4). OFF = Canon preview.",
-      (int *)&og2_en, 1, 0, 0, DBG_GRP_TEST, 0, 0, 0 },
+    { "Open gate preview (test)", "OG2: live preview of Full-res LiveView (open gate) / anamorphic fullres from RAM (native 1080p path), outside REC only.", "Full = whole frame 1/3. Centre = open gate centre 1:1 (anamorphic: same as Full). During REC: Canon preview (OG4).",
+      (int *)&og2_en, 2, 0, og2_choices, DBG_GRP_TEST, 0, 0, 0 },
     { "Console log to card",      "Saves the ML console text to ML/LOGS/CONSOLE.TXT when it pops up, and once 20 s after power on (max 4x).", "Never writes after the power switch or during REC (waits until REC ends). OFF = nothing written.",
       &con_on, 1, 0, 0, DBG_GRP_SET, 0, 0, 0 },
 };

@@ -1,5 +1,5 @@
 /* ═══ OG2 (29.10.2026, dev/og2 — memory research_2026_10_29_open_gate/OG2_PLAN_NAHLED_ZA_REC.md, SYNTEZA §3) — NAHLED OPEN GATE / ANAM. FULLRES Z RAM ═══
- * Paka og2_en (Debug → „Open gate preview (test)“, vychozi 0 = chovani FX395_OG1). Mechanismus = HW cesta prehravace v nativu (LVM_NAT [M PL87/DC2]: TB port 2 → IN-A,
+ * Paka og2_en (Debug → „Open gate preview (test)“: 0 OFF = chovani FX395_OG1, 1 Full = cely zaber ⅓, 2 Centre = stred open gate 1:1 plochym RD; anam. fullres 2 = 1). Mechanismus = HW cesta prehravace v nativu (LVM_NAT [M PL87/DC2]: TB port 2 → IN-A,
  * nativni 1080p sada Canonu — crop_rec FULLRES / anamorph_fullres meni jen 6800/6804/casovace/HEAD3/4, ne 38xxx [K crop_rec.c]) se ZIVYM zdrojem raw_info.buffer
  * (SRM, OG1) jako a1 v x5 [M FX165–FX170: SV_LIVE | SV_NO_CH4AB, nekonecny proud, uklid bez reinit LV H_NOREINIT]. Radek j vstupu IN-A = RAW r0 + 3j (r0 −24: nativ
  * aktivni r. 28 ↔ RAW 60; sude ⇒ parita CFA). Open gate: 260 dlazdic po 14 B (8 px) se skokem 28 B (16 px) = ⅓ vodorovne (G8 tvar [M FX160]), posun −518 B (−296 px:
