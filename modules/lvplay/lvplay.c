@@ -117,7 +117,7 @@ static const struct lv_geo * volatile lg = &lg_13;
 static void pl_set_lg(const struct lv_geo *g) { lg = g; if (lf) lf->hw_mode(g->kind); }
 
 /* ── seznam klipu na CF (PL74: dynamicky, kapacita ×2, ~330 B/klip) ── */
-typedef struct ser_mlv_s { char path[48]; uint32_t size, ts, span; uint16_t xr, yr; uint32_t vcls, nv, voff[32], vsz[32]; uint8_t mk, inf_ok, inf_bpp, inf_d, inf_mo, inf_h, inf_mi; uint16_t inf_y; uint32_t inf_nfr, inf_fps1k; } ser_mlv_t;   /* FX288: inf_* = hlavicka (1 nactena, 2 nejde) pro dolni listu galerie */   /* PL74: mk = oznaceni v galerii (jde se seznamem pri razeni) */
+typedef struct ser_mlv_s { char path[48]; uint32_t size, ts, span; uint16_t xr, yr; uint32_t vcls, nv, voff[32], vsz[32]; uint8_t mk, inf_ok, inf_bpp, inf_d, inf_mo, inf_h, inf_mi; uint16_t inf_y, inf_rw; uint32_t inf_nfr, inf_fps1k; } ser_mlv_t;   /* 2K32: inf_rw = sirka RAW bufferu zaznamu (RAWI; 0 = neznama) — 1x1 vs 3x3 se stejnymi rozmery */   /* FX288: inf_* = hlavicka (1 nactena, 2 nejde) pro dolni listu galerie */   /* PL74: mk = oznaceni v galerii (jde se seznamem pri razeni) */
 #define SER_MLV_N 4096   /* PL74: jen pojistka */
 static ser_mlv_t *ser_mlv = 0; static int ser_nmlv = 0, ser_mlv_cap = 0, ser_mlv_total = 0;   /* total = vsech .MLV na karte */
 static int ser_mlv_grow(void)   /* PL74: kapacita ×2 (od 64); pri nedostatku pameti 0 ⇒ seznam drzi nejnovejsi (puvodni chovani) */
@@ -148,7 +148,7 @@ static void ser_mlv_scan(void)
             else { for (int i = 0; i < ser_nmlv; i++) if (ser_mlv[i].ts < ff.timestamp && (slot < 0 || ser_mlv[i].ts < ser_mlv[slot].ts)) slot = i; }
             if (slot < 0) continue;
             snprintf(ser_mlv[slot].path, sizeof(ser_mlv[slot].path), "%s%s", dir, ff.name);
-            ser_mlv[slot].size = ff.size; ser_mlv[slot].ts = ff.timestamp; ser_mlv[slot].span = 0; ser_mlv[slot].mk = 0; ser_mlv[slot].xr = ser_mlv[slot].yr = 0; ser_mlv[slot].inf_ok = 0;
+            ser_mlv[slot].size = ff.size; ser_mlv[slot].ts = ff.timestamp; ser_mlv[slot].span = 0; ser_mlv[slot].mk = 0; ser_mlv[slot].xr = ser_mlv[slot].yr = 0; ser_mlv[slot].inf_ok = 0; ser_mlv[slot].inf_rw = 0;
         } while (FIO_FindNextEx(e, &ff) == 0);
         FIO_FindClose(e);
     } while (FIO_FindNextEx(d, &fd) == 0);
@@ -461,7 +461,7 @@ static int pl_head(ser_mlv_t *m)
         int whole = fo + bs <= (uint32_t)got;
         if (!memcmp(h, "MLVI", 4) && whole) { pl_inf.vcls = *(uint16_t *)(h + 32); pl_inf.nfr = *(uint32_t *)(h + 36);
             if (*(uint32_t *)(h + 44) && *(uint32_t *)(h + 48)) { pl_inf.fpsn = *(uint32_t *)(h + 44); pl_inf.fpsd = *(uint32_t *)(h + 48); } }
-        if (!memcmp(h, "RAWI", 4) && whole) { m->xr = *(uint16_t *)(h + 16); m->yr = *(uint16_t *)(h + 18); pl_inf.bpp = *(uint32_t *)(h + 44); pl_inf.rh = *(uint32_t *)(h + 28); pl_inf.rw = *(uint32_t *)(h + 32); pl_inf.rp = *(uint32_t *)(h + 36);   /* PLAY1: RAW buffer zaznamu */ pl_inf.black = *(uint32_t *)(h + 48); pl_inf.white = *(uint32_t *)(h + 52); pl_inf.ay1 = *(uint32_t *)(h + 72); }   /* FX302: RAWI raw_info.active_area.y1 (horni OB pruh zaznamu) */
+        if (!memcmp(h, "RAWI", 4) && whole) { m->xr = *(uint16_t *)(h + 16); m->yr = *(uint16_t *)(h + 18); pl_inf.bpp = *(uint32_t *)(h + 44); pl_inf.rh = *(uint32_t *)(h + 28); pl_inf.rw = *(uint32_t *)(h + 32); m->inf_rw = (uint16_t)pl_inf.rw; pl_inf.rp = *(uint32_t *)(h + 36);   /* PLAY1: RAW buffer zaznamu; 2K32: i do seznamu (galerie, .THM) */ pl_inf.black = *(uint32_t *)(h + 48); pl_inf.white = *(uint32_t *)(h + 52); pl_inf.ay1 = *(uint32_t *)(h + 72); }   /* FX302: RAWI raw_info.active_area.y1 (horni OB pruh zaznamu) */
         if (!memcmp(h, "EXPO", 4) && whole) { pl_inf.iso = *(uint32_t *)(h + 20); pl_inf.shut_us = *(uint32_t *)(h + 32); }
         if (!memcmp(h, "LENS", 4) && whole) { pl_inf.focal = *(uint16_t *)(h + 16); pl_inf.apert = *(uint16_t *)(h + 20); memcpy(pl_inf.lens, h + 32, 32); pl_inf.lens[32] = 0; }
         if (!memcmp(h, "RTCI", 4) && whole) { pl_inf.mi = *(uint16_t *)(h + 18); pl_inf.h = *(uint16_t *)(h + 20); pl_inf.d = *(uint16_t *)(h + 22); pl_inf.mo = *(uint16_t *)(h + 24) + 1u; pl_inf.y = *(uint16_t *)(h + 26) + 1900u; }
@@ -1138,6 +1138,7 @@ static int gal_thm_load(ser_mlv_t *m, uint8_t *stg)   /* PLT4 ⇒ stg (nekesovan
     uint32_t h[8]; int ok = pl_fread(f, h, sizeof(h)) == (int)sizeof(h) && h[0] == GAL_MAG_BIG && h[1] == m->size && h[2] == m->ts && h[3] == GT_SZ;
     if (ok) ok = FIO_ReadFile(f, (void *)((uint32_t)stg | 0x40000000u), GT_SZ) == (int)GT_SZ;
     if (ok && !m->xr) { m->xr = (uint16_t)h[4]; m->yr = (uint16_t)(h[4] >> 16); }
+    if (ok && !m->inf_rw) m->inf_rw = (uint16_t)(h[5] >> 16);   /* 2K32 */
     if (ok) { gal_l_flag = h[5]; gal_l_st = h[6]; gal_l_st2 = h[7]; }
     FIO_CloseFile(f); return ok ? (h[5] & 1u ? 2 : 1) : 0;   /* GL2: 2 = v cache, ale nevalidni */
 }
@@ -1145,7 +1146,7 @@ static void gal_thm_save(ser_mlv_t *m, uint8_t *stg)
 {
     char fn[40]; gal_thm_name(fn, sizeof(fn), m->path); FIO_CreateDirectory("ML/DATA");
     FILE *f = FIO_CreateFile(fn); if (!f) return;
-    uint32_t h[8] = { GAL_MAG_BIG, m->size, m->ts, GT_SZ, (uint32_t)m->xr | (uint32_t)m->yr << 16, gal_valid() ? 0u : 1u, gal_s_avg | gal_s_max << 16, gal_s_min | (gal_s_sat > 0xFFFFu ? 0xFFFFu : gal_s_sat) << 16 };
+    uint32_t h[8] = { GAL_MAG_BIG, m->size, m->ts, GT_SZ, (uint32_t)m->xr | (uint32_t)m->yr << 16, (gal_valid() ? 0u : 1u) | (uint32_t)m->inf_rw << 16, gal_s_avg | gal_s_max << 16, gal_s_min | (gal_s_sat > 0xFFFFu ? 0xFFFFu : gal_s_sat) << 16 };
     FIO_WriteFile(f, h, sizeof(h)); FIO_WriteFile(f, (void *)((uint32_t)stg | 0x40000000u), GT_SZ); FIO_CloseFile(f);
 }
 static volatile uint32_t gal_gen_n = 0, gal_cache_n = 0, gal_ms = 0, gal_play_n = 0, gal_t_clear = 0, gal_t_load = 0, gal_t_blit = 0, gal_t_gen = 0;
@@ -1172,6 +1173,7 @@ static int gal_th3_load(ser_mlv_t *m, uint8_t *stg)
     uint32_t h[8]; int ok = pl_fread(f, h, sizeof(h)) == (int)sizeof(h) && h[0] == GAL_MAG_SMALL && h[1] == m->size && h[2] == m->ts && h[3] == GT3_SZ;
     if (ok) ok = FIO_ReadFile(f, (void *)((uint32_t)stg | 0x40000000u), GT3_SZ) == (int)GT3_SZ;
     if (ok && !m->xr) { m->xr = (uint16_t)h[4]; m->yr = (uint16_t)(h[4] >> 16); }
+    if (ok && !m->inf_rw) m->inf_rw = (uint16_t)(h[5] >> 16);   /* 2K32 */
     if (ok) { gal_l_flag = h[5]; gal_l_st = h[6]; gal_l_st2 = h[7]; }
     FIO_CloseFile(f); return ok ? (h[5] & 1u ? 2 : 1) : 0;
 }
@@ -1194,7 +1196,7 @@ static void gal_th3_from_big(uint8_t *big, uint8_t *small, ser_mlv_t *m)   /* za
     sync_caches();
     char fn[40]; gal_th3_name(fn, sizeof(fn), m->path);
     FILE *f = FIO_CreateFile(fn); if (!f) return;
-    uint32_t h[8] = { GAL_MAG_SMALL, m->size, m->ts, GT3_SZ, (uint32_t)m->xr | (uint32_t)m->yr << 16, gal_l_flag, gal_l_st, gal_l_st2 };
+    uint32_t h[8] = { GAL_MAG_SMALL, m->size, m->ts, GT3_SZ, (uint32_t)m->xr | (uint32_t)m->yr << 16, (gal_l_flag & 0xFFFFu) | (uint32_t)m->inf_rw << 16, gal_l_st, gal_l_st2 };
     FIO_WriteFile(f, h, sizeof(h)); FIO_WriteFile(f, (void *)((uint32_t)small | 0x40000000u), GT3_SZ); FIO_CloseFile(f);
 }
 static int gal_make_big(ser_mlv_t *m, uint8_t *tmp);
@@ -2584,11 +2586,19 @@ static void gal_ratio(char *o, int n, ser_mlv_t *m, int sx)
 }
 /* FX282 (user 20.10.: „v galerii u ratio nahore napis pred to kolik K je klip“): 1x1 = jmeno presetu Crop mood („3.3K 2.39“, „2.8K 16:9“, „2K 16:9“),
  * 1x3 = jmeno presetu Crop mood podle rozmeru (25c: crop_mood_13_name — 4.1K 16:9 orezanim davalo „4.0K“), jinak sirka po desqueeze v K s 1 desetinou orezanim, 3x3 1920 = „1080p“. */
-extern const char * __attribute__((weak)) crop_mood_13_name(int w, int h);   /* 25c: jmeno 1x3 presetu z crop_rec (5.7K / 4.1K, 25p 5.5K / 4.0K) */
+extern const char * __attribute__((weak)) crop_mood_13_name(int w, int h);
+/* 2K32: 1x1 preset klipu pro galerii. 1x1 2K 3:2 a 3x3 „1080p 3:2“ maji oba 1920×1280 ⇒ rozhoduje sirka RAW (RAWI: 1x1 x5 ≥ 3000, 3x3 2080);
+ * neznama (stary .THM) a 1920×1280 ⇒ 3x3 (ty klipy vznikaji odjakziva). Prehravani (pl_p11_of) bere RAW sirku z hlavicky vzdy. */
+static int gal_p11(ser_mlv_t *m)
+{
+    if (!pl_p5_ok()) return -1;
+    if (m->inf_rw ? m->inf_rw < 3000u : (m->xr == 1920u && m->yr == 1280u)) return -1;
+    return crop_mood_p11_find((int)m->xr, (int)m->yr, (int)m->inf_rw);
+}   /* 25c: jmeno 1x3 presetu z crop_rec (5.7K / 4.1K, 25p 5.5K / 4.0K) */
 static void gal_klabel(char *o, int n, ser_mlv_t *m, int sx)
 {
     char ar[12]; gal_ratio(ar, sizeof(ar), m, sx);
-    const int i11 = (sx == 1 && pl_p5_ok()) ? crop_mood_p11_find((int)m->xr, (int)m->yr, 0) : -1;
+    const int i11 = sx == 1 ? gal_p11(m) : -1;
     const char *n13 = (sx == 3 && &crop_mood_13_name) ? crop_mood_13_name((int)m->xr, (int)m->yr) : 0;
     const uint32_t w = m->xr * (uint32_t)sx;
     if (i11 >= 0) snprintf(o, n, "%s", crop_mood_p11_name(i11));
@@ -2612,7 +2622,7 @@ static void pl_gal_badges(void)   /* GL1: popisky dlazdic (rezim uprostred, rozl
         if (st == 2) bmp_fill(COLOR_GRAY(35), bx, by, cw, ch);   /* user: nevalidni nahled sede (RAW pole by po WB bylo ruzove) */
         if (m->xr && m->yr) {
             int sx = gal_sx(m->xr, m->yr); char md[8], rs[24];
-            snprintf(md, sizeof(md), "%s", sx == 3 ? "1x3" : (pl_p5_ok() && crop_mood_p11_find((int)m->xr, (int)m->yr, 0) >= 0) ? "1x1" : "3x3");   /* FX278: 1x1 klip (rozmery presetu Crop mood) — drive „3x3“ */
+            snprintf(md, sizeof(md), "%s", sx == 3 ? "1x3" : gal_p11(m) >= 0 ? "1x1" : "3x3");   /* FX278: 1x1 klip (rozmery presetu Crop mood) — drive „3x3“ */
             snprintf(rs, sizeof(rs), "%dx%d", (int)m->xr * sx, (int)m->yr);
             int fm = pl_gal_grid ? FONT_MED : FONT_LARGE;
             int tw = bmp_string_width(FONT(fm, COLOR_WHITE, COLOR_BLACK), md), th = fontspec_height(fm);
