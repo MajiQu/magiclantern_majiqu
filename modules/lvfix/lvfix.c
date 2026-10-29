@@ -755,6 +755,14 @@ static volatile uint32_t r5_ttlq[4], r5_dlremax = 0, r5_dlstop = 0, r5_dlrd = 0,
 /* FX243 (FX242 [M]: komprese pustena terminem 4× ⇒ TTL bezel pri dalsim STOP 4× ⇒ dalsi snimek bez a1): termin pocitat od dalsiho STOP (41 700 us), ne od dalsiho RD
  * (44 600, z doby pred FX241) ⇒ komprese pustena terminem skonci pred STOP. Paka r5_dlb (.data, us), 44600 = jako FX242. */
 static volatile uint32_t __attribute__((used, section(".data"))) r5_dlb = 41700;
+/* P25 (29.10., crop_rec Frame rate 25 v Crop mood 1x3 / 1x1 — memory research_2026_10_29_25p/IMPLEMENTACE.md): crop_p25 = kod aplikovany pri startu LV
+ * (0 = 23.976, 1/2 = 1x3 A 367 / A 362, 3 = 1x1 33K A 480 / B 2000 + cteni 1712 r.), _req = volba, crop_p25a = TEST paka 1x3, crop_p25_sub = zapisy casovace B 25p v haku crop_rec.
+ * 1x1 25p: snimek 40 000 us misto 41 713 (472 × 2121 / 24) ⇒ terminy R5 od STOP (r5_dlb, r5_ttlmax) o P25_X5_DT drive; 1x3 tyto terminy nema. */
+extern int crop_p25 __attribute__((weak)), crop_p25_req __attribute__((weak));
+extern volatile int crop_p25a __attribute__((weak)), crop_p25_sub __attribute__((weak));
+#define P25_X5_DT 1713u
+static inline uint32_t p25_dt(void) { return (&crop_p25 && crop_p25 == 3) ? P25_X5_DT : 0u; }
+static volatile uint32_t r5_dlbe = 41700;   /* P25: r5_dlb − p25_dt() pro tento klip (PREPARING) — hak STOP x5 cte jen tuto promennou (kod haku beze zmeny velikosti) */
 static volatile uint32_t __attribute__((used, section(".data"))) r5_dlmin = 8500;   /* FX246: termin nikdy pred koncem RD (~7,8 ms); 16:9 vzorec 5 874 */
 static inline uint32_t r5_ttl_on(void) { return (&mlvl_ttl[0] != 0 && mlvl_ttl[0]) ? 1u : 0u; }
 static inline uint32_t r5_ttl_hwdone(void)   /* FX321 D / FX322: HW konec teto komprese (lossless CBR po jejim startu) */
@@ -3243,6 +3251,7 @@ extern volatile uint32_t kib_evn __attribute__((weak));
 extern int falsecolor_draw, falsecolor_palette, hist_draw;
 extern int falsecolor_rate __attribute__((weak));
 static void ob_tick(uint32_t now);    /* FX302 R4 (definice u lvfix_native_preview) */
+static void p25_tick(uint32_t now);   /* P25 (definice za ob_tick) */
 static void fx297_tick(uint32_t now);   /* FX297: znacky E1/E2 (definice za fire_healthy) */
 volatile int lvfix_a1cover = 0;   /* FX296: kryt plati ⇒ lvplay / bs_end nemazou BMP do pruhledna (lvplay: weak extern) */
 volatile int lvfix_nobnc = 0;   /* FX298 D-SE (lvplay weak): pred stream_end — hned nasleduje PB6 nebo restart PX6 do NE-1x3 rezimu ⇒ ser_var_end bez lv_bounce (nuluje ser_var_end) */
@@ -4810,7 +4819,7 @@ static void sw_stop_wait(uint32_t *b)
         }
         if (r5_keep && !r5_dl && &mlvl_rx && &mlvl_ry && mlvl_rx > 0 && mlvl_ry > 0) {   /* FX232: termin komprese = STOP + 44,6 ms − T_c − 0,7 ms (T_c ≈ 1,8 + 5,17 ms/Mpx [M FX214]) */
             const uint32_t kp = (uint32_t)mlvl_rx * (uint32_t)mlvl_ry / 1000u; r5_tc = 1800u + kp * 517u / 100u;
-            { const uint32_t tcl = r5_tc + r5_tc / 16u; r5_dl = (tcl + 4000u < r5_dlb) ? r5_dlb - 1000u - tcl : 1u; } if (r5_dl > 30000u) r5_dl = 30000u; if (r5_dl >= 3000u && r5_dl < r5_dlmin) r5_dl = r5_dlmin; if (r5_dl > R5_DLSTK) r5_dl = R5_DLSTK; }   /* FX324: termin max STOP + R5_DLSTK; FX233: T_c ×1,06 + 1 ms (FX232 [M] 2.39 T_c 25,9 vs odhad 24,85) */
+            { const uint32_t tcl = r5_tc + r5_tc / 16u; r5_dl = (tcl + 4000u < r5_dlbe) ? r5_dlbe - 1000u - tcl : 1u; } if (r5_dl > 30000u) r5_dl = 30000u; if (r5_dl >= 3000u && r5_dl < r5_dlmin) r5_dl = r5_dlmin; if (r5_dl > R5_DLSTK) r5_dl = R5_DLSTK; }   /* FX324: termin max STOP + R5_DLSTK; FX233: T_c ×1,06 + 1 ms (FX232 [M] 2.39 T_c 25,9 vs odhad 24,85) */
         r5_hwp = 0; r5_hwgf = 0;
         if (r5_ttlg && r5_keep && r5_ttl_on()) { r5_ttlstop++; r5_ttlq[(r0_n >> 6) > 3u ? 3u : (r0_n >> 6)]++;   /* FX320: kde v klipu (po 64 sn.) */
             { const uint32_t hw = &lossless_cbr_t ? lossless_cbr_t : 0u;   /* FX321 D: HW konec teto komprese (CBR) uz byl? */
@@ -8158,6 +8167,7 @@ static const char *cs_nm[CS_NV + 14] = { "engio_calls","h3_seen","h3_sub","h4_es
     "e24_a_seen","e24_a_sub","e24_s_seen","e24_s_sub","edo_hits","edo_fsub","rov_hits","sed_hits","x4_sub","pset_sub","dset_sub","geo_lists","pset_pres_rov","pset_pres_engio","engio_v_okne","rov_v_okne","sed_v_okne",
     "call_sslt","call_engio","call_b4","call_edo","call_gen","call_rov","call_sed","call_ssd","call_vbuf","call_pya_gr","call_pya_aw","call_vbt","call_sel","call_vsp" };
 static int rs1_text(char *b, int n);   /* RS1 (FX349, definice u r0_rec_cbr) */
+static int p25_rec_text(char *b, int n);   /* P25 (definice za ob_tick) */
 static void rl_write(uint32_t t0)
 {
     int lvr_tall, lvr_tml; tasks_count(&lvr_tall, &lvr_tml);   /* CL6 */
@@ -8201,6 +8211,7 @@ static void rl_write(uint32_t t0)
     n = snprintf(b, sizeof(b), "BPP1 RAW hloubka: roztec ch4 klipu %d (posledni %d, SetEDmac(4) %d) => %d b | ld_ok %d\n", (int)sw_p4clip, (int)sw_pitch4, (int)sw_p4n,
                  (int)(sw_p4clip * 8u / 2080u), (int)lvfix_ld_ok);
     rl_app(b, n);
+    n = p25_rec_text(b, sizeof(b)); if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1; rl_app(b, n);   /* P25 */
     {   /* FX250: paka HP tohoto klipu + okno klipu (START − STOP vc. cekani) + okno MIMO REC 16 s pred REC */
         static uint16_t hh[256]; for (int k = 0; k < 256; k++) hh[k] = 0;
         uint32_t nw = 0, wmax = 0, nbad = 0;
@@ -8980,6 +8991,9 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     r += snprintf(b + r, n - r, " | DIS1 dual ISO lv %d tb %d 3x3 %d seen %d c0 %x", DIS_RD(crop_diso_lv), DIS_RD(crop_diso_tb), DIS_RD(crop_diso_3x3), DIS_RD(crop_diso_seen), (unsigned)DIS_RD(crop_diso_c0));
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX193 presne nahledy: tab %d, crop_rec rec %d, mlv_lite ramovani %d", (int)X5RC_N, &crop_x5_rec_req ? 1 : 0, &mlvl_rx ? 1 : 0);
+    if (r > n - 1) r = n - 1;
+    r += snprintf(b + r, n - r, " | P25 Frame rate 25 volba %d aplikovano %d (0 = 23.976, 1/2 = 1x3 A367/A362, 3 = 1x1 33K A480 B2000 cteni 1712) paka A362 %d zapisu B %d terminy R5 -%d us",
+                  &crop_p25_req ? crop_p25_req : -1, &crop_p25 ? crop_p25 : -1, &crop_p25a ? (int)crop_p25a : -1, &crop_p25_sub ? (int)crop_p25_sub : -1, (int)p25_dt());
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX194 BPP1: roztec ch4 %d, LD ve FIRE %d (ld_ok %d)", (int)sw_pitch4, (int)ld_fire_on, (int)lvfix_ld_ok);
     if (r > n - 1) r = n - 1;
@@ -12271,6 +12285,92 @@ static void ob_tick(uint32_t now)
     FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
     FIO_WriteFile(f, b, (size_t)n); FIO_CloseFile(f);
 }
+/* ═══ P25 (29.10.2026) — Frame rate 25 v Crop mood 1x3 / 1x1: PASIVNI kontrola (memory research_2026_10_29_25p/IMPLEMENTACE.md) ═══
+ * Zadny zapis do HW, jen rl_task (ne hak). (1) p25_tick: 1 radek BOOTFIX za LV sezeni (i 23.976 = zakladna pro ABAB), mimo REC / menu, 4 s po ustaleni + 3 s mereni:
+ *   kod a predikce casovacu ⇄ readback (shamem) ⇒ VERDIKT casovace; zmerene sn/s (1x3: STOP listy x1 a cas STOPu, 1x1: a1 snimky); 1x3 okno STOP→START posledni s,
+ *   develop/s, opakovani pyramidy; RAW pasy 48 sl. vlevo / stred / vpravo − cerna (1x3 A pod 385 nikdy nemereno ⇒ riziko cerneho pruhu vpravo [K fps-engio.c x5]);
+ *   crop_rec_ycut, mlv_lite ramovani. (2) p25_rec (rs1_cap): pocet a cas STOPu na startu a konci REC ⇒ LVR „P25 klip“ (fps x1000 ⇄ predikce). */
+typedef struct { int a, b, h3, hi; } p25p_t;
+static void p25_pred(int c, int x5, p25p_t *p)   /* predikce podle kodu crop_p25 (h3 / hi -1 = podle pomeru / sady, nekontroluje se) */
+{
+    p->hi = -1; p->h3 = 0x930;   /* 1x3: HEAD3 sady FIRE [M M0 24p] */
+    if (c == 1 || c == 2) { p->a = c == 2 ? 362 : 367; p->b = c == 2 ? 2652 : 2616; }
+    else if (c == 3) { p->a = 480; p->b = 2000; p->h3 = 1712; p->hi = 1712; }
+    else if (x5) { p->a = 472; p->b = 2121; p->h3 = -1; }
+    else { p->a = 385; p->b = 2600; }
+}
+static int p25_fps1k(uint32_t a, uint32_t b) { const uint32_t ab = a * b; return ab ? (int)((2400000000u / ab) * 10u + ((2400000000u % ab) * 10u) / ab) : 0; }   /* 24e9 / (A·B) bez 64 b deleni */
+static int p25_fpsm(uint32_t dn, uint32_t dt_us) { if (!dn || dt_us < 100000u) return 0; const uint32_t per = (dt_us + dn / 2u) / dn; return per ? (int)((1000000000u + per / 2u) / per) : 0; }   /* sn/s x1000 z periody */
+static int p25_band(int x0, int x1)   /* prumer RAW 16 r. od active y1 + 200, sloupce x0..x1 − cerna; -9999 = nelze */
+{
+    const int y0 = raw_info.active_area.y1 + 200, m = ob_mean(y0, y0 + 16, x0, x1, 1);
+    return m < 0 ? -9999 : m - raw_info.black_level;
+}
+static void __attribute__((noinline)) p25_tick(uint32_t now)
+{
+    static uint32_t key = 0xFFFFFFFFu, t_a = 0, tm_a = 0, n_a = 0, ts_a = 0, e3_a = 0, have = 0, done = 0, nlog = 0;
+    if (fx_pwr_ev) return;   /* pravidlo 1 */
+    if (!lv || LV_PAUSED) { key = 0xFFFFFFFFu; return; }   /* konec sezeni LV */
+    const int c = &crop_p25 ? crop_p25 : 0, cpi = &crop_preset_index ? crop_preset_index : -1;
+    const uint32_t x5 = x5_act(), is13 = lvfix_on ? 1u : 0u, is11 = (cpi == 3 && lv_dispsize == 5) ? 1u : 0u;
+    const uint32_t k = ((uint32_t)c & 15u) | (((uint32_t)cpi & 255u) << 4) | ((x5 & 0xFFFFu) << 12) | (is13 << 28) | (is11 << 29);
+    if (k != key) { key = k; done = 0; t_a = 0; have = 0; }
+    if (done || nlog >= 20u) return;
+    if (RECORDING || r0_hold || gui_menu_shown() || (!is13 && !is11)) { t_a = 0; have = 0; return; }
+    if (!t_a) { t_a = now | 1u; return; }
+    if ((int32_t)(now - t_a) < 4000) return;   /* nabeh FIRE / a1 */
+    if (!have) { have = 1u; tm_a = now; n_a = sw_n; ts_a = hd_tstop; e3_a = e3_done; return; }
+    if ((int32_t)(now - tm_a) < 3000) return;   /* 3 s mereni */
+    done = 1u; nlog++;
+    p25p_t p; p25_pred(c, (int)is11, &p);
+    const uint32_t r08 = (uint32_t)shamem_read(0xC0F06008u), r14 = (uint32_t)shamem_read(0xC0F06014u), r04 = (uint32_t)shamem_read(0xC0F06804u), r3c = (uint32_t)shamem_read(0xC0F0713Cu);
+    const int A = (int)(r08 & 0xFFFFu) + 1, B = (int)(r14 & 0xFFFFu) + 1, hi = (int)(r04 >> 16), h3 = (int)(r3c & 0xFFFFu);
+    const int fps_t = p25_fps1k((uint32_t)A, (uint32_t)B), fps_p = p25_fps1k((uint32_t)p.a, (uint32_t)p.b);
+    const int h3vd = B > h3 ? (B - h3) * A / 24 : -1, blank = B > hi ? (B - hi) * A / 24 : -1;
+    const int h3vd_p = p.h3 > 0 ? (p.b - p.h3) * p.a / 24 : -1, blank_p = p.hi > 0 ? (p.b - p.hi) * p.a / 24 : -1;
+    const int ok = A == p.a && B == p.b && (p.h3 < 0 || h3 == p.h3) && (p.hi < 0 || hi == p.hi);
+    const int fm = is13 ? p25_fpsm(sw_n - n_a, hd_tstop - ts_a) : -1;   /* 1x3: STOP listy x1 / cas mezi STOPy */
+    const int fa1 = (is11 && (int32_t)(now - tm_a) > 0) ? (int)((e3_done - e3_a) * 1000000u / (now - tm_a)) : -1;   /* 1x1: a1 snimky / ms */
+    const uint32_t q = (ow_i - 1u) & 15u;
+    const int x1 = raw_info.active_area.x1, x2 = raw_info.active_area.x2, xm = (x1 + x2) / 2;
+    const int bl = raw_info.buffer ? p25_band(x1, x1 + 48) : -9999, bm = raw_info.buffer ? p25_band(xm - 24, xm + 24) : -9999, br = raw_info.buffer ? p25_band(x2 - 48, x2) : -9999;
+    const char *edge = (bm == -9999 || br == -9999) ? "nelze" : bm < 300 ? "scena tmava" : br * 4 < bm ? "CERNY PRUH VPRAVO?" : "OK";
+    static char b[900];
+    int n = snprintf(b, sizeof(b), "t=%d P25 %s: kod %d (volba %d, paka A362 %d, zapisu B %d) rezim %s crop_preset %d x5 %d | PREDIKCE A %d B %d fps x1000 %d H3-VD %d us blank %d us | "
+                     "readback 6008 %x 6014 %x 6804 %x 713C %x => A %d B %d fps x1000 %d H3-VD %d us blank (B-hi) %d us | VERDIKT casovace %s | "
+                     "zmereno sn/s x1000 %d (1x3 STOPy %d) a1 sn/s x1000 %d | 1x3 okno posl. s max %d us >2,6 ms %d pozde %d pyr opak./s %d | develop/s cele %d cast %d zahoz %d | "
+                     "RAW pasy - cerna (%d): L %d stred %d P %d => okraj %s | ycut %d mlv_lite %dx%d @ %d,%d\n",
+                     (int)now, LVFIX_BUILD, c, &crop_p25_req ? crop_p25_req : -1, &crop_p25a ? (int)crop_p25a : -1, &crop_p25_sub ? (int)crop_p25_sub : -1, is13 ? "1x3" : "1x1", cpi, (int)x5,
+                     p.a, p.b, fps_p, h3vd_p, blank_p,
+                     (unsigned)r08, (unsigned)r14, (unsigned)r04, (unsigned)r3c, A, B, fps_t, h3vd, blank, ok ? "OK" : "LISI",
+                     fm, (int)(sw_n - n_a), fa1, (int)ow_r[q][0], (int)ow_r[q][1], (int)ow_r[q][2], (int)pyr_rep_s, (int)dv_s_full, (int)dv_s_part, (int)dv_s_drop,
+                     (int)raw_info.black_level, bl, bm, br, edge, crop_rec_ycut(), &mlvl_rx ? mlvl_rx : -1, &mlvl_ry ? mlvl_ry : -1, &mlvl_sx ? mlvl_sx : -1, &mlvl_sy ? mlvl_sy : -1);
+    if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
+    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
+    FIO_WriteFile(f, b, (size_t)n); FIO_CloseFile(f);
+}
+static struct { uint32_t v, c, x5, r08, r14, r04, r3c, n0, t0, n2, t2; } p25r;
+static void __attribute__((noinline)) p25_rec(int ph)   /* rs1_cap (rl_task): REC start (0) / konec (2) — pocet a cas posledniho STOP listu (1x3 x1 sw_n / hd_tstop, 1x1 x5 r0_n / r0_tstop) */
+{
+    if (ph == 0) {
+        memset(&p25r, 0, sizeof(p25r)); p25r.v = 1u; p25r.c = &crop_p25 ? (uint32_t)crop_p25 : 0u; p25r.x5 = (&crop_preset_index && crop_preset_index == 3 && lv_dispsize == 5) ? 1u : 0u;
+        p25r.r08 = (uint32_t)shamem_read(0xC0F06008u); p25r.r14 = (uint32_t)shamem_read(0xC0F06014u); p25r.r04 = (uint32_t)shamem_read(0xC0F06804u); p25r.r3c = (uint32_t)shamem_read(0xC0F0713Cu);
+        p25r.n0 = p25r.x5 ? r0_n : sw_n; p25r.t0 = p25r.x5 ? r0_tstop : hd_tstop;
+    } else if (ph == 2 && p25r.v == 1u) {
+        p25r.v = 2u; p25r.n2 = p25r.x5 ? r0_n : sw_n; p25r.t2 = p25r.x5 ? r0_tstop : hd_tstop;
+    }
+}
+static int __attribute__((noinline)) p25_rec_text(char *b, int n)
+{
+    if (!p25r.v) return snprintf(b, n, "P25 klip: nezachycen\n");
+    p25p_t p; p25_pred((int)p25r.c, (int)p25r.x5, &p);
+    const int A = (int)(p25r.r08 & 0xFFFFu) + 1, B = (int)(p25r.r14 & 0xFFFFu) + 1, fp = p25_fps1k((uint32_t)p.a, (uint32_t)p.b);
+    const uint32_t dn = (p25r.v == 2u && p25r.t0) ? p25r.n2 - p25r.n0 : 0u, dt = (p25r.v == 2u && p25r.t0) ? p25r.t2 - p25r.t0 : 0u;
+    const int fm = p25_fpsm(dn, dt), d = fm && fp ? fm - fp : 0;
+    return snprintf(b, n, "P25 klip: kod %d (%s) | casovace pri startu REC A %d B %d (pred %d %d) 6804 %x 713C %x => fps x1000 %d | STOPu %d za %d us => zmereno fps x1000 %d (predikce %d, rozdil %d) => %s\n",
+                    (int)p25r.c, p25r.x5 ? "1x1" : "1x3", A, B, p.a, p.b, (unsigned)p25r.r04, (unsigned)p25r.r3c, p25_fps1k((uint32_t)A, (uint32_t)B), (int)dn, (int)dt, fm, fp, d,
+                    !fm ? "nemereno" : (d >= -25 && d <= 25) ? "OK" : "LISI");
+}
 static int gd1_yrow(int y, int x0, int w)   /* prumer Y 16 vzorku radku zobrazovaneho bufferu (UYVY, pitch 1440), -1 = nelze */
 {
     const uint32_t b = *(volatile uint32_t *)(*(volatile uint32_t *)0x24758u + 4u);   /* YUV422_LV_BUFFER_DISPLAY_ADDR */
@@ -12328,7 +12428,7 @@ static const char *r0_rec_no(void)   /* NULL = REC v 1x1 povolen; jinak hlaska (
         const int es169 = r5_es && es_ok;   /* FX301: ES2 zbroji ch4 v ISR ⇒ 3.3K 16:9 (plne cteni, blanking 4,42 ms) s nahledem */
         es2_now = (!shortr && es169) ? 1u : 0u;   /* FX301: ES2 jen tam, kde je potreba (ostatni Full REC beze zmeny = ES ve STOP) */
         if (!shortr && !es169) { if (r0_np) { r0_np_now = 1u; return 0; } return "Full: 16:9 cannot record with live preview yet.\nUse Preview Fast (no live preview while recording)."; }   /* FX270: 3.3K 16:9 bez nahledu */   /* FX262: FX260 [M] 2.8K 16:9 chyb 117 (model 35,7 ms), 3K 16:9 chyb 18 — plne cteni 1896 r. (bez zkraceni jako 2.39/2.35/3.5K) ⇒ zpet jen 2.39/2.35 */
-        if (rde + tc + tc / 32u > r5_ttlmax && !es169) return "Full: this size is too large to record with preview.\nUse Preview Fast (no live preview while recording).";   /* FX249: 3.3K 16:9 (42,8 ms) */
+        if (rde + tc + tc / 32u > r5_ttlmax - p25_dt() && !es169) return "Full: this size is too large to record with preview.\nUse Preview Fast (no live preview while recording).";   /* FX249: 3.3K 16:9 (42,8 ms) */
     }
     return 0;
 }
@@ -12338,6 +12438,7 @@ static struct { uint32_t v, v1, v2; int32_t dtp, ka1; uint32_t npre, hold, keepm
 static volatile uint32_t r0_nfail = 0;   /* RS1: R0 souhrn se nezapsal (BOOTFIX nejde otevrit) */
 static void rs1_cap(int ph, uint32_t now)
 {
+    p25_rec(ph);   /* P25: STOPy klipu (start / konec REC) */
     if (ph == 0) {
         memset(&rs1, 0, sizeof(rs1)); rs1.v = 1u;
         rs1.dtp = (r0_tprep && (int32_t)(now - r0_tprep) < 10000) ? (int32_t)(now - r0_tprep) : -1; rs1.ka1 = r0_ka1;
@@ -12385,6 +12486,7 @@ static void r0_rec_cbr(uint32_t ev, void *ctx, void *hdr)   /* MLV_REC_EVENT_PRE
         r5_dl = 0; r5_tc = 0; r5_rmstops = 0; r5_res = 0; r5_eng = 0; r5w_n = 0; r5w_id = 0xFFFFFFFFu; r5w_k = R5W_N; r5_xoffn = 0; r5_skipn = 0; r5_lskip = 0; r5_rbskip = 0; r5_ttlstop = 0; r5_ttlq[0] = r5_ttlq[1] = r5_ttlq[2] = r5_ttlq[3] = 0; r5_dlremax = 0; r5_dlstop = 0; r5_dlrd = 0; r5_gn = 0; r5_gs = 0; r5_gmax = 0; r5_g1 = 0; r5_cpend = 0; r5_tfl = 0; r5_sw = 0; r5_c4w = 0; r5_c4wsum = 0; r5_c4wmax = 0; r5_c4wto = 0; r5_c4abn = 0; r5_c4abf = 0; r5_tw = 0; r5_twmax = 0; r5_rdskip = 0; r5_bufskip = 0; r5_tear = 0; r5_tear_st = 0; r5_ttlp = 0; r5_trn = 0; r5_rdgive = 0; r5_dlgive = 0; r5_srcn = 0; r5_srcno = 0; r5_ch4 = 0; r5_v1 = 0; r5_twait = 0; r5cp_n = 0; r5cp_busy = 0;
         es2_act = (keep && es2_now) ? 1u : 0u;   /* FX301 */
         r5_dldefer = 0; r5_rdrun = 0; r5_dlre = 0; r5_dlforce = 0;   /* FX309; FX313 */
+        r5_dlbe = r5_dlb - p25_dt();   /* P25: termin komprese od STOP podle delky snimku klipu (25p o 1 713 us drive) */
         r5_cpbn = 0; r5_hws = 0; r5_hwr = 0; r5_hwsmax = 0; r5_hwl = 0; r5_hwlr = 0; r5_hwp = 0;   /* FX321 */
         r5_hwgf = 0; r5_hwgn = 0; r5_hwgw = 0; r5_hwgrd = 0; r5_hwgbad = 0; r5_hwghang = 0; r5_hwgsr = 0; r5_hwgsa = 0; r5h_n = 0; r5h_k = 0; r5h_p = 0; r5_rdstkn = 0;   /* FX322; FX323 */
         for (uint32_t k = 0; k < R5S_N; k++) { r5s_a[k] = 0; r5s_c[k] = 0; } r5s_x = 0;   /* FX325 */
@@ -13974,6 +14076,7 @@ static void rl_task(void *unused)
         RLPH(8); rl_beat = now ? now : 1u; hd_log_step(now);   /* CL3 */
         RLPH(9); m0_tick(now);        /* M0: 1× zapis kazdeho noveho rezimu LV */
         ho1_tick(now);                /* H1/HD1: hradlo externiho vystupu (konec REC, zastaveni LV) + recon HDMI1 */
+        p25_tick(now);                /* P25: pasivni kontrola Frame rate 25 (1 radek BOOTFIX za LV sezeni; volani az za horkymi haky v .text) */
         /* PL68: obnova FIRE po REC — 1: cekat na bezici LV; 2 s mereni (dv_s_* 1×/s); nezdravy ⇒ lv_bounce (MENU ⇒ zkouset do 10 s) */
         if (!pr_cbr && was && !RECORDING) { pr_state = 1; pr_t = now; pr_n++; pr_bounce = 0; pr_full0 = pr_rows0 = pr_full1 = 0; pr_why = 0; }   /* bez callbacku: konec RECORDING */
         /* PL80: tataz kontrola zdravi FIRE i po KAZDEM jinem startu LV (Crop mood restart 3x3 -> 1x3, Canon MENU) — dosud jen
