@@ -6262,6 +6262,7 @@ static volatile uint32_t lcd_out = 0;   /* FX7: vyska LCD obrazu pri orezu (16:9
 static volatile uint32_t lcd_w = 0;
 #define HW_W (lcd_w ? lcd_w : 720u)
 static volatile uint32_t hw_ctx, hw_orig[4], hw_have, hw_set, hw_rest, hw_bad, hw_now[4];
+static uint32_t lcd_h_run(void);   /* 25c: vyska LCD bezici sady (LM) v geometrii te2 (0 = desqueeze) — definice u te2_geom */
 static void hist_win_tick(int want)
 {
     if (!lvfix_on) want = 0;   /* LVFIX3 */
@@ -6269,7 +6270,7 @@ static void hist_win_tick(int want)
     if (c < 0x1000u || c > 0x20000000u) { hw_bad++; return; }
     hw_ctx = c;
     volatile uint32_t *w = (volatile uint32_t *)(c + 0xA0u);
-    uint32_t ho = HW_OUT; { const uint32_t ha = lcd_out ? LM->dev_v * LM->c169_vn / LM->c169_vd : lm_hw_out(LM); if (ha < ho) ho = ha; }   /* 25x: okno uvnitr vystupu obou rezimu (te2 uz pro cil, bezi jeste stary) */
+    uint32_t ho = HW_OUT; { const uint32_t hl = lcd_h_run(), ha = hl ? hl : lm_hw_out(LM); if (ha < ho) ho = ha; }   /* 25x: okno uvnitr vystupu obou rezimu (te2 uz pro cil, bezi jeste stary); 25c: i 2.46 s orezem */
     uint32_t nw[4] = { 0u, 0u, HW_W, ho - 1u };
     int ours = (w[0] == nw[0] && w[1] == nw[1] && w[2] == nw[2] && w[3] == nw[3]);
     if (want) {
@@ -7444,7 +7445,14 @@ static CONFIG_INT("lvfix.cgmode", cg_mode, 0);   /* FX98 test (FX99: bez vlivu, 
 static volatile uint32_t __attribute__((used, section(".data"))) fx_cg_window = 0;   /* FX99: okno Card guard po vypinaci VYP (viz fg_step) */
 #define FX7_SCALE 1   /* FX32: V 6/17 ⇒ 720×399 (16:9) v konfiguraci FX26 (FX31 T2a 720×283 ZDRAVY). FX7a: 0 = jen orez (T2a); 1 = orez + skalovani 720×399 (FX7, LCD stalo) */
 static volatile int te2_geo = -2;   /* pomer, pro ktery jsou radky te2 zapsane */
-static uint32_t te2_lcd169(int r) { const struct lvfix_mode *m = lm_te2; return (r == 3 && FX7_SCALE) ? (fit169 ? m->dev_v * m->c169_vn / m->c169_vd : m->dev_v / 2u / 3u) : 0u; }   /* FX62 / 25x: vyska LCD 16:9 (0 = podle desqueeze) */
+static uint32_t te2_lcd_h(const struct lvfix_mode *m, int r)   /* FX62 / 25x: vyska LCD 16:9; 25c: 2.46 s orezem (0 = podle desqueeze) */
+{
+    if (r == 3 && FX7_SCALE) return fit169 ? m->dev_v * m->c169_vn / m->c169_vd : m->dev_v / 2u / 3u;
+    if (r == 0 && m->c246_w) return m->dev_v / 2u * m->c246_vn / m->c246_vd;
+    return 0u;
+}
+static uint32_t te2_lcd169(int r) { return te2_lcd_h(lm_te2, r); }
+static uint32_t lcd_h_run(void) { return te2_lcd_h(LM, te2_geo); }
 static volatile uint32_t fx7_regeo = 0;
 static int fx7_ratio(void) { return &crop_rec_ratio ? crop_rec_ratio() : 0; }
 static void te2_geom(uint32_t rw, int r)
@@ -7466,6 +7474,13 @@ static void te2_geom(uint32_t rw, int r)
         te2_w(rw + 0x20u, 238u); te2_w(rw + 0x24u, 0u); te2_w(rw + 0x28u, 1440u); te2_w(rw + 0x2Cu, MEM(rw + 0x08u));
         te2_w(rw + 0x30u, 1u); te2_w(rw + 0x38u, 1u); te2_w(rw + 0x3Cu, 1u);
         te2_w(rw + 0x34u, 1u); te2_w(rw + 0x40u, 1u); te2_w(rw + 0x44u, 3u);
+    } else if (r == 0 && lm_te2->c246_w) {
+        /* 25c (29.10.): 2.46 se zaznamem uzsim nez develop (1x3 25p 1832 px) — orez x0/w jako 16:9, pak ÷2 v obou osach jako nativni 2.46
+         * (H vystup decim w/2 ≤ 1024 [LCD_WIDTH_PATH], frakce ≥ 0,25) ⇒ LCD 720 × 280 [E emu_lcd_25c.py] */
+        const struct lvfix_mode *m = lm_te2;
+        te2_w(rw + 0x20u, m->c246_x0); te2_w(rw + 0x24u, 0u); te2_w(rw + 0x28u, m->c246_w); te2_w(rw + 0x2Cu, MEM(rw + 0x08u));
+        te2_w(rw + 0x30u, 1u); te2_w(rw + 0x38u, m->c246_hn); te2_w(rw + 0x3Cu, m->c246_hd);
+        te2_w(rw + 0x34u, 1u); te2_w(rw + 0x40u, m->c246_vn); te2_w(rw + 0x44u, m->c246_vd);   /* kod 1 = ÷2 (te2_lcd_h dev_v/2) */
     } else if (r == 3) {   /* FX7a (T2a): JEN orez 278/1360, skalovani jako T1 (H ÷2·3/4, V desqueeze) ⇒ 510×283 — FX7 (orez + H ÷1 9/17 + V 6/17) = LCD stoji */
         /* FX7b: T2a (x0 278) = LCD stoji taky ⇒ zarovnani x0 jako Canon x10 (0x120 = 288, nasobek 32; w 578 Canon nezarovnava) */
         te2_w(rw + 0x20u, FX7_X0); te2_w(rw + 0x24u, 0u); te2_w(rw + 0x28u, 1360u); te2_w(rw + 0x2Cu, MEM(rw + 0x08u));
@@ -9036,9 +9051,10 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     r += snprintf(b + r, n - r, " | P25 Frame rate 25 volba %d aplikovano %d (0 = 23.976, 1 = 1x3 25,000 A384 B2500 cteni 0x8F8, 2 = 1x3 A367 test, 3 = 1x1 33K A480 B2000 cteni 1712) paka A367 %d zapisu B %d terminy R5 -%d us",
                   &crop_p25_req ? crop_p25_req : -1, &crop_p25 ? crop_p25 : -1, &crop_p25a ? (int)crop_p25a : -1, &crop_p25_sub ? (int)crop_p25_sub : -1, (int)p25_dt());
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | 25x deskriptor %s (DEV %d SSLT %d 08184 %d H4 %d H3 %x ch4 %d/%d/%d full %d) te2 %s (export %d, prepnuti %d)",
+    r += snprintf(b + r, n - r, " | 25x deskriptor %s (DEV %d SSLT %d 08184 %d H4 %d H3 %x ch4 %d/%d/%d full %d) te2 %s (export %d, prepnuti %d) 25c orez 2.46 %d/%d %d/%d %d/%d LCD h %d",
                   LM->name, (int)LM->dev_v, (int)lm_sslt(LM), (int)lm_p84(LM), (int)lm_h4(LM), (unsigned)lm_h3(LM), (int)LM->ch4_max, (int)LM->ch4_early, (int)LM->ch4_low, (int)LM->rows_full,
-                  lm_te2->name, (int)lvfix_te2m, (int)p25x_te2n);
+                  lm_te2->name, (int)lvfix_te2m, (int)p25x_te2n,
+                  (int)lm_te2->c246_x0, (int)lm_te2->c246_w, (int)lm_te2->c246_hn, (int)lm_te2->c246_hd, (int)lm_te2->c246_vn, (int)lm_te2->c246_vd, (int)te2_lcd_h(lm_te2, 0));
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX194 BPP1: roztec ch4 %d, LD ve FIRE %d (ld_ok %d)", (int)sw_pitch4, (int)ld_fire_on, (int)lvfix_ld_ok);
     if (r > n - 1) r = n - 1;

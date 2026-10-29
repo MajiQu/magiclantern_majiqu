@@ -41,6 +41,8 @@ struct lvfix_mode {
     uint32_t p84_fix;      /* FX50 F2: 0 = 08184 odvodit (SSLT + 37); jinak pevne 08184 ⇒ HEAD3/HEAD4/STOP a REC okno beze zmeny, Shrek kratsi */
     /* FX62 16:9 (crop_rec ratios 3, fit169): orez developu x0..x0+w (= zaznam RAW x − 154), H frakce hn/hd (w → 720 px), V vn/vd (desqueeze 3:1) ⇒ LCD 720 × dev_v·vn/vd */
     uint32_t c169_x0, c169_w, c169_hn, c169_hd, c169_vn, c169_vd;
+    /* 25c 2.46 s orezem (zaznam uzsi nez develop): orez developu x0..x0+w, H ÷2 · hn/hd (w/2 → 720 px), V ÷2 · vn/vd ⇒ LCD 720 × dev_v/2·vn/vd; w 0 = bez orezu (cely vstup, desqueeze) */
+    uint32_t c246_x0, c246_w, c246_hn, c246_hd, c246_vn, c246_vd;
 };
 
 /* ── odvozene velicny (stejne vztahy jako nativ: 1280 → 1317 → 1319) ── */
@@ -78,7 +80,8 @@ static const struct lvfix_mode lm_1x3_24 = {
  *   DEV 2138 ⇒ SSLT 2144 (67·32, L4 134 sude) ⇒ 08184 2181 ⇒ HEAD4 2183; HEAD3 = RAW konec − 50 = 2246 (0x8C6) jako 24p (2402 − 50 = 0x930) ⇒ h3_off 65
  *   (STOP pada do stejneho mista proudu ⇒ prahy ch4 = 24p − 106: max 2294 = RAW 2294 r., early 2269, low 1394); HEAD3 > SSLT/HEAD4 (B1492: HEAD3 pod koncem SSLT = freeze).
  *   Okna pri A 384: H3→VD 254 r. = 4,064 ms (24p 3,978 [M]), RAW konec→VD 3,264 (24p 3,176), SSLT→VD 5,696 (24p 5,262; 5,26 = DeadLine ~4 % [M B1514]).
- *   Hiv-V tabulka = tataz 2402 r. jako 24p (Hiv ch 0x18 cte 08184 + 1 = 2182 r. ⇒ nadmnozina, R9). LCD [E emu_lcd_25x.py]: 2.46 720×267, 16:9 orez 294/1320 6/11 2/11 720×388. */
+ *   Hiv-V tabulka = tataz 2402 r. jako 24p (Hiv ch 0x18 cte 08184 + 1 = 2182 r. ⇒ nadmnozina, R9). LCD [E emu_lcd_25x.py]: 2.46 720×267, 16:9 orez 294/1320 6/11 2/11 720×388;
+ *   25c: 2.46 = orez 38/1832 (zaznam 1832 × 2234) ⇒ 720×280 [E emu_lcd_25c.py]. */
 static const struct lvfix_mode lm_1x3_25 = {
     .name = "1x3 25p", .r6804 = { 0x08F8011Bu, 0x08D6011Bu }, .h3_nat = { 0x8F8u, 0x8D6u }, .nat = &lm_nat_x1,
     .dev_v = 2138u, .h3_off = 65u, .hivt_rows = 2402u,
@@ -86,6 +89,9 @@ static const struct lvfix_mode lm_1x3_25 = {
     .rows_full = 2072u, .ch4_max = 2294u, .ch4_early = 2269u, .ch4_low = 1394u,   /* rows_full = dev_v − 66; ch4 = 24p − 106 */
     .dev_buf = 0x880000u, .p84_fix = 0u,
     .c169_x0 = 294u, .c169_w = 1320u, .c169_hn = 6u, .c169_hd = 11u, .c169_vn = 2u, .c169_vd = 11u,   /* zaznam 16:9 25p 1320 × 2228 @ RAW x 448 */
+    /* 25c (user 29.10.: 2,58:1 „nudle“ ⇒ 2.46): zaznam 1832 × 2234 @ RAW x 192 (stred 1108 = 16:9) ⇒ develop x0 38; 916·180/229 = 720, 1069·60/229 = 280
+     * [E /ml_5d/analysis_25c/emu_lcd_25c.py: 0 assertu, LCD 720×280, 11590 0x042C0393, 11308 0x00043CE5, 112C8 0x0001B4E5; struktura ÷2/÷2 = nativni 2.46] */
+    .c246_x0 = 38u, .c246_w = 1832u, .c246_hn = 180u, .c246_hd = 229u, .c246_vn = 60u, .c246_vd = 229u,
 };
 
 #endif

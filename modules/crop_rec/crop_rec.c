@@ -45,7 +45,7 @@ int crop_rec_ratio(void) { return set_25fps ? -1 : ratios; }   /* FX7 (lvfix #16
  * IMPLEMENTACE.md, /ml_5d/analysis_25x/p25x_okna.py): A·B = 960 000 pri 24 MHz. Geometrie 24p (0x962) s presnymi 25 nejde (A ≤ 367 nebo okno < 3,98 ms) ⇒ jako stary
  * crop_rec „set 25fps“: cteni 6804 0x08F8 (2296 r.), Canon HEAD3 0x8F8, CMOS[1] start 8; casovace A 384 (24p 385, −1 tik) / B 2500 ⇒ RAW konec → VD 204 r. × 16 us = 3,264 ms
  * (24p 3,176 [M]); lvfix ma pro 0x08F8011B vlastni sadu FIRE (deskriptor lm_1x3_25: DEV 2138 / SSLT 2144 / 08184 2181 / HEAD3 0x8C6 = RAW − 50 jako 24p).
- * Zaznam (mlv_lite z raw_info): 2.46 ⇒ 1920 × 2234 (5760 × 2234 = 2,58:1, cela sirka jako stary set_25fps), 16:9 ⇒ 1320 × 2228 (3960 × 2228, vystredeno jako 24p). */
+ * Zaznam (mlv_lite z raw_info): 2.46 ⇒ 1832 × 2234 (5496 × 2234 = 2,46:1; 25c — driv 1920 = 2,58:1 jako stary set_25fps), 16:9 ⇒ 1320 × 2228 (3960 × 2228, vystredeno jako 24p). */
 int crop_p25 = 0, crop_p25_req = 0;
 volatile int __attribute__((used, section(".data"))) crop_p25a = 0;   /* TEST (RAM, po zapnuti 0): 1x3 25p 0 = presne 25,000 (kod 1), 1 = A 367 / B 2616 = 24,998 s geometrii 24p (kod 2, FX390) */
 volatile int crop_p25_sub = 0;
@@ -412,13 +412,16 @@ static inline void FAST calc_skip_offsets(int * p_skip_left, int * p_skip_right,
                 skip_right      = 270;
                 skip_top        = 60;
             }
-            if (crop_p25 == P25_13X)   /* 25x: cteni 2296 r. ⇒ RAW 2294 r.; 2.46 = vychozi 146/2 (1920 × 2234); 16:9 = 1320 × 2228 vystredene na stred RAW 1112 jako 24p,
-                                        * dole 2 r. ⇒ max_res_y 2232 ⇒ sy = 62 (sudy, Bayer faze jako 24p); 2.39/2.35 (Crop mood je v 1x3 nenabizi) jako stary set_25fps */
+            if (crop_p25 == P25_13X)   /* 25x: cteni 2296 r. ⇒ RAW 2294 r.; 16:9 = 1320 × 2228 vystredene na stred RAW 1112 jako 24p,
+                                        * dole 2 r. ⇒ max_res_y 2232 ⇒ sy = 62 (sudy, Bayer faze jako 24p); 2.39/2.35 (Crop mood je v 1x3 nenabizi) jako stary set_25fps;
+                                        * 25c (user 29.10.: 1920 × 2234 = 2,58:1 „nudle“): 2.46 = 1832 × 2234 (5496 × 2234 = 2,46:1) @ RAW x 192..2024 (sirka RAW 2080,
+                                        * stred 1108 = 16:9 25x); nahled lvfix orez lm_1x3_25 c246 38/1832 ⇒ LCD 720 × 280 */
             {
                 skip_top        = 60;
                 if (ratios == 0x3) { skip_left = 448; skip_right = 312; skip_bottom = 2; }
                 else if (ratios == 0x1) { skip_left = 248; skip_right = 110; skip_bottom = 42; }
                 else if (ratios == 0x2) { skip_left = 248; skip_right = 110; skip_bottom = 0; }
+                else { skip_left = 192; skip_right = 56; }   /* 25c */
             }
             break;
             
@@ -3374,7 +3377,7 @@ static struct menu_entry cm_menu[];
 /* 5.7K 1x3 24p — zaznam mlv_lite (overeno 1920x2340 a 1360x2296; 2.39/2.35 vypocet skip_*) */
 static const int    cm_57w[4] = { 1920, 1808, 1808, 1360 };
 static const int    cm_57h[4] = { 2340, 2268, 2300, 2296 };
-static const int    cm_57w25[4] = { 1920, 1720, 1720, 1320 };   /* 25x: zaznam pri 1x3 25,000 (cteni 2296 r.; mlv_lite calc_res_y z calc_skip_offsets, /ml_5d/analysis_25x/p25x_okna.py) */
+static const int    cm_57w25[4] = { 1832, 1720, 1720, 1320 };   /* 25x: zaznam pri 1x3 25,000 (cteni 2296 r.; mlv_lite calc_res_y z calc_skip_offsets, /ml_5d/analysis_25x/p25x_okna.py); 25c: 2.46 orez 1832 (driv 1920 = 2,58:1) */
 static const int    cm_57h25[4] = { 2234, 2160, 2196, 2228 };
 static int cm_13w(int r) { return (crop_p25_req == P25_13X ? cm_57w25 : cm_57w)[r & 3]; }   /* 25x: sirka zaznamu 1x3 volby (Frame rate) */
 static int cm_13h(int r) { return (crop_p25_req == P25_13X ? cm_57h25 : cm_57h)[r & 3]; }
@@ -3944,7 +3947,7 @@ static void p25_update(struct menu_entry * entry, struct menu_display_info * inf
     MENU_SET_RINFO("%s", cm_change_pending() ? "on LV restart" : cm_ui_25 ? p25_fpstxt(crop_p25_req) : "tested");
     MENU_SET_HELP("%s", !cm_ui_25 ? "23.976 fps (tested)."
                       : cm_mode == 1 ? (crop_p25a ? "TEST 24.998 fps: full 23.976 frame, shorter sensor line (timer A 367)."
-                                                  : "25.000 fps like old crop_rec 25 fps: shorter sensor readout (2296 lines), 2.46 records 1920x2234, 16:9 1320x2228. TEST - not verified on camera yet.")
+                                                  : "25.000 fps like old crop_rec 25 fps: shorter sensor readout (2296 lines), 2.46 records 1832x2234, 16:9 1320x2228. TEST - not verified on camera yet.")
                                      : "25.000 fps: same frame, shorter sensor readout (1712 lines). TEST - not verified on camera yet.");
     if (cm_ui_25 && cm_fps_off()) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "25 fps needs Canon movie mode 1920x1080 23.976 fps - now native Canon video.");
 }

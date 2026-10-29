@@ -532,7 +532,7 @@ static int pl_geo_of(ser_mlv_t *m) { uint32_t a = m->yr ? m->xr * 300u / m->yr :
 static int pl_geo_now(void) { return (&crop_rec_ratio && crop_rec_ratio() == 3) ? 3 : 0; }
 /* 25x (29.10.2026): Crop mood 1x3 Frame rate 25 = cteni 2296 r. a sada FIRE lm_1x3_25 (lvfix). HW cesta prehravace (pad IN-A, RD 2342 r., 38870, galerie) je kalibrovana
  * jen na 1x3 24p ⇒ z 25x LV vzdy prepnout (crop_mood_play: cm_play_ovr ⇒ crop_p25_req 0 ⇒ restart do 24p; navrat PX5 vrati 25p — dotaz P25 v crop_rec). Klipy 25p
- * (1920×2234, 1320×2228) se vejdou do 1x3 24p slotu (pl_13_fit) a hraji tam jako ostatni 1x3. */
+ * (1832×2234 @ 192 — 25c, 1320×2228) se vejdou do 1x3 24p slotu (pl_13_fit) a hraji tam jako ostatni 1x3 (2.46 trida, uzsi klip = uzky cerny okraj jako 2.39). */
 extern int __attribute__((weak)) crop_p25;
 static int pl_p25x(void) { return &crop_p25 && crop_p25 == 1; }
 /* P5 (20.10., user „implementace pro vsechny momentalni mody do prehravace“): CIL = kod crop_mood_play rezimu, ve kterem klip hraje: 1 1x3 2.46, 3 1x3 16:9,
