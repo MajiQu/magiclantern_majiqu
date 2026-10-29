@@ -2583,13 +2583,16 @@ static void gal_ratio(char *o, int n, ser_mlv_t *m, int sx)
     else snprintf(o, n, "%d.%02d", (int)(a / 100u), (int)(a % 100u));
 }
 /* FX282 (user 20.10.: „v galerii u ratio nahore napis pred to kolik K je klip“): 1x1 = jmeno presetu Crop mood („3.3K 2.39“, „2.8K 16:9“, „2K 16:9“),
- * 1x3 = sirka po desqueeze v K s 1 desetinou orezanim jako Crop mood („5.7K 2.46“, „4.1K 16:9“), 3x3 1920 = „1080p“. */
+ * 1x3 = jmeno presetu Crop mood podle rozmeru (25c: crop_mood_13_name — 4.1K 16:9 orezanim davalo „4.0K“), jinak sirka po desqueeze v K s 1 desetinou orezanim, 3x3 1920 = „1080p“. */
+extern const char * __attribute__((weak)) crop_mood_13_name(int w, int h);   /* 25c: jmeno 1x3 presetu z crop_rec (5.7K / 4.1K, 25p 5.5K / 4.0K) */
 static void gal_klabel(char *o, int n, ser_mlv_t *m, int sx)
 {
     char ar[12]; gal_ratio(ar, sizeof(ar), m, sx);
     const int i11 = (sx == 1 && pl_p5_ok()) ? crop_mood_p11_find((int)m->xr, (int)m->yr, 0) : -1;
+    const char *n13 = (sx == 3 && &crop_mood_13_name) ? crop_mood_13_name((int)m->xr, (int)m->yr) : 0;
     const uint32_t w = m->xr * (uint32_t)sx;
     if (i11 >= 0) snprintf(o, n, "%s", crop_mood_p11_name(i11));
+    else if (n13) snprintf(o, n, "%s", n13);
     else if (sx == 1 && w == 1920u) snprintf(o, n, "1080p %s", ar);
     else snprintf(o, n, "%d.%dK %s", (int)(w / 1000u), (int)(w / 100u % 10u), ar);
 }

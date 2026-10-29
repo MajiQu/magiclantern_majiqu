@@ -3386,7 +3386,9 @@ static const char * cm_arn[4] = { "2.46:1", "2.39:1", "2.35:1", "16:9" };
  * menu z ni jen cte (pozdeji pujde i pohled „napred pomer“). Jmeno = sirka × 3 v K + pomer. Jen presety s odladenym nahledem. */
 typedef struct { const char * name; int ar; const char * res; } cm_p13_t;   /* CM52 (#19): res = sirka zaznamu ×3 v K (jako Danne) pro hlavni radek */
 static const cm_p13_t cm_p13[] = { { "5.7K 2.46", 0, "5.7K" }, { "4.1K 16:9", 3, "4.1K" } };
+static const cm_p13_t cm_p13_25[] = { { "5.5K 2.46", 0, "5.5K" }, { "4.0K 16:9", 3, "4.0K" } };   /* 25c: 1x3 25p = uzsi zaznam (1832 / 1320 × 3 = 5496 / 3960); poradi a .ar = cm_p13 */
 #define CM_P13_N ((int)(sizeof(cm_p13) / sizeof(cm_p13[0])))
+static const cm_p13_t * cm_p13t(void) { return crop_p25_req == P25_13X ? cm_p13_25 : cm_p13; }   /* 25c: jmena podle sirky zaznamu volby Frame rate */
 static int cm_p13_idx(void) { for (int i = 0; i < CM_P13_N; i++) if (cm_p13[i].ar == (cm_ar & 3)) return i; return -1; }
 /* CM54 (11.10., user: „pridej do Crop mood 1x1 a tam 3.3K a ratio, s Global Draw OFF nativne“): 1x1 = crop_rec CROP_PRESET_33K
  * (crop_presets_5d3[3]; nativni Canon x5, crop_rec sam prepne zoom x5 — polling „CENTER_Z/33K && lv_dispsize == 1“), zive LV = okno
@@ -3706,7 +3708,7 @@ static char cm_rbuf[CM_RMAX][8], cm_abuf[4][8];
 static const char * cm_rch[CM_RMAX] = { "-" }, * cm_ach[4] = { "-" };
 static int cm_amap[4];
 static char cm_want[8] = "";   /* naposledy zvoleny pomer (RAM) — pruchod pres 2K (jen 16:9) ho pri listovani rozlisenim neztrati */
-static const char * cm_pn(int i) { return cm_mode == 3 ? cm_p11t[i].name : cm_mode == 2 ? "1080p 3:2" : cm_p13[i].name; }   /* OFF = seznam 1x3 */
+static const char * cm_pn(int i) { return cm_mode == 3 ? cm_p11t[i].name : cm_mode == 2 ? "1080p 3:2" : cm_p13t()[i].name; }   /* OFF = seznam 1x3 */
 static int cm_np(void) { return cm_mode == 3 ? CM_P11_N : cm_mode == 2 ? 1 : CM_P13_N; }
 static int cm_pcur(void) { int i = cm_mode == 3 ? ((unsigned)cm_p11 < (unsigned)CM_P11_N ? cm_p11 : 0) : cm_mode == 2 ? 0 : cm_p13_idx(); return i < 0 ? 0 : i; }
 static void cm_split(const char * n, char * r, char * a)   /* „2.8K 2.39“ ⇒ „2.8K“ + „2.39“ (buffery 8 B) */
@@ -3724,7 +3726,7 @@ static struct menu_entry * cm_ent(const char * name)   /* FX201: podle jmena (jm
     for (int i = 0; i < 32 && cm_menu[0].children[i].name; i++) if (!strcmp(cm_menu[0].children[i].name, name)) return &cm_menu[0].children[i];
     return 0;
 }
-static int cm_pw(int i) { return cm_mode == 3 ? cm_p11t[i].w : cm_mode == 2 ? 1920 : cm_57w[cm_p13[i].ar & 3] * 3; }   /* sirka zaznamu presetu (1x3 po desqueeze) */
+static int cm_pw(int i) { return cm_mode == 3 ? cm_p11t[i].w : cm_mode == 2 ? 1920 : cm_13w(cm_p13[i].ar) * 3; }   /* sirka zaznamu presetu (1x3 po desqueeze) */
 static void cm_lists(void)   /* seznamy Resolution / Aspect ratio pro aktualni rezim a preset (+ max polozek pro pickbox) */
 {
     char r[8], a[8], rc[8], ac[8];
@@ -3800,7 +3802,7 @@ static MENU_UPDATE_FUNC(cm_main_update)
         return;
     }
     int pi = cm_p13_idx();
-    if (pi >= 0) MENU_SET_VALUE("%s 1x3", cm_p13[pi].res); else MENU_SET_VALUE("5.7K %s 1x3", cm_arn[cm_ar & 3]);   /* CM50; CM52 #19: „4.1K 1x3“ / „5.7K 1x3“ */
+    if (pi >= 0) MENU_SET_VALUE("%s 1x3", cm_p13t()[pi].res); else MENU_SET_VALUE("%s %s 1x3", cm_p13t()[0].res, cm_arn[cm_ar & 3]);   /* CM50; CM52 #19: „4.1K 1x3“ / „5.7K 1x3“ */
     MENU_SET_ENABLED(1);
     cm_help(info);
     crop_update(entry, info);   /* varovani zoom x1 / 1080p jako Presets */
@@ -3854,7 +3856,7 @@ static MENU_UPDATE_FUNC(cm_resl_update)   /* FX200 */
     if (cm_nres < 2) MENU_SET_RINFO("only option");
     if (cm_mode == 3) { cm_help11(info); if (cm_x5_pend() || crop_p25 != crop_p25_req) MENU_SET_RINFO("on LV restart"); return; }
     if (cm_mode == 2) { const cm_fr_t * r = cm_fr_req(); if (r->a) MENU_SET_HELP("1920x%d · 3:2 · native 1080p readout at %s fps (own sensor timers)", r->h, r->lbl); else MENU_SET_HELP("1920x1280 · 3:2 · native 1080p readout (no crop_rec)"); return; }   /* HFR1; FPS1 */
-    if (cm_p13_idx() < 0) { MENU_SET_VALUE("5.7K"); MENU_SET_WARNING(MENU_WARN_ADVICE, "Not in the tested list - choose a resolution."); }
+    if (cm_p13_idx() < 0) { MENU_SET_VALUE("%s", cm_p13t()[0].res); MENU_SET_WARNING(MENU_WARN_ADVICE, "Not in the tested list - choose a resolution."); }
     cm_help(info);
     if (!cm_mode) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Crop mood is OFF.");
 }
@@ -4451,9 +4453,9 @@ static void cm_ov_draw(int full)
     /* FX276 (user 20.10.: „pri prepinani 1x3 → 1x1 3.5K vidim spatne popsane“ — 1x1 bylo natvrdo „3.3K 1x1“, prehravac 1x3 16:9 bral pomer z menu):
      * cil = rezim, ktery se opravdu aplikuje — 1x1 nazev presetu (CM_P11, pri 1x1 override prehravace jeho preset), 1x3 podle cm_play_ovr / cm_ar, 3x3 jediny. */
     int pi = cm_p13_idx(); char m1[24];
-    if (cm_play_ovr == 1 || cm_play_ovr == 3) snprintf(m1, sizeof(m1), "%s 1x3", cm_p13[cm_play_ovr == 3 ? 1 : 0].name);
+    if (cm_play_ovr == 1 || cm_play_ovr == 3) snprintf(m1, sizeof(m1), "%s 1x3", cm_p13[cm_play_ovr == 3 ? 1 : 0].name);   /* prehravac vzdy 23.976 (crop_p25_req 0) */
     else if (cm_play_ovr >= 4 || (!cm_play_ovr && cm_mode == 3)) snprintf(m1, sizeof(m1), "%s 1x1", CM_P11.name);
-    else snprintf(m1, sizeof(m1), "%s 1x3", pi >= 0 ? cm_p13[pi].name : cm_p13[0].name);   /* CM52 #19 */
+    else snprintf(m1, sizeof(m1), "%s 1x3", cm_p13t()[pi >= 0 ? pi : 0].name);   /* CM52 #19; 25c */
     const char * m = (CM_EFF == 2 && cm_play_ovr < 4) ? "1080p 3:2 3x3" : (cm_play_ovr || cm_mode == 1 || cm_mode == 3) ? m1 : "OFF";   /* CM54: cm_mode 3 = 1x1 (cm_play_ovr 3 = prehravac 1x3 16:9) */
     char t[24]; snprintf(t, sizeof(t), "Applying%s", dt[(get_ms_clock() / 350) & 3]);
     int f1 = FONT(FONT_LARGE, COLOR_WHITE, COLOR_BLACK), f2 = FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK);
@@ -4652,6 +4654,15 @@ int crop_mood_p11_now(void)
 int crop_mood_is11(void) { return CM_11 ? 1 : 0; }
 int crop_mood_prev(void) { return (cm_fr & 0xFF) | ((cm_35p & 0xFF) << 8); }   /* APO1: Preview usera (3 = Full) pro lvtest T2 — 3.3K/3K/2.8K/2.5K (cm_fr) a 3.5K (cm_35p) */
 const char * crop_mood_p11_name(int i) { return (unsigned)i < (unsigned)CM_P11_N ? cm_p11t[i].name : "1x1"; }
+const char * crop_mood_13_name(int w, int h)   /* 25c (lvplay galerie, weak): jmeno 1x3 presetu podle rozmeru zaznamu (23.976 i 25p), 0 = mimo tabulku */
+{
+    for (int i = 0; i < CM_P13_N; i++) {
+        const int a = cm_p13[i].ar & 3;
+        if (cm_57w[a] == w && cm_57h[a] == h) return cm_p13[i].name;
+        if (cm_57w25[a] == w && cm_57h25[a] == h) return cm_p13_25[i].name;
+    }
+    return 0;
+}
 int crop_mood_p11_eff(void) { return (is_5D3 && CM_11) ? cm_p11e() : -1; }   /* T2v10: efektivni preset 1x1 (config / prepis) bez ohledu na sadu nahledu — p11_now vraci jen sady prehravace (ne K9 1649, Fast, Centre) */
 int crop_mood_play(int mode)   /* PX2: | 0x100 = bez prekryvu (kresli volajici) */
 {
