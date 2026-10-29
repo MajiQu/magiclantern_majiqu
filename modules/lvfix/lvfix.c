@@ -14445,6 +14445,7 @@ static volatile uint32_t hf_src[HF_SL], hf_sig[HF_SL], hf_seen, hf_sub, hf_bad, 
 static uint32_t hf_med[HF_SL][2], hf_min[HF_SL], hf_max[HF_SL], hf_dist[HF_SL];
 static uint16_t hf_head[HF_SL][8];
 static void hf_sort(uint16_t *a, uint32_t n) { for (uint32_t gap = n / 2u; gap; gap /= 2u) for (uint32_t i = gap; i < n; i++) { uint16_t v = a[i]; uint32_t j = i; while (j >= gap && a[j - gap] > v) { a[j] = a[j - gap]; j -= gap; } a[j] = v; } }
+static int8_t hf_adj[4];   /* PVS1: soucet k hodnotam tabulky po fazich (slot&1)*2 + sudy/lichy sloupec — jen test (menu Debug -> Preview sweep), 0 = beze zmeny */
 static uint8_t hf_bm[HF_SL];   /* HFLAT3: rezim, pro ktery je slot postaven (1 Smooth, 2 Flat) */
 static void hf_build(uint32_t k, uint32_t sa, uint32_t mode)
 {
@@ -14479,9 +14480,16 @@ static void hf_build(uint32_t k, uint32_t sa, uint32_t mode)
             }
         }
     }
+    { const int a0 = hf_adj[(k & 1u) * 2u], a1 = hf_adj[(k & 1u) * 2u + 1u];   /* PVS1 */
+      if (a0 || a1) for (uint32_t i = 0; i < HF_N; i++) { const int a = (i & 1u) ? a1 : a0; if (w[i] && a) w[i] = (uint16_t)((int)w[i] + a); } }
     hf_bm[k] = (uint8_t)mode;
     for (uint32_t i = 0; i < 8u; i++) hf_head[k][i] = s[i];
     hf_min[k] = mn; hf_max[k] = mx; hf_src[k] = sa;
+}
+void lvfix_hflat_adj(int a0, int a1, int a2, int a3)   /* PVS1: export pro lvtest — nastavit korekce a vynutit prestavbu tabulek (mimo REC, v dalsim volani) */
+{
+    hf_adj[0] = (int8_t)a0; hf_adj[1] = (int8_t)a1; hf_adj[2] = (int8_t)a2; hf_adj[3] = (int8_t)a3;
+    for (uint32_t k = 0; k < HF_SL; k++) hf_bm[k] = 0xFFu;
 }
 static void hflat_sed(uint32_t *regs)
 {

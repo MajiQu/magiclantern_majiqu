@@ -2521,6 +2521,8 @@ int crop_mood_hflat(void) { return cm_hflat; }
 static CONFIG_INT("crop.pblr", cm_pblr, 0);   /* PBLK3: sila kroku v kanalu R (ch0 = C0F37AE0) v % kroku G: index do pblk_pct */
 static CONFIG_INT("crop.pblb", cm_pblb, 0);   /* PBLK3: totez pro B (ch3 = C0F37B04) */
 static const int8_t pblk_pct[4] = { 100, 66, 33, 0 };
+void crop_mood_pvset(int hf, int pk, int pr, int pb) { cm_hflat = hf; cm_pblk = pk; cm_pblr = pr; cm_pblb = pb; }   /* PVS1: lvtest Preview sweep — nastaveni promennych bez menu */
+void crop_mood_pvget(int *o) { o[0] = cm_hflat; o[1] = cm_pblk; o[2] = cm_pblr; o[3] = cm_pblb; }
 int crop_mood_pblrb(void) { return (pblk_pct[cm_pblr >= 0 && cm_pblr < 4 ? cm_pblr : 0] << 8) | pblk_pct[cm_pblb >= 0 && cm_pblb < 4 ? cm_pblb : 0]; }   /* export (weak) pro lvfix */
 int crop_mood_pblk(void) { return pblk_tab[cm_pblk >= 0 && cm_pblk < 7 ? cm_pblk : 0]; }   /* export (weak) pro KONFIG lvfix */
 volatile int crop_pblk_n = 0, crop_pblk_rst = 0;   /* zapisu za REC / navratu 0x7800 (lvfix BIT1) */

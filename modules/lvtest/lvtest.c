@@ -929,6 +929,109 @@ static void fio_test(void)
 }
 static MENU_SELECT_FUNC(t4_run_sel) { if (!RECORDING) fio_test(); }
 
+/* ── PVS1 (29.10.2026): Preview sweep — automaticky projede varianty nahledu za REC (Hiv H flat / Preview black / korekce fazi tabulky), z kazde zmeri LCD (prumer Y/U/V, leva/prava tretina, sloupcovy HP = pruhy)
+ * a zapise ML/LOGS/PVSUM.TXT; user jen spusti (10 bit analog, ISO 2000, krytka NEBO scena) ⇒ 2 behy: krytka a scena. Docasna uloha (konci sama), kazda varianta = REC ~4 s. */
+extern void __attribute__((weak)) crop_mood_pvset(int hf, int pk, int pr, int pb);
+extern void __attribute__((weak)) crop_mood_pvget(int *o);
+extern void __attribute__((weak)) lvfix_hflat_adj(int a0, int a1, int a2, int a3);
+extern volatile uint32_t __attribute__((weak)) mlvl_bits[5];
+typedef struct { const char *nm; int8_t hf, pk, pr, pb, a[4]; } pv_t;   /* hf 0 Off 1 Smooth 2 Flat; pk index G kroku (0,-8,-16,-24,-32,-48,-64); pr/pb index podilu R/B (100,66,33,0 %); a = korekce fazi tabulky */
+static const pv_t pv_v[] = {
+    { "OFF (reference)",           0, 0, 0, 0, { 0, 0, 0, 0 } },
+    { "Smooth",                    1, 0, 0, 0, { 0, 0, 0, 0 } },
+    { "Flat",                      2, 0, 0, 0, { 0, 0, 0, 0 } },
+    { "Smooth ph0 -4",             1, 0, 0, 0, { -4, 0, 0, 0 } },
+    { "Smooth ph1 -4",             1, 0, 0, 0, { 0, -4, 0, 0 } },
+    { "Smooth ph2 -4",             1, 0, 0, 0, { 0, 0, -4, 0 } },
+    { "Smooth ph3 -4",             1, 0, 0, 0, { 0, 0, 0, -4 } },
+    { "Smooth G-16 R0 B0",         1, 2, 3, 3, { 0, 0, 0, 0 } },
+    { "Smooth G-16 R100 B100",     1, 2, 0, 0, { 0, 0, 0, 0 } },
+    { "Smooth G-32 R0 B0",         1, 4, 3, 3, { 0, 0, 0, 0 } },
+    { "OFF G-16 R0 B0",            0, 2, 3, 3, { 0, 0, 0, 0 } },
+    { "OFF G-16 R100 B100",        0, 2, 0, 0, { 0, 0, 0, 0 } },
+};
+#define PV_N ((int)(sizeof(pv_v) / sizeof(pv_v[0])))
+static volatile int pv_run = 0;
+static char pv_b[6144]; static int pv_bn = 0;
+static void pv_app(const char *fmt, ...)
+{
+    static char l[256]; va_list ap; va_start(ap, fmt); int n = vsnprintf(l, sizeof(l), fmt, ap); va_end(ap);
+    if (n <= 0) return; if (n > (int)sizeof(l) - 1) n = sizeof(l) - 1;
+    if (pv_bn + n < (int)sizeof(pv_b)) { memcpy(pv_b + pv_bn, l, n); pv_bn += n; }
+}
+static void pv_flush(void)
+{
+    if (LF && !LF->fio_ok()) return;   /* nic na kartu za REC / po vypinaci */
+    FILE *f = FIO_CreateFile("ML/LOGS/PVSUM.TXT"); if (!f) return;
+    FIO_WriteFile(f, pv_b, pv_bn); FIO_CloseFile(f);
+}
+#define PV_X0 30u
+#define PV_XN 290u
+typedef struct { int y, u, v, uL, vL, uR, vR, sy, su, sv; } pvm_t;
+static void pv_measure(pvm_t *m)   /* zobrazovany buffer 720x480 UYVY, pasmo nahledu ~ radky 130..340, sloupce 60..640; jen cteni */
+{
+    static int32_t cy[PV_XN], cu[PV_XN], cv[PV_XN];
+    memset(m, 0, sizeof(*m)); memset(cy, 0, sizeof(cy)); memset(cu, 0, sizeof(cu)); memset(cv, 0, sizeof(cv));
+    const uint32_t a = disp_addr(); if (!a) return;
+    const volatile uint32_t *p = (const volatile uint32_t *)(a | 0x40000000u);
+    int32_t sy = 0, su = 0, sv = 0, n = 0, suL = 0, svL = 0, nL = 0, suR = 0, svR = 0, nR = 0, rows = 0;
+    for (uint32_t r = 130; r < 340u; r += 2u) { rows++;
+        for (uint32_t x = PV_X0; x < PV_X0 + PV_XN; x++) {
+            const uint32_t w = p[r * 360u + x]; const int y = (int)((w >> 8) & 0xFFu) + (int)(w >> 24), u = (int8_t)(w & 0xFFu), v = (int8_t)((w >> 16) & 0xFFu);
+            sy += y; su += u; sv += v; n++; cy[x - PV_X0] += y; cu[x - PV_X0] += u; cv[x - PV_X0] += v;
+            if (x < PV_X0 + PV_XN / 3u) { suL += u; svL += v; nL++; } else if (x >= PV_X0 + 2u * PV_XN / 3u) { suR += u; svR += v; nR++; }
+        } }
+    if (!n || !nL || !nR) return;
+    m->y = sy / (2 * n); m->u = su / n; m->v = sv / n; m->uL = suL / nL; m->vL = svL / nL; m->uR = suR / nR; m->vR = svR / nR;
+    int32_t hy = 0, hu = 0, hv = 0, k = 0;   /* sloupcovy HP: |sloupec − prumer okoli ±3| (jednotky ×100 / radek) ⇒ pruhy */
+    for (uint32_t i = 3; i < PV_XN - 3u; i++) {
+        const int32_t dy = cy[i] * 2 - cy[i - 3] - cy[i + 3], du = cu[i] * 2 - cu[i - 3] - cu[i + 3], dv = cv[i] * 2 - cv[i - 3] - cv[i + 3];
+        hy += dy < 0 ? -dy : dy; hu += du < 0 ? -du : du; hv += dv < 0 ? -dv : dv; k++; }
+    m->sy = hy * 50 / (rows * k); m->su = hu * 50 / (rows * k); m->sv = hv * 50 / (rows * k);
+}
+static void pv_task(void *unused)
+{
+    int sv[4] = { 0, 0, 0, 0 };
+    if (crop_mood_pvget) crop_mood_pvget(sv);
+    pv_bn = 0;
+    pv_app("PVSUM %s: Preview sweep — kazda varianta REC ~4 s, mereni LCD (prumer Y U V; L = leva, R = prava tretina pasma; str = sloupcovy HP ×100 = pruhy)\n", LVTEST_BUILD);
+    pv_app("bit depth analog %d (3 = 10 b, 4 = 12 b, 0 = 14 b) | raw_iso %d | ulozeno: hflat %d pblk %d pblr %d pblb %d\n", &mlvl_bits[0] ? (int)mlvl_bits[2] : -1, (int)lens_info.raw_iso, sv[0], sv[1], sv[2], sv[3]);
+    int ok = 1;
+    for (int i = 0; i < PV_N && ok && pv_run; i++) {
+        const pv_t *v = &pv_v[i];
+        bmp_printf(FONT_MED, 30, 40, "PV %d/%d %s", i + 1, PV_N, v->nm);
+        crop_mood_pvset(v->hf, v->pk, v->pr, v->pb); if (lvfix_hflat_adj) lvfix_hflat_adj(v->a[0], v->a[1], v->a[2], v->a[3]);
+        msleep(2500);   /* LV: tabulky se prestavi v dalsim volani (mimo REC) */
+        schedule_movie_start();
+        uint32_t t0 = (uint32_t)get_ms_clock(); while (!RECORDING && (uint32_t)get_ms_clock() - t0 < 8000u) msleep(100);
+        if (!RECORDING) { pv_app("%2d %-24s REC NEZACAL\n", i, v->nm); ok = 0; break; }
+        msleep(2800);
+        pvm_t m[3]; for (int k = 0; k < 3; k++) { pv_measure(&m[k]); msleep(120); }
+        pvm_t a; a.y = (m[0].y + m[1].y + m[2].y) / 3; a.u = (m[0].u + m[1].u + m[2].u) / 3; a.v = (m[0].v + m[1].v + m[2].v) / 3;
+        a.uL = (m[0].uL + m[1].uL + m[2].uL) / 3; a.vL = (m[0].vL + m[1].vL + m[2].vL) / 3; a.uR = (m[0].uR + m[1].uR + m[2].uR) / 3; a.vR = (m[0].vR + m[1].vR + m[2].vR) / 3;
+        a.sy = (m[0].sy + m[1].sy + m[2].sy) / 3; a.su = (m[0].su + m[1].su + m[2].su) / 3; a.sv = (m[0].sv + m[1].sv + m[2].sv) / 3;
+        pv_app("%2d %-24s | Y %3d U %4d V %4d | L U %4d V %4d | R U %4d V %4d | str Y %4d U %4d V %4d\n", i, v->nm, a.y, a.u, a.v, a.uL, a.vL, a.uR, a.vR, a.sy, a.su, a.sv);
+        schedule_movie_end();
+        t0 = (uint32_t)get_ms_clock(); while (RECORDING && (uint32_t)get_ms_clock() - t0 < 20000u) msleep(100);
+        if (RECORDING) { pv_app("REC se nezastavil\n"); ok = 0; break; }
+        msleep(1500);
+    }
+    if (crop_mood_pvset) crop_mood_pvset(sv[0], sv[1], sv[2], sv[3]);
+    if (lvfix_hflat_adj) lvfix_hflat_adj(0, 0, 0, 0);
+    pv_app("HOTOVO%s (nastaveni vracena)\n", ok ? "" : " — PRERUSENO");
+    msleep(2000); pv_flush();
+    bmp_printf(FONT_MED, 30, 40, "PV %s — see ML/LOGS/PVSUM.TXT", ok ? "DONE" : "STOP");
+    NotifyBox(8000, "Preview sweep %s\nML/LOGS/PVSUM.TXT", ok ? "done" : "STOPPED"); beep_times(ok ? 1 : 3);
+    pv_run = 0;
+}
+static MENU_SELECT_FUNC(pv_run_sel)
+{
+    if (RECORDING || pv_run || !crop_mood_pvset) return;
+    if (!LF) LF = &lvfix_get_api ? lvfix_get_api(LVFIX_API_VER) : 0;
+    pv_run = 1; gui_stop_menu();
+    task_create("pv_sweep", 0x1c, 0x1000, pv_task, 0);
+}
+
 /* ── menu ── */
 static int t0_attach(void)   /* poradi initu modulu neni dane ⇒ pripojit i pozdeji (pri spusteni testu) */
 {
@@ -979,6 +1082,9 @@ static struct menu_entry lvtest_menu[] = {
         { .name = "Run T4 (FIO test)", .select = t4_run_sel,
           .help = "3 s: creates and appends small files on A: and B:, reads them back. Appends broken = exFAT state, format the card in camera.",
           .help2 = "Writes ML/LOGS/FIOTEST.TXT in one write (survives the broken-append state)." },
+        { .name = "Preview sweep", .select = pv_run_sel,
+          .help = "Tries 12 preview variants (Hiv H flat / Preview black / table phases) while recording 4 s each and measures the LCD colours + stripes.",
+          .help2 = "Set 10 bit + ISO first. Run twice: lens cap on, then a scene. ~2 min each, 12 short clips. Log ML/LOGS/PVSUM.TXT (settings restored after)." },
         { .name = "Rounds", .priv = &t0_rounds, .min = 1, .max = 3, .help = "How many times the whole sequence runs." },
         MENU_EOL } },
 };
