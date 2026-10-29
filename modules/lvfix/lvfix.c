@@ -9561,6 +9561,8 @@ static void wd_step(uint32_t now, int sec)   /* BETA9: 5×/s registry, 1×/s sta
  * s duvodem a registry, ktere se lisi od reference ML/DATA/FIREREF.TXT (ulozi se pri prvnim zdravem startu). Strop 15 s. */
 static CONFIG_INT("lvfix.bootscr", bs_on, 1);
 void PauseLiveView(void); int ResumeLiveView(void);
+extern int kib_global_draw_lv(int on) __attribute__((weak));   /* GDI1: jadro (zebra.c) — Global Draw v LV zapnout/vypnout, vraci predchozi hodnotu */
+static volatile int bs_gd_prev = 0;   /* GDI1: Global Draw (bit 0) pred uvodni obrazovkou — obnovi se v bs_end */
 static volatile int bs_active = 1, bs_closing = 0; static volatile uint32_t bs_close_t = 0; static volatile uint32_t bs_t0 = 0, bs_lv0 = 0, bs_ok_s = 0, bs_fix_n = 0;
 static void bs_regs_log(const char *why)
 {
@@ -9753,7 +9755,7 @@ static void bs_end(void) { { int a, m; tasks_count(&a, &m); FILE *f = FIO_Create
             if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1; }
 #endif
         FIO_WriteFile(f, b, n); FIO_CloseFile(f); } }
-    be_dump(); be_remove(); bs_active = 0; boot_screen_end(); if (!gui_menu_shown()) bmp_fill(lvfix_a1cover ? COLOR_BLACK : COLOR_EMPTY, 0, 0, 720, 480);   /* FX296: v 1x1 Full plynule do cerneho krytu (zadny probliknuti zive faze) */ if (bs_fb_off) { if (!fb_by_bounce) canon_gui_enable_front_buffer(0); bs_fb_off = 0; } bars_burst((uint32_t)get_ms_clock()); }
+    be_dump(); be_remove(); bs_active = 0; boot_screen_end(); if (&kib_global_draw_lv && bs_gd_prev) { kib_global_draw_lv(1); bs_gd_prev = 0; }   /* GDI1 */ if (!gui_menu_shown()) bmp_fill(lvfix_a1cover ? COLOR_BLACK : COLOR_EMPTY, 0, 0, 720, 480);   /* FX296: v 1x1 Full plynule do cerneho krytu (zadny probliknuti zive faze) */ if (bs_fb_off) { if (!fb_by_bounce) canon_gui_enable_front_buffer(0); bs_fb_off = 0; } bars_burst((uint32_t)get_ms_clock()); }
 static void bootscr_step(uint32_t now)
 {
     if (!bs_active) return;
@@ -14432,6 +14434,8 @@ static unsigned int cam_dump_init(void)
         /* KIB: obrazovku od startu kresli jadro (boot_screen.h; bez hlasky „Config“, paleta kryje zivy obraz) ⇒ jen prevzit;
          * vlastni cerny podklad jen kdyz jadro obrazovku nezobrazilo */
         if (boot_screen_active()) boot_screen_claim(); else bmp_fill(COLOR_BLACK, 0, 0, 720, 480);
+        /* GDI1 (user 29.10.: s Global Draw ON se pres intro ukazal overlay ML a mezi tim probliknul zivy obraz): GD VYP po dobu uvodni obrazovky, bs_end ho vrati */
+        if (&kib_global_draw_lv) bs_gd_prev = kib_global_draw_lv(0) & 1;
         BP_RESET();   /* FX360 BP (jen LVFIX_DIAG) */
         /* FX361: prio 0x1d (driv 0x1e). FX360 [M] 2/2: jadro ml_init (0x1e) ~1,9 s po startu vola scan_A5A5 (5D3: 16 MB ROM1 po slovech, ~1,6 s CPU
          * naplno, pak uloha konci = tskmon „?“ 1595/1599 ms) ⇒ bs_task se stejnou prioritou cekal 3,3–3,4 s v msleep (faze 2 az +3,9 s);

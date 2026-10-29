@@ -3501,7 +3501,7 @@ static CONFIG_INT("crop.cm_25p", cm_25p, 0);   /* P25: Frame rate 1x3 / 1x1 — 
 #define P25_11_HMAX (2 * (P25_33K_HI - 71) - 1836)   /* = 1446: (1836 + h)/2 + 59 + 12 ≤ P25_33K_HI */
 static int p25_cap(int mode, int p11)   /* umi preset rezimu 25p? (1x3 vzdy; 1x1 jen cteni 33K se zaznamem ≤ P25_11_HMAX r.) */
 {
-    if (mode == 1) return 1;
+    if (mode == 1) return 0;   /* 25p 1x3 VYP (user 29.10., test FX400: pruhy v nahledu rostou + Err70); kod zustava pro dev/25p */
     return mode == 3 && (unsigned)p11 < (unsigned)CM_P11_N && cm_p11t[p11].cp == CM_33K_IDX && cm_p11t[p11].h <= P25_11_HMAX;
 }
 static int cm_25p_ok(int mode) { return p25_cap(mode, cm_p11e()); }   /* P25: pro menu Frame rate (integrace FPS1 3x3: radek „25“ jen kdyz 1) */
