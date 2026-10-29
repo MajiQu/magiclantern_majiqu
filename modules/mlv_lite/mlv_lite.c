@@ -429,6 +429,9 @@ volatile uint32_t mlvl_tc[16] = { 0 };
  * [2] bity stavu (prev ^ cur) posledni realokace ze zmeny stavu, [3] uvolneni po REC, [4] uvolneni pri RAW vyp, [5] obnova bez pameti v klidu,
  * [6] REC bez bufferu ⇒ realokace pri startu, [7] REC odmitnut (ani pak pamet), [8]/[9] shoot/SRM MB pri poslednim startu REC, [10] ted drzi (1 shoot | 2 SRM — cte lvplay pri sve alokaci). Kumulativni od zapnuti. */
 volatile uint32_t mlvl_mem[11] = { 0 };
+/* lvfix OG1 (29.10., dev/og2 — memory research_2026_10_29_open_gate/SYNTEZA.md §4 + OG2_PLAN_NAHLED_ZA_REC.md): [0] pokusu, [1] z toho RAW buffer ziskan,
+ * [2] raw_info.buffer po pokusu, [3] RAW pozadavek B (w·h·14/8 ze stinu 6800/6804), [4] SRM bufferu mlv_lite pred, [5] po, [6] ms posledniho pokusu (kumulativni od zapnuti) */
+volatile uint32_t mlvl_og1[7] = { 0 };
 /* lvfix BLK1 (24.10.): cerna klipu ve 14 b — [0] zmerena raw.c pri startu REC, [1] zapsana do RAWI, [2] nahrazeno pevnou (kumulativni od zapnuti) */
 volatile uint32_t mlvl_blk[3] = { 0 };
 /* lvfix BIT1 (FX348, pravidlo 13 — efektivni bitova hloubka klipu nebyla v logu): pri startu REC [0] kontejner BPP, [1] efektivni BPP_D (digitalni zisk),
@@ -2192,6 +2195,53 @@ void show_recording_status()
     }
 }
 
+/* OG1 (29.10., dev/og2 — memory research_2026_10_29_open_gate/SYNTEZA.md §4, OG2_PLAN_NAHLED_ZA_REC.md §2) — RAW LV buffer pro open gate / anam. fullres.
+ * [K raw.c:686-740, exmem.c _srm_malloc] RAW pozadavek w·h·14/8 > vychozi buffer 13 524 992 B (raw.c:110: 0x4E000000 − 0x4D31A000; open gate 40,8 MB, anam. fullres
+ * 13,9 MB) ⇒ raw.c fio_malloc(0x2727000) = cely 1 SRM buffer. Kdyz SRM drzi mlv_lite (srm_malloc_suite(0) = vsechny volne, „Use SRM memory“ ON, alokace pri startu LV
+ * v jinem rezimu a pak prepnuti presetu = scenar B), fio_malloc vrati 0, raw_lv_buffer_size se presto nastavi ⇒ raw.c to uz nezkusi (raw.c:723) ⇒ RAW null, zadny slurp.
+ * Oprava v modulu (jadro beze zmeny): v klidu (RAW idle, GUI idle, bez menu, LV x1 bez pauzy, stav 1 s ustaleny) pri RAW null + pozadavku > vychozi + drzenem SRM:
+ * 1) uvolnit JEN SRM suite mlv_lite (shoot zustava; sloty a fullres buffer zneplatnit — setup_buffers je postavi znovu), 2) RAW pozadavek release → request
+ * (citac 1 → 0 ⇒ raw_lv_disable vynuluje velikost; 0 → 1 ⇒ raw_lv_enable alokuje SRM; mlv_lite pozadavek drzi vzdy, kdyz RAW video bezi ⇒ par je bilancni),
+ * 3) SRM suite znovu (zbytek). Max 3 pokusy za zapnuti; mimo rezimy s RAW > vychozi se nikdy nespusti (podminka = presne podminka alokace v raw.c). */
+static uint32_t og1_need(void)   /* RAW pozadavek v B (0 = vejde se do vychoziho bufferu) — stejny vzorec jako raw_lv_get_resolution (sloupce × 8) */
+{
+    const uint32_t tl = shamem_read(0xC0F06800), br = shamem_read(0xC0F06804);
+    const uint32_t w = (((br & 0xFFFF) > (tl & 0xFFFF)) ? ((br & 0xFFFF) - (tl & 0xFFFF)) : 0) * 8, h = ((br >> 16) > (tl >> 16)) ? (br >> 16) - (tl >> 16) : 0;
+    const uint32_t need = w * h / 8 * 14;
+    return (w <= 8000 && h <= 4000 && need > 13524992) ? need : 0;
+}
+static REQUIRES(ShootTask) EXCLUDES(settings_sem)
+void og1_tick(void)   /* z raw_rec_polling_cbr (ShootTask) po realokaci, jen RAW video aktivni */
+{
+    static uint32_t t0 = 0, key = 0;
+    const uint32_t now = get_ms_clock(), need = og1_need();
+    const int ok = need && lv && !LV_PAUSED && lv_dispsize == 1 && RAW_IS_IDLE && gui_state == GUISTATE_IDLE && !gui_menu_shown()
+                   && srm_mem_suite && !raw_info.buffer && mlvl_og1[0] < 3;
+    if (!ok) { t0 = 0; return; }
+    const uint32_t k = shamem_read(0xC0F06804);
+    if (!t0 || k != key) { t0 = now | 1; key = k; return; }
+    if ((int32_t)(now - t0) < 1000) return;   /* stav 1 s ustaleny (casova razitka se znamenkem) */
+    t0 = 0;
+    mlvl_og1[0]++; mlvl_og1[3] = need; mlvl_og1[6] = now;
+    mlvl_og1[4] = srm_mem_suite ? (uint32_t)srm_mem_suite->num_chunks : 0;
+    gui_uilock(UILOCK_EVERYTHING);
+    take_semaphore(settings_sem, 0);
+    configured_max_frame_size = 0; configured_fullres_buf_size = 0; configured_pre_recording_settings = 0;   /* setup_buffers postavi sloty znovu */
+    total_slot_count = 0; valid_slot_count = 0;
+    fullsize_buffers[0] = 0; fullsize_buffers[1] = 0; mlvl_fs0 = 0; mlvl_fs0_sz = 0; mlvl_fs0_gen++;
+    srm_free_suite(srm_mem_suite); srm_mem_suite = 0;
+    raw_lv_release();   /* 1 → 0: raw_lv_disable ⇒ raw_lv_free_buffer (velikost 0) */
+    raw_lv_request();   /* 0 → 1: raw_lv_enable ⇒ raw_lv_realloc_buffer ⇒ fio_malloc = volny SRM buffer */
+    srm_mem_suite = use_srm_memory ? srm_malloc_suite(0) : 0;
+    mlvl_og1[5] = srm_mem_suite ? (uint32_t)srm_mem_suite->num_chunks : 0;
+    mlvl_mem[10] = (shoot_mem_suite ? 1u : 0u) | (srm_mem_suite ? 2u : 0u);
+    give_semaphore(settings_sem);
+    gui_uilock(UILOCK_NONE);
+    mlvl_og1[2] = (uint32_t)raw_info.buffer;
+    if (raw_info.buffer) mlvl_og1[1]++;
+    printf("OG1: RAW %d B > default, SRM %d -> %d, raw buf %x\n", (int)need, (int)mlvl_og1[4], (int)mlvl_og1[5], (int)mlvl_og1[2]);
+}
+
 static REQUIRES(ShootTask) EXCLUDES(settings_sem)
 unsigned int raw_rec_polling_cbr(unsigned int unused)
 {
@@ -2263,6 +2313,8 @@ unsigned int raw_rec_polling_cbr(unsigned int unused)
         give_semaphore(settings_sem);
         gui_uilock(UILOCK_NONE);
     }
+
+    og1_tick();   /* OG1: RAW LV buffer open gate / anam. fullres (SRM) — jen pri RAW null v rezimu s pozadavkem > vychozi */
 
     /* update settings when changing video modes (outside menu) */
     if (RAW_IS_IDLE && !gui_menu_shown())

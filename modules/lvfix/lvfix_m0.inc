@@ -690,6 +690,10 @@ static void og0_tick(uint32_t now)   /* rl_task (m0_tick) */
                      (unsigned)shamem_read(0xC0F04410u), (int)i4.xb, (int)i4.yb, og0_bwn ? (int)(og0_bw / og0_bwn) : -1, og0_bwn ? (int)og0_bwmn : -1, (int)og0_bwmx, (int)og0_bwn,
                      z[(og0_h0 != h1) ? 1 : 0], &mlvl_rx ? mlvl_rx : -1, &mlvl_ry ? mlvl_ry : -1, &mlvl_fs0 ? (unsigned)mlvl_fs0 : 0u, &mlvl_fs0_sz ? (int)mlvl_fs0_sz : -1);
         n = (n > (int)sizeof(b) - 1) ? (int)sizeof(b) - 1 : n; if (n > 0) FIO_WriteFile(f, b, (size_t)n); }
+    if (&mlvl_og1) {   /* OG1 (29.10.): mlv_lite uvolnil SRM pro RAW (scenar B: SRM drzel mlv_lite ⇒ raw.c fio_malloc 0) */
+        n = snprintf(b, sizeof(b), "t=%d OG1 pokusu %d ok %d | raw buf po pokusu %x | RAW pozadavek %d B | SRM mlv_lite %d -> %d | t posledniho %d ms\n",
+                     (int)now, (int)mlvl_og1[0], (int)mlvl_og1[1], (unsigned)mlvl_og1[2], (int)mlvl_og1[3], (int)mlvl_og1[4], (int)mlvl_og1[5], (int)mlvl_og1[6]);
+        n = (n > (int)sizeof(b) - 1) ? (int)sizeof(b) - 1 : n; if (n > 0) FIO_WriteFile(f, b, (size_t)n); }
     FIO_CloseFile(f);
 }
 /* ═══ CZ5 (17.10., user FX205: „delalo to vsude … barva preskakuje, chvili sum, pak ruzova, zelena, cely blika“; CZRAW1799_1 = sum vsude krome

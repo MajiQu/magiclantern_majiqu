@@ -221,6 +221,7 @@ extern volatile uint32_t __attribute__((weak)) mlvl_wg[32];      /* FX307: mlv_l
 extern volatile int __attribute__((weak)) mlvl_linkcap; extern volatile uint32_t __attribute__((weak)) mlvl_linkcap_n; extern volatile int __attribute__((weak)) mlvl_cprio;   /* FX308: prisunuti slotu CAPTURING (paka, pocet) */
 extern volatile uint32_t __attribute__((weak)) mlvl_a38[16];      /* FX232 R5-0: mlv_lite 1. neshoda VIDF frameNumber (ASSERT 3803) */
 extern volatile uint32_t __attribute__((weak)) mlvl_tc[16];       /* R0: mlv_lite T_c (cas lossless komprese) — popis u mlvl_tc_note */
+extern volatile uint32_t __attribute__((weak)) mlvl_og1[7];      /* OG1 (29.10.): mlv_lite uvolnil SRM pro RAW open gate / anam. fullres — popis u deklarace v mlv_lite */
 extern volatile uint32_t __attribute__((weak)) mlvl_mem[11];      /* MEM1: mlv_lite pamet (realokace, uvolneni, obnova, REC bez bufferu) — popis u deklarace v mlv_lite */
 extern volatile uint32_t __attribute__((weak)) mlvl_blk[3];       /* BLK1: cerna klipu zmerena / zapsana do RAWI / nahrazeno pevnou — popis u deklarace v mlv_lite */
 extern volatile uint32_t __attribute__((weak)) mlvl_bits[5];      /* FX348 BIT1: bitova hloubka klipu (kontejner, efektivni, analog, white, format) — popis u deklarace v mlv_lite */
