@@ -2211,8 +2211,10 @@ static uint32_t og1_need(void)   /* RAW pozadavek v B (0 = vejde se do vychoziho
     return (w <= 8000 && h <= 4000 && need > 13524992) ? need : 0;
 }
 static REQUIRES(ShootTask) EXCLUDES(settings_sem)
+extern volatile uint32_t __attribute__((weak)) lvfix_pwr_ev;   /* lvfix: 1. udalost vypinace (pravidlo 1: po vypinaci zadna alokace) */
 void og1_tick(void)   /* z raw_rec_polling_cbr (ShootTask) po realokaci, jen RAW video aktivni */
 {
+    if ((&lvfix_pwr_ev && lvfix_pwr_ev) || ml_shutdown_requested) return;   /* OG1b: po vypinaci nic */
     static uint32_t t0 = 0, key = 0;
     const uint32_t now = get_ms_clock(), need = og1_need();
     const int ok = need && lv && !LV_PAUSED && lv_dispsize == 1 && RAW_IS_IDLE && gui_state == GUISTATE_IDLE && !gui_menu_shown()
