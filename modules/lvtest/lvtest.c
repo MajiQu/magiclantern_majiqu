@@ -52,6 +52,7 @@
 #include <bmp.h>
 #include <vram.h>
 #include <shoot.h>
+#include <lens.h>   /* PVS1: lens_info.raw_iso do logu */
 #include <notify_box.h>
 #include <beep.h>
 #include <powersave.h>   /* APO1: powersave_prohibit / permit (Auto power off po dobu testu) */
