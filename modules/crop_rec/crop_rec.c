@@ -2515,14 +2515,14 @@ extern volatile uint32_t __attribute__((weak)) lvfix_pwr_ev;   /* lvfix: 1. udal
  * jen za REC pri analog bit depth < 14 b; nad 0x7800 + Delta (jednotky registru neznamy: 1/16 nebo 1/512 LSB, rozhodne mereni), navrat na 0x7800 po REC; zapis 1. hak + kazdy 8., nic se necte;
  * po vypinaci nic (pravidlo 1). Zaznam RAW beze zmeny (odbocka C0F37014 = 0x10 je pred timto stupnem). Vychozi Off. */
 static CONFIG_INT("crop.pblk", cm_pblk, 0);
-static const int16_t pblk_tab[6] = { 0, 32, 96, 288, 864, -96 };
-int crop_mood_pblk(void) { return pblk_tab[cm_pblk >= 0 && cm_pblk < 6 ? cm_pblk : 0]; }   /* export (weak) pro KONFIG lvfix */
+static const int16_t pblk_tab[7] = { 0, -8, -16, -24, -32, -48, -64 };   /* PBLK2: FX404 [M user] +96 ruzova, +288/+864 skoro bila, -96 zeleny saturovany ⇒ neutralni bod mezi 0 a -96 (WB po orezu cerne zesiluje R,B vic nez G) */
+int crop_mood_pblk(void) { return pblk_tab[cm_pblk >= 0 && cm_pblk < 7 ? cm_pblk : 0]; }   /* export (weak) pro KONFIG lvfix */
 volatile int crop_pblk_n = 0, crop_pblk_rst = 0;   /* zapisu za REC / navratu 0x7800 (lvfix BIT1) */
 static volatile int pblk_on = 0;
 static void FAST crop_pblk(void)
 {
     if (ml_shutdown_requested || (&lvfix_pwr_ev && lvfix_pwr_ev)) return;   /* po vypinaci nic */
-    const int act = is_5D3 && RECORDING && bitdepth && cm_pblk > 0 && cm_pblk < 6;
+    const int act = is_5D3 && RECORDING && bitdepth && cm_pblk > 0 && cm_pblk < 7;
     if (!act && !pblk_on) return;
     const uint32_t v = act ? (uint32_t)(0x7800 + pblk_tab[cm_pblk]) : 0x7800u;
     if (act && pblk_on && (crop_pblk_n++ & 7)) return;   /* 1. zapis hned, pak kazdy 8. hak (reinit LV za REC vrati 0x7800) */
@@ -4157,9 +4157,9 @@ static struct menu_entry cm_menu[] =
             { .name = "Preview boost", .priv = &cm_pdec, .max = 3, .icon_type = IT_DICE, .choices = CHOICES("Auto", "-1 EV", "-2 EV", "-3 EV"),   /* PUSH1 */
               .help = "10/12 bit recording: live preview gain while recording. Lower = fewer vertical stripes, darker preview.",
               .help2 = "Preview only, the recorded RAW is not affected. Auto = full gain (default)." },
-            { .name = "Preview black", .priv = &cm_pblk, .max = 5, .icon_type = IT_DICE, .choices = CHOICES("Off", "+32", "+96", "+288", "+864", "-96 (test)"),   /* PBLK1 */
-              .help = "TEST 10/12 bit recording: raises the black level of the live preview (units unknown, steps x3). May hide the vertical stripes without darkening the picture.",
-              .help2 = "Preview only, the recorded RAW is not affected. -96 is a sign check (stripes should get worse)." },
+            { .name = "Preview black", .priv = &cm_pblk, .max = 6, .icon_type = IT_DICE, .choices = CHOICES("Off", "-8", "-16", "-24", "-32", "-48", "-64"),   /* PBLK1; PBLK2: jemna rada zapornych */
+              .help = "TEST 10/12 bit recording: lowers the black level of the live preview by a few units (fine steps). May hide the vertical stripes and neutralise the purple black without darkening the picture.",
+              .help2 = "Preview only, the recorded RAW is not affected. Too low = green tint. Find the first step with neutral black." },
             { .name = "Dual ISO",     .priv = &cm_ui_diso, .max = 3, .select = cm_diso_select, .update = cm_diso_update, .icon_type = IT_DICE,   /* FX201: jedna polozka */
               .choices = CHOICES("OFF", "Clean preview", "Always dual", "Stock"),
               .help = "Dual ISO (alternate ISO every 2 rows). Clean preview: one ISO in LiveView, dual only while recording.",
