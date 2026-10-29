@@ -3952,6 +3952,7 @@ extern int crop_czw __attribute__((weak)), crop_czw_req __attribute__((weak));  
 extern volatile int crop_czw_ina __attribute__((weak)), crop_czw_n __attribute__((weak));   /* X0: paka IN-A/okno (1 koherentne) + citac zapisu v engio haku */
 extern int bitdepth_cfg __attribute__((weak));   /* FX348: crop_rec Bit depth (0 = 14 b, 1..4 = 8/9/10/12 b analog; jen do KONFIG) */
 extern int crop_mood_prev(void) __attribute__((weak));   /* FX348: crop_rec Preview (bity 0–7 cm_fr, 8–15 cm_35p; 3 = Full, 4 / 0 = Centre; jen do KONFIG) */
+extern int crop_mood_pblrb(void) __attribute__((weak));   /* PBLK3: (R % << 8) | B % kroku G */
 extern int crop_mood_pblk(void) __attribute__((weak));   /* PBLK1: crop_rec — zvyseni cerne nahledu za REC (jednotky registru, 0 = Off) */
 extern volatile int crop_pblk_n __attribute__((weak)), crop_pblk_rst __attribute__((weak));
 extern int crop_mood_pushdec(void) __attribute__((weak));   /* PUSH1: crop_rec — snizeni pushe nahledu za REC 10/12 b o N EV (0 = Auto) */
@@ -8259,7 +8260,7 @@ static void rl_write(uint32_t t0)
         n = snprintf(b, sizeof(b), "BIT1 hloubka klipu: kontejner %d b, efektivni %d b (digitalni zisk), analog crop_rec %d b (bitdepth %d), white %d, output_format %d\n",
                      (int)mlvl_bits[0], (int)mlvl_bits[1], mlvl_bits[2] < 5u ? an[mlvl_bits[2]] : -1, (int)mlvl_bits[2], (int)mlvl_bits[3], (int)mlvl_bits[4]);
         rl_app(b, n);
-        n = snprintf(b, sizeof(b), "PBLK1 Preview black N %d: zapisu za REC %d, navratu 0x7800 %d\n", &crop_mood_pblk ? crop_mood_pblk() : -1, &crop_pblk_n ? (int)crop_pblk_n : -1, &crop_pblk_rst ? (int)crop_pblk_rst : -1);
+        n = snprintf(b, sizeof(b), "PBLK1 Preview black N %d (R %d%% B %d%% kroku G): zapisu za REC %d, navratu 0x7800 %d\n", &crop_mood_pblk ? crop_mood_pblk() : -1, &crop_mood_pblrb ? (crop_mood_pblrb() >> 8) & 0xFF : -1, &crop_mood_pblrb ? crop_mood_pblrb() & 0xFF : -1, &crop_pblk_n ? (int)crop_pblk_n : -1, &crop_pblk_rst ? (int)crop_pblk_rst : -1);
         rl_app(b, n);
     }
     n = rs1_text(b, sizeof(b)); if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1; rl_app(b, n);   /* FX349 RS1 */

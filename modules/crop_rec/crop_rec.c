@@ -2516,6 +2516,10 @@ extern volatile uint32_t __attribute__((weak)) lvfix_pwr_ev;   /* lvfix: 1. udal
  * po vypinaci nic (pravidlo 1). Zaznam RAW beze zmeny (odbocka C0F37014 = 0x10 je pred timto stupnem). Vychozi Off. */
 static CONFIG_INT("crop.pblk", cm_pblk, 0);
 static const int16_t pblk_tab[7] = { 0, -8, -16, -24, -32, -48, -64 };   /* PBLK2: FX404 [M user] +96 ruzova, +288/+864 skoro bila, -96 zeleny saturovany ⇒ neutralni bod mezi 0 a -96 (WB po orezu cerne zesiluje R,B vic nez G) */
+static CONFIG_INT("crop.pblr", cm_pblr, 0);   /* PBLK3: sila kroku v kanalu R (ch0 = C0F37AE0) v % kroku G: index do pblk_pct */
+static CONFIG_INT("crop.pblb", cm_pblb, 0);   /* PBLK3: totez pro B (ch3 = C0F37B04) */
+static const int8_t pblk_pct[4] = { 100, 66, 33, 0 };
+int crop_mood_pblrb(void) { return (pblk_pct[cm_pblr >= 0 && cm_pblr < 4 ? cm_pblr : 0] << 8) | pblk_pct[cm_pblb >= 0 && cm_pblb < 4 ? cm_pblb : 0]; }   /* export (weak) pro lvfix */
 int crop_mood_pblk(void) { return pblk_tab[cm_pblk >= 0 && cm_pblk < 7 ? cm_pblk : 0]; }   /* export (weak) pro KONFIG lvfix */
 volatile int crop_pblk_n = 0, crop_pblk_rst = 0;   /* zapisu za REC / navratu 0x7800 (lvfix BIT1) */
 static volatile int pblk_on = 0;
@@ -2524,9 +2528,12 @@ static void FAST crop_pblk(void)
     if (ml_shutdown_requested || (&lvfix_pwr_ev && lvfix_pwr_ev)) return;   /* po vypinaci nic */
     const int act = is_5D3 && RECORDING && bitdepth && cm_pblk > 0 && cm_pblk < 7;
     if (!act && !pblk_on) return;
-    const uint32_t v = act ? (uint32_t)(0x7800 + pblk_tab[cm_pblk]) : 0x7800u;
+    const int s = act ? pblk_tab[cm_pblk] : 0;   /* PBLK3 [M FX405 user]: rovnomerny posun vsech kanalu = zeleno-zluty tint sceny (orez nizkeho signalu R,B) ⇒ R/B zvlast v % kroku G (poradi AE0,AEC,AF8,B04 = R,G1,G2,B [O]) */
+    const uint32_t v = (uint32_t)(0x7800 + s);
+    const uint32_t vr = (uint32_t)(0x7800 + s * pblk_pct[cm_pblr >= 0 && cm_pblr < 4 ? cm_pblr : 0] / 100);
+    const uint32_t vb = (uint32_t)(0x7800 + s * pblk_pct[cm_pblb >= 0 && cm_pblb < 4 ? cm_pblb : 0] / 100);
     if (act && pblk_on && (crop_pblk_n++ & 7)) return;   /* 1. zapis hned, pak kazdy 8. hak (reinit LV za REC vrati 0x7800) */
-    EngDrvOutLV(0xC0F37AE0, v); EngDrvOutLV(0xC0F37AEC, v); EngDrvOutLV(0xC0F37AF8, v); EngDrvOutLV(0xC0F37B04, v);
+    EngDrvOutLV(0xC0F37AE0, vr); EngDrvOutLV(0xC0F37AEC, v); EngDrvOutLV(0xC0F37AF8, v); EngDrvOutLV(0xC0F37B04, vb);
     if (act) { if (!pblk_on) crop_pblk_n++; pblk_on = 1; } else { pblk_on = 0; crop_pblk_rst++; }
 }
 static void h1_put(int v)   /* jen z engio_write_hook */
@@ -4160,6 +4167,12 @@ static struct menu_entry cm_menu[] =
             { .name = "Preview black", .priv = &cm_pblk, .max = 6, .icon_type = IT_DICE, .choices = CHOICES("Off", "-8", "-16", "-24", "-32", "-48", "-64"),   /* PBLK1; PBLK2: jemna rada zapornych */
               .help = "TEST 10/12 bit recording: lowers the black level of the live preview by a few units (fine steps). May hide the vertical stripes and neutralise the purple black without darkening the picture.",
               .help2 = "Preview only, the recorded RAW is not affected. Too low = green tint. Find the first step with neutral black." },
+            { .name = "Preview black R", .priv = &cm_pblr, .max = 3, .icon_type = IT_DICE, .choices = CHOICES("100%", "66%", "33%", "0%"),   /* PBLK3 */
+              .help = "TEST: red channel share of the Preview black step (lower = less red/yellow cast in the scene).",
+              .help2 = "Preview only. Applies only while recording 10/12 bit with Preview black set." },
+            { .name = "Preview black B", .priv = &cm_pblb, .max = 3, .icon_type = IT_DICE, .choices = CHOICES("100%", "66%", "33%", "0%"),   /* PBLK3 */
+              .help = "TEST: blue channel share of the Preview black step (lower = less yellow cast in the scene).",
+              .help2 = "Preview only. Applies only while recording 10/12 bit with Preview black set." },
             { .name = "Dual ISO",     .priv = &cm_ui_diso, .max = 3, .select = cm_diso_select, .update = cm_diso_update, .icon_type = IT_DICE,   /* FX201: jedna polozka */
               .choices = CHOICES("OFF", "Clean preview", "Always dual", "Stock"),
               .help = "Dual ISO (alternate ISO every 2 rows). Clean preview: one ISO in LiveView, dual only while recording.",
@@ -5432,6 +5445,8 @@ MODULE_CONFIG(cm_hfr)   /* HFR1 */
 MODULE_CONFIG(cm_legacy)   /* LEG1 */
 MODULE_CONFIG(cm_pdec)   /* PUSH1 */
 MODULE_CONFIG(cm_pblk)   /* PBLK1 */
+MODULE_CONFIG(cm_pblr)   /* PBLK3 */
+MODULE_CONFIG(cm_pblb)   /* PBLK3 */
 MODULE_CONFIG(cm_bits)
 MODULE_CONFIG(cm_p11)
 MODULE_CONFIG(cm_fr)   /* FX175: oprava FX174 — bez registrace se Preview neukladalo do configu */
