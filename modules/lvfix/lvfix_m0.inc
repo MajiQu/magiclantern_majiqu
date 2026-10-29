@@ -375,6 +375,22 @@ static void x5t0_sed(uint32_t *regs)   /* sed_hook */
     uint32_t p = regs[2];
     if (p >= 0x1000u && p < 0x20000000u && !(p & 3u)) { x5_sed_p[ch] = p; for (int k = 0; k < 11; k++) x5_sed_w[ch][k] = MEM(p + 4u * (uint32_t)k); }
 }
+/* HFRR (29.10.2026, memory research_2026_10_29_hfrb/IMPLEMENTACE.md): PASIVNI recon pro 3x3 HFR v Canon 1080p (krok 2) — zadny zapis do HW ani RAM Canonu.
+ * (a) M0 zaznam 3x3 x1 (6804 0x0528011B, ds 1) ma klic i soubor podle timer B ⇒ 23.976 / 25 / 40 (Frame rate FPS1) kazdy zvlast: M0_0528011B_B<6014>.TXT;
+ * (b) slot SSDEV (develop deskriptor 0x1F0) zachyceny pri initu LV ve 3x3 x1 (crop_preset 0 nebo 14) + rozdil proti ROM k1 0xFF93FAA0 =
+ *     premisa emulace cmd2 (analysis_hfrb/emu_x1_hfr.py: k1 nativ = M0 bitove, DEV 754–1082 bez assertu). Jen s debug kitem (Mode recorder M0), po vypinaci nic. */
+#define HFRR_K1 0xFF93FAA0u   /* ROM slot k1 (x1 1080p), tools/emu ROM_SLOTS */
+static uint32_t hfrr_ssd[124], hfrr_n = 0, hfrr_t = 0, hfrr_d = 0;
+static inline int hfrr_x1(uint32_t r6) { return r6 == 0x0528011Bu && lv_dispsize == 1 && !x5_act(); }
+static void hfrr_ssd_hook(uint32_t *regs)   /* ssd_hook (init LV) — jen cteni */
+{
+    if (!M0_ON || !DBG(DBG_M0) || lvfix_on || lv_dispsize != 1 || x5_act() || !&crop_preset_index || (crop_preset_index != 0 && crop_preset_index != 14)) return;
+    uint32_t h1, h2, h = ssd_handle(regs[4], &h1, &h2);
+    if (!h) return;
+    const uint32_t d = h + 8u;
+    for (uint32_t k = 0; k < 124u; k++) hfrr_ssd[k] = MEM(d + 4u * k);
+    hfrr_d = d; hfrr_n++; hfrr_t = (uint32_t)get_ms_clock();
+}
 static void m0_val(uint32_t a, uint8_t mem, uint32_t *v)
 {
     *v = (mem || a < 0xC0000000u) ? MEM(a) : (uint32_t)shamem_read(a);
@@ -384,6 +400,7 @@ static void m0_write(uint32_t r6, uint32_t now)
     const m0_pred_t *pp = 0; for (unsigned i = 0; i < M0_NP; i++) if (m0_pred[i].r6804 == r6) pp = &m0_pred[i];
     char x5p[8] = ""; if (x5_act() >= 3270u) snprintf(x5p, sizeof(x5p), "P%d", (int)x5_ph());   /* X5T9: kazda faze dlazdic vlastni zaznam */
     char fn[48]; if (x5_act()) snprintf(fn, sizeof(fn), "ML/LOGS/M0_%08X_W%d%s%s%s%s.TXT", (unsigned)r6, (int)x5_act(), x5p, (&crop_x5_bb && crop_x5_bb) ? "B" : "", m0_sfx, lv_dispsize == 10 ? "_X10" : "");   /* FX171: x10 sady vlastni soubor (klic uz ds mel) */   /* X5L1s: m0_sfx „K1“ = po 2x kosi */   /* X5T1; X5T5 „B“ = Black_Bar */
+    else if (hfrr_x1(r6)) snprintf(fn, sizeof(fn), "ML/LOGS/M0_%08X_B%X.TXT", (unsigned)r6, (unsigned)(shamem_read(0xC0F06014u) & 0xFFFFu));   /* HFRR: 3x3 x1 podle timer B */
     else snprintf(fn, sizeof(fn), lv_dispsize == 10 ? "ML/LOGS/M0_%08X_X10.TXT" : "ML/LOGS/M0_%08X.TXT", (unsigned)r6);   /* FX4: x10 = tentyz 6804 jako x5 */
     FILE *f = fio_create(fn); if (!f) return;
     static char b[8192]; int m = 0, ok = 0, bad = 0;
@@ -423,6 +440,19 @@ static void m0_write(uint32_t r6, uint32_t now)
     m += snprintf(b + m, sizeof(b) - m, "\nSSLT hook (FIRE, jen lvfix_on): n %d", (int)ssl_n);
     for (uint32_t i = 0; i < ssl_n && i < SSL_N; i++) m += snprintf(b + m, sizeof(b) - m, " [t %d 6804 %x ds %d S %x +1C %d]", (int)ssl_t[i], (unsigned)ssl_68[i], (int)ssl_ds[i], (unsigned)ssl_src[i], (int)ssl_w[i][7]);
     m += snprintf(b + m, sizeof(b) - m, "\nPREDIKCE: %d OK, %d LISI (!!)\n", ok, bad);
+    if (hfrr_x1(r6)) {   /* HFRR */
+        FIO_WriteFile(f, b, m); m = 0;
+        {   const int ab = &crop_mood_hfr ? crop_mood_hfr(2) : 0, h34 = &crop_mood_hfr ? crop_mood_hfr(3) : 0;
+            m += snprintf(b + m, sizeof(b) - m, "HFRR crop_rec radek Frame rate (0 = nativ): A %d B %d HEAD3 %x HEAD4 %x | cil fps x1000 %d | fps z casovacu %d\n",
+                          ab >> 16, ab & 0xFFFF, h34 >> 16, h34 & 0xFFFF, &crop_mood_hfr ? crop_mood_hfr(0) : -1, fps_get_current_x1000()); }
+        int nd = 0; for (uint32_t k = 0; k < 124u; k++) if (hfrr_ssd[k] != MEM(HFRR_K1 + 4u * k)) nd++;
+        m += snprintf(b + m, sizeof(b) - m, "HFRR x1 SSDEV slot n %d t %d d %x | lisi proti ROM k1 %x: %d slov (+off zivy/ROM):", (int)hfrr_n, (int)hfrr_t, (unsigned)hfrr_d, (unsigned)HFRR_K1, hfrr_n ? nd : -1);
+        if (hfrr_n) for (uint32_t k = 0; k < 124u && m < (int)sizeof(b) - 300; k++) if (hfrr_ssd[k] != MEM(HFRR_K1 + 4u * k))
+            m += snprintf(b + m, sizeof(b) - m, " +%x %x/%x", (unsigned)(4u * k), (unsigned)hfrr_ssd[k], (unsigned)MEM(HFRR_K1 + 4u * k));
+        m += snprintf(b + m, sizeof(b) - m, "\nHFRR slot (+0x000..+0x1EC):");
+        for (uint32_t i = 0; i < 124u; i++) m += snprintf(b + m, sizeof(b) - m, "%s %x", (i & 7u) ? "" : "\n ", (unsigned)hfrr_ssd[i]);
+        m += snprintf(b + m, sizeof(b) - m, "\n");
+    }
     if (x5t0_on) {   /* X5T0 */
         FIO_WriteFile(f, b, m); m = 0;
         m += snprintf(b + m, sizeof(b) - m, "X5T9 AW7 A %d B %d c7 %d tof %d %d wt %d | AWD vystupA L %d R %d vystupB L %d R %d | j0 mimo %d | dt AW7->AWD %d..%d us | ev",
@@ -688,7 +718,8 @@ static void m0_tick(uint32_t now)   /* rl_task 10×/s */
     cz0_tick(now);       /* CZ0: pasivni recon 3.5K (CENTER_Z) */
     cz5_tick(now);       /* CZ5: vzorkovac sumu RAW (3.3K i 3.5K, nativ i a1) */
     if (!M0_ON || !DBG(DBG_M0) || !lv || LV_PAUSED || RECORDING || gui_menu_shown() || ser_on || ps.on) { m0_since = 0; return; }
-    uint32_t r6 = (uint32_t)shamem_read(0xC0F06804u), key = r6 ^ (lv_dispsize == 10 ? 0x80000000u : 0u) ^ (x5_act() * 0x9E3779B1u) ^ ((&crop_x5_bb && crop_x5_bb) ? 0x00800000u : 0u) ^ (x5_act() >= 3270u ? (x5_ph() + 1u) << 24 : 0u);   /* X5T9: faze; FX4: x10; X5T2b: KAZDA sirka vlastni zaznam; X5T5: s Black_Bar zvlast */
+    uint32_t r6 = (uint32_t)shamem_read(0xC0F06804u), key = r6 ^ (lv_dispsize == 10 ? 0x80000000u : 0u) ^ (x5_act() * 0x9E3779B1u) ^ ((&crop_x5_bb && crop_x5_bb) ? 0x00800000u : 0u) ^ (x5_act() >= 3270u ? (x5_ph() + 1u) << 24 : 0u)
+                 ^ (hfrr_x1(r6) ? ((uint32_t)shamem_read(0xC0F06014u) & 0xFFFFu) << 4 : 0u);   /* HFRR: 3x3 x1 — kazdy Frame rate (timer B) vlastni zaznam */   /* X5T9: faze; FX4: x10; X5T2b: KAZDA sirka vlastni zaznam; X5T5: s Black_Bar zvlast */
     if (key != m0_cur) { m0_cur = key; m0_since = now ? now : 1u; return; }
     { static uint32_t x5o_since = 0; if (m0_since && now - m0_since >= 2000u && x5o_since != m0_since && x5t0_on) { x5o_since = m0_since; x5_out1_hash(0); } }   /* X5T1c: 1. vzorek ~1 s pred zapisem */
     if (!m0_since || now - m0_since < 3000u) return;
