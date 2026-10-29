@@ -14446,7 +14446,6 @@ static uint32_t hf_med[HF_SL][2], hf_min[HF_SL], hf_max[HF_SL], hf_dist[HF_SL];
 static uint16_t hf_head[HF_SL][8];
 static void hf_sort(uint16_t *a, uint32_t n) { for (uint32_t gap = n / 2u; gap; gap /= 2u) for (uint32_t i = gap; i < n; i++) { uint16_t v = a[i]; uint32_t j = i; while (j >= gap && a[j - gap] > v) { a[j] = a[j - gap]; j -= gap; } a[j] = v; } }
 static uint8_t hf_bm[HF_SL];   /* HFLAT3: rezim, pro ktery je slot postaven (1 Smooth, 2 Flat) */
-#define HF_W 16   /* HFLAT3: polosirka median filtru v odberech jedne faze (33 odberu ≈ 66 sloupcu) */
 static void hf_build(uint32_t k, uint32_t sa, uint32_t mode)
 {
     volatile const uint16_t *s = (volatile const uint16_t *)(sa | 0x40000000u);
@@ -14460,13 +14459,23 @@ static void hf_build(uint32_t k, uint32_t sa, uint32_t mode)
         if (ph == 0) { uint32_t d = 1; for (uint32_t i = 1; i < HF_N / 2u; i++) if (hf_tmp[i] != hf_tmp[i - 1u]) d++; hf_dist[k] = d; }
     }
     if (mode == 2u) for (uint32_t i = 0; i < HF_N; i++) w[i] = (uint16_t)hf_med[k][i & 1u];   /* Flat (FX408): zelený nadech pres cely obraz [M user] — ztrata pomaleho barevneho prubehu */
-    else {   /* HFLAT3 Smooth: klouzavy median 33 odberu zvlast pro kazdou fazi = pryc jemny detail (pruhy), pomaly prubeh (stin, barva) zustava */
+    else {   /* HFLAT4 Smooth: FX409 [M user] klouzavy MEDIAN = zelený nadech vic tam, kde bylo pruhu vic ⇒ [O] zlomkovy zisk Canon vyjadruje strídanim o 1 krok mezi sousednimi sloupci (= pruhy; krok 1/512 × pedestal ~2047 ≈ 4 LSB),
+         * medián zlomek zahodi ⇒ posun pedestalu po fazich (tint). Misto toho: bloky 32 odberu jedne faze, PRESNY PRUMER bloku zachovan (celociselne: r odberu o 1 vyssi v souvisle rade, zbytek base; rade se strida zacatek/konec po blocich),
+         * nuly (OB sloupce) zustavaji 0 a do prumeru nejdou ⇒ jemne stridani pryc, v bloku max 1 schod, mistni prumer zisku (barva, jas) beze zmeny. */
         for (uint32_t ph = 0; ph < 2u; ph++) {
             for (uint32_t i = 0; i < HF_N / 2u; i++) hf_tmp[i] = s[2u * i + ph];
-            for (int32_t i = 0; i < (int32_t)(HF_N / 2u); i++) {
-                uint16_t win[2 * HF_W + 1]; uint32_t n = 0;
-                for (int32_t j = i - HF_W; j <= i + HF_W; j++) if (j >= 0 && j < (int32_t)(HF_N / 2u)) { uint16_t v = hf_tmp[j]; uint32_t q = n++; while (q && win[q - 1u] > v) { win[q] = win[q - 1u]; q--; } win[q] = v; }
-                w[2u * (uint32_t)i + ph] = win[n / 2u];
+            for (uint32_t b0 = 0, bi = 0; b0 < HF_N / 2u; b0 += 32u, bi++) {
+                const uint32_t b1 = b0 + 32u < HF_N / 2u ? b0 + 32u : HF_N / 2u;
+                uint32_t sum = 0, n = 0;
+                for (uint32_t i = b0; i < b1; i++) if (hf_tmp[i]) { sum += hf_tmp[i]; n++; }
+                if (!n) { for (uint32_t i = b0; i < b1; i++) w[2u * i + ph] = 0; continue; }
+                const uint32_t base = sum / n, r = sum - base * n;   /* r odberu dostane base + 1 */
+                uint32_t seen = 0;
+                for (uint32_t i = b0; i < b1; i++) {
+                    if (!hf_tmp[i]) { w[2u * i + ph] = 0; continue; }
+                    const uint32_t hi = (bi & 1u) ? (seen >= n - r) : (seen < r);   /* sudy blok: +1 na zacatku, lichy: na konci */
+                    w[2u * i + ph] = (uint16_t)(base + (hi ? 1u : 0u)); seen++;
+                }
             }
         }
     }
@@ -14493,7 +14502,7 @@ static void hflat_sed(uint32_t *regs)
 static char hf_lb[600];
 static void hflat_log(void)
 {
-    const int n = snprintf(hf_lb, sizeof(hf_lb), "HFLAT3 Hiv H flat %d (0 Off 1 Smooth 2 Flat): seen %d sub %d bad %d chg %d slotu %d | T0 src %x med e/o %d/%d min %d max %d dist %d head %x %x %x %x | T1 src %x med e/o %d/%d min %d max %d dist %d head %x %x %x %x\n",
+    const int n = snprintf(hf_lb, sizeof(hf_lb), "HFLAT4 Hiv H flat %d (0 Off 1 Smooth 2 Flat): seen %d sub %d bad %d chg %d slotu %d | T0 src %x med e/o %d/%d min %d max %d dist %d head %x %x %x %x | T1 src %x med e/o %d/%d min %d max %d dist %d head %x %x %x %x\n",
         &crop_mood_hflat ? crop_mood_hflat() : -1, (int)hf_seen, (int)hf_sub, (int)hf_bad, (int)hf_chg, (int)hf_nsl,
         (unsigned)hf_src[0], (int)hf_med[0][0], (int)hf_med[0][1], (int)hf_min[0], (int)hf_max[0], (int)hf_dist[0], hf_head[0][0], hf_head[0][1], hf_head[0][2], hf_head[0][3],
         (unsigned)hf_src[1], (int)hf_med[1][0], (int)hf_med[1][1], (int)hf_min[1], (int)hf_max[1], (int)hf_dist[1], hf_head[1][0], hf_head[1][1], hf_head[1][2], hf_head[1][3]);
