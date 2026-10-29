@@ -9561,6 +9561,7 @@ static void wd_step(uint32_t now, int sec)   /* BETA9: 5×/s registry, 1×/s sta
  * s duvodem a registry, ktere se lisi od reference ML/DATA/FIREREF.TXT (ulozi se pri prvnim zdravem startu). Strop 15 s. */
 static CONFIG_INT("lvfix.bootscr", bs_on, 1);
 void PauseLiveView(void); int ResumeLiveView(void);
+extern volatile uint32_t kib_bt[8] __attribute__((weak));   /* BT1: jadro boot-hack.c — casy ms kroku startu */
 extern int kib_global_draw_lv(int on) __attribute__((weak));   /* GDI1: jadro (zebra.c) — Global Draw v LV zapnout/vypnout, vraci predchozi hodnotu */
 static volatile int bs_gd_prev = 0;   /* GDI1: Global Draw (bit 0) pred uvodni obrazovkou — obnovi se v bs_end */
 static volatile int bs_active = 1, bs_closing = 0; static volatile uint32_t bs_close_t = 0; static volatile uint32_t bs_t0 = 0, bs_lv0 = 0, bs_ok_s = 0, bs_fix_n = 0;
@@ -9742,8 +9743,9 @@ static void bs_end(void) { { int a, m; tasks_count(&a, &m); FILE *f = FIO_Create
                  (int)intro_t0, (int)intro_t2, (int)get_ms_clock(), INTRO_MIN_MS);
         n += fx95_konfig(b + n, (int)sizeof(b) - n - 2); if (n > (int)sizeof(b) - 2) n = (int)sizeof(b) - 2; b[n++] = '\n';   /* FX95: konfigurace kazdeho startu; FX317: 4096 → 6144 (FX316 KONFIG uriznut na 4006 znaku uprostred „FX316 aw7_dl“) */
         if (n < (int)sizeof(b) - 1) {   /* KIB: casy uvodni obrazovky */
-            n += snprintf(b + n, sizeof(b) - n, "KIB %s | jadro obrazovka %d ms, paleta0 pri nacteni %x, znovu izolovano %d | lvfix init %d..%d ms\n",
-                          LVFIX_BUILD, (int)boot_screen_t0, (unsigned)bs_pal0, (int)boot_screen_reiso, (int)intro_t0, (int)bp_init_end);
+            n += snprintf(b + n, sizeof(b) - n, "KIB %s | jadro obrazovka %d ms, paleta0 pri nacteni %x, znovu izolovano %d | lvfix init %d..%d ms | BT1 vstup/mem/karta/fonty/menu/init_funcs/show %d %d %d %d %d %d %d\n",
+                          LVFIX_BUILD, (int)boot_screen_t0, (unsigned)bs_pal0, (int)boot_screen_reiso, (int)intro_t0, (int)bp_init_end,
+                          &kib_bt ? (int)kib_bt[0] : -1, &kib_bt ? (int)kib_bt[1] : -1, &kib_bt ? (int)kib_bt[2] : -1, &kib_bt ? (int)kib_bt[3] : -1, &kib_bt ? (int)kib_bt[4] : -1, &kib_bt ? (int)kib_bt[5] : -1, &kib_bt ? (int)kib_bt[6] : -1);
             if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1; }
 #if LVFIX_DIAG
         if (n < (int)sizeof(b) - 1) {   /* FX360 BP */
