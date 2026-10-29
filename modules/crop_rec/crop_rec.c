@@ -4169,8 +4169,8 @@ static struct menu_entry cm_menu[] =
             { .name = "Preview black", .priv = &cm_pblk, .max = 6, .icon_type = IT_DICE, .choices = CHOICES("Off", "-8", "-16", "-24", "-32", "-48", "-64"),   /* PBLK1; PBLK2: jemna rada zapornych */
               .help = "TEST 10/12 bit recording: lowers the black level of the live preview by a few units (fine steps). May hide the vertical stripes and neutralise the purple black without darkening the picture.",
               .help2 = "Preview only, the recorded RAW is not affected. Too low = green tint. Find the first step with neutral black." },
-            { .name = "Hiv H flat", .priv = &cm_hflat, .max = 1, .icon_type = IT_BOOL, .choices = CHOICES("OFF", "ON"),   /* HFLAT1 */
-              .help = "TEST 10/12 bit recording: replaces the horizontal shading table of the live preview by a flat one (the preview stripes should disappear).",
+            { .name = "Hiv H flat", .priv = &cm_hflat, .max = 2, .icon_type = IT_DICE, .choices = CHOICES("OFF", "Smooth", "Flat"),   /* HFLAT1; HFLAT3: Smooth = jen jemny detail pryc */
+              .help = "TEST 10/12 bit recording: replaces the fine detail of the horizontal shading table of the live preview (Smooth) or the whole table (Flat). Stripes should disappear.",
               .help2 = "Preview only, the recorded RAW is not affected. Slight loss of lens shading in the preview corners." },
             { .name = "Preview black R", .priv = &cm_pblr, .max = 3, .icon_type = IT_DICE, .choices = CHOICES("100%", "66%", "33%", "0%"),   /* PBLK3 */
               .help = "TEST: red channel share of the Preview black step (lower = less red/yellow cast in the scene).",

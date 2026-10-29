@@ -14445,7 +14445,9 @@ static volatile uint32_t hf_src[HF_SL], hf_sig[HF_SL], hf_seen, hf_sub, hf_bad, 
 static uint32_t hf_med[HF_SL][2], hf_min[HF_SL], hf_max[HF_SL], hf_dist[HF_SL];
 static uint16_t hf_head[HF_SL][8];
 static void hf_sort(uint16_t *a, uint32_t n) { for (uint32_t gap = n / 2u; gap; gap /= 2u) for (uint32_t i = gap; i < n; i++) { uint16_t v = a[i]; uint32_t j = i; while (j >= gap && a[j - gap] > v) { a[j] = a[j - gap]; j -= gap; } a[j] = v; } }
-static void hf_build(uint32_t k, uint32_t sa)
+static uint8_t hf_bm[HF_SL];   /* HFLAT3: rezim, pro ktery je slot postaven (1 Smooth, 2 Flat) */
+#define HF_W 16   /* HFLAT3: polosirka median filtru v odberech jedne faze (33 odberu ≈ 66 sloupcu) */
+static void hf_build(uint32_t k, uint32_t sa, uint32_t mode)
 {
     volatile const uint16_t *s = (volatile const uint16_t *)(sa | 0x40000000u);
     volatile uint16_t *w = (volatile uint16_t *)((uint32_t)hf_buf[k] | 0x40000000u);
@@ -14457,7 +14459,18 @@ static void hf_build(uint32_t k, uint32_t sa)
         hf_med[k][ph] = hf_tmp[HF_N / 4u];
         if (ph == 0) { uint32_t d = 1; for (uint32_t i = 1; i < HF_N / 2u; i++) if (hf_tmp[i] != hf_tmp[i - 1u]) d++; hf_dist[k] = d; }
     }
-    for (uint32_t i = 0; i < HF_N; i++) w[i] = (uint16_t)hf_med[k][i & 1u];
+    if (mode == 2u) for (uint32_t i = 0; i < HF_N; i++) w[i] = (uint16_t)hf_med[k][i & 1u];   /* Flat (FX408): zelený nadech pres cely obraz [M user] — ztrata pomaleho barevneho prubehu */
+    else {   /* HFLAT3 Smooth: klouzavy median 33 odberu zvlast pro kazdou fazi = pryc jemny detail (pruhy), pomaly prubeh (stin, barva) zustava */
+        for (uint32_t ph = 0; ph < 2u; ph++) {
+            for (uint32_t i = 0; i < HF_N / 2u; i++) hf_tmp[i] = s[2u * i + ph];
+            for (int32_t i = 0; i < (int32_t)(HF_N / 2u); i++) {
+                uint16_t win[2 * HF_W + 1]; uint32_t n = 0;
+                for (int32_t j = i - HF_W; j <= i + HF_W; j++) if (j >= 0 && j < (int32_t)(HF_N / 2u)) { uint16_t v = hf_tmp[j]; uint32_t q = n++; while (q && win[q - 1u] > v) { win[q] = win[q - 1u]; q--; } win[q] = v; }
+                w[2u * (uint32_t)i + ph] = win[n / 2u];
+            }
+        }
+    }
+    hf_bm[k] = (uint8_t)mode;
     for (uint32_t i = 0; i < 8u; i++) hf_head[k][i] = s[i];
     hf_min[k] = mn; hf_max[k] = mx; hf_src[k] = sa;
 }
@@ -14468,8 +14481,10 @@ static void hflat_sed(uint32_t *regs)
     const uint32_t sa = regs[1] & ~0x40000000u;
     volatile const uint16_t *s = (volatile const uint16_t *)(sa | 0x40000000u);
     const uint32_t sig = s[2] * 31u + s[100] * 17u + s[517] * 13u + s[1034] * 7u + s[1301] * 5u + s[1700] * 3u + s[2002] * 11u + s[2078];
+    const uint32_t mode = &crop_mood_hflat && crop_mood_hflat() == 2 ? 2u : 1u;   /* 0 Off a 1 Smooth stavi Smooth (pasivni dump), 2 Flat */
     uint32_t k = 0; while (k < hf_nsl && hf_sig[k] != sig) k++;
-    if (k == hf_nsl) { if (hf_nsl >= HF_SL) { hf_bad++; return; } hf_build(k, sa); hf_sig[k] = sig; hf_nsl = k + 1u; hf_chg++; }   /* nova tabulka (obsah) ⇒ vlastni plochy slot */
+    if (k == hf_nsl) { if (hf_nsl >= HF_SL) { hf_bad++; return; } hf_build(k, sa, mode); hf_sig[k] = sig; hf_nsl = k + 1u; hf_chg++; }   /* nova tabulka (obsah) ⇒ vlastni slot */
+    else if (hf_bm[k] != mode && !RECORDING) { hf_build(k, sa, mode); hf_chg++; }   /* zmena rezimu v menu (mimo REC) ⇒ prestavit */
     const int act = &crop_mood_hflat && crop_mood_hflat() && RECORDING && &crop_preset_index && crop_preset_index == 1
         && &mlvl_bits[0] && mlvl_bits[2] != 0 && mlvl_bits[2] < 5u && hf_max[k] != hf_min[k];
     if (!act) return;
@@ -14478,7 +14493,7 @@ static void hflat_sed(uint32_t *regs)
 static char hf_lb[600];
 static void hflat_log(void)
 {
-    const int n = snprintf(hf_lb, sizeof(hf_lb), "HFLAT2 Hiv H flat %d: seen %d sub %d bad %d chg %d slotu %d | T0 src %x med e/o %d/%d min %d max %d dist %d head %x %x %x %x | T1 src %x med e/o %d/%d min %d max %d dist %d head %x %x %x %x\n",
+    const int n = snprintf(hf_lb, sizeof(hf_lb), "HFLAT3 Hiv H flat %d (0 Off 1 Smooth 2 Flat): seen %d sub %d bad %d chg %d slotu %d | T0 src %x med e/o %d/%d min %d max %d dist %d head %x %x %x %x | T1 src %x med e/o %d/%d min %d max %d dist %d head %x %x %x %x\n",
         &crop_mood_hflat ? crop_mood_hflat() : -1, (int)hf_seen, (int)hf_sub, (int)hf_bad, (int)hf_chg, (int)hf_nsl,
         (unsigned)hf_src[0], (int)hf_med[0][0], (int)hf_med[0][1], (int)hf_min[0], (int)hf_max[0], (int)hf_dist[0], hf_head[0][0], hf_head[0][1], hf_head[0][2], hf_head[0][3],
         (unsigned)hf_src[1], (int)hf_med[1][0], (int)hf_med[1][1], (int)hf_min[1], (int)hf_max[1], (int)hf_dist[1], hf_head[1][0], hf_head[1][1], hf_head[1][2], hf_head[1][3]);
