@@ -101,6 +101,13 @@ static const m0_pred_t m0_pred[] = {
     { 0x076A01C3u, "3.3K x5 (R11)", { M0_X5, { 0xC0F0713Cu, 0x76Au }, { 0xC0F06014u, 0x848u }, { 0xC0F06008u, 0x01D701D7u }, { 0xC0F38024u, 0x05630357u },
       { 0xC0F383D4u, 0x822A8129u }, { 0xC0F383DCu, 0x85428254u } /* X5C1 */, { 0xC0F04410u, 0x07671768u }, { 0, 0 } } },
     { 0x070001EBu, "3.5K x5 CENTER_Z (R11)", { M0_X5, { 0xC0F0713Cu, 0x700u }, { 0xC0F04410u, 0x06FD1998u }, { 0, 0 } } },
+    /* X0 (29.10.): sirsi / vyssi CENTER_Z (crop_rec czw_tab) — downstream nativ x5 (okno 299 × 792), IN-A = sirka cteni, ch4 yb = hi − 3, xb = W·14/8 */
+    { 0x0683020Bu, "X0 UHD x5 (W 4000)", { M0_X5, { 0xC0F0713Cu, 0x683u }, { 0xC0F06008u, 0x02220222u }, { 0xC0F06014u, 0x725u }, { 0xC0F38024u, 0x056303E7u },
+      { 0xC0F383D4u, 0x81D28170u }, { 0xC0F383DCu, 0x84EA829Bu }, { 0xC0F04410u, 0x06801B58u }, { 0, 0 } } },
+    { 0x0624022Bu, "X0 4K x5 (W 4256)", { M0_X5, { 0xC0F0713Cu, 0x624u }, { 0xC0F06008u, 0x02400240u }, { 0xC0F06014u, 0x6C6u }, { 0xC0F38024u, 0x05630427u },
+      { 0xC0F383D4u, 0x81A28190u }, { 0xC0F383DCu, 0x84BA82BBu }, { 0xC0F04410u, 0x06211D18u }, { 0, 0 } } },
+    { 0x07BE01ABu, "X0 3K vys. x5 (W 3232)", { M0_X5, { 0xC0F0713Cu, 0x7BEu }, { 0xC0F06008u, 0x01BF01BFu }, { 0xC0F06014u, 0x8B9u }, { 0xC0F38024u, 0x05630327u },
+      { 0xC0F383D4u, 0x82208110u }, { 0xC0F383DCu, 0x8538823Bu }, { 0xC0F04410u, 0x07BB1618u }, { 0, 0 } } },
 };
 #define M0_NP (sizeof(m0_pred) / sizeof(m0_pred[0]))
 
@@ -690,6 +697,110 @@ static void cz5_tick(uint32_t now)   /* rl_task (m0_tick) */
     if (n < (int)sizeof(b) - 2) { b[n++] = '\n'; b[n] = 0; } else { n = (int)sizeof(b) - 1; b[n - 1] = '\n'; }
     FIO_WriteFile(f, b, (size_t)n); FIO_CloseFile(f);
 }
+/* ═══ X0 (29.10.2026, memory research_2026_10_29_uhd/IMPLEMENTACE.md; research_2026_10_17_4k §4) — PASIVNI recon sirsiho / vyssiho CENTER_Z (crop_rec crop_czw 1 UHD / 2 4K / 3 3K vys.) ═══
+ * Otazka: dava senzor v x5 platna data za sl. 3744 (UHD W 4000, 4K W 4256) a za r. 1896 (3K vys. 1980 r.)? Nikdo sirsi x5 nez 3744 nezkousel.
+ * Sonda cte Canon RAW (MEM 0x25F1C+0x34, necache alias) 2× na tez adrese: baseline 3 s a vzorek 28 s po startu varianty (zivost ≥ 25 s): stredni uroven pasem po 64 sl.
+ * na 4 radcich (15/40/65/90 % vysky, sude r.) a pasem po 32 r. ve 3 svislych pruzich po 64 px (L sl. 160, stred, P = W − 96). + geometrie, fps (CZ8 STOP x5), ch4 pri STOP,
+ * slurp po STOP, citac zapisu IN-A/okna crop_rec. NIC nezapisuje do HW ani RAM jinych modulu; radky do BOOTFIX jen pres fio_ok. Jednou za zapnuti na variantu.
+ * Hradlo: LV x5 (ds 5), crop_preset_index 5, crop_czw 1..3, ne REC, ne ML menu, ne po vypinaci. ~100 k px necache cteni ≈ 10–20 ms v rl_task (2× na variantu). */
+#define X0_NR 4u
+#define X0_NB 68u
+#define X0_NV 64u
+static uint16_t x0_cb[2][X0_NR][X0_NB], x0_rb[2][3][X0_NV];   /* [vzorek][radek][pasmo 64 sl.], [vzorek][pruh][pasmo 32 r.] */
+static uint32_t x0_st = 0, x0_t0 = 0, x0_var = 0, x0_done = 0, x0_n8[2], x0_ms[2], x0_hn[2], x0_base = 0;
+static uint32_t x0_blk(uint32_t a)   /* soucet 8 px 14b bloku (14 B, raw_pixblock jako cz5_m) z necache adresy */
+{
+    const volatile uint16_t *q = (const volatile uint16_t *)(a | 0x40000000u);
+    const uint32_t w0 = q[0], w1 = q[1], w2 = q[2], w3 = q[3], w4 = q[4], w5 = q[5], w6 = q[6];
+    return (w0 >> 2) + (((w0 & 3u) << 12) | (w1 >> 4)) + (((w1 & 0xFu) << 10) | (w2 >> 6)) + (((w2 & 0x3Fu) << 8) | (w3 >> 8))
+         + (((w3 & 0xFFu) << 6) | (w4 >> 10)) + (((w4 & 0x3FFu) << 4) | (w5 >> 12)) + (((w5 & 0xFFFu) << 2) | (w6 >> 14)) + (w6 & 0x3FFFu);
+}
+static void x0_sample(uint32_t k, uint32_t base, uint32_t pitch, uint32_t w, uint32_t h)
+{
+    const uint32_t nb = w / 64u;
+    for (uint32_t i = 0; i < X0_NR; i++) {
+        const uint32_t r = (h * (15u + 25u * i) / 100u) & ~1u;
+        for (uint32_t b = 0; b < X0_NB; b++) {
+            uint32_t s = 0;
+            if (b < nb) for (uint32_t j = 0; j < 8u; j++) s += x0_blk(base + r * pitch + (b * 8u + j) * 14u);
+            x0_cb[k][i][b] = (uint16_t)(b < nb ? s / 64u : 0u);
+        }
+    }
+    const uint32_t cx[3] = { 160u, (w / 2u - 32u) & ~7u, (w - 96u) & ~7u };
+    for (uint32_t p = 0; p < 3u; p++)
+        for (uint32_t v = 0; v < X0_NV; v++) {
+            uint32_t s = 0, n = 0;
+            for (uint32_t rr = v * 32u; rr < v * 32u + 32u && rr < h; rr += 4u) { for (uint32_t j = 0; j < 8u; j++) s += x0_blk(base + rr * pitch + (cx[p] / 8u + j) * 14u); n += 64u; }
+            x0_rb[k][p][v] = (uint16_t)(n ? s / n : 0u);
+        }
+    x0_n8[k] = cz8_n; x0_ms[k] = (uint32_t)get_ms_clock(); x0_hn[k] = &crop_czw_n ? (uint32_t)crop_czw_n : 0u;
+}
+static void x0_tick(uint32_t now)   /* rl_task (m0_tick) */
+{
+    const int var = &crop_czw ? crop_czw : 0;
+    const int on = lv && !LV_PAUSED && !RECORDING && !fx_pwr_ev && !gui_menu_shown() && lv_dispsize == 5 && &crop_preset_index && crop_preset_index == 5 && var >= 1 && var <= 3;
+    if (!on || (uint32_t)var != x0_var) { x0_st = 0; x0_var = on ? (uint32_t)var : 0u; return; }
+    if (x0_done & (1u << var)) return;
+    const uint32_t base = MEM(0x25F1Cu + 0x34u) & 0x1FFFFFFFu, pitch = (int)raw_info.pitch > 0 ? (uint32_t)raw_info.pitch : 0u;
+    const uint32_t w = (int)raw_info.width > 0 ? (uint32_t)raw_info.width : 0u, h = (int)raw_info.height > 0 ? (uint32_t)raw_info.height : 0u;
+    const int geo_ok = base >= 0x00100000u && base + pitch * h < 0x1F000000u && w >= 1024u && w / 64u <= X0_NB && h >= 512u && h <= X0_NV * 32u && pitch >= w * 14u / 8u && pitch < 8000u;
+    if (!x0_st) { x0_st = 1; x0_t0 = now ? now : 1u; if (!x5a1_stop) a1o_stopset(); return; }   /* CZ8 citac STOP x5 i v nativu (jako tester FX153; Centre s x5a1_stop [M FX350/353]) */
+    if (x0_st == 1u && now - x0_t0 >= 3000u) { if (!geo_ok) { x0_done |= 1u << var; return; } x0_base = base; x0_sample(0, base, pitch, w, h); x0_st = 2; return; }
+    if (x0_st != 2u || now - x0_t0 < 28000u) return;
+    if (!geo_ok || base != x0_base) { x0_st = 0; return; }   /* zivost jen na TEZE adrese — novy buffer ⇒ znovu od baseline */
+    x0_sample(1, base, pitch, w, h);
+    x0_st = 3; x0_done |= 1u << var;
+    if (!fio_ok()) return;
+    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
+    static char b[1400]; int n;
+    const uint32_t nb = w / 64u, dt = x0_ms[1] - x0_ms[0], fr = x0_n8[1] - x0_n8[0];
+    /* oblasti: OB = pasma 0..1 (sl. 0..127, levy OB 0..145); stara = pasma uvnitr sl. 192..3711 (cteni CENTER_Z 3744); nova = sl. ≥ 3744 (UHD/4K) */
+    uint32_t ob = 0, so = 0, no = 0, sn = 0, nn = 0, lo_ = 0, ln = 0, nob = 0;
+    for (uint32_t i = 0; i < X0_NR; i++) for (uint32_t bb = 0; bb < nb; bb++) {
+        const uint32_t a = x0_cb[0][i][bb], c = x0_cb[1][i][bb], d = a > c ? a - c : c - a, thr = (a / 50u > 16u) ? a / 50u : 16u;
+        if (bb < 2u) { ob += c; nob++; }
+        else if (bb >= 3u && bb * 64u + 64u <= 3712u) { so += c; no++; if (d > thr) lo_++; }
+        else if (bb * 64u >= 3744u) { sn += c; nn++; if (d > thr) ln++; }
+    }
+    ob = nob ? ob / nob : 0u; so = no ? so / no : 0u; sn = nn ? sn / nn : 0u;
+    /* svisle: pasma 32 r. v pruhu stred — stara oblast r. < 1888 (33K 1896), nova ≥ 1888 (3K vys.) */
+    uint32_t vo = 0, vno = 0, vl = 0, vn = 0, vnn = 0, vln = 0;
+    for (uint32_t v = 0; v < X0_NV && v * 32u + 32u <= h; v++) {
+        const uint32_t a = x0_rb[0][1][v], c = x0_rb[1][1][v], d = a > c ? a - c : c - a, thr = (a / 50u > 16u) ? a / 50u : 16u;
+        if (v >= 3u && v * 32u + 32u <= 1888u) { vo += c; vno++; if (d > thr) vl++; } else if (v * 32u >= 1888u) { vn += c; vnn++; if (d > thr) vln++; }
+    }
+    vo = vno ? vo / vno : 0u; vn = vnn ? vn / vnn : 0u;
+    static const char *const vnm[4] = { "-", "UHD", "4K", "3K vys." };
+    const int fps100 = (dt && fr < 40000u) ? (int)(fr * 100000u / dt) : -1;   /* 32 b (bez __aeabi_uldivmod) */
+    n = snprintf(b, sizeof(b), "t=%d X0 %s (%s) czw %d req %d ina %d hak %d | geo 6800 %x 6804 %x 6008 %x 6014 %x 713C %x 7150 %x 08184 %x 38024 %x 383D4 %x 383DC %x | raw %dx%d pitch %d akt %d,%d..%d,%d buf %x | ch4 04410 %x | mlv_lite %dx%d @ %d,%d | fps x100 %d (%d sn / %d ms)\n",
+                 (int)now, vnm[var & 3], LVFIX_BUILD, var, &crop_czw_req ? crop_czw_req : -1, &crop_czw_ina ? (int)crop_czw_ina : -1, (int)(x0_hn[1] - x0_hn[0]),
+                 (unsigned)shamem_read(0xC0F06800u), (unsigned)shamem_read(0xC0F06804u), (unsigned)shamem_read(0xC0F06008u), (unsigned)shamem_read(0xC0F06014u), (unsigned)shamem_read(0xC0F0713Cu),
+                 (unsigned)shamem_read(0xC0F07150u), (unsigned)shamem_read(0xC0F08184u), (unsigned)shamem_read(0xC0F38024u), (unsigned)shamem_read(0xC0F383D4u), (unsigned)shamem_read(0xC0F383DCu),
+                 (int)w, (int)h, (int)pitch, (int)raw_info.active_area.x1, (int)raw_info.active_area.y1, (int)raw_info.active_area.x2, (int)raw_info.active_area.y2, (unsigned)base, (unsigned)MEM(0xC0F04410u),
+                 &mlvl_rx ? mlvl_rx : -1, &mlvl_ry ? mlvl_ry : -1, &mlvl_sx ? mlvl_sx : -1, &mlvl_sy ? mlvl_sy : -1, fps100, (int)fr, (int)dt);
+    n = (n > (int)sizeof(b) - 1) ? (int)sizeof(b) - 1 : n; if (n > 0) FIO_WriteFile(f, b, (size_t)n);
+    n = snprintf(b, sizeof(b), "t=%d X0 %s VERDIKT: OB %d | stara sl. 192..3711 %d (zive %d/%d) | NOVA sl. >= 3744 %d (zive %d/%d) | svisle stara r. 96..1887 %d (zive %d/%d) | NOVA r. >= 1888 %d (zive %d/%d) | ch4 pri STOP:",
+                 (int)now, vnm[var & 3], (int)ob, (int)so, (int)lo_, (int)no, (int)sn, (int)ln, (int)nn, (int)vo, (int)vl, (int)vno, (int)vn, (int)vln, (int)vnn);
+    for (uint32_t k = 0; k < 16u && n < (int)sizeof(b) - 40; k++) { uint32_t q = (cz8_n - 16u + k) & 15u; n += snprintf(b + n, sizeof(b) - n, " %d%s", (int)cz8_so[q], (cz8_run >> q) & 1u ? "b" : ""); }
+    n += snprintf(b + n, sizeof(b) - n, " (cely snimek %d) | slurp po STOP us:", (int)(pitch * h));
+    for (uint32_t k = 0; k < 16u && n < (int)sizeof(b) - 20; k++) { uint32_t q = (slr_ton - 16u + k) & 15u; n += snprintf(b + n, sizeof(b) - n, " %d", (int)cz8_dt[q]); }
+    if (n < (int)sizeof(b) - 2) { b[n++] = '\n'; b[n] = 0; } else { n = (int)sizeof(b) - 1; b[n - 1] = '\n'; }
+    FIO_WriteFile(f, b, (size_t)n);
+    for (uint32_t i = 0; i < X0_NR; i++) {   /* 1 radek na radek RAW: pasma 64 sl. baseline/vzorek */
+        n = snprintf(b, sizeof(b), "t=%d X0 %s pasma sl. r %d (64 px, baseline/28 s):", (int)now, vnm[var & 3], (int)((h * (15u + 25u * i) / 100u) & ~1u));
+        for (uint32_t bb = 0; bb < nb && n < (int)sizeof(b) - 16; bb++) n += snprintf(b + n, sizeof(b) - n, " %d/%d", (int)x0_cb[0][i][bb], (int)x0_cb[1][i][bb]);
+        if (n < (int)sizeof(b) - 2) { b[n++] = '\n'; b[n] = 0; } else { n = (int)sizeof(b) - 1; b[n - 1] = '\n'; }
+        FIO_WriteFile(f, b, (size_t)n);
+    }
+    {   static const char *const pn[3] = { "L sl. 160", "stred", "P sl. W-96" };
+        for (uint32_t p = 0; p < 3u; p++) {
+            n = snprintf(b, sizeof(b), "t=%d X0 %s pasma r. %s (32 r., baseline/28 s):", (int)now, vnm[var & 3], pn[p]);
+            for (uint32_t v = 0; v < X0_NV && v * 32u < h && n < (int)sizeof(b) - 16; v++) n += snprintf(b + n, sizeof(b) - n, " %d/%d", (int)x0_rb[0][p][v], (int)x0_rb[1][p][v]);
+            if (n < (int)sizeof(b) - 2) { b[n++] = '\n'; b[n] = 0; } else { n = (int)sizeof(b) - 1; b[n - 1] = '\n'; }
+            FIO_WriteFile(f, b, (size_t)n);
+        } }
+    FIO_CloseFile(f);
+}
 static void m0_tick(uint32_t now)   /* rl_task 10×/s */
 {
     x5t0_on = (&crop_preset_index && (crop_preset_index == 3 || crop_preset_index == 5)) ? 1u : 0u;   /* X5T0: 3.3K vybrany; CZ1: + 3.5K (pasivni zaznam) */
@@ -717,6 +828,7 @@ static void m0_tick(uint32_t now)   /* rl_task 10×/s */
     x5bb_tick(now);      /* X5T5: Bilal Black_Bar (jen s volbou) */
     cz0_tick(now);       /* CZ0: pasivni recon 3.5K (CENTER_Z) */
     cz5_tick(now);       /* CZ5: vzorkovac sumu RAW (3.3K i 3.5K, nativ i a1) */
+    x0_tick(now);        /* X0: pasivni recon UHD / 4K / 3K vys. (crop_czw) */
     if (!M0_ON || !DBG(DBG_M0) || !lv || LV_PAUSED || RECORDING || gui_menu_shown() || ser_on || ps.on) { m0_since = 0; return; }
     uint32_t r6 = (uint32_t)shamem_read(0xC0F06804u), key = r6 ^ (lv_dispsize == 10 ? 0x80000000u : 0u) ^ (x5_act() * 0x9E3779B1u) ^ ((&crop_x5_bb && crop_x5_bb) ? 0x00800000u : 0u) ^ (x5_act() >= 3270u ? (x5_ph() + 1u) << 24 : 0u)
                  ^ (hfrr_x1(r6) ? ((uint32_t)shamem_read(0xC0F06014u) & 0xFFFFu) << 4 : 0u);   /* HFRR: 3x3 x1 — kazdy Frame rate (timer B) vlastni zaznam */   /* X5T9: faze; FX4: x10; X5T2b: KAZDA sirka vlastni zaznam; X5T5: s Black_Bar zvlast */
