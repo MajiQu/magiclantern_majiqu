@@ -153,6 +153,15 @@ static volatile uint32_t __attribute__((used, section(".data"))) x5a1_cnt = 0;  
 static volatile uint32_t x5a1_wt = 2048u;   /* FX160: cilova sirka kroku a1 (2048 / 1632) */
 static volatile uint32_t x5a1_xb = 0, x5a1_rows = 0, x5a1_step = 1, x5a1_stop = 0, x5a1_stops = 0, x5a1_rd_ok = 0, x5a1_rd_bad = 0, x5a1_src = 0, x5a1_span = 0;
 static volatile int32_t x5a1_r0 = 0;
+/* OG2 (29.10.2026, dev/og2 — memory research_2026_10_29_open_gate/OG2_PLAN_NAHLED_ZA_REC.md): nahled open gate / anam. fullres z RAM (automat v lvfix_og.inc).
+ * og2_en = paka (Debug → „Open gate preview (test)“), vychozi 0. og2_r0 = radek RAW pro radek 0 vstupu IN-A (nativ aktivni r. 28 ↔ RAW 60 = 3·28 − 24; sude = parita CFA),
+ * og2_c0 = bajtovy posun zacatku radku jen open gate (−296 px = −37 dlazdic po 14 B: nativ sl. 146 ↔ RAW 138). Mimo sezeni (og2_on 0) se nic nemeni. */
+static volatile int __attribute__((used, section(".data"))) og2_en = 0;
+static volatile int32_t __attribute__((used, section(".data"))) og2_r0 = -24;
+static volatile int32_t __attribute__((used, section(".data"))) og2_c0 = -518;
+static volatile uint32_t og2_on = 0, og2_k = 0, og2_pitch = 0, og2_rdok = 0, og2_rdbad = 0, og2_kreq = 0;   /* og2_k: 1 = open gate (dlazdice 8 z 24 px), 2 = anam. fullres (plne radky, krok 3) */
+static void og2_tick(uint32_t now);
+static void og2_rec_prep(uint32_t ev);
 /* PLAY1 (FX271, research_2026_10_19_prehravac_1x1): prehravac 1x1 klipu v bezicim a1 (sada Full/Full REC/2K). pa_x5 = zdroj RD a1 je ps.show (slot = replika RAW
  * bufferu, obraz klipu na cropPos) misto ziveho RAW; vse ostatni (okno, O4, kopie, pyramida, LCD) beze zmeny. pa_en (.data) 0 = vypnuto (x5_geo 0 ⇒ chovani FX270). */
 static volatile uint32_t __attribute__((used, section(".data"))) pa_en = 1;
@@ -234,6 +243,7 @@ extern volatile uint32_t __attribute__((weak)) mlvl_wg[32];      /* FX307: mlv_l
 extern volatile int __attribute__((weak)) mlvl_linkcap; extern volatile uint32_t __attribute__((weak)) mlvl_linkcap_n; extern volatile int __attribute__((weak)) mlvl_cprio;   /* FX308: prisunuti slotu CAPTURING (paka, pocet) */
 extern volatile uint32_t __attribute__((weak)) mlvl_a38[16];      /* FX232 R5-0: mlv_lite 1. neshoda VIDF frameNumber (ASSERT 3803) */
 extern volatile uint32_t __attribute__((weak)) mlvl_tc[16];       /* R0: mlv_lite T_c (cas lossless komprese) — popis u mlvl_tc_note */
+extern volatile uint32_t __attribute__((weak)) mlvl_og1[7];      /* OG1 (29.10.): mlv_lite uvolnil SRM pro RAW open gate / anam. fullres — popis u deklarace v mlv_lite */
 extern volatile uint32_t __attribute__((weak)) mlvl_mem[11];      /* MEM1: mlv_lite pamet (realokace, uvolneni, obnova, REC bez bufferu) — popis u deklarace v mlv_lite */
 extern volatile uint32_t __attribute__((weak)) mlvl_blk[3];       /* BLK1: cerna klipu zmerena / zapsana do RAWI / nahrazeno pevnou — popis u deklarace v mlv_lite */
 extern volatile uint32_t __attribute__((weak)) mlvl_bits[5];      /* FX348 BIT1: bitova hloubka klipu (kontejner, efektivni, analog, white, format) — popis u deklarace v mlv_lite */
@@ -1595,7 +1605,7 @@ static volatile uint32_t a1o_stop = 0, a1o_rb = 0, a1o_rn = 0;
  * OKNO (pasivni, jen pri a1o_on): poradi udalosti od STOP listu x5 do SSLT startu — listy (rov), SetEDmac (sed), SSLT stop/latch/start;
  *  po pozicich: id, pocet, dt od STOP (soucet/min/max), pocet engio zapisu od predchozi udalosti, pocet zmen id. Zadny zapis HW. */
 static volatile uint32_t __attribute__((used, section(".data"))) a1_fast = 0;
-#define A1F() (x5a1_on)   /* FX167 I0: F1–F4 natrvalo v a1 (produkt = jedine chovani, R4 §4); a1_fast jen do logu */
+#define A1F() (x5a1_on || og2_on)   /* OG2: i nahled open gate (TB, zivy RAW) bez e38/e7/e32 diagnostiky, e12 od 4. snimku; FX167 I0: F1–F4 natrvalo v a1 (produkt = jedine chovani, R4 §4); a1_fast jen do logu */
 /* ═══ FX155 (x5t48, 14.10.2026) — RAW ch4 v a1: mereni per snimek + paka V1 (memory research_2026_10_14_3k3_nahled/R16_A1_RAW_POSUN.md) ═══
  * [M kruhy osy FX153/FX154] ch4 pise 19,75 us/radek i behem RD (RD ho nebrzdi), konec dat t_e 41,1–41,3 ms po STOP (= RO); proud snimku zacina
  * t_s = VD − 0,135 ms (3,7–3,9 ms po STOP). Zive: ML slurp (prearm ch4) 3,0–3,6 ms < t_s ⇒ ch4 cely. a1: slurp 3,5–4,0 ms + FX59 ceka 150 us a abortuje
@@ -9231,6 +9241,7 @@ static void fx_pwr_enter(int p)
         if (te2s_n) { for (uint32_t i = 0; i < te2s_n; i++) for (int k = 0; k < TE2S_N; k++) te2_w(te2s_rw[i] + te2s_off[k], te2s_w[i][k]); te2s_n = 0; fx_pwr_undo++; }
         te2p_n = 0; pset_armed = 0; hist_win_tick(0);
     }
+    if (og2_on) { api_hw_fast_stop(); og2_on = 0; hg = &hg_13; }   /* OG2: nahled open gate ⇒ jen zapisy registru + p1/p2 (PL31), zadne cekani/FIO/timer */
     if (x5a1_on) { x5a1_cnt = 0; api_hw_fast_stop(); x5a1_on = 0; hg = &hg_13; }   /* X5A (FX152): krok testeru s HW cestou v x5 ⇒ v hacku udalosti OKAMZITE vratit smerovani
                                                                                   * Canonu (= pl_fast_stop prehravace PL29–31: jen zapisy registru + p1/p2, zadne cekani/FIO/timer) */
     if (cl && cl->power) cl->power(p);
@@ -10418,6 +10429,21 @@ static void e2_hook_in(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* engio:
         uint32_t s2 = src + (uint32_t)(hr_row0 * (int32_t)inf.xb), hi = s2 + (inf.yb * hr_step + 1u) * inf.xb;
         if ((s2 & 0xE0000000u) == 0x40000000u && hi < 0x5F000000u && hi > s2) { src = s2; inf.off1b = (hr_step - 1u) * inf.xb; hr_n++; }
         else hr_skip++;
+    }
+    if (src && og2_on && hg == &hg_nat) {   /* OG2: zivy RAW open gate / anam. fullres; geometrie Shreku/developu/LCD nativni (H + 62 r.) */
+        const uint32_t p = og2_pitch, rows = inf.yb + 1u, ctr = (og2_k == 1u && og2_en == 2) ? 1u : 0u;
+        /* Full: radek j vstupu IN-A = RAW og2_r0 + 3j (+ og2_c0 B jen OG); Centre (jen OG): stred 1:1 plochy — RAW sl. 1920..3999 (3360 B), r. 1322..2671
+         * (nativ aktivni stred 1111,5 / 672,5 ↔ RAW 3035,5 / 1994,5; sude ⇒ parita CFA), krok 1 */
+        const uint32_t s2 = ctr ? src + 1322u * p + 3360u : (uint32_t)((int32_t)src + og2_r0 * (int32_t)p + (og2_k == 1u ? og2_c0 : 0));
+        const uint32_t span = ctr ? (rows - 1u) * p + 3640u : ((rows - 1u) * 3u + 1u) * p + 1024u;   /* nejvzdalenejsi cteny bajt od s2 */
+        if (p && rows > 1u && s2 >= 0x40001000u && s2 < 0x60000000u && span < 0x60000000u - s2) {   /* jako X5A: cteni jen v RAM (necachovany alias) */
+            src = s2; e2_src = s2; og2_rdok++;
+            if (ctr) inf.off1b = p - 3640u;   /* 6748 B = zbytek radku RAW; xb 3640 (2080 px) */
+            else if (og2_k == 1u) {   /* OGF: 259 dlazdic po 14 B se skokem 28 B + posledni 14 B = 3640 B (2080 px) na radek; dalsi o 3 RAW r.: off3 = 3·10388 − (259·42 + 14) = 20 272 */
+                inf.xa = 14u; inf.xn = 259u; inf.off2a = 28u; inf.off2b = 28u; inf.xb = 14u; inf.ya = 0u; inf.yb = 0u;
+                inf.yn = rows - 1u; inf.off1a = 0u; inf.off1b = 0u; inf.off3 = 3u * p - (259u * 42u + 14u);
+            } else inf.off1b = 2u * p;   /* AF: plne radky 3640 B, krok 3 (DC2 tvar) */
+        } else { og2_rdbad++; e2_src = 0; e3_left = 1; e2_state = 2; return; }   /* mimo RAM ⇒ 1 prazdny snimek + normalni uklid (jako X5A / PLAY40) */
     }
     if (src && ser_on && (ser_fl & (SV_DEC3 | SV_DEC2 | SV_DEC3S))) {   /* DC1: decimace jen v ctecim deskriptoru; pocet radku pro Shrek (yb+1) beze zmeny */
         struct edmac_info d = inf;
@@ -12504,6 +12530,7 @@ static void r0_rec_cbr(uint32_t ev, void *ctx, void *hdr)   /* MLV_REC_EVENT_PRE
     (void)ctx; (void)hdr;
     if (fx_pwr_ev) return;   /* pravidlo 1 */
     if (ev & (1u << 7)) r0_npcur = 0u;   /* FX276 */
+    og2_rec_prep(ev);   /* OG2: nahled open gate dolu pred startem komprese (read conn 1); STOPPED ⇒ smi zase */
     if ((ev & (1u << 7)) && &crop_cm_norec && crop_cm_norec) {   /* jen 1x1 (1x3 / 3x3 beze zmeny) */
         uint32_t t0 = (uint32_t)get_ms_clock();
         r0_n = 0; r0_run = 0; r0_inv = 0; r0_rmin = 0xFFFFFFFFu; r0_rmax = 0; r0_b[0] = r0_b[1] = r0_b[2] = r0_b[3] = 0; r0_tstop = 0;
@@ -13530,6 +13557,7 @@ static unsigned int lvfix_keypress(unsigned int key)   /* PL83 zamek „Saving�
         if (no) { a1a_nrec++; r0_nno++; NotifyBox(3000, "%s", no); return 0; }
         r0_nok++; hm_key(key); return 1;   /* mlv_lite spusti klip; a1 dolu v PREPARING (r0_rec_cbr) */
     }
+    if (og2_on && (key == MODULE_KEY_MENU || key == MODULE_KEY_PLAY || key == MODULE_KEY_PRESS_ZOOMIN)) { og2_kreq = 1; if (e3_left > 1u) e3_left = 1u; }   /* OG2: hak STOP dobehne snimek (jen priznaky, pravidlo 4) */
     if (lv && !gui_menu_shown() && is_movie_mode() && x5_full(x5_act())) {   /* FX170 I2: „3.3K full“ — jen priznaky (pravidlo 4), cekani a uklid dela automat v rl_task */
         if (key == MODULE_KEY_PRESS_ZOOMIN && lv_dispsize == 5 && &crop_zm_req && &crop_zm && !crop_zm) {   /* FX178: celý záběr ⇒ nativni 5× (crop_rec); klavesa Canonu NEjde */
             a1t_zb = 1; a1t_zb_t0 = (uint32_t)get_ms_clock();   /* FX179: cerno hned od stisku */
@@ -13915,6 +13943,7 @@ static CONFIG_INT("lvfix.cbars", cbars_mode, 1);
 /* PL57: geometrie pruhu po prvnim nalezu (konec horniho / zacatek dolniho) ⇒ hlidat i castecne prekresleni */
 
 #include "lvfix_m0.inc"   /* M0 pasivni zaznamnik rezimu (06.10.) */
+#include "lvfix_og.inc"   /* OG2: nahled open gate / anam. fullres z RAM (29.10.) */
 /* KIB FC0 / HG1 / KEY1 (28.10., research_2026_10_27_noc R2/R5 + project_TODO_GD_ON_histogram): pasivni zapis citacu jadra, nic nemeni.
  * FC0: radek za 10 s, kdyz kresli False color (strop 20). HG1: 28 s po zapnuti histogramu (0→1) radek s osou 30 s z ht (lcd sn/s, menu, fz)
  * + citace raw (strop 4). KEY1: pri otevreni ML menu nove GUI udalosti z kruhu jadra, 16 na radek (strop 12 radku). Zapis jen fio_append. */
@@ -14275,6 +14304,7 @@ static const char *const dch_dly[] = { "OFF", "1 s", "2 s", "3 s" };
 static const char *const dch_fix[] = { "OFF (asintes_orig)", "ON (FIRE)" };
 static const char *const dch_fit[] = { "Wide + lines", "Fit record" };
 static void dbg_changed(void) { }   /* hlidac karty se doinstaluje z rl_task (po hacich lvfix) */
+static const char * const og2_choices[] = { "OFF", "Full", "Centre" };   /* OG2 paka */
 static const struct lvfix_dbg_item dbg_items[] = {
     { "Log to card",              "All lvfix logs on the card (BOOTFIX.TXT, LVR, FIOGRD...). OFF = nothing written by lvfix.", "Master switch: the checks below write only when this is ON.",
       &dbg_v[DBG_LOG], 1, 1, 0, DBG_GRP_CHECK, 1, 0, 0 },
@@ -14336,6 +14366,8 @@ static const struct lvfix_dbg_item dbg_items[] = {
       &fit169, 1, 0, dch_fit, DBG_GRP_SET, 0, 0, 0 },
     { "1x3 16:9 record lines",    "In the 1x3 16:9 preview (Wide + lines): two vertical lines where the recorded frame ends.", 0,
       &rl_on, 1, 0, 0, DBG_GRP_SET, 0, 0, 0 },
+    { "Open gate preview (test)", "OG2: live preview of Full-res LiveView (open gate) / anamorphic fullres from RAM (native 1080p path), outside REC only.", "Full = whole frame 1/3. Centre = open gate centre 1:1 (anamorphic: same as Full). During REC: Canon preview (OG4).",
+      (int *)&og2_en, 2, 0, og2_choices, DBG_GRP_TEST, 0, 0, 0 },
     { "Console log to card",      "Saves the ML console text to ML/LOGS/CONSOLE.TXT when it pops up, and once 20 s after power on (max 4x).", "Never writes after the power switch or during REC (waits until REC ends). OFF = nothing written.",
       &con_on, 1, 0, 0, DBG_GRP_SET, 0, 0, 0 },
 };
