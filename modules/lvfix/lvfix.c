@@ -356,6 +356,8 @@ static uint32_t ssl_t[SSL_N], ssl_68[SSL_N], ssl_ds[SSL_N], ssl_src[SSL_N], ssl_
 static volatile uint32_t ssl_n = 0;
 
 extern int __attribute__((weak)) crop_preset_index;   /* orig crop_rec: 1 = 1x3 */
+extern int crop_mood_hflat(void) __attribute__((weak));   /* HFLAT1: crop_rec — 1 = Hivshd H tabulky za REC 10/12 b nahradit plochou (jen nahled) */
+static void hflat_log(void);
 extern int __attribute__((weak)) crop_lv_target;   /* PL81: rezim, ktery crop_rec v LV skutecne aplikuje (CM19) */
 static inline int lvfix_tgt13(void)   /* PL79/PL81: aktivni jen pri 1x3; cil = aplikovany rezim (prepne se za zhasnutym displejem) */
 {
@@ -8260,6 +8262,7 @@ static void rl_write(uint32_t t0)
         n = snprintf(b, sizeof(b), "BIT1 hloubka klipu: kontejner %d b, efektivni %d b (digitalni zisk), analog crop_rec %d b (bitdepth %d), white %d, output_format %d\n",
                      (int)mlvl_bits[0], (int)mlvl_bits[1], mlvl_bits[2] < 5u ? an[mlvl_bits[2]] : -1, (int)mlvl_bits[2], (int)mlvl_bits[3], (int)mlvl_bits[4]);
         rl_app(b, n);
+        hflat_log();   /* HFLAT1 */
         n = snprintf(b, sizeof(b), "PBLK1 Preview black N %d (R %d%% B %d%% kroku G): zapisu za REC %d, navratu 0x7800 %d\n", &crop_mood_pblk ? crop_mood_pblk() : -1, &crop_mood_pblrb ? (crop_mood_pblrb() >> 8) & 0xFF : -1, &crop_mood_pblrb ? crop_mood_pblrb() & 0xFF : -1, &crop_pblk_n ? (int)crop_pblk_n : -1, &crop_pblk_rst ? (int)crop_pblk_rst : -1);
         rl_app(b, n);
     }
@@ -9005,6 +9008,8 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     {   const int ab = &crop_mood_hfr ? crop_mood_hfr(2) : 0, h34 = &crop_mood_hfr ? crop_mood_hfr(3) : 0;
         r += snprintf(b + r, n - r, " | FPS1 3x3 Frame rate id %d (0 23.976, 1 40, 2 25) cil %d fps x1000 (0 = Canon) bezi A %d B %d HEAD3 0x%x HEAD4 0x%x (0 = nativ) zachyceni %d SK_MODE 3x3 HFR",
                       &crop_mood_hfr ? crop_mood_hfr(1) : -1, &crop_mood_hfr ? crop_mood_hfr(0) : -1, ab >> 16, ab & 0xFFFF, h34 >> 16, h34 & 0xFFFF, &crop_mood_hfr ? crop_mood_hfr(4) : -1); }
+    if (r > n - 1) r = n - 1;
+    r += snprintf(b + r, n - r, " | HFLAT1 Hiv H flat %d (0 = Off; Hivshd H tabulky plochou jen za REC 1x3 10/12 b)", &crop_mood_hflat ? crop_mood_hflat() : -1);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | PBLK1 Preview black %d (0 = Off; C0F37AE0/AEC/AF8/B04 = 0x7800 + N za REC 10/12 b)", &crop_mood_pblk ? crop_mood_pblk() : -1);
     if (r > n - 1) r = n - 1;
@@ -14427,7 +14432,58 @@ static void edo_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_
 static void rov_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return;
     if (rq.on && RECORDING) { const uint32_t b = regs[0], n = rq.n; for (uint32_t i = 0; i < n; i++) if (rq.a[i] == b) { rq.hit++; return; } }   /* FX250 HP: naucene rc_skip listy hned zpet */
     if (!RECORDING && (m15_st == 2u || ser_rec) && regs[0] && !(regs[0] & 3u)) { uint32_t *bb = (uint32_t *)regs[0]; for (uint32_t q = 0; q < 512u && bb[2*q] != 0xFFFFFFFFu; q++) m15_note(2, bb[2*q], bb[2*q+1]); } hk_calls[5]++; if (in_win) rov_win++; uint32_t t = hk_t0(); rov_hook_b(regs, stack, pc); hk_t1(t, 5, regs); }
-static void sed_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; lm_sync(); if (a1w_act) a1w_ev(0xED000000u | (regs[0] & 0xFFu)); hk_calls[6]++; if (in_win) sed_win++; a1h_sed(regs); x5t0_sed(regs); sed_hook_b(regs, stack, pc); }   /* X5T0; FX165: a1h_sed (V-tabulka HIV) pred zaznamem M0 */
+/* HFLAT1 (29.10.2026, memory research_2026_10_29_noc/E_vypnout_stupen_pruhu.md §5, HYPOTEZA — <3 nohy): svisle pruhy 10/12 b v nahledu za REC (RAW cisty, prehravac cisty) = nejspis Hivshd H
+ * (jedina sloupcova tabulka mezi RAW odbockou 0x10 a pushem; Canon ji nahrava KAZDY snimek: SetEDmac(0x18, r4[0x30]+0x1040, desc 0x325C0, 0x40000000) = H1st, pak r4[0x30] = H2nd; 2080 × u16).
+ * Nahrada plochou tabulkou stejne velikosti (median zvlast sudych a lichych sloupcu) VSTUP derivace pres SetEDmac (vzor a1h_sed), jen za REC v 1x3 s analog bit depth 10/12/9/8 b a volbou On;
+ * jinak Canon beze zmeny. Pasivne (i pri Off) 1x za zdrojovou adresu / zmenu podpisu (8 slov) opise obsah do logu (min/max/median/hlava). Bez cteni mimo RAM tabulku, bez MMIO. */
+#define HF_N 2080u
+static uint16_t hf_buf[2][HF_N] __attribute__((aligned(64)));
+static uint16_t hf_tmp[HF_N / 2u];
+static volatile uint32_t hf_src[2], hf_sig[2], hf_seen, hf_sub, hf_bad, hf_chg;
+static uint32_t hf_med[2][2], hf_min[2], hf_max[2], hf_dist[2];
+static uint16_t hf_head[2][8];
+static void hf_sort(uint16_t *a, uint32_t n) { for (uint32_t gap = n / 2u; gap; gap /= 2u) for (uint32_t i = gap; i < n; i++) { uint16_t v = a[i]; uint32_t j = i; while (j >= gap && a[j - gap] > v) { a[j] = a[j - gap]; j -= gap; } a[j] = v; } }
+static void hf_build(uint32_t k, uint32_t sa)
+{
+    volatile const uint16_t *s = (volatile const uint16_t *)(sa | 0x40000000u);
+    volatile uint16_t *w = (volatile uint16_t *)((uint32_t)hf_buf[k] | 0x40000000u);
+    uint32_t mn = 0xFFFFu, mx = 0;
+    for (uint32_t i = 0; i < HF_N; i++) { uint32_t v = s[i]; if (v < mn) mn = v; if (v > mx) mx = v; }
+    for (uint32_t ph = 0; ph < 2u; ph++) {
+        for (uint32_t i = 0; i < HF_N / 2u; i++) hf_tmp[i] = s[2u * i + ph];
+        hf_sort(hf_tmp, HF_N / 2u);
+        hf_med[k][ph] = hf_tmp[HF_N / 4u];
+        if (ph == 0) { uint32_t d = 1; for (uint32_t i = 1; i < HF_N / 2u; i++) if (hf_tmp[i] != hf_tmp[i - 1u]) d++; hf_dist[k] = d; }
+    }
+    for (uint32_t i = 0; i < HF_N; i++) w[i] = (uint16_t)hf_med[k][i & 1u];
+    for (uint32_t i = 0; i < 8u; i++) hf_head[k][i] = s[i];
+    hf_min[k] = mn; hf_max[k] = mx; hf_src[k] = sa;
+}
+static void hflat_sed(uint32_t *regs)
+{
+    if (regs[0] != 0x18u || regs[2] != 0x325C0u || regs[3] != 0x40000000u) return;
+    hf_seen++;
+    const uint32_t sa = regs[1] & ~0x40000000u;
+    int k = hf_src[0] == sa ? 0 : hf_src[1] == sa ? 1 : !hf_src[0] ? 0 : !hf_src[1] ? 1 : -1;
+    if (k < 0) { hf_bad++; return; }                                   /* vic nez 2 zdrojove adresy ⇒ Canon */
+    volatile const uint16_t *s = (volatile const uint16_t *)(sa | 0x40000000u);
+    const uint32_t sig = s[0] * 31u + s[257] * 17u + s[1039] * 13u + s[1500] * 7u + s[2079];
+    if (hf_src[k] != sa || hf_sig[k] != sig) { hf_build((uint32_t)k, sa); hf_sig[k] = sig; hf_chg++; }
+    const int act = &crop_mood_hflat && crop_mood_hflat() && RECORDING && &crop_preset_index && crop_preset_index == 1
+        && &mlvl_bits[0] && mlvl_bits[2] != 0 && mlvl_bits[2] < 5u && hf_max[k] != hf_min[k];
+    if (!act) return;
+    regs[1] = ((uint32_t)hf_buf[k]) | 0x40000000u; hf_sub++;
+}
+static char hf_lb[600];
+static void hflat_log(void)
+{
+    const int n = snprintf(hf_lb, sizeof(hf_lb), "HFLAT1 Hiv H flat %d: seen %d sub %d bad %d chg %d | T0 src %x med e/o %d/%d min %d max %d dist %d head %x %x %x %x | T1 src %x med e/o %d/%d min %d max %d dist %d head %x %x %x %x\n",
+        &crop_mood_hflat ? crop_mood_hflat() : -1, (int)hf_seen, (int)hf_sub, (int)hf_bad, (int)hf_chg,
+        (unsigned)hf_src[0], (int)hf_med[0][0], (int)hf_med[0][1], (int)hf_min[0], (int)hf_max[0], (int)hf_dist[0], hf_head[0][0], hf_head[0][1], hf_head[0][2], hf_head[0][3],
+        (unsigned)hf_src[1], (int)hf_med[1][0], (int)hf_med[1][1], (int)hf_min[1], (int)hf_max[1], (int)hf_dist[1], hf_head[1][0], hf_head[1][1], hf_head[1][2], hf_head[1][3]);
+    rl_app(hf_lb, n);
+}
+static void sed_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; lm_sync(); if (a1w_act) a1w_ev(0xED000000u | (regs[0] & 0xFFu)); hk_calls[6]++; if (in_win) sed_win++; hflat_sed(regs); a1h_sed(regs); x5t0_sed(regs); sed_hook_b(regs, stack, pc); }   /* X5T0; FX165: a1h_sed (V-tabulka HIV) pred zaznamem M0 */
 static void ssd_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; lm_sync(); hk_calls[7]++; x5_ssd_hook(regs); hfrr_ssd_hook(regs); ssd_hook_b(regs, stack, pc); }   /* X5T0/X5T1; HFRR: x1 slot 3x3 (pasivni) */
 static void pya_gr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; hk_calls[9]++; pya_gr_hook_b(regs, stack, pc); }
 static void pya_aw_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; hk_calls[10]++; pya_aw_hook_b(regs, stack, pc); }

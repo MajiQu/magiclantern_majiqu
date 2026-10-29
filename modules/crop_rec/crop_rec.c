@@ -2516,6 +2516,8 @@ extern volatile uint32_t __attribute__((weak)) lvfix_pwr_ev;   /* lvfix: 1. udal
  * po vypinaci nic (pravidlo 1). Zaznam RAW beze zmeny (odbocka C0F37014 = 0x10 je pred timto stupnem). Vychozi Off. */
 static CONFIG_INT("crop.pblk", cm_pblk, 0);
 static const int16_t pblk_tab[7] = { 0, -8, -16, -24, -32, -48, -64 };   /* PBLK2: FX404 [M user] +96 ruzova, +288/+864 skoro bila, -96 zeleny saturovany ⇒ neutralni bod mezi 0 a -96 (WB po orezu cerne zesiluje R,B vic nez G) */
+static CONFIG_INT("crop.hflat", cm_hflat, 0);   /* HFLAT1: Hivshd H tabulky plochou (lvfix hflat_sed); jen volba, vlastni zasah je v lvfix */
+int crop_mood_hflat(void) { return cm_hflat; }
 static CONFIG_INT("crop.pblr", cm_pblr, 0);   /* PBLK3: sila kroku v kanalu R (ch0 = C0F37AE0) v % kroku G: index do pblk_pct */
 static CONFIG_INT("crop.pblb", cm_pblb, 0);   /* PBLK3: totez pro B (ch3 = C0F37B04) */
 static const int8_t pblk_pct[4] = { 100, 66, 33, 0 };
@@ -4167,6 +4169,9 @@ static struct menu_entry cm_menu[] =
             { .name = "Preview black", .priv = &cm_pblk, .max = 6, .icon_type = IT_DICE, .choices = CHOICES("Off", "-8", "-16", "-24", "-32", "-48", "-64"),   /* PBLK1; PBLK2: jemna rada zapornych */
               .help = "TEST 10/12 bit recording: lowers the black level of the live preview by a few units (fine steps). May hide the vertical stripes and neutralise the purple black without darkening the picture.",
               .help2 = "Preview only, the recorded RAW is not affected. Too low = green tint. Find the first step with neutral black." },
+            { .name = "Hiv H flat", .priv = &cm_hflat, .max = 1, .icon_type = IT_BOOL, .choices = CHOICES("OFF", "ON"),   /* HFLAT1 */
+              .help = "TEST 10/12 bit recording: replaces the horizontal shading table of the live preview by a flat one (the preview stripes should disappear).",
+              .help2 = "Preview only, the recorded RAW is not affected. Slight loss of lens shading in the preview corners." },
             { .name = "Preview black R", .priv = &cm_pblr, .max = 3, .icon_type = IT_DICE, .choices = CHOICES("100%", "66%", "33%", "0%"),   /* PBLK3 */
               .help = "TEST: red channel share of the Preview black step (lower = less red/yellow cast in the scene).",
               .help2 = "Preview only. Applies only while recording 10/12 bit with Preview black set." },
@@ -5446,6 +5451,7 @@ MODULE_CONFIG(cm_legacy)   /* LEG1 */
 MODULE_CONFIG(cm_pdec)   /* PUSH1 */
 MODULE_CONFIG(cm_pblk)   /* PBLK1 */
 MODULE_CONFIG(cm_pblr)   /* PBLK3 */
+MODULE_CONFIG(cm_hflat)   /* HFLAT1 */
 MODULE_CONFIG(cm_pblb)   /* PBLK3 */
 MODULE_CONFIG(cm_bits)
 MODULE_CONFIG(cm_p11)
