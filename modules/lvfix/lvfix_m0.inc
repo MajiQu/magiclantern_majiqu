@@ -885,6 +885,7 @@ static void m0_tick(uint32_t now)   /* rl_task 10×/s */
     x5r_tick(now);       /* X5T2b: osa prechodu */
     x5bb_tick(now);      /* X5T5: Bilal Black_Bar (jen s volbou) */
     cz0_tick(now);       /* CZ0: pasivni recon 3.5K (CENTER_Z) */
+    og2_tick(now);       /* OG2: nahled open gate / anam. fullres (paka og2_en, lvfix_og.inc) */
     og0_tick(now);       /* OG0: pasivni recon open gate / anam. fullres (29.10.) */
     cz5_tick(now);       /* CZ5: vzorkovac sumu RAW (3.3K i 3.5K, nativ i a1) */
     x0_tick(now);        /* X0: pasivni recon UHD / 4K / 3K vys. (crop_czw) */
