@@ -14437,11 +14437,13 @@ static void rov_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_
  * Nahrada plochou tabulkou stejne velikosti (median zvlast sudych a lichych sloupcu) VSTUP derivace pres SetEDmac (vzor a1h_sed), jen za REC v 1x3 s analog bit depth 10/12/9/8 b a volbou On;
  * jinak Canon beze zmeny. Pasivne (i pri Off) 1x za zdrojovou adresu / zmenu podpisu (8 slov) opise obsah do logu (min/max/median/hlava). Bez cteni mimo RAM tabulku, bez MMIO. */
 #define HF_N 2080u
-static uint16_t hf_buf[2][HF_N] __attribute__((aligned(64)));
+#define HF_SL 4u   /* HFLAT2: FX407 [M] bad 6076/6486 = Canon cte tabulku z vic nez 2 adres ⇒ klic podle OBSAHU (podpis), 4 sloty */
+static uint16_t hf_buf[HF_SL][HF_N] __attribute__((aligned(64)));
+static volatile uint32_t hf_nsl = 0;
 static uint16_t hf_tmp[HF_N / 2u];
-static volatile uint32_t hf_src[2], hf_sig[2], hf_seen, hf_sub, hf_bad, hf_chg;
-static uint32_t hf_med[2][2], hf_min[2], hf_max[2], hf_dist[2];
-static uint16_t hf_head[2][8];
+static volatile uint32_t hf_src[HF_SL], hf_sig[HF_SL], hf_seen, hf_sub, hf_bad, hf_chg;
+static uint32_t hf_med[HF_SL][2], hf_min[HF_SL], hf_max[HF_SL], hf_dist[HF_SL];
+static uint16_t hf_head[HF_SL][8];
 static void hf_sort(uint16_t *a, uint32_t n) { for (uint32_t gap = n / 2u; gap; gap /= 2u) for (uint32_t i = gap; i < n; i++) { uint16_t v = a[i]; uint32_t j = i; while (j >= gap && a[j - gap] > v) { a[j] = a[j - gap]; j -= gap; } a[j] = v; } }
 static void hf_build(uint32_t k, uint32_t sa)
 {
@@ -14464,11 +14466,10 @@ static void hflat_sed(uint32_t *regs)
     if (regs[0] != 0x18u || regs[2] != 0x325C0u || regs[3] != 0x40000000u) return;
     hf_seen++;
     const uint32_t sa = regs[1] & ~0x40000000u;
-    int k = hf_src[0] == sa ? 0 : hf_src[1] == sa ? 1 : !hf_src[0] ? 0 : !hf_src[1] ? 1 : -1;
-    if (k < 0) { hf_bad++; return; }                                   /* vic nez 2 zdrojove adresy ⇒ Canon */
     volatile const uint16_t *s = (volatile const uint16_t *)(sa | 0x40000000u);
-    const uint32_t sig = s[0] * 31u + s[257] * 17u + s[1039] * 13u + s[1500] * 7u + s[2079];
-    if (hf_src[k] != sa || hf_sig[k] != sig) { hf_build((uint32_t)k, sa); hf_sig[k] = sig; hf_chg++; }
+    const uint32_t sig = s[2] * 31u + s[100] * 17u + s[517] * 13u + s[1034] * 7u + s[1301] * 5u + s[1700] * 3u + s[2002] * 11u + s[2078];
+    uint32_t k = 0; while (k < hf_nsl && hf_sig[k] != sig) k++;
+    if (k == hf_nsl) { if (hf_nsl >= HF_SL) { hf_bad++; return; } hf_build(k, sa); hf_sig[k] = sig; hf_nsl = k + 1u; hf_chg++; }   /* nova tabulka (obsah) ⇒ vlastni plochy slot */
     const int act = &crop_mood_hflat && crop_mood_hflat() && RECORDING && &crop_preset_index && crop_preset_index == 1
         && &mlvl_bits[0] && mlvl_bits[2] != 0 && mlvl_bits[2] < 5u && hf_max[k] != hf_min[k];
     if (!act) return;
@@ -14477,8 +14478,8 @@ static void hflat_sed(uint32_t *regs)
 static char hf_lb[600];
 static void hflat_log(void)
 {
-    const int n = snprintf(hf_lb, sizeof(hf_lb), "HFLAT1 Hiv H flat %d: seen %d sub %d bad %d chg %d | T0 src %x med e/o %d/%d min %d max %d dist %d head %x %x %x %x | T1 src %x med e/o %d/%d min %d max %d dist %d head %x %x %x %x\n",
-        &crop_mood_hflat ? crop_mood_hflat() : -1, (int)hf_seen, (int)hf_sub, (int)hf_bad, (int)hf_chg,
+    const int n = snprintf(hf_lb, sizeof(hf_lb), "HFLAT2 Hiv H flat %d: seen %d sub %d bad %d chg %d slotu %d | T0 src %x med e/o %d/%d min %d max %d dist %d head %x %x %x %x | T1 src %x med e/o %d/%d min %d max %d dist %d head %x %x %x %x\n",
+        &crop_mood_hflat ? crop_mood_hflat() : -1, (int)hf_seen, (int)hf_sub, (int)hf_bad, (int)hf_chg, (int)hf_nsl,
         (unsigned)hf_src[0], (int)hf_med[0][0], (int)hf_med[0][1], (int)hf_min[0], (int)hf_max[0], (int)hf_dist[0], hf_head[0][0], hf_head[0][1], hf_head[0][2], hf_head[0][3],
         (unsigned)hf_src[1], (int)hf_med[1][0], (int)hf_med[1][1], (int)hf_min[1], (int)hf_max[1], (int)hf_dist[1], hf_head[1][0], hf_head[1][1], hf_head[1][2], hf_head[1][3]);
     rl_app(hf_lb, n);
