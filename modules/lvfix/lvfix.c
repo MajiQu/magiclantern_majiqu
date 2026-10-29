@@ -3952,6 +3952,7 @@ extern int crop_czw __attribute__((weak)), crop_czw_req __attribute__((weak));  
 extern volatile int crop_czw_ina __attribute__((weak)), crop_czw_n __attribute__((weak));   /* X0: paka IN-A/okno (1 koherentne) + citac zapisu v engio haku */
 extern int bitdepth_cfg __attribute__((weak));   /* FX348: crop_rec Bit depth (0 = 14 b, 1..4 = 8/9/10/12 b analog; jen do KONFIG) */
 extern int crop_mood_prev(void) __attribute__((weak));   /* FX348: crop_rec Preview (bity 0–7 cm_fr, 8–15 cm_35p; 3 = Full, 4 / 0 = Centre; jen do KONFIG) */
+extern int crop_mood_pushdec(void) __attribute__((weak));   /* PUSH1: crop_rec — snizeni pushe nahledu za REC 10/12 b o N EV (0 = Auto) */
 extern int crop_mood_legacy(void) __attribute__((weak));   /* LEG1: crop_rec — stare menu Presets/Ratio/Bitdepth 1 viditelne, 0 schovane (Crop mood OFF = nativ) */
 extern int crop_mood_hfr(int cfg) __attribute__((weak));   /* HFR1: crop_rec — fps×1000 HFR presetu, na ktery cili (0 = fps Canonu; 3x3 40p = 39982); cfg 1 = volba v menu (KONFIG);
                                                            * FPS1: cfg 2 = A << 16 | B, 3 = HEAD3 << 16 | HEAD4 bezicího radku Frame rate (0 = preset 14 neaktivni), 4 = pocet zachyceni */
@@ -8999,6 +9000,8 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     {   const int ab = &crop_mood_hfr ? crop_mood_hfr(2) : 0, h34 = &crop_mood_hfr ? crop_mood_hfr(3) : 0;
         r += snprintf(b + r, n - r, " | FPS1 3x3 Frame rate id %d (0 23.976, 1 40, 2 25) cil %d fps x1000 (0 = Canon) bezi A %d B %d HEAD3 0x%x HEAD4 0x%x (0 = nativ) zachyceni %d SK_MODE 3x3 HFR",
                       &crop_mood_hfr ? crop_mood_hfr(1) : -1, &crop_mood_hfr ? crop_mood_hfr(0) : -1, ab >> 16, ab & 0xFFFF, h34 >> 16, h34 & 0xFFFF, &crop_mood_hfr ? crop_mood_hfr(4) : -1); }
+    if (r > n - 1) r = n - 1;
+    r += snprintf(b + r, n - r, " | PUSH1 Preview boost -%d EV (0 = Auto, jen nahled 10/12 b za REC)", &crop_mood_pushdec ? crop_mood_pushdec() : -1);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | LEG1 Legacy presets %d (0 = stare menu schovane, Crop mood OFF = nativ) crop_preset_index %d", &crop_mood_legacy ? crop_mood_legacy() : -1, &crop_preset_index ? crop_preset_index : -1);
     if (r > n - 1) r = n - 1;

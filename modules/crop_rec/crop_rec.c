@@ -1648,6 +1648,12 @@ static inline void crop_0815c(void)
     if (OUTPUT_10BIT) EngDrvOutLV(0xc0f0815c, 0x5);
     if (OUTPUT_12BIT) EngDrvOutLV(0xc0f0815c, 0x6);
 }
+/* PUSH1 (29.10.2026, memory project_pruhy_10_12b_jen_nahled_za_REC): svislé pruhy 10/12 b jsou JEN v živém náhledu za REC (RAW čistý, přehrávač čistý).
+ * Push C0F42744 (×2^n po kanálech) zesiluje zbytek korekčních stupňů živé cesty; menu Crop mood → „Preview boost“ ho sníží o N EV (jas náhledu −N EV, pruhy ~÷2^N).
+ * Záznam beze změny: RAW odbočka C0F37014 = 0x10 je PŘED digitálním ziskem a pushem, na 5D3 push nečte nic jiného (raw.c větev !is_5D3). Výchozí 0 = Auto = dosavadní chování. */
+static CONFIG_INT("crop.pushdec", cm_pdec, 0);
+int crop_mood_pushdec(void) { return cm_pdec; }   /* export (weak) pro KONFIG lvfix */
+static inline uint32_t push_dec(int base) { int v = base - cm_pdec; return 0x01010101u * (uint32_t)(v < 0 ? 0 : v); }
 static inline uint32_t reg_override_bits(uint32_t reg, uint32_t old_val)
 {
 
@@ -1664,7 +1670,7 @@ static inline uint32_t reg_override_bits(uint32_t reg, uint32_t old_val)
             switch (reg)
             {
                 /* correct liveview brightness */
-                case 0xC0F42744: return 0x6060606;
+                case 0xC0F42744: return push_dec(6);
             }
         }
         
@@ -1673,7 +1679,7 @@ static inline uint32_t reg_override_bits(uint32_t reg, uint32_t old_val)
             switch (reg)
             {
                 /* correct liveview brightness */
-                case 0xC0F42744: return 0x5050505;
+                case 0xC0F42744: return push_dec(5);
             }
         }
         
@@ -1682,7 +1688,7 @@ static inline uint32_t reg_override_bits(uint32_t reg, uint32_t old_val)
             switch (reg)
             {
                 /* correct liveview brightness */
-                case 0xC0F42744: return 0x4040404;
+                case 0xC0F42744: return push_dec(4);
             }
         }
         
@@ -1691,7 +1697,7 @@ static inline uint32_t reg_override_bits(uint32_t reg, uint32_t old_val)
             switch (reg)
             {
                 /* correct liveview brightness */
-                case 0xC0F42744: return 0x2020202;
+                case 0xC0F42744: return push_dec(2);
             }
         }
     }
@@ -4128,6 +4134,9 @@ static struct menu_entry cm_menu[] =
             { .name = "Bit depth",    .priv = &cm_ui_bits, .max = 4, .select = cm_bits_select, .update = cm_bits_update, .icon_type = IT_DICE,   /* FX200: seznam 14/12/10/9/8 */
               .choices = CHOICES("14 bit", "12 bit", "10 bit", "9 bit", "8 bit"),
               .help = "Applied while recording (same value as the legacy Bitdepth menu)." },   /* CM6; LEG1 */
+            { .name = "Preview boost", .priv = &cm_pdec, .max = 3, .icon_type = IT_DICE, .choices = CHOICES("Auto", "-1 EV", "-2 EV", "-3 EV"),   /* PUSH1 */
+              .help = "10/12 bit recording: live preview gain while recording. Lower = fewer vertical stripes, darker preview.",
+              .help2 = "Preview only, the recorded RAW is not affected. Auto = full gain (default)." },
             { .name = "Dual ISO",     .priv = &cm_ui_diso, .max = 3, .select = cm_diso_select, .update = cm_diso_update, .icon_type = IT_DICE,   /* FX201: jedna polozka */
               .choices = CHOICES("OFF", "Clean preview", "Always dual", "Stock"),
               .help = "Dual ISO (alternate ISO every 2 rows). Clean preview: one ISO in LiveView, dual only while recording.",
@@ -5398,6 +5407,7 @@ MODULE_CONFIG(cm_fps)
 MODULE_CONFIG(cm_25p)   /* P25 */
 MODULE_CONFIG(cm_hfr)   /* HFR1 */
 MODULE_CONFIG(cm_legacy)   /* LEG1 */
+MODULE_CONFIG(cm_pdec)   /* PUSH1 */
 MODULE_CONFIG(cm_bits)
 MODULE_CONFIG(cm_p11)
 MODULE_CONFIG(cm_fr)   /* FX175: oprava FX174 — bez registrace se Preview neukladalo do configu */
