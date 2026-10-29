@@ -275,6 +275,7 @@ static void x5_vram_probe(uint32_t out)
 static void x5_bars_fill(uint32_t out)
 {
     if (ho_ext) { ho_bars++; return; }   /* H1: pevne LCD buffery — na externim vystupu nic (jako bars_fill) */
+    if (out >= 480u) return;   /* 2K32: obraz pres celou vysku LCD (2K 3:2 720×480) ⇒ zadne pruhy (jinak FX263 krajni radky = cerna linka) */
     static const uint32_t db[4] = { 0x47000000u, 0x470AF000u, 0x4715E000u, 0x4B546800u };
     uint32_t top = (480u - out) / 2u + 1u, bot = top + out - 2u;   /* FX263: i krajni radek obrazu z obou stran (FX262 [M user] 3.3K 16:9 „mini proužek dole“ i pri orezu 364 ⇒ hypoteza: radek mezi obrazem a pruhem, ktery nikdo neprepisuje; LCD si svuj radek kazdy snimek prepise) */
     for (int k = 0; k < 4; k++) {

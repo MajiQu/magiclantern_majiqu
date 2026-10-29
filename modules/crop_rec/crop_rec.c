@@ -3418,6 +3418,10 @@ static const cm_p11_t cm_p11t[] = {   /* FX192: poradi = CHOICES polozky Preset 
     { "4K 2.71", 3, "2.67:1", 1510, 0, 4096, 10, "4096", 5, "Centre only - TEST", 2 },   /* 4096×1510 (2.67 ⇒ 1537 > max 1510) */
     { "UHD 2.39", 5, "2.39:1", 1604, 0, 3840, 10, "4096", 5, "Centre only - TEST", 1 },  /* 3840×1604 (4096 ⇒ max_res_x 3840; 2.39 ⇒ 1606 > max 1604) */
     { "3K 1.60", 12, "3:2", 1920, 0, 3072, 8, "3072", 5, "Centre only - TEST", 3 },     /* 3072×1920 (3:2 ⇒ 2049 > max 1920) */
+    /* 2K32 (29.10., user „opengate 1920x1280 v 1:1“ = O4; memory research_2026_10_29_2k32): cteni 3.3K x5 (33K) jako 2K 16:9, zaznam 1920×1280 (3:2 ⇒ 1281 ⇒ 1280)
+     * @ RAW 824..2743 × 338..1617; nahled jen Full = K5 1643 (sada 1641 kryje 1184 r. < 1280) s ramovanim x5rc ⇒ LCD 720×480 [E /ml_5d/analysis_2k32/emu_lcd_2k32.py].
+     * Na konec tabulky (ulozene indexy cm_p11 a T2 lvtest beze zmeny). */
+    { "2K 3:2", 12, "3:2", 1280, 1643, 1920, 4, "1920", 3, "exact 2K 3:2 framing (Preview: Full)" },
 };   /* FX174: nahled Fast (1635) / Full res (1636 a1T) volbou „Preview“ (cm_fr) */   /* FX168 I1: sada V624 (1632×608, a1 = cely zaber od I2) */
 #define CM_P11_N ((int)(sizeof(cm_p11t) / sizeof(cm_p11t[0])))
 #ifndef CROP_X5_TESTMENU
@@ -3705,7 +3709,7 @@ static int cm_ui_res = 0, cm_ui_ar = 0, cm_nres = 1, cm_nar = 1;
 static char cm_rbuf[CM_RMAX][8], cm_abuf[4][8];
 static const char * cm_rch[CM_RMAX] = { "-" }, * cm_ach[4] = { "-" };
 static int cm_amap[4];
-static char cm_want[8] = "";   /* naposledy zvoleny pomer (RAM) — pruchod pres 2K (jen 16:9) ho pri listovani rozlisenim neztrati */
+static char cm_want[8] = "";   /* naposledy zvoleny pomer (RAM) — pruchod pres rozliseni bez nej (2K: 16:9 / 3:2) ho pri listovani rozlisenim neztrati */
 static const char * cm_pn(int i) { return cm_mode == 3 ? cm_p11t[i].name : cm_mode == 2 ? "1080p 3:2" : cm_p13[i].name; }   /* OFF = seznam 1x3 */
 static int cm_np(void) { return cm_mode == 3 ? CM_P11_N : cm_mode == 2 ? 1 : CM_P13_N; }
 static int cm_pcur(void) { int i = cm_mode == 3 ? ((unsigned)cm_p11 < (unsigned)CM_P11_N ? cm_p11 : 0) : cm_mode == 2 ? 0 : cm_p13_idx(); return i < 0 ? 0 : i; }
