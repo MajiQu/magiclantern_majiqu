@@ -3916,9 +3916,10 @@ extern volatile int crop_aclive __attribute__((weak));
 extern volatile int crop_13_h1 __attribute__((weak)), crop_13_h1ab __attribute__((weak));   /* crop_rec F1 (jen do KONFIG) */
 extern int bitdepth_cfg __attribute__((weak));   /* FX348: crop_rec Bit depth (0 = 14 b, 1..4 = 8/9/10/12 b analog; jen do KONFIG) */
 extern int crop_mood_prev(void) __attribute__((weak));   /* FX348: crop_rec Preview (bity 0–7 cm_fr, 8–15 cm_35p; 3 = Full, 4 / 0 = Centre; jen do KONFIG) */
-extern int crop_mood_hfr(int cfg) __attribute__((weak));   /* HFR1: crop_rec — fps×1000 HFR presetu, na ktery cili (0 = fps Canonu; 3x3 40p = 39982); cfg 1 = volba v menu (KONFIG) */
+extern int crop_mood_hfr(int cfg) __attribute__((weak));   /* HFR1: crop_rec — fps×1000 HFR presetu, na ktery cili (0 = fps Canonu; 3x3 40p = 39982); cfg 1 = volba v menu (KONFIG);
+                                                           * FPS1: cfg 2 = A << 16 | B, 3 = HEAD3 << 16 | HEAD4 bezicího radku Frame rate (0 = preset 14 neaktivni), 4 = pocet zachyceni */
 extern int fps_get_current_x1000();   /* jadro (fps.h): fps ze stinu casovacu A/B */
-static volatile int rl_fps1k = 0, rl_hfr = 0, rl_cpi = -1;   /* HFR1: klip — fps z casovacu, cil HFR crop_rec a crop_preset_index pri startu REC (jen LVR) */
+static volatile int rl_fps1k = 0, rl_hfr = 0, rl_cpi = -1, rl_ab = 0, rl_h34 = 0;   /* HFR1: klip — fps z casovacu, cil HFR crop_rec a crop_preset_index pri startu REC (jen LVR); FPS1: + casovace radku */
 extern int sd_overclock __attribute__((weak));   /* FX353 SDU2 + SPAN1: sd_uhs EFEKTIVNI preset od startu (0 VYP, 1 160, 2 192, 3 240 MHz zapis; cteni 96 MHz; jen do KONFIG) */
 extern int sd_oc_mode __attribute__((weak)), sd_oc_block __attribute__((weak));   /* SPAN1: sd_uhs volba (0 Auto, 1 ON, 2 OFF) + pojistka zamku (jen do KONFIG) */
 extern int raw_span_mode __attribute__((weak));   /* SPAN1: mlv_lite volba Card Spanning (0 Auto, 1 ON, 2 OFF; jen do KONFIG) */
@@ -8193,8 +8194,8 @@ static void rl_write(uint32_t t0)
         rl_app(b, n);
     }
     n = rs1_text(b, sizeof(b)); if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1; rl_app(b, n);   /* FX349 RS1 */
-    n = snprintf(b, sizeof(b), "HFR1 klip: fps x1000 %d (casovace pri startu REC) | crop_rec HFR cil %d (0 = fps Canonu) | crop_preset %d | ds %d | zahozeno na startu %d\n",
-                 rl_fps1k, rl_hfr, rl_cpi, (int)lv_dispsize, (int)rs_sk);
+    n = snprintf(b, sizeof(b), "HFR1 klip: fps x1000 %d (casovace pri startu REC) | crop_rec HFR cil %d (0 = fps Canonu) | crop_preset %d | ds %d | zahozeno na startu %d | FPS1 radek A %d B %d HEAD3 0x%x HEAD4 0x%x\n",
+                 rl_fps1k, rl_hfr, rl_cpi, (int)lv_dispsize, (int)rs_sk, rl_ab >> 16, rl_ab & 0xFFFF, rl_h34 >> 16, rl_h34 & 0xFFFF);
     rl_app(b, n);
     n = snprintf(b, sizeof(b), "BPP1 RAW hloubka: roztec ch4 klipu %d (posledni %d, SetEDmac(4) %d) => %d b | ld_ok %d\n", (int)sw_p4clip, (int)sw_pitch4, (int)sw_p4n,
                  (int)(sw_p4clip * 8u / 2080u), (int)lvfix_ld_ok);
@@ -8928,7 +8929,9 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     {   const int pv = &crop_mood_prev ? crop_mood_prev() : -1;
         r += snprintf(b + r, n - r, " | FX348 Bit depth cfg %d (0 = 14 b, 4 = 12 b) Preview 3.3K %d 3.5K %d (3 Full, 4/0 Centre)", &bitdepth_cfg ? bitdepth_cfg : -1, pv < 0 ? -1 : pv & 0xFF, pv < 0 ? -1 : (pv >> 8) & 0xFF); }
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | HFR1 3x3 Frame rate cfg %d (0 Canon, 1 40p) cil %d fps x1000 (0 = Canon) SK_MODE 3x3 40p", &crop_mood_hfr ? crop_mood_hfr(1) : -1, &crop_mood_hfr ? crop_mood_hfr(0) : -1);
+    {   const int ab = &crop_mood_hfr ? crop_mood_hfr(2) : 0, h34 = &crop_mood_hfr ? crop_mood_hfr(3) : 0;
+        r += snprintf(b + r, n - r, " | FPS1 3x3 Frame rate id %d (0 23.976, 1 40, 2 25) cil %d fps x1000 (0 = Canon) bezi A %d B %d HEAD3 0x%x HEAD4 0x%x (0 = nativ) zachyceni %d SK_MODE 3x3 HFR",
+                      &crop_mood_hfr ? crop_mood_hfr(1) : -1, &crop_mood_hfr ? crop_mood_hfr(0) : -1, ab >> 16, ab & 0xFFFF, h34 >> 16, h34 & 0xFFFF, &crop_mood_hfr ? crop_mood_hfr(4) : -1); }
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX353 SD overclock %d (1 160 / 2 192 / 3 240 MHz zapis, cteni 96 MHz) | SPAN1 SD OC rezim %d blok %d (0 Auto 1 ON 2 OFF) spanning rezim %d efekt %d",
                   &sd_overclock ? sd_overclock : -1, &sd_oc_mode ? sd_oc_mode : -1, &sd_oc_block ? sd_oc_block : -1, &raw_span_mode ? raw_span_mode : -1, &mlvl_span_eff ? mlvl_span_eff() : -1);
@@ -14058,6 +14061,7 @@ static void rl_task(void *unused)
             /* MOD60: HP sonda MOD59 vypnuta (rusi casovani) */
             t0 = now; ts = now; rl_state = 1; rs1_cap(0, now);   /* FX349 RS1 */
             rl_fps1k = fps_get_current_x1000(); rl_hfr = &crop_mood_hfr ? crop_mood_hfr(0) : -1; rl_cpi = &crop_preset_index ? crop_preset_index : -1;   /* HFR1 (rl_task, ne hak) */
+            rl_ab = &crop_mood_hfr ? crop_mood_hfr(2) : 0; rl_h34 = &crop_mood_hfr ? crop_mood_hfr(3) : 0;   /* FPS1: casovace bezicího radku Frame rate (RAM crop_rec) */
             { uint32_t *q = crop_rec_sio_stats(); sio_ok = q ? 1u : 0u; if (q) for (int k = 0; k < 12; k++) sio0[k] = q[k]; }   /* PL72 */
             rl_capture(); rl_sample(now);
         }
