@@ -3957,10 +3957,7 @@ extern int crop_mood_hfr(int cfg) __attribute__((weak));   /* HFR1: crop_rec —
                                                            * FPS1: cfg 2 = A << 16 | B, 3 = HEAD3 << 16 | HEAD4 bezicího radku Frame rate (0 = preset 14 neaktivni), 4 = pocet zachyceni */
 extern int fps_get_current_x1000();   /* jadro (fps.h): fps ze stinu casovacu A/B */
 static volatile int rl_fps1k = 0, rl_hfr = 0, rl_cpi = -1, rl_ab = 0, rl_h34 = 0;   /* HFR1: klip — fps z casovacu, cil HFR crop_rec a crop_preset_index pri startu REC (jen LVR); FPS1: + casovace radku */
-extern int sd_overclock __attribute__((weak));   /* FX353 SDU2 + SPAN1: sd_uhs EFEKTIVNI preset od startu (0 VYP, 1 160, 2 192, 3 240 MHz zapis; cteni 96 MHz; jen do KONFIG) */
-extern int sd_oc_mode __attribute__((weak)), sd_oc_block __attribute__((weak));   /* SPAN1: sd_uhs volba (0 Auto, 1 ON, 2 OFF) + pojistka zamku (jen do KONFIG) */
-extern int raw_span_mode __attribute__((weak));   /* SPAN1: mlv_lite volba Card Spanning (0 Auto, 1 ON, 2 OFF; jen do KONFIG) */
-extern int mlvl_span_eff(void) __attribute__((weak));   /* SPAN1: mlv_lite efektivni spanning (jen do KONFIG) */
+extern int sd_overclock __attribute__((weak));   /* FX353 SDU2: sd_uhs preset (0 VYP, 1 160, 2 192, 3 240 MHz zapis; cteni 96 MHz; jen do KONFIG) */
 extern volatile uint32_t crop_ac_lhit __attribute__((weak)), crop_ac_lmiss __attribute__((weak)), crop_ac_mism __attribute__((weak));
 extern volatile uint32_t crop_ac_mnew __attribute__((weak)), crop_ac_mfull __attribute__((weak)), crop_ac_mchg __attribute__((weak)), crop_ac_mlong __attribute__((weak)), crop_ac_fl __attribute__((weak));
 #define CM_PH_S 20u
@@ -9005,8 +9002,7 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | LEG1 Legacy presets %d (0 = stare menu schovane, Crop mood OFF = nativ) crop_preset_index %d", &crop_mood_legacy ? crop_mood_legacy() : -1, &crop_preset_index ? crop_preset_index : -1);
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | FX353 SD overclock %d (1 160 / 2 192 / 3 240 MHz zapis, cteni 96 MHz) | SPAN1 SD OC rezim %d blok %d (0 Auto 1 ON 2 OFF) spanning rezim %d efekt %d",
-                  &sd_overclock ? sd_overclock : -1, &sd_oc_mode ? sd_oc_mode : -1, &sd_oc_block ? sd_oc_block : -1, &raw_span_mode ? raw_span_mode : -1, &mlvl_span_eff ? mlvl_span_eff() : -1);
+    r += snprintf(b + r, n - r, " | FX353 SD overclock %d (1 160 / 2 192 / 3 240 MHz zapis, cteni 96 MHz)", &sd_overclock ? sd_overclock : -1);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX170 a1 automat %d settle %d ms tester autostart %d FX295 ceka na RAW %d (FX297 2 = soubezne) FX296 kryt %d FX297 PLAY bez stopu a1 %d FX298 settle ABAB 400 %d", (int)a1a_en, (int)a1a_settle, (int)x5at_autoen, (int)a1a_rawg, (int)a1c_on, (int)a1k_play, (int)a1a_sab);
     if (r > n - 1) r = n - 1;

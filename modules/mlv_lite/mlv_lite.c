@@ -155,11 +155,8 @@ extern int WEAK_FUNC(cmld0) crop_cm_ldbits;
 CONFIG_INT("raw.video.enabled", raw_video_enabled, 1);
 static CONFIG_INT("raw.killgd", kill_gd, 0);
 
-/* Card spanning — SPAN1 (user 28.10.2026, research_2026_10_28_vecer R11 §2): volba Auto / ON / OFF pod NOVYM klicem (stary raw.card_spanning
- * se nemapuje, pri dalsim ulozeni configu zmizi); card_spanning = EFEKTIVNI stav (jen CF + SD), neuklada se. Driv init pri jedne karte
- * prepsal volbu na 0 v RAM a ML ji pri pristim zavreni menu ulozil ⇒ volba ztracena. */
-CONFIG_INT("raw.span_mode", raw_span_mode, 0);   /* 0 Auto (CF + SD ⇒ ON), 1 ON (taky jen s CF + SD), 2 OFF; bez static — lvfix KONFIG */
-static int card_spanning = 0;
+/* Card spanning */
+static CONFIG_INT("raw.card_spanning", card_spanning, 0);
 #define MAX_WRITER_THREADS 2
 
 /* Preferred card */
@@ -447,9 +444,6 @@ static void mlvl_tc_note(uint32_t us, int sz)
 }
 /* lvfix R0: REC 1x1 zapisuje na CF (samotnou, nebo spanning CF+SD — user 17.10.), NE jen na SD? (logika get_cf_dcim_dir; jen promenne, zadne FIO — vola se z klavesy) */
 int mlvl_rec_cf(void) { return cam_dualcard && !h264_proxy_menu && (card_spanning || pref_card != 2); }
-/* SPAN1: efektivni spanning (lvfix KONFIG, lvtest T2 — driv cetl raw.card_spanning z configu na karte) */
-int mlvl_span_eff(void) { return card_spanning; }
-static void span_apply(void) { card_spanning = cam_dualcard && raw_span_mode != 2; }
 extern WEAK_FUNC(ret_0) int crop_rec_ycut(void);   /* crop_rec FX243/FX244: radku cteni mene DOLE navic (3.3K / 3.5K Full REC), 0 = beze zmeny */
 extern WEAK_FUNC(ret_0) int lvfix_a1_active(void);   /* lvfix R0: nahled a1 bezi (RD z RAM na read conn 1) */
 extern WEAK_FUNC(ret_0) int lvfix_raw_partial(void);   /* lvfix BLK1: RAW buffer mimo REC neuplny (FIRE 1x3) ⇒ autodetekce cerne z nej neplatna */
@@ -4456,22 +4450,6 @@ static MENU_UPDATE_FUNC(raw_playback_update)
         MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Record a video clip first.");
 }
 
-/* SPAN1: volba Auto / ON / OFF; efektivni stav hned (jen mimo REC — writer vlakna a fronty jedou podle card_spanning) */
-static MENU_SELECT_FUNC(span_mode_select)
-{
-    if (!RAW_IS_IDLE) return;
-    menu_numeric_toggle(priv, delta, 0, 2);
-    span_apply();
-}
-
-static MENU_UPDATE_FUNC(span_mode_update)
-{
-    if (raw_span_mode == 0) MENU_SET_VALUE(card_spanning ? "Auto (ON)" : "Auto (OFF)");
-    MENU_SET_ENABLED(card_spanning);
-    if (!RAW_IS_IDLE) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Not while recording.");
-    else if (!cam_dualcard && raw_span_mode != 2) MENU_SET_WARNING(MENU_WARN_INFO, "Needs CF + SD card (one card now: OFF).");
-}
-
 static struct menu_entry raw_video_menu[] =
     {
         {
@@ -4600,14 +4578,10 @@ static struct menu_entry raw_video_menu[] =
 #endif
                 {
                     .name = "Card Spanning",
-                    .priv = &raw_span_mode,
-                    .max = 2,
-                    .choices = CHOICES("Auto", "ON", "OFF"),
-                    .select = span_mode_select,
-                    .update = span_mode_update,
-                    .icon_type = IT_DICE_OFF,
+                    .priv = &card_spanning,
+                    .max = 1,
                     .help = "Span video file over cards to use SD+CF write speed.",
-                    .help2 = "Auto: ON with CF + SD card, OFF with one card.",
+                    .help2 = "May increase performance.",
                 },
                 {
                     .name = "Preferred card",
@@ -5141,19 +5115,19 @@ static unsigned int raw_rec_init()
        raw_video_menu[0].help = "Record RAW video. Press SET to start.";
     }
 
-    span_apply();   /* SPAN1: efektivni stav; volby raw_span_mode / pref_card se NEPREPISUJI (driv = 0 pri jedne karte ⇒ ztrata volby) */
-
     /* Hide card spanning on models other than 5D3 */
     for (struct menu_entry * e = raw_video_menu[0].children; !MENU_IS_EOL(e); e++)
     {
-        if (!cam_5d3 && streq(e->name, "Card Spanning") )   /* SPAN1: na 5D3 vzdy videt (s jednou kartou „Auto (OFF)“) */
+        if (!cam_dualcard && streq(e->name, "Card Spanning") )
         {
             e->shidden = 1;
+            card_spanning = 0; /* Just to make sure */
         }
 
         if (!cam_dualcard && streq(e->name, "Preferred card") )
         {
-            e->shidden = 1;   /* bez CF + SD se pref_card nepouzije (get_cf_dcim_dir / mlvl_rec_cf testuji cam_dualcard) */
+            e->shidden = 1;
+            pref_card = 0; /* Just to make sure */
         }
 
 //no sense to show this menu if no cf card included
@@ -5231,7 +5205,7 @@ MODULE_CBRS_END()
 
 MODULE_CONFIGS_START()
     MODULE_CONFIG(kill_gd)
-    MODULE_CONFIG(raw_span_mode)
+    MODULE_CONFIG(card_spanning)
     MODULE_CONFIG(pref_card)
     MODULE_CONFIG(raw_video_enabled)
     MODULE_CONFIG(resolution_index_x)
