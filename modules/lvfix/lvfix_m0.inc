@@ -93,6 +93,13 @@ static const m0_pred_t m0_pred[] = {
     { 0x03DE011Bu, "3x3 50p (R10)", { { 0xC0F06014u, 0x4AFu }, { 0xC0F0713Cu, 0x3DEu }, { 0xC0F07150u, 0x3D2u }, { 0xC0F04410u, 0x03DB0E38u }, M0_720, { 0, 0 } } },
     { 0x0438011Bu, "3x3 48p (R10)", { { 0xC0F06014u, 0x4E1u }, { 0xC0F0713Cu, 0x421u }, { 0xC0F07150u, 0x3DBu }, { 0xC0F04410u, 0x04350E38u }, M0_720, { 0, 0 } } },
     { 0x0456011Bu, "3x3 45p (R10)", { { 0xC0F06014u, 0x531u }, { 0xC0F0713Cu, 0x440u }, { 0xC0F07150u, 0x3CFu }, { 0xC0F04410u, 0x04530E38u }, M0_720, { 0, 0 } } },
+    /* OG0 (29.10., memory research_2026_10_29_open_gate/SYNTEZA.md): open gate = crop_rec Full-res LV, anam. fullres — downstream = nativ 1080p (crop_rec ho nemeni) [K];
+     * 713C/7150 = Canon nativ (0x55E/0x527 [M M0 r1c]) + YRES_DELTA 2612 (fullres; reg_override_HEAD34); anam. jen 713C 0xEEE (reg_override_bits HEAD4 nesaha);
+     * 04410 (ch4 yb|xb) M0 cte MEM ⇒ vzdy 0 [M] ⇒ tady ne; predikce 0x0F592894 / 0x0EEB0E38 hlasi OG0 (shamem, jako jadro edmac_get_length) */
+    { 0x0F5C02FEu, "open gate Full-res LV (OG0)", { { 0xC0F06800u, 0x00010018u }, { 0xC0F06008u, 0x03170317u }, { 0xC0F06014u, 0xFFEu }, { 0xC0F0713Cu, 0xF92u },
+      { 0xC0F07150u, 0xF5Bu }, { 0xC0F38024u, 0x05250207u }, { 0xC0F1A00Cu, 0x04F9076Fu }, { 0xC0F11394u, 0x04F9076Fu }, { 0, 0 } } },
+    { 0x0EEE011Bu, "anamorphic fullres 1x3 (OG0)", { { 0xC0F06800u, 0x00010017u }, { 0xC0F06008u, 0x01800180u }, { 0xC0F06014u, 0x103Au }, { 0xC0F0713Cu, 0xEEEu },
+      { 0xC0F07150u, 0x527u }, { 0xC0F38024u, 0x05250207u }, { 0xC0F1A00Cu, 0x04F9076Fu }, { 0xC0F11394u, 0x04F9076Fu }, { 0, 0 } } },
     /* R11: x5 — nativ, 3.3K, 3.5K CENTER_Z (downstream = nativ x5) */
 #define M0_X5 { 0xC0F08184u, 0x563u }, { 0xC0F37A70u, 0x056303A7u }, { 0xC0F08548u, 0x05630E9Cu }, { 0xC0F26810u, 0x05630008u }, { 0xC0F1A00Cu, 0x02FF047Fu }, \
               { 0xC0F11394u, 0x02FF047Fu }, { 0xC0F1155Cu, 0x02FF047Fu }, { 0xC0F11ACCu, 0x0020002Du }, { 0xC0F38070u, 0x0317012Au }, { 0xC0F42014u, 0x0317012Au }, \
@@ -601,6 +608,53 @@ static void cz0_tick(uint32_t now)   /* rl_task (m0_tick) */
         n = (n > (int)sizeof(b) - 1) ? (int)sizeof(b) - 1 : n; if (n > 0) FIO_WriteFile(f, b, (size_t)n); }
     FIO_CloseFile(f);
 }
+/* ═══ OG0 (29.10.2026, dev/og — memory research_2026_10_29_open_gate/SYNTEZA.md) — PASIVNI recon OPEN GATE: crop_rec „Full-res LiveView“ (crop_preset_index 12,
+ * 6804 0x0F5C02FE, 7,40 fps, RAW 5936×3930) a „anamorphic fullres“ (13, 0x0EEE011B, 15,00 fps, RAW 2080×3820) — v archivu logu 0 mereni.
+ * Meri: fps (jadro, stin casovacu), geometrii (shamem stin), RAW buffer ML (raw_info: adresa, rozmery, roztec; > 13,5 MB ⇒ raw.c fio_malloc SRM 0x2727000),
+ * ch4 (bezi, ukazatel, 04410, xb/yb), PODIL casu, kdy ch4 bezi (1 vzorek/tik 1..5 s; predikce 96 % / 92 %), RYCHLOST zapisu ch4 (ukazatel +0x08 pred/po ~1 ms
+ * cekani, max 8×; predikce 314 800 / 226 900 B/ms = roztec / doba radku) a zivost RAW (hash 64 slov po 4 s). NIC NEZAPISUJE do HW ani RAM (cteni EDMAC ch4
+ * C0F044xx = mimo zamcene bloky; stin shamem). Hradlo: LV ds 1, cpi 12/13, ne REC, ne ML menu, ne po vypinaci; 1 s klid, 1..5 s vzorky ⇒ 2 radky „OG0“
+ * do BOOTFIX (fio_ok); max 2 zaznamy na rezim za zapnuti. */
+static uint32_t og0_t = 0, og0_st = 0, og0_n[2] = { 0, 0 }, og0_s = 0, og0_r = 0, og0_h0 = 0, og0_bw = 0, og0_bwn = 0, og0_bwmn = 0, og0_bwmx = 0, og0_f0 = 0;
+static void og0_tick(uint32_t now)   /* rl_task (m0_tick) */
+{
+    int cpi = &crop_preset_index ? crop_preset_index : -1, k = (cpi == 12) ? 0 : (cpi == 13) ? 1 : -1;
+    int on = k >= 0 && lv && !LV_PAUSED && !RECORDING && !fx_pwr_ev && !gui_menu_shown() && lv_dispsize == 1;
+    if (!on) { og0_t = 0; og0_st = 0; return; }
+    if (og0_st >= 3u || og0_n[k] >= 2u) return;
+    if (!og0_t) { og0_t = now ? now : 1u; og0_st = 1; og0_s = 0; og0_r = 0; og0_bw = 0; og0_bwn = 0; og0_bwmn = 0xFFFFFFFFu; og0_bwmx = 0; return; }
+    if (now - og0_t < 1000u) return;
+    uint32_t rb = (uint32_t)raw_info.buffer & 0x1FFFFFFFu, rp = (int)raw_info.pitch > 0 ? (uint32_t)raw_info.pitch : 0u, rh = (int)raw_info.height > 0 ? (uint32_t)raw_info.height : 0u, rsz = rp * rh;
+    og0_s++; if (MEM(0xC0F04400u) & 1u) og0_r++;
+    if (og0_bwn < 8u && (MEM(0xC0F04400u) & 1u)) {   /* rychlost zapisu ch4: ukazatel pred/po ~1 ms (jen v ramci jednoho snimku) */
+        uint32_t a0 = MEM(0xC0F04408u), t0 = (uint32_t)get_us_clock(), t1;
+        do t1 = (uint32_t)get_us_clock(); while (t1 - t0 < 1000u && t1 - t0 < 0x80000000u);
+        uint32_t a1 = MEM(0xC0F04408u);
+        if ((MEM(0xC0F04400u) & 1u) && a1 > a0 && a1 - a0 < 2000000u && t1 - t0 >= 1000u && t1 - t0 < 3000u) {
+            uint32_t v = (a1 - a0) * 1000u / (t1 - t0); og0_bw += v; og0_bwn++; if (v < og0_bwmn) og0_bwmn = v; if (v > og0_bwmx) og0_bwmx = v; }
+    }
+    if (og0_st == 1u) { og0_h0 = cz0_hash(rb ? (rb | 0x40000000u) : 0u, rsz); og0_f0 = (uint32_t)fps_get_current_x1000(); og0_st = 2; return; }
+    if (now - og0_t < 5000u) return;
+    uint32_t h1 = cz0_hash(rb ? (rb | 0x40000000u) : 0u, rsz);
+    og0_st = 3; og0_n[k]++;
+    if (!fio_ok()) return;
+    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
+    static char b[640]; int n;
+    n = snprintf(b, sizeof(b), "t=%d OG0 %s #%d (%s) fps %d/%d | geo: 6800 %x 6804 %x 6008 %x 6014 %x 713C %x 7150 %x 08184 %x 38024 %x 383D4 %x 383DC %x 38080 %x 38094 %x | 1A00C %x 11394 %x 04A10 %x\n",
+                 (int)now, k ? "ANAM-FULLRES" : "OPEN-GATE", (int)og0_n[k], LVFIX_BUILD, (int)og0_f0, fps_get_current_x1000(), (unsigned)shamem_read(0xC0F06800u), (unsigned)shamem_read(0xC0F06804u),
+                 (unsigned)shamem_read(0xC0F06008u), (unsigned)shamem_read(0xC0F06014u), (unsigned)shamem_read(0xC0F0713Cu), (unsigned)shamem_read(0xC0F07150u), (unsigned)shamem_read(0xC0F08184u),
+                 (unsigned)shamem_read(0xC0F38024u), (unsigned)shamem_read(0xC0F383D4u), (unsigned)shamem_read(0xC0F383DCu), (unsigned)shamem_read(0xC0F38080u), (unsigned)shamem_read(0xC0F38094u),
+                 (unsigned)shamem_read(0xC0F1A00Cu), (unsigned)shamem_read(0xC0F11394u), (unsigned)shamem_read(0xC0F04A10u));
+    n = (n > (int)sizeof(b) - 1) ? (int)sizeof(b) - 1 : n; if (n > 0) FIO_WriteFile(f, b, (size_t)n);
+    {   struct edmac_info i4 = edmac_get_info(4u); static const char *const z[2] = { "-", "Z" };
+        n = snprintf(b, sizeof(b), "t=%d OG0 raw: raw_info buf %x %dx%d pitch %d bpp %d akt %d,%d..%d,%d (RAW %d B) | ch4 bezi %d/%d vzorku adr %x 04410 %x xb %d yb %d | ch4 zapis B/ms prum %d min %d max %d (n %d) | zivost RAW 4 s %s | mlv_lite %dx%d fs0 %x sz %d\n",
+                     (int)now, (unsigned)raw_info.buffer, (int)raw_info.width, (int)raw_info.height, (int)raw_info.pitch, (int)raw_info.bits_per_pixel, (int)raw_info.active_area.x1,
+                     (int)raw_info.active_area.y1, (int)raw_info.active_area.x2, (int)raw_info.active_area.y2, (int)rsz, (int)og0_r, (int)og0_s, (unsigned)MEM(0xC0F04408u),
+                     (unsigned)shamem_read(0xC0F04410u), (int)i4.xb, (int)i4.yb, og0_bwn ? (int)(og0_bw / og0_bwn) : -1, og0_bwn ? (int)og0_bwmn : -1, (int)og0_bwmx, (int)og0_bwn,
+                     z[(og0_h0 != h1) ? 1 : 0], &mlvl_rx ? mlvl_rx : -1, &mlvl_ry ? mlvl_ry : -1, &mlvl_fs0 ? (unsigned)mlvl_fs0 : 0u, &mlvl_fs0_sz ? (int)mlvl_fs0_sz : -1);
+        n = (n > (int)sizeof(b) - 1) ? (int)sizeof(b) - 1 : n; if (n > 0) FIO_WriteFile(f, b, (size_t)n); }
+    FIO_CloseFile(f);
+}
 /* ═══ CZ5 (17.10., user FX205: „delalo to vsude … barva preskakuje, chvili sum, pak ruzova, zelena, cely blika“; CZRAW1799_1 = sum vsude krome
  * prepaleneho okna = 14b RAW posunuty o ne-nasobek 14 B [jako FX150R 3.3K]) — PASIVNI vzorkovac sumu RAW 10×/s: 32 px RAW r. 900 od sl. 1400 (56 B, necache),
  * metrika m = Σ|p − p+2| / 30 (cisty obraz ~10–300, posun/smeti ~3000–5500). Klic stavu = rezim (cpi) × sada × a1 × menu; 1 radek BOOTFIX na klic po 64 vzorcich
@@ -686,6 +740,7 @@ static void m0_tick(uint32_t now)   /* rl_task 10×/s */
     x5r_tick(now);       /* X5T2b: osa prechodu */
     x5bb_tick(now);      /* X5T5: Bilal Black_Bar (jen s volbou) */
     cz0_tick(now);       /* CZ0: pasivni recon 3.5K (CENTER_Z) */
+    og0_tick(now);       /* OG0: pasivni recon open gate / anam. fullres (29.10.) */
     cz5_tick(now);       /* CZ5: vzorkovac sumu RAW (3.3K i 3.5K, nativ i a1) */
     if (!M0_ON || !DBG(DBG_M0) || !lv || LV_PAUSED || RECORDING || gui_menu_shown() || ser_on || ps.on) { m0_since = 0; return; }
     uint32_t r6 = (uint32_t)shamem_read(0xC0F06804u), key = r6 ^ (lv_dispsize == 10 ? 0x80000000u : 0u) ^ (x5_act() * 0x9E3779B1u) ^ ((&crop_x5_bb && crop_x5_bb) ? 0x00800000u : 0u) ^ (x5_act() >= 3270u ? (x5_ph() + 1u) << 24 : 0u);   /* X5T9: faze; FX4: x10; X5T2b: KAZDA sirka vlastni zaznam; X5T5: s Black_Bar zvlast */
