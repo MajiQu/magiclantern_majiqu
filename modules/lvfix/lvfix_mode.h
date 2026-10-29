@@ -39,6 +39,8 @@ struct lvfix_mode {
     uint32_t ch4_low;      /* r < ch4_low ⇒ RAW moc brzo (MOD42) */
     uint32_t dev_buf;      /* develop buffer A/B (≥ (dev_v + 1) · 3808) */
     uint32_t p84_fix;      /* FX50 F2: 0 = 08184 odvodit (SSLT + 37); jinak pevne 08184 ⇒ HEAD3/HEAD4/STOP a REC okno beze zmeny, Shrek kratsi */
+    /* FX62 16:9 (crop_rec ratios 3, fit169): orez developu x0..x0+w (= zaznam RAW x − 154), H frakce hn/hd (w → 720 px), V vn/vd (desqueeze 3:1) ⇒ LCD 720 × dev_v·vn/vd */
+    uint32_t c169_x0, c169_w, c169_hn, c169_hd, c169_vn, c169_vd;
 };
 
 /* ── odvozene velicny (stejne vztahy jako nativ: 1280 → 1317 → 1319) ── */
@@ -68,6 +70,22 @@ static const struct lvfix_mode lm_1x3_24 = {
     .dsq_decim = 1u, .dsq_div = 2u, .dsq_num = 16u, .dsq_den = 64u,
     .rows_full = 2200u, .ch4_max = 2400u, .ch4_early = 2375u, .ch4_low = 1500u,   /* rows_full = dev_v − 66 */
     .dev_buf = 0x880000u, .p84_fix = 0u,
+    .c169_x0 = 278u, .c169_w = 1360u, .c169_hn = 9u, .c169_hd = 17u, .c169_vn = 3u, .c169_vd = 17u,   /* FX62 [M]: 720×399 */
+};
+
+/* 25x (29.10.2026, memory research_2026_10_29_25x/IMPLEMENTACE.md, /ml_5d/analysis_25x): 1x3 PRESNE 25,000 fps = crop_rec kod crop_p25 1 — cteni 0x08F8011B (2296 r., jako stary
+ * crop_rec set_25fps; 0x08D6011B = stary set_25fps s pomerem, jen ze stareho menu), casovace A 384 / B 2500. Sada = FIRE posunuta o −106 r. cteni s temiz vztahy:
+ *   DEV 2138 ⇒ SSLT 2144 (67·32, L4 134 sude) ⇒ 08184 2181 ⇒ HEAD4 2183; HEAD3 = RAW konec − 50 = 2246 (0x8C6) jako 24p (2402 − 50 = 0x930) ⇒ h3_off 65
+ *   (STOP pada do stejneho mista proudu ⇒ prahy ch4 = 24p − 106: max 2294 = RAW 2294 r., early 2269, low 1394); HEAD3 > SSLT/HEAD4 (B1492: HEAD3 pod koncem SSLT = freeze).
+ *   Okna pri A 384: H3→VD 254 r. = 4,064 ms (24p 3,978 [M]), RAW konec→VD 3,264 (24p 3,176), SSLT→VD 5,696 (24p 5,262; 5,26 = DeadLine ~4 % [M B1514]).
+ *   Hiv-V tabulka = tataz 2402 r. jako 24p (Hiv ch 0x18 cte 08184 + 1 = 2182 r. ⇒ nadmnozina, R9). LCD [E emu_lcd_25x.py]: 2.46 720×267, 16:9 orez 294/1320 6/11 2/11 720×388. */
+static const struct lvfix_mode lm_1x3_25 = {
+    .name = "1x3 25p", .r6804 = { 0x08F8011Bu, 0x08D6011Bu }, .h3_nat = { 0x8F8u, 0x8D6u }, .nat = &lm_nat_x1,
+    .dev_v = 2138u, .h3_off = 65u, .hivt_rows = 2402u,
+    .dsq_decim = 1u, .dsq_div = 2u, .dsq_num = 16u, .dsq_den = 64u,
+    .rows_full = 2072u, .ch4_max = 2294u, .ch4_early = 2269u, .ch4_low = 1394u,   /* rows_full = dev_v − 66; ch4 = 24p − 106 */
+    .dev_buf = 0x880000u, .p84_fix = 0u,
+    .c169_x0 = 294u, .c169_w = 1320u, .c169_hn = 6u, .c169_hd = 11u, .c169_vn = 2u, .c169_vd = 11u,   /* zaznam 16:9 25p 1320 × 2228 @ RAW x 448 */
 };
 
 #endif
