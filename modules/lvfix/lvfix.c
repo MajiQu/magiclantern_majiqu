@@ -3916,6 +3916,7 @@ extern volatile int crop_aclive __attribute__((weak));
 extern volatile int crop_13_h1 __attribute__((weak)), crop_13_h1ab __attribute__((weak));   /* crop_rec F1 (jen do KONFIG) */
 extern int bitdepth_cfg __attribute__((weak));   /* FX348: crop_rec Bit depth (0 = 14 b, 1..4 = 8/9/10/12 b analog; jen do KONFIG) */
 extern int crop_mood_prev(void) __attribute__((weak));   /* FX348: crop_rec Preview (bity 0–7 cm_fr, 8–15 cm_35p; 3 = Full, 4 / 0 = Centre; jen do KONFIG) */
+extern int crop_mood_legacy(void) __attribute__((weak));   /* LEG1: crop_rec — stare menu Presets/Ratio/Bitdepth 1 viditelne, 0 schovane (Crop mood OFF = nativ) */
 extern int crop_mood_hfr(int cfg) __attribute__((weak));   /* HFR1: crop_rec — fps×1000 HFR presetu, na ktery cili (0 = fps Canonu; 3x3 40p = 39982); cfg 1 = volba v menu (KONFIG) */
 extern int fps_get_current_x1000();   /* jadro (fps.h): fps ze stinu casovacu A/B */
 static volatile int rl_fps1k = 0, rl_hfr = 0, rl_cpi = -1;   /* HFR1: klip — fps z casovacu, cil HFR crop_rec a crop_preset_index pri startu REC (jen LVR) */
@@ -8929,6 +8930,8 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
         r += snprintf(b + r, n - r, " | FX348 Bit depth cfg %d (0 = 14 b, 4 = 12 b) Preview 3.3K %d 3.5K %d (3 Full, 4/0 Centre)", &bitdepth_cfg ? bitdepth_cfg : -1, pv < 0 ? -1 : pv & 0xFF, pv < 0 ? -1 : (pv >> 8) & 0xFF); }
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | HFR1 3x3 Frame rate cfg %d (0 Canon, 1 40p) cil %d fps x1000 (0 = Canon) SK_MODE 3x3 40p", &crop_mood_hfr ? crop_mood_hfr(1) : -1, &crop_mood_hfr ? crop_mood_hfr(0) : -1);
+    if (r > n - 1) r = n - 1;
+    r += snprintf(b + r, n - r, " | LEG1 Legacy presets %d (0 = stare menu schovane, Crop mood OFF = nativ) crop_preset_index %d", &crop_mood_legacy ? crop_mood_legacy() : -1, &crop_preset_index ? crop_preset_index : -1);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX353 SD overclock %d (1 160 / 2 192 / 3 240 MHz zapis, cteni 96 MHz) | SPAN1 SD OC rezim %d blok %d (0 Auto 1 ON 2 OFF) spanning rezim %d efekt %d",
                   &sd_overclock ? sd_overclock : -1, &sd_oc_mode ? sd_oc_mode : -1, &sd_oc_block ? sd_oc_block : -1, &raw_span_mode ? raw_span_mode : -1, &mlvl_span_eff ? mlvl_span_eff() : -1);

@@ -270,6 +270,10 @@ static CONFIG_INT("lvplay.ko_keys", pl_ko_keys, 0);
 static CONFIG_INT("lvplay.mute", pl_mute, 0);   /* AU2: ztlumeno tlacitkem nad RATE (Creative photo), drzi do odtlumeni (i po vypnuti) */
 static int pl_snd = 5;   /* AU1: zvuk 0 = VYP, 1..5 hlasitost (5 = Canon pri prehravani WAV, FF139138) */
 static int pl_menu_sel = 0, pl_rt = 1, pl_loop = 0, pl_osd = 0;   /* PU6: vychozi OSD = auto skryti (user) */
+/* HFR2 (user 29.10.: „E v realtime, ale mit moznost si zapnout slow motion; pri toceni slow motion se vypina zvuk ⇒ na tlacitko vyp/zap zvuku“):
+ * HFR klip (> 30,5 sn/s) — 0 realny cas se zvukem (vychozi pri kazdem startu prehravace), 1 slow motion 23,976 bez zvuku. Tlacitko zvuku (Creative photo)
+ * u HFR klipu prepina tohle misto mute; jen pri Speed = real time (all frames hraje tempem dekoderu). */
+static int pl_slow = 0;
 static volatile int pl_req = 0, pl_pause = 0, pl_clip_req = -1, pl_cur_clip = -1, pl_loading = 0, pl_streaming = 0, pl_need1 = 0, pl_dec_busy = 0;
 static volatile int32_t pl_seek_k = -1;
 static volatile uint32_t pl_gen = 1, pl_t_base = 0, pl_fr_base = 0, pl_cur_k = 0, pl_cur_fr = 0, pl_eof = 0, pl_skip = 0, pl_t_start = 0, pl_key_t = 0, pl_clear = 0;
@@ -788,6 +792,8 @@ static uint32_t pl_find_fr(uint32_t fr)   /* prvni index s pv_fr >= fr (pv seraz
     return lo < pv_n ? lo : (pv_n ? pv_n - 1u : 0);
 }
 static uint32_t pl_fps100(void) { return pl_inf.fpsd ? pl_inf.fpsn * 100u / pl_inf.fpsd : 2400u; }
+static int pl_hfr(void) { return pl_inf.fpsd && (uint64_t)pl_inf.fpsn * 1000u > 30500ull * pl_inf.fpsd; }   /* HFR2: klip > 30,5 sn/s */
+static int pl_slow_on(void) { return pl_slow && pl_rt && pl_hfr(); }   /* HFR2: hodiny prehravace 24000/1001 misto fps klipu */
 static uint32_t pl_fr_ms(uint32_t dfr) { return (uint32_t)((uint64_t)dfr * 1000u * pl_inf.fpsd / (pl_inf.fpsn ? pl_inf.fpsn : 24000u)); }
 static void pl_seek(int32_t k, int pause) { if (!pv_n) return; if (k < 0) k = 0; if (k >= (int32_t)pv_n) k = (int32_t)pv_n - 1; pl_pause = pause; pl_gen++; pl_seek_k = k; }
 /* PL4: SPOLECNY POOL 3 ZDROJOVYCH BUFFERU pro obe ctecky (max 2 na kartu) + dekoder = ridici uloha.
@@ -819,7 +825,9 @@ static uint32_t pl_clock_k(uint32_t lead)   /* index snimku podle hodin (realny 
 {
     uint32_t now = (uint32_t)get_ms_clock();
     int32_t el = (int32_t)(now - pl_t_base) + (int32_t)lead; if (el < 0) el = 0;   /* PL33: nikdy zaporne */
-    uint32_t tf = pl_fr_base + (uint32_t)((uint64_t)(uint32_t)el * pl_inf.fpsn / ((uint64_t)pl_inf.fpsd * 1000u));
+    const int sl = pl_slow_on();   /* HFR2 */
+    const uint32_t cn = sl ? 24000u : pl_inf.fpsn, cd = sl ? 1001u : pl_inf.fpsd;
+    uint32_t tf = pl_fr_base + (uint32_t)((uint64_t)(uint32_t)el * cn / ((uint64_t)cd * 1000u));
     if (!pv_n || tf > pv_fr[pv_n - 1]) return pv_n;
     return pl_find_fr(tf);
 }
@@ -1539,7 +1547,7 @@ static void au_start(void)
 /* rizeni z ulohy prehravace (pl_dec_loop, kazde kolo): zvuk ma hrat ⇔ realny cas, hraje, nic se nemeni */
 static void au_tick(void)
 {
-    int want = pl_snd && !pl_mute && au_clip_ok() && pl_rt && pl_streaming && !pr_stop && !pl_quit && pl_mode == 0 && !pl_pause && !pl_eof && !pl_loading && !pl_switching
+    int want = pl_snd && !pl_mute && au_clip_ok() && pl_rt && !pl_slow_on() && pl_streaming && !pr_stop && !pl_quit && pl_mode == 0 && !pl_pause && !pl_eof && !pl_loading && !pl_switching
                && !pl_need1 && !pl_clk_wait && pl_clip_req < 0 && pl_seek_k < 0 && pl_del_req == -1 && !pl_del_dlg && pv_n;
     if (au_dma && (!want || au_key_t != pl_t_base || au_key_fr != pl_fr_base || au_stall)) {
         if (au_stall && !au_end && want) au_under++;
@@ -2193,7 +2201,7 @@ static void pl_task(void *unused)
         ser_idx = i; }
     lf->session(1); pl_msg[0] = 0; pl_msg_t = 0;   /* lvfix: HW cesta pro sezeni, logy HW cesty do tohoto souhrnu */
     SP("PL34 prehravac MLV (lvplay " LVPLAY_BUILD ", lvfix API %d) | soubor P%02d | klip %d/%d %s | KONFIG: rezim %s, rychlost %s, SD takt %s, smycka %d, osd %d, warm %d, lvfix_on %d, PV_N %d, PR_NB %d, xoff %d, FX288 galerie 3x3 %d (velke 2.4 %d), FX291 rychle %d (sd %d raw %d wb %d go %d, SD OC eff %d) FX292 (pb6f %d clean %d mz %d) FX297 (pb6w %d) FX298 (nobnc %d xm50 %d cil20 %d cil11 %d fwn %d)\n",
-       lf->ver, ser_idx, pl_menu_sel + 1, ser_nmlv, pl_menu_sel < ser_nmlv ? ser_mlv[pl_menu_sel].path : "-", lg->kind == LVM_X5 ? "1x1 a1 (PLAY1)" : pl_nat ? "NATIV 1080p (PL87)" : "1x3 FIRE", pl_rt ? "realny cas" : "vsechny snimky", pl_sdclk == 2 ? "160alt" : pl_sdclk ? "96" : "160", pl_loop, pl_osd, pl_warm,
+       lf->ver, ser_idx, pl_menu_sel + 1, ser_nmlv, pl_menu_sel < ser_nmlv ? ser_mlv[pl_menu_sel].path : "-", lg->kind == LVM_X5 ? "1x1 a1 (PLAY1)" : pl_nat ? "NATIV 1080p (PL87)" : "1x3 FIRE", pl_slow_on() ? "slow motion 23,976 (HFR2)" : pl_rt ? "realny cas" : "vsechny snimky", pl_sdclk == 2 ? "160alt" : pl_sdclk ? "96" : "160", pl_loop, pl_osd, pl_warm,
        (int)fire_on(), PV_N, PR_NB, (int)pr_xoff, (int)gal_full, (int)gal_big, spd_on, (int)spd_sd, (int)spd_raw, (int)spd_wb, (int)spd_go, sd_oc_eff(), (int)spd_pb6f, (int)spd_clean, (int)spd_mz, (int)spd_pb6w, (int)spd_nobnc, (int)spd_xm50, (int)spd_cil20, (int)spd_cil11, (int)spd_fwn);
     SP("PREDIKCE PL1: CF klip ~16 dek. sn/s (SER30 16,4), realny cas 23,976p ⇒ preskoceno ~1/3; sken A po 512 B < 856 ms (SER30 po 64 kB); SD .M00: cele cteni selze (SER30 88/88), "
        "PRICINA (Ghidra sdReadBlk): zamceny priznak dev+0x50 po 1 chybe prenosu pri 160 MHz ⇒ odemceni 0x50=0/0x4C=1 ⇒ cteni B znovu projdou (chyby obcas); pri chybovosti > 20 pct ⇒ 96 MHz a 0 chyb\n");
@@ -2539,7 +2547,7 @@ static void pl_step(uint32_t now)
         pl_set_lg(x5 ? &lg_x5 : fire_on() ? &lg_13 : &lg_nat); }   /* GL5 deskriptor rezimu; GL4: galerie i v nativu */   /* PL87: rezim sezeni (pl_ready prosel: 1x3 FIRE nebo nativ 1080p); galerie jen 1x3 */
     if (pl_mw_on) { char t[128]; snprintf(t, sizeof(t), "FX297 menu 1500: od pozad. %d ms, ready +%d, 6804 zmen %d (posl. +%d), LV pauza %d tiku",
                                     (int)(now - req_t), (int)(ok_since - req_t), (int)pl_mw_n, (int)pl_mw_last, (int)pl_mw_pz); pl_wlog(t); pl_mw_on = 0; }
-    pl_xm_state = 0; pl_req = 0; pl_req_key = 0; pl_quit = 0; pl_on = 1; pl_wlog(lg->kind == LVM_X5 ? "START 1x1 (a1)" : pl_nat ? "START nativ 1080p" : pl_gal_start ? "START galerie" : "START");
+    pl_xm_state = 0; pl_req = 0; pl_req_key = 0; pl_quit = 0; pl_slow = 0; pl_on = 1; pl_wlog(lg->kind == LVM_X5 ? "START 1x1 (a1)" : pl_nat ? "START nativ 1080p" : pl_gal_start ? "START galerie" : "START");
     if (!ser_nmlv || pl_gal_start || pl_req_key_was) pl_rescan();
     task_create("lvplay", 0x1e, 0x4000, pl_task, 0);   /* LP2: priorita dekoderu (driv pl_dec 0x1e, rizeni 0x1f) */
 }
@@ -2876,12 +2884,13 @@ static void pl_draw(uint32_t now)
         static const char * const hk[11] = { "SET", "", "    top dial", "rear dial",   /* PU10: sipky kreslene (pu_arrow) */ "Q", "RATE", "Creative photo", "INFO", "zoom", "trash", "MENU, PLAY" };
         static const char * const ha[11] = { "pause / play", "frame (hold = fast)", "previous / next clip", "-5 s / +5 s", 0, 0, 0, "OSD: basic, + help, auto hide", "gallery", "delete clip", "exit" };
         const int x0 = PU_HLP_X + 16, xa = x0 + 15 * 8, y0 = PU_HLP_Y + 12;
-        static int lkey = -1; static uint32_t lt = 0; int key = pl_rt | (pl_loop << 1) | (pl_mute << 2), full = 0;
+        static int lkey = -1; static uint32_t lt = 0; int key = pl_rt | (pl_loop << 1) | (pl_mute << 2) | (pl_slow << 3) | (pl_hfr() << 4), full = 0;   /* HFR2 */
         if (!pu_help_on) { pu_help_on = 1; pu_hlp_h = PU_HLP_H; pu_hb_pal(); bmp_fill(PU_HB, PU_HLP_X, PU_HLP_Y, PU_HLP_W, PU_HLP_H); full = 1; }   /* FX286: krytejsi pozadi */
         if (full || key != lkey || now - lt >= 1000u) {   /* staticky text: jen pri zmene / 1× za s (kdyby ho neco smazalo) */
             lkey = key; lt = now;
             for (int i = 0; i < 11; i++) {
-                const char *t = ha[i] ? ha[i] : i == 4 ? (pl_rt ? "speed: real time" : "speed: all frames") : i == 5 ? (pl_loop ? "loop: ON" : "loop: OFF") : (pl_mute ? "mute: ON" : "mute: OFF");
+                const char *t = ha[i] ? ha[i] : i == 4 ? (pl_slow_on() ? "speed: slow motion" : pl_rt ? "speed: real time" : "speed: all frames") : i == 5 ? (pl_loop ? "loop: ON" : "loop: OFF")
+                              : (pl_rt && pl_hfr()) ? (pl_slow ? "slow motion: ON" : "slow motion: OFF") : (pl_mute ? "mute: ON" : "mute: OFF");   /* HFR2 */
                 bmp_printf(FONT(FONT_SMALL, FG, PU_HB), x0, y0 + i * 16, "%s", hk[i]);
                 bmp_printf(FONT(FONT_SMALL, DIM, PU_HB), xa, y0 + i * 16, "%s", pl_pad(t, 32));
             }
@@ -2909,7 +2918,7 @@ static void pl_draw(uint32_t now)
     {   int ik = (pl_switching || pl_loading) ? 0 : pl_eof ? 3 : pl_pause ? 2 : 1; static int lik = -1;   /* PU4: ikona misto „real time / all frames“ */
         if (ik != lik) { lik = ik; bmp_fill(TB, 17, 440, 16, 16); }   /* PU9: vlevo, zarovnane se zacatkem osy (x 20) */
         pu_icon(ik, 25, 442, pl_pause && !pl_eof ? COLOR_YELLOW : fg);
-        static int lsp = -1; int sp = !au_clip_ok() ? 0 : (pl_mute || !pl_snd) ? 4 : 5;   /* PU8: reproduktor vpravo — 5 hraje, 4 ztlumeno, 0 klip bez zvuku */
+        static int lsp = -1; int sp = !au_clip_ok() ? 0 : (pl_mute || !pl_snd || pl_slow_on()) ? 4 : 5;   /* HFR2: slow motion = bez zvuku */   /* PU8: reproduktor vpravo — 5 hraje, 4 ztlumeno, 0 klip bez zvuku */
         if (sp != lsp) { lsp = sp; bmp_fill(TB, 684, 440, 20, 16); }
         if (sp) pu_icon(sp, 692, 442, fg);
         static int llp = -1; int lp = pl_loop ? 6 : 7;   /* PU10 (user): opakovani pred reproduktorem, preskrtnute = loop VYP (RATE) */
@@ -2975,6 +2984,9 @@ static unsigned int pl_keypress_raw(unsigned int raw)
     if (pl_ko_keys) return 1;   /* PK1 */
     if (!lf || !pl_on || !e || (pl_keys_free && pl_on)) return 1;
     if (e->type == 0) pl_rawk[pl_nrawk++ & 15u] = (uint32_t)e->param;
+    if (e->type == 0 && e->param == PL_BGMT_CREATIVE && pl_streaming && pl_rt && pl_hfr()) {   /* HFR2: HFR klip — realny cas se zvukem / slow motion bez zvuku (jen priznak + pl_seek, jako Q) */
+        pl_slow = !pl_slow; pl_keypress_raw_n++; pl_key_t = (uint32_t)get_ms_clock(); pl_seek((int32_t)pl_cur_k, pl_pause);
+        PL_MSG("%s", pl_slow ? "slow motion 23.976 fps (no sound)" : "real time"); return 0; }
     if (e->type == 0 && e->param == PL_BGMT_CREATIVE && pl_streaming) {   /* mute ZAP/VYP, drzi do odtlumeni */
         pl_mute = !pl_mute; pl_keypress_raw_n++; pl_key_t = (uint32_t)get_ms_clock();
         PL_MSG("sound %s", pl_mute ? "muted" : !pl_snd ? "off in menu" : !au_clip_ok() ? "on (clip has no sound)" : "on"); return 0; }
@@ -3137,7 +3149,7 @@ static struct menu_entry lvplay_menu[] = {
         { .name = "PLAY button", .priv = &pl_playbtn, .max = 1, .choices = CHOICES("Canon playback", "MLV player"), .help = "In 1x3 or 1080p LiveView the PLAY button starts the MLV player.", .help2 = "Other modes always use Canon playback." },
         { .name = "Clip",     .select = pl_sel_sel, .update = pl_sel_upd, .help = "Clips on CF, newest first. +SD = card spanning (.M00 on SD)." },
         { .name = "Speed", .priv = &pl_rt, .max = 1, .choices = CHOICES("all frames", "real time"), .help = "Real time: skips frames the decoder cannot keep up with. All frames: slower, every frame." },
-        { .name = "Mute",   .priv = &pl_mute, .max = 1, .choices = CHOICES("OFF", "ON"), .help = "Mutes the player until you unmute it (kept after power off).", .help2 = "During playback: the Creative photo button (above RATE, BGMT 0x23)." },
+        { .name = "Mute",   .priv = &pl_mute, .max = 1, .choices = CHOICES("OFF", "ON"), .help = "Mutes the player until you unmute it (kept after power off).", .help2 = "During playback: the Creative photo button (above RATE). HFR clips: real time / slow motion." },   /* HFR2 */
         { .name = "Sound",  .priv = &pl_snd, .max = 5, .choices = CHOICES("OFF", "1", "2", "3", "4", "5"), .help = "Clip sound (mlv_snd) through the speaker, or headphones when connected.", .help2 = "Real time speed only. Volume 1-5 (5 = Canon playback level)." },
         { .name = "Loop",   .priv = &pl_loop, .max = 1, .choices = CHOICES("OFF", "ON"), .help = "OFF: stops on the last frame (SET = play again)." },
         { .name = "Fast switching", .priv = &spd_on, .update = pl_dbg_upd, .max = 1, .choices = CHOICES("OFF", "ON"), .help = "ON: skips waits that are not needed when switching modes.", .help2 = "OFF: same as before (FX290). For comparison only, not saved." },

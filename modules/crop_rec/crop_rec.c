@@ -3238,6 +3238,11 @@ static CONFIG_INT("crop.cm_35p",    cm_35p,    3);   /* FX348: vychozi Full */
  * 1 = 1:1 = sada 1641 (kazdy radek, ostrejsi; za REC bez nahledu = cerno). Prehravac hraje 2K klip vzdy pres K5 (overena cesta). crop_cm_2kp_v = zrcadlo pro log lvfix. */
 static CONFIG_INT("crop.cm_2kp",    cm_2kp,    0);
 volatile int crop_cm_2kp_v = 0;
+/* LEG1 (user 29.10.: „ve v1 menu jen schovat, s moznosti zapnout zpet v menu; do budoucna zbavit a vycistit“): stare menu Movie → Presets / Ratio / Bitdepth.
+ * 0 = schovane (vychozi): Crop mood OFF = nativ Canonu a skryte paky podmenu Presets = 0 (zoomaid: pulstisk > 300 ms vypne crop = shodi FIRE;
+ * isoauto prepisuje ISO v metadatech; x3crop / iso* / frame*); 1 = jako drive. Prepinac Crop mood → Legacy presets. Kod stareho menu jen do uklidu (R9 §4). */
+static CONFIG_INT("crop.legacy",    cm_legacy, 0);
+int crop_mood_legacy(void) { return cm_legacy; }   /* LEG1: export (weak) pro KONFIG lvfix */
 static int cm_dummy = 0;
 static void cm_mlv_set(void);                       /* CM22 */
 static volatile int cm_ov_draw_on = 0;             /* CM35: hlidac prekryvu bezi */
@@ -3368,9 +3373,16 @@ static int cm_hfr_off(void) { return is_movie_mode() && (video_mode_fps != 24 ||
 static int cm_3x3_idx(void) { return (cm_mode == 2 && cm_hfr == 1 && !cm_hfr_off()) ? CM_HFR_IDX : 0; }   /* preset 3x3 z configu (bez prepisu prehravace) */
 /* export (weak) pro lvfix (SK_MODE, KONFIG) a lvplay (lv_mode_of): fps×1000 HFR presetu, na ktery crop_rec prave cili (0 = fps Canonu); cfg 1 = volba v menu (jen log) */
 int crop_mood_hfr(int cfg) { return cfg ? (int)cm_hfr : (is_5D3 && crop_presets && CROP_PRESET_MENU == CROP_PRESET_mv1080_mv720p) ? CM_HFR_FPS1K : 0; }
+static void cm_legacy_sync(void)   /* LEG1: viditelnost stareho menu + nulovani jeho skrytych pak (pred vetvemi cm_sync — Crop mood smi paku nastavit po nem) */
+{
+    crop_rec_menu[0].shidden = bitdepth_menu[0].shidden = ratios_menu[0].shidden = !cm_legacy;
+    if (cm_legacy) return;
+    zoomaid = 0; x3crop = 0; isoclimb = 0; isoauto = 0; isoaverage = 0; framestop = 0; frameburst = 0;
+}
 static void cm_sync(void)
 {
     cm_norm();   /* FX275 */
+    cm_legacy_sync();   /* LEG1 */
     zi_apply();   /* FX177 */
     crop_cm_norec = CM_11 ? 1 : 0;   /* FX191; P5: + prepis 1x1 */
     {   static const int ldb[5] = { 0, 8, 9, 10, 12 };   /* BPP1: bitdepth_cfg 0 14 b, 1 8, 2 9, 3 10, 4 12 */
@@ -3414,6 +3426,11 @@ static void cm_sync(void)
         ratios            = 0;                 /* ratios je jen pro 1x3 (vyska 6804); 33K ho necte */
         set_25fps         = 0;
         bitdepth          = bitdepth_cfg;
+    } else if (!cm_legacy) {                   /* LEG1: stare menu schovane ⇒ Crop mood OFF = nativ Canonu (drive ulozeny Preset, vychozi anamorphic) */
+        crop_preset_index = 0;
+        ratios            = 0;
+        set_25fps         = 0;
+        bitdepth          = 0;
     } else {
         crop_preset_index = crop_preset_cfg;
         ratios            = ratios_cfg;
@@ -3595,7 +3612,7 @@ static MENU_UPDATE_FUNC(cm_main_update)
     for (int i = 0; i < 32 && cm_menu[0].children[i].name; i++)   /* X5T1: sirka jen v 1x1; FX197 R6: 10 → 32 (+2 polozky Dual ISO) */
         if (streq(cm_menu[0].children[i].name, "X5T1 preview width") || streq(cm_menu[0].children[i].name, "X5T5 Bilal black bar") || streq(cm_menu[0].children[i].name, "X5T8 tile phase") || streq(cm_menu[0].children[i].name, "X5 autotest")) cm_menu[0].children[i].shidden = (cm_mode != 3);
     cm_sync();
-    if (!cm_mode) { MENU_SET_VALUE("OFF"); MENU_SET_ENABLED(0); MENU_SET_HELP("OFF = sensor set by the old Presets menu."); return; }
+    if (!cm_mode) { MENU_SET_VALUE("OFF"); MENU_SET_ENABLED(0); MENU_SET_HELP("%s", cm_legacy ? "OFF = sensor set by the old Presets menu." : "OFF = native Canon video."); return; }   /* LEG1 */
     if ((cm_mode == 1 || cm_mode == 3) && cm_fps_off()) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Needs Canon movie mode 1920x1080 23.976 fps - now native Canon video.");   /* REL1 B14 */
     if ((cm_mode == 1 || cm_mode == 3) && &lvfix_ext && lvfix_ext) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: native preview, recording OK. Full preview on the camera LCD.");   /* HDMI H1 */
     /* podmenu jen pro rezim (jako EOSM); viditelnost Preset/Preview = cm_vis_sync (FX198) */
@@ -3908,7 +3925,7 @@ static struct menu_entry cm_menu[] =
               .help = "Only tested frame rates are listed (more after testing)." },
             { .name = "Bit depth",    .priv = &cm_ui_bits, .max = 4, .select = cm_bits_select, .update = cm_bits_update, .icon_type = IT_DICE,   /* FX200: seznam 14/12/10/9/8 */
               .choices = CHOICES("14 bit", "12 bit", "10 bit", "9 bit", "8 bit"),
-              .help = "Same setting as Movie > Bitdepth (applied while recording)." },   /* CM6 */
+              .help = "Applied while recording (same value as the legacy Bitdepth menu)." },   /* CM6; LEG1 */
             { .name = "Dual ISO",     .priv = &cm_ui_diso, .max = 3, .select = cm_diso_select, .update = cm_diso_update, .icon_type = IT_DICE,   /* FX201: jedna polozka */
               .choices = CHOICES("OFF", "Clean preview", "Always dual", "Stock"),
               .help = "Dual ISO (alternate ISO every 2 rows). Clean preview: one ISO in LiveView, dual only while recording.",
@@ -3933,6 +3950,9 @@ static struct menu_entry cm_menu[] =
               .help = "TEST (lag after REC): reuse the sensor (ADTG) lists outside REC like during REC (~0.34 ms less work per frame).",
               .help2 = "Cleared on preset/zoom/ISO change, ML menu, LV restart. Right: hits / mismatches (must stay 0)." },
 #endif
+            { .name = "Legacy presets", .priv = &cm_legacy, .max = 1, .choices = CHOICES("OFF", "ON"), .icon_type = IT_BOOL,   /* LEG1 */
+              .help = "Shows the old crop_rec menus in Movie: Presets, Ratio, Bitdepth.",
+              .help2 = "OFF: Crop mood OFF = native Canon video. The old menus will be removed later." },
             { .name = "Recorded",     .priv = &cm_dummy,  .update = cm_rec_update, .icon_type = IT_ALWAYS_ON,   /* FX202 (user 17.10.): Recorded + Crop factor na konci misto Summary */
               .help = "Recorded RAW size (read only)." },
             { .name = "Crop factor",  .priv = &cm_dummy,  .update = cm_crop_update, .icon_type = IT_ALWAYS_ON,
@@ -5163,6 +5183,7 @@ MODULE_CONFIG(cm_preset)
 MODULE_CONFIG(cm_ar)
 MODULE_CONFIG(cm_fps)
 MODULE_CONFIG(cm_hfr)   /* HFR1 */
+MODULE_CONFIG(cm_legacy)   /* LEG1 */
 MODULE_CONFIG(cm_bits)
 MODULE_CONFIG(cm_p11)
 MODULE_CONFIG(cm_fr)   /* FX175: oprava FX174 — bez registrace se Preview neukladalo do configu */
