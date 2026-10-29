@@ -14491,6 +14491,7 @@ void lvfix_hflat_adj(int a0, int a1, int a2, int a3)   /* PVS1: export pro lvtes
     hf_adj[0] = (int8_t)a0; hf_adj[1] = (int8_t)a1; hf_adj[2] = (int8_t)a2; hf_adj[3] = (int8_t)a3;
     for (uint32_t k = 0; k < HF_SL; k++) hf_bm[k] = 0xFFu;
 }
+int lvfix_hflat_sub(void) { return (int)hf_sub; }   /* PVS2: pocet nahrazeni (lvtest) */
 static void hflat_sed(uint32_t *regs)
 {
     if (regs[0] != 0x18u || regs[2] != 0x325C0u || regs[3] != 0x40000000u) return;
