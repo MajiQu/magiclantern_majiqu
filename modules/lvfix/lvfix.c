@@ -4691,6 +4691,21 @@ static void hd_start_note(uint32_t *b)
  * Cisty merici kod (zadny zasah do chovani): pre() v compress_task pred TTL snimne posledni STOP + citac STOPu, post() po kompresi zapise
  * tabulku [dalsi STOP behem TTL][chyba], histogramy startu (TTL − posl. STOP) a delky TTL po 2 ms a prvnich 8 chyb. Jen 1x3 (ne ES2 / r5_keep). */
 static volatile uint32_t tm_s0 = 0, tm_t0 = 0, tm_n0 = 0, tm_ok = 0, tm_tab[2][2], tm_hs[24], tm_hd[24], tm_ev[8][6], tm_evn = 0, tm_all = 0;
+static const char *tm_text(int *len)   /* FX446: text mereni do LVR (po kazdem klipu; kumulativne od zapnuti) */
+{
+    static char tb[1300];
+    int m = snprintf(tb, sizeof(tb), "FX446 TTLM 1x3: snimku %d | dalsi STOP behem TTL: ne %d (chyb %d), ano %d (chyb %d) | STOP listu s bezicim TTL %d\n"
+                     "FX446 hist start TTL-STOP po 2 ms: %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d\n"
+                     "FX446 hist delka TTL po 2 ms: %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d\n",
+                     (int)tm_all, (int)(tm_tab[0][0] + tm_tab[0][1]), (int)tm_tab[0][1], (int)(tm_tab[1][0] + tm_tab[1][1]), (int)tm_tab[1][1], (int)tm_run,
+                     (int)tm_hs[0], (int)tm_hs[1], (int)tm_hs[2], (int)tm_hs[3], (int)tm_hs[4], (int)tm_hs[5], (int)tm_hs[6], (int)tm_hs[7], (int)tm_hs[8], (int)tm_hs[9], (int)tm_hs[10], (int)tm_hs[11], (int)tm_hs[12], (int)tm_hs[13], (int)tm_hs[14], (int)tm_hs[15], (int)tm_hs[16], (int)tm_hs[17], (int)tm_hs[18], (int)tm_hs[19], (int)tm_hs[20], (int)tm_hs[21], (int)tm_hs[22], (int)tm_hs[23],
+                     (int)tm_hd[0], (int)tm_hd[1], (int)tm_hd[2], (int)tm_hd[3], (int)tm_hd[4], (int)tm_hd[5], (int)tm_hd[6], (int)tm_hd[7], (int)tm_hd[8], (int)tm_hd[9], (int)tm_hd[10], (int)tm_hd[11], (int)tm_hd[12], (int)tm_hd[13], (int)tm_hd[14], (int)tm_hd[15], (int)tm_hd[16], (int)tm_hd[17], (int)tm_hd[18], (int)tm_hd[19], (int)tm_hd[20], (int)tm_hd[21], (int)tm_hd[22], (int)tm_hd[23]);   /* 54 konverzi = 54 argumentu */
+    if (m > (int)sizeof(tb) - 1) m = (int)sizeof(tb) - 1;
+    for (uint32_t i = 0; i < tm_evn && i < 8u && m < (int)sizeof(tb) - 150; i++)
+        m += snprintf(tb + m, sizeof(tb) - m, "FX446 chyba #%d: start %d us po STOP, delka %d us, dalsi STOP behem TTL %d (pocet %d), sz %d, snimek %d\n", (int)i, (int)tm_ev[i][0], (int)tm_ev[i][1], (int)tm_ev[i][2], (int)tm_ev[i][4], (int)tm_ev[i][3], (int)tm_ev[i][5]);   /* 7 konverzi = 7 argumentu */
+    if (m > (int)sizeof(tb) - 1) m = (int)sizeof(tb) - 1;
+    *len = m; return tb;
+}
 int lvfix_ttlm_pre(void)
 {
     tm_ok = 0;
@@ -8326,6 +8341,7 @@ static void rl_write(uint32_t t0)
         b[n++] = '\n';
         rl_app(b, n);
     }
+    { int tml = 0; const char *tmt = tm_text(&tml); rl_app(tmt, tml); }   /* FX446 TTLM do LVR */
     n = snprintf(b, sizeof(b), "\n=== PO REC (PL68): cbr %d obnov %d | pred: full/s %d rows %d pyramida %d duvod %x (1 pset 2 gate 4 full 8 rows 10 frozen 20 pyramida) | reinit %d | po reinitu full/s %d pyramida %d ===\n",
                  (int)pr_cbr, (int)pr_n, (int)(pr_full0 & 0xFFFFu), (int)pr_rows0, (int)pr_pyr0, (unsigned)pr_why, (int)pr_bounce, pr_full1 ? (int)(pr_full1 & 0xFFFFu) : -1, (int)pr_pyr1);
     if (n >= (int)sizeof(b)) n = (int)sizeof(b) - 1;
