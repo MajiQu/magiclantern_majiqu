@@ -981,6 +981,10 @@ static void pv_flush(void)
 #define PV_X0 30u
 #define PV_XN 290u
 typedef struct { int y, u, v, uL, vL, uR, vR, sy, su, sv; } pvm_t;
+#define PG_W 26
+#define PG_H 21
+static int32_t pg_y[PG_W * PG_H], pg_u[PG_W * PG_H], pg_v[PG_W * PG_H], pg_n[PG_W * PG_H];   /* PVM2: hruba mrizka obrazu (bunka 10 slov x 10 radku), soucty z pv_measure */
+static int32_t pb_n[4], pb_u[4], pb_v[4];   /* PVM2: barva podle jasu pixelu (Y < 16, < 32, < 64, vyssi) — tmave oblasti */
 static void pv_measure(pvm_t *m)   /* zobrazovany buffer 720x480 UYVY, pasmo nahledu ~ radky 130..340, sloupce 60..640; jen cteni */
 {
     static int32_t cy[PV_XN], cu[PV_XN], cv[PV_XN];
@@ -991,6 +995,9 @@ static void pv_measure(pvm_t *m)   /* zobrazovany buffer 720x480 UYVY, pasmo nah
     for (uint32_t r = 130; r < 340u; r += 2u) { rows++;
         for (uint32_t x = PV_X0; x < PV_X0 + PV_XN; x++) {
             const uint32_t w = p[r * 360u + x]; const int y = (int)((w >> 8) & 0xFFu) + (int)(w >> 24), u = (int8_t)(w & 0xFFu), v = (int8_t)((w >> 16) & 0xFFu);
+            { const int yy = y / 2, bi = yy < 16 ? 0 : yy < 32 ? 1 : yy < 64 ? 2 : 3, ci = (int)((r - 130u) / 10u) * PG_W + (int)((x - PV_X0) / 10u);
+              pb_n[bi]++; pb_u[bi] += u; pb_v[bi] += v;
+              if (ci >= 0 && ci < PG_W * PG_H) { pg_y[ci] += yy; pg_u[ci] += u; pg_v[ci] += v; pg_n[ci]++; } }
             sy += y; su += u; sv += v; n++; cy[x - PV_X0] += y; cu[x - PV_X0] += u; cv[x - PV_X0] += v;
             if (x < PV_X0 + PV_XN / 3u) { suL += u; svL += v; nL++; } else if (x >= PV_X0 + 2u * PV_XN / 3u) { suR += u; svR += v; nR++; }
         } }
@@ -1065,11 +1072,16 @@ static MENU_SELECT_FUNC(pv_run_sel)
 /* ── PVM1 (30.10.2026): Bit matrix — pro kazdou bitovou hloubku (12, 9, 8, 10 b + 14 b reference) JEDEN klip, behem nej se meni zdvih cerne (Preview black) za jizdy
  * (krouzek crop_pblk bere cm_pblk kazdych 8 haku ⇒ efekt do ms; Hiv flat Flat zustava) a po 700 ms se meri LCD. Opakovani urovne 8 na konci = kontrola, ze zmena opravdu dosahne (hystereze/drift).
  * ~100 s misto 14 klipu. Vystup ML/LOGS/PVMTXnn.TXT; radek BEST = uroven s nejmensim |dU|+|dV| proti 14 b referenci. */
-static const int8_t pm_idx[] = { 0, 7, 8, 9, 10, 11, 12, 8 };    /* indexy pblk_tab: 0, +4, +8, +16, +24, +32, +48, +8 (opakovani) */
-static const int8_t pm_val[] = { 0, 4, 8, 16, 24, 32, 48, 8 };
-#define PM_L ((int)sizeof(pm_idx))
-static const int8_t pm_bd[] = { 0, 4, 2, 1, 3, 0 };   /* bitdepth_cfg: 14 b ref, 12 b, 9 b, 8 b, 10 b, 14 b ref 2 */
+typedef struct { int8_t pk, pr, pb, gv; } pml_t;   /* index pblk_tab, index pblk_pct R / B, G ve zdvihu (log) */
+static const pml_t pm_l[] = {   /* PVM2: G 0 | G8 R/B 100 | R66 | B66 | R,B 150 % | R,B 200 % | G4 R,B 200 % | G8 opakovani */
+    { 0, 0, 0, 0 }, { 8, 0, 0, 8 }, { 8, 1, 0, 8 }, { 8, 0, 1, 8 }, { 8, 4, 4, 8 }, { 8, 5, 5, 8 }, { 7, 5, 5, 4 }, { 8, 0, 0, 8 },
+};
+static const char *const pm_nm[] = { "G0", "G8 R100 B100", "G8 R66 B100", "G8 R100 B66", "G8 R150 B150", "G8 R200 B200", "G4 R200 B200", "G8 R100 B100 (opak.)" };
+#define PM_L ((int)(sizeof(pm_l) / sizeof(pm_l[0])))
+static const int8_t pm_bd[] = { 0, 1, 2, 3, 4, 0 };   /* bitdepth_cfg: 14 b ref, 8, 9, 10, 12, 14 b ref 2 */
 #define PM_N ((int)sizeof(pm_bd))
+#define PM_GL 1   /* uroven, jejiz mrizka se uklada (produkcni G8 R100 B100) */
+static uint8_t pm_grid[PM_N][3][PG_W * PG_H];
 static int pm_start_rec(void)
 {
     for (int tr = 0; tr < 3 && !RECORDING; tr++) {
@@ -1088,6 +1100,7 @@ static int pm_stop_rec(void)
 }
 static void pm_meas(pvm_t *a)
 {
+    memset(pg_y, 0, sizeof(pg_y)); memset(pg_u, 0, sizeof(pg_u)); memset(pg_v, 0, sizeof(pg_v)); memset(pg_n, 0, sizeof(pg_n)); memset(pb_n, 0, sizeof(pb_n)); memset(pb_u, 0, sizeof(pb_u)); memset(pb_v, 0, sizeof(pb_v));
     pvm_t m[3]; for (int k = 0; k < 3; k++) { pv_measure(&m[k]); msleep(120); }
     a->y = (m[0].y + m[1].y + m[2].y) / 3; a->u = (m[0].u + m[1].u + m[2].u) / 3; a->v = (m[0].v + m[1].v + m[2].v) / 3;
     a->uL = (m[0].uL + m[1].uL + m[2].uL) / 3; a->vL = (m[0].vL + m[1].vL + m[2].vL) / 3; a->uR = (m[0].uR + m[1].uR + m[2].uR) / 3; a->vR = (m[0].vR + m[1].vR + m[2].vR) / 3;
@@ -1101,11 +1114,12 @@ static void pm_task(void *unused)
     pv_bn = 0;
     for (int q = 0; q < 100; q++) { snprintf(pv_fn, sizeof(pv_fn), "ML/LOGS/PVMTX%02d.TXT", q); if (!is_file(pv_fn)) break; }
     const uint32_t tstart = (uint32_t)get_ms_clock();
-    pv_app("%s %s: Bit matrix — bity 14(ref) 12 9 8 10 14(ref2); v kazdem klipu zdvih cerne G %d/%d/%d/%d/%d/%d/%d/%d (jednotky registru, R=B=100 %%, Flat) mezi merenimi 700 ms (Y U V; L/R tretiny; str = pruhy x100)\n", pv_fn + 8, LVTEST_BUILD, pm_val[0], pm_val[1], pm_val[2], pm_val[3], pm_val[4], pm_val[5], pm_val[6], pm_val[7]);
-    pv_app("start bitdepth_cfg %d | raw_iso %d | ulozeno: hflat %d pblk %d pblr %d pblb %d\n", bd0, (int)lens_info.raw_iso, sv[0], sv[1], sv[2], sv[3]);
+    pv_app("%s %s: Bit matrix v2 — bity 14(ref) 8 9 10 12 14(ref2); v kazdem klipu %d urovni zdvihu cerne (G, R a B v procentech G), Flat; 700 ms mezi merenimi. Radek: Y U V | L/R | str = pruhy x100 | tmave oblasti podle jasu pixelu: d0 Y<16, d1 16-31, d2 32-63 = podil v procentech n, U, V\n", pv_fn + 8, LVTEST_BUILD, PM_L);
+    pv_app("start bitdepth_cfg %d | raw_iso %d | ulozeno: hflat %d pblk %d pblr %d pblb %d | mrizka %dx%d bunek ⇒ PVGRDnn.BIN (bd, uroven %d)\n", bd0, (int)lens_info.raw_iso, sv[0], sv[1], sv[2], sv[3], PG_W, PG_H, PM_GL);
     int ok = 1;
     pvm_t ref[2]; memset(ref, 0, sizeof(ref)); int nref = 0;
-    static pvm_t res[PM_L];
+    static pvm_t res[PM_L]; static int dku[PM_L][3], dkv[PM_L][3]; int rku[3] = { 0, 0, 0 }, rkv[3] = { 0, 0, 0 };
+    memset(pm_grid, 0, sizeof(pm_grid));
     if (!crop_mood_bitset || !crop_mood_bitget || !crop_mood_pvset) { pv_app("CHYBI export crop_rec (bitset/bitget/pvset)\n"); ok = 0; }
     for (int b = 0; b < PM_N && ok && pv_run; b++) {
         const int cfg = pm_bd[b];
@@ -1115,16 +1129,25 @@ static void pm_task(void *unused)
         msleep(2200);
         const int nl = cfg ? PM_L : 1;   /* 14 b: zdvih se nepouzije ⇒ jedno mereni */
         for (int l = 0; l < nl; l++) {
-            crop_mood_pvset(2, pm_idx[l], 0, 0); msleep(700);
+            crop_mood_pvset(2, pm_l[l].pk, pm_l[l].pr, pm_l[l].pb); msleep(700);
             pvm_t a; pm_meas(&a); res[l] = a;
-            pv_app("bd %d (%s) G+%d | Y %d U %d V %d | L U %d V %d | R U %d V %d | str U %d V %d\n", bitdepth, cfg ? "navrh" : "14 b REF", cfg ? pm_val[l] : 0, a.y, a.u, a.v, a.uL, a.vL, a.uR, a.vR, a.su, a.sv);
-            if (!cfg && nref < 2) ref[nref++] = a;
+            int tot = pb_n[0] + pb_n[1] + pb_n[2] + pb_n[3]; if (tot < 1) tot = 1;
+            for (int k = 0; k < 3; k++) { const int n = pb_n[k] ? pb_n[k] : 1; dku[l][k] = pb_u[k] / n; dkv[l][k] = pb_v[k] / n; }
+            if (!cfg || l == PM_GL) for (int c = 0; c < PG_W * PG_H; c++) { const int n = pg_n[c] ? pg_n[c] : 1;
+                pm_grid[b][0][c] = (uint8_t)(pg_y[c] / n); pm_grid[b][1][c] = (uint8_t)(int8_t)(pg_u[c] / n); pm_grid[b][2][c] = (uint8_t)(int8_t)(pg_v[c] / n); }
+            pv_app("bd %d %s | Y %d U %d V %d | L U %d V %d | R U %d V %d | str U %d V %d | d0 n %d U %d V %d | d1 n %d U %d V %d | d2 n %d U %d V %d\n", bitdepth, cfg ? pm_nm[l] : "14 b REF", a.y, a.u, a.v, a.uL, a.vL, a.uR, a.vR, a.su, a.sv,
+                   pb_n[0] * 100 / tot, dku[l][0], dkv[l][0], pb_n[1] * 100 / tot, dku[l][1], dkv[l][1], pb_n[2] * 100 / tot, dku[l][2], dkv[l][2]);
+            if (!cfg && nref < 2) { if (!nref) for (int k = 0; k < 3; k++) { rku[k] = dku[l][k]; rkv[k] = dkv[l][k]; } ref[nref++] = a; }
         }
         const int tear = lvfix_rs_tear ? lvfix_rs_tear() : -1;
         pv_app("  klip bd %d: roztrzenych %d%s\n", cfg, tear, tear > 8 ? " NEPLATNE (opakovat)" : "");
-        if (cfg && nref) {   /* nejlepsi uroven proti 1. referenci (14 b na zacatku) */
-            int best = 0, bs = 1 << 30; for (int l = 0; l < PM_L - 1; l++) { const int du = res[l].u - ref[0].u, dv = res[l].v - ref[0].v, d = (du < 0 ? -du : du) + (dv < 0 ? -dv : dv); if (d < bs) { bs = d; best = l; } }
-            pv_app("  BEST bd %d: G+%d |dU|+|dV| = %d (Y %d proti ref %d; pruhy U %d V %d proti ref %d %d)\n", cfg, pm_val[best], bs, res[best].y, ref[0].y, res[best].su, res[best].sv, ref[0].su, ref[0].sv);
+        if (cfg && nref) {   /* nejlepsi uroven: celkem a v tmavych oblastech (d1 + d2) proti 1. referenci */
+            int best = 0, bs = 1 << 30, bd1 = 0, bs1 = 1 << 30;
+            for (int l = 0; l < PM_L - 1; l++) {
+                const int du = res[l].u - ref[0].u, dv = res[l].v - ref[0].v, d = (du < 0 ? -du : du) + (dv < 0 ? -dv : dv); if (d < bs) { bs = d; best = l; }
+                int dd = 0; for (int k = 1; k < 3; k++) { const int x = dku[l][k] - rku[k], y = dkv[l][k] - rkv[k]; dd += (x < 0 ? -x : x) + (y < 0 ? -y : y); }
+                if (dd < bs1) { bs1 = dd; bd1 = l; } }
+            pv_app("  BEST bd %d celkem: %s |dU|+|dV| = %d (Y %d proti ref %d) | BEST tmave (d1+d2): %s soucet %d\n", cfg, pm_nm[best], bs, res[best].y, ref[0].y, pm_nm[bd1], bs1);
         }
         if (!pm_stop_rec()) { pv_app("REC se nezastavil\n"); ok = 0; break; }
         if (b % 2) pv_flush();
@@ -1133,6 +1156,13 @@ static void pm_task(void *unused)
     if (crop_mood_pvset) crop_mood_pvset(sv[0], sv[1], sv[2], sv[3]);
     pv_app("HOTOVO%s za %d s (nastaveni vracena)\n", ok ? "" : " — PRERUSENO", (int)(((uint32_t)get_ms_clock() - tstart) / 1000u));
     msleep(3000); pv_flush();
+    if (!LF || LF->fio_ok()) {   /* PVM2: mrizka binarne: pro kazdou bitovou hloubku 4 B (cfg, uroven, W, H) + Y[W*H] U[] V[] */
+        char gf[32]; snprintf(gf, sizeof(gf), "ML/LOGS/PVGRD%s", pv_fn + 13);
+        gf[strlen(gf) - 3] = 'B'; gf[strlen(gf) - 2] = 'I'; gf[strlen(gf) - 1] = 'N';
+        FILE *f = FIO_CreateFile(gf);
+        if (f) { for (int b = 0; b < PM_N; b++) { uint8_t h[4] = { (uint8_t)pm_bd[b], (uint8_t)(pm_bd[b] ? PM_GL : 0), PG_W, PG_H };
+                 FIO_WriteFile(f, h, 4); for (int k = 0; k < 3; k++) FIO_WriteFile(f, pm_grid[b][k], PG_W * PG_H); } FIO_CloseFile(f); }
+    }
     bmp_printf(FONT_MED, 30, 40, "PM %s — %s            ", ok ? "DONE" : "STOP", pv_fn);
     NotifyBox(8000, "Bit matrix %s\n%s", ok ? "done" : "STOPPED", pv_fn); beep_times(ok ? 1 : 3);
     pv_run = 0;
