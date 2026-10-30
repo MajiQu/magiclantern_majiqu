@@ -2527,17 +2527,20 @@ void crop_mood_pvset(int hf, int pk, int pr, int pb) { cm_hflat = hf; cm_pblk = 
 void crop_mood_pvget(int *o) { o[0] = cm_hflat; o[1] = cm_pblk; o[2] = cm_pblr; o[3] = cm_pblb; }
 int crop_mood_pblrb(void) { return (pblk_pct[cm_pblr >= 0 && cm_pblr < 6 ? cm_pblr : 0] << 8) | pblk_pct[cm_pblb >= 0 && cm_pblb < 6 ? cm_pblb : 0]; }   /* export (weak) pro lvfix */
 int crop_mood_pblk(void) { return pblk_tab[cm_pblk >= 0 && cm_pblk < 13 ? cm_pblk : 0]; }   /* export (weak) pro KONFIG lvfix */
+static volatile int cm_praw = 0, cm_prr = 8, cm_prg = 8, cm_prb = 8;   /* PVC1: primy zdvih cerne po kanalech v jednotkach registru (kalibrace lvtest), prednost pred pblk/pct */
+void crop_mood_pvraw(int en, int r, int g, int b) { cm_prr = r; cm_prg = g; cm_prb = b; cm_praw = en; }
 volatile int crop_pblk_n = 0, crop_pblk_rst = 0;   /* zapisu za REC / navratu 0x7800 (lvfix BIT1) */
 static volatile int pblk_on = 0;
 static void FAST crop_pblk(void)
 {
     if (ml_shutdown_requested || (&lvfix_pwr_ev && lvfix_pwr_ev)) return;   /* po vypinaci nic */
-    const int act = is_5D3 && RECORDING && bitdepth && cm_pblk > 0 && cm_pblk < 13;
+    const int act = is_5D3 && RECORDING && bitdepth && (cm_praw || (cm_pblk > 0 && cm_pblk < 13));
     if (!act && !pblk_on) return;
     const int s = act ? pblk_tab[cm_pblk] : 0;   /* PBLK3 [M FX405 user]: rovnomerny posun vsech kanalu = zeleno-zluty tint sceny (orez nizkeho signalu R,B) ⇒ R/B zvlast v % kroku G (poradi AE0,AEC,AF8,B04 = R,G1,G2,B [O]) */
-    const uint32_t v = (uint32_t)(0x7800 + s);
-    const uint32_t vr = (uint32_t)(0x7800 + s * pblk_pct[cm_pblr >= 0 && cm_pblr < 6 ? cm_pblr : 0] / 100);
-    const uint32_t vb = (uint32_t)(0x7800 + s * pblk_pct[cm_pblb >= 0 && cm_pblb < 6 ? cm_pblb : 0] / 100);
+    const int pr = act && cm_praw;   /* PVC1 */
+    const uint32_t v = (uint32_t)(0x7800 + (pr ? cm_prg : s));
+    const uint32_t vr = (uint32_t)(0x7800 + (pr ? cm_prr : s * pblk_pct[cm_pblr >= 0 && cm_pblr < 6 ? cm_pblr : 0] / 100));
+    const uint32_t vb = (uint32_t)(0x7800 + (pr ? cm_prb : s * pblk_pct[cm_pblb >= 0 && cm_pblb < 6 ? cm_pblb : 0] / 100));
     if (act && pblk_on && (crop_pblk_n++ & 7)) return;   /* 1. zapis hned, pak kazdy 8. hak (reinit LV za REC vrati 0x7800) */
     EngDrvOutLV(0xC0F37AE0, vr); EngDrvOutLV(0xC0F37AEC, v); EngDrvOutLV(0xC0F37AF8, v); EngDrvOutLV(0xC0F37B04, vb);
     if (act) { if (!pblk_on) crop_pblk_n++; pblk_on = 1; } else { pblk_on = 0; crop_pblk_rst++; }

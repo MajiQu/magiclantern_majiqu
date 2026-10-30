@@ -936,6 +936,7 @@ extern void __attribute__((weak)) crop_mood_pvset(int hf, int pk, int pr, int pb
 extern void __attribute__((weak)) crop_mood_pvget(int *o);
 extern void __attribute__((weak)) crop_mood_bitset(int cfg);   /* crop_rec: bitdepth_cfg 0 14 b, 3 10 b, 4 12 b */
 extern int __attribute__((weak)) crop_mood_bitget(void);
+extern void __attribute__((weak)) crop_mood_pvraw(int en, int r, int g, int b);   /* crop_rec: zdvih cerne po kanalech (jednotky registru) */
 extern void __attribute__((weak)) lvfix_hflat_adj(int a0, int a1, int a2, int a3);
 extern volatile uint32_t __attribute__((weak)) mlvl_bits[5];
 extern int __attribute__((weak)) lvfix_rs_tear(void);   /* lvfix: roztrzene snimky bezneho klipu (PVS4) */
@@ -1175,6 +1176,90 @@ static MENU_SELECT_FUNC(pm_run_sel)
     task_create("pm_matrix", 0x1c, 0x1000, pm_task, 0);
 }
 
+/* ── PVC1 (30.10.2026): Black calibration — pro 8, 9, 10, 12 b: 14 b referencni klip (stejna scena hned predtim) a klip v dane hloubce, v nem souradnicovy sestup R/G/B zdvihu cerne (jednotky registru)
+ * od produkcniho (8,8,8) tak, aby Y, U, V, podil nejtmavsich pixelu a barva tmavych oblasti odpovidaly referenci. Log PVCALnn.TXT; radek OPT = nalezeny zdvih. */
+typedef struct { int y, u, v, d0, du1, dv1, du2, dv2; } pcs_t;
+static void pc_stat(pcs_t *s)
+{
+    pvm_t a; pm_meas(&a);
+    int tot = pb_n[0] + pb_n[1] + pb_n[2] + pb_n[3]; if (tot < 1) tot = 1;
+    s->y = a.y; s->u = a.u; s->v = a.v; s->d0 = pb_n[0] * 100 / tot;
+    s->du1 = pb_n[1] ? pb_u[1] / pb_n[1] : 0; s->dv1 = pb_n[1] ? pb_v[1] / pb_n[1] : 0; s->du2 = pb_n[2] ? pb_u[2] / pb_n[2] : 0; s->dv2 = pb_n[2] ? pb_v[2] / pb_n[2] : 0;
+}
+static int pc_abs(int x) { return x < 0 ? -x : x; }
+static int pc_j(const pcs_t *a, const pcs_t *r)   /* mensi = blize 14 b referenci */
+{
+    return pc_abs(a->y - r->y) + 2 * (pc_abs(a->u - r->u) + pc_abs(a->v - r->v)) + pc_abs(a->d0 - r->d0) / 2
+         + pc_abs(a->du1 - r->du1) + pc_abs(a->dv1 - r->dv1) + pc_abs(a->du2 - r->du2) + pc_abs(a->dv2 - r->dv2);
+}
+static int pc_eval(int r, int g, int b, const pcs_t *ref, pcs_t *o, const char *tag)
+{
+    crop_mood_pvraw(1, r, g, b); msleep(700); pc_stat(o);
+    const int j = pc_j(o, ref);
+    pv_app("  %s R %d G %d B %d | Y %d U %d V %d d0 n %d | d1 U %d V %d | d2 U %d V %d | J %d\n", tag, r, g, b, o->y, o->u, o->v, o->d0, o->du1, o->dv1, o->du2, o->dv2, j);
+    return j;
+}
+static void pc_task(void *unused)
+{
+    static const int8_t bits[] = { 1, 2, 3, 4 };   /* 8, 9, 10, 12 b */
+    int sv[4] = { 0, 0, 0, 0 };
+    if (crop_mood_pvget) crop_mood_pvget(sv);
+    const int bd0 = crop_mood_bitget ? crop_mood_bitget() : -1;
+    pv_bn = 0;
+    for (int q = 0; q < 100; q++) { snprintf(pv_fn, sizeof(pv_fn), "ML/LOGS/PVCAL%02d.TXT", q); if (!is_file(pv_fn)) break; }
+    const uint32_t tstart = (uint32_t)get_ms_clock();
+    pv_app("%s %s: Black calibration — bity 8 9 10 12; pred kazdym 14 b referencni klip; sestup R,G,B (krok R 2, G 1, B 1) od 8,8,8, J = |dY| + 2(|dU|+|dV|) + |d0|/2 + barva tmavych (d1, d2); max 6 kol\n", pv_fn + 8, LVTEST_BUILD);
+    pv_app("start bitdepth_cfg %d | raw_iso %d | ulozeno: hflat %d pblk %d pblr %d pblb %d\n", bd0, (int)lens_info.raw_iso, sv[0], sv[1], sv[2], sv[3]);
+    int ok = crop_mood_bitset && crop_mood_bitget && crop_mood_pvraw && crop_mood_pvset;
+    if (!ok) pv_app("CHYBI export crop_rec (bitset/bitget/pvraw/pvset)\n");
+    for (int b = 0; b < 4 && ok && pv_run; b++) {
+        pcs_t ref, cur, tmp;
+        bmp_printf(FONT_MED, 30, 40, "PC %d/4 bd %d ref            ", b + 1, bits[b]);
+        crop_mood_bitset(0); crop_mood_pvset(2, 0, 0, 0); crop_mood_pvraw(0, 8, 8, 8); msleep(3500);
+        if (!pm_start_rec()) { pv_app("REC NEZACAL (ref)\n"); ok = 0; break; }
+        msleep(2200); pc_stat(&ref);
+        pv_app("bd %d REF 14 b | Y %d U %d V %d d0 n %d | d1 U %d V %d | d2 U %d V %d\n", bits[b], ref.y, ref.u, ref.v, ref.d0, ref.du1, ref.dv1, ref.du2, ref.dv2);
+        if (!pm_stop_rec()) { pv_app("REC se nezastavil\n"); ok = 0; break; }
+        bmp_printf(FONT_MED, 30, 40, "PC %d/4 bd %d cal            ", b + 1, bits[b]);
+        crop_mood_bitset(bits[b]); crop_mood_pvset(2, 0, 0, 0); msleep(3500);
+        if (!pm_start_rec()) { pv_app("REC NEZACAL (bd %d)\n", bits[b]); ok = 0; break; }
+        msleep(2200);
+        int R = 8, G = 8, B = 8, nev = 0;
+        int jb = pc_eval(R, G, B, &ref, &cur, "PROD"); nev++; const int j0 = jb; pcs_t best = cur;
+        for (int round = 0; round < 6 && pv_run; round++) {
+            int bR = R, bG = G, bB = B, bj = jb; pcs_t bs = best;
+            for (int k = 0; k < 6; k++) {
+                const int nr = R + (k == 0 ? 2 : k == 1 ? -2 : 0), ng = G + (k == 2 ? 1 : k == 3 ? -1 : 0), nb = B + (k == 4 ? 1 : k == 5 ? -1 : 0);
+                if (nr < 0 || ng < 0 || nb < 0 || nr > 60 || ng > 60 || nb > 60) continue;
+                const int j = pc_eval(nr, ng, nb, &ref, &tmp, "try "); nev++;
+                if (j < bj) { bj = j; bR = nr; bG = ng; bB = nb; bs = tmp; }
+            }
+            if (bj + 1 > jb) break;   /* zlepseni < 2 ⇒ konec */
+            R = bR; G = bG; B = bB; jb = bj; best = bs;
+            pv_app(" kolo %d: R %d G %d B %d J %d\n", round + 1, R, G, B, jb);
+        }
+        pv_app("OPT bd %d: R %d G %d B %d | J %d (produkce 8 8 8: %d) | Y %d U %d V %d d0 n %d | d1 U %d V %d | d2 U %d V %d | vyhodnoceni %d | roztrzenych %d\n", bits[b], R, G, B, jb, j0, best.y, best.u, best.v, best.d0, best.du1, best.dv1, best.du2, best.dv2, nev, lvfix_rs_tear ? lvfix_rs_tear() : -1);
+        crop_mood_pvraw(0, 8, 8, 8);
+        if (!pm_stop_rec()) { pv_app("REC se nezastavil\n"); ok = 0; break; }
+        pv_flush();
+    }
+    if (crop_mood_pvraw) crop_mood_pvraw(0, 8, 8, 8);
+    if (crop_mood_bitset && bd0 >= 0) crop_mood_bitset(bd0);
+    if (crop_mood_pvset) crop_mood_pvset(sv[0], sv[1], sv[2], sv[3]);
+    pv_app("HOTOVO%s za %d s (nastaveni vracena)\n", ok ? "" : " — PRERUSENO", (int)(((uint32_t)get_ms_clock() - tstart) / 1000u));
+    msleep(3000); pv_flush();
+    bmp_printf(FONT_MED, 30, 40, "PC %s — %s            ", ok ? "DONE" : "STOP", pv_fn);
+    NotifyBox(8000, "Black calibration %s\n%s", ok ? "done" : "STOPPED", pv_fn); beep_times(ok ? 1 : 3);
+    pv_run = 0;
+}
+static MENU_SELECT_FUNC(pc_run_sel)
+{
+    if (RECORDING || pv_run || !crop_mood_pvraw || !crop_mood_bitset) return;
+    if (!LF) LF = &lvfix_get_api ? lvfix_get_api(LVFIX_API_VER) : 0;
+    pv_run = 1; gui_stop_menu();
+    task_create("pc_calib", 0x1c, 0x1400, pc_task, 0);
+}
+
 /* ── menu ── */
 static int t0_attach(void)   /* poradi initu modulu neni dane ⇒ pripojit i pozdeji (pri spusteni testu) */
 {
@@ -1231,6 +1316,9 @@ static struct menu_entry lvtest_menu[] = {
         { .name = "Bit matrix", .select = pm_run_sel,
           .help = "Per bit depth (12, 9, 8, 10 + 14 bit reference) ONE clip; the preview black lift is stepped during recording and the LCD colour is measured.",
           .help2 = "Point at the same scene as before, any current bit depth. ~2 min. Log ML/LOGS/PVMTXnn.TXT (settings restored after)." },
+        { .name = "Black calibration", .select = pc_run_sel,
+          .help = "For 8, 9, 10, 12 bit: a 14 bit reference clip, then a clip where the preview black lift (R, G, B) is searched to match the 14 bit look.",
+          .help2 = "Same scene and light as before (with dark areas), no lens cap. ~5 min. Log ML/LOGS/PVCALnn.TXT (settings restored after)." },
         { .name = "Rounds", .priv = &t0_rounds, .min = 1, .max = 3, .help = "How many times the whole sequence runs." },
         MENU_EOL } },
 };
