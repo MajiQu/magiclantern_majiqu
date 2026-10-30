@@ -2539,7 +2539,9 @@ static void FAST crop_pblk(void)
     const int s = act ? pblk_tab[cm_pblk] : 0;   /* PBLK3 [M FX405 user]: rovnomerny posun vsech kanalu = zeleno-zluty tint sceny (orez nizkeho signalu R,B) ⇒ R/B zvlast v % kroku G (poradi AE0,AEC,AF8,B04 = R,G1,G2,B [O]) */
     const int pr = act && cm_praw;   /* PVC1 */
     const uint32_t v = (uint32_t)(0x7800 + (pr ? cm_prg : s));
-    const uint32_t vr = (uint32_t)(0x7800 + (pr ? cm_prr : s * pblk_pct[cm_pblr >= 0 && cm_pblr < 6 ? cm_pblr : 0] / 100));
+    /* PROD2 [M FX421-423, 14 b ref]: zelen v tmavych mistech 8/9 b ⇒ cerveny zdvih 75 % (8 b = R6) a 88 % (9 b = R7) kroku G; 10/12 b 100 %. Jas stinu to neresi (kvantizace). */
+    const int rsc = bitdepth == 1 ? 75 : bitdepth == 2 ? 88 : 100;
+    const uint32_t vr = (uint32_t)(0x7800 + (pr ? cm_prr : s * pblk_pct[cm_pblr >= 0 && cm_pblr < 6 ? cm_pblr : 0] / 100 * rsc / 100));
     const uint32_t vb = (uint32_t)(0x7800 + (pr ? cm_prb : s * pblk_pct[cm_pblb >= 0 && cm_pblb < 6 ? cm_pblb : 0] / 100));
     if (act && pblk_on && (crop_pblk_n++ & 7)) return;   /* 1. zapis hned, pak kazdy 8. hak (reinit LV za REC vrati 0x7800) */
     EngDrvOutLV(0xC0F37AE0, vr); EngDrvOutLV(0xC0F37AEC, v); EngDrvOutLV(0xC0F37AF8, pr ? (uint32_t)(0x7800 + cm_prg2) : v); EngDrvOutLV(0xC0F37B04, vb);
