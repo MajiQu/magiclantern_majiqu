@@ -5,7 +5,6 @@
 #include "bmp.h"
 #include "gui-common.h"
 #include "boot_screen.h"
-#include "fio-ml.h"
 
 static volatile int bs_act = 0, bs_own = 0;
 volatile uint32_t boot_screen_t0 = 0, boot_screen_reiso = 0;
@@ -53,25 +52,8 @@ static void bs_center_bold(int fnt, int y, const char *s, uint8_t fg, int b)
     }
 }
 
-/* FX441: priznak = soubor ML_RESTART_FLAG (zapise debug.c pred PROP_REBOOT); cte se jednou pri 1. dotazu (po _find_ml_card), maze ho boot_screen_end() */
-static int bs_warm = -1;
-int boot_warm_restart(void)
-{
-    if (bs_warm < 0)
-    {
-        uint32_t sz;
-        bs_warm = FIO_GetFileSize(ML_RESTART_FLAG, &sz) == 0 ? 1 : 0;
-    }
-    return bs_warm > 0;
-}
-
 void boot_screen_title(void)
 {
-    if (boot_warm_restart())
-    {
-        bs_center(FONT(FONT_LARGE, COLOR_WHITE, COLOR_BLACK), 190, "Restarting...");   /* mimo kontrolni body hlidace lvfix (x 100/620 y 240, x 360 y 40/440) */
-        return;
-    }
     bs_center_bold(FONT(FONT_LARGE, COLOR_WHITE, COLOR_BLACK), 135, "Magic Lantern", COLOR_WHITE, 2);
     bs_center(FONT(FONT_MED, COLOR_YELLOW, COLOR_BLACK), 182, "THE KING IS BACK");
     bs_center(FONT(FONT_SMALL, COLOR_GRAY(60), COLOR_BLACK), 218, "v1.0 (5D3 1.2.3)");
@@ -89,7 +71,7 @@ int boot_screen_show(void)
         bmp_draw_to_idle(1);
         bmp_fill(COLOR_BLACK, 0, 0, 720, 480);
         boot_screen_title();
-        if (!boot_warm_restart()) bs_center(FONT(FONT_MED, COLOR_YELLOW, COLOR_BLACK), BOOT_SCREEN_LD_Y, "Loading...");
+        bs_center(FONT(FONT_MED, COLOR_YELLOW, COLOR_BLACK), BOOT_SCREEN_LD_Y, "Loading...");
         bmp_idle_copy(1, 0);
         bmp_draw_to_idle(0);
     )
@@ -112,7 +94,6 @@ void boot_screen_keep(void)
 void boot_screen_end(void)
 {
     if (!bs_act) return;
-    if (bs_warm > 0) FIO_RemoveFile(ML_RESTART_FLAG);   /* FX441: priznak plati pro 1 start */
     bs_palette(0);
     bs_act = 0;
 }

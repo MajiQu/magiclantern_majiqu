@@ -3,7 +3,6 @@
  */
 #include "dryos.h"
 #include "bmp.h"
-#include "boot_screen.h"
 #include "tasks.h"
 #include "debug.h"
 #include "menu.h"
@@ -501,9 +500,8 @@ static void ml_fatal_step(void)
 {
     if (!ml_fatal_state || ml_shutdown_requested) return;     /* pravidlo 1: po vypinaci NIC */
     const uint32_t now = get_ms_clock();
-    if (ml_fatal_state == 3 && fatal_rst_t && now - fatal_rst_t > 4000)   /* FX441 pojistka: PROP_REBOOT nic neudelal ⇒ priznak pryc, hlaska znovu */
+    if (ml_fatal_state == 3 && fatal_rst_t && now - fatal_rst_t > 4000)   /* pojistka: PROP_REBOOT nic neudelal ⇒ hlaska znovu */
     {
-        FIO_RemoveFile(ML_RESTART_FLAG);
         ml_fatal_state = 2; ml_fatal_drawn = 0; fatal_draw_t = 0; fatal_rst_t = 0;
     }
     if (ml_fatal_msg && (!fatal_draw_t || now - fatal_draw_t >= 1000))
@@ -540,11 +538,7 @@ static void ml_fatal_step(void)
                 ReleaseRecursiveLock(bmp_lock);
             }
             fatal_rst_t = now | 1;
-            {   /* FX441: RAM znacku restart NEprezije (FX440 [M]) ⇒ prazdny soubor na karte; start po restartu ho precte a smaze (boot_screen.c). Jen mimo REC, po vyslovnem SET. */
-                FILE *f = FIO_CreateFile(ML_RESTART_FLAG);
-                if (f) FIO_CloseFile(f);
-            }
-            msleep(500);   /* text „Restarting...“ videt a soubor dopsany pred resetem (debug task, ne GUI hacek) */
+            msleep(500);   /* text „Restarting...“ videt pred resetem (debug task, ne GUI hacek) */
             int reboot = 0;
             prop_request_change(PROP_REBOOT, &reboot, 4);
         }

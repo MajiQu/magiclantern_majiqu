@@ -12,10 +12,6 @@ int  boot_screen_show(void);        /* jadro (ml_init): 1 = obrazovka zobrazena 
 int  boot_screen_active(void);
 void boot_screen_claim(void);       /* modul prebira obrazovku a konec si ridi sam */
 int  boot_screen_claimed(void);
-/* FX441: RAM znacku PROP_REBOOT NEPREZIJE (FX440 [M]: preziti 0) ⇒ priznak „restart z fatalni hlasky“ = prazdny soubor na karte, zapise debug.c pred PROP_REBOOT,
- * smaze boot_screen_end() po konci obrazovky (ostry start nikdy nezustane „warm“). */
-#define ML_RESTART_FLAG "ML/SETTINGS/RESTART.FLG"
-int  boot_warm_restart(void);       /* start po soft restartu z fatalni hlasky (soubor existuje) ⇒ misto intra jen „Restarting...“ */
 void boot_screen_title(void);       /* nazev vydani + verze (jadro i 1. faze intra v lvfix) */
 void boot_screen_keep(void);        /* paleta znovu izolovat, kdyz ji Canon prepsal (z hlidace lvfix) */
 void boot_screen_end(void);         /* paleta zpet; BMP vrstvu a front buffer Canonu vraci volajici */
