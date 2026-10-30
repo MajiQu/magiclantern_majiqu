@@ -993,10 +993,10 @@ static void pv_measure(pvm_t *m)   /* zobrazovany buffer 720x480 UYVY, pasmo nah
     const uint32_t a = disp_addr(); if (!a) return;
     const volatile uint32_t *p = (const volatile uint32_t *)(a | 0x40000000u);
     int32_t sy = 0, su = 0, sv = 0, n = 0, suL = 0, svL = 0, nL = 0, suR = 0, svR = 0, nR = 0, rows = 0;
-    for (uint32_t r = 130; r < 340u; r += 2u) { rows++;
+    for (uint32_t r = 130; r < 340u; r += 2u) { rows++; const int rowci = (int)((r - 130u) * 3277u >> 15) * PG_W;
         for (uint32_t x = PV_X0; x < PV_X0 + PV_XN; x++) {
             const uint32_t w = p[r * 360u + x]; const int y = (int)((w >> 8) & 0xFFu) + (int)(w >> 24), u = (int8_t)(w & 0xFFu), v = (int8_t)((w >> 16) & 0xFFu);
-            { const int yy = y / 2, bi = yy < 16 ? 0 : yy < 32 ? 1 : yy < 64 ? 2 : 3, ci = (int)((r - 130u) / 10u) * PG_W + (int)((x - PV_X0) / 10u);
+            { const int yy = y >> 1, bi = yy < 16 ? 0 : yy < 32 ? 1 : yy < 64 ? 2 : 3, ci = rowci + (int)((x - PV_X0) * 3277u >> 15);   /* PROD2b: bez deleni v smycce (3277 / 32768 ~ 1/10) */
               pb_n[bi]++; pb_u[bi] += u; pb_v[bi] += v;
               if (ci >= 0 && ci < PG_W * PG_H) { pg_y[ci] += yy; pg_u[ci] += u; pg_v[ci] += v; pg_n[ci]++; } }
             sy += y; su += u; sv += v; n++; cy[x - PV_X0] += y; cu[x - PV_X0] += u; cv[x - PV_X0] += v;
