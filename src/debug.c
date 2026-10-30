@@ -477,21 +477,18 @@ volatile int ml_assert_quiet = 1;
 volatile int ml_assert_cnt = 0;     /* kolik ML ASSERTu od startu */
 volatile int ml_assert_skipped = 0; /* z toho bez zapisu logu (REC / vypinani) */
 
-/* lvfix FX436: FATALNI chyba (Canon ASSERT = Err 70, TODO prod, user 30.10.): misto holeho logu hlaska "Restart required" a (volitelne) soft restart.
- * Vsechno bezi v debug_loop_task (ne v GUI/prop hacku — pravidlo 4); selhavajici task jen nastavi priznak (ml_fatal_request).
- * Hlaska: opakovane kresleni s casovym limitem na bmp_lock (selhavajici task ho muze drzet). Restart: az ~5 s po chybe, ne za REC (rozepsany zapis na kartu),
- * ne po vypinaci (pravidlo 1), po dopsani CRASH logu (crash_log_step bezi ve stejnem tasku pred restartem). Runtime promenne (menu Debug), vychozi: hlaska ANO, restart NE. */
+/* lvfix FX436/FX437: FATALNI chyba (Canon ASSERT = Err 70, TODO prod, user 30.10.): misto holeho logu hlaska "Error - restart required" (bez auto-restartu —
+ * user: Err70 nema nastat, restart zbytecny; test FX436 hlasky OK). Bezi v debug_loop_task (ne v GUI/prop hacku — pravidlo 4); selhavajici task jen nastavi
+ * priznak (ml_fatal_request). Kresleni s casovym limitem na bmp_lock (selhavajici task ho muze drzet). Po vypinaci nic (pravidlo 1). */
 int ml_fatal_msg = 1;               /* hlaska misto NotifyBox s logem */
-int ml_fatal_restart = 0;           /* soft restart PROP_REBOOT */
-volatile int ml_fatal_state = 0;    /* 0 nic, 1 pozadovano, 2 hlaska nakreslena, 3 restart zadan */
+volatile int ml_fatal_state = 0;    /* 0 nic, 1 pozadovano, 2 hlaska nakreslena */
 volatile int ml_fatal_drawn = 0;    /* kolikrat nakresleno */
 volatile int ml_fatal_nolock = 0;   /* kolikrat se nepovedlo ziskat bmp_lock */
-static uint32_t fatal_t0 = 0, fatal_draw_t = 0;
+static uint32_t fatal_draw_t = 0;
 
 void ml_fatal_request(void)
 {
     if (ml_fatal_state) return;
-    fatal_t0 = get_ms_clock() | 1;
     ml_fatal_state = 1;
 }
 
@@ -506,18 +503,12 @@ static void ml_fatal_step(void)
         {
             bmp_on();
             bmp_printf(FONT(FONT_LARGE, COLOR_WHITE, COLOR_RED), 40, 140, " Error - restart required ");
-            bmp_printf(FONT(FONT_MED, COLOR_WHITE, COLOR_BLACK), 40, 190, " %s ", ml_fatal_restart && !RECORDING ? "The camera restarts automatically." : "Switch the camera off and on.");
+            bmp_printf(FONT(FONT_MED, COLOR_WHITE, COLOR_BLACK), 40, 190, " Switch the camera off and on. ");
             ReleaseRecursiveLock(bmp_lock);
             ml_fatal_drawn++;
             if (ml_fatal_state < 2) ml_fatal_state = 2;
         }
         else ml_fatal_nolock++;
-    }
-    if (ml_fatal_restart && ml_fatal_state < 3 && now - fatal_t0 >= 5000 && !RECORDING)
-    {
-        ml_fatal_state = 3;
-        int reboot = 0;
-        prop_request_change(PROP_REBOOT, &reboot, 4);
     }
 }
 
@@ -693,7 +684,6 @@ debug_loop_task( void* unused ) // screenshot, draw_prop
         #ifdef CONFIG_CRASH_LOG
         ml_fatal_step();      /* FX436: hlaska co nejdriv (pred zapisem logu) */
         crash_log_step();
-        ml_fatal_step();      /* FX436: restart az po dopsani logu */
         #endif
 
         msleep(200);
@@ -955,15 +945,8 @@ static struct menu_entry debug_menus[] = {
     {
         .name   = "Fatal error test",
         .select = fatal_test_select,
-        .help   = "Simulates a fatal (Err 70) error: message, restart if enabled below.",
-        .help2  = "Does not call Canon's handler. Do not run during REC."
-    },
-    {
-        .name   = "Fatal auto-restart",
-        .priv   = &ml_fatal_restart,
-        .max    = 1,
-        .help   = "After a fatal error restart the camera by itself (~5 s), else only a message.",
-        .help2  = "Default OFF until tested. Not restarted during REC."
+        .help   = "Simulates a fatal (Err 70) error: shows the message.",
+        .help2  = "Does not call Canon's handler. Switch the camera off and on afterwards."
     },
 /*    {
         .name = "Menu screenshots",
