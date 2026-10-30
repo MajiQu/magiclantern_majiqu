@@ -8263,7 +8263,7 @@ static void rl_write(uint32_t t0)
                      (int)mlvl_bits[0], (int)mlvl_bits[1], mlvl_bits[2] < 5u ? an[mlvl_bits[2]] : -1, (int)mlvl_bits[2], (int)mlvl_bits[3], (int)mlvl_bits[4]);
         rl_app(b, n);
         hflat_log();   /* HFLAT1 */
-        n = snprintf(b, sizeof(b), "PBLK1 Preview black N %d (R %d%% B %d%% kroku G): zapisu za REC %d, navratu 0x7800 %d\n", &crop_mood_pblk ? crop_mood_pblk() : -1, &crop_mood_pblrb ? (crop_mood_pblrb() >> 8) & 0xFF : -1, &crop_mood_pblrb ? crop_mood_pblrb() & 0xFF : -1, &crop_pblk_n ? (int)crop_pblk_n : -1, &crop_pblk_rst ? (int)crop_pblk_rst : -1);
+        n = snprintf(b, sizeof(b), "PBLK1 Preview black N %d (podil R %d B %d kroku G, procent): zapisu za REC %d, navratu 0x7800 %d\n", &crop_mood_pblk ? crop_mood_pblk() : -1, &crop_mood_pblrb ? (crop_mood_pblrb() >> 8) & 0xFF : -1, &crop_mood_pblrb ? crop_mood_pblrb() & 0xFF : -1, &crop_pblk_n ? (int)crop_pblk_n : -1, &crop_pblk_rst ? (int)crop_pblk_rst : -1);
         rl_app(b, n);
     }
     n = rs1_text(b, sizeof(b)); if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1; rl_app(b, n);   /* FX349 RS1 */
@@ -14491,6 +14491,7 @@ void lvfix_hflat_adj(int a0, int a1, int a2, int a3)   /* PVS1: export pro lvtes
     hf_adj[0] = (int8_t)a0; hf_adj[1] = (int8_t)a1; hf_adj[2] = (int8_t)a2; hf_adj[3] = (int8_t)a3;
     for (uint32_t k = 0; k < HF_SL; k++) hf_bm[k] = 0xFFu;
 }
+int lvfix_rs_tear(void) { return (int)rs_tear; }   /* PVS4: roztrzene snimky klipu (lvtest) */
 int lvfix_hflat_sub(void) { return (int)hf_sub; }   /* PVS2: pocet nahrazeni (lvtest) */
 static void hflat_sed(uint32_t *regs)
 {

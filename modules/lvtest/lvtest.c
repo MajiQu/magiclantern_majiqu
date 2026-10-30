@@ -936,6 +936,7 @@ extern void __attribute__((weak)) crop_mood_pvset(int hf, int pk, int pr, int pb
 extern void __attribute__((weak)) crop_mood_pvget(int *o);
 extern void __attribute__((weak)) lvfix_hflat_adj(int a0, int a1, int a2, int a3);
 extern volatile uint32_t __attribute__((weak)) mlvl_bits[5];
+extern int __attribute__((weak)) lvfix_rs_tear(void);   /* lvfix: roztrzene snimky bezneho klipu (PVS4) */
 extern int __attribute__((weak)) bitdepth;   /* crop_rec: efektivni analog bit depth (0 14 b, 1 8, 2 9, 3 10, 4 12) */
 extern int __attribute__((weak)) lvfix_hflat_sub(void);   /* lvfix: pocet nahrazeni H tabulky */
 extern volatile int __attribute__((weak)) crop_pblk_n;   /* crop_rec: zapisu Preview black za REC */
@@ -1022,13 +1023,14 @@ static void pv_task(void *unused)
     const uint32_t tstart = (uint32_t)get_ms_clock();
     pv_app("PVSUM %s: Preview sweep — %d variant, kazda REC ~3 s + mereni LCD (Y U V prumer; L/R = leva/prava tretina pasma; str = sloupcovy HP x100 = pruhy; sub = nahrazeni H tabulky, pb = zapisu Preview black za REC)\n", LVTEST_BUILD, PV_N);
     pv_app("analog bit depth %d (3 = 10 b, 4 = 12 b, 0 = 14 b) | raw_iso %d | ulozeno: hflat %d pblk %d pblr %d pblb %d\n", &bitdepth ? bitdepth : -1, (int)lens_info.raw_iso, sv[0], sv[1], sv[2], sv[3]);
-    int ok = 1, nok = 0;
+    int ok = 1, nok = 0, nbad = 0;
     if (&bitdepth && !bitdepth) { pv_app("ZASTAVENO: Bit depth je 14 b — nastav v Crop mood 10 bit (nebo 12 bit) a spust znovu\n"); ok = 0; }
     for (int i = 0; i < PV_N && ok && pv_run; i++) {
         const pv_t *v = &pv_v[i];
         bmp_printf(FONT_MED, 30, 40, "PV %d/%d %s            ", i + 1, PV_N, v->nm);
         crop_mood_pvset(v->hf, v->pk, v->pr, v->pb); if (lvfix_hflat_adj) lvfix_hflat_adj(v->a[0], v->a[1], v->a[2], v->a[3]);
         msleep(3500);   /* LV: tabulky se prestavi v dalsim volani (mimo REC); po predchozim REC se musi karta dopsat */
+        for (int att = 0; att < 3 && ok; att++) {   /* PVS4: klip s polovinou roztrzenych snimku (nahodny stav, ne varianta) je NEPLATNY ⇒ zopakovat max 2× */
         const int sub0 = lvfix_hflat_sub ? lvfix_hflat_sub() : -1, pb0 = &crop_pblk_n ? (int)crop_pblk_n : -1;
         for (int tr = 0; tr < 3 && !RECORDING; tr++) {
             schedule_movie_start();
@@ -1042,17 +1044,20 @@ static void pv_task(void *unused)
         a.uL = (m[0].uL + m[1].uL + m[2].uL) / 3; a.vL = (m[0].vL + m[1].vL + m[2].vL) / 3; a.uR = (m[0].uR + m[1].uR + m[2].uR) / 3; a.vR = (m[0].vR + m[1].vR + m[2].vR) / 3;
         a.sy = (m[0].sy + m[1].sy + m[2].sy) / 3; a.su = (m[0].su + m[1].su + m[2].su) / 3; a.sv = (m[0].sv + m[1].sv + m[2].sv) / 3;
         const int sub1 = lvfix_hflat_sub ? lvfix_hflat_sub() : -1, pb1 = &crop_pblk_n ? (int)crop_pblk_n : -1;
-        pv_app("%2d %s | Y %d U %d V %d | L U %d V %d | R U %d V %d | str Y %d U %d V %d | sub %d pb %d\n", i, v->nm, a.y, a.u, a.v, a.uL, a.vL, a.uR, a.vR, a.sy, a.su, a.sv, sub1 - sub0, pb1 - pb0);
-        nok++;
+        const int tear = lvfix_rs_tear ? lvfix_rs_tear() : -1, bad = tear > 8;
+        pv_app("%2d %s%s | Y %d U %d V %d | L U %d V %d | R U %d V %d | str Y %d U %d V %d | sub %d pb %d | roztrzenych %d (pokus %d)\n", i, v->nm, bad ? " NEPLATNE" : "", a.y, a.u, a.v, a.uL, a.vL, a.uR, a.vR, a.sy, a.su, a.sv, sub1 - sub0, pb1 - pb0, tear, att + 1);
         schedule_movie_end();
         uint32_t t1 = (uint32_t)get_ms_clock(); while (RECORDING && (uint32_t)get_ms_clock() - t1 < 20000u) msleep(100);
         if (RECORDING) { pv_app("REC se nezastavil\n"); ok = 0; break; }
         msleep(2500);
+        if (!bad) { nok++; break; }
+        if (att == 2) nbad++;
+        }
         if (i % 6 == 5) pv_flush();   /* prubezne (kdyz fio_ok pusti) */
     }
     if (crop_mood_pvset) crop_mood_pvset(sv[0], sv[1], sv[2], sv[3]);
     if (lvfix_hflat_adj) lvfix_hflat_adj(0, 0, 0, 0);
-    pv_app("HOTOVO%s: %d z %d variant za %d s (nastaveni vracena)\n", ok ? "" : " — PRERUSENO", nok, PV_N, (int)(((uint32_t)get_ms_clock() - tstart) / 1000u));
+    pv_app("HOTOVO%s: %d z %d variant platnych (%d zustalo NEPLATNYCH po 3 pokusech) za %d s (nastaveni vracena)\n", ok ? "" : " — PRERUSENO", nok, PV_N, nbad, (int)(((uint32_t)get_ms_clock() - tstart) / 1000u));
     msleep(3000); pv_flush();
     bmp_printf(FONT_MED, 30, 40, "PV %s — ML/LOGS/PVSUM.TXT            ", ok ? "DONE" : "STOP");
     NotifyBox(8000, "Preview sweep %s\nML/LOGS/PVSUM.TXT", ok ? "done" : "STOPPED"); beep_times(ok ? 1 : 3);
