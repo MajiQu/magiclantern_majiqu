@@ -942,19 +942,19 @@ extern int __attribute__((weak)) lvfix_hflat_sub(void);   /* lvfix: pocet nahraz
 extern volatile int __attribute__((weak)) crop_pblk_n;   /* crop_rec: zapisu Preview black za REC */
 typedef struct { const char *nm; int8_t hf, pk, pr, pb, a[4]; } pv_t;   /* hf 0 Off 1 Smooth 2 Flat; pk index G kroku (0,-8,-16,-24,-32,-48,-64); pr/pb index podilu R/B (100,66,33,0 %); a = korekce fazi tabulky */
 #define PVA(a0, a1, a2, a3) { a0, a1, a2, a3 }
-static const pv_t pv_v[] = {   /* PVS6 (FX416): Flat + G+ (pk 7 +4, 8 +8, 9 +16; R0 B0 = pr/pb 3), reference a opakovani ABAB; pr/pb: 0 100 %, 3 0 % */
+static const pv_t pv_v[] = {   /* PVS7 (FX417): rovnomerny zdvih cerne (G+N a R/B podil) s Flat; pk 7 +4, 8 +8, 9 +16; pr/pb 0 100 %, 1 66 %, 2 33 %, 3 0 % */
     { "OFF (reference)", 0, 0, 0, 0, PVA(0, 0, 0, 0) },
-    { "Smooth", 1, 0, 0, 0, PVA(0, 0, 0, 0) },
     { "Flat", 2, 0, 0, 0, PVA(0, 0, 0, 0) },
-    { "Flat G+4 R0 B0", 2, 7, 3, 3, PVA(0, 0, 0, 0) },
-    { "Flat G+8 R0 B0", 2, 8, 3, 3, PVA(0, 0, 0, 0) },
-    { "Flat G+16 R0 B0", 2, 9, 3, 3, PVA(0, 0, 0, 0) },
+    { "Flat G+4 R100 B100", 2, 7, 0, 0, PVA(0, 0, 0, 0) },
     { "Flat G+8 R100 B100", 2, 8, 0, 0, PVA(0, 0, 0, 0) },
-    { "Smooth G+8 R0 B0", 1, 8, 3, 3, PVA(0, 0, 0, 0) },
-    { "Smooth G+16 R0 B0", 1, 9, 3, 3, PVA(0, 0, 0, 0) },
-    { "OFF G+8 R0 B0", 0, 8, 3, 3, PVA(0, 0, 0, 0) },
-    { "OFF G+16 R0 B0", 0, 9, 3, 3, PVA(0, 0, 0, 0) },
-    { "Flat G+8 R0 B0 (repeat)", 2, 8, 3, 3, PVA(0, 0, 0, 0) },
+    { "Flat G+16 R100 B100", 2, 9, 0, 0, PVA(0, 0, 0, 0) },
+    { "Flat G+8 R66 B66", 2, 8, 1, 1, PVA(0, 0, 0, 0) },
+    { "Flat G+8 R100 B66", 2, 8, 0, 1, PVA(0, 0, 0, 0) },
+    { "Flat G+8 R66 B100", 2, 8, 1, 0, PVA(0, 0, 0, 0) },
+    { "Flat G+8 R100 B0", 2, 8, 0, 3, PVA(0, 0, 0, 0) },
+    { "Flat G+8 R0 B100", 2, 8, 3, 0, PVA(0, 0, 0, 0) },
+    { "OFF G+8 R100 B100", 0, 8, 0, 0, PVA(0, 0, 0, 0) },
+    { "Smooth G+8 R100 B100", 1, 8, 0, 0, PVA(0, 0, 0, 0) },
     { "Flat (repeat)", 2, 0, 0, 0, PVA(0, 0, 0, 0) },
     { "OFF (reference 2, drift)", 0, 0, 0, 0, PVA(0, 0, 0, 0) },
 };
