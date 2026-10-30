@@ -645,7 +645,9 @@ void ml_assert_handler(char* msg, char* file, int line, const char* func)
         lv, shooting_mode
     );
     backtrace_getstr(assert_msg + len, sizeof(assert_msg) - len);
-    request_crash_log(2);
+    extern volatile int ml_assert_quiet, ml_assert_cnt;
+    ml_assert_cnt++;
+    request_crash_log(ml_assert_quiet ? 3 : 2);   /* FX435: 3 = tichy (bez konzole, za REC bez zapisu) */
 }
 
 void ml_crash_message(char* msg)

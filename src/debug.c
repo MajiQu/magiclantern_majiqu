@@ -470,6 +470,13 @@ void request_crash_log(int type)
     crash_log_requested = type;
 }
 
+/* lvfix FX435: tichy ML ASSERT (typ 3, TODO prod assert, user 30.10.). ML ASSERT je v praxi zotavitelny (archiv 1140 logu: REC pokracoval),
+ * Canon ASSERT (typ 1, ERR70) zustava beze zmeny. Tichy = bez konzole; za REC se NEPSAL log na kartu (FIO z tohoto tasku); jen citac.
+ * ml_assert_quiet = 0 (debug) vraci puvodni chovani. Runtime volatile v .data, ne #define. */
+volatile int ml_assert_quiet = 1;
+volatile int ml_assert_cnt = 0;     /* kolik ML ASSERTu od startu */
+volatile int ml_assert_skipped = 0; /* z toho bez zapisu logu (REC / vypinani) */
+
 static int core_dump_requested = 0;
 static int core_dump_req_from = 0;
 static int core_dump_req_size = 0;
@@ -528,6 +535,10 @@ static void save_crash_log()
                         "\n"
                         "%s", log_number, get_assert_msg());
     }
+    else if (crash_log_requested == 3)
+    {
+        /* FX435: tichy ML ASSERT — log je na karte, nic na obrazovku */
+    }
     else
     {
         printf("%s\n", get_assert_msg());
@@ -539,6 +550,12 @@ static void save_crash_log()
 static void crash_log_step()
 {
     static int dmlog_saved = 0;
+    if (crash_log_requested == 3 && (RECORDING || ml_shutdown_requested))
+    {
+        /* FX435: za REC / pri vypinani zadny zapis na kartu (pravidla 1-2), jen citac */
+        ml_assert_skipped++;
+        crash_log_requested = 0;
+    }
     if (crash_log_requested)
     {
         //~ beep();
