@@ -979,6 +979,7 @@ static const pv_t pv_v[] = {   /* PVS2: jeden pruchod, 32 variant; pk: 0 0, 1 �
 #define PV_N ((int)(sizeof(pv_v) / sizeof(pv_v[0])))
 static volatile int pv_run = 0;
 static char pv_b[8192]; static int pv_bn = 0;
+static char pv_fn[32] = "ML/LOGS/PVSUM.TXT";   /* PVS5: kazdy beh ma vlastni cislo (PVSUM00.TXT, 01, …) — krytka a scena za sebou bez karty do PC */
 static void pv_app(const char *fmt, ...)
 {
     static char l[256]; va_list ap; va_start(ap, fmt); int n = vsnprintf(l, sizeof(l), fmt, ap); va_end(ap);
@@ -988,7 +989,7 @@ static void pv_app(const char *fmt, ...)
 static void pv_flush(void)
 {
     if (LF && !LF->fio_ok()) return;   /* nic na kartu za REC / po vypinaci */
-    FILE *f = FIO_CreateFile("ML/LOGS/PVSUM.TXT"); if (!f) return;
+    FILE *f = FIO_CreateFile(pv_fn); if (!f) return;
     FIO_WriteFile(f, pv_b, pv_bn); FIO_CloseFile(f);
 }
 #define PV_X0 30u
@@ -1020,8 +1021,9 @@ static void pv_task(void *unused)
     int sv[4] = { 0, 0, 0, 0 };
     if (crop_mood_pvget) crop_mood_pvget(sv);
     pv_bn = 0;
+    for (int q = 0; q < 100; q++) { snprintf(pv_fn, sizeof(pv_fn), "ML/LOGS/PVSUM%02d.TXT", q); if (!is_file(pv_fn)) break; }
     const uint32_t tstart = (uint32_t)get_ms_clock();
-    pv_app("PVSUM %s: Preview sweep — %d variant, kazda REC ~3 s + mereni LCD (Y U V prumer; L/R = leva/prava tretina pasma; str = sloupcovy HP x100 = pruhy; sub = nahrazeni H tabulky, pb = zapisu Preview black za REC)\n", LVTEST_BUILD, PV_N);
+    pv_app("%s %s: Preview sweep — %d variant, kazda REC ~3 s + mereni LCD (Y U V prumer; L/R = leva/prava tretina pasma; str = sloupcovy HP x100 = pruhy; sub = nahrazeni H tabulky, pb = zapisu Preview black za REC)\n", pv_fn + 8, LVTEST_BUILD, PV_N);
     pv_app("analog bit depth %d (3 = 10 b, 4 = 12 b, 0 = 14 b) | raw_iso %d | ulozeno: hflat %d pblk %d pblr %d pblb %d\n", &bitdepth ? bitdepth : -1, (int)lens_info.raw_iso, sv[0], sv[1], sv[2], sv[3]);
     int ok = 1, nok = 0, nbad = 0;
     if (&bitdepth && !bitdepth) { pv_app("ZASTAVENO: Bit depth je 14 b — nastav v Crop mood 10 bit (nebo 12 bit) a spust znovu\n"); ok = 0; }
@@ -1059,8 +1061,8 @@ static void pv_task(void *unused)
     if (lvfix_hflat_adj) lvfix_hflat_adj(0, 0, 0, 0);
     pv_app("HOTOVO%s: %d z %d variant platnych (%d zustalo NEPLATNYCH po 3 pokusech) za %d s (nastaveni vracena)\n", ok ? "" : " — PRERUSENO", nok, PV_N, nbad, (int)(((uint32_t)get_ms_clock() - tstart) / 1000u));
     msleep(3000); pv_flush();
-    bmp_printf(FONT_MED, 30, 40, "PV %s — ML/LOGS/PVSUM.TXT            ", ok ? "DONE" : "STOP");
-    NotifyBox(8000, "Preview sweep %s\nML/LOGS/PVSUM.TXT", ok ? "done" : "STOPPED"); beep_times(ok ? 1 : 3);
+    bmp_printf(FONT_MED, 30, 40, "PV %s — %s            ", ok ? "DONE" : "STOP", pv_fn);
+    NotifyBox(8000, "Preview sweep %s\n%s", ok ? "done" : "STOPPED", pv_fn); beep_times(ok ? 1 : 3);
     pv_run = 0;
 }
 static MENU_SELECT_FUNC(pv_run_sel)
