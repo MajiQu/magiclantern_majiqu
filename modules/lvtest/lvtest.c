@@ -1295,6 +1295,35 @@ static MENU_SELECT_FUNC(pc_run_sel)
     task_create("pc_calib", 0x1c, 0x1400, pc_task, 0);
 }
 
+/* ── OSD1 (30.10.2026): OSD test — user 30.10. „stav T2 se vubec neukazuje, driv ano“. 4 zpusoby kresleni po 6 s, kazdy s popisem; user rekne, ktere videl.
+ * A bmp_printf FONT_MED (10,40) = jako osd_draw T2; B totez po bmp_on(); C velke pismo FONT_LARGE uprostred; D NotifyBox. Log OSDTEST.TXT: stav GD/BMP/LV/menu/displej. */
+static volatile int os_run = 0;
+static void os_task(void *unused)
+{
+    static char b[640]; int n = 0;
+    n += snprintf(b + n, sizeof(b) - n, "OSD test %s: lv %d GD %d BMP %d display %d menu %d recording %d\n", LVTEST_BUILD, (int)lv, get_global_draw() ? 1 : 0, bmp_is_on() ? 1 : 0, display_is_on() ? 1 : 0, gui_menu_shown() ? 1 : 0, RECORDING ? 1 : 0);
+    static const char *const nm[4] = { "A bmp_printf y40 (jako T2)", "B po bmp_on() + y40", "C velke pismo uprostred", "D NotifyBox" };
+    for (int ph = 0; ph < 4 && os_run; ph++) {
+        if (ph == 1) bmp_on();
+        for (int k = 0; k < 12 && os_run; k++) {
+            if (ph == 3) { if (k == 0) NotifyBox(5500, "OSD test D: NotifyBox"); }
+            else if (ph == 2) bmp_printf(FONT_LARGE, 120, 180, "OSD test C %d/4  ", ph + 1);
+            else bmp_printf(FONT(FONT_MED, COLOR_YELLOW, COLOR_BLACK), 10, 40, "OSD test %s %d s  ", nm[ph], 6 - k / 2);
+            msleep(500);
+        }
+        n += snprintf(b + n, sizeof(b) - n, "faze %s: lv %d GD %d BMP %d display %d\n", nm[ph], (int)lv, get_global_draw() ? 1 : 0, bmp_is_on() ? 1 : 0, display_is_on() ? 1 : 0);
+    }
+    bmp_fill(COLOR_BLACK, 0, 30, 720, 80); bmp_fill(COLOR_BLACK, 100, 170, 520, 60);
+    FILE *f = FIO_CreateFile("ML/LOGS/OSDTEST.TXT"); if (f) { FIO_WriteFile(f, b, n); FIO_CloseFile(f); }
+    NotifyBox(4000, "OSD test done"); os_run = 0;
+}
+static MENU_SELECT_FUNC(os_run_sel)
+{
+    if (RECORDING || os_run || pv_run) return;
+    os_run = 1; gui_stop_menu();
+    task_create("os_test", 0x1c, 0x1000, os_task, 0);
+}
+
 /* ── menu ── */
 static int t0_attach(void)   /* poradi initu modulu neni dane ⇒ pripojit i pozdeji (pri spusteni testu) */
 {
@@ -1355,6 +1384,9 @@ static struct menu_entry lvtest_menu[] = {
         { .name = "Black calibration", .select = pc_run_sel,
           .help = "For 8, 9, 10, 12 bit: a 14 bit reference clip, then a clip where the preview black lift (R, G, B) is searched to match the 14 bit look.",
           .help2 = "Same scene and light as before (with dark areas), no lens cap. ~5 min. Log ML/LOGS/PVCALnn.TXT (settings restored after)." },
+        { .name = "OSD test", .select = os_run_sel,
+          .help = "30 s: shows a status text 4 ways (small yellow top-left, after bmp_on, big centre, NotifyBox), 6 s each. Tell which ones you can see.",
+          .help2 = "Run it in the mode you test in (1x3 / 1x1 Crop mood). Log ML/LOGS/OSDTEST.TXT." },
         { .name = "Rounds", .priv = &t0_rounds, .min = 1, .max = 3, .help = "How many times the whole sequence runs." },
         MENU_EOL } },
 };
