@@ -3,6 +3,7 @@
  */
 #include "dryos.h"
 #include "bmp.h"
+#include "boot_screen.h"
 #include "tasks.h"
 #include "debug.h"
 #include "menu.h"
@@ -483,7 +484,7 @@ volatile int ml_assert_skipped = 0; /* z toho bez zapisu logu (REC / vypinani) *
 int ml_fatal_msg = 1;               /* hlaska misto NotifyBox s logem */
 volatile int ml_fatal_state = 0;    /* 0 nic, 1 pozadovano, 2 hlaska nakreslena, 3 restart zadan */
 volatile int ml_fatal_restart_req = 0;   /* uzivatel stiskl SET v hlasce (gui.c handle_buttons) */
-extern volatile uint32_t ml_surv[4];     /* boot-hack.c: znacka pro test prestiti RAM pres restart */
+static uint32_t fatal_rst_t = 0;         /* kdy byl zadan restart (pojistka, kdyz PROP_REBOOT nic neudela) */
 volatile int ml_fatal_drawn = 0;    /* kolikrat nakresleno */
 volatile int ml_fatal_nolock = 0;   /* kolikrat se nepovedlo ziskat bmp_lock */
 static uint32_t fatal_draw_t = 0;
@@ -500,6 +501,11 @@ static void ml_fatal_step(void)
 {
     if (!ml_fatal_state || ml_shutdown_requested) return;     /* pravidlo 1: po vypinaci NIC */
     const uint32_t now = get_ms_clock();
+    if (ml_fatal_state == 3 && fatal_rst_t && now - fatal_rst_t > 4000)   /* FX441 pojistka: PROP_REBOOT nic neudelal ⇒ priznak pryc, hlaska znovu */
+    {
+        FIO_RemoveFile(ML_RESTART_FLAG);
+        ml_fatal_state = 2; ml_fatal_drawn = 0; fatal_draw_t = 0; fatal_rst_t = 0;
+    }
     if (ml_fatal_msg && (!fatal_draw_t || now - fatal_draw_t >= 1000))
     {
         fatal_draw_t = now | 1;
@@ -532,15 +538,13 @@ static void ml_fatal_step(void)
                 bmp_fill(COLOR_BLACK, 0, 0, 720, 480);
                 fatal_center(FONT(FONT_LARGE, COLOR_WHITE, COLOR_BLACK), 190, "Restarting...");
                 ReleaseRecursiveLock(bmp_lock);
-                msleep(300);   /* ať je text pred resetem videt (debug task, ne GUI hacek) */
             }
-            ml_surv[0] = 0x4D4C5354; ml_surv[1] = ~0x4D4C5354u; ml_surv[2] = get_ms_clock(); ml_surv[3] = 0x438;   /* FX438: test prestiti RAM */
-            *(volatile uint32_t *)((uint32_t)&ml_surv[0] | 0x40000000) = ml_surv[0];   /* + pres necachovany alias */
-            *(volatile uint32_t *)((uint32_t)&ml_surv[1] | 0x40000000) = ml_surv[1];
-            *(volatile uint32_t *)((uint32_t)&ml_surv[2] | 0x40000000) = ml_surv[2];
-            *(volatile uint32_t *)((uint32_t)&ml_surv[3] | 0x40000000) = ml_surv[3];
-            extern void sync_caches(void);
-            sync_caches();   /* clean D-cache: znacka musi byt v RAM pred resetem */
+            fatal_rst_t = now | 1;
+            {   /* FX441: RAM znacku restart NEprezije (FX440 [M]) ⇒ prazdny soubor na karte; start po restartu ho precte a smaze (boot_screen.c). Jen mimo REC, po vyslovnem SET. */
+                FILE *f = FIO_CreateFile(ML_RESTART_FLAG);
+                if (f) FIO_CloseFile(f);
+            }
+            msleep(500);   /* text „Restarting...“ videt a soubor dopsany pred resetem (debug task, ne GUI hacek) */
             int reboot = 0;
             prop_request_change(PROP_REBOOT, &reboot, 4);
         }

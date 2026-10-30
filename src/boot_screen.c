@@ -5,6 +5,7 @@
 #include "bmp.h"
 #include "gui-common.h"
 #include "boot_screen.h"
+#include "fio-ml.h"
 
 static volatile int bs_act = 0, bs_own = 0;
 volatile uint32_t boot_screen_t0 = 0, boot_screen_reiso = 0;
@@ -52,11 +53,16 @@ static void bs_center_bold(int fnt, int y, const char *s, uint8_t fg, int b)
     }
 }
 
-/* FX440: znacku zapise debug.c (ml_fatal_step) pred PROP_REBOOT, boot-hack.c zero_bss ji opise do ml_surv_prev; ml_surv se pri startu vynuluje ⇒ plati jen pro 1 start */
+/* FX441: priznak = soubor ML_RESTART_FLAG (zapise debug.c pred PROP_REBOOT); cte se jednou pri 1. dotazu (po _find_ml_card), maze ho boot_screen_end() */
+static int bs_warm = -1;
 int boot_warm_restart(void)
 {
-    extern volatile uint32_t ml_surv_prev[4];
-    return ml_surv_prev[0] == 0x4D4C5354u && ml_surv_prev[1] == ~0x4D4C5354u && ml_surv_prev[3] == 0x438u;
+    if (bs_warm < 0)
+    {
+        uint32_t sz;
+        bs_warm = FIO_GetFileSize(ML_RESTART_FLAG, &sz) == 0 ? 1 : 0;
+    }
+    return bs_warm > 0;
 }
 
 void boot_screen_title(void)
@@ -106,6 +112,7 @@ void boot_screen_keep(void)
 void boot_screen_end(void)
 {
     if (!bs_act) return;
+    if (bs_warm > 0) FIO_RemoveFile(ML_RESTART_FLAG);   /* FX441: priznak plati pro 1 start */
     bs_palette(0);
     bs_act = 0;
 }

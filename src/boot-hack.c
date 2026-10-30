@@ -82,20 +82,13 @@ uint32_t ml_reserved_mem = 0;
 extern uint32_t _bss_start[], _bss_end[];
 extern uint32_t _text_start[], _text_end[];
 
-/* lvfix FX438: test, zda RAM presezije soft restart (PROP_REBOOT) — TODO prod: restart bez intra. ml_surv = znacka pred restartem (zapise debug.c),
- * ml_surv_prev = co v ml_surv zbylo PRED vynulovanim bss pri dalsim startu (platne jen kdyz [0] == MAGIC a [1] == ~[0]); obe v bss, zero_bss je obnovi. */
-volatile uint32_t ml_surv[4];
-volatile uint32_t ml_surv_prev[4];
-
 /** Zeroes out bss */
 static inline void
 zero_bss( void )
 {
-    const uint32_t k0 = ml_surv[0], k1 = ml_surv[1], k2 = ml_surv[2], k3 = ml_surv[3];
     uint32_t *bss = _bss_start;
     while( bss < _bss_end )
         *(bss++) = 0;
-    ml_surv_prev[0] = k0; ml_surv_prev[1] = k1; ml_surv_prev[2] = k2; ml_surv_prev[3] = k3;
 }
 
 /* Cannot use qprintf here for debugging (no snprintf). */
