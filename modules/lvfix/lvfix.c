@@ -4629,6 +4629,7 @@ static inline void s4_note(uint32_t ca, uint32_t dst, int rec)
 }
 /* MOD41: casovani Canon ReadOutDone obsluhy (STOP list → START list) + zahozene snimky (mezera START > 60 ms) */
 static volatile uint32_t hd_tstop = 0, hd_tstart = 0, hd_max = 0, hd_skip = 0, hd_n = 0, hd_gapmax = 0;
+static volatile uint32_t tm_run = 0;   /* FX446: STOP listu, kdy TTL (mlvl_ttl[0]) jeste bezel (jen cteni RAM) */
 /* MOD50 — PO SNIMCICH pri REC: vystupni velikost kodéru JPCORE (TTL ctx 0x315dc+0x34 = 0x31610, pise ji jen
  * JpCoreCompleteCBR ff3dcbc8) + vysledek cekani. H1 stale give ⇒ stejna hodnota 2x po sobe; H2 preteceni ⇒ odlehla velikost. */
 #define FR_N 420
@@ -4685,47 +4686,28 @@ static void hd_start_note(uint32_t *b)
     if (fr_on && fr_n > 0) win_close(t, fr_n - 1);   /* MOD61 */
     in_win = 0;   /* MOD64 */
 }
-/* FX445 E1 (30.10., research_2026_10_30_okno_1x3/SYNTEZA.md §4): komprese snimku (JP57 + EDMAC slurp) startuje uvnitr okna STOP→START a prodluzuje Canon cast o ~0,4 ms [M];
- * 1x3 5.7K ma rezervu jen ~0,16 ms. compress_task (bezna uloha) pred TTL pocka na START listu tohoto snimku (strop E1_MAX_US). Jen zadna pocitani v hacich.
- * e1_mode (.data): 0 vyp, 1 vzdy, 2 ABAB po klipu (lichy klip = E1 zap). Jen 1x3 mimo klip ES2. */
-#define E1_MAX_US 4000u
-volatile uint32_t e1_mode = 2;
-static volatile uint32_t e1_arm = 0, e1_clip = 0, e1_seen = 0, e1_skip = 0, e1_wait = 0, e1_to = 0, e1_sum = 0, e1_max = 0;
-int lvfix_e1_wait(void)   /* mlv_lite compress_task pred kompresi; 0 = bez cekani / START uz byl, 1 = strop (komprese jede) */
+/* FX446 TTLM (30.10. noc): FX445 [M] — komprese 1x3 za REC NEzacina v okne STOP→START (TTL_Start 0/438 pred START, jediny -3 mel start 32,4 ms po STOP).
+ * H-C37b [H]: TTL bezi jeste pri dalsim STOP listu (41,7 ms; STOP pise C0F37270 = 0x80000000, [M FX241] zapis do C0F37270 za behu TTL zabil kompresi 7/7) ⇒ -3.
+ * Cisty merici kod (zadny zasah do chovani): pre() v compress_task pred TTL snimne posledni STOP + citac STOPu, post() po kompresi zapise
+ * tabulku [dalsi STOP behem TTL][chyba], histogramy startu (TTL − posl. STOP) a delky TTL po 2 ms a prvnich 8 chyb. Jen 1x3 (ne ES2 / r5_keep). */
+static volatile uint32_t tm_s0 = 0, tm_t0 = 0, tm_n0 = 0, tm_ok = 0, tm_tab[2][2], tm_hs[24], tm_hd[24], tm_ev[8][6], tm_evn = 0, tm_all = 0;
+int lvfix_ttlm_pre(void)
 {
-    e1_arm = 0;
-    if (!e1_mode || !RECORDING || fx_pwr_ev || !hd_tstop || r5_keep || !lvfix_tgt13()) return 0;
-    e1_seen++;
-    if (e1_mode == 2 && !(e1_clip & 1u)) { e1_skip++; return 0; }
-    e1_arm = 1;
-    if ((int32_t)(hd_tstart - hd_tstop) >= 0) return 0;   /* START tohoto snimku uz probehl */
-    const uint32_t t0 = (uint32_t)get_us_clock(); uint32_t d = 0;
-    while ((int32_t)(hd_tstart - hd_tstop) < 0 && (d = (uint32_t)get_us_clock() - t0) < E1_MAX_US) { }
-    d = (uint32_t)get_us_clock() - t0; e1_wait++; e1_sum += d; if (d > e1_max) e1_max = d;
-    if ((int32_t)(hd_tstart - hd_tstop) < 0) { e1_to++; return 1; }
-    return 0;
-}
-/* FX445 mechanismus -3 (pasivne v obou ramenich): [M FX241] zapis do C0F37270 za behu TTL zabil kompresi 7/7, [K] STOP list pise C0F37270 = 0x80000000, START list = 1.
- * H: je-li TTL_Start PRED START listem tohoto snimku, START zabije enkoder ⇒ bez hlavicky ⇒ -3. Tabulka [rameno E1][TTL_Start pred START][chyba] + histogram TTL_Start − STOP (500 us).
- * Vola se z lossless_started_hook (hned po TTL_Start, jen cteni promennych) a po kompresi z compress_task. */
-static volatile uint32_t e1_snap_t = 0, e1_snap_stop = 0, e1_snap_bs = 0, e1_snap_ok = 0;
-static volatile uint32_t e1_tab[2][2][2], e1_hist[2][14], e1_ev[8][5], e1_evn = 0;
-int lvfix_e1_ttl(void)
-{
-    e1_snap_ok = 0;
+    tm_ok = 0;
     if (!RECORDING || fx_pwr_ev || !hd_tstop || r5_keep || !lvfix_tgt13()) return 0;
-    e1_snap_t = (uint32_t)get_us_clock(); e1_snap_stop = hd_tstop; e1_snap_bs = ((int32_t)(hd_tstart - hd_tstop) < 0) ? 1u : 0u; e1_snap_ok = 1;
+    tm_s0 = hd_tstop; tm_n0 = sw_n; tm_t0 = (uint32_t)get_us_clock(); tm_ok = 1;
     return 0;
 }
-void lvfix_e1_note(int sz)   /* po kompresi (compress_task): zapis snimku do tabulky */
+void lvfix_ttlm_post(uint32_t t_end, int sz)
 {
-    if (!e1_snap_ok) return;
-    e1_snap_ok = 0;
-    const uint32_t a = e1_arm & 1u, dt = e1_snap_t - e1_snap_stop, bs = e1_snap_bs, er = sz < 0 ? 1u : 0u;
-    if (dt > 100000u) return;
-    e1_tab[a][bs][er]++;
-    { uint32_t k = dt / 500u; if (k > 13u) k = 13u; e1_hist[a][k]++; }
-    if (er && e1_evn < 8u) { const uint32_t i = e1_evn++; e1_ev[i][0] = a; e1_ev[i][1] = dt; e1_ev[i][2] = bs; e1_ev[i][3] = (uint32_t)sz; e1_ev[i][4] = e1_clip; }
+    if (!tm_ok) return;
+    tm_ok = 0;
+    const uint32_t rs = tm_t0 - tm_s0, dur = t_end - tm_t0, ov = (sw_n != tm_n0) ? 1u : 0u, er = sz < 0 ? 1u : 0u;
+    if (rs > 100000u || dur > 200000u) return;
+    tm_all++; tm_tab[ov][er]++;
+    { uint32_t k = rs / 2000u; if (k > 23u) k = 23u; tm_hs[k]++; }
+    { uint32_t k = dur / 2000u; if (k > 23u) k = 23u; tm_hd[k]++; }
+    if (er && tm_evn < 8u) { const uint32_t i = tm_evn++; tm_ev[i][0] = rs; tm_ev[i][1] = dur; tm_ev[i][2] = ov; tm_ev[i][3] = (uint32_t)sz; tm_ev[i][4] = sw_n - tm_n0; tm_ev[i][5] = tm_all; }
 }
 /* ═══ MOD52 — TB SONDA PO TIMEOUTU (diagnosticky build, 1 beh) ═══════════════════════════
  * MOD51: abort ch4 -3 nezrusil (20→14), k+1 dal rows 0. Agent: AbortEDmac je ASYNCHRONNI (+0x34, dokonceni az
@@ -4961,6 +4943,7 @@ static void sw_stop_wait(uint32_t *b)
     if ((((uint32_t)b) & 0x0FFFFFFFu) == (0xFF95C360u & 0x0FFFFFFFu)) hd_tstop = (uint32_t)get_us_clock();   /* MOD41 */
     if ((((uint32_t)b) & 0x0FFFFFFFu) != (0xFF95C360u & 0x0FFFFFFFu)) return;
     sw_n++;
+    if (&mlvl_ttl[0] && mlvl_ttl[0]) tm_run++;   /* FX446 TTLM */
     {   /* BETA8: kolik radku develop (ch 0x0A, C0F04A08) vyrobil v tomto snimku — A 0x4C580000 / B 0x51680000, 3808 B/r. (1 cteni) */
         uint32_t p = MEM(0xC0F04A08u) & 0x3FFFFFFFu, rows = 0xFFFFu;
         if (p >= 0x0C580000u && p < 0x0C580000u + 0x880000u) rows = (p - 0x0C580000u) / 3808u;
@@ -12492,7 +12475,6 @@ static struct { uint32_t v, c, x5, r08, r14, r04, r3c, n0, t0, n2, t2; } p25r;
 static void __attribute__((noinline)) p25_rec(int ph)   /* rs1_cap (rl_task): REC start (0) / konec (2) — pocet a cas posledniho STOP listu (1x3 x1 sw_n / hd_tstop, 1x1 x5 r0_n / r0_tstop) */
 {
     if (ph == 0) {
-        e1_clip++;   /* FX445 E1: cislo klipu (ABAB) */
         memset(&p25r, 0, sizeof(p25r)); p25r.v = 1u; p25r.c = &crop_p25 ? (uint32_t)crop_p25 : 0u; p25r.x5 = (&crop_preset_index && crop_preset_index == 3 && lv_dispsize == 5) ? 1u : 0u;
         p25r.r08 = (uint32_t)shamem_read(0xC0F06008u); p25r.r14 = (uint32_t)shamem_read(0xC0F06014u); p25r.r04 = (uint32_t)shamem_read(0xC0F06804u); p25r.r3c = (uint32_t)shamem_read(0xC0F0713Cu);
         p25r.n0 = p25r.x5 ? r0_n : sw_n; p25r.t0 = p25r.x5 ? r0_tstop : hd_tstop;
@@ -12695,25 +12677,20 @@ static void r0_log(uint32_t now)   /* 1 radek po klipu 1x1 (rl_task, mimo REC a 
                          (int)r5_hws, (int)r5_hwsmax, (int)r5_hwr, (int)r5_hwl, (int)r5_hwlr, (int)l[0], l[0] ? (int)(l[1] / l[0]) : 0, (int)l[2], (int)l[3]);   /* 19 konverzi = 19 argumentu */
         if (m > (int)sizeof(p) - 1) m = (int)sizeof(p) - 1;
         f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, p, (size_t)m); FIO_CloseFile(f); } }
-    {   static char e1b[200];   /* FX445 E1 */
-        int m = snprintf(e1b, sizeof(e1b), "  FX445 E1 mode %d | klip %d | seen %d skip %d cekano %d (prum %d us, max %d) strop %d\n",
-                         (int)e1_mode, (int)e1_clip, (int)e1_seen, (int)e1_skip, (int)e1_wait, e1_wait ? (int)(e1_sum / e1_wait) : 0, (int)e1_max, (int)e1_to);   /* 8 konverzi = 8 argumentu */
-        if (m > (int)sizeof(e1b) - 1) m = (int)sizeof(e1b) - 1;
-        f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, e1b, (size_t)m); FIO_CloseFile(f); } }
-    {   static char e2b[700];   /* FX445 mechanismus -3: tab[rameno E1 0/1][TTL_Start pred START 0/1] = snimku/chyb */
-        int m = snprintf(e2b, sizeof(e2b), "  FX445 TTL-vs-START: bez E1: po START %d/%d chyb, pred START %d/%d chyb | E1: po START %d/%d chyb, pred START %d/%d chyb\n"
-                         "  FX445 hist TTL_Start-STOP po 500 us (bez E1): %d %d %d %d %d %d %d %d %d %d %d %d %d %d | (E1): %d %d %d %d %d %d %d %d %d %d %d %d %d %d\n",
-                         (int)(e1_tab[0][0][0] + e1_tab[0][0][1]), (int)e1_tab[0][0][1], (int)(e1_tab[0][1][0] + e1_tab[0][1][1]), (int)e1_tab[0][1][1],
-                         (int)(e1_tab[1][0][0] + e1_tab[1][0][1]), (int)e1_tab[1][0][1], (int)(e1_tab[1][1][0] + e1_tab[1][1][1]), (int)e1_tab[1][1][1],
-                         (int)e1_hist[0][0], (int)e1_hist[0][1], (int)e1_hist[0][2], (int)e1_hist[0][3], (int)e1_hist[0][4], (int)e1_hist[0][5], (int)e1_hist[0][6], (int)e1_hist[0][7], (int)e1_hist[0][8], (int)e1_hist[0][9], (int)e1_hist[0][10], (int)e1_hist[0][11], (int)e1_hist[0][12], (int)e1_hist[0][13],
-                         (int)e1_hist[1][0], (int)e1_hist[1][1], (int)e1_hist[1][2], (int)e1_hist[1][3], (int)e1_hist[1][4], (int)e1_hist[1][5], (int)e1_hist[1][6], (int)e1_hist[1][7], (int)e1_hist[1][8], (int)e1_hist[1][9], (int)e1_hist[1][10], (int)e1_hist[1][11], (int)e1_hist[1][12], (int)e1_hist[1][13]);   /* 36 konverzi = 36 argumentu */
-        if (m > (int)sizeof(e2b) - 1) m = (int)sizeof(e2b) - 1;
-        f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, e2b, (size_t)m); FIO_CloseFile(f); } }
-    for (uint32_t i = 0; i < e1_evn && i < 8u; i++) {   /* FX445: prvnich 8 chyb komprese — rameno, TTL_Start-STOP us, pred START, sz, klip */
-        static char e3b[120];
-        int m = snprintf(e3b, sizeof(e3b), "  FX445 chyba #%d: E1 %d TTL_Start-STOP %d us predSTART %d sz %d klip %d\n", (int)i, (int)e1_ev[i][0], (int)e1_ev[i][1], (int)e1_ev[i][2], (int)e1_ev[i][3], (int)e1_ev[i][4]);   /* 6 konverzi = 6 argumentu */
-        if (m > (int)sizeof(e3b) - 1) m = (int)sizeof(e3b) - 1;
-        f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, e3b, (size_t)m); FIO_CloseFile(f); } }
+    {   static char tmb[900];   /* FX446 TTLM */
+        int m = snprintf(tmb, sizeof(tmb), "  FX446 TTLM 1x3: snimku %d | dalsi STOP behem TTL: ne %d (chyb %d), ano %d (chyb %d) | STOP listu s bezicim TTL %d\n"
+                         "  FX446 hist start TTL-STOP po 2 ms: %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d\n"
+                         "  FX446 hist delka TTL po 2 ms: %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d\n",
+                         (int)tm_all, (int)(tm_tab[0][0] + tm_tab[0][1]), (int)tm_tab[0][1], (int)(tm_tab[1][0] + tm_tab[1][1]), (int)tm_tab[1][1], (int)tm_run,
+                         (int)tm_hs[0], (int)tm_hs[1], (int)tm_hs[2], (int)tm_hs[3], (int)tm_hs[4], (int)tm_hs[5], (int)tm_hs[6], (int)tm_hs[7], (int)tm_hs[8], (int)tm_hs[9], (int)tm_hs[10], (int)tm_hs[11], (int)tm_hs[12], (int)tm_hs[13], (int)tm_hs[14], (int)tm_hs[15], (int)tm_hs[16], (int)tm_hs[17], (int)tm_hs[18], (int)tm_hs[19], (int)tm_hs[20], (int)tm_hs[21], (int)tm_hs[22], (int)tm_hs[23],
+                         (int)tm_hd[0], (int)tm_hd[1], (int)tm_hd[2], (int)tm_hd[3], (int)tm_hd[4], (int)tm_hd[5], (int)tm_hd[6], (int)tm_hd[7], (int)tm_hd[8], (int)tm_hd[9], (int)tm_hd[10], (int)tm_hd[11], (int)tm_hd[12], (int)tm_hd[13], (int)tm_hd[14], (int)tm_hd[15], (int)tm_hd[16], (int)tm_hd[17], (int)tm_hd[18], (int)tm_hd[19], (int)tm_hd[20], (int)tm_hd[21], (int)tm_hd[22], (int)tm_hd[23]);   /* 6 + 24 + 24 = 54 konverzi = 54 argumentu */
+        if (m > (int)sizeof(tmb) - 1) m = (int)sizeof(tmb) - 1;
+        f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, tmb, (size_t)m); FIO_CloseFile(f); } }
+    for (uint32_t i = 0; i < tm_evn && i < 8u; i++) {   /* FX446: prvnich 8 chyb komprese v 1x3 */
+        static char tme[140];
+        int m = snprintf(tme, sizeof(tme), "  FX446 chyba #%d: start %d us po STOP, delka %d us, dalsi STOP behem TTL %d (pocet %d), sz %d, snimek %d\n", (int)i, (int)tm_ev[i][0], (int)tm_ev[i][1], (int)tm_ev[i][2], (int)tm_ev[i][4], (int)tm_ev[i][3], (int)tm_ev[i][5]);   /* 7 konverzi = 7 argumentu */
+        if (m > (int)sizeof(tme) - 1) m = (int)sizeof(tme) - 1;
+        f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, tme, (size_t)m); FIO_CloseFile(f); } }
     {   static char h2[1100];   /* FX322; FX325 */
         int m = snprintf(h2, sizeof(h2), "  FX322 HW brana (klip ES2 %d, zapnuto %d): propusteno %d (stop vstupu komprese %d) | RD v propustenem: dobehl %d, > 6 ms %d, bezi ve STOP %d | TTL_Stop behem RD %d / po RD %d | RD po terminu %d, zaseknuty zrusen %d, vzorky:",
                          (int)(es2_act ? es2_clip : 0u), (int)r5_hwgon, (int)r5_hwgn, (int)r5_hwgw, (int)r5_hwgrd, (int)r5_hwgbad, (int)r5_hwghang, (int)r5_hwgsr, (int)r5_hwgsa, (int)r5h_n, (int)r5_rdstkn);   /* 11 konverzi = 11 argumentu */
