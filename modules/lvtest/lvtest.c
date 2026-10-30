@@ -122,11 +122,11 @@ static const tstep_t t1_steps[] = {
  * rodina x bit: 1x3 5.7K, 3x3 1080p, 1x1 3.3K 16:9 x 12/10/9/8 b — REC 4 s + kontrola ze souboru; posledni bit rodiny navic prehrani noveho klipu + LV. Matice je posledni (ASSERT mlv_lite.c:3131 muze beh ukoncit). */
 #define T2_BITREC(NM, B, CFG) { NM ": " B " REC 4 s + kontrola", { { A_BITS, CFG }, { A_REC, 4 }, { A_CHECK, 0 } } }
 #define T2_BITFAM(NM, W) \
-    { NM ": bity ⇒ 14 b, rezim + LV 8 s", { { A_BITS, 0 }, { A_MODE, W }, { A_LVMEAS, 8 } } }, \
+    { NM ": 14 b + rezim + LV 8 s", { { A_BITS, 0 }, { A_MODE, W }, { A_LVMEAS, 8 } } }, \
     T2_BITREC(NM, "12 b", 4), T2_BITREC(NM, "10 b", 3), T2_BITREC(NM, "9 b", 2), \
     T2_BITREC(NM, "8 b", 1), \
     { NM ": prehrani 8 b klipu + LV 10 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 10 } } }
-#define T2_BITS T2_BITFAM("bity 1x3 5.7K", 1), T2_BITFAM("bity 3x3 1080p", 2), T2_BITFAM("bity 1x1 3.3K 16:9", W11(0))
+#define T2_BITS T2_BITFAM("1x3 5.7K bity", 1), T2_BITFAM("3x3 1080p bity", 2), T2_BITFAM("1x1 3.3K 16:9", W11(0))   /* 1x1: jmeno kroku pred „:“ MUSI byt jmeno presetu crop_rec (ST_MODE; FX426 [M]: „bity 1x1 …“ = CHYBA „jmeno NESEDI“) */
 #define T2_BACK { "navrat puvodniho rezimu + LV 10 s",       { { A_BITS, 0 }, { A_MODE, 0 }, { A_LVMEAS, 10 } } }   /* T2v17: + zpet 14 b (Bit depth usera vraci bits_restore) */
 static const tstep_t t2_steps[] = {   /* T2 STABLE: vsechny rezimy Crop mood; plne: klid / REC / po REC / menu / prehravac / REC po prehrani */
     T2_ALL13,
