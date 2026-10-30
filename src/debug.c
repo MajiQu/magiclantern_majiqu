@@ -481,7 +481,9 @@ volatile int ml_assert_skipped = 0; /* z toho bez zapisu logu (REC / vypinani) *
  * user: Err70 nema nastat, restart zbytecny; test FX436 hlasky OK). Bezi v debug_loop_task (ne v GUI/prop hacku — pravidlo 4); selhavajici task jen nastavi
  * priznak (ml_fatal_request). Kresleni s casovym limitem na bmp_lock (selhavajici task ho muze drzet). Po vypinaci nic (pravidlo 1). */
 int ml_fatal_msg = 1;               /* hlaska misto NotifyBox s logem */
-volatile int ml_fatal_state = 0;    /* 0 nic, 1 pozadovano, 2 hlaska nakreslena */
+volatile int ml_fatal_state = 0;    /* 0 nic, 1 pozadovano, 2 hlaska nakreslena, 3 restart zadan */
+volatile int ml_fatal_restart_req = 0;   /* uzivatel stiskl SET v hlasce (gui.c handle_buttons) */
+extern volatile uint32_t ml_surv[4];     /* boot-hack.c: znacka pro test prestiti RAM pres restart */
 volatile int ml_fatal_drawn = 0;    /* kolikrat nakresleno */
 volatile int ml_fatal_nolock = 0;   /* kolikrat se nepovedlo ziskat bmp_lock */
 static uint32_t fatal_draw_t = 0;
@@ -503,12 +505,34 @@ static void ml_fatal_step(void)
         {
             bmp_on();
             bmp_printf(FONT(FONT_LARGE, COLOR_WHITE, COLOR_RED), 40, 140, " Error - restart required ");
-            bmp_printf(FONT(FONT_MED, COLOR_WHITE, COLOR_BLACK), 40, 190, " Switch the camera off and on. ");
+            if (RECORDING) bmp_printf(FONT(FONT_MED, COLOR_WHITE, COLOR_BLACK), 40, 190, " Switch the camera off and on. ");
+            else
+            {
+                bmp_printf(FONT(FONT_MED, COLOR_WHITE, COLOR_BLACK), 40, 190, " Press SET to restart the camera, ");
+                bmp_printf(FONT(FONT_MED, COLOR_WHITE, COLOR_BLACK), 40, 220, " or switch it off and on. ");
+            }
             ReleaseRecursiveLock(bmp_lock);
             ml_fatal_drawn++;
             if (ml_fatal_state < 2) ml_fatal_state = 2;
         }
         else ml_fatal_nolock++;
+    }
+    if (ml_fatal_restart_req)
+    {
+        ml_fatal_restart_req = 0;
+        if (!RECORDING && ml_fatal_state == 2)   /* za REC nikdy (rozepsany zapis na kartu); jen po nakreslene hlasce */
+        {
+            ml_fatal_state = 3;
+            ml_surv[0] = 0x4D4C5354; ml_surv[1] = ~0x4D4C5354u; ml_surv[2] = get_ms_clock(); ml_surv[3] = 0x438;   /* FX438: test prestiti RAM */
+            *(volatile uint32_t *)((uint32_t)&ml_surv[0] | 0x40000000) = ml_surv[0];   /* + pres necachovany alias */
+            *(volatile uint32_t *)((uint32_t)&ml_surv[1] | 0x40000000) = ml_surv[1];
+            *(volatile uint32_t *)((uint32_t)&ml_surv[2] | 0x40000000) = ml_surv[2];
+            *(volatile uint32_t *)((uint32_t)&ml_surv[3] | 0x40000000) = ml_surv[3];
+            extern void sync_caches(void);
+            sync_caches();   /* clean D-cache: znacka musi byt v RAM pred resetem */
+            int reboot = 0;
+            prop_request_change(PROP_REBOOT, &reboot, 4);
+        }
     }
 }
 

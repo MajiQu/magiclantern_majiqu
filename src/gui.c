@@ -73,6 +73,9 @@ static int handle_buttons(struct event * event)
     extern int ml_started;
     if (!ml_started) return 1;
 
+    /* lvfix FX438: pri fatalni hlasce SET = pozadavek na restart (jen priznak — pravidlo 4; restart provede debug task) */
+    extern volatile int ml_fatal_state, ml_fatal_restart_req;
+    if (ml_fatal_state >= 2 && event->param == BGMT_PRESS_SET) { ml_fatal_restart_req = 1; return 0; }
 
     if (handle_common_events_by_feature(event) == 0) return 0;
 
