@@ -489,6 +489,18 @@ volatile int ml_fatal_nolock = 0;   /* kolikrat se nepovedlo ziskat bmp_lock */
 static uint32_t fatal_draw_t = 0;
 extern uint8_t bmp_getpixel(int x, int y);
 static void fatal_center(int fnt, int y, const char *s) { bmp_printf(fnt, 360 - bmp_string_width(fnt, s) / 2, y, "%s", s); }
+/* FX443 (user): SET jako tlacitko (zaoblený bily ramecek jako u Canon tlacitek), veta „Press [SET] to restart the camera,“ vystredena */
+static void fatal_set_line(int fnt, int y)
+{
+    const char *a = "Press ", *k = "SET", *b = " to restart the camera,";
+    const int wa = bmp_string_width(fnt, a), wk = bmp_string_width(fnt, k) + 14, wb = bmp_string_width(fnt, b), h = fontspec_height(fnt) + 6;
+    const int x = 360 - (wa + wk + wb) / 2;
+    bmp_printf(fnt, x, y, "%s", a);
+    bmp_draw_rect_chamfer(COLOR_WHITE, x + wa - 1, y - 4, wk + 2, h + 2, 2, 0);
+    bmp_draw_rect_chamfer(COLOR_WHITE, x + wa, y - 3, wk, h, 1, 0);
+    bmp_printf(fnt, x + wa + 7, y, "%s", k);
+    bmp_printf(fnt, x + wa + wk, y, "%s", b);
+}
 
 void ml_fatal_request(void)
 {
@@ -516,8 +528,8 @@ static void ml_fatal_step(void)
             if (RECORDING) fatal_center(FONT(FONT_MED, COLOR_WHITE, COLOR_BLACK), 200, "Switch the camera off and on.");
             else
             {
-                fatal_center(FONT(FONT_MED, COLOR_WHITE, COLOR_BLACK), 200, "Press SET to restart the camera,");
-                fatal_center(FONT(FONT_MED, COLOR_WHITE, COLOR_BLACK), 235, "or switch it off and on.");
+                fatal_set_line(FONT(FONT_MED, COLOR_WHITE, COLOR_BLACK), 205);
+                fatal_center(FONT(FONT_MED, COLOR_WHITE, COLOR_BLACK), 250, "or switch it off and on.");
             }
             ReleaseRecursiveLock(bmp_lock);
             ml_fatal_drawn++;
