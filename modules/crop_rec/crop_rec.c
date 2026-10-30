@@ -2517,7 +2517,7 @@ extern volatile uint32_t __attribute__((weak)) lvfix_pwr_ev;   /* lvfix: 1. udal
 /* PVS8 (30.10.2026, memory project_PVS8_reference_14bit): nahled 10/12 b za REC = nejblize 14 b referenci [M FX418]: Hivshd H tabulky Flat + rovnomerny zdvih cerne +8 (index 8)
  * ve vsech kanalech (R, B 100 %). Rozhodnuto ⇒ konstanty (ne menu, ne config); promenne zustavaji jen pro lvtest Preview sweep (crop_mood_pvset). */
 static volatile int cm_pblk = 8;
-static const int16_t pblk_tab[10] = { 0, -8, -16, -24, -32, -48, -64, 4, 8, 16 };   /* PBLK4 (agent F, PVSUM): zaporny krok = zelena ⇒ pridany male kladne 4 / 8 / 16 */   /* PBLK2: FX404 [M user] +96 ruzova, +288/+864 skoro bila, -96 zeleny saturovany ⇒ neutralni bod mezi 0 a -96 (WB po orezu cerne zesiluje R,B vic nez G) */
+static const int16_t pblk_tab[13] = { 0, -8, -16, -24, -32, -48, -64, 4, 8, 16, 24, 32, 48 };   /* PVM1: + 24 / 32 / 48 (8/9 b: zdvih podle bitove hloubky) */   /* PBLK4 (agent F, PVSUM): zaporny krok = zelena ⇒ pridany male kladne 4 / 8 / 16 */   /* PBLK2: FX404 [M user] +96 ruzova, +288/+864 skoro bila, -96 zeleny saturovany ⇒ neutralni bod mezi 0 a -96 (WB po orezu cerne zesiluje R,B vic nez G) */
 static volatile int cm_hflat = 2;   /* HFLAT1 (2 = Flat): Hivshd H tabulky plochou (lvfix hflat_sed); jen volba, vlastni zasah je v lvfix */
 int crop_mood_hflat(void) { return cm_hflat; }
 static volatile int cm_pblr = 0;   /* PBLK3: sila kroku v kanalu R (ch0 = C0F37AE0) v % kroku G: index do pblk_pct */
@@ -2526,13 +2526,13 @@ static const int8_t pblk_pct[4] = { 100, 66, 33, 0 };
 void crop_mood_pvset(int hf, int pk, int pr, int pb) { cm_hflat = hf; cm_pblk = pk; cm_pblr = pr; cm_pblb = pb; }   /* PVS1: lvtest Preview sweep — nastaveni promennych bez menu */
 void crop_mood_pvget(int *o) { o[0] = cm_hflat; o[1] = cm_pblk; o[2] = cm_pblr; o[3] = cm_pblb; }
 int crop_mood_pblrb(void) { return (pblk_pct[cm_pblr >= 0 && cm_pblr < 4 ? cm_pblr : 0] << 8) | pblk_pct[cm_pblb >= 0 && cm_pblb < 4 ? cm_pblb : 0]; }   /* export (weak) pro lvfix */
-int crop_mood_pblk(void) { return pblk_tab[cm_pblk >= 0 && cm_pblk < 10 ? cm_pblk : 0]; }   /* export (weak) pro KONFIG lvfix */
+int crop_mood_pblk(void) { return pblk_tab[cm_pblk >= 0 && cm_pblk < 13 ? cm_pblk : 0]; }   /* export (weak) pro KONFIG lvfix */
 volatile int crop_pblk_n = 0, crop_pblk_rst = 0;   /* zapisu za REC / navratu 0x7800 (lvfix BIT1) */
 static volatile int pblk_on = 0;
 static void FAST crop_pblk(void)
 {
     if (ml_shutdown_requested || (&lvfix_pwr_ev && lvfix_pwr_ev)) return;   /* po vypinaci nic */
-    const int act = is_5D3 && RECORDING && bitdepth && cm_pblk > 0 && cm_pblk < 10;
+    const int act = is_5D3 && RECORDING && bitdepth && cm_pblk > 0 && cm_pblk < 13;
     if (!act && !pblk_on) return;
     const int s = act ? pblk_tab[cm_pblk] : 0;   /* PBLK3 [M FX405 user]: rovnomerny posun vsech kanalu = zeleno-zluty tint sceny (orez nizkeho signalu R,B) ⇒ R/B zvlast v % kroku G (poradi AE0,AEC,AF8,B04 = R,G1,G2,B [O]) */
     const uint32_t v = (uint32_t)(0x7800 + s);

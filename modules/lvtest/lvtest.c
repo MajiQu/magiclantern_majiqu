@@ -1062,6 +1062,89 @@ static MENU_SELECT_FUNC(pv_run_sel)
     task_create("pv_sweep", 0x1c, 0x1000, pv_task, 0);
 }
 
+/* ── PVM1 (30.10.2026): Bit matrix — pro kazdou bitovou hloubku (12, 9, 8, 10 b + 14 b reference) JEDEN klip, behem nej se meni zdvih cerne (Preview black) za jizdy
+ * (krouzek crop_pblk bere cm_pblk kazdych 8 haku ⇒ efekt do ms; Hiv flat Flat zustava) a po 700 ms se meri LCD. Opakovani urovne 8 na konci = kontrola, ze zmena opravdu dosahne (hystereze/drift).
+ * ~100 s misto 14 klipu. Vystup ML/LOGS/PVMTXnn.TXT; radek BEST = uroven s nejmensim |dU|+|dV| proti 14 b referenci. */
+static const int8_t pm_idx[] = { 0, 7, 8, 9, 10, 11, 12, 8 };    /* indexy pblk_tab: 0, +4, +8, +16, +24, +32, +48, +8 (opakovani) */
+static const int8_t pm_val[] = { 0, 4, 8, 16, 24, 32, 48, 8 };
+#define PM_L ((int)sizeof(pm_idx))
+static const int8_t pm_bd[] = { 0, 4, 2, 1, 3, 0 };   /* bitdepth_cfg: 14 b ref, 12 b, 9 b, 8 b, 10 b, 14 b ref 2 */
+#define PM_N ((int)sizeof(pm_bd))
+static int pm_start_rec(void)
+{
+    for (int tr = 0; tr < 3 && !RECORDING; tr++) {
+        schedule_movie_start();
+        uint32_t t0 = (uint32_t)get_ms_clock(); while (!RECORDING && (uint32_t)get_ms_clock() - t0 < 10000u) msleep(100);
+        if (!RECORDING) msleep(3000);
+    }
+    return RECORDING;
+}
+static int pm_stop_rec(void)
+{
+    schedule_movie_end();
+    uint32_t t1 = (uint32_t)get_ms_clock(); while (RECORDING && (uint32_t)get_ms_clock() - t1 < 20000u) msleep(100);
+    msleep(2500);
+    return !RECORDING;
+}
+static void pm_meas(pvm_t *a)
+{
+    pvm_t m[3]; for (int k = 0; k < 3; k++) { pv_measure(&m[k]); msleep(120); }
+    a->y = (m[0].y + m[1].y + m[2].y) / 3; a->u = (m[0].u + m[1].u + m[2].u) / 3; a->v = (m[0].v + m[1].v + m[2].v) / 3;
+    a->uL = (m[0].uL + m[1].uL + m[2].uL) / 3; a->vL = (m[0].vL + m[1].vL + m[2].vL) / 3; a->uR = (m[0].uR + m[1].uR + m[2].uR) / 3; a->vR = (m[0].vR + m[1].vR + m[2].vR) / 3;
+    a->sy = (m[0].sy + m[1].sy + m[2].sy) / 3; a->su = (m[0].su + m[1].su + m[2].su) / 3; a->sv = (m[0].sv + m[1].sv + m[2].sv) / 3;
+}
+static void pm_task(void *unused)
+{
+    int sv[4] = { 0, 0, 0, 0 };
+    if (crop_mood_pvget) crop_mood_pvget(sv);
+    const int bd0 = crop_mood_bitget ? crop_mood_bitget() : -1;
+    pv_bn = 0;
+    for (int q = 0; q < 100; q++) { snprintf(pv_fn, sizeof(pv_fn), "ML/LOGS/PVMTX%02d.TXT", q); if (!is_file(pv_fn)) break; }
+    const uint32_t tstart = (uint32_t)get_ms_clock();
+    pv_app("%s %s: Bit matrix — bity 14(ref) 12 9 8 10 14(ref2); v kazdem klipu zdvih cerne G %d/%d/%d/%d/%d/%d/%d/%d (jednotky registru, R=B=100 %%, Flat) mezi merenimi 700 ms (Y U V; L/R tretiny; str = pruhy x100)\n", pv_fn + 8, LVTEST_BUILD, pm_val[0], pm_val[1], pm_val[2], pm_val[3], pm_val[4], pm_val[5], pm_val[6], pm_val[7]);
+    pv_app("start bitdepth_cfg %d | raw_iso %d | ulozeno: hflat %d pblk %d pblr %d pblb %d\n", bd0, (int)lens_info.raw_iso, sv[0], sv[1], sv[2], sv[3]);
+    int ok = 1;
+    pvm_t ref[2]; memset(ref, 0, sizeof(ref)); int nref = 0;
+    static pvm_t res[PM_L];
+    if (!crop_mood_bitset || !crop_mood_bitget || !crop_mood_pvset) { pv_app("CHYBI export crop_rec (bitset/bitget/pvset)\n"); ok = 0; }
+    for (int b = 0; b < PM_N && ok && pv_run; b++) {
+        const int cfg = pm_bd[b];
+        bmp_printf(FONT_MED, 30, 40, "PM %d/%d bd %d            ", b + 1, PM_N, cfg);
+        crop_mood_bitset(cfg); crop_mood_pvset(2, 0, 0, 0); msleep(3500);
+        if (!pm_start_rec()) { pv_app("bd %d: REC NEZACAL\n", cfg); ok = 0; break; }
+        msleep(2200);
+        const int nl = cfg ? PM_L : 1;   /* 14 b: zdvih se nepouzije ⇒ jedno mereni */
+        for (int l = 0; l < nl; l++) {
+            crop_mood_pvset(2, pm_idx[l], 0, 0); msleep(700);
+            pvm_t a; pm_meas(&a); res[l] = a;
+            pv_app("bd %d (%s) G+%d | Y %d U %d V %d | L U %d V %d | R U %d V %d | str U %d V %d\n", bitdepth, cfg ? "navrh" : "14 b REF", cfg ? pm_val[l] : 0, a.y, a.u, a.v, a.uL, a.vL, a.uR, a.vR, a.su, a.sv);
+            if (!cfg && nref < 2) ref[nref++] = a;
+        }
+        const int tear = lvfix_rs_tear ? lvfix_rs_tear() : -1;
+        pv_app("  klip bd %d: roztrzenych %d%s\n", cfg, tear, tear > 8 ? " NEPLATNE (opakovat)" : "");
+        if (cfg && nref) {   /* nejlepsi uroven proti 1. referenci (14 b na zacatku) */
+            int best = 0, bs = 1 << 30; for (int l = 0; l < PM_L - 1; l++) { const int du = res[l].u - ref[0].u, dv = res[l].v - ref[0].v, d = (du < 0 ? -du : du) + (dv < 0 ? -dv : dv); if (d < bs) { bs = d; best = l; } }
+            pv_app("  BEST bd %d: G+%d |dU|+|dV| = %d (Y %d proti ref %d; pruhy U %d V %d proti ref %d %d)\n", cfg, pm_val[best], bs, res[best].y, ref[0].y, res[best].su, res[best].sv, ref[0].su, ref[0].sv);
+        }
+        if (!pm_stop_rec()) { pv_app("REC se nezastavil\n"); ok = 0; break; }
+        if (b % 2) pv_flush();
+    }
+    if (crop_mood_bitset && bd0 >= 0) crop_mood_bitset(bd0);
+    if (crop_mood_pvset) crop_mood_pvset(sv[0], sv[1], sv[2], sv[3]);
+    pv_app("HOTOVO%s za %d s (nastaveni vracena)\n", ok ? "" : " — PRERUSENO", (int)(((uint32_t)get_ms_clock() - tstart) / 1000u));
+    msleep(3000); pv_flush();
+    bmp_printf(FONT_MED, 30, 40, "PM %s — %s            ", ok ? "DONE" : "STOP", pv_fn);
+    NotifyBox(8000, "Bit matrix %s\n%s", ok ? "done" : "STOPPED", pv_fn); beep_times(ok ? 1 : 3);
+    pv_run = 0;
+}
+static MENU_SELECT_FUNC(pm_run_sel)
+{
+    if (RECORDING || pv_run || !crop_mood_pvset || !crop_mood_bitset) return;
+    if (!LF) LF = &lvfix_get_api ? lvfix_get_api(LVFIX_API_VER) : 0;
+    pv_run = 1; gui_stop_menu();
+    task_create("pm_matrix", 0x1c, 0x1000, pm_task, 0);
+}
+
 /* ── menu ── */
 static int t0_attach(void)   /* poradi initu modulu neni dane ⇒ pripojit i pozdeji (pri spusteni testu) */
 {
@@ -1115,6 +1198,9 @@ static struct menu_entry lvtest_menu[] = {
         { .name = "Preview sweep", .select = pv_run_sel,
           .help = "Tries 32 preview variants (Hiv H flat / Preview black / table phases) while recording 4 s each and measures the LCD colours + stripes.",
           .help2 = "Set 10 bit + ISO first. Run twice: lens cap on, then a scene. ~3 min each, 14 short clips. Log ML/LOGS/PVSUM.TXT (settings restored after)." },
+        { .name = "Bit matrix", .select = pm_run_sel,
+          .help = "Per bit depth (12, 9, 8, 10 + 14 bit reference) ONE clip; the preview black lift is stepped during recording and the LCD colour is measured.",
+          .help2 = "Point at the same scene as before, any current bit depth. ~2 min. Log ML/LOGS/PVMTXnn.TXT (settings restored after)." },
         { .name = "Rounds", .priv = &t0_rounds, .min = 1, .max = 3, .help = "How many times the whole sequence runs." },
         MENU_EOL } },
 };
