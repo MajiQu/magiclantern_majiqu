@@ -487,6 +487,8 @@ extern volatile uint32_t ml_surv[4];     /* boot-hack.c: znacka pro test prestit
 volatile int ml_fatal_drawn = 0;    /* kolikrat nakresleno */
 volatile int ml_fatal_nolock = 0;   /* kolikrat se nepovedlo ziskat bmp_lock */
 static uint32_t fatal_draw_t = 0;
+extern uint8_t bmp_getpixel(int x, int y);
+static void fatal_center(int fnt, int y, const char *s) { bmp_printf(fnt, 360 - bmp_string_width(fnt, s) / 2, y, "%s", s); }
 
 void ml_fatal_request(void)
 {
@@ -504,12 +506,14 @@ static void ml_fatal_step(void)
         if (bmp_lock && AcquireRecursiveLock(bmp_lock, 100) == 0)
         {
             bmp_on();
-            bmp_printf(FONT(FONT_LARGE, COLOR_WHITE, COLOR_RED), 40, 140, " Error - restart required ");
-            if (RECORDING) bmp_printf(FONT(FONT_MED, COLOR_WHITE, COLOR_BLACK), 40, 190, " Switch the camera off and on. ");
+            /* FX440 (user): cela obrazovka cerna, hlaska uprostred; plne cerne prekreslit jen poprve / kdyz nekdo prekreslil rohy */
+            if (!ml_fatal_drawn || bmp_getpixel(4, 4) != COLOR_BLACK || bmp_getpixel(715, 475) != COLOR_BLACK) bmp_fill(COLOR_BLACK, 0, 0, 720, 480);
+            fatal_center(FONT(FONT_LARGE, COLOR_RED, COLOR_BLACK), 140, "Error - restart required");
+            if (RECORDING) fatal_center(FONT(FONT_MED, COLOR_WHITE, COLOR_BLACK), 200, "Switch the camera off and on.");
             else
             {
-                bmp_printf(FONT(FONT_MED, COLOR_WHITE, COLOR_BLACK), 40, 190, " Press SET to restart the camera, ");
-                bmp_printf(FONT(FONT_MED, COLOR_WHITE, COLOR_BLACK), 40, 220, " or switch it off and on. ");
+                fatal_center(FONT(FONT_MED, COLOR_WHITE, COLOR_BLACK), 200, "Press SET to restart the camera,");
+                fatal_center(FONT(FONT_MED, COLOR_WHITE, COLOR_BLACK), 235, "or switch it off and on.");
             }
             ReleaseRecursiveLock(bmp_lock);
             ml_fatal_drawn++;
@@ -523,6 +527,13 @@ static void ml_fatal_step(void)
         if (!RECORDING && ml_fatal_state == 2)   /* za REC nikdy (rozepsany zapis na kartu); jen po nakreslene hlasce */
         {
             ml_fatal_state = 3;
+            if (bmp_lock && AcquireRecursiveLock(bmp_lock, 100) == 0)   /* FX440: „Restarting...“ uprostred cerne obrazovky (stejne misto jako po startu) */
+            {
+                bmp_fill(COLOR_BLACK, 0, 0, 720, 480);
+                fatal_center(FONT(FONT_LARGE, COLOR_WHITE, COLOR_BLACK), 190, "Restarting...");
+                ReleaseRecursiveLock(bmp_lock);
+                msleep(300);   /* ať je text pred resetem videt (debug task, ne GUI hacek) */
+            }
             ml_surv[0] = 0x4D4C5354; ml_surv[1] = ~0x4D4C5354u; ml_surv[2] = get_ms_clock(); ml_surv[3] = 0x438;   /* FX438: test prestiti RAM */
             *(volatile uint32_t *)((uint32_t)&ml_surv[0] | 0x40000000) = ml_surv[0];   /* + pres necachovany alias */
             *(volatile uint32_t *)((uint32_t)&ml_surv[1] | 0x40000000) = ml_surv[1];

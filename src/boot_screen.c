@@ -52,8 +52,20 @@ static void bs_center_bold(int fnt, int y, const char *s, uint8_t fg, int b)
     }
 }
 
+/* FX440: znacku zapise debug.c (ml_fatal_step) pred PROP_REBOOT, boot-hack.c zero_bss ji opise do ml_surv_prev; ml_surv se pri startu vynuluje ⇒ plati jen pro 1 start */
+int boot_warm_restart(void)
+{
+    extern volatile uint32_t ml_surv_prev[4];
+    return ml_surv_prev[0] == 0x4D4C5354u && ml_surv_prev[1] == ~0x4D4C5354u && ml_surv_prev[3] == 0x438u;
+}
+
 void boot_screen_title(void)
 {
+    if (boot_warm_restart())
+    {
+        bs_center(FONT(FONT_LARGE, COLOR_WHITE, COLOR_BLACK), 190, "Restarting...");   /* mimo kontrolni body hlidace lvfix (x 100/620 y 240, x 360 y 40/440) */
+        return;
+    }
     bs_center_bold(FONT(FONT_LARGE, COLOR_WHITE, COLOR_BLACK), 135, "Magic Lantern", COLOR_WHITE, 2);
     bs_center(FONT(FONT_MED, COLOR_YELLOW, COLOR_BLACK), 182, "THE KING IS BACK");
     bs_center(FONT(FONT_SMALL, COLOR_GRAY(60), COLOR_BLACK), 218, "v1.0 (5D3 1.2.3)");
@@ -71,7 +83,7 @@ int boot_screen_show(void)
         bmp_draw_to_idle(1);
         bmp_fill(COLOR_BLACK, 0, 0, 720, 480);
         boot_screen_title();
-        bs_center(FONT(FONT_MED, COLOR_YELLOW, COLOR_BLACK), BOOT_SCREEN_LD_Y, "Loading...");
+        if (!boot_warm_restart()) bs_center(FONT(FONT_MED, COLOR_YELLOW, COLOR_BLACK), BOOT_SCREEN_LD_Y, "Loading...");
         bmp_idle_copy(1, 0);
         bmp_draw_to_idle(0);
     )

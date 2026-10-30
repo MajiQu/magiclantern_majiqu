@@ -9680,7 +9680,9 @@ static const char *const intro_names2[] = { "Trammell Hudson  scrax  Miyake  pra
                                             "Maqs  Rafael Brune  Jarno Paananen  Vinicius Atique  GregoryO  Nicholas Sherlock",
                                             "ArcziPL  Alessandro Profiti  Andreas Kotes" };
 static volatile int intro_ph = 0; static volatile uint32_t intro_t0 = 0, intro_t2 = 0;
-static int intro_done(uint32_t now) { return (int32_t)(now - intro_t0) >= INTRO_MIN_MS; }
+extern int boot_warm_restart(void) __attribute__((weak));   /* FX440: jadro boot_screen.c */
+static int intro_warm(void) { return &boot_warm_restart && boot_warm_restart(); }   /* soft restart z fatalni hlasky: misto intra jen „Restarting...“, bez 2. faze a bez minimalni delky */
+static int intro_done(uint32_t now) { return intro_warm() || (int32_t)(now - intro_t0) >= INTRO_MIN_MS; }
 static void intro_center(int f, int y, const char *s) { bmp_printf(f, 360 - bmp_string_width(f, s) / 2, y, "%s", s); }
 static void bs_text(uint32_t now)
 {
@@ -9693,7 +9695,7 @@ static void bs_text(uint32_t now)
         intro_center(FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK), 318, "and the whole Magic Lantern community");
         intro_center(FONT(FONT_SMALL, COLOR_GRAY(60), COLOR_BLACK), 368, "by MajiQu & Claude Opus");   /* user 27.10.: autori buildu jako podpis pod podekovanim (ne na 1. strane) */
     }
-    ld_dots(FONT(FONT_MED, COLOR_YELLOW, COLOR_BLACK), LD_X(FONT(FONT_MED, COLOR_YELLOW, COLOR_BLACK), "Loading"), INTRO_LD_Y, "Loading", now);   /* PX5 */
+    if (!intro_warm()) ld_dots(FONT(FONT_MED, COLOR_YELLOW, COLOR_BLACK), LD_X(FONT(FONT_MED, COLOR_YELLOW, COLOR_BLACK), "Loading"), INTRO_LD_Y, "Loading", now);   /* PX5 */
 }
 int bmp_is_on(void); uint8_t bmp_getpixel(int x, int y);
 static volatile uint32_t bs_redraw_n = 0, bs_bmpon_n = 0;
@@ -9746,9 +9748,9 @@ static void bs_task(void *unused)   /* PL43: hlidac kazdych 25 ms — BMP vrstva
         int bad = 0; for (int k = 0; k < 8 && !bad; k++) if (bmp_getpixel(px[k][0], px[k][1]) != COLOR_BLACK) bad = 1;
         {   static int pl = -1, pp = -1; int l = lv ? 1 : 0, ps = LV_PAUSED ? 1 : 0; if (l != pl) { be_add(l ? 9 : 10); pl = l; } if (ps != pp) { if (pp >= 0) be_add(ps ? 11 : 12); pp = ps; } }
         if (bs_closing) { static int cl = 0; if (!cl) { cl = 1; BMP_LOCK( bmp_draw_to_idle(1); bmp_fill(COLOR_BLACK, 0, 0, 720, 480); bmp_idle_copy(1, 0); bmp_draw_to_idle(0); ) } msleep(25); continue; }   /* PL49: cista cerna bez textu */
-        if (!intro_ph && (int32_t)(now - intro_t0) >= INTRO_THANKS_MS) { intro_ph = 1; intro_t2 = now; lt = 0; BP_SNAP(0, intro_t0, now); }   /* INTRO: 2. faze ⇒ cele prekreslit */
+        if (!intro_ph && !intro_warm() && (int32_t)(now - intro_t0) >= INTRO_THANKS_MS) { intro_ph = 1; intro_t2 = now; lt = 0; BP_SNAP(0, intro_t0, now); }   /* INTRO: 2. faze ⇒ cele prekreslit */
         if (bad || !lt) { if (bad) be_add(7); BP_STEP(0, bs_draw(now)); lt = now; if (bad) bs_redraw_n++; }   /* PL48: jen kdyz je potreba (ne kazdych 500 ms) */
-        else {   /* jen text (spinner) */
+        else if (!intro_warm()) {   /* jen text (spinner) */
             BP_STEP(1, ld_dots(FONT(FONT_MED, COLOR_YELLOW, COLOR_BLACK), LD_X(FONT(FONT_MED, COLOR_YELLOW, COLOR_BLACK), "Loading"), INTRO_LD_Y, "Loading", now));   /* PX5 */
         }
         BP_STEP(2, msleep(25));
