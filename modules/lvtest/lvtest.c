@@ -645,18 +645,9 @@ static void osd_draw(uint32_t now)   /* T2v11 */
     snprintf(p1, sizeof(p1), "%s", l1); snprintf(p2, sizeof(p2), "%s", l2); t_last = now;
 }
 
-/* T2v21 (FX432): OSD se kresli z CBR_SHOOT_TASK (existujici uloha ML, ~kazdych 50–100 ms, omezeno na 500 ms) — FX431 [M]: vlastni uloha t0_osd nekreslila vubec (vykresleno 0 x v 83 krocich;
- * tabulka uloh 100–101/104 ⇒ task_create mohl selhat), tik lvplay (FX429) take ne; OSD test FX430 (uloha z menu, tabulka volna) ano. BMP vrstva je na zacatku vypnuta (osd_draw ji zapina). */
-static uint32_t osd_cb_n = 0;
-static unsigned int osd_cbr(unsigned int ctx)
-{
-    static uint32_t t = 0; const uint32_t now = (uint32_t)get_ms_clock();
-    if (!osd_t0 || now - t < 500u) return 0;
-    t = now; osd_cb_n++; osd_draw(now);
-    return 0;
-}
 static void t0_tick(uint32_t now)
 {
+    osd_draw(now);   /* T2v22: zpet z ticku lvplay jako ve v1zo (STABLE_10/11); FX426–432 nekreslily kvuli neuzavrenemu komentari u osd_t0 ve t_start */
     if (st == ST_OFF || st == ST_DONE) return;
     if (st != ST_ARM && st != ST_MENU && gui_menu_shown()) { t0_abort("menu otevreno", now); return; }
     {   static uint32_t nolv = 0;   /* T1b: po REC lvfix obnovi visici Shrek restartem LV (lv kratce 0) — T1 tim skoncil; prerusit az po 20 s bez LV */
@@ -724,7 +715,7 @@ static void t0_tick(uint32_t now)
                 if (fmb < need) { n_skip++; t0_log("KROK %d/%d %s ⇒ VYNECHANO (na karte jen %d MB, treba %d MB)\n", step_no(), t0_rounds * SC[sc].n, p->name, fmb, need); next_step(now); return; } } }
         snprintf(t0_stat, sizeof(t0_stat), "%s round %d step %d/%d: %s", SC[sc].tag, round_i + 1, step_i + 1, SC[sc].n, p->name);
         t0_log("KROK %d/%d %s (t=%d)\n", step_no(), t0_rounds * SC[sc].n, p->name, (int)now);
-        if (sc == 2) t0_log("   OSD: volani CBR %d, vykresleno %d x, preskoceno vypinac %d / bez LV %d / menu %d / displej vyp %d / za REC %d, BMP vypnuta (clear overlays) %d x, GD %s, BMP ted %s\n", (int)osd_cb_n, (int)osd_n, (int)osd_sk[0], (int)osd_sk[1], (int)osd_sk[2], (int)osd_sk[3], (int)osd_sk[4], (int)osd_bmpoff, get_global_draw() ? "ON" : "OFF", bmp_is_on() ? "ON" : "OFF");
+        if (sc == 2) t0_log("   OSD: osd_t0 %d, vykresleno %d x, preskoceno vypinac %d / bez LV %d / menu %d / displej vyp %d / za REC %d, BMP vypnuta (clear overlays) %d x, GD %s, BMP ted %s\n", (int)osd_t0, (int)osd_n, (int)osd_sk[0], (int)osd_sk[1], (int)osd_sk[2], (int)osd_sk[3], (int)osd_sk[4], (int)osd_bmpoff, get_global_draw() ? "ON" : "OFF", bmp_is_on() ? "ON" : "OFF");
         t0_flush();   /* T2v13: cas pro parovani s BOOTFIX t= */
         powersave_prohibit();   /* APO1: mlv_lite po REC povoli Auto power off ⇒ znovu zakazat */
         act_i = 0; seg_n = 0; step_bad = 0; step_warn = 0; tev_snap(tevS); go_idle(now); return; }
@@ -1347,7 +1338,7 @@ static void t_start(int which)
     if (which == 2 && !LF) { snprintf(t0_stat, sizeof(t0_stat), "needs lvfix (API v%d)", LVFIX_API_VER); return; }
     if (which == 2) { if (t2_part < 0 || t2_part >= T2P_N) t2_part = 0; SC[2].st = T2P[t2_part].st; SC[2].n = T2P[t2_part].n; }   /* T2v15: cast T2 */
     sc = which; snprintf(t0_stat, sizeof(t0_stat), "%s starting...", SC[sc].tag);
-    bd_user = -1; if (which == 2 && &crop_mood_bitget && &crop_mood_bitset) { bd_user = crop_mood_bitget(); if (bd_user != 0) crop_mood_bitset(0); }   /* T2v17: zaklad T2 vzdy 14 b (urcity stav), Bit depth usera se vrati
+    bd_user = -1; if (which == 2 && &crop_mood_bitget && &crop_mood_bitset) { bd_user = crop_mood_bitget(); if (bd_user != 0) crop_mood_bitset(0); }   /* T2v17: zaklad T2 vzdy 14 b (urcity stav), Bit depth usera se vrati */
     osd_t0 = (uint32_t)get_ms_clock() | 1u; osd_end = 0; osd_col = COLOR_YELLOW; rec_no = 0; rec_tot = 0; round_i = 0; step_i = 0; act_i = 0;   /* T2v11 OSD (krok z minuleho behu by ukazal 64/63) */
     t0_log_reset();   /* T2g: novy beh = novy soubor TnSUM (predchozi uz watcher odnesl, jinak se prepise) */
     go(ST_ARM, (uint32_t)get_ms_clock());
@@ -1414,10 +1405,6 @@ static unsigned int lvtest_deinit(void)
     if (tlog) { fio_free(tlog); tlog = 0; }
     return 0;
 }
-
-MODULE_CBRS_START()
-    MODULE_CBR(CBR_SHOOT_TASK, osd_cbr, 0)   /* T2v21: OSD stavu testu */
-MODULE_CBRS_END()
 
 MODULE_INFO_START()
     MODULE_INIT(lvtest_init)
