@@ -454,6 +454,7 @@ extern WEAK_FUNC(ret_0) int lvfix_gd_rect(int *x, int *y, int *w, int *h);
 extern int get_global_draw_setting(void);
 volatile uint32_t mlvl_gd[6] = { 0 };   /* FX299 pro log lvfix: [0] should_preview dotazu, [1] vraceno 0 hradlem, [2] Framing kresleno, [3] cropmarks z lvfix, [4] kill GD za REC, [5] Frozen LV vynechan */
 static volatile int __attribute__((used, section(".data"))) gd1_kill = 1;   /* FX299 paka: 0 = overlaye za REC jako FX298 (kill_gd jen z menu) */
+extern WEAK_FUNC(ret_0) int lvfix_e1_wait(void);   /* lvfix FX445 E1: pockat na START listu tohoto snimku (komprese mimo okno STOP→START) */
 extern WEAK_FUNC(ret_0) int lvfix_ttl_prio(void);   /* lvfix FX321: priorita compress_task od cekani na RD do TTL_Start (0 = beze zmeny) */
 extern WEAK_FUNC(ret_0) int lvfix_ttl_wait(uint32_t ms);   /* lvfix R4b1: protokol RD × TTL na read conn 1 */
 extern WEAK_FUNC(ret_0) int lvfix_c1_sync(uint32_t ms);    /* lvfix C1 (FX227): start TTL sondy podle RD a1 (A behem RD / B po RD) */
@@ -3109,6 +3110,7 @@ static void compress_task()
                 const int bp = lvfix_ttl_prio();   /* lvfix FX321: nad Evf jen do TTL_Start */
                 if (bp) { mlvl_cpb[4] = current_task->run_prio; if (!cprio_ctp(bp)) { cprio_up = 1; mlvl_cpb[0]++; mlvl_cpb[5] = current_task->run_prio; } }
                 lvfix_ttl_wait(8);   /* lvfix R4b1: za REC pockat na RD nahledu (dnes fiktivni 6 ms), termin 8 ms — nahravani ma prednost */
+                lvfix_e1_wait();   /* lvfix FX445 E1 (pred tc0: T_c ho nepocita) */
             }
             uint32_t tc0 = (uint32_t)get_us_clock();   /* lvfix R0: T_c */
             { int o = cli(); mlvl_ttl[0] = 1; mlvl_ttl[1] = tc0; sei(o); }   /* lvfix FX234: od ted je read conn 1 TTL (lvfix RD nepripoji) */

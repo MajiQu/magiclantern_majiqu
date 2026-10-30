@@ -4685,6 +4685,24 @@ static void hd_start_note(uint32_t *b)
     if (fr_on && fr_n > 0) win_close(t, fr_n - 1);   /* MOD61 */
     in_win = 0;   /* MOD64 */
 }
+/* FX445 E1 (30.10., research_2026_10_30_okno_1x3/SYNTEZA.md §4): komprese snimku (JP57 + EDMAC slurp) startuje uvnitr okna STOP→START a prodluzuje Canon cast o ~0,4 ms [M];
+ * 1x3 5.7K ma rezervu jen ~0,16 ms. compress_task (bezna uloha) pred TTL pocka na START listu tohoto snimku (strop E1_MAX_US). Jen zadna pocitani v hacich.
+ * e1_mode (.data): 0 vyp, 1 vzdy, 2 ABAB po klipu (lichy klip = E1 zap). Jen 1x3 mimo klip ES2. */
+#define E1_MAX_US 4000u
+volatile uint32_t e1_mode = 2;
+static volatile uint32_t e1_clip = 0, e1_seen = 0, e1_skip = 0, e1_wait = 0, e1_to = 0, e1_sum = 0, e1_max = 0;
+int lvfix_e1_wait(void)   /* mlv_lite compress_task pred kompresi; 0 = bez cekani / START uz byl, 1 = strop (komprese jede) */
+{
+    if (!e1_mode || !RECORDING || fx_pwr_ev || !hd_tstop || r5_keep || !lvfix_tgt13()) return 0;
+    e1_seen++;
+    if (e1_mode == 2 && !(e1_clip & 1u)) { e1_skip++; return 0; }
+    if ((int32_t)(hd_tstart - hd_tstop) >= 0) return 0;   /* START tohoto snimku uz probehl */
+    const uint32_t t0 = (uint32_t)get_us_clock(); uint32_t d = 0;
+    while ((int32_t)(hd_tstart - hd_tstop) < 0 && (d = (uint32_t)get_us_clock() - t0) < E1_MAX_US) { }
+    d = (uint32_t)get_us_clock() - t0; e1_wait++; e1_sum += d; if (d > e1_max) e1_max = d;
+    if ((int32_t)(hd_tstart - hd_tstop) < 0) { e1_to++; return 1; }
+    return 0;
+}
 /* ═══ MOD52 — TB SONDA PO TIMEOUTU (diagnosticky build, 1 beh) ═══════════════════════════
  * MOD51: abort ch4 -3 nezrusil (20→14), k+1 dal rows 0. Agent: AbortEDmac je ASYNCHRONNI (+0x34, dokonceni az
  * v preruseni) ⇒ prearm mlv_lite hned po abortu = zavod. Otazka: posledni ~25–45 r. snimku k jsou ZTRACENE,
@@ -12450,6 +12468,7 @@ static struct { uint32_t v, c, x5, r08, r14, r04, r3c, n0, t0, n2, t2; } p25r;
 static void __attribute__((noinline)) p25_rec(int ph)   /* rs1_cap (rl_task): REC start (0) / konec (2) — pocet a cas posledniho STOP listu (1x3 x1 sw_n / hd_tstop, 1x1 x5 r0_n / r0_tstop) */
 {
     if (ph == 0) {
+        e1_clip++;   /* FX445 E1: cislo klipu (ABAB) */
         memset(&p25r, 0, sizeof(p25r)); p25r.v = 1u; p25r.c = &crop_p25 ? (uint32_t)crop_p25 : 0u; p25r.x5 = (&crop_preset_index && crop_preset_index == 3 && lv_dispsize == 5) ? 1u : 0u;
         p25r.r08 = (uint32_t)shamem_read(0xC0F06008u); p25r.r14 = (uint32_t)shamem_read(0xC0F06014u); p25r.r04 = (uint32_t)shamem_read(0xC0F06804u); p25r.r3c = (uint32_t)shamem_read(0xC0F0713Cu);
         p25r.n0 = p25r.x5 ? r0_n : sw_n; p25r.t0 = p25r.x5 ? r0_tstop : hd_tstop;
@@ -12652,6 +12671,11 @@ static void r0_log(uint32_t now)   /* 1 radek po klipu 1x1 (rl_task, mimo REC a 
                          (int)r5_hws, (int)r5_hwsmax, (int)r5_hwr, (int)r5_hwl, (int)r5_hwlr, (int)l[0], l[0] ? (int)(l[1] / l[0]) : 0, (int)l[2], (int)l[3]);   /* 19 konverzi = 19 argumentu */
         if (m > (int)sizeof(p) - 1) m = (int)sizeof(p) - 1;
         f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, p, (size_t)m); FIO_CloseFile(f); } }
+    {   static char e1b[200];   /* FX445 E1 */
+        int m = snprintf(e1b, sizeof(e1b), "  FX445 E1 mode %d | klip %d | seen %d skip %d cekano %d (prum %d us, max %d) strop %d\n",
+                         (int)e1_mode, (int)e1_clip, (int)e1_seen, (int)e1_skip, (int)e1_wait, e1_wait ? (int)(e1_sum / e1_wait) : 0, (int)e1_max, (int)e1_to);   /* 8 konverzi = 8 argumentu */
+        if (m > (int)sizeof(e1b) - 1) m = (int)sizeof(e1b) - 1;
+        f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, e1b, (size_t)m); FIO_CloseFile(f); } }
     {   static char h2[1100];   /* FX322; FX325 */
         int m = snprintf(h2, sizeof(h2), "  FX322 HW brana (klip ES2 %d, zapnuto %d): propusteno %d (stop vstupu komprese %d) | RD v propustenem: dobehl %d, > 6 ms %d, bezi ve STOP %d | TTL_Stop behem RD %d / po RD %d | RD po terminu %d, zaseknuty zrusen %d, vzorky:",
                          (int)(es2_act ? es2_clip : 0u), (int)r5_hwgon, (int)r5_hwgn, (int)r5_hwgw, (int)r5_hwgrd, (int)r5_hwgbad, (int)r5_hwghang, (int)r5_hwgsr, (int)r5_hwgsa, (int)r5h_n, (int)r5_rdstkn);   /* 11 konverzi = 11 argumentu */
