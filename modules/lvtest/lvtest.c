@@ -235,7 +235,7 @@ static void bits_restore(void) { if (bd_user >= 0 && &crop_mood_bitset) { crop_m
  * zlute krok N/M + REC k/n + cas, rezim + akce; po konci 60 s zelene HOTOVO / cervene STOP. Jen BMP (mereni LCD cte YUV), kresli se max 1×/s nebo pri zmene. */
 #define OSD_Y  40   /* jako X5 autotest lvfix */
 #define OSD_LH 26   /* vyska radku FONT_MED (sans 23) + mezera; fontspec_height jadro neexportuje */
-static uint32_t osd_n = 0, osd_sk[4];   /* T2v18: kresleni OSD / preskoceno (vypinac, bez LV, menu, displej vyp) */
+static uint32_t osd_n = 0, osd_sk[5], osd_bmpoff = 0;   /* T2v18: kresleni OSD / preskoceno (vypinac, bez LV, menu, displej vyp) */
 static int rec_no = 0, rec_tot = 0;      /* REC spustenych / celkem v testu */
 static uint32_t osd_t0 = 0, osd_end = 0; static uint32_t osd_col = COLOR_YELLOW; static char osd_msg[80];
 static const char *mode_name(int w)
@@ -516,7 +516,7 @@ static void t0_final(uint32_t now)
                (int)ag_clips, (int)ag_part, (int)ag_dup, (int)ag_miss, (int)ag_cerr, ag_long[0] ? ag_long : "NEBYL");
         t0_log("   obraz LCD: odchylek metrik %d (jen INFO — prahy z tohoto behu), snimku na karte %d (ML/LOGS/T2R*L/M.YUV) | nahled za REC vynechal snimku %d (R5)\n", (int)ag_img, (int)ag_nsnap, (int)ag_pskip);
         t0_log("   volby zaznamu usera (mlv_lite Resolution / Aspect ratio): pred %d / %d, po %d / %d ⇒ %s\n", mlv_r0, mlv_a0, mr, ma, mok ? "vraceno" : "NEVRACENO (chyba testu)");
-        t0_log("   OSD stav na displeji: vykresleno %d x, preskoceno vypinac %d / bez LV %d / menu %d / displej vyp %d (kresli se pres bmp_printf y %d; GD %s)\n", (int)osd_n, (int)osd_sk[0], (int)osd_sk[1], (int)osd_sk[2], (int)osd_sk[3], OSD_Y, get_global_draw() ? "ON" : "OFF");
+        t0_log("   OSD stav na displeji: vykresleno %d x, preskoceno vypinac %d / bez LV %d / menu %d / displej vyp %d / za REC %d, BMP vypnuta %d x (kresli se pres bmp_printf y %d; GD %s)\n", (int)osd_n, (int)osd_sk[0], (int)osd_sk[1], (int)osd_sk[2], (int)osd_sk[3], (int)osd_sk[4], (int)osd_bmpoff, OSD_Y, get_global_draw() ? "ON" : "OFF");
         t0_log("   mimo T2 (PC tools/stable_check.py): 5x start bez padu + typ sezeni (BOOTFIX), ERR70 po vypnuti jen okem\n");
     }
     snprintf(t0_stat, sizeof(t0_stat), "%s done: %d OK, %d FAIL, %d skipped%s%s", SC[sc].tag, n_ok, n_fail, n_skip, sc == 2 ? " - " : "", sc == 2 ? vo : "");
@@ -610,6 +610,7 @@ static void osd_draw(uint32_t now)   /* T2v11 */
     if ((&lvfix_pwr_ev && lvfix_pwr_ev) || !lv || gui_menu_shown() || !display_is_on()) {   /* T2v18: citace proc se nekreslilo (user 30.10. „neukazuje se stav“) */
         if (&lvfix_pwr_ev && lvfix_pwr_ev) osd_sk[0]++; else if (!lv) osd_sk[1]++; else if (gui_menu_shown()) osd_sk[2]++; else osd_sk[3]++;
         return; }
+    if (RECORDING) { osd_sk[4]++; return; }   /* T2v19: za REC se nekresli (feedback_tester_stav_na_displeji: kresleni BMP za REC = ASSERT PL61 u x5at_osd) */
     static char l1[80], l2[80], p1[80], p2[80]; static uint32_t t_last = 0;
     if (osd_end) { snprintf(l1, sizeof(l1), "%s", osd_msg); l2[0] = 0; }
     else if (st == ST_FIN) { snprintf(l1, sizeof(l1), "%s finishing: waiting for the LCD check result", SC[sc].tag); l2[0] = 0; }   /* T2v16 */
@@ -637,6 +638,7 @@ static void osd_draw(uint32_t now)   /* T2v11 */
     const int n1 = bmp_string_width(f, l1), n2 = l2[0] ? bmp_string_width(f, l2) : 0;
     if (w1 > n1) bmp_fill(COLOR_BLACK, 10 + n1, OSD_Y, w1 - n1, OSD_LH);
     if (w2 > n2) bmp_fill(COLOR_BLACK, 10 + n2, OSD_Y + OSD_LH, w2 - n2, OSD_LH);
+    if (!bmp_is_on()) { osd_bmpoff++; bmp_on(); }   /* T2v19: ML „Clear overlays“ (Overlay) / powersave vypne BMP vrstvu ⇒ OSD testu je neviditelny; behem testu ji zapnout */
     osd_n++; bmp_printf(f, 10, OSD_Y, "%s", l1);
     if (l2[0]) bmp_printf(f, 10, OSD_Y + OSD_LH, "%s", l2);
     w1 = n1; w2 = n2;
@@ -712,7 +714,9 @@ static void t0_tick(uint32_t now)
                 const int fmb = get_free_space_32k(get_shooting_card()) / 32, need = 2000 + (rec_s >= 30 ? rec_s * REC_MB_S : 0);   /* T2v16: dlouhy REC ~110 MB/s */
                 if (fmb < need) { n_skip++; t0_log("KROK %d/%d %s ⇒ VYNECHANO (na karte jen %d MB, treba %d MB)\n", step_no(), t0_rounds * SC[sc].n, p->name, fmb, need); next_step(now); return; } } }
         snprintf(t0_stat, sizeof(t0_stat), "%s round %d step %d/%d: %s", SC[sc].tag, round_i + 1, step_i + 1, SC[sc].n, p->name);
-        t0_log("KROK %d/%d %s (t=%d)\n", step_no(), t0_rounds * SC[sc].n, p->name, (int)now); t0_flush();   /* T2v13: cas pro parovani s BOOTFIX t= */
+        t0_log("KROK %d/%d %s (t=%d)\n", step_no(), t0_rounds * SC[sc].n, p->name, (int)now);
+        if (sc == 2) t0_log("   OSD: vykresleno %d x, preskoceno vypinac %d / bez LV %d / menu %d / displej vyp %d / za REC %d, BMP vypnuta (clear overlays) %d x, GD %s, BMP ted %s\n", (int)osd_n, (int)osd_sk[0], (int)osd_sk[1], (int)osd_sk[2], (int)osd_sk[3], (int)osd_sk[4], (int)osd_bmpoff, get_global_draw() ? "ON" : "OFF", bmp_is_on() ? "ON" : "OFF");
+        t0_flush();   /* T2v13: cas pro parovani s BOOTFIX t= */
         powersave_prohibit();   /* APO1: mlv_lite po REC povoli Auto power off ⇒ znovu zakazat */
         act_i = 0; seg_n = 0; step_bad = 0; step_warn = 0; tev_snap(tevS); go_idle(now); return; }
     case ST_IDLE_WAIT:   /* prehravac pripraven IDLE_MS v kuse, pak akce */
