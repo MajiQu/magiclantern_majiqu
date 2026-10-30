@@ -3127,8 +3127,9 @@ static void compress_task()
              * unlikely to cause actual trouble - silence them for now */
             if (compressed_size < 0 && !RAW_IS_IDLE)
             {
+                /* lvfix FX434: zotavitelne — snimek se zmensi na prazdnou hlavicku (shrink_slot dole), REC jede dal; pocita mlvl_tc[14].
+                 * ASSERT(0) zbytecne psal ASSERTnn.LOG na kartu za REC (FIO z debug tasku) a ukazoval konzoli (TODO prod assert, user 30.10.) */
                 printf("Compression error %d at frame %d\n", compressed_size, frame_count-1);
-                ASSERT(0);
             }
 
             DeleteMemorySuite(outSuite);
