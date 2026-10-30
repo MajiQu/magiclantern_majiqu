@@ -4031,6 +4031,8 @@ static MENU_UPDATE_FUNC(cm_fps_update)
     if (!cm_mode) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Crop mood is OFF.");
 }
 static int cm_ui_bits = 0;
+void crop_mood_bitset(int cfg) { if ((unsigned)cfg < 5u) { bitdepth_cfg = cfg; cm_sync(); } }   /* PVS8: lvtest Preview sweep — referencni 14 b klip mezi variantami (jako menu Bit depth, plati od dalsiho REC) */
+int crop_mood_bitget(void) { return bitdepth_cfg; }
 static const int cm_b_ui2cfg[5] = { 0, 4, 3, 2, 1 };   /* FX200: menu 14/12/10/9/8 bit ↔ bitdepth_cfg 0 14, 1 8, 2 9, 3 10, 4 12 (mapovani je samo sobe inverzni) */
 static MENU_SELECT_FUNC(cm_bits_select)   /* FX200: drive ML menil bitdepth_cfg primo (pickbox 0..4 cisly) */
 {
