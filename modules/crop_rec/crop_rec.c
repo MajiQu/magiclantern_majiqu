@@ -2514,12 +2514,14 @@ extern volatile uint32_t __attribute__((weak)) lvfix_pwr_ev;   /* lvfix: 1. udal
  * Odecet cerne po barvach C0F37AE0/AEC/AF8/B04 = 0x7800 ve vsech 5 modovych listech LV [K ROM], modove listy za REC hakem neprochazeji ⇒ primy zapis EngDrvOutLV (vzor BLK12, crop_0815c)
  * jen za REC pri analog bit depth < 14 b; nad 0x7800 + Delta (jednotky registru neznamy: 1/16 nebo 1/512 LSB, rozhodne mereni), navrat na 0x7800 po REC; zapis 1. hak + kazdy 8., nic se necte;
  * po vypinaci nic (pravidlo 1). Zaznam RAW beze zmeny (odbocka C0F37014 = 0x10 je pred timto stupnem). Vychozi Off. */
-static CONFIG_INT("crop.pblk", cm_pblk, 0);
+/* PVS8 (30.10.2026, memory project_PVS8_reference_14bit): nahled 10/12 b za REC = nejblize 14 b referenci [M FX418]: Hivshd H tabulky Flat + rovnomerny zdvih cerne +8 (index 8)
+ * ve vsech kanalech (R, B 100 %). Rozhodnuto ⇒ konstanty (ne menu, ne config); promenne zustavaji jen pro lvtest Preview sweep (crop_mood_pvset). */
+static volatile int cm_pblk = 8;
 static const int16_t pblk_tab[10] = { 0, -8, -16, -24, -32, -48, -64, 4, 8, 16 };   /* PBLK4 (agent F, PVSUM): zaporny krok = zelena ⇒ pridany male kladne 4 / 8 / 16 */   /* PBLK2: FX404 [M user] +96 ruzova, +288/+864 skoro bila, -96 zeleny saturovany ⇒ neutralni bod mezi 0 a -96 (WB po orezu cerne zesiluje R,B vic nez G) */
-static CONFIG_INT("crop.hflat", cm_hflat, 0);   /* HFLAT1: Hivshd H tabulky plochou (lvfix hflat_sed); jen volba, vlastni zasah je v lvfix */
+static volatile int cm_hflat = 2;   /* HFLAT1 (2 = Flat): Hivshd H tabulky plochou (lvfix hflat_sed); jen volba, vlastni zasah je v lvfix */
 int crop_mood_hflat(void) { return cm_hflat; }
-static CONFIG_INT("crop.pblr", cm_pblr, 0);   /* PBLK3: sila kroku v kanalu R (ch0 = C0F37AE0) v % kroku G: index do pblk_pct */
-static CONFIG_INT("crop.pblb", cm_pblb, 0);   /* PBLK3: totez pro B (ch3 = C0F37B04) */
+static volatile int cm_pblr = 0;   /* PBLK3: sila kroku v kanalu R (ch0 = C0F37AE0) v % kroku G: index do pblk_pct */
+static volatile int cm_pblb = 0;   /* PBLK3: totez pro B (ch3 = C0F37B04) */
 static const int8_t pblk_pct[4] = { 100, 66, 33, 0 };
 void crop_mood_pvset(int hf, int pk, int pr, int pb) { cm_hflat = hf; cm_pblk = pk; cm_pblr = pr; cm_pblb = pb; }   /* PVS1: lvtest Preview sweep — nastaveni promennych bez menu */
 void crop_mood_pvget(int *o) { o[0] = cm_hflat; o[1] = cm_pblk; o[2] = cm_pblr; o[3] = cm_pblb; }
@@ -4170,18 +4172,6 @@ static struct menu_entry cm_menu[] =
             { .name = "Preview boost", .priv = &cm_pdec, .max = 3, .icon_type = IT_DICE, .choices = CHOICES("Auto", "-1 EV", "-2 EV", "-3 EV"),   /* PUSH1 */
               .help = "10/12 bit recording: live preview gain while recording. Lower = fewer vertical stripes, darker preview.",
               .help2 = "Preview only, the recorded RAW is not affected. Auto = full gain (default)." },
-            { .name = "Preview black", .priv = &cm_pblk, .max = 9, .icon_type = IT_DICE, .choices = CHOICES("Off", "-8", "-16", "-24", "-32", "-48", "-64", "+4", "+8", "+16"),   /* PBLK1; PBLK2: jemna rada zapornych */
-              .help = "TEST 10/12 bit recording: lowers the black level of the live preview by a few units (fine steps). May hide the vertical stripes and neutralise the purple black without darkening the picture.",
-              .help2 = "Preview only, the recorded RAW is not affected. Too low = green tint. Find the first step with neutral black." },
-            { .name = "Hiv H flat", .priv = &cm_hflat, .max = 2, .icon_type = IT_DICE, .choices = CHOICES("OFF", "Smooth", "Flat"),   /* HFLAT1; HFLAT3: Smooth = jen jemny detail pryc */
-              .help = "TEST 10/12 bit recording: replaces the fine detail of the horizontal shading table of the live preview (Smooth) or the whole table (Flat). Stripes should disappear.",
-              .help2 = "Preview only, the recorded RAW is not affected. Slight loss of lens shading in the preview corners." },
-            { .name = "Preview black R", .priv = &cm_pblr, .max = 3, .icon_type = IT_DICE, .choices = CHOICES("100%", "66%", "33%", "0%"),   /* PBLK3 */
-              .help = "TEST: red channel share of the Preview black step (lower = less red/yellow cast in the scene).",
-              .help2 = "Preview only. Applies only while recording 10/12 bit with Preview black set." },
-            { .name = "Preview black B", .priv = &cm_pblb, .max = 3, .icon_type = IT_DICE, .choices = CHOICES("100%", "66%", "33%", "0%"),   /* PBLK3 */
-              .help = "TEST: blue channel share of the Preview black step (lower = less yellow cast in the scene).",
-              .help2 = "Preview only. Applies only while recording 10/12 bit with Preview black set." },
             { .name = "Dual ISO",     .priv = &cm_ui_diso, .max = 3, .select = cm_diso_select, .update = cm_diso_update, .icon_type = IT_DICE,   /* FX201: jedna polozka */
               .choices = CHOICES("OFF", "Clean preview", "Always dual", "Stock"),
               .help = "Dual ISO (alternate ISO every 2 rows). Clean preview: one ISO in LiveView, dual only while recording.",
@@ -5453,10 +5443,6 @@ MODULE_CONFIG(cm_25p)   /* P25 */
 MODULE_CONFIG(cm_hfr)   /* HFR1 */
 MODULE_CONFIG(cm_legacy)   /* LEG1 */
 MODULE_CONFIG(cm_pdec)   /* PUSH1 */
-MODULE_CONFIG(cm_pblk)   /* PBLK1 */
-MODULE_CONFIG(cm_pblr)   /* PBLK3 */
-MODULE_CONFIG(cm_hflat)   /* HFLAT1 */
-MODULE_CONFIG(cm_pblb)   /* PBLK3 */
 MODULE_CONFIG(cm_bits)
 MODULE_CONFIG(cm_p11)
 MODULE_CONFIG(cm_fr)   /* FX175: oprava FX174 — bez registrace se Preview neukladalo do configu */
