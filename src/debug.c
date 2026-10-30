@@ -477,6 +477,55 @@ volatile int ml_assert_quiet = 1;
 volatile int ml_assert_cnt = 0;     /* kolik ML ASSERTu od startu */
 volatile int ml_assert_skipped = 0; /* z toho bez zapisu logu (REC / vypinani) */
 
+/* lvfix FX436: FATALNI chyba (Canon ASSERT = Err 70, TODO prod, user 30.10.): misto holeho logu hlaska "Restart required" a (volitelne) soft restart.
+ * Vsechno bezi v debug_loop_task (ne v GUI/prop hacku — pravidlo 4); selhavajici task jen nastavi priznak (ml_fatal_request).
+ * Hlaska: opakovane kresleni s casovym limitem na bmp_lock (selhavajici task ho muze drzet). Restart: az ~5 s po chybe, ne za REC (rozepsany zapis na kartu),
+ * ne po vypinaci (pravidlo 1), po dopsani CRASH logu (crash_log_step bezi ve stejnem tasku pred restartem). Runtime promenne (menu Debug), vychozi: hlaska ANO, restart NE. */
+int ml_fatal_msg = 1;               /* hlaska misto NotifyBox s logem */
+int ml_fatal_restart = 0;           /* soft restart PROP_REBOOT */
+volatile int ml_fatal_state = 0;    /* 0 nic, 1 pozadovano, 2 hlaska nakreslena, 3 restart zadan */
+volatile int ml_fatal_drawn = 0;    /* kolikrat nakresleno */
+volatile int ml_fatal_nolock = 0;   /* kolikrat se nepovedlo ziskat bmp_lock */
+static uint32_t fatal_t0 = 0, fatal_draw_t = 0;
+
+void ml_fatal_request(void)
+{
+    if (ml_fatal_state) return;
+    fatal_t0 = get_ms_clock() | 1;
+    ml_fatal_state = 1;
+}
+
+static void ml_fatal_step(void)
+{
+    if (!ml_fatal_state || ml_shutdown_requested) return;     /* pravidlo 1: po vypinaci NIC */
+    const uint32_t now = get_ms_clock();
+    if (ml_fatal_msg && (!fatal_draw_t || now - fatal_draw_t >= 1000))
+    {
+        fatal_draw_t = now | 1;
+        if (bmp_lock && AcquireRecursiveLock(bmp_lock, 100) == 0)
+        {
+            bmp_on();
+            bmp_printf(FONT(FONT_LARGE, COLOR_WHITE, COLOR_RED), 40, 140, " Error - restart required ");
+            bmp_printf(FONT(FONT_MED, COLOR_WHITE, COLOR_BLACK), 40, 190, " %s ", ml_fatal_restart && !RECORDING ? "The camera restarts automatically." : "Switch the camera off and on.");
+            ReleaseRecursiveLock(bmp_lock);
+            ml_fatal_drawn++;
+            if (ml_fatal_state < 2) ml_fatal_state = 2;
+        }
+        else ml_fatal_nolock++;
+    }
+    if (ml_fatal_restart && ml_fatal_state < 3 && now - fatal_t0 >= 5000 && !RECORDING)
+    {
+        ml_fatal_state = 3;
+        int reboot = 0;
+        prop_request_change(PROP_REBOOT, &reboot, 4);
+    }
+}
+
+static void fatal_test_select(void * priv, int delta)
+{
+    ml_fatal_request();   /* jen priznak (menu task) — neprovolava Canon ASSERT */
+}
+
 static int core_dump_requested = 0;
 static int core_dump_req_from = 0;
 static int core_dump_req_size = 0;
@@ -528,7 +577,11 @@ static void save_crash_log()
 
     msleep(1000);
 
-    if (crash_log_requested == 1)
+    if (crash_log_requested == 1 && ml_fatal_msg)
+    {
+        /* FX436: misto NotifyBox s logem hlaska "Error - restart required" (ml_fatal_step) */
+    }
+    else if (crash_log_requested == 1)
     {
         NotifyBox(5000, "Crash detected - log file saved.\n"
                         "Pls send CRASH%02d.LOG to ML devs.\n"
@@ -638,7 +691,9 @@ debug_loop_task( void* unused ) // screenshot, draw_prop
         #endif
 
         #ifdef CONFIG_CRASH_LOG
+        ml_fatal_step();      /* FX436: hlaska co nejdriv (pred zapisem logu) */
         crash_log_step();
+        ml_fatal_step();      /* FX436: restart az po dopsani logu */
         #endif
 
         msleep(200);
@@ -897,6 +952,19 @@ static struct menu_entry debug_menus[] = {
         .help2  = "The screenshot will contain BMP and YUV overlays."
     },
     #endif
+    {
+        .name   = "Fatal error test",
+        .select = fatal_test_select,
+        .help   = "Simulates a fatal (Err 70) error: message, restart if enabled below.",
+        .help2  = "Does not call Canon's handler. Do not run during REC."
+    },
+    {
+        .name   = "Fatal auto-restart",
+        .priv   = &ml_fatal_restart,
+        .max    = 1,
+        .help   = "After a fatal error restart the camera by itself (~5 s), else only a message.",
+        .help2  = "Default OFF until tested. Not restarted during REC."
+    },
 /*    {
         .name = "Menu screenshots",
         .select     = (void (*)(void*,int))run_in_separate_task,

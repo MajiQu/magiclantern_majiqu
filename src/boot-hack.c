@@ -625,6 +625,8 @@ static int my_assert_handler(char* msg, char* file, int line, int arg4)
     );
     backtrace_getstr(assert_msg + len, sizeof(assert_msg) - len);
     request_crash_log(1);
+    extern void ml_fatal_request(void);
+    ml_fatal_request();   /* FX436: hlaska "Error - restart required" (+ volitelny soft restart), Canon ERR70 pokracuje */
     return old_assert_handler(msg, file, line, arg4);
 }
 
