@@ -2531,12 +2531,16 @@ static volatile int cm_praw = 0, cm_prr = 8, cm_prg = 8, cm_prg2 = 8, cm_prb = 8
 void crop_mood_pvraw(int en, int r, int g, int g2, int b) { cm_prr = r; cm_prg = g; cm_prg2 = g2; cm_prb = b; cm_praw = en; }   /* PVC2: G1 (AEC) a G2 (AF8) zvlast = pul jednotky zeleneho zdvihu */
 volatile int crop_pblk_n = 0, crop_pblk_rst = 0;   /* zapisu za REC / navratu 0x7800 (lvfix BIT1) */
 static volatile int pblk_on = 0;
+/* FX439: interval prepisu 0x7800 + zdvih: dosud kazdy 8. hak (maska 7). Hak se v okne STOP→START vola ~160× (kazde 8. = 4× EngDrvOutLV ⇒ ~20 davek/okno) a jakykoli kod
+ * v okne zdrzuje START (jedno CPU, nezavisle na tasku) ⇒ [M FX432/433, korelace] vsech 6 roztrzenych snimku uprostred klipu bylo v klipech s analog bity < 14 b, okno ~+150 µs.
+ * Reinit LV za REC vraci 0x7800 jen vyjimecne ⇒ staci prepis 1× za ~6 snimku; 1. zapis zustava hned (maska 1023). Runtime promenna (lvtest/ABAB), vychozi 1023; 7 = puvodni chovani. */
+volatile int crop_pblk_mask = 1023;
 static void FAST crop_pblk(void)
 {
     if (ml_shutdown_requested || (&lvfix_pwr_ev && lvfix_pwr_ev)) return;   /* po vypinaci nic */
     const int act = is_5D3 && RECORDING && bitdepth && (cm_praw || (cm_pblk > 0 && cm_pblk < 13));
     if (!act && !pblk_on) return;
-    if (act && pblk_on && (crop_pblk_n++ & 7)) return;   /* 1. zapis hned, pak kazdy 8. hak (reinit LV za REC vrati 0x7800); PROD2b: vypocet az po omezeni — hak bezi ~12 000×/s, delení pred navratem stala 11–27 roztrzenych snimku (FX424 PVMTX) */
+    if (act && pblk_on && (crop_pblk_n++ & crop_pblk_mask)) return;   /* 1. zapis hned, pak kazdy 8. hak (reinit LV za REC vrati 0x7800); PROD2b: vypocet az po omezeni — hak bezi ~12 000×/s, delení pred navratem stala 11–27 roztrzenych snimku (FX424 PVMTX) */
     const int s = act ? pblk_tab[cm_pblk] : 0;   /* PBLK3 [M FX405 user]: rovnomerny posun vsech kanalu = zeleno-zluty tint sceny (orez nizkeho signalu R,B) ⇒ R/B zvlast v % kroku G (poradi AE0,AEC,AF8,B04 = R,G1,G2,B [O]) */
     const int pr = act && cm_praw;   /* PVC1 */
     const uint32_t v = (uint32_t)(0x7800 + (pr ? cm_prg : s));
