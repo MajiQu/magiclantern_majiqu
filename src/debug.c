@@ -493,11 +493,11 @@ static void fatal_center(int fnt, int y, const char *s) { bmp_printf(fnt, 360 - 
 static void fatal_set_line(int fnt, int y)
 {
     const char *a = "Press ", *k = "SET", *b = " to restart the camera,";
-    const int wa = bmp_string_width(fnt, a), wk = bmp_string_width(fnt, k) + 14, wb = bmp_string_width(fnt, b), h = fontspec_height(fnt) + 6;
+    const int wa = bmp_string_width(fnt, a), wk = bmp_string_width(fnt, k) + 14, wb = bmp_string_width(fnt, b), h = fontspec_height(fnt) + 12;   /* FX444 (user): shora i zdola o 3 px vic mista kolem textu */
     const int x = 360 - (wa + wk + wb) / 2;
     bmp_printf(fnt, x, y, "%s", a);
-    bmp_draw_rect_chamfer(COLOR_WHITE, x + wa - 1, y - 4, wk + 2, h + 2, 2, 0);
-    bmp_draw_rect_chamfer(COLOR_WHITE, x + wa, y - 3, wk, h, 1, 0);
+    bmp_draw_rect_chamfer(COLOR_WHITE, x + wa - 1, y - 7, wk + 2, h + 2, 2, 0);
+    bmp_draw_rect_chamfer(COLOR_WHITE, x + wa, y - 6, wk, h, 1, 0);
     bmp_printf(fnt, x + wa + 7, y, "%s", k);
     bmp_printf(fnt, x + wa + wk, y, "%s", b);
 }
@@ -529,7 +529,7 @@ static void ml_fatal_step(void)
             else
             {
                 fatal_set_line(FONT(FONT_MED, COLOR_WHITE, COLOR_BLACK), 205);
-                fatal_center(FONT(FONT_MED, COLOR_WHITE, COLOR_BLACK), 250, "or switch it off and on.");
+                fatal_center(FONT(FONT_MED, COLOR_WHITE, COLOR_BLACK), 258, "or switch it off and on.");
             }
             ReleaseRecursiveLock(bmp_lock);
             ml_fatal_drawn++;
