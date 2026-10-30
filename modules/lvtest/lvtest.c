@@ -645,9 +645,16 @@ static void osd_draw(uint32_t now)   /* T2v11 */
     snprintf(p1, sizeof(p1), "%s", l1); snprintf(p2, sizeof(p2), "%s", l2); t_last = now;
 }
 
+/* T2v20 (FX431): OSD kresli vlastni docasna uloha po 500 ms (jako OSD test FX430, kde se zluty text ukazal); drive z t0_tick (tick lvplay) — user 30.10. stav nebyl videt vubec,
+ * zatimco v OSD testu (uloha + bmp_printf kazdych 500 ms) ano. BMP vrstva byla na zacatku vypnuta (OSDTEST: BMP 0) ⇒ osd_draw ji zapina (bmp_on). */
+static volatile int osd_task_on = 0;
+static void osd_task(void *unused)
+{
+    while (osd_t0 && !(osd_end && (uint32_t)get_ms_clock() - osd_end > 60000u)) { osd_draw((uint32_t)get_ms_clock()); msleep(500); }
+    osd_task_on = 0;
+}
 static void t0_tick(uint32_t now)
 {
-    osd_draw(now);
     if (st == ST_OFF || st == ST_DONE) return;
     if (st != ST_ARM && st != ST_MENU && gui_menu_shown()) { t0_abort("menu otevreno", now); return; }
     {   static uint32_t nolv = 0;   /* T1b: po REC lvfix obnovi visici Shrek restartem LV (lv kratce 0) — T1 tim skoncil; prerusit az po 20 s bez LV */
@@ -1342,6 +1349,7 @@ static void t_start(int which)
     osd_t0 = (uint32_t)get_ms_clock() | 1u; osd_end = 0; osd_col = COLOR_YELLOW; rec_no = 0; rec_tot = 0; round_i = 0; step_i = 0; act_i = 0;   /* T2v11 OSD (krok z minuleho behu by ukazal 64/63) */
     t0_log_reset();   /* T2g: novy beh = novy soubor TnSUM (predchozi uz watcher odnesl, jinak se prepise) */
     go(ST_ARM, (uint32_t)get_ms_clock());
+    if (!osd_task_on) { osd_task_on = 1; task_create("t0_osd", 0x1c, 0x1000, osd_task, 0); }   /* T2v20 */
     gui_stop_menu();
 }
 static MENU_SELECT_FUNC(t0_run_sel) { t_start(0); }
