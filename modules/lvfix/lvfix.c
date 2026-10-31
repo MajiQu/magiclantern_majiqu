@@ -13828,34 +13828,34 @@ static void bg_step(uint32_t now)
  * opakovani / 30 s v boot 2) ⇒ neni to latch pri bootu, BG1/restart nepomaha. Cil: souvisla casova rada PO SEKUNDACH, co se deje ve chvili prepnuti: okno STOP→START (max, PRUMER, pocet > 2,6 ms
  * a > 2,7 ms), pyramida/s, K1 (popcount historie preskoku ctx+0x2C), K3 (SSLT delta/s), teplota (raw efic_temp), priznaky (REC, menu, 1x3 klidne). Zadna paka, zadny hak navic
  * (okno: jen 2 scitani RAM v existujicim hd_start_note). Radky do BOOTFIX po 100 sekundach (jen kdyz ab1_okf), format ‚t_s:max/mean/o26/late/pyr/k1/k3/tmp/fl‘ (fl: 1 REC, 2 menu, 4 klidne 1x3, 8 dispsize 1). */
-#define TS_N 256
-#define TS_FL 100u
-typedef struct { uint32_t t; uint16_t om, mean; uint8_t o26, late, pyr, k1, k3, tmp, fl, pad; } ts_e;
-static ts_e ts_r[TS_N];
-static volatile uint32_t ts_n = 0, ts_d = 0, ts_li = 0, ts_lost = 0;
-static char ts_buf[5400];
-static inline uint8_t ts_c8(uint32_t v) { return (uint8_t)(v > 255u ? 255u : v); }
-static void ts_tick(uint32_t now)
+#define TSR_N 256
+#define TSR_FL 100u
+typedef struct { uint32_t t; uint16_t om, mean; uint8_t o26, late, pyr, k1, k3, tmp, fl, pad; } tsr_e;
+static tsr_e tsr_r[TSR_N];
+static volatile uint32_t tsr_n = 0, tsr_d = 0, tsr_li = 0, tsr_lost = 0;
+static char tsr_buf[5400];
+static inline uint8_t tsr_c8(uint32_t v) { return (uint8_t)(v > 255u ? 255u : v); }
+static void tsr_tick(uint32_t now)
 {
     if (!lvfix_dbgkit) return;
-    if (ow_i != ts_li) {
-        if (ts_li && lvfix_on && lv && !LV_PAUSED && !bs_active && !ps.on) {
-            const uint32_t k = (ow_i - 1u) & 15u; ts_e *e = &ts_r[ts_n % TS_N];
+    if (ow_i != tsr_li) {
+        if (tsr_li && lvfix_on && lv && !LV_PAUSED && !bs_active && !ps.on) {
+            const uint32_t k = (ow_i - 1u) & 15u; tsr_e *e = &tsr_r[tsr_n % TSR_N];
             uint32_t h = ab1_klast, pc = 0; while (h) { pc += h & 1u; h >>= 1; }
             e->t = now / 1000u; e->om = ow_r[k][0]; e->mean = (uint16_t)(ow_mean_last > 65535u ? 65535u : ow_mean_last);
-            e->o26 = ts_c8(ow_r[k][1]); e->late = ts_c8(ow_r[k][2]); e->pyr = ts_c8(ow_r[k][3]); e->k1 = ts_c8(pc); e->k3 = ts_c8(ab1_k3);
-            e->tmp = ts_c8((uint32_t)efic_temp);
+            e->o26 = tsr_c8(ow_r[k][1]); e->late = tsr_c8(ow_r[k][2]); e->pyr = tsr_c8(ow_r[k][3]); e->k1 = tsr_c8(pc); e->k3 = tsr_c8(ab1_k3);
+            e->tmp = tsr_c8((uint32_t)efic_temp);
             e->fl = (uint8_t)((RECORDING ? 1 : 0) | (gui_menu_shown() ? 2 : 0) | (ab1_okf() ? 4 : 0) | (lv_dispsize == 1 ? 8 : 0));
-            ts_n++; }
-        ts_li = ow_i; }
-    if (ts_n - ts_d > TS_N) { ts_lost += ts_n - ts_d - TS_N; ts_d = ts_n - TS_N; }
-    if (ts_n - ts_d >= TS_FL && ab1_okf()) {
+            tsr_n++; }
+        tsr_li = ow_i; }
+    if (tsr_n - tsr_d > TSR_N) { tsr_lost += tsr_n - tsr_d - TSR_N; tsr_d = tsr_n - TSR_N; }
+    if (tsr_n - tsr_d >= TSR_FL && ab1_okf()) {
         FILE *f = (FIO_CreateFileOrAppend)("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
-        int n = snprintf(ts_buf, sizeof(ts_buf), "t=%d TS1 %s | n %d (ztraceno %d) | t_s:okno_max/prumer/o26/late/pyr/k1/k3/tmp/fl:", (int)now, LVFIX_BUILD, (int)(ts_n - ts_d), (int)ts_lost);
-        for (uint32_t i = ts_d; i < ts_n && n < (int)sizeof(ts_buf) - 60; i++) { const ts_e *e = &ts_r[i % TS_N];
-            n += snprintf(ts_buf + n, sizeof(ts_buf) - n, " %d:%d/%d/%d/%d/%d/%d/%d/%d/%d", (int)e->t, (int)e->om, (int)e->mean, (int)e->o26, (int)e->late, (int)e->pyr, (int)e->k1, (int)e->k3, (int)e->tmp, (int)e->fl); }
-        n += snprintf(ts_buf + n, sizeof(ts_buf) - n, "\n");
-        FIO_WriteFile(f, ts_buf, n); FIO_CloseFile(f); ts_d = ts_n; }
+        int n = snprintf(tsr_buf, sizeof(tsr_buf), "t=%d TS1 %s | n %d (ztraceno %d) | t_s:okno_max/prumer/o26/late/pyr/k1/k3/tmp/fl:", (int)now, LVFIX_BUILD, (int)(tsr_n - tsr_d), (int)tsr_lost);
+        for (uint32_t i = tsr_d; i < tsr_n && n < (int)sizeof(tsr_buf) - 60; i++) { const tsr_e *e = &tsr_r[i % TSR_N];
+            n += snprintf(tsr_buf + n, sizeof(tsr_buf) - n, " %d:%d/%d/%d/%d/%d/%d/%d/%d/%d", (int)e->t, (int)e->om, (int)e->mean, (int)e->o26, (int)e->late, (int)e->pyr, (int)e->k1, (int)e->k3, (int)e->tmp, (int)e->fl); }
+        n += snprintf(tsr_buf + n, sizeof(tsr_buf) - n, "\n");
+        FIO_WriteFile(f, tsr_buf, n); FIO_CloseFile(f); tsr_d = tsr_n; }
 }
 static void ab1a_info(char *b, int n) { snprintf(b, n, "%s %d/%d", ab1a_on ? "RUN" : ab1a_res == 1 ? "DONE" : ab1a_res == 2 ? "STOP" : "idle", (int)ab1a_D, (int)ab1a_T); }
 static void ab1_step(uint32_t now)
@@ -14578,7 +14578,7 @@ static void rl_task(void *unused)
         ab1_step(now);   /* AB1: recon pomaleho sezeni (jen debug kit, pasivne) */
         ab1a_step(now); ab1a_draw(now);   /* AB1A: samocinna serie restartu */
         bg_step(now);   /* BG1: tezky boot ⇒ jeden mekky restart */
-        ts_tick(now);   /* TS1: casova rada po sekundach (jen debug kit, pasivne) */
+        tsr_tick(now);   /* TS1: casova rada po sekundach (jen debug kit, pasivne) */
         /* TEST hlidace (lvdbg Tests): 8 s po zapnuti prepinace, mimo menu. 1 = LVG1 injekce D1 (develop „< 1/2 celych“) na 3 s — cesta detekce → arbitr →
          * reinit → kontrola bez skutecne poruchy; jen az je hlidac naucen (wd_have). 2 = BETA8: C0F08184 (okno prepro) = nativ 0x525 do MMIO i stinu
          * (B1495: bez 08184 jen horni pulka) — R11: dnes ho do 0,2 s vrati FX5 (zapis zpet), hlidac nic. Prepinac se pak sam vypne. */
