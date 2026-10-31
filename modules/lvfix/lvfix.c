@@ -13779,6 +13779,49 @@ static void ab1a_draw(uint32_t now)   /* OSD stavu (anglicky): zlute bezi, zelen
     else if (ab1a_res == 1) bmp_printf(FONT(FONT_MED, COLOR_GREEN1, COLOR_BLACK), 20, 70, "AB1 AUTO DONE %d/%d - take the card out            ", (int)ab1a_D, (int)ab1a_T);
     else if (ab1a_res == 2 && (int32_t)(now - ab1a_msg_t) < 600000) bmp_printf(FONT(FONT_MED, COLOR_RED, COLOR_BLACK), 20, 70, "AB1 AUTO STOPPED: %s            ", ab1a_why);
 }
+/* BG1 (31.10.2026, produkt): hlidac TEZKEHO BOOTU. Zdroj: AB1/AB1A [M] — po rucnim vypnuti/zapnuti 3/10 tezkych bootu (pyramida 11–20 snimku/s trvale), po 20 MEKKYCH restartech
+ * (PROP_REBOOT z rl_task) 0/20 tezkych (Fisher ~0,03) ⇒ [hypotéza H_pwr] tezky stav vznika pri studenem zapnuti a mekky restart ho zrusi. Reinit LV ho NEopravi (B2: 15 reinitu ok 0).
+ * Spusteni: do 300 s od startu, nikdy nebylo REC, klidne zive 1x3 LV (ab1_okf), pyr_bad_s >= BG_SEC (>= 8 s po sobe pyr > PYR_REP_MAX). Pak ZAPSAT stav (ML/DATA/BOOTGRD.TXT "2"),
+ * 1,5 s pockat, znovu overit klid a PROP_REBOOT (jen z rl_task, pravidlo 4). Po NASEM restartu (stav "2" se pri startu prepise na "0") se uz NERESTARTUJE (zadna smycka); dalsi tezky stav jen log.
+ * Zapis na kartu jen ML/DATA (a jen pri restartu); log ML/LOGS/BOOTGRD.TXT jen s debug kitem. Hradlo bg_on = runtime volatile (vychozi 1). */
+#define BG_SEC 8u
+#define BG_UPTIME_MS 300000u
+static volatile int bg_on = 1;
+static volatile uint32_t bg_init = 0, bg_after = 0, bg_fired = 0, bg_rec = 0, bg_n = 0;
+static void bg_log(const char *s)
+{
+    if (!lvfix_dbgkit || !fio_ok()) return;
+    FILE *f = (FIO_CreateFileOrAppend)("ML/LOGS/BOOTGRD.TXT"); if (!f) return;
+    FIO_WriteFile(f, s, (int)strlen(s)); FIO_CloseFile(f);
+}
+static void bg_state(const char *v)
+{
+    if (!fio_ok()) return;
+    FIO_CreateDirectory("ML/DATA");
+    FILE *f = (FIO_CreateFile)("ML/DATA/BOOTGRD.TXT"); if (!f) return;
+    FIO_WriteFile(f, v, 2); FIO_CloseFile(f);
+}
+static void bg_step(uint32_t now)
+{
+    if (!bg_init) {   /* po startu: byl tohle NAS restart? */
+        if (bs_active || !fio_ok()) return;
+        bg_init = 1; char b[8]; memset(b, 0, sizeof(b));
+        if (read_file("ML/DATA/BOOTGRD.TXT", b, sizeof(b) - 1) > 0 && b[0] == '2') { bg_after = 1; bg_state("0\n"); char l[80]; snprintf(l, sizeof(l), "BG1 start po NASEM restartu | t=%d ms | %s\n", (int)now, LVFIX_BUILD); bg_log(l); }
+        return;
+    }
+    if (RECORDING) bg_rec = 1;
+    if (!bg_on || bg_fired || bg_rec || now > BG_UPTIME_MS || pyr_bad_s < BG_SEC || !ab1_okf()) return;
+    bg_fired = 1;
+    char l[120];
+    if (bg_after) { snprintf(l, sizeof(l), "BG1 TEZKY stav i po restartu (pyr %d/s, %d s) - uz zadny restart | t=%d ms | %s\n", (int)pyr_rep_s, (int)pyr_bad_s, (int)now, LVFIX_BUILD); bg_log(l); return; }
+    bg_n++;
+    snprintf(l, sizeof(l), "BG1 TEZKY boot (pyr %d/s, %d s po sobe) - mekky restart | t=%d ms | %s\n", (int)pyr_rep_s, (int)pyr_bad_s, (int)now, LVFIX_BUILD); bg_log(l);
+    bg_state("2\n");
+    bmp_printf(FONT(FONT_MED, COLOR_YELLOW, COLOR_BLACK), 20, 70, "Slow session - restarting...            ");
+    msleep(1500);
+    if (ab1_okf()) { int z = 0; prop_request_change(PROP_REBOOT, &z, 4); msleep(8000); }
+    bg_state("0\n"); bg_log("BG1 restart se neprovedl (zmena stavu) - zruseno\n");
+}
 static void ab1a_info(char *b, int n) { snprintf(b, n, "%s %d/%d", ab1a_on ? "RUN" : ab1a_res == 1 ? "DONE" : ab1a_res == 2 ? "STOP" : "idle", (int)ab1a_D, (int)ab1a_T); }
 static void ab1_step(uint32_t now)
 {
@@ -14499,6 +14542,7 @@ static void rl_task(void *unused)
         lvg_tick(now);   /* LVG1: kontrola 3 s po reinitu */
         ab1_step(now);   /* AB1: recon pomaleho sezeni (jen debug kit, pasivne) */
         ab1a_step(now); ab1a_draw(now);   /* AB1A: samocinna serie restartu */
+        bg_step(now);   /* BG1: tezky boot ⇒ jeden mekky restart */
         /* TEST hlidace (lvdbg Tests): 8 s po zapnuti prepinace, mimo menu. 1 = LVG1 injekce D1 (develop „< 1/2 celych“) na 3 s — cesta detekce → arbitr →
          * reinit → kontrola bez skutecne poruchy; jen az je hlidac naucen (wd_have). 2 = BETA8: C0F08184 (okno prepro) = nativ 0x525 do MMIO i stinu
          * (B1495: bez 08184 jen horni pulka) — R11: dnes ho do 0,2 s vrati FX5 (zapis zpet), hlidac nic. Prepinac se pak sam vypne. */
