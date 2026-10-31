@@ -4506,7 +4506,7 @@ static volatile uint32_t dv_s_full = 0, dv_s_part = 0, dv_s_drop = 0, dv_s_other
  * Rezim hlidace (jen hlidac; ostatni mechanismy jedou jako drive): 0 Auto = bez debug kitu (release) ON, s lvdbg Log-only (feedback 05.10.:
  * v dev chyby nemaskovat; zaroven zmerit prirozenou osu jevu pred zasahem), 1 OFF, 2 Log-only (detekce + log, bez reinitu), 3 ON.
  * Vse runtime .data (neuklada se, lvdbg persist 0) ⇒ po restartu fotaku vzdy vychozi. */
-static volatile int __attribute__((used, section(".data"))) lvg_mode = 0;
+static volatile int __attribute__((used, section(".data"))) lvg_mode = 3;   /* RC1: hlidac ON i s debug kitem (prod rozhodnuti 28.10. bod 7: obnova nahledu MUSI byt); 0 = Auto */
 static volatile uint32_t __attribute__((used, section(".data"))) lvg_gap_ms = 5000;   /* jiny zdroj nez posledni reinit (a hlidac vzdy) az po 5 s = tataz porucha se neopravuje 2× */
 static volatile uint32_t __attribute__((used, section(".data"))) lvg_max_min = 6;     /* strop reinitu / 60 s ze vsech zdroju (1..8; smycka) — dnes max bs 2 + LAD 3 nebo PR 3 */
 static volatile uint32_t __attribute__((used, section(".data"))) lvg_wd_max = 3;      /* hlidac: strop reinitu na LV sezeni (hrana lv 0→1 / zmena Crop mood) ⇒ GIVEUP */

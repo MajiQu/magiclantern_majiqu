@@ -145,6 +145,8 @@ extern int WEAK_FUNC(isoau) isoauto;
  * ⇒ odbocka 0x12 (digitalni zisk) nese cely snimek i nad heuristikou 2080 r. (FX165 [M] tentyz mechanismus v x5) */
 static int ldok0 = 0;
 extern int WEAK_FUNC(ldok0) lvfix_ld_ok;
+static int dbgkit0 = 0;
+extern int WEAK_FUNC(dbgkit0) lvfix_dbgkit;   /* RC1: diagnosticke logy jen s debug kitem (lvdbg); release nezapisuje */
 /* BPP1: 1x1 Crop mood (crop_rec) ⇒ fullsize_buffers[0] vzdy pro 14 b — lvfix O4 (RAW2) do nej slurpuje mimo REC v 14 b i pri formatu 12/10 b */
 static int cmnr0 = 0;
 extern int WEAK_FUNC(cmnr0) crop_cm_norec;
@@ -3819,7 +3821,7 @@ void raw_video_rec_task(uint32_t thread)
             rd_ok = raw_update_params();
             rd_n++;
         }
-        if (!rd_ok || rd_n > 1)
+        if ((!rd_ok || rd_n > 1) && lvfix_dbgkit)
         {
             FILE * f = FIO_CreateFileOrAppend("ML/LOGS/RAWDET.TXT");
             if (f)

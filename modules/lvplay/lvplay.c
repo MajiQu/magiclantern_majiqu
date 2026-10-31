@@ -64,7 +64,9 @@ static int hw_idle(void) { uint32_t a, st, left, br; hw_st(&a, &st, &left, &br);
 
 /* CL2: pojistka zapisu na kartu jako v lvfix (za REC a 6 s po klavese zaznamu nic) */
 static FILE *pl_fcreate(const char *p) { return (!lf || lf->fio_ok()) ? FIO_CreateFile(p) : 0; }
-static FILE *pl_fappend(const char *p) { return (!lf || lf->fio_ok()) ? FIO_CreateFileOrAppend(p) : 0; }
+extern volatile int __attribute__((weak)) lvfix_dbgkit;
+#define PL_DBGKIT (&lvfix_dbgkit && lvfix_dbgkit)   /* RC1: logy (append) jen s debug kitem; cache soubory (IDX/THM/PLREST) zustavaji */
+static FILE *pl_fappend(const char *p) { return (PL_DBGKIT && (!lf || lf->fio_ok())) ? FIO_CreateFileOrAppend(p) : 0; }
 /* PB9 (FX77, 10.10.): vsechny zapisy lvplay (vc. PLSHUT/PLWAIT/PLREST/THM/IDX) jdou timto makrem pres branu lvfix fio_ok — od FX77 i po vypinaci 0 */
 #define FIO_CreateFile(p)         pl_fcreate(p)
 #define FIO_CreateFileOrAppend(p) pl_fappend(p)
@@ -83,7 +85,7 @@ static char *pl_log = 0; static int ser_sn = 0;
 static int ser_idx = 0;
 static void ser_flush(void)
 {
-    if (!pl_log) return;
+    if (!pl_log || !PL_DBGKIT) return;
     char fn[32]; snprintf(fn, sizeof(fn), "ML/LOGS/P%02dSUM.TXT", ser_idx);
     FILE *f = FIO_CreateFile(fn); if (!f) return;
     FIO_WriteFile(f, pl_log, ser_sn); FIO_CloseFile(f);
@@ -3147,8 +3149,7 @@ static MENU_SELECT_FUNC(pl_play_sel)
     gui_stop_menu();
 }
 /* REL2a (28.10.) + MNU1: testovaci polozky (srovnavaci paky, CPU, A/B testy diody, SD takt) jen s debug kitem (lvdbg ⇒ lvfix_dbgkit); bez nej skryte = release. */
-extern volatile int __attribute__((weak)) lvfix_dbgkit;
-static MENU_UPDATE_FUNC(pl_dbg_upd) { entry->shidden = !(&lvfix_dbgkit && lvfix_dbgkit); }
+static MENU_UPDATE_FUNC(pl_dbg_upd) { entry->shidden = !PL_DBGKIT; }
 /* MNU2 (user 28.10.: „player menu je pro vyvoj, ne pro uzivatele; ukazat jen s explicitnim nastavenim, ne v Movie“): cele menu v Debug, jen s debug kitem.
  * Uzivatel prehrava tlacitkem PLAY (lvplay.playbtn vychozi 1 = MLV player) a galerie lupou — bez menu. */
 static MENU_UPDATE_FUNC(pl_top_upd) { pl_dbg_upd(entry, info); pl_menu_upd(entry, info); }

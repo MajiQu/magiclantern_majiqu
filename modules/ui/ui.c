@@ -33,6 +33,7 @@
 #include <tasks.h>
 #include "../lvfix/lvfix_api.h"   /* CL2 brana zapisu na kartu (fio_ok) */
 extern const struct lvfix_api *lvfix_get_api(int ver) __attribute__((weak));
+extern volatile int __attribute__((weak)) lvfix_dbgkit;   /* RC1: UI.TXT je diagnostika ⇒ jen s debug kitem (lvdbg) */
 
 #ifndef UI_BUILD
 #define UI_BUILD "dev"
@@ -145,7 +146,7 @@ static void ui_log(const char *what)
     /* Pravidlo 2 (R1 27.10.: driv primo FIO): zapis jen pres branu lvfix — fio_ok = ne za REC, ne 6 s po klavese zaznamu, ne po vypinaci.
      * Bez lvfix (nebo jina verze API) nic: UI.TXT je jen diagnostika. */
     const struct lvfix_api *lf = &lvfix_get_api ? lvfix_get_api(LVFIX_API_VER) : 0;
-    if (!lf || !lf->fio_ok()) return;
+    if (!lf || !lf->fio_ok() || !(&lvfix_dbgkit && lvfix_dbgkit)) return;
     FILE *f = FIO_CreateFileOrAppend("ML/LOGS/UI.TXT");
     if (f) { FIO_WriteFile(f, b, n); FIO_CloseFile(f); }
 }
