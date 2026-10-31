@@ -13639,6 +13639,61 @@ static void hd_log_step(uint32_t now)   /* z rl_task: 1× za epizodu, 5 s od zac
 }
 /* ═══ API PRO lvplay (prehravac MLV, samostatny modul od 05.10.) — lvfix_api.h ═══════════════════════════════════════════
  * Prehravac ridi sezeni pres tyto funkce; lvfix o nem vi jen pres ps (stav) a cl (tick, release, log). */
+/* AB1 (31.10.2026) — RECON „pomaleho Canon sezeni“ (typ B, research_2026_10_24_aabb): PASIVNI, 0 paka, jen za debug kitem (lvdbg). Canon STOP→START je v nekterych bootech o 0,15–0,35 ms
+ * pomalejsi (DMA beze zmeny), pricina neznama (H1 ISR, H2 uklohy/cache, H3 rozlozeni kodu v cache, H4 pamet). Kazdy vzorek (rl_task, mimo REC/menu/prehravac, po >= 6 s nepretrzitem LV,
+ * 15 s mezi vzorky, max 40/boot) zmeri: CPU smycku s cli (cista rychlost) a bez cli (+ISR = H1), cteni cached 4 kB (H2/H3), nekesovane (H4), 300 volani funkce modulu (H3) — 7 pokusu,
+ * min/med/max us; k tomu z poslednich plne zaznamenanych vterin LV: pyramida/s, okno max, sw, full, he, dl, fz, teplotu. Jednou otisk: adresy kodu/dat modulu (H3: ruzne mezi boty?), pamet. */
+static uint32_t ab1_buf[1024] __attribute__((aligned(32)));
+static volatile uint32_t ab1_sink = 0, ab1_n = 0, ab1_since = 0, ab1_last = 0, ab1_fp = 0;
+extern int efic_temp;
+extern const struct lvplay_tapi *lvplay_get_tapi(int ver) __attribute__((weak));
+static __attribute__((noinline)) uint32_t ab1_call(uint32_t x) { return x * 3u + (x >> 1); }
+static void ab1_stat(uint32_t *a, int n, int *mn, int *md, int *mx)
+{
+    for (int i = 1; i < n; i++) { uint32_t v = a[i]; int j = i - 1; while (j >= 0 && a[j] > v) { a[j + 1] = a[j]; j--; } a[j + 1] = v; }
+    *mn = (int)a[0]; *md = (int)a[n / 2]; *mx = (int)a[n - 1];
+}
+#define AB1_TR 7
+static void ab1_step(uint32_t now)
+{
+    if (!lvfix_dbgkit) return;
+    const int ok = lvfix_on && lv && !LV_PAUSED && lv_dispsize == 1 && !RECORDING && !gui_menu_shown() && !ps.on && !bs_active && !pr_state && !lb_ph && !FATAL_UP
+                   && !fx_pwr_ev && !ml_shutdown_requested && fio_ok();
+    if (!ok) { ab1_since = 0; return; }
+    if (!ab1_since) { ab1_since = now | 1u; return; }
+    if ((int32_t)(now - ab1_since) < 6000 || (ab1_last && (int32_t)(now - ab1_last) < 15000) || ab1_n >= 40u) return;
+    ab1_last = now | 1u;
+    uint32_t tc[AB1_TR], ti[AB1_TR], rc[AB1_TR], ru[AB1_TR], cl[AB1_TR];
+    for (int i = 0; i < 1024; i++) ab1_buf[i] = (uint32_t)i * 2654435761u;
+    for (int i = 0; i < AB1_TR; i++) {
+        uint32_t a, b, s = 0, v;
+        { int o = cli(); a = (uint32_t)get_us_clock(); for (v = 0; v < 12000u; v++) __asm__ volatile("nop"); b = (uint32_t)get_us_clock(); sei(o); tc[i] = b - a; }
+        a = (uint32_t)get_us_clock(); for (v = 0; v < 12000u; v++) __asm__ volatile("nop"); b = (uint32_t)get_us_clock(); ti[i] = b - a;
+        { int o = cli(); for (v = 0; v < 1024u; v++) s += ab1_buf[v]; a = (uint32_t)get_us_clock(); for (v = 0; v < 1024u; v++) s += ab1_buf[v]; b = (uint32_t)get_us_clock(); sei(o); rc[i] = b - a; }
+        { volatile uint32_t *u = (volatile uint32_t *)UNCACHEABLE(ab1_buf); int o = cli(); a = (uint32_t)get_us_clock(); for (v = 0; v < 256u; v++) s += u[v * 4u]; b = (uint32_t)get_us_clock(); sei(o); ru[i] = b - a; }
+        { int o = cli(); a = (uint32_t)get_us_clock(); for (v = 0; v < 300u; v++) s += ab1_call(v + s); b = (uint32_t)get_us_clock(); sei(o); cl[i] = b - a; }
+        ab1_sink += s;
+        msleep(2);
+    }
+    int a0, a1, a2, b0, b1, b2, c0, c1, c2, d0, d1, d2, e0, e1, e2;
+    ab1_stat(tc, AB1_TR, &a0, &a1, &a2); ab1_stat(ti, AB1_TR, &b0, &b1, &b2); ab1_stat(rc, AB1_TR, &c0, &c1, &c2); ab1_stat(ru, AB1_TR, &d0, &d1, &d2); ab1_stat(cl, AB1_TR, &e0, &e1, &e2);
+    int pyr = -1, lmx = -1, sw = -1, fl = -1, he = -1, dl = -1, fz = -1;
+    { const uint32_t hn = ht_n; if (hn >= 2u) { const ht_t *e = &ht[(hn - 2u) % HT_N]; pyr = e->s13; lmx = e->lmax; sw = e->sw; fl = e->full; he = e->he; dl = e->dl; fz = e->fz; } }
+    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
+    char b[460]; int n = 0;
+    if (!ab1_fp) {
+        ab1_fp = 1;
+        n += snprintf(b + n, sizeof(b) - n, "AB1 FP | lvfix kod %x data %x (offset 8k %x %x) | lvplay %x mlv_lite %x crop_rec %x | malloc %d alloc %d\n", (unsigned)(uint32_t)&ab1_call, (unsigned)(uint32_t)ab1_buf,
+                      (unsigned)((uint32_t)&ab1_call & 0x1FFFu), (unsigned)((uint32_t)ab1_buf & 0x1FFFu), &lvplay_get_tapi ? (unsigned)(uint32_t)&lvplay_get_tapi : 0u,
+                      &mlvl_ttl[0] ? (unsigned)(uint32_t)&mlvl_ttl[0] : 0u, &crop_preset_index ? (unsigned)(uint32_t)&crop_preset_index : 0u, GetFreeMemForMalloc(), GetFreeMemForAllocateMemory());
+        FIO_WriteFile(f, b, n); n = 0;
+    }
+    n += snprintf(b + n, sizeof(b) - n, "t=%d AB1 n %d 6804 %x | nop_cli %d/%d/%d nop_isr %d/%d/%d rd_cache %d/%d/%d rd_unc %d/%d/%d call300 %d/%d/%d us | temp raw %d C %d | s-1: pyr %d lmax %d sw %d full %d he %d dl %d fz %d\n",
+                  (int)now, (int)ab1_n, (unsigned)shamem_read(0xC0F06804u), a0, a1, a2, b0, b1, b2, c0, c1, c2, d0, d1, d2, e0, e1, e2, (int)efic_temp, (int)efic_temp * 60 / 100 - 65, pyr, lmx, sw, fl, he, dl, fz);
+    if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
+    FIO_WriteFile(f, b, n); FIO_CloseFile(f);
+    ab1_n++;
+}
 /* RC5 (user 31.10.): Canon focus box ma byt jako v originale; nema se ukazovat jen pri NASEM overlayi (intro, cerny kryt, zmena rozliseni / restart LV, hlaska) — pak se pere s nasim obrazem.
  * Pulka spouste se v tech stavech nepusti ke Canonu (box se nenakresli); ML menu a REC netknuto (menu box nema, v REC ho original nema). Jen priznak + citac (pravidlo 4). */
 volatile uint32_t lvfix_hs_blk = 0;
@@ -14312,6 +14367,7 @@ static void rl_task(void *unused)
         /* PL58: cb_step (diag + auto log CBARnn) vypnut — diagnostika hotova, zbytecna zatez LV */
         RLPH(13); { static uint32_t wt = 0, ws = 0; if (now - wt >= 200u) { wt = now; int sec = (now - ws >= 1000u); if (sec) ws = now; wd_step(now, sec); } }   /* BETA9: 5×/s */
         lvg_tick(now);   /* LVG1: kontrola 3 s po reinitu */
+        ab1_step(now);   /* AB1: recon pomaleho sezeni (jen debug kit, pasivne) */
         /* TEST hlidace (lvdbg Tests): 8 s po zapnuti prepinace, mimo menu. 1 = LVG1 injekce D1 (develop „< 1/2 celych“) na 3 s — cesta detekce → arbitr →
          * reinit → kontrola bez skutecne poruchy; jen az je hlidac naucen (wd_have). 2 = BETA8: C0F08184 (okno prepro) = nativ 0x525 do MMIO i stinu
          * (B1495: bez 08184 jen horni pulka) — R11: dnes ho do 0,2 s vrati FX5 (zapis zpet), hlidac nic. Prepinac se pak sam vypne. */
