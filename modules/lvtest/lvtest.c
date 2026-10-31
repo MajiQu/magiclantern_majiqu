@@ -67,6 +67,7 @@
 extern const struct lvplay_tapi *lvplay_get_tapi(int ver) __attribute__((weak));
 static const struct lvplay_tapi *T = 0;
 extern const struct lvfix_api *lvfix_get_api(int ver) __attribute__((weak));   /* T2: lv_sec, fire_mode (jen cteni) */
+extern volatile uint32_t __attribute__((weak)) lvfix_hs_blk;   /* RC5: kolikrat lvfix spolknul pulku spouste (nas overlay) */
 static const struct lvfix_api *LF = 0;
 extern int GetFreeMemForMalloc(void); extern int GetFreeMemForAllocateMemory(void);   /* T2d (FX76): pamet do logu (SD „File create error“ po FX74/75) */
 
@@ -528,6 +529,7 @@ static void t0_final(uint32_t now)
         t0_log("   obraz LCD: odchylek metrik %d (jen INFO — prahy z tohoto behu), snimku na karte %d (ML/LOGS/T2R*L/M.YUV) | nahled za REC vynechal snimku %d (R5)\n", (int)ag_img, (int)ag_nsnap, (int)ag_pskip);
         t0_log("   volby zaznamu usera (mlv_lite Resolution / Aspect ratio): pred %d / %d, po %d / %d ⇒ %s\n", mlv_r0, mlv_a0, mr, ma, mok ? "vraceno" : "NEVRACENO (chyba testu)");
         t0_log("   OSD stav na displeji: vykresleno %d x, preskoceno vypinac %d / bez LV %d / menu %d / displej vyp %d / za REC %d, BMP vypnuta %d x (kresli se pres bmp_printf y %d; GD %s)\n", (int)osd_n, (int)osd_sk[0], (int)osd_sk[1], (int)osd_sk[2], (int)osd_sk[3], (int)osd_sk[4], (int)osd_bmpoff, OSD_Y, get_global_draw() ? "ON" : "OFF");
+        t0_log("   RC5 focus box: pulka spouste spolknuta v nasem overlayi %d x\n", &lvfix_hs_blk ? (int)lvfix_hs_blk : -1);
         t0_log("   mimo T2 (PC tools/stable_check.py): 5x start bez padu + typ sezeni (BOOTFIX), ERR70 po vypnuti jen okem\n");
     }
     snprintf(t0_stat, sizeof(t0_stat), "%s done: %d OK, %d FAIL, %d skipped%s%s", SC[sc].tag, n_ok, n_fail, n_skip, sc == 2 ? " - " : "", sc == 2 ? vo : "");
