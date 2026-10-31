@@ -13679,11 +13679,111 @@ static void ab1_acc(uint32_t now)
     }
 }
 #define AB1_TR 7
+static int ab1_okf(void)   /* klidne zive 1x3 LV, nic nerozdelane, karta pripravena */
+{
+    return lvfix_on && lv && !LV_PAUSED && lv_dispsize == 1 && !RECORDING && !gui_menu_shown() && !ps.on && !bs_active && !pr_state && !lb_ph && !FATAL_UP
+           && !fx_pwr_ev && !ml_shutdown_requested && fio_ok();
+}
+/* AB1A (31.10., user: "10x restartu rucne je crazy — at se to meri samo"): SAMOCINNA SERIE. Polozka v lvdbg (Debug → 1x3 debug → Tests → "AB1 auto restarts": 5/10/15/20): kamera 120 s nerusene
+ * mericiho okna (AB1 vzorky), zapise souhrn startu do ML/LOGS/AB1AUTO.TXT, sama se mekce restartuje (PROP_REBOOT jako fatalni hlaska SET) a ve zbyvajicim pokracuje, na konci ukaze zelene DONE.
+ * Stav v ML/DATA/AB1AUTO.TXT "T <cil> D <hotovo> P <faze>"; faze 1 = bezi (po RUCNIM restartu / padu ⇒ serie se ZRUSI, nikdy neresetuje naslepo), 2 = restart zadan nami (jediny pripad pokracovani),
+ * 3 = zrusena, 0 = hotovo/vypnuto. Zrusi: jakakoli klavesa/menu/REC po zacatku okna, nepripravene 1x3 LV do 150 s, neocekavany start, polozka OFF. Restart jen z rl_task (ne z GUI/prop haku — pravidlo 4),
+ * jen kdyz ab1_okf() (zadne rozdelane FIO, ne REC, ne vypinani) a po 1,5 s od posledniho zapisu. Zapisy pres fio_ok(). Strop pocet startu = cil (nikdy nekonecna smycka). */
+static volatile int ab1a_sel = 0, ab1a_ap = 0, ab1a_res = 0;
+static volatile uint32_t ab1a_on = 0, ab1a_T = 0, ab1a_D = 0, ab1a_t0 = 0, ab1a_since = 0, ab1a_armed = 0, ab1a_user = 0, ab1a_init = 0, ab1a_osd = 0, ab1a_msg_t = 0, ab1a_go = 0;
+static volatile uint32_t ab1a_n = 0, ab1a_pysum = 0, ab1a_pymax = 0, ab1a_pynz = 0, ab1a_lmx = 0, ab1a_k1n = 0, ab1a_k1sum = 0, ab1a_k1max = 0, ab1a_k3min = 0xFFFFu, ab1a_tc = 0, ab1a_p0 = 0xFFFFu;
+static char ab1a_why[40];
+static const char *const dch_ab1a[] = { "OFF", "5 starts", "10 starts", "15 starts", "20 starts" };
+static void ab1a_save(uint32_t ph)
+{
+    if (!fio_ok()) return;
+    FIO_CreateDirectory("ML/DATA");
+    FILE *f = (FIO_CreateFile)("ML/DATA/AB1AUTO.TXT"); if (!f) return;
+    char b[48]; int n = snprintf(b, sizeof(b), "T %d D %d P %d\n", (int)ab1a_T, (int)ab1a_D, (int)ph);
+    FIO_WriteFile(f, b, n); FIO_CloseFile(f);
+}
+static void ab1a_line(const char *s)   /* 1 radek do ML/LOGS/AB1AUTO.TXT (mimo DBG_LOG, jen fio_ok) */
+{
+    if (!fio_ok()) return;
+    FILE *f = (FIO_CreateFileOrAppend)("ML/LOGS/AB1AUTO.TXT"); if (!f) return;
+    FIO_WriteFile(f, s, (int)strlen(s)); FIO_CloseFile(f);
+}
+static void ab1a_stop(uint32_t now, int res, const char *why)
+{
+    ab1a_on = 0; ab1a_res = res; ab1a_msg_t = now | 1u; snprintf(ab1a_why, sizeof(ab1a_why), "%s", why);
+    ab1a_save(res == 1 ? 0u : 3u);
+    char b[120]; snprintf(b, sizeof(b), "%s %s | boot %d/%d | t=%d ms\n", res == 1 ? "AB1A HOTOVO" : "AB1A STOP", why, (int)ab1a_D, (int)ab1a_T, (int)now);
+    ab1a_line(b);
+}
+static void ab1a_acc_reset(void) { ab1a_n = 0; ab1a_pysum = 0; ab1a_pymax = 0; ab1a_pynz = 0; ab1a_lmx = 0; ab1a_k1n = 0; ab1a_k1sum = 0; ab1a_k1max = 0; ab1a_k3min = 0xFFFFu; ab1a_p0 = 0xFFFFu; }
+static void ab1a_samp(int pyr, int lmx, int k1avg10, int k1max, int k3, int tc)   /* z ab1_step pri kazdem vzorku */
+{
+    if (!ab1a_on || !ab1a_armed) return;
+    ab1a_n++; if (pyr >= 0) { ab1a_pysum += (uint32_t)pyr; if ((uint32_t)pyr > ab1a_pymax) ab1a_pymax = (uint32_t)pyr; if (pyr >= 1) ab1a_pynz++; if (ab1a_p0 == 0xFFFFu) ab1a_p0 = (uint32_t)pyr; }
+    if (lmx > (int)ab1a_lmx) ab1a_lmx = (uint32_t)lmx;
+    if (k1avg10 >= 0) { ab1a_k1n++; ab1a_k1sum += (uint32_t)k1avg10; if ((uint32_t)k1max > ab1a_k1max) ab1a_k1max = (uint32_t)k1max; }
+    if (k3 >= 0 && (uint32_t)k3 < ab1a_k3min) ab1a_k3min = (uint32_t)k3;
+    ab1a_tc = (uint32_t)tc;
+}
+static void ab1a_step(uint32_t now)
+{
+    if (!lvfix_dbgkit) return;
+    if (!ab1a_init) {   /* po startu: navazani serie jen po NASEM restartu */
+        if (bs_active || !fio_ok()) return;
+        ab1a_init = 1; char b[40]; memset(b, 0, sizeof(b));
+        if (read_file("ML/DATA/AB1AUTO.TXT", b, sizeof(b) - 1) > 0) {
+            int T = 0, D = 0, P = 0; const char *q = b;
+            while (*q) { if (*q == 'T' && q[1] == ' ') T = (int)strtoul(q + 2, 0, 10); else if (*q == 'D' && q[1] == ' ') D = (int)strtoul(q + 2, 0, 10); else if (*q == 'P' && q[1] == ' ') P = (int)strtoul(q + 2, 0, 10); q++; }
+            ab1a_T = (uint32_t)T; ab1a_D = (uint32_t)D;
+            if (P == 2 && T > 0 && D < T) { ab1a_on = 1; ab1a_t0 = now | 1u; ab1a_sel = ab1a_ap = (T <= 5 ? 1 : T <= 10 ? 2 : T <= 15 ? 3 : 4); ab1a_acc_reset(); ab1a_save(1u);
+                char l[80]; snprintf(l, sizeof(l), "AB1A start boot %d/%d | t=%d ms | %s\n", D + 1, T, (int)now, LVFIX_BUILD); ab1a_line(l); }
+            else if (P == 1) { ab1a_stop(now, 2, "unexpected restart"); }
+        }
+        return;
+    }
+    if (ab1a_sel != ab1a_ap) {   /* volba v menu */
+        const int s = ab1a_sel; ab1a_ap = s;
+        if (s > 0 && !ab1a_on) { ab1a_T = (uint32_t)(s == 1 ? 5 : s == 2 ? 10 : s == 3 ? 15 : 20); ab1a_D = 0; ab1a_on = 1; ab1a_res = 0; ab1a_t0 = now | 1u; ab1a_since = 0; ab1a_armed = 0; ab1a_user = 0; ab1a_acc_reset(); ab1a_save(1u);
+            char l[80]; snprintf(l, sizeof(l), "AB1A zacatek serie %d startu | t=%d ms | %s\n", (int)ab1a_T, (int)now, LVFIX_BUILD); ab1a_line(l); }
+        else if (s == 0 && ab1a_on) ab1a_stop(now, 2, "switched off in menu");
+        return;
+    }
+    if (!ab1a_on || ab1a_go) return;
+    if (RECORDING || ab1a_user) { ab1a_stop(now, 2, ab1a_user ? "key pressed" : "recording"); return; }
+    if (ab1a_armed && gui_menu_shown()) { ab1a_stop(now, 2, "menu opened"); return; }
+    if (!ab1a_armed && (int32_t)(now - ab1a_t0) > 150000) { ab1a_stop(now, 2, "no idle 1x3 LV in 150 s"); return; }
+    if (!ab1_okf()) { ab1a_since = 0; return; }
+    if (!ab1a_since) { ab1a_since = now | 1u; if (!ab1a_armed) { ab1a_armed = 1; ab1a_acc_reset(); } return; }
+    if ((int32_t)(now - ab1a_since) < 120000 || ab1a_n < 6u) return;
+    {   /* konec mericiho okna tohoto startu: souhrn + dalsi krok */
+        char l[420]; snprintf(l, sizeof(l), "AB1A boot %d/%d %s kod %x | vzorku %d | pyr suma %d max %d prvni %d nenul %d | lmax max %d | K1 avg10 prum %d max %d | K3 min %d/s | temp %d C | t=%d ms\n",
+                              (int)ab1a_D + 1, (int)ab1a_T, LVFIX_BUILD, (unsigned)(uint32_t)&ab1_call, (int)ab1a_n, (int)ab1a_pysum, (int)ab1a_pymax, (int)ab1a_p0, (int)ab1a_pynz, (int)ab1a_lmx,
+                              ab1a_k1n ? (int)(ab1a_k1sum / ab1a_k1n) : -1, (int)ab1a_k1max, (int)(ab1a_k3min == 0xFFFFu ? -1 : (int)ab1a_k3min), (int)ab1a_tc, (int)now);
+        ab1a_line(l);
+    }
+    ab1a_D++;
+    if (ab1a_D >= ab1a_T) { ab1a_stop(now, 1, "series finished"); return; }
+    ab1a_save(2u);
+    ab1a_go = 1;   /* restart: jen kdyz stale vse klidne; 1,5 s po poslednim zapisu */
+    msleep(1500);
+    if (ab1_okf() && !ab1a_user) { int z = 0; prop_request_change(PROP_REBOOT, &z, 4); msleep(8000); }
+    ab1a_go = 0; ab1a_D--; ab1a_stop(now, 2, "restart not possible");   /* nedoslo k restartu ⇒ zrusit, nezacyklit */
+}
+static void ab1a_draw(uint32_t now)   /* OSD stavu (anglicky): zlute bezi, zelene DONE, cervene STOP */
+{
+    if ((int32_t)(now - ab1a_osd) < 500) return;
+    ab1a_osd = now | 1u;
+    if (!lvfix_dbgkit || !lv || gui_menu_shown() || RECORDING || FATAL_UP || bs_active || ps.on) return;
+    if (ab1a_on) { char t[80]; snprintf(t, sizeof(t), "AB1 AUTO %d/%d  %d s   (any key = stop)  ", (int)ab1a_D + 1, (int)ab1a_T, ab1a_since ? (int)((now - ab1a_since) / 1000u) : 0);
+        bmp_printf(FONT(FONT_MED, COLOR_YELLOW, COLOR_BLACK), 20, 70, "%s", t); }
+    else if (ab1a_res == 1) bmp_printf(FONT(FONT_MED, COLOR_GREEN1, COLOR_BLACK), 20, 70, "AB1 AUTO DONE %d/%d - take the card out            ", (int)ab1a_D, (int)ab1a_T);
+    else if (ab1a_res == 2 && (int32_t)(now - ab1a_msg_t) < 600000) bmp_printf(FONT(FONT_MED, COLOR_RED, COLOR_BLACK), 20, 70, "AB1 AUTO STOPPED: %s            ", ab1a_why);
+}
+static void ab1a_info(char *b, int n) { snprintf(b, n, "%s %d/%d", ab1a_on ? "RUN" : ab1a_res == 1 ? "DONE" : ab1a_res == 2 ? "STOP" : "idle", (int)ab1a_D, (int)ab1a_T); }
 static void ab1_step(uint32_t now)
 {
     if (!lvfix_dbgkit) return;
-    const int ok = lvfix_on && lv && !LV_PAUSED && lv_dispsize == 1 && !RECORDING && !gui_menu_shown() && !ps.on && !bs_active && !pr_state && !lb_ph && !FATAL_UP
-                   && !fx_pwr_ev && !ml_shutdown_requested && fio_ok();
+    const int ok = ab1_okf();
     if (!ok) { ab1_since = 0; return; }
     ab1_acc(now);   /* AB1b: K1–K4 prubezne, jen cteni RAM */
     if (!ab1_since) { ab1_since = now | 1u; return; }
@@ -13717,6 +13817,7 @@ static void ab1_step(uint32_t now)
     n += snprintf(b + n, sizeof(b) - n, "t=%d AB1 n %d 6804 %x | nop_cli %d/%d/%d nop_isr %d/%d/%d rd_cache %d/%d/%d rd_unc %d/%d/%d call300 %d/%d/%d us | temp raw %d C %d | s-1: pyr %d lmax %d sw %d full %d he %d dl %d fz %d | K1 n %d avg10 %d max %d last %x or %x | K2 38 %x 3c %x 30 %x | K3 %d/s | K4 dof %x vd %d/s ctx %x\n",
                   (int)now, (int)ab1_n, (unsigned)shamem_read(0xC0F06804u), a0, a1, a2, b0, b1, b2, c0, c1, c2, d0, d1, d2, e0, e1, e2, (int)efic_temp, (int)efic_temp * 60 / 100 - 65, pyr, lmx, sw, fl, he, dl, fz,
                   (int)ab1_kn, ab1_kn ? (int)(ab1_ksum * 10u / ab1_kn) : -1, (int)ab1_kmax, (unsigned)ab1_klast, (unsigned)ab1_kor, (unsigned)ab1_k38, (unsigned)ab1_k3c, (unsigned)ab1_k30, (int)ab1_k3, (unsigned)ab1_kdof, (int)ab1_k4vd, (unsigned)ab1_kctx);
+    ab1a_samp(pyr, lmx, ab1_kn ? (int)(ab1_ksum * 10u / ab1_kn) : -1, (int)ab1_kmax, (int)ab1_k3, (int)efic_temp * 60 / 100 - 65);
     ab1_kn = 0; ab1_ksum = 0; ab1_kmax = 0; ab1_kor = 0;
     if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
     FIO_WriteFile(f, b, n); FIO_CloseFile(f);
@@ -13727,6 +13828,7 @@ static void ab1_step(uint32_t now)
 volatile uint32_t lvfix_hs_blk = 0;
 static unsigned int lvfix_keypress(unsigned int key)   /* PL83 zamek „Saving“ + CL2 hlidac REC; klavesy prehravace resi lvplay (je za lvfix) */
 {
+    if (ab1a_on && ab1a_armed && key) ab1a_user = 1;   /* AB1A: jakakoli klavesa po zacatku okna zrusi serii (klavesa jde dal beze zmeny) */
     if (ps.on || (ps.ui_lock && key)) return 1;   /* sezeni / obrazovka Loading prehravace: klavesy patri lvplay */
     if (key == MODULE_KEY_PRESS_HALFSHUTTER && !RECORDING && !gui_menu_shown() && (bs_active || lvfix_a1cover || lb_ph || pr_state || fb_by_bounce || a1t_zb || FATAL_UP)) { lvfix_hs_blk++; return 0; }   /* RC5 */
     if ((key == MODULE_KEY_LV || key == MODULE_KEY_REC) && !gui_menu_shown() && rr_busy((uint32_t)get_ms_clock())) { NotifyBox(1200, RR_TEXT); return 0; }   /* PL83/PL84 */
@@ -14396,6 +14498,7 @@ static void rl_task(void *unused)
         RLPH(13); { static uint32_t wt = 0, ws = 0; if (now - wt >= 200u) { wt = now; int sec = (now - ws >= 1000u); if (sec) ws = now; wd_step(now, sec); } }   /* BETA9: 5×/s */
         lvg_tick(now);   /* LVG1: kontrola 3 s po reinitu */
         ab1_step(now);   /* AB1: recon pomaleho sezeni (jen debug kit, pasivne) */
+        ab1a_step(now); ab1a_draw(now);   /* AB1A: samocinna serie restartu */
         /* TEST hlidace (lvdbg Tests): 8 s po zapnuti prepinace, mimo menu. 1 = LVG1 injekce D1 (develop „< 1/2 celych“) na 3 s — cesta detekce → arbitr →
          * reinit → kontrola bez skutecne poruchy; jen az je hlidac naucen (wd_have). 2 = BETA8: C0F08184 (okno prepro) = nativ 0x525 do MMIO i stinu
          * (B1495: bez 08184 jen horni pulka) — R11: dnes ho do 0,2 s vrati FX5 (zapis zpet), hlidac nic. Prepinac se pak sam vypne. */
@@ -14525,6 +14628,8 @@ static const struct lvfix_dbg_item dbg_items[] = {
       &e2_menu, 1, 0, dch_e2, DBG_GRP_TEST, 0, 0, e2_info },
     { "1x3 zaznam Canon cesty",   "ON v LV, pak LV vypnout (foto+hledacek), vicenasobna expozice, vyfotit 2 snimky. Log LVMnn.TXT.", "Zaznam konci 15 s po poslednim zapisu. Jen cte, nic nemeni.",
       &m15_menu, 1, 0, dch_m15, DBG_GRP_TEST, 0, 0, 0 },
+    { "AB1 auto restarts",        "Self-running series: 2 min of idle 1x3 LV is measured, then the camera restarts itself (soft restart) and measures again; shows DONE at the end. Any key = stop.", "Needs Crop mood 1x3 + card. Do NOT touch the camera. ~2.5 min per start. Log: ML/LOGS/AB1AUTO.TXT.",
+      &ab1a_sel, 4, 0, dch_ab1a, DBG_GRP_TEST, 0, 0, ab1a_info },
     { "1x3 test watchdogu",       "TEST, 8 s after switching on (outside menus): D1 inject = Preview guard sees 'develop < 1/2 full frames' for 3 s (waits until learned).", "08184 native = old BETA8 break (FX5 restores it within 0.2 s). The switch then turns itself off.",
       &wd_test_menu, 2, 0, dch_wdt, DBG_GRP_TEST, 0, 0, 0 },
     { "1x3 zapsat hodnoty",       "SET = hned zapise LVFnn.TXT (potrebuje Log to card).", "Citace se scitaji od zapnuti fotaku.",
