@@ -13802,11 +13802,23 @@ static void bg_state(const char *v)
     FILE *f = (FIO_CreateFile)("ML/DATA/BOOTGRD.TXT"); if (!f) return;
     FIO_WriteFile(f, v, 2); FIO_CloseFile(f);
 }
+static volatile int lvgab_n = -1; static volatile char lvgab_arm = '-';   /* FX460 LVGAB: cislo startu a rameno (A = hlidac ON, B = Log-only) */
 static void bg_step(uint32_t now)
 {
     if (!bg_init) {   /* po startu: byl tohle NAS restart? */
         if (bs_active || !fio_ok()) return;
         bg_init = 1; char b[8]; memset(b, 0, sizeof(b));
+        {   /* FX460 LVGAB: ABAB po STARTECH na JEDNE binarce — licha/suda hodnota pocitadla ML/DATA/LVGAB.TXT urci rezim hlidace (A = ON jako RC1, B = Log-only jako v1zzzj);
+             * jediny rozdil = konstanta v .data (rozlozeni kodu stejne). Pocitadlo se zvysuje pri KAZDEM startu (studenem i mekkem); radek do ML/LOGS/LVGAB.TXT. */
+            char c[16]; memset(c, 0, sizeof(c)); int cn = 0;
+            if (read_file("ML/DATA/LVGAB.TXT", c, sizeof(c) - 1) > 0) cn = (int)strtoul(c, 0, 10);
+            lvgab_n = cn; lvgab_arm = (cn & 1) ? 'B' : 'A'; lvg_mode = (cn & 1) ? 2 : 3;
+            FIO_CreateDirectory("ML/DATA");
+            FILE *lf = (FIO_CreateFile)("ML/DATA/LVGAB.TXT");
+            if (lf) { char w[16]; int wn = snprintf(w, sizeof(w), "%d\n", cn + 1); FIO_WriteFile(lf, w, wn); FIO_CloseFile(lf); }
+            if (lvfix_dbgkit) { FILE *g = (FIO_CreateFileOrAppend)("ML/LOGS/LVGAB.TXT");
+                if (g) { char l[120]; int ln = snprintf(l, sizeof(l), "LVGAB start %d rameno %c lvg_mode %d | t=%d ms | %s\n", cn, lvgab_arm, (int)lvg_mode, (int)now, LVFIX_BUILD); FIO_WriteFile(g, l, ln); FIO_CloseFile(g); } }
+        }
         if (read_file("ML/DATA/BOOTGRD.TXT", b, sizeof(b) - 1) > 0 && b[0] == '2') { bg_after = 1; bg_state("0\n"); char l[80]; snprintf(l, sizeof(l), "BG1 start po NASEM restartu | t=%d ms | %s\n", (int)now, LVFIX_BUILD); bg_log(l); }
         return;
     }
@@ -13851,7 +13863,7 @@ static void tsr_tick(uint32_t now)
     if (tsr_n - tsr_d > TSR_N) { tsr_lost += tsr_n - tsr_d - TSR_N; tsr_d = tsr_n - TSR_N; }
     if (tsr_n - tsr_d >= TSR_FL && ab1_okf()) {
         FILE *f = (FIO_CreateFileOrAppend)("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
-        int n = snprintf(tsr_buf, sizeof(tsr_buf), "t=%d TS1 %s | n %d (ztraceno %d) | t_s:okno_max/prumer/o26/late/pyr/k1/k3/tmp/fl:", (int)now, LVFIX_BUILD, (int)(tsr_n - tsr_d), (int)tsr_lost);
+        int n = snprintf(tsr_buf, sizeof(tsr_buf), "t=%d TS1 %s %c%d | n %d (ztraceno %d) | t_s:okno_max/prumer/o26/late/pyr/k1/k3/tmp/fl:", (int)now, LVFIX_BUILD, (int)lvgab_arm, (int)lvgab_n, (int)(tsr_n - tsr_d), (int)tsr_lost);
         for (uint32_t i = tsr_d; i < tsr_n && n < (int)sizeof(tsr_buf) - 60; i++) { const tsr_e *e = &tsr_r[i % TSR_N];
             n += snprintf(tsr_buf + n, sizeof(tsr_buf) - n, " %d:%d/%d/%d/%d/%d/%d/%d/%d/%d", (int)e->t, (int)e->om, (int)e->mean, (int)e->o26, (int)e->late, (int)e->pyr, (int)e->k1, (int)e->k3, (int)e->tmp, (int)e->fl); }
         n += snprintf(tsr_buf + n, sizeof(tsr_buf) - n, "\n");
