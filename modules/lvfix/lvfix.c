@@ -13653,6 +13653,31 @@ static void ab1_stat(uint32_t *a, int n, int *mn, int *md, int *mx)
     for (int i = 1; i < n; i++) { uint32_t v = a[i]; int j = i - 1; while (j >= 0 && a[j] > v) { a[j + 1] = a[j]; j--; } a[j + 1] = v; }
     *mn = (int)a[0]; *md = (int)a[n / 2]; *mx = (int)a[n - 1];
 }
+/* AB1b (31.10., Ghidra agent research_2026_10_31_slow_session): cisty POMOCNY CTENI Canon RAM (zadny hook, zadny zapis), akumulace mezi vzorky AB1 (~10×/s, rl_task):
+ * K1 = popcount(ctx+0x2C) = historie preskoku alokace sady v FF16C1F4 [R] (dobry <= 1, mirny 1–6, AABB ~16, AAAA 28–32); K2 = ctx+0x38/+0x3C/+0x30;
+ * K3 = delta MEM(S+0xCC)/s, S = MEM(0x25E50) (dobry ~24/s, AABB ~12/s, AAAA ~0–3/s); K4 = MEM(MEM(0x25EC0+0x40)+8) (DOF preview; ocekavano 0) + delta MEM(0x25EF4)/s (VD ~24/s).
+ * ctx z tabulky 0x5670C (evf_ctx_find). Ukazatele se pred ctenim overuji (rozsah 0x1000..0x1FFFFFFF, zarovnani) — cteni CPU-zapsane RAM beznym MEM (ne necache alias: dirty radky). */
+static volatile uint32_t ab1_kn = 0, ab1_ksum = 0, ab1_kmax = 0, ab1_klast = 0, ab1_kor = 0, ab1_kt = 0, ab1_kt3 = 0, ab1_k3 = 0, ab1_k3p = 0, ab1_k4vd = 0, ab1_k4p = 0, ab1_k38 = 0, ab1_k3c = 0, ab1_k30 = 0, ab1_kdof = 0, ab1_kctx = 0;
+static inline int ab1_pok(uint32_t p) { return p >= 0x1000u && p < 0x1FFFFF00u && !(p & 3u); }
+static void ab1_acc(uint32_t now)
+{
+    if ((int32_t)(now - ab1_kt) < 100) return;
+    ab1_kt = now | 1u;
+    const uint32_t c = evf_ctx_find(); ab1_kctx = c;
+    if (ab1_pok(c) && ab1_pok(c + 0x40u)) {
+        const uint32_t h = MEM(c + 0x2Cu); uint32_t pc = 0, v = h; while (v) { pc += v & 1u; v >>= 1; }
+        ab1_kn++; ab1_ksum += pc; if (pc > ab1_kmax) ab1_kmax = pc; ab1_klast = h; ab1_kor |= h;
+        ab1_k38 = MEM(c + 0x38u); ab1_k3c = MEM(c + 0x3Cu); ab1_k30 = MEM(c + 0x30u);
+    }
+    if ((int32_t)(now - ab1_kt3) >= 1000) {   /* K3 / K4 delty za ~1 s */
+        const uint32_t dt = now - ab1_kt3; const uint32_t S = MEM(0x25E50u);
+        if (ab1_kt3 && ab1_pok(S) && ab1_pok(S + 0xCCu)) { const uint32_t v = MEM(S + 0xCCu); ab1_k3 = (v - ab1_k3p) * 1000u / (dt ? dt : 1u); ab1_k3p = v; }
+        else if (ab1_pok(S) && ab1_pok(S + 0xCCu)) ab1_k3p = MEM(S + 0xCCu);
+        { const uint32_t v = MEM(0x25EF4u); if (ab1_kt3) ab1_k4vd = (v - ab1_k4p) * 1000u / (dt ? dt : 1u); ab1_k4p = v; }
+        { const uint32_t p1 = MEM(0x25EC0u + 0x40u); ab1_kdof = (ab1_pok(p1) && ab1_pok(p1 + 8u)) ? MEM(p1 + 8u) : 0xFFFFFFFFu; }
+        ab1_kt3 = now | 1u;
+    }
+}
 #define AB1_TR 7
 static void ab1_step(uint32_t now)
 {
@@ -13660,6 +13685,7 @@ static void ab1_step(uint32_t now)
     const int ok = lvfix_on && lv && !LV_PAUSED && lv_dispsize == 1 && !RECORDING && !gui_menu_shown() && !ps.on && !bs_active && !pr_state && !lb_ph && !FATAL_UP
                    && !fx_pwr_ev && !ml_shutdown_requested && fio_ok();
     if (!ok) { ab1_since = 0; return; }
+    ab1_acc(now);   /* AB1b: K1–K4 prubezne, jen cteni RAM */
     if (!ab1_since) { ab1_since = now | 1u; return; }
     if ((int32_t)(now - ab1_since) < 6000 || (ab1_last && (int32_t)(now - ab1_last) < 15000) || ab1_n >= 40u) return;
     ab1_last = now | 1u;
@@ -13680,7 +13706,7 @@ static void ab1_step(uint32_t now)
     int pyr = -1, lmx = -1, sw = -1, fl = -1, he = -1, dl = -1, fz = -1;
     { const uint32_t hn = ht_n; if (hn >= 2u) { const ht_t *e = &ht[(hn - 2u) % HT_N]; pyr = e->s13; lmx = e->lmax; sw = e->sw; fl = e->full; he = e->he; dl = e->dl; fz = e->fz; } }
     FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
-    char b[460]; int n = 0;
+    char b[700]; int n = 0;
     if (!ab1_fp) {
         ab1_fp = 1;
         n += snprintf(b + n, sizeof(b) - n, "AB1 FP | lvfix kod %x data %x (offset 8k %x %x) | lvplay %x mlv_lite %x crop_rec %x | malloc %d alloc %d\n", (unsigned)(uint32_t)&ab1_call, (unsigned)(uint32_t)ab1_buf,
@@ -13688,8 +13714,10 @@ static void ab1_step(uint32_t now)
                       &mlvl_ttl[0] ? (unsigned)(uint32_t)&mlvl_ttl[0] : 0u, &crop_preset_index ? (unsigned)(uint32_t)&crop_preset_index : 0u, GetFreeMemForMalloc(), GetFreeMemForAllocateMemory());
         FIO_WriteFile(f, b, n); n = 0;
     }
-    n += snprintf(b + n, sizeof(b) - n, "t=%d AB1 n %d 6804 %x | nop_cli %d/%d/%d nop_isr %d/%d/%d rd_cache %d/%d/%d rd_unc %d/%d/%d call300 %d/%d/%d us | temp raw %d C %d | s-1: pyr %d lmax %d sw %d full %d he %d dl %d fz %d\n",
-                  (int)now, (int)ab1_n, (unsigned)shamem_read(0xC0F06804u), a0, a1, a2, b0, b1, b2, c0, c1, c2, d0, d1, d2, e0, e1, e2, (int)efic_temp, (int)efic_temp * 60 / 100 - 65, pyr, lmx, sw, fl, he, dl, fz);
+    n += snprintf(b + n, sizeof(b) - n, "t=%d AB1 n %d 6804 %x | nop_cli %d/%d/%d nop_isr %d/%d/%d rd_cache %d/%d/%d rd_unc %d/%d/%d call300 %d/%d/%d us | temp raw %d C %d | s-1: pyr %d lmax %d sw %d full %d he %d dl %d fz %d | K1 n %d avg10 %d max %d last %x or %x | K2 38 %x 3c %x 30 %x | K3 %d/s | K4 dof %x vd %d/s ctx %x\n",
+                  (int)now, (int)ab1_n, (unsigned)shamem_read(0xC0F06804u), a0, a1, a2, b0, b1, b2, c0, c1, c2, d0, d1, d2, e0, e1, e2, (int)efic_temp, (int)efic_temp * 60 / 100 - 65, pyr, lmx, sw, fl, he, dl, fz,
+                  (int)ab1_kn, ab1_kn ? (int)(ab1_ksum * 10u / ab1_kn) : -1, (int)ab1_kmax, (unsigned)ab1_klast, (unsigned)ab1_kor, (unsigned)ab1_k38, (unsigned)ab1_k3c, (unsigned)ab1_k30, (int)ab1_k3, (unsigned)ab1_kdof, (int)ab1_k4vd, (unsigned)ab1_kctx);
+    ab1_kn = 0; ab1_ksum = 0; ab1_kmax = 0; ab1_kor = 0;
     if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
     FIO_WriteFile(f, b, n); FIO_CloseFile(f);
     ab1_n++;
