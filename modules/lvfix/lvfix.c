@@ -4513,7 +4513,7 @@ static volatile uint32_t __attribute__((used, section(".data"))) lvg_wd_max = 3;
 static volatile uint32_t __attribute__((used, section(".data"))) lvg_chk_ms = 3000;   /* kontrola zdravi FIRE po reinitu (jako PL68 stav 2) */
 enum { LVG_BOOT = 0, LVG_PR, LVG_LAD, LVG_OFF, LVG_WD, LVG_PLAY, LVG_TEST, LVG_SRC_N };
 static volatile uint32_t lvg_n[LVG_SRC_N], lvg_dn[LVG_SRC_N];   /* reinitu provedeno / odmitnuto rozpoctem (kazde volani) po zdrojich */
-static volatile uint32_t lvg_relearn = 0, lvg_bad = 0;          /* hlidac: preuceni po zmene rezimu / kontrol po reinitu NEZDRAVY */
+static volatile uint32_t lvg_relearn = 0, lvg_bad = 0, lvg_fail_run = 0, lvg_held = 0;   /* HOLD1 (31.10.): fail_run = po sobe jdouci reinity bez uzdraveni; held = hlidac dal jen loguje */          /* hlidac: preuceni po zmene rezimu / kontrol po reinitu NEZDRAVY */
 extern volatile int lvfix_dbgkit;   /* REL2a: lvdbg pritomen (definice u lvfix_get_dbg) */
 static inline int lvg_eff(void) { const int m = lvg_mode; return m == 1 ? 0 : m == 2 ? 1 : m == 3 ? 2 : (lvfix_dbgkit ? 1 : 2); }   /* 0 OFF / 1 Log-only / 2 ON */
 static int lvg_konfig(char *b, int n);   /* LVG1: segment KONFIG / LVR (definice u arbitru lvg_bounce) */
@@ -8550,8 +8550,8 @@ static void lvg_tick(uint32_t now)   /* rl_task: vysledek posledniho reinitu */
         return; }
     lvg_chk_t = 0;
     if (!lvfix_on) { lvg_log(now, src, 0, "po: nativ (vysledek hlasi LAD-OFF)"); return; }
-    if (fire_healthy()) { lvfix_tev[LT_LVG_OK]++; lvg_log(now, src, 0, "po: FIRE ZDRAVY"); }
-    else { lvg_bad++; lvg_log(now, src, 0, "po: FIRE NEZDRAVY"); }
+    if (fire_healthy()) { lvfix_tev[LT_LVG_OK]++; lvg_fail_run = 0; lvg_log(now, src, 0, "po: FIRE ZDRAVY"); }
+    else { lvg_bad++; lvg_fail_run++; lvg_log(now, src, 0, "po: FIRE NEZDRAVY"); }
 }
 static int lvg_konfig(char *b, int n)   /* LVG1: konfigurace + citace (KONFIG pri startu, hlavicka LVR) */
 {
@@ -9600,7 +9600,7 @@ static void wd_step(uint32_t now, int sec)   /* BETA9: 5×/s registry, 1×/s sta
     uint32_t cur[WD_NR]; int same = 1;
     for (int i = 0; i < WD_NR; i++) { cur[i] = shamem_read(wd_reg[i]); if (cur[i] != prev[i]) same = 0; prev[i] = cur[i]; }
     if (!wd_have) {
-        if (same && !frames_bad && !inj) { if (++wd_okrun >= 15u) { for (int i = 0; i < WD_NR; i++) wd_good[i] = cur[i]; wd_mask = (1u << WD_NR) - 1u; wd_have = 1; } }   /* 3 s */
+        if (same && !frames_bad && !inj) { if (++wd_okrun >= 15u) { for (int i = 0; i < WD_NR; i++) wd_good[i] = cur[i]; wd_mask = (1u << WD_NR) - 1u; wd_have = 1; lvg_fail_run = 0; lvg_held = 0; } }   /* 3 s; HOLD1: stabilni zdravy stav uvolni hlidac */
         else wd_okrun = 0;
         return;
     }
@@ -9612,6 +9612,9 @@ static void wd_step(uint32_t now, int sec)   /* BETA9: 5×/s registry, 1×/s sta
     if (!wd_inc) { wd_inc = 1; wd_why = why; wd_why_reg = wr; lvfix_tev[LT_LVG_DET]++;
         if (lvfix_tev[LT_LVG_DET] <= 24u) lvg_log(now, LVG_WD, (why << 24) | (wr & 0xFFFFFFu), eff == 1 ? "DETEKCE Log-only bez zasahu (duvod>>24: 2 reg 3 develop 4 stoji)" : "DETEKCE (duvod>>24: 2 reg 3 develop 4 stoji)"); }
     if (eff == 1) return;                                      /* Log-only (debug kit): jen zmerit */
+    /* HOLD1 (user 31.10., B2 FX453: 15 reinitu, ok 0, blikani + ruzova): 2 reinity po sobe bez uzdraveni (BOOT, PLAY i WD) ⇒ reinit stav neopravuje ⇒ dal jen log, dokud se FIRE
+     * samo neuzdravi (stabilni uceni 3 s, wd_have) — pocitadlo NEZAVISLE na LV sezeni (restart LV z prehravace ho nenuluje). */
+    if (lvg_fail_run >= 2u) { if (!lvg_held) { lvg_held = 1; lvfix_tev[LT_LVG_GIVEUP]++; lvg_log(now, LVG_WD, why, "HOLD: 2 reinity po sobe bez uzdraveni - hlidac dal jen loguje (do stabilniho stavu)"); } return; }
     if (wd_lvn >= lvg_wd_max) { if (!wd_gave) { wd_gave = 1; lvfix_tev[LT_LVG_GIVEUP]++; lvg_log(now, LVG_WD, why, "GIVEUP: strop hlidace na LV sezeni (dal nic do zmeny rezimu)"); } return; }
     if (lvg_bounce(LVG_WD, (why << 24) | (wr & 0xFFFFFFu), 0)) { wd_n++; wd_lvn++; wd_inc = 0; }   /* rozpocet (5 s od jakehokoli reinitu) hlida arbitr */
 }
