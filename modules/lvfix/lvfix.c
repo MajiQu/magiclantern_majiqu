@@ -3943,7 +3943,7 @@ static volatile uint32_t hp_clip = 0, hp_log_on = 0, hp_log_n = 0, rs_tear = 0; 
 static uint8_t rc_rq[RC_N];
 static volatile uint32_t eng_rwin = 0;   /* FX250: zapisy EngDrvOut v okne za REC (engio_hook vraci hned, PL64) */
 /* FX250: okno STOP→START MIMO REC po sekundach (max, pocet > 2,6 ms, > 2,7 ms = wd_late, opakovani pyramidy) — 16 s pred REC do LVR */
-static volatile uint32_t ow_max = 0, ow_26 = 0, ow_i = 0, ow_snap_ok = 0;
+static volatile uint32_t ow_max = 0, ow_26 = 0, ow_i = 0, ow_snap_ok = 0, ow_sum = 0, ow_n = 0, ow_mean_last = 0;   /* TS1: soucet/pocet pro prumer okna za s */
 static uint16_t ow_r[16][4], ow_snap[16][4];
 /* FX252 CM (18.10.): crop_rec CM53 (cache adtg_hook i MIMO REC, ~340–446 us v okne) MIMO REC jen v 1x3 (lvfix_on, LV, ne menu) — rozhodnuto ON
  * (FX272 [M] ABAB: ON 0,55 opak. pyramidy/s vs OFF 7–11/s); mimo 1x3 / za REC / v menu crop_aclive = 0 (= FX251). Za kazdou 20s fazi: sekundy, opakovani
@@ -4680,7 +4680,7 @@ static void hd_start_note(uint32_t *b)
     if (hd_tstop) { uint32_t d = t - hd_tstop; hd_lastwin = d; if (d < 100000u && d > hd_max) hd_max = d; }   /* PL71: hd_lastwin */
     if (hd_tstart) { uint32_t g = t - hd_tstart; if (g < 2000000u) { if (g > 60000u) hd_skip++; if (g > hd_gapmax) hd_gapmax = g; } }
     hd_tstart = t; hd_n++;
-    if (!RECORDING && hd_tstop) { const uint32_t d = t - hd_tstop; if (d < 100000u) { if (d > 2700u) wd_late++; if (d > 2600u) ow_26++; if (d > ow_max) ow_max = d; } }   /* BETA7 info; FX250: okno mimo REC po sekundach */
+    if (!RECORDING && hd_tstop) { const uint32_t d = t - hd_tstop; if (d < 100000u) { if (d > 2700u) wd_late++; if (d > 2600u) ow_26++; if (d > ow_max) ow_max = d; ow_sum += d; ow_n++; } }   /* BETA7 info; TS1: + soucet/pocet (jen RAM, bez cteni); FX250: okno mimo REC po sekundach */
     { int k = tbx_act; if (k >= 0 && tbx && !tbx[k].tstart) tbx[k].tstart = t - tbx[k].t0; }   /* MOD52 */
     if (fr_on && fr_n > 0 && fr_n <= FR_N && !fr_st[fr_n - 1]) fr_st[fr_n - 1] = t;   /* MOD60 */
     if (fr_on && fr_n > 0) win_close(t, fr_n - 1);   /* MOD61 */
@@ -9546,6 +9546,7 @@ static void wd_step(uint32_t now, int sec)   /* BETA9: 5×/s registry, 1×/s sta
         if (late > wd_late_max) wd_late_max = late;
         {   const uint32_t k = ow_i & 15u, om = ow_max;   /* FX250: okno mimo REC po sekundach; snimek 16 s pri startu REC (pro LVR) */
             ow_r[k][0] = (uint16_t)(om > 65535u ? 65535u : om); ow_r[k][1] = (uint16_t)ow_26; ow_r[k][2] = (uint16_t)late; ow_r[k][3] = (uint16_t)pyr_rep_s;
+            ow_mean_last = ow_n ? ow_sum / ow_n : 0u; ow_sum = 0; ow_n = 0;   /* TS1 */
             ow_i++; ow_max = 0; ow_26 = 0;
             if (&crop_aclive && &crop_ac_lhit) {   /* FX252 CM53 mimo REC v 1x3 */
                 const uint32_t ch = crop_ac_lhit, cmi = crop_ac_lmiss, cx = crop_ac_mism;
@@ -13786,7 +13787,7 @@ static void ab1a_draw(uint32_t now)   /* OSD stavu (anglicky): zlute bezi, zelen
  * Zapis na kartu jen ML/DATA (a jen pri restartu); log ML/LOGS/BOOTGRD.TXT jen s debug kitem. Hradlo bg_on = runtime volatile (vychozi 1). */
 #define BG_SEC 8u
 #define BG_UPTIME_MS 300000u
-static volatile int bg_on = 1;
+static volatile int bg_on = 0;   /* TS1 build: VYP (rusilo by 15min pasivni mereni); FX458 mel 1 */
 static volatile uint32_t bg_init = 0, bg_after = 0, bg_fired = 0, bg_rec = 0, bg_n = 0;
 static void bg_log(const char *s)
 {
@@ -13821,6 +13822,40 @@ static void bg_step(uint32_t now)
     msleep(1500);
     if (ab1_okf()) { int z = 0; prop_request_change(PROP_REBOOT, &z, 4); msleep(8000); }
     bg_state("0\n"); bg_log("BG1 restart se neprovedl (zmena stavu) - zruseno\n");
+}
+
+/* TS1 (31.10.2026, PASIVNI recon, jen debug kit): [M] 31.10. — tezky stav pyramidy (opakovani snimku ~12/s) se v 1x3 PREPINA UVNITR jednoho sezeni po 30–90 s (342, 89, 371, 255, 99, 17, 12, 388…
+ * opakovani / 30 s v boot 2) ⇒ neni to latch pri bootu, BG1/restart nepomaha. Cil: souvisla casova rada PO SEKUNDACH, co se deje ve chvili prepnuti: okno STOP→START (max, PRUMER, pocet > 2,6 ms
+ * a > 2,7 ms), pyramida/s, K1 (popcount historie preskoku ctx+0x2C), K3 (SSLT delta/s), teplota (raw efic_temp), priznaky (REC, menu, 1x3 klidne). Zadna paka, zadny hak navic
+ * (okno: jen 2 scitani RAM v existujicim hd_start_note). Radky do BOOTFIX po 100 sekundach (jen kdyz ab1_okf), format ‚t_s:max/mean/o26/late/pyr/k1/k3/tmp/fl‘ (fl: 1 REC, 2 menu, 4 klidne 1x3, 8 dispsize 1). */
+#define TS_N 256
+#define TS_FL 100u
+typedef struct { uint32_t t; uint16_t om, mean; uint8_t o26, late, pyr, k1, k3, tmp, fl, pad; } ts_e;
+static ts_e ts_r[TS_N];
+static volatile uint32_t ts_n = 0, ts_d = 0, ts_li = 0, ts_lost = 0;
+static char ts_buf[5400];
+static inline uint8_t ts_c8(uint32_t v) { return (uint8_t)(v > 255u ? 255u : v); }
+static void ts_tick(uint32_t now)
+{
+    if (!lvfix_dbgkit) return;
+    if (ow_i != ts_li) {
+        if (ts_li && lvfix_on && lv && !LV_PAUSED && !bs_active && !ps.on) {
+            const uint32_t k = (ow_i - 1u) & 15u; ts_e *e = &ts_r[ts_n % TS_N];
+            uint32_t h = ab1_klast, pc = 0; while (h) { pc += h & 1u; h >>= 1; }
+            e->t = now / 1000u; e->om = ow_r[k][0]; e->mean = (uint16_t)(ow_mean_last > 65535u ? 65535u : ow_mean_last);
+            e->o26 = ts_c8(ow_r[k][1]); e->late = ts_c8(ow_r[k][2]); e->pyr = ts_c8(ow_r[k][3]); e->k1 = ts_c8(pc); e->k3 = ts_c8(ab1_k3);
+            e->tmp = ts_c8((uint32_t)efic_temp);
+            e->fl = (uint8_t)((RECORDING ? 1 : 0) | (gui_menu_shown() ? 2 : 0) | (ab1_okf() ? 4 : 0) | (lv_dispsize == 1 ? 8 : 0));
+            ts_n++; }
+        ts_li = ow_i; }
+    if (ts_n - ts_d > TS_N) { ts_lost += ts_n - ts_d - TS_N; ts_d = ts_n - TS_N; }
+    if (ts_n - ts_d >= TS_FL && ab1_okf()) {
+        FILE *f = (FIO_CreateFileOrAppend)("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
+        int n = snprintf(ts_buf, sizeof(ts_buf), "t=%d TS1 %s | n %d (ztraceno %d) | t_s:okno_max/prumer/o26/late/pyr/k1/k3/tmp/fl:", (int)now, LVFIX_BUILD, (int)(ts_n - ts_d), (int)ts_lost);
+        for (uint32_t i = ts_d; i < ts_n && n < (int)sizeof(ts_buf) - 60; i++) { const ts_e *e = &ts_r[i % TS_N];
+            n += snprintf(ts_buf + n, sizeof(ts_buf) - n, " %d:%d/%d/%d/%d/%d/%d/%d/%d/%d", (int)e->t, (int)e->om, (int)e->mean, (int)e->o26, (int)e->late, (int)e->pyr, (int)e->k1, (int)e->k3, (int)e->tmp, (int)e->fl); }
+        n += snprintf(ts_buf + n, sizeof(ts_buf) - n, "\n");
+        FIO_WriteFile(f, ts_buf, n); FIO_CloseFile(f); ts_d = ts_n; }
 }
 static void ab1a_info(char *b, int n) { snprintf(b, n, "%s %d/%d", ab1a_on ? "RUN" : ab1a_res == 1 ? "DONE" : ab1a_res == 2 ? "STOP" : "idle", (int)ab1a_D, (int)ab1a_T); }
 static void ab1_step(uint32_t now)
@@ -14543,6 +14578,7 @@ static void rl_task(void *unused)
         ab1_step(now);   /* AB1: recon pomaleho sezeni (jen debug kit, pasivne) */
         ab1a_step(now); ab1a_draw(now);   /* AB1A: samocinna serie restartu */
         bg_step(now);   /* BG1: tezky boot ⇒ jeden mekky restart */
+        ts_tick(now);   /* TS1: casova rada po sekundach (jen debug kit, pasivne) */
         /* TEST hlidace (lvdbg Tests): 8 s po zapnuti prepinace, mimo menu. 1 = LVG1 injekce D1 (develop „< 1/2 celych“) na 3 s — cesta detekce → arbitr →
          * reinit → kontrola bez skutecne poruchy; jen az je hlidac naucen (wd_have). 2 = BETA8: C0F08184 (okno prepro) = nativ 0x525 do MMIO i stinu
          * (B1495: bez 08184 jen horni pulka) — R11: dnes ho do 0,2 s vrati FX5 (zapis zpet), hlidac nic. Prepinac se pak sam vypne. */
