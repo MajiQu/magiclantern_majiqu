@@ -515,7 +515,7 @@ static void ml_fatal_step(void)
     {
         ml_fatal_state = 2; ml_fatal_drawn = 0; fatal_draw_t = 0; fatal_rst_t = 0;
     }
-    if (ml_fatal_msg && (!fatal_draw_t || now - fatal_draw_t >= 250))   /* RC2: 4× /s (driv 1×/s) — focus box / Canon prekresleni zmizi do 0,25 s; RC3: kresleni je atomicke, takze nebliká */
+    if (ml_fatal_msg && lv && !gui_menu_shown() && (!fatal_draw_t || now - fatal_draw_t >= 250))   /* RC4 (user 31.10.): hlaska jen v LV, nikdy pres ML menu */   /* RC2: 4× /s (driv 1×/s) — focus box / Canon prekresleni zmizi do 0,25 s; RC3: kresleni je atomicke, takze nebliká */
     {
         fatal_draw_t = now | 1;
         if (bmp_lock && AcquireRecursiveLock(bmp_lock, 100) == 0)
