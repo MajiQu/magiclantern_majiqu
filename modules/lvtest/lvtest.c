@@ -154,8 +154,11 @@ static const tstep_t t2p_sw[] = { T2_SW_PLAIN, T2_SW_HIST, T2_SW_PLAIN, T2_SW_HI
 /* RC3 / ABAB rozptylu (user 31.10. „zjistit proc to kolisa“): 1 promenna = „kamera uz v tomto sezeni prehravala klip (lvplay)“. Mod pevne 1x1 3.3K 16:9 (tam padaly
  * kroky 18/21/78–82). A = klid: LV 2× 28 s bez prehravace (ms_len strop 28 s) (TODO „stav po prehravaci“: ~40 s pomalejsi LV/START +0,3 ms), pak rezim + REC 3 s + kontrola;
  * B = prehrani noveho klipu + LV 8 s, pak rezim + REC 3 s + kontrola. Blok A ZACINA 60 s LV po B, aby dobehl stav po prehravaci. Poradi A B A B A B A B A B (5 dvojic). */
-#define T2_VAR_A { "1x1 3.3K 16:9: A klid LV 2x28 s + rezim + REC 3 s + kontrola", { { A_LVMEAS, 28 }, { A_LVMEAS, 28 }, { A_MODE, W11(0) }, { A_REC, 3 }, { A_CHECK, 0 } } }
-#define T2_VAR_B { "1x1 3.3K 16:9: B prehrani noveho klipu + REC po prehrani 3 s + kontrola", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 }, { A_MODE, W11(0) }, { A_REC, 3 }, { A_CHECK, 0 } } }
+/* krok smi mit nejvyse 4 akce (act[4]) — A i B proto po 2 krocich (RC3 oprava: puvodni 5 akci tise zahodilo A_CHECK) */
+#define T2_VAR_A { "1x1 3.3K 16:9: A klid LV 2x28 s", { { A_LVMEAS, 28 }, { A_LVMEAS, 28 } } }, \
+    { "1x1 3.3K 16:9: A rezim + REC 3 s + kontrola", { { A_MODE, W11(0) }, { A_REC, 3 }, { A_CHECK, 0 } } }
+#define T2_VAR_B { "1x1 3.3K 16:9: B prehrani noveho klipu + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3.3K 16:9: B rezim + REC 3 s + kontrola", { { A_MODE, W11(0) }, { A_REC, 3 }, { A_CHECK, 0 } } }
 static const tstep_t t2p_var[] = { { "1x1 3.3K 16:9: rezim + LV 12 s", { { A_MODE, W11(0) }, { A_LVMEAS, 12 } } },
     T2_VAR_A, T2_VAR_B, T2_VAR_A, T2_VAR_B, T2_VAR_A, T2_VAR_B, T2_VAR_A, T2_VAR_B, T2_VAR_A, T2_VAR_B, T2_BACK };
 #define T2P_N 6

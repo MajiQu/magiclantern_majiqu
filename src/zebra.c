@@ -424,6 +424,8 @@ int get_global_draw() // menu setting, or off if
     extern int ml_started;
     if (!ml_started) return 0;
     if (!global_draw) return 0;
+    extern volatile int ml_fatal_state;
+    if (ml_fatal_state) return 0;   /* RC3: fatalni hlaska (debug.c) — zadne ML overlaye (zebra, histogram, ...) nesmi kreslit pres ni */
     
     if (PLAY_MODE) return 1; // exception, always draw stuff in play mode
     

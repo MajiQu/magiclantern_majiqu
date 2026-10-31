@@ -487,7 +487,6 @@ static uint32_t fatal_rst_t = 0;         /* kdy byl zadan restart (pojistka, kdy
 volatile int ml_fatal_drawn = 0;    /* kolikrat nakresleno */
 volatile int ml_fatal_nolock = 0;   /* kolikrat se nepovedlo ziskat bmp_lock */
 static uint32_t fatal_draw_t = 0;
-extern uint8_t bmp_getpixel(int x, int y);
 static void fatal_center(int fnt, int y, const char *s) { bmp_printf(fnt, 360 - bmp_string_width(fnt, s) / 2, y, "%s", s); }
 /* FX443 (user): SET jako tlacitko (zaoblený bily ramecek jako u Canon tlacitek), veta „Press [SET] to restart the camera,“ vystredena */
 static void fatal_set_line(int fnt, int y)
@@ -516,18 +515,17 @@ static void ml_fatal_step(void)
     {
         ml_fatal_state = 2; ml_fatal_drawn = 0; fatal_draw_t = 0; fatal_rst_t = 0;
     }
-    if (ml_fatal_msg && (!fatal_draw_t || now - fatal_draw_t >= 250))   /* RC2: 4× /s (driv 1×/s) — focus box / Canon prekresleni zmizi do 0,25 s */
+    if (ml_fatal_msg && (!fatal_draw_t || now - fatal_draw_t >= 250))   /* RC2: 4× /s (driv 1×/s) — focus box / Canon prekresleni zmizi do 0,25 s; RC3: kresleni je atomicke, takze nebliká */
     {
         fatal_draw_t = now | 1;
         if (bmp_lock && AcquireRecursiveLock(bmp_lock, 100) == 0)
         {
             bmp_on();
-            /* FX440 (user): cela obrazovka cerna, hlaska uprostred; plne cerne prekreslit jen poprve / kdyz nekdo prekreslil rohy */
-            /* RC2 (user 31.10.: hlasku prerusi focus box / start): kontrola mrizkou mimo radky textu (y 140–290), ne jen rohy */
-            int dirty = !ml_fatal_drawn;
-            for (int gy = 0; gy < 5 && !dirty; gy++) for (int gx = 0; gx < 5 && !dirty; gx++)
-                if (bmp_getpixel(20 + gx * 170, (gy < 2 ? 20 + gy * 70 : 330 + (gy - 2) * 70)) != COLOR_BLACK) dirty = 1;
-            if (dirty) bmp_fill(COLOR_BLACK, 0, 0, 720, 480);
+            /* RC3 (user 31.10.: hlaska blika a pere se s ML overlayem): cela obrazovka se vzdy nakresli CELA do skryteho bufferu a prenese najednou (jako lvfix bs_draw) —
+             * zadne cerne vyplneni na viditelnem bufferu, ktere mezitim smaze text. ML overlay (get_global_draw) je pri fatalu vypnuty. Bez skryteho bufferu (brzy po startu) primo. */
+            const int idle = bmp_vram_idle() != 0;
+            if (idle) bmp_draw_to_idle(1);
+            bmp_fill(COLOR_BLACK, 0, 0, 720, 480);
             fatal_center(FONT(FONT_LARGE, COLOR_RED, COLOR_BLACK), 140, "Error - restart required");
             if (RECORDING) fatal_center(FONT(FONT_MED, COLOR_WHITE, COLOR_BLACK), 200, "Switch the camera off and on.");
             else
@@ -535,6 +533,7 @@ static void ml_fatal_step(void)
                 fatal_set_line(FONT(FONT_MED, COLOR_WHITE, COLOR_BLACK), 205);
                 fatal_center(FONT(FONT_MED, COLOR_WHITE, COLOR_BLACK), 258, "or switch it off and on.");
             }
+            if (idle) { bmp_idle_copy(1, 0); bmp_draw_to_idle(0); }
             ReleaseRecursiveLock(bmp_lock);
             ml_fatal_drawn++;
             if (ml_fatal_state < 2) ml_fatal_state = 2;
