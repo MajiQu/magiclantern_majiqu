@@ -7914,6 +7914,10 @@ static void bars_tick(uint32_t now)
  * Prevod RAW sloupec → LCD x: develop 1904 px (IN-B 1948 − 44) → LCD ÷2·3/4 = 714 px. Pocatek RAW_X0 = 154
  * (146 OB + 8) je NOMINALNI, NEOVERENY — overit hranou predmetu v obraze vs. zaznam. */
 static volatile int bs_active;
+/* RC2 (user 31.10.: overlay se prerusuje focus boxem / startem, nase kresleni ma byt jen v zivem LV): fatalni hlaska jadra (debug.c ml_fatal_step) je
+ * cela cerna obrazovka — zadny nas BMP zasah (masky, cary, Saving, a1 kryt, intro) ji nesmi prekreslit ani smazat (COLOR_EMPTY = pruhledne = zive LV skrz). */
+extern volatile int __attribute__((weak)) ml_fatal_state;
+#define FATAL_UP (&ml_fatal_state && ml_fatal_state)
 #define MSK_RAW_X0  154
 #define MSK_LCD_X0  3
 #define MSK_TOP     ((int)(480u - HW_OUT) / 2)   /* 98 */
@@ -7936,7 +7940,7 @@ static void rl_tick(uint32_t now)
     static uint32_t last = 0;
     int want = rl_on && !fit169 && lvfix_on && pset_armed && lv && lv_dispsize == 1 && !ps.on && !bs_active && eeko_crop_on && te2_geo == 3 && lcd_out
             && !(gd1_msk && gd1_on && gd1_rect && get_global_draw());   /* FX62: pri Fit zaznam = cely obraz ⇒ bez car */   /* FX299: s GD ramecek zaznamu kresli ML */
-    if (gui_menu_shown()) { rl_drawn = 0; return; }   /* menu si BMP prekresli samo */
+    if (gui_menu_shown() || FATAL_UP) { rl_drawn = 0; return; }   /* menu si BMP prekresli samo; RC2: pri fatalni hlasce nic */
     if (!want) { rl_erase(); return; }
     if (rl_drawn && now - last < 500u) return;
     last = now;
@@ -7959,7 +7963,7 @@ static void mask_tick(uint32_t now)
             && (uint32_t)shamem_read(0xC0F06804u) == LM->r6804[1]   /* MD2: readout s pomerem (0x093A011B) */
             && te2_geo != 3   /* FX7: pri orezu 16:9 obraz pres celou sirku ⇒ bez masky */
             && !(gd1_msk && gd1_on && gd1_rect && get_global_draw());   /* FX299: s GD masku kresli ML (cerna + zrcadlo 0x80) */
-    if (gui_menu_shown()) { msk_drawn = 0; return; }   /* menu si BMP prekresli samo */
+    if (gui_menu_shown() || FATAL_UP) { msk_drawn = 0; return; }   /* menu si BMP prekresli samo; RC2: pri fatalni hlasce nic */
     if (!want) { if (msk_drawn) { bmp_fill(COLOR_EMPTY, 0, MSK_TOP, msk_l, MSK_H); bmp_fill(COLOR_EMPTY, msk_r, MSK_TOP, 720 - msk_r, MSK_H); msk_drawn = 0; } return; }
     if (msk_drawn && now - last < 500u) return;
     last = now;
@@ -9703,7 +9707,7 @@ static void be_dump(void)
 }
 static void bs_draw(uint32_t now)
 {
-    if (gui_menu_shown()) return;
+    if (gui_menu_shown() || FATAL_UP) return;   /* RC2: intro nesmi prekreslit fatalni hlasku */
     BMP_LOCK( bmp_draw_to_idle(1); bmp_fill(COLOR_BLACK, 0, 0, 720, 480); bs_text(now); bmp_idle_copy(1, 0); bmp_draw_to_idle(0); )   /* PL45: jako EOS M slim — skryty buffer, pak cely najednou */
 }
 /* INTRO (TODO prod #14, user 22.10.): 1. faze = nazev vydani + verze, 2. faze = Special thanks (seznam schvaluje user).
@@ -9813,7 +9817,7 @@ static void bs_end(void) { { int a, m; tasks_count(&a, &m); FILE *f = FIO_Create
             if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1; }
 #endif
         FIO_WriteFile(f, b, n); FIO_CloseFile(f); } }
-    be_dump(); be_remove(); bs_active = 0; boot_screen_end(); if (&kib_global_draw_lv && bs_gd_prev) { kib_global_draw_lv(1); bs_gd_prev = 0; }   /* GDI1 */ if (!gui_menu_shown()) bmp_fill(lvfix_a1cover ? COLOR_BLACK : COLOR_EMPTY, 0, 0, 720, 480);   /* FX296: v 1x1 Full plynule do cerneho krytu (zadny probliknuti zive faze) */ if (bs_fb_off) { if (!fb_by_bounce) canon_gui_enable_front_buffer(0); bs_fb_off = 0; } bars_burst((uint32_t)get_ms_clock()); }
+    be_dump(); be_remove(); bs_active = 0; boot_screen_end(); if (&kib_global_draw_lv && bs_gd_prev) { kib_global_draw_lv(1); bs_gd_prev = 0; }   /* GDI1 */ if (!gui_menu_shown() && !FATAL_UP) bmp_fill(lvfix_a1cover ? COLOR_BLACK : COLOR_EMPTY, 0, 0, 720, 480);   /* FX296: v 1x1 Full plynule do cerneho krytu (zadny probliknuti zive faze) */ if (bs_fb_off) { if (!fb_by_bounce) canon_gui_enable_front_buffer(0); bs_fb_off = 0; } bars_burst((uint32_t)get_ms_clock()); }
 static void bootscr_step(uint32_t now)
 {
     if (!bs_active) return;
@@ -12933,6 +12937,7 @@ static void a1a_tick(uint32_t now)
  * se nekryji (kryji samy); po vypinaci nic; strop 5 s na epizodu (a1 nenabehl ⇒ odkryt, znovu az po novem LV / zivem a1). Paka a1c_on 0 = FX295. */
 static void a1c_tick(uint32_t now)
 {
+    if (FATAL_UP) return;   /* RC2: kryt cerne by smazal text fatalni hlasky (4 kontrolni body = i stred) */
     if (fx_pwr_ev) { lvfix_a1cover = 0; return; }   /* pravidlo 1: po vypinaci ani kreslit */
     if (gui_menu_shown()) { a1c_t0 = 0; lvfix_a1cover = 0; return; }   /* menu kryje samo; epizoda (a strop) znovu od zavreni */
     const int lvrun = lv && !LV_PAUSED ? 1 : 0;
@@ -14287,7 +14292,8 @@ static void rl_task(void *unused)
             static uint32_t lb = 0;   /* FX65: user „Saving skace 2x“ — kratke vypadky rr_busy (restart LV mlv_lite) neschovavat: drzet 1 s */
             int busy = rr_recend && now - rr_recend < 15000u && rr_busy(now);
             if (busy) lb = now ? now : 1u;
-            if ((busy || (shown && lb && now - lb < 1000u)) && !gui_menu_shown() && !ps.on) {
+            if (FATAL_UP) shown = 0;   /* RC2 */
+            else if ((busy || (shown && lb && now - lb < 1000u)) && !gui_menu_shown() && !ps.on) {
                 if (now - nb >= 200u) { nb = now; bmp_printf(FONT(FONT_MED, COLOR_YELLOW, COLOR_BLACK), 500, 40, RR_TEXT); shown = 1; } }
             else if (shown) { shown = 0; if (!gui_menu_shown()) bmp_fill(COLOR_EMPTY, 500, 40, 720 - 500, 32); } }
         if (fb_by_bounce && (int32_t)(now - fb_bounce_until) > 0) { fb_by_bounce = 0; if (!bs_active && !ps.gui_grab) canon_gui_enable_front_buffer(0); }   /* PL42 */

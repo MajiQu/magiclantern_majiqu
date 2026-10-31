@@ -516,14 +516,18 @@ static void ml_fatal_step(void)
     {
         ml_fatal_state = 2; ml_fatal_drawn = 0; fatal_draw_t = 0; fatal_rst_t = 0;
     }
-    if (ml_fatal_msg && (!fatal_draw_t || now - fatal_draw_t >= 1000))
+    if (ml_fatal_msg && (!fatal_draw_t || now - fatal_draw_t >= 250))   /* RC2: 4× /s (driv 1×/s) — focus box / Canon prekresleni zmizi do 0,25 s */
     {
         fatal_draw_t = now | 1;
         if (bmp_lock && AcquireRecursiveLock(bmp_lock, 100) == 0)
         {
             bmp_on();
             /* FX440 (user): cela obrazovka cerna, hlaska uprostred; plne cerne prekreslit jen poprve / kdyz nekdo prekreslil rohy */
-            if (!ml_fatal_drawn || bmp_getpixel(4, 4) != COLOR_BLACK || bmp_getpixel(715, 475) != COLOR_BLACK) bmp_fill(COLOR_BLACK, 0, 0, 720, 480);
+            /* RC2 (user 31.10.: hlasku prerusi focus box / start): kontrola mrizkou mimo radky textu (y 140–290), ne jen rohy */
+            int dirty = !ml_fatal_drawn;
+            for (int gy = 0; gy < 5 && !dirty; gy++) for (int gx = 0; gx < 5 && !dirty; gx++)
+                if (bmp_getpixel(20 + gx * 170, (gy < 2 ? 20 + gy * 70 : 330 + (gy - 2) * 70)) != COLOR_BLACK) dirty = 1;
+            if (dirty) bmp_fill(COLOR_BLACK, 0, 0, 720, 480);
             fatal_center(FONT(FONT_LARGE, COLOR_RED, COLOR_BLACK), 140, "Error - restart required");
             if (RECORDING) fatal_center(FONT(FONT_MED, COLOR_WHITE, COLOR_BLACK), 200, "Switch the camera off and on.");
             else
