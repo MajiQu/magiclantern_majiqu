@@ -151,10 +151,18 @@ static const tstep_t t2p_13[] = { T2_ALL13, T2_BACK };
 static const tstep_t t2p_11[] = { T2_ALL11, T2_BACK };
 static const tstep_t t2p_bits[] = { T2_BITS, T2_BACK };
 static const tstep_t t2p_sw[] = { T2_SW_PLAIN, T2_SW_HIST, T2_SW_PLAIN, T2_SW_HIST, T2_SW_PLAIN, T2_SW_HIST, T2_BACK };
-#define T2P_N 5
+/* RC3 / ABAB rozptylu (user 31.10. „zjistit proc to kolisa“): 1 promenna = „kamera uz v tomto sezeni prehravala klip (lvplay)“. Mod pevne 1x1 3.3K 16:9 (tam padaly
+ * kroky 18/21/78–82). A = klid: LV 2× 28 s bez prehravace (ms_len strop 28 s) (TODO „stav po prehravaci“: ~40 s pomalejsi LV/START +0,3 ms), pak rezim + REC 3 s + kontrola;
+ * B = prehrani noveho klipu + LV 8 s, pak rezim + REC 3 s + kontrola. Blok A ZACINA 60 s LV po B, aby dobehl stav po prehravaci. Poradi A B A B A B A B A B (5 dvojic). */
+#define T2_VAR_A { "1x1 3.3K 16:9: A klid LV 2x28 s + rezim + REC 3 s + kontrola", { { A_LVMEAS, 28 }, { A_LVMEAS, 28 }, { A_MODE, W11(0) }, { A_REC, 3 }, { A_CHECK, 0 } } }
+#define T2_VAR_B { "1x1 3.3K 16:9: B prehrani noveho klipu + REC po prehrani 3 s + kontrola", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 }, { A_MODE, W11(0) }, { A_REC, 3 }, { A_CHECK, 0 } } }
+static const tstep_t t2p_var[] = { { "1x1 3.3K 16:9: rezim + LV 12 s", { { A_MODE, W11(0) }, { A_LVMEAS, 12 } } },
+    T2_VAR_A, T2_VAR_B, T2_VAR_A, T2_VAR_B, T2_VAR_A, T2_VAR_B, T2_VAR_A, T2_VAR_B, T2_VAR_A, T2_VAR_B, T2_BACK };
+#define T2P_N 6
 static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] = {
     { "vse (STABLE)", t2_steps, (int)COUNT(t2_steps) }, { "jen 1x3", t2p_13, (int)COUNT(t2p_13) },
-    { "jen 1x1", t2p_11, (int)COUNT(t2p_11) }, { "1x3 -> 3x3 6x", t2p_sw, (int)COUNT(t2p_sw) }, { "jen bity (matice)", t2p_bits, (int)COUNT(t2p_bits) } };
+    { "jen 1x1", t2p_11, (int)COUNT(t2p_11) }, { "1x3 -> 3x3 6x", t2p_sw, (int)COUNT(t2p_sw) }, { "jen bity (matice)", t2p_bits, (int)COUNT(t2p_bits) },
+    { "rozptyl ABAB (hrac)", t2p_var, (int)COUNT(t2p_var) } };
 static int t2_part = 0;   /* volba v menu, schvalne bez CONFIG (po zapnuti vzdy cele T2) */
 static const tstep_t t3_steps[] = {   /* T3 SD quick: ma spanning .M00 snimky? zamek ovladace SD? */
     { "REC 5 s + kontrola + prehrani noveho",       { { A_REC, 5 }, { A_CHECK, 0 }, { A_PLAYNEW, 0 } } },
@@ -1366,7 +1374,7 @@ static struct menu_entry lvtest_menu[] = {
         { .name = "Run T2 (STABLE)", .select = t2_run_sel, .update = t0_upd,
           .help = "All 18 Crop mood modes: LV smoothness idle / after REC / after menu / after playback, REC checked from file. Step and REC shown on top.",
           .help2 = "All: ~30 min, ~17 GB (one 60 s clip). Play a video in front of the camera. Ends with a STABLE verdict on screen and in T2SUM." },
-        { .name = "T2 part", .priv = &t2_part, .max = T2P_N - 1, .choices = CHOICES("All (STABLE)", "1x3 only", "1x1 only", "1x3 -> 3x3 6x", "bits matrix"),
+        { .name = "T2 part", .priv = &t2_part, .max = T2P_N - 1, .choices = CHOICES("All (STABLE)", "1x3 only", "1x1 only", "1x3 -> 3x3 6x", "bits matrix", "variance ABAB (player)"),
           .help = "Which T2 steps run. Only All counts as the STABLE gate. Resets to All at power on.",
           .help2 = "1x3 only ~6 min (5.7K + 4.1K). 1x1 only ~18 min. 1x3 -> 3x3 6x ~7 min: mode switch, half of them after REC + playback." },
         { .name = "Run T3 (SD quick)", .select = t3_run_sel, .update = t0_upd,
