@@ -13667,8 +13667,8 @@ static void ab1_step(uint32_t now)
     for (int i = 0; i < 1024; i++) ab1_buf[i] = (uint32_t)i * 2654435761u;
     for (int i = 0; i < AB1_TR; i++) {
         uint32_t a, b, s = 0, v;
-        { int o = cli(); a = (uint32_t)get_us_clock(); for (v = 0; v < 12000u; v++) __asm__ volatile("nop"); b = (uint32_t)get_us_clock(); sei(o); tc[i] = b - a; }
-        a = (uint32_t)get_us_clock(); for (v = 0; v < 12000u; v++) __asm__ volatile("nop"); b = (uint32_t)get_us_clock(); ti[i] = b - a;
+        { int o = cli(); a = (uint32_t)get_us_clock(); for (v = 0; v < 3000u; v++) __asm__ volatile("nop"); b = (uint32_t)get_us_clock(); sei(o); tc[i] = b - a; }
+        a = (uint32_t)get_us_clock(); for (v = 0; v < 3000u; v++) __asm__ volatile("nop"); b = (uint32_t)get_us_clock(); ti[i] = b - a;
         { int o = cli(); for (v = 0; v < 1024u; v++) s += ab1_buf[v]; a = (uint32_t)get_us_clock(); for (v = 0; v < 1024u; v++) s += ab1_buf[v]; b = (uint32_t)get_us_clock(); sei(o); rc[i] = b - a; }
         { volatile uint32_t *u = (volatile uint32_t *)UNCACHEABLE(ab1_buf); int o = cli(); a = (uint32_t)get_us_clock(); for (v = 0; v < 256u; v++) s += u[v * 4u]; b = (uint32_t)get_us_clock(); sei(o); ru[i] = b - a; }
         { int o = cli(); a = (uint32_t)get_us_clock(); for (v = 0; v < 300u; v++) s += ab1_call(v + s); b = (uint32_t)get_us_clock(); sei(o); cl[i] = b - a; }
