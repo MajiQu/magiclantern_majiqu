@@ -18,6 +18,12 @@ static CONFIG_INT( "crop.index", crop_index, 0); // index of crop file
 static CONFIG_INT( "crop.movieonly", cropmark_movieonly, 0);
 static CONFIG_INT("crop.playback", cropmarks_play, 0);
 static CONFIG_INT("crop.border", cropmarks_border, 0);   /* KIB GD2 (user 28.10.): sedy 1 px okraj oblasti zaznamu volitelny, vychozi VYP */
+/* KIB UI1 (user 01.11.: „ML overlay bars dat pruhledne, jako mame bars od canonu“): plocha mimo zaznam ve vychozich movie cropmarks
+ * 0 Black = upstream (idx 02, kryci), 1 Dim = idx 03 (COLOR_TRANSPARENT_BLACK 00000000 = „Transparent A“, kterou user vybral 03.10. pro Canon pruhy),
+ * 2 Clear = bez barvy (jen priznak 0x80 v zrcadle: zebry/peaking dal jen v obraze; stejne jako spotmetr v zebra.c).
+ * ML info listy si pozadi berou z rohu (lvinfo.c TOPBAR/BOTTOMBAR_BGCOLOR) ⇒ maji stejne pozadi jako plocha mimo zaznam. */
+static CONFIG_INT("crop.outside", cropmarks_outside, 1);
+static int cropmarks_outside_color() { return cropmarks_outside == 0 ? COLOR_BLACK : cropmarks_outside == 1 ? COLOR_TRANSPARENT_BLACK : 0; }
 
 static int cropmark_cache_dirty = 1;
 static int crop_dirty = 0; // redraw cropmarks after some time (unit: 0.1s)
@@ -202,6 +208,14 @@ static struct menu_entry cropmarks_menu[] = {
                 .help = "You may also have cropmarks in Playback mode.",
             },
             {
+                .name = "Outside frame",
+                .priv = &cropmarks_outside,
+                .max = 2,
+                .choices = CHOICES("Black", "Dim", "Clear"),
+                .help = "Area outside the recorded frame (Global Draw ON): Black, Dim (see-through) or Clear.",
+                .help2 = "ML info bars get the same background. Zebras/peaking stay inside the frame.",
+            },
+            {
                 .name = "Record frame",
                 .priv = &cropmarks_border,
                 .max = 1,
@@ -228,6 +242,7 @@ static void cropmark_draw_from_cache()
             uint8_t p = B[BM(j,i)];
             uint8_t m = M[BM(j,i)];
             if (!(m & 0x80)) continue;
+            if (!(m & 0x7F)) continue;   /* KIB UI1: pruhledna cropmark (Clear) nema co kreslit — jinak by mazala pozadi ML listy (idx 03) */
             if (p != 0 && p != 0x14 && p != 0x3 && p != m) continue;
             B[BM(j,i)] = m & ~0x80;
             #ifdef CONFIG_500D
@@ -411,7 +426,8 @@ static int cropmark_cache_get_signature()
         )
         + (hdmi_code + EXT_MONITOR_RCA) * 315 +                     /* force redraw when changing display type (LCD, HDMI, SD) */
         os.x0*811 + os.y0*467 + os.x_ex*571 + os.y_ex*487 +         /* force redraw when bitmap parameters changed */
-        (is_movie_mode() ? 113 : 0) + video_mode_resolution * 8765; /* force redraw when video resolution changed, or when switching between video and photo mode */
+        (is_movie_mode() ? 113 : 0) + video_mode_resolution * 8765 /* force redraw when video resolution changed, or when switching between video and photo mode */
+        + cropmarks_outside * 7919;                                 /* KIB UI1: prekreslit po zmene Outside frame */
     return sig;
 }
 
@@ -541,19 +557,20 @@ static void FAST default_movie_cropmarks()
         {
             int newcolor = 0;
             int newcolor_with_flag = 0;
-            if(draw || (x < x1 || x > x2))
+            int outside = draw || (x < x1 || x > x2);
+            if (outside)
             {
-                /* default cropmarks are black */
+                /* default cropmarks are black (KIB UI1: Black / Dim / Clear, cropmarks_outside) */
                 /* border pixels should be brighter, to be visible in dark */
                 /* KIB GD2 (user 27.10.: „tenky ramecek kolem celeho obrazu“ pri GD ON = tento okraj; s GD1 je obdelnik cely nas nahled)
                  * ⇒ jen s volbou Cropmarks → Record frame (vychozi VYP) */
                 int border = cropmarks_border && (x > x1-2 && x < x2+2 && y > y1-2 && y < y2+2);
-                newcolor = border ? COLOR_GRAY(70) : COLOR_BLACK;
+                newcolor = border ? COLOR_GRAY(70) : cropmarks_outside_color();
             }
-            
-            if (newcolor)
+
+            if (outside)
             {
-                /* prevent zebras from drawing here */
+                /* prevent zebras from drawing here (KIB UI1: i pri Clear, kde newcolor = 0) */
                 newcolor_with_flag = newcolor | 0x80;
             }
 
