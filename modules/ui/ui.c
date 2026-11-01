@@ -10,13 +10,18 @@
  * stejne jako Canon ve vetvi HDMI (0xFF359328(dlg,item,0) + flush 0xFF453EF8).
  * Zdroj: research_canon_169_listy_kdo_kresli_2026_10_03 + ddecomp 0xFF65AC38 / 0xFF65B300 (07.10.).
  *
- * UI2b (08.10.): CANON CLEAN DISPLEJ BEZ BLIKNUTI SPODNI LISTY. UI2 (skryti celeho okna DlgLiveView, patch 0xFF4B4BFC) vyrazen —
- * v tom okne je i Q a INFO (user: „Q a INFO nefunguje“). Canon ma vlastni cisty displej = LvInfoType 3 (INFO tlacitko, ulozeny v property);
- * v nem zbyva jen spodni lista na 3 s po zmene nastaveni: rozhoduje JudgeBottomInfoDispTimerState 0xFF4B7584 (typ 3/5 ⇒ 1/2, jinak 0;
- * vola StartLiveViewApp 0xFF4BC718 a LOCAL_DIALOG_REFRESH_LV 0xFF4BB3B4: +0x60 = vysledek, 0 ⇒ FUN_ff4bd0bc). Patch 1 instrukce
- * 0xFF4B759C `bne 0xFF4B75E0` (0x1A00000F) → `b` (0xEA00000F) ⇒ vzdy vetev `mov r0,r4(=0)` ⇒ lista se v typu 3/5 neukaze.
- * Q, INFO (cykl typu), AF ramecek, vodovaha beze zmeny; v jinych typech INFO Canon ukazuje info normalne. Cache index 0x580 (volny).
- * Ghidra rom1_deep 08.10. Zdroj: research_canon_LV_info_prekryvy_2026_10_07 (M2).
+ * HS1 (01.11., user: „dole vyjizdi pri halfshutter nejake dalsi menu, to tam nechci, focus box chci“; nahrazuje UI2b 08.10.): CANON SPODNI LISTA
+ * v cistem displeji (LvInfoType 3/5, INFO tlacitko). Vsech 11 setteru spodni listy a OLC blikani jde pres branu viditelnosti FUN_ff633970;
+ * pro typ 3/5 vola na 0xFF633AF0 `bl 0xFF4BCE54` = vidno, kdyz OLC stav (0x2E6E4+0x3F) ∈ {2,4,7,8} (pulka spouste / `*` / AF-ON = stav 2,
+ * hypoteza 3 nohy ROM + 1 [M]) NEBO bezi 3s casovac po kolecku (+0x60 ≠ 0, Judge 0xFF4B7584). Polozka „Canon bottom bar“:
+ *   Canon     = bez patche;
+ *   On change = `bl 0xFF4B7584` (EBFA0EA3): Judge(typ) vrati 2 jen pri casovaci a OLC stavu ≠ 2 ⇒ kolecko 3 s ano, pulka/`*`/AF-ON nic
+ *               (omezeni: behem metering timeru po pulce ani kolecko — Judge stav 2 vylucuje);
+ *   Never     = `mov r0,#0` (E3A00000) ⇒ v typu 3/5 nikdy.
+ * Tataz adresa ⇒ 1 slot jen kdyz neni Canon; cache index 0x2E0 (volny; uvnitr FUN_ff4bce54 kolize 0x640 mlv_lite a 0x660 sd_uhs).
+ * Ostatni typy INFO, Q, horni dialogy, AF ramecek, vodovaha beze zmeny. Zadny hak, nic za snimek, ucinek od dalsiho prekresleni (refresh 50 ms;
+ * za REC mlv_lite 8192 ms). Zdroj: research_2026_11_01_canon_gui/SYNTEZA.md §1 [R], slova overena v ROM1.BIN.
+ * (UI2b 08.10. = Judge vzdy 0 na 0xFF4B759C ⇒ kolecko bez listy — user to nechtel; UI2 = cele okno DlgLiveView — Q/INFO neviditelne.)
  *
  * UI anglicky, logy a komentare cesky. ⚠️ ML snprintf umi jen %d %x %08x %s.
  */
@@ -49,16 +54,16 @@ extern volatile int __attribute__((weak)) lvfix_dbgkit;   /* RC1: UI.TXT je diag
 
 static CONFIG_INT("ui.cbars", cb_hide, 1);   /* 1 = Canon 16:9 pruhy skryte, 0 = Canon */
 
-#define LI_ADDR     0xFF4B759Cu   /* JudgeBottomInfoDispTimerState: bne 0xFF4B75E0 (typ 3/5?) */
-#define LI_ORIG     0x1A00000Fu   /* bne */
-#define LI_NEW      0xEA00000Fu   /* b ⇒ vzdy return 0 (bez spodni listy) */
+#define HS_ADDR     0xFF633AF0u   /* brana FUN_ff633970, typ 3/5: bl 0xFF4BCE54 */
+#define HS_ORIG     0xEBFA24D7u   /* bl 0xFF4BCE54 (OLC stav ∈ {2,4,7,8} || +0x60) */
+static const uint32_t hs_new[3] = { 0, 0xEBFA0EA3u /* bl Judge 0xFF4B7584 */, 0xE3A00000u /* mov r0,#0 */ };
 #define LI_DLG      0x0003326Cu   /* MEM = handle dialogu DlgLiveView (0 = neni) — jen log */
 #define LI_DISP     (0x00033268u + 0x74u)   /* stav Disp (1) / Undisp (0) — jen log */
-static CONFIG_INT("ui.lvinfo3", li_hide, 0); /* UI2b: 1 = v cistem displeji (INFO typ 3) bez 3s spodni listy. Default 0 (Show): user 08.10. —
-                                             * bez bliknuti neni pri kolecku videt cas zaverky ⇒ Canon chovani je to spravne; novy klic (stary ulozeny 1 se nenacte) */
-static int li_ret = -99;                     /* navrat patch_instruction (0 = aktivni) */
-static int li_hid = 0;                       /* nepouzito (UI2) */
+static CONFIG_INT("ui.bbar", hs_mode, 0);    /* HS1: 0 Canon, 1 On change, 2 Never (stary klic ui.lvinfo3 = UI2b se uz necte) */
+static int hs_ret = -99, hs_cur = 0;         /* navrat patch_instruction (0 = aktivni) + prave aplikovany rezim */
 static uint32_t li_win_vis(void) { uint32_t d = MEM(LI_DLG); return d ? MEM(MEM(d + 4u) + 4u) : 0xFFu; }
+/* HS1 pasivni sonda (§1c, jen s debug kitem, mimo REC): prechody OLC stavu 0x2E6E4+0x3F a casovace listy 0x33268+0x60 — cetnost hodnot + posledni */
+static int hs_n3f[16], hs_n60 = 0, hs_last3f = -1, hs_last60 = -1, hs_tr = 0;
 static int cb_ret = -99;                     /* navrat patch_instruction (0 = aktivni) */
 static int cb_hid = 0;
 static int ui_free = -1;                    /* FX177: volne sloty patchu pri initu ui (sonda) */                       /* kolikrat jsme skryli uz zobrazene polozky */
@@ -79,10 +84,12 @@ static int rb_up = 0, rb_down = 0, rb_fix = 0;   /* citace: zvyseni, navraty po 
 static int rb_tgt(int lvl) { return rb_mode >= 3 ? 7 : (lvl + rb_mode > 7 ? 7 : lvl + rb_mode); }
 PROP_HANDLER(PROP_LCD_BRIGHTNESS_MODE) { rb_lcdmode = (int)buf[0]; }   /* jen ulozit */
 static void key_step(uint32_t now);
+static void hs_probe(void);
 static unsigned int rb_tick(unsigned int ctx)
 {
     if (ml_shutdown_requested || (&lvfix_pwr_ev && lvfix_pwr_ev)) return CBR_RET_CONTINUE;
     key_step((uint32_t)get_ms_clock());   /* KEY4 */
+    hs_probe();                           /* HS1 sonda */
     const uint32_t now = (uint32_t)get_ms_clock();
     const int rec = RECORDING ? 1 : 0, lvl = backlight_level;
     static int prev = -1; static uint32_t edge = 0;
@@ -189,11 +196,13 @@ static void ui_log(const char *what)
 {
     char b[640];
     int n = snprintf(b, sizeof(b), "ui %s | %s | KONFIG cbars %d | patch 0x%08x ret %d (ROM 0x%08x) | dlg 0x%08x laid %d | hid %d"
-                     " | UI2 lvinfo %d patch ret %d (0x%08x) dlg 0x%08x disp %d win_vis %d hid %d infotype %d | FX177 sloty volne %d"
+                     " | HS1 bbar %d (aplik %d) patch ret %d (0x%08x) dlg 0x%08x disp %d win_vis %d infotype %d | OLC3f %d n2 %d n4 %d n7 %d n8 %d jine %d tim %d n60 %d prechodu %d | FX177 sloty volne %d"
                      " | RB1 rec jas %d user %d lcdmode %d lvl %d zvyseni %d navratu %d po startu %d"
                      " | KEY4 mody Q/MFn/LIGHT/Cre %d/%d/%d/%d videno %d/%d/%d/%d akci %d/%d/%d/%d posl akce %d stav %d gd_btn %d | t %d ms\n",
                      UI_BUILD, what, cb_hide, CB_FN, cb_ret, MEM(CB_FN), MEM(CB_DLG), MEM(CB_LAID), cb_hid,
-                     li_hide, li_ret, MEM(LI_ADDR), MEM(LI_DLG), (int)MEM(LI_DISP), (int)li_win_vis(), li_hid, (int)MEM(0x46B54u), ui_free,
+                     hs_mode, hs_cur, hs_ret, MEM(HS_ADDR), MEM(LI_DLG), (int)MEM(LI_DISP), (int)li_win_vis(), (int)MEM(0x46B54u),
+                     hs_last3f, hs_n3f[2], hs_n3f[4], hs_n3f[7], hs_n3f[8], hs_n3f[0] + hs_n3f[1] + hs_n3f[3] + hs_n3f[5] + hs_n3f[6] + hs_n3f[9] + hs_n3f[10] + hs_n3f[11] + hs_n3f[12] + hs_n3f[13] + hs_n3f[14] + hs_n3f[15],
+                     hs_last60, hs_n60, hs_tr, ui_free,
                      rb_mode, rb_user, rb_lcdmode, backlight_level, rb_up, rb_down, rb_fix,
                      qb_mode, mfb_mode, lb_mode, crb_mode, key_seen[0], key_seen[1], key_seen[2], key_seen[3],
                      key_act[0], key_act[1], key_act[2], key_act[3], key_last, key_last_on, key_gd_btn, (int)get_ms_clock());
@@ -230,23 +239,40 @@ static void cb_apply(void)
     }
 }
 
-/* UI2b: 1 instrukce; ucinek od dalsiho rozhodnuti Canonu (zmena nastaveni / refresh LV) */
-static void li_apply(void)
+/* HS1: 1 instrukce na 0xFF633AF0; prepnuti = unpatch + patch; ucinek od dalsiho prekresleni spodni listy */
+static void hs_apply(void)
 {
-    if (li_hide && li_ret != 0) li_ret = patch_instruction(LI_ADDR, LI_ORIG, LI_NEW, "ui: no 3 s bottom bar in clean display");
-    else if (!li_hide && li_ret == 0) { unpatch_memory(LI_ADDR); li_ret = -99; }
+    const int m = (hs_mode >= 0 && hs_mode <= 2) ? hs_mode : 0;
+    if (hs_ret == 0 && hs_cur == m) return;
+    if (hs_ret == 0) { unpatch_memory(HS_ADDR); hs_ret = -99; hs_cur = 0; }
+    if (m) { hs_ret = patch_instruction(HS_ADDR, HS_ORIG, hs_new[m], m == 1 ? "ui: Canon bottom bar on change" : "ui: Canon bottom bar never"); if (hs_ret == 0) hs_cur = m; }
 }
 
-static MENU_SELECT_FUNC(li_select)
+static MENU_SELECT_FUNC(hs_select)
 {
-    li_hide = !li_hide;
-    li_apply();
-    ui_log("menu lvinfo");
+    hs_mode += (delta < 0 ? -1 : 1);
+    if (hs_mode < 0) hs_mode = 2;
+    if (hs_mode > 2) hs_mode = 0;
+    hs_apply();
+    ui_log("menu bbar");
 }
 
-static MENU_UPDATE_FUNC(li_update)
+static MENU_UPDATE_FUNC(hs_update)
 {
-    if (li_hide && li_ret != 0) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Patch failed (%d), see ML/LOGS/UI.TXT.", li_ret);
+    if (hs_mode && hs_ret != 0) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Patch failed (%d), see ML/LOGS/UI.TXT.", hs_ret);
+    else if ((int)MEM(0x46B54u) != 3 && (int)MEM(0x46B54u) != 5) MENU_SET_WARNING(MENU_WARN_ADVICE, "Works in Canon clean display: press INFO until the info bars are gone.");
+}
+
+static void hs_probe(void)   /* rb_tick: HS1 sonda (jen debug kit, LV, mimo REC; cteni RAM, zadny zapis) */
+{
+    if (!(&lvfix_dbgkit && lvfix_dbgkit) || !lv || RECORDING) return;
+    const int v3f = *(volatile uint8_t *)(0x2E6E4u + 0x3Fu), v60 = (int)MEM(0x33268u + 0x60u);
+    if (v3f != hs_last3f) { if (hs_last3f >= 0) hs_tr++; hs_last3f = v3f; hs_n3f[v3f & 15]++; }
+    if (v60 != hs_last60) { if (hs_last60 >= 0) hs_tr++; if (v60) hs_n60++; hs_last60 = v60; }
+    static int tr_seen = 0, tr_logged = 0; static uint32_t t_chg = 0;   /* zapis 1× po utichnuti (3 s), ne pri kazde zmene */
+    const uint32_t now = (uint32_t)get_ms_clock();
+    if (hs_tr != tr_seen) { tr_seen = hs_tr; t_chg = now; }
+    else if (hs_tr != tr_logged && now - t_chg >= 3000u) { tr_logged = hs_tr; ui_log("hs"); }
 }
 
 static MENU_SELECT_FUNC(cb_select)
@@ -311,14 +337,14 @@ static struct menu_entry ui_menu[] = {
         .help    = "Hide Canon black 16:9 frames and grey lines in LiveView (GD ON and OFF).",
     },
     {
-        .name    = "Canon info flash",
-        .priv    = &li_hide,
-        .select  = li_select,
-        .update  = li_update,
-        .max     = 1,
-        .choices = CHOICES("Show", "Hide"),
-        .help    = "Canon clean display (press INFO until the info bars are gone): no bottom bar flash after a setting change.",
-        .help2   = "Q and INFO work as usual; other INFO displays show Canon info normally.",
+        .name    = "Canon bottom bar",
+        .priv    = &hs_mode,
+        .select  = hs_select,
+        .update  = hs_update,
+        .max     = 2,
+        .choices = CHOICES("Canon", "On change", "Never"),
+        .help    = "Canon clean display (INFO): On change = bar only after a wheel/setting change, not on half-press, * or AF-ON.",
+        .help2   = "Never = no bottom bar at all. Focus box, Q and INFO stay as usual.",
     },
 };
 
@@ -334,9 +360,9 @@ static void ui_slots(void)
 }
 static unsigned int ui_init(void)
 {
-    if (!is_camera("5D3", "1.2.3")) { printf("ui: only for 5D3 1.2.3 => disabled\n"); return 1; }   /* U0: ROM patche (0xFF65AC38, 0xFF4B7584) jen pro 5D3 1.2.3 */
+    if (!is_camera("5D3", "1.2.3")) { printf("ui: only for 5D3 1.2.3 => disabled\n"); return 1; }   /* U0: ROM patche (0xFF65AC38, 0xFF633AF0) jen pro 5D3 1.2.3 */
     cb_apply();
-    li_apply();   /* UI2 */
+    hs_apply();   /* HS1 */
     ui_slots();   /* FX177 */
     ui_log("init");
     menu_add("Overlay", ui_menu, COUNT(ui_menu));
@@ -360,7 +386,7 @@ MODULE_PROPHANDLERS_END()
 
 MODULE_CONFIGS_START()
     MODULE_CONFIG(cb_hide)
-    MODULE_CONFIG(li_hide)
+    MODULE_CONFIG(hs_mode)
     MODULE_CONFIG(rb_mode)
     MODULE_CONFIG(rb_user)
     MODULE_CONFIG(qb_mode)
