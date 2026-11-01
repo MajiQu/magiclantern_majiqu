@@ -1649,7 +1649,15 @@ static inline void lz_out(uint32_t reg, uint32_t val)
     if (crop_lazy2 && shamem_read(reg) == val) { crop_lz_skip++; return; }
     crop_lz_wr++; EngDrvOutLV(reg, val);
 }
-static inline void crop_0815c(void)
+static inline void crop_0815c_eager(void)   /* FX469: puvodni (per-par zalozni vetev reg_override_bits, crop_l2 0 — jen tester ABA) — beze zmeny, aby reg_override_* zustaly jako RC4 */
+{
+    if (!bitdepth) EngDrvOutLV(0xc0f0815c, 0x2);
+    if (OUTPUT_8BIT) EngDrvOutLV(0xc0f0815c, 0x3);
+    if (OUTPUT_9BIT) EngDrvOutLV(0xc0f0815c, 0x4);
+    if (OUTPUT_10BIT) EngDrvOutLV(0xc0f0815c, 0x5);
+    if (OUTPUT_12BIT) EngDrvOutLV(0xc0f0815c, 0x6);
+}
+static inline void crop_0815c(void)   /* FX469 L4: jednou za hak (engio_write_hook), zapis jen pri zmene stinu */
 {
     if (!bitdepth) lz_out(0xc0f0815c, 0x2);
     if (OUTPUT_8BIT) lz_out(0xc0f0815c, 0x3);
@@ -1716,7 +1724,7 @@ static inline uint32_t reg_override_bits(uint32_t reg, uint32_t old_val)
     if (!RECORDING && is_5D3)
     {
         if (crop_l2) crop_l2_skip++;   /* FX169 L2: zapis jednou za hak (engio_write_hook) */
-        else crop_0815c();             /* puvodni per par (tester ABA) */
+        else crop_0815c_eager();       /* puvodni per par (tester ABA) */
     }
     
     if (is_5D3 && !RECORDING)
