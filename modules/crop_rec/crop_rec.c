@@ -1641,12 +1641,12 @@ static void FAST cmos_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
  * crop_l2 1 = jednou za hak (vychozi, produkt), 0 = puvodni per par (jen tester ABA). Citace: crop_l2_n1 (zapis za hak), crop_l2_skip (vynechano za par). */
 volatile int crop_l2 = 1, crop_l2_n1 = 0, crop_l2_skip = 0;
 /* FX469 L4/L5 (01.11., vzor L3 [M FX467: H −0,32 ms]): zapis jen kdyz se stin (shamem_read, RAM) lisi od cile — kazdy EngDrvOutLV = MMIO cteni C0400008 + zapis + lvfix hak (~4,7 us).
- * L4 = crop_0815c (mimo REC, u KAZDEHO engio seznamu, vsechny presety); L5 = crop_pblk (za REC 1x3 nizke bity). Spolecny prepinac crop_lazy2 (lvtest „1x3 tune“ A/B po blocich). */
-volatile int __attribute__((used, section(".data"))) crop_lazy2 = 1;
+ * L4 = crop_0815c (mimo REC, u KAZDEHO engio seznamu, vsechny presety); L5 = crop_pblk (za REC 1x3 nizke bity). [RC5: prepinac crop_lazy2 odstranen, vzdy lazy] Test A/B FX469: crop_lazy2 (lvtest „1x3 tune“). */
+/* RC5: rozhodnuto [M FX469 A/B 01.11. „1x3 tune“: paka 1 okno STOP→START 1x3 2814 us (115 s) vs 0 3027 us (173 s) = −213 us, CHYBA 0 vs 1 (-3 ×2 12 b), skip 98 %] ⇒ vzdy lazy. */
 volatile int crop_lz_skip = 0, crop_lz_wr = 0;
 static inline void lz_out(uint32_t reg, uint32_t val)
 {
-    if (crop_lazy2 && shamem_read(reg) == val) { crop_lz_skip++; return; }
+    if (shamem_read(reg) == val) { crop_lz_skip++; return; }
     crop_lz_wr++; EngDrvOutLV(reg, val);
 }
 static inline void crop_0815c_eager(void)   /* FX469: puvodni (per-par zalozni vetev reg_override_bits, crop_l2 0 — jen tester ABA) — beze zmeny, aby reg_override_* zustaly jako RC4 */
