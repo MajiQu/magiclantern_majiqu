@@ -2537,7 +2537,9 @@ static volatile int pblk_on = 0;
 static void FAST crop_pblk(void)
 {
     if (ml_shutdown_requested || (&lvfix_pwr_ev && lvfix_pwr_ev)) return;   /* po vypinaci nic */
-    const int act = is_5D3 && RECORDING && bitdepth && (cm_praw || (cm_pblk > 0 && cm_pblk < 13));
+    /* FX466 (01.11., user: „není to spojeno s úpravou pruhů?“): zdvih jen v 1x3 — pro náhled 1x3 byl navržen a změřen (PVS8, hflat_sed v lvfix je taky jen 1x3);
+     * dřív i 1x1/3x3 za REC s nižšími bity = práce v háku ~12 000×/s bez užitku (precedens FX424: cena crop_pblk v háku ⇒ 11–27 roztržených). [M] 9 T2 All: 1x1 3.3K 10/9/8 b 102 neúplných / 24 kroků vs 14 b 21 / 18. */
+    const int act = is_5D3 && RECORDING && bitdepth && crop_preset == CROP_PRESET_1x3 && (cm_praw || (cm_pblk > 0 && cm_pblk < 13));
     if (!act && !pblk_on) return;
     if (act && pblk_on && (crop_pblk_n++ & 7)) return;   /* 1. zapis hned, pak kazdy 8. hak (reinit LV za REC vrati 0x7800); PROD2b: vypocet az po omezeni — hak bezi ~12 000×/s, delení pred navratem stala 11–27 roztrzenych snimku (FX424 PVMTX) */
     const int s = act ? pblk_tab[cm_pblk] : 0;   /* PBLK3 [M FX405 user]: rovnomerny posun vsech kanalu = zeleno-zluty tint sceny (orez nizkeho signalu R,B) ⇒ R/B zvlast v % kroku G (poradi AE0,AEC,AF8,B04 = R,G1,G2,B [O]) */
