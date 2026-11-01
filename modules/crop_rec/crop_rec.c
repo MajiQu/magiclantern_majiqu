@@ -1640,13 +1640,22 @@ static void FAST cmos_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
  * ⇒ zapis jednou za hak engio_write (pred listem; Canon zapisy listu az po haku ⇒ konecny stav registru stejny, vzor L1 [M FX157 ABA]).
  * crop_l2 1 = jednou za hak (vychozi, produkt), 0 = puvodni per par (jen tester ABA). Citace: crop_l2_n1 (zapis za hak), crop_l2_skip (vynechano za par). */
 volatile int crop_l2 = 1, crop_l2_n1 = 0, crop_l2_skip = 0;
+/* FX469 L4/L5 (01.11., vzor L3 [M FX467: H −0,32 ms]): zapis jen kdyz se stin (shamem_read, RAM) lisi od cile — kazdy EngDrvOutLV = MMIO cteni C0400008 + zapis + lvfix hak (~4,7 us).
+ * L4 = crop_0815c (mimo REC, u KAZDEHO engio seznamu, vsechny presety); L5 = crop_pblk (za REC 1x3 nizke bity). Spolecny prepinac crop_lazy2 (lvtest „1x3 tune“ A/B po blocich). */
+volatile int __attribute__((used, section(".data"))) crop_lazy2 = 1;
+volatile int crop_lz_skip = 0, crop_lz_wr = 0;
+static inline void lz_out(uint32_t reg, uint32_t val)
+{
+    if (crop_lazy2 && shamem_read(reg) == val) { crop_lz_skip++; return; }
+    crop_lz_wr++; EngDrvOutLV(reg, val);
+}
 static inline void crop_0815c(void)
 {
-    if (!bitdepth) EngDrvOutLV(0xc0f0815c, 0x2);
-    if (OUTPUT_8BIT) EngDrvOutLV(0xc0f0815c, 0x3);
-    if (OUTPUT_9BIT) EngDrvOutLV(0xc0f0815c, 0x4);
-    if (OUTPUT_10BIT) EngDrvOutLV(0xc0f0815c, 0x5);
-    if (OUTPUT_12BIT) EngDrvOutLV(0xc0f0815c, 0x6);
+    if (!bitdepth) lz_out(0xc0f0815c, 0x2);
+    if (OUTPUT_8BIT) lz_out(0xc0f0815c, 0x3);
+    if (OUTPUT_9BIT) lz_out(0xc0f0815c, 0x4);
+    if (OUTPUT_10BIT) lz_out(0xc0f0815c, 0x5);
+    if (OUTPUT_12BIT) lz_out(0xc0f0815c, 0x6);
 }
 /* PUSH1 (29.10.2026, memory project_pruhy_10_12b_jen_nahled_za_REC): svislé pruhy 10/12 b jsou JEN v živém náhledu za REC (RAW čistý, přehrávač čistý).
  * Push C0F42744 (×2^n po kanálech) zesiluje zbytek korekčních stupňů živé cesty; menu Crop mood → „Preview boost“ ho sníží o N EV (jas náhledu −N EV, pruhy ~÷2^N).
@@ -2557,7 +2566,7 @@ static void FAST crop_pblk(void)
     const int rsc = bitdepth == 1 ? 75 : bitdepth == 2 ? 88 : 100;
     const uint32_t vr = (uint32_t)(0x7800 + (pr ? cm_prr : s * pblk_pct[cm_pblr >= 0 && cm_pblr < 6 ? cm_pblr : 0] / 100 * rsc / 100));
     const uint32_t vb = (uint32_t)(0x7800 + (pr ? cm_prb : s * pblk_pct[cm_pblb >= 0 && cm_pblb < 6 ? cm_pblb : 0] / 100));
-    EngDrvOutLV(0xC0F37AE0, vr); EngDrvOutLV(0xC0F37AEC, v); EngDrvOutLV(0xC0F37AF8, pr ? (uint32_t)(0x7800 + cm_prg2) : v); EngDrvOutLV(0xC0F37B04, vb);
+    lz_out(0xC0F37AE0, vr); lz_out(0xC0F37AEC, v); lz_out(0xC0F37AF8, pr ? (uint32_t)(0x7800 + cm_prg2) : v); lz_out(0xC0F37B04, vb);   /* FX469 L5 */
     if (act) { if (!pblk_on) crop_pblk_n++; pblk_on = 1; } else { pblk_on = 0; crop_pblk_rst++; }
 }
 static void h1_put(int v)   /* jen z engio_write_hook */
