@@ -72,6 +72,13 @@ extern int crop_mood_canon169(void) __attribute__((weak));
 extern volatile int kib_canon169 __attribute__((weak));
 static int cb_c169 = 0;
 static int cb_want_hide(void) { return cb_hide && !cb_c169; }
+/* BZ1 (popis u bz_apply) */
+#define BZ1_ADDR 0xFF4B6F70u
+#define BZ2_ADDR 0xFF4B5328u
+static const uint32_t bz_addr[3] = { 0, BZ1_ADDR, BZ2_ADDR }, bz_orig[3] = { 0, 0xEB06097Bu, 0x1A000010u }, bz_new[3] = { 0, 0xEB001E60u, 0xEA000010u };
+static int bz_mode = 0, bz_ret = -99, bz_cur = 0;
+static int bz_s1 = -1, bz_s3 = -1, bz_s5 = -1, bz_n1 = 0, bz_n3 = 0, bz_n5 = 0;   /* posledni hodnoty + pocet prechodu S1→2, S3→≠0, S5 bit0→0 */
+
 static int cb_hid = 0;
 static int ui_free = -1;                    /* FX177: volne sloty patchu pri initu ui (sonda) */                       /* kolikrat jsme skryli uz zobrazene polozky */
 
@@ -92,6 +99,7 @@ static int rb_tgt(int lvl) { return rb_mode >= 3 ? 7 : (lvl + rb_mode > 7 ? 7 : 
 PROP_HANDLER(PROP_LCD_BRIGHTNESS_MODE) { rb_lcdmode = (int)buf[0]; }   /* jen ulozit */
 static void key_step(uint32_t now);
 static void hs_probe(void);
+static void bz_probe(void);   /* BZ1 */
 static void cb_sync(void);   /* UI2 */
 static unsigned int rb_tick(unsigned int ctx)
 {
@@ -99,6 +107,7 @@ static unsigned int rb_tick(unsigned int ctx)
     cb_sync();                            /* UI2 */
     key_step((uint32_t)get_ms_clock());   /* KEY4 */
     hs_probe();                           /* HS1 sonda */
+    bz_probe();                           /* BZ1 sonda */
     const uint32_t now = (uint32_t)get_ms_clock();
     const int rec = RECORDING ? 1 : 0, lvl = backlight_level;
     static int prev = -1; static uint32_t edge = 0;
@@ -129,13 +138,21 @@ static unsigned int rb_tick(unsigned int ctx)
  * V LV bez Canon dialogu (liveview_display_idle — v prehravaci lvplay GUI rezim 86 ⇒ neplati), mimo ML menu a REC: v haku jen priznak
  * a spolknout (pravidlo 4), prace v rb_tick (CBR_SHOOT_TASK). Overlay zapnuty s GD VYP zapne GD v LV; jeho vypnuti tlacitkem GD vrati.
  * Zpetna vazba: kratka hlaska nahore uprostred kreslena opakovane 1,2 s (NotifyBox v 1x1 Full neni videt — feedback_notifybox). */
+/* KEY5 (02.11., FX471 [M]: M-Fn 0x18 a LIGHT 0x20 v LV 0× — research_2026_11_01_noc_tlacitka [R]: MPU je v GUI stavu IDLE neposle, hlasi jen
+ * „nejake tlacitko“ 0x52 bez parametru, spolecne pro M-Fn / LIGHT / vyber AF bodu ⇒ samostatne nejdou): tlacitka Q 0x1D, RATE 0x21 (jen stisk,
+ * [M] KEY1 3× 0x52+0x21, v LV Canon nic), Creative 0x23 a virtualni „M-Fn / LIGHT ×2“ = dve OSAMOCENE 0x52 (zadna jina udalost typu 0 krome OLC 0x67
+ * v ±200 ms) do 500 ms (princip upstream zoom tricku tweaks.c, „not reliable“ ⇒ dvojklik). `*` / AF-ON = pulka spouste (DEAD END pres udalosti). */
 #define KEY_N 4
-static const int key_code[KEY_N] = { 0x1D, 0x18, 0x20, 0x23 };
+enum { K_Q, K_RATE, K_CRE, K_DBL };
+static const int key_code[KEY_N] = { 0x1D, 0x21, 0x23, -1 };   /* K_DBL nema kod (rozhoduje tick) */
 static CONFIG_INT("ui.qbtn", qb_mode, 0);       /* 0 Canon, 1 False color (= KEY2), 2.. viz act_name */
-static CONFIG_INT("ui.mfnbtn", mfb_mode, 0);
-static CONFIG_INT("ui.lightbtn", lb_mode, 0);
+static CONFIG_INT("ui.ratebtn", rtb_mode, 0);
 static CONFIG_INT("ui.crebtn", crb_mode, 0);
-static int * const key_mode[KEY_N] = { &qb_mode, &mfb_mode, &lb_mode, &crb_mode };
+static CONFIG_INT("ui.dblbtn", dbb_mode, 0);
+static int * const key_mode[KEY_N] = { &qb_mode, &rtb_mode, &crb_mode, &dbb_mode };
+static volatile uint32_t kd_t1 = 0, kd_t2 = 0, kd_oth = 0;   /* KEY5: casy poslednich dvou 0x52 a posledni jine udalosti typu 0 */
+static volatile int kd_b1 = 0, kd_b2 = 0;                     /* KEY5: 0x52 neosamocene (jina udalost v ±200 ms) */
+static int kd_hit = 0, kd_miss = 0;                           /* KEY5: dvojklik rozpoznan / zahozen (pasivne i v rezimu Canon) */
 enum { A_CANON, A_FC, A_GD, A_ZEB, A_PEAK, A_CROP, A_SPOT, A_WAVE, A_VECT, A_LEVEL, A_GHOST, A_DISO, A_N };
 static const char * const act_name[A_N] = { "Canon", "False color", "Global Draw", "Zebras", "Focus peaking", "Cropmarks", "Spotmeter",
                                             "Waveform", "Vectorscope", "Level", "Ghost image", "Dual ISO" };
@@ -162,7 +179,11 @@ static unsigned int key_raw(unsigned int ctx)
 {
     const struct event *e = (const struct event *)ctx;
     if (!e || e->type != 0) return 1;
-    if (e->param != 0x67) { const uint32_t i = kr_n & (KR_N - 1); kr_ms[i] = (uint32_t)get_ms_clock(); kr_pa[i] = ((uint32_t)(e->param & 0xFFFF) << 8) | ((uint32_t)e->arg & 0xFF); kr_n = kr_n + 1; }   /* UI2 KEY5 */
+    if (e->param != 0x67) {
+        const uint32_t i = kr_n & (KR_N - 1), tn = (uint32_t)get_ms_clock(); kr_ms[i] = tn; kr_pa[i] = ((uint32_t)(e->param & 0xFFFF) << 8) | ((uint32_t)e->arg & 0xFF); kr_n = kr_n + 1;   /* UI2 KEY5 */
+        if (e->param == 0x52) { kd_t1 = kd_t2; kd_b1 = kd_b2; kd_t2 = tn ? tn : 1; kd_b2 = kd_oth && tn - kd_oth < 200u; return 1; }   /* KEY5: 0x52 nikdy nespolknout */
+        kd_oth = tn ? tn : 1; if (kd_t2 && tn - kd_t2 < 200u) kd_b2 = 1;
+    }
     int k = 0;
     while (k < KEY_N && key_code[k] != (int)e->param) k++;
     if (k >= KEY_N) return 1;
@@ -170,14 +191,21 @@ static unsigned int key_raw(unsigned int ctx)
     if (!*key_mode[k] || *key_mode[k] >= A_N) return 1;
     if (ml_shutdown_requested || (&lvfix_pwr_ev && lvfix_pwr_ev)) return 1;
     const uint32_t now = (uint32_t)get_ms_clock();
-    if (k == 3 && key_cre_t) { const int dup = now - key_cre_t < 1500u; key_cre_t = 0; if (dup) return 0; }   /* pusteni Creative */
+    if (k == K_CRE && key_cre_t) { const int dup = now - key_cre_t < 1500u; key_cre_t = 0; if (dup) return 0; }   /* pusteni Creative */
     if (!lv || gui_menu_shown() || RECORDING || !liveview_display_idle()) return 1;
-    if (k == 3) key_cre_t = now ? now : 1;
+    if (k == K_CRE) key_cre_t = now ? now : 1;
     key_req = k;
     return 0;
 }
 static void key_step(uint32_t now)   /* rb_tick (CBR_SHOOT_TASK) */
 {
+    if (kd_t2 && now - kd_t2 >= 300u) {   /* KEY5: po 0x52 300 ms ticha ⇒ rozhodnout dvojklik (vzdy pocitat, akce jen kdyz neni Canon) */
+        const uint32_t t1 = kd_t1, t2 = kd_t2; const int ok = t1 && !kd_b1 && !kd_b2 && t2 - t1 >= 60u && t2 - t1 <= 500u;
+        kd_t1 = kd_t2 = 0; kd_b1 = kd_b2 = 0;
+        if (ok) { kd_hit++; key_seen[K_DBL]++;
+                  if (dbb_mode && dbb_mode < A_N && lv && !gui_menu_shown() && !RECORDING && liveview_display_idle() && key_req < 0) key_req = K_DBL; }
+        else if (t1) kd_miss++;
+    }
     const int k = key_req;
     if (k >= 0) {
         key_req = -1;
@@ -217,13 +245,13 @@ static void ui_log(const char *what)
     int n = snprintf(b, sizeof(b), "ui %s | %s | KONFIG cbars %d | patch 0x%08x ret %d (ROM 0x%08x) | dlg 0x%08x laid %d | hid %d"
                      " | HS1 bbar %d (aplik %d) patch ret %d (0x%08x) dlg 0x%08x disp %d win_vis %d infotype %d | OLC3f %d n2 %d n4 %d n7 %d n8 %d jine %d tim %d n60 %d prechodu %d | FX177 sloty volne %d"
                      " | RB1 rec jas %d user %d lcdmode %d lvl %d zvyseni %d navratu %d po startu %d"
-                     " | KEY4 mody Q/MFn/LIGHT/Cre %d/%d/%d/%d videno %d/%d/%d/%d akci %d/%d/%d/%d posl akce %d stav %d gd_btn %d | t %d ms\n",
+                     " | KEY5 mody Q/RATE/Cre/x2 %d/%d/%d/%d videno %d/%d/%d/%d akci %d/%d/%d/%d posl akce %d stav %d gd_btn %d | t %d ms\n",
                      UI_BUILD, what, cb_hide, CB_FN, cb_ret, MEM(CB_FN), MEM(CB_DLG), MEM(CB_LAID), cb_hid,
                      hs_mode, hs_cur, hs_ret, MEM(HS_ADDR), MEM(LI_DLG), (int)MEM(LI_DISP), (int)li_win_vis(), (int)MEM(0x46B54u),
                      hs_last3f, hs_n3f[2], hs_n3f[4], hs_n3f[7], hs_n3f[8], hs_n3f[0] + hs_n3f[1] + hs_n3f[3] + hs_n3f[5] + hs_n3f[6] + hs_n3f[9] + hs_n3f[10] + hs_n3f[11] + hs_n3f[12] + hs_n3f[13] + hs_n3f[14] + hs_n3f[15],
                      hs_last60, hs_n60, hs_tr, ui_free,
                      rb_mode, rb_user, rb_lcdmode, backlight_level, rb_up, rb_down, rb_fix,
-                     qb_mode, mfb_mode, lb_mode, crb_mode, key_seen[0], key_seen[1], key_seen[2], key_seen[3],
+                     qb_mode, rtb_mode, crb_mode, dbb_mode, key_seen[0], key_seen[1], key_seen[2], key_seen[3],
                      key_act[0], key_act[1], key_act[2], key_act[3], key_last, key_last_on, key_gd_btn, (int)get_ms_clock());
     if (n > (int)sizeof(b) - 1) n = sizeof(b) - 1;
     /* Pravidlo 2 (R1 27.10.: driv primo FIO): zapis jen pres branu lvfix — fio_ok = ne za REC, ne 6 s po klavese zaznamu, ne po vypinaci.
@@ -241,8 +269,9 @@ static void kr_log(const char *what)
     char b[640];
     const uint32_t kn = kr_n, now = (uint32_t)get_ms_clock();
     uint32_t i0 = (kn - done > KR_N) ? kn - KR_N : done;
-    int n = snprintf(b, sizeof(b), "ui2 %s | %s | c169 %d kib %d cbars %d patch ret %d dlg 0x%08x laid %d | udalosti %d..%d (ms pred:param:arg)",
-                     UI_BUILD, what, cb_c169, &kib_canon169 ? (int)kib_canon169 : -1, cb_hide, cb_ret, MEM(CB_DLG), MEM(CB_LAID), (int)i0, (int)kn - 1);
+    int n = snprintf(b, sizeof(b), "ui2 %s | %s | c169 %d kib %d cbars %d patch ret %d dlg 0x%08x laid %d | BZ1 %d ret %d B1 0x%08x B2 0x%08x S1 %d n2 %d S3 %d n %d S5 %d n0 %d | x2 hit %d miss %d | udalosti %d..%d (ms pred:param:arg)",
+                     UI_BUILD, what, cb_c169, &kib_canon169 ? (int)kib_canon169 : -1, cb_hide, cb_ret, MEM(CB_DLG), MEM(CB_LAID),
+                     bz_mode, bz_ret, MEM(BZ1_ADDR), MEM(BZ2_ADDR), bz_s1, bz_n1, bz_s3, bz_n3, bz_s5, bz_n5, kd_hit, kd_miss, (int)i0, (int)kn - 1);
     for (uint32_t i = i0; i < kn && n < (int)sizeof(b) - 24; i++) {
         const uint32_t k = i & (KR_N - 1);
         n += snprintf(b + n, sizeof(b) - n, " %d:%x:%x", (int)(now - kr_ms[k]), (int)(kr_pa[k] >> 8), (int)(kr_pa[k] & 0xFF));
@@ -291,6 +320,24 @@ static void cb_sync(void)
     kr_log("c169");
 }
 
+/* BZ1 TEST (user 01.11.: s On change „pri akci se ukazuje busy“; research_2026_11_01_noc_tlacitka §4 [R]): BUSY nekresli spodni lista (HS1 ho neskryje),
+ * 2 kandidati po 1 instrukci — B1 StroboBusy (0xFF4B6F70 bl Show 0xFF639564 → bl Stop 0xFF4BE8F8, idx 0x760; OLC +0x15 == 2), B2 LV_MEMORY_BUSY
+ * (0xFF4B5328 bne → b, idx 0x320). Overlay → Hide BUSY (test) Off / B1 / B2; jen RAM (po startu Off), aplikace z menu, ret + MEM v radku ui2.
+ * Pasivni sonda (tick, debug kit, LV, mimo REC): S1 = OLC +0x15 (2 ⇒ B1), S3 = handle StroboBusy 0x3337C, S5 bit0 = 0x26700+0x274 (0 ⇒ B2). */
+static void bz_apply(void)
+{
+    if (bz_cur) { unpatch_memory(bz_addr[bz_cur]); bz_cur = 0; bz_ret = -99; }
+    if (bz_mode >= 1 && bz_mode <= 2) { bz_ret = patch_instruction(bz_addr[bz_mode], bz_orig[bz_mode], bz_new[bz_mode], bz_mode == 1 ? "ui: BUSY B1 (StroboBusy)" : "ui: BUSY B2 (LV memory busy)"); if (bz_ret == 0) bz_cur = bz_mode; }
+}
+static void bz_probe(void)   /* rb_tick: jen cteni RAM */
+{
+    if (!(&lvfix_dbgkit && lvfix_dbgkit) || !lv || RECORDING) return;
+    const int s1 = *(volatile uint8_t *)(0x2E6E4u + 0x15u), s3 = MEM(0x3337Cu) ? 1 : 0, s5 = (int)(MEM(0x26700u + 0x274u) & 1u);
+    if (s1 != bz_s1) { if (s1 == 2 && bz_s1 >= 0) bz_n1++; bz_s1 = s1; }
+    if (s3 != bz_s3) { if (s3 && bz_s3 >= 0) bz_n3++; bz_s3 = s3; }
+    if (s5 != bz_s5) { if (!s5 && bz_s5 >= 0) bz_n5++; bz_s5 = s5; }
+}
+
 /* HS1: 1 instrukce na 0xFF633AF0; prepnuti = unpatch + patch; ucinek od dalsiho prekresleni spodni listy */
 static void hs_apply(void)
 {
@@ -300,6 +347,18 @@ static void hs_apply(void)
     if (m) { hs_ret = patch_instruction(HS_ADDR, HS_ORIG, hs_new[m], m == 1 ? "ui: Canon bottom bar on change" : "ui: Canon bottom bar never"); if (hs_ret == 0) hs_cur = m; }
 }
 
+static MENU_SELECT_FUNC(bz_select)   /* BZ1 */
+{
+    bz_mode += (delta < 0 ? -1 : 1);
+    if (bz_mode < 0) bz_mode = 2;
+    if (bz_mode > 2) bz_mode = 0;
+    bz_apply();
+    kr_log("menu busy");
+}
+static MENU_UPDATE_FUNC(bz_update)
+{
+    if (bz_mode && bz_ret != 0) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Patch failed (%d), see ML/LOGS/UI.TXT.", bz_ret);
+}
 static MENU_SELECT_FUNC(hs_select)
 {
     hs_mode += (delta < 0 ? -1 : 1);
@@ -368,12 +427,12 @@ static struct menu_entry qb_menu[] = {
         .children = (struct menu_entry[]) {
             { .name = "Q in LiveView",        .priv = &qb_mode,  .max = A_N - 1, .choices = KEY_CHOICES, .help = KEY_HELP,
               .help2 = "Canon = Quick Control screen. Not in menus and not during REC." },
-            { .name = "M-Fn in LiveView",     .priv = &mfb_mode, .max = A_N - 1, .choices = KEY_CHOICES, .help = KEY_HELP,
-              .help2 = "M-Fn (next to the shutter button) works only while the exposure meter is off." },
-            { .name = "LIGHT in LiveView",    .priv = &lb_mode,  .max = A_N - 1, .choices = KEY_CHOICES, .help = KEY_HELP,
-              .help2 = "LIGHT (top LCD backlight) - Canon still lights the top LCD." },
+            { .name = "RATE in LiveView",     .priv = &rtb_mode, .max = A_N - 1, .choices = KEY_CHOICES, .help = KEY_HELP,
+              .help2 = "RATE (left of the LCD). Canon does nothing with it in LiveView." },
             { .name = "Creative photo in LV", .priv = &crb_mode, .max = A_N - 1, .choices = KEY_CHOICES, .help = KEY_HELP,
               .help2 = "Canon = Picture Style screen. Dual ISO preview follows Crop mood > Dual ISO." },
+            { .name = "M-Fn / LIGHT x2",      .priv = &dbb_mode, .max = A_N - 1, .choices = KEY_CHOICES, .help = KEY_HELP,
+              .help2 = "Press M-Fn, LIGHT or the AF-point button twice quickly. In LiveView Canon sends them as one anonymous key." },
             MENU_EOL
         },
     },
@@ -398,6 +457,16 @@ static struct menu_entry ui_menu[] = {
         .choices = CHOICES("Canon", "On change", "Never"),
         .help    = "Canon clean display (INFO): On change = bar only after a wheel/setting change, not on half-press, * or AF-ON.",
         .help2   = "Never = no bottom bar at all. Focus box, Q and INFO stay as usual.",
+    },
+    {
+        .name    = "Hide BUSY (test)",
+        .priv    = &bz_mode,
+        .select  = bz_select,
+        .update  = bz_update,
+        .max     = 2,
+        .choices = CHOICES("Off", "B1", "B2"),
+        .help    = "TEST: hide Canon BUSY in LiveView. B1 = strobe busy dialog, B2 = LV memory busy warning.",
+        .help2   = "Not saved - Off after restart. Tell which one removes BUSY on half-press.",
     },
 };
 
@@ -445,7 +514,7 @@ MODULE_CONFIGS_START()
     MODULE_CONFIG(rb_mode)
     MODULE_CONFIG(rb_user)
     MODULE_CONFIG(qb_mode)
-    MODULE_CONFIG(mfb_mode)
-    MODULE_CONFIG(lb_mode)
+    MODULE_CONFIG(rtb_mode)
     MODULE_CONFIG(crb_mode)
+    MODULE_CONFIG(dbb_mode)
 MODULE_CONFIGS_END()
