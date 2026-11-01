@@ -3945,6 +3945,9 @@ static volatile uint32_t eng_rwin = 0;   /* FX250: zapisy EngDrvOut v okne za RE
 /* FX250: okno STOP→START MIMO REC po sekundach (max, pocet > 2,6 ms, > 2,7 ms = wd_late, opakovani pyramidy) — 16 s pred REC do LVR */
 static volatile uint32_t ow_max = 0, ow_26 = 0, ow_i = 0, ow_snap_ok = 0, ow_sum = 0, ow_n = 0, ow_mean_last = 0;   /* TS1: soucet/pocet pro prumer okna za s */
 static uint16_t ow_r[16][4], ow_snap[16][4];
+/* VDW1 (01.11., FX462): VD citac Canonu MEM(0x25EF4) (++ ve VD CBR FF169470 [R]) pri STOP listu vs pri START listu mimo REC ⇒ VD padlo DO okna STOP→START
+ * (podminka DeadLine: VD pri bezicim handleru evfReadOutDone ⇒ ctx+0x3C ⇒ dalsi snimek bez alokace = AABB). Jen debug kit, 2 cteni RAM/snimek, zadny hak navic. */
+static volatile uint32_t vdw_v0 = 0, vdw_ok = 0, vdw_s = 0, vdw_last = 0, vdw_wsum = 0, vdw_wn = 0, vdw_wmean = 0;
 /* FX252 CM (18.10.): crop_rec CM53 (cache adtg_hook i MIMO REC, ~340–446 us v okne) MIMO REC jen v 1x3 (lvfix_on, LV, ne menu) — rozhodnuto ON
  * (FX272 [M] ABAB: ON 0,55 opak. pyramidy/s vs OFF 7–11/s); mimo 1x3 / za REC / v menu crop_aclive = 0 (= FX251). Za kazdou 20s fazi: sekundy, opakovani
  * pyramidy, oken > 2,7 ms, max okna, zasahy / plne vypocty / neshody kontroly + duvody plnych vypoctu (CC1) ⇒ LVR (posl. 12) + BOOTFIX po parech. */
@@ -4680,7 +4683,8 @@ static void hd_start_note(uint32_t *b)
     if (hd_tstop) { uint32_t d = t - hd_tstop; hd_lastwin = d; if (d < 100000u && d > hd_max) hd_max = d; }   /* PL71: hd_lastwin */
     if (hd_tstart) { uint32_t g = t - hd_tstart; if (g < 2000000u) { if (g > 60000u) hd_skip++; if (g > hd_gapmax) hd_gapmax = g; } }
     hd_tstart = t; hd_n++;
-    if (!RECORDING && hd_tstop) { const uint32_t d = t - hd_tstop; if (d < 100000u) { if (d > 2700u) wd_late++; if (d > 2600u) ow_26++; if (d > ow_max) ow_max = d; ow_sum += d; ow_n++; } }   /* BETA7 info; TS1: + soucet/pocet (jen RAM, bez cteni); FX250: okno mimo REC po sekundach */
+    if (!RECORDING && hd_tstop) { const uint32_t d = t - hd_tstop; if (d < 100000u) { if (d > 2700u) wd_late++; if (d > 2600u) ow_26++; if (d > ow_max) ow_max = d; ow_sum += d; ow_n++;
+            if (vdw_ok) { vdw_ok = 0; if (MEM(0x25EF4u) != vdw_v0) { vdw_s++; vdw_wsum += d; vdw_wn++; } } } }   /* VDW1 */   /* BETA7 info; TS1: + soucet/pocet (jen RAM, bez cteni); FX250: okno mimo REC po sekundach */
     { int k = tbx_act; if (k >= 0 && tbx && !tbx[k].tstart) tbx[k].tstart = t - tbx[k].t0; }   /* MOD52 */
     if (fr_on && fr_n > 0 && fr_n <= FR_N && !fr_st[fr_n - 1]) fr_st[fr_n - 1] = t;   /* MOD60 */
     if (fr_on && fr_n > 0) win_close(t, fr_n - 1);   /* MOD61 */
@@ -4955,7 +4959,8 @@ static void sw_stop_wait(uint32_t *b)
         if (r5_keep) { r5t_t *e = r5_trc(); if (e) { const uint32_t d = (uint32_t)get_us_clock() - r0_tstop; e->sd = (uint8_t)(d / 10u > 255u ? 255u : d / 10u); } }   /* FX314P: doba naseho STOP haku za REC */
         return;
     }
-    if ((((uint32_t)b) & 0x0FFFFFFFu) == (0xFF95C360u & 0x0FFFFFFFu)) hd_tstop = (uint32_t)get_us_clock();   /* MOD41 */
+    if ((((uint32_t)b) & 0x0FFFFFFFu) == (0xFF95C360u & 0x0FFFFFFFu)) { hd_tstop = (uint32_t)get_us_clock();   /* MOD41 */
+        if (lvfix_dbgkit && !RECORDING) { vdw_v0 = MEM(0x25EF4u); vdw_ok = 1; } }   /* VDW1 */
     if ((((uint32_t)b) & 0x0FFFFFFFu) != (0xFF95C360u & 0x0FFFFFFFu)) return;
     sw_n++;
     if (&mlvl_ttl[0] && mlvl_ttl[0]) tm_run++;   /* FX446 TTLM */
@@ -9547,6 +9552,7 @@ static void wd_step(uint32_t now, int sec)   /* BETA9: 5×/s registry, 1×/s sta
         {   const uint32_t k = ow_i & 15u, om = ow_max;   /* FX250: okno mimo REC po sekundach; snimek 16 s pri startu REC (pro LVR) */
             ow_r[k][0] = (uint16_t)(om > 65535u ? 65535u : om); ow_r[k][1] = (uint16_t)ow_26; ow_r[k][2] = (uint16_t)late; ow_r[k][3] = (uint16_t)pyr_rep_s;
             ow_mean_last = ow_n ? ow_sum / ow_n : 0u; ow_sum = 0; ow_n = 0;   /* TS1 */
+            vdw_last = vdw_s; vdw_s = 0; vdw_wmean = vdw_wn ? vdw_wsum / vdw_wn : 0u; vdw_wsum = 0; vdw_wn = 0;   /* VDW1 */
             ow_i++; ow_max = 0; ow_26 = 0;
             if (&crop_aclive && &crop_ac_lhit) {   /* FX252 CM53 mimo REC v 1x3 */
                 const uint32_t ch = crop_ac_lhit, cmi = crop_ac_lmiss, cx = crop_ac_mism;
@@ -13781,10 +13787,10 @@ static void ab1a_draw(uint32_t now)   /* OSD stavu (anglicky): zlute bezi, zelen
  * (okno: jen 2 scitani RAM v existujicim hd_start_note). Radky do BOOTFIX po 100 sekundach (jen kdyz ab1_okf), format ‚t_s:max/mean/o26/late/pyr/k1/k3/tmp/fl‘ (fl: 1 REC, 2 menu, 4 klidne 1x3, 8 dispsize 1). */
 #define TSR_N 256
 #define TSR_FL 100u
-typedef struct { uint32_t t; uint16_t om, mean; uint8_t o26, late, pyr, k1, k3, tmp, fl, pad; } tsr_e;
+typedef struct { uint32_t t; uint16_t om, mean; uint8_t o26, late, pyr, k1, k3, tmp, fl, vdw; uint16_t vwm; } tsr_e;   /* VDW1: vdw/s + prumer okna u nich */
 static tsr_e tsr_r[TSR_N];
 static volatile uint32_t tsr_n = 0, tsr_d = 0, tsr_li = 0, tsr_lost = 0;
-static char tsr_buf[5400];
+static char tsr_buf[6400];   /* VDW1: +2 pole/s */
 static inline uint8_t tsr_c8(uint32_t v) { return (uint8_t)(v > 255u ? 255u : v); }
 static void tsr_tick(uint32_t now)
 {
@@ -13797,14 +13803,15 @@ static void tsr_tick(uint32_t now)
             e->o26 = tsr_c8(ow_r[k][1]); e->late = tsr_c8(ow_r[k][2]); e->pyr = tsr_c8(ow_r[k][3]); e->k1 = tsr_c8(pc); e->k3 = tsr_c8(ab1_k3);
             e->tmp = tsr_c8((uint32_t)efic_temp);
             e->fl = (uint8_t)((RECORDING ? 1 : 0) | (gui_menu_shown() ? 2 : 0) | (ab1_okf() ? 4 : 0) | (lv_dispsize == 1 ? 8 : 0));
+            e->vdw = tsr_c8(vdw_last); e->vwm = (uint16_t)(vdw_wmean > 65535u ? 65535u : vdw_wmean);   /* VDW1 */
             tsr_n++; }
         tsr_li = ow_i; }
     if (tsr_n - tsr_d > TSR_N) { tsr_lost += tsr_n - tsr_d - TSR_N; tsr_d = tsr_n - TSR_N; }
     if (tsr_n - tsr_d >= TSR_FL && ab1_okf()) {
         FILE *f = (FIO_CreateFileOrAppend)("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
-        int n = snprintf(tsr_buf, sizeof(tsr_buf), "t=%d TS1 %s | n %d (ztraceno %d) | t_s:okno_max/prumer/o26/late/pyr/k1/k3/tmp/fl:", (int)now, LVFIX_BUILD, (int)(tsr_n - tsr_d), (int)tsr_lost);
-        for (uint32_t i = tsr_d; i < tsr_n && n < (int)sizeof(tsr_buf) - 60; i++) { const tsr_e *e = &tsr_r[i % TSR_N];
-            n += snprintf(tsr_buf + n, sizeof(tsr_buf) - n, " %d:%d/%d/%d/%d/%d/%d/%d/%d/%d", (int)e->t, (int)e->om, (int)e->mean, (int)e->o26, (int)e->late, (int)e->pyr, (int)e->k1, (int)e->k3, (int)e->tmp, (int)e->fl); }
+        int n = snprintf(tsr_buf, sizeof(tsr_buf), "t=%d TS1 %s | n %d (ztraceno %d) | VDW1 pole 10-11 = vdw/s, okno vdw us | t_s:okno_max/prumer/o26/late/pyr/k1/k3/tmp/fl:", (int)now, LVFIX_BUILD, (int)(tsr_n - tsr_d), (int)tsr_lost);
+        for (uint32_t i = tsr_d; i < tsr_n && n < (int)sizeof(tsr_buf) - 72; i++) { const tsr_e *e = &tsr_r[i % TSR_N];
+            n += snprintf(tsr_buf + n, sizeof(tsr_buf) - n, " %d:%d/%d/%d/%d/%d/%d/%d/%d/%d/%d/%d", (int)e->t, (int)e->om, (int)e->mean, (int)e->o26, (int)e->late, (int)e->pyr, (int)e->k1, (int)e->k3, (int)e->tmp, (int)e->fl, (int)e->vdw, (int)e->vwm); }
         n += snprintf(tsr_buf + n, sizeof(tsr_buf) - n, "\n");
         FIO_WriteFile(f, tsr_buf, n); FIO_CloseFile(f); tsr_d = tsr_n; }
 }
