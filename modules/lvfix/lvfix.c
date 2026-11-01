@@ -1674,7 +1674,7 @@ static volatile uint32_t x5a1_fr = 400u;   /* FX165: snimku na krok a1 (= X5A_FR
 static volatile uint32_t __attribute__((used, section(".data"))) a1_p1s = 0, a1_nore = 0, a1_lite = 0, a1_sec = 0, a1_menu = 0;
 /* FX170 I2 (memory research_2026_10_15_integrace_a1 R1 §2/§5, R6 I2): automat a1 v presetu „3.3K full 16:9“ (a1a_*, kod u enginu a1e_*). a1a_en 1 = produkt (0 = jen zivy vyrez 1:1
  * jako FX168), a1a_settle = ms klidu LV pred startem a1; x5at_autoen 0 = tester X5AT se po novem buildu NESPOUSTI sam (jen z menu crop_rec). */
-static volatile uint32_t __attribute__((used, section(".data"))) a1a_en = 1, a1a_settle = 1000, x5at_autoen = 0;
+static volatile uint32_t __attribute__((used, section(".data"))) a1a_en = 1, a1a_settle = 400, x5at_autoen = 0;   /* RC4: 400 ms rozhodnuto (FX298 ABAB a1a_sab [M] bez rozdilu: neuplne 12 vs 14 %, 539 sezeni) */
 /* FX295 (FX294 [M] BOOTFIX: kazdy navrat prehravace do 1x1 = „A1 START NELZE (a1e_begin -2) … brana raw 0“ v LV x5 + 1 s, start a1 az o dalsi settle pozdeji
  * (od LV x5 2260–2409 ms misto ~1010): RAW video se pri navratu zapina az v cilovem 1x1 (FX279) ⇒ raw_info.buffer ML je do te doby jiny nez zivy buffer Canonu)
  * ⇒ WAIT nepocita klid, dokud tento clen brany g_raw neplati (bit 0x10000 v „FX294 WAIT blok“). 0 = chovani FX294.
@@ -1684,8 +1684,7 @@ static volatile uint32_t __attribute__((used, section(".data"))) a1a_rawg = 2;
 /* FX297 (PLWAIT FX295 [M]: PLAY v zivem 1x1 → START 1x1 1592–1669 ms = A1 STOP „duvod 4“ z klavesy + novy settle 1000; prehravac se pripojuje k BEZICIMU a1 (x5_attach 2)):
  * PLAY, kterou spolkne lvplay (lvplay_takes_play — start / zruseni prehravace, pod Loading), Canon LV neukonci ⇒ a1 nezastavovat. 0 = FX296 (stop na kazde PLAY). */
 static volatile uint32_t __attribute__((used, section(".data"))) a1k_play = 1;
-/* FX298 D-ST (NAVRH: duvod settle 1000 v kodu ani pameti nenalezen, R1 #2): 1 = ABAB — lichy start a1 (2., 4., …) s klidem 400 ms, sudy s a1a_settle. 0 = vzdy a1a_settle. */
-static volatile uint32_t __attribute__((used, section(".data"))) a1a_sab = 1;
+/* [RC4: ODSTRANENO — a1a_settle = 400 konstanta] FX298 D-ST (NAVRH: duvod settle 1000 v kodu ani pameti nenalezen, R1 #2): 1 = ABAB — lichy start a1 (2., 4., …) s klidem 400 ms, sudy s a1a_settle. 0 = vzdy a1a_settle. */
 static volatile uint32_t a1a_sset = 1000;   /* klid pouzity pro posledni start (radek A1 ON) */
 static volatile uint32_t a1k_pn = 0;   /* PLAY prevzata lvplay bez stopu a1 */
 extern int __attribute__((weak)) lvplay_takes_play(void);
@@ -3950,7 +3949,7 @@ static uint16_t ow_r[16][4], ow_snap[16][4];
  * pyramidy, oken > 2,7 ms, max okna, zasahy / plne vypocty / neshody kontroly + duvody plnych vypoctu (CC1) ⇒ LVR (posl. 12) + BOOTFIX po parech. */
 extern volatile int crop_aclive __attribute__((weak));
 extern volatile int crop_13_h1 __attribute__((weak));
-extern volatile int crop_x5w_cur __attribute__((weak)), crop_x5w_skip __attribute__((weak)), crop_x5w_wr __attribute__((weak)), crop_x5w_recn __attribute__((weak));   /* FX467 */   /* crop_rec F1 (jen do KONFIG) */
+extern volatile int crop_x5w_skip __attribute__((weak)), crop_x5w_wr __attribute__((weak)), crop_x5w_recn __attribute__((weak));   /* FX467 */   /* crop_rec F1 (jen do KONFIG) */
 extern int crop_czw __attribute__((weak)), crop_czw_req __attribute__((weak));   /* X0: crop_rec varianta cteni CENTER_Z (0 3.5K, 1 UHD, 2 4K, 3 3K vys.) — KONFIG + sonda X0 (lvfix_m0.inc) */
 extern volatile int crop_czw_ina __attribute__((weak)), crop_czw_n __attribute__((weak));   /* X0: paka IN-A/okno (1 koherentne) + citac zapisu v engio haku */
 extern int bitdepth_cfg __attribute__((weak));   /* FX348: crop_rec Bit depth (0 = 14 b, 1..4 = 8/9/10/12 b analog; jen do KONFIG) */
@@ -9065,7 +9064,7 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX353 SD overclock %d (1 160 / 2 192 / 3 240 MHz zapis, cteni 96 MHz)", &sd_overclock ? sd_overclock : -1);
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | FX170 a1 automat %d settle %d ms tester autostart %d FX295 ceka na RAW %d (FX297 2 = soubezne) FX296 kryt %d FX297 PLAY bez stopu a1 %d FX298 settle ABAB 400 %d", (int)a1a_en, (int)a1a_settle, (int)x5at_autoen, (int)a1a_rawg, (int)a1c_on, (int)a1k_play, (int)a1a_sab);
+    r += snprintf(b + r, n - r, " | FX170 a1 automat %d settle %d ms tester autostart %d FX295 ceka na RAW %d (FX297 2 = soubezne) FX296 kryt %d FX297 PLAY bez stopu a1 %d RC4 settle 400 konst %d", (int)a1a_en, (int)a1a_settle, (int)x5at_autoen, (int)a1a_rawg, (int)a1c_on, (int)a1k_play, 1);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX171 F10 crop_f10 %d (crop_rec %d)", &crop_f10 ? crop_f10 : -1, &crop_f10 ? 1 : 0);
     if (r > n - 1) r = n - 1;
@@ -12674,7 +12673,7 @@ static void r0_log(uint32_t now)   /* 1 radek po klipu 1x1 (rl_task, mimo REC a 
                      (int)now, LVFIX_BUILD, (int)r0_npre, (int)(r0_mode & 0xFFFFu), (int)(r0_mode >> 16), &mlvl_rx ? mlvl_rx : -1, &mlvl_ry ? mlvl_ry : -1,
                      (int)r0_was, (int)r0_wait, (int)r0_nto, (int)r0_n, (int)r0_run, (int)r0_inv, r0_rmin == 0xFFFFFFFFu ? -1 : (int)r0_rmin, (int)r0_rmax, (int)raw_info.height,
                      (int)r0_b[0], (int)r0_b[1], (int)r0_b[2], (int)r0_b[3]);
-    if (n < (int)sizeof(b) - 80) n += snprintf(b + n, sizeof(b) - n, " | X5W1 lazy %d skip %d wr %d rec %d", &crop_x5w_cur ? crop_x5w_cur : -1, &crop_x5w_skip ? crop_x5w_skip : -1,
+    if (n < (int)sizeof(b) - 80) n += snprintf(b + n, sizeof(b) - n, " | X5W1 skip %d wr %d rec %d", &crop_x5w_skip ? crop_x5w_skip : -1,
                                             &crop_x5w_wr ? crop_x5w_wr : -1, &crop_x5w_recn ? crop_x5w_recn : -1);   /* FX467 crop_rec paka L3 (weak) */
     if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
     n += snprintf(b + n, sizeof(b) - n, " | slurp po STOP n %d %d..%d us pozde %d ch4 bezi %d | T_c klip n %d prum %d min %d max %d nad 41,7 ms %d | prum %d kB | snimku %d buffer_full %d chyb %d | T_c menu n %d posl %d min %d max %d vynech a1 %d | hold to %d | FX276 cerna BMP bez nahledu %d (kresleni %d, znovu %d, paka %d, FX299 predano a1c %d) | R4b1 v2 fiktivni RD: arm %d give %d hpbad %d | komprese cekala n %d prum %d max %d us bez cekani %d termin %d\n",
@@ -12932,7 +12931,7 @@ static void a1a_tick(uint32_t now)
                          | ((a1a_rawg == 1u && !a1a_rawok()) ? 0x10000u : 0u);   /* FX295: RAW jeste neni pripraveny ⇒ klid az od nej (driv START NELZE + dalsi settle) */
         if (wb) { a1a_bb |= wb; a1a_bl = wb; a1a_btl = now; a1a_kreq = 0; a1a_tk = 0; a1a_tc = 0; return; } }   /* PLAY1: s pripojenym prehravacem smi a1 znovu nabehnout */   /* FX178: start i pod menu; R0: ne od PREPARING do STOPPED */
     if (!a1a_tc) { a1a_tc = now ? now : 1u; return; }
-    const uint32_t st = (a1a_sab && (a1a_non & 1u)) ? 400u : a1a_settle;   /* FX298 D-ST ABAB */
+    const uint32_t st = a1a_settle;   /* FX298 D-ST ABAB */
     if ((int32_t)(now - a1a_tc) < (int32_t)st) return;   /* FX294: se znamenkem (a1a_tc = now ? now : 1 — tady bez rizika, sjednoceno s pravidlem) */
     if (a1a_rawg >= 2u && !a1a_rawok()) { a1a_bb |= 0x10000u; a1a_bl = 0x10000u; a1a_btl = now; return; }   /* FX297: klid uz bezel soubezne s RAW ⇒ RAW jen brana startu (klid se nenuluje; znacka jako FX294 bit 0x10000) */
     a1a_sbb = a1a_bb; a1a_sbl = a1a_bl; a1a_sbt = a1a_btl ? a1a_btl - a1a_tlv : 0u; a1a_bb = 0; a1a_bl = 0; a1a_btl = 0;   /* FX294 znacka do radku A1 ON */

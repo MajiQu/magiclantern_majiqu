@@ -2442,12 +2442,12 @@ static void cm_a1_off(void)   /* FX170: a1 (lvfix) zastavit pred restartem LV / 
 volatile int crop_f10 = 1, crop_x5_wn10 = 0;
 /* FX467 X5W1 (01.11., HLAVNI_POZNATEK_okno_STOP_START_crop_rec_per_par: zapisy okna v haku stoji cas okna; L1 −340 us, L2 −148 us): x5_win_write bezi u KAZDEHO engio seznamu
  * (~400/snimek) a dela 3× EngDrvOutLV = MMIO cteni C0400008 + zapis + trampolina lvfix _EngDrvOut haku. ISO 2000 pridava ~42 seznamu/snimek [M agent x5pink]. Paka L3: za REC zapsat
- * jen kdyz stin (shamem_read = RAM, FF290D1C [R agent]) != cil. Test ABA: crop_x5w_ab 1 ⇒ liche klipy lazy, sude eager; citace do lvfix R0 radku. Mimo REC beze zmeny. */
-volatile int __attribute__((used, section(".data"))) crop_x5w_ab = 1;
-volatile int crop_x5w_cur = 0, crop_x5w_skip = 0, crop_x5w_wr = 0, crop_x5w_recn = 0;
+ * jen kdyz stin (shamem_read = RAM, FF290D1C [R agent]) != cil. [RC4: ABA odstraneno, lazy vzdy] Test ABA FX467: crop_x5w_ab 1 ⇒ liche klipy lazy, sude eager; citace do lvfix R0 radku. Mimo REC beze zmeny. */
+/* RC4: rozhodnuto [M FX467 ABA 01.11.: lazy H 3,84 ms / 0 neuplnych (6 klipu), eager 4,16 ms / 28 (5), skip 100 % — Canon okno za REC neprepisuje] ⇒ za REC vzdy lazy. */
+volatile int crop_x5w_skip = 0, crop_x5w_wr = 0, crop_x5w_recn = 0;
 static inline void x5w_out(uint32_t reg, uint32_t val)
 {
-    if (RECORDING) { if (crop_x5w_cur && shamem_read(reg) == val) { crop_x5w_skip++; return; } crop_x5w_wr++; }
+    if (RECORDING) { if (shamem_read(reg) == val) { crop_x5w_skip++; return; } crop_x5w_wr++; }
     EngDrvOutLV(reg, val);
 }
 static void x5_win_write(void)
@@ -2666,8 +2666,8 @@ static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
     get_engio_reg_override_func();
     int has6804 = 0;   /* FX319 H1: seznam rezimu */
     h1_want = -1;
-    {   static int x5w_wasrec = 0; const int r = RECORDING ? 1 : 0;   /* FX467 X5W1: hrana startu REC ⇒ rameno klipu (liche lazy) + nulovani citacu */
-        if (r && !x5w_wasrec) { crop_x5w_recn++; crop_x5w_cur = crop_x5w_ab ? (crop_x5w_recn & 1) : 0; crop_x5w_skip = 0; crop_x5w_wr = 0; }
+    {   static int x5w_wasrec = 0; const int r = RECORDING ? 1 : 0;   /* X5W1: hrana startu REC ⇒ nulovani citacu klipu (lvfix R0) */
+        if (r && !x5w_wasrec) { crop_x5w_recn++; crop_x5w_skip = 0; crop_x5w_wr = 0; }
         x5w_wasrec = r; }
     if (*(uint32_t *) regs[0] != 0xFFFFFFFF) crop_pblk();   /* PBLK1: jednou za hak */
     {   const int pw = &lvplay_iso_push ? lvplay_iso_push() : 0;   /* FX354: synchronne (pravidlo 7) — Canon C0F42744 prepisuje kazdy snimek */

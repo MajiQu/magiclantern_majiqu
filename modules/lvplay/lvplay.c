@@ -2272,7 +2272,7 @@ static int pl_fire_wait(void)   /* PX6 krok 3 (PB6: i po resetu LV): zdravy FIRE
 {
     int bounced = 0; uint32_t tb = (uint32_t)get_ms_clock();
     pl_fw_h1 = 0; pl_fw_nw = 0;   /* FX291 znacka: 1. zdravy (kolik z min. 1200 ms je navic); FX298 B znacka */
-    const int nw = SPD(spd_fwn) && &lvfix_fire_run_ok && (spd_fwn_k++ & 1u) == 0u;   /* FX298 B ABAB: liche (1., 3., …) cekani nove kriterium */
+    const int nw = SPD(spd_fwn) && &lvfix_fire_run_ok;   /* RC4: vzdy nove kriterium (FX298 B ABAB [M]: 12 v rade rozhodlo 4/4, zdravy 0) */   /* FX298 B ABAB: liche (1., 3., …) cekani nove kriterium */
     for (;;) {
         if (pl_shut || pl_pwr_ev) return 0;   /* FX292: po vypinaci NIC (zadny lv_bounce) */
         uint32_t el = (uint32_t)get_ms_clock() - tb;
