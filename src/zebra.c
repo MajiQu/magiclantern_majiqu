@@ -4653,3 +4653,25 @@ void peaking_benchmark()
     lv = old_lv;
     focus_peaking = old_peaking;
 }
+
+/* KIB KEY4 (user 01.11.: „na vyber vsechny polozky z live view — false color, cropmarks atd., dual iso, global draw“):
+ * prepnout LV overlay z modulu ui (tlacitko ⇒ priznak v GUI haku, prace v ticku shoot_task — pravidlo 4).
+ * Stejne promenne jako ML menu Overlay (bez select vedlejsich efektu; ulozi se s configem). Vraci novy stav 0/1, -1 = neznamy id.
+ * Histogram a Magic Zoom zamerne ne: s GD ON histogram zastavi obraz, MZ nejede (project_TODO_GD_ON_histogram_zamrzne_MZ). */
+extern int kib_vectorscope_toggle(void);
+int kib_lv_toggle(int id)
+{
+    switch (id)
+    {
+        case 1: zebra_draw          = !zebra_draw;          return zebra_draw;
+        case 2: focus_peaking       = !focus_peaking;       return focus_peaking;
+        case 3: falsecolor_draw     = !falsecolor_draw;     return falsecolor_draw;
+        case 4: crop_enabled        = !crop_enabled;        return crop_enabled;   /* ON = bitmapa (Cropmarks > Bitmap), OFF = vychozi movie cropmarks */
+        case 5: spotmeter_draw      = !spotmeter_draw;      return spotmeter_draw;
+        case 6: waveform_draw       = !waveform_draw;       return waveform_draw;
+        case 7: return kib_vectorscope_toggle();
+        case 8: electronic_level    = !electronic_level;    return electronic_level;
+        case 9: transparent_overlay = !transparent_overlay; return transparent_overlay;   /* Ghost image */
+    }
+    return -1;
+}

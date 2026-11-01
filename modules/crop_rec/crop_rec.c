@@ -3416,6 +3416,8 @@ static CONFIG_INT("crop.cm_fps",    cm_fps,    0);   /* 0 = 23.976 (jedina overe
 static CONFIG_INT("crop.cm_hfr",    cm_hfr,    0);   /* 3x3 Frame rate = id radku cm_frt (FPS1): 0 = 23.976 nativ, 1 = 40p (HFR1), 2 = 25p */
 static CONFIG_INT("crop.cm_bits",   cm_bits,   0);   /* 0 = 14 bit (jedina overena) */
 static CONFIG_INT("crop.cm_p11",    cm_p11,    0);   /* CM54: 1x1 preset (index cm_p11t) */
+static CONFIG_INT("crop.cm_p33",    cm_p33,    0);   /* P33 (user 01.11.: „urcite jeste musime pridat 3x3 1080p 16:9“): 3x3 preset 0 = 1080p 3:2 (1920x1280), 1 = 1080p 16:9 (1920x1080)
+                                                      * — stejne nativni cteni Canon 1080p (crop_rec OFF / Frame rate radek), jen mlv_lite Aspect ratio 16:9 (vystred. svisly vyrez) */
 static CONFIG_INT("crop.cm_fr",     cm_fr,     3);   /* FX348: vychozi Full */   /* FX174: nahled „3.3K full 16:9“: 0 Fast (sada 1635, G8, 24 obnov/s), 1 Full res (sada 1636 a1T, pulky L/R 1:1); FX181 2 Half (1637); FX185 3 Full24 test (1639 O4) */
 /* CZ1/CZ3 (17.10., memory research_2026_10_16_35k_nahled §4/§7): nahled 3.5K (CENTER_Z) — 0 Centre (nativni stred x5, vychozi = beze zmeny), 1 Fast (sada 1795 G8 + a1, P+H jako 3.3K Fast),
  * 2 Full (sada 1799 = O4 2 × 1792 jako 3.3K Full 1639). FX203 test „Fast no H“ (drive 2) splnen [M: H 1789 konec V 161/167] ⇒ pryc. */
@@ -3593,6 +3595,8 @@ static int p25_code(int mode, int p11) { return (cm_25p && !cm_fps_off() && p25_
 static int cm_hfr_off(void) { return is_movie_mode() && (video_mode_fps != 24 || video_mode_resolution != 0); }
 static int cm_fr_row(int id) { for (int i = 0; i < CM_FR_N; i++) if (cm_frt[i].id == id) return i; return 0; }   /* neznamy id (cfg z novejsiho buildu) ⇒ 23.976 */
 static const cm_fr_t * cm_fr_req(void) { return &cm_frt[cm_mode == 2 ? cm_fr_row(cm_hfr) : CM_FR_40]; }   /* cil: Crop mood 3x3 = volba; stare Presets (index 14) = 40p */
+static int cm_33h(void) { const int h = cm_fr_req()->h; return (cm_p33 == 1 && h > 1080) ? 1080 : h; }   /* P33: vyska zaznamu 3x3 */
+static const char * cm_33ar(void) { return cm_p33 == 1 ? "16:9" : "3:2"; }
 static int cm_3x3_idx(void) { return (cm_mode == 2 && cm_fr_req()->a && !cm_hfr_off()) ? CM_HFR_IDX : 0; }   /* preset 3x3 z configu (bez prepisu prehravace) */
 /* export (weak) pro lvfix (SK_MODE, KONFIG, LVR) a lvplay (lv_mode_of). cfg 0 = fps×1000 radku, na ktery crop_rec cili (preset 14 vybran; 0 = nativ / fps Canonu);
  * 1 = id volby v menu (crop.cm_hfr); 2 = A << 16 | B a 3 = HEAD3 << 16 | HEAD4 radku, ktery v presetu 14 BEZI (0 = preset 14 neaktivni); 4 = pocet zachyceni radku. */
@@ -3723,9 +3727,9 @@ static void cm_mlv_set(void)
         cm_pick(cm_raw_res, 11, "5796");
         cm_pick(cm_raw_ar, ai[cm_ar & 3], as[cm_ar & 3]);
     }
-    if (cm_mode == 2) {   /* 3x3 1080p 3:2 = custom mode FHD3.2 */
+    if (cm_mode == 2) {   /* 3x3 1080p 3:2 = custom mode FHD3.2; P33: 16:9 = 1920x1080 */
         cm_pick(cm_raw_res, 4, "1920");
-        cm_pick(cm_raw_ar, 12, "3:2");
+        if (cm_p33 == 1) cm_pick(cm_raw_ar, 10, "16:9"); else cm_pick(cm_raw_ar, 12, "3:2");
     }
     if (cm_mode == 3) {   /* CM54: 3.3K = plna sirka (5796 ⇒ mlv_lite orizne na max 3264), pomer z presetu */
         cm_pick(cm_raw_res, CM_P11.ri, CM_P11.rs);   /* FX191: sirka zaznamu z presetu */
@@ -3789,9 +3793,9 @@ static char cm_rbuf[CM_RMAX][8], cm_abuf[4][8];
 static const char * cm_rch[CM_RMAX] = { "-" }, * cm_ach[4] = { "-" };
 static int cm_amap[4];
 static char cm_want[8] = "";   /* naposledy zvoleny pomer (RAM) — pruchod pres rozliseni bez nej (2K: 16:9 / 3:2) ho pri listovani rozlisenim neztrati */
-static const char * cm_pn(int i) { return cm_mode == 3 ? cm_p11t[i].name : cm_mode == 2 ? "1080p 3:2" : cm_p13t()[i].name; }   /* OFF = seznam 1x3 */
-static int cm_np(void) { return cm_mode == 3 ? CM_P11_N : cm_mode == 2 ? 1 : CM_P13_N; }
-static int cm_pcur(void) { int i = cm_mode == 3 ? ((unsigned)cm_p11 < (unsigned)CM_P11_N ? cm_p11 : 0) : cm_mode == 2 ? 0 : cm_p13_idx(); return i < 0 ? 0 : i; }
+static const char * cm_pn(int i) { return cm_mode == 3 ? cm_p11t[i].name : cm_mode == 2 ? (i ? "1080p 16:9" : "1080p 3:2") : cm_p13t()[i].name; }   /* OFF = seznam 1x3; P33 */
+static int cm_np(void) { return cm_mode == 3 ? CM_P11_N : cm_mode == 2 ? 2 : CM_P13_N; }   /* P33: 3x3 3:2 + 16:9 */
+static int cm_pcur(void) { int i = cm_mode == 3 ? ((unsigned)cm_p11 < (unsigned)CM_P11_N ? cm_p11 : 0) : cm_mode == 2 ? (cm_p33 == 1) : cm_p13_idx(); return i < 0 ? 0 : i; }
 static void cm_split(const char * n, char * r, char * a)   /* „2.8K 2.39“ ⇒ „2.8K“ + „2.39“ (buffery 8 B) */
 {
     int k = 0, j = 0;
@@ -3892,7 +3896,8 @@ static void cm_pset(int i)   /* FX200: preset i rezimu ⇒ ulozene klice + crop_
 {
     if (cm_mode == 3) { cm_p11 = i; cm_x5w_ovr = 0; }   /* FX168: volba uzivatele ruci testovaci prepsani */
     else if (cm_mode == 1) { cm_preset = i; cm_ar = cm_p13[i].ar; }
-    else return;   /* 3x3 jediny preset, OFF nic */
+    else if (cm_mode == 2) cm_p33 = (i == 1);   /* P33 */
+    else return;   /* OFF nic */
     cm_sync();
     cm_mlv_set();
 }
@@ -3936,7 +3941,7 @@ static MENU_UPDATE_FUNC(cm_resl_update)   /* FX200 */
     MENU_SET_VALUE("%s", cm_rch[cm_ui_res]);
     if (cm_nres < 2) MENU_SET_RINFO("only option");
     if (cm_mode == 3) { cm_help11(info); if (cm_x5_pend() || crop_p25 != crop_p25_req) MENU_SET_RINFO("on LV restart"); return; }
-    if (cm_mode == 2) { const cm_fr_t * r = cm_fr_req(); if (r->a) MENU_SET_HELP("1920x%d · 3:2 · native 1080p readout at %s fps (own sensor timers)", r->h, r->lbl); else MENU_SET_HELP("1920x1280 · 3:2 · native 1080p readout (no crop_rec)"); return; }   /* HFR1; FPS1 */
+    if (cm_mode == 2) { const cm_fr_t * r = cm_fr_req(); if (r->a) MENU_SET_HELP("1920x%d · %s · native 1080p readout at %s fps (own sensor timers)", cm_33h(), cm_33ar(), r->lbl); else MENU_SET_HELP("1920x%d · %s · native 1080p readout (no crop_rec)", cm_33h(), cm_33ar()); return; }   /* HFR1; FPS1; P33 */
     if (cm_p13_idx() < 0) { MENU_SET_VALUE("%s", cm_p13t()[0].res); MENU_SET_WARNING(MENU_WARN_ADVICE, "Not in the tested list - choose a resolution."); }
     cm_help(info);
     if (!cm_mode) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Crop mood is OFF.");
@@ -3948,7 +3953,7 @@ static MENU_UPDATE_FUNC(cm_ar_update)   /* FX200 */
     MENU_SET_VALUE("%s", cm_ach[cm_ui_ar]);
     if (cm_nar < 2) MENU_SET_RINFO("only option");
     if (cm_mode == 3) { cm_help11(info); if (cm_x5_pend() || crop_p25 != crop_p25_req) MENU_SET_RINFO("on LV restart"); return; }
-    if (cm_mode == 2) { const cm_fr_t * r = cm_fr_req(); if (r->a) MENU_SET_HELP("1920x%d · 3:2 · native 1080p readout at %s fps (own sensor timers)", r->h, r->lbl); else MENU_SET_HELP("1920x1280 · 3:2 · native 1080p readout (no crop_rec)"); return; }   /* HFR1; FPS1 */
+    if (cm_mode == 2) { const cm_fr_t * r = cm_fr_req(); if (r->a) MENU_SET_HELP("1920x%d · %s · native 1080p readout at %s fps (own sensor timers)", cm_33h(), cm_33ar(), r->lbl); else MENU_SET_HELP("1920x%d · %s · native 1080p readout (no crop_rec)", cm_33h(), cm_33ar()); return; }   /* HFR1; FPS1; P33 */
     if (cm_p13_idx() < 0) MENU_SET_VALUE("%s", cm_arn[cm_ar & 3]);
     cm_help(info);
     if (!cm_mode) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Crop mood is OFF.");
@@ -4134,10 +4139,10 @@ static MENU_UPDATE_FUNC(cm_diso_update)   /* DIS1; FX201 jedna polozka */
 }
 static MENU_UPDATE_FUNC(cm_rec_update)   /* FX200: drive „Resolution“ (jen cteni) — presny rozmer zaznamu + MP; FX202 (user 17.10.): zpet misto Summary */
 {
-    {   const int w = cm_mode == 3 ? CM_P11.w : cm_mode == 2 ? 1920 : cm_13w(cm_ar), h = cm_mode == 3 ? CM_P11.h : cm_mode == 2 ? cm_fr_req()->h : cm_13h(cm_ar);   /* FPS1: vyska z cm_frt; 25x */
+    {   const int w = cm_mode == 3 ? CM_P11.w : cm_mode == 2 ? 1920 : cm_13w(cm_ar), h = cm_mode == 3 ? CM_P11.h : cm_mode == 2 ? cm_33h() : cm_13h(cm_ar);   /* FPS1: vyska z cm_frt; 25x; P33 */
         const int mp10 = (w * h + 50000) / 100000;
         MENU_SET_RINFO("%d.%d MP", mp10 / 10, mp10 % 10); }
-    if (cm_mode == 2) { const cm_fr_t * r = cm_fr_req(); MENU_SET_VALUE("1920x%d", r->h); if (r->a) MENU_SET_HELP("Recorded RAW size at %s fps (%d.%03d) - same frame as 3x3 1080p.", r->lbl, r->fps1k / 1000, r->fps1k % 1000); return; }   /* HFR1; FPS1 */
+    if (cm_mode == 2) { const cm_fr_t * r = cm_fr_req(); MENU_SET_VALUE("1920x%d", cm_33h()); if (r->a) MENU_SET_HELP("Recorded RAW size at %s fps (%d.%03d) - same frame as 3x3 1080p.", r->lbl, r->fps1k / 1000, r->fps1k % 1000); return; }   /* HFR1; FPS1 */
     if (cm_mode == 3) {   /* CM54 */
         MENU_SET_VALUE("%dx%d", CM_P11.w, CM_P11.h);   /* FX191 */
         int w = raw_info.active_area.x2 - raw_info.active_area.x1, h = raw_info.active_area.y2 - raw_info.active_area.y1;
@@ -4542,7 +4547,7 @@ static void cm_ov_draw(int full)
     if (cm_play_ovr == 1 || cm_play_ovr == 3) snprintf(m1, sizeof(m1), "%s 1x3", cm_p13[cm_play_ovr == 3 ? 1 : 0].name);   /* prehravac vzdy 23.976 (crop_p25_req 0) */
     else if (cm_play_ovr >= 4 || (!cm_play_ovr && cm_mode == 3)) snprintf(m1, sizeof(m1), "%s 1x1", CM_P11.name);
     else snprintf(m1, sizeof(m1), "%s 1x3", cm_p13t()[pi >= 0 ? pi : 0].name);   /* CM52 #19; 25c */
-    const char * m = (CM_EFF == 2 && cm_play_ovr < 4) ? "1080p 3:2 3x3" : (cm_play_ovr || cm_mode == 1 || cm_mode == 3) ? m1 : "OFF";   /* CM54: cm_mode 3 = 1x1 (cm_play_ovr 3 = prehravac 1x3 16:9) */
+    const char * m = (CM_EFF == 2 && cm_play_ovr < 4) ? (cm_p33 == 1 && !cm_play_ovr ? "1080p 16:9 3x3" : "1080p 3:2 3x3") : (cm_play_ovr || cm_mode == 1 || cm_mode == 3) ? m1 : "OFF";   /* CM54: cm_mode 3 = 1x1 (cm_play_ovr 3 = prehravac 1x3 16:9) */
     char t[24]; snprintf(t, sizeof(t), "Applying%s", dt[(get_ms_clock() / 350) & 3]);
     int f1 = FONT(FONT_LARGE, COLOR_WHITE, COLOR_BLACK), f2 = FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK);
     if (full)
@@ -5483,6 +5488,7 @@ MODULE_CONFIG(cm_legacy)   /* LEG1 */
 MODULE_CONFIG(cm_pdec)   /* PUSH1 */
 MODULE_CONFIG(cm_bits)
 MODULE_CONFIG(cm_p11)
+MODULE_CONFIG(cm_p33)   /* P33 */
 MODULE_CONFIG(cm_fr)   /* FX175: oprava FX174 — bez registrace se Preview neukladalo do configu */
 MODULE_CONFIG(cm_35p)   /* CZ1 */
 MODULE_CONFIG(cm_2kp)   /* FX299 */

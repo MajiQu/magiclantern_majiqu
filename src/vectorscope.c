@@ -306,6 +306,13 @@ static struct menu_entry vectorscope_menus[] = {
     #endif
 };
 
+/* KIB KEY4 (user 01.11.): prepnuti z tlacitka (ui, tick shoot_task) — stejna promenna jako ML menu; vraci novy stav */
+int kib_vectorscope_toggle(void)
+{
+    vectorscope_draw = !vectorscope_draw;
+    return vectorscope_draw;
+}
+
 static void vectorscope_feature_init()
 {
     menu_add( "Overlay", vectorscope_menus, COUNT(vectorscope_menus) );

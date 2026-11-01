@@ -78,11 +78,11 @@ static int rb_on = 0, rb_lvl = 0, rb_boot = 0;   /* zvyseno nami / uroven pred z
 static int rb_up = 0, rb_down = 0, rb_fix = 0;   /* citace: zvyseni, navraty po REC, navrat po startu */
 static int rb_tgt(int lvl) { return rb_mode >= 3 ? 7 : (lvl + rb_mode > 7 ? 7 : lvl + rb_mode); }
 PROP_HANDLER(PROP_LCD_BRIGHTNESS_MODE) { rb_lcdmode = (int)buf[0]; }   /* jen ulozit */
-static void fc_key_step(void);
+static void key_step(uint32_t now);
 static unsigned int rb_tick(unsigned int ctx)
 {
     if (ml_shutdown_requested || (&lvfix_pwr_ev && lvfix_pwr_ev)) return CBR_RET_CONTINUE;
-    fc_key_step();   /* KEY2 */
+    key_step((uint32_t)get_ms_clock());   /* KEY4 */
     const uint32_t now = (uint32_t)get_ms_clock();
     const int rec = RECORDING ? 1 : 0, lvl = backlight_level;
     static int prev = -1; static uint32_t edge = 0;
@@ -102,46 +102,101 @@ static unsigned int rb_tick(unsigned int ctx)
     return CBR_RET_CONTINUE;
 }
 
-/* KEY2 (user 28.10.): tlacitko Q v LiveView = volitelna akce (Prefs → Button shortcuts → „Q in LiveView“, vychozi Canon = puvodni Quick Control).
- * `*` nejde: v movie LV ho MPU posila jen jako „metering start“ 0x4E jako pulku spouste (research_2026_10_28_vecer R8 [R], FX378 [M] bez 0x10).
- * Q = GUI udalost typu 0 BGMT_Q 0x1D (platform/5D3.123/gui.h). V LV bez Canon dialogu (liveview_display_idle), mimo ML menu a REC: stisk jen
- * nastavi priznak (pravidlo 4) a udalost spolkne; akce v rb_tick. False color kresli ML jen s Global Draw ⇒ zapnuti FC s GD VYP zapne GD v LV,
- * vypnuti FC tlacitkem ho vrati. */
-#define KEY_Q 0x1D
-static CONFIG_INT("ui.qbtn", qb_mode, 0);   /* 0 Canon, 1 False color */
-extern int falsecolor_draw;
+/* KEY4 (user 01.11.: „dej tam na vyber vsechny polozky z live view — false color, cropmarks atd., dual iso, global draw; Creative dnes
+ * default“; nahrazuje KEY2 28.10. = jen Q → False color). 4 tlacitka v LV = volitelna akce (Prefs → Button shortcuts), vychozi Canon.
+ * Akce: prepnout LV polozku (jadro kib_lv_toggle = stejne promenne jako ML menu Overlay), Global Draw (prohlednout obraz bez overlayu),
+ * Dual ISO (dual_iso.mo; nahled dal podle Crop mood > Dual ISO). Crop mood preset zamerne ne (user: patri do RATE menu).
+ * Histogram a Magic Zoom ne (GD ON: histogram zastavi obraz, MZ nejede — project_TODO_GD_ON_histogram_zamrzne_MZ_2026_10_27).
+ * Surove kody (CBR_KEYPRESS_RAW typ 0, research_2026_10_28_vecer R8 §5 [R]): Q 0x1D; M-Fn 0x18 (MPU ho posle jen mimo mereni);
+ * LIGHT 0x20 (jen stisk; MPU horni LCD rozsviti sam); Creative photo 0x23 pri stisku I pusteni ⇒ akce na 1., 2. do 1,5 s jen spolknout
+ * (jinak Canon otevre Picture Style; lvplay AU3 [M]). `*` / AF-ON nejdou (MPU je posila jako „metering start“ 0x4E = pulka spouste, R8).
+ * V LV bez Canon dialogu (liveview_display_idle — v prehravaci lvplay GUI rezim 86 ⇒ neplati), mimo ML menu a REC: v haku jen priznak
+ * a spolknout (pravidlo 4), prace v rb_tick (CBR_SHOOT_TASK). Overlay zapnuty s GD VYP zapne GD v LV; jeho vypnuti tlacitkem GD vrati.
+ * Zpetna vazba: kratka hlaska nahore uprostred kreslena opakovane 1,2 s (NotifyBox v 1x1 Full neni videt — feedback_notifybox). */
+#define KEY_N 4
+static const int key_code[KEY_N] = { 0x1D, 0x18, 0x20, 0x23 };
+static CONFIG_INT("ui.qbtn", qb_mode, 0);       /* 0 Canon, 1 False color (= KEY2), 2.. viz act_name */
+static CONFIG_INT("ui.mfnbtn", mfb_mode, 0);
+static CONFIG_INT("ui.lightbtn", lb_mode, 0);
+static CONFIG_INT("ui.crebtn", crb_mode, 0);
+static int * const key_mode[KEY_N] = { &qb_mode, &mfb_mode, &lb_mode, &crb_mode };
+enum { A_CANON, A_FC, A_GD, A_ZEB, A_PEAK, A_CROP, A_SPOT, A_WAVE, A_VECT, A_LEVEL, A_GHOST, A_DISO, A_N };
+static const char * const act_name[A_N] = { "Canon", "False color", "Global Draw", "Zebras", "Focus peaking", "Cropmarks", "Spotmeter",
+                                            "Waveform", "Vectorscope", "Level", "Ghost image", "Dual ISO" };
+static const int act_kib[A_N] = { 0, 3, 0, 1, 2, 4, 5, 6, 7, 8, 9, 0 };   /* id pro kib_lv_toggle (zebra.c) */
 extern int kib_global_draw_lv(int on);
+extern int kib_lv_toggle(int id);
 extern int liveview_display_idle(void);
 extern void redraw(void);
-static volatile int fc_req = 0;
-static int fc_gd_on = 0;   /* GD v LV zapnulo tlacitko (pri vypnuti FC ho vratit) */
+extern WEAK_FUNC(ret_0) int dual_iso_set_enabled(bool enabled);
+extern WEAK_FUNC(ret_0) int dual_iso_is_enabled(void);
+static volatile int key_req = -1;                 /* index tlacitka k provedeni (rb_tick) */
+static volatile uint32_t key_cre_t = 0;           /* cas 1. udalosti Creative (0 = zadna) */
+static volatile int key_seen[KEY_N], key_act[KEY_N];   /* citace: surova udalost videna / provedena akce */
+static int key_gd_btn = 0;                        /* GD v LV zapnulo tlacitko (pri vypnuti overlaye ho vratit) */
+static int key_last = -1, key_last_on = -1;       /* posledni akce + vysledek (log) */
+static char toast_s[40]; static uint32_t toast_t = 0; static int toast_up = 0;
+static void ui_log(const char *what);
 static unsigned int key_raw(unsigned int ctx)
 {
     const struct event *e = (const struct event *)ctx;
-    if (qb_mode != 1 || !e || e->type != 0 || e->param != KEY_Q) return 1;
+    if (!e || e->type != 0) return 1;
+    int k = 0;
+    while (k < KEY_N && key_code[k] != (int)e->param) k++;
+    if (k >= KEY_N) return 1;
+    key_seen[k]++;
+    if (!*key_mode[k] || *key_mode[k] >= A_N) return 1;
     if (ml_shutdown_requested || (&lvfix_pwr_ev && lvfix_pwr_ev)) return 1;
+    const uint32_t now = (uint32_t)get_ms_clock();
+    if (k == 3 && key_cre_t) { const int dup = now - key_cre_t < 1500u; key_cre_t = 0; if (dup) return 0; }   /* pusteni Creative */
     if (!lv || gui_menu_shown() || RECORDING || !liveview_display_idle()) return 1;
-    fc_req = 1;
+    if (k == 3) key_cre_t = now ? now : 1;
+    key_req = k;
     return 0;
 }
-static void fc_key_step(void)   /* rb_tick (CBR_SHOOT_TASK) */
+static void key_step(uint32_t now)   /* rb_tick (CBR_SHOOT_TASK) */
 {
-    if (!fc_req) return;
-    fc_req = 0;
-    if (!falsecolor_draw) { fc_gd_on = (kib_global_draw_lv(1) & 1) ? 0 : 1; falsecolor_draw = 1; }
-    else { falsecolor_draw = 0; if (fc_gd_on) { kib_global_draw_lv(0); fc_gd_on = 0; } }
-    redraw();
+    const int k = key_req;
+    if (k >= 0) {
+        key_req = -1;
+        const int a = *key_mode[k];
+        int on = -1;
+        if (a == A_GD) { const int p = kib_global_draw_lv(1); if (p & 1) kib_global_draw_lv(0); on = !(p & 1); key_gd_btn = 0; }
+        else if (a == A_DISO) { if (dual_iso_set_enabled(dual_iso_is_enabled() ? 1 : 0)) { on = !dual_iso_is_enabled(); dual_iso_set_enabled(on); } }
+        else if (a > A_CANON && a < A_N) {
+            on = kib_lv_toggle(act_kib[a]);
+            if (on == 1) { if (!(kib_global_draw_lv(1) & 1)) key_gd_btn = 1; }
+            else if (on == 0 && key_gd_btn) { kib_global_draw_lv(0); key_gd_btn = 0; }
+        }
+        key_act[k]++; key_last = a; key_last_on = on;
+        if (a == A_DISO && on < 0) snprintf(toast_s, sizeof(toast_s), "Dual ISO: no module");
+        else snprintf(toast_s, sizeof(toast_s), "%s %s", act_name[a], on ? "ON" : "OFF");
+        toast_t = now; toast_up = 1;
+        redraw();
+        ui_log("key");
+    }
+    static int seen_prev = 0; static uint32_t seen_t = 0;   /* pasivne: dorazi M-Fn / LIGHT / Creative v LV? (i v rezimu Canon) */
+    const int seen = key_seen[0] + key_seen[1] + key_seen[2] + key_seen[3];
+    if (seen != seen_prev) { seen_prev = seen; seen_t = now ? now : 1; }
+    else if (seen_t && now - seen_t >= 3000u && !RECORDING) { seen_t = 0; ui_log("keys"); }
+    if (!toast_up) return;
+    if (now - toast_t >= 1200u || !lv || gui_menu_shown() || RECORDING) { toast_up = 0; redraw(); return; }
+    const int f = FONT(FONT_LARGE, COLOR_WHITE, COLOR_TRANSPARENT_BLACK);
+    bmp_printf(f, 360 - bmp_string_width(f, toast_s) / 2, 56, "%s", toast_s);   /* y 56: v hornim pruhu 2.46; mimo testovaci body krytu lvfix */
 }
 
 static void ui_log(const char *what)
 {
-    char b[400];
+    char b[640];
     int n = snprintf(b, sizeof(b), "ui %s | %s | KONFIG cbars %d | patch 0x%08x ret %d (ROM 0x%08x) | dlg 0x%08x laid %d | hid %d"
                      " | UI2 lvinfo %d patch ret %d (0x%08x) dlg 0x%08x disp %d win_vis %d hid %d infotype %d | FX177 sloty volne %d"
-                     " | RB1 rec jas %d user %d lcdmode %d lvl %d zvyseni %d navratu %d po startu %d | t %d ms\n",
+                     " | RB1 rec jas %d user %d lcdmode %d lvl %d zvyseni %d navratu %d po startu %d"
+                     " | KEY4 mody Q/MFn/LIGHT/Cre %d/%d/%d/%d videno %d/%d/%d/%d akci %d/%d/%d/%d posl akce %d stav %d gd_btn %d | t %d ms\n",
                      UI_BUILD, what, cb_hide, CB_FN, cb_ret, MEM(CB_FN), MEM(CB_DLG), MEM(CB_LAID), cb_hid,
                      li_hide, li_ret, MEM(LI_ADDR), MEM(LI_DLG), (int)MEM(LI_DISP), (int)li_win_vis(), li_hid, (int)MEM(0x46B54u), ui_free,
-                     rb_mode, rb_user, rb_lcdmode, backlight_level, rb_up, rb_down, rb_fix, (int)get_ms_clock());
+                     rb_mode, rb_user, rb_lcdmode, backlight_level, rb_up, rb_down, rb_fix,
+                     qb_mode, mfb_mode, lb_mode, crb_mode, key_seen[0], key_seen[1], key_seen[2], key_seen[3],
+                     key_act[0], key_act[1], key_act[2], key_act[3], key_last, key_last_on, key_gd_btn, (int)get_ms_clock());
     if (n > (int)sizeof(b) - 1) n = sizeof(b) - 1;
     /* Pravidlo 2 (R1 27.10.: driv primo FIO): zapis jen pres branu lvfix — fio_ok = ne za REC, ne 6 s po klavese zaznamu, ne po vypinaci.
      * Bez lvfix (nebo jina verze API) nic: UI.TXT je jen diagnostika. */
@@ -224,20 +279,22 @@ static struct menu_entry rb_menu[] = {
     },
 };
 
+#define KEY_CHOICES CHOICES("Canon", "False color", "Global Draw", "Zebras", "Focus peaking", "Cropmarks", "Spotmeter", "Waveform", "Vectorscope", "Level", "Ghost image", "Dual ISO")
+#define KEY_HELP     "Canon: as usual. Other: the button turns that LiveView item on/off (Global Draw comes on with it)."
 static struct menu_entry qb_menu[] = {
     {
         .name     = "Button shortcuts",
         .select   = menu_open_submenu,
         .help     = "Extra functions for camera buttons in LiveView.",
         .children = (struct menu_entry[]) {
-            {
-                .name    = "Q in LiveView",
-                .priv    = &qb_mode,
-                .max     = 1,
-                .choices = CHOICES("Canon", "False color"),
-                .help    = "Canon: Quick Control as usual. False color: Q turns False color on/off (and Global Draw with it).",
-                .help2   = "Not in menus and not during REC.",
-            },
+            { .name = "Q in LiveView",        .priv = &qb_mode,  .max = A_N - 1, .choices = KEY_CHOICES, .help = KEY_HELP,
+              .help2 = "Canon = Quick Control screen. Not in menus and not during REC." },
+            { .name = "M-Fn in LiveView",     .priv = &mfb_mode, .max = A_N - 1, .choices = KEY_CHOICES, .help = KEY_HELP,
+              .help2 = "M-Fn (next to the shutter button) works only while the exposure meter is off." },
+            { .name = "LIGHT in LiveView",    .priv = &lb_mode,  .max = A_N - 1, .choices = KEY_CHOICES, .help = KEY_HELP,
+              .help2 = "LIGHT (top LCD backlight) - Canon still lights the top LCD." },
+            { .name = "Creative photo in LV", .priv = &crb_mode, .max = A_N - 1, .choices = KEY_CHOICES, .help = KEY_HELP,
+              .help2 = "Canon = Picture Style screen. Dual ISO preview follows Crop mood > Dual ISO." },
             MENU_EOL
         },
     },
@@ -293,8 +350,8 @@ MODULE_INFO_START()
 MODULE_INFO_END()
 
 MODULE_CBRS_START()
-    MODULE_CBR(CBR_KEYPRESS_RAW, key_raw, 0)  /* KEY2: tlacitko Q = volitelna akce */
-    MODULE_CBR(CBR_SHOOT_TASK, rb_tick, 0)   /* RB1 + KEY2 */
+    MODULE_CBR(CBR_KEYPRESS_RAW, key_raw, 0)  /* KEY4: Q / M-Fn / LIGHT / Creative = volitelna akce */
+    MODULE_CBR(CBR_SHOOT_TASK, rb_tick, 0)   /* RB1 + KEY4 */
 MODULE_CBRS_END()
 
 MODULE_PROPHANDLERS_START()
@@ -307,4 +364,7 @@ MODULE_CONFIGS_START()
     MODULE_CONFIG(rb_mode)
     MODULE_CONFIG(rb_user)
     MODULE_CONFIG(qb_mode)
+    MODULE_CONFIG(mfb_mode)
+    MODULE_CONFIG(lb_mode)
+    MODULE_CONFIG(crb_mode)
 MODULE_CONFIGS_END()
