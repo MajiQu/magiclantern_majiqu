@@ -7852,6 +7852,7 @@ static void tl_sample(uint32_t now)
  * a pocty volani nasich hooku ⇒ 025_CPU.txt (zapisuje POLL). */
 typedef struct { uint32_t absolute, relative, absolute_avg, relative_avg, microseconds; } cd_tl_t;
 extern int tskmon_update_loads(void *task_loads);
+extern char *get_task_name_from_id(int id);   /* TK1 */
 static void cpu_sample(uint32_t now)
 {
     return;
@@ -13787,10 +13788,23 @@ static void ab1a_draw(uint32_t now)   /* OSD stavu (anglicky): zlute bezi, zelen
  * (okno: jen 2 scitani RAM v existujicim hd_start_note). Radky do BOOTFIX po 100 sekundach (jen kdyz ab1_okf), format ‚t_s:max/mean/o26/late/pyr/k1/k3/tmp/fl‘ (fl: 1 REC, 2 menu, 4 klidne 1x3, 8 dispsize 1). */
 #define TSR_N 256
 #define TSR_FL 100u
-typedef struct { uint32_t t; uint16_t om, mean; uint8_t o26, late, pyr, k1, k3, tmp, fl, vdw; uint16_t vwm; } tsr_e;   /* VDW1: vdw/s + prumer okna u nich */
+typedef struct { uint32_t t; uint16_t om, mean; uint8_t o26, late, pyr, k1, k3, tmp, fl, vdw; uint16_t vwm; uint8_t tki[6]; uint16_t tkd[6]; } tsr_e;   /* VDW1: vdw/s + prumer okna u nich; TK1: 6 uloh (id, CPU 0,1 ms/s) */
 static tsr_e tsr_r[TSR_N];
 static volatile uint32_t tsr_n = 0, tsr_d = 0, tsr_li = 0, tsr_lost = 0;
 static char tsr_buf[6400];   /* VDW1: +2 pole/s */
+/* TK1 (01.11., FX463): CPU cas uloh za posledni sekundu z tskmon jadra (task_dispatch_hook, CONFIG_TSKMON) — 6 nejvetsich vc. idle. Hypoteza H2 (research_2026_10_24_aabb,
+ * _2026_10_31_flip): v tezkem stavu nektera uloha (Canon nebo nase) bere vic CPU a zdrzi handler evfReadOutDone; 01.11. [M]: otevrene ML menu ⇒ AABB (pyr 10–13/s). Jen debug kit, 1×/s. */
+static cd_tl_t tk_tl[128];
+static char tk_buf[5200];
+static uint8_t tk_seen[128];
+static void tk_fill(tsr_e *e)
+{
+    tskmon_update_loads(tk_tl);
+    for (int k = 0; k < 6; k++) { int b = -1; uint32_t bv = 0;
+        for (int i = 0; i < 128; i++) { int used = 0; for (int q = 0; q < k; q++) if (e->tki[q] == i) used = 1; if (!used && tk_tl[i].microseconds > bv) { bv = tk_tl[i].microseconds; b = i; } }
+        e->tki[k] = (uint8_t)(b < 0 ? 0xFF : b); e->tkd[k] = (uint16_t)(bv / 100u > 65535u ? 65535u : bv / 100u); if (b >= 0) tk_seen[b] = 1; }
+}
+
 static inline uint8_t tsr_c8(uint32_t v) { return (uint8_t)(v > 255u ? 255u : v); }
 static void tsr_tick(uint32_t now)
 {
@@ -13804,6 +13818,7 @@ static void tsr_tick(uint32_t now)
             e->tmp = tsr_c8((uint32_t)efic_temp);
             e->fl = (uint8_t)((RECORDING ? 1 : 0) | (gui_menu_shown() ? 2 : 0) | (ab1_okf() ? 4 : 0) | (lv_dispsize == 1 ? 8 : 0));
             e->vdw = tsr_c8(vdw_last); e->vwm = (uint16_t)(vdw_wmean > 65535u ? 65535u : vdw_wmean);   /* VDW1 */
+            tk_fill(e);   /* TK1 */
             tsr_n++; }
         tsr_li = ow_i; }
     if (tsr_n - tsr_d > TSR_N) { tsr_lost += tsr_n - tsr_d - TSR_N; tsr_d = tsr_n - TSR_N; }
@@ -13813,7 +13828,17 @@ static void tsr_tick(uint32_t now)
         for (uint32_t i = tsr_d; i < tsr_n && n < (int)sizeof(tsr_buf) - 72; i++) { const tsr_e *e = &tsr_r[i % TSR_N];
             n += snprintf(tsr_buf + n, sizeof(tsr_buf) - n, " %d:%d/%d/%d/%d/%d/%d/%d/%d/%d/%d/%d", (int)e->t, (int)e->om, (int)e->mean, (int)e->o26, (int)e->late, (int)e->pyr, (int)e->k1, (int)e->k3, (int)e->tmp, (int)e->fl, (int)e->vdw, (int)e->vwm); }
         n += snprintf(tsr_buf + n, sizeof(tsr_buf) - n, "\n");
-        FIO_WriteFile(f, tsr_buf, n); FIO_CloseFile(f); tsr_d = tsr_n; }
+        FIO_WriteFile(f, tsr_buf, n);
+        {   int m = snprintf(tk_buf, sizeof(tk_buf), "t=%d TK1 %s | ulohy:", (int)now, LVFIX_BUILD);   /* TK1: jmena videnych id, pak 6 x id/0,1ms za sekundu */
+            for (int i = 0; i < 128 && m < (int)sizeof(tk_buf) - 40; i++) if (tk_seen[i]) { const char *nm = get_task_name_from_id(i); m += snprintf(tk_buf + m, sizeof(tk_buf) - m, " %d=%s", i, nm ? nm : "?"); }
+            m += snprintf(tk_buf + m, sizeof(tk_buf) - m, " | t_s:id/dms x6:");
+            FIO_WriteFile(f, tk_buf, m); m = 0;
+            for (uint32_t i = tsr_d; i < tsr_n; i++) { const tsr_e *e = &tsr_r[i % TSR_N];
+                m += snprintf(tk_buf + m, sizeof(tk_buf) - m, " %d:%d/%d/%d/%d/%d/%d/%d/%d/%d/%d/%d/%d", (int)e->t, (int)e->tki[0], (int)e->tkd[0], (int)e->tki[1], (int)e->tkd[1], (int)e->tki[2], (int)e->tkd[2],
+                              (int)e->tki[3], (int)e->tkd[3], (int)e->tki[4], (int)e->tkd[4], (int)e->tki[5], (int)e->tkd[5]);
+                if (m > (int)sizeof(tk_buf) - 120) { FIO_WriteFile(f, tk_buf, m); m = 0; } }
+            m += snprintf(tk_buf + m, sizeof(tk_buf) - m, "\n"); FIO_WriteFile(f, tk_buf, m); }
+        FIO_CloseFile(f); tsr_d = tsr_n; }
 }
 static void ab1a_info(char *b, int n) { snprintf(b, n, "%s %d/%d", ab1a_on ? "RUN" : ab1a_res == 1 ? "DONE" : ab1a_res == 2 ? "STOP" : "idle", (int)ab1a_D, (int)ab1a_T); }
 static void ab1_step(uint32_t now)
@@ -13845,14 +13870,11 @@ static void ab1_step(uint32_t now)
     FIO_WriteFile(f, b, n); FIO_CloseFile(f);
     ab1_n++;
 }
-/* RC5 (user 31.10.): Canon focus box ma byt jako v originale; nema se ukazovat jen pri NASEM overlayi (intro, cerny kryt, zmena rozliseni / restart LV, hlaska) — pak se pere s nasim obrazem.
- * Pulka spouste se v tech stavech nepusti ke Canonu (box se nenakresli); ML menu a REC netknuto (menu box nema, v REC ho original nema). Jen priznak + citac (pravidlo 4). */
-volatile uint32_t lvfix_hs_blk = 0;
+/* RC5 (FX453) potlaceni focus boxu ODSTRANENO v FX463 (user 01.11.: test, zda nepusobi tezke sezeni; box s GD ON stejne nebyl videt). */
 static unsigned int lvfix_keypress(unsigned int key)   /* PL83 zamek „Saving“ + CL2 hlidac REC; klavesy prehravace resi lvplay (je za lvfix) */
 {
     if (ab1a_on && ab1a_armed && key) ab1a_user = 1;   /* AB1A: jakakoli klavesa po zacatku okna zrusi serii (klavesa jde dal beze zmeny) */
     if (ps.on || (ps.ui_lock && key)) return 1;   /* sezeni / obrazovka Loading prehravace: klavesy patri lvplay */
-    if (key == MODULE_KEY_PRESS_HALFSHUTTER && !RECORDING && !gui_menu_shown() && (bs_active || lvfix_a1cover || lb_ph || pr_state || fb_by_bounce || a1t_zb || FATAL_UP)) { lvfix_hs_blk++; return 0; }   /* RC5 */
     if ((key == MODULE_KEY_LV || key == MODULE_KEY_REC) && !gui_menu_shown() && rr_busy((uint32_t)get_ms_clock())) { NotifyBox(1200, RR_TEXT); return 0; }   /* PL83/PL84 */
     if ((key == MODULE_KEY_LV || key == MODULE_KEY_REC) && RECORDING) { hm_key(key); return 1; }   /* R0: zastaveni klipu nikdy neblokovat (1x1 i jinde) */
     if (lv && !gui_menu_shown() && is_movie_mode() && &crop_zm && crop_zm && &crop_zm_xreq && lv_dispsize == 10 && key == MODULE_KEY_PRESS_ZOOMIN) {   /* FX180: 10× + lupa ⇒ rovnou cely zaber */
