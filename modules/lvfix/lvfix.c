@@ -3949,7 +3949,8 @@ static uint16_t ow_r[16][4], ow_snap[16][4];
  * (FX272 [M] ABAB: ON 0,55 opak. pyramidy/s vs OFF 7–11/s); mimo 1x3 / za REC / v menu crop_aclive = 0 (= FX251). Za kazdou 20s fazi: sekundy, opakovani
  * pyramidy, oken > 2,7 ms, max okna, zasahy / plne vypocty / neshody kontroly + duvody plnych vypoctu (CC1) ⇒ LVR (posl. 12) + BOOTFIX po parech. */
 extern volatile int crop_aclive __attribute__((weak));
-extern volatile int crop_13_h1 __attribute__((weak));   /* crop_rec F1 (jen do KONFIG) */
+extern volatile int crop_13_h1 __attribute__((weak));
+extern volatile int crop_x5w_cur __attribute__((weak)), crop_x5w_skip __attribute__((weak)), crop_x5w_wr __attribute__((weak)), crop_x5w_recn __attribute__((weak));   /* FX467 */   /* crop_rec F1 (jen do KONFIG) */
 extern int crop_czw __attribute__((weak)), crop_czw_req __attribute__((weak));   /* X0: crop_rec varianta cteni CENTER_Z (0 3.5K, 1 UHD, 2 4K, 3 3K vys.) — KONFIG + sonda X0 (lvfix_m0.inc) */
 extern volatile int crop_czw_ina __attribute__((weak)), crop_czw_n __attribute__((weak));   /* X0: paka IN-A/okno (1 koherentne) + citac zapisu v engio haku */
 extern int bitdepth_cfg __attribute__((weak));   /* FX348: crop_rec Bit depth (0 = 14 b, 1..4 = 8/9/10/12 b analog; jen do KONFIG) */
@@ -12673,6 +12674,8 @@ static void r0_log(uint32_t now)   /* 1 radek po klipu 1x1 (rl_task, mimo REC a 
                      (int)now, LVFIX_BUILD, (int)r0_npre, (int)(r0_mode & 0xFFFFu), (int)(r0_mode >> 16), &mlvl_rx ? mlvl_rx : -1, &mlvl_ry ? mlvl_ry : -1,
                      (int)r0_was, (int)r0_wait, (int)r0_nto, (int)r0_n, (int)r0_run, (int)r0_inv, r0_rmin == 0xFFFFFFFFu ? -1 : (int)r0_rmin, (int)r0_rmax, (int)raw_info.height,
                      (int)r0_b[0], (int)r0_b[1], (int)r0_b[2], (int)r0_b[3]);
+    if (n < (int)sizeof(b) - 80) n += snprintf(b + n, sizeof(b) - n, " | X5W1 lazy %d skip %d wr %d rec %d", &crop_x5w_cur ? crop_x5w_cur : -1, &crop_x5w_skip ? crop_x5w_skip : -1,
+                                            &crop_x5w_wr ? crop_x5w_wr : -1, &crop_x5w_recn ? crop_x5w_recn : -1);   /* FX467 crop_rec paka L3 (weak) */
     if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
     n += snprintf(b + n, sizeof(b) - n, " | slurp po STOP n %d %d..%d us pozde %d ch4 bezi %d | T_c klip n %d prum %d min %d max %d nad 41,7 ms %d | prum %d kB | snimku %d buffer_full %d chyb %d | T_c menu n %d posl %d min %d max %d vynech a1 %d | hold to %d | FX276 cerna BMP bez nahledu %d (kresleni %d, znovu %d, paka %d, FX299 predano a1c %d) | R4b1 v2 fiktivni RD: arm %d give %d hpbad %d | komprese cekala n %d prum %d max %d us bez cekani %d termin %d\n",
                   (int)r0_sln, r0_slmin == 0xFFFFFFFFu ? -1 : (int)r0_slmin, (int)r0_slmax, (int)r0_sllate, (int)r0_slb,

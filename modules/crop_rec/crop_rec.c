@@ -2440,6 +2440,16 @@ static void cm_a1_off(void)   /* FX170: a1 (lvfix) zastavit pred restartem LV / 
  * beze zmeny = sada jako FX170 (hradlo „== 10“, ne „!= 5“: init x5 nesmi dostat X5C1, kdyby prop lv_dispsize prisel az po 1. listu). 0 = puvodni chovani.
  * Citac: crop_x5_wn10 = haky v x10 s potlacenou sadou (lvfix BOOTFIX „FX171 F10 x10“: predikce = vsechny haky 33K v x10, tj. Δwn10 == Δcrop_edo_n1 > 0). */
 volatile int crop_f10 = 1, crop_x5_wn10 = 0;
+/* FX467 X5W1 (01.11., HLAVNI_POZNATEK_okno_STOP_START_crop_rec_per_par: zapisy okna v haku stoji cas okna; L1 −340 us, L2 −148 us): x5_win_write bezi u KAZDEHO engio seznamu
+ * (~400/snimek) a dela 3× EngDrvOutLV = MMIO cteni C0400008 + zapis + trampolina lvfix _EngDrvOut haku. ISO 2000 pridava ~42 seznamu/snimek [M agent x5pink]. Paka L3: za REC zapsat
+ * jen kdyz stin (shamem_read = RAM, FF290D1C [R agent]) != cil. Test ABA: crop_x5w_ab 1 ⇒ liche klipy lazy, sude eager; citace do lvfix R0 radku. Mimo REC beze zmeny. */
+volatile int __attribute__((used, section(".data"))) crop_x5w_ab = 1;
+volatile int crop_x5w_cur = 0, crop_x5w_skip = 0, crop_x5w_wr = 0, crop_x5w_recn = 0;
+static inline void x5w_out(uint32_t reg, uint32_t val)
+{
+    if (RECORDING) { if (crop_x5w_cur && shamem_read(reg) == val) { crop_x5w_skip++; return; } crop_x5w_wr++; }
+    EngDrvOutLV(reg, val);
+}
 static void x5_win_write(void)
 {
     int ws = crop_x5_w;   /* FX171 F10: sirka sady pro okno (0 = X5C1) */
@@ -2466,12 +2476,12 @@ static void x5_win_write(void)
             int hh = (ws == 1634 ? 608 : ws == 1637 ? 400 : ws == 1639 ? 1280 : ws == 1641 ? 1184 : ws == 1643 ? 800 : ws == 1649 ? 480 : ws == 1795 ? 592 : ws == 1799 ? 1216 : ws == 1803 ? 704 : 624) + 8, y1 = (crop_x5_a1win && (!RECORDING || crop_x5_a1rec)) ? 30 : (crop_x5_hy1 > 30 && crop_x5_hy1 + hh <= 1346) ? (crop_x5_hy1 & ~1) : ((ws == 1639 || ws == 1799) ? 44 : (ws == 1643 || ws == 1649) ? 520 : ws == 1641 ? 144 : 554);   /* FX191: 2K zive y1 144 (konec 1336 = HEAD4) */   /* FX168: a1 y1 30 (lvfix) / TEST y1 / zive 554 (drive 0 = 30) */
             yh1 = 0x8000 + y1; yh2 = yh1 + hh;
         }
-            EngDrvOutLV(0xc0f383d4, ((uint32_t)yh1 << 16) + 0x8000 + x1 + reg_83d4);   /* y1 554, x1 297 (X5C1) */
-            EngDrvOutLV(0xc0f383dc, ((uint32_t)yh2 << 16) + 0x8000 + x2 + reg_83dc);   /* y2 1346, x2 596 */
+            x5w_out(0xc0f383d4, ((uint32_t)yh1 << 16) + 0x8000 + x1 + reg_83d4);   /* y1 554, x1 297 (X5C1) */
+            x5w_out(0xc0f383dc, ((uint32_t)yh2 << 16) + 0x8000 + x2 + reg_83dc);   /* y2 1346, x2 596 */
     }
-    if (crop_preset == CROP_PRESET_CENTER_Z) EngDrvOutLV(0xC0F38024, crop_x5_8024 ? (uint32_t)crop_x5_8024 : 0x056303A7);   /* CZ1: CENTER_Z = nativni IN-A 3744 × 1380 [M M0 06.10.] (vstup = rozteč RAW 6552 B); FX244: O4-lean 1803 W 1920 (lvfix) */
+    if (crop_preset == CROP_PRESET_CENTER_Z) x5w_out(0xC0F38024, crop_x5_8024 ? (uint32_t)crop_x5_8024 : 0x056303A7);   /* CZ1: CENTER_Z = nativni IN-A 3744 × 1380 [M M0 06.10.] (vstup = rozteč RAW 6552 B); FX244: O4-lean 1803 W 1920 (lvfix) */
     else
-            EngDrvOutLV(0xC0F38024, crop_x5_8024 ? (uint32_t)crop_x5_8024 : (uint32_t)(0x5630357 + reg_8024));   /* FX161: paka B (jen krok a1 testeru) */
+            x5w_out(0xC0F38024, crop_x5_8024 ? (uint32_t)crop_x5_8024 : (uint32_t)(0x5630357 + reg_8024));   /* FX161: paka B (jen krok a1 testeru) */
 }
 /* FX242 (lvfix FX241 [M] + HLAVNI_POZNATEK_35k_blikani_slurp_blanking): 3.3K blanking po HEAD3 jen 223 r. (4,39 ms ⇒ proud dalsiho snimku ~3,9 ms po STOP); za REC s nahledem
  * Full REC prijde slurp ML 2,6–5,4 ms ⇒ ch4 zacne uprostred proudu ⇒ posunuty RAW (mozaika), ch4 pri STOP kratky. Jako CZ11 ve 3.5K: v sade 1643 (Full REC) a zaznamu
@@ -2656,6 +2666,9 @@ static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
     get_engio_reg_override_func();
     int has6804 = 0;   /* FX319 H1: seznam rezimu */
     h1_want = -1;
+    {   static int x5w_wasrec = 0; const int r = RECORDING ? 1 : 0;   /* FX467 X5W1: hrana startu REC ⇒ rameno klipu (liche lazy) + nulovani citacu */
+        if (r && !x5w_wasrec) { crop_x5w_recn++; crop_x5w_cur = crop_x5w_ab ? (crop_x5w_recn & 1) : 0; crop_x5w_skip = 0; crop_x5w_wr = 0; }
+        x5w_wasrec = r; }
     if (*(uint32_t *) regs[0] != 0xFFFFFFFF) crop_pblk();   /* PBLK1: jednou za hak */
     {   const int pw = &lvplay_iso_push ? lvplay_iso_push() : 0;   /* FX354: synchronne (pravidlo 7) — Canon C0F42744 prepisuje kazdy snimek */
         if (pw) for (uint32_t * buf = (uint32_t *) regs[0]; *buf != 0xFFFFFFFF; buf += 2) if (*buf == 0xC0F42744u) { crop_push_seen++; if (buf[1] != (uint32_t)pw) { buf[1] = (uint32_t)pw; crop_push_sub++; } } }
