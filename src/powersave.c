@@ -382,20 +382,30 @@ void idle_globaldraw_en()
 
 #ifdef CONFIG_KILL_FLICKER
 
+extern int kib_crop_outside_color(void);
+extern int get_movie_cropmarks_rect(int * x1, int * x2, int * y1, int * y2);
+extern void crop_set_dirty(int value);
 static void black_bars_50D()
 {
     if (!get_global_draw()) return;
     if (!is_movie_mode()) return;
+    /* KIB UI2 (user 01.11.: „pri Kill Canon GUI ON se ML overlay bars ukazuji plnou cernou“): tady se kreslily KRYCI cerne pruhy 16:9 (upstream 50D)
+     * ⇒ lvinfo bere barvu listy z rohu (TOPBAR_BGCOLOR) = cerna. Zna-li ML obdelnik zaznamu (mlv_lite set_movie_cropmarks), plochu mimo kresli
+     * default movie cropmarks barvou Outside frame (Black / Dim / Clear) ⇒ tady jen pozadat o prekresleni; jinak stejnou barvou (Clear = nic). */
+    int x1, x2, y1, y2;
+    if (get_movie_cropmarks_rect(&x1, &x2, &y1, &y2)) { crop_set_dirty(1); return; }
+    const int c = kib_crop_outside_color();
+    if (!c) return;
     get_yuv422_vram();
     if (video_mode_resolution > 1)
     {
-        bmp_fill(COLOR_BLACK, os.x0, os.y0, os.off_43, os.y_ex);
-        bmp_fill(COLOR_BLACK, os.x_max - os.off_43, os.y0, os.off_43, os.y_ex);
+        bmp_fill(c, os.x0, os.y0, os.off_43, os.y_ex);
+        bmp_fill(c, os.x_max - os.off_43, os.y0, os.off_43, os.y_ex);
     }
     else
     {
-        bmp_fill(COLOR_BLACK, os.x0, os.y0, os.x_ex, os.off_169);
-        bmp_fill(COLOR_BLACK, os.x0, os.y_max - os.off_169, os.x_ex, os.off_169);
+        bmp_fill(c, os.x0, os.y0, os.x_ex, os.off_169);
+        bmp_fill(c, os.x0, os.y_max - os.off_169, os.x_ex, os.off_169);
     }
 }
 

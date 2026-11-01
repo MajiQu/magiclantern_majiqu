@@ -3597,6 +3597,9 @@ static int cm_fr_row(int id) { for (int i = 0; i < CM_FR_N; i++) if (cm_frt[i].i
 static const cm_fr_t * cm_fr_req(void) { return &cm_frt[cm_mode == 2 ? cm_fr_row(cm_hfr) : CM_FR_40]; }   /* cil: Crop mood 3x3 = volba; stare Presets (index 14) = 40p */
 static int cm_33h(void) { const int h = cm_fr_req()->h; return (cm_p33 == 1 && h > 1080) ? 1080 : h; }   /* P33: vyska zaznamu 3x3 */
 static const char * cm_33ar(void) { return cm_p33 == 1 ? "16:9" : "3:2"; }
+/* UI2 (user 01.11.: „16:9 je realne 3:2 na nahledu“): export (weak) pro ui — v 3x3 16:9 nechat Canon pruhy 16:9 zobrazene (Canon je kresli presne
+ * na 1920x1080 stredu 1080p cteni: y 38 h 404 z 480, research_canon_169_listy_kdo_kresli_2026_10_03), jinak je ui skryva (cbars). Prehravac (cm_play_ovr) ne. */
+int crop_mood_canon169(void) { return cm_mode == 2 && cm_p33 == 1 && !cm_play_ovr; }
 static int cm_3x3_idx(void) { return (cm_mode == 2 && cm_fr_req()->a && !cm_hfr_off()) ? CM_HFR_IDX : 0; }   /* preset 3x3 z configu (bez prepisu prehravace) */
 /* export (weak) pro lvfix (SK_MODE, KONFIG, LVR) a lvplay (lv_mode_of). cfg 0 = fps×1000 radku, na ktery crop_rec cili (preset 14 vybran; 0 = nativ / fps Canonu);
  * 1 = id volby v menu (crop.cm_hfr); 2 = A << 16 | B a 3 = HEAD3 << 16 | HEAD4 radku, ktery v presetu 14 BEZI (0 = preset 14 neaktivni); 4 = pocet zachyceni radku. */
@@ -3875,13 +3878,13 @@ static MENU_UPDATE_FUNC(cm_main_update)
         MENU_SET_ENABLED(1);
         const cm_fr_t * r = cm_fr_req();   /* FPS1 */
         if (r->a) {   /* HFR1 / FPS1: radek s vlastnimi casovaci */
-            MENU_SET_VALUE("1080p %sfps 3x3", r->lbl);
-            MENU_SET_HELP("1920x%d · 3:2 · %d.%03d fps · Canon 1080p 23.976 + own sensor timers", r->h, r->fps1k / 1000, r->fps1k % 1000);
+            if (cm_p33 == 1) MENU_SET_VALUE("1080p 16:9 %sfps", r->lbl); else MENU_SET_VALUE("1080p %sfps 3x3", r->lbl);   /* UI2 (user 01.11.: v Crop mood stale 3:2) */
+            MENU_SET_HELP("1920x%d · %s · %d.%03d fps · Canon 1080p 23.976 + own sensor timers", cm_33h(), cm_33ar(), r->fps1k / 1000, r->fps1k % 1000);
             if (cm_hfr_off()) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "%s fps needs Canon movie mode 1920x1080 23.976 fps - now native Canon video.", r->lbl);
             return;
         }
-        MENU_SET_VALUE("1080p 3:2 3x3");
-        MENU_SET_HELP("1920x1280 · 3:2 · %d.%03d fps (Canon menu)", f / 1000, f % 1000);
+        MENU_SET_VALUE("1080p %s 3x3", cm_33ar());   /* UI2 (user 01.11.: v Crop mood stale „1080p 3:2“ i pri 16:9) */
+        MENU_SET_HELP("1920x%d · %s · %d.%03d fps (Canon menu)", cm_33h(), cm_33ar(), f / 1000, f % 1000);
         if (lv && !is_1080p()) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Set Canon movie mode to 1080p.");
         else if (cm_hfr_off()) MENU_SET_WARNING(MENU_WARN_ADVICE, "Frame rate list needs Canon 1920x1080 23.976 - now native Canon video.");   /* FPS1 */
         return;
@@ -4276,13 +4279,15 @@ extern int is_submenu_or_edit_mode_active();
 extern int menu_active_but_hidden();
 /* CM23: pomer, se kterym bezi zive LV (zmena pomeru v 1x3 = taky restart, at mlv_lite ukaze spravne rozliseni) */
 static int cm_lv_ratios = -1;
+static int cm_p33_lv = -1;   /* UI2: pomer 3x3 (cm_p33), se kterym bezi zive LV */
 static int cm_change_pending(void)
 {
     if (!is_5D3 || !lv || RECORDING || !is_movie_mode()) return 0;
     int active = patch_active ? crop_preset : CROP_PRESET_OFF;
     return CROP_PRESET_MENU != active || (active == CROP_PRESET_1x3 && cm_lv_ratios >= 0 && ratios != cm_lv_ratios) || (active && crop_p25 != crop_p25_req)   /* P25 */
         || ((active == CROP_PRESET_33K || active == CROP_PRESET_CENTER_Z) && cm_x5_pend())   /* X0: + varianta cteni CENTER_Z */
-        || (active == CROP_PRESET_mv1080_mv720p && CROP_PRESET_MENU == active && cm_fr_run != cm_fr_req());   /* FPS1: 25 ↔ 40 = stejny preset, jine casovace ⇒ restart */   /* CZ1: + 3.5K Centre ↔ Fast */   /* X5T1; FX193: + orez zaznamu (3K → 2.5K = stejna sada) */
+        || (active == CROP_PRESET_mv1080_mv720p && CROP_PRESET_MENU == active && cm_fr_run != cm_fr_req())
+        || (cm_mode == 2 && !cm_play_ovr && cm_p33_lv >= 0 && cm_p33 != cm_p33_lv);   /* UI2: 3:2 ↔ 16:9 ⇒ zoom bounce ⇒ Canon znovu rozvrhne pruhy 16:9 (ui je mezitim odpatchuje) */   /* FPS1: 25 ↔ 40 = stejny preset, jine casovace ⇒ restart */   /* CZ1: + 3.5K Centre ↔ Fast */   /* X5T1; FX193: + orez zaznamu (3K → 2.5K = stejna sada) */
 }
 /* CM23: kurzor ML menu stoji na Crop mood (nebo v jeho podmenu) v zalozce Movie */
 static int cm_on_cursor(void)
@@ -4698,7 +4703,7 @@ static void cm_lv_apply_menu(void)
         info_led_off();
         cm_lv_restarts++;
         lv_dirty = 0;                              /* zadny dalsi zoom bounce po zavreni menu */
-        cm_lv_ratios = ratios;
+        cm_lv_ratios = ratios; cm_p33_lv = cm_p33;   /* UI2 */
         if (!cm_quiet) e1_wait(1, 300);            /* mlv_lite: raw_info noveho rezimu (obnova a 250 ms); FX297 E1 vzorky (driv msleep(300)) */
         crop_e1[15] = e1_dt(); crop_e1[0]++;       /* FX297 E1: hotovo ⇒ lvfix vypise */
     }
@@ -4831,7 +4836,7 @@ static void cm_lv_apply(int in_menu)   /* CM23: in_menu = potvrzeno SET v otevre
     info_led_off();
     cm_lv_restarts++;
     lv_dirty = 0;                                  /* zadny zoom bounce po restartu */
-    cm_lv_ratios = ratios;                         /* CM23 */
+    cm_lv_ratios = ratios; cm_p33_lv = cm_p33;     /* CM23; UI2 */
     msleep(500);                                   /* at raw_info / mlv_lite vidi novy rezim */
 }
 
@@ -4934,7 +4939,7 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
     if (gui_menu_shown()) cm_menu_was_shown = 1;
     else if (cm_menu_was_shown) { cm_menu_was_shown = 0; cm_lv_apply(0); }   /* CM9 */
     if (cm_confirm) { cm_confirm = 0; if (gui_menu_shown()) cm_lv_apply(1); }   /* CM23 */
-    if (!lv) cm_lv_ratios = ratios;                /* CM23: start LV pouzije aktualni pomer */
+    if (!lv) { cm_lv_ratios = ratios; cm_p33_lv = cm_p33; }   /* CM23: start LV pouzije aktualni pomer; UI2 */
     if (!lv && crop_zm) { crop_zm = 0; cm_sync(); }   /* FX178: Canon MENU / PLAY ⇒ konec rezimu zoomu */
     if (!lv) { crop_x5_w = crop_x5_w_req; crop_x5_rec = crop_x5_rec_req; crop_p25 = crop_p25_req; crop_czw = crop_czw_req; }   /* X5T1; FX193 */
     if (cm_exit_ov && gui_menu_shown() && (int)get_ms_clock() - cm_exit_ov > 1000) cm_exit_ov = 0;   /* CM40: menu nezavrel */
@@ -5381,7 +5386,7 @@ static unsigned int crop_rec_init()
     cm_sync();   /* CM4: efektivni hodnoty z configu PRED hooky */
     crop_x5_w = crop_x5_w_req; crop_x5_rec = crop_x5_rec_req; crop_p25 = crop_p25_req; crop_czw = crop_czw_req;   /* FX168 I1: boot do „3.3K full“ — sada uz pri 1. initu x5 (lvfix te2 tick si x5t_w pripravi z req; LV jeste nebezi) */
     crop_lv_target = crop_preset_index;   /* CM19 */
-    cm_lv_ratios = ratios;                /* CM23 */
+    cm_lv_ratios = ratios; cm_p33_lv = cm_p33;   /* CM23; UI2 */
     is_digic4 = is_camera("DIGIC", "4");
     is_digic5 = is_camera("DIGIC", "5");
     

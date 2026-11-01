@@ -65,6 +65,13 @@ static uint32_t li_win_vis(void) { uint32_t d = MEM(LI_DLG); return d ? MEM(MEM(
 /* HS1 pasivni sonda (§1c, jen s debug kitem, mimo REC): prechody OLC stavu 0x2E6E4+0x3F a casovace listy 0x33268+0x60 — cetnost hodnot + posledni */
 static int hs_n3f[16], hs_n60 = 0, hs_last3f = -1, hs_last60 = -1, hs_tr = 0;
 static int cb_ret = -99;                     /* navrat patch_instruction (0 = aktivni) */
+/* UI2 (user 01.11.: „16:9 je realne 3:2 na nahledu“): v Crop mood 3x3 16:9 Canon pruhy 16:9 NESKRYVAT — Canon je kresli presne na zaznam
+ * 1920x1080 (stred 1080p cteni, y 38 h 404 z 480), pri GD ON i OFF i za REC, nulova cena. Prechod 3:2 ↔ 16:9 dela crop_rec zoom bounce
+ * (Canon pak znovu rozvrhne pruhy); jadro (kib_canon169) mezitim ML plochu mimo zaznam nekresli, aby Canon cernou neprepsalo Dim. */
+extern int crop_mood_canon169(void) __attribute__((weak));
+extern volatile int kib_canon169 __attribute__((weak));
+static int cb_c169 = 0;
+static int cb_want_hide(void) { return cb_hide && !cb_c169; }
 static int cb_hid = 0;
 static int ui_free = -1;                    /* FX177: volne sloty patchu pri initu ui (sonda) */                       /* kolikrat jsme skryli uz zobrazene polozky */
 
@@ -85,9 +92,11 @@ static int rb_tgt(int lvl) { return rb_mode >= 3 ? 7 : (lvl + rb_mode > 7 ? 7 : 
 PROP_HANDLER(PROP_LCD_BRIGHTNESS_MODE) { rb_lcdmode = (int)buf[0]; }   /* jen ulozit */
 static void key_step(uint32_t now);
 static void hs_probe(void);
+static void cb_sync(void);   /* UI2 */
 static unsigned int rb_tick(unsigned int ctx)
 {
     if (ml_shutdown_requested || (&lvfix_pwr_ev && lvfix_pwr_ev)) return CBR_RET_CONTINUE;
+    cb_sync();                            /* UI2 */
     key_step((uint32_t)get_ms_clock());   /* KEY4 */
     hs_probe();                           /* HS1 sonda */
     const uint32_t now = (uint32_t)get_ms_clock();
@@ -144,10 +153,16 @@ static int key_gd_btn = 0;                        /* GD v LV zapnulo tlacitko (p
 static int key_last = -1, key_last_on = -1;       /* posledni akce + vysledek (log) */
 static char toast_s[40]; static uint32_t toast_t = 0; static int toast_up = 0;
 static void ui_log(const char *what);
+/* UI2 sonda KEY5 (FX471 [M]: M-Fn 0x18 a LIGHT 0x20 videno 0×, Q 22×, Creative 4×; jadro KEY1 v jinem startu 3× „0x52 + 0x21“ bez 0x22):
+ * kruh poslednich 32 udalosti typu 0, ktere DOSLY do ui (krome OLC 0x67) — v haku jen zapis do RAM (pravidlo 4), vypis v ticku 3 s po utichnuti. */
+#define KR_N 32
+static volatile uint32_t kr_ms[KR_N], kr_pa[KR_N], kr_n = 0;
+static void kr_log(const char *what);
 static unsigned int key_raw(unsigned int ctx)
 {
     const struct event *e = (const struct event *)ctx;
     if (!e || e->type != 0) return 1;
+    if (e->param != 0x67) { const uint32_t i = kr_n & (KR_N - 1); kr_ms[i] = (uint32_t)get_ms_clock(); kr_pa[i] = ((uint32_t)(e->param & 0xFFFF) << 8) | ((uint32_t)e->arg & 0xFF); kr_n = kr_n + 1; }   /* UI2 KEY5 */
     int k = 0;
     while (k < KEY_N && key_code[k] != (int)e->param) k++;
     if (k >= KEY_N) return 1;
@@ -182,6 +197,10 @@ static void key_step(uint32_t now)   /* rb_tick (CBR_SHOOT_TASK) */
         redraw();
         ui_log("key");
     }
+    static uint32_t kr_seen = 0, kr_t = 0, kr_logged = 0;   /* UI2 KEY5: kruh udalosti vypsat 3 s po posledni (mimo REC) */
+    { const uint32_t kn = kr_n;
+      if (kn != kr_seen) { kr_seen = kn; kr_t = now ? now : 1; }
+      else if (kn != kr_logged && kr_t && now - kr_t >= 3000u && !RECORDING) { kr_logged = kn; kr_log("keyring"); } }
     static int seen_prev = 0; static uint32_t seen_t = 0;   /* pasivne: dorazi M-Fn / LIGHT / Creative v LV? (i v rezimu Canon) */
     const int seen = key_seen[0] + key_seen[1] + key_seen[2] + key_seen[3];
     if (seen != seen_prev) { seen_prev = seen; seen_t = now ? now : 1; }
@@ -215,6 +234,28 @@ static void ui_log(const char *what)
     if (f) { FIO_WriteFile(f, b, n); FIO_CloseFile(f); }
 }
 
+/* UI2: radek „ui2“ = kruh KEY5 (ms pred vypisem:param:arg, nejstarsi vlevo) + stav Canon pruhu 3x3 16:9; jen s debug kitem, pres fio_ok */
+static void kr_log(const char *what)
+{
+    static uint32_t done = 0;
+    char b[640];
+    const uint32_t kn = kr_n, now = (uint32_t)get_ms_clock();
+    uint32_t i0 = (kn - done > KR_N) ? kn - KR_N : done;
+    int n = snprintf(b, sizeof(b), "ui2 %s | %s | c169 %d kib %d cbars %d patch ret %d dlg 0x%08x laid %d | udalosti %d..%d (ms pred:param:arg)",
+                     UI_BUILD, what, cb_c169, &kib_canon169 ? (int)kib_canon169 : -1, cb_hide, cb_ret, MEM(CB_DLG), MEM(CB_LAID), (int)i0, (int)kn - 1);
+    for (uint32_t i = i0; i < kn && n < (int)sizeof(b) - 24; i++) {
+        const uint32_t k = i & (KR_N - 1);
+        n += snprintf(b + n, sizeof(b) - n, " %d:%x:%x", (int)(now - kr_ms[k]), (int)(kr_pa[k] >> 8), (int)(kr_pa[k] & 0xFF));
+    }
+    done = kn;
+    if (n > (int)sizeof(b) - 2) n = sizeof(b) - 2;
+    b[n++] = '\n'; b[n] = 0;
+    const struct lvfix_api *lf = &lvfix_get_api ? lvfix_get_api(LVFIX_API_VER) : 0;
+    if (!lf || !lf->fio_ok() || !(&lvfix_dbgkit && lvfix_dbgkit)) return;   /* pravidlo 2: jen pres branu lvfix, jen s debug kitem */
+    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/UI.TXT");
+    if (f) { FIO_WriteFile(f, b, n); FIO_CloseFile(f); }
+}
+
 /* skryt 8 polozek jako Canon ve vetvi HDMI (0xFF65AC38: par ram+linka, flush) */
 static void cb_hide_now(void)
 {
@@ -230,13 +271,24 @@ static void cb_hide_now(void)
 
 static void cb_apply(void)
 {
-    if (cb_hide && cb_ret != 0) {
+    if (cb_want_hide() && cb_ret != 0) {
         cb_ret = patch_instruction(CB_FN, CB_FN_ORIG, CB_BXLR, "ui: Canon 16:9 bars off");
         if (cb_ret == 0) cb_hide_now();
-    } else if (!cb_hide && cb_ret == 0) {
+    } else if (!cb_want_hide() && cb_ret == 0) {
         unpatch_memory(CB_FN);   /* pruhy se vrati pri dalsim rozvrzeni Canonu (start LV, DISP, zoom) */
         cb_ret = -99;
     }
+}
+
+/* UI2: tick (CBR_SHOOT_TASK) a init — Crop mood 3x3 16:9 zapnut / vypnut ⇒ patch Canon pruhu prepnout (skryti hned, zobrazeni po rozvrzeni Canonu) */
+static void cb_sync(void)
+{
+    const int c = (&crop_mood_canon169 && crop_mood_canon169()) ? 1 : 0;
+    if (&kib_canon169) kib_canon169 = c;
+    if (c == cb_c169) return;
+    cb_c169 = c;
+    cb_apply();
+    kr_log("c169");
 }
 
 /* HS1: 1 instrukce na 0xFF633AF0; prepnuti = unpatch + patch; ucinek od dalsiho prekresleni spodni listy */
@@ -284,7 +336,8 @@ static MENU_SELECT_FUNC(cb_select)
 
 static MENU_UPDATE_FUNC(cb_update)
 {
-    if (cb_hide && cb_ret != 0) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Patch failed (%d), see ML/LOGS/UI.TXT.", cb_ret);
+    if (cb_want_hide() && cb_ret != 0) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Patch failed (%d), see ML/LOGS/UI.TXT.", cb_ret);
+    else if (cb_hide && cb_c169) MENU_SET_HELP("Crop mood 3x3 16:9: Canon bars stay on - they frame the 16:9 recording.");   /* UI2 */
     else if (!cb_hide) MENU_SET_HELP("Canon bars come back at the next LV layout change (LV start, DISP, zoom).");
 }
 
@@ -361,6 +414,8 @@ static void ui_slots(void)
 static unsigned int ui_init(void)
 {
     if (!is_camera("5D3", "1.2.3")) { printf("ui: only for 5D3 1.2.3 => disabled\n"); return 1; }   /* U0: ROM patche (0xFF65AC38, 0xFF633AF0) jen pro 5D3 1.2.3 */
+    cb_c169 = (&crop_mood_canon169 && crop_mood_canon169()) ? 1 : 0;   /* UI2: crop_rec (nacten driv, config uz nacteny) */
+    if (&kib_canon169) kib_canon169 = cb_c169;
     cb_apply();
     hs_apply();   /* HS1 */
     ui_slots();   /* FX177 */
