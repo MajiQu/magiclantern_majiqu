@@ -2519,6 +2519,10 @@ extern volatile uint32_t __attribute__((weak)) lvfix_te2w;   /* lvfix: sirka, pr
 extern volatile uint32_t __attribute__((weak)) lvfix_te2m;   /* 25x: lvfix — rezim 1x3, pro ktery jsou te2 radky LCD (0 = 24p, 1 = 25x cteni 2296 r.) */
 int crop_mood_hfr(int cfg);
 static int cm_hfr_te2_wait(void) { return &lvfix_te2h && lvfix_te2h != (uint32_t)crop_mood_hfr(5); }   /* HFR60: te2 pred re-initem (jako 25x / X5T1) */
+extern volatile uint32_t __attribute__((weak)) lvfix_c169;      /* C169: lvfix — te2 + patch + okno pro 3x3 16:9 pripravene (0 = nativ) */
+extern volatile uint32_t __attribute__((weak)) lvfix_c169_ok;   /* C169: lvfix ho umi (LV fix ON, EEKO patch, bez HDMI / AV / pojistky) */
+int crop_mood_c169(void);
+static int cm_c169_wait(void) { return &lvfix_c169 && &lvfix_c169_ok && lvfix_c169 != (uint32_t)(crop_mood_c169() && lvfix_c169_ok); }   /* C169: te2 + patch pred re-initem (jako HFR60) */
 static int p25_te2_wait(void) { return &lvfix_te2m && crop_preset_index == 1 && lvfix_te2m != 0xFFu && lvfix_te2m != (uint32_t)(crop_p25_req == P25_13X ? 1 : 0); }   /* 25x: te2 1x3 pripravene pro JINY rezim 1x3 (24p ⇄ 25x); nepripravene (0xFF, z 3x3) resi PL82 jako dosud */
 extern volatile uint32_t __attribute__((weak)) lvfix_ext;    /* HDMI H1 (lvfix): != 0 ⇒ externi vystup (HDMI / AV) — lvfix pasivni, nahled nativni */
 extern volatile uint32_t __attribute__((weak)) lvfix_h2;     /* HDMI H2 (lvfix): 1 = na HDMI bezi FIRE 1x3 (Crop mood → HDMI preview: Same as LCD) */
@@ -3742,9 +3746,10 @@ extern volatile uint32_t __attribute__((weak)) lvfix_hfr_ok;
 static int cm_fr_ok(const cm_fr_t * r) { return !r->dev || (&lvfix_hfr_ok && lvfix_hfr_ok && !dual_iso_is_enabled()); }
 static int cm_33h(void) { const int h = cm_fr_req()->h; return (cm_p33 == 1 && h > 1080) ? 1080 : h; }   /* P33: vyska zaznamu 3x3 */
 static const char * cm_33ar(void) { return cm_p33 == 1 ? "16:9" : "3:2"; }
-/* UI2 (user 01.11.: „16:9 je realne 3:2 na nahledu“): export (weak) pro ui — v 3x3 16:9 nechat Canon pruhy 16:9 zobrazene (Canon je kresli presne
- * na 1920x1080 stredu 1080p cteni: y 38 h 404 z 480, research_canon_169_listy_kdo_kresli_2026_10_03), jinak je ui skryva (cbars). Prehravac (cm_play_ovr) ne. */
-int crop_mood_canon169(void) { return cm_mode == 2 && cm_p33 == 1 && !cm_play_ovr; }
+/* C169 (02.11., user test FX473: „orez spravny, ne simulovany“): export (weak) pro lvfix — Crop mood 3x3 16:9 s radkem bez dev (23.976 / 25 / 40) ⇒ lvfix
+ * orizne nahled na radky zaznamu (memory research_2026_11_02_3x3crop/R1_SYNTEZA.md); bez lvfix (LV fix OFF, HDMI / AV) Canon pruhy jen podle ui.cbars.
+ * Prehravac (cm_play_ovr) ne. Nahrazuje UI2 crop_mood_canon169 (Canon pruhy ponechane = „simulovany“ orez, user odmitl). */
+int crop_mood_c169(void) { return cm_mode == 2 && cm_p33 == 1 && !cm_play_ovr && !cm_fr_req()->dev; }
 static int cm_3x3_idx(void) { const cm_fr_t * r = cm_fr_cfg(); return (cm_mode == 2 && r->a && !cm_hfr_off() && cm_fr_ok(r)) ? CM_HFR_IDX : 0; }   /* preset 3x3 z configu (bez prepisu prehravace) */
 static int cm_3x3_t2idx(void) { const cm_fr_t * r = cm_fr_req(); return (r->a && !cm_hfr_off() && cm_fr_ok(r)) ? CM_HFR_IDX : 0; }   /* HFR60: preset T2 prepisu 3x3 s radkem */
 /* export (weak) pro lvfix (SK_MODE, KONFIG, LVR) a lvplay (lv_mode_of). cfg 0 = fps×1000 radku, na ktery crop_rec cili (preset 14 vybran; 0 = nativ / fps Canonu);
@@ -4543,7 +4548,7 @@ static int cm_change_pending(void)
         || ((active == CROP_PRESET_33K || active == CROP_PRESET_CENTER_Z) && cm_x5_pend())   /* X0: + varianta cteni CENTER_Z */
         || (active == CROP_PRESET_mv1080_mv720p && CROP_PRESET_MENU == active && cm_fr_run != cm_fr_req())
         || (active == CROP_PRESET_FULLRES_LV && CROP_PRESET_MENU == active && crop_og_b6014 != cm_og_brun())   /* OG3: 5.8K Frame rate 7.4 / 6 / 5 = jen casovac B ⇒ restart */
-        || (cm_mode == 2 && !cm_play_ovr && cm_p33_lv >= 0 && cm_p33 != cm_p33_lv);   /* UI2: 3:2 ↔ 16:9 ⇒ zoom bounce ⇒ Canon znovu rozvrhne pruhy 16:9 (ui je mezitim odpatchuje) */   /* FPS1: 25 ↔ 40 = stejny preset, jine casovace ⇒ restart */   /* CZ1: + 3.5K Centre ↔ Fast */   /* X5T1; FX193: + orez zaznamu (3K → 2.5K = stejna sada) */
+        || (cm_mode == 2 && !cm_play_ovr && cm_p33_lv >= 0 && cm_p33 != cm_p33_lv);   /* UI2 / C169: 3:2 ↔ 16:9 ⇒ zoom bounce ⇒ EEKO prevezme orez nahledu lvfix C169 (cmd2 pri initu) */   /* FPS1: 25 ↔ 40 = stejny preset, jine casovace ⇒ restart */   /* CZ1: + 3.5K Centre ↔ Fast */   /* X5T1; FX193: + orez zaznamu (3K → 2.5K = stejna sada) */
 }
 /* CM23: kurzor ML menu stoji na Crop mood (nebo v jeho podmenu) v zalozce Movie */
 static int cm_on_cursor(void)
@@ -4943,7 +4948,7 @@ static void cm_lv_apply_menu(void)
     } else { msleep(300); cm_hs_ms = 0; cm_hs_n = 0; }
     if (lv && !RECORDING)
     {
-        for (int i = 0; i < 40 && ((&lvfix_te2w && (lvfix_te2w != (uint32_t)crop_x5_w_req || (&lvfix_te2rec && lvfix_te2rec != (uint32_t)crop_x5_rec_req))) || p25_te2_wait() || cm_hfr_te2_wait()); i++) msleep(10);   /* FX197 R5: te2 radky pred re-initem; 25x: i 1x3 24p ⇄ 25p */
+        for (int i = 0; i < 40 && ((&lvfix_te2w && (lvfix_te2w != (uint32_t)crop_x5_w_req || (&lvfix_te2rec && lvfix_te2rec != (uint32_t)crop_x5_rec_req))) || p25_te2_wait() || cm_hfr_te2_wait() || cm_c169_wait()); i++) msleep(10);   /* FX197 R5: te2 radky pred re-initem; 25x: i 1x3 24p ⇄ 25p */
         crop_x5_w = crop_x5_w_req; crop_x5_rec = crop_x5_rec_req; crop_p25 = crop_p25_req; crop_czw = crop_czw_req;                 /* X5T1: aplikovat tesne pred re-initem (lvfix uz ma te2 pripravene z volby v menu) */
         info_led_on();
         gui_uilock(UILOCK_EVERYTHING);
@@ -5080,7 +5085,7 @@ static void cm_lv_apply(int in_menu)   /* CM23: in_menu = potvrzeno SET v otevre
     msleep(300);                                   /* menu se mohlo hned znovu otevrit; lvfix (50 ms tick) se vypne/zapne v zivem LV */
     if (gui_menu_shown() || !lv || RECORDING) { cm_exit_ov = 0; display_on(); if (gui_menu_shown()) cm_menu_was_shown = 1; return; }
     info_led_on();
-    for (int i = 0; i < 40 && ((&lvfix_te2w && (lvfix_te2w != (uint32_t)crop_x5_w_req || (&lvfix_te2rec && lvfix_te2rec != (uint32_t)crop_x5_rec_req))) || p25_te2_wait() || cm_hfr_te2_wait()); i++) msleep(10);   /* FX197 R5: te2 radky pred re-initem; 25x: i 1x3 24p ⇄ 25p */
+    for (int i = 0; i < 40 && ((&lvfix_te2w && (lvfix_te2w != (uint32_t)crop_x5_w_req || (&lvfix_te2rec && lvfix_te2rec != (uint32_t)crop_x5_rec_req))) || p25_te2_wait() || cm_hfr_te2_wait() || cm_c169_wait()); i++) msleep(10);   /* FX197 R5: te2 radky pred re-initem; 25x: i 1x3 24p ⇄ 25p */
     crop_x5_w = crop_x5_w_req; crop_x5_rec = crop_x5_rec_req; crop_p25 = crop_p25_req; crop_czw = crop_czw_req;                     /* X5T1 */
     gui_uilock(UILOCK_EVERYTHING);
     PauseLiveView();
