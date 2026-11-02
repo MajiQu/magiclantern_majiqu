@@ -2294,20 +2294,84 @@ static inline uint32_t reg_override_anamorph_fullres(uint32_t reg, uint32_t old_
  * 25: casovace NATIVNIHO Canon 1080p 25p — ROM tabulka casovani 0xFFEB5B26 (7 rezimu × radky: 0 = B, 3 = HEAD4, 6 = HEAD3) [K]: 25p B 2000 / HEAD4 0x527 / HEAD3 0x559;
  *     cteni tabulky overeno 24p: B 2275 / 0x527 / 0x55E = M0_0528011B 06.10. [M]. A 480 = 24e6 / (25 × 2000) (= crop_rec default_timerA[1], ML FPS override cesta).
  * 40: HFR1 beze zmeny (stary preset „mv1080p 40fps“: A 397 / B 1512, HEAD3 0x51D / HEAD4 0x4C3) — zapisy bit po bitu jako FX387. */
-typedef struct { int id, fps1k; const char * lbl; int a, b, h3, h4, h; } cm_fr_t;
+typedef struct { int id, fps1k; const char * lbl; int a, b, h3, h4, h, r, dev; } cm_fr_t;
+/* HFR60 (02.11.2026, memory research_2026_11_02_hfr60/SYNTEZA.md, /ml_5d/analysis_hfr60): 45 / 48 / 50 / 59.94 v Canon 1080p = KRATSI CTENI (r = 6804 hi)
+ * + koherentni ZMENSENA sada developu (dev = vyska developu) — r 0 / dev 0 = nativni geometrie (radky 23.976 / 25 / 40 beze zmeny).
+ * Vztahy (vse mereno na nativu / FIRE, zadny tip): SSLT = dev + 6 (32 × k, B1510), 08184 = SSLT + 37 (FX50), HEAD4 = 08184 + 2 (B1502),
+ * HEAD3 = B − 203 (okno H3→VD jako 40p) >= 08184 + 43 (FIRE h3_off), r = HEAD3 + 11 (40p) nebo presne zaznam + 29 (48p).
+ * Per-snimkove klice (pair listy) pise tento hak (crop_hfr_key), init cast (SSLT stin, slot SSDEV, te2 LCD, okno histogramu, EngDrvOut/EDO) lvfix
+ * (hfr_* v lvfix.c). Cteni senzoru nahore (CMOS[1] nativ) ⇒ obraz = hornich r radku 3x3 pole (centrovani = dalsi krok s merenim). */
 static const cm_fr_t cm_frt[] = {
-    { 0, 23976, "23.976",   0,    0,     0,     0, 1280 },   /* nativ Canon 1080p 23.976 (crop_rec OFF) */
-    { 2, 25000, "25",     480, 2000, 0x559, 0x527, 1280 },   /* FPS1: casovace nativniho Canon 25p */
-    { 1, 39982, "40",     397, 1512, 0x51D, 0x4C3, 1280 },   /* HFR1 (fps_get_current_x1000 = 39982) */
+    { 0, 23976, "23.976",   0,    0,     0,     0, 1280,     0,    0 },   /* nativ Canon 1080p 23.976 (crop_rec OFF) */
+    { 2, 25000, "25",     480, 2000, 0x559, 0x527, 1280,     0,    0 },   /* FPS1: casovace nativniho Canon 25p */
+    { 1, 39982, "40",     397, 1512, 0x51D, 0x4C3, 1280,     0,    0 },   /* HFR1 (fps_get_current_x1000 = 39982) */
+    { 3, 45000, "45",     401, 1330, 0x467, 0x427, 1080, 0x472, 1018 },   /* HFR60: 08184 0x425, SSLT 1024, LCD 720×381 [E], mlv_lite 16:9 */
+    { 4, 48000, "48",     400, 1250, 0x417, 0x3E7, 1024, 0x41D,  954 },   /* HFR60: 08184 0x3E5, SSLT  960, LCD 720×357 [E], 1.85:1 ⇒ clamp 1024 */
+    { 5, 50000, "50",     400, 1200, 0x3E5, 0x3A7,  960, 0x3F0,  890 },   /* HFR60: 08184 0x3A5, SSLT  896, LCD 720×333 [E], 2:1 */
+    { 6, 59940, "59.94",  400, 1001, 0x31E, 0x2E7,  768, 0x329,  698 },   /* HFR60: 08184 0x2E5, SSLT  704, LCD 720×261 [E], 2.50:1 */
 };
+#define CM_FR_P84(r) ((uint32_t)(r)->dev + 6u + 37u)   /* 08184 radku HFR60 (SSLT + 37) */
 #define CM_FR_N  ((int)(sizeof(cm_frt) / sizeof(cm_frt[0])))
 #define CM_FR_40 2   /* radek 40p = stary preset Presets „mv1080p 40fps“ (cm_mode 0) a pojistka (nikdy radek s a = 0 do haku) */
 static const cm_fr_t * volatile cm_fr_run = &cm_frt[CM_FR_40];   /* radek bezici v presetu 14 — zachyti update_patch_body pri aplikaci */
 static volatile int cm_fr_latch_n = 0;                           /* FPS1: pocet zachyceni (log) */
+/* HFR60: export (weak) pro lvfix — bezici radek se zmensenou sadou (dev << 16 | r6804hi), 0 = zadny. Nastavuje update_patch() spolu s presetem
+ * (= start LV / zoom), ⇒ init hooky lvfix (SSLT stin, slot SSDEV, EngDrvOut/EDO) a tento hak se nerozejdou. */
+volatile uint32_t crop_hfr_run = 0;
+static volatile uint32_t cm_hk_sub = 0, cm_hk_x4 = 0, cm_fr_fb = 0;   /* HFR60: substituci klicu v pair listech / vynucenych zapisu 4 registru / pojistka (radek dev zachycen bez te2 ⇒ 40p) — log lvfix */
+extern volatile uint32_t __attribute__((weak)) lvfix_te2h;   /* HFR60: lvfix — dev, pro ktery jsou te2 LCD + okno histogramu pripraveny (0 = nativ) */
+/* HFR60: HODNOTOVE KLICE (jako lvfix FIRE: nativni hodnota 1080p ⇒ hodnota radku; nase hodnoty klic nesplni ⇒ zadna smycka).
+ * hi16 PSET 0x524..0x961 (nativ 0x525 i zbytek 1x3 v teze relaci), x4 08B6C 0x51E / 2E03C 0x51D, DSET pasmo 0x500..0x510 (Preview_V + 7..10).
+ * one = 1: navic casovace a HEAD3/HEAD4 z NATIVNICH hodnot 24p [M M0 0528011B: 6008 0x01B701B7, 6014 0x8E2, 713C 0x55E, 7150 0x527] —
+ * jen pro jednotlive zapisy EngDrvOut/EDO pri initu (lvfix); v pair listech je pise reg_override_mv1080_mv720p bez podminky (jako 40p). */
+static uint32_t cm_hfr_key(const cm_fr_t * r, uint32_t reg, uint32_t v, int one)
+{
+    const uint32_t hi = v >> 16, lo = v & 0xFFFFu, p84 = CM_FR_P84(r);
+    switch (reg)
+    {
+        case 0xC0F06804: return v == 0x0528011Bu ? (((uint32_t)r->r << 16) | 0x11Bu) : v;
+        case 0xC0F08184: return (v >= 0x524u && v <= 0x961u) ? p84 : v;
+        case 0xC0F37A70: case 0xC0F37B8C: case 0xC0F37AD0: case 0xC0F2E02C: case 0xC0F08548:
+        case 0xC0F08B64: case 0xC0F080B0: case 0xC0F38024: case 0xC0F383DC:
+            return (hi >= 0x524u && hi <= 0x961u) ? ((p84 << 16) | lo) : v;
+        case 0xC0F08B6C: return hi == 0x51Eu ? (((p84 - 7u) << 16) | lo) : v;
+        case 0xC0F2E03C: return hi == 0x51Du ? (((p84 - 8u) << 16) | lo) : v;
+        case 0xC0F38070: case 0xC0F38080: case 0xC0F38094: case 0xC0F42014: case 0xC0F4204C:
+            return (hi >= 0x500u && hi <= 0x510u) ? (((hi + (uint32_t)r->dev + 4u - 1278u) << 16) | lo) : v;
+        case 0xC0F06014: return (one && v == 0x8E2u) ? (uint32_t)(r->b - 1) : v;
+        case 0xC0F06008: case 0xC0F0600C: return (one && v == 0x01B701B7u) ? (uint32_t)(r->a - 1) * 0x10001u : v;
+        case 0xC0F06010: return (one && v == 0x1B7u) ? (uint32_t)(r->a - 1) : v;
+        case 0xC0F0713C: return (one && v == 0x55Eu) ? (uint32_t)r->h3 : v;
+        case 0xC0F07150: return (one && v == 0x527u) ? (uint32_t)r->h4 : v;
+    }
+    return v;
+}
+/* HFR60: export (weak) pro lvfix — jednotlive zapisy EngDrvOut / bloky EDO pri initu (mimo REC); radek = bezici (cm_fr_run), bez nej nic */
+uint32_t crop_hfr_key(uint32_t reg, uint32_t v)
+{
+    const cm_fr_t * r = cm_fr_run;
+    return (crop_hfr_run && r->dev) ? cm_hfr_key(r, reg, v, 1) : v;
+}
+/* HFR60 (B1507/B1508 FIRE [M]): 08B64 / 37AD0 / 08B6C / 2E03C Canon zapise jen pri 1. startu LV, pri re-initu zoomem uz ne ⇒ zapsat je sami PRESNE
+ * pri pruchodu seznamu rezimu (synchronne s initem Canonu, pravidlo 7) — MMIO + Canonuv stin ((reg & 0x3FFFF) | MEM(0x29B7C + 8)) jako EngDrvOut.
+ * Bez cteni HW (feedback engio hak): lo16 = nativni [M M0 0528011B: 08B64/37AD0 0x0207, 08B6C 0x0024, 2E03C 0x0204]. */
+static void cm_hfr_x4(const cm_fr_t * r)
+{
+    const uint32_t sb = MEM(0x00029B7Cu + 8u), p84 = CM_FR_P84(r);
+    if (!sb) return;
+    static const uint32_t rr[4] = { 0xC0F08B64u, 0xC0F37AD0u, 0xC0F08B6Cu, 0xC0F2E03Cu }, off[4] = { 0u, 0u, 7u, 8u }, lo[4] = { 0x0207u, 0x0207u, 0x0024u, 0x0204u };
+    for (int k = 0; k < 4; k++) {
+        const uint32_t nv = ((p84 - off[k]) << 16) | lo[k];
+        *(volatile uint32_t *)rr[k] = nv;
+        *(volatile uint32_t *)((rr[k] & 0x3FFFFu) | sb) = nv;
+    }
+    cm_hk_x4++;
+}
 
 static inline uint32_t reg_override_mv1080_mv720p(uint32_t reg, uint32_t old_val)
 {
     const cm_fr_t * r = cm_fr_run;   /* FPS1: casovace radku Frame rate (40p = drivejsi konstanty 0x5E7 / 0x18C018C / 0x18C / 0x51D / 0x4C3) */
+    if (r->dev) { const uint32_t n = cm_hfr_key(r, reg, old_val, 0); if (n != old_val) { cm_hk_sub++; return n; } }   /* HFR60: zmensena sada (jen radky 45–59.94) */
     switch (reg)
     {
         case 0xC0F06014: return (uint32_t)(r->b - 1) + reg_6014;
@@ -2453,6 +2517,8 @@ static int zi_go = 0, zi_go_t = 0;   /* FX180: zi smi patchovat i v x10 (tesne p
 extern volatile uint32_t __attribute__((weak)) lvfix_te2rec;   /* FX193: lvfix — geometrie zaznamu, pro kterou jsou te2 radky */
 extern volatile uint32_t __attribute__((weak)) lvfix_te2w;   /* lvfix: sirka, pro kterou jsou prave te2 radky x5 (0 = nativ) */
 extern volatile uint32_t __attribute__((weak)) lvfix_te2m;   /* 25x: lvfix — rezim 1x3, pro ktery jsou te2 radky LCD (0 = 24p, 1 = 25x cteni 2296 r.) */
+int crop_mood_hfr(int cfg);
+static int cm_hfr_te2_wait(void) { return &lvfix_te2h && lvfix_te2h != (uint32_t)crop_mood_hfr(5); }   /* HFR60: te2 pred re-initem (jako 25x / X5T1) */
 static int p25_te2_wait(void) { return &lvfix_te2m && crop_preset_index == 1 && lvfix_te2m != 0xFFu && lvfix_te2m != (uint32_t)(crop_p25_req == P25_13X ? 1 : 0); }   /* 25x: te2 1x3 pripravene pro JINY rezim 1x3 (24p ⇄ 25x); nepripravene (0xFF, z 3x3) resi PL82 jako dosud */
 extern volatile uint32_t __attribute__((weak)) lvfix_ext;    /* HDMI H1 (lvfix): != 0 ⇒ externi vystup (HDMI / AV) — lvfix pasivni, nahled nativni */
 extern volatile uint32_t __attribute__((weak)) lvfix_h2;     /* HDMI H2 (lvfix): 1 = na HDMI bezi FIRE 1x3 (Crop mood → HDMI preview: Same as LCD) */
@@ -2693,6 +2759,7 @@ static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
     uint32_t (*reg_override_func)(uint32_t, uint32_t) =
     get_engio_reg_override_func();
     int has6804 = 0;   /* FX319 H1: seznam rezimu */
+    uint32_t h6804 = 0;   /* HFR60: nativni 6804 seznamu rezimu (x4 jen v 1080p x1) */
     h1_want = -1;
     {   static int x5w_wasrec = 0; const int r = RECORDING ? 1 : 0;   /* X5W1: hrana startu REC ⇒ nulovani citacu klipu (lvfix R0) */
         if (r && !x5w_wasrec) { crop_x5w_recn++; crop_x5w_skip = 0; crop_x5w_wr = 0; }
@@ -2716,7 +2783,7 @@ static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
         uint32_t old = *(buf+1);
         if (reg == 0xC0F06804)
         {
-            has6804 = 1;
+            has6804 = 1; h6804 = old;
             if (is_5D3)
             {
                 engio_vidmode_ok = (crop_preset == CROP_PRESET_CENTER_Z || crop_preset == CROP_PRESET_33K)
@@ -2755,6 +2822,7 @@ static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
             *(buf+1) = new;
         }
     }
+    if (h6804 == 0x528011Bu && reg_override_func == reg_override_mv1080_mv720p && cm_fr_run->dev) cm_hfr_x4(cm_fr_run);   /* HFR60: seznam rezimu = init (B1508) */
     if (has6804 && h1_want < 0 && crop_preset == CROP_PRESET_1x3 && crop_13_h1 > 0) {   /* F1: seznam rezimu 1x3 (start LV) */
         crop_13_h1n++; h1_want = crop_13_h1; }
     if (h1_want >= 0) h1_put(h1_want);   /* FX319 H1: seznam s 6800 (x5) — HEAD1 = posun OB (nebo 0) */
@@ -2770,7 +2838,13 @@ static int crop_diso_hk(void)   /* DIS2: haky jen pro dual ISO (preset OFF = Cro
 static volatile int up_busy = 0, up_t = 0;   /* FX197 R4: update_patch bezi (PropMgr / polling) + cas posledniho behu */
 static void update_patch_body(void);
 static const cm_fr_t * cm_fr_req(void);   /* FPS1: radek Frame rate, na ktery crop_rec cili (sekce Crop mood) */
-static void update_patch() { up_busy = 1; update_patch_body(); up_t = get_ms_clock(); up_busy = 0; }
+static void update_patch()
+{
+    up_busy = 1; update_patch_body();
+    {   const cm_fr_t * r = cm_fr_run;   /* HFR60: bezici radek se zmensenou sadou — v tentyz okamzik jako preset (lvfix init hooky) */
+        crop_hfr_run = (patch_active == 1 && crop_preset == CROP_PRESET_mv1080_mv720p && r->dev) ? (((uint32_t)r->dev << 16) | (uint32_t)r->r) : 0u; }
+    up_t = get_ms_clock(); up_busy = 0;
+}
 static void update_patch_body(void)
 {
     if (patch_active == 3 && (CROP_PRESET_MENU || !crop_h1_cur || crop_diso_hk()))   /* F1b: HEAD1 vracen (nebo novy preset / dual ISO) ⇒ docasny engio hak pryc */
@@ -2810,6 +2884,9 @@ static void update_patch_body(void)
         if (CROP_PRESET_MENU == CROP_PRESET_mv1080_mv720p)   /* FPS1: radek Frame rate pro engio hak zachytit PRED prepnutim presetu (jen pri aplikaci = start LV / zoom) */
         {
             const cm_fr_t * r = cm_fr_req();
+            /* HFR60 POJISTKA: zmensena sada jen kdyz lvfix potvrdil te2 LCD + okno histogramu PRAVE pro tento dev (jinak develop 1274 vs LCD = cerny displej B1434,
+             * nebo sada bez te2 = stall) ⇒ jinak 40p (nativni geometrie, bezpecne) a citac; cm_change_pending pak hlasi „on LV restart“. */
+            if (r->dev && !(&lvfix_te2h && lvfix_te2h == (uint32_t)r->dev)) { r = &cm_frt[CM_FR_40]; cm_fr_fb++; }
             cm_fr_run = r->a ? r : &cm_frt[CM_FR_40];   /* nativni radek (a 0) se do presetu 14 nedostane (cm_3x3_idx); pojistka = 40p jako drive */
             cm_fr_latch_n++;
         }
@@ -3568,6 +3645,7 @@ static volatile int cm_play_ovr = 0;
 /* T2v9 (FX330 [M]: T2 nahral 3.3K 16:9 pres prepis prehravace ⇒ sada K5 1643 misto K9 1649 ⇒ RD 11,5 ms, komprese 1 s, ASSERT 4225): crop_mood_play | 0x1000
  * = prepis jako VYBER V MENU (Preview, sady K9/2K/3.5K, lupa, bitova hloubka 3x3 podle configu) — jen STABLE test (lvtest), prehravac bez bitu beze zmeny. */
 static volatile int cm_play_cfg = 0;
+static volatile int cm_play_fr = -1;   /* HFR60: lvtest T2 cast „3x3 HFR“ — radek Frame rate pro prepis 3x3 s 0x1000 (id cm_frt; -1 = 23.976 jako driv); jen RAM */
 #define CM_EFF (cm_play_ovr ? cm_play_ovr : (int)cm_mode)
 /* P5 (20.10., user „implementace pro vsechny momentalni mody do prehravace“): cm_play_ovr 4 = 1x1 preset klipu cm_play_p11 s Preview Full (jen RAM, config
  * cm_mode/cm_p11/cm_fr/cm_35p ani mlv_lite Resolution se nemeni ⇒ vypnuti fotaku behem prehravani = po startu puvodni rezim). CM_11 = efektivne Crop mood 1x1. */
@@ -3655,13 +3733,20 @@ static int p25_code(int mode, int p11) { return (cm_25p && !cm_fps_off() && !cm_
 #define CM_HFR_IDX   14      /* crop_presets_5d3[14] = CROP_PRESET_mv1080_mv720p (poradi tabulky se nemeni — indexy 1/3/5 cte lvfix/lvplay) */
 static int cm_hfr_off(void) { return is_movie_mode() && (video_mode_fps != 24 || video_mode_resolution != 0); }
 static int cm_fr_row(int id) { for (int i = 0; i < CM_FR_N; i++) if (cm_frt[i].id == id) return i; return 0; }   /* neznamy id (cfg z novejsiho buildu) ⇒ 23.976 */
-static const cm_fr_t * cm_fr_req(void) { return &cm_frt[cm_mode == 2 ? cm_fr_row(cm_hfr) : CM_FR_40]; }   /* cil: Crop mood 3x3 = volba; stare Presets (index 14) = 40p */
+static const cm_fr_t * cm_fr_cfg(void) { return &cm_frt[cm_mode == 2 ? cm_fr_row(cm_hfr) : CM_FR_40]; }   /* volba: Crop mood 3x3 = volba; stare Presets (index 14) = 40p */
+#define CM_T2FR (cm_play_ovr == 2 && cm_play_cfg && cm_play_fr >= 0)   /* HFR60: T2 prepis 3x3 s radkem Frame rate */
+static const cm_fr_t * cm_fr_req(void) { return CM_T2FR ? &cm_frt[cm_fr_row(cm_play_fr)] : cm_fr_cfg(); }   /* cil (HFR60: + T2 prepis; bez nej = cm_fr_cfg jako driv) */
+/* HFR60: radek se zmensenou sadou (dev) jen kdyz ji lvfix umi pripravit (LV fix ON, bez HDMI — te2 jen pro LCD) a bez Dual ISO (Timer B ≡ 3 mod 4 by posunul
+ * okno, dual ISO v HFR vyrazeno); jinak nativ 23.976 + varovani v menu. Radky bez dev beze zmeny. */
+extern volatile uint32_t __attribute__((weak)) lvfix_hfr_ok;
+static int cm_fr_ok(const cm_fr_t * r) { return !r->dev || (&lvfix_hfr_ok && lvfix_hfr_ok && !dual_iso_is_enabled()); }
 static int cm_33h(void) { const int h = cm_fr_req()->h; return (cm_p33 == 1 && h > 1080) ? 1080 : h; }   /* P33: vyska zaznamu 3x3 */
 static const char * cm_33ar(void) { return cm_p33 == 1 ? "16:9" : "3:2"; }
 /* UI2 (user 01.11.: „16:9 je realne 3:2 na nahledu“): export (weak) pro ui — v 3x3 16:9 nechat Canon pruhy 16:9 zobrazene (Canon je kresli presne
  * na 1920x1080 stredu 1080p cteni: y 38 h 404 z 480, research_canon_169_listy_kdo_kresli_2026_10_03), jinak je ui skryva (cbars). Prehravac (cm_play_ovr) ne. */
 int crop_mood_canon169(void) { return cm_mode == 2 && cm_p33 == 1 && !cm_play_ovr; }
-static int cm_3x3_idx(void) { return (cm_mode == 2 && cm_fr_req()->a && !cm_hfr_off()) ? CM_HFR_IDX : 0; }   /* preset 3x3 z configu (bez prepisu prehravace) */
+static int cm_3x3_idx(void) { const cm_fr_t * r = cm_fr_cfg(); return (cm_mode == 2 && r->a && !cm_hfr_off() && cm_fr_ok(r)) ? CM_HFR_IDX : 0; }   /* preset 3x3 z configu (bez prepisu prehravace) */
+static int cm_3x3_t2idx(void) { const cm_fr_t * r = cm_fr_req(); return (r->a && !cm_hfr_off() && cm_fr_ok(r)) ? CM_HFR_IDX : 0; }   /* HFR60: preset T2 prepisu 3x3 s radkem */
 /* export (weak) pro lvfix (SK_MODE, KONFIG, LVR) a lvplay (lv_mode_of). cfg 0 = fps×1000 radku, na ktery crop_rec cili (preset 14 vybran; 0 = nativ / fps Canonu);
  * 1 = id volby v menu (crop.cm_hfr); 2 = A << 16 | B a 3 = HEAD3 << 16 | HEAD4 radku, ktery v presetu 14 BEZI (0 = preset 14 neaktivni); 4 = pocet zachyceni radku. */
 int crop_mood_hfr(int cfg)
@@ -3675,6 +3760,12 @@ int crop_mood_hfr(int cfg)
         case 2: return run ? (r->a << 16) | r->b : 0;
         case 3: return run ? (r->h3 << 16) | r->h4 : 0;
         case 4: return cm_fr_latch_n;
+        case 5: { const cm_fr_t * t = cm_fr_req();   /* HFR60: dev CILE (pro te2 LCD + okno histogramu v lvfix pred re-initem), 0 = nativni geometrie */
+                  return (is_5D3 && crop_presets && CROP_PRESET_MENU == CROP_PRESET_mv1080_mv720p && t->dev && is_movie_mode() && !cm_hfr_off()) ? t->dev : 0; }
+        case 6: return (int)crop_hfr_run;   /* HFR60: bezici dev << 16 | r6804hi */
+        case 7: return (int)cm_hk_sub;      /* HFR60: substituci klicu v pair listech */
+        case 8: return (int)cm_hk_x4;       /* HFR60: vynucenych zapisu 08B64/37AD0/08B6C/2E03C */
+        case 9: return (int)cm_fr_fb;       /* HFR60: pojistka (radek dev zachycen bez te2 ⇒ 40p) */
     }
     return 0;
 }
@@ -3727,7 +3818,7 @@ static void cm_sync(void)
         return;
     }
     if (cm_mode == 2 || cm_play_ovr == 2) {                        /* CM5: 3x3 1080p 3:2 = crop_rec OFF (nativni 1080p) + mlv_lite 1920 x 3:2 */
-        crop_preset_index = cm_play_ovr ? 0 : cm_3x3_idx();   /* HFR1: Frame rate 40 ⇒ preset 40p (geometrie nativni); prehravac / T2 vzdy 24p */
+        crop_preset_index = CM_T2FR ? cm_3x3_t2idx() : cm_play_ovr ? 0 : cm_3x3_idx();   /* HFR1: Frame rate 40 ⇒ preset 40p (geometrie nativni); prehravac / T2 vzdy 24p; HFR60: T2 cast „3x3 HFR“ = radek */
         ratios            = 0;
         set_25fps         = 0;
         bitdepth          = 0;
@@ -3791,6 +3882,15 @@ static void cm_pick(struct menu_entry * e, int idx, const char * val)
     if (e && IS_ML_PTR(e->priv) && e->choices && idx >= e->min && idx <= e->max && streq(e->choices[idx], val))
         *(int*)e->priv = idx;
 }
+/* HFR60: pomer zaznamu radku s kratsim ctenim — mlv_lite vyska = 1920 / pomer, oriznuta na aktivni radky ctení (6804 hi − 1 − 28, raw.c):
+ * 45 16:9 = 1080 (aktivnich 1108), 48 1.85:1 = 1037 ⇒ clamp 1024 (aktivnich presne 1024), 50 2:1 = 960 (978), 59.94 2.50:1 = 768 (780). */
+static void cm_33_ar(const cm_fr_t * r)
+{
+    if (r->h == 1080) cm_pick(cm_raw_ar, 10, "16:9");
+    else if (r->h == 1024) cm_pick(cm_raw_ar, 9, "1.85:1");
+    else if (r->h == 960) cm_pick(cm_raw_ar, 8, "2:1");
+    else cm_pick(cm_raw_ar, 4, "2.50:1");
+}
 static void cm_mlv_set(void)
 {
     if (cm_ogc()) {   /* OG3: 5796 ⇒ mlv_lite orizne na max_res_x (5784 / 1920); 3:2 ⇒ 5784x3856, v 1x3 (squeeze 1/3) 3841 ⇒ cela vyska 3760 */
@@ -3806,7 +3906,8 @@ static void cm_mlv_set(void)
     }
     if (cm_mode == 2) {   /* 3x3 1080p 3:2 = custom mode FHD3.2; P33: 16:9 = 1920x1080 */
         cm_pick(cm_raw_res, 4, "1920");
-        if (cm_p33 == 1) cm_pick(cm_raw_ar, 10, "16:9"); else cm_pick(cm_raw_ar, 12, "3:2");
+        if (cm_fr_cfg()->dev) cm_33_ar(cm_fr_cfg());   /* HFR60: pomer podle vysky kratsiho cteni */
+        else if (cm_p33 == 1) cm_pick(cm_raw_ar, 10, "16:9"); else cm_pick(cm_raw_ar, 12, "3:2");
     }
     if (cm_mode == 3) {   /* CM54: 3.3K = plna sirka (5796 ⇒ mlv_lite orizne na max 3264), pomer z presetu */
         cm_pick(cm_raw_res, CM_P11.ri, CM_P11.rs);   /* FX191: sirka zaznamu z presetu */
@@ -3824,10 +3925,11 @@ static void cm_t2_mlv(int on)
     if (!on) { if (cm_t2_res >= 0) { *(int*)cm_raw_res->priv = cm_t2_res; *(int*)cm_raw_ar->priv = cm_t2_ar; cm_t2_res = cm_t2_ar = -1; } return; }
     if (cm_t2_res < 0) { cm_t2_res = *(int*)cm_raw_res->priv; cm_t2_ar = *(int*)cm_raw_ar->priv; }
     if (cm_play_ovr == 4) { cm_pick(cm_raw_res, CM_P11.ri, CM_P11.rs); cm_pick(cm_raw_ar, CM_P11.ai, CM_P11.as); }   /* CM_P11 = prepis (cm_p11e) */
-    else if (cm_play_ovr == 2) { cm_pick(cm_raw_res, 4, "1920"); cm_pick(cm_raw_ar, 12, "3:2"); }
+    else if (cm_play_ovr == 2) { cm_pick(cm_raw_res, 4, "1920"); if (CM_T2FR && cm_fr_req()->dev) cm_33_ar(cm_fr_req()); else cm_pick(cm_raw_ar, 12, "3:2"); }   /* HFR60: T2 radek s kratsim ctenim */
     else { cm_pick(cm_raw_res, 11, "5796"); cm_pick(cm_raw_ar, 10, "16:9"); }   /* 1x3 2.46 / 16:9 = cm_mlv_set cm_ar 0 / 3 */
 }
-void crop_t2_restore(void) { cm_t2_mlv(0); }   /* T2v16: lvtest pri preruseni testu (weak) */
+void crop_t2_restore(void) { cm_play_fr = -1; cm_t2_mlv(0); }   /* T2v16: lvtest pri preruseni testu (weak); HFR60: + radek T2 */
+void crop_mood_t2fr(int id) { cm_play_fr = (id >= 0 && cm_fr_row(id) == 0 && id != 0) ? -1 : id; }   /* HFR60 (weak, lvtest A_FR): radek Frame rate pro dalsi prepis 3x3 T2 (id cm_frt; neznamy ⇒ -1) */
 /* 1x po nacteni mlv_lite: najit jeho polozky v Movie (stejny seznam jako Crop mood) */
 static void cm_raw_find(void)
 {
@@ -4206,9 +4308,11 @@ static MENU_UPDATE_FUNC(cm_fps_update)
         entry->max = CM_FR_N - 1; entry->choices = cm_fpsch; cm_pick2(entry, info, &cm_ui_fps);
         MENU_SET_VALUE("%s", r->lbl);
         if (cm_change_pending()) MENU_SET_RINFO("on LV restart"); else MENU_SET_RINFO("%d.%03d", r->fps1k / 1000, r->fps1k % 1000);
-        if (r->a) MENU_SET_HELP("%s fps (%d.%03d): same 1920x%d frame, own sensor timers. Canon preview as usual.", r->lbl, r->fps1k / 1000, r->fps1k % 1000, r->h);
+        if (r->dev) MENU_SET_HELP("%s fps (%d.%03d): 1920x%d, shorter 3x3 readout (upper part of the frame), own preview. Test.", r->lbl, r->fps1k / 1000, r->fps1k % 1000, r->h);   /* HFR60 */
+        else if (r->a) MENU_SET_HELP("%s fps (%d.%03d): same 1920x%d frame, own sensor timers. Canon preview as usual.", r->lbl, r->fps1k / 1000, r->fps1k % 1000, r->h);
         else MENU_SET_HELP("23.976 fps: native Canon 1080p (no crop_rec).");
         if (cm_hfr_off()) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Frame rates need Canon movie mode 1920x1080 23.976 fps - now native Canon video.");
+        else if (!cm_fr_ok(r)) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "%s fps needs LV fix ON, no HDMI and Dual ISO OFF - now native 23.976.", r->lbl);   /* HFR60 */
         return;
     }
     entry->max = 0; entry->choices = 0; entry->priv = &cm_fps;   /* HFR1: zpet jako pred 3x3 (jedina volba) */
@@ -4839,7 +4943,7 @@ static void cm_lv_apply_menu(void)
     } else { msleep(300); cm_hs_ms = 0; cm_hs_n = 0; }
     if (lv && !RECORDING)
     {
-        for (int i = 0; i < 40 && ((&lvfix_te2w && (lvfix_te2w != (uint32_t)crop_x5_w_req || (&lvfix_te2rec && lvfix_te2rec != (uint32_t)crop_x5_rec_req))) || p25_te2_wait()); i++) msleep(10);   /* FX197 R5: te2 radky pred re-initem; 25x: i 1x3 24p ⇄ 25p */
+        for (int i = 0; i < 40 && ((&lvfix_te2w && (lvfix_te2w != (uint32_t)crop_x5_w_req || (&lvfix_te2rec && lvfix_te2rec != (uint32_t)crop_x5_rec_req))) || p25_te2_wait() || cm_hfr_te2_wait()); i++) msleep(10);   /* FX197 R5: te2 radky pred re-initem; 25x: i 1x3 24p ⇄ 25p */
         crop_x5_w = crop_x5_w_req; crop_x5_rec = crop_x5_rec_req; crop_p25 = crop_p25_req; crop_czw = crop_czw_req;                 /* X5T1: aplikovat tesne pred re-initem (lvfix uz ma te2 pripravene z volby v menu) */
         info_led_on();
         gui_uilock(UILOCK_EVERYTHING);
@@ -4930,7 +5034,7 @@ int crop_mood_play(int mode)   /* PX2: | 0x100 = bez prekryvu (kresli volajici) 
     }
     if (exitr && !mode) {   /* PX5: navrat po prehravani = TATAZ cesta jako odchod z ML menu se zmenou (CM40): zhasnuty displej, plny
                              * restart (Pause/Resume), rozsvitit az ciste LV. Cil 1x3 ⇒ lvfix nejdriv pripravit (PL82, >= 1,2 s). */
-        cm_play_ovr = 0; cm_play_cfg = 0; cm_sync(); cm_t2_mlv(0);   /* T2v16 */
+        cm_play_ovr = 0; cm_play_cfg = 0; cm_play_fr = -1; cm_sync(); cm_t2_mlv(0);   /* T2v16; HFR60 */
         if (!lv || RECORDING || gui_menu_shown() || !cm_change_pending()) { crop_lv_target = crop_preset_index; return 0; }
         if (display_is_on()) display_off();
         if (crop_preset_index == 1) msleep(1200);
@@ -4942,13 +5046,13 @@ int crop_mood_play(int mode)   /* PX2: | 0x100 = bez prekryvu (kresli volajici) 
         if (!lv || RECORDING || gui_menu_shown()) return -1;
         lv_dirty = 0;                              /* zadny vlastni refresh z pollingu mezitim */
         if (mode == 4) { cm_play_p11 = p11; cm_p5n[0]++; }   /* P5 */
-        cm_play_ovr = mode; cm_play_cfg = mode && cfg; cm_sync(); cm_t2_mlv(cm_play_cfg);   /* T2v16 */
+        cm_play_ovr = mode; cm_play_cfg = mode && cfg; if (mode != 2 || !cfg) cm_play_fr = -1;   /* HFR60: radek T2 jen s prepisem 3x3 0x1000 */ cm_sync(); cm_t2_mlv(cm_play_cfg);   /* T2v16 */
         cm_p5_hold = CM_11 ? 1 : 0; cm_p5_hold_t = get_ms_clock();   /* P5: cil 1x1 ⇒ vstup do x5 az po restartu */
         return 0;
     }
     if (mode && (!lv || RECORDING || gui_menu_shown() || !is_movie_mode())) return -1;
     if (mode == 4) cm_play_p11 = p11;   /* P5 */
-    cm_play_ovr = mode; cm_play_cfg = mode && cfg;
+    cm_play_ovr = mode; cm_play_cfg = mode && cfg; if (mode != 2 || !cfg) cm_play_fr = -1;   /* HFR60: radek T2 jen s prepisem 3x3 0x1000 */
     cm_sync(); cm_t2_mlv(cm_play_cfg);   /* T2v16 */
     if (!lv || RECORDING || gui_menu_shown() || !cm_change_pending()) { crop_lv_target = crop_preset_index; cm_p5_hold = 0; return 0; }
     cm_ov_title = "MLV player"; cm_quiet = quiet;
@@ -4976,7 +5080,7 @@ static void cm_lv_apply(int in_menu)   /* CM23: in_menu = potvrzeno SET v otevre
     msleep(300);                                   /* menu se mohlo hned znovu otevrit; lvfix (50 ms tick) se vypne/zapne v zivem LV */
     if (gui_menu_shown() || !lv || RECORDING) { cm_exit_ov = 0; display_on(); if (gui_menu_shown()) cm_menu_was_shown = 1; return; }
     info_led_on();
-    for (int i = 0; i < 40 && ((&lvfix_te2w && (lvfix_te2w != (uint32_t)crop_x5_w_req || (&lvfix_te2rec && lvfix_te2rec != (uint32_t)crop_x5_rec_req))) || p25_te2_wait()); i++) msleep(10);   /* FX197 R5: te2 radky pred re-initem; 25x: i 1x3 24p ⇄ 25p */
+    for (int i = 0; i < 40 && ((&lvfix_te2w && (lvfix_te2w != (uint32_t)crop_x5_w_req || (&lvfix_te2rec && lvfix_te2rec != (uint32_t)crop_x5_rec_req))) || p25_te2_wait() || cm_hfr_te2_wait()); i++) msleep(10);   /* FX197 R5: te2 radky pred re-initem; 25x: i 1x3 24p ⇄ 25p */
     crop_x5_w = crop_x5_w_req; crop_x5_rec = crop_x5_rec_req; crop_p25 = crop_p25_req; crop_czw = crop_czw_req;                     /* X5T1 */
     gui_uilock(UILOCK_EVERYTHING);
     PauseLiveView();
