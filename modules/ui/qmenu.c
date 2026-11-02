@@ -72,52 +72,59 @@ extern int config_autosave;
 extern void config_save(void);
 extern int kib_global_draw_lv(int on);
 extern int kib_lv_toggle(int id);
+extern int hist_draw;                              /* QM5: histogram.c CONFIG_INT „hist.draw“ (export) */
 extern int get_global_draw_setting(void);
 extern int menu_get_value_from_script(const char* name, const char* entry_name);
 
-enum { QI_MODE, QI_RES, QI_AR, QI_AV, QI_TV, QI_ISO, QI_WB, QI_DISO, QI_BITS, QI_GD, QI_ZEB, QI_PEAK, QI_FC, QI_N };   /* QM4: + LV overlaye */
-static const char * const qi_name[QI_N] = { "Mode", "Resolution", "Aspect", "Aperture", "Shutter", "ISO", "WB", "Dual ISO", "Bit depth", "Global Draw", "Zebras", "Focus peak", "False color" };
-#define QIC 30   /* QM4: ikony 30×30, cary 2 px (styl line icons profi kamer), generuje research_2026_11_02_qm1/qm_icons.py — zadny soubor na karte */
-static const uint32_t qm_ico[QI_N][QIC] = {   /* QM4: generovano qm_icons.py (30x30, cary 2 px; bit 31 = levy pixel) */
-    { 0x00000000, 0x00000000, 0x00000000, 0x00631800, 0x00631800, 0x00631800, 0x00631800, 0x03FFFF00, 0x07FFFF80, 0x06000180,
-      0x06000180, 0x06000180, 0x063FF180, 0x063FF180, 0x06303180, 0x06303180, 0x063FF180, 0x063FF180, 0x06000180, 0x06000180,
-      0x06000180, 0x07FFFF80, 0x03FFFF00, 0x00631800, 0x00631800, 0x00631800, 0x00631800, 0x00000000, 0x00000000, 0x00000000 },   /* Mode */
-    { 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x1FFFFFE0, 0x3FFFFFF0, 0x30000030, 0x30000030, 0x30000030,
-      0x3001FC30, 0x3000FC30, 0x30007C30, 0x3080FC30, 0x30C3DC30, 0x30E70C30, 0x30FE0430, 0x30F80030, 0x30FC0030, 0x31FE0030,
-      0x30800030, 0x30000030, 0x30000030, 0x3FFFFFF0, 0x1FFFFFE0, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000 },   /* Resolution */
-    { 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x1FFFFFE0, 0x3FFFFFF0, 0x30000030, 0x37FFFFB0, 0x37FFFFB0, 0x37FFFFB0,
-      0x30000030, 0x30000030, 0x30000030, 0x30000030, 0x30000030, 0x30000030, 0x30000030, 0x30000030, 0x30000030, 0x30000030,
-      0x37FFFFB0, 0x37FFFFB0, 0x37FFFFB0, 0x30000030, 0x3FFFFFF0, 0x1FFFFFE0, 0x00000000, 0x00000000, 0x00000000, 0x00000000 },   /* Aspect */
-    { 0x00000000, 0x001FE000, 0x007FF800, 0x01FC3E00, 0x03980700, 0x07180380, 0x1C3000C0, 0x3C3000E0, 0x186FFFE0, 0x3C7F0030,
-      0x3EF9F030, 0x76F07838, 0x67E03818, 0x63C03C18, 0x63E03E18, 0x61E01E18, 0x60E03F18, 0x60F07B18, 0x707CFBB8, 0x3007F1F0,
-      0x3FFFB0F0, 0x180060E0, 0x1C0060E0, 0x0C00C0C0, 0x0700C380, 0x03818700, 0x01F1BE00, 0x007FF800, 0x001FE000, 0x00000000 },   /* Aperture */
-    { 0x00000000, 0x001FE000, 0x007FF800, 0x01F03E00, 0x03800700, 0x0701C380, 0x0C01F0C0, 0x1C01F8E0, 0x1801FC60, 0x3001FE30,
-      0x3001FF30, 0x7001FF38, 0x6001FF98, 0x6001FF98, 0x6001FF98, 0x6001FF98, 0x6001FF98, 0x6001FF98, 0x7001FF38, 0x3001FF30,
-      0x3001FE30, 0x1801FC60, 0x1C01F8E0, 0x0C01F0C0, 0x0701C380, 0x03800700, 0x01F03E00, 0x007FF800, 0x001FE000, 0x00000000 },   /* Shutter */
-    { 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x7E3F87E0, 0x7E3F8FF0,
-      0x18301818, 0x18301818, 0x18301818, 0x18301818, 0x183FD818, 0x183FD818, 0x1800D818, 0x1800D818, 0x1800D818, 0x187FD818,
-      0x187FCFF0, 0x7E0007E0, 0x7E000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000 },   /* ISO */
-    { 0x00000000, 0x00060000, 0x00060000, 0x00060000, 0x04060000, 0x0E060200, 0x07000700, 0x03800E00, 0x01001C00, 0x00078800,
-      0x001FE000, 0x00387000, 0x00303000, 0x7C601800, 0x7C6019F0, 0x006019F0, 0x00601800, 0x00303000, 0x00387000, 0x009FE000,
-      0x01C78400, 0x03800E00, 0x07000700, 0x02030380, 0x00030100, 0x00030000, 0x00030000, 0x00030000, 0x00000000, 0x00000000 },   /* WB */
-    { 0x00000000, 0x00000000, 0x0FFFFFC0, 0x1FFFFFE0, 0x30000030, 0x30000030, 0x33FFFF30, 0x33FFFF30, 0x33FFFF30, 0x30000030,
-      0x30000030, 0x30000030, 0x33FFFF30, 0x33FFFF30, 0x33FFFF30, 0x30000030, 0x30000030, 0x30000030, 0x33FFFF30, 0x33FFFF30,
-      0x33FFFF30, 0x30000030, 0x30000030, 0x30000030, 0x30000030, 0x30000030, 0x1FFFFFE0, 0x0FFFFFC0, 0x00000000, 0x00000000 },   /* Dual ISO */
-    { 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000780, 0x00000780, 0x00000780, 0x00000780, 0x00000780, 0x0001E780,
-      0x0001E780, 0x0001E780, 0x0001E780, 0x0001E780, 0x0079E780, 0x0079E780, 0x0079E780, 0x0079E780, 0x0079E780, 0x1E79E780,
-      0x1E79E780, 0x1E79E780, 0x1E79E780, 0x1E79E780, 0x1E79E780, 0x1E79E780, 0x00000000, 0x7FFFFFF8, 0x7FFFFFF8, 0x00000000 },   /* Bit depth */
-    { 0x00000000, 0x00000000, 0x00000000, 0x00010000, 0x0007C000, 0x001C7000, 0x00701C00, 0x00C00600, 0x03800380, 0x0E0000E0,
-      0x38000038, 0x0E0000E0, 0x03800380, 0x00C00600, 0x00701C00, 0x201C7008, 0x3807C038, 0x0E0100E0, 0x03800380, 0x00C00600,
-      0x20701C08, 0x381C7038, 0x0E07C0E0, 0x03810380, 0x00C00600, 0x00701C00, 0x001C7000, 0x0007C000, 0x00010000, 0x00000000 },   /* Global Draw */
-    { 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x1FFFFFE0, 0x3FFFFFF0, 0x30000030, 0x3471C730, 0x30E38E30, 0x31C71C30,
-      0x338E38B0, 0x371C71B0, 0x3638E3B0, 0x3471C730, 0x30E38E30, 0x31C71C30, 0x338E38B0, 0x371C71B0, 0x3638E3B0, 0x3471C730,
-      0x30E38E30, 0x31C71C30, 0x338E38B0, 0x30000030, 0x3FFFFFF0, 0x1FFFFFE0, 0x00000000, 0x00000000, 0x00000000, 0x00000000 },   /* Zebras */
-    { 0x00000000, 0x00000FF0, 0x3FC00FF8, 0x3FC00018, 0x30000018, 0x30000018, 0x30000018, 0x30000018, 0x30000018, 0x30000018,
-      0x00078000, 0x000FC000, 0x00186000, 0x00303000, 0x00333000, 0x00333000, 0x00303000, 0x00186000, 0x000FC000, 0x00078000,
-      0x60000030, 0x60000030, 0x60000030, 0x60000030, 0x60000030, 0x60000030, 0x60000FF0, 0x7FC00FF0, 0x3FC00000, 0x00000000 },   /* Focus peak */
-    { 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x3FFFFFF0, 0x7FFFFFF8, 0x60000018,
-      0x6FAA5018, 0x6F945018, 0x6FAA5018, 0x6F945018, 0x6FAA5018, 0x6F945018, 0x6FAA5018, 0x6F945018, 0x6FAA5018, 0x6F945018,
-      0x60000018, 0x7FFFFFF8, 0x3FFFFFF0, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000 },   /* False color */
+enum { QI_MODE, QI_RES, QI_AR, QI_AV, QI_TV, QI_ISO, QI_WB, QI_DISO, QI_BITS, QI_GD, QI_ZEB, QI_PEAK, QI_FC, QI_HIST, QI_CROP, QI_N };   /* QM4: + LV overlaye; QM5: + Histogram, Cropmarks */
+static const char * const qi_name[QI_N] = { "Mode", "Resolution", "Aspect", "Aperture", "Shutter", "ISO", "WB", "Dual ISO", "Bit depth", "Global Draw", "Zebras", "Focus peak", "False color", "Histogram", "Cropmarks" };
+#define QIC 26   /* QM5: ikony 26×26 (15 polozek ⇒ bunka 30 px), cary 2 px (styl line icons profi kamer), generuje research_2026_11_02_qm1/qm_icons.py 26 — zadny soubor na karte */
+static const uint32_t qm_ico[QI_N][QIC] = {   /* QM5: generovano qm_icons.py 26 (26x26, cary 2 px; bit 31 = levy pixel) */
+    { 0x00000000, 0x00000000, 0x00000000, 0x00CCC000, 0x00CCC000, 0x00CCC000, 0x07FFF800, 0x0FFFFC00, 0x0C000C00, 0x0C000C00,
+      0x0C7F8C00, 0x0C7F8C00, 0x0C618C00, 0x0C618C00, 0x0C7F8C00, 0x0C7F8C00, 0x0C000C00, 0x0C000C00, 0x0FFFFC00, 0x07FFF800,
+      0x00CCC000, 0x00CCC000, 0x00CCC000, 0x00CCC000, 0x00000000, 0x00000000 },   /* Mode */
+    { 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x1FFFFE00, 0x3FFFFF00, 0x30000300, 0x30000300, 0x30000300, 0x3007E300,
+      0x3003E300, 0x3103E300, 0x318FE300, 0x31DC6300, 0x31F82300, 0x31F00300, 0x33F80300, 0x31000300, 0x30000300, 0x30000300,
+      0x3FFFFF00, 0x1FFFFE00, 0x00000000, 0x00000000, 0x00000000, 0x00000000 },   /* Resolution */
+    { 0x00000000, 0x00000000, 0x00000000, 0x1FFFFE00, 0x3FFFFF00, 0x30000300, 0x3FFFFF00, 0x3FFFFF00, 0x3FFFFF00, 0x30000300,
+      0x30000300, 0x30000300, 0x30000300, 0x30000300, 0x30000300, 0x30000300, 0x30000300, 0x3FFFFF00, 0x3FFFFF00, 0x3FFFFF00,
+      0x30000300, 0x3FFFFF00, 0x1FFFFE00, 0x00000000, 0x00000000, 0x00000000 },   /* Aspect */
+    { 0x00000000, 0x003F0000, 0x01FFE000, 0x03D8F000, 0x07103800, 0x0C300C00, 0x18200600, 0x38600700, 0x385FFF00, 0x3CFFC300,
+      0x6EF1E180, 0x67E0E180, 0x67C0F180, 0x63C07980, 0x61E0F980, 0x61E1FD80, 0x30F3EF00, 0x3FFF4700, 0x3FFEC700, 0x18008600,
+      0x0C018C00, 0x07013800, 0x03C3F000, 0x01FFE000, 0x003F0000, 0x00000000 },   /* Aperture */
+    { 0x00000000, 0x003F0000, 0x01FFE000, 0x03C0F000, 0x07073800, 0x0C07CC00, 0x1807E600, 0x3807F700, 0x3007FB00, 0x3007FB00,
+      0x6007FD80, 0x6007FD80, 0x6007FD80, 0x6007FD80, 0x6007FD80, 0x6007FD80, 0x3007FB00, 0x3007FB00, 0x3807F700, 0x1807E600,
+      0x0C07CC00, 0x07073800, 0x03C0F000, 0x01FFE000, 0x003F0000, 0x00000000 },   /* Shutter */
+    { 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x7C7E3E00, 0x7C7E7F00, 0x1860C180,
+      0x1860C180, 0x1860C180, 0x1860C180, 0x187FC180, 0x187FC180, 0x1803C180, 0x18FFC180, 0x18FF7F00, 0x7C003E00, 0x7C000000,
+      0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000 },   /* ISO */
+    { 0x00000000, 0x000C0000, 0x000C0000, 0x000C0000, 0x040C0000, 0x0E0C0800, 0x07001C00, 0x02007000, 0x001E2000, 0x003F0000,
+      0x00618000, 0x00C0C000, 0x7CC0C000, 0x7CC0CF80, 0x00C0CF80, 0x00618000, 0x003F0000, 0x011E0000, 0x03801000, 0x03003800,
+      0x07061C00, 0x02060E00, 0x00060400, 0x00060000, 0x00060000, 0x00000000 },   /* WB */
+    { 0x00000000, 0x00000000, 0x0FFFFC00, 0x1FFFFE00, 0x30000300, 0x37FFFB00, 0x37FFFB00, 0x37FFFB00, 0x30000300, 0x30000300,
+      0x37FFFB00, 0x37FFFB00, 0x37FFFB00, 0x30000300, 0x30000300, 0x30000300, 0x37FFFB00, 0x37FFFB00, 0x30000300, 0x30000300,
+      0x30000300, 0x30000300, 0x1FFFFE00, 0x0FFFFC00, 0x00000000, 0x00000000 },   /* Dual ISO */
+    { 0x00000000, 0x00000000, 0x00000000, 0x00003C00, 0x00003C00, 0x00003C00, 0x00003C00, 0x00003C00, 0x0007BC00, 0x0007BC00,
+      0x0007BC00, 0x0007BC00, 0x00E7BC00, 0x00E7BC00, 0x00E7BC00, 0x00E7BC00, 0x1CE7BC00, 0x1CE7BC00, 0x1CE7BC00, 0x1CE7BC00,
+      0x1CE7BC00, 0x1CE7BC00, 0x1CE7BC00, 0x7FFFFF80, 0x7FFFFF80, 0x00000000 },   /* Bit depth */
+    { 0x00000000, 0x00000000, 0x00000000, 0x00040000, 0x001F0000, 0x0071C000, 0x00C06000, 0x03001800, 0x0E000E00, 0x38000380,
+      0x0E000E00, 0x03001800, 0x00C06000, 0x2071C080, 0x381F0380, 0x0E040E00, 0x03001800, 0x20C06080, 0x3871C380, 0x0E1F0E00,
+      0x03041800, 0x00C06000, 0x0071C000, 0x001F0000, 0x00040000, 0x00000000 },   /* Global Draw */
+    { 0x00000000, 0x00000000, 0x00000000, 0x1FFFFE00, 0x3FFFFF00, 0x30000300, 0x39CE3B00, 0x339C7300, 0x3738E700, 0x3E71CF00,
+      0x3CE39F00, 0x39C73B00, 0x338E7300, 0x331C6300, 0x3738E700, 0x3E71CF00, 0x3CE39F00, 0x39C73B00, 0x338E7300, 0x371CE700,
+      0x30000300, 0x3FFFFF00, 0x1FFFFE00, 0x00000000, 0x00000000, 0x00000000 },   /* Zebras */
+    { 0x00000000, 0x00007F00, 0x3F807F80, 0x3F800180, 0x30000180, 0x30000180, 0x30000180, 0x30000180, 0x30000180, 0x001E0000,
+      0x003F0000, 0x00738000, 0x006D8000, 0x006D8000, 0x00738000, 0x003F0000, 0x001E0000, 0x60000300, 0x60000300, 0x60000300,
+      0x60000300, 0x60000300, 0x60007F00, 0x7F807F00, 0x3F800000, 0x00000000 },   /* Focus peak */
+    { 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x3FFFFF00, 0x7FFFFF80, 0x60000180, 0x7F518180,
+      0x7F298180, 0x7F518180, 0x7F298180, 0x7F518180, 0x7F298180, 0x7F518180, 0x7F298180, 0x60000180, 0x7FFFFF80, 0x3FFFFF00,
+      0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000 },   /* False color */
+    { 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00080000, 0x000C0000, 0x000C0000, 0x001E0000, 0x001E0000,
+      0x001F0000, 0x011F0000, 0x019F8000, 0x03BF8000, 0x03FF8000, 0x07FFC000, 0x07FFC000, 0x0FFFE000, 0x0FFFF800, 0x0FFFFC00,
+      0x1FFFFE00, 0x1FFFFF00, 0x3FFFFF80, 0x7FFFFF80, 0x7FFFFF80, 0x00000000 },   /* Histogram */
+    { 0x00000000, 0x00000000, 0x00000000, 0x1FFFFE00, 0x3FFFFF00, 0x30408300, 0x30408300, 0x30408300, 0x30408300, 0x30408300,
+      0x3FFFFF00, 0x30408300, 0x30408300, 0x30408300, 0x30408300, 0x30408300, 0x3FFFFF00, 0x30408300, 0x30408300, 0x30408300,
+      0x30408300, 0x3FFFFF00, 0x1FFFFE00, 0x00000000, 0x00000000, 0x00000000 },   /* Cropmarks */
 };
 enum { QK_RATE = 1, QK_UP, QK_DOWN, QK_LEFT, QK_RIGHT, QK_SET, QK_MENU, QK_PLAY, QK_Q, QK_INFO };
 enum { QC_RATE, QC_MENU, QC_PLAY, QC_Q, QC_INFO, QC_REC, QC_LOST, QC_MODE, QC_CFG, QC_N };   /* duvod zavreni (log) */
@@ -183,7 +190,7 @@ static void qm_log(const char *what);
 
 #define QM_PADX 6
 #define QM_GAP  4
-#define QM_CELL 34               /* QM4: bunka sloupce = vyska horniho pruhu (ikonka 30 px + 2 px okraj); 13 polozek ⇒ y 2–444 */
+#define QM_CELL 30               /* QM5: bunka sloupce = vyska horniho pruhu (ikonka 26 px + 2 px okraj); 15 polozek ⇒ y 2–452 */
 #define QL_MAX  80               /* QM4: cele seznamy (WB 72 hodnot) */
 static char qm_lab[QL_MAX][20];
 static int qm_ln = 0, qm_lsel = -1, qm_lact = -1;      /* pocet hodnot / vybrana (nepotvrzena) / aktualni */
@@ -333,8 +340,8 @@ static void qm_lab_val(int v, const char *lab, const char *curlab)
 }
 static void qm_lab_end(const char *curlab) { if (!qm_ins) { qm_lact = qm_lsel = qm_ln; qm_lab_add(curlab); qm_ins = 1; } }
 /* QM4: LV overlaye — cteni stavu skriptovym API menu (zebra_draw / focus_peaking jsou v jadru static), zapis jako KEY5 (kib_lv_toggle, kib_global_draw_lv) */
-static const char * const qm_ovl_ent[QI_N] = { [QI_ZEB] = "Zebras", [QI_PEAK] = "Focus Peak", [QI_FC] = "False color" };
-static const int qm_ovl_kib[QI_N] = { [QI_ZEB] = 1, [QI_PEAK] = 2, [QI_FC] = 3 };   /* id pro kib_lv_toggle (zebra.c) */
+static const char * const qm_ovl_ent[QI_N] = { [QI_ZEB] = "Zebras", [QI_PEAK] = "Focus Peak", [QI_FC] = "False color", [QI_HIST] = "Histogram", [QI_CROP] = "Cropmarks" };
+static const int qm_ovl_kib[QI_N] = { [QI_ZEB] = 1, [QI_PEAK] = 2, [QI_FC] = 3, [QI_CROP] = 4 };   /* id pro kib_lv_toggle (zebra.c; 4 = crop_enabled: ON bitmapa, OFF vychozi movie cropmarks) */
 static int qm_ovl_get(int it)   /* 1 ON, 0 OFF, -1 nezname */
 {
     if (it == QI_GD) return (get_global_draw_setting() & 1) ? 1 : 0;
@@ -345,6 +352,7 @@ static int qm_ovl_get(int it)   /* 1 ON, 0 OFF, -1 nezname */
 static void qm_ovl_toggle(int it)   /* jen z ulohy (pravidlo 4); overlay ZAP s GD VYP zapne GD v LV (jako KEY5) */
 {
     if (it == QI_GD) { const int p = kib_global_draw_lv(1); if (p & 1) kib_global_draw_lv(0); }
+    else if (it == QI_HIST) { hist_draw = !hist_draw; if (hist_draw && !(get_global_draw_setting() & 1)) kib_global_draw_lv(1); }   /* QM5: hist_draw (histogram.c, export) — typ RAW/YUV beze zmeny */
     else if (qm_ovl_kib[it]) { const int on = kib_lv_toggle(qm_ovl_kib[it]); if (on == 1 && !(get_global_draw_setting() & 1)) kib_global_draw_lv(1); }
     redraw();   /* jako KEY5: stare pixely overlaye pryc; QM se prekresli po kontrole smazani */
 }
@@ -433,7 +441,7 @@ static void qm_labels(void)
         for (int j = 0; j < 5; j++) qm_lab_add(qm_bits_lab[j]);
         qm_lact = qm_lsel = u;
         return; }
-    case QI_GD: case QI_ZEB: case QI_PEAK: case QI_FC: {   /* QM4: LV overlaye OFF / ON */
+    case QI_GD: case QI_ZEB: case QI_PEAK: case QI_FC: case QI_HIST: case QI_CROP: {   /* QM4/QM5: LV overlaye OFF / ON */
         const int v = qm_ovl_get(qm_item);
         if (v < 0) { qm_lab_add("n/a"); return; }
         qm_lab_add("OFF"); qm_lab_add("ON");
@@ -581,7 +589,7 @@ static uint32_t qm_sig(void)   /* zmena ⇒ prekreslit (kolecko Canonu, jina ulo
     h = h * 31u + (uint32_t)(qm_api() ? crop_qm_get() : -1);
     h = h * 31u + (uint32_t)(&crop_qm_diso ? crop_qm_diso(-1) : -1);
     h = h * 31u + (uint32_t)qm_bits_ui();
-    for (int it = QI_GD; it <= QI_FC; it++) h = h * 3u + (uint32_t)(qm_ovl_get(it) + 1);   /* QM4: overlaye zmenene jinde (ML menu, KEY5) */
+    for (int it = QI_GD; it <= QI_CROP; it++) h = h * 3u + (uint32_t)(qm_ovl_get(it) + 1);   /* QM4: overlaye zmenene jinde (ML menu, KEY5) */
     if (qm_item == QI_TV) h = h * 31u + (uint32_t)get_current_shutter_reciprocal_x1000();
     return h;
 }
@@ -653,7 +661,7 @@ static void qm_value(int d)   /* ◀▶: Mode/Res/Aspect jen vyber, ostatni apli
         case QI_WB:   kelvin_toggle((void*)-1, d); break;
         case QI_DISO: { const int k = &crop_qm_diso ? crop_qm_diso(-1) : -1; if (k >= 0) { crop_qm_diso((k + d + 4) % 4); qm_cfg_dirty = 1; qm_cfg_t = (uint32_t)get_ms_clock(); } break; }
         case QI_BITS: { const int u = qm_bits_ui(); if (u >= 0 && &crop_mood_bitset) { crop_mood_bitset(qm_b_ui2cfg[(u + d + 5) % 5]); qm_cfg_dirty = 1; qm_cfg_t = (uint32_t)get_ms_clock(); } break; }
-        case QI_GD: case QI_ZEB: case QI_PEAK: case QI_FC: if (qm_ovl_get(qm_item) >= 0) { qm_ovl_toggle(qm_item); qm_cfg_dirty = 1; qm_cfg_t = (uint32_t)get_ms_clock(); } break;   /* QM4: magic.cfg */
+        case QI_GD: case QI_ZEB: case QI_PEAK: case QI_FC: case QI_HIST: case QI_CROP: if (qm_ovl_get(qm_item) >= 0) { qm_ovl_toggle(qm_item); qm_cfg_dirty = 1; qm_cfg_t = (uint32_t)get_ms_clock(); } break;   /* QM4: magic.cfg */
     }
     qm_nchg[qm_item]++; qm_dirty = 1;
 }
@@ -739,12 +747,12 @@ static void qm_log(const char *what)
     if (!lf || !lf->fio_ok() || !(&lvfix_dbgkit && lvfix_dbgkit)) return;   /* pravidlo 2: jen pres branu lvfix (ne za REC, ne po vypinaci), jen s debug kitem */
     const int fon = lf->fire_on(), hl = lf->healthy();
     int n = snprintf(b, sizeof(b), "qm1 %s | %s | polozek %d presetu %d test %d | otevreni %d odmitnuto %d spolknuto %d fronta plna %d"
-                     " | zavreni rate/menu/play/q/info/rec/lost/mode/cfg %d/%d/%d/%d/%d/%d/%d/%d/%d | zmeny Mode/Res/AR/Av/Tv/ISO/WB/DISO/Bits/GD/Zeb/Peak/FC %d/%d/%d/%d/%d/%d/%d/%d/%d/%d/%d/%d/%d"
+                     " | zavreni rate/menu/play/q/info/rec/lost/mode/cfg %d/%d/%d/%d/%d/%d/%d/%d/%d | zmeny Mode/Res/AR/Av/Tv/ISO/WB/DISO/Bits/GD/Zeb/Peak/FC/Hist/Crop %d/%d/%d/%d/%d/%d/%d/%d/%d/%d/%d/%d/%d/%d/%d"
                      " | SET %d stejny %d aplikace %d bez restartu %d nelze %d posl radek %d ret %d %d ms crop %d/%d ms | config ulozeni %d (%d ms) odlozeno %d ceka %d autosave %d"
                      " | kresleni %d smazano %d kryt %d | stav polozka %d radek %d vyber %d av %d iso %d shut %d kelvin %d wb %d diso %d bits %d fire %d zdravy %d zoom %d | t %d ms\n",
                      UI_BUILD, what, QI_N, qm_mn(), &crop_qm_info ? crop_qm_info(2) : -1, qm_nopen, (int)qm_nrej, (int)qm_nkey, (int)qm_nqdrop,
                      qm_nclose[QC_RATE], qm_nclose[QC_MENU], qm_nclose[QC_PLAY], qm_nclose[QC_Q], qm_nclose[QC_INFO], qm_nclose[QC_REC], qm_nclose[QC_LOST], qm_nclose[QC_MODE], qm_nclose[QC_CFG],
-                     qm_nchg[QI_MODE], qm_nchg[QI_RES], qm_nchg[QI_AR], qm_nchg[QI_AV], qm_nchg[QI_TV], qm_nchg[QI_ISO], qm_nchg[QI_WB], qm_nchg[QI_DISO], qm_nchg[QI_BITS], qm_nchg[QI_GD], qm_nchg[QI_ZEB], qm_nchg[QI_PEAK], qm_nchg[QI_FC],
+                     qm_nchg[QI_MODE], qm_nchg[QI_RES], qm_nchg[QI_AR], qm_nchg[QI_AV], qm_nchg[QI_TV], qm_nchg[QI_ISO], qm_nchg[QI_WB], qm_nchg[QI_DISO], qm_nchg[QI_BITS], qm_nchg[QI_GD], qm_nchg[QI_ZEB], qm_nchg[QI_PEAK], qm_nchg[QI_FC], qm_nchg[QI_HIST], qm_nchg[QI_CROP],
                      qm_nset, qm_nset0, qm_napply, qm_napply0, qm_napplyerr, qm_last_row, qm_last_ret, qm_last_ms,
                      &crop_qm_info ? crop_qm_info(0) : -1, &crop_qm_info ? crop_qm_info(1) : -1, qm_nsave, qm_save_ms, qm_nsave_skip, qm_cfg_dirty, config_autosave,
                      qm_ndraw, qm_nerase, qm_ncov,
