@@ -23,6 +23,9 @@
  * za REC mlv_lite 8192 ms). Zdroj: research_2026_11_01_canon_gui/SYNTEZA.md §1 [R], slova overena v ROM1.BIN.
  * (UI2b 08.10. = Judge vzdy 0 na 0xFF4B759C ⇒ kolecko bez listy — user to nechtel; UI2 = cele okno DlgLiveView — Q/INFO neviditelne.)
  *
+ * QM1 (02.11.): RATE v movie LV = rychle menu (qmenu.c — Mode / WB / Shutter / ISO / Dual ISO / Bit depth, rozlozeni „L“); Prefs → Button shortcuts →
+ * RATE in LiveView = Quick menu (vychozi) / Canon. Hak key_raw jen preda kod ui_qm_key (fronta), prace v rb_tick (ui_qm_tick). KEY5 akce pro RATE pryc.
+ *
  * UI anglicky, logy a komentare cesky. ⚠️ ML snprintf umi jen %d %x %08x %s.
  */
 
@@ -93,10 +96,17 @@ PROP_HANDLER(PROP_LCD_BRIGHTNESS_MODE) { rb_lcdmode = (int)buf[0]; }   /* jen ul
 static void key_step(uint32_t now);
 static void hs_probe(void);
 static void bz_probe(void);   /* BZ1 */
+static CONFIG_INT("ui.rateqm", qm_btn, 0);       /* QM1: 0 = Quick menu (vychozi), 1 = Canon (RATE jako drive: jadro arrow shortcuts) */
+extern int ui_qm_key(int p, int on);             /* qmenu.c */
+extern void ui_qm_tick(uint32_t now, int on);
+extern int ui_qm_items(void);
+extern int ui_qm_presets(void);
+extern int crop_qm_info(int cfg) __attribute__((weak));
 static unsigned int rb_tick(unsigned int ctx)
 {
     if (ml_shutdown_requested || (&lvfix_pwr_ev && lvfix_pwr_ev)) return CBR_RET_CONTINUE;
     key_step((uint32_t)get_ms_clock());   /* KEY4 */
+    ui_qm_tick((uint32_t)get_ms_clock(), !qm_btn);   /* QM1 */
     hs_probe();                           /* HS1 sonda */
     bz_probe();                           /* BZ1 sonda */
     const uint32_t now = (uint32_t)get_ms_clock();
@@ -137,7 +147,7 @@ static unsigned int rb_tick(unsigned int ctx)
 enum { K_Q, K_RATE, K_CRE, K_DBL };
 static const int key_code[KEY_N] = { 0x1D, 0x21, 0x23, -1 };   /* K_DBL nema kod (rozhoduje tick) */
 static CONFIG_INT("ui.qbtn", qb_mode, 0);       /* 0 Canon, 1 False color (= KEY2), 2.. viz act_name */
-static CONFIG_INT("ui.ratebtn", rtb_mode, 0);
+static int rtb_mode = 0;                         /* QM1: RATE uz bez akce KEY5 (stary klic ui.ratebtn se necte) — jen pasivni citac key_seen */
 static CONFIG_INT("ui.crebtn", crb_mode, 0);
 static CONFIG_INT("ui.dblbtn", dbb_mode, 0);
 static int * const key_mode[KEY_N] = { &qb_mode, &rtb_mode, &crb_mode, &dbb_mode };
@@ -175,6 +185,7 @@ static unsigned int key_raw(unsigned int ctx)
         if (e->param == 0x52) { kd_t1 = kd_t2; kd_b1 = kd_b2; kd_t2 = tn ? tn : 1; kd_b2 = kd_oth && tn - kd_oth < 200u; return 1; }   /* KEY5: 0x52 nikdy nespolknout */
         kd_oth = tn ? tn : 1; if (kd_t2 && tn - kd_t2 < 200u) kd_b2 = 1;
     }
+    if (!ml_shutdown_requested && !(&lvfix_pwr_ev && lvfix_pwr_ev) && !ui_qm_key((int)e->param, !qm_btn)) return 0;   /* QM1: jen fronta (pravidlo 4) */
     int k = 0;
     while (k < KEY_N && key_code[k] != (int)e->param) k++;
     if (k >= KEY_N) return 1;
@@ -236,14 +247,16 @@ static void ui_log(const char *what)
     int n = snprintf(b, sizeof(b), "ui %s | %s | KONFIG cbars %d | patch 0x%08x ret %d (ROM 0x%08x) | dlg 0x%08x laid %d | hid %d"
                      " | HS1 bbar %d (aplik %d) patch ret %d (0x%08x) dlg 0x%08x disp %d win_vis %d infotype %d | OLC3f %d n2 %d n4 %d n7 %d n8 %d jine %d tim %d n60 %d prechodu %d | FX177 sloty volne %d"
                      " | RB1 rec jas %d user %d lcdmode %d lvl %d zvyseni %d navratu %d po startu %d"
-                     " | KEY5 mody Q/RATE/Cre/x2 %d/%d/%d/%d videno %d/%d/%d/%d akci %d/%d/%d/%d posl akce %d stav %d gd_btn %d | t %d ms\n",
+                     " | KEY5 mody Q/RATE/Cre/x2 %d/%d/%d/%d videno %d/%d/%d/%d akci %d/%d/%d/%d posl akce %d stav %d gd_btn %d"
+                     " | QM1 quick %d polozek %d presetu %d test %d | t %d ms\n",
                      UI_BUILD, what, cb_hide, CB_FN, cb_ret, MEM(CB_FN), MEM(CB_DLG), MEM(CB_LAID), cb_hid,
                      hs_mode, hs_cur, hs_ret, MEM(HS_ADDR), MEM(LI_DLG), (int)MEM(LI_DISP), (int)li_win_vis(), (int)MEM(0x46B54u),
                      hs_last3f, hs_n3f[2], hs_n3f[4], hs_n3f[7], hs_n3f[8], hs_n3f[0] + hs_n3f[1] + hs_n3f[3] + hs_n3f[5] + hs_n3f[6] + hs_n3f[9] + hs_n3f[10] + hs_n3f[11] + hs_n3f[12] + hs_n3f[13] + hs_n3f[14] + hs_n3f[15],
                      hs_last60, hs_n60, hs_tr, ui_free,
                      rb_mode, rb_user, rb_lcdmode, backlight_level, rb_up, rb_down, rb_fix,
                      qb_mode, rtb_mode, crb_mode, dbb_mode, key_seen[0], key_seen[1], key_seen[2], key_seen[3],
-                     key_act[0], key_act[1], key_act[2], key_act[3], key_last, key_last_on, key_gd_btn, (int)get_ms_clock());
+                     key_act[0], key_act[1], key_act[2], key_act[3], key_last, key_last_on, key_gd_btn,
+                     !qm_btn, ui_qm_items(), ui_qm_presets(), &crop_qm_info ? crop_qm_info(2) : -1, (int)get_ms_clock());
     if (n > (int)sizeof(b) - 1) n = sizeof(b) - 1;
     /* Pravidlo 2 (R1 27.10.: driv primo FIO): zapis jen pres branu lvfix — fio_ok = ne za REC, ne 6 s po klavese zaznamu, ne po vypinaci.
      * Bez lvfix (nebo jina verze API) nic: UI.TXT je jen diagnostika. */
@@ -406,8 +419,9 @@ static struct menu_entry qb_menu[] = {
         .children = (struct menu_entry[]) {
             { .name = "Q in LiveView",        .priv = &qb_mode,  .max = A_N - 1, .choices = KEY_CHOICES, .help = KEY_HELP,
               .help2 = "Canon = Quick Control screen. Not in menus and not during REC." },
-            { .name = "RATE in LiveView",     .priv = &rtb_mode, .max = A_N - 1, .choices = KEY_CHOICES, .help = KEY_HELP,
-              .help2 = "RATE (left of the LCD). Canon does nothing with it in LiveView." },
+            { .name = "RATE in LiveView",     .priv = &qm_btn,   .max = 1, .choices = CHOICES("Quick menu", "Canon"), .icon_type = IT_DICE,   /* QM1: dice = 0 neni „OFF“ */
+              .help = "Quick menu: RATE opens Mode, WB, Shutter, ISO, Dual ISO, Bit depth (movie LiveView, not while recording).",
+              .help2 = "Joystick up/down: item. Left/right: value. SET: apply Mode. RATE, MENU, Q, INFO, PLAY: close." },
             { .name = "Creative photo in LV", .priv = &crb_mode, .max = A_N - 1, .choices = KEY_CHOICES, .help = KEY_HELP,
               .help2 = "Canon = Picture Style screen. Dual ISO preview follows Crop mood > Dual ISO." },
             { .name = "M-Fn / LIGHT x2",      .priv = &dbb_mode, .max = A_N - 1, .choices = KEY_CHOICES, .help = KEY_HELP,
@@ -491,7 +505,7 @@ MODULE_CONFIGS_START()
     MODULE_CONFIG(rb_mode)
     MODULE_CONFIG(rb_user)
     MODULE_CONFIG(qb_mode)
-    MODULE_CONFIG(rtb_mode)
+    MODULE_CONFIG(qm_btn)
     MODULE_CONFIG(crb_mode)
     MODULE_CONFIG(dbb_mode)
 MODULE_CONFIGS_END()

@@ -1,6 +1,6 @@
 TOP_DIR=../..
 MODULE_NAME=ui
-MODULE_OBJS=ui.o
+MODULE_OBJS=ui.o qmenu.o   # QM1: rychle menu RATE
 
 # ID buildu = `git describe` (jako lvplay/lvfix) => tag v logu sedi na deploy_history.
 UI_BUILD := $(shell git describe --always --dirty --tags 2>/dev/null || echo dev)
@@ -9,4 +9,4 @@ $(shell echo '$(UI_BUILD)' | cmp -s - .build_id || echo '$(UI_BUILD)' > .build_i
 
 include $(TOP_DIR)/modules/Makefile.modules
 
-ui.o: .build_id
+ui.o qmenu.o: .build_id
