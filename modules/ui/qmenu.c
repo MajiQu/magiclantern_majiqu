@@ -55,6 +55,10 @@ extern int crop_qm_mode(int i) __attribute__((weak));
 extern int crop_qm_get(void) __attribute__((weak));
 extern int crop_qm_set(int i) __attribute__((weak));
 extern int crop_qm_modrow(int m) __attribute__((weak));
+extern int crop_qm_fps(int i, int k) __attribute__((weak));        /* QM6 */
+extern int crop_qm_fpscur(int i) __attribute__((weak));
+extern int crop_qm_set2(int i, int k) __attribute__((weak));
+extern int crop_qm_dims(int i, int k, int *w, int *h, int *sq) __attribute__((weak));
 extern int crop_qm_diso(int k) __attribute__((weak));
 extern int crop_qm_info(int cfg) __attribute__((weak));
 extern int crop_mood_bitget(void) __attribute__((weak));
@@ -76,55 +80,58 @@ extern int hist_draw;                              /* QM5: histogram.c CONFIG_IN
 extern int get_global_draw_setting(void);
 extern int menu_get_value_from_script(const char* name, const char* entry_name);
 
-enum { QI_MODE, QI_RES, QI_AR, QI_AV, QI_TV, QI_ISO, QI_WB, QI_DISO, QI_BITS, QI_GD, QI_ZEB, QI_PEAK, QI_FC, QI_HIST, QI_CROP, QI_N };   /* QM4: + LV overlaye; QM5: + Histogram, Cropmarks */
-static const char * const qi_name[QI_N] = { "Mode", "Resolution", "Aspect", "Aperture", "Shutter", "ISO", "WB", "Dual ISO", "Bit depth", "Global Draw", "Zebras", "Focus peak", "False color", "Histogram", "Cropmarks" };
-#define QIC 26   /* QM5: ikony 26×26 (15 polozek ⇒ bunka 30 px), cary 2 px (styl line icons profi kamer), generuje research_2026_11_02_qm1/qm_icons.py 26 — zadny soubor na karte */
-static const uint32_t qm_ico[QI_N][QIC] = {   /* QM5: generovano qm_icons.py 26 (26x26, cary 2 px; bit 31 = levy pixel) */
-    { 0x00000000, 0x00000000, 0x00000000, 0x00CCC000, 0x00CCC000, 0x00CCC000, 0x07FFF800, 0x0FFFFC00, 0x0C000C00, 0x0C000C00,
-      0x0C7F8C00, 0x0C7F8C00, 0x0C618C00, 0x0C618C00, 0x0C7F8C00, 0x0C7F8C00, 0x0C000C00, 0x0C000C00, 0x0FFFFC00, 0x07FFF800,
-      0x00CCC000, 0x00CCC000, 0x00CCC000, 0x00CCC000, 0x00000000, 0x00000000 },   /* Mode */
-    { 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x1FFFFE00, 0x3FFFFF00, 0x30000300, 0x30000300, 0x30000300, 0x3007E300,
-      0x3003E300, 0x3103E300, 0x318FE300, 0x31DC6300, 0x31F82300, 0x31F00300, 0x33F80300, 0x31000300, 0x30000300, 0x30000300,
-      0x3FFFFF00, 0x1FFFFE00, 0x00000000, 0x00000000, 0x00000000, 0x00000000 },   /* Resolution */
-    { 0x00000000, 0x00000000, 0x00000000, 0x1FFFFE00, 0x3FFFFF00, 0x30000300, 0x3FFFFF00, 0x3FFFFF00, 0x3FFFFF00, 0x30000300,
-      0x30000300, 0x30000300, 0x30000300, 0x30000300, 0x30000300, 0x30000300, 0x30000300, 0x3FFFFF00, 0x3FFFFF00, 0x3FFFFF00,
-      0x30000300, 0x3FFFFF00, 0x1FFFFE00, 0x00000000, 0x00000000, 0x00000000 },   /* Aspect */
-    { 0x00000000, 0x003F0000, 0x01FFE000, 0x03D8F000, 0x07103800, 0x0C300C00, 0x18200600, 0x38600700, 0x385FFF00, 0x3CFFC300,
-      0x6EF1E180, 0x67E0E180, 0x67C0F180, 0x63C07980, 0x61E0F980, 0x61E1FD80, 0x30F3EF00, 0x3FFF4700, 0x3FFEC700, 0x18008600,
-      0x0C018C00, 0x07013800, 0x03C3F000, 0x01FFE000, 0x003F0000, 0x00000000 },   /* Aperture */
-    { 0x00000000, 0x003F0000, 0x01FFE000, 0x03C0F000, 0x07073800, 0x0C07CC00, 0x1807E600, 0x3807F700, 0x3007FB00, 0x3007FB00,
-      0x6007FD80, 0x6007FD80, 0x6007FD80, 0x6007FD80, 0x6007FD80, 0x6007FD80, 0x3007FB00, 0x3007FB00, 0x3807F700, 0x1807E600,
-      0x0C07CC00, 0x07073800, 0x03C0F000, 0x01FFE000, 0x003F0000, 0x00000000 },   /* Shutter */
-    { 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x7C7E3E00, 0x7C7E7F00, 0x1860C180,
-      0x1860C180, 0x1860C180, 0x1860C180, 0x187FC180, 0x187FC180, 0x1803C180, 0x18FFC180, 0x18FF7F00, 0x7C003E00, 0x7C000000,
-      0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000 },   /* ISO */
-    { 0x00000000, 0x000C0000, 0x000C0000, 0x000C0000, 0x040C0000, 0x0E0C0800, 0x07001C00, 0x02007000, 0x001E2000, 0x003F0000,
-      0x00618000, 0x00C0C000, 0x7CC0C000, 0x7CC0CF80, 0x00C0CF80, 0x00618000, 0x003F0000, 0x011E0000, 0x03801000, 0x03003800,
-      0x07061C00, 0x02060E00, 0x00060400, 0x00060000, 0x00060000, 0x00000000 },   /* WB */
-    { 0x00000000, 0x00000000, 0x0FFFFC00, 0x1FFFFE00, 0x30000300, 0x37FFFB00, 0x37FFFB00, 0x37FFFB00, 0x30000300, 0x30000300,
-      0x37FFFB00, 0x37FFFB00, 0x37FFFB00, 0x30000300, 0x30000300, 0x30000300, 0x37FFFB00, 0x37FFFB00, 0x30000300, 0x30000300,
-      0x30000300, 0x30000300, 0x1FFFFE00, 0x0FFFFC00, 0x00000000, 0x00000000 },   /* Dual ISO */
-    { 0x00000000, 0x00000000, 0x00000000, 0x00003C00, 0x00003C00, 0x00003C00, 0x00003C00, 0x00003C00, 0x0007BC00, 0x0007BC00,
-      0x0007BC00, 0x0007BC00, 0x00E7BC00, 0x00E7BC00, 0x00E7BC00, 0x00E7BC00, 0x1CE7BC00, 0x1CE7BC00, 0x1CE7BC00, 0x1CE7BC00,
-      0x1CE7BC00, 0x1CE7BC00, 0x1CE7BC00, 0x7FFFFF80, 0x7FFFFF80, 0x00000000 },   /* Bit depth */
-    { 0x00000000, 0x00000000, 0x00000000, 0x00040000, 0x001F0000, 0x0071C000, 0x00C06000, 0x03001800, 0x0E000E00, 0x38000380,
-      0x0E000E00, 0x03001800, 0x00C06000, 0x2071C080, 0x381F0380, 0x0E040E00, 0x03001800, 0x20C06080, 0x3871C380, 0x0E1F0E00,
-      0x03041800, 0x00C06000, 0x0071C000, 0x001F0000, 0x00040000, 0x00000000 },   /* Global Draw */
-    { 0x00000000, 0x00000000, 0x00000000, 0x1FFFFE00, 0x3FFFFF00, 0x30000300, 0x39CE3B00, 0x339C7300, 0x3738E700, 0x3E71CF00,
-      0x3CE39F00, 0x39C73B00, 0x338E7300, 0x331C6300, 0x3738E700, 0x3E71CF00, 0x3CE39F00, 0x39C73B00, 0x338E7300, 0x371CE700,
-      0x30000300, 0x3FFFFF00, 0x1FFFFE00, 0x00000000, 0x00000000, 0x00000000 },   /* Zebras */
-    { 0x00000000, 0x00007F00, 0x3F807F80, 0x3F800180, 0x30000180, 0x30000180, 0x30000180, 0x30000180, 0x30000180, 0x001E0000,
-      0x003F0000, 0x00738000, 0x006D8000, 0x006D8000, 0x00738000, 0x003F0000, 0x001E0000, 0x60000300, 0x60000300, 0x60000300,
-      0x60000300, 0x60000300, 0x60007F00, 0x7F807F00, 0x3F800000, 0x00000000 },   /* Focus peak */
-    { 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x3FFFFF00, 0x7FFFFF80, 0x60000180, 0x7F518180,
-      0x7F298180, 0x7F518180, 0x7F298180, 0x7F518180, 0x7F298180, 0x7F518180, 0x7F298180, 0x60000180, 0x7FFFFF80, 0x3FFFFF00,
-      0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000 },   /* False color */
-    { 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00080000, 0x000C0000, 0x000C0000, 0x001E0000, 0x001E0000,
-      0x001F0000, 0x011F0000, 0x019F8000, 0x03BF8000, 0x03FF8000, 0x07FFC000, 0x07FFC000, 0x0FFFE000, 0x0FFFF800, 0x0FFFFC00,
-      0x1FFFFE00, 0x1FFFFF00, 0x3FFFFF80, 0x7FFFFF80, 0x7FFFFF80, 0x00000000 },   /* Histogram */
-    { 0x00000000, 0x00000000, 0x00000000, 0x1FFFFE00, 0x3FFFFF00, 0x30408300, 0x30408300, 0x30408300, 0x30408300, 0x30408300,
-      0x3FFFFF00, 0x30408300, 0x30408300, 0x30408300, 0x30408300, 0x30408300, 0x3FFFFF00, 0x30408300, 0x30408300, 0x30408300,
-      0x30408300, 0x3FFFFF00, 0x1FFFFE00, 0x00000000, 0x00000000, 0x00000000 },   /* Cropmarks */
+enum { QI_MODE, QI_RES, QI_AR, QI_FR, QI_AV, QI_TV, QI_ISO, QI_WB, QI_DISO, QI_BITS, QI_GD, QI_ZEB, QI_PEAK, QI_FC, QI_HIST, QI_CROP, QI_N };   /* QM4: + LV overlaye; QM5: + Histogram, Cropmarks */
+static const char * const qi_name[QI_N] = { "Mode", "Resolution", "Aspect", "Frame rate", "Aperture", "Shutter", "ISO", "WB", "Dual ISO", "Bit depth", "Global Draw", "Zebras", "Focus peak", "False color", "Histogram", "Cropmarks" };
+#define QIC 24   /* QM6: ikony 24×24 (16 polozek ⇒ bunka 28 px), cary 2 px, generuje research_2026_11_02_qm1/qm_icons.py 24 — zadny soubor na karte */
+static const uint32_t qm_ico[QI_N][QIC] = {   /* QM6: generovano qm_icons.py 24 (24x24, cary 2 px; bit 31 = levy pixel) */
+    { 0x00000000, 0x00000000, 0x01998000, 0x01998000, 0x01998000, 0x01998000, 0x07FFE000, 0x0FFFF000, 0x0C003000, 0x0C003000,
+      0x0CFF3000, 0x0CFF3000, 0x0CC33000, 0x0CFF3000, 0x0CFF3000, 0x0C003000, 0x0C003000, 0x0FFFF000, 0x07FFE000, 0x01998000,
+      0x01998000, 0x01998000, 0x00000000, 0x00000000 },   /* Mode */
+    { 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x1FFFFC00, 0x3FFFFE00, 0x30000600, 0x30000600, 0x300FC600, 0x3007C600,
+      0x3207C600, 0x331FC600, 0x33B8C600, 0x33F04600, 0x33E00600, 0x37F00600, 0x32000600, 0x30000600, 0x3FFFFE00, 0x1FFFFC00,
+      0x00000000, 0x00000000, 0x00000000, 0x00000000 },   /* Resolution */
+    { 0x00000000, 0x00000000, 0x00000000, 0x1FFFFC00, 0x3FFFFE00, 0x30000600, 0x3FFFF600, 0x3FFFF600, 0x30000600, 0x30000600,
+      0x30000600, 0x30000600, 0x30000600, 0x30000600, 0x30000600, 0x3FFFF600, 0x3FFFF600, 0x3FFFF600, 0x30000600, 0x3FFFFE00,
+      0x1FFFFC00, 0x00000000, 0x00000000, 0x00000000 },   /* Aspect */
+    { 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x1FFFFC00, 0x3FFFFE00, 0x30000600, 0x32080600, 0x330C0600, 0x338E0600,
+      0x33CF8600, 0x33EFC600, 0x33FFE600, 0x33EF8600, 0x338F0600, 0x330C0600, 0x32080600, 0x30000600, 0x3FFFFE00, 0x1FFFFC00,
+      0x00000000, 0x00000000, 0x00000000, 0x00000000 },   /* Frame rate */
+    { 0x00000000, 0x007E0000, 0x01FF8000, 0x07B1E000, 0x0E607000, 0x1C603800, 0x38C01C00, 0x38FFFC00, 0x39FF8C00, 0x6DE3C600,
+      0x6FC3C600, 0x6781E600, 0x6781F600, 0x63C3F600, 0x63C7FE00, 0x31FF9C00, 0x3FFD8C00, 0x18031E00, 0x1C033C00, 0x0E067000,
+      0x0787E000, 0x01FF8000, 0x007E0000, 0x00000000 },   /* Aperture */
+    { 0x00000000, 0x007E0000, 0x01FF8000, 0x0781E000, 0x0E0E7000, 0x1C0F3800, 0x180FD800, 0x300FCC00, 0x300FEC00, 0x600FF600,
+      0x600FF600, 0x600FF600, 0x600FF600, 0x600FF600, 0x600FF600, 0x300FEC00, 0x300FCC00, 0x180FD800, 0x1C0F3800, 0x0E0E7000,
+      0x0781E000, 0x01FF8000, 0x007E0000, 0x00000000 },   /* Shutter */
+    { 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x7CFCFC00, 0x7CFDFE00, 0x18C18600, 0x18C18600,
+      0x18C18600, 0x18C18600, 0x18FF8600, 0x18FF8600, 0x18078600, 0x19FF8600, 0x19FFFE00, 0x7C00FC00, 0x7C000000, 0x00000000,
+      0x00000000, 0x00000000, 0x00000000, 0x00000000 },   /* ISO */
+    { 0x00000000, 0x00180000, 0x00180000, 0x08180000, 0x1C182000, 0x0E007000, 0x07006000, 0x023CE000, 0x007E4000, 0x00C30000,
+      0x01818000, 0x79818000, 0x79819E00, 0x01819E00, 0x00C30000, 0x007E0000, 0x013C0000, 0x03802000, 0x0E007000, 0x040C3800,
+      0x000C1000, 0x000C0000, 0x000C0000, 0x00000000 },   /* WB */
+    { 0x00000000, 0x00000000, 0x1FFFFC00, 0x3FFFFE00, 0x30000600, 0x37FFE600, 0x37FFE600, 0x30000600, 0x30000600, 0x30000600,
+      0x37FFE600, 0x37FFE600, 0x30000600, 0x30000600, 0x37FFE600, 0x37FFE600, 0x37FFE600, 0x30000600, 0x30000600, 0x30000600,
+      0x30000600, 0x3FFFFE00, 0x1FFFFC00, 0x00000000 },   /* Dual ISO */
+    { 0x00000000, 0x00000000, 0x00000000, 0x00007000, 0x00007000, 0x00007000, 0x00007000, 0x000E7000, 0x000E7000, 0x000E7000,
+      0x000E7000, 0x01EE7000, 0x01EE7000, 0x01EE7000, 0x01EE7000, 0x3DEE7000, 0x3DEE7000, 0x3DEE7000, 0x3DEE7000, 0x3DEE7000,
+      0x3DEE7000, 0x00000000, 0x7FFFFE00, 0x7FFFFE00 },   /* Bit depth */
+    { 0x00000000, 0x00000000, 0x00080000, 0x003E0000, 0x00770000, 0x01E3C000, 0x0780F000, 0x0E003800, 0x3C001E00, 0x0E003800,
+      0x0780F000, 0x01E3C000, 0x10770400, 0x3C3E1E00, 0x0E083800, 0x0780F000, 0x11E3C400, 0x3C771E00, 0x0E3E3800, 0x0788F000,
+      0x01E3C000, 0x00770000, 0x003E0000, 0x00080000 },   /* Global Draw */
+    { 0x00000000, 0x00000000, 0x00000000, 0x1FFFFC00, 0x3FFFFE00, 0x30000600, 0x3B9CE600, 0x3739C600, 0x3E739600, 0x3CE73600,
+      0x39CE7600, 0x339CE600, 0x3739C600, 0x3E739600, 0x3CE73600, 0x39CE7600, 0x339CE600, 0x3739C600, 0x3E739600, 0x3FFFFE00,
+      0x1FFFFC00, 0x00000000, 0x00000000, 0x00000000 },   /* Zebras */
+    { 0x00000000, 0x0000FE00, 0x3F00FF00, 0x3F000300, 0x30000300, 0x30000300, 0x30000300, 0x30000300, 0x003C0000, 0x007E0000,
+      0x00E70000, 0x00DB0000, 0x00DB0000, 0x00E70000, 0x007E0000, 0x003C0000, 0x60000600, 0x60000600, 0x60000600, 0x60000600,
+      0x60000600, 0x6000FE00, 0x7F00FE00, 0x3F000000 },   /* Focus peak */
+    { 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x3FFFFC00, 0x7FFFFE00, 0x7EA30600, 0x7E530600,
+      0x7EA30600, 0x7E530600, 0x7EA30600, 0x7E530600, 0x7EA30600, 0x7E530600, 0x60000600, 0x7FFFFE00, 0x3FFFFC00, 0x00000000,
+      0x00000000, 0x00000000, 0x00000000, 0x00000000 },   /* False color */
+    { 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00100000, 0x00180000, 0x00180000, 0x003C0000, 0x003E0000,
+      0x023E0000, 0x033F0000, 0x077F0000, 0x07FF0000, 0x07FF8000, 0x07FF8000, 0x0FFFC000, 0x0FFFE000, 0x1FFFF000, 0x1FFFF800,
+      0x3FFFFE00, 0x00000000, 0x7FFFFE00, 0x7FFFFE00 },   /* Histogram */
+    { 0x00000000, 0x00000000, 0x00000000, 0x1FFFFC00, 0x3FFFFE00, 0x30810600, 0x30810600, 0x30810600, 0x30810600, 0x3FFFFE00,
+      0x30810600, 0x30810600, 0x30810600, 0x30810600, 0x3FFFFE00, 0x30810600, 0x30810600, 0x30810600, 0x30810600, 0x3FFFFE00,
+      0x1FFFFC00, 0x00000000, 0x00000000, 0x00000000 },   /* Cropmarks */
 };
 enum { QK_RATE = 1, QK_UP, QK_DOWN, QK_LEFT, QK_RIGHT, QK_SET, QK_MENU, QK_PLAY, QK_Q, QK_INFO };
 enum { QC_RATE, QC_MENU, QC_PLAY, QC_Q, QC_INFO, QC_REC, QC_LOST, QC_MODE, QC_CFG, QC_N };   /* duvod zavreni (log) */
@@ -190,7 +197,7 @@ static void qm_log(const char *what);
 
 #define QM_PADX 6
 #define QM_GAP  4
-#define QM_CELL 30               /* QM5: bunka sloupce = vyska horniho pruhu (ikonka 26 px + 2 px okraj); 15 polozek ⇒ y 2–452 */
+#define QM_CELL 28               /* QM6: bunka sloupce = vyska horniho pruhu (ikonka 24 px + 2 px okraj); 16 polozek ⇒ y 2–450 */
 #define QL_MAX  80               /* QM4: cele seznamy (WB 72 hodnot) */
 static char qm_lab[QL_MAX][20];
 static int qm_ln = 0, qm_lsel = -1, qm_lact = -1;      /* pocet hodnot / vybrana (nepotvrzena) / aktualni */
@@ -200,6 +207,7 @@ static int qm_ln = 0, qm_lsel = -1, qm_lact = -1;      /* pocet hodnot / vybrana
 static int qr_n = 0, qr_m[QR_MAX], qr_w[QR_MAX];
 static char qr_res[QR_MAX][8], qr_ar[QR_MAX][10];
 static int qm_prow = -1, qm_arow = -1;                 /* nepotvrzeny / bezici (config) radek */
+static int qm_pfk = -1, qm_fps_want = 0;               /* QM6: nepotvrzena volba Frame rate (crop_qm_fps; -1 = config beze zmeny) / fps×1000 zvolene userem (0 = zadne) */
 static char qm_want_ar[10] = "";                       /* naposledy zvoleny pomer (jako cm_want v Crop mood: pruchod rozlisenim bez nej ho neztrati) */
 static const int qm_modes[3] = { 3, 1, 2 };            /* poradi jako menu Crop mood: 1x1, 1x3, 3x3 */
 static const char * const qm_mode_lab[4] = { "OFF", "1x3", "3x3", "1x1" };
@@ -222,7 +230,7 @@ static int qm_y0(void)
     if (get_global_draw()) { const int t = get_ml_topbar_pos(); if (t >= 0 && t < 40) return t + 34; }
     return 2;   /* QM4: horni pruh y 2–36 (3.3K 16:9 obraz od y 40) */
 }
-static int qm_api(void) { return &crop_qm_count && &crop_qm_name && &crop_qm_get && &crop_qm_set && &crop_qm_mode && &crop_qm_modrow; }
+static int qm_api(void) { return &crop_qm_count && &crop_qm_name && &crop_qm_get && &crop_qm_set && &crop_qm_mode && &crop_qm_modrow && &crop_qm_fps && &crop_qm_fpscur && &crop_qm_set2 && &crop_qm_dims; }
 static int qm_mn(void) { return qm_api() ? crop_qm_count() : 0; }
 static int qm_resw(const char *r)   /* „5.7K“ ⇒ 57, „3K“ ⇒ 30, „UHD“ ⇒ 38, „1080p“ ⇒ 19 (razeni rozliseni od nejsirsiho jako menu) */
 {
@@ -283,11 +291,25 @@ static int qm_mode_ok(int m) { for (int i = 0; i < qr_n; i++) if (qr_m[i] == m) 
 static int qm_pend(int it)   /* polozka ma nepotvrzenou zmenu (jen Mode / Resolution / Aspect) */
 {
     if (qm_prow < 0 || qm_prow >= qr_n) return 0;
+    if (it == QI_FR) return qm_pfk >= 0 && qm_pfk != crop_qm_fpscur(qm_prow);   /* QM6 */
     if (qm_arow < 0 || qm_arow >= qr_n) return it == QI_MODE || it == QI_RES || it == QI_AR;
     if (it == QI_MODE) return qr_m[qm_prow] != qr_m[qm_arow];
     if (it == QI_RES) return qr_m[qm_prow] != qr_m[qm_arow] || strcmp(qr_res[qm_prow], qr_res[qm_arow]);
     if (it == QI_AR) return qm_prow != qm_arow;
     return 0;
+}
+static void qm_fps_lab(int f, char *t, int n)   /* fps×1000 ⇒ „23.976“ / „25“ / „7.4“ */
+{
+    if (f % 1000 == 0) { snprintf(t, n, "%d", f / 1000); return; }
+    int fr = f % 1000, dg = 3; while (dg > 1 && fr % 10 == 0) { fr /= 10; dg--; }
+    snprintf(t, n, dg == 3 ? "%d.%03d" : dg == 2 ? "%d.%02d" : "%d.%d", f / 1000, fr);
+}
+static void qm_pfk_fix(void)   /* QM6: po zmene radku: volba usera, kdyz ji radek ma, jinak config pro radek */
+{
+    if (!qm_api() || qm_prow < 0) { qm_pfk = -1; return; }
+    const int n = crop_qm_fps(qm_prow, -1);
+    if (qm_fps_want) for (int k = 0; k < n; k++) if (crop_qm_fps(qm_prow, k) == qm_fps_want) { qm_pfk = k; return; }
+    qm_pfk = crop_qm_fpscur(qm_prow);
 }
 static int qm_bits_ui(void)
 {
@@ -389,6 +411,13 @@ static void qm_labels(void)
                 qm_lab_add(qr_ar[ix[j]]);
             }
         }
+        return; }
+    case QI_FR: {   /* QM6: volby podle nepotvrzeneho Mode / Resolution / Aspect (crop_qm_fps) */
+        if (!qm_api() || qm_prow < 0) { qm_lab_add("no crop_rec"); return; }
+        const int n = crop_qm_fps(qm_prow, -1);
+        for (int k = 0; k < n; k++) { qm_fps_lab(crop_qm_fps(qm_prow, k), t, sizeof(t)); qm_lab_add(t); }
+        qm_lact = (qm_prow == qm_arow) ? crop_qm_fpscur(qm_arow) : -1;
+        qm_lsel = qm_pfk;
         return; }
     case QI_AV: {   /* QM4: CELY seznam (driv okno ±3 kolem aktualni ⇒ u kraje rozsahu 3 hodnoty, pri ▶ pribyvaly) */
         const int a = lens_info.raw_aperture;
@@ -527,7 +556,7 @@ static void qm_erase(void)   /* smazat nase obdelniky (jen kdyz BMP nedrzi cizi 
         bmp_fill(COLOR_EMPTY, 0, qm_ybd, 720, qm_hbd);
     )
 }
-static int qm_any_pend(void) { return qm_pend(QI_MODE) || qm_pend(QI_RES) || qm_pend(QI_AR); }
+static int qm_any_pend(void) { return qm_pend(QI_MODE) || qm_pend(QI_RES) || qm_pend(QI_AR) || qm_pend(QI_FR); }
 static void qm_draw_body(int y0, int s, int yb, int hb);
 static void qm_draw(void)
 {
@@ -563,6 +592,14 @@ static void qm_draw_body(int y0, int s, int yb, int hb)   /* pod BMP_LOCK (qm_dr
     bmp_fill(COLOR_GRAY(30), 0, yb, 720, 1);
     const int fy = yb + 2;
     bmp_printf(FONT(FONT_MED, qm_pend(qm_item) ? COLOR_YELLOW : COLOR_WHITE, COLOR_TRANSPARENT_BLACK), 8, fy, "%s", qi_name[qm_item]);
+    if (qm_item <= QI_FR && qm_api() && qm_prow >= 0) {   /* QM6: vysledny zaznam (nepotvrzene) kombinace dole uprostred */
+        int w = 0, h = 0, sq = 1; char ft[12], ct[48];
+        const int f = crop_qm_dims(qm_prow, qm_pfk, &w, &h, &sq);
+        qm_fps_lab(f, ft, sizeof(ft));
+        if (sq > 1) snprintf(ct, sizeof(ct), "%dx%d -> %dx%d  %s", w, h, w * sq, h, ft); else snprintf(ct, sizeof(ct), "%dx%d  %s", w, h, ft);
+        const int fc = FONT(FONT_MED, qm_any_pend() ? COLOR_YELLOW : COLOR_WHITE, COLOR_TRANSPARENT_BLACK);
+        bmp_printf(fc, 360 - bmp_string_width(fc, ct) / 2, fy, "%s", ct);
+    }
     int x = 712;
     if (qm_any_pend()) {
         const int f = FONT(FONT_MED, COLOR_YELLOW, COLOR_TRANSPARENT_BLACK);
@@ -616,9 +653,23 @@ static void qm_try_open(void)
     qm_prow = qm_arow >= 0 ? qm_arow : (qm_api() ? crop_qm_modrow(1) : -1);   /* Crop mood OFF ⇒ nabidnout ulozeny 1x3 */
     if (qm_prow >= qr_n) qm_prow = qr_n ? 0 : -1;
     if (qm_prow >= 0) snprintf(qm_want_ar, sizeof(qm_want_ar), "%s", qr_ar[qm_prow]);
+    qm_fps_want = 0; qm_pfk_fix();   /* QM6 */
     qm_sig_last = qm_sig();
 }
-static void qm_pick(int d)   /* ◀▶ na Mode / Resolution / Aspect: jen vyber (zlute), config a LV beze zmeny do SET */
+static void qm_pick2(int d);
+static void qm_pick(int d)   /* QM6: obal — po zmene radku prepocitat nepotvrzenou volbu Frame rate */
+{
+    if (qm_item == QI_FR) {
+        const int n = qm_api() && qm_prow >= 0 ? crop_qm_fps(qm_prow, -1) : 0;
+        if (n < 2) return;
+        qm_pfk = ((qm_pfk < 0 ? 0 : qm_pfk) + d + n) % n;
+        qm_fps_want = crop_qm_fps(qm_prow, qm_pfk);
+        return;
+    }
+    qm_pick2(d);
+    qm_pfk_fix();
+}
+static void qm_pick2(int d)   /* ◀▶ na Mode / Resolution / Aspect: jen vyber (zlute), config a LV beze zmeny do SET */
 {
     if (qm_prow < 0 || qm_prow >= qr_n) return;
     int ix[QL_MAX], n, k;
@@ -654,7 +705,7 @@ static void qm_pick(int d)   /* ◀▶ na Mode / Resolution / Aspect: jen vyber 
 static void qm_value(int d)   /* ◀▶: Mode/Res/Aspect jen vyber, ostatni aplikuje hned (props jen tady v uloze, pravidlo 4) */
 {
     switch (qm_item) {
-        case QI_MODE: case QI_RES: case QI_AR: qm_pick(d); break;
+        case QI_MODE: case QI_RES: case QI_AR: case QI_FR: qm_pick(d); break;
         case QI_AV:   aperture_toggle((void*)-1, d); break;   /* bez elektronickeho objektivu se vrati hned (lens_exists / raw_aperture 0) */
         case QI_TV:   shutter_toggle((void*)-1, d); break;
         case QI_ISO:  qm_iso_step(d); break;
@@ -669,10 +720,10 @@ static void qm_apply(void)   /* SET: nepotvrzeny Mode/Resolution/Aspect ⇒ crop
 {
     if (!qm_api() || qm_prow < 0) return;
     qm_arow = crop_qm_get();
-    if (qm_prow == qm_arow) { qm_nset0++; return; }
+    if (qm_prow == qm_arow && !qm_pend(QI_FR)) { qm_nset0++; return; }
     qm_nset++;
     const uint32_t t0 = (uint32_t)get_ms_clock();
-    const int r = crop_qm_set(qm_prow);
+    const int r = crop_qm_set2(qm_prow, qm_pfk);   /* QM6: radek + Frame rate jednim restartem */
     qm_last_row = qm_prow; qm_last_ret = r; qm_last_ms = (int)((uint32_t)get_ms_clock() - t0);
     if (r > 0) qm_napply++; else if (r == 0) qm_napply0++; else qm_napplyerr++;
     if (r >= 0) { qm_cfg_dirty = 1; qm_cfg_t = (uint32_t)get_ms_clock(); }   /* QM2: config Crop mood + mlv_lite zmenen ⇒ ulozit (ui_qm_cfg_tick) */
@@ -747,16 +798,16 @@ static void qm_log(const char *what)
     if (!lf || !lf->fio_ok() || !(&lvfix_dbgkit && lvfix_dbgkit)) return;   /* pravidlo 2: jen pres branu lvfix (ne za REC, ne po vypinaci), jen s debug kitem */
     const int fon = lf->fire_on(), hl = lf->healthy();
     int n = snprintf(b, sizeof(b), "qm1 %s | %s | polozek %d presetu %d test %d | otevreni %d odmitnuto %d spolknuto %d fronta plna %d"
-                     " | zavreni rate/menu/play/q/info/rec/lost/mode/cfg %d/%d/%d/%d/%d/%d/%d/%d/%d | zmeny Mode/Res/AR/Av/Tv/ISO/WB/DISO/Bits/GD/Zeb/Peak/FC/Hist/Crop %d/%d/%d/%d/%d/%d/%d/%d/%d/%d/%d/%d/%d/%d/%d"
+                     " | zavreni rate/menu/play/q/info/rec/lost/mode/cfg %d/%d/%d/%d/%d/%d/%d/%d/%d | zmeny Mode/Res/AR/FR/Av/Tv/ISO/WB/DISO/Bits/GD/Zeb/Peak/FC/Hist/Crop %d/%d/%d/%d/%d/%d/%d/%d/%d/%d/%d/%d/%d/%d/%d/%d"
                      " | SET %d stejny %d aplikace %d bez restartu %d nelze %d posl radek %d ret %d %d ms crop %d/%d ms | config ulozeni %d (%d ms) odlozeno %d ceka %d autosave %d"
-                     " | kresleni %d smazano %d kryt %d | stav polozka %d radek %d vyber %d av %d iso %d shut %d kelvin %d wb %d diso %d bits %d fire %d zdravy %d zoom %d | t %d ms\n",
+                     " | kresleni %d smazano %d kryt %d | stav polozka %d radek %d vyber %d fps %d av %d iso %d shut %d kelvin %d wb %d diso %d bits %d fire %d zdravy %d zoom %d | t %d ms\n",
                      UI_BUILD, what, QI_N, qm_mn(), &crop_qm_info ? crop_qm_info(2) : -1, qm_nopen, (int)qm_nrej, (int)qm_nkey, (int)qm_nqdrop,
                      qm_nclose[QC_RATE], qm_nclose[QC_MENU], qm_nclose[QC_PLAY], qm_nclose[QC_Q], qm_nclose[QC_INFO], qm_nclose[QC_REC], qm_nclose[QC_LOST], qm_nclose[QC_MODE], qm_nclose[QC_CFG],
-                     qm_nchg[QI_MODE], qm_nchg[QI_RES], qm_nchg[QI_AR], qm_nchg[QI_AV], qm_nchg[QI_TV], qm_nchg[QI_ISO], qm_nchg[QI_WB], qm_nchg[QI_DISO], qm_nchg[QI_BITS], qm_nchg[QI_GD], qm_nchg[QI_ZEB], qm_nchg[QI_PEAK], qm_nchg[QI_FC], qm_nchg[QI_HIST], qm_nchg[QI_CROP],
+                     qm_nchg[QI_MODE], qm_nchg[QI_RES], qm_nchg[QI_AR], qm_nchg[QI_FR], qm_nchg[QI_AV], qm_nchg[QI_TV], qm_nchg[QI_ISO], qm_nchg[QI_WB], qm_nchg[QI_DISO], qm_nchg[QI_BITS], qm_nchg[QI_GD], qm_nchg[QI_ZEB], qm_nchg[QI_PEAK], qm_nchg[QI_FC], qm_nchg[QI_HIST], qm_nchg[QI_CROP],
                      qm_nset, qm_nset0, qm_napply, qm_napply0, qm_napplyerr, qm_last_row, qm_last_ret, qm_last_ms,
                      &crop_qm_info ? crop_qm_info(0) : -1, &crop_qm_info ? crop_qm_info(1) : -1, qm_nsave, qm_save_ms, qm_nsave_skip, qm_cfg_dirty, config_autosave,
                      qm_ndraw, qm_nerase, qm_ncov,
-                     qm_item, qm_api() ? crop_qm_get() : -2, qm_prow, (int)lens_info.raw_aperture, (int)lens_info.raw_iso, (int)lens_info.raw_shutter, (int)lens_info.kelvin, (int)lens_info.wb_mode,
+                     qm_item, qm_api() ? crop_qm_get() : -2, qm_prow, qm_pfk, (int)lens_info.raw_aperture, (int)lens_info.raw_iso, (int)lens_info.raw_shutter, (int)lens_info.kelvin, (int)lens_info.wb_mode,
                      &crop_qm_diso ? crop_qm_diso(-1) : -2, qm_bits_ui(), fon, hl, (int)lv_dispsize, (int)get_ms_clock());
     if (n > (int)sizeof(b) - 1) n = sizeof(b) - 1;
     FILE *f = FIO_CreateFileOrAppend("ML/LOGS/UI.TXT");
