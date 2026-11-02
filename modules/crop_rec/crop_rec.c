@@ -5355,7 +5355,7 @@ int crop_qm_dims(int i, int k, int *w, int *h, int *sq)
     if (m == 3) { *w = cm_p11t[p].w; *h = cm_p11t[p].h; return f; }
     if (m == 2) { const int hr = cm_frt[cm_fr_row(f == 25000 ? 2 : 0)].h; *w = 1920; *h = (p == 1 && hr > 1080) ? 1080 : hr; return f; }
     const int r = cm_p13[p].ar;
-    if (f == 25000) { *w = cm_57w25[r & 3]; *h = cm_57h25[r & 3]; }   /* 25x (dnes nedosazitelne, p25_cap 1x3 = 0) — jako cm_13w pri P25_13X */
+    if (f == 25000 && r < 4) { *w = cm_57w25[r]; *h = cm_57h25[r]; }   /* 25x (dnes nedosazitelne, p25_cap 1x3 = 0); 13X orezy 4..6 25p nemaji */
     else { *w = cm_13w(r); *h = cm_13h(r); }                          /* 23.976: cm_13w / cm_13h (crop_p25_req ≠ P25_13X, dokud je 1x3 25p VYP) ⇒ nove presety cm_p13 / cm_57w samy */
     return f;
 }
