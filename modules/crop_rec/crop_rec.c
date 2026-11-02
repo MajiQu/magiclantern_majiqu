@@ -3750,6 +3750,7 @@ static const char * cm_33ar(void) { return cm_p33 == 1 ? "16:9" : "3:2"; }
  * orizne nahled na radky zaznamu (memory research_2026_11_02_3x3crop/R1_SYNTEZA.md); bez lvfix (LV fix OFF, HDMI / AV) Canon pruhy jen podle ui.cbars.
  * Prehravac (cm_play_ovr) ne. Nahrazuje UI2 crop_mood_canon169 (Canon pruhy ponechane = „simulovany“ orez, user odmitl). */
 int crop_mood_c169(void) { return cm_mode == 2 && cm_p33 == 1 && !cm_play_ovr && !cm_fr_req()->dev; }
+static int cm_c169_cfg(void) { return cm_mode == 2 && cm_p33 == 1 && !cm_fr_cfg()->dev; }   /* C169 podle konfigurace (bez prepisu prehravace) — dotaz PX5 na navrat */
 static int cm_3x3_idx(void) { const cm_fr_t * r = cm_fr_cfg(); return (cm_mode == 2 && r->a && !cm_hfr_off() && cm_fr_ok(r)) ? CM_HFR_IDX : 0; }   /* preset 3x3 z configu (bez prepisu prehravace) */
 static int cm_3x3_t2idx(void) { const cm_fr_t * r = cm_fr_req(); return (r->a && !cm_hfr_off() && cm_fr_ok(r)) ? CM_HFR_IDX : 0; }   /* HFR60: preset T2 prepisu 3x3 s radkem */
 /* export (weak) pro lvfix (SK_MODE, KONFIG, LVR) a lvplay (lv_mode_of). cfg 0 = fps×1000 radku, na ktery crop_rec cili (preset 14 vybran; 0 = nativ / fps Canonu);
@@ -4540,6 +4541,7 @@ extern int menu_active_but_hidden();
 /* CM23: pomer, se kterym bezi zive LV (zmena pomeru v 1x3 = taky restart, at mlv_lite ukaze spravne rozliseni) */
 static int cm_lv_ratios = -1;
 static int cm_p33_lv = -1;   /* UI2: pomer 3x3 (cm_p33), se kterym bezi zive LV */
+static int cm_c169_lv = -1;  /* C169: crop_mood_c169(), se kterym bezi zive LV — prepis prehravace (3x3 16:9 ⇄ nativ 3:2) = restart, at EEKO prevezme / pusti orez */
 static int cm_change_pending(void)
 {
     if (!is_5D3 || !lv || RECORDING || !is_movie_mode()) return 0;
@@ -4548,6 +4550,7 @@ static int cm_change_pending(void)
         || ((active == CROP_PRESET_33K || active == CROP_PRESET_CENTER_Z) && cm_x5_pend())   /* X0: + varianta cteni CENTER_Z */
         || (active == CROP_PRESET_mv1080_mv720p && CROP_PRESET_MENU == active && cm_fr_run != cm_fr_req())
         || (active == CROP_PRESET_FULLRES_LV && CROP_PRESET_MENU == active && crop_og_b6014 != cm_og_brun())   /* OG3: 5.8K Frame rate 7.4 / 6 / 5 = jen casovac B ⇒ restart */
+        || (cm_c169_lv >= 0 && crop_mood_c169() != cm_c169_lv)   /* C169: prehravac galerie / klip 3:2 (cm_play_ovr) a navrat; jen stav crop_rec, ne uspech lvfix (bez smycky restartu) */
         || (cm_mode == 2 && !cm_play_ovr && cm_p33_lv >= 0 && cm_p33 != cm_p33_lv);   /* UI2 / C169: 3:2 ↔ 16:9 ⇒ zoom bounce ⇒ EEKO prevezme orez nahledu lvfix C169 (cmd2 pri initu) */   /* FPS1: 25 ↔ 40 = stejny preset, jine casovace ⇒ restart */   /* CZ1: + 3.5K Centre ↔ Fast */   /* X5T1; FX193: + orez zaznamu (3K → 2.5K = stejna sada) */
 }
 /* CM23: kurzor ML menu stoji na Crop mood (nebo v jeho podmenu) v zalozce Movie */
@@ -4965,7 +4968,7 @@ static void cm_lv_apply_menu(void)
         info_led_off();
         cm_lv_restarts++;
         lv_dirty = 0;                              /* zadny dalsi zoom bounce po zavreni menu */
-        cm_lv_ratios = ratios; cm_p33_lv = cm_p33;   /* UI2 */
+        cm_lv_ratios = ratios; cm_p33_lv = cm_p33; cm_c169_lv = crop_mood_c169();   /* UI2 */
         if (!cm_quiet) e1_wait(1, 300);            /* mlv_lite: raw_info noveho rezimu (obnova a 250 ms); FX297 E1 vzorky (driv msleep(300)) */
         crop_e1[15] = e1_dt(); crop_e1[0]++;       /* FX297 E1: hotovo ⇒ lvfix vypise */
     }
@@ -5035,6 +5038,7 @@ int crop_mood_play(int mode)   /* PX2: | 0x100 = bez prekryvu (kresli volajici) 
         int r = tgt != active || (active == CROP_PRESET_1x3 && cm_lv_ratios >= 0 && rt != cm_lv_ratios);
         if (!r && cm_mode == 3 && !cm_ogc()) { int w, rec; cm_x5req(op, cm_fr, cm_35p, &w, &rec); r = (w != crop_x5_w || rec != crop_x5_rec); }   /* P5: 1x1 → 1x1 (jina sada / orez zaznamu = restart); OG3: 5.8K bez sady x5 */
         if (!r) r = p25_code(cm_mode, op) != crop_p25;   /* P25: navrat do 25p (prehravac bezi 23.976) = restart */
+        if (!r) r = cm_c169_lv >= 0 && cm_c169_cfg() != cm_c169_lv;   /* C169: navrat z nativu 3:2 (galerie / klip 3:2) do orezu 3x3 16:9 = restart */
         return r;
     }
     if (exitr && !mode) {   /* PX5: navrat po prehravani = TATAZ cesta jako odchod z ML menu se zmenou (CM40): zhasnuty displej, plny
@@ -5098,7 +5102,7 @@ static void cm_lv_apply(int in_menu)   /* CM23: in_menu = potvrzeno SET v otevre
     info_led_off();
     cm_lv_restarts++;
     lv_dirty = 0;                                  /* zadny zoom bounce po restartu */
-    cm_lv_ratios = ratios; cm_p33_lv = cm_p33;     /* CM23; UI2 */
+    cm_lv_ratios = ratios; cm_p33_lv = cm_p33; cm_c169_lv = crop_mood_c169();     /* CM23; UI2 */
     msleep(500);                                   /* at raw_info / mlv_lite vidi novy rezim */
 }
 
@@ -5204,7 +5208,7 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
     if (gui_menu_shown()) cm_menu_was_shown = 1;
     else if (cm_menu_was_shown) { cm_menu_was_shown = 0; cm_lv_apply(0); }   /* CM9 */
     if (cm_confirm) { cm_confirm = 0; if (gui_menu_shown()) cm_lv_apply(1); }   /* CM23 */
-    if (!lv) { cm_lv_ratios = ratios; cm_p33_lv = cm_p33; }   /* CM23: start LV pouzije aktualni pomer; UI2 */
+    if (!lv) { cm_lv_ratios = ratios; cm_p33_lv = cm_p33; cm_c169_lv = crop_mood_c169(); }   /* CM23: start LV pouzije aktualni pomer; UI2 */
     if (!lv && crop_zm) { crop_zm = 0; cm_sync(); }   /* FX178: Canon MENU / PLAY ⇒ konec rezimu zoomu */
     if (!lv) { crop_x5_w = crop_x5_w_req; crop_x5_rec = crop_x5_rec_req; crop_p25 = crop_p25_req; crop_czw = crop_czw_req; }   /* X5T1; FX193 */
     if (cm_exit_ov && gui_menu_shown() && (int)get_ms_clock() - cm_exit_ov > 1000) cm_exit_ov = 0;   /* CM40: menu nezavrel */
@@ -5651,7 +5655,7 @@ static unsigned int crop_rec_init()
     cm_sync();   /* CM4: efektivni hodnoty z configu PRED hooky */
     crop_x5_w = crop_x5_w_req; crop_x5_rec = crop_x5_rec_req; crop_p25 = crop_p25_req; crop_czw = crop_czw_req;   /* FX168 I1: boot do „3.3K full“ — sada uz pri 1. initu x5 (lvfix te2 tick si x5t_w pripravi z req; LV jeste nebezi) */
     crop_lv_target = crop_preset_index;   /* CM19 */
-    cm_lv_ratios = ratios; cm_p33_lv = cm_p33;   /* CM23; UI2 */
+    cm_lv_ratios = ratios; cm_p33_lv = cm_p33; cm_c169_lv = crop_mood_c169();   /* CM23; UI2 */
     is_digic4 = is_camera("DIGIC", "4");
     is_digic5 = is_camera("DIGIC", "5");
     

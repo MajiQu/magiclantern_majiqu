@@ -524,6 +524,14 @@ static int pl_kind_of(ser_mlv_t *m) { return !(pl_inf.vcls & 0x20u) ? LVM_NONE :
 extern int __attribute__((weak)) crop_mood_hfr(int cfg);
 extern int __attribute__((weak)) crop_mood_og(int cfg);   /* OG3: crop_rec — 1 / 2 = LV bezi v Crop mood 5.8K / 5.7K 1.53 (prehravac v nem nehraje) */
 static int lv_mode_of(uint32_t r6804) { return fire_tgt13() ? LVM_13 : (r6804 == lg_nat.r6804 && !(&crop_mood_hfr && crop_mood_hfr(0))) ? LVM_NAT : LVM_NONE; }   /* GL5: bezici (cileny) rezim LV */
+/* C169 (02.11., user: 3x3 16:9 = skutecny orez nahledu): lvfix v nativu 3x3 16:9 orizne LCD na radky RAW 133..1212 (= zaznam, crop y 132; memory
+ * research_2026_11_02_3x3crop/R1_SYNTEZA.md). Klip 16:9 v tom pasu hraje v orezu (pas mimo klip neni videt); galerie a klipy 3:2 by byly useknute
+ * ⇒ prepnout do nativu 3:2 overenou cestou PX1 (crop_mood_play 2: prepis vypne C169, crop_rec restartuje), po konci navrat PX5 (crop_rec dotaz C169). */
+extern int __attribute__((weak)) crop_mood_c169(void);
+#define C169_CY 132u     /* crop y zaznamu 3x3 16:9 (klip radek 0 = RAW 133) */
+#define C169_RH 1080u    /* radku pasu */
+static int pl_c169(void) { return &crop_mood_c169 && crop_mood_c169(); }
+static int pl_c169_fit(const ser_mlv_t *m) { return m->yr && m->yr <= C169_RH && pl_inf.cy >= C169_CY && pl_inf.cy + m->yr <= C169_CY + C169_RH; }   /* po pl_head(m) */
 static int pl_p5_ok(void);   /* P5 */
 static int pl_xm_can(int k) { return &crop_mood_play != 0 && (k == 2 || ((k == 1 || k == 3) && fire_cfg()) || ((k & 0xFF) == 4 && pl_p5_ok())); }   /* PX8: 3 = 1x3 16:9; P5: 4 | preset << 16 = 1x1 */
 /* PX8 (08.10., user: „4.1K neni roztazeno jako nahled LV“): lvfix kresli LCD podle pomeru crop_rec (crop_rec_ratio, FX7/FX62): 16:9 = orez
@@ -716,6 +724,9 @@ static int pl_load(int c)
     if (pl_fmt_ok(m) && pl_streaming && pl_kind_of(m) == LVM_13 && lg->kind == LVM_13 && pl_geo_of(m) != pl_geo_now() && pl_xm_can(pl_geo_of(m) == 3 ? 3 : 1)) {   /* PX8 (lg 1x3 ⇒ PLAY1 nedotceno) */
         pl_relaunch = c; xs_start(pl_geo_of(m) == 3 ? "Switching to 1x3 16:9" : "Switching to 1x3"); pl_quit = 1;
         SP("PX8 KLIP %s %dx%d trida %d, LV %d ⇒ RESTART sezeni s geometrii klipu\n", m->path, m->xr, m->yr, pl_geo_of(m), pl_geo_now()); pl_loading = 0; return 0; }
+    if (pl_fmt_ok(m) && pl_streaming && lg->kind == LVM_NAT && pl_kind_of(m) == LVM_NAT && pl_c169() && !pl_c169_fit(m) && pl_xm_can(2)) {   /* C169: klip mimo pas orezu */
+        pl_relaunch = c; xs_start("Switching to 3x3 3:2"); pl_quit = 1;
+        SP("C169 KLIP %s %dx%d crop y %d mimo pas 3x3 16:9 ⇒ RESTART sezeni v nativu 3:2\n", m->path, m->xr, m->yr, (int)pl_inf.cy); pl_loading = 0; return 0; }
     if (!pl_fmt_ok(m)) { if (pl_fullres(m)) PL_MSG("%s: %dx%d full-res clip - no in-camera playback yet", pl_base(m->path), m->xr, m->yr);   /* OG3 */
         else if (lg->kind == LVM_X5) { if (pl_tall(m)) PL_MSG("%s: 1x3 clip - play it in 1x3 LiveView", pl_base(m->path));   /* PLAY1 */
             else if (pl_x5_why == 3) PL_MSG("%s: %dx%d - set Crop mood to this size (now %dx%d)", pl_base(m->path), m->xr, m->yr, &mlvl_rx ? mlvl_rx : 0, &mlvl_ry ? mlvl_ry : 0);
@@ -2594,14 +2605,15 @@ static void pl_step(uint32_t now)
     if (!pl_xm_checked && pl_xm_state == 0 && &crop_mood_play && lv && !LV_PAUSED && !RECORDING && !gui_menu_shown() && (lv_dispsize == 1 || (pl_p5_ok() && lv_dispsize == 5)) && is_movie_mode()) {   /* P5: + z 1x1 */
         pl_xm_checked = 1;   /* PX1: typ vybraneho klipu (galerie = 1x3) vs bezici rezim */
         if (pl_req_key || !ser_nmlv) { pl_rescan(); if (pl_req_key) pl_menu_sel = 0; }
-        int want = 0, wgeo = 0, wt = 0;   /* P5: wt = cil (kod crop_mood_play) */
+        int want = 0, wgeo = 0, wt = 0, c169x = 0;   /* P5: wt = cil (kod crop_mood_play); C169: c169x = z orezu 3x3 16:9 do nativu 3:2 */
         uint32_t r6 = (uint32_t)shamem_read(0xC0F06804u);
-        if (pl_gal_start && gal_full && !gal_big) { want = lv_mode_of(r6) == LVM_NAT ? LVM_NONE : LVM_NAT; wt = want == LVM_NAT ? 2 : 0; }   /* FX288: galerie vzdy ve 3x3 (cela vyska LCD) */
-        else if (pl_gal_start) { int cur = lv_mode_of(r6); want = (cur == LVM_13 && (pl_geo_now() == 3 || pl_p25x())) ? LVM_13 : cur ? LVM_NONE : LVM_13; wt = want == LVM_13 ? 1 : 0; }   /* 25x: z 1x3 25p ⇒ 1x3 24p */   /* GL4: galerie v bezicim rezimu (1x3 / 3x3), jinak 1x3; PX8: z 1x3 16:9 ⇒ 1x3 2.46; P5: z 1x1 ⇒ 1x3 */
+        if (pl_gal_start && gal_full && !gal_big) { c169x = lv_mode_of(r6) == LVM_NAT && pl_c169(); want = (lv_mode_of(r6) == LVM_NAT && !c169x) ? LVM_NONE : LVM_NAT; wt = want == LVM_NAT ? 2 : 0; }   /* FX288: galerie vzdy ve 3x3 (cela vyska LCD) */
+        else if (pl_gal_start) { int cur = lv_mode_of(r6); c169x = cur == LVM_NAT && pl_c169(); want = c169x ? LVM_NAT : (cur == LVM_13 && (pl_geo_now() == 3 || pl_p25x())) ? LVM_13 : cur ? LVM_NONE : LVM_13; wt = want == LVM_13 ? 1 : want == LVM_NAT ? 2 : 0; }   /* 25x: z 1x3 25p ⇒ 1x3 24p */   /* GL4: galerie v bezicim rezimu (1x3 / 3x3), jinak 1x3; PX8: z 1x3 16:9 ⇒ 1x3 2.46; P5: z 1x1 ⇒ 1x3 */
         else if (pl_menu_sel < ser_nmlv) {
             uint8_t *raw = malloc(8192u + 64u);
             if (raw) { sync_caches(); uint8_t *ob = pl_hbuf; pl_hbuf = (uint8_t *)((((uint32_t)raw + 63u) & ~63u) | 0x40000000u);
-                       if (pl_head(&ser_mlv[pl_menu_sel])) { want = pl_kind_of(&ser_mlv[pl_menu_sel]); if (want == LVM_13) wgeo = pl_geo_of(&ser_mlv[pl_menu_sel]); wt = pl_p5_ok() ? pl_tgt_of(&ser_mlv[pl_menu_sel]) : 0; }
+                       if (pl_head(&ser_mlv[pl_menu_sel])) { want = pl_kind_of(&ser_mlv[pl_menu_sel]); if (want == LVM_13) wgeo = pl_geo_of(&ser_mlv[pl_menu_sel]); wt = pl_p5_ok() ? pl_tgt_of(&ser_mlv[pl_menu_sel]) : 0;
+                                                             c169x = want == LVM_NAT && lv_mode_of(r6) == LVM_NAT && pl_c169() && !pl_c169_fit(&ser_mlv[pl_menu_sel]); }
                        if (want == LVM_NONE && &crop_mood_og && crop_mood_og(0) && lv_mode_of(r6) == LVM_NONE) { want = LVM_NAT; if (pl_p5_ok()) wt = 2; }   /* OG3: klip mimo prehravac (5.8K / 5.7K 1.53) z LV 5.8K / 5.7K ⇒ 3x3 (overena cesta PX1) a hlaska u klipu, ne 60 s „Waiting“ */
                        pl_hbuf = ob; free(raw); }
         }
@@ -2609,7 +2621,8 @@ static void pl_step(uint32_t now)
         int wm = (want == LVM_13 && wgeo == 3) ? 3 : want;   /* crop_mood_play: 1 1x3 2.46, 3 1x3 16:9, 2 3x3 */
         if (pl_p5_ok()) { const int nt = pl_tgt_now(r6); need = wt && wt != nt && !pl_p5_again(wt); wm = wt;   /* P5: cil vs bezici rezim (i 1x1 preset / z 1x1) */
             char t[96]; snprintf(t, sizeof(t), "P5 klip %d cil %x (ted %x) ds %d ⇒ %s", pl_menu_sel, (unsigned)wt, (unsigned)nt, (int)lv_dispsize, need && pl_xm_can(wm) ? "PREPNOUT" : "ne"); pl_wlog(t); }
-        { char t[80]; snprintf(t, sizeof(t), "PX1 klip %d typ %d geo %d (LV %d), 6804 %x tgt13 %d ⇒ %s", pl_menu_sel, want, wgeo, pl_geo_now(), (unsigned)r6, fire_tgt13(), need && pl_xm_can(wm) ? "PREPNOUT" : "ne"); pl_wlog(t); }
+        if (c169x) { need = 1; wm = 2; }   /* C169: galerie / klip 3:2 z orezu 3x3 16:9 ⇒ nativ 3:2 (prepis crop_mood_play 2) */
+        { char t[96]; snprintf(t, sizeof(t), "PX1 klip %d typ %d geo %d (LV %d), 6804 %x tgt13 %d c169 %d ⇒ %s", pl_menu_sel, want, wgeo, pl_geo_now(), (unsigned)r6, fire_tgt13(), c169x, need && pl_xm_can(wm) ? "PREPNOUT" : "ne"); pl_wlog(t); }
         if (need && pl_xm_can(wm)) {
             if (!pl_xm_active) pl_xm_orig = lv_mode_of(r6);
             xs_start(pl_gal_start ? "" : pl_sw_text(wm));   /* PX2; P5: + „Switching to <preset> 1x1“; FX281 (user 20.10.): do galerie (1x3) jen „Loading“ bez textu prepnuti */
@@ -3173,6 +3186,7 @@ static unsigned int pl_keypress(unsigned int key)
     if (key == MODULE_KEY_PRESS_ZOOMIN) { if (gal_full && !gal_big && lg->kind != LVM_NAT && (lg->kind != LVM_X5 || pl_p5_ok()) && pl_xm_can(2)) { pl_gal_relaunch_req = 1; return 0; }   /* FX288: galerie ve 3x3 ⇒ restart sezeni */
         if (lg->kind == LVM_X5) { if (pl_p5_ok() && pl_xm_can(1)) { pl_gal_relaunch_req = 1; return 0; } PL_MSG("gallery: 1x3 / 1080p only"); return 0; }   /* PLAY1; P5: galerie ⇒ 1x3 */
         if (lg->kind == LVM_13 && pl_geo_now() == 3 && pl_xm_can(1)) { pl_gal_relaunch_req = 1; return 0; }   /* PX8: galerie jen v 2.46 */
+        if (lg->kind == LVM_NAT && pl_c169() && pl_xm_can(2)) { pl_gal_relaunch_req = 1; return 0; }   /* C169: galerie v nativu 3:2 (v orezu 16:9 useknuta) */
         pl_gal_enter(pl_cur_clip); return 0; }   /* GL4: galerie i v nativu */   /* PL87 */   /* PL15: lupa ⇒ galerie */
     switch (key) {
         case MODULE_KEY_PRESS_SET: case MODULE_KEY_JOY_CENTER:
