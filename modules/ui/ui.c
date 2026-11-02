@@ -23,7 +23,7 @@
  * za REC mlv_lite 8192 ms). Zdroj: research_2026_11_01_canon_gui/SYNTEZA.md §1 [R], slova overena v ROM1.BIN.
  * (UI2b 08.10. = Judge vzdy 0 na 0xFF4B759C ⇒ kolecko bez listy — user to nechtel; UI2 = cele okno DlgLiveView — Q/INFO neviditelne.)
  *
- * QM1 (02.11.): RATE v movie LV = rychle menu (qmenu.c — Mode / WB / Shutter / ISO / Dual ISO / Bit depth, rozlozeni „L“); Prefs → Button shortcuts →
+ * QM1/QM2 (02.11.): RATE v movie LV = rychle menu (qmenu.c — Mode / Resolution / Aspect / Aperture / Shutter / ISO / WB / Dual ISO / Bit depth, „L“); Prefs → Button shortcuts →
  * RATE in LiveView = Quick menu (vychozi) / Canon. Hak key_raw jen preda kod ui_qm_key (fronta), prace v rb_tick (ui_qm_tick). KEY5 akce pro RATE pryc.
  *
  * UI anglicky, logy a komentare cesky. ⚠️ ML snprintf umi jen %d %x %08x %s.
@@ -420,8 +420,8 @@ static struct menu_entry qb_menu[] = {
             { .name = "Q in LiveView",        .priv = &qb_mode,  .max = A_N - 1, .choices = KEY_CHOICES, .help = KEY_HELP,
               .help2 = "Canon = Quick Control screen. Not in menus and not during REC." },
             { .name = "RATE in LiveView",     .priv = &qm_btn,   .max = 1, .choices = CHOICES("Quick menu", "Canon"), .icon_type = IT_DICE,   /* QM1: dice = 0 neni „OFF“ */
-              .help = "Quick menu: RATE opens Mode, WB, Shutter, ISO, Dual ISO, Bit depth (movie LiveView, not while recording).",
-              .help2 = "Joystick up/down: item. Left/right: value. SET: apply Mode. RATE, MENU, Q, INFO, PLAY: close." },
+              .help = "Quick menu: RATE opens Mode, Resolution, Aspect, Aperture, Shutter, ISO, WB, Dual ISO, Bit depth (movie LiveView).",
+              .help2 = "Joystick up/down: item. Left/right: value. SET: apply Mode/Resolution/Aspect. RATE, MENU, Q, INFO, PLAY: close." },
             { .name = "Creative photo in LV", .priv = &crb_mode, .max = A_N - 1, .choices = KEY_CHOICES, .help = KEY_HELP,
               .help2 = "Canon = Picture Style screen. Dual ISO preview follows Crop mood > Dual ISO." },
             { .name = "M-Fn / LIGHT x2",      .priv = &dbb_mode, .max = A_N - 1, .choices = KEY_CHOICES, .help = KEY_HELP,
