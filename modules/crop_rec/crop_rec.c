@@ -1670,6 +1670,10 @@ static inline void crop_0815c(void)   /* FX469 L4: jednou za hak (engio_write_ho
  * Záznam beze změny: RAW odbočka C0F37014 = 0x10 je PŘED digitálním ziskem a pushem, na 5D3 push nečte nic jiného (raw.c větev !is_5D3). Výchozí 0 = Auto = dosavadní chování. */
 static CONFIG_INT("crop.pushdec", cm_pdec, 0);
 int crop_mood_pushdec(void) { return cm_pdec; }   /* export (weak) pro KONFIG lvfix */
+/* H2 (02.11.2026, memory research_2026_11_02_hdmi2): Crop mood → HDMI preview — 0 Native (= H1: na HDMI nativni Canon nahled, lvfix pasivni),
+ * 1 Same as LCD (TEST: 1x3 FIRE i na HDMI, radky te2 HDMI pripravi lvfix; 1x1 dal Centre). lvfix volbu prevezme, az LV stoji / nic neni pripraveno. */
+static CONFIG_INT("crop.hdmi2", cm_hdmi2, 0);
+int crop_mood_hdmi2(void) { return cm_hdmi2; }   /* export (weak) pro lvfix */
 static inline uint32_t push_dec(int base) { int v = base - cm_pdec; return 0x01010101u * (uint32_t)(v < 0 ? 0 : v); }
 static inline uint32_t reg_override_bits(uint32_t reg, uint32_t old_val)
 {
@@ -2445,6 +2449,7 @@ extern volatile uint32_t __attribute__((weak)) lvfix_te2w;   /* lvfix: sirka, pr
 extern volatile uint32_t __attribute__((weak)) lvfix_te2m;   /* 25x: lvfix — rezim 1x3, pro ktery jsou te2 radky LCD (0 = 24p, 1 = 25x cteni 2296 r.) */
 static int p25_te2_wait(void) { return &lvfix_te2m && crop_preset_index == 1 && lvfix_te2m != 0xFFu && lvfix_te2m != (uint32_t)(crop_p25_req == P25_13X ? 1 : 0); }   /* 25x: te2 1x3 pripravene pro JINY rezim 1x3 (24p ⇄ 25x); nepripravene (0xFF, z 3x3) resi PL82 jako dosud */
 extern volatile uint32_t __attribute__((weak)) lvfix_ext;    /* HDMI H1 (lvfix): != 0 ⇒ externi vystup (HDMI / AV) — lvfix pasivni, nahled nativni */
+extern volatile uint32_t __attribute__((weak)) lvfix_h2;     /* HDMI H2 (lvfix): 1 = na HDMI bezi FIRE 1x3 (Crop mood → HDMI preview: Same as LCD) */
 static int cm_lvd_menu = 0;   /* FX178: lv_dirty nastavil otevreny ML menu (ne start LV) */
 static void cm_a1_off(void)   /* FX170: a1 (lvfix) zastavit pred restartem LV / zoomem — hold 1 (lvfix STOP do ~100 ms + dobehnuti snimku), cekat <= 400 ms na crop_a1_live 0 */
 {
@@ -3863,7 +3868,8 @@ static MENU_UPDATE_FUNC(cm_main_update)
     cm_sync();
     if (!cm_mode) { MENU_SET_VALUE("OFF"); MENU_SET_ENABLED(0); MENU_SET_HELP("%s", cm_legacy ? "OFF = sensor set by the old Presets menu." : "OFF = native Canon video."); return; }   /* LEG1 */
     if ((cm_mode == 1 || cm_mode == 3) && cm_fps_off()) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Needs Canon movie mode 1920x1080 23.976 fps - now native Canon video.");   /* REL1 B14 */
-    if ((cm_mode == 1 || cm_mode == 3) && &lvfix_ext && lvfix_ext) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: native preview, recording OK. Full preview on the camera LCD.");   /* HDMI H1 */
+    if (cm_mode == 1 && &lvfix_h2 && lvfix_h2) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: same as LCD (TEST), recording OK.");   /* HDMI H2 */
+    else if ((cm_mode == 1 || cm_mode == 3) && &lvfix_ext && lvfix_ext) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: native preview, recording OK. Full preview on the camera LCD.");   /* HDMI H1 */
     /* podmenu jen pro rezim (jako EOSM); viditelnost Preset/Preview = cm_vis_sync (FX198) */
     if (cm_mode == 3) {   /* CM54 */
         MENU_SET_VALUE("%s 1x1", CM_P11.name);   /* FX191 */
@@ -4242,6 +4248,9 @@ static struct menu_entry cm_menu[] =
               .help = "TEST (lag after REC): reuse the sensor (ADTG) lists outside REC like during REC (~0.34 ms less work per frame).",
               .help2 = "Cleared on preset/zoom/ISO change, ML menu, LV restart. Right: hits / mismatches (must stay 0)." },
 #endif
+            { .name = "HDMI preview", .priv = &cm_hdmi2, .max = 1, .choices = CHOICES("Native", "Same as LCD (TEST)"), .icon_type = IT_DICE,   /* H2 */
+              .help = "External HDMI monitor. Native: Canon preview (1x3 not desqueezed), recording OK.",
+              .help2 = "Same as LCD (TEST): 1x3 desqueezed on HDMI too; 1x1 stays native. Applies after LiveView restart." },
             { .name = "Legacy presets", .priv = &cm_legacy, .max = 1, .choices = CHOICES("OFF", "ON"), .icon_type = IT_BOOL,   /* LEG1 */
               .help = "Shows the old crop_rec menus in Movie: Presets, Ratio, Bitdepth.",
               .help2 = "OFF: Crop mood OFF = native Canon video. The old menus will be removed later." },
@@ -5491,6 +5500,7 @@ MODULE_CONFIG(cm_25p)   /* P25 */
 MODULE_CONFIG(cm_hfr)   /* HFR1 */
 MODULE_CONFIG(cm_legacy)   /* LEG1 */
 MODULE_CONFIG(cm_pdec)   /* PUSH1 */
+MODULE_CONFIG(cm_hdmi2)   /* H2 */
 MODULE_CONFIG(cm_bits)
 MODULE_CONFIG(cm_p11)
 MODULE_CONFIG(cm_p33)   /* P33 */
