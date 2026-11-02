@@ -154,12 +154,19 @@ static volatile uint32_t x5a1_wt = 2048u;   /* FX160: cilova sirka kroku a1 (204
 static volatile uint32_t x5a1_xb = 0, x5a1_rows = 0, x5a1_step = 1, x5a1_stop = 0, x5a1_stops = 0, x5a1_rd_ok = 0, x5a1_rd_bad = 0, x5a1_src = 0, x5a1_span = 0;
 static volatile int32_t x5a1_r0 = 0;
 /* OG2 (29.10.2026, dev/og2 — memory research_2026_10_29_open_gate/OG2_PLAN_NAHLED_ZA_REC.md): nahled open gate / anam. fullres z RAM (automat v lvfix_og.inc).
- * og2_en = paka (Debug → „Open gate preview (test)“), vychozi 0. og2_r0 = radek RAW pro radek 0 vstupu IN-A (nativ aktivni r. 28 ↔ RAW 60 = 3·28 − 24; sude = parita CFA),
+ * og2_en = paka (Debug → „Open gate preview (test)“), vychozi 0 (OG3: 0 = Auto podle Crop mood, viz og2_req). og2_r0 = radek RAW pro radek 0 vstupu IN-A (nativ aktivni r. 28 ↔ RAW 60 = 3·28 − 24; sude = parita CFA),
  * og2_c0 = bajtovy posun zacatku radku jen open gate (−296 px = −37 dlazdic po 14 B: nativ sl. 146 ↔ RAW 138). Mimo sezeni (og2_on 0) se nic nemeni. */
 static volatile int __attribute__((used, section(".data"))) og2_en = 0;
 static volatile int32_t __attribute__((used, section(".data"))) og2_r0 = -24;
 static volatile int32_t __attribute__((used, section(".data"))) og2_c0 = -518;
 static volatile uint32_t og2_on = 0, og2_k = 0, og2_pitch = 0, og2_rdok = 0, og2_rdbad = 0, og2_kreq = 0;   /* og2_k: 1 = open gate (dlazdice 8 z 24 px), 2 = anam. fullres (plne radky, krok 3) */
+/* OG3 (02.11.2026, memory research_2026_11_02_og3/SYNTEZA.md): pozadavek nahledu OG2 = paka og2_en (Debug: 1 Full, 2 Centre, 3 OFF = vynutit vypnuto), jinak (0 Auto)
+ * volba Crop mood 5.8K / 5.7K 1.53 (crop_rec crop_mood_og(1): 1 Full, 2 Centre, 0 = Crop mood nahled nechce — vc. starych Presets 12/13 ⇒ chovani FX472).
+ * og2_pv = pozadavek ZACHYCENY pri startu sezeni (og2_begin) — RD hak ho cte kazdy snimek, volba z menu plati od dalsiho sezeni (menu sezeni zastavi). */
+extern int crop_mood_og(int cfg) __attribute__((weak));
+static volatile uint32_t og2_pv = 0;
+static uint32_t og2_state(void);   /* OG3: sezeni << 16 | selhanych startu << 8 | stav automatu (lvfix_og.inc) — LVR */
+static inline uint32_t og2_req(void) { return og2_en == 3 ? 0u : og2_en ? (uint32_t)og2_en : (&crop_mood_og ? (uint32_t)crop_mood_og(1) : 0u); }
 static void og2_tick(uint32_t now);
 static void og2_rec_prep(uint32_t ev);
 /* PLAY1 (FX271, research_2026_10_19_prehravac_1x1): prehravac 1x1 klipu v bezicim a1 (sada Full/Full REC/2K). pa_x5 = zdroj RD a1 je ps.show (slot = replika RAW
@@ -8314,6 +8321,13 @@ static void rl_write(uint32_t t0)
     n = snprintf(b, sizeof(b), "HFR1 klip: fps x1000 %d (casovace pri startu REC) | crop_rec HFR cil %d (0 = fps Canonu) | crop_preset %d | ds %d | zahozeno na startu %d | FPS1 radek A %d B %d HEAD3 0x%x HEAD4 0x%x\n",
                  rl_fps1k, rl_hfr, rl_cpi, (int)lv_dispsize, (int)rs_sk, rl_ab >> 16, rl_ab & 0xFFFF, rl_h34 >> 16, rl_h34 & 0xFFFF);
     rl_app(b, n);
+    if (rl_cpi == 12 || rl_cpi == 13) {   /* OG3: klip Crop mood 5.8K / 5.7K 1.53 (nebo starych Presets 12/13) */
+        n = snprintf(b, sizeof(b), "OG3 klip: rezim %d (cfg %d) | fps cil x1000 %d, B %d, hak reg %d | zaznam mlv_lite %dx%d | raw_info %dx%d roztec %d buf %x | OG2 sezeni %d, start selhal %d, stav %d (0 OFF 1 ON 2 STOP 3 FAULT)\n",
+                     &crop_mood_og ? crop_mood_og(0) : -1, &crop_mood_og ? crop_mood_og(5) : -1, &crop_mood_og ? crop_mood_og(2) : -1, &crop_mood_og ? crop_mood_og(3) : -1,
+                     &crop_mood_og ? crop_mood_og(4) : -1, &mlvl_rx ? (int)mlvl_rx : -1, &mlvl_ry ? (int)mlvl_ry : -1,
+                     (int)raw_info.width, (int)raw_info.height, (int)raw_info.pitch, (unsigned)raw_info.buffer, (int)(og2_state() >> 16), (int)((og2_state() >> 8) & 0xFFu), (int)(og2_state() & 0xFFu));
+        rl_app(b, n);
+    }
     n = snprintf(b, sizeof(b), "BPP1 RAW hloubka: roztec ch4 klipu %d (posledni %d, SetEDmac(4) %d) => %d b | ld_ok %d\n", (int)sw_p4clip, (int)sw_pitch4, (int)sw_p4n,
                  (int)(sw_p4clip * 8u / 2080u), (int)lvfix_ld_ok);
     rl_app(b, n);
@@ -9060,7 +9074,11 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | PUSH1 Preview boost -%d EV (0 = Auto, jen nahled 10/12 b za REC)", &crop_mood_pushdec ? crop_mood_pushdec() : -1);
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | LEG1 Legacy presets %d (0 = stare menu schovane, Crop mood OFF = nativ) crop_preset_index %d", &crop_mood_legacy ? crop_mood_legacy() : -1, &crop_preset_index ? crop_preset_index : -1);
+    r += snprintf(b + r, n - r, " | LEG1 Legacy presets %d (0 = stare menu schovane, 1 = viditelne, 2 = odstraneno LEG2; Crop mood OFF = nativ) crop_preset_index %d", &crop_mood_legacy ? crop_mood_legacy() : -1, &crop_preset_index ? crop_preset_index : -1);
+    if (r > n - 1) r = n - 1;
+    r += snprintf(b + r, n - r, " | OG3 Crop mood full-res %d (1 5.8K, 2 5.7K 1.53) cfg %d | fps x1000 %d B %d (hak reg %d) | nahled OG2 pozadavek %d (paka %d)",
+                  &crop_mood_og ? crop_mood_og(0) : -1, &crop_mood_og ? crop_mood_og(5) : -1, &crop_mood_og ? crop_mood_og(2) : -1, &crop_mood_og ? crop_mood_og(3) : -1,
+                  &crop_mood_og ? crop_mood_og(4) : -1, (int)og2_req(), (int)og2_en);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX353 SD overclock %d (1 160 / 2 192 / 3 240 MHz zapis, cteni 96 MHz)", &sd_overclock ? sd_overclock : -1);
     if (r > n - 1) r = n - 1;
@@ -9463,7 +9481,8 @@ static void fx8_step(uint32_t now)
     if (!eeko_crop_on) {   /* LAD-OFF: zasek LCD po VYPNUTI patche v nativnim x1 (1x3 → 3x3) */
         fx8_st = 0u;
         if (fx_pwr_ev) { fx8_offt = 0u; same = 0; return; }   /* po vypinaci nic (ani log) */
-        const int ok = lv && !LV_PAUSED && lv_dispsize == 1 && !gui_menu_shown() && !ps.on && !RECORDING && display_is_on();
+        const int ok = lv && !LV_PAUSED && lv_dispsize == 1 && !gui_menu_shown() && !ps.on && !RECORDING && display_is_on()
+                       && !(&crop_preset_index && (crop_preset_index == 12 || crop_preset_index == 13));   /* OG3: 5.8K / 5.7K 1.53 (7,4–15 sn/s, OG2 / OG1) = mimo opraveny rezim ⇒ zadny bounce */
         const uint32_t p = MEM(0xC0F04508u);
         if (fx8_offt) {   /* FX340: vysledek bounce — 1 s na rozjezd, pak ch5 5 zmen = vyreseno / FX8_OFFN tiku stoji = ne / jinak po FX8_OK2_MS bez vysledku */
             if ((int32_t)(now - fx8_offt) < 1000) { lp = p; same = 0; mv = 0; return; }
@@ -10514,7 +10533,7 @@ static void e2_hook_in(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* engio:
         else hr_skip++;
     }
     if (src && og2_on && hg == &hg_nat) {   /* OG2: zivy RAW open gate / anam. fullres; geometrie Shreku/developu/LCD nativni (H + 62 r.) */
-        const uint32_t p = og2_pitch, rows = inf.yb + 1u, ctr = (og2_k == 1u && og2_en == 2) ? 1u : 0u;
+        const uint32_t p = og2_pitch, rows = inf.yb + 1u, ctr = (og2_k == 1u && og2_pv == 2u) ? 1u : 0u;   /* OG3: pozadavek zachyceny pri startu sezeni */
         /* Full: radek j vstupu IN-A = RAW og2_r0 + 3j (+ og2_c0 B jen OG); Centre (jen OG): stred 1:1 plochy — RAW sl. 1920..3999 (3360 B), r. 1322..2671
          * (nativ aktivni stred 1111,5 / 672,5 ↔ RAW 3035,5 / 1994,5; sude ⇒ parita CFA), krok 1 */
         const uint32_t s2 = ctr ? src + 1322u * p + 3360u : (uint32_t)((int32_t)src + og2_r0 * (int32_t)p + (og2_k == 1u ? og2_c0 : 0));
@@ -14610,7 +14629,7 @@ static const char *const dch_dly[] = { "OFF", "1 s", "2 s", "3 s" };
 static const char *const dch_fix[] = { "OFF (asintes_orig)", "ON (FIRE)" };
 static const char *const dch_fit[] = { "Wide + lines", "Fit record" };
 static void dbg_changed(void) { }   /* hlidac karty se doinstaluje z rl_task (po hacich lvfix) */
-static const char * const og2_choices[] = { "OFF", "Full", "Centre" };   /* OG2 paka */
+static const char * const og2_choices[] = { "Auto", "Full", "Centre", "OFF" };   /* OG2 paka; OG3: 0 = Auto (Crop mood 5.8K / 5.7K 1.53), 3 = vynutit OFF */
 static const struct lvfix_dbg_item dbg_items[] = {
     { "Log to card",              "All lvfix logs on the card (BOOTFIX.TXT, LVR, FIOGRD...). OFF = nothing written by lvfix.", "Master switch: the checks below write only when this is ON.",
       &dbg_v[DBG_LOG], 1, 1, 0, DBG_GRP_CHECK, 1, 0, 0 },
@@ -14674,8 +14693,8 @@ static const struct lvfix_dbg_item dbg_items[] = {
       &fit169, 1, 0, dch_fit, DBG_GRP_SET, 0, 0, 0 },
     { "1x3 16:9 record lines",    "In the 1x3 16:9 preview (Wide + lines): two vertical lines where the recorded frame ends.", 0,
       &rl_on, 1, 0, 0, DBG_GRP_SET, 0, 0, 0 },
-    { "Open gate preview (test)", "OG2: live preview of Full-res LiveView (open gate) / anamorphic fullres from RAM (native 1080p path), outside REC only.", "Full = whole frame 1/3. Centre = open gate centre 1:1 (anamorphic: same as Full). During REC: Canon preview (OG4).",
-      (int *)&og2_en, 2, 0, og2_choices, DBG_GRP_TEST, 0, 0, 0 },
+    { "Open gate preview (test)", "OG2: preview of Crop mood 5.8K / 5.7K 1.53 from RAM (native 1080p path), outside REC only. Auto = Crop mood Preview.", "Full = whole frame 1/3, Centre = 5.8K centre 1:1, OFF = Canon preview (test). During REC: Canon preview. Not saved.",
+      (int *)&og2_en, 3, 0, og2_choices, DBG_GRP_TEST, 0, 0, 0 },
     { "Console log to card",      "Saves the ML console text to ML/LOGS/CONSOLE.TXT when it pops up, and once 20 s after power on (max 4x).", "Never writes after the power switch or during REC (waits until REC ends). OFF = nothing written.",
       &con_on, 1, 0, 0, DBG_GRP_SET, 0, 0, 0 },
 };
