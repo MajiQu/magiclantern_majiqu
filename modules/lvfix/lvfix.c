@@ -14473,9 +14473,11 @@ static int h2_line(char *b, int sz, uint32_t now, uint32_t i1, uint32_t j1, uint
         n += snprintf(b + n, sz - n, " | (1,%d) V %d/%d -> %x +08 %d", (int)(((rw & ~0x40000000u) - TE2R_BASE - TE2_LCD_I * 0x488u) / 0xE8u),
                       (int)(h2_pre[k] >> 16), (int)(h2_pre[k] & 0xFFFFu), (unsigned)h2_post[k], (int)MEM(rw + 0x08u));
     }
-    if (n < sz - 200) n += snprintf(b + n, sz - n, " | mi %d/%d | EDMAC0 adr %x vel %x | EDMAC5 adr %x vel %x | HDMI buf %x Y obraz %d pas %d sloupec %d\n",
-                                    (int)i1, (int)j1, (unsigned)MEM(0xC0F04008u), (unsigned)MEM(0xC0F04010u), (unsigned)MEM(0xC0F04508u), (unsigned)MEM(0xC0F04510u),
-                                    (unsigned)disp_hdmi, (int)h2_y(disp_hdmi, 960u, 300u), (int)h2_y(disp_hdmi, 960u, 900u), (int)h2_y(disp_hdmi, 60u, 540u));
+    if (n < sz - 300) {
+        n += snprintf(b + n, sz - n, " | mi %d/%d | EDMAC0 adr %x EDMAC5 adr %x | vel (+0x10) W ch 0-6, 0x10-0x16:", (int)i1, (int)j1, (unsigned)MEM(0xC0F04008u), (unsigned)MEM(0xC0F04508u));
+        for (uint32_t c = 0; c < 14u; c++) n += snprintf(b + n, sz - n, " %x", (unsigned)MEM(c < 7u ? 0xC0F04010u + c * 0x100u : 0xC0F26010u + (c - 7u) * 0x100u));   /* kanal platna = vel (H-1)<<16 | 2·W [E] */
+        n += snprintf(b + n, sz - n, " | HDMI buf %x Y obraz %d pas %d sloupec %d\n", (unsigned)disp_hdmi, (int)h2_y(disp_hdmi, 960u, 300u), (int)h2_y(disp_hdmi, 960u, 900u), (int)h2_y(disp_hdmi, 60u, 540u));
+    }
     if (n > sz - 1) { n = sz - 1; b[n - 1] = '\n'; }
     return n;
 }
@@ -14527,7 +14529,7 @@ static void ho1_tick(uint32_t now)   /* rl_task 10×/s */
     if (n > (int)sizeof(b) - 1) { n = (int)sizeof(b) - 1; b[n - 1] = '\n'; }
     #undef U
     FIO_WriteFile(f, b, (size_t)n);
-    {   static char b2[720]; const int n2 = h2_line(b2, (int)sizeof(b2), now, i1, j1, ho1_disp(0x24758u + 4u));   /* H2: radek HDMI2 (vzdy s HDMI1) */
+    {   static char b2[900]; const int n2 = h2_line(b2, (int)sizeof(b2), now, i1, j1, ho1_disp(0x24758u + 4u));   /* H2: radek HDMI2 (vzdy s HDMI1) */
         FIO_WriteFile(f, b2, (size_t)n2); }
     FIO_CloseFile(f);
     if (why == 1) ho1_ref = 1;
