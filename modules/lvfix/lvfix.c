@@ -8053,7 +8053,8 @@ static void pq_led_patch_fx86(void);   /* FX86 (definice nize) */
  * lvfix_te2h = dev potvrzeny read-backem — crop_rec bez nej radek dev nezachyti (pojistka ⇒ 40p). Za REC nic, po vypinaci nic (ctl_task). */
 extern volatile uint32_t __attribute__((weak)) crop_hfr_run;   /* crop_rec: bezici radek dev << 16 | r6804hi, 0 = zadny */
 extern uint32_t crop_hfr_key(uint32_t reg, uint32_t v) __attribute__((weak));
-volatile uint32_t lvfix_hfr_ok = 0;   /* export (crop_rec): lvfix umi init sadu HFR60 (LV fix ON, bez HDMI / AV, bez cam_dump) */
+volatile uint32_t lvfix_hfr_ok = 1;   /* export (crop_rec): lvfix umi init sadu HFR60 (LV fix ON, bez HDMI / AV, bez cam_dump); 1 uz pred 1. tikem ctl_task
+                                      * (poradi initu modulu neni dane: crop_rec cm_sync pri initu) — radek dev stejne nezachyti bez te2 (pojistka lvfix_te2h ⇒ 40p) */
 volatile uint32_t lvfix_te2h = 0;     /* export (crop_rec): dev, pro ktery jsou te2 LCD + okno histogramu pripravene (0 = nativ) */
 static uint32_t hfr_sh[0x11Cu / 4u];  /* stin SSLT deskriptoru (Canon z nej hned memcpy do 0x567C8) */
 static volatile uint32_t hfr_sl_n = 0, hfr_sl_v = 0, hfr_sd_n = 0, hfr_sd_pre = 0, hfr_sd_post = 0, hfr_sd_bad = 0, hfr_eng_n = 0, hfr_edo_n = 0;
