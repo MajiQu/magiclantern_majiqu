@@ -7533,6 +7533,7 @@ static void h2_restore(void)   /* plne navraty (LV fix OFF, nativ, vypinac s fx_
 #define EEKO_SRC_ORG  0x2010D108u
 #define EEKO_SRC_NEW  0x2006D108u
 static volatile int eeko_crop_on = 0, fx8_off = 0; static volatile uint32_t eeko_crop_was = 0, eeko_crop_n = 0, eeko_src_was = 0;
+static volatile uint32_t c169_own = 0;   /* C169: 1 = patch EEKO zapnul c169_tick (3x3 16:9) ⇒ FIRE cesty (off_tick, native_tick, FX8 pojistka) ho nevraci */
 /* FX7 (#16 T2) — GEOMETRIE LCD PODLE POMERU (plan project_PLAN_169 §3, odvozeno: develop sloupec = RAW − 154, desqueeze 3:1):
  *   16:9 (crop_rec ratios 3): orez 278,0,1360,2266 · H ÷1 · 9/17 (1360 → 720) · V ÷2 · 6/17 (1133 → 399) ⇒ 720×399, pruhy 40/41.
  *   ostatni: T1 = orez cely vstup, H/V jako dosud (desqueeze deskriptoru, 714×283). H frakce NIKDY 1/1 (bypass celeho bloku i V). */
@@ -7658,7 +7659,7 @@ static void te2s_save(uint32_t rw)
 static void lvfix_off_tick(void)
 {
     if (lvfix_on) return;
-    fx40_why = 1; eeko_crop_patch(0);   /* FX6: patch pryc DRIV nez orez v te2 zpet na 0 */
+    if (!c169_own) { fx40_why = 1; eeko_crop_patch(0); }   /* FX6: patch pryc DRIV nez orez v te2 zpet na 0; C169: patch nativu vraci jen c169_tick */
     lcd_out = 0; lcd_w = 0; te2_geo = -2;
     h2_restore();   /* H2: pomery platna HDMI radku zpet (ostatni pole nize pres te2s) */
     if (te2s_n) {
@@ -7689,8 +7690,8 @@ static void lvfix_native_tick(uint32_t now)
                                        * ZAP/VYP = native_tick proti prvnimu pruchodu, FX46 hradlo na menu priprave branilo ⇒ patch az po initu ⇒ pojistka ⇒ nativ */
     if (!t_nat) { t_nat = now ? now : 1; return; }
     if (now - t_nat < 2500u) return;
-    if (!te2s_n && !pset_armed && !hw_have && !eeko_crop_on) return;
-    fx40_why = 2; eeko_crop_patch(0);   /* FX6 */
+    if (!te2s_n && !pset_armed && !hw_have && (!eeko_crop_on || c169_own)) return;   /* C169: vlastni patch v nativu vraci jen c169_tick */
+    if (!c169_own) { fx40_why = 2; eeko_crop_patch(0); }   /* FX6 */
     lcd_out = 0; lcd_w = 0; te2_geo = -2;
     h2_restore();   /* H2 */
     if (te2s_n) {
@@ -7957,12 +7958,11 @@ static int bars_on_cfg = 1;   /* PL37: test T2 (menu) */
 #define BARS_ON bars_on_cfg   /* B1527: HW desqueeze (B1526) zije ⇒ cerne pruhy = vynulovat radky mimo obraz ve 4 display bufferech */
 static volatile uint32_t bars_since = 0, bars_step = 0;   /* bars_n deklarovan u HISTWIN (B1527) */
 static volatile uint32_t bars_t0 = 0, bars_dur = 0;   /* FX51: kdy a jak dlouho CPU mazalo pruhy (hlidac zviseni Shreku) */
-static void bars_fill(void)
+static void bars_clear(uint32_t out)   /* out = radky obrazu (vystup LCD vetve, Canon ho vystredi); FIRE pres bars_fill, C169 / HFR60 pres nat_bars_tick */
 {
     if (ho_ext) { ho_bars++; return; }   /* H1: 4 pevne buffery jsou LCD (720×480); na externim vystupu muze byt pamet jinak pouzita (R10 HC2) */
     uint32_t t_in = (uint32_t)get_ms_clock();
     static const uint32_t db[4] = { 0x47000000u, 0x470AF000u, 0x4715E000u, 0x4B546800u };
-    uint32_t out = HW_OUT;      /* radky obrazu (B1524 DSQ_DIV) */
     uint32_t top = (480u - out) / 2u, bot = top + out;
     for (int k = 0; k < 4; k++) {
         volatile uint32_t *p = (volatile uint32_t *)db[k];
@@ -7974,6 +7974,7 @@ static void bars_fill(void)
     bars_n++;
     bars_t0 = t_in | 1u; bars_dur = (uint32_t)get_ms_clock() - t_in;
 }
+static void bars_fill(void) { bars_clear(HW_OUT); }   /* FIRE: radky obrazu (B1524 DSQ_DIV) */
 /* PL40: pruhy mazat EDMAC kopii z cerne plochy (rychle) a po kazde zmene (start/reinit LV, zavreni menu, konec prehravace)
  * hned 1,5 s kazdych 50 ms — jinak po reinitu ~0,3–2 s problikl v pruzich obsah od Canonu. */
 void *edmac_copy_rectangle_adv(void *dst, void *src, int src_width, int src_x, int src_y, int dst_width, int dst_x, int dst_y, int w, int h);
@@ -8146,6 +8147,9 @@ extern volatile uint32_t __attribute__((weak)) crop_hfr_run;   /* crop_rec: bezi
 extern uint32_t crop_hfr_key(uint32_t reg, uint32_t v) __attribute__((weak));
 volatile uint32_t lvfix_hfr_ok = 1;   /* export (crop_rec): lvfix umi init sadu HFR60 (LV fix ON, bez HDMI / AV, bez cam_dump); 1 uz pred 1. tikem ctl_task
                                       * (poradi initu modulu neni dane: crop_rec cm_sync pri initu) — radek dev stejne nezachyti bez te2 (pojistka lvfix_te2h ⇒ 40p) */
+#define NAT_HFR  1u
+#define NAT_C169 2u
+static volatile uint32_t nat_own = 0;   /* C169: vlastnik te2 (1,4) v nativu 3x3 — 0 nikdo, NAT_HFR (hfr_tick), NAT_C169 (c169_tick); prevezme jen ten, kdo najde 0 */
 volatile uint32_t lvfix_te2h = 0;     /* export (crop_rec): dev, pro ktery jsou te2 LCD + okno histogramu pripravene (0 = nativ) */
 static uint32_t hfr_sh[0x11Cu / 4u];  /* stin SSLT deskriptoru (Canon z nej hned memcpy do 0x567C8) */
 static volatile uint32_t hfr_sl_n = 0, hfr_sl_v = 0, hfr_sd_n = 0, hfr_sd_pre = 0, hfr_sd_post = 0, hfr_sd_bad = 0, hfr_eng_n = 0, hfr_edo_n = 0;
@@ -8229,9 +8233,10 @@ static void hfr_tick(void)   /* ctl_task 20×/s: schopnost + te2 LCD a okno hist
     const uint32_t tgt = (lvfix_hfr_ok && &crop_mood_hfr) ? (uint32_t)crop_mood_hfr(5) : 0u;
     const uint32_t rw = (TE2R_BASE + TE2_LCD_I * 0x488u + TE2_LCD_J * 0xE8u) | 0x40000000u;   /* necachovany alias (FX41) */
     if (tgt) {
-        if (!hfr_te2_rw) {   /* prevzeti jen z NATIVNIHO radku (FIRE ho mezitim vraci lvfix_off_tick) */
+        if (!hfr_te2_rw) {   /* prevzeti jen z NATIVNIHO radku (FIRE ho mezitim vraci lvfix_off_tick) a jen bez jineho vlastnika (C169 vraci c169_tick) */
+            if (nat_own) { lvfix_te2h = 0; return; }
             if ((uint32_t)MEM(rw + 0x08u) != 1274u || (uint32_t)MEM(rw + 0x18u) != 640u || (uint32_t)MEM(rw + 0x1Cu) != 637u) { hfr_te2_bad++; lvfix_te2h = 0; return; }
-            hfr_te2_o[0] = 1274u; hfr_te2_o[1] = 640u; hfr_te2_o[2] = 637u; hfr_te2_rw = rw;
+            hfr_te2_o[0] = 1274u; hfr_te2_o[1] = 640u; hfr_te2_o[2] = 637u; hfr_te2_rw = rw; nat_own = NAT_HFR;
         }
         if ((uint32_t)MEM(rw + 0x08u) != tgt || (uint32_t)MEM(rw + 0x18u) != 1u || (uint32_t)MEM(rw + 0x1Cu) != 1u) {
             te2_w(rw + 0x18u, 1u); te2_w(rw + 0x1Cu, 1u); te2_w(rw + 0x08u, tgt); hfr_te2_n++; }
@@ -8241,8 +8246,8 @@ static void hfr_tick(void)   /* ctl_task 20×/s: schopnost + te2 LCD a okno hist
     } else if (hfr_te2_rw) {   /* cil uz neni radek dev ⇒ vratit (okno histogramu az s te2: nativni okno 37..441 by bylo mimo maly vystup) */
         hfr_hist_rest();
         te2_w(hfr_te2_rw + 0x08u, hfr_te2_o[0]); te2_w(hfr_te2_rw + 0x18u, hfr_te2_o[1]); te2_w(hfr_te2_rw + 0x1Cu, hfr_te2_o[2]);
-        hfr_te2_rw = 0; hfr_te2_rest++; lvfix_te2h = 0;
-    } else { if (hfr_hw_have) hfr_hist_rest(); lvfix_te2h = 0; }
+        hfr_te2_rw = 0; hfr_te2_rest++; lvfix_te2h = 0; nat_own = 0;
+    } else { if (hfr_hw_have && !nat_own) hfr_hist_rest(); lvfix_te2h = 0; }   /* C169: okno drzi c169 (sdileny stav hfr_hw_*) */
 }
 static int hfr_text(char *b, int n)   /* KONFIG a LVR: radek + citace (jen RAM) */
 {
@@ -8252,6 +8257,150 @@ static int hfr_text(char *b, int n)   /* KONFIG a LVR: radek + citace (jen RAM) 
                     (int)lvfix_hfr_ok, (int)lvfix_te2h, (int)hfr_sl_n, (int)hfr_sl_v, (int)hfr_sd_n, (int)hfr_sd_pre, (int)hfr_sd_post, (int)hfr_sd_bad, (int)hfr_eng_n, (int)hfr_edo_n,
                     (int)hfr_te2_n, (int)hfr_te2_rest, (int)hfr_te2_bad, (int)hfr_hw_n, (int)hfr_hw_rest, (int)hfr_hw_bad,
                     &crop_mood_hfr ? crop_mood_hfr(7) : -1, &crop_mood_hfr ? crop_mood_hfr(8) : -1, &crop_mood_hfr ? crop_mood_hfr(9) : -1);
+}
+
+/* ═══ C169 (02.11.2026, memory research_2026_11_02_3x3crop/R1_SYNTEZA.md) — Crop mood 3x3 1080p 16:9 (radky bez dev 23.976 / 25 / 40): SKUTECNY OREZ NAHLEDU ═══
+ * User 02.11. (test FX473): Canon 16:9 pruhy = „simulovany“ orez ⇒ LCD ukazuje jen radky zaznamu, nad / pod cerno; Canon pruhy jen jako volba ui.cbars.
+ * Nativni cteni, develop, inst1, platno i zaznam beze zmeny. LCD radek te2 (1,4): orez na radky zaznamu (develop 96..1175 = RAW 133..1212; develop = RAW − 37,
+ * GL4 lvplay [M 60×]) + H frakce 90/119 (orez bere vstupni EDMAC 1904 px jako FIRE T1) a TYZ patch EEKO jako FIRE (FX6 + FX25) ⇒ LCD 720×405 na r. 37..441
+ * [E analysis_3x3crop/emu_3x3crop.py: 0 assertu, 11930 00600000, 11934 0497076F, 110C0 0x15, 11590 021B03B7, 04010 019405A0]; svisly orez s y0 ≠ 0 pouziva
+ * sam Canon v x10 (te2 (6,x) 288,192,578,385 [K]). V 3/4 nativni (11308 beze zmeny), platno (HD buffer) beze zmeny [E].
+ * Poradi [E]: patch nad nativnim radkem = LCD 0×0, orez bez patche = 726 px ⇒ zapnout: orez + read-back → patch; vypnout: patch (FX40 duvod 7) → orez zpet.
+ * Vlastnik: patch c169_own (FIRE cesty ho nevraci), te2 (1,4) nat_own (s HFR60), okno histogramu = sdileny stav hfr_hw_* (vystup 405 ⇒ (0,0,720,404), B1525).
+ * Pole LCD v te2 cte EEKO jen v cmd2 (init) [K] ⇒ zapis z ctl_task pred bounce (pravidlo 7, jako FIRE PL82 / HFR60); crop_rec ceka na lvfix_c169 pred zoom bounce.
+ * Za REC nic, po vypinaci nic (ctl_task FX100). Init bez zoom bounce crop_rec (start LV) ⇒ 1 reinit LVG_BOOT 0x169 po 1,5 s. Zasek ch5 (fx8_step) ⇒ c169_lreq. */
+#define C169_Y0  96u           /* prvni radek zaznamu v developu (RAW 133 − 37) */
+#define C169_H   1080u         /* radky zaznamu 16:9 */
+#define C169_W   1904u         /* sirka vstupu orezu = te2 +0x00 nativ (vstupni EDMAC) */
+#define C169_OUT 405u          /* vyska LCD vystupu [E] = 1080 / 2 · 3/4 */
+#define C169_SIG 0x021B03B7u   /* C0F11590 po initu s orezem [E]; shamem_read LCD vetve = emulace v 18/18 archivnich radcich LAD [M] */
+extern int __attribute__((weak)) crop_mood_c169(void);   /* crop_rec: 1 = Crop mood 3x3 16:9 s radkem bez dev (bez prepisu prehravace) */
+static int lvg_bounce(int src, uint32_t why, int nat);
+static volatile int __attribute__((used, section(".data"))) c169_cfg = 1;   /* runtime hradlo (debug kit „3x3 16:9 real crop“), neuklada se */
+volatile uint32_t lvfix_c169 = 0;      /* export (crop_rec cm_c169_wait): 1 = te2 + patch + okno pripravene */
+volatile uint32_t lvfix_c169_ok = 1;   /* export (crop_rec): C169 povolen (cfg, LV fix ON, EEKO patch, bez HDMI / AV, bez pojistky); 1 uz pred 1. tikem jako lvfix_hfr_ok */
+static const uint8_t c169_fo[6] = { 0x20, 0x24, 0x28, 0x2C, 0x38, 0x3C };   /* orez x, y, w, h + H frakce */
+static const uint32_t c169_val[6] = { 0u, C169_Y0, C169_W, C169_H, 90u, 119u };
+static uint32_t c169_sv[6];            /* nativni hodnoty tychz poli */
+static uint32_t c169_mm[5];            /* MMIO pri poslednim overeni initu: 11930 11934 110C0 11590 04010 */
+static volatile uint32_t c169_seen = 0, c169_sub = 0, c169_rb = 0, c169_miss = 0, c169_bad = 0, c169_rest = 0, c169_init = 0, c169_bn = 0, c169_ladn = 0, c169_vyp = 0;
+static volatile uint32_t c169_app = 0, c169_wt = 0, c169_nb = 0, c169_dis = 0, c169_lad_t = 0, c169_lreq = 0, c169_logn = 0;
+static inline uint32_t c169_rw(void) { return (TE2R_BASE + TE2_LCD_I * 0x488u + TE2_LCD_J * 0xE8u) | 0x40000000u; }   /* necachovany alias (FX41) */
+static int c169_rb_ok(void)
+{
+    const uint32_t rw = c169_rw();
+    for (int k = 0; k < 6; k++) if ((uint32_t)MEM(rw + c169_fo[k]) != c169_val[k]) return 0;
+    return 1;
+}
+static uint32_t nat_out(void)   /* vyska LCD vystupu nativni sady se zmensenym obrazem (C169 / HFR60), 0 = cely 720×480 */
+{
+    if (c169_own && c169_app) return C169_OUT;
+    const uint32_t run = hfr_run();
+    if (nat_own == NAT_HFR && lvfix_te2h && hfr_live(run) && (run >> 16) == lvfix_te2h) return (lvfix_te2h >> 1) * 3u / 4u;   /* [E] 1018 ⇒ 381 … 698 ⇒ 261 */
+    return 0u;
+}
+static int c169_text(char *b, int n)   /* KONFIG, LVR a udalosti (jen RAM) */
+{
+    return snprintf(b, n, "C169 3x3 16:9 real crop cfg %d mozno %d cil %d vlastnik %d nat %d | seen %d sub %d rb %d miss %d bad %d navrat %d | patch %x/%x/%x on %d | okno %d"
+                    " | init %d (11930 %x 11934 %x 110C0 %x 11590 %x 04010 %x) bounce %d LAD %d vyp %d",
+                    c169_cfg, (int)lvfix_c169_ok, (&crop_mood_c169 && crop_mood_c169()) ? 1 : 0, (int)c169_own, (int)nat_own,
+                    (int)c169_seen, (int)c169_sub, (int)c169_rb, (int)c169_miss, (int)c169_bad, (int)c169_rest,
+                    (unsigned)MEM(EEKO_CROP_A), (unsigned)MEM(EEKO_L1_A), (unsigned)MEM(EEKO_L2_A), eeko_crop_on, (c169_own && hfr_hist_ok(C169_OUT)) ? 1 : 0,
+                    (int)c169_init, (unsigned)c169_mm[0], (unsigned)c169_mm[1], (unsigned)c169_mm[2], (unsigned)c169_mm[3], (unsigned)c169_mm[4],
+                    (int)c169_bn, (int)c169_ladn, (int)c169_vyp);
+}
+static void c169_log(uint32_t now, const char *what)   /* udalost do BOOTFIX (max 32 za zapnuti, jen pres fio_ok, ne po vypinaci) */
+{
+    if (c169_logn >= 32u || fx_pwr_ev || !fio_ok()) return;
+    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
+    c169_logn++;
+    const uint32_t rw = c169_rw();
+    char b[640];
+    int n = snprintf(b, sizeof(b), "t=%d C169 %s | te2 %x: +20 %d +24 %d +28 %d +2C %d +38 %d +3C %d | 6804 %x disp %d ch5 %x | ", (int)now, what, (unsigned)rw,
+                     (int)MEM(rw + 0x20u), (int)MEM(rw + 0x24u), (int)MEM(rw + 0x28u), (int)MEM(rw + 0x2Cu), (int)MEM(rw + 0x38u), (int)MEM(rw + 0x3Cu),
+                     (unsigned)shamem_read(0xC0F06804u), (int)lv_dispsize, (unsigned)MEM(0xC0F04508u));
+    if (n > (int)sizeof(b) - 2) n = (int)sizeof(b) - 2;
+    n += c169_text(b + n, (int)sizeof(b) - 2 - n);
+    if (n > (int)sizeof(b) - 2) n = (int)sizeof(b) - 2;
+    b[n++] = '\n';
+    FIO_WriteFile(f, b, n); FIO_CloseFile(f);
+}
+static int c169_on(uint32_t now)   /* prevzeti nativniho radku (1,4) ⇒ orez + read-back ⇒ patch; 1 = ozbrojeno */
+{
+    const uint32_t rw = c169_rw();
+    c169_seen++;
+    if ((uint32_t)MEM(rw + 0x00u) != C169_W || (uint32_t)MEM(rw + 0x08u) != 1274u || (uint32_t)MEM(rw + 0x18u) != 640u || (uint32_t)MEM(rw + 0x1Cu) != 637u
+        || MEM(rw + 0x20u) || MEM(rw + 0x24u) || MEM(rw + 0x28u) || MEM(rw + 0x2Cu) || (uint32_t)MEM(rw + 0x38u) != 3u || (uint32_t)MEM(rw + 0x3Cu) != 4u) { c169_miss++; return 0; }   /* klic = nativ 3x3 1080p (preset_g_state2 = M0 [M]) */
+    for (int k = 0; k < 6; k++) { c169_sv[k] = (uint32_t)MEM(rw + c169_fo[k]); te2_w(rw + c169_fo[k], c169_val[k]); }
+    if (!c169_rb_ok()) { for (int k = 0; k < 6; k++) te2_w(rw + c169_fo[k], c169_sv[k]); c169_bad++; return 0; }
+    c169_rb++;
+    eeko_crop_patch(1);
+    if (!eeko_crop_on) { for (int k = 0; k < 6; k++) te2_w(rw + c169_fo[k], c169_sv[k]); c169_bad++; return 0; }   /* slova EEKO necista ⇒ orez bez patche nenechat (726 px [E]) */
+    c169_own = 1; nat_own = NAT_C169; c169_sub++; c169_app = 0; c169_wt = now | 1u; c169_nb = 0; c169_ladn = 0; c169_lreq = 0;
+    return 1;
+}
+static void c169_off(void)   /* patch pryc (FX40 duvod 7) ⇒ orez te2 zpet ⇒ okno histogramu zpet (obracene poradi = LCD 0×0 [E]) */
+{
+    fx40_why = 7; eeko_crop_patch(0);   /* fx40_te2_restore nic (te2_geo −2 mimo FIRE); citac FX40 = okno LAD-OFF jako u FIRE */
+    const uint32_t rw = c169_rw();
+    for (int k = 0; k < 6; k++) te2_w(rw + c169_fo[k], c169_sv[k]);
+    hfr_hist_rest();
+    c169_own = 0; c169_app = 0; nat_own = 0; lvfix_c169 = 0; c169_lreq = 0; c169_rest++;
+}
+static void c169_tick(uint32_t now)   /* ctl_task 20×/s (po hfr_tick, pred ctl_apply) */
+{
+    const int tgt = (&crop_mood_c169 && crop_mood_c169()) ? 1 : 0;
+    if (!tgt) c169_dis = 0;   /* zmena rezimu ⇒ po vypnuti zebrikem (c169_lreq 2) zase zkusit */
+    lvfix_c169_ok = (c169_cfg && eekocrop_cfg && lvfix_cfg && !lvfix_ext && !lvfix_blocked && !fx8_off && !c169_dis) ? 1u : 0u;
+    if (RECORDING) { c169_lreq = 0; return; }   /* sada klipu se za REC nemeni; zasek za REC = jen log FX8, reinit za REC nejde (lvg_bounce) */
+    const int want = tgt && lvfix_c169_ok;
+    if (!c169_own) {
+        lvfix_c169 = 0;
+        if (want && lv && !nat_own && !eeko_crop_on && c169_on(now)) c169_log(now, "ZAP (orez te2 + patch pred initem)");   /* FIRE vraci patch v off_tick pred nami */
+        return;
+    }
+    if (!want) { c169_off(); c169_log(now, "VYP (navrat nativu)"); return; }
+    if (c169_lreq) {   /* fx8_step: ch5 stoji 2 s s patchem C169 (LV x1, mimo menu a prehravac) */
+        const uint32_t q = c169_lreq; c169_lreq = 0;
+        if (q == 1u) { c169_ladn = 1; c169_lad_t = now | 1u; c169_wt = now | 1u; c169_log(now, "LAD: ch5 stoji 2 s => lv_bounce s orezem"); if (lvg_bounce(LVG_LAD, 0x169u, 1)) c169_bn++; }
+        else { c169_dis = 1; c169_vyp++; c169_off(); c169_log(now, "LAD znovu => C169 VYP do zmeny rezimu (nativ + Canon pruhy podle ui.cbars)"); lvg_bounce(LVG_LAD, 0x16Au, 1); }
+        return;
+    }
+    if (!c169_rb_ok()) { c169_bad++; c169_off(); c169_log(now, "te2 (1,4) prepsan zvenku => VYP"); return; }
+    if (lv && !LV_PAUSED) hfr_hist(C169_OUT);
+    lvfix_c169 = (eeko_crop_on && (hfr_hist_ok(C169_OUT) || (!lv && hfr_hw_have))) ? 1u : 0u;   /* LV stoji (Canon menu): okno zustava z drivejska */
+    if (!lv || LV_PAUSED || lv_dispsize != 1 || gui_menu_shown() || ps.on || !display_is_on()) { c169_wt = now | 1u; return; }   /* init overovat jen v klidnem LV x1 (i pod uvodni obrazovkou: reinit schovany jako FIRE LVG_BOOT) */
+    const uint32_t s = (uint32_t)shamem_read(0xC0F11590u);
+    if (s == C169_SIG) {
+        if (!c169_app) {
+            c169_app = 1; c169_init++;
+            c169_mm[0] = (uint32_t)shamem_read(0xC0F11930u); c169_mm[1] = (uint32_t)shamem_read(0xC0F11934u); c169_mm[2] = (uint32_t)shamem_read(0xC0F110C0u);
+            c169_mm[3] = s; c169_mm[4] = (uint32_t)shamem_read(0xC0F04010u);
+            c169_log(now, "INIT OK (LCD 720x405)");
+        }
+        if (c169_ladn && now - c169_lad_t >= 8000u) { c169_ladn = 0; c169_log(now, "LAD vyreseno (8 s bez zaseku)"); }
+        return;
+    }
+    c169_app = 0;
+    if (c169_nb < 2u && now - c169_wt >= 1500u) {   /* init LV probehl bez naseho radku (start LV do 3x3 16:9) ⇒ reinit pres arbitr */
+        c169_mm[3] = s; c169_nb++; c169_wt = now | 1u;
+        c169_log(now, "INIT chybi (11590 jiny) => lv_bounce");
+        if (lvg_bounce(LVG_BOOT, 0x169u, 1)) c169_bn++;
+    }
+}
+static void nat_bars_tick(uint32_t now)   /* C169 / HFR60: pasy display bufferu mimo zmenseny vystup cerne (B1521: Canon je neprepisuje) — davka po initu / menu, pak 1× za 2 s */
+{
+    static uint32_t nb_out = 0, nb_t0 = 0, nb_k = 0;
+    static const uint16_t nb_bt[5] = { 0, 150, 400, 800, 1400 };   /* davka jako PL41 */
+    const uint32_t out = (lv && !LV_PAUSED && lv_dispsize == 1 && !ps.on && !RECORDING && !gui_menu_shown()) ? nat_out() : 0u;
+    if (!out) { nb_out = 0; return; }
+    if (out != nb_out) { nb_out = out; nb_t0 = now | 1u; nb_k = 0; }
+    const uint32_t el = now - nb_t0;
+    if (nb_k < 5u ? el >= nb_bt[nb_k] : el >= 1400u + 2000u * (nb_k - 4u)) { nb_k++; bars_clear(out); }
+}
+static void c169_info(char *b, int n)   /* debug kit: stav vpravo v menu */
+{
+    snprintf(b, n, "%s | init %d bad %d", c169_app ? "active" : c169_own ? "armed" : lvfix_c169_ok ? "idle" : "blocked", (int)c169_init, (int)c169_bad);
 }
 
 static void ctl_task(void *unused)
@@ -8276,6 +8425,7 @@ static void ctl_task(void *unused)
         lvfix_off_tick();   /* LVFIX3 */
         lvfix_native_tick(now);   /* PL52 */
         hfr_tick();   /* HFR60: te2 LCD + okno histogramu pro cil 3x3 45–59.94 (po navratu FIRE te2, pred FIRE pripravou) */
+        c169_tick(now);   /* C169: 3x3 16:9 skutecny orez (po HFR, pred FIRE pripravou) */
         if (lv && !fx_pwr_ev) ctl_apply(now, since);   /* B1459: i mimo 1x3 (tabulka + armovani); FX90: po vypinaci nic nearmovat */
         tl_sample(now);
         cpu_sample(now);   /* B1486 */
@@ -8283,6 +8433,7 @@ static void ctl_task(void *unused)
         if (is13_cache) { dsq_gate_sample(); ek_sample(); }   /* B1523/B1525 */
         if (lv) hist_win_tick(pset_armed ? 1 : 0);   /* B1526 */
         bars_tick(now);   /* B1521 */
+        nat_bars_tick(now);   /* C169 / HFR60 */
         mask_tick(now);   /* PL51 */
         hm_lv_step(now);  /* CL3 */
         vh_step(now);     /* FX68 */
@@ -8543,6 +8694,9 @@ static void rl_write(uint32_t t0)
                       (int)rs_n, (int)rs_sk, (int)rs_tear, (int)sw_low, (int)hd_lastwin, (int)hd_max);
         if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
         rl_app(b, n); }
+    if (c169_own) {   /* C169: klip 3x3 16:9 se skutecnym orezem nahledu */
+        n = c169_text(b, (int)sizeof(b) - 2); if (n > (int)sizeof(b) - 2) n = (int)sizeof(b) - 2;
+        b[n++] = '\n'; rl_app(b, n); }
     n = snprintf(b, sizeof(b), "BPP1 RAW hloubka: roztec ch4 klipu %d (posledni %d, SetEDmac(4) %d) => %d b | ld_ok %d\n", (int)sw_p4clip, (int)sw_pitch4, (int)sw_p4n,
                  (int)(sw_p4clip * 8u / 2080u), (int)lvfix_ld_ok);
     rl_app(b, n);
@@ -9287,6 +9441,9 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     r += snprintf(b + r, n - r, " | "); if (r > n - 1) r = n - 1;
     r += hfr_text(b + r, n - r);   /* HFR60: id 3 45, 4 48, 5 50, 6 59.94 (radky cm_frt s kratsim ctenim) */
     if (r > n - 1) r = n - 1;
+    r += snprintf(b + r, n - r, " | "); if (r > n - 1) r = n - 1;
+    r += c169_text(b + r, n - r);   /* C169 */
+    if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | HFLAT1 Hiv H flat %d (0 = Off; Hivshd H tabulky plochou jen za REC 1x3 10/12 b)", &crop_mood_hflat ? crop_mood_hflat() : -1);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | PBLK1 Preview black %d (0 = Off; C0F37AE0/AEC/AF8/B04 = 0x7800 + N za REC 10/12 b)", &crop_mood_pblk ? crop_mood_pblk() : -1);
@@ -9748,6 +9905,7 @@ static void fx8_step(uint32_t now)
         return;
     }
     if (!lvg_gate(LVG_LAD, now)) return;   /* LVG1: jiny zdroj reinitoval < 5 s / strop za minutu ⇒ nic nemenit, dalsi kontrola za 2 s zaseku */
+    if (c169_own) { if (!c169_lreq) c169_lreq = c169_ladn ? 2u : 1u; return; }   /* C169: vlastni zebrik v c169_tick (bounce s orezem, pak C169 VYP); FIRE zebrik / pojistka beze zmeny */
     if (!fx_pwr_ev) {   /* LAD: zasek mimo prehravac ⇒ reinit LV S PATCHEM (EEKO si ho nacte pri initu jako pri bootu, DEAD END 29); stara pojistka az kdyz ani to */
         if (fx8_st == 0u && fx8_nb < FX8_NB) {
             fx8_st = 2u; fx8_t = now; fx8_nb++; lvfix_tev[LT_LAD]++;
@@ -10045,9 +10203,9 @@ static void bs_task(void *unused)   /* PL43: hlidac kazdych 25 ms — BMP vrstva
     }
 }
 static void bs_end(void) { { int a, m; tasks_count(&a, &m); FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
-    if (f) { static char b[6144]; int n = snprintf(b, sizeof(b), "CL6 uloh po startu %d/%d (ML %d) | FX76 pamet: malloc %d, AllocateMemory %d | INTRO start %d faze2 %d konec %d ms (min %d)\n", a, (int)task_max, m, GetFreeMemForMalloc(), GetFreeMemForAllocateMemory(),
+    if (f) { static char b[8192]; int n = snprintf(b, sizeof(b), "CL6 uloh po startu %d/%d (ML %d) | FX76 pamet: malloc %d, AllocateMemory %d | INTRO start %d faze2 %d konec %d ms (min %d)\n", a, (int)task_max, m, GetFreeMemForMalloc(), GetFreeMemForAllocateMemory(),
                  (int)intro_t0, (int)intro_t2, (int)get_ms_clock(), INTRO_MIN_MS);
-        n += fx95_konfig(b + n, (int)sizeof(b) - n - 2); if (n > (int)sizeof(b) - 2) n = (int)sizeof(b) - 2; b[n++] = '\n';   /* FX95: konfigurace kazdeho startu; FX317: 4096 → 6144 (FX316 KONFIG uriznut na 4006 znaku uprostred „FX316 aw7_dl“) */
+        n += fx95_konfig(b + n, (int)sizeof(b) - n - 2); if (n > (int)sizeof(b) - 2) n = (int)sizeof(b) - 2; b[n++] = '\n';   /* FX95: konfigurace kazdeho startu; FX317: 4096 → 6144 (FX316 KONFIG uriznut na 4006 znaku uprostred „FX316 aw7_dl“); C169: 6144 → 8192 (02.11. 5999 znaku, konec LVG1 uriznut) */
         if (n < (int)sizeof(b) - 1) {   /* KIB: casy uvodni obrazovky */
             struct tm rt; LoadCalendarFromRTC(&rt);   /* RC2: cas startu (RTC kamery) pro pauzu mezi starty */
             n += snprintf(b + n, sizeof(b) - n, "KIB %s | rtc %04d-%02d-%02d %02d:%02d:%02d up %d ms | jadro obrazovka %d ms, paleta0 pri nacteni %x, znovu izolovano %d | lvfix init %d..%d ms | BT1 vstup/mem/karta/fonty/menu/init_funcs/show %d %d %d %d %d %d %d\n",
@@ -12646,6 +12804,8 @@ int lvfix_gd_rect(int *x, int *y, int *w, int *h)
             if (!rok) return 0;
             rx = (sl - MSK_RAW_X0 - RL_CROP_X0) / 2; rw = (sx2 - MSK_RAW_X0 - RL_CROP_X0) / 2 - rx;
         }
+    } else if (lv_dispsize == 1 && nat_out()) {   /* C169 / HFR60: vystup 720 × out, vystredeny Canonem */
+        rh = (int)nat_out(); ry = (480 - rh) / 2; rw = 720;
     } else if (x5_act() && lv_dispsize == 5) {   /* 1x1: vystup 720 × out, vystredeny Canonem */
         const uint32_t o = x5_out_eff();
         if (o >= 100u && o <= 480u) { rh = (int)o; ry = (480 - rh) / 2; rw = 720; }
@@ -14959,6 +15119,8 @@ static const struct lvfix_dbg_item dbg_items[] = {
       &lvfix_cfg, 1, 0, dch_fix, DBG_GRP_SET, 0, 0, lvfix_info },
     { "1x3 EEKO crop patch",      "ON: clean 16:9/2.46 preview (Canon LCD path patched). OFF: Canon LCD path untouched (bars). Applies after a power cycle.", "Leave ON (OFF only for troubleshooting).",
       &eekocrop_cfg, 1, 0, 0, DBG_GRP_SET, 0, 0, 0 },
+    { "3x3 16:9 real crop",       "C169: Crop mood 3x3 16:9 (23.976/25/40) preview shows only the recorded rows, black above/below (same Canon LCD patch as 1x3).", "OFF = native preview + Canon 16:9 bars (Overlay option). Applies at the next LV restart. Not saved.",
+      (int *)&c169_cfg, 1, 0, 0, DBG_GRP_SET, 0, 0, c169_info },
     { "Preview guard",            "Watches the steady 1x3 preview (develop < 1/2 full frames, frozen image, register drift) and restarts LiveView to fix it (max 3x per LV session).", "Auto = ON without the debug kit, Log only with it (detect + log, no restart). Not saved.",
       (int *)&lvg_mode, 3, 0, dch_lvg, DBG_GRP_SET, 0, 0, lvg_info },
     { "1x3 boot screen",          "Black loading screen after power on until the 1x3 preview is ready (auto LV restart if it starts broken).", "Problems are logged to ML/LOGS/BOOTFIX.TXT.",
