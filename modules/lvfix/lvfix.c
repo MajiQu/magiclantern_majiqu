@@ -8369,7 +8369,7 @@ static void c169_tick(uint32_t now)   /* ctl_task 20×/s (po hfr_tick, pred ctl_
     if (!c169_rb_ok()) { c169_bad++; c169_off(); c169_log(now, "te2 (1,4) prepsan zvenku => VYP"); return; }
     if (lv && !LV_PAUSED) hfr_hist(C169_OUT);
     lvfix_c169 = (eeko_crop_on && (hfr_hist_ok(C169_OUT) || (!lv && hfr_hw_have))) ? 1u : 0u;   /* LV stoji (Canon menu): okno zustava z drivejska */
-    if (!lv || LV_PAUSED || lv_dispsize != 1 || gui_menu_shown() || ps.on || !display_is_on()) { c169_wt = now | 1u; return; }   /* init overovat jen v klidnem LV x1 (i pod uvodni obrazovkou: reinit schovany jako FIRE LVG_BOOT) */
+    if (!lv || LV_PAUSED || lv_dispsize != 1 || gui_menu_shown() || !display_is_on()) { c169_wt = now | 1u; return; }   /* init overovat jen v klidnem LV x1 (i pod uvodni obrazovkou: reinit schovany jako FIRE LVG_BOOT) */
     const uint32_t s = (uint32_t)shamem_read(0xC0F11590u);
     if (s == C169_SIG) {
         if (!c169_app) {
@@ -8382,6 +8382,7 @@ static void c169_tick(uint32_t now)   /* ctl_task 20×/s (po hfr_tick, pred ctl_
         return;
     }
     c169_app = 0;
+    if (ps.on) { c169_wt = now | 1u; return; }   /* FX475: v sezeni prehravace jen podpis (c169_app pro pasy), reinit ne */
     if (c169_nb < 2u && now - c169_wt >= 1500u) {   /* init LV probehl bez naseho radku (start LV do 3x3 16:9) ⇒ reinit pres arbitr */
         c169_mm[3] = s; c169_nb++; c169_wt = now | 1u;
         c169_log(now, "INIT chybi (11590 jiny) => lv_bounce");
@@ -8392,7 +8393,7 @@ static void nat_bars_tick(uint32_t now)   /* C169 / HFR60: pasy display bufferu 
 {
     static uint32_t nb_out = 0, nb_t0 = 0, nb_k = 0;
     static const uint16_t nb_bt[5] = { 0, 150, 400, 800, 1400 };   /* davka jako PL41 */
-    const uint32_t out = (lv && !LV_PAUSED && lv_dispsize == 1 && !ps.on && !RECORDING && !gui_menu_shown()) ? nat_out() : 0u;
+    const uint32_t out = (lv && !LV_PAUSED && lv_dispsize == 1 && !RECORDING && !gui_menu_shown()) ? nat_out() : 0u;   /* FX475: i v sezeni prehravace (jako FIRE bars_tick; ZP1 [M] stara VRAM v pasu) */
     if (!out) { nb_out = 0; return; }
     if (out != nb_out) { nb_out = out; nb_t0 = now | 1u; nb_k = 0; }
     const uint32_t el = now - nb_t0;
