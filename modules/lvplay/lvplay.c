@@ -1309,10 +1309,23 @@ static volatile uint32_t pl_wheel_n = 0;   /* pl_gui_grab = ps->gui_grab (cte i 
 /* GL12 (FX328 [M] P07: galerie 45 s hlucha — za celou dobu zadna BGMT kolecka ani tlacitka, jen PLAY na konci): pasivne GUI rezim Canonu za sezeni
  * (prvni po zabrani 86, zmen, posledni, epizod / ms mimo 86 pri zabranem GUI) + expozice start ⇒ konec (kolecka sla do casu/clony?) */
 static uint32_t pl_gm_grab = 0, pl_gm_got = 0, pl_gm_ch = 0, pl_gm_last = 0, pl_gm_lostn = 0, pl_gm_lostms = 0, pl_gm_lt = 0; static uint8_t pl_ex_s0 = 0, pl_ex_a0 = 0;
+/* FBG1 (02.11., user FX476: pri vstupu s prepnutim rezimu obcas problikne Canon dialog „Creative picture“ = dialog GUI 86): vypnuti kresleni Canonu
+ * je synchronni priznak (WINSYS_BMP_DIRTY_BIT_NEG), ale Canon ho po zoomu / restartu LV obcas sam vrati (crop_rec CM35 ho po bounce proto nastavuje znovu)
+ * ⇒ HYPOTEZA: vraci ho az po nasem SetGUIRequestMode(86). Prvni 2 s po zabrani ho hlidac v dekoderu obnovi a zapise (P*SUM „FBG1“). */
+int canon_gui_front_buffer_disabled(void);
+static uint32_t pl_fbg_t0 = 0, pl_fbg_n = 0, pl_fbg_first = 0;
+static void fbg_tick(void)   /* z dekoderu sezeni; po vypinaci nic */
+{
+    if (!pl_fbg_t0 || !pl_gui_grab || pl_shut) return;   /* pl_shut = vypinac za prehravani (nastavi se hned) */
+    const uint32_t el = (uint32_t)get_ms_clock() - pl_fbg_t0;
+    if (el > 2000u) { pl_fbg_t0 = 0; return; }
+    if (!canon_gui_front_buffer_disabled()) { canon_gui_disable_front_buffer(0); if (!pl_fbg_n) pl_fbg_first = el; pl_fbg_n++; }
+}
 static void pl_gui(int on)
 {
     if (on && !pl_gui_grab && lv && !RECORDING && !pl_shut) {
-        canon_gui_disable_front_buffer(0); SetGUIRequestMode(86); msleep(200); pl_gui_grab = 1;   /* PL34: bez bmp_off/on (0,2 s skryta vrstva ⇒ probliklo zive LV); kresleni Canonu je vypnute */
+        canon_gui_disable_front_buffer(0); SetGUIRequestMode(86); msleep(200); pl_gui_grab = 1;
+        pl_fbg_t0 = (uint32_t)get_ms_clock() | 1u; pl_fbg_n = 0; pl_fbg_first = 0;   /* FBG1 */   /* PL34: bez bmp_off/on (0,2 s skryta vrstva ⇒ probliklo zive LV); kresleni Canonu je vypnute */
     } else if (!on && pl_gui_grab) {
         bmp_off(); SetGUIRequestMode(0); msleep(100); if (!lf->fb_bounce()) canon_gui_enable_front_buffer(0); bmp_on(); pl_gui_grab = 0;
     }
@@ -1727,6 +1740,7 @@ static void zp1_tick(void)   /* z dekoderu sezeni (pl_dec_loop) — jen nativ, p
 }
 static void zp1_dump(void)   /* pri pb2_dump (prepnuti klipu, konec sezeni) + nulovani */
 {
+    SP("FBG1 Canon kresleni po zabrani GUI 86: obnoveno %d (prvni po %d ms) | prepnuto prehravacem %d\n", (int)pl_fbg_n, (int)pl_fbg_first, pl_xm_active);
     if (!pl_nat) return;
     int yt = 0, yb = 479; const int c0 = (int)pl_inf.cy + 1, c1 = c0 + (int)pl_H - 1;   /* klip na LCD (mapa GL4 BMP ⇒ slot) */
     while (yt < 480 && gn_row(yt) < c0) yt++;
@@ -1853,6 +1867,7 @@ static void pl_dec_loop(void)
         uint32_t g = pl_gen;
         pl_flush_stale(g);
         zp1_tick();   /* ZP1: i v pauze */
+        fbg_tick();   /* FBG1 */
         if (pl_pause && !pl_need1) { dc_wait++; msleep(10); continue; }
         int pick = -1;
         if (pl_need1 || !pl_rt) {   /* presne pl_want_k (skok, krok, vsechny snimky) */
@@ -2408,6 +2423,8 @@ static void pl_lv_reset(void)
     gui_uilock(UILOCK_NONE);
     for (int i = 0; i < 80 && (!lv || LV_PAUSED) && !pl_shut && !pl_pwr_ev; i++) msleep(100);
     const uint32_t t_pr = (uint32_t)get_ms_clock() - t0;   /* FX291 znacka: Pause/Resume + lv */
+    const int d_res = display_is_on();   /* DK1 (user FX476: navrat do 1x3 — chvili sviti 3x3): Canon po ResumeLiveView displej sam rozsviti? */
+    if (was_on && ret_next && d_res && !pl_shut && !pl_pwr_ev) display_off();   /* DK1: navrat jinam ⇒ zhasnuto az do ciloveho rezimu (ne priznak pl_xm_dark) */
     if (!pl_shut && !pl_pwr_ev) { if (ret_next && SPD(spd_pb6w)) spd_pb6w_n++; else msleep(700); }   /* prvni snimky po re-initu (CM18); FX297: navrat jinam ⇒ displej zhasnuty, PX6 restartuje LV */
     if (pl_shut || pl_pwr_ev) { SP("PB6 prerusen vypinacem po %d ms (FX292: zadne FIRE cekani, bounce ani display_on)\n", (int)((uint32_t)get_ms_clock() - t0)); return; }
     const uint32_t t_fw = (uint32_t)get_ms_clock();
@@ -2416,9 +2433,9 @@ static void pl_lv_reset(void)
     else if (fire_on()) hz = pl_fire_wait();
     if (was_on && !pl_shut && !pl_pwr_ev) { if (pl_xm_active) pl_xm_dark = 1; else display_on(); }
     const int rv = pl_xm_active ? -1 : pl_lv_reveal();   /* J2: navrat do jineho rezimu (PX6) prekresli az po restartu LV */
-    SP("PB6 RESET LV po sezeni (Pause/Resume): %d ms, lv %d, 6804 %x, FIRE %s | FX291: Pause/Resume %d ms, FIRE cekani %d ms (1. zdravy po %d ms), navrat pak %d | FX297 700 ms %s | J2 prekresleni %d\n", (int)((uint32_t)get_ms_clock() - t0), lv, (unsigned)shamem_read(0xC0F06804u),
+    SP("PB6 RESET LV po sezeni (Pause/Resume): %d ms, lv %d, 6804 %x, FIRE %s | FX291: Pause/Resume %d ms, FIRE cekani %d ms (1. zdravy po %d ms), navrat pak %d | FX297 700 ms %s | J2 prekresleni %d | DK1 displej po Resume %d\n", (int)((uint32_t)get_ms_clock() - t0), lv, (unsigned)shamem_read(0xC0F06804u),
        hz == -2 ? "VYNECHANO (navrat jinam)" : hz < 0 ? "-" : hz == 1 ? "zdravy" : hz == 2 ? "zdravy po bounce" : "NEZDRAVY", (int)t_pr, hz < 0 ? 0 : (int)((uint32_t)get_ms_clock() - t_fw), hz < 0 ? 0 : (int)pl_fw_h1, (int)pl_xm_active,
-       (ret_next && SPD(spd_pb6w)) ? "VYNECHANO (navrat jinam)" : "cekano", rv);
+       (ret_next && SPD(spd_pb6w)) ? "VYNECHANO (navrat jinam)" : "cekano", rv, d_res);
 }
 static int pl_lv_goto(int w, uint32_t *tprep, int *health)   /* w: 1 = 1x3, 2 = 3x3, 0 = puvodni; navrat crop_mood_play (-2 = 1x3 nezdravy) */
 {
@@ -2462,7 +2479,7 @@ static void pl_xm_task(void *unused)   /* PX1: prepnuti rezimu (blokuje ~1–4 s
 {
     int w = pl_xm_want, hz; uint32_t tp;
     if (pl_shut || pl_pwr_ev) { pl_xm_state = 0; return; }   /* FX292: po vypinaci NIC */
-    if (!w) { if (xs_on) xs_stop(0); if (!pl_xm_dark) { display_off(); pl_xm_dark = 1; } }   /* navrat: jen zhasnuty displej (user) */
+    if (!w) { if (xs_on) xs_stop(0); if (display_is_on()) display_off(); pl_xm_dark = 1; }   /* navrat: jen zhasnuty displej (user); DK1: podle display_is_on, ne priznaku */
     const int to11 = (w & 0xFF) == 4 && pl_p5rw; int roff = 0;   /* FX279 */
     if (to11 && !pl_raw_carry) { uint32_t c = 0; for (int k = 0; k < 10; k++) { if (MEM(0xC0F04400u) & 1u) c++; msleep(10); }
         if (c) { pl_raw(0); roff = 1; pl_p5_roff++; pl_wlog("P5 RAW VYP pred prepnutim do 1x1"); } }
