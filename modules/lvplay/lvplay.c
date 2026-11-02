@@ -530,7 +530,10 @@ static int lv_mode_of(uint32_t r6804) { return fire_tgt13() ? LVM_13 : (r6804 ==
 extern int __attribute__((weak)) crop_mood_c169(void);
 #define C169_CY 132u     /* crop y zaznamu 3x3 16:9 (klip radek 0 = RAW 133) */
 #define C169_RH 1080u    /* radku pasu */
+extern volatile uint32_t __attribute__((weak)) lvfix_c169_ok;   /* lvfix: C169 povolen (hradlo, LV fix ON, bez HDMI, bez pojistky) */
+static volatile int pl_xm_169 = 0;   /* C169: cil prepnuti PX1 = 3x3 S orezem 16:9 (crop_mood_play 2 | 0x2000) */
 static int pl_c169(void) { return &crop_mood_c169 && crop_mood_c169(); }
+static int pl_c169_can(void) { return &crop_mood_c169 && &lvfix_c169_ok && lvfix_c169_ok; }
 static int pl_c169_fit(const ser_mlv_t *m) { return m->yr && m->yr <= C169_RH && pl_inf.cy >= C169_CY && pl_inf.cy + m->yr <= C169_CY + C169_RH; }   /* po pl_head(m) */
 static int pl_p5_ok(void);   /* P5 */
 static int pl_xm_can(int k) { return &crop_mood_play != 0 && (k == 2 || ((k == 1 || k == 3) && fire_cfg()) || ((k & 0xFF) == 4 && pl_p5_ok())); }   /* PX8: 3 = 1x3 16:9; P5: 4 | preset << 16 = 1x1 */
@@ -727,6 +730,9 @@ static int pl_load(int c)
     if (pl_fmt_ok(m) && pl_streaming && lg->kind == LVM_NAT && pl_kind_of(m) == LVM_NAT && pl_c169() && !pl_c169_fit(m) && pl_xm_can(2)) {   /* C169: klip mimo pas orezu */
         pl_relaunch = c; xs_start("Switching to 3x3 3:2"); pl_quit = 1;
         SP("C169 KLIP %s %dx%d crop y %d mimo pas 3x3 16:9 ⇒ RESTART sezeni v nativu 3:2\n", m->path, m->xr, m->yr, (int)pl_inf.cy); pl_loading = 0; return 0; }
+    if (pl_fmt_ok(m) && pl_streaming && lg->kind == LVM_NAT && pl_kind_of(m) == LVM_NAT && !pl_c169() && pl_c169_can() && pl_c169_fit(m) && pl_xm_can(2)) {   /* C169: klip 16:9 bez orezu */
+        pl_relaunch = c; xs_start("Switching to 3x3 16:9"); pl_quit = 1;
+        SP("C169 KLIP %s %dx%d crop y %d v pasu 3x3 16:9 ⇒ RESTART sezeni s orezem\n", m->path, m->xr, m->yr, (int)pl_inf.cy); pl_loading = 0; return 0; }
     if (!pl_fmt_ok(m)) { if (pl_fullres(m)) PL_MSG("%s: %dx%d full-res clip - no in-camera playback yet", pl_base(m->path), m->xr, m->yr);   /* OG3 */
         else if (lg->kind == LVM_X5) { if (pl_tall(m)) PL_MSG("%s: 1x3 clip - play it in 1x3 LiveView", pl_base(m->path));   /* PLAY1 */
             else if (pl_x5_why == 3) PL_MSG("%s: %dx%d - set Crop mood to this size (now %dx%d)", pl_base(m->path), m->xr, m->yr, &mlvl_rx ? mlvl_rx : 0, &mlvl_ry ? mlvl_ry : 0);
@@ -2418,13 +2424,14 @@ static int pl_lv_goto(int w, uint32_t *tprep, int *health)   /* w: 1 = 1x3, 2 = 
 {
     uint32_t tp = (uint32_t)get_ms_clock(); int hz = -1, r;
     int to13 = 0;
-    if (crop_mood_play(w | 0x200) == 0) to13 = &crop_preset_index && crop_preset_index == 1;   /* 1) vyber */
+    const int f169 = w & 0x2000; w &= ~0x2000;   /* C169: 3x3 s orezem 16:9 — crop_rec cm_play_169 */
+    if (crop_mood_play(w | 0x200 | f169) == 0) to13 = &crop_preset_index && crop_preset_index == 1;   /* 1) vyber */
     pl_lg_hivt = 0;   /* FX291 znacka: 1. hivt_ready v priprave (podklad pro hradlo pripravenosti, SYNTEZA bod 5) */
     if (to13) while (((uint32_t)get_ms_clock() - tp < 1200u || (!lf->hivt_ready() && (uint32_t)get_ms_clock() - tp < 3000u)) && !pl_shut && !pl_pwr_ev) { if (!pl_lg_hivt && lf->hivt_ready()) pl_lg_hivt = ((uint32_t)get_ms_clock() - tp) | 1u; msleep(50); }
     *tprep = (uint32_t)get_ms_clock() - tp;
     if (pl_shut || pl_pwr_ev) { *health = -1; return -3; }   /* FX292: po vypinaci zadny restart LV */
     const uint32_t trs = (uint32_t)get_ms_clock(), x5n0 = &crop_x5e_n ? crop_x5e_n : 0u;   /* FX298 A: vstupy do x5 PRED restartem */
-    r = crop_mood_play(w | 0x100);                                                                   /* 2) restart */
+    r = crop_mood_play(w | 0x100 | f169);                                                            /* 2) restart */
     pl_lg_trs = (uint32_t)get_ms_clock() - trs; const uint32_t tcil = (uint32_t)get_ms_clock();   /* FX291 znacka */
     if (r >= 0 && to13) {                                                                            /* 3) cil */
         hz = pl_fire_wait();
@@ -2459,7 +2466,7 @@ static void pl_xm_task(void *unused)   /* PX1: prepnuti rezimu (blokuje ~1–4 s
     const int to11 = (w & 0xFF) == 4 && pl_p5rw; int roff = 0;   /* FX279 */
     if (to11 && !pl_raw_carry) { uint32_t c = 0; for (int k = 0; k < 10; k++) { if (MEM(0xC0F04400u) & 1u) c++; msleep(10); }
         if (c) { pl_raw(0); roff = 1; pl_p5_roff++; pl_wlog("P5 RAW VYP pred prepnutim do 1x1"); } }
-    int r = pl_lv_goto(w, &tp, &hz);
+    int r = pl_lv_goto(w | ((w == 2 && pl_xm_169) ? 0x2000 : 0), &tp, &hz);   /* C169 */
     if (pl_shut || pl_pwr_ev) { pl_xm_state = 0; return; }   /* FX292: vypinac behem prepnuti ⇒ zadne RAW ZAP, display_on, FIO */
     if (!w && pl_lg_fast == 1 && pl_raw_after) { pl_raw_after = 0; pl_raw(1); spd_a_snap = &crop_x5e_n ? crop_x5e_n : 0u; spd_a_snapt = (uint32_t)get_ms_clock() | 1u; FIO_RemoveFile("ML/DATA/PLREST.TXT"); }   /* FX298 A: RAW hned v cilovem x5, ne az po logech */
     if (to11 && (roff || pl_raw_carry)) { pl_raw(1); pl_raw_carry = 0; pl_p5_ron++; pl_wlog(r >= 0 ? "P5 RAW ZAP v cilovem 1x1" : "P5 RAW ZAP (prepnuti selhalo)"); }   /* FX279: a1 potrebuje zivy RAW */
@@ -2586,11 +2593,11 @@ static void pl_step(uint32_t now)
     menu_was = ms;
     if (!pl_on && !pl_req && pl_xm_active && !pl_xm_restore && pl_xm_state != 1) pl_xm_restore = now | 1u;   /* PX1: konec / zruseni ⇒ vratit rezim (PX5: bez obrazovky, jako odchod z menu) */
     if (!pl_on && !pl_req && pl_xm_restore && pl_xm_state != 1) {   /* PX1: navrat puvodniho rezimu po prehravani */
-        if (!lv || RECORDING) { pl_xm_restore = 0; pl_xm_want = 0; crop_mood_play(0); pl_xm_active = 0; if (pl_xm_dark) { pl_xm_dark = 0; display_on(); }
+        if (!lv || RECORDING) { pl_xm_restore = 0; pl_xm_want = 0; pl_xm_169 = 0; crop_mood_play(0); pl_xm_active = 0; if (pl_xm_dark) { pl_xm_dark = 0; display_on(); }
                                 if (pl_raw_after) { pl_raw_after = 0; pl_raw(1); FIO_RemoveFile("ML/DATA/PLREST.TXT"); } }   /* mimo LV: jen nastaveni (start LV ho pouzije) */
         else if (!gui_menu_shown() && !LV_PAUSED && (lv_dispsize == 1 ? hw_idle() : (pl_p5_ok() && lv_dispsize == 5)) && (int32_t)(now - pl_xm_restore) > (SPD(spd_xm50) ? 50 : 200)) {   /* FX298 D-XM: 200 → 50 */   /* P5: + z 1x1 (a1 zastavi crop_rec cm_a1_off); FX278: se znamenkem */
             pl_xr_ms = now - pl_xm_restore;   /* FX292 znacka: pozadavek navratu → start ulohy */
-            pl_xm_restore = 0; pl_xm_want = 0; pl_xm_state = 1; task_create("pl_xmode", 0x1a, 0x1000, pl_xm_task, 0); }
+            pl_xm_restore = 0; pl_xm_want = 0; pl_xm_169 = 0; pl_xm_state = 1; task_create("pl_xmode", 0x1a, 0x1000, pl_xm_task, 0); }
     }
     if (pl_xm_state == 2 && !pl_req) pl_xm_state = 0;
     if (pl_xm_dark && pl_xm_restore && (int32_t)(now - (uint32_t)pl_xm_restore) > 6000) {   /* FX293: se znamenkem — restore = now|1 = now+1 ⇒ bez znamenka −1 = 0xFFFFFFFF ⇒ pojistka v 1. tiku (FX292 [M] t=64547 91 ms po KONEC, old-20261020-190632 +102 ms) ⇒ displej + RAW ZAP pred navratem */ pl_xm_dark = 0; display_on(); pl_wlog("PX5 navrat nezacal 6 s ⇒ displej zpet");
@@ -2605,7 +2612,8 @@ static void pl_step(uint32_t now)
     if (!pl_xm_checked && pl_xm_state == 0 && &crop_mood_play && lv && !LV_PAUSED && !RECORDING && !gui_menu_shown() && (lv_dispsize == 1 || (pl_p5_ok() && lv_dispsize == 5)) && is_movie_mode()) {   /* P5: + z 1x1 */
         pl_xm_checked = 1;   /* PX1: typ vybraneho klipu (galerie = 1x3) vs bezici rezim */
         if (pl_req_key || !ser_nmlv) { pl_rescan(); if (pl_req_key) pl_menu_sel = 0; }
-        int want = 0, wgeo = 0, wt = 0, c169x = 0;   /* P5: wt = cil (kod crop_mood_play); C169: c169x = z orezu 3x3 16:9 do nativu 3:2 */
+        int want = 0, wgeo = 0, wt = 0, c169x = 0, to169 = 0;   /* P5: wt = cil (kod crop_mood_play); C169: c169x = z orezu do nativu 3:2 (galerie / klip 3:2),
+                                                                 * to169 = klip 3x3 16:9 ⇒ 3x3 s orezem (pas mimo klip cerny, ne stara VRAM — ZP1 FX474 [M]) */
         uint32_t r6 = (uint32_t)shamem_read(0xC0F06804u);
         if (pl_gal_start && gal_full && !gal_big) { c169x = lv_mode_of(r6) == LVM_NAT && pl_c169(); want = (lv_mode_of(r6) == LVM_NAT && !c169x) ? LVM_NONE : LVM_NAT; wt = want == LVM_NAT ? 2 : 0; }   /* FX288: galerie vzdy ve 3x3 (cela vyska LCD) */
         else if (pl_gal_start) { int cur = lv_mode_of(r6); c169x = cur == LVM_NAT && pl_c169(); want = c169x ? LVM_NAT : (cur == LVM_13 && (pl_geo_now() == 3 || pl_p25x())) ? LVM_13 : cur ? LVM_NONE : LVM_13; wt = want == LVM_13 ? 1 : want == LVM_NAT ? 2 : 0; }   /* 25x: z 1x3 25p ⇒ 1x3 24p */   /* GL4: galerie v bezicim rezimu (1x3 / 3x3), jinak 1x3; PX8: z 1x3 16:9 ⇒ 1x3 2.46; P5: z 1x1 ⇒ 1x3 */
@@ -2613,7 +2621,8 @@ static void pl_step(uint32_t now)
             uint8_t *raw = malloc(8192u + 64u);
             if (raw) { sync_caches(); uint8_t *ob = pl_hbuf; pl_hbuf = (uint8_t *)((((uint32_t)raw + 63u) & ~63u) | 0x40000000u);
                        if (pl_head(&ser_mlv[pl_menu_sel])) { want = pl_kind_of(&ser_mlv[pl_menu_sel]); if (want == LVM_13) wgeo = pl_geo_of(&ser_mlv[pl_menu_sel]); wt = pl_p5_ok() ? pl_tgt_of(&ser_mlv[pl_menu_sel]) : 0;
-                                                             c169x = want == LVM_NAT && lv_mode_of(r6) == LVM_NAT && pl_c169() && !pl_c169_fit(&ser_mlv[pl_menu_sel]); }
+                                                             c169x = want == LVM_NAT && lv_mode_of(r6) == LVM_NAT && pl_c169() && !pl_c169_fit(&ser_mlv[pl_menu_sel]);
+                                                             to169 = want == LVM_NAT && !pl_c169() && pl_c169_can() && pl_c169_fit(&ser_mlv[pl_menu_sel]); }
                        if (want == LVM_NONE && &crop_mood_og && crop_mood_og(0) && lv_mode_of(r6) == LVM_NONE) { want = LVM_NAT; if (pl_p5_ok()) wt = 2; }   /* OG3: klip mimo prehravac (5.8K / 5.7K 1.53) z LV 5.8K / 5.7K ⇒ 3x3 (overena cesta PX1) a hlaska u klipu, ne 60 s „Waiting“ */
                        pl_hbuf = ob; free(raw); }
         }
@@ -2621,9 +2630,10 @@ static void pl_step(uint32_t now)
         int wm = (want == LVM_13 && wgeo == 3) ? 3 : want;   /* crop_mood_play: 1 1x3 2.46, 3 1x3 16:9, 2 3x3 */
         if (pl_p5_ok()) { const int nt = pl_tgt_now(r6); need = wt && wt != nt && !pl_p5_again(wt); wm = wt;   /* P5: cil vs bezici rezim (i 1x1 preset / z 1x1) */
             char t[96]; snprintf(t, sizeof(t), "P5 klip %d cil %x (ted %x) ds %d ⇒ %s", pl_menu_sel, (unsigned)wt, (unsigned)nt, (int)lv_dispsize, need && pl_xm_can(wm) ? "PREPNOUT" : "ne"); pl_wlog(t); }
-        if (c169x) { need = 1; wm = 2; }   /* C169: galerie / klip 3:2 z orezu 3x3 16:9 ⇒ nativ 3:2 (prepis crop_mood_play 2) */
-        { char t[96]; snprintf(t, sizeof(t), "PX1 klip %d typ %d geo %d (LV %d), 6804 %x tgt13 %d c169 %d ⇒ %s", pl_menu_sel, want, wgeo, pl_geo_now(), (unsigned)r6, fire_tgt13(), c169x, need && pl_xm_can(wm) ? "PREPNOUT" : "ne"); pl_wlog(t); }
+        if (c169x || to169) { need = 1; wm = 2; }   /* C169: galerie / klip 3:2 z orezu ⇒ nativ 3:2; klip 16:9 bez orezu ⇒ 3x3 s orezem (2 | 0x2000) */
+        { char t[96]; snprintf(t, sizeof(t), "PX1 klip %d typ %d geo %d (LV %d), 6804 %x tgt13 %d c169 %d/%d ⇒ %s", pl_menu_sel, want, wgeo, pl_geo_now(), (unsigned)r6, fire_tgt13(), c169x, to169, need && pl_xm_can(wm) ? "PREPNOUT" : "ne"); pl_wlog(t); }
         if (need && pl_xm_can(wm)) {
+            pl_xm_169 = to169;
             if (!pl_xm_active) pl_xm_orig = lv_mode_of(r6);
             xs_start(pl_gal_start ? "" : pl_sw_text(wm));   /* PX2; P5: + „Switching to <preset> 1x1“; FX281 (user 20.10.): do galerie (1x3) jen „Loading“ bez textu prepnuti */
             pl_req_key = 0;   /* vyber uz je v pl_menu_sel; po prepnuti 1,5 s ustaleni */
@@ -2706,6 +2716,7 @@ static void gal_klabel(char *o, int n, ser_mlv_t *m, int sx)
     else if (sx == 1 && w == 1920u) snprintf(o, n, "1080p %s", ar);
     else snprintf(o, n, "%d.%dK %s", (int)(w / 1000u), (int)(w / 100u % 10u), ar);
 }
+static void gal_fps_str(char *o, int n, uint32_t f);   /* definice u gal_info_text */
 static void pl_gal_badges(void)   /* GL1: popisky dlazdic (rezim uprostred, rozliseni dole; 4×3 jen rezim), sede pole bez nahledu, znacky vyberu (PL73) */
 {
     int n = ser_nmlv, per = gal_per(), page = n ? pl_gal_sel / per : 0;
@@ -2721,9 +2732,10 @@ static void pl_gal_badges(void)   /* GL1: popisky dlazdic (rezim uprostred, rozl
         ser_mlv_t *m = &ser_mlv[i]; int st = gal_cst[c];
         if (st == 2) bmp_fill(COLOR_GRAY(35), bx, by, cw, ch);   /* user: nevalidni nahled sede (RAW pole by po WB bylo ruzove) */
         if (m->xr && m->yr) {
-            int sx = gal_sx(m->xr, m->yr); char md[8], rs[24];
+            int sx = gal_sx(m->xr, m->yr); char md[8], rs[48];
             snprintf(md, sizeof(md), "%s", sx == 3 ? "1x3" : gal_p11(m) >= 0 ? "1x1" : "3x3");   /* FX278: 1x1 klip (rozmery presetu Crop mood) — drive „3x3“ */
             snprintf(rs, sizeof(rs), "%dx%d", (int)m->xr * sx, (int)m->yr);
+            if (m->inf_ok == 1 && m->inf_fps1k) { char fs[16]; gal_fps_str(fs, sizeof(fs), m->inf_fps1k); const int k = strlen(rs); snprintf(rs + k, sizeof(rs) - k, "  %s", fs); }   /* user 02.11.: fps v miniature dole */
             int fm = pl_gal_grid ? FONT_MED : FONT_LARGE;
             int tw = bmp_string_width(FONT(fm, COLOR_WHITE, COLOR_BLACK), md), th = fontspec_height(fm);
             bmp_printf(SHADOW_FONT(FONT(fm, COLOR_WHITE, COLOR_BLACK)), bx + (cw - tw) / 2, by + (ch - th) / 2, "%s", md);
@@ -2795,14 +2807,18 @@ static void pu_fill_holes(int x0, int y0, int w, int h)
  * galerie = jen horni lista 2 radky (info / ovladani), spodni lista pryc; ovladani jako napoveda prehravace (klavesa bile, akce tlumene, sipky kreslene). */
 #define PU_GTOP_H 48
 static char gal_bk2[128];   /* FX288: klic dolni listy galerie (3x3) */
+static void gal_fps_str(char *o, int n, uint32_t f)   /* fps klipu: 25 / 23.98 (jen 2 mista, kdyz staci) / 39.982 */
+{
+    if (f % 1000u == 0) snprintf(o, n, "%d fps", (int)(f / 1000u)); else if (f % 10u == 0) snprintf(o, n, "%d.%02d fps", (int)(f / 1000u), (int)(f % 1000u / 10u));
+    else snprintf(o, n, "%d.%03d fps", (int)(f / 1000u), (int)(f % 1000u));
+}
 static void gal_info_text(char *o, int n, const ser_mlv_t *m)   /* FX288 (user 20.10.): 1 radek — datum a cas, delka, fps, bity */
 {
     o[0] = 0; if (!m || m->inf_ok != 1) return;
     char p[4][24]; int np = 0;
     if (m->inf_y >= 2000u) snprintf(p[np++], 24, "%d.%d.%d  %02d:%02d", (int)m->inf_d, (int)m->inf_mo, (int)m->inf_y, (int)m->inf_h, (int)m->inf_mi);
     if (m->inf_nfr && m->inf_fps1k) { const uint32_t sec = (uint32_t)((uint64_t)m->inf_nfr * 1000u / m->inf_fps1k); snprintf(p[np++], 24, "%d:%02d", (int)(sec / 60u), (int)(sec % 60u)); }
-    if (m->inf_fps1k) { const int f = (int)m->inf_fps1k;
-        if (f % 1000 == 0) snprintf(p[np++], 24, "%d fps", f / 1000); else if (f % 10 == 0) snprintf(p[np++], 24, "%d.%02d fps", f / 1000, f % 1000 / 10); else snprintf(p[np++], 24, "%d.%03d fps", f / 1000, f % 1000); }
+    if (m->inf_fps1k) gal_fps_str(p[np++], 24, m->inf_fps1k);
     if (m->inf_bpp) snprintf(p[np++], 24, "%d-bit", (int)m->inf_bpp);
     for (int i = 0; i < np; i++) { const int k = strlen(o); if (k >= n - 1) break; snprintf(o + k, n - k, "%s%s", i ? "     " : "", p[i]); }
 }
