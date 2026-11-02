@@ -5239,6 +5239,17 @@ int crop_qm_get(void)   /* radek konfigurace Crop mood; -1 = OFF / mimo seznam (
     return -1;
 }
 int crop_qm_info(int cfg) { return cfg == 0 ? (int)cm_qm_n : cfg == 1 ? (int)cm_qm_ms : cfg == 2 ? (int)cm_qm_test : 0; }   /* log ui */
+/* QM2 (user 02.11. FX478: „resolution a pak aspect ratio zvlast“): radek ULOZENEHO presetu rezimu m (Crop mood si ho drzi i pri jinem rezimu — cm_p11 / cm_preset+cm_ar /
+ * cm_p33 / cm_og), tj. kam skoci menu Crop mood pri zmene rezimu; preset mimo seznam (TEST bez cm_qm_test, stary 1x3 2.39/2.35) ⇒ 1. radek rezimu; -1 = rezim bez radku. */
+int crop_qm_modrow(int m)
+{
+    int mm, q, first = -1;
+    const int og = (m == 3 && (cm_og & 1)) || (m == 1 && (cm_og & 2));
+    const int p = og ? -1 : m == 3 ? ((unsigned)cm_p11 < (unsigned)CM_P11_N ? (int)cm_p11 : 0) : m == 2 ? (cm_p33 == 1) : cm_p13_idx();
+    for (int i = 0; cm_qm_at(i, &mm, &q); i++)
+        if (mm == m) { if (first < 0) first = i; if (q == p && (p >= 0 || og)) return i; }
+    return first;
+}
 /* Aplikace radku i: config (jako Crop mood > Resolution / Aspect ratio = cm_pset, mlv_lite volby) + restart LV. Blokuje (≤ ~3 s), jen z ulohy.
  * Navrat 1 = LV restartovano, 0 = beze zmeny / bez restartu, -1 = nelze (mimo LV / movie, ML menu, REC, prehravac, prekryv, vypinani). */
 int crop_qm_set(int i)
