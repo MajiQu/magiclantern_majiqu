@@ -491,6 +491,9 @@ static const char *pl_base(const char *p) { const char *b = p; for (const char *
 /* FX4 (06.10., TODO #17): 1x3 klip = vyssi nez siroky (1x3 2.46 1920×2340, 16:9 1360×2296; 3x3 1920×1080/1280). Driv jen 1920×2340
  * ⇒ 16:9 klip sel do nativu (3x3) a krajni sloupce se roztahly. */
 static int pl_tall(ser_mlv_t *m) { return m->yr > m->xr; }
+/* OG3 (02.11.2026, memory research_2026_11_02_og3/SYNTEZA.md): klip Crop mood 5.8K (5784x3856) / 5.7K 1.53 (1920x3760) — prehravac zatim neumi (dekod do platna
+ * RAW geometrie = OG5) ⇒ jasna hlaska misto zavadejicich „play it in 1x3 / 1x1“; vsechny dnesni rezimy maji sirku ≤ 4096 a vysku ≤ 2340 ⇒ beze zmeny. */
+static int pl_fullres(ser_mlv_t *m) { return m->xr > 4096u || m->yr > 2400u; }
 static int32_t pl_13base = 0;   /* FX4: (cy+1)·D_PITCH + cx/8·14 − 266 (posun vuci kalibrovanemu pr_xoff klipu 1920 @152,60) */
 static uint32_t pl_dec_n = 780u;   /* FX4: radku 1x3 klipu po decimaci 3:1 (vyska/3) */
 static int pl_nat_fit(ser_mlv_t *m)   /* PL87: klip se vejde do nativni LV cesty (radky 0..H-1 vstupu IN-A, 2080 px) */
@@ -518,6 +521,7 @@ static int pl_kind_of(ser_mlv_t *m) { return !(pl_inf.vcls & 0x20u) ? LVM_NONE :
 /* HFR1 (28.10., R9 K2): 3x3 40p (crop_rec jen casovace, 6804 nativni) NENI LV prehravace — nativni cesta PL87 (RD H + 62 r., sady pyramidy) merena jen
  * ve 24p (okno H3→VD 40p 3,3 ms) ⇒ klip 1080p (i 40p) i galerie se prehraji ve 3x3 24p overenou cestou PX1 (crop_mood_play 2) a po konci navrat (PX5). */
 extern int __attribute__((weak)) crop_mood_hfr(int cfg);
+extern int __attribute__((weak)) crop_mood_og(int cfg);   /* OG3: crop_rec — 1 / 2 = LV bezi v Crop mood 5.8K / 5.7K 1.53 (prehravac v nem nehraje) */
 static int lv_mode_of(uint32_t r6804) { return fire_tgt13() ? LVM_13 : (r6804 == lg_nat.r6804 && !(&crop_mood_hfr && crop_mood_hfr(0))) ? LVM_NAT : LVM_NONE; }   /* GL5: bezici (cileny) rezim LV */
 static int pl_p5_ok(void);   /* P5 */
 static int pl_xm_can(int k) { return &crop_mood_play != 0 && (k == 2 || ((k == 1 || k == 3) && fire_cfg()) || ((k & 0xFF) == 4 && pl_p5_ok())); }   /* PX8: 3 = 1x3 16:9; P5: 4 | preset << 16 = 1x1 */
@@ -711,7 +715,8 @@ static int pl_load(int c)
     if (pl_fmt_ok(m) && pl_streaming && pl_kind_of(m) == LVM_13 && lg->kind == LVM_13 && pl_geo_of(m) != pl_geo_now() && pl_xm_can(pl_geo_of(m) == 3 ? 3 : 1)) {   /* PX8 (lg 1x3 ⇒ PLAY1 nedotceno) */
         pl_relaunch = c; xs_start(pl_geo_of(m) == 3 ? "Switching to 1x3 16:9" : "Switching to 1x3"); pl_quit = 1;
         SP("PX8 KLIP %s %dx%d trida %d, LV %d ⇒ RESTART sezeni s geometrii klipu\n", m->path, m->xr, m->yr, pl_geo_of(m), pl_geo_now()); pl_loading = 0; return 0; }
-    if (!pl_fmt_ok(m)) { if (lg->kind == LVM_X5) { if (pl_tall(m)) PL_MSG("%s: 1x3 clip - play it in 1x3 LiveView", pl_base(m->path));   /* PLAY1 */
+    if (!pl_fmt_ok(m)) { if (pl_fullres(m)) PL_MSG("%s: %dx%d full-res clip - no in-camera playback yet", pl_base(m->path), m->xr, m->yr);   /* OG3 */
+        else if (lg->kind == LVM_X5) { if (pl_tall(m)) PL_MSG("%s: 1x3 clip - play it in 1x3 LiveView", pl_base(m->path));   /* PLAY1 */
             else if (pl_x5_why == 3) PL_MSG("%s: %dx%d - set Crop mood to this size (now %dx%d)", pl_base(m->path), m->xr, m->yr, &mlvl_rx ? mlvl_rx : 0, &mlvl_ry ? mlvl_ry : 0);
             else PL_MSG("%s: %dx%d (raw %dx%d) - other 1x1 mode (now %dx%d)", pl_base(m->path), m->xr, m->yr, (int)pl_inf.rw, (int)pl_inf.rh, (int)pl_x5g[2], (int)pl_x5g[1]);
             SP("PLAY1 KLIP NEPASUJE (duvod %d) %s: %dx%d @%d,%d bpp %d RAW %dx%d roztec %d | zivy RAW %dx%d roztec %d dosah %d | ramecek rezimu %dx%d @%d,%d\n", pl_x5_why, m->path, m->xr, m->yr, pl_inf.cx, pl_inf.cy, (int)pl_inf.bpp, (int)pl_inf.rw, (int)pl_inf.rh, (int)pl_inf.rp,
@@ -1208,7 +1213,7 @@ static int gal_fit(ser_mlv_t *m)   /* GL1: dekodovatelny do slotu na pozici preh
  * Nahled = vyrez stredu se spravnym pomerem (sx 1, bez desqueeze) jako u 3x3. Paka gal11_on (.data) 0 = FX278 (sede). [E /ml_5d/analysis_gal11/geom.txt] */
 static volatile uint32_t __attribute__((used, section(".data"))) gal11_on = 1;
 static volatile uint32_t gal11_n = 0, gal11_slot = 0, gal11_tmp = 0, gal11_nomem = 0, gal11_fail = 0;
-static int gal_is11(ser_mlv_t *m) { return gal11_on && lg->kind != LVM_X5 && (pl_inf.vcls & 0x20u) && pl_inf.bpp == 14u && m->xr > 2080u && !(m->xr & 7u) && m->yr >= 64u && !pl_tall(m) && pl_inf.v0sz; }
+static int gal_is11(ser_mlv_t *m) { return gal11_on && lg->kind != LVM_X5 && (pl_inf.vcls & 0x20u) && pl_inf.bpp == 14u && m->xr > 2080u && !(m->xr & 7u) && m->yr >= 64u && !pl_tall(m) && pl_inf.v0sz && !pl_fullres(m); }   /* OG3: 5.8K (39 MB docasne) ne ⇒ sede pole */
 static int gal_make11(ser_mlv_t *m, uint8_t *tmp)   /* nahled 1x1 klipu do gal_stg (po pl_head(m)); 1 OK, 0 sede */
 {
     const uint32_t xb = m->xr / 8u * 14u, need = xb * m->yr, rb = D_PITCH * (D_ROWS + 64u), sz = pl_inf.v0sz;
@@ -2513,6 +2518,7 @@ static void pl_step(uint32_t now)
             uint8_t *raw = malloc(8192u + 64u);
             if (raw) { sync_caches(); uint8_t *ob = pl_hbuf; pl_hbuf = (uint8_t *)((((uint32_t)raw + 63u) & ~63u) | 0x40000000u);
                        if (pl_head(&ser_mlv[pl_menu_sel])) { want = pl_kind_of(&ser_mlv[pl_menu_sel]); if (want == LVM_13) wgeo = pl_geo_of(&ser_mlv[pl_menu_sel]); wt = pl_p5_ok() ? pl_tgt_of(&ser_mlv[pl_menu_sel]) : 0; }
+                       if (want == LVM_NONE && &crop_mood_og && crop_mood_og(0) && lv_mode_of(r6) == LVM_NONE) { want = LVM_NAT; if (pl_p5_ok()) wt = 2; }   /* OG3: klip mimo prehravac (5.8K / 5.7K 1.53) z LV 5.8K / 5.7K ⇒ 3x3 (overena cesta PX1) a hlaska u klipu, ne 60 s „Waiting“ */
                        pl_hbuf = ob; free(raw); }
         }
         int need = want != LVM_NONE && (lv_mode_of(r6) != want || (want == LVM_13 && (pl_geo_now() != wgeo || pl_p25x())));   /* GL5; PX8: i trida geometrie; 25x: z 1x3 25p vzdy */
