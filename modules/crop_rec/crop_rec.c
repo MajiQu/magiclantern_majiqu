@@ -5193,6 +5193,90 @@ int crop_x5_test_end(void)
     return 1;
 }
 
+/* ═══ QM1 (02.11.2026, user: „Crop mood preset bych nechal do menu RATE … modu, WB, cas, ISO, dual ISO“) — API pro rychle menu RATE (modul ui, qmenu.c) ═══
+ * Memory project_RATE_menu_QM1_plan_2026_11_01 + research_2026_11_02_qm1/QM1_IMPLEMENTACE.md. Exporty (ui je ma weak). Vola se JEN z CBR_SHOOT_TASK (ui rb_tick) =
+ * tataz uloha jako crop_rec_polling_cbr ⇒ polling mezi vyberem a restartem nebezi (crop_lv_target se neprepne v zivem LV, P5 hold netreba).
+ * Mode = radek seznamu nad EXISTUJICIMI tabulkami presetu (cm_p13 / cm_p11t / 3x3 cm_p33 / OG3), poradi 1x3, 1x1, 3x3; ulozene klice beze zmeny.
+ * TEST radky (1x1 bez sady nahledu = „Centre only - TEST“, Full-res 5.8K / 5.7K 1.53) jen s cm_qm_test 1 (runtime .data, vychozi 0 = v1.0 jen overene).
+ * HFR > 25p neni preset (Frame rate 3x3 = crop.cm_hfr zustava z menu). Aplikace = cesta prehravace/T2 (PX6: priprava 1x3 ≥ 1,2 s PL82 + zoom bounce) pod
+ * prekryvem „Applying“ (cm_ov_start: zamek klaves vc. REC uz behem pripravy) ⇒ cm_lv_apply_menu (cm_quiet: prekryv drzi volajici) vc. cekani te2 / C169. */
+static volatile int __attribute__((used, section(".data"))) cm_qm_test = 0;
+static volatile uint32_t cm_qm_n = 0, cm_qm_ms = 0;   /* QM1: aplikaci s restartem LV / doba posledni (ms, vc. pripravy) — log ui */
+static int cm_qm_at(int i, int *m, int *p)   /* radek i ⇒ rezim (1 1x3, 2 3x3, 3 1x1) + preset rezimu (-1 = volba OG3 rezimu); 0 = mimo seznam */
+{
+    if (i < 0) return 0;
+    if (i < CM_P13_N) { *m = 1; *p = i; return 1; }
+    i -= CM_P13_N;
+    for (int k = 0; k < CM_P11_N; k++)
+        if (cm_p11t[k].x5w || cm_qm_test) { if (!i--) { *m = 3; *p = k; return 1; } }   /* x5w 0 = nahled jen Centre, prehravac ne (X0 TEST) */
+    if (i < 2) { *m = 2; *p = i; return 1; }
+    i -= 2;
+    if (cm_qm_test && i < 2) { *m = i ? 1 : 3; *p = -1; return 1; }   /* OG3: 5.8K 3:2 (1x1), 5.7K 1.53 (1x3) */
+    return 0;
+}
+int crop_qm_count(void) { int n = 0, m, p; while (cm_qm_at(n, &m, &p)) n++; return n; }
+const char * crop_qm_name(int i)   /* jmeno presetu radku (bez rezimu), 0 = mimo seznam */
+{
+    int m, p;
+    if (!cm_qm_at(i, &m, &p)) return 0;
+    if (p < 0) return cm_ogt[m == 3 ? 1 : 2].name;
+    return m == 1 ? cm_p13[p].name : m == 3 ? cm_p11t[p].name : p ? "1080p 16:9" : "1080p 3:2";
+}
+int crop_qm_mode(int i)   /* rezim radku 1 / 2 / 3, | 0x100 = TEST radek; 0 = mimo seznam */
+{
+    int m, p;
+    if (!cm_qm_at(i, &m, &p)) return 0;
+    return m | ((p < 0 || (m == 3 && !cm_p11t[p].x5w)) ? 0x100 : 0);
+}
+int crop_qm_get(void)   /* radek konfigurace Crop mood; -1 = OFF / mimo seznam (TEST bez cm_qm_test, stary 1x3 2.39/2.35) / prepis prehravace */
+{
+    if (!is_5D3 || cm_play_ovr || !cm_mode) return -1;
+    const int og = cm_ogc();
+    const int p = og ? -1 : cm_mode == 3 ? ((unsigned)cm_p11 < (unsigned)CM_P11_N ? (int)cm_p11 : 0) : cm_mode == 2 ? (cm_p33 == 1) : cm_p13_idx();
+    if (p < 0 && !og) return -1;
+    int m, q;
+    for (int i = 0; cm_qm_at(i, &m, &q); i++) if (m == (int)cm_mode && q == p) return i;
+    return -1;
+}
+int crop_qm_info(int cfg) { return cfg == 0 ? (int)cm_qm_n : cfg == 1 ? (int)cm_qm_ms : cfg == 2 ? (int)cm_qm_test : 0; }   /* log ui */
+/* Aplikace radku i: config (jako Crop mood > Resolution / Aspect ratio = cm_pset, mlv_lite volby) + restart LV. Blokuje (≤ ~3 s), jen z ulohy.
+ * Navrat 1 = LV restartovano, 0 = beze zmeny / bez restartu, -1 = nelze (mimo LV / movie, ML menu, REC, prehravac, prekryv, vypinani). */
+int crop_qm_set(int i)
+{
+    int m, p;
+    if (!is_5D3 || !cm_qm_at(i, &m, &p)) return -1;
+    if (ml_shutdown_requested || (&lvfix_pwr_ev && lvfix_pwr_ev)) return -1;   /* pravidlo 1 */
+    if (!lv || RECORDING || gui_menu_shown() || !is_movie_mode() || cm_play_ovr || cm_ov_on) return -1;
+    const uint32_t t0 = (uint32_t)get_ms_clock();
+    cm_mode = m;
+    cm_pset(p < 0 ? cm_np0() : p);                 /* cm_sync + cm_mlv_set; crop_preset_index = cil ⇒ lvfix PL82 pripravuje 1x3 v zivem LV */
+    if (!cm_change_pending()) { crop_lv_target = crop_preset_index; return 0; }   /* jen volby mlv_lite (bez zmeny cteni / sady) — jako zavreni menu bez restartu */
+    cm_ov_start(1);                                /* „Applying“ + zamek klaves (REC, pulka …) od teto chvile */
+    if (crop_preset_index == 1 && crop_lv_target != 1)   /* PL82 / PX6: cil 1x3 z jineho rezimu ⇒ FIRE pripravit v zivem nativu (prehravac 1200 ms, crop_x5_cm 1300 ms) */
+        for (int t = 0; t < 1300; t += 50) {
+            if (ml_shutdown_requested || (&lvfix_pwr_ev && lvfix_pwr_ev)) { cm_ov_draw_on = 0; return -1; }   /* pravidlo 1: nic dal (ani uklid prekryvu / patch) — jen zastavit kresleni */
+            msleep(50);
+        }
+    cm_quiet = 1;                                  /* prekryv uz bezi (cm_ov_start vyse) ⇒ cm_lv_apply_menu bez vlastniho start/stop */
+    cm_lv_apply_menu();                            /* crop_lv_target, handshake lvfix / 300 ms, te2 + P25 + HFR + C169 cekani, zoom bounce */
+    cm_quiet = 0;
+    msleep(300);                                   /* jako e1_wait(1, 300) bez cm_quiet: mlv_lite raw_info noveho rezimu */
+    cm_ov_stop();                                  /* mimo menu: BMP pruhledne, Canon fb, redraw */
+    cm_menu_applied = 0;                           /* mimo menu: zadny odchod z menu k vyrizeni (jako crop_mood_play) */
+    cm_qm_n++; cm_qm_ms = (uint32_t)get_ms_clock() - t0;
+    return 1;
+}
+/* Dual ISO jako Crop mood > Dual ISO (cm_diso_select): k < 0 = jen cist (0 OFF, 1 Clean preview, 2 Always dual, 3 Stock; -1 = dual_iso.mo nenacten), jinak nastavit. */
+int crop_qm_diso(int k)
+{
+    if (!cm_diso_mod()) return -1;
+    if (k < 0 || k > 3) return cm_diso_cur();
+    if (!k) dual_iso_set_enabled(0);
+    else { crop_diso_lv = (k >= 2) ? 1 : 0; crop_diso_tb = (k == 3) ? 0 : 1; dual_iso_set_enabled(1); }
+    cm_ui_diso = k;
+    return cm_diso_cur();
+}
+
 static unsigned int crop_rec_polling_cbr(unsigned int unused)
 {
     /* APO1 (25.10., FX346 [M] zasek vypinani pri Canon Auto power off ve 3.5K): pri vypinani NIC (pravidlo 1) — zadne cm_sync / set_zoom / cm_lv_apply;
