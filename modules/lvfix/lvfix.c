@@ -14477,7 +14477,7 @@ static int h2_line(char *b, int sz, uint32_t now, uint32_t i1, uint32_t j1, uint
         n += snprintf(b + n, sz - n, " | mi %d/%d | EDMAC0 adr %x EDMAC5 adr %x | vel (+0x10) W ch 0-6, 0x10-0x16:", (int)i1, (int)j1, (unsigned)MEM(0xC0F04008u), (unsigned)MEM(0xC0F04508u));
         for (uint32_t c = 0; c < 14u; c++) n += snprintf(b + n, sz - n, " %x", (unsigned)MEM(c < 7u ? 0xC0F04010u + c * 0x100u : 0xC0F26010u + (c - 7u) * 0x100u));   /* kanal platna = vel (H-1)<<16 | 2·W [E] */
         n += snprintf(b + n, sz - n, " | HDMI buf %x Y obraz %d pas %d sloupec %d\n", (unsigned)disp_hdmi, (int)h2_y(disp_hdmi, 960u, 300u), (int)h2_y(disp_hdmi, 960u, 900u), (int)h2_y(disp_hdmi, 60u, 540u));
-    }
+    } else if (n < sz - 1) { b[n++] = '\n'; b[n] = 0; }
     if (n > sz - 1) { n = sz - 1; b[n - 1] = '\n'; }
     return n;
 }
