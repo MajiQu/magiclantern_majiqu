@@ -2716,7 +2716,6 @@ static void gal_klabel(char *o, int n, ser_mlv_t *m, int sx)
     else if (sx == 1 && w == 1920u) snprintf(o, n, "1080p %s", ar);
     else snprintf(o, n, "%d.%dK %s", (int)(w / 1000u), (int)(w / 100u % 10u), ar);
 }
-static void gal_fps_str(char *o, int n, uint32_t f);   /* definice u gal_info_text */
 static void pl_gal_badges(void)   /* GL1: popisky dlazdic (rezim uprostred, rozliseni dole; 4×3 jen rezim), sede pole bez nahledu, znacky vyberu (PL73) */
 {
     int n = ser_nmlv, per = gal_per(), page = n ? pl_gal_sel / per : 0;
@@ -2732,10 +2731,9 @@ static void pl_gal_badges(void)   /* GL1: popisky dlazdic (rezim uprostred, rozl
         ser_mlv_t *m = &ser_mlv[i]; int st = gal_cst[c];
         if (st == 2) bmp_fill(COLOR_GRAY(35), bx, by, cw, ch);   /* user: nevalidni nahled sede (RAW pole by po WB bylo ruzove) */
         if (m->xr && m->yr) {
-            int sx = gal_sx(m->xr, m->yr); char md[8], rs[48];
+            int sx = gal_sx(m->xr, m->yr); char md[8], rs[24];
             snprintf(md, sizeof(md), "%s", sx == 3 ? "1x3" : gal_p11(m) >= 0 ? "1x1" : "3x3");   /* FX278: 1x1 klip (rozmery presetu Crop mood) — drive „3x3“ */
             snprintf(rs, sizeof(rs), "%dx%d", (int)m->xr * sx, (int)m->yr);
-            if (m->inf_ok == 1 && m->inf_fps1k) { char fs[16]; gal_fps_str(fs, sizeof(fs), m->inf_fps1k); const int k = strlen(rs); snprintf(rs + k, sizeof(rs) - k, "  %s", fs); }   /* user 02.11.: fps v miniature dole */
             int fm = pl_gal_grid ? FONT_MED : FONT_LARGE;
             int tw = bmp_string_width(FONT(fm, COLOR_WHITE, COLOR_BLACK), md), th = fontspec_height(fm);
             bmp_printf(SHADOW_FONT(FONT(fm, COLOR_WHITE, COLOR_BLACK)), bx + (cw - tw) / 2, by + (ch - th) / 2, "%s", md);
