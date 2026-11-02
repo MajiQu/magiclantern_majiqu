@@ -2904,7 +2904,7 @@ static MENU_UPDATE_FUNC(target_yres_update)
     MENU_SET_RINFO("from %d", max_resolutions[crop_preset][get_video_mode_index()]);
 }
 
-static struct menu_entry crop_rec_menu[] =
+static struct menu_entry __attribute__((used)) crop_rec_menu[] =   /* LEG2: neregistrovano (CROP_LEGACY_UI 0); used ⇒ paky reg_* / CMOS[] zustavaji promenne (haky beze zmeny kodu) do uklidu */
 {
     {
         .name       = "Presets",
@@ -3383,7 +3383,7 @@ static struct menu_entry shutter_range_menu[] =
     },
 };
 
-static struct menu_entry bitdepth_menu[] =
+static struct menu_entry __attribute__((used)) bitdepth_menu[] =   /* LEG2: neregistrovano */
 {
     {
     .name   = "Bitdepth",
@@ -3396,7 +3396,7 @@ static struct menu_entry bitdepth_menu[] =
     },
 };
 
-    static struct menu_entry ratios_menu[] =
+    static struct menu_entry __attribute__((used)) ratios_menu[] =   /* LEG2: neregistrovano */
     {
         {
         .name   = "Ratio",
@@ -3436,7 +3436,14 @@ volatile int crop_cm_2kp_v = 0;
  * 0 = schovane (vychozi): Crop mood OFF = nativ Canonu a skryte paky podmenu Presets = 0 (zoomaid: pulstisk > 300 ms vypne crop = shodi FIRE;
  * isoauto prepisuje ISO v metadatech; x3crop / iso* / frame*); 1 = jako drive. Prepinac Crop mood → Legacy presets. Kod stareho menu jen do uklidu (R9 §4). */
 static CONFIG_INT("crop.legacy",    cm_legacy, 0);
-int crop_mood_legacy(void) { return cm_legacy; }   /* LEG1: export (weak) pro KONFIG lvfix */
+/* LEG2 (02.11.2026, user: „pojdme zaimplementovat vse, co zbyva, at se muzeme zbavit stareho menu“; tabulka pokryti memory research_2026_11_02_og3/SYNTEZA.md §B):
+ * stare menu Movie → Presets / Ratio / Bitdepth a prepinac Crop mood → Legacy presets se NEREGISTRUJI (CROP_LEGACY_UI 0); kod stareho menu (crop_rec_menu,
+ * bitdepth_menu, ratios_menu, cm_old_*), indexy crop_presets_5d3[] a klice configu zustavaji do uklidu. Ulozene crop.legacy 1 / crop.preset != 0 ⇒ cm_legacy 0 =
+ * Crop mood OFF = nativ Canonu (bezpecny prechod), skryte paky podmenu Presets dal nulovane (cm_legacy_sync). 1 = chovani LEG1 (vyvoj). */
+#ifndef CROP_LEGACY_UI
+#define CROP_LEGACY_UI 0
+#endif
+int crop_mood_legacy(void) { return CROP_LEGACY_UI ? cm_legacy : 2; }   /* LEG1: export (weak) pro KONFIG lvfix; LEG2: 2 = stare menu odstraneno */
 /* OG3 (02.11.2026, user: „Full-res LiveView urcite implementuj, jak to pujde — timelapse v plne kvalite“ + anamorphic fullres; memory research_2026_11_02_og3/SYNTEZA.md,
  * research_2026_10_29_open_gate/SYNTEZA.md + OG2_PLAN_NAHLED_ZA_REC.md): Crop mood volby nad EXISTUJICIMI sadami starych presetu — 1x1 „5.8K 3:2“ = crop_presets_5d3[12]
  * (CROP_PRESET_FULLRES_LV, reg_override_fullres_lv), 1x3 „5.7K 1.53“ = [13] (CROP_PRESET_anamorph_fullres). Virtualni POSLEDNI polozka seznamu presetu rezimu
@@ -3667,6 +3674,7 @@ int crop_mood_hfr(int cfg)
 }
 static void cm_legacy_sync(void)   /* LEG1: viditelnost stareho menu + nulovani jeho skrytych pak (pred vetvemi cm_sync — Crop mood smi paku nastavit po nem) */
 {
+    if (!CROP_LEGACY_UI) cm_legacy = 0;   /* LEG2: stare menu odstraneno ⇒ ulozene Legacy presets ON se ignoruje (Crop mood OFF = nativ) */
     crop_rec_menu[0].shidden = bitdepth_menu[0].shidden = ratios_menu[0].shidden = !cm_legacy;
     if (cm_legacy) return;
     zoomaid = 0; x3crop = 0; isoclimb = 0; isoauto = 0; isoaverage = 0; framestop = 0; frameburst = 0;
@@ -4221,7 +4229,7 @@ static MENU_UPDATE_FUNC(cm_bits_update)
     MENU_SET_VALUE("%s", bn[(unsigned)bitdepth_cfg < 5u ? bitdepth_cfg : 0]);
     MENU_SET_RINFO("shared");
     MENU_SET_HELP(cm_mode == 2 ? "3x3: digital gain before lossless compression (RAW video > Data format lossless)."   /* BPP1 */
-                               : "Same setting as Movie > Bitdepth (applied while recording).");
+                               : "Applied while recording (sensor readout bit depth).");   /* LEG2: stare Movie > Bitdepth odstraneno */
     if (!cm_mode) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Crop mood is OFF.");
 }
 /* DIS1: dual_iso_is_enabled (dual_iso.mo, Expo > Dual ISO; bez modulu 0) — deklarace nahore (DIS2)
@@ -4345,7 +4353,7 @@ static struct menu_entry cm_menu[] =
               .help2 = "Not saved (OFF after power on). Applies on LiveView restart. Compare preview and recording with OFF." },
             { .name = "Bit depth",    .priv = &cm_ui_bits, .max = 4, .select = cm_bits_select, .update = cm_bits_update, .icon_type = IT_DICE,   /* FX200: seznam 14/12/10/9/8 */
               .choices = CHOICES("14 bit", "12 bit", "10 bit", "9 bit", "8 bit"),
-              .help = "Applied while recording (same value as the legacy Bitdepth menu)." },   /* CM6; LEG1 */
+              .help = "Applied while recording." },   /* CM6; LEG1; LEG2: stare menu Bitdepth odstraneno */
             { .name = "Preview boost", .priv = &cm_pdec, .max = 3, .icon_type = IT_DICE, .choices = CHOICES("Auto", "-1 EV", "-2 EV", "-3 EV"),   /* PUSH1 */
               .help = "10/12 bit recording: live preview gain while recording. Lower = fewer vertical stripes, darker preview.",
               .help2 = "Preview only, the recorded RAW is not affected. Auto = full gain (default)." },
@@ -4373,9 +4381,11 @@ static struct menu_entry cm_menu[] =
               .help = "TEST (lag after REC): reuse the sensor (ADTG) lists outside REC like during REC (~0.34 ms less work per frame).",
               .help2 = "Cleared on preset/zoom/ISO change, ML menu, LV restart. Right: hits / mismatches (must stay 0)." },
 #endif
+#if CROP_LEGACY_UI   /* LEG2: prepinac odstranen (stare menu se neregistruje) */
             { .name = "Legacy presets", .priv = &cm_legacy, .max = 1, .choices = CHOICES("OFF", "ON"), .icon_type = IT_BOOL,   /* LEG1 */
               .help = "Shows the old crop_rec menus in Movie: Presets, Ratio, Bitdepth.",
               .help2 = "OFF: Crop mood OFF = native Canon video. The old menus will be removed later." },
+#endif
             { .name = "Recorded",     .priv = &cm_dummy,  .update = cm_rec_update, .icon_type = IT_ALWAYS_ON,   /* FX202 (user 17.10.): Recorded + Crop factor na konci misto Summary */
               .help = "Recorded RAW size (read only)." },
             { .name = "Crop factor",  .priv = &cm_dummy,  .update = cm_crop_update, .icon_type = IT_ALWAYS_ON,
@@ -4901,7 +4911,7 @@ int crop_mood_play(int mode)   /* PX2: | 0x100 = bez prekryvu (kresli volajici) 
     if (query) {   /* PX5: zmeni navrat k puvodnimu rezimu bezici LV? (bez zasahu do globalu — lvfix je cte 20×/s) */
         if (!cm_play_ovr || !lv || RECORDING || !is_movie_mode()) return 0;
         const int op = (unsigned)cm_p11 < (unsigned)CM_P11_N ? cm_p11 : 0;   /* P5: PUVODNI preset (CM_P11 = prepis) */
-        int idx = cm_ogc() ? cm_ogt[cm_ogc()].cp : cm_mode == 3 ? cm_p11t[op].cp : cm_mode == 2 ? cm_3x3_idx() : cm_mode == 1 ? 1 : crop_preset_cfg, rt = cm_mode == 1 ? (cm_ar & 3) : (cm_mode == 2 || cm_mode == 3) ? 0 : ratios_cfg;   /* CM54; OG3 */
+        int idx = cm_ogc() ? cm_ogt[cm_ogc()].cp : cm_mode == 3 ? cm_p11t[op].cp : cm_mode == 2 ? cm_3x3_idx() : cm_mode == 1 ? 1 : cm_legacy ? crop_preset_cfg : 0, rt = cm_mode == 1 ? (cm_ar & 3) : (cm_mode == 2 || cm_mode == 3 || !cm_legacy) ? 0 : ratios_cfg;   /* CM54; OG3; LEG2: Crop mood OFF = nativ (jako cm_sync), ne stary crop.preset */
         int active = patch_active ? crop_preset : CROP_PRESET_OFF, tgt = crop_presets[idx];
         int r = tgt != active || (active == CROP_PRESET_1x3 && cm_lv_ratios >= 0 && rt != cm_lv_ratios);
         if (!r && cm_mode == 3 && !cm_ogc()) { int w, rec; cm_x5req(op, cm_fr, cm_35p, &w, &rec); r = (w != crop_x5_w || rec != crop_x5_rec); }   /* P5: 1x1 → 1x1 (jina sada / orez zaznamu = restart); OG3: 5.8K bez sady x5 */
@@ -5082,7 +5092,7 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
     if (!gui_menu_shown() && !cm_exit_ov) cm_menu_applied = 0;   /* menu zavrene (a odchod vyrizen) */
     if (!lv || (!gui_menu_shown() && !RECORDING)) crop_lv_target = crop_preset_index;   /* CM19 (po cm_lv_apply; za REC lvfix nemenit) */
     cm_raw_find();    /* CM22 (CM5 cm_mlv_apply nahrazeno zapisem pri vyberu) */
-    if (!cm_mode && crop_presets[crop_preset_cfg] == CROP_PRESET_OFF && bitdepth_cfg && !gui_menu_shown())
+    if (CROP_LEGACY_UI && !cm_mode && crop_presets[crop_preset_cfg] == CROP_PRESET_OFF && bitdepth_cfg && !gui_menu_shown())   /* LEG2: patri ke staremu menu Bitdepth (Crop mood OFF = nativ, bitdepth 0 i bez nulovani volby usera) */
     {
         bitdepth_cfg = 0; cm_sync();
         NotifyBox(3000, "Movie tab bitdepth reset when crop rec OFF");
@@ -5593,10 +5603,14 @@ static unsigned int crop_rec_init()
         }
     }
     
+#if CROP_LEGACY_UI   /* LEG2: stare menu Presets / Bitdepth / Ratio se neregistruje (Shutter range zustava) */
     menu_add("Movie", crop_rec_menu, COUNT(crop_rec_menu));
+#endif
     menu_add("Movie", shutter_range_menu, COUNT(shutter_range_menu));
+#if CROP_LEGACY_UI
     menu_add("Movie", bitdepth_menu, COUNT(bitdepth_menu));
     menu_add("Movie", ratios_menu, COUNT(ratios_menu));
+#endif
     if (is_5D3) { cm_vis_sync(); cm_lists(); menu_add("Movie", cm_menu, COUNT(cm_menu)); cm_move_to_top(); }   /* CM4; FX200: seznamy Resolution / Aspect ratio pred 1. vykreslenim */
     lvinfo_add_items (info_items, COUNT(info_items));
     mlv_rec_register_cbr(DIS_EV_PREPARING | DIS_EV_STOPPED, crop_diso_rec_cbr, 0);   /* DIS1: zaznam od PREPARING (bez mlv_lite = ret_0) */
