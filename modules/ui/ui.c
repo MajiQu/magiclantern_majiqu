@@ -431,7 +431,7 @@ static struct menu_entry qb_menu[] = {
             { .name = "Q in LiveView",        .priv = &qb_mode,  .max = A_N - 1, .choices = KEY_CHOICES, .help = KEY_HELP,
               .help2 = "Canon = Quick Control screen. Not in menus and not during REC." },
             { .name = "RATE in LiveView",     .priv = &qm_btn,   .max = 1, .choices = CHOICES("Quick menu", "Canon"), .icon_type = IT_DICE,   /* QM1: dice = 0 neni „OFF“ */
-              .help = "Quick menu: RATE opens Mode, Resolution, Aspect, Aperture, Shutter, ISO, WB, Dual ISO, Bit depth (movie LiveView).",
+              .help = "Quick menu: RATE opens Mode, Resolution, Aspect, Aperture, Shutter, ISO, WB, Dual ISO, Bit depth, overlays (movie LV).",
               .help2 = "Joystick up/down: item. Left/right: value. SET: apply Mode/Resolution/Aspect. RATE, MENU, Q, INFO, PLAY: close." },
             { .name = "Creative photo in LV", .priv = &crb_mode, .max = A_N - 1, .choices = KEY_CHOICES, .help = KEY_HELP,
               .help2 = "Canon = Picture Style screen. Dual ISO preview follows Crop mood > Dual ISO." },
