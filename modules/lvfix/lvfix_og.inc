@@ -91,12 +91,27 @@ static void og2_end(uint32_t now, uint32_t kill)   /* uklid z ulohy po dobehnuti
     og2_put(og2_b);
     og2_kreq = 0;
 }
+static uint32_t og2_ng_t = 0, og2_ng_done = 0;
+static void og2_nogeo(uint32_t now, uint32_t k)   /* OG3: Crop mood 5.8K / 5.7K 1.53 chce nahled, ale RAW neni (RAW video OFF) nebo ma jinou geometrii ⇒ po 4 s 1× na start LV hlaska + radek BOOTFIX */
+{
+    const int cpi = &crop_preset_index ? crop_preset_index : -1;
+    if (!lv || LV_PAUSED) { og2_ng_t = 0; og2_ng_done = 0; return; }
+    if (k || og2_ng_done || !og2_req() || (cpi != 12 && cpi != 13) || lv_dispsize != 1 || RECORDING || gui_menu_shown() || !is_movie_mode()) { og2_ng_t = 0; return; }
+    if (!og2_ng_t) { og2_ng_t = now | 1u; return; }
+    if ((int32_t)(now - og2_ng_t) < 4000) return;
+    og2_ng_done = 1;
+    NotifyBox(5000, "%s", !raw_info.buffer ? "Full-res preview needs Movie > RAW video ON - Canon preview" : "Full-res preview: unexpected RAW size - Canon preview (log)");
+    snprintf(og2_b, sizeof(og2_b), "t=%d OG2 NELZE (%s) cpi %d pozadavek %d | 6804 %x | raw buf %x %dx%d pitch %d (ocekavano 5936x3930/10388 nebo 2080x3820/3640)\n",
+             (int)now, LVFIX_BUILD, cpi, (int)og2_req(), (unsigned)shamem_read(0xC0F06804u), (unsigned)raw_info.buffer, (int)raw_info.width, (int)raw_info.height, (int)raw_info.pitch);
+    og2_put(og2_b);
+}
 static void og2_tick(uint32_t now)   /* rl_task (m0_tick) 10×/s */
 {
     if (fx_pwr_ev) return;   /* pravidlo 1 */
     if (og2_st == OG2_OFF || og2_st == OG2_FAULT) {
         if (og2_st == OG2_FAULT && (!lv || LV_PAUSED)) og2_st = OG2_OFF;   /* FAULT do dalsiho startu LV */
         const uint32_t k = og2_req() ? og2_mode() : 0u;   /* OG3: paka (Debug) nebo volba Crop mood 5.8K / 5.7K 1.53 */
+        og2_nogeo(now, k);   /* OG3: jasna hlaska, kdyz nahled z RAM nemuze nabehnout */
         if (og2_st == OG2_FAULT || !k || ser_on || og2_on) { og2_tc = 0; return; }
         og2_k = k;   /* og2_why_now porovnava rezim s og2_k */
         if (!raw_info.buffer) { og2_tc = 0; return; }
