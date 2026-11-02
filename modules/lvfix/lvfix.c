@@ -94,6 +94,18 @@ static volatile int lvfix_hold = 0;   /* PL35: odklad FIRE po startu (obcasny pa
  *               se uprostred nemeni); odpojeni az kdyz LV stoji (Canon MENU / PLAY / zmena rezimu) ⇒ dalsi start LV = jako „1x3 LV fix“ OFF → ON. */
 static volatile uint32_t ho_conn = 0, ho_code = 0, ho_hout = 0, ho_rca = 0, ho_ev = 0, ho_ext = 0, ho_lad = 0, ho_bars = 0;   /* ho_lad/ho_bars: tiky LAD a mazani pruhu potlacene (HD1) */
 volatile uint32_t lvfix_ext = 0;   /* H1: export (crop_rec, lvplay); bit 0 HDMI, 1 AV, 2 ML ext_monitor_hdmi */
+/* ═══ H2 (02.11.2026, memory research_2026_11_02_hdmi2/SYNTEZA.md) — Crop mood → „HDMI preview“: Native (H1, vychozi) / Same as LCD (TEST) ════════
+ * [R] VRAM_SetVramPathParam FF343F98: EEKO cmd2 dostava VZDY TFT = 1 i HDMI = 1; HDMI obraz = vetev PLATNO (+0x1C, FUN_01e1744c, zdroj st+0x64) radku
+ * te2 (mi1, mi2), mi2 z VramType: 0/9 → 4 (TFT), 3 → 0 (1620×1080 @150,0), 4 → 1 (1320×880 @300,48), 1/7 → 2 (656×388 @32,24), 2/8 → 3 (656×466 @32,36).
+ * Same as LCD (TEST): 1x3 FIRE na HDMI nevypina (lvfix_ext13 bez HDMI bitu); pri priprave FIRE (ctl_apply) se radky (1,0..3) pripravi STEJNE jako LCD (1,4)
+ * + pomery platna (h2_canvas, [E] emu_hdmi2.py: 0 assertu, platno uvnitr nativniho obdelniku). Umisteni (+0xD8..+0xE0) a smer H (+0x4C ≥ +0x48) zustavaji
+ * nativni — cte je EEKO KAZDY snimek (FUN_01e1827e / FUN_01e1866a) ⇒ zapis za behu by se netrefil do initu. 1x1 (x5) a AV zustavaji H1, zrcadleni 1.2.3 = (1,4). */
+extern int __attribute__((weak)) crop_mood_hdmi2(void);   /* crop_rec Crop mood → HDMI preview: 0 Native (H1), 1 Same as LCD (TEST) */
+static volatile uint32_t h2_on = 0;          /* volba zachycena v h2_tick (jen kdyz neni nic pripraveno: te2p_n 0) */
+static volatile uint32_t te2p_n, h2_n;       /* definice nize (priprava te2 / HDMI radky H2) */
+static volatile uint32_t h2_bad = 0;         /* priprava nenasla vsechny 4 HDMI radky (klic) ⇒ do zmeny volby H1 (bez smycky priprava ⇄ navrat) */
+static volatile uint32_t lvfix_ext13 = 0;    /* hradlo FIRE 1x3: = lvfix_ext; s H2 bez HDMI bitu (0, 2) */
+volatile uint32_t lvfix_h2 = 0;              /* H2: export crop_rec (hlaska): 1 = HDMI s FIRE 1x3 (Same as LCD) */
 static void ho_upd(void)   /* z prop handleru (jen RAM) a z rl_task 10×/s */
 {
     const uint32_t e = (ho_conn ? 1u : 0u) | (ho_rca ? 2u : 0u) | (ext_monitor_hdmi ? 4u : 0u);
@@ -101,8 +113,11 @@ static void ho_upd(void)   /* z prop handleru (jen RAM) a z rl_task 10×/s */
     if (RECORDING) return;
     if (e) lvfix_ext = e;
     else if (lvfix_ext && (!lv || LV_PAUSED)) lvfix_ext = 0;
+    lvfix_ext13 = (h2_on && !h2_bad && (!te2p_n || h2_n == 4u)) ? (lvfix_ext & 2u) : lvfix_ext;   /* H2: HDMI FIRE nevypina (AV ano), ale jen kdyz je
+                    * FIRE pripraveny i se VSEMI 4 HDMI radky (jinak (1,j) nativ + patch orezu EEKO ⇒ LCD vetev 0×0 [E] ⇒ radeji H1 pasivne) */
+    lvfix_h2 = (h2_on && lvfix_ext && !(lvfix_ext & 2u)) ? 1u : 0u;
 }
-#define lvfix_on (lvfix_cfg && !lvfix_hold && !lvfix_ext && lvfix_tgt13())
+#define lvfix_on (lvfix_cfg && !lvfix_hold && !lvfix_ext13 && lvfix_tgt13())
 /* PL87 (04.10.) — PREHRAVAC v NATIVNIM 1080p (Crop mood 3x3 „1080p 3:2“ = crop_rec OFF, 6804 0x0528011B, lvfix_on 0).
  * HW cesta stejna jako 1x3 (dekod ⇒ DSUNPACK ⇒ Shrek IN-A ⇒ SSLT ⇒ develop ⇒ LCD), ale geometrie NENI z konstant 1x3 FIRE:
  * pad IN-A = nativni stin + 3 radky (stejny vztah jako 1x3: 0x08E50002 → 0x08E80002, 0x08E80000 → 0x08EB0000),
@@ -7447,6 +7462,45 @@ static inline uint32_t hivt_src(uint32_t r)
 static const uint32_t te2s_off[TE2S_N] = { 0x08u, 0x18u, 0x1Cu, 0x34u, 0x40u, 0x44u, 0x20u, 0x24u, 0x28u, 0x2Cu, 0x30u, 0x38u, 0x3Cu, 0xD0u, 0x10u, 0x14u };
 static uint32_t te2s_rw[64], te2s_w[64][TE2S_N];
 static volatile uint32_t te2s_n = 0, lvfix_rest = 0;
+/* H2 — HDMI radky (1,0..3): pole radku jdou pres te2s (te2s_save), pomery platna +0x48..+0x54 navic tady (plne navraty h2_restore).
+ * [E] /ml_5d/analysis_hdmi2/emu_hdmi2.py (cmd2 FUN_01e17834 s lcd 1 / platno 1, kalibrace nativ = ICU/ML 1620×1080 @150,0 … 656×466 @32,36):
+ *   (1,0) 1620 × VIN·9/32 (2266 ⇒ 637, 2138 ⇒ 601) @150,0 · (1,1) 1320 × VIN·11/48 (519 / 489) @300,48 — topologie 0, platno z inst1 (nezavisi na orezu LCD);
+ *   (1,2)/(1,3) topologie 1 = SDILENA decimace LCD vetve (FUN_01e17386/1732e konfiguruje jen prvni volajici = LCD) ⇒ klic = pole LCD; H pomer tak, aby i vstup
+ *   bez orezu (1920, patch EEKO neprovedeny / FX40) dal ≤ 656 px: 24p 2.46 650×254, 16:9 453×251, 25p 2.46 625×243, 16:9 440×237; vse 0 assertu, uvnitr nativniho obdelniku. */
+#define H2_NROW 4u
+static const uint16_t h2_key[H2_NROW][6] = {   /* nativni klic radku (1,j): +0x48 +0x4C +0x50 +0x54 (pomery platna) +0xD8 +0xDC (rozteč, x) [K dump eeko_main.bin] */
+    { 27u, 32u, 27u, 32u, 1920u, 150u }, { 11u, 16u, 11u, 16u, 1920u, 300u }, { 41u, 60u, 97u, 160u, 720u, 32u }, { 41u, 60u, 233u, 320u, 720u, 32u } };
+static const uint8_t h2_t0[2][4] = { { 27u, 32u, 9u, 32u }, { 11u, 16u, 11u, 48u } };   /* (1,0)/(1,1): H nativ, V = H/3 (desqueeze ×3) */
+static const uint8_t h2_t1[4][8] = {   /* (1,2)/(1,3): klic +0x30 +0x34 +0x40 +0x44 (LCD) → H n/d, V n/d */
+    { 1u, 1u, 16u,  64u, 41u, 60u,  9u,  40u },   /* 24p 2.46/2.39/2.35, 25p 2.39/2.35, FX40 navrat */
+    { 0u, 0u,  3u,  17u,  1u,  3u,  1u,   9u },   /* 24p 16:9 Fit */
+    { 1u, 1u, 60u, 229u, 41u, 60u, 41u, 180u },   /* 25p 2.46 (25c) */
+    { 0u, 0u,  2u,  11u,  1u,  3u,  1u,   9u } }; /* 25p 16:9 Fit */
+static uint32_t h2_rw[H2_NROW], h2_sv[H2_NROW][4], h2_pre[H2_NROW], h2_post[H2_NROW];
+static volatile uint32_t h2_n = 0, h2_seen = 0, h2_sub = 0, h2_miss = 0, h2_rb = 0, h2_fb = 0, h2_set = 0, h2_rest = 0;
+static void h2_canvas(uint32_t rw)   /* te2_geom a castecne navraty: pomery platna HDMI radku podle aktualnich poli LCD vetve (jen pole, ktera cte cmd2) */
+{
+    uint32_t k = 0; while (k < h2_n && h2_rw[k] != rw) k++;
+    if (k >= h2_n) return;   /* radek LCD (1,4) / x5 / bez H2 */
+    const uint32_t j = ((rw & ~0x40000000u) - TE2R_BASE - TE2_LCD_I * 0x488u) / 0xE8u;
+    uint32_t hn = 1u, hd = 4u, vn = 1u, vd = 8u;   /* zaloha: male bezpecne platno (≤ 480 × VIN/8) */
+    if (j < 2u) { hn = h2_t0[j][0]; hd = h2_t0[j][1]; vn = h2_t0[j][2]; vd = h2_t0[j][3]; }
+    else {
+        const uint32_t a = MEM(rw + 0x30u), b = MEM(rw + 0x34u), c = MEM(rw + 0x40u), d = MEM(rw + 0x44u);
+        int hit = 0;
+        for (int i = 0; i < 4 && !hit; i++)
+            if (a == h2_t1[i][0] && b == h2_t1[i][1] && c == h2_t1[i][2] && d == h2_t1[i][3]) { hn = h2_t1[i][4]; hd = h2_t1[i][5]; vn = h2_t1[i][6]; vd = h2_t1[i][7]; hit = 1; }
+        if (!hit) h2_fb++;
+    }
+    te2_w(rw + 0x48u, hn); te2_w(rw + 0x4Cu, hd); te2_w(rw + 0x50u, vn); te2_w(rw + 0x54u, vd);
+    h2_post[k] = (hn << 24) | (hd << 16) | (vn << 8) | vd; h2_set++;
+}
+static void h2_fix(void) { for (uint32_t k = 0; k < h2_n; k++) h2_canvas(h2_rw[k]); }   /* po castecnem navratu poli LCD (FX40, pojistka) */
+static void h2_restore(void)   /* plne navraty (LV fix OFF, nativ, vypinac s fx_pwr_restore): pomery platna zpet (ostatni pole vraci te2s) */
+{
+    for (uint32_t k = 0; k < h2_n; k++) for (int i = 0; i < 4; i++) te2_w(h2_rw[k] + 0x48u + 4u * (uint32_t)i, h2_sv[k][i]);
+    if (h2_n) { h2_n = 0; h2_rest++; }
+}
 /* FX6 (06.10., #16 krok T1 — plan project_PLAN_169): LCD OREZ CANONU i v x1. EEKO FUN_01e17666 vola orez (blok C0F11928.., zdroj 0x15)
  * jen pro mi1 5/6 (x5/x10): 0x01E176B6 `cmp r5,#5; beq crop; cmp r5,#6; bne nocrop`. Patch slova 0x01E176B8 0x2D06D001 → 0x2D01D201
  * (`bcs crop; cmp r5,#1`) ⇒ orez pro mi1 ≥ 5 (beze zmeny) a mi1 == 1. Overeno v eeko_main.bin; precedens v228 (MEM + sync_caches).
@@ -7540,6 +7594,7 @@ static void te2_geom(uint32_t rw, int r)
         if (FX6_T1) { te2_w(rw + 0x38u, 90u); te2_w(rw + 0x3Cu, 119u); }
         te2_w(rw + 0x34u, DSQ_DECIM); te2_w(rw + 0x40u, DSQ_NUM); te2_w(rw + 0x44u, DSQ_DEN);
     }
+    h2_canvas(rw);   /* H2: HDMI radek ⇒ pomery platna podle prave zapsanych poli LCD (bez H2 / radek LCD: nic) */
 }
 static void et_start(int ph, uint32_t now);   /* FX20 */
 /* FX21 (06.10. noc, NALEZ tracerem FX20 + Ghidra): orez B se na KONCI snimku UVOLNUJE (C0F11920←0, 11924←1, FUN_01e06dc8) jen pro mi1 5/6:
@@ -7596,6 +7651,7 @@ static void lvfix_off_tick(void)
     if (lvfix_on) return;
     fx40_why = 1; eeko_crop_patch(0);   /* FX6: patch pryc DRIV nez orez v te2 zpet na 0 */
     lcd_out = 0; lcd_w = 0; te2_geo = -2;
+    h2_restore();   /* H2: pomery platna HDMI radku zpet (ostatni pole nize pres te2s) */
     if (te2s_n) {
         for (uint32_t i = 0; i < te2s_n; i++)
             for (int k = 0; k < TE2S_N; k++) te2_w(te2s_rw[i] + te2s_off[k], te2s_w[i][k]);
@@ -7627,6 +7683,7 @@ static void lvfix_native_tick(uint32_t now)
     if (!te2s_n && !pset_armed && !hw_have && !eeko_crop_on) return;
     fx40_why = 2; eeko_crop_patch(0);   /* FX6 */
     lcd_out = 0; lcd_w = 0; te2_geo = -2;
+    h2_restore();   /* H2 */
     if (te2s_n) {
         for (uint32_t i = 0; i < te2s_n; i++)
             for (int k = 0; k < TE2S_N; k++) te2_w(te2s_rw[i] + te2s_off[k], te2s_w[i][k]);
@@ -7637,6 +7694,32 @@ static void lvfix_native_tick(uint32_t now)
     hist_win_tick(0);
     hw_have = 0;
     nat_rest++;
+}
+/* H2 — priprava HDMI radku (1,0..3) ve STEJNE chvili jako radek LCD (ctl_apply, pred initem cesty, mimo zive 1x3 x1): klic = nativni hodnoty radku
+ * (inst1 640/637, vstup 1274, pomery a rozteč/x platna) ⇒ te2s_save (navrat se vsemi radky) + pomery platna do h2_sv; zapis = presne pole LCD radku
+ * (vstup, inst1 V 1/1, decimace/frakce, te2_geom vc. orezu T1 — jinak by patch orezu EEKO dal v HDMI radku LCD 0×0 [E]) + h2_canvas (v te2_geom). */
+static void h2_prep(void)
+{
+    for (uint32_t j = 0; j < H2_NROW; j++) {
+        const uint32_t rw = (TE2R_BASE + TE2_LCD_I * 0x488u + j * 0xE8u) | 0x40000000u;   /* necachovany alias (FX41) */
+        h2_seen++;
+        int ok = (uint32_t)MEM(rw + 0x18u) == 640u && (uint32_t)MEM(rw + 0x1Cu) == 637u && (uint32_t)MEM(rw + 0x08u) == 1274u
+                 && (uint32_t)MEM(rw + 0xD8u) == h2_key[j][4] && (uint32_t)MEM(rw + 0xDCu) == h2_key[j][5];
+        for (uint32_t i = 0; i < 4u && ok; i++) if ((uint32_t)MEM(rw + 0x48u + 4u * i) != h2_key[j][i]) ok = 0;
+        if (!ok || h2_n >= H2_NROW) { h2_miss++; continue; }
+        const uint32_t k = h2_n;
+        h2_pre[k] = ((uint32_t)MEM(rw + 0x50u) << 16) | (uint32_t)MEM(rw + 0x54u);   /* log: V pomer platna pred */
+        te2s_save(rw);
+        for (uint32_t i = 0; i < 4u; i++) h2_sv[k][i] = (uint32_t)MEM(rw + 0x48u + 4u * i);
+        h2_rw[k] = rw; h2_n = k + 1u;
+        te2_w(rw + 0x08u, TE2R_VIN); te2_w(rw + 0x18u, 1u); te2_w(rw + 0x1Cu, 1u);   /* jako radek LCD (B1477) */
+        te2_w(rw + 0x34u, DSQ_DECIM); te2_w(rw + 0x40u, DSQ_NUM); te2_w(rw + 0x44u, DSQ_DEN);
+        if (FX6_T1) te2_geom(rw, te2_geo); else h2_canvas(rw);   /* te2_geom vola h2_canvas */
+        const uint32_t rb = ((uint32_t)MEM(rw + 0x48u) << 24) | ((uint32_t)MEM(rw + 0x4Cu) << 16) | ((uint32_t)MEM(rw + 0x50u) << 8) | (uint32_t)MEM(rw + 0x54u);
+        if ((uint32_t)MEM(rw + 0x08u) == TE2R_VIN && rb == h2_post[k]) h2_rb++;   /* read-back: vstup + pomery platna */
+        h2_sub++;
+    }
+    if (h2_n != H2_NROW) h2_bad = 1;   /* chybi HDMI radek ⇒ HDMI pasivne (H1), pripravene radky vrati bezny navrat */
 }
 static void ctl_apply(uint32_t now, uint32_t since)
 {
@@ -7757,6 +7840,7 @@ static void ctl_apply(uint32_t now, uint32_t since)
                         if ((uint32_t)MEM(rw + 0x08u) == TE2R_VIN) te2p_rows++;   /* read-back */
                         lvfix_te2m = (lm_te2 == &lm_1x3_25) ? 1u : 0u;   /* 25x */
                         if (!te2r_row) te2r_row = rw;
+                        if (h2_on) h2_prep();   /* H2: HDMI radky (1,0..3) touz sadou + pomery platna (te2_geo uz plati) */
                     }
                 }
             te2p_n++; te2p_t = now ? now : 1;
@@ -8778,6 +8862,7 @@ static void fx40_te2_restore(void)   /* FX40: geometrie orezu v te2 zpet na uloz
         te2_w(rw + 0x30u, te2s_w[i][10]); te2_w(rw + 0x38u, te2s_w[i][11]); te2_w(rw + 0x3Cu, te2s_w[i][12]); te2_w(rw + 0xD0u, te2s_w[i][13]);
         te2_w(rw + 0x34u, DSQ_DECIM); te2_w(rw + 0x40u, DSQ_NUM); te2_w(rw + 0x44u, DSQ_DEN);   /* FX40: V zpet na FIRE desqueeze (FX32/34 menily i V) */
     }
+    h2_fix();   /* H2: pomery platna HDMI radku k vracenym polim LCD (sdilena decimace (1,2)/(1,3)) [E emu_hdmi2.py D] */
     te2_geo = -2; lcd_out = 0; lcd_w = 0;
 }
 static void fx_crop_undo(void)
@@ -9121,6 +9206,8 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     r += snprintf(b + r, n - r, " | H0 te2 x1 jen radek LCD (%d,%d) | H1 vnejsi vystup ext %d (surove %d: hdmi %d av %d ML %d) kod %d hout %x", (int)TE2_LCD_I, (int)TE2_LCD_J,
                   (int)lvfix_ext, (int)ho_ext, (int)ho_conn, (int)ho_rca, ext_monitor_hdmi, (int)ho_code, (unsigned)ho_hout);
     if (r > n - 1) r = n - 1;
+    r += snprintf(b + r, n - r, " | H2 HDMI preview volba %d (prevzato %d) radky HDMI (1,0..3) %d", &crop_mood_hdmi2 ? crop_mood_hdmi2() : -1, (int)h2_on, (int)h2_n);
+    if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | APO2 Auto power off prop h 1 seen %d last %d zero %d GUI 93 %d", (int)apo_seen, (int)apo_last, (int)apo_zero, (int)apo_93);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | R1 te2 kopie bad %d red %d kopie %x pooly pred %d/7 rb %d/7 diff %d pokusu %d", (int)r1_bad, (int)r1_red, (unsigned)r1_copy, (int)r1_pre, (int)r1_rb, (int)r1_diff, (int)r1_try);
@@ -9312,6 +9399,7 @@ static void fx_pwr_enter(int p)
     if (fx_pwr_restore) {
         fx40_why = 4; eeko_crop_patch(0);
         lcd_out = 0; lcd_w = 0; te2_geo = -2;
+        h2_restore();   /* H2 (jen diagnosticky fx_pwr_restore = 1) */
         if (te2s_n) { for (uint32_t i = 0; i < te2s_n; i++) for (int k = 0; k < TE2S_N; k++) te2_w(te2s_rw[i] + te2s_off[k], te2s_w[i][k]); te2s_n = 0; fx_pwr_undo++; }
         te2p_n = 0; pset_armed = 0; hist_win_tick(0);
     }
@@ -9528,6 +9616,7 @@ static void fx8_step(uint32_t now)
         te2_w(te2s_rw[i] + 0x18u, 1u); te2_w(te2s_rw[i] + 0x1Cu, 1u);   /* FX19: inst1 zpet na FIRE stav (H nativ, V 1/1 = B1477) */
         te2_w(te2s_rw[i] + 0x30u, te2s_w[i][10]); te2_w(te2s_rw[i] + 0x38u, te2s_w[i][11]); te2_w(te2s_rw[i] + 0x3Cu, te2s_w[i][12]); }   /* FX26: H decim/frakce zpet (FX25: po pojistce „mixer“ s 90/119) */
     for (uint32_t i = 0; i < te2s_n; i++) te2_w(te2s_rw[i] + 0xD0u, te2s_w[i][13]);   /* FX17: topologie platna zpet (jinak platno bez orezu = nic nespusti) */   /* FX9: te2 NEvracet (bez patche se pole orezu nepouzivaji; navrat nativnich radku + hned bounce = rozsypany obraz FX8) */
+    h2_fix();   /* H2: pomery platna k vracenym H polim LCD */
     if (fio_ok()) { FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { char b[120]; int n = snprintf(b, sizeof(b), "t=%d FX8 POJISTKA: ch5 %x stoji 2 s ⇒ patch pryc, te2 zpet, lv_bounce\n", (int)now, (unsigned)p); FIO_WriteFile(f, b, n); FIO_CloseFile(f); } }
     et_start('C', now);   /* FX20: reference x1 bez patche vc. reinitu */
     lvg_bounce(LVG_LAD, 2, 0);
@@ -12375,7 +12464,21 @@ int lvfix_native_preview(void)
 int lvfix_gd_rect(int *x, int *y, int *w, int *h)
 {
     gd1_rq++;
-    if (!gd1_on || !gd1_rect || fx_pwr_ev || !lv || ps.on || hdmi_code >= 5 || ext_monitor_hdmi) return 0;   /* _ext_monitor_rca jadro neexportuje (5D3_123.sym) */
+    if (!gd1_on || !gd1_rect || fx_pwr_ev || !lv || ps.on) return 0;
+    if (hdmi_code >= 5 || ext_monitor_hdmi) {   /* _ext_monitor_rca jadro neexportuje (5D3_123.sym) */
+        /* H2: HDMI 1080 s FIRE 1x3 ⇒ obraz radku (1,0) = 1620 × VIN·9/32 @ 150,0 [E emu_hdmi2.py]; BMP na HDMI = ML os (x0 −45 = 150/2 − 120, y0 −30, meritko 2)
+         * [K src/vram.c]. Sloupce zaznamu (raw_info) jako LCD maska, jen meritko 1620/1904. Jinak (H1, VGA, x5) ML z Canon geometrie jako drive. */
+        if (!lvfix_h2 || !lvfix_on || !pset_armed || lv_dispsize != 1 || hdmi_code < 5 || !h2_n) return 0;
+        const int sl = raw_info.active_area.x1, sx2 = raw_info.active_area.x2;
+        int c0 = 0, c1 = 1904;
+        if (sl >= 100 && sl <= 900 && sx2 >= 1200 && sx2 <= 2080 && sx2 > sl) { c0 = sl - MSK_RAW_X0; c1 = sx2 - MSK_RAW_X0; }
+        if (c0 < 0) c0 = 0;
+        if (c1 > 1904) c1 = 1904;
+        const int px0 = 150 + c0 * 1620 / 1904, px1 = 150 + c1 * 1620 / 1904;
+        *x = px0 / 2 - 120; *w = (px1 - px0) / 2; *y = -30; *h = (int)(TE2R_VIN * 9u / 32u) / 2;
+        gd1_rok++; gd1_lx = (uint32_t)*x; gd1_ly = (uint32_t)*y; gd1_lw = (uint32_t)*w; gd1_lh = (uint32_t)*h;
+        return 1;
+    }
     int rx = 0, ry = 0, rw = 0, rh = 0;
     if (lvfix_on && pset_armed && lv_dispsize == 1) {   /* 1x3 FIRE */
         rh = (int)HW_OUT; ry = (480 - rh) / 2; rx = 0; rw = 720;
@@ -14345,8 +14448,40 @@ static void dbg_osd_step(uint32_t now)
 static uint32_t ho1_ea[14];   /* adresy zapisovacich EDMAC ch 0–6 (C0F04x08) a 0x10–0x16 (C0F26x08) pri poslednim vzorku */
 static volatile uint32_t ho1_n = 0, ho1_mv = 0, ho1_evl = 0, ho1_evt = 0, ho1_last = 0, ho1_lv0 = 0, ho1_ref = 0, ho1_s = 0;
 static uint32_t ho1_disp(uint32_t a) { const uint32_t p = MEM(a); return (p >= 0x1000u && p < 0x20000000u && !(p & 3u)) ? MEM(p + 4u) : 0u; }   /* zobrazovany buffer (consts.h 5D3) */
+static volatile uint32_t h2_lat = 0;   /* pocet zachyceni volby */
+static void h2_tick(void)   /* ho1_tick (rl_task 10×/s): volbu prevzit, jen kdyz neni nic pripraveno (te2p_n 0: FIRE vypnuty / jiny rezim / po startu) ⇒
+                            * HDMI radky vznikaji a vraceji se jen spolu s pripravou / navratem FIRE (nikdy FIRE bez HDMI radku pri h2_on) */
+{
+    const uint32_t q = (&crop_mood_hdmi2 && crop_mood_hdmi2() == 1) ? 1u : 0u;
+    if (q != h2_on && !RECORDING && !te2p_n) { h2_on = q; h2_lat++; h2_bad = 0; }
+}
+/* H2 — radek HDMI2 (spolu s HDMI1): volba, citace pripravy, pomery platna HDMI radku (pred → po), aktivni radek, vystupni EDMAC platna (ch 0 [M LCD B1464])
+ * a LCD (ch 5), jas Y zobrazovaneho HDMI bufferu ve 3 bodech (obraz / pas pod obrazem / levy sloupec) — jen cteni DRAM, adresa overena (rozsah, zarovnani). */
+static uint32_t h2_y(uint32_t buf, uint32_t x, uint32_t y)   /* Y (UYVY) pixelu bufferu 1920×1080 pres necache alias; 0xFFFF = neplatna adresa */
+{
+    const uint32_t a = buf & ~0x40000000u;
+    if (a < 0x1000u || (a & 3u) || a + 1920u * 1080u * 2u > 0x20000000u) return 0xFFFFu;
+    return *(volatile uint8_t *)(((a + (y * 1920u + x) * 2u + 1u)) | 0x40000000u);
+}
+static int h2_line(char *b, int sz, uint32_t now, uint32_t i1, uint32_t j1, uint32_t disp_hdmi)
+{
+    int n = snprintf(b, sz, "t=%d HDMI2 volba %d (prevzato %d, %dx, bad %d) ext13 %x h2 %d | radky n %d seen %d sub %d miss %d rb %d set %d zaloha %d navrat %d",
+                     (int)now, &crop_mood_hdmi2 ? crop_mood_hdmi2() : -1, (int)h2_on, (int)h2_lat, (int)h2_bad, (unsigned)lvfix_ext13, (int)lvfix_h2,
+                     (int)h2_n, (int)h2_seen, (int)h2_sub, (int)h2_miss, (int)h2_rb, (int)h2_set, (int)h2_fb, (int)h2_rest);
+    for (uint32_t k = 0; k < h2_n && n < sz - 48; k++) {
+        const uint32_t rw = h2_rw[k];
+        n += snprintf(b + n, sz - n, " | (1,%d) V %d/%d -> %x +08 %d", (int)(((rw & ~0x40000000u) - TE2R_BASE - TE2_LCD_I * 0x488u) / 0xE8u),
+                      (int)(h2_pre[k] >> 16), (int)(h2_pre[k] & 0xFFFFu), (unsigned)h2_post[k], (int)MEM(rw + 0x08u));
+    }
+    if (n < sz - 200) n += snprintf(b + n, sz - n, " | mi %d/%d | EDMAC0 adr %x vel %x | EDMAC5 adr %x vel %x | HDMI buf %x Y obraz %d pas %d sloupec %d\n",
+                                    (int)i1, (int)j1, (unsigned)MEM(0xC0F04008u), (unsigned)MEM(0xC0F04010u), (unsigned)MEM(0xC0F04508u), (unsigned)MEM(0xC0F04510u),
+                                    (unsigned)disp_hdmi, (int)h2_y(disp_hdmi, 960u, 300u), (int)h2_y(disp_hdmi, 960u, 900u), (int)h2_y(disp_hdmi, 60u, 540u));
+    if (n > sz - 1) { n = sz - 1; b[n - 1] = '\n'; }
+    return n;
+}
 static void ho1_tick(uint32_t now)   /* rl_task 10×/s */
 {
+    h2_tick();  /* H2: volba Crop mood → HDMI preview (pred ho_upd: lvfix_ext13 z prevzate volby) */
     ho_upd();   /* H1: konec REC / zastaveni LV ⇒ ucinne hradlo (odpojeni plati az pri zastavenem LV) */
     if (now - ho1_s >= 1000u) {   /* 1×/s: ktere zapisovaci EDMAC se za 1 s pohnuly */
         uint32_t m = 0;
@@ -14391,7 +14526,10 @@ static void ho1_tick(uint32_t now)   /* rl_task 10×/s */
                   GetFreeMemForMalloc() / 1024, GetFreeMemForAllocateMemory() / 1024);
     if (n > (int)sizeof(b) - 1) { n = (int)sizeof(b) - 1; b[n - 1] = '\n'; }
     #undef U
-    FIO_WriteFile(f, b, (size_t)n); FIO_CloseFile(f);
+    FIO_WriteFile(f, b, (size_t)n);
+    {   static char b2[720]; const int n2 = h2_line(b2, (int)sizeof(b2), now, i1, j1, ho1_disp(0x24758u + 4u));   /* H2: radek HDMI2 (vzdy s HDMI1) */
+        FIO_WriteFile(f, b2, (size_t)n2); }
+    FIO_CloseFile(f);
     if (why == 1) ho1_ref = 1;
     if (why == 2) ho1_evt = 0;
     ho1_last = now; ho1_n++;
