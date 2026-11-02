@@ -39,6 +39,7 @@
 #include <property.h>
 #include <propvalues.h>
 #include <tasks.h>
+#include <lens.h>                /* WHL1: lens_info (otisk expozice) */
 #include "../lvfix/lvfix_api.h"   /* CL2 brana zapisu na kartu (fio_ok) */
 extern const struct lvfix_api *lvfix_get_api(int ver) __attribute__((weak));
 extern volatile int __attribute__((weak)) lvfix_dbgkit;   /* RC1: UI.TXT je diagnostika ⇒ jen s debug kitem (lvdbg) */
@@ -155,6 +156,10 @@ static int * const key_mode[KEY_N] = { &qb_mode, &rtb_mode, &crb_mode, &dbb_mode
 static volatile uint32_t kd_t1 = 0, kd_t2 = 0, kd_oth = 0;   /* KEY5: casy poslednich dvou 0x52 a posledni jine udalosti typu 0 */
 static volatile int kd_b1 = 0, kd_b2 = 0;                     /* KEY5: 0x52 neosamocene (jina udalost v ±200 ms) */
 static int kd_hit = 0, kd_miss = 0;                           /* KEY5: dvojklik rozpoznan / zahozen (pasivne i v rezimu Canon) */
+/* WHL1 (02.11., agent QM3 [M]: kolecka v movie LV posila MPU jen jako osamocene 0x52 ⇒ toceni = falesny dvojklik M-Fn / LIGHT ⇒ Global Draw):
+ * kolecko meni expozici Canonu (cas / clona / ISO), M-Fn ani LIGHT ne ⇒ otisk expozice pri 1. 0x52 paru vs pri rozhodnuti; zmena = kolecko, ne dvojklik. */
+static volatile uint32_t kd_s1 = 0, kd_s2 = 0; static int kd_whl = 0;
+static uint32_t kd_sig(void) { return ((uint32_t)lens_info.raw_shutter << 16) ^ ((uint32_t)lens_info.raw_aperture << 8) ^ (uint32_t)lens_info.raw_iso; }   /* jen cteni RAM */
 static volatile int kd_qm = 0;                                /* QM3: 0x52 / akce KEY5 ignorovany, protoze bezelo QM (kolecko = 0x52, FX479) */
 enum { A_CANON, A_FC, A_GD, A_ZEB, A_PEAK, A_CROP, A_SPOT, A_WAVE, A_VECT, A_LEVEL, A_GHOST, A_DISO, A_N };
 static const char * const act_name[A_N] = { "Canon", "False color", "Global Draw", "Zebras", "Focus peaking", "Cropmarks", "Spotmeter",
@@ -185,7 +190,7 @@ static unsigned int key_raw(unsigned int ctx)
     if (e->param != 0x67) {
         const uint32_t i = kr_n & (KR_N - 1), tn = (uint32_t)get_ms_clock(); kr_ms[i] = tn; kr_pa[i] = ((uint32_t)(e->param & 0xFFFF) << 8) | ((uint32_t)e->arg & 0xFF); kr_n = kr_n + 1;   /* UI2 KEY5 */
         if (e->param == 0x52 && ui_qm_busy(tn)) { kd_qm++; return 1; }   /* QM3: kolecko pri QM ≠ dvojklik M-Fn / LIGHT (0x52 jde dal Canonu) */
-        if (e->param == 0x52) { kd_t1 = kd_t2; kd_b1 = kd_b2; kd_t2 = tn ? tn : 1; kd_b2 = kd_oth && tn - kd_oth < 200u; return 1; }   /* KEY5: 0x52 nikdy nespolknout */
+        if (e->param == 0x52) { kd_t1 = kd_t2; kd_b1 = kd_b2; kd_s1 = kd_s2; kd_t2 = tn ? tn : 1; kd_s2 = kd_sig(); kd_b2 = kd_oth && tn - kd_oth < 200u; return 1; }   /* KEY5: 0x52 nikdy nespolknout; WHL1 otisk */
         kd_oth = tn ? tn : 1; if (kd_t2 && tn - kd_t2 < 200u) kd_b2 = 1;
     }
     if (!ml_shutdown_requested && !(&lvfix_pwr_ev && lvfix_pwr_ev) && !ui_qm_key((int)e->param, !qm_btn)) return 0;   /* QM1: jen fronta (pravidlo 4) */
@@ -206,7 +211,9 @@ static unsigned int key_raw(unsigned int ctx)
 static void key_step(uint32_t now)   /* rb_tick (CBR_SHOOT_TASK) */
 {
     if (kd_t2 && now - kd_t2 >= 300u) {   /* KEY5: po 0x52 300 ms ticha ⇒ rozhodnout dvojklik (vzdy pocitat, akce jen kdyz neni Canon) */
-        const uint32_t t1 = kd_t1, t2 = kd_t2; const int ok = t1 && !kd_b1 && !kd_b2 && t2 - t1 >= 60u && t2 - t1 <= 500u;
+        const uint32_t t1 = kd_t1, t2 = kd_t2; const int whl = t1 && kd_sig() != kd_s1;   /* WHL1: expozice se od 1. 0x52 zmenila ⇒ kolecko */
+        const int ok = t1 && !kd_b1 && !kd_b2 && !whl && t2 - t1 >= 60u && t2 - t1 <= 500u;
+        if (whl) kd_whl++;
         kd_t1 = kd_t2 = 0; kd_b1 = kd_b2 = 0;
         if (ok) { kd_hit++; key_seen[K_DBL]++;
                   if (dbb_mode && dbb_mode < A_N && lv && !gui_menu_shown() && !RECORDING && liveview_display_idle() && key_req < 0 && !ui_qm_busy(now)) key_req = K_DBL; }
@@ -277,9 +284,9 @@ static void kr_log(const char *what)
     char b[640];
     const uint32_t kn = kr_n, now = (uint32_t)get_ms_clock();
     uint32_t i0 = (kn - done > KR_N) ? kn - KR_N : done;
-    int n = snprintf(b, sizeof(b), "ui2 %s | %s | cbars %d patch ret %d dlg 0x%08x laid %d | BZ1 %d ret %d B1 0x%08x B2 0x%08x S1 %d n2 %d S3 %d n %d S5 %d n0 %d | x2 hit %d miss %d qm %d | udalosti %d..%d (ms pred:param:arg)",
+    int n = snprintf(b, sizeof(b), "ui2 %s | %s | cbars %d patch ret %d dlg 0x%08x laid %d | BZ1 %d ret %d B1 0x%08x B2 0x%08x S1 %d n2 %d S3 %d n %d S5 %d n0 %d | x2 hit %d miss %d qm %d whl %d | udalosti %d..%d (ms pred:param:arg)",
                      UI_BUILD, what, cb_hide, cb_ret, MEM(CB_DLG), MEM(CB_LAID),
-                     bz_mode, bz_ret, MEM(BZ1_ADDR), MEM(BZ2_ADDR), bz_s1, bz_n1, bz_s3, bz_n3, bz_s5, bz_n5, kd_hit, kd_miss, (int)kd_qm, (int)i0, (int)kn - 1);
+                     bz_mode, bz_ret, MEM(BZ1_ADDR), MEM(BZ2_ADDR), bz_s1, bz_n1, bz_s3, bz_n3, bz_s5, bz_n5, kd_hit, kd_miss, (int)kd_qm, kd_whl, (int)i0, (int)kn - 1);
     for (uint32_t i = i0; i < kn && n < (int)sizeof(b) - 24; i++) {
         const uint32_t k = i & (KR_N - 1);
         n += snprintf(b + n, sizeof(b) - n, " %d:%x:%x", (int)(now - kr_ms[k]), (int)(kr_pa[k] >> 8), (int)(kr_pa[k] & 0xFF));
