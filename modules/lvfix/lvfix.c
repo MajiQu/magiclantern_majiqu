@@ -7554,10 +7554,27 @@ static CONFIG_INT("lvfix.cgmode", cg_mode, 0);   /* FX98 test (FX99: bez vlivu, 
 static volatile uint32_t __attribute__((used, section(".data"))) fx_cg_window = 0;   /* FX99: okno Card guard po vypinaci VYP (viz fg_step) */
 #define FX7_SCALE 1   /* FX32: V 6/17 ⇒ 720×399 (16:9) v konfiguraci FX26 (FX31 T2a 720×283 ZDRAVY). FX7a: 0 = jen orez (T2a); 1 = orez + skalovani 720×399 (FX7, LCD stalo) */
 static volatile int te2_geo = -2;   /* pomer, pro ktery jsou radky te2 zapsane */
-static uint32_t te2_lcd_h(const struct lvfix_mode *m, int r)   /* FX62 / 25x: vyska LCD 16:9; 25c: 2.46 s orezem (0 = podle desqueeze) */
+/* 13X (03.11.2026, user: „1x3 dalsi orezy se SKUTECNYM orezem nahledu“; memory research_2026_11_03_13x/13X_IMPLEMENTACE.md, /ml_5d/analysis_13x/emu_lcd_13x.py):
+ * Crop mood 1x3 24p orezy zaznamu uvnitr cteni 5.7K — crop_rec_ratio = klic geometrie: 1 2.39 / 2 2.35 (1808 @ RAW 208, cteni 0x093A011B), 4 2.20 (1712 @ 256),
+ * 5 2:1 (1552 @ 336), 6 UHD (1280 × 2160 @ 472,120; cteni 0x0962011B). LCD = jen sloupce (a u UHD radky) zaznamu: te2 (1,4) orez x0/y0/w/h (develop sl. = RAW − 154 [M PL51]),
+ * desqueeze ×3 (V meritko = H / 3). Struktura „B“ (÷2 H i V + frakce 720 px) = nativni FIRE 2.46 [M] / 25c: H vystup decim w/2 ≤ 1024, frakce H ≥ 0,76, V ≥ 0,25;
+ * UHD „A“ (÷1 + frakce) = FX62 16:9 [M] (1280 < 1360, V 3/16 > 3/17), y0 84 = RAW 121 − 37 (model develop r. = RAW − 37 jako 3x3 [M GL4] / 08184 = SSLT + 37 [K]).
+ * [E] cmd2 0 assertu: LCD 720×300 (2.39/2.35), 720×317 (2.20), 720×350 (2:1), 720×405 (UHD). Jen 24p (lm_1x3_24, DEV 2266); 25x orezy nema (1x3 25p vypnuto, p25_cap). */
+struct c13x { uint16_t x0, y0, w, h, hdec, hn, hd, vdec, vn, vd; };   /* h 0 = cely vstup (+0x2C = VIN); hdec/vdec = te2 +0x30/+0x34 (1 = ÷2, 0 = ÷1) */
+static const struct c13x c13x_t[7] = {
+    [1] = {  54u,  0u, 1808u,    0u, 1u, 90u, 113u, 1u, 30u, 113u },   /* 5.4K 2.39 1808×2268 */
+    [2] = {  54u,  0u, 1808u,    0u, 1u, 90u, 113u, 1u, 30u, 113u },   /* 5.4K 2.35 1808×2300 (vyska zaznamu > DEV 2266 ⇒ LCD jako 2.39) */
+    [4] = { 102u,  0u, 1712u,    0u, 1u, 90u, 107u, 1u, 30u, 107u },   /* 5.1K 2.20 1712×2334 */
+    [5] = { 182u,  0u, 1552u,    0u, 1u, 90u,  97u, 1u, 30u,  97u },   /* 4.7K 2:1 1552×2328 */
+    [6] = { 318u, 84u, 1280u, 2160u, 0u,  9u,  16u, 0u,  3u,  16u },   /* UHD 1280×2160 */
+};
+static const struct c13x *c13x_of(const struct lvfix_mode *m, int r) { return (m == &lm_1x3_24 && r > 0 && r < 7 && c13x_t[r].w) ? &c13x_t[r] : 0; }
+static uint32_t te2_lcd_h(const struct lvfix_mode *m, int r)   /* FX62 / 25x: vyska LCD 16:9; 25c: 2.46 s orezem; 13X: orezy 1x3 (0 = podle desqueeze) */
 {
     if (r == 3 && FX7_SCALE) return fit169 ? m->dev_v * m->c169_vn / m->c169_vd : m->dev_v / 2u / 3u;
     if (r == 0 && m->c246_w) return m->dev_v / 2u * m->c246_vn / m->c246_vd;
+    {   const struct c13x *c = c13x_of(m, r);
+        if (c) { const uint32_t h = c->h ? c->h : m->dev_v; return (c->vdec ? h / 2u : h) * c->vn / c->vd; } }
     return 0u;
 }
 static uint32_t te2_lcd169(int r) { return te2_lcd_h(lm_te2, r); }
@@ -7597,6 +7614,11 @@ static void te2_geom(uint32_t rw, int r)
          * 714 (T1) zije ⇒ vystup musi zustat ~720 siroky ⇒ H ÷1 · 21/40 (1360 → 714), V jako T1 ⇒ vystup 714×283 = TOTEZ co T1. */
         te2_w(rw + 0x30u, 0u); te2_w(rw + 0x38u, 9u); te2_w(rw + 0x3Cu, 17u);   /* FX23: 1360·9/17 = 720 PRESNE (vystup = rozteč LCD) */
         te2_w(rw + 0x34u, DSQ_DECIM); te2_w(rw + 0x40u, DSQ_NUM); te2_w(rw + 0x44u, DSQ_DEN);
+    } else if (c13x_of(lm_te2, r)) {   /* 13X: orez zaznamu 1x3 (koherentni sada z c13x_t, [E] emu_lcd_13x.py) */
+        const struct c13x *c = c13x_of(lm_te2, r);
+        te2_w(rw + 0x20u, c->x0); te2_w(rw + 0x24u, c->y0); te2_w(rw + 0x28u, c->w); te2_w(rw + 0x2Cu, c->h ? c->h : MEM(rw + 0x08u));
+        te2_w(rw + 0x30u, c->hdec); te2_w(rw + 0x38u, c->hn); te2_w(rw + 0x3Cu, c->hd);
+        te2_w(rw + 0x34u, c->vdec); te2_w(rw + 0x40u, c->vn); te2_w(rw + 0x44u, c->vd);
     } else {
         te2_w(rw + 0x20u, 0u); te2_w(rw + 0x24u, 0u); te2_w(rw + 0x28u, MEM(rw + 0x00u)); te2_w(rw + 0x2Cu, MEM(rw + 0x08u));
         for (uint32_t i = 0; i < te2s_n; i++) if (te2s_rw[i] == rw) { te2_w(rw + 0x30u, te2s_w[i][10]); te2_w(rw + 0x38u, te2s_w[i][11]); te2_w(rw + 0x3Cu, te2s_w[i][12]); }
@@ -8056,6 +8078,7 @@ static void mask_tick(uint32_t now)
     int want = lvfix_on && pset_armed && lv && lv_dispsize == 1 && !ps.on && !bs_active
             && (uint32_t)shamem_read(0xC0F06804u) == LM->r6804[1]   /* MD2: readout s pomerem (0x093A011B) */
             && te2_geo != 3   /* FX7: pri orezu 16:9 obraz pres celou sirku ⇒ bez masky */
+            && !c13x_of(lm_te2, te2_geo)   /* 13X: 2.39 / 2.35 orezem te2 ⇒ LCD = jen zaznam, maska netreba */
             && !(gd1_msk && gd1_on && gd1_rect && get_global_draw());   /* FX299: s GD masku kresli ML (cerna + zrcadlo 0x80) */
     if (gui_menu_shown() || FATAL_UP) { msk_drawn = 0; return; }   /* menu si BMP prekresli samo; RC2: pri fatalni hlasce nic */
     if (!want) { if (msk_drawn) { bmp_fill(COLOR_EMPTY, 0, MSK_TOP, msk_l, MSK_H); bmp_fill(COLOR_EMPTY, msk_r, MSK_TOP, 720 - msk_r, MSK_H); msk_drawn = 0; } return; }
@@ -9543,6 +9566,14 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     r += snprintf(b + r, n - r, " | FX319 HEAD1 (VD) = posun OB v 3.3K 16:9 x5: paka %d", &crop_33k_h1 ? crop_33k_h1 : -1);   /* FX319: 1 konverze = 1 argument */
     if (r > n - 1) r = n - 1;
     r += lvg_konfig(b + r, n - r);   /* LVG1 */
+    if (r > n - 1) r = n - 1;
+    r += snprintf(b + r, n - r, " | 13X orezy 1x3 24p: klic crop_rec %d te2 geo %d lcd_out %d tab (klic:x0,y0,w,h H V=LCD)", fx7_ratio(), te2_geo, (int)lcd_out);
+    for (int i = 1; i < 7; i++) {
+        const struct c13x *c = c13x_of(&lm_1x3_24, i);
+        if (!c) continue;
+        if (r > n - 1) r = n - 1;
+        r += snprintf(b + r, n - r, " %d:%d,%d,%d,%d %d·%d/%d %d·%d/%d=%d", i, (int)c->x0, (int)c->y0, (int)c->w, (int)c->h, (int)c->hdec, (int)c->hn, (int)c->hd, (int)c->vdec, (int)c->vn, (int)c->vd, (int)te2_lcd_h(&lm_1x3_24, i));
+    }
     if (r > n - 1) r = n - 1;
     return r + kg_text(b + r, n - r);
 }
@@ -12796,7 +12827,8 @@ int lvfix_gd_rect(int *x, int *y, int *w, int *h)
         rh = (int)HW_OUT; ry = (480 - rh) / 2; rx = 0; rw = 720;
         const int sl = raw_info.active_area.x1, sx2 = raw_info.active_area.x2;
         const int rok = sl >= 100 && sl <= 900 && sx2 >= 1200 && sx2 <= 2080 && sx2 > sl;
-        if (te2_geo != 3) {   /* 2.46: zaznamove sloupce = mask_tick */
+        if (c13x_of(lm_te2, te2_geo)) {   /* 13X: orez te2 = sloupce (UHD i radky) zaznamu ⇒ cely vystup 720 × HW_OUT */
+        } else if (te2_geo != 3) {   /* 2.46: zaznamove sloupce = mask_tick */
             if (!rok) return 0;
             rx = (sl - MSK_RAW_X0) * 714 / 1904 + MSK_LCD_X0; rw = (sx2 - MSK_RAW_X0) * 714 / 1904 + MSK_LCD_X0 - rx;
             if (rx < 0) { rw += rx; rx = 0; }
@@ -12910,6 +12942,42 @@ static void __attribute__((noinline)) p25_tick(uint32_t now)
                      (int)raw_info.black_level, bl, bm, br, edge, crop_rec_ycut(), &mlvl_rx ? mlvl_rx : -1, &mlvl_ry ? mlvl_ry : -1, &mlvl_sx ? mlvl_sx : -1, &mlvl_sy ? mlvl_sy : -1);
     if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
     if (!fio_ok()) return;   /* 25x: zapis jen pres fio_ok (pravidlo 2) */
+    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
+    FIO_WriteFile(f, b, (size_t)n); FIO_CloseFile(f);
+}
+/* 13X (03.11.2026): PASIVNI kontrola orezu nahledu 1x3 (memory research_2026_11_03_13x/13X_IMPLEMENTACE.md) — 1 radek BOOTFIX za LV sezeni a geometrii te2
+ * (i 2.46 / 16:9 = zakladna pro srovnani), 3 s po ustaleni, mimo REC / menu / prehravac, strop 16 za start. Zadny zapis do HW, jen rl_task (ne hak); zapis jen pres fio_ok
+ * (pravidlo 2). PREDIKCE z te2 radku: 11930 = y0 << 16 | x0, 11934 = (y0 + h − 1) << 16 | (x0 + w − 1), 110C0 0x15, radku LCD = 04010 hi + 1 = te2_lcd_h [E emu_lcd_13x.py]. */
+static void __attribute__((noinline)) c13x_tick(uint32_t now)
+{
+    static uint32_t key = 0xFFFFFFFFu, t_a = 0, done = 0, nlog = 0;
+    if (fx_pwr_ev) return;   /* pravidlo 1 */
+    if (!lv || LV_PAUSED || !lvfix_on || !pset_armed || lv_dispsize != 1 || !te2r_row) { key = 0xFFFFFFFFu; return; }
+    const uint32_t k = ((uint32_t)te2_geo & 0xFFu) | ((uint32_t)eeko_crop_on << 8) | ((lm_te2 == &lm_1x3_25) ? 0x200u : 0u);
+    if (k != key) { key = k; done = 0; t_a = 0; }
+    if (done || nlog >= 16u) return;
+    if (RECORDING || gui_menu_shown() || ps.on || te2_geo < 0) { t_a = 0; return; }
+    if (!t_a) { t_a = now | 1u; return; }
+    if ((int32_t)(now - t_a) < 3000) return;   /* bounce / init LCD cesty */
+    done = 1u; nlog++;
+    const uint32_t rw = te2r_row, x0 = MEM(rw + 0x20u), y0 = MEM(rw + 0x24u), w = MEM(rw + 0x28u), h = MEM(rw + 0x2Cu);
+    const uint32_t m30 = (uint32_t)shamem_read(0xC0F11930u), m34 = (uint32_t)shamem_read(0xC0F11934u), mc0 = (uint32_t)shamem_read(0xC0F110C0u), m90 = (uint32_t)shamem_read(0xC0F11590u),
+                   m08 = (uint32_t)shamem_read(0xC0F11308u), mc8 = (uint32_t)shamem_read(0xC0F112C8u), m10 = (uint32_t)shamem_read(0xC0F04010u);
+    const uint32_t p30 = (y0 << 16) | x0, p34 = ((y0 + h - 1u) << 16) | (x0 + w - 1u), pout = lcd_out ? lcd_out : lm_hw_out(lm_te2), out = (m10 >> 16) + 1u;
+    const int ok = m30 == p30 && m34 == p34 && mc0 == 0x15u && out == pout;
+    int gx = -1, gy = -1, gw = -1, gh = -1; if (!lvfix_gd_rect(&gx, &gy, &gw, &gh)) gx = gy = gw = gh = -1;
+    static char b[640];
+    int n = snprintf(b, sizeof(b), "t=%d 13X LCD %s: klic crop_rec %d te2 geo %d (%s, orez 13X %d) | te2 orez %d,%d,%d,%d H %d·%d/%d V %d·%d/%d | PREDIKCE 11930 %x 11934 %x 110C0 15 LCD %d r. | "
+                     "MMIO 11930 %x 11934 %x 110C0 %x 11590 %x 11308 %x 112C8 %x 04010 %x => LCD %d r. | VERDIKT %s | hist %d,%d,%d,%d | gd %d,%d,%d,%d | zaznam mlv_lite %dx%d @ %d,%d (active x %d..%d y %d..%d) 6804 %x\n",
+                     (int)now, LVFIX_BUILD, fx7_ratio(), te2_geo, lm_te2->name, c13x_of(lm_te2, te2_geo) ? 1 : 0,
+                     (int)x0, (int)y0, (int)w, (int)h, (int)MEM(rw + 0x30u), (int)MEM(rw + 0x38u), (int)MEM(rw + 0x3Cu), (int)MEM(rw + 0x34u), (int)MEM(rw + 0x40u), (int)MEM(rw + 0x44u),
+                     (unsigned)p30, (unsigned)p34, (int)pout,
+                     (unsigned)m30, (unsigned)m34, (unsigned)mc0, (unsigned)m90, (unsigned)m08, (unsigned)mc8, (unsigned)m10, (int)out, ok ? "OK" : "LISI",
+                     (int)hw_now[0], (int)hw_now[1], (int)hw_now[2], (int)hw_now[3], gx, gy, gw, gh,
+                     &mlvl_rx ? mlvl_rx : -1, &mlvl_ry ? mlvl_ry : -1, &mlvl_sx ? mlvl_sx : -1, &mlvl_sy ? mlvl_sy : -1,
+                     raw_info.active_area.x1, raw_info.active_area.x2, raw_info.active_area.y1, raw_info.active_area.y2, (unsigned)shamem_read(0xC0F06804u));
+    if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
+    if (!fio_ok()) return;   /* pravidlo 2 */
     FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
     FIO_WriteFile(f, b, (size_t)n); FIO_CloseFile(f);
 }
@@ -14901,6 +14969,7 @@ static void rl_task(void *unused)
         RLPH(9); m0_tick(now);        /* M0: 1× zapis kazdeho noveho rezimu LV */
         ho1_tick(now);                /* H1/HD1: hradlo externiho vystupu (konec REC, zastaveni LV) + recon HDMI1 */
         p25_tick(now);                /* P25: pasivni kontrola Frame rate 25 (1 radek BOOTFIX za LV sezeni; volani az za horkymi haky v .text) */
+        c13x_tick(now);               /* 13X: pasivni kontrola orezu nahledu 1x3 (1 radek BOOTFIX za LV sezeni a geometrii) */
         /* PL68: obnova FIRE po REC — 1: cekat na bezici LV; 2 s mereni (dv_s_* 1×/s); nezdravy ⇒ lv_bounce (MENU ⇒ zkouset do 10 s) */
         if (!pr_cbr && was && !RECORDING) { pr_state = 1; pr_t = now; pr_n++; pr_bounce = 0; pr_full0 = pr_rows0 = pr_full1 = 0; pr_why = 0; }   /* bez callbacku: konec RECORDING */
         /* PL80: tataz kontrola zdravi FIRE i po KAZDEM jinem startu LV (Crop mood restart 3x3 -> 1x3, Canon MENU) — dosud jen
