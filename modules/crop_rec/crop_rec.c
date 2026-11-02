@@ -1671,7 +1671,8 @@ static inline void crop_0815c(void)   /* FX469 L4: jednou za hak (engio_write_ho
 static CONFIG_INT("crop.pushdec", cm_pdec, 0);
 int crop_mood_pushdec(void) { return cm_pdec; }   /* export (weak) pro KONFIG lvfix */
 /* H2 (02.11.2026, memory research_2026_11_02_hdmi2): Crop mood → HDMI preview — 0 Native (= H1: na HDMI nativni Canon nahled, lvfix pasivni),
- * 1 Same as LCD (TEST: 1x3 FIRE i na HDMI, radky te2 HDMI pripravi lvfix; 1x1 dal Centre). lvfix volbu prevezme, az LV stoji / nic neni pripraveno. */
+ * 1 Same as LCD (TEST: 1x3 FIRE i na HDMI, radky te2 HDMI pripravi lvfix; 1x1 dal Centre). lvfix volbu prevezme, az neni nic pripraveno
+ * (po zapnuti fotaku / zmene Crop mood mimo 1x3) — HDMI radky vznikaji jen spolu s pripravou FIRE. */
 static CONFIG_INT("crop.hdmi2", cm_hdmi2, 0);
 int crop_mood_hdmi2(void) { return cm_hdmi2; }   /* export (weak) pro lvfix */
 static inline uint32_t push_dec(int base) { int v = base - cm_pdec; return 0x01010101u * (uint32_t)(v < 0 ? 0 : v); }
@@ -4250,7 +4251,7 @@ static struct menu_entry cm_menu[] =
 #endif
             { .name = "HDMI preview", .priv = &cm_hdmi2, .max = 1, .choices = CHOICES("Native", "Same as LCD (TEST)"), .icon_type = IT_DICE,   /* H2 */
               .help = "External HDMI monitor. Native: Canon preview (1x3 not desqueezed), recording OK.",
-              .help2 = "Same as LCD (TEST): 1x3 desqueezed on HDMI too; 1x1 stays native. Applies after LiveView restart." },
+              .help2 = "Same as LCD (TEST): 1x3 desqueezed on HDMI too; 1x1 stays native. Applies after camera restart." },
             { .name = "Legacy presets", .priv = &cm_legacy, .max = 1, .choices = CHOICES("OFF", "ON"), .icon_type = IT_BOOL,   /* LEG1 */
               .help = "Shows the old crop_rec menus in Movie: Presets, Ratio, Bitdepth.",
               .help2 = "OFF: Crop mood OFF = native Canon video. The old menus will be removed later." },
