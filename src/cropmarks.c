@@ -23,12 +23,9 @@ static CONFIG_INT("crop.border", cropmarks_border, 0);   /* KIB GD2 (user 28.10.
  * 2 Clear = bez barvy (jen priznak 0x80 v zrcadle: zebry/peaking dal jen v obraze; stejne jako spotmetr v zebra.c).
  * ML info listy si pozadi berou z rohu (lvinfo.c TOPBAR/BOTTOMBAR_BGCOLOR) ⇒ maji stejne pozadi jako plocha mimo zaznam. */
 static CONFIG_INT("crop.outside", cropmarks_outside, 1);
-/* KIB UI2 (user 01.11.: „16:9 je realne 3:2 na nahledu“): v Crop mood 3x3 16:9 ui nechava zobrazene Canon pruhy 16:9 (presne ramuji zaznam 1920x1080)
- * a nastavi kib_canon169 = 1 ⇒ ML plochu mimo zaznam nekresli (Clear), aby Canon cernou neprepsala Dim (a Canon ji pri castecnem prekresleni
- * nevracel = problik); s vypnutym front bufferem (Kill Canon GUI) Canon pruhy nejsou videt ⇒ Black. */
-volatile int kib_canon169 = 0;
-static int cropmarks_outside_eff() { return kib_canon169 ? (canon_gui_front_buffer_disabled() ? 0 : 2) : cropmarks_outside; }
-static int cropmarks_outside_color() { const int o = cropmarks_outside_eff(); return o == 0 ? COLOR_BLACK : o == 1 ? COLOR_TRANSPARENT_BLACK : 0; }
+/* RC13 (03.11.): kib_canon169 (KIB UI2, Canon pruhy 16:9 v 3x3) odstranen — od C169 (FX474) je 3x3 16:9 skutecny orez te2 a ui ho uz nenastavuje
+ * (mrtva vetev, nikdo nezapisoval) ⇒ plocha mimo zaznam = vzdy volba Outside frame. */
+static int cropmarks_outside_color() { const int o = cropmarks_outside; return o == 0 ? COLOR_BLACK : o == 1 ? COLOR_TRANSPARENT_BLACK : 0; }
 int kib_crop_outside_color(void) { return cropmarks_outside_color(); }   /* KIB UI2: pro black_bars_50D (powersave.c, Kill Canon GUI) */
 
 static int cropmark_cache_dirty = 1;
@@ -433,7 +430,7 @@ static int cropmark_cache_get_signature()
         + (hdmi_code + EXT_MONITOR_RCA) * 315 +                     /* force redraw when changing display type (LCD, HDMI, SD) */
         os.x0*811 + os.y0*467 + os.x_ex*571 + os.y_ex*487 +         /* force redraw when bitmap parameters changed */
         (is_movie_mode() ? 113 : 0) + video_mode_resolution * 8765 /* force redraw when video resolution changed, or when switching between video and photo mode */
-        + cropmarks_outside_eff() * 7919;                           /* KIB UI1: prekreslit po zmene Outside frame; UI2: i po zmene Canon pruhu / front bufferu */
+        + cropmarks_outside * 7919;                                 /* KIB UI1: prekreslit po zmene Outside frame */
     return sig;
 }
 

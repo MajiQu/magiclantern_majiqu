@@ -765,8 +765,27 @@ static void ui_qm_cfg_tick(uint32_t now)
     qm_log("config ulozen");
 }
 /* rb_tick (CBR_SHOOT_TASK; po vypinaci se nevola). on = volba Quick menu. */
+/* PROD1 (user 03.11.: prod pri chybe = crash log + 1 radek stopy): radek pro crash log jadra (debug.c save_crash_log cte ml_crash_trace).
+ * Pripravuje se predem v ulohe ui (1× / 2 s, i za REC — jen RAM, zadny zapis), dva buffery na stridacku ⇒ jadro vzdy cte cely radek. */
+extern const char * volatile ml_crash_trace __attribute__((weak));
+static char qm_trace[2][128];
+static void qm_trace_tick(uint32_t now)
+{
+    static uint32_t t = 0; static int i = 0;
+    if (!&ml_crash_trace || (t && now - t < 2000u)) return;
+    t = now | 1u; i ^= 1;
+    const int r = qm_api() ? crop_qm_get() : -1, md = r >= 0 ? (crop_qm_mode(r) & 0xFF) : 0, k = r >= 0 ? crop_qm_fpscur(r) : -1, u = qm_bits_ui();
+    int w = 0, h = 0, sq = 1; char ft[12] = "?";
+    const int f = r >= 0 ? crop_qm_dims(r, k < 0 ? 0 : k, &w, &h, &sq) : 0;
+    if (f > 0 && k >= 0) qm_fps_lab(f, ft, sizeof(ft));
+    snprintf(qm_trace[i], sizeof(qm_trace[i]), "KIB %s | Crop mood %s %s | %dx%d x%d %s fps | %s | lv %d rec %d gd %d",
+             UI_BUILD, md == 1 ? "1x3" : md == 2 ? "3x3" : md == 3 ? "1x1" : "OFF", r >= 0 && crop_qm_name(r) ? crop_qm_name(r) : "-",
+             w, h, sq, ft, u >= 0 ? qm_bits_lab[u] : "?", lv ? 1 : 0, RECORDING ? 1 : 0, get_global_draw());
+    ml_crash_trace = qm_trace[i];
+}
 void ui_qm_tick(uint32_t now, int on)
 {
+    qm_trace_tick(now);   /* PROD1 */
     while (qm_qr != qm_qw) { const int k = qm_q[qm_qr & 15u]; qm_qr = qm_qr + 1; qm_do(k); }
     if (qm_hchk_t && now - qm_hchk_t >= 3000u) { qm_hchk_t = 0; qm_log("zdravi 3 s po aplikaci"); }
     if (qm_hchk2_t && now - qm_hchk2_t >= 8000u) { qm_hchk2_t = 0; qm_log("zdravi 8 s po aplikaci"); }

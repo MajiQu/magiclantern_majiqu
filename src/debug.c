@@ -481,6 +481,9 @@ volatile int ml_assert_skipped = 0; /* z toho bez zapisu logu (REC / vypinani) *
  * user: Err70 nema nastat, restart zbytecny; test FX436 hlasky OK). Bezi v debug_loop_task (ne v GUI/prop hacku — pravidlo 4); selhavajici task jen nastavi
  * priznak (ml_fatal_request). Kresleni s casovym limitem na bmp_lock (selhavajici task ho muze drzet). Po vypinaci nic (pravidlo 1). */
 int ml_fatal_msg = 1;               /* hlaska misto NotifyBox s logem */
+/* PROD1 (user 03.11.: prod pri chybe = crash log + 1 radek nasi stopy): radek pripravuje modul ui predem (1× / 2 s, qmenu.c qm_trace_tick: build,
+ * Crop mood, zaznam, fps, bity) — v okamziku chyby se nevola nic z modulu, jen se pripise do TEHOZ CRASH/ASSERT logu (zadny dalsi soubor). 0 = bez ui. */
+const char * volatile ml_crash_trace = 0;
 volatile int ml_fatal_state = 0;    /* 0 nic, 1 pozadovano, 2 hlaska nakreslena, 3 restart zadan */
 volatile int ml_fatal_restart_req = 0;   /* uzivatel stiskl SET v hlasce (gui.c handle_buttons) */
 static uint32_t fatal_rst_t = 0;         /* kdy byl zadan restart (pojistka, kdyz PROP_REBOOT nic neudela) */
@@ -618,6 +621,8 @@ static void save_crash_log()
             "Free Memory  : %dK + %dK\n",
             m/1024, M/1024
         );
+        const char *tr = ml_crash_trace;   /* PROD1 */
+        if (tr) my_fprintf(f, "%s\n", tr);
 
         FIO_CloseFile(f);
     }
