@@ -36,9 +36,10 @@ static int set_25fps = 0;                         /* CM4: efektivni — od RC13c
 int crop_rec_ratio(void);   /* FX7 (lvfix #16) / 13X: klic geometrie 1x3 — definice u cm_geo (Crop mood) */
 /* P25 (29.10.2026, user „25p pridej taky do frameratu, pripadne vyzkousime“; memory research_2026_10_29_25p/IMPLEMENTACE.md): Crop mood 1x3 / 1x1 Frame rate 25
  * v Canon 1080p 23.976 (vlastni casovace senzoru; Canon 25p menu NE). Popis a volba u cm_25p_ok (sekce Crop mood). crop_p25 = APLIKOVANO pri poslednim startu LV /
- * zoomu (update_patch, jako crop_preset): 0 = 23.976 (beze zmeny), 1 = 1x3 PRESNE 25,000 (25x, vlastni geometrie), 3 = 1x1 33K A 480 / B 2000 + cteni 1712 r.
- * (kod 2 = TEST A 367 / paka crop_p25a odstranen pri uklidu RC13c); crop_p25_req = volba (cm_sync); crop_p25_sub = zapisy casovace B 25p v engio haku (citac pro lvfix KONFIG / LVR).
- * Engio hak jen cte RAM a pise.
+ * zoomu (update_patch, jako crop_preset): 0 = 23.976 (beze zmeny), 3 = 1x1 33K A 480 / B 2000 + cteni 1712 r.; crop_p25_req = volba (cm_sync);
+ * crop_p25_sub = zapisy casovace B 25p v engio haku (citac pro lvfix KONFIG / LVR). Engio hak jen cte RAM a pise.
+ * RC13c (uklid 03.11.): 1x3 25p (kod 1 = 25x, kod 2 = TEST A 367) user 29.10. vypnul (FX400 pruhy + Err70) ⇒ kod 1x3 25p odstranen z menu, cm_sync i haku;
+ * popis nize jen jako historie (kod: tag v1zzzzx). Tabulky 25x (cm_57w25 / cm_57h25 / cm_p13_25) zustavaji jen pro jmena starych klipu (crop_mood_13_name).
  * 25x (29.10.2026 odpoledne; user k FX393: „chci at to dela to stejne jako pri 25 fps moznosti v menu“ ⇒ presnych 25,000, MLV 25000/1000; memory research_2026_10_29_25x/
  * IMPLEMENTACE.md, /ml_5d/analysis_25x/p25x_okna.py): A·B = 960 000 pri 24 MHz. Geometrie 24p (0x962) s presnymi 25 nejde (A ≤ 367 nebo okno < 3,98 ms) ⇒ jako stary
  * crop_rec „set 25fps“: cteni 6804 0x08F8 (2296 r.), Canon HEAD3 0x8F8, CMOS[1] start 8; casovace A 384 (24p 385, −1 tik) / B 2500 ⇒ RAW konec → VD 204 r. × 16 us = 3,264 ms
@@ -46,10 +47,6 @@ int crop_rec_ratio(void);   /* FX7 (lvfix #16) / 13X: klic geometrie 1x3 — def
  * Zaznam (mlv_lite z raw_info): 2.46 ⇒ 1832 × 2234 (5496 × 2234 = 2,46:1; 25c — driv 1920 = 2,58:1 jako stary set_25fps), 16:9 ⇒ 1320 × 2228 (3960 × 2228, vystredeno jako 24p). */
 int crop_p25 = 0, crop_p25_req = 0;
 volatile int crop_p25_sub = 0;
-#define P25_13X     1                          /* 25x: kod crop_p25 „1x3 25,000 s ctenim 2296 r.“ (lvfix: deskriptor lm_1x3_25 podle crop_p25 == 1) */
-#define P25_13A(c)  ((c) == 2 ? 367 : 384)     /* 1x3: delka radku (casovac A); kod 1: 384 × 2500 = 960 000 ⇒ presne 25,000 */
-#define P25_13B(c)  ((c) == 2 ? 2616 : 2500)   /* 1x3: radku snimku (casovac B, ≡ 0 mod 4 ⇒ Dual ISO TB beze zmeny) */
-#define P25_13HI    0x8F8                      /* 25x: 6804 hi a HEAD3 Canonu pri kodu 1 (= stary set_25fps; lvfix FIRE HEAD3 ⇒ 0x8C6) */
 #define P25_33K_A   480                       /* 1x1 33K: 480 × 2000 = 960 000 ⇒ presne 25,000 (A ≥ A_min 472) */
 #define P25_33K_B   2000
 #define P25_33K_HI  1712                      /* 1x1 33K: 6804 hi = HEAD3 (24p 0x76A = 1898 ⇒ cut 186 dole, zaznam na miste pres crop_rec_ycut) */
@@ -359,17 +356,6 @@ static inline void FAST calc_skip_offsets(int * p_skip_left, int * p_skip_right,
                 skip_left       = 512;
                 skip_right      = 270;
                 skip_top        = 60;
-            }
-            if (crop_p25 == P25_13X)   /* 25x: cteni 2296 r. ⇒ RAW 2294 r.; 16:9 = 1320 × 2228 vystredene na stred RAW 1112 jako 24p,
-                                        * dole 2 r. ⇒ max_res_y 2232 ⇒ sy = 62 (sudy, Bayer faze jako 24p); 2.39/2.35 (Crop mood je v 1x3 nenabizi) jako stary set_25fps;
-                                        * 25c (user 29.10.: 1920 × 2234 = 2,58:1 „nudle“): 2.46 = 1832 × 2234 (5496 × 2234 = 2,46:1) @ RAW x 192..2024 (sirka RAW 2080,
-                                        * stred 1108 = 16:9 25x); nahled lvfix orez lm_1x3_25 c246 38/1832 ⇒ LCD 720 × 280 */
-            {
-                skip_top        = 60;
-                if (ratios == 0x3) { skip_left = 448; skip_right = 312; skip_bottom = 2; }
-                else if (ratios == 0x1) { skip_left = 248; skip_right = 110; skip_bottom = 42; }
-                else if (ratios == 0x2) { skip_left = 248; skip_right = 110; skip_bottom = 0; }
-                else { skip_left = 192; skip_right = 56; }   /* 25c */
             }
             break;
             
@@ -719,7 +705,7 @@ static void FAST cmos_hook_body(uint32_t* regs, uint32_t* stack, uint32_t pc)
             case CROP_PRESET_1x3:
                 /* start/stop scanning line, very large increments */
                 cmos_new[1] =
-                (set_25fps == 0x1 || crop_p25 == P25_13X) ? PACK12(8,14) :   /* 25x: cteni 2296 r. = stary set_25fps */
+                (set_25fps == 0x1) ? PACK12(8,14) :
                 PACK12(7,14);
                 
                 cmos_new[6] = 0x170;    /* pink highlights without this */
@@ -2184,27 +2170,22 @@ static inline uint32_t reg_override_1x3(uint32_t reg, uint32_t old_val)
     switch (reg)
     {
         case 0xC0F06804:
-            if (crop_p25 == P25_13X) return ((uint32_t)P25_13HI << 16 | 0x11b) + reg_6804_width + (reg_6804_height << 16);   /* 25x: cteni 2296 r. pro vsechny pomery */
             return (set_25fps && ratios) ? 0x8d6011b + reg_6804_width + (reg_6804_height << 16):
         (set_25fps && !ratios) ? 0x8f8011b + reg_6804_width + (reg_6804_height << 16):
         (!set_25fps && !ratios) ? 0x962011b + reg_6804_width + (reg_6804_height << 16):
         0x93a011b + reg_6804_width + (reg_6804_height << 16);
         case 0xC0F0713c:
-            if (crop_p25 == P25_13X) return P25_13HI + reg_713c;   /* 25x: Canon HEAD3 = konec cteni (jako set_25fps); lvfix FIRE ho substituuje na 0x8C6 */
             return (set_25fps && ratios) ? 0x8d6 + reg_713c:
         (set_25fps && !ratios) ? 0x8f8 + reg_713c:
         (!set_25fps && !ratios) ? 0x94a + reg_713c:
         0x93a + reg_713c;
             
         case 0xC0F06014:
-            if (crop_p25 == 1 || crop_p25 == 2) { crop_p25_sub++; return (uint32_t)(P25_13B(crop_p25) - 1) + reg_6014; }   /* P25: 1x3 25p (kod 1 = 25x 384/2500, kod 2 = A 367 geometrie 24p) */
             return set_25fps ? 0x9bd + reg_6014: 0xa27 + reg_6014;
         case 0xC0F06008:
         case 0xC0F0600C:
-            if (crop_p25 == 1 || crop_p25 == 2) { const uint32_t a = (uint32_t)(P25_13A(crop_p25) - 1) + reg_6008; return a | (a << 16); }   /* P25 */
             return 0x1800180 + reg_6008 + (reg_6008 << 16);
         case 0xC0F06010:
-            if (crop_p25 == 1 || crop_p25 == 2) return (uint32_t)(P25_13A(crop_p25) - 1) + reg_6008;   /* P25 */
             return 0x180 + reg_6008;
     }
     
