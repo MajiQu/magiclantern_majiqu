@@ -1687,76 +1687,8 @@ static void pb2_step(const uint8_t *img, uint32_t k, uint32_t slot)   /* po zobr
     pb2s_n++; if (!pb2_rmx[q]) pb2s_rz++; if (pb2_ya[q] < 8u) pb2s_lb++;
     pb2s_ra += pb2_ra[q]; pb2s_rl += pb2_rl[q]; pb2s_ya += pb2_ya[q]; pb2s_yl += pb2_yl[q];
 }
-/* ZP1 (02.11., J1 research_2026_11_02_3x3crop/R2: v nativu 1080p „spodni cerny pruh blika zelene“ u klipu 3x3 16:9; z logu neurceno —
- * H1 RAW 0 mimo klip ≠ cerna, H2 radky YUV bez zdroje se lisi mezi buffery) — PASIVNI SONDA, bezi vzdy v nativu: 4×/s (i v pauze) z ulohy sezeni
- * (tataz uloha a totez cteni YUV jako PB2 pb2_yuv, zadny hacek): LCD Y/U/V (U/V se znamenkem jako Canon YUV422) zvlast pro horni okraj
- * (BMP r. 6/17/28) a spodni (452/463/474) — u klipu 16:9 oba MIMO klip, u 3:2 v klipu (reference) —, adresa vram, RAW zobrazeneho slotu
- * 8 r. nad a pod klipem, bajt BMP v obou pasech. Vypis pri pb2_dump: posledni vzorky + pocty, zelene (U < 0, V < 0, U+V <= -8) i podle vram. */
-#define ZP1_N 8
-#define ZP1_NV 4
-typedef struct { uint32_t t, k, va; int16_t y[2], u[2], v[2]; uint16_t raw[2]; uint8_t bmp[2], pz; } zp1_t;
-static zp1_t zp1_s[ZP1_N];
-static uint32_t zp1_n = 0, zp1_np = 0, zp1_last = 0, zp1_zel[2], zp1_va[ZP1_NV], zp1_vn[ZP1_NV], zp1_vz[ZP1_NV];
-static int zp1_green(int u, int v) { return u < 0 && v < 0 && u + v <= -8; }
-static void zp1_band(const volatile uint8_t *b, uint32_t vp, uint32_t vw, uint32_t vh, int by0, int *o)   /* 3 radky po 11 BMP od by0 × 16 bodu ⇒ o = Y, U, V */
-{
-    int sy = 0, su = 0, sv = 0, n = 0;
-    for (int r = 0; r < 3; r++) {
-        const uint32_t row = (uint32_t)(by0 + 11 * r) * vh / 480u; if (row >= vh) continue;
-        const volatile uint8_t *p = b + row * vp;
-        for (uint32_t gx = 0; gx < 16u; gx++) { const uint32_t x = ((2u * gx + 1u) * vw / 32u) & ~1u;   /* UYVY: U Y0 V Y1 na 2 px */
-            su += (int8_t)p[2u * x]; sy += p[2u * x + 1u]; sv += (int8_t)p[2u * x + 2u]; n++; }
-    }
-    if (!n) n = 1;
-    o[0] = sy / n; o[1] = su / n; o[2] = sv / n;
-}
-static uint16_t zp1_raw(int row)   /* prumer RAW zobrazovaneho slotu na radku (8 bloku po 8 px pres sirku klipu); mimo slot 0xFFFF */
-{
-    if (row < 0 || row >= (int)(D_ROWS + 64u) || !ser_show) return 0xFFFFu;
-    const uint16_t *r = (const uint16_t *)(((uint32_t)ser_show | 0x40000000u) + (uint32_t)row * D_PITCH);   /* nekesovany alias (kruh se nuluje a plni nekesovane) */
-    uint32_t v[8], a = 0;
-    for (uint32_t g = 0; g < 8u; g++) { raw_unpack8(r + (pl_inf.cx / 8u + (2u * g + 1u) * (pl_W / 8u) / 16u) * 7u, v); for (int i = 0; i < 8; i++) a += v[i]; }
-    return (uint16_t)(a / 64u);
-}
-static void zp1_tick(void)   /* z dekoderu sezeni (pl_dec_loop) — jen nativ, prehravani (ne galerie), po 1. zobrazenem snimku; po vypinaci nic (pl_shut) */
-{
-    const uint32_t now = (uint32_t)get_ms_clock();
-    if (!pl_nat || pl_mode != 0 || !ser_shown_n || pl_shut || (zp1_n && now - zp1_last < 250u)) return;
-    struct vram_info *vi = get_yuv422_vram();
-    if (!vi || !vi->vram || vi->width < 64 || vi->height < 32 || vi->pitch < 2 * vi->width) return;
-    zp1_last = now;
-    zp1_t *s = &zp1_s[zp1_n % ZP1_N]; int o[3];
-    const volatile uint8_t *b = (const volatile uint8_t *)((uint32_t)vi->vram | 0x40000000u);
-    s->t = now - pl_t_start; s->k = pl_cur_k; s->va = (uint32_t)vi->vram; s->pz = (uint8_t)(pl_pause != 0);
-    for (int h = 0; h < 2; h++) {
-        zp1_band(b, (uint32_t)vi->pitch, (uint32_t)vi->width, (uint32_t)vi->height, h ? 452 : 6, o);
-        s->y[h] = (int16_t)o[0]; s->u[h] = (int16_t)o[1]; s->v[h] = (int16_t)o[2];
-        if (zp1_green(o[1], o[2])) zp1_zel[h]++;
-    }
-    s->raw[0] = zp1_raw((int)pl_inf.cy - 8); s->raw[1] = zp1_raw((int)(pl_inf.cy + 1u + pl_H) + 8);
-    {   const uint8_t *bv = bmp_vram(); s->bmp[0] = bv ? bv[17 * BMPPITCH + 360] : 0xFFu; s->bmp[1] = bv ? bv[463 * BMPPITCH + 360] : 0xFFu; }
-    {   int j = 0; while (j < ZP1_NV && zp1_vn[j] && zp1_va[j] != s->va) j++;
-        if (j < ZP1_NV) { zp1_va[j] = s->va; zp1_vn[j]++; if (zp1_green(s->u[1], s->v[1])) zp1_vz[j]++; } }
-    zp1_n++; if (s->pz) zp1_np++;
-}
-static void zp1_dump(void)   /* pri pb2_dump (prepnuti klipu, konec sezeni) + nulovani */
-{
-    SP("FBG1 Canon kresleni po zabrani GUI 86: obnoveno %d (prvni po %d ms) | prepnuto prehravacem %d\n", (int)pl_fbg_n, (int)pl_fbg_first, pl_xm_active);
-    if (!pl_nat) return;
-    int yt = 0, yb = 479; const int c0 = (int)pl_inf.cy + 1, c1 = c0 + (int)pl_H - 1;   /* klip na LCD (mapa GL4 BMP ⇒ slot) */
-    while (yt < 480 && gn_row(yt) < c0) yt++;
-    while (yb > 0 && gn_row(yb) > c1) yb--;
-    SP("ZP1 souhrn %s: vzorku %d (v pauze %d) | klip slot r. %d..%d = BMP %d..%d, pasy BMP r. 6/17/28 a 452/463/474 | zelenych (U<0 V<0 U+V<=-8) horni %d dolni %d\n",
-       pr_m ? pl_base(pr_m->path) : "-", (int)zp1_n, (int)zp1_np, c0, c1, yt, yb, (int)zp1_zel[0], (int)zp1_zel[1]);
-    SP("ZP1 vram (adresa vzorku/zelenych dole): %x %d/%d | %x %d/%d | %x %d/%d | %x %d/%d\n", (unsigned)zp1_va[0], (int)zp1_vn[0], (int)zp1_vz[0],
-       (unsigned)zp1_va[1], (int)zp1_vn[1], (int)zp1_vz[1], (unsigned)zp1_va[2], (int)zp1_vn[2], (int)zp1_vz[2], (unsigned)zp1_va[3], (int)zp1_vn[3], (int)zp1_vz[3]);
-    const uint32_t n0 = zp1_n > ZP1_N ? zp1_n - ZP1_N : 0;
-    for (uint32_t i = n0; i < zp1_n; i++) { const zp1_t *s = &zp1_s[i % ZP1_N];
-        SP("ZP1 %d t %d k %d p %d vram %x | horni Y %d U %d V %d | dolni Y %d U %d V %d | RAW nad %d pod %d | BMP %x %x\n", (int)i, (int)s->t, (int)s->k, s->pz, (unsigned)s->va,
-           s->y[0], s->u[0], s->v[0], s->y[1], s->u[1], s->v[1], s->raw[0], s->raw[1], s->bmp[0], s->bmp[1]); }
-    zp1_n = zp1_np = zp1_last = 0; zp1_zel[0] = zp1_zel[1] = 0;
-    for (int j = 0; j < ZP1_NV; j++) zp1_va[j] = zp1_vn[j] = zp1_vz[j] = 0;
-}
+/* RC13 (03.11.): pasivni sonda ZP1 (YUV pasu v nativu 4×/s) odstranena — otazka zodpovezena: pas mimo klip 3x3 16:9 = stara VRAM [M FX474]
+ * ⇒ oprava „to169“ (orez, pas cerny); podklad research_2026_11_02_3x3crop/R2. FBG1 hlidac (fbg_tick) zustava (funkcni pojistka). */
 static void pb2_dump(void)
 {
     if (pb2_n) { uint32_t ra = 0, rl = 0, ya = 0, yl = 0;
@@ -1768,7 +1700,7 @@ static void pb2_dump(void)
                pb2_rmn[q], pb2_ra[q], pb2_rmx[q], pb2_rl[q], pb2_ya[q], pb2_yl[q], pb2_nk[q], (int)pb2_w0[q], (int)pb2_w1[q], pb2_wst[q],
                (int)pb2_ssz[q], (unsigned)pb2_sb0[q], (unsigned)pb2_sb4[q], pb2_szm[q], pb2_sP[q], pb2_sX[q], pb2_sY[q], pb2_sNf[q]); }
         SP("PB2 souhrn (%d vzorku): RAW prum %d lok %d | LCD Y prum %d lok %d\n", (int)pb2_n, (int)(ra / pb2_n), (int)(rl / pb2_n), (int)(ya / pb2_n), (int)(yl / pb2_n)); }
-    zp1_dump();   /* ZP1 */
+    SP("FBG1 Canon kresleni po zabrani GUI 86: obnoveno %d (prvni po %d ms) | prepnuto prehravacem %d\n", (int)pl_fbg_n, (int)pl_fbg_first, pl_xm_active);
     pb2_n = 0; pb2_last = 0; pb4c_n = pb4c_min = pb4c_max = 0;   /* T1: velikosti za klip */
 }
 /* PB1: vypis casove osy posledniho klipu (pri prepnuti klipu a na konci sezeni) + nulovani */
@@ -1867,7 +1799,6 @@ static void pl_dec_loop(void)
         }
         uint32_t g = pl_gen;
         pl_flush_stale(g);
-        zp1_tick();   /* ZP1: i v pauze */
         fbg_tick();   /* FBG1 */
         if (pl_pause && !pl_need1) { dc_wait++; msleep(10); continue; }
         int pick = -1;
