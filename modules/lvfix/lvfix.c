@@ -805,10 +805,11 @@ static volatile uint32_t r5_ttlq[4], r5_dlremax = 0, r5_dlstop = 0, r5_dlrd = 0,
  * (44 600, z doby pred FX241) ⇒ komprese pustena terminem skonci pred STOP. Paka r5_dlb (.data, us), 44600 = jako FX242. */
 static volatile uint32_t __attribute__((used, section(".data"))) r5_dlb = 41700;
 /* P25 (29.10., crop_rec Frame rate 25 v Crop mood 1x3 / 1x1 — memory research_2026_10_29_25p/IMPLEMENTACE.md): crop_p25 = kod aplikovany pri startu LV
- * (0 = 23.976, 1/2 = 1x3 A 367 / A 362, 3 = 1x1 33K A 480 / B 2000 + cteni 1712 r.), _req = volba, crop_p25a = TEST paka 1x3, crop_p25_sub = zapisy casovace B 25p v haku crop_rec.
+ * (0 = 23.976, 1 = 1x3 25,000 (v1.0 VYP, crop_rec p25_cap), 3 = 1x1 33K A 480 / B 2000 + cteni 1712 r.), _req = volba, crop_p25_sub = zapisy casovace B 25p v haku crop_rec.
+ * RC13: TEST paka A367 (kod 2, crop_p25a) odstranena v crop_rec i zde.
  * 1x1 25p: snimek 40 000 us misto 41 713 (472 × 2121 / 24) ⇒ terminy R5 od STOP (r5_dlb, r5_ttlmax) o P25_X5_DT drive; 1x3 tyto terminy nema. */
 extern int crop_p25 __attribute__((weak)), crop_p25_req __attribute__((weak));
-extern volatile int crop_p25a __attribute__((weak)), crop_p25_sub __attribute__((weak));
+extern volatile int crop_p25_sub __attribute__((weak));
 #define P25_X5_DT 1713u
 static inline uint32_t p25_dt(void) { return (&crop_p25 && crop_p25 == 3) ? P25_X5_DT : 0u; }
 static volatile uint32_t r5_dlbe = 41700;   /* P25: r5_dlb − p25_dt() pro tento klip (PREPARING) — hak STOP x5 cte jen tuto promennou (kod haku beze zmeny velikosti) */
@@ -9531,8 +9532,8 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX193 presne nahledy: tab %d, crop_rec rec %d, mlv_lite ramovani %d", (int)X5RC_N, &crop_x5_rec_req ? 1 : 0, &mlvl_rx ? 1 : 0);
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | P25 Frame rate 25 volba %d aplikovano %d (0 = 23.976, 1 = 1x3 25,000 A384 B2500 cteni 0x8F8, 2 = 1x3 A367 test, 3 = 1x1 33K A480 B2000 cteni 1712) paka A367 %d zapisu B %d terminy R5 -%d us",
-                  &crop_p25_req ? crop_p25_req : -1, &crop_p25 ? crop_p25 : -1, &crop_p25a ? (int)crop_p25a : -1, &crop_p25_sub ? (int)crop_p25_sub : -1, (int)p25_dt());
+    r += snprintf(b + r, n - r, " | P25 Frame rate 25 volba %d aplikovano %d (0 = 23.976, 1 = 1x3 25,000 A384 B2500 cteni 0x8F8 (v1.0 VYP), 3 = 1x1 33K A480 B2000 cteni 1712) zapisu B %d terminy R5 -%d us",
+                  &crop_p25_req ? crop_p25_req : -1, &crop_p25 ? crop_p25 : -1, &crop_p25_sub ? (int)crop_p25_sub : -1, (int)p25_dt());
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | 25x deskriptor %s (DEV %d SSLT %d 08184 %d H4 %d H3 %x ch4 %d/%d/%d full %d) te2 %s (export %d, prepnuti %d) 25c orez 2.46 %d/%d %d/%d %d/%d LCD h %d",
                   LM->name, (int)LM->dev_v, (int)lm_sslt(LM), (int)lm_p84(LM), (int)lm_h4(LM), (unsigned)lm_h3(LM), (int)LM->ch4_max, (int)LM->ch4_early, (int)LM->ch4_low, (int)LM->rows_full,
@@ -12897,7 +12898,6 @@ static void p25_pred(int c, int x5, p25p_t *p)   /* predikce podle kodu crop_p25
 {
     p->hi = -1; p->h3 = 0x930;   /* 1x3: HEAD3 sady FIRE [M M0 24p] */
     if (c == 1) { p->a = 384; p->b = 2500; p->h3 = (int)lm_h3(&lm_1x3_25); p->hi = 0x8F8; }   /* 25x: presne 25,000, cteni 2296 r., HEAD3 FIRE 0x8C6 */
-    else if (c == 2) { p->a = 367; p->b = 2616; }   /* TEST A367 (FX390, geometrie 24p) */
     else if (c == 3) { p->a = 480; p->b = 2000; p->h3 = 1712; p->hi = 1712; }
     else if (x5) { p->a = 472; p->b = 2121; p->h3 = -1; }
     else { p->a = 385; p->b = 2600; }
@@ -12939,11 +12939,11 @@ static void __attribute__((noinline)) p25_tick(uint32_t now)
     const int bl = raw_info.buffer ? p25_band(x1, x1 + 48) : -9999, bm = raw_info.buffer ? p25_band(xm - 24, xm + 24) : -9999, br = raw_info.buffer ? p25_band(x2 - 48, x2) : -9999;
     const char *edge = (bm == -9999 || br == -9999) ? "nelze" : bm < 300 ? "scena tmava" : br * 4 < bm ? "CERNY PRUH VPRAVO?" : "OK";
     static char b[900];
-    int n = snprintf(b, sizeof(b), "t=%d P25 %s: kod %d (volba %d, paka A367 %d, zapisu B %d) rezim %s crop_preset %d x5 %d | 25x deskriptor %s te2 %s DEV %d SSLT %d 08184 %d H3 %x ch4 %d/%d/%d | PREDIKCE A %d B %d fps x1000 %d H3-VD %d us blank %d us | "
+    int n = snprintf(b, sizeof(b), "t=%d P25 %s: kod %d (volba %d, zapisu B %d) rezim %s crop_preset %d x5 %d | 25x deskriptor %s te2 %s DEV %d SSLT %d 08184 %d H3 %x ch4 %d/%d/%d | PREDIKCE A %d B %d fps x1000 %d H3-VD %d us blank %d us | "
                      "readback 6008 %x 6014 %x 6804 %x 713C %x => A %d B %d fps x1000 %d H3-VD %d us blank (B-hi) %d us | VERDIKT casovace %s | "
                      "zmereno sn/s x1000 %d (1x3 STOPy %d) a1 sn/s x1000 %d | 1x3 okno posl. s max %d us >2,6 ms %d pozde %d pyr opak./s %d | develop/s cele %d cast %d zahoz %d | "
                      "RAW pasy - cerna (%d): L %d stred %d P %d => okraj %s | ycut %d mlv_lite %dx%d @ %d,%d\n",
-                     (int)now, LVFIX_BUILD, c, &crop_p25_req ? crop_p25_req : -1, &crop_p25a ? (int)crop_p25a : -1, &crop_p25_sub ? (int)crop_p25_sub : -1, is13 ? "1x3" : "1x1", cpi, (int)x5,
+                     (int)now, LVFIX_BUILD, c, &crop_p25_req ? crop_p25_req : -1, &crop_p25_sub ? (int)crop_p25_sub : -1, is13 ? "1x3" : "1x1", cpi, (int)x5,
                      LM->name, lm_te2->name, (int)LM->dev_v, (int)lm_sslt(LM), (int)lm_p84(LM), (unsigned)lm_h3(LM), (int)LM->ch4_max, (int)LM->ch4_early, (int)LM->ch4_low,
                      p.a, p.b, fps_p, h3vd_p, blank_p,
                      (unsigned)r08, (unsigned)r14, (unsigned)r04, (unsigned)r3c, A, B, fps_t, h3vd, blank, ok ? "OK" : "LISI",
@@ -12956,7 +12956,9 @@ static void __attribute__((noinline)) p25_tick(uint32_t now)
 }
 /* 13X (03.11.2026): PASIVNI kontrola orezu nahledu 1x3 (memory research_2026_11_03_13x/13X_IMPLEMENTACE.md) — 1 radek BOOTFIX za LV sezeni a geometrii te2
  * (i 2.46 / 16:9 = zakladna pro srovnani), 3 s po ustaleni, mimo REC / menu / prehravac, strop 16 za start. Zadny zapis do HW, jen rl_task (ne hak); zapis jen pres fio_ok
- * (pravidlo 2). PREDIKCE z te2 radku: 11930 = y0 << 16 | x0, 11934 = (y0 + h − 1) << 16 | (x0 + w − 1), 110C0 0x15, radku LCD = 04010 hi + 1 = te2_lcd_h [E emu_lcd_13x.py]. */
+ * (pravidlo 2). PREDIKCE z te2 radku: 11930 = y0 << 16 | x0, 11934 = (y0 + h − 1) << 16 | (x0 + w − 1), 110C0 0x15 [E emu_lcd_13x.py].
+ * RC13 (03.11.): ❌ noha „radku LCD = 04010 hi + 1“ — [M] FX484 04010 = 0x04370F00 ve VSECH rezimech (i nezmenene 2.46) ⇒ neni vystup LCD;
+ * VERDIKT jen z 11930/11934/110C0 (3/3 shoda s emulaci v 5.7K / 5.4K / 4.7K), 04010 vypsan jako info, radky LCD = predikce (vizualne overuje user). */
 static void __attribute__((noinline)) c13x_tick(uint32_t now)
 {
     static uint32_t key = 0xFFFFFFFFu, t_a = 0, done = 0, nlog = 0;
@@ -12972,16 +12974,16 @@ static void __attribute__((noinline)) c13x_tick(uint32_t now)
     const uint32_t rw = te2r_row, x0 = MEM(rw + 0x20u), y0 = MEM(rw + 0x24u), w = MEM(rw + 0x28u), h = MEM(rw + 0x2Cu);
     const uint32_t m30 = (uint32_t)shamem_read(0xC0F11930u), m34 = (uint32_t)shamem_read(0xC0F11934u), mc0 = (uint32_t)shamem_read(0xC0F110C0u), m90 = (uint32_t)shamem_read(0xC0F11590u),
                    m08 = (uint32_t)shamem_read(0xC0F11308u), mc8 = (uint32_t)shamem_read(0xC0F112C8u), m10 = (uint32_t)shamem_read(0xC0F04010u);
-    const uint32_t p30 = (y0 << 16) | x0, p34 = ((y0 + h - 1u) << 16) | (x0 + w - 1u), pout = lcd_out ? lcd_out : lm_hw_out(lm_te2), out = (m10 >> 16) + 1u;
-    const int ok = m30 == p30 && m34 == p34 && mc0 == 0x15u && out == pout;
+    const uint32_t p30 = (y0 << 16) | x0, p34 = ((y0 + h - 1u) << 16) | (x0 + w - 1u), pout = lcd_out ? lcd_out : lm_hw_out(lm_te2);
+    const int ok = m30 == p30 && m34 == p34 && mc0 == 0x15u;
     int gx = -1, gy = -1, gw = -1, gh = -1; if (!lvfix_gd_rect(&gx, &gy, &gw, &gh)) gx = gy = gw = gh = -1;
     static char b[640];
     int n = snprintf(b, sizeof(b), "t=%d 13X LCD %s: klic crop_rec %d te2 geo %d (%s, orez 13X %d) | te2 orez %d,%d,%d,%d H %d·%d/%d V %d·%d/%d | PREDIKCE 11930 %x 11934 %x 110C0 15 LCD %d r. | "
-                     "MMIO 11930 %x 11934 %x 110C0 %x 11590 %x 11308 %x 112C8 %x 04010 %x => LCD %d r. | VERDIKT %s | hist %d,%d,%d,%d | gd %d,%d,%d,%d | zaznam mlv_lite %dx%d @ %d,%d (active x %d..%d y %d..%d) 6804 %x\n",
+                     "MMIO 11930 %x 11934 %x 110C0 %x 11590 %x 11308 %x 112C8 %x (04010 %x info) | VERDIKT %s | hist %d,%d,%d,%d | gd %d,%d,%d,%d | zaznam mlv_lite %dx%d @ %d,%d (active x %d..%d y %d..%d) 6804 %x\n",
                      (int)now, LVFIX_BUILD, fx7_ratio(), te2_geo, lm_te2->name, c13x_of(lm_te2, te2_geo) ? 1 : 0,
                      (int)x0, (int)y0, (int)w, (int)h, (int)MEM(rw + 0x30u), (int)MEM(rw + 0x38u), (int)MEM(rw + 0x3Cu), (int)MEM(rw + 0x34u), (int)MEM(rw + 0x40u), (int)MEM(rw + 0x44u),
                      (unsigned)p30, (unsigned)p34, (int)pout,
-                     (unsigned)m30, (unsigned)m34, (unsigned)mc0, (unsigned)m90, (unsigned)m08, (unsigned)mc8, (unsigned)m10, (int)out, ok ? "OK" : "LISI",
+                     (unsigned)m30, (unsigned)m34, (unsigned)mc0, (unsigned)m90, (unsigned)m08, (unsigned)mc8, (unsigned)m10, ok ? "OK" : "LISI",
                      (int)hw_now[0], (int)hw_now[1], (int)hw_now[2], (int)hw_now[3], gx, gy, gw, gh,
                      &mlvl_rx ? mlvl_rx : -1, &mlvl_ry ? mlvl_ry : -1, &mlvl_sx ? mlvl_sx : -1, &mlvl_sy ? mlvl_sy : -1,
                      raw_info.active_area.x1, raw_info.active_area.x2, raw_info.active_area.y1, raw_info.active_area.y2, (unsigned)shamem_read(0xC0F06804u));
