@@ -69,12 +69,6 @@ static uint32_t li_win_vis(void) { uint32_t d = MEM(LI_DLG); return d ? MEM(MEM(
 /* HS1 pasivni sonda (§1c, jen s debug kitem, mimo REC): prechody OLC stavu 0x2E6E4+0x3F a casovace listy 0x33268+0x60 — cetnost hodnot + posledni */
 static int hs_n3f[16], hs_n60 = 0, hs_last3f = -1, hs_last60 = -1, hs_tr = 0;
 static int cb_ret = -99;                     /* navrat patch_instruction (0 = aktivni) */
-/* BZ1 (popis u bz_apply) */
-#define BZ1_ADDR 0xFF4B6F70u
-#define BZ2_ADDR 0xFF4B5328u
-static const uint32_t bz_addr[3] = { 0, BZ1_ADDR, BZ2_ADDR }, bz_orig[3] = { 0, 0xEB06097Bu, 0x1A000010u }, bz_new[3] = { 0, 0xEB001E60u, 0xEA000010u };
-static int bz_mode = 0, bz_ret = -99, bz_cur = 0;
-static int bz_s1 = -1, bz_s3 = -1, bz_s5 = -1, bz_n1 = 0, bz_n3 = 0, bz_n5 = 0;   /* posledni hodnoty + pocet prechodu S1→2, S3→≠0, S5 bit0→0 */
 
 static int cb_hid = 0;
 static int ui_free = -1;                    /* FX177: volne sloty patchu pri initu ui (sonda) */                       /* kolikrat jsme skryli uz zobrazene polozky */
@@ -96,7 +90,6 @@ static int rb_tgt(int lvl) { return rb_mode >= 3 ? 7 : (lvl + rb_mode > 7 ? 7 : 
 PROP_HANDLER(PROP_LCD_BRIGHTNESS_MODE) { rb_lcdmode = (int)buf[0]; }   /* jen ulozit */
 static void key_step(uint32_t now);
 static void hs_probe(void);
-static void bz_probe(void);   /* BZ1 */
 static CONFIG_INT("ui.rateqm", qm_btn, 0);       /* QM1: 0 = Quick menu (vychozi), 1 = Canon (RATE jako drive: jadro arrow shortcuts) */
 extern int ui_qm_key(int p, int on);             /* qmenu.c */
 extern void ui_qm_tick(uint32_t now, int on);
@@ -110,7 +103,6 @@ static unsigned int rb_tick(unsigned int ctx)
     key_step((uint32_t)get_ms_clock());   /* KEY4 */
     ui_qm_tick((uint32_t)get_ms_clock(), !qm_btn);   /* QM1 */
     hs_probe();                           /* HS1 sonda */
-    bz_probe();                           /* BZ1 sonda */
     const uint32_t now = (uint32_t)get_ms_clock();
     const int rec = RECORDING ? 1 : 0, lvl = backlight_level;
     static int prev = -1; static uint32_t edge = 0;
@@ -284,9 +276,9 @@ static void kr_log(const char *what)
     char b[640];
     const uint32_t kn = kr_n, now = (uint32_t)get_ms_clock();
     uint32_t i0 = (kn - done > KR_N) ? kn - KR_N : done;
-    int n = snprintf(b, sizeof(b), "ui2 %s | %s | cbars %d patch ret %d dlg 0x%08x laid %d | BZ1 %d ret %d B1 0x%08x B2 0x%08x S1 %d n2 %d S3 %d n %d S5 %d n0 %d | x2 hit %d miss %d qm %d whl %d | udalosti %d..%d (ms pred:param:arg)",
+    int n = snprintf(b, sizeof(b), "ui2 %s | %s | cbars %d patch ret %d dlg 0x%08x laid %d | x2 hit %d miss %d qm %d whl %d | udalosti %d..%d (ms pred:param:arg)",
                      UI_BUILD, what, cb_hide, cb_ret, MEM(CB_DLG), MEM(CB_LAID),
-                     bz_mode, bz_ret, MEM(BZ1_ADDR), MEM(BZ2_ADDR), bz_s1, bz_n1, bz_s3, bz_n3, bz_s5, bz_n5, kd_hit, kd_miss, (int)kd_qm, kd_whl, (int)i0, (int)kn - 1);
+                     kd_hit, kd_miss, (int)kd_qm, kd_whl, (int)i0, (int)kn - 1);
     for (uint32_t i = i0; i < kn && n < (int)sizeof(b) - 24; i++) {
         const uint32_t k = i & (KR_N - 1);
         n += snprintf(b + n, sizeof(b) - n, " %d:%x:%x", (int)(now - kr_ms[k]), (int)(kr_pa[k] >> 8), (int)(kr_pa[k] & 0xFF));
@@ -324,24 +316,8 @@ static void cb_apply(void)
     }
 }
 
-/* BZ1 TEST (user 01.11.: s On change „pri akci se ukazuje busy“; research_2026_11_01_noc_tlacitka §4 [R]): BUSY nekresli spodni lista (HS1 ho neskryje),
- * 2 kandidati po 1 instrukci — B1 StroboBusy (0xFF4B6F70 bl Show 0xFF639564 → bl Stop 0xFF4BE8F8, idx 0x760; OLC +0x15 == 2), B2 LV_MEMORY_BUSY
- * (0xFF4B5328 bne → b, idx 0x320). Overlay → Hide BUSY (test) Off / B1 / B2; jen RAM (po startu Off), aplikace z menu, ret + MEM v radku ui2.
- * Pasivni sonda (tick, debug kit, LV, mimo REC): S1 = OLC +0x15 (2 ⇒ B1), S3 = handle StroboBusy 0x3337C, S5 bit0 = 0x26700+0x274 (0 ⇒ B2). */
-static void bz_apply(void)
-{
-    if (bz_cur) { unpatch_memory(bz_addr[bz_cur]); bz_cur = 0; bz_ret = -99; }
-    if (bz_mode >= 1 && bz_mode <= 2) { bz_ret = patch_instruction(bz_addr[bz_mode], bz_orig[bz_mode], bz_new[bz_mode], bz_mode == 1 ? "ui: BUSY B1 (StroboBusy)" : "ui: BUSY B2 (LV memory busy)"); if (bz_ret == 0) bz_cur = bz_mode; }
-}
-static void bz_probe(void)   /* rb_tick: jen cteni RAM */
-{
-    if (!(&lvfix_dbgkit && lvfix_dbgkit) || !lv || RECORDING) return;
-    const int s1 = *(volatile uint8_t *)(0x2E6E4u + 0x15u), s3 = MEM(0x3337Cu) ? 1 : 0, s5 = (int)(MEM(0x26700u + 0x274u) & 1u);
-    if (s1 != bz_s1) { if (s1 == 2 && bz_s1 >= 0) bz_n1++; bz_s1 = s1; }
-    if (s3 != bz_s3) { if (s3 && bz_s3 >= 0) bz_n3++; bz_s3 = s3; }
-    if (s5 != bz_s5) { if (!s5 && bz_s5 >= 0) bz_n5++; bz_s5 = s5; }
-}
-
+/* RC13 (03.11.): test „Hide BUSY (test)“ (BZ1, B1 StroboBusy / B2 LV memory busy) odstranen — na kamere bez ucinku (FX473 cast I, memory
+ * project_test_FX473_cast_I_2026_11_02); ROM podklady v research_2026_11_01_noc_tlacitka §4 (v1.1: BUSY pri pulce). */
 /* HS1: 1 instrukce na 0xFF633AF0; prepnuti = unpatch + patch; ucinek od dalsiho prekresleni spodni listy */
 static void hs_apply(void)
 {
@@ -351,18 +327,6 @@ static void hs_apply(void)
     if (m) { hs_ret = patch_instruction(HS_ADDR, HS_ORIG, hs_new[m], m == 1 ? "ui: Canon bottom bar on change" : "ui: Canon bottom bar never"); if (hs_ret == 0) hs_cur = m; }
 }
 
-static MENU_SELECT_FUNC(bz_select)   /* BZ1 */
-{
-    bz_mode += (delta < 0 ? -1 : 1);
-    if (bz_mode < 0) bz_mode = 2;
-    if (bz_mode > 2) bz_mode = 0;
-    bz_apply();
-    kr_log("menu busy");
-}
-static MENU_UPDATE_FUNC(bz_update)
-{
-    if (bz_mode && bz_ret != 0) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Patch failed (%d), see ML/LOGS/UI.TXT.", bz_ret);
-}
 static MENU_SELECT_FUNC(hs_select)
 {
     hs_mode += (delta < 0 ? -1 : 1);
@@ -461,16 +425,6 @@ static struct menu_entry ui_menu[] = {
         .choices = CHOICES("Canon", "On change", "Never"),
         .help    = "Canon clean display (INFO): On change = bar only after a wheel/setting change, not on half-press, * or AF-ON.",
         .help2   = "Never = no bottom bar at all. Focus box, Q and INFO stay as usual.",
-    },
-    {
-        .name    = "Hide BUSY (test)",
-        .priv    = &bz_mode,
-        .select  = bz_select,
-        .update  = bz_update,
-        .max     = 2,
-        .choices = CHOICES("Off", "B1", "B2"),
-        .help    = "TEST: hide Canon BUSY in LiveView. B1 = strobe busy dialog, B2 = LV memory busy warning.",
-        .help2   = "Not saved - Off after restart. Tell which one removes BUSY on half-press.",
     },
 };
 
