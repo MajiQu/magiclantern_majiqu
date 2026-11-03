@@ -5104,7 +5104,7 @@ static void sw_stop_wait(uint32_t *b)
 static volatile uint32_t e3_route;   /* definice nize (PLAY3e) */
 static volatile uint32_t e2_arm, e3_left, d4_n;
 #define E12_N 1200
-static uint32_t e12_a[E12_N], e12_v[E12_N], e12_nv[E12_N]; static uint8_t e12_src[E12_N], e12_fr[E12_N]; static volatile uint32_t e12_n = 0, e12_sub = 0;
+static uint32_t *e12_a, *e12_v, *e12_nv; static uint8_t *e12_src, *e12_fr;   /* MEM1: pool (driv .bss 16,8 kB) */ static volatile uint32_t e12_n = 0, e12_sub = 0;
 #define E14_REG(r) ((r) == 0xC0F37000u || (r) == 0xC0F37004u || (r) == 0xC0F37008u || (r) == 0xC0F37010u || (r) == 0xC0F3702Cu || (r) == 0xC0F37074u)
 static uint32_t e12_map(uint32_t r, uint32_t v)
 {
@@ -5435,6 +5435,13 @@ static volatile uint32_t te2r_row=0;
 static const uint32_t r1_pool[7] = { 0x41E17540u, 0x41E17980u, 0x41E17D94u, 0x41E181D8u, 0x41E185F0u, 0x41E18A70u, 0x41E18D58u };   /* necache alias ARM */
 static uint32_t r1_buf[(TE2_SZ + 31u) / 4u + 8u];   /* .bss; zarovnana kopie i se vsemi svymi 32B linkami lezi uvnitr pole */
 static volatile uint32_t r1_copy = 0;   /* FYZICKA adresa kopie; != 0 ⇒ dvoji zapis */
+/* MEM1 (03.11.2026, memory project_ERR70_start_FX483_blob_modulu_shoot_malloc_2026_11_03): kod+data+bss VSECH modulu = JEDEN souvisly blok
+ * (jadro module.c, CONFIG_TCC_UNLOAD: malloc(size)). Kdyz AllocateMemory nema souvisly blok ≥ blob, mem.c ho da do shoot_malloc ⇒ Canon LV
+ * nedostane hJpegMemSuite ⇒ ERR70 hned po startu (FX483 [M] 2/2: R1 kopie 0x1614AB20, driv 282× 0x00C8xxxx). Proto velke diagnosticke buffery
+ * NE v .bss, ale v jednom poolu z AllocateMemory pri initu (samostatny blok, nemusi navazovat na kod) — mem1_alloc u cam_dump_init. */
+#define MEM1_LOW 0x01E00000u   /* fyzicka adresa pod regiony EEKO = halda / AllocateMemory; vys = pamet obrazu Canonu (shoot / SRM) */
+static uint32_t mem1_pool = 0, mem1_sz = 0, mem1_free0 = 0, mem1_max0 = 0;
+static int mem1_low(uint32_t a) { return (a & ~0x40000000u) < MEM1_LOW; }
 static volatile uint32_t r1_red = 0, r1_bad = 0, r1_pre = 0, r1_rb = 0, r1_diff = 0, r1_pass = 0, r1_t = 0, r1_n = 0, r1_lost = 0, r1_try = 0, r1_logq = 0;
 static inline void te2_w(uint32_t a, uint32_t v)   /* a = necache alias v originalu (0x41E4C52C + o); mimo tabulku jen original */
 {
@@ -8588,7 +8595,7 @@ static MENU_SELECT_FUNC(lvfix_zapis)
 #define RL_HIST 32768u
 #define RL_MS   15000u
 #define RL_NS   20
-static char rl_hist[RL_HIST]; static uint32_t rl_hn = 0, rl_lastrow = 0xFFFFFFFFu;
+static char *rl_hist;   /* MEM1: v poolu z initu (driv .bss 32 kB) */ static uint32_t rl_hn = 0, rl_lastrow = 0xFFFFFFFFu;
 static uint32_t rl_s[RL_NS][9]; static int rl_ns = 0;
 static volatile int rl_state = 0, rl_last = -1;   /* 0 ceka, 1 zaznamenava */
 static void rl_add(const volatile char *row)
@@ -9406,7 +9413,7 @@ static void fg_install(void)
 /* FX78 (10.10.): FIOGRD se drzi v RAM a pise se VZDY CELY (CreateFile) — pripojovani na teto SD dava od FX74 same nuly (hlidac byl slepy
  * presne tam, kde ma merit: STAV radky po vypinaci). STAV navic: udalost abortu 0x2D330, ukazatele ch 0x13/0x14 (C0F26308/26408). */
 #define FGB_SZ 8192   /* FX83: + radky TASKS */
-static char fgb[FGB_SZ]; static int fgb_n = 0;
+static char *fgb; static int fgb_n = 0;   /* MEM1: pool */
 static void fgb_add(const char *b, int n) { if (n <= 0) return; if (fgb_n + n >= FGB_SZ) n = FGB_SZ - 1 - fgb_n; if (n > 0) { memcpy(fgb + fgb_n, b, n); fgb_n += n; } }
 static void fg_flush(void) { fg_self = 1; FILE *f = (FIO_CreateFile)("ML/LOGS/FIOGRD.TXT"); if (f) { FIO_WriteFile(f, fgb, fgb_n); FIO_CloseFile(f); } fg_self = 0; }
 static void fg_line(const fg_e *e, uint32_t w)
@@ -10235,8 +10242,10 @@ static void bs_task(void *unused)   /* PL43: hlidac kazdych 25 ms — BMP vrstva
     }
 }
 static void bs_end(void) { { int a, m; tasks_count(&a, &m); FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
-    if (f) { static char b[8192]; int n = snprintf(b, sizeof(b), "CL6 uloh po startu %d/%d (ML %d) | FX76 pamet: malloc %d, AllocateMemory %d | INTRO start %d faze2 %d konec %d ms (min %d)\n", a, (int)task_max, m, GetFreeMemForMalloc(), GetFreeMemForAllocateMemory(),
-                 (int)intro_t0, (int)intro_t2, (int)get_ms_clock(), INTRO_MIN_MS);
+    if (f) { static char b[8192]; int n = snprintf(b, sizeof(b), "CL6 uloh po startu %d/%d (ML %d) | FX76 pamet: malloc %d, AllocateMemory %d | INTRO start %d faze2 %d konec %d ms (min %d) | "
+                 "MEM1 kod modulu %s (lvfix bss %x) pool %x %d B | AllocateMemory po nacteni modulu volne %d max blok %d\n", a, (int)task_max, m, GetFreeMemForMalloc(), GetFreeMemForAllocateMemory(),
+                 (int)intro_t0, (int)intro_t2, (int)get_ms_clock(), INTRO_MIN_MS,
+                 mem1_low((uint32_t)r1_buf) ? "AllocateMemory OK" : "SHOOT PAMET (ERR70 riziko)", (unsigned)(uint32_t)r1_buf, (unsigned)mem1_pool, (int)mem1_sz, (int)mem1_free0, (int)mem1_max0);
         n += fx95_konfig(b + n, (int)sizeof(b) - n - 2); if (n > (int)sizeof(b) - 2) n = (int)sizeof(b) - 2; b[n++] = '\n';   /* FX95: konfigurace kazdeho startu; FX317: 4096 → 6144 (FX316 KONFIG uriznut na 4006 znaku uprostred „FX316 aw7_dl“); C169: 6144 → 8192 (02.11. 5999 znaku, konec LVG1 uriznut) */
         if (n < (int)sizeof(b) - 1) {   /* KIB: casy uvodni obrazovky */
             struct tm rt; LoadCalendarFromRTC(&rt);   /* RC2: cas startu (RTC kamery) pro pauzu mezi starty */
@@ -10554,8 +10563,8 @@ static const uint32_t e7_r[] = { 0xC0F38004u, 0xC0F38008u, 0xC0F38018u, 0xC0F380
     0xC0F38124u, 0xC0F38804u, 0xC0F38808u, 0xC0F3881Cu, 0xC0F38824u, 0xC0F38860u, 0xC0F388E8u, 0xC0F38888u,
     0xC0F08070u, 0xC0F08BB8u, 0xC0F26300u, 0xC0F26308u, 0xC0F26400u, 0xC0F26408u, 0xC0F30800u, 0xC0F30808u };
 #define E7_NR (sizeof(e7_r) / 4)
-static uint32_t e7_st[D4_N][E7_NR], e7_sp[D4_N][E7_NR];   /* start / STOP */
-static uint32_t e7_blk[4][2][128]; static volatile uint32_t e7_bt[4];   /* 0 nativ start, 1 nativ stop, 2 test start sn.10, 3 test STOP sn.10 */
+static uint32_t (*e7_st)[E7_NR], (*e7_sp)[E7_NR];   /* start / STOP; MEM1: pool */
+static uint32_t (*e7_blk)[2][128]; static volatile uint32_t e7_bt[4];   /* 0 nativ start, 1 nativ stop, 2 test start sn.10, 3 test STOP sn.10 */
 static volatile int e7_idx = -1; static volatile uint32_t e7_vn = 0, e7_dn = 0;
 static uint32_t e7_vmeta[16][5];   /* t_ms, w, pitch, h, e3_done */
 static uint32_t e7_dmeta[4][3];    /* base, t_ms, e3_done */
@@ -14269,9 +14278,10 @@ static void ab1a_draw(uint32_t now)   /* OSD stavu (anglicky): zlute bezi, zelen
 #define TSR_N 256
 #define TSR_FL 100u
 typedef struct { uint32_t t; uint16_t om, mean; uint8_t o26, late, pyr, k1, k3, tmp, fl, pad; } tsr_e;
-static tsr_e tsr_r[TSR_N];
+static tsr_e *tsr_r;   /* MEM1: pool */
 static volatile uint32_t tsr_n = 0, tsr_d = 0, tsr_li = 0, tsr_lost = 0;
-static char tsr_buf[5400];
+#define TSR_BUF_SZ 5400
+static char *tsr_buf;   /* MEM1: pool */
 static inline uint8_t tsr_c8(uint32_t v) { return (uint8_t)(v > 255u ? 255u : v); }
 static void tsr_tick(uint32_t now)
 {
@@ -14289,10 +14299,10 @@ static void tsr_tick(uint32_t now)
     if (tsr_n - tsr_d > TSR_N) { tsr_lost += tsr_n - tsr_d - TSR_N; tsr_d = tsr_n - TSR_N; }
     if (tsr_n - tsr_d >= TSR_FL && ab1_okf()) {
         FILE *f = (FIO_CreateFileOrAppend)("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
-        int n = snprintf(tsr_buf, sizeof(tsr_buf), "t=%d TS1 %s | n %d (ztraceno %d) | t_s:okno_max/prumer/o26/late/pyr/k1/k3/tmp/fl:", (int)now, LVFIX_BUILD, (int)(tsr_n - tsr_d), (int)tsr_lost);
-        for (uint32_t i = tsr_d; i < tsr_n && n < (int)sizeof(tsr_buf) - 60; i++) { const tsr_e *e = &tsr_r[i % TSR_N];
-            n += snprintf(tsr_buf + n, sizeof(tsr_buf) - n, " %d:%d/%d/%d/%d/%d/%d/%d/%d/%d", (int)e->t, (int)e->om, (int)e->mean, (int)e->o26, (int)e->late, (int)e->pyr, (int)e->k1, (int)e->k3, (int)e->tmp, (int)e->fl); }
-        n += snprintf(tsr_buf + n, sizeof(tsr_buf) - n, "\n");
+        int n = snprintf(tsr_buf, TSR_BUF_SZ, "t=%d TS1 %s | n %d (ztraceno %d) | t_s:okno_max/prumer/o26/late/pyr/k1/k3/tmp/fl:", (int)now, LVFIX_BUILD, (int)(tsr_n - tsr_d), (int)tsr_lost);
+        for (uint32_t i = tsr_d; i < tsr_n && n < (int)TSR_BUF_SZ - 60; i++) { const tsr_e *e = &tsr_r[i % TSR_N];
+            n += snprintf(tsr_buf + n, TSR_BUF_SZ - n, " %d:%d/%d/%d/%d/%d/%d/%d/%d/%d", (int)e->t, (int)e->om, (int)e->mean, (int)e->o26, (int)e->late, (int)e->pyr, (int)e->k1, (int)e->k3, (int)e->tmp, (int)e->fl); }
+        n += snprintf(tsr_buf + n, TSR_BUF_SZ - n, "\n");
         FIO_WriteFile(f, tsr_buf, n); FIO_CloseFile(f); tsr_d = tsr_n; }
 }
 static void ab1a_info(char *b, int n) { snprintf(b, n, "%s %d/%d", ab1a_on ? "RUN" : ab1a_res == 1 ? "DONE" : ab1a_res == 2 ? "STOP" : "idle", (int)ab1a_D, (int)ab1a_T); }
@@ -14595,7 +14605,7 @@ static void ser_info(char *b, int n) { snprintf(b, n, "%s", ser_stat); }   /* DB
 static int m15_menu = 0; static volatile uint32_t m15_st = 0, m15_n = 0, m15_last = 0, m15_t0 = 0, m15_lvsnap = 0;
 #define M15_CAP 20000u
 static uint32_t *m15_buf = 0;
-static uint32_t m15_s0[3][1024], m15_s1[3][1024];
+static uint32_t (*m15_s0)[1024], (*m15_s1)[1024];   /* MEM1: pool (driv .bss 2×12 kB) */
 static const uint32_t m15_blk[3] = { 0xC0F08000u, 0xC0F37000u, 0xC0F38000u };
 static inline int m15_want(uint32_t r)
 {
@@ -15324,9 +15334,33 @@ static void sed_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_
 static void ssd_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; lm_sync(); hk_calls[7]++; x5_ssd_hook(regs); hfrr_ssd_hook(regs); hfr_ssd(regs); ssd_hook_b(regs, stack, pc); }   /* HFR60: slot k1 V rada (po pasivnim zachytu HFRR) */   /* X5T0/X5T1; HFRR: x1 slot 3x3 (pasivni) */
 static void pya_gr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; hk_calls[9]++; pya_gr_hook_b(regs, stack, pc); }
 static void pya_aw_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; hk_calls[10]++; pya_aw_hook_b(regs, stack, pc); }
+extern int GetSizeOfMaxRegion(int *max_region);   /* Canon (jadro: mem.c GetMaxRegionForAllocateMemory) */
+static int mem1_alloc(void)   /* MEM1: pool diagnostiky (jen ARM — zadny HW / EEKO je necte); 0 = nelze ⇒ lvfix se vypne (ne pad) */
+{
+    uint32_t o[9], n = 0;
+#define MEM1_ADD(i, b) do { n = (n + 31u) & ~31u; o[i] = n; n += (uint32_t)(b); } while (0)
+    MEM1_ADD(0, RL_HIST); MEM1_ADD(1, 3u * 1024u * 4u); MEM1_ADD(2, 3u * 1024u * 4u); MEM1_ADD(3, FGB_SZ);
+    MEM1_ADD(4, E12_N * 4u * 3u + E12_N * 2u); MEM1_ADD(5, D4_N * E7_NR * 4u * 2u); MEM1_ADD(6, 4u * 2u * 128u * 4u);
+    MEM1_ADD(7, TSR_N * sizeof(tsr_e)); MEM1_ADD(8, TSR_BUF_SZ);
+#undef MEM1_ADD
+    n = (n + 31u) & ~31u;
+    uint8_t *p = malloc(n + 32u);   /* netemporalni ⇒ AllocateMemory (shoot_malloc az kdyby AllocateMemory nemelo ani 512 kB rezervy) */
+    if (!p) return 0;
+    if (!mem1_low((uint32_t)p)) { free(p); return 0; }   /* nikdy do pameti obrazu Canonu */
+    memset(p, 0, n + 32u);
+    uint8_t *b = (uint8_t *)(((uint32_t)p + 31u) & ~31u);
+    rl_hist = (char *)(b + o[0]); m15_s0 = (void *)(b + o[1]); m15_s1 = (void *)(b + o[2]); fgb = (char *)(b + o[3]);
+    e12_a = (uint32_t *)(b + o[4]); e12_v = e12_a + E12_N; e12_nv = e12_v + E12_N; e12_src = (uint8_t *)(e12_nv + E12_N); e12_fr = e12_src + E12_N;
+    e7_st = (void *)(b + o[5]); e7_sp = e7_st + D4_N; e7_blk = (void *)(b + o[6]);
+    tsr_r = (tsr_e *)(b + o[7]); tsr_buf = (char *)(b + o[8]);
+    mem1_pool = (uint32_t)p; mem1_sz = n + 32u;
+    return 1;
+}
 static unsigned int cam_dump_init(void)
 {
     if (!is_camera("5D3", "1.2.3")) { lvfix_blocked = 1; printf("lvfix: only for 5D3 1.2.3 => disabled\n"); return 1; }   /* U0: ROM patche a MMIO jen pro 5D3 1.2.3; chyba initu ⇒ ML vypne cbr + prop handlery, API vraci 0 */
+    {   int mx = 0; mem1_free0 = (uint32_t)GetFreeMemForAllocateMemory(); if (!GetSizeOfMaxRegion(&mx)) mem1_max0 = (uint32_t)mx;   /* MEM1: AllocateMemory hned po nacteni modulu */
+        if (!mem1_alloc()) { lvfix_blocked = 1; printf("lvfix: MEM1 pool nelze (AllocateMemory %d) => lvfix NEAKTIVNI\n", (int)mem1_free0); return 1; } }
     sk_fn =((void *)mlv_rec_skip_frames != (void *)ret_0) ? mlv_rec_skip_frames : 0;   /* PL65: zahazovani jen na startu klipu (SK_OK) */
     rl_buf = (char *)fio_malloc(RL_BUF_SZ);   /* PL71 */
     if ((void *)mlv_rec_register_cbr != (void *)ret_0) pr_cbr = mlv_rec_register_cbr(1u << 3, (void *)pr_stopped_cbr, 0) ? 1u : 0u;   /* PL68 */
