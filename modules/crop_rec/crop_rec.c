@@ -2522,7 +2522,7 @@ extern volatile uint32_t __attribute__((weak)) lvfix_c169;      /* C169: lvfix �
 extern volatile uint32_t __attribute__((weak)) lvfix_c169_ok;   /* C169: lvfix ho umi (LV fix ON, EEKO patch, bez HDMI / AV / pojistky) */
 int crop_mood_c169(void);
 static int cm_c169_wait(void) { return &lvfix_c169 && &lvfix_c169_ok && lvfix_c169 != (uint32_t)(crop_mood_c169() && lvfix_c169_ok); }   /* C169: te2 + patch pred re-initem (jako HFR60) */
-static int p25_te2_wait(void) { return &lvfix_te2m && crop_preset_index == 1 && lvfix_te2m != 0xFFu && lvfix_te2m != (uint32_t)(crop_p25_req == P25_13X ? 1 : 0); }   /* 25x: te2 1x3 pripravene pro JINY rezim 1x3 (24p ⇄ 25x); nepripravene (0xFF, z 3x3) resi PL82 jako dosud */
+static int p25_te2_wait(void) { return &lvfix_te2m && crop_preset_index == 1 && lvfix_te2m != 0xFFu && lvfix_te2m != 0u; }   /* 25x: te2 1x3 pripravene pro JINY rezim 1x3 nez 24p (0 = lm_1x3_24; RC13c: 1x3 25p uz neni); nepripravene (0xFF, z 3x3) resi PL82 jako dosud */
 extern volatile uint32_t __attribute__((weak)) lvfix_ext;    /* HDMI H1 (lvfix): != 0 ⇒ externi vystup (HDMI / AV) — lvfix pasivni, nahled nativni */
 extern volatile uint32_t __attribute__((weak)) lvfix_h2;     /* HDMI H2 (lvfix): 1 = na HDMI bezi FIRE 1x3 (Crop mood → HDMI preview: Same as LCD) */
 static int cm_lvd_menu = 0;   /* FX178: lv_dirty nastavil otevreny ML menu (ne start LV) */
@@ -3584,11 +3584,12 @@ static struct menu_entry cm_menu[];
 #define CM_AR_N 7
 static const int    cm_57w[CM_AR_N] = { 1920, 1808, 1808, 1360, 1712, 1552, 1280 };
 static const int    cm_57h[CM_AR_N] = { 2340, 2268, 2300, 2296, 2334, 2328, 2160 };
-static const int    cm_57w25[4] = { 1832, 1720, 1720, 1320 };   /* 25x: zaznam pri 1x3 25,000 (cteni 2296 r.; mlv_lite calc_res_y z calc_skip_offsets, /ml_5d/analysis_25x/p25x_okna.py); 25c: 2.46 orez 1832 (driv 1920 = 2,58:1) */
+static const int    cm_57w25[4] = { 1832, 1720, 1720, 1320 };   /* RC13c: 1x3 25p se uz nezaznamenava — tabulky 25x zustavaji JEN pro crop_mood_13_name (galerie lvplay pojmenuje stare klipy na karte);
+                                                                 * 25x: zaznam pri 1x3 25,000 (cteni 2296 r.; mlv_lite calc_res_y z calc_skip_offsets, /ml_5d/analysis_25x/p25x_okna.py); 25c: 2.46 orez 1832 (driv 1920 = 2,58:1) */
 static const int    cm_57h25[4] = { 2234, 2160, 2196, 2228 };   /* 13X: orezy 4..6 25p nemaji (1x3 25p vypnuto p25_cap; lvfix te2 13X jen pro DEV 2266) */
 static int cm_ari(void) { return (unsigned)cm_ar < (unsigned)CM_AR_N ? (int)cm_ar : 0; }   /* 13X: platny index pomeru 1x3 (drive cm_ar & 3; stary config 0..3 beze zmeny) */
-static int cm_13w(int r) { const int a = (unsigned)r < (unsigned)CM_AR_N ? r : 0; return (crop_p25_req == P25_13X && a < 4) ? cm_57w25[a] : cm_57w[a]; }   /* 25x: sirka zaznamu 1x3 volby (Frame rate) */
-static int cm_13h(int r) { const int a = (unsigned)r < (unsigned)CM_AR_N ? r : 0; return (crop_p25_req == P25_13X && a < 4) ? cm_57h25[a] : cm_57h[a]; }
+static int cm_13w(int r) { const int a = (unsigned)r < (unsigned)CM_AR_N ? r : 0; return cm_57w[a]; }   /* sirka zaznamu 1x3 (jen 23.976) */
+static int cm_13h(int r) { const int a = (unsigned)r < (unsigned)CM_AR_N ? r : 0; return cm_57h[a]; }
 static int cm_13mbs(int r) { return cm_13w(r) * cm_13h(r) / 1000 * 2277 / 100000; }   /* 13X: odhad toku 14 b lossless MB/s = px × 23,976 × 0,95 B/px ([M FX347] 5.7K 4,1–4,4 MB/snimek; [O] meritko podle px) */
 static const char * cm_arn[CM_AR_N] = { "2.46:1", "2.39:1", "2.35:1", "16:9", "2.20:1", "2:1", "16:9" };
 static const unsigned char cm_rt13[CM_AR_N] = { 0, 1, 2, 3, 0, 0, 0 };   /* 13X: ratios (cteni 6804 / HEAD3 / calc_skip_offsets v hacich) pro pomer 1x3; 4..6 = cteni 2.46 */
@@ -3601,9 +3602,8 @@ typedef struct { const char * name; int ar; const char * res; } cm_p13_t;   /* C
 static const cm_p13_t cm_p13[] = { { "5.7K 2.46", 0, "5.7K" }, { "5.4K 2.39", 1, "5.4K" }, { "5.4K 2.35", 2, "5.4K" }, { "5.1K 2.20", 4, "5.1K" },
                                    { "4.7K 2:1", 5, "4.7K" }, { "4.1K 16:9", 3, "4.1K" }, { "UHD 16:9", 6, "UHD" } };
 static const cm_p13_t cm_p13_25[] = { { "5.5K 2.46", 0, "5.5K" }, { "5.4K 2.39", 1, "5.4K" }, { "5.4K 2.35", 2, "5.4K" }, { "5.1K 2.20", 4, "5.1K" },
-                                      { "4.7K 2:1", 5, "4.7K" }, { "4.0K 16:9", 3, "4.0K" }, { "UHD 16:9", 6, "UHD" } };   /* 25c: 1x3 25p = uzsi zaznam (1832 / 1320 × 3 = 5496 / 3960); poradi a .ar = cm_p13 (13X: 25p 1x3 vypnuto ⇒ nedosazitelne, jen stejna delka) */
+                                      { "4.7K 2:1", 5, "4.7K" }, { "4.0K 16:9", 3, "4.0K" }, { "UHD 16:9", 6, "UHD" } };   /* 25c: 1x3 25p = uzsi zaznam (1832 / 1320 × 3 = 5496 / 3960); poradi a .ar = cm_p13; RC13c: jen crop_mood_13_name (stare klipy) */
 #define CM_P13_N ((int)(sizeof(cm_p13) / sizeof(cm_p13[0])))
-static const cm_p13_t * cm_p13t(void) { return crop_p25_req == P25_13X ? cm_p13_25 : cm_p13; }   /* 25c: jmena podle sirky zaznamu volby Frame rate */
 static int cm_p13_idx(void) { for (int i = 0; i < CM_P13_N; i++) if (cm_p13[i].ar == cm_ari()) return i; return -1; }
 static int cm_p13_of(int ar) { for (int i = 0; i < CM_P13_N; i++) if (cm_p13[i].ar == ar) return i; return 0; }   /* 13X: radek tabulky pro pomer (prekryv prehravace) */
 /* CM54 (11.10., user: „pridej do Crop mood 1x1 a tam 3.3K a ratio, s Global Draw OFF nativne“): 1x1 = crop_rec CROP_PRESET_33K
@@ -3743,14 +3743,13 @@ static int cm_fps_off(void) { return is_movie_mode() && video_mode_fps != 24; }
  * Prehravac / T2 (cm_play_ovr) vzdy 23.976. Vychozi cm_25p 0 = beze zmeny (FX387). */
 static CONFIG_INT("crop.cm_25p", cm_25p, 0);   /* P25: Frame rate 1x3 / 1x1 — 0 = 23.976, 1 = 25 */
 #define P25_11_HMAX (2 * (P25_33K_HI - 71) - 1836)   /* = 1446: (1836 + h)/2 + 59 + 12 ≤ P25_33K_HI */
-static int p25_cap(int mode, int p11)   /* umi preset rezimu 25p? (1x3 vzdy; 1x1 jen cteni 33K se zaznamem ≤ P25_11_HMAX r.) */
+static int p25_cap(int mode, int p11)   /* umi preset rezimu 25p? (jen 1x1 cteni 33K se zaznamem ≤ P25_11_HMAX r.) */
 {
-    if (mode == 1) return 0;   /* 25p 1x3 VYP (user 29.10., test FX400: pruhy v nahledu rostou + Err70); kod zustava pro dev/25p. 13X: orezy 2.39 / 2.35 / 2.20 / 2:1 / UHD
-                                * 25p geometrii nemaji (te2 lvfix jen pro DEV 2266, cm_57w25 jen 0..3) — pri zapnuti 25p 1x3 povolit jen cm_ar 0 / 3 */
+    /* 1x3 25p VYP (user 29.10., test FX400: pruhy v nahledu rostou + Err70); kod 1x3 25p (25x / A367) odstranen pri uklidu RC13c — historie tag v1zzzzx / dev/25p */
     return mode == 3 && (unsigned)p11 < (unsigned)CM_P11_N && cm_p11t[p11].cp == CM_33K_IDX && cm_p11t[p11].h <= P25_11_HMAX;
 }
 static int cm_25p_ok(int mode) { return p25_cap(mode, cm_p11e()); }   /* P25: pro menu Frame rate (integrace FPS1 3x3: radek „25“ jen kdyz 1) */
-static int p25_code(int mode, int p11) { return (cm_25p && !cm_fps_off() && !cm_ogc() && p25_cap(mode, p11)) ? (mode == 1 ? 1 : 3) : 0; }   /* kod crop_p25 pro volbu; OG3: 5.8K / 5.7K 1.53 nikdy 25p */
+static int p25_code(int mode, int p11) { return (cm_25p && !cm_fps_off() && !cm_ogc() && p25_cap(mode, p11)) ? 3 : 0; }   /* kod crop_p25 pro volbu (jen 1x1 = 3); OG3: 5.8K / 5.7K 1.53 nikdy 25p */
 /* HFR1 (28.10., user „HFR rezimy do Crop mood s cistym nahledem a prehravanim v nasem prehravaci, stare Presets postupne pryc“;
  * memory research_2026_10_28_vecer/R9 K1): Crop mood 3x3 → Frame rate „40“ = stary preset „mv1080p 40fps“ (crop_presets_5d3[14], reg_override_mv1080_mv720p).
  * FPS1 (29.10.): Frame rate = tabulka cm_frt (u reg_override_mv1080_mv720p): kazdy radek s a != 0 = preset 14 s casovaci radku, geometrie 6804 nativni 0x0528011B
@@ -3875,7 +3874,7 @@ static void cm_sync(void)
         bitdepth          = bitdepth_cfg;
     }
 }
-static const char * p25_fpstxt(int c) { return (c == 3 || c == P25_13X) ? "25.000" : "23.976"; }   /* P25: fps podle kodu crop_p25 (MLV fps x1000); 25x: kod 1 presne */
+static const char * p25_fpstxt(int c) { return c == 3 ? "25.000" : "23.976"; }   /* P25: fps podle kodu crop_p25 (MLV fps x1000) */
 #define cm_help(info) MENU_SET_HELP("%dx%d · %s · %s fps · desqueeze %dx%d · 14-bit ~%d MB/s", \
     cm_13w(cm_ari()), cm_13h(cm_ari()), cm_arn[cm_ari()], p25_fpstxt(crop_p25_req), cm_13w(cm_ari()) * 3, cm_13h(cm_ari()), cm_13mbs(cm_ari()))   /* P25: fps volby; 25x: zaznam volby; 13X: odhad toku (CF 77–104 MB/s [M]) */
 #define cm_help11(info) MENU_SET_HELP("%dx%d · %s · %s fps · preview: %s", CM_P11.w, CM_P11.h, CM_P11.as, p25_fpstxt(crop_p25_req), CM_P11.pv)   /* CM54; FX191: z tabulky; P25: fps volby */
@@ -4005,7 +4004,7 @@ static int cm_amap[4];
 static char cm_want[8] = "";   /* naposledy zvoleny pomer (RAM) — pruchod pres rozliseni bez nej (2K: 16:9 / 3:2) ho pri listovani rozlisenim neztrati */
 static int cm_np0(void) { return cm_mode == 3 ? CM_P11_N : cm_mode == 2 ? 2 : CM_P13_N; }   /* P33: 3x3 3:2 + 16:9; OG3: presetu tabulky rezimu (bez virtualni polozky) */
 static int cm_ogi(void) { return cm_mode == 3 ? 1 : cm_mode == 1 ? 2 : 0; }   /* OG3: volba rezimu za koncem tabulky (index cm_np0()); 0 = rezim ji nema (OFF, 3x3) */
-static const char * cm_pn(int i) { if (i >= cm_np0()) return cm_ogt[cm_ogi()].name; return cm_mode == 3 ? cm_p11t[i].name : cm_mode == 2 ? (i ? "1080p 16:9" : "1080p 3:2") : cm_p13t()[i].name; }   /* OFF = seznam 1x3; P33; OG3 */
+static const char * cm_pn(int i) { if (i >= cm_np0()) return cm_ogt[cm_ogi()].name; return cm_mode == 3 ? cm_p11t[i].name : cm_mode == 2 ? (i ? "1080p 16:9" : "1080p 3:2") : cm_p13[i].name; }   /* OFF = seznam 1x3; P33; OG3 */
 static int cm_np(void) { return cm_np0() + (cm_ogi() ? 1 : 0); }   /* OG3: + 5.8K (1x1) / 5.7K 1.53 (1x3) */
 static int cm_pcur(void) { if (cm_ogc()) return cm_np0(); int i = cm_mode == 3 ? ((unsigned)cm_p11 < (unsigned)CM_P11_N ? cm_p11 : 0) : cm_mode == 2 ? (cm_p33 == 1) : cm_p13_idx(); return i < 0 ? 0 : i; }   /* OG3 */
 static void cm_split(const char * n, char * r, char * a)   /* „2.8K 2.39“ ⇒ „2.8K“ + „2.39“ (buffery 8 B) */
@@ -4115,7 +4114,7 @@ static MENU_UPDATE_FUNC(cm_main_update)
         return;
     }
     int pi = cm_p13_idx();
-    if (pi >= 0) MENU_SET_VALUE("%s 1x3", cm_p13t()[pi].res); else MENU_SET_VALUE("%s %s 1x3", cm_p13t()[0].res, cm_arn[cm_ari()]);   /* CM50; CM52 #19: „4.1K 1x3“ / „5.7K 1x3“ */
+    if (pi >= 0) MENU_SET_VALUE("%s 1x3", cm_p13[pi].res); else MENU_SET_VALUE("%s %s 1x3", cm_p13[0].res, cm_arn[cm_ari()]);   /* CM50; CM52 #19: „4.1K 1x3“ / „5.7K 1x3“ */
     MENU_SET_ENABLED(1);
     cm_help(info);
     crop_update(entry, info);   /* varovani zoom x1 / 1080p jako Presets */
@@ -4173,7 +4172,7 @@ static MENU_UPDATE_FUNC(cm_resl_update)   /* FX200 */
     if (cm_ogc()) { cm_og_help(entry, info); if (cm_change_pending()) MENU_SET_RINFO("on LV restart"); return; }   /* OG3 */
     if (cm_mode == 3) { cm_help11(info); if (cm_x5_pend() || crop_p25 != crop_p25_req) MENU_SET_RINFO("on LV restart"); return; }
     if (cm_mode == 2) { const cm_fr_t * r = cm_fr_req(); if (r->a) MENU_SET_HELP("1920x%d · %s · native 1080p readout at %s fps (own sensor timers)", cm_33h(), cm_33ar(), r->lbl); else MENU_SET_HELP("1920x%d · %s · native 1080p readout (no crop_rec)", cm_33h(), cm_33ar()); return; }   /* HFR1; FPS1; P33 */
-    if (cm_p13_idx() < 0) { MENU_SET_VALUE("%s", cm_p13t()[0].res); MENU_SET_WARNING(MENU_WARN_ADVICE, "Not in the tested list - choose a resolution."); }
+    if (cm_p13_idx() < 0) { MENU_SET_VALUE("%s", cm_p13[0].res); MENU_SET_WARNING(MENU_WARN_ADVICE, "Not in the tested list - choose a resolution."); }
     cm_help(info);
     if (!cm_mode) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Crop mood is OFF.");
 }
@@ -4276,8 +4275,7 @@ static void p25_update(struct menu_entry * entry, struct menu_display_info * inf
     MENU_SET_VALUE("%s", cm_25ch[cm_ui_25]);
     MENU_SET_RINFO("%s", cm_change_pending() ? "on LV restart" : cm_ui_25 ? p25_fpstxt(crop_p25_req) : "tested");
     MENU_SET_HELP("%s", !cm_ui_25 ? "23.976 fps (tested)."
-                      : cm_mode == 1 ? "25.000 fps like old crop_rec 25 fps: shorter sensor readout (2296 lines), 2.46 records 1832x2234, 16:9 1320x2228. TEST - not verified on camera yet."
-                                     : "25.000 fps: same frame, shorter sensor readout (1712 lines). TEST - not verified on camera yet.");
+                      : "25.000 fps: same frame, shorter sensor readout (1712 lines). TEST - not verified on camera yet.");   /* jen 1x1 (1x3 se vrati vyse: p25_cap) */
     if (cm_ui_25 && cm_fps_off()) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "25 fps needs Canon movie mode 1920x1080 23.976 fps - now native Canon video.");
 }
 static int cm_ui_ogf = 0;
@@ -4830,7 +4828,7 @@ static void cm_ov_draw(int full)
     if (CM_OG) snprintf(m1, sizeof(m1), "%s %s", cm_ogt[CM_OG].name, CM_OG == 1 ? "1x1" : "1x3");   /* OG3 */
     else if (cm_play_ovr == 1 || cm_play_ovr == 3) snprintf(m1, sizeof(m1), "%s 1x3", cm_p13[cm_p13_of(cm_play_ovr == 3 ? 3 : 0)].name);   /* prehravac vzdy 23.976 (crop_p25_req 0); 13X: radek podle pomeru (tabulka preusporadana) */
     else if (cm_play_ovr >= 4 || (!cm_play_ovr && cm_mode == 3)) snprintf(m1, sizeof(m1), "%s 1x1", CM_P11.name);
-    else snprintf(m1, sizeof(m1), "%s 1x3", cm_p13t()[pi >= 0 ? pi : 0].name);   /* CM52 #19; 25c */
+    else snprintf(m1, sizeof(m1), "%s 1x3", cm_p13[pi >= 0 ? pi : 0].name);   /* CM52 #19; 25c */
     const char * m = (CM_EFF == 2 && cm_play_ovr < 4) ? (cm_p33 == 1 && !cm_play_ovr ? "1080p 16:9 3x3" : "1080p 3:2 3x3") : (cm_play_ovr || cm_mode == 1 || cm_mode == 3) ? m1 : "OFF";   /* CM54: cm_mode 3 = 1x1 (cm_play_ovr 3 = prehravac 1x3 16:9) */
     char t[24]; snprintf(t, sizeof(t), "Applying%s", dt[(get_ms_clock() / 350) & 3]);
     int f1 = FONT(FONT_LARGE, COLOR_WHITE, COLOR_BLACK), f2 = FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK);
@@ -5343,8 +5341,7 @@ int crop_qm_dims(int i, int k, int *w, int *h, int *sq)
     if (m == 3) { *w = cm_p11t[p].w; *h = cm_p11t[p].h; return f; }
     if (m == 2) { const int hr = cm_frt[cm_fr_row(f == 25000 ? 2 : 0)].h; *w = 1920; *h = (p == 1 && hr > 1080) ? 1080 : hr; return f; }
     const int r = cm_p13[p].ar;
-    if (f == 25000 && r < 4) { *w = cm_57w25[r]; *h = cm_57h25[r]; }   /* 25x (dnes nedosazitelne, p25_cap 1x3 = 0); 13X orezy 4..6 25p nemaji */
-    else { *w = cm_13w(r); *h = cm_13h(r); }                          /* 23.976: cm_13w / cm_13h (crop_p25_req ≠ P25_13X, dokud je 1x3 25p VYP) ⇒ nove presety cm_p13 / cm_57w samy */
+    *w = cm_13w(r); *h = cm_13h(r);   /* 1x3 jen 23.976 (p25_cap) ⇒ cm_p13 / cm_57w */
     return f;
 }
 
