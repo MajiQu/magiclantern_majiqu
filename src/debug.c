@@ -608,7 +608,7 @@ static void save_crash_log()
         my_fprintf(f, "%s\n", get_assert_msg());
         my_fprintf(f,
             "Magic Lantern version : %s\n"
-            "Mercurial changeset   : %s\n"
+            "Build (git describe)  : %s\n"
             "Built on %s by %s.\n",
             build_version,
             build_id,

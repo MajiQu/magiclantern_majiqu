@@ -55,7 +55,7 @@ draw_beta_warning()
 
     big_bmp_printf(FONT_MED,  10,  410,
         "Magic Lantern version : %s\n"
-        "Mercurial changeset   : %s\n"
+        "Build (git describe)  : %s\n"
         "Built on %s by %s.",
         build_version,
         build_id,

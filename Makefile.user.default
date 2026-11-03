@@ -201,7 +201,7 @@ QEMU_PATH=$(TOP_DIR)/../$(QEMU_DIR)
 # Release builds:
 # magiclantern-0.2.0.rc1.550d.fw109.zip
 #~ VERSION=0.2.0.rc1.550d.fw109
-BUILDVER=$(shell whoami).$(shell hg id -i -r .)
+# RC13: BUILDVER (hg id) odstranen — nepouzity zbytek z Mercurial ery; build_id = git describe (src/Makefile.src)
 # KIB REL1 C7 (R4 28.10.): verze vydani misto Nightly.<datum>; build_id = git describe (hg tu neni), podpis jako v intru
 VERSION = KIB.v1.0.$(MODEL)$(FW_VERSION)
 BUILD_USER = MajiQu & Claude Opus

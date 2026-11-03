@@ -5863,7 +5863,7 @@ static void menu_show_version(void)
 {
     big_bmp_printf(FONT(FONT_MED, 60, MENU_BG_COLOR_HEADER_FOOTER),  10,  480 - font_med.height * 3,
         "Magic Lantern version : %s\n"
-        "Mercurial changeset   : %s\n"
+        "Build (git describe)  : %s\n"
         "Built on %s by %s.",
         build_version,
         build_id,
