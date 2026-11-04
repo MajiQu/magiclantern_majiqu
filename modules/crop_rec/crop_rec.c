@@ -2969,8 +2969,8 @@ static CONFIG_INT("crop.cm_ogp",   cm_ogp,   0);   /* 5.8K Preview: 0 Full (cely
 typedef struct { const char * name; int mode, cp, w, h, sw; const char * res; const char * pv; } cm_og_t;   /* sw = sirka na senzoru (1x3 po desqueeze) */
 static const cm_og_t cm_ogt[3] = {
     { "-", 0, 0, 0, 0, 1, "-", "-" },
-    { "5.8K 3:2",  3, 12, 5784, 3856, 5784, "5.8K", "from RAM outside REC - TEST" },   /* mlv_lite 5796 ⇒ max_res_x 5784, 3:2 ⇒ 3857 ⇒ suda 3856 (RAW 5936x3930, aktivni 138..5934 × 60..3930) */
-    { "5.7K 1.53", 1, 13, 1920, 3760, 5760, "5.7K", "from RAM outside REC - TEST" },   /* 3:2 s 1x3 (squeeze 1/3) ⇒ 3841 ⇒ max_res_y 3760 (RAW 2080x3820) ⇒ 5760x3760 */
+    { "5.8K 3:2",  3, 12, 5784, 3856, 5784, "5.8K", "Canon preview (original Full-res LiveView preset)" },   /* mlv_lite 5796 ⇒ max_res_x 5784, 3:2 ⇒ 3857 ⇒ suda 3856 (RAW 5936x3930, aktivni 138..5934 × 60..3930) */
+    { "5.7K 1.53", 1, 13, 1920, 3760, 5760, "5.7K", "Canon preview (original anamorphic fullres preset)" },   /* 3:2 s 1x3 (squeeze 1/3) ⇒ 3841 ⇒ max_res_y 3760 (RAW 2080x3820) ⇒ 5760x3760 */
 };
 typedef struct { const char * lbl; int b; } cm_ogf_t;
 static const cm_ogf_t cm_ogft[3] = { { "7.4", 4095 }, { "6", 5050 }, { "5", 6060 } };   /* radku snimku (registr 6014 = b − 1) */
@@ -3111,13 +3111,17 @@ static void cm_13cut(int * l, int * r, int * b)   /* 13X: aktivni oblast RAW ore
 static int cm_og_brun(void) { return CM_OG == 1 ? cm_og_b(1) - 1 : 0; }   /* OG3: registr 6014 pro update_patch_body (prehravac / stare Presets ⇒ 0 = vzorec presetu) */
 /* OG3 export (weak) pro lvfix (OG2 nahled, KONFIG, LVR) a lvplay: cfg 0 = efektivni volba (1 5.8K, 2 5.7K 1.53, 0 jinak), 1 = pozadavek nahledu OG2
  * (1 Full, 2 Centre; 0 = Crop mood ho nechce), 2 = fps×1000 volby, 3 = radku B volby, 4 = registr B aplikovany v haku (0 = vzorec presetu), 5 = volba z configu (cm_ogc) */
+/* v1.0 (TEST_V10 C 04.11.2026 [M]): nahled OG2 z RAM (nova polozka) neprosel — ruzovy nadech, 7.4 mozaika (ch4 pri RD 43/68), v 5.8K po nem stoji SD cast
+ * spanningu (REC sam stop 5/5) ⇒ 5.8K / 5.7K 1.53 s nahledem Canonu jako puvodni presety (memory project_test_TEST_V10_cast_C_2026_11_04). Paka lvdbg
+ * „Open gate preview (test)“ Full / Centre zustava pro vyvoj (v1.1: 1). */
+#define CM_OG_RAMPRV 0
 int crop_mood_og(int cfg)
 {
     const int k = CM_OG;
     switch (cfg)
     {
         case 0: return k;
-        case 1: return (&lvfix_ext && lvfix_ext) ? 0 : k == 1 ? (cm_ogp ? 2 : 1) : k == 2 ? 1 : 0;   /* HDMI (lvfix H1) ⇒ nahled Canonu (OG2 jen LCD cesta) */
+        case 1: return (!CM_OG_RAMPRV || (&lvfix_ext && lvfix_ext)) ? 0 : k == 1 ? (cm_ogp ? 2 : 1) : k == 2 ? 1 : 0;   /* HDMI (lvfix H1) ⇒ nahled Canonu (OG2 jen LCD cesta) */
         case 2: return cm_og_fps1k(k);
         case 3: return cm_og_b(k);
         case 4: return crop_og_b6014;
@@ -3495,7 +3499,7 @@ static void cm_og_main(struct menu_entry * entry, struct menu_display_info * inf
     MENU_SET_VALUE("%s %s", cm_ogt[k].name, k == 1 ? "1x1" : "1x3");
     MENU_SET_ENABLED(1);
     cm_og_help(entry, info);
-    if (!cm_fps_off()) MENU_SET_WARNING(MENU_WARN_ADVICE, "TEST: preview from RAM outside REC, Canon preview while recording. REC needs a CF card.");
+    if (!cm_fps_off()) MENU_SET_WARNING(MENU_WARN_ADVICE, CM_OG_RAMPRV ? "TEST: preview from RAM outside REC, Canon preview while recording. REC needs a CF card." : "Canon preview (may look broken). REC needs a CF card.");
 }
 static MENU_UPDATE_FUNC(cm_main_update)
 {
@@ -3621,7 +3625,7 @@ static MENU_SELECT_FUNC(cm_fr_select)   /* FX174: Fast / Full res — zmena sady
     (void)priv; (void)delta;
     static const int s35o[4] = { 0, 1, 2, 3 }, sfro[5] = { 0, 1, 2, 3, 4 };   /* cm_oldfull: vsechny volby (FX275 / FX300) */
     cm_norm();
-    if (cm_ogc() == 1) { cm_ogp = !cm_ogp; return; }   /* OG3: 5.8K Full / Centre (lvfix OG2 si volbu vezme pri dalsim startu nahledu — po zavreni menu) */
+    if (cm_ogc() == 1) { if (CM_OG_RAMPRV) cm_ogp = !cm_ogp; return; }   /* OG3: 5.8K Full / Centre (lvfix OG2 si volbu vezme pri dalsim startu nahledu — po zavreni menu) */
     if (cm_mode == 3 && CM_P11.x5w == 1641) { cm_2kp = !cm_2kp; cm_sync(); return; }   /* FX299: 2K Full / 1:1 */
     if (cm_mode == 3 && CM_P11.x5w == 1795) { cm_35p = cm_oldfull ? cm_step(cm_35p, delta, s35o, 4) : (cm_35p ? 0 : 3); cm_sync(); return; }   /* CZ1/CZ3; FX348: Full ↔ Centre */
     cm_fr = cm_oldfull ? cm_step(cm_fr, delta, sfro, 5) : (cm_fr == 4 ? 3 : 4);   /* FX181 … FX300; FX348: Full ↔ Centre */
@@ -3634,6 +3638,12 @@ static const char * cm_prv1[2] = { "Full", "Centre" };   /* FX348: v1 */
 static int cm_ui_prv = 0;   /* FX348: index v cm_prv1 jen pro zobrazeni (meni cm_fr_select) */
 static MENU_UPDATE_FUNC(cm_fr_update)
 {
+    if (cm_ogc() == 1 && !CM_OG_RAMPRV) {   /* v1.0: nahled Canonu */
+        entry->max = 0; entry->choices = 0;
+        MENU_SET_VALUE("Canon");
+        MENU_SET_HELP("5.8K: Canon preview, like the original Full-res LiveView preset (may look broken).");
+        return;
+    }
     if (cm_ogc() == 1) {   /* OG3: 5.8K — 2 volby (seznam pres cm_pick2) */
         cm_ui_prv = cm_ogp ? 1 : 0;
         entry->max = 1; entry->choices = cm_prv1; cm_pick2(entry, info, &cm_ui_prv);
