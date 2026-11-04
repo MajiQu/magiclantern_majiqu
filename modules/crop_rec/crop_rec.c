@@ -3523,7 +3523,7 @@ static MENU_UPDATE_FUNC(cm_main_update)
     cm_sync();
     if (!cm_mode) { MENU_SET_VALUE("OFF"); MENU_SET_ENABLED(0); MENU_SET_HELP("OFF = native Canon video."); return; }   /* LEG1/LEG2 */
     if ((cm_mode == 1 || cm_mode == 3) && cm_fps_off()) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Needs Canon movie mode 1920x1080 23.976 fps - now native Canon video.");   /* REL1 B14 */
-    if (cm_mode == 1 && &lvfix_h2 && lvfix_h2) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: same as LCD (TEST), recording OK.");   /* HDMI H2 */
+    if (cm_mode == 1 && &lvfix_h2 && lvfix_h2) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: same as LCD, recording OK.");   /* HDMI H2 (HV2: FX489 zivy [M]) */
     else if ((cm_mode == 1 || cm_mode == 3) && &lvfix_ext && lvfix_ext) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: native preview, recording OK. Full preview on the camera LCD.");   /* HDMI H1 */
     if (cm_ogc()) { cm_og_main(entry, info); return; }   /* OG3 */
     /* podmenu jen pro rezim (jako EOSM); viditelnost Preset/Preview = cm_vis_sync (FX198) */
@@ -3952,9 +3952,9 @@ static struct menu_entry cm_menu[] =
               .help = "TEST (lag after REC): reuse the sensor (ADTG) lists outside REC like during REC (~0.34 ms less work per frame).",
               .help2 = "Cleared on preset/zoom/ISO change, ML menu, LV restart. Right: hits / mismatches (must stay 0)." },
 #endif
-            { .name = "HDMI preview", .priv = &cm_hdmi2, .max = 1, .choices = CHOICES("Native", "Same as LCD (TEST)"), .icon_type = IT_DICE,   /* H2 */
+            { .name = "HDMI preview", .priv = &cm_hdmi2, .max = 1, .choices = CHOICES("Native", "Same as LCD"), .icon_type = IT_DICE,   /* H2; HV2 05.11.: TEST pryc (FX489 zivy 2.46 i 16:9, REC [M]) */
               .help = "External HDMI monitor. Native: Canon preview (1x3 not desqueezed), recording OK.",
-              .help2 = "Same as LCD (TEST): 1x3 desqueezed on HDMI too; 1x1 stays native. Applies after camera restart." },
+              .help2 = "Same as LCD: 1x3 desqueezed and centered on HDMI too; 1x1 stays native. Applies after camera restart." },
             { .name = "Recorded",     .priv = &cm_dummy,  .update = cm_rec_update, .icon_type = IT_ALWAYS_ON,   /* FX202 (user 17.10.): Recorded + Crop factor na konci misto Summary */
               .help = "Recorded RAW size (read only)." },
             { .name = "Crop factor",  .priv = &cm_dummy,  .update = cm_crop_update, .icon_type = IT_ALWAYS_ON,
