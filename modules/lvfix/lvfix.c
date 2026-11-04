@@ -6357,7 +6357,12 @@ static volatile uint32_t lcd_out = 0;   /* FX7: vyska LCD obrazu pri orezu (16:9
  * vystup ⇒ IRQ neprijde ⇒ LCD stoji (reference_EEKO_YuvToVram_maska_cekajicich_bitu). T2a: vystup 510 px, okno 720 ⇒ stall. */
 static volatile uint32_t lcd_w = 0;
 #define HW_W (lcd_w ? lcd_w : 720u)
-static volatile uint32_t hw_ctx, hw_orig[4], hw_have, hw_set, hw_rest, hw_bad, hw_now[4];
+static volatile uint32_t hw_ctx, hw_orig[4], hw_have, hw_set, hw_rest, hw_bad, hw_now[4], hw_hdmi = 0;
+/* HV2 (05.11., FX485–488 [M]: H2 na HDMI jede 1–2 s, pak ch0 + ch5 stoji na KONCI snimku — chybi jen bit 0x80 histogramu (maska 0x01E80548 0x99) [K+E R4]):
+ * na HDMI je histogram na PLATNE ([R] FF3444CC [9e] = HDMI ? 2 : 1) a Canon mu pri kazdem initu (ssdevInit, vzorec FF342158 h·27/32 vystredene)
+ * dava okno 0,84,1620,911 (y1 994) [M log 13X „hist“ 6×] > platno H2 637 r. ⇒ B1525 na HDMI. Oprava jako B1526: nase okno i na HDMI s H2 —
+ * (0,0,720,out−1) lezi v TFT vystupu i ve vsech platnech H2 1080/INFO (>= 1320×489); radky 480p (1,2)/(1,3) (platno >= 440×237) ⇒ (0,0,440,236).
+ * Okno HDMI se NIKDY neuklada jako puvodni (navrat jen LCD okna) — HDMI okno na LCD = B1525. Pri navratu na HDMI ho Canon prepise sam (ssdevInit). */
 static uint32_t lcd_h_run(void);   /* 25c: vyska LCD bezici sady (LM) v geometrii te2 (0 = desqueeze) — definice u te2_geom */
 static void hist_win_tick(int want)
 {
@@ -6368,13 +6373,20 @@ static void hist_win_tick(int want)
     volatile uint32_t *w = (volatile uint32_t *)(c + 0xA0u);
     uint32_t ho = HW_OUT; { const uint32_t hl = lcd_h_run(), ha = hl ? hl : lm_hw_out(LM); if (ha < ho) ho = ha; }   /* 25x: okno uvnitr vystupu obou rezimu (te2 uz pro cil, bezi jeste stary); 25c: i 2.46 s orezem */
     uint32_t nw[4] = { 0u, 0u, HW_W, ho - 1u };
+    const int hd = lvfix_h2 && w[0] < 1920u && w[1] < 1080u && w[2] <= 1920u && w[3] <= 1080u;   /* HV2: Canon okno platna HDMI */
+    if (lvfix_h2) {   /* HV2: aktivni radek 480p ⇒ mensi okno */
+        const uint32_t mj = *(volatile uint32_t *)((0x01E8053Cu + 0x14u) | 0x40000000u);
+        if (mj == 2u || mj == 3u) { nw[2] = 440u; nw[3] = 236u; }
+        if (nw[2] > 720u) nw[2] = 720u;
+    }
     int ours = (w[0] == nw[0] && w[1] == nw[1] && w[2] == nw[2] && w[3] == nw[3]);
     if (want) {
         if (!ours) {
-            if (!hw_have && (w[2] != 0x2D0u || w[3] > 480u)) { hw_bad++; }
+            const int lcdw = (w[2] == 0x2D0u && w[3] <= 480u);   /* Canon okno LCD */
+            if (!hw_have && !lcdw && !hd) { hw_bad++; }
             else {
-                if (!hw_have) for (int i = 0; i < 4; i++) hw_orig[i] = w[i];   /* FX7c: puvodni Canon okno jen 1× (ne nase predchozi) */
-                hw_have = 1;
+                if (!hw_have && lcdw) { for (int i = 0; i < 4; i++) hw_orig[i] = w[i]; hw_have = 1; }   /* FX7c: puvodni jen LCD okno, 1× (HV2: HDMI nikdy) */
+                if (hd && !lcdw) hw_hdmi++;
                 for (int i = 0; i < 4; i++) w[i] = nw[i];
                 hw_set++;
             }
@@ -14875,7 +14887,7 @@ static void dbg_osd_step(uint32_t now)
  * EDMAC (ktery kanal se hybe = kanal HDMI; ch5 = LCD), citace H1/LAD/pruhu/bounce, volna pamet. Zapis jen fio_append (Log to card + fio_ok: ne za REC,
  * ne 6 s po klavese REC, ne po vypinaci); rl_task po vypinaci spi. Kdy: 1× 10 s po 1. startu LV (reference, i na LCD), 2 s po udalosti vystupu
  * (pripojeni / odpojeni / kod / zrcadleni) a dokud je externi vystup aktivni 1×/10 s; strop HO1_MAX radku za zapnuti. */
-#define HO1_MAX 40u
+#define HO1_MAX 150u   /* HV2: 40 ⇒ FX488 log uriznut po 377 s */
 static uint32_t ho1_ea[14];   /* adresy zapisovacich EDMAC ch 0–6 (C0F04x08) a 0x10–0x16 (C0F26x08) pri poslednim vzorku */
 static volatile uint32_t ho1_n = 0, ho1_mv = 0, ho1_evl = 0, ho1_evt = 0, ho1_last = 0, ho1_lv0 = 0, ho1_ref = 0, ho1_s = 0;
 static uint32_t ho1_disp(uint32_t a) { const uint32_t p = MEM(a); return (p >= 0x1000u && p < 0x20000000u && !(p & 3u)) ? MEM(p + 4u) : 0u; }   /* zobrazovany buffer (consts.h 5D3) */
@@ -14897,6 +14909,7 @@ static uint32_t h2_y(uint32_t buf, uint32_t x, uint32_t y)   /* Y (UYVY) pixelu 
 /* HV1 cerne pasy — stav (logika h2b_tick nize) */
 #define H2B_N 6u
 #define H2B_ROWS 160u
+static volatile uint32_t hv2_chg = 0, hv2_tk = 0, hv2_prev = 0;   /* HV2: zmeny konce EDMAC0 (platno HDMI) / tiky — zivy HDMI obraz (okno logu) */
 static uint32_t h2b_buf[H2B_N], h2b_cur[H2B_N]; static volatile uint32_t h2b_n = 0, h2b_key = 0xFFFFFFFFu, h2b_done = 0, h2b_skip = 0, h2b_rows = 0;
 static int h2_line(char *b, int sz, uint32_t now, uint32_t i1, uint32_t j1, uint32_t disp_hdmi)
 {
@@ -14909,8 +14922,11 @@ static int h2_line(char *b, int sz, uint32_t now, uint32_t i1, uint32_t j1, uint
                       (int)(h2_pre[k] >> 16), (int)(h2_pre[k] & 0xFFFFu), (unsigned)h2_post[k], (int)MEM(rw + 0x08u));
     }
     if (n < sz - 300) {
-        n += snprintf(b + n, sz - n, " | HV1 y (1,0) %d (1,1) %d zapsano %d ceka %d pasy bufferu %d/%d hotovo %d radku %d preskoceno %d", (int)MEM((TE2R_BASE + TE2_LCD_I * 0x488u + 0xE0u) | 0x40000000u),
+        n += snprintf(b + n, sz - n, " | HV2 hist okno %d,%d,%d,%d set %d hdmi %d bad %d maska EEKO %x EDMAC0 zmen %d / %d tiku | HV1 y (1,0) %d (1,1) %d zapsano %d ceka %d pasy bufferu %d/%d hotovo %d radku %d preskoceno %d",
+                      (int)hw_now[0], (int)hw_now[1], (int)hw_now[2], (int)hw_now[3], (int)hw_set, (int)hw_hdmi, (int)hw_bad,
+                      (unsigned)*(volatile uint32_t *)(0x01E80548u | 0x40000000u), (int)hv2_chg, (int)hv2_tk, (int)MEM((TE2R_BASE + TE2_LCD_I * 0x488u + 0xE0u) | 0x40000000u),
                       (int)MEM((TE2R_BASE + TE2_LCD_I * 0x488u + 0xE8u + 0xE0u) | 0x40000000u), (int)h2y_set, (int)h2y_wait, (int)h2b_n, (int)H2B_N, (int)h2b_done, (int)h2b_rows, (int)h2b_skip);
+        hv2_chg = 0; hv2_tk = 0;
         n += snprintf(b + n, sz - n, " | mi %d/%d | EDMAC0 adr %x EDMAC5 adr %x | vel (+0x10) W ch 0-6, 0x10-0x16:", (int)i1, (int)j1, (unsigned)MEM(0xC0F04008u), (unsigned)MEM(0xC0F04508u));
         for (uint32_t c = 0; c < 14u; c++) n += snprintf(b + n, sz - n, " %x", (unsigned)MEM(c < 7u ? 0xC0F04010u + c * 0x100u : 0xC0F26010u + (c - 7u) * 0x100u));   /* kanal platna = vel (H-1)<<16 | 2·W [E] */
         n += snprintf(b + n, sz - n, " | HDMI buf %x Y obraz %d pas %d sloupec %d\n", (unsigned)disp_hdmi, (int)h2_y(disp_hdmi, 960u, 300u), (int)h2_y(disp_hdmi, 960u, 900u), (int)h2_y(disp_hdmi, 60u, 540u));
@@ -15011,6 +15027,7 @@ static void ho1_tick(uint32_t now)   /* rl_task 10×/s */
     hp_tick();  /* HP1: radek te2 Canonu (pred ho_upd: bit 3 lvfix_ext) */
     ho_upd();   /* H1: konec REC / zastaveni LV ⇒ ucinne hradlo (odpojeni plati az pri zastavenem LV) */
     hp_log(now);
+    {   const uint32_t a = MEM(0xC0F04008u); if (a != hv2_prev) { hv2_prev = a; hv2_chg++; } hv2_tk++; }   /* HV2: konec EDMAC0 (platno) se meni = HDMI obraz zije */
     h2y_tick();   /* HV1: vystredeni platna HDMI (y az po cmd2 s pomery H2) */
     h2b_tick();   /* HV1: cerne pasy HDMI (H2) */
     if (now - ho1_s >= 1000u) {   /* 1×/s: ktere zapisovaci EDMAC se za 1 s pohnuly */
