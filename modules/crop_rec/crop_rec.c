@@ -2223,7 +2223,7 @@ static inline uint32_t reg_override_anamorph_fullres(uint32_t reg, uint32_t old_
  * 25: casovace NATIVNIHO Canon 1080p 25p — ROM tabulka casovani 0xFFEB5B26 (7 rezimu × radky: 0 = B, 3 = HEAD4, 6 = HEAD3) [K]: 25p B 2000 / HEAD4 0x527 / HEAD3 0x559;
  *     cteni tabulky overeno 24p: B 2275 / 0x527 / 0x55E = M0_0528011B 06.10. [M]. A 480 = 24e6 / (25 × 2000) (= crop_rec default_timerA[1], ML FPS override cesta).
  * 40: HFR1 beze zmeny (stary preset „mv1080p 40fps“: A 397 / B 1512, HEAD3 0x51D / HEAD4 0x4C3) — zapisy bit po bitu jako FX387. */
-typedef struct { int id, fps1k; const char * lbl; int a, b, h3, h4, h, r, dev; } cm_fr_t;
+typedef struct { int id, fps1k; const char * lbl; int a, b, h3, h4, h, r, dev, cp7, h7; } cm_fr_t;   /* cp7/h7: puvodni preset v Canon 720p (crop_presets_5d3[cp7], zaznam 1920 x h7) */
 /* HFR60 (02.11.2026, memory research_2026_11_02_hfr60/SYNTEZA.md, /ml_5d/analysis_hfr60): 45 / 48 / 50 / 59.94 v Canon 1080p = KRATSI CTENI (r = 6804 hi)
  * + koherentni ZMENSENA sada developu (dev = vyska developu) — r 0 / dev 0 = nativni geometrie (radky 23.976 / 25 / 40 beze zmeny).
  * Vztahy (vse mereno na nativu / FIRE, zadny tip): SSLT = dev + 6 (32 × k, B1510), 08184 = SSLT + 37 (FX50), HEAD4 = 08184 + 2 (B1502),
@@ -2234,18 +2234,18 @@ static const cm_fr_t cm_frt[] = {
     { 0, 23976, "23.976",   0,    0,     0,     0, 1280,     0,    0 },   /* nativ Canon 1080p 23.976 (crop_rec OFF) */
     { 2, 25000, "25",     480, 2000, 0x559, 0x527, 1280,     0,    0 },   /* FPS1: casovace nativniho Canon 25p */
     { 1, 39982, "40",     397, 1512, 0x51D, 0x4C3, 1280,     0,    0 },   /* HFR1 (fps_get_current_x1000 = 39982) */
-    { 3, 45000, "45",     401, 1330, 0x467, 0x427, 1080, 0x472, 1018 },   /* HFR60: 08184 0x425, SSLT 1024, LCD 720×381 [E], mlv_lite 16:9 */
-    { 4, 48000, "48",     400, 1250, 0x417, 0x3E7, 1024, 0x41D,  954 },   /* HFR60: 08184 0x3E5, SSLT  960, LCD 720×357 [E], 1.85:1 ⇒ clamp 1024 */
-    { 5, 50000, "50",     400, 1200, 0x3E5, 0x3A7,  960, 0x3F0,  890 },   /* HFR60: 08184 0x3A5, SSLT  896, LCD 720×333 [E], 2:1 */
-    { 6, 59940, "59.94",  400, 1001, 0x31E, 0x2E7,  768, 0x329,  698 },   /* HFR60: 08184 0x2E5, SSLT  704, LCD 720×261 [E], 2.50:1 */
+    { 3, 45000, "45",     401, 1330, 0x467, 0x427, 1080, 0x472, 1018, 6, 1080 },   /* HFR60: 08184 0x425, SSLT 1024, LCD 720×381 [E], mlv_lite 16:9 */
+    { 4, 48000, "48",     400, 1250, 0x417, 0x3E7, 1024, 0x41D,  954, 7, 1040 },   /* HFR60: 08184 0x3E5, SSLT  960, LCD 720×357 [E], 1.85:1 ⇒ clamp 1024 */
+    { 5, 50000, "50",     400, 1200, 0x3E5, 0x3A7,  960, 0x3F0,  890, 8,  960 },   /* HFR60: 08184 0x3A5, SSLT  896, LCD 720×333 [E], 2:1 */
+    { 6, 59940, "59.94",  400, 1001, 0x31E, 0x2E7,  768, 0x329,  698, 9,  800 },   /* HFR60: 08184 0x2E5, SSLT  704, LCD 720×261 [E], 2.50:1 */
 };
 #define CM_FR_P84(r) ((uint32_t)(r)->dev + 6u + 37u)   /* 08184 radku HFR60 (SSLT + 37) */
 #define CM_FR_N  ((int)(sizeof(cm_frt) / sizeof(cm_frt[0])))
 #define CM_FR_40 2   /* radek 40p = stary preset Presets „mv1080p 40fps“ (cm_mode 0) a pojistka (nikdy radek s a = 0 do haku) */
-/* v1.0: menu i config jen prvni CM_FR_UI radky (23.976, 25). 40 / 45–59.94 schovane — TEST_V10 B 04.11.2026 [M]: 40p 88× Compression error -3
- * (ch4 nedobehl pred STOP u 167/419 sn.), 45+ brana T2 nespustila. Tabulka + lvtest T2 „3x3 HFR“ (cm_play_fr) zustavaji pro v1.1
- * (memory project_TODO_v11_zvuk_sync_a_HFR_2026_11_04). */
-#define CM_FR_UI 2
+/* v1.0 (user 04.11.2026: „schovat jen nove polozky, v Crop mood portnout vse ze stareho menu“): radky 45 / 48 / 50 / 59.94 z configu = PUVODNI presety
+ * 3x3_1X_45p..60p (crop_presets_5d3[cp7], Canon 1280x720 50/60, zaznam 1920 x h7 = max_resolutions 50/60p); nova cesta HFR60 v Canon 1080p (dev) jen pro
+ * lvtest T2 „3x3 HFR“ (cm_play_fr) — TEST_V10 B [M]: 40p 88× Compression error -3 (ch4 nedobehl 167/419 sn.), 45+ brana nespustila (memory
+ * project_test_TEST_V10_cast_B_2026_11_04). 40 = puvodni „mv1080p 40fps“ zustava (zname: chyby komprese za REC). */
 static const cm_fr_t * volatile cm_fr_run = &cm_frt[CM_FR_40];   /* radek bezici v presetu 14 — zachyti update_patch_body pri aplikaci */
 static volatile int cm_fr_latch_n = 0;                           /* FPS1: pocet zachyceni (log) */
 /* HFR60: export (weak) pro lvfix — bezici radek se zmensenou sadou (dev << 16 | r6804hi), 0 = zadny. Nastavuje update_patch() spolu s presetem
@@ -3185,15 +3185,15 @@ static int p25_code(int mode, int p11) { return (cm_25p && !cm_fps_off() && !cm_
 #define CM_HFR_IDX   14      /* crop_presets_5d3[14] = CROP_PRESET_mv1080_mv720p (poradi tabulky se nemeni — indexy 1/3/5 cte lvfix/lvplay) */
 static int cm_hfr_off(void) { return is_movie_mode() && (video_mode_fps != 24 || video_mode_resolution != 0); }
 static int cm_fr_row(int id) { for (int i = 0; i < CM_FR_N; i++) if (cm_frt[i].id == id) return i; return 0; }   /* neznamy id (cfg z novejsiho buildu) ⇒ 23.976 */
-static int cm_fr_uirow(void) { const int k = cm_fr_row(cm_hfr); return k < CM_FR_UI ? k : 0; }   /* v1.0: config 40p / HFR z drivejsiho buildu ⇒ 23.976 */
-static const cm_fr_t * cm_fr_cfg(void) { return &cm_frt[cm_mode == 2 ? cm_fr_uirow() : CM_FR_40]; }   /* volba: Crop mood 3x3 = volba; stare Presets (index 14) = 40p */
+static const cm_fr_t * cm_fr_cfg(void) { return &cm_frt[cm_mode == 2 ? cm_fr_row(cm_hfr) : CM_FR_40]; }   /* volba: Crop mood 3x3 = volba; stare Presets (index 14) = 40p */
+static int cm_fr_720(const cm_fr_t * r) { return r->cp7 && is_720p() && (video_mode_fps == 50 || video_mode_fps == 60); }   /* v1.0: puvodni 720p preset radku pobezi */
 #define CM_T2FR (cm_play_ovr == 2 && cm_play_cfg && cm_play_fr >= 0)   /* HFR60: T2 prepis 3x3 s radkem Frame rate */
 static const cm_fr_t * cm_fr_req(void) { return CM_T2FR ? &cm_frt[cm_fr_row(cm_play_fr)] : cm_fr_cfg(); }   /* cil (HFR60: + T2 prepis; bez nej = cm_fr_cfg jako driv) */
 /* HFR60: radek se zmensenou sadou (dev) jen kdyz ji lvfix umi pripravit (LV fix ON, bez HDMI — te2 jen pro LCD) a bez Dual ISO (Timer B ≡ 3 mod 4 by posunul
  * okno, dual ISO v HFR vyrazeno); jinak nativ 23.976 + varovani v menu. Radky bez dev beze zmeny. */
 extern volatile uint32_t __attribute__((weak)) lvfix_hfr_ok;
 static int cm_fr_ok(const cm_fr_t * r) { return !r->dev || (&lvfix_hfr_ok && lvfix_hfr_ok && !dual_iso_is_enabled()); }
-static int cm_33h(void) { const int h = cm_fr_req()->h; return (cm_p33 == 1 && h > 1080) ? 1080 : h; }   /* P33: vyska zaznamu 3x3 */
+static int cm_33h(void) { const cm_fr_t * r = cm_fr_req(); const int h = (r->cp7 && !CM_T2FR) ? r->h7 : r->h; return (cm_p33 == 1 && h > 1080) ? 1080 : h; }   /* P33: vyska zaznamu 3x3 */
 static const char * cm_33ar(void) { return cm_p33 == 1 ? "16:9" : "3:2"; }
 /* C169 (02.11., user test FX473: „orez spravny, ne simulovany“): export (weak) pro lvfix — Crop mood 3x3 16:9 s radkem bez dev (23.976 / 25 / 40) ⇒ lvfix
  * orizne nahled na radky zaznamu (memory research_2026_11_02_3x3crop/R1_SYNTEZA.md); bez lvfix (LV fix OFF, HDMI / AV) Canon pruhy jen podle ui.cbars.
@@ -3202,7 +3202,8 @@ static volatile int cm_play_169 = 0;   /* C169: prepis prehravace 3x3 S orezem 1
 static int cm_c169_row(const cm_fr_t * r) { return !r->dev && r->fps1k <= 25000; }   /* FX474 [M]: 40p s orezem ⇒ zasek ch5 po REC (2× LAD) ⇒ jen 23.976 / 25 */
 int crop_mood_c169(void) { return cm_play_ovr ? (cm_play_ovr == 2 && cm_play_169) : (cm_mode == 2 && cm_p33 == 1 && cm_c169_row(cm_fr_req())); }   /* prehravac vzdy 24p */
 static int cm_c169_cfg(void) { return cm_mode == 2 && cm_p33 == 1 && cm_c169_row(cm_fr_cfg()); }   /* C169 podle konfigurace (bez prepisu prehravace) — dotaz PX5 na navrat */
-static int cm_3x3_idx(void) { const cm_fr_t * r = cm_fr_cfg(); return (cm_mode == 2 && r->a && !cm_hfr_off() && cm_fr_ok(r)) ? CM_HFR_IDX : 0; }   /* preset 3x3 z configu (bez prepisu prehravace) */
+static int cm_3x3_idx(void) { const cm_fr_t * r = cm_fr_cfg(); if (cm_mode != 2) return 0; if (r->cp7) return cm_fr_720(r) ? r->cp7 : 0;   /* v1.0: 45–59.94 = puvodni 720p preset, HFR60 z configu ne */
+    return (r->a && !cm_hfr_off()) ? CM_HFR_IDX : 0; }   /* preset 3x3 z configu (bez prepisu prehravace) */
 static int cm_3x3_t2idx(void) { const cm_fr_t * r = cm_fr_req(); return (r->a && !cm_hfr_off() && cm_fr_ok(r)) ? CM_HFR_IDX : 0; }   /* HFR60: preset T2 prepisu 3x3 s radkem */
 /* export (weak) pro lvfix (SK_MODE, KONFIG, LVR) a lvplay (lv_mode_of). cfg 0 = fps×1000 radku, na ktery crop_rec cili (preset 14 vybran; 0 = nativ / fps Canonu);
  * 1 = id volby v menu (crop.cm_hfr); 2 = A << 16 | B a 3 = HEAD3 << 16 | HEAD4 radku, ktery v presetu 14 BEZI (0 = preset 14 neaktivni); 4 = pocet zachyceni radku. */
@@ -3521,6 +3522,12 @@ static MENU_UPDATE_FUNC(cm_main_update)
         int f = fps_get_current_x1000();
         MENU_SET_ENABLED(1);
         const cm_fr_t * r = cm_fr_req();   /* FPS1 */
+        if (r->cp7 && !CM_T2FR) {   /* v1.0: puvodni 720p preset */
+            MENU_SET_VALUE("720p %sfps 3x3", r->lbl);
+            MENU_SET_HELP("1920x%d · %d.%03d fps · original crop_rec preset · Canon 1280x720 50/60 fps", r->h7, r->fps1k / 1000, r->fps1k % 1000);
+            if (!cm_fr_720(r)) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "%s fps needs Canon movie mode 1280x720 50/60 fps - now native Canon video.", r->lbl);
+            return;
+        }
         if (r->a) {   /* HFR1 / FPS1: radek s vlastnimi casovaci */
             if (cm_p33 == 1) MENU_SET_VALUE("1080p 16:9 %sfps", r->lbl); else MENU_SET_VALUE("1080p %sfps 3x3", r->lbl);   /* UI2 (user 01.11.: v Crop mood stale 3:2) */
             MENU_SET_HELP("1920x%d · %s · %d.%03d fps · Canon 1080p 23.976 + own sensor timers", cm_33h(), cm_33ar(), r->fps1k / 1000, r->fps1k % 1000);
@@ -3732,9 +3739,9 @@ static MENU_SELECT_FUNC(cm_fps_select)
     }
     if (cm_mode == 1 || cm_mode == 3) { if (cm_25p_ok(cm_mode)) p25_select(); return; }   /* P25 */
     if (cm_mode != 2) return;
-    int k = cm_fr_uirow() + (delta < 0 ? -1 : 1);
-    while (k < 0) k += CM_FR_UI;
-    while (k >= CM_FR_UI) k -= CM_FR_UI;
+    int k = cm_fr_row(cm_hfr) + (delta < 0 ? -1 : 1);
+    while (k < 0) k += CM_FR_N;
+    while (k >= CM_FR_N) k -= CM_FR_N;
     cm_hfr = cm_frt[k].id; cm_ui_fps = k;
     cm_sync();
 }
@@ -3743,17 +3750,21 @@ static MENU_UPDATE_FUNC(cm_fps_update)
     if (cm_ogc()) { cm_og_fps_update(entry, info); return; }   /* OG3 */
     if (cm_mode == 1 || cm_mode == 3) { p25_update(entry, info); return; }   /* P25 */
     if (cm_mode == 2) {
-        for (int i = 0; i < CM_FR_UI; i++) cm_fpsch[i] = cm_frt[i].lbl;
-        const int k = cm_fr_uirow(); const cm_fr_t * r = &cm_frt[k];
+        for (int i = 0; i < CM_FR_N; i++) cm_fpsch[i] = cm_frt[i].lbl;
+        const int k = cm_fr_row(cm_hfr); const cm_fr_t * r = &cm_frt[k];
         cm_ui_fps = k;
-        entry->max = CM_FR_UI - 1; entry->choices = cm_fpsch; cm_pick2(entry, info, &cm_ui_fps);
+        entry->max = CM_FR_N - 1; entry->choices = cm_fpsch; cm_pick2(entry, info, &cm_ui_fps);
         MENU_SET_VALUE("%s", r->lbl);
         if (cm_change_pending()) MENU_SET_RINFO("on LV restart"); else MENU_SET_RINFO("%d.%03d", r->fps1k / 1000, r->fps1k % 1000);
-        if (r->dev) MENU_SET_HELP("%s fps (%d.%03d): 1920x%d, shorter 3x3 readout (upper part of the frame), own preview. Test.", r->lbl, r->fps1k / 1000, r->fps1k % 1000, r->h);   /* HFR60 */
-        else if (r->a) MENU_SET_HELP("%s fps (%d.%03d): same 1920x%d frame, own sensor timers. Canon preview as usual.", r->lbl, r->fps1k / 1000, r->fps1k % 1000, r->h);
+        if (r->cp7) {   /* v1.0: puvodni 720p preset */
+            MENU_SET_HELP("%s fps (%d.%03d): original crop_rec 3x3 preset, 1920x%d, Canon movie mode 1280x720 50/60 fps, Canon preview.", r->lbl, r->fps1k / 1000, r->fps1k % 1000, r->h7);
+            if (!cm_fr_720(r)) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "%s fps needs Canon movie mode 1280x720 50/60 fps - now native Canon video.", r->lbl);
+            return;
+        }
+        if (r->a) MENU_SET_HELP("%s fps (%d.%03d): same 1920x%d frame, own sensor timers. Canon preview as usual.", r->lbl, r->fps1k / 1000, r->fps1k % 1000, r->h);
         else MENU_SET_HELP("23.976 fps: native Canon 1080p (no crop_rec).");
         if (cm_hfr_off()) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Frame rates need Canon movie mode 1920x1080 23.976 fps - now native Canon video.");
-        else if (!cm_fr_ok(r)) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "%s fps needs LV fix ON, no HDMI and Dual ISO OFF - now native 23.976.", r->lbl);   /* HFR60 */
+        else if (r->id == 1) MENU_SET_WARNING(MENU_WARN_ADVICE, "40 fps: original crop_rec preset - recording may show compression errors.");   /* TEST_V10 B [M] */
         return;
     }
     entry->max = 0; entry->choices = 0; entry->priv = &cm_fps;   /* HFR1: zpet jako pred 3x3 (jedina volba) */
@@ -4712,12 +4723,12 @@ int crop_qm_fps(int i, int k)
     if (p < 0) return cm_og_fps1k(m == 3 ? 1 : 2);
     return (k == 1 && n > 1) ? 25000 : 23976;
 }
-int crop_qm_fpscur(int i)   /* volba, kterou da config pro radek i (0 / 1) */
+int crop_qm_fpscur(int i)   /* volba, kterou da config pro radek i (0 / 1); -1 = jina (3x3 40 / 45–59.94 z menu) */
 {
     int m, p;
     if (!cm_qm_at(i, &m, &p)) return -1;
     if (p < 0) return 0;
-    if (m == 2) return cm_fr_uirow();   /* v1.0: radek 0 = 23.976, 1 = 25 (= volba QM) */
+    if (m == 2) return cm_hfr == 0 ? 0 : cm_hfr == 2 ? 1 : -1;
     return (cm_25p && p25_cap(m, p)) ? 1 : 0;
 }
 int crop_qm_set2(int i, int k)   /* radek i + Frame rate volba k (-1 = config beze zmeny) jednim restartem LV; config jako menu (cm_25p / cm_hfr), navrat jako crop_qm_set */
