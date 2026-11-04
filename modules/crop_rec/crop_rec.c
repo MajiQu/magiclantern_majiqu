@@ -2242,6 +2242,10 @@ static const cm_fr_t cm_frt[] = {
 #define CM_FR_P84(r) ((uint32_t)(r)->dev + 6u + 37u)   /* 08184 radku HFR60 (SSLT + 37) */
 #define CM_FR_N  ((int)(sizeof(cm_frt) / sizeof(cm_frt[0])))
 #define CM_FR_40 2   /* radek 40p = stary preset Presets „mv1080p 40fps“ (cm_mode 0) a pojistka (nikdy radek s a = 0 do haku) */
+/* v1.0: menu i config jen prvni CM_FR_UI radky (23.976, 25). 40 / 45–59.94 schovane — TEST_V10 B 04.11.2026 [M]: 40p 88× Compression error -3
+ * (ch4 nedobehl pred STOP u 167/419 sn.), 45+ brana T2 nespustila. Tabulka + lvtest T2 „3x3 HFR“ (cm_play_fr) zustavaji pro v1.1
+ * (memory project_TODO_v11_zvuk_sync_a_HFR_2026_11_04). */
+#define CM_FR_UI 2
 static const cm_fr_t * volatile cm_fr_run = &cm_frt[CM_FR_40];   /* radek bezici v presetu 14 — zachyti update_patch_body pri aplikaci */
 static volatile int cm_fr_latch_n = 0;                           /* FPS1: pocet zachyceni (log) */
 /* HFR60: export (weak) pro lvfix — bezici radek se zmensenou sadou (dev << 16 | r6804hi), 0 = zadny. Nastavuje update_patch() spolu s presetem
@@ -3181,7 +3185,8 @@ static int p25_code(int mode, int p11) { return (cm_25p && !cm_fps_off() && !cm_
 #define CM_HFR_IDX   14      /* crop_presets_5d3[14] = CROP_PRESET_mv1080_mv720p (poradi tabulky se nemeni — indexy 1/3/5 cte lvfix/lvplay) */
 static int cm_hfr_off(void) { return is_movie_mode() && (video_mode_fps != 24 || video_mode_resolution != 0); }
 static int cm_fr_row(int id) { for (int i = 0; i < CM_FR_N; i++) if (cm_frt[i].id == id) return i; return 0; }   /* neznamy id (cfg z novejsiho buildu) ⇒ 23.976 */
-static const cm_fr_t * cm_fr_cfg(void) { return &cm_frt[cm_mode == 2 ? cm_fr_row(cm_hfr) : CM_FR_40]; }   /* volba: Crop mood 3x3 = volba; stare Presets (index 14) = 40p */
+static int cm_fr_uirow(void) { const int k = cm_fr_row(cm_hfr); return k < CM_FR_UI ? k : 0; }   /* v1.0: config 40p / HFR z drivejsiho buildu ⇒ 23.976 */
+static const cm_fr_t * cm_fr_cfg(void) { return &cm_frt[cm_mode == 2 ? cm_fr_uirow() : CM_FR_40]; }   /* volba: Crop mood 3x3 = volba; stare Presets (index 14) = 40p */
 #define CM_T2FR (cm_play_ovr == 2 && cm_play_cfg && cm_play_fr >= 0)   /* HFR60: T2 prepis 3x3 s radkem Frame rate */
 static const cm_fr_t * cm_fr_req(void) { return CM_T2FR ? &cm_frt[cm_fr_row(cm_play_fr)] : cm_fr_cfg(); }   /* cil (HFR60: + T2 prepis; bez nej = cm_fr_cfg jako driv) */
 /* HFR60: radek se zmensenou sadou (dev) jen kdyz ji lvfix umi pripravit (LV fix ON, bez HDMI — te2 jen pro LCD) a bez Dual ISO (Timer B ≡ 3 mod 4 by posunul
@@ -3727,9 +3732,9 @@ static MENU_SELECT_FUNC(cm_fps_select)
     }
     if (cm_mode == 1 || cm_mode == 3) { if (cm_25p_ok(cm_mode)) p25_select(); return; }   /* P25 */
     if (cm_mode != 2) return;
-    int k = cm_fr_row(cm_hfr) + (delta < 0 ? -1 : 1);
-    while (k < 0) k += CM_FR_N;
-    while (k >= CM_FR_N) k -= CM_FR_N;
+    int k = cm_fr_uirow() + (delta < 0 ? -1 : 1);
+    while (k < 0) k += CM_FR_UI;
+    while (k >= CM_FR_UI) k -= CM_FR_UI;
     cm_hfr = cm_frt[k].id; cm_ui_fps = k;
     cm_sync();
 }
@@ -3738,10 +3743,10 @@ static MENU_UPDATE_FUNC(cm_fps_update)
     if (cm_ogc()) { cm_og_fps_update(entry, info); return; }   /* OG3 */
     if (cm_mode == 1 || cm_mode == 3) { p25_update(entry, info); return; }   /* P25 */
     if (cm_mode == 2) {
-        for (int i = 0; i < CM_FR_N; i++) cm_fpsch[i] = cm_frt[i].lbl;
-        const int k = cm_fr_row(cm_hfr); const cm_fr_t * r = &cm_frt[k];
+        for (int i = 0; i < CM_FR_UI; i++) cm_fpsch[i] = cm_frt[i].lbl;
+        const int k = cm_fr_uirow(); const cm_fr_t * r = &cm_frt[k];
         cm_ui_fps = k;
-        entry->max = CM_FR_N - 1; entry->choices = cm_fpsch; cm_pick2(entry, info, &cm_ui_fps);
+        entry->max = CM_FR_UI - 1; entry->choices = cm_fpsch; cm_pick2(entry, info, &cm_ui_fps);
         MENU_SET_VALUE("%s", r->lbl);
         if (cm_change_pending()) MENU_SET_RINFO("on LV restart"); else MENU_SET_RINFO("%d.%03d", r->fps1k / 1000, r->fps1k % 1000);
         if (r->dev) MENU_SET_HELP("%s fps (%d.%03d): 1920x%d, shorter 3x3 readout (upper part of the frame), own preview. Test.", r->lbl, r->fps1k / 1000, r->fps1k % 1000, r->h);   /* HFR60 */
@@ -4707,12 +4712,12 @@ int crop_qm_fps(int i, int k)
     if (p < 0) return cm_og_fps1k(m == 3 ? 1 : 2);
     return (k == 1 && n > 1) ? 25000 : 23976;
 }
-int crop_qm_fpscur(int i)   /* volba, kterou da config pro radek i (0 / 1); -1 = jina (3x3 40p / HFR TEST z menu) */
+int crop_qm_fpscur(int i)   /* volba, kterou da config pro radek i (0 / 1) */
 {
     int m, p;
     if (!cm_qm_at(i, &m, &p)) return -1;
     if (p < 0) return 0;
-    if (m == 2) return cm_hfr == 0 ? 0 : cm_hfr == 2 ? 1 : -1;
+    if (m == 2) return cm_fr_uirow();   /* v1.0: radek 0 = 23.976, 1 = 25 (= volba QM) */
     return (cm_25p && p25_cap(m, p)) ? 1 : 0;
 }
 int crop_qm_set2(int i, int k)   /* radek i + Frame rate volba k (-1 = config beze zmeny) jednim restartem LV; config jako menu (cm_25p / cm_hfr), navrat jako crop_qm_set */
