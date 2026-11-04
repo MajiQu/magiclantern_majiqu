@@ -2269,6 +2269,19 @@ unsigned int raw_rec_polling_cbr(unsigned int unused)
     current_state ^= (video_mode_fps << 16);
     current_state ^= (video_mode_crop << 24);
 
+    /* OG1z (04.11.2026, TEST_V10 C2 + E0 [M]): po odchodu z rezimu s RAW > vychozi (5.8K / 5.7K 1.53) jadro vrati velky RAW buffer do SRM
+     * (raw.c „back to default“), ale suite mlv_lite zustane z doby rezimu (C2: 1x3 2.46 po 5.7K 1.53 jen SRM 39 MB ⇒ buffer full po 24 s;
+     * po cistem startu SRM 117 MB ⇒ 60 s bez preteceni). Odchod (ustaleny 1 s) = zmena stavu ⇒ realokace jako pri zmene rezimu Canonu.
+     * Vstup do rezimu beze zmeny (resi og1_tick). Bit 3 v MEM1 „bity stavu posledni“. */
+    {
+        static int og_st = 0, og_left = 0; static uint32_t og_t = 0;
+        const int n = og1_need() ? 1 : 0;
+        if (n == og_st) og_t = 0;
+        else if (!og_t) og_t = (uint32_t)get_ms_clock() | 1;
+        else if ((int32_t)((uint32_t)get_ms_clock() - og_t) >= 1000) { if (og_st && !n) og_left ^= 1; og_st = n; og_t = 0; }
+        current_state ^= (og_left << 3);
+    }
+
     if (current_state != prev_state)
     {
         realloc = 1;
