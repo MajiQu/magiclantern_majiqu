@@ -337,7 +337,8 @@ static void x5bb_tick(uint32_t now)
 static void x5_te2_tick(void)
 {
     uint32_t want = x5t_w, wrec = x5t_rec;
-    if (!RECORDING) want = (&crop_preset_index && (crop_preset_index == 3 || crop_preset_index == 5) && &crop_x5_w_req && x5w_find((uint32_t)crop_x5_w_req)) ? (uint32_t)crop_x5_w_req : 0u;   /* CZ1: + 3.5K (sada 1795) */
+    if (!RECORDING) want = (&crop_preset_index && (crop_preset_index == 3 || crop_preset_index == 5) && &crop_x5_w_req && x5w_find((uint32_t)crop_x5_w_req)
+                            && lvfix_out_lcd() == 1) ? (uint32_t)crop_x5_w_req : 0u;   /* CZ1: + 3.5K (sada 1795); HP1: jen na overenem LCD (jinak radky nativ = Centre) */
     if (!RECORDING) wrec = (want && &crop_x5_rec_req) ? (uint32_t)crop_x5_rec_req : 0u;   /* FX193: geometrie zaznamu (te2 orez) */
     if (want == x5t_w && wrec == x5t_rec) return;
     if (x5t_w) {   /* navrat (okno histogramu vrati x5_hist_tick) */
@@ -347,8 +348,8 @@ static void x5_te2_tick(void)
         x5ta_restore();   /* X5T13: odchod z T-A (EEKO tabulku cte jen cmd2 = priprava cesty pres ssd hak ⇒ za behu neskodne) */
     }
     if (!want) return;
-    for (uint32_t ii = 0; ii < 7u; ii++)   /* R1: jen tabulka te2 (i < 7, j < 5); ii 7 = sousedni tabulka (shoda klice tam neni, eeko_main.bin) */
-        for (uint32_t jj = 0; jj < 5u; jj++) {
+    for (uint32_t ii = 0; ii < 7u; ii++) {   /* R1: jen tabulka te2 (i < 7, j < 5); ii 7 = sousedni tabulka (shoda klice tam neni, eeko_main.bin) */
+            const uint32_t jj = TE2_ZOOM_LCD_J;   /* HP1: jen sloupec LCD lupy; klic 1152/768 maji i HDMI/AV radky (5,1..3) — LCD platno v nich = zapis mimo buffer [E] */
             uint32_t rw = (TE2R_BASE + ii * 0x488u + jj * 0xE8u) | 0x40000000u;   /* necachovany alias (FX41) */
             if (MEM(rw) != 1152u || MEM(rw + 0x08u) != 768u || MEM(rw + 0x28u) != 1152u || MEM(rw + 0x2Cu) != 768u
                 || MEM(rw + 0x38u) != 5u || MEM(rw + 0x3Cu) != 8u || MEM(rw + 0x40u) != 5u || MEM(rw + 0x44u) != 8u || x5t_n >= X5T_N) continue;
