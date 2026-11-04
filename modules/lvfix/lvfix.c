@@ -14937,7 +14937,9 @@ static void hp_tick(void)   /* HP1: rl_task 10×/s — HPD vzdy; radek te2 EEKO 
     if (hp_ext != x0 || hp_lcd != l0) hp_logq = 1;
 }
 /* HP1 export (crop_rec): 1 = overene LCD, 0 = externi vystup, -1 = zatim neovereno (po zapnuti pred 1. ctenim x1, po udalosti vystupu) */
-int lvfix_out_lcd(void) { return (ho_ext || lvfix_ext || hp_ext || hp_phys()) ? 0 : hp_lcd ? 1 : -1; }   /* HPD cte zive (crop_rec init pred LV) */
+/* HP2 (FX486 [M]: start na LCD ⇒ LCD overeno az 4,8 s, FIRE se pri startu neozbrojil (armed 0, priprava bezi ve fazi x5 = radek (5,0) LCD neprokaze)
+ * ⇒ LVG reinit): LCD overi i cesta Evf OutputType 0 (0x5643C, platna zoom 0x56424) s HPD 0 — [M] 5111× 0 na LCD x1/x5/x10, na HDMI 3 (FX485/486). */
+int lvfix_out_lcd(void) { return (ho_ext || lvfix_ext || hp_ext || hp_phys()) ? 0 : (hp_lcd || hp_pdm() == 0u) ? 1 : -1; }   /* HPD a cesta zive (crop_rec init pred LV) */
 static void hp_log(uint32_t now)
 {
     static uint32_t nl = 0;
