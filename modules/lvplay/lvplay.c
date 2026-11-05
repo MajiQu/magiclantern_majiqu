@@ -261,6 +261,7 @@ extern volatile uint32_t __attribute__((weak)) crop_x5e_n;        /* crop_rec FX
 extern int __attribute__((weak)) lvfix_fire_run_ok(int n);        /* lvfix FX298: FIRE nabity + posledni n snimku developu plnych v rade */
 extern volatile uint32_t __attribute__((weak)) lvfix_ext;         /* lvfix HDMI H1: != 0 ⇒ externi vystup; bit 0 HDMI, 1 AV, 2 ML ext_monitor_hdmi, 3 cesta EEKO, 4 HPD HDMI, 5 HPD AV */
 extern volatile uint32_t __attribute__((weak)) lvfix_h2;          /* lvfix H2: 1 = na HDMI bezi FIRE 1x3 (Crop mood → HDMI preview: Same as LCD / Fill width) */
+extern volatile uint32_t __attribute__((weak)) lvfix_x5h;         /* lvfix X5H: 1x1 Full (a1) smi na HDMI 1080 (Debug → 1x1 Full on HDMI, overeno, bez pojistky) */
 extern volatile uint32_t __attribute__((weak)) lvfix_raw_hold;    /* lvfix PH3: RAW vypnul prehravac (drzi REC/LV) ⇒ sada HDMI s topologii 3 smi zustat */
 #define PH_HOLD (&lvfix_raw_hold && lvfix_raw_hold)
 static void ph_hold(int on) { if (&lvfix_raw_hold) lvfix_raw_hold = on ? 1u : 0u; }
@@ -612,7 +613,7 @@ static volatile uint32_t __attribute__((used, section(".data"))) pl_p5rw = 1;
 static volatile uint32_t pl_p5_roff = 0, pl_p5_ron = 0;
 static volatile int pl_p5_lt = 0; static volatile uint32_t pl_p5_lt_t = 0;   /* posledni cil, do ktereho se prepnulo (pojistka: nepotvrzeny cil ⇒ ne znovu dokola, 20 s) */
 static int pl_p5_again(int t) { if (t && t == pl_p5_lt && (uint32_t)get_ms_clock() - pl_p5_lt_t < 20000u) { pl_p5_loop++; return 1; } return 0; }   /* prepnuti do 1x1 / restart sezeni kvuli cili / navraty z 1x1 prepisu / klip pusten bez ramecku mlv_lite */
-static int pl_p5_ok(void) { return pl_p5 && !pl_ext() && &crop_mood_play && &crop_mood_p11_find && &crop_mood_p11_now && &crop_mood_is11 && &crop_mood_p11_name && lf && lf->ver >= 8; }   /* PH1: na externim vystupu ne (crop_rec 1x1 ⇒ Centre, a1 nebezi) */
+static int pl_p5_ok(void) { return pl_p5 && (!pl_ext() || (pl_hd_ok() && &lvfix_x5h && lvfix_x5h)) && &crop_mood_play && &crop_mood_p11_find && &crop_mood_p11_now && &crop_mood_is11 && &crop_mood_p11_name && lf && lf->ver >= 8; }   /* PH1: na externim vystupu ne (crop_rec 1x1 ⇒ Centre, a1 nebezi); X5H: na HDMI 1080 s 1x1 Full (lvfix_x5h) ano */
 static int pl_p11_of(ser_mlv_t *m) { return (pl_p5_ok() && (pl_inf.vcls & 0x20u) && !pl_tall(m) && pl_inf.rw >= 3000u) ? crop_mood_p11_find((int)m->xr, (int)m->yr, (int)pl_inf.rw) : -1; }   /* po pl_head(m) */
 static int pl_tgt_of(ser_mlv_t *m) { const int k = pl_kind_of(m); if (k == LVM_13) return pl_geo_of(m) == 3 ? 3 : 1; if (k == LVM_NAT) return 2; const int i = pl_p11_of(m); return i >= 0 ? (4 | (i << 16)) : 0; }
 static int pl_tgt_now(uint32_t r6) { const int i = pl_p5_ok() ? crop_mood_p11_now() : -1; if (i >= 0) return 4 | (i << 16); const int c = lv_mode_of(r6); return c == LVM_13 ? (pl_p25x() ? 0x13 : pl_geo_now() == 3 ? 3 : pl_geo_now() ? 0x23 : 1) : c == LVM_NAT ? 2 : 0; }   /* 25x: 0x13 = 1x3 25p ⇒ zadny cil nesedi ⇒ prepnout; 13X: 0x23 = orez 1x3 ⇒ prepnout */

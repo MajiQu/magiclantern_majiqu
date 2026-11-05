@@ -2466,11 +2466,13 @@ extern volatile uint32_t __attribute__((weak)) lvfix_h2;     /* HDMI H2 (lvfix):
  * OVERENEM LCD — lvfix_out_lcd() = radek te2, ktery Canon prave pouziva (1 LCD, 0 externi, -1 neovereno: po zapnuti pred 1. ctenim x1, po udalosti vystupu).
  * Jinak Centre (nativni x5) — tataz koherentni sada jako lupa crop_zm. Bez lvfix (slaby symbol) jako driv. Volba (_req) zustava, prepocita ji cm_sync. */
 extern int __attribute__((weak)) lvfix_out_lcd(void);
+extern int __attribute__((weak)) lvfix_x5h_ok(uint32_t set, uint32_t rec);   /* X5H (lvfix, Debug → 1x1 Full on HDMI): sada smi na overenem HDMI 1080 (platno X5H-A) */
+static int cm_x5h(void) { return &lvfix_x5h_ok && crop_x5_w_req && lvfix_x5h_ok((uint32_t)crop_x5_w_req, (uint32_t)crop_x5_rec_req); }
 volatile int crop_hp_defer = 0, crop_hp_centre = 0;   /* HP1: citace (lvfix radek HP1) — vstup do x5 odlozen / sada → Centre */
 static int cm_x5_commit(void)
 {
     const int o = &lvfix_out_lcd ? lvfix_out_lcd() : 1;
-    const int ok = o > 0 && !(&lvfix_ext && lvfix_ext);
+    const int ok = (o > 0 && !(&lvfix_ext && lvfix_ext)) || cm_x5h();   /* X5H: + overene HDMI 1080 se sadou X5H */
     {   static int ref = 0; const int r = !ok && crop_x5_w_req; if (r && !ref) crop_hp_centre++; ref = r; }   /* epizody odmitnuti (ne kazdy polling) */
     crop_x5_w = ok ? crop_x5_w_req : 0; crop_x5_rec = ok ? crop_x5_rec_req : 0; crop_p25 = crop_p25_req; crop_czw = crop_czw_req;
     return o;
@@ -3272,7 +3274,8 @@ static void cm_sync(void)
         crop_x5_w_req = CM_11 ? (xo ? wt : (zm ? 0 : pw ? pw : wt)) : 0;   /* P5: + prepis 1x1 */
         crop_x5_rec_req = (crop_x5_w_req && !xo && CM_P11.x5w && !(CM_P11.w == 3264 && CM_P11.h == 1836 && crop_x5_w_req != 1643 && crop_x5_w_req != 1649)) ? ((CM_P11.w << 16) | CM_P11.h) : 0; }   /* FX311: + K9 */   /* FX237: K5 i 16:9 pres x5rc (LCD 31/56 ⇒ 405) */   /* FX193: orez nahledu = zaznam (3.3K 16:9 beze zmeny) */   /* FX161: + 1634/1635 (index 30/31, tester) */   /* FX160: + 1632 (index 29, tester) */   /* X5T1/X5T7/X5T8 */
     crop_czw_req = CM_11 ? CM_P11.czw : 0;   /* X0: varianta cteni CENTER_Z (UHD / 4K / 3K vys.) — i s HDMI (cteni a REC beze zmeny) */
-    if (&lvfix_ext && lvfix_ext) { crop_x5_w_req = 0; crop_x5_rec_req = 0; }   /* HDMI H1 (R10 A4): externi vystup ⇒ 1x1 nahled Centre = nativni x5 (jako Preview Centre / lupa crop_zm);
+    if (&lvfix_ext && lvfix_ext && crop_x5_w_req == 1649 && &lvfix_x5h_ok && lvfix_x5h_ok(1643u, (uint32_t)crop_x5_rec_req)) crop_x5_w_req = 1643;   /* X5H: K9 (V ×4,47 > Canon max) ⇒ na HDMI K5 (sada prehravace, LCD denne) */
+    if (&lvfix_ext && lvfix_ext && !cm_x5h()) { crop_x5_w_req = 0; crop_x5_rec_req = 0; }   /* HDMI H1 (R10 A4): externi vystup ⇒ 1x1 nahled Centre = nativni x5 (jako Preview Centre / lupa crop_zm); X5H: s pakou a sadou X5H Full;
                                                                              * sady X5T1/a1/O4 jsou jen pro LCD; rezim, cteni senzoru i REC beze zmeny */
     if (cm_play_ovr == 4) {   /* P5: prehravac 1x1 klipu = jeho preset (33K / CENTER_Z), Preview Full */
         crop_preset_index = CM_P11.cp; ratios = 0; set_25fps = 0; bitdepth = bitdepth_cfg; return;
@@ -3527,6 +3530,7 @@ static MENU_UPDATE_FUNC(cm_main_update)
     if (!cm_mode) { MENU_SET_VALUE("OFF"); MENU_SET_ENABLED(0); MENU_SET_HELP("OFF = native Canon video."); return; }   /* LEG1/LEG2 */
     if ((cm_mode == 1 || cm_mode == 3) && cm_fps_off()) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Needs Canon movie mode 1920x1080 23.976 fps - now native Canon video.");   /* REL1 B14 */
     if (cm_mode == 1 && &lvfix_h2 && lvfix_h2) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: same as LCD, recording OK.");   /* HDMI H2 (HV2: FX489 zivy [M]) */
+    else if (cm_mode == 3 && &lvfix_ext && lvfix_ext && cm_x5h()) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: 1x1 Full preview (TEST).");   /* X5H */
     else if ((cm_mode == 1 || cm_mode == 3) && &lvfix_ext && lvfix_ext) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: native preview, recording OK. Full preview on the camera LCD.");   /* HDMI H1 */
     if (cm_ogc()) { cm_og_main(entry, info); return; }   /* OG3 */
     /* podmenu jen pro rezim (jako EOSM); viditelnost Preset/Preview = cm_vis_sync (FX198) */

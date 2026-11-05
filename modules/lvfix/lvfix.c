@@ -13766,14 +13766,14 @@ static void r0_tick(uint32_t now)   /* rl_task 10×/s (a1a_tick) */
             static const uint16_t px[6][2] = { { 100, 100 }, { 360, 240 }, { 620, 380 }, { 200, 300 }, { 520, 150 }, { 360, 420 } };
             int bad = r0_blk_on ? 0 : 1;
             for (int i = 0; i < 6 && !bad; i++) if (bmp_getpixel(px[i][0], px[i][1]) != COLOR_BLACK) bad = 1;
-            if (bad) { bmp_fill(COLOR_BLACK, 0, 32, 720, 416); if (r0_blk_on) r0_blk_re++; r0_blk_on = 1u; r0_blk_n++;
+            if (bad) { if (bs_hd()) bmp_fill(COLOR_BLACK, BMP_W_MINUS, 32, BMP_TOTAL_WIDTH, 416); else bmp_fill(COLOR_BLACK, 0, 32, 720, 416); if (r0_blk_on) r0_blk_re++;   /* X5H: na HDMI cela sirka */ r0_blk_on = 1u; r0_blk_n++;
                 /* FX300 (user 22.10. „cerno je nepouzitelne“): 1× s krytem rict, co dela nahled za REC — text y 176..227 mimo kontrolni body (y 150 / 240) */
                 const uint32_t fc = FONT(FONT_MED, COLOR_WHITE, COLOR_BLACK) | FONT_ALIGN_CENTER;
                 bmp_printf(fc, 360, 176, r0_npcur == 2u ? "No preview while recording (2K 1:1)" : "No preview while recording (3.3K 16:9 Full)");
                 bmp_printf(fc, 360, 204, r0_npcur == 2u ? "Preview Full: live view while recording" : "Preview Centre: live view while recording"); }
         } else if (r0_blk_on && !RECORDING && !r0_hold) {
             const int take = (a1c_on && a1a_en && x5_full(x5_act()) && lv && !LV_PAUSED && !ps.on) ? 1 : 0;   /* FX299: a1c v temze ticku (x5at_tick: a1a_tick → a1c_tick) kryje dal */
-            if (take) r0_hand++; else if (!gui_menu_shown()) bmp_fill(COLOR_EMPTY, 0, 32, 720, 416);
+            if (take) r0_hand++; else if (!gui_menu_shown()) { if (bs_hd()) bmp_fill(COLOR_EMPTY, BMP_W_MINUS, 32, BMP_TOTAL_WIDTH, 416); else bmp_fill(COLOR_EMPTY, 0, 32, 720, 416); }   /* X5H */
             r0_blk_on = 0u;
         }
     }
@@ -13900,12 +13900,12 @@ static void a1c_tick(uint32_t now)
         if (bs_active) return;   /* boot screen kryje sam (bs_end prejde rovnou do cerne) */
         static const short px[4][2] = { { 4, 4 }, { 715, 475 }, { 360, 240 }, { 100, 300 } };
         int bad = 0; for (int k = 0; k < 4 && !bad; k++) if (bmp_getpixel(px[k][0], px[k][1]) != COLOR_BLACK) bad = 1;
-        if (bad) { BMP_LOCK( bmp_draw_to_idle(1); bmp_fill(COLOR_BLACK, 0, 0, 720, 480); bmp_idle_copy(1, 0); bmp_draw_to_idle(0); ) a1c_rd++; }   /* jako bs_draw: skryty buffer, pak najednou */
+        if (bad) { BMP_LOCK( bmp_draw_to_idle(1); bs_fill(COLOR_BLACK); bmp_idle_copy(1, bs_hd()); bmp_draw_to_idle(0); ) a1c_rd++; }   /* X5H: na HDMI cela BMP (bs_fill) */   /* jako bs_draw: skryty buffer, pak najednou */
         return;
     }
     if (a1c_t0) {   /* konec epizody (a1 zivy / strop / REC / prehravac / jiny rezim) ⇒ odkryt */
         a1c_last = now - a1c_t0; a1c_t0 = 0;
-        if (!bs_active && !ps.on && !ps.ui_lock && !RECORDING) { bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); bars_burst(now); }
+        if (!bs_active && !ps.on && !ps.ui_lock && !RECORDING) { bs_fill(COLOR_EMPTY); bars_burst(now); }   /* X5H: na HDMI cela BMP */
     }
 }
 /* 1 krok a1: zdroj = RAW v RAM pres HW cestu prehravace (TB), krok cteni step, r0 = posun zdroje v radcich RAW */
@@ -15955,6 +15955,10 @@ static const struct lvfix_dbg_item dbg_items[] = {
       &lvfix_arb, 1, 0, 0, DBG_GRP_TEST, 0, 0, 0 },
     { "Black bars fill",          "CPU writes black rows into display buffers every 2 s (heap test T2 = OFF).", 0,
       &bars_on_cfg, 1, 0, 0, DBG_GRP_TEST, 0, 0, 0 },
+    { "1x1 canvas test (LCD)",    "X5H step 1: 1x1 Full also writes the 1620 px HDMI canvas into the HD buffer. LCD image unchanged.", "Apply: Crop mood resolution away and back. OFF after power off.",
+      &x5h_cv, 1, 0, 0, DBG_GRP_TEST, 0, 0, 0 },   /* X5H krok 1 */
+    { "1x1 Full on HDMI (TEST)",  "X5H: 1x1 Full preview and the 1x1 player on an HDMI 1080 monitor instead of Centre.", "OFF after power off. K9 3.3K 16:9 Full uses K5 on HDMI; 2.5K / 2K Full stay Centre.",
+      &x5h_hdmi, 1, 0, 0, DBG_GRP_TEST, 0, 0, 0 },   /* X5H krok 2-4 */
     { "DMA guard",                "When LV ends, abort DMA channels still writing into LV memory (heap test T3).", 0,
       &dg_on, 1, 0, 0, DBG_GRP_TEST, 0, 0, hw_info },
     { "1x3 start delay",          "After power on, LiveView first runs natively; the 1x3 fix starts after this delay.", "Test against rare crashes right after power on.",
