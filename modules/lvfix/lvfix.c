@@ -12954,7 +12954,8 @@ static int hv3_set_row(void)
     const uint32_t mj = *(volatile uint32_t *)((0x01E8053Cu + 0x14u) | 0x40000000u), j = mj < 2u ? mj : 0u;   /* jako hv3_live_row */
     return h3_m[j] != 0xFFu ? (int)j : -1;
 }
-static volatile uint32_t hf2_tr = 0, hf2_src = 0;   /* HF2: tiky prechodu (sada zvolena, te2 jeste ne); zdroj posledniho obdelniku lvfix 0 zadny / 1 HV3 / 2 FX489 */
+/* HF2: tiky prechodu (sada zvolena, te2 jeste ne); zdroj posledniho obdelniku lvfix 0 zadny / 1 HV3 / 2 FX489; skryti default cropmarks na HDMI (stav / prepnuti) */
+static volatile uint32_t hf2_tr = 0, hf2_src = 0, hf2_hide = 0, hf2_hide_n = 0;
 #define HF2_RN 6u
 static int16_t hf2_r[HF2_RN][7]; static uint32_t hf2_rt[HF2_RN], hf2_rn = 0;   /* HF2 diag (hf2_tick): x1 x2 y1 y2 os.x0 os.x_ex zdroj|HF1<<4 */
 /* H2 na HDMI 1080 se zvolenou sadou HV3 (stejne podminky jako HDMI vetev lvfix_gd_rect) */
@@ -13207,7 +13208,7 @@ static void gd1_tick(uint32_t now)   /* rl_task (x5at_tick): vzorky 10×/s, 1 ra
                      (int)hf1_state, (int)hf1_on_n, kib_hdmi_full_on(), kib_hdmi_full_count(), os.x0, os.y0, os.x_ex, os.y_ex, (unsigned)kib_cropmarks_cfg(), kib_menu_hdmi_fit_count());
     if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
     /* KIB HF2 diag: prechod sady (tiky), zdroj obdelniku lvfix, posledni zmeny obdelniku jadra (t:x1..x2,y1..y2 os x0/w z zdroj+16·HF1) */
-    n += snprintf(b + n, sizeof(b) - n, " | HF2 prechod %d zdroj %d zmen %d:", (int)hf2_tr, (int)hf2_src, (int)hf2_rn);
+    n += snprintf(b + n, sizeof(b) - n, " | HF2 prechod %d zdroj %d skryto %d/%d zmen %d:", (int)hf2_tr, (int)hf2_src, (int)hf2_hide, (int)hf2_hide_n, (int)hf2_rn);
     for (uint32_t i = hf2_rn > HF2_RN ? hf2_rn - HF2_RN : 0u; i < hf2_rn && n < (int)sizeof(b) - 64; i++) { const uint32_t q = i % HF2_RN;
         n += snprintf(b + n, sizeof(b) - n, " %d:%d..%d,%d..%d os %d/%d z%d", (int)hf2_rt[q], (int)hf2_r[q][0], (int)hf2_r[q][1], (int)hf2_r[q][2], (int)hf2_r[q][3], (int)hf2_r[q][4], (int)hf2_r[q][5], (int)hf2_r[q][6]); }
     if (n > (int)sizeof(b) - 2) n = (int)sizeof(b) - 2;
@@ -15165,9 +15166,17 @@ static void hf1_tick(void)
 /* KIB HF2 diag (pasivni, jen RAM): posledni zmeny obdelniku cropmarks v JADRE (to, co ML opravdu kresli) + os + zdroj lvfix + HF1 ⇒ log GD1.
  * Odpovi, kde byl ramecek, kdyz ho user videl „vlevo nahore“ (FX489/FX491 [M user], z geometrie nevysvetleno). Po vypinaci nic (pravidlo 1). */
 extern WEAK_FUNC(ret_0) int get_movie_cropmarks_rect(int *x1, int *x2, int *y1, int *y2);
+extern WEAK_FUNC(ret_0) void kib_cropmarks_hide_set(int on);
+/* KIB HF2 (user 05.11. FX492: „anchor point do leveho horniho rohu … pokud bychom ho neumeli fixnout, tak dame pryc pri externim monitoru“):
+ * H2 na HDMI ma obdelnik zaznamu jen s USAZENOU sadou HV3/HV4 (te2 x/y = cil, tj. po cmd2 a h2y); behem prechodu orezu (stare platno, nove pole)
+ * a bez sady (FX489) jadro default cropmarks na HDMI NEKRESLI (Dim / Record frame / 0x80). Nativ a LCD beze zmeny (LCD: jadro hlida hdmi_code). */
 static void hf2_tick(uint32_t now)
 {
     if (fx_pwr_ev) return;
+    {   const int h2on = lvfix_h2 && lvfix_on && pset_armed && lv && lv_dispsize == 1 && hdmi_code >= 5 && h2_n;
+        const uint32_t hide = (h2on && hv3_live_row() < 0) ? 1u : 0u;
+        if (hide != hf2_hide) { hf2_hide = hide; hf2_hide_n++; }
+        kib_cropmarks_hide_set((int)hide); }   /* jadro meni jen pri zmene (crop_set_dirty) */
     int c[4] = { -1, -1, -1, -1 };
     if (!get_movie_cropmarks_rect(&c[0], &c[1], &c[2], &c[3])) c[0] = c[1] = c[2] = c[3] = -1;
     const int v[7] = { c[0], c[1], c[2], c[3], os.x0, os.x_ex, (int)hf2_src | (kib_hdmi_full_on() ? 16 : 0) };

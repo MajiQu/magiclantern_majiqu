@@ -41,6 +41,16 @@ void crop_set_dirty(int value)
     crop_dirty = MAX(crop_dirty, value);
 }
 
+/* KIB HF2 (user 05.11. FX491/FX492: na HDMI „vychyleny ramecek“ s kotvou vlevo nahore pri prepinani orezu; „pokud bychom ho neuměli fixnout,
+ * tak dáme pryč při externím monitoru“): na HDMI 1080 bez ZNAMEHO obdelniku zaznamu (lvfix: sada H2 se prave usazuje / FX489 bez sady) default
+ * cropmarks NIC nekresli — zadna plocha mimo (Dim/Black), zadny Record frame, zadny priznak 0x80 (zebry vsude); False color / black_bars_50D
+ * dostanou prazdny obdelnik. Nastavuje lvfix (rl_task, jen RAM). LCD (hdmi_code 0) beze zmeny. */
+static int kib_crop_hide = 0;
+static int kib_crop_hide_n = 0;
+void kib_cropmarks_hide_set(int on) { on = !!on; if (on != kib_crop_hide) { kib_crop_hide = on; kib_crop_hide_n++; crop_set_dirty(1); } }
+int kib_cropmarks_hide_count(void) { return kib_crop_hide_n; }
+static int kib_crop_hidden(void) { return hdmi_code >= 5 && kib_crop_hide; }
+
 static int is_valid_cropmark_filename(char* filename)
 {
     int n = strlen(filename);
@@ -407,7 +417,7 @@ cropmark_draw()
 
 end:
 
-    if (!should_use_default_cropmarks())
+    if (!should_use_default_cropmarks() && !kib_crop_hidden())   /* KIB HF2 */
     {
         /* bitmap cropmarks and overriden default cropmarks? show a simple rectangle */
         cropmarks_draw_frame();
@@ -433,9 +443,10 @@ static int cropmark_cache_get_signature()
         os.x0*811 + os.y0*467 + os.x_ex*571 + os.y_ex*487 +         /* force redraw when bitmap parameters changed */
         (is_movie_mode() ? 113 : 0) + video_mode_resolution * 8765 /* force redraw when video resolution changed, or when switching between video and photo mode */
         + cropmarks_outside * 7919                                  /* KIB UI1: prekreslit po zmene Outside frame */
-        + (hdmi_code >= 5 ? cropmarks_border * 6151 : 0);           /* KIB HF2 (user 05.11. FX491: Record frame OFF ⇒ sede cary „furt zustavaji“): volba
+        + (hdmi_code >= 5 ? cropmarks_border * 6151 : 0)            /* KIB HF2 (user 05.11. FX491: Record frame OFF ⇒ sede cary „furt zustavaji“): volba
                                                                      * Record frame chybela v podpisu ⇒ cache platna, kreslilo se ze stareho zrcadla. Zatim jen HDMI
                                                                      * (LCD bit-identicke); na LCD stejna chyba — odbrzdit bez brany je samostatne rozhodnuti. */
+        + kib_crop_hidden() * 3571;                                 /* KIB HF2: skryti na HDMI (obdelnik neznamy) ⇒ prekreslit */
     return sig;
 }
 
@@ -535,6 +546,7 @@ static void FAST default_movie_cropmarks()
     int crop_x = cropmarks_x;
     int crop_y = cropmarks_y;
     const int out_color = cropmarks_outside_color();   /* KIB UI2: jednou pred smyckou (eff vola canon_gui_front_buffer_disabled) */
+    const int hide = kib_crop_hidden();                 /* KIB HF2: HDMI bez znameho obdelniku ⇒ nic outside (stare pixely se smazou inkrementalne) */
     
     if(crop_x == -1 || crop_y == -1)
     {
@@ -566,7 +578,7 @@ static void FAST default_movie_cropmarks()
         {
             int newcolor = 0;
             int newcolor_with_flag = 0;
-            int outside = draw || (x < x1 || x > x2);
+            int outside = !hide && (draw || (x < x1 || x > x2));
             if (outside)
             {
                 /* default cropmarks are black (KIB UI1: Black / Dim / Clear, cropmarks_outside) */
@@ -631,6 +643,7 @@ void reset_movie_cropmarks()
  * 0 = neni nastaven (FC kresli jako ML pres cely obraz) */
 int get_movie_cropmarks_rect(int * x1, int * x2, int * y1, int * y2)
 {
+    if (kib_crop_hidden()) { *x1 = *x2 = os.x0; *y1 = *y2 = os.y0; return 1; }   /* KIB HF2: znamy, ale prazdny ⇒ FC nic, black_bars_50D nekresli pruhy */
     if (cropmarks_x == -1 || cropmarks_y == -1) return 0;
     *x1 = cropmarks_x >> 16; *x2 = cropmarks_x & 0xFFFF;
     *y1 = cropmarks_y >> 16; *y2 = cropmarks_y & 0xFFFF;
