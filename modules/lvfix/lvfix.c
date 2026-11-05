@@ -10430,10 +10430,14 @@ static void be_dump(void)
     for (uint32_t i = 0; i < be_n && i < BE_N && n < (int)sizeof(b) - 40; i++) n += snprintf(b + n, sizeof(b) - n, " %d:%s", (int)be_t[i], be_name[be_k[i]]);
     n += snprintf(b + n, sizeof(b) - n, "\n"); FIO_WriteFile(f, b, n); FIO_CloseFile(f);
 }
+/* KIB HF3 (user 05.11. FX493: „pri startu jsou na HDMI po stranach videt pozadi“): na HDMI 1080 je videt cela BMP 960x540 (×2) a izolace palety
+ * jadra kryje jen LCD ⇒ intro na externim vystupu pres celou BMP (fill + kopie cele BMP); texty na stredu BMP beze zmeny. LCD beze zmeny. */
+static int bs_hd(void) { return hdmi_code >= 5 || ext_monitor_hdmi; }
+static void bs_fill(int c) { if (bs_hd()) bmp_fill(c, BMP_W_MINUS, BMP_H_MINUS, BMP_TOTAL_WIDTH, BMP_TOTAL_HEIGHT); else bmp_fill(c, 0, 0, 720, 480); }
 static void bs_draw(uint32_t now)
 {
     if (gui_menu_shown() || FATAL_UP) return;   /* RC2: intro nesmi prekreslit fatalni hlasku */
-    BMP_LOCK( bmp_draw_to_idle(1); bmp_fill(COLOR_BLACK, 0, 0, 720, 480); bs_text(now); bmp_idle_copy(1, 0); bmp_draw_to_idle(0); )   /* PL45: jako EOS M slim — skryty buffer, pak cely najednou */
+    BMP_LOCK( bmp_draw_to_idle(1); bs_fill(COLOR_BLACK); bs_text(now); bmp_idle_copy(1, bs_hd()); bmp_draw_to_idle(0); )   /* PL45: jako EOS M slim — skryty buffer, pak cely najednou */
 }
 /* INTRO (TODO prod #14, user 22.10.): 1. faze = nazev vydani + verze, 2. faze = Special thanks (seznam schvaluje user).
  * Nacitani samo trva od nacteni modulu ~1,2 s (1x1, mimo FIRE) / ~2,2–3,2 s (1x3) ⇒ obrazovka drzi aspon INTRO_MIN_MS (0 = nikdy neprodluzovat);
@@ -10513,8 +10517,9 @@ static void bs_task(void *unused)   /* PL43: hlidac kazdych 25 ms — BMP vrstva
         if (!bmp_is_on()) { be_add(8); bmp_on(); bs_bmpon_n++; }
         boot_screen_keep();   /* KIB: Canon prepsal paletu ⇒ znovu kryci cerna (citac boot_screen_reiso) */
         int bad = 0; for (int k = 0; k < 8 && !bad; k++) if (bmp_getpixel(px[k][0], px[k][1]) != COLOR_BLACK) bad = 1;
+        if (!bad && bs_hd() && (bmp_getpixel(-100, 240) != COLOR_BLACK || bmp_getpixel(820, 240) != COLOR_BLACK)) bad = 1;   /* HF3: HDMI zjisten pozdeji / okraje prepsane */
         {   static int pl = -1, pp = -1; int l = lv ? 1 : 0, ps = LV_PAUSED ? 1 : 0; if (l != pl) { be_add(l ? 9 : 10); pl = l; } if (ps != pp) { if (pp >= 0) be_add(ps ? 11 : 12); pp = ps; } }
-        if (bs_closing) { static int cl = 0; if (!cl) { cl = 1; BMP_LOCK( bmp_draw_to_idle(1); bmp_fill(COLOR_BLACK, 0, 0, 720, 480); bmp_idle_copy(1, 0); bmp_draw_to_idle(0); ) } msleep(25); continue; }   /* PL49: cista cerna bez textu */
+        if (bs_closing) { static int cl = 0; if (!cl) { cl = 1; BMP_LOCK( bmp_draw_to_idle(1); bs_fill(COLOR_BLACK); bmp_idle_copy(1, bs_hd()); bmp_draw_to_idle(0); ) } msleep(25); continue; }   /* PL49: cista cerna bez textu */
         if (!intro_ph && (int32_t)(now - intro_t0) >= INTRO_THANKS_MS) { intro_ph = 1; intro_t2 = now; lt = 0; BP_SNAP(0, intro_t0, now); }   /* INTRO: 2. faze ⇒ cele prekreslit */
         if (bad || !lt) { if (bad) be_add(7); BP_STEP(0, bs_draw(now)); lt = now; if (bad) bs_redraw_n++; }   /* PL48: jen kdyz je potreba (ne kazdych 500 ms) */
         else {   /* jen text (spinner) */
@@ -10545,7 +10550,7 @@ static void bs_end(void) { { int a, m; tasks_count(&a, &m); FILE *f = FIO_Create
             if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1; }
 #endif
         FIO_WriteFile(f, b, n); FIO_CloseFile(f); } }
-    be_dump(); be_remove(); bs_active = 0; boot_screen_end(); if (&kib_global_draw_lv && bs_gd_prev) { kib_global_draw_lv(1); bs_gd_prev = 0; }   /* GDI1 */ if (!gui_menu_shown() && !FATAL_UP) bmp_fill(lvfix_a1cover ? COLOR_BLACK : COLOR_EMPTY, 0, 0, 720, 480);   /* FX296: v 1x1 Full plynule do cerneho krytu (zadny probliknuti zive faze) */ if (bs_fb_off) { if (!fb_by_bounce) canon_gui_enable_front_buffer(0); bs_fb_off = 0; } bars_burst((uint32_t)get_ms_clock()); }
+    be_dump(); be_remove(); bs_active = 0; boot_screen_end(); if (&kib_global_draw_lv && bs_gd_prev) { kib_global_draw_lv(1); bs_gd_prev = 0; }   /* GDI1 */ if (!gui_menu_shown() && !FATAL_UP) bs_fill(lvfix_a1cover ? COLOR_BLACK : COLOR_EMPTY);   /* FX296: v 1x1 Full plynule do cerneho krytu (zadny probliknuti zive faze) */ if (bs_fb_off) { if (!fb_by_bounce) canon_gui_enable_front_buffer(0); bs_fb_off = 0; } bars_burst((uint32_t)get_ms_clock()); }
 static void bootscr_step(uint32_t now)
 {
     if (!bs_active) return;
@@ -15908,7 +15913,7 @@ static unsigned int cam_dump_init(void)
     if (bs_on) { intro_t0 = (uint32_t)get_ms_clock() | 1u; bs_active = 1; be_install();
         /* KIB: obrazovku od startu kresli jadro (boot_screen.h; bez hlasky „Config“, paleta kryje zivy obraz) ⇒ jen prevzit;
          * vlastni cerny podklad jen kdyz jadro obrazovku nezobrazilo */
-        if (boot_screen_active()) boot_screen_claim(); else bmp_fill(COLOR_BLACK, 0, 0, 720, 480);
+        if (boot_screen_active()) boot_screen_claim(); else bs_fill(COLOR_BLACK);   /* HF3 */
         /* GDI1 (user 29.10.: s Global Draw ON se pres intro ukazal overlay ML a mezi tim probliknul zivy obraz): GD VYP po dobu uvodni obrazovky, bs_end ho vrati */
         if (&kib_global_draw_lv) bs_gd_prev = kib_global_draw_lv(0) & 1;
         BP_RESET();   /* FX360 BP (jen LVFIX_DIAG) */

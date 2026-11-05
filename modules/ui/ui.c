@@ -57,6 +57,18 @@ extern volatile int __attribute__((weak)) lvfix_dbgkit;   /* RC1: UI.TXT je diag
 #define CB_FLUSH    0xFF453EF8u   /* (dlg) = flush dirty obdelniku */
 
 static CONFIG_INT("ui.cbars", cb_hide, 1);   /* 1 = Canon 16:9 pruhy skryte, 0 = Canon */
+/* HF3 (user 05.11. FX490–FX493 na HDMI: svetle fialovy tenky obdelnik, „neni z cropmarks“, kotveny vlevo nahore / svisle cary na HDMI 150 a 1770):
+ * = linky LiveViewBackground 0x1D–0x20 (4 px, paleta 0x2D). Master 0xFF65B300 vola bud SubMovieAspect 0xFF65AC38 (patch UI1), NEBO podle
+ * 0xFF65C9EC vetev 0xFF65A3A0 (multi-aspect), ktera linky ukaze taky [R ROM sken volani SHOW/MOVE/RESIZE] — na HDMI je dialog 960x540 od
+ * pocatku BMP (0xFF659F04), takze prava/spodni linka plochy 720x480 = HDMI x 1440 / y 960, plochy 1620x1080 @150 = svisle HDMI 142..150 a
+ * 1770..1778 [M foto IMG_5675 / IMG_5676]. Na externim vystupu proto patch master (1 slot misto SubMovieAspect; cache 0x37898+0x14.. cte jen
+ * kod dialogu [R research_canon_169_listy]); na LCD beze zmeny (bit-identicke). Externi vystup = lvfix_ext (HPD) nebo hdmi_code >= 5,
+ * jednou za zapnuti (kabel se meni jen pri vypnutem fotaku). */
+#define CB_MASTER      0xFF65B300u   /* master ram/linek: VramArea + VisibleArea ⇒ 0xFF65AC38 nebo 0xFF65A3A0 */
+#define CB_MASTER_ORIG 0xE92D4FF0u   /* push {r4-r11,lr} */
+extern volatile uint32_t __attribute__((weak)) lvfix_ext;   /* lvfix HP1: != 0 = externi vystup (HPD HDMI / AV) */
+static uint32_t cb_at = CB_FN;                /* HF3: kde je patch (CB_FN na LCD, CB_MASTER na externim vystupu) */
+static int cb_ext = 0, cb_mfail = 0;         /* HF3: externi vystup viden (do vypnuti) / patch master selhal (zaloha SubMovieAspect) */
 
 #define HS_ADDR     0xFF633AF0u   /* brana FUN_ff633970, typ 3/5: bl 0xFF4BCE54 */
 #define HS_ORIG     0xEBFA24D7u   /* bl 0xFF4BCE54 (OLC stav ∈ {2,4,7,8} || +0x60) */
@@ -97,9 +109,11 @@ extern int ui_qm_items(void);
 extern int ui_qm_presets(void);
 extern int ui_qm_busy(uint32_t now);             /* QM3: QM bezi nebo zavreno < 500 ms ⇒ KEY5 nic */
 extern int crop_qm_info(int cfg) __attribute__((weak));
+static void cb_apply(void); static int cb_ext_now(void); static void ui_log(const char *what);   /* HF3: z rb_tick */
 static unsigned int rb_tick(unsigned int ctx)
 {
     if (ml_shutdown_requested || (&lvfix_pwr_ev && lvfix_pwr_ev)) return CBR_RET_CONTINUE;
+    if (!cb_ext && cb_ext_now()) { cb_ext = 1; cb_apply(); ui_log("ext"); }   /* HF3: Canon linky pozadi i z vetve multi-aspect pryc (jednou za zapnuti) */
     key_step((uint32_t)get_ms_clock());   /* KEY4 */
     ui_qm_tick((uint32_t)get_ms_clock(), !qm_btn);   /* QM1 */
     hs_probe();                           /* HS1 sonda */
@@ -247,12 +261,12 @@ static void key_step(uint32_t now)   /* rb_tick (CBR_SHOOT_TASK) */
 static void ui_log(const char *what)
 {
     char b[640];
-    int n = snprintf(b, sizeof(b), "ui %s | %s | KONFIG cbars %d | patch 0x%08x ret %d (ROM 0x%08x) | dlg 0x%08x laid %d | hid %d"
+    int n = snprintf(b, sizeof(b), "ui %s | %s | KONFIG cbars %d | patch 0x%08x ret %d (ROM 0x%08x) | dlg 0x%08x laid %d | hid %d ext %d mfail %d"
                      " | HS1 bbar %d (aplik %d) patch ret %d (0x%08x) dlg 0x%08x disp %d win_vis %d infotype %d | OLC3f %d n2 %d n4 %d n7 %d n8 %d jine %d tim %d n60 %d prechodu %d | FX177 sloty volne %d"
                      " | RB1 rec jas %d user %d lcdmode %d lvl %d zvyseni %d navratu %d po startu %d"
                      " | KEY5 mody Q/RATE/Cre/x2 %d/%d/%d/%d videno %d/%d/%d/%d akci %d/%d/%d/%d posl akce %d stav %d gd_btn %d"
                      " | QM1 quick %d polozek %d presetu %d test %d | t %d ms\n",
-                     UI_BUILD, what, cb_hide, CB_FN, cb_ret, MEM(CB_FN), MEM(CB_DLG), MEM(CB_LAID), cb_hid,
+                     UI_BUILD, what, cb_hide, cb_at, cb_ret, MEM(cb_at), MEM(CB_DLG), MEM(CB_LAID), cb_hid, cb_ext, cb_mfail,
                      hs_mode, hs_cur, hs_ret, MEM(HS_ADDR), MEM(LI_DLG), (int)MEM(LI_DISP), (int)li_win_vis(), (int)MEM(0x46B54u),
                      hs_last3f, hs_n3f[2], hs_n3f[4], hs_n3f[7], hs_n3f[8], hs_n3f[0] + hs_n3f[1] + hs_n3f[3] + hs_n3f[5] + hs_n3f[6] + hs_n3f[9] + hs_n3f[10] + hs_n3f[11] + hs_n3f[12] + hs_n3f[13] + hs_n3f[14] + hs_n3f[15],
                      hs_last60, hs_n60, hs_tr, ui_free,
@@ -307,14 +321,22 @@ static void cb_hide_now(void)
 
 static void cb_apply(void)
 {
+    const uint32_t fn = cb_ext ? CB_MASTER : CB_FN;   /* HF3 */
+    if (cb_ret == 0 && cb_at != fn) { unpatch_memory(cb_at); cb_ret = -99; }   /* HF3: LCD → externi vystup: slot uvolnit, pak master */
     if (cb_hide && cb_ret != 0) {
-        cb_ret = patch_instruction(CB_FN, CB_FN_ORIG, CB_BXLR, "ui: Canon 16:9 bars off");
-        if (cb_ret == 0) cb_hide_now();
+        cb_ret = patch_instruction(fn, fn == CB_MASTER ? CB_MASTER_ORIG : CB_FN_ORIG, CB_BXLR, "ui: Canon 16:9 bars off");
+        if (cb_ret != 0 && fn == CB_MASTER) {   /* HF3: master nejde (slot / cache index) ⇒ zpet SubMovieAspect jako drive */
+            cb_mfail++;
+            cb_ret = patch_instruction(CB_FN, CB_FN_ORIG, CB_BXLR, "ui: Canon 16:9 bars off");
+            if (cb_ret == 0) cb_at = CB_FN;
+        } else if (cb_ret == 0) cb_at = fn;
+        if (cb_ret == 0) cb_hide_now();   /* uz zobrazene ramy/linky skryt jednou (HDMI: i linky z vetve 0xFF65A3A0) */
     } else if (!cb_hide && cb_ret == 0) {
-        unpatch_memory(CB_FN);   /* pruhy se vrati pri dalsim rozvrzeni Canonu (start LV, DISP, zoom) */
+        unpatch_memory(cb_at);   /* pruhy se vrati pri dalsim rozvrzeni Canonu (start LV, DISP, zoom) */
         cb_ret = -99;
     }
 }
+static int cb_ext_now(void) { return (&lvfix_ext && lvfix_ext) || hdmi_code >= 5; }   /* HF3: jen cteni RAM */
 
 /* RC13 (03.11.): test „Hide BUSY (test)“ (BZ1, B1 StroboBusy / B2 LV memory busy) odstranen — na kamere bez ucinku (FX473 cast I, memory
  * project_test_FX473_cast_I_2026_11_02); ROM podklady v research_2026_11_01_noc_tlacitka §4 (v1.1: BUSY pri pulce). */
@@ -441,6 +463,7 @@ static void ui_slots(void)
 static unsigned int ui_init(void)
 {
     if (!is_camera("5D3", "1.2.3")) { printf("ui: only for 5D3 1.2.3 => disabled\n"); return 1; }   /* U0: ROM patche (0xFF65AC38, 0xFF633AF0) jen pro 5D3 1.2.3 */
+    cb_ext = cb_ext_now();   /* HF3: HDMI uz pri nacteni ⇒ rovnou patch master */
     cb_apply();
     hs_apply();   /* HS1 */
     ui_slots();   /* FX177 */
