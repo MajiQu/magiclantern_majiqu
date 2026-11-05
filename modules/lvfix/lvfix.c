@@ -7588,18 +7588,20 @@ static inline void h3_clamp(uint32_t rw, uint32_t W, uint32_t H)   /* HV3 §D1: 
  * ⛔ HV6 (FX493 [M]: 2.39/2.20/2:1 Fill „prilis zoomnuty, chybi spodek“ pri spravne brane/EDMAC0; B1435 [M]: inst1 V 637/1170 nastaveno a dosedlo, vyrez skala 0,96
  * misto 0,545): ZMENSENI inst1 V V ZIVE CESTE NEPUSOBI (radky projdou nezmensene) ⇒ inst1 jen H zvetseni, V bypass 640/640, cele svisle zmenseni v inst2
  * (jako HV3 / 2.46 [M]). Platna, brany a EDMAC0 = FX492/493; cena: inst1 H zpracuje vsech VIN radku (2.39 4,58 … UHD 6,47 Mpx/sn. proti FIRE 4,35).
- * Jedina HW neznama: radek > 2048 px na vystupu LESRSZ H / vstupu okna (test po sirce 2.39 → 2.20 → 2:1 → 16:9 → UHD). 24p 2.46 = top 0 1920×755 (bypass
+ * ⛔ HV7 (FX494 [M foto 2.20 + user]): PLATNY VYSTUP inst1 v zive HDMI ceste jen ~1908 px (pruh vpravo od HDMI x ~1794 = vystup inst1 ~1908; data jinych radku,
+ * „meni se ostrost“) ⇒ okno musi koncit ve vystupu inst1 <= 1888 (rezerva) ⇒ Fill = max. sirka s pravym okrajem orezu na vystupu <= 1888 (ne 1920; plna sirka jen
+ * s orezem VSTUPU — vyzkum R7b_HDMI_OREZ_VSTUPU.md). 24p 2.46 = top 0 1920×755 (bypass
  * zapsany jako 640/640 · 32/32 kvuli jednoslovnym prechodum); (1,1) INFO = sady HV3. Citatele pevne: inst1 H 120 (nativ 120/119), inst1 V 640 (nativ 640/637). */
 typedef struct { uint8_t d0; uint16_t i1hd, i1vd, wx, wy, ww, wh; uint8_t hn, hd, vn, vd; uint16_t W, H, x, y; uint32_t gate; } h4s_t;
-static const h4s_t h4_t[H3_N] = {   /* [rezim jako h3_t] radek (1,0) Fill width — HV6 „AH“: inst1 V BYPASS (640/640), V zmenseni v inst2 [E R7 AH; platna = FX492] */
-    { 0u, 119u, 640u,   0u, 100u, 1920u, 1080u, 32u, 32u,  2u,   6u, 1920u,  755u, 0u, 162u, 0x02F20F00u },   /* 24p 2.46 (top 0, = HV3 geometrie) */
-    { 3u,  85u, 640u, 392u,   0u, 1920u, 2266u, 32u, 32u, 31u,  66u, 1920u, 1064u, 0u,   8u, 0x04270F00u },   /* 24p 16:9: vystup inst1 2688×2266 */
-    { 3u, 113u, 640u,  58u,   0u, 1920u, 2266u, 32u, 32u, 41u, 116u, 1920u,  800u, 0u, 140u, 0x031F0F00u },   /* 2.39 / 2.35: 2021×2266 */
-    { 3u, 107u, 640u, 114u,   0u, 1920u, 2266u, 32u, 32u, 25u,  67u, 1920u,  845u, 0u, 117u, 0x034C0F00u },   /* 2.20: 2135×2266 */
-    { 3u,  97u, 640u, 226u,   0u, 1920u, 2266u, 32u, 32u,  7u,  17u, 1920u,  933u, 0u,  73u, 0x03A40F00u },   /* 2:1: 2355×2266 */
-    { 3u,  80u, 640u, 476u,  84u, 1920u, 2160u, 32u, 32u,  2u,   4u, 1920u, 1080u, 0u,   0u, 0x04370F00u },   /* UHD: 2856×2266, okno radky 84.. */
-    { 3u, 115u, 640u,  40u,   0u, 1912u, 2138u, 32u, 32u, 29u,  83u, 1912u,  747u, 4u, 166u, 0x02EA0EF0u },   /* 25p 2.46 (25c): 1986×2138 */
-    { 3u,  83u, 640u, 426u,   0u, 1908u, 2138u, 32u, 32u, 31u,  64u, 1908u, 1035u, 6u,  22u, 0x040A0EE8u },   /* 25p 16:9: 2752×2138 */
+static const h4s_t h4_t[H3_N] = {   /* [rezim jako h3_t] radek (1,0) Fill width — HV7: okno konci ve vystupu inst1 <= 1888 (platnych ~1908 px [M FX494 foto 2.20]) */
+    { 0u, 119u, 640u,   0u, 100u, 1920u, 1080u, 32u, 32u,  2u,   6u, 1920u,  755u,   0u, 162u, 0x02F20F00u },   /* 24p 2.46 (top 0, = HV3 geometrie) */
+    { 3u, 105u, 640u, 318u,   0u, 1554u, 2266u, 32u, 32u, 19u,  50u, 1554u,  861u, 182u, 109u, 0x035C0C24u },   /* 24p 16:9: inst1 120/105, okno 318..1872 */
+    { 3u, 119u, 640u,  54u,   0u, 1824u, 2266u, 32u, 32u, 39u, 116u, 1824u,  761u,  48u, 159u, 0x02F80E40u },   /* 2.39 / 2.35 = geometrie Same as LCD (okno 54..1878) */
+    { 3u, 116u, 640u, 106u,   0u, 1770u, 2266u, 32u, 32u, 32u,  93u, 1770u,  779u,  74u, 150u, 0x030A0DD4u },   /* 2.20: 120/116, okno 106..1876 */
+    { 3u, 111u, 640u, 196u,   0u, 1678u, 2266u, 32u, 32u, 31u,  86u, 1678u,  816u, 120u, 132u, 0x032F0D1Cu },   /* 2:1: 120/111, okno 196..1874 */
+    { 3u, 102u, 640u, 374u,  84u, 1506u, 2160u, 32u, 32u, 20u,  51u, 1506u,  847u, 206u, 116u, 0x034E0BC4u },   /* UHD: 120/102, okno 374..1880 × r. 84.. */
+    { 3u, 119u, 640u,  38u,   0u, 1848u, 2138u, 32u, 32u, 33u,  98u, 1848u,  719u,  36u, 180u, 0x02CE0E70u },   /* 25p 2.46 = geometrie Same as LCD (okno 38..1886) */
+    { 3u, 103u, 640u, 342u,   0u, 1538u, 2138u, 32u, 32u, 19u,  49u, 1538u,  829u, 190u, 125u, 0x033C0C04u },   /* 25p 16:9: 120/103, okno 342..1880 */
 };
 static volatile uint32_t h4_on = 0, h4_m = 0xFFu, h4_fb = 0;   /* volba Fill zachycena v h2_tick spolu s h2_on; sada (1,0); zaloha bez sady */
 static volatile uint32_t h4_req = 0, h4_live = 0;   /* HV5: pozadovana volba Fill (h2_tick) / pocet zivych prepnuti Same as LCD ↔ Fill width (ctl_apply) */
@@ -15231,12 +15233,13 @@ static int h4_edge(uint32_t buf, uint32_t xe, uint32_t y, int right)   /* HV5: t
     for (uint32_t k = 1; k <= 12u; k++) { const uint32_t q = h2_y(buf, x0 + k, y); t += (int)(q > p ? q - p : p - q); p = q; }
     return t;
 }
-static int h4_rep(uint32_t buf, uint32_t x)   /* HV7: Σ |Y(x,y) − Y(x−4,y)| pres 8 radku platna (1,0); −1 neplatne */
+static int h4_vrt(uint32_t buf, uint32_t x)   /* HV7: Σ |Y(x,r) − Y(x,r+1)| pres 16 dvojic radku od stredu platna (1,0); −1 neplatne */
 {
-    if (h3_m[0] == 0xFFu || x < 4u || x >= 1920u) return -1;
+    if (h3_m[0] == 0xFFu || x >= 1920u || h3_H[0] < 40u) return -1;
     int t = 0;
-    for (uint32_t k = 0; k < 8u; k++) {
-        const uint32_t y = h3_ty[0] + h3_H[0] * (2u * k + 1u) / 16u, a = h2_y(buf, x, y), c = h2_y(buf, x - 4u, y);
+    const uint32_t y0 = h3_ty[0] + h3_H[0] / 2u - 8u;
+    for (uint32_t k = 0; k < 16u; k++) {
+        const uint32_t a = h2_y(buf, x, y0 + k), c = h2_y(buf, x, y0 + k + 1u);
         if (a == 0xFFFFu || c == 0xFFFFu) return -1;
         t += (int)(a > c ? a - c : c - a);
     }
@@ -15276,9 +15279,9 @@ static int h2_line(char *b, int sz, uint32_t now, uint32_t i1, uint32_t j1, uint
                     n += snprintf(b + n, sz - n, " %d,%d/%d,%d", h4_edge(disp_hdmi, xl, yy, 0), xl >= 4u ? (int)h2_y(disp_hdmi, xl - 4u, yy) : -1,
                                   h4_edge(disp_hdmi, xr, yy, 1), xr + 4u < 1920u ? (int)h2_y(disp_hdmi, xr + 4u, yy) : -1);
                 }
-                /* HV7 (pruhy vpravo FX494): replikace sloupcu = Σ pres 8 radku |Y(x) − Y(x−4)| u x = pravy okraj − 120/64/32/8; datova mez vystupu inst1
-                 * by dala PRESNE 0 (kopie posledniho platneho sloupce), skutecna scena > 0 i na vodorovnych lamelach (sum, svisle predmety) */
-                n += snprintf(b + n, sz - n, " rep %d %d %d %d", h4_rep(disp_hdmi, xr - 120u), h4_rep(disp_hdmi, xr - 64u), h4_rep(disp_hdmi, xr - 32u), h4_rep(disp_hdmi, xr - 8u));
+                /* HV7 (pruh vpravo FX494 = data jinych radku za platnym vystupem inst1 ~1908): svisly rozdil Σ pres 16 dvojic radku |Y(x,r) − Y(x,r+1)| vlevo (x0+40)
+                 * a vpravo (pravy okraj − 120/40/8); pruh z jinych radku ⇒ vpravo vyrazne vic nez vlevo a nez o 80 px dal (skok) */
+                n += snprintf(b + n, sz - n, " vrt L %d P %d %d %d", h4_vrt(disp_hdmi, xl + 40u), h4_vrt(disp_hdmi, xr - 120u), h4_vrt(disp_hdmi, xr - 40u), h4_vrt(disp_hdmi, xr - 8u));
             } }
         n += snprintf(b + n, sz - n, " | mi %d/%d | EDMAC0 adr %x EDMAC5 adr %x | vel (+0x10) W ch 0-6, 0x10-0x16:", (int)i1, (int)j1, (unsigned)MEM(0xC0F04008u), (unsigned)MEM(0xC0F04508u));
         for (uint32_t c = 0; c < 14u; c++) n += snprintf(b + n, sz - n, " %x", (unsigned)MEM(c < 7u ? 0xC0F04010u + c * 0x100u : 0xC0F26010u + (c - 7u) * 0x100u));   /* kanal platna = vel (H-1)<<16 | 2·W [E] */
