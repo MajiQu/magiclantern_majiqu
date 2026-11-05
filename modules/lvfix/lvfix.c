@@ -15231,6 +15231,17 @@ static int h4_edge(uint32_t buf, uint32_t xe, uint32_t y, int right)   /* HV5: t
     for (uint32_t k = 1; k <= 12u; k++) { const uint32_t q = h2_y(buf, x0 + k, y); t += (int)(q > p ? q - p : p - q); p = q; }
     return t;
 }
+static int h4_rep(uint32_t buf, uint32_t x)   /* HV7: Σ |Y(x,y) − Y(x−4,y)| pres 8 radku platna (1,0); −1 neplatne */
+{
+    if (h3_m[0] == 0xFFu || x < 4u || x >= 1920u) return -1;
+    int t = 0;
+    for (uint32_t k = 0; k < 8u; k++) {
+        const uint32_t y = h3_ty[0] + h3_H[0] * (2u * k + 1u) / 16u, a = h2_y(buf, x, y), c = h2_y(buf, x - 4u, y);
+        if (a == 0xFFFFu || c == 0xFFFFu) return -1;
+        t += (int)(a > c ? a - c : c - a);
+    }
+    return t;
+}
 static int h2_line(char *b, int sz, uint32_t now, uint32_t i1, uint32_t j1, uint32_t disp_hdmi)
 {
     int n = snprintf(b, sz, "t=%d HDMI2 volba %d (prevzato %d, %dx, bad %d) ext13 %x h2 %d | radky n %d seen %d sub %d miss %d rb %d set %d zaloha %d navrat %d",
@@ -15265,6 +15276,9 @@ static int h2_line(char *b, int sz, uint32_t now, uint32_t i1, uint32_t j1, uint
                     n += snprintf(b + n, sz - n, " %d,%d/%d,%d", h4_edge(disp_hdmi, xl, yy, 0), xl >= 4u ? (int)h2_y(disp_hdmi, xl - 4u, yy) : -1,
                                   h4_edge(disp_hdmi, xr, yy, 1), xr + 4u < 1920u ? (int)h2_y(disp_hdmi, xr + 4u, yy) : -1);
                 }
+                /* HV7 (pruhy vpravo FX494): replikace sloupcu = Σ pres 8 radku |Y(x) − Y(x−4)| u x = pravy okraj − 120/64/32/8; datova mez vystupu inst1
+                 * by dala PRESNE 0 (kopie posledniho platneho sloupce), skutecna scena > 0 i na vodorovnych lamelach (sum, svisle predmety) */
+                n += snprintf(b + n, sz - n, " rep %d %d %d %d", h4_rep(disp_hdmi, xr - 120u), h4_rep(disp_hdmi, xr - 64u), h4_rep(disp_hdmi, xr - 32u), h4_rep(disp_hdmi, xr - 8u));
             } }
         n += snprintf(b + n, sz - n, " | mi %d/%d | EDMAC0 adr %x EDMAC5 adr %x | vel (+0x10) W ch 0-6, 0x10-0x16:", (int)i1, (int)j1, (unsigned)MEM(0xC0F04008u), (unsigned)MEM(0xC0F04508u));
         for (uint32_t c = 0; c < 14u; c++) n += snprintf(b + n, sz - n, " %x", (unsigned)MEM(c < 7u ? 0xC0F04010u + c * 0x100u : 0xC0F26010u + (c - 7u) * 0x100u));   /* kanal platna = vel (H-1)<<16 | 2·W [E] */
