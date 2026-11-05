@@ -3478,11 +3478,11 @@ static void draw_zoom_overlay(int dirty)
             zb_y0_lv = H/2 + 50;
             break;
         case 2: // NE
-            zb_x0_lv = BM2LV_X(os.x_max) - W/2 - 50;
+            zb_x0_lv = BM2LV_Xu(os.x_max) - W/2 - 50;   /* KIB HF2: x_max 840 s HF1 = 1 za cache */
             zb_y0_lv = H/2 + 50;
             break;
         case 3: // SE
-            zb_x0_lv = BM2LV_X(os.x_max) - W/2 - 50;
+            zb_x0_lv = BM2LV_Xu(os.x_max) - W/2 - 50;   /* KIB HF2: x_max 840 s HF1 = 1 za cache */
             zb_y0_lv = BM2LV_Y(os.y_max) - H/2 - 50;
             break;
         case 4: // SV

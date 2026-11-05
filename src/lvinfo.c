@@ -4,13 +4,14 @@
 #include <bmp.h>
 #include <lvinfo.h>
 #include <vram.h>
+#include <propvalues.h>   /* KIB HF2: hdmi_code, os */
 
 #define MAX_ITEMS 64
 #define MIN_SPACING 24
 #define TOTAL_WIDTH 720
 
-/* KIB HF1-L (user 05.11.: overlaye na HDMI fitnout): s H2 pres celou sirku HDMI 1080 (kib_hdmi_full_on) jsou listy pres celou
- * BMP obrazovku (-120..840), jinak 0..720 jako driv (LCD bit-identicke: x0 0, w 720). Zmena geometrie => prestavet layout. */
+/* KIB HF1-L (user 05.11.: overlaye na HDMI fitnout): na HDMI 1080 jsou listy pres sirku os (HF2: s H2/HF1 cela BMP -120..840,
+ * v nativu Canonuv ram -45..765), jinak 0..720 jako driv (LCD bit-identicke: x0 0, w 720). Zmena geometrie => prestavet layout. */
 static int lvi_x0 = 0;
 static int lvi_w = TOTAL_WIDTH;
 
@@ -577,10 +578,12 @@ void lvinfo_display(int top, int bottom)
 {
     take_semaphore(lvinfo_sem, 0);
 
-    /* KIB HF1-L: geometrie list (LCD / HDMI bez H2: 0, 720; H2 pres celou sirku HDMI: -120, 960); zmena => layout hned */
-    const int full = kib_hdmi_full_on();
-    const int x0 = full ? BMP_W_MINUS : 0;
-    const int w  = full ? BMP_TOTAL_WIDTH : TOTAL_WIDTH;
+    /* KIB HF1-L: geometrie list (LCD / HDMI 480p: 0, 720; H2 pres celou sirku HDMI: -120, 960); zmena => layout hned
+     * KIB HF2 (user 05.11. FX491: v nativu na HDMI „overlay … je opet odsazeny“): na HDMI 1080 listy vzdy pres os = obraz
+     * (nativ / H1: Canonuv 3:2 ram -45..765 = HDMI 150..1770; s HF1 cela obrazovka); LCD (hdmi_code 0) beze zmeny. */
+    const int hd = hdmi_code >= 5 && os.x0 >= BMP_W_MINUS && os.x_ex > 0 && os.x0 + os.x_ex <= BMP_W_PLUS;
+    const int x0 = hd ? os.x0 : 0;
+    const int w  = hd ? os.x_ex : TOTAL_WIDTH;
     int geom_changed = 0;
     if (x0 != lvi_x0 || w != lvi_w)
     {

@@ -385,7 +385,7 @@ void _update_vram_params()
 
     vram_update_luts();
 
-    lv2hd.sx = 1024 * vram_hd.width / BM2LV_DX(os.x_ex - bar_x * 2);
+    lv2hd.sx = 1024 * vram_hd.width / BM2LV_DXu(os.x_ex - bar_x * 2);   /* KIB HF2: s HF1 x_ex 960 mimo cache */
     lv2hd.sy = 1024 * vram_hd.height / BM2LV_DY(os.y_ex - bar_y * 2);
     
     // HD buffer does not contain pillarboxes, LV does
