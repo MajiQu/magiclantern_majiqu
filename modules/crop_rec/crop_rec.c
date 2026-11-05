@@ -1606,7 +1606,9 @@ static CONFIG_INT("crop.pushdec", cm_pdec, 0);
 int crop_mood_pushdec(void) { return cm_pdec; }   /* export (weak) pro KONFIG lvfix */
 /* H2 (02.11.2026, memory research_2026_11_02_hdmi2): Crop mood → HDMI preview — 0 Native (= H1: na HDMI nativni Canon nahled, lvfix pasivni),
  * 1 Same as LCD (TEST: 1x3 FIRE i na HDMI, radky te2 HDMI pripravi lvfix; 1x1 dal Centre). lvfix volbu prevezme, az neni nic pripraveno
- * (po zapnuti fotaku / zmene Crop mood mimo 1x3) — HDMI radky vznikaji jen spolu s pripravou FIRE. */
+ * (po zapnuti fotaku / zmene Crop mood mimo 1x3) — HDMI radky vznikaji jen spolu s pripravou FIRE.
+ * HV4 (05.11.2026, memory research_2026_11_05_hdmi_fit/R7_HDMI_PLNA_SIRKA.md): 2 Fill width = jako Same as LCD, ale orezy 1x3 (16:9, 2.39/2.35, 2.20, 2:1, UHD,
+ * 25p) pres celou sirku HDMI 1920 (inst1 zmensi V a zvetsi H, okno 1920); prevzeti stejne jako 1 (lvfix h2_tick, jen kdyz neni nic pripraveno). */
 static CONFIG_INT("crop.hdmi2", cm_hdmi2, 0);
 int crop_mood_hdmi2(void) { return cm_hdmi2; }   /* export (weak) pro lvfix */
 static inline uint32_t push_dec(int base) { int v = base - cm_pdec; return 0x01010101u * (uint32_t)(v < 0 ? 0 : v); }
@@ -3952,9 +3954,9 @@ static struct menu_entry cm_menu[] =
               .help = "TEST (lag after REC): reuse the sensor (ADTG) lists outside REC like during REC (~0.34 ms less work per frame).",
               .help2 = "Cleared on preset/zoom/ISO change, ML menu, LV restart. Right: hits / mismatches (must stay 0)." },
 #endif
-            { .name = "HDMI preview", .priv = &cm_hdmi2, .max = 1, .choices = CHOICES("Native", "Same as LCD"), .icon_type = IT_DICE,   /* H2; HV2 05.11.: TEST pryc (FX489 zivy 2.46 i 16:9, REC [M]) */
+            { .name = "HDMI preview", .priv = &cm_hdmi2, .max = 2, .choices = CHOICES("Native", "Same as LCD", "Fill width"), .icon_type = IT_DICE,   /* H2; HV2 05.11.: TEST pryc (FX489 zivy 2.46 i 16:9, REC [M]); HV4: Fill width */
               .help = "External HDMI monitor. Native: Canon preview (1x3 not desqueezed), recording OK.",
-              .help2 = "Same as LCD: 1x3 desqueezed and centered on HDMI too; 1x1 stays native. Applies after camera restart." },
+              .help2 = "Same as LCD: 1x3 crops 1:1. Fill width: 1x3 crops edge to edge. 1x1 native. Applies after restart." },
             { .name = "Recorded",     .priv = &cm_dummy,  .update = cm_rec_update, .icon_type = IT_ALWAYS_ON,   /* FX202 (user 17.10.): Recorded + Crop factor na konci misto Summary */
               .help = "Recorded RAW size (read only)." },
             { .name = "Crop factor",  .priv = &cm_dummy,  .update = cm_crop_update, .icon_type = IT_ALWAYS_ON,
