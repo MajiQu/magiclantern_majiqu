@@ -1022,6 +1022,19 @@ static void pl_slot_black(uint8_t *slot, uint32_t doff, uint32_t W, uint32_t H, 
         else { memcpy(row, blk, c0); memcpy(row + c1, blk + c1, D_PITCH - c1); }
     }
 }
+/* PH4 (FX506 [M user]: klip 1808×2268 po prepnuti v sezeni ⇒ vedle klipu zase roztazeny pixel): cerneni pri KAZDE zmene obdelniku klipu 1x3 (start sezeni
+ * i prepnuti klipu bez restartu — 2.39 / 2.20 / 5.7K sdili ramec 2.46), ne jen pri startu a ≠ 1920×2340. Vola rozhodovaci smycka (ctecky stoji, dekod je tataz uloha). */
+static uint32_t pl_ring_sz = 0, pl_blk_doff = 0xFFFFFFFFu, pl_blk_wh = 0, pl_blk_n = 0;
+static void pl_ring_black(void)
+{
+    if (pl_nat || lg->kind != LVM_13 || !pl_ring_sz) return;
+    const uint32_t d = PL_DOFF(), wh = (pl_W << 16) | pl_H;
+    if (d == pl_blk_doff && wh == pl_blk_wh) return;
+    const uint32_t tb = (uint32_t)get_ms_clock();
+    for (int i = 0; i < PR_NB; i++) pl_slot_black(pr_ring[i], d, pl_W, pl_H, pl_ring_sz);
+    pl_blk_doff = d; pl_blk_wh = wh; pl_blk_n++;
+    SP("PH4 cerna 2047 mimo klip %dx%d @%d B: %d slotu za %d ms (#%d v sezeni)\n", (int)pl_W, (int)pl_H, (int)d, (int)PR_NB, (int)((uint32_t)get_ms_clock() - tb), (int)pl_blk_n);
+}
 static int gal_xtiles(uint32_t width, uint32_t *xs)   /* FX286: pozice dlazdic GT_BPR pres sirku (posledni zarovnana na konec); FX285 1064 B ⇒ 0/1064/2128/sirka−1064 */
 {
     const uint32_t w = GT_BPR; int n = 0; uint32_t x = 0;
@@ -1839,7 +1852,8 @@ static void pl_dec_loop(void)
             int c = pl_clip_req; pl_clip_req = -1; pl_switching = 1;
             SP("PREPNUTI klip %d -> %d t=%d dek %d ctecky idle %d/%d (cekano %d ms)\n", pl_cur_clip, c, (int)get_ms_clock(), (int)pr_ok, rd_idle[0], rd_idle[1], (int)((uint32_t)get_ms_clock() - tw));   /* PS1 */
             if (pl_gal_wipe) { pl_gal_wipe = 0; pl_gal_wipe_now(); }
-            if (pl_load(c)) { uint32_t kk = pl_kelvin(); if ((uint32_t)lens_info.kelvin != kk || lens_info.wb_mode != 9) lens_set_kelvin((int)kk); }
+            if (pl_load(c)) { pl_ring_black();   /* PH4: novy obdelnik klipu (2.39 / 2.20 / 5.7K v ramu 2.46 bez restartu) */
+                              uint32_t kk = pl_kelvin(); if ((uint32_t)lens_info.kelvin != kk || lens_info.wb_mode != 9) lens_set_kelvin((int)kk); }
             pl_want_k = 0; pl_cur_k = 0; pl_eof = 0; pl_need1 = 1; pl_gen++; pl_hold = 0;   /* PL11: pauza zustava (v pauze ⇒ 1. snimek noveho klipu a stat), jinak hraje dal */
             continue;
         }
@@ -1964,6 +1978,7 @@ static void pl_session(void)
     for (int b = 0; b < PL_NSB; b++) { pl_sb[b] = (uint8_t *)((((uint32_t)sbraw[b] + 0xFFFu) & ~0xFFFu) | 0x40000000u); pl_bst[b] = 0; }
     pr_sb[0] = pl_sb[0]; gal_stg = pl_sb[1]; gal_blk = pl_sb[2]; gal_blk_ok = 0;   /* PL18: v galerii ctecky stoji ⇒ zdroje 1/2 volne */
     for (uint32_t k = 0; k < nb; k++) { pr_ring[k] = (uint8_t *)((((uint32_t)raw_bufs[k] + 0xFFFu) & ~0xFFFu) | 0x40000000u); memset(pr_ring[k], 0, RB); }
+    pl_ring_sz = RB; pl_blk_doff = 0xFFFFFFFFu; pl_blk_wh = 0; pl_blk_n = 0;   /* PH4: kruh je novy (nulovy) ⇒ obdelnik zatim nevycernen */
     for (int q = 0; q < 2; q++) { rd_n[q] = rd_ms_sum[q] = rd_ms_max[q] = rd_bad[q] = rd_reopen[q] = 0; for (int m = 0; m < 4; m++) { rd_okm[q][m] = rd_badm[q][m] = 0; rd_lastr[q][m] = 0; } }
     PL_TA("memset");   /* FX291 znacka */
     sd_clock_play(1);   /* PL4: SD na 96 MHz uz pro sken */
@@ -2004,10 +2019,7 @@ static void pl_session(void)
     }
     PL_T("klip nacten");
     if (spd_sd_n && !sd_switched) sd_regs_sp("FX291 po nacteni klipu (INDEX z cache ⇒ posledni operace cteni ⇒ cekano 96 MHz: 3 3 .. 4 1d000301 0 201 201)");
-    if (!pl_nat && !x5 && (pl_W != 1920u || pl_H != 2340u)) {   /* FX4: boky mimo mensi klip (16:9), ne stare snimky; PH3: CERNA 2047, ne 0 (0 develop roztahne krajni pixel) */
-        const uint32_t tb = (uint32_t)get_ms_clock();
-        for (int i = 0; i < PR_NB; i++) pl_slot_black(pr_ring[i], PL_DOFF(), pl_W, pl_H, RB);
-        SP("PH3 boky klipu %dx%d na cernou 2047 (mimo obdelnik @%d B): %d slotu za %d ms\n", (int)pl_W, (int)pl_H, (int)PL_DOFF(), (int)PR_NB, (int)((uint32_t)get_ms_clock() - tb)); }
+    if (!x5) pl_ring_black();   /* FX4: boky mimo mensi klip, ne stare snimky; PH3: CERNA 2047, ne 0 (0 develop roztahne krajni pixel); PH4: kazdy obdelnik (pl_ring_black) */
     uint32_t W = pl_W, H = pl_H, tus;
     if (!pl_warm) {   /* PL6: nejdriv rovnou zive (kalibrace 7,7 s jen kdyz zivy dekod selze) */
         int r0 = lf->dec_live(pr_sb[0], fsz0, pr_ring[0] + PL_DOFF(), W, H, pl_pitch, &tus);   /* PLAY1: roztec slotu */
