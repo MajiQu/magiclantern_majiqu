@@ -7632,7 +7632,7 @@ static const h4s_t h8_t[H3_N] = {   /* [rezim jako h3_t] radek (1,0) Fill width 
 static const uint16_t h8_sh[H3_N] = { 0u, 272u, 0u, 0u, 176u, 304u, 0u, 288u };   /* HV9: posun jen kde pridava sirku (2.39/2.20/25p 2.46 = h4_t) */   /* s = x0 & ~15 (px; posun vstupu 2s B, zarovnani 32 B) */
 #define HV8_ADDR 0xFF512C14u   /* FUN_00512c14: push {r0-fp,lr} [K ROM1.BIN]; I-cache idx 0x400 — zadny jiny ROM patch (R10 tabulka) */
 #define HV8_ORIG 0xE92D4FFFu
-#define H8B_US 20000u   /* HV8 C / HV9 / HQ1: casovy strop pasu za tik rl_task (us); 2000 ⇒ ~5 s [M FX497]; 6000 ⇒ 1,0–3,0 s [M FX498/499, 30–100 MB/s] = stary obraz
+#define H8B_US 40000u   /* HQ3 (FX502 [M]: po kosi zpet 0,4–0,6 s malovani + restart LV ⇒ user „1–2 s poblikava“) ⇒ 40 ms. HV8 C / HV9 / HQ1: casovy strop pasu za tik rl_task (us); 2000 ⇒ ~5 s [M FX497]; 6000 ⇒ 1,0–3,0 s [M FX498/499, 30–100 MB/s] = stary obraz
                          * v pasech ruznych bufferu bliká (user FX499 „po prepnuti bliká artefakt“) ⇒ 20000 (~0,3–0,8 s; rl_task prio 0x1f, jen po zmene sady, ne za REC) */
 static volatile int hv8_ret = -99;   /* patch_hook_function (−99 nezkouseno, −97 po vypinaci) */
 static volatile uint32_t hv8_add = 0, hv8_seen = 0, hv8_sub = 0, hv8_rej = 0, hv8_pre = 0, hv8_post = 0, hv8_a0 = 0, hv8_a1 = 0, hv8_set = 0, hv8_chg = 0;

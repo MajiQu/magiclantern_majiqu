@@ -599,10 +599,10 @@ static void qm_draw_body(int y0, int s, int yb, int hb)   /* pod BMP_LOCK (qm_dr
     const int fy = yb + 2;
     bmp_printf(FONT(FONT_MED, qm_pend(qm_item) ? COLOR_YELLOW : COLOR_WHITE, COLOR_TRANSPARENT_BLACK), ox + 8, fy, "%s", qi_name[qm_item]);
     if (qm_item <= QI_FR && qm_api() && qm_prow >= 0) {   /* QM6: vysledny zaznam (nepotvrzene) kombinace dole uprostred */
-        int w = 0, h = 0, sq = 1; char ft[12], ct[48];
-        const int f = crop_qm_dims(qm_prow, qm_pfk, &w, &h, &sq);
+        int rw = 0, rh = 0, sq = 1; char ft[12], ct[48];   /* HQ3: drive „w“ zastinilo sirku menu (HQ1) ⇒ text u sirsich rozliseni vpravo / zalomeny (i LCD) */
+        const int f = crop_qm_dims(qm_prow, qm_pfk, &rw, &rh, &sq);
         qm_fps_lab(f, ft, sizeof(ft));
-        if (sq > 1) snprintf(ct, sizeof(ct), "%dx%d -> %dx%d  %s", w, h, w * sq, h, ft); else snprintf(ct, sizeof(ct), "%dx%d  %s", w, h, ft);
+        if (sq > 1) snprintf(ct, sizeof(ct), "%dx%d -> %dx%d  %s", rw, rh, rw * sq, rh, ft); else snprintf(ct, sizeof(ct), "%dx%d  %s", rw, rh, ft);
         const int fc = FONT(FONT_MED, qm_any_pend() ? COLOR_YELLOW : COLOR_WHITE, COLOR_TRANSPARENT_BLACK);
         bmp_printf(fc, ox + w / 2 - bmp_string_width(fc, ct) / 2, fy, "%s", ct);
     }
