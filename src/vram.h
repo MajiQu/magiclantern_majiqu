@@ -142,6 +142,9 @@ extern int bm2lv_x_cache[];
 // scaling a distance between image buffers
 #define BM2LV_DX(x) (BM2LV_X(x) - BM2LV_X(0))
 #define BM2LV_DY(y) (BM2LV_Y(y) - BM2LV_Y(0))
+/* KIB HF2: sirka bez cache — BM2LV_X(x) cte bm2lv_x_cache[x+120] jen pro x -120..839; s HF1 je os.x_ex 960 ⇒ BM2LV_DX(960) cetl
+ * y_times_BMPPITCH_cache (86400 misto 1920 ⇒ lv2raw.sx 22, lv2hd nesmysl). Pro x <= 839 bit-identicke s BM2LV_DX (cache = BM2LV_Xu). */
+#define BM2LV_DXu(x) ((((x) * bm2lv.sx) >> 10))
 
 #define LV2BM_DX(x) (LV2BM_X(x) - LV2BM_X(0))
 #define LV2BM_DY(y) (LV2BM_Y(y) - LV2BM_Y(0))

@@ -1079,7 +1079,7 @@ void center_lv_afframe_do()
                 pos_y[1] = focus_box_raw_x5_y;
                 
                 /* draw a cropmark showing the raw zoom area */
-                int extent_x = BM2LV_DX(os.x_ex);
+                int extent_x = BM2LV_DXu(os.x_ex);   /* KIB HF2: s HF1 mimo cache */
                 int extent_y = BM2LV_DY(os.y_ex);
                 int xl = pos_x[1] * extent_x / W;
                 int yl = pos_y[1] * extent_y / H;

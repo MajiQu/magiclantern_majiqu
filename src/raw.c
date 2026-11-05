@@ -1319,7 +1319,7 @@ void raw_set_preview_rect(int x, int y, int w, int h, int obey_info_bars)
     int bottom_margin   = (obey_info_bars) ? 38 : 0;
 
     /* scaling factor: raw width should match os.x_ex, same for raw height and os.y_ex */
-    lv2raw.sx = 1024 * w / BM2LV_DX(os.x_ex);
+    lv2raw.sx = 1024 * w / BM2LV_DXu(os.x_ex);   /* KIB HF2: s HF1 x_ex 960 mimo bm2lv_x_cache (lv2raw.sx 22) */
     lv2raw.sy = 1024 * h / BM2LV_DY(os.y_ex - top_margin - bottom_margin);
 
     /* translation: raw top-left corner (x,y) should match (os.x0,os.y0) */

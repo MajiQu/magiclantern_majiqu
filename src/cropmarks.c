@@ -432,7 +432,10 @@ static int cropmark_cache_get_signature()
         + (hdmi_code + EXT_MONITOR_RCA) * 315 +                     /* force redraw when changing display type (LCD, HDMI, SD) */
         os.x0*811 + os.y0*467 + os.x_ex*571 + os.y_ex*487 +         /* force redraw when bitmap parameters changed */
         (is_movie_mode() ? 113 : 0) + video_mode_resolution * 8765 /* force redraw when video resolution changed, or when switching between video and photo mode */
-        + cropmarks_outside * 7919;                                 /* KIB UI1: prekreslit po zmene Outside frame */
+        + cropmarks_outside * 7919                                  /* KIB UI1: prekreslit po zmene Outside frame */
+        + (hdmi_code >= 5 ? cropmarks_border * 6151 : 0);           /* KIB HF2 (user 05.11. FX491: Record frame OFF ⇒ sede cary „furt zustavaji“): volba
+                                                                     * Record frame chybela v podpisu ⇒ cache platna, kreslilo se ze stareho zrcadla. Zatim jen HDMI
+                                                                     * (LCD bit-identicke); na LCD stejna chyba — odbrzdit bez brany je samostatne rozhodnuti. */
     return sig;
 }
 

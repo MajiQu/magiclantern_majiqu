@@ -4255,6 +4255,9 @@ void canon_gui_disable_front_buffer(int); void canon_gui_enable_front_buffer(int
 extern int menu_redraw_blocked;
 static volatile int cm_ov_run = 0;
 static const char * cm_ov_title = "Crop mood";   /* PX1: prehravac ⇒ „MLV player“ */
+/* KIB HF2 (user 05.11. FX491: „overlaye nase urcite, napr. kdyz to vypisuje Applying“): na HDMI 1080 je BMP 960x540 ×2 ⇒ cerna plocha prekryvu
+ * jen 720x480 = HDMI 240..1680 × 60..1020 a kolem probleskoval obraz ⇒ na HDMI cela BMP (texty uz vystredene: x 360, y 240 = stred BMP). LCD beze zmeny. */
+static int cm_ov_hdmi(void) { return hdmi_code >= 5; }
 static uint32_t cm_ov_addr[4]; static int cm_ov_ret[4] = { -1, -1, -1, -1 };
 static void cm_ov_draw(int full)
 {
@@ -4273,11 +4276,11 @@ static void cm_ov_draw(int full)
     {
         BMP_LOCK(
             bmp_draw_to_idle(1);
-            bmp_fill(COLOR_BLACK, 0, 0, 720, 480);
+            if (cm_ov_hdmi()) bmp_fill(COLOR_BLACK, BMP_W_MINUS, BMP_H_MINUS, BMP_TOTAL_WIDTH, BMP_TOTAL_HEIGHT); else bmp_fill(COLOR_BLACK, 0, 0, 720, 480);   /* HF2 */
             bmp_printf(f1, 360 - bmp_string_width(f1, cm_ov_title) / 2, 170, "%s", cm_ov_title);   /* PX1 */
             bmp_printf(f1, 360 - bmp_string_width(f1, m) / 2, 215, "%s", m);
             bmp_printf(f2, 360 - bmp_string_width(f2, "Applying...") / 2, 275, "%s", t);
-            bmp_idle_copy(1, 0);
+            bmp_idle_copy(1, cm_ov_hdmi());   /* HF2: na HDMI cela BMP 960x540 (jinak okno 720x480 ⇒ obraz kolem prekryvu) */
             bmp_draw_to_idle(0);
         )
     }
@@ -4328,7 +4331,7 @@ static void cm_ov_stop(void)
     menu_redraw_blocked = 0;
     if (gui_menu_shown()) { menu_redraw(); msleep(120); }
     for (int i = 0; i < 4; i++) if (cm_ov_ret[i] == 0) { unpatch_memory(cm_ov_addr[i]); cm_ov_ret[i] = -1; }
-    if (!gui_menu_shown()) { bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); canon_gui_enable_front_buffer(0); redraw(); }
+    if (!gui_menu_shown()) { if (cm_ov_hdmi()) bmp_fill(COLOR_EMPTY, BMP_W_MINUS, BMP_H_MINUS, BMP_TOTAL_WIDTH, BMP_TOTAL_HEIGHT); else bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); canon_gui_enable_front_buffer(0); redraw(); }   /* HF2 */
     cm_ov_on = 0;                                  /* zamek klaves az uplne na konci */
 }
 
