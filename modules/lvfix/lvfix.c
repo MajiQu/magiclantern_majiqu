@@ -9803,6 +9803,9 @@ static int fx95_props(char *b, int n, uint32_t from, uint32_t cnt)   /* zaznamy 
 static int kg_text(char *b, int n);   /* FX97 brana karty (definice u fx_pwr_hook) */
 static volatile uint32_t apo_seen = 0, apo_last = 0xFFFFFFFFu, apo_zero = 0, apo_93 = 0, apo_logged = 0, apo_log_t = 0;   /* APO2 (definice u fx_pwr_enter) */
 static int dg_state(int k);   /* FX279: DMA straz (definice u dg_hook) */
+/* HB1 (popis u bs_hdmi_stall) — paka a citace (zde kvuli KONFIG) */
+static volatile uint32_t __attribute__((used, section(".data"))) bs_hdmi_chk = 1;
+static volatile uint32_t hv2_live = 0, bs_hdmi_n = 0, bs_hdmi_dead = 0;   /* zmeny konce EDMAC0 (ho1_tick, nenuluje se); reinity kvuli HDMI; kontroly s mrtvym HDMI */
 static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni pravidlo 4) */
 {
     /* FX96 (11.10.): + baterie % / vykon (PROP_BATTERY_REPORT), teplota EFIC raw (PROP_EFIC_TEMP), Auto cleaning (sweep mode 0x26700+0x244: 1 = Enable)
@@ -9905,10 +9908,11 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
                   &crop_mood_hdmi2 ? crop_mood_hdmi2() : -1, (int)h2_on, (int)h4_on, (int)h2_n);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | HV8 Fill posun vstupu hak %d @%x (ROM %x) posun %d B | pasy strop %d us lockstep"
-                  " | HV9 strop sirky platna %d (posun jen 16:9 %d / 2:1 %d / UHD %d / 25p 16:9 %d px; 2.39 %d, 25p 2.46 %d px inst2 H %d/%d, %d/%d)",
+                  " | HV9 strop sirky platna %d (posun jen 16:9 %d / 2:1 %d / UHD %d / 25p 16:9 %d px; 2.39 %d, 25p 2.46 %d px inst2 H %d/%d, %d/%d)"
+                  " | HB1 boot HDMI kontrola %d reinitu %d mrtvych kontrol %d",
                   (int)hv8_ret, (unsigned)HV8_ADDR, (unsigned)MEM(HV8_ADDR), (int)hv8_add, (int)H8B_US,
                   1770, (int)h8_t[1].W, (int)h8_t[4].W, (int)h8_t[5].W, (int)h8_t[7].W, (int)h3_t[2][0].W, (int)h3_t[6][0].W,
-                  (int)h3_t[2][0].hn, (int)h3_t[2][0].hd, (int)h3_t[6][0].hn, (int)h3_t[6][0].hd);
+                  (int)h3_t[2][0].hn, (int)h3_t[2][0].hd, (int)h3_t[6][0].hn, (int)h3_t[6][0].hd, (int)bs_hdmi_chk, (int)bs_hdmi_n, (int)bs_hdmi_dead);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | APO2 Auto power off prop h 1 seen %d last %d zero %d GUI 93 %d", (int)apo_seen, (int)apo_last, (int)apo_zero, (int)apo_93);
     if (r > n - 1) r = n - 1;
@@ -10631,6 +10635,19 @@ static void bs_end(void) { { int a, m; tasks_count(&a, &m); FILE *f = FIO_Create
 #endif
         FIO_WriteFile(f, b, n); FIO_CloseFile(f); } }
     be_dump(); be_remove(); bs_active = 0; boot_screen_end(); if (&kib_global_draw_lv && bs_gd_prev) { kib_global_draw_lv(1); bs_gd_prev = 0; }   /* GDI1 */ if (!gui_menu_shown() && !FATAL_UP) bs_fill(lvfix_a1cover ? COLOR_BLACK : COLOR_EMPTY);   /* FX296: v 1x1 Full plynule do cerneho krytu (zadny probliknuti zive faze) */ if (bs_fb_off) { if (!fb_by_bounce) canon_gui_enable_front_buffer(0); bs_fb_off = 0; } bars_burst((uint32_t)get_ms_clock()); }
+/* HB1 (05.11. vecer, user FX498: „full nahled uz po startu“): s HDMI (H2) po 1. rozjezdu LV pri startu HDMI cesta STOJI, i kdyz FIRE je zdrave
+ * [M FX498: hak FF512C14 3 volani a EDMAC0 platna 1 zmena / 74 tiku od ~4 s do reinitu ve 32 s (zavreni menu); FX497: hak ~0 az do boot reinitu
+ * 11,5 s, ktery tehdy vyvolal NEZDRAVY FIRE; samo se neoziví (26 s)] ⇒ boot screen bere HDMI v uvahu: plátno H2 mrtve (za 1 s < 3 zmeny konce
+ * EDMAC0 a < 5 volani haku) = nezdrave ⇒ tentyz reinit (Pause/Resume, max 2×). Paka bs_hdmi_chk (.data) 0 = jako FX499; citac bs_hdmi_n. */
+static int bs_hdmi_stall(void)   /* 1×/s z bootscr_step: H2 na HDMI 1080 a platno se neprepisuje */
+{
+    static uint32_t c0 = 0, s0 = 0;
+    const uint32_t c = hv2_live, sn = hv8_seen;
+    const int dead = bs_hdmi_chk && lvfix_h2 && h2_n == H2_NROW && hdmi_code >= 5 && (c - c0) < 3u && (sn - s0) < 5u;
+    c0 = c; s0 = sn;
+    if (dead) bs_hdmi_dead++;
+    return dead;
+}
 static void bootscr_step(uint32_t now)
 {
     if (!bs_active) return;
@@ -10643,11 +10660,13 @@ static void bootscr_step(uint32_t now)
     if (!bs_lv0) { bs_lv0 = now ? now : 1u; return; }
     if (!lvfix_on || lv_dispsize != 1 || (!decl_gate() && now - bs_lv0 > 1500u)) { if (now - bs_lv0 >= 1000u && intro_done(now)) bs_end(); return; }   /* mimo FIRE / 1x3; INTRO min. delka */
     {   static uint32_t lastchk = 0; if (now - lastchk < 1000u) return; lastchk = now; }   /* dv_s_* se obnovuje 1×/s (wd_step) */
-    int healthy = fire_healthy();
+    const int fh = fire_healthy(), hdead = bs_hdmi_stall();
+    int healthy = fh && !hdead;   /* HB1: s HDMI i zive platno */
     if (healthy) { if (++bs_ok_s >= 2u && intro_done(now)) { bs_ref_save(); bs_closing = 1; bs_close_t = now; pyr_watch_until = now + 10000u; } return; }   /* FX64: po bootu 10 s hlidat trvale opakovani pyramidy */   /* PL49: nejdriv smazat text, konec az za 150 ms */
     bs_ok_s = 0;
     if (now - bs_lv0 >= 5000u && bs_fix_n < 2u && lvg_gate(LVG_BOOT, now)) {   /* LVG1: rozpocet pred logem (odlozeno ⇒ znovu za 1 s, bez opakovaneho radku) */
-        bs_regs_log(bs_fix_n ? "NEZDRAVY - 2. reinit" : "NEZDRAVY - reinit");
+        bs_regs_log(fh ? (bs_fix_n ? "NEZDRAVY HDMI - 2. reinit" : "NEZDRAVY HDMI - reinit") : (bs_fix_n ? "NEZDRAVY - 2. reinit" : "NEZDRAVY - reinit"));
+        if (fh) bs_hdmi_n++;
         /* PL45: reinit bez zoomu — Pause/Resume LV (pri pauze je LV cerne pod nasi obrazovkou); PL44 display_off ⇒ horsi blikani.
          * 2. pokus az pres lv_bounce (zoom), kdyby Pause/Resume FIRE nezapnul. */
         int bb = 0; be_add(6);
@@ -15578,7 +15597,7 @@ static void ho1_tick(uint32_t now)   /* rl_task 10×/s */
     hp_tick();  /* HP1: radek te2 Canonu (pred ho_upd: bit 3 lvfix_ext) */
     ho_upd();   /* H1: konec REC / zastaveni LV ⇒ ucinne hradlo (odpojeni plati az pri zastavenem LV) */
     hp_log(now);
-    {   const uint32_t a = MEM(0xC0F04008u); if (a != hv2_prev) { hv2_prev = a; hv2_chg++; } hv2_tk++; }   /* HV2: konec EDMAC0 (platno) se meni = HDMI obraz zije */
+    {   const uint32_t a = MEM(0xC0F04008u); if (a != hv2_prev) { hv2_prev = a; hv2_chg++; hv2_live++; } hv2_tk++; }   /* HV2: konec EDMAC0 (platno) se meni = HDMI obraz zije (HB1 hv2_live) */
     h2y_tick();   /* HV1: vystredeni platna HDMI (y az po cmd2 s pomery H2) */
     hv8_tick();   /* HV8: posun vstupu Fill podle brany */
     h2b_tick();   /* HV1: cerne pasy HDMI (H2) */
