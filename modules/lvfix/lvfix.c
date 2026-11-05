@@ -15282,6 +15282,14 @@ static uint32_t ho1_ea[14];   /* adresy zapisovacich EDMAC ch 0–6 (C0F04x08) a
 static volatile uint32_t ho1_n = 0, ho1_mv = 0, ho1_evl = 0, ho1_evt = 0, ho1_last = 0, ho1_lv0 = 0, ho1_ref = 0, ho1_s = 0;
 static uint32_t ho1_disp(uint32_t a) { const uint32_t p = MEM(a); return (p >= 0x1000u && p < 0x20000000u && !(p & 3u)) ? MEM(p + 4u) : 0u; }   /* zobrazovany buffer (consts.h 5D3) */
 static volatile uint32_t h2_lat = 0;   /* pocet zachyceni volby */
+/* PH2 (06.11., FX504 [M]: boot v 1x3 16:9 Fill (D0 3) ⇒ prepnuti na 2.46 (D0 0) ⇒ HDMI2 „top3 1“ dal 50 s ⇒ prehravac vypnul RAW ⇒ h2_bad ⇒ FIRE pryc (FX40 duvod 1
+ * 313 ms po startu sezeni) ⇒ „LV neni pripraveno 15 s“): h3_t3 se nastavoval pri zapisu sady s topologii 3 a nuloval jen v h2_restore ⇒ zustal 1 i po prepsani
+ * na topologii 0 (h2_canvas / h4_park pisi nativni okno 0,100,1920,1080). Pravidlo HV3 chrani okno NV12/H.264 ⇒ rozhoduje topologie PRAVE zapsana v HDMI radcich. */
+static uint32_t h3_t3_now(void)
+{
+    for (uint32_t k = 0; k < h2_n; k++) if (h2_row_j(h2_rw[k]) < 2u && MEM(h2_rw[k] + 0xD0u) == 3u) return 1u;
+    return 0u;
+}
 static void h2_tick(void)   /* ho1_tick (rl_task 10×/s): volbu prevzit, jen kdyz neni nic pripraveno (te2p_n 0: FIRE vypnuty / jiny rezim / po startu) ⇒
                             * HDMI radky vznikaji a vraceji se jen spolu s pripravou / navratem FIRE (nikdy FIRE bez HDMI radku pri h2_on) */
 {
@@ -15289,6 +15297,7 @@ static void h2_tick(void)   /* ho1_tick (rl_task 10×/s): volbu prevzit, jen kdy
     const uint32_t q = (c == 1 || c == 2) ? 1u : 0u, f = (c == 2) ? 1u : 0u;   /* HV4: 2 = Fill width (H2 + orezy (1,0) pres 1920) */
     if ((q != h2_on || f != h4_on) && !RECORDING && !te2p_n) { h2_on = q; h4_on = f; h4_req = f; h2_lat++; h2_bad = 0; }
     else if (q && h2_on) h4_req = f;   /* HV5: Same as LCD ↔ Fill width za behu — provede ctl_apply (ctl_task); Native ↔ H2 dal jen bez pripravy (restart) */
+    h3_t3 = h3_t3_now();   /* PH2: stav radku, ne „od pripravy“ (log HDMI2 „top3“ tataz hodnota) */
     if (h3_t3 && h2_n && !RECORDING && !h3_raw()) { h2_bad = 1; h3_noraw++; }   /* HV3: RAW video OFF s topologii 3 (okno sdili NV12/H.264) ⇒ H1 (FIRE na HDMI pryc, navrat te2) */
 }
 /* H2 — radek HDMI2 (spolu s HDMI1): volba, citace pripravy, pomery platna HDMI radku (pred → po), aktivni radek, vystupni EDMAC platna (ch 0 [M LCD B1464])
