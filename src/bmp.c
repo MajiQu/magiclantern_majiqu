@@ -1225,6 +1225,40 @@ void bmp_zoom(uint8_t* dst, uint8_t* src, int x0, int y0, int denx, int deny)
     }
 }
 
+/* KIB MF1 (user 05.11.: ML menu na HDMI „hezky fitnout“): menu 720x480 z idle bufferu zvetsit x9/8 (nejblizsi soused)
+ * na 810x540 = BMP -45..765 x -30..510 = HDMI 150..1770 x 0..1080 (cela vyska, bez deformace; HW hlava HDMI umi jen x2 [R8b]).
+ * side >= 0: boky (BMP -120..-46, 765..839) touto barvou; side < 0: boky nemenit (pruhledne menu). Jen pro HDMI 1080. */
+void bmp_zoom_hdmi_fit(uint8_t* dst, uint8_t* src, int side)
+{
+    ASSERT(src);
+    ASSERT(dst);
+    if (!dst || !src) return;
+
+    static uint16_t xs[810];
+    static uint8_t row[960];
+    static int xs_ok = 0;
+    if (!xs_ok)
+    {
+        for (int j = 0; j < 810; j++) xs[j] = j * 8 / 9;
+        xs_ok = 1;
+    }
+    if (side >= 0)
+    {
+        memset(row, side, 75);
+        memset(row + 885, side, 75);
+    }
+
+    for (int i = 0; i < 540; i++)
+    {
+        const uint8_t* src_r = &src[BM(0, i * 8 / 9)];
+        for (int j = 0; j < 810; j++)
+            row[75 + j] = src_r[xs[j]];
+
+        if (side >= 0) memcpy(&dst[BM(-120, i - 30)], row, 960);
+        else memcpy(&dst[BM(-45, i - 30)], row + 75, 810);
+    }
+}
+
 void * bmp_lock = 0;
 
 

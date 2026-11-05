@@ -63,6 +63,19 @@ struct vram_info
 
 void vram_params_set_dirty();
 
+#ifndef MODULE   /* moduly (lvfix) je deklaruji WEAK — nactou se i se starsim jadrem */
+/* KIB HF1: lvfix H2 obraz pres celou sirku HDMI 1080 ⇒ os = cela BMP obrazovka (jen hdmi_code >= 5) */
+void kib_hdmi_full_set(int on);
+int kib_hdmi_full_on(void);
+int kib_hdmi_full_count(void);
+int kib_cropmarks_cfg(void);
+
+/* KIB MF1: ML menu na HDMI 1080 zvetsene x9/8 na celou vysku (runtime paka, 0 = puvodni 720x480 uprostred) */
+extern volatile int kib_menu_hdmi_fit;
+extern int kib_menu_hdmi_fit_n;
+int kib_menu_hdmi_fit_count(void);
+#endif
+
 /* internal; also called from bmp.c */
 void _update_vram_params();
 

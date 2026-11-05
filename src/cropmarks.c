@@ -27,6 +27,8 @@ static CONFIG_INT("crop.outside", cropmarks_outside, 1);
  * (mrtva vetev, nikdo nezapisoval) ⇒ plocha mimo zaznam = vzdy volba Outside frame. */
 static int cropmarks_outside_color() { const int o = cropmarks_outside; return o == 0 ? COLOR_BLACK : o == 1 ? COLOR_TRANSPARENT_BLACK : 0; }
 int kib_crop_outside_color(void) { return cropmarks_outside_color(); }   /* KIB UI2: pro black_bars_50D (powersave.c, Kill Canon GUI) */
+/* KIB HF1: konfigurace cropmarks do logu lvfix GD1 (bit 0 enable, 1 Record frame, 2-3 Outside frame, 4 movie only) */
+int kib_cropmarks_cfg(void) { return (crop_enabled ? 1 : 0) | (cropmarks_border ? 2 : 0) | ((cropmarks_outside & 3) << 2) | (cropmark_movieonly ? 16 : 0); }
 
 static int cropmark_cache_dirty = 1;
 static int crop_dirty = 0; // redraw cropmarks after some time (unit: 0.1s)
@@ -599,9 +601,19 @@ static void FAST default_movie_cropmarks()
 
 void set_movie_cropmarks(int x, int y, int w, int h)
 {
-    x = COERCE(x, os.x0+1, os.x_max-1);
+    if (kib_hdmi_full_on())
+    {
+        /* KIB HF1: obraz H2 na HDMI az ke krajum (2.46 = BMP -120..839) ⇒ bez 1px okraje, proti BMP mezim (ne os: os se
+         * prepocita az pri dalsim get_yuv422_vram, mezitim by obdelnik oriznul do stareho os ⇒ Dim pres boky obrazu) */
+        x = COERCE(x, BMP_W_MINUS, BMP_W_PLUS-1);
+        w = COERCE(w, 0, BMP_W_PLUS-1 - x);
+    }
+    else
+    {
+        x = COERCE(x, os.x0+1, os.x_max-1);
+        w = COERCE(w, 0, os.x_max-2 - x);
+    }
     y = COERCE(y, os.y0+2, os.y_max-2);
-    w = COERCE(w, 0, os.x_max-2 - x);
     h = COERCE(h, 0, os.y_max-4 - y);
     cropmarks_x = (x << 16) | (x + w);
     cropmarks_y = (y << 16) | (y + h);

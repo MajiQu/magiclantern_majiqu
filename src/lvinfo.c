@@ -3,10 +3,16 @@
 #include <menu.h>
 #include <bmp.h>
 #include <lvinfo.h>
+#include <vram.h>
 
 #define MAX_ITEMS 64
 #define MIN_SPACING 24
 #define TOTAL_WIDTH 720
+
+/* KIB HF1-L (user 05.11.: overlaye na HDMI fitnout): s H2 pres celou sirku HDMI 1080 (kib_hdmi_full_on) jsou listy pres celou
+ * BMP obrazovku (-120..840), jinak 0..720 jako driv (LCD bit-identicke: x0 0, w 720). Zmena geometrie => prestavet layout. */
+static int lvi_x0 = 0;
+static int lvi_w = TOTAL_WIDTH;
 
 //~ #define LVINFO_PERF_MON
 
@@ -185,7 +191,7 @@ void lvinfo_justify_items(struct lvinfo_item * items[], int count, int total_wid
 
     /* todo: use Bresenham algorithm to get rid of these floats */
     float spacing_per_item = (float) extra_spacing / used_items;
-    float x = spacing_per_item / 2;
+    float x = lvi_x0 + spacing_per_item / 2;
     
     for (int i = 0; i < count; i++)
     {
@@ -368,7 +374,7 @@ void lvinfo_refresh_layout()
         /* distribute stuff to top/bottom bars */
         lvinfo_update_items(_info_items, _info_items_count, tight ? small_font : default_font);
         
-        int top_space = tight == 2 ? TOTAL_WIDTH * 10 : TOTAL_WIDTH;
+        int top_space = tight == 2 ? lvi_w * 10 : lvi_w;
         int bot_space = top_space;
         
         /* first, move the items that can't be placed elsewhere */
@@ -399,8 +405,8 @@ void lvinfo_refresh_layout()
     lvinfo_sort_by_position(bot_items, bot_count);
     
     /* distribute spacing evenly between items */
-    lvinfo_justify_items(top_items, top_count, TOTAL_WIDTH);
-    lvinfo_justify_items(bot_items, bot_count, TOTAL_WIDTH);
+    lvinfo_justify_items(top_items, top_count, lvi_w);
+    lvinfo_justify_items(bot_items, bot_count, lvi_w);
 }
 
 static REQUIRES(lvinfo_sem)
@@ -476,7 +482,7 @@ void lvinfo_display_bar(struct lvinfo_item * items[], int count, int bar_x, int 
     /* fill the remaining space till the far right */
     if (count > 0)
     {
-        int now_left = TOTAL_WIDTH;
+        int now_left = bar_x + bar_width;
         int gap = now_left - prev_right;
         bmp_fill(prev_bg, prev_right, bar_y, gap / 2, bar_height);
         bmp_fill(default_bg_out, prev_right + gap / 2, bar_y, gap / 2, bar_height);
@@ -571,8 +577,19 @@ void lvinfo_display(int top, int bottom)
 {
     take_semaphore(lvinfo_sem, 0);
 
+    /* KIB HF1-L: geometrie list (LCD / HDMI bez H2: 0, 720; H2 pres celou sirku HDMI: -120, 960); zmena => layout hned */
+    const int full = kib_hdmi_full_on();
+    const int x0 = full ? BMP_W_MINUS : 0;
+    const int w  = full ? BMP_TOTAL_WIDTH : TOTAL_WIDTH;
+    int geom_changed = 0;
+    if (x0 != lvi_x0 || w != lvi_w)
+    {
+        lvi_x0 = x0; lvi_w = w;
+        geom_changed = 1;
+    }
+
     static int refresh_timer = INT_MIN;
-    if (layout_dirty && should_run_polling_action(2000, &refresh_timer))
+    if (geom_changed || (layout_dirty && should_run_polling_action(2000, &refresh_timer)))
     {
         lvinfo_refresh_layout();
         layout_dirty = 0;
@@ -580,12 +597,12 @@ void lvinfo_display(int top, int bottom)
     
     if (top)
     {
-        lvinfo_align_and_display(top_items, top_count, 0, get_ml_topbar_pos(), TOTAL_WIDTH, 32);
+        lvinfo_align_and_display(top_items, top_count, lvi_x0, get_ml_topbar_pos(), lvi_w, 32);
     }
     
     if (bottom)
     {
-        lvinfo_align_and_display(bot_items, bot_count, 0, get_ml_bottombar_pos(), TOTAL_WIDTH, 32);
+        lvinfo_align_and_display(bot_items, bot_count, lvi_x0, get_ml_bottombar_pos(), lvi_w, 32);
     }
     
     give_semaphore(lvinfo_sem);

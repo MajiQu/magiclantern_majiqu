@@ -12931,6 +12931,27 @@ int lvfix_native_preview(void)
 }
 /* FX299 GD1: obdelnik ZAZNAMU na LCD (BMP souradnice = LCD 1:1 na vestavenem displeji) pro mlv_lite refresh_cropmarks ⇒ ML default cropmarks (cerna mimo + zrcadlo 0x80).
  * 0 = nevi (3x3 nativ, 3.5K Centre, x10, prehravac, HDMI) ⇒ ML z Canon geometrie. 1x3: vyska HW_OUT, sloupce jako mask_tick (2.46) / rl_tick (16:9 bez Fit); 1x1: 720 × vystup FX193. */
+/* HV3: radek te2 aktivniho LCD/HDMI radku (j), jehoz platno HDMI je presne nase sada HV3 (orez 1:1 / 2.46 cely); -1 = sada neplati */
+static int hv3_live_row(void)
+{
+    const uint32_t mj = *(volatile uint32_t *)((0x01E8053Cu + 0x14u) | 0x40000000u), j = mj < 2u ? mj : 0u;   /* HV3: obdelnik aktivniho radku */
+    const uint32_t rw = (TE2R_BASE + TE2_LCD_I * 0x488u + j * 0xE8u) | 0x40000000u;
+    return (h3_m[j] != 0xFFu && (uint32_t)MEM(rw + 0xDCu) == h3_tx[j] && (uint32_t)MEM(rw + 0xE0u) == h3_ty[j]) ? (int)j : -1;
+}
+/* KIB HF1/MF1: jadro (WEAK — lvfix se nacte i se starsim jadrem; pak HF1 nic nedela a log ukaze 0/-1) */
+extern WEAK_FUNC(ret_0) void kib_hdmi_full_set(int on);
+extern WEAK_FUNC(ret_0) int kib_hdmi_full_on(void);
+extern WEAK_FUNC(ret_0) int kib_hdmi_full_count(void);
+extern WEAK_FUNC(ret_0) int kib_cropmarks_cfg(void);
+extern WEAK_FUNC(ret_0) int kib_menu_hdmi_fit_count(void);
+static uint32_t hf1_state = 0, hf1_off_tk = 0, hf1_on_n = 0;
+/* H2 na HDMI 1080 s platnou sadou HV3 (stejne podminky jako HDMI vetev lvfix_gd_rect) */
+static int hv3_hdmi_active(void)
+{
+    if (!lvfix_h2 || !lvfix_on || !pset_armed || !lv || lv_dispsize != 1 || hdmi_code < 5 || !h2_n) return -1;
+    return hv3_live_row();
+}
+
 int lvfix_gd_rect(int *x, int *y, int *w, int *h)
 {
     gd1_rq++;
@@ -12939,9 +12960,8 @@ int lvfix_gd_rect(int *x, int *y, int *w, int *h)
         /* H2: HDMI 1080 s FIRE 1x3 ⇒ obraz radku (1,0) = 1620 × VIN·9/32 @ 150,220 (HV1) [E emu_hdmi2.py]; BMP na HDMI = ML os (x0 −45 = 150/2 − 120, y0 −30, meritko 2)
          * [K src/vram.c]. Sloupce zaznamu (raw_info) jako LCD maska, jen meritko 1620/1904. Jinak (H1, VGA, x5) ML z Canon geometrie jako drive. */
         if (!lvfix_h2 || !lvfix_on || !pset_armed || lv_dispsize != 1 || hdmi_code < 5 || !h2_n) return 0;
-        {   const uint32_t mj = *(volatile uint32_t *)((0x01E8053Cu + 0x14u) | 0x40000000u), j = mj < 2u ? mj : 0u;   /* HV3: obdelnik aktivniho radku */
-            const uint32_t rw = (TE2R_BASE + TE2_LCD_I * 0x488u + j * 0xE8u) | 0x40000000u;
-            if (h3_m[j] != 0xFFu && (uint32_t)MEM(rw + 0xDCu) == h3_tx[j] && (uint32_t)MEM(rw + 0xE0u) == h3_ty[j]) {   /* sada HV3 = platno je presne zaznam (orez 1:1 / 2.46 cely) */
+        {   const int j = hv3_live_row();
+            if (j >= 0) {   /* sada HV3 = platno je presne zaznam (orez 1:1 / 2.46 cely) */
                 *x = (int)h3_tx[j] / 2 - 120; *y = (int)h3_ty[j] / 2 - 30; *w = (int)h3_W[j] / 2; *h = (int)h3_H[j] / 2;   /* BMP 960×540 ×2, tx 240 [K src/vram.c] */
                 gd1_rok++; gd1_lx = (uint32_t)*x; gd1_ly = (uint32_t)*y; gd1_lw = (uint32_t)*w; gd1_lh = (uint32_t)*h;
                 return 1;
@@ -13165,11 +13185,12 @@ static void gd1_tick(uint32_t now)   /* rl_task (x5at_tick): vzorky 10×/s, 1 ra
     if (gd1_rok) { const int x = (int)gd1_lx, y = (int)gd1_ly, w = (int)gd1_lw, h = (int)gd1_lh; yn = gd1_yrow(y - 3, x, w); yp = gd1_yrow(y + h + 2, x, w); yi = gd1_yrow(y + h / 2, x, w);
         /* GD5 (user 28.10.: s False color mimo REC „~2 % obrazu pod hornim black barem ruzovy prouzek“ = ARRI fialova Y 0–6?): jas prvnich radku uvnitr obdelniku */
         yt[0] = gd1_yrow(y + 1, x, w); yt[1] = gd1_yrow(y + 4, x, w); yt[2] = gd1_yrow(y + 8, x, w); yt[3] = gd1_yrow(y + 12, x, w); }
-    static char b[560];
-    int n = snprintf(b, sizeof(b), "t=%d GD1 %s: vzorku %d gd %d menu %d zsr %d dfe %d mz %d | hradlo dotazu %d nativ %d bity %x | mlv_lite should %d hradlem %d Framing %d rect %d kill %d frozen %d | lvfix rect dotazu %d ok %d posl %d,%d %dx%d | Y nad %d pod %d uvnitr %d horni r. +1 %d +4 %d +8 %d +12 %d | ctl smycek %d | x5_act %d ds %d lvfix_on %d\n",
+    static char b[680];
+    int n = snprintf(b, sizeof(b), "t=%d GD1 %s: vzorku %d gd %d menu %d zsr %d dfe %d mz %d | hradlo dotazu %d nativ %d bity %x | mlv_lite should %d hradlem %d Framing %d rect %d kill %d frozen %d | lvfix rect dotazu %d ok %d posl %d,%d %dx%d | Y nad %d pod %d uvnitr %d horni r. +1 %d +4 %d +8 %d +12 %d | ctl smycek %d | x5_act %d ds %d lvfix_on %d | HF1 stav %d zap %d jadro %d/%d os %d,%d %dx%d cm %x | MF1 menu %d\n",
                      (int)now, LVFIX_BUILD, (int)gd1_sn, (int)gd1_sgd, (int)gd1_sset, (int)gd1_szsr, (int)gd1_sdfe, (int)gd1_smz, (int)gd1_q, (int)gd1_nat, (unsigned)gd1_why,
                      &mlvl_gd[0] ? (int)mlvl_gd[0] : -1, &mlvl_gd[0] ? (int)mlvl_gd[1] : -1, &mlvl_gd[0] ? (int)mlvl_gd[2] : -1, &mlvl_gd[0] ? (int)mlvl_gd[3] : -1, &mlvl_gd[0] ? (int)mlvl_gd[4] : -1, &mlvl_gd[0] ? (int)mlvl_gd[5] : -1,
-                     (int)gd1_rq, (int)gd1_rok, (int)gd1_lx, (int)gd1_ly, (int)gd1_lw, (int)gd1_lh, yn, yp, yi, yt[0], yt[1], yt[2], yt[3], (int)ctl_loops, (int)x5_act(), (int)lv_dispsize, (int)lvfix_on);
+                     (int)gd1_rq, (int)gd1_rok, (int)gd1_lx, (int)gd1_ly, (int)gd1_lw, (int)gd1_lh, yn, yp, yi, yt[0], yt[1], yt[2], yt[3], (int)ctl_loops, (int)x5_act(), (int)lv_dispsize, (int)lvfix_on,
+                     (int)hf1_state, (int)hf1_on_n, kib_hdmi_full_on(), kib_hdmi_full_count(), os.x0, os.y0, os.x_ex, os.y_ex, (unsigned)kib_cropmarks_cfg(), kib_menu_hdmi_fit_count());
     if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
     FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
     gd1_nlog++; FIO_WriteFile(f, b, (size_t)n); FIO_CloseFile(f);
@@ -15107,6 +15128,20 @@ static void h2b_tick(void)   /* HV1/HV3: cerne pasy mimo obdelnik platna (popis 
     h2b_cur[k] = r; h2b_rows += n;
     if (r >= 1080u) h2b_done++;
 }
+/* KIB HF1 (user 05.11.: „menu a overlay hezky fitnout“, sedy ramecek + vlasove linky na HDMI 150/1770): plati-li sada HV3 na HDMI,
+ * jadro rozsiri os ML na celou HDMI obrazovku (cropmarks/zebry/listy az ke krajum obrazu). Zapnout hned, vypnout po 1 s bez podminky
+ * (prepnuti pomeru bez bliknuti). Jen RAM priznak jadra (WEAK — starsi jadro = nic); zadne MMIO/FIO; po vypinaci nic (pravidlo 1). */
+static void hf1_tick(void)
+{
+    if (fx_pwr_ev) return;
+    if (hv3_hdmi_active() >= 0) {
+        hf1_off_tk = 0;
+        if (!hf1_state) { hf1_state = 1; hf1_on_n++; kib_hdmi_full_set(1); }
+    } else if (hf1_state && ++hf1_off_tk >= 10u) {
+        hf1_state = 0; kib_hdmi_full_set(0);
+    }
+}
+
 static void ho1_tick(uint32_t now)   /* rl_task 10×/s */
 {
     h2_tick();  /* H2: volba Crop mood → HDMI preview (pred ho_upd: lvfix_ext13 z prevzate volby) */
@@ -15116,6 +15151,7 @@ static void ho1_tick(uint32_t now)   /* rl_task 10×/s */
     {   const uint32_t a = MEM(0xC0F04008u); if (a != hv2_prev) { hv2_prev = a; hv2_chg++; } hv2_tk++; }   /* HV2: konec EDMAC0 (platno) se meni = HDMI obraz zije */
     h2y_tick();   /* HV1: vystredeni platna HDMI (y az po cmd2 s pomery H2) */
     h2b_tick();   /* HV1: cerne pasy HDMI (H2) */
+    hf1_tick();   /* KIB HF1: os ML pres celou HDMI obrazovku, kdyz plati sada HV3 */
     if (now - ho1_s >= 1000u) {   /* 1×/s: ktere zapisovaci EDMAC se za 1 s pohnuly */
         uint32_t m = 0;
         for (uint32_t k = 0; k < 14u; k++) {

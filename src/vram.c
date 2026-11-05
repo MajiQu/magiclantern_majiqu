@@ -205,26 +205,43 @@ PROP_HANDLER(PROP_LOGICAL_CONNECT)
     vram_params_set_dirty();
 }
 
+/* KIB HF1 (user 05.11.: overlaye na HDMI „hezky fitnout“): lvfix H2 kresli obraz na HDMI 1080 az pres celou sirku 1920
+ * (2.46 1920x755), ale os HDMI = Canonuv 3:2 ram 1620 (BMP -45..765) ⇒ cropmarks/zebry/listy koncily na HDMI 150/1770
+ * a krajni sloupce os byly „outside“ (vlasove linky). Priznak nastavuje lvfix (rl_task, s hysterezi); vsechny vetve jen
+ * pri hdmi_code >= 5 ⇒ LCD a zrcadleni (jadro hdmi_code nuluje, viz nize) beze zmeny. */
+static int kib_hdmi_full = 0;
+static int kib_hdmi_full_n = 0;     /* pocet prepnuti (log lvfix GD1) */
+void kib_hdmi_full_set(int on)
+{
+    on = !!on;
+    if (on != kib_hdmi_full) { kib_hdmi_full = on; kib_hdmi_full_n++; vram_params_set_dirty(); }
+}
+int kib_hdmi_full_on(void) { return hdmi_code >= 5 && kib_hdmi_full; }
+int kib_hdmi_full_count(void) { return kib_hdmi_full_n; }
+
 void _update_vram_params()
 {
     #if CONFIG_DEBUGMSG
     if (is_menu_active("VRAM")) return;
     #endif
     //~ msleep(100); // just to make sure all prop handlers finished after mode change
-    
+
     if (!ext_monitor_hdmi) hdmi_code = 0; // 5D doesn't revert it, maybe other cameras too
 
     // force a redraw when you connect the external monitor
     static int prev_hdmi_code = 0;
     static int prev_EXT_MONITOR_RCA = 0;
-    if (prev_hdmi_code != hdmi_code || prev_EXT_MONITOR_RCA != EXT_MONITOR_RCA) redraw();
+    static int prev_full = 0;                           /* KIB HF1: zmena os ⇒ smazat stare pixely mimo nove os */
+    const int full = kib_hdmi_full_on();
+    if (prev_hdmi_code != hdmi_code || prev_EXT_MONITOR_RCA != EXT_MONITOR_RCA || prev_full != full) redraw();
     prev_hdmi_code = hdmi_code;
     prev_EXT_MONITOR_RCA = EXT_MONITOR_RCA;
-    
+    prev_full = full;
+
     // LV crop area (black bars)
-    os.x0   = hdmi_code >= 5 ?  75 - 120 : (hdmi_code == 2 ? 40 : EXT_MONITOR_RCA ? (video_system_pal ? 40 : 40) :    0);
+    os.x0   = hdmi_code >= 5 ? (full ? BMP_W_MINUS : 75 - 120) : (hdmi_code == 2 ? 40 : EXT_MONITOR_RCA ? (video_system_pal ? 40 : 40) :    0);
     os.y0   = hdmi_code >= 5 ?   0 - 30  : (hdmi_code == 2 ? 24 : EXT_MONITOR_RCA ? (video_system_pal ? 29 : 25) :    0);
-    os.x_ex = hdmi_code >= 5 ? 810 : (hdmi_code == 2 || EXT_MONITOR_RCA) ? 640 : 720;
+    os.x_ex = hdmi_code >= 5 ? (full ? BMP_TOTAL_WIDTH : 810) : (hdmi_code == 2 || EXT_MONITOR_RCA) ? 640 : 720;
     os.y_ex = hdmi_code >= 5 ? 540 : (hdmi_code == 2 || EXT_MONITOR_RCA) ? 388 : 480;
 #if defined(CONFIG_4_3_SCREEN)
     if (!EXT_MONITOR_CONNECTED)

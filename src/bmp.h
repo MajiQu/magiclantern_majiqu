@@ -558,6 +558,7 @@ void alter_bitmap_palette_entry(int color, int base_color, int luma_scale_factor
 
 /* for menu: scale the BMP overlay by 128/denx and 128/deny */
 void bmp_zoom(uint8_t* dst, uint8_t* src, int x0, int y0, int denx, int deny);
+void bmp_zoom_hdmi_fit(uint8_t* dst, uint8_t* src, int side);   /* KIB MF1 */
 
 /* from CHDK GUI */
 void draw_line(int x1, int y1, int x2, int y2, int cl);
