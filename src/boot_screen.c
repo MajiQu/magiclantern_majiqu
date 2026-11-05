@@ -5,6 +5,7 @@
 #include "bmp.h"
 #include "gui-common.h"
 #include "boot_screen.h"
+#include "propvalues.h"   /* KIB HF3: hdmi_code, ext_monitor_hdmi */
 
 static volatile int bs_act = 0, bs_own = 0;
 volatile uint32_t boot_screen_t0 = 0, boot_screen_reiso = 0;
@@ -28,6 +29,16 @@ static void bs_palette(int isolate)
         EngDrvOut(LCD_Palette[3 * c], v);
         EngDrvOut(LCD_Palette[3 * c + 0x300], v);
     }
+}
+
+/* KIB HF3 (user 05.11. FX493: „pri startu jsou na HDMI po stranach videt pozadi“): na HDMI 1080 je cela BMP 960x540 videt (×2) a izolace palety
+ * (bs_palette) kryje jen LCD ⇒ cerna jen 720x480 nechala okraje pruhledne (HDMI 0..240 / 1680..1920, 0..60 / 1020..1080). Na externim vystupu
+ * cela BMP; texty uz jsou na stredu BMP (x 360). LCD beze zmeny. */
+int boot_screen_hdmi(void) { return hdmi_code >= 5 || ext_monitor_hdmi; }
+void boot_screen_fill(int c)
+{
+    if (boot_screen_hdmi()) bmp_fill(c, BMP_W_MINUS, BMP_H_MINUS, BMP_TOTAL_WIDTH, BMP_TOTAL_HEIGHT);
+    else bmp_fill(c, 0, 0, 720, 480);
 }
 
 static void bs_center(int fnt, int y, const char *s)
@@ -69,10 +80,10 @@ int boot_screen_show(void)
     bs_palette(1);
     BMP_LOCK(
         bmp_draw_to_idle(1);
-        bmp_fill(COLOR_BLACK, 0, 0, 720, 480);
+        boot_screen_fill(COLOR_BLACK);   /* HF3 */
         boot_screen_title();
         bs_center(FONT(FONT_MED, COLOR_YELLOW, COLOR_BLACK), BOOT_SCREEN_LD_Y, "Loading...");
-        bmp_idle_copy(1, 0);
+        bmp_idle_copy(1, boot_screen_hdmi());   /* HF3: na HDMI cela BMP */
         bmp_draw_to_idle(0);
     )
     return 1;
@@ -101,7 +112,7 @@ void boot_screen_end(void)
 void boot_screen_release(void)
 {
     if (!bs_act) return;
-    BMP_LOCK( bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); )
+    BMP_LOCK( boot_screen_fill(COLOR_EMPTY); )   /* HF3 */
     boot_screen_end();
     canon_gui_enable_front_buffer(1);
 }

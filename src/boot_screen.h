@@ -16,6 +16,8 @@ void boot_screen_title(void);       /* nazev vydani + verze (jadro i 1. faze int
 void boot_screen_keep(void);        /* paleta znovu izolovat, kdyz ji Canon prepsal (z hlidace lvfix) */
 void boot_screen_end(void);         /* paleta zpet; BMP vrstvu a front buffer Canonu vraci volajici */
 void boot_screen_release(void);     /* konec bez modulu: BMP pruhledna, paleta, front buffer Canonu */
+int  boot_screen_hdmi(void);        /* KIB HF3: externi vystup HDMI ⇒ obrazovka pres celou BMP 960x540 */
+void boot_screen_fill(int c);       /* KIB HF3: vypln obrazovky (LCD 720x480, HDMI cela BMP) */
 
 extern volatile uint32_t boot_screen_t0;     /* cas zobrazeni (ms od zapnuti), 0 = nezobrazeno */
 extern volatile uint32_t boot_screen_reiso;  /* kolikrat byla paleta znovu izolovana (Canon ji prepsal) */
