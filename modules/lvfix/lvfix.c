@@ -7618,20 +7618,22 @@ static const h4s_t h4_t[H3_N] = {   /* [rezim jako h3_t] radek (1,0) Fill width 
  * FX494 foto pruh od 1794, FX495 2.20 1770 cisto, FX492 2.39 1824 „zuby“; topologie 0 2.46 1920 cisto]. „Platny vystup inst1 ~1908“ (HV7) ❌ nahrazeno.
  * ⇒ VSECHNY sady topologie 3 (h3_t / h4_t / h8_t) sirka <= 1770 (R11_sady.py [E] 0 assertu, LCD/TFT = FX496): posun jen 16:9 / 2:1 / UHD / 25p 16:9;
  * 2.39 a 25p 2.46 (orez > 1770 pri 1:1) inst2 H zmenseni 33/34 a 91/95 (nativni mechanismus, Canon HDMI 27/32); 2.20 = h4_t 1770 [M]. */
-static const h4s_t h8_t[H3_N] = {   /* [rezim jako h3_t] radek (1,0) Fill width s posunem vstupu — HV9 strop sirky 1770 (R11_sady_out.md [E]) */
+static const h4s_t h8_t[H3_N] = {   /* [rezim jako h3_t] radek (1,0) Fill width s posunem vstupu — HV9 strop sirky 1770 (R11_sady_out.md [E]);
+                                    * HQ1 (user 05.11. FX499: „at to nezasahuje do ML overlaye“): vyska <= 920, platno v y 80..1000 mezi listami ML (HDMI 12..75 / 1004..1067) [E R12] */
     { 0u, 119u, 640u,   0u, 100u, 1920u, 1080u, 32u, 32u,  2u,   6u, 1920u,  755u,   0u, 162u, 0x02F20F00u },   /* 24p 2.46: bez posunu (h8_sh 0) */
-    { 3u,  93u, 640u,   8u,   0u, 1754u, 2266u, 32u, 32u, 76u, 177u, 1754u,  972u,  82u,  54u, 0x03CB0DB4u },   /* 16:9: s 272 (544 B), orez LCD 6 */
+    { 3u,  99u, 640u,   6u,   0u, 1650u, 2266u, 32u, 32u, 23u,  57u, 1650u,  914u, 134u,  83u, 0x03910CE4u },   /* 16:9: s 272 (544 B), orez LCD 6 (HQ1 vyska <= 920) */
     { 0u,   0u,   0u,   0u,   0u,    0u,    0u,  0u,  0u,  0u,   0u,    0u,    0u,   0u,   0u, 0u },            /* 2.39/2.35: bez posunu ⇒ h4_t (strop inst2 H) */
     { 0u,   0u,   0u,   0u,   0u,    0u,    0u,  0u,  0u,  0u,   0u,    0u,    0u,   0u,   0u, 0u },            /* 2.20: h4_t 1770 [M FX495 cisto] = stejna sirka ⇒ bez posunu */
     { 3u, 106u, 640u,   6u,   0u, 1758u, 2266u, 32u, 32u, 20u,  53u, 1758u,  855u,  80u, 112u, 0x03560DBCu },   /* 2:1: s 176 (352 B), orez LCD 6 */
-    { 3u,  87u, 640u,  18u,  84u, 1766u, 2160u, 32u, 32u, 23u,  50u, 1766u,  993u,  76u,  43u, 0x03E00DCCu },   /* UHD: s 304 (608 B), orez LCD 14 */
+    { 3u,  94u, 640u,  18u,  84u, 1634u, 2160u, 32u, 32u, 20u,  47u, 1634u,  919u, 142u,  80u, 0x03960CC4u },   /* UHD: s 304 (608 B), orez LCD 14 (HQ1 vyska <= 920) */
     { 0u,   0u,   0u,   0u,   0u,    0u,    0u,  0u,  0u,  0u,   0u,    0u,    0u,   0u,   0u, 0u },            /* 25p 2.46: bez posunu ⇒ h4_t (strop inst2 H) */
-    { 3u,  90u, 640u,   8u,   0u, 1760u, 2138u, 32u, 32u, 51u, 115u, 1760u,  948u,  80u,  66u, 0x03B30DC0u },   /* 25p 16:9: s 288 (576 B), orez LCD 6 */
+    { 3u,  93u, 640u,   8u,   0u, 1702u, 2138u, 32u, 32u, 79u, 184u, 1702u,  917u, 108u,  81u, 0x03940D4Cu },   /* 25p 16:9: s 288 (576 B), orez LCD 6 (HQ1 vyska <= 920) */
 };
 static const uint16_t h8_sh[H3_N] = { 0u, 272u, 0u, 0u, 176u, 304u, 0u, 288u };   /* HV9: posun jen kde pridava sirku (2.39/2.20/25p 2.46 = h4_t) */   /* s = x0 & ~15 (px; posun vstupu 2s B, zarovnani 32 B) */
 #define HV8_ADDR 0xFF512C14u   /* FUN_00512c14: push {r0-fp,lr} [K ROM1.BIN]; I-cache idx 0x400 — zadny jiny ROM patch (R10 tabulka) */
 #define HV8_ORIG 0xE92D4FFFu
-#define H8B_US 6000u   /* HV8 C / HV9: casovy strop pasu za tik rl_task (us); 2000 ⇒ 4 buffery ~5 s [M FX497 „pasy 5338 ms“] ⇒ 6000 (~0,5–0,9 s) */
+#define H8B_US 20000u   /* HV8 C / HV9 / HQ1: casovy strop pasu za tik rl_task (us); 2000 ⇒ ~5 s [M FX497]; 6000 ⇒ 1,0–3,0 s [M FX498/499, 30–100 MB/s] = stary obraz
+                         * v pasech ruznych bufferu bliká (user FX499 „po prepnuti bliká artefakt“) ⇒ 20000 (~0,3–0,8 s; rl_task prio 0x1f, jen po zmene sady, ne za REC) */
 static volatile int hv8_ret = -99;   /* patch_hook_function (−99 nezkouseno, −97 po vypinaci) */
 static volatile uint32_t hv8_add = 0, hv8_seen = 0, hv8_sub = 0, hv8_rej = 0, hv8_pre = 0, hv8_post = 0, hv8_a0 = 0, hv8_a1 = 0, hv8_set = 0, hv8_chg = 0;
 static volatile uint32_t hv8_x0w = 0, hv8_x0l = 0, hv8_m = 0xFFu;   /* nami zapsany posunuty orez (1,0) +0x20 a jeho logicky klic; sada posunu (brana) */

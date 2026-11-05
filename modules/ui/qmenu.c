@@ -186,7 +186,7 @@ static int qm_open = 0, qm_item = QI_MODE, qm_dirty = 0, qm_drawn = 0, qm_cov = 
  * po zavreni, 0x52 se do detektoru nezapisuje a KEY5 akce (Q, Creative, x2) se nespousti (klavesa jde dal Canonu). Volano z haku (jen cteni) i z ticku. */
 int ui_qm_busy(uint32_t now) { return qm_want || qm_open || (qm_close_t && now - qm_close_t < 500u); }
 static uint32_t qm_lost_t = 0, qm_chk_t = 0, qm_hchk_t = 0, qm_hchk2_t = 0, qm_sig_last = 0;
-static int qm_y0d = 0, qm_rhd = 0, qm_cw = 0, qm_xend = 0, qm_ybd = 0, qm_hbd = 0;   /* geometrie posledniho kresleni (horni pruh + sloupec, spodni pruh) */
+static int qm_y0d = 0, qm_rhd = 0, qm_cw = 0, qm_xend = 0, qm_ybd = 0, qm_hbd = 0, qm_oxd = 0, qm_wd = 720;   /* + HQ1 vodorovny pocatek / sirka */   /* geometrie posledniho kresleni (horni pruh + sloupec, spodni pruh) */
 static int qm_spx[3] = { 0, 0, 0 }, qm_spy[3] = { 0, 0, 0 }, qm_spc[3] = { -1, -1, -1 };   /* kontrolni pixely (roh, ramecek hodnoty, spodni pruh) + ocekavana barva */
 static int qm_nopen = 0, qm_nclose[QC_N], qm_nchg[QI_N], qm_nset = 0, qm_nset0 = 0, qm_napply = 0, qm_napply0 = 0, qm_napplyerr = 0;
 static int qm_ndraw = 0, qm_nerase = 0, qm_ncov = 0;
@@ -225,10 +225,16 @@ static int qm_covered(void)   /* cizi obrazovka drzi BMP ⇒ nekreslit, nemazat 
     if (lf && (lf->ps->on || lf->ps->ui_lock || lf->fb_bounce())) return 1;
     return bmp_getpixel(620, 240) == COLOR_BLACK && bmp_getpixel(360, 440) == COLOR_BLACK;   /* cerny kryt pres celou obrazovku (intro, a1, „Applying“, r0) */
 }
+/* HQ1 (user 05.11. FX499 na HDMI: „RATE je posunuty na puvodni hranici, neni uplne na strane, zasahuje o par px do horniho pole“): s HF1 (os ML pres
+ * celou HDMI: BMP −120..840 × −30..510) kreslit od leveho kraje os pres celou sirku os a pod horni listu ML (HDMI −24..8 BMP); LCD beze zmeny (0, 720). */
+extern WEAK_FUNC(ret_0) int kib_hdmi_full_on(void);   /* jadro KIB HF1 (starsi jadro = 0 ⇒ LCD geometrie) */
+static int qm_hd(void) { return kib_hdmi_full_on() && os.x_ex > 720 && os.x0 < 0; }
+static int qm_ox(void) { return qm_hd() ? os.x0 : 0; }
+static int qm_w(void)  { return qm_hd() ? os.x_ex : 720; }
 static int qm_y0(void)
 {
-    if (get_global_draw()) { const int t = get_ml_topbar_pos(); if (t >= 0 && t < 40) return t + 34; }
-    return 2;   /* QM4: horni pruh y 2–36 (3.3K 16:9 obraz od y 40) */
+    if (get_global_draw()) { const int t = get_ml_topbar_pos(); if (t >= (qm_hd() ? os.y0 : 0) && t < 40) return t + 34; }
+    return qm_hd() ? os.y0 + 2 : 2;   /* QM4: horni pruh y 2–36 (3.3K 16:9 obraz od y 40) */
 }
 static int qm_api(void) { return &crop_qm_count && &crop_qm_name && &crop_qm_get && &crop_qm_set && &crop_qm_mode && &crop_qm_modrow && &crop_qm_fps && &crop_qm_fpscur && &crop_qm_set2 && &crop_qm_dims; }
 static int qm_mn(void) { return qm_api() ? crop_qm_count() : 0; }
@@ -507,7 +513,7 @@ static int qm_row(int x0, int y0, int rh)
     for (int i = 0; i < qm_ln; i++) w[i] = bmp_string_width(fn, qm_lab[i]) + 2 * QM_PADX;
     int s = qm_lsel >= 0 ? qm_lsel : qm_lact >= 0 ? qm_lact : 0;
     if (s >= qm_ln) s = qm_ln - 1;
-    const int xmax = 718, avail = xmax - x0;
+    const int xmax = qm_ox() + qm_w() - 2, avail = xmax - x0;   /* HQ1 */
     /* QM4: okno [f, l] kolem vybrane, stridave doleva / doprava (vybrana uprostred); u kraje seznamu se pridava na druhou stranu ⇒ radek vzdy plny,
      * stejny pocet hodnot (podle sirky textu) — zadne „pribyvani“ u kraje rozsahu */
     int f = s, l = s, sum = w[s] + QM_GAP;
@@ -531,7 +537,7 @@ static int qm_row(int x0, int y0, int rh)
         if (act || pend) qm_frame(fg, x, y0 + 1, w[i], rh - 2);
         if (i == s && (act || pend)) { qm_spx[1] = x + 3; qm_spy[1] = y0 + 1; qm_spc[1] = fg; }
         x += w[i];
-        if (x + QM_GAP <= 718) { bmp_fill(COLOR_TRANSPARENT_BLACK, x, y0, QM_GAP, rh); x += QM_GAP; }
+        if (x + QM_GAP <= xmax) { bmp_fill(COLOR_TRANSPARENT_BLACK, x, y0, QM_GAP, rh); x += QM_GAP; }
     }
     return x;
 }
@@ -540,7 +546,7 @@ static int qm_row(int x0, int y0, int rh)
  * (get_ml_bottombar_pos, vychozi layout ≈ y 446, lens.c 362–390; lvinfo se prekresluje periodicky ⇒ jinak by se praly). */
 static int qm_yb(int hb)
 {
-    int yb = 480 - hb;
+    int yb = (qm_hd() ? os.y0 + os.y_ex : 480) - hb;   /* HQ1: na HDMI spodni okraj os (510) */
     if (get_global_draw()) { const int b = get_ml_bottombar_pos(); if (b > 240 && b < yb + hb) yb = b - hb - 2; }
     return yb;
 }
@@ -551,9 +557,9 @@ static void qm_erase(void)   /* smazat nase obdelniky (jen kdyz BMP nedrzi cizi 
     qm_drawn = 0;
     if (qm_covered() || gui_menu_shown()) return;
     BMP_LOCK(
-        bmp_fill(COLOR_EMPTY, 0, qm_y0d, qm_xend, qm_rhd);
-        bmp_fill(COLOR_EMPTY, 0, qm_y0d + qm_rhd, qm_cw, qm_rhd * (qm_ncold - 1));
-        bmp_fill(COLOR_EMPTY, 0, qm_ybd, 720, qm_hbd);
+        bmp_fill(COLOR_EMPTY, qm_oxd, qm_y0d, qm_xend - qm_oxd, qm_rhd);
+        bmp_fill(COLOR_EMPTY, qm_oxd, qm_y0d + qm_rhd, qm_cw, qm_rhd * (qm_ncold - 1));
+        bmp_fill(COLOR_EMPTY, qm_oxd, qm_ybd, qm_wd, qm_hbd);
     )
 }
 static int qm_any_pend(void) { return qm_pend(QI_MODE) || qm_pend(QI_RES) || qm_pend(QI_AR) || qm_pend(QI_FR); }
@@ -564,43 +570,43 @@ static void qm_draw(void)
     const int s = QM_CELL, hb = fontspec_height(fn) + 4, y0 = qm_y0(), yb = qm_yb(hb);
     int nc = (yb - y0) / s; if (nc > QI_N) nc = QI_N; if (nc < 1) nc = 1;   /* GD ON (pruhy ML) ⇒ mene bunek, zbytek dosazitelny rotaci */
     qm_cw = s;
-    if (qm_drawn && (y0 != qm_y0d || s != qm_rhd || yb != qm_ybd || nc != qm_ncold)) qm_erase();   /* GD zapnut / vypnut ⇒ jinde */
+    if (qm_drawn && (y0 != qm_y0d || s != qm_rhd || yb != qm_ybd || nc != qm_ncold || qm_ox() != qm_oxd || qm_w() != qm_wd)) qm_erase();   /* GD zapnut / vypnut / HDMI ⇒ jinde */
     qm_ncold = nc;
     qm_labels();
     BMP_LOCK( qm_draw_body(y0, s, yb, hb); )
-    qm_y0d = y0; qm_rhd = s; qm_ybd = yb; qm_hbd = hb; qm_drawn = 1; qm_dirty = 0; qm_ndraw++;
-    qm_spx[0] = 1; qm_spy[0] = y0 + 1; qm_spc[0] = COLOR_BLUE;
-    qm_spx[2] = 2; qm_spy[2] = yb; qm_spc[2] = COLOR_GRAY(30);
+    qm_y0d = y0; qm_rhd = s; qm_ybd = yb; qm_hbd = hb; qm_oxd = qm_ox(); qm_wd = qm_w(); qm_drawn = 1; qm_dirty = 0; qm_ndraw++;
+    qm_spx[0] = qm_oxd + 1; qm_spy[0] = y0 + 1; qm_spc[0] = COLOR_BLUE;
+    qm_spx[2] = qm_oxd + 2; qm_spy[2] = yb; qm_spc[2] = COLOR_GRAY(30);
 }
 static void qm_draw_body(int y0, int s, int yb, int hb)   /* pod BMP_LOCK (qm_draw) */
 {
-    const int io = (s - QIC) / 2;
-    bmp_fill(COLOR_BLUE, 0, y0, s, s);   /* roh = vybrana polozka (barva vyberu ML menu) */
-    qm_icon(qm_item, io, y0 + io, qm_pend(qm_item) ? COLOR_YELLOW : COLOR_WHITE);
+    const int io = (s - QIC) / 2, ox = qm_ox(), w = qm_w();   /* HQ1 */
+    bmp_fill(COLOR_BLUE, ox, y0, s, s);   /* roh = vybrana polozka (barva vyberu ML menu) */
+    qm_icon(qm_item, ox + io, y0 + io, qm_pend(qm_item) ? COLOR_YELLOW : COLOR_WHITE);
     for (int j = 1; j < qm_ncold; j++) { /* sloupec: jen ikonky, rotuje (▼ posune dalsi do rohu) */
         const int it = (qm_item + j) % QI_N, y = y0 + s * j;
-        bmp_fill(COLOR_TRANSPARENT_BLACK, 0, y, s, s);
-        if (j > 1) bmp_fill(COLOR_GRAY(30), 3, y, s - 6, 1);   /* oddelovac */
-        qm_icon(it, io, y + io, qm_pend(it) ? COLOR_YELLOW : COLOR_GRAY(80));
+        bmp_fill(COLOR_TRANSPARENT_BLACK, ox, y, s, s);
+        if (j > 1) bmp_fill(COLOR_GRAY(30), ox + 3, y, s - 6, 1);   /* oddelovac */
+        qm_icon(it, ox + io, y + io, qm_pend(it) ? COLOR_YELLOW : COLOR_GRAY(80));
     }
-    bmp_fill(COLOR_TRANSPARENT_BLACK, s, y0, QM_GAP, s);
-    const int xe = qm_row(s + QM_GAP, y0, s);
+    bmp_fill(COLOR_TRANSPARENT_BLACK, ox + s, y0, QM_GAP, s);
+    const int xe = qm_row(ox + s + QM_GAP, y0, s);
     if (qm_drawn && xe < qm_xend) bmp_fill(COLOR_EMPTY, xe, y0, qm_xend - xe, s);   /* kratsi radek nez minule */
     qm_xend = xe;
     /* spodni pruh: vlevo jmeno vybrane polozky, vpravo ovladani jen kdyz je potreba (◀ ▶ pri vic hodnotach, zlute „SET apply“ pri nepotvrzenem Mode/Res/Aspect) */
-    bmp_fill(COLOR_TRANSPARENT_BLACK, 0, yb, 720, hb);
-    bmp_fill(COLOR_GRAY(30), 0, yb, 720, 1);
+    bmp_fill(COLOR_TRANSPARENT_BLACK, ox, yb, w, hb);
+    bmp_fill(COLOR_GRAY(30), ox, yb, w, 1);
     const int fy = yb + 2;
-    bmp_printf(FONT(FONT_MED, qm_pend(qm_item) ? COLOR_YELLOW : COLOR_WHITE, COLOR_TRANSPARENT_BLACK), 8, fy, "%s", qi_name[qm_item]);
+    bmp_printf(FONT(FONT_MED, qm_pend(qm_item) ? COLOR_YELLOW : COLOR_WHITE, COLOR_TRANSPARENT_BLACK), ox + 8, fy, "%s", qi_name[qm_item]);
     if (qm_item <= QI_FR && qm_api() && qm_prow >= 0) {   /* QM6: vysledny zaznam (nepotvrzene) kombinace dole uprostred */
         int w = 0, h = 0, sq = 1; char ft[12], ct[48];
         const int f = crop_qm_dims(qm_prow, qm_pfk, &w, &h, &sq);
         qm_fps_lab(f, ft, sizeof(ft));
         if (sq > 1) snprintf(ct, sizeof(ct), "%dx%d -> %dx%d  %s", w, h, w * sq, h, ft); else snprintf(ct, sizeof(ct), "%dx%d  %s", w, h, ft);
         const int fc = FONT(FONT_MED, qm_any_pend() ? COLOR_YELLOW : COLOR_WHITE, COLOR_TRANSPARENT_BLACK);
-        bmp_printf(fc, 360 - bmp_string_width(fc, ct) / 2, fy, "%s", ct);
+        bmp_printf(fc, ox + w / 2 - bmp_string_width(fc, ct) / 2, fy, "%s", ct);
     }
-    int x = 712;
+    int x = ox + w - 8;
     if (qm_any_pend()) {
         const int f = FONT(FONT_MED, COLOR_YELLOW, COLOR_TRANSPARENT_BLACK);
         x -= bmp_string_width(f, "SET apply");
