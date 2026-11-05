@@ -110,12 +110,14 @@ extern int ui_qm_presets(void);
 extern int ui_qm_busy(uint32_t now);             /* QM3: QM bezi nebo zavreno < 500 ms ⇒ KEY5 nic */
 extern int crop_qm_info(int cfg) __attribute__((weak));
 static void cb_apply(void); static int cb_ext_now(void); static void ui_log(const char *what);   /* HF3: z rb_tick */
+static void cb_relaid_tick(uint32_t now);   /* HF5 */
 static void af_tick(uint32_t now); static void uf_tick(uint32_t now);   /* HF4 */
 static unsigned int rb_tick(unsigned int ctx)
 {
     if (ml_shutdown_requested || (&lvfix_pwr_ev && lvfix_pwr_ev)) return CBR_RET_CONTINUE;
     if (!cb_ext && cb_ext_now()) { cb_ext = 1; cb_apply(); ui_log("ext"); }   /* HF3: Canon linky pozadi i z vetve multi-aspect pryc (jednou za zapnuti) */
-    af_tick((uint32_t)get_ms_clock());   /* HF4: AF ramecek Canonu na HDMI pryc (paka) */
+    af_tick((uint32_t)get_ms_clock());   /* HF4: AF ramecek Canonu na HDMI pryc (paka, vychozi VYP) */
+    cb_relaid_tick((uint32_t)get_ms_clock());   /* HF5: linky LiveViewBackground pryc i v kazde NOVE instanci dialogu (externi vystup) */
     uf_tick((uint32_t)get_ms_clock());   /* HF4: sonda vrstvy fialoveho obdelniku */
     key_step((uint32_t)get_ms_clock());   /* KEY4 */
     ui_qm_tick((uint32_t)get_ms_clock(), !qm_btn);   /* QM1 */
@@ -340,6 +342,20 @@ static void cb_apply(void)
     }
 }
 static int cb_ext_now(void) { return (&lvfix_ext && lvfix_ext) || hdmi_code >= 5; }   /* HF3: jen cteni RAM */
+/* HF5 (FX495 [M] sonda uif: fialovy obdelnik = 4px linky palety 0x2D v BMP real i idle na BMP x 600..603 / y 450..453 = HDMI 1440 / 960 =
+ * linky LiveViewBackground 0x1D–0x20 ve VYCHOZIM rozvrzeni 720x480 od pocatku BMP; objevi se az po nove instanci dialogu (0x3789C 0x008828c4 →
+ * 0x008b6dd0 pri prepnuti rezimu, t 193–197 s) — patch masteru (HF3) zabrani jen prepoctu, cb_hide_now probehl jen jednou pri startu).
+ * Na externim vystupu proto po kazde zmene handle dialogu (a rozvrzeni) linky skryt znovu: 300 ms a 1,5 s po zmene. LCD beze zmeny (cb_ext 0). */
+static uint32_t cb_dlg_seen = 0, cb_dlg_t = 0, cb_rh_step = 0;
+static void cb_relaid_tick(uint32_t now)   /* rb_tick */
+{
+    if (!cb_ext || !cb_hide || cb_ret != 0) return;
+    const uint32_t d = MEM(CB_DLG);
+    if (!d || !MEM(CB_LAID)) return;
+    if (d != cb_dlg_seen) { cb_dlg_seen = d; cb_dlg_t = now; cb_rh_step = 0; return; }
+    if (cb_rh_step == 0 && now - cb_dlg_t >= 300u)  { cb_hide_now(); cb_rh_step = 1; }
+    else if (cb_rh_step == 1 && now - cb_dlg_t >= 1500u) { cb_hide_now(); cb_rh_step = 2; }
+}
 
 /* ═══ HF4 (user 05.11. noc, FX494 [M]: svetle fialovy obdelnik kotveny vlevo nahore na HDMI DAL — UI.TXT patch 0xff65b300 ret 0 ⇒ R9b hypoteza
  * LiveViewBackground ❌; user: „idealne ten obdelnik kompletne vypnout, je tam k nicemu“; na LCD ho user nevidi ⇒ tam nic) ═══
@@ -353,7 +369,8 @@ static int cb_ext_now(void) { return (&lvfix_ext && lvfix_ext) || hdmi_code >= 5
  *     radku HDMI 360 (x 1300..1600) a sloupce HDMI 440 (y 860..1000) ⇒ vrstva YUV; stav okna AF ramecku + 8 slov okna; radek „uif“ 1× za 10 s. */
 #define AFF_ST   0x00036C58u    /* DlgLiveViewAFFrame [R] */
 #define AFF_DISP 0xFF6265B0u    /* DisplayAfFrameDialog(f) [R] */
-static volatile int __attribute__((used, section(".data"))) ui_hdmi_afhide = 1;   /* HF4 paka (runtime): 1 = na externim vystupu AF ramecek Canonu skryt */
+static volatile int __attribute__((used, section(".data"))) ui_hdmi_afhide = 0;   /* HF4 paka (runtime): 1 = na externim vystupu AF ramecek Canonu skryt;
+ * HF5: vychozi 0 — AF ramecek NENI zdroj fialoveho obdelniku [M FX495 uif: AF vis 0 skryto 5, linky palety 0x2D dal] ⇒ k odstraneni pri uklidu STABLE */
 static int af_hide_n = 0, af_vis_n = 0;
 static uint32_t af_win(void) { const uint32_t d = MEM(AFF_ST + 8u); return (d >= 0x1000u && d < 0x20000000u && !(d & 3u)) ? MEM(d + 4u) : 0u; }
 static int af_vis(void) { const uint32_t w = af_win(); return (w >= 0x1000u && w < 0x20000000u && !(w & 3u)) ? (int)MEM(w + 4u) : -1; }

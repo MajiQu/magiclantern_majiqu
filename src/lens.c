@@ -340,7 +340,7 @@ int FAST get_ml_topbar_pos()
         /* KIB HF4 (user 05.11. noc: „ML text / overlay v LV by mohl byt trochu bliz k horni a spodni strane“): s HF1 (platno H2/Fill na HDMI)
          * horni lista uplne nahore (HDMI 0..63) — nad platnem 2.46 je cerny pas (plátno od HDMI 162), u Fill 16:9 / UHD prekryje mene nez
          * dosavadni rozlozeni. LCD a HDMI bez HF1 beze zmeny. */
-        return BMP_H_MINUS;
+        return BMP_H_MINUS + 6;   /* HF5 (user: „malinko odsadit, at to dycha“): HDMI 12..75 */
     }
     else
     {
@@ -376,7 +376,7 @@ int FAST get_ml_bottombar_pos()
     }
     else if (kib_hdmi_full_on())
     {
-        return BMP_H_PLUS - bar_height;   /* KIB HF4: spodni lista uplne dole (HDMI 1016..1079) */
+        return BMP_H_PLUS - bar_height - 6;   /* KIB HF4/HF5: spodni lista dole s odsazenim (HDMI 1004..1067) */
     }
     else
     {
