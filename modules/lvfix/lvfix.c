@@ -15312,6 +15312,7 @@ static uint32_t h4b_a[H4B_N], h4b_c[H4B_N]; static volatile uint32_t h4b_n = 0, 
  * zobrazovaneho bufferu Canonu); mimo seznam jako HV4 (>= 2 shody EDMAC0 A zaroven videna jako zobrazovany buffer). Zapis jen 1920×1080×2 od overene baze. */
 static const uint32_t h8b_kn[4] = { 0x0B152000u, 0x15207800u, 0x15617800u, 0x15A27800u };
 static uint32_t h4b_d[H4B_N], h8b_cur[H4B_N], h8b_fw[H4B_N];   /* baze videna jako zobrazovany buffer; radek pasu; slovo vyplne (Same as LCD = cerna Canonu) */
+static volatile uint32_t h8b_redo = 0;   /* HQ2: prekresleni pasu po nalezu obrazu v pasu */
 static volatile uint32_t h8b_t0 = 0, h8b_ms = 0xFFFFFFFFu, h8b_ms_set = 0xFFFFFFFFu, h8b_us = 0, h8b_us_max = 0, h8b_bytes = 0, h8b_nver = 0;
 static int h8b_kn_has(uint32_t a) { for (uint32_t i = 0; i < 4u; i++) if (h8b_kn[i] == a) return 1; return 0; }
 static void h4b_add(uint32_t a, int disp)   /* a = fyzicka baze (bez 0x40000000) */
@@ -15402,11 +15403,11 @@ static int h2_line(char *b, int sz, uint32_t now, uint32_t i1, uint32_t j1, uint
         if (n < sz - 420) {   /* HV8: posun vstupu (paka, hak, citace, pre → post, readback vstupniho EDMAC C0F04808 = konec cteni) + rychle pasy */
             const uint32_t ia = MEM(0xC0F04808u), iv = MEM(0xC0F04810u), isz = (((iv >> 16) & 0x7FFFu) + 1u) * (iv & 0xFFFFu);
             n += snprintf(b + n, sz - n, " | HV8 hak %d seen %d sub %d rej %d posun %d B sada %d zmen %d pre %x post %x A %x B %x | vstup C0F04808 %x vel %x zacatek %x"
-                          " | orez (1,0) %d (log %d zap %d) | pasy %d ms od sady %d ms tik %d/%d us %d B baze %x %x %x %x %x %x",
+                          " | orez (1,0) %d (log %d zap %d) | pasy %d ms od sady %d ms tik %d/%d us %d B redo %d baze %x %x %x %x %x %x",
                           (int)hv8_ret, (int)hv8_seen, (int)hv8_sub, (int)hv8_rej, (int)hv8_add, (int)hv8_m, (int)hv8_chg, (unsigned)hv8_pre, (unsigned)hv8_post,
                           (unsigned)hv8_a0, (unsigned)hv8_a1, (unsigned)ia, (unsigned)iv, (unsigned)(ia - isz),
                           (int)MEM((TE2R_BASE + TE2_LCD_I * 0x488u + 0x20u) | 0x40000000u), (int)hv8_x0l, (int)hv8_x0w,
-                          (int)h8b_ms, (int)h8b_ms_set, (int)h8b_us, (int)h8b_us_max, (int)h8b_bytes,
+                          (int)h8b_ms, (int)h8b_ms_set, (int)h8b_us, (int)h8b_us_max, (int)h8b_bytes, (int)h8b_redo,
                           (unsigned)(h4b_n > 0u ? h4b_a[0] | (h4b_c[0] ? 1u : 0u) | (h4b_d[0] ? 2u : 0u) : 0u), (unsigned)(h4b_n > 1u ? h4b_a[1] | (h4b_c[1] ? 1u : 0u) | (h4b_d[1] ? 2u : 0u) : 0u),
                           (unsigned)(h4b_n > 2u ? h4b_a[2] | (h4b_c[2] ? 1u : 0u) | (h4b_d[2] ? 2u : 0u) : 0u), (unsigned)(h4b_n > 3u ? h4b_a[3] | (h4b_c[3] ? 1u : 0u) | (h4b_d[3] ? 2u : 0u) : 0u),
                           (unsigned)(h4b_n > 4u ? h4b_a[4] | (h4b_c[4] ? 1u : 0u) | (h4b_d[4] ? 2u : 0u) : 0u), (unsigned)(h4b_n > 5u ? h4b_a[5] | (h4b_c[5] ? 1u : 0u) | (h4b_d[5] ? 2u : 0u) : 0u));
@@ -15463,6 +15464,16 @@ static void hp_log(uint32_t now)
  * 3 body sloupce Y <= 16 (jinak buffer neni 1920×1080 s cernym sloupcem ⇒ nic). Zmena (zoom, pauza, REC, nova priprava, INFO radek) ⇒ znovu.
  * Jen rl_task, HV8: vsechny overene buffery s casovym stropem H8B_US za tik; za REC nic. */
 static inline uint32_t h2b_y(uint32_t b, uint32_t x, uint32_t y) { return *(volatile uint8_t *)(b + (y * 1920u + x) * 2u + 1u); }   /* UYVY: Y = lichy bajt */
+static int h2b_dirty(uint32_t b, uint32_t x0, uint32_t y0, uint32_t W, uint32_t H)   /* HQ2: 1 = v pasech (mimo platno) je obraz (Y > 24) */
+{
+    static const uint16_t bx[3] = { 200u, 960u, 1720u };
+    int n = 0;
+    if (y0 >= 8u) for (int i = 0; i < 3; i++) n += h2b_y(b, bx[i], y0 / 2u) > 24u;
+    if (y0 + H + 8u <= 1080u) for (int i = 0; i < 3; i++) n += h2b_y(b, bx[i], (y0 + H + 1080u) / 2u) > 24u;
+    if (x0 >= 8u) for (uint32_t i = 1; i <= 3u; i++) n += h2b_y(b, x0 / 2u, y0 + H * i / 4u) > 24u;
+    if (x0 + W + 8u <= 1920u) for (uint32_t i = 1; i <= 3u; i++) n += h2b_y(b, (x0 + W + 1920u) / 2u, y0 + H * i / 4u) > 24u;
+    return n > 0;
+}
 static void h2y_tick(void)   /* HV3 (rl_task 10×/s): cilove umisteni radku (1,0)/(1,1) az po brane C0F04010 (popis u h3_t) */
 {
     const uint32_t g = (uint32_t)shamem_read(0xC0F04010u);   /* velikost EDMAC0 platna z posledniho cmd2 */
@@ -15498,11 +15509,13 @@ static void hv8_tick(void)   /* HV8 (rl_task 10×/s, po h2y_tick): posun vstupu 
 static void h2b_tick(void)   /* HV1/HV3: cerne pasy mimo obdelnik platna (popis u h2b_buf) */
 {
     const uint32_t i = *(volatile uint32_t *)((0x01E8053Cu + 0x10u) | 0x40000000u), j = *(volatile uint32_t *)((0x01E8053Cu + 0x14u) | 0x40000000u);
-    if (!lvfix_h2 || h2_n != H2_NROW || !pset_armed || !lv || LV_PAUSED || RECORDING || lv_dispsize != 1 || hdmi_code < 5 || i != TE2_LCD_I || j > 1u) { h2b_n = 0; return; }
+    /* HQ2 (user 05.11. FX501: „v 4.1K jsem sel do ML menu a zpet a zacalo to za obrazem nahore a dole blikat“ [M log: ML menu ⇒ brana nativ 4370ca8 ⇒
+     * Canon zapsal nativni obraz i do pasu, po navratu klic stejny ⇒ pasy se neprekreslily]): kazdy neusazeny stav zneplatni klic ⇒ po navratu pasy znovu. */
+    if (!lvfix_h2 || h2_n != H2_NROW || !pset_armed || !lv || LV_PAUSED || RECORDING || lv_dispsize != 1 || hdmi_code < 5 || i != TE2_LCD_I || j > 1u) { h2b_n = 0; h2b_key = 0xFFFFFFFFu; return; }
     const uint32_t rw = (TE2R_BASE + TE2_LCD_I * 0x488u + j * 0xE8u) | 0x40000000u;
     const uint32_t x0 = MEM(rw + 0xDCu), y0 = MEM(rw + 0xE0u), W = h3_W[j], H = h3_H[j];
     const int fl = (j == 0u && h4_on && h4_m != 0xFFu);   /* HV4: platno Fill (sirka >= 1908, radky az 0..1079) ⇒ kontrolni sloupec 1860 / r. >= 1000 je obraz */
-    if (x0 != h3_tx[j] || y0 != h3_ty[j] || (uint32_t)shamem_read(0xC0F04010u) != h3_gate[j] || x0 + W > 1920u || (!fl && y0 + H > 1000u)) { h2b_n = 0; return; }   /* jen ustalena sada (kontrolni radky >= 1000 mimo platno) */
+    if (x0 != h3_tx[j] || y0 != h3_ty[j] || (uint32_t)shamem_read(0xC0F04010u) != h3_gate[j] || x0 + W > 1920u || (!fl && y0 + H > 1000u)) { h2b_n = 0; h2b_key = 0xFFFFFFFFu; return; }   /* jen ustalena sada (kontrolni radky >= 1000 mimo platno); HQ2 */
     h4b_learn((y0 + H - 1u) * 3840u + 2u * (x0 + W));   /* HV4: baze HDMI bufferu = konec EDMAC0 − konec sady (HV8: i Same as LCD — baze nezavisi na sade) */
     {   const uint32_t bd = ho1_disp(0x24758u + 4u);   /* HV8: ukazatel zobrazovaneho bufferu Canonu = 2. nezavisle potvrzeni baze */
         if ((bd & 0x40000000u) && !(bd & 0x7FFu)) h4b_add(bd & ~0x40000000u, 1); }
@@ -15550,6 +15563,16 @@ static void h2b_tick(void)   /* HV1/HV3: cerne pasy mimo obdelnik platna (popis 
             if (++h8b_cur[k] >= 1080u) { act &= ~(1u << k); ndone++; h2b_done++; }
         }
     }
+    /* HQ2 hlidka pasu: 1 hotovy buffer za tik (kolem dokola) — obraz v pasu (Y > 24 v 1 z az 12 bodu) ⇒ znovu namalovat (Canon/EEKO zapsal jinou geometrii,
+     * kterou brana 10×/s nezachytila). Jen cteni necache RAM bufferu. */
+    {   static uint32_t rr = 0;
+        for (uint32_t n = 0; n < h4b_n; n++) {
+            const uint32_t k = (rr + n) % h4b_n;
+            if (!h4b_ver(k) || h8b_cur[k] < 1080u) continue;
+            rr = k + 1u;
+            if (h2b_dirty(h4b_a[k] | 0x40000000u, x0, y0, W, H)) { h8b_cur[k] = 0u; h8b_redo++; }
+            break;
+        } }
     const uint32_t us = (uint32_t)get_us_clock() - t0;
     if (rows) { h8b_us = us; if (us > h8b_us_max) h8b_us_max = us; h8b_bytes = bytes; }
     h2b_n = nver; h8b_nver = nver; h2b_rows += rows;
