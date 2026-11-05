@@ -110,10 +110,13 @@ extern int ui_qm_presets(void);
 extern int ui_qm_busy(uint32_t now);             /* QM3: QM bezi nebo zavreno < 500 ms ⇒ KEY5 nic */
 extern int crop_qm_info(int cfg) __attribute__((weak));
 static void cb_apply(void); static int cb_ext_now(void); static void ui_log(const char *what);   /* HF3: z rb_tick */
+static void af_tick(uint32_t now); static void uf_tick(uint32_t now);   /* HF4 */
 static unsigned int rb_tick(unsigned int ctx)
 {
     if (ml_shutdown_requested || (&lvfix_pwr_ev && lvfix_pwr_ev)) return CBR_RET_CONTINUE;
     if (!cb_ext && cb_ext_now()) { cb_ext = 1; cb_apply(); ui_log("ext"); }   /* HF3: Canon linky pozadi i z vetve multi-aspect pryc (jednou za zapnuti) */
+    af_tick((uint32_t)get_ms_clock());   /* HF4: AF ramecek Canonu na HDMI pryc (paka) */
+    uf_tick((uint32_t)get_ms_clock());   /* HF4: sonda vrstvy fialoveho obdelniku */
     key_step((uint32_t)get_ms_clock());   /* KEY4 */
     ui_qm_tick((uint32_t)get_ms_clock(), !qm_btn);   /* QM1 */
     hs_probe();                           /* HS1 sonda */
@@ -337,6 +340,112 @@ static void cb_apply(void)
     }
 }
 static int cb_ext_now(void) { return (&lvfix_ext && lvfix_ext) || hdmi_code >= 5; }   /* HF3: jen cteni RAM */
+
+/* ═══ HF4 (user 05.11. noc, FX494 [M]: svetle fialovy obdelnik kotveny vlevo nahore na HDMI DAL — UI.TXT patch 0xff65b300 ret 0 ⇒ R9b hypoteza
+ * LiveViewBackground ❌; user: „idealne ten obdelnik kompletne vypnout, je tam k nicemu“; na LCD ho user nevidi ⇒ tam nic) ═══
+ * (A) NEJPRAVDEPODOBNEJSI ZDROJ [O + R]: AF ramecek Canonu = dialog DlgLiveViewAFFrame (struktura 0x36C58, handle MEM(+8) [R 0xFF6265CC]); jeho
+ *     geometrii pocita Canon z LV VRAM (CalcLvAfFrame / CalcAfFrameVramSize) — s nasim platnem H2/Fill na HDMI muze vyjit obdelnik od 0,0 [O];
+ *     velikost se meni s rezimem [M: FX490 16:9 HDMI ~1442×957, FX494 Fill 2.20 ~1470×930]. Vypnuti = DisplayAfFrameDialog(0) 0xFF6265B0
+ *     (= dialog_hide, nic jineho [R]; podminky research_2026_11_01_canon_gui §2), jen na externim vystupu, z ML ulohy (rb_tick = shoot_task),
+ *     ne v menu / za REC / v pauze, max 1× za 300 ms, kdyz je okno videt. Paka ui_hdmi_afhide (.data, 1); LCD nikdy (cb_ext 0).
+ * (B) PASIVNI SONDA (bez pak, jen RAM, zapis jen s debug kitem pres fio_ok): 1×/s sken BMP real i idle (radek BMP y 150 = HDMI 360, sloupce
+ *     x 100 / 700 = HDMI 440 / 1640) ⇒ behy nenulovych indexu palety (vrstva BMP + index), YUV HDMI bufferu (Y/U/V) na ostrych svetlych carach
+ *     radku HDMI 360 (x 1300..1600) a sloupce HDMI 440 (y 860..1000) ⇒ vrstva YUV; stav okna AF ramecku + 8 slov okna; radek „uif“ 1× za 10 s. */
+#define AFF_ST   0x00036C58u    /* DlgLiveViewAFFrame [R] */
+#define AFF_DISP 0xFF6265B0u    /* DisplayAfFrameDialog(f) [R] */
+static volatile int __attribute__((used, section(".data"))) ui_hdmi_afhide = 1;   /* HF4 paka (runtime): 1 = na externim vystupu AF ramecek Canonu skryt */
+static int af_hide_n = 0, af_vis_n = 0;
+static uint32_t af_win(void) { const uint32_t d = MEM(AFF_ST + 8u); return (d >= 0x1000u && d < 0x20000000u && !(d & 3u)) ? MEM(d + 4u) : 0u; }
+static int af_vis(void) { const uint32_t w = af_win(); return (w >= 0x1000u && w < 0x20000000u && !(w & 3u)) ? (int)MEM(w + 4u) : -1; }
+static void af_tick(uint32_t now)   /* rb_tick */
+{
+    static uint32_t last = 0;
+    if (!cb_ext || !ui_hdmi_afhide) return;
+    if (!lv || LV_PAUSED || !display_is_on() || gui_menu_shown() || RECORDING) return;
+    if (!MEM(0x33268u + 4u) || MEM(0x33268u + 0x74u) != 1u || !MEM(AFF_ST + 8u)) return;   /* LV dialog Disp, handle AF dialogu (assert magic jinak) */
+    if (af_vis() != 1) return;
+    af_vis_n++;
+    if (now - last < 300u) return;
+    last = now;
+    ((void (*)(int))AFF_DISP)(0);
+    af_hide_n++;
+}
+/* sonda */
+#define UF_RN 8
+static int16_t uf_ra[4][UF_RN][2]; static uint8_t uf_rc[4][UF_RN]; static int uf_rn[4], uf_rt[4];   /* 4 skeny: real radek, idle radek, real sloupec x100, real sloupec x700 */
+static int uf_yx[4], uf_yv[4][3], uf_yn = 0, uf_cy[4], uf_cv[4][3], uf_cn = 0, uf_n = 0, uf_same = 0;
+static uint32_t uf_sig = 0;
+static void uf_scan(int k, const uint8_t *v, int fixed, int horiz)
+{
+    uf_rn[k] = 0; uf_rt[k] = 0;
+    if (!v) return;
+    const int n0 = horiz ? BMP_W_MINUS : BMP_H_MINUS, n1 = horiz ? BMP_W_PLUS : BMP_H_PLUS;
+    int a = 0, c = 0;
+    for (int i = n0; i <= n1; i++) {
+        const int p = (i < n1) ? (horiz ? v[i + fixed * BMPPITCH] : v[fixed + i * BMPPITCH]) : -1;
+        if (i > n0 && p == c) continue;
+        if (i > n0 && c > 0) { uf_rt[k]++; if (uf_rn[k] < UF_RN) { uf_ra[k][uf_rn[k]][0] = (int16_t)a; uf_ra[k][uf_rn[k]][1] = (int16_t)(i - 1); uf_rc[k][uf_rn[k]] = (uint8_t)c; uf_rn[k]++; } }
+        a = i; c = p;
+    }
+}
+static uint32_t uf_hdmi_buf(void)   /* zobrazovany HDMI buffer (jako lvfix ho1_disp(0x24758+4)); 0 = neplatny */
+{
+    const uint32_t p = MEM(0x24758u + 4u);
+    if (p < 0x1000u || p >= 0x20000000u || (p & 3u)) return 0;
+    const uint32_t b = MEM(p + 4u) & ~0x40000000u;
+    return (b >= 0x1000u && !(b & 3u) && b + 1920u * 1080u * 2u <= 0x20000000u) ? b : 0;
+}
+static void uf_yuv(uint32_t b, int x, int y, int *o)   /* UYVY: U Y0 V Y1 */
+{
+    const volatile uint8_t *q = (const volatile uint8_t *)((b + (uint32_t)(y * 1920 + (x & ~1)) * 2u) | 0x40000000u);
+    o[0] = q[1 + 2 * (x & 1)]; o[1] = q[0]; o[2] = q[2];
+}
+static void uf_peaks(uint32_t b, int fixed, int horiz, int lo, int hi, int *pos, int (*val)[3], int *cnt)   /* tenka svetla cara: Y(k) − max(Y(k±6)) > 30 */
+{
+    *cnt = 0;
+    if (!b) return;
+    for (int i = lo + 6; i < hi - 6 && *cnt < 4; i += 2) {
+        int c[3], l[3], r[3];
+        if (horiz) { uf_yuv(b, i, fixed, c); uf_yuv(b, i - 6, fixed, l); uf_yuv(b, i + 6, fixed, r); }
+        else { uf_yuv(b, fixed, i, c); uf_yuv(b, fixed, i - 6, l); uf_yuv(b, fixed, i + 6, r); }
+        if (c[0] - (l[0] > r[0] ? l[0] : r[0]) > 30) { pos[*cnt] = i; val[*cnt][0] = c[0]; val[*cnt][1] = c[1]; val[*cnt][2] = c[2]; (*cnt)++; i += 6; }
+    }
+}
+static void uf_tick(uint32_t now)   /* rb_tick: 1×/s vzorek, 1× za 10 s radek (max 40), jen externi vystup, LV, mimo REC a menu */
+{
+    static uint32_t ts = 0, tl = 0;
+    if (!cb_ext || !lv || RECORDING || gui_menu_shown()) return;
+    if (now - ts < 1000u) return;
+    ts = now;
+    uf_scan(0, bmp_vram_real(), 150, 1); uf_scan(1, bmp_vram_idle(), 150, 1);
+    uf_scan(2, bmp_vram_real(), 100, 0); uf_scan(3, bmp_vram_real(), 700, 0);
+    const uint32_t b = uf_hdmi_buf();
+    uf_peaks(b, 360, 1, 1300, 1600, uf_yx, uf_yv, &uf_yn);
+    uf_peaks(b, 440, 0, 860, 1000, uf_cy, uf_cv, &uf_cn);
+    uint32_t sig = 0; for (int k = 0; k < 4; k++) for (int j = 0; j < uf_rn[k]; j++) sig = sig * 31u + (uint32_t)uf_ra[k][j][0] * 7u + (uint32_t)uf_ra[k][j][1] + uf_rc[k][j];
+    if (sig == uf_sig) uf_same++; else { uf_sig = sig; uf_same = 0; }
+    if (uf_n >= 40 || now - tl < 10000u) return;
+    const struct lvfix_api *lf = &lvfix_get_api ? lvfix_get_api(LVFIX_API_VER) : 0;
+    if (!lf || !lf->fio_ok() || !(&lvfix_dbgkit && lvfix_dbgkit)) return;   /* pravidlo 2 */
+    tl = now; uf_n++;
+    static char t[1100];
+    const uint32_t w = af_win();
+    int n = snprintf(t, sizeof(t), "uif %s t %d | AF dlg %x win %x vis %d skryto %d (videno %d) paka %d | win", UI_BUILD, (int)now, (unsigned)MEM(AFF_ST + 8u), (unsigned)w, af_vis(), af_hide_n, af_vis_n, ui_hdmi_afhide);
+    for (int i = 0; i < 8 && w >= 0x1000u && w < 0x20000000u && !(w & 3u); i++) n += snprintf(t + n, sizeof(t) - n, " %x", (unsigned)MEM(w + 4u * (uint32_t)i));
+    static const char *const kn[4] = { "real y150", "idle y150", "real x100", "real x700" };
+    for (int k = 0; k < 4 && n < (int)sizeof(t) - 120; k++) {
+        n += snprintf(t + n, sizeof(t) - n, " | %s behu %d:", kn[k], uf_rt[k]);
+        for (int j = 0; j < uf_rn[k] && n < (int)sizeof(t) - 40; j++) n += snprintf(t + n, sizeof(t) - n, " %d..%d=%x", uf_ra[k][j][0], uf_ra[k][j][1], uf_rc[k][j]);
+    }
+    n += snprintf(t + n, sizeof(t) - n, " | stejne %d s | HDMI buf %x car y360:", uf_same, (unsigned)b);
+    for (int j = 0; j < uf_yn && n < (int)sizeof(t) - 40; j++) n += snprintf(t + n, sizeof(t) - n, " x%d %d/%d/%d", uf_yx[j], uf_yv[j][0], uf_yv[j][1], uf_yv[j][2]);
+    n += snprintf(t + n, sizeof(t) - n, " | car x440:");
+    for (int j = 0; j < uf_cn && n < (int)sizeof(t) - 40; j++) n += snprintf(t + n, sizeof(t) - n, " y%d %d/%d/%d", uf_cy[j], uf_cv[j][0], uf_cv[j][1], uf_cv[j][2]);
+    if (n > (int)sizeof(t) - 2) n = (int)sizeof(t) - 2;
+    t[n++] = '\n'; t[n] = 0;
+    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/UI.TXT");
+    if (f) { FIO_WriteFile(f, t, n); FIO_CloseFile(f); }
+}
 
 /* RC13 (03.11.): test „Hide BUSY (test)“ (BZ1, B1 StroboBusy / B2 LV memory busy) odstranen — na kamere bez ucinku (FX473 cast I, memory
  * project_test_FX473_cast_I_2026_11_02); ROM podklady v research_2026_11_01_noc_tlacitka §4 (v1.1: BUSY pri pulce). */
