@@ -285,7 +285,13 @@ static CONFIG_INT("lvplay.hdmi", pl_hdmi, 0);
 static int pl_ext(void) { return &lvfix_ext && lvfix_ext; }        /* externi vystup (lvfix H1/HP1) */
 static int pl_hd_ok(void) { return pl_hdmi && PH_HD() && !(pl_ext() && (lvfix_ext & 0x22u)); }   /* prehravac smi na externim vystupu: jen HDMI 1080, bez AV */
 static int ph_img = 0;   /* PH3: 1 = kresleni ukotvene k obrazu nativu 3x3 (jen uvnitr pl_gal_badges / pl_dec_bars) */
-static int ph_x(int x) { return PH_HD() ? (ph_img ? -45 + x * 9 / 8 : -120 + x * 4 / 3) : x; }
+/* C169-H (05.11. noc, memory research_2026_11_05_ph/C169H_SYNTEZA.md): lvfix na HDMI 1080 v nativu 3x3 16:9 (crop_mood_c169: Crop mood 3x3 16:9 / prepis
+ * prehravace 2 | 0x2000) prepise radek (1,0) ⇒ plátno 1920×1080 = pas zaznamu RAW 133..1212 pres CELOU obrazovku (T0; T3 test r. 136,5..1211).
+ * Obraz = obrazovka ⇒ ukotveni k obrazu = ukotveni k obrazovce (×4/3), galerie 4×3 / Q 5×4 v pasu, radek slotu z pasu (gn_row). Zachyceno pri startu sezeni. */
+extern volatile uint32_t __attribute__((weak)) lvfix_c169h;   /* lvfix C169-H: 1 T0 / 2 T3 = sada (1,0) zapsana a vlastnena, 0 = nativ 3:2 */
+static int pl_w169s = 0;   /* C169-H sezeni (1 / 2), zachyceno v pl_step pri startu sezeni */
+static int pl_w169(void) { return PH_HD() && pl_w169s; }
+static int ph_x(int x) { return PH_HD() ? ((ph_img && !pl_w169()) ? -45 + x * 9 / 8 : -120 + x * 4 / 3) : x; }
 static int ph_y(int y) { return PH_HD() ? -30 + y * 9 / 8 : y; }
 static void ph_rect(int *x, int *y, int *w, int *h, int edge)     /* LCD obdelnik ⇒ BMP; edge: od x <= 0 / do x + w >= 720 az ke kraji BMP */
 {
@@ -296,7 +302,7 @@ static void ph_rect(int *x, int *y, int *w, int *h, int edge)     /* LCD obdelni
 }
 static void ph_fill(uint8_t c, int x, int y, int w, int h) { ph_rect(&x, &y, &w, &h, 1); bmp_fill(c, x, y, w, h); }
 static void ph_draw_rect(int c, int x, int y, int w, int h) { ph_rect(&x, &y, &w, &h, 0); bmp_draw_rect(c, x, y, w, h); }
-static int ph_sw(int f, const char *s) { const int w = bmp_string_width(f, s); return PH_HD() ? (ph_img ? w * 8 / 9 : w * 3 / 4) : w; }   /* sirka v souradnicich LCD */
+static int ph_sw(int f, const char *s) { const int w = bmp_string_width(f, s); return PH_HD() ? ((ph_img && !pl_w169()) ? w * 8 / 9 : w * 3 / 4) : w; }   /* sirka v souradnicich LCD */
 #define bmp_fill(c, x, y, w, h)       ph_fill((c), (x), (y), (w), (h))
 #define bmp_draw_rect(c, x, y, w, h)  ph_draw_rect((c), (x), (y), (w), (h))
 #define bmp_string_width(f, s)        ph_sw((f), (s))
@@ -577,6 +583,7 @@ extern volatile uint32_t __attribute__((weak)) lvfix_c169_ok;   /* lvfix: C169 p
 static volatile int pl_xm_169 = 0;   /* C169: cil prepnuti PX1 = 3x3 S orezem 16:9 (crop_mood_play 2 | 0x2000) */
 static int pl_c169(void) { return &crop_mood_c169 && crop_mood_c169(); }
 static int pl_c169_can(void) { return &crop_mood_c169 && &lvfix_c169_ok && lvfix_c169_ok; }
+static int pl_hd169(void) { return pl_ext() && pl_hd_ok() && &lvfix_c169h && pl_c169_can(); }   /* C169-H: na HDMI 1080 lvfix umi 3x3 16:9 pres celou obrazovku (lvfix_c169_ok na HDMI = C169-H) */
 static int pl_c169_fit(const ser_mlv_t *m) { return m->yr && m->yr <= C169_RH && pl_inf.cy >= C169_CY && pl_inf.cy + m->yr <= C169_CY + C169_RH; }   /* po pl_head(m) */
 static int pl_p5_ok(void);   /* P5 */
 static int pl_xm_can(int k) { return &crop_mood_play != 0 && (k == 2 || ((k == 1 || k == 3) && fire_cfg()) || ((k & 0xFF) == 4 && pl_p5_ok())); }   /* PX8: 3 = 1x3 16:9; P5: 4 | preset << 16 = 1x1 */
@@ -1059,10 +1066,13 @@ static volatile int pl_gal_grid = 0;
 #define GT3_H (gal_big ? 704u : 720u)   /* FX286: 704 ⇒ pomer jako velky (2,42 vs 2,41) */
 #define GT3_BPR (GT3_W / 8u * 14u)   /* 1008 B (FX285 812 B); × vyska % 16 == 0 */
 #define GT3_SZ (GT3_BPR * GT3_H)
-static int gal_cols(void) { return gal_big ? (pl_gal_grid ? 3 : 2) : (pl_gal_grid ? 4 : 3); }   /* FX286: 2×2 / 3×3 */
-static int gal_per(void) { return gal_big ? (pl_gal_grid ? 9 : 4) : gal_fh() ? (pl_gal_grid ? 16 : 9) : (pl_gal_grid ? 12 : 6); }   /* FX288: ve 3x3 o radek vic */
+/* C169-H galerie 16:9 (pas 1904 × 1080 r. pres celou HDMI obrazovku): 4×3 (nahled 608 → 448 stred, rozestup 472) / Q 5×4 (464 → 352, rozestup 368);
+ * radky jako 3x3 na LCD (126 / 91 LCD = 284 / 204 r. slotu). Mezera >= 16 px (ramecky 8 px se neprekryvaji), krajni ramecky ve viditelnych sloupcich 8..1895. */
+static int gal_w169(void) { return gal_fh() && pl_w169(); }
+static int gal_cols(void) { return gal_big ? (pl_gal_grid ? 3 : 2) : gal_w169() ? (pl_gal_grid ? 5 : 4) : (pl_gal_grid ? 4 : 3); }   /* FX286: 2×2 / 3×3 */
+static int gal_per(void) { return gal_big ? (pl_gal_grid ? 9 : 4) : gal_w169() ? (pl_gal_grid ? 20 : 12) : gal_fh() ? (pl_gal_grid ? 16 : 9) : (pl_gal_grid ? 12 : 6); }   /* FX288: ve 3x3 o radek vic */
 static uint32_t gal_tw(void) { return pl_gal_grid ? GT3_W : GT_W; }
-static uint32_t gal_cwp(void) { return gal_fh() && pl_gal_grid ? 432u : gal_tw(); }   /* FX289: 4×4 ve 3x3 — 4 × (464 + 2×8) = 1920 > 1903 viditelnych px ⇒ orez 464 → 432 (stred) */
+static uint32_t gal_cwp(void) { return gal_w169() ? (pl_gal_grid ? 352u : 448u) : gal_fh() && pl_gal_grid ? 432u : gal_tw(); }   /* FX289: 4×4 ve 3x3 — 4 × (464 + 2×8) = 1920 > 1903 viditelnych px ⇒ orez 464 → 432 (stred) */
 static uint32_t gal_th(void) { return pl_gal_grid ? GT3_H : GT_H; }
 static void gal_cell(int c, uint32_t *x0, int *y0)   /* PL23: FIRE ukaze radky BUFFERU ~0..2271 = obraz −61..2210 ⇒ mrizka od −40; y0 SUDE (faze Bayer, jinak fialova) */
 {
@@ -1084,13 +1094,18 @@ static struct trans2d gn_b2l, gn_l2r; static int gn_src = 0;   /* 0 predpoklad, 
 static int gn_px_m(const struct trans2d *b, const struct trans2d *a, int bx) { int lx = ((bx * b->sx) >> 10) + b->tx; return ((lx * a->sx) >> 10) + a->tx; }
 static int gn_row_m(const struct trans2d *b, const struct trans2d *a, int by) { int ly = ((by * b->sy) >> 10) + b->ty; return ((ly * a->sy) >> 10) + a->ty + 1; }
 static int gn_px(int bx) { return gn_src ? gn_px_m(&gn_b2l, &gn_l2r, bx) : 160 + bx * 1903 / 720; }   /* FX289: predpoklad = zmerene GL4 [M 60×] (driv 152 + ·1920/720 ⇒ krajni ramecky mimo LCD) */
-static int gn_row(int by) { return gn_src ? gn_row_m(&gn_b2l, &gn_l2r, by) : 37 + by * 1273 / 480; }   /* FX289: [M] r 0→37, 480→1310 (driv 33 / 1313) */
+static int gn_row(int by)   /* FX289: [M] r 0→37, 480→1310 (driv 33 / 1313); C169-H: LCD y ×9/4 = radek HDMI = radek developu pasu (develop = slot − 37) */
+{
+    if (pl_w169()) return pl_w169s == 2 ? 37 + (100 * 637 + by * 9 * 637 / 4) / 640 : 133 + by * 9 / 4;   /* T0 develop 96 + Y; T3 vystup inst1 100 + Y (×637/640) */
+    return gn_src ? gn_row_m(&gn_b2l, &gn_l2r, by) : 37 + by * 1273 / 480;
+}
 static void gal_nat_map(void)   /* pri startu nativniho sezeni */
 {
     struct trans2d b = bm2lv, a = lv2raw;
     int ok = b.sx > 0 && b.sy > 0 && a.sx > 0 && a.sy > 0;
     int p0 = ok ? gn_px_m(&b, &a, 0) : 0, p1 = ok ? gn_px_m(&b, &a, 720) : 0, r0 = ok ? gn_row_m(&b, &a, 0) : 0, r1 = ok ? gn_row_m(&b, &a, 480) : 0;
     ok = ok && p0 >= 0 && p0 <= 300 && p1 >= 1800 && p1 <= 2200 && r0 >= -60 && r0 <= 150 && r1 >= 1150 && r1 <= 1450;
+    if (PH_HD()) { ok = 0; gn_src = 0; }   /* C169-H/PH3: na HDMI ML bm2lv mapuje LCD 0..720 na HDMI 240..1680, popisky (ph_img) ale na obraz 150..1770 / celou obrazovku ⇒ vzorec */
     if (ok) { gn_b2l = b; gn_l2r = a; gn_src = 1; }
     SP("GL4 NATIV mapovani BMP⇒slot: ML %s (x 0→%d, 720→%d, r 0→%d, 480→%d) ⇒ pouzito %s: x 0→%d 720→%d, r 0→%d 480→%d\n", ok ? "PLATNE" : "neplatne",
        p0, p1, r0, r1, gn_src ? "ML" : "predpoklad", gn_px(0), gn_px(720), gn_row(0), gn_row(480));
@@ -1100,7 +1115,8 @@ static void gal_cell_bm(int c, int *bx, int *by, int *cw, int *ch)   /* obdelnik
     uint32_t x0; int y0; gal_cell(c, &x0, &y0);
     *bx = (int)(x0 * 720u / 1920u); *by = 96 + (61 + y0 - 21) * 288 / 2270; *cw = (int)(gal_tw() * 720u / 1920u); *ch = (int)(gal_th() * 288u / 2270u);
     if (gal_fh()) { const int r = c / gal_cols(); *ch = pl_gal_grid ? 91 : 126; *by = GAL_FH_Y0 + r * (*ch + 8);
-        if (pl_gal_grid) { *bx = 10 + (c % 4) * 357 / 2; *cw = (int)(gal_cwp() * 720u / 1903u); } }   /* FX289: bx 10 / 188 / 367 / 545 ⇒ slot 184 / 656 / 1128 / 1600 */   /* FX288: radky pres celou vysku (3×126 / 4×91 + mezery 8 ⇒ do 436 / 430; dole lista 448..480) */
+        if (gal_w169()) { const int xd = pl_gal_grid ? 39 + (c % 5) * 368 : 20 + (c % 4) * 472; *bx = xd * 720 / 1903; *cw = (int)(gal_cwp() * 720u / 1903u); }   /* C169-H: sloupce developu ⇒ slot 192/560/928/1296/1664, 176/648/1120/1592 */
+        else if (pl_gal_grid) { *bx = 10 + (c % 4) * 357 / 2; *cw = (int)(gal_cwp() * 720u / 1903u); } }   /* FX289: bx 10 / 188 / 367 / 545 ⇒ slot 184 / 656 / 1128 / 1600 */   /* FX288: radky pres celou vysku (3×126 / 4×91 + mezery 8 ⇒ do 436 / 430; dole lista 448..480) */
 }
 static void gal_badge_clr(void) { if (gal_fh()) bmp_fill(COLOR_EMPTY, 0, 32, 720, 448 - 32); else bmp_fill(COLOR_EMPTY, 0, 96, 720, 288); }   /* FX288: ve 3x3 cela plocha mezi listami */
 /* absolutni pozice dlazdice ve slotu: x px (nasobek 8), radek (licha faze = jako obraz), vyska — GL5: lg->cell */
@@ -1139,7 +1155,7 @@ static void gal_blit(uint8_t *slot, int c)   /* staging ⇒ bunka */
     uint32_t xa, h; int ra; gal_geo(c, &xa, &ra, &h);
     uint8_t *src = gal_cur ? gal_cur : gal_stg; uint32_t bpr = gal_tw() / 8u * 14u, obpr = gal_cwp() / 8u * 14u;
     if (lg->resample) { uint32_t sh = gal_th(), r0 = 0;
-        if (gal_fh()) { int bx, by, cw, ch; gal_cell_bm(c, &bx, &by, &cw, &ch); const uint32_t sp = ((uint32_t)ch * 2270u / 288u) & ~1u; if (sp < sh) { r0 = ((sh - sp) / 2u) & ~1u; sh = sp; } }   /* FX288: bunka nizsi nez nahled ⇒ orez na stred (sude = faze Bayer), bez deformace */
+        if (gal_fh()) { int bx, by, cw, ch; gal_cell_bm(c, &bx, &by, &cw, &ch); const uint32_t sp = ((uint32_t)ch * 2270u * (gal_w169() ? 27u : 32u) / (288u * 32u)) & ~1u; if (sp < sh) { r0 = ((sh - sp) / 2u) & ~1u; sh = sp; } }   /* FX288: bunka nizsi nez nahled ⇒ orez na stred (sude = faze Bayer), bez deformace */
         src = gal_vres(src, bpr, sh, h, r0, (bpr - obpr) / 28u * 14u, obpr); }   /* FX289: orez sirky na stred (cele bloky 8 px) */
     else obpr = bpr;
     gal_dma_abs(slot, xa / 8u * 14u, ra, src, obpr, h);
@@ -1408,7 +1424,8 @@ static void pl_gui(int on)
 static void pl_gui_release(void) { pl_gui(0); }
 static int pl_slot_of(uint32_t a) { for (int k = 0; k < PR_NB; k++) if (((uint32_t)pr_ring[k] & ~0x40000000u) == (a & ~0x40000000u)) return k; return -1; }
 /* GL1: stav dlazdic pro popisky v BMP (pl_gal_badges): 0 nahled, 1 ceka na vygenerovani, 2 bez nahledu (sede pole v BMP) */
-static volatile uint8_t gal_cst[16]; static volatile uint32_t gal_cver = 0, gal_ckey[16], gal_cstat[16];   /* FX288: 4×4 */
+#define GAL_NC 20   /* max. dlazdic na stranku: C169-H Q 5×4 (driv 16 = 4×4) */
+static volatile uint8_t gal_cst[GAL_NC]; static volatile uint32_t gal_cver = 0, gal_ckey[GAL_NC], gal_cstat[GAL_NC];   /* FX288: 4×4 */
 static void gal_set_st(int c, int r, ser_mlv_t *m)   /* GL2: prekreslit i kdyz se jen dozvime rozliseni (z .THM) — dřív popisky jen 1. radku */
 {
     uint8_t st = r == 1 ? 0 : r < 0 ? 1 : 2; uint32_t k = (st | (uint32_t)m->xr << 2 | (uint32_t)m->yr << 18) ^ (uint32_t)(m - ser_mlv + 1) * 2654435761u;   /* GL6: dřív index << 30 = jen 2 bity ⇒ shoda klice o 4 klipy vedle ⇒ bez prekresleni */
@@ -1435,7 +1452,7 @@ static void pl_gal_tick(uint32_t *slotp)   /* z dekoderu: vykresli / aktualizuj 
         gal_clear(pr_ring[canvas]);
         gal_t_clear = (uint32_t)get_ms_clock() - t0; gal_t_load = gal_t_blit = gal_t_gen = 0;
         ser_show = (uint32_t)pr_ring[canvas] & ~0x40000000u;
-        int miss[16] = { 0 }; gal_cver++;
+        int miss[GAL_NC] = { 0 }; gal_cver++;
         for (int c = 0; c < per && !pl_quit && pl_mode == 1; c++) {   /* 1. pruchod: cache (rychle), chybejici = sede pole */
             int i = page * per + c; if (i >= n) break;
             uint32_t ta = (uint32_t)get_ms_clock();
@@ -2321,10 +2338,11 @@ static void pl_task(void *unused)
         for (i = 0; i < 99; i++) { snprintf(fn, sizeof(fn), "ML/LOGS/P%02dSUM.TXT", i); if (FIO_GetFileSize(fn, &sz) != 0) break; }
         ser_idx = i; }
     lf->session(1); pl_msg[0] = 0; pl_msg_t = 0;   /* lvfix: HW cesta pro sezeni, logy HW cesty do tohoto souhrnu */
-    SP("PL34 prehravac MLV (lvplay " LVPLAY_BUILD ", lvfix API %d) | soubor P%02d | klip %d/%d %s | KONFIG: rezim %s, rychlost %s, SD takt %s, smycka %d, osd %d, warm %d, lvfix_on %d, PV_N %d, PR_NB %d, xoff %d, FX288 galerie 3x3 %d (velke 2.4 %d), FX291 rychle %d (sd %d raw %d wb %d go %d, SD OC eff %d) FX292 (pb6f %d clean %d) FX297 (pb6w %d) FX298 (nobnc %d xm50 %d cil20 %d cil11 %d fwn %d) | PH1 HDMI (paka %d hdmi_code %d ext %x h2 %d) sezeni na HDMI %d | PH3 vyjimka RAW %d, UI 16:9 (obrazovka x4/3, obraz x9/8)\n",
+    SP("PL34 prehravac MLV (lvplay " LVPLAY_BUILD ", lvfix API %d) | soubor P%02d | klip %d/%d %s | KONFIG: rezim %s, rychlost %s, SD takt %s, smycka %d, osd %d, warm %d, lvfix_on %d, PV_N %d, PR_NB %d, xoff %d, FX288 galerie 3x3 %d (velke 2.4 %d), FX291 rychle %d (sd %d raw %d wb %d go %d, SD OC eff %d) FX292 (pb6f %d clean %d) FX297 (pb6w %d) FX298 (nobnc %d xm50 %d cil20 %d cil11 %d fwn %d) | PH1 HDMI (paka %d hdmi_code %d ext %x h2 %d) sezeni na HDMI %d | PH3 vyjimka RAW %d, UI 16:9 (obrazovka x4/3, obraz x9/8) | C169H sezeni %d (lvfix %d, mozno %d) mrizka %dx%d\n",
        lf->ver, ser_idx, pl_menu_sel + 1, ser_nmlv, pl_menu_sel < ser_nmlv ? ser_mlv[pl_menu_sel].path : "-", lg->kind == LVM_X5 ? "1x1 a1 (PLAY1)" : pl_nat ? "NATIV 1080p (PL87)" : "1x3 FIRE", pl_slow_on() ? "slow motion 23,976 (HFR2)" : pl_rt ? "realny cas" : "vsechny snimky", pl_sdclk == 2 ? "160alt" : pl_sdclk ? "96" : "160", pl_loop, pl_osd, pl_warm,
        (int)fire_on(), PV_N, PR_NB, (int)pr_xoff, (int)gal_full, (int)gal_big, spd_on, (int)spd_sd, (int)spd_raw, (int)spd_wb, (int)spd_go, menu_get_value_from_script("Movie", "SD Overclock"), (int)spd_pb6f, (int)spd_clean, (int)spd_pb6w, (int)spd_nobnc, (int)spd_xm50, (int)spd_cil20, (int)spd_cil11, (int)spd_fwn,
-       pl_hdmi, hdmi_code, (unsigned)(pl_ext() ? lvfix_ext : 0u), (int)(&lvfix_h2 ? lvfix_h2 : 0u), pl_hd_ses, (int)PH_HOLD);
+       pl_hdmi, hdmi_code, (unsigned)(pl_ext() ? lvfix_ext : 0u), (int)(&lvfix_h2 ? lvfix_h2 : 0u), pl_hd_ses, (int)PH_HOLD,
+       pl_w169s, &lvfix_c169h ? (int)lvfix_c169h : -1, pl_hd169(), gal_cols(), gal_per() / gal_cols());
     SP("PREDIKCE PL1: CF klip ~16 dek. sn/s (SER30 16,4), realny cas 23,976p ⇒ preskoceno ~1/3; sken A po 512 B < 856 ms (SER30 po 64 kB); SD .M00: cele cteni selze (SER30 88/88), "
        "PRICINA (Ghidra sdReadBlk): zamceny priznak dev+0x50 po 1 chybe prenosu pri 160 MHz ⇒ odemceni 0x50=0/0x4C=1 ⇒ cteni B znovu projdou (chyby obcas); pri chybovosti > 20 pct ⇒ 96 MHz a 0 chyb\n");
     ser_flush();
@@ -2650,7 +2668,9 @@ static void pl_step(uint32_t now)
         int want = 0, wgeo = 0, wt = 0, c169x = 0, to169 = 0;   /* P5: wt = cil (kod crop_mood_play); C169: c169x = z orezu do nativu 3:2 (galerie / klip 3:2),
                                                                  * to169 = klip 3x3 16:9 ⇒ 3x3 s orezem (pas mimo klip cerny, ne stara VRAM — ZP1 FX474 [M]) */
         uint32_t r6 = (uint32_t)shamem_read(0xC0F06804u);
-        if (pl_gal_start && gal_full && !gal_big) { c169x = lv_mode_of(r6) == LVM_NAT && pl_c169(); want = (lv_mode_of(r6) == LVM_NAT && !c169x) ? LVM_NONE : LVM_NAT; wt = want == LVM_NAT ? 2 : 0; }   /* FX288: galerie vzdy ve 3x3 (cela vyska LCD) */
+        if (pl_gal_start && gal_full && !gal_big) { const int g169 = pl_hd169();   /* C169-H: na HDMI galerie v pasu 16:9 pres celou obrazovku */
+            c169x = lv_mode_of(r6) == LVM_NAT && pl_c169() && !g169; to169 = g169 && !(lv_mode_of(r6) == LVM_NAT && pl_c169());
+            want = (lv_mode_of(r6) == LVM_NAT && !c169x && !to169) ? LVM_NONE : LVM_NAT; wt = want == LVM_NAT ? 2 : 0; }   /* FX288: galerie vzdy ve 3x3 (cela vyska LCD) */
         else if (pl_gal_start) { int cur = lv_mode_of(r6); c169x = cur == LVM_NAT && pl_c169(); want = c169x ? LVM_NAT : (cur == LVM_13 && (pl_geo_now() != 0 || pl_p25x())) ? LVM_13 : cur ? LVM_NONE : LVM_13; wt = want == LVM_13 ? 1 : want == LVM_NAT ? 2 : 0; }   /* 25x: z 1x3 25p ⇒ 1x3 24p */   /* GL4: galerie v bezicim rezimu (1x3 / 3x3), jinak 1x3; PX8: z 1x3 16:9 ⇒ 1x3 2.46; P5: z 1x1 ⇒ 1x3 */
         else if (pl_menu_sel < ser_nmlv) {
             uint8_t *raw = malloc(8192u + 64u);
@@ -2701,6 +2721,7 @@ static void pl_step(uint32_t now)
                                     (int)(now - req_t), (int)(ok_since - req_t), (int)pl_mw_n, (int)pl_mw_last, (int)pl_mw_pz); pl_wlog(t); pl_mw_on = 0; }
     pl_xm_state = 0; pl_req = 0; pl_req_key = 0; pl_quit = 0; pl_slow = 0;
     pl_hd_ses = pl_ext() ? 1 : 0; ph_tk = ph_chg = ph_tk_s = ph_chg_s = 0; ph_e0 = MEM(0xC0F04008u);   /* PH1: vystup sezeni + citac platna HDMI */
+    pl_w169s = (PH_HD() && lg == &lg_nat && &lvfix_c169h) ? (int)lvfix_c169h : 0;   /* C169-H: rozlozeni galerie / OSD 16:9 po celou dobu sezeni */
     pl_on = 1; pl_wlog(lg->kind == LVM_X5 ? "START 1x1 (a1)" : pl_nat ? "START nativ 1080p" : pl_gal_start ? "START galerie" : "START");
     if (!ser_nmlv || pl_gal_start || pl_req_key_was) pl_rescan();
     task_create("lvplay", 0x1e, 0x4000, pl_task, 0);   /* LP2: priorita dekoderu (driv pl_dec 0x1e, rizeni 0x1f) */
@@ -3245,7 +3266,7 @@ static unsigned int pl_keypress(unsigned int key)
     if (key == MODULE_KEY_PRESS_ZOOMIN) { if (gal_full && !gal_big && lg->kind != LVM_NAT && (lg->kind != LVM_X5 || pl_p5_ok()) && pl_xm_can(2)) { pl_gal_relaunch_req = 1; return 0; }   /* FX288: galerie ve 3x3 ⇒ restart sezeni */
         if (lg->kind == LVM_X5) { if (pl_p5_ok() && pl_xm_can(1)) { pl_gal_relaunch_req = 1; return 0; } PL_MSG("gallery: 1x3 / 1080p only"); return 0; }   /* PLAY1; P5: galerie ⇒ 1x3 */
         if (lg->kind == LVM_13 && pl_geo_now() != 0 && pl_xm_can(1)) { pl_gal_relaunch_req = 1; return 0; }   /* PX8: galerie jen v 2.46 (13X: i z orezu) */
-        if (lg->kind == LVM_NAT && pl_c169() && pl_xm_can(2)) { pl_gal_relaunch_req = 1; return 0; }   /* C169: galerie v nativu 3:2 (v orezu 16:9 useknuta) */
+        if (lg->kind == LVM_NAT && pl_c169() && !pl_hd169() && pl_xm_can(2)) { pl_gal_relaunch_req = 1; return 0; }   /* C169: galerie v nativu 3:2 (v orezu 16:9 useknuta); C169-H: na HDMI galerie v pasu */
         pl_gal_enter(pl_cur_clip); return 0; }   /* GL4: galerie i v nativu */   /* PL87 */   /* PL15: lupa ⇒ galerie */
     switch (key) {
         case MODULE_KEY_PRESS_SET: case MODULE_KEY_JOY_CENTER:
