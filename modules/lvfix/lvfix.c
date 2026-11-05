@@ -504,6 +504,7 @@ extern volatile int __attribute__((weak)) crop_cz_cut;   /* CZ11/CZ12: crop_rec 
 extern int __attribute__((weak)) crop_x5_rec;       /* FX193: crop_rec — aplikovano tesne pred restartem LV */
 static volatile uint32_t x5t_rec = 0, x5t_out = 0, x5t_out_run = 0, x5rc_n = 0, x5rc_miss = 0;   /* FX193: geometrie zaznamu v te2 radcich, vyska LCD vystupu (te2 radky / bezici LV) */
 volatile uint32_t lvfix_pwr_ev = 0;   /* FX319: zrcadlo fx_pwr_ev pro crop_rec (HEAD1 — po vypinaci zadny zapis) */
+volatile uint32_t lvfix_ui_hb[8] = { 0 };   /* FX499: citace ui.mo (pise ui, jen RAM): 0 rb_tick, 1 vzorek uif, 2 pokus uif, 3 zapsano, 4 nalez linek, 5 skryto, 6 bez ucinku, 7 cb_hid */
 volatile uint32_t lvfix_tev[LT_N] = { 0 };   /* T2v16: citace udalosti pro lvtest (lvfix_api.h LT_*), jen se pricita */
 volatile uint32_t lvfix_te2rec = 0;   /* FX193: zrcadlo x5t_rec pro crop_rec (ceka pred initem x5 jako lvfix_te2w) */
 static inline uint32_t x5_out_eff(void)   /* FX193: vyska vystupu LCD pro okno histogramu / pruhy; behem cekani na restart LV (volba v menu) mensi z bezici a nove — okno nesmi presahnout vystup (B1525 zasek LCD) */
@@ -7611,7 +7612,7 @@ static const h4s_t h4_t[H3_N] = {   /* [rezim jako h3_t] radek (1,0) Fill width 
  * 2s B (<= 608) za koncem bufferu (jen cteni). Koherentni sada h8_t (jen Fill, radek (1,0), [E R10_sady 0 assertu, LCD 720×ho a TFT konec = FX496]):
  * orez LCD +0x20 = x0 − s, inst1 120/d, okno (x0−s)·120/d s koncem <= 1888, inst2 32/32 · V, platno uprostred. Posun podle BRANY: hv8_add = 2s jen kdyz
  * C0F04010 = brana posunute sady (EEKO bezi s te2 te sady), jinak 0 (prechod, Same as LCD, nativ, x5) — nesoulad posunu a te2 je jen vizualni (vstup se
- * jen cte). Hak az s pripravou HDMI radku (h2_prep ⇒ jen HDMI, nikdy LCD); po vypinaci nic. Paka hv8_on 0 = Fill jako FX496 (h4_t), hak jen loguje.
+ * jen cte). Hak az s pripravou HDMI radku (h2_prep ⇒ jen HDMI, nikdy LCD); po vypinaci nic. Bez haku (instalace selze) Fill = h4_t (bez posunu).
  * ═══ HV9 (05.11.2026 vecer, FX497 [M] regrese „zaluzie“ vpravo): hak posouval KAZDY snimek (sub = seen 100 % po intervalech; „75 %“ = kumulativni citace ❌),
  * pruh dela SIRKA PLATNA: topologie 3 + neceloc. inst2 V ⇒ platny radek platna ~1792 px [M: FX497 vrt c1744–1762 cisto / c1824–1836 pruh ve 3 sadach,
  * FX494 foto pruh od 1794, FX495 2.20 1770 cisto, FX492 2.39 1824 „zuby“; topologie 0 2.46 1920 cisto]. „Platny vystup inst1 ~1908“ (HV7) ❌ nahrazeno.
@@ -7631,7 +7632,6 @@ static const uint16_t h8_sh[H3_N] = { 0u, 272u, 0u, 0u, 176u, 304u, 0u, 288u }; 
 #define HV8_ADDR 0xFF512C14u   /* FUN_00512c14: push {r0-fp,lr} [K ROM1.BIN]; I-cache idx 0x400 — zadny jiny ROM patch (R10 tabulka) */
 #define HV8_ORIG 0xE92D4FFFu
 #define H8B_US 6000u   /* HV8 C / HV9: casovy strop pasu za tik rl_task (us); 2000 ⇒ 4 buffery ~5 s [M FX497 „pasy 5338 ms“] ⇒ 6000 (~0,5–0,9 s) */
-static volatile uint32_t __attribute__((used, section(".data"))) hv8_on = 1;   /* PAKA: 1 = Fill s posunem vstupu (h8_t); 0 = Fill jako FX496 (h4_t) */
 static volatile int hv8_ret = -99;   /* patch_hook_function (−99 nezkouseno, −97 po vypinaci) */
 static volatile uint32_t hv8_add = 0, hv8_seen = 0, hv8_sub = 0, hv8_rej = 0, hv8_pre = 0, hv8_post = 0, hv8_a0 = 0, hv8_a1 = 0, hv8_set = 0, hv8_chg = 0;
 static volatile uint32_t hv8_x0w = 0, hv8_x0l = 0, hv8_m = 0xFFu;   /* nami zapsany posunuty orez (1,0) +0x20 a jeho logicky klic; sada posunu (brana) */
@@ -7661,7 +7661,7 @@ static int hv8_use(uint32_t m)   /* posunuta sada pro rezim m (h2_canvas): paka 
                                   * snimek od startu (seen 24,0/s i v 2.46, sub = seen 100 % pri posunute sade) ⇒ podminka „uz volan“ (seen >= 2) pryc — drzela
                                   * pri startu primo ve Fill sadu FX496 az do 1. prepnuti (hak se instaluje teprve v h2_prep) */
 {
-    return hv8_on && hv8_ret == 0 && m < H3_N && h8_sh[m];
+    return hv8_ret == 0 && m < H3_N && h8_sh[m];   /* FX499: paka hv8_on (1) rozhodnuta [M FX498] ⇒ konstanta */
 }
 static volatile uint32_t h4_on = 0, h4_m = 0xFFu, h4_fb = 0;   /* volba Fill zachycena v h2_tick spolu s h2_on; sada (1,0); zaloha bez sady */
 static volatile uint32_t h4_req = 0, h4_live = 0;   /* HV5: pozadovana volba Fill (h2_tick) / pocet zivych prepnuti Same as LCD ↔ Fill width (ctl_apply) */
@@ -9904,9 +9904,9 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     r += snprintf(b + r, n - r, " | H2 HDMI preview volba %d (0 Native 1 Same as LCD 2 Fill width; prevzato %d, HV4 fill %d) radky HDMI (1,0..3) %d",
                   &crop_mood_hdmi2 ? crop_mood_hdmi2() : -1, (int)h2_on, (int)h4_on, (int)h2_n);
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | HV8 Fill posun vstupu paka %d (1 = h8_t posun, 0 = h4_t FX496) hak %d @%x (ROM %x) posun %d B | pasy strop %d us lockstep"
+    r += snprintf(b + r, n - r, " | HV8 Fill posun vstupu hak %d @%x (ROM %x) posun %d B | pasy strop %d us lockstep"
                   " | HV9 strop sirky platna %d (posun jen 16:9 %d / 2:1 %d / UHD %d / 25p 16:9 %d px; 2.39 %d, 25p 2.46 %d px inst2 H %d/%d, %d/%d)",
-                  (int)hv8_on, (int)hv8_ret, (unsigned)HV8_ADDR, (unsigned)MEM(HV8_ADDR), (int)hv8_add, (int)H8B_US,
+                  (int)hv8_ret, (unsigned)HV8_ADDR, (unsigned)MEM(HV8_ADDR), (int)hv8_add, (int)H8B_US,
                   1770, (int)h8_t[1].W, (int)h8_t[4].W, (int)h8_t[5].W, (int)h8_t[7].W, (int)h3_t[2][0].W, (int)h3_t[6][0].W,
                   (int)h3_t[2][0].hn, (int)h3_t[2][0].hd, (int)h3_t[6][0].hn, (int)h3_t[6][0].hd);
     if (r > n - 1) r = n - 1;
@@ -13457,6 +13457,8 @@ static void gd1_tick(uint32_t now)   /* rl_task (x5at_tick): vzorky 10×/s, 1 ra
                      (int)hf1_state, (int)hf1_on_n, kib_hdmi_full_on(), kib_hdmi_full_count(), os.x0, os.y0, os.x_ex, os.y_ex, (unsigned)kib_cropmarks_cfg(), kib_menu_hdmi_fit_count());
     if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
     /* KIB HF2 diag: prechod sady (tiky), zdroj obdelniku lvfix, posledni zmeny obdelniku jadra (t:x1..x2,y1..y2 os x0/w z zdroj+16·HF1) */
+    n += snprintf(b + n, sizeof(b) - n, " | UI rb_tick %d uif vzorek %d pokus %d zapis %d | linky nalez %d skryto %d bez ucinku %d hid %d",
+                  (int)lvfix_ui_hb[0], (int)lvfix_ui_hb[1], (int)lvfix_ui_hb[2], (int)lvfix_ui_hb[3], (int)lvfix_ui_hb[4], (int)lvfix_ui_hb[5], (int)lvfix_ui_hb[6], (int)lvfix_ui_hb[7]);
     n += snprintf(b + n, sizeof(b) - n, " | HF2 prechod %d zdroj %d skryto %d/%d zmen %d:", (int)hf2_tr, (int)hf2_src, (int)hf2_hide, (int)hf2_hide_n, (int)hf2_rn);
     for (uint32_t i = hf2_rn > HF2_RN ? hf2_rn - HF2_RN : 0u; i < hf2_rn && n < (int)sizeof(b) - 64; i++) { const uint32_t q = i % HF2_RN;
         n += snprintf(b + n, sizeof(b) - n, " %d:%d..%d,%d..%d os %d/%d z%d", (int)hf2_rt[q], (int)hf2_r[q][0], (int)hf2_r[q][1], (int)hf2_r[q][2], (int)hf2_r[q][3], (int)hf2_r[q][4], (int)hf2_r[q][5], (int)hf2_r[q][6]); }
@@ -15378,9 +15380,9 @@ static int h2_line(char *b, int sz, uint32_t now, uint32_t i1, uint32_t j1, uint
             } }
         if (n < sz - 420) {   /* HV8: posun vstupu (paka, hak, citace, pre → post, readback vstupniho EDMAC C0F04808 = konec cteni) + rychle pasy */
             const uint32_t ia = MEM(0xC0F04808u), iv = MEM(0xC0F04810u), isz = (((iv >> 16) & 0x7FFFu) + 1u) * (iv & 0xFFFFu);
-            n += snprintf(b + n, sz - n, " | HV8 paka %d hak %d seen %d sub %d rej %d posun %d B sada %d zmen %d pre %x post %x A %x B %x | vstup C0F04808 %x vel %x zacatek %x"
+            n += snprintf(b + n, sz - n, " | HV8 hak %d seen %d sub %d rej %d posun %d B sada %d zmen %d pre %x post %x A %x B %x | vstup C0F04808 %x vel %x zacatek %x"
                           " | orez (1,0) %d (log %d zap %d) | pasy %d ms od sady %d ms tik %d/%d us %d B baze %x %x %x %x %x %x",
-                          (int)hv8_on, (int)hv8_ret, (int)hv8_seen, (int)hv8_sub, (int)hv8_rej, (int)hv8_add, (int)hv8_m, (int)hv8_chg, (unsigned)hv8_pre, (unsigned)hv8_post,
+                          (int)hv8_ret, (int)hv8_seen, (int)hv8_sub, (int)hv8_rej, (int)hv8_add, (int)hv8_m, (int)hv8_chg, (unsigned)hv8_pre, (unsigned)hv8_post,
                           (unsigned)hv8_a0, (unsigned)hv8_a1, (unsigned)ia, (unsigned)iv, (unsigned)(ia - isz),
                           (int)MEM((TE2R_BASE + TE2_LCD_I * 0x488u + 0x20u) | 0x40000000u), (int)hv8_x0l, (int)hv8_x0w,
                           (int)h8b_ms, (int)h8b_ms_set, (int)h8b_us, (int)h8b_us_max, (int)h8b_bytes,
