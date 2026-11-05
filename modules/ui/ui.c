@@ -347,14 +347,40 @@ static int cb_ext_now(void) { return (&lvfix_ext && lvfix_ext) || hdmi_code >= 5
  * 0x008b6dd0 pri prepnuti rezimu, t 193–197 s) — patch masteru (HF3) zabrani jen prepoctu, cb_hide_now probehl jen jednou pri startu).
  * Na externim vystupu proto po kazde zmene handle dialogu (a rozvrzeni) linky skryt znovu: 300 ms a 1,5 s po zmene. LCD beze zmeny (cb_ext 0). */
 static uint32_t cb_dlg_seen = 0, cb_dlg_t = 0, cb_rh_step = 0;
+/* HV9 (FX497 [M user]: fialovy ramecek po PREPNUTI ROZLISENI zpet — FX496 prepinani netestoval; re-hide jen pri zmene handle nestaci): linky jsou
+ * v BMP paleta 0x2D, 4 px [M FX495 uif: real y150 x 600..603, real x100 y 450..453] ⇒ kazdych 500 ms levny sken radku y150 a sloupcu x100/x700
+ * (jako sonda uif) na tenky beh 0x2D (1..8 px) ⇒ cb_hide_now. Pojistka proti falesnemu nalezu (ML seda ~GRAY(18) = 0x2D): 3× po sobe bez ucinku
+ * ⇒ dal jen 1× za 10 s. Jen RAM cteni BMP (jako uf_tick), Canon GUI volani jen tamtez co dosud (cb_hide_now z rb_tick). */
+static int cb_det_n = 0, cb_det_hide = 0, cb_det_miss = 0;   /* nalezy linek / skryti po nalezu / skryti bez ucinku po sobe */
+static int cb_thin(const uint8_t *v, int fixed, int horiz)   /* 1 = tenky beh palety 0x2D (1..8 px) napric radkem/sloupcem BMP */
+{
+    if (!v) return 0;
+    const int n0 = horiz ? BMP_W_MINUS : BMP_H_MINUS, n1 = horiz ? BMP_W_PLUS : BMP_H_PLUS;
+    int run = 0;
+    for (int i = n0; i < n1; i++) {
+        const int p = horiz ? v[i + fixed * BMPPITCH] : v[fixed + i * BMPPITCH];
+        if (p == 0x2D) run++;
+        else { if (run >= 1 && run <= 8) return 1; run = 0; }
+    }
+    return 0;
+}
 static void cb_relaid_tick(uint32_t now)   /* rb_tick */
 {
+    static uint32_t tchk = 0, thide = 0;
     if (!cb_ext || !cb_hide || cb_ret != 0) return;
     const uint32_t d = MEM(CB_DLG);
     if (!d || !MEM(CB_LAID)) return;
-    if (d != cb_dlg_seen) { cb_dlg_seen = d; cb_dlg_t = now; cb_rh_step = 0; return; }
-    if (cb_rh_step == 0 && now - cb_dlg_t >= 300u)  { cb_hide_now(); cb_rh_step = 1; }
-    else if (cb_rh_step == 1 && now - cb_dlg_t >= 1500u) { cb_hide_now(); cb_rh_step = 2; }
+    if (d != cb_dlg_seen) { cb_dlg_seen = d; cb_dlg_t = now; cb_rh_step = 0; cb_det_miss = 0; return; }
+    if (cb_rh_step == 0 && now - cb_dlg_t >= 300u)  { cb_hide_now(); cb_rh_step = 1; return; }
+    else if (cb_rh_step == 1 && now - cb_dlg_t >= 1500u) { cb_hide_now(); cb_rh_step = 2; return; }
+    if (!lv || RECORDING || gui_menu_shown() || now - tchk < 500u) return;
+    tchk = now;
+    const uint8_t *v = bmp_vram_real();
+    if (!(cb_thin(v, 150, 1) || cb_thin(v, 100, 0) || cb_thin(v, 700, 0))) { cb_det_miss = 0; return; }
+    cb_det_n++;
+    if (now - thide < (cb_det_miss >= 3 ? 10000u : 500u)) return;
+    if (thide && now - thide < 1500u) cb_det_miss++;   /* nalez hned po predchozim skryti ⇒ skryti nezabralo (nebo neni Canon) */
+    thide = now; cb_hide_now(); cb_det_hide++;
 }
 
 /* ═══ HF4 (user 05.11. noc, FX494 [M]: svetle fialovy obdelnik kotveny vlevo nahore na HDMI DAL — UI.TXT patch 0xff65b300 ret 0 ⇒ R9b hypoteza
@@ -454,7 +480,7 @@ static void uf_tick(uint32_t now)   /* rb_tick: 1×/s vzorek, 1× za 10 s radek 
         n += snprintf(t + n, sizeof(t) - n, " | %s behu %d:", kn[k], uf_rt[k]);
         for (int j = 0; j < uf_rn[k] && n < (int)sizeof(t) - 40; j++) n += snprintf(t + n, sizeof(t) - n, " %d..%d=%x", uf_ra[k][j][0], uf_ra[k][j][1], uf_rc[k][j]);
     }
-    n += snprintf(t + n, sizeof(t) - n, " | stejne %d s | HDMI buf %x car y360:", uf_same, (unsigned)b);
+    n += snprintf(t + n, sizeof(t) - n, " | HV9 linky nalez %d skryto %d bez ucinku %d | stejne %d s | HDMI buf %x car y360:", cb_det_n, cb_det_hide, cb_det_miss, uf_same, (unsigned)b);
     for (int j = 0; j < uf_yn && n < (int)sizeof(t) - 40; j++) n += snprintf(t + n, sizeof(t) - n, " x%d %d/%d/%d", uf_yx[j], uf_yv[j][0], uf_yv[j][1], uf_yv[j][2]);
     n += snprintf(t + n, sizeof(t) - n, " | car x440:");
     for (int j = 0; j < uf_cn && n < (int)sizeof(t) - 40; j++) n += snprintf(t + n, sizeof(t) - n, " y%d %d/%d/%d", uf_cy[j], uf_cv[j][0], uf_cv[j][1], uf_cv[j][2]);
