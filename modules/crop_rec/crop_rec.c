@@ -1608,7 +1608,8 @@ int crop_mood_pushdec(void) { return cm_pdec; }   /* export (weak) pro KONFIG lv
  * 1 Same as LCD (TEST: 1x3 FIRE i na HDMI, radky te2 HDMI pripravi lvfix; 1x1 dal Centre). lvfix volbu prevezme, az neni nic pripraveno
  * (po zapnuti fotaku / zmene Crop mood mimo 1x3) — HDMI radky vznikaji jen spolu s pripravou FIRE.
  * HV4 (05.11.2026, memory research_2026_11_05_hdmi_fit/R7_HDMI_PLNA_SIRKA.md): 2 Fill width = jako Same as LCD, ale orezy 1x3 (16:9, 2.39/2.35, 2.20, 2:1, UHD,
- * 25p) pres celou sirku HDMI 1920 (inst1 zmensi V a zvetsi H, okno 1920); prevzeti stejne jako 1 (lvfix h2_tick, jen kdyz neni nic pripraveno). */
+ * 25p) pres celou sirku HDMI 1920 (inst1 zmensi V a zvetsi H, okno 1920); Native ↔ 1/2 jen bez pripravy (restart), 1 ↔ 2 za behu (HV5: lvfix ctl_apply
+ * prepise radek (1,0) v bezpecnem poradi, EEKO ho vezme pri bounce po zavreni menu). */
 static CONFIG_INT("crop.hdmi2", cm_hdmi2, 0);
 int crop_mood_hdmi2(void) { return cm_hdmi2; }   /* export (weak) pro lvfix */
 static inline uint32_t push_dec(int base) { int v = base - cm_pdec; return 0x01010101u * (uint32_t)(v < 0 ? 0 : v); }
@@ -3956,7 +3957,7 @@ static struct menu_entry cm_menu[] =
 #endif
             { .name = "HDMI preview", .priv = &cm_hdmi2, .max = 2, .choices = CHOICES("Native", "Same as LCD", "Fill width"), .icon_type = IT_DICE,   /* H2; HV2 05.11.: TEST pryc (FX489 zivy 2.46 i 16:9, REC [M]); HV4: Fill width */
               .help = "External HDMI monitor. Native: Canon preview (1x3 not desqueezed), recording OK.",
-              .help2 = "Same as LCD: 1x3 crops 1:1. Fill width: 1x3 crops edge to edge. 1x1 native. Applies after restart." },
+              .help2 = "Same as LCD: 1x3 crops 1:1. Fill width: edge to edge (switch live). Native <-> others: restart." },
             { .name = "Recorded",     .priv = &cm_dummy,  .update = cm_rec_update, .icon_type = IT_ALWAYS_ON,   /* FX202 (user 17.10.): Recorded + Crop factor na konci misto Summary */
               .help = "Recorded RAW size (read only)." },
             { .name = "Crop factor",  .priv = &cm_dummy,  .update = cm_crop_update, .icon_type = IT_ALWAYS_ON,
