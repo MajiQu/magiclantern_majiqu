@@ -7576,6 +7576,12 @@ static int h3_raw(void)   /* mlv_lite „raw.video.enabled“ (trvala volba; ne 
     if (!h3_rawv) h3_rawv = module_get_config_var("raw.video.enabled");
     return (h3_rawv && h3_rawv->value) ? *h3_rawv->value : 0;
 }
+/* PH3 (05.11. noc): sada s topologii 3 (okno +0x58..+0x64 sdili NV12/H.264 OUT2) je bezpecna, dokud Canon nemuze zacit H.264 REC: RAW video ON, nebo RAW vypnul
+ * prehravac a drzi klavesu REC/LV (lvfix_raw_hold). [M FX505]: prehravani s RAW VYP v LV — z 14 zapisovacich EDMAC zmizel jen ch4 (RAW), zadny novy kanal
+ * ⇒ NV12 v LV bez REC nebezi; T3 s RAW ON bezi hodiny (HV3+) [M]; NV12 cte okno jen pri H.264 [K R6]. Vyber sady i pravidlo HV3 podle teto jedne funkce. */
+volatile uint32_t lvfix_raw_hold = 0;   /* export (lvplay weak): 1 = RAW video vypnul prehravac a drzi klavesu REC/LV (Canon H.264 nemuze zacit) */
+static uint32_t h3_hold_n = 0;   /* tiku h2_tick, kdy T3 + RAW VYP drzela jen vyjimka prehravace (log HDMI2) */
+static int h3_t3_ok(void) { return h3_raw() || (lvfix_raw_hold && !RECORDING); }
 static inline void h3_clamp(uint32_t rw, uint32_t W, uint32_t H)   /* HV3 §D1: umisteni hned dovnitr pro novou (i starou) velikost */
 {
     const uint32_t x = MEM(rw + 0xDCu), y = MEM(rw + 0xE0u);
@@ -7756,7 +7762,7 @@ static void h2_canvas(uint32_t rw)   /* te2_geom a castecne navraty: pomery plat
         uint32_t sh = 0u;   /* HV8: posun vstupu sady (px), 0 = bez */
         int m = -1;
         for (int q = 0; q < H3_N && m < 0; q++) { const h3s_t *t = &h3_t[q][j];
-            if (t->kx0 == kx && t->ky0 == ky && t->kw == kw && t->kh == kh && t->kvin == kv && (!t->d0 || h3_raw())) m = q; }
+            if (t->kx0 == kx && t->ky0 == ky && t->kw == kw && t->kh == kh && t->kvin == kv && (!t->d0 || h3_t3_ok())) m = q; }   /* PH3: i s vyjimkou prehravace */
         if (m < 0 && kv && (kx || ky || kw != 1904u)) h3_fb++;   /* orez bez sady (nebo RAW OFF) ⇒ FX489 */
         uint32_t W, H, x, y, d0 = 0u, gate;
         const uint32_t ow[4] = { 0u, 100u, 1920u, 1080u };   /* nativni okno (sdili NV12) */
@@ -15298,7 +15304,7 @@ static void h2_tick(void)   /* ho1_tick (rl_task 10×/s): volbu prevzit, jen kdy
     if ((q != h2_on || f != h4_on) && !RECORDING && !te2p_n) { h2_on = q; h4_on = f; h4_req = f; h2_lat++; h2_bad = 0; }
     else if (q && h2_on) h4_req = f;   /* HV5: Same as LCD ↔ Fill width za behu — provede ctl_apply (ctl_task); Native ↔ H2 dal jen bez pripravy (restart) */
     h3_t3 = h3_t3_now();   /* PH2: stav radku, ne „od pripravy“ (log HDMI2 „top3“ tataz hodnota) */
-    if (h3_t3 && h2_n && !RECORDING && !h3_raw()) { h2_bad = 1; h3_noraw++; }   /* HV3: RAW video OFF s topologii 3 (okno sdili NV12/H.264) ⇒ H1 (FIRE na HDMI pryc, navrat te2) */
+    if (h3_t3 && h2_n && !RECORDING && !h3_raw()) { if (h3_t3_ok()) h3_hold_n++; else { h2_bad = 1; h3_noraw++; } }   /* PH3: vyjimka prehravace (lvfix_raw_hold) */   /* HV3: RAW video OFF s topologii 3 (okno sdili NV12/H.264) ⇒ H1 (FIRE na HDMI pryc, navrat te2) */
 }
 /* H2 — radek HDMI2 (spolu s HDMI1): volba, citace pripravy, pomery platna HDMI radku (pred → po), aktivni radek, vystupni EDMAC platna (ch 0 [M LCD B1464])
  * a LCD (ch 5), jas Y zobrazovaneho HDMI bufferu ve 3 bodech (obraz / pas pod obrazem / levy sloupec) — jen cteni DRAM, adresa overena (rozsah, zarovnani). */
@@ -15382,9 +15388,9 @@ static int h2_line(char *b, int sz, uint32_t now, uint32_t i1, uint32_t j1, uint
                       (int)(h2_pre[k] >> 16), (int)(h2_pre[k] & 0xFFFFu), (unsigned)h2_post[k], (int)MEM(rw + 0x08u));
     }
     if (n < sz - 700) {   /* HV4/HV5: + ~330 znaku */
-        n += snprintf(b + n, sz - n, " | HV3 sada %d/%d (FX489 %d, RAW %d, top3 %d) cil (1,0) %d,%d %dx%d brana %x (1,1) %d,%d brana %x | 04010 %x (1,0) x %d D0 %d"
+        n += snprintf(b + n, sz - n, " | HV3 sada %d/%d (FX489 %d, RAW %d, top3 %d, hold %d/%d) cil (1,0) %d,%d %dx%d brana %x (1,1) %d,%d brana %x | 04010 %x (1,0) x %d D0 %d"
                       " | HV2 hist okno %d,%d,%d,%d set %d hdmi %d bad %d maska EEKO %x EDMAC0 zmen %d / %d tiku | HV1 y (1,0) %d (1,1) %d zapsano %d ceka %d pasy bufferu %d/%d hotovo %d radku %d preskoceno %d",
-                      (int)h3_m[0], (int)h3_m[1], (int)h3_fb, h3_raw(), (int)h3_t3, (int)h3_tx[0], (int)h3_ty[0], (int)h3_W[0], (int)h3_H[0], (unsigned)h3_gate[0],
+                      (int)h3_m[0], (int)h3_m[1], (int)h3_fb, h3_raw(), (int)h3_t3, (int)lvfix_raw_hold, (int)h3_hold_n, (int)h3_tx[0], (int)h3_ty[0], (int)h3_W[0], (int)h3_H[0], (unsigned)h3_gate[0],
                       (int)h3_tx[1], (int)h3_ty[1], (unsigned)h3_gate[1], (unsigned)shamem_read(0xC0F04010u),
                       (int)MEM((TE2R_BASE + TE2_LCD_I * 0x488u + 0xDCu) | 0x40000000u), (int)MEM((TE2R_BASE + TE2_LCD_I * 0x488u + 0xD0u) | 0x40000000u),
                       (int)hw_now[0], (int)hw_now[1], (int)hw_now[2], (int)hw_now[3], (int)hw_set, (int)hw_hdmi, (int)hw_bad,

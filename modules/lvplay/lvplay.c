@@ -244,8 +244,7 @@ static volatile uint32_t spd_sd_n = 0, spd_raw_n = 0, spd_wb_n = 0, spd_wbr_n = 
 /* FX292 (FX291 [M] 11 sezeni + research_2026_10_20_rychle_prepinani/BOD1_NAVRAT_JEDNIM_RESTARTEM.md varianta A) */
 static volatile uint32_t __attribute__((used, section(".data"))) spd_pb6f = 1;   /* 1A: PB6 bez cekani na FIRE, kdyz hned nasleduje navrat do jineho rezimu (Pause/Resume zustava) */
 static volatile uint32_t __attribute__((used, section(".data"))) spd_clean = 1;  /* 9: uklid ML/DATA jen 1× po startu (mazani v prehravaci maze .IDX/.THM/.TH3 samo; FX291 [M] 360–440 ms / sezeni) */
-static volatile uint32_t __attribute__((used, section(".data"))) spd_mz = 1;     /* 12a: bez 2. memsetu kruhu u 1x3 klipu ≠ 1920×2340 (kruh vynulovan po alokaci, lg_13.enter = 0) */
-static volatile uint32_t spd_pb6f_n = 0, spd_clean_n = 0, spd_mz_n = 0;
+static volatile uint32_t spd_pb6f_n = 0, spd_clean_n = 0;   /* PH3: paka 12a (bez 2. memsetu kruhu) pryc — boky klipu ted pl_slot_black */
 /* FX297 (research_2026_10_20_sensor_switch R1 #4; FX291 [M] PB6 1605–1664 ms = Pause/Resume + lv 905–964 + msleep 700): 700 ms „prvni snimky po re-initu“ (CM18) slouzi
  * rozsviceni displeje — pri navratu do jineho rezimu displej zustava zhasnuty (pl_xm_dark) a PX6 restartuje LV znovu ⇒ bez 700. */
 static volatile uint32_t __attribute__((used, section(".data"))) spd_pb6w = 1;
@@ -262,6 +261,9 @@ extern volatile uint32_t __attribute__((weak)) crop_x5e_n;        /* crop_rec FX
 extern int __attribute__((weak)) lvfix_fire_run_ok(int n);        /* lvfix FX298: FIRE nabity + posledni n snimku developu plnych v rade */
 extern volatile uint32_t __attribute__((weak)) lvfix_ext;         /* lvfix HDMI H1: != 0 ⇒ externi vystup; bit 0 HDMI, 1 AV, 2 ML ext_monitor_hdmi, 3 cesta EEKO, 4 HPD HDMI, 5 HPD AV */
 extern volatile uint32_t __attribute__((weak)) lvfix_h2;          /* lvfix H2: 1 = na HDMI bezi FIRE 1x3 (Crop mood → HDMI preview: Same as LCD / Fill width) */
+extern volatile uint32_t __attribute__((weak)) lvfix_raw_hold;    /* lvfix PH3: RAW vypnul prehravac (drzi REC/LV) ⇒ sada HDMI s topologii 3 smi zustat */
+#define PH_HOLD (&lvfix_raw_hold && lvfix_raw_hold)
+static void ph_hold(int on) { if (&lvfix_raw_hold) lvfix_raw_hold = on ? 1u : 0u; }
 extern volatile uint32_t __attribute__((weak)) mlvl_mem[11];      /* mlv_lite MEM1: [10] = drzi pamet (1 shoot | 2 SRM) — jen log GL12 */
 #define SPD(x) (spd_on && (x))
 
@@ -271,15 +273,18 @@ extern volatile uint32_t __attribute__((weak)) mlvl_mem[11];      /* mlv_lite ME
  * (fire_healthy / ser_check = otisk develop bufferu), ne na LCD; LCD buffery CPU pise jen lvfix bars_clear a ten na externim vystupu stoji (ho_ext) [K].
  * ⇒ 1x3: plátno H2 (Same as LCD / Fill width, lvfix_h2 1 = FIRE bezi i na HDMI); 3x3: nativni plátno Canonu 1620×1080 @150,0.
  * OSD: lvplay kresli v souradnicich LCD 0..720 × 0..480. Na HDMI 1080 je BMP 960×540 (x −120..839, y −30..509, ×2 na HDMI) a obraz nativu 3x3
- * = BMP −45..765 × −30..510 = LCD ×9/8 (stejne meritko jako ML menu MF1, bmp_zoom_hdmi_fit) ⇒ vsechno kresleni lvplay jde pres ph_*: souradnice ×9/8,
- * obdelnik od leveho / do praveho okraje LCD ⇒ az ke kraji BMP (lisy pres celou sirku), sirka textu ×8/9 (vystredeni / zarovnani vpravo sedi).
+ * = BMP −45..765 × −30..510 = LCD ×9/8 (stejne meritko jako ML menu MF1, bmp_zoom_hdmi_fit) ⇒ vsechno kresleni lvplay jde pres ph_*.
+ * PH3 (user 05.11.: „rozhrani prizpusobit na 16:9 display“): dve ukotveni — k OBRAZOVCE (vychozi: lisy, texty u kraju, osa, napoveda, dialogy, Loading)
+ * = LCD x ×4/3 na celou BMP −120..840 (HDMI 0..1920), y ×9/8; k OBRAZU nativu 3x3 (ph_img 1: popisky dlazdic galerie, pruhy DC2) = ×9/8 na −45..765.
+ * Sirka textu v souradnicich LCD = ×3/4 resp. ×8/9 (vystredeni / zarovnani vpravo sedi), obdelnik od x <= 0 / do x + w >= 720 az ke kraji BMP.
  * 1x1 (a1) na HDMI nebezi (crop_rec 1x1 ⇒ Centre [M FX485]) ⇒ pl_p5_ok 0. AV / HDMI 480p / zrcadleni (hdmi_code < 5) ⇒ dal jen LCD.
  * Paka pl_hdmi (config lvplay.hdmi, menu „HDMI output“): 0 = jako FX503 (na HDMI „player is LCD only“). LCD (hdmi_code < 5): ph_* = identita. */
 static CONFIG_INT("lvplay.hdmi", pl_hdmi, 0);
 #define PH_HD() (hdmi_code >= 5)                                    /* BMP HDMI 1080 (960×540) — urcuje souradnice, nezavisle na pace */
 static int pl_ext(void) { return &lvfix_ext && lvfix_ext; }        /* externi vystup (lvfix H1/HP1) */
 static int pl_hd_ok(void) { return pl_hdmi && PH_HD() && !(pl_ext() && (lvfix_ext & 0x22u)); }   /* prehravac smi na externim vystupu: jen HDMI 1080, bez AV */
-static int ph_x(int x) { return PH_HD() ? -45 + x * 9 / 8 : x; }
+static int ph_img = 0;   /* PH3: 1 = kresleni ukotvene k obrazu nativu 3x3 (jen uvnitr pl_gal_badges / pl_dec_bars) */
+static int ph_x(int x) { return PH_HD() ? (ph_img ? -45 + x * 9 / 8 : -120 + x * 4 / 3) : x; }
 static int ph_y(int y) { return PH_HD() ? -30 + y * 9 / 8 : y; }
 static void ph_rect(int *x, int *y, int *w, int *h, int edge)     /* LCD obdelnik ⇒ BMP; edge: od x <= 0 / do x + w >= 720 az ke kraji BMP */
 {
@@ -290,7 +295,7 @@ static void ph_rect(int *x, int *y, int *w, int *h, int edge)     /* LCD obdelni
 }
 static void ph_fill(uint8_t c, int x, int y, int w, int h) { ph_rect(&x, &y, &w, &h, 1); bmp_fill(c, x, y, w, h); }
 static void ph_draw_rect(int c, int x, int y, int w, int h) { ph_rect(&x, &y, &w, &h, 0); bmp_draw_rect(c, x, y, w, h); }
-static int ph_sw(int f, const char *s) { const int w = bmp_string_width(f, s); return PH_HD() ? w * 8 / 9 : w; }   /* sirka v souradnicich LCD */
+static int ph_sw(int f, const char *s) { const int w = bmp_string_width(f, s); return PH_HD() ? (ph_img ? w * 8 / 9 : w * 3 / 4) : w; }   /* sirka v souradnicich LCD */
 #define bmp_fill(c, x, y, w, h)       ph_fill((c), (x), (y), (w), (h))
 #define bmp_draw_rect(c, x, y, w, h)  ph_draw_rect((c), (x), (y), (w), (h))
 #define bmp_string_width(f, s)        ph_sw((f), (s))
@@ -580,10 +585,6 @@ static int pl_xm_can(int k) { return &crop_mood_play != 0 && (k == 2 || ((k == 1
  * Galerie pocita s 2.46 ⇒ z 16:9 taky prepnout. Trida klipu: 1x3 pomer sirka·3/vyska (4.1K 1360×2296 ⇒ 1,78). */
 extern int __attribute__((weak)) crop_rec_ratio(void);
 static int pl_geo_of(ser_mlv_t *m) { uint32_t a = m->yr ? m->xr * 300u / m->yr : 0; return (a >= 170u && a <= 185u) ? 3 : 0; }
-/* PH2 (06.11., FX504 [M]): geometrie, ve ktere prehravac klip HRAJE. Na HDMI vzdy 1x3 2.46: sady HDMI orezu 1x3 (16:9, 2.39 …) maji topologii 3, ta sdili okno
- * s NV12/H.264 a s RAW video VYP (prehravac ho vypina — dekoder sdili PACK32) ji lvfix nepusti (h2_bad ⇒ FIRE pryc); 2.46 = topologie 0 v Same as LCD i Fill width.
- * Klip 16:9 na HDMI hraje v ramu 5.7K (jako pred PX8). LCD beze zmeny (PX8). */
-static int pl_geo_play(ser_mlv_t *m) { return pl_ext() ? 0 : pl_geo_of(m); }
 static int pl_geo_now(void) { const int g = &crop_rec_ratio ? crop_rec_ratio() : 0; return g > 0 ? g : 0; }   /* 13X: klic geometrie crop_rec (3 = 16:9; 1/2/4/5/6 = orez te2
                                                                                                                    * 2.39/2.35/2.20/2:1/UHD ⇒ galerie i klipy prepnout do 2.46 / 16:9 — LCD v orezu ukazuje jen pas) */
 /* 25x (29.10.2026): Crop mood 1x3 Frame rate 25 = cteni 2296 r. a sada FIRE lm_1x3_25 (lvfix). HW cesta prehravace (pad IN-A, RD 2342 r., 38870, galerie) je kalibrovana
@@ -613,7 +614,7 @@ static volatile int pl_p5_lt = 0; static volatile uint32_t pl_p5_lt_t = 0;   /* 
 static int pl_p5_again(int t) { if (t && t == pl_p5_lt && (uint32_t)get_ms_clock() - pl_p5_lt_t < 20000u) { pl_p5_loop++; return 1; } return 0; }   /* prepnuti do 1x1 / restart sezeni kvuli cili / navraty z 1x1 prepisu / klip pusten bez ramecku mlv_lite */
 static int pl_p5_ok(void) { return pl_p5 && !pl_ext() && &crop_mood_play && &crop_mood_p11_find && &crop_mood_p11_now && &crop_mood_is11 && &crop_mood_p11_name && lf && lf->ver >= 8; }   /* PH1: na externim vystupu ne (crop_rec 1x1 ⇒ Centre, a1 nebezi) */
 static int pl_p11_of(ser_mlv_t *m) { return (pl_p5_ok() && (pl_inf.vcls & 0x20u) && !pl_tall(m) && pl_inf.rw >= 3000u) ? crop_mood_p11_find((int)m->xr, (int)m->yr, (int)pl_inf.rw) : -1; }   /* po pl_head(m) */
-static int pl_tgt_of(ser_mlv_t *m) { const int k = pl_kind_of(m); if (k == LVM_13) return pl_geo_play(m) == 3 ? 3 : 1; if (k == LVM_NAT) return 2; const int i = pl_p11_of(m); return i >= 0 ? (4 | (i << 16)) : 0; }
+static int pl_tgt_of(ser_mlv_t *m) { const int k = pl_kind_of(m); if (k == LVM_13) return pl_geo_of(m) == 3 ? 3 : 1; if (k == LVM_NAT) return 2; const int i = pl_p11_of(m); return i >= 0 ? (4 | (i << 16)) : 0; }
 static int pl_tgt_now(uint32_t r6) { const int i = pl_p5_ok() ? crop_mood_p11_now() : -1; if (i >= 0) return 4 | (i << 16); const int c = lv_mode_of(r6); return c == LVM_13 ? (pl_p25x() ? 0x13 : pl_geo_now() == 3 ? 3 : pl_geo_now() ? 0x23 : 1) : c == LVM_NAT ? 2 : 0; }   /* 25x: 0x13 = 1x3 25p ⇒ zadny cil nesedi ⇒ prepnout; 13X: 0x23 = orez 1x3 ⇒ prepnout */
 static const char *pl_sw_text(int t) { static char b[40]; if ((t & 0xFF) == 4) { snprintf(b, sizeof(b), "Switching to %s 1x1", crop_mood_p11_name(t >> 16)); return b; } return t == 3 ? "Switching to 1x3 16:9" : t == 1 ? "Switching to 1x3" : "Switching to 3x3"; }
 static volatile int pl_relaunch_gal = 0, pl_gal_relaunch_req = 0;
@@ -626,6 +627,7 @@ static volatile int pl_xs_style = 0;   /* PX4: obrazovka predana prehravaci (kre
 static volatile uint32_t xs_ms[3], xs_tfail = 0;   /* FX293 znacky xs_stop: cekani na ulohu, unpatch ×4, front buffer (BMP_LOCK); FX294: pl_loading nevznikla */
 static volatile int xs_run = 0;   /* xs_on = ps->ui_lock (lvfix pak klavesy necha prehravaci) */ static volatile uint32_t xs_t0 = 0; static char xs_sub[40] = "";
 static uint32_t xs_addr[4]; static int xs_ret[4] = { -1, -1, -1, -1 };
+static volatile uint32_t xs_rd_n = 0, xs_bmpoff_n = 0;   /* PH3: za epizodu Loading — prekresleni po poruse kontrolnich bodu, BMP vypnuta (log PLWAIT pri xs_stop) */
 static void xs_draw(int full, uint32_t now)
 {
     int f1 = FONT(FONT_LARGE, COLOR_WHITE, COLOR_BLACK), f2 = FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK), x1 = LD_X(f1, "Loading");   /* PX5: tecky */
@@ -641,9 +643,9 @@ static void xs_task(void *unused)
     while (xs_on) {
         uint32_t now = (uint32_t)get_ms_clock();
         if (!gui_menu_shown()) {
-            if (!bmp_is_on()) bmp_on();
+            if (!bmp_is_on()) { bmp_on(); xs_bmpoff_n++; }
             int bad = strcmp(last, xs_sub) != 0; for (int k = 0; k < 8 && !bad; k++) if (bmp_getpixel(px[k][0], px[k][1]) != COLOR_BLACK) bad = 1;
-            if (bad) { snprintf(last, sizeof(last), "%s", xs_sub); xs_draw(1, now); ls = now; }
+            if (bad) { snprintf(last, sizeof(last), "%s", xs_sub); xs_draw(1, now); ls = now; xs_rd_n++; }
             else if (now - ls >= 175u) { xs_draw(0, now); ls = now; }   /* jen tecky */
         }
         msleep(10);
@@ -667,6 +669,8 @@ static void xs_stop(int reveal_lv)   /* reveal_lv = 1: zpet na zive LV (konec); 
 {
     if (!xs_on) return;
     xs_on = 0;
+    {   char t[120]; snprintf(t, sizeof(t), "PH3 Loading \"%s\": %d ms, prekresleni %d, BMP vyp %d, hdmi_code %d, predano %d", xs_sub, (int)((uint32_t)get_ms_clock() - xs_t0),
+                              (int)xs_rd_n, (int)xs_bmpoff_n, hdmi_code, !reveal_lv); pl_wlog(t); xs_rd_n = xs_bmpoff_n = 0; }
     const uint32_t t0 = (uint32_t)get_ms_clock();   /* FX293 znacky: FX292 [M] pred proudem → xs stop 305–342 ms */
     for (int i = 0; i < 30 && xs_run; i++) msleep(5);
     const uint32_t t1 = (uint32_t)get_ms_clock();
@@ -766,9 +770,9 @@ static int pl_load(int c)
             SP("P5 KLIP %s %dx%d RAW %d ⇒ RESTART sezeni v cili %x (ted %x)\n", m->path, m->xr, m->yr, (int)pl_inf.rw, (unsigned)t, (unsigned)nt); pl_loading = 0; return 0; } }
     if (lg->kind != LVM_X5 && !pl_fmt_ok(m) && pl_streaming && pl_kind_of(m) && pl_kind_of(m) != lg->kind && pl_xm_can(pl_kind_of(m))) {   /* PX1: jiny rezim ⇒ konec sezeni, prepnout LV, znovu; PLAY1: z 1x1 ne */
         pl_relaunch = c; xs_start(pl_kind_of(m) == 1 ? "Switching to 1x3" : "Switching to 3x3"); pl_quit = 1; SP("PX1 KLIP %s typ %d ⇒ RESTART sezeni v jinem rezimu\n", m->path, pl_kind_of(m)); pl_loading = 0; return 0; }
-    if (pl_fmt_ok(m) && pl_streaming && pl_kind_of(m) == LVM_13 && lg->kind == LVM_13 && pl_geo_play(m) != pl_geo_now() && pl_xm_can(pl_geo_play(m) == 3 ? 3 : 1)) {   /* PX8 (lg 1x3 ⇒ PLAY1 nedotceno); PH2: na HDMI vzdy 2.46 */
-        pl_relaunch = c; xs_start(pl_geo_play(m) == 3 ? "Switching to 1x3 16:9" : "Switching to 1x3"); pl_quit = 1;
-        SP("PX8 KLIP %s %dx%d trida %d (hraje %d), LV %d ⇒ RESTART sezeni s geometrii klipu\n", m->path, m->xr, m->yr, pl_geo_of(m), pl_geo_play(m), pl_geo_now()); pl_loading = 0; return 0; }
+    if (pl_fmt_ok(m) && pl_streaming && pl_kind_of(m) == LVM_13 && lg->kind == LVM_13 && pl_geo_of(m) != pl_geo_now() && pl_xm_can(pl_geo_of(m) == 3 ? 3 : 1)) {   /* PX8 (lg 1x3 ⇒ PLAY1 nedotceno) */
+        pl_relaunch = c; xs_start(pl_geo_of(m) == 3 ? "Switching to 1x3 16:9" : "Switching to 1x3"); pl_quit = 1;
+        SP("PX8 KLIP %s %dx%d trida %d, LV %d ⇒ RESTART sezeni s geometrii klipu\n", m->path, m->xr, m->yr, pl_geo_of(m), pl_geo_now()); pl_loading = 0; return 0; }
     if (pl_fmt_ok(m) && pl_streaming && lg->kind == LVM_NAT && pl_kind_of(m) == LVM_NAT && pl_c169() && !pl_c169_fit(m) && pl_xm_can(2)) {   /* C169: klip mimo pas orezu */
         pl_relaunch = c; xs_start("Switching to 3x3 3:2"); pl_quit = 1;
         SP("C169 KLIP %s %dx%d crop y %d mimo pas 3x3 16:9 ⇒ RESTART sezeni v nativu 3:2\n", m->path, m->xr, m->yr, (int)pl_inf.cy); pl_loading = 0; return 0; }
@@ -1002,6 +1006,21 @@ static void gal_blk_make(void)   /* cerna dlazdice 1064 × 1100 (1× za sezeni, 
     raw_pack8(c, v); for (uint32_t b = 1; b < GT_BPR / 14u; b++) memcpy(c + b * 7u, c, 14);
     for (uint32_t r = 1; r < GT_H; r++) memcpy((uint8_t *)c + r * GT_BPR, c, GT_BPR);
     sync_caches(); gal_blk_ok = 1;
+}
+/* PH3 (05.11. noc; FX505 [M] HDMI: 4.1K 16:9 v ramu 5.7K ⇒ „boky = posledni pixel roztazeny do stran“; #17 06.10. [M] totez v nativu): kruh je od alokace NULOVY
+ * a RAW 0 lezi hluboko pod cernou (2047) — develop ho cerne nezobrazi; galerie maze cernou urovni GAL_BLACK 2047 a je cerna [M] ⇒ vse mimo obdelnik klipu
+ * (radky nad/pod, boky) zabalenou 2047. Dekoder pise jen obdelnik (EDMAC xb = W·14/8, skip do rozteci) ⇒ staci 1× za sezeni. CPU pres nekesovany alias. */
+static void pl_slot_black(uint8_t *slot, uint32_t doff, uint32_t W, uint32_t H, uint32_t sz)
+{
+    static uint8_t blk[D_PITCH]; static int ok = 0;   /* 1 radek slotu = 260 × 14 B cerne */
+    if (!slot || pl_pitch != D_PITCH) return;
+    if (!ok) { uint32_t v[8]; for (int q = 0; q < 8; q++) v[q] = GAL_BLACK; raw_pack8((uint16_t *)blk, v); for (uint32_t b = 1; b < D_PITCH / 14u; b++) memcpy(blk + b * 14u, blk, 14); ok = 1; }
+    const uint32_t r0 = doff / D_PITCH, c0 = doff % D_PITCH, cw = W * 14u / 8u, rows = sz / D_PITCH, c1 = c0 + cw;
+    for (uint32_t y = 0; y < rows; y++) {
+        uint8_t *row = slot + y * D_PITCH;
+        if (y < r0 || y >= r0 + H || c1 > D_PITCH) memcpy(row, blk, D_PITCH);
+        else { memcpy(row, blk, c0); memcpy(row + c1, blk + c1, D_PITCH - c1); }
+    }
 }
 static int gal_xtiles(uint32_t width, uint32_t *xs)   /* FX286: pozice dlazdic GT_BPR pres sirku (posledni zarovnana na konec); FX285 1064 B ⇒ 0/1064/2128/sirka−1064 */
 {
@@ -1985,9 +2004,10 @@ static void pl_session(void)
     }
     PL_T("klip nacten");
     if (spd_sd_n && !sd_switched) sd_regs_sp("FX291 po nacteni klipu (INDEX z cache ⇒ posledni operace cteni ⇒ cekano 96 MHz: 3 3 .. 4 1d000301 0 201 201)");
-    if (!pl_nat && !x5 && (pl_W != 1920u || pl_H != 2340u)) {   /* FX4: boky mimo mensi klip (16:9) cerne, ne stare snimky */
-        if (SPD(spd_mz)) spd_mz_n++;   /* FX292 bod 12a: kruh je nulovy od alokace (memset za PAMET), mezi tim do nej nic nepise (lg_13.enter = 0, galerie cte do pr_sb) */
-        else for (int i = 0; i < PR_NB; i++) if (pr_ring[i]) memset(pr_ring[i], 0, RB); }   /* PLAY1: 1x1 sloty uz nulove */
+    if (!pl_nat && !x5 && (pl_W != 1920u || pl_H != 2340u)) {   /* FX4: boky mimo mensi klip (16:9), ne stare snimky; PH3: CERNA 2047, ne 0 (0 develop roztahne krajni pixel) */
+        const uint32_t tb = (uint32_t)get_ms_clock();
+        for (int i = 0; i < PR_NB; i++) pl_slot_black(pr_ring[i], PL_DOFF(), pl_W, pl_H, RB);
+        SP("PH3 boky klipu %dx%d na cernou 2047 (mimo obdelnik @%d B): %d slotu za %d ms\n", (int)pl_W, (int)pl_H, (int)PL_DOFF(), (int)PR_NB, (int)((uint32_t)get_ms_clock() - tb)); }
     uint32_t W = pl_W, H = pl_H, tus;
     if (!pl_warm) {   /* PL6: nejdriv rovnou zive (kalibrace 7,7 s jen kdyz zivy dekod selze) */
         int r0 = lf->dec_live(pr_sb[0], fsz0, pr_ring[0] + PL_DOFF(), W, H, pl_pitch, &tus);   /* PLAY1: roztec slotu */
@@ -2233,10 +2253,12 @@ static void pl_rest_boot(void)   /* rl_task: jednou po startu v LV — obnovit R
     if (om >= 0 && ok > 0 && ((uint32_t)om != lens_info.wb_mode || (om == 9 && (uint32_t)ok != lens_info.kelvin))) ser_wb_restore((uint32_t)om, (uint32_t)ok);
 }
 static int pl_raw_ok = 1;
+static uint32_t ph_rec_eat = 0, ph_hold_clr = 0;   /* PH3: pohlcene klavesy REC/LV pri vyjimce RAW; vyjimka zrusena pojistkou v klidu */
 static void pl_raw(int on)   /* PL5: misto ser_raw (pevne 4 s + 1 s mereni): vypnout ⇒ cekat jen do zastaveni ch4; zapnout ⇒ necekat */
 {
+    if (!on) ph_hold(1);   /* PH3: PRED vypnutim — lvfix necha sadu HDMI s topologii 3 (REC/LV drzi pl_keypress) */
     int r = menu_set_value_from_script("Movie", "RAW video", on);
-    if (on) { SP("RAW video := 1 (navrat %d, bez cekani)\n", r); return; }
+    if (on) { ph_hold(0); SP("RAW video := 1 (navrat %d, bez cekani) | PH3 vyjimka RAW zrusena, REC/LV pohlceno %d\n", r, (int)ph_rec_eat); return; }
     uint32_t t = (uint32_t)get_ms_clock(), quiet = 0;
     msleep(200);
     while ((uint32_t)get_ms_clock() - t < 4000u && quiet < 15u) { if (MEM(0xC0F04400u) & 1u) quiet = 0; else quiet++; msleep(10); }
@@ -2286,10 +2308,10 @@ static void pl_task(void *unused)
         for (i = 0; i < 99; i++) { snprintf(fn, sizeof(fn), "ML/LOGS/P%02dSUM.TXT", i); if (FIO_GetFileSize(fn, &sz) != 0) break; }
         ser_idx = i; }
     lf->session(1); pl_msg[0] = 0; pl_msg_t = 0;   /* lvfix: HW cesta pro sezeni, logy HW cesty do tohoto souhrnu */
-    SP("PL34 prehravac MLV (lvplay " LVPLAY_BUILD ", lvfix API %d) | soubor P%02d | klip %d/%d %s | KONFIG: rezim %s, rychlost %s, SD takt %s, smycka %d, osd %d, warm %d, lvfix_on %d, PV_N %d, PR_NB %d, xoff %d, FX288 galerie 3x3 %d (velke 2.4 %d), FX291 rychle %d (sd %d raw %d wb %d go %d, SD OC eff %d) FX292 (pb6f %d clean %d mz %d) FX297 (pb6w %d) FX298 (nobnc %d xm50 %d cil20 %d cil11 %d fwn %d) | PH1 HDMI (paka %d hdmi_code %d ext %x h2 %d) sezeni na HDMI %d\n",
+    SP("PL34 prehravac MLV (lvplay " LVPLAY_BUILD ", lvfix API %d) | soubor P%02d | klip %d/%d %s | KONFIG: rezim %s, rychlost %s, SD takt %s, smycka %d, osd %d, warm %d, lvfix_on %d, PV_N %d, PR_NB %d, xoff %d, FX288 galerie 3x3 %d (velke 2.4 %d), FX291 rychle %d (sd %d raw %d wb %d go %d, SD OC eff %d) FX292 (pb6f %d clean %d) FX297 (pb6w %d) FX298 (nobnc %d xm50 %d cil20 %d cil11 %d fwn %d) | PH1 HDMI (paka %d hdmi_code %d ext %x h2 %d) sezeni na HDMI %d | PH3 vyjimka RAW %d, UI 16:9 (obrazovka x4/3, obraz x9/8)\n",
        lf->ver, ser_idx, pl_menu_sel + 1, ser_nmlv, pl_menu_sel < ser_nmlv ? ser_mlv[pl_menu_sel].path : "-", lg->kind == LVM_X5 ? "1x1 a1 (PLAY1)" : pl_nat ? "NATIV 1080p (PL87)" : "1x3 FIRE", pl_slow_on() ? "slow motion 23,976 (HFR2)" : pl_rt ? "realny cas" : "vsechny snimky", pl_sdclk == 2 ? "160alt" : pl_sdclk ? "96" : "160", pl_loop, pl_osd, pl_warm,
-       (int)fire_on(), PV_N, PR_NB, (int)pr_xoff, (int)gal_full, (int)gal_big, spd_on, (int)spd_sd, (int)spd_raw, (int)spd_wb, (int)spd_go, menu_get_value_from_script("Movie", "SD Overclock"), (int)spd_pb6f, (int)spd_clean, (int)spd_mz, (int)spd_pb6w, (int)spd_nobnc, (int)spd_xm50, (int)spd_cil20, (int)spd_cil11, (int)spd_fwn,
-       pl_hdmi, hdmi_code, (unsigned)(pl_ext() ? lvfix_ext : 0u), (int)(&lvfix_h2 ? lvfix_h2 : 0u), pl_hd_ses);
+       (int)fire_on(), PV_N, PR_NB, (int)pr_xoff, (int)gal_full, (int)gal_big, spd_on, (int)spd_sd, (int)spd_raw, (int)spd_wb, (int)spd_go, menu_get_value_from_script("Movie", "SD Overclock"), (int)spd_pb6f, (int)spd_clean, (int)spd_pb6w, (int)spd_nobnc, (int)spd_xm50, (int)spd_cil20, (int)spd_cil11, (int)spd_fwn,
+       pl_hdmi, hdmi_code, (unsigned)(pl_ext() ? lvfix_ext : 0u), (int)(&lvfix_h2 ? lvfix_h2 : 0u), pl_hd_ses, (int)PH_HOLD);
     SP("PREDIKCE PL1: CF klip ~16 dek. sn/s (SER30 16,4), realny cas 23,976p ⇒ preskoceno ~1/3; sken A po 512 B < 856 ms (SER30 po 64 kB); SD .M00: cele cteni selze (SER30 88/88), "
        "PRICINA (Ghidra sdReadBlk): zamceny priznak dev+0x50 po 1 chybe prenosu pri 160 MHz ⇒ odemceni 0x50=0/0x4C=1 ⇒ cteni B znovu projdou (chyby obcas); pri chybovosti > 20 pct ⇒ 96 MHz a 0 chyb\n");
     ser_flush();
@@ -2324,8 +2346,8 @@ static void pl_task(void *unused)
         if (!cl_done || !SPD(spd_clean)) { int rm = pl_cleanup_data(); cl_done = 1; SP("UKLID ML/DATA: smazano %d souboru po smazanych klipech\n", rm); }
         else { spd_clean_n++; SP("UKLID ML/DATA vynechan (FX292: uz po startu)\n"); } }
     PL_TA("uklid");   /* FX291 znacka */
-    SP("FX291 ZRYCHLENI (celkem od startu): menu %d | SD bez rekonfigurace %d | RAW uz VYP %d | WB bez nastaveni %d, bez obnovy %d | start hned po PX6 %d | FX292 PB6 bez FIRE %d, uklid vynechan %d, 2. memset vynechan %d | FX297 PB6 bez 700 ms %d\n",
-       spd_on, (int)spd_sd_n, (int)spd_raw_n, (int)spd_wb_n, (int)spd_wbr_n, (int)spd_go_n, (int)spd_pb6f_n, (int)spd_clean_n, (int)spd_mz_n, (int)spd_pb6w_n);
+    SP("FX291 ZRYCHLENI (celkem od startu): menu %d | SD bez rekonfigurace %d | RAW uz VYP %d | WB bez nastaveni %d, bez obnovy %d | start hned po PX6 %d | FX292 PB6 bez FIRE %d, uklid vynechan %d | FX297 PB6 bez 700 ms %d\n",
+       spd_on, (int)spd_sd_n, (int)spd_raw_n, (int)spd_wb_n, (int)spd_wbr_n, (int)spd_go_n, (int)spd_pb6f_n, (int)spd_clean_n, (int)spd_pb6w_n);
     SP("FX298 ZRYCHLENI (celkem): stream_end bez bounce %d | cil 3x3 podle 6804 %d | cil 1x1 podle crop_rec %d | cil pojistkou (puvodni) %d | FIRE 12 v rade %d / rozhodl zdravy %d | vstup do x5 po RAW ZAP %d\n",
        (int)spd_nobnc_n, (int)spd_c2_n, (int)spd_a_n, (int)spd_cfb_n, (int)spd_fwn_n[0], (int)spd_fwn_n[1], (int)spd_a_late);
     if (pl_hd_ses == 1) SP("PH1 HDMI platno (konec EDMAC0 C0F04008 se meni, vzorek 10x/s): sezeni %d/%d tiku, pri zobrazovani proudu %d/%d | mrtve FX498 = 1/74\n", (int)ph_chg, (int)ph_tk, (int)ph_chg_s, (int)ph_tk_s);
@@ -2600,6 +2622,13 @@ static void pl_step(uint32_t now)
         if (pl_req && !pl_on) { pl_req = 0; snprintf(pl_stat, sizeof(pl_stat), "cancelled: HDMI (player is LCD only)"); }
     }
     if (pl_on && pl_hd_ses >= 0 && pl_hd_ses != (pl_ext() ? 1 : 0) && !pl_quit) { pl_quit = 1; SP("PH1 VYSTUP SE ZMENIL za sezeni (HDMI %d ⇒ %d, ext %x hdmi_code %d) ⇒ konec\n", pl_hd_ses, pl_ext() ? 1 : 0, (unsigned)(pl_ext() ? lvfix_ext : 0u), hdmi_code); }   /* PH1: souradnice OSD i plátno patri vystupu */
+    {   static uint32_t idle_n = 0;   /* PH3: vyjimka RAW nikdy nesmi zustat (REC/LV by byl blokovany): RAW zase ON ⇒ hned, klid prehravace 3 s ⇒ pryc */
+        if (PH_HOLD) {
+            const int idle = !pl_on && !xs_on && !pl_req && !pl_xm_active && !pl_xm_restore && pl_xm_state == 0 && !pl_raw_after && !pl_raw_carry;
+            if (menu_get_value_from_script("Movie", "RAW video") > 0) { ph_hold(0); idle_n = 0; }
+            else if (idle && ++idle_n >= 30u) { ph_hold(0); idle_n = 0; ph_hold_clr++; pl_wlog("PH3 vyjimka RAW zrusena pojistkou (klid 3 s, RAW VYP)"); }
+            else if (!idle) idle_n = 0;
+        } else idle_n = 0; }
     if (!pl_req || pl_on) { ok_since = 0; req_t = 0; if (!pl_req) { pl_req_key = 0; pl_xm_checked = 0; } return; }
     if (pl_xm_state == 1) { ok_since = 0; return; }   /* PX1: prave se prepina (prekryv crop_rec) */
     if (!pl_xm_checked && pl_xm_state == 0 && &crop_mood_play && lv && !LV_PAUSED && !RECORDING && !gui_menu_shown() && (lv_dispsize == 1 || (pl_p5_ok() && lv_dispsize == 5)) && is_movie_mode()) {   /* P5: + z 1x1 */
@@ -2613,7 +2642,7 @@ static void pl_step(uint32_t now)
         else if (pl_menu_sel < ser_nmlv) {
             uint8_t *raw = malloc(8192u + 64u);
             if (raw) { sync_caches(); uint8_t *ob = pl_hbuf; pl_hbuf = (uint8_t *)((((uint32_t)raw + 63u) & ~63u) | 0x40000000u);
-                       if (pl_head(&ser_mlv[pl_menu_sel])) { want = pl_kind_of(&ser_mlv[pl_menu_sel]); if (want == LVM_13) wgeo = pl_geo_play(&ser_mlv[pl_menu_sel]);   /* PH2 */ wt = pl_p5_ok() ? pl_tgt_of(&ser_mlv[pl_menu_sel]) : 0;
+                       if (pl_head(&ser_mlv[pl_menu_sel])) { want = pl_kind_of(&ser_mlv[pl_menu_sel]); if (want == LVM_13) wgeo = pl_geo_of(&ser_mlv[pl_menu_sel]); wt = pl_p5_ok() ? pl_tgt_of(&ser_mlv[pl_menu_sel]) : 0;
                                                              c169x = want == LVM_NAT && lv_mode_of(r6) == LVM_NAT && pl_c169() && !pl_c169_fit(&ser_mlv[pl_menu_sel]);
                                                              to169 = want == LVM_NAT && !pl_c169() && pl_c169_can() && pl_c169_fit(&ser_mlv[pl_menu_sel]); }
                        if (want == LVM_NONE && &crop_mood_og && crop_mood_og(0) && lv_mode_of(r6) == LVM_NONE) { want = LVM_NAT; if (pl_p5_ok()) wt = 2; }   /* OG3: klip mimo prehravac (5.8K / 5.7K 1.53) z LV 5.8K / 5.7K ⇒ 3x3 (overena cesta PX1) a hlaska u klipu, ne 60 s „Waiting“ */
@@ -2667,7 +2696,9 @@ static void pl_step(uint32_t now)
 static void pl_tc(char *o, int n, uint32_t ms) { uint32_t s = ms / 1000u; snprintf(o, n, "%02d:%02d", (int)(s / 60u), (int)(s % 60u)); }
 /* PL12 OSD (PU2–PU4 08.10.): pruhledne lisy pres obraz. Nahore vlevo info o klipu, vpravo klip n/N. Dole cas | ikona stavu | delka, osa.
  * INFO: zakladni → + napoveda (blok uprostred, s vyvojovymi udaji) → skryte (pri stisku klavesy / pauze se na chvili ukaze). */
-static void pl_dec_bars(void)   /* DC2: mimo obraz cte RD pamet okolo snimku ⇒ cerne pruhy BMP (jen prehravani, ne galerie) */
+static void pl_dec_bars_img(void);
+static void pl_dec_bars(void) { ph_img = 1; pl_dec_bars_img(); ph_img = 0; }   /* PH3: pruhy kolem obrazu ⇒ ukotveni k obrazu */
+static void pl_dec_bars_img(void)   /* DC2: mimo obraz cte RD pamet okolo snimku ⇒ cerne pruhy BMP (jen prehravani, ne galerie) */
 {
     if (pl_dec_set <= 1 || pl_mode != 0 || pl_dec_y0 < 0) return;
     if (pl_dec_y0 > 0) bmp_fill(COLOR_BLACK, 0, 0, 720, pl_dec_y0);
@@ -2711,7 +2742,9 @@ static void gal_klabel(char *o, int n, ser_mlv_t *m, int sx)
     else if (sx == 1 && w == 1920u) snprintf(o, n, "1080p %s", ar);
     else snprintf(o, n, "%d.%dK %s", (int)(w / 1000u), (int)(w / 100u % 10u), ar);
 }
-static void pl_gal_badges(void)   /* GL1: popisky dlazdic (rezim uprostred, rozliseni dole; 4×3 jen rezim), sede pole bez nahledu, znacky vyberu (PL73) */
+static void pl_gal_badges_img(void);
+static void pl_gal_badges(void) { ph_img = 1; pl_gal_badges_img(); ph_img = 0; }   /* PH3: popisky lezi na dlazdicich (obraz nativu 3x3) */
+static void pl_gal_badges_img(void)   /* GL1: popisky dlazdic (rezim uprostred, rozliseni dole; 4×3 jen rezim), sede pole bez nahledu, znacky vyberu (PL73) */
 {
     int n = ser_nmlv, per = gal_per(), page = n ? pl_gal_sel / per : 0;
     if (pl_del_dlg) { pl_badge_key = 0xFFFFFFFFu; return; }   /* dialog prekryva stred; po zavreni prekreslit */
@@ -3132,7 +3165,9 @@ int lvplay_takes_play(void)
 }
 static unsigned int pl_keypress(unsigned int key)
 {
-    if (!lf || pl_ko_keys) return 1;   /* bez lvfix nic; PK1 A/B */
+    if (!lf) return 1;   /* bez lvfix nic */
+    if (PH_HOLD && (key == MODULE_KEY_REC || key == MODULE_KEY_LV)) { ph_rec_eat++; return 0; }   /* PH3: RAW vypnul prehravac ⇒ Canon H.264 REC nesmi zacit (okno NV12 / sada T3) */
+    if (pl_ko_keys) return 1;   /* PK1 A/B */
     if (pl_keys_free && pl_on) return 1;   /* PL20: jen do konce sezeni (PL19: zustalo 1 ⇒ dalsi PLAY = Canon / mlv_play) */
     if (pl_on && key) pl_keys[pl_nkeys++ & 15u] = key;   /* PL6: ktere klavesy prichazeji (kolecka/Q nefungovaly) */
     if (!pl_on && xs_on && key) return 0;   /* PX2: prepinani rezimu pod „Loading“ */
