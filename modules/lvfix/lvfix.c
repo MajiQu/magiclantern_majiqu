@@ -1112,6 +1112,72 @@ static void r5cp_cleanup(void)
     UnregisterEDmacCompleteCBR(R5_RCH); UnregisterEDmacAbortCBR(R5_RCH); UnregisterEDmacPopCBR(R5_RCH);
     UnregisterEDmacCompleteCBR(R5_WCH); UnregisterEDmacAbortCBR(R5_WCH); UnregisterEDmacPopCBR(R5_WCH);
 }
+/* X5HZ / B2 (FX517, memory research_2026_11_06_x5h_zoom/SYNTEZA.md + B_DATOVA_CESTA.md §2): 1x1 Full na HDMI 1620 px BEZ V zvetseni. Kopie O4 R bloku ztroji (r×)
+ * radky orezu: prenos 1 = R blok → prava pulka radku y0..y0+r·ch−1 (kazdy radek cten r× — off1 −W, vzestupne), prenos 2 = L blok in place SESTUPNE (zapis radku t
+ * az po precteni zdroje ⌊t/r⌋ ≤ t [model R7 = edmac_get_total_size]); zaloha (Z-test sestupneho zapisu ✗) = 2a presun L dolu + 2b ztrojeni vzestupne (prepisuje jen
+ * precteny zdroj). EEKO cte y0 + r·ch radku (te2 z x5_te2_tick), inst2 H i V zmensuje (trida nativu (1,0) HDMI [M]) ⇒ mez 1280 V zvetseni [M FX515] obejita.
+ * Geometrii zachyti x5_te2_tick pri zapisu te2 (x5z_r/y0/ch/mode), kopie ji jen cte. Kanaly: vlastni 0x1D/0x21 (zamek r5cp_lk), za prehravani ML 0x19/0x11 (zamek memcpy). */
+static volatile uint32_t x5z_r = 0, x5z_y0 = 0, x5z_ch = 0, x5z_mode = 0;   /* r > 1 = te2 zapsano se ztrojenim; mode 1 = prenos 1 + 2 (sestupne), 2 = 1 + 2a + 2b */
+static volatile uint32_t x5z_n = 0, x5z_fail = 0, x5z_err = 0, x5z_bad = 0, x5z_tmin = 0xFFFFFFFFu, x5z_tmax = 0, x5z_tlast = 0, x5z_t1 = 0, x5cp_o4b = 0;
+static volatile uint32_t r5z_rd = 0, r5z_wd = 0;
+#define X5Z_DEV_USABLE 8904704u   /* DEVA/DEVB od +0x2000 [K, B §2] */
+static void r5z_rcbr(void *c) { (void)c; r5z_rd = 1; }
+static void r5z_wcbr(void *c) { (void)c; r5z_wd = 1; if (x5cp_done) give_semaphore(x5cp_done); }
+static void r5z_set(struct edmac_info *e, uint32_t xn, uint32_t xa, uint32_t xb, uint32_t y, int32_t off1, int32_t off2b)   /* yn 0 ⇒ ya = yb = y; off1a = off1b */
+{
+    memset(e, 0, sizeof(*e)); e->xn = xn; e->xa = xa; e->xb = xb; e->ya = y; e->yb = y;
+    e->off1a = (uint32_t)off1; e->off1b = (uint32_t)off1; e->off2b = (uint32_t)off2b;
+}
+static int r5z_xfer(uint32_t rch, uint32_t wch, uint32_t s, struct edmac_info *si, uint32_t d, struct edmac_info *di)   /* 0 = cteni i zapis dobehly (CBR), 1 kanal bezi, 2 timeout */
+{
+    if (edmac_get_state(rch) || edmac_get_state(wch)) return 1;
+    r5z_rd = 0; r5z_wd = 0;
+    RegisterEDmacCompleteCBR(rch, r5z_rcbr, 0); RegisterEDmacAbortCBR(rch, r5z_rcbr, 0); RegisterEDmacPopCBR(rch, r5z_rcbr, 0);
+    RegisterEDmacCompleteCBR(wch, r5z_wcbr, 0); RegisterEDmacAbortCBR(wch, r5z_wcbr, 0); RegisterEDmacPopCBR(wch, r5z_wcbr, 0);
+    ConnectWriteEDmac(wch, 6u); ConnectReadEDmac(rch, 6u);
+    SetEDmac(rch, (void *)(s & 0x1FFFFFFFu), si, 0x40001000); SetEDmac(wch, (void *)(d & 0x1FFFFFFFu), di, 0x40001000);   /* 16 B/prenos jako r5cp_start */
+    StartEDmac(wch, 0); StartEDmac(rch, 2);
+    const uint32_t t0 = (uint32_t)get_us_clock();
+    while (!(r5z_rd && r5z_wd) && (uint32_t)get_us_clock() - t0 < 100000u) { if (x5cp_done) take_semaphore(x5cp_done, 20); else msleep(1); }
+    const int ok = r5z_rd && r5z_wd;
+    if (!ok) { AbortEDmac(rch); AbortEDmac(wch); }
+    UnregisterEDmacCompleteCBR(rch); UnregisterEDmacAbortCBR(rch); UnregisterEDmacPopCBR(rch);
+    UnregisterEDmacCompleteCBR(wch); UnregisterEDmacAbortCBR(wch); UnregisterEDmacPopCBR(wch);
+    return ok ? 0 : 2;
+}
+/* Ztrojeni v bufferu b (radek 0 = b, roztec P, sirka pulky W B): L blok radky y0..y0+ch−1 (leva pulka), R blok od radku rb0 + y0 (leva pulka) ⇒ radky y0..y0+r·ch−1
+ * cele (L vlevo, R vpravo). Vraci 0 = OK, jinak 10/20/30/40 + kod r5z_xfer (krok). Sdili ho Z-test (x5z_ztest) i kopie snimku (x5cp_task). */
+static int x5z_copy_buf(uint32_t rch, uint32_t wch, uint32_t b, uint32_t W, uint32_t P, uint32_t rb0, uint32_t y0, uint32_t ch, uint32_t r, uint32_t mode)
+{
+    struct edmac_info si, di; const uint32_t n = r * ch; int e;
+    r5z_set(&si, ch - 1u, W, W, r - 1u, -(int32_t)W, (int32_t)(P - W));   /* 1: R blok, radek r× (off1 −W), pak dalsi radek */
+    r5z_set(&di, 0u, 0u, W, n - 1u, (int32_t)(P - W), 0);
+    if ((e = r5z_xfer(rch, wch, b + (rb0 + y0) * P, &si, b + y0 * P + W, &di))) return 10 + e;
+    x5z_t1 = (uint32_t)get_us_clock();
+    if (mode == 1u) {   /* 2: L in place sestupne (zdroj od y0+ch−1, cil od y0+n−1; krok −W−P) */
+        r5z_set(&si, ch - 1u, W, W, r - 1u, -(int32_t)W, -(int32_t)(W + P));
+        r5z_set(&di, 0u, 0u, W, n - 1u, -(int32_t)(W + P), 0);
+        if ((e = r5z_xfer(rch, wch, b + (y0 + ch - 1u) * P, &si, b + (y0 + n - 1u) * P, &di))) return 20 + e;
+    } else {            /* 2a: L prostou kopii na radky lo.. (disjunktni pro r >= 2), 2b: ztrojeni vzestupne z lo do y0.. */
+        const uint32_t lo = y0 + n - ch;
+        r5z_set(&si, 0u, 0u, W, ch - 1u, (int32_t)(P - W), 0); di = si;
+        if ((e = r5z_xfer(rch, wch, b + y0 * P, &si, b + lo * P, &di))) return 30 + e;
+        r5z_set(&si, ch - 1u, W, W, r - 1u, -(int32_t)W, (int32_t)(P - W));
+        r5z_set(&di, 0u, 0u, W, n - 1u, (int32_t)(P - W), 0);
+        if ((e = r5z_xfer(rch, wch, b + lo * P, &si, b + y0 * P, &di))) return 40 + e;
+    }
+    return 0;
+}
+static int x5z_copy(uint32_t own)   /* z x5cp_task (zamek kanalu drzen): kopie O4 snimku se ztrojenim podle zachycene geometrie */
+{
+    const uint32_t b = x5cp_o4b, W = x5cp_w, P = x5cp_pitch, y0 = x5z_y0, ch = x5z_ch, r = x5z_r;
+    if (!b || !P || W > P || x5cp_src <= b || (x5cp_src - b) % P || (y0 + r * ch) * P > X5Z_DEV_USABLE || (x5cp_src - b) / P < y0 + ch) { x5z_bad++; return 1; }
+    const uint32_t t0 = (uint32_t)get_us_clock();
+    const int e = x5z_copy_buf(own ? R5_RCH : 0x19u, own ? R5_WCH : 0x11u, b, W, P, (x5cp_src - b) / P, y0, ch, r, x5z_mode);
+    const uint32_t dt = (uint32_t)get_us_clock() - t0;
+    if (!e) { x5z_n++; x5z_tlast = dt; if (dt < x5z_tmin) x5z_tmin = dt; if (dt > x5z_tmax) x5z_tmax = dt; x5z_t1 -= t0; }
+    return e;
+}
 static void x5cp_task(void)
 {
     while (1) {
@@ -1130,8 +1196,12 @@ static void x5cp_task(void)
         x5cp_flag = 0;
         const uint32_t ts = (uint32_t)get_us_clock();   /* FX252 */
         const uint32_t cps_d0 = (pml && MEM(0x31318u)) ? 1u : 0u;   /* CPS1 */
-        void *r = own ? r5cp_start() : edmac_copy_rectangle_cbr_start((void *)x5cp_dst, (void *)x5cp_src, (int)x5cp_pitch, (int)x5cp_x, 0, (int)x5cp_pitch, (int)x5cp_x, 0, (int)x5cp_w, (int)x5cp_h, x5cp_rcbr, x5cp_wcbr, 0);   /* CZ3: rozteč sady */
-        if (r) {
+        void *r = 0;
+        if (x5z_r > 1u && x5cp_o4b) {   /* X5HZ: ztrojeni radku (synchronne oba prenosy; CBR zapisu = data v pameti) */
+            const int e = x5z_copy(own);
+            if (!e) { r = (void *)1; x5cp_flag = 1; x5cp_cbr_t = (uint32_t)get_us_clock(); o4_cbr_buf = o4_cpbuf; x5cp_n++; if (own) r5cp_n++; }
+            else { x5z_fail++; x5z_err = (uint32_t)e; x5cp_fail++; }
+        } else if ((r = own ? r5cp_start() : edmac_copy_rectangle_cbr_start((void *)x5cp_dst, (void *)x5cp_src, (int)x5cp_pitch, (int)x5cp_x, 0, (int)x5cp_pitch, (int)x5cp_x, 0, (int)x5cp_w, (int)x5cp_h, x5cp_rcbr, x5cp_wcbr, 0))) {   /* CZ3: rozteč sady */
             uint32_t tw = (uint32_t)get_us_clock(), sn = 0;
             if (pml) { cps_n++; cps_d0n += cps_d0; }   /* CPS1 */
             while (!x5cp_flag && (uint32_t)get_us_clock() - tw < 100000u) {
@@ -1169,7 +1239,7 @@ static void x5cp_kick(void)   /* z haku startu develop jobu k: develop k-1 je ho
     {   const x5w_t *e = x5w_find(x5_wm); uint32_t wd = e ? e->wd : 1984u, wp = e ? e->wp : 3264u;   /* FX172: z tabulky (3273: 0/3968, 2560 × 768 = beze zmeny) */
         x5cp_x = x5_cur_t ? 0u : wd * 2u;   /* prava dlazdice [wp−wd,wp) ⇒ kopie [0,wp−wd); leva [0,wd) ⇒ kopie [wd,wp) */
         x5cp_w = (wp - wd) * 2u; x5cp_h = (e && e->h) ? e->h - 16u : 768u; }
-    x5cp_pitch = 6528u;
+    x5cp_pitch = 6528u; x5cp_o4b = 0;
     x5cp_req_t = (uint32_t)get_us_clock(); x5cp_busy = 1; give_semaphore(x5cp_sem);
 }
 static void x5cp_kick_e(void)   /* FX173 casna kopie (start SSLT snimku k, a1T): cerstva pulka developu k−1 (buffer cur_po) do druheho bufferu (k) na tutez pozici; develop k pak
@@ -1179,7 +1249,7 @@ static void x5cp_kick_e(void)   /* FX173 casna kopie (start SSLT snimku k, a1T):
     const x5w_t *e = x5w_find(x5_wm); uint32_t wd = e ? e->wd : 1632u, wp = e ? e->wp : 3264u, po = x5_cur_po & 1u;
     x5cp_src = (po ? DEVB_BASE_X5 : DEVA_BASE_X5) + 0x2000u;
     x5cp_dst = (po ? DEVA_BASE_X5 : DEVB_BASE_X5) + 0x2000u;
-    x5cp_x = x5_cur_t ? (wp - wd) * 2u : 0u; x5cp_w = wd * 2u; x5cp_h = (e && e->h) ? e->h - 16u : 768u; x5cp_pitch = 6528u;   /* cerstva pulka: L [0,wd), R [wp−wd,wp) */
+    x5cp_x = x5_cur_t ? (wp - wd) * 2u : 0u; x5cp_w = wd * 2u; x5cp_h = (e && e->h) ? e->h - 16u : 768u; x5cp_pitch = 6528u; x5cp_o4b = 0;   /* cerstva pulka: L [0,wd), R [wp−wd,wp) */
     x5cp_req_t = (uint32_t)get_us_clock(); x5cp_busy = 1; a1t_kne++; give_semaphore(x5cp_sem);
 }
 static void x5cp_kick_o4p(uint32_t po, uint32_t taw)   /* FX188: buffer po + cas AW jeho developu */   /* FX185 O4 (PLAN §4): z e2_hook_in a1 snimku k+1 — develop k (buffer cur_po) hotov ⇒ R blok (DEV r. O4_H + 2·O4_M .., levych 3264 B) do prave pulky
@@ -1191,7 +1261,7 @@ static void x5cp_kick_o4p(uint32_t po, uint32_t taw)   /* FX188: buffer po + cas
     if (d < o4_csmin) o4_csmin = d;
     if (d > o4_csmax) o4_csmax = d;
     o4_cpbuf = b; o4_cbr_buf = 0; cpx_kaw = d;   /* FX252: CBR teto kopie jeste nebyl */
-    x5cp_pitch = o4q->wpb; x5cp_src = b + (O4_H + 2u * O4_M) * o4q->wpb; x5cp_dst = b + o4q->cpw; x5cp_x = 0u; x5cp_w = o4q->cpw; x5cp_h = O4_H;   /* 1639 +0x415800 → +3264, 3264 B × 608; CZ3 1799 +0x444000 → +3584, 3584 B × 576 (w·h mod 16 = 0) */
+    x5cp_pitch = o4q->wpb; x5cp_src = b + (O4_H + 2u * O4_M) * o4q->wpb; x5cp_dst = b + o4q->cpw; x5cp_x = 0u; x5cp_w = o4q->cpw; x5cp_h = O4_H; x5cp_o4b = b;   /* X5HZ: baze bufferu ⇒ ztrojeni */   /* 1639 +0x415800 → +3264, 3264 B × 608; CZ3 1799 +0x444000 → +3584, 3584 B × 576 (w·h mod 16 = 0) */
     x5cp_req_t = (uint32_t)get_us_clock(); x5cp_busy = 1; a1t_kne++; give_semaphore(x5cp_sem);
 }
 /* FX253 (18.10.): HP casovace retezu nahledu S KONTROLOU NAVRATU. FX190/FX252 [M]: „RD nezacal“ 0,3 % snimku mimo REC / 2,2 % za REC = spodek prave pulky
@@ -16222,6 +16292,8 @@ static const struct lvfix_dbg_item dbg_items[] = {
       &x5h_hdmi, 1, 0, 0, DBG_GRP_SET, 0, 0, 0 },   /* X5H krok 2-4 */
     { "1x1 HDMI centre",          "X5HC: centre 1x1 Full on HDMI.", "OFF = top left (FX515).",
       &x5hc_pos, 1, 0, 0, DBG_GRP_SET, 0, 0, 0 },   /* X5HC umisteni */
+    { "1x1 HDMI zoom",            "X5HZ: 1x1 Full on HDMI 1620 px wide (copy repeats rows, no V upscale).", "Armed only after the EDMAC self-test passes; OFF = 1280 px (X5HC). Takes effect on the next mode change.",
+      &x5hz_on, 1, 0, 0, DBG_GRP_SET, 0, 0, 0 },   /* X5HZ / B2 */
     { "DMA guard",                "When LV ends, abort DMA channels still writing into LV memory (heap test T3).", 0,
       &dg_on, 1, 0, 0, DBG_GRP_TEST, 0, 0, hw_info },
     { "1x3 start delay",          "After power on, LiveView first runs natively; the 1x3 fix starts after this delay.", "Test against rare crashes right after power on.",
