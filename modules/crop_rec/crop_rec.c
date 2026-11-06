@@ -4350,7 +4350,13 @@ static void cm_ov_stop(void)
     menu_redraw_blocked = 0;
     if (gui_menu_shown()) { menu_redraw(); msleep(120); }
     for (int i = 0; i < 4; i++) if (cm_ov_ret[i] == 0) { unpatch_memory(cm_ov_addr[i]); cm_ov_ret[i] = -1; }
-    if (!gui_menu_shown()) { if (cm_ov_hdmi()) bmp_fill(COLOR_EMPTY, BMP_W_MINUS, BMP_H_MINUS, BMP_TOTAL_WIDTH, BMP_TOTAL_HEIGHT); else bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); canon_gui_enable_front_buffer(0); redraw(); }   /* HF2 */
+    if (!gui_menu_shown()) {
+        if (cm_ov_hdmi()) {   /* HF2 + FX521: na HDMI i idle buffer (cm_ov_draw do nej kreslil cernou + bmp_zoom_hdmi_fit) — FX520 [M UI.TXT]: idle cerny 21–83 s po startu,
+                               * obraz HDMI videt az po zavreni ML menu (menu idle uklidi) ⇒ „2x kos“; zobrazeny buffer byl pruhledny */
+            bmp_fill(COLOR_EMPTY, BMP_W_MINUS, BMP_H_MINUS, BMP_TOTAL_WIDTH, BMP_TOTAL_HEIGHT);
+            BMP_LOCK( bmp_draw_to_idle(1); bmp_fill(COLOR_EMPTY, BMP_W_MINUS, BMP_H_MINUS, BMP_TOTAL_WIDTH, BMP_TOTAL_HEIGHT); bmp_draw_to_idle(0); )
+        } else bmp_fill(COLOR_EMPTY, 0, 0, 720, 480);
+        canon_gui_enable_front_buffer(0); redraw(); }
     cm_ov_on = 0;                                  /* zamek klaves az uplne na konci */
 }
 
