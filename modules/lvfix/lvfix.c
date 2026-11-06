@@ -16214,7 +16214,7 @@ static const struct lvfix_dbg_item dbg_items[] = {
       &bars_on_cfg, 1, 0, 0, DBG_GRP_TEST, 0, 0, 0 },
     { "1x1 canvas test (LCD)",    "X5H step 1: 1x1 Full also writes the 1620 px HDMI canvas into the HD buffer. LCD image unchanged.", "LCD ONLY (no effect with HDMI): camera off, unplug HDMI, on. Apply: resolution away and back.",
       &x5h_cv, 1, 0, 0, DBG_GRP_SET, 0, 0, 0 },   /* X5H krok 1 */
-    { "1x1 Full on HDMI (TEST)",  "X5H: 1x1 Full preview and the 1x1 player on an HDMI 1080 monitor instead of Centre.", "OFF after power off. K9 3.3K 16:9 Full uses K5 on HDMI; 2.5K / 2K Full stay Centre.",
+    { "1x1 Full on HDMI (TEST)",  "X5H: 1x1 Full preview and the 1x1 player on an HDMI 1080 monitor instead of Centre.", "Default ON (safety falls back to Centre). K9 3.3K 16:9 Full uses K5 on HDMI; 2.5K / 2K Full stay Centre.",
       &x5h_hdmi, 1, 0, 0, DBG_GRP_SET, 0, 0, 0 },   /* X5H krok 2-4 */
     { "DMA guard",                "When LV ends, abort DMA channels still writing into LV memory (heap test T3).", 0,
       &dg_on, 1, 0, 0, DBG_GRP_TEST, 0, 0, hw_info },
