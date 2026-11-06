@@ -280,7 +280,7 @@ extern volatile uint32_t __attribute__((weak)) mlvl_mem[11];      /* mlv_lite ME
  * Sirka textu v souradnicich LCD = ×3/4 resp. ×8/9 (vystredeni / zarovnani vpravo sedi), obdelnik od x <= 0 / do x + w >= 720 az ke kraji BMP.
  * 1x1 (a1) na HDMI nebezi (crop_rec 1x1 ⇒ Centre [M FX485]) ⇒ pl_p5_ok 0. AV / HDMI 480p / zrcadleni (hdmi_code < 5) ⇒ dal jen LCD.
  * Paka pl_hdmi (config lvplay.hdmi, menu „HDMI output“): 0 = jako FX503 (na HDMI „player is LCD only“). LCD (hdmi_code < 5): ph_* = identita. */
-static CONFIG_INT("lvplay.hdmi", pl_hdmi, 0);
+static CONFIG_INT("lvplay.hdmi", pl_hdmi, 1);   /* PH5 (rozhodnuti usera pred STABLE_13): vychozi ZAP — FX505/506/509 [M] 1x3 + 3x3 + galerie na HDMI hraji */
 #define PH_HD() (hdmi_code >= 5)                                    /* BMP HDMI 1080 (960×540) — urcuje souradnice, nezavisle na pace */
 static int pl_ext(void) { return &lvfix_ext && lvfix_ext; }        /* externi vystup (lvfix H1/HP1) */
 static int pl_hd_ok(void) { return pl_hdmi && PH_HD() && !(pl_ext() && (lvfix_ext & 0x22u)); }   /* prehravac smi na externim vystupu: jen HDMI 1080, bez AV */
@@ -635,6 +635,7 @@ static volatile int pl_xs_style = 0;   /* PX4: obrazovka predana prehravaci (kre
 static volatile uint32_t xs_ms[3], xs_tfail = 0;   /* FX293 znacky xs_stop: cekani na ulohu, unpatch ×4, front buffer (BMP_LOCK); FX294: pl_loading nevznikla */
 static volatile int xs_run = 0;   /* xs_on = ps->ui_lock (lvfix pak klavesy necha prehravaci) */ static volatile uint32_t xs_t0 = 0; static char xs_sub[40] = "";
 static uint32_t xs_addr[4]; static int xs_ret[4] = { -1, -1, -1, -1 };
+static volatile uint32_t xs_idle_n = 0;   /* PH5: uklid idle bufferu po Loading na HDMI (pocet) */
 static volatile uint32_t xs_rd_n = 0, xs_bmpoff_n = 0;   /* PH3: za epizodu Loading — prekresleni po poruse kontrolnich bodu, BMP vypnuta (log PLWAIT pri xs_stop) */
 static void xs_draw(int full, uint32_t now)
 {
@@ -677,14 +678,16 @@ static void xs_stop(int reveal_lv)   /* reveal_lv = 1: zpet na zive LV (konec); 
 {
     if (!xs_on) return;
     xs_on = 0;
-    {   char t[120]; snprintf(t, sizeof(t), "PH3 Loading \"%s\": %d ms, prekresleni %d, BMP vyp %d, hdmi_code %d, predano %d", xs_sub, (int)((uint32_t)get_ms_clock() - xs_t0),
-                              (int)xs_rd_n, (int)xs_bmpoff_n, hdmi_code, !reveal_lv); pl_wlog(t); xs_rd_n = xs_bmpoff_n = 0; }
+    {   static char t[160]; snprintf(t, sizeof(t), "PH3 Loading \"%s\": %d ms, prekresleni %d, BMP vyp %d, hdmi_code %d, predano %d, idle uklid %d (drive %d)", xs_sub, (int)((uint32_t)get_ms_clock() - xs_t0),
+                              (int)xs_rd_n, (int)xs_bmpoff_n, hdmi_code, !reveal_lv, PH_HD() ? 1 : 0, (int)xs_idle_n); pl_wlog(t); xs_rd_n = xs_bmpoff_n = 0; }
     const uint32_t t0 = (uint32_t)get_ms_clock();   /* FX293 znacky: FX292 [M] pred proudem → xs stop 305–342 ms */
     for (int i = 0; i < 30 && xs_run; i++) msleep(5);
     const uint32_t t1 = (uint32_t)get_ms_clock();
     for (int i = 0; i < 4; i++) if (xs_ret[i] == 0) { unpatch_memory(xs_addr[i]); xs_ret[i] = -1; }
     const uint32_t t2 = (uint32_t)get_ms_clock();
     canon_gui_enable_front_buffer(0);
+    if (PH_HD()) { BMP_LOCK( bmp_draw_to_idle(1); bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); bmp_draw_to_idle(0); ) xs_idle_n++; }   /* PH5: xs_draw kreslil cernou do IDLE (bmp_idle_copy) —
+                                     * na HDMI v x5 idle cerny skryl obraz (FX520 [M UI.TXT], oprava crop_rec FX521/522 cm_ov_stop) ⇒ i po Loading prehravace (cela BMP 960×540) */
     xs_ms[0] = t1 - t0; xs_ms[1] = t2 - t1; xs_ms[2] = (uint32_t)get_ms_clock() - t2;
     if (reveal_lv) pl_lv_reveal();
 }
@@ -793,6 +796,8 @@ static int pl_load(int c)
             else PL_MSG("%s: %dx%d (raw %dx%d) - other 1x1 mode (now %dx%d)", pl_base(m->path), m->xr, m->yr, (int)pl_inf.rw, (int)pl_inf.rh, (int)pl_x5g[2], (int)pl_x5g[1]);
             SP("PLAY1 KLIP NEPASUJE (duvod %d) %s: %dx%d @%d,%d bpp %d RAW %dx%d roztec %d | zivy RAW %dx%d roztec %d dosah %d | ramecek rezimu %dx%d @%d,%d\n", pl_x5_why, m->path, m->xr, m->yr, pl_inf.cx, pl_inf.cy, (int)pl_inf.bpp, (int)pl_inf.rw, (int)pl_inf.rh, (int)pl_inf.rp,
                (int)pl_x5g[2], (int)pl_x5g[1], (int)pl_x5g[0], (int)pl_x5g[4], &mlvl_rx ? mlvl_rx : -1, &mlvl_ry ? mlvl_ry : -1, &mlvl_sx ? mlvl_sx : -1, &mlvl_sy ? mlvl_sy : -1); }
+        else if (!pl_tall(m) && pl_inf.rw >= 3000u && pl_ext() && !pl_p5_ok()) PL_MSG("%s: 1x1 clip - HDMI 1x1 off, use LCD", pl_base(m->path));   /* PH5: lvfix_x5h 0 (paka / pojistka / radek INFO) */
+        else if (!pl_tall(m) && pl_inf.rw >= 3000u && pl_p5_ok() && (pl_inf.vcls & 0x20u) && crop_mood_p11_find((int)m->xr, (int)m->yr, (int)pl_inf.rw) < 0) PL_MSG("%s: %dx%d - no 1x1 playback yet", pl_base(m->path), m->xr, m->yr);   /* PH5: Centre-only presety (UHD 2.39 / 4K 2.71 / 3K 1.60) */
         else if (!pl_tall(m) && (m->xr > 2080u || pl_inf.rw >= 3000u)) PL_MSG("%s: 1x1 clip - play it in its Crop mood 1x1 mode", pl_base(m->path));   /* PLAY1; FX510: + RAW x5 (sirka >= 3000) = 1x1 i pro 2K 1920 [M FX509 M06-1847 1920x1080 @824,438] */
         else if (pl_nat && pl_tall(m)) PL_MSG("%s: 1x3 clip - play it in 1x3 LiveView", pl_base(m->path));
         else if (pl_nat) PL_MSG("%s: %dx%d @%d,%d does not fit 1080p LiveView", pl_base(m->path), m->xr, m->yr, pl_inf.cx, pl_inf.cy);
@@ -2341,10 +2346,10 @@ static void pl_task(void *unused)
         for (i = 0; i < 99; i++) { snprintf(fn, sizeof(fn), "ML/LOGS/P%02dSUM.TXT", i); if (FIO_GetFileSize(fn, &sz) != 0) break; }
         ser_idx = i; }
     lf->session(1); pl_msg[0] = 0; pl_msg_t = 0;   /* lvfix: HW cesta pro sezeni, logy HW cesty do tohoto souhrnu */
-    SP("PL34 prehravac MLV (lvplay " LVPLAY_BUILD ", lvfix API %d) | soubor P%02d | klip %d/%d %s | KONFIG: rezim %s, rychlost %s, SD takt %s, smycka %d, osd %d, warm %d, lvfix_on %d, PV_N %d, PR_NB %d, xoff %d, FX288 galerie 3x3 %d (velke 2.4 %d), FX291 rychle %d (sd %d raw %d wb %d go %d, SD OC eff %d) FX292 (pb6f %d clean %d) FX297 (pb6w %d) FX298 (nobnc %d xm50 %d cil20 %d cil11 %d fwn %d) | PH1 HDMI (paka %d hdmi_code %d ext %x h2 %d) sezeni na HDMI %d | PH3 vyjimka RAW %d, UI 16:9 (obrazovka x4/3, obraz x9/8) | C169H sezeni %d (lvfix %d, mozno %d) mrizka %dx%d\n",
+    SP("PL34 prehravac MLV (lvplay " LVPLAY_BUILD ", lvfix API %d) | soubor P%02d | klip %d/%d %s | KONFIG: rezim %s, rychlost %s, SD takt %s, smycka %d, osd %d, warm %d, lvfix_on %d, PV_N %d, PR_NB %d, xoff %d, FX288 galerie 3x3 %d (velke 2.4 %d), FX291 rychle %d (sd %d raw %d wb %d go %d, SD OC eff %d) FX292 (pb6f %d clean %d) FX297 (pb6w %d) FX298 (nobnc %d xm50 %d cil20 %d cil11 %d fwn %d) | PH1 HDMI (paka %d hdmi_code %d ext %x h2 %d x5h %d p5 %d) sezeni na HDMI %d | PH3 vyjimka RAW %d, UI 16:9 (obrazovka x4/3, obraz x9/8) | C169H sezeni %d (lvfix %d, mozno %d) mrizka %dx%d\n",
        lf->ver, ser_idx, pl_menu_sel + 1, ser_nmlv, pl_menu_sel < ser_nmlv ? ser_mlv[pl_menu_sel].path : "-", lg->kind == LVM_X5 ? "1x1 a1 (PLAY1)" : pl_nat ? "NATIV 1080p (PL87)" : "1x3 FIRE", pl_slow_on() ? "slow motion 23,976 (HFR2)" : pl_rt ? "realny cas" : "vsechny snimky", pl_sdclk == 2 ? "160alt" : pl_sdclk ? "96" : "160", pl_loop, pl_osd, pl_warm,
        (int)fire_on(), PV_N, PR_NB, (int)pr_xoff, (int)gal_full, (int)gal_big, spd_on, (int)spd_sd, (int)spd_raw, (int)spd_wb, (int)spd_go, menu_get_value_from_script("Movie", "SD Overclock"), (int)spd_pb6f, (int)spd_clean, (int)spd_pb6w, (int)spd_nobnc, (int)spd_xm50, (int)spd_cil20, (int)spd_cil11, (int)spd_fwn,
-       pl_hdmi, hdmi_code, (unsigned)(pl_ext() ? lvfix_ext : 0u), (int)(&lvfix_h2 ? lvfix_h2 : 0u), pl_hd_ses, (int)PH_HOLD,
+       pl_hdmi, hdmi_code, (unsigned)(pl_ext() ? lvfix_ext : 0u), (int)(&lvfix_h2 ? lvfix_h2 : 0u), (int)(&lvfix_x5h ? lvfix_x5h : 0u), pl_p5_ok(), pl_hd_ses, (int)PH_HOLD,
        pl_w169s, &lvfix_c169h ? (int)lvfix_c169h : -1, pl_hd169(), gal_cols(), gal_per() / gal_cols());
     SP("PREDIKCE PL1: CF klip ~16 dek. sn/s (SER30 16,4), realny cas 23,976p ⇒ preskoceno ~1/3; sken A po 512 B < 856 ms (SER30 po 64 kB); SD .M00: cele cteni selze (SER30 88/88), "
        "PRICINA (Ghidra sdReadBlk): zamceny priznak dev+0x50 po 1 chybe prenosu pri 160 MHz ⇒ odemceni 0x50=0/0x4C=1 ⇒ cteni B znovu projdou (chyby obcas); pri chybovosti > 20 pct ⇒ 96 MHz a 0 chyb\n");
@@ -3348,8 +3353,8 @@ static struct menu_entry lvplay_menu[] = {
         { .name = "Play",  .select = pl_play_sel, .update = pl_menu_upd, .help = "Closes the menu and plays the selected clip.", .help2 = "During playback: MENU / PLAY = exit, trash = delete clip (twice = exit)." },
         { .name = "Gallery", .select = pl_gal_sel_menu, .update = pl_menu_upd, .help = "Opens the clip gallery (previews). Also: zoom button during playback." },
         { .name = "PLAY button", .priv = &pl_playbtn, .max = 1, .choices = CHOICES("Canon playback", "MLV player"), .help = "In 1x3 or 1080p LiveView the PLAY button starts the MLV player.", .help2 = "Other modes always use Canon playback." },
-        { .name = "HDMI output", .priv = &pl_hdmi, .max = 1, .choices = CHOICES("LCD only", "ON (TEST)"), .help = "ON: MLV player also on an HDMI 1080 monitor (1x3 and 3x3 clips).",
-          .help2 = "1x3 needs Crop mood > HDMI preview = Same as LCD or Fill width. 1x1 clips: LCD only." },   /* PH1 */
+        { .name = "HDMI output", .priv = &pl_hdmi, .max = 1, .choices = CHOICES("LCD only", "ON"), .help = "ON: MLV player also on an HDMI 1080 monitor (1x3, 3x3 and 1x1 clips).",
+          .help2 = "1x3 needs Crop mood > HDMI preview = Same as LCD or Fill width. 1x1 needs 1x1 Full on HDMI." },   /* PH1; PH5 texty */
         { .name = "Clip",     .select = pl_sel_sel, .update = pl_sel_upd, .help = "Clips on CF, newest first. +SD = card spanning (.M00 on SD)." },
         { .name = "Speed", .priv = &pl_rt, .max = 1, .choices = CHOICES("all frames", "real time"), .help = "Real time: skips frames the decoder cannot keep up with. All frames: slower, every frame." },
         { .name = "Mute",   .priv = &pl_mute, .max = 1, .choices = CHOICES("OFF", "ON"), .help = "Mutes the player until you unmute it (kept after power off).", .help2 = "During playback: the Creative photo button (above RATE). HFR clips: real time / slow motion." },   /* HFR2 */

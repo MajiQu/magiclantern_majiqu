@@ -1123,6 +1123,9 @@ static volatile uint32_t x5z_p = 0, x5z_q = 0, x5z_y0 = 0, x5z_ch = 0, x5z_H = 0
 static volatile uint32_t x5z_n = 0, x5z_fail = 0, x5z_err = 0, x5z_bad = 0, x5z_tmin = 0xFFFFFFFFu, x5z_tmax = 0, x5z_tlast = 0, x5cp_o4b = 0;
 static volatile uint32_t x5z_gate = 0, x5z_gmis = 0;   /* FX518: brana C0F04010 platna zoomu — kopie ztroji jen kdyz EEKO opravdu bezi s timto platnem (te2 cte jen cmd2) */
 static volatile uint32_t r5z_rd = 0, r5z_wd = 0;
+/* PH5 (07.11., memory research_2026_11_07_player_hdmi/PREHRAVAC.md): PASIVNE kopie X5HZ za prehravani 1x1 (pml = ML kanaly 0x19/0x11, nikdy na kamere) — snimek citacu
+ * pri pripojeni a1 (api_x5_attach 1), za sezeni max cas a pocet kopii > 25 ms (FX370 [M]: prenos 0x19 za dekodu az 62,8 ms), posledni kod chyby. Jen RAM, zadne MMIO. */
+static volatile uint32_t pz_s[4], pz_tmax = 0, pz_slow = 0, pz_err = 0, pz_pml = 0;
 #define X5Z_DEV_USABLE 8904704u   /* DEVA/DEVB od +0x2000 [K, B §2] */
 static void r5z_rcbr(void *c) { (void)c; r5z_rd = 1; }
 static void r5z_wcbr(void *c) { (void)c; r5z_wd = 1; if (x5cp_done) give_semaphore(x5cp_done); }
@@ -1204,6 +1207,7 @@ static void x5cp_task(void)
         if (zc == 2u) x5z_gmis++;
         if (zc == 1u) {   /* X5HZ: ztrojeni radku (synchronne oba prenosy; CBR zapisu = data v pameti) */
             const int e = x5z_copy(own);
+            if (pml) { pz_pml++; if (!e) { if (x5z_tlast > pz_tmax) pz_tmax = x5z_tlast; if (x5z_tlast > 25000u) pz_slow++; } else pz_err = (uint32_t)e; }   /* PH5 */
             if (!e) { r = (void *)1; x5cp_flag = 1; x5cp_cbr_t = (uint32_t)get_us_clock(); o4_cbr_buf = o4_cpbuf; x5cp_n++; if (own) r5cp_n++; }
             else { x5z_fail++; x5z_err = (uint32_t)e; x5cp_fail++; }
         } else if ((r = own ? r5cp_start() : edmac_copy_rectangle_cbr_start((void *)x5cp_dst, (void *)x5cp_src, (int)x5cp_pitch, (int)x5cp_x, 0, (int)x5cp_pitch, (int)x5cp_x, 0, (int)x5cp_w, (int)x5cp_h, x5cp_rcbr, x5cp_wcbr, 0))) {   /* CZ3: rozteč sady */
@@ -15310,9 +15314,10 @@ static int api_x5_attach(int on)   /* 1 pripojit, 0 odpojit, −1 = odpojit + za
         return (a1a_st == A1A_ON || a1a_st == A1A_STOP) ? 0 : 1;
     }
     if (!on) {
-        if (pa_x5) SP("PLAY1 a1 ODPOJENO po %d ms: snimku a1 ze slotu %d (a1 celkem %d) | a1 mimo ON %d x | dekod x5: STOP x5 podvrzen %d, list bez PACK32 %d / s C0F08090 %d | RD O4 nedojel %d, RD mimo RAM %d, a1 kill %d | FX273 WR dekodu 0x06 %d / 0x21 %d (paka %d) | FX274 kopie R pres ML memcpy %d (paka %d)\n",
+        if (pa_x5) SP("PLAY1 a1 ODPOJENO po %d ms: snimku a1 ze slotu %d (a1 celkem %d) | a1 mimo ON %d x | dekod x5: STOP x5 podvrzen %d, list bez PACK32 %d / s C0F08090 %d | RD O4 nedojel %d, RD mimo RAM %d, a1 kill %d | FX273 WR dekodu 0x06 %d / 0x21 %d (paka %d) | FX274 kopie R pres ML memcpy %d (paka %d) | PH5 X5HZ %d->%d: kopii pml %d ok %d chyb %d (kod %d) jina brana %d bad %d | t max %d us, > 25 ms %d\n",
                       (int)((uint32_t)get_ms_clock() - pa_t0), (int)pa_n, (int)(e3_done - pa_s[0]), (int)pa_off_n, (int)dec_x5n[0], (int)dec_x5n[1], (int)dec_x5n[2],
-                      (int)(o4_unf - pa_s[1]), (int)(x5a1_rd_bad - pa_s[2]), (int)(a1e_nkill - pa_s[3]), (int)pa_wr6n[0], (int)pa_wr6n[1], (int)pa_wr6, (int)pa_cpmln, (int)pa_cpml);
+                      (int)(o4_unf - pa_s[1]), (int)(x5a1_rd_bad - pa_s[2]), (int)(a1e_nkill - pa_s[3]), (int)pa_wr6n[0], (int)pa_wr6n[1], (int)pa_wr6, (int)pa_cpmln, (int)pa_cpml,
+                      (int)x5z_p, (int)x5z_q, (int)pz_pml, (int)(x5z_n - pz_s[0]), (int)(x5z_fail - pz_s[1]), (int)pz_err, (int)(x5z_gmis - pz_s[2]), (int)(x5z_bad - pz_s[3]), (int)pz_tmax, (int)pz_slow);
         pa_release(); return 1;
     }
     if (on == 2) {   /* start sezeni: a1 nezastavovat kvuli ps.on; RAW automatu uvolnit (dekoder sdili PACK32 s zivym RAW: C0F37014 = RAW_TYPE pise ML raw_lv_vsync + slr_hook kazdy snimek [K SER7, ML raw.c]) */
@@ -15325,8 +15330,10 @@ static int api_x5_attach(int on)   /* 1 pripojit, 0 odpojit, −1 = odpojit + za
     if (RECORDING || !api_x5_geo(g, 5)) return 0;
     pa_n = 0; pa_off_t = 0; pa_off_n = 0; pa_t0 = (uint32_t)get_ms_clock(); dec_x5n[0] = dec_x5n[1] = dec_x5n[2] = 0; pa_wr6n[0] = pa_wr6n[1] = 0; pa_cpmln = 0;
     pa_s[0] = e3_done; pa_s[1] = o4_unf; pa_s[2] = x5a1_rd_bad; pa_s[3] = a1e_nkill;
-    SP("PLAY1 a1 PRIPOJENO: sada %d krok %d r0 %d radku RD %d O4 %d (nb %d db %d) | RAW %dx%d roztec %d | slot: nad radkem 0 %d r., od radku 0 %d r. | B0 %d | a1 snimku %d | FX297 PLAY bez stopu a1 %d (paka %d), a1 startu %d\n",
-       (int)x5a1_wt, (int)x5a1_step, (int)x5a1_r0, (int)x5a1_rows, (int)x5_o4(x5a1_wt), (int)o4q->nb, (int)o4q->db, (int)g[2], (int)g[1], (int)g[0], (int)g[3], (int)g[4], (int)a1t_b0, (int)e3_done, (int)a1k_pn, (int)a1k_play, (int)a1a_non);
+    pz_s[0] = x5z_n; pz_s[1] = x5z_fail; pz_s[2] = x5z_gmis; pz_s[3] = x5z_bad; pz_tmax = 0; pz_slow = 0; pz_err = 0; pz_pml = 0;   /* PH5 */
+    SP("PLAY1 a1 PRIPOJENO: sada %d krok %d r0 %d radku RD %d O4 %d (nb %d db %d) | RAW %dx%d roztec %d | slot: nad radkem 0 %d r., od radku 0 %d r. | B0 %d | a1 snimku %d | FX297 PLAY bez stopu a1 %d (paka %d), a1 startu %d | PH5 X5HZ kopie %d->%d (q 0 = bez zoomu) brana %x C0F04010 %x\n",
+       (int)x5a1_wt, (int)x5a1_step, (int)x5a1_r0, (int)x5a1_rows, (int)x5_o4(x5a1_wt), (int)o4q->nb, (int)o4q->db, (int)g[2], (int)g[1], (int)g[0], (int)g[3], (int)g[4], (int)a1t_b0, (int)e3_done, (int)a1k_pn, (int)a1k_play, (int)a1a_non,
+       (int)x5z_p, (int)x5z_q, (unsigned)x5z_gate, (unsigned)shamem_read(0xC0F04010u));
     pa_x5 = 1; pa_keep = 1; return 1;
 }
 static int api_x5_poll(uint32_t now)   /* ~po 20 ms z dekoderu lvplay; 1 = konec */
@@ -16308,6 +16315,8 @@ static const struct lvfix_dbg_item dbg_items[] = {
       &x5hc_pos, 1, 0, 0, DBG_GRP_SET, 0, 0, 0 },   /* X5HC umisteni */
     { "1x1 HDMI zoom",            "X5HZ: 1x1 Full on HDMI 1620 px wide (copy repeats rows, no V upscale).", "Armed only after the EDMAC self-test passes; OFF = 1280 px (X5HC). Takes effect on the next mode change.",
       &x5hz_on, 1, 0, 0, DBG_GRP_SET, 0, 0, 0 },   /* X5HZ / B2 */
+    { "1x1 HDMI zoom player",     "PH5: 1x1 MLV player on HDMI also 1620 px (zoom copy on ML channels). OFF = 1280 px (X5HC) in the player.", "ON needs the EDMAC self-test on ML channels (log Z-test zml 1). Playback in the same 1x1 mode as live keeps the live zoom.",
+      &x5hz_pl, 1, 0, 0, DBG_GRP_SET, 0, 0, 0 },   /* PH5 */
     { "DMA guard",                "When LV ends, abort DMA channels still writing into LV memory (heap test T3).", 0,
       &dg_on, 1, 0, 0, DBG_GRP_TEST, 0, 0, hw_info },
     { "1x3 start delay",          "After power on, LiveView first runs natively; the 1x3 fix starts after this delay.", "Test against rare crashes right after power on.",
@@ -16320,7 +16329,7 @@ static const struct lvfix_dbg_item dbg_items[] = {
       &eekocrop_cfg, 1, 0, 0, DBG_GRP_SET, 0, 0, 0 },
     { "3x3 16:9 real crop",       "C169: Crop mood 3x3 16:9 (23.976/25/40) preview shows only the recorded rows, black above/below (same Canon LCD patch as 1x3).", "OFF = native preview + Canon 16:9 bars (Overlay option). Applies at the next LV restart. Not saved.",
       (int *)&c169_cfg, 1, 0, 0, DBG_GRP_SET, 0, 0, c169_info },
-    { "3x3 16:9 on HDMI",         "C169-H: 3x3 16:9 (23.976/25) on an HDMI 1080 monitor fills the whole screen (MLV player gallery + 16:9 clips; HDMI preview Same as LCD / Fill width).", "OFF = native 3:2 picture on HDMI. T3 = topology test variant. Applies at the next LV restart. Not saved.",
+    { "3x3 16:9 on HDMI",         "C169-H: 3x3 16:9 (23.976/25) on an HDMI 1080 monitor fills the whole screen (MLV player gallery + 16:9 clips; HDMI preview Same as LCD / Fill width).", "Default ON (T0). OFF = native 3:2 picture on HDMI. T3 = topology test variant. Applies at the next LV restart. Not saved.",
       (int *)&c169h_cfg, 2, 0, c169h_choices, DBG_GRP_SET, 0, 0, c169h_info },
     { "3x3 HFR on HDMI",          "HFR60-H: Crop mood 3x3 45/48/50/59.94 also on an HDMI 1080 monitor (HDMI preview Same as LCD / Fill width): full-width picture, black bars above/below.", "OFF = those frame rates hidden on HDMI (as before). Applies at the next LV restart. Not saved.",
       (int *)&hfrh_cfg, 1, 0, 0, DBG_GRP_SET, 0, 0, 0 },

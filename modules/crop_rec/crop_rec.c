@@ -3123,6 +3123,7 @@ static volatile int cm_play_p11 = -1;
 /* P5: vyber 1x1 cile prehravacem (prep) v x1 ⇒ polling by hned sam vstoupil do x5 (konec crop_rec_polling_cbr: 33K/CENTER_Z && x1) DRIV, nez restart
  * cm_lv_apply_menu prepne crop_lv_target (lvfix) ⇒ do konce restartu drzet (max 10 s). Menu tohle resi tim, ze polling pod menu konci drive. */
 static volatile int cm_p5_hold = 0, cm_p5_hold_t = 0;
+int crop_mood_play_now(void) { return cm_play_ovr; }   /* PH5 export (weak, lvfix X5HZ): 4 = prepis prehravace 1x1 (P5) — nastavi cm_sync PRED restartem LV, lvfix podle nej vybere te2 */
 #define CM_11 (cm_play_ovr == 4 || (!cm_play_ovr && cm_mode == 3 && !(cm_og & 1)))   /* OG3: 1x1 5.8K neni x5 rezim (zadna sada a1/K5, lupa, REC blok) */
 #define CM_OG (cm_play_ovr ? 0 : cm_ogc())   /* OG3: efektivne cileny 5.8K (1) / 5.7K 1.53 (2) */
 static int cm_p11e(void) { return (cm_play_ovr == 4 && (unsigned)cm_play_p11 < (unsigned)CM_P11_N) ? cm_play_p11 : ((unsigned)cm_p11 < (unsigned)CM_P11_N ? cm_p11 : 0); }

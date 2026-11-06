@@ -401,7 +401,16 @@ static const x5z_t x5z_tab[] = {
 };
 #define X5Z_N ((int)(sizeof(x5z_tab) / sizeof(x5z_tab[0])))
 static int x5hz_on = 1;   /* paka lvdbg „1x1 HDMI zoom“ (FX517 test: vychozi ZAP; bez Z-testu OK se neozbroji) */
-static volatile uint32_t x5z_zok = 0, x5z_zres = 0, x5z_zt = 0, x5z_act = 0, x5z_zbad[2];   /* Z-test: 0 nebezel, 1 = OK, 3 = selhal ⇒ X5HC; act = te2 se zoomem */
+static volatile uint32_t x5z_zok = 0, x5z_zres = 0, x5z_zt = 0, x5z_act = 0, x5z_zbad[3];   /* Z-test: 0 nebezel, 1 = OK, 3 = selhal ⇒ X5HC; act = te2 se zoomem */
+static volatile uint32_t x5z_zml = 0;   /* PH5: Z-test i na ML kanalech 0x19/0x11 (kopie za prehravani 1x1 = pml): 0 nebezel, 1 OK, 3 selhal (vyuziva 05: prehravac pak X5HC) */
+/* PH5 (07.11., memory research_2026_11_07_player_hdmi/PREHRAVAC.md): prehravac 1x1 na HDMI kopiruje pres ML kanaly 0x19/0x11 (pml) — zoom tam nikdy nebezel.
+ * Paka x5hz_pl (lvdbg „1x1 HDMI zoom player“): 0 = sady prehravace (crop_rec prepis 4) bez zoomu = X5HC 1280 (kopie R = cesta overena na LCD [M 36 sezeni]);
+ * 1 = zoom i v prehravaci, jen kdyz Z-test ML kanalu (02) prosel (x5z_zml 1). Plati pri zapisu te2 pred restartem LV (prepnuti prehravacem = vzdy restart);
+ * prehrani ve STEJNE sade jako zivy nahled restart nema ⇒ zoom zivého nahledu zustane (hold). */
+static int x5hz_pl = 1;
+extern int __attribute__((weak)) crop_mood_play_now(void);   /* crop_rec PH5: 4 = prepis prehravace 1x1 */
+static volatile uint32_t x5z_plb = 0, x5z_plbn = 0;   /* PH5: posledni vyber te2 pro prehravac zoom zablokoval / pocet takovych zapisu te2 */
+static inline int x5z_plblk(void) { return &crop_mood_play_now && crop_mood_play_now() == 4 && (!x5hz_pl || x5z_zml != 1u); }
 /* FX518: geometrie kopie se prepne az na hranici restartu (a1 nebezi — cm_a1_off pred kazdym re-initem crop_rec), ne pri zapisu te2 (EEKO te2 cte jen cmd2 = init cesty);
  * kopie navic ztroji jen pri brane C0F04010 = platno sady (lvfix.c x5cp_task, x5z_gate). FX517 [M]: zapis te2 bez restartu ⇒ EEKO 70 s se starym platnem. */
 static volatile uint32_t x5z_pend = 0, x5z_pp = 0, x5z_pq = 0, x5z_py0 = 0, x5z_pch = 0, x5z_pgate = 0, x5z_apn = 0, x5z_hold = 0;
@@ -417,7 +426,7 @@ static const x5h_t * __attribute__((noinline)) x5h_find_z(uint32_t set, uint32_t
     return 0;
 }
 static const x5z_t *x5z_of(const x5h_t *xh) { return (xh && xh >= &x5z_tab[0].g && xh <= &x5z_tab[X5Z_N - 1].g) ? (const x5z_t *)xh : 0; }
-static int x5z_want(void) { return x5hz_on && x5z_zok == 1u && lvfix_out_lcd() != 1 && r5_cp && r5cp_lk; }   /* HDMI + Z-test OK + vlastni kanaly */
+static int x5z_want(void) { return x5hz_on && x5z_zok == 1u && lvfix_out_lcd() != 1 && r5_cp && r5cp_lk && !x5z_plblk(); }   /* HDMI + Z-test OK + vlastni kanaly; PH5: prehravac jen s pakou a ML Z-testem */
 static const x5h_t * __attribute__((noinline)) x5h_find(uint32_t set, uint32_t rec) { return x5h_find_z(set, rec, x5t_w ? x5z_act : (uint32_t)x5z_want()); }   /* geometrie platna AKTIVNIHO zapisu te2 */
 static int x5h_hdmi_ver(void)   /* HDMI 1080 overeno: HPD HDMI 1, AV 0, cesta Evf 3, posledni potvrzeny radek te2 = x1 (1,0) nebo x5 (5,0) (ne INFO / zrcadleni) */
 {
@@ -433,7 +442,8 @@ static int x5h_cfg(char *b, int n)   /* X5HC: efektivni konfigurace do KONFIG (p
                     x5h_hdmi, x5h_cv, X5H_N, x5hc_pos, a ? a->W : 0, a ? a->H : 0, a ? a->x : 0, a ? a->y : 0, e ? e->W : 0, e ? e->H : 0, e ? e->x : 0, e ? e->y : 0,
                     c ? c->W : 0, c ? c->H : 0, c ? c->x : 0, c ? c->y : 0, d ? d->W : 0, d ? d->H : 0, d ? d->x : 0, d ? d->y : 0);
     if (n0 >= n - 1) return n0;
-    return n0 + snprintf(b + n0, (size_t)(n - n0), " | X5HZ paka %d sad %d V 1:1 Z-test %d res %x %d us akt %d %d->%d", x5hz_on, X5Z_N, (int)x5z_zok, (unsigned)x5z_zres, (int)x5z_zt, (int)x5z_act, (int)x5z_p, (int)x5z_q);
+    return n0 + snprintf(b + n0, (size_t)(n - n0), " | X5HZ paka %d sad %d V 1:1 Z-test %d res %x %d us akt %d %d->%d | PH5 prehravac zoom paka %d zml %d blok %d (%d)", x5hz_on, X5Z_N, (int)x5z_zok, (unsigned)x5z_zres, (int)x5z_zt, (int)x5z_act, (int)x5z_p, (int)x5z_q,
+                         x5hz_pl, (int)x5z_zml, (int)x5z_plb, (int)x5z_plbn);
 }
 static void x5_te2_tick(void)
 {
@@ -502,6 +512,7 @@ static void x5_te2_tick(void)
             x5t_out = (k5_lcdv == 4u && k5_vfrac(cw, o4p_of(want)->st, &vn, &vd)) ? ch * vn / vd : ch; } }   /* FX239: V 1:1 ⇒ LCD vyska = orez; FX264: V zvetseni ⇒ floor(ch·n/d) [E emu_vup] */   /* FX239: V 1:1 ⇒ LCD vyska = orez (pruhy a okno histogramu) */
     x5t_w = want; x5t_rec = wrec; x5t_set++;
     x5z_act = zw;   /* X5HZ: geometrie platna te2 (x5h_find, umisteni, okno histogramu); kopie az na hranici restartu (x5z_tick) */
+    x5z_plb = (xw && lvfix_out_lcd() != 1 && x5z_plblk()) ? 1u : 0u; if (x5z_plb) x5z_plbn++;   /* PH5 */
     if (zz) { x5z_py0 = zz->y0; x5z_pch = zz->ch; x5z_pp = zz->p; x5z_pgate = (((uint32_t)xh->H - 1u) << 16) | (2u * xh->W); x5z_pq = zz->q; x5t_out = zz->out; } else x5z_pq = 0;   /* x5t_out: LCD radky z ch' */
     x5z_pend = 1;
     x5h_set++;   /* okno histogramu nastavi x5_hist_tick (hned i kazdy dalsi tik) */
@@ -528,7 +539,10 @@ static void x5h_ptick(void)
 /* X5HZ Z-test (B §5 P1, FX519): tentyz kod jako snimek (x5z_copy_buf, 5 prenosu) na vzoru v fio_malloc bufferu, vlastni kanaly 0x1D/0x21 pod zamkem r5cp_lk, pak CPU kontrola
  * kazdeho slova vystupu proti mape nejblizsiho souseda. Vzory: 2 → 5 (3.3K, W 3264 / P 6528, ch 4 = 2 periody) a 4 → 9 (3.5K, 3584 / 7168, ch 4). FX517/518 [M]: prenosy
  * s opakovanym ctenim i zapornym offsetem OK. 1× za zapnuti, rl_task (m0_tick): HDMI, LV bezi mimo REC/prehravac/menu, hned po startu LV; po vypinaci nic (pravidlo 1).
- * Hotovy test za bezicim rezimem zoom neozbroji hned (hold v x5_te2_tick) — az pri dalsi zmene sady / zaznamu. Bez fio_malloc / zamku ⇒ zok 3 (X5HC). */
+ * Hotovy test za bezicim rezimem zoom neozbroji hned (hold v x5_te2_tick) — az pri dalsi zmene sady / zaznamu. Bez fio_malloc / zamku ⇒ zok 3 (X5HC).
+ * PH5 (07.11., memory research_2026_11_07_player_hdmi/PREHRAVAC.md): 3. vzor 2 → 5 na ML kanalech 0x19 → 0x11 pod edmac_memcpy_res_lock = presne cesta kopie za prehravani 1x1
+ * (pa_cpml, x5cp_task pml) — vzory s opakovanym ctenim / zapornym off1 na techto kanalech dosud nikdy nebezely [K]. Vysledek jen x5z_zml (zok = vlastni kanaly beze zmeny).
+ * Ne v sezeni prehravace (ps.on): dekoder drzi WR 0x21 = R5_WCH (FX273 [K]). */
 static void x5h_put(const char *b);   /* radek do BOOTFIX (definice u x5h_tick) */
 static void r5cp_lock_get(void)   /* FX232 zamek kanalu 0x21/0x1D + spojeni 6; FX520: vytvori ho i Z-test (FX519 [M]: zamek az se startem O4 ⇒ Z-test az po 1. zapisu te2) */
 {
@@ -553,32 +567,35 @@ static uint32_t x5z_check(uint32_t b, uint32_t P, uint32_t W, uint32_t rb0, uint
 static void x5z_ztest(void)
 {
     if (x5z_zok || !x5hz_on || fx_pwr_ev || !r5_cp || !lv || LV_PAUSED || RECORDING || gui_menu_shown() || lvfix_out_lcd() == 1
-        || x5cp_busy || pa_x5) return;
+        || x5cp_busy || pa_x5 || ps.on) return;   /* PH5: + cele sezeni prehravace */
     r5cp_lock_get();
     if (!r5cp_lk) return;   /* FX518: hned po startu LV (pred 1. zapisem te2 sady); i za O4: zamek r5cp_lk serializuje s kopii snimku (< 1 ms) */
     uint32_t res = 0, tz = 0;
-    for (uint32_t g = 0; g < 2u; g++) {
-        const uint32_t W = g ? 3584u : 3264u, P = 2u * W, p = g ? 4u : 2u, q = g ? 9u : 5u, Y0 = 2u, CH = 4u, RB0 = 6u;   /* R zdroj r. 8..11, vystup r. 2..2+H−1, presun L pod nej */
+    for (uint32_t g = 0; g < 3u; g++) {   /* PH5: g 2 = vzor 2 → 5 na ML kanalech 0x19/0x11 */
+        if (g == 2u && (!&edmac_memcpy_res_lock || !&edmac_memcpy_res_unlock)) { res |= 0x400u; break; }
+        const uint32_t W = g == 1u ? 3584u : 3264u, P = 2u * W, p = g == 1u ? 4u : 2u, q = g == 1u ? 9u : 5u, Y0 = 2u, CH = 4u, RB0 = 6u;   /* R zdroj r. 8..11, vystup r. 2..2+H−1, presun L pod nej */
         const uint32_t NR = Y0 + CH * q / p + CH;   /* 16 / 15 radku (≤ 108 kB) */
         uint8_t *m = fio_malloc(NR * P + 64u);
-        if (!m) { res |= 0x100u; continue; }
+        if (!m) { res |= g == 2u ? 0x800u : 0x100u; continue; }   /* PH5: chybejici pamet ML vzoru nemeni zok */
         const uint32_t b = ((uint32_t)m + 31u) & ~31u;
         x5z_fill(b, NR, P);
-        if (LockEngineResources(r5cp_lk) & 1u) { res |= 0x200u; fio_free(m); break; }
+        if (g < 2u && (LockEngineResources(r5cp_lk) & 1u)) { res |= 0x200u; fio_free(m); break; }
+        if (g == 2u) edmac_memcpy_res_lock();   /* PH5: zamek jako x5cp_task pml (0x19/0x11 + spojeni 6) */
         const uint32_t t0 = (uint32_t)get_us_clock();
-        const int e = x5z_copy_buf(R5_RCH, R5_WCH, b, W, P, RB0, Y0, CH, p, q);
+        const int e = g < 2u ? x5z_copy_buf(R5_RCH, R5_WCH, b, W, P, RB0, Y0, CH, p, q) : x5z_copy_buf(0x19u, 0x11u, b, W, P, RB0, Y0, CH, p, q);
         tz += (uint32_t)get_us_clock() - t0;
-        UnLockEngineResources(r5cp_lk);
+        if (g < 2u) UnLockEngineResources(r5cp_lk); else edmac_memcpy_res_unlock();
         const uint32_t bad = e ? 0x10000u + (uint32_t)e : x5z_check(b, P, W, RB0, Y0, CH, p, q);
         x5z_zbad[g] = bad;
         if (bad) res |= 1u << g;
         fio_free(m);
     }
     x5z_zres = res; x5z_zt = tz;
-    x5z_zok = res ? 3u : 1u;
+    x5z_zok = (res & 0x303u) ? 3u : 1u;   /* PH5: zoom zivy jen podle vlastnich kanalu (beze zmeny chovani) */
+    x5z_zml = (res & 0xC04u) ? 3u : 1u;
     static char zb[200];
-    snprintf(zb, sizeof(zb), "t=%d X5HZ Z-test %s | zok %d res %x chybnych slov 2->5 %d 4->9 %d | %d us | paka %d\n", (int)get_ms_clock(),
-             x5z_zok == 1u ? "OK (p->q, V 1:1)" : "SELHAL ⇒ X5HC 1280", (int)x5z_zok, (unsigned)res, (int)x5z_zbad[0], (int)x5z_zbad[1], (int)tz, x5hz_on);
+    snprintf(zb, sizeof(zb), "t=%d X5HZ Z-test %s | zok %d res %x chybnych slov 2->5 %d 4->9 %d | PH5 ML 0x19/0x11 2->5 %d zml %d | %d us | paka %d\n", (int)get_ms_clock(),
+             x5z_zok == 1u ? "OK (p->q, V 1:1)" : "SELHAL ⇒ X5HC 1280", (int)x5z_zok, (unsigned)res, (int)x5z_zbad[0], (int)x5z_zbad[1], (int)x5z_zbad[2], (int)x5z_zml, (int)tz, x5hz_on);
     x5h_put(zb);
 }
 static void x5z_tick(void)   /* rl_task (m0_tick): cekajici geometrii kopie prevzit, az a1 nebezi (re-init crop_rec vzdy pres cm_a1_off) nebo mimo LV */
