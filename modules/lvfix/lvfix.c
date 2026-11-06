@@ -1119,6 +1119,7 @@ static void r5cp_cleanup(void)
  * Geometrii zachyti x5_te2_tick pri zapisu te2 (x5z_r/y0/ch/mode), kopie ji jen cte. Kanaly: vlastni 0x1D/0x21 (zamek r5cp_lk), za prehravani ML 0x19/0x11 (zamek memcpy). */
 static volatile uint32_t x5z_r = 0, x5z_y0 = 0, x5z_ch = 0, x5z_mode = 0;   /* r > 1 = te2 zapsano se ztrojenim; mode 1 = prenos 1 + 2 (sestupne), 2 = 1 + 2a + 2b */
 static volatile uint32_t x5z_n = 0, x5z_fail = 0, x5z_err = 0, x5z_bad = 0, x5z_tmin = 0xFFFFFFFFu, x5z_tmax = 0, x5z_tlast = 0, x5z_t1 = 0, x5cp_o4b = 0;
+static volatile uint32_t x5z_gate = 0, x5z_gmis = 0;   /* FX518: brana C0F04010 platna sady ztrojeni — kopie ztroji jen kdyz EEKO opravdu bezi s timto platnem (te2 cte jen cmd2) */
 static volatile uint32_t r5z_rd = 0, r5z_wd = 0;
 #define X5Z_DEV_USABLE 8904704u   /* DEVA/DEVB od +0x2000 [K, B §2] */
 static void r5z_rcbr(void *c) { (void)c; r5z_rd = 1; }
@@ -1197,7 +1198,9 @@ static void x5cp_task(void)
         const uint32_t ts = (uint32_t)get_us_clock();   /* FX252 */
         const uint32_t cps_d0 = (pml && MEM(0x31318u)) ? 1u : 0u;   /* CPS1 */
         void *r = 0;
-        if (x5z_r > 1u && x5cp_o4b) {   /* X5HZ: ztrojeni radku (synchronne oba prenosy; CBR zapisu = data v pameti) */
+        const uint32_t zc = (x5z_r > 1u && x5cp_o4b) ? (((uint32_t)shamem_read(0xC0F04010u) == x5z_gate) ? 1u : 2u) : 0u;   /* FX518: 2 = EEKO jeste se starym platnem ⇒ bezna kopie */
+        if (zc == 2u) x5z_gmis++;
+        if (zc == 1u) {   /* X5HZ: ztrojeni radku (synchronne oba prenosy; CBR zapisu = data v pameti) */
             const int e = x5z_copy(own);
             if (!e) { r = (void *)1; x5cp_flag = 1; x5cp_cbr_t = (uint32_t)get_us_clock(); o4_cbr_buf = o4_cpbuf; x5cp_n++; if (own) r5cp_n++; }
             else { x5z_fail++; x5z_err = (uint32_t)e; x5cp_fail++; }

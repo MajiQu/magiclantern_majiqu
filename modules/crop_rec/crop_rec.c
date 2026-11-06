@@ -4824,8 +4824,10 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
     if (!lv) { cm_lv_ratios = cm_geo(); cm_p33_lv = cm_p33; cm_c169_lv = crop_mood_c169(); }   /* CM23: start LV pouzije aktualni pomer; UI2 */
     if (!lv && crop_zm) { crop_zm = 0; cm_sync(); }   /* FX178: Canon MENU / PLAY ⇒ konec rezimu zoomu */
     if (!lv) cm_x5_commit();   /* X5T1; FX193; HP1 */
-    if (lv && !RECORDING && crop_x5_w && &lvfix_ext && (lvfix_ext & 7u)) cm_x5_commit();   /* HP1: HDMI / AV pripojene za behu v 1x1 (udalost property / jadro) ⇒ Centre hned
-                       * (Canon OUTPUT_CHANGE reinit pak koherentne: lvfix te2 nativ, x5_act 0); samotny bit 3 (radek te2) az pri dalsim prirozenem reinitu */
+    if (lv && !RECORDING && crop_x5_w && &lvfix_ext && (lvfix_ext & 7u) && !cm_x5h()) cm_x5_commit();   /* HP1: HDMI / AV pripojene za behu v 1x1 (udalost property / jadro) ⇒ Centre hned
+                       * (Canon OUTPUT_CHANGE reinit pak koherentne: lvfix te2 nativ, x5_act 0); samotny bit 3 (radek te2) az pri dalsim prirozenem reinitu.
+                       * FX518 (FX517 [M]: 2K Full → 3.3K 16:9 na HDMI bez restartu LV ⇒ EEKO 70 s se starym platnem, brana 02640870): jen ODMITNUTI (sada na tomto
+                       * vystupu nesmi ⇒ Centre). Overene HDMI se sadou X5H (cm_x5h) ⇒ zmena ceka na restart pri zavreni menu (cm_x5_pend ⇒ cm_lv_apply) jako na LCD. */
     if (cm_exit_ov && gui_menu_shown() && (int)get_ms_clock() - cm_exit_ov > 1000) cm_exit_ov = 0;   /* CM40: menu nezavrel */
     if (!gui_menu_shown() && !cm_exit_ov) cm_menu_applied = 0;   /* menu zavrene (a odchod vyrizen) */
     if (!lv || (!gui_menu_shown() && !RECORDING)) crop_lv_target = crop_preset_index;   /* CM19 (po cm_lv_apply; za REC lvfix nemenit) */
