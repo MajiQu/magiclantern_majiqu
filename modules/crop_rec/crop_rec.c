@@ -2451,6 +2451,7 @@ volatile int crop_x5_a1rec = 0;   /* FX232 R5 (lvfix): a1 bezi i za REC ⇒ okno
 volatile int crop_zm = 0, crop_zm_req = 0, crop_zm_n = 0, crop_zm_t = 0, crop_menu_run = 1, crop_nb_n = 0, crop_zm_done = 0, crop_zm_xreq = 0, crop_zm_xn = 0, crop_zm_xt = 0;   /* FX180: crop_zm_xreq = lupa v 10× (lvfix) ⇒ rovnou 10× → 5× */
 /* FX508: 720p presety (3x3_1X 45p..60p, mv720p) — po zavreni ML menu bez zmeny zadny bounce (cm_720_nb = runtime paka, vychozi 1);
  * citace pro log R10 v lvfix: crop_nb7_n = bounce vynechan, crop_b7_n = bounce proveden */
+extern volatile int kib_menu_hdmi_fit;   /* jadro KIB MF1 (menu.c), 5D3_123.sym */
 volatile int __attribute__((used, section(".data"))) cm_720_nb = 1;
 volatile int crop_nb7_n = 0, crop_b7_n = 0;
 static int cm_is_720p(int p)
@@ -4287,7 +4288,9 @@ static void cm_ov_draw(int full)
     const char * m = (CM_EFF == 2 && cm_play_ovr < 4) ? (cm_p33 == 1 && !cm_play_ovr ? "1080p 16:9 3x3" : "1080p 3:2 3x3") : (cm_play_ovr || cm_mode == 1 || cm_mode == 3) ? m1 : "OFF";   /* CM54: cm_mode 3 = 1x1 (cm_play_ovr 3 = prehravac 1x3 16:9) */
     char t[24]; snprintf(t, sizeof(t), "Applying%s", dt[(get_ms_clock() / 350) & 3]);
     int f1 = FONT(FONT_LARGE, COLOR_WHITE, COLOR_BLACK), f2 = FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK);
-    if (full)
+    const int fit = cm_ov_hdmi() && kib_menu_hdmi_fit;   /* FX511: HDMI 1080 s MF1 ⇒ prekryv stejne jako ML menu x9/8 */
+    if (full || fit)   /* FX511 (user 06.11. FX510: „text Applying 2x, jednou mensi a jednou vetsi“): na HDMI MF1 menu zvetsuje idle buffer x9/8, prekryv kopiroval 1:1
+                        * a tecky psal primo ⇒ dve velikosti; ted na HDMI vzdy cele pres bmp_zoom_hdmi_fit (jedna velikost = jako ML menu) */
     {
         BMP_LOCK(
             bmp_draw_to_idle(1);
@@ -4295,7 +4298,8 @@ static void cm_ov_draw(int full)
             bmp_printf(f1, 360 - bmp_string_width(f1, cm_ov_title) / 2, 170, "%s", cm_ov_title);   /* PX1 */
             bmp_printf(f1, 360 - bmp_string_width(f1, m) / 2, 215, "%s", m);
             bmp_printf(f2, 360 - bmp_string_width(f2, "Applying...") / 2, 275, "%s", t);
-            bmp_idle_copy(1, cm_ov_hdmi());   /* HF2: na HDMI cela BMP 960x540 (jinak okno 720x480 ⇒ obraz kolem prekryvu) */
+            if (fit) bmp_zoom_hdmi_fit(bmp_vram(), bmp_vram_idle(), COLOR_BLACK);   /* FX511: x9/8 = HDMI 150..1770 x 0..1080, boky cerne */
+            else bmp_idle_copy(1, cm_ov_hdmi());   /* HF2: na HDMI cela BMP 960x540 (jinak okno 720x480 ⇒ obraz kolem prekryvu) */
             bmp_draw_to_idle(0);
         )
     }
