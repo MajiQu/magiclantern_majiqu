@@ -952,8 +952,8 @@ static void x0_tick(uint32_t now)   /* rl_task (m0_tick) */
 /* X5H: pojistka (jen HDMI) + radek logu + 1× vypis platna (krok 1 na LCD). rl_task (m0_tick), po vypinaci nic. */
 static void x5h_put(const char *b)
 {
-    if (x5h_logn >= 60u || RECORDING || fx_pwr_ev || !fio_ok()) return;
-    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
+    if (x5h_logn >= 60u || RECORDING || fx_pwr_ev) return;
+    FILE *f = fio_append("ML/LOGS/BOOTFIX.TXT"); if (!f) return;   /* fio_append = fio_ok + DBG_LOG (release bez lvdbg nic) */
     x5h_logn++; FIO_WriteFile(f, (void *)b, strlen(b)); FIO_CloseFile(f);
 }
 static void x5h_tick(uint32_t now)
@@ -995,13 +995,13 @@ static void x5h_tick(uint32_t now)
         x5h_put(b); x5h_logq = 0; lt = now;
     }
     /* X5HC vypis (FX515 [M]: vypis 8 s po sade padl do ZIVE faze pred A1 ON ⇒ neslozeny buffer): Y 1920×1080 aktualniho bufferu (HDMI, nebo HD buffer na LCD s pakou kroku 1)
-     * jen v ustalenem a1 — A po >= 120 snimcich a1 (~5 s), B >= 25 s po A (zivost: pohyb mezi A a B), ML/LOGS/X5HH_<sada>A|B.RAW (+ BMP 960×540 u A na HDMI);
+     * jen v ustalenem a1 — A po >= 120 snimcich a1 (~5 s), B >= 25 s po A (zivost: pohyb mezi A a B), ML/LOGS/X5HH_<sada>_<vyska zaznamu>A|B.RAW (+ BMP X5HB_ 960×540 u A na HDMI), jen s DBG_LOG (release nic);
      * souhrn sloupcu platna do logu (tmave sloupce Y < 4 = mez V radku inst2 [M FX515 od 1280]), pasy mimo platno. Max 8 vypisu (2 MB) za zapnuti. fio_ok, ne za REC, po vypinaci nic (vstup x5h_tick). */
     static uint32_t dkey = 0, dph = 0, dta = 0;
     const int hd = lvfix_out_lcd() != 1;
     const uint32_t key = x5t_w ^ (x5t_rec * 7u);
     if (key != dkey) { dkey = key; dph = 0; dta = 0; }
-    if (x5h_dump < 8u && dph < 2u && (hd ? x5h_hdmi : x5h_cv) && x5h_wr && lv && !LV_PAUSED && !RECORDING && !gui_menu_shown() && lv_dispsize == 5
+    if (DBG(DBG_LOG) && x5h_dump < 8u && dph < 2u && (hd ? x5h_hdmi : x5h_cv) && x5h_wr && lv && !LV_PAUSED && !RECORDING && !gui_menu_shown() && lv_dispsize == 5
         && a1a_st == A1A_ON && e3_done >= 120u && (dph == 0u || now - dta >= 25000u) && fio_ok()) {
         const x5h_t *xh = x5h_find(x5t_w, x5t_rec);
         const uint32_t rw0 = x5t_n ? x5t_rw[0] : 0u, Xc = rw0 ? MEM(rw0 + 0xDCu) : 150u, Yc = rw0 ? MEM(rw0 + 0xE0u) : 0u;
@@ -1011,8 +1011,8 @@ static void x5h_tick(uint32_t now)
         const char *ph = dph ? "B" : "A"; dph++; if (dph == 1u) dta = now | 1u;   /* ML snprintf bez %c */
         const uint32_t Wc = xh->W, Hc = xh->H;
         uint8_t *row = malloc(1920u * 8u + 480u * 4u); uint32_t *cs = row ? (uint32_t *)(row + 1920u * 8u) : 0;   /* cs = soucty Y po 4 sloupcich v radcich platna */
-        char fn[32]; snprintf(fn, sizeof(fn), "ML/LOGS/X5HH_%d%s.RAW", (int)x5t_w, ph);
-        FILE *f = row ? FIO_CreateFile(fn) : 0; uint32_t sl = 0, nl = 0, sr = 0, nr = 0, sp = 0, np = 0;
+        char fn[40]; snprintf(fn, sizeof(fn), "ML/LOGS/X5HH_%d_%d%s.RAW", (int)x5t_w, (int)(x5t_rec & 0xFFFFu), ph);   /* + vyska zaznamu: 2K Full i 3.3K 16:9 = sada 1643 */
+        FILE *f = row ? fio_create(fn) : 0; uint32_t sl = 0, nl = 0, sr = 0, nr = 0, sp = 0, np = 0;
         if (row) for (uint32_t k = 0; k < 480u; k++) cs[k] = 0;
         if (f) { for (uint32_t y = 0; y < 1080u; y += 8u) {
                      for (uint32_t r = 0; r < 8u; r++) { const volatile uint8_t *src = (const volatile uint8_t *)((buf + (y + r) * 3840u + 1u) | 0x40000000u);
@@ -1024,10 +1024,10 @@ static void x5h_tick(uint32_t now)
                          else if (!((y + r) & 7u)) for (uint32_t x = 0; x < 1920u; x += 16u) { sp += d[x]; np++; } }   /* mimo radky platna (nad i pod) */
                      FIO_WriteFile(f, row, 8u * 1920u); }
                  FIO_CloseFile(f); }
-        int fb_ok = 0; char fb[32]; fb[0] = 0;
+        int fb_ok = 0; char fb[40]; fb[0] = 0;
         if (row && hd && dph == 1u) {
-            snprintf(fb, sizeof(fb), "ML/LOGS/X5HB_%dA.RAW", (int)x5t_w);
-            FILE *g = FIO_CreateFile(fb); uint8_t *bv = bmp_vram();
+            snprintf(fb, sizeof(fb), "ML/LOGS/X5HB_%d_%dA.RAW", (int)x5t_w, (int)(x5t_rec & 0xFFFFu));
+            FILE *g = fio_create(fb); uint8_t *bv = bmp_vram();
             if (g && bv) { for (int y = BMP_H_MINUS; y < BMP_H_PLUS; y += 8) {
                                for (int r = 0; r < 8; r++) { const uint8_t *src = bv + BM(BMP_W_MINUS, y + r); for (int x = 0; x < BMP_TOTAL_WIDTH; x++) row[r * BMP_TOTAL_WIDTH + x] = src[x]; }
                                FIO_WriteFile(g, row, 8u * (uint32_t)BMP_TOTAL_WIDTH); }
