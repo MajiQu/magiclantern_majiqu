@@ -439,9 +439,11 @@ static void x5_te2_tick(void)
     if (!RECORDING) want = (&crop_preset_index && (crop_preset_index == 3 || crop_preset_index == 5) && &crop_x5_w_req && x5w_find((uint32_t)crop_x5_w_req)
                             && (lvfix_out_lcd() == 1 || lvfix_x5h_ok((uint32_t)crop_x5_w_req, &crop_x5_rec_req ? (uint32_t)crop_x5_rec_req : 0u))) ? (uint32_t)crop_x5_w_req : 0u;   /* CZ1: + 3.5K (sada 1795); HP1: jen na overenem LCD (jinak radky nativ = Centre); X5H: + overene HDMI 1080 se sadou X5H */
     if (!RECORDING) wrec = (want && &crop_x5_rec_req) ? (uint32_t)crop_x5_rec_req : 0u;   /* FX193: geometrie zaznamu (te2 orez) */
-    /* X5HZ (FX518): samotna zmena zoomu (sada i zaznam stejne) v uz bezicim rezimu ⇒ az pri dalsi zmene sady / zaznamu (ta restart LV prinese); pred vstupem crop_rec
-     * do sady (crop_x5_w != sada ⇒ vstup = init cesty) nebo mimo LV smi hned. Za REC nikdy. */
-    const uint32_t hold = (RECORDING || (want == x5t_w && wrec == x5t_rec && x5t_w && lv && (a1a_st == A1A_ON || (&crop_x5_w && (uint32_t)crop_x5_w == x5t_w)))) ? 1u : 0u;
+    /* X5HZ (FX518/520): samotna zmena zoomu (sada i zaznam stejne) v uz bezicim rezimu ⇒ az pri dalsi zmene sady / zaznamu (ta restart LV prinese); dokud EEKO
+     * aktivni te2 neprevzalo (brana ≠ jeho platno, a1 nebezi — napr. start LV v Centre) nebo mimo LV smi hned (dalsi init cesty cte nove te2). Za REC nikdy. */
+    const x5h_t *cur = (x5t_w && x5t_rec) ? x5h_find(x5t_w, x5t_rec) : 0;   /* FX520: geometrie aktivniho te2 — drzet jen kdyz ho EEKO uz prevzalo (brana = jeho platno) */
+    const uint32_t adopted = (cur && (uint32_t)shamem_read(0xC0F04010u) == ((((uint32_t)cur->H - 1u) << 16) | (2u * cur->W))) ? 1u : 0u;
+    const uint32_t hold = (RECORDING || (want == x5t_w && wrec == x5t_rec && x5t_w && lv && (a1a_st == A1A_ON || adopted))) ? 1u : 0u;
     if (hold && want && (uint32_t)x5z_want() != x5z_act) x5z_hold++;
     const x5h_t *xh = want ? x5h_find_z(want, wrec, hold ? x5z_act : (uint32_t)x5z_want()) : 0;
     uint32_t xw = (xh && (lvfix_out_lcd() != 1 || x5h_cv)) ? 1u : 0u;   /* X5H: na HDMI VZDY (lvfix_x5h_ok zarucil radek), na LCD jen paka kroku 1 */
@@ -526,6 +528,10 @@ static void x5h_ptick(void)
  * s opakovanym ctenim i zapornym offsetem OK. 1× za zapnuti, rl_task (m0_tick): HDMI, LV bezi mimo REC/prehravac/menu, hned po startu LV; po vypinaci nic (pravidlo 1).
  * Hotovy test za bezicim rezimem zoom neozbroji hned (hold v x5_te2_tick) — az pri dalsi zmene sady / zaznamu. Bez fio_malloc / zamku ⇒ zok 3 (X5HC). */
 static void x5h_put(const char *b);   /* radek do BOOTFIX (definice u x5h_tick) */
+static void r5cp_lock_get(void)   /* FX232 zamek kanalu 0x21/0x1D + spojeni 6; FX520: vytvori ho i Z-test (FX519 [M]: zamek az se startem O4 ⇒ Z-test az po 1. zapisu te2) */
+{
+    if (r5_cp && !r5cp_lk) { uint32_t ids[4] = { 0x00000000u + edmac_channel_to_index(R5_WCH), 0x00010000u + edmac_channel_to_index(R5_RCH), 0x00020006u, 0x00030006u }; r5cp_lk = CreateResLockEntry(ids, 4); }
+}
 static void x5z_fill(uint32_t b, uint32_t nr, uint32_t P)
 {
     for (uint32_t y = 0; y < nr; y++) { volatile uint32_t *v = (volatile uint32_t *)((b + y * P) | 0x40000000u); for (uint32_t i = 0; i < P / 4u; i++) v[i] = 0xA5000000u ^ (y << 12) ^ i; }
@@ -544,8 +550,10 @@ static uint32_t x5z_check(uint32_t b, uint32_t P, uint32_t W, uint32_t rb0, uint
 }
 static void x5z_ztest(void)
 {
-    if (x5z_zok || !x5hz_on || fx_pwr_ev || !r5_cp || !r5cp_lk || !lv || LV_PAUSED || RECORDING || gui_menu_shown() || lvfix_out_lcd() == 1
-        || x5cp_busy || pa_x5) return;   /* FX518: hned po startu LV (pred 1. zapisem te2 sady); i za O4: zamek r5cp_lk serializuje s kopii snimku (< 1 ms) */
+    if (x5z_zok || !x5hz_on || fx_pwr_ev || !r5_cp || !lv || LV_PAUSED || RECORDING || gui_menu_shown() || lvfix_out_lcd() == 1
+        || x5cp_busy || pa_x5) return;
+    r5cp_lock_get();
+    if (!r5cp_lk) return;   /* FX518: hned po startu LV (pred 1. zapisem te2 sady); i za O4: zamek r5cp_lk serializuje s kopii snimku (< 1 ms) */
     uint32_t res = 0, tz = 0;
     for (uint32_t g = 0; g < 2u; g++) {
         const uint32_t W = g ? 3584u : 3264u, P = 2u * W, p = g ? 4u : 2u, q = g ? 9u : 5u, Y0 = 2u, CH = 4u, RB0 = 6u;   /* R zdroj r. 8..11, vystup r. 2..2+H−1, presun L pod nej */
@@ -1060,7 +1068,7 @@ static void x0_tick(uint32_t now)   /* rl_task (m0_tick) */
 /* X5H: pojistka (jen HDMI) + radek logu + 1× vypis platna (krok 1 na LCD). rl_task (m0_tick), po vypinaci nic. */
 static void x5h_put(const char *b)
 {
-    if (x5h_logn >= 60u || RECORDING || fx_pwr_ev) return;
+    if (x5h_logn >= 150u || RECORDING || fx_pwr_ev) return;   /* FX520: 150 (FX519 [M]: 60 radku = ~5 min ⇒ radky vypisu se ztratily) */
     FILE *f = fio_append("ML/LOGS/BOOTFIX.TXT"); if (!f) return;   /* fio_append = fio_ok + DBG_LOG (release bez lvdbg nic) */
     x5h_logn++; FIO_WriteFile(f, (void *)b, strlen(b)); FIO_CloseFile(f);
 }
@@ -1184,7 +1192,7 @@ static void m0_tick(uint32_t now)   /* rl_task 10×/s */
     if (!x5k_sem && (x5_wm == 3283u || x5_wm == 3284u)) x5k_need();   /* X5AT: odlozeny kick i pri rucni volbe */
     if ((x5_wm == 3273u || x5_wm == 1636u || x5_o4(x5_wm)) && !x5cp_alive) {   /* CZ3: + 1799 */   /* FX185: + O4 */   /* X5T10 + FX172: uloha az pri pouziti (3273 / a1T 1636) */
         if (!x5cp_sem) { x5cp_done = create_named_semaphore("lvfix_x5cd", 0); x5cp_sem = create_named_semaphore("lvfix_x5cp", 0); }
-        if (r5_cp && !r5cp_lk) { uint32_t ids[4] = { 0x00000000u + edmac_channel_to_index(R5_WCH), 0x00010000u + edmac_channel_to_index(R5_RCH), 0x00020006u, 0x00030006u }; r5cp_lk = CreateResLockEntry(ids, 4); }   /* FX232: zamek kanalu 0x21/0x1D + spojeni 6 (jako ML memcpy, jine kanaly) */
+        r5cp_lock_get();   /* FX232: zamek kanalu 0x21/0x1D + spojeni 6 (jako ML memcpy, jine kanaly) */
         if (x5cp_sem && x5cp_done) { x5cp_quit = 0; x5cp_busy = 0; x5cp_alive = 1; kp_cur = kp_want; task_create("lvfix_x5cp", (int)kp_cur, 0x1000, x5cp_task, 0); }   /* FX254: priorita podle ramene sezeni */
     }
     if (x5cp_alive && x5_wm != 3273u && x5_wm != 1636u && !x5_o4(x5_wm)) {   /* FX172: mimo rezim ≥ 2 s a bez rozpracovane kopie ⇒ uloha skonci (slot zpet); rl_task po vypinaci sem nejde */
