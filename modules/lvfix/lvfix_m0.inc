@@ -387,6 +387,7 @@ static void x5_te2_tick(void)
     if (RECORDING) xw = x5h_wr;   /* za REC sada klipu beze zmeny */
     if (want == x5t_w && wrec == x5t_rec && xw == x5h_wr) return;
     if (x5t_w) {   /* navrat (okno histogramu vrati x5_hist_tick) */
+        x5hb_H = 0;   /* X5H-B: hak develop jobu odzbrojit PRED obnovou te2 */
         for (uint32_t i = 0; i < x5t_n; i++) for (int k = 0; k < X5T_NO; k++) te2_w(x5t_rw[i] + x5t_off[k], x5t_sv[i][k]);
         x5t_n = 0; x5t_w = 0; x5t_rest++; x5h_wr = 0;   /* X5H: navrat vratil i pomery platna (+0x48..+0x54 v x5t_off) */
         x5t_out = 0; x5t_rec = 0;   /* FX193 */
@@ -428,6 +429,8 @@ static void x5_te2_tick(void)
     x5t_w = want; x5t_rec = wrec; x5t_set++;
     x5h_set++;   /* okno histogramu nastavi x5_hist_tick (hned i kazdy dalsi tik) */
     x5h_wr = xw; if (xw) { x5h_wn++; x5h_set_t = (uint32_t)get_ms_clock() | 1u; } x5h_logq = 1;   /* X5H */
+    if (xw && xh && lvfix_out_lcd() != 1 && x5t_out) { x5hb_W = xh->W; x5hb_y1 = x5t_out - 1u; x5hb_H = xh->H; }   /* X5H-B: jen HDMI; H naposled = ozbrojeni */
+    else x5hb_H = 0;
 }
 static void x5t0_sed(uint32_t *regs)   /* sed_hook */
 {
@@ -933,14 +936,18 @@ static void x5h_tick(uint32_t now)
         const x5h_t *xh = x5t_w ? x5h_find(x5t_w, x5t_rec) : 0;
         const uint32_t rw = x5t_n ? x5t_rw[0] : 0u, c = MEM(0x2D30Cu);
         const int cok = c >= 0x1000u && c < 0x20000000u && !(c & 3u);
-        char b[400]; int n = snprintf(b, sizeof(b), "t=%d X5H %s | paky lcd %d hdmi %d | overeno HDMI %d lvfix_x5h %d trip %d | sada %d zaznam %dx%d radek X5H %d | zapsano %d (n %d) i2 %d/%d %d/%d rb %d %d %d %d | out_lcd %d mi %x out %d | C0F04008 %x",
+        static char b[512]; int n = snprintf(b, sizeof(b), "t=%d X5H %s | paky lcd %d hdmi %d | overeno HDMI %d lvfix_x5h %d trip %d | sada %d zaznam %dx%d radek X5H %d | zapsano %d (n %d) i2 %d/%d %d/%d rb %d %d %d %d | out_lcd %d mi %x out %d | C0F04008 %x",
             (int)now, x5h_logq == 2 ? "POJISTKA (platno stoji) ⇒ X5H VYP, zpet x1" : x5h_logq ? "zmena" : "trva", x5h_cv, x5h_hdmi, x5h_hdmi_ver(), (int)lvfix_x5h, (int)x5h_trip,
             (int)x5t_w, (int)(x5t_rec >> 16), (int)(x5t_rec & 0xFFFFu), xh ? 1 : 0, (int)x5h_wr, (int)x5h_wn, xh ? xh->hn : 0, xh ? xh->hd : 0, xh ? xh->vn : 0, xh ? xh->vd : 0,
             rw ? (int)MEM(rw + 0x48u) : -1, rw ? (int)MEM(rw + 0x4Cu) : -1, rw ? (int)MEM(rw + 0x50u) : -1, rw ? (int)MEM(rw + 0x54u) : -1,
             lvfix_out_lcd(), (unsigned)hp_mi, (int)x5t_out, (unsigned)e0r);
         if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
-        n += snprintf(b + n, sizeof(b) - n, " | platno %dx%d konec y0 +%d (buf %x) | okno %d,%d,%d,%d\n", xh ? xh->W : 0, xh ? xh->H : 0, xh ? (int)xh->end0 : 0, xh ? (unsigned)(e0r - xh->end0) : 0u,
+        n += snprintf(b + n, sizeof(b) - n, " | platno %dx%d konec y0 +%d (buf %x) | okno %d,%d,%d,%d",
+                      xh ? xh->W : 0, xh ? xh->H : 0, xh ? (int)xh->end0 : 0, xh ? (unsigned)(e0r - xh->end0) : 0u,
                       cok ? (int)MEM(c + 0xA0u) : -1, cok ? (int)MEM(c + 0xA4u) : -1, cok ? (int)MEM(c + 0xA8u) : -1, cok ? (int)MEM(c + 0xACu) : -1);
+        if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
+        n += snprintf(b + n, sizeof(b) - n, " | X5HB H %d jobu %d oprav %d pre %x maska %x hak %d ds %d\n", (int)x5hb_H, (int)x5hb_jn, (int)x5hb_fix, (unsigned)x5hb_pre,
+                      (unsigned)*(volatile uint32_t *)(0x01E80548u | 0x40000000u), (int)x5j_ret, (int)lv_dispsize);   /* FX512: H-hist (maska 0x80) vs H-trans (0) */
         x5h_put(b); x5h_logq = 0; lt = now;
     }
     /* krok 1 (LCD): vypis Y platna z HD bufferu 0x0B152000 (1620 × H B, ML/LOGS/X5H_<sada>.RAW) 1× za sadu, max 3 za zapnuti — obraz LCD ×2,25? (V zvetseni po H [Q1]) */

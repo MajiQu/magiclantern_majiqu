@@ -3361,6 +3361,26 @@ static void x5at_tick(void)   /* rl_task (m0_tick) */
     x5at_suite = (crop_x5_autotest == 2) ? 2u : 1u; crop_x5_autotest = 0; x5at_busy = 1;
     task_create("lvfix_x5at", 0x1e, 0x1000, x5at_task, 0);
 }
+/* X5H-B (FX512, memory research_2026_11_06_x5h_hdmi/SYNTEZA.md): FX510 [M] na HDMI v x5 (mi 3050000 = (5,0)) platno X5H vzniklo (C0F04008 0x0B3CF6D4) a STALO ⇒ pojistka;
+ * hypoteza H-hist: okno histogramu Canonu {0,0,1620,1080} mimo platno X5H, lvfix ho opravuje jen tickem rl_task (zavod). Tady synchronne v haku develop jobu FF34310C
+ * (po zapisu okna Canonem v ssdevInit, pred kopii okna do zpravy snimku [R]): jen RAM ctx MEM(0x2D30C)+0xA0, poradi h → w → y0 → x0 (kazdy mezistav uvnitr [E 56/56]).
+ * Ozbrojeno jen X5H na HDMI (x5hb_H != 0, nastavuje x5_te2_tick), radek EEKO (5,0). Zadne cekani ani MMIO (pravidla 4/5). */
+static volatile uint32_t x5hb_W = 0, x5hb_H = 0, x5hb_y1 = 0, x5hb_jn = 0, x5hb_fix = 0, x5hb_pre = 0;
+static void x5hb_job(void)
+{
+    const uint32_t H = x5hb_H;
+    if (!H) return;
+    if (*(volatile uint32_t *)((0x01E8053Cu + 0x10u) | 0x40000000u) != 5u || *(volatile uint32_t *)((0x01E8053Cu + 0x14u) | 0x40000000u) != 0u) return;
+    const uint32_t c = MEM(0x2D30Cu);
+    if (c < 0x1000u || c >= 0x20000000u || (c & 3u)) return;
+    volatile uint32_t *hw = (volatile uint32_t *)(c + 0xA0u);
+    x5hb_jn++;
+    if (hw[0] + hw[2] > x5hb_W || hw[1] + hw[3] > H) {
+        x5hb_pre = (hw[2] << 16) | (hw[3] & 0xFFFFu);
+        const int o = cli(); hw[3] = x5hb_y1; hw[2] = 720u; hw[1] = 0u; hw[0] = 0u; sei(o);
+        x5hb_fix++;
+    }
+}
 static void x5_job_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
 {
     (void)stack; (void)pc;
@@ -3394,7 +3414,7 @@ static void x5_job_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
     x5j_j0 = job[0]; x5j_j6 = job[6];
     if (regs[0] >= 0x1000u && !(regs[0] & 3u)) x5j_h85 = MEM(regs[0] + 0x85u * 4u);
 }
-static void x5_job_hook_w(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; x5_job_hook(regs, stack, pc); }
+static void x5_job_hook_w(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; x5hb_job(); x5_job_hook(regs, stack, pc); }   /* X5H-B: okno pred puvodnim hakem */
 
 static volatile int      sslt_ret     = -1;
 static volatile uint32_t sslt_hits    = 0;
