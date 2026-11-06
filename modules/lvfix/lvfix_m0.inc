@@ -956,9 +956,31 @@ static void x5h_tick(uint32_t now)
     }
     /* krok 1 (LCD): vypis Y platna z HD bufferu 0x0B152000 (1620 × H B, ML/LOGS/X5H_<sada>.RAW) 1× za sadu, max 3 za zapnuti — obraz LCD ×2,25? (V zvetseni po H [Q1]) */
     static uint32_t dkey = 0;
-    if (x5h_dump < 3u && dkey != (x5t_w ^ x5t_rec) && x5h_cv && x5h_wr && lvfix_out_lcd() == 1 && lv && !LV_PAUSED && !RECORDING && !gui_menu_shown() && lv_dispsize == 5 && now - x5h_set_t > 8000u && fio_ok()) {
+    const int hd = lvfix_out_lcd() != 1;   /* FX515: na HDMI vypis cele obrazovky Y 1920×1080 + BMP 960×540 (user FX514: „vpravo overlay rolety“ ⇒ YUV nebo BMP?) */
+    if (x5h_dump < 3u && dkey != (x5t_w ^ x5t_rec) && (hd ? x5h_hdmi : x5h_cv) && x5h_wr && lv && !LV_PAUSED && !RECORDING && !gui_menu_shown() && lv_dispsize == 5 && now - x5h_set_t > 8000u && fio_ok()) {
         const x5h_t *xh = x5h_find(x5t_w, x5t_rec);
         const uint32_t buf = xh ? e0r - xh->end0 : 0u;
+        if (hd) {   /* baze HDMI bufferu = konec EDMAC0 − konec sady (jen v klidu mezi snimky: zarovnani 2 KB) */
+            if (!xh || (buf & 0x7FFu) || buf < 0x08000000u || buf + 1920u * 1080u * 2u > 0x20000000u) return;   /* zkusit dalsi tik */
+            x5h_dump++; dkey = x5t_w ^ x5t_rec;
+            char fn[32]; snprintf(fn, sizeof(fn), "ML/LOGS/X5HH_%d.RAW", (int)x5t_w);
+            uint8_t *row = malloc(1920u * 8u); FILE *f = row ? FIO_CreateFile(fn) : 0;
+            if (f) { for (uint32_t y = 0; y < 1080u; y += 8u) {
+                         for (uint32_t r = 0; r < 8u; r++) { const volatile uint8_t *src = (const volatile uint8_t *)((buf + (y + r) * 3840u + 1u) | 0x40000000u);
+                             for (uint32_t x = 0; x < 1920u; x++) row[r * 1920u + x] = src[2u * x]; }
+                         FIO_WriteFile(f, row, 8u * 1920u); }
+                     FIO_CloseFile(f); }
+            char fb[32]; snprintf(fb, sizeof(fb), "ML/LOGS/X5HB_%d.RAW", (int)x5t_w);
+            FILE *g = row ? FIO_CreateFile(fb) : 0; uint8_t *bv = bmp_vram();
+            if (g && bv) { for (int y = BMP_H_MINUS; y < BMP_H_PLUS; y += 8) {
+                               for (int r = 0; r < 8; r++) { const uint8_t *src = bv + BM(BMP_W_MINUS, y + r); for (int x = 0; x < BMP_TOTAL_WIDTH; x++) row[r * BMP_TOTAL_WIDTH + x] = src[x]; }
+                               FIO_WriteFile(g, row, 8u * (uint32_t)BMP_TOTAL_WIDTH); } }
+            if (g) FIO_CloseFile(g);
+            if (row) free(row);
+            char b[200]; snprintf(b, sizeof(b), "t=%d X5H vypis HDMI: %s Y 1920x1080 z %x + %s BMP %dx%d (sada %d platno %dx%d)\n", (int)now, f ? fn : "NEJDE", (unsigned)buf, g ? fb : "NEJDE",
+                                  (int)BMP_TOTAL_WIDTH, (int)BMP_TOTAL_HEIGHT, (int)x5t_w, (int)xh->W, (int)xh->H); x5h_put(b);
+            return;
+        }
         x5h_dump++; dkey = x5t_w ^ x5t_rec;
         char fn[32]; snprintf(fn, sizeof(fn), "ML/LOGS/X5H_%d.RAW", (int)x5t_w);
         if (xh && buf == 0x0B152000u) {

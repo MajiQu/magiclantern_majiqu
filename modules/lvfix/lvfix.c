@@ -15752,7 +15752,8 @@ static void h2b_tick(void)   /* HV1/HV3: cerne pasy mimo obdelnik platna (popis 
      * Canon zapsal nativni obraz i do pasu, po navratu klic stejny ⇒ pasy se neprekreslily]): kazdy neusazeny stav zneplatni klic ⇒ po navratu pasy znovu. */
     const int nh = hfrh_ylive && !RECORDING && lv_dispsize == 1 && hdmi_code >= 5 && i == TE2_LCD_I && j == 0u;   /* HFR60-H: platno (1,0) v nativu (y usazene po brane) */
     /* FX513 X5H-B (user 06.11. FX512: „dole blika 5x zoom s bilym sumem“): platno (5,0) 1620×H nahore, pod nim stary obsah rotujicich HDMI bufferu ⇒ pasy cerne (vypln 0) */
-    const uint32_t x5h_h = (x5hb_H && !RECORDING && lv && !LV_PAUSED && lv_dispsize == 5 && hdmi_code >= 5 && i == 5u && j == 0u
+    /* FX515: bez podminky radku (i,j) — FX514 [M] v ustalenem a1 hlasi EEKO (1,0) (mi 3010000), platno je pritom X5H (brana 02A70CA8, konec +2 610 900) ⇒ klic = brana sady */
+    const uint32_t x5h_h = (x5hb_H && !RECORDING && lv && !LV_PAUSED && lv_dispsize == 5 && hdmi_code >= 5
                             && (uint32_t)shamem_read(0xC0F04010u) == (((x5hb_H - 1u) << 16) | (x5hb_W * 2u))) ? x5hb_H : 0u;   /* jen ustalena brana sady */
     if (!nh && !x5h_h && (!lvfix_h2 || h2_n != H2_NROW || !pset_armed || !lv || LV_PAUSED || RECORDING || lv_dispsize != 1 || hdmi_code < 5 || i != TE2_LCD_I || j > 1u)) { h2b_n = 0; h2b_key = 0xFFFFFFFFu; return; }
     const uint32_t rw = x5h_h ? ((TE2R_BASE + 5u * 0x488u) | 0x40000000u) : ((TE2R_BASE + TE2_LCD_I * 0x488u + j * 0xE8u) | 0x40000000u);
