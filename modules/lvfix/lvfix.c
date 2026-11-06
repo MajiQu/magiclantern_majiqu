@@ -8856,7 +8856,7 @@ static void c169_off(void)   /* patch pryc (FX40 duvod 7) ⇒ orez te2 zpet ⇒ 
 #define C169H_SHIFT (96u * 3808u)   /* T0: posun vstupu = 96 r. × roztec 1904 px (0x59400 B, zarovnani 32 B) */
 #define C169H_GATE  0x04370F00u     /* C0F04010 platna 1920×1080 (na (1,0) jen cilova sada; nativ 04370CA8 [M]) */
 #define C169H_NW    7
-static volatile int __attribute__((used, section(".data"))) c169h_cfg = 0;   /* paka (debug kit „3x3 16:9 on HDMI“): 0 VYP (= FX505), 1 T0, 2 T3 test; neuklada se */
+static volatile int __attribute__((used, section(".data"))) c169h_cfg = 1;   /* paka (debug kit „3x3 16:9 on HDMI“): 0 VYP (= FX505), 1 T0, 2 T3 test; neuklada se; FX524: vychozi 1 (overeno FX507/509 [M]; drive po kazdem zapnuti 3x3 16:9 na HDMI = cely 3:2 — research_2026_11_07_hdmi_rest K1) */
 volatile uint32_t lvfix_c169h = 0;   /* export (lvplay): 1 T0 / 2 T3 = sada (1,0) zapsana a vlastnena ⇒ obraz HDMI = pas 16:9 pres celou obrazovku; 0 = nativ */
 static volatile uint32_t c169h_own = 0, c169h_live = 0, c169h_livn = 0, c169h_dis = 0, c169h_wt0 = 0, c169h_nb = 0, c169h_logn = 0;
 static volatile uint32_t c169h_seen = 0, c169h_sub = 0, c169h_rb = 0, c169h_miss = 0, c169h_bad = 0, c169h_rest = 0, c169h_hookf = 0, c169h_bn = 0;

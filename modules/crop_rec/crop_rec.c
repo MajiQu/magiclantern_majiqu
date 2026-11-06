@@ -1610,7 +1610,7 @@ int crop_mood_pushdec(void) { return cm_pdec; }   /* export (weak) pro KONFIG lv
  * HV4 (05.11.2026, memory research_2026_11_05_hdmi_fit/R7_HDMI_PLNA_SIRKA.md): 2 Fill width = jako Same as LCD, ale orezy 1x3 (16:9, 2.39/2.35, 2.20, 2:1, UHD,
  * 25p) pres celou sirku HDMI 1920 (inst1 zmensi V a zvetsi H, okno 1920); Native ↔ 1/2 jen bez pripravy (restart), 1 ↔ 2 za behu (HV5: lvfix ctl_apply
  * prepise radek (1,0) v bezpecnem poradi, EEKO ho vezme pri bounce po zavreni menu). */
-static CONFIG_INT("crop.hdmi2", cm_hdmi2, 0);
+static CONFIG_INT("crop.hdmi2", cm_hdmi2, 2);   /* FX524: vychozi Fill width (dosud 0 Native ⇒ na ciste instalaci 1x3 na HDMI nedesqueezovane; research_2026_11_07_hdmi_rest K1) */
 int crop_mood_hdmi2(void) { return cm_hdmi2; }   /* export (weak) pro lvfix */
 static inline uint32_t push_dec(int base) { int v = base - cm_pdec; return 0x01010101u * (uint32_t)(v < 0 ? 0 : v); }
 static inline uint32_t reg_override_bits(uint32_t reg, uint32_t old_val)
@@ -3277,7 +3277,8 @@ static void cm_sync(void)
         const int pov = cm_play_ovr == 4 && !cm_play_cfg, fr = pov ? 3 : cm_fr, p35 = pov ? 3 : cm_35p, xo = cm_x5w_ovr && !pov, zm = crop_zm && !pov;   /* P5: prepis = Full, bez testu sirky a lupy */
         if (pw == 1635 && fr) pw = (fr == 4) ? 0 : (fr == 2) ? 1637 : (fr == 3) ? 1643 : 1639;   /* FX237: 3 = Full REC (K5 1643) */   /* FX300: 4 = Centre = nativni x5 stred (jako 3.5K Centre) */
         if (pw == 1795) pw = (p35 == 3) ? 1803 : (p35 == 2) ? 1799 : p35 ? 1795 : 0;   /* CZ1/CZ3: 3.5K Centre = nativni stred (jako FX191), Fast 1795, Full 1799; FX244: Full REC 1803 */
-        if (pw == 1641 && (pov || !cm_2kp)) pw = 1643;   /* FX299: 2K Full = K5 (nahled za REC); prehravac vzdy K5 */
+        if (pw == 1641 && (pov || !cm_2kp || (&lvfix_ext && lvfix_ext))) pw = 1643;   /* FX299: 2K Full = K5 (nahled za REC); prehravac vzdy K5; FX524: na HDMI vzdy K5 (1641 = V 27/32 na radcich 1620
+                       * ⇒ zaluzie od sl. 1280 jako FX518 [M]; 2K Full se zoomem X5HZ 1620×918) — bypass 1920×1080 = research_2026_11_07_hdmi_rest K2 (neovereno) */
         if (pw == 1643 && crop_k9 && !pov && CM_P11.w == 3264 && CM_P11.h == 1836) pw = 1649;   /* FX311 K9: 3.3K 16:9 Full = lehci sada (RD krok 9) — nahled za REC plynulejsi; prehravac (pov) dal K5 (kvalita) */
         crop_cm_2kp_v = cm_2kp;
         crop_x5_w_req = CM_11 ? (xo ? wt : (zm ? 0 : pw ? pw : wt)) : 0;   /* P5: + prepis 1x1 */
