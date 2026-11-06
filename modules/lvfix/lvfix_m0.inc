@@ -222,8 +222,8 @@ static void x5_ssd_hook(uint32_t *regs)   /* ssd_hook (init LV, vzacne). X5T0: s
 }
 /* X5T1 te2 radky x5 + okno histogramu: zapis HNED pri volbe v menu (EEKO radek prebira az pri initu), navrat pri nativ / mimo 3.3K. */
 #define X5T_N 6
-#define X5T_NO 18   /* X5L1g: + V vstup/orez +0x08/+0x0C/+0x2C (L1 vystup 376 r.); FX193: + orez x0/y0 +0x20/+0x24 */
-static const uint8_t x5t_off[X5T_NO] = { 0x00, 0x04, 0x08, 0x0C, 0x28, 0x2C, 0x30, 0x34, 0x38, 0x3C, 0x40, 0x44, 0x48, 0x4C, 0x50, 0x54, 0x20, 0x24 };
+#define X5T_NO 20   /* X5L1g: + V vstup/orez +0x08/+0x0C/+0x2C (L1 vystup 376 r.); FX193: + orez x0/y0 +0x20/+0x24; X5HC: + y/x platna +0xE0/+0xDC NA ZACATKU (navrat y 0, x 150 pred pomery — R3) */
+static const uint8_t x5t_off[X5T_NO] = { 0xE0, 0xDC, 0x00, 0x04, 0x08, 0x0C, 0x28, 0x2C, 0x30, 0x34, 0x38, 0x3C, 0x40, 0x44, 0x48, 0x4C, 0x50, 0x54, 0x20, 0x24 };
 static uint32_t x5t_rw[X5T_N], x5t_sv[X5T_N][X5T_NO];
 static volatile uint32_t x5t_n = 0, x5t_set = 0, x5t_rest = 0, x5h_have = 0, x5h_orig[4], x5h_set = 0, x5h_bad = 0;
 static volatile uint32_t x5h_ctx = 0, x5h_fix = 0;
@@ -339,31 +339,45 @@ static void x5bb_tick(uint32_t now)
  * ⇒ okno histogramu Canonu {0,84,1620,911} i lvfix {0,0,720,out−1} lezi MIMO platno (19/20 sad [E]) = pravdepodobna pricina zamrzu TEST_V10 D
  * (hypoteza; mechanismus = FX485–488 [M]). X5H-A: jen pomery inst2 platna (+0x48..+0x54), topologie 0 beze zmeny ⇒ platno 1620 × out·9/4 (= obraz LCD ×2,25),
  * LCD vetev bit-identicka, per-snimek 79 zapisu adresne shodnych, okno histogramu uvnitr, EDMAC0 v ramci [E 20/20, kalibrace K0 = kamera bajtove].
- * Jen sady s V zvetsenim <= 45/16 (Canon max, x10): K9 1649 / 2.5K / 2K Full na HDMI zustavaji Centre (crop_rec 3.3K 16:9 Full na HDMI ⇒ K5 1643).
+ * Jen sady s V zvetsenim <= 45/16 (Canon max, x10): K9 1649 na HDMI ⇒ K5 1643 (crop_rec); X5HC: 2.5K / 2K Full / 2K 3:2 nove s mensim platnem (W 1280 / V strop 45/16).
  * Paky (Debug → 1x3 debug, neukladaji se ⇒ po restartu fotaku VYP): x5h_cv = KROK 1 na LCD (platno do HD bufferu 0x0B152000, displej LCD beze zmeny),
- * x5h_hdmi = KROK 2–4 na HDMI 1080 (crop_rec lvfix_x5h_ok ⇒ sada misto Centre; lvplay lvfix_x5h ⇒ prehravac 1x1). y = 0 (vystredeni = dalsi krok, R3 invariant). */
-typedef struct { uint16_t set, w, h; uint8_t hn, hd, vn, vd; uint16_t W, H; uint32_t end0; } x5h_t;   /* end0 = konec EDMAC0 − buffer pri y 0 [E] */
-static const x5h_t x5h_tab[] = {   /* X5H_emu_platno.json „A“ (ok, lcd_same, V <= 45/16) — generovano, needitovat rucne */
-    { 1643, 3264, 1836,  68, 137,  57,  23, 1620,  902, 3463380u },   /* 3.3K 16:9 K5 (prehravac) (V ×2.48) */
-    { 1643, 3264, 1366,  68, 137,  72,  29, 1620,  680, 2610900u },   /* 3.3K 2.39 (V ×2.48) */
-    { 1643, 3264, 1388,  68, 137,  52,  21, 1620,  688, 2641620u },   /* 3.3K 2.35 (V ×2.48) */
-    { 1643, 3072, 1728,  48,  91,  79,  30, 1620,  911, 3497940u },   /* 3K 16:9 (V ×2.63) */
-    { 1643, 3072, 1286,  48,  91,  29,  11, 1620,  680, 2610900u },   /* 3K 2.39 (V ×2.64) */
-    { 1643, 3072, 1308,  48,  91,  66,  25, 1620,  691, 2653140u },   /* 3K 2.35 (V ×2.64) */
-    { 1643, 2880, 1620,   9,  16,  45,  16, 1620,  916, 3517140u },   /* 2.8K 16:9 (V ×2.81) */
-    { 1643, 2880, 1206,   9,  16,  45,  16, 1620,  680, 2610900u },   /* 2.8K 2.39 (V ×2.81) */
-    { 1643, 2880, 1226,   9,  16,  45,  16, 1620,  691, 2653140u },   /* 2.8K 2.35 (V ×2.81) */
-    { 1641, 1920, 1080,  27,  32,  27,  32, 1620,  911, 3497940u },   /* 2K 1:1 (V ×0.84) */
-    { 1803, 3520, 1472,  29,  63,   9,   4, 1620,  666, 2557140u },   /* 3.5K 2.39 Full (V ×2.25) */
-    { 1803, 3520, 1498,  29,  63,   9,   4, 1620,  675, 2591700u },   /* 3.5K 2.35 Full (V ×2.25) */
-    { 1639, 3264, 1366,  68, 137,   3,   2, 1620,  684, 2626260u },   /* 3.3K 2.39 Full(old) O4 (V ×1.50) */
-    { 1799, 3520, 1472,  29,  63,  40,  29, 1620,  675, 2591700u },   /* 3.5K 2.39 Full(old) (V ×1.38) */
+ * x5h_hdmi = KROK 2–4 na HDMI 1080 (crop_rec lvfix_x5h_ok ⇒ sada misto Centre; lvplay lvfix_x5h ⇒ prehravac 1x1). X5HC: vystredeni po brane (x5h_ptick, paka x5hc_pos). */
+/* X5HC (FX516, memory research_2026_11_06_x5h_hdmi/PORT_LCD_SYNTEZA.md): FX514 foto + FX515 2 vypisy [M] — platno X5H-A 1620 px je TMAVE od sloupce 1280 (HDMI x 1430,
+ * Y ~1,6, presne 1279/1280) v ustalenem a1 i v prechodu. Pricina [M + E + R]: topologie 0 v x5 ⇒ inst2 bere orez 3264 px, H ZMENSI (H pred V, var 0) a V ZVETSUJE
+ * na radcich sirky platna; V stupen inst2 pri zvetseni zpracuje jen 1280 px radku (Canon sam zvetsuje V jen na radcich <= 1152 [E nativ (5,0)], zmensuje do ~1792 [M R11]).
+ * Slozeni L/R (O4 kopie x5cp) na HDMI bezi a platno cte TENTYZ slozeny buffer jako LCD (1 cteci kanal [E]) — „roleta 810..1279“ ve vypisech FX515 = ziva faze PRED
+ * A1 ON (vypis 4 s pred a1, buffer jeste neslozeny) ❌ hypoteza „HDMI vidi jen 1 dlazdici“. Oprava: platno = obraz LCD × 16/9 s W <= 1280 (V <= 45/16 ⇒ mensi W),
+ * sady s V zmensenim (2K 1:1) beze zmeny 1620. Umisteni = stred (x5h_ptick: te2 +0xDC/+0xE0 az kdyz EEKO bezi s platnem X5HC — brana C0F04010, R3 jako h2y_tick). [E 19/19] */
+typedef struct { uint16_t set, w, h, hn, hd, vn, vd, W, H, x, y; } x5h_t;   /* X5HC: + cil umisteni platna x/y (stred; zapis az po brane, x5h_ptick) */
+static const x5h_t x5h_tab[] = {
+    /* X5HC (06.11. noc, /ml_5d/analysis_x5hc/x5hc_emu.py): V zvetseni jen na radcich <= 1280 px [M FX515/FX514], V <= 45/16; x/y = stred, zapis az po brane C0F04010 (R3) — generovano, needitovat rucne */
+    { 1643, 3264, 1836,  20,  51,  49,  25, 1280,  713, 320, 183 },   /* 3.3K 16:9 K5 (Full na HDMI, prehravac) (W 1280, V x1.96, konec +3440000) */
+    { 1643, 3264, 1366,  20,  51,  49,  25, 1280,  537, 320, 271 },   /* 3.3K 2.39 (W 1280, V x1.96, konec +3102080) */
+    { 1643, 3264, 1388,  20,  51,  47,  24, 1280,  544, 320, 268 },   /* 3.3K 2.35 (W 1280, V x1.96, konec +3117440) */
+    { 1643, 3072, 1728,   5,  12,  25,  12, 1280,  720, 320, 180 },   /* 3K 16:9 (W 1280, V x2.08, konec +3455360) */
+    { 1643, 3072, 1286,   5,  12,  25,  12, 1280,  537, 320, 271 },   /* 3K 2.39 (W 1280, V x2.08, konec +3102080) */
+    { 1643, 3072, 1308,   5,  12,  48,  23, 1280,  546, 320, 267 },   /* 3K 2.35 (W 1280, V x2.09, konec +3121280) */
+    { 1643, 2880, 1620,   4,   9,  20,   9, 1280,  724, 320, 178 },   /* 2.8K 16:9 (W 1280, V x2.22, konec +3463040) */
+    { 1643, 2880, 1206,   4,   9,  20,   9, 1280,  537, 320, 271 },   /* 2.8K 2.39 (W 1280, V x2.22, konec +3102080) */
+    { 1643, 2880, 1226,   4,   9,  20,   9, 1280,  546, 320, 267 },   /* 2.8K 2.35 (W 1280, V x2.22, konec +3121280) */
+    { 1643, 2560, 1440, 214, 427,   5,   2, 1280,  725, 320, 177 },   /* 2.5K 16:9 (W 1280, V x2.50, konec +3463040) */
+    { 1643, 2560, 1072, 214, 427,   5,   2, 1280,  540, 320, 270 },   /* 2.5K 2.39 (W 1280, V x2.50, konec +3109760) */
+    { 1643, 2560, 1090, 214, 427, 138,  55, 1280,  546, 320, 267 },   /* 2.5K 2.35 (W 1280, V x2.51, konec +3121280) */
+    { 1643, 1920, 1080,   9,  16,  45,  16, 1080,  613, 420, 233 },   /* 2K 16:9 Full (V 45/16 strop, V x2.81, konec +3247800) */
+    { 1643, 1920, 1280,   9,  16,  45,  16, 1080,  720, 420, 180 },   /* 2K 3:2 (V 45/16 strop, V x2.81, konec +3455160) */
+    { 1641, 1920, 1080,  27,  32,  27,  32, 1620,  911, 150,  84 },   /* 2K 16:9 1:1 (V<=1 (1620), V x0.84, konec +3820500) */
+    { 1803, 3520, 1472,   4,  11,  16,   9, 1280,  526, 320, 277 },   /* 3.5K 2.39 Full (W 1280, V x1.78, konec +3082880) */
+    { 1803, 3520, 1498,   4,  11,  16,   9, 1280,  533, 320, 273 },   /* 3.5K 2.35 Full (W 1280, V x1.78, konec +3094400) */
+    { 1639, 3264, 1366,  20,  51,  32,  27, 1280,  540, 320, 270 },   /* 3.3K 2.39 Full(old) O4 (W 1280, V x1.19, konec +3109760) */
+    { 1799, 3520, 1472,   4,  11,  37,  34, 1280,  533, 320, 273 },   /* 3.5K 2.39 Full(old) (W 1280, V x1.09, konec +3094400) */
 };
+static inline uint32_t x5h_endxy(const x5h_t *xh, uint32_t x, uint32_t y) { return (y + (uint32_t)xh->H - 1u) * 3840u + 2u * (x + xh->W); }   /* konec EDMAC0 − buffer [E] */
 #define X5H_N ((int)(sizeof(x5h_tab) / sizeof(x5h_tab[0])))
 static int x5h_cv = 0, x5h_hdmi = 1;   /* paky (int kvuli menu lvdbg); FX514 (user 06.11.: „rovnou to zapni“): X5H na HDMI vychozi ZAP (pojistka ⇒ Centre) */
+static int x5hc_pos = 1;   /* X5HC paka (lvdbg „1x1 HDMI centre“): 1 = platno vystredit po brane (x5h_ptick), 0 = 150,0 (geometrie FX515) */
 static volatile uint32_t x5h_wr = 0, x5h_wn = 0, x5h_trip = 0, x5h_set_t = 0, x5h_logq = 0, x5h_logn = 0, x5h_dump = 0, x5h_trip_dt = 0;   /* FX514: trip_dt = ms od vstupu do x5 */
 volatile uint32_t lvfix_x5h = 0;   /* export (lvplay weak): 1 = paka HDMI, bez pojistky, HDMI 1080 overeno ⇒ prehravac 1x1 smi na HDMI */
-static const x5h_t *x5h_find(uint32_t set, uint32_t rec)
+static const x5h_t * __attribute__((noinline)) x5h_find(uint32_t set, uint32_t rec)
 {
     if (!rec) return 0;
     for (int i = 0; i < X5H_N; i++) if (x5h_tab[i].set == set && x5h_tab[i].w == (rec >> 16) && x5h_tab[i].h == (rec & 0xFFFFu)) return &x5h_tab[i];
@@ -376,6 +390,13 @@ static int x5h_hdmi_ver(void)   /* HDMI 1080 overeno: HPD HDMI 1, AV 0, cesta Ev
     return mi != 0xFFFFFFFFu && (mi & 0xFFFFu) == 0u && (mi >> 24) == 3u && (i == TE2_LCD_I || i == 5u);
 }
 int lvfix_x5h_ok(uint32_t set, uint32_t rec) { return x5h_hdmi && !x5h_trip && x5h_hdmi_ver() && x5h_find(set, rec) != 0; }   /* export (crop_rec weak): sada smi na HDMI */
+static int x5h_cfg(char *b, int n)   /* X5HC: efektivni konfigurace do KONFIG (pravidlo 13) */
+{
+    const x5h_t *a = x5h_find(1643u, (3264u << 16) | 1836u), *c = x5h_find(1643u, (1920u << 16) | 1080u), *d = x5h_find(1641u, (1920u << 16) | 1080u), *e = x5h_find(1803u, (3520u << 16) | 1472u);
+    return snprintf(b, (size_t)n, " | X5HC paka %d cv %d sad %d V radek max 1280 stred %d: 16:9 %dx%d@%d,%d 3.5K %dx%d@%d,%d 2KF %dx%d@%d,%d 2K11 %dx%d@%d,%d vypis A/B v a1",
+                    x5h_hdmi, x5h_cv, X5H_N, x5hc_pos, a ? a->W : 0, a ? a->H : 0, a ? a->x : 0, a ? a->y : 0, e ? e->W : 0, e ? e->H : 0, e ? e->x : 0, e ? e->y : 0,
+                    c ? c->W : 0, c ? c->H : 0, c ? c->x : 0, c ? c->y : 0, d ? d->W : 0, d ? d->H : 0, d ? d->x : 0, d ? d->y : 0);
+}
 static void x5_te2_tick(void)
 {
     uint32_t want = x5t_w, wrec = x5t_rec;
@@ -406,7 +427,7 @@ static void x5_te2_tick(void)
             te2_w(rw + 0x30u, e->hd); te2_w(rw + 0x38u, e->hn); te2_w(rw + 0x3Cu, e->hdn);
             te2_w(rw + 0x34u, e->vd); te2_w(rw + 0x40u, e->vn); te2_w(rw + 0x44u, e->vdn);
             te2_w(rw + 0x48u, e->i2n); te2_w(rw + 0x4Cu, e->i2d); te2_w(rw + 0x50u, e->i2n); te2_w(rw + 0x54u, e->i2d);   /* platno ≤ 1920x1080 */
-            if (xw) { te2_w(rw + 0x48u, xh->hn); te2_w(rw + 0x4Cu, xh->hd); te2_w(rw + 0x50u, xh->vn); te2_w(rw + 0x54u, xh->vd); }   /* X5H-A: platno 1620 × out·9/4 (H zmenseni ⇒ per-snimek poradi beze zmeny [E]) */
+            if (xw) { te2_w(rw + 0x48u, xh->hn); te2_w(rw + 0x4Cu, xh->hd); te2_w(rw + 0x50u, xh->vn); te2_w(rw + 0x54u, xh->vd); }   /* X5H-A/X5HC: platno W × H (H zmenseni ⇒ per-snimek poradi beze zmeny [E]); umisteni az x5h_ptick */
             if (e->l1b) { te2_w(rw + 0x08u, 376u); te2_w(rw + 0x0Cu, 376u); te2_w(rw + 0x2Cu, 376u); }   /* X5L1g (FX133: LCD cetlo 768 r. z vystupu 376 r. ⇒ dole cizi pamet): V vstup = vystup L1 */
             if (e->h) { uint32_t v = (e->at == 2u) ? (uint32_t)o4p_of(want)->h : e->h - 16u;   /* CZ3: O4 blok sady volby (1639 608 / 1799 576) */ te2_w(rw + 0x08u, v); te2_w(rw + 0x0Cu, v); te2_w(rw + 0x2Cu, v); x5hh_te2++; }
             {   const x5rc_t *q = x5rc_find(want, wrec);   /* FX193: orez na zaznam (vstup +0x00/+0x08 beze zmeny = cely vystup developu) */
@@ -431,6 +452,22 @@ static void x5_te2_tick(void)
     x5h_wr = xw; if (xw) { x5h_wn++; x5h_set_t = (uint32_t)get_ms_clock() | 1u; } x5h_logq = 1;   /* X5H */
     if (xw && xh && lvfix_out_lcd() != 1 && x5t_out) { x5hb_W = xh->W; x5hb_y1 = x5t_out - 1u; x5hb_H = xh->H; }   /* X5H-B: jen HDMI; H naposled = ozbrojeni */
     else x5hb_H = 0;
+}
+/* X5HC umisteni platna (rl_task po x5_te2_tick, 10×/s): te2 (5,0) +0xE0/+0xDC = stred (x5h_tab) AZ KDYZ EEKO bezi s platnem X5HC — brana C0F04010 = (H−1)<<16 | 2W
+ * z posledniho cmd2 [E] — R3 invariant (jako h2y_tick HV3 [M FX490–498]): stare platno v letu (nativ 1620×1080, X5T1 az 1920 siroke) + novy x/y by psalo za radek / za buffer.
+ * Navrat y 0 / x 150 = prvni pole x5t_off (restore v x5_te2_tick PRED pomery). Zapis z ticku smi (pravidlo 9): 1 slovo = atomicky, EEKO ho cte pri startu snimku a brana
+ * zarucuje, ze kazda kombinace (stare/nove x, y) s bezicim platnem lezi v ramci 1920×1080. Paka x5hc_pos 0 = 150,0 (geometrie FX515). Po vypinaci nic (pravidlo 1). */
+static volatile uint32_t x5hp_n = 0, x5hp_wait = 0, x5hp_back = 0;
+static void x5h_ptick(void)
+{
+    if (fx_pwr_ev || !x5h_wr || !x5t_n) return;
+    const x5h_t *xh = x5h_find(x5t_w, x5t_rec);
+    if (!xh) return;
+    const uint32_t rw = x5t_rw[0], tx = x5hc_pos ? xh->x : 150u, ty = x5hc_pos ? xh->y : 0u;
+    if (MEM(rw + 0xDCu) == tx && MEM(rw + 0xE0u) == ty) return;
+    if (tx == 150u && ty == 0u) { te2_w(rw + 0xE0u, 0u); te2_w(rw + 0xDCu, 150u); x5hp_back++; return; }   /* jako navrat: vzdy v ramci */
+    if ((uint32_t)shamem_read(0xC0F04010u) != ((((uint32_t)xh->H - 1u) << 16) | (2u * xh->W)) || tx + xh->W > 1920u || ty + xh->H > 1080u) { x5hp_wait++; return; }
+    te2_w(rw + 0xE0u, ty); te2_w(rw + 0xDCu, tx); x5hp_n++;
 }
 static void x5t0_sed(uint32_t *regs)   /* sed_hook */
 {
@@ -946,59 +983,79 @@ static void x5h_tick(uint32_t now)
             rw ? (int)MEM(rw + 0x48u) : -1, rw ? (int)MEM(rw + 0x4Cu) : -1, rw ? (int)MEM(rw + 0x50u) : -1, rw ? (int)MEM(rw + 0x54u) : -1,
             lvfix_out_lcd(), (unsigned)hp_mi, (int)x5t_out, (unsigned)e0r);
         if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
-        n += snprintf(b + n, sizeof(b) - n, " | platno %dx%d konec y0 +%d (buf %x) | okno %d,%d,%d,%d",
-                      xh ? xh->W : 0, xh ? xh->H : 0, xh ? (int)xh->end0 : 0, xh ? (unsigned)(e0r - xh->end0) : 0u,
+        const uint32_t tx = rw ? MEM(rw + 0xDCu) : 150u, ty = rw ? MEM(rw + 0xE0u) : 0u;
+        n += snprintf(b + n, sizeof(b) - n, " | platno %dx%d @%d,%d cil %d,%d p%d z%d c%d n%d konec +%d buf %x brana %x/%x | okno %d,%d,%d,%d",
+                      xh ? xh->W : 0, xh ? xh->H : 0, (int)tx, (int)ty, xh ? xh->x : 0, xh ? xh->y : 0, x5hc_pos, (int)x5hp_n, (int)x5hp_wait, (int)x5hp_back,
+                      xh ? (int)x5h_endxy(xh, tx, ty) : 0, xh ? (unsigned)(e0r - x5h_endxy(xh, tx, ty)) : 0u,
+                      (unsigned)shamem_read(0xC0F04010u), xh ? (unsigned)((((uint32_t)xh->H - 1u) << 16) | (2u * xh->W)) : 0u,
                       cok ? (int)MEM(c + 0xA0u) : -1, cok ? (int)MEM(c + 0xA4u) : -1, cok ? (int)MEM(c + 0xA8u) : -1, cok ? (int)MEM(c + 0xACu) : -1);
         if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
-        n += snprintf(b + n, sizeof(b) - n, " | X5HB H %d jobu %d oprav %d pre %x maska %x hak %d ds %d | trip po %d ms v x5\n", (int)x5hb_H, (int)x5hb_jn, (int)x5hb_fix, (unsigned)x5hb_pre,
-                      (unsigned)*(volatile uint32_t *)(0x01E80548u | 0x40000000u), (int)x5j_ret, (int)lv_dispsize, (int)x5h_trip_dt);   /* FX512: H-hist (maska 0x80) vs H-trans (0); FX514 trip_dt */
+        n += snprintf(b + n, sizeof(b) - n, " | X5HB H %d jobu %d oprav %d pre %x maska %x hak %d ds %d a1 %d/%d | trip po %d ms v x5\n", (int)x5hb_H, (int)x5hb_jn, (int)x5hb_fix, (unsigned)x5hb_pre,
+                      (unsigned)*(volatile uint32_t *)(0x01E80548u | 0x40000000u), (int)x5j_ret, (int)lv_dispsize, a1a_st == A1A_ON ? 1 : 0, (int)e3_done, (int)x5h_trip_dt);   /* FX512: H-hist (maska 0x80) vs H-trans (0); FX514 trip_dt; X5HC: stav a1 */
         x5h_put(b); x5h_logq = 0; lt = now;
     }
-    /* krok 1 (LCD): vypis Y platna z HD bufferu 0x0B152000 (1620 × H B, ML/LOGS/X5H_<sada>.RAW) 1× za sadu, max 3 za zapnuti — obraz LCD ×2,25? (V zvetseni po H [Q1]) */
-    static uint32_t dkey = 0;
-    const int hd = lvfix_out_lcd() != 1;   /* FX515: na HDMI vypis cele obrazovky Y 1920×1080 + BMP 960×540 (user FX514: „vpravo overlay rolety“ ⇒ YUV nebo BMP?) */
-    if (x5h_dump < 3u && dkey != (x5t_w ^ x5t_rec) && (hd ? x5h_hdmi : x5h_cv) && x5h_wr && lv && !LV_PAUSED && !RECORDING && !gui_menu_shown() && lv_dispsize == 5 && now - x5h_set_t > 8000u && fio_ok()) {
+    /* X5HC vypis (FX515 [M]: vypis 8 s po sade padl do ZIVE faze pred A1 ON ⇒ neslozeny buffer): Y 1920×1080 aktualniho bufferu (HDMI, nebo HD buffer na LCD s pakou kroku 1)
+     * jen v ustalenem a1 — A po >= 120 snimcich a1 (~5 s), B >= 25 s po A (zivost: pohyb mezi A a B), ML/LOGS/X5HH_<sada>A|B.RAW (+ BMP 960×540 u A na HDMI);
+     * souhrn sloupcu platna do logu (tmave sloupce Y < 4 = mez V radku inst2 [M FX515 od 1280]), pasy mimo platno. Max 8 vypisu (2 MB) za zapnuti. fio_ok, ne za REC, po vypinaci nic (vstup x5h_tick). */
+    static uint32_t dkey = 0, dph = 0, dta = 0;
+    const int hd = lvfix_out_lcd() != 1;
+    const uint32_t key = x5t_w ^ (x5t_rec * 7u);
+    if (key != dkey) { dkey = key; dph = 0; dta = 0; }
+    if (x5h_dump < 8u && dph < 2u && (hd ? x5h_hdmi : x5h_cv) && x5h_wr && lv && !LV_PAUSED && !RECORDING && !gui_menu_shown() && lv_dispsize == 5
+        && a1a_st == A1A_ON && e3_done >= 120u && (dph == 0u || now - dta >= 25000u) && fio_ok()) {
         const x5h_t *xh = x5h_find(x5t_w, x5t_rec);
-        const uint32_t buf = xh ? e0r - xh->end0 : 0u;
-        if (hd) {   /* baze HDMI bufferu = konec EDMAC0 − konec sady (jen v klidu mezi snimky: zarovnani 2 KB) */
-            if (!xh || (buf & 0x7FFu) || buf < 0x08000000u || buf + 1920u * 1080u * 2u > 0x20000000u) return;   /* zkusit dalsi tik */
-            x5h_dump++; dkey = x5t_w ^ x5t_rec;
-            char fn[32]; snprintf(fn, sizeof(fn), "ML/LOGS/X5HH_%d.RAW", (int)x5t_w);
-            uint8_t *row = malloc(1920u * 8u); FILE *f = row ? FIO_CreateFile(fn) : 0;
-            if (f) { for (uint32_t y = 0; y < 1080u; y += 8u) {
-                         for (uint32_t r = 0; r < 8u; r++) { const volatile uint8_t *src = (const volatile uint8_t *)((buf + (y + r) * 3840u + 1u) | 0x40000000u);
-                             for (uint32_t x = 0; x < 1920u; x++) row[r * 1920u + x] = src[2u * x]; }
-                         FIO_WriteFile(f, row, 8u * 1920u); }
-                     FIO_CloseFile(f); }
-            char fb[32]; snprintf(fb, sizeof(fb), "ML/LOGS/X5HB_%d.RAW", (int)x5t_w);
-            FILE *g = row ? FIO_CreateFile(fb) : 0; uint8_t *bv = bmp_vram();
+        const uint32_t rw0 = x5t_n ? x5t_rw[0] : 0u, Xc = rw0 ? MEM(rw0 + 0xDCu) : 150u, Yc = rw0 ? MEM(rw0 + 0xE0u) : 0u;
+        const uint32_t buf = xh ? e0r - x5h_endxy(xh, Xc, Yc) : 0u;   /* baze bufferu = konec EDMAC0 − konec sady (jen v klidu mezi snimky: zarovnani 2 KB) */
+        if (!xh || Xc != (x5hc_pos ? xh->x : 150u) || Yc != (x5hc_pos ? xh->y : 0u) || (buf & 0x7FFu) || buf < 0x08000000u || buf + 1920u * 1080u * 2u > 0x20000000u) return;   /* umisteni usazene; jinak dalsi tik */
+        x5h_dump++;
+        const char *ph = dph ? "B" : "A"; dph++; if (dph == 1u) dta = now | 1u;   /* ML snprintf bez %c */
+        const uint32_t Wc = xh->W, Hc = xh->H;
+        uint8_t *row = malloc(1920u * 8u + 480u * 4u); uint32_t *cs = row ? (uint32_t *)(row + 1920u * 8u) : 0;   /* cs = soucty Y po 4 sloupcich v radcich platna */
+        char fn[32]; snprintf(fn, sizeof(fn), "ML/LOGS/X5HH_%d%s.RAW", (int)x5t_w, ph);
+        FILE *f = row ? FIO_CreateFile(fn) : 0; uint32_t sl = 0, nl = 0, sr = 0, nr = 0, sp = 0, np = 0;
+        if (row) for (uint32_t k = 0; k < 480u; k++) cs[k] = 0;
+        if (f) { for (uint32_t y = 0; y < 1080u; y += 8u) {
+                     for (uint32_t r = 0; r < 8u; r++) { const volatile uint8_t *src = (const volatile uint8_t *)((buf + (y + r) * 3840u + 1u) | 0x40000000u);
+                         uint8_t *d = row + r * 1920u;
+                         for (uint32_t x = 0; x < 1920u; x++) d[x] = src[2u * x];
+                         if (y + r >= Yc && y + r < Yc + Hc) { for (uint32_t x = 0; x < 1920u; x += 4u) cs[x >> 2] += (uint32_t)d[x] + d[x + 1u] + d[x + 2u] + d[x + 3u];
+                                          for (uint32_t x = 0; x + 8u <= Xc; x += 8u) { sl += d[x]; nl++; }
+                                          for (uint32_t x = Xc + Wc + 8u; x < 1920u; x += 8u) { sr += d[x]; nr++; } }
+                         else if (!((y + r) & 7u)) for (uint32_t x = 0; x < 1920u; x += 16u) { sp += d[x]; np++; } }   /* mimo radky platna (nad i pod) */
+                     FIO_WriteFile(f, row, 8u * 1920u); }
+                 FIO_CloseFile(f); }
+        int fb_ok = 0; char fb[32]; fb[0] = 0;
+        if (row && hd && dph == 1u) {
+            snprintf(fb, sizeof(fb), "ML/LOGS/X5HB_%dA.RAW", (int)x5t_w);
+            FILE *g = FIO_CreateFile(fb); uint8_t *bv = bmp_vram();
             if (g && bv) { for (int y = BMP_H_MINUS; y < BMP_H_PLUS; y += 8) {
                                for (int r = 0; r < 8; r++) { const uint8_t *src = bv + BM(BMP_W_MINUS, y + r); for (int x = 0; x < BMP_TOTAL_WIDTH; x++) row[r * BMP_TOTAL_WIDTH + x] = src[x]; }
-                               FIO_WriteFile(g, row, 8u * (uint32_t)BMP_TOTAL_WIDTH); } }
+                               FIO_WriteFile(g, row, 8u * (uint32_t)BMP_TOTAL_WIDTH); }
+                           fb_ok = 1; }
             if (g) FIO_CloseFile(g);
-            if (row) free(row);
-            char b[200]; snprintf(b, sizeof(b), "t=%d X5H vypis HDMI: %s Y 1920x1080 z %x + %s BMP %dx%d (sada %d platno %dx%d)\n", (int)now, f ? fn : "NEJDE", (unsigned)buf, g ? fb : "NEJDE",
-                                  (int)BMP_TOTAL_WIDTH, (int)BMP_TOTAL_HEIGHT, (int)x5t_w, (int)xh->W, (int)xh->H); x5h_put(b);
-            return;
         }
-        x5h_dump++; dkey = x5t_w ^ x5t_rec;
-        char fn[32]; snprintf(fn, sizeof(fn), "ML/LOGS/X5H_%d.RAW", (int)x5t_w);
-        if (xh && buf == 0x0B152000u) {
-            uint8_t *row = malloc(1620u * 16u); FILE *f = row ? FIO_CreateFile(fn) : 0;
-            if (f) { for (uint32_t y = 0; y < xh->H; y += 16u) { const uint32_t nr = (xh->H - y) < 16u ? (xh->H - y) : 16u;
-                         for (uint32_t r = 0; r < nr; r++) { const volatile uint8_t *src = (const volatile uint8_t *)((buf + (y + r) * 3840u + 1u) | 0x40000000u);
-                             for (uint32_t x = 0; x < 1620u; x++) row[r * 1620u + x] = src[2u * x]; }
-                         FIO_WriteFile(f, row, nr * 1620u); }
-                     FIO_CloseFile(f); }
-            if (row) free(row);
-            char b[160]; snprintf(b, sizeof(b), "t=%d X5H vypis platna: %s Y 1620x%d z %x (sada %d zaznam %dx%d)\n", (int)now, f ? fn : "NEJDE", (int)xh->H, (unsigned)buf, (int)x5t_w, (int)(x5t_rec >> 16), (int)(x5t_rec & 0xFFFFu)); x5h_put(b);
-        } else { char b[120]; snprintf(b, sizeof(b), "t=%d X5H vypis platna vynechan: buf %x != 0x0B152000 (sada %d)\n", (int)now, (unsigned)buf, (int)x5t_w); x5h_put(b); }
+        /* souhrn: sloupce platna po 4 px (prumer Y v radcich platna) — tmave skupiny (Y < 4), prvni tmava zleva, prumer platna bez kraje, poslednich 16 px */
+        int ndark = 0, fdark = -1; uint32_t mid = 0, edge = 0, nm = 0, ne = 0;
+        if (row && f) {
+            for (uint32_t k = (Xc + 3u) >> 2; k < ((Xc + Wc) >> 2) && k < 480u; k++) {   /* jen cele skupiny uvnitr platna (c0 >= 0) */
+                const uint32_t m = cs[k] / (4u * Hc), c0 = (k << 2) - Xc;
+                if (m < 4u) { ndark++; if (fdark < 0) fdark = (int)c0; }
+                if (c0 + 16u >= Wc) { edge += m; ne++; } else { mid += m; nm++; }
+            }
+        }
+        if (row) free(row);
+        static char b[420]; snprintf(b, sizeof(b), "t=%d X5HC vypis %s %s z %x%s%s | %d %dx%d platno %dx%d@%d,%d a1 %d | tma %d od %d | Y platno %d kraj %d | mimo L %d P %d N/P %d\n",
+                              (int)now, ph, f ? fn : "NEJDE", (unsigned)buf, fb_ok ? " + " : "", fb_ok ? fb : "", (int)x5t_w, (int)(x5t_rec >> 16), (int)(x5t_rec & 0xFFFFu), (int)Wc, (int)Hc, (int)Xc, (int)Yc, (int)e3_done,
+                              ndark, fdark, nm ? (int)(mid / nm) : -1, ne ? (int)(edge / ne) : -1,
+                              nl ? (int)(sl / nl) : -1, nr ? (int)(sr / nr) : -1, np ? (int)(sp / np) : -1);
+        x5h_put(b);
     }
 }
 static void m0_tick(uint32_t now)   /* rl_task 10×/s */
 {
     x5t0_on = (&crop_preset_index && (crop_preset_index == 3 || crop_preset_index == 5)) ? 1u : 0u;   /* X5T0: 3.3K vybrany; CZ1: + 3.5K (pasivni zaznam) */
     x5_te2_tick();   /* X5T1 (pred hradly M0: bezi i bez debug zaznamu) */
+    x5h_ptick();     /* X5HC: umisteni platna HDMI po brane */
     x5h_tick(now);   /* X5H: pojistka HDMI, log, vypis platna (krok 1) */
     lvfix_te2w = x5t_w;   /* FX178 */
     lvfix_ld_ok = (ld_fire_on && lvfix_on && pset_armed && lv_dispsize == 1 && !LV_PAUSED) ? 1 : 0;   /* BPP1: plna sada prepro FIRE; FX194 paka ld_fire_on */

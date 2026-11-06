@@ -10009,6 +10009,7 @@ static int dg_state(int k);   /* FX279: DMA straz (definice u dg_hook) */
 /* HB1 (popis u bs_hdmi_stall) — paka a citace (zde kvuli KONFIG) */
 static volatile uint32_t __attribute__((used, section(".data"))) bs_hdmi_chk = 1;
 static volatile uint32_t hv2_live = 0, bs_hdmi_n = 0, bs_hdmi_dead = 0;   /* zmeny konce EDMAC0 (ho1_tick, nenuluje se); reinity kvuli HDMI; kontroly s mrtvym HDMI */
+static int x5h_cfg(char *b, int n);   /* X5HC: KONFIG segment (definice lvfix_m0.inc) */
 static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni pravidlo 4) */
 {
     /* FX96 (11.10.): + baterie % / vykon (PROP_BATTERY_REPORT), teplota EFIC raw (PROP_EFIC_TEMP), Auto cleaning (sweep mode 0x26700+0x244: 1 = Enable)
@@ -10123,6 +10124,8 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
                   (int)hv8_ret, (unsigned)HV8_ADDR, (unsigned)MEM(HV8_ADDR), (int)hv8_add, (int)H8B_US,
                   1770, (int)h8_t[1].W, (int)h8_t[4].W, (int)h8_t[5].W, (int)h8_t[7].W, (int)h3_t[2][0].W, (int)h3_t[6][0].W,
                   (int)h3_t[2][0].hn, (int)h3_t[2][0].hd, (int)h3_t[6][0].hn, (int)h3_t[6][0].hd, (int)bs_hdmi_chk, (int)bs_hdmi_n, (int)bs_hdmi_dead);
+    if (r > n - 1) r = n - 1;
+    r += x5h_cfg(b + r, n - r);   /* X5HC */
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | APO2 Auto power off prop h 1 seen %d last %d zero %d GUI 93 %d", (int)apo_seen, (int)apo_last, (int)apo_zero, (int)apo_93);
     if (r > n - 1) r = n - 1;
@@ -15765,7 +15768,7 @@ static void h2b_tick(void)   /* HV1/HV3: cerne pasy mimo obdelnik platna (popis 
     h4b_learn((y0 + H - 1u) * 3840u + 2u * (x0 + W));   /* HV4: baze HDMI bufferu = konec EDMAC0 − konec sady (HV8: i Same as LCD — baze nezavisi na sade) */
     {   const uint32_t bd = ho1_disp(0x24758u + 4u);   /* HV8: ukazatel zobrazovaneho bufferu Canonu = 2. nezavisle potvrzeni baze */
         if ((bd & 0x40000000u) && !(bd & 0x7FFu)) h4b_add(bd & ~0x40000000u, 1); }
-    const uint32_t key = x5h_h ? (0x40000000u | (x5t_set << 16) | x5h_h) : nh ? (0x80000000u | (hfrh_set << 16) | (hfrh_ywr & 0xFFFFu)) : ((h2_set << 16) | ((h2y_set & 0x7FFFu) << 1) | j);   /* nova priprava / zapsane umisteni / INFO radek ⇒ znovu; HFR60-H vlastni klic */
+    const uint32_t key = x5h_h ? (0x40000000u | ((x5t_set & 0x7Fu) << 23) | ((x0 & 0x3FEu) << 13) | ((y0 & 0x3FEu) << 2) | (x5h_h & 3u)) : nh ? (0x80000000u | (hfrh_set << 16) | (hfrh_ywr & 0xFFFFu)) : ((h2_set << 16) | ((h2y_set & 0x7FFFu) << 1) | j);   /* nova priprava / zapsane umisteni / INFO radek ⇒ znovu; HFR60-H vlastni klic */   /* X5HC: + umisteni x/y (stred az po brane ⇒ pasy znovu) */
     const uint32_t now = (uint32_t)get_ms_clock();
     if (key != h2b_key) {
         h2b_key = key;
@@ -16213,10 +16216,12 @@ static const struct lvfix_dbg_item dbg_items[] = {
       &lvfix_arb, 1, 0, 0, DBG_GRP_TEST, 0, 0, 0 },
     { "Black bars fill",          "CPU writes black rows into display buffers every 2 s (heap test T2 = OFF).", 0,
       &bars_on_cfg, 1, 0, 0, DBG_GRP_TEST, 0, 0, 0 },
-    { "1x1 canvas test (LCD)",    "X5H step 1: 1x1 Full also writes the 1620 px HDMI canvas into the HD buffer. LCD image unchanged.", "LCD ONLY (no effect with HDMI): camera off, unplug HDMI, on. Apply: resolution away and back.",
+    { "1x1 canvas test (LCD)",    "X5H step 1: 1x1 Full also writes the HDMI canvas (X5HC, 1280 px) into the HD buffer. LCD image unchanged.", "LCD ONLY (no effect with HDMI): camera off, unplug HDMI, on. Apply: resolution away and back.",
       &x5h_cv, 1, 0, 0, DBG_GRP_SET, 0, 0, 0 },   /* X5H krok 1 */
-    { "1x1 Full on HDMI (TEST)",  "X5H: 1x1 Full preview and the 1x1 player on an HDMI 1080 monitor instead of Centre.", "Default ON (safety falls back to Centre). K9 3.3K 16:9 Full uses K5 on HDMI; 2.5K / 2K Full stay Centre.",
+    { "1x1 Full on HDMI (TEST)",  "X5H: 1x1 Full preview and the 1x1 player on an HDMI 1080 monitor instead of Centre (whole frame, 1280 px wide).", "Default ON (safety falls back to Centre). K9 3.3K 16:9 Full uses K5 on HDMI; 2K Full / 2K 3:2 are 1080 px wide.",
       &x5h_hdmi, 1, 0, 0, DBG_GRP_SET, 0, 0, 0 },   /* X5H krok 2-4 */
+    { "1x1 HDMI centre",          "X5HC: centre 1x1 Full on HDMI.", "OFF = top left (FX515).",
+      &x5hc_pos, 1, 0, 0, DBG_GRP_SET, 0, 0, 0 },   /* X5HC umisteni */
     { "DMA guard",                "When LV ends, abort DMA channels still writing into LV memory (heap test T3).", 0,
       &dg_on, 1, 0, 0, DBG_GRP_TEST, 0, 0, hw_info },
     { "1x3 start delay",          "After power on, LiveView first runs natively; the 1x3 fix starts after this delay.", "Test against rare crashes right after power on.",
