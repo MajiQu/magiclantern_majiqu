@@ -1008,12 +1008,13 @@ static smj_t sm_j[12];
  * Ztrata 1 radku obrazu (~0,3 %). Paka vl_on (.data) 0 = beze zmeny. */
 static volatile uint32_t __attribute__((used, section(".data"))) vl_on = 1;
 static volatile uint32_t vl_n = 0, vl_r = 0, vl_skip = 0;
-static void vl_black(uint32_t b, uint32_t pitch, uint32_t h)
+static void vl_black(uint32_t b, uint32_t pitch, uint32_t h, uint32_t zbot)   /* FX519: zbot > 0 = spodek orezu po zvetseni v kopii (X5HZ), jinak y0 + ch */
 {
     if (!vl_on || !b || x5t_w != x5_wm) return;
     const x5rc_t *q = x5rc_find(x5t_w, x5t_rec);
     if (!q || !q->ch || (q->x0 & 1u) || (q->cw & 1u)) { vl_skip++; return; }
-    const uint32_t r = (uint32_t)q->y0 + (uint32_t)q->ch - 1u;
+    if (zbot) h = zbot + 1u;
+    const uint32_t r = zbot ? zbot - 1u : (uint32_t)q->y0 + (uint32_t)q->ch - 1u;
     if (r >= h || r < 2u) { vl_skip++; return; }
     for (uint32_t k = 0; k < 2u; k++) {   /* FX270: 2 radky (FX269 [M] VRAM bot−2 dal ½ radku nad ⇒ 1 radek LCD necte; user „vpravo dole u 3.3K jeste trochu“) */
         volatile uint32_t *p = (volatile uint32_t *)(b + (r - k) * pitch + 2u * (uint32_t)q->x0);
@@ -1112,22 +1113,23 @@ static void r5cp_cleanup(void)
     UnregisterEDmacCompleteCBR(R5_RCH); UnregisterEDmacAbortCBR(R5_RCH); UnregisterEDmacPopCBR(R5_RCH);
     UnregisterEDmacCompleteCBR(R5_WCH); UnregisterEDmacAbortCBR(R5_WCH); UnregisterEDmacPopCBR(R5_WCH);
 }
-/* X5HZ / B2 (FX517, memory research_2026_11_06_x5h_zoom/SYNTEZA.md + B_DATOVA_CESTA.md §2): 1x1 Full na HDMI 1620 px BEZ V zvetseni. Kopie O4 R bloku ztroji (r×)
- * radky orezu: prenos 1 = R blok → prava pulka radku y0..y0+r·ch−1 (kazdy radek cten r× — off1 −W, vzestupne), prenos 2 = L blok in place SESTUPNE (zapis radku t
- * az po precteni zdroje ⌊t/r⌋ ≤ t [model R7 = edmac_get_total_size]); zaloha (Z-test sestupneho zapisu ✗) = 2a presun L dolu + 2b ztrojeni vzestupne (prepisuje jen
- * precteny zdroj). EEKO cte y0 + r·ch radku (te2 z x5_te2_tick), inst2 H i V zmensuje (trida nativu (1,0) HDMI [M]) ⇒ mez 1280 V zvetseni [M FX515] obejita.
- * Geometrii zachyti x5_te2_tick pri zapisu te2 (x5z_r/y0/ch/mode), kopie ji jen cte. Kanaly: vlastni 0x1D/0x21 (zamek r5cp_lk), za prehravani ML 0x19/0x11 (zamek memcpy). */
-static volatile uint32_t x5z_r = 0, x5z_y0 = 0, x5z_ch = 0, x5z_mode = 0;   /* r > 1 = te2 zapsano se ztrojenim; mode 1 = prenos 1 + 2 (sestupne), 2 = 1 + 2a + 2b */
-static volatile uint32_t x5z_n = 0, x5z_fail = 0, x5z_err = 0, x5z_bad = 0, x5z_tmin = 0xFFFFFFFFu, x5z_tmax = 0, x5z_tlast = 0, x5z_t1 = 0, x5cp_o4b = 0;
-static volatile uint32_t x5z_gate = 0, x5z_gmis = 0;   /* FX518: brana C0F04010 platna sady ztrojeni — kopie ztroji jen kdyz EEKO opravdu bezi s timto platnem (te2 cte jen cmd2) */
+/* X5HZ (FX517–519, memory research_2026_11_06_x5h_zoom/SYNTEZA.md): 1x1 Full na HDMI 1620 px. FX518 [M]: V filtr inst2 (H → V) ma radkovou pamet 1280 px pro zvetseni
+ * I zmenseni (za sl. 1280 vystup = f·radek ⇒ zaluzie) ⇒ V stupen 1:1 (bypass) a cele svisle zvetseni dela tato kopie jako opakovani radku (nejblizsi soused):
+ * vzor p zdrojovych → q vystupnich radku, trida A = prvnich nA radku periody po cA = cB + 1 kopiich, trida B = zbylych p − nA po cB (q = nA·cA + (p − nA)·cB).
+ * Poradi: R tridy A/B → prava pulka radku y0..y0+H−1 (zdroj vlevo, bez prekryvu), L presun pod vystup (radky y0+H..), L tridy A/B z presunute kopie → leva pulka.
+ * Kazdy prenos = 1 EDMAC vzor: yn = periody, xn = radky tridy v periode, ya = yb = opakovani−1 (off1 −W = znovu tentyz radek), off2 = dalsi radek, off3 = dalsi perioda
+ * [model R7 = edmac_get_total_size]. Geometrii zachyti x5_te2_tick (x5z_p*), prevezme x5z_tick na hranici restartu; kopie jen pri brane C0F04010 = platno (x5z_gate). */
+static volatile uint32_t x5z_p = 0, x5z_q = 0, x5z_y0 = 0, x5z_ch = 0, x5z_H = 0;   /* q > 0 = te2 se zoomem (aktivni geometrie kopie) */
+static volatile uint32_t x5z_n = 0, x5z_fail = 0, x5z_err = 0, x5z_bad = 0, x5z_tmin = 0xFFFFFFFFu, x5z_tmax = 0, x5z_tlast = 0, x5cp_o4b = 0;
+static volatile uint32_t x5z_gate = 0, x5z_gmis = 0;   /* FX518: brana C0F04010 platna zoomu — kopie ztroji jen kdyz EEKO opravdu bezi s timto platnem (te2 cte jen cmd2) */
 static volatile uint32_t r5z_rd = 0, r5z_wd = 0;
 #define X5Z_DEV_USABLE 8904704u   /* DEVA/DEVB od +0x2000 [K, B §2] */
 static void r5z_rcbr(void *c) { (void)c; r5z_rd = 1; }
 static void r5z_wcbr(void *c) { (void)c; r5z_wd = 1; if (x5cp_done) give_semaphore(x5cp_done); }
-static void r5z_set(struct edmac_info *e, uint32_t xn, uint32_t xa, uint32_t xb, uint32_t y, int32_t off1, int32_t off2b)   /* yn 0 ⇒ ya = yb = y; off1a = off1b */
+static void r5z_set(struct edmac_info *e, uint32_t yn, uint32_t xn, uint32_t W, uint32_t y, int32_t off1, int32_t off2, int32_t off3)   /* ya = yb, off1a = off1b, off2a = off2b */
 {
-    memset(e, 0, sizeof(*e)); e->xn = xn; e->xa = xa; e->xb = xb; e->ya = y; e->yb = y;
-    e->off1a = (uint32_t)off1; e->off1b = (uint32_t)off1; e->off2b = (uint32_t)off2b;
+    memset(e, 0, sizeof(*e)); e->yn = yn; e->xn = xn; e->xa = W; e->xb = W; e->ya = y; e->yb = y;
+    e->off1a = (uint32_t)off1; e->off1b = (uint32_t)off1; e->off2a = (uint32_t)off2; e->off2b = (uint32_t)off2; e->off3 = (uint32_t)off3;
 }
 static int r5z_xfer(uint32_t rch, uint32_t wch, uint32_t s, struct edmac_info *si, uint32_t d, struct edmac_info *di)   /* 0 = cteni i zapis dobehly (CBR), 1 kanal bezi, 2 timeout */
 {
@@ -1146,37 +1148,37 @@ static int r5z_xfer(uint32_t rch, uint32_t wch, uint32_t s, struct edmac_info *s
     UnregisterEDmacCompleteCBR(wch); UnregisterEDmacAbortCBR(wch); UnregisterEDmacPopCBR(wch);
     return ok ? 0 : 2;
 }
-/* Ztrojeni v bufferu b (radek 0 = b, roztec P, sirka pulky W B): L blok radky y0..y0+ch−1 (leva pulka), R blok od radku rb0 + y0 (leva pulka) ⇒ radky y0..y0+r·ch−1
- * cele (L vlevo, R vpravo). Vraci 0 = OK, jinak 10/20/30/40 + kod r5z_xfer (krok). Sdili ho Z-test (x5z_ztest) i kopie snimku (x5cp_task). */
-static int x5z_copy_buf(uint32_t rch, uint32_t wch, uint32_t b, uint32_t W, uint32_t P, uint32_t rb0, uint32_t y0, uint32_t ch, uint32_t r, uint32_t mode)
+/* 1 trida: zdroj = radek sr (perioda 0, 1. radek tridy), k radku tridy v periode po c kopiich; cil = radek dr (1. vystupni radek tridy v periode 0) + pulka off; n period */
+static int x5z_class(uint32_t rch, uint32_t wch, uint32_t b, uint32_t W, uint32_t P, uint32_t sr, uint32_t dr, uint32_t off, uint32_t n, uint32_t p, uint32_t q, uint32_t k, uint32_t c)
 {
-    struct edmac_info si, di; const uint32_t n = r * ch; int e;
-    r5z_set(&si, ch - 1u, W, W, r - 1u, -(int32_t)W, (int32_t)(P - W));   /* 1: R blok, radek r× (off1 −W), pak dalsi radek */
-    r5z_set(&di, 0u, 0u, W, n - 1u, (int32_t)(P - W), 0);
-    if ((e = r5z_xfer(rch, wch, b + (rb0 + y0) * P, &si, b + y0 * P + W, &di))) return 10 + e;
-    x5z_t1 = (uint32_t)get_us_clock();
-    if (mode == 1u) {   /* 2: L in place sestupne (zdroj od y0+ch−1, cil od y0+n−1; krok −W−P) */
-        r5z_set(&si, ch - 1u, W, W, r - 1u, -(int32_t)W, -(int32_t)(W + P));
-        r5z_set(&di, 0u, 0u, W, n - 1u, -(int32_t)(W + P), 0);
-        if ((e = r5z_xfer(rch, wch, b + (y0 + ch - 1u) * P, &si, b + (y0 + n - 1u) * P, &di))) return 20 + e;
-    } else {            /* 2a: L prostou kopii na radky lo.. (disjunktni pro r >= 2), 2b: ztrojeni vzestupne z lo do y0.. */
-        const uint32_t lo = y0 + n - ch;
-        r5z_set(&si, 0u, 0u, W, ch - 1u, (int32_t)(P - W), 0); di = si;
-        if ((e = r5z_xfer(rch, wch, b + y0 * P, &si, b + lo * P, &di))) return 30 + e;
-        r5z_set(&si, ch - 1u, W, W, r - 1u, -(int32_t)W, (int32_t)(P - W));
-        r5z_set(&di, 0u, 0u, W, n - 1u, (int32_t)(P - W), 0);
-        if ((e = r5z_xfer(rch, wch, b + lo * P, &si, b + y0 * P, &di))) return 40 + e;
-    }
+    if (!k) return 0;
+    struct edmac_info si, di;
+    r5z_set(&si, n - 1u, k - 1u, W, c - 1u, -(int32_t)W, (int32_t)(P - W), (int32_t)((p - k + 1u) * P) - (int32_t)W);   /* dalsi radek tridy / skok na dalsi periodu */
+    r5z_set(&di, n - 1u, 0u, W, k * c - 1u, (int32_t)(P - W), 0, (int32_t)((q - k * c + 1u) * P) - (int32_t)W);         /* k·c souvislych radku, pak skok periody */
+    return r5z_xfer(rch, wch, b + sr * P, &si, b + dr * P + off, &di);
+}
+/* Zvetseni v bufferu b (radek 0 = b, roztec P, pulka W B): L orez radky y0..y0+ch−1 (vlevo), R orez od radku rb0 + y0 (vlevo) ⇒ radky y0..y0+H−1 (H = ch·q/p) cele.
+ * Vraci 0 = OK, jinak 10·krok + kod r5z_xfer (krok 1 R-A, 2 R-B, 3 presun L, 4 L-A, 5 L-B). Sdili ho Z-test (x5z_ztest) i kopie snimku (x5z_copy). */
+static int x5z_copy_buf(uint32_t rch, uint32_t wch, uint32_t b, uint32_t W, uint32_t P, uint32_t rb0, uint32_t y0, uint32_t ch, uint32_t p, uint32_t q)
+{
+    const uint32_t n = ch / p, cB = q / p, nA = q - p * cB, H = ch * q / p, lo = y0 + H;
+    int e;
+    if ((e = x5z_class(rch, wch, b, W, P, rb0 + y0, y0, W, n, p, q, nA, cB + 1u))) return 10 + e;
+    if ((e = x5z_class(rch, wch, b, W, P, rb0 + y0 + nA, y0 + nA * (cB + 1u), W, n, p, q, p - nA, cB))) return 20 + e;
+    {   struct edmac_info si; r5z_set(&si, 0u, 0u, W, ch - 1u, (int32_t)(P - W), 0, 0);   /* presun L: prosta kopie (disjunktni — lo >= y0 + ch) */
+        if ((e = r5z_xfer(rch, wch, b + y0 * P, &si, b + lo * P, &si))) return 30 + e; }
+    if ((e = x5z_class(rch, wch, b, W, P, lo, y0, 0u, n, p, q, nA, cB + 1u))) return 40 + e;
+    if ((e = x5z_class(rch, wch, b, W, P, lo + nA, y0 + nA * (cB + 1u), 0u, n, p, q, p - nA, cB))) return 50 + e;
     return 0;
 }
-static int x5z_copy(uint32_t own)   /* z x5cp_task (zamek kanalu drzen): kopie O4 snimku se ztrojenim podle zachycene geometrie */
+static int x5z_copy(uint32_t own)   /* z x5cp_task (zamek kanalu drzen): kopie O4 snimku se zvetsenim podle aktivni geometrie */
 {
-    const uint32_t b = x5cp_o4b, W = x5cp_w, P = x5cp_pitch, y0 = x5z_y0, ch = x5z_ch, r = x5z_r;
-    if (!b || !P || W > P || x5cp_src <= b || (x5cp_src - b) % P || (y0 + r * ch) * P > X5Z_DEV_USABLE || (x5cp_src - b) / P < y0 + ch) { x5z_bad++; return 1; }
+    const uint32_t b = x5cp_o4b, W = x5cp_w, P = x5cp_pitch, y0 = x5z_y0, ch = x5z_ch, p = x5z_p, q = x5z_q;
+    if (!b || !P || W > P || !p || q <= p || ch % p || x5cp_src <= b || (x5cp_src - b) % P || (y0 + ch * q / p + ch) * P > X5Z_DEV_USABLE || (x5cp_src - b) / P < y0 + ch) { x5z_bad++; return 1; }
     const uint32_t t0 = (uint32_t)get_us_clock();
-    const int e = x5z_copy_buf(own ? R5_RCH : 0x19u, own ? R5_WCH : 0x11u, b, W, P, (x5cp_src - b) / P, y0, ch, r, x5z_mode);
+    const int e = x5z_copy_buf(own ? R5_RCH : 0x19u, own ? R5_WCH : 0x11u, b, W, P, (x5cp_src - b) / P, y0, ch, p, q);
     const uint32_t dt = (uint32_t)get_us_clock() - t0;
-    if (!e) { x5z_n++; x5z_tlast = dt; if (dt < x5z_tmin) x5z_tmin = dt; if (dt > x5z_tmax) x5z_tmax = dt; x5z_t1 -= t0; }
+    if (!e) { x5z_n++; x5z_tlast = dt; if (dt < x5z_tmin) x5z_tmin = dt; if (dt > x5z_tmax) x5z_tmax = dt; }
     return e;
 }
 static void x5cp_task(void)
@@ -1198,7 +1200,7 @@ static void x5cp_task(void)
         const uint32_t ts = (uint32_t)get_us_clock();   /* FX252 */
         const uint32_t cps_d0 = (pml && MEM(0x31318u)) ? 1u : 0u;   /* CPS1 */
         void *r = 0;
-        const uint32_t zc = (x5z_r > 1u && x5cp_o4b) ? (((uint32_t)shamem_read(0xC0F04010u) == x5z_gate) ? 1u : 2u) : 0u;   /* FX518: 2 = EEKO jeste se starym platnem ⇒ bezna kopie */
+        const uint32_t zc = (x5z_q && x5cp_o4b) ? (((uint32_t)shamem_read(0xC0F04010u) == x5z_gate) ? 1u : 2u) : 0u;   /* FX518: 2 = EEKO jeste se starym platnem ⇒ bezna kopie */
         if (zc == 2u) x5z_gmis++;
         if (zc == 1u) {   /* X5HZ: ztrojeni radku (synchronne oba prenosy; CBR zapisu = data v pameti) */
             const int e = x5z_copy(own);
@@ -1229,7 +1231,7 @@ static void x5cp_task(void)
             if (r) { const uint32_t fl = (RECORDING ? 1u : 0u) | (gui_menu_shown() ? 2u : 0u) | (x5cp_flag ? 0u : 4u) | (kp_cur == kp_hi ? 8u : 0u);   /* FX252: rozklad (pasivne); FX254: 8 = rameno kp_hi */
                 cpx_menu = (fl & 2u) ? 1u : 0u;   /* FX256 */
                 cpx_note(t0 - x5cp_req_t, t1 - t0, x5cp_flag ? x5cp_cbr_t - ts : 0u, x5cp_flag ? o4_cpend_t - x5cp_cbr_t : 0u, fl);
-                if (x5cp_flag) { sm_note(x5cp_dst - x5cp_w, x5cp_pitch, x5cp_w, x5cp_h, cpx_kaw); jy_note(x5cp_dst - x5cp_w, x5cp_pitch, x5cp_w, x5cp_h); vl_black(x5cp_dst - x5cp_w, x5cp_pitch, x5cp_h); }   /* FX269 */ } }   /* FX258 recon; FX261 jas */
+                if (x5cp_flag) { sm_note(x5cp_dst - x5cp_w, x5cp_pitch, x5cp_w, x5cp_h, cpx_kaw); jy_note(x5cp_dst - x5cp_w, x5cp_pitch, x5cp_w, x5cp_h); vl_black(x5cp_dst - x5cp_w, x5cp_pitch, x5cp_h, zc == 1u ? x5z_y0 + x5z_H : 0u); }   /* FX519: se zoomem spodek zvetseneho orezu */   /* FX269 */ } }   /* FX258 recon; FX261 jas */
         x5cp_busy = 0;
     }
 }
