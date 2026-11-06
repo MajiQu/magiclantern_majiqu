@@ -2449,6 +2449,14 @@ volatile int crop_x5_a1rec = 0;   /* FX232 R5 (lvfix): a1 bezi i za REC ⇒ okno
 /* FX178 (user 16.10.): crop_zm = rezim zoomu z celeho zaberu (nativni Canon 5× / 10×, sada 0, indikator zoomu videt) — od lupy v celem zaberu (lvfix crop_zm_req) do navratu
  * pres x1; crop_menu_run 1 = a1 bezi i pod ML menu (zadny hold pri otevreni) a po zavreni menu v 1x1 bez zmeny zadny zoom bounce (jako 1x3 FIRE). Citace crop_zm_n/t, crop_nb_n. */
 volatile int crop_zm = 0, crop_zm_req = 0, crop_zm_n = 0, crop_zm_t = 0, crop_menu_run = 1, crop_nb_n = 0, crop_zm_done = 0, crop_zm_xreq = 0, crop_zm_xn = 0, crop_zm_xt = 0;   /* FX180: crop_zm_xreq = lupa v 10× (lvfix) ⇒ rovnou 10× → 5× */
+/* FX508: 720p presety (3x3_1X 45p..60p, mv720p) — po zavreni ML menu bez zmeny zadny bounce (cm_720_nb = runtime paka, vychozi 1);
+ * citace pro log R10 v lvfix: crop_nb7_n = bounce vynechan, crop_b7_n = bounce proveden */
+volatile int __attribute__((used, section(".data"))) cm_720_nb = 1;
+volatile int crop_nb7_n = 0, crop_b7_n = 0;
+static int cm_is_720p(int p)
+{
+    return p == CROP_PRESET_3x3_1X || p == CROP_PRESET_3x3_1X_45p || p == CROP_PRESET_3x3_1X_48p || p == CROP_PRESET_3x3_1X_50p || p == CROP_PRESET_3x3_1X_60p;
+}
 static int zi_go = 0, zi_go_t = 0;   /* FX180: zi smi patchovat i v x10 (tesne pred 10× → 5×), do videneho x5 / 1,5 s */   /* FX179: crop_zm_done = ms konce obsluhy zadosti */
 extern volatile uint32_t __attribute__((weak)) lvfix_te2rec;   /* FX193: lvfix — geometrie zaznamu, pro kterou jsou te2 radky */
 extern volatile uint32_t __attribute__((weak)) lvfix_te2w;   /* lvfix: sirka, pro kterou jsou prave te2 radky x5 (0 = nativ) */
@@ -4909,6 +4917,11 @@ if (CROP_PRESET_MENU == CROP_PRESET_1x3 || CROP_PRESET_MENU == CROP_PRESET_anamo
     {   /* FX178: po zavreni ML menu v 1x1 bez zmeny ⇒ zadny zoom bounce (a1 bezi dal, okamzity navrat jako 1x3 FIRE); zmena ⇒ cm_lv_apply (vyse) */
         lv_dirty = 0; crop_nb_n++;
     }
+    if (lv_dirty && cm_lvd_menu && cm_720_nb && cm_is_720p(crop_preset) && patch_active == 1 && lv_dispsize == 1 && !cm_change_pending())
+    {   /* FX508 (FX507 [M]: kos/kos v 3x3 50 ⇒ bounce x1→x5→x1 ⇒ HV8 49,7 → 57,5 sn/s = casovace nativ 720p60 + 6804 presetu ⇒ zamrz;
+         * memory research_2026_11_06_fx507/ZAMRZ_720P_HDMI_MENU.md): 720p preset bez zmeny po zavreni ML menu ⇒ zadny zoom bounce (vzor FX178) */
+        lv_dirty = 0; crop_nb7_n++;
+    }
     cm_lvd_menu = 0;
     if (lv_dirty)
     {
@@ -4921,6 +4934,7 @@ if (CROP_PRESET_MENU == CROP_PRESET_1x3 || CROP_PRESET_MENU == CROP_PRESET_anamo
             if (crop_rec_needs_lv_refresh())
             {
                 cm_a1_off();   /* FX170: hold uz 1 od menu; pojistka */
+                if (cm_is_720p(crop_preset)) crop_b7_n++;   /* FX508: bounce v 720p presetu (log R10 v lvfix) */
                 info_led_on();
                 gui_uilock(UILOCK_EVERYTHING);
                 int old_zoom = lv_dispsize;

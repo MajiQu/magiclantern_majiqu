@@ -335,7 +335,7 @@ int FAST get_ml_topbar_pos()
     {
         return (hdmi_code >= 5) ? 40 : 2; // force it at the top of menu
     }
-    else if (kib_hdmi_full_on())
+    else if (kib_hdmi_bars_edge())   /* KIB FX508: drive kib_hdmi_full_on() (jen s HF1) — ted kazdy rezim LV na HDMI 1080 */
     {
         /* KIB HF4 (user 05.11. noc: „ML text / overlay v LV by mohl byt trochu bliz k horni a spodni strane“): s HF1 (platno H2/Fill na HDMI)
          * horni lista uplne nahore (HDMI 0..63) — nad platnem 2.46 je cerny pas (plátno od HDMI 162), u Fill 16:9 / UHD prekryje mene nez
@@ -374,7 +374,7 @@ int FAST get_ml_bottombar_pos()
     {
         return 480 + (hdmi_code >= 5 ? 40 : 0) - bar_height; // force it at the bottom of menu
     }
-    else if (kib_hdmi_full_on())
+    else if (kib_hdmi_bars_edge())   /* KIB FX508: drive kib_hdmi_full_on() (jen s HF1) — ted kazdy rezim LV na HDMI 1080 */
     {
         return BMP_H_PLUS - bar_height - 6;   /* KIB HF4/HF5: spodni lista dole s odsazenim (HDMI 1004..1067) */
     }

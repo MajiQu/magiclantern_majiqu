@@ -415,7 +415,7 @@ void lvinfo_display_bar(struct lvinfo_item * items[], int count, int bar_x, int 
 {
     /* KIB UI1: mezery = barva plochy pod listou (cropmarks Dim = idx 03 ⇒ mezery 03, ne 0 — jinak by konce listy byly svetlejsi
      * nez okoli); bez cropmarks (roh 0) beze zmeny: bunky 03, mezery 0 */
-    int default_bg_out = bar_bg_out;
+    int default_bg_out = kib_hdmi_bars_edge() ? FONT_BG(default_font) : bar_bg_out;   /* KIB FX508: na HDMI 1080 lista jednolita (konce = barva bunek jako upstream); LCD UI1 beze zmeny */
     
     int prev_right = bar_x;
     int prev_bg = default_bg_out;
@@ -450,7 +450,7 @@ void lvinfo_display_bar(struct lvinfo_item * items[], int count, int bar_x, int 
 
         /* fill the gap between this item and previous one */
         /* the Voronoi cell associated with each item will get filled by the same background color */
-        if (prev_right >= 0 && now_left > prev_right)
+        if (now_left > prev_right)   /* KIB FX508: bez `prev_right >= 0` (upstream bar_x 0) — na HDMI bar_x −120 jinak dira vlevo od BMP x 0 (LCD bit-identicke) */
         {
             int gap = now_left - prev_right + 1;
             bmp_fill(prev_bg, prev_right, y0, gap/2, bar_height);
@@ -581,9 +581,10 @@ void lvinfo_display(int top, int bottom)
     /* KIB HF1-L: geometrie list (LCD / HDMI 480p: 0, 720; H2 pres celou sirku HDMI: -120, 960); zmena => layout hned
      * KIB HF2 (user 05.11. FX491: v nativu na HDMI „overlay … je opet odsazeny“): na HDMI 1080 listy vzdy pres os = obraz
      * (nativ / H1: Canonuv 3:2 ram -45..765 = HDMI 150..1770; s HF1 cela obrazovka); LCD (hdmi_code 0) beze zmeny. */
-    const int hd = hdmi_code >= 5 && os.x0 >= BMP_W_MINUS && os.x_ex > 0 && os.x0 + os.x_ex <= BMP_W_PLUS;
-    const int x0 = hd ? os.x0 : 0;
-    const int w  = hd ? os.x_ex : TOTAL_WIDTH;
+    const int he = kib_hdmi_bars_edge();   /* KIB FX508: v LV na HDMI 1080 listy pres celou BMP (jako 5.7K s HF1) */
+    const int hd = !he && hdmi_code >= 5 && os.x0 >= BMP_W_MINUS && os.x_ex > 0 && os.x0 + os.x_ex <= BMP_W_PLUS;
+    const int x0 = he ? BMP_W_MINUS : hd ? os.x0 : 0;
+    const int w  = he ? BMP_TOTAL_WIDTH : hd ? os.x_ex : TOTAL_WIDTH;
     int geom_changed = 0;
     if (x0 != lvi_x0 || w != lvi_w)
     {

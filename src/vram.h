@@ -67,6 +67,7 @@ void vram_params_set_dirty();
 /* KIB HF1: lvfix H2 obraz pres celou sirku HDMI 1080 ⇒ os = cela BMP obrazovka (jen hdmi_code >= 5) */
 void kib_hdmi_full_set(int on);
 int kib_hdmi_full_on(void);
+int kib_hdmi_bars_edge(void);   /* KIB FX508: listy ML na HDMI 1080 v LV od kraje (lens.c, lvinfo.c) */
 int kib_hdmi_full_count(void);
 int kib_cropmarks_cfg(void);
 

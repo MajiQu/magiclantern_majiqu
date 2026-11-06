@@ -15828,8 +15828,33 @@ static void hf2_tick(uint32_t now)
     hf2_rt[q] = now; hf2_rn++;
 }
 
+/* FX508 R10 (FX507 [M] zamrz 3x3 50 po kos/kos; memory research_2026_11_06_fx507/ZAMRZ_720P_HDMI_MENU.md): PASIVNI zaznam crop_rec 720p —
+ * pri zmene citace crop_nb7_n (bounce vynechan) / crop_b7_n (bounce proveden) za 1 s readback 6804/6008/6014/713C/7150 + fps z casovacu
+ * (5D3 TG 24 MHz: fps = 24e6 / (A+1) / (B+1)); max 16 radku za zapnuti, jen pres fio_ok, po vypinaci nic. Nic nezapisuje do HW. */
+extern volatile int __attribute__((weak)) cm_720_nb, crop_nb7_n, crop_b7_n;
+static uint32_t r10_nb = 0, r10_b = 0, r10_t = 0, r10_logn = 0;
+static void r10_tick(uint32_t now)
+{
+    if (!&crop_nb7_n || !&crop_b7_n || fx_pwr_ev) return;
+    const uint32_t nb = (uint32_t)crop_nb7_n, b = (uint32_t)crop_b7_n;
+    if (nb != r10_nb || b != r10_b) { r10_t = now ? now : 1u; r10_nb = nb; r10_b = b; return; }
+    if (!r10_t || now - r10_t < 1000u) return;
+    r10_t = 0;
+    if (r10_logn >= 16u || !lv || !fio_ok()) return;
+    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
+    r10_logn++;
+    static char z[300];
+    const uint32_t a = (uint32_t)shamem_read(0xC0F06008u), tb = (uint32_t)shamem_read(0xC0F06014u);
+    const uint32_t a1 = (a & 0xFFFFu) + 1u, b1 = (tb & 0xFFFFu) + 1u, f1000 = (24000000u / a1) * 1000u / b1;
+    const int n = snprintf(z, sizeof(z), "t=%d R10 720p menu: paka %d bez bounce %d bounce %d | +1 s: 6804 %x 6008 %x 6014 %x 713C %x 7150 %x | fps %d.%d | ds %d preset %d hdmi %d\n",
+                           (int)now, &cm_720_nb ? cm_720_nb : -1, (int)nb, (int)b, (unsigned)shamem_read(0xC0F06804u), (unsigned)a, (unsigned)tb,
+                           (unsigned)shamem_read(0xC0F0713Cu), (unsigned)shamem_read(0xC0F07150u), (int)(f1000 / 1000u), (int)(f1000 % 1000u),
+                           (int)lv_dispsize, &crop_preset_index ? (int)crop_preset_index : -1, (int)hdmi_code);
+    FIO_WriteFile(f, z, n < (int)sizeof(z) ? n : (int)sizeof(z) - 1); FIO_CloseFile(f);
+}
 static void ho1_tick(uint32_t now)   /* rl_task 10×/s */
 {
+    r10_tick(now);   /* FX508 R10: pasivni zaznam 720p po zavreni menu */
     h2_tick();  /* H2: volba Crop mood → HDMI preview (pred ho_upd: lvfix_ext13 z prevzate volby) */
     hp_tick();  /* HP1: radek te2 Canonu (pred ho_upd: bit 3 lvfix_ext) */
     ho_upd();   /* H1: konec REC / zastaveni LV ⇒ ucinne hradlo (odpojeni plati az pri zastavenem LV) */
@@ -16154,7 +16179,7 @@ static const struct lvfix_dbg_item dbg_items[] = {
       &lvfix_arb, 1, 0, 0, DBG_GRP_TEST, 0, 0, 0 },
     { "Black bars fill",          "CPU writes black rows into display buffers every 2 s (heap test T2 = OFF).", 0,
       &bars_on_cfg, 1, 0, 0, DBG_GRP_TEST, 0, 0, 0 },
-    { "1x1 canvas test (LCD)",    "X5H step 1: 1x1 Full also writes the 1620 px HDMI canvas into the HD buffer. LCD image unchanged.", "Apply: Crop mood resolution away and back. OFF after power off.",
+    { "1x1 canvas test (LCD)",    "X5H step 1: 1x1 Full also writes the 1620 px HDMI canvas into the HD buffer. LCD image unchanged.", "LCD ONLY (no effect with HDMI): camera off, unplug HDMI, on. Apply: resolution away and back.",
       &x5h_cv, 1, 0, 0, DBG_GRP_SET, 0, 0, 0 },   /* X5H krok 1 */
     { "1x1 Full on HDMI (TEST)",  "X5H: 1x1 Full preview and the 1x1 player on an HDMI 1080 monitor instead of Centre.", "OFF after power off. K9 3.3K 16:9 Full uses K5 on HDMI; 2.5K / 2K Full stay Centre.",
       &x5h_hdmi, 1, 0, 0, DBG_GRP_SET, 0, 0, 0 },   /* X5H krok 2-4 */

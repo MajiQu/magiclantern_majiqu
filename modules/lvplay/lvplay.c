@@ -796,7 +796,10 @@ static int pl_load(int c)
         else if (!pl_tall(m) && m->xr > 2080u) PL_MSG("%s: 1x1 clip - play it in its Crop mood 1x1 mode", pl_base(m->path));   /* PLAY1 */
         else if (pl_nat && pl_tall(m)) PL_MSG("%s: 1x3 clip - play it in 1x3 LiveView", pl_base(m->path));
         else if (pl_nat) PL_MSG("%s: %dx%d @%d,%d does not fit 1080p LiveView", pl_base(m->path), m->xr, m->yr, pl_inf.cx, pl_inf.cy);
-        else PL_MSG("%s: %dx%d not supported (1x3 LJ92 only)", pl_base(m->path), m->xr, m->yr); pl_loading = 0; return 0; }
+        else PL_MSG("%s: %dx%d not supported (1x3 LJ92 only)", pl_base(m->path), m->xr, m->yr);
+        SP("ODMITNUTO %s: %dx%d @%d,%d bpp %d typ %d geo %d tall %d full %d | lg %d nat %d hdmi %d\n", pl_base(m->path), (int)m->xr, (int)m->yr, (int)pl_inf.cx, (int)pl_inf.cy,
+           (int)pl_inf.bpp, pl_kind_of(m), pl_geo_of(m), pl_tall(m), pl_fullres(m), (int)lg->kind, (int)pl_nat, (int)hdmi_code);   /* FX508 (FX507: HLASKA urizla pl_msg[64], bez tridy) */
+        pl_loading = 0; return 0; }
     pl_W = m->xr; pl_H = m->yr;
     pl_noff = (pl_inf.cy + 1u) * D_PITCH + pl_inf.cx / 8u * 14u;
     pl_13base = (int32_t)pl_noff - 266; pl_dec_n = m->yr / 3u;   /* FX4 */

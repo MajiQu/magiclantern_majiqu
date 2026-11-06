@@ -217,6 +217,9 @@ void kib_hdmi_full_set(int on)
     if (on != kib_hdmi_full) { kib_hdmi_full = on; kib_hdmi_full_n++; vram_params_set_dirty(); }
 }
 int kib_hdmi_full_on(void) { return hdmi_code >= 5 && kib_hdmi_full; }
+/* KIB FX508 (user 06.11. FX507: „pls vsude at je to jako u 5.7K“): listy ML v LV na HDMI 1080 vzdy od kraje ke kraji obrazovky
+ * (nezavisle na os = plose obrazu; os/HF1/cropmarks/zebry beze zmeny); LCD a HDMI 480p beze zmeny */
+int kib_hdmi_bars_edge(void) { return hdmi_code >= 5 && lv; }
 int kib_hdmi_full_count(void) { return kib_hdmi_full_n; }
 
 void _update_vram_params()
