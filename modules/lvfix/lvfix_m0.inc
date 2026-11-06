@@ -376,10 +376,12 @@ static inline uint32_t x5h_endxy(const x5h_t *xh, uint32_t x, uint32_t y) { retu
 /* X5HZ (FX517–519, memory research_2026_11_06_x5h_zoom/SYNTEZA.md; user 06.11. „zvetsovat hned“): platno HDMI 1620 px. FX518 [M]: V filtr inst2 jen do sl. 1280
  * (i zmenseni) ⇒ V stupen 1:1 a svisle zvetseni p → q opakovanim radku v kopii x5cp (lvfix.c x5z_copy). te2 (5,0): orez y0'/H (ch' = nasobek p), cteni y0' + H, LCD V
  * frakce ⇒ vystup LCD out. Ozbroji se jen po Z-testu EDMAC (x5z_ztest) a jen pro sady v tabulce, jinak X5HC (1280). Za REC / v bezicim rezimu se stav nemeni.
- * Tabulka generovana /ml_5d/analysis_x5hz/x5hz2_emu.py [E 16/16: 0 assertu, V bypass 0x80000000, LCD out, okno uvnitr, kapacita] + x5hz2_edmac_sim.py [R7 16/16] — needitovat rucne. */
+ * Tabulka generovana /ml_5d/analysis_x5hz/x5hz2_emu.py [E 17/17: 0 assertu, V bypass 0x80000000, LCD out, okno uvnitr, kapacita] + x5hz2_edmac_sim.py [R7 17/17] — needitovat rucne.
+ * FX522: + K9 1649 (3.3K 16:9 Full) — na HDMI dosud K5 (crop_rec) ⇒ REC s nahledem nevesel (FX330/FX521 [M]: RD 11–16 ms, komprese 1 s, ASSERT). */
 typedef struct { x5h_t g; uint16_t p, q, rows, y0, ch, la, lb, out; } x5z_t;   /* g = 1. clen (x5h_find_z vraci &g); H = g.H = ch·q/p */
 static const x5z_t x5z_tab[] = {
     /* { set, rec w, h, inst2 hn, hd, vn, vd, W, H, x, y }, p, q, cteni r. (y0' + H), y0', ch', LCD V n, d, LCD out */
+    { { 1649, 3264, 1836,  68, 137,   1,   1, 1620,  900, 150,  90 }, 2,  9,  900,   0, 200,  15,  34, 397 },   /* 3.3K 16:9 Full K9: brana 03830CA8 konec +3801300, chyba 0.8 %, kopie 6.23 MB */
     { { 1643, 3264, 1836,  68, 137,   1,   1, 1620,  910, 150,  85 }, 2,  5,  910,   0, 364,  15,  34, 401 },   /* 3.3K 16:9 K5: brana 038D0CA8 konec +3820500, chyba 0.9 %, kopie 6.80 MB */
     { { 1643, 3264, 1366,  68, 137,   1,   1, 1620,  685, 150, 197 }, 2,  5,  730,  45, 274,  15,  34, 302 },   /* 3.3K 2.39: brana 02AC0CA8 konec +3386580, chyba 0.8 %, kopie 5.12 MB */
     { { 1643, 3264, 1388,  68, 137,   1,   1, 1620,  695, 150, 192 }, 2,  5,  738,  43, 278,  15,  34, 306 },   /* 3.3K 2.35: brana 02B60CA8 konec +3405780, chyba 0.9 %, kopie 5.19 MB */
@@ -1156,6 +1158,12 @@ static void x5h_tick(uint32_t now)
                                FIO_WriteFile(g, row, 8u * (uint32_t)BMP_TOTAL_WIDTH); }
                            fb_ok = 1; }
             if (g) FIO_CloseFile(g);
+            {   char fi[40]; snprintf(fi, sizeof(fi), "ML/LOGS/X5HI_%d_%dA.RAW", (int)x5t_w, (int)(x5t_rec & 0xFFFFu));   /* FX522: i idle buffer BMP (FX520/521: idle cerny ⇔ obraz HDMI skryty — hypoteza) */
+                FILE *gi = fio_create(fi); uint8_t *bi = bmp_vram_idle();
+                if (gi && bi) for (int y = BMP_H_MINUS; y < BMP_H_PLUS; y += 8) {
+                    for (int r = 0; r < 8; r++) { const uint8_t *src = bi + BM(BMP_W_MINUS, y + r); for (int x = 0; x < BMP_TOTAL_WIDTH; x++) row[r * BMP_TOTAL_WIDTH + x] = src[x]; }
+                    FIO_WriteFile(gi, row, 8u * (uint32_t)BMP_TOTAL_WIDTH); }
+                if (gi) FIO_CloseFile(gi); }
         }
         /* souhrn: sloupce platna po 4 px (prumer Y v radcich platna) — tmave skupiny (Y < 4), prvni tmava zleva, prumer platna bez kraje, poslednich 16 px */
         int ndark = 0, fdark = -1; uint32_t mid = 0, edge = 0, nm = 0, ne = 0;

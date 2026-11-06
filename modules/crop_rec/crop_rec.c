@@ -3283,7 +3283,8 @@ static void cm_sync(void)
         crop_x5_w_req = CM_11 ? (xo ? wt : (zm ? 0 : pw ? pw : wt)) : 0;   /* P5: + prepis 1x1 */
         crop_x5_rec_req = (crop_x5_w_req && !xo && CM_P11.x5w && !(CM_P11.w == 3264 && CM_P11.h == 1836 && crop_x5_w_req != 1643 && crop_x5_w_req != 1649)) ? ((CM_P11.w << 16) | CM_P11.h) : 0; }   /* FX311: + K9 */   /* FX237: K5 i 16:9 pres x5rc (LCD 31/56 ⇒ 405) */   /* FX193: orez nahledu = zaznam (3.3K 16:9 beze zmeny) */   /* FX161: + 1634/1635 (index 30/31, tester) */   /* FX160: + 1632 (index 29, tester) */   /* X5T1/X5T7/X5T8 */
     crop_czw_req = CM_11 ? CM_P11.czw : 0;   /* X0: varianta cteni CENTER_Z (UHD / 4K / 3K vys.) — i s HDMI (cteni a REC beze zmeny) */
-    if (&lvfix_ext && lvfix_ext && crop_x5_w_req == 1649 && &lvfix_x5h_ok && lvfix_x5h_ok(1643u, (uint32_t)crop_x5_rec_req)) crop_x5_w_req = 1643;   /* X5H: K9 (V ×4,47 > Canon max) ⇒ na HDMI K5 (sada prehravace, LCD denne) */
+    if (&lvfix_ext && lvfix_ext && crop_x5_w_req == 1649 && &lvfix_x5h_ok && !lvfix_x5h_ok(1649u, (uint32_t)crop_x5_rec_req) && lvfix_x5h_ok(1643u, (uint32_t)crop_x5_rec_req)) crop_x5_w_req = 1643;   /* X5H: K9 na HDMI jen se zoomem
+                       * X5HZ (FX522: tabulka + K9); bez nej K5 (nahled OK, ale REC s nahledem 16:9 nevejde — FX330/FX521 [M] komprese 1 s ⇒ ASSERT) */
     if (&lvfix_ext && lvfix_ext && !cm_x5h()) { crop_x5_w_req = 0; crop_x5_rec_req = 0; }   /* HDMI H1 (R10 A4): externi vystup ⇒ 1x1 nahled Centre = nativni x5 (jako Preview Centre / lupa crop_zm); X5H: s pakou a sadou X5H Full;
                                                                              * sady X5T1/a1/O4 jsou jen pro LCD; rezim, cteni senzoru i REC beze zmeny */
     if (cm_play_ovr == 4) {   /* P5: prehravac 1x1 klipu = jeho preset (33K / CENTER_Z), Preview Full */
@@ -4339,6 +4340,8 @@ static void cm_ov_start(int draw_now)   /* draw_now = 0 z GUI ulohy (klavesa): k
     if (draw_now) cm_ov_draw(1);                   /* hned, at neni videt ani jeden snimek mezistavu */
     task_create("cm_overlay", 0x1a, 0x1000, cm_ov_task, 0);
 }
+static volatile int cm_idle_dirty = 0;   /* FX522: idle BMP po prekryvu v otevrenem menu ceka na uklid (zavreni menu) */
+static void cm_idle_clear(void) { BMP_LOCK( bmp_draw_to_idle(1); bmp_fill(COLOR_EMPTY, BMP_W_MINUS, BMP_H_MINUS, BMP_TOTAL_WIDTH, BMP_TOTAL_HEIGHT); bmp_draw_to_idle(0); ) }
 static void cm_ov_stop(void)
 {
     if (!cm_ov_on) return;
@@ -4350,11 +4353,12 @@ static void cm_ov_stop(void)
     menu_redraw_blocked = 0;
     if (gui_menu_shown()) { menu_redraw(); msleep(120); }
     for (int i = 0; i < 4; i++) if (cm_ov_ret[i] == 0) { unpatch_memory(cm_ov_addr[i]); cm_ov_ret[i] = -1; }
+    if (gui_menu_shown() && cm_ov_hdmi()) cm_idle_dirty = 1;   /* FX522: idle (cerny z prekryvu) uklidit az pri zavreni menu (menu idle pouziva) — FX521 [M] idle cerny 50–81 s */
     if (!gui_menu_shown()) {
         if (cm_ov_hdmi()) {   /* HF2 + FX521: na HDMI i idle buffer (cm_ov_draw do nej kreslil cernou + bmp_zoom_hdmi_fit) — FX520 [M UI.TXT]: idle cerny 21–83 s po startu,
                                * obraz HDMI videt az po zavreni ML menu (menu idle uklidi) ⇒ „2x kos“; zobrazeny buffer byl pruhledny */
             bmp_fill(COLOR_EMPTY, BMP_W_MINUS, BMP_H_MINUS, BMP_TOTAL_WIDTH, BMP_TOTAL_HEIGHT);
-            BMP_LOCK( bmp_draw_to_idle(1); bmp_fill(COLOR_EMPTY, BMP_W_MINUS, BMP_H_MINUS, BMP_TOTAL_WIDTH, BMP_TOTAL_HEIGHT); bmp_draw_to_idle(0); )
+            cm_idle_clear(); cm_idle_dirty = 0;
         } else bmp_fill(COLOR_EMPTY, 0, 0, 720, 480);
         canon_gui_enable_front_buffer(0); redraw(); }
     cm_ov_on = 0;                                  /* zamek klaves az uplne na konci */
@@ -4825,7 +4829,7 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
     if (lv && gui_menu_shown() && crop_zm) { crop_zm = 0; cm_sync(); }   /* FX178: ML menu z 5×/10× ⇒ po zavreni cm_lv_apply (sada zpet) ⇒ cely zaber */
     if (lv && gui_menu_shown() && !crop_menu_run) crop_a1_hold = 1;   /* FX170: menu ⇒ po zavreni cm_lv_apply / zoom bounce (lv_dirty) — a1 do te doby nespoustet (lvfix ho pod menu zastavi) */
     if (gui_menu_shown()) cm_menu_was_shown = 1;
-    else if (cm_menu_was_shown) { cm_menu_was_shown = 0; cm_lv_apply(0); }   /* CM9 */
+    else if (cm_menu_was_shown) { cm_menu_was_shown = 0; if (cm_idle_dirty && cm_ov_hdmi() && !cm_ov_on) { cm_idle_clear(); cm_idle_dirty = 0; } cm_lv_apply(0); }   /* CM9; FX522: idle po in-menu prekryvu */
     if (cm_confirm) { cm_confirm = 0; if (gui_menu_shown()) cm_lv_apply(1); }   /* CM23 */
     if (!lv) { cm_lv_ratios = cm_geo(); cm_p33_lv = cm_p33; cm_c169_lv = crop_mood_c169(); }   /* CM23: start LV pouzije aktualni pomer; UI2 */
     if (!lv && crop_zm) { crop_zm = 0; cm_sync(); }   /* FX178: Canon MENU / PLAY ⇒ konec rezimu zoomu */
