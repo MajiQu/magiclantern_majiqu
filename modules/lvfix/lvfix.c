@@ -13450,6 +13450,15 @@ int lvfix_gd_rect(int *x, int *y, int *w, int *h)
     if (hdmi_code >= 5 || ext_monitor_hdmi) {   /* _ext_monitor_rca jadro neexportuje (5D3_123.sym) */
         /* H2: HDMI 1080 s FIRE 1x3 ⇒ obraz radku (1,0) = 1620 × VIN·9/32 @ 150,220 (HV1) [E emu_hdmi2.py]; BMP na HDMI = ML os (x0 −45 = 150/2 − 120, y0 −30, meritko 2)
          * [K src/vram.c]. Sloupce zaznamu (raw_info) jako LCD maska, jen meritko 1620/1904. Jinak (H1, VGA, x5) ML z Canon geometrie jako drive. */
+        if (x5hb_H && lv_dispsize == 5 && hdmi_code >= 5) {   /* FX513 X5H-B (user 06.11. FX512: „vpravo prekryti cerne pruhledne“, GD1 rect ok 0 ⇒ ML ramecek z geometrie Canonu x5 Centre):
+                                                                * platno 1x1 Full = cely zaznam ⇒ obdelnik = platno (5,0) x/y z te2, W×H z X5H; BMP = HDMI/2 − (120, 30) */
+            const uint32_t rw5 = (TE2R_BASE + 5u * 0x488u) | 0x40000000u, tx = MEM(rw5 + 0xDCu), ty = MEM(rw5 + 0xE0u);
+            if (tx + x5hb_W <= 1920u && ty + x5hb_H <= 1080u) {
+                *x = (int)tx / 2 - 120; *y = (int)ty / 2 - 30; *w = (int)x5hb_W / 2; *h = (int)x5hb_H / 2; hf2_src = 4;
+                gd1_rok++; gd1_lx = (uint32_t)*x; gd1_ly = (uint32_t)*y; gd1_lw = (uint32_t)*w; gd1_lh = (uint32_t)*h;
+                return 1;
+            }
+        }
         if ((c169h_live || hfrh_ylive) && lv_dispsize == 1 && hdmi_code >= 5) {   /* C169-H: platno 1920×1080 @0,0 = pas zaznamu 3x3 16:9 ⇒ cela BMP 960×540; HFR60-H 1920×dev vystredene */
             *x = -120; *y = c169h_live ? -30 : -30 + (int)(1080u - hfrh_own) / 4; *w = 960; *h = c169h_live ? 540 : (int)hfrh_own / 2; hf2_src = 3;
             gd1_rok++; gd1_lx = (uint32_t)*x; gd1_ly = (uint32_t)*y; gd1_lw = (uint32_t)*w; gd1_lh = (uint32_t)*h;
@@ -15742,16 +15751,20 @@ static void h2b_tick(void)   /* HV1/HV3: cerne pasy mimo obdelnik platna (popis 
     /* HQ2 (user 05.11. FX501: „v 4.1K jsem sel do ML menu a zpet a zacalo to za obrazem nahore a dole blikat“ [M log: ML menu ⇒ brana nativ 4370ca8 ⇒
      * Canon zapsal nativni obraz i do pasu, po navratu klic stejny ⇒ pasy se neprekreslily]): kazdy neusazeny stav zneplatni klic ⇒ po navratu pasy znovu. */
     const int nh = hfrh_ylive && !RECORDING && lv_dispsize == 1 && hdmi_code >= 5 && i == TE2_LCD_I && j == 0u;   /* HFR60-H: platno (1,0) v nativu (y usazene po brane) */
-    if (!nh && (!lvfix_h2 || h2_n != H2_NROW || !pset_armed || !lv || LV_PAUSED || RECORDING || lv_dispsize != 1 || hdmi_code < 5 || i != TE2_LCD_I || j > 1u)) { h2b_n = 0; h2b_key = 0xFFFFFFFFu; return; }
-    const uint32_t rw = (TE2R_BASE + TE2_LCD_I * 0x488u + j * 0xE8u) | 0x40000000u;
-    const uint32_t x0 = MEM(rw + 0xDCu), y0 = MEM(rw + 0xE0u), W = nh ? 1920u : h3_W[j], H = nh ? hfrh_own : h3_H[j];
-    const int fl = nh || (j == 0u && h4_on && h4_m != 0xFFu);   /* HV4: platno Fill (sirka >= 1908, radky az 0..1079) ⇒ kontrolni sloupec 1860 / r. >= 1000 je obraz; HFR60-H: vypln 0 */
-    if (nh ? (x0 || y0 != (1080u - H) / 2u)
+    /* FX513 X5H-B (user 06.11. FX512: „dole blika 5x zoom s bilym sumem“): platno (5,0) 1620×H nahore, pod nim stary obsah rotujicich HDMI bufferu ⇒ pasy cerne (vypln 0) */
+    const uint32_t x5h_h = (x5hb_H && !RECORDING && lv && !LV_PAUSED && lv_dispsize == 5 && hdmi_code >= 5 && i == 5u && j == 0u
+                            && (uint32_t)shamem_read(0xC0F04010u) == (((x5hb_H - 1u) << 16) | (x5hb_W * 2u))) ? x5hb_H : 0u;   /* jen ustalena brana sady */
+    if (!nh && !x5h_h && (!lvfix_h2 || h2_n != H2_NROW || !pset_armed || !lv || LV_PAUSED || RECORDING || lv_dispsize != 1 || hdmi_code < 5 || i != TE2_LCD_I || j > 1u)) { h2b_n = 0; h2b_key = 0xFFFFFFFFu; return; }
+    const uint32_t rw = x5h_h ? ((TE2R_BASE + 5u * 0x488u) | 0x40000000u) : ((TE2R_BASE + TE2_LCD_I * 0x488u + j * 0xE8u) | 0x40000000u);
+    const uint32_t x0 = MEM(rw + 0xDCu), y0 = MEM(rw + 0xE0u), W = x5h_h ? x5hb_W : nh ? 1920u : h3_W[j], H = x5h_h ? x5h_h : nh ? hfrh_own : h3_H[j];
+    const int fl = x5h_h || nh || (j == 0u && h4_on && h4_m != 0xFFu);   /* FX513: X5H vypln 0 (cerna) */   /* HV4: platno Fill (sirka >= 1908, radky az 0..1079) ⇒ kontrolni sloupec 1860 / r. >= 1000 je obraz; HFR60-H: vypln 0 */
+    if (x5h_h ? (x0 + W > 1920u || y0 + H > 1080u)
+       : nh ? (x0 || y0 != (1080u - H) / 2u)
            : (x0 != h3_tx[j] || y0 != h3_ty[j] || (uint32_t)shamem_read(0xC0F04010u) != h3_gate[j] || x0 + W > 1920u || (!fl && y0 + H > 1000u))) { h2b_n = 0; h2b_key = 0xFFFFFFFFu; return; }   /* jen ustalena sada (kontrolni radky >= 1000 mimo platno); HQ2 */
     h4b_learn((y0 + H - 1u) * 3840u + 2u * (x0 + W));   /* HV4: baze HDMI bufferu = konec EDMAC0 − konec sady (HV8: i Same as LCD — baze nezavisi na sade) */
     {   const uint32_t bd = ho1_disp(0x24758u + 4u);   /* HV8: ukazatel zobrazovaneho bufferu Canonu = 2. nezavisle potvrzeni baze */
         if ((bd & 0x40000000u) && !(bd & 0x7FFu)) h4b_add(bd & ~0x40000000u, 1); }
-    const uint32_t key = nh ? (0x80000000u | (hfrh_set << 16) | (hfrh_ywr & 0xFFFFu)) : ((h2_set << 16) | ((h2y_set & 0x7FFFu) << 1) | j);   /* nova priprava / zapsane umisteni / INFO radek ⇒ znovu; HFR60-H vlastni klic */
+    const uint32_t key = x5h_h ? (0x40000000u | (x5t_set << 16) | x5h_h) : nh ? (0x80000000u | (hfrh_set << 16) | (hfrh_ywr & 0xFFFFu)) : ((h2_set << 16) | ((h2y_set & 0x7FFFu) << 1) | j);   /* nova priprava / zapsane umisteni / INFO radek ⇒ znovu; HFR60-H vlastni klic */
     const uint32_t now = (uint32_t)get_ms_clock();
     if (key != h2b_key) {
         h2b_key = key;
