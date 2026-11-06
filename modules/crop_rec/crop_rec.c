@@ -3555,8 +3555,8 @@ static MENU_UPDATE_FUNC(cm_main_update)
         MENU_SET_ENABLED(1);
         const cm_fr_t * r = cm_fr_req();   /* FPS1 */
         if (r->cp7 && !CM_T2FR) {   /* v1.0: puvodni 720p preset */
-            MENU_SET_VALUE("1920x%d %sfps 3x3", r->h7, r->lbl);   /* FX509 (user 06.11.: „v Crop mood napsano 720p misto 1080p“) — zaznam 1920 siroky; Canon 720p je jen rezim (help) */
-            MENU_SET_HELP("1920x%d · %d.%03d fps · original crop_rec preset · Canon 1280x720 50/60 fps", r->h7, r->fps1k / 1000, r->fps1k % 1000);
+            MENU_SET_VALUE("%dp %sfps 3x3", r->h7, r->lbl);   /* FX509/FX510 (user 06.11.: „spise 960p“) — zaznam 1920 x h7; Canon 720p je jen rezim (help) */
+            MENU_SET_HELP("1920x%d (%s) · %d.%03d fps · original crop_rec preset · Canon 1280x720 50/60 fps (preview 16:9 = Canon)", r->h7, r->h7 == 1080 ? "16:9" : r->h7 == 960 ? "2:1" : r->h7 == 800 ? "2.40:1" : "1.85:1", r->fps1k / 1000, r->fps1k % 1000);
             if (!cm_fr_720(r)) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "%s fps needs Canon movie mode 1280x720 50/60 fps - now native Canon video.", r->lbl);
             return;
         }

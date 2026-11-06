@@ -487,7 +487,7 @@ void lvinfo_display_bar(struct lvinfo_item * items[], int count, int bar_x, int 
         int now_left = bar_x + bar_width;
         int gap = now_left - prev_right;
         bmp_fill(prev_bg, prev_right, bar_y, gap / 2, bar_height);
-        bmp_fill(default_bg_out, prev_right + gap / 2, bar_y, gap / 2, bar_height);
+        bmp_fill(default_bg_out, prev_right + gap / 2, bar_y, gap - gap / 2, bar_height);   /* KIB FX510 (user 06.11.: „mezi listou a stranou ~2 px prazdno“): licha mezera nechala posledni px */
     }
 }
 
