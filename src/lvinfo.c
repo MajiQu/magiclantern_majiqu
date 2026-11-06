@@ -27,7 +27,6 @@ static GUARDED_BY(lvinfo_sem)   int _info_items_count = 0;
 static GUARDED_BY(lvinfo_sem)   int layout_dirty = 0;
 
 static GUARDED_BY(lvinfo_sem)   int default_font = FONT_MED_LARGE | FONT_ALIGN_CENTER;   /* used in normal situations */
-static GUARDED_BY(lvinfo_sem)   int bar_bg_out = 0;   /* KIB UI1: barva mezer mezi polozkami = pixel v rohu listy (cropmarks) */
 static GUARDED_BY(lvinfo_sem)   int small_font = FONT_MED | FONT_ALIGN_CENTER;           /* used if the layout gets really tight */
 
 /* fixme: false thread safety warning
@@ -415,7 +414,9 @@ void lvinfo_display_bar(struct lvinfo_item * items[], int count, int bar_x, int 
 {
     /* KIB UI1: mezery = barva plochy pod listou (cropmarks Dim = idx 03 ⇒ mezery 03, ne 0 — jinak by konce listy byly svetlejsi
      * nez okoli); bez cropmarks (roh 0) beze zmeny: bunky 03, mezery 0 */
-    int default_bg_out = kib_hdmi_bars_edge() ? FONT_BG(default_font) : bar_bg_out;   /* KIB FX508: na HDMI 1080 lista jednolita (konce = barva bunek jako upstream); LCD UI1 beze zmeny */
+    int default_bg_out = FONT_BG(default_font);   /* KIB FX509 (user 06.11. FX508 LCD: „pri zmene na 2K pozadi ML overlaye nebylo az ke stranam“, po kos/kos ano):
+                                                   * konce listy = barva bunek (03 = Dim) vzdy, LCD i HDMI; drive UI1 navzorkovany roh (0 = pruhledne, dokud se
+                                                   * cropmarks nevykreslily) a upstream 0 u COLOR_BG_DARK. Bunky = vzorek rohu nebo 03 ⇒ lista jednolita. */
     
     int prev_right = bar_x;
     int prev_bg = default_bg_out;
@@ -500,7 +501,6 @@ void lvinfo_align_and_display(struct lvinfo_item * items[], int count, int bar_x
     /* choose a default font */
     /* try to borrow the color from the cropmarks; if it's fully transparent, use transparent gray */
     int bg = (items == top_items) ? TOPBAR_BGCOLOR : BOTTOMBAR_BGCOLOR;
-    bar_bg_out = bg;   /* KIB UI1: barva mezer = navzorkovana plocha (0 = pruhledne) */
     if (bg == 0) bg = COLOR_BG_DARK;
     default_font = FONT(default_font, COLOR_WHITE, bg);
     small_font = FONT(small_font, COLOR_WHITE, bg);
