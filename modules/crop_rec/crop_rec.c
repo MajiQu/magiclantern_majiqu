@@ -3283,8 +3283,8 @@ static void cm_sync(void)
         crop_x5_w_req = CM_11 ? (xo ? wt : (zm ? 0 : pw ? pw : wt)) : 0;   /* P5: + prepis 1x1 */
         crop_x5_rec_req = (crop_x5_w_req && !xo && CM_P11.x5w && !(CM_P11.w == 3264 && CM_P11.h == 1836 && crop_x5_w_req != 1643 && crop_x5_w_req != 1649)) ? ((CM_P11.w << 16) | CM_P11.h) : 0; }   /* FX311: + K9 */   /* FX237: K5 i 16:9 pres x5rc (LCD 31/56 ⇒ 405) */   /* FX193: orez nahledu = zaznam (3.3K 16:9 beze zmeny) */   /* FX161: + 1634/1635 (index 30/31, tester) */   /* FX160: + 1632 (index 29, tester) */   /* X5T1/X5T7/X5T8 */
     crop_czw_req = CM_11 ? CM_P11.czw : 0;   /* X0: varianta cteni CENTER_Z (UHD / 4K / 3K vys.) — i s HDMI (cteni a REC beze zmeny) */
-    if (&lvfix_ext && lvfix_ext && crop_x5_w_req == 1649 && &lvfix_x5h_ok && !lvfix_x5h_ok(1649u, (uint32_t)crop_x5_rec_req) && lvfix_x5h_ok(1643u, (uint32_t)crop_x5_rec_req)) crop_x5_w_req = 1643;   /* X5H: K9 na HDMI jen se zoomem
-                       * X5HZ (FX522: tabulka + K9); bez nej K5 (nahled OK, ale REC s nahledem 16:9 nevejde — FX330/FX521 [M] komprese 1 s ⇒ ASSERT) */
+    /* X5H: K9 1649 na HDMI jen se zoomem X5HZ (FX522 tabulka); bez nej ZADNE prehozeni na K5 (FX522 [M] klip 3: zoom OFF ⇒ K5 ⇒ Compression error -2/-3 ⇒ data corruption,
+     * jako FX330/FX521) ⇒ sada na HDMI nesmi ⇒ cm_x5_commit Centre (REC funguje, nahled nativni x5). */
     if (&lvfix_ext && lvfix_ext && !cm_x5h()) { crop_x5_w_req = 0; crop_x5_rec_req = 0; }   /* HDMI H1 (R10 A4): externi vystup ⇒ 1x1 nahled Centre = nativni x5 (jako Preview Centre / lupa crop_zm); X5H: s pakou a sadou X5H Full;
                                                                              * sady X5T1/a1/O4 jsou jen pro LCD; rezim, cteni senzoru i REC beze zmeny */
     if (cm_play_ovr == 4) {   /* P5: prehravac 1x1 klipu = jeho preset (33K / CENTER_Z), Preview Full */
@@ -4345,6 +4345,8 @@ static void cm_idle_clear(void) { BMP_LOCK( bmp_draw_to_idle(1); bmp_fill(COLOR_
 static void cm_ov_stop(void)
 {
     if (!cm_ov_on) return;
+    if (cm_ov_hdmi() && cm_ov_draw_on) msleep(2500);   /* FX523: na HDMI kazdy restart LV = udalost vystupu (FX522 [M] #11/#14/#17…) ⇒ monitor se znovu synchronizuje a
+                                                        * prekryv by zmizel driv, nez ho user uvidi („Applying se neukazuje“) — hypoteza; hlidac dal kresli */
     /* CM35: predani bez mezery — 1) zastavit hlidac (jinak by prepsal menu), 2) menu nechat vykreslit PRES cernou,
      * 3) teprve pak vratit clrscr / canon fb enable / NotifyBox (do te doby nikdo cernou nesmaze ani Canon nekresli) */
     cm_ov_draw_on = 0;

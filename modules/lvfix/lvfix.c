@@ -10825,7 +10825,16 @@ static const char *const intro_names2[] = { "Trammell Hudson  scrax  Miyake  pra
                                             "Maqs  Rafael Brune  Jarno Paananen  Vinicius Atique  GregoryO  Nicholas Sherlock",
                                             "ArcziPL  Alessandro Profiti  Andreas Kotes" };
 static volatile int intro_ph = 0; static volatile uint32_t intro_t0 = 0, intro_t2 = 0;
-static int intro_done(uint32_t now) { return (int32_t)(now - intro_t0) >= INTRO_MIN_MS; }
+static volatile uint32_t intro_hd_t = 0;   /* FX523: prvni cas, kdy je cesta Evf = HDMI (hp_pdm 3) */
+static int intro_done(uint32_t now)
+{
+    if ((int32_t)(now - intro_t0) < INTRO_MIN_MS) return 0;
+    /* FX523 (FX522 [M]: INTRO 3,3–6,3 s, cesta HDMI az 6,0 s (HPD 3,8 s) ⇒ monitor se teprve synchronizuje, user „Special thanks se neukazuje“): na externim vystupu
+     * drzet do 2,5 s po ustaleni cesty HDMI, strop 10 s od startu intra; LCD beze zmeny (lvfix_out_lcd 1 nebo neurcito ⇒ hotovo) */
+    if ((int32_t)(now - intro_t0) >= 10000) return 1;
+    if (hp_pdm() == 3u) { if (!intro_hd_t) intro_hd_t = now | 1u; return (int32_t)(now - intro_hd_t) >= 2500; }
+    return lvfix_out_lcd() != 0;
+}
 static void intro_center(int f, int y, const char *s) { bmp_printf(f, 360 - bmp_string_width(f, s) / 2, y, "%s", s); }
 static void bs_text(uint32_t now)
 {
