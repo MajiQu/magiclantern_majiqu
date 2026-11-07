@@ -159,6 +159,13 @@ static CONFIG_INT("raw.killgd", kill_gd, 0);
 
 /* Card spanning */
 static CONFIG_INT("raw.card_spanning", card_spanning, 0);
+/* SDR1 (user 07.11.: „obcas se spusti REC jen na CF i pres spanning; dalsi REC jede normalne“ — FX541 klip 5): Require SD card = SD vlakno zalozi
+ * svuj chunk (.M00 + hlavicka) jeste pred startem zaznamu a vlakno 0 na nej ceka (max 2 s); SD nepripravena ⇒ REC se nespusti (nic na kartach) + hlaska */
+static CONFIG_INT("raw.sd_require", sd_require, 0);
+static volatile int sd_go = 0;      /* SDR1: vlakno 0 ma hlavicky ⇒ SD vlakno smi zalozit chunk (1), zruseno (-1) */
+static volatile int sd_ready = 0;   /* SDR1: SD vlakno: 0 ceka, 1 chunk + hlavicka OK, -1 selhalo / zapisovac nevytvoren */
+volatile int mlvl_sdw_sim = 0;      /* SDR1 test (lvdbg, jen debug kit): pristi REC simuluje 1 = SD zapisovac nevytvoren, 2 = SD soubor nevytvoren; po pouziti 0 */
+int sd_require_cfg(void) { return sd_require; }   /* SDR1: lvfix SDW1 log (efektivni volba) */
 #define MAX_WRITER_THREADS 2
 
 /* Preferred card */
@@ -467,8 +474,8 @@ volatile uint32_t mlvl_c1[12] = { 0 };
 volatile uint32_t mlvl_a38[16] = { 0 };
 volatile uint32_t mlvl_wg[2 * 16] = { 0 };   /* lvfix FX307 (Full zapisuje po ~6 MB, Centre po ~12 MB): per vlakno [0..3] zapisu s 1/2/3/4+ snimky, [4..7] kB, [8..11] ms ve FIO,
                                                * [12] skupina ukoncena: snimek nepripraven, [13] nesouvisly, [14] konec fronty, [15] zkraceno pred pretecenim (frame_limit) */
-volatile uint32_t mlvl_sdw[4] = { 0 };   /* lvfix SDW1 (FX541 klip 5 jen CF, SD bez .M00): od zapnuti [0] startu REC se spanning, [1] SD zapisovac nevytvoren (task_create),
-                                         * [2] kod task_create posledniho selhani, [3] SD soubor nevytvoren (File create error) — jen RAM, cte lvfix po klipu */
+volatile uint32_t mlvl_sdw[6] = { 0 };   /* lvfix SDW1 (FX541 klip 5 jen CF, SD bez .M00): od zapnuti [0] startu REC se spanning, [1] SD zapisovac nevytvoren (task_create),
+                                         * [2] kod task_create posledniho selhani, [3] SD soubor nevytvoren (File create error), [4] SD hlavicka nezapsana, [5] REC zastaven SDR1 — jen RAM */
 volatile uint32_t mlvl_wr[2 * 4] = { 0 };   /* lvfix FX304 (buffer_full 3.3K 16:9 Full vs Centre): zapis per vlakno (0 = CF, 1 = SD pri spanning) — [4t] kB, [4t+1] ms ve FIO_WriteFile, [4t+2] ms mimo zapis, [4t+3] zapisu */
 volatile uint32_t mlvl_ttl[4] = { 0 };   /* lvfix FX234: [0] TTL (lossless) prave bezi, [1] start us, [2] konec us, [3] pocet — lvfix nepripoji RD na read conn 1, dokud TTL bezi */   /* lvfix FX232 R5-0: 1. neshoda VIDF frameNumber (ASSERT 3803) — [0] pocet, [1..15] slot/ptr/size/status/fn/hdr fn/hdr bs/frame_count/ms/sousedi/fs */
 #define MLVL_C1_MSG 0x7FFE0000u
@@ -3895,6 +3902,25 @@ void raw_video_rec_task(uint32_t thread)
             NotifyBox(5000, "Card Full");
             goto cleanup;
         }
+
+        if (card_spanning && sd_require)   /* SDR1: SD vlakno zalozi chunk az po init_mlv_chunk_headers (hlavicky .M00 jsou z nich) */
+        {
+            sd_go = 1;
+            const int tw = get_ms_clock();
+            while (sd_ready == 0 && get_ms_clock() - tw < 2000) msleep(10);
+            if (sd_ready != 1)
+            {
+                sd_go = -1;
+                mlvl_sdw[5]++;
+                printf("SD card not ready (%d) - REC stopped\n", sd_ready);
+                written_total[thread] = 0;   /* cleanup smaze tento (jen hlavicky) klip na CF — jako „Card Full“ */
+                NotifyBox(5000, "SD card not ready - REC stopped. Press REC again.");
+                bmp_printf(FONT_MED, 30, 110, "SD card not ready - REC stopped. Press REC again.");   /* NotifyBox v 1x1 neni videt (FX349) */
+                beep_times(2);
+                msleep(2000);
+                goto cleanup;
+            }
+        }
         
         hack_liveview(0);
         liveview_hacked = 1;
@@ -3920,7 +3946,8 @@ void raw_video_rec_task(uint32_t thread)
     else if (thread == 1)
     {
         /* In this case we are the SD card thread, so wait for the main one to prepare everything */
-        while (raw_recording_state == RAW_PREPARING)
+        const int req = sd_require;   /* SDR1: plati volba z okamziku startu */
+        while (raw_recording_state == RAW_PREPARING && !(req && sd_go))
         {
             msleep(10);
         }
@@ -3928,20 +3955,35 @@ void raw_video_rec_task(uint32_t thread)
         /* 5D3 fix: the main thread failed while preparing (e.g. "Raw detect error" when REC is pressed
          * again right after a clip) => no recording; do not build a chunk name from an empty base name
          * (get_next_chunk_file_name writes before the buffer when len = 0) */
-        if (!RAW_IS_RECORDING) goto cleanup;
+        if (req ? sd_go != 1 : !RAW_IS_RECORDING) { sd_ready = -1; goto cleanup; }
 
         get_next_chunk_file_name(raw_movie_filename, ++mlv_chunk, chunk_filename[thread], thread);
 
-        f = FIO_CreateFile(chunk_filename[thread]);
+        const int sim = mlvl_sdw_sim == 2; if (sim) mlvl_sdw_sim = 0;   /* SDR1 test */
+        f = sim ? 0 : FIO_CreateFile(chunk_filename[thread]);
         if (!f)
         {
             mlvl_sdw[3]++;   /* lvfix SDW1 */
-            printf("SD chunk create error: %s\n", chunk_filename[thread]);
-            NotifyBox(5000, "File create error");
+            sd_ready = -1;
+            printf("SD chunk create error%s: %s\n", sim ? " (test)" : "", chunk_filename[thread]);
+            if (!req) NotifyBox(5000, "File create error");
             goto cleanup;
         }
 
         written_total[thread] = written_chunk[thread] = write_mlv_chunk_headers(f, mlv_chunk, thread);
+        if (!written_chunk[thread])   /* SDR1: hlavicka nezapsana ⇒ bez SD casti (driv vlakno psalo snimky do .M00 bez hlavicky); cleanup soubor smaze */
+        {
+            mlvl_sdw[4]++;
+            sd_ready = -1;
+            printf("SD chunk header error: %s\n", chunk_filename[thread]);
+            goto cleanup;
+        }
+        if (req)
+        {
+            sd_ready = 1;
+            while (raw_recording_state == RAW_PREPARING) msleep(10);
+            if (!RAW_IS_RECORDING) { written_total[thread] = 0; goto cleanup; }   /* vlakno 0 nezacalo ⇒ prazdny chunk smazat */
+        }
     }
     
     /* main recording loop */
@@ -4430,6 +4472,7 @@ void raw_start_stop()
     else
     {
         printf("Starting raw recording...\n");
+        sd_go = 0; sd_ready = 0;   /* SDR1: pred vytvorenim vlakna 0 (to na sd_ready ceka) */
         /* raw_rec_task will change state to RAW_PREPARING */
         gui_stop_menu();
         task_create("raw_rec_task", 0x19, 0x1000, raw_video_rec_task, (void*)0);
@@ -4440,16 +4483,23 @@ void raw_start_stop()
             /* 5D3: the DryOS task table is nearly full (~101/104 at boot); if the SD writer cannot be
              * created, thread 0 records everything to CF - do not let it wait for a writer that never ran */
             sd_writer_busy = 1; mlvl_sdw[0]++;   /* lvfix SDW1 */
-            void *t1 = task_create("raw_rec_task", 0x1a, 0x1000, raw_video_rec_task, (void*)1);
+            const int sim = mlvl_sdw_sim == 1; if (sim) mlvl_sdw_sim = 0;   /* SDR1 test */
+            void *t1 = sim ? 0 : task_create("raw_rec_task", 0x1a, 0x1000, raw_video_rec_task, (void*)1);
             if ((uint32_t)t1 < 0x10000u)
             {
                 sd_writer_busy = 0;
+                sd_ready = -1;   /* SDR1: vlakno 0 (Require SD card) REC nespusti */
                 mlvl_sdw[1]++; mlvl_sdw[2] = (uint32_t)t1;   /* lvfix SDW1 */
-                printf("SD writer not started (%x) - CF only\n", (unsigned)t1);
-                NotifyBox(3000, "SD writer not started (%x) - CF only", (unsigned)t1);
+                printf("SD writer not started (%x)%s\n", (unsigned)t1, sim ? " (test)" : "");
+                if (!sd_require) NotifyBox(3000, "SD writer not started (%x) - CF only", (unsigned)t1);
             }
         }
     }
+}
+
+static MENU_UPDATE_FUNC(sd_require_update)   /* SDR1 */
+{
+    if (!card_spanning) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Only with Card Spanning ON.");
 }
 
 static MENU_SELECT_FUNC(raw_playback_start)
@@ -4608,6 +4658,14 @@ static struct menu_entry raw_video_menu[] =
                     .max = 1,
                     .help = "Span video file over cards to use SD+CF write speed.",
                     .help2 = "May increase performance.",
+                },
+                {
+                    .name = "Require SD card",
+                    .priv = &sd_require,
+                    .max = 1,
+                    .update = sd_require_update,
+                    .help = "Card spanning: REC starts only when the SD card is ready too.",
+                    .help2 = "Otherwise REC does not start (message + beep): press REC again.",
                 },
                 {
                     .name = "Preferred card",
@@ -5150,6 +5208,8 @@ static unsigned int raw_rec_init()
             card_spanning = 0; /* Just to make sure */
         }
 
+        if (!cam_dualcard && streq(e->name, "Require SD card") ) e->shidden = 1;   /* SDR1 */
+
         if (!cam_dualcard && streq(e->name, "Preferred card") )
         {
             e->shidden = 1;
@@ -5232,6 +5292,7 @@ MODULE_CBRS_END()
 MODULE_CONFIGS_START()
     MODULE_CONFIG(kill_gd)
     MODULE_CONFIG(card_spanning)
+    MODULE_CONFIG(sd_require)
     MODULE_CONFIG(pref_card)
     MODULE_CONFIG(raw_video_enabled)
     MODULE_CONFIG(resolution_index_x)

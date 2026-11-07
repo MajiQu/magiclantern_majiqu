@@ -88,6 +88,10 @@ static const int grp_order[DBG_GRP_N] = { DBG_GRP_SET, DBG_GRP_CHECK, DBG_GRP_SC
 static struct menu_entry grp_entries[DBG_GRP_N + 1];
 extern void ml_fatal_request(void);   /* jadro (debug.c): jen priznak, hlaska „restart required“ kresli jadro */
 static MENU_SELECT_FUNC(fatal_test_select) { (void)priv; (void)delta; ml_fatal_request(); }   /* PROD3 (user 07.11.): z jadra sem — jen s debug kitem */
+extern volatile int __attribute__((weak)) mlvl_sdw_sim;   /* SDR1 test: mlv_lite — pristi REC se spanning simuluje selhani SD (1 zapisovac, 2 soubor), pak 0 */
+static int sdsim = 0;
+static MENU_SELECT_FUNC(sdsim_select) { (void)priv; if (!&mlvl_sdw_sim) return; sdsim = (sdsim + (delta < 0 ? 2 : 1)) % 3; mlvl_sdw_sim = sdsim; }
+static MENU_UPDATE_FUNC(sdsim_update) { if (!&mlvl_sdw_sim) { MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "mlv_lite not loaded."); return; } sdsim = mlvl_sdw_sim; }   /* po pouziti zpet OFF */
 static struct menu_entry lvdbg_menu[] = {
     {
         .name     = "1x3 debug",
@@ -102,6 +106,16 @@ static struct menu_entry lvdbg_menu[] = {
         .select   = fatal_test_select,
         .help     = "Simulates a fatal (Err 70) error: shows the message.",
         .help2    = "Does not call Canon's handler. Switch the camera off and on afterwards.",
+    },
+    {
+        .name     = "SD fail test",
+        .priv     = &sdsim,
+        .max      = 2,
+        .choices  = CHOICES("OFF", "SD writer", "SD file"),
+        .select   = sdsim_select,
+        .update   = sdsim_update,
+        .help     = "Next REC with Card spanning simulates an SD failure (once), then OFF.",
+        .help2    = "SD writer = task not created, SD file = .M00 not created. Checks Require SD card.",
     },
 };
 
