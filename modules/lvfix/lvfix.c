@@ -673,6 +673,11 @@ static volatile uint32_t __attribute__((used, section(".data"))) a1t_en = 1, a1t
 static volatile uint32_t a1t_pi = 0, a1t_c = 0, a1t_n7 = 0, a1t_t7 = 0, a1t_ord_ok = 0, a1t_ord_bad = 0, a1t_dtmin = 0xFFFFFFFFu, a1t_dtmax = 0, a1t_rd[2], a1t_dq[2][3], a1t_dumped = 0, a1t_dumpn = 0;
 /* FX172: geometrie kopie z tabulky (3273 = 2560 B × 768 beze zmeny, 1636 = 3264 B × 608); uloha lvfix_x5cp konci returnem 2 s po odchodu z 3273/1636 (slot ulohy 102/104 zpet) */
 static volatile uint32_t x5cp_w = 2560u, x5cp_h = 768u, x5cp_quit = 0, x5cp_alive = 0, x5cp_off_t = 0, x5cp_nq = 0;
+/* PZ7 (FX527, user FX526: „klip se po 1–3 s zastavi, zvuk jede, obraz stoji; po pauze naskoci spravne vteriny, pak uz ne“; dekodér [M] bezi dal):
+ * PASIVNI otisk ZDROJE kopie zoomu na HDMI za prehravani (pml) — 32 slov radku zdroje v bufferu develop (nekesovane). Stoji-li obsah pri bezicim
+ * dekoderu ⇒ obraz stoji uz pred kopii (a1 / develop); meni-li se ⇒ az za kopii. [0] vzorku [1] zmen [2] nejdelsi beh beze zmeny (kopii) [3] t zacatku
+ * nejdelsiho behu (ms) [4] aktualni beh [5] posledni otisk [6] t zacatku aktualniho behu. Cte lvplay (weak) do P*SUM. */
+volatile uint32_t lvfix_pz7[8] = { 0 };
 /* FX173 (FX172_VYSLEDEK „motion blur“): a1t_ck = cas kopie v 1636 (0 pozdni = FX172 pri startu jobu k, 1 casna = pri startu SSLT snimku k), a1t_ab 1 = ON sezeni 1636 stridaji
  * 1, 0, 1, 0 … (ABAB v jednom behu, NotifyBox ukaze rezim). Citace: a1t_gr = GetRead sel 0xD (LCD cte vystup), a1t_race = z toho buffer, do ktereho prave bezi kopie. */
 static volatile uint32_t __attribute__((used, section(".data"))) a1t_ck = 0, a1t_ab = 0;   /* FX174: produkt = pozdni kopie (FX172), bez ABAB — FX173 [M] bez rozdilu, LCD cte o 1 snimek pozdeji */
@@ -1184,6 +1189,19 @@ static int x5z_copy(uint32_t own)   /* z x5cp_task (zamek kanalu drzen): kopie O
     if (!e) { x5z_n++; x5z_tlast = dt; if (dt < x5z_tmin) x5z_tmin = dt; if (dt > x5z_tmax) x5z_tmax = dt; }
     return e;
 }
+static void pz7_sample(void)   /* FX527 PZ7: z x5cp_task po kopii (zamek kanalu drzen, jen cteni RAM, ~32 nekesovanych slov) */
+{
+    const uint32_t b = x5cp_o4b, P = x5cp_pitch, W = x5cp_w, ch = x5z_ch;
+    if (!b || !P || !W || !ch || x5cp_src <= b) return;
+    const uint32_t r0 = (x5cp_src - b) / P, u = (b & 0x1FFFFFFFu) | 0x40000000u;
+    uint32_t h = 0;
+    for (uint32_t i = 0; i < 32u; i++) { const uint32_t a = u + (r0 + 2u + i * (ch - 4u) / 32u) * P + ((i * 131u) % (W - 8u) & ~3u); h = (h << 5 | h >> 27) ^ MEM(a); }
+    const uint32_t now = (uint32_t)get_ms_clock();
+    lvfix_pz7[0]++;
+    if (lvfix_pz7[0] > 1u && h == lvfix_pz7[5]) { if (!lvfix_pz7[4]) lvfix_pz7[6] = now; lvfix_pz7[4]++; if (lvfix_pz7[4] > lvfix_pz7[2]) { lvfix_pz7[2] = lvfix_pz7[4]; lvfix_pz7[3] = lvfix_pz7[6]; } }
+    else { if (lvfix_pz7[0] > 1u) lvfix_pz7[1]++; lvfix_pz7[4] = 0; }
+    lvfix_pz7[5] = h;
+}
 static void x5cp_task(void)
 {
     while (1) {
@@ -1208,6 +1226,7 @@ static void x5cp_task(void)
         if (zc == 1u) {   /* X5HZ: ztrojeni radku (synchronne oba prenosy; CBR zapisu = data v pameti) */
             const int e = x5z_copy(own);
             if (pml) { pz_pml++; if (!e) { if (x5z_tlast > pz_tmax) pz_tmax = x5z_tlast; if (x5z_tlast > 25000u) pz_slow++; } else pz_err = (uint32_t)e; }   /* PH5 */
+            if (pml && !e) pz7_sample();   /* FX527 PZ7 */
             if (!e) { r = (void *)1; x5cp_flag = 1; x5cp_cbr_t = (uint32_t)get_us_clock(); o4_cbr_buf = o4_cpbuf; x5cp_n++; if (own) r5cp_n++; }
             else { x5z_fail++; x5z_err = (uint32_t)e; x5cp_fail++; }
         } else if ((r = own ? r5cp_start() : edmac_copy_rectangle_cbr_start((void *)x5cp_dst, (void *)x5cp_src, (int)x5cp_pitch, (int)x5cp_x, 0, (int)x5cp_pitch, (int)x5cp_x, 0, (int)x5cp_w, (int)x5cp_h, x5cp_rcbr, x5cp_wcbr, 0))) {   /* CZ3: rozteč sady */
@@ -15101,7 +15120,8 @@ volatile uint32_t lvfix_hs_blk = 0;
  *     P = 86 a enable patchnuty (Loading xs / Applying cm_ov — chraneno), M = 86 v ML menu, N = jiny GUI rezim; casy poslednich 4 L (ms od zapnuti).
  * (2) kib_ov_tick: GUI 86 + menu zavrene + gate otevreny (B trvale) ⇒ vzorky, nejdelsi beh, posledni cas.
  * Radek BOOTFIX „CR86“ pri zmene L1/L0/FBW (strop 30). Jen cteni RAM (pravidlo 4), po vypinaci nic. */
-volatile uint32_t lvfix_cr86[12] = { 0 };   /* 0 L1, 1 L0, 2 P, 3 M, 4 N, 5..8 posledni casy L, 9 FBW vzorku, 10 FBW nejdelsi beh ms, 11 FBW posledni t */
+volatile uint32_t lvfix_cr86[16] = { 0 };   /* 0 L1, 1 L0, 2 P, 3 M, 4 N, 5..8 posledni casy L, 9 FBW vzorku, 10 FBW nejdelsi beh ms, 11 FBW posledni t,
+                                             * FX527: 12 PL42 otevreni gate, 13 z toho pri GUI 86 mimo menu, 14 posledni t (13), 15 rezerva */
 static uint32_t cr86_li = 0;
 #define CR86_GM() (*(volatile int *)0x26574)   /* 5D3 consts.h CURRENT_GUI_MODE (= lvplay PL_GUIMODE, GL12 [M] 86 po cele sezeni) */
 int canon_gui_front_buffer_disabled(void);
@@ -15596,10 +15616,7 @@ static void kib_ov_tick(uint32_t now)
     menu_prev = m;
     /* CR86 (FX526): B trvale = gate otevreny pri GUI 86 mimo menu; radek pri zmene L1/L0/FBW (az po konci behu FBW), strop 30 */
     {   static uint32_t run_t = 0, cr_l = 0, s1 = 0, s0 = 0, sw = 0;
-        if (lv && CR86_GM() == 86 && !m && !canon_gui_front_buffer_disabled()) {
-            lvfix_cr86[9]++; lvfix_cr86[11] = now;
-            if (!run_t) run_t = now | 1u; else if (now - run_t > lvfix_cr86[10]) lvfix_cr86[10] = now - run_t;
-        } else run_t = 0;
+        run_t = (lv && CR86_GM() == 86 && !m && !canon_gui_front_buffer_disabled()) ? 1u : 0u;   /* FX527: FBW vzorkuje smycka PL42; tady jen „bezi beh“ (radek az po nem) */
         if (!run_t && cr_l < 30u && (lvfix_cr86[0] != s1 || lvfix_cr86[1] != s0 || lvfix_cr86[9] != sw)) {
             extern int kill_canon_gui_mode __attribute__((weak));
             const int r = snprintf(b, sizeof(b), "t=%d CR86 %s: kcg %d gd %d hdmi %d | L1 %d L0 %d P %d M %d N %d | L t %d %d %d %d | FBW n %d max %d ms posl %d | wb %x %x real %x idle %x\n",
@@ -16197,7 +16214,13 @@ static void rl_task(void *unused)
             else if ((busy || (shown && lb && now - lb < 1000u)) && !gui_menu_shown() && !ps.on) {
                 if (now - nb >= 200u) { nb = now; bmp_printf(FONT(FONT_MED, COLOR_YELLOW, COLOR_BLACK), 500, 40, RR_TEXT); shown = 1; } }
             else if (shown) { shown = 0; if (!gui_menu_shown()) bmp_fill(COLOR_EMPTY, 500, 40, 720 - 500, 32); } }
-        if (fb_by_bounce && (int32_t)(now - fb_bounce_until) > 0) { fb_by_bounce = 0; if (!bs_active && !ps.gui_grab) canon_gui_enable_front_buffer(0); }   /* PL42 */
+        if (fb_by_bounce && (int32_t)(now - fb_bounce_until) > 0) { fb_by_bounce = 0; if (!bs_active && !ps.gui_grab) { canon_gui_enable_front_buffer(0);   /* PL42 */
+                lvfix_cr86[12]++; if (CR86_GM() == 86 && !gui_menu_shown()) { lvfix_cr86[13]++; lvfix_cr86[14] = now; } } }   /* FX527 CR86: kdo otevira gate pri GUI 86 */
+        {   static uint32_t fbw_t = 0;   /* FX527 CR86 FBW: tady (bezi ve vsech rezimech vc. sezeni prehravace), ne v kib_ov_tick (stoji v 1x3/3x3) */
+            if (lv && CR86_GM() == 86 && !gui_menu_shown() && !canon_gui_front_buffer_disabled()) {
+                lvfix_cr86[9]++; lvfix_cr86[11] = now;
+                if (!fbw_t) fbw_t = now | 1u; else if (now - fbw_t > lvfix_cr86[10]) lvfix_cr86[10] = now - fbw_t;
+            } else fbw_t = 0; }
         RLPH(10); ser_step(now);   /* SER1 */
         ser_draw(now);   /* SER1b */
         if (!kg_on && ml_shutdown_requested && !RECORDING) kg_on = 2;   /* FX97 fallback: SHUT_REQ bez udalosti vypinace / konec REC */

@@ -679,6 +679,22 @@ static void xs_start(const char *sub)
     void *t = task_create("pl_loading", 0x1a, 0x1000, xs_task, 0);
     if ((uint32_t)t < 0x10000u) { xs_run = 0; xs_tfail++; }   /* FX294: uloha nevznikla (FX293 [M] galerie z 1x1: „loading 1“ pri 101/104 ML 21 ⇒ uloha neexistuje) ⇒ xs_stop by cekal 300 ms na nic */
 }
+/* FX527 CR86 (memory research_2026_11_07_creative86): lvplay otevira gate kompozitoru Canonu — kdy pri GUI 86 mimo menu (dialog Creative picture muze jit do BMP).
+ * Misto: 0 xs_stop, 1 pl_gui(0), 2 pl_xm_task navrat, 3 quiet restart. Jen citac + cas (RAM), chovani beze zmeny. */
+void canon_gui_enable_front_buffer(int);
+static volatile uint32_t pl_fbo[4] = { 0 }, pl_fbo86[4] = { 0 }, pl_fbo86_t[4] = { 0 };
+static void pl_fb_enable(int s)
+{
+    pl_fbo[s]++;
+    if (*(volatile int *)0x26574 == 86 && !gui_menu_shown()) { pl_fbo86[s]++; pl_fbo86_t[s] = (uint32_t)get_ms_clock(); }   /* CURRENT_GUI_MODE (= PL_GUIMODE) */
+    canon_gui_enable_front_buffer(0);
+}
+extern volatile uint32_t lvfix_cr86[] __attribute__((weak));   /* FX527: lvfix CR86 (L1/L0/P/M/N, FBW, PL42) */
+extern volatile uint32_t lvfix_pz7[] __attribute__((weak));    /* FX527: lvfix PZ7 otisk zdroje kopie zoomu HDMI */
+/* PB7 (FX527, user FX526: „klip se po 1–3 s zastavi, zvuk jede, obraz stoji“): otisk OBSAHU dekodovaneho snimku (64 slov v prvnich 2 MB oblasti klipu
+ * slotu, nekesovane). Sum senzoru ⇒ dva ruzne snimky nikdy shodne; shodny s predchozim dekodem (jine k) ⇒ obsah klipu / dekodu stoji. */
+static uint32_t pb7_n = 0, pb7_same = 0, pb7_run = 0, pb7_max = 0, pb7_maxk = 0, pb7_maxt = 0, pb7_h = 0, pb7_k = 0xFFFFFFFFu, pb7_runk = 0, pb7_runt = 0;
+static void pb7_reset(void) { pb7_n = pb7_same = pb7_run = pb7_max = pb7_maxk = pb7_maxt = pb7_h = pb7_runk = pb7_runt = 0; pb7_k = 0xFFFFFFFFu; }
 static void xs_stop(int reveal_lv)   /* reveal_lv = 1: zpet na zive LV (konec); 0 = predani prehravaci (on kresli dal) */
 {
     if (!xs_on) return;
@@ -690,7 +706,7 @@ static void xs_stop(int reveal_lv)   /* reveal_lv = 1: zpet na zive LV (konec); 
     const uint32_t t1 = (uint32_t)get_ms_clock();
     for (int i = 0; i < 4; i++) if (xs_ret[i] == 0) { unpatch_memory(xs_addr[i]); xs_ret[i] = -1; }
     const uint32_t t2 = (uint32_t)get_ms_clock();
-    canon_gui_enable_front_buffer(0);
+    pl_fb_enable(0);   /* FX527 CR86 */
     if (PH_HD()) { BMP_LOCK( bmp_draw_to_idle(1); bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); bmp_draw_to_idle(0); ) xs_idle_n++; }   /* PH5: xs_draw kreslil cernou do IDLE (bmp_idle_copy) —
                                      * na HDMI v x5 idle cerny skryl obraz (FX520 [M UI.TXT], oprava crop_rec FX521/522 cm_ov_stop) ⇒ i po Loading prehravace (cela BMP 960×540) */
     xs_ms[0] = t1 - t0; xs_ms[1] = t2 - t1; xs_ms[2] = (uint32_t)get_ms_clock() - t2;
@@ -1431,7 +1447,7 @@ static void pl_gui(int on)
         canon_gui_disable_front_buffer(0); SetGUIRequestMode(86); msleep(200); pl_gui_grab = 1;
         pl_fbg_t0 = (uint32_t)get_ms_clock() | 1u; pl_fbg_n = 0; pl_fbg_first = 0;   /* FBG1 */   /* PL34: bez bmp_off/on (0,2 s skryta vrstva ⇒ probliklo zive LV); kresleni Canonu je vypnute */
     } else if (!on && pl_gui_grab) {
-        bmp_off(); SetGUIRequestMode(0); msleep(100); if (!lf->fb_bounce()) canon_gui_enable_front_buffer(0); bmp_on(); pl_gui_grab = 0;
+        bmp_off(); SetGUIRequestMode(0); msleep(100); if (!lf->fb_bounce()) pl_fb_enable(1); bmp_on(); pl_gui_grab = 0;
     }
 }
 static void pl_gui_release(void) { pl_gui(0); }
@@ -1805,6 +1821,14 @@ static void pb2_dump(void)
                (int)pb2_ssz[q], (unsigned)pb2_sb0[q], (unsigned)pb2_sb4[q], pb2_szm[q], pb2_sP[q], pb2_sX[q], pb2_sY[q], pb2_sNf[q]); }
         SP("PB2 souhrn (%d vzorku): RAW prum %d lok %d | LCD Y prum %d lok %d\n", (int)pb2_n, (int)(ra / pb2_n), (int)(rl / pb2_n), (int)(ya / pb2_n), (int)(yl / pb2_n)); }
     SP("FBG1 Canon kresleni po zabrani GUI 86: obnoveno %d (prvni po %d ms) | prepnuto prehravacem %d\n", (int)pl_fbg_n, (int)pl_fbg_first, pl_xm_active);
+    SP("PB7 obsah dekodu: snimku %d, shodnych s predchozim %d, nejdelsi beh %d (od k %d, t %d ms od startu proudu)\n", (int)pb7_n, (int)pb7_same, (int)pb7_max, (int)pb7_maxk, (int)pb7_maxt);
+    if (&lvfix_pz7) SP("PZ7 zdroj kopie zoomu HDMI: vzorku %d, zmen %d, nejdelsi beh beze zmeny %d kopii (od t %d ms od startu proudu), posledni beh %d\n",
+                       (int)lvfix_pz7[0], (int)lvfix_pz7[1], (int)lvfix_pz7[2], lvfix_pz7[3] ? (int)(lvfix_pz7[3] - pl_t_start) : -1, (int)lvfix_pz7[4]);
+    if (&lvfix_cr86) SP("CR86 (kumul. t=%d): L1 %d L0 %d P %d M %d N %d | L t %d %d %d %d | FBW %d max %d ms posl %d | PL42 otevreni %d pri 86 %d posl %d\n",
+                        (int)get_ms_clock(), (int)lvfix_cr86[0], (int)lvfix_cr86[1], (int)lvfix_cr86[2], (int)lvfix_cr86[3], (int)lvfix_cr86[4], (int)lvfix_cr86[5], (int)lvfix_cr86[6], (int)lvfix_cr86[7], (int)lvfix_cr86[8],
+                        (int)lvfix_cr86[9], (int)lvfix_cr86[10], (int)lvfix_cr86[11], (int)lvfix_cr86[12], (int)lvfix_cr86[13], (int)lvfix_cr86[14]);
+    SP("CR86 lvplay otevreni gate (kumul.) xs/pl_gui0/navrat/quiet: %d %d %d %d | pri GUI 86: %d %d %d %d | posl t %d %d %d %d\n", (int)pl_fbo[0], (int)pl_fbo[1], (int)pl_fbo[2], (int)pl_fbo[3],
+       (int)pl_fbo86[0], (int)pl_fbo86[1], (int)pl_fbo86[2], (int)pl_fbo86[3], (int)pl_fbo86_t[0], (int)pl_fbo86_t[1], (int)pl_fbo86_t[2], (int)pl_fbo86_t[3]);
     pb2_n = 0; pb2_last = 0; pb4c_n = pb4c_min = pb4c_max = 0;   /* T1: velikosti za klip */
 }
 /* PB1: vypis casove osy posledniho klipu (pri prepnuti klipu a na konci sezeni) + nulovani */
@@ -1944,6 +1968,13 @@ static void pl_dec_loop(void)
             if (k == 0 && lg->thm_on_play && pr_m && gt_buf && !gal_thm_exists(pr_m)) { int sh = pl_slot_of(ser_show), st = 0; while (st == (int)slot || st == sh) st++;   /* PL18: staging = volny slot kruhu */
                 gal_thumb_save_img((const uint8_t *)(((uint32_t)pr_ring[slot] & ~0x40000000u) + PL_DOFF()), pr_ring[st], pr_m, 1); gal_play_n++; }   /* GL7 */
             ser_show = ((uint32_t)pr_ring[slot] & ~0x40000000u) + pl_show_off();   /* PLAY1: v 1x1 radek 0 RAW */
+            if (k != pb7_k) {   /* FX527 PB7: otisk obsahu (64 slov, prvni 2 MB oblasti klipu; nekesovane) */
+                const uint32_t u = (((uint32_t)pr_ring[slot] & 0x1FFFFFFFu) | 0x40000000u) + PL_DOFF(); uint32_t h = 0;
+                for (uint32_t i = 0; i < 64u; i++) h = (h << 7 | h >> 25) ^ MEM((u + i * 32749u + 1024u) & ~3u);
+                if (pb7_n && h == pb7_h) { if (!pb7_run) { pb7_runk = k; pb7_runt = (uint32_t)get_ms_clock() - pl_t_start; } pb7_run++; pb7_same++;
+                    if (pb7_run > pb7_max) { pb7_max = pb7_run; pb7_maxk = pb7_runk; pb7_maxt = pb7_runt; } }
+                else pb7_run = 0;
+                pb7_n++; pb7_h = h; pb7_k = k; }
             if (lg->kind != LVM_X5) pb2_step(pr_ring[slot] + PL_DOFF(), k, slot);   /* PB2 (vzorkuje s roztec D_PITCH) */
             if (!pl_pause && pl_rt && k > pl_cur_k) { pl_play_shown++; pl_play_gap += k - pl_cur_k - 1u; }
             if (pl_need1 && pl_rt && !pl_pause) { pl_fr_base = pv_fr[k]; pl_t_base = (uint32_t)get_ms_clock(); }   /* PL33: bez +42 (zaporny rozdil ⇒ hned „konec klipu“) */   /* PL32: hodiny od zobrazeneho snimku (skok/klip/smycka) */
@@ -2116,7 +2147,7 @@ static void pl_session(void)
         void *tb = task_create("pl_rdB", 0x1e, 0x2000, pl_reader_task, (void *)1);
         SP("ULOHY: pl_rdA %x pl_rdB %x | dekoder v uloze sezeni (LP2) | loading %d\n", (unsigned)ta, (unsigned)tb, (int)xs_run);   /* PL61 */
         if ((uint32_t)ta < 0x10000u || (uint32_t)tb < 0x10000u) { pl_tasks_dump(); PL_MSG("cannot start player tasks (%x) - restart camera", (unsigned)((uint32_t)ta < 0x10000u ? ta : tb)); pl_quit = 1; }   /* PX4: radeji konec nez zamrzly obraz */
-        pl_ph[0] = 0; PL_T("proud start"); pl_gui(1); pl_revealed = 0; pl_push_stop = 0; pl_streaming = 1;   /* FX197 R2 */   /* PL33: cerny prekryv az do rozjezdu */ pl_t_start = (uint32_t)get_ms_clock(); pl_key_t = pl_t_start;
+        pl_ph[0] = 0; PL_T("proud start"); pb7_reset(); if (&lvfix_pz7) for (int i = 0; i < 8; i++) lvfix_pz7[i] = 0;   /* FX527 PB7/PZ7 za sezeni */ pl_gui(1); pl_revealed = 0; pl_push_stop = 0; pl_streaming = 1;   /* FX197 R2 */   /* PL33: cerny prekryv az do rozjezdu */ pl_t_start = (uint32_t)get_ms_clock(); pl_key_t = pl_t_start;
         if (x5 ? lf->x5_attach(1) : lf->stream_begin("PREHRAVAC", 200000u)) {   /* HW cesta se zdrojem ser_show; dekoder plni kruh; PLAY1: 1x1 = pripojit k bezicimu a1 */
             pl_dec_loop();
             PL_TA("konec proudu");   /* FX291 znacka */
@@ -2541,7 +2572,7 @@ static void pl_xm_task(void *unused)   /* PX1: prepnuti rezimu (blokuje ~1–4 s
     if (!w) {
         pl_xm_active = 0;
         if (pl_raw_after) { pl_raw_after = 0; pl_raw(1); FIO_RemoveFile("ML/DATA/PLREST.TXT"); }   /* 4) RAW az v cilovem rezimu */
-        pl_xm_dark = 0; if (!lf->fb_bounce()) canon_gui_enable_front_buffer(0);   /* quiet restart crop_rec Canon kresleni vypnul */
+        pl_xm_dark = 0; if (!lf->fb_bounce()) pl_fb_enable(2);   /* quiet restart crop_rec Canon kresleni vypnul */
         if (!display_is_on()) display_on();
         if (!A1COVER()) pl_lv_reveal();   /* FX296: navrat do 1x1 ⇒ cerny kryt lvfix az do zivych snimku a1 */
         pl_xm_n++; pl_xm_t = (uint32_t)get_ms_clock() | 1u; pl_xm_state = 0; return;
@@ -3429,7 +3460,7 @@ static void tapi_xm_task(void *unused)
 {
     uint32_t tp, t0 = (uint32_t)get_ms_clock(); int hz;
     int r = pl_lv_goto(tx_w, &tp, &hz);
-    if (!lf->fb_bounce()) canon_gui_enable_front_buffer(0);   /* quiet restart crop_rec Canon kresleni vypnul (jako pl_xm_task) */
+    if (!lf->fb_bounce()) pl_fb_enable(3);   /* quiet restart crop_rec Canon kresleni vypnul (jako pl_xm_task) */
     if (!display_is_on()) display_on();
     pl_lv_reveal();
     { char t[112]; snprintf(t, sizeof(t), "PB8 test rezim %d: priprava %d ms, navrat %d, FIRE %s, 6804 %x", tx_w, (int)tp, r, hz < 0 ? "-" : hz == 1 ? "zdravy" : hz == 2 ? "zdravy po bounce" : "NEZDRAVY", (unsigned)shamem_read(0xC0F06804u)); pl_wlog(t); }
