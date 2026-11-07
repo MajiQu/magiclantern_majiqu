@@ -2473,7 +2473,7 @@ static inline uint32_t reg_override_zoom_fps(uint32_t reg, uint32_t old_val)
 
 
 int crop_x5_w = 0, crop_x5_w_req = 0;
-volatile int crop_x5_h169 = 0, crop_x5_h169_req = 0;   /* HALF1: Half 1637 ve 3.3K 16:9 (crop_x5_rec_req je tam 0) ⇒ OB50 jako K5/K9; _req = volba, bez _req = aplikovano (cm_x5_commit) */
+volatile int crop_x5_h169 = 0, crop_x5_h169_req = 0;   /* HALF2: Half 1637 ve 3.3K 16:9 (crop_x5_rec_req je tam 0) ⇒ lvfix tam REC bez nahledu (FX535 [M]); _req = volba, bez _req = aplikovano (cm_x5_commit) */
 int crop_x5_rec = 0, crop_x5_rec_req = 0;   /* FX193 PRESNE NAHLEDY: w<<16 | h zaznamu 1x1 presetu (lvfix orez LCD te2 na zaznam), 0 = beze zmeny (3.3K 16:9); _req = volba, bez _req = aplikovano pred restartem LV */   /* X5T1: aplikovana / pozadovana sirka developu 3.3K (0 = nativ), cte lvfix — viz Crop mood */
 int crop_x5_phase = 0;   /* X5T8b: faze strídani dlazdic 0..3 (zive, RAM) */
 int crop_x5_dy = 0, crop_x5_h4 = 0;   /* X5L1t (FX146): TEST posun okna 383D4/DC v radcich (sude, <= 0 = nahoru) / HEAD4 C0F07150 (0 = nativ) — RAM, vychozi 0, jen tester lvfix */
@@ -2707,7 +2707,7 @@ static inline uint32_t reg_override_zoom_fps_33k(uint32_t reg, uint32_t old_val)
     switch (reg)
     {
         case 0xC0F06800: {   /* FX302 R4: zacatek zachytavani o N r. horniho OB niz (jen 3.3K 16:9 Full) */
-            const int n = (crop_33k_top > 0 && crop_33k_top <= 58 && (((crop_x5_w == 1643 || crop_x5_w == 1649) && crop_x5_rec == ((3264 << 16) | 1836)) || (crop_x5_w == 1637 && crop_x5_h169)) && (old_val >> 16) == 1u && (old_val & 0xFFFFu) == 0x17u) ? (crop_33k_top & ~1) : 0;
+            const int n = (crop_33k_top > 0 && crop_33k_top <= 58 && (crop_x5_w == 1643 || crop_x5_w == 1649) && crop_x5_rec == ((3264 << 16) | 1836) && (old_val >> 16) == 1u && (old_val & 0xFFFFu) == 0x17u) ? (crop_33k_top & ~1) : 0;
             crop_33k_top_ap = n;
             h1_want = crop_33k_h1 ? n : 0;   /* FX319 H1 */
             if (n) return old_val + ((uint32_t)n << 16);
@@ -3853,7 +3853,7 @@ static void cm_sync(void)
     /* X5H: K9 1649 na HDMI jen se zoomem X5HZ (FX522 tabulka); bez nej ZADNE prehozeni na K5 (FX522 [M] klip 3: zoom OFF ⇒ K5 ⇒ Compression error -2/-3 ⇒ data corruption,
      * jako FX330/FX521) ⇒ sada na HDMI nesmi ⇒ cm_x5_commit Centre (REC funguje, nahled nativni x5). */
     if (&lvfix_ext && lvfix_ext && !cm_x5h()) { crop_x5_w_req = 0; crop_x5_rec_req = 0; }
-    crop_x5_h169_req = (crop_x5_w_req == 1637 && CM_11 && CM_P11.w == 3264 && CM_P11.h == 1836) ? 1 : 0;   /* HALF1: 3.3K 16:9 Half ⇒ OB50 (po HDMI: na monitoru Centre ⇒ 0) */   /* HDMI H1 (R10 A4): externi vystup ⇒ 1x1 nahled Centre = nativni x5 (jako Preview Centre / lupa crop_zm); X5H: s pakou a sadou X5H Full;
+    crop_x5_h169_req = (crop_x5_w_req == 1637 && CM_11 && CM_P11.w == 3264 && CM_P11.h == 1836) ? 1 : 0;   /* HALF2: 3.3K 16:9 Half ⇒ lvfix REC bez nahledu (po HDMI: na monitoru Centre ⇒ 0) */   /* HDMI H1 (R10 A4): externi vystup ⇒ 1x1 nahled Centre = nativni x5 (jako Preview Centre / lupa crop_zm); X5H: s pakou a sadou X5H Full;
                                                                              * sady X5T1/a1/O4 jsou jen pro LCD; rezim, cteni senzoru i REC beze zmeny */
     if (cm_play_ovr == 4) {   /* P5: prehravac 1x1 klipu = jeho preset (33K / CENTER_Z), Preview Full */
         crop_preset_index = CM_P11.cp; ratios = 0; set_25fps = 0; bitdepth = bitdepth_cfg; return;
@@ -4278,7 +4278,8 @@ static MENU_UPDATE_FUNC(cm_fr_update)
         entry->max = 2; entry->choices = cm_prv3; cm_pick2(entry, info, &cm_ui_prv);
         MENU_SET_VALUE("%s", cm_prv3[cm_ui_prv]);
         MENU_SET_HELP("%s", cm_ui_prv == 2 ? "Centre: centre 1:1 (focus check), live while recording - longest clips in 3.3K 16:9."
-                          : cm_ui_prv == 1 ? "Half: frame centre, full detail (sharp focus) - preview stays on while recording."
+                          : cm_ui_prv == 1 ? (CM_P11.w == 3264 && CM_P11.h == 1836 ? "Half: frame centre, full detail (sharp focus). 3.3K 16:9: no preview while recording - longest clips."
+                                                                                     : "Half: frame centre, full detail (sharp focus) - preview stays on while recording.")
                                            : "Full: whole frame - preview stays on while recording.");
         if (cm_ui_prv == 1 && &lvfix_ext && lvfix_ext) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: Half shows the Centre preview on the monitor.");   /* HALF1: 1637 neni v x5h_tab ⇒ Centre */
     }
