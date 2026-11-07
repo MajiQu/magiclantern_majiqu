@@ -954,11 +954,11 @@ extern volatile uint32_t __attribute__((weak)) mlvl_fs0, mlvl_fs0_sz, mlvl_fs0_g
 static volatile uint32_t __attribute__((used, section(".data"))) raw2_on = 1;
 static volatile uint32_t r2_act = 0, r2_fs = 0, r2_gen = 0, r2_tgt = 0, r2_done = 0, r2_wr = 0, r2_ok = 1, r2_n[2], r2_skip = 0, r2_inv = 0, r2_rd[2];
 static volatile uint32_t o4_c4x[2];   /* FX187: ch4 pri CBR RD mimo cteny buffer (= RAW2 funguje) */
-/* FX188 recon: o4_ckab 1 = ON sezeni stridaji kopii POZDNI (A, z e2_hook_in snimku k+1 = FX185–187) a CASNOU (B, HP casovac po AW sel 0xD developu k, hned po konci zapisu);
+/* FX188 recon: kopie POZDNI (A, z e2_hook_in snimku k+1 = FX185–187) a CASNA (B, HP casovac po AW sel 0xD developu k, hned po konci zapisu);
+ * FX189 produkt = CASNA (o4_ck 1 v kazdem sezeni O4); U13: ABAB paka o4_ckab odstranena;
  * citace: start kopie po AW, rezerva konec kopie → GetRead (LCD) tehoz bufferu, zavod (GetRead behem kopie do nej), bez kopie (GetRead bufferu bez cerstve kopie);
  * otisk RAW zdroje RD pri startu (e2_hook_in) a konci RD (CBR): zmena = buffer prepsan behem cteni (trhlina RAW) — zvlast RAW1 / RAW2. */
-static volatile uint32_t __attribute__((used, section(".data"))) o4_ckab = 0;   /* FX189: produkt = CASNA kopie (FX188 [M] B zavod 0, user „uplne cisty“); 1 = ABAB test */
-static volatile uint32_t o4_ck = 0, o4_cknses = 0, o4_cpbuf = 0, o4_cpend_buf = 0, o4_cpend_t = 0, o4_race = 0, o4_nocp = 0, o4_mgmin = 0xFFFFFFFFu, o4_mgmax = 0;
+static volatile uint32_t o4_ck = 0, o4_cpbuf = 0, o4_cpend_buf = 0, o4_cpend_t = 0, o4_race = 0, o4_nocp = 0, o4_mgmin = 0xFFFFFFFFu, o4_mgmax = 0;
 static volatile uint32_t o4_csmin = 0xFFFFFFFFu, o4_csmax = 0, o4_epo = 0, o4_etaw = 0, o4_etry = 0, o4_etmax = 0, o4_eto = 0, o4_erun = 0, o4_ekick = 0, o4_midl = 0;
 static volatile uint32_t o4_h0 = 0, o4_hsrc = 0, o4_rch[2], o4_rsm[2];
 /* FX190 recon „obcasne trhnuti“: vadny snimek O4 = RD do STOP neohlasil konec (o4_unf). Zaznam (max 12 za zapnuti) + radek do BOOTFIX hned z rl_task. */
@@ -10226,7 +10226,7 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX187 RAW2 %d (mlv_lite export %d, fs0 %x)", (int)raw2_on, &mlvl_fs0 ? 1 : 0, &mlvl_fs0 ? (unsigned)mlvl_fs0 : 0u);
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | FX188 kopie ABAB %d | FX190 zaznam vadnych snimku", (int)o4_ckab);
+    r += snprintf(b + r, n - r, " | FX188 kopie O4 casna (B) | FX190 zaznam vadnych snimku");
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX191 1x1 2K sada 1641 %d, REC blok 1x1 %d", x5w_find(1641u) ? 1 : 0, &crop_cm_norec ? crop_cm_norec : -1);
     if (r > n - 1) r = n - 1;   /* FX195: orez i pred DIS1 */
@@ -13019,7 +13019,7 @@ static void a1a_begin(uint32_t now)
     cz10_b = (cz10_on && (x5a1_wt == 1795u || x5a1_wt == 1799u)) ? (cz10_nses++ & 1u) : 0u; cz10_pend = 0; cz10_gsl = 0; cz10_gto = 0;   /* CZ10: A, B, A, B … */
     o4_cur = x5_o4(x5a1_wt) ? (o4_r1bad ? 2u : o4_rd) : 0u;   /* FX186: R1 (o4_rd); po selhani R1 jen R2 */
     for (int q = 0; q < 5; q++) { o4_pyn[q] = 0; o4_job[q] = 0; } o4_pyskip = 0;   /* FX186 */
-    if (x5_o4(x5a1_wt)) { o4_ck = o4_ckab ? (o4_cknses & 1u) : 1u; o4_cknses++; } else o4_ck = 0;
+    o4_ck = x5_o4(x5a1_wt);   /* FX189: casna kopie (B) v kazdem sezeni O4 — FX188 [M] zavod 0, user „uplne cisty“ */
     {   const int ka = (kp_cur == kp_hi) ? 1 : 0;   /* FX254: predchozi sezeni do kumulace jeho ramene (pred nulovanim FX252) */
         kp_n[ka] += cpx_n; kp_w5[ka] += cpx_w5; if (cpx_wmax > kp_wmax[ka]) kp_wmax[ka] = cpx_wmax; kp_rt[ka] += o4_race_t; kp_nc[ka] += o4_nocp; }
     if (x5_o4(x5a1_wt)) { kp_nses++; kp_want = kp_ab ? ((kp_nses & 1u) ? kp_hi : kp_lo) : kp_hi;   /* FX254 ABAB: liche sezeni kp_hi */
@@ -13299,7 +13299,6 @@ static void a1a_log_on(uint32_t now)
     a1a_put(b);
     if (X5_35(x5a1_wt) && a1a_non <= 6u) a1a_put(a1a_tb);   /* CZ4: + Full; FX244: + Full REC */
     if (x5a1_wt == 1795u || x5a1_wt == 1799u) NotifyBox(2500, cz10_b ? "3.5K test B: RD after slurp" : "3.5K test A: RD as before");   /* CZ10 */   /* CZ1: geometrie brany (RAW/ch4/okno/pady/STOP) i pri uspechu — 3.5K dosud nemerena [O] */
-    if (x5a1_wt == 1639u && o4_ckab) NotifyBox(3000, o4_ck ? "Full24 test: copy EARLY (B)" : "Full24 test: copy LATE (A)");   /* FX189: jen v testu */   /* FX188 ABAB (RAW2 stav v logu) */
 }
 static void o4_log(void);   /* FX188 */
 static void o4_evlog(uint32_t i)   /* FX190: 1 radek na vadny snimek (z rl_task, a1a_put = fio_ok, ne REC, ne po vypinaci) */
