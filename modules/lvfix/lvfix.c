@@ -3702,12 +3702,11 @@ static volatile uint32_t te2_n;
  * Slovo 1 = C0F1154C (pomer), slovo 5 = C0F1155C = ((V-1)<<16)|(H-1)
  * ⇒ [[reference_c0f1155c_writer_chain_2026_08_25]],
  *   [[project_1155C_2340_JE_NATIVNI_v_69_behech_2026_09_19]] */
-#define LSZ_RUN_INIT 0   /* B1428: VYP natvrdo. B1427 zmeril `# LSZ seen=0` pri
+/* U13: hradlo lsz_run (LSZ_RUN_INIT 0) se nikde necetlo ⇒ odstraneno. B1428: VYP natvrdo. B1427 zmeril `# LSZ seen=0` pri
                           * `EDO hits=16243` ⇒ blokovy zapis oktetu C0F11548 NEJDE
                           * pres EngDrvOuts, substituce by byla no-op. Nezapinat,
                           * dokud se nenajde skutecny zapisovac.
                           * ⇒ [[project_B1427_DUMP_ROZHODL_produkce_konci_na_1274_2026_09_19]] */
-static volatile uint32_t __attribute__((used, section(".data"))) lsz_run = LSZ_RUN_INIT;
 
 static void edo_fast(uint32_t *regs);   /* B1507: definice az za rov_fast */
 static void edo_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
@@ -5463,8 +5462,7 @@ static void rov_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
  *   NEDUMPL DEVELOP BUFFER. Ted mame `009_DEV`, takze se pozna, jestli
  *   decimace vubec do developu dojde. Zbytek sady (te2, develop V, E24)
  *   je ZAMERNE VYPNUTY: pri decimaci se cela scena vejde do nativnich 1274. */
-#define BIN_RUN_INIT 0   /* B1440: VYP — B1439 dokazal, ze je inertni */
-static volatile uint32_t __attribute__((used, section(".data"))) bin_run = BIN_RUN_INIT;
+/* B1440: VYP — B1439 dokazal, ze je inertni. U13: hradlo bin_run (0) se nikde necetlo ⇒ odstraneno. */
 
 /* ══ B1357 — PASIVNI SONDA ALOKATORU LV BUFFERU (nic se nemeni) ═══════════
  * `FUN_00166080` @0xFF166080 = `mnavLvAllocateWriteMemory`.
@@ -5666,12 +5664,11 @@ static void r1_tick(uint32_t now, int sec)   /* rl_task (wd_step 5×/s) */
  * Je to paka B946 („08184=2401 + EDMAC par | LV zije"), ted poprve se
  * zbytkem retezu koherentnim.
  * ⇒ [[project_B1436_E24_dosedla_ale_08184_zustalo_1317_2026_09_19]] */
-#define P84W_RUN_INIT 1   /* B1450: ZAP, hradlo = e24_s_sub (ne te2r_run). Bylo B1438: VYP. B1437 ho mel a po par sekundach zamrzl;
+/* U13: hradlo p84w_run (P84W_RUN_INIT 1) se nikde necetlo ⇒ odstraneno. B1450: ZAP, hradlo = e24_s_sub (ne te2r_run). Bylo B1438: VYP. B1437 ho mel a po par sekundach zamrzl;
                            * `08184=2401` sice DOSEDLO (read-back 1317->2401), ale
                            * develop stejne vyrobil jen 1274 radku a pod nimi byl
                            * bily sum ⇒ zed neni v ingest okne a zapis jen skodi.
                            * ⇒ [[project_B1437_08184_DOSEDLO_ale_zed_1274_je_v_developu_2026_09_19]] */
-static volatile uint32_t __attribute__((used, section(".data"))) p84w_run = P84W_RUN_INIT;
 static volatile uint32_t p84w_n=0;
 /* ══ B1440 — BILALUV PAR: RAM PREDLOHA + `C0F08184`, OBOJI NAD RAW_V ═══════
  * Jeho `Preview_V_Recover` (crop_rec.c:2271-2304, uvnitr `reg_override_1X1`)
@@ -5691,8 +5688,7 @@ static volatile uint32_t p84w_n=0;
  * Recover je TUNABLE: jednobajtovy selektor do tabulky, at jdou delat dvojcata.
  * ⚠️ Bilal ma poradi „EDMAC_24 redirect PRED zvednutim 08184" (jinak se kazi
  *    RAW). My redirect nedelame ⇒ PRI TOMTO BEHU NENATACET. */
-#define P9R_SEL_INIT 0          /* 0 = VYP · 1 = +64 · 2 = +256 · 3 = +1066 */
-static volatile uint32_t __attribute__((used, section(".data"))) p9r_sel = P9R_SEL_INIT;
+/* U13: selektor p9r_sel (0 = VYP · 1 = +64 · 2 = +256 · 3 = +1066) se nikde necetl ⇒ odstranen. */
 
 /* ═══ B1442 — F42: PASIVNI PER-MODE SKEN RODINY C0F42xxx ════════════════════
  * PROC: `MASTER_KOHERENTNI_SADA_2026_09_19` vede rodinu `C0F42xxx` jako
@@ -5766,14 +5762,12 @@ static volatile uint32_t __attribute__((used, section(".data"))) p9r_sel = P9R_S
  *   Q3: nesmi se hnout `42194` (`000001e6`) ani zadny z 9 konstantnich.
  *   Q4: sledovat downstream `hdsz` / `11394` / `1A00C` / `1155C` — pohnou-li se
  *       samy k 2340, je `42014` ZDROJ derivace, ne dalsi vystup. */
-#define F42W_RUN_INIT 0        /* dvojce: 1 bajt -> 0 = nic se nepise */
-static volatile uint32_t __attribute__((used, section(".data"))) f42w_run = F42W_RUN_INIT;
+/* U13: hradlo f42w_run (0 = nic se nepise) se nikde necetlo ⇒ odstraneno. */
 #define F42W_N 2
 
 #define F42_N     39
 #define F42_MODES 3        /* 0 = X1 nativ(3x3) · 1 = X1 1x3 · 2 = x5 */
-#define F42_RUN_INIT 1     /* dvojce: 1 bajt -> 0 = sken vypnuty (kontrola) */
-static volatile uint32_t __attribute__((used, section(".data"))) f42_run = F42_RUN_INIT;
+/* U13: hradlo f42_run (1; 0 = sken vypnuty) se nikde necetlo ⇒ odstraneno. */
 
 /* prvni (A) a posledni (B) vzorek kazdeho rezimu — rozdil rekne, jestli
  * hodnota DRZI, nebo se za behu meni (to sam jeden vzorek nepozna) */
@@ -6107,8 +6101,7 @@ static volatile uint32_t __attribute__((used, section(".data"))) decim_run = DEC
 static volatile uint32_t __attribute__((used, section(".data"))) ssd_wait = SSD_WAIT_INIT;
 #define SSD_GO_1155C  0x0923076Fu
 static volatile uint32_t __attribute__((used, section(".data"))) ssd_run = SSD_RUN_INIT;
-#define BOUNCE_RUN_INIT 0
-static volatile uint32_t __attribute__((used, section(".data"))) bnc_run = BOUNCE_RUN_INIT;
+/* U13: hradlo bnc_run (BOUNCE_RUN_INIT 0) se nikde necetlo ⇒ odstraneno. */
 
 #define SSD_N 6
 #define SSD_F 16
