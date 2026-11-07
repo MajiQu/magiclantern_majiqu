@@ -2270,24 +2270,9 @@ static void sh_sample(uint32_t now)
     sh_v2[i] = ((uint32_t)PL_GUIMODE & 0xFFFFu) | ((uint32_t)(gui_state & 0xFF) << 16) | ((uint32_t)(lv_dispsize & 0xF) << 24)
              | (rd_live[0] ? 1u << 28 : 0u) | (rd_live[1] ? 1u << 29 : 0u) | (pl_dec_busy ? 1u << 30 : 0u) | (pr_run ? 1u << 31 : 0u);
 }
-#define SH_DUMP_ON 0   /* PL38: vypnuti uz funguje (PL31) ⇒ zadne zapisy pri vypinani (riziko); 1 = diagnostika PLSHUT.TXT */
-static void sh_dump(const char *tag)
-{
-    if (!SH_DUMP_ON) { sh_dumps++; return; }
-    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/PLSHUT.TXT"); if (!f) return;
-    static char b[4096]; int n = 0;
-    n += snprintf(b + n, sizeof(b) - n, "=== %s t=%d | deinit t=%d | shut_ms %d hard %d gui_released %d | vypinac ev %d t=%d stop %d ms hard %d hook %d bypass %d | udalosti: %s\nt lv paused clean shutreq pl_on stream gui86 pl_shut e2_arm e2_state e3_left mode | GUImode gui_state dispsize\n",
-                  tag, (int)get_ms_clock(), (int)sh_deinit_t, (int)pl_shut_ms, (int)pl_shut_hard, (int)pl_shut_gui, (int)pl_pwr_ev, (int)pl_pwr_t, (int)pl_pwr_ms, (int)pl_pwr_hard, pl_evhook_ret, (int)pl_byp_n, sh_ev);
-    uint32_t a = sh_n > SH_N ? sh_n - SH_N : 0;
-    for (uint32_t k = a; k < sh_n && n < (int)sizeof(b) - 120; k++) {
-        uint32_t i = k % SH_N, v = sh_v[i];
-        n += snprintf(b + n, sizeof(b) - n, "%d %d %d %d %d %d %d %d %d %d %d %d %d | %d %d %d | rdA %d rdB %d dec %d run %d\n", (int)sh_t[i], (int)(v & 1u), (int)((v >> 1) & 1u), (int)((v >> 2) & 1u), (int)((v >> 3) & 1u),
-                      (int)((v >> 4) & 1u), (int)((v >> 5) & 1u), (int)((v >> 6) & 1u), (int)((v >> 7) & 1u), (int)((v >> 8) & 0xFu), (int)((v >> 12) & 0xFu), (int)((v >> 16) & 0xFFu), (int)(v >> 24),
-                      (int)(sh_v2[i] & 0xFFFFu), (int)((sh_v2[i] >> 16) & 0xFFu), (int)((sh_v2[i] >> 24) & 0xFu),
-                      (int)((sh_v2[i] >> 28) & 1u), (int)((sh_v2[i] >> 29) & 1u), (int)((sh_v2[i] >> 30) & 1u), (int)(sh_v2[i] >> 31));
-    }
-    FIO_WriteFile(f, b, n); FIO_CloseFile(f); sh_dumps++;
-}
+/* PL38: diagnosticky zapis PLSHUT.TXT pri vypinani (SH_DUMP_ON, vychozi 0) odstranen pri uklidu 07.11. — pravidla 1/2: po vypinaci zadny zapis
+ * na kartu. Zustava citac volani sh_dumps (ridi +1 s / +3 s v pl_step); kruh sh_* a SH_EV uz nikdo nevypisuje (cesta vypinani beze zmeny). */
+static void sh_dump(const char *tag) { (void)tag; sh_dumps++; }
 /* PL28: VYPINAC. Log PL27: Canon zastavi LV (lv=0 @25988) DRIV nez ML deinit (@26103, uz s cistenim snimace) ⇒ deinit je pozde,
  * LV se zastavi s nasim smerovanim a cisteni cykli. Vypinac prijde do ML jako GUI udalost 95/91/89 (START_AS_CHECK, OPEN_SLOT_COVER,
  * LOCK_OFF), kterou ML modulum nepreda (powersave vetev) ⇒ hacek na ML handle_common_events_startup (0x861D0, 5D3_123.sym; vola se
