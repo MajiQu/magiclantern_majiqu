@@ -426,7 +426,7 @@ static const x5h_t * __attribute__((noinline)) x5h_find_z(uint32_t set, uint32_t
     return 0;
 }
 static const x5z_t *x5z_of(const x5h_t *xh) { return (xh && xh >= &x5z_tab[0].g && xh <= &x5z_tab[X5Z_N - 1].g) ? (const x5z_t *)xh : 0; }
-static int x5z_want(void) { return x5hz_on && x5z_zok == 1u && lvfix_out_lcd() != 1 && r5_cp && r5cp_lk && !x5z_plblk(); }   /* HDMI + Z-test OK + vlastni kanaly; PH5: prehravac jen s pakou a ML Z-testem */
+static int x5z_want(void) { return x5hz_on && x5z_zok == 1u && lvfix_out_lcd() != 1 && r5cp_lk && !x5z_plblk(); }   /* HDMI + Z-test OK + vlastni kanaly; PH5: prehravac jen s pakou a ML Z-testem */
 static const x5h_t * __attribute__((noinline)) x5h_find(uint32_t set, uint32_t rec) { return x5h_find_z(set, rec, x5t_w ? x5z_act : (uint32_t)x5z_want()); }   /* geometrie platna AKTIVNIHO zapisu te2 */
 static int x5h_hdmi_ver(void)   /* HDMI 1080 overeno: HPD HDMI 1, AV 0, cesta Evf 3, posledni potvrzeny radek te2 = x1 (1,0) nebo x5 (5,0) (ne INFO / zrcadleni) */
 {
@@ -547,7 +547,7 @@ static void x5h_ptick(void)
 static void x5h_put(const char *b);   /* radek do BOOTFIX (definice u x5h_tick) */
 static void r5cp_lock_get(void)   /* FX232 zamek kanalu 0x21/0x1D + spojeni 6; FX520: vytvori ho i Z-test (FX519 [M]: zamek az se startem O4 ⇒ Z-test az po 1. zapisu te2) */
 {
-    if (r5_cp && !r5cp_lk) { uint32_t ids[4] = { 0x00000000u + edmac_channel_to_index(R5_WCH), 0x00010000u + edmac_channel_to_index(R5_RCH), 0x00020006u, 0x00030006u }; r5cp_lk = CreateResLockEntry(ids, 4); }
+    if (!r5cp_lk) { uint32_t ids[4] = { 0x00000000u + edmac_channel_to_index(R5_WCH), 0x00010000u + edmac_channel_to_index(R5_RCH), 0x00020006u, 0x00030006u }; r5cp_lk = CreateResLockEntry(ids, 4); }
 }
 static void x5z_fill(uint32_t b, uint32_t nr, uint32_t P)
 {
@@ -567,7 +567,7 @@ static uint32_t x5z_check(uint32_t b, uint32_t P, uint32_t W, uint32_t rb0, uint
 }
 static void x5z_ztest(void)
 {
-    if (x5z_zok || !x5hz_on || fx_pwr_ev || !r5_cp || !lv || LV_PAUSED || RECORDING || gui_menu_shown() || lvfix_out_lcd() == 1
+    if (x5z_zok || !x5hz_on || fx_pwr_ev || !lv || LV_PAUSED || RECORDING || gui_menu_shown() || lvfix_out_lcd() == 1
         || x5cp_busy || pa_x5 || ps.on) return;   /* PH5: + cele sezeni prehravace */
     r5cp_lock_get();
     if (!r5cp_lk) return;   /* FX518: hned po startu LV (pred 1. zapisem te2 sady); i za O4: zamek r5cp_lk serializuje s kopii snimku (< 1 ms) */
