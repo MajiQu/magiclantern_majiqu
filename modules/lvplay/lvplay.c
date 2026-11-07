@@ -320,8 +320,8 @@ static int pl_hd_ses = -1;   /* HDMI pri startu sezeni (-1 = mimo sezeni); zmena
 /* PK1 (11.10.2026, bisekce DIODY po vypnuti): S6T (STABLE_6) 9/9 ciste a B1 (FX95D, lvplay = prazdna nahrazka) 8/8 ciste se stejnym
  * nastavenim (Beep ON, SD OC 160, RAW, 1x3) ⇒ dioda potrebuje lvplay. Mimo prehravani lvplay dela jen: pl_tick z rl_task lvfix 10×/s
  * (sd_watchdog = zapis do ovladace SD pri zamku; pl_step = stavovy automat + pl_rescan CF pri otevreni menu; pl_draw), klavesove CBR,
- * pl_power pri vypinaci (jen promenne). A/B PREPINACE v menu (0 = normal = PB12): tick 1 = nic, 2 = bez sd_watchdog, 3 = bez pl_step+pl_draw;
- * klavesy 1 = CBR hned vraci 1. Prehravac s tick 1/3 nefunguje (test). */
+ * pl_power pri vypinaci (jen promenne). A/B prepinace PK1 (tick: nic / bez sd_watchdog / bez pl_step+pl_draw; klavesy: CBR hned vraci 1)
+ * odstraneny pri uklidu 07.11. (pred STABLE_13): vychozi a na karte 0 = normal = PB12 [M BOOTFIX FX541]. */
 static const int pl_ko_tick = 0, pl_ko_keys = 0;
 static CONFIG_INT("lvplay.mute", pl_mute, 0);   /* AU2: ztlumeno tlacitkem nad RATE (Creative photo), drzi do odtlumeni (i po vypnuti) */
 static int pl_snd = 5;   /* AU1: zvuk 0 = VYP, 1..5 hlasitost (5 = Canon pri prehravani WAV, FF139138) */
@@ -3241,7 +3241,6 @@ static void pl_stall_check(uint32_t now)
 static unsigned int pl_keypress_raw(unsigned int raw)
 {
     struct event *e = (struct event *)raw;
-    if (pl_ko_keys) return 1;   /* PK1 */
     if (!lf || !pl_on || !e || (pl_keys_free && pl_on)) return 1;
     if (e->type == 0) pl_rawk[pl_nrawk++ & 15u] = (uint32_t)e->param;
     if (e->type == 0 && e->param == PL_BGMT_CREATIVE && pl_streaming && pl_rt && pl_hfr()) {   /* HFR2: HFR klip — realny cas se zvukem / slow motion bez zvuku (jen priznak + pl_seek, jako Q) */
@@ -3256,7 +3255,7 @@ static unsigned int pl_keypress_raw(unsigned int raw)
  * bezet drive) nezastavi a1 — prehravac 1x1 se pripoji k bezicimu a1 (x5_attach 2). Tytez podminky jako nize, jen cteni (pl_ready v 1x1 = x5_geo). */
 int lvplay_takes_play(void)
 {
-    if (!lf || pl_ko_keys || pl_on) return 0;
+    if (!lf || pl_on) return 0;
     if (xs_on) return 1;
     if (gui_menu_shown()) return 0;
     return pl_req || (pl_playbtn && pl_ready());
@@ -3267,7 +3266,6 @@ static unsigned int pl_keypress(unsigned int key)
 {
     if (!lf) return 1;   /* bez lvfix nic */
     if (PH_HOLD && (key == MODULE_KEY_REC || key == MODULE_KEY_LV)) { ph_rec_eat++; return 0; }   /* PH3: RAW vypnul prehravac ⇒ Canon H.264 REC nesmi zacit (okno NV12 / sada T3) */
-    if (pl_ko_keys) return 1;   /* PK1 A/B */
     if (pl_keys_free && pl_on) return 1;   /* PL20: jen do konce sezeni (PL19: zustalo 1 ⇒ dalsi PLAY = Canon / mlv_play) */
     if (pl_on && key) pl_keys[pl_nkeys++ & 15u] = key;   /* PL6: ktere klavesy prichazeji (kolecka/Q nefungovaly) */
     if (!pl_on && xs_on && key) return 0;   /* PX2: prepinani rezimu pod „Loading“ */
@@ -3398,7 +3396,7 @@ static MENU_SELECT_FUNC(pl_play_sel)
     pl_gal_start = 0; pl_req = 1; snprintf(pl_stat, sizeof(pl_stat), "starting...");
     gui_stop_menu();
 }
-/* REL2a (28.10.) + MNU1: testovaci polozky (srovnavaci paky, CPU, A/B testy diody, SD takt) jen s debug kitem (lvdbg ⇒ lvfix_dbgkit); bez nej skryte = release. */
+/* REL2a (28.10.) + MNU1: testovaci polozky (CPU, SD takt) jen s debug kitem (lvdbg ⇒ lvfix_dbgkit); bez nej skryte = release. */
 static MENU_UPDATE_FUNC(pl_dbg_upd) { entry->shidden = !PL_DBGKIT; }
 /* MNU2 (user 28.10.: „player menu je pro vyvoj, ne pro uzivatele; ukazat jen s explicitnim nastavenim, ne v Movie“): cele menu v Debug, jen s debug kitem.
  * Uzivatel prehrava tlacitkem PLAY (lvplay.playbtn vychozi 1 = MLV player) a galerie lupou — bez menu. */
@@ -3526,7 +3524,7 @@ static void ph_tick(void)   /* PH1: pasivni vzorek platna HDMI v sezeni (jen cte
     const uint32_t a = MEM(0xC0F04008u); const uint32_t c = a != ph_e0 ? 1u : 0u; ph_e0 = a; ph_tk++; ph_chg += c;
     if (pl_streaming && pl_revealed) { ph_tk_s++; ph_chg_s += c; }
 }
-static void pl_tick(uint32_t now) { if (pl_pwr_ev || pl_ko_tick == 1) return; ph_tick(); pl_gd_guard(now);   /* GD3 */ if (pl_ko_tick != 2) sd_watchdog(now); if (pl_ko_tick != 3) { pl_step(now); pl_draw(now); pl_push_tick(); }   /* BPP1 */ if (pl_ttick) pl_ttick(now); }   /* PK1: A/B */   /* PB12: po vypinaci nic (ani kresleni) */   /* z rl_task lvfix (10×/s); lvtest: tick testu */
+static void pl_tick(uint32_t now) { if (pl_pwr_ev) return; ph_tick(); pl_gd_guard(now);   /* GD3 */ sd_watchdog(now); pl_step(now); pl_draw(now); pl_push_tick();   /* BPP1 */ if (pl_ttick) pl_ttick(now); }   /* PB12: po vypinaci nic (ani kresleni) */   /* z rl_task lvfix (10×/s); lvtest: tick testu */
 static struct lvfix_client pl_client = {   /* .log az pl_mem_once */
     .tick = pl_tick, .release = pl_gui_release, .shutdown = pl_shutdown_now, .power = pl_power,   /* FX11, FX35 */
     .log_cap = PL_LOG_SZ, .log_len = &ser_sn, .log_flush = ser_flush,
