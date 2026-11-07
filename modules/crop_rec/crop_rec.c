@@ -25,14 +25,16 @@ static int is_digic4 = 0;
 static int is_digic5 = 0;
 static int is_5D3 = 0;
 
-/* RC13c (uklid LEG2): klice configu stareho menu crop.preset / crop.ratios / crop.set_25fps zruseny — cetl je jen cm_sync pri Legacy presets ON
- * (od LEG2 vzdy OFF); mlv_lite cte crop_preset_index. Ulozene hodnoty v crop_rec.cfg karty se pri nacteni ignoruji (module_config_parse). */
+//Not static so we can get info in mlv_lite regarding crop rec on or off
+CONFIG_INT("crop.preset", crop_preset_cfg, 1);   /* CM4: ulozena volba STAREHO menu Presets */
 int crop_preset_index = 1;                        /* CM4: EFEKTIVNI (cte crop_rec i mlv_lite) — nastavuje cm_sync() */
 static CONFIG_INT("crop.shutter_range", shutter_range, 0);
+static CONFIG_INT("crop.ratios", ratios_cfg, 1);
 static int ratios = 1;                            /* CM4: efektivni */
 static CONFIG_INT("crop.x3crop", x3crop, 0);
 static CONFIG_INT("crop.zoomaid", zoomaid, 0);
-static int set_25fps = 0;                         /* CM4: efektivni — od RC13c vzdy 0 (stary preset „set 25fps“ odstranen); vetve presetu Danne zustavaji (engine) */
+static CONFIG_INT("crop.set_25fps", set_25fps_cfg, 0);
+static int set_25fps = 0;                         /* CM4: efektivni */
 int crop_rec_ratio(void);   /* FX7 (lvfix #16) / 13X: klic geometrie 1x3 — definice u cm_geo (Crop mood) */
 /* P25 (29.10.2026, user „25p pridej taky do frameratu, pripadne vyzkousime“; memory research_2026_10_29_25p/IMPLEMENTACE.md): Crop mood 1x3 / 1x1 Frame rate 25
  * v Canon 1080p 23.976 (vlastni casovace senzoru; Canon 25p menu NE). Popis a volba u cm_25p_ok (sekce Crop mood). crop_p25 = APLIKOVANO pri poslednim startu LV /
@@ -140,6 +142,52 @@ static enum crop_preset crop_presets_5d3[] = {
     //CROP_PRESET_40_FPS,
 };
 
+static const char * crop_choices_5d3[] = {
+    "OFF",
+    "anamorphic",
+    "3K 1:1",
+    "3.3K 1:1 x5",
+    "1920 1:1",
+    "3.5K 1:1 centered x5",
+    "1080p 45fps",
+    "1050p 48fps",
+    "1920 50fps",
+    "1920 60fps",
+    "UHD 1:1",
+    "4K 1:1 half-fps",
+    "Full-res LiveView",
+    "anamorphic fullres",
+    "mv1080p 40fps",
+    //"1920 1:1 tall",
+    //"1x3 binning",
+    //"3x1 binning",      /* doesn't work well */
+    //"40 fps",
+};
+
+static const char crop_choices_help_5d3[] =
+"Change 1080p and 720p movie modes into crop modes (select one)";
+
+static const char crop_choices_help2_5d3[] =
+"\n"
+"1x3 binning anamorphic\n"
+"1:1 3K crop (3072x1920 @ 24p, square raw pixels, preview broken)\n"
+"1:1 3.3K crop (3264x1836 @ 24p, x5 cropped realtime preview)\n"
+"1:1 sensor readout (square raw pixels, 3x crop, good preview in 1080p)\n"
+"1:1 readout in x5 zoom mode (centered raw, high res, cropped preview)\n"
+"1920x1080 @ 45p, 3x3 binning (50/60 FPS in Canon menu)\n"
+"1920x1050 @ 48p, 3x3 binning (50/60 FPS in Canon menu)\n"
+"1920x960 @ 50p, 3x3 binning (50/60 FPS in Canon menu)\n"
+"1920x804 @ 60p, 3x3 binning (50/60 FPS in Canon menu)\n"
+"1:1 4K UHD crop (3840x1600 @ 24p, square raw pixels, preview broken)\n"
+"1:1 4K crop (4096x3072 @ 12.5 fps, half frame rate, preview broken)\n"
+"Full resolution LiveView (5796x3870 @ 7.4 fps, 5784x3864, preview broken)\n"
+"anamorphic fullres 1920x3760 (extreme anamorphic)\n"
+"mv1080 regular real time preview\n"
+"1x3 binning: read all lines, bin every 3 columns (extreme anamorphic)\n"
+"1:1 crop, higher vertical resolution (1920x1920 @ 24p, cropped preview)\n"
+//"3x1 binning: bin every 3 lines, read all columns (extreme anamorphic)\n"
+"FPS override test\n";
+
 /* camera-specific parameters */
 static uint32_t CMOS_WRITE      = 0;
 static uint32_t MEM_CMOS_WRITE  = 0;
@@ -201,42 +249,45 @@ static int32_t  target_yres = 0;
 // static int32_t  delta_adtg1 = 0;
 static int32_t  delta_head3 = 0;
 static int32_t  delta_head4 = 0;
-/* RC13c (uklid LEG2): paky Danne ze stareho podmenu Presets — jediny zapisovatel bylo menu (odstraneno) ⇒ za behu VZDY 0. Paky, ktere cte jen menu
- * (reg_8183/8184/6824/6800_*, CMOS[1], reg_bl), jsou pryc. Zbyle cte engine presetu (reg_override_*, cmos/adtg hak, calc_skip_offsets, x5_win_write):
- * __attribute__((used)) ⇒ kompilator je neslozi na konstantu 0 ⇒ haky bajtove beze zmeny proti v1zzzzx (slozeni = samostatny krok s testem na kamere). */
-#define CR_PAKA0 __attribute__((used))
-static int32_t  CR_PAKA0 reg_713c = 0;
-static int32_t  CR_PAKA0 reg_7150 = 0;
-static int32_t  CR_PAKA0 reg_6014 = 0;
-static int32_t  CR_PAKA0 reg_6008 = 0;
-static int32_t  CR_PAKA0 reg_800c = 0;
-static int32_t  CR_PAKA0 reg_8000 = 0;
-static int32_t  CR_PAKA0 reg_timing1 = 0;
-static int32_t  CR_PAKA0 reg_timing2 = 0;
-static int32_t  CR_PAKA0 reg_timing3 = 0;
-static int32_t  CR_PAKA0 reg_timing4 = 0;
-static int32_t  CR_PAKA0 reg_timing5 = 0;
-static int32_t  CR_PAKA0 reg_timing6 = 0;
-static int32_t  CR_PAKA0 reg_6804_height = 0;
-static int32_t  CR_PAKA0 reg_6804_width = 0;
-static int32_t  CR_PAKA0 reg_83d4 = 0;
-static int32_t  CR_PAKA0 reg_83dc = 0;
-static int32_t  CR_PAKA0 reg_8024 = 0;
-static uint32_t CR_PAKA0 cmos1_lo = 0, CR_PAKA0 cmos1_hi = 0;
+static int32_t  reg_713c = 0;
+static int32_t  reg_7150 = 0;
+static int32_t  reg_6014 = 0;
+static int32_t  reg_6008 = 0;
+static int32_t  reg_800c = 0;
+static int32_t  reg_8000 = 0;
+static int32_t  reg_8183 = 0;
+static int32_t  reg_8184 = 0;
+static int32_t  reg_timing1 = 0;
+static int32_t  reg_timing2 = 0;
+static int32_t  reg_timing3 = 0;
+static int32_t  reg_timing4 = 0;
+static int32_t  reg_timing5 = 0;
+static int32_t  reg_timing6 = 0;
+static int32_t  reg_6824 = 0;
+static int32_t  reg_6800_height = 0;
+static int32_t  reg_6800_width = 0;
+static int32_t  reg_6804_height = 0;
+static int32_t  reg_6804_width = 0;
+static int32_t  reg_83d4 = 0;
+static int32_t  reg_83dc = 0;
+static int32_t  reg_8024 = 0;
+static uint32_t cmos1_lo = 0, cmos1_hi = 0;
 static uint32_t cmos0 = 0;
-static uint32_t CR_PAKA0 cmos2 = 0;
-static uint32_t CR_PAKA0 cmos3 = 0;
-static uint32_t CR_PAKA0 cmos4 = 0;
-static uint32_t CR_PAKA0 cmos5 = 0;
-static uint32_t CR_PAKA0 cmos6 = 0;
-static uint32_t CR_PAKA0 cmos7 = 0;
-static uint32_t CR_PAKA0 cmos8 = 0;
-static uint32_t CR_PAKA0 cmos9 = 0;
-static int32_t  CR_PAKA0 reg_skip_left = 0;
-static int32_t  CR_PAKA0 reg_skip_right = 0;
-static int32_t  CR_PAKA0 reg_skip_top = 0;
-static int32_t  CR_PAKA0 reg_skip_bottom = 0;
-static int32_t  CR_PAKA0 reg_gain = 0;
+static uint32_t cmos1 = 0;
+static uint32_t cmos2 = 0;
+static uint32_t cmos3 = 0;
+static uint32_t cmos4 = 0;
+static uint32_t cmos5 = 0;
+static uint32_t cmos6 = 0;
+static uint32_t cmos7 = 0;
+static uint32_t cmos8 = 0;
+static uint32_t cmos9 = 0;
+static int32_t  reg_skip_left = 0;
+static int32_t  reg_skip_right = 0;
+static int32_t  reg_skip_top = 0;
+static int32_t  reg_skip_bottom = 0;
+static int32_t  reg_bl = 0;
+static int32_t  reg_gain = 0;
 static int crop_patch = 0;
 static int crop_patch2 = 0;
 static int isopatch = 0;
@@ -2944,6 +2995,480 @@ static MENU_UPDATE_FUNC(crop_update)
     }
 }
 
+static MENU_UPDATE_FUNC(cm_old_update);
+static MENU_UPDATE_FUNC(cm_old_presets_update);
+static MENU_UPDATE_FUNC(target_yres_update)
+{
+    MENU_SET_RINFO("from %d", max_resolutions[crop_preset][get_video_mode_index()]);
+}
+
+static struct menu_entry crop_rec_menu[] =   /* MENU1: staré Movie → Presets (Original), registrované vždy, viditelnost cm_menu_vis */
+{
+    {
+        .name       = "Presets",
+        .priv       = &crop_preset_cfg,
+        .update     = cm_old_presets_update,
+        .depends_on = DEP_LIVEVIEW,
+        .children =  (struct menu_entry[]) {
+            {
+                .name   = "set 25fps",
+                .priv   = &set_25fps_cfg,
+                .update = cm_old_update,
+                .max    = 1,
+                .choices = CHOICES("OFF", "ON"),
+                .help   = "OFF = default 24fps, ON = 25fps (anamorphic)",
+                .help2  = "only anamorphic. Change to 25fps in canon menu for other presets\n"
+            },
+            {
+                .name   = "focus aid",
+                .priv   = &zoomaid,
+                .max    = 1,
+                .choices = CHOICES("OFF", "default mode"),
+                .help   = "x10 zoom when pressing halfshutter(all presets, manual focus)",
+            },
+            {
+                .name   = "x3crop",
+                .priv   = &x3crop,
+                .max    = 1,
+                .choices = CHOICES("OFF", "ON"),
+                .help   = "Turns 45/48/50/60 fps into x3 crop modes)",
+            },
+            {
+                .name   = "iso climb",
+                .priv   = &isoclimb,
+                .max    = 1,
+                .choices = CHOICES("OFF", "ON"),
+                .help   = "Fast access to iso (NOT working with autoiso)",
+                .help2  = "push up/down to climb between 100-3200 iso\n"
+            },
+            {
+                .name   = "max iso",
+                .priv   = &isoauto,
+                .max    = 3,
+                .choices = CHOICES("OFF", "400", "800", "1600"),
+                .help   = "Restrict autoiso to max 400/800/1600",
+                .help2  = "Select max iso. Turn on autoiso\n"
+            },
+            {
+                .name   = "frame stop",
+                .priv   = &framestop,
+                .max    = 2,
+                .choices = CHOICES("OFF", "2 frames", "3 frames"),
+                .help   =  "cut recording after 2 or 3 frames",
+            },
+            {
+                .name   = "frame burst",
+                .priv   = &frameburst,
+                .min    = 0,
+                .max    = 10000,
+                .unit   = UNIT_DEC,
+                .help   =  "records specified amount of frames then stops",
+            },
+            {
+                .name   = "iso average",
+                .priv   = &isoaverage,
+                .max    = 4,
+                .choices = CHOICES("OFF", "iso100/400/1600", "iso200/800/3200", "+iso100/400/1600", "+iso200/800/3200"),
+                .help   =  "(5D3 only)3 isos 100,400,1600 or iso 200,800,1600, 20 or 31(+) frames",
+            },
+            {
+                .name   = "reg_713c",
+                .priv   = &reg_713c,
+                .min    = -2000,
+                .max    = 2000,
+                .unit   = UNIT_DEC,
+                .help  = "Corruption? Combine with reg_7150",
+                .advanced = 1,
+            },
+            {
+                .name   = "reg_7150",
+                .priv   = &reg_7150,
+                .min    = -2000,
+                .max    = 2000,
+                .unit   = UNIT_DEC,
+                .help  = "Corruption issues? Combine with reg_713c",
+                .advanced = 1,
+            },
+            {
+                .name   = "reg_6014",
+                .priv   = &reg_6014,
+                .min    = -100000,
+                .max    = 100000,
+                .unit   = UNIT_DEC,
+                .help  = "Alter frame rate. Combine with reg_6008",
+                .advanced = 1,
+            },
+            {
+                .name   = "reg_6008",
+                .priv   = &reg_6008,
+                .min    = -10000,
+                .max    = 10000,
+                .unit   = UNIT_DEC,
+                .help  = "Alter frame rate. Combine with reg_6014",
+                .advanced = 1,
+            },
+            {
+                .name   = "reg_800c",
+                .priv   = &reg_800c,
+                .min    = -500,
+                .max    = 500,
+                .unit   = UNIT_DEC,
+                .help  = "line skipping",
+                .advanced = 1,
+            },
+            {
+                .name   = "reg_8000",
+                .priv   = &reg_8000,
+                .min    = -500,
+                .max    = 500,
+                .unit   = UNIT_DEC,
+                .help  = "x3zoom",
+                .advanced = 1,
+            },
+            {
+                .name   = "reg_8183",
+                .priv   = &reg_8183,
+                .min    = -2000,
+                .max    = 2000,
+                .unit   = UNIT_DEC,
+                .help  = "Aliasing, moiré mcm rewired mode",
+                .advanced = 1,
+            },
+            {
+                .name   = "reg_8184",
+                .priv   = &reg_8184,
+                .min    = -2000,
+                .max    = 2000,
+                .unit   = UNIT_DEC,
+                .help  = "Aliasing, moiré mcm rewired mode",
+                .advanced = 1,
+            },
+            {
+                .name   = "reg_6800_height",
+                .priv   = &reg_6800_height,
+                .min    = -2000,
+                .max    = 2000,
+                .unit   = UNIT_DEC,
+                .help  = "height offset",
+                .advanced = 1,
+            },
+            {
+                .name   = "reg_6800_width",
+                .priv   = &reg_6800_width,
+                .min    = -2000,
+                .max    = 2000,
+                .unit   = UNIT_DEC,
+                .help  = "width offset",
+                .advanced = 1,
+            },
+            {
+                .name   = "reg_6804_height",
+                .priv   = &reg_6804_height,
+                .min    = -2000,
+                .max    = 2000,
+                .unit   = UNIT_DEC,
+                .help  = "Alter height.",
+                .advanced = 1,
+            },
+            {
+                .name   = "reg_6804_width",
+                .priv   = &reg_6804_width,
+                .min    = -2000,
+                .max    = 2000,
+                .unit   = UNIT_DEC,
+                .help  = "Alter width. Scrambles preview",
+                .advanced = 1,
+            },
+            {
+                .name   = "reg_83d4",
+                .priv   = &reg_83d4,
+                .min    = -500,
+                .max    = 500,
+                .unit   = UNIT_DEC,
+                .help  = "Preview engdrvout",
+                .advanced = 1,
+            },
+            {
+                .name   = "reg_83dc",
+                .priv   = &reg_83dc,
+                .min    = -500,
+                .max    = 500,
+                .unit   = UNIT_DEC,
+                .help  = "Preview engdrvout",
+                .advanced = 1,
+            },
+            {
+                .name   = "reg_8024",
+                .priv   = &reg_8024,
+                .min    = -500,
+                .max    = 500,
+                .unit   = UNIT_DEC,
+                .help  = "Preview engdrvout",
+                .advanced = 1,
+            },
+            {
+                .name   = "CMOS[1]",
+                .priv   = &cmos1,
+                .max    = 0xFFF,
+                .unit   = UNIT_HEX,
+                .help   = "Vertical offset",
+                .advanced = 1,
+            },
+            {
+                .name   = "CMOS[2]",
+                .priv   = &cmos2,
+                .max    = 0xFFF,
+                .unit   = UNIT_HEX,
+                .help   = "Horizontal offset",
+                .advanced = 1,
+            },
+            {
+                .name   = "CMOS[3]",
+                .priv   = &cmos3,
+                .max    = 0xFFF,
+                .unit   = UNIT_HEX,
+                .help   = "Analog iso on 6D",
+                .advanced = 1,
+            },
+            {
+                .name   = "CMOS[4]",
+                .priv   = &cmos4,
+                .max    = 0xFFF,
+                .unit   = UNIT_HEX,
+                .help   = "Hot/cold pixel",
+                .advanced = 1,
+            },
+            {
+                .name   = "CMOS[5]",
+                .priv   = &cmos5,
+                .max    = 0xFFF,
+                .unit   = UNIT_HEX,
+                .help   = "Fine vertical offset, black area maybe",
+                .advanced = 1,
+            },
+            {
+                .name   = "CMOS[6]",
+                .priv   = &cmos6,
+                .max    = 0xFFF,
+                .unit   = UNIT_HEX,
+                .help   = "Iso 50 or timing related",
+                .advanced = 1,
+            },
+            {
+                .name   = "CMOS[7]",
+                .priv   = &cmos7,
+                .max    = 0xFFF,
+                .unit   = UNIT_HEX,
+                .help   = "Image fading out; 6D, 700D: vertical offset",
+                .advanced = 1,
+            },
+            {
+                .name   = "CMOS[8]",
+                .priv   = &cmos8,
+                .max    = 0xFFF,
+                .unit   = UNIT_HEX,
+                .help   = "Unknown, used on 6D",
+                .help2  = "Use for horizontal centering.",
+                .advanced = 1,
+            },
+            {
+                .name   = "CMOS[9]",
+                .priv   = &cmos9,
+                .max    = 0xFFF,
+                .unit   = UNIT_HEX,
+                .help   = "?",
+                .advanced = 1,
+            },
+            {
+                .name   = "reg_gain",
+                .priv   = &reg_gain,
+                .min    = -500,
+                .max    = 500,
+                .unit   = UNIT_DEC,
+                .help  = "Alter bit depth",
+                .advanced = 1,
+            },
+            {
+                .name   = "reg_timing1",
+                .priv   = &reg_timing1,
+                .min    = -500,
+                .max    = 500,
+                .unit   = UNIT_DEC,
+                .help  = "PowSaveTim reg 8172, 8178, 8196",
+                .advanced = 1,
+            },
+            {
+                .name   = "reg_timing2",
+                .priv   = &reg_timing2,
+                .min    = -500,
+                .max    = 500,
+                .unit   = UNIT_DEC,
+                .help  = "PowSaveTim reg 8179, 8197",
+                .advanced = 1,
+            },
+            {
+                .name   = "reg_timing3",
+                .priv   = &reg_timing3,
+                .min    = -500,
+                .max    = 500,
+                .unit   = UNIT_DEC,
+                .help  = "PowSaveTim reg 8173",
+                .advanced = 1,
+            },
+            {
+                .name   = "reg_timing4",
+                .priv   = &reg_timing4,
+                .min    = -500,
+                .max    = 500,
+                .unit   = UNIT_DEC,
+                .help  = "PowSaveTim reg 82f8, 82f9",
+                .advanced = 1,
+            },
+            {
+                .name   = "reg_timing5",
+                .priv   = &reg_timing5,
+                .min    = -500,
+                .max    = 500,
+                .unit   = UNIT_DEC,
+                .help  = "PowSaveTim reg 6014",
+                .advanced = 1,
+            },
+            {
+                .name   = "reg_timing6",
+                .priv   = &reg_timing6,
+                .min    = -500,
+                .max    = 500,
+                .unit   = UNIT_DEC,
+                .help  = "PowSaveTim reg 82b6",
+                .advanced = 1,
+            },
+            {
+                .name   = "reg_6824",
+                .priv   = &reg_6824,
+                .min    = -500,
+                .max    = 500,
+                .unit   = UNIT_DEC,
+                .help  = "PowSaveTim reg 6824, 6828, 682c, 6830",
+                .advanced = 1,
+            },
+            {
+                .name   = "reg_skip_left",
+                .priv   = &reg_skip_left,
+                .min    = -1000,
+                .max    = 1000,
+                .unit   = UNIT_DEC,
+                .help  = "skip left",
+                .advanced = 1,
+            },
+            {
+                .name   = "reg_skip_right",
+                .priv   = &reg_skip_right,
+                .min    = -1000,
+                .max    = 1000,
+                .unit   = UNIT_DEC,
+                .help  = "skip right",
+                .advanced = 1,
+            },
+            {
+                .name   = "reg_skip_top",
+                .priv   = &reg_skip_top,
+                .min    = -1000,
+                .max    = 1000,
+                .unit   = UNIT_DEC,
+                .help  = "skip top",
+                .advanced = 1,
+            },
+            {
+                .name   = "reg_skip_bottom",
+                .priv   = &reg_skip_bottom,
+                .min    = -1000,
+                .max    = 1000,
+                .unit   = UNIT_DEC,
+                .help  = "skip bottom",
+                .advanced = 1,
+            },
+            {
+                .name   = "reg_bl",
+                .priv   = &reg_bl,
+                .min    = -1000,
+                .max    = 1000,
+                .unit   = UNIT_DEC,
+                .help  = "black level for reduced bitdepths(not affecting recordings)",
+                .advanced = 1,
+            },
+            {
+             .name   = "CMOS[1] lo",
+             .priv   = &cmos1_lo,
+             .max    = 63,
+             .unit   = UNIT_DEC,
+             .help   = "Start scanline (very rough). Use for vertical positioning.",
+             .advanced = 1,
+             },
+             {
+             .name   = "CMOS[1] hi",
+             .priv   = &cmos1_hi,
+             .max    = 63,
+             .unit   = UNIT_DEC,
+             .help   = "End scanline (very rough). Increase if white bar at bottom.",
+             .help2  = "Decrease if you get strange colors as you move the camera.",
+             .advanced = 1,
+             },
+            /* not used atm
+             {
+             .name   = "Target YRES",
+             .priv   = &target_yres,
+             .update = target_yres_update,
+             .max    = 3870,
+             .unit   = UNIT_DEC,
+             .help   = "Desired vertical resolution (only for presets with higher resolution).",
+             .help2  = "Decrease if you get corrupted frames (dial the desired resolution here).",
+             .advanced = 1,
+             },
+             {
+             .name   = "Delta ADTG 0",
+             .priv   = &delta_adtg0,
+             .min    = -500,
+             .max    = 500,
+             .unit   = UNIT_DEC,
+             .help   = "ADTG 0x8178, 0x8196, 0x82F8",
+             .help2  = "May help pushing the resolution a little. Start with small increments.",
+             .advanced = 1,
+             },
+             {
+             .name   = "Delta ADTG 1",
+             .priv   = &delta_adtg1,
+             .min    = -500,
+             .max    = 500,
+             .unit   = UNIT_DEC,
+             .help   = "ADTG 0x8179, 0x8197, 0x82F9",
+             .help2  = "May help pushing the resolution a little. Start with small increments.",
+             .advanced = 1,
+             },
+             {
+             .name   = "Delta HEAD3",
+             .priv   = &delta_head3,
+             .min    = -500,
+             .max    = 500,
+             .unit   = UNIT_DEC,
+             .help2  = "May help pushing the resolution a little. Start with small increments.",
+             .advanced = 1,
+             },
+             {
+             .name   = "Delta HEAD4",
+             .priv   = &delta_head4,
+             .min    = -500,
+             .max    = 500,
+             .unit   = UNIT_DEC,
+             .help2  = "May help pushing the resolution a little. Start with small increments.",
+             .advanced = 1,
+             }, */
+            MENU_ADVANCED_TOGGLE,
+            MENU_EOL,
+        },
+    },
+};
+
+
 static struct menu_entry shutter_range_menu[] =
 {
     {
@@ -2956,12 +3481,38 @@ static struct menu_entry shutter_range_menu[] =
     },
 };
 
+static struct menu_entry bitdepth_menu[] =   /* MENU1: staré Movie → Bitdepth (Original) */
+{
+    {
+    .name   = "Bitdepth",
+    .priv   = &bitdepth_cfg,
+    .update = cm_old_update,
+    .max    = 4,
+    .choices = CHOICES("OFF", "8 bit", "9 bit", "10 bit", "12 bit"),
+    .help   = "Alter bitdepth\n",
+    .help2  = "Not active when crop rec set to OFF\n"
+    },
+};
+
+    static struct menu_entry ratios_menu[] =   /* MENU1: staré Movie → Ratio (Original) */
+    {
+        {
+        .name   = "Ratio",
+        .priv   = &ratios_cfg,
+        .update = cm_old_update,
+        .max    = 3,
+        .choices = CHOICES("OFF", "2.39:1", "2.35:1", "16:9"),
+        .help       = "Access three global ratios",
+        .help2   = "only anamorphic preset\n"
+        },
+    };
+
 /* ═══ CM4 (03.10.) — „Crop mood“: VLASTNI nastaveni s PREDNOSTI pred starym menu ═══════════════════════════════
  * Nazev = Danneho hricka na a1ex „Crop mode recording“, ne technika. Seznam HOTOVYCH nastaveni (pridavat jen odladene):
  * ted OFF / 1x3 (Preset 5.7K) · Aspect 2.46/2.39/2.35/16:9 · 23.976 · 14 bit.
  * Crop mood ma vlastni klice crop.cm_* a NEodkazuje na stare menu: kdyz cm_mode != 0, cm_sync() nastavi efektivni
- * crop_preset_index/ratios/set_25fps/bitdepth z Crop mood; Crop mood OFF = nativ Canonu (LEG2; stare menu Presets/Ratio/Bitdepth odstraneno pri uklidu RC13c).
- * Pozice: 1. polozka Movie (cm_move_to_top), poradi zbytku beze zmeny. */
+ * crop_preset_index/ratios/set_25fps/bitdepth z Crop mood; jinak ze starych *_cfg (Presets/Ratio/Bitdepth beze zmeny
+ * chovani). Stare menu pak pujde smazat. Pozice: 1. polozka Movie (cm_move_to_top), poradi zbytku beze zmeny. */
 static CONFIG_INT("crop.cm_mode",   cm_mode,   0);   /* 0 OFF, 1 1x3, 2 3x3, 3 1x1 (CM54) */
 static CONFIG_INT("crop.cm_preset", cm_preset, 0);   /* 1x3: 0 = 5.7K */
 static CONFIG_INT("crop.cm_ar",     cm_ar,     0);   /* 0 2.46, 1 2.39, 2 2.35, 3 16:9; 13X: 4 2.20, 5 2:1, 6 UHD 16:9 (cm_ari) */
@@ -2979,10 +3530,19 @@ static CONFIG_INT("crop.cm_35p",    cm_35p,    3);   /* FX348: vychozi Full */
  * 1 = 1:1 = sada 1641 (kazdy radek, ostrejsi; za REC bez nahledu = cerno). Prehravac hraje 2K klip vzdy pres K5 (overena cesta). crop_cm_2kp_v = zrcadlo pro log lvfix. */
 static CONFIG_INT("crop.cm_2kp",    cm_2kp,    0);
 volatile int crop_cm_2kp_v = 0;
-/* LEG1 (29.10.) → LEG2 (02.11., user: „at se muzeme zbavit stareho menu“; memory research_2026_11_02_og3/SYNTEZA.md §B) → uklid RC13c (03.11.): stare menu
- * Movie → Presets / Ratio / Bitdepth, prepinac Legacy presets (crop.legacy) a klice crop.preset / crop.ratios / crop.set_25fps jsou z kodu pryc; Crop mood OFF =
- * nativ Canonu. Skryte paky podmenu Presets, ktere jsou CONFIG_INT a cte je engine (zoomaid, x3crop, iso*, frame*), dal nuluje cm_legacy_sync. */
-int crop_mood_legacy(void) { return 2; }   /* export (weak) pro KONFIG lvfix: 2 = stare menu odstraneno (LEG2) */
+/* LEG1 (user 29.10.: „ve v1 menu jen schovat, s moznosti zapnout zpet v menu; do budoucna zbavit a vycistit“): stare menu Movie → Presets / Ratio / Bitdepth.
+ * 0 = schovane (vychozi): Crop mood OFF = nativ Canonu a skryte paky podmenu Presets = 0 (zoomaid: pulstisk > 300 ms vypne crop = shodi FIRE;
+ * isoauto prepisuje ISO v metadatech; x3crop / iso* / frame*); 1 = jako drive. Prepinac Crop mood → Legacy presets. Kod stareho menu jen do uklidu (R9 §4). */
+static CONFIG_INT("crop.legacy",    cm_legacy, 0);
+/* MENU1 (07.11.2026, user: „položka na hide … presets, bitdepth a ratio musí schovat kompletně; když je někdo bude chtít zpět, jedním přepínačem je povolí
+ * a zároveň odebere naše Crop mood menu. Naše default“; nahrazuje LEG2 = staré menu neregistrované): Prefs → Movie menu.
+ * 0 = Crop mood (výchozí): staré Movie → Presets / Bitdepth / Ratio úplně skryté (shidden i ve slotech placeholderů jádra src/movie_menu_raw_only.c —
+ *     bez registrace tam zůstávaly mrtvé položky „na pozici, nejdou otevřít“ [M user 07.11.]); Crop mood OFF = nativ Canonu, skryté páky Presets = 0.
+ * 1 = Original: staré menu jako v asintes_orig (kód LEG1 vrácen revertem 18513ee2), Crop mood skryté a cm_mode 0 ⇒ senzor nastavuje staré Presets;
+ *     návrat na Crop mood obnoví režim z crop.legacy_ret. Klíč crop.legacy = význam LEG1 (1 = staré menu). */
+int crop_mood_legacy(void) { return cm_legacy; }   /* export (weak) pro KONFIG lvfix */
+static CONFIG_INT("crop.legacy_ret", cm_legacy_ret, 0);   /* MENU1: režim Crop mood před přepnutím na Original */
+static void cm_menu_vis(void);   /* MENU1 (definice za cm_menu) */
 /* OG3 (02.11.2026, user: „Full-res LiveView urcite implementuj, jak to pujde — timelapse v plne kvalite“ + anamorphic fullres; memory research_2026_11_02_og3/SYNTEZA.md,
  * research_2026_10_29_open_gate/SYNTEZA.md + OG2_PLAN_NAHLED_ZA_REC.md): Crop mood volby nad EXISTUJICIMI sadami starych presetu — 1x1 „5.8K 3:2“ = crop_presets_5d3[12]
  * (CROP_PRESET_FULLRES_LV, reg_override_fullres_lv), 1x3 „5.7K 1.53“ = [13] (CROP_PRESET_anamorph_fullres). Virtualni POSLEDNI polozka seznamu presetu rezimu
@@ -3263,9 +3823,10 @@ int crop_mood_hfr(int cfg)
     }
     return 0;
 }
-static void cm_legacy_sync(void)   /* LEG1/LEG2: skryte paky stareho podmenu Presets (CONFIG_INT z ulozeneho configu karty, cte je engine) nulovat — pred vetvemi cm_sync
-                                    * (Crop mood smi paku nastavit po nem); 1. volani = 1. prikaz crop_rec_init ⇒ ulozene hodnoty se nikdy neuplatni */
+static void cm_legacy_sync(void)   /* LEG1: viditelnost stareho menu + nulovani jeho skrytych pak (pred vetvemi cm_sync — Crop mood smi paku nastavit po nem) */
 {
+    cm_menu_vis();   /* MENU1: viditelnost staré / Crop mood (sloty placeholderů jádra) */
+    if (cm_legacy) return;
     zoomaid = 0; x3crop = 0; isoclimb = 0; isoauto = 0; isoaverage = 0; framestop = 0; frameburst = 0;
 }
 static void cm_sync(void)
@@ -3327,11 +3888,16 @@ static void cm_sync(void)
         ratios            = 0;                 /* ratios je jen pro 1x3 (vyska 6804); 33K ho necte */
         set_25fps         = 0;
         bitdepth          = bitdepth_cfg;
-    } else {                                   /* Crop mood OFF = nativ Canonu (LEG1/LEG2; stare menu Presets odstraneno) */
+    } else if (!cm_legacy) {                   /* LEG1: stare menu schovane ⇒ Crop mood OFF = nativ Canonu (drive ulozeny Preset, vychozi anamorphic) */
         crop_preset_index = 0;
         ratios            = 0;
         set_25fps         = 0;
         bitdepth          = 0;
+    } else {
+        crop_preset_index = crop_preset_cfg;
+        ratios            = ratios_cfg;
+        set_25fps         = set_25fps_cfg;
+        bitdepth          = bitdepth_cfg;
     }
 }
 static const char * p25_fpstxt(int c) { return c == 3 ? "25.000" : "23.976"; }   /* P25: fps podle kodu crop_p25 (MLV fps x1000) */
@@ -3543,7 +4109,7 @@ static MENU_UPDATE_FUNC(cm_main_update)
     for (int i = 0; i < 32 && cm_menu[0].children[i].name; i++)   /* X5T1: sirka jen v 1x1; FX197 R6: 10 → 32 (+2 polozky Dual ISO) */
         if (streq(cm_menu[0].children[i].name, "X5T1 preview width") || streq(cm_menu[0].children[i].name, "X5T5 Bilal black bar") || streq(cm_menu[0].children[i].name, "X5T8 tile phase") || streq(cm_menu[0].children[i].name, "X5 autotest")) cm_menu[0].children[i].shidden = (cm_mode != 3);
     cm_sync();
-    if (!cm_mode) { MENU_SET_VALUE("OFF"); MENU_SET_ENABLED(0); MENU_SET_HELP("OFF = native Canon video."); return; }   /* LEG1/LEG2 */
+    if (!cm_mode) { MENU_SET_VALUE("OFF"); MENU_SET_ENABLED(0); MENU_SET_HELP("%s", cm_legacy ? "OFF = sensor set by the old Presets menu." : "OFF = native Canon video."); return; }   /* LEG1 */
     if ((cm_mode == 1 || cm_mode == 3) && cm_fps_off()) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Needs Canon movie mode 1920x1080 23.976 fps - now native Canon video.");   /* REL1 B14 */
     if (cm_mode == 1 && &lvfix_h2 && lvfix_h2) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: same as LCD, recording OK.");   /* HDMI H2 (HV2: FX489 zivy [M]) */
     else if (cm_mode == 3 && &lvfix_ext && lvfix_ext && cm_x5h()) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: 1x1 Full preview (TEST).");   /* X5H */
@@ -3914,6 +4480,18 @@ static MENU_UPDATE_FUNC(cm_crop_update)   /* FX181 (user 16.10.): crop zaznamu v
     MENU_SET_HELP("Crop vs full frame: %d px of 5760 px sensor width = %d.%d mm of 36 mm.", sw, mm10 / 10, mm10 % 10);
     if (!cm_mode) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Crop mood is OFF.");
 }
+static MENU_UPDATE_FUNC(cm_old_update)
+{
+    cm_sync();
+    if (entry->priv == &bitdepth_cfg) return;   /* CM6: Bitdepth sdileny s Crop mood */
+    if (cm_mode) MENU_SET_WARNING(MENU_WARN_ADVICE, "Overridden by Crop mood (set Crop mood OFF to use this).");
+}
+static MENU_UPDATE_FUNC(cm_old_presets_update)
+{
+    cm_sync();
+    if (cm_mode) { MENU_SET_WARNING(MENU_WARN_ADVICE, "Overridden by Crop mood (set Crop mood OFF to use this)."); return; }
+    crop_update(entry, info);
+}
 
 #ifdef CROP_CM53
 static MENU_UPDATE_FUNC(ac_live_update)   /* CM53 */
@@ -3973,9 +4551,6 @@ static struct menu_entry cm_menu[] =
               .help = "TEST (lag after REC): reuse the sensor (ADTG) lists outside REC like during REC (~0.34 ms less work per frame).",
               .help2 = "Cleared on preset/zoom/ISO change, ML menu, LV restart. Right: hits / mismatches (must stay 0)." },
 #endif
-            { .name = "HDMI preview", .priv = &cm_hdmi2, .max = 2, .choices = CHOICES("Native", "Same as LCD", "Fill width"), .icon_type = IT_DICE,   /* H2; HV2 05.11.: TEST pryc (FX489 zivy 2.46 i 16:9, REC [M]); HV4: Fill width */
-              .help = "External HDMI monitor. Native: Canon preview (1x3 not desqueezed), recording OK.",
-              .help2 = "Same as LCD: 1x3 crops 1:1. Fill width: edge to edge (switch live). Native <-> others: restart." },
             { .name = "Recorded",     .priv = &cm_dummy,  .update = cm_rec_update, .icon_type = IT_ALWAYS_ON,   /* FX202 (user 17.10.): Recorded + Crop factor na konci misto Summary */
               .help = "Recorded RAW size (read only)." },
             { .name = "Crop factor",  .priv = &cm_dummy,  .update = cm_crop_update, .icon_type = IT_ALWAYS_ON,
@@ -3997,6 +4572,43 @@ static void cm_move_to_top(void)
     m->children->prev = e;
     m->children = e;
 }
+/* MENU1: menu_add zkopíruje položku do placeholderu jádra se stejným jménem (menu.c placeholder_copy: slot = kopie, naše položka placeholder + shidden)
+ * ⇒ schovávat se musí SLOT, ne naše pole (LEG1 nastavoval shidden na našem poli = bez účinku). Bez placeholderu se zobrazuje naše položka sama. */
+static struct menu_entry * cm_slot_of(struct menu_entry * e)
+{
+    if (!e->placeholder) return e;
+    for (struct menu_entry * q = e->prev; q; q = q->prev) if (!q->placeholder && q->name && e->name && streq(q->name, e->name)) return q;
+    return 0;
+}
+static void cm_menu_vis(void)
+{
+    if (!is_5D3) return;
+    struct menu_entry * o[3] = { &crop_rec_menu[0], &bitdepth_menu[0], &ratios_menu[0] };
+    for (int i = 0; i < 3; i++) { struct menu_entry * q = cm_slot_of(o[i]); if (q) q->shidden = cm_legacy ? 0 : 1; }
+    cm_menu[0].shidden = cm_legacy ? 1 : 0;
+}
+static MENU_SELECT_FUNC(cm_style_select)   /* MENU1: Crop mood ⇄ Original (koherentně přes cm_mode jako výběr v Crop mood) */
+{
+    (void)priv; (void)delta;
+    if (!cm_legacy) { cm_legacy_ret = cm_mode; cm_legacy = 1; cm_mode = 0; }
+    else { cm_legacy = 0; cm_mode = (unsigned)cm_legacy_ret <= 3u ? cm_legacy_ret : 0; }
+    cm_mode_ui = cm_m2ui(cm_mode);
+    cm_sync();   /* ⇒ cm_legacy_sync ⇒ cm_menu_vis + nulování skrytých pák */
+    cm_mlv_set();
+}
+static struct menu_entry cm_prefs_menu[] =   /* MENU1 + user 07.11.: nastavení externího monitoru do Prefs (platí v Crop mood i Original) */
+{
+    { .name = "Movie menu", .priv = &cm_legacy, .max = 1, .choices = CHOICES("Crop mood", "Original"), .select = cm_style_select, .icon_type = IT_DICE,
+      .help = "Crop mood: the recording menu of this build. Original: the original crop_rec menus (Presets, Bitdepth, Ratio).",
+      .help2 = "Only one of them is shown. Original turns Crop mood OFF; back to Crop mood restores its last mode." },
+    { .name = "External monitor", .select = menu_open_submenu, .help = "HDMI monitor settings.",
+      .children = (struct menu_entry[]) {
+            { .name = "HDMI preview", .priv = &cm_hdmi2, .max = 2, .choices = CHOICES("Native", "Same as LCD", "Fill width"), .icon_type = IT_DICE,   /* H2; HV2 05.11.: TEST pryc (FX489 zivy 2.46 i 16:9, REC [M]); HV4: Fill width */
+              .help = "External HDMI monitor. Native: Canon preview (1x3 not desqueezed), recording OK.",
+              .help2 = "Same as LCD: 1x3 crops 1:1. Fill width: edge to edge (switch live). Native <-> others: restart." },
+            MENU_EOL,
+      } },
+};
 
 /* CM21/CM38 (04.10.): ODCHOD Z MENU se zmenou (neaplikovanou NEBO aplikovanou v menu SET) — moduly dostanou klavesu DRIV
  * nez ML menu (gui-common.c: handle_module_keys pred handle_ml_menu_erase/keys). CM18/19 zhasinaly az po zavreni menu
@@ -4524,7 +5136,7 @@ int crop_mood_play(int mode)   /* PX2: | 0x100 = bez prekryvu (kresli volajici) 
     if (query) {   /* PX5: zmeni navrat k puvodnimu rezimu bezici LV? (bez zasahu do globalu — lvfix je cte 20×/s) */
         if (!cm_play_ovr || !lv || RECORDING || !is_movie_mode()) return 0;
         const int op = (unsigned)cm_p11 < (unsigned)CM_P11_N ? cm_p11 : 0;   /* P5: PUVODNI preset (CM_P11 = prepis) */
-        int idx = cm_ogc() ? cm_ogt[cm_ogc()].cp : cm_mode == 3 ? cm_p11t[op].cp : cm_mode == 2 ? cm_3x3_idx() : cm_mode == 1 ? 1 : 0, rt = cm_mode == 1 ? cm_ari() : 0;   /* CM54; OG3; LEG2: Crop mood OFF = nativ (jako cm_sync); 13X: klic geometrie (cm_geo configu) */
+        int idx = cm_ogc() ? cm_ogt[cm_ogc()].cp : cm_mode == 3 ? cm_p11t[op].cp : cm_mode == 2 ? cm_3x3_idx() : cm_mode == 1 ? 1 : cm_legacy ? crop_preset_cfg : 0, rt = cm_mode == 1 ? cm_ari() : (cm_mode == 2 || cm_mode == 3 || !cm_legacy) ? 0 : ratios_cfg;   /* CM54; OG3; LEG2: Crop mood OFF = nativ (jako cm_sync), ne stary crop.preset; 13X: klic geometrie (cm_geo configu) */
         int active = patch_active ? crop_preset : CROP_PRESET_OFF, tgt = crop_presets[idx];
         int r = tgt != active || (active == CROP_PRESET_1x3 && cm_lv_ratios >= 0 && rt != cm_lv_ratios);
         if (!r && cm_mode == 3 && !cm_ogc()) { int w, rec; cm_x5req(op, cm_fr, cm_35p, &w, &rec); r = (w != crop_x5_w || rec != crop_x5_rec); }   /* P5: 1x1 → 1x1 (jina sada / orez zaznamu = restart); OG3: 5.8K bez sady x5 */
@@ -4882,6 +5494,11 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
     if (!gui_menu_shown() && !cm_exit_ov) cm_menu_applied = 0;   /* menu zavrene (a odchod vyrizen) */
     if (!lv || (!gui_menu_shown() && !RECORDING)) crop_lv_target = crop_preset_index;   /* CM19 (po cm_lv_apply; za REC lvfix nemenit) */
     cm_raw_find();    /* CM22 (CM5 cm_mlv_apply nahrazeno zapisem pri vyberu) */
+    if (cm_legacy && !cm_mode && crop_presets[crop_preset_cfg] == CROP_PRESET_OFF && bitdepth_cfg && !gui_menu_shown())   /* LEG2: patri ke staremu menu Bitdepth (Crop mood OFF = nativ, bitdepth 0 i bez nulovani volby usera) */
+    {
+        bitdepth_cfg = 0; cm_sync();
+        NotifyBox(3000, "Movie tab bitdepth reset when crop rec OFF");
+    }
     
     
     /* refresh canon menu iso while not recording. Caveat. Flicker but better than nothong */
@@ -5352,6 +5969,10 @@ static unsigned int crop_rec_init()
         is_5D3 = 1;
         zi_apply();   /* FX177: 1. cm_sync v initu bezel pred is_5D3 ⇒ indikator skryt hned pri startu do 1x1 */
         crop_presets                = crop_presets_5d3;
+        crop_rec_menu[0].choices    = crop_choices_5d3;
+        crop_rec_menu[0].max        = COUNT(crop_choices_5d3) - 1;
+        crop_rec_menu[0].help       = crop_choices_help_5d3;
+        crop_rec_menu[0].help2      = crop_choices_help2_5d3;
         
         fps_main_clock = 24000000;
         /* 24p,  25p,  30p,  50p,  60p,   x5 */
@@ -5400,8 +6021,12 @@ static unsigned int crop_rec_init()
         }
     }
     
-    menu_add("Movie", shutter_range_menu, COUNT(shutter_range_menu));   /* LEG2: stare menu Presets / Bitdepth / Ratio odstraneno (Shutter range zustava) */
-    if (is_5D3) { cm_vis_sync(); cm_lists(); menu_add("Movie", cm_menu, COUNT(cm_menu)); cm_move_to_top(); }   /* CM4; FX200: seznamy Resolution / Aspect ratio pred 1. vykreslenim */
+    menu_add("Movie", crop_rec_menu, COUNT(crop_rec_menu));   /* MENU1: vždy registrované (vyplní placeholdery jádra), viditelnost cm_menu_vis */
+    menu_add("Movie", shutter_range_menu, COUNT(shutter_range_menu));
+    menu_add("Movie", bitdepth_menu, COUNT(bitdepth_menu));
+    menu_add("Movie", ratios_menu, COUNT(ratios_menu));
+    if (is_5D3) { cm_vis_sync(); cm_lists(); menu_add("Movie", cm_menu, COUNT(cm_menu)); cm_move_to_top(); menu_add("Prefs", cm_prefs_menu, COUNT(cm_prefs_menu)); }
+    cm_menu_vis();   /* MENU1 */   /* CM4; FX200: seznamy Resolution / Aspect ratio pred 1. vykreslenim */
     lvinfo_add_items (info_items, COUNT(info_items));
     mlv_rec_register_cbr(DIS_EV_PREPARING | DIS_EV_STOPPED, crop_diso_rec_cbr, 0);   /* DIS1: zaznam od PREPARING (bez mlv_lite = ret_0) */
     
@@ -5419,14 +6044,17 @@ MODULE_DEINIT(crop_rec_deinit)
 MODULE_INFO_END()
 
 MODULE_CONFIGS_START()
+MODULE_CONFIG(crop_preset_cfg)
 MODULE_CONFIG(shutter_range)
 MODULE_CONFIG(bitdepth_cfg)
+MODULE_CONFIG(ratios_cfg)
 MODULE_CONFIG(cm_mode)
 MODULE_CONFIG(cm_preset)
 MODULE_CONFIG(cm_ar)
 MODULE_CONFIG(cm_fps)
 MODULE_CONFIG(cm_25p)   /* P25 */
 MODULE_CONFIG(cm_hfr)   /* HFR1 */
+MODULE_CONFIG(cm_legacy)   /* LEG1 */
 MODULE_CONFIG(cm_pdec)   /* PUSH1 */
 MODULE_CONFIG(cm_hdmi2)   /* H2 */
 MODULE_CONFIG(cm_bits)
@@ -5439,6 +6067,7 @@ MODULE_CONFIG(cm_og)   /* OG3 */
 MODULE_CONFIG(cm_ogfps)
 MODULE_CONFIG(cm_ogp)
 MODULE_CONFIG(x3crop)
+MODULE_CONFIG(set_25fps_cfg)
 MODULE_CONFIG(framestop)
 MODULE_CONFIG(frameburst)
 MODULE_CONFIG(isoaverage)
