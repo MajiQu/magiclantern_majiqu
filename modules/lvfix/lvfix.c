@@ -4129,11 +4129,9 @@ static uint32_t rc_val[32][6];
  * na volani pri STEJNE logice (rov_fast/hd_start_note beze zmeny) ⇒ cena volani = rozlozeni kodu/dat; roztrzene snimky 1x3 REC (−25 r.) za nejdelsimi okny.
  * Za REC v 1x3 se listy, ktere rov_fast uz naucene preskakuje (rc_skip: bez PSET/HEAD/6804, bez substituce), vraci hned na zacatku rov_hook (rq, 2 radky
  * cache dat, zadne dalsi volani). STOP/START listy nikdy (sw_stop_wait / hd_start_note). Semantika = rc_skip; vynechane jsou jen citace rov_win/hk_t*.
- * Runtime paka: hp_ab 1 = ABAB po klipech 1x3 (lichy klip ON, sudy OFF), hp_ab 0 = hp_def. */
+ * FX251: HP natrvalo (FX250 [M] ON med 2555 / max 2729 / 0 vadnych vs OFF 2645 / 2890 / 4 + ASSERT) ⇒ U13: paky hp_ab (ABAB) a hp_def pryc, rq.on = 1 na startu klipu. */
 #define RQ_N 12u
 static struct { volatile uint32_t on, n, a[RQ_N], hit; } rq __attribute__((aligned(32)));
-static volatile uint32_t __attribute__((used, section(".data"))) hp_ab = 0;   /* FX251: HP natrvalo (FX250 [M] ON med 2555 / max 2729 / 0 vadnych vs OFF 2645 / 2890 / 4 + ASSERT) */
-static volatile uint32_t __attribute__((used, section(".data"))) hp_def = 1;
 static volatile uint32_t hp_clip = 0, hp_log_on = 0, hp_log_n = 0, rs_tear = 0;   /* FX251: stav paky zachyceny pred vynulovanim (LVR az ~3 s po REC); roztrzene snimky za CELY klip */
 static uint8_t rc_rq[RC_N];
 static volatile uint32_t eng_rwin = 0;   /* FX250: zapisy EngDrvOut v okne za REC (engio_hook vraci hned, PL64) */
@@ -5219,7 +5217,7 @@ static void sw_stop_wait(uint32_t *b)
     /* BETA5: cekani na RAW + abort JEN ZA REC. FIRE_ALPHA: po REC lag / po reinitu 1 s cisto pak lag — cekani/abort bezelo kazdy snimek
      * i mimo REC (MOD39+ bylo kvuli nahravani); nahled RAW nepotrebuje ⇒ mimo REC STOP list jako FIRE B1527. */
     if (!RECORDING) { sw_prev_nr++; rs_was = 0; return; }
-    if (!rs_was) { rs_was = 1; rs_n = 0; rs_sk = 0; sk_prev = 0; pm_n = 0; sw_p4clip = sw_pitch4; hp_clip++; rq.hit = 0; eng_rwin = 0; rs_tear = 0; hp_log_on = 0; hp_log_n = 0; rq.on = hp_ab ? (hp_clip & 1u) : (hp_def ? 1u : 0u); }   /* FX250 HP: ABAB po klipech */   /* PL65: novy klip; PL71 pm; BPP1: roztec ch4 klipu */
+    if (!rs_was) { rs_was = 1; rs_n = 0; rs_sk = 0; sk_prev = 0; pm_n = 0; sw_p4clip = sw_pitch4; hp_clip++; rq.hit = 0; eng_rwin = 0; rs_tear = 0; hp_log_on = 0; hp_log_n = 0; rq.on = 1u; }   /* FX251 HP natrvalo */   /* PL65: novy klip; PL71 pm; BPP1: roztec ch4 klipu */
     rs_n++;
     /* MOD58: MOD57 zbyla 3× -3 = snimky, ktere nedobehly „cisty“ (fl 4 = ch4 bezi s ~30 r., fl 0 = ch4 skoncil PRED STOPem) —
      * v 5 bezich je normalni snimek VZDY fl=1 (bezi, dojede do 400 us); 0/4/8 jen v poruchovych sekvencich ⇒ i ty zahodit. */
@@ -9431,8 +9429,8 @@ static void rl_write(uint32_t t0)
         uint32_t med = 0, p95 = 0, c = 0;
         for (uint32_t k = 0; k < 256u && nw; k++) { c += hh[k]; if (!med && c * 2u >= nw) med = 1500u + k * 10u + 5u; if (!p95 && c * 100u >= nw * 95u) { p95 = 1500u + k * 10u + 5u; break; } }
         const uint32_t fs = rs_n ? rs_n : (fr_n ? fr_n : 1u);   /* FX251: jmenovatel = vsechny snimky klipu (fr_* jen prvnich ~15 s) */
-        n = snprintf(b, sizeof(b), "FX250 HP %d (klip %d, ABAB %d, snimku klipu %d, roztrzenych v klipu %d) | rychla vetev rov: listu %d, preskoceno %d (%d/100 sn) | EDO v okne za REC %d/100 sn | okno prvnich %d sn med %d p95 %d max %d us (vadnych %d) | mimo REC 16 s pred REC (%d): max/s",
-                     (int)(rq.on | hp_log_on), (int)hp_clip, (int)hp_ab, (int)rs_n, (int)rs_tear, (int)(rq.n ? rq.n : hp_log_n), (int)rq.hit, (int)(rq.hit * 100u / fs), (int)(eng_rwin * 100u / fs), (int)nw, (int)med, (int)p95, (int)wmax, (int)nbad, (int)ow_snap_ok);
+        n = snprintf(b, sizeof(b), "FX250 HP %d (klip %d, ABAB 0, snimku klipu %d, roztrzenych v klipu %d) | rychla vetev rov: listu %d, preskoceno %d (%d/100 sn) | EDO v okne za REC %d/100 sn | okno prvnich %d sn med %d p95 %d max %d us (vadnych %d) | mimo REC 16 s pred REC (%d): max/s",
+                     (int)(rq.on | hp_log_on), (int)hp_clip, (int)rs_n, (int)rs_tear, (int)(rq.n ? rq.n : hp_log_n), (int)rq.hit, (int)(rq.hit * 100u / fs), (int)(eng_rwin * 100u / fs), (int)nw, (int)med, (int)p95, (int)wmax, (int)nbad, (int)ow_snap_ok);
         static const char *const ow_nm[4] = { "", " | >2600/s", " | >2700/s", " | pyramida/s" };
         for (int q = 0; q < 4; q++) {
             if (q && n < (int)sizeof(b) - 24) n += snprintf(b + n, sizeof(b) - n, "%s", ow_nm[q]);
@@ -10220,7 +10218,7 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     r += snprintf(b + r, n - r, " | FX243 zaznam na miste nahledu (mlv_lite sy + cut/2) | termin komprese od STOP+%d us", (int)r5_dlb);
     r += snprintf(b + r, n - r, " | FX246 ES early slurp %d (brana %d ret %d site %x, termin min %d us) | FX247 REC s nahledem jen Full REC (1643/1803) | FX249 r5_ttlmax %d us", (int)r5_es, (int)es_ok, es_ret, (unsigned)es_site, (int)r5_dlmin, (int)r5_ttlmax);
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | FX250 HP rychla vetev rov za REC 1x3 (ABAB po klipech %d, jinak %d; lichy klip ON), PL64 engio za REC hned 1, okno mimo REC po s -> LVR | FX252 CM53 cache adtg mimo REC v 1x3 ON, kapacita 32 (faze logu %d s, crop_rec %d) + rozklad kopie R | FX253 HP casovace s kontrolou navratu %d (FX256: 0x15 bez opakovani, e2_state pred armovanim e11, recon HPTimer maska %x) | FX254 priorita ulohy kopie R %x (pocatecni 1a do 1. sezeni O4; rameno logu kp_lo %x) | FX259 kick po developu %d | FX261 jas za REC C0F42748 ABAB po klipech %d", (int)hp_ab, (int)hp_def, (int)CM_PH_S, &crop_aclive ? 1 : 0, (int)hpk_on, (unsigned)HPT_MASK, (unsigned)kp_hi, (unsigned)kp_lo, (int)pk_on, (int)jas_ab);
+    r += snprintf(b + r, n - r, " | FX250 HP rychla vetev rov za REC 1x3 %d (FX251 konstanta), PL64 engio za REC hned 1, okno mimo REC po s -> LVR | FX252 CM53 cache adtg mimo REC v 1x3 ON, kapacita 32 (faze logu %d s, crop_rec %d) + rozklad kopie R | FX253 HP casovace s kontrolou navratu %d (FX256: 0x15 bez opakovani, e2_state pred armovanim e11, recon HPTimer maska %x) | FX254 priorita ulohy kopie R %x (pocatecni 1a do 1. sezeni O4; rameno logu kp_lo %x) | FX259 kick po developu %d | FX261 jas za REC C0F42748 ABAB po klipech %d", 1, (int)CM_PH_S, &crop_aclive ? 1 : 0, (int)hpk_on, (unsigned)HPT_MASK, (unsigned)kp_hi, (unsigned)kp_lo, (int)pk_on, (int)jas_ab);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX244 3.5K Full REC sada 1803 %d (krok RD %d, blok %d r., lean 38024 %x / %d B, x5rc %d) cteni -%d r. navic (blanking pro slurp)", x5w_find(1803u) ? 1 : 0, (int)o4p_of(1803u)->st, (int)o4p_of(1803u)->h, (unsigned)O4L_W35, (int)O4L_RL35, x5rc_find(1803u, (3520u << 16) | 1472u) ? 1 : 0, &crop_35k_cut ? (int)crop_35k_cut : -1);
     if (r > n - 1) r = n - 1;
