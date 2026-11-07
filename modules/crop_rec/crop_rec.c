@@ -3201,10 +3201,14 @@ static int cm_fps_off(void) { return is_movie_mode() && video_mode_fps != 24; }
  * Prehravac / T2 (cm_play_ovr) vzdy 23.976. Vychozi cm_25p 0 = beze zmeny (FX387). */
 static CONFIG_INT("crop.cm_25p", cm_25p, 0);   /* P25: Frame rate 1x3 / 1x1 — 0 = 23.976, 1 = 25 */
 #define P25_11_HMAX (2 * (P25_33K_HI - 71) - 1836)   /* = 1446: (1836 + h)/2 + 59 + 12 ≤ P25_33K_HI */
+/* 1x1 25p ve v1.0 VYP (user 07.11.: „nechat na 1.1, zatím z menu pryč“): RAW černá ve 25p posunutá o ~1000 DN dolů, po kanálech jinak, podle scény
+ * těsně pod obrazem (konec čtení 1712) [M M07-1304.M00, BLK1 1023; 24p nikdy]; příčina senzor/AFE, ne DIGIC [K research_2026_11_07_25p_zelena/ROM_OB.md].
+ * 1 ⇒ volba Frame rate 25 v 1x1 zpět (menu, RATE, crop_p25 = 3). 3x3 25 fps (cm_frt) tím netknuto. */
+#define P25_11_ON 0
 static int p25_cap(int mode, int p11)   /* umi preset rezimu 25p? (jen 1x1 cteni 33K se zaznamem ≤ P25_11_HMAX r.) */
 {
     /* 1x3 25p VYP (user 29.10., test FX400: pruhy v nahledu rostou + Err70); kod 1x3 25p (25x / A367) odstranen pri uklidu RC13c — historie tag v1zzzzx / dev/25p */
-    return mode == 3 && (unsigned)p11 < (unsigned)CM_P11_N && cm_p11t[p11].cp == CM_33K_IDX && cm_p11t[p11].h <= P25_11_HMAX;
+    return P25_11_ON && mode == 3 && (unsigned)p11 < (unsigned)CM_P11_N && cm_p11t[p11].cp == CM_33K_IDX && cm_p11t[p11].h <= P25_11_HMAX;
 }
 static int cm_25p_ok(int mode) { return p25_cap(mode, cm_p11e()); }   /* P25: pro menu Frame rate (integrace FPS1 3x3: radek „25“ jen kdyz 1) */
 static int p25_code(int mode, int p11) { return (cm_25p && !cm_fps_off() && !cm_ogc() && p25_cap(mode, p11)) ? 3 : 0; }   /* kod crop_p25 pro volbu (jen 1x1 = 3); OG3: 5.8K / 5.7K 1.53 nikdy 25p */
