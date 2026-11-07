@@ -924,8 +924,9 @@ static void pl_seek(int32_t k, int pause) { if (!pv_n) return; if (k < 0) k = 0;
  * Ted dekoder pri dekodu drzi 1 buffer, ctecky plni zbyle 2 ⇒ dekoder (50 ms) neceka. Pamet +4,25 MB (3 × 4,75 MB misto 2 × 5 MB). */
 #define PL_NSB 3
 #define PL_SBSZ_13 (4864u * 1024u)
-#define PL_SBSZ_X5 (7424u * 1024u)   /* PLAY1: 3.3K 16:9 VIDF ~5,9 MB (0,98 B/px [M 5.7K]), sum az ~7 MB */
-static uint32_t pl_sbsz = PL_SBSZ_13, pl_pitch = D_PITCH, pl_nring = 3u;   /* PLAY1: 1x3/nativ beze zmeny (4,75 MB, 3640, 3 sloty); 1x1 x5: 7,25 MB, roztec RAW, 2 sloty */
+#define PL_SBSZ_X5 (11264u * 1024u)   /* FX530: 3.3K 16:9 ISO 800 VIDF > 7,25 MB [M FX527/FX529: 9/24 sn. „prilis velkych“] ⇒ 11 MB ≥ nekomprimovany 3264×1836×14 b (10 487 232 B) + hlavicka */
+#define PL_SBSZ_X5_MIN (7424u * 1024u)   /* FX530: zaloha, kdyz 3 × 11 MB nejde alokovat (velke snimky se pak preskakuji jako driv) */
+static uint32_t pl_sbsz = PL_SBSZ_13, pl_pitch = D_PITCH, pl_nring = 3u;   /* PLAY1: 1x3/nativ beze zmeny (4,75 MB, 3640, 3 sloty); 1x1 x5: 11 MB (zaloha 7,25 MB), roztec RAW, 2 sloty */
 #define PL_SBSZ pl_sbsz
 static uint8_t *pl_sb[PL_NSB]; static volatile uint32_t pl_bst[PL_NSB], pl_bk[PL_NSB], pl_bg[PL_NSB]; static volatile int pl_bfi[PL_NSB];
 /* PB1 (08.10., user: „vyzkum rychlosti prehravani, u 5.7K lepsi snimky“) — HLIDAC casove osy: 5.7K CF dekod 49 ms (strop ~20 sn/s),
@@ -2034,6 +2035,10 @@ static void pl_session(void)
     static uint8_t *sbraw[PL_NSB];
     const int mlh = &mlvl_mem[0] ? (int)mlvl_mem[10] : -1;   /* GL12: drzi mlv_lite jeste pamet? (FX328 [M] P06/P07 zdroj i kruh ze SRM, ostatni sezeni shoot) */
     hraw = malloc(8192u + 64u); for (int b = 0; b < PL_NSB; b++) sbraw[b] = malloc(PL_SBSZ + 0x1000u);
+    if (x5 && (!sbraw[0] || !sbraw[1] || !sbraw[2])) {   /* FX530: 3 × 11 MB nejde ⇒ zdroje 7,25 MB (PAMET radek nize ukaze skutecnou velikost) */
+        for (int b = 0; b < PL_NSB; b++) if (sbraw[b]) { free(sbraw[b]); sbraw[b] = 0; }
+        pl_sbsz = PL_SBSZ_X5_MIN; for (int b = 0; b < PL_NSB; b++) sbraw[b] = malloc(PL_SBSZ + 0x1000u);
+    }
     gt_raw = malloc(GT_QW * GT_QH * 8u + 64u); sync_caches(); gt_buf = gt_raw ? (uint16_t *)((((uint32_t)gt_raw + 31u) & ~31u) | 0x40000000u) : 0;   /* PL16: nekesovany alias ⇒ prime cteni z karty */
     csrc_raw = sbraw[0]; csrc_raw2 = sbraw[1];
     while (nb < NBW) { uint8_t *p = malloc(RB + 0x1000u); if (!p) break; raw_bufs[nb++] = p; }
@@ -3167,7 +3172,7 @@ static void pl_draw(uint32_t now)
     else bmp_fill(COLOR_EMPTY, 0, 388, 720, 480 - PU_BOT_H - 388);   /* PU2: mimo lisu nic (driv cerny obdelnik) */
     char a[16], b[16];
     uint32_t fr0 = pv_n ? pv_fr[0] : 0, frl = pv_n ? pv_fr[pv_n - 1] : 0;
-    uint32_t cur = (!pl_switching && pl_cur_fr >= fr0) ? pl_cur_fr - fr0 : 0, tot = frl - fr0 + 1u;
+    uint32_t tot = frl - fr0 + 1u, cur = pl_switching ? 0u : pl_eof ? tot - 1u : pl_cur_fr >= fr0 ? pl_cur_fr - fr0 : 0u;   /* FX530: konec klipu = osa i cas na konci (realny cas mohl posledni snimky preskocit) */
     if (pl_switching) { snprintf(a, sizeof(a), "--:--"); snprintf(b, sizeof(b), "--:--"); }
     else { pl_tc(a, sizeof(a), pl_fr_ms(cur)); pl_tc(b, sizeof(b), pl_fr_ms(tot)); }
     {   char t[40]; snprintf(t, sizeof(t), "%s / %s", a, b);   /* PU8 (user): „ted / celkem“; PU9: cas uprostred, play vlevo, reproduktor vpravo */
