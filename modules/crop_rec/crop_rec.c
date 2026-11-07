@@ -3737,9 +3737,9 @@ volatile int crop_cm_ldbits = 0;
  * FX348 (user 26.10.: Fast / Half nechat jen, kdyby za REC sly bez cerna a se stejnou delkou jako Centre) — nejdou: nas nahled za REC = develop RAW z RAM
  * (Full K9 zapis CF+SD 120–123 MiB/s [M FX347] vs bez nahledu Fast 126–127 [M FX346] / Centre 128 [M FX305]); RD Fast 23–31 ms se do okna ~8,9 ms vedle komprese
  * nevejde, Half (RD 5–7 ms) ukazuje stred 1:1, ktery Centre (nativni nahled Canonu) da bez zateze ⇒ v1 Preview = Full / Centre (i 3.5K).
- * Fast / Half / 3.5K Fast zustavaji v kodu mimo cyklus menu, ulozena hodnota se premapuje na Full. cm_oldfull 1 = vsechny volby zpet (vyvoj). */
-static int cm_oldfull = 0;
-static void cm_norm(void) { if (!cm_oldfull) { if (cm_fr != 4 && cm_fr != 2) cm_fr = 3; if (cm_35p != 0) cm_35p = 3; } }   /* FX348: mimo Full / Centre ⇒ Full; HALF1: + Half (2) */
+ * Fast / Half / 3.5K Fast zustavaji v kodu mimo cyklus menu, ulozena hodnota se premapuje na Full. HALF1 (07.11.): Half (2) zpet v menu.
+ * u13c (07.11., user „Fast nevracet“): vyvojova paka cm_oldfull (vsech 5 / 4 voleb vcetne Fast a Full (old)) smazana — menu = Full / Half / Centre, 3.5K Full / Centre. */
+static void cm_norm(void) { if (cm_fr != 4 && cm_fr != 2) cm_fr = 3; if (cm_35p != 0) cm_35p = 3; }   /* FX348: ulozena hodnota mimo menu (stary config 0 Fast / 1 Full (old), 3.5K 1 Fast / 2 Full (old)) ⇒ Full; HALF1: + Half (2) */
 static int cm_step(int v, int delta, const int *seq, int n) { int i = 0; while (i < n && seq[i] != v) i++; if (i >= n) i = 0; return seq[(i + (delta < 0 ? n - 1 : 1)) % n]; }
 /* REL1 B14 (R4 28.10.): 1x3 a 1x1 vnucuji casovace senzoru 23,976 (1x3 A 385 / B 2600, 1x1 A 472 / B 2121) a cele casovani FIRE
  * (blanking, HP casovace R5/1x1) je zmerene jen v Canon 1080p 23.976; Canon 25/30p (PAL/NTSC vychozi) a 720p 50/60 nikdy netestovane
@@ -4202,20 +4202,17 @@ static MENU_UPDATE_FUNC(cm_ar_update)   /* FX200 */
     cm_help(info);
     if (!cm_mode) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Crop mood is OFF.");
 }
-static MENU_SELECT_FUNC(cm_fr_select)   /* FX174: Fast / Full res — zmena sady ⇒ restart LV po zavreni menu (crop_x5_w != crop_x5_w_req, jako preset) */
+static MENU_SELECT_FUNC(cm_fr_select)   /* FX174: Preview (v1.0 Full / Half / Centre, 3.5K Full / Centre, 2K Full / 1:1) — zmena sady ⇒ restart LV po zavreni menu (crop_x5_w != crop_x5_w_req, jako preset) */
 {
     (void)priv; (void)delta;
-    static const int s35o[4] = { 0, 1, 2, 3 }, sfro[5] = { 0, 1, 2, 3, 4 };   /* cm_oldfull: vsechny volby (FX275 / FX300) */
     cm_norm();
     if (cm_ogc() == 1) { if (CM_OG_RAMPRV) cm_ogp = !cm_ogp; return; }   /* OG3: 5.8K Full / Centre (lvfix OG2 si volbu vezme pri dalsim startu nahledu — po zavreni menu) */
     if (cm_mode == 3 && CM_P11.x5w == 1641) { cm_2kp = !cm_2kp; cm_sync(); return; }   /* FX299: 2K Full / 1:1 */
-    if (cm_mode == 3 && CM_P11.x5w == 1795) { cm_35p = cm_oldfull ? cm_step(cm_35p, delta, s35o, 4) : (cm_35p ? 0 : 3); cm_sync(); return; }   /* CZ1/CZ3; FX348: Full ↔ Centre */
+    if (cm_mode == 3 && CM_P11.x5w == 1795) { cm_35p = cm_35p ? 0 : 3; cm_sync(); return; }   /* CZ1/CZ3; FX348: Full ↔ Centre */
     static const int sfr1[3] = { 3, 2, 4 };   /* HALF1 (user 07.11.): v1.0 Full / Half / Centre */
-    cm_fr = cm_oldfull ? cm_step(cm_fr, delta, sfro, 5) : cm_step(cm_fr, delta, sfr1, 3);   /* FX181 … FX300; FX348: Full ↔ Centre; HALF1: + Half */
+    cm_fr = cm_step(cm_fr, delta, sfr1, 3);   /* FX181 … FX300; FX348: Full ↔ Centre; HALF1: + Half */
     cm_sync();
 }
-static const char * cm_frch[5] = { "Fast", "Full (old)", "Half", "Full", "Centre" };   /* FX300: 4 = Centre (nativni x5 stred 1:1, nahled i za REC) */   /* FX237; FX275: 3 = Full (K5), 1 = stara Full jen s cm_oldfull */
-static const char * cm_35ch[4] = { "Centre", "Fast", "Full (old)", "Full" };   /* CZ1/CZ3; FX244: + Full REC (1803); FX275: 3 = Full */
 static const char * cm_2kch[2] = { "Full", "1:1" };   /* FX299 */
 static const char * cm_prv1[2] = { "Full", "Centre" };   /* FX348: v1 (3.5K, 5.8K) */
 static const char * cm_prv3[3] = { "Full", "Half", "Centre" };   /* HALF1 (user 07.11.: „přidat Half a vyřešit na něm REC“): 3.3K / 3K / 2.8K / 2.5K */
@@ -4245,14 +4242,14 @@ static MENU_UPDATE_FUNC(cm_fr_update)
         if (cm_x5_pend()) MENU_SET_RINFO("on LV restart");
         return;
     }
-    if (!cm_oldfull && cm_mode == 3 && CM_P11.x5w == 1795) {   /* FX348: 3.5K = Full / Centre (2 volby ⇒ prepinac pres cm_pick2, cm_35p) */
+    if (cm_mode == 3 && CM_P11.x5w == 1795) {   /* FX348: 3.5K = Full / Centre (2 volby ⇒ prepinac pres cm_pick2, cm_35p) */
         cm_ui_prv = cm_35p == 0;
         entry->max = 1; entry->choices = cm_prv1; cm_pick2(entry, info, &cm_ui_prv);
         MENU_SET_VALUE("%s", cm_prv1[cm_ui_prv]);
         MENU_SET_HELP("%s", cm_ui_prv ? "Centre: centre 1:1 (focus check), live while recording."
                                       : "Full: whole frame - preview stays on while recording.");
     }
-    else if (!cm_oldfull) {   /* HALF1: 3.3K / 3K / 2.8K / 2.5K (cm_fr) = Full / Half / Centre (seznam pres cm_pick2) */
+    else {   /* HALF1: 3.3K / 3K / 2.8K / 2.5K (cm_fr) = Full / Half / Centre (seznam pres cm_pick2) */
         cm_ui_prv = cm_fr == 4 ? 2 : cm_fr == 2 ? 1 : 0;
         entry->max = 2; entry->choices = cm_prv3; cm_pick2(entry, info, &cm_ui_prv);
         MENU_SET_VALUE("%s", cm_prv3[cm_ui_prv]);
@@ -4260,22 +4257,6 @@ static MENU_UPDATE_FUNC(cm_fr_update)
                           : cm_ui_prv == 1 ? "Half: frame centre, full detail (sharp focus) - preview stays on while recording."   /* HL1: i 3.3K 16:9 */
                                            : "Full: whole frame - preview stays on while recording.");
         if (cm_ui_prv == 1 && &lvfix_ext && lvfix_ext) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: Half shows the Centre preview on the monitor.");   /* HALF1: 1637 neni v x5h_tab ⇒ Centre */
-    }
-    else if (cm_mode == 3 && CM_P11.x5w == 1795) {   /* CZ1: 3.5K — vlastni volba (cm_35p), tataz polozka */
-        entry->max = 3; entry->priv = &cm_35p; entry->choices = cm_35ch;
-        MENU_SET_VALUE("%s", cm_35ch[(unsigned)cm_35p < 4u ? cm_35p : 0]);
-        MENU_SET_ENABLED(1);
-        MENU_SET_HELP("%s", cm_35p == 3 ? "Full: whole frame, every 5th row (lighter) - preview stays on while recording." : cm_35p == 0 ? "Centre: centre 1:1 (focus check), records normally." : "Fast: preview only, no recording - use Full (or Centre).");   /* FX244; FX249: REC v kazde volbe; FX275: Full REC → Full */
-        if (cm_x5_pend()) MENU_SET_RINFO("on LV restart");
-        return;
-    }
-    else {   /* cm_oldfull: 3.3K / 3K / 2.8K / 2.5K vsech 5 voleb */
-        entry->max = 4; entry->priv = &cm_fr; entry->choices = cm_frch;
-        MENU_SET_VALUE("%s", cm_fr == 4 ? "Centre" : cm_fr == 3 ? "Full" : cm_fr == 2 ? "Half" : cm_fr ? "Full (old)" : "Fast");   /* FX275; FX300: + Centre */
-        MENU_SET_HELP("%s", cm_fr == 4 ? "Centre: centre 1:1 live view (focus check) - preview stays on while recording."   /* FX300 */
-                            : cm_fr == 3 ? "Full: whole frame, every 5th row - preview stays on while recording."   /* FX301: i 3.3K 16:9 (ES2 v lvfix) */   /* FX249: co dela REC v kazde volbe; FX262: 16:9 ne; FX265: 3K/2.8K/2.5K 16:9 ano (zkracene cteni); FX270: 3.3K 16:9 REC bez nahledu */
-                            : cm_fr == 2 ? "Half: centre 1:1. While recording: no preview (black) - use Full."
-                            : cm_fr ? "Full (old): whole frame, full resolution. No recording - use Full." : "Fast: whole frame, jagged edges. While recording: no preview (black) - use Full.");   /* FX189; FX237: 3 = Full REC (K5); FX275: 3 = Full */   /* FX299: Fast/Half za REC = cerno [M FX214], driv „partial live view“ */
     }
     if (cm_mode != 3 || !CM_P11.x5w) { MENU_SET_ENABLED(0); MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Only for Crop mood 1x1 (3.3K / 3K presets)."); return; }
     MENU_SET_ENABLED(1);
@@ -4519,7 +4500,7 @@ static struct menu_entry cm_menu[] =
               .help = "Dual ISO (alternate ISO every 2 rows). Clean preview: one ISO in LiveView, dual only while recording.",
               .help2 = "Line fix (Clean / Always): ISO rows stay on the same lines every frame. Recovery ISO: Expo > Dual ISO." },   /* DIS1 */
             { .name = "Preview",      .priv = &cm_ui_prv, .max = 1, .select = cm_fr_select, .update = cm_fr_update, .icon_type = IT_DICE,   /* FX237: + Full REC; FX348: v1 Full / Centre */
-              .choices = cm_prv1,   /* FX348: update nastavi volby podle presetu (2K cm_2kch, cm_oldfull cm_frch / cm_35ch) */
+              .choices = cm_prv1,   /* FX348: update nastavi volby podle presetu (2K cm_2kch, 3.5K / 5.8K cm_prv1, HALF1 cm_prv3) */
               .help = "Full: whole frame, preview stays on while recording.",
               .help2 = "Centre: centre 1:1 (focus check), live while recording - longest clips in 3.3K 16:9." },   /* FX185; FX189: Full = O4 */   /* FX174; FX175 Full res → Full */   /* FX275: Full = drivejsi Full REC */
             { .name = "Recorded",     .priv = &cm_dummy,  .update = cm_rec_update, .icon_type = IT_ALWAYS_ON,   /* FX202 (user 17.10.): Recorded + Crop factor na konci misto Summary */
