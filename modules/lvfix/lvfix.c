@@ -1123,8 +1123,10 @@ static void cps_note(uint32_t d0, uint32_t el)
  * sude kp_lo 0x1a (= FX253). FX252 [M]: EDMAC ≤ 4,9 ms, ale probuzeni ulohy po kicku az 22 ms (> 5 ms u 3–5 % kopii), za REC 4 prave zavody. Na 0x1a bezi
  * menu_task / menu_redraw_task / shoot_task / cls_task / crop_rec cm_overlay (stejna priorita = bez preruseni), nad ni livev_hiprio / focus / audio 0x18,
  * fps 0x17, write_q 0x16. DryOS/ML neumi menit prioritu za behu ⇒ na zacatku sezeni uloha skonci a m0_tick ji vytvori znovu s kp_want.
- * Uloha bezi ~1×/snimek na < 0,5 ms CPU (zamek, SetEDmac, StartEDmac, pak ceka na CBR) ⇒ nikoho nevyhladovi. Paka kp_ab (.data) 0 = vzdy kp_hi. */
-static volatile uint32_t __attribute__((used, section(".data"))) kp_ab = 0;   /* FX258: ABAB vypnut — FX257 [M] 0x15 probuzeni max 6,5 / 0x1a 12,6 ms za REC, zavod 0 vs 2/klip; vzdy kp_hi */
+ * Uloha bezi ~1×/snimek na < 0,5 ms CPU (zamek, SetEDmac, StartEDmac, pak ceka na CBR) ⇒ nikoho nevyhladovi.
+ * FX258: vzdy kp_hi — FX257 [M] 0x15 probuzeni max 6,5 / 0x1a 12,6 ms za REC, zavod 0 vs 2/klip; U13: ABAB paka kp_ab odstranena.
+ * Pocatecni kp_want/kp_cur = 0x1a (= kp_lo): uloha vytvorena v m0_tick PRED 1. startem sezeni O4 po bootu bezi na 0x1a, start sezeni
+ * ji pak restartuje s kp_hi (kp_rst++). kp_lo uz jen oznacuje rameno [0] kumulace v logu FX254 (uloha mimo kp_hi). */
 static volatile uint32_t __attribute__((used, section(".data"))) kp_hi = 0x15;
 static volatile uint32_t __attribute__((used, section(".data"))) kp_lo = 0x1a;
 static volatile uint32_t kp_want = 0x1a, kp_cur = 0x1a, kp_nses = 0, kp_rst = 0;
@@ -10218,7 +10220,7 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     r += snprintf(b + r, n - r, " | FX243 zaznam na miste nahledu (mlv_lite sy + cut/2) | termin komprese od STOP+%d us", (int)r5_dlb);
     r += snprintf(b + r, n - r, " | FX246 ES early slurp %d (brana %d ret %d site %x, termin min %d us) | FX247 REC s nahledem jen Full REC (1643/1803) | FX249 r5_ttlmax %d us", (int)r5_es, (int)es_ok, es_ret, (unsigned)es_site, (int)r5_dlmin, (int)r5_ttlmax);
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | FX250 HP rychla vetev rov za REC 1x3 (ABAB po klipech %d, jinak %d; lichy klip ON), PL64 engio za REC hned 1, okno mimo REC po s -> LVR | FX252 CM53 cache adtg mimo REC v 1x3 ON, kapacita 32 (faze logu %d s, crop_rec %d) + rozklad kopie R | FX253 HP casovace s kontrolou navratu %d (FX256: 0x15 bez opakovani, e2_state pred armovanim e11, recon HPTimer maska %x) | FX254 priorita ulohy kopie R ABAB %d (liche %x, sude %x) | FX259 kick po developu %d | FX261 jas za REC C0F42748 ABAB po klipech %d", (int)hp_ab, (int)hp_def, (int)CM_PH_S, &crop_aclive ? 1 : 0, (int)hpk_on, (unsigned)HPT_MASK, (int)kp_ab, (unsigned)kp_hi, (unsigned)kp_lo, (int)pk_on, (int)jas_ab);
+    r += snprintf(b + r, n - r, " | FX250 HP rychla vetev rov za REC 1x3 (ABAB po klipech %d, jinak %d; lichy klip ON), PL64 engio za REC hned 1, okno mimo REC po s -> LVR | FX252 CM53 cache adtg mimo REC v 1x3 ON, kapacita 32 (faze logu %d s, crop_rec %d) + rozklad kopie R | FX253 HP casovace s kontrolou navratu %d (FX256: 0x15 bez opakovani, e2_state pred armovanim e11, recon HPTimer maska %x) | FX254 priorita ulohy kopie R %x (pocatecni 1a do 1. sezeni O4; rameno logu kp_lo %x) | FX259 kick po developu %d | FX261 jas za REC C0F42748 ABAB po klipech %d", (int)hp_ab, (int)hp_def, (int)CM_PH_S, &crop_aclive ? 1 : 0, (int)hpk_on, (unsigned)HPT_MASK, (unsigned)kp_hi, (unsigned)kp_lo, (int)pk_on, (int)jas_ab);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX244 3.5K Full REC sada 1803 %d (krok RD %d, blok %d r., lean 38024 %x / %d B, x5rc %d) cteni -%d r. navic (blanking pro slurp)", x5w_find(1803u) ? 1 : 0, (int)o4p_of(1803u)->st, (int)o4p_of(1803u)->h, (unsigned)O4L_W35, (int)O4L_RL35, x5rc_find(1803u, (3520u << 16) | 1472u) ? 1 : 0, &crop_35k_cut ? (int)crop_35k_cut : -1);
     if (r > n - 1) r = n - 1;
@@ -13022,7 +13024,7 @@ static void a1a_begin(uint32_t now)
     o4_ck = x5_o4(x5a1_wt);   /* FX189: casna kopie (B) v kazdem sezeni O4 — FX188 [M] zavod 0, user „uplne cisty“ */
     {   const int ka = (kp_cur == kp_hi) ? 1 : 0;   /* FX254: predchozi sezeni do kumulace jeho ramene (pred nulovanim FX252) */
         kp_n[ka] += cpx_n; kp_w5[ka] += cpx_w5; if (cpx_wmax > kp_wmax[ka]) kp_wmax[ka] = cpx_wmax; kp_rt[ka] += o4_race_t; kp_nc[ka] += o4_nocp; }
-    if (x5_o4(x5a1_wt)) { kp_nses++; kp_want = kp_ab ? ((kp_nses & 1u) ? kp_hi : kp_lo) : kp_hi;   /* FX254 ABAB: liche sezeni kp_hi */
+    if (x5_o4(x5a1_wt)) { kp_nses++; kp_want = kp_hi;   /* FX258: vzdy kp_hi */
         if (x5cp_alive && x5cp_sem && kp_cur != kp_want && !x5cp_quit) { x5cp_quit = 1; kp_rst++; give_semaphore(x5cp_sem); } }   /* uloha skonci, m0_tick ji vytvori s kp_want */   /* FX188 ABAB: A pozdni, B casna, A …; FX189: bez ABAB casna (B) */
     o4_race_tm = 0; hpt_d0 = HPT_DISC; e11_xs = 0; e11_old = 0; e11_oldage = 0; e11_tkmax = 0;   /* FX256 */
     o4_estale = 0;   /* FX259 */
@@ -13364,8 +13366,8 @@ static void o4_log(void)   /* FX188: radky O4 / RAW2 / kopie + PH0 — za STOP a
             if (m < (int)sizeof(c5) - 260) m += snprintf(c5 + m, sizeof(c5) - m, " | FX253 HP casovace (kumul., paka %d): OVERRUN e11 %d kopie %d e38 %d cz10 %d | chyba %d %d %d %d | hned %d %d %d %d | posl %x |",
                           (int)hpk_on, (int)hpk_ovr[0], (int)hpk_ovr[1], (int)hpk_ovr[2], (int)hpk_ovr[3], (int)hpk_err[0], (int)hpk_err[1], (int)hpk_err[2], (int)hpk_err[3],
                           (int)hpk_now[0], (int)hpk_now[1], (int)hpk_now[2], (int)hpk_now[3], (unsigned)hpk_last);
-            if (m < (int)sizeof(c5) - 260) m += snprintf(c5 + m, sizeof(c5) - m, " FX254 priorita kopie %x (sezeni %d, ABAB %d, restartu %d) | kumul. %x: kopii %d >5 ms %d max %d zavod %d bez %d | %x: kopii %d >5 ms %d max %d zavod %d bez %d |",
-                          (unsigned)kp_cur, (int)kp_nses, (int)kp_ab, (int)kp_rst, (unsigned)kp_lo, (int)kp_n[0], (int)kp_w5[0], (int)kp_wmax[0], (int)kp_rt[0], (int)kp_nc[0],
+            if (m < (int)sizeof(c5) - 260) m += snprintf(c5 + m, sizeof(c5) - m, " FX254 priorita kopie %x (sezeni %d, restartu %d) | kumul. %x: kopii %d >5 ms %d max %d zavod %d bez %d | %x: kopii %d >5 ms %d max %d zavod %d bez %d |",
+                          (unsigned)kp_cur, (int)kp_nses, (int)kp_rst, (unsigned)kp_lo, (int)kp_n[0], (int)kp_w5[0], (int)kp_wmax[0], (int)kp_rt[0], (int)kp_nc[0],
                           (unsigned)kp_hi, (int)kp_n[1], (int)kp_w5[1], (int)kp_wmax[1], (int)kp_rt[1], (int)kp_nc[1]);
             for (int i = 0; i < 6 && m < (int)sizeof(c5) - 64; i++) if (cpx_w[i].t) m += snprintf(c5 + m, sizeof(c5) - m, " [%d %d/%d/%d/%d %d %d]", (int)cpx_w[i].t, (int)cpx_w[i].wake, (int)cpx_w[i].lock, (int)cpx_w[i].edma, (int)cpx_w[i].post, (int)cpx_w[i].kaw, (int)cpx_w[i].fl);
             if (m > (int)sizeof(c5) - 2) m = (int)sizeof(c5) - 2;
