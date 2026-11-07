@@ -3738,16 +3738,15 @@ static void p25_update(struct menu_entry * entry, struct menu_display_info * inf
 {
     if (!cm_25p_ok(cm_mode)) {
         entry->max = 0; entry->choices = 0; entry->priv = &cm_fps;
-        MENU_SET_VALUE("23.976");
-        MENU_SET_RINFO("tested");
-        MENU_SET_HELP("25 fps only for 2.39 / 2.35 crops, 2.5K and 2K (16:9 3.3K / 3K / 2.8K and 3.5K need the full 23.976 frame time).");
+        MENU_SET_VALUE("23.976");   /* FX532: bez popisku „tested“ (user 07.11.: stav testu jen v komentarich / poznamkach, ne v UI) */
+        MENU_SET_HELP("23.976 fps.");   /* v1.0: 1x1 25p skryto (P25_11_ON 0); s P25_11_ON 1 jen 2.39 / 2.35, 2.5K, 2K (16:9 a 3.5K potrebuji plny cas snimku 23.976) */
         return;
     }
     cm_ui_25 = cm_25p ? 1 : 0;
     entry->max = 1; entry->choices = cm_25ch; cm_pick2(entry, info, &cm_ui_25);
     MENU_SET_VALUE("%s", cm_25ch[cm_ui_25]);
-    MENU_SET_RINFO("%s", cm_change_pending() ? "on LV restart" : cm_ui_25 ? p25_fpstxt(crop_p25_req) : "tested");
-    MENU_SET_HELP("%s", !cm_ui_25 ? "23.976 fps (tested)."
+    if (cm_change_pending()) MENU_SET_RINFO("on LV restart"); else if (cm_ui_25) MENU_SET_RINFO("%s", p25_fpstxt(crop_p25_req));   /* FX532: bez „tested“ */
+    MENU_SET_HELP("%s", !cm_ui_25 ? "23.976 fps."
                       : "25.000 fps: same frame, shorter sensor readout (1712 lines). TEST - not verified on camera yet.");   /* jen 1x1 (1x3 se vrati vyse: p25_cap) */
     if (cm_ui_25 && cm_fps_off()) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "25 fps needs Canon movie mode 1920x1080 23.976 fps - now native Canon video.");
 }
@@ -3814,8 +3813,7 @@ static MENU_UPDATE_FUNC(cm_fps_update)
         return;
     }
     entry->max = 0; entry->choices = 0; entry->priv = &cm_fps;   /* HFR1: zpet jako pred 3x3 (jedina volba) */
-    MENU_SET_VALUE("23.976");
-    MENU_SET_RINFO("tested");
+    MENU_SET_VALUE("23.976");   /* FX532: bez popisku „tested“ */
     if (!cm_mode) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Crop mood is OFF.");
 }
 static int cm_ui_bits = 0;
@@ -3836,7 +3834,7 @@ static MENU_UPDATE_FUNC(cm_bits_update)
     static const char *bn[5] = { "14 bit", "8 bit", "9 bit", "10 bit", "12 bit" };
     cm_ui_bits = cm_b_ui2cfg[(unsigned)bitdepth_cfg < 5u ? bitdepth_cfg : 0];
     MENU_SET_VALUE("%s", bn[(unsigned)bitdepth_cfg < 5u ? bitdepth_cfg : 0]);
-    MENU_SET_RINFO("shared");
+    /* FX532: bez popisku „shared“ (bitdepth_cfg je spolecny s crop_rec / mlv_lite — jen poznamka, ne UI) */
     MENU_SET_HELP(cm_mode == 2 ? "3x3: digital gain before lossless compression (RAW video > Data format lossless)."   /* BPP1 */
                                : "Applied while recording (sensor readout bit depth).");   /* LEG2: stare Movie > Bitdepth odstraneno */
     if (!cm_mode) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Crop mood is OFF.");
@@ -3934,7 +3932,7 @@ static struct menu_entry cm_menu[] =
         .select     = cm_mode_select,
         .update     = cm_main_update,
         .depends_on = DEP_LIVEVIEW | DEP_MOVIE_MODE,
-        .help2      = "Only finished, tested settings. Q: settings.",
+        .help2      = "Q: settings.",   /* FX532: drive „Only finished, tested settings.“ — stav testu jen v poznamkach */
         .submenu_width = 710,
         .children =  (struct menu_entry[]) {
             { .name = "Resolution",   .priv = &cm_ui_res, .max = 0, .select = cm_resl_select, .update = cm_resl_update, .icon_type = IT_DICE, .choices = cm_rch,   /* FX200 */
@@ -3944,7 +3942,7 @@ static struct menu_entry cm_menu[] =
               .help = "Aspect ratios available for this resolution.",
               .help2 = "1x1: width stays, height is cropped (2.8K 2.39 = 2880x1206). 1x3: height is fixed by the sensor." },
             { .name = "Frame rate",   .priv = &cm_fps,    .max = 0, .select = cm_fps_select, .update = cm_fps_update,  .icon_type = IT_DICE,   /* HFR1: 3x3 Canon / 40 */
-              .help = "Only tested frame rates are listed (more after testing)." },
+              .help = "Frame rates available for this mode." },   /* FX532: drive „Only tested frame rates…“ */
             { .name = "Bit depth",    .priv = &cm_ui_bits, .max = 4, .select = cm_bits_select, .update = cm_bits_update, .icon_type = IT_DICE,   /* FX200: seznam 14/12/10/9/8 */
               .choices = CHOICES("14 bit", "12 bit", "10 bit", "9 bit", "8 bit"),
               .help = "Applied while recording." },   /* CM6; LEG1; LEG2: stare menu Bitdepth odstraneno */
