@@ -13884,7 +13884,7 @@ static void r0_rec_cbr(uint32_t ev, void *ctx, void *hdr)   /* MLV_REC_EVENT_PRE
         es2_skrd_n = 0; es2_pk_n = 0; es2_ref_ok = 0; es2_done_dst = 0; memset((void *)es2_pk, 0, sizeof(es2_pk));   /* FX306; FX307: vzorky klipu od nuly */
         if (es2_act) es2_clip++;
         r5_hwgon = es2_act;   /* HW brana: klip ES2 */
-        aw7_act = (es2_act && evf_ctx) ? 1u : 0u;   /* FX317: aw7_dl 1 = kazdy klip ES2 [M FX316 2./4. klip AW7 40/40, bez zamrzu]; 2 = ABAB FX316 (1., 3. bez zasahu) */
+        aw7_act = (es2_act && evf_ctx) ? 1u : 0u;   /* FX317/U1c: aw7_dl = kazdy klip ES2 (konstanta, paka i ABAB rezim 2 FX316 odstraneny v U1c) [M FX316 2./4. klip AW7 40/40, bez zamrzu] */
         if (keep) { r2_act = 0; r2_ok = 0; r5_done = 0; r5_slr = 0; r5_rm = 1u; if (&crop_x5_a1rec) crop_x5_a1rec = 1; r5_keep = 1u; }   /* RAW strana do REC rezimu od dalsiho STOP (synchronne) */
         r0_hold = 1u; r0_tprep = t0 | 1u; r0_trec = 0; r0_npre++;
         /* min. 150 ms (> 1 tik rl_task): a1a_begin rozpracovany v rl_task by jinak nastavil ON az po nasem testu; pak cekat na STOP (duvod 8192 → hak → a1a_end) */
