@@ -5397,16 +5397,15 @@ int crop_qm_dims(int i, int k, int *w, int *h, int *sq)
  * vystup znovu overeny 289,7 s, Centre 35 s do „2x kos“ (323 s ⇒ x5 1643). Navrat 1x1 → 1x1 (179 s, jen zoom bounce) bez udalosti ⇒ bez zavady.
  * Ted: Centre jen kvuli HP1 (volba = sada, aplikovano 0) + overene HDMI se sadou (cm_x5h) 2 s v kuse + nic jineho nebezi (menu, REC, prekryv, prehravac
  * vc. navratu, zoom 10×) ⇒ tentyz restart jako zavreni menu (cm_lv_apply 0, commit uz s overenym vystupem). Max 3× za 60 s (proti smycce).
- * Citac crop_hp_rearm (lvfix HP1 / GD1), paka cm_hp_rearm (.data) 0 = jako FX525. */
-static volatile int __attribute__((used, section(".data"))) cm_hp_rearm = 1;
+ * Citac crop_hp_rearm (lvfix HP1 / GD1). u13c (07.11.): runtime paka cm_hp_rearm (.data 1; 0 bylo = jako FX525) rozhodnuta ⇒ navrat sady vzdy (konstanta). */
 volatile int crop_hp_rearm = 0;   /* export (lvfix weak): provedenych navratu sady */
-int crop_hp_rearm_on(void) { return cm_hp_rearm; }   /* export (lvfix weak, KONFIG) */
+int crop_hp_rearm_on(void) { return 1; }   /* export (lvfix weak, KONFIG „paka“): navrat sady natrvalo zapnut (drive cm_hp_rearm = 1) */
 extern int __attribute__((weak)) lvplay_busy(void);   /* lvplay: sezeni / Loading / prepnuti / navrat prehravace */
 static void cm_hp_rearm_tick(void)
 {
     static int ok_t = 0, win_t = 0, win_n = 0;
     const int t = get_ms_clock();
-    const int want = cm_hp_rearm && lv && !LV_PAUSED && !RECORDING && !gui_menu_shown() && is_movie_mode() && !cm_ov_on && !cm_play_ovr && !cm_p5_hold && !crop_zm
+    const int want = lv && !LV_PAUSED && !RECORDING && !gui_menu_shown() && is_movie_mode() && !cm_ov_on && !cm_play_ovr && !cm_p5_hold && !crop_zm
         && (CROP_PRESET_MENU == CROP_PRESET_CENTER_Z || CROP_PRESET_MENU == CROP_PRESET_33K) && lv_dispsize == 5
         && crop_x5_w_req && !crop_x5_w && &lvfix_ext && (lvfix_ext & 7u) && cm_x5h() && !(&lvplay_busy && lvplay_busy());
     if (!want) { ok_t = 0; return; }
