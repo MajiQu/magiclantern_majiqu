@@ -280,6 +280,7 @@ extern volatile int __attribute__((weak)) crop_33k_h1, crop_h1_cur, crop_h1_set,
 extern volatile int __attribute__((weak)) crop_169_cut3k, crop_169_cut28, crop_169_cut25;   /* FX265: zkraceni cteni 16:9 (jen log) */                    /* R0: mlv_lite zapisuje na CF (samotnou nebo spanning CF+SD), ne jen na SD */
 extern volatile uint32_t __attribute__((weak)) mlvl_ttl[4];      /* FX234: mlv_lite TTL bezi / start / konec / pocet */
 extern volatile uint32_t __attribute__((weak)) mlvl_cpb[6], mlvl_lag[4], lossless_cbr_t;   /* FX321: priorita compress_task (zvyseni/navraty/chyby/ret/run_prio), SW − HW konec komprese, HW konec (CBR) */
+extern volatile uint32_t __attribute__((weak)) mlvl_sdw[4];      /* SDW1: mlv_lite SD zapisovac pri spanning (startu, nevytvoren, kod, soubor nevytvoren) — od zapnuti */
 extern volatile uint32_t __attribute__((weak)) mlvl_wr[8];       /* FX304: mlv_lite zapis per vlakno (CF, SD): kB, ms zapis, ms mimo zapis, zapisu */
 extern volatile uint32_t __attribute__((weak)) mlvl_wg[32];      /* FX307: mlv_lite zapisy podle velikosti skupiny + duvod konce skupiny (per vlakno 16 slov) */
 extern volatile int __attribute__((weak)) mlvl_linkcap; extern volatile uint32_t __attribute__((weak)) mlvl_linkcap_n; extern volatile int __attribute__((weak)) mlvl_cprio;   /* FX308: prisunuti slotu CAPTURING (paka, pocet) */
@@ -14059,6 +14060,11 @@ static void r0_log(uint32_t now)   /* 1 radek po klipu 1x1 (rl_task, mimo REC a 
                          &mlvl_linkcap_n ? (int)mlvl_linkcap_n : -1, &mlvl_linkcap ? (int)mlvl_linkcap : -1, (unsigned)r0_keepm, (int)r0_ka1, (int)r0_lost, (unsigned)r0_lostm, (int)r5_dldefer, (int)r5_dlforce);
         if (m > (int)sizeof(w4) - 1) m = (int)sizeof(w4) - 1;
         f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, w4, (size_t)m); FIO_CloseFile(f); } }
+    if (&mlvl_sdw[0] != 0) {   static char w5[200];   /* SDW1 (FX541 klip 5: SD 0 kB, bez .M00): ktera cesta mlv_lite vynechala SD — pasivne, kumulativne od zapnuti */
+        int m = snprintf(w5, sizeof(w5), "  SDW1 SD zapisovac (od zapnuti): startu se spanning %d | nevytvoren %d (kod %x) | SD soubor nevytvoren %d\n",
+                         (int)mlvl_sdw[0], (int)mlvl_sdw[1], (unsigned)mlvl_sdw[2], (int)mlvl_sdw[3]);
+        if (m > (int)sizeof(w5) - 1) m = (int)sizeof(w5) - 1;
+        f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, w5, (size_t)m); FIO_CloseFile(f); } }
     if (&mlvl_wg[0] != 0) for (int t = 0; t < 2; t++) {   static char w7[300];   /* FX307: zapisy podle poctu snimku ve skupine (n / kB / ms) + duvod konce skupiny */
         uint32_t g[16]; for (int k = 0; k < 16; k++) g[k] = mlvl_wg[16 * t + k];
         int m = snprintf(w7, sizeof(w7), "  FX307 skupiny %s: 1 sn n %d %d kB %d ms | 2 sn n %d %d kB %d ms | 3 sn n %d %d kB %d ms | 4+ sn n %d %d kB %d ms | konec: nepripraven %d nesouvisly %d fronta %d | zkraceno pred pretecenim %d\n",

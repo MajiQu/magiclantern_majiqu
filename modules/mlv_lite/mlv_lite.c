@@ -467,6 +467,8 @@ volatile uint32_t mlvl_c1[12] = { 0 };
 volatile uint32_t mlvl_a38[16] = { 0 };
 volatile uint32_t mlvl_wg[2 * 16] = { 0 };   /* lvfix FX307 (Full zapisuje po ~6 MB, Centre po ~12 MB): per vlakno [0..3] zapisu s 1/2/3/4+ snimky, [4..7] kB, [8..11] ms ve FIO,
                                                * [12] skupina ukoncena: snimek nepripraven, [13] nesouvisly, [14] konec fronty, [15] zkraceno pred pretecenim (frame_limit) */
+volatile uint32_t mlvl_sdw[4] = { 0 };   /* lvfix SDW1 (FX541 klip 5 jen CF, SD bez .M00): od zapnuti [0] startu REC se spanning, [1] SD zapisovac nevytvoren (task_create),
+                                         * [2] kod task_create posledniho selhani, [3] SD soubor nevytvoren (File create error) — jen RAM, cte lvfix po klipu */
 volatile uint32_t mlvl_wr[2 * 4] = { 0 };   /* lvfix FX304 (buffer_full 3.3K 16:9 Full vs Centre): zapis per vlakno (0 = CF, 1 = SD pri spanning) — [4t] kB, [4t+1] ms ve FIO_WriteFile, [4t+2] ms mimo zapis, [4t+3] zapisu */
 volatile uint32_t mlvl_ttl[4] = { 0 };   /* lvfix FX234: [0] TTL (lossless) prave bezi, [1] start us, [2] konec us, [3] pocet — lvfix nepripoji RD na read conn 1, dokud TTL bezi */   /* lvfix FX232 R5-0: 1. neshoda VIDF frameNumber (ASSERT 3803) — [0] pocet, [1..15] slot/ptr/size/status/fn/hdr fn/hdr bs/frame_count/ms/sousedi/fs */
 #define MLVL_C1_MSG 0x7FFE0000u
@@ -3933,6 +3935,8 @@ void raw_video_rec_task(uint32_t thread)
         f = FIO_CreateFile(chunk_filename[thread]);
         if (!f)
         {
+            mlvl_sdw[3]++;   /* lvfix SDW1 */
+            printf("SD chunk create error: %s\n", chunk_filename[thread]);
             NotifyBox(5000, "File create error");
             goto cleanup;
         }
@@ -4435,11 +4439,13 @@ void raw_start_stop()
         {
             /* 5D3: the DryOS task table is nearly full (~101/104 at boot); if the SD writer cannot be
              * created, thread 0 records everything to CF - do not let it wait for a writer that never ran */
-            sd_writer_busy = 1;
+            sd_writer_busy = 1; mlvl_sdw[0]++;   /* lvfix SDW1 */
             void *t1 = task_create("raw_rec_task", 0x1a, 0x1000, raw_video_rec_task, (void*)1);
             if ((uint32_t)t1 < 0x10000u)
             {
                 sd_writer_busy = 0;
+                mlvl_sdw[1]++; mlvl_sdw[2] = (uint32_t)t1;   /* lvfix SDW1 */
+                printf("SD writer not started (%x) - CF only\n", (unsigned)t1);
                 NotifyBox(3000, "SD writer not started (%x) - CF only", (unsigned)t1);
             }
         }
