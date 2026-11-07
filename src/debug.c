@@ -493,6 +493,37 @@ static uint32_t fatal_draw_t = 0;
 static int fatal_fb_off = 0;   /* FB1 (user 01.11.: „obcas se tam zkousi propsat focus box, jednou bliknul“): Canon front buffer vypnuty NAMI po dobu hlasky v LV
                                 * (0 patchu; research_2026_11_01_canon_gui §2: zarazi i AF ramecek, spodni listu, varovani); mimo LV / v ML menu vratit */
 static void fatal_center(int fnt, int y, const char *s) { bmp_printf(fnt, 360 - bmp_string_width(fnt, s) / 2, y, "%s", s); }
+/* PROD2 (user 07.11.: podpora = fotka + popis, „ať má určitě info o buildu i o chybě“): pod návodem 3 drobné řádky čitelné z fotky —
+ * chyba (1.–2. řádek assert_msg), stopa ui ml_crash_trace (KIB build, Crop mood, rozměr, fps, bity), jádro + jméno logu. Jen RAM, nic z modulů se nevolá. */
+static int fatal_log_no = -1;   /* číslo CRASHnn.LOG (save_crash_log), -1 = ještě nezapsán */
+static void fatal_small(int y, const char *s)
+{
+    static char b[128];
+    snprintf(b, sizeof(b), "%s", s);
+    const int fnt = FONT(FONT_SMALL, COLOR_GRAY(70), COLOR_BLACK);
+    int n = strlen(b);
+    while (n > 0 && bmp_string_width(fnt, b) > 700) b[--n] = 0;   /* oříznout na šířku displeje */
+    fatal_center(fnt, y, b);
+}
+static void fatal_info(void)
+{
+    static char e[128];
+    const char *m = get_assert_msg();
+    int j = 0, nl = 0;
+    for (int i = 0; m && m[i] && j < (int)sizeof(e) - 1; i++)   /* „ASSERT: msg“ + „at file:line, task:lr“ do jednoho řádku */
+    {
+        char c = m[i];
+        if (c == '\n') { if (++nl >= 2) break; c = ' '; }
+        e[j++] = c;
+    }
+    e[j] = 0;
+    fatal_small(352, j ? e : "Error: no details (test)");
+    const char *tr = ml_crash_trace;
+    fatal_small(374, tr ? tr : "KIB ? (no trace)");
+    if (fatal_log_no >= 0) snprintf(e, sizeof(e), "ML %s | log CRASH%02d.LOG", build_version, fatal_log_no);
+    else snprintf(e, sizeof(e), "ML %s", build_version);
+    fatal_small(396, e);
+}
 /* FX443 (user): SET jako tlacitko (zaoblený bily ramecek jako u Canon tlacitek), veta „Press [SET] to restart the camera,“ vystredena */
 static void fatal_set_line(int fnt, int y)
 {
@@ -544,6 +575,7 @@ static void ml_fatal_step(void)
                 fatal_set_line(FONT(FONT_MED, COLOR_WHITE, COLOR_BLACK), 205);
                 fatal_center(FONT(FONT_MED, COLOR_WHITE, COLOR_BLACK), 258, "or switch it off and on.");
             }
+            fatal_info();   /* PROD2 */
             if (idle) { bmp_idle_copy(1, 0); bmp_draw_to_idle(0); }
             ReleaseRecursiveLock(bmp_lock);
             ml_fatal_drawn++;
@@ -625,6 +657,7 @@ static void save_crash_log()
         if (tr) my_fprintf(f, "%s\n", tr);
 
         FIO_CloseFile(f);
+        if (crash_log_requested == 1) fatal_log_no = log_number;   /* PROD2: jméno logu na hlášce */
     }
 
     msleep(1000);
