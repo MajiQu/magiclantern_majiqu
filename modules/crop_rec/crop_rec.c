@@ -1556,14 +1556,13 @@ volatile uint32_t crop_ac_mnew = 0, crop_ac_mfull = 0, crop_ac_mchg = 0, crop_ac
 #define ac_live crop_aclive
 #define ac_lhit crop_ac_lhit
 #define ac_mism crop_ac_mism
-#ifdef CROP_CM53   /* CL1 (11.10.): CM53 menu odlozeno; FX252: logika cache mimo REC bezi vzdy (paka crop_aclive), menu jen s -DCROP_CM53 */
+/* CL1 (11.10.): CM53 menu odlozeno, u13c (07.11.) polozka „ADTG cache outside REC“ smazana; FX252: logika cache mimo REC bezi vzdy (paka crop_aclive ridi lvfix). */
 /* CM53 (11.10.2026, lag po REC): cache i MIMO REC jako A/B prepinac „ADTG cache outside REC“ (crop.aclive, vychozi VYP = puvodni chovani).
  * Okno STOP→START mimo REC: FIRE ~2,65 ms proti prahu ~2,7 ms (HLAVNI_POZNATEK 28.09.), tenhle hook v nem ~446 us vs ~107 us s cache ⇒ za REC
  * je rezerva, mimo REC ne ⇒ po REC staci malo navic (SD, AE/WB po unhack mlv_lite) a kazdy 2. snimek vypadne (lag az do dalsiho REC).
  * Vystup zavisi i na stavu MIMO vstupni seznam (predvolba, zoom, auto ISO) ⇒ zmena = prazdna cache; ML menu otevrene = vzdy plny vypocet;
  * mezera > 300 ms mezi volanimi (restart LV, Canon menu, zoom) = prazdna cache; prechod REC <-> mimo REC = prazdna cache.
- * Kontrola: kazdy 128. zasah mimo REC plny vypocet + porovnani s ulozenym (ac_mism = neshody ⇒ menu). */
-#endif
+ * Kontrola: kazdy 128. zasah mimo REC plny vypocet + porovnani s ulozenym (ac_mism = neshody ⇒ log lvfix). */
 static uint32_t ac_sig = 0, ac_last_ms = 0, ac_vchk = 0;
 static void FAST adtg_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
@@ -2475,10 +2474,10 @@ static inline uint32_t reg_override_zoom_fps(uint32_t reg, uint32_t old_val)
 int crop_x5_w = 0, crop_x5_w_req = 0;
 volatile int crop_x5_h169 = 0, crop_x5_h169_req = 0;   /* HALF2b: Half 1637 ve 3.3K 16:9 (HALF5: crop_x5_rec_req = 3264x1836 jen pro ramovani x5rc; k5_cut 0) ⇒ OB50 (i mimo REC: bez nej mozaika [M FX537 V1 cely 1/263 vs FX535 s OB50 cisto]) + lvfix REC bez nahledu; _req = volba, bez _req = aplikovano */
 int crop_x5_rec = 0, crop_x5_rec_req = 0;   /* FX193 PRESNE NAHLEDY: w<<16 | h zaznamu 1x1 presetu (lvfix orez LCD te2 na zaznam), 0 = beze zmeny (3.3K 16:9 Fast 1635 / Full O4 1639); _req = volba, bez _req = aplikovano pred restartem LV */   /* X5T1: aplikovana / pozadovana sirka developu 3.3K (0 = nativ), cte lvfix — viz Crop mood */
-int crop_x5_phase = 0;   /* X5T8b: faze strídani dlazdic 0..3 (zive, RAM) */
+int crop_x5_phase = 0;   /* X5T8b: faze strídani dlazdic 0..3 (zive, RAM); menu smazano u13c 07.11., cte lvfix (weak) */
 int crop_x5_dy = 0, crop_x5_h4 = 0;   /* X5L1t (FX146): TEST posun okna 383D4/DC v radcich (sude, <= 0 = nahoru) / HEAD4 C0F07150 (0 = nativ) — RAM, vychozi 0, jen tester lvfix */
 int crop_x5_ta = 0, crop_x5_tb = 0;   /* X5L1q (FX143): TEST pridavek k casovaci A (delka radku) / B (pocet radku) jen 3.3K — RAM, vychozi 0, nastavuje jen tester lvfix (crop_x5_test_t) */
-int crop_x5_bb = 0;   /* X5T5: Bilaluv Black_Bar (C0F3B038/B088 = 2, „Exceed black bar width limit“) — test, jen RAM */
+int crop_x5_bb = 0;   /* X5T5: Bilaluv Black_Bar (C0F3B038/B088 = 2, „Exceed black bar width limit“) — test, jen RAM; menu smazano u13c 07.11., cte lvfix_m0 (weak) */
 /* ═══ FX157 (x5t50, 14.10.2026) L1 — memory research_2026_10_14_okno_zpomaleni/SYNTEZA.md ═══
  * [K] zapisy okna 383D4/383DC/38024 nezavisi na paru, ale bezely PRO KAZDY PAR kazdeho listu (3 × EngDrvOutLV, kazde i pres trampolinu lvfix)
  * ⇒ ~228 volani v okne STOP→START; [M fit 17 useku r 0,99] FX156: +1,3 us na kazde (rozlozeni kodu) ⇒ okno +450 us, nativ RAW posun, a1 DeadLine.
@@ -3657,9 +3656,6 @@ static const cm_p11_t cm_p11t[] = {   /* FX192: poradi = CHOICES polozky Preset 
     { "2K 3:2", 12, "3:2", 1280, 1643, 1920, 4, "1920", 3, "exact 2K 3:2 framing (Preview: Full)" },
 };   /* FX174: nahled Fast (1635) / Full res (1636 a1T) volbou „Preview“ (cm_fr) */   /* FX168 I1: sada V624 (1632×608, a1 = cely zaber od I2) */
 #define CM_P11_N ((int)(sizeof(cm_p11t) / sizeof(cm_p11t[0])))
-#ifndef CROP_X5_TESTMENU
-#define CROP_X5_TESTMENU 0   /* FX175: testovaci polozky Crop mood (X5T1 sirka, X5 autotest, X5T8 faze, X5T5 Black_Bar) — 1 = vyvojovy build */
-#endif
 static int cm_p11e(void);   /* P5: efektivni 1x1 preset (prepis prehravace cm_play_p11 ma prednost pred configem cm_p11) */
 #define CM_P11 (cm_p11t[cm_p11e()])
 #define CM_33K_IDX 3   /* crop_presets_5d3[3] = CROP_PRESET_33K */
@@ -3669,7 +3665,7 @@ static int cm_p11e(void);   /* P5: efektivni 1x1 preset (prepis prehravace cm_pl
 static int cm_x5w_ovr = 0;   /* FX168: 1 = testovaci prepsani sirky (crop_x5_test / menu X5T1) ma prednost pred presetem; crop_x5_test_end ⇒ 0 */
 static int cm_x5w = 0;   /* 0 nativ, 1..3 = 1904/2560/3152 (X5T2; crop_x5_w / crop_x5_w_req definovany u reg_override_zoom_fps_33k) */
 static const int cm_x5wt[32] = { 0, 1904, 2048, 3264, 3265, 3266, 3267, 3268, 3269, 3270, 3271, 3272, 3273, 3274, 3275, 3276, 3277, 3278, 3279, 3280, 3281, 3282, 3283, 3284, 3285, 3286, 3287, 3288, 2560, 1632, 1634, 1635 };   /* FX161: 1634 = V608, 1635 = V624 (sady vysky a1, jen tester) */   /* FX160: 1632 = index 29 jen pro tester (sada G8, okno x1 56 px) */   /* X5L1q: 2560 = index 28 jen pro tester (menu max 27) */   /* X5L1i: 3288 = L1 1600 (LCD zarovnani) */   /* X5L1c: 3287 = L1 sirka 1620 + pady bloku 0 14/14 */   /* X5L1: 3285/3286 develop z L1 */   /* X5AT: 3281 R+AB, 3282 V0b pasivni+AB, 3283 V0b odlozeny 1-shot+AB, 3284 V0b odlozeny+AB */
-int crop_x5_autotest = 0;   /* X5AT: menu „X5 autotest“ ⇒ lvfix spusti sekvenci (a vynuluje) */   /* X5T16: 3279 V0a L + AB, 3280 V0b 1-shot */   /* X5T15: 3277/3278 = V0b pasivni / 2 joby */   /* X5T14: 3275/3276 = V0a L/R */   /* X5T13: 3274 = T-A (inst1 H 2:1) */   /* X5T9: 3271 tiles sync, 3272 tiles 2buf */   /* X5T6: 2048 = HW mez developu 5D3 (63 %); X5T7: 3265 = dlazdice prava napevno, 3266 = strídani */
+int crop_x5_autotest = 0;   /* X5AT: != 0 ⇒ lvfix spusti sekvenci (a vynuluje); menu „X5 autotest“ smazano u13c 07.11. — zustava kvuli weak extern lvfix */   /* X5T16: 3279 V0a L + AB, 3280 V0b 1-shot */   /* X5T15: 3277/3278 = V0b pasivni / 2 joby */   /* X5T14: 3275/3276 = V0a L/R */   /* X5T13: 3274 = T-A (inst1 H 2:1) */   /* X5T9: 3271 tiles sync, 3272 tiles 2buf */   /* X5T6: 2048 = HW mez developu 5D3 (63 %); X5T7: 3265 = dlazdice prava napevno, 3266 = strídani */
 
 /* PX1 (04.10.): docasny rezim pro prehravac lvfix (crop_mood_play) — jen RAM, config crop.cm_mode se nemeni
  * (vypnuti foťaku behem prehravani ⇒ po startu puvodni rezim). 0 = zadny, 1 = 1x3 5.7K 2.46, 2 = 3x3 1080p 3:2. */
@@ -4003,24 +3999,6 @@ static void cm_raw_find(void)
         return;
     }
 }
-static MENU_SELECT_FUNC(cm_x5w_select) __attribute__((unused));   /* FX175: jen v CROP_X5_TESTMENU */
-static MENU_SELECT_FUNC(cm_x5w_select)   /* X5T1 */
-{
-    if (cm_mode != 3) return;
-    cm_x5w_ovr = 1;   /* FX168: rucni test ma prednost pred presetem */
-    cm_x5w += delta; while (cm_x5w < 0) cm_x5w += 28; while (cm_x5w > 27) cm_x5w -= 28;   /* X5T7: native / 1904 / 2048 / 3264 / tiles R / tiles alt / tile 0off / tile out */
-    cm_sync();
-}
-static MENU_UPDATE_FUNC(cm_x5w_update)   /* X5T1 */
-{
-    static const char * const pc[28] = { "35% width", "58% width", "63% width (max)", "2048 px used", "right tile only", "2 tiles 12 fps", "tile, no shifts", "tile, output shift only", "right tile by window", "2 tiles by window", "2 tiles, no phase", "2 tiles, 2 buffers", "2 buffers + copy", "1 pass, resizer 2:1", "left tile of full pyramid", "right tile of full pyramid", "stage hook, measure only", "2 jobs per frame, no seam", "left tile, B stream fix", "2nd job once + log", "right tile, B stream fix", "stage hook + B fix", "delayed 2nd job once", "delayed 2 jobs per frame", "1 pass from pyramid L1", "L1, SUSAN size kept", "L1 1620, reader margin 14", "L1 1600, LCD aligned" };
-    int i = (cm_x5w >= 0 && cm_x5w <= 27) ? cm_x5w : 0;
-    if (i == 4) MENU_SET_VALUE("3264 tile R (test)"); else if (i == 5) MENU_SET_VALUE("3264 tiles (test)");
-    else if (i == 6) MENU_SET_VALUE("tile 0-shift (test)"); else if (i == 7) MENU_SET_VALUE("tile out-shift (test)"); else if (i == 8) MENU_SET_VALUE("tile R window (test)"); else if (i == 9) MENU_SET_VALUE("tiles window (test)"); else if (i == 10) MENU_SET_VALUE("tiles sync (test)"); else if (i == 11) MENU_SET_VALUE("tiles 2buf (test)"); else if (i == 12) MENU_SET_VALUE("tiles copy (test)"); else if (i == 13) MENU_SET_VALUE("3264 dev 2:1 (test)"); else if (i == 14) MENU_SET_VALUE("V0a pyr L (test)"); else if (i == 15) MENU_SET_VALUE("V0a pyr R (test)"); else if (i == 16) MENU_SET_VALUE("V0b passive (test)"); else if (i == 17) MENU_SET_VALUE("V0b 2 jobs (test)"); else if (i == 18) MENU_SET_VALUE("V0a L+AB (test)"); else if (i == 19) MENU_SET_VALUE("V0b 1-shot (test)"); else if (i == 20) MENU_SET_VALUE("V0a R+AB (test)"); else if (i == 21) MENU_SET_VALUE("V0b pas+AB (test)"); else if (i == 22) MENU_SET_VALUE("V0b dly 1x (test)"); else if (i == 23) MENU_SET_VALUE("V0b dly (test)"); else if (i == 24) MENU_SET_VALUE("L1 base (test)"); else if (i == 25) MENU_SET_VALUE("L1 base B (test)"); else if (i == 26) MENU_SET_VALUE("L1 1620 (test)"); else if (i == 27) MENU_SET_VALUE("L1 1600 (test)"); else if (i) MENU_SET_VALUE("%d (test)", cm_x5wt[i]); else MENU_SET_VALUE("native");
-    if (cm_x5_pend()) MENU_SET_RINFO("on LV restart"); else MENU_SET_RINFO("%s", pc[i]);
-    MENU_SET_HELP("TEST X5T2: wider 3.3K preview (develop %d px wide, height not yet). Applied when the menu closes (LV restart).", i ? cm_x5wt[i] : 1152);
-    MENU_SET_WARNING(MENU_WARN_ADVICE, "Test step to the full-frame 3.3K preview. Freeze/garbage: set native. Not saved (native after power on).");
-}
 /* FX200 (user 17.10.: v kazdem rezimu „Resolution“ + „Aspect ratio“ zvlast, pod tim presny rozmer „Recorded“): dva seznamy nad JEDINOU tabulkou
  * presetu rezimu (1x1 cm_p11t, 1x3 cm_p13, 3x3 jediny „1080p 3:2“). Jmeno presetu = „<rozliseni> <pomer>“ ⇒ seznamy se skladaji z nej (rozliseni
  * v poradi tabulky, pomery jen ty, ktere pro dane rozliseni existuji). Ulozene klice beze zmeny: crop.cm_p11 (index cm_p11t), crop.cm_ar + cm_preset (1x3).
@@ -4110,8 +4088,6 @@ static MENU_UPDATE_FUNC(cm_main_update)
 {
     cm_mode_ui = cm_m2ui(cm_mode);   /* CM55 */
     cm_vis_sync();   /* FX198: i v OFF (drive return pred skrytim ⇒ obe „Preset“ videt) */
-    for (int i = 0; i < 32 && cm_menu[0].children[i].name; i++)   /* X5T1: sirka jen v 1x1; FX197 R6: 10 → 32 (+2 polozky Dual ISO) */
-        if (streq(cm_menu[0].children[i].name, "X5T1 preview width") || streq(cm_menu[0].children[i].name, "X5T5 Bilal black bar") || streq(cm_menu[0].children[i].name, "X5T8 tile phase") || streq(cm_menu[0].children[i].name, "X5 autotest")) cm_menu[0].children[i].shidden = (cm_mode != 3);
     cm_sync();
     if (!cm_mode) { MENU_SET_VALUE("OFF"); MENU_SET_ENABLED(0); MENU_SET_HELP("%s", cm_legacy ? "OFF = sensor set by the old Presets menu." : "OFF = native Canon video."); return; }   /* LEG1 */
     if ((cm_mode == 1 || cm_mode == 3) && cm_fps_off()) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Needs Canon movie mode 1920x1080 23.976 fps - now native Canon video.");   /* REL1 B14 */
@@ -4514,13 +4490,6 @@ static MENU_UPDATE_FUNC(cm_old_presets_update)
     crop_update(entry, info);
 }
 
-#ifdef CROP_CM53
-static MENU_UPDATE_FUNC(ac_live_update)   /* CM53 */
-{
-    MENU_SET_RINFO("%d hit / %d mism", (int)ac_lhit, (int)ac_mism);
-    if (ac_mism) MENU_SET_WARNING(MENU_WARN_ADVICE, "Cached output differed from a fresh one %d times - report this.", (int)ac_mism);
-}
-#endif
 static struct menu_entry cm_menu[] =
 {
     {
@@ -4553,22 +4522,6 @@ static struct menu_entry cm_menu[] =
               .choices = cm_prv1,   /* FX348: update nastavi volby podle presetu (2K cm_2kch, cm_oldfull cm_frch / cm_35ch) */
               .help = "Full: whole frame, preview stays on while recording.",
               .help2 = "Centre: centre 1:1 (focus check), live while recording - longest clips in 3.3K 16:9." },   /* FX185; FX189: Full = O4 */   /* FX174; FX175 Full res → Full */   /* FX275: Full = drivejsi Full REC */
-#if CROP_X5_TESTMENU   /* FX175: testovaci polozky jen ve vyvojovem buildu */
-            { .name = "X5T1 preview width", .priv = &cm_x5w, .max = 27, .choices = CHOICES("native", "1904 (test)", "2048 (test)", "3264 (test)", "3264 tile R", "3264 tiles", "tile 0-shift", "tile out-shift", "tile R window", "tiles window", "tiles sync", "tiles 2buf", "tiles copy", "3264 dev 2:1", "V0a pyr L", "V0a pyr R", "V0b passive", "V0b 2 jobs", "V0a L+AB", "V0b 1-shot", "V0a R+AB", "V0b pas+AB", "V0b dly 1x", "V0b dly", "L1 base", "L1 base B", "L1 1620", "L1 1600"), .update = cm_x5w_update,
-              .select = cm_x5w_select, .icon_type = IT_DICE, .help = "TEST: wider 3.3K preview." },   /* X5T1 */
-            { .name = "X5 autotest", .priv = &crop_x5_autotest, .max = 2, .choices = CHOICES("OFF", "RUN L1", "RUN V0b"), .icon_type = IT_DICE,
-              .help = "TEST X5AT: runs on menu close. RUN L1 = develop from pyramid L1, RUN V0b = 2 jobs per frame. Result ML/LOGS/X5TSUM.TXT, status on screen." },   /* X5AT */
-            { .name = "X5T8 tile phase", .priv = &crop_x5_phase, .max = 3, .icon_type = IT_DICE,
-              .help = "TEST tiles: window/develop phase. tiles window: 0..3 = frame offset. tiles sync/2buf: 0 = expected, 1 = 1 frame window lag, 2/3 = swapped." },   /* X5T8b */
-            { .name = "X5T5 Bilal black bar", .priv = &crop_x5_bb, .max = 1, .choices = CHOICES("OFF", "ON (test)"), .icon_type = IT_DICE,
-              .help = "TEST: Bilal Black_Bar = 2 (C0F3B038/B088) for develop width > 2048 (3264). Live, not saved.",
-              .help2 = "FX109: develop output stops at 2048 px. Bilal sets this for every preset wider than ~2048." },   /* X5T5 */
-#endif   /* CROP_X5_TESTMENU */
-#ifdef CROP_CM53
-            { .name = "ADTG cache outside REC", .priv = &ac_live, .max = 1, .choices = CHOICES("OFF", "ON (test)"), .update = ac_live_update,
-              .help = "TEST (lag after REC): reuse the sensor (ADTG) lists outside REC like during REC (~0.34 ms less work per frame).",
-              .help2 = "Cleared on preset/zoom/ISO change, ML menu, LV restart. Right: hits / mismatches (must stay 0)." },
-#endif
             { .name = "Recorded",     .priv = &cm_dummy,  .update = cm_rec_update, .icon_type = IT_ALWAYS_ON,   /* FX202 (user 17.10.): Recorded + Crop factor na konci misto Summary */
               .help = "Recorded RAW size (read only)." },
             { .name = "Crop factor",  .priv = &cm_dummy,  .update = cm_crop_update, .icon_type = IT_ALWAYS_ON,
