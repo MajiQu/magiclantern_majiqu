@@ -1143,7 +1143,9 @@ static void x5h_tick(uint32_t now)
     const int hd = lvfix_out_lcd() != 1;
     const uint32_t key = x5t_w ^ (x5t_rec * 7u);
     if (key != dkey) { dkey = key; dph = 0; dta = 0; }
-    if (DBG(DBG_LOG) && x5h_dump < 8u && dph < 2u && (hd ? x5h_hdmi : x5h_cv) && x5h_wr && lv && !LV_PAUSED && !RECORDING && !gui_menu_shown() && lv_dispsize == 5
+    /* FX528 (user FX527: „u 1847 se sekl bar, ale klip jel dal“): vypis bezi v rl_task jako pl_tick prehravace ⇒ zapis ~3 MB na SD (prehravac soucasne cte .M00)
+     * blokoval rl_task az 10 s [M FX527: radky 78,8 → 88,5 s] ⇒ OSD prehravace stalo (FX524–527 „obraz stoji“ = lista; obraz PB7/PZ7 [M] zivy) ⇒ v sezeni prehravace NE. */
+    if (DBG(DBG_LOG) && x5h_dump < 8u && dph < 2u && (hd ? x5h_hdmi : x5h_cv) && x5h_wr && !ps.on && !ps.ui_lock && lv && !LV_PAUSED && !RECORDING && !gui_menu_shown() && lv_dispsize == 5
         && a1a_st == A1A_ON && e3_done >= 120u && (dph == 0u || now - dta >= 25000u) && fio_ok()) {
         const x5h_t *xh = x5h_find(x5t_w, x5t_rec);
         const uint32_t rw0 = x5t_n ? x5t_rw[0] : 0u, Xc = rw0 ? MEM(rw0 + 0xDCu) : 150u, Yc = rw0 ? MEM(rw0 + 0xE0u) : 0u;

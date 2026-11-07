@@ -695,6 +695,19 @@ extern volatile uint32_t lvfix_pz7[] __attribute__((weak));    /* FX527: lvfix P
  * slotu, nekesovane). Sum senzoru ⇒ dva ruzne snimky nikdy shodne; shodny s predchozim dekodem (jine k) ⇒ obsah klipu / dekodu stoji. */
 static uint32_t pb7_n = 0, pb7_same = 0, pb7_run = 0, pb7_max = 0, pb7_maxk = 0, pb7_maxt = 0, pb7_h = 0, pb7_k = 0xFFFFFFFFu, pb7_runk = 0, pb7_runt = 0;
 static void pb7_reset(void) { pb7_n = pb7_same = pb7_run = pb7_max = pb7_maxk = pb7_maxt = pb7_h = pb7_runk = pb7_runt = 0; pb7_k = 0xFFFFFFFFu; }
+/* GL86 (FX528; user FX526: Creative picture pri prepnuti klipu; CR86 [M FX526/527]: unik L1 3× vzdy ~200 ms po predani Loading pri vstupu do sezeni 3x3 —
+ * MLEV_REDRAW pri GUI 86 mimo menu s nepatchnutym canon_gui_enable_front_buffer ⇒ _redraw_do docasne otevre gate a Canon vykresli dialog 86 [K+R]).
+ * Start sezeni: xs_stop(0) sundaval patche (enable/clrscr/NotifyBox/bmp_off = bx lr) PRED pl_gui(1) ⇒ prekresleni po prevzeti GUI 86 slo do BMP.
+ * Ted: pri predani patche DRZET (uloha Loading konci kvuli tabulce uloh) a sundat az pri odkryti obrazu (1. snimky / galerie / pauza / 3 s), pri pl_gui(0)
+ * nebo pri konci sezeni. Po vypinaci nic (patche zustanou jako pri vypnuti za Loading). Paka pl_gl86 (.data) 0 = jako FX527. */
+static volatile uint32_t __attribute__((used, section(".data"))) pl_gl86 = 1;
+static volatile int xs_keep = 0, xs_hold = 0; static volatile uint32_t gl86_n = 0, gl86_un = 0, gl86_ms = 0, gl86_t0 = 0;
+static void xs_unpatch(void)   /* GL86: drzene patche Loading sundat (gate neotevirat — pri GUI 86 ho drzi pl_gui) */
+{
+    if (!xs_hold) return;
+    for (int i = 0; i < 4; i++) if (xs_ret[i] == 0) { unpatch_memory(xs_addr[i]); xs_ret[i] = -1; }
+    xs_hold = 0; gl86_un++; gl86_ms = (uint32_t)get_ms_clock() - gl86_t0;
+}
 static void xs_stop(int reveal_lv)   /* reveal_lv = 1: zpet na zive LV (konec); 0 = predani prehravaci (on kresli dal) */
 {
     if (!xs_on) return;
@@ -704,9 +717,11 @@ static void xs_stop(int reveal_lv)   /* reveal_lv = 1: zpet na zive LV (konec); 
     const uint32_t t0 = (uint32_t)get_ms_clock();   /* FX293 znacky: FX292 [M] pred proudem → xs stop 305–342 ms */
     for (int i = 0; i < 30 && xs_run; i++) msleep(5);
     const uint32_t t1 = (uint32_t)get_ms_clock();
-    for (int i = 0; i < 4; i++) if (xs_ret[i] == 0) { unpatch_memory(xs_addr[i]); xs_ret[i] = -1; }
+    if (xs_keep && pl_gl86 && !reveal_lv) { xs_hold = 1; gl86_n++; gl86_t0 = (uint32_t)get_ms_clock(); }   /* GL86: patche drzet do odkryti */
+    else for (int i = 0; i < 4; i++) if (xs_ret[i] == 0) { unpatch_memory(xs_addr[i]); xs_ret[i] = -1; }
+    xs_keep = 0;
     const uint32_t t2 = (uint32_t)get_ms_clock();
-    pl_fb_enable(0);   /* FX527 CR86 */
+    if (!xs_hold) pl_fb_enable(0);   /* FX527 CR86; GL86: s drzenymi patchi by enable byl bx lr — gate zavre pl_gui(1) */
     if (PH_HD()) { BMP_LOCK( bmp_draw_to_idle(1); bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); bmp_draw_to_idle(0); ) xs_idle_n++; }   /* PH5: xs_draw kreslil cernou do IDLE (bmp_idle_copy) —
                                      * na HDMI v x5 idle cerny skryl obraz (FX520 [M UI.TXT], oprava crop_rec FX521/522 cm_ov_stop) ⇒ i po Loading prehravace (cela BMP 960×540) */
     xs_ms[0] = t1 - t0; xs_ms[1] = t2 - t1; xs_ms[2] = (uint32_t)get_ms_clock() - t2;
@@ -1447,6 +1462,7 @@ static void pl_gui(int on)
         canon_gui_disable_front_buffer(0); SetGUIRequestMode(86); msleep(200); pl_gui_grab = 1;
         pl_fbg_t0 = (uint32_t)get_ms_clock() | 1u; pl_fbg_n = 0; pl_fbg_first = 0;   /* FBG1 */   /* PL34: bez bmp_off/on (0,2 s skryta vrstva ⇒ probliklo zive LV); kresleni Canonu je vypnute */
     } else if (!on && pl_gui_grab) {
+        xs_unpatch();   /* GL86: drzene patche (bmp_off / enable) pred navratem GUI */
         bmp_off(); SetGUIRequestMode(0); msleep(100); if (!lf->fb_bounce()) pl_fb_enable(1); bmp_on(); pl_gui_grab = 0;
     }
 }
@@ -1827,6 +1843,7 @@ static void pb2_dump(void)
     if (&lvfix_cr86) SP("CR86 (kumul. t=%d): L1 %d L0 %d P %d M %d N %d | L t %d %d %d %d | FBW %d max %d ms posl %d | PL42 otevreni %d pri 86 %d posl %d\n",
                         (int)get_ms_clock(), (int)lvfix_cr86[0], (int)lvfix_cr86[1], (int)lvfix_cr86[2], (int)lvfix_cr86[3], (int)lvfix_cr86[4], (int)lvfix_cr86[5], (int)lvfix_cr86[6], (int)lvfix_cr86[7], (int)lvfix_cr86[8],
                         (int)lvfix_cr86[9], (int)lvfix_cr86[10], (int)lvfix_cr86[11], (int)lvfix_cr86[12], (int)lvfix_cr86[13], (int)lvfix_cr86[14]);
+    SP("GL86 paka %d: drzeno %d sundano %d posledni drzeni %d ms\n", (int)pl_gl86, (int)gl86_n, (int)gl86_un, (int)gl86_ms);
     SP("CR86 lvplay otevreni gate (kumul.) xs/pl_gui0/navrat/quiet: %d %d %d %d | pri GUI 86: %d %d %d %d | posl t %d %d %d %d\n", (int)pl_fbo[0], (int)pl_fbo[1], (int)pl_fbo[2], (int)pl_fbo[3],
        (int)pl_fbo86[0], (int)pl_fbo86[1], (int)pl_fbo86[2], (int)pl_fbo86[3], (int)pl_fbo86_t[0], (int)pl_fbo86_t[1], (int)pl_fbo86_t[2], (int)pl_fbo86_t[3]);
     pb2_n = 0; pb2_last = 0; pb4c_n = pb4c_min = pb4c_max = 0;   /* T1: velikosti za klip */
@@ -2139,7 +2156,7 @@ static void pl_session(void)
     if (pl_badclip >= 0 && pl_badclip < ser_nmlv) PL_MSG("%s: cannot read first frame", pl_base(ser_mlv[pl_badclip].path));   /* PL74: hlaska az v galerii (jinak by vyprsela pri startu) */
     pl_clk_wait = 1;
     {
-        if (xs_on) { pl_xs_style = 1; xs_stop(0); }   /* PX4: PX3 pl_dec = 5 (task_create SELHAL ⇒ stojici 1. snimek, galerie mrtva) — slot drzela uloha pl_loading (jako PL57 lvfix_cbars) ⇒ predat obrazovku pl_draw a ulohu ukoncit PRED ulohami prehravace */
+        if (xs_on) { pl_xs_style = 1; xs_keep = 1; xs_stop(0); }   /* GL86: patche drzet az do odkryti */   /* PX4: PX3 pl_dec = 5 (task_create SELHAL ⇒ stojici 1. snimek, galerie mrtva) — slot drzela uloha pl_loading (jako PL57 lvfix_cbars) ⇒ predat obrazovku pl_draw a ulohu ukoncit PRED ulohami prehravace */
         PL_TA("xs stop");   /* FX292 znacka: FX291 [M] pred proudem → proud start 310–390 ms jen v casti sezeni */
         SP("FX293 xs_stop: cekani na ulohu %d ms, unpatch %d ms, front buffer %d ms (posledni volani) | FX294 pl_loading nevznikla celkem %d\n", (int)xs_ms[0], (int)xs_ms[1], (int)xs_ms[2], (int)xs_tfail);
         { int a, m; tasks_count(&a, &m); SP("CL6 uloh pred startem prehravace %d/%d (ML %d)\n", a, (int)task_max, m); }
@@ -2437,6 +2454,7 @@ static void pl_task(void *unused)
     if (relaunch >= 0) { pl_menu_sel = relaunch; pl_gal_start = pl_relaunch_gal; pl_req_key = 0; pl_xm_checked = 0; pl_req = 1; }   /* PX8: i do galerie */
     pl_relaunch_gal = 0;   /* PX1: pl_step prepne rezim a spusti (pl_req PRED pl_on = 0 ⇒ zadny navrat mezi tim) */
     if (lg->kind == LVM_X5) lf->x5_attach(0);   /* PLAY1: konec rezervace a1 (i po neuspesnem startu) */
+    xs_unpatch();   /* GL86: pojistka (pl_gui(1) nevzal GUI) — po vypinaci sem nedojde (navrat vyse) */
     pl_on = 0; pl_set_lg(&lg_13); pl_quit = 0; pl_clear = 1; pl_keys_free = 0; pl_hd_ses = -1;
     lf->bars_burst((uint32_t)get_ms_clock());   /* PL40: po prehravaci hned mazat pruhy */
 }
@@ -2986,7 +3004,7 @@ static void pl_draw(uint32_t now)
     static uint32_t tl = 0; if (now - tl < 100u) return; tl = now;
     const int FG = COLOR_WHITE, BG = COLOR_BLACK, DIM = COLOR_GRAY(70);
     if (pl_streaming && !pl_revealed) {   /* PL33: odkryt az se obraz rozjede (2 nove snimky) nebo galerie / pauza / 3 s */
-        if (ser_show_new >= 2u || pl_mode == 1 || pl_pause || now - pl_t_start > 3000u) { xs_stop(0); pl_xs_style = 0; bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); pu_help_on = 0; pl_revealed = 1; pl_dec_bars(); }   /* PX2: predani; DC2 pruhy */
+        if (ser_show_new >= 2u || pl_mode == 1 || pl_pause || now - pl_t_start > 3000u) { xs_stop(0); xs_unpatch(); pl_xs_style = 0;   /* GL86 */ bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); pu_help_on = 0; pl_revealed = 1; pl_dec_bars(); }   /* PX2: predani; DC2 pruhy */
     }
     if (!pl_streaming || !pl_revealed) {   /* priprava: cerne pozadi (bez blikani LV) + Nacitam */
         if (xs_on || pl_xs_style) {   /* PX4: sezeni po prepnuti rezimu ⇒ dal tataz obrazovka „Loading“ (po predani bez ulohy, z rl_task) */
