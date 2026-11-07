@@ -2473,8 +2473,8 @@ static inline uint32_t reg_override_zoom_fps(uint32_t reg, uint32_t old_val)
 
 
 int crop_x5_w = 0, crop_x5_w_req = 0;
-volatile int crop_x5_h169 = 0, crop_x5_h169_req = 0;   /* HALF2b: Half 1637 ve 3.3K 16:9 (crop_x5_rec_req je tam 0) ⇒ OB50 (i mimo REC: bez nej mozaika [M FX537 V1 cely 1/263 vs FX535 s OB50 cisto]) + lvfix REC bez nahledu; _req = volba, bez _req = aplikovano */
-int crop_x5_rec = 0, crop_x5_rec_req = 0;   /* FX193 PRESNE NAHLEDY: w<<16 | h zaznamu 1x1 presetu (lvfix orez LCD te2 na zaznam), 0 = beze zmeny (3.3K 16:9); _req = volba, bez _req = aplikovano pred restartem LV */   /* X5T1: aplikovana / pozadovana sirka developu 3.3K (0 = nativ), cte lvfix — viz Crop mood */
+volatile int crop_x5_h169 = 0, crop_x5_h169_req = 0;   /* HALF2b: Half 1637 ve 3.3K 16:9 (HALF5: crop_x5_rec_req = 3264x1836 jen pro ramovani x5rc; k5_cut 0) ⇒ OB50 (i mimo REC: bez nej mozaika [M FX537 V1 cely 1/263 vs FX535 s OB50 cisto]) + lvfix REC bez nahledu; _req = volba, bez _req = aplikovano */
+int crop_x5_rec = 0, crop_x5_rec_req = 0;   /* FX193 PRESNE NAHLEDY: w<<16 | h zaznamu 1x1 presetu (lvfix orez LCD te2 na zaznam), 0 = beze zmeny (3.3K 16:9 Fast 1635 / Full O4 1639); _req = volba, bez _req = aplikovano pred restartem LV */   /* X5T1: aplikovana / pozadovana sirka developu 3.3K (0 = nativ), cte lvfix — viz Crop mood */
 int crop_x5_phase = 0;   /* X5T8b: faze strídani dlazdic 0..3 (zive, RAM) */
 int crop_x5_dy = 0, crop_x5_h4 = 0;   /* X5L1t (FX146): TEST posun okna 383D4/DC v radcich (sude, <= 0 = nahoru) / HEAD4 C0F07150 (0 = nativ) — RAM, vychozi 0, jen tester lvfix */
 int crop_x5_ta = 0, crop_x5_tb = 0;   /* X5L1q (FX143): TEST pridavek k casovaci A (delka radku) / B (pocet radku) jen 3.3K — RAM, vychozi 0, nastavuje jen tester lvfix (crop_x5_test_t) */
@@ -3848,7 +3848,7 @@ static void cm_sync(void)
         if (pw == 1643 && crop_k9 && !pov && CM_P11.w == 3264 && CM_P11.h == 1836) pw = 1649;   /* FX311 K9: 3.3K 16:9 Full = lehci sada (RD krok 9) — nahled za REC plynulejsi; prehravac (pov) dal K5 (kvalita) */
         crop_cm_2kp_v = cm_2kp;
         crop_x5_w_req = CM_11 ? (xo ? wt : (zm ? 0 : pw ? pw : wt)) : 0;   /* P5: + prepis 1x1 */
-        crop_x5_rec_req = (crop_x5_w_req && !xo && CM_P11.x5w && !(CM_P11.w == 3264 && CM_P11.h == 1836 && crop_x5_w_req != 1643 && crop_x5_w_req != 1649)) ? ((CM_P11.w << 16) | CM_P11.h) : 0; }   /* FX311: + K9 */   /* FX237: K5 i 16:9 pres x5rc (LCD 31/56 ⇒ 405) */   /* FX193: orez nahledu = zaznam (3.3K 16:9 beze zmeny) */   /* FX161: + 1634/1635 (index 30/31, tester) */   /* FX160: + 1632 (index 29, tester) */   /* X5T1/X5T7/X5T8 */
+        crop_x5_rec_req = (crop_x5_w_req && !xo && CM_P11.x5w && !(CM_P11.w == 3264 && CM_P11.h == 1836 && crop_x5_w_req != 1643 && crop_x5_w_req != 1649 && crop_x5_w_req != 1637)) ? ((CM_P11.w << 16) | CM_P11.h) : 0; }   /* HALF5: + Half (vychozi radek 1637 neni tvar 16:9 ⇒ i 16:9 pres x5rc) */   /* FX311: + K9 */   /* FX237: K5 i 16:9 pres x5rc (LCD 31/56 ⇒ 405) */   /* FX193: orez nahledu = zaznam (3.3K 16:9 beze zmeny) */   /* FX161: + 1634/1635 (index 30/31, tester) */   /* FX160: + 1632 (index 29, tester) */   /* X5T1/X5T7/X5T8 */
     crop_czw_req = CM_11 ? CM_P11.czw : 0;   /* X0: varianta cteni CENTER_Z (UHD / 4K / 3K vys.) — i s HDMI (cteni a REC beze zmeny) */
     /* X5H: K9 1649 na HDMI jen se zoomem X5HZ (FX522 tabulka); bez nej ZADNE prehozeni na K5 (FX522 [M] klip 3: zoom OFF ⇒ K5 ⇒ Compression error -2/-3 ⇒ data corruption,
      * jako FX330/FX521) ⇒ sada na HDMI nesmi ⇒ cm_x5_commit Centre (REC funguje, nahled nativni x5). */
@@ -5106,7 +5106,7 @@ static void cm_x5req(int pi, int fr, int p35, int *w, int *rec)
     if (pw == 1641 && !cm_2kp) pw = 1643;   /* FX299: jako cm_sync (dotaz = navrat k puvodnimu rezimu, ne prehravac) */
     if (pw == 1643 && crop_k9 && p->w == 3264 && p->h == 1836) pw = 1649;   /* FX311: jako cm_sync */
     *w = pw;
-    *rec = (pw && p->x5w && !(p->w == 3264 && p->h == 1836 && pw != 1643 && pw != 1649)) ? ((p->w << 16) | p->h) : 0;
+    *rec = (pw && p->x5w && !(p->w == 3264 && p->h == 1836 && pw != 1643 && pw != 1649 && pw != 1637)) ? ((p->w << 16) | p->h) : 0;   /* HALF5: shodne s cm_sync (jinak po prehravaci zbytecny restart) */
 }
 /* P5 exporty (lvplay, weak): preset podle rozmeru zaznamu (+ rodina RAW: 3.5K CENTER_Z = RAW 3744, ostatni 33K = 3424), bezici 1x1 rezim s nahledem
  * Full (O4/K5 sada, 2K 1641) jako index presetu, efektivni 1x1, jmeno presetu. Citace cm_p5n: [0] prepisu 1x1, [1] dotazu find bez shody. */

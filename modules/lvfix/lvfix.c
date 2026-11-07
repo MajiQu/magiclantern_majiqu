@@ -436,7 +436,7 @@ volatile uint32_t lvfix_te2w = 0;     /* FX178: zrcadlo x5t_w pro crop_rec (prec
  * zaznamu mlv_lite (33K x5: sloupce 152 + (3264 − w)/2, radky 60 + (1836 − h)/2, focus box delta 0 = „centered zoom mode“ shoot.c). Orez +0x20 x0 / +0x24 y0 / +0x28 w / +0x2C h
  * = nativni orezovy blok LCD cesty x5 (C0F11930 = y0<<16|x0, C0F11934 = y1<<16|x1 [E]), H decim + frakce na 720 px, V frakce stejnym meritkem na RAW radek ⇒ 2.39/2.35 letterbox
  * (pruhy x5_bars_fill), 3K/2.8K/2.5K jen sirka zaznamu. Klic = sada × sirka × vyska zaznamu (crop_rec crop_x5_rec_req = w<<16 | h; 0 = beze zmeny = FX192).
- * Tabulka /ml_5d/analysis_presne_nahledy/gen_presne.py: 25 radku, emulace LCD retezce 0 assertu, vystup 720, vyska = out. SSLT/pyramida/develop/RD BEZE ZMENY. */
+ * Tabulka /ml_5d/analysis_presne_nahledy/gen_presne.py: 25 radku (+ 12 radku 1637 z /ml_5d/analysis_half_pomer/emu_half_pomer.py, HALF5), emulace LCD retezce 0 assertu, vystup 720, vyska = out. SSLT/pyramida/develop/RD BEZE ZMENY. */
 typedef struct { uint16_t set, w, h, x0, y0, cw, ch; uint8_t hd, hn, hdn, vd, vn, vdn; uint16_t out; } x5rc_t;
 static const x5rc_t x5rc_tab[] = {
     { 1635u, 3264u, 1366u,    0u,   76u, 1632u,  456u, 1u,  15u,  17u, 0u,   2u,   3u, 304u },   /* 3.3K 2.39: RAW 160..3423 × 294..1661, zaznam 152..3415 × 294..1659 [E 0 assertu, 720×304] */
@@ -459,10 +459,23 @@ static const x5rc_t x5rc_tab[] = {
     { 1639u, 2560u, 1440u,  362u,   64u, 2560u,  480u, 1u,   9u,  16u, 0u,  27u,  32u, 405u },   /* 2.5K 16:9: RAW 504..3063 × 258..1697, zaznam 504..3063 × 258..1697 [E 0 assertu, 720×405] */
     { 1635u, 2560u, 1072u,  172u,  126u, 1280u,  356u, 0u,   9u,  16u, 0u,  27u,  32u, 300u },   /* 2.5K 2.39: RAW 504..3063 × 444..1511, zaznam 504..3063 × 442..1513 [E 0 assertu, 720×300] */
     { 1639u, 2560u, 1072u,  362u,  126u, 2560u,  356u, 1u,   9u,  16u, 0u,  27u,  32u, 300u },   /* 2.5K 2.39: RAW 504..3063 × 444..1511, zaznam 504..3063 × 442..1513 [E 0 assertu, 720×300] */
-    { 1637u, 2560u, 1072u,   24u,   14u, 1984u,  356u, 1u,  45u,  62u, 0u,  31u,  32u, 344u },   /* HALF3: x0 24 cw 1984 45/62 (zeleny pruh); 2.5K 2.39: RAW 790..2773 × 444..1511, zaznam 504..3063 × 442..1513 [E 0 assertu, 720×344] */
     { 1635u, 2560u, 1090u,  172u,  122u, 1280u,  364u, 0u,   9u,  16u, 0u,  27u,  32u, 307u },   /* 2.5K 2.35: RAW 504..3063 × 432..1523, zaznam 504..3063 × 432..1521 [E 0 assertu, 720×307] */
     { 1639u, 2560u, 1090u,  362u,  122u, 2560u,  364u, 1u,   9u,  16u, 0u,  27u,  32u, 307u },   /* 2.5K 2.35: RAW 504..3063 × 432..1523, zaznam 504..3063 × 432..1521 [E 0 assertu, 720×307] */
-    { 1637u, 2560u, 1090u,   24u,   10u, 1984u,  364u, 1u,  45u,  62u, 0u,  31u,  32u, 352u },   /* HALF3: x0 24 cw 1984 45/62 (zeleny pruh); 2.5K 2.35: RAW 790..2773 × 432..1523, zaznam 504..3063 × 432..1521 [E 0 assertu, 720×352] */
+    /* HALF5 (user 07.11. FX538: Half ve vsech pomerech stejny tvar a +12 % siroky): Half = stred 1984 RAW sl. (HALF3 x0 24, ÷2·45/62 = 720) × 1984/pomer zaznamu RAW r.
+     * (DEV r. d ↔ RAW 402 + 3d; y0 = (384 − ch)/2 = stred zaznamu, i s OB50 — a1 r0 267 − ap), V frakce ZVETSENI 3·720/1984 = 135/124 = ctvercovy pixel (jako K5/K9 V4 [M FX266]).
+     * Half = pevny vyrez stredu ⇒ 3.3K/3K/2.8K/2.5K tehoz pomeru stejne. /ml_5d/analysis_half_pomer/emu_half_pomer.py: 0 assertu, 720, out = floor(ch·135/124), kalibrace 5/5 = kamera. */
+    { 1637u, 3264u, 1836u,   24u,    6u, 1984u,  372u, 1u,  45u,  62u, 0u, 135u, 124u, 405u },   /* HALF5 3.3K 16:9: RAW 790..2773 × 420..1535, zaznam 152..3415 × 60..1895 [E 0 assertu, 720×405] */
+    { 1637u, 3264u, 1366u,   24u,   53u, 1984u,  278u, 1u,  45u,  62u, 0u, 135u, 124u, 302u },   /* HALF5 3.3K 2.39: RAW 790..2773 × 561..1394, zaznam 152..3415 × 294..1659 [E 0 assertu, 720×302] */
+    { 1637u, 3264u, 1388u,   24u,   51u, 1984u,  282u, 1u,  45u,  62u, 0u, 135u, 124u, 307u },   /* HALF5 3.3K 2.35: RAW 790..2773 × 555..1400, zaznam 152..3415 × 284..1671 [E 0 assertu, 720×307] */
+    { 1637u, 3072u, 1728u,   24u,    6u, 1984u,  372u, 1u,  45u,  62u, 0u, 135u, 124u, 405u },   /* HALF5 3K 16:9: RAW 790..2773 × 420..1535, zaznam 248..3319 × 114..1841 [E 0 assertu, 720×405] */
+    { 1637u, 3072u, 1286u,   24u,   53u, 1984u,  278u, 1u,  45u,  62u, 0u, 135u, 124u, 302u },   /* HALF5 3K 2.39: RAW 790..2773 × 561..1394, zaznam 248..3319 × 334..1619 [E 0 assertu, 720×302] */
+    { 1637u, 3072u, 1308u,   24u,   51u, 1984u,  282u, 1u,  45u,  62u, 0u, 135u, 124u, 307u },   /* HALF5 3K 2.35: RAW 790..2773 × 555..1400, zaznam 248..3319 × 324..1631 [E 0 assertu, 720×307] */
+    { 1637u, 2880u, 1620u,   24u,    6u, 1984u,  372u, 1u,  45u,  62u, 0u, 135u, 124u, 405u },   /* HALF5 2.8K 16:9: RAW 790..2773 × 420..1535, zaznam 344..3223 × 168..1787 [E 0 assertu, 720×405] */
+    { 1637u, 2880u, 1206u,   24u,   53u, 1984u,  278u, 1u,  45u,  62u, 0u, 135u, 124u, 302u },   /* HALF5 2.8K 2.39: RAW 790..2773 × 561..1394, zaznam 344..3223 × 374..1579 [E 0 assertu, 720×302] */
+    { 1637u, 2880u, 1226u,   24u,   51u, 1984u,  282u, 1u,  45u,  62u, 0u, 135u, 124u, 307u },   /* HALF5 2.8K 2.35: RAW 790..2773 × 555..1400, zaznam 344..3223 × 364..1589 [E 0 assertu, 720×307] */
+    { 1637u, 2560u, 1440u,   24u,    6u, 1984u,  372u, 1u,  45u,  62u, 0u, 135u, 124u, 405u },   /* HALF5 2.5K 16:9: RAW 790..2773 × 420..1535, zaznam 504..3063 × 258..1697 [E 0 assertu, 720×405] */
+    { 1637u, 2560u, 1072u,   24u,   53u, 1984u,  278u, 1u,  45u,  62u, 0u, 135u, 124u, 302u },   /* HALF5 2.5K 2.39: RAW 790..2773 × 561..1394, zaznam 504..3063 × 442..1513 [E 0 assertu, 720×302] */
+    { 1637u, 2560u, 1090u,   24u,   51u, 1984u,  282u, 1u,  45u,  62u, 0u, 135u, 124u, 307u },   /* HALF5 2.5K 2.35: RAW 790..2773 × 555..1400, zaznam 504..3063 × 432..1521 [E 0 assertu, 720×307] */
     { 1641u, 1920u, 1080u,   58u,   44u, 1920u, 1080u, 1u,   3u,   4u, 1u,   3u,   4u, 405u },   /* 2K 16:9: RAW 824..2743 × 438..1517, zaznam 824..2743 × 438..1517 [E 0 assertu, 720×405] */
     /* CZ1 3.5K (CENTER_Z, sada 1795, DEV 1792×576 ↔ RAW 152 + 2c, 60 + 3r [O r0 −75]; analysis_35k/emu_lcd_35k_crop.py): H ÷2·9/11, V 27/44 = 3·720/3520 (ctvercovy pixel) */
     /* CZ11: crop_rec cte ve 3.5K Fast/Full 1730 r. (crop_cz_cut 60) ⇒ max zaznam 1670 r. ⇒ zaznam 2.39 r. 158..1629, 2.35 r. 146..1643 ⇒ y0 43 → 33, 39 → 29 [E emu 0 assertu, 720×300/305] */
@@ -10179,7 +10192,8 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX181 Half sada 1637 %d orez LCD %d", x5w_find(1637u) ? 1 : 0, x5w_find(1637u) ? (int)x5w_find(1637u)->cx : -1);   /* HALF3 */
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | FX183 Half dump %d | FX184 Half LCD 720x372", (int)h1d_on);
+    {   const x5rc_t *q169 = x5rc_find(1637u, (3264u << 16) | 1836u), *q239 = x5rc_find(1637u, (3264u << 16) | 1366u), *q235 = x5rc_find(1637u, (3264u << 16) | 1388u);   /* HALF5 */
+        r += snprintf(b + r, n - r, " | FX183 Half dump %d | HALF5 Half pomer zaznamu x5rc 16:9 %d 2.39 %d 2.35 %d (V 135/124)", (int)h1d_on, q169 ? (int)q169->out : -1, q239 ? (int)q239->out : -1, q235 ? (int)q235->out : -1); }
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX185 O4 sada 1639 %d ABAB %d rd %d dump %d PH0 %d", x5w_find(1639u) ? 1 : 0, (int)o4_ab, (int)o4_rd, (int)o4_dump, (int)ph0_on);
     r += snprintf(b + r, n - r, " | FX239 K5 sada 1643 %d (Preview Full REC, krok RD %d, blok %d r., x5rc %d) LCD V varianta %d (0 kod 9 x2, 1 frakce x2, 2/3 bez kodu 9 V 1:1, 4 V frakce zvetseni krok*720/cw) | Full REC: REC s nahledem podle rozpoctu komprese (FX249 konec RD + T_c ≤ r5_ttlmax) | FX311 K9 sada 1649 %d (krok RD %d, blok %d r., x5rc %d) crop_k9 %d | 2K32 2K 3:2 x5rc K5 %d (LCD 720x480)", x5w_find(1643u) ? 1 : 0, (int)o4p_of(1643u)->st, (int)o4p_of(1643u)->h, (int)(x5rc_find(1643u, (3264u << 16) | 1836u) ? 1 : 0), (int)k5_lcdv,
