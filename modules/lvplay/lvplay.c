@@ -694,7 +694,7 @@ static void pb7_reset(void) { pb7_n = pb7_same = pb7_run = pb7_max = pb7_maxk = 
  * Start sezeni: xs_stop(0) sundaval patche (enable/clrscr/NotifyBox/bmp_off = bx lr) PRED pl_gui(1) ⇒ prekresleni po prevzeti GUI 86 slo do BMP.
  * Ted: pri predani patche DRZET (uloha Loading konci kvuli tabulce uloh) a sundat az pri odkryti obrazu (1. snimky / galerie / pauza / 3 s), pri pl_gui(0)
  * nebo pri konci sezeni. Po vypinaci nic (patche zustanou jako pri vypnuti za Loading). Paka pl_gl86 (.data) 0 = jako FX527. */
-static volatile uint32_t __attribute__((used, section(".data"))) pl_gl86 = 1;
+static const uint32_t pl_gl86 = 1;
 static volatile int xs_keep = 0, xs_hold = 0; static volatile uint32_t gl86_n = 0, gl86_un = 0, gl86_ms = 0, gl86_t0 = 0;
 static void xs_unpatch(void)   /* GL86: drzene patche Loading sundat (gate neotevirat — pri GUI 86 ho drzi pl_gui) */
 {
@@ -770,7 +770,7 @@ static void pl_merge(uint32_t na);
  * stejny registr kompenzuje crop_rec za REC 0x02/04/05/06) = round(log2((16200 − black) / (white − black))). 14b klip ⇒ 0 ⇒ zadny zapis. */
 static volatile uint32_t pl_push = 0, pl_push_w = 0, pl_push_n = 0, pl_push_re = 0, pl_push_pre = 0;
 static volatile uint32_t pl_push_spn = 0, pl_push_spfix = 0;   /* FX355: zapisy ISO push v CBR_VSYNC_SETPARAM / z toho registr jiny (Canon prepsal) */
-static volatile uint32_t __attribute__((used, section(".data"))) pl_push_on = 1;   /* FX194: paka — 0 = bez ISO push (jas jako drive) */
+static const uint32_t pl_push_on = 1;   /* FX194: paka — 0 = bez ISO push (jas jako drive) */
 static volatile uint32_t pl_push_stop = 0;   /* FX197 R2: 1 = sezeni konci (pred stream_end / restartem LV) ⇒ zadny dalsi zapis z ticku */
 static uint32_t pl_push_of(uint32_t black, uint32_t white)
 {
