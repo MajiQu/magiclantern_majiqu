@@ -10880,15 +10880,13 @@ static void bs_text(uint32_t now)
     ld_dots(FONT(FONT_MED, COLOR_YELLOW, COLOR_BLACK), LD_X(FONT(FONT_MED, COLOR_YELLOW, COLOR_BLACK), "Loading"), INTRO_LD_Y, "Loading", now);   /* PX5 */
 }
 int bmp_is_on(void); uint8_t bmp_getpixel(int x, int y);
-/* PM1 (07.11.2026): alternativni 2. faze intra ve dny PM_MON/PM_DAY a PM_MON2/PM_DAY2 (RTC kamery) — obrazek 720x480 za koncem ELF tohoto modulu (Makefile pripoji lvfix_tab.bin;
+/* PM1 (07.11.2026): alternativni 2. faze intra v den PM_MON/PM_DAY (RTC kamery) — obrazek 720x480 za koncem ELF tohoto modulu (Makefile pripoji lvfix_tab.bin;
  * TCC nacita .mo po sekcich ⇒ data za ELF se pri startu nectou ani nealokuji). 8bit indexy maskovane po slovech xorshift32 + kontrolni slovo,
  * paleta pm_pal ve formatu 0x03YYUUVV (jako PB tabulka jadra: Y 0..235, U/V se znamenkem; 0 a 2 cerna = okraje a COLOR_BLACK). Kresli se pres skryty buffer
  * jako bs_draw, paleta jako bs_palette jadra (navrat = boot_screen_end). Intro konci az libovolnou klavesou (lvfix_keypress jen priznak, pravidlo 4).
  * Jen s LV; po 1. udalosti vypinace nic (bs_task smycku ukonci). Data chybi / kontrola nesedi ⇒ normalni Special thanks. Cteni po 8 kB do fio_malloc. */
 #define PM_MON  0
 #define PM_DAY  27
-#define PM_MON2 8
-#define PM_DAY2 24
 #define PM_FILE "ML/MODULES/LVFIX.MO"
 #define PM_LEN  (720 * 480 + 4)
 static const uint32_t pm_pal[256] = {
@@ -16637,7 +16635,7 @@ static unsigned int cam_dump_init(void)
     c1_sem = create_named_semaphore("lvfix_c1", 0);     /* C1 */   /* R0: PREPARING / STOPPED */
     lvfix_hold = (lvfix_cfg && lvfix_bootdly) ? 1 : 0;   /* PL35 */
     bs_pal0 = (uint32_t)shamem_read(LCD_Palette[0]);   /* KIB: paleta indexu 0 pri nacteni (kryci cerna = izolace jadra drzi) */
-    if (bs_on) { { struct tm t; LoadCalendarFromRTC(&t); pm_cand = (t.tm_mon == PM_MON && t.tm_mday == PM_DAY) || (t.tm_mon == PM_MON2 && t.tm_mday == PM_DAY2); }   /* PM1 */
+    if (bs_on) { { struct tm t; LoadCalendarFromRTC(&t); pm_cand = t.tm_mon == PM_MON && t.tm_mday == PM_DAY; }   /* PM1 */
         intro_t0 = (uint32_t)get_ms_clock() | 1u; bs_active = 1; be_install();
         /* KIB: obrazovku od startu kresli jadro (boot_screen.h; bez hlasky „Config“, paleta kryje zivy obraz) ⇒ jen prevzit;
          * vlastni cerny podklad jen kdyz jadro obrazovku nezobrazilo */
