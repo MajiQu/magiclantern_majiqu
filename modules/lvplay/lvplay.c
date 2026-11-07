@@ -235,26 +235,26 @@ static volatile int pl_hold_dir = 0; static volatile uint32_t pl_hold_t0 = 0, pl
 #define PL_TA(tag) SP("CAS %s: %d ms od Prehrat (t=%d)\n", tag, (int)((uint32_t)get_ms_clock() - pl_tq0), (int)get_ms_clock())   /* FX291: + absolutni cas (osa s PLWAIT) */
 /* FX291 ZRYCHLENI PREPINANI (research_2026_10_20_rychle_prepinani SYNTEZA §3 body 2/3/4/7): kazda paka meni jiny usek osy sezeni
  * (vlastni znacka CAS + citac v logu) ⇒ atribuce jednoznacna. Menu „Fast switching“ OFF = chovani FX290 (pojistka bez buildu). */
-static int spd_on = 1;
-static volatile uint32_t __attribute__((used, section(".data"))) spd_sd = 1;    /* 2: SDU1 cte na 96 MHz samo (hacek sdReadBlk pred kazdym kusem; P05 FX289 [M]: po skenu B 4c=0, registry 160 → 96) ⇒ bez vynucene rekonfigurace SD */
-static volatile uint32_t __attribute__((used, section(".data"))) spd_raw = 1;   /* 3: RAW video uz VYP (predane z minuleho sezeni, menu 0, ch4 stoji) ⇒ bez pl_raw(0) ≥ 350 ms, sonda 100 ms */
-static volatile uint32_t __attribute__((used, section(".data"))) spd_wb = 1;    /* 4: WB klipu = WB fotaku ⇒ bez nastaveni + 300 ms; obnova ≥ 500 ms jen kdyz se WB opravdu lisi */
-static volatile uint32_t __attribute__((used, section(".data"))) spd_go = 1;    /* 7: po uspesnem PX6 (pl_lv_goto overil zdravy FIRE / 6804 3× stejny) start hned, ne po 250 ms */
+static const int spd_on = 1;
+static const uint32_t spd_sd = 1;    /* 2: SDU1 cte na 96 MHz samo (hacek sdReadBlk pred kazdym kusem; P05 FX289 [M]: po skenu B 4c=0, registry 160 → 96) ⇒ bez vynucene rekonfigurace SD */
+static const uint32_t spd_raw = 1;   /* 3: RAW video uz VYP (predane z minuleho sezeni, menu 0, ch4 stoji) ⇒ bez pl_raw(0) ≥ 350 ms, sonda 100 ms */
+static const uint32_t spd_wb = 1;    /* 4: WB klipu = WB fotaku ⇒ bez nastaveni + 300 ms; obnova ≥ 500 ms jen kdyz se WB opravdu lisi */
+static const uint32_t spd_go = 1;    /* 7: po uspesnem PX6 (pl_lv_goto overil zdravy FIRE / 6804 3× stejny) start hned, ne po 250 ms */
 static volatile uint32_t spd_sd_n = 0, spd_raw_n = 0, spd_wb_n = 0, spd_wbr_n = 0, spd_go_n = 0;
 /* FX292 (FX291 [M] 11 sezeni + research_2026_10_20_rychle_prepinani/BOD1_NAVRAT_JEDNIM_RESTARTEM.md varianta A) */
-static volatile uint32_t __attribute__((used, section(".data"))) spd_pb6f = 1;   /* 1A: PB6 bez cekani na FIRE, kdyz hned nasleduje navrat do jineho rezimu (Pause/Resume zustava) */
-static volatile uint32_t __attribute__((used, section(".data"))) spd_clean = 1;  /* 9: uklid ML/DATA jen 1× po startu (mazani v prehravaci maze .IDX/.THM/.TH3 samo; FX291 [M] 360–440 ms / sezeni) */
+static const uint32_t spd_pb6f = 1;   /* 1A: PB6 bez cekani na FIRE, kdyz hned nasleduje navrat do jineho rezimu (Pause/Resume zustava) */
+static const uint32_t spd_clean = 1;  /* 9: uklid ML/DATA jen 1× po startu (mazani v prehravaci maze .IDX/.THM/.TH3 samo; FX291 [M] 360–440 ms / sezeni) */
 static volatile uint32_t spd_pb6f_n = 0, spd_clean_n = 0;   /* PH3: paka 12a (bez 2. memsetu kruhu) pryc — boky klipu ted pl_slot_black */
 /* FX297 (research_2026_10_20_sensor_switch R1 #4; FX291 [M] PB6 1605–1664 ms = Pause/Resume + lv 905–964 + msleep 700): 700 ms „prvni snimky po re-initu“ (CM18) slouzi
  * rozsviceni displeje — pri navratu do jineho rezimu displej zustava zhasnuty (pl_xm_dark) a PX6 restartuje LV znovu ⇒ bez 700. */
-static volatile uint32_t __attribute__((used, section(".data"))) spd_pb6w = 1;
+static const uint32_t spd_pb6w = 1;
 static volatile uint32_t spd_pb6w_n = 0;
 /* FX298 (memory research_2026_10_21_fx298/NAVRH.md; user 21.10.: „odchod z 1x3 do 1x1 a 3x3 musi byt rychly, at neblokuje prehravac“) — kazda paka = jeden usek osy + znacka */
-static volatile uint32_t __attribute__((used, section(".data"))) spd_nobnc = 1;   /* D-SE: stream_end bez lv_bounce, kdyz hned nasleduje PB6 (konec) nebo restart PX6 do NE-1x3 rezimu (FX297 [M] 311–336 ms) */
-static volatile uint32_t __attribute__((used, section(".data"))) spd_xm50 = 1;    /* D-XM: navrat — pl_xmode 50 ms po pozadavku (driv 200, duvod v kodu neuveden; hw_idle zustava) */
-static volatile uint32_t __attribute__((used, section(".data"))) spd_cil20 = 1;   /* C2: cil 3x3 = 6804 nativu (lg_nat) 2× po 20 ms (driv 4× stejny po 100 ms a >= 300 ms; cil 397–400 [M]) */
-static volatile uint32_t __attribute__((used, section(".data"))) spd_cil11 = 1;   /* A: cil 1x1 = crop_rec dokoncil vstup do x5 (crop_x5e_n) 2× po 20 ms (cil 814–906 [M]); RAW ZAP pred logy */
-static volatile uint32_t __attribute__((used, section(".data"))) spd_fwn = 1;     /* B (ABAB): liche cekani na FIRE = 12 plnych snimku v rade + min 300 ms (E2 [M] 1. plny 125 ms, zdravy 1096–1723) */
+static const uint32_t spd_nobnc = 1;   /* D-SE: stream_end bez lv_bounce, kdyz hned nasleduje PB6 (konec) nebo restart PX6 do NE-1x3 rezimu (FX297 [M] 311–336 ms) */
+static const uint32_t spd_xm50 = 1;    /* D-XM: navrat — pl_xmode 50 ms po pozadavku (driv 200, duvod v kodu neuveden; hw_idle zustava) */
+static const uint32_t spd_cil20 = 1;   /* C2: cil 3x3 = 6804 nativu (lg_nat) 2× po 20 ms (driv 4× stejny po 100 ms a >= 300 ms; cil 397–400 [M]) */
+static const uint32_t spd_cil11 = 1;   /* A: cil 1x1 = crop_rec dokoncil vstup do x5 (crop_x5e_n) 2× po 20 ms (cil 814–906 [M]); RAW ZAP pred logy */
+static const uint32_t spd_fwn = 1;     /* B (ABAB): liche cekani na FIRE = 12 plnych snimku v rade + min 300 ms (E2 [M] 1. plny 125 ms, zdravy 1096–1723) */
 static volatile uint32_t spd_nobnc_n = 0, spd_c2_n = 0, spd_a_n = 0, spd_cfb_n = 0, spd_fwn_k = 0, spd_fwn_n[2] = { 0, 0 }, spd_a_late = 0, spd_a_snap = 0, spd_a_snapt = 0;
 extern volatile int __attribute__((weak)) lvfix_nobnc;            /* lvfix FX298: stream_end bez bounce (nuluje lvfix) */
 extern volatile uint32_t __attribute__((weak)) crop_x5e_n;        /* crop_rec FX298: pocet dokoncenych vstupu do x5 (polling, za set_lv_zoom 5) */
@@ -3419,7 +3419,6 @@ static struct menu_entry lvplay_menu[] = {
         { .name = "Mute",   .priv = &pl_mute, .max = 1, .choices = CHOICES("OFF", "ON"), .help = "Mutes the player until you unmute it (kept after power off).", .help2 = "During playback: the Creative photo button (above RATE). HFR clips: real time / slow motion." },   /* HFR2 */
         { .name = "Sound",  .priv = &pl_snd, .max = 5, .choices = CHOICES("OFF", "1", "2", "3", "4", "5"), .help = "Clip sound (mlv_snd) through the speaker, or headphones when connected.", .help2 = "Real time speed only. Volume 1-5 (5 = Canon playback level)." },
         { .name = "Loop",   .priv = &pl_loop, .max = 1, .choices = CHOICES("OFF", "ON"), .help = "OFF: stops on the last frame (SET = play again)." },
-        { .name = "Fast switching", .priv = &spd_on, .update = pl_dbg_upd, .max = 1, .choices = CHOICES("OFF", "ON"), .help = "ON: skips waits that are not needed when switching modes.", .help2 = "OFF: same as before (FX290). For comparison only, not saved." },
         { .name = "SD clock",  .priv = &pl_sdclk, .update = pl_dbg_upd, .max = 2, .choices = CHOICES("160 MHz (OC)", "96 MHz playback", "TEST 160 alt"), .help = "Reading .M00 from SD at 160 MHz causes errors (1-3 s recovery each).", .help2 = "96 MHz only during playback, back to 160 MHz for recording." },
         { .name = "CPU usage", .priv = &show_cpu_usage_flag, .update = pl_dbg_upd, .max = 3, .choices = CHOICES("OFF", "Percentage", "Busy tasks (ABS)", "Busy tasks (REL)"), .help = "Same as Debug > Show CPU usage." },
         { .name = "A/B tick (power-off test)", .priv = &pl_ko_tick, .update = pl_dbg_upd, .max = 3, .choices = CHOICES("normal", "off (nothing)", "no SD watchdog", "no step+draw"),
