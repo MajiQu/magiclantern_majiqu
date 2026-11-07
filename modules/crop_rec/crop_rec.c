@@ -2473,6 +2473,7 @@ static inline uint32_t reg_override_zoom_fps(uint32_t reg, uint32_t old_val)
 
 
 int crop_x5_w = 0, crop_x5_w_req = 0;
+volatile int crop_x5_h169 = 0, crop_x5_h169_req = 0;   /* HALF1: Half 1637 ve 3.3K 16:9 (crop_x5_rec_req je tam 0) ⇒ OB50 jako K5/K9; _req = volba, bez _req = aplikovano (cm_x5_commit) */
 int crop_x5_rec = 0, crop_x5_rec_req = 0;   /* FX193 PRESNE NAHLEDY: w<<16 | h zaznamu 1x1 presetu (lvfix orez LCD te2 na zaznam), 0 = beze zmeny (3.3K 16:9); _req = volba, bez _req = aplikovano pred restartem LV */   /* X5T1: aplikovana / pozadovana sirka developu 3.3K (0 = nativ), cte lvfix — viz Crop mood */
 int crop_x5_phase = 0;   /* X5T8b: faze strídani dlazdic 0..3 (zive, RAM) */
 int crop_x5_dy = 0, crop_x5_h4 = 0;   /* X5L1t (FX146): TEST posun okna 383D4/DC v radcich (sude, <= 0 = nahoru) / HEAD4 C0F07150 (0 = nativ) — RAM, vychozi 0, jen tester lvfix */
@@ -2533,6 +2534,7 @@ static int cm_x5_commit(void)
     const int ok = (o > 0 && !(&lvfix_ext && lvfix_ext)) || cm_x5h();   /* X5H: + overene HDMI 1080 se sadou X5H */
     {   static int ref = 0; const int r = !ok && crop_x5_w_req; if (r && !ref) crop_hp_centre++; ref = r; }   /* epizody odmitnuti (ne kazdy polling) */
     crop_x5_w = ok ? crop_x5_w_req : 0; crop_x5_rec = ok ? crop_x5_rec_req : 0; crop_p25 = crop_p25_req; crop_czw = crop_czw_req;
+    crop_x5_h169 = (ok && crop_x5_w == 1637) ? crop_x5_h169_req : 0;   /* HALF1 */
     return o;
 }
 static int cm_lvd_menu = 0;   /* FX178: lv_dirty nastavil otevreny ML menu (ne start LV) */
@@ -2682,7 +2684,7 @@ volatile int crop_169_cut3k = 50, crop_169_cut28 = 96, crop_169_cut25 = 120;
 static inline int k5_cut(void)
 {
     if (crop_p25 == 3) return 0x76A - P25_33K_HI;   /* P25: 1x1 25p cte 1712 r. v kazde sade (i Centre) — blanking (2000 − 1712) × 20 us = 5,76 ms */
-    if (crop_x5_w != 1643 || !crop_x5_rec) return 0;
+    if ((crop_x5_w != 1643 && crop_x5_w != 1637) || !crop_x5_rec) return 0;   /* HALF1: + Half (stejny zaznam ⇒ stejna mez cteni; Half cte RAW jen do ~r. 1420) */
     const int h = crop_x5_rec & 0xFFFF;
     const int c = (h <= 1400) ? crop_33k_cut : (h == 1728) ? MIN(crop_169_cut3k, 50) : (h == 1620) ? MIN(crop_169_cut28, 96) : (h == 1440) ? MIN(crop_169_cut25, 186) : 0;   /* FX265: 3.3K 16:9 (1836) bez zkraceni */
     return (c > 0 && c <= 400) ? (c & ~1) : 0;
@@ -2705,7 +2707,7 @@ static inline uint32_t reg_override_zoom_fps_33k(uint32_t reg, uint32_t old_val)
     switch (reg)
     {
         case 0xC0F06800: {   /* FX302 R4: zacatek zachytavani o N r. horniho OB niz (jen 3.3K 16:9 Full) */
-            const int n = (crop_33k_top > 0 && crop_33k_top <= 58 && (crop_x5_w == 1643 || crop_x5_w == 1649) && crop_x5_rec == ((3264 << 16) | 1836) && (old_val >> 16) == 1u && (old_val & 0xFFFFu) == 0x17u) ? (crop_33k_top & ~1) : 0;
+            const int n = (crop_33k_top > 0 && crop_33k_top <= 58 && (((crop_x5_w == 1643 || crop_x5_w == 1649) && crop_x5_rec == ((3264 << 16) | 1836)) || (crop_x5_w == 1637 && crop_x5_h169)) && (old_val >> 16) == 1u && (old_val & 0xFFFFu) == 0x17u) ? (crop_33k_top & ~1) : 0;
             crop_33k_top_ap = n;
             h1_want = crop_33k_h1 ? n : 0;   /* FX319 H1 */
             if (n) return old_val + ((uint32_t)n << 16);
@@ -3739,7 +3741,7 @@ volatile int crop_cm_ldbits = 0;
  * nevejde, Half (RD 5–7 ms) ukazuje stred 1:1, ktery Centre (nativni nahled Canonu) da bez zateze ⇒ v1 Preview = Full / Centre (i 3.5K).
  * Fast / Half / 3.5K Fast zustavaji v kodu mimo cyklus menu, ulozena hodnota se premapuje na Full. cm_oldfull 1 = vsechny volby zpet (vyvoj). */
 static int cm_oldfull = 0;
-static void cm_norm(void) { if (!cm_oldfull) { if (cm_fr != 4) cm_fr = 3; if (cm_35p != 0) cm_35p = 3; } }   /* FX348: mimo Full / Centre ⇒ Full */
+static void cm_norm(void) { if (!cm_oldfull) { if (cm_fr != 4 && cm_fr != 2) cm_fr = 3; if (cm_35p != 0) cm_35p = 3; } }   /* FX348: mimo Full / Centre ⇒ Full; HALF1: + Half (2) */
 static int cm_step(int v, int delta, const int *seq, int n) { int i = 0; while (i < n && seq[i] != v) i++; if (i >= n) i = 0; return seq[(i + (delta < 0 ? n - 1 : 1)) % n]; }
 /* REL1 B14 (R4 28.10.): 1x3 a 1x1 vnucuji casovace senzoru 23,976 (1x3 A 385 / B 2600, 1x1 A 472 / B 2121) a cele casovani FIRE
  * (blanking, HP casovace R5/1x1) je zmerene jen v Canon 1080p 23.976; Canon 25/30p (PAL/NTSC vychozi) a 720p 50/60 nikdy netestovane
@@ -3850,7 +3852,8 @@ static void cm_sync(void)
     crop_czw_req = CM_11 ? CM_P11.czw : 0;   /* X0: varianta cteni CENTER_Z (UHD / 4K / 3K vys.) — i s HDMI (cteni a REC beze zmeny) */
     /* X5H: K9 1649 na HDMI jen se zoomem X5HZ (FX522 tabulka); bez nej ZADNE prehozeni na K5 (FX522 [M] klip 3: zoom OFF ⇒ K5 ⇒ Compression error -2/-3 ⇒ data corruption,
      * jako FX330/FX521) ⇒ sada na HDMI nesmi ⇒ cm_x5_commit Centre (REC funguje, nahled nativni x5). */
-    if (&lvfix_ext && lvfix_ext && !cm_x5h()) { crop_x5_w_req = 0; crop_x5_rec_req = 0; }   /* HDMI H1 (R10 A4): externi vystup ⇒ 1x1 nahled Centre = nativni x5 (jako Preview Centre / lupa crop_zm); X5H: s pakou a sadou X5H Full;
+    if (&lvfix_ext && lvfix_ext && !cm_x5h()) { crop_x5_w_req = 0; crop_x5_rec_req = 0; }
+    crop_x5_h169_req = (crop_x5_w_req == 1637 && CM_11 && CM_P11.w == 3264 && CM_P11.h == 1836) ? 1 : 0;   /* HALF1: 3.3K 16:9 Half ⇒ OB50 (po HDMI: na monitoru Centre ⇒ 0) */   /* HDMI H1 (R10 A4): externi vystup ⇒ 1x1 nahled Centre = nativni x5 (jako Preview Centre / lupa crop_zm); X5H: s pakou a sadou X5H Full;
                                                                              * sady X5T1/a1/O4 jsou jen pro LCD; rezim, cteni senzoru i REC beze zmeny */
     if (cm_play_ovr == 4) {   /* P5: prehravac 1x1 klipu = jeho preset (33K / CENTER_Z), Preview Full */
         crop_preset_index = CM_P11.cp; ratios = 0; set_25fps = 0; bitdepth = bitdepth_cfg; return;
@@ -4228,13 +4231,15 @@ static MENU_SELECT_FUNC(cm_fr_select)   /* FX174: Fast / Full res — zmena sady
     if (cm_ogc() == 1) { if (CM_OG_RAMPRV) cm_ogp = !cm_ogp; return; }   /* OG3: 5.8K Full / Centre (lvfix OG2 si volbu vezme pri dalsim startu nahledu — po zavreni menu) */
     if (cm_mode == 3 && CM_P11.x5w == 1641) { cm_2kp = !cm_2kp; cm_sync(); return; }   /* FX299: 2K Full / 1:1 */
     if (cm_mode == 3 && CM_P11.x5w == 1795) { cm_35p = cm_oldfull ? cm_step(cm_35p, delta, s35o, 4) : (cm_35p ? 0 : 3); cm_sync(); return; }   /* CZ1/CZ3; FX348: Full ↔ Centre */
-    cm_fr = cm_oldfull ? cm_step(cm_fr, delta, sfro, 5) : (cm_fr == 4 ? 3 : 4);   /* FX181 … FX300; FX348: Full ↔ Centre */
+    static const int sfr1[3] = { 3, 2, 4 };   /* HALF1 (user 07.11.): v1.0 Full / Half / Centre */
+    cm_fr = cm_oldfull ? cm_step(cm_fr, delta, sfro, 5) : cm_step(cm_fr, delta, sfr1, 3);   /* FX181 … FX300; FX348: Full ↔ Centre; HALF1: + Half */
     cm_sync();
 }
 static const char * cm_frch[5] = { "Fast", "Full (old)", "Half", "Full", "Centre" };   /* FX300: 4 = Centre (nativni x5 stred 1:1, nahled i za REC) */   /* FX237; FX275: 3 = Full (K5), 1 = stara Full jen s cm_oldfull */
 static const char * cm_35ch[4] = { "Centre", "Fast", "Full (old)", "Full" };   /* CZ1/CZ3; FX244: + Full REC (1803); FX275: 3 = Full */
 static const char * cm_2kch[2] = { "Full", "1:1" };   /* FX299 */
-static const char * cm_prv1[2] = { "Full", "Centre" };   /* FX348: v1 */
+static const char * cm_prv1[2] = { "Full", "Centre" };   /* FX348: v1 (3.5K, 5.8K) */
+static const char * cm_prv3[3] = { "Full", "Half", "Centre" };   /* HALF1 (user 07.11.: „přidat Half a vyřešit na něm REC“): 3.3K / 3K / 2.8K / 2.5K */
 static int cm_ui_prv = 0;   /* FX348: index v cm_prv1 jen pro zobrazeni (meni cm_fr_select) */
 static MENU_UPDATE_FUNC(cm_fr_update)
 {
@@ -4261,12 +4266,21 @@ static MENU_UPDATE_FUNC(cm_fr_update)
         if (cm_x5_pend()) MENU_SET_RINFO("on LV restart");
         return;
     }
-    if (!cm_oldfull) {   /* FX348: v1 = Full / Centre (2 volby ⇒ prepinac pres cm_pick2), 3.3K / 3K / 2.8K / 2.5K (cm_fr) i 3.5K (cm_35p) */
-        cm_ui_prv = (cm_mode == 3 && CM_P11.x5w == 1795) ? cm_35p == 0 : cm_fr == 4;
+    if (!cm_oldfull && cm_mode == 3 && CM_P11.x5w == 1795) {   /* FX348: 3.5K = Full / Centre (2 volby ⇒ prepinac pres cm_pick2, cm_35p) */
+        cm_ui_prv = cm_35p == 0;
         entry->max = 1; entry->choices = cm_prv1; cm_pick2(entry, info, &cm_ui_prv);
         MENU_SET_VALUE("%s", cm_prv1[cm_ui_prv]);
-        MENU_SET_HELP("%s", cm_ui_prv ? "Centre: centre 1:1 (focus check), live while recording - longest clips in 3.3K 16:9."
+        MENU_SET_HELP("%s", cm_ui_prv ? "Centre: centre 1:1 (focus check), live while recording."
                                       : "Full: whole frame - preview stays on while recording.");
+    }
+    else if (!cm_oldfull) {   /* HALF1: 3.3K / 3K / 2.8K / 2.5K (cm_fr) = Full / Half / Centre (seznam pres cm_pick2) */
+        cm_ui_prv = cm_fr == 4 ? 2 : cm_fr == 2 ? 1 : 0;
+        entry->max = 2; entry->choices = cm_prv3; cm_pick2(entry, info, &cm_ui_prv);
+        MENU_SET_VALUE("%s", cm_prv3[cm_ui_prv]);
+        MENU_SET_HELP("%s", cm_ui_prv == 2 ? "Centre: centre 1:1 (focus check), live while recording - longest clips in 3.3K 16:9."
+                          : cm_ui_prv == 1 ? "Half: frame centre, full detail (sharp focus) - preview stays on while recording."
+                                           : "Full: whole frame - preview stays on while recording.");
+        if (cm_ui_prv == 1 && &lvfix_ext && lvfix_ext) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: Half shows the Centre preview on the monitor.");   /* HALF1: 1637 neni v x5h_tab ⇒ Centre */
     }
     else if (cm_mode == 3 && CM_P11.x5w == 1795) {   /* CZ1: 3.5K — vlastni volba (cm_35p), tataz polozka */
         entry->max = 3; entry->priv = &cm_35p; entry->choices = cm_35ch;
