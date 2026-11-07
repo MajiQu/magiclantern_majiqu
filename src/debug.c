@@ -603,11 +603,6 @@ static void ml_fatal_step(void)
     }
 }
 
-static void fatal_test_select(void * priv, int delta)
-{
-    ml_fatal_request();   /* jen priznak (menu task) — neprovolava Canon ASSERT */
-}
-
 static int core_dump_requested = 0;
 static int core_dump_req_from = 0;
 static int core_dump_req_size = 0;
@@ -1036,12 +1031,7 @@ static struct menu_entry debug_menus[] = {
         .help2  = "The screenshot will contain BMP and YUV overlays."
     },
     #endif
-    {
-        .name   = "Fatal error test",
-        .select = fatal_test_select,
-        .help   = "Simulates a fatal (Err 70) error: shows the message.",
-        .help2  = "Does not call Canon's handler. Switch the camera off and on afterwards."
-    },
+    /* PROD3 (user 07.11.: vyvojova polozka): „Fatal error test“ presunut do modulu lvdbg (debug kit) — v prod sade neni; ml_fatal_request() zustava (ASSERT cesta) */
 /*    {
         .name = "Menu screenshots",
         .select     = (void (*)(void*,int))run_in_separate_task,

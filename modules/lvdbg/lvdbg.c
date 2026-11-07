@@ -86,6 +86,8 @@ static const char *grp_help[DBG_GRP_N] = {
 };
 static const int grp_order[DBG_GRP_N] = { DBG_GRP_SET, DBG_GRP_CHECK, DBG_GRP_SCREEN, DBG_GRP_TEST };   /* MNU1: Settings nahore */
 static struct menu_entry grp_entries[DBG_GRP_N + 1];
+extern void ml_fatal_request(void);   /* jadro (debug.c): jen priznak, hlaska „restart required“ kresli jadro */
+static MENU_SELECT_FUNC(fatal_test_select) { (void)priv; (void)delta; ml_fatal_request(); }   /* PROD3 (user 07.11.): z jadra sem — jen s debug kitem */
 static struct menu_entry lvdbg_menu[] = {
     {
         .name     = "1x3 debug",
@@ -94,6 +96,12 @@ static struct menu_entry lvdbg_menu[] = {
         .help     = "lvfix debug: checks, logs, on-screen stats, tests.",
         .help2    = "Unload the lvdbg module (Modules) = release: no checks, no logs.",
         .children = grp_entries,
+    },
+    {
+        .name     = "Fatal error test",
+        .select   = fatal_test_select,
+        .help     = "Simulates a fatal (Err 70) error: shows the message.",
+        .help2    = "Does not call Canon's handler. Switch the camera off and on afterwards.",
     },
 };
 
