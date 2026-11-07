@@ -10880,13 +10880,15 @@ static void bs_text(uint32_t now)
     ld_dots(FONT(FONT_MED, COLOR_YELLOW, COLOR_BLACK), LD_X(FONT(FONT_MED, COLOR_YELLOW, COLOR_BLACK), "Loading"), INTRO_LD_Y, "Loading", now);   /* PX5 */
 }
 int bmp_is_on(void); uint8_t bmp_getpixel(int x, int y);
-/* PM1 (07.11.2026): alternativni 2. faze intra v den PM_MON/PM_DAY (RTC kamery) — obrazek 720x480 z ML/data (8bit indexy, maskovane po slovech xorshift32),
+/* PM1 (07.11.2026): alternativni 2. faze intra v den PM_MON/PM_DAY (RTC kamery) — obrazek 720x480 za koncem ELF tohoto modulu (Makefile pripoji lvfix_tab.bin;
+ * TCC nacita .mo po sekcich ⇒ data za ELF se pri startu nectou ani nealokuji). 8bit indexy maskovane po slovech xorshift32 + kontrolni slovo,
  * paleta pm_pal ve formatu 0x03YYUUVV (jako PB tabulka jadra: Y 0..235, U/V se znamenkem; 0 a 2 cerna = okraje a COLOR_BLACK). Kresli se pres skryty buffer
  * jako bs_draw, paleta jako bs_palette jadra (navrat = boot_screen_end). Intro konci az libovolnou klavesou (lvfix_keypress jen priznak, pravidlo 4).
- * Jen s LV; po 1. udalosti vypinace nic (bs_task smycku ukonci). Soubor chybi ⇒ normalni Special thanks. Cteni po 8 kB do fio_malloc (zadna velka alokace). */
+ * Jen s LV; po 1. udalosti vypinace nic (bs_task smycku ukonci). Data chybi / kontrola nesedi ⇒ normalni Special thanks. Cteni po 8 kB do fio_malloc. */
 #define PM_MON  0
 #define PM_DAY  27
-#define PM_FILE "ML/data/ff8m.lut"
+#define PM_FILE "ML/MODULES/LVFIX.MO"
+#define PM_LEN  (720 * 480 + 4)
 static const uint32_t pm_pal[256] = {
     0x03000000, 0x03ea0000, 0x03000000, 0x03e20000, 0x03d002fd, 0x03c301fe, 0x03bbff00, 0x03b3fb05,
     0x03b200ff, 0x03acfe02, 0x03a8f907, 0x03a5fb04, 0x03a2f809, 0x03a0f806, 0x03a2fe01, 0x039efb04,
@@ -10931,7 +10933,9 @@ static void pm_pal_set(void)
 static int pm_draw(void)
 {
     if (fx_pwr_ev || gui_menu_shown() || FATAL_UP || ++pm_tries > 20) return 0;
+    uint32_t sz = 0; if (FIO_GetFileSize(PM_FILE, &sz) != 0 || sz < PM_LEN + 0x10000u) return 0;
     FILE *f = FIO_OpenFile(PM_FILE, O_RDONLY | O_SYNC); if (!f) return 0;
+    if (FIO_SeekSkipFile(f, sz - PM_LEN, SEEK_SET) != (int64_t)(sz - PM_LEN)) { FIO_CloseFile(f); return 0; }
     uint8_t *b = fio_malloc(8192); if (!b) { FIO_CloseFile(f); return 0; }
     int ok = 1; uint32_t r = 0x24092005u;
     BMP_LOCK(
@@ -10945,6 +10949,7 @@ static int pm_draw(void)
             for (int i = 0, q = off; i < n; i++, q++) v[(q / 720) * BMPPITCH + q % 720] = b[i];
         }
         if (!v) ok = 0;
+        if (ok) { uint32_t t = 0; r ^= r << 13; r ^= r >> 17; r ^= r << 5; ok = FIO_ReadFile(f, &t, 4) == 4 && (t ^ r) == 0x7E3A91C5u; }   /* kontrolni slovo */
         if (ok) { pm_pal_set(); bmp_idle_copy(1, bs_hd()); }
         bmp_draw_to_idle(0);
     )
