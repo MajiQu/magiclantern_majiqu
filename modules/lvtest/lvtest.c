@@ -169,6 +169,7 @@ static const tstep_t t2p_13[] = { T2_ALL13, T2_BACK };
 static const tstep_t t2p_11[] = { T2_ALL11, T2_BACK };
 static const tstep_t t2p_bits[] = { T2_BITS, T2_BACK };
 static const tstep_t t2p_half[] = { T2_HALF, T2_BACK };   /* T2v19 */
+static const tstep_t t2p_rchk[] = { T2_ALL13, T2_HALF, T2_BITS, T2_BACK };   /* T2v19c (user 07.11.: „testovat jen problemovou cast“): 1x3 + Half + bity v 1 behu = 1 T2SUM (kazdy beh soubor prepise) */
 /* FX469 (user 01.11.: „stable test jen na tuto cast“): blok 1x3 bitu (tam padalo RC4: kroky 67 -3, 70 a 83 opakovani) s pakou L4/L5 = 1, pak tentyz blok s pakou 0 ⇒ A B (Rounds 2 = A B A B). */
 #define T2_TUNE(L) \
     { "1x3 5.7K bity: paka L4/L5 = " #L " + 14 b + rezim + LV 8 s", { { A_LEVER, L }, { A_BITS, 0 }, { A_MODE, 1 }, { A_LVMEAS, 8 } } }, \
@@ -195,12 +196,13 @@ static const tstep_t t2p_sw[] = { T2_SW_PLAIN, T2_SW_HIST, T2_SW_PLAIN, T2_SW_HI
     { "1x1 3.3K 16:9: B rezim + REC 3 s + kontrola", { { A_MODE, W11(0) }, { A_REC, 3 }, { A_CHECK, 0 } } }
 static const tstep_t t2p_var[] = { { "1x1 3.3K 16:9: rezim + LV 12 s", { { A_MODE, W11(0) }, { A_LVMEAS, 12 } } },
     T2_VAR_A, T2_VAR_B, T2_VAR_A, T2_VAR_B, T2_VAR_A, T2_VAR_B, T2_VAR_A, T2_VAR_B, T2_VAR_A, T2_VAR_B, T2_BACK };
-#define T2P_N 9
+#define T2P_N 10
 static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] = {
     { "vse (STABLE)", t2_steps, (int)COUNT(t2_steps) }, { "jen 1x3", t2p_13, (int)COUNT(t2p_13) },
     { "jen 1x1", t2p_11, (int)COUNT(t2p_11) }, { "1x3 -> 3x3 6x", t2p_sw, (int)COUNT(t2p_sw) }, { "jen bity (matice)", t2p_bits, (int)COUNT(t2p_bits) },
     { "rozptyl ABAB (hrac)", t2p_var, (int)COUNT(t2p_var) }, { "1x3 ladeni A/B (L4/L5)", t2p_tune, (int)COUNT(t2p_tune) }, { "3x3 HFR (Frame rate)", t2p_hfr, (int)COUNT(t2p_hfr) },
-    { "1x1 Half", t2p_half, (int)COUNT(t2p_half) } };   /* T2v19 */
+    { "1x1 Half", t2p_half, (int)COUNT(t2p_half) },   /* T2v19 */
+    { "1x3 + Half + bity", t2p_rchk, (int)COUNT(t2p_rchk) } };   /* T2v19c */
 static int t2_part = 0;   /* volba v menu, schvalne bez CONFIG (po zapnuti vzdy cele T2) */
 static const tstep_t t3_steps[] = {   /* T3 SD quick: ma spanning .M00 snimky? zamek ovladace SD? */
     { "REC 5 s + kontrola + prehrani noveho",       { { A_REC, 5 }, { A_CHECK, 0 }, { A_PLAYNEW, 0 } } },
@@ -1445,9 +1447,9 @@ static struct menu_entry lvtest_menu[] = {
         { .name = "Run T2 (STABLE)", .select = t2_run_sel, .update = t0_upd,
           .help = "All 18 Crop mood modes + Half preview: LV smoothness idle / after REC / after menu / after playback, REC checked from file. Step and REC shown on top.",
           .help2 = "All: ~37 min, ~19 GB (one 60 s clip). Play a video in front of the camera. Ends with a STABLE verdict on screen and in T2SUM." },
-        { .name = "T2 part", .priv = &t2_part, .max = T2P_N - 1, .choices = CHOICES("All (STABLE)", "1x3 only", "1x1 only", "1x3 -> 3x3 6x", "bits matrix", "variance ABAB (player)", "1x3 tune (A/B)", "3x3 HFR", "1x1 Half"),
+        { .name = "T2 part", .priv = &t2_part, .max = T2P_N - 1, .choices = CHOICES("All (STABLE)", "1x3 only", "1x1 only", "1x3 -> 3x3 6x", "bits matrix", "variance ABAB (player)", "1x3 tune (A/B)", "3x3 HFR", "1x1 Half", "1x3 + Half + bits"),
           .help = "Which T2 steps run. Only All counts as the STABLE gate. Resets to All at power on.",
-          .help2 = "1x3 only ~6 min (5.7K + 4.1K). 1x1 only ~18 min. 1x3 -> 3x3 6x ~7 min: mode switch, half of them after REC + playback. 1x1 Half ~7 min." },
+          .help2 = "1x3 only ~6 min (5.7K + 4.1K). 1x1 only ~18 min. 1x3 -> 3x3 6x ~7 min: mode switch, half of them after REC + playback. 1x1 Half ~7 min. 1x3 + Half + bits ~23 min." },
         { .name = "Run T3 (SD quick)", .select = t3_run_sel, .update = t0_upd,
           .help = "~1.5 min: 2x REC 5 s + clip check + playback of the new clip; logs SD driver flags and whether the SD part (.M00) has frames.",
           .help2 = "Stops recording after the first SD failure (card protection). Ends with SAFE TO POWER OFF." },
