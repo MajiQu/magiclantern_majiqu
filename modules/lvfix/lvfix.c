@@ -695,10 +695,10 @@ static volatile uint32_t x5cp_w = 2560u, x5cp_h = 768u, x5cp_quit = 0, x5cp_aliv
  * dekoderu ⇒ obraz stoji uz pred kopii (a1 / develop); meni-li se ⇒ az za kopii. [0] vzorku [1] zmen [2] nejdelsi beh beze zmeny (kopii) [3] t zacatku
  * nejdelsiho behu (ms) [4] aktualni beh [5] posledni otisk [6] t zacatku aktualniho behu. Cte lvplay (weak) do P*SUM. */
 volatile uint32_t lvfix_pz7[8] = { 0 };
-/* FX173 (FX172_VYSLEDEK „motion blur“): a1t_ck = cas kopie v 1636 (0 pozdni = FX172 pri startu jobu k, 1 casna = pri startu SSLT snimku k), a1t_ab 1 = ON sezeni 1636 stridaji
- * 1, 0, 1, 0 … (ABAB v jednom behu, NotifyBox ukaze rezim). Citace: a1t_gr = GetRead sel 0xD (LCD cte vystup), a1t_race = z toho buffer, do ktereho prave bezi kopie. */
-static volatile uint32_t __attribute__((used, section(".data"))) a1t_ck = 0, a1t_ab = 0;   /* FX174: produkt = pozdni kopie (FX172), bez ABAB — FX173 [M] bez rozdilu, LCD cte o 1 snimek pozdeji */
-static volatile uint32_t a1t_mode = 0, a1t_nses = 0, a1t_gr = 0, a1t_race = 0, a1t_grdmin = 0xFFFFFFFFu, a1t_grdmax = 0, a1t_taw = 0, a1t_kne = 0, a1t_nclr = 0;
+/* FX173 (FX172_VYSLEDEK „motion blur“): a1t_ck = cas kopie v 1636 (0 pozdni = FX172 pri startu jobu k, 1 casna = pri startu SSLT snimku k).
+ * U13: ABAB a1t_ab (FX173) odstranen — FX174 rozhodnuto. Citace: a1t_gr = GetRead sel 0xD (LCD cte vystup), a1t_race = z toho buffer, do ktereho prave bezi kopie. */
+static volatile uint32_t __attribute__((used, section(".data"))) a1t_ck = 0;   /* FX174: produkt = pozdni kopie (FX172), bez ABAB — FX173 [M] bez rozdilu, LCD cte o 1 snimek pozdeji */
+static volatile uint32_t a1t_mode = 0, a1t_gr = 0, a1t_race = 0, a1t_grdmin = 0xFFFFFFFFu, a1t_grdmax = 0, a1t_taw = 0, a1t_kne = 0, a1t_nclr = 0;
 /* FX175 „klik a nacist“ (user 16.10.: zrusit prepinani obrazu na zacatku): v 3.3K 16:9 (1635/1636) cte LCD v zive fazi x5 (nez a1 dava snimky) CERNY snimek — GetRead sel 0xD
  * presmerovan na A1T_BLK (UYVY cerna 0x3DC000 B = 6528 × 608 pro 1636 i 3264 × 608 pro 1635; DEVA + 0x4A4000 = za vystupem 1636 (+0x3CE000) i za relokovanym x1 (+0x4A26C0),
  * pred pyramidou A 0x4CE00000). Pojistka: nejvys 8 s od zacatku x5 zive faze / zavreni ML menu (a1 nenabehne ⇒ zivy obraz). Paka a1t_blank (.data). */
@@ -10197,7 +10197,7 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX172 a1T en %d B0 %d dump %d (sada 1636 %d)", (int)a1t_en, (int)a1t_b0, (int)a1t_dump, x5w_find(1636u) ? 1 : 0);
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | FX173 kopie casna %d ABAB %d", (int)a1t_ck, (int)a1t_ab);
+    r += snprintf(b + r, n - r, " | FX173 kopie casna %d", (int)a1t_ck);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX175 cerny start %d", (int)a1t_blank);
     if (r > n - 1) r = n - 1;
@@ -13014,7 +13014,7 @@ static void a1a_begin(uint32_t now)
     a1t_c = 0; a1t_n7 = 0; a1t_ord_ok = 0; a1t_ord_bad = 0; a1t_dtmin = 0xFFFFFFFFu; a1t_dtmax = 0; a1t_rd[0] = 0; a1t_rd[1] = 0;   /* FX172: citace za ON sezeni */
     for (int q = 0; q < 6; q++) a1t_dq[q / 3][q % 3] = 0;
     a1t_gr = 0; a1t_race = 0; a1t_grdmin = 0xFFFFFFFFu; a1t_grdmax = 0; a1t_kne = 0;   /* FX173 */
-    if (x5a1_wt == 1636u) { a1t_mode = a1t_ab ? ((a1t_nses & 1u) ? 0u : 1u) : (a1t_ck ? 1u : 0u); a1t_nses++; } else a1t_mode = 0;   /* FX173 ABAB: 1, 0, 1, 0 … */
+    a1t_mode = (x5a1_wt == 1636u && a1t_ck) ? 1u : 0u;   /* FX173: casna kopie jen s a1t_ck (U13: ABAB pryc) */
     o4q = o4p_of(x5a1_wt);   /* CZ3 */
     cz10_b = (cz10_on && (x5a1_wt == 1795u || x5a1_wt == 1799u)) ? (cz10_nses++ & 1u) : 0u; cz10_pend = 0; cz10_gsl = 0; cz10_gto = 0;   /* CZ10: A, B, A, B … */
     if (x5_o4(x5a1_wt)) { o4_cur = o4_r1bad ? 2u : o4_ab ? ((o4_nses & 1u) ? 1u : 2u) : o4_rd; o4_nses++; } else o4_cur = 0;   /* FX185 ABAB: R2, R1, R2 …; po selhani R1 jen R2 */
@@ -13299,7 +13299,6 @@ static void a1a_log_on(uint32_t now)
     a1a_put(b);
     if (X5_35(x5a1_wt) && a1a_non <= 6u) a1a_put(a1a_tb);   /* CZ4: + Full; FX244: + Full REC */
     if (x5a1_wt == 1795u || x5a1_wt == 1799u) NotifyBox(2500, cz10_b ? "3.5K test B: RD after slurp" : "3.5K test A: RD as before");   /* CZ10 */   /* CZ1: geometrie brany (RAW/ch4/okno/pady/STOP) i pri uspechu — 3.5K dosud nemerena [O] */
-    if (x5a1_wt == 1636u && a1t_ab) NotifyBox(3000, a1t_mode ? "a1T: copy EARLY (B)" : "a1T: copy LATE (A)");   /* FX173: rezim pro usera (ABAB) */
     if (x5a1_wt == 1639u && o4_ckab) NotifyBox(3000, o4_ck ? "Full24 test: copy EARLY (B)" : "Full24 test: copy LATE (A)");   /* FX189: jen v testu */   /* FX188 ABAB (RAW2 stav v logu) */
 }
 static void o4_log(void);   /* FX188 */
