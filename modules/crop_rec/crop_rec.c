@@ -3648,9 +3648,9 @@ static const cm_p11_t cm_p11t[] = {   /* FX192: poradi = CHOICES polozky Preset 
     { "2K 16:9", 10, "16:9", 1080, 1641, 1920, 4, "1920", 3, "exact 2K framing (Preview: Full / 1:1)" },   /* FX299: Full = K5 1643, 1:1 = 1641 (cm_2kp) */
     /* X0 (29.10., recon — research_2026_10_29_uhd): sirsi / vyssi CENTER_Z (czw_tab), nahled jen Centre (x5w 0), prehravac zatim ne (crop_mood_p11_find bere jen x5w).
      * Na konec tabulky (ulozene indexy cm_p11 beze zmeny; seznam Resolution radi cm_lists podle sirky). Vyska = calc_res_y oriznuta na max_res_y (hi − 62). */
-    { "4K 2.71", 3, "2.67:1", 1510, 0, 4096, 10, "4096", 5, "Centre only - TEST", 2 },   /* 4096×1510 (2.67 ⇒ 1537 > max 1510) */
-    { "UHD 2.39", 5, "2.39:1", 1604, 0, 3840, 10, "4096", 5, "Centre only - TEST", 1 },  /* 3840×1604 (4096 ⇒ max_res_x 3840; 2.39 ⇒ 1606 > max 1604) */
-    { "3K 1.60", 12, "3:2", 1920, 0, 3072, 8, "3072", 5, "Centre only - TEST", 3 },     /* 3072×1920 (3:2 ⇒ 2049 > max 1920) */
+    { "4K 2.71", 3, "2.67:1", 1510, 0, 4096, 10, "4096", 5, "Centre only", 2 },   /* stav: na kamere neovereno (drive „- TEST“ v UI; user 07.11. stav testu jen v komentari) */   /* 4096×1510 (2.67 ⇒ 1537 > max 1510) */
+    { "UHD 2.39", 5, "2.39:1", 1604, 0, 3840, 10, "4096", 5, "Centre only", 1 },  /* stav: na kamere neovereno */  /* 3840×1604 (4096 ⇒ max_res_x 3840; 2.39 ⇒ 1606 > max 1604) */
+    { "3K 1.60", 12, "3:2", 1920, 0, 3072, 8, "3072", 5, "Centre only", 3 },     /* stav: na kamere neovereno */     /* 3072×1920 (3:2 ⇒ 2049 > max 1920) */
     /* 2K32 (29.10., user „opengate 1920x1280 v 1:1“ = O4; memory research_2026_10_29_2k32): cteni 3.3K x5 (33K) jako 2K 16:9, zaznam 1920×1280 (3:2 ⇒ 1281 ⇒ 1280)
      * @ RAW 824..2743 × 338..1617; nahled jen Full = K5 1643 (sada 1641 kryje 1184 r. < 1280) s ramovanim x5rc ⇒ LCD 720×480 [E /ml_5d/analysis_2k32/emu_lcd_2k32.py].
      * Na konec tabulky (ulozene indexy cm_p11 a T2 lvtest beze zmeny). */
@@ -4116,7 +4116,7 @@ static MENU_UPDATE_FUNC(cm_main_update)
     if (!cm_mode) { MENU_SET_VALUE("OFF"); MENU_SET_ENABLED(0); MENU_SET_HELP("%s", cm_legacy ? "OFF = sensor set by the old Presets menu." : "OFF = native Canon video."); return; }   /* LEG1 */
     if ((cm_mode == 1 || cm_mode == 3) && cm_fps_off()) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Needs Canon movie mode 1920x1080 23.976 fps - now native Canon video.");   /* REL1 B14 */
     if (cm_mode == 1 && &lvfix_h2 && lvfix_h2) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: same as LCD, recording OK.");   /* HDMI H2 (HV2: FX489 zivy [M]) */
-    else if (cm_mode == 3 && &lvfix_ext && lvfix_ext && cm_x5h()) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: 1x1 Full preview (TEST).");   /* X5H */
+    else if (cm_mode == 3 && &lvfix_ext && lvfix_ext && cm_x5h()) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: 1x1 Full preview.");   /* X5H (stav: TEST, drive „(TEST)“ v UI) */
     else if ((cm_mode == 1 || cm_mode == 3) && &lvfix_ext && lvfix_ext) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: native preview, recording OK. Full preview on the camera LCD.");   /* HDMI H1 */
     if (cm_ogc()) { cm_og_main(entry, info); return; }   /* OG3 */
     /* podmenu jen pro rezim (jako EOSM); viditelnost Preset/Preview = cm_vis_sync (FX198) */
@@ -4209,7 +4209,7 @@ static MENU_UPDATE_FUNC(cm_resl_update)   /* FX200 */
     if (cm_ogc()) { cm_og_help(entry, info); if (cm_change_pending()) MENU_SET_RINFO("on LV restart"); return; }   /* OG3 */
     if (cm_mode == 3) { cm_help11(info); if (cm_x5_pend() || crop_p25 != crop_p25_req) MENU_SET_RINFO("on LV restart"); return; }
     if (cm_mode == 2) { const cm_fr_t * r = cm_fr_req(); if (r->a) MENU_SET_HELP("1920x%d · %s · native 1080p readout at %s fps (own sensor timers)", cm_33h(), cm_33ar(), r->lbl); else MENU_SET_HELP("1920x%d · %s · native 1080p readout (no crop_rec)", cm_33h(), cm_33ar()); return; }   /* HFR1; FPS1; P33 */
-    if (cm_p13_idx() < 0) { MENU_SET_VALUE("%s", cm_p13[0].res); MENU_SET_WARNING(MENU_WARN_ADVICE, "Not in the tested list - choose a resolution."); }
+    if (cm_p13_idx() < 0) { MENU_SET_VALUE("%s", cm_p13[0].res); MENU_SET_WARNING(MENU_WARN_ADVICE, "Not in the preset list - choose a resolution."); }
     cm_help(info);
     if (!cm_mode) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Crop mood is OFF.");
 }
@@ -4340,7 +4340,7 @@ static void cm_og_fps_update(struct menu_entry * entry, struct menu_display_info
         entry->max = 0; entry->choices = 0; entry->priv = &cm_fps;
         MENU_SET_VALUE("15");
         MENU_SET_RINFO("%d.%03d", f / 1000, f % 1000);
-        MENU_SET_HELP("15 fps: full sensor height in 1x3 (readout limit ~15.6 fps). TEST - not verified on camera yet.");
+        MENU_SET_HELP("15 fps: full sensor height in 1x3 (readout limit ~15.6 fps).");   /* stav: na kamere neovereno (TEST) — jen komentar */
         return;
     }
     cm_ui_ogf = cm_ogfi();
@@ -4348,8 +4348,8 @@ static void cm_og_fps_update(struct menu_entry * entry, struct menu_display_info
     MENU_SET_VALUE("%s", cm_ogfch[cm_ui_ogf]);
     if (cm_change_pending()) MENU_SET_RINFO("on LV restart"); else MENU_SET_RINFO("%d.%03d", f / 1000, f % 1000);
     MENU_SET_HELP("%s", cm_ui_ogf == 0 ? "7.4 fps = sensor maximum (full readout 130 ms). 14-bit: few seconds; 10-bit about continuous."
-                      : cm_ui_ogf == 1 ? "6 fps: 14-bit about continuous at full resolution (~124 MB/s). TEST - not verified on camera yet."
-                                       : "5 fps: lowest data rate (~104 MB/s 14-bit). TEST - not verified on camera yet.");
+                      : cm_ui_ogf == 1 ? "6 fps: 14-bit about continuous at full resolution (~124 MB/s)."
+                                       : "5 fps: lowest data rate (~104 MB/s 14-bit).");   /* stav 6 / 5 fps: na kamere neovereno (TEST) — jen komentar */
 }
 static MENU_SELECT_FUNC(cm_fps_select)
 {
@@ -5493,7 +5493,7 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
     if (ml_shutdown_requested || (&lvfix_pwr_ev && lvfix_pwr_ev)) return CBR_RET_CONTINUE;
     cm_sync();   /* CM4: efektivni hodnoty (Crop mood ma prednost) */
     {   static int og_rec = 0; const int r = RECORDING ? 1 : 0;   /* OG3: nahled z RAM jen mimo REC ⇒ pri startu REC jasna hlaska (nikdy cerno: dal nahled Canonu) */
-        if (r && !og_rec && CM_OG) NotifyBox(5000, "%s TEST: Canon preview while recording", cm_ogt[CM_OG].res);
+        if (r && !og_rec && CM_OG) NotifyBox(5000, "%s: Canon preview while recording", cm_ogt[CM_OG].res);   /* stav OG3: TEST (jen komentar) */
         og_rec = r; }
     if (!dual_iso_is_enabled()) crop_diso_seen = 0;   /* FX197 R3: po vypnuti dual ISO zadna Timer B uprava / isoaverage blok / „active“ */
     if (patch_active == 3 && !crop_h1_cur && !up_busy) update_patch();   /* F1b: HEAD1 vracen ⇒ docasny engio hak pryc */
