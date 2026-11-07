@@ -693,7 +693,8 @@ static void pb7_reset(void) { pb7_n = pb7_same = pb7_run = pb7_max = pb7_maxk = 
  * MLEV_REDRAW pri GUI 86 mimo menu s nepatchnutym canon_gui_enable_front_buffer ⇒ _redraw_do docasne otevre gate a Canon vykresli dialog 86 [K+R]).
  * Start sezeni: xs_stop(0) sundaval patche (enable/clrscr/NotifyBox/bmp_off = bx lr) PRED pl_gui(1) ⇒ prekresleni po prevzeti GUI 86 slo do BMP.
  * Ted: pri predani patche DRZET (uloha Loading konci kvuli tabulce uloh) a sundat az pri odkryti obrazu (1. snimky / galerie / pauza / 3 s), pri pl_gui(0)
- * nebo pri konci sezeni. Po vypinaci nic (patche zustanou jako pri vypnuti za Loading). Paka pl_gl86 (.data) 0 = jako FX527. */
+ * nebo pri konci sezeni. Po vypinaci nic (patche zustanou jako pri vypnuti za Loading). Paka pl_gl86 rozhodnuta (FX528) ⇒ vzdy drzet
+ * (vetev 0 = jako FX527 odstranena pri uklidu 07.11.). */
 static const uint32_t pl_gl86 = 1;
 static volatile int xs_keep = 0, xs_hold = 0; static volatile uint32_t gl86_n = 0, gl86_un = 0, gl86_ms = 0, gl86_t0 = 0;
 static void xs_unpatch(void)   /* GL86: drzene patche Loading sundat (gate neotevirat — pri GUI 86 ho drzi pl_gui) */
@@ -711,7 +712,7 @@ static void xs_stop(int reveal_lv)   /* reveal_lv = 1: zpet na zive LV (konec); 
     const uint32_t t0 = (uint32_t)get_ms_clock();   /* FX293 znacky: FX292 [M] pred proudem → xs stop 305–342 ms */
     for (int i = 0; i < 30 && xs_run; i++) msleep(5);
     const uint32_t t1 = (uint32_t)get_ms_clock();
-    if (xs_keep && pl_gl86 && !reveal_lv) { xs_hold = 1; gl86_n++; gl86_t0 = (uint32_t)get_ms_clock(); }   /* GL86: patche drzet do odkryti */
+    if (xs_keep && !reveal_lv) { xs_hold = 1; gl86_n++; gl86_t0 = (uint32_t)get_ms_clock(); }   /* GL86: patche drzet do odkryti */
     else for (int i = 0; i < 4; i++) if (xs_ret[i] == 0) { unpatch_memory(xs_addr[i]); xs_ret[i] = -1; }
     xs_keep = 0;
     const uint32_t t2 = (uint32_t)get_ms_clock();
@@ -770,7 +771,7 @@ static void pl_merge(uint32_t na);
  * stejny registr kompenzuje crop_rec za REC 0x02/04/05/06) = round(log2((16200 − black) / (white − black))). 14b klip ⇒ 0 ⇒ zadny zapis. */
 static volatile uint32_t pl_push = 0, pl_push_w = 0, pl_push_n = 0, pl_push_re = 0, pl_push_pre = 0;
 static volatile uint32_t pl_push_spn = 0, pl_push_spfix = 0;   /* FX355: zapisy ISO push v CBR_VSYNC_SETPARAM / z toho registr jiny (Canon prepsal) */
-static const uint32_t pl_push_on = 1;   /* FX194: paka — 0 = bez ISO push (jas jako drive) */
+/* FX194: ISO push vzdy (paka pl_push_on rozhodnuta, 0 = bez push odstraneno pri uklidu 07.11.) */
 static volatile uint32_t pl_push_stop = 0;   /* FX197 R2: 1 = sezeni konci (pred stream_end / restartem LV) ⇒ zadny dalsi zapis z ticku */
 static uint32_t pl_push_of(uint32_t black, uint32_t white)
 {
@@ -782,7 +783,7 @@ static uint32_t pl_push_of(uint32_t black, uint32_t white)
 static void pl_push_tick(void)   /* z pl_tick (rl_task lvfix 10×/s, ne z haku GUI) */
 {
     if (pl_push_stop) return;   /* FX197 R2: obnova probehla synchronne v pl_push_end; restart LV vraci registr Canonu */
-    uint32_t want = (pl_push_on && pl_streaming && lv && !RECORDING) ? pl_push : 0u;
+    uint32_t want = (pl_streaming && lv && !RECORDING) ? pl_push : 0u;
     want = want | (want << 8) | (want << 16) | (want << 24);
     if (want == pl_push_w) { if (want && (uint32_t)shamem_read(0xC0F42744u) != want) { EngDrvOutLV(0xC0F42744u, want); pl_push_re++; } return; }
     if (!pl_push_w) pl_push_pre = (uint32_t)shamem_read(0xC0F42744u);
@@ -2237,7 +2238,7 @@ static volatile uint32_t pl_pwr_ev = 0, pl_pwr_t = 0, pl_pwr_ms = 0, pl_pwr_hard
 /* FX354 (26.10. [M]: prehrani 12b klipu „rychle nepravidelne blika“ — RAW stale 2082 ve 13 vzorcich, LCD Y 6 ↔ 21–23): Canon C0F42744 prepisuje kazdy snimek
  * v engio seznamu, pl_push_tick (rl_task 10×/s) ho jen dohani ⇒ stridani. Pravidlo 7: zivy registr jen synchronne v engio haku ⇒ crop_rec engio_write_hook
  * nahradi hodnotu v seznamu touto (0 = nic). Tick zustava jen pro prvni zapis / nouzi (citac pl_push_re ukaze, zda Canon jeste prepisuje mimo seznam). */
-static int pl_push_want(void) { const uint32_t w = (pl_push_on && pl_streaming && lv && !RECORDING && !pl_push_stop && !pl_pwr_ev) ? pl_push : 0u;   /* pravidlo 1: po vypinaci 0 */ return (int)(w | (w << 8) | (w << 16) | (w << 24)); }
+static int pl_push_want(void) { const uint32_t w = (pl_streaming && lv && !RECORDING && !pl_push_stop && !pl_pwr_ev) ? pl_push : 0u;   /* pravidlo 1: po vypinaci 0 */ return (int)(w | (w << 8) | (w << 16) | (w << 24)); }
 int lvplay_iso_push(void) { return pl_push_want(); }   /* FX354: cte crop_rec engio_write_hook */
 /* FX355 (26.10. [M] FX354: ve 3x3 prehravani dal blika — crop_rec engio hak tam neni nainstalovan (bez presetu), C0F42744 videno 0 za 3x3, tick obnov 81):
  * zapis v CBR_VSYNC_SETPARAM = evfSetParamInterrupt (5D3 CONFIG_EVF_STATE_SYNC, hdr_step) — tentyz synchronni bod, kde ML sam nastavuje digitalni ISO
