@@ -124,12 +124,12 @@ static const tstep_t t1_steps[] = {
  * (klid / REC 20 s / menu / prehrani / REC po prehrani), pak lehce 2.39, 3K 16:9, 2.8K 2.35, 2.5K 2.39 (skutecny okraj); nakonec Preview zpet Full (T2 zacina s Full).
  * Kontrola ST_MODE: Half = sada 1637 na LCD (na HDMI Half = Centre, jen log). Navrat Preview usera i pri preruseni = crop_t2_restore.
  * T2v19b (FX545 [M] T2 kroky 78–97 „LV se nevratilo“): Preview Full NIKDY v bezicim 1x1 Half — zmena cm_fr zrusi zivou sadu 1637 drive, nez LV restartuje,
- * a lvplay (pl_ready: x5_geo 0) pak 45 s ceka a neprepne ⇒ nejdriv do 1x3, az pak A_PREV 3. Half REC 5 s (FX545: REC 20 s po prehravani = CF 54 MB/s ⇒ buffer za 6 s). */
+ * a lvplay (pl_ready: x5_geo 0) pak 45 s ceka a neprepne ⇒ nejdriv do 1x3, az pak A_PREV 3 (T2v19d FX547 [M] krok 12: totez na ZACATKU bloku — po prehravaci LV v 1x1 Full ⇒ i A_PREV 2 az z 1x3). Half REC 5 s (FX545: REC 20 s po prehravani = CF 54 MB/s ⇒ buffer za 6 s). */
 #define T2_H11(NM, P) \
     { "1x1 " NM ": Half rezim + LV 8 s",                    { { A_MODE, W11(P) }, { A_LVMEAS, 8 } } }, \
     { "1x1 " NM ": Half REC 4 s + kontrola + LV po REC 8 s", { { A_REC, 4 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }
 #define T2_HALF \
-    { "1x1 3.3K 16:9: Preview Half + rezim + LV 12 s",            { { A_PREV, 2 }, { A_MODE, W11(0) }, { A_LVMEAS, 12 } } }, \
+    { "1x1 3.3K 16:9: 1x3 + Preview Half + rezim + LV 12 s",      { { A_MODE, 1 }, { A_PREV, 2 }, { A_MODE, W11(0) }, { A_LVMEAS, 12 } } }, \
     { "1x1 3.3K 16:9: Half REC 5 s + kontrola + LV po REC 10 s",  { { A_REC, 5 }, { A_CHECK, 0 }, { A_LVMEAS, 10 } } }, \
     { "1x1 3.3K 16:9: Half ML menu + LV 8 s",                     { { A_MENU, 0 }, { A_LVMEAS, 8 } } }, \
     { "1x1 3.3K 16:9: Half prehrani noveho klipu + LV 10 s",      { { A_PLAYNEW, 0 }, { A_LVMEAS, 10 } } }, \
