@@ -483,7 +483,8 @@ static void x5_te2_tick(void)
                 || MEM(rw + 0x38u) != 5u || MEM(rw + 0x3Cu) != 8u || MEM(rw + 0x40u) != 5u || MEM(rw + 0x44u) != 8u || x5t_n >= X5T_N) continue;
             for (int k = 0; k < X5T_NO; k++) x5t_sv[x5t_n][k] = MEM(rw + x5t_off[k]);
             { const x5w_t *ee = x5w_find(want); uint32_t sw = ee ? (ee->lw ? ee->lw : ee->sw) : want;   /* X5T7/X5T8: LCD cte cely radek X */
-              te2_w(rw + 0x00u, sw); te2_w(rw + 0x04u, sw); te2_w(rw + 0x28u, sw); }    /* vstup + orez sirka */
+              te2_w(rw + 0x00u, sw); te2_w(rw + 0x04u, sw); te2_w(rw + 0x28u, sw);    /* vstup + orez sirka */
+              if (ee && ee->cx) { te2_w(rw + 0x20u, ee->cx); te2_w(rw + 0x28u, sw - 2u * ee->cx); } }   /* HALF3: LCD orez sloupcu bez chromy (1637); +0x20 je v x5t_off ⇒ navrat do nativu ho obnovi */
             const x5w_t *e = x5w_find(want);   /* X5T2: H decim (0 ÷1, 1 ÷2, 3 ÷4) + frakce ⇒ 720; V totez meritko (V decim jen kdyz sirka po H decim ≤ 1024) */
             te2_w(rw + 0x30u, e->hd); te2_w(rw + 0x38u, e->hn); te2_w(rw + 0x3Cu, e->hdn);
             te2_w(rw + 0x34u, e->vd); te2_w(rw + 0x40u, e->vn); te2_w(rw + 0x44u, e->vdn);

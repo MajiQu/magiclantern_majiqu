@@ -459,10 +459,10 @@ static const x5rc_t x5rc_tab[] = {
     { 1639u, 2560u, 1440u,  362u,   64u, 2560u,  480u, 1u,   9u,  16u, 0u,  27u,  32u, 405u },   /* 2.5K 16:9: RAW 504..3063 × 258..1697, zaznam 504..3063 × 258..1697 [E 0 assertu, 720×405] */
     { 1635u, 2560u, 1072u,  172u,  126u, 1280u,  356u, 0u,   9u,  16u, 0u,  27u,  32u, 300u },   /* 2.5K 2.39: RAW 504..3063 × 444..1511, zaznam 504..3063 × 442..1513 [E 0 assertu, 720×300] */
     { 1639u, 2560u, 1072u,  362u,  126u, 2560u,  356u, 1u,   9u,  16u, 0u,  27u,  32u, 300u },   /* 2.5K 2.39: RAW 504..3063 × 444..1511, zaznam 504..3063 × 442..1513 [E 0 assertu, 720×300] */
-    { 1637u, 2560u, 1072u,    0u,   14u, 2032u,  356u, 1u,  90u, 127u, 0u,  31u,  32u, 344u },   /* 2.5K 2.39: RAW 766..2797 × 444..1511, zaznam 504..3063 × 442..1513 [E 0 assertu, 720×344] */
+    { 1637u, 2560u, 1072u,   24u,   14u, 1984u,  356u, 1u,  45u,  62u, 0u,  31u,  32u, 344u },   /* HALF3: x0 24 cw 1984 45/62 (zeleny pruh); 2.5K 2.39: RAW 790..2773 × 444..1511, zaznam 504..3063 × 442..1513 [E 0 assertu, 720×344] */
     { 1635u, 2560u, 1090u,  172u,  122u, 1280u,  364u, 0u,   9u,  16u, 0u,  27u,  32u, 307u },   /* 2.5K 2.35: RAW 504..3063 × 432..1523, zaznam 504..3063 × 432..1521 [E 0 assertu, 720×307] */
     { 1639u, 2560u, 1090u,  362u,  122u, 2560u,  364u, 1u,   9u,  16u, 0u,  27u,  32u, 307u },   /* 2.5K 2.35: RAW 504..3063 × 432..1523, zaznam 504..3063 × 432..1521 [E 0 assertu, 720×307] */
-    { 1637u, 2560u, 1090u,    0u,   10u, 2032u,  364u, 1u,  90u, 127u, 0u,  31u,  32u, 352u },   /* 2.5K 2.35: RAW 766..2797 × 432..1523, zaznam 504..3063 × 432..1521 [E 0 assertu, 720×352] */
+    { 1637u, 2560u, 1090u,   24u,   10u, 1984u,  364u, 1u,  45u,  62u, 0u,  31u,  32u, 352u },   /* HALF3: x0 24 cw 1984 45/62 (zeleny pruh); 2.5K 2.35: RAW 790..2773 × 432..1523, zaznam 504..3063 × 432..1521 [E 0 assertu, 720×352] */
     { 1641u, 1920u, 1080u,   58u,   44u, 1920u, 1080u, 1u,   3u,   4u, 1u,   3u,   4u, 405u },   /* 2K 16:9: RAW 824..2743 × 438..1517, zaznam 824..2743 × 438..1517 [E 0 assertu, 720×405] */
     /* CZ1 3.5K (CENTER_Z, sada 1795, DEV 1792×576 ↔ RAW 152 + 2c, 60 + 3r [O r0 −75]; analysis_35k/emu_lcd_35k_crop.py): H ÷2·9/11, V 27/44 = 3·720/3520 (ctvercovy pixel) */
     /* CZ11: crop_rec cte ve 3.5K Fast/Full 1730 r. (crop_cz_cut 60) ⇒ max zaznam 1670 r. ⇒ zaznam 2.39 r. 158..1629, 2.35 r. 146..1643 ⇒ y0 43 → 33, 39 → 29 [E emu 0 assertu, 720×300/305] */
@@ -521,7 +521,7 @@ static inline uint32_t x5_out_eff(void)   /* FX193: vyska vystupu LCD pro okno h
  * l1 = +0x178 lo (lvlW1 − 12), pad = slova +0x60/+0x94/+0xC8/+0xFC/+0x130 slotu SSDEV, te2 H decim/frakce, V decim/frakce, platno inst2, vystup LCD. */
 /* X5T7: sw = sirka SSLT/pyramidy/LCD (cely radek), wd = sirka pruchodu developem (slot +0x13C/+0x15C), wp = roztec vystupu (slot +0x150/+0x170),
  * tile = 0 jeden pruchod, 1 jen prava dlazdice napevno (T7a), 2 strídani dlazdic po snimcich (T7b) — memory research_2026_10_11_x5_sirka/TWO_PASS.md. */
-typedef struct { uint32_t w, l1, pad[5], hd, hn, hdn, vd, vn, vdn, i2n, i2d, out, sw, wd, wp, tile, lw, rz, ab, l1b, h, at; } x5w_t;   /* FX172: at = a1T casove dlazdice L/R z RAW (tile 0!) */   /* FX161: h = vyska SSLT/L0 sady vysky (0 = nativ 784) */   /* X5L1: l1b = develop z pyramidy L1 (1 = +0x178 L2, 2 = +0x178 beze zmeny) */   /* X5T16: ab = proud B L0/L1 na A+0xB80 */   /* X5T8: lw = sirka radku pro LCD (0 = sw); X5T13: rz = inst1 H 2:1 */
+typedef struct { uint32_t w, l1, pad[5], hd, hn, hdn, vd, vn, vdn, i2n, i2d, out, sw, wd, wp, tile, lw, rz, ab, l1b, h, at, cx; } x5w_t;   /* HALF3: cx = LCD orez cx sloupcu developu z kazde strany (te2 +0x20 = cx, +0x28 = sw - 2*cx), jen vychozi cesta (bez radku x5rc) */   /* FX172: at = a1T casove dlazdice L/R z RAW (tile 0!) */   /* FX161: h = vyska SSLT/L0 sady vysky (0 = nativ 784) */   /* X5L1: l1b = develop z pyramidy L1 (1 = +0x178 L2, 2 = +0x178 beze zmeny) */   /* X5T16: ab = proud B L0/L1 na A+0xB80 */   /* X5T8: lw = sirka radku pro LCD (0 = sw); X5T13: rz = inst1 H 2:1 */
 #define X5WT_N 40   /* FX311: + K9 1649 */
 static const x5w_t x5wt[X5WT_N] = {
     /* X5T6 (BLACK_BAR_5D3.md): 2048 = HW sirka jednoho pruchodu developem 5D3 (FX109/110: data jen sloupce 0..2047; Bilal EOSM 2868). Pady = nativ x5,
@@ -614,7 +614,7 @@ static const x5w_t x5wt[X5WT_N] = {
     { 1636u,  824u, { 0x00780018u, 0x003C000Cu, 0x000C000Cu, 0x000A0008u, 0x00050004u }, 3u,  15u,  17u, 0u,   2u,   3u, 10u, 17u, 405u, 1632u, 1632u, 3264u, 0u, 3264u, 0u, 0u, 0u, 624u, 1u },   /* FX172 a1T */
     /* FX181 Half (memory research_2026_10_16_half_preview/PLAN.md A): stred 2032 px (< mez jadra ~2037) 1:1 bez G8, svisle krok 3 (h 400 ⇒ DEV 2032×384 = 1152 r. RAW),
      * pady/l1 z pyr_emu Ws 2048 (= radek 1904, l1 1024), LCD H ÷2·2/3 → 677, V ÷1 bypass → 384 (presny pomer 1,764), bez relokace (nativni sel 0xD 1,56 MB). [E] LCD + cmd2 0 assertu. */
-    { 1637u, 1024u, { 0x00680018u, 0x0034000Cu, 0x000C000Cu, 0x00080008u, 0x00040004u }, 1u,  90u, 127u, 0u,  31u,  32u,  1u,  1u, 372u, 2032u, 2032u, 2032u, 0u, 0u, 0u, 0u, 0u, 400u, 0u },   /* FX181 Half; FX182 V 31/32; FX184: H 90/127 ⇒ 720×372 (VRAM vzdy 720/radek, 660 = smyk [M FX183]) */
+    { 1637u, 1024u, { 0x00680018u, 0x0034000Cu, 0x000C000Cu, 0x00080008u, 0x00040004u }, 1u,  45u,  62u, 0u,  31u,  32u,  1u,  1u, 372u, 2032u, 2032u, 2032u, 0u, 0u, 0u, 0u, 0u, 400u, 0u, 24u },   /* HALF3: DEV sl. 0..17 bez chromy (zeleny pruh vlevo) [M FX183-185, FX142/FX160] => LCD orez 24|1984|24, /2*45/62 => 720x372 [E emu_lcd_half_orez 0 assertu]; FX181 Half; FX182 V 31/32; FX184: H 90/127 ⇒ 720×372 (VRAM vzdy 720/radek, 660 = smyk [M FX183]) */
     /* FX185 O4 (memory research_2026_10_16_o4_skladani/PLAN.md §2): = 1636 (sirka 1632, wp 3264, LCD 3264, H ÷4·15/17, V ÷1·2/3, platno 10/17) + vyska h 1280 ⇒ develop 1632 × 1264
      * = L pulka (DEV 0..607) + okraj 2 × 24 + R pulka (DEV 656..1263) pod sebou; at 2 = a1 cte oba bloky v 1 snimku, kopie R vpravo nahoru; LCD V = O4_H (608), ne h − 16.
      * [E] SSLT / EEKO cmd2..kick2 / LCD 0 assertu (h 1248..1344); pyramida v nativnich slotech 73–81 %; vystup 7,88 MB v DEVA/DEVB (rezerva 646 kB). */
@@ -10176,7 +10176,7 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX178 a1 pod menu %d, diag haky %d", &crop_menu_run ? crop_menu_run : -1, (int)LVFIX_DIAG);
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | FX181 Half sada 1637 %d", x5w_find(1637u) ? 1 : 0);
+    r += snprintf(b + r, n - r, " | FX181 Half sada 1637 %d orez LCD %d", x5w_find(1637u) ? 1 : 0, x5w_find(1637u) ? (int)x5w_find(1637u)->cx : -1);   /* HALF3 */
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX183 Half dump %d | FX184 Half LCD 720x372", (int)h1d_on);
     if (r > n - 1) r = n - 1;
