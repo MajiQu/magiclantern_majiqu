@@ -461,21 +461,22 @@ static const x5rc_t x5rc_tab[] = {
     { 1639u, 2560u, 1072u,  362u,  126u, 2560u,  356u, 1u,   9u,  16u, 0u,  27u,  32u, 300u },   /* 2.5K 2.39: RAW 504..3063 × 444..1511, zaznam 504..3063 × 442..1513 [E 0 assertu, 720×300] */
     { 1635u, 2560u, 1090u,  172u,  122u, 1280u,  364u, 0u,   9u,  16u, 0u,  27u,  32u, 307u },   /* 2.5K 2.35: RAW 504..3063 × 432..1523, zaznam 504..3063 × 432..1521 [E 0 assertu, 720×307] */
     { 1639u, 2560u, 1090u,  362u,  122u, 2560u,  364u, 1u,   9u,  16u, 0u,  27u,  32u, 307u },   /* 2.5K 2.35: RAW 504..3063 × 432..1523, zaznam 504..3063 × 432..1521 [E 0 assertu, 720×307] */
-    /* HALF5 (user 07.11. FX538: Half ve vsech pomerech stejny tvar a +12 % siroky): Half = stred 1984 RAW sl. (HALF3 x0 24, ÷2·45/62 = 720) × 1984/pomer zaznamu RAW r.
-     * (DEV r. d ↔ RAW 402 + 3d; y0 = (384 − ch)/2 = stred zaznamu, i s OB50 — a1 r0 267 − ap), V frakce ZVETSENI 3·720/1984 = 135/124 = ctvercovy pixel (jako K5/K9 V4 [M FX266]).
-     * Half = pevny vyrez stredu ⇒ 3.3K/3K/2.8K/2.5K tehoz pomeru stejne. /ml_5d/analysis_half_pomer/emu_half_pomer.py: 0 assertu, 720, out = floor(ch·135/124), kalibrace 5/5 = kamera. */
-    { 1637u, 3264u, 1836u,   24u,    6u, 1984u,  372u, 1u,  45u,  62u, 0u, 135u, 124u, 405u },   /* HALF5 3.3K 16:9: RAW 790..2773 × 420..1535, zaznam 152..3415 × 60..1895 [E 0 assertu, 720×405] */
-    { 1637u, 3264u, 1366u,   24u,   53u, 1984u,  278u, 1u,  45u,  62u, 0u, 135u, 124u, 302u },   /* HALF5 3.3K 2.39: RAW 790..2773 × 561..1394, zaznam 152..3415 × 294..1659 [E 0 assertu, 720×302] */
-    { 1637u, 3264u, 1388u,   24u,   51u, 1984u,  282u, 1u,  45u,  62u, 0u, 135u, 124u, 307u },   /* HALF5 3.3K 2.35: RAW 790..2773 × 555..1400, zaznam 152..3415 × 284..1671 [E 0 assertu, 720×307] */
-    { 1637u, 3072u, 1728u,   24u,    6u, 1984u,  372u, 1u,  45u,  62u, 0u, 135u, 124u, 405u },   /* HALF5 3K 16:9: RAW 790..2773 × 420..1535, zaznam 248..3319 × 114..1841 [E 0 assertu, 720×405] */
-    { 1637u, 3072u, 1286u,   24u,   53u, 1984u,  278u, 1u,  45u,  62u, 0u, 135u, 124u, 302u },   /* HALF5 3K 2.39: RAW 790..2773 × 561..1394, zaznam 248..3319 × 334..1619 [E 0 assertu, 720×302] */
-    { 1637u, 3072u, 1308u,   24u,   51u, 1984u,  282u, 1u,  45u,  62u, 0u, 135u, 124u, 307u },   /* HALF5 3K 2.35: RAW 790..2773 × 555..1400, zaznam 248..3319 × 324..1631 [E 0 assertu, 720×307] */
-    { 1637u, 2880u, 1620u,   24u,    6u, 1984u,  372u, 1u,  45u,  62u, 0u, 135u, 124u, 405u },   /* HALF5 2.8K 16:9: RAW 790..2773 × 420..1535, zaznam 344..3223 × 168..1787 [E 0 assertu, 720×405] */
-    { 1637u, 2880u, 1206u,   24u,   53u, 1984u,  278u, 1u,  45u,  62u, 0u, 135u, 124u, 302u },   /* HALF5 2.8K 2.39: RAW 790..2773 × 561..1394, zaznam 344..3223 × 374..1579 [E 0 assertu, 720×302] */
-    { 1637u, 2880u, 1226u,   24u,   51u, 1984u,  282u, 1u,  45u,  62u, 0u, 135u, 124u, 307u },   /* HALF5 2.8K 2.35: RAW 790..2773 × 555..1400, zaznam 344..3223 × 364..1589 [E 0 assertu, 720×307] */
-    { 1637u, 2560u, 1440u,   24u,    6u, 1984u,  372u, 1u,  45u,  62u, 0u, 135u, 124u, 405u },   /* HALF5 2.5K 16:9: RAW 790..2773 × 420..1535, zaznam 504..3063 × 258..1697 [E 0 assertu, 720×405] */
-    { 1637u, 2560u, 1072u,   24u,   53u, 1984u,  278u, 1u,  45u,  62u, 0u, 135u, 124u, 302u },   /* HALF5 2.5K 2.39: RAW 790..2773 × 561..1394, zaznam 504..3063 × 442..1513 [E 0 assertu, 720×302] */
-    { 1637u, 2560u, 1090u,   24u,   51u, 1984u,  282u, 1u,  45u,  62u, 0u, 135u, 124u, 307u },   /* HALF5 2.5K 2.35: RAW 790..2773 × 555..1400, zaznam 504..3063 × 432..1521 [E 0 assertu, 720×307] */
+    /* HALF5b (user 07.11. po FX539: „nechci umele delat letterbox“): Half = POCTIVY vyrez stredu — 1984 RAW sl. (HALF3 x0 24, ÷2·45/62 = 720; sirku omezuje develop ~2048 px,
+     * DEAD END 30) × cely vyrez 1152 RAW r. (DEV 0..383 = RAW 402..1553), ctvercovy pixel V 135/124 [M FX539: registry = predikce, bez zamrzu] ⇒ 720×418.
+     * Orez jen kde zaznam skutecne konci uvnitr vyrezu (2.5K 2.39 / 2.35: 1072 / 1090 r. < 1152) ⇒ 720×387 / 720×394. HALF5 (FX539) orezaval i zaznamenane radky
+     * (3.3K 2.39 zaznam 294..1659, Half ukazoval jen 561..1394) = umely letterbox ❌. /ml_5d/analysis_half_pomer/emu_half_pravy.py: 0 assertu, 720, out = floor(ch·135/124). */
+    { 1637u, 3264u, 1836u,   24u,    0u, 1984u,  384u, 1u,  45u,  62u, 0u, 135u, 124u, 418u },   /* HALF5b 3.3K 16:9: cely vyrez Half RAW 790..2773 x 402..1553 (zaznam vetsi) [E emu_half_pravy 0 assertu, 720x418] */
+    { 1637u, 3264u, 1366u,   24u,    0u, 1984u,  384u, 1u,  45u,  62u, 0u, 135u, 124u, 418u },   /* HALF5b 3.3K 2.39: cely vyrez Half RAW 790..2773 x 402..1553 (zaznam vetsi) [E emu_half_pravy 0 assertu, 720x418] */
+    { 1637u, 3264u, 1388u,   24u,    0u, 1984u,  384u, 1u,  45u,  62u, 0u, 135u, 124u, 418u },   /* HALF5b 3.3K 2.35: cely vyrez Half RAW 790..2773 x 402..1553 (zaznam vetsi) [E emu_half_pravy 0 assertu, 720x418] */
+    { 1637u, 3072u, 1728u,   24u,    0u, 1984u,  384u, 1u,  45u,  62u, 0u, 135u, 124u, 418u },   /* HALF5b 3K 16:9: cely vyrez Half RAW 790..2773 x 402..1553 (zaznam vetsi) [E emu_half_pravy 0 assertu, 720x418] */
+    { 1637u, 3072u, 1286u,   24u,    0u, 1984u,  384u, 1u,  45u,  62u, 0u, 135u, 124u, 418u },   /* HALF5b 3K 2.39: cely vyrez Half RAW 790..2773 x 402..1553 (zaznam vetsi) [E emu_half_pravy 0 assertu, 720x418] */
+    { 1637u, 3072u, 1308u,   24u,    0u, 1984u,  384u, 1u,  45u,  62u, 0u, 135u, 124u, 418u },   /* HALF5b 3K 2.35: cely vyrez Half RAW 790..2773 x 402..1553 (zaznam vetsi) [E emu_half_pravy 0 assertu, 720x418] */
+    { 1637u, 2880u, 1620u,   24u,    0u, 1984u,  384u, 1u,  45u,  62u, 0u, 135u, 124u, 418u },   /* HALF5b 2.8K 16:9: cely vyrez Half RAW 790..2773 x 402..1553 (zaznam vetsi) [E emu_half_pravy 0 assertu, 720x418] */
+    { 1637u, 2880u, 1206u,   24u,    0u, 1984u,  384u, 1u,  45u,  62u, 0u, 135u, 124u, 418u },   /* HALF5b 2.8K 2.39: cely vyrez Half RAW 790..2773 x 402..1553 (zaznam vetsi) [E emu_half_pravy 0 assertu, 720x418] */
+    { 1637u, 2880u, 1226u,   24u,    0u, 1984u,  384u, 1u,  45u,  62u, 0u, 135u, 124u, 418u },   /* HALF5b 2.8K 2.35: cely vyrez Half RAW 790..2773 x 402..1553 (zaznam vetsi) [E emu_half_pravy 0 assertu, 720x418] */
+    { 1637u, 2560u, 1440u,   24u,    0u, 1984u,  384u, 1u,  45u,  62u, 0u, 135u, 124u, 418u },   /* HALF5b 2.5K 16:9: cely vyrez Half RAW 790..2773 x 402..1553 (zaznam vetsi) [E emu_half_pravy 0 assertu, 720x418] */
+    { 1637u, 2560u, 1072u,   24u,   14u, 1984u,  356u, 1u,  45u,  62u, 0u, 135u, 124u, 387u },   /* HALF5b 2.5K 2.39: zaznam konci uvnitr vyrezu ⇒ skutecny okraj, RAW 790..2773 x 444..1511 [E emu_half_pravy 0 assertu, 720x387] */
+    { 1637u, 2560u, 1090u,   24u,   10u, 1984u,  362u, 1u,  45u,  62u, 0u, 135u, 124u, 394u },   /* HALF5b 2.5K 2.35: zaznam konci uvnitr vyrezu ⇒ skutecny okraj, RAW 790..2773 x 432..1517 [E emu_half_pravy 0 assertu, 720x394] */
     { 1641u, 1920u, 1080u,   58u,   44u, 1920u, 1080u, 1u,   3u,   4u, 1u,   3u,   4u, 405u },   /* 2K 16:9: RAW 824..2743 × 438..1517, zaznam 824..2743 × 438..1517 [E 0 assertu, 720×405] */
     /* CZ1 3.5K (CENTER_Z, sada 1795, DEV 1792×576 ↔ RAW 152 + 2c, 60 + 3r [O r0 −75]; analysis_35k/emu_lcd_35k_crop.py): H ÷2·9/11, V 27/44 = 3·720/3520 (ctvercovy pixel) */
     /* CZ11: crop_rec cte ve 3.5K Fast/Full 1730 r. (crop_cz_cut 60) ⇒ max zaznam 1670 r. ⇒ zaznam 2.39 r. 158..1629, 2.35 r. 146..1643 ⇒ y0 43 → 33, 39 → 29 [E emu 0 assertu, 720×300/305] */
@@ -10193,7 +10194,7 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     r += snprintf(b + r, n - r, " | FX181 Half sada 1637 %d orez LCD %d", x5w_find(1637u) ? 1 : 0, x5w_find(1637u) ? (int)x5w_find(1637u)->cx : -1);   /* HALF3 */
     if (r > n - 1) r = n - 1;
     {   const x5rc_t *q169 = x5rc_find(1637u, (3264u << 16) | 1836u), *q239 = x5rc_find(1637u, (3264u << 16) | 1366u), *q235 = x5rc_find(1637u, (3264u << 16) | 1388u);   /* HALF5 */
-        r += snprintf(b + r, n - r, " | FX183 Half dump %d | HALF5 Half pomer zaznamu x5rc 16:9 %d 2.39 %d 2.35 %d (V 135/124)", (int)h1d_on, q169 ? (int)q169->out : -1, q239 ? (int)q239->out : -1, q235 ? (int)q235->out : -1); }
+        r += snprintf(b + r, n - r, " | FX183 Half dump %d | HALF5b Half vyska LCD 3.3K 16:9 %d 2.39 %d 2.35 %d (V 135/124, cely vyrez)", (int)h1d_on, q169 ? (int)q169->out : -1, q239 ? (int)q239->out : -1, q235 ? (int)q235->out : -1); }
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX185 O4 sada 1639 %d ABAB %d rd %d dump %d PH0 %d", x5w_find(1639u) ? 1 : 0, (int)o4_ab, (int)o4_rd, (int)o4_dump, (int)ph0_on);
     r += snprintf(b + r, n - r, " | FX239 K5 sada 1643 %d (Preview Full REC, krok RD %d, blok %d r., x5rc %d) LCD V varianta %d (0 kod 9 x2, 1 frakce x2, 2/3 bez kodu 9 V 1:1, 4 V frakce zvetseni krok*720/cw) | Full REC: REC s nahledem podle rozpoctu komprese (FX249 konec RD + T_c ≤ r5_ttlmax) | FX311 K9 sada 1649 %d (krok RD %d, blok %d r., x5rc %d) crop_k9 %d | 2K32 2K 3:2 x5rc K5 %d (LCD 720x480)", x5w_find(1643u) ? 1 : 0, (int)o4p_of(1643u)->st, (int)o4p_of(1643u)->h, (int)(x5rc_find(1643u, (3264u << 16) | 1836u) ? 1 : 0), (int)k5_lcdv,
