@@ -3987,7 +3987,8 @@ static void cm_t2_mlv(int on)
     else if (cm_play_ovr == 2) { cm_pick(cm_raw_res, 4, "1920"); if (CM_T2FR && cm_fr_req()->dev) cm_33_ar(cm_fr_req()); else cm_pick(cm_raw_ar, 12, "3:2"); }   /* HFR60: T2 radek s kratsim ctenim */
     else { cm_pick(cm_raw_res, 11, "5796"); cm_pick(cm_raw_ar, 10, "16:9"); }   /* 1x3 2.46 / 16:9 = cm_mlv_set cm_ar 0 / 3 */
 }
-void crop_t2_restore(void) { cm_play_fr = -1; cm_t2_mlv(0); }   /* T2v16: lvtest pri preruseni testu (weak); HFR60: + radek T2 */
+static int cm_t2_fr0 = -1;   /* T2v19: Preview usera (cm_fr) pred 1. A_PREV lvtest; vraci crop_t2_restore */
+void crop_t2_restore(void) { cm_play_fr = -1; cm_t2_mlv(0); if (cm_t2_fr0 >= 0) { cm_fr = cm_t2_fr0; cm_t2_fr0 = -1; cm_sync(); } }   /* T2v16: lvtest pri preruseni testu (weak); HFR60: + radek T2; T2v19: + Preview */
 void crop_mood_t2fr(int id) { cm_play_fr = (id >= 0 && cm_fr_row(id) == 0 && id != 0) ? -1 : id; }   /* HFR60 (weak, lvtest A_FR): radek Frame rate pro dalsi prepis 3x3 T2 (id cm_frt; neznamy ⇒ -1) */
 /* 1x po nacteni mlv_lite: najit jeho polozky v Movie (stejny seznam jako Crop mood) */
 static void cm_raw_find(void)
@@ -4399,6 +4400,12 @@ static MENU_UPDATE_FUNC(cm_fps_update)
 static int cm_ui_bits = 0;
 void crop_mood_bitset(int cfg) { if ((unsigned)cfg < 5u) { bitdepth_cfg = cfg; cm_sync(); } }   /* PVS8: lvtest Preview sweep — referencni 14 b klip mezi variantami (jako menu Bit depth, plati od dalsiho REC) */
 int crop_mood_bitget(void) { return bitdepth_cfg; }
+void crop_mood_prevset(int fr)   /* T2v19 (weak, lvtest A_PREV): Preview 3.3K/3K/2.8K/2.5K jako menu Full / Half / Centre (cm_fr 3 / 2 / 4); sada od dalsiho restartu LV (cm_x5_pend) */
+{
+    if (fr != 2 && fr != 3 && fr != 4) return;
+    if (cm_t2_fr0 < 0) cm_t2_fr0 = cm_fr;
+    cm_fr = fr; cm_sync();
+}
 static const int cm_b_ui2cfg[5] = { 0, 4, 3, 2, 1 };   /* FX200: menu 14/12/10/9/8 bit ↔ bitdepth_cfg 0 14, 1 8, 2 9, 3 10, 4 12 (mapovani je samo sobe inverzni) */
 static MENU_SELECT_FUNC(cm_bits_select)   /* FX200: drive ML menil bitdepth_cfg primo (pickbox 0..4 cisly) */
 {
