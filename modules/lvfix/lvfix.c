@@ -10854,8 +10854,10 @@ static const char *const intro_names2[] = { "Trammell Hudson  scrax  Miyake  pra
                                             "ArcziPL  Alessandro Profiti  Andreas Kotes" };
 static volatile int intro_ph = 0; static volatile uint32_t intro_t0 = 0, intro_t2 = 0;
 static volatile uint32_t intro_hd_t = 0;   /* FX523: prvni cas, kdy je cesta Evf = HDMI (hp_pdm 3) */
+static volatile int pm_cand = 0, pm_on = 0, pm_key = 0, pm_drawn = 0, pm_cl = 0;   /* PM1: alternativni 2. faze intra (den v roce), viz pm_step */
 static int intro_done(uint32_t now)
 {
+    if (pm_on) return pm_key;   /* PM1: konec intra az klavesou */
     if ((int32_t)(now - intro_t0) < INTRO_MIN_MS) return 0;
     /* FX523 (FX522 [M]: INTRO 3,3–6,3 s, cesta HDMI az 6,0 s (HPD 3,8 s) ⇒ monitor se teprve synchronizuje, user „Special thanks se neukazuje“): na externim vystupu
      * drzet do 2,5 s po ustaleni cesty HDMI, strop 10 s od startu intra; LCD beze zmeny (lvfix_out_lcd 1 nebo neurcito ⇒ hotovo) */
@@ -10878,6 +10880,92 @@ static void bs_text(uint32_t now)
     ld_dots(FONT(FONT_MED, COLOR_YELLOW, COLOR_BLACK), LD_X(FONT(FONT_MED, COLOR_YELLOW, COLOR_BLACK), "Loading"), INTRO_LD_Y, "Loading", now);   /* PX5 */
 }
 int bmp_is_on(void); uint8_t bmp_getpixel(int x, int y);
+/* PM1 (07.11.2026): alternativni 2. faze intra v den PM_MON/PM_DAY (RTC kamery) — obrazek 720x480 z ML/data (8bit indexy, maskovane po slovech xorshift32),
+ * paleta pm_pal ve formatu 0x03YYUUVV (jako PB tabulka jadra: Y 0..235, U/V se znamenkem; 0 a 2 cerna = okraje a COLOR_BLACK). Kresli se pres skryty buffer
+ * jako bs_draw, paleta jako bs_palette jadra (navrat = boot_screen_end). Intro konci az libovolnou klavesou (lvfix_keypress jen priznak, pravidlo 4).
+ * Jen s LV; po 1. udalosti vypinace nic (bs_task smycku ukonci). Soubor chybi ⇒ normalni Special thanks. Cteni po 8 kB do fio_malloc (zadna velka alokace). */
+#define PM_MON  0
+#define PM_DAY  27
+#define PM_FILE "ML/data/ff8m.lut"
+static const uint32_t pm_pal[256] = {
+    0x03000000, 0x03ea0000, 0x03000000, 0x03e20000, 0x03d002fd, 0x03c301fe, 0x03bbff00, 0x03b3fb05,
+    0x03b200ff, 0x03acfe02, 0x03a8f907, 0x03a5fb04, 0x03a2f809, 0x03a0f806, 0x03a2fe01, 0x039efb04,
+    0x039cfa05, 0x039bfa05, 0x039af809, 0x0398f807, 0x0397f906, 0x0396fc02, 0x0395f805, 0x0392f909,
+    0x0391f905, 0x038df90a, 0x0389f90c, 0x038ffb03, 0x038e01ff, 0x038bfb03, 0x0388fc04, 0x0386fb07,
+    0x0384f808, 0x0382fd02, 0x0380f80c, 0x037df909, 0x037dfa05, 0x0378fa09, 0x037a0100, 0x0378fb04,
+    0x0374fc05, 0x0372f80c, 0x036ffa09, 0x036ffb05, 0x036cfb07, 0x036af80d, 0x0368fa0a, 0x0364f60f,
+    0x036e01fe, 0x0368fd03, 0x0366fb05, 0x0364ff01, 0x0364fc08, 0x0362f70a, 0x0361fc04, 0x035fff00,
+    0x035ffa0b, 0x035ef60d, 0x035dfc06, 0x035bf907, 0x035b01ff, 0x035801fe, 0x0359fd02, 0x035802fc,
+    0x0359f610, 0x0358f80d, 0x0358f80c, 0x0358fb09, 0x0356f80b, 0x0353f80c, 0x0356ff01, 0x0355fb04,
+    0x0352fc07, 0x0351f809, 0x035601ff, 0x035501fe, 0x035201ff, 0x0353fe00, 0x0351ff01, 0x034fff01,
+    0x034e0000, 0x034ffc04, 0x034efd01, 0x0350f70e, 0x034cf611, 0x034df90b, 0x0349f70e, 0x034cfc07,
+    0x034af80a, 0x0346f80c, 0x034dfd03, 0x034afd04, 0x0349fc04, 0x0347fc07, 0x0345f80a, 0x0342f80b,
+    0x034d00ff, 0x034aff00, 0x0348fd03, 0x03470000, 0x0347fd03, 0x0347fc04, 0x0346fc04, 0x0346fc04,
+    0x0346ff01, 0x0345fd04, 0x0344fe01, 0x0345fc04, 0x0343fd02, 0x0344fc04, 0x0343fc04, 0x0343fe01,
+    0x0343ff00, 0x0342fd05, 0x0341fd03, 0x0340fe02, 0x033efe03, 0x0340fb07, 0x033ffc04, 0x033efc04,
+    0x033ffe02, 0x033efd02, 0x033efe01, 0x033dffff, 0x033ff70e, 0x033df90b, 0x033cfa09, 0x033cfc04,
+    0x033bfd06, 0x0339fa08, 0x033cff01, 0x033bfd03, 0x033bfd03, 0x033afd03, 0x033afc04, 0x0339fc04,
+    0x0337fc05, 0x033afe01, 0x0338ff01, 0x0338fd03, 0x03370001, 0x0336ff02, 0x0338fc02, 0x0336fc04,
+    0x0335fd02, 0x0337f811, 0x0334f90b, 0x0335fb07, 0x0330f90c, 0x0335fc04, 0x0334fd05, 0x0333fb06,
+    0x032ffa0a, 0x0334fe02, 0x0334fd02, 0x0333fd03, 0x0332fc04, 0x0331fd04, 0x0330fb05, 0x032efb07,
+    0x032afa0a, 0x0332ff00, 0x0330fe03, 0x0330ff01, 0x0330fe02, 0x032ffe03, 0x032ffd04, 0x032efe01,
+    0x032eff02, 0x032efe03, 0x032dfd04, 0x032cfe01, 0x032cfe04, 0x032cfe02, 0x032cfd04, 0x032aff01,
+    0x032bfd04, 0x0329fe06, 0x032afe03, 0x0328fe03, 0x0329fb06, 0x0328fb07, 0x0327fd05, 0x0328ff02,
+    0x0328fe02, 0x0327ff02, 0x0327fd03, 0x0326fe03, 0x0326fd04, 0x0325ff00, 0x0327f90d, 0x0324fb09,
+    0x0325fd05, 0x0322fa08, 0x0324fe04, 0x0322fc05, 0x0323fe04, 0x0322fd04, 0x0321fd05, 0x0323fe02,
+    0x0321fd03, 0x0320fd04, 0x0322ff01, 0x0320ff02, 0x031fff02, 0x0320fd02, 0x031ffd04, 0x031efe02,
+    0x031ffb09, 0x031dfd05, 0x031dfd04, 0x031cfc05, 0x031dff01, 0x031cfe02, 0x031bfe04, 0x031bfb08,
+    0x031afd05, 0x0319fd04, 0x0316fb09, 0x031c00fe, 0x031aff01, 0x0319ff01, 0x031800ff, 0x0317fe04,
+    0x0316ff01, 0x0316fe03, 0x0316fd05, 0x0314ff01, 0x0314ff03, 0x0313ff01, 0x0314fc05, 0x03110000,
+    0x0311fd06, 0x0310ff02, 0x030efc07, 0x030fff01, 0x030eff01, 0x030cfe03, 0x030d0000, 0x030b02ff,
+    0x030aff01, 0x0309fd06, 0x0307fe04, 0x0306ff02, 0x03040100, 0x03010001, 0x03ea0000, 0x03000000,
+    0x035aea69, 0x0350ed5e, 0x0344f150, 0x0337f33f, 0x032af72f, 0x031dfa1f, 0x03000000, 0x03000000
+};
+static const short pm_px[4][2] = { { 40, 40 }, { 680, 40 }, { 40, 440 }, { 680, 440 } };
+static uint8_t pm_chk[4]; static int pm_tries = 0;
+static void pm_pal_set(void)
+{
+    if ((LCD_Palette[0] & 0xF0000000) != 0xC0000000) return;   /* tabulka Canonu jeste neni naplnena (jako bs_palette) */
+    for (int c = 0; c < 0x100; c++) { EngDrvOut(LCD_Palette[3 * c], pm_pal[c]); EngDrvOut(LCD_Palette[3 * c + 0x300], pm_pal[c]); }
+}
+static int pm_draw(void)
+{
+    if (fx_pwr_ev || gui_menu_shown() || FATAL_UP || ++pm_tries > 20) return 0;
+    FILE *f = FIO_OpenFile(PM_FILE, O_RDONLY | O_SYNC); if (!f) return 0;
+    uint8_t *b = fio_malloc(8192); if (!b) { FIO_CloseFile(f); return 0; }
+    int ok = 1; uint32_t r = 0x24092005u;
+    BMP_LOCK(
+        bmp_draw_to_idle(1); bs_fill(COLOR_BLACK);
+        uint8_t *const v = bmp_vram();
+        for (int off = 0; v && off < 720 * 480; off += 8192) {
+            const int n = MIN(8192, 720 * 480 - off);
+            if (FIO_ReadFile(f, b, n) != n) { ok = 0; break; }
+            uint32_t *const w = (uint32_t *)b;
+            for (int i = 0; i < n / 4; i++) { r ^= r << 13; r ^= r >> 17; r ^= r << 5; w[i] ^= r; }
+            for (int i = 0, q = off; i < n; i++, q++) v[(q / 720) * BMPPITCH + q % 720] = b[i];
+        }
+        if (!v) ok = 0;
+        if (ok) { pm_pal_set(); bmp_idle_copy(1, bs_hd()); }
+        bmp_draw_to_idle(0);
+    )
+    fio_free(b); FIO_CloseFile(f);
+    if (ok) for (int k = 0; k < 4; k++) pm_chk[k] = bmp_getpixel(pm_px[k][0], pm_px[k][1]);
+    return ok;
+}
+static void pm_step(void)   /* bs_task po 25 ms, jen pm_on */
+{
+    if (gui_menu_shown()) return;
+    if (!bmp_is_on()) bmp_on();
+    if (pm_key || bs_closing) {   /* po klavese cista cerna (COLOR_BLACK je cerna v obou paletach) ⇒ zadny problik pri navratu palety */
+        if (!pm_cl) { pm_cl = 1; BMP_LOCK( bmp_draw_to_idle(1); bs_fill(COLOR_BLACK); bmp_idle_copy(1, bs_hd()); bmp_draw_to_idle(0); ) }
+        return;
+    }
+    int bad = !pm_drawn;
+    for (int k = 0; k < 4 && !bad; k++) if (bmp_getpixel(pm_px[k][0], pm_px[k][1]) != pm_chk[k]) bad = 1;
+    if (bad) { if (pm_draw()) pm_drawn = 1; else if (!pm_drawn || pm_tries > 20) pm_on = 0; return; }   /* soubor chybi / opakovane selhani ⇒ normalni intro */
+    const uint32_t v0 = (uint32_t)shamem_read(LCD_Palette[0]);
+    if (v0 && v0 != pm_pal[0]) pm_pal_set();   /* Canon paletu prepsal */
+}
 static volatile uint32_t bs_redraw_n = 0, bs_bmpon_n = 0;
 static uint32_t bs_pal0 = 0;   /* KIB: paleta indexu 0 pri nacteni modulu (radek KIB v BOOTFIX) */
 static volatile uint32_t bp_init_end = 0;   /* KIB: konec lvfix initu (ms) */
@@ -10922,6 +11010,12 @@ static void bs_task(void *unused)   /* PL43: hlidac kazdych 25 ms — BMP vrstva
     while (bs_active && bs_on) {
         uint32_t now = (uint32_t)get_ms_clock();
         BP_LOOP(now);
+        if (pm_on) {   /* PM1 */
+            if (fx_pwr_ev) break;   /* po vypinaci nic */
+            pm_step();
+            if (pm_on) { msleep(25); continue; }
+            lt = 0;   /* PM1 neprobehl ⇒ normalni 2. faze */
+        }
         if (gui_menu_shown()) { msleep(50); continue; }
         if (!bmp_is_on()) { be_add(8); bmp_on(); bs_bmpon_n++; }
         boot_screen_keep();   /* KIB: Canon prepsal paletu ⇒ znovu kryci cerna (citac boot_screen_reiso) */
@@ -10929,7 +11023,7 @@ static void bs_task(void *unused)   /* PL43: hlidac kazdych 25 ms — BMP vrstva
         if (!bad && bs_hd() && (bmp_getpixel(-100, 240) != COLOR_BLACK || bmp_getpixel(820, 240) != COLOR_BLACK)) bad = 1;   /* HF3: HDMI zjisten pozdeji / okraje prepsane */
         {   static int pl = -1, pp = -1; int l = lv ? 1 : 0, ps = LV_PAUSED ? 1 : 0; if (l != pl) { be_add(l ? 9 : 10); pl = l; } if (ps != pp) { if (pp >= 0) be_add(ps ? 11 : 12); pp = ps; } }
         if (bs_closing) { static int cl = 0; if (!cl) { cl = 1; BMP_LOCK( bmp_draw_to_idle(1); bs_fill(COLOR_BLACK); bmp_idle_copy(1, bs_hd()); bmp_draw_to_idle(0); ) } msleep(25); continue; }   /* PL49: cista cerna bez textu */
-        if (!intro_ph && (int32_t)(now - intro_t0) >= INTRO_THANKS_MS) { intro_ph = 1; intro_t2 = now; lt = 0; BP_SNAP(0, intro_t0, now); }   /* INTRO: 2. faze ⇒ cele prekreslit */
+        if (!intro_ph && (int32_t)(now - intro_t0) >= INTRO_THANKS_MS) { intro_ph = 1; intro_t2 = now; lt = 0; BP_SNAP(0, intro_t0, now); if (pm_cand && lv && !fx_pwr_ev) pm_on = 1; }   /* INTRO: 2. faze ⇒ cele prekreslit */
         if (bad || !lt) { if (bad) be_add(7); BP_STEP(0, bs_draw(now)); lt = now; if (bad) bs_redraw_n++; }   /* PL48: jen kdyz je potreba (ne kazdych 500 ms) */
         else {   /* jen text (spinner) */
             BP_STEP(1, ld_dots(FONT(FONT_MED, COLOR_YELLOW, COLOR_BLACK), LD_X(FONT(FONT_MED, COLOR_YELLOW, COLOR_BLACK), "Loading"), INTRO_LD_Y, "Loading", now));   /* PX5 */
@@ -10979,7 +11073,7 @@ static void bootscr_step(uint32_t now)
     if (!bs_on) { bs_active = 0; return; }
     if (bs_closing) { if (now - bs_close_t >= 150u) bs_end(); return; }
     if (!bs_t0) bs_t0 = now ? now : 1u;
-    if (now - bs_t0 > 15000u) { bs_regs_log("STROP 15 s"); bs_end(); return; }   /* PL42: kresleni ve vlastni uloze bs_task (reinit blokuje rl_task ~1 s) */
+    if (now - bs_t0 > 15000u && !(pm_on && !pm_key)) { bs_regs_log("STROP 15 s"); bs_end(); return; }   /* PM1: bez stropu do klavesy */   /* PL42: kresleni ve vlastni uloze bs_task (reinit blokuje rl_task ~1 s) */
     if (!lv && (is_play_mode() || now - bs_t0 > 2500u)) { bs_end(); return; }   /* foto bez LV / prehravani Canon: neblokovat */
     if (!lv || LV_PAUSED || RECORDING || gui_menu_shown()) { bs_lv0 = 0; bs_ok_s = 0; return; }
     if (!bs_lv0) { bs_lv0 = now ? now : 1u; return; }
@@ -15106,6 +15200,7 @@ static unsigned int lvfix_keypress_raw(unsigned int raw)
 }
 static unsigned int lvfix_keypress(unsigned int key)   /* PL83 zamek „Saving“ + CL2 hlidac REC; klavesy prehravace resi lvplay (je za lvfix) */
 {
+    if (pm_on && !pm_key && key) { pm_key = 1; return 0; }   /* PM1: libovolna klavesa ukonci intro (jen priznak) */
     if (ab1a_on && ab1a_armed && key) ab1a_user = 1;   /* AB1A: jakakoli klavesa po zacatku okna zrusi serii (klavesa jde dal beze zmeny) */
     if (ps.on || (ps.ui_lock && key)) return 1;   /* sezeni / obrazovka Loading prehravace: klavesy patri lvplay */
     if (key == MODULE_KEY_PRESS_HALFSHUTTER && !RECORDING && !gui_menu_shown() && (bs_active || lvfix_a1cover || lb_ph || pr_state || fb_by_bounce || a1t_zb || FATAL_UP)) { lvfix_hs_blk++; return 0; }   /* RC5 */
@@ -16535,7 +16630,8 @@ static unsigned int cam_dump_init(void)
     c1_sem = create_named_semaphore("lvfix_c1", 0);     /* C1 */   /* R0: PREPARING / STOPPED */
     lvfix_hold = (lvfix_cfg && lvfix_bootdly) ? 1 : 0;   /* PL35 */
     bs_pal0 = (uint32_t)shamem_read(LCD_Palette[0]);   /* KIB: paleta indexu 0 pri nacteni (kryci cerna = izolace jadra drzi) */
-    if (bs_on) { intro_t0 = (uint32_t)get_ms_clock() | 1u; bs_active = 1; be_install();
+    if (bs_on) { { struct tm t; LoadCalendarFromRTC(&t); pm_cand = t.tm_mon == PM_MON && t.tm_mday == PM_DAY; }   /* PM1 */
+        intro_t0 = (uint32_t)get_ms_clock() | 1u; bs_active = 1; be_install();
         /* KIB: obrazovku od startu kresli jadro (boot_screen.h; bez hlasky „Config“, paleta kryje zivy obraz) ⇒ jen prevzit;
          * vlastni cerny podklad jen kdyz jadro obrazovku nezobrazilo */
         if (boot_screen_active()) boot_screen_claim(); else bs_fill(COLOR_BLACK);   /* HF3 */
