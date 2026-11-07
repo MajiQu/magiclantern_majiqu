@@ -3413,7 +3413,7 @@ static struct menu_entry lvplay_menu[] = {
         { .name = "Gallery", .select = pl_gal_sel_menu, .update = pl_menu_upd, .help = "Opens the clip gallery (previews). Also: zoom button during playback." },
         { .name = "PLAY button", .priv = &pl_playbtn, .max = 1, .choices = CHOICES("Canon playback", "MLV player"), .help = "In 1x3 or 1080p LiveView the PLAY button starts the MLV player.", .help2 = "Other modes always use Canon playback." },
         { .name = "HDMI output", .priv = &pl_hdmi, .max = 1, .choices = CHOICES("LCD only", "ON"), .help = "ON: MLV player also on an HDMI 1080 monitor (1x3, 3x3 and 1x1 clips).",
-          .help2 = "1x3 needs Prefs > External monitor > HDMI preview = Same as LCD or Fill width. 1x1 needs 1x1 Full on HDMI." },   /* PH1; PH5 texty */
+          .help2 = "1x3 needs Display > External monitor > HDMI preview = Same as LCD or Fill width. 1x1 needs 1x1 Full on HDMI." },   /* PH1; PH5 texty */
         { .name = "Clip",     .select = pl_sel_sel, .update = pl_sel_upd, .help = "Clips on CF, newest first. +SD = card spanning (.M00 on SD)." },
         { .name = "Speed", .priv = &pl_rt, .max = 1, .choices = CHOICES("all frames", "real time"), .help = "Real time: skips frames the decoder cannot keep up with. All frames: slower, every frame." },
         { .name = "Mute",   .priv = &pl_mute, .max = 1, .choices = CHOICES("OFF", "ON"), .help = "Mutes the player until you unmute it (kept after power off).", .help2 = "During playback: the Creative photo button (above RATE). HFR clips: real time / slow motion." },   /* HFR2 */

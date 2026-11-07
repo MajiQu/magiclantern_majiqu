@@ -1650,11 +1650,9 @@ static inline void crop_0815c(void)   /* FX469 L4: jednou za hak (engio_write_ho
     if (OUTPUT_10BIT) lz_out(0xc0f0815c, 0x5);
     if (OUTPUT_12BIT) lz_out(0xc0f0815c, 0x6);
 }
-/* PUSH1 (29.10.2026, memory project_pruhy_10_12b_jen_nahled_za_REC): svislé pruhy 10/12 b jsou JEN v živém náhledu za REC (RAW čistý, přehrávač čistý).
- * Push C0F42744 (×2^n po kanálech) zesiluje zbytek korekčních stupňů živé cesty; menu Crop mood → „Preview boost“ ho sníží o N EV (jas náhledu −N EV, pruhy ~÷2^N).
- * Záznam beze změny: RAW odbočka C0F37014 = 0x10 je PŘED digitálním ziskem a pushem, na 5D3 push nečte nic jiného (raw.c větev !is_5D3). Výchozí 0 = Auto = dosavadní chování. */
-static CONFIG_INT("crop.pushdec", cm_pdec, 0);
-int crop_mood_pushdec(void) { return cm_pdec; }   /* export (weak) pro KONFIG lvfix */
+/* PUSH1 (29.10.) „Preview boost“ (snížení pushe C0F42744 za REC v 10/12 b) ODSTRANĚN 07.11. (FX534, user „potřebujeme ještě?“): pruhy 10/12 b opraveny
+ * příčinou — Hivshd H Flat + zdvih černé (HLAVNI_POZNATEK_pruhy_nahled_10_12b_Flat 30.10.); nižší push je jen ztmavoval [M FX403]. Push = plný (dřív Auto). */
+int crop_mood_pushdec(void) { return 0; }   /* export (weak) pro KONFIG lvfix (PUSH1 vždy 0) */
 /* H2 (02.11.2026, memory research_2026_11_02_hdmi2): Crop mood → HDMI preview — 0 Native (= H1: na HDMI nativni Canon nahled, lvfix pasivni),
  * 1 Same as LCD (TEST: 1x3 FIRE i na HDMI, radky te2 HDMI pripravi lvfix; 1x1 dal Centre). lvfix volbu prevezme, az neni nic pripraveno
  * (po zapnuti fotaku / zmene Crop mood mimo 1x3) — HDMI radky vznikaji jen spolu s pripravou FIRE.
@@ -1663,7 +1661,7 @@ int crop_mood_pushdec(void) { return cm_pdec; }   /* export (weak) pro KONFIG lv
  * prepise radek (1,0) v bezpecnem poradi, EEKO ho vezme pri bounce po zavreni menu). */
 static CONFIG_INT("crop.hdmi2", cm_hdmi2, 2);   /* FX524: vychozi Fill width (dosud 0 Native ⇒ na ciste instalaci 1x3 na HDMI nedesqueezovane; research_2026_11_07_hdmi_rest K1) */
 int crop_mood_hdmi2(void) { return cm_hdmi2; }   /* export (weak) pro lvfix */
-static inline uint32_t push_dec(int base) { int v = base - cm_pdec; return 0x01010101u * (uint32_t)(v < 0 ? 0 : v); }
+static inline uint32_t push_dec(int base) { return 0x01010101u * (uint32_t)base; }   /* plný push po kanálech (PUSH1 Auto) */
 static inline uint32_t reg_override_bits(uint32_t reg, uint32_t old_val)
 {
 
@@ -4524,9 +4522,6 @@ static struct menu_entry cm_menu[] =
             { .name = "Bit depth",    .priv = &cm_ui_bits, .max = 4, .select = cm_bits_select, .update = cm_bits_update, .icon_type = IT_DICE,   /* FX200: seznam 14/12/10/9/8 */
               .choices = CHOICES("14 bit", "12 bit", "10 bit", "9 bit", "8 bit"),
               .help = "Applied while recording." },   /* CM6; LEG1; LEG2: stare menu Bitdepth odstraneno */
-            { .name = "Preview boost", .priv = &cm_pdec, .max = 3, .icon_type = IT_DICE, .choices = CHOICES("Auto", "-1 EV", "-2 EV", "-3 EV"),   /* PUSH1 */
-              .help = "10/12 bit recording: live preview gain while recording. Lower = fewer vertical stripes, darker preview.",
-              .help2 = "Preview only, the recorded RAW is not affected. Auto = full gain (default)." },
             { .name = "Dual ISO",     .priv = &cm_ui_diso, .max = 3, .select = cm_diso_select, .update = cm_diso_update, .icon_type = IT_DICE,   /* FX201: jedna polozka */
               .choices = CHOICES("OFF", "Clean preview", "Always dual", "Stock"),
               .help = "Dual ISO (alternate ISO every 2 rows). Clean preview: one ISO in LiveView, dual only while recording.",
@@ -4596,12 +4591,15 @@ static MENU_SELECT_FUNC(cm_style_select)   /* MENU1: Crop mood ⇄ Original (koh
     cm_sync();   /* ⇒ cm_legacy_sync ⇒ cm_menu_vis + nulování skrytých pák */
     cm_mlv_set();
 }
-static struct menu_entry cm_prefs_menu[] =   /* MENU1 + user 07.11.: nastavení externího monitoru do Prefs (platí v Crop mood i Original) */
+static struct menu_entry cm_prefs_menu[] =   /* MENU1: přepínač menu Movie (Crop mood / Original) */
 {
     { .name = "Movie menu", .priv = &cm_legacy, .max = 1, .choices = CHOICES("Crop mood", "Original"), .select = cm_style_select, .icon_type = IT_DICE,
       .help = "Crop mood: the recording menu of this build. Original: the original crop_rec menus (Presets, Bitdepth, Ratio).",
       .help2 = "Only one of them is shown. Original turns Crop mood OFF; back to Crop mood restores its last mode." },
-    { .name = "External monitor", .select = menu_open_submenu, .help = "HDMI monitor settings.",
+};
+static struct menu_entry cm_disp_menu[] =   /* user 07.11.: External monitor do Display (vedle ML „Force HDMI-VGA“), platí v Crop mood i Original */
+{
+    { .name = "External monitor", .select = menu_open_submenu, .help = "HDMI monitor settings.", .submenu_width = 710,   /* šířka jako Crop mood (výchozí 600 = užší) */
       .children = (struct menu_entry[]) {
             { .name = "HDMI preview", .priv = &cm_hdmi2, .max = 2, .choices = CHOICES("Native", "Same as LCD", "Fill width"), .icon_type = IT_DICE,   /* H2; HV2 05.11.: TEST pryc (FX489 zivy 2.46 i 16:9, REC [M]); HV4: Fill width */
               .help = "External HDMI monitor. Native: Canon preview (1x3 not desqueezed), recording OK.",
@@ -6025,7 +6023,7 @@ static unsigned int crop_rec_init()
     menu_add("Movie", shutter_range_menu, COUNT(shutter_range_menu));
     menu_add("Movie", bitdepth_menu, COUNT(bitdepth_menu));
     menu_add("Movie", ratios_menu, COUNT(ratios_menu));
-    if (is_5D3) { cm_vis_sync(); cm_lists(); menu_add("Movie", cm_menu, COUNT(cm_menu)); cm_move_to_top(); menu_add("Prefs", cm_prefs_menu, COUNT(cm_prefs_menu)); }
+    if (is_5D3) { cm_vis_sync(); cm_lists(); menu_add("Movie", cm_menu, COUNT(cm_menu)); cm_move_to_top(); menu_add("Prefs", cm_prefs_menu, COUNT(cm_prefs_menu)); menu_add("Display", cm_disp_menu, COUNT(cm_disp_menu)); }
     cm_menu_vis();   /* MENU1 */   /* CM4; FX200: seznamy Resolution / Aspect ratio pred 1. vykreslenim */
     lvinfo_add_items (info_items, COUNT(info_items));
     mlv_rec_register_cbr(DIS_EV_PREPARING | DIS_EV_STOPPED, crop_diso_rec_cbr, 0);   /* DIS1: zaznam od PREPARING (bez mlv_lite = ret_0) */
@@ -6055,7 +6053,6 @@ MODULE_CONFIG(cm_fps)
 MODULE_CONFIG(cm_25p)   /* P25 */
 MODULE_CONFIG(cm_hfr)   /* HFR1 */
 MODULE_CONFIG(cm_legacy)   /* LEG1 */
-MODULE_CONFIG(cm_pdec)   /* PUSH1 */
 MODULE_CONFIG(cm_hdmi2)   /* H2 */
 MODULE_CONFIG(cm_bits)
 MODULE_CONFIG(cm_p11)
