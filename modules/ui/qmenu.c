@@ -227,14 +227,17 @@ static int qm_covered(void)   /* cizi obrazovka drzi BMP ⇒ nekreslit, nemazat 
 }
 /* HQ1 (user 05.11. FX499 na HDMI: „RATE je posunuty na puvodni hranici, neni uplne na strane, zasahuje o par px do horniho pole“): s HF1 (os ML pres
  * celou HDMI: BMP −120..840 × −30..510) kreslit od leveho kraje os pres celou sirku os a pod horni listu ML (HDMI −24..8 BMP); LCD beze zmeny (0, 720). */
-extern WEAK_FUNC(ret_0) int kib_hdmi_full_on(void);   /* jadro KIB HF1 (starsi jadro = 0 ⇒ LCD geometrie) */
-static int qm_hd(void) { return kib_hdmi_full_on() && os.x_ex > 720 && os.x0 < 0; }
-static int qm_ox(void) { return qm_hd() ? os.x0 : 0; }
-static int qm_w(void)  { return qm_hd() ? os.x_ex : 720; }
+/* FX529 (user 07.11.: „RATE je ve vsech modech u strany?“): HQ1 bral geometrii jen s HF1 (obraz pres celou sirku = 1x3 / 3x3); v 1x1 se zoomem je HF1 vyp
+ * a os = obraz 1620 px (−45..765) [M FX524–527 GD1] ⇒ qm_hd 0 ⇒ RATE v geometrii LCD = na monitoru od x 240, spodek y 1020 (ne u kraje).
+ * Na HDMI 1080 je BMP 960×540 vzdy cela obrazovka ⇒ RATE od leveho kraje BMP pres celou sirku a vysku ve VSECH rezimech
+ * (v 1x3 / 3x3 totez co driv os s HF1: −120,−30 960×540 [M]); LCD (hdmi_code < 5) beze zmeny 0..720 × 0..480. */
+static int qm_hd(void) { return hdmi_code >= 5; }
+static int qm_ox(void) { return qm_hd() ? BMP_W_MINUS : 0; }
+static int qm_w(void)  { return qm_hd() ? BMP_TOTAL_WIDTH : 720; }
 static int qm_y0(void)
 {
-    if (get_global_draw()) { const int t = get_ml_topbar_pos(); if (t >= (qm_hd() ? os.y0 : 0) && t < 40) return t + 34; }
-    return qm_hd() ? os.y0 + 2 : 2;   /* QM4: horni pruh y 2–36 (3.3K 16:9 obraz od y 40) */
+    if (get_global_draw()) { const int t = get_ml_topbar_pos(); if (t >= (qm_hd() ? BMP_H_MINUS : 0) && t < 40) return t + 34; }
+    return qm_hd() ? BMP_H_MINUS + 2 : 2;   /* QM4: horni pruh y 2–36 (3.3K 16:9 obraz od y 40) */
 }
 static int qm_api(void) { return &crop_qm_count && &crop_qm_name && &crop_qm_get && &crop_qm_set && &crop_qm_mode && &crop_qm_modrow && &crop_qm_fps && &crop_qm_fpscur && &crop_qm_set2 && &crop_qm_dims; }
 static int qm_mn(void) { return qm_api() ? crop_qm_count() : 0; }
@@ -546,7 +549,7 @@ static int qm_row(int x0, int y0, int rh)
  * (get_ml_bottombar_pos, vychozi layout ≈ y 446, lens.c 362–390; lvinfo se prekresluje periodicky ⇒ jinak by se praly). */
 static int qm_yb(int hb)
 {
-    int yb = (qm_hd() ? os.y0 + os.y_ex : 480) - hb;   /* HQ1: na HDMI spodni okraj os (510) */
+    int yb = (qm_hd() ? BMP_H_PLUS : 480) - hb;   /* HQ1/FX529: na HDMI spodni okraj BMP (510) */
     if (get_global_draw()) { const int b = get_ml_bottombar_pos(); if (b > 240 && b < yb + hb) yb = b - hb - 2; }
     return yb;
 }
