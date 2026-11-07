@@ -14752,7 +14752,9 @@ static int rr_busy(uint32_t now)
  * „busy“, REC nejde zastavit ⇒ baterka; log nevznikne. Kresli JEN ve stavu zaseknuti (periodicke kresleni za REC = ASSERT, PL61):
  *   A start: klavesa zaznamu mimo REC a po 4 s RECORDING stale 0      B snimky: RECORDING, ale 2 s zadny STOP list (sw_n stoji)
  *   C stop:  klavesa za REC a po 6 s RECORDING stale 1
- * User displej vyfoti. Radky: stav GUI/zamku, citace snimku a zasahu lvfix do startu klipu, ch4/develop, zamek SD + pojistka FIO. */
+ * User displej vyfoti. Radky: stav GUI/zamku, citace snimku a zasahu lvfix do startu klipu, ch4/develop, zamek SD + pojistka FIO.
+ * U13 (07.11.): text „HANG“ jen s debug kitem (lvfix_dbgkit) — prod nic nekresli; stavovy automat (hm_kt/hm_ks = okno pojistky
+ * FIO v fio_ok) bezi dal vzdy. Do souboru hm_step nikdy nepsal. */
 static volatile uint32_t hm_ks = 0, hm_sw0 = 0, hm_sw_t = 0, hm_sw_last = 0, hm_n = 0;
 static void hm_key(unsigned int key)   /* z lvfix_keypress, az za zamkem „Saving“ (spolknuty stisk se nepocita) */
 {
@@ -14772,7 +14774,7 @@ static void hm_step(uint32_t now)
     else if (hm_ks && RECORDING && now - hm_ks >= 6000u) { why = "C stop"; since = hm_ks; }
     if (RECORDING && hm_kt) hm_kt = 0;               /* start probehl */
     if (!RECORDING && hm_ks) hm_ks = 0;              /* stop probehl */
-    if (!why || now - drawn < 500u) return;
+    if (!why || !lvfix_dbgkit || now - drawn < 500u) return;   /* U13: bez debug kitu nic nekreslit */
     drawn = now; hm_n++;
     uint32_t dev = MEM(0x39960u + 4u), s50 = 0xFFu, s4c = 0xFFu;   /* SD: reference_SD_cteni_zamceny_priznak_sdReadBlk */
     if (dev >= 0x1000u && dev < 0x20000000u) { s50 = MEM(dev + 0x50u); s4c = MEM(dev + 0x4Cu); }
