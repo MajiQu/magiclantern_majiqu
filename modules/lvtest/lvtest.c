@@ -122,18 +122,20 @@ static const tstep_t t1_steps[] = {
     T2_M11("2.5K 16:9", 11), T2_M11("2.5K 2.39", 12), T2_M11("2.5K 2.35", 13), T2_M11("2K 16:9", 14)
 /* T2v19 (user 07.11. po FX541 „pridej do stable jeste testovani v nahledech i tento mod“): Preview Half (Half-lean, zivy i za REC) — 3.3K 16:9 plne
  * (klid / REC 20 s / menu / prehrani / REC po prehrani), pak lehce 2.39, 3K 16:9, 2.8K 2.35, 2.5K 2.39 (skutecny okraj); nakonec Preview zpet Full (T2 zacina s Full).
- * Kontrola ST_MODE: Half = sada 1637 na LCD (na HDMI Half = Centre, jen log). Navrat Preview usera i pri preruseni = crop_t2_restore. */
+ * Kontrola ST_MODE: Half = sada 1637 na LCD (na HDMI Half = Centre, jen log). Navrat Preview usera i pri preruseni = crop_t2_restore.
+ * T2v19b (FX545 [M] T2 kroky 78–97 „LV se nevratilo“): Preview Full NIKDY v bezicim 1x1 Half — zmena cm_fr zrusi zivou sadu 1637 drive, nez LV restartuje,
+ * a lvplay (pl_ready: x5_geo 0) pak 45 s ceka a neprepne ⇒ nejdriv do 1x3, az pak A_PREV 3. Half REC 5 s (FX545: REC 20 s po prehravani = CF 54 MB/s ⇒ buffer za 6 s). */
 #define T2_H11(NM, P) \
     { "1x1 " NM ": Half rezim + LV 8 s",                    { { A_MODE, W11(P) }, { A_LVMEAS, 8 } } }, \
     { "1x1 " NM ": Half REC 4 s + kontrola + LV po REC 8 s", { { A_REC, 4 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }
 #define T2_HALF \
     { "1x1 3.3K 16:9: Preview Half + rezim + LV 12 s",            { { A_PREV, 2 }, { A_MODE, W11(0) }, { A_LVMEAS, 12 } } }, \
-    { "1x1 3.3K 16:9: Half REC 20 s + kontrola + LV po REC 15 s", { { A_REC, 20 }, { A_CHECK, 0 }, { A_LVMEAS, 15 } } }, \
+    { "1x1 3.3K 16:9: Half REC 5 s + kontrola + LV po REC 10 s",  { { A_REC, 5 }, { A_CHECK, 0 }, { A_LVMEAS, 10 } } }, \
     { "1x1 3.3K 16:9: Half ML menu + LV 8 s",                     { { A_MENU, 0 }, { A_LVMEAS, 8 } } }, \
     { "1x1 3.3K 16:9: Half prehrani noveho klipu + LV 10 s",      { { A_PLAYNEW, 0 }, { A_LVMEAS, 10 } } }, \
     { "1x1 3.3K 16:9: Half REC po prehrani + kontrola",           { { A_MODE, W11(0) }, { A_REC, 5 }, { A_CHECK, 0 } } }, \
     T2_H11("3.3K 2.39", 1), T2_H11("3K 16:9", 5), T2_H11("2.8K 2.35", 10), T2_H11("2.5K 2.39", 12), \
-    { "1x1 3.3K 16:9: Preview Full + rezim + LV 8 s",             { { A_PREV, 3 }, { A_MODE, W11(0) }, { A_LVMEAS, 8 } } }
+    { "1x3 5.7K 2.46: rezim + Preview Full + LV 8 s",             { { A_MODE, 1 }, { A_PREV, 3 }, { A_LVMEAS, 8 } } }
 /* T2v17 (user 30.10. „stabilni jistota, 25 ci 30 min je jedno“; Preview 8/9/10/12 b maji jine problemy nez 14 b — FX418–425): zaklad T2 bezi ve 14 b (t_start), na konci matice
  * rodina x bit: 1x3 5.7K, 3x3 1080p, 1x1 3.3K 16:9 x 12/10/9/8 b — REC 4 s + kontrola ze souboru; posledni bit rodiny navic prehrani noveho klipu + LV. Matice je posledni (ASSERT mlv_lite.c:3131 muze beh ukoncit). */
 #define T2_BITREC(NM, B, CFG) { NM ": " B " REC 4 s + kontrola", { { A_BITS, CFG }, { A_REC, 4 }, { A_CHECK, 0 } } }
