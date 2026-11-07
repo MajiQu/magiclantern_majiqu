@@ -4760,6 +4760,8 @@ static volatile uint32_t fz_half = 0;   /* CL10: 1 = stoji horni cast (r. < 1318
 /* MOD57: module_get_symbol na 5D3 NEJDE (CONFIG_TCC_UNLOAD ⇒ module_state NULL, MOD56 skip_fn 0) ⇒ slaby import pri linkovani
  * (moduly se linkuji naraz; tak silent.c importuje mlv_fill_* z mlv_lite). Bez mlv_lite zustane ret_0 ⇒ nic. */
 extern WEAK_FUNC(ret_0) void mlv_rec_skip_frames(uint32_t count);
+extern volatile int __attribute__((weak)) crop_sio_fast, crop_sio_arm;   /* K2: crop_rec SIO/engio haky za REC bez prace navic (R2 §3) */
+extern volatile uint32_t __attribute__((weak)) crop_sio_nrec;
 extern WEAK_FUNC(ret_0) uint32_t * crop_rec_sio_stats(void);   /* PL72: mereni CM7 (ADTG/CMOS hooky v okne) */
 static uint32_t sio0[12], sio1[12], sio_ok = 0;
 extern WEAK_FUNC(ret_0) uint32_t mlv_rec_register_cbr(uint32_t event, void *cbr, void *ctx);   /* PL68 */
@@ -9529,9 +9531,10 @@ static void rl_write(uint32_t t0)
         t[e] = '\n'; rl_app(t, e + 1u);
     }
     {   /* PL72: ADTG/CMOS hooky crop_rec (CM7) — rozdil za logovane snimky */
-        char q[200]; uint32_t d[12], nf = fr_n ? fr_n : 1u; for (int k = 0; k < 12; k++) d[k] = sio1[k] - sio0[k];
-        int m = snprintf(q, sizeof(q), "\n=== SIO (PL72/CM7) ok %d ver %d snimku %d | ADTG volani/sn %d slov/sn %d shodnych %d zmenenych %d us/sn %d | CMOS volani/sn %d slov/sn %d shodnych %d zmenenych %d us/sn %d | 1. zmena klic %x ===\n",
-            (int)sio_ok, (int)sio1[11], (int)nf, (int)(d[0] / nf), (int)(d[1] / nf), (int)d[2], (int)d[3], (int)(d[4] / nf), (int)(d[5] / nf), (int)(d[6] / nf), (int)d[7], (int)d[8], (int)(d[9] / nf), (unsigned)sio1[10]);
+        char q[300]; uint32_t d[12], nf = fr_n ? fr_n : 1u; for (int k = 0; k < 12; k++) d[k] = sio1[k] - sio0[k];   /* K2: 200 ⇒ 300 (konec radku se useknul) */
+        int m = snprintf(q, sizeof(q), "\n=== SIO (PL72/CM7) ok %d ver %d snimku %d | ADTG volani/sn %d slov/sn %d shodnych %d zmenenych %d us/sn %d | CMOS volani/sn %d slov/sn %d shodnych %d zmenenych %d us/sn %d | 1. zmena klic %x | K2 arm %d REC c. %d ===\n",
+            (int)sio_ok, (int)sio1[11], (int)nf, (int)(d[0] / nf), (int)(d[1] / nf), (int)d[2], (int)d[3], (int)(d[4] / nf), (int)(d[5] / nf), (int)(d[6] / nf), (int)d[7], (int)d[8], (int)(d[9] / nf), (unsigned)sio1[10],
+            &crop_sio_arm ? crop_sio_arm : -1, &crop_sio_nrec ? (int)crop_sio_nrec : -1);
         rl_app(q, m);
     }
     {   /* PL71: START KLIPU */
@@ -10263,6 +10266,8 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
         if (r > n - 1) r = n - 1;
         r += snprintf(b + r, n - r, " %d:%d,%d,%d,%d %d·%d/%d %d·%d/%d=%d", i, (int)c->x0, (int)c->y0, (int)c->w, (int)c->h, (int)c->hdec, (int)c->hn, (int)c->hd, (int)c->vdec, (int)c->vn, (int)c->vd, (int)te2_lcd_h(&lm_1x3_24, i));
     }
+    if (r > n - 1) r = n - 1;
+    r += snprintf(b + r, n - r, " | K2 SIO za REC bez prace navic %d (crop_rec crop_sio_fast)", &crop_sio_fast ? crop_sio_fast : -1);
     if (r > n - 1) r = n - 1;
     return r + kg_text(b + r, n - r);
 }
