@@ -4301,7 +4301,11 @@ static void cm_ov_draw(int full)
             bmp_printf(f1, 360 - bmp_string_width(f1, cm_ov_title) / 2, 170, "%s", cm_ov_title);   /* PX1 */
             bmp_printf(f1, 360 - bmp_string_width(f1, m) / 2, 215, "%s", m);
             bmp_printf(f2, 360 - bmp_string_width(f2, "Applying...") / 2, 275, "%s", t);
-            if (fit) bmp_zoom_hdmi_fit(bmp_vram(), bmp_vram_idle(), COLOR_BLACK);   /* FX511: x9/8 = HDMI 150..1770 x 0..1080, boky cerne */
+            if (fit) { bmp_zoom_hdmi_fit(bmp_vram_real(), bmp_vram_idle(), COLOR_BLACK); bmp_idle_copy(0, 1); }   /* FX511: x9/8 = HDMI 150..1770 x 0..1080, boky cerne.
+                                       * FX525 (user FX524: „Applying jen u 3x3, bez textu Applying, sikma cara zleva“): uvnitr bmp_draw_to_idle(1) je bmp_vram() = IDLE
+                                       * ⇒ FX511–524 zvetsoval idle sam do sebe (radky pod ~y 240 ctou uz prepsane radky: radek Applying zmizel, rezim rozmazany do sikmych
+                                       * car [E research_2026_11_07_fx524/sim_ov_inplace.py]) a zobrazeny buffer nedostal nic (videt jen kdyz HDMI ukazalo idle).
+                                       * Ted idle → real, pak real → idle: v obou bufferech tentyz zvetseny prekryv (HDMI obcas ukazuje idle — FX520/521 [M]). */
             else bmp_idle_copy(1, cm_ov_hdmi());   /* HF2: na HDMI cela BMP 960x540 (jinak okno 720x480 ⇒ obraz kolem prekryvu) */
             bmp_draw_to_idle(0);
         )

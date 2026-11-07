@@ -308,6 +308,11 @@ static int ph_sw(int f, const char *s) { const int w = bmp_string_width(f, s); r
 #define bmp_string_width(f, s)        ph_sw((f), (s))
 #define bmp_printf(f, x, y, ...)      (bmp_printf)((f), ph_x(x), ph_y(y), __VA_ARGS__)
 #define bmp_getpixel(x, y)            (bmp_getpixel)(ph_x(x), ph_y(y))
+/* FX525 (user FX524: „pri zapinani play text pod neni vycentrovany … jeden vic vlevo a druhy vic vpravo“): ld_dots (lvfix_api.h) je inline PRED makry ph_*
+ * ⇒ „Loading“ se kreslil v souradnicich BMP bez prepoctu, texty pod nim (a LD_X) s prepoctem ⇒ na HDMI posun proti sobe (PX4 podtitul o 30 px BMP vlevo,
+ * xs_draw „Loading“ o sirku/8 vpravo). Ted pres ph_x / ph_y jako ostatni kresleni; LCD: ph_* = identita (beze zmeny). */
+static void ph_ld_dots(int f, int x, int y, const char *w, uint32_t now) { ld_dots(f, ph_x(x), ph_y(y), w, now); }
+#define ld_dots(f, x, y, w, now)      ph_ld_dots((f), (x), (y), (w), (now))
 /* PH1 diagnostika (pasivni, jen cteni): zije plátno HDMI behem sezeni? = konec EDMAC0 (C0F04008) se meni (tentyz ukazatel jako lvfix HB1 hv2_live; mrtve plátno
  * FX498 [M] = 1 zmena / 74 tiku). Vzorek v pl_tick (10×/s) jen v sezeni na HDMI; do souhrnu sezeni pri konci. */
 static uint32_t ph_e0 = 0, ph_tk = 0, ph_chg = 0, ph_tk_s = 0, ph_chg_s = 0;   /* _s = jen pri zobrazovani proudu (pl_revealed) */
@@ -2960,8 +2965,9 @@ static void pl_draw(uint32_t now)
             return;
         }
         static uint32_t bf = 0; if (now - bf > 500u) { bf = now; bmp_fill(BG, 0, 0, 720, 480); }   /* PX4: bez prepnuti puvodni vzhled (user) */
-        ld_dots(FONT(FONT_LARGE, FG, BG), 270, 210, "Loading", now);   /* PX5: tecky */
-        if (pl_ph[0]) bmp_printf(FONT(FONT_SMALL, DIM, BG), 270, 250, "%s", pl_pad(pl_ph, 30));   /* vyvoj: faze */
+        const int ldf = FONT(FONT_LARGE, FG, BG), ldx = PH_HD() ? LD_X(ldf, "Loading") : 270;   /* FX525: na HDMI „Loading“ vystredeny, faze pod nim od tehoz okraje (LCD 270 beze zmeny) */
+        ld_dots(ldf, ldx, 210, "Loading", now);   /* PX5: tecky */
+        if (pl_ph[0]) bmp_printf(FONT(FONT_SMALL, DIM, BG), ldx, 250, "%s", pl_pad(pl_ph, 30));   /* vyvoj: faze */
         if (pl_msg_t) bmp_printf(FONT(FONT_MED, COLOR_YELLOW, BG), 20, 420, "%s", pl_pad(pl_msg, 44));
         return;
     }
