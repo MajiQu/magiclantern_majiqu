@@ -2561,6 +2561,7 @@ static inline void x5w_out(uint32_t reg, uint32_t val)
 }
 static void x5_win_write(void)
 {
+    const int c8024 = crop_x5_8024;   /* HL1: IN-A W a okno x z jednoho cteni (lvfix meni crop_x5_8024 ve STOP) */
     int ws = crop_x5_w;   /* FX171 F10: sirka sady pro okno (0 = X5C1) */
     if (ws && crop_f10 && lv_dispsize == 10) { ws = 0; crop_x5_wn10++; }
     {   /* X5T1: okno = P10 = W_dev + 44 sirokeho (Canon x5: 1152 + 44 = 1196 = 299·4), stred sloupec 1784 (W_SET §2) */
@@ -2571,7 +2572,8 @@ static void x5_win_write(void)
         if (ws == 3269) { x2 = 856; x1 = 856 - (1984 + 44) / 4; }   /* X5T8: prava dlazdice oknem (349..856 ·4 px = sloupce 1396..3424) */
         if (ws >= 3270 && ws <= 3273) { x1 = 29; x2 = 29 + (1984 + 44) / 4; }     /* X5T8b: leva dlazdice (lvfix engio hak strida s pravou) */
         if (ws == 1632) { x1 = 14; x2 = 14 + (1632 + 44) / 4; }   /* FX160 (zuzeni_sirky §4): sada 1632 — okno x 56..1732 IN-A px (s G8 = RAW 160..3415, bez G8 = RAW 80..1711) */
-        if (ws == 1637 || ws == 1641) { x1 = 186; x2 = 705; }   /* FX191: 2K (1641) = sirka Half */   /* FX181 Half: stred zaznamu (vystup = okno + 22 px ⇒ sl. 766..2797, 2032 + 44) */
+        if (ws == 1637 || ws == 1641) { x1 = 186; x2 = 705; }
+        if (ws == 1637 && (uint32_t)c8024 == 0x0563021Fu) { x1 = 18; x2 = 537; }   /* HL1 (lvfix HL_W): vstup IN-A od RAW sl. 672 ⇒ okno o 672 px vlevo = tytez RAW sl. 744..2819 */   /* FX191: 2K (1641) = sirka Half */   /* FX181 Half: stred zaznamu (vystup = okno + 22 px ⇒ sl. 766..2797, 2032 + 44) */
         if (ws == 1634 || ws == 1635 || ws == 1636 || ws == 1639 || ws == 1643 || ws == 1649) { x1 = 14; x2 = 14 + (1632 + 44) / 4; }   /* FX237: + K5 1643; FX311: + K9 1649 */
         if (ws == 1795 || ws == 1799 || ws == 1803) { x1 = 13; x2 = 13 + (1792 + 44) / 4; }   /* FX244: + 1803 */   /* CZ3: 1799 (O4) = okno 1795 jako 1639 = 1635 */   /* CZ1 3.5K (CENTER_Z): IN-A 52..1888 = G8 cast 1872 px + 16 ≤ pad 22 (pravidlo 1635: 1732 vs 1712) [research_2026_10_16_35k_nahled §4] */   /* FX185: 1639 (O4) = okno 1636 */   /* FX172: 1636 (a1T) = okno 1635 */   /* FX161: sady vysky = sirka 1632 (okno x jako FX160) */
         /* X5L1t (FX145 [M]: SMO FIFO pri Ws 3280 kazdy snimek; po bounce L0 cista az na posledni ~12 r. = senzor ~1326..1337 ≈ HEAD4 0x538 = 1336 (SetParam);
@@ -2588,9 +2590,9 @@ static void x5_win_write(void)
             x5w_out(0xc0f383d4, ((uint32_t)yh1 << 16) + 0x8000 + x1 + reg_83d4);   /* y1 554, x1 297 (X5C1) */
             x5w_out(0xc0f383dc, ((uint32_t)yh2 << 16) + 0x8000 + x2 + reg_83dc);   /* y2 1346, x2 596 */
     }
-    if (crop_preset == CROP_PRESET_CENTER_Z) x5w_out(0xC0F38024, crop_x5_8024 ? (uint32_t)crop_x5_8024 : 0x056303A7);   /* CZ1: CENTER_Z = nativni IN-A 3744 × 1380 [M M0 06.10.] (vstup = rozteč RAW 6552 B); FX244: O4-lean 1803 W 1920 (lvfix) */
+    if (crop_preset == CROP_PRESET_CENTER_Z) x5w_out(0xC0F38024, c8024 ? (uint32_t)c8024 : 0x056303A7);   /* CZ1: CENTER_Z = nativni IN-A 3744 × 1380 [M M0 06.10.] (vstup = rozteč RAW 6552 B); FX244: O4-lean 1803 W 1920 (lvfix) */
     else
-            x5w_out(0xC0F38024, crop_x5_8024 ? (uint32_t)crop_x5_8024 : (uint32_t)(0x5630357 + reg_8024));   /* FX161: paka B (jen krok a1 testeru) */
+            x5w_out(0xC0F38024, c8024 ? (uint32_t)c8024 : (uint32_t)(0x5630357 + reg_8024));   /* FX161: paka B (jen krok a1 testeru) */
 }
 /* FX242 (lvfix FX241 [M] + HLAVNI_POZNATEK_35k_blikani_slurp_blanking): 3.3K blanking po HEAD3 jen 223 r. (4,39 ms ⇒ proud dalsiho snimku ~3,9 ms po STOP); za REC s nahledem
  * Full REC prijde slurp ML 2,6–5,4 ms ⇒ ch4 zacne uprostred proudu ⇒ posunuty RAW (mozaika), ch4 pri STOP kratky. Jako CZ11 ve 3.5K: v sade 1643 (Full REC) a zaznamu
@@ -4278,8 +4280,7 @@ static MENU_UPDATE_FUNC(cm_fr_update)
         entry->max = 2; entry->choices = cm_prv3; cm_pick2(entry, info, &cm_ui_prv);
         MENU_SET_VALUE("%s", cm_prv3[cm_ui_prv]);
         MENU_SET_HELP("%s", cm_ui_prv == 2 ? "Centre: centre 1:1 (focus check), live while recording - longest clips in 3.3K 16:9."
-                          : cm_ui_prv == 1 ? (CM_P11.w == 3264 && CM_P11.h == 1836 ? "Half: frame centre, full detail (sharp focus). 3.3K 16:9: no preview while recording - longest clips."
-                                                                                     : "Half: frame centre, full detail (sharp focus) - preview stays on while recording.")
+                          : cm_ui_prv == 1 ? "Half: frame centre, full detail (sharp focus) - preview stays on while recording."   /* HL1: i 3.3K 16:9 */
                                            : "Full: whole frame - preview stays on while recording.");
         if (cm_ui_prv == 1 && &lvfix_ext && lvfix_ext) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: Half shows the Centre preview on the monitor.");   /* HALF1: 1637 neni v x5h_tab ⇒ Centre */
     }
