@@ -322,8 +322,7 @@ static int pl_hd_ses = -1;   /* HDMI pri startu sezeni (-1 = mimo sezeni); zmena
  * (sd_watchdog = zapis do ovladace SD pri zamku; pl_step = stavovy automat + pl_rescan CF pri otevreni menu; pl_draw), klavesove CBR,
  * pl_power pri vypinaci (jen promenne). A/B PREPINACE v menu (0 = normal = PB12): tick 1 = nic, 2 = bez sd_watchdog, 3 = bez pl_step+pl_draw;
  * klavesy 1 = CBR hned vraci 1. Prehravac s tick 1/3 nefunguje (test). */
-static CONFIG_INT("lvplay.ko_tick", pl_ko_tick, 0);
-static CONFIG_INT("lvplay.ko_keys", pl_ko_keys, 0);
+static const int pl_ko_tick = 0, pl_ko_keys = 0;
 static CONFIG_INT("lvplay.mute", pl_mute, 0);   /* AU2: ztlumeno tlacitkem nad RATE (Creative photo), drzi do odtlumeni (i po vypnuti) */
 static int pl_snd = 5;   /* AU1: zvuk 0 = VYP, 1..5 hlasitost (5 = Canon pri prehravani WAV, FF139138) */
 static int pl_menu_sel = 0, pl_rt = 1, pl_loop = 0, pl_osd = 0;   /* PU6: vychozi OSD = auto skryti (user) */
@@ -3421,10 +3420,6 @@ static struct menu_entry lvplay_menu[] = {
         { .name = "Loop",   .priv = &pl_loop, .max = 1, .choices = CHOICES("OFF", "ON"), .help = "OFF: stops on the last frame (SET = play again)." },
         { .name = "SD clock",  .priv = &pl_sdclk, .update = pl_dbg_upd, .max = 2, .choices = CHOICES("160 MHz (OC)", "96 MHz playback", "TEST 160 alt"), .help = "Reading .M00 from SD at 160 MHz causes errors (1-3 s recovery each).", .help2 = "96 MHz only during playback, back to 160 MHz for recording." },
         { .name = "CPU usage", .priv = &show_cpu_usage_flag, .update = pl_dbg_upd, .max = 3, .choices = CHOICES("OFF", "Percentage", "Busy tasks (ABS)", "Busy tasks (REL)"), .help = "Same as Debug > Show CPU usage." },
-        { .name = "A/B tick (power-off test)", .priv = &pl_ko_tick, .update = pl_dbg_upd, .max = 3, .choices = CHOICES("normal", "off (nothing)", "no SD watchdog", "no step+draw"),
-          .help = "TEST for the red LED after power off: what lvplay does 10x/s outside playback.", .help2 = "normal = as before. off/no step: the player does not work." },
-        { .name = "A/B keys (power-off test)", .priv = &pl_ko_keys, .update = pl_dbg_upd, .max = 1, .choices = CHOICES("normal", "off"),
-          .help = "TEST for the red LED after power off: lvplay key handlers return at once." },
         { .name = "OSD",      .priv = &pl_osd, .max = 2, .choices = CHOICES("auto hide", "basic", "+ help"), .help = "INFO during playback cycles: basic, + help, auto hide.", .help2 = "Auto hide: bars show on any key or pause, fade after 2.5 s, hide after 4 s." },
         MENU_EOL } },
 };
@@ -3555,8 +3550,6 @@ MODULE_CONFIGS_START()
     MODULE_CONFIG(pl_playbtn)   /* PL15 */
     MODULE_CONFIG(pl_hdmi)      /* PH1 */
     MODULE_CONFIG(pl_mute)      /* AU2 */
-    MODULE_CONFIG(pl_ko_tick)   /* PK1 */
-    MODULE_CONFIG(pl_ko_keys)   /* PK1 */
 MODULE_CONFIGS_END()
 
 MODULE_CBRS_START()
