@@ -13841,6 +13841,7 @@ static const char *r0_rec_no(void)   /* NULL = REC v 1x1 povolen; jinak hlaska (
     if (r0_np && a == 1641u) { if (!mlvl_rec_cf()) return "1x1 REC needs a CF card (RAW video: Preferred card OFF/CF)"; r0_np_now = 1u; return 0; }   /* FX270: 2K bez nahledu */
     if (a != 1635u && a != 1637u && !c35 && !c33 && !(r5_on && R5_SET(a))) return "1x1 REC: use Preview Full, Half or Centre";   /* FX300: + c33 */   /* FX247: Full 1639 ne */   /* FX237: + Full REC 1643 */   /* FX232: + Full 1639 (R5) */
     if (!mlvl_rec_cf()) return "1x1 REC needs a CF card (RAW video: Preferred card OFF/CF)";
+    if (r0_np && a == 1637u && &crop_x5_h169 && crop_x5_h169) { r0_np_now = 1u; return 0; }   /* HALF4 [M FX538]: Half 3.3K 16:9 = REC bez nahledu (HALF2) ⇒ kryt FX276 s textem; bez nej LCD po a1 dolu = nativ x5 pres te2 radky Half (roztazeny, „asintes“ — user) */
     if (R5_SET(a)) {   /* FX249: Full REC (K5 1643 / 3.5K 1803) — REC s nahledem podle rozpoctu komprese, ne podle pomeru (FX239–FX247: jen h·100 ≤ w·45 = 2.39/2.35) */
         const uint32_t rq = (&crop_x5_rec_req && crop_x5_rec_req) ? (uint32_t)crop_x5_rec_req : 0u;
         const uint32_t rw = rq ? (rq >> 16) : (&mlvl_rx && mlvl_rx > 0) ? (uint32_t)mlvl_rx : 0u, rh = rq ? (rq & 0xFFFFu) : (&mlvl_ry && mlvl_ry > 0) ? (uint32_t)mlvl_ry : 0u;
@@ -13898,7 +13899,7 @@ static void r0_rec_cbr(uint32_t ev, void *ctx, void *hdr)   /* MLV_REC_EVENT_PRE
         r0_mode = x5_act() | ((&crop_preset_index ? (uint32_t)crop_preset_index : 99u) << 16);
         r0_was = (a1a_st == A1A_ON || a1a_st == A1A_STOP) ? 1u : 0u;
         const uint32_t np = (r0_rec_no() == 0 && r0_np_now) ? 1u : 0u; if (np) { r0_np_n++; lvfix_tev[LT_NOPRV]++; }   /* FX270: REC bez nahledu */
-        r0_npcur = np ? (x5_act() == 1641u ? 2u : 1u) : 0u;   /* FX276: 1 = K5 bez nahledu (cerna BMP), 2 = 2K */ r0_blk_n = 0; r0_blk_re = 0; r0_hand = 0;
+        r0_npcur = np ? (x5_act() == 1641u ? 2u : x5_act() == 1637u ? 3u : 1u) : 0u;   /* FX276: 1 = K5 bez nahledu (cerna BMP), 2 = 2K; HALF4: 3 = Half 3.3K 16:9 */ r0_blk_n = 0; r0_blk_re = 0; r0_hand = 0;
         const uint32_t keep = (!np && r5_on && a1a_st == A1A_ON && R5_SET(x5a1_wt) && x5_act() == x5a1_wt && (!x5_o4(x5a1_wt) || o4_cur == 1u) && x5a1_on) ? 1u : 0u;   /* FX247: jen Full REC; HALF1: o4_cur jen u O4 (Half nema rezim R1/R2) */
         if (r0_logp) { r0_lost++; r0_lostm = r0_keepm; }   /* FX309 (C F1): souhrn minuleho klipu se jeste nezapsal (rr_busy) a ted se prepise */
         r0_keepm = (np ? 1u : 0u) | (r5_on ? 0u : 2u) | (a1a_st == A1A_ON ? 0u : 4u) | (R5_SET(x5a1_wt) ? 0u : 8u) | (x5_act() == x5a1_wt ? 0u : 16u) | ((!x5_o4(x5a1_wt) || o4_cur == 1u) ? 0u : 32u) | (x5a1_on ? 0u : 64u) | (keep ? 0x100u : 0u);
@@ -14104,8 +14105,8 @@ static void r0_tick(uint32_t now)   /* rl_task 10×/s (a1a_tick) */
             if (bad) { if (bs_hd()) bmp_fill(COLOR_BLACK, BMP_W_MINUS, 32, BMP_TOTAL_WIDTH, 416); else bmp_fill(COLOR_BLACK, 0, 32, 720, 416); if (r0_blk_on) r0_blk_re++;   /* X5H: na HDMI cela sirka */ r0_blk_on = 1u; r0_blk_n++;
                 /* FX300 (user 22.10. „cerno je nepouzitelne“): 1× s krytem rict, co dela nahled za REC — text y 176..227 mimo kontrolni body (y 150 / 240) */
                 const uint32_t fc = FONT(FONT_MED, COLOR_WHITE, COLOR_BLACK) | FONT_ALIGN_CENTER;
-                bmp_printf(fc, 360, 176, r0_npcur == 2u ? "No preview while recording (2K 1:1)" : "No preview while recording (3.3K 16:9 Full)");
-                bmp_printf(fc, 360, 204, r0_npcur == 2u ? "Preview Full: live view while recording" : "Preview Centre: live view while recording"); }
+                bmp_printf(fc, 360, 176, r0_npcur == 2u ? "No preview while recording (2K 1:1)" : r0_npcur == 3u ? "No preview while recording (3.3K 16:9 Half)" : "No preview while recording (3.3K 16:9 Full)");
+                bmp_printf(fc, 360, 204, r0_npcur == 2u ? "Preview Full: live view while recording" : r0_npcur == 3u ? "Preview Full or Centre: live view while recording" : "Preview Centre: live view while recording"); }   /* HALF4 */
         } else if (r0_blk_on && !RECORDING && !r0_hold) {
             const int take = (a1c_on && a1a_en && x5_full(x5_act()) && lv && !LV_PAUSED && !ps.on) ? 1 : 0;   /* FX299: a1c v temze ticku (x5at_tick: a1a_tick → a1c_tick) kryje dal */
             if (take) r0_hand++; else if (!gui_menu_shown()) { if (bs_hd()) bmp_fill(COLOR_EMPTY, BMP_W_MINUS, 32, BMP_TOTAL_WIDTH, 416); else bmp_fill(COLOR_EMPTY, 0, 32, 720, 416); }   /* X5H */
