@@ -3211,6 +3211,8 @@ int lvplay_takes_play(void)
     if (gui_menu_shown()) return 0;
     return pl_req || (pl_playbtn && pl_ready());
 }
+/* FX526 export (crop_rec weak, cm_hp_rearm_tick): prehravac drzi LV — sezeni, pozadavek, Loading, prepnuti / restart sezeni, navrat rezimu (PX5/PX6), zhasnuty displej navratu */
+int lvplay_busy(void) { return pl_on || pl_req || xs_on || pl_xm_active || pl_xm_restore || pl_xm_want || pl_relaunch >= 0 || pl_relaunch_gal || pl_xm_dark; }
 static unsigned int pl_keypress(unsigned int key)
 {
     if (!lf) return 1;   /* bez lvfix nic */

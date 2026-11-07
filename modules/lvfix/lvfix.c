@@ -13793,6 +13793,8 @@ static void gd1_tick(uint32_t now)   /* rl_task (x5at_tick): vzorky 10×/s, 1 ra
     /* KIB HF2 diag: prechod sady (tiky), zdroj obdelniku lvfix, posledni zmeny obdelniku jadra (t:x1..x2,y1..y2 os x0/w z zdroj+16·HF1) */
     n += snprintf(b + n, sizeof(b) - n, " | UI rb_tick %d uif vzorek %d pokus %d zapis %d | linky nalez %d skryto %d bez ucinku %d hid %d",
                   (int)lvfix_ui_hb[0], (int)lvfix_ui_hb[1], (int)lvfix_ui_hb[2], (int)lvfix_ui_hb[3], (int)lvfix_ui_hb[4], (int)lvfix_ui_hb[5], (int)lvfix_ui_hb[6], (int)lvfix_ui_hb[7]);
+    {   extern volatile int crop_hp_rearm __attribute__((weak)); extern int crop_hp_rearm_on(void) __attribute__((weak));   /* FX526 crop_rec: navrat sady 1x1 po overeni HDMI */
+        n += snprintf(b + n, sizeof(b) - n, " | HP1 navrat sady %d paka %d", &crop_hp_rearm ? crop_hp_rearm : -1, &crop_hp_rearm_on ? crop_hp_rearm_on() : -1); }
     n += snprintf(b + n, sizeof(b) - n, " | HF2 prechod %d zdroj %d skryto %d/%d zmen %d:", (int)hf2_tr, (int)hf2_src, (int)hf2_hide, (int)hf2_hide_n, (int)hf2_rn);
     for (uint32_t i = hf2_rn > HF2_RN ? hf2_rn - HF2_RN : 0u; i < hf2_rn && n < (int)sizeof(b) - 64; i++) { const uint32_t q = i % HF2_RN;
         n += snprintf(b + n, sizeof(b) - n, " %d:%d..%d,%d..%d os %d/%d z%d", (int)hf2_rt[q], (int)hf2_r[q][0], (int)hf2_r[q][1], (int)hf2_r[q][2], (int)hf2_r[q][3], (int)hf2_r[q][4], (int)hf2_r[q][5], (int)hf2_r[q][6]); }
@@ -15092,6 +15094,27 @@ static void ab1_step(uint32_t now)
 /* RC5 (user 31.10.): Canon focus box ma byt jako v originale; nema se ukazovat jen pri NASEM overlayi (intro, cerny kryt, zmena rozliseni / restart LV, hlaska) — pak se pere s nasim obrazem.
  * Pulka spouste se v tech stavech nepusti ke Canonu (box se nenakresli); ML menu a REC netknuto (menu box nema, v REC ho original nema). Jen priznak + citac (pravidlo 4). */
 volatile uint32_t lvfix_hs_blk = 0;
+/* CR86 (FX526; user FX524/FX525: Canon „Creative picture“ problikne pri prepinani klipu v prehravaci; memory research_2026_11_07_creative86 §4) — PASIVNI sonda.
+ * Canon dialog GUI 86 jde do BMP jen pres kompozitor pri otevrenem gate MEM(0x32334+0x2C) == 0 a ROM gate nikdy neotevira [R] ⇒ otevira ho ML.
+ * (1) Kazde MLEV_REDRAW (-7) v raw cbr: jadro _redraw_do uz probehlo (handle_tricky_canon_calls PRED moduly) a gate vraci na puvodni hodnotu ⇒ stav po = stav pred.
+ *     L1 = GUI 86 + menu zavrene + enable nepatchnute + gate zavreny (A: _redraw_do docasne otevrel a kreslil 86), L0 = totez s gate otevrenym (B),
+ *     P = 86 a enable patchnuty (Loading xs / Applying cm_ov — chraneno), M = 86 v ML menu, N = jiny GUI rezim; casy poslednich 4 L (ms od zapnuti).
+ * (2) kib_ov_tick: GUI 86 + menu zavrene + gate otevreny (B trvale) ⇒ vzorky, nejdelsi beh, posledni cas.
+ * Radek BOOTFIX „CR86“ pri zmene L1/L0/FBW (strop 30). Jen cteni RAM (pravidlo 4), po vypinaci nic. */
+volatile uint32_t lvfix_cr86[12] = { 0 };   /* 0 L1, 1 L0, 2 P, 3 M, 4 N, 5..8 posledni casy L, 9 FBW vzorku, 10 FBW nejdelsi beh ms, 11 FBW posledni t */
+static uint32_t cr86_li = 0;
+#define CR86_GM() (*(volatile int *)0x26574)   /* 5D3 consts.h CURRENT_GUI_MODE (= lvplay PL_GUIMODE, GL12 [M] 86 po cele sezeni) */
+int canon_gui_front_buffer_disabled(void);
+static unsigned int lvfix_keypress_raw(unsigned int raw)
+{
+    const struct event *e = (const struct event *)raw;
+    if (!e || e->param != -7 || fx_pwr_ev) return 1;   /* jen MLEV_REDRAW (gui-common.h); vse ostatni dal beze zmeny */
+    const int gm = CR86_GM(), mn = gui_menu_shown() ? 1 : 0, pt = MEM((uint32_t)&canon_gui_enable_front_buffer) == 0xE12FFF1Eu, fb = canon_gui_front_buffer_disabled();
+    const int k = gm != 86 ? 4 : pt ? 2 : mn ? 3 : fb ? 0 : 1;
+    lvfix_cr86[k]++;
+    if (k <= 1) lvfix_cr86[5u + (cr86_li++ & 3u)] = (uint32_t)get_ms_clock();
+    return 1;
+}
 static unsigned int lvfix_keypress(unsigned int key)   /* PL83 zamek „Saving“ + CL2 hlidac REC; klavesy prehravace resi lvplay (je za lvfix) */
 {
     if (ab1a_on && ab1a_armed && key) ab1a_user = 1;   /* AB1A: jakakoli klavesa po zacatku okna zrusi serii (klavesa jde dal beze zmeny) */
@@ -15571,6 +15594,24 @@ static void kib_ov_tick(uint32_t now)
         key_n = e1;
     }
     menu_prev = m;
+    /* CR86 (FX526): B trvale = gate otevreny pri GUI 86 mimo menu; radek pri zmene L1/L0/FBW (az po konci behu FBW), strop 30 */
+    {   static uint32_t run_t = 0, cr_l = 0, s1 = 0, s0 = 0, sw = 0;
+        if (lv && CR86_GM() == 86 && !m && !canon_gui_front_buffer_disabled()) {
+            lvfix_cr86[9]++; lvfix_cr86[11] = now;
+            if (!run_t) run_t = now | 1u; else if (now - run_t > lvfix_cr86[10]) lvfix_cr86[10] = now - run_t;
+        } else run_t = 0;
+        if (!run_t && cr_l < 30u && (lvfix_cr86[0] != s1 || lvfix_cr86[1] != s0 || lvfix_cr86[9] != sw)) {
+            extern int kill_canon_gui_mode __attribute__((weak));
+            const int r = snprintf(b, sizeof(b), "t=%d CR86 %s: kcg %d gd %d hdmi %d | L1 %d L0 %d P %d M %d N %d | L t %d %d %d %d | FBW n %d max %d ms posl %d | wb %x %x real %x idle %x\n",
+                                   (int)now, LVFIX_BUILD, &kill_canon_gui_mode ? kill_canon_gui_mode : -1, get_global_draw(), hdmi_code,
+                                   (int)lvfix_cr86[0], (int)lvfix_cr86[1], (int)lvfix_cr86[2], (int)lvfix_cr86[3], (int)lvfix_cr86[4],
+                                   (int)lvfix_cr86[5], (int)lvfix_cr86[6], (int)lvfix_cr86[7], (int)lvfix_cr86[8], (int)lvfix_cr86[9], (int)lvfix_cr86[10], (int)lvfix_cr86[11],
+                                   (unsigned)MEM(0x32334u), (unsigned)MEM(0x32338u), (unsigned)bmp_vram_real(), (unsigned)bmp_vram_idle());
+            FILE *f = fio_append("ML/LOGS/BOOTFIX.TXT");
+            if (f) { FIO_WriteFile(f, b, (size_t)(r < (int)sizeof(b) ? r : (int)sizeof(b) - 1)); FIO_CloseFile(f); cr_l++; }
+            s1 = lvfix_cr86[0]; s0 = lvfix_cr86[1]; sw = lvfix_cr86[9];
+        }
+    }
 }
 /* DBG OSD (08.10., user: vypisy debug na obrazovku) — z rl_task 2×/s v 1x3/nativ LV mimo menu/prehravac/uvodni obrazovku.
  * Zdroj = posledni sekunda osy ht (CL8/FX36/FX37) + hlidace Shrek/latence. Jen BMP text vlevo nahore, zadny zapis na kartu. */
@@ -15747,7 +15788,8 @@ static int h2_line(char *b, int sz, uint32_t now, uint32_t i1, uint32_t j1, uint
     if (n > sz - 1) { n = sz - 1; b[n - 1] = '\n'; }
     return n;
 }
-extern volatile int __attribute__((weak)) crop_hp_defer, crop_hp_centre;   /* HP1: crop_rec — vstup do x5 odlozen (vystup neovereny) / sada → Centre (externi) */
+extern volatile int __attribute__((weak)) crop_hp_defer, crop_hp_centre;
+extern volatile int __attribute__((weak)) crop_hp_rearm; extern int __attribute__((weak)) crop_hp_rearm_on(void);   /* FX526 crop_rec: navrat sady 1x1 po overeni HDMI (citac, paka) */   /* HP1: crop_rec — vstup do x5 odlozen (vystup neovereny) / sada → Centre (externi) */
 static void hp_tick(void)   /* HP1: rl_task 10×/s — HPD vzdy; radek te2 EEKO + OutputType cesty jen v bezicim LV (popis u hp_ext) */
 {
     {   const uint32_t h = MEM(HP_HPD_HDMI), a = MEM(HP_HPD_AV), w = hp_phys();
@@ -15777,11 +15819,11 @@ static void hp_log(uint32_t now)
     if (!f) return;   /* brana zavrena ⇒ znovu priste */
     static char b[400];
     const uint32_t g = MEM(0x240F8u), gv = (g >= 0x1000u && g < 0x20000000u && !(g & 3u)) ? MEM(g + 0x120u) : 0xFFFFFFFFu;   /* GMT pozadovany OutputType — jen log */
-    int n = snprintf(b, sizeof(b), "t=%d HP1 %s vystup %s | mi %d/%d cesta %x (zmen %d) | HPD hdmi %d av %d (jine %d) gmt %x pdm %x/%x | lvfix_ext %x ho_ext %x (prop hdmi %d av %d ML ext %d hdmi_code %d) | crop_rec x5 odlozeno %d Centre %d | lvfix_on %d x5_act %d crop %d lv %d\n",
+    int n = snprintf(b, sizeof(b), "t=%d HP1 %s vystup %s | mi %d/%d cesta %x (zmen %d) | HPD hdmi %d av %d (jine %d) gmt %x pdm %x/%x | lvfix_ext %x ho_ext %x (prop hdmi %d av %d ML ext %d hdmi_code %d) | crop_rec x5 odlozeno %d Centre %d navrat %d (paka %d) | lvfix_on %d x5_act %d crop %d lv %d\n",
                      (int)now, LVFIX_BUILD, hp_ext ? "EXTERNI" : hp_lcd ? "LCD" : hp_hw ? "EXTERNI(HPD)" : "?", (int)((hp_mi >> 16) & 0xFFu), (int)(hp_mi & 0xFFFFu), (unsigned)(hp_mi >> 24), (int)hp_n,
                      (int)MEM(HP_HPD_HDMI), (int)MEM(HP_HPD_AV), (int)hp_bad, (unsigned)gv, (unsigned)MEM(HP_PDM_ZOOM), (unsigned)MEM(HP_PDM_OUT), (unsigned)lvfix_ext, (unsigned)ho_ext,
                      (int)ho_conn, (int)ho_rca, ext_monitor_hdmi, hdmi_code, &crop_hp_defer ? crop_hp_defer : -1, &crop_hp_centre ? crop_hp_centre : -1,
-                     (int)lvfix_on, (int)x5_act(), &crop_preset_index ? crop_preset_index : -1, (int)lv);
+                     &crop_hp_rearm ? crop_hp_rearm : -1, &crop_hp_rearm_on ? crop_hp_rearm_on() : -1, (int)lvfix_on, (int)x5_act(), &crop_preset_index ? crop_preset_index : -1, (int)lv);
     if (n > (int)sizeof(b) - 1) { n = (int)sizeof(b) - 1; b[n - 1] = '\n'; }
     FIO_WriteFile(f, b, (size_t)n); FIO_CloseFile(f);
     hp_logq = 0; nl++;
@@ -16650,6 +16692,7 @@ MODULE_CONFIGS_END()
 /* FX28b: obsluha PROP_TERMINATE_SHUT_REQ v modulu ODSTRANENA — FX28 s ni dioda pri vypnuti i bez orezu */
 MODULE_CBRS_START()
     MODULE_CBR(CBR_DISPLAY_FILTER, swr_filter, 0)
+    MODULE_CBR(CBR_KEYPRESS_RAW, lvfix_keypress_raw, 0)   /* FX526 CR86: PRED CBR_KEYPRESS (MLEV_REDRAW = klavesa 0) */
     MODULE_CBR(CBR_KEYPRESS, lvfix_keypress, 0)   /* PL83 zamek Saving, CL2 */   /* B1420 — SW render capture -> LCD */
 MODULE_CBRS_END()
 

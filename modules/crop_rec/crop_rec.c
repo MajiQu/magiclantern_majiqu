@@ -4822,6 +4822,35 @@ int crop_qm_dims(int i, int k, int *w, int *h, int *sq)
     return f;
 }
 
+/* FX526 (user FX525: „kdyz jsem se vratil z play, musim znovu 2x kos pro aplikovani“): HP1 v pollingu prepne 1x1 na Centre (crop_x5_w 0), kdyz po udalosti
+ * HDMI vystup jeste neni overeny (pojistka pro reinit Canonu, FX518) — po overeni ale sadu nikdo nevrati (vstup do x5 v pollingu jen z x1), az restart
+ * pri zavreni menu. [M FX525 BOOTFIX]: navrat prehravace 3x3 → 1x1 2.39 (t 279,5 s) ⇒ 5 udalosti HDMI 281–291 s, x5_act 1643 (282 s) → 0 (288 s),
+ * vystup znovu overeny 289,7 s, Centre 35 s do „2x kos“ (323 s ⇒ x5 1643). Navrat 1x1 → 1x1 (179 s, jen zoom bounce) bez udalosti ⇒ bez zavady.
+ * Ted: Centre jen kvuli HP1 (volba = sada, aplikovano 0) + overene HDMI se sadou (cm_x5h) 2 s v kuse + nic jineho nebezi (menu, REC, prekryv, prehravac
+ * vc. navratu, zoom 10×) ⇒ tentyz restart jako zavreni menu (cm_lv_apply 0, commit uz s overenym vystupem). Max 3× za 60 s (proti smycce).
+ * Citac crop_hp_rearm (lvfix HP1 / GD1), paka cm_hp_rearm (.data) 0 = jako FX525. */
+static volatile int __attribute__((used, section(".data"))) cm_hp_rearm = 1;
+volatile int crop_hp_rearm = 0;   /* export (lvfix weak): provedenych navratu sady */
+int crop_hp_rearm_on(void) { return cm_hp_rearm; }   /* export (lvfix weak, KONFIG) */
+extern int __attribute__((weak)) lvplay_busy(void);   /* lvplay: sezeni / Loading / prepnuti / navrat prehravace */
+static void cm_hp_rearm_tick(void)
+{
+    static int ok_t = 0, win_t = 0, win_n = 0;
+    const int t = get_ms_clock();
+    const int want = cm_hp_rearm && lv && !LV_PAUSED && !RECORDING && !gui_menu_shown() && is_movie_mode() && !cm_ov_on && !cm_play_ovr && !cm_p5_hold && !crop_zm
+        && (CROP_PRESET_MENU == CROP_PRESET_CENTER_Z || CROP_PRESET_MENU == CROP_PRESET_33K) && lv_dispsize == 5
+        && crop_x5_w_req && !crop_x5_w && &lvfix_ext && (lvfix_ext & 7u) && cm_x5h() && !(&lvplay_busy && lvplay_busy());
+    if (!want) { ok_t = 0; return; }
+    if (!ok_t) { ok_t = t ? t : 1; return; }
+    if (t - ok_t < 2000) return;
+    ok_t = 0;
+    if (t - win_t > 60000) { win_t = t; win_n = 0; }
+    if (win_n >= 3) return;
+    win_n++; crop_hp_rearm++;
+    cm_menu_applied = 0;
+    cm_lv_apply(0);   /* cm_change_pending: cm_x5_pend (sada ≠ aplikovano) ⇒ restart za zhasnutym displejem + cm_x5_commit */
+}
+
 static unsigned int crop_rec_polling_cbr(unsigned int unused)
 {
     /* APO1 (25.10., FX346 [M] zasek vypinani pri Canon Auto power off ve 3.5K): pri vypinani NIC (pravidlo 1) — zadne cm_sync / set_zoom / cm_lv_apply;
@@ -4846,6 +4875,7 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
                        * (Canon OUTPUT_CHANGE reinit pak koherentne: lvfix te2 nativ, x5_act 0); samotny bit 3 (radek te2) az pri dalsim prirozenem reinitu.
                        * FX518 (FX517 [M]: 2K Full → 3.3K 16:9 na HDMI bez restartu LV ⇒ EEKO 70 s se starym platnem, brana 02640870): jen ODMITNUTI (sada na tomto
                        * vystupu nesmi ⇒ Centre). Overene HDMI se sadou X5H (cm_x5h) ⇒ zmena ceka na restart pri zavreni menu (cm_x5_pend ⇒ cm_lv_apply) jako na LCD. */
+    cm_hp_rearm_tick();   /* FX526: Centre jen kvuli neoverenemu vystupu ⇒ po overeni sadu zpet */
     if (cm_exit_ov && gui_menu_shown() && (int)get_ms_clock() - cm_exit_ov > 1000) cm_exit_ov = 0;   /* CM40: menu nezavrel */
     if (!gui_menu_shown() && !cm_exit_ov) cm_menu_applied = 0;   /* menu zavrene (a odchod vyrizen) */
     if (!lv || (!gui_menu_shown() && !RECORDING)) crop_lv_target = crop_preset_index;   /* CM19 (po cm_lv_apply; za REC lvfix nemenit) */
