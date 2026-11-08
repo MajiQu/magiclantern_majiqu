@@ -264,6 +264,15 @@ static uint32_t chk_dup = 0, chk_pfn = 0, chk_psz = 0, chk_ph = 0;
 /* T2v21 (FX557, T2 All 08.11. [M] krok 83: 1 opakovany snimek bez cisla a casu v logu): VIDF timestamp (us od startu klipu, dolnich 32 b) — dt sousednich cisel min/max
  * a u prvnich 2 opakovanych cislo snimku + dt k predchozimu (dvojity vsync ⇒ dt << 1/fps; stara data pri pravidelnem vsyncu ⇒ dt ≈ 1/fps) */
 static uint32_t chk_pts = 0, chk_dtn = 0, chk_dtmin = 0, chk_dtmax = 0, chk_dfn[2], chk_ddt[2];
+/* T2v22 (FX558, Clip scan [M] 08.11.: krok 83 = FALESNY POPLACH — snimek 6 vs 5 v M08-1744 stejna velikost + stejnych 64 B uprostred, cela data
+ * se lisi (0 z 91 bloku, 676 656 z 737 648 slov); ~8 % slov shodnych i u bezneho paru = plocha mista tmave 8 b sceny) ⇒ kandidat ze stredu se potvrdi
+ * 8 okny (cs_win8 v cscan_core.c, PC test): CHYBA jen pri >= 2 neplochych shodnych oknech (8 z 8 = opakovany, mene = castecne stara data) */
+static uint32_t chk_poff = 0, chk_cand = 0, chk_cpart = 0; static int32_t chk_dw8[2], chk_dinf[2];
+static int cs_win8(void *f, int (*rd)(void *, uint32_t, void *, uint32_t), uint32_t oa, uint32_t ob, uint32_t sz, int *inf);   /* cscan_core.c (vlozeno nize) */
+static int chk_rdw(void *f, uint32_t off, void *dst, uint32_t n)   /* cteni pro cs_win8 v T2 KONTROLE (bez stavu Clip scanu) */
+{
+    return FIO_SeekSkipFile((FILE *)f, (int64_t)off, SEEK_SET) == (int64_t)off && FIO_ReadFile((FILE *)f, dst, n) == (int)n;
+}
 /* T2: okno mereni LV (lv_sec) */
 static uint32_t ms_k0 = 0, ms_t0 = 0, ms_len = 0; static const char *ms_ctx = "";
 /* T2f: ochrana karty */
@@ -488,7 +497,7 @@ static void reasons(int bad, char *o, int n)
                                          "LV opakuje snimky (pyramida / HeadError+DeadLine)", "LV zamrzle", "LV neni / pauza", "LCD obraz stoji",
                                          "klipu chybi snimky", "ML menu se neotevrelo / nezavrelo", "SD cast klipu (.M00) chybi nebo je prazdna (spanning)",
                                          "chyby komprese za REC (rozbite snimky)", "LCD stal >= 1 s (zivost po 100 ms)", "zasek LCD nevyresen (pojistka lvfix)",
-                                         "neuplne (ruzove) snimky v zaznamu", "opakovane snimky v zaznamu (stejna data po sobe)", "nahled za REC stal >= 1 s" };
+                                         "neuplne (ruzove) snimky v zaznamu", "opakovane / castecne opakovane snimky v zaznamu (8 oken 64 B)", "nahled za REC stal >= 1 s" };
     int m = 0; o[0] = 0;
     for (int i = 0; i < F_N; i++) if (bad & (1 << i)) m += snprintf(o + m, n - m, "%s%s", m ? ", " : "", nm[i]);
 }
@@ -629,7 +638,7 @@ static void act_run(uint32_t now)
         T->clips(); struct lvplay_tclip c;
         if (!T->clip(0, &c) || !strcmp(c.name, rec_prev)) { step_bad |= F_NOCLIP; t0_log("   novy klip nevznikl (nejnovejsi %s)\n", c.name); act_next(now); return; }
         chk_clip = c; chk_f = FIO_OpenFile(c.path, O_RDONLY | O_SYNC);
-        chk_off = 0; chk_blocks = 0; chk_n = 0; chk_nA = 0; chk_min = chk_max = 0; chk_fnmin = 0xFFFFFFFFu; chk_fnmax = 0; chk_distinct = 0; chk_fid = 0; chk_berr = 0; chk_err = chk_f ? 0 : 1; chk_dup = 0; chk_pfn = 0; chk_psz = 0; chk_ph = 0; chk_pts = 0; chk_dtn = 0; chk_dtmin = chk_dtmax = 0;
+        chk_off = 0; chk_blocks = 0; chk_n = 0; chk_nA = 0; chk_min = chk_max = 0; chk_fnmin = 0xFFFFFFFFu; chk_fnmax = 0; chk_distinct = 0; chk_fid = 0; chk_berr = 0; chk_err = chk_f ? 0 : 1; chk_dup = 0; chk_pfn = 0; chk_psz = 0; chk_ph = 0; chk_pts = 0; chk_dtn = 0; chk_dtmin = chk_dtmax = 0; chk_poff = 0; chk_cand = 0; chk_cpart = 0;
         t0_log("   kontrola %s ze souboru (bez prehravani)%s\n", c.path, chk_f ? "" : ": NEJDE OTEVRIT");
         go(ST_CHECK, now); return;
     }
@@ -869,8 +878,13 @@ static void t0_tick(uint32_t now)
                         if (!chk_dtn || dt < chk_dtmin) chk_dtmin = dt;
                         if (dt > chk_dtmax) chk_dtmax = dt;
                         chk_dtn++; }
-                    if (chk_n && hh && fn == chk_pfn + 1u && sz == chk_psz && hh == chk_ph) { if (chk_dup < 2u) { chk_dfn[chk_dup] = fn; chk_ddt[chk_dup] = ts - chk_pts; } chk_dup++; }
-                    chk_pfn = fn; chk_psz = sz; chk_ph = hh; chk_pts = ts; }
+                    const uint32_t doff = chk_off + 32u + fs;   /* T2v22: zacatek dat snimku */
+                    if (chk_n && hh && fn == chk_pfn + 1u && sz == chk_psz && hh == chk_ph) {   /* T2v22: kandidat ⇒ potvrdit 8 okny */
+                        int inf = 0; const int w8 = cs_win8(chk_f, chk_rdw, chk_poff, doff, sz, &inf);
+                        if (w8 >= 0 && inf >= 2) { if (w8 == 8) chk_dup++; else chk_cpart++; }
+                        if (chk_cand < 2u) { chk_dfn[chk_cand] = fn; chk_ddt[chk_cand] = ts - chk_pts; chk_dw8[chk_cand] = w8; chk_dinf[chk_cand] = inf; }
+                        chk_cand++; }
+                    chk_pfn = fn; chk_psz = sz; chk_ph = hh; chk_pts = ts; chk_poff = doff; }
                 int seen = 0; for (int q = 0; q < chk_distinct; q++) if (chk_sizes[q] == sz) seen = 1;
                 if (!seen && chk_distinct < CHK_FRAMES) chk_sizes[chk_distinct++] = sz;
                 chk_n++; if (!chk_fid) chk_nA++;
@@ -897,21 +911,22 @@ static void t0_tick(uint32_t now)
         /* T2v16: neuplne (ruzove) snimky zaznamu 1x1 z lvfix (STOPPED pred koncem cteni hlavicek), opakovane snimky, nahled za REC vynechal (R5) */
         const uint32_t c11 = tev_d(tevR, LT_CLIP11), part = tev_d(tevR, LT_PART), psk = tev_d(tevR, LT_PSKIP);
         if (c11 && part) step_bad |= F_PART;
-        if (chk_dup) step_bad |= F_DUP;
+        if (chk_dup || chk_cpart) step_bad |= F_DUP;
         if (psk) step_warn |= W_PSKIP;
-        ag_clips++; ag_part += part; ag_dup += chk_dup; ag_pskip += psk; if (cerr > 0) ag_cerr++; if (!chk_err && chk_n >= 5u && (few || gaps)) ag_miss++;
-        t0_log("   KONTROLA+ %s: snimku mlv_lite %d, opakovanych %d, neuplnych (lvfix 1x1) %s%d, nahled za REC vynechal %d | dt sousednich %d..%d us (%d paru)\n", chk_clip.name, (int)mf, (int)chk_dup, c11 ? "" : "N/A 1x3/3x3 ", (int)part, (int)psk, (int)chk_dtmin, (int)chk_dtmax, (int)chk_dtn);
-        for (uint32_t q = 0; q < chk_dup && q < 2u; q++)   /* T2v21 */
-            t0_log("   OPAKOVANY snimek %d (dt %d us k predchozimu)%s | rozbor celych dat: Debug > LV autotest > Clip scan (CF)\n", (int)chk_dfn[q], (int)chk_ddt[q], (q == 1u && chk_dup > 2u) ? " + dalsi" : "");
+        ag_clips++; ag_part += part; ag_dup += chk_dup + chk_cpart; ag_pskip += psk; if (cerr > 0) ag_cerr++; if (!chk_err && chk_n >= 5u && (few || gaps)) ag_miss++;
+        t0_log("   KONTROLA+ %s: snimku mlv_lite %d, opakovanych %d, castecne %d (kandidatu vzorku %d), neuplnych (lvfix 1x1) %s%d, nahled za REC vynechal %d | dt sousednich %d..%d us (%d paru)\n", chk_clip.name, (int)mf, (int)chk_dup, (int)chk_cpart, (int)chk_cand, c11 ? "" : "N/A 1x3/3x3 ", (int)part, (int)psk, (int)chk_dtmin, (int)chk_dtmax, (int)chk_dtn);
+        for (uint32_t q = 0; q < chk_cand && q < 2u; q++)   /* T2v22: kazdy kandidat s vysledkem 8 oken */
+            t0_log("   KANDIDAT snimek %d (dt %d us k predchozimu): okna 8x64 B shodnych %d, neplochych %d ⇒ %s%s | cela data: Debug > LV autotest > Clip scan (CF)\n", (int)chk_dfn[q], (int)chk_ddt[q], (int)chk_dw8[q], (int)chk_dinf[q],
+                   chk_dw8[q] < 0 ? "CHYBA CTENI (nehodnoceno)" : chk_dinf[q] >= 2 ? (chk_dw8[q] == 8 ? "OPAKOVANY" : "CASTECNE OPAKOVANY") : "vyvracen (jen plocha mista)", (q == 1u && chk_cand > 2u) ? " + dalsi" : "");
         t0_log("   KONTROLA %s %dx%d%s cerna %d: bloku %d, VIDF A %d%s (ocekavano ~%d za %d ms), cisla %d..%d (mezer %d), velikosti %d..%d B, ruznych %d%s, chyb komprese %d ⇒ %s\n",
                chk_clip.name, (int)chk_clip.W, (int)chk_clip.H, spn ? " +SD(cfg)" : "", (int)chk_clip.black, (int)chk_blocks, (int)chk_nA, spn ? " (SD necteno, odhad celkem = max cislo + 1)" : "",
                (int)expf, (int)rec_len, chk_n ? (int)chk_fnmin : 0, (int)chk_fnmax, (int)gaps, (int)chk_min, (int)chk_max, chk_distinct,
                chk_err == 1 ? ", soubor nejde otevrit" : chk_err == 2 ? ", vadny blok" : "", cerr,
                chk_err || chk_n < 5u ? "CHYBA (nejde precist)" : empty ? "PRAZDNY (5 b/px)" : cerr > 0 ? "ROZBITY (chyby komprese)" : few ? "CHYBI SNIMKY (malo)" : gaps ? "CHYBI SNIMKY (mezery)"
-               : (c11 && part) ? "ROZBITY (neuplne snimky)" : chk_dup ? "ROZBITY (opakovane snimky)" : "PLNY");
+               : (c11 && part) ? "ROZBITY (neuplne snimky)" : chk_dup ? "ROZBITY (opakovane snimky)" : chk_cpart ? "ROZBITY (castecne opakovane snimky)" : "PLNY");
         if (rec_ms >= 30000u)   /* T2v16: dlouhy klip do verdiktu */
             snprintf(ag_long, sizeof(ag_long), "%s %d s, %d snimku (ocekavano ~%d) %s", chk_clip.name, (int)(rec_len / 1000u), (int)total, (int)expf,
-                     (chk_err || chk_n < 5u || empty || cerr > 0 || few || gaps || (c11 && part) || chk_dup || (step_bad & F_REC)) ? "CHYBA" : "PLNY");
+                     (chk_err || chk_n < 5u || empty || cerr > 0 || few || gaps || (c11 && part) || chk_dup || chk_cpart || (step_bad & F_REC)) ? "CHYBA" : "PLNY");
         act_next(now); return; }
     case ST_MODE: {   /* T2: prepnuti rezimu bezi v uloze lvplay */
         int busy, r, hz; uint32_t ms; T->lv_goto_stat(&busy, &r, &hz, &ms);
@@ -1433,16 +1448,24 @@ static MENU_SELECT_FUNC(os_run_sel)
 
 /* ── CS1 (08.11.2026): Clip scan (CF) — popis a jadro v cscan_core.c (stejny kod bezi v PC testu tools/cscan_host_test.c).
  * Tady jen kamera: seznam .MLV na CF (A:/DCIM/<slozka>/ jako lvplay ser_mlv_scan; SD .M00 se NECTE — pravidlo 3), docasna uloha (konci sama, jako Bit matrix),
- * pamet ~150 kB fio_malloc jen behem behu (nic do .bss — blob modulu), log ML/LOGS/CSCAN.TXT cely po 20 klipech a na konci (pres fio_ok).
- * Stop: znovu vybrat polozku / REC / blokovany zapis (fio_ok) ⇒ souhrn „PRERUSENO“; vypinac ⇒ NIC (ani cteni, ani zapis — pravidlo 1). Na CF se nic nezapisuje. */
+ * pamet ~340 kB fio_malloc jen behem behu (nic velkeho do .bss — blob modulu), log ML/LOGS/CSCAN.TXT cely po 20 klipech a na konci (pres fio_ok).
+ * Stop: znovu vybrat polozku / REC / blokovany zapis (fio_ok) ⇒ souhrn „PRERUSENO“; vypinac ⇒ NIC (ani cteni, ani zapis — pravidlo 1). Na CF se nic nezapisuje.
+ * CS2 (FX558, user 08.11.: „idealne pridal moznost zvolit jaky klip chceme testovat“): polozka „Clip to scan“ — All (rychle, vsechny klipy) nebo jeden z CS_RMAX
+ * nejnovejsich (hloubkove: cela data vsech sousednich paru). Seznam nejnovejsich cte docasna uloha, kdyz je polozka v menu videt (ne GUI uloha — pravidlo 4). */
 #define CS_NMAX 400        /* klipu na karte */
-#define CS_LOG  49152      /* log (~170 B / klip + opakovane) */
+#define CS_LOG  49152      /* log (~170 B / klip + kandidati) */
+#define CS_RMAX 40         /* nejnovejsich klipu k vyberu */
 typedef struct { uint8_t d; char name[13]; } cs_nm_t;   /* slozka (index cs_dir) + jmeno 8.3 */
 static volatile int cs_run = 0;
 static char cs_stat[48] = "idle";
 static char *cs_log = 0; static int cs_ln = 0, cs_lfull = 0, cs_lfin = 0;
 static cs_nm_t *cs_nm = 0; static char cs_dir[4][16]; static int cs_ndir = 0;
+static struct { uint32_t ts; char path[32]; } cs_rc[CS_RMAX];   /* CS2: nejnovejsi klipy (nejnovejsi prvni) */
+static int cs_sel = 0, cs_rn = -1; static uint32_t cs_rt = 0; static volatile int cs_rl = 0;   /* volba (0 = vse), pocet v cs_rc (−1 = necteno), cas cteni, uloha cte */
+static uint32_t cs_t0 = 0; static const char *cs_pname = "";   /* CS2: pro prubeh hloubkoveho porovnani */
+static char cs_fn[40] = "ML/LOGS/CSCAN.TXT";   /* CS2: vse = CSCAN.TXT, jeden klip = CS_<klip>.TXT (beh vse ho neprepise) */
 static int cs_pwr(void) { return &lvfix_pwr_ev && lvfix_pwr_ev; }   /* po 1. udalosti vypinace uz nic */
+static const char *cs_base(const char *p) { const char *b = p; for (; *p; p++) if (*p == '/') b = p + 1; return b; }   /* jmeno za posledni „/“ (ML nema strrchr) */
 static int cs_ok(void) { return cs_run && !cs_pwr() && LF && LF->fio_ok(); }   /* fio_ok: ne za REC, ne 6 s po klavese REC, ne pri vypinani */
 static int cs_rd(void *f, uint32_t off, void *dst, uint32_t n)
 {
@@ -1453,7 +1476,7 @@ static int cs_rd(void *f, uint32_t off, void *dst, uint32_t n)
 static void cs_yield(void) { msleep(10); }
 static void cs_app(const char *fmt, ...)
 {
-    static char l[320]; va_list ap; va_start(ap, fmt); int n = vsnprintf(l, sizeof(l), fmt, ap); va_end(ap);
+    static char l[360]; va_list ap; va_start(ap, fmt); int n = vsnprintf(l, sizeof(l), fmt, ap); va_end(ap);
     if (n <= 0 || !cs_log) return;
     if (n > (int)sizeof(l) - 1) n = sizeof(l) - 1;
     if (cs_ln + n >= (cs_lfin ? CS_LOG : CS_LOG - 1024)) {   /* posledni 1 kB jen pro souhrn */
@@ -1462,19 +1485,27 @@ static void cs_app(const char *fmt, ...)
     }
     memcpy(cs_log + cs_ln, l, n); cs_ln += n;
 }
-#include "cscan_core.c"
-static void cs_flush(void)
-{
-    if (!cs_log || cs_pwr() || !LF || !LF->fio_ok()) return;   /* nic na kartu za REC / po vypinaci */
-    FILE *f = FIO_CreateFile("ML/LOGS/CSCAN.TXT"); if (!f) return;   /* cely soubor znovu (T2g: zadne pripojovani) */
-    FIO_WriteFile(f, cs_log, cs_ln); FIO_CloseFile(f);
-}
 static void cs_osd(int col, const char *s)   /* stav na displeji jako T2 (y 40), ne pres menu / za REC / bez LV */
 {
     if (cs_pwr() || gui_menu_shown() || RECORDING || !lv) return;
     bmp_printf(FONT(FONT_MED, col, COLOR_BLACK), 10, 40, "%s", s);
 }
-static int cs_list(void)   /* .MLV na CF: A:/DCIM/<max 4 slozky>/ ⇒ cs_nm; vraci pocet (i nad CS_NMAX), −1 = DCIM nejde cist */
+static void cs_prog(int k, int n)   /* CS2: hloubkove porovnani — par k z n */
+{
+    char s[72]; const uint32_t e = ((uint32_t)get_ms_clock() - cs_t0) / 1000u;
+    snprintf(cs_stat, sizeof(cs_stat), "%s pair %d/%d", cs_pname, k, n);
+    snprintf(s, sizeof(s), "Clip scan %s pair %d/%d  %d:%02d   ", cs_pname, k, n, (int)(e / 60u), (int)(e % 60u));
+    cs_osd(COLOR_YELLOW, s);
+}
+#include "cscan_core.c"
+static void cs_flush(void)
+{
+    if (!cs_log || cs_pwr() || !LF || !LF->fio_ok()) return;   /* nic na kartu za REC / po vypinaci */
+    FILE *f = FIO_CreateFile(cs_fn); if (!f) return;   /* cely soubor znovu (T2g: zadne pripojovani) */
+    FIO_WriteFile(f, cs_log, cs_ln); FIO_CloseFile(f);
+}
+/* .MLV na CF: A:/DCIM/<max 4 slozky>/ ⇒ cb(index slozky, jmeno slozky, soubor); vraci pocet, −1 = DCIM nejde cist. Volaji jen cs_task / cs_rl_task (nikdy soucasne). */
+static int cs_walk(void (*cb)(int di, const char *dn, const struct fio_file *ff))
 {
     static struct fio_file fd, ff;
     int n = 0; cs_ndir = 0;
@@ -1489,8 +1520,7 @@ static int cs_list(void)   /* .MLV na CF: A:/DCIM/<max 4 slozky>/ ⇒ cs_nm; vra
             do {
                 const int l = strlen(ff.name);
                 if (l < 5 || l > 12 || strcmp(ff.name + l - 4, ".MLV")) continue;
-                if (n < CS_NMAX) { cs_nm[n].d = (uint8_t)cs_ndir; memcpy(cs_nm[n].name, ff.name, l + 1); }
-                n++;
+                cb(cs_ndir, cs_dir[cs_ndir], &ff); n++;
             } while (FIO_FindNextEx(e, &ff) == 0);
             FIO_FindClose(e);
         }
@@ -1499,50 +1529,94 @@ static int cs_list(void)   /* .MLV na CF: A:/DCIM/<max 4 slozky>/ ⇒ cs_nm; vra
     FIO_FindClose(d);
     return n;
 }
+static int cs_nall = 0;
+static void cs_list_cb(int di, const char *dn, const struct fio_file *ff)   /* vse: jmena do cs_nm */
+{
+    (void)dn;
+    if (cs_nall < CS_NMAX) { cs_nm[cs_nall].d = (uint8_t)di; snprintf(cs_nm[cs_nall].name, sizeof(cs_nm[0].name), "%s", ff->name); }
+    cs_nall++;
+}
+static int cs_rc_n = 0;
+static void cs_rc_cb(int di, const char *dn, const struct fio_file *ff)   /* CS2: nejnovejsi CS_RMAX podle casu (pri shode jmeno) do cs_rc, nejnovejsi prvni */
+{
+    (void)di;
+    char p[32]; if (snprintf(p, sizeof(p), "A:/DCIM/%s/%s", dn, ff->name) >= (int)sizeof(p)) return;
+    int k = cs_rc_n;
+    while (k > 0 && (cs_rc[k - 1].ts < ff->timestamp || (cs_rc[k - 1].ts == ff->timestamp && strcmp(cs_rc[k - 1].path, p) < 0))) k--;
+    if (k >= CS_RMAX) return;
+    const int last = cs_rc_n < CS_RMAX ? cs_rc_n : CS_RMAX - 1;
+    for (int j = last; j > k; j--) cs_rc[j] = cs_rc[j - 1];
+    cs_rc[k].ts = ff->timestamp; snprintf(cs_rc[k].path, sizeof(cs_rc[k].path), "%s", p);
+    if (cs_rc_n < CS_RMAX) cs_rc_n++;
+}
+static void cs_rl_task(void *unused)   /* CS2: docasna uloha — seznam nejnovejsich klipu pro „Clip to scan“ */
+{
+    if (!cs_pwr() && !cs_run && LF && LF->fio_ok()) { cs_rc_n = 0; if (cs_walk(cs_rc_cb) >= 0) cs_rn = cs_rc_n; }
+    cs_rt = (uint32_t)get_ms_clock() | 1u; cs_rl = 0;
+}
 static void cs_task(void *unused)
 {
-    const uint32_t t0 = (uint32_t)get_ms_clock();
+    cs_t0 = (uint32_t)get_ms_clock();
     const uint32_t need = 2u * CS_BUF + CS_FMAX * sizeof(cs_fr_t) + CS_NMAX * sizeof(cs_nm_t) + CS_LOG;
     uint8_t *m = fio_malloc(need);   /* necachovane (DMA cteni do cs_a / cs_b, zapis logu) — jen behem behu */
     if (!m) { snprintf(cs_stat, sizeof(cs_stat), "not enough memory"); NotifyBox(5000, "Clip scan: not enough memory"); cs_run = 0; pv_run = 0; return; }
     cs_a = m; cs_b = m + CS_BUF; cs_fr = (cs_fr_t *)(m + 2u * CS_BUF);
     cs_nm = (cs_nm_t *)((uint8_t *)cs_fr + CS_FMAX * sizeof(cs_fr_t)); cs_log = (char *)cs_nm + CS_NMAX * sizeof(cs_nm_t);
     cs_ln = 0; cs_lfull = 0; cs_lfin = 0; memset(&cs_t, 0, sizeof(cs_t)); cs_bad[0] = 0;
-    const int n = cs_ok() ? cs_list() : -2;
-    cs_app("CSCAN lvtest %s | Clip scan CF (A:/DCIM, slozek %d): klipu %d%s | vzorek = velikost + FNV 64 B ze stredu dat (jako T2 KONTROLA); kandidat d1 (cislo +1) / d2 (cislo +2) ⇒ cela data po 32 kB + kontrola metody na beznem paru | dt = VIDF timestamp | SD .M00 necteno, na CF se nepise\n",
-           LVTEST_BUILD, cs_ndir, n, n > CS_NMAX ? " (jen prvnich 400)" : "");
+    /* CS2: vybrany klip (cs_sel 1..cs_rn = nejnovejsi #k) ⇒ jen on, hloubkove; 0 = vsechny rychle */
+    char one[32] = ""; const int sel = cs_sel;
+    if (sel > 0 && sel <= cs_rn) snprintf(one, sizeof(one), "%s", cs_rc[sel - 1].path);
+    const int deep = one[0] != 0;
+    snprintf(cs_fn, sizeof(cs_fn), "ML/LOGS/CSCAN.TXT");
+    if (deep) { const char *b = cs_base(one); const int l = strlen(b); snprintf(cs_fn, sizeof(cs_fn), "ML/LOGS/CS_%s", b); if (l > 4) snprintf(cs_fn + strlen(cs_fn) - 4, 5, ".TXT"); }
+    int n;
+    if (sel > 0 && !deep) n = -3;   /* volba bez seznamu (zmenil se) */
+    else if (deep) n = 1;
+    else { cs_nall = 0; n = cs_ok() ? cs_walk(cs_list_cb) : -2; }
+    cs_app("CSCAN lvtest %s | Clip scan CF: %s %s | vzorek = velikost + FNV 64 B ze stredu dat (jako T2 KONTROLA); kandidat d1 (cislo +1) / d2 (cislo +2) ⇒ cela data po %d kB + T2 okna 8x64 B + kontrola metody%s | dt = VIDF timestamp | SD .M00 necteno, na CF se nepise\n",
+           LVTEST_BUILD, deep ? "vybrany klip (#" : "vsechny klipy, pocet", deep ? one : "", (int)(CS_BUF / 1024u), deep ? " | HLOUBKOVE: cela data vsech sousednich paru" : "");
+    if (!deep) cs_app("   klipu %d (slozek %d)%s\n", n, cs_ndir, n > CS_NMAX ? ", jen prvnich 400" : "");
+    else cs_app("   volba #%d z %d nejnovejsich\n", sel, cs_rn);
     char s[72];
-    const int nscan = n < CS_NMAX ? n : CS_NMAX;
+    const int nscan = deep ? 1 : n < CS_NMAX ? n : CS_NMAX;
     int i = 0, stop = 0;
     for (; i < nscan && !stop && cs_ok(); i++) {
-        const uint32_t e = ((uint32_t)get_ms_clock() - t0) / 1000u;
-        snprintf(cs_stat, sizeof(cs_stat), "%d/%d %s", i + 1, n, cs_nm[i].name);
-        snprintf(s, sizeof(s), "Clip scan %d/%d %s  %d:%02d   ", i + 1, nscan, cs_nm[i].name, (int)(e / 60u), (int)(e % 60u));
+        char path[48];
+        if (deep) snprintf(path, sizeof(path), "%s", one);
+        else snprintf(path, sizeof(path), "A:/DCIM/%s/%s", cs_dir[cs_nm[i].d], cs_nm[i].name);
+        const char *nm = cs_base(path);
+        const uint32_t e = ((uint32_t)get_ms_clock() - cs_t0) / 1000u;
+        snprintf(cs_stat, sizeof(cs_stat), "%d/%d %s", i + 1, nscan, nm);
+        snprintf(s, sizeof(s), "Clip scan %d/%d %s  %d:%02d   ", i + 1, nscan, nm, (int)(e / 60u), (int)(e % 60u));
         cs_osd(COLOR_YELLOW, s);
-        char path[48]; snprintf(path, sizeof(path), "A:/DCIM/%s/%s", cs_dir[cs_nm[i].d], cs_nm[i].name);
         FILE *f = FIO_OpenFile(path, O_RDONLY | O_SYNC);
-        if (!f) { cs_app("%s NEJDE OTEVRIT\n", cs_nm[i].name); cs_t.err++; continue; }
-        if (cs_clip(f, cs_nm[i].name) == 1) stop = 1;   /* klip prerusen (cs_ok) */
+        if (!f) { cs_app("%s NEJDE OTEVRIT\n", nm); cs_t.err++; continue; }
+        cs_pname = nm;
+        if (cs_clip(f, nm, deep) == 1) stop = 1;   /* klip prerusen (cs_ok) */
+        cs_pname = "";
         if (cs_pwr()) { cs_run = 0; return; }   /* pravidlo 1: po vypinaci nic (ani close, ani zapis) */
         FIO_CloseFile(f);
         if (!((i + 1) % 20)) cs_flush();
     }
     if (cs_pwr()) { cs_run = 0; return; }
     const int user_stop = !cs_run;
-    const int done = n >= 0 && i >= nscan && !stop && !user_stop, rep = cs_t.d1 + cs_t.d2;
-    const uint32_t secs = ((uint32_t)get_ms_clock() - t0) / 1000u;
+    const int done = n >= 0 && i >= nscan && !stop && !user_stop;
+    const int rep = (int)(cs_t.d1 + cs_t.d2 + cs_t.psame), part = (int)(cs_t.part + (cs_t.psim - cs_t.psame));
+    const uint32_t secs = ((uint32_t)get_ms_clock() - cs_t0) / 1000u;
     cs_lfin = 1;
-    cs_app("=== CSCAN VYSLEDEK: klipu %d z %d, snimku %d (CF), opakovane d1 %d / d2 %d v %d klipech, klipu s dt mimo %d, chyb %d, %d s ⇒ %s ===\n",
-           (int)cs_t.clips, n, (int)cs_t.frames, (int)cs_t.d1, (int)cs_t.d2, (int)cs_t.dclips, (int)cs_t.dtclips, (int)cs_t.err, (int)secs,
-           !done ? (user_stop ? "PRERUSENO (user)" : n < 0 ? "CHYBA (A:/DCIM nejde cist)" : "PRERUSENO (REC / zapis blokovan)") : rep ? "OPAKOVANE SNIMKY" : "BEZ OPAKOVANI");
+    cs_app("=== CSCAN VYSLEDEK: klipu %d z %d, snimku %d (CF), kandidatu %d: bitove opakovane d1 %d / d2 %d, castecne %d, vyvraceno %d | hloubkove paru %d, bitove shodnych %d, podobnych %d | klipu s dt mimo %d, chyb %d, %d s ⇒ %s ===\n",
+           (int)cs_t.clips, nscan, (int)cs_t.frames, (int)cs_t.cand, (int)cs_t.d1, (int)cs_t.d2, (int)cs_t.part, (int)cs_t.refut, (int)cs_t.pairs, (int)cs_t.psame, (int)cs_t.psim,
+           (int)cs_t.dtclips, (int)cs_t.err, (int)secs,
+           !done ? (user_stop ? "PRERUSENO (user)" : n == -3 ? "CHYBA (vybrany klip neni v seznamu)" : n < 0 ? "CHYBA (A:/DCIM nejde cist)" : "PRERUSENO (REC / zapis blokovan)")
+                 : rep ? "OPAKOVANE SNIMKY" : part ? "CASTECNE OPAKOVANE / PODOBNE PARY" : "BEZ OPAKOVANI");
     if (cs_t.dclips) cs_app("   klipy s opakovanim: %s\n", cs_bad);
     for (int w = 0; w < 120 && !cs_pwr() && !LF->fio_ok(); w++) msleep(500);   /* REC / klavesa REC: zapis az po nem (max 60 s) */
     if (cs_pwr()) { cs_run = 0; return; }
     cs_flush();
-    snprintf(cs_stat, sizeof(cs_stat), "%s: %d clips, %d repeated", done ? "done" : "stopped", (int)cs_t.clips, rep);
-    snprintf(s, sizeof(s), "Clip scan %s: %d clips, %d repeated - ML/LOGS/CSCAN.TXT   ", done ? "DONE" : "STOP", (int)cs_t.clips, rep);
-    cs_osd(done && !rep ? COLOR_GREEN1 : done ? COLOR_YELLOW : COLOR_RED, s);
-    NotifyBox(8000, "Clip scan %s\n%d clips, %d repeated frames\nML/LOGS/CSCAN.TXT", done ? "done" : "STOPPED", (int)cs_t.clips, rep);
+    snprintf(cs_stat, sizeof(cs_stat), "%s: %d clips, %d repeated, %d partial", done ? "done" : "stopped", (int)cs_t.clips, rep, part);
+    snprintf(s, sizeof(s), "Clip scan %s: %d repeated, %d partial - %s   ", done ? "DONE" : "STOP", rep, part, cs_fn + 8);
+    cs_osd(done && !rep && !part ? COLOR_GREEN1 : done ? COLOR_YELLOW : COLOR_RED, s);
+    NotifyBox(8000, "Clip scan %s\n%d clips: %d repeated, %d partial\n%s", done ? "done" : "STOPPED", (int)cs_t.clips, rep, part, cs_fn);
     beep_times(done ? 1 : 3);
     cs_a = cs_b = 0; cs_fr = 0; cs_nm = 0; cs_log = 0; fio_free(m);
     cs_run = 0; pv_run = 0;
@@ -1550,14 +1624,27 @@ static void cs_task(void *unused)
 static MENU_SELECT_FUNC(cs_run_sel)
 {
     if (cs_run) { cs_run = 0; return; }   /* znovu = stop (uloha dopise souhrn) */
-    if (RECORDING || pv_run || os_run || (st != ST_OFF && st != ST_DONE)) return;
+    if (RECORDING || pv_run || os_run || cs_rl || (st != ST_OFF && st != ST_DONE)) return;
     if (!LF) LF = &lvfix_get_api ? lvfix_get_api(LVFIX_API_VER) : 0;
     if (!LF) { snprintf(cs_stat, sizeof(cs_stat), "needs lvfix (API v%d)", LVFIX_API_VER); return; }
     if (T) { struct lvplay_tstat ps; T->stat(&ps); if (ps.on || ps.req) { snprintf(cs_stat, sizeof(cs_stat), "player running"); return; } }
+    if (cs_sel > 0 && cs_sel > cs_rn) { snprintf(cs_stat, sizeof(cs_stat), "clip #%d not in list", cs_sel); return; }
     cs_run = 1; pv_run = 1; snprintf(cs_stat, sizeof(cs_stat), "starting..."); gui_stop_menu();
     task_create("clip_scan", 0x1c, 0x1400, cs_task, 0);
 }
 static MENU_UPDATE_FUNC(cs_upd) { MENU_SET_RINFO("%s", cs_stat); }
+static MENU_UPDATE_FUNC(cs_sel_upd)   /* CS2: „Clip to scan“ — jmeno klipu; seznam nejnovejsich nacte docasna uloha (max 1x za 10 s, jen kdyz je polozka videt) */
+{
+    const uint32_t now = (uint32_t)get_ms_clock();
+    if (!cs_rl && !cs_run && !RECORDING && !cs_pwr() && LF && LF->fio_ok() && (cs_rn < 0 || now - cs_rt > 10000u)) {
+        cs_rl = 1; cs_rt = now | 1u;
+        task_create("clip_list", 0x1d, 0x800, cs_rl_task, 0);
+    }
+    if (cs_sel <= 0) { MENU_SET_VALUE("All clips"); MENU_SET_RINFO("quick"); return; }
+    if (cs_rn < 0) { MENU_SET_VALUE("#%d", cs_sel); MENU_SET_RINFO("reading CF..."); return; }
+    if (cs_sel > cs_rn) { MENU_SET_VALUE("#%d", cs_sel); MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Only %d clips on the CF card.", cs_rn); return; }
+    MENU_SET_VALUE("%s", cs_base(cs_rc[cs_sel - 1].path)); MENU_SET_RINFO("#%d newest, full", cs_sel);
+}
 
 /* ── menu ── */
 static int t0_attach(void)   /* poradi initu modulu neni dane ⇒ pripojit i pozdeji (pri spusteni testu) */
@@ -1613,8 +1700,11 @@ static struct menu_entry lvtest_menu[] = {
           .help = "3 s: creates and appends small files on A: and B:, reads them back. Appends broken = exFAT state, format the card in camera.",
           .help2 = "Writes ML/LOGS/FIOTEST.TXT in one write (survives the broken-append state)." },
         { .name = "Clip scan (CF)", .select = cs_run_sel, .update = cs_upd,
-          .help = "Re-reads every MLV clip on the CF card (no playback): frame numbers, times, sizes. A frame that repeats the previous one is compared in full.",
-          .help2 = "Only reads CF (not the SD part). About 1 s per clip. Select again to stop. Log ML/LOGS/CSCAN.TXT." },
+          .help = "Re-reads MLV clips on the CF card (no playback): frame numbers, times, sizes; repeated frames are compared in full. Which clip: Clip to scan.",
+          .help2 = "Only reads CF (not the SD part). All clips: ~1 s per clip. Select again to stop. Log ML/LOGS/CSCAN.TXT (one clip: CS_<clip>.TXT)." },
+        { .name = "Clip to scan", .priv = &cs_sel, .min = 0, .max = CS_RMAX, .update = cs_sel_upd,
+          .help = "All clips: quick check of every clip. Or one of the newest clips: every pair of neighbouring frames is compared in full.",
+          .help2 = "One clip: ~0.3-1 s per frame (4 s clip ~1 min, 60 s clip ~15 min). Newest first; the list is read from the CF card." },
         { .name = "Preview sweep", .select = pv_run_sel,
           .help = "Tries 32 preview variants (Hiv H flat / Preview black / table phases) while recording 4 s each and measures the LCD colours + stripes.",
           .help2 = "Set 10 bit + ISO first. Run twice: lens cap on, then a scene. ~3 min each, 14 short clips. Log ML/LOGS/PVSUM.TXT (settings restored after)." },
