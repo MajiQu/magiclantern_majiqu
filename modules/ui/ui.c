@@ -195,7 +195,7 @@ static volatile int key_req = -1;                 /* index tlacitka k provedeni 
  * Tvrde spolknuti VSECH klaves za REC zatim NE: neznam surovy kod tlacitka REC (KEY1 ring v logu k nemu nesaha) a spolknout ho
  * by znamenalo nejde zastavit nahravka. Allowlist az z dat, ktera tahle vrstva prinese. */
 #define K6_N 6
-volatile uint32_t ui_k6_n = 0, ui_k6_act = 0, ui_k6_code[K6_N], ui_k6_cnt[K6_N];
+volatile uint32_t ui_k6_n = 0, ui_k6_act = 0, ui_k6_eat = 0, ui_k6_code[K6_N], ui_k6_cnt[K6_N];
 static void k6_note(uint32_t code)
 {
     ui_k6_n++;
@@ -219,7 +219,14 @@ static unsigned int key_raw(unsigned int ctx)
 {
     const struct event *e = (const struct event *)ctx;
     if (!e || e->type != 0) return 1;
-    if (RECORDING && e->param != 0x67) k6_note((uint32_t)e->param);   /* KEY6: dukaz, co za REC prislo (0x67 = OLC, interni) */
+    if (RECORDING && e->param != 0x67) {   /* KEY6: dukaz, co za REC prislo (0x67 = OLC, interni) */
+        k6_note((uint32_t)e->param);
+        /* KEY6b (08.11. po FX552 [M]: `KEY6 za REC udalosti 7 ... 1d x1` = Q doslo za REC, nase akce 0, a PRESTO se klip zastavil ⇒ stopuje ho Canon,
+         * kteremu jsme klavesu poslali dal). Spolknout proto za REC klavesy, u kterych VIME, co jsou, a ktere za nahravani nemaji co delat:
+         * Q 0x1D, RATE 0x21, Creative 0x23. Vsechno ostatni jde dal — tlacitko REC (jeho surovy kod zatim neznam) se nesmi spolknout, jinak
+         * by nesla zastavit nahravka. Dalsi kody pridam, az je KEY6 ukaze. */
+        if (e->param == 0x1D || e->param == 0x21 || e->param == 0x23) { ui_k6_eat++; return 0; }
+    }
     if (e->param != 0x67) {
         const uint32_t i = kr_n & (KR_N - 1), tn = (uint32_t)get_ms_clock(); kr_ms[i] = tn; kr_pa[i] = ((uint32_t)(e->param & 0xFFFF) << 8) | ((uint32_t)e->arg & 0xFF); kr_n = kr_n + 1;   /* UI2 KEY5 */
         if (e->param == 0x52 && ui_qm_busy(tn)) { kd_qm++; return 1; }   /* QM3: kolecko pri QM ≠ dvojklik M-Fn / LIGHT (0x52 jde dal Canonu) */

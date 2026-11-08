@@ -2591,8 +2591,7 @@ static void pl_rescan(void)
     if (pl_menu_sel >= ser_nmlv) pl_menu_sel = 0;
 }
 static char pl_why[64] = "";
-extern int crop_mood_prev(void) __attribute__((weak));   /* PL-C: crop_rec Preview usera (bity 0-7 cm_fr: 3 Full, 2 Half, 4/0 Centre) */
-static int pl_prev_centre(void) { if (!&crop_mood_prev) return 0; const int f = crop_mood_prev() & 0xFF; return f == 4 || f == 0; }
+volatile uint32_t pl_c2_take = 0;   /* PL-C2: kolikrat jsme vzali PLAY v 1x1 bez beziciho nasleho nahledu (Centre / Half na HDMI) */
 static int pl_ready(void)   /* PL1b: jako ser_ok_lv + pset_armed + init_gate, ale s DUVODEM (PL1: jen „neni 1x3 LV s FIRE“) */
 {
     if (pl_ext() && !pl_hd_ok()) { snprintf(pl_why, sizeof(pl_why), "%s", !pl_hdmi ? "HDMI: player is LCD only" : "AV / HDMI 480p: player is LCD only"); return 0; }   /* HDMI H1: PLAY v LV ⇒ Canon prehravani; PH1: HDMI 1080 s pakou ano */
@@ -2603,7 +2602,10 @@ static int pl_ready(void)   /* PL1b: jako ser_ok_lv + pset_armed + init_gate, al
      * Canonu ⇒ otevrel se Canon prohlizec. Prepnuti uz umime: sezeni si rezim klipu nastavuje samo (P5 = cm_play_ovr 4: 1x1 preset klipu
      * s Preview Full, jen RAM ⇒ vypnuti behem prehravani vraci puvodni rezim) a vetev `pl_p5_ok()` v pl_xm rozhoduje „cil != bezici“ i z 1x1.
      * Staci tedy klavesu vzit. Jen pro Preview Centre (cm_fr 4 / 0) — „ceka na Full“ pri rozjezdu nahledu se chova jako dosud. */
-    if (lv && !LV_PAUSED && !RECORDING && !gui_menu_shown() && lv_dispsize == 5 && pl_prev_centre()) { pl_why[0] = 0; return 1; }
+    /* PL-C2 (08.11. po testu FX552 [M]): rozhoduje SKUTECNY stav, ne nastaveni. Puvodni test na „Preview = Centre“ selhal, protoze user mel
+     * nastaveno Preview = Half (KONFIG „Preview 3.3K 2“) a na HDMI se Half jen CHOVA jako Centre (znama mez „HDMI za behu v 1x1 ⇒ Centre“).
+     * Podminka: jsme v 1x1 (ds 5), nas develop nebezi (pl_x5_live vyse uz nesedi) a nic nebrani ⇒ klavesu vzit; sezeni si Full nastavi samo (P5). */
+    if (lv && !LV_PAUSED && !RECORDING && !gui_menu_shown() && lv_dispsize == 5) { pl_why[0] = 0; pl_c2_take++; return 1; }
     const char *w = !lv ? "no LiveView" : LV_PAUSED ? "LiveView paused" : RECORDING ? "recording" : (lv_dispsize == 5 && !gui_menu_shown()) ? "1x1: waiting for preview (Full)" : lv_dispsize != 1 ? "zoom x5/x10 - back to x1" :
                     gui_menu_shown() ? "menu open" :
                     !fire_on() ? (r6804 == lg_nat.r6804 ? 0 : lf->fire_mode(r6804) ? (pl_ext() && !(&lvfix_h2 && lvfix_h2) ? "HDMI preview Native: use Same as LCD / Fill width" : "1x3 LV fix is OFF") : "needs 1x3 or 1080p LiveView (crop OFF)") :   /* PL87: nativ 1080p; PH1: 1x3 na HDMI jen s plátnem H2 */

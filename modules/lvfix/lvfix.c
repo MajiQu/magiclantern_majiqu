@@ -13899,8 +13899,10 @@ static void gd1_tick(uint32_t now)   /* rl_task (x5at_tick): vzorky 10×/s, 1 ra
     n += snprintf(b + n, sizeof(b) - n, " | UI rb_tick %d uif vzorek %d pokus %d zapis %d | linky nalez %d skryto %d bez ucinku %d hid %d",
                   (int)lvfix_ui_hb[0], (int)lvfix_ui_hb[1], (int)lvfix_ui_hb[2], (int)lvfix_ui_hb[3], (int)lvfix_ui_hb[4], (int)lvfix_ui_hb[5], (int)lvfix_ui_hb[6], (int)lvfix_ui_hb[7]);
     {   /* KEY6 (ui): co za REC prislo na klavesy a kolikrat se akce zahodila (musi platit „za REC zadne tlacitko krome REC a vypinace“) */
-        extern volatile uint32_t ui_k6_n __attribute__((weak)), ui_k6_act __attribute__((weak)), ui_k6_code[] __attribute__((weak)), ui_k6_cnt[] __attribute__((weak));
-        n += snprintf(b + n, sizeof(b) - n, " | KEY6 za REC udalosti %d akce zahozena %d", &ui_k6_n ? (int)ui_k6_n : -1, &ui_k6_act ? (int)ui_k6_act : -1);
+        extern volatile uint32_t ui_k6_n __attribute__((weak)), ui_k6_act __attribute__((weak)), ui_k6_eat __attribute__((weak)), ui_k6_code[] __attribute__((weak)), ui_k6_cnt[] __attribute__((weak));
+        extern volatile uint32_t pl_c2_take __attribute__((weak));
+        n += snprintf(b + n, sizeof(b) - n, " | KEY6 za REC udalosti %d akce zahozena %d spolknuto %d | PL-C2 vzato %d", &ui_k6_n ? (int)ui_k6_n : -1, &ui_k6_act ? (int)ui_k6_act : -1,
+                      &ui_k6_eat ? (int)ui_k6_eat : -1, &pl_c2_take ? (int)pl_c2_take : -1);
         if (&ui_k6_cnt) for (int i = 0; i < 6 && ui_k6_cnt[i]; i++) { if (n > (int)sizeof(b) - 1) break; n += snprintf(b + n, sizeof(b) - n, " %x x%d", (unsigned)ui_k6_code[i], (int)ui_k6_cnt[i]); } }
     if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
     {   extern volatile int crop_hp_rearm __attribute__((weak)); extern int crop_hp_rearm_on(void) __attribute__((weak));   /* FX526 crop_rec: navrat sady 1x1 po overeni HDMI */
