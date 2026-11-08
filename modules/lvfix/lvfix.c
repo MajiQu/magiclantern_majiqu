@@ -4694,6 +4694,14 @@ static volatile uint32_t lvg_relearn = 0, lvg_bad = 0, lvg_fail_run = 0, lvg_hel
 extern volatile int lvfix_dbgkit;   /* REL2a: lvdbg pritomen (definice u lvfix_get_dbg) */
 static inline int lvg_eff(void) { const int m = lvg_mode; return m == 1 ? 0 : m == 2 ? 1 : m == 3 ? 2 : (lvfix_dbgkit ? 1 : 2); }   /* 0 OFF / 1 Log-only / 2 ON */
 static int lvg_konfig(char *b, int n);   /* LVG1: segment KONFIG / LVR (definice u arbitru lvg_bounce) */
+/* LVG2 (08.11.2026) — LOG-ONLY sonda zivosti ZOBRAZOVANEHO bufferu (LCD i HDMI podle ho_ext).
+ * Proc: FX550 [M] 1x1 2.8K 2.35 Half — nahled stal 4983 ms, ale LVG1 „detekce 0“: zdravi meri z citacu lvfix a MMIO sady (wd_reg),
+ * ne z toho, co je videt. Tahle sonda meri prave to: kazdych ~100 ms otisk 64 vzorku + adresa bufferu; beze zmeny = stani.
+ * ZADNY ZASAH (pravidlo „automaticky zasah az po zmereni prirozene osy jevu“) — jen citace do radku LVG1 v KONFIG/LVR.
+ * Cena: 64 necache ctyrbajtovych cteni / 100 ms mimo okno (ctl_task), za REC i mimo REC. Paka lvg2_on v .data. */
+static volatile int __attribute__((used, section(".data"))) lvg2_on = 1;
+static volatile uint32_t lvg2_n = 0, lvg2_ge1s = 0, lvg2_max = 0, lvg2_last_ms = 0, lvg2_last_t = 0, lvg2_last_w = 0, lvg2_last_rec = 0, lvg2_noaddr = 0;
+static void lvg2_tick(uint32_t now);
 static int wd_test_menu = 0; static volatile uint32_t wd_test_t = 0, wd_test_n = 0, wd_inj_until = 0;   /* BETA8 → LVG1: test hlidace (1 injekce D1 3 s, 2 08184 = nativ) */
 static volatile uint32_t ply_arm, ply_n;   /* PLAY1 predbezne */
 static volatile uint32_t e2_state, e2_rows_i; static volatile uint32_t e2_rows_after[4];
@@ -9105,6 +9113,7 @@ static void ctl_task(void *unused)
          * a zhasina displej. Mereni dne: cim vic nase cinnost po vypinaci, tim jistejsi dioda (Card guard okno 18/18, jen hacky 0/3). */
         if (fx_pwr_ev) { msleep(50); continue; }
         lm_sync();      /* 25x */
+        lvg2_tick(now);   /* LVG2: log-only zivost zobrazovaneho bufferu (po fx_pwr_ev guardu vyse ⇒ po vypinaci se nevola) */
         sq_step(now);   /* FX81: i bez deinitu (shutreq nemusi nikdy prijit) */
         ctl_loops++; lvfix_ctl_n = ctl_loops;   /* FX298 C1: ++ PRED lvfix_off_tick ⇒ +2 = cela smycka s novym cilem */
         if (lv && IS13V((uint32_t)shamem_read(0xC0F06804u))) {
@@ -9631,6 +9640,9 @@ static int lvg_konfig(char *b, int n)   /* LVG1: konfigurace + citace (KONFIG pr
     int r = snprintf(b, n, " | LVG1 Preview guard rezim %d ucinny %d (0 VYP 1 Log-only 2 ON; kit %d) mezera %d ms strop %d/min hlidac %d/LV kontrola %d ms | reinit %d ok %d nezdravy %d odlozeno %d detekce %d giveup %d preuceni %d test %d",
                      (int)lvg_mode, lvg_eff(), (int)lvfix_dbgkit, (int)LVG_GAP_MS, (int)LVG_MAX_MIN, (int)LVG_WD_MAX, (int)LVG_CHK_MS,
                      (int)lvfix_tev[LT_LVG], (int)lvfix_tev[LT_LVG_OK], (int)lvg_bad, (int)lvfix_tev[LT_LVG_DENY], (int)lvfix_tev[LT_LVG_DET], (int)lvfix_tev[LT_LVG_GIVEUP], (int)lvg_relearn, (int)wd_test_n);
+    if (r > n - 1) r = n - 1;
+    r += snprintf(b + r, n - r, " | LVG2 zivost zobrazeni (log-only, paka %d): vzorku %d, stani >= 1 s %d (posledni %d ms), max %d ms (sada %d, za REC %d, t %d), bez adresy %d",
+                  (int)lvg2_on, (int)lvg2_n, (int)lvg2_ge1s, (int)lvg2_last_ms, (int)lvg2_max, (int)lvg2_last_w, (int)lvg2_last_rec, (int)lvg2_last_t, (int)lvg2_noaddr);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | zdroje BOOT/PR/LAD/OFF/WD/PLAY/TEST reinit %d/%d/%d/%d/%d/%d/%d odm %d/%d/%d/%d/%d/%d/%d",
                   (int)lvg_n[0], (int)lvg_n[1], (int)lvg_n[2], (int)lvg_n[3], (int)lvg_n[4], (int)lvg_n[5], (int)lvg_n[6],
@@ -15730,6 +15742,29 @@ static void dbg_osd_step(uint32_t now)
 static uint32_t ho1_ea[14];   /* adresy zapisovacich EDMAC ch 0–6 (C0F04x08) a 0x10–0x16 (C0F26x08) pri poslednim vzorku */
 static volatile uint32_t ho1_n = 0, ho1_mv = 0, ho1_evl = 0, ho1_evt = 0, ho1_last = 0, ho1_lv0 = 0, ho1_ref = 0, ho1_s = 0;
 static uint32_t ho1_disp(uint32_t a) { const uint32_t p = MEM(a); return (p >= 0x1000u && p < 0x20000000u && !(p & 3u)) ? MEM(p + 4u) : 0u; }   /* zobrazovany buffer (consts.h 5D3) */
+static void lvg2_tick(uint32_t now)   /* LVG2: viz komentar u deklarace (log-only) */
+{
+    static uint32_t t_last = 0, hash_last = 0, addr_last = 0, since = 0;
+    if (!lvg2_on) return;
+    if (!lv || LV_PAUSED || fx_pwr_ev || gui_menu_shown()) { since = 0; t_last = 0; return; }   /* menu / pauza / vypinac = nehodnotit */
+    if (t_last && (uint32_t)(now - t_last) < 100u) return;
+    t_last = now ? now : 1u;
+    const uint32_t a = ho1_disp(0x24758u + (ho_ext ? 4u : 0u));
+    if (!a) { since = 0; lvg2_noaddr++; return; }
+    const volatile uint32_t *q = (const volatile uint32_t *)((a & 0x1FFFFFFFu) | 0x40000000u);
+    uint32_t h = 2166136261u;
+    for (uint32_t i = 0; i < 64u; i++) h = (h ^ q[i * 977u]) * 16777619u;   /* 64 vzorku rozptylenych po bufferu (64 × 977 slov < 250 kB) */
+    lvg2_n++;
+    if (a == addr_last && h == hash_last) {
+        if (!since) since = t_last;
+        const uint32_t d = (uint32_t)(now - since);
+        if (d > lvg2_max) { lvg2_max = d; lvg2_last_w = x5_act(); lvg2_last_rec = RECORDING ? 1u : 0u; lvg2_last_t = now; }
+    } else {
+        if (since) { const uint32_t d = (uint32_t)(now - since); if (d >= 1000u) { lvg2_ge1s++; lvg2_last_ms = d; } }
+        since = 0;
+    }
+    addr_last = a; hash_last = h;
+}
 static volatile uint32_t h2_lat = 0;   /* pocet zachyceni volby */
 /* PH2 (06.11., FX504 [M]: boot v 1x3 16:9 Fill (D0 3) ⇒ prepnuti na 2.46 (D0 0) ⇒ HDMI2 „top3 1“ dal 50 s ⇒ prehravac vypnul RAW ⇒ h2_bad ⇒ FIRE pryc (FX40 duvod 1
  * 313 ms po startu sezeni) ⇒ „LV neni pripraveno 15 s“): h3_t3 se nastavoval pri zapisu sady s topologii 3 a nuloval jen v h2_restore ⇒ zustal 1 i po prepsani

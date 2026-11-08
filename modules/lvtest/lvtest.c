@@ -338,7 +338,11 @@ static void snap_take(int k)
     if (!vi || !vi->vram || vi->width < 720 || vi->height < 480 || vi->pitch < 1440) return;
     const volatile uint32_t *src = (const volatile uint32_t *)((uint32_t)vi->vram | 0x40000000u);
     uint32_t *dst = (uint32_t *)snap[k], pw = (uint32_t)vi->pitch / 4u;
-    for (uint32_t y = 0; y < SNAP_H; y++) for (uint32_t x = 0; x < SNAP_W / 2u; x++) dst[y * (SNAP_W / 2u) + x] = src[(2u * y) * pw + 2u * x];
+    /* T2v20 (08.11.): krok podle skutecneho platna ⇒ snimek pokryje CELY obraz i na HDMI (1920x1080).
+     * Na LCD (720x480) vychazi xs = ys = 2 ⇒ vzorkovani bitove stejne jako dosud. */
+    uint32_t xs = (uint32_t)vi->width / SNAP_W, ys = (uint32_t)vi->height / SNAP_H;
+    if (!xs) xs = 1u; if (!ys) ys = 1u;
+    for (uint32_t y = 0; y < SNAP_H; y++) for (uint32_t x = 0; x < SNAP_W / 2u; x++) dst[y * (SNAP_W / 2u) + x] = src[(ys * y) * pw + xs * x];
     snap_have[k] = 1; snap_va[k] = (uint32_t)vi->vram; snap_da[k] = disp_addr();
 }
 static void snap_write(int k)
@@ -747,8 +751,10 @@ static void t0_tick(uint32_t now)
             }
             scan_i++; return;
         }
-        t0_log("\n=== %s AUTOTEST (lvtest %s, tapi v%d) | bity usera %s ⇒ zaklad 14 b | cast %s | kol %d x %d kroku | LV 6804 %x | klipu na karte %d | usek %d ms, REC %d ms | pamet malloc %d alloc %d ===\n",
-               SC[sc].tag, LVTEST_BUILD, T->ver, bd_user >= 0 && bd_user < 5 ? bd_nm[bd_user] : "-", sc == 2 ? T2P[t2_part].name : "-", t0_rounds, SC[sc].n, (unsigned)shamem_read(0xC0F06804u), scan_n, (int)SEG_MS, (int)REC_MS, GetFreeMemForMalloc(), GetFreeMemForAllocateMemory());
+        t0_log("\n=== %s AUTOTEST (lvtest %s, tapi v%d) | bity usera %s ⇒ zaklad 14 b | cast %s | kol %d x %d kroku | LV 6804 %x | klipu na karte %d | usek %d ms, REC %d ms | vystup %s (hdmi_code %d, platno %dx%d) | pamet malloc %d alloc %d ===\n",
+               SC[sc].tag, LVTEST_BUILD, T->ver, bd_user >= 0 && bd_user < 5 ? bd_nm[bd_user] : "-", sc == 2 ? T2P[t2_part].name : "-", t0_rounds, SC[sc].n, (unsigned)shamem_read(0xC0F06804u), scan_n, (int)SEG_MS, (int)REC_MS,
+               hdmi_code >= 5 ? "HDMI" : "LCD", hdmi_code, get_yuv422_vram() ? get_yuv422_vram()->width : -1, get_yuv422_vram() ? get_yuv422_vram()->height : -1,
+               GetFreeMemForMalloc(), GetFreeMemForAllocateMemory());
         static char cfgp[96]; snprintf(cfgp, sizeof(cfgp), "%smlv_lite.cfg", get_config_dir());   /* T2g: config AKTIVNIHO presetu (FX328 [M]: ML/SETTINGS/ = vyp, preset 5.7K2.46 = spanning ZAP) */
         {   static char cb[1024]; cfg_span = 0; FILE *f = FIO_OpenFile(cfgp, O_RDONLY | O_SYNC);   /* T2f: spanning z configu (SD se nesaha) */
             if (f) { int n = FIO_ReadFile(f, cb, sizeof(cb) - 1); FIO_CloseFile(f); if (n > 0) { cb[n] = 0; for (int i = 0; i + 22 < n; i++) if (!memcmp(cb + i, "raw.card_spanning = 1", 21)) cfg_span = 1; } } else cfg_span = -1; }
