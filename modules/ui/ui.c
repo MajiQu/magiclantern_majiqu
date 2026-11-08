@@ -187,6 +187,23 @@ extern void redraw(void);
 extern WEAK_FUNC(ret_0) int dual_iso_set_enabled(bool enabled);
 extern WEAK_FUNC(ret_0) int dual_iso_is_enabled(void);
 static volatile int key_req = -1;                 /* index tlacitka k provedeni (rb_tick) */
+/* KEY6 (user 08.11. pri brane: „behem REC zadne jine tlacitko krome REC a vypinace nesmi vyfungovat; chci to potvrzene vsude“).
+ * Dira [K]: hak key_raw sice akci za REC nepripusti, ale VYKONAVATEL v rb_tick kontrolu RECORDING nemel ⇒ stisk tesne pred startem REC
+ * (key_req uz nastaveno, REC zacne driv nez tik) se provedl za REC — presne cesta k „Q zaplo dual ISO“ (A_DISO nize).
+ * Oprava: druha brana ve vykonavateli (zahodit a spocitat). Dukaz: ui_k6_n = surove udalosti za REC po kodech, ui_k6_act = kolikrat
+ * byla akce zahozena (musi byt > 0 jen kdyz user opravdu mackal) — lvfix je tiskne do BOOTFIX/LVR.
+ * Tvrde spolknuti VSECH klaves za REC zatim NE: neznam surovy kod tlacitka REC (KEY1 ring v logu k nemu nesaha) a spolknout ho
+ * by znamenalo nejde zastavit nahravka. Allowlist az z dat, ktera tahle vrstva prinese. */
+#define K6_N 6
+volatile uint32_t ui_k6_n = 0, ui_k6_act = 0, ui_k6_code[K6_N], ui_k6_cnt[K6_N];
+static void k6_note(uint32_t code)
+{
+    ui_k6_n++;
+    for (int i = 0; i < K6_N; i++) {
+        if (ui_k6_cnt[i] && ui_k6_code[i] == code) { ui_k6_cnt[i]++; return; }
+        if (!ui_k6_cnt[i]) { ui_k6_code[i] = code; ui_k6_cnt[i] = 1; return; }
+    }
+}
 static volatile uint32_t key_cre_t = 0;           /* cas 1. udalosti Creative (0 = zadna) */
 static volatile int key_seen[KEY_N], key_act[KEY_N];   /* citace: surova udalost videna / provedena akce */
 static int key_gd_btn = 0;                        /* GD v LV zapnulo tlacitko (pri vypnuti overlaye ho vratit) */
@@ -202,6 +219,7 @@ static unsigned int key_raw(unsigned int ctx)
 {
     const struct event *e = (const struct event *)ctx;
     if (!e || e->type != 0) return 1;
+    if (RECORDING && e->param != 0x67) k6_note((uint32_t)e->param);   /* KEY6: dukaz, co za REC prislo (0x67 = OLC, interni) */
     if (e->param != 0x67) {
         const uint32_t i = kr_n & (KR_N - 1), tn = (uint32_t)get_ms_clock(); kr_ms[i] = tn; kr_pa[i] = ((uint32_t)(e->param & 0xFFFF) << 8) | ((uint32_t)e->arg & 0xFF); kr_n = kr_n + 1;   /* UI2 KEY5 */
         if (e->param == 0x52 && ui_qm_busy(tn)) { kd_qm++; return 1; }   /* QM3: kolecko pri QM ≠ dvojklik M-Fn / LIGHT (0x52 jde dal Canonu) */
@@ -237,6 +255,7 @@ static void key_step(uint32_t now)   /* rb_tick (CBR_SHOOT_TASK) */
     const int k = key_req;
     if (k >= 0) {
         key_req = -1;
+        if (RECORDING) { ui_k6_act++; return; }   /* KEY6: za REC zadna akce tlacitka (i kdyz pozadavek vznikl tesne pred startem) */
         const int a = *key_mode[k];
         int on = -1;
         if (a == A_GD) { const int p = kib_global_draw_lv(1); if (p & 1) kib_global_draw_lv(0); on = !(p & 1); key_gd_btn = 0; }
