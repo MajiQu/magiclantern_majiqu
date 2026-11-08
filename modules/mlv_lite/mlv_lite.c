@@ -3914,8 +3914,14 @@ void raw_video_rec_task(uint32_t thread)
                 mlvl_sdw[5]++;
                 printf("SD card not ready (%d) - REC stopped\n", sd_ready);
                 written_total[thread] = 0;   /* cleanup smaze tento (jen hlavicky) klip na CF — jako „Card Full“ */
-                NotifyBox(5000, "SD card not ready - REC stopped. Press REC again.");
-                bmp_printf(FONT_MED, 30, 110, "SD card not ready - REC stopped. Press REC again.");   /* NotifyBox v 1x1 neni videt (FX349) */
+                /* SDR2 (user 08.11. pri brane: „hlaska tam byla, ale byla i mimo obrazovku“ — kreslila se 2x: NotifyBox (v 1x1 neni videt, FX349)
+                 * A bmp_printf od x=30 dlouhym textem, ktery se na 720 px nevesel. Ted JEDEN vycentrovany text ve 2 radcich, sirka z bmp_string_width. */
+                {   const char *l1 = "SD card not ready - REC stopped", *l2 = "Press REC again";
+                    int w1 = bmp_string_width(FONT_MED, l1), w2 = bmp_string_width(FONT_MED, l2);
+                    int x1 = (720 - w1) / 2, x2 = (720 - w2) / 2;
+                    if (x1 < 0) x1 = 0; if (x2 < 0) x2 = 0;
+                    bmp_printf(FONT_MED, x1, 110, "%s", l1);
+                    bmp_printf(FONT_MED, x2, 110 + (int)fontspec_height(FONT_MED) + 4, "%s", l2); }
                 beep_times(2);
                 msleep(2000);
                 goto cleanup;
