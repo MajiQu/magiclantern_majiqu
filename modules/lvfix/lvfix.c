@@ -10258,7 +10258,7 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | C1 conn1 sonda (Half, mimo REC, 40x ABAB: A TTL behem RD / B po RD) on %d mlv_lite %d", (int)c1_on, &mlvl_c1_probe ? 1 : 0);
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | PLAY1 prehravac 1x1 v a1 (zdroj RD = slot prehravace, dekod x5 bez PACK32) en %d API %d | FX273 WR dekodu 0x06 %d | FX274 kopie R za prehravani ML memcpy %d | FX279 PL37 DMA straz on %d ret %d", (int)pa_en, (int)LVFIX_API_VER, (int)pa_wr6, (int)pa_cpml, dg_state(0), dg_state(1));
+    r += snprintf(b + r, n - r, " | PLAY1 prehravac 1x1 v a1 (zdroj RD = slot prehravace, dekod x5 bez PACK32) en %d API %d | FX273 WR dekodu 0x06 %d | FX274 kopie R za prehravani ML memcpy %d | FX279 PL37 DMA straz on %d ret %d (DG1 jen nase kanaly 04 11 19 1D 21 2A 2B, 06 jen s pa_wr6)", (int)pa_en, (int)LVFIX_API_VER, (int)pa_wr6, (int)pa_cpml, dg_state(0), dg_state(1));
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | R0 REC 1x1 (Fast 1635 / Half 1637 / 3.5K Centre, CF nebo spanning) en %d cbr %d mlv_lite cf %d tc %d | FX276 cerna BMP za REC bez nahledu %d", (int)r0_en, (int)r0_cbr,
                   (void *)mlvl_rec_cf != (void *)ret_0 ? 1 : 0, &mlvl_tc[0] != 0 ? 1 : 0, (int)r0_npblk);
@@ -15574,18 +15574,47 @@ static volatile uint32_t bd_lv0 = 0, bd_done = 0, bd_bounce = 0, bd_release_t = 
 static int __attribute__((used, section(".data"))) dg_on = 1; static int dg_ret = -99; static volatile uint32_t dg_logged = 0, dg_last_lo = 0, dg_last_hi = 0, dg_last_n = 0;
 static int dg_state(int k) { return k ? dg_ret : dg_on; }
 static volatile uint32_t dg_calls = 0, dg_aborts = 0, dg_mask_lo = 0, dg_mask_hi = 0, dg_wait_max = 0;
+/* DG1 (FX559, 08.11.2026; memory project_err70_po_REC_dma_straz_ch6_2026_11_08 + research_2026_11_08_err70_dmastraz/SYNTEZA.md):
+ * [M] vsechny 3 ERR70 hAbortSem EekoSsrawToYuvLvPath.c:617 (FX400, FX428, FX558) mely pri Add bezici CANON kanal 6 (EEKO develop v x5 = g_state2+0x4C,
+ * FencingMan 0xFF0FDF60 [K ROM]) a straz ho abortovala; EEKO pri ruseni jobu (FUN_01E15886) ceka i na jeho bit ⇒ odpoved 0x30f neprisla ⇒ assert.
+ * V 1005 Add z 50 sezeni jinak jen ch4 (822×) nebo nic (179×). ⇒ abortovat JEN NASE kanaly; Canonovy LV kanaly (i ty, ktere lvfix pro FIRE jen
+ * preprogramuje: 0x0A/0x0B/0x12/0x18/8/9/0x13/0x14) zastavuje Canon pri konci LV sam. Cizi bezici kanal do ExMem1 se jen zapise do radku PL37. */
+static volatile uint32_t dg_last_lv = 0, dg_last_flo = 0, dg_last_fhi = 0, dg_last_rlo = 0, dg_last_rhi = 0, dg_f6p = 0, dg_fn = 0;   /* DG1: lv v haku, cizi nechane, cizi bezi po cekani, ukazatel ch6, Add s cizim */
 static uint32_t edm_base(uint32_t ch) { return (ch >> 4 == 0 ? 0xC0F04000u : ch >> 4 == 1 ? 0xC0F26000u : 0xC0F30000u) + ((ch & 0xFu) << 8); }
 static inline int dg_inrange(uint32_t p) { p &= 0x3FFFFFFFu; return p >= 0x0AE00000u && p < 0x15000000u; }
+static inline int dg_ours(uint32_t ch)   /* DG1: kanaly, ktere programuje nase kod (ML jadro, lvfix, mlv_lite pres ML memcpy) */
+{
+    switch (ch) {
+        case 0x04u:              /* RAW slurp (ML edmac_raw_slurp, lvfix ES/ES2) — puvodni pachatel Memory.c:568 (FX278) */
+        case 0x11u: case 0x19u:  /* ML edmac_memcpy zapis / cteni (5D3: src/edmac-memcpy.c) — lvfix x5cp, mlv_lite */
+        case 0x1Du: case 0x21u:  /* lvfix vlastni kopie R5_RCH / R5_WCH, zapis dekodu prehravace */
+        case 0x2Au: case 0x2Bu:  /* lvfix E18_CH, cteni dekodu prehravace */
+            return 1;
+        case 0x06u:
+            return pa_wr6 && dec_wrch == 0x06u;   /* FX273: dekod pise 0x06 jen s pakou pa_wr6 (vychozi 0); jinak je 0x06 Canonuv */
+    }
+    return 0;
+}
 static void dg_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
 {
     dg_calls++;
     if (!dg_on || fx_pwr_ev) return;   /* FX279: po vypinaci nic */
-    uint32_t lo = 0, hi = 0, na = 0;
-    for (uint32_t ch = 0; ch < 0x30u; ch++) { uint32_t b = edm_base(ch); if ((MEM(b) & 1u) && dg_inrange(MEM(b + 8u))) { AbortEDmac(ch); dg_aborts++; na++; if (ch < 32u) lo |= 1u << ch; else hi |= 1u << (ch - 32u); } }
+    dg_last_lv = lv ? 1u : 0u;
+    uint32_t lo = 0, hi = 0, na = 0, flo = 0, fhi = 0;
+    for (uint32_t ch = 0; ch < 0x30u; ch++) {
+        const uint32_t b = edm_base(ch);
+        if (!(MEM(b) & 1u) || !dg_inrange(MEM(b + 8u))) continue;
+        if (dg_ours(ch)) { AbortEDmac(ch); dg_aborts++; na++; if (ch < 32u) lo |= 1u << ch; else hi |= 1u << (ch - 32u); }
+        else { if (ch < 32u) flo |= 1u << ch; else fhi |= 1u << (ch - 32u); if (ch == 6u) dg_f6p = MEM(b + 8u); }   /* DG1: cizi nechat */
+    }
     dg_mask_lo |= lo; dg_mask_hi |= hi; dg_last_lo = lo; dg_last_hi = hi; dg_last_n = na;
-    uint32_t t0 = (uint32_t)get_us_clock(), busy = 1;
-    while (busy && (uint32_t)get_us_clock() - t0 < 5000u) { busy = 0; for (uint32_t ch = 0; ch < 0x30u; ch++) { uint32_t b = edm_base(ch); if ((MEM(b) & 1u) && dg_inrange(MEM(b + 8u))) { busy = 1; break; } } }
+    dg_last_flo = flo; dg_last_fhi = fhi; if (flo | fhi) dg_fn++;
+    uint32_t t0 = (uint32_t)get_us_clock(), busy = (lo | hi) ? 1u : 0u;   /* DG1: cekat jen na nase */
+    while (busy && (uint32_t)get_us_clock() - t0 < 5000u) { busy = 0; for (uint32_t ch = 0; ch < 0x30u; ch++) { const uint32_t b = edm_base(ch); if (dg_ours(ch) && (MEM(b) & 1u) && dg_inrange(MEM(b + 8u))) { busy = 1; break; } } }
     uint32_t w = (uint32_t)get_us_clock() - t0; if (w > dg_wait_max) dg_wait_max = w;
+    uint32_t rlo = 0, rhi = 0;   /* DG1: ktere cizi po cekani jeste bezi (jen cteni stavu) */
+    for (uint32_t ch = 0; ch < 0x30u && (flo | fhi); ch++) { const uint32_t m = ch < 32u ? (flo & (1u << ch)) : (fhi & (1u << (ch - 32u))); if (m && (MEM(edm_base(ch)) & 1u)) { if (ch < 32u) rlo |= m; else rhi |= m; } }
+    dg_last_rlo = rlo; dg_last_rhi = rhi;
 }
 static const uint32_t hw_heads[8] = { 0x4AE00000u, 0x4D600000u, 0x50000000u, 0x52800000u, 0x56000000u, 0x58800000u, 0x5B000000u, 0x5D800000u };
 static uint8_t hw_ok[8]; static volatile uint32_t hw_checks = 0, hw_bad = 0, hw_bad_h = 0, hw_bad_t = 0, hw_bad_lv = 0;
@@ -16269,9 +16298,10 @@ static void rl_task(void *unused)
         RLPH(4); bootdly_step(now);   /* PL35 */
         RLPH(5); heapwatch_step(now);   /* PL37 */
         if (dg_calls != dg_logged && !fx_pwr_ev && fio_ok()) {   /* FX279: radek za kazde Add (DMA straz) */
-            static char b[200]; dg_logged = dg_calls;
-            int n = snprintf(b, sizeof(b), "t=%d PL37 DMA straz Add #%d: zastaveno %d kanalu (maska lo %x hi %x) | celkem %d, kumul. maska %x %x, cekani max %d us | lv %d\n",
-                             (int)now, (int)dg_calls, (int)dg_last_n, (unsigned)dg_last_lo, (unsigned)dg_last_hi, (int)dg_aborts, (unsigned)dg_mask_lo, (unsigned)dg_mask_hi, (int)dg_wait_max, (int)lv);
+            static char b[300]; dg_logged = dg_calls;   /* DG1: + cizi nechane kanaly, ukazatel ch6, cizi bezici po cekani, lv v okamziku haku */
+            int n = snprintf(b, sizeof(b), "t=%d PL37 DMA straz Add #%d: zastaveno %d nasich kanalu (maska lo %x hi %x) | cizi nechano lo %x hi %x (ch6 %x), po cekani bezi lo %x hi %x | Add s cizim %d | celkem %d, kumul. maska %x %x, cekani max %d us | lv v haku %d\n",
+                             (int)now, (int)dg_calls, (int)dg_last_n, (unsigned)dg_last_lo, (unsigned)dg_last_hi, (unsigned)dg_last_flo, (unsigned)dg_last_fhi, (unsigned)dg_f6p,
+                             (unsigned)dg_last_rlo, (unsigned)dg_last_rhi, (int)dg_fn, (int)dg_aborts, (unsigned)dg_mask_lo, (unsigned)dg_mask_hi, (int)dg_wait_max, (int)dg_last_lv);
             FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, b, (size_t)(n > (int)sizeof(b) - 1 ? (int)sizeof(b) - 1 : n)); FIO_CloseFile(f); } }
         RLPH(6); bootscr_step(now);   /* PL39 */
         lck_step(now);                /* REL1 B4 */
