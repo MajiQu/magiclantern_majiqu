@@ -198,13 +198,20 @@ static const tstep_t t2p_sw[] = { T2_SW_PLAIN, T2_SW_HIST, T2_SW_PLAIN, T2_SW_HI
     { "1x1 3.3K 16:9: B rezim + REC 3 s + kontrola", { { A_MODE, W11(0) }, { A_REC, 3 }, { A_CHECK, 0 } } }
 static const tstep_t t2p_var[] = { { "1x1 3.3K 16:9: rezim + LV 12 s", { { A_MODE, W11(0) }, { A_LVMEAS, 12 } } },
     T2_VAR_A, T2_VAR_B, T2_VAR_A, T2_VAR_B, T2_VAR_A, T2_VAR_B, T2_VAR_A, T2_VAR_B, T2_VAR_A, T2_VAR_B, T2_BACK };
-#define T2P_N 10
+/* T2v23 (FX559, memory project_err70_po_REC_dma_straz_ch6_2026_11_08): zatez konce LV — 2 z 3 ERR70 hAbortSem byly v kroku „1x1 2.8K … REC 3 s“
+ * (Add ExMem1 po PauseLiveView mlv_lite); kazdy krok = prepnuti presetu (Add) + REC 3 s (Add) + kontrola + LV 6 s. Strida 2.8K 16:9 / 2.8K 2.35, 24 kroku ~8 min.
+ * Vysledek opravy DG1 je v BOOTFIX (radky PL37: „cizi nechano“, „Add s cizim“), T2SUM jen hlida, ze nic nespadne. */
+#define T2_DG(NM, P) { "1x1 " NM ": rezim + REC 3 s + kontrola + LV 6 s", { { A_MODE, W11(P) }, { A_REC, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 6 } } }
+#define T2_DG2 T2_DG("2.8K 16:9", 8), T2_DG("2.8K 2.35", 10)
+static const tstep_t t2p_dg[] = { T2_DG2, T2_DG2, T2_DG2, T2_DG2, T2_DG2, T2_DG2, T2_DG2, T2_DG2, T2_DG2, T2_DG2, T2_DG2, T2_DG2, T2_BACK };
+#define T2P_N 11
 static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] = {
     { "vse (STABLE)", t2_steps, (int)COUNT(t2_steps) }, { "jen 1x3", t2p_13, (int)COUNT(t2p_13) },
     { "jen 1x1", t2p_11, (int)COUNT(t2p_11) }, { "1x3 -> 3x3 6x", t2p_sw, (int)COUNT(t2p_sw) }, { "jen bity (matice)", t2p_bits, (int)COUNT(t2p_bits) },
     { "rozptyl ABAB (hrac)", t2p_var, (int)COUNT(t2p_var) }, { "1x3 ladeni A/B (L4/L5)", t2p_tune, (int)COUNT(t2p_tune) }, { "3x3 HFR (Frame rate)", t2p_hfr, (int)COUNT(t2p_hfr) },
     { "1x1 Half", t2p_half, (int)COUNT(t2p_half) },   /* T2v19 */
-    { "1x3 + Half + bity", t2p_rchk, (int)COUNT(t2p_rchk) } };   /* T2v19c */
+    { "1x3 + Half + bity", t2p_rchk, (int)COUNT(t2p_rchk) },   /* T2v19c */
+    { "1x1 REC stop x24 (DMA straz)", t2p_dg, (int)COUNT(t2p_dg) } };   /* T2v23 */
 static int t2_part = 0;   /* volba v menu, schvalne bez CONFIG (po zapnuti vzdy cele T2) */
 static const tstep_t t3_steps[] = {   /* T3 SD quick: ma spanning .M00 snimky? zamek ovladace SD? */
     { "REC 5 s + kontrola + prehrani noveho",       { { A_REC, 5 }, { A_CHECK, 0 }, { A_PLAYNEW, 0 } } },
@@ -1574,7 +1581,7 @@ static void cs_task(void *unused)
     else if (deep) n = 1;
     else { cs_nall = 0; n = cs_ok() ? cs_walk(cs_list_cb) : -2; }
     cs_app("CSCAN lvtest %s | Clip scan CF: %s %s | vzorek = velikost + FNV 64 B ze stredu dat (jako T2 KONTROLA); kandidat d1 (cislo +1) / d2 (cislo +2) ⇒ cela data po %d kB + T2 okna 8x64 B + kontrola metody%s | dt = VIDF timestamp | SD .M00 necteno, na CF se nepise\n",
-           LVTEST_BUILD, deep ? "vybrany klip (#" : "vsechny klipy, pocet", deep ? one : "", (int)(CS_BUF / 1024u), deep ? " | HLOUBKOVE: cela data vsech sousednich paru" : "");
+           LVTEST_BUILD, deep ? "vybrany klip" : "vsechny klipy", deep ? one : "(pocet na dalsim radku)", (int)(CS_BUF / 1024u), deep ? " | HLOUBKOVE: cela data vsech sousednich paru" : "");
     if (!deep) cs_app("   klipu %d (slozek %d)%s\n", n, cs_ndir, n > CS_NMAX ? ", jen prvnich 400" : "");
     else cs_app("   volba #%d z %d nejnovejsich\n", sel, cs_rn);
     char s[72];
@@ -1690,9 +1697,9 @@ static struct menu_entry lvtest_menu[] = {
         { .name = "Run T2 (STABLE)", .select = t2_run_sel, .update = t0_upd,
           .help = "All 18 Crop mood modes + Half preview: LV smoothness idle / after REC / after menu / after playback, REC checked from file. Step and REC shown on top.",
           .help2 = "All: ~37 min, ~19 GB (one 60 s clip). Play a video in front of the camera. Ends with a STABLE verdict on screen and in T2SUM." },
-        { .name = "T2 part", .priv = &t2_part, .max = T2P_N - 1, .choices = CHOICES("All (STABLE)", "1x3 only", "1x1 only", "1x3 -> 3x3 6x", "bits matrix", "variance ABAB (player)", "1x3 tune (A/B)", "3x3 HFR", "1x1 Half", "1x3 + Half + bits"),
+        { .name = "T2 part", .priv = &t2_part, .max = T2P_N - 1, .choices = CHOICES("All (STABLE)", "1x3 only", "1x1 only", "1x3 -> 3x3 6x", "bits matrix", "variance ABAB (player)", "1x3 tune (A/B)", "3x3 HFR", "1x1 Half", "1x3 + Half + bits", "1x1 REC stop x24"),
           .help = "Which T2 steps run. Only All counts as the STABLE gate. Resets to All at power on.",
-          .help2 = "1x3 only ~6 min (5.7K + 4.1K). 1x1 only ~18 min. 1x3 -> 3x3 6x ~7 min: mode switch, half of them after REC + playback. 1x1 Half ~7 min. 1x3 + Half + bits ~23 min." },
+          .help2 = "1x3 only ~6 min (5.7K + 4.1K). 1x1 only ~18 min. 1x3 -> 3x3 6x ~7 min: mode switch, half of them after REC + playback. 1x1 Half ~7 min. 1x3 + Half + bits ~23 min. 1x1 REC stop x24 ~8 min (2.8K, LiveView end after each REC)." },
         { .name = "Run T3 (SD quick)", .select = t3_run_sel, .update = t0_upd,
           .help = "~1.5 min: 2x REC 5 s + clip check + playback of the new clip; logs SD driver flags and whether the SD part (.M00) has frames.",
           .help2 = "Stops recording after the first SD failure (card protection). Ends with SAFE TO POWER OFF." },
