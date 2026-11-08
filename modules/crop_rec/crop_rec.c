@@ -3869,7 +3869,7 @@ static void cm_sync(void)
     /* X5H: K9 1649 na HDMI jen se zoomem X5HZ (FX522 tabulka); bez nej ZADNE prehozeni na K5 (FX522 [M] klip 3: zoom OFF ⇒ K5 ⇒ Compression error -2/-3 ⇒ data corruption,
      * jako FX330/FX521) ⇒ sada na HDMI nesmi ⇒ cm_x5_commit Centre (REC funguje, nahled nativni x5). */
     if (&lvfix_ext && lvfix_ext && !cm_x5h()) { crop_x5_w_req = 0; crop_x5_rec_req = 0; }
-    crop_x5_h169_req = (crop_x5_w_req == 1637 && CM_11 && CM_P11.w == 3264 && CM_P11.h == 1836) ? 1 : 0;   /* HALF2: 3.3K 16:9 Half ⇒ lvfix REC bez nahledu (po HDMI: na monitoru Centre ⇒ 0) */   /* HDMI H1 (R10 A4): externi vystup ⇒ 1x1 nahled Centre = nativni x5 (jako Preview Centre / lupa crop_zm); X5H: s pakou a sadou X5H Full;
+    crop_x5_h169_req = (crop_x5_w_req == 1637 && CM_11 && CM_P11.w == 3264 && CM_P11.h == 1836) ? 1 : 0;   /* HALF2: 3.3K 16:9 Half ⇒ lvfix OB50 / Half-lean (HXH1: i na HDMI 1080 — Half X5HC; Centre jen na neoverenem vystupu ⇒ 0) */   /* HDMI H1 (R10 A4): externi vystup ⇒ 1x1 nahled Centre = nativni x5 (jako Preview Centre / lupa crop_zm); X5H: s pakou a sadou X5H Full;
                                                                              * sady X5T1/a1/O4 jsou jen pro LCD; rezim, cteni senzoru i REC beze zmeny */
     if (cm_play_ovr == 4) {   /* P5: prehravac 1x1 klipu = jeho preset (33K / CENTER_Z), Preview Full */
         crop_preset_index = CM_P11.cp; ratios = 0; set_25fps = 0; bitdepth = bitdepth_cfg; return;
@@ -4110,7 +4110,7 @@ static MENU_UPDATE_FUNC(cm_main_update)
     if (!cm_mode) { MENU_SET_VALUE("OFF"); MENU_SET_ENABLED(0); MENU_SET_HELP("%s", cm_legacy ? "OFF = sensor set by the old Presets menu." : "OFF = native Canon video."); return; }   /* LEG1 */
     if ((cm_mode == 1 || cm_mode == 3) && cm_fps_off()) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Needs Canon movie mode 1920x1080 23.976 fps - now native Canon video.");   /* REL1 B14 */
     if (cm_mode == 1 && &lvfix_h2 && lvfix_h2) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: same as LCD, recording OK.");   /* HDMI H2 (HV2: FX489 zivy [M]) */
-    else if (cm_mode == 3 && &lvfix_ext && lvfix_ext && cm_x5h()) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: 1x1 Full preview.");   /* X5H (stav: TEST, drive „(TEST)“ v UI) */
+    else if (cm_mode == 3 && &lvfix_ext && lvfix_ext && cm_x5h()) MENU_SET_WARNING(MENU_WARN_ADVICE, crop_x5_w_req == 1637 ? "HDMI: 1x1 Half preview." : "HDMI: 1x1 Full preview.");   /* X5H; HXH1: Half = X5HC 1280 (lvfix x5h_tab) */
     else if ((cm_mode == 1 || cm_mode == 3) && &lvfix_ext && lvfix_ext) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: native preview, recording OK. Full preview on the camera LCD.");   /* HDMI H1 */
     if (cm_ogc()) { cm_og_main(entry, info); return; }   /* OG3 */
     /* podmenu jen pro rezim (jako EOSM); viditelnost Preset/Preview = cm_vis_sync (FX198) */
@@ -4274,7 +4274,7 @@ static MENU_UPDATE_FUNC(cm_fr_update)
         MENU_SET_HELP("%s", cm_ui_prv == 2 ? "Centre: centre 1:1 (focus check), live while recording - longest clips in 3.3K 16:9."
                           : cm_ui_prv == 1 ? "Half: frame centre, full detail (sharp focus) - preview stays on while recording."   /* HL1: i 3.3K 16:9 */
                                            : "Full: whole frame - preview stays on while recording.");
-        if (cm_ui_prv == 1 && &lvfix_ext && lvfix_ext) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: Half shows the Centre preview on the monitor.");   /* HALF1: 1637 neni v x5h_tab ⇒ Centre */
+        if (cm_ui_prv == 1 && &lvfix_ext && lvfix_ext && !cm_x5h()) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: Half shows the Centre preview on the monitor.");   /* HXH1: Half je v x5h_tab (X5HC 1280) ⇒ Centre jen na neoverenem vystupu (AV, ne HDMI 1080) */
     }
     if (cm_mode != 3 || !CM_P11.x5w) { MENU_SET_ENABLED(0); MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Only for Crop mood 1x1 (3.3K / 3K presets)."); return; }
     MENU_SET_ENABLED(1);

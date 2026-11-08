@@ -370,6 +370,19 @@ static const x5h_t x5h_tab[] = {
     { 1803, 3520, 1498,   4,  11,  16,   9, 1280,  533, 320, 273 },   /* 3.5K 2.35 Full (W 1280, V x1.78, konec +3094400) */
     { 1639, 3264, 1366,  20,  51,  32,  27, 1280,  540, 320, 270 },   /* 3.3K 2.39 Full(old) O4 (W 1280, V x1.19, konec +3109760) */
     { 1799, 3520, 1472,   4,  11,  37,  34, 1280,  533, 320, 273 },   /* 3.5K 2.39 Full(old) (W 1280, V x1.09, konec +3094400) */
+    /* X5HC Half (08.11., /ml_5d/analysis_x5hc_half/x5hc_half_emu.py — postup x5hc_emu.py, vstup x5rc HALF5b): 1 blok bez kopie ⇒ jen X5HC (W <= 1280) — generovano, needitovat rucne */
+    { 1637, 3264, 1836,  20,  31,  60,  31, 1280,  743, 320, 168 },   /* 3.3K 16:9 Half (W 1280, V x1.94, konec +3497600) */
+    { 1637, 3264, 1366,  20,  31,  60,  31, 1280,  743, 320, 168 },   /* 3.3K 2.39 Half (W 1280, V x1.94, konec +3497600) */
+    { 1637, 3264, 1388,  20,  31,  60,  31, 1280,  743, 320, 168 },   /* 3.3K 2.35 Half (W 1280, V x1.94, konec +3497600) */
+    { 1637, 3072, 1728,  20,  31,  60,  31, 1280,  743, 320, 168 },   /* 3K 16:9 Half (W 1280, V x1.94, konec +3497600) */
+    { 1637, 3072, 1286,  20,  31,  60,  31, 1280,  743, 320, 168 },   /* 3K 2.39 Half (W 1280, V x1.94, konec +3497600) */
+    { 1637, 3072, 1308,  20,  31,  60,  31, 1280,  743, 320, 168 },   /* 3K 2.35 Half (W 1280, V x1.94, konec +3497600) */
+    { 1637, 2880, 1620,  20,  31,  60,  31, 1280,  743, 320, 168 },   /* 2.8K 16:9 Half (W 1280, V x1.94, konec +3497600) */
+    { 1637, 2880, 1206,  20,  31,  60,  31, 1280,  743, 320, 168 },   /* 2.8K 2.39 Half (W 1280, V x1.94, konec +3497600) */
+    { 1637, 2880, 1226,  20,  31,  60,  31, 1280,  743, 320, 168 },   /* 2.8K 2.35 Half (W 1280, V x1.94, konec +3497600) */
+    { 1637, 2560, 1440,  20,  31,  60,  31, 1280,  743, 320, 168 },   /* 2.5K 16:9 Half (W 1280, V x1.94, konec +3497600) */
+    { 1637, 2560, 1072,  20,  31,  29,  15, 1280,  688, 320, 196 },   /* 2.5K 2.39 Half (W 1280, V x1.93, konec +3393920) */
+    { 1637, 2560, 1090,  20,  31,  60,  31, 1280,  700, 320, 190 },   /* 2.5K 2.35 Half (W 1280, V x1.94, konec +3416960) */
 };
 static inline uint32_t x5h_endxy(const x5h_t *xh, uint32_t x, uint32_t y) { return (y + (uint32_t)xh->H - 1u) * 3840u + 2u * (x + xh->W); }   /* konec EDMAC0 − buffer [E] */
 #define X5H_N ((int)(sizeof(x5h_tab) / sizeof(x5h_tab[0])))
@@ -437,10 +450,11 @@ static int x5h_hdmi_ver(void)   /* HDMI 1080 overeno: HPD HDMI 1, AV 0, cesta Ev
 int lvfix_x5h_ok(uint32_t set, uint32_t rec) { return x5h_hdmi && !x5h_trip && x5h_hdmi_ver() && x5h_find(set, rec) != 0; }   /* export (crop_rec weak): sada smi na HDMI */
 static int x5h_cfg(char *b, int n)   /* X5HC: efektivni konfigurace do KONFIG (pravidlo 13) */
 {
-    const x5h_t *a = x5h_find(1643u, (3264u << 16) | 1836u), *c = x5h_find(1643u, (1920u << 16) | 1080u), *d = x5h_find(1641u, (1920u << 16) | 1080u), *e = x5h_find(1803u, (3520u << 16) | 1472u);
-    const int n0 = snprintf(b, (size_t)n, " | X5HC paka %d cv %d sad %d V radek max 1280 stred %d: 16:9 %dx%d@%d,%d 3.5K %dx%d@%d,%d 2KF %dx%d@%d,%d 2K11 %dx%d@%d,%d vypis A/B v a1",
+    const x5h_t *a = x5h_find(1643u, (3264u << 16) | 1836u), *c = x5h_find(1643u, (1920u << 16) | 1080u), *d = x5h_find(1641u, (1920u << 16) | 1080u), *e = x5h_find(1803u, (3520u << 16) | 1472u),
+                  *f = x5h_find(1637u, (3264u << 16) | 1836u);   /* HXH1 */
+    const int n0 = snprintf(b, (size_t)n, " | X5HC paka %d cv %d sad %d V radek max 1280 stred %d: 16:9 %dx%d@%d,%d 3.5K %dx%d@%d,%d 2KF %dx%d@%d,%d 2K11 %dx%d@%d,%d Half %dx%d@%d,%d vypis A/B v a1",
                     x5h_hdmi, x5h_cv, X5H_N, x5hc_pos, a ? a->W : 0, a ? a->H : 0, a ? a->x : 0, a ? a->y : 0, e ? e->W : 0, e ? e->H : 0, e ? e->x : 0, e ? e->y : 0,
-                    c ? c->W : 0, c ? c->H : 0, c ? c->x : 0, c ? c->y : 0, d ? d->W : 0, d ? d->H : 0, d ? d->x : 0, d ? d->y : 0);
+                    c ? c->W : 0, c ? c->H : 0, c ? c->x : 0, c ? c->y : 0, d ? d->W : 0, d ? d->H : 0, d ? d->x : 0, d ? d->y : 0, f ? f->W : 0, f ? f->H : 0, f ? f->x : 0, f ? f->y : 0);   /* HXH1: + Half 3.3K 16:9 */
     if (n0 >= n - 1) return n0;
     return n0 + snprintf(b + n0, (size_t)(n - n0), " | X5HZ paka %d sad %d V 1:1 Z-test %d res %x %d us akt %d %d->%d | PH5 prehravac zoom paka %d zml %d blok %d (%d)", x5hz_on, X5Z_N, (int)x5z_zok, (unsigned)x5z_zres, (int)x5z_zt, (int)x5z_act, (int)x5z_p, (int)x5z_q,
                          x5hz_pl, (int)x5z_zml, (int)x5z_plb, (int)x5z_plbn);

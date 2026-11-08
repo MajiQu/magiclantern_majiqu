@@ -122,7 +122,7 @@ static const tstep_t t1_steps[] = {
     T2_M11("2.5K 16:9", 11), T2_M11("2.5K 2.39", 12), T2_M11("2.5K 2.35", 13), T2_M11("2K 16:9", 14)
 /* T2v19 (user 07.11. po FX541 „pridej do stable jeste testovani v nahledech i tento mod“): Preview Half (Half-lean, zivy i za REC) — 3.3K 16:9 plne
  * (klid / REC 20 s / menu / prehrani / REC po prehrani), pak lehce 2.39, 3K 16:9, 2.8K 2.35, 2.5K 2.39 (skutecny okraj); nakonec Preview zpet Full (T2 zacina s Full).
- * Kontrola ST_MODE: Half = sada 1637 na LCD (na HDMI Half = Centre, jen log). Navrat Preview usera i pri preruseni = crop_t2_restore.
+ * Kontrola ST_MODE: Half = sada 1637 na LCD i na HDMI 1080 (HXH1 08.11.: Half X5HC v lvfix x5h_tab; drive na HDMI Centre). Navrat Preview usera i pri preruseni = crop_t2_restore.
  * T2v19b (FX545 [M] T2 kroky 78–97 „LV se nevratilo“): Preview Full NIKDY v bezicim 1x1 Half — zmena cm_fr zrusi zivou sadu 1637 drive, nez LV restartuje,
  * a lvplay (pl_ready: x5_geo 0) pak 45 s ceka a neprepne ⇒ nejdriv do 1x3, az pak A_PREV 3 (T2v19d FX547 [M] krok 12: totez na ZACATKU bloku — po prehravaci LV v 1x1 Full ⇒ i A_PREV 2 az z 1x3). Half REC 5 s (FX545: REC 20 s po prehravani = CF 54 MB/s ⇒ buffer za 6 s). */
 #define T2_H11(NM, P) \
@@ -910,10 +910,10 @@ static void t0_tick(uint32_t now)
                 const int nm = !strncmp(SC[sc].st[step_i].name, e, strlen(e));
                 t0_log("   1x1 preset %d (%s) aktivni %d, sada %d, jmeno kroku %s\n", p, e, a, &crop_x5_w ? crop_x5_w : -1, nm ? "sedi" : "NESEDI s crop_rec");
                 if (a != p || !nm) step_bad |= F_MODE;
-                if (t2_prev == 2) {   /* T2v19: Half = sada 1637 na LCD; na HDMI Half = Centre (crop_rec HDMI H1) ⇒ jen log */
+                if (t2_prev == 2) {   /* T2v19: Half = sada 1637; HXH1: i na HDMI 1080 (X5HC), proto se hodnoti na obou vystupech */
                     const int s = &crop_x5_w ? crop_x5_w : -1, ext = hdmi_code >= 5;
-                    t0_log("   Half: sada %d (LCD ocekavano 1637)%s\n", s, ext ? " HDMI = Centre, nehodnoceno" : "");
-                    if (!ext && s != 1637) step_bad |= F_MODE; } }
+                    t0_log("   Half: sada %d (ocekavano 1637, vystup %s)\n", s, ext ? "HDMI" : "LCD");
+                    if (s != 1637) step_bad |= F_MODE; } }
             if ((w & 0xFF) == 2 && t2_fr >= 0 && &crop_mood_hfr) {   /* HFR60: bezi pozadovany radek? (radek dev bez te2 ⇒ pojistka 40p = CHYBA kroku) */
                 const int run = crop_mood_hfr(6), ab = crop_mood_hfr(2);
                 t0_log("   3x3 Frame rate radek %d: cil fps x1000 %d, bezi dev %d cteni 0x%x, A %d B %d, te2h %d, pojistka 40p %d\n", t2_fr, crop_mood_hfr(0), run >> 16, run & 0xFFFF, ab >> 16, ab & 0xFFFF,
