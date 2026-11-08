@@ -2544,6 +2544,7 @@ extern volatile uint32_t __attribute__((weak)) lvfix_h2;     /* HDMI H2 (lvfix):
 extern int __attribute__((weak)) lvfix_out_lcd(void);
 extern int __attribute__((weak)) lvfix_x5h_ok(uint32_t set, uint32_t rec);   /* X5H (lvfix, Debug → 1x1 Full on HDMI): sada smi na overenem HDMI 1080 (platno X5H-A) */
 static int cm_x5h(void) { return &lvfix_x5h_ok && crop_x5_w_req && lvfix_x5h_ok((uint32_t)crop_x5_w_req, (uint32_t)crop_x5_rec_req); }
+static int cm_x5_rej = 0;   /* HP2: 1 = pozadovanou sadu 1x1 odmitl vystup (cm_sync), 0 = zadna / volba usera */
 volatile int crop_hp_defer = 0, crop_hp_centre = 0;   /* HP1: citace (lvfix radek HP1) — vstup do x5 odlozen / sada → Centre */
 static int cm_x5_commit(void)
 {
@@ -3868,6 +3869,7 @@ static void cm_sync(void)
     crop_czw_req = CM_11 ? CM_P11.czw : 0;   /* X0: varianta cteni CENTER_Z (UHD / 4K / 3K vys.) — i s HDMI (cteni a REC beze zmeny) */
     /* X5H: K9 1649 na HDMI jen se zoomem X5HZ (FX522 tabulka); bez nej ZADNE prehozeni na K5 (FX522 [M] klip 3: zoom OFF ⇒ K5 ⇒ Compression error -2/-3 ⇒ data corruption,
      * jako FX330/FX521) ⇒ sada na HDMI nesmi ⇒ cm_x5_commit Centre (REC funguje, nahled nativni x5). */
+    cm_x5_rej = (&lvfix_ext && lvfix_ext && crop_x5_w_req && !cm_x5h()) ? 1 : 0;   /* HP2: sadu ODMITL vystup (ne volba usera Centre) */
     if (&lvfix_ext && lvfix_ext && !cm_x5h()) { crop_x5_w_req = 0; crop_x5_rec_req = 0; }
     crop_x5_h169_req = (crop_x5_w_req == 1637 && CM_11 && CM_P11.w == 3264 && CM_P11.h == 1836) ? 1 : 0;   /* HALF2: 3.3K 16:9 Half ⇒ lvfix OB50 / Half-lean (HXH1: i na HDMI 1080 — Half X5HC; Centre jen na neoverenem vystupu ⇒ 0) */   /* HDMI H1 (R10 A4): externi vystup ⇒ 1x1 nahled Centre = nativni x5 (jako Preview Centre / lupa crop_zm); X5H: s pakou a sadou X5H Full;
                                                                              * sady X5T1/a1/O4 jsou jen pro LCD; rezim, cteni senzoru i REC beze zmeny */
@@ -5457,7 +5459,11 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
     if (!lv) { cm_lv_ratios = cm_geo(); cm_p33_lv = cm_p33; cm_c169_lv = crop_mood_c169(); }   /* CM23: start LV pouzije aktualni pomer; UI2 */
     if (!lv && crop_zm) { crop_zm = 0; cm_sync(); }   /* FX178: Canon MENU / PLAY ⇒ konec rezimu zoomu */
     if (!lv) cm_x5_commit();   /* X5T1; FX193; HP1 */
-    if (lv && !RECORDING && crop_x5_w && &lvfix_ext && (lvfix_ext & 7u) && !cm_x5h()) cm_x5_commit();   /* HP1: HDMI / AV pripojene za behu v 1x1 (udalost property / jadro) ⇒ Centre hned
+    /* HP2 (FX555 [M]: Half → Centre v menu na HDMI ⇒ HP1 commitlo Centre hned v otevrenem menu, pri zavreni pak cm_change_pending 0 ⇒ BEZ restartu LV ⇒
+     * EEKO jelo 28 s se starym platnem Half (brana 02E60A00) na x 150 = „nahled vlevo nahore zaseknuty, za nim jeste jeden“, az zoom ho re-initnul).
+     * Hned jen ODMITNUTI vystupem mimo menu (hot-plug: Canon OUTPUT_CHANGE reinit LV sam); volba usera (Centre = pozadavek 0) a cokoli v menu
+     * ceka na restart pri zavreni menu / QM1 (cm_x5_pend ⇒ cm_lv_apply) jako na LCD. */
+    if (lv && !RECORDING && !gui_menu_shown() && cm_x5_rej && crop_x5_w && &lvfix_ext && (lvfix_ext & 7u) && !cm_x5h()) cm_x5_commit();   /* HP1: HDMI / AV pripojene za behu v 1x1 (udalost property / jadro) ⇒ Centre hned
                        * (Canon OUTPUT_CHANGE reinit pak koherentne: lvfix te2 nativ, x5_act 0); samotny bit 3 (radek te2) az pri dalsim prirozenem reinitu.
                        * FX518 (FX517 [M]: 2K Full → 3.3K 16:9 na HDMI bez restartu LV ⇒ EEKO 70 s se starym platnem, brana 02640870): jen ODMITNUTI (sada na tomto
                        * vystupu nesmi ⇒ Centre). Overene HDMI se sadou X5H (cm_x5h) ⇒ zmena ceka na restart pri zavreni menu (cm_x5_pend ⇒ cm_lv_apply) jako na LCD. */
