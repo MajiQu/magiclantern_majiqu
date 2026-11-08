@@ -2605,7 +2605,10 @@ static int pl_ready(void)   /* PL1b: jako ser_ok_lv + pset_armed + init_gate, al
     /* PL-C2 (08.11. po testu FX552 [M]): rozhoduje SKUTECNY stav, ne nastaveni. Puvodni test na „Preview = Centre“ selhal, protoze user mel
      * nastaveno Preview = Half (KONFIG „Preview 3.3K 2“) a na HDMI se Half jen CHOVA jako Centre (znama mez „HDMI za behu v 1x1 ⇒ Centre“).
      * Podminka: jsme v 1x1 (ds 5), nas develop nebezi (pl_x5_live vyse uz nesedi) a nic nebrani ⇒ klavesu vzit; sezeni si Full nastavi samo (P5). */
-    if (lv && !LV_PAUSED && !RECORDING && !gui_menu_shown() && lv_dispsize == 5) { pl_why[0] = 0; pl_c2_take++; return 1; }
+    /* PL-C3 (FX554 [M] + FX553 P00SUM bitove totez): PL-C2 platilo i PO nasem prepnuti na Full (pl_xm_state 2, pl_xm_active), nez a1 nabehl ⇒ pl_x5_live 0 ⇒
+     * deskriptor lg_nat v x5 ⇒ „START nativ 1080p“ ⇒ RAW nejde vypnout (ch4 BEZI DAL 2×) ⇒ „cannot stop RAW video“. Uspesny tok 07.11. [M] tu cekal
+     * „1x1: waiting for preview (Full)“ ~1 s do „START 1x1 (a1)“. PL-C2 tedy jen pro PREVZETI klavesy (zadny pozadavek, zadne prepnuti). */
+    if (!pl_req && pl_xm_state == 0 && !pl_xm_active && lv && !LV_PAUSED && !RECORDING && !gui_menu_shown() && lv_dispsize == 5) { pl_why[0] = 0; pl_c2_take++; return 1; }
     const char *w = !lv ? "no LiveView" : LV_PAUSED ? "LiveView paused" : RECORDING ? "recording" : (lv_dispsize == 5 && !gui_menu_shown()) ? "1x1: waiting for preview (Full)" : lv_dispsize != 1 ? "zoom x5/x10 - back to x1" :
                     gui_menu_shown() ? "menu open" :
                     !fire_on() ? (r6804 == lg_nat.r6804 ? 0 : lf->fire_mode(r6804) ? (pl_ext() && !(&lvfix_h2 && lvfix_h2) ? "HDMI preview Native: use Same as LCD / Fill width" : "1x3 LV fix is OFF") : "needs 1x3 or 1080p LiveView (crop OFF)") :   /* PL87: nativ 1080p; PH1: 1x3 na HDMI jen s plátnem H2 */

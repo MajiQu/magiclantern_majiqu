@@ -14803,15 +14803,17 @@ static int rr_busy(uint32_t now)
  * User displej vyfoti. Radky: stav GUI/zamku, citace snimku a zasahu lvfix do startu klipu, ch4/develop, zamek SD + pojistka FIO.
  * U13 (07.11.): text „HANG“ jen s debug kitem (lvfix_dbgkit) — prod nic nekresli; stavovy automat (hm_kt/hm_ks = okno pojistky
  * FIO v fio_ok) bezi dal vzdy. Do souboru hm_step nikdy nepsal. */
-static volatile uint32_t hm_ks = 0, hm_sw0 = 0, hm_sw_t = 0, hm_sw_last = 0, hm_n = 0;
+static volatile uint32_t hm_ks = 0, hm_sw0 = 0, hm_sw_t = 0, hm_sw_last = 0, hm_n = 0, hm_lk = 0, hm_logged = 0;   /* HM2: posledni klavesa zaznamu + epizoda zapsana do logu */
 static void hm_key(unsigned int key)   /* z lvfix_keypress, az za zamkem „Saving“ (spolknuty stisk se nepocita) */
 {
     if (key != MODULE_KEY_LV && key != MODULE_KEY_REC) return;
     uint32_t now = (uint32_t)get_ms_clock();
+    hm_lk = key;   /* HM2 */
     if (RECORDING) hm_ks = now ? now : 1u;          /* stop */
     else { hm_kt = now ? now : 1u; hm_ks = 0; }     /* start (otevre i 6s okno pojistky FIO) */
     hm_sw0 = sw_n;
 }
+static void x5h_put(const char *b);   /* HM2: radek do BOOTFIX (definice lvfix_m0.inc) */
 static void hm_step(uint32_t now)
 {
     static uint32_t drawn = 0;
@@ -14824,6 +14826,12 @@ static void hm_step(uint32_t now)
     if (!RECORDING && hm_ks) hm_ks = 0;              /* stop probehl */
     if (!why || !lvfix_dbgkit || now - drawn < 500u) return;   /* U13: bez debug kitu nic nekreslit */
     drawn = now; hm_n++;
+    if (hm_logged != since && !RECORDING) {   /* HM2 (FX554 [M] „HANG A“ bez stopy v logu): 1 radek za epizodu (mimo REC, x5h_put = fio_ok + jen debug kit) */
+        static char hb[240]; hm_logged = since;
+        snprintf(hb, sizeof(hb), "t=%d HM2 HANG %s %d ms od klavesy %d | REC %d lv %d pau %d menu %d rr %d pr %d pl %d | 1x1 REC ok %d ne %d (odmitnuto vc. lupy %d) | x5 %d ds %d zm %d\n",
+                 (int)now, why, (int)(now - since), (int)hm_lk, (int)RECORDING, (int)lv, (int)LV_PAUSED, (int)gui_menu_shown(), rr_busy(now), (int)pr_state, (int)ps.on,
+                 (int)r0_nok, (int)r0_nno, (int)a1a_nrec, (int)x5_act(), (int)lv_dispsize, (&crop_zm && crop_zm) ? 1 : 0);
+        x5h_put(hb); }
     uint32_t dev = MEM(0x39960u + 4u), s50 = 0xFFu, s4c = 0xFFu;   /* SD: reference_SD_cteni_zamceny_priznak_sdReadBlk */
     if (dev >= 0x1000u && dev < 0x20000000u) { s50 = MEM(dev + 0x50u); s4c = MEM(dev + 0x4Cu); }
     int fnt = FONT(FONT_MED, COLOR_WHITE, COLOR_BLACK);
