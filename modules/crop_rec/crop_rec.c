@@ -246,15 +246,15 @@ static int is_supported_mode_calc(void)
 /* K2 (07.11.2026, memory research_2026_11_07_1x3_komprese/R2 §3 K2): 1x3 5.7K chyba komprese = pozdni START vuci VD; v okne STOP→START bezi SIO haky
  * (adtg 107–111 + cmos 43–47 us/sn [M]) a engio hak, kazdy vola is_supported_mode (2× get_ms_clock s 64b delenim, pulka spouste, is_movie_mode …)
  * a mereni casu (2× get_us_clock). Za REC se rezim nemeni a vetev pulky spouste plati jen mimo REC ⇒ vysledek za REC staci spocitat 1× (vystupy haku
- * bitove stejne). crop_sio_fast 1 = zap (vychozi), 0 = puvodni (A/B v lvtest „1x3 K2 A/B“); crop_sio_arm = hodnota zachycena pri vstupu do REC. */
-volatile int crop_sio_fast = 1, crop_sio_arm = 0;
+ * bitove stejne).
+ * RC13: ROZHODNUTO [M FX549 A/B ABAB 08.11., 8 klipu 5.7K 14 b / 1614 snimku]: ADTG hak 51–55 vs 115–123 us/sn, canon v okne 2116–2123 vs 2390–2473 us,
+ * faze p99 2325–2359 vs 2627–2796 (mez 2700–2800), okna >= 2900 us 0 vs 40, chyby komprese 0/4 vs 1/4 klipu; 4.1K 0/0 ⇒ paka odstranena, vzdy zap. */
 volatile uint32_t crop_sio_nrec = 0;   /* K2: pocet REC (vstupu) od zapnuti — log */
 static int sup_rec = -1, sup_was_rec = 0;
 static int is_supported_mode()
 {
     if (!RECORDING) { sup_was_rec = 0; sup_rec = -1; return is_supported_mode_calc(); }
-    if (!sup_was_rec) { sup_was_rec = 1; sup_rec = -1; crop_sio_arm = crop_sio_fast; crop_sio_nrec++; }
-    if (!crop_sio_arm) return is_supported_mode_calc();
+    if (!sup_was_rec) { sup_was_rec = 1; sup_rec = -1; crop_sio_nrec++; }
     if (sup_rec < 0) sup_rec = is_supported_mode_calc();
     return sup_rec;
 }
@@ -1590,7 +1590,7 @@ static void FAST adtg_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
         if (ac_rec != 2 || gap > 300u || sig != ac_sig || gui_menu_shown()) { ac_rec = 2; ac_sig = sig; ac_used = 0; crop_ac_fl++; adtg_hook_body(regs, stack, pc); return; }
     }
     else if (ac_rec != 1) { ac_rec = 1; ac_used = 0; }               /* novy REC ⇒ prazdna cache */
-    const int tm = !RECORDING || !crop_sio_arm || (sio_st[0] & 15u) == 0u;   /* K2: za REC jen kazde 16. volani */
+    const int tm = !RECORDING || (sio_st[0] & 15u) == 0u;   /* K2: mereni casu za REC jen kazde 16. volani */
     const uint32_t t = tm ? get_us_clock() : 0u;
     uint32_t key = regs[1] ^ (regs[0] << 28);
     uint32_t *in = (uint32_t *)regs[1], n = 0, h = 2166136261u;
@@ -1620,14 +1620,13 @@ static void FAST adtg_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
         }
         ac_miss++; sio_st[3]++;
     }
-    sio_st[1] += n; if (tm) sio_st[4] += (get_us_clock() - t) * ((RECORDING && crop_sio_arm) ? 16u : 1u); sio_st[0]++;
+    sio_st[1] += n; if (tm) sio_st[4] += (get_us_clock() - t) * (RECORDING ? 16u : 1u); sio_st[0]++;
 }
 static void FAST cmos_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
     if (!RECORDING) { cmos_hook_body(regs, stack, pc); return; }
-    const uint32_t mul = crop_sio_arm ? 16u : 1u;   /* K2: cas + diagnosticky hash jen kazde 16. volani (×16) */
-    if (crop_sio_arm && (sio_st[5]++ & 15u)) { cmos_hook_body(regs, stack, pc); return; }
-    if (!crop_sio_arm) sio_st[5]++;
+    const uint32_t mul = 16u;   /* K2: cas + diagnosticky hash jen kazde 16. volani za REC (citace ×16) */
+    if (sio_st[5]++ & 15u) { cmos_hook_body(regs, stack, pc); return; }
     uint32_t key = regs[0] ^ 0x80000000u, t = get_us_clock();
     cmos_hook_body(regs, stack, pc);
     sio_st[9] += (get_us_clock() - t) * mul;
