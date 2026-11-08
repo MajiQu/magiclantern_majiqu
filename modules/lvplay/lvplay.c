@@ -658,13 +658,15 @@ static void xs_task(void *unused)
     }
     xs_run = 0;
 }
+static void gl86e_stub(int also_redraw); static void gl86e_arm(void);   /* GL86E (nize u GL86) */
 static void xs_start(const char *sub)
 {
     snprintf(xs_sub, sizeof(xs_sub), "%s", sub);
     xs_t0 = (uint32_t)get_ms_clock() | 1u;
     if (xs_on) return;
     xs_addr[0] = (uint32_t)&clrscr; xs_addr[1] = (uint32_t)&canon_gui_enable_front_buffer; xs_addr[2] = (uint32_t)&NotifyBox; xs_addr[3] = (uint32_t)&bmp_off;
-    for (int i = 0; i < 4; i++) xs_ret[i] = patch_instruction(xs_addr[i], MEM(xs_addr[i]), 0xE12FFF1Eu, "lvfix: player Loading");
+    for (int i = 0; i < 4; i++) if (i != 1) xs_ret[i] = patch_instruction(xs_addr[i], MEM(xs_addr[i]), 0xE12FFF1Eu, "lvfix: player Loading");
+    gl86e_arm();   /* GL86E: enable = stub (drzi se az do konce GUI 86, pri prepnuti klipu uz drzeny) */
     canon_gui_disable_front_buffer(0);
     xs_on = xs_run = 1;
     if (!gui_menu_shown()) xs_draw(1, (uint32_t)get_ms_clock());   /* hned, at neni videt ani jeden snimek mezistavu */
@@ -694,10 +696,45 @@ static void pb7_reset(void) { pb7_n = pb7_same = pb7_run = pb7_max = pb7_maxk = 
  * nebo pri konci sezeni. Po vypinaci nic (patche zustanou jako pri vypnuti za Loading). Paka pl_gl86 rozhodnuta (FX528) ⇒ vzdy drzet
  * (vetev 0 = jako FX527 odstranena pri uklidu 07.11.). */
 static volatile int xs_keep = 0, xs_hold = 0; static volatile uint32_t gl86_n = 0, gl86_un = 0, gl86_ms = 0, gl86_t0 = 0;
+/* GL86E (08.11.2026; user po FX560: „po PLAY nejdriv nas Loading, pak kdyz se zobrazi obraz, na ms blikne Creative picture; obcas i pri prepinani klipu“).
+ * [M] okamzik = odkryti obrazu: GL86 tam sundaval i patch canon_gui_enable_front_buffer, Canon ale dal drzi dialog GUI 86 (= Creative picture) ⇒ jadro
+ * _redraw_do (zebra.c: docasne enable + dialog_redraw + idle_kill_flicker) ho na ms vykreslilo pres kompozitor [K + R memory research_2026_11_07_creative86].
+ * [K grep 08.11.] gate kompozitoru (WINSYS_BMP_DIRTY_BIT_NEG) nuluje JEN canon_gui_enable_front_buffer, ROM nikdy [R] ⇒ jedno uzke hrdlo pro vsechny volajici.
+ * Ted: enable = stub (B do lvplay: jen citac + LR volajiciho a navrat — vola se i z GUI ulohy, pravidlo 4) po CELOU dobu, kdy prehravac drzi GUI 86
+ * (od Loading pres odkryti az do pl_gui(0)); sundat az kdyz Canon dialog 86 opravdu skoncil (GUI rezim != 86 a jiny handler dialogu, strop 1 s).
+ * Po vypinaci nic (patch zustane; Canon pri vypnuti kresli s gate zavrenym jako pri cisteni snimace, PL27). Pozn.: lvfix CR86 „P“ pozna jen bx lr ⇒ redraw
+ * pri drzenem stubu pocita jako L1 (= zablokovany pokus, ne unik). */
+static volatile uint32_t gl86e_n[3] = { 0 }, gl86e_lr[4] = { 0 }, gl86e_li = 0, gl86e_t = 0;   /* n: 0 Loading/drzeni xs, 1 GUI 86 po odkryti (= driv blik), 2 jinde */
+static volatile int gl86e_pret = -99; static volatile uint32_t gl86e_ins = 0, gl86e_rb = 0, gl86e_try = 0;
+static volatile uint32_t gl86e_wait = 0, gl86e_waitmax = 0, gl86e_cap = 0, gl86e_rel = 0, gl86e_h = 0;
+static void __attribute__((noinline)) gl86e_stub(int also_redraw)
+{
+    const uint32_t lr = (uint32_t)__builtin_return_address(0);
+    const int k = (xs_on || xs_hold) ? 0 : pl_gui_grab ? 1 : 2;
+    (void)also_redraw;
+    gl86e_n[k]++;
+    if (k) { gl86e_lr[gl86e_li++ & 3u] = lr; gl86e_t = (uint32_t)get_ms_clock(); }
+}
+static void gl86e_arm(void)   /* patch enable ⇒ B gl86e_stub (ARM, +-32 MB; jinak bx lr jako driv); uz drzeny ⇒ nic; jen mimo vypinac */
+{
+    xs_addr[1] = (uint32_t)&canon_gui_enable_front_buffer;
+    if (xs_ret[1] == 0 || pl_shut) return;
+    const uint32_t at = xs_addr[1], to = (uint32_t)&gl86e_stub;
+    const int32_t off = ((int32_t)to - (int32_t)(at + 8u)) >> 2;
+    gl86e_ins = (!(to & 3u) && off >= -0x800000 && off < 0x800000) ? (0xEA000000u | ((uint32_t)off & 0x00FFFFFFu)) : 0xE12FFF1Eu;
+    gl86e_try++;
+    xs_ret[1] = gl86e_pret = patch_instruction(at, MEM(at), gl86e_ins, "lvplay: GL86E enable pri GUI 86");
+    gl86e_rb = MEM(at);   /* readback (pravidlo 14) */
+}
+static void gl86e_release(void)   /* enable zpet: jen mimo Loading, po skutecnem konci GUI 86 (pl_gui(0)) nebo pojistkou na konci; po vypinaci nikdy */
+{
+    if (xs_ret[1] != 0 || xs_on || pl_shut) return;
+    unpatch_memory(xs_addr[1]); xs_ret[1] = -1; gl86e_rel++;
+}
 static void xs_unpatch(void)   /* GL86: drzene patche Loading sundat (gate neotevirat — pri GUI 86 ho drzi pl_gui) */
 {
     if (!xs_hold) return;
-    for (int i = 0; i < 4; i++) if (xs_ret[i] == 0) { unpatch_memory(xs_addr[i]); xs_ret[i] = -1; }
+    for (int i = 0; i < 4; i++) if (xs_ret[i] == 0 && !(i == 1 && pl_gui_grab)) { unpatch_memory(xs_addr[i]); xs_ret[i] = -1; }   /* GL86E: enable drzi dal */
     xs_hold = 0; gl86_un++; gl86_ms = (uint32_t)get_ms_clock() - gl86_t0;
 }
 static void xs_stop(int reveal_lv)   /* reveal_lv = 1: zpet na zive LV (konec); 0 = predani prehravaci (on kresli dal) */
@@ -710,7 +747,7 @@ static void xs_stop(int reveal_lv)   /* reveal_lv = 1: zpet na zive LV (konec); 
     for (int i = 0; i < 30 && xs_run; i++) msleep(5);
     const uint32_t t1 = (uint32_t)get_ms_clock();
     if (xs_keep && !reveal_lv) { xs_hold = 1; gl86_n++; gl86_t0 = (uint32_t)get_ms_clock(); }   /* GL86: patche drzet do odkryti */
-    else for (int i = 0; i < 4; i++) if (xs_ret[i] == 0) { unpatch_memory(xs_addr[i]); xs_ret[i] = -1; }
+    else for (int i = 0; i < 4; i++) if (xs_ret[i] == 0 && !(i == 1 && pl_gui_grab)) { unpatch_memory(xs_addr[i]); xs_ret[i] = -1; }   /* GL86E */
     xs_keep = 0;
     const uint32_t t2 = (uint32_t)get_ms_clock();
     if (!xs_hold) pl_fb_enable(0);   /* FX527 CR86; GL86: s drzenymi patchi by enable byl bx lr — gate zavre pl_gui(1) */
@@ -1453,11 +1490,24 @@ static void fbg_tick(void)   /* z dekoderu sezeni; po vypinaci nic */
 static void pl_gui(int on)
 {
     if (on && !pl_gui_grab && lv && !RECORDING && !pl_shut) {
+        const uint32_t h0 = (uint32_t)get_current_dialog_handler();   /* GL86E: handler pred 86 (LV) */
         canon_gui_disable_front_buffer(0); SetGUIRequestMode(86); msleep(200); pl_gui_grab = 1;
+        {   const uint32_t h = (uint32_t)get_current_dialog_handler(); gl86e_h = (*(volatile int *)0x26574 == 86 && h != h0) ? h : 0u; }
+        gl86e_arm();   /* GL86E: kdyz enable pri Loading drzel cizi patch (crop_rec cm_ov) ⇒ vzit ho ted */
         pl_fbg_t0 = (uint32_t)get_ms_clock() | 1u; pl_fbg_n = 0; pl_fbg_first = 0;   /* FBG1 */   /* PL34: bez bmp_off/on (0,2 s skryta vrstva ⇒ probliklo zive LV); kresleni Canonu je vypnute */
     } else if (!on && pl_gui_grab) {
-        xs_unpatch();   /* GL86: drzene patche (bmp_off / enable) pred navratem GUI */
-        bmp_off(); SetGUIRequestMode(0); msleep(100); if (!lf->fb_bounce()) pl_fb_enable(1); bmp_on(); pl_gui_grab = 0;
+        xs_unpatch();   /* GL86: drzene patche Loading (clrscr / NotifyBox / bmp_off); enable drzi GL86E do konce 86 */
+        bmp_off(); SetGUIRequestMode(0); msleep(100);
+        {   /* GL86E: gate az po SKUTECNEM konci dialogu 86 (driv pevnych 100 ms) — GUI rezim != 86 a jiny handler, strop 1 s */
+            const uint32_t t0 = (uint32_t)get_ms_clock() - 100u; int w = 0;
+            while (w < 90 && !pl_shut && (*(volatile int *)0x26574 == 86 || (gl86e_h && (uint32_t)get_current_dialog_handler() == gl86e_h))) { msleep(10); w++; }
+            gl86e_wait = (uint32_t)get_ms_clock() - t0;
+            if (gl86e_wait > gl86e_waitmax) gl86e_waitmax = gl86e_wait;
+            if (w >= 90) gl86e_cap++;
+        }
+        gl86e_release();   /* pri Loading (prepnuti klipu) zustane drzeny — sunda ho xs_stop po konci sezeni */
+        if (!lf->fb_bounce()) pl_fb_enable(1);
+        bmp_on(); pl_gui_grab = 0;
     }
 }
 static void pl_gui_release(void) { pl_gui(0); }
@@ -1838,6 +1888,9 @@ static void pb2_dump(void)
                         (int)get_ms_clock(), (int)lvfix_cr86[0], (int)lvfix_cr86[1], (int)lvfix_cr86[2], (int)lvfix_cr86[3], (int)lvfix_cr86[4], (int)lvfix_cr86[5], (int)lvfix_cr86[6], (int)lvfix_cr86[7], (int)lvfix_cr86[8],
                         (int)lvfix_cr86[9], (int)lvfix_cr86[10], (int)lvfix_cr86[11], (int)lvfix_cr86[12], (int)lvfix_cr86[13], (int)lvfix_cr86[14]);
     SP("GL86: drzeno %d sundano %d posledni drzeni %d ms\n", (int)gl86_n, (int)gl86_un, (int)gl86_ms);
+    SP("GL86E enable blokovano (kumul.): Loading %d, GUI 86 po odkryti %d, jinde %d | LR %x %x %x %x posl t %d | patch ret %d pokusu %d ins %x rb %x ted %x | odchod 86 konec %d ms (max %d, strop %d x), sundano %d, h86 %x\n",
+       (int)gl86e_n[0], (int)gl86e_n[1], (int)gl86e_n[2], (unsigned)gl86e_lr[0], (unsigned)gl86e_lr[1], (unsigned)gl86e_lr[2], (unsigned)gl86e_lr[3], (int)gl86e_t,
+       gl86e_pret, (int)gl86e_try, (unsigned)gl86e_ins, (unsigned)gl86e_rb, (unsigned)MEM((uint32_t)&canon_gui_enable_front_buffer), (int)gl86e_wait, (int)gl86e_waitmax, (int)gl86e_cap, (int)gl86e_rel, (unsigned)gl86e_h);
     SP("CR86 lvplay otevreni gate (kumul.) xs/pl_gui0/navrat/quiet: %d %d %d %d | pri GUI 86: %d %d %d %d | posl t %d %d %d %d\n", (int)pl_fbo[0], (int)pl_fbo[1], (int)pl_fbo[2], (int)pl_fbo[3],
        (int)pl_fbo86[0], (int)pl_fbo86[1], (int)pl_fbo86[2], (int)pl_fbo86[3], (int)pl_fbo86_t[0], (int)pl_fbo86_t[1], (int)pl_fbo86_t[2], (int)pl_fbo86_t[3]);
     pb2_n = 0; pb2_last = 0; pb4c_n = pb4c_min = pb4c_max = 0;   /* T1: velikosti za klip */
@@ -2434,6 +2487,7 @@ static void pl_task(void *unused)
     pl_relaunch_gal = 0;   /* PX1: pl_step prepne rezim a spusti (pl_req PRED pl_on = 0 ⇒ zadny navrat mezi tim) */
     if (lg->kind == LVM_X5) lf->x5_attach(0);   /* PLAY1: konec rezervace a1 (i po neuspesnem startu) */
     xs_unpatch();   /* GL86: pojistka (pl_gui(1) nevzal GUI) — po vypinaci sem nedojde (navrat vyse) */
+    if (!pl_gui_grab) gl86e_release();   /* GL86E: pojistka */
     pl_on = 0; pl_set_lg(&lg_13); pl_quit = 0; pl_clear = 1; pl_keys_free = 0; pl_hd_ses = -1;
     lf->bars_burst((uint32_t)get_ms_clock());   /* PL40: po prehravaci hned mazat pruhy */
 }
