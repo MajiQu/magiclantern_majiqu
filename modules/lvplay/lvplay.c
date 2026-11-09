@@ -664,7 +664,7 @@ static void cw_tick(void)
 #define CV_W 0x1C
 #define CV_G 0x1D
 static volatile int cov_want = 0, cov_iso = 0, cov_rdw = 0;
-static volatile uint32_t cov_k = 0, cov_n = 0, cov_re = 0, cov_ho_t = 0, cov_ho_n = 0, cov_ho_lv = 0, cov_ho_fb = 0, cov_orph = 0;
+static volatile uint32_t cov_w = 0, cov_k = 0, cov_n = 0, cov_re = 0, cov_ho_t = 0, cov_ho_n = 0, cov_ho_lv = 0, cov_ho_fb = 0, cov_orph = 0;
 static int cov_fg(void) { return cov_iso ? CV_W : COLOR_WHITE; }
 static int cov_fg2(void) { return cov_iso ? CV_G : COLOR_GRAY(60); }
 static void cov_pal(int iso)
@@ -675,7 +675,7 @@ static void cov_pal(int iso)
         const uint32_t v = !iso ? (uint32_t)LCD_Palette[3 * c + 2] : c == CV_W ? w : c == CV_G ? g : k;
         EngDrvOut(LCD_Palette[3 * c], v); EngDrvOut(LCD_Palette[3 * c + 0x300], v);
     }
-    cov_k = k;
+    cov_k = k; cov_w = w;
 }
 static int cov_can(void) { return !PH_HD() && !gui_menu_shown() && ((uint32_t)LCD_Palette[0] & 0xF0000000u) == 0xC0000000u; }
 static void cov_set(int iso) { if (iso == cov_iso) return; cov_pal(iso); cov_iso = iso; cov_rdw = 1; if (iso) cov_n++; }   /* zmena barev textu ⇒ cele prekreslit */
@@ -685,9 +685,11 @@ static void cov_keep(void)   /* z hlidace Loading (10 ms), pl_gui(1) a pl_tick (
     if (!cov_want || pl_shut || pl_pwr_ev) return;
     if (!cov_can()) { cov_set(0); return; }   /* ML menu / HDMI: paletu Canonu zpet (menu se musi videt) */
     if (!cov_iso) { cov_set(1); return; }
-    const uint32_t v = (uint32_t)shamem_read(LCD_Palette[0]);
-    if (v && v != cov_k) { cov_pal(1); cov_re++; }   /* Canon paletu prepsal (0 = stin necitelny ⇒ nic) */
+    const uint32_t v = (uint32_t)shamem_read(LCD_Palette[0]), vw = (uint32_t)shamem_read(LCD_Palette[3 * CV_W]);
+    if ((v && v != cov_k) || (vw && vw != cov_w)) { cov_pal(1); cov_re++; }   /* prepsano (Canon / jadro bmp_on ⇒ palette_disable(0)); FX565 [M user: fialovy Loading + ML
+                                                                              * overlaye pri navratu]: Canon index 0 = 0 ⇒ podle nej nepoznat, proto i nas CV_W (Canon 03604d61) */
 }
+static void cov_bmp_on(void) { bmp_on(); if (cov_iso) cov_pal(1); }   /* jadro bmp_on() vraci CELOU paletu Canonu (palette_disable(0)) ⇒ pod krytem hned znovu izolovat */
 static void cov_stop(void) { cov_want = 0; if (!pl_shut && !pl_pwr_ev) cov_set(0); }   /* volajici uz nas text smazal (BMP EMPTY / cerna) */
 /* F1 (research_2026_11_09_creative86c P2): Loading driv kreslil do idle (= Canon offscreen) a kopiroval idle → real BEZ zamku WinSys ⇒ co Canon mezi nasim
  * fill a kopii slozil do offscreen (dialog 86 / pruhledna okna LV), kopie vynesla na displej. Ted primo do zobrazene BMP (real): cela cerna jen pri prvnim
@@ -716,7 +718,7 @@ static void xs_task(void *unused)
         uint32_t now = (uint32_t)get_ms_clock();
         cw_tick(); cov_keep();   /* CW1; PC1 */
         if (!gui_menu_shown()) {
-            if (!bmp_is_on()) { bmp_on(); xs_bmpoff_n++; }
+            if (!bmp_is_on()) { cov_bmp_on(); xs_bmpoff_n++; }
             const int chg = strcmp(last, xs_sub) != 0, rdw = cov_rdw, bad = xs_bad() || rdw; cov_rdw = 0;   /* F1: prekresleni = jen skutecne poskozeni (driv i 1. pruchod a zmena podtitulu) */
             if (bad || chg) { snprintf(last, sizeof(last), "%s", xs_sub); xs_draw(bad ? 1 : 2, now); ls = now; if (bad) xs_rd_n++; }
             else if (now - ls >= 175u) { xs_draw(0, now); ls = now; }   /* jen tecky */
@@ -1405,6 +1407,7 @@ static void gal_thm_save(ser_mlv_t *m, uint8_t *stg)
     uint32_t h[8] = { GAL_MAG_BIG, m->size, m->ts, GT_SZ, (uint32_t)m->xr | (uint32_t)m->yr << 16, (gal_valid() ? 0u : 1u) | (uint32_t)m->inf_rw << 16, gal_s_avg | gal_s_max << 16, gal_s_min | (gal_s_sat > 0xFFFFu ? 0xFFFFu : gal_s_sat) << 16 };
     FIO_WriteFile(f, h, sizeof(h)); FIO_WriteFile(f, (void *)((uint32_t)stg | 0x40000000u), GT_SZ); FIO_CloseFile(f);
 }
+static volatile uint32_t gal_ok_t = 0;   /* PC1: 1. stranka galerie dokreslena (cas) ⇒ odkryt krytu (user FX565: „lupa ⇒ problikne LV, pak az klipy“) */
 static volatile uint32_t gal_gen_n = 0, gal_cache_n = 0, gal_ms = 0, gal_play_n = 0, gal_t_clear = 0, gal_t_load = 0, gal_t_blit = 0, gal_t_gen = 0;
 static int gal_thm_exists(ser_mlv_t *m)   /* GL7: i magie (stary posunuty nahled ⇒ prehravani ho prepise spravnym) */
 {
@@ -1570,7 +1573,8 @@ static void pl_gui(int on)
         pl_fbg_t0 = (uint32_t)get_ms_clock() | 1u; pl_fbg_n = 0; pl_fbg_first = 0;   /* FBG1 */   /* PL34: bez bmp_off/on (0,2 s skryta vrstva ⇒ probliklo zive LV); kresleni Canonu je vypnute */
     } else if (!on && pl_gui_grab) {
         xs_unpatch();   /* GL86: drzene patche Loading (clrscr / NotifyBox / bmp_off); enable drzi GL86E do konce 86 */
-        bmp_off(); SetGUIRequestMode(0); msleep(100);
+        if (!cov_want) bmp_off();   /* PC1: pod krytem ne (bmp_off = cela paleta pruhledna ⇒ zive LV) */
+        SetGUIRequestMode(0); msleep(100);
         {   /* GL86E: gate az po SKUTECNEM konci dialogu 86 (driv pevnych 100 ms) — GUI rezim != 86 a jiny handler, strop 1 s */
             const uint32_t t0 = (uint32_t)get_ms_clock() - 100u; int w = 0;
             while (w < 90 && !pl_shut && (*(volatile int *)0x26574 == 86 || (gl86e_h && (uint32_t)get_current_dialog_handler() == gl86e_h))) { msleep(10); w++; cw_tick(); }   /* CW1 */
@@ -1580,7 +1584,8 @@ static void pl_gui(int on)
         }
         gl86e_release();   /* pri Loading (prepnuti klipu) zustane drzeny — sunda ho xs_stop po konci sezeni */
         if (!lf->fb_bounce()) pl_fb_enable(1);
-        bmp_on(); pl_gui_grab = 0;
+        if (!cov_want) bmp_on(); else if (!bmp_is_on()) cov_bmp_on();   /* PC1: bmp_on vraci paletu Canonu ⇒ pod krytem jen kdyz BMP opravdu vypnuta, a hned izolovat */
+        pl_gui_grab = 0;
     }
 }
 static void pl_gui_release(void) { pl_gui(0); }
@@ -1639,7 +1644,7 @@ static void pl_gal_tick(uint32_t *slotp)   /* z dekoderu: vykresli / aktualizuj 
             gal_t_gen += (uint32_t)get_ms_clock() - tg;
         }
         gal_cver++;   /* GL6: totez po 2. pruchodu */
-        page_drawn = page; pl_gal_busy = 0;
+        page_drawn = page; pl_gal_busy = 0; if (!gal_ok_t) gal_ok_t = (uint32_t)get_ms_clock() | 1u;   /* PC1 */
         gal_ms = (uint32_t)get_ms_clock() - t0;
         *slotp = (uint32_t)tmp;   /* prehravac pak dekoduje mimo platno */
         return;
@@ -1660,7 +1665,7 @@ static void pl_gal_tick(uint32_t *slotp)   /* z dekoderu: vykresli / aktualizuj 
     if (gal_fh() && !pl_shut && !pl_quit && pl_gal_sel < n && !ser_mlv[pl_gal_sel].inf_ok) { ser_mlv_t *m = &ser_mlv[pl_gal_sel]; gal_inf_n++; if (!pl_head(m)) m->inf_ok = 2; return; }   /* FX288: info vybraneho klipu (hlavicka 8 kB; z cache .THM neni) */
     msleep(10);
 }
-static void pl_gal_enter(int sel) { gal_blk_ok = 0;   /* PL19: pl_sb[2] mezitim plnila ctecka ⇒ „cerna“ dlazdice = data videa (sum za nahledy) */ pl_gal_sel = sel; pl_hold = 1; pl_pause = 1; pl_gen++; pl_gal_old = -1; pl_gal_dirty = 1; pl_mode = 1; }
+static void pl_gal_enter(int sel) { gal_blk_ok = 0; gal_ok_t = 0;   /* PL19: pl_sb[2] mezitim plnila ctecka ⇒ „cerna“ dlazdice = data videa (sum za nahledy) */ pl_gal_sel = sel; pl_hold = 1; pl_pause = 1; pl_gen++; pl_gal_old = -1; pl_gal_dirty = 1; pl_mode = 1; }
 static volatile int pl_gal_wipe = 0;
 static void pl_gal_wipe_now(void)   /* PL24: radky nad obrazem (−61..0) ve vsech slotech na cerno — jinak zbytky galerie nad videem (barevny pruh ~2 pct) */
 {
@@ -2765,7 +2770,8 @@ static void pl_wlog(const char *t)   /* PL1d: kratky denik cekani (ML/LOGS/PLWAI
 {
     if (!lf || pl_shut || pl_pwr_ev || !lf->fio_ok()) return;   /* OV1: pravidlo 2 — zapis jen pres fio_ok, po vypinaci nic (driv prime FIO bez kontroly) */
     FILE *f = FIO_CreateFileOrAppend("ML/LOGS/PLWAIT.TXT"); if (!f) return;
-    char b[128]; int n = snprintf(b, sizeof(b), "t=%d %s\n", (int)get_ms_clock(), t); FIO_WriteFile(f, b, n); FIO_CloseFile(f);
+    char b[256]; int n = snprintf(b, sizeof(b), "t=%d %s\n", (int)get_ms_clock(), t); if (n > (int)sizeof(b) - 1) { n = (int)sizeof(b) - 1; b[n - 1] = '\n'; }   /* FX565 [M]: 128 B uriznul radek PH3 i s koncem radku */
+    FIO_WriteFile(f, b, n); FIO_CloseFile(f);
 }
 static void pl_ctl_tick(uint32_t now)   /* PL8: z rl_task (10×/s) behem proudu */
 {
@@ -2855,7 +2861,10 @@ static void pl_step(uint32_t now)
     if (pl_xm_state == 2 && !pl_req) pl_xm_state = 0;
     if (pl_xm_dark && pl_xm_restore && (int32_t)(now - (uint32_t)pl_xm_restore) > 6000) {   /* FX293: se znamenkem — restore = now|1 = now+1 ⇒ bez znamenka −1 = 0xFFFFFFFF ⇒ pojistka v 1. tiku (FX292 [M] t=64547 91 ms po KONEC, old-20261020-190632 +102 ms) ⇒ displej + RAW ZAP pred navratem */ pl_xm_dark = 0; if (xs_on) xs_stop(1); pl_wlog("PX5 navrat nezacal 6 s ⇒ kryt pryc");
         if (pl_raw_after) { pl_raw_after = 0; pl_raw(1); } }   /* PX5: pojistka — nikdy nenechat zhasnuto */
-    if (xs_on && !pl_on && ((!pl_req && !pl_xm_active && !pl_xm_restore && pl_xm_state == 0) || (int32_t)(now - xs_t0) > 20000)) xs_stop(1);   /* PX2: pojistky; FX278: se znamenkem (xs_start z jine ulohy) */
+    {   static uint32_t idle_t = 0; const int idle = xs_on && !pl_on && !pl_req && !pl_xm_active && !pl_xm_restore && pl_xm_state == 0;   /* PX2 pojistka = PC1 odkryti navratu */
+        if (!idle) idle_t = 0; else if (!idle_t) idle_t = now | 1u;
+        const uint32_t settle = (lv && lv_dispsize == 1 && !fire_on()) ? 300u : 0u;   /* PC1 (user FX565: „3x3 … dole na chvili bily pruh“): 3x3 LV jeste 300 ms pod krytem */
+        if (xs_on && !pl_on && ((idle && (int32_t)(now - idle_t) >= (int32_t)settle) || (int32_t)(now - xs_t0) > 20000)) { idle_t = 0; xs_stop(1); } }   /* PX2: pojistky; FX278: se znamenkem (xs_start z jine ulohy) */
     if (pl_ext() && !pl_hd_ok()) {   /* HDMI H1 (R10 A2): na externim vystupu nespoustet, bezici sezeni ukoncit; PH1: HDMI 1080 s pakou pl_hdmi smi */
         if (pl_on && !pl_quit) pl_quit = 1;
         if (pl_req && !pl_on) { pl_req = 0; snprintf(pl_stat, sizeof(pl_stat), "cancelled: HDMI (player is LCD only)"); }
@@ -3166,7 +3175,8 @@ static void pl_draw(uint32_t now)
     const int FG = COLOR_WHITE, BG = COLOR_BLACK, DIM = COLOR_GRAY(70);
     if (pl_on && (!pl_revealed || now - pl_t_start < 5000u)) cw_tick();   /* CW1: priprava, Loading a 1. s po odkryti (10×/s) */
     if (pl_streaming && !pl_revealed) {   /* PL33: odkryt az se obraz rozjede (2 nove snimky) nebo galerie / pauza / 3 s */
-        if (ser_show_new >= 2u || pl_mode == 1 || pl_pause || now - pl_t_start > 3000u) { xs_stop(0); xs_unpatch(); pl_xs_style = 0;   /* GL86 */ bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); cov_stop();   /* PC1: az po smazani textu */ pu_help_on = 0; pl_revealed = 1; pl_dec_bars();
+        if ((pl_mode == 1 ? (gal_ok_t && now - gal_ok_t >= 60u) : (ser_show_new >= 2u || pl_pause)) || now - pl_t_start > (pl_mode == 1 ? 6000u : 3000u)) {   /* PC1: galerie az dokreslena
+                                     * (+ 60 ms = displej uz ukazuje platno), pojistka 6 s; driv hned pri vstupu (pl_mode 1 / pl_pause) ⇒ problikle LV */ xs_stop(0); xs_unpatch(); pl_xs_style = 0;   /* GL86 */ bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); cov_stop();   /* PC1: az po smazani textu */ pu_help_on = 0; pl_revealed = 1; pl_dec_bars(); if (pl_mode == 1) gal_cver++;   /* PC1: popisky galerie znovu (odkryti smazalo BMP) */
             pl_wlog(pl_mode == 1 ? "ODKRYTO galerie" : ser_show_new >= 2u ? "ODKRYTO obraz" : "ODKRYTO pauza / 3 s"); }   /* PX2: predani; DC2 pruhy; OV1: faze do PLWAIT */
     }
     if (!pl_streaming || !pl_revealed) {   /* priprava: cerne pozadi (bez blikani LV) + Nacitam */
