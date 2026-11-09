@@ -670,7 +670,9 @@ static int cov_fg2(void) { return cov_iso ? CV_G : COLOR_GRAY(60); }
 static void cov_pal(int iso)
 {
     if (((uint32_t)LCD_Palette[0] & 0xF0000000u) != 0xC0000000u) return;   /* tabulka Canonu (registr, -, hodnota) jeste neni (jako jadro bs_palette) */
-    const uint32_t k = (uint32_t)LCD_Palette[3 * COLOR_BLACK + 2], w = (uint32_t)LCD_Palette[3 * COLOR_WHITE + 2], g = (uint32_t)LCD_Palette[3 * COLOR_GRAY(60) + 2];
+    /* FX566 [M]: Loading pri navratu FIALOVY, prepsani palety 0× ⇒ barvy z kopie Canonu nejsou vzdy bila/cerna (pri odchodu je jeste nahrana paleta dialogu GUI 86)
+     * ⇒ pevne hodnoty 0xAAYYUUVV (jako paleta intra lvfix pm_pal: 0x03000000 cerna, bila Y 235, seda Y 147). */
+    const uint32_t k = 0x03000000u, w = 0x03EB0000u, g = 0x03930000u;
     for (int c = 0; c < 0x100; c++) {
         const uint32_t v = !iso ? (uint32_t)LCD_Palette[3 * c + 2] : c == CV_W ? w : c == CV_G ? g : k;
         EngDrvOut(LCD_Palette[3 * c], v); EngDrvOut(LCD_Palette[3 * c + 0x300], v);
