@@ -716,7 +716,7 @@ static void xs_draw(int full, uint32_t now)
 static void xs_task(void *unused)
 {
     char last[40] = "\x01"; uint32_t ls = 0;
-    while (xs_on) {
+    while (xs_on && !pl_shut && !pl_pwr_ev) {   /* pravidlo 1 (audit kryt U5): po vypinaci uz ani kreslit, ani bmp_on (EngDrvOut) — driv smycka bezela dal */
         uint32_t now = (uint32_t)get_ms_clock();
         cw_tick(); cov_keep();   /* CW1; PC1 */
         if (!gui_menu_shown()) {
