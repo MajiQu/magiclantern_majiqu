@@ -635,27 +635,53 @@ static volatile int pl_xs_style = 0;   /* PX4: obrazovka predana prehravaci (kre
 static volatile uint32_t xs_ms[3], xs_tfail = 0;   /* FX293 znacky xs_stop: cekani na ulohu, unpatch ×4, front buffer (BMP_LOCK); FX294: pl_loading nevznikla */
 static volatile int xs_run = 0;   /* xs_on = ps->ui_lock (lvfix pak klavesy necha prehravaci) */ static volatile uint32_t xs_t0 = 0; static char xs_sub[40] = "";
 static uint32_t xs_addr[4]; static int xs_ret[4] = { -1, -1, -1, -1 };
-static volatile uint32_t xs_idle_n = 0;   /* PH5: uklid idle bufferu po Loading na HDMI (pocet) */
 static volatile uint32_t ov1_n = 0;   /* OV1: sezeni bez prepnuti rezimu spustena pod chranenym Loading (od zapnuti) */
 static volatile uint32_t xs_rd_n = 0, xs_bmpoff_n = 0;   /* PH3: za epizodu Loading — prekresleni po poruse kontrolnich bodu, BMP vypnuta (log PLWAIT pri xs_stop) */
+/* CW1 (research_2026_11_09_creative86c [R]): Canon sklada VSECHNA okna (i dialog 86) do offscreen bitmapy [0x32334+4] i pri zavrene gate; gate hradli jen kopii
+ * offscreen → displej a refresh whole (ScreenUnlock 0xFF477AF4) dela flip displej ⇄ offscreen + gate 0. Offscreen = ML idle (premisa, overuje radek CW1).
+ * Pasivni hlidac (jen cteni RAM, existujici smycky xs_task / pl_gui / pl_draw, 0 slotu, 0 uloh, po vypinaci nic): flipy, zmeny real, gate 1→0. */
+static volatile uint32_t pl_pwr_ev;   /* (definice nize u hacku vypinace) */
+static volatile uint32_t cw_n = 0, cw_flip = 0, cw_realch = 0, cw_g10 = 0, cw_dpx = 0, cw_real = 0, cw_gate = 1, cw_tflip = 0, cw_t1 = 0, cw_dmg = 0;
+static uint32_t cw_vs(uint32_t p) { return ((p & 0xFFFu) == 0x100u) ? p - 0x70F8u : p; }   /* okno LCD v BMP ⇒ zacatek bitmapy 960×540 (= BMP_VRAM_START) */
+static uint32_t cw_px(uint32_t bm) { return (bm > 0x1000u && bm < 0x20000000u) ? MEM(bm + 0x10u) : 0u; }   /* bitmapa WinSys: +0x10 pixely [R] */
+static void cw_tick(void)
+{
+    if (pl_shut || pl_pwr_ev) return;
+    const uint32_t d = cw_px(MEM(0x32334u)), r = (uint32_t)bmp_vram_real(), g = MEM(0x32334u + 0x2Cu);
+    if (!d) return;
+    if (cw_dpx && d != cw_dpx) { cw_flip++; cw_tflip = (uint32_t)get_ms_clock(); }
+    if (cw_real && r != cw_real) cw_realch++;
+    if (cw_gate && !g) cw_g10++;
+    cw_dpx = d; cw_real = r; cw_gate = g; cw_n++;
+}
+/* F1 (research_2026_11_09_creative86c P2): Loading driv kreslil do idle (= Canon offscreen) a kopiroval idle → real BEZ zamku WinSys ⇒ co Canon mezi nasim
+ * fill a kopii slozil do offscreen (dialog 86 / pruhledna okna LV), kopie vynesla na displej. Ted primo do zobrazene BMP (real): cela cerna jen pri prvnim
+ * kresleni a pri poskozeni (kontrolni body), podtitul jen svym pruhem, tecky jako driv ⇒ cerna pres cernou neblikne, Canon offscreen nepouzivame.
+ * full: 0 = tecky, 1 = cela obrazovka (+ podtitul), 2 = jen pruh podtitulu. Na HDMI ph_fill (x <= 0 / >= 720) pokryje celou sirku plátna. */
+static int xs_bad(void)
+{
+    static const short px[8][2] = { { 4, 4 }, { 715, 4 }, { 4, 475 }, { 715, 475 }, { 360, 40 }, { 360, 440 }, { 100, 240 }, { 620, 240 } };
+    for (int k = 0; k < 8; k++) if (bmp_getpixel(px[k][0], px[k][1]) != COLOR_BLACK) return 1;
+    return 0;
+}
 static void xs_draw(int full, uint32_t now)
 {
     int f1 = FONT(FONT_LARGE, COLOR_WHITE, COLOR_BLACK), f2 = FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK), x1 = LD_X(f1, "Loading");   /* PX5: tecky */
+    if (full == 1) BMP_LOCK( bmp_fill(COLOR_BLACK, 0, 0, 720, 480); )
     if (full) { char sb[40]; snprintf(sb, sizeof(sb), "%s", xs_sub);
-        BMP_LOCK( bmp_draw_to_idle(1); bmp_fill(COLOR_BLACK, 0, 0, 720, 480); ld_dots(f1, x1, 200, "Loading", now);
-                  if (sb[0]) bmp_printf(f2, 360 - bmp_string_width(f2, sb) / 2, 258, "%s", sb); bmp_idle_copy(1, PH_HD()); bmp_draw_to_idle(0); ) }   /* PH1: na HDMI cela BMP 960×540 (jako crop_rec HF2) */
-    else ld_dots(f1, x1, 200, "Loading", now);
+        BMP_LOCK( if (full == 2) bmp_fill(COLOR_BLACK, 0, 258, 720, fontspec_height(f2)); if (sb[0]) bmp_printf(f2, 360 - bmp_string_width(f2, sb) / 2, 258, "%s", sb); ) }
+    ld_dots(f1, x1, 200, "Loading", now);
 }
 static void xs_task(void *unused)
 {
-    static const short px[8][2] = { { 4, 4 }, { 715, 4 }, { 4, 475 }, { 715, 475 }, { 360, 40 }, { 360, 440 }, { 100, 240 }, { 620, 240 } };
     char last[40] = "\x01"; uint32_t ls = 0;
     while (xs_on) {
         uint32_t now = (uint32_t)get_ms_clock();
+        cw_tick();   /* CW1 */
         if (!gui_menu_shown()) {
             if (!bmp_is_on()) { bmp_on(); xs_bmpoff_n++; }
-            int bad = strcmp(last, xs_sub) != 0; for (int k = 0; k < 8 && !bad; k++) if (bmp_getpixel(px[k][0], px[k][1]) != COLOR_BLACK) bad = 1;
-            if (bad) { snprintf(last, sizeof(last), "%s", xs_sub); xs_draw(1, now); ls = now; xs_rd_n++; }
+            const int chg = strcmp(last, xs_sub) != 0, bad = xs_bad();   /* F1: prekresleni = jen skutecne poskozeni (driv i 1. pruchod a zmena podtitulu) */
+            if (bad || chg) { snprintf(last, sizeof(last), "%s", xs_sub); xs_draw(bad ? 1 : 2, now); ls = now; if (bad) xs_rd_n++; }
             else if (now - ls >= 175u) { xs_draw(0, now); ls = now; }   /* jen tecky */
         }
         msleep(10);
@@ -745,8 +771,8 @@ static void xs_stop(int reveal_lv)   /* reveal_lv = 1: zpet na zive LV (konec); 
 {
     if (!xs_on) return;
     xs_on = 0;
-    {   static char t[160]; snprintf(t, sizeof(t), "PH3 Loading \"%s\": %d ms, prekresleni %d, BMP vyp %d, hdmi_code %d, predano %d, idle uklid %d (drive %d)", xs_sub, (int)((uint32_t)get_ms_clock() - xs_t0),
-                              (int)xs_rd_n, (int)xs_bmpoff_n, hdmi_code, !reveal_lv, PH_HD() ? 1 : 0, (int)xs_idle_n); pl_wlog(t); xs_rd_n = xs_bmpoff_n = 0; }
+    {   static char t[160]; snprintf(t, sizeof(t), "PH3 Loading \"%s\": %d ms, poskozeni %d, BMP vyp %d, hdmi_code %d, predano %d (F1 primo do real)", xs_sub, (int)((uint32_t)get_ms_clock() - xs_t0),
+                              (int)xs_rd_n, (int)xs_bmpoff_n, hdmi_code, !reveal_lv); pl_wlog(t); xs_rd_n = xs_bmpoff_n = 0; }
     const uint32_t t0 = (uint32_t)get_ms_clock();   /* FX293 znacky: FX292 [M] pred proudem → xs stop 305–342 ms */
     for (int i = 0; i < 30 && xs_run; i++) msleep(5);
     const uint32_t t1 = (uint32_t)get_ms_clock();
@@ -755,8 +781,6 @@ static void xs_stop(int reveal_lv)   /* reveal_lv = 1: zpet na zive LV (konec); 
     xs_keep = 0;
     const uint32_t t2 = (uint32_t)get_ms_clock();
     if (!xs_hold) pl_fb_enable(0);   /* FX527 CR86; GL86: s drzenymi patchi by enable byl bx lr — gate zavre pl_gui(1) */
-    if (PH_HD()) { BMP_LOCK( bmp_draw_to_idle(1); bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); bmp_draw_to_idle(0); ) xs_idle_n++; }   /* PH5: xs_draw kreslil cernou do IDLE (bmp_idle_copy) —
-                                     * na HDMI v x5 idle cerny skryl obraz (FX520 [M UI.TXT], oprava crop_rec FX521/522 cm_ov_stop) ⇒ i po Loading prehravace (cela BMP 960×540) */
     xs_ms[0] = t1 - t0; xs_ms[1] = t2 - t1; xs_ms[2] = (uint32_t)get_ms_clock() - t2;
     if (reveal_lv) pl_lv_reveal();
 }
@@ -1496,7 +1520,9 @@ static void pl_gui(int on)
 {
     if (on && !pl_gui_grab && lv && !RECORDING && !pl_shut) {
         const uint32_t h0 = (uint32_t)get_current_dialog_handler();   /* GL86E: handler pred 86 (LV) */
-        canon_gui_disable_front_buffer(0); SetGUIRequestMode(86); msleep(200); pl_gui_grab = 1;
+        canon_gui_disable_front_buffer(0); SetGUIRequestMode(86); cw_t1 = (uint32_t)get_ms_clock();
+        for (int i = 0; i < 20; i++) { msleep(10); cw_tick(); }   /* CW1: driv msleep(200) — tytez 200 ms, vzorek flipu / gate po 10 ms (vznik dialogu 86) */
+        pl_gui_grab = 1;
         {   const uint32_t h = (uint32_t)get_current_dialog_handler(); gl86e_h = (*(volatile int *)0x26574 == 86 && h != h0) ? h : 0u; }
         gl86e_arm();   /* GL86E: kdyz enable pri Loading drzel cizi patch (crop_rec cm_ov) ⇒ vzit ho ted */
         pl_fbg_t0 = (uint32_t)get_ms_clock() | 1u; pl_fbg_n = 0; pl_fbg_first = 0;   /* FBG1 */   /* PL34: bez bmp_off/on (0,2 s skryta vrstva ⇒ probliklo zive LV); kresleni Canonu je vypnute */
@@ -1505,7 +1531,7 @@ static void pl_gui(int on)
         bmp_off(); SetGUIRequestMode(0); msleep(100);
         {   /* GL86E: gate az po SKUTECNEM konci dialogu 86 (driv pevnych 100 ms) — GUI rezim != 86 a jiny handler, strop 1 s */
             const uint32_t t0 = (uint32_t)get_ms_clock() - 100u; int w = 0;
-            while (w < 90 && !pl_shut && (*(volatile int *)0x26574 == 86 || (gl86e_h && (uint32_t)get_current_dialog_handler() == gl86e_h))) { msleep(10); w++; }
+            while (w < 90 && !pl_shut && (*(volatile int *)0x26574 == 86 || (gl86e_h && (uint32_t)get_current_dialog_handler() == gl86e_h))) { msleep(10); w++; cw_tick(); }   /* CW1 */
             gl86e_wait = (uint32_t)get_ms_clock() - t0;
             if (gl86e_wait > gl86e_waitmax) gl86e_waitmax = gl86e_wait;
             if (w >= 90) gl86e_cap++;
@@ -1896,6 +1922,9 @@ static void pb2_dump(void)
     SP("GL86E enable blokovano (kumul.): Loading %d, GUI 86 po odkryti %d, jinde %d | LR %x %x %x %x posl t %d | patch ret %d pokusu %d ins %x rb %x ted %x | odchod 86 konec %d ms (max %d, strop %d x), sundano %d, h86 %x\n",
        (int)gl86e_n[0], (int)gl86e_n[1], (int)gl86e_n[2], (unsigned)gl86e_lr[0], (unsigned)gl86e_lr[1], (unsigned)gl86e_lr[2], (unsigned)gl86e_lr[3], (int)gl86e_t,
        gl86e_pret, (int)gl86e_try, (unsigned)gl86e_ins, (unsigned)gl86e_rb, (unsigned)MEM((uint32_t)&canon_gui_enable_front_buffer), (int)gl86e_wait, (int)gl86e_waitmax, (int)gl86e_cap, (int)gl86e_rel, (unsigned)gl86e_h);
+    {   const uint32_t dpx = cw_px(MEM(0x32334u)), opx = cw_px(MEM(0x32338u)), re = (uint32_t)bmp_vram_real(), id = (uint32_t)bmp_vram_idle();   /* CW1: premisa ML idle = Canon offscreen */
+        SP("CW1 konfig: dpx %x opx %x real %x idle %x | idle=opx %d real=dpx %d | gate %d | flipu %d, zmen real %d, gate 1>0 %d (vzorku %d, kumul.) | posl flip t=%d, pl_gui(1) t=%d | Loading poskozen po predani %d\n",
+           (unsigned)dpx, (unsigned)opx, (unsigned)re, (unsigned)id, cw_vs(id) == opx, cw_vs(re) == dpx, (int)MEM(0x32334u + 0x2Cu), (int)cw_flip, (int)cw_realch, (int)cw_g10, (int)cw_n, (int)cw_tflip, (int)cw_t1, (int)cw_dmg); }
     SP("CR86 lvplay otevreni gate (kumul.) xs/pl_gui0/navrat/quiet: %d %d %d %d | pri GUI 86: %d %d %d %d | posl t %d %d %d %d\n", (int)pl_fbo[0], (int)pl_fbo[1], (int)pl_fbo[2], (int)pl_fbo[3],
        (int)pl_fbo86[0], (int)pl_fbo86[1], (int)pl_fbo86[2], (int)pl_fbo86[3], (int)pl_fbo86_t[0], (int)pl_fbo86_t[1], (int)pl_fbo86_t[2], (int)pl_fbo86_t[3]);
     pb2_n = 0; pb2_last = 0; pb4c_n = pb4c_min = pb4c_max = 0;   /* T1: velikosti za klip */
@@ -3090,6 +3119,7 @@ static void pl_draw(uint32_t now)
             pu_help_on = 0; } return; } qc = 0; }
     static uint32_t tl = 0; if (now - tl < 100u) return; tl = now;
     const int FG = COLOR_WHITE, BG = COLOR_BLACK, DIM = COLOR_GRAY(70);
+    if (pl_on && (!pl_revealed || now - pl_t_start < 5000u)) cw_tick();   /* CW1: priprava, Loading a 1. s po odkryti (10×/s) */
     if (pl_streaming && !pl_revealed) {   /* PL33: odkryt az se obraz rozjede (2 nove snimky) nebo galerie / pauza / 3 s */
         if (ser_show_new >= 2u || pl_mode == 1 || pl_pause || now - pl_t_start > 3000u) { xs_stop(0); xs_unpatch(); pl_xs_style = 0;   /* GL86 */ bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); pu_help_on = 0; pl_revealed = 1; pl_dec_bars();
             pl_wlog(pl_mode == 1 ? "ODKRYTO galerie" : ser_show_new >= 2u ? "ODKRYTO obraz" : "ODKRYTO pauza / 3 s"); }   /* PX2: predani; DC2 pruhy; OV1: faze do PLWAIT */
@@ -3098,7 +3128,9 @@ static void pl_draw(uint32_t now)
         if (xs_on || pl_xs_style) {   /* PX4: sezeni po prepnuti rezimu ⇒ dal tataz obrazovka „Loading“ (po predani bez ulohy, z rl_task) */
             const char *sb = pl_msg_t ? pl_msg : pl_ph;
             if (sb[0] && strcmp(xs_sub, sb)) snprintf(xs_sub, sizeof(xs_sub), "%s", sb);
-            if (!xs_on) { static uint32_t bf = 0; static char ls[40] = ""; if (now - bf > 500u || strcmp(ls, xs_sub)) { bf = now; snprintf(ls, sizeof(ls), "%s", xs_sub); xs_draw(1, now); } else xs_draw(0, now); }
+            if (!xs_on) { static char ls[40] = ""; const int chg = strcmp(ls, xs_sub) != 0, bad = xs_bad();   /* F1: cela cerna jen pri poskozeni (driv slepe 1× za 500 ms) */
+                          if (chg) { snprintf(ls, sizeof(ls), "%s", xs_sub); }
+                          xs_draw(bad ? 1 : chg ? 2 : 0, now); if (bad) cw_dmg++; }
             return;
         }
         static uint32_t bf = 0; if (now - bf > 500u) { bf = now; bmp_fill(BG, 0, 0, 720, 480); }   /* PX4: bez prepnuti puvodni vzhled (user) */
