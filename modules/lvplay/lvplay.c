@@ -560,6 +560,7 @@ static int pl_fmt_ok(ser_mlv_t *m) { return (pl_inf.vcls & 0x20u) && lg->fits(m)
 extern int __attribute__((weak)) crop_mood_play(int mode); int display_is_on(void);
 extern int __attribute__((weak)) crop_preset_index;   /* crop_rec: efektivni preset, 1 = 1x3 */
 static void pl_wlog(const char *t);
+static void fxc_log(int kde);   /* FXC sonda mixeru (definice za pl_wlog) */
 static volatile int pl_xm_state = 0, pl_xm_want = 0, pl_xm_active = 0, pl_xm_checked = 0, pl_relaunch = -1, pl_raw_carry = 0, pl_xm_restore = 0;
 static volatile int pl_raw_after = 0;   /* PX6: RAW video zapnout az po navratu rezimu */
 static volatile int pl_xm_r = -99;   /* FX291: navrat posledniho pl_lv_goto (start hned jen po uspechu) */
@@ -692,7 +693,26 @@ static void cov_keep(void)   /* z hlidace Loading (10 ms), pl_gui(1) a pl_tick (
                                                                               * overlaye pri navratu]: Canon index 0 = 0 ⇒ podle nej nepoznat, proto i nas CV_W (Canon 03604d61) */
 }
 static void cov_bmp_on(void) { bmp_on(); if (cov_iso) cov_pal(1); }   /* jadro bmp_on() vraci CELOU paletu Canonu (palette_disable(0)) ⇒ pod krytem hned znovu izolovat */
-static void cov_stop(void) { cov_want = 0; if (!pl_shut && !pl_pwr_ev) cov_set(0); }   /* volajici uz nas text smazal (BMP EMPTY / cerna) */
+/* PC1 (FX567 [M user: Loading pri navratu dal RUZOVY; paleta 0× prepsana, pevne barvy nepomohly]): Canon pri restartu LV flipne displej ⇄ offscreen [R + M CW1];
+ * po flipu kreslime text do noveho real, ve druhem bufferu (= idle / Canon offscreen) zustane. Na konci krytu jsme cistili jen real ⇒ kdyz Canon flipne tesne po konci
+ * (E1 bounce t=41313, kryt konec 41370, a1 az 43415 [M FX567]), ukaze se stary buffer s nasim textem uz v palete Canonu (0x1C = 03604d61 ruzova). Ted na konci krytu
+ * nase indexy textu i ve druhem bufferu ⇒ cerna (okoli je nase cerna vypln). Jen LCD a znamy tvar (okno 720×480 v bitmape 960×540, &0xFFF == 0x100); pocet do PLWAIT. */
+static uint32_t cov_pg_n = 0, cov_pg_last = 0;
+static uint32_t cov_purge(uint8_t *p, uint8_t c)
+{
+    if (!p || ((uint32_t)p & 0xFFFu) != 0x100u) return 0;
+    uint8_t *const b = (uint8_t *)cw_vs((uint32_t)p); uint32_t n = 0;
+    for (uint32_t i = 0; i < 960u * 540u; i++) if ((b[i] & 0xFEu) == CV_W) { b[i] = c; n++; }   /* CV_W 0x1C, CV_G 0x1D */
+    return n;
+}
+static void cov_stop(void)   /* volajici uz nas text v real smazal (BMP EMPTY / cerna) */
+{
+    cov_want = 0;
+    if (pl_shut || pl_pwr_ev) return;
+    if (cov_iso && !PH_HD()) { const uint32_t n = cov_purge(bmp_vram_idle(), COLOR_BLACK); cov_pg_last = n; cov_pg_n++;
+        char t[96]; snprintf(t, sizeof(t), "PC1 konec krytu #%d: nas text ve druhem bufferu %d px ⇒ cerna", (int)cov_pg_n, (int)n); pl_wlog(t); }
+    cov_set(0);
+}
 /* F1 (research_2026_11_09_creative86c P2): Loading driv kreslil do idle (= Canon offscreen) a kopiroval idle → real BEZ zamku WinSys ⇒ co Canon mezi nasim
  * fill a kopii slozil do offscreen (dialog 86 / pruhledna okna LV), kopie vynesla na displej. Ted primo do zobrazene BMP (real): cela cerna jen pri prvnim
  * kresleni a pri poskozeni (kontrolni body), podtitul jen svym pruhem, tecky jako driv ⇒ cerna pres cernou neblikne, Canon offscreen nepouzivame.
@@ -1890,7 +1910,8 @@ static uint32_t pb4_sz, pb4_b0, pb4_b4, pb4_zm, pb4_P, pb4_Y, pb4_X, pb4_Nf; sta
 static uint32_t pb4c_n, pb4c_min, pb4c_max;   /* T1: velikosti snimku u vzorku prave hraneho klipu (stejne vsechny ⇒ prazdny klip: 5 b/px, 09.10.) */
 static uint32_t pb2_ssz[PB2_N], pb2_sb0[PB2_N], pb2_sb4[PB2_N]; static uint16_t pb2_szm[PB2_N], pb2_sY[PB2_N], pb2_sX[PB2_N]; static uint8_t pb2_sP[PB2_N], pb2_sNf[PB2_N];
 static uint32_t pb2s_n, pb2s_rz, pb2s_lb, pb2s_ra, pb2s_rl, pb2s_ya, pb2s_yl; static int32_t pb2s_wr, pb2s_wexp;
-static void pb2_sess_reset(void) { pb2_n = 0; pb2_last = 0; pb4c_n = pb4c_min = pb4c_max = 0; pb2s_n = pb2s_rz = pb2s_lb = pb2s_ra = pb2s_rl = pb2s_ya = pb2s_yl = 0; pb2s_wr = pb2s_wexp = 0; }
+static uint32_t fxc_n = 0, fxc_15 = 0, fxc_6 = 0, fxc_ji = 0, fxc_last = 0, fxc_k17 = 0;   /* FXC3: vzorky 110C0 / konfig EEKO u snimku PB2 */
+static void pb2_sess_reset(void) { fxc_n = fxc_15 = fxc_6 = fxc_ji = fxc_last = fxc_k17 = 0; pb2_n = 0; pb2_last = 0; pb4c_n = pb4c_min = pb4c_max = 0; pb2s_n = pb2s_rz = pb2s_lb = pb2s_ra = pb2s_rl = pb2s_ya = pb2s_yl = 0; pb2s_wr = pb2s_wexp = 0; }
 static void pb2_raw(const uint8_t *img, uint32_t W, uint32_t H, uint32_t q)   /* img = pixel (0,0), roztec D_PITCH */
 {
     uint32_t v[8], lo = 0xFFFFu, hi = 0, a = 0, l = 0;
@@ -1935,6 +1956,8 @@ static void pb2_step(const uint8_t *img, uint32_t k, uint32_t slot)   /* po zobr
     uint32_t now = (uint32_t)get_ms_clock();
     if (pb2_n >= PB2_N || (pb2_n && now - pb2_last < 500u)) return;
     uint32_t q = pb2_n++; pb2_last = now;
+    {   const uint32_t v = (uint32_t)shamem_read(0xC0F110C0u); fxc_n++; fxc_last = v; if (v == 0x15u) fxc_15++; else if (v == 6u) fxc_6++; else fxc_ji++;
+        if (MEM(0x41E80564u) != 0x17u) fxc_k17++; }   /* FXC3 (jen cteni) */
     pb2_t[q] = now - pl_t_start; pb2_k[q] = (uint16_t)k; pb2_sl[q] = (uint8_t)slot; pb2_nk[q] = (uint8_t)pl_nkeys;
     pb2_raw(img, pl_W, pl_H, q); pb2_yuv(q);
     pb2_ssz[q] = pb4_have ? pb4_sz : 0; pb2_sb0[q] = pb4_b0; pb2_sb4[q] = pb4_b4; pb2_szm[q] = (uint16_t)pb4_zm;   /* PB4 */
@@ -1951,6 +1974,7 @@ static void pb2_step(const uint8_t *img, uint32_t k, uint32_t slot)   /* po zobr
  * ⇒ oprava „to169“ (orez, pas cerny); podklad research_2026_11_02_3x3crop/R2. FBG1 hlidac (fbg_tick) zustava (funkcni pojistka). */
 static void pb2_dump(void)
 {
+    if (fxc_n) SP("FXC3 110C0 vzorku %d: 0x15 %d, 6 %d, jine %d, posl %x | konfig ne 17 %d\n", (int)fxc_n, (int)fxc_15, (int)fxc_6, (int)fxc_ji, (unsigned)fxc_last, (int)fxc_k17);
     if (pb2_n) { uint32_t ra = 0, rl = 0, ya = 0, yl = 0;
         SP("PB2 OBRAZ (t ms od startu | k snimek, s slot | RAW min/prum/max, lok = prum. |p(x)-p(x+2)| | LCD Y prum, lok | nk = klaves dosud"
            " | W = ukazatel WR dekoderu pred START → po konci, minus cil; ocekavany konec +%d; st = stav WR) LCD %dx%d roztec %d @%x:\n",
@@ -2483,6 +2507,7 @@ static void pl_raw(int on)   /* PL5: misto ser_raw (pevne 4 s + 1 s mereni): vyp
     msleep(200);
     while ((uint32_t)get_ms_clock() - t < 4000u && quiet < 15u) { if (MEM(0xC0F04400u) & 1u) quiet = 0; else quiet++; msleep(10); }
     SP("RAW video := 0 (navrat %d) ch4 %s po %d ms\n", r, quiet >= 15u ? "stoji" : "BEZI DAL", (int)((uint32_t)get_ms_clock() - t));
+    if (lg->kind == LVM_13) fxc_log(2);   /* FXC: H2 — LCD cesta po RAW VYP uvnitr bezici 1x3 */
     pl_raw_ok = quiet >= 15u;
 }
 /* PL16: uklid ML/DATA — .IDX/.THM klipu, ktere uz na CF nejsou (smazane) */
@@ -2710,6 +2735,7 @@ static void pl_xm_task(void *unused)   /* PX1: prepnuti rezimu (blokuje ~1–4 s
     uint32_t full, rows, armed; lf->fire_stats(&full, &rows, &armed);
     if ((w & 0xFF) == 4 && r >= 0) pl_p5_sw++; else if (!w && r > 0 && &crop_mood_is11 && crop_mood_is11()) pl_p5_ret++;   /* P5 */
     if (w && r >= 0) { pl_p5_lt = w; pl_p5_lt_t = (uint32_t)get_ms_clock(); } else if (!w) pl_p5_lt = 0;   /* P5: pojistka smycky */
+    if ((w & 0xFF) == 1 || (w & 0xFF) == 3) fxc_log(1);   /* FXC: stav ořezové / LCD cesty po prepnuti do 1x3 */
     { char t[112]; snprintf(t, sizeof(t), "PX6 rezim %x: priprava %d ms, navrat %d, FIRE %s (full %d rows %d armed %d) 6804 %x", (unsigned)w, (int)tp, r, hz < 0 ? "-" : hz == 1 ? "zdravy" : hz == 2 ? "zdravy po bounce" : "NEZDRAVY",
                            (int)full, (int)rows, (int)armed, (unsigned)shamem_read(0xC0F06804u)); pl_wlog(t); }
     { char t[124]; snprintf(t, sizeof(t), "FX291 PX6 casy: restart %d ms, cil %d ms (%s, 1. zdravy FIRE po %d ms), hivt v priprave %d ms", (int)pl_lg_trs, (int)pl_lg_tcil,
@@ -2774,6 +2800,19 @@ static void pl_wlog(const char *t)   /* PL1d: kratky denik cekani (ML/LOGS/PLWAI
     FILE *f = FIO_CreateFileOrAppend("ML/LOGS/PLWAIT.TXT"); if (!f) return;
     char b[256]; int n = snprintf(b, sizeof(b), "t=%d %s\n", (int)get_ms_clock(), t); if (n > (int)sizeof(b) - 1) { n = (int)sizeof(b) - 1; b[n - 1] = '\n'; }   /* FX565 [M]: 128 B uriznul radek PH3 i s koncem radku */
     FIO_WriteFile(f, b, n); FIO_CloseFile(f);
+}
+/* FXC (audit research_2026_11_09_kryt_audit §4; user FX566/FX567: „1. pruchod 1x3 po studenem startu mixer“): pasivni sonda — jen cteni (MMIO pres shamem_read,
+ * kod a stav EEKO pres nekesovanou adresu 0x41E…), 0 haku / uloh / slotu. kde 1 = pl_xm_task pred „PX6“ s cilem 1x3, kde 2 = po RAW VYP v sezeni 1x3.
+ * Predikce zdravy 1x3: 110C0 15, 11934 8d9076f, 11590 46c03b7, 112C8 25a77, 11308 101040, kod 2d01d201 2801d201, konfig 17, spust 17, 6804 962011b.
+ * H1 (stara I-cache EEKO) ⇒ mixer s kde 1 110C0 6 / 11934 2ff047f / konfig 7 a kodem v DRAM spravnym; H2 (RAW VYP uvnitr 1x3) ⇒ kde 1 0x15, kde 2 6. */
+static void fxc_log(int kde)
+{
+    if (pl_shut || pl_pwr_ev) return;
+    char t[200]; snprintf(t, sizeof(t), "FXC1 kde %d | 110C0 %x 11934 %x | 11590 %x 112C8 %x 11308 %x | kod %x %x | konfig %x spust %x mi %x | 6804 %x", kde,
+        (unsigned)shamem_read(0xC0F110C0u), (unsigned)shamem_read(0xC0F11934u), (unsigned)shamem_read(0xC0F11590u), (unsigned)shamem_read(0xC0F112C8u), (unsigned)shamem_read(0xC0F11308u),
+        (unsigned)MEM(0x41E176B8u), (unsigned)MEM(0x41E18B08u), (unsigned)MEM(0x41E80564u), (unsigned)MEM(0x41E80568u), (unsigned)((MEM(0x41E8054Cu) << 16) | (MEM(0x41E80550u) & 0xFFFFu)),
+        (unsigned)shamem_read(0xC0F06804u));
+    pl_wlog(t);
 }
 static void pl_ctl_tick(uint32_t now)   /* PL8: z rl_task (10×/s) behem proudu */
 {
