@@ -634,7 +634,8 @@ static volatile int pl_relaunch_gal = 0, pl_gal_relaunch_req = 0;
  * jinak prekreslit do skryteho bufferu), clrscr / canon fb enable / NotifyBox / bmp_off = bx lr (adresy podle symbolu). */
 static volatile int pl_xs_style = 0;   /* PX4: obrazovka predana prehravaci (kresli pl_draw, zadna uloha navic) */
 static volatile uint32_t xs_ms[3], xs_tfail = 0;   /* FX293 znacky xs_stop: cekani na ulohu, unpatch ×4, front buffer (BMP_LOCK); FX294: pl_loading nevznikla */
-static volatile int xs_run = 0;   /* xs_on = ps->ui_lock (lvfix pak klavesy necha prehravaci) */ static volatile uint32_t xs_t0 = 0; static char xs_sub[40] = "";
+static volatile int xs_run = 0;   /* xs_on = ps->ui_lock (lvfix pak klavesy necha prehravaci) */ static volatile uint32_t xs_t0 = 0; static char xs_sub[64] = "";   /* KRYT2: 64 (podtitul Waiting = duvod + PLAY = cancel) */
+static volatile int pw_cov;   /* KRYT2 P3: kryt drzi cekani na pripravenost (definice u PE1) */
 static void cov_keep(void); static int cov_fg(void); static int cov_fg2(void); static void img_tick(uint32_t now); static int img_ready(void);
 static uint32_t img_n = 0, img_ok_t = 0;   /* PC2: zmen zobrazeneho bufferu od pripravenosti rezimu, cas pripravenosti (definice u cov_tick) */
 static uint32_t xs_addr[4]; static int xs_ret[4] = { -1, -1, -1, -1 };
@@ -690,7 +691,9 @@ static void cov_pal(int iso)
 }
 static int cov_can(void) { return !PH_HD() && !gui_menu_shown() && ((uint32_t)LCD_Palette[0] & 0xF0000000u) == 0xC0000000u; }
 static void cov_set(int iso) { if (iso == cov_iso) return; cov_pal(iso); cov_iso = iso; cov_rdw = 1; if (iso) cov_n++; }   /* zmena barev textu ⇒ cele prekreslit */
-static void cov_begin(void) { if (pl_shut || pl_pwr_ev) return; cov_want = 1; if (cov_can()) cov_set(1); }
+extern void kryt_yield(void) __attribute__((weak));   /* KRYT2 (lvfix): sluzba krytu vrati paletu Canonu a ustoupi */
+extern int kryt_active(void) __attribute__((weak));   /* KRYT2 (lvfix): epizoda krytu bezi */
+static void cov_begin(void) { if (pl_shut || pl_pwr_ev) return; if (&kryt_yield) kryt_yield(); cov_want = 1; if (cov_can()) cov_set(1); }   /* KRYT2: ustup PRED ulozenim originalu (jinak cerne „originaly“) */
 static void cov_keep(void)   /* z hlidace Loading (10 ms), pl_gui(1) a pl_tick (10×/s); jen cteni stinu registru + pripadne znovu izolovat */
 {
     if (!cov_want || pl_shut || pl_pwr_ev) return;
@@ -725,13 +728,13 @@ static void xs_draw(int full, uint32_t now)
 {
     int f1 = FONT(FONT_LARGE, cov_fg(), COLOR_BLACK), f2 = FONT(FONT_MED, cov_fg2(), COLOR_BLACK), x1 = LD_X(f1, "Loading");   /* PX5: tecky; PC1: barvy krytu */
     if (full == 1) { BMP_LOCK( bmp_fill(COLOR_BLACK, 0, 0, 720, 480); ) xs_real = (uint32_t)bmp_vram_real(); }
-    if (full) { char sb[40]; snprintf(sb, sizeof(sb), "%s", xs_sub);
+    if (full) { char sb[64]; snprintf(sb, sizeof(sb), "%s", xs_sub);
         BMP_LOCK( if (full == 2) bmp_fill(COLOR_BLACK, 0, 258, 720, fontspec_height(f2)); if (sb[0]) bmp_printf(f2, 360 - bmp_string_width(f2, sb) / 2, 258, "%s", sb); ) }
     ld_dots(f1, x1, 200, "Loading", now);
 }
 static void xs_task(void *unused)
 {
-    char last[40] = "\x01"; uint32_t ls = 0;
+    char last[64] = "\x01"; uint32_t ls = 0;
     while (xs_on && !pl_shut && !pl_pwr_ev) {   /* pravidlo 1 (audit kryt U5): po vypinaci uz ani kreslit, ani bmp_on (EngDrvOut) — driv smycka bezela dal */
         uint32_t now = (uint32_t)get_ms_clock();
         cw_tick(); cov_keep(); img_tick(now);   /* CW1; PC1; PC2 */
@@ -828,7 +831,7 @@ static void xs_unpatch(void)   /* GL86: drzene patche Loading sundat (gate neote
 static void xs_stop(int reveal_lv)   /* reveal_lv = 1: zpet na zive LV (konec); 0 = predani prehravaci (on kresli dal) */
 {
     if (!xs_on) return;
-    xs_on = 0;
+    xs_on = 0; pw_cov = 0;   /* KRYT2 P3 */
     {   static char t[200]; snprintf(t, sizeof(t), "PH3 Loading \"%s\": %d ms, poskozeni %d, BMP vyp %d, hdmi_code %d, predano %d (F1 primo do real) | PC1 paleta %d, Canon prepsal %d x, tabulka %d x, displej %d x", xs_sub, (int)((uint32_t)get_ms_clock() - xs_t0),
                               (int)xs_rd_n, (int)xs_bmpoff_n, hdmi_code, !reveal_lv, (int)cov_iso, (int)cov_re, (int)cov_tab, (int)cov_dsp); pl_wlog(t); xs_rd_n = xs_bmpoff_n = 0; }
     const uint32_t t0 = (uint32_t)get_ms_clock();   /* FX293 znacky: FX292 [M] pred proudem → xs stop 305–342 ms */
@@ -2850,9 +2853,13 @@ static uint32_t pl_mw_on = 0, pl_mw_r6 = 0, pl_mw_n = 0, pl_mw_last = 0, pl_mw_p
  * [M FX561 P00/P01] prazdna karta ⇒ sezeni stejne zacalo (RAW VYP, 53 MB, memset, reset LV ~3,4 s) a skoncilo hlaskou „no 1x1 clip from this Crop mood mode“.
  * Ted: PLAY bez klipu ⇒ sezeni vubec nezacit, v LV 3 s hlaska (bmp_printf 10×/s — NotifyBox v 1x1 Full LV neni videt). */
 static volatile uint32_t pe1_t = 0, pe1_n = 0;
+/* KRYT2 P3 (user 09.11. 19:15 „jj kryt i stav waiting“; navrh U8): cekani na pripravenost pod krytem Loading (driv zluty text „Waiting (60 s)“ pres zive LV) —
+ * podtitul = duvod + „PLAY = cancel“; PLAY zrusi; 12 s ⇒ zrusit a duvod ukazat v zivem LV po odkryti (jako PE1). Odkryti = PX2 (predikat obrazu / 4 s). */
+static volatile int pw_cov = 0, pw_msg = 0; static volatile uint32_t pw_n = 0, pw_cancel = 0; static char pw_txt[64] = "";
+static const char *pe1_txt = PE1_TEXT;
 static void pe1_cancel(uint32_t now)   /* PE1: pozadavek zrusit (jeste nic nezacalo) + hlaska v LV */
 {
-    pl_req = 0; pl_req_key = 0; pl_xm_checked = 0; pl_gal_start = 0; pe1_t = now | 1u; pe1_n++;
+    pl_req = 0; pl_req_key = 0; pl_xm_checked = 0; pl_gal_start = 0; pe1_t = now | 1u; pe1_n++; pe1_txt = PE1_TEXT;
     char t[64]; snprintf(t, sizeof(t), "PE1 PLAY bez klipu na karte (%d x) ⇒ hlaska, sezeni nezacato", (int)pe1_n); pl_wlog(t);
 }
 static void pl_step(uint32_t now)
@@ -2949,7 +2956,7 @@ static void pl_step(uint32_t now)
         if (c169x || to169) { need = 1; wm = 2; }   /* C169: galerie / klip 3:2 z orezu ⇒ nativ 3:2; klip 16:9 bez orezu ⇒ 3x3 s orezem (2 | 0x2000) */
         { char t[96]; snprintf(t, sizeof(t), "PX1 klip %d typ %d geo %d (LV %d), 6804 %x tgt13 %d c169 %d/%d ⇒ %s", pl_menu_sel, want, wgeo, pl_geo_now(), (unsigned)r6, fire_tgt13(), c169x, to169, need && pl_xm_can(wm) ? "PREPNOUT" : "ne"); pl_wlog(t); }
         if (need && pl_xm_can(wm)) {
-            pl_xm_169 = to169;
+            pl_xm_169 = to169; pw_cov = 0;   /* KRYT2 P3: prepnuti rezimu ma vlastni Loading a 12 s (PLAY ho nerusi) */
             if (!pl_xm_active) pl_xm_orig = lv_mode_of(r6);
             xs_start(pl_gal_start ? "" : pl_sw_text(wm));   /* PX2; P5: + „Switching to <preset> 1x1“; FX281 (user 20.10.): do galerie (1x3) jen „Loading“ bez textu prepnuti */
             pl_req_key = 0;   /* vyber uz je v pl_menu_sel; po prepnuti 1,5 s ustaleni */
@@ -2966,9 +2973,15 @@ static void pl_step(uint32_t now)
         if (pl_xm_active) pl_xm_restore = now | 1u; else xs_stop(1); return; }
     if (now - req_t > 60000u) { pl_req = 0; if (pl_xm_active) pl_xm_restore = now | 1u; snprintf(pl_stat, sizeof(pl_stat), "cancelled: %s", pl_why); pl_wlog("ZRUSENO 60 s"); return; }
     if (!pl_ready()) { ok_since = 0; if (!gui_menu_shown()) snprintf(pl_stat, sizeof(pl_stat), "waiting: %s", pl_why);
-        if (lv && !gui_menu_shown() && !xs_on) { bmp_printf(FONT(FONT_MED, COLOR_YELLOW, COLOR_BLACK), 20, 30, "Waiting (%d s): %s", (int)((60000u - (now - req_t)) / 1000u), pl_pad(pl_why, 44));
-                                       bmp_printf(FONT(FONT_SMALL, COLOR_WHITE, COLOR_BLACK), 20, 60, "PLAY = cancel                                     "); }
+        if (lv && !gui_menu_shown() && (!xs_on || pw_cov)) {   /* KRYT2 P3: cekani pod krytem (pod Loading prepnuti PX1 beze zmeny — ma vlastni 12 s) */
+            char w[40]; int k = 0; while (pl_why[k] && k < 38 && !(pl_why[k] == ' ' && pl_why[k + 1] == '[')) { w[k] = pl_why[k]; k++; } w[k] = 0;   /* bez ladici casti „[6804 …]“ */
+            char sub[64]; snprintf(sub, sizeof(sub), "%s - PLAY = cancel", w);
+            if (!xs_on) { xs_start(sub); pw_cov = 1; pw_n++; { char t[96]; snprintf(t, sizeof(t), "KRYT2 P3 Waiting pod krytem (%d x): %s", (int)pw_n, w); pl_wlog(t); } }
+            else if (strcmp(xs_sub, sub)) snprintf(xs_sub, sizeof(xs_sub), "%s", sub);
+            if ((int32_t)(now - req_t) > 12000) { pl_req = 0; pw_cancel++; snprintf(pl_stat, sizeof(pl_stat), "cancelled: %s", pl_why); snprintf(pw_txt, sizeof(pw_txt), "%s", w); pw_msg = 1;
+                                                   pl_wlog("KRYT2 P3 Waiting 12 s ⇒ ZRUSENO (duvod v LV po odkryti)"); } }
         return; }
+    if (pw_cov) { pw_cov = 0; xs_sub[0] = 0; }   /* KRYT2 P3: pripraveno pod krytem ⇒ sezeni pokracuje pod tymz Loading (OV1), bez duvodu */
     const int go = pl_xm_state == 2 && pl_xm_r >= 0;   /* FX291 bod 7: PX6 uz overil cil (zdravy FIRE / 6804 3× stejny) ⇒ bez 250 ms */
     if (!ok_since) { ok_since = now | 1u; if (!go) return; }
     if (!go && now - ok_since < ((pl_req_key || pl_xm_state == 2) ? 250u : 1500u)) return;   /* PX2: po nasem prepnuti (synchronni zoom bounce) neni co ustalovat */   /* PL15: z tlacitka PLAY (bez menu) neni reinit LV ⇒ kratke cekani */   /* PL9: PL7/8 300 ms ⇒ start uprostred reinitu LV po zavreni menu (6804 kratce ne-1x3 ~0,6–1,7 s) ⇒ RAW nesel vypnout, dekod timeout 9 */
@@ -3203,10 +3216,11 @@ static void pl_draw(uint32_t now)
 {
     pl_dec_tick();
     if (pl_clear) { pl_clear = 0; if (!gui_menu_shown() && !xs_on) { bmp_fill(A1COVER() ? COLOR_BLACK : COLOR_EMPTY, 0, 0, 720, 480); pu_help_on = 0; } return; }   /* FX296 */
+    if (pw_msg && !xs_on && !pl_on && lv && !gui_menu_shown()) { pw_msg = 0; pe1_t = now | 1u; pe1_txt = pw_txt; }   /* KRYT2 P3: duvod zruseneho cekani az v zivem LV */
     if (pe1_t) {   /* PE1: hlaska prazdne karty v zivem LV 3 s, pak oblast smazat */
         const int busy = pl_on || xs_on || gui_menu_shown() || !lv;
         if (busy || now - pe1_t > 3000u) { if (!busy) bmp_fill(A1COVER() ? COLOR_BLACK : COLOR_EMPTY, 0, 36, 720, 44); pe1_t = 0; }
-        else { const int f = FONT(FONT_LARGE, COLOR_YELLOW, COLOR_BLACK); bmp_printf(f, 360 - bmp_string_width(f, PE1_TEXT) / 2, 40, PE1_TEXT); return; }
+        else { const int f = FONT(FONT_LARGE, COLOR_YELLOW, COLOR_BLACK); bmp_printf(f, 360 - bmp_string_width(f, pe1_txt) / 2, 40, "%s", pe1_txt); return; }
     }
     if (!pl_on || gui_menu_shown() || !lv) return;
     {   static int qc = 0; if (pl_quit) { if (!qc) { qc = 1;
@@ -3485,7 +3499,9 @@ static unsigned int pl_keypress(unsigned int key)
     if (PH_HOLD && (key == MODULE_KEY_REC || key == MODULE_KEY_LV)) { ph_rec_eat++; return 0; }   /* PH3: RAW vypnul prehravac ⇒ Canon H.264 REC nesmi zacit (okno NV12 / sada T3) */
     if (pl_keys_free && pl_on) return 1;   /* PL20: jen do konce sezeni (PL19: zustalo 1 ⇒ dalsi PLAY = Canon / mlv_play) */
     if (pl_on && key) pl_keys[pl_nkeys++ & 15u] = key;   /* PL6: ktere klavesy prichazeji (kolecka/Q nefungovaly) */
-    if (!pl_on && xs_on && key) return 0;   /* PX2: prepinani rezimu pod „Loading“ */
+    if (!pl_on && xs_on && key) {   /* PX2: prepinani rezimu pod „Loading“ */
+        if (pw_cov && pl_req && key == MODULE_KEY_PLAY) { pl_req = 0; pw_cancel++; snprintf(pl_stat, sizeof(pl_stat), "cancelled: %s", pl_why[0] ? pl_why : "-"); }   /* KRYT2 P3: PLAY = zrusit cekani (odkryje PX2) */
+        return 0; }
     if (!pl_on) {
         if (pl_req && !gui_menu_shown() && key == MODULE_KEY_PLAY) { pl_req = 0; pl_clear = 1; snprintf(pl_stat, sizeof(pl_stat), "cancelled: %s", pl_why[0] ? pl_why : "-"); return 0; }
         if (!pl_req && pl_playbtn && key == MODULE_KEY_PLAY && pl_ready()) { pl_gal_start = 0; pl_menu_sel = 0; pl_req_key = 1; pl_req = 1; return 0; }   /* PL16: PLAY v 1x3 LV ⇒ rovnou prehravac nejnovejsiho klipu (galerie jen lupa); jinde Canon */
@@ -3672,7 +3688,8 @@ static void tapi_quit(void) { if (pl_on) pl_quit = 1; else if (pl_req) { pl_req 
 static void tapi_stat(struct lvplay_tstat *s)
 {
     s->on = pl_on; s->req = pl_req; s->streaming = pl_streaming; s->switching = pl_switching;
-    s->idle = lf && !pl_on && !pl_req && pl_xm_state == 0 && !pl_xm_restore && !pl_xm_active && !xs_on && pl_relaunch < 0 && pl_ready();
+    s->idle = lf && !pl_on && !pl_req && pl_xm_state == 0 && !pl_xm_restore && !pl_xm_active && !xs_on && pl_relaunch < 0 && pl_ready()
+              && !(&kryt_active && kryt_active());   /* KRYT2: za krytu lvfix tlacitka spolknuta (REC testu = falesne BGMT_LV) ⇒ test ceka na odkryti */
     s->cur_clip = pl_cur_clip; s->pfile = ser_idx; s->dec_ok = pr_ok; s->dec_bad = pr_bad;
     s->pb2_n = pb2s_n; s->pb2_rzero = pb2s_rz; s->pb2_lblack = pb2s_lb;
     s->pb2_ra = pb2s_ra; s->pb2_rl = pb2s_rl; s->pb2_ya = pb2s_ya; s->pb2_yl = pb2s_yl;

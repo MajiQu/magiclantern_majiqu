@@ -3419,6 +3419,7 @@ static void x5_sess_log(uint32_t now)
 }
 static void a1a_tick(uint32_t now);   /* FX170 I2: automat a1 (definice u enginu a1e_*) */
 static void a1c_tick(uint32_t now);   /* FX296: cerny kryt zive faze do startu a1 (definice za a1a_tick) */
+static volatile int ky_st;   /* KRYT2: epizoda krytu sluzby bezi (definice v lvfix_kryt.inc) */
 /* FX299 GD1 (research_2026_10_22_release/GD_ON_NAVRH.md): Global Draw ON = nas HW nahled + ML overlaye. mlv_lite se pta lvfix_native_preview() (hradlo Framingu,
  * auto kill GD za REC, ne Frozen LV) a lvfix_gd_rect() (obdelnik zaznamu na LCD ⇒ ML default cropmarks + zrcadlo 0x80 ⇒ zebry/peaking/FC jen v obraze).
  * S GD OFF nulovy ucinek. Paky (.data): gd1_on 0 = mlv_lite jako FX298 (Framing), gd1_rect 0 = ML obdelnik z Canon geometrie, gd1_msk 0 = 1x3 masky/cary lvfix i s GD. */
@@ -14324,7 +14325,7 @@ static void a1c_tick(uint32_t now)
     if (want && (int32_t)(now - a1c_t0) > 5000) { a1c_cap = 1; a1c_ncap++; }   /* strop: a1 nenabehl */
     lvfix_a1cover = want && !a1c_cap;
     if (lvfix_a1cover) {
-        if (bs_active) return;   /* boot screen kryje sam (bs_end prejde rovnou do cerne) */
+        if (bs_active || ky_st) return;   /* boot screen / KRYT2 kryji samy (konec krytu prejde rovnou do cerne) */
         static const short px[4][2] = { { 4, 4 }, { 715, 475 }, { 360, 240 }, { 100, 300 } };
         int bad = 0; for (int k = 0; k < 4 && !bad; k++) if (bmp_getpixel(px[k][0], px[k][1]) != COLOR_BLACK) bad = 1;
         if (bad) { BMP_LOCK( bmp_draw_to_idle(1); bs_fill(COLOR_BLACK); bmp_idle_copy(1, bs_hd()); bmp_draw_to_idle(0); ) a1c_rd++; }   /* X5H: na HDMI cela BMP (bs_fill) */   /* jako bs_draw: skryty buffer, pak najednou */
@@ -14796,6 +14797,7 @@ static int rr_busy(uint32_t now)
     if (pr_state) return 1;
     return after && rl_state == 2;
 }
+#include "lvfix_kryt.inc"   /* KRYT2: dynamicky kryt prechodu do LV (KR1: automaticke vstupy REC / LV / RESUME) */
 /* CL2 (05.10.) — HLIDAC ZASEKNUTI REC na displeji (jen cte, nic nezapisuje). CL1 brana: v 1x3 2/3 starty REC — cas nebezi,
  * „busy“, REC nejde zastavit ⇒ baterka; log nevznikne. Kresli JEN ve stavu zaseknuti (periodicke kresleni za REC = ASSERT, PL61):
  *   A start: klavesa zaznamu mimo REC a po 4 s RECORDING stale 0      B snimky: RECORDING, ale 2 s zadny STOP list (sw_n stoji)
@@ -15241,6 +15243,9 @@ static unsigned int lvfix_keypress(unsigned int key)   /* PL83 zamek „Saving�
     if (pm_on && !pm_key && key) { pm_key = 1; return 0; }   /* PM1: libovolna klavesa ukonci intro (jen priznak) */
     if (ab1a_on && ab1a_armed && key) ab1a_user = 1;   /* AB1A: jakakoli klavesa po zacatku okna zrusi serii (klavesa jde dal beze zmeny) */
     if (ps.on || (ps.ui_lock && key)) return 1;   /* sezeni / obrazovka Loading prehravace: klavesy patri lvplay */
+    if (ky_st && key && key != MODULE_KEY_UNPRESS_HALFSHUTTER && key != MODULE_KEY_UNPRESS_FULLSHUTTER && key != MODULE_KEY_UNPRESS_SET && key != MODULE_KEY_UNPRESS_UDLR
+        && key != MODULE_KEY_UNPRESS_FLASH_MOVIE && key != MODULE_KEY_UNPRESS_DP) { ky_keys++; return 0; }   /* KRYT2 (user 19:15): za krytu nic nejde kliknout (vc. REC / PLAY / MENU);
+                                     * uvolneni tlacitek dal (Canon jinak „drzi“ pulstisk); vypinac sem nechodi (gui-common.c ho pusti pred moduly) */
     if (key == MODULE_KEY_PRESS_HALFSHUTTER && !RECORDING && !gui_menu_shown() && (bs_active || lvfix_a1cover || lb_ph || pr_state || fb_by_bounce || a1t_zb || FATAL_UP)) { lvfix_hs_blk++; return 0; }   /* RC5 */
     if ((key == MODULE_KEY_LV || key == MODULE_KEY_REC) && !gui_menu_shown() && rr_busy((uint32_t)get_ms_clock())) { NotifyBox(1200, RR_TEXT); return 0; }   /* PL83/PL84 */
     if ((key == MODULE_KEY_LV || key == MODULE_KEY_REC) && RECORDING) { hm_key(key); return 1; }   /* R0: zastaveni klipu nikdy neblokovat (1x1 i jinde) */
@@ -16360,16 +16365,17 @@ static void rl_task(void *unused)
             { ok_done = 1; bs_regs_log("FX65 ZDRAVY (stav pro srovnani)"); } }
 #endif   /* LVFIX_DIAG */
         if (pyr_watch_until && (int32_t)(pyr_watch_until - now) <= 0) pyr_watch_until = 0;
+        kryt_tick(now);   /* KRYT2 (rl_task po fx_pwr_ev jen spi ⇒ po vypinaci se nevola) */
         {   static uint32_t nb = 0;   /* PL83: hlaska po dobu pripravy po REC */
             static int shown = 0;   /* PL90: user — hlaska vpravo nahore v miste indikatoru nahravani mlv_lite (500,40), ne NotifyBox uprostred */
             static uint32_t lb = 0;   /* FX65: user „Saving skace 2x“ — kratke vypadky rr_busy (restart LV mlv_lite) neschovavat: drzet 1 s */
             int busy = rr_recend && now - rr_recend < 15000u && rr_busy(now);
             if (busy) lb = now ? now : 1u;
             if (FATAL_UP) shown = 0;   /* RC2 */
-            else if ((busy || (shown && lb && now - lb < 1000u)) && !gui_menu_shown() && !ps.on) {
+            else if ((busy || (shown && lb && now - lb < 1000u)) && !gui_menu_shown() && !ps.on && !ky_st) {   /* KRYT2: za krytu „Saving…“ v jeho podtitulu */
                 if (now - nb >= 200u) { nb = now; bmp_printf(FONT(FONT_MED, COLOR_YELLOW, COLOR_BLACK), 500, 40, RR_TEXT); shown = 1; } }
             else if (shown) { shown = 0; if (!gui_menu_shown()) bmp_fill(COLOR_EMPTY, 500, 40, 720 - 500, 32); } }
-        if (fb_by_bounce && (int32_t)(now - fb_bounce_until) > 0) { fb_by_bounce = 0; if (!bs_active && !ps.gui_grab) { canon_gui_enable_front_buffer(0);   /* PL42 */
+        if (fb_by_bounce && (int32_t)(now - fb_bounce_until) > 0) { fb_by_bounce = 0; if (!bs_active && !ps.gui_grab && !ky_st) { canon_gui_enable_front_buffer(0);   /* PL42; KRYT2: gate otevre konec krytu */
                 lvfix_cr86[12]++; if (CR86_GM() == 86 && !gui_menu_shown()) { lvfix_cr86[13]++; lvfix_cr86[14] = now; } } }   /* FX527 CR86: kdo otevira gate pri GUI 86 */
         {   static uint32_t fbw_t = 0;   /* FX527 CR86 FBW: tady (bezi ve vsech rezimech vc. sezeni prehravace), ne v kib_ov_tick (stoji v 1x3/3x3) */
             if (lv && CR86_GM() == 86 && !gui_menu_shown() && !canon_gui_front_buffer_disabled()) {
@@ -16718,7 +16724,8 @@ static unsigned int cam_dump_init(void)
     if ((void *)mlv_rec_register_cbr != (void *)ret_0) pr_cbr = mlv_rec_register_cbr(1u << 3, (void *)pr_stopped_cbr, 0) ? 1u : 0u;   /* PL68 */
     if ((void *)mlv_rec_register_cbr != (void *)ret_0) r0_cbr = mlv_rec_register_cbr((1u << 7) | (1u << 3), (void *)r0_rec_cbr, 0) ? 1u : 0u;
     r4b_sem = create_named_semaphore("lvfix_r4b", 0);   /* R4b1 */
-    c1_sem = create_named_semaphore("lvfix_c1", 0);     /* C1 */   /* R0: PREPARING / STOPPED */
+    c1_sem = create_named_semaphore("lvfix_c1", 0);     /* C1 */
+    ky_sem = create_named_semaphore("lvfix_kryt", 1);   /* KRYT2: paleta (tik vs kryt_yield) */   /* R0: PREPARING / STOPPED */
     lvfix_hold = (lvfix_cfg && lvfix_bootdly) ? 1 : 0;   /* PL35 */
     bs_pal0 = (uint32_t)shamem_read(LCD_Palette[0]);   /* KIB: paleta indexu 0 pri nacteni (kryci cerna = izolace jadra drzi) */
     if (bs_on) { { struct tm t; LoadCalendarFromRTC(&t); pm_cand = (t.tm_mon == PM_MON && t.tm_mday == PM_DAY) || (t.tm_mon == PM_MON2 && t.tm_mday == PM_DAY2); }   /* PM1 */
