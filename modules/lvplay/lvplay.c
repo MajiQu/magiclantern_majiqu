@@ -233,6 +233,8 @@ static volatile int pl_ap_moved = 0; static volatile uint8_t pl_ap_orig = 0;   /
 static volatile int pl_hold_dir = 0; static volatile uint32_t pl_hold_t0 = 0, pl_dial_n[2];   /* PL8: drzeni joysticku ⇒ zrychlene posouvani; kolecka pres expozici */   /* PL7: po konci proudu klavesy hned volne (kos/menu nesel ~4 s) */
 #define PL_T(tag) SP("CAS %s: %d ms od Prehrat\n", tag, (int)((uint32_t)get_ms_clock() - pl_tq0))   /* ML src/tasks.c (exportovano) */
 #define PL_TA(tag) SP("CAS %s: %d ms od Prehrat (t=%d)\n", tag, (int)((uint32_t)get_ms_clock() - pl_tq0), (int)get_ms_clock())   /* FX291: + absolutni cas (osa s PLWAIT) */
+#define PL_TW(tag) do { PL_TA(tag); pl_wlog("CAS " tag); } while (0)   /* OV1: faze sezeni i do PLWAIT (append hned) — P*SUM se zapisuje az na konci,
+                                                                         * hang P07 [M 09.11.] po nem nezanechal nic; jen faze mimo cteni klipu */
 /* FX291 ZRYCHLENI PREPINANI (research_2026_10_20_rychle_prepinani SYNTEZA §3 body 2/3/4/7): kazda paka meni jiny usek osy sezeni
  * (vlastni znacka CAS + citac v logu) ⇒ atribuce jednoznacna. Uklid 07.11. (pred STABLE_13): vsechny body rozhodnuty kamerou (FX290–FX298 [M]) ⇒ trvale
  * zapnute, vetve pro 0 (chovani FX290) a menu „Fast switching“ pryc; citace a znacky CAS zustavaji.
@@ -634,6 +636,7 @@ static volatile uint32_t xs_ms[3], xs_tfail = 0;   /* FX293 znacky xs_stop: ceka
 static volatile int xs_run = 0;   /* xs_on = ps->ui_lock (lvfix pak klavesy necha prehravaci) */ static volatile uint32_t xs_t0 = 0; static char xs_sub[40] = "";
 static uint32_t xs_addr[4]; static int xs_ret[4] = { -1, -1, -1, -1 };
 static volatile uint32_t xs_idle_n = 0;   /* PH5: uklid idle bufferu po Loading na HDMI (pocet) */
+static volatile uint32_t ov1_n = 0;   /* OV1: sezeni bez prepnuti rezimu spustena pod chranenym Loading (od zapnuti) */
 static volatile uint32_t xs_rd_n = 0, xs_bmpoff_n = 0;   /* PH3: za epizodu Loading — prekresleni po poruse kontrolnich bodu, BMP vypnuta (log PLWAIT pri xs_stop) */
 static void xs_draw(int full, uint32_t now)
 {
@@ -2100,7 +2103,7 @@ static void pl_session(void)
         if (bad) { PL_MSG("memory conflict - playback cancelled"); goto out; }
     }
     if (!hraw || !sbraw[0] || !sbraw[1] || !sbraw[2] || nb < NBW || !gt_buf || !pv_off) { PL_MSG("not enough memory - restart camera"); goto out; }
-    PL_TA("pamet");   /* FX291 znacka */
+    PL_TW("pamet");   /* FX291 znacka; OV1 i PLWAIT */
     sync_caches();
     pl_hbuf = (uint8_t *)((((uint32_t)hraw + 63u) & ~63u) | 0x40000000u);
     for (int b = 0; b < PL_NSB; b++) { pl_sb[b] = (uint8_t *)((((uint32_t)sbraw[b] + 0xFFFu) & ~0xFFFu) | 0x40000000u); pl_bst[b] = 0; }
@@ -2156,7 +2159,7 @@ static void pl_session(void)
             SP("GALERIE start: klipu %d, 1. snimek z %s (%d B)\n", ser_nmlv, m->path, (int)fsz0);
         }
     }
-    PL_T("klip nacten");
+    PL_TW("klip nacten");
     if (spd_sd_n && !sd_switched) sd_regs_sp("FX291 po nacteni klipu (INDEX z cache ⇒ posledni operace cteni ⇒ cekano 96 MHz: 3 3 .. 4 1d000301 0 201 201)");
     if (!x5) pl_ring_black();   /* FX4: boky mimo mensi klip, ne stare snimky; PH3: CERNA 2047, ne 0 (0 develop roztahne krajni pixel); PH4: kazdy obdelnik (pl_ring_black) */
     uint32_t W = pl_W, H = pl_H, tus;
@@ -2203,7 +2206,7 @@ static void pl_session(void)
         if (!same) { lens_set_kelvin((int)kk); wb_set = 1; } else { wb_set = 2; spd_wb_n++; }   /* 2 = WB videna, beze zmeny */
         SP("WB: klip rezim %d %d K ⇒ %s %d K (puvodne rezim %d %d K)\n", (int)pl_inf.wbmode, (int)pl_inf.kelvin, same ? "uz nastaveno (FX291: bez zmeny a bez 300 ms)" : "nastaveno", (int)kk, (int)om, (int)ok);
         if (!same) msleep(300); }
-    PL_T("pred proudem");
+    PL_TW("pred proudem"); if (!pl_shut && lf && lf->fio_ok()) ser_flush();   /* OV1: souhrn do teto chvile (ctecky jeste nebezi) — hang dal v sezeni zanecha P*SUM */
     /* proud */
     pr_stop = 0; pr_ok = pr_bad = pr_rsum = pr_rmax = pr_dsum = pr_dmax = pr_tsum = pr_tmax = pr_last_err = pr_loops = 0;
     tl_n = 0; tr_n = 0; tl_wsum = tl_ovsum = tl_cnt = tl_lksum = tl_lkus = 0; tl_ok0 = 0; pb2_sess_reset();   /* PB1, PB2 */
@@ -2218,7 +2221,7 @@ static void pl_session(void)
     {
         if (xs_on) { pl_xs_style = 1; xs_keep = 1; xs_stop(0); }   /* GL86: patche drzet az do odkryti */   /* PX4: PX3 pl_dec = 5 (task_create SELHAL ⇒ stojici 1. snimek, galerie mrtva) — slot drzela uloha pl_loading (jako PL57 lvfix_cbars) ⇒ predat obrazovku pl_draw a ulohu ukoncit PRED ulohami prehravace */
         PL_TA("xs stop");   /* FX292 znacka: FX291 [M] pred proudem → proud start 310–390 ms jen v casti sezeni */
-        SP("FX293 xs_stop: cekani na ulohu %d ms, unpatch %d ms, front buffer %d ms (posledni volani) | FX294 pl_loading nevznikla celkem %d\n", (int)xs_ms[0], (int)xs_ms[1], (int)xs_ms[2], (int)xs_tfail);
+        SP("FX293 xs_stop: cekani na ulohu %d ms, unpatch %d ms, front buffer %d ms (posledni volani) | FX294 pl_loading nevznikla celkem %d | OV1 Loading bez prepnuti %d (od zapnuti)\n", (int)xs_ms[0], (int)xs_ms[1], (int)xs_ms[2], (int)xs_tfail, (int)ov1_n);
         { int a, m; tasks_count(&a, &m); SP("CL6 uloh pred startem prehravace %d/%d (ML %d)\n", a, (int)task_max, m); }
         void *ta = task_create("pl_rdA", 0x1e, 0x2000, pl_reader_task, (void *)0);
         void *tb = task_create("pl_rdB", 0x1e, 0x2000, pl_reader_task, (void *)1);
@@ -2227,7 +2230,7 @@ static void pl_session(void)
         pl_ph[0] = 0; PL_T("proud start"); pb7_reset(); if (&lvfix_pz7) for (int i = 0; i < 8; i++) lvfix_pz7[i] = 0;   /* FX527 PB7/PZ7 za sezeni */ pl_gui(1); pl_revealed = 0; pl_push_stop = 0; pl_streaming = 1;   /* FX197 R2 */   /* PL33: cerny prekryv az do rozjezdu */ pl_t_start = (uint32_t)get_ms_clock(); pl_key_t = pl_t_start;
         if (x5 ? lf->x5_attach(1) : lf->stream_begin("PREHRAVAC", 200000u)) {   /* HW cesta se zdrojem ser_show; dekoder plni kruh; PLAY1: 1x1 = pripojit k bezicimu a1 */
             pl_dec_loop();
-            PL_TA("konec proudu");   /* FX291 znacka */
+            PL_TW("konec proudu");   /* FX291 znacka; OV1 i PLWAIT */
             au_session_end();   /* AU1: pred stream_end (LV restart) */
             pl_push_end();      /* FX197 R2 */
             if (x5) { lf->x5_attach(0); msleep(100); pl_gui_release(); }   /* 100 ms: RD posledniho snimku ze slotu dobehne pred free */   /* PLAY1: zdroj a1 zpet zivy RAW (bez reinitu LV); GUI jako cl->release */
@@ -2463,7 +2466,7 @@ static void pl_task(void *unused)
     SP("PX1 rezim LV: %s%s | klip %d\n", lg->kind == LVM_X5 ? "1x1 (a1)" : pl_nat ? "nativ 1080p" : "1x3", pl_xm_active ? " (PREPNUTO prehravacem, po konci zpet)" : "", pl_menu_sel);
     if (pl_p5_ok()) { const int i = crop_mood_p11_now(); SP("P5 rezim sezeni: 1x1 preset %d %s | prepnuti do 1x1 %d, restartu sezeni %d, navratu %d, bez ramecku mlv_lite %d, pojistka smycky %d (paka %d) | FX278 RAW ON pred 1x1 %d, RAW po zruseni %d | FX279 RAW VYP pred 1x1 %d, ZAP v 1x1 %d (paka %d)\n", i, i >= 0 ? crop_mood_p11_name(i) : "-", (int)pl_p5_sw, (int)pl_p5_rel, (int)pl_p5_ret, (int)pl_p5_skip3, (int)pl_p5_loop, (int)pl_p5, (int)pl_p5_rawon, (int)pl_p5_rawfix, (int)pl_p5_roff, (int)pl_p5_ron, (int)pl_p5rw); }
     pl_rest_write(was_raw, lens_info.wb_mode, lens_info.kelvin);   /* PL24 */
-    if (was_raw && !r_skip) { snprintf(pl_ph, sizeof(pl_ph), "RAW video off..."); pl_raw(0); } else if (r_skip) { pl_raw_ok = 1; spd_raw_n++; } PL_T("raw vyp");
+    if (was_raw && !r_skip) { snprintf(pl_ph, sizeof(pl_ph), "RAW video off..."); pl_raw(0); } else if (r_skip) { pl_raw_ok = 1; spd_raw_n++; } PL_TW("raw vyp");
     if (was_raw && !pl_raw_ok) { pl_raw(0); }   /* PL9: 2. pokus */
     if (was_raw && !pl_raw_ok) PL_MSG("cannot stop RAW video - try again");
     else if (!pl_quit) pl_session();
@@ -2687,6 +2690,7 @@ static int pl_ready(void)   /* PL1b: jako ser_ok_lv + pset_armed + init_gate, al
 }
 static void pl_wlog(const char *t)   /* PL1d: kratky denik cekani (ML/LOGS/PLWAIT.TXT, append) */
 {
+    if (!lf || pl_shut || pl_pwr_ev || !lf->fio_ok()) return;   /* OV1: pravidlo 2 — zapis jen pres fio_ok, po vypinaci nic (driv prime FIO bez kontroly) */
     FILE *f = FIO_CreateFileOrAppend("ML/LOGS/PLWAIT.TXT"); if (!f) return;
     char b[128]; int n = snprintf(b, sizeof(b), "t=%d %s\n", (int)get_ms_clock(), t); FIO_WriteFile(f, b, n); FIO_CloseFile(f);
 }
@@ -2858,6 +2862,10 @@ static void pl_step(uint32_t now)
     pl_xm_state = 0; pl_req = 0; pl_req_key = 0; pl_quit = 0; pl_slow = 0;
     pl_hd_ses = pl_ext() ? 1 : 0; ph_tk = ph_chg = ph_tk_s = ph_chg_s = 0; ph_e0 = MEM(0xC0F04008u);   /* PH1: vystup sezeni + citac platna HDMI */
     pl_w169s = (PH_HD() && lg == &lg_nat && &lvfix_c169h) ? (int)lvfix_c169h : 0;   /* C169-H: rozlozeni galerie / OSD 16:9 po celou dobu sezeni */
+    if (!xs_on && !pl_xs_style) { xs_start(""); ov1_n++; }   /* OV1 (user 09.11.: „text Loading ukazoval primo obraz … overlaye musi zakryt rekonfiguraci“; P07 [M] = PLAY primo z LV
+                                                               * bez prepnuti rezimu): i takove sezeni pod chranenym Loading jako po prepnuti (patche clrscr / NotifyBox / bmp_off / enable,
+                                                               * hlidac, predani pri „pred proudem“, drzeni do odkryti). Driv pl_draw jen bmp_fill 1× za 500 ms bez patchu ⇒ smazani BMP
+                                                               * behem RAW VYP / GUI 86 ukazalo zive LV pod textem. */
     pl_on = 1; pl_wlog(lg->kind == LVM_X5 ? "START 1x1 (a1)" : pl_nat ? "START nativ 1080p" : pl_gal_start ? "START galerie" : "START");
     if (!ser_nmlv || pl_gal_start || pl_req_key_was) pl_rescan();
     task_create("lvplay", 0x1e, 0x4000, pl_task, 0);   /* LP2: priorita dekoderu (driv pl_dec 0x1e, rizeni 0x1f) */
@@ -3083,7 +3091,8 @@ static void pl_draw(uint32_t now)
     static uint32_t tl = 0; if (now - tl < 100u) return; tl = now;
     const int FG = COLOR_WHITE, BG = COLOR_BLACK, DIM = COLOR_GRAY(70);
     if (pl_streaming && !pl_revealed) {   /* PL33: odkryt az se obraz rozjede (2 nove snimky) nebo galerie / pauza / 3 s */
-        if (ser_show_new >= 2u || pl_mode == 1 || pl_pause || now - pl_t_start > 3000u) { xs_stop(0); xs_unpatch(); pl_xs_style = 0;   /* GL86 */ bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); pu_help_on = 0; pl_revealed = 1; pl_dec_bars(); }   /* PX2: predani; DC2 pruhy */
+        if (ser_show_new >= 2u || pl_mode == 1 || pl_pause || now - pl_t_start > 3000u) { xs_stop(0); xs_unpatch(); pl_xs_style = 0;   /* GL86 */ bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); pu_help_on = 0; pl_revealed = 1; pl_dec_bars();
+            pl_wlog(pl_mode == 1 ? "ODKRYTO galerie" : ser_show_new >= 2u ? "ODKRYTO obraz" : "ODKRYTO pauza / 3 s"); }   /* PX2: predani; DC2 pruhy; OV1: faze do PLWAIT */
     }
     if (!pl_streaming || !pl_revealed) {   /* priprava: cerne pozadi (bez blikani LV) + Nacitam */
         if (xs_on || pl_xs_style) {   /* PX4: sezeni po prepnuti rezimu ⇒ dal tataz obrazovka „Loading“ (po predani bez ulohy, z rl_task) */
