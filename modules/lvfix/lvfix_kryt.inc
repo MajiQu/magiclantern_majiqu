@@ -101,6 +101,8 @@ static int ky_target(void)   /* cil = aplikovany rezim Crop mood (lvfix_tgt13 / 
     if (lvfix_tgt13()) return lvfix_on ? KT_C13 : KT_C13N;
     const uint32_t w = x5_act();
     if (w) return x5_full(w) ? KT_C11A : KT_C11N;
+    if (&crop_preset_index && (crop_preset_index == 3 || crop_preset_index == 5)) return KT_C11N;   /* 1x1 s nahledem Centre: sada x5 neni (x5_act 0) — FX571 [M]
+                                     * „cil C33 … ds 5 … konec CAP“ 4,3 s (P25: rezim 1x1 crop_preset 3 x5 0) */
     return KT_C33;
 }
 static int ky_mode_ok(int t, uint32_t r6)
@@ -114,6 +116,7 @@ static int ky_mode_ok(int t, uint32_t r6)
         default:      return 1;
     }
 }
+int kryt_a1_tgt(void) { return ky_target() == KT_C11A; }   /* export (lvplay weak): cil 1x1 s a1 (Full / Half …) — v 1x1 Centre a1 nebezi (FX571 [M] PC2 POJISTKA) */
 static uint32_t ky_disp(void) { const uint32_t p = MEM(0x24758u + (ho_ext ? 4u : 0u)); return (p >= 0x1000u && p < 0x20000000u && !(p & 3u)) ? MEM(p + 4u) : 0u; }   /* zobrazovany buffer (LVG2) */
 static int ky_ready(uint32_t now)   /* LV_SLOZENO; zaroven vede casy pripravenosti a zivosti (jen cteni RAM / shamem) */
 {
