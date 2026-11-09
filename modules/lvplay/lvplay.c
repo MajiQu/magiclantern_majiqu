@@ -635,7 +635,8 @@ static volatile int pl_relaunch_gal = 0, pl_gal_relaunch_req = 0;
 static volatile int pl_xs_style = 0;   /* PX4: obrazovka predana prehravaci (kresli pl_draw, zadna uloha navic) */
 static volatile uint32_t xs_ms[3], xs_tfail = 0;   /* FX293 znacky xs_stop: cekani na ulohu, unpatch ×4, front buffer (BMP_LOCK); FX294: pl_loading nevznikla */
 static volatile int xs_run = 0;   /* xs_on = ps->ui_lock (lvfix pak klavesy necha prehravaci) */ static volatile uint32_t xs_t0 = 0; static char xs_sub[40] = "";
-static void cov_keep(void); static int cov_fg(void); static int cov_fg2(void);
+static void cov_keep(void); static int cov_fg(void); static int cov_fg2(void); static void img_tick(uint32_t now); static int img_ready(void);
+static uint32_t img_n = 0, img_ok_t = 0;   /* PC2: zmen zobrazeneho bufferu od pripravenosti rezimu, cas pripravenosti (definice u cov_tick) */
 static uint32_t xs_addr[4]; static int xs_ret[4] = { -1, -1, -1, -1 };
 static volatile uint32_t ov1_n = 0;   /* OV1: sezeni bez prepnuti rezimu spustena pod chranenym Loading (od zapnuti) */
 static volatile uint32_t xs_rd_n = 0, xs_bmpoff_n = 0;   /* PH3: za epizodu Loading — prekresleni po poruse kontrolnich bodu, BMP vypnuta (log PLWAIT pri xs_stop) */
@@ -733,7 +734,7 @@ static void xs_task(void *unused)
     char last[40] = "\x01"; uint32_t ls = 0;
     while (xs_on && !pl_shut && !pl_pwr_ev) {   /* pravidlo 1 (audit kryt U5): po vypinaci uz ani kreslit, ani bmp_on (EngDrvOut) — driv smycka bezela dal */
         uint32_t now = (uint32_t)get_ms_clock();
-        cw_tick(); cov_keep();   /* CW1; PC1 */
+        cw_tick(); cov_keep(); img_tick(now);   /* CW1; PC1; PC2 */
         if (!gui_menu_shown()) {
             if (!bmp_is_on()) { cov_bmp_on(); xs_bmpoff_n++; }
             const int chg = strcmp(last, xs_sub) != 0, rdw = cov_rdw, bad = xs_bad() || rdw; cov_rdw = 0;   /* F1: prekresleni = jen skutecne poskozeni (driv i 1. pruchod a zmena podtitulu) */
@@ -840,7 +841,7 @@ static void xs_stop(int reveal_lv)   /* reveal_lv = 1: zpet na zive LV (konec); 
     if (!xs_hold) pl_fb_enable(0);   /* FX527 CR86; GL86: s drzenymi patchi by enable byl bx lr — gate zavre pl_gui(1) */
     xs_ms[0] = t1 - t0; xs_ms[1] = t2 - t1; xs_ms[2] = (uint32_t)get_ms_clock() - t2;
     if (reveal_lv) {   /* PC1: konec krytu — nejdriv BMP (nas text pryc), pak paleta Canonu */
-        if (cov_iso && lv && lv_dispsize == 5 && !gui_menu_shown()) { bmp_fill(COLOR_BLACK, 0, 0, 720, 480); cov_stop(); cov_ho_t = (uint32_t)get_ms_clock() | 1u; cov_ho_n++; }   /* 1x1: cerna
+        if (cov_iso && lv && lv_dispsize == 5 && !gui_menu_shown() && !(lf && lf->x5_geo(0, 0))) { bmp_fill(COLOR_BLACK, 0, 0, 720, 480); cov_stop();   /* PC2: jen kdyz a1 jeste nebezi (pojistka) */ cov_ho_t = (uint32_t)get_ms_clock() | 1u; cov_ho_n++; }   /* 1x1: cerna
                                      * predana lvfix a1c (FX296: kryje do zivych snimku a1; pod ui_lock nekryje) — pojistka v cov_tick */
         else { if (cov_iso) bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); cov_stop(); pl_lv_reveal(); }
     }
@@ -2899,8 +2900,14 @@ static void pl_step(uint32_t now)
         if (pl_raw_after) { pl_raw_after = 0; pl_raw(1); } }   /* PX5: pojistka — nikdy nenechat zhasnuto */
     {   static uint32_t idle_t = 0; const int idle = xs_on && !pl_on && !pl_req && !pl_xm_active && !pl_xm_restore && pl_xm_state == 0;   /* PX2 pojistka = PC1 odkryti navratu */
         if (!idle) idle_t = 0; else if (!idle_t) idle_t = now | 1u;
-        const uint32_t settle = (lv && lv_dispsize == 1 && !fire_on()) ? 300u : 0u;   /* PC1 (user FX565: „3x3 … dole na chvili bily pruh“): 3x3 LV jeste 300 ms pod krytem */
-        if (xs_on && !pl_on && ((idle && (int32_t)(now - idle_t) >= (int32_t)settle) || (int32_t)(now - xs_t0) > 20000)) { idle_t = 0; xs_stop(1); } }   /* PX2: pojistky; FX278: se znamenkem (xs_start z jine ulohy) */
+        const uint32_t settle = (lv && lv_dispsize == 1 && !fire_on()) ? 300u : 0u;   /* PC1 (user FX565: „3x3 … dole na chvili bily pruh“): 3x3 aspon 300 ms pod krytem */
+        const int ready = idle && (int32_t)(now - idle_t) >= (int32_t)settle && img_ready(), cap = idle && (int32_t)(now - idle_t) > (lv_dispsize == 5 ? 3500 : 4000);   /* PC2: obraz pripraven / pojistka 4 s
+                                     * (1x1 3,5 s: a1 po navratu nabiha 1,65–2,68 s po konci navratu [M FX569]; bez nahledu Full a1 nenabehne ⇒ cerna lvfix a1c / 800 ms) */
+        if (xs_on && !pl_on && (ready || cap || (int32_t)(now - xs_t0) > 20000)) {
+            char t[120]; snprintf(t, sizeof(t), "PC2 odkryti navratu: %s | od konce navratu %d ms, rezim pripraven po %d ms, snimku %d | ds %d",
+                                  ready ? "obraz pripraven" : cap ? "POJISTKA 4 s" : "pojistka 20 s", idle_t ? (int)(now - idle_t) : -1,
+                                  (img_ok_t && idle_t) ? (int)(img_ok_t - idle_t) : -1, (int)img_n, (int)lv_dispsize); pl_wlog(t);
+            idle_t = 0; xs_stop(1); } }   /* PX2: pojistky; FX278: se znamenkem (xs_start z jine ulohy) */
     if (pl_ext() && !pl_hd_ok()) {   /* HDMI H1 (R10 A2): na externim vystupu nespoustet, bezici sezeni ukoncit; PH1: HDMI 1080 s pakou pl_hdmi smi */
         if (pl_on && !pl_quit) pl_quit = 1;
         if (pl_req && !pl_on) { pl_req = 0; snprintf(pl_stat, sizeof(pl_stat), "cancelled: HDMI (player is LCD only)"); }
@@ -3734,10 +3741,35 @@ static void ph_tick(void)   /* PH1: pasivni vzorek platna HDMI v sezeni (jen cte
     const uint32_t a = MEM(0xC0F04008u); const uint32_t c = a != ph_e0 ? 1u : 0u; ph_e0 = a; ph_tk++; ph_chg += c;
     if (pl_streaming && pl_revealed) { ph_tk_s++; ph_chg_s += c; }
 }
+/* PC2 (user FX569: „obraz se ukaze az cca 1 s po tom, co zmizi Loading — at Loading konci az bude obraz pripraven, dynamicky, vsude pri vstupu do LV“):
+ * odkryti NAVRATU az kdyz (a) rezim je pripraven — 1x3: FIRE zdravy (lf->healthy), 1x1: a1 zivy (lf->x5_geo ≠ 0 = a1 ON a ≥ 2 snimky), jinak (3x3 / nativ):
+ * LV bezi — a (b) ZOBRAZENY buffer je zivy: ≥ 3 zmeny otisku (64 necache vzorku jako lvfix LVG2, adresa z 0x24758 / 0x2475C) od chvile, kdy (a) plati.
+ * Pojistka 4 s od dokonceni navratu. Jen cteni; vzorkuje hlidac Loading (10 ms) i pl_tick (10×/s). */
+static uint32_t img_la = 0, img_lh = 0;
+static uint32_t img_disp(void) { const uint32_t p = MEM(0x24758u + (pl_ext() ? 4u : 0u)); return (p >= 0x1000u && p < 0x20000000u && !(p & 3u)) ? MEM(p + 4u) : 0u; }
+static int img_mode_ok(void)
+{
+    if (!lf || !lv || LV_PAUSED || !display_is_on() || gui_menu_shown()) return 0;
+    if (lf->fire_mode((uint32_t)shamem_read(0xC0F06804u))) return lf->healthy();   /* 1x3 FIRE */
+    if (lv_dispsize == 5) return lf->x5_geo(0, 0) != 0;   /* 1x1 (a1); jiny nahled nez Full ⇒ az pojistka */
+    return 1;
+}
+static void img_tick(uint32_t now)
+{
+    if (pl_shut || pl_pwr_ev || !xs_on || pl_on) { img_n = 0; img_ok_t = 0; return; }
+    if (!img_mode_ok()) { img_n = 0; img_ok_t = 0; img_la = 0; return; }
+    if (!img_ok_t) img_ok_t = now | 1u;
+    const uint32_t a = img_disp(); if (!a) return;
+    const volatile uint32_t *q = (const volatile uint32_t *)((a & 0x1FFFFFFFu) | 0x40000000u);
+    uint32_t h = 2166136261u; for (uint32_t i = 0; i < 64u; i++) h = (h ^ q[i * 977u]) * 16777619u;
+    if (img_la && (a != img_la || h != img_lh) && img_n < 1000u) img_n++;
+    img_la = a; img_lh = h;
+}
+static int img_ready(void) { return img_n >= 3u; }
 static void cov_tick(uint32_t now)   /* PC1 z rl_task (10×/s): izolaci drzet; 1x1 predani lvfix s pojistkou; kryt bez vlastnika nikdy nenechat */
 {
     if (pl_shut || pl_pwr_ev) return;
-    cov_keep();
+    cov_keep(); img_tick(now);   /* PC2 */
     if (cov_ho_t) {   /* lvfix a1c prevzal cernou (a1 jeste nezivy) ⇒ jeho; jinak po 800 ms odkryt sami */
         if (A1COVER()) { cov_ho_t = 0; cov_ho_lv++; }
         else if ((int32_t)(now - cov_ho_t) > 800) { cov_ho_t = 0; cov_ho_fb++; pl_lv_reveal(); }
