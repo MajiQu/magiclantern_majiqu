@@ -668,17 +668,24 @@ static volatile int cov_want = 0, cov_iso = 0, cov_rdw = 0;
 static volatile uint32_t cov_w = 0, cov_k = 0, cov_n = 0, cov_re = 0, cov_ho_t = 0, cov_ho_n = 0, cov_ho_lv = 0, cov_ho_fb = 0, cov_orph = 0;
 static int cov_fg(void) { return cov_iso ? CV_W : COLOR_WHITE; }
 static int cov_fg2(void) { return cov_iso ? CV_G : COLOR_GRAY(60); }
+/* FX568 [M user: „po kliknuti text bily, pak se v rychlosti vypne a zapne obrazovka a naskoci Loading fialovy + ML overlaye“; log: stin registru beze zmeny
+ * (Canon prepsal 0×), text ve druhem bufferu 0 px ⇒ H3 ❌]: PB6 Pause/Resume LV vypne a zapne displej a Canon pri zapnuti nahraje paletu ZE SVE TABULKY
+ * LCD_Palette[3c+2] (z ni bere i jadro bmp_on / palette_disable(0)) mimo stin, ktery hlidame ⇒ izolace pryc. Ted po dobu krytu izolovane hodnoty i v teto
+ * tabulce (jako pu_hb_pal pro PU_HB) ⇒ kazde znovunacteni nahraje cernou + nas text; originaly Canonu v cov_orig (zmeni-li Canon tabulku za krytu, cov_keep
+ * novou hodnotu prevezme jako original); na konci krytu tabulka i registry zpet. Barvy pevne 0xAAYYUUVV (FX566 [M]: paleta GUI 86 nema bilou na indexu 1). */
+static uint32_t cov_orig[256];   /* hodnoty Canonu pred izolaci (1 kB .bss) */
+static volatile uint32_t cov_tab = 0, cov_dsp = 0;   /* Canon zmenil svou tabulku za krytu (×), prechody displej/LV pauza za krytu (×) */
+static uint32_t cov_val(int c) { return c == CV_W ? 0x03EB0000u : c == CV_G ? 0x03930000u : 0x03000000u; }   /* bila Y 235, seda Y 147, kryci cerna (jako intro lvfix) */
 static void cov_pal(int iso)
 {
     if (((uint32_t)LCD_Palette[0] & 0xF0000000u) != 0xC0000000u) return;   /* tabulka Canonu (registr, -, hodnota) jeste neni (jako jadro bs_palette) */
-    /* FX566 [M]: Loading pri navratu FIALOVY, prepsani palety 0× ⇒ barvy z kopie Canonu nejsou vzdy bila/cerna (pri odchodu je jeste nahrana paleta dialogu GUI 86)
-     * ⇒ pevne hodnoty 0xAAYYUUVV (jako paleta intra lvfix pm_pal: 0x03000000 cerna, bila Y 235, seda Y 147). */
-    const uint32_t k = 0x03000000u, w = 0x03EB0000u, g = 0x03930000u;
     for (int c = 0; c < 0x100; c++) {
-        const uint32_t v = !iso ? (uint32_t)LCD_Palette[3 * c + 2] : c == CV_W ? w : c == CV_G ? g : k;
+        if (iso && !cov_iso) cov_orig[c] = (uint32_t)LCD_Palette[3 * c + 2];   /* prvni izolace: originaly Canonu */
+        const uint32_t v = iso ? cov_val(c) : cov_orig[c];
+        LCD_Palette[3 * c + 2] = (int)v;   /* i tabulka Canonu (znovunacteni po zapnuti displeje / bmp_on nahraje totez) */
         EngDrvOut(LCD_Palette[3 * c], v); EngDrvOut(LCD_Palette[3 * c + 0x300], v);
     }
-    cov_k = k; cov_w = w;
+    cov_k = cov_val(0); cov_w = cov_val(CV_W);
 }
 static int cov_can(void) { return !PH_HD() && !gui_menu_shown() && ((uint32_t)LCD_Palette[0] & 0xF0000000u) == 0xC0000000u; }
 static void cov_set(int iso) { if (iso == cov_iso) return; cov_pal(iso); cov_iso = iso; cov_rdw = 1; if (iso) cov_n++; }   /* zmena barev textu ⇒ cele prekreslit */
@@ -688,31 +695,19 @@ static void cov_keep(void)   /* z hlidace Loading (10 ms), pl_gui(1) a pl_tick (
     if (!cov_want || pl_shut || pl_pwr_ev) return;
     if (!cov_can()) { cov_set(0); return; }   /* ML menu / HDMI: paletu Canonu zpet (menu se musi videt) */
     if (!cov_iso) { cov_set(1); return; }
+    {   int chg = 0;   /* Canon zapsal do sve tabulky novou paletu (zmena GUI) ⇒ prevzit jako original, znovu izolovat */
+        for (int c = 0; c < 0x100; c++) { const uint32_t t = (uint32_t)LCD_Palette[3 * c + 2]; if (t != cov_val(c)) { cov_orig[c] = t; chg = 1; } }
+        if (chg) { cov_pal(1); cov_tab++; return; } }
+    {   static int ld = -1, lp = -1; const int d = display_is_on() ? 1 : 0, pz = LV_PAUSED ? 1 : 0;   /* zapnuti displeje / konec pauzy LV ⇒ hned znovu (Canon nacita paletu) */
+        if ((ld >= 0 && d != ld) || (lp >= 0 && pz != lp)) { cov_pal(1); cov_dsp++; }
+        ld = d; lp = pz; }
     const uint32_t v = (uint32_t)shamem_read(LCD_Palette[0]), vw = (uint32_t)shamem_read(LCD_Palette[3 * CV_W]);
     if ((v && v != cov_k) || (vw && vw != cov_w)) { cov_pal(1); cov_re++; }   /* prepsano (Canon / jadro bmp_on ⇒ palette_disable(0)); FX565 [M user: fialovy Loading + ML
                                                                               * overlaye pri navratu]: Canon index 0 = 0 ⇒ podle nej nepoznat, proto i nas CV_W (Canon 03604d61) */
 }
 static void cov_bmp_on(void) { bmp_on(); if (cov_iso) cov_pal(1); }   /* jadro bmp_on() vraci CELOU paletu Canonu (palette_disable(0)) ⇒ pod krytem hned znovu izolovat */
-/* PC1 (FX567 [M user: Loading pri navratu dal RUZOVY; paleta 0× prepsana, pevne barvy nepomohly]): Canon pri restartu LV flipne displej ⇄ offscreen [R + M CW1];
- * po flipu kreslime text do noveho real, ve druhem bufferu (= idle / Canon offscreen) zustane. Na konci krytu jsme cistili jen real ⇒ kdyz Canon flipne tesne po konci
- * (E1 bounce t=41313, kryt konec 41370, a1 az 43415 [M FX567]), ukaze se stary buffer s nasim textem uz v palete Canonu (0x1C = 03604d61 ruzova). Ted na konci krytu
- * nase indexy textu i ve druhem bufferu ⇒ cerna (okoli je nase cerna vypln). Jen LCD a znamy tvar (okno 720×480 v bitmape 960×540, &0xFFF == 0x100); pocet do PLWAIT. */
-static uint32_t cov_pg_n = 0, cov_pg_last = 0;
-static uint32_t cov_purge(uint8_t *p, uint8_t c)
-{
-    if (!p || ((uint32_t)p & 0xFFFu) != 0x100u) return 0;
-    uint8_t *const b = (uint8_t *)cw_vs((uint32_t)p); uint32_t n = 0;
-    for (uint32_t i = 0; i < 960u * 540u; i++) if ((b[i] & 0xFEu) == CV_W) { b[i] = c; n++; }   /* CV_W 0x1C, CV_G 0x1D */
-    return n;
-}
-static void cov_stop(void)   /* volajici uz nas text v real smazal (BMP EMPTY / cerna) */
-{
-    cov_want = 0;
-    if (pl_shut || pl_pwr_ev) return;
-    if (cov_iso && !PH_HD()) { const uint32_t n = cov_purge(bmp_vram_idle(), COLOR_BLACK); cov_pg_last = n; cov_pg_n++;
-        char t[96]; snprintf(t, sizeof(t), "PC1 konec krytu #%d: nas text ve druhem bufferu %d px ⇒ cerna", (int)cov_pg_n, (int)n); pl_wlog(t); }
-    cov_set(0);
-}
+/* (FX568: hypoteza H3 „text zustal ve druhem bufferu Canonu, flip ho ukaze“ ❌ [M: 0 px u vsech koncu krytu] ⇒ cisteni druheho bufferu odstraneno) */
+static void cov_stop(void) { cov_want = 0; if (!pl_shut && !pl_pwr_ev) cov_set(0); }   /* volajici uz nas text smazal (BMP EMPTY / cerna) */
 /* F1 (research_2026_11_09_creative86c P2): Loading driv kreslil do idle (= Canon offscreen) a kopiroval idle → real BEZ zamku WinSys ⇒ co Canon mezi nasim
  * fill a kopii slozil do offscreen (dialog 86 / pruhledna okna LV), kopie vynesla na displej. Ted primo do zobrazene BMP (real): cela cerna jen pri prvnim
  * kresleni a pri poskozeni (kontrolni body), podtitul jen svym pruhem, tecky jako driv ⇒ cerna pres cernou neblikne, Canon offscreen nepouzivame.
@@ -833,8 +828,8 @@ static void xs_stop(int reveal_lv)   /* reveal_lv = 1: zpet na zive LV (konec); 
 {
     if (!xs_on) return;
     xs_on = 0;
-    {   static char t[200]; snprintf(t, sizeof(t), "PH3 Loading \"%s\": %d ms, poskozeni %d, BMP vyp %d, hdmi_code %d, predano %d (F1 primo do real) | PC1 paleta %d, Canon prepsal %d x", xs_sub, (int)((uint32_t)get_ms_clock() - xs_t0),
-                              (int)xs_rd_n, (int)xs_bmpoff_n, hdmi_code, !reveal_lv, (int)cov_iso, (int)cov_re); pl_wlog(t); xs_rd_n = xs_bmpoff_n = 0; }
+    {   static char t[200]; snprintf(t, sizeof(t), "PH3 Loading \"%s\": %d ms, poskozeni %d, BMP vyp %d, hdmi_code %d, predano %d (F1 primo do real) | PC1 paleta %d, Canon prepsal %d x, tabulka %d x, displej %d x", xs_sub, (int)((uint32_t)get_ms_clock() - xs_t0),
+                              (int)xs_rd_n, (int)xs_bmpoff_n, hdmi_code, !reveal_lv, (int)cov_iso, (int)cov_re, (int)cov_tab, (int)cov_dsp); pl_wlog(t); xs_rd_n = xs_bmpoff_n = 0; }
     const uint32_t t0 = (uint32_t)get_ms_clock();   /* FX293 znacky: FX292 [M] pred proudem → xs stop 305–342 ms */
     for (int i = 0; i < 30 && xs_run; i++) msleep(5);
     const uint32_t t1 = (uint32_t)get_ms_clock();
@@ -1998,8 +1993,8 @@ static void pb2_dump(void)
     {   const uint32_t dpx = cw_px(MEM(0x32334u)), opx = cw_px(MEM(0x32338u)), re = (uint32_t)bmp_vram_real(), id = (uint32_t)bmp_vram_idle();   /* CW1: premisa ML idle = Canon offscreen */
         SP("CW1 konfig: dpx %x opx %x real %x idle %x | idle=opx %d real=dpx %d | gate %d | flipu %d, zmen real %d, gate 1>0 %d (vzorku %d, kumul.) | posl flip t=%d, pl_gui(1) t=%d | Loading poskozen po predani %d\n",
            (unsigned)dpx, (unsigned)opx, (unsigned)re, (unsigned)id, (cw_vs(id) & 0x3FFFFFFFu) == (opx & 0x3FFFFFFFu), (cw_vs(re) & 0x3FFFFFFFu) == (dpx & 0x3FFFFFFFu),   /* FX564 [M]: Canon uklada nekesovanou adresu (0x40000000) */ (int)MEM(0x32334u + 0x2Cu), (int)cw_flip, (int)cw_realch, (int)cw_g10, (int)cw_n, (int)cw_tflip, (int)cw_t1, (int)cw_dmg); }
-    SP("PC1 kryt (kumul.): izolaci palety %d, Canon prepsal %d x, ted %d | predano lvfix a1 %d (prevzal %d, pojistka 800 ms %d) | bez vlastnika %d\n",
-       (int)cov_n, (int)cov_re, (int)cov_iso, (int)cov_ho_n, (int)cov_ho_lv, (int)cov_ho_fb, (int)cov_orph);
+    SP("PC1 kryt (kumul.): izolaci palety %d, Canon prepsal %d x, Canon zmenil tabulku %d x, displej/pauza LV %d x, ted %d | predano lvfix a1 %d (prevzal %d, pojistka 800 ms %d) | bez vlastnika %d\n",
+       (int)cov_n, (int)cov_re, (int)cov_tab, (int)cov_dsp, (int)cov_iso, (int)cov_ho_n, (int)cov_ho_lv, (int)cov_ho_fb, (int)cov_orph);
     SP("CR86 lvplay otevreni gate (kumul.) xs/pl_gui0/navrat/quiet: %d %d %d %d | pri GUI 86: %d %d %d %d | posl t %d %d %d %d\n", (int)pl_fbo[0], (int)pl_fbo[1], (int)pl_fbo[2], (int)pl_fbo[3],
        (int)pl_fbo86[0], (int)pl_fbo86[1], (int)pl_fbo86[2], (int)pl_fbo86[3], (int)pl_fbo86_t[0], (int)pl_fbo86_t[1], (int)pl_fbo86_t[2], (int)pl_fbo86_t[3]);
     pb2_n = 0; pb2_last = 0; pb4c_n = pb4c_min = pb4c_max = 0;   /* T1: velikosti za klip */
