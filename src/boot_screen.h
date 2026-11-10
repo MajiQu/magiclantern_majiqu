@@ -7,7 +7,7 @@
  * konec boot_screen_end); kdyz ji zadny modul neprevezme, ukonci ji jadro samo. */
 
 #define BOOT_SCREEN_LD_Y 410   /* (drive „Loading...“ jadra; LOGO1 10.11.: jadro uz nekresli, lvfix ma ikonu nacitani dole uprostred) */
-#define BOOT_SCREEN_LOGO_Y 111 /* LOGO3 (user 10.11.): ikona −8 % (94×70, gen_ml_logo.py meritko 0.92), kresba y 113..178, 13 px nad titulem (191); LOGO1/2: 86 */
+#define BOOT_SCREEN_LOGO_Y 96  /* LOGO4 (user 10.11. „logo vic odsadit od textu“): kresba y 98..163, 28 px nad titulem (191; driv 13 px, LOGO3 111). Ikona −8 % (94×70, meritko 0.92); LOGO1/2: 86 */
 
 int  boot_screen_show(void);        /* jadro (ml_init): 1 = obrazovka zobrazena */
 int  boot_screen_active(void);
