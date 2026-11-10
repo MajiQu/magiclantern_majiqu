@@ -11457,8 +11457,59 @@ static volatile uint32_t e13_orig = 0, e13_saved = 0;   /* PLAY13 */
 #define E34_W1952 1   /* PLAY34 */
 #define E21_DS 1   /* PLAY21: 1 = rozbalovac 08060 (Canon RAW processing), 0 = UNPACK24 08070 */
 #define E23_FMT 0x20u   /* PLAY27: raw_twk.c MODE_14BIT=0x20 (ML raw buffer); 0x30 = vystup dekoderu lossless (agent 10c) */
+/* ── FX573 HWR (10.11.2026, memory research_2026_11_09_kodek_po_dekodu §5–6): prazdny 1. REC po prehravaci bez Pause/Resume (P/R).
+ * Vraceni po dekodu (dlv_r) a po sezeni e2 (e14_o, e21_o37274) bralo hodnoty ZE STINU; registry, ktere Canon v LV pres engio nepise
+ * (C0F085B0, C0F370A4), maji stin 0 ⇒ do HW sla 0 [K]. Paka lvfix_dlv_hw (lvtest PB6 A/B, paka lvplay_pb6 2): vracet HW hodnoty (MEM tesne pred
+ * dekodem / pred 1. snimkem e2) misto stinu. Diagnostika lvfix_hwr_diag (jen lvtest PB6 A/B): HWR1 = otisk HW sady hwr_r (A0 = pred 1. dekodem
+ * od startu, pred 1. dekodem sezeni, po sezeni = konec e2_finish, „ted“ = pri zapisu radku); RCS1 = citace bloku 0x4F320+4·k po 2 ms behem
+ * bounce (konec sezeni bez P/R) a P/R. MEM cteni: nikdy RABBIT C0F13 / JP57 C0E2 / JPCORE C0E0 (pravidlo 5); jen kdyz LV bezi a blok 2
+ * (trida 9 = PACK32) ma citac > 0 — test i cteni pod cli (vypnuty blok = riziko zamrzu jako FX71). Po vypinaci nic (pravidlo 1). */
+volatile int __attribute__((used, section(".data"))) lvfix_dlv_hw = 0;     /* paka: 0 = stin (dosud), 1 = HW */
+volatile int __attribute__((used, section(".data"))) lvfix_hwr_diag = 0;   /* HWR1 + RCS1 (lvtest PB6 A/B) */
+static const uint32_t hwr_r[] = {
+    0xC0F08090u, 0xC0F08094u, 0xC0F08264u, 0xC0F08268u, 0xC0F082BCu, 0xC0F085B0u,                         /* PACK32 (dekoder ff57c7c8) */
+    0xC0F08060u, 0xC0F08064u, 0xC0F08068u, 0xC0F08104u, 0xC0F08274u, 0xC0F08BA8u, 0xC0F08214u, 0xC0F08DB0u, 0xC0F08BF0u,   /* e2 PLAY21/PLAY9 */
+    0xC0F08070u, 0xC0F08074u, 0xC0F08078u, 0xC0F08BB8u, 0xC0F08BC0u, 0xC0F08260u, 0xC0F08580u, 0xC0F08654u, 0xC0F08DB8u,   /* UNPACK24 (a0) */
+    0xC0F37000u, 0xC0F37004u, 0xC0F37008u, 0xC0F37010u, 0xC0F37014u, 0xC0F3702Cu, 0xC0F37070u, 0xC0F37074u, 0xC0F37078u,
+    0xC0F3707Cu, 0xC0F370A4u, 0xC0F37270u, 0xC0F37274u,                                                    /* krizovy C0F37 (dekoder ff3d3ccc, e2) */
+    0xC0F05010u, 0xC0F05020u, 0xC0F05024u, 0xC0F050F4u, 0xC0F05200u, 0xC0F0521Cu };                       /* pripojeni EDMAC */
+#define HWR_N ((int)(sizeof(hwr_r) / sizeof(hwr_r[0])))
+static uint32_t hwr_a0[HWR_N], hwr_pre[HWR_N], hwr_post[HWR_N], hwr_now[HWR_N];
+static volatile uint32_t hwr_a0ok = 0, hwr_a0dec = 0, hwr_ndec = 0, hwr_sdec = 0, hwr_preok = 0, hwr_postok = 0, hwr_fail = 0, hwr_hwn = 0, hwr_shn = 0, hwr_ses = 0;
+static int hwr_safe(void) { return lv && !LV_PAUSED && !fx_pwr_ev && !ml_shutdown_requested && MEM(0x4F328u) > 0u; }   /* volat pod cli */
+static int hwr_read(const uint32_t *r, uint32_t *d, int n)   /* 1 = precteno z HW (MEM), 0 = nebezpecne ⇒ nic */
+{
+    const int o = cli(); const int ok = hwr_safe();
+    if (ok) for (int k = 0; k < n; k++) d[k] = MEM(r[k]);
+    sei(o); return ok;
+}
+static int hwr_take(uint32_t *d) { const int ok = hwr_read(hwr_r, d, HWR_N); if (!ok) hwr_fail++; return ok; }
+/* RCS1: citace bloku (RAM, cteni bezpecne kdykoli) po 2 ms, min za fazi (1 = bounce ve stream_end, 2 = P/R lvplay PB6); strop 3 s, po vypinaci stop */
+#define RCS_NB 16u
+static volatile uint32_t rcs_on = 0, rcs_ph = 0, rcs_i = 0, rcs_lim = 0, rcs_curz = 0, rcs_bad = 0;
+static uint32_t rcs_min[3][RCS_NB], rcs_runs[3], rcs_tk[3], rcs_z[3], rcs_zr[3], rcs_z0[3], rcs_z1[3];
+static void rcs_tick(int last_expiry, void *priv)
+{
+    if (!rcs_on || fx_pwr_ev || ml_shutdown_requested) { rcs_on = 0; return; }   /* pravidlo 1 */
+    const uint32_t p = rcs_ph, i = rcs_i++;
+    for (uint32_t k = 0; k < RCS_NB; k++) { const uint32_t v = MEM(0x4F320u + 4u * k); if (v < rcs_min[p][k]) rcs_min[p][k] = v; }
+    rcs_tk[p]++;
+    if (!MEM(0x4F328u)) { if (!rcs_curz) { rcs_curz = 1u; rcs_zr[p]++; rcs_z0[p] = i * 2u; } rcs_z[p]++; rcs_z1[p] = i * 2u; }
+    if (i + 1u >= rcs_lim) { rcs_on = 0; return; }
+    const uint32_t r = (uint32_t)SetHPTimerAfterNow(2000, rcs_tick, rcs_tick, 0);   /* 0x15 = cb uz probehla (reference HPTimer) — neopakovat */
+    if ((r & 1u) && r != 0x15u) { rcs_bad++; rcs_on = 0; }
+}
+static void rcs_arm(uint32_t ph, uint32_t ms)
+{
+    if (!lvfix_hwr_diag || rcs_on || fx_pwr_ev || ml_shutdown_requested || ph < 1u || ph > 2u) return;
+    if (!rcs_runs[ph]) for (uint32_t k = 0; k < RCS_NB; k++) rcs_min[ph][k] = 0xFFFFFFFFu;
+    rcs_runs[ph]++; rcs_ph = ph; rcs_i = 0; rcs_curz = 0; rcs_lim = (ms > 3000u ? 3000u : ms) / 2u; rcs_on = 1u;   /* stav PRED armovanim */
+    const uint32_t r = (uint32_t)SetHPTimerAfterNow(2000, rcs_tick, rcs_tick, 0);
+    if ((r & 1u) && r != 0x15u) { rcs_bad++; rcs_on = 0; }
+}
+int lvfix_rcs_arm(int ph, int ms) { rcs_arm((uint32_t)ph, (uint32_t)ms); return (int)rcs_on; }   /* export lvplay: faze 2 = P/R */
 static volatile uint32_t e21_o37274 = 0, e21_saved = 0;
-static const uint32_t e14_r[6] = { 0xC0F37000u, 0xC0F37004u, 0xC0F37008u, 0xC0F37010u, 0xC0F3702Cu, 0xC0F37074u }; static uint32_t e14_o[6];
+static const uint32_t e14_r[6] ={ 0xC0F37000u, 0xC0F37004u, 0xC0F37008u, 0xC0F37010u, 0xC0F3702Cu, 0xC0F37074u }; static uint32_t e14_o[6];
 static void e2_hookA(void)   /* engio: pred zapisem C0F380F0=0 (latch) */
 {
     if (e2_arm != 1u || !e6_first) return;   /* PLAY6: az po prvnim previnuti */
@@ -11498,7 +11549,7 @@ static void e2_hookA(void)   /* engio: pred zapisem C0F380F0=0 (latch) */
     W(0xC0F38894u, tb_94hi() | ((uint32_t)shamem_read(0xC0F38094u) & 0xFFFFu)); }
     }
     if (!e13_saved && ser_on && ser_base_ok) { for (int k = 0; k < 6; k++) e14_o[k] = ser_b14[k]; e13_orig = e14_o[3]; e13_saved = 1; }   /* SER1: baseline jen z T0 */
-    if (!e13_saved) { for (int k = 0; k < 6; k++) e14_o[k] = (uint32_t)shamem_read(e14_r[k]); e13_orig = e14_o[3]; e13_saved = 1; }
+    if (!e13_saved) { if (!(lvfix_dlv_hw && hwr_read(e14_r, e14_o, 6))) for (int k = 0; k < 6; k++) e14_o[k] = (uint32_t)shamem_read(e14_r[k]); e13_orig = e14_o[3]; e13_saved = 1; }   /* FX573: paka HW ⇒ MEM */
     W(0xC0F37000u, 0); W(0xC0F37004u, 0); W(0xC0F37008u, 0);                              /* PLAY14: sada ARM ff512f78 v Canon poradi */
     W(0xC0F37010u, (e14_o[3] & ~0x1C0u) | 0x80u);
     W(0xC0F3702Cu, (e14_o[4] & ~0x3Fu) | 1u);
@@ -11541,7 +11592,8 @@ static void e2_hookA(void)   /* engio: pred zapisem C0F380F0=0 (latch) */
     } else {
     if (a0_used) { W(0xC0F08BC0u, 0u); W(0xC0F08BB8u, 0u); W(0xC0F08074u, 0u); W(0xC0F05020u, 0u); }   /* A0: snimek A po B ⇒ LV hodnoty UNPACK24 + conn 0 (E0 [M] = 0) */
     {   /* PLAY21: cesta Canon „Zpracovani RAW“ (LVM01 3418 ms): rozbalovac 08060 na conn 1, 37270/37274, 37010 bit0 */
-        if (!e21_saved) { e21_o37274 = (ser_on && ser_base_ok) ? ser_b37274 : (uint32_t)shamem_read(0xC0F37274u); e21_saved = 1; }
+        if (!e21_saved) { static const uint32_t r74 = 0xC0F37274u; uint32_t v = 0;   /* FX573: paka HW ⇒ MEM */
+                          e21_o37274 = (ser_on && ser_base_ok) ? ser_b37274 : (lvfix_dlv_hw && hwr_read(&r74, &v, 1)) ? v : (uint32_t)shamem_read(0xC0F37274u); e21_saved = 1; }
         W(0xC0F37010u, ((e14_o[3] & ~0x1C0u) | 0x80u) | 1u);
         W(0xC0F37270u, 0x80000000u); W(0xC0F37274u, 2u);
         W(0xC0F08060u, 0x80000000u); W(0xC0F08064u, E23_FMT); W(0xC0F08068u, 0); W(0xC0F08104u, 0); W(0xC0F08274u, 0); W(0xC0F08BA8u, 1);   /* PLAY33: rezim pristupu p7=2 (Canon RawToSsraw: DM_EN 0, mode2 1) — agent 10d */
@@ -11926,6 +11978,7 @@ static void e2_finish(void)   /* konec testu (STOP list posledniho snimku; SER1:
             if (a0_b8w) { W(0xC0F08654u, a0_654); W(0xC0F08DB8u, a0_db8); W(0xC0F08580u, a0_580); a0_b8w = 0u; }   /* A0 B8: open bity na stin */
             if (e13_saved) { for (int k = 5; k >= 0; k--) W(e14_r[k], e14_o[k]); e13_saved = 0; }   /* PLAY14 zpet (opacne) */   /* PLAY9: zpet na LV (EEKO FUN_01e13acc) */
             e3_route = 0;
+            if (lvfix_hwr_diag) hwr_postok = (uint32_t)hwr_take(hwr_post);   /* FX573 HWR1: HW po sezeni (po nasem vraceni) */
         }
 }
 #undef W
@@ -12344,7 +12397,8 @@ static void ser_var_end(void)
     if (ps.on && cl && cl->release) cl->release();
     SER_PH("reinit LV + kontrola");
     const int nb = (ps.on && lvfix_nobnc) ? 1 : 0; lvfix_nobnc = 0; if (nb) fx298_nbn++;   /* FX298 D-SE: hned PB6 / restart PX6 ⇒ reinit tady zbytecny (BOD1 §4c: CBR odregistrovan, e2 stoji, RAW VYP) */
-    int b1 = nb ? 1 : ser_bounce(), h = ps.on ? (ck_fps10 = 0, ck_frozen = 0, ck_rows = 0, ck_p = 1, ck_ot = 0, 1) : ser_check();   /* PL7: prehravac bez 3,5 s kontroly (7/7 behu LV CISTE na 1. pokus) */
+    if (!nb && ps.on) rcs_arm(1u, 1500u);   /* FX573 RCS1 faze 1: citace bloku behem bounce (jen lvfix_hwr_diag) */
+    int b1 =nb ? 1 : ser_bounce(), h = ps.on ? (ck_fps10 = 0, ck_frozen = 0, ck_rows = 0, ck_p = 1, ck_ot = 0, 1) : ser_check();   /* PL7: prehravac bez 3,5 s kontroly (7/7 behu LV CISTE na 1. pokus) */
     SP("   po reinitu (%s): fps10 %d %s rows %d | p1/p2 %s | otisk rozdilu %d | conn1 mimo test 0E %d", nb ? "VYNECHAN FX298 - nasleduje PB6 / PX6" : b1 ? "ok" : "SELHAL", (int)ck_fps10, ck_frozen ? "STOJI" : "zive",
        (int)ck_rows, ck_p ? "OK" : "JINE", (int)ck_ot, (int)ser_conn1_bad);
     if (!h) {
@@ -14696,7 +14750,12 @@ static void dec_sup_build(uint32_t *d, uint32_t rom)
 static int ser_dec_live(uint8_t *src_unc, uint32_t sz, uint8_t *dst_unc, uint32_t W, uint32_t H, uint32_t pitch, uint32_t *tus)   /* dekod v zivem LV, 1 = OK */
 {
     static int built = 0; if (!built) { dec_sup_build(dec_sup_stop, 0xFF95C360u); dec_sup_build(dec_sup_start, 0xFF95C2F8u); built = 1; }
-    uint32_t sv[9]; for (int q = 0; q < 9; q++) sv[q] = (uint32_t)shamem_read(dlv_r[q]);
+    hwr_ndec++;
+    if (lvfix_hwr_diag) { if (!hwr_a0ok && hwr_take(hwr_a0)) { hwr_a0ok = 1; hwr_a0dec = hwr_ndec; } if (!hwr_sdec) hwr_preok = (uint32_t)hwr_take(hwr_pre); }   /* FX573 HWR1 */
+    hwr_sdec++;
+    uint32_t sv[9];   /* FX573: paka lvfix_dlv_hw ⇒ vratit HW hodnoty (MEM tesne pred dekodem), jinak stin (stin 085B0/370A4 = 0 ⇒ do HW 0) */
+    if (lvfix_dlv_hw && hwr_read(dlv_r, sv, 9)) hwr_hwn++;
+    else { for (int q = 0; q < 9; q++) sv[q] = (uint32_t)shamem_read(dlv_r[q]); if (lvfix_dlv_hw) hwr_shn++; }
     uint32_t bf0 = (uint32_t)shamem_read(0xC0F08BF0u);
     dec_ap_r[0] = 0xC0F08BF0u; dec_ap_v[0] = 0u; dec_ap_n = 1;
     dec_x5 = (pa_x5 || hg == &hg_x5 || lv_dispsize == 5) ? 1u : 0u;   /* PLAY1: v x5 jine STOP/START listy (x1 cesta beze zmeny: dec_x5 0) */
@@ -14709,6 +14768,33 @@ static int ser_dec_live(uint8_t *src_unc, uint32_t sz, uint8_t *dst_unc, uint32_
     dec_sup = 0; dec_x5 = 0;
     if (dr == 0 && dec_mask == 0u) return 1;
     return dr ? dr : -100;
+}
+static int hwr_ix(uint32_t r) { for (int k = 0; k < HWR_N; k++) if (hwr_r[k] == r) return k; return 0; }
+void lvfix_hwr_log(const char *tag)   /* FX573 export lvplay (konec sezeni, po PB6 / T-PB6): HWR1 + RCS1 do souhrnu sezeni; jen lvfix_hwr_diag */
+{
+    if (!lvfix_hwr_diag || fx_pwr_ev || ml_shutdown_requested || !sp_cl) return;
+    const int nok = hwr_take(hwr_now), a0 = (int)hwr_a0ok, pr = a0 && hwr_preok, po = a0 && hwr_postok, nw = a0 && nok;
+    int dpre = 0, dpo = 0, dnw = 0;
+    for (int k = 0; k < HWR_N; k++) { if (pr && hwr_pre[k] != hwr_a0[k]) dpre++; if (po && hwr_post[k] != hwr_a0[k]) dpo++; if (nw && hwr_now[k] != hwr_a0[k]) dnw++; }
+    const int i5 = hwr_ix(0xC0F085B0u), ia = hwr_ix(0xC0F370A4u);
+    hwr_ses++;
+    SP("HWR1 %s | sezeni %d | paka dlv_hw %d (z HW %d x, stin %d x) | dekodu od startu %d, A0 pri %d. | tohoto sezeni %d | cteni A0 %d pred %d po %d ted %d (nebezpecne %d x) | rozdil od A0: pred 1. dekodem %d, po sezeni %d, ted %d | 085B0 A0 %x pred %x po %x ted %x | 370A4 A0 %x pred %x po %x ted %x\n",
+       tag, (int)hwr_ses, lvfix_dlv_hw, (int)hwr_hwn, (int)hwr_shn, (int)hwr_ndec, (int)hwr_a0dec, (int)hwr_sdec, a0, pr, po, nw, (int)hwr_fail, dpre, dpo, dnw,
+       (unsigned)hwr_a0[i5], (unsigned)(pr ? hwr_pre[i5] : 0xEEEEu), (unsigned)(po ? hwr_post[i5] : 0xEEEEu), (unsigned)(nw ? hwr_now[i5] : 0xEEEEu),
+       (unsigned)hwr_a0[ia], (unsigned)(pr ? hwr_pre[ia] : 0xEEEEu), (unsigned)(po ? hwr_post[ia] : 0xEEEEu), (unsigned)(nw ? hwr_now[ia] : 0xEEEEu));
+    if (a0) {   /* registr:A0>pred>po>ted (EEEE = necteno); jen kde se kterykoli lisi od A0, max 24 */
+        int c = 0; SP("HWR1 rozdily reg:A0>pred>po>ted:");
+        for (int k = 0; k < HWR_N && c < 24; k++)
+            if ((pr && hwr_pre[k] != hwr_a0[k]) || (po && hwr_post[k] != hwr_a0[k]) || (nw && hwr_now[k] != hwr_a0[k])) {
+                SP(" %x:%x>%x>%x>%x", (unsigned)(hwr_r[k] & 0xFFFFFu), (unsigned)hwr_a0[k], (unsigned)(pr ? hwr_pre[k] : 0xEEEEu), (unsigned)(po ? hwr_post[k] : 0xEEEEu), (unsigned)(nw ? hwr_now[k] : 0xEEEEu)); c++; }
+        SP(c ? "\n" : " zadne\n");
+    }
+    for (uint32_t p = 1u; p <= 2u; p++) {   /* RCS1: kumulativne od startu (blok 2 = trida 9 PACK32; blok 4 = trida 5; 0 = EDMAC) */
+        SP("RCS1 %s: behu %d, tiku %d | blok2 = 0: %d tiku v %d behu (posledni beh %d..%d ms) | min blok 0..15:", p == 1u ? "bounce" : "P/R", (int)rcs_runs[p], (int)rcs_tk[p], (int)rcs_z[p], (int)rcs_zr[p], (int)rcs_z0[p], (int)rcs_z1[p]);
+        for (uint32_t k = 0; k < RCS_NB; k++) SP(" %d", rcs_runs[p] ? (int)rcs_min[p][k] : -1);
+        SP(" | chyba casovace %d\n", (int)rcs_bad);
+    }
+    hwr_sdec = 0; hwr_preok = 0; hwr_postok = 0;
 }
 static void ser_task(void *unused)
 {

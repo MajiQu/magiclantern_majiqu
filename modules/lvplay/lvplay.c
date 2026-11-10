@@ -2161,13 +2161,17 @@ static void pl_dec_loop(void)
 }
 /* ── sezeni: pamet, 1. klip, (1× od zapnuti) referencni dekod v pauze + kontrola umisteni, proud, uklid ── */
 /* T-PB6 (09.11.2026, memory research_2026_11_09_navrat_play): runtime paka (vychozi 1 = dnesek). 0 = konec sezeni BEZ PB6 Pause/Resume (LCD nezhasne):
- * 1x3 / nativ stream_end S bounce (nobnc 0), 1x1 a1 bezi dal. Jen pro mereni lvtest „PB6 A/B“ (prazdny 1. REC po prehravaci, FX72) — rozhodne navrh A / B. */
+ * 1x3 / nativ stream_end S bounce (nobnc 0), 1x1 a1 bezi dal. Jen pro mereni lvtest „PB6 A/B“ (prazdny 1. REC po prehravaci, FX72) — rozhodne navrh A / B.
+ * FX573 (10.11.): 2 = jako 0 (bez P/R), lvtest k tomu zapne lvfix_dlv_hw (lvfix vraci po dekodu HW hodnoty misto stinu) — memory research_2026_11_09_kodek_po_dekodu §5. */
 volatile int __attribute__((used, section(".data"))) lvplay_pb6 = 1;
+extern volatile int __attribute__((weak)) lvfix_dlv_hw;              /* lvfix FX573: paka vraceni z HW (nastavuje lvtest) — jen do logu */
+extern int __attribute__((weak)) lvfix_rcs_arm(int ph, int ms);      /* lvfix FX573 RCS1: citace bloku behem P/R (jen s lvfix_hwr_diag) */
+extern void __attribute__((weak)) lvfix_hwr_log(const char *tag);    /* lvfix FX573 HWR1 + RCS1 do souhrnu sezeni (jen s lvfix_hwr_diag) */
 static volatile uint32_t pb6x_n = 0;
 static int pl_nobnc_ok(void)   /* FX298 D-SE: po proudu hned PB6 (konec sezeni) nebo restart PX6 do jineho rezimu, ktery NENI 1x3 (relaunch do 1x3 bounce potrebuje, BOD1 §4d) */
 {
     if (pl_shut || RECORDING || !lv) return 0;   /* po vypinaci (pl_pwr_ev, deklarace nize) bounce odpadne taky — pravidlo 1 */
-    if (pl_relaunch < 0 || pl_relaunch >= ser_nmlv) return lvplay_pb6 ? 1 : 0;   /* konec ⇒ pl_lv_reset (PB6 = Pause/Resume); T-PB6 bez PB6 ⇒ bounce ve stream_end */
+    if (pl_relaunch < 0 || pl_relaunch >= ser_nmlv) return lvplay_pb6 == 1 ? 1 : 0;   /* konec ⇒ pl_lv_reset (PB6 = Pause/Resume); T-PB6 bez PB6 (0, 2) ⇒ bounce ve stream_end */
     int t;   /* cilova trida: 1 = 1x3, 2 = 3x3, 4 = 1x1 */
     if (pl_relaunch_gal) t = (gal_full && !gal_big) ? 2 : 1;
     else if (pl_rl_tgt) t = (pl_rl_tgt & 0xFF) == 4 ? 4 : (pl_rl_tgt & 0xFF) == 2 ? 2 : 1;
@@ -2585,8 +2589,9 @@ static void pl_task(void *unused)
     int relaunch = pl_relaunch; pl_relaunch = -1;
     if (relaunch >= 0 && relaunch < ser_nmlv) { pl_raw_carry = was_raw; if (was_raw && (pl_rl_tgt & 0xFF) == 4) SP("P5 restart do 1x1 (cil %x): RAW VYP pres prepnuti, ZAP az v 1x1 (pl_xm_task)\n", (unsigned)pl_rl_tgt); }   /* PX1: hned dalsi sezeni ⇒ RAW nechat vypnute; FX279: i pro cil 1x1 (FX278 RAW ON PRED prepnutim ❌ — PX6 bod 4 „RAW az v cilovem rezimu“) */
     else { relaunch = -1;
-        if (lvplay_pb6) pl_lv_reset();   /* PB6: pred RAW ON */
-        else { pb6x_n++; SP("T-PB6 konec sezeni BEZ Pause/Resume (paka lvplay_pb6 0, %d x): %s\n", (int)pb6x_n, lg->kind == LVM_X5 ? "1x1 a1 bezi dal" : "stream_end s bounce"); }
+        if (lvplay_pb6 == 1) pl_lv_reset();   /* PB6: pred RAW ON */
+        else { pb6x_n++; SP("T-PB6 konec sezeni BEZ Pause/Resume (paka lvplay_pb6 %d, lvfix_dlv_hw %d, %d x): %s\n", (int)lvplay_pb6, &lvfix_dlv_hw ? (int)lvfix_dlv_hw : -1, (int)pb6x_n, lg->kind == LVM_X5 ? "1x1 a1 bezi dal" : "stream_end s bounce"); }
+        if (&lvfix_hwr_log && !pl_shut && !pl_pwr_ev) lvfix_hwr_log(lvplay_pb6 == 1 ? "po P/R" : "bez P/R");   /* FX573: HW otisk + citace bloku (jen v lvtest PB6 A/B) */
         PL_TA("PB6");   /* FX291 znacka */
         if (pl_shut || pl_pwr_ev) { pl_on = 0; pl_set_lg(&lg_13); return; }   /* FX292: vypinac behem PB6 (az 8 s) ⇒ NIC (driv: !pl_shut ⇒ else ⇒ pl_raw(1), uklid FIO_RemoveFile, PLREST) */
         if (was_raw && pl_xm_active && !pl_shut && crop_mood_play(0x800) > 0) pl_raw_after = 1;   /* PX6: RAW az po navratu rezimu */
@@ -2668,6 +2673,7 @@ static void pl_lv_reset(void)
     if (was_on) xs_start("");   /* PC1 (user 09.11.: „navrat z PLAY do LV — displej cerny, klidne Loading“): kryt misto zhasnuti; odkryti az konec (pojistka PX2) */
     if (lg->kind == LVM_X5) { int st = lf->x5_attach(-1); SP("PLAY1 PB6: a1 zastaveno %d\n", st); }   /* PLAY1 */
     gui_uilock(UILOCK_EVERYTHING);
+    if (&lvfix_rcs_arm) lvfix_rcs_arm(2, 2500);   /* FX573 RCS1 faze 2: citace bloku po 2 ms behem P/R (jen s lvfix_hwr_diag, po vypinaci stop) */
     PauseLiveView();
     ResumeLiveView();
     gui_uilock(UILOCK_NONE);

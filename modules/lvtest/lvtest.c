@@ -207,13 +207,15 @@ static const tstep_t t2p_dg[] = { T2_DG2, T2_DG2, T2_DG2, T2_DG2, T2_DG2, T2_DG2
 /* T-PB6 (09.11.2026, memory research_2026_11_09_navrat_play/KOD.md §5; user: navrat z PLAY bez zhasnuti LCD, rychle a stabilne): plati i dnes „prazdny 1. REC
  * po prehravaci“ (FX72 09.10. ⇒ PB6 = Pause/Resume LV na konci KAZDEHO sezeni, Canon pri nem zhasne LCD)? Paka lvplay_pb6 0 = konec sezeni BEZ Pause/Resume
  * (1x3 / nativ: bounce ve stream_end, 1x1: a1 bezi dal). Rodina: rezim + LV, REC (zdroj klipu) + kontrola, pak prehrani nejnovejsiho + HNED REC 5 s + kontrola ze souboru
- * (PRAZDNY = vsechny VIDF stejne = F_SAMESZ). Bloky 0 1 0 1 (ABAB); Preview Full pro 1x1 nastavi krok 1x3 (T2v19b: nikdy v bezicim 1x1). Paka na konci / pri preruseni 1. */
+ * (PRAZDNY = vsechny VIDF stejne = F_SAMESZ). Bloky 0 1 0 1 (ABAB); Preview Full pro 1x1 nastavi krok 1x3 (T2v19b: nikdy v bezicim 1x1). Paka na konci / pri preruseni 1.
+ * FX573 (10.11., memory research_2026_11_09_kodek_po_dekodu §6): FX572 [M] paka 0 = PRAZDNY 6/6, 1 = PLNY 6/6 ⇒ ted bloky 2 1 2 1: paka 2 = bez P/R + lvfix vraci
+ * po dekodu HW hodnoty (lvfix_dlv_hw 1) misto stinu; blok 2 vzdy po startu nebo po P/R (cisty HW stav). Kazdy krok A_PB6 zapne pasivni HWR1/RCS1 (lvfix_hwr_diag). */
 #define T2_PB6(NM, W, L, PA, PC) \
     { NM ": PB6 " #L " + rezim + LV 8 s", { { A_PB6, L }, { A_MODE, W }, { A_LVMEAS, 8 }, { PA, PC } } }, \
     { NM ": PB6 " #L " REC 4 s + kontrola", { { A_REC, 4 }, { A_CHECK, 0 } } }, \
     { NM ": PB6 " #L " prehrani + hned REC 5 s + kontrola", { { A_PLAYNEW, 0 }, { A_REC, 5 }, { A_CHECK, 0 } } }
 #define T2_PB6SET(L) T2_PB6("1x3 5.7K 2.46", 1, L, A_PREV, 3), T2_PB6("3x3 1080p", 2, L, A_END, 0), T2_PB6("1x1 3.3K 16:9", W11(0), L, A_END, 0)   /* PA/PC = posledni akce kroku 1 (A_END = zadna) */
-static const tstep_t t2p_pb6[] = { T2_PB6SET(0), T2_PB6SET(1), T2_PB6SET(0), T2_PB6SET(1), T2_BACK };
+static const tstep_t t2p_pb6[] = { T2_PB6SET(2), T2_PB6SET(1), T2_PB6SET(2), T2_PB6SET(1), T2_BACK };   /* FX573: 2 1 2 1 (FX572: 0 1 0 1) */
 #define T2P_N 12
 static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] = {
     { "vse (STABLE)", t2_steps, (int)COUNT(t2_steps) }, { "jen 1x3", t2p_13, (int)COUNT(t2p_13) },
@@ -319,7 +321,9 @@ static int bd_user = -1;   /* T2v17: Bit depth usera pred testem (vrati se na ko
 static const char *const bd_nm[5] = { "14 b", "8 b", "9 b", "10 b", "12 b" };
 static void bits_restore(void) { if (bd_user >= 0 && &crop_mood_bitset) { crop_mood_bitset(bd_user); bd_user = -1; } }
 extern volatile int __attribute__((weak)) lvplay_pb6;   /* T-PB6: lvplay paka (1 = Pause/Resume na konci sezeni = vychozi) */
-static void pb6_restore(void) { if (&lvplay_pb6) lvplay_pb6 = 1; }
+extern volatile int __attribute__((weak)) lvfix_dlv_hw;     /* FX573: lvfix vraceni po dekodu z HW (1) misto stinu (0 = vychozi) */
+extern volatile int __attribute__((weak)) lvfix_hwr_diag;   /* FX573: lvfix HWR1 + RCS1 (0 = vychozi) */
+static void pb6_restore(void) { if (&lvplay_pb6) lvplay_pb6 = 1; if (&lvfix_dlv_hw) lvfix_dlv_hw = 0; if (&lvfix_hwr_diag) lvfix_hwr_diag = 0; }
 /* T2v11 OSD (user 24.10. „neukazuje se zluty stav kolik z kolika, kolikaty record to bude“; feedback_tester_stav_na_displeji): 2 radky nahore —
  * zlute krok N/M + REC k/n + cas, rezim + akce; po konci 60 s zelene HOTOVO / cervene STOP. Jen BMP (mereni LCD cte YUV), kresli se max 1×/s nebo pri zmene. */
 #define OSD_Y  40   /* jako X5 autotest lvfix */
@@ -693,7 +697,9 @@ static void act_run(uint32_t now)
         t2_prev = (int)a->c;
         if (!&crop_mood_prevset) { step_bad |= F_MODE; t0_log("   A_PREV: crop_rec bez crop_mood_prevset\n"); act_next(now); return; }
         crop_mood_prevset((int)a->c); t0_log("   Preview 3.3K/3K/2.8K/2.5K := %s\n", a->c == 2 ? "Half" : a->c == 3 ? "Full" : a->c == 4 ? "Centre" : "?"); act_next(now); return; }
-    if (a->a == A_PB6) { if (&lvplay_pb6) lvplay_pb6 = (int)a->c; t0_log("   T-PB6 paka lvplay_pb6 (Pause/Resume LV na konci sezeni prehravace) := %d%s\n", (int)a->c, &lvplay_pb6 ? "" : " (lvplay bez paky!)"); act_next(now); return; }
+    if (a->a == A_PB6) { if (&lvplay_pb6) lvplay_pb6 = (int)a->c; if (&lvfix_dlv_hw) lvfix_dlv_hw = a->c == 2; if (&lvfix_hwr_diag) lvfix_hwr_diag = 1;   /* FX573 */
+        t0_log("   T-PB6 paka lvplay_pb6 (Pause/Resume LV na konci sezeni prehravace) := %d%s | FX573 lvfix_dlv_hw %d hwr_diag %d\n", (int)a->c, &lvplay_pb6 ? "" : " (lvplay bez paky!)",
+               &lvfix_dlv_hw ? (int)lvfix_dlv_hw : -1, &lvfix_hwr_diag ? (int)lvfix_hwr_diag : -1); act_next(now); return; }
     if (a->a == A_LEVER) { if (&crop_lazy2) crop_lazy2 = (int)a->c; t0_log("   paka L4/L5 (zapis 0815C + zdvih cerne jen pri zmene) := %d%s\n", (int)a->c, &crop_lazy2 ? "" : " (crop_rec bez paky!)"); act_next(now); return; }   /* FX469 */
     if (a->a == A_BITS) {   /* T2v17: Bit depth jako menu; plati od dalsiho REC, cekani 3,5 s na prepocet LV (precedent Bit matrix PVM1) */
         if (!&crop_mood_bitset) { step_bad |= F_MODE; t0_log("   A_BITS: crop_rec bez crop_mood_bitset\n"); act_next(now); return; }
