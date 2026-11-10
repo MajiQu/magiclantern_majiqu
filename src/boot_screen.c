@@ -81,9 +81,9 @@ void boot_screen_led(int on) { bs_logo(1, on); }
 void boot_screen_title(void)
 {
     bs_logo(0, 1);
-    bs_center_bold(FONT(FONT_LARGE, COLOR_WHITE, COLOR_BLACK), 172, "Magic Lantern", COLOR_WHITE, 2);   /* LOGO2 (user 10.11.): blok o 37 px niz, bliz stredu */
-    bs_center(FONT(FONT_MED, COLOR_YELLOW, COLOR_BLACK), 219, "THE KING IS BACK");
-    bs_center(FONT(FONT_SMALL, COLOR_GRAY(60), COLOR_BLACK), 255, "v1.0 (5D3 1.2.3)");
+    bs_center_bold(FONT(FONT_LARGE, COLOR_WHITE, COLOR_BLACK), 191, "Magic Lantern", COLOR_WHITE, 2);   /* LOGO3 (user 10.11. „text pod logem vic na stred“): texty +19 px ⇒ stred bloku 191..~289 = y 240; LOGO2 172 */
+    bs_center(FONT(FONT_MED, COLOR_YELLOW, COLOR_BLACK), 238, "THE KING IS BACK");
+    bs_center(FONT(FONT_SMALL, COLOR_GRAY(60), COLOR_BLACK), 274, "v1.0 (5D3 1.2.3)");
 }
 
 int boot_screen_show(void)
