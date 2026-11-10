@@ -2385,6 +2385,12 @@ else
      * so undoing this hack is no longer needed */
 }
 
+static MENU_UPDATE_FUNC(one_more_hack_update)   /* HK1: na 5D3 nedostupne (viz hack_liveview_more) */
+{
+    if (!cam_5d3) return;
+    one_more_hack = 0; MENU_SET_VALUE("OFF");
+    MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Not available on 5D3 in this build (conflicts with the Crop mood preview).");
+}
 int is_more_hacks_selected()
 {
     return more_hacks == 0 ? 0 : 1;
@@ -2518,7 +2524,8 @@ void hack_liveview_more()
     }
     
 // Causes freeze on eosm
-    if (one_more_hack)
+    /* HK1 (10.11.2026): na 5D3 vypnuto — CartridgeCancel rusi LV zpracovani Canonu pod nahledem Crop mood (lvfix) a RAW z PACK32; nikdy netestovano */
+    if (one_more_hack && !cam_5d3)
     {
         void (*CartridgeCancel)() =
         cam_eos_m ? 0xffa7e7d8 :
@@ -4772,6 +4779,7 @@ static struct menu_entry raw_video_menu[] =
                     .priv = &one_more_hack,
                     .choices = CHOICES("OFF", "ON"),
                     .max = 1,
+                    .update = one_more_hack_update,   /* HK1 */
                     .help = "CartridgeCancel.",
                     .advanced = 1,
                 },
