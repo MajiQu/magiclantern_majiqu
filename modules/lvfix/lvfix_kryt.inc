@@ -40,7 +40,6 @@ static volatile uint32_t ky_rdy_t = 0, ky_ziv_t = 0, ky_ziv = 0, ky_la = 0, ky_l
 static volatile uint32_t ky_rd = 0, ky_tab = 0, ky_dsp = 0, ky_re = 0, ky_bmpon = 0, ky_keys = 0, ky_ep = 0, ky_yield = 0, ky_cfg = 0;
 static volatile uint32_t ky_n[KE_N], ky_cap[KE_N], ky_tmax[KE_N];
 static uint32_t ky_orig[256];   /* paleta Canonu pred izolaci (1 kB .bss) */
-static int ky_svt = 0;   /* nadpis krytu 1 = „Saving“, 0 = „Loading“; FX574 (user 10.11.): po REC jen „Saving“ (bez „Loading“ a bez maleho podtitulu) */
 int kryt_active(void) { return ky_st; }   /* export: kreslici ML / lvplay / lvtest (K3); v KR1 jen informace */
 
 static uint32_t ky_val(int c) { return c == KY_W ? 0x03EB0000u : c == KY_G ? 0x03930000u : 0x03000000u; }   /* 0xAAYYUUVV: bila Y 235, seda Y 147, kryci cerna (jako PC1) */
@@ -87,12 +86,13 @@ static int ky_bad(void)   /* flip (na displeji druhy buffer bez textu) nebo posk
 }
 static void ky_draw(int full, uint32_t now)   /* full 1 = cela cerna + podtitul, 0 = jen tecky; primo do zobrazene BMP */
 {
-    const int f1 = FONT(FONT_LARGE, ky_fg(0), COLOR_BLACK);
-    if (full) {
-        BMP_LOCK( bmp_draw_to_idle(0); bs_fill(COLOR_BLACK); )
+    if (full) {   /* LD2 (user 10.11.): uprostred mensi sedy text, co se deje; ikona nacitani dole uprostred */
+        static const char *const tx[KE_N] = { "Saving", "Starting live view", "Resuming live view" };
+        const int f2 = FONT(FONT_MED, ky_fg(1), COLOR_BLACK); const char *t = tx[ky_ke < KE_N ? ky_ke : 0];
+        BMP_LOCK( bmp_draw_to_idle(0); bs_fill(COLOR_BLACK); bmp_printf(f2, 360 - bmp_string_width(f2, t) / 2, LD_TXT_Y, "%s", t); )
         ky_real = (uint32_t)bmp_vram_real(); ky_rd++;
     }
-    BMP_LOCK( if (ky_svt) ld_dots(f1, LD_X(f1, "Saving"), 200, "Saving", now); else ld_spin(360, 216, ky_fg(0), ky_fg(1), now); )   /* LD2: misto „Loading“ ikona nacitani; LD_X chce literal */
+    BMP_LOCK( ld_spin(LD_SPIN_X, LD_SPIN_Y, ky_fg(0), ky_fg(1), now); )
     ky_ls = now;
 }
 static int ky_target(void)   /* cil = aplikovany rezim Crop mood (lvfix_tgt13 / x5_act), ne okamzity stav LV */
@@ -161,7 +161,6 @@ static void ky_begin(int ke, uint32_t now)
     ky_ke = ke; ky_t0 = ky_tp = now | 1u; ky_tok = 0; ky_ep++; ky_n[ke]++;
     ky_rdy_t = ky_ziv_t = ky_ziv = ky_la = ky_lh = ky_stab = ky_r6 = ky_ds = 0;
     ky_rd = ky_tab = ky_dsp = ky_re = ky_bmpon = ky_keys = 0; ky_drawn = 0; ky_tgt = ky_target();
-    ky_svt = ke == KE_REC;
     ky_hd = bs_hd(); ky_gd = 0;
     if (&kib_global_draw_lv) ky_gd = kib_global_draw_lv(0) & 1;   /* GD VYP (jako boot screen GDI1): overlaye ML nekresli pres kryt (na HDMI by byly videt) */
     canon_gui_disable_front_buffer(0); ky_fb = 1;   /* Canon nesklada GUI do BMP (jako PC1 / cm_ov) */

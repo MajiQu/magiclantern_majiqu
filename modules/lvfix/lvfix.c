@@ -10883,34 +10883,13 @@ static int intro_done(uint32_t now)
     return lvfix_out_lcd() != 0;
 }
 static void intro_center(int f, int y, const char *s) { bmp_printf(f, 360 - bmp_string_width(f, s) / 2, y, "%s", s); }
-/* LOGO1 (10.11.2026, user): na 1. strane intra (nazev vydani) ikona ML z logo.png bez textu, nad titulem; dioda blika jako REC (500 ms).
- * Izolovana paleta jadra (boot_screen.c bs_keep) ma COLOR_RED = kryci cerna ⇒ bs_red_pal vrati jen cervenou (po kazdem boot_screen_keep).
- * Mimo kontrolni body hlidace (x 360 y 40 / 440, y 240 x 100 / 620): ikona y 52..120. Spinner LD2 nad y 440 (stred 416, -21..+21). */
-#include "lvfix_logo.inc"
-#define ML_LOGO_X (360 - ML_LOGO_W / 2)
-#define ML_LOGO_Y 52
-#define BS_SPIN_Y 416
-static void ml_logo_draw(uint32_t now, int led_only)
-{
-    const int led = ((now / 500u) & 1u) ? COLOR_GRAY(60) : COLOR_RED;   /* zhasnuta dioda = seda */
-    for (int i = 0; i < ML_LOGO_N; i++) {
-        const uint8_t *r = ml_logo_rle[i];
-        if (r[3] == 2) bmp_fill(led, ML_LOGO_X + r[1], ML_LOGO_Y + r[0], r[2], 1);
-        else if (!led_only) bmp_fill(COLOR_WHITE, ML_LOGO_X + r[1], ML_LOGO_Y + r[0], r[2], 1);
-    }
-}
-static void bs_red_pal(void)
-{
-    if ((LCD_Palette[0] & 0xF0000000u) != 0xC0000000u) return;   /* tabulka Canonu jeste neni (jako bs_palette jadra) */
-    const uint32_t v = LCD_Palette[3 * COLOR_RED + 2];
-    if ((uint32_t)shamem_read(LCD_Palette[3 * COLOR_RED]) == v) return;
-    EngDrvOut(LCD_Palette[3 * COLOR_RED], v); EngDrvOut(LCD_Palette[3 * COLOR_RED + 0x300], v);
-}
+/* LOGO1 (10.11.2026, user): ikonu ML (puvodni barvy) kresli jadro v boot_screen_title (od startu); lvfix jen blika diodou (500 ms) na 1. strane intra.
+ * Weak: se starym jadrem bez boot_screen_led dioda neblika (modul se nacte). */
+extern void __attribute__((weak)) boot_screen_led(int on);
 static void bs_text(uint32_t now)
 {
     if (!intro_ph) {
-        boot_screen_title();   /* KIB: totez, co jadro nakreslilo od startu */
-        ml_logo_draw(now, 0);  /* LOGO1 */
+        boot_screen_title();   /* KIB: totez, co jadro nakreslilo od startu (LOGO1: vc. ikony ML) */
     } else {
         intro_center(FONT(FONT_LARGE, COLOR_WHITE, COLOR_BLACK), 50, "Special thanks");
         for (int i = 0; i < (int)COUNT(intro_names1); i++) intro_center(FONT(FONT_MED, COLOR_GRAY(80), COLOR_BLACK), 95 + 28 * i, intro_names1[i]);
@@ -10918,7 +10897,7 @@ static void bs_text(uint32_t now)
         intro_center(FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK), 318, "and the whole Magic Lantern community");
         intro_center(FONT(FONT_SMALL, COLOR_GRAY(60), COLOR_BLACK), 368, "by MajiQu & Claude Opus");   /* user 27.10.: autori buildu jako podpis pod podekovanim (ne na 1. strane) */
     }
-    ld_spin(360, BS_SPIN_Y, COLOR_WHITE, COLOR_GRAY(60), now);   /* LD2: misto „Loading“ (jadro ho kresli do prevzeti obrazovky lvfixem) */
+    ld_spin(LD_SPIN_X, LD_SPIN_Y, COLOR_WHITE, COLOR_GRAY(60), now);   /* LD2: ikona nacitani dole uprostred */
 }
 int bmp_is_on(void); uint8_t bmp_getpixel(int x, int y);
 /* PM1 (07.11.2026): alternativni 2. faze intra ve dny PM_MON/PM_DAY a PM_MON2/PM_DAY2 (RTC kamery) — obrazek 720x480 za koncem ELF tohoto modulu (Makefile pripoji lvfix_tab.bin;
@@ -11067,7 +11046,6 @@ static void bs_task(void *unused)   /* PL43: hlidac kazdych 25 ms — BMP vrstva
         if (gui_menu_shown()) { msleep(50); continue; }
         if (!bmp_is_on()) { be_add(8); bmp_on(); bs_bmpon_n++; }
         boot_screen_keep();   /* KIB: Canon prepsal paletu ⇒ znovu kryci cerna (citac boot_screen_reiso) */
-        if (!intro_ph) bs_red_pal();   /* LOGO1: dioda loga */
         int bad = 0; for (int k = 0; k < 8 && !bad; k++) if (bmp_getpixel(px[k][0], px[k][1]) != COLOR_BLACK) bad = 1;
         if (!bad && bs_hd() && (bmp_getpixel(-100, 240) != COLOR_BLACK || bmp_getpixel(820, 240) != COLOR_BLACK)) bad = 1;   /* HF3: HDMI zjisten pozdeji / okraje prepsane */
         {   static int pl = -1, pp = -1; int l = lv ? 1 : 0, ps = LV_PAUSED ? 1 : 0; if (l != pl) { be_add(l ? 9 : 10); pl = l; } if (ps != pp) { if (pp >= 0) be_add(ps ? 11 : 12); pp = ps; } }
@@ -11075,7 +11053,7 @@ static void bs_task(void *unused)   /* PL43: hlidac kazdych 25 ms — BMP vrstva
         if (!intro_ph && (int32_t)(now - intro_t0) >= INTRO_THANKS_MS) { intro_ph = 1; intro_t2 = now; lt = 0; BP_SNAP(0, intro_t0, now); if (pm_cand && lv && !fx_pwr_ev) pm_on = 1; }   /* INTRO: 2. faze ⇒ cele prekreslit */
         if (bad || !lt) { if (bad) be_add(7); BP_STEP(0, bs_draw(now)); lt = now; if (bad) bs_redraw_n++; }   /* PL48: jen kdyz je potreba (ne kazdych 500 ms) */
         else {   /* jen text (spinner) */
-            BP_STEP(1, ld_spin(360, BS_SPIN_Y, COLOR_WHITE, COLOR_GRAY(60), now); if (!intro_ph) ml_logo_draw(now, 1));   /* LD2 spinner + LOGO1 dioda */
+            BP_STEP(1, ld_spin(LD_SPIN_X, LD_SPIN_Y, COLOR_WHITE, COLOR_GRAY(60), now); if (!intro_ph && &boot_screen_led) boot_screen_led(!((now / 500u) & 1u)));   /* LD2 + LOGO1 dioda */
         }
         BP_STEP(2, msleep(25));
     }

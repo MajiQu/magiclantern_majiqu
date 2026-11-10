@@ -6,6 +6,7 @@
 #include "gui-common.h"
 #include "boot_screen.h"
 #include "propvalues.h"   /* KIB HF3: hdmi_code, ext_monitor_hdmi */
+#include "boot_logo.h"    /* LOGO1: ikona ML (tools/gen_ml_logo.py) */
 
 static volatile int bs_act = 0, bs_own = 0;
 volatile uint32_t boot_screen_t0 = 0, boot_screen_reiso = 0;
@@ -14,7 +15,7 @@ volatile uint32_t boot_screen_t0 = 0, boot_screen_reiso = 0;
  * ⇒ zivy obraz Canonu ani jeho pozdni ikony nejsou videt, at do BMP vrstvy kresli kdokoli. */
 static int bs_keep(int c)
 {
-    return c == COLOR_BLACK || c == COLOR_WHITE || c == COLOR_YELLOW || c == COLOR_GRAY(60) || c == COLOR_GRAY(80);
+    return c == COLOR_BLACK || c == COLOR_WHITE || c == COLOR_YELLOW || c == COLOR_GRAY(60) || c == COLOR_GRAY(80) || c == COLOR_RED;   /* LOGO1: + dioda loga */
 }
 
 static void bs_palette(int isolate)
@@ -63,8 +64,23 @@ static void bs_center_bold(int fnt, int y, const char *s, uint8_t fg, int b)
     }
 }
 
+/* LOGO1 (10.11.2026, user): ikona ML z logo.png (bez textu, puvodni barvy: bily okraj na cernem) nad titulem, od startu jadra;
+ * dioda (cervena / cerna = zhasnuta) — blikani ridi lvfix (boot_screen_led), dokud drzi obrazovku. Mimo kontrolni body hlidace lvfix (y 40 / 240 / 440). */
+static void bs_logo(int led_only, int led)
+{
+    const int x0 = 360 - ML_LOGO_W / 2;
+    for (int i = 0; i < ML_LOGO_N; i++)
+    {
+        const uint8_t *r = ml_logo_rle[i];
+        if (r[3] == 2) bmp_fill(led ? COLOR_RED : COLOR_BLACK, x0 + r[1], BOOT_SCREEN_LOGO_Y + r[0], r[2], 1);
+        else if (!led_only) bmp_fill(COLOR_WHITE, x0 + r[1], BOOT_SCREEN_LOGO_Y + r[0], r[2], 1);
+    }
+}
+void boot_screen_led(int on) { bs_logo(1, on); }
+
 void boot_screen_title(void)
 {
+    bs_logo(0, 1);
     bs_center_bold(FONT(FONT_LARGE, COLOR_WHITE, COLOR_BLACK), 135, "Magic Lantern", COLOR_WHITE, 2);
     bs_center(FONT(FONT_MED, COLOR_YELLOW, COLOR_BLACK), 182, "THE KING IS BACK");
     bs_center(FONT(FONT_SMALL, COLOR_GRAY(60), COLOR_BLACK), 218, "v1.0 (5D3 1.2.3)");
@@ -81,8 +97,7 @@ int boot_screen_show(void)
     BMP_LOCK(
         bmp_draw_to_idle(1);
         boot_screen_fill(COLOR_BLACK);   /* HF3 */
-        boot_screen_title();
-        bs_center(FONT(FONT_MED, COLOR_YELLOW, COLOR_BLACK), BOOT_SCREEN_LD_Y, "Loading...");
+        boot_screen_title();   /* LOGO1: bez „Loading...“ (ikonu nacitani kresli lvfix po prevzeti) */
         bmp_idle_copy(1, boot_screen_hdmi());   /* HF3: na HDMI cela BMP */
         bmp_draw_to_idle(0);
     )

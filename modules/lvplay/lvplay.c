@@ -730,8 +730,8 @@ static void xs_draw(int full, uint32_t now)
     int f2 = FONT(FONT_MED, cov_fg2(), COLOR_BLACK);   /* PC1: barvy krytu */
     if (full == 1) { BMP_LOCK( bmp_fill(COLOR_BLACK, 0, 0, 720, 480); ) xs_real = (uint32_t)bmp_vram_real(); }
     if (full) { char sb[64]; snprintf(sb, sizeof(sb), "%s", xs_sub);
-        BMP_LOCK( if (full == 2) bmp_fill(COLOR_BLACK, 0, 258, 720, fontspec_height(f2)); if (sb[0]) bmp_printf(f2, 360 - bmp_string_width(f2, sb) / 2, 258, "%s", sb); ) }
-    ld_spin(360, 216, cov_fg(), cov_fg2(), now);   /* LD2: misto „Loading“ */
+        BMP_LOCK( if (full == 2) bmp_fill(COLOR_BLACK, 0, LD_TXT_Y, 720, fontspec_height(f2)); if (sb[0]) bmp_printf(f2, 360 - bmp_string_width(f2, sb) / 2, LD_TXT_Y, "%s", sb); ) }   /* LD2: sedy text uprostred */
+    ld_spin(LD_SPIN_X, LD_SPIN_Y, cov_fg(), cov_fg2(), now);   /* LD2: ikona nacitani dole uprostred */
 }
 static void xs_task(void *unused)
 {
@@ -2612,7 +2612,7 @@ static void pl_task(void *unused)
     lf->session(0); pl_ph[0] = 0;
     pl_xs_style = 0;
     if (relaunch < 0 && pl_xm_active && !pl_shut && crop_mood_play(0x800) <= 0) { crop_mood_play(0); pl_xm_active = 0; pl_xm_dark = 0; }   /* PX5: puvodni rezim = ten, co bezi (3x3 ⇒ 3x3) ⇒ nic; PC1: kryt odkryje pojistka PX2 (xs_stop(1)) */
-    else if (relaunch < 0 && pl_xm_active && !pl_shut && !pl_xm_dark) { xs_start(""); pl_xm_dark = 1; }   /* PC1: navrat pod krytem (driv zhasnuty displej) */
+    else if (relaunch < 0 && pl_xm_active && !pl_shut && !pl_xm_dark) { xs_start("Returning to live view"); pl_xm_dark = 1; }   /* PC1: navrat pod krytem (driv zhasnuty displej) */
     if (relaunch >= 0) { pl_menu_sel = relaunch; pl_gal_start = pl_relaunch_gal; pl_req_key = 0; pl_xm_checked = 0; pl_req = 1; }   /* PX8: i do galerie */
     pl_relaunch_gal = 0;   /* PX1: pl_step prepne rezim a spusti (pl_req PRED pl_on = 0 ⇒ zadny navrat mezi tim) */
     if (lg->kind == LVM_X5) lf->x5_attach(0);   /* PLAY1: konec rezervace a1 (i po neuspesnem startu) */
@@ -2732,7 +2732,7 @@ static void pl_xm_task(void *unused)   /* PX1: prepnuti rezimu (blokuje ~1–4 s
 {
     int w = pl_xm_want, hz; uint32_t tp;
     if (pl_shut || pl_pwr_ev) { pl_xm_state = 0; return; }   /* FX292: po vypinaci NIC */
-    if (!w) { xs_start(""); pl_xm_dark = 1; }   /* navrat pod krytem PC1 (driv zhasnuty displej); kdyz uz kryt bezi (konec sezeni / PB6), jen podtitul */
+    if (!w) { xs_start("Returning to live view"); pl_xm_dark = 1; }   /* navrat pod krytem PC1 (driv zhasnuty displej); kdyz uz kryt bezi (konec sezeni / PB6), jen podtitul */
     const int to11 = (w & 0xFF) == 4 && pl_p5rw; int roff = 0;   /* FX279 */
     if (to11 && !pl_raw_carry) { uint32_t c = 0; for (int k = 0; k < 10; k++) { if (MEM(0xC0F04400u) & 1u) c++; msleep(10); }
         if (c) { pl_raw(0); roff = 1; pl_p5_roff++; pl_wlog("P5 RAW VYP pred prepnutim do 1x1"); } }
@@ -2967,7 +2967,7 @@ static void pl_step(uint32_t now)
         if (need && pl_xm_can(wm)) {
             pl_xm_169 = to169; pw_cov = 0;   /* KRYT2 P3: prepnuti rezimu ma vlastni Loading a 12 s (PLAY ho nerusi) */
             if (!pl_xm_active) pl_xm_orig = lv_mode_of(r6);
-            xs_start(pl_gal_start ? "" : pl_sw_text(wm));   /* PX2; P5: + „Switching to <preset> 1x1“; FX281 (user 20.10.): do galerie (1x3) jen „Loading“ bez textu prepnuti */
+            xs_start(pl_gal_start ? "Opening player" : pl_sw_text(wm));   /* PX2; P5: + „Switching to <preset> 1x1“; FX281 (user 20.10.): do galerie (1x3) jen „Loading“ bez textu prepnuti */
             pl_req_key = 0;   /* vyber uz je v pl_menu_sel; po prepnuti 1,5 s ustaleni */
             pl_xm_want = wm; pl_xm_state = 1; ok_since = 0;
             task_create("pl_xmode", 0x1a, 0x1000, pl_xm_task, 0); return; }
@@ -3255,9 +3255,8 @@ static void pl_draw(uint32_t now)
             return;
         }
         static uint32_t bf = 0; if (now - bf > 500u) { bf = now; bmp_fill(BG, 0, 0, 720, 480); }   /* PX4: bez prepnuti puvodni vzhled (user) */
-        const int ldf = FONT(FONT_LARGE, FG, BG), ldx = PH_HD() ? LD_X(ldf, "Loading") : 270;   /* FX525: na HDMI „Loading“ vystredeny, faze pod nim od tehoz okraje (LCD 270 beze zmeny) */
-        ld_spin(PH_HD() ? 360 : 300, 224, FG, DIM, now);   /* LD2: misto „Loading“ (LCD na miste textu, HDMI na stredu) */
-        if (pl_ph[0]) bmp_printf(FONT(FONT_SMALL, DIM, BG), ldx, 250, "%s", pl_pad(pl_ph, 30));   /* vyvoj: faze */
+        ld_spin(LD_SPIN_X, LD_SPIN_Y, FG, DIM, now);   /* LD2: ikona nacitani dole uprostred */
+        if (pl_ph[0]) { const int f2 = FONT(FONT_MED, DIM, BG); bmp_printf(f2, 360 - bmp_string_width(f2, pl_ph) / 2, LD_TXT_Y, "%s", pl_ph); }   /* LD2: faze sede uprostred */
         if (pl_msg_t) bmp_printf(FONT(FONT_MED, COLOR_YELLOW, BG), 20, 420, "%s", pl_pad(pl_msg, 44));
         return;
     }

@@ -4865,6 +4865,7 @@ static volatile int cm_ov_run = 0;
 static const char * cm_ov_title = "Crop mood";   /* PX1: prehravac ⇒ „MLV player“ */
 /* KIB HF2 (user 05.11. FX491: „overlaye nase urcite, napr. kdyz to vypisuje Applying“): na HDMI 1080 je BMP 960x540 ×2 ⇒ cerna plocha prekryvu
  * jen 720x480 = HDMI 240..1680 × 60..1020 a kolem probleskoval obraz ⇒ na HDMI cela BMP (texty uz vystredene: x 360, y 240 = stred BMP). LCD beze zmeny. */
+#include "../lvfix/ld_spin.h"   /* LD2: spolecna ikona nacitani (lvfix, lvplay) */
 static int cm_ov_hdmi(void) { return hdmi_code >= 5; }
 static uint32_t cm_ov_addr[4]; static int cm_ov_ret[4] = { -1, -1, -1, -1 };
 static void cm_ov_draw(int full)
@@ -4878,8 +4879,8 @@ static void cm_ov_draw(int full)
     else if (cm_play_ovr >= 4 || (!cm_play_ovr && cm_mode == 3)) snprintf(m1, sizeof(m1), "%s 1x1", CM_P11.name);
     else snprintf(m1, sizeof(m1), "%s 1x3", cm_p13[pi >= 0 ? pi : 0].name);   /* CM52 #19; 25c */
     const char * m = (CM_EFF == 2 && cm_play_ovr < 4) ? (cm_p33 == 1 && !cm_play_ovr ? "1080p 16:9 3x3" : "1080p 3:2 3x3") : (cm_play_ovr || cm_mode == 1 || cm_mode == 3) ? m1 : "OFF";   /* CM54: cm_mode 3 = 1x1 (cm_play_ovr 3 = prehravac 1x3 16:9) */
-    char t[24]; snprintf(t, sizeof(t), "Applying%s", dt[(get_ms_clock() / 350) & 3]);
-    int f1 = FONT(FONT_LARGE, COLOR_WHITE, COLOR_BLACK), f2 = FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK);
+    char t[48]; snprintf(t, sizeof(t), "%s %s", cm_ov_title[0] == 'M' ? "Switching to" : "Applying", m);   /* LD2 (user 10.11.): jeden sedy radek uprostred, co se deje */
+    int f2 = FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK); (void)dt;
     const int fit = cm_ov_hdmi() && kib_menu_hdmi_fit;   /* FX511: HDMI 1080 s MF1 ⇒ prekryv stejne jako ML menu x9/8 */
     if (full || fit)   /* FX511 (user 06.11. FX510: „text Applying 2x, jednou mensi a jednou vetsi“): na HDMI MF1 menu zvetsuje idle buffer x9/8, prekryv kopiroval 1:1
                         * a tecky psal primo ⇒ dve velikosti; ted na HDMI vzdy cele pres bmp_zoom_hdmi_fit (jedna velikost = jako ML menu) */
@@ -4887,9 +4888,8 @@ static void cm_ov_draw(int full)
         BMP_LOCK(
             bmp_draw_to_idle(1);
             if (cm_ov_hdmi()) bmp_fill(COLOR_BLACK, BMP_W_MINUS, BMP_H_MINUS, BMP_TOTAL_WIDTH, BMP_TOTAL_HEIGHT); else bmp_fill(COLOR_BLACK, 0, 0, 720, 480);   /* HF2 */
-            bmp_printf(f1, 360 - bmp_string_width(f1, cm_ov_title) / 2, 170, "%s", cm_ov_title);   /* PX1 */
-            bmp_printf(f1, 360 - bmp_string_width(f1, m) / 2, 215, "%s", m);
-            bmp_printf(f2, 360 - bmp_string_width(f2, "Applying...") / 2, 275, "%s", t);
+            bmp_printf(f2, 360 - bmp_string_width(f2, t) / 2, LD_TXT_Y, "%s", t);   /* LD2: driv titul + rezim velke, „Applying...“ male */
+            ld_spin(LD_SPIN_X, LD_SPIN_Y, COLOR_WHITE, COLOR_GRAY(60), get_ms_clock());
             if (fit) { bmp_zoom_hdmi_fit(bmp_vram_real(), bmp_vram_idle(), COLOR_BLACK); bmp_idle_copy(0, 1); }   /* FX511: x9/8 = HDMI 150..1770 x 0..1080, boky cerne.
                                        * FX525 (user FX524: „Applying jen u 3x3, bez textu Applying, sikma cara zleva“): uvnitr bmp_draw_to_idle(1) je bmp_vram() = IDLE
                                        * ⇒ FX511–524 zvetsoval idle sam do sebe (radky pod ~y 240 ctou uz prepsane radky: radek Applying zmizel, rezim rozmazany do sikmych
@@ -4899,7 +4899,7 @@ static void cm_ov_draw(int full)
             bmp_draw_to_idle(0);
         )
     }
-    else { int x = 360 - bmp_string_width(f2, "Applying...") / 2; bmp_fill(COLOR_BLACK, x, 275, bmp_string_width(f2, "Applying...") + 4, fontspec_height(f2)); bmp_printf(f2, x, 275, "%s", t); }   /* jen tecky */
+    else ld_spin(LD_SPIN_X, LD_SPIN_Y, COLOR_WHITE, COLOR_GRAY(60), get_ms_clock());   /* LD2: jen ikona */
 }
 /* CM35: user — obcas probleskne Canon dialog pod menu (zoom ho prekresli). Hlidac hustsi: 24 bodu (mrizka 6x4 mimo text)
  * a 10 ms misto 8 bodu / 25 ms (mereno: 0 prekresleni po teto uprave). */
@@ -4915,7 +4915,7 @@ static void cm_ov_task(void * unused)
                 if (!(y == 170 || y == 310) || x < 200 || x > 520)   /* stred = text */
                     if (bmp_getpixel(x, y) != COLOR_BLACK) bad = 1;
         if (bad || !drawn) cm_ov_draw(1);
-        else if (((get_ms_clock() / 150) & 1) == 0) cm_ov_draw(0);   /* tocitko ~3x/s staci */
+        else if (((get_ms_clock() / 50) & 1) == 0) cm_ov_draw(0);   /* LD2: ikona nacitani (krok 125 ms) */
         drawn = 1;
         msleep(10);
     }

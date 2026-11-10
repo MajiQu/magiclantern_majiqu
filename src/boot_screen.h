@@ -6,13 +6,15 @@
  * Vzor: EOS M slim boot_logo_show (paleta = kryci cerna krome barev obrazovky). Obrazovku prevezme lvfix (boot_screen_claim,
  * konec boot_screen_end); kdyz ji zadny modul neprevezme, ukonci ji jadro samo. */
 
-#define BOOT_SCREEN_LD_Y 410   /* „Loading...“ — stejne misto pouziva lvfix (spinner) */
+#define BOOT_SCREEN_LD_Y 410   /* (drive „Loading...“ jadra; LOGO1 10.11.: jadro uz nekresli, lvfix ma ikonu nacitani dole uprostred) */
+#define BOOT_SCREEN_LOGO_Y 52  /* LOGO1: ikona ML nad titulem (y 52..120) */
 
 int  boot_screen_show(void);        /* jadro (ml_init): 1 = obrazovka zobrazena */
 int  boot_screen_active(void);
 void boot_screen_claim(void);       /* modul prebira obrazovku a konec si ridi sam */
 int  boot_screen_claimed(void);
-void boot_screen_title(void);       /* nazev vydani + verze (jadro i 1. faze intra v lvfix) */
+void boot_screen_title(void);       /* ikona ML + nazev vydani + verze (jadro i 1. faze intra v lvfix) */
+void boot_screen_led(int on);       /* LOGO1: dioda ikony ML (1 cervena, 0 zhasnuta) — blikani z lvfix */
 void boot_screen_keep(void);        /* paleta znovu izolovat, kdyz ji Canon prepsal (z hlidace lvfix) */
 void boot_screen_end(void);         /* paleta zpet; BMP vrstvu a front buffer Canonu vraci volajici */
 void boot_screen_release(void);     /* konec bez modulu: BMP pruhledna, paleta, front buffer Canonu */
