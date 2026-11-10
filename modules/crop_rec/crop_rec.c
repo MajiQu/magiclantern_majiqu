@@ -4870,11 +4870,10 @@ static int cm_ov_hdmi(void) { return hdmi_code >= 5; }
 static uint32_t cm_ov_addr[4]; static int cm_ov_ret[4] = { -1, -1, -1, -1 };
 static void cm_ov_draw(int full)
 {
-    static const char * const dt[4] = { "", ".", "..", "..." };   /* PX5: nabihajici tecky misto |/-\ */
     /* LD3 (user 10.11.: „uzivatel nepotrebuje vedet, co a jak se meni“): obecny text — prehravac „Loading“, menu Crop mood „Applying settings“
      * (driv „Switching to / Applying <rezim>“, FX276 nazev rezimu). */
-    const char *t = cm_ov_title[0] == 'M' ? "Loading" : "Applying settings";
-    int f2 = FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK); (void)dt;
+    const char *t = cm_ov_title[0] == 'M' ? "Loading clip" : "Applying settings";
+    int f2 = FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK); const uint32_t now = get_ms_clock();   /* LD4: tecky (sdileny ld_text) */
     const int fit = cm_ov_hdmi() && kib_menu_hdmi_fit;   /* FX511: HDMI 1080 s MF1 ⇒ prekryv stejne jako ML menu x9/8 */
     if (full || fit)   /* FX511 (user 06.11. FX510: „text Applying 2x, jednou mensi a jednou vetsi“): na HDMI MF1 menu zvetsuje idle buffer x9/8, prekryv kopiroval 1:1
                         * a tecky psal primo ⇒ dve velikosti; ted na HDMI vzdy cele pres bmp_zoom_hdmi_fit (jedna velikost = jako ML menu) */
@@ -4882,8 +4881,8 @@ static void cm_ov_draw(int full)
         BMP_LOCK(
             bmp_draw_to_idle(1);
             if (cm_ov_hdmi()) bmp_fill(COLOR_BLACK, BMP_W_MINUS, BMP_H_MINUS, BMP_TOTAL_WIDTH, BMP_TOTAL_HEIGHT); else bmp_fill(COLOR_BLACK, 0, 0, 720, 480);   /* HF2 */
-            bmp_printf(f2, 360 - bmp_string_width(f2, t) / 2, LD_TXT_Y, "%s", t);   /* LD2: driv titul + rezim velke, „Applying...“ male */
-            ld_spin(LD_SPIN_X, LD_SPIN_Y, COLOR_GRAY(60), COLOR_GRAY(40), get_ms_clock());
+            ld_text(f2, 360, LD_TXT_Y, t, now, 1);   /* LD2: driv titul + rezim velke; LD4: + animovane tecky */
+            ld_spin(LD_SPIN_X, LD_SPIN_Y, COLOR_GRAY(60), COLOR_GRAY(40), now);
             if (fit) { bmp_zoom_hdmi_fit(bmp_vram_real(), bmp_vram_idle(), COLOR_BLACK); bmp_idle_copy(0, 1); }   /* FX511: x9/8 = HDMI 150..1770 x 0..1080, boky cerne.
                                        * FX525 (user FX524: „Applying jen u 3x3, bez textu Applying, sikma cara zleva“): uvnitr bmp_draw_to_idle(1) je bmp_vram() = IDLE
                                        * ⇒ FX511–524 zvetsoval idle sam do sebe (radky pod ~y 240 ctou uz prepsane radky: radek Applying zmizel, rezim rozmazany do sikmych
@@ -4893,7 +4892,7 @@ static void cm_ov_draw(int full)
             bmp_draw_to_idle(0);
         )
     }
-    else ld_spin(LD_SPIN_X, LD_SPIN_Y, COLOR_GRAY(60), COLOR_GRAY(40), get_ms_clock());   /* LD2: jen ikona */
+    else { ld_text(f2, 360, LD_TXT_Y, t, now, 0); ld_spin(LD_SPIN_X, LD_SPIN_Y, COLOR_GRAY(60), COLOR_GRAY(40), now); }   /* LD2: ikona; LD4: + tecky */
 }
 /* CM35: user — obcas probleskne Canon dialog pod menu (zoom ho prekresli). Hlidac hustsi: 24 bodu (mrizka 6x4 mimo text)
  * a 10 ms misto 8 bodu / 25 ms (mereno: 0 prekresleni po teto uprave). */

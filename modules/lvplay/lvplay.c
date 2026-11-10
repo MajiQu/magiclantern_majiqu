@@ -723,8 +723,10 @@ static void xs_draw(int full, uint32_t now)
 {
     int f2 = FONT(FONT_MED, cov_fg2(), COLOR_BLACK);   /* PC1: barvy krytu */
     if (full == 1) { BMP_LOCK( bmp_fill(COLOR_BLACK, 0, 0, 720, 480); ) xs_real = (uint32_t)bmp_vram_real(); }
-    if (full) { char sb[64]; snprintf(sb, sizeof(sb), "%s", xs_sub);
-        BMP_LOCK( if (full == 2) bmp_fill(COLOR_BLACK, 0, LD_TXT_Y, 720, fontspec_height(f2)); if (sb[0]) bmp_printf(f2, 360 - bmp_string_width(f2, sb) / 2, LD_TXT_Y, "%s", sb); ) }   /* LD2: sedy text uprostred */
+    {   char sb[64]; snprintf(sb, sizeof(sb), "%s", xs_sub); const int err = pl_msg_t && !strcmp(sb, pl_msg);   /* LD4: chybova hlaska bez tecek */
+        if (full == 2) BMP_LOCK( bmp_fill(COLOR_BLACK, 0, LD_TXT_Y, 720, fontspec_height(f2)); )
+        if (sb[0] && err) { if (full) BMP_LOCK( bmp_printf(f2, 360 - bmp_string_width(f2, sb) / 2, LD_TXT_Y, "%s", sb); ) }
+        else if (sb[0]) BMP_LOCK( ld_text(f2, 360, LD_TXT_Y, sb, now, full != 0); ) }   /* LD2: sedy text uprostred; LD4: + animovane tecky */
     ld_spin(LD_SPIN_X, LD_SPIN_Y, cov_fg2(), cov_iso ? CV_G : COLOR_GRAY(40), now);   /* LD2: ikona nacitani dole uprostred (seda) */
 }
 static void xs_task(void *unused)
@@ -930,18 +932,18 @@ static int pl_load(int c)
     if (pl_streaming && pl_p5_ok()) {   /* P5: 1x1 klip jineho presetu / 1x1 klip v 1x3 / 3x3 / 1x3 nebo 3x3 klip v 1x1 sezeni ⇒ konec sezeni, prepnout, znovu */
         const int t = pl_tgt_of(m), nt = pl_tgt_now((uint32_t)shamem_read(0xC0F06804u));
         if (t && t != nt && ((t & 0xFF) == 4 || lg->kind == LVM_X5) && pl_xm_can(t) && !pl_p5_again(t)) {
-            pl_relaunch = c; pl_rl_tgt = t; pl_p5_rel++; xs_start("Loading"); pl_quit = 1;   /* LD3: obecny text */   /* FX278: cil restartu */
+            pl_relaunch = c; pl_rl_tgt = t; pl_p5_rel++; xs_start("Loading clip"); pl_quit = 1;   /* LD3/LD4: obecny text */   /* FX278: cil restartu */
             SP("P5 KLIP %s %dx%d RAW %d ⇒ RESTART sezeni v cili %x (ted %x)\n", m->path, m->xr, m->yr, (int)pl_inf.rw, (unsigned)t, (unsigned)nt); pl_loading = 0; return 0; } }
     if (lg->kind != LVM_X5 && !pl_fmt_ok(m) && pl_streaming && pl_kind_of(m) && pl_kind_of(m) != lg->kind && pl_xm_can(pl_kind_of(m))) {   /* PX1: jiny rezim ⇒ konec sezeni, prepnout LV, znovu; PLAY1: z 1x1 ne */
-        pl_relaunch = c; xs_start("Loading"); pl_quit = 1; SP("PX1 KLIP %s typ %d ⇒ RESTART sezeni v jinem rezimu\n", m->path, pl_kind_of(m)); pl_loading = 0; return 0; }
+        pl_relaunch = c; xs_start("Loading clip"); pl_quit = 1; SP("PX1 KLIP %s typ %d ⇒ RESTART sezeni v jinem rezimu\n", m->path, pl_kind_of(m)); pl_loading = 0; return 0; }
     if (pl_fmt_ok(m) && pl_streaming && pl_kind_of(m) == LVM_13 && lg->kind == LVM_13 && pl_geo_of(m) != pl_geo_now() && pl_xm_can(pl_geo_of(m) == 3 ? 3 : 1)) {   /* PX8 (lg 1x3 ⇒ PLAY1 nedotceno) */
-        pl_relaunch = c; xs_start("Loading"); pl_quit = 1;
+        pl_relaunch = c; xs_start("Loading clip"); pl_quit = 1;
         SP("PX8 KLIP %s %dx%d trida %d, LV %d ⇒ RESTART sezeni s geometrii klipu\n", m->path, m->xr, m->yr, pl_geo_of(m), pl_geo_now()); pl_loading = 0; return 0; }
     if (pl_fmt_ok(m) && pl_streaming && lg->kind == LVM_NAT && pl_kind_of(m) == LVM_NAT && pl_c169() && !pl_c169_fit(m) && pl_xm_can(2)) {   /* C169: klip mimo pas orezu */
-        pl_relaunch = c; xs_start("Loading"); pl_quit = 1;
+        pl_relaunch = c; xs_start("Loading clip"); pl_quit = 1;
         SP("C169 KLIP %s %dx%d crop y %d mimo pas 3x3 16:9 ⇒ RESTART sezeni v nativu 3:2\n", m->path, m->xr, m->yr, (int)pl_inf.cy); pl_loading = 0; return 0; }
     if (pl_fmt_ok(m) && pl_streaming && lg->kind == LVM_NAT && pl_kind_of(m) == LVM_NAT && !pl_c169() && pl_c169_can() && pl_c169_fit(m) && pl_xm_can(2)) {   /* C169: klip 16:9 bez orezu */
-        pl_relaunch = c; xs_start("Loading"); pl_quit = 1;
+        pl_relaunch = c; xs_start("Loading clip"); pl_quit = 1;
         SP("C169 KLIP %s %dx%d crop y %d v pasu 3x3 16:9 ⇒ RESTART sezeni s orezem\n", m->path, m->xr, m->yr, (int)pl_inf.cy); pl_loading = 0; return 0; }
     if (!pl_fmt_ok(m)) { if (pl_fullres(m)) PL_MSG("%s: %dx%d full-res clip - no in-camera playback yet", pl_base(m->path), m->xr, m->yr);   /* OG3 */
         else if (lg->kind == LVM_X5) { if (pl_tall(m)) PL_MSG("%s: 1x3 clip - play it in 1x3 LiveView", pl_base(m->path));   /* PLAY1 */
@@ -2035,7 +2037,7 @@ static void pl_dec_loop(void)
             if (!pl_pause && !pl_loading && pv_n && pl_clip_req < 0) pl_play_ms += tn - tlast;
             tlast = tn; }
         au_tick();   /* AU1 */
-        if (pl_gal_relaunch_req) { pl_gal_relaunch_req = 0; pl_relaunch = pl_cur_clip; pl_relaunch_gal = 1; xs_start("Loading"); pl_quit = 1;   /* FX281 (user): galerie = jen „Loading“; LD3 */ SP("PX8 GALERIE ⇒ RESTART sezeni (%s)\n", gal_full && !gal_big ? "FX288 do 3x3" : "z 1x3 16:9 do 2.46"); }
+        if (pl_gal_relaunch_req) { pl_gal_relaunch_req = 0; pl_relaunch = pl_cur_clip; pl_relaunch_gal = 1; xs_start("Loading gallery"); pl_quit = 1;   /* FX281 (user): galerie = jen „Loading“; LD3 */ SP("PX8 GALERIE ⇒ RESTART sezeni (%s)\n", gal_full && !gal_big ? "FX288 do 3x3" : "z 1x3 16:9 do 2.46"); }
         if (pl_del_req >= 0 || pl_del_req == -2) {   /* PL17: smazat klip — zastavit ctecky, zavrit soubory, smazat, znovu seznam; PL73: −2 = vsechny oznacene */
             int c = pl_del_req; pl_del_req = -1;
             pl_hold = 1; pl_gen++;
@@ -2952,7 +2954,7 @@ static void pl_step(uint32_t now)
     if (!pl_ready()) { ok_since = 0; if (!gui_menu_shown()) snprintf(pl_stat, sizeof(pl_stat), "waiting: %s", pl_why);
         if (lv && !gui_menu_shown() && (!xs_on || pw_cov)) {   /* KRYT2 P3: cekani pod krytem (pod Loading prepnuti PX1 beze zmeny — ma vlastni 12 s) */
             char w[40]; int k = 0; while (pl_why[k] && k < 38 && !(pl_why[k] == ' ' && pl_why[k + 1] == '[')) { w[k] = pl_why[k]; k++; } w[k] = 0;   /* bez ladici casti „[6804 …]“ */
-            char sub[64]; snprintf(sub, sizeof(sub), "Please wait (PLAY = cancel)");   /* LD3: duvod w jen do logu */
+            char sub[64]; snprintf(sub, sizeof(sub), "Please wait");   /* LD3: duvod w jen do logu; LD4: s teckami (PLAY dal rusi) */
             if (!xs_on) { xs_start(sub); pw_cov = 1; pw_n++; { char t[96]; snprintf(t, sizeof(t), "KRYT2 P3 Waiting pod krytem (%d x): %s", (int)pw_n, w); pl_wlog(t); } }
             else if (strcmp(xs_sub, sub)) snprintf(xs_sub, sizeof(xs_sub), "%s", sub);
             if ((int32_t)(now - req_t) > 12000) { pl_req = 0; pw_cancel++; snprintf(pl_stat, sizeof(pl_stat), "cancelled: %s", pl_why); snprintf(pw_txt, sizeof(pw_txt), "%s", w); pw_msg = 1;
@@ -3222,9 +3224,9 @@ static void pl_draw(uint32_t now)
                           xs_draw(bad ? 1 : chg ? 2 : 0, now); if (bad) cw_dmg++; }
             return;
         }
-        static uint32_t bf = 0; if (now - bf > 500u) { bf = now; bmp_fill(BG, 0, 0, 720, 480); }   /* PX4: bez prepnuti puvodni vzhled (user) */
+        static uint32_t bf = 0; const int rf = now - bf > 500u; if (rf) { bf = now; bmp_fill(BG, 0, 0, 720, 480); }   /* PX4: bez prepnuti puvodni vzhled (user) */
         ld_spin(LD_SPIN_X, LD_SPIN_Y, COLOR_GRAY(60), COLOR_GRAY(40), now);   /* LD2: ikona nacitani dole uprostred (seda) */
-        { const int f2 = FONT(FONT_MED, DIM, BG); bmp_printf(f2, 360 - bmp_string_width(f2, "Opening player") / 2, LD_TXT_Y, "Opening player"); }   /* LD3: obecny text (faze jen do logu) */
+        ld_text(FONT(FONT_MED, DIM, BG), 360, LD_TXT_Y, "Opening player", now, rf);   /* LD3: obecny text (faze jen do logu); LD4: animovane tecky */
         if (pl_msg_t) bmp_printf(FONT(FONT_MED, COLOR_YELLOW, BG), 20, 420, "%s", pl_pad(pl_msg, 44));
         return;
     }

@@ -19,4 +19,19 @@ static inline void ld_spin(int cx, int cy, int c1, int c2, uint32_t now)
         for (int k = 0; k < 5; k++) bmp_fill(c, cx + o[i][0] - hw[k], cy + o[i][1] - 2 + k, 2 * hw[k] + 1, 1);
     }
 }
+/* LD4 (10.11.2026, user: „vsude ty tecky animovane, jak jsme meli predtim“): sedy text + nabihajici tecky (0–3, 1 krok / 400 ms podle casu).
+ * Zaklad ukotven tak, aby text vcetne „...“ byl na stredu (x = cx − sirka(text...) / 2) ⇒ pri pribyvani tecek se text nehybe.
+ * full 1: nakreslit text (po smazani podkladu); 0: jen pri zmene faze prekreslit oblast tecek. Tecky maze COLOR_BLACK (podklad krytu). */
+static inline void ld_text(int f, int cx, int y, const char *s, uint32_t now, int full)
+{
+    static int last = -1;
+    const int ph = (int)((now / 400u) & 3u);
+    if (!full && ph == last) return;
+    last = ph;
+    char b[72]; snprintf(b, sizeof(b), "%s...", s);
+    const int x = cx - bmp_string_width(f, b) / 2, xd = x + bmp_string_width(f, s);
+    if (full) bmp_printf(f, x, y, "%s", s);
+    bmp_fill(COLOR_BLACK, xd, y, bmp_string_width(f, "..."), fontspec_height(f));
+    if (ph) bmp_printf(f, xd, y, "%s", ph == 1 ? "." : ph == 2 ? ".." : "...");
+}
 #endif
