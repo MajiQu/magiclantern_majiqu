@@ -4871,15 +4871,9 @@ static uint32_t cm_ov_addr[4]; static int cm_ov_ret[4] = { -1, -1, -1, -1 };
 static void cm_ov_draw(int full)
 {
     static const char * const dt[4] = { "", ".", "..", "..." };   /* PX5: nabihajici tecky misto |/-\ */
-    /* FX276 (user 20.10.: „pri prepinani 1x3 → 1x1 3.5K vidim spatne popsane“ — 1x1 bylo natvrdo „3.3K 1x1“, prehravac 1x3 16:9 bral pomer z menu):
-     * cil = rezim, ktery se opravdu aplikuje — 1x1 nazev presetu (CM_P11, pri 1x1 override prehravace jeho preset), 1x3 podle cm_play_ovr / cm_ar, 3x3 jediny. */
-    int pi = cm_p13_idx(); char m1[24];
-    if (CM_OG) snprintf(m1, sizeof(m1), "%s %s", cm_ogt[CM_OG].name, CM_OG == 1 ? "1x1" : "1x3");   /* OG3 */
-    else if (cm_play_ovr == 1 || cm_play_ovr == 3) snprintf(m1, sizeof(m1), "%s 1x3", cm_p13[cm_p13_of(cm_play_ovr == 3 ? 3 : 0)].name);   /* prehravac vzdy 23.976 (crop_p25_req 0); 13X: radek podle pomeru (tabulka preusporadana) */
-    else if (cm_play_ovr >= 4 || (!cm_play_ovr && cm_mode == 3)) snprintf(m1, sizeof(m1), "%s 1x1", CM_P11.name);
-    else snprintf(m1, sizeof(m1), "%s 1x3", cm_p13[pi >= 0 ? pi : 0].name);   /* CM52 #19; 25c */
-    const char * m = (CM_EFF == 2 && cm_play_ovr < 4) ? (cm_p33 == 1 && !cm_play_ovr ? "1080p 16:9 3x3" : "1080p 3:2 3x3") : (cm_play_ovr || cm_mode == 1 || cm_mode == 3) ? m1 : "OFF";   /* CM54: cm_mode 3 = 1x1 (cm_play_ovr 3 = prehravac 1x3 16:9) */
-    char t[48]; snprintf(t, sizeof(t), "%s %s", cm_ov_title[0] == 'M' ? "Switching to" : "Applying", m);   /* LD2 (user 10.11.): jeden sedy radek uprostred, co se deje */
+    /* LD3 (user 10.11.: „uzivatel nepotrebuje vedet, co a jak se meni“): obecny text — prehravac „Loading“, menu Crop mood „Applying settings“
+     * (driv „Switching to / Applying <rezim>“, FX276 nazev rezimu). */
+    const char *t = cm_ov_title[0] == 'M' ? "Loading" : "Applying settings";
     int f2 = FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK); (void)dt;
     const int fit = cm_ov_hdmi() && kib_menu_hdmi_fit;   /* FX511: HDMI 1080 s MF1 ⇒ prekryv stejne jako ML menu x9/8 */
     if (full || fit)   /* FX511 (user 06.11. FX510: „text Applying 2x, jednou mensi a jednou vetsi“): na HDMI MF1 menu zvetsuje idle buffer x9/8, prekryv kopiroval 1:1

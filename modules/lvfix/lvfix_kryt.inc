@@ -87,7 +87,7 @@ static int ky_bad(void)   /* flip (na displeji druhy buffer bez textu) nebo posk
 static void ky_draw(int full, uint32_t now)   /* full 1 = cela cerna + podtitul, 0 = jen tecky; primo do zobrazene BMP */
 {
     if (full) {   /* LD2 (user 10.11.): uprostred mensi sedy text, co se deje; ikona nacitani dole uprostred */
-        static const char *const tx[KE_N] = { "Saving", "Starting live view", "Resuming live view" };
+        static const char *const tx[KE_N] = { "Saving", "Loading live view", "Loading live view" };   /* LD3 (user 10.11.): vstup do LV obecne */
         const int f2 = FONT(FONT_MED, ky_fg(1), COLOR_BLACK); const char *t = tx[ky_ke < KE_N ? ky_ke : 0];
         BMP_LOCK( bmp_draw_to_idle(0); bs_fill(COLOR_BLACK); bmp_printf(f2, 360 - bmp_string_width(f2, t) / 2, LD_TXT_Y, "%s", t); )
         ky_real = (uint32_t)bmp_vram_real(); ky_rd++;
