@@ -2162,19 +2162,15 @@ static void pl_dec_loop(void)
 /* ── sezeni: pamet, 1. klip, (1× od zapnuti) referencni dekod v pauze + kontrola umisteni, proud, uklid ── */
 /* T-PB6 (09.11.2026, memory research_2026_11_09_navrat_play): runtime paka (vychozi 1 = dnesek). 0 = konec sezeni BEZ PB6 Pause/Resume (LCD nezhasne):
  * 1x3 / nativ stream_end S bounce (nobnc 0), 1x1 a1 bezi dal. Jen pro mereni lvtest „PB6 A/B“ (prazdny 1. REC po prehravaci, FX72) — rozhodne navrh A / B.
- * FX574 (10.11., memory research_2026_11_10_trida5 §5): 3 = bez P/R, misto nej B4C (lvfix cyklus napajeni bloku 4 v bounce na konci sezeni, jen 1x3 / nativ —
- * 1x1 a1 bounce nema); 4 / 5 = bez P/R, lvtest k tomu nastavi lvfix_dlv_skip (po dekodu nevracet C0F085B0 / C0F370A4). FX573 paka 2 (vracet „z HW“) zrusena:
- * MMIO cteni C0F08/C0F37 je slepe. */
+ * FX575 (10.11., memory project_test_FX574_B4C_2026_11_10): 4 = bez P/R, lvtest k tomu nastavi lvfix_dlv_skip 0x10 (po dekodu nevracet C0F085B0 = orez RAW).
+ * (FX573 paka 2 „vracet z HW“ a FX574 paka 3 B4C / 5 zruseny: cteni slepe; B4C 1/3 zasek LV.) */
 volatile int __attribute__((used, section(".data"))) lvplay_pb6 = 1;
-extern volatile int __attribute__((weak)) lvfix_b4c_req;             /* lvfix FX574: 1 = B4C v bounce tohoto stream_end */
-extern volatile int __attribute__((weak)) lvfix_dlv_skip;            /* lvfix FX574: maska dlv_r bez vraceni (nastavuje lvtest) — jen do logu */
-extern int __attribute__((weak)) lvfix_rcs_arm(int ph, int ms);      /* lvfix RCS1: citace bloku (2 P/R, 3 prepnuti rezimu; jen s lvfix_rcs_diag) */
-extern void __attribute__((weak)) lvfix_pb6_log(const char *tag);    /* lvfix FX574: B4C1 + RCS1 do souhrnu sezeni (jen s lvfix_rcs_diag) */
+extern volatile int __attribute__((weak)) lvfix_dlv_skip;            /* lvfix FX575: maska dlv_r bez vraceni (nastavuje lvtest) — jen do logu */
 static volatile uint32_t pb6x_n = 0;
 static int pl_nobnc_ok(void)   /* FX298 D-SE: po proudu hned PB6 (konec sezeni) nebo restart PX6 do jineho rezimu, ktery NENI 1x3 (relaunch do 1x3 bounce potrebuje, BOD1 §4d) */
 {
     if (pl_shut || RECORDING || !lv) return 0;   /* po vypinaci (pl_pwr_ev, deklarace nize) bounce odpadne taky — pravidlo 1 */
-    if (pl_relaunch < 0 || pl_relaunch >= ser_nmlv) return lvplay_pb6 == 1 ? 1 : 0;   /* konec ⇒ pl_lv_reset (PB6 = Pause/Resume); T-PB6 bez PB6 (0, 3–5) ⇒ bounce ve stream_end */
+    if (pl_relaunch < 0 || pl_relaunch >= ser_nmlv) return lvplay_pb6 == 1 ? 1 : 0;   /* konec ⇒ pl_lv_reset (PB6 = Pause/Resume); T-PB6 bez PB6 (0, 4) ⇒ bounce ve stream_end */
     int t;   /* cilova trida: 1 = 1x3, 2 = 3x3, 4 = 1x1 */
     if (pl_relaunch_gal) t = (gal_full && !gal_big) ? 2 : 1;
     else if (pl_rl_tgt) t = (pl_rl_tgt & 0xFF) == 4 ? 4 : (pl_rl_tgt & 0xFF) == 2 ? 2 : 1;
@@ -2349,9 +2345,7 @@ static void pl_session(void)
             au_session_end();   /* AU1: pred stream_end (LV restart) */
             pl_push_end();      /* FX197 R2 */
             if (x5) { lf->x5_attach(0); msleep(100); pl_gui_release(); }   /* 100 ms: RD posledniho snimku ze slotu dobehne pred free */   /* PLAY1: zdroj a1 zpet zivy RAW (bez reinitu LV); GUI jako cl->release */
-            else { if (&lvfix_nobnc && pl_nobnc_ok()) { lvfix_nobnc = 1; spd_nobnc_n++; }
-                   if (&lvfix_b4c_req && lvplay_pb6 == 3 && (pl_relaunch < 0 || pl_relaunch >= ser_nmlv)) lvfix_b4c_req = 1;   /* FX574 B4C: konec sezeni (ne restart do jineho rezimu) */
-                   lf->stream_end(); }   /* FX298 D-SE */
+            else { if (&lvfix_nobnc && pl_nobnc_ok()) { lvfix_nobnc = 1; spd_nobnc_n++; } lf->stream_end(); }   /* FX298 D-SE */
             PL_TA("stream_end");   /* FX291 znacka */
         } else { if (x5) PL_MSG("1x1 preview stopped - try again"); au_session_end(); pl_push_end(); }
         uint32_t dt = (uint32_t)get_ms_clock() - pl_t_start; if (!dt) dt = 1;
@@ -2595,8 +2589,7 @@ static void pl_task(void *unused)
     if (relaunch >= 0 && relaunch < ser_nmlv) { pl_raw_carry = was_raw; if (was_raw && (pl_rl_tgt & 0xFF) == 4) SP("P5 restart do 1x1 (cil %x): RAW VYP pres prepnuti, ZAP az v 1x1 (pl_xm_task)\n", (unsigned)pl_rl_tgt); }   /* PX1: hned dalsi sezeni ⇒ RAW nechat vypnute; FX279: i pro cil 1x1 (FX278 RAW ON PRED prepnutim ❌ — PX6 bod 4 „RAW az v cilovem rezimu“) */
     else { relaunch = -1;
         if (lvplay_pb6 == 1) pl_lv_reset();   /* PB6: pred RAW ON */
-        else { pb6x_n++; SP("T-PB6 konec sezeni BEZ Pause/Resume (paka lvplay_pb6 %d, lvfix_dlv_skip %x, %d x): %s\n", (int)lvplay_pb6, &lvfix_dlv_skip ? (unsigned)lvfix_dlv_skip : 0xEEu, (int)pb6x_n, lg->kind == LVM_X5 ? "1x1 a1 bezi dal" : lvplay_pb6 == 3 ? "stream_end s bounce + B4C" : "stream_end s bounce"); }
-        if (&lvfix_pb6_log && !pl_shut && !pl_pwr_ev) lvfix_pb6_log(lvplay_pb6 == 1 ? "po P/R" : "bez P/R");   /* FX574: B4C + citace bloku (jen v lvtest PB6 A/B) */
+        else { pb6x_n++; SP("T-PB6 konec sezeni BEZ Pause/Resume (paka lvplay_pb6 %d, lvfix_dlv_skip %x, %d x): %s\n", (int)lvplay_pb6, &lvfix_dlv_skip ? (unsigned)lvfix_dlv_skip : 0xEEu, (int)pb6x_n, lg->kind == LVM_X5 ? "1x1 a1 bezi dal" : "stream_end s bounce"); }
         PL_TA("PB6");   /* FX291 znacka */
         if (pl_shut || pl_pwr_ev) { pl_on = 0; pl_set_lg(&lg_13); return; }   /* FX292: vypinac behem PB6 (az 8 s) ⇒ NIC (driv: !pl_shut ⇒ else ⇒ pl_raw(1), uklid FIO_RemoveFile, PLREST) */
         if (was_raw && pl_xm_active && !pl_shut && crop_mood_play(0x800) > 0) pl_raw_after = 1;   /* PX6: RAW az po navratu rezimu */
@@ -2678,7 +2671,6 @@ static void pl_lv_reset(void)
     if (was_on) xs_start("");   /* PC1 (user 09.11.: „navrat z PLAY do LV — displej cerny, klidne Loading“): kryt misto zhasnuti; odkryti az konec (pojistka PX2) */
     if (lg->kind == LVM_X5) { int st = lf->x5_attach(-1); SP("PLAY1 PB6: a1 zastaveno %d\n", st); }   /* PLAY1 */
     gui_uilock(UILOCK_EVERYTHING);
-    if (&lvfix_rcs_arm) lvfix_rcs_arm(2, 2500);   /* RCS1 faze 2: citace bloku po 2 ms behem P/R (jen s lvfix_rcs_diag, po vypinaci stop) */
     PauseLiveView();
     ResumeLiveView();
     gui_uilock(UILOCK_NONE);
@@ -2702,7 +2694,6 @@ static int pl_lv_goto(int w, uint32_t *tprep, int *health)   /* w: 1 = 1x3, 2 = 
 {
     uint32_t tp = (uint32_t)get_ms_clock(); int hz = -1, r;
     int to13 = 0;
-    if (&lvfix_rcs_arm) lvfix_rcs_arm(3, 3000);   /* FX574 RCS1 faze 3: citace bloku pri prepnuti rezimu (jen s lvfix_rcs_diag; user: autotesty prepinaji bez P/R) */
     const int f169 = w & 0x2000; w &= ~0x2000;   /* C169: 3x3 s orezem 16:9 — crop_rec cm_play_169 */
     if (crop_mood_play(w | 0x200 | f169) == 0) to13 = &crop_preset_index && crop_preset_index == 1;   /* 1) vyber */
     pl_lg_hivt = 0;   /* FX291 znacka: 1. hivt_ready v priprave (podklad pro hradlo pripravenosti, SYNTEZA bod 5) */
