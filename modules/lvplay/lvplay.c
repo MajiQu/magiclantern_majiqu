@@ -312,8 +312,8 @@ static int ph_sw(int f, const char *s) { const int w = bmp_string_width(f, s); r
 /* FX525 (user FX524: „pri zapinani play text pod neni vycentrovany … jeden vic vlevo a druhy vic vpravo“): ld_dots (lvfix_api.h) je inline PRED makry ph_*
  * ⇒ „Loading“ se kreslil v souradnicich BMP bez prepoctu, texty pod nim (a LD_X) s prepoctem ⇒ na HDMI posun proti sobe (PX4 podtitul o 30 px BMP vlevo,
  * xs_draw „Loading“ o sirku/8 vpravo). Ted pres ph_x / ph_y jako ostatni kresleni; LCD: ph_* = identita (beze zmeny). */
-static void ph_ld_dots(int f, int x, int y, const char *w, uint32_t now) { ld_dots(f, ph_x(x), ph_y(y), w, now); }
-#define ld_dots(f, x, y, w, now)      ph_ld_dots((f), (x), (y), (w), (now))
+static void ph_ld_spin(int cx, int cy, int c1, int c2, uint32_t now) { ld_spin(ph_x(cx), ph_y(cy), c1, c2, now); }   /* LD2: ikona nacitani (HDMI souradnice) */
+#define ld_spin(cx, cy, c1, c2, now)  ph_ld_spin((cx), (cy), (c1), (c2), (now))
 /* PH1 diagnostika (pasivni, jen cteni): zije plátno HDMI behem sezeni? = konec EDMAC0 (C0F04008) se meni (tentyz ukazatel jako lvfix HB1 hv2_live; mrtve plátno
  * FX498 [M] = 1 zmena / 74 tiku). Vzorek v pl_tick (10×/s) jen v sezeni na HDMI; do souhrnu sezeni pri konci. */
 static uint32_t ph_e0 = 0, ph_tk = 0, ph_chg = 0, ph_tk_s = 0, ph_chg_s = 0;   /* _s = jen pri zobrazovani proudu (pl_revealed) */
@@ -727,11 +727,11 @@ static int xs_bad(void)
 }
 static void xs_draw(int full, uint32_t now)
 {
-    int f1 = FONT(FONT_LARGE, cov_fg(), COLOR_BLACK), f2 = FONT(FONT_MED, cov_fg2(), COLOR_BLACK), x1 = LD_X(f1, "Loading");   /* PX5: tecky; PC1: barvy krytu */
+    int f2 = FONT(FONT_MED, cov_fg2(), COLOR_BLACK);   /* PC1: barvy krytu */
     if (full == 1) { BMP_LOCK( bmp_fill(COLOR_BLACK, 0, 0, 720, 480); ) xs_real = (uint32_t)bmp_vram_real(); }
     if (full) { char sb[64]; snprintf(sb, sizeof(sb), "%s", xs_sub);
         BMP_LOCK( if (full == 2) bmp_fill(COLOR_BLACK, 0, 258, 720, fontspec_height(f2)); if (sb[0]) bmp_printf(f2, 360 - bmp_string_width(f2, sb) / 2, 258, "%s", sb); ) }
-    ld_dots(f1, x1, 200, "Loading", now);
+    ld_spin(360, 216, cov_fg(), cov_fg2(), now);   /* LD2: misto „Loading“ */
 }
 static void xs_task(void *unused)
 {
@@ -3256,7 +3256,7 @@ static void pl_draw(uint32_t now)
         }
         static uint32_t bf = 0; if (now - bf > 500u) { bf = now; bmp_fill(BG, 0, 0, 720, 480); }   /* PX4: bez prepnuti puvodni vzhled (user) */
         const int ldf = FONT(FONT_LARGE, FG, BG), ldx = PH_HD() ? LD_X(ldf, "Loading") : 270;   /* FX525: na HDMI „Loading“ vystredeny, faze pod nim od tehoz okraje (LCD 270 beze zmeny) */
-        ld_dots(ldf, ldx, 210, "Loading", now);   /* PX5: tecky */
+        ld_spin(PH_HD() ? 360 : 300, 224, FG, DIM, now);   /* LD2: misto „Loading“ (LCD na miste textu, HDMI na stredu) */
         if (pl_ph[0]) bmp_printf(FONT(FONT_SMALL, DIM, BG), ldx, 250, "%s", pl_pad(pl_ph, 30));   /* vyvoj: faze */
         if (pl_msg_t) bmp_printf(FONT(FONT_MED, COLOR_YELLOW, BG), 20, 420, "%s", pl_pad(pl_msg, 44));
         return;

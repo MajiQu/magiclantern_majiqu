@@ -92,7 +92,7 @@ static void ky_draw(int full, uint32_t now)   /* full 1 = cela cerna + podtitul,
         BMP_LOCK( bmp_draw_to_idle(0); bs_fill(COLOR_BLACK); )
         ky_real = (uint32_t)bmp_vram_real(); ky_rd++;
     }
-    BMP_LOCK( if (ky_svt) ld_dots(f1, LD_X(f1, "Saving"), 200, "Saving", now); else ld_dots(f1, LD_X(f1, "Loading"), 200, "Loading", now); )   /* LD_X chce literal */
+    BMP_LOCK( if (ky_svt) ld_dots(f1, LD_X(f1, "Saving"), 200, "Saving", now); else ld_spin(360, 216, ky_fg(0), ky_fg(1), now); )   /* LD2: misto „Loading“ ikona nacitani; LD_X chce literal */
     ky_ls = now;
 }
 static int ky_target(void)   /* cil = aplikovany rezim Crop mood (lvfix_tgt13 / x5_act), ne okamzity stav LV */

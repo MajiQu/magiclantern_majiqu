@@ -161,5 +161,18 @@ static inline void ld_dots(int f, int x, int y, const char *w, uint32_t now)
     bmp_printf(f, x, y, "%s", t);
 }
 #define LD_X(f, w) (360 - (bmp_string_width((f), w "...")) / 2)
+/* LD2 (10.11.2026, user: „misto Loading animovana ikona nacitani, tecky ktere se dohaneji“): 12 tecek (r 3) na kruhu R 18 kolem (cx, cy),
+ * hlava + 1 barvou c1, dalsi 3 c2, zbytek cerna; 1 krok / 100 ms (otacka 1,2 s, podle casu ⇒ stejna rychlost pri kazde kadenci volani).
+ * Kazda tecka se pokazde prekresli svou barvou ⇒ bez mazani a blikani. Zabira cx ± 21, cy ± 21. */
+static inline void ld_spin(int cx, int cy, int c1, int c2, uint32_t now)
+{
+    static const int8_t o[12][2] = { { 0, -18 }, { 9, -16 }, { 16, -9 }, { 18, 0 }, { 16, 9 }, { 9, 16 }, { 0, 18 }, { -9, 16 }, { -16, 9 }, { -18, 0 }, { -16, -9 }, { -9, -16 } };
+    static const int8_t hw[7] = { 1, 2, 3, 3, 3, 2, 1 };   /* polosirky radku kruhu r 3 (dy -3..3) */
+    const int h = (int)((now / 100u) % 12u);
+    for (int i = 0; i < 12; i++) {
+        const int d = (h - i + 12) % 12, c = d < 2 ? c1 : d < 5 ? c2 : COLOR_BLACK;   /* d 0 = hlava, 1.. ocas */
+        for (int k = 0; k < 7; k++) bmp_fill(c, cx + o[i][0] - hw[k], cy + o[i][1] - 3 + k, 2 * hw[k] + 1, 1);
+    }
+}
 
 #endif
