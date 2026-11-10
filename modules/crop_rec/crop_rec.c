@@ -5105,7 +5105,7 @@ const char * crop_mood_13_name(int w, int h)   /* 25c (lvplay galerie, weak): jm
 int crop_mood_p11_eff(void) { return (is_5D3 && CM_11) ? cm_p11e() : -1; }   /* T2v10: efektivni preset 1x1 (config / prepis) bez ohledu na sadu nahledu — p11_now vraci jen sady prehravace (ne K9 1649, Fast, Centre) */
 int crop_mood_play(int mode)   /* PX2: | 0x100 = bez prekryvu (kresli volajici) */
 {
-    int quiet = (mode & 0x100) != 0, prep = (mode & 0x200) != 0, exitr = (mode & 0x400) != 0, query = (mode & 0x800) != 0, cfg = (mode & 0x1000) != 0, p169 = (mode & 0x2000) != 0, p11 = (mode >> 16) & 0xFF; mode &= 0xFF;   /* C169: 0x2000 = 3x3 s orezem 16:9 */   /* T2v9: 0x1000 = jako vyber v menu */
+    int quiet = (mode & 0x100) != 0, prep = (mode & 0x200) != 0, query = (mode & 0x800) != 0, cfg = (mode & 0x1000) != 0, p169 = (mode & 0x2000) != 0, p11 = (mode >> 16) & 0xFF; mode &= 0xFF;   /* C169: 0x2000 = 3x3 s orezem 16:9 */   /* T2v9: 0x1000 = jako vyber v menu */
     if (!is_5D3 || mode < 0 || mode > 4) return -1;   /* CM53: 3 = 1x3 16:9; P5: 4 = 1x1 preset p11 (bity 16..23) */
     if (mode == 4 && ((unsigned)p11 >= (unsigned)CM_P11_N || !cm_p11t[p11].x5w)) return -1;
     if (query) {   /* PX5: zmeni navrat k puvodnimu rezimu bezici LV? (bez zasahu do globalu — lvfix je cte 20×/s) */
@@ -5119,16 +5119,7 @@ int crop_mood_play(int mode)   /* PX2: | 0x100 = bez prekryvu (kresli volajici) 
         if (!r) r = cm_c169_lv >= 0 && cm_c169_cfg() != cm_c169_lv;   /* C169: navrat z nativu 3:2 (galerie / klip 3:2) do orezu 3x3 16:9 = restart */
         return r;
     }
-    if (exitr && !mode) {   /* PX5: navrat po prehravani = TATAZ cesta jako odchod z ML menu se zmenou (CM40): zhasnuty displej, plny
-                             * restart (Pause/Resume), rozsvitit az ciste LV. Cil 1x3 ⇒ lvfix nejdriv pripravit (PL82, >= 1,2 s). */
-        cm_play_ovr = 0; cm_play_169 = 0; cm_play_cfg = 0; cm_play_fr = -1; cm_sync(); cm_t2_mlv(0);   /* T2v16; HFR60; C169 */
-        if (!lv || RECORDING || gui_menu_shown() || !cm_change_pending()) { crop_lv_target = crop_preset_index; return 0; }
-        if (display_is_on()) display_off();
-        if (crop_preset_index == 1) msleep(1200);
-        cm_exit_ov = 0; cm_menu_applied = 0;
-        cm_lv_apply(0);                            /* display_off, Pause/Resume, +700 ms, display_on */
-        return 1;
-    }
+    /* 0x400 (PX5 navrat pres Pause/Resume, cm_lv_apply) pryc ve FX580 — nikdo nevolal (navrat = PX6 zoom bounce, konec sezeni bez P/R) */
     if (prep) {   /* PX3: jen vybrat rezim (lvfix se pripravi v zivem LV jako pri vyberu v menu, PL82), restart az dalsim volanim */
         if (!lv || RECORDING || gui_menu_shown()) return -1;
         lv_dirty = 0;                              /* zadny vlastni refresh z pollingu mezitim */
