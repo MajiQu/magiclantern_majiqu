@@ -41,6 +41,18 @@ static volatile uint32_t ky_rd = 0, ky_tab = 0, ky_dsp = 0, ky_re = 0, ky_bmpon 
 static volatile uint32_t ky_n[KE_N], ky_cap[KE_N], ky_tmax[KE_N];
 static uint32_t ky_orig[256];   /* paleta Canonu pred izolaci (1 kB .bss) */
 int kryt_active(void) { return ky_st; }   /* export: kreslici ML / lvplay / lvtest (K3); v KR1 jen informace */
+/* KL1 (10.11.2026, user: „pri kazdem nasem overlayi zamek, aby se nedalo ovladat a tim padem mene zabugovat“): klavesy spolknout za KAZDEHO krytu
+ * lvfix — KRYT2 (ky_st, beze zmeny), uvodni obrazovka (bs_active, strop 15 s) a cerny kryt 1x1 a1 (lvfix_a1cover, strop 5 s). Applying (crop_rec
+ * CM31) a Loading / Opening player (lvplay) zamykaji samy. Mimo zamek: uvolneni tlacitek (Canon jinak „drzi“ pulstisk), za REC nic (R0: zastaveni
+ * klipu nikdy neblokovat), ML menu (kryty pred nim ustupuji). Vypinac neni klavesa (gui-common.c ho pusti pred moduly). Kryty maji vlastni stropy
+ * ⇒ zamek nikdy natrvalo. Export pro lvplay: tapi idle (T2 ceka na odkryti — REC testu je klavesa, jinak by ji zamek spolkl). */
+static volatile uint32_t kl_eat[3];   /* spolknuto: KRYT2 / uvodni obrazovka / a1c */
+int kryt_keylock(void) { return ky_st ? 1 : (RECORDING || gui_menu_shown()) ? 0 : bs_active ? 2 : lvfix_a1cover ? 3 : 0; }   /* 0 = volno, jinak ktery kryt */
+static int kl_unpress(unsigned int k)
+{
+    return k == MODULE_KEY_UNPRESS_HALFSHUTTER || k == MODULE_KEY_UNPRESS_FULLSHUTTER || k == MODULE_KEY_UNPRESS_SET || k == MODULE_KEY_UNPRESS_UDLR
+        || k == MODULE_KEY_UNPRESS_FLASH_MOVIE || k == MODULE_KEY_UNPRESS_DP;
+}
 
 static uint32_t ky_val(int c) { return c == KY_W ? 0x03EB0000u : c == KY_G ? 0x03930000u : 0x03000000u; }   /* 0xAAYYUUVV: bila Y 235, seda Y 147, kryci cerna (jako PC1) */
 static int ky_tab_ok(void) { return ((uint32_t)LCD_Palette[0] & 0xF0000000u) == 0xC0000000u; }   /* tabulka Canonu (registr, -, hodnota) naplnena */
@@ -152,9 +164,9 @@ static void ky_log(const char *why, uint32_t now)   /* jen naformatovat (bez FIO
 {
     if (ky_ln) ky_llost++;
     char *b = ky_lb;
-    const int n = snprintf(b, sizeof(ky_lb), "t=%d KRYT2 ep %d %s: kryt %d ms (vlastnik hotov +%d ms) | cil %s pripraven %d ms, ziv %d ms | konec %s | 6804 %x ds %d | prekr %d paleta %d tab %d displej %d bmp_on %d | klaves %d | hdmi %d gd %d\n",
+    const int n = snprintf(b, sizeof(ky_lb), "t=%d KRYT2 ep %d %s: kryt %d ms (vlastnik hotov +%d ms) | cil %s pripraven %d ms, ziv %d ms | konec %s | 6804 %x ds %d | prekr %d paleta %d tab %d displej %d bmp_on %d | klaves %d (KL1 uvod %d a1c %d) | hdmi %d gd %d\n",
                            (int)now, (int)ky_ep, ky_ken[ky_ke], (int)(now - ky_t0), ky_tok ? (int)(ky_tok - ky_t0) : -1, ky_ktn[ky_tgt], ky_rdy_t ? (int)(ky_rdy_t - ky_t0) : -1,
-                           ky_ziv_t ? (int)(ky_ziv_t - ky_t0) : -1, why, (unsigned)ky_r6, (int)ky_ds, (int)ky_rd, (int)ky_re, (int)ky_tab, (int)ky_dsp, (int)ky_bmpon, (int)ky_keys, ky_hd, ky_gd);
+                           ky_ziv_t ? (int)(ky_ziv_t - ky_t0) : -1, why, (unsigned)ky_r6, (int)ky_ds, (int)ky_rd, (int)ky_re, (int)ky_tab, (int)ky_dsp, (int)ky_bmpon, (int)ky_keys, (int)kl_eat[1], (int)kl_eat[2], ky_hd, ky_gd);
     ky_ln = n > (int)sizeof(ky_lb) - 1 ? (int)sizeof(ky_lb) - 1 : n;
 }
 static void ky_begin(int ke, uint32_t now)
@@ -199,7 +211,7 @@ static void kryt_tick(uint32_t now)   /* rl_task, za guardem fx_pwr_ev (10×/s) 
     if (fx_pwr_ev || ml_shutdown_requested) return;   /* pravidlo 1: po vypinaci NIC (ani paleta, ani kresleni, ani log) */
     ky_flush();
     if (!ky_cfg && fio_ok()) { ky_cfg = 1;
-        char b[160]; const int n = snprintf(b, sizeof(b), "t=%d KRYT2 konfig (KR1): vstupy REC LV RESUME | tlacitka za krytu spolknuta | sem %x | strop 4 s (C11A 5 s, REC Saving + 4 s)\n",
+        char b[160]; const int n = snprintf(b, sizeof(b), "t=%d KRYT2 konfig (KR1): vstupy REC LV RESUME | tlacitka za krytu spolknuta (KL1: i uvodni obrazovka + a1c; lvplay Loading + priprava sezeni) | sem %x | strop 4 s (C11A 5 s, REC Saving + 4 s)\n",
                                             (int)now, (unsigned)(uint32_t)ky_sem);
         FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, b, (size_t)n); FIO_CloseFile(f); } }
     static int lv_prev = -1, pz_prev = -1;

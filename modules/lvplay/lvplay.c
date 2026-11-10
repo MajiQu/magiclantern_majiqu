@@ -215,7 +215,7 @@ static void pl_stall_check(uint32_t now);   /* PS1: definice u klaves */
  *           INFO = OSD · Q = rychlost · RATE = smycka · MENU / PLAY / kos = konec (zpet do LV). Kolecka (jen rezim M): horni = klip, zadni = +-5 s.
  * Log: ML/LOGS/PnnSUM.TXT (1 soubor na sezeni, zapis az na konci). */
 extern int show_cpu_usage_flag;
-static uint32_t pl_tq0 = 0;
+static uint32_t pl_tq0 = 0; static volatile uint32_t pl_kl_n = 0;   /* KL1: klaves spolknuto pod krytem v sezeni */
 static volatile uint32_t pl_keys[16], pl_nkeys = 0;
 static volatile int pl_keys_free = 0;
 static volatile uint32_t pl_rawk[16], pl_nrawk = 0; static int pl_keypress_raw_n = 0;   /* AU3: surove BGMT kody (hlidac) */
@@ -490,6 +490,7 @@ static int pl_scan_f(const char *path, uint32_t fsize, int fid)
     return (int)(pv_n - n0);
 }
 /* ── hlavicky MLV: MLVI RAWI EXPO LENS RTCI WBAL (do prvniho VIDF) ── */
+static uint32_t pl_push_of(uint32_t black, uint32_t white);   /* BPP1 (nize) */
 static int pl_head(ser_mlv_t *m)
 {
     memset(&pl_inf, 0, sizeof(pl_inf)); pl_inf.fpsn = 24000; pl_inf.fpsd = 1001; au_fmt = au_ch = au_rate = au_bits = 0;
@@ -526,7 +527,8 @@ static int pl_head(ser_mlv_t *m)
         SP("HLAVICKA %s: 1. VIDF %s (bloku za 8 kB %d, @%x, crop %d,%d)\n", m->path, pl_inf.v0sz ? "nalezen" : "NENALEZEN", n, (unsigned)fo, pl_inf.cx, pl_inf.cy);
     }
     m->vcls = pl_inf.vcls;
-    m->inf_nfr = pl_inf.nfr; m->inf_fps1k = pl_inf.fpsd ? (uint32_t)((uint64_t)pl_inf.fpsn * 1000u / pl_inf.fpsd) : 0u; m->inf_bpp = (uint8_t)pl_inf.bpp;   /* FX288: info pro dolni listu galerie */
+    m->inf_nfr = pl_inf.nfr; m->inf_fps1k = pl_inf.fpsd ? (uint32_t)((uint64_t)pl_inf.fpsn * 1000u / pl_inf.fpsd) : 0u; m->inf_bpp = (uint8_t)(pl_inf.bpp == 14u ? 14u - pl_push_of(pl_inf.black, pl_inf.white) : pl_inf.bpp);   /* FX288: info pro galerii; BD1: SKUTECNE bity
+                                     * (crop_rec Bit depth / lossless 12–8 b = RAWI 14 + nizsi white: 8 b 2250 ⇒ 14 − 6) */
     m->inf_y = pl_inf.y; m->inf_mo = (uint8_t)pl_inf.mo; m->inf_d = (uint8_t)pl_inf.d; m->inf_h = (uint8_t)pl_inf.h; m->inf_mi = (uint8_t)pl_inf.mi; m->inf_ok = 1;
     return 1;
 }
@@ -686,7 +688,7 @@ static void cov_pal(int iso)
 static int cov_can(void) { return !PH_HD() && !gui_menu_shown() && ((uint32_t)LCD_Palette[0] & 0xF0000000u) == 0xC0000000u; }
 static void cov_set(int iso) { if (iso == cov_iso) return; cov_pal(iso); cov_iso = iso; cov_rdw = 1; if (iso) cov_n++; }   /* zmena barev textu ⇒ cele prekreslit */
 extern void kryt_yield(void) __attribute__((weak));   /* KRYT2 (lvfix): sluzba krytu vrati paletu Canonu a ustoupi */
-extern int kryt_active(void) __attribute__((weak));   /* KRYT2 (lvfix): epizoda krytu bezi */
+extern int kryt_keylock(void) __attribute__((weak));   /* KRYT2 + KL1 (lvfix): kryt lvfix bezi a polyka klavesy (KRYT2 / uvodni obrazovka / a1c) */
 extern int kryt_a1_tgt(void) __attribute__((weak));   /* KRYT2 (lvfix): cil = 1x1 s a1 (ne Centre) */
 static void cov_begin(void) { if (pl_shut || pl_pwr_ev) return; if (&kryt_yield) kryt_yield(); cov_want = 1; if (cov_can()) cov_set(1); }   /* KRYT2: ustup PRED ulozenim originalu (jinak cerne „originaly“) */
 static void cov_keep(void)   /* z hlidace Loading (10 ms), pl_gui(1) a pl_tick (10×/s); jen cteni stinu registru + pripadne znovu izolovat */
@@ -1426,6 +1428,7 @@ static int gal_thm_load(ser_mlv_t *m, uint8_t *stg)   /* PLT4 ⇒ stg (nekesovan
     if (ok) ok = FIO_ReadFile(f, (void *)((uint32_t)stg | 0x40000000u), GT_SZ) == (int)GT_SZ;
     if (ok && !m->xr) { m->xr = (uint16_t)h[4]; m->yr = (uint16_t)(h[4] >> 16); }
     if (ok && !m->inf_rw) m->inf_rw = (uint16_t)(h[5] >> 16);   /* 2K32 */
+    if (ok && !m->inf_bpp) m->inf_bpp = (uint8_t)(h[5] >> 8 & 0x1Fu);   /* BD1: bity (0 = cache pred FX588 ⇒ hlavicka klipu v galerii) */
     if (ok) { gal_l_flag = h[5]; gal_l_st = h[6]; gal_l_st2 = h[7]; }
     FIO_CloseFile(f); return ok ? (h[5] & 1u ? 2 : 1) : 0;   /* GL2: 2 = v cache, ale nevalidni */
 }
@@ -1433,7 +1436,7 @@ static void gal_thm_save(ser_mlv_t *m, uint8_t *stg)
 {
     char fn[40]; gal_thm_name(fn, sizeof(fn), m->path); FIO_CreateDirectory("ML/DATA");
     FILE *f = FIO_CreateFile(fn); if (!f) return;
-    uint32_t h[8] = { GAL_MAG_BIG, m->size, m->ts, GT_SZ, (uint32_t)m->xr | (uint32_t)m->yr << 16, (gal_valid() ? 0u : 1u) | (uint32_t)m->inf_rw << 16, gal_s_avg | gal_s_max << 16, gal_s_min | (gal_s_sat > 0xFFFFu ? 0xFFFFu : gal_s_sat) << 16 };
+    uint32_t h[8] = { GAL_MAG_BIG, m->size, m->ts, GT_SZ, (uint32_t)m->xr | (uint32_t)m->yr << 16, (gal_valid() ? 0u : 1u) | (uint32_t)(m->inf_bpp & 0x1Fu) << 8 | (uint32_t)m->inf_rw << 16, gal_s_avg | gal_s_max << 16, gal_s_min | (gal_s_sat > 0xFFFFu ? 0xFFFFu : gal_s_sat) << 16 };
     FIO_WriteFile(f, h, sizeof(h)); FIO_WriteFile(f, (void *)((uint32_t)stg | 0x40000000u), GT_SZ); FIO_CloseFile(f);
 }
 static volatile uint32_t gal_ok_t = 0;   /* PC1: 1. stranka galerie dokreslena (cas) ⇒ odkryt krytu (user FX565: „lupa ⇒ problikne LV, pak az klipy“) */
@@ -1462,6 +1465,7 @@ static int gal_th3_load(ser_mlv_t *m, uint8_t *stg)
     if (ok) ok = FIO_ReadFile(f, (void *)((uint32_t)stg | 0x40000000u), GT3_SZ) == (int)GT3_SZ;
     if (ok && !m->xr) { m->xr = (uint16_t)h[4]; m->yr = (uint16_t)(h[4] >> 16); }
     if (ok && !m->inf_rw) m->inf_rw = (uint16_t)(h[5] >> 16);   /* 2K32 */
+    if (ok && !m->inf_bpp) m->inf_bpp = (uint8_t)(h[5] >> 8 & 0x1Fu);   /* BD1: bity (0 = cache pred FX588 ⇒ hlavicka klipu v galerii) */
     if (ok) { gal_l_flag = h[5]; gal_l_st = h[6]; gal_l_st2 = h[7]; }
     FIO_CloseFile(f); return ok ? (h[5] & 1u ? 2 : 1) : 0;
 }
@@ -1484,7 +1488,7 @@ static void gal_th3_from_big(uint8_t *big, uint8_t *small, ser_mlv_t *m)   /* za
     sync_caches();
     char fn[40]; gal_th3_name(fn, sizeof(fn), m->path);
     FILE *f = FIO_CreateFile(fn); if (!f) return;
-    uint32_t h[8] = { GAL_MAG_SMALL, m->size, m->ts, GT3_SZ, (uint32_t)m->xr | (uint32_t)m->yr << 16, (gal_l_flag & 0xFFFFu) | (uint32_t)m->inf_rw << 16, gal_l_st, gal_l_st2 };
+    uint32_t h[8] = { GAL_MAG_SMALL, m->size, m->ts, GT3_SZ, (uint32_t)m->xr | (uint32_t)m->yr << 16, (gal_l_flag & 0xE0FFu) | (uint32_t)(m->inf_bpp & 0x1Fu) << 8 | (uint32_t)m->inf_rw << 16, gal_l_st, gal_l_st2 };
     FIO_WriteFile(f, h, sizeof(h)); FIO_WriteFile(f, (void *)((uint32_t)small | 0x40000000u), GT3_SZ); FIO_CloseFile(f);
 }
 static int gal_make_big(ser_mlv_t *m, uint8_t *tmp);
@@ -1692,6 +1696,12 @@ static void pl_gal_tick(uint32_t *slotp)   /* z dekoderu: vykresli / aktualizuj 
         return;
     }
     if (gal_fh() && !pl_shut && !pl_quit && pl_gal_sel < n && !ser_mlv[pl_gal_sel].inf_ok) { ser_mlv_t *m = &ser_mlv[pl_gal_sel]; gal_inf_n++; if (!pl_head(m)) m->inf_ok = 2; return; }   /* FX288: info vybraneho klipu (hlavicka 8 kB; z cache .THM neni) */
+    if (!pl_shut && !pl_quit && pl_mode == 1) {   /* BD1: bity do horniho popisku — bunka stranky bez bitu (cache .THM pred FX588) ⇒ 1 hlavicka za pruchod */
+        const int bp = gal_per(), b0 = pl_gal_sel / bp * bp;
+        for (int i = b0; i < b0 + bp && i < n; i++) { ser_mlv_t *mb = &ser_mlv[i];
+            if (mb->inf_bpp || mb->inf_ok) continue;
+            gal_inf_n++; if (!pl_head(mb)) mb->inf_ok = 2; gal_cver++; return; }   /* gal_cver ⇒ popisky znovu (GL6) */
+    }
     msleep(10);
 }
 static void pl_gal_enter(int sel) { gal_blk_ok = 0; gal_ok_t = 0; pl_push = 0;   /* BPN1: push minuleho klipu neplati (dalsi klip ho nastavi v pl_load) */   /* PL19: pl_sb[2] mezitim plnila ctecka ⇒ „cerna“ dlazdice = data videa (sum za nahledy) */ pl_gal_sel = sel; pl_hold = 1; pl_pause = 1; pl_gen++; pl_gal_old = -1; pl_gal_dirty = 1; pl_mode = 1; }
@@ -2385,7 +2395,7 @@ static void pl_session(void)
         SP("GL12 GUI rezim (pasivne): po zabrani %d (zabrano %d), zmen %d, posledni %d, mimo 86 pri zabranem GUI %d x / %d ms | expozice cas %d clona %d ⇒ %d %d\n",
            (int)pl_gm_grab, (int)pl_gm_got, (int)pl_gm_ch, (int)pl_gm_last, (int)pl_gm_lostn, (int)(pl_gm_lostms + (pl_gm_lt ? (uint32_t)get_ms_clock() - pl_gm_lt : 0u)),
            (int)pl_ex_s0, (int)pl_ex_a0, (int)lens_info.raw_shutter, (int)lens_info.raw_aperture);
-        SP("KLAVESY (posl. 16, 5/6 = zadni kolecko, 7/8 = horni, 29 = Q):"); for (uint32_t q = pl_nkeys > 16u ? pl_nkeys - 16u : 0; q < pl_nkeys; q++) SP(" %d", (int)pl_keys[q & 15u]); SP(" | celkem %d\n", (int)pl_nkeys);
+        SP("KLAVESY (posl. 16, 5/6 = zadni kolecko, 7/8 = horni, 29 = Q):"); for (uint32_t q = pl_nkeys > 16u ? pl_nkeys - 16u : 0; q < pl_nkeys; q++) SP(" %d", (int)pl_keys[q & 15u]); SP(" | celkem %d | KL1 spolknuto pod krytem %d\n", (int)pl_nkeys, (int)pl_kl_n);
         SP("SUROVE BGMT (posl. 16, 23 = Creative photo):"); for (uint32_t q = pl_nrawk > 16u ? pl_nrawk - 16u : 0; q < pl_nrawk; q++) SP(" %x", (unsigned)pl_rawk[q & 15u]); SP(" | celkem %d, mute stisku %d, mute %d\n", (int)pl_nrawk, pl_keypress_raw_n, pl_mute);
         sd_regs_sp("konec"); SP("SD odemceni priznaku celkem %d\n", (int)sd_clr);
         if (pl_nat) lf->nat_report();   /* PL88: denik sad (STOP = c13 ⇒ sada Shreku; DEV = zprava developu L0 ⇒ ktera sada, substituce) */
@@ -2556,7 +2566,7 @@ static void pl_task(void *unused)
 {
     pl_mem_once();
     pl_evhook_ret = 1;   /* FX35: hacek vypinace v lvfix (client.power) */
-    pl_tq0 = (uint32_t)get_ms_clock(); pl_nkeys = 0; pl_nrawk = 0; pl_keypress_raw_n = 0; pl_keys_free = 0; gal_gen_n = gal_cache_n = gal_play_n = 0; pl_dial_n[0] = pl_dial_n[1] = 0; pl_wheel_n = 0;
+    pl_tq0 = (uint32_t)get_ms_clock(); pl_kl_n = 0; pl_nkeys = 0; pl_nrawk = 0; pl_keypress_raw_n = 0; pl_keys_free = 0; gal_gen_n = gal_cache_n = gal_play_n = 0; pl_dial_n[0] = pl_dial_n[1] = 0; pl_wheel_n = 0;
     gal_ms = gal_t_clear = gal_t_load = gal_t_blit = gal_t_gen = 0; gal_dma_n = 0;   /* GL12: za sezeni (dřív z minuleho — P06 ukazal casy P05) */
     pl_gm_grab = pl_gm_got = pl_gm_ch = pl_gm_lostn = pl_gm_lostms = pl_gm_lt = 0; pl_gm_last = (uint32_t)PL_GUIMODE; pl_ex_s0 = lens_info.raw_shutter; pl_ex_a0 = lens_info.raw_aperture;   /* GL12 */
     ser_sn = 0;
@@ -3036,6 +3046,7 @@ static void gal_klabel(char *o, int n, ser_mlv_t *m, int sx)
     else if (n13) snprintf(o, n, "%s", n13);
     else if (sx == 1 && w == 1920u) snprintf(o, n, "1080p %s", ar);
     else snprintf(o, n, "%d.%dK %s", (int)(w / 1000u), (int)(w / 100u % 10u), ar);
+    if (m->inf_bpp >= 8u && m->inf_bpp <= 16u) { const int l = strlen(o); if (l < n - 5) snprintf(o + l, n - l, " %db", (int)m->inf_bpp); }   /* BD1 (user 10.11.): bity za pomer */
 }
 static void pl_gal_badges_img(void);
 static void pl_gal_badges(void) { ph_img = 1; pl_gal_badges_img(); ph_img = 0; }   /* PH3: popisky lezi na dlazdicich (obraz nativu 3x3) */
@@ -3471,6 +3482,14 @@ int lvplay_takes_play(void)
 }
 /* FX526 export (crop_rec weak, cm_hp_rearm_tick): prehravac drzi LV — sezeni, pozadavek, Loading, prepnuti / restart sezeni, navrat rezimu (PX5/PX6), zhasnuty displej navratu */
 int lvplay_busy(void) { return pl_on || pl_req || xs_on || pl_xm_active || pl_xm_restore || pl_xm_want || pl_relaunch >= 0 || pl_relaunch_gal || pl_xm_dark; }
+/* KL1 (10.11.2026, user: „pri kazdem nasem overlayi zamek“): uvnitr sezeni klavesy spolknout pod Loading (xs_on: klip / galerie jineho rezimu, navrat
+ * do LV) a za pripravy („Opening player“ do rozjezdu proudu; driv MENU / PLAY / kos sezeni ukoncily uprostred pripravy). Pojistka: priprava
+ * > 10 s od startu sezeni ⇒ ukonceni zase jde (zaseknuty klip). Uvolneni tlacitek dal (pl_hold_dir). Mimo sezeni Loading zamyka uz PX2 / KRYT2 P3. */
+static int pl_unpress(unsigned int k)
+{
+    return k == MODULE_KEY_UNPRESS_HALFSHUTTER || k == MODULE_KEY_UNPRESS_FULLSHUTTER || k == MODULE_KEY_UNPRESS_SET || k == MODULE_KEY_UNPRESS_UDLR
+        || k == MODULE_KEY_UNPRESS_FLASH_MOVIE || k == MODULE_KEY_UNPRESS_DP;
+}
 static unsigned int pl_keypress(unsigned int key)
 {
     if (!lf) return 1;   /* bez lvfix nic */
@@ -3485,6 +3504,7 @@ static unsigned int pl_keypress(unsigned int key)
         if (!pl_req && pl_playbtn && key == MODULE_KEY_PLAY && pl_ready()) { pl_gal_start = 0; pl_menu_sel = 0; pl_req_key = 1; pl_req = 1; return 0; }   /* PL16: PLAY v 1x3 LV ⇒ rovnou prehravac nejnovejsiho klipu (galerie jen lupa); jinde Canon */
         return 1; }   /* PL1d: MENU uz nerusi (otevreni menu = kontrola stavu) */
     uint32_t now = (uint32_t)get_ms_clock();
+    if (key && !pl_unpress(key) && (xs_on || (!pl_streaming && (int32_t)(now - pl_tq0) < 10000))) { pl_kl_n++; return 0; }   /* KL1 */
     if (pl_del_dlg) {   /* PL17: dialog smazani */
         switch (key) {
             case MODULE_KEY_TRASH: pl_del_dlg = 0; pl_quit = 1; return 0;   /* 2× kos = konec */
@@ -3667,7 +3687,7 @@ static void tapi_stat(struct lvplay_tstat *s)
 {
     s->on = pl_on; s->req = pl_req; s->streaming = pl_streaming; s->switching = pl_switching;
     s->idle = lf && !pl_on && !pl_req && pl_xm_state == 0 && !pl_xm_restore && !pl_xm_active && !xs_on && pl_relaunch < 0 && pl_ready()
-              && !(&kryt_active && kryt_active());   /* KRYT2: za krytu lvfix tlacitka spolknuta (REC testu = falesne BGMT_LV) ⇒ test ceka na odkryti */
+              && !(&kryt_keylock && kryt_keylock());   /* KRYT2 + KL1: za krytu lvfix tlacitka spolknuta (REC testu = falesne BGMT_LV) ⇒ test ceka na odkryti */
     s->cur_clip = pl_cur_clip; s->pfile = ser_idx; s->dec_ok = pr_ok; s->dec_bad = pr_bad;
     s->pb2_n = pb2s_n; s->pb2_rzero = pb2s_rz; s->pb2_lblack = pb2s_lb;
     s->pb2_ra = pb2s_ra; s->pb2_rl = pb2s_rl; s->pb2_ya = pb2s_ya; s->pb2_yl = pb2s_yl;

@@ -220,7 +220,8 @@ static CONFIG_INT("raw.more.hacks", more_hacks, 1);
 static CONFIG_INT("raw.one.more.hack", one_more_hack, 0);
 
 static CONFIG_INT("raw.h264.proxy", h264_proxy_menu, 0);
-static CONFIG_INT("raw.sync_beep", sync_beep, 1);
+static CONFIG_INT("raw.sync_beep", sync_beep, 0);   /* SB1 (10.11.2026): vychozi 0 — se zvukem OFF (Crop mood Sound) pipalo pri kazdem startu REC
+                                                        * (is_safe_to_beep: bez zvuku dovoleno); synchronizace s externim zvukem = RAW video > Sync beep */
 
 static CONFIG_INT("raw.output_format", output_format, 3);
 #define OUTPUT_14BIT_NATIVE 0

@@ -15249,8 +15249,8 @@ static unsigned int lvfix_keypress(unsigned int key)   /* PL83 zamek „Saving�
     if (pm_on && !pm_key && key) { pm_key = 1; return 0; }   /* PM1: libovolna klavesa ukonci intro (jen priznak) */
     if (ab1a_on && ab1a_armed && key) ab1a_user = 1;   /* AB1A: jakakoli klavesa po zacatku okna zrusi serii (klavesa jde dal beze zmeny) */
     if (ps.on || (ps.ui_lock && key)) return 1;   /* sezeni / obrazovka Loading prehravace: klavesy patri lvplay */
-    if (ky_st && key && key != MODULE_KEY_UNPRESS_HALFSHUTTER && key != MODULE_KEY_UNPRESS_FULLSHUTTER && key != MODULE_KEY_UNPRESS_SET && key != MODULE_KEY_UNPRESS_UDLR
-        && key != MODULE_KEY_UNPRESS_FLASH_MOVIE && key != MODULE_KEY_UNPRESS_DP) { ky_keys++; return 0; }   /* KRYT2 (user 19:15): za krytu nic nejde kliknout (vc. REC / PLAY / MENU);
+    {   const int kl = key && !kl_unpress(key) ? kryt_keylock() : 0;   /* KL1: KRYT2 + uvodni obrazovka + a1c */
+        if (kl) { if (kl == 1) ky_keys++; kl_eat[kl - 1]++; return 0; } }   /* KRYT2 (user 19:15): za krytu nic nejde kliknout (vc. REC / PLAY / MENU);
                                      * uvolneni tlacitek dal (Canon jinak „drzi“ pulstisk); vypinac sem nechodi (gui-common.c ho pusti pred moduly) */
     if (key == MODULE_KEY_PRESS_HALFSHUTTER && !RECORDING && !gui_menu_shown() && (bs_active || lvfix_a1cover || lb_ph || pr_state || fb_by_bounce || a1t_zb || FATAL_UP)) { lvfix_hs_blk++; return 0; }   /* RC5 */
     if ((key == MODULE_KEY_LV || key == MODULE_KEY_REC) && !gui_menu_shown() && rr_busy((uint32_t)get_ms_clock())) { NotifyBox(1200, RR_TEXT); return 0; }   /* PL83/PL84 */

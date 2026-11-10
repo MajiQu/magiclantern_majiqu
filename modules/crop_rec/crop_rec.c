@@ -4496,24 +4496,24 @@ static MENU_UPDATE_FUNC(cm_old_presets_update)
  * ukazuji totez). Small hacks / More hacks = mlv_lite (RAW video), Sound = mlv_snd (Sound recording → Enable sound). Vychozi hodnoty se nemeni
  * (small 1, more 1, sound 1 = jak bezelo ve vsech testech). One more hack (CartridgeCancel) ne — na 5D3 vypnut v mlv_lite (HK1). */
 static int cm_hk_small = 1, cm_hk_more = 1, cm_hk_snd = 1;
-static const char *const cm_hk_ch_small[3] = { "OFF", "AF off", "AF on" };
-static const char *const cm_hk_ch_more[3]  = { "OFF", "lvface", "lvface + aewb" };
-static const char *const cm_hk_ch_snd[2]   = { "OFF", "ON" };
-static int cm_hk_of(void *priv, const char **mn, const char **en, const char *const **ch)   /* navrat: max hodnota */
+static const char *cm_hk_ch_small[3] = { "OFF", "AF off", "AF on" };   /* HK2: i .choices polozek (pickbox ukazoval 0 / 1 / 2) */
+static const char *cm_hk_ch_more[3]  = { "OFF", "lvface", "lvface + aewb" };
+static const char *cm_hk_ch_snd[2]   = { "OFF", "ON" };
+static int cm_hk_of(void *priv, const char **mn, const char **en, const char ***ch)   /* navrat: max hodnota */
 {
     if (priv == &cm_hk_snd) { *mn = "Sound recording"; *en = "Enable sound"; *ch = cm_hk_ch_snd; return 1; }
     const int s = priv == &cm_hk_small; *mn = "RAW video"; *en = s ? "Small hacks" : "More hacks"; *ch = s ? cm_hk_ch_small : cm_hk_ch_more; return 2;
 }
 static MENU_UPDATE_FUNC(cm_hk_update)
 {
-    const char *mn, *en; const char *const *ch; const int mx = cm_hk_of(entry->priv, &mn, &en, &ch);
+    const char *mn, *en; const char **ch; const int mx = cm_hk_of(entry->priv, &mn, &en, &ch);
     const int v = menu_get_value_from_script(mn, en);
     if (v < 0 || v > mx) { MENU_SET_VALUE("N/A"); MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "%s module is not loaded.", entry->priv == &cm_hk_snd ? "mlv_snd" : "mlv_lite"); return; }
     *(int *)entry->priv = v; MENU_SET_VALUE("%s", ch[v]);
 }
 static MENU_SELECT_FUNC(cm_hk_select)
 {
-    const char *mn, *en; const char *const *ch; const int mx = cm_hk_of(priv, &mn, &en, &ch); (void)ch;
+    const char *mn, *en; const char **ch; const int mx = cm_hk_of(priv, &mn, &en, &ch); (void)ch;
     int v = menu_get_value_from_script(mn, en);
     if (v < 0 || v > mx) return;
     v = (v + (delta < 0 ? mx : 1)) % (mx + 1);
@@ -4552,15 +4552,15 @@ static struct menu_entry cm_menu[] =
               .help = "Full: whole frame, preview stays on while recording.",
               .help2 = "Centre: centre 1:1 (focus check), live while recording - longest clips in 3.3K 16:9." },   /* FX185; FX189: Full = O4 */   /* FX174; FX175 Full res → Full */   /* FX275: Full = drivejsi Full REC */
             { .name = "Sound",        .priv = &cm_hk_snd, .max = 1, .select = cm_hk_select, .update = cm_hk_update, .icon_type = IT_BOOL,   /* HK1 */
-              .help = "Record sound into the clip (48 kHz). Keep ON for music videos and sync.",
+              .help = "Record sound into the clip (48 kHz). Keep ON for music videos and sync.",   /* SB1: OFF uz nepipa (Sync beep vychozi 0) */
               .help2 = "Same setting as RAW video > Sound recording > Enable sound." },
             { .name = "Hacks",        .select = menu_open_submenu, .icon_type = IT_ACTION,   /* HK1 */
               .help = "Recording hacks: free CPU while recording (same settings as RAW video).",
               .children = (struct menu_entry[]) {
-                  { .name = "Small hacks", .priv = &cm_hk_small, .max = 2, .select = cm_hk_select, .update = cm_hk_update, .icon_type = IT_DICE,
+                  { .name = "Small hacks", .priv = &cm_hk_small, .max = 2, .select = cm_hk_select, .update = cm_hk_update, .icon_type = IT_DICE, .choices = cm_hk_ch_small,
                     .help = "While recording: slows down Canon GUI, stops auto exposure, AF and WB tasks.",
                     .help2 = "AF on: keeps autofocus (less CPU saved). Same as RAW video > Small hacks." },
-                  { .name = "More hacks",  .priv = &cm_hk_more, .max = 2, .select = cm_hk_select, .update = cm_hk_update, .icon_type = IT_DICE,
+                  { .name = "More hacks",  .priv = &cm_hk_more, .max = 2, .select = cm_hk_select, .update = cm_hk_update, .icon_type = IT_DICE, .choices = cm_hk_ch_more,
                     .help = "While recording: stops face detection (lvface); aewb also locks WB and shutter.",
                     .help2 = "lvface + aewb disables shutter fine-tuning. Same as RAW video > More hacks." },
                   MENU_EOL,
