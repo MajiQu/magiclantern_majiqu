@@ -1695,12 +1695,12 @@ static void pl_gal_tick(uint32_t *slotp)   /* z dekoderu: vykresli / aktualizuj 
         {   int c = pl_gal_sel % per, i = pl_gal_sel; if (i < n) SP("GL2 KURZOR %s bunka %d stav %d %dx%d prum %d max %d\n", pl_base(ser_mlv[i].path), c, gal_cst[c], ser_mlv[i].xr, ser_mlv[i].yr, (int)(gal_cstat[c] & 0xFFFFu), (int)(gal_cstat[c] >> 16)); }
         return;
     }
-    if (gal_fh() && !pl_shut && !pl_quit && pl_gal_sel < n && !ser_mlv[pl_gal_sel].inf_ok) { ser_mlv_t *m = &ser_mlv[pl_gal_sel]; gal_inf_n++; if (!pl_head(m)) m->inf_ok = 2; return; }   /* FX288: info vybraneho klipu (hlavicka 8 kB; z cache .THM neni) */
+    if (gal_fh() && !pl_shut && !pl_quit && pl_gal_sel < n && !ser_mlv[pl_gal_sel].inf_ok) { ser_mlv_t *m = &ser_mlv[pl_gal_sel]; const uint8_t b0 = m->inf_bpp; gal_inf_n++; if (!pl_head(m)) m->inf_ok = 2; if (m->inf_bpp != b0) gal_cver++; return; }   /* BD2: bity ⇒ popisky znovu; FX288: info vybraneho klipu (hlavicka 8 kB; z cache .THM neni) */
     if (!pl_shut && !pl_quit && pl_mode == 1) {   /* BD1: bity do horniho popisku — bunka stranky bez bitu (cache .THM pred FX588) ⇒ 1 hlavicka za pruchod */
         const int bp = gal_per(), b0 = pl_gal_sel / bp * bp;
         for (int i = b0; i < b0 + bp && i < n; i++) { ser_mlv_t *mb = &ser_mlv[i];
             if (mb->inf_bpp || mb->inf_ok) continue;
-            gal_inf_n++; if (!pl_head(mb)) mb->inf_ok = 2; gal_cver++; return; }   /* gal_cver ⇒ popisky znovu (GL6) */
+            gal_inf_n++; if (!pl_head(mb)) mb->inf_ok = 2; if (mb->inf_bpp) gal_cver++; return; }   /* gal_cver ⇒ popisky znovu (GL6) */
     }
     msleep(10);
 }

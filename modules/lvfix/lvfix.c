@@ -9554,8 +9554,7 @@ static void rl_write(uint32_t t0)
     f = FIO_CreateFile(fn);
     if (!f) { NotifyBox(4000, "Zapis logu selhal"); return; }
     { int wr = FIO_WriteFile(f, rl_buf, rl_len); FIO_CloseFile(f); if (wr != (int)rl_len) NotifyBox(4000, "LVR zapis %d/%d", wr, (int)rl_len); }
-    rl_last = i;
-    beep();
+    rl_last = i;   /* SB2: bez beep() (Sound OFF ⇒ pipalo ~3 s po kazdem klipu) */
     NotifyBox(5000, "Stahovani logu dokonceno\n%s", fn);
 }
 /* ═══ BETA6 — WATCHDOG NAHLEDU (Bilal CheckPreviewRegsValuesAndForce, 5D3 zpusobem) ═════════════════════════
@@ -11240,7 +11239,7 @@ static void ply_write(void)
         n += snprintf(b + n, sizeof(b) - n, "\n");
     }
     FIO_WriteFile(f, b, n); FIO_CloseFile(f);
-    beep(); NotifyBox(3000, "PLAY1 log %s", fn);
+    NotifyBox(3000, "PLAY1 log %s", fn);   /* SB2: bez beep() */
 }
 /* ═══ PLAY2 / E2 — JEDEN SNIMEK SHREKU (SSLT) Z PAMETI PRES ADUNPACK ═════════════════════════════════════
  * Agent 5 (EEKO EekoRawToSsrawPathCore FUN_01e1377c + DarkOperationPath ff3d0ef4, 28.09.): Shrek A zdroj C0F38018 (0 prepro / 1 pamet),
@@ -12028,7 +12027,7 @@ static void e2_write(void)
         pf_have = 0;
     }
     FIO_CloseFile(f);
-    if (!ser_on) { beep(); NotifyBox(3000, "E2 log %s", fn); }
+    if (!ser_on) NotifyBox(3000, "E2 log %s", fn);   /* SB2: bez beep() */
 }
 /* ═══ SER1 — SERIE TESTU PREHRAVANI (02.10.) ═══════════════════════════════════════════════════════════════════
  * Spousteni BEZ MENU: na karte ML/SERIE.CFG (pismena serii, napr. "ABD"; D = DC1 decimace nahledu) ⇒ 5 s po startu 1x3 LV (FIRE, menu zavrene, ne REC)
