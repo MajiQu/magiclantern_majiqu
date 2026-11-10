@@ -14682,12 +14682,10 @@ static int ser_decode(uint8_t *src_unc, uint32_t src_sz, uint8_t *dst_unc, uint3
 }
 
 /* ── SER7: dekod v ZIVEM LV (REPORT_LV_DEKOD.md) ── */
-static const uint32_t dlv_r[9] = { 0xC0F08094u, 0xC0F08264u, 0xC0F08268u, 0xC0F082BCu, 0xC0F085B0u, 0xC0F37014u, 0xC0F37074u, 0xC0F370A4u, 0xC0F0521Cu };
-/* FX575 (10.11.2026, memory project_test_FX574_B4C_2026_11_10): prazdny 1. REC po prehravaci = nase vraceni C0F085B0 (PACK32_ILIM, orez RAW) ze stinu po dekodu.
- * [M FX574] bez vraceni 085B0 (paka 4) PLNY 2/2 bez P/R; [M FX572/573] cerna prazdneho klipu = vracena hodnota (stin ⇒ 2047, 0x02000200 ⇒ 512); dekoder i Canon
- * foto pisou 0x3FFF [R], LV list 085B0 nepise, P/R (reset bloku 4) ho vrati. Paka lvfix_dlv_skip (lvtest): maska dlv_r bez vraceni (bit 4 = 085B0) — po overeni konstanta. */
-volatile int __attribute__((used, section(".data"))) lvfix_dlv_skip = 0;
-static volatile uint32_t dlv_skn = 0, dlv_n = 0, dlv_sv5 = 0, dlv_svA = 0;   /* nevraceno x, dekodu, posledni stin 085B0 / 370A4 (log DLV1) */
+/* Registry vracene po dekodu ze stinu (posledni 0521C se jen cte, nevraci). FX576 (10.11.2026, memory HLAVNI_POZNATEK_prazdny_REC_po_prehravaci_ILIM_2026_11_10):
+ * C0F085B0 (PACK32_ILIM = horni orez LV RAW) se NEVRACI — stin ma hodnotu kolem cerne ⇒ 1. REC po prehravaci byl prazdny (konstantni snimek, 5 b/px) a spravil
+ * ho jen Pause/Resume (reset bloku 4). Dekoder nechava 0x3FFF = hodnota Canonu (foto cesta) [R]; LV list 085B0 nepise. [M FX574 2/2, FX575 9/9 PLNY bez P/R]. */
+static const uint32_t dlv_r[8] = { 0xC0F08094u, 0xC0F08264u, 0xC0F08268u, 0xC0F082BCu, 0xC0F37014u, 0xC0F37074u, 0xC0F370A4u, 0xC0F0521Cu };
 static void dec_sup_build(uint32_t *d, uint32_t rom)
 {
     uint32_t *b = (uint32_t *)rom; int n = 0;
@@ -14701,7 +14699,7 @@ static void dec_sup_build(uint32_t *d, uint32_t rom)
 static int ser_dec_live(uint8_t *src_unc, uint32_t sz, uint8_t *dst_unc, uint32_t W, uint32_t H, uint32_t pitch, uint32_t *tus)   /* dekod v zivem LV, 1 = OK */
 {
     static int built = 0; if (!built) { dec_sup_build(dec_sup_stop, 0xFF95C360u); dec_sup_build(dec_sup_start, 0xFF95C2F8u); built = 1; }
-    uint32_t sv[9]; for (int q = 0; q < 9; q++) sv[q] = (uint32_t)shamem_read(dlv_r[q]);
+    uint32_t sv[8]; for (int q = 0; q < 8; q++) sv[q] = (uint32_t)shamem_read(dlv_r[q]);
     uint32_t bf0 = (uint32_t)shamem_read(0xC0F08BF0u);
     dec_ap_r[0] = 0xC0F08BF0u; dec_ap_v[0] = 0u; dec_ap_n = 1;
     dec_x5 = (pa_x5 || hg == &hg_x5 || lv_dispsize == 5) ? 1u : 0u;   /* PLAY1: v x5 jine STOP/START listy (x1 cesta beze zmeny: dec_x5 0) */
@@ -14710,8 +14708,7 @@ static int ser_dec_live(uint8_t *src_unc, uint32_t sz, uint8_t *dst_unc, uint32_
     int err, tl; uint32_t lk;
     int dr = ser_decode(src_unc, sz, dst_unc, W, H, 1, pitch, tus, &err, &tl, &lk);
     EngDrvOut(0xC0F08BF0u, bf0); dec_ap_n = 0;
-    for (int q = 0; q < 8; q++) { if (lvfix_dlv_skip & (1 << q)) dlv_skn++; else EngDrvOut(dlv_r[q], sv[q]); }   /* FX575: maska lvtest (vychozi 0 = vse) */
-    dlv_n++; dlv_sv5 = sv[4]; dlv_svA = sv[7];
+    for (int q = 0; q < 7; q++) EngDrvOut(dlv_r[q], sv[q]);
     dec_sup = 0; dec_x5 = 0;
     if (dr == 0 && dec_mask == 0u) return 1;
     return dr ? dr : -100;
@@ -15385,8 +15382,6 @@ static void api_session(int on)   /* sezeni prehravace: HW cesta „serie“ (se
 #endif   /* LVFIX_DIAG */
     if (on) { ser_vi = 0; ser_abort = 0; ser_nv = 1; ser_t_start = (uint32_t)get_ms_clock(); e43_set = 0; hr_step = 1; hr_n = 0; hr_skip = 0; hr_row0 = 0; sp_cl = cl != 0; ser_on = 1; }   /* PL87: e43 nezdedit z minuleho sezeni */
     else { if (hr_n || hr_skip) SP("DC2 sezeni: snimku decimovano %d, mimo RAM (bez decimace) %d\n", (int)hr_n, (int)hr_skip);
-           SP("DLV1 vraceni po dekodu: paka dlv_skip %x | dekodu od startu %d, nevraceno %d x | stin pred dekodem 085B0 %x 370A4 %x (vraceno, kdyz bit neni v pace)\n",
-              (unsigned)lvfix_dlv_skip, (int)dlv_n, (int)dlv_skn, (unsigned)dlv_sv5, (unsigned)dlv_svA);   /* FX575 */
 #if LVFIX_DIAG   /* CL1: mereni odlozeno (vychozi 0) */
            if (!s72_req) {   /* FX72: souhrn sezeni ⇒ BOOTFIX (ot69_step v rl_task) */
                int n = snprintf(s72, sizeof(s72), "t=%d FX72 SEZENI dekodu %d, citac 0x4F320.. jiny po Cleanupu %d x | 1. dekod pred/po:", (int)get_ms_clock(), (int)rc72_dec, (int)rc72_leak);

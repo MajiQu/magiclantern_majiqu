@@ -2162,10 +2162,10 @@ static void pl_dec_loop(void)
 /* ── sezeni: pamet, 1. klip, (1× od zapnuti) referencni dekod v pauze + kontrola umisteni, proud, uklid ── */
 /* T-PB6 (09.11.2026, memory research_2026_11_09_navrat_play): runtime paka (vychozi 1 = dnesek). 0 = konec sezeni BEZ PB6 Pause/Resume (LCD nezhasne):
  * 1x3 / nativ stream_end S bounce (nobnc 0), 1x1 a1 bezi dal. Jen pro mereni lvtest „PB6 A/B“ (prazdny 1. REC po prehravaci, FX72) — rozhodne navrh A / B.
- * FX575 (10.11., memory project_test_FX574_B4C_2026_11_10): 4 = bez P/R, lvtest k tomu nastavi lvfix_dlv_skip 0x10 (po dekodu nevracet C0F085B0 = orez RAW).
- * (FX573 paka 2 „vracet z HW“ a FX574 paka 3 B4C / 5 zruseny: cteni slepe; B4C 1/3 zasek LV.) */
-volatile int __attribute__((used, section(".data"))) lvplay_pb6 = 1;
-extern volatile int __attribute__((weak)) lvfix_dlv_skip;            /* lvfix FX575: maska dlv_r bez vraceni (nastavuje lvtest) — jen do logu */
+ * FX576 (10.11., memory HLAVNI_POZNATEK_prazdny_REC_po_prehravaci_ILIM_2026_11_10): kořen prazdneho REC = lvfix vracel C0F085B0 (orez RAW) ⇒ opraveno v lvfix,
+ * PB6 neni potreba ⇒ VYCHOZI 0 (navrat bez Pause/Resume, LCD sviti, o 1,0–1,4 s rychleji [M FX575]). Paka zustava na 1 kolo testu (1 = stara cesta); po overeni
+ * v uklidu pryc i s pl_lv_reset, D-SE (pl_nobnc_ok) a vetvi ret_next (navrh A, research_2026_11_09_navrat_play/KOD.md §5). */
+volatile int __attribute__((used, section(".data"))) lvplay_pb6 = 0;
 static volatile uint32_t pb6x_n = 0;
 static int pl_nobnc_ok(void)   /* FX298 D-SE: po proudu hned PB6 (konec sezeni) nebo restart PX6 do jineho rezimu, ktery NENI 1x3 (relaunch do 1x3 bounce potrebuje, BOD1 §4d) */
 {
@@ -2589,7 +2589,7 @@ static void pl_task(void *unused)
     if (relaunch >= 0 && relaunch < ser_nmlv) { pl_raw_carry = was_raw; if (was_raw && (pl_rl_tgt & 0xFF) == 4) SP("P5 restart do 1x1 (cil %x): RAW VYP pres prepnuti, ZAP az v 1x1 (pl_xm_task)\n", (unsigned)pl_rl_tgt); }   /* PX1: hned dalsi sezeni ⇒ RAW nechat vypnute; FX279: i pro cil 1x1 (FX278 RAW ON PRED prepnutim ❌ — PX6 bod 4 „RAW az v cilovem rezimu“) */
     else { relaunch = -1;
         if (lvplay_pb6 == 1) pl_lv_reset();   /* PB6: pred RAW ON */
-        else { pb6x_n++; SP("T-PB6 konec sezeni BEZ Pause/Resume (paka lvplay_pb6 %d, lvfix_dlv_skip %x, %d x): %s\n", (int)lvplay_pb6, &lvfix_dlv_skip ? (unsigned)lvfix_dlv_skip : 0xEEu, (int)pb6x_n, lg->kind == LVM_X5 ? "1x1 a1 bezi dal" : "stream_end s bounce"); }
+        else { pb6x_n++; SP("PB6 konec sezeni BEZ Pause/Resume (FX576 vychozi, paka lvplay_pb6 %d, %d x): %s\n", (int)lvplay_pb6, (int)pb6x_n, lg->kind == LVM_X5 ? "1x1 a1 bezi dal" : "stream_end s bounce"); }
         PL_TA("PB6");   /* FX291 znacka */
         if (pl_shut || pl_pwr_ev) { pl_on = 0; pl_set_lg(&lg_13); return; }   /* FX292: vypinac behem PB6 (az 8 s) ⇒ NIC (driv: !pl_shut ⇒ else ⇒ pl_raw(1), uklid FIO_RemoveFile, PLREST) */
         if (was_raw && pl_xm_active && !pl_shut && crop_mood_play(0x800) > 0) pl_raw_after = 1;   /* PX6: RAW az po navratu rezimu */
