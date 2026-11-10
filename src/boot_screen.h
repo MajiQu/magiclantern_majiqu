@@ -7,7 +7,7 @@
  * konec boot_screen_end); kdyz ji zadny modul neprevezme, ukonci ji jadro samo. */
 
 #define BOOT_SCREEN_LD_Y 410   /* (drive „Loading...“ jadra; LOGO1 10.11.: jadro uz nekresli, lvfix ma ikonu nacitani dole uprostred) */
-#define BOOT_SCREEN_LOGO_Y 52  /* LOGO1: ikona ML nad titulem (y 52..120) */
+#define BOOT_SCREEN_LOGO_Y 86  /* LOGO1/2: ikona ML nad titulem (y 86..161, obtah vc. okraje 3 px) */
 
 int  boot_screen_show(void);        /* jadro (ml_init): 1 = obrazovka zobrazena */
 int  boot_screen_active(void);

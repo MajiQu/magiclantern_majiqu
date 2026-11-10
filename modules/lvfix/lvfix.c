@@ -10895,9 +10895,9 @@ static void bs_text(uint32_t now)
         for (int i = 0; i < (int)COUNT(intro_names1); i++) intro_center(FONT(FONT_MED, COLOR_GRAY(80), COLOR_BLACK), 95 + 28 * i, intro_names1[i]);
         for (int i = 0; i < (int)COUNT(intro_names2); i++) intro_center(FONT(FONT_SMALL, COLOR_GRAY(60), COLOR_BLACK), 245 + 15 * i, intro_names2[i]);
         intro_center(FONT(FONT_MED, COLOR_GRAY(60), COLOR_BLACK), 318, "and the whole Magic Lantern community");
-        intro_center(FONT(FONT_SMALL, COLOR_GRAY(60), COLOR_BLACK), 368, "by MajiQu & Claude Opus");   /* user 27.10.: autori buildu jako podpis pod podekovanim (ne na 1. strane) */
+        intro_center(FONT(FONT_SMALL, COLOR_YELLOW, COLOR_BLACK), 368, "by MajiQu & Claude Opus");   /* LOGO2: zlute jako „THE KING IS BACK“ (user 10.11.) */   /* user 27.10.: autori buildu jako podpis pod podekovanim (ne na 1. strane) */
     }
-    ld_spin(LD_SPIN_X, LD_SPIN_Y, COLOR_WHITE, COLOR_GRAY(60), now);   /* LD2: ikona nacitani dole uprostred */
+    ld_spin(LD_SPIN_X, LD_SPIN_Y, COLOR_GRAY(60), COLOR_GRAY(40), now);   /* LD2: ikona nacitani dole uprostred (seda, nezari — user) */
 }
 int bmp_is_on(void); uint8_t bmp_getpixel(int x, int y);
 /* PM1 (07.11.2026): alternativni 2. faze intra ve dny PM_MON/PM_DAY a PM_MON2/PM_DAY2 (RTC kamery) — obrazek 720x480 za koncem ELF tohoto modulu (Makefile pripoji lvfix_tab.bin;
@@ -11053,7 +11053,7 @@ static void bs_task(void *unused)   /* PL43: hlidac kazdych 25 ms — BMP vrstva
         if (!intro_ph && (int32_t)(now - intro_t0) >= INTRO_THANKS_MS) { intro_ph = 1; intro_t2 = now; lt = 0; BP_SNAP(0, intro_t0, now); if (pm_cand && lv && !fx_pwr_ev) pm_on = 1; }   /* INTRO: 2. faze ⇒ cele prekreslit */
         if (bad || !lt) { if (bad) be_add(7); BP_STEP(0, bs_draw(now)); lt = now; if (bad) bs_redraw_n++; }   /* PL48: jen kdyz je potreba (ne kazdych 500 ms) */
         else {   /* jen text (spinner) */
-            BP_STEP(1, ld_spin(LD_SPIN_X, LD_SPIN_Y, COLOR_WHITE, COLOR_GRAY(60), now); if (!intro_ph && &boot_screen_led) boot_screen_led(!((now / 500u) & 1u)));   /* LD2 + LOGO1 dioda */
+            BP_STEP(1, ld_spin(LD_SPIN_X, LD_SPIN_Y, COLOR_GRAY(60), COLOR_GRAY(40), now); if (!intro_ph && &boot_screen_led) boot_screen_led(!((now / 500u) & 1u)));   /* LD2 + LOGO1 dioda */
         }
         BP_STEP(2, msleep(25));
     }

@@ -731,7 +731,7 @@ static void xs_draw(int full, uint32_t now)
     if (full == 1) { BMP_LOCK( bmp_fill(COLOR_BLACK, 0, 0, 720, 480); ) xs_real = (uint32_t)bmp_vram_real(); }
     if (full) { char sb[64]; snprintf(sb, sizeof(sb), "%s", xs_sub);
         BMP_LOCK( if (full == 2) bmp_fill(COLOR_BLACK, 0, LD_TXT_Y, 720, fontspec_height(f2)); if (sb[0]) bmp_printf(f2, 360 - bmp_string_width(f2, sb) / 2, LD_TXT_Y, "%s", sb); ) }   /* LD2: sedy text uprostred */
-    ld_spin(LD_SPIN_X, LD_SPIN_Y, cov_fg(), cov_fg2(), now);   /* LD2: ikona nacitani dole uprostred */
+    ld_spin(LD_SPIN_X, LD_SPIN_Y, cov_fg2(), cov_iso ? CV_G : COLOR_GRAY(40), now);   /* LD2: ikona nacitani dole uprostred (seda) */
 }
 static void xs_task(void *unused)
 {
@@ -3255,7 +3255,7 @@ static void pl_draw(uint32_t now)
             return;
         }
         static uint32_t bf = 0; if (now - bf > 500u) { bf = now; bmp_fill(BG, 0, 0, 720, 480); }   /* PX4: bez prepnuti puvodni vzhled (user) */
-        ld_spin(LD_SPIN_X, LD_SPIN_Y, FG, DIM, now);   /* LD2: ikona nacitani dole uprostred */
+        ld_spin(LD_SPIN_X, LD_SPIN_Y, COLOR_GRAY(60), COLOR_GRAY(40), now);   /* LD2: ikona nacitani dole uprostred (seda) */
         if (pl_ph[0]) { const int f2 = FONT(FONT_MED, DIM, BG); bmp_printf(f2, 360 - bmp_string_width(f2, pl_ph) / 2, LD_TXT_Y, "%s", pl_ph); }   /* LD2: faze sede uprostred */
         if (pl_msg_t) bmp_printf(FONT(FONT_MED, COLOR_YELLOW, BG), 20, 420, "%s", pl_pad(pl_msg, 44));
         return;

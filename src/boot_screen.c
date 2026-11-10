@@ -15,7 +15,7 @@ volatile uint32_t boot_screen_t0 = 0, boot_screen_reiso = 0;
  * ⇒ zivy obraz Canonu ani jeho pozdni ikony nejsou videt, at do BMP vrstvy kresli kdokoli. */
 static int bs_keep(int c)
 {
-    return c == COLOR_BLACK || c == COLOR_WHITE || c == COLOR_YELLOW || c == COLOR_GRAY(60) || c == COLOR_GRAY(80) || c == COLOR_RED;   /* LOGO1: + dioda loga */
+    return c == COLOR_BLACK || c == COLOR_WHITE || c == COLOR_YELLOW || c == COLOR_GRAY(60) || c == COLOR_GRAY(80) || c == COLOR_RED || c == COLOR_GRAY(40);   /* LOGO1: + dioda loga; LD2: + ocas ikony nacitani */
 }
 
 static void bs_palette(int isolate)
@@ -73,7 +73,7 @@ static void bs_logo(int led_only, int led)
     {
         const uint8_t *r = ml_logo_rle[i];
         if (r[3] == 2) bmp_fill(led ? COLOR_RED : COLOR_BLACK, x0 + r[1], BOOT_SCREEN_LOGO_Y + r[0], r[2], 1);
-        else if (!led_only) bmp_fill(COLOR_WHITE, x0 + r[1], BOOT_SCREEN_LOGO_Y + r[0], r[2], 1);
+        else if (!led_only) bmp_fill(r[3] == 1 ? COLOR_WHITE : r[3] == 3 ? COLOR_GRAY(80) : COLOR_GRAY(60), x0 + r[1], BOOT_SCREEN_LOGO_Y + r[0], r[2], 1);   /* LOGO2: sede = vyhlazeni */
     }
 }
 void boot_screen_led(int on) { bs_logo(1, on); }
@@ -81,9 +81,9 @@ void boot_screen_led(int on) { bs_logo(1, on); }
 void boot_screen_title(void)
 {
     bs_logo(0, 1);
-    bs_center_bold(FONT(FONT_LARGE, COLOR_WHITE, COLOR_BLACK), 135, "Magic Lantern", COLOR_WHITE, 2);
-    bs_center(FONT(FONT_MED, COLOR_YELLOW, COLOR_BLACK), 182, "THE KING IS BACK");
-    bs_center(FONT(FONT_SMALL, COLOR_GRAY(60), COLOR_BLACK), 218, "v1.0 (5D3 1.2.3)");
+    bs_center_bold(FONT(FONT_LARGE, COLOR_WHITE, COLOR_BLACK), 172, "Magic Lantern", COLOR_WHITE, 2);   /* LOGO2 (user 10.11.): blok o 37 px niz, bliz stredu */
+    bs_center(FONT(FONT_MED, COLOR_YELLOW, COLOR_BLACK), 219, "THE KING IS BACK");
+    bs_center(FONT(FONT_SMALL, COLOR_GRAY(60), COLOR_BLACK), 255, "v1.0 (5D3 1.2.3)");
 }
 
 int boot_screen_show(void)

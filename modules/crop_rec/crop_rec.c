@@ -4889,7 +4889,7 @@ static void cm_ov_draw(int full)
             bmp_draw_to_idle(1);
             if (cm_ov_hdmi()) bmp_fill(COLOR_BLACK, BMP_W_MINUS, BMP_H_MINUS, BMP_TOTAL_WIDTH, BMP_TOTAL_HEIGHT); else bmp_fill(COLOR_BLACK, 0, 0, 720, 480);   /* HF2 */
             bmp_printf(f2, 360 - bmp_string_width(f2, t) / 2, LD_TXT_Y, "%s", t);   /* LD2: driv titul + rezim velke, „Applying...“ male */
-            ld_spin(LD_SPIN_X, LD_SPIN_Y, COLOR_WHITE, COLOR_GRAY(60), get_ms_clock());
+            ld_spin(LD_SPIN_X, LD_SPIN_Y, COLOR_GRAY(60), COLOR_GRAY(40), get_ms_clock());
             if (fit) { bmp_zoom_hdmi_fit(bmp_vram_real(), bmp_vram_idle(), COLOR_BLACK); bmp_idle_copy(0, 1); }   /* FX511: x9/8 = HDMI 150..1770 x 0..1080, boky cerne.
                                        * FX525 (user FX524: „Applying jen u 3x3, bez textu Applying, sikma cara zleva“): uvnitr bmp_draw_to_idle(1) je bmp_vram() = IDLE
                                        * ⇒ FX511–524 zvetsoval idle sam do sebe (radky pod ~y 240 ctou uz prepsane radky: radek Applying zmizel, rezim rozmazany do sikmych
@@ -4899,7 +4899,7 @@ static void cm_ov_draw(int full)
             bmp_draw_to_idle(0);
         )
     }
-    else ld_spin(LD_SPIN_X, LD_SPIN_Y, COLOR_WHITE, COLOR_GRAY(60), get_ms_clock());   /* LD2: jen ikona */
+    else ld_spin(LD_SPIN_X, LD_SPIN_Y, COLOR_GRAY(60), COLOR_GRAY(40), get_ms_clock());   /* LD2: jen ikona */
 }
 /* CM35: user — obcas probleskne Canon dialog pod menu (zoom ho prekresli). Hlidac hustsi: 24 bodu (mrizka 6x4 mimo text)
  * a 10 ms misto 8 bodu / 25 ms (mereno: 0 prekresleni po teto uprave). */

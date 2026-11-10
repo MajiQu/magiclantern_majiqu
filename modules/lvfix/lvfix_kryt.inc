@@ -92,7 +92,7 @@ static void ky_draw(int full, uint32_t now)   /* full 1 = cela cerna + podtitul,
         BMP_LOCK( bmp_draw_to_idle(0); bs_fill(COLOR_BLACK); bmp_printf(f2, 360 - bmp_string_width(f2, t) / 2, LD_TXT_Y, "%s", t); )
         ky_real = (uint32_t)bmp_vram_real(); ky_rd++;
     }
-    BMP_LOCK( ld_spin(LD_SPIN_X, LD_SPIN_Y, ky_fg(0), ky_fg(1), now); )
+    BMP_LOCK( ld_spin(LD_SPIN_X, LD_SPIN_Y, ky_fg(1), ky_iso ? KY_G : COLOR_GRAY(40), now); )   /* sede (izolovana paleta ma jen KY_W/KY_G) */
     ky_ls = now;
 }
 static int ky_target(void)   /* cil = aplikovany rezim Crop mood (lvfix_tgt13 / x5_act), ne okamzity stav LV */
