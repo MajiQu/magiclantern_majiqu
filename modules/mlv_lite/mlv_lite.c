@@ -2611,7 +2611,6 @@ volatile int __attribute__((used, section(".data"))) mlvl_cprio = 0x10;
  * pred 1. volanim podpis 2 instrukci. Jine id nez vlastni uloha nelze zasahnout: jadro porovna cele taskId, jinak vrati 7. */
 #define CTP_ADDR 0x8D5Cu
 volatile uint32_t mlvl_cpb[6] = { 0 };   /* lvfix FX321: [0] zvyseni, [1] navraty, [2] chyb (podpis/jadro), [3] posledni navratovy kod, [4] run_prio pred / [5] po zvyseni (posledni) */
-volatile uint32_t mlvl_lag[4] = { 0 };   /* lvfix FX321 (pasivne): konec komprese SW (navrat z lossless) − HW (CBR): n, soucet us, max us, > 1 ms */
 static int cprio_up = 0;   /* compress_task prave bezi s prioritou od lvfix (do TTL_Start) */
 static int cprio_ctp(int prio)
 {
@@ -3054,7 +3053,7 @@ static void compress_task()
         if (msg == (uint32_t) INT_MAX)
         {
             /* start recording */
-            for (int k = 0; k < 4; k++) { mlvl_cpb[k] = 0; mlvl_lag[k] = 0; }   /* lvfix FX321: citace za klip */
+            for (int k = 0; k < 4; k++) mlvl_cpb[k] = 0;   /* lvfix FX321: citace za klip */
 
             if (OUTPUT_COMPRESSION == 0)
             {
@@ -3119,7 +3118,6 @@ static void compress_task()
             );
             mlvl_ttl[2] = (uint32_t)get_us_clock(); mlvl_ttl[3]++; mlvl_ttl[0] = 0;
             cprio_restore();   /* lvfix FX321: pojistka (chyba pred TTL_Start) */
-            { const uint32_t hw = lossless_cbr_t; if (hw && hw - tc0 < 200000u) { const uint32_t g = mlvl_ttl[2] - hw; mlvl_lag[0]++; mlvl_lag[1] += g; if (g > mlvl_lag[2]) mlvl_lag[2] = g; if (g > 1000u) mlvl_lag[3]++; } }   /* lvfix FX321 D */
             mlvl_tc_note((uint32_t)get_us_clock() - tc0, compressed_size);
             lvfix_ttlm_post(mlvl_ttl[2], compressed_size);   /* lvfix FX446 */
 
