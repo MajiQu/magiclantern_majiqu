@@ -1538,20 +1538,13 @@ static void FAST adtg_hook_body(uint32_t* regs, uint32_t* stack, uint32_t pc)
 
 /* CM7 (04.10.2026) MERENI pro lvfix: cena hooku ADTG/CMOS v okne STOP→START a zda se seriove seznamy za REC meni.
  * st[]: 0 adtg volani, 1 adtg slov, 2 adtg seznam shodny s minulym (klic orig. ukazatel+cs), 3 zmeneny, 4 adtg us,
- *       5 cmos volani, 6 cmos slov, 7 cmos shodny, 8 cmos zmeneny, 9 cmos us, 10 prvni zmeneny klic (ptr), 11 verze. Jen za RECORDING. */
+ *       5 cmos volani, 6 cmos slov, 7 cmos shodny, 8 cmos zmeneny, 9 cmos us, 10 prvni zmeneny klic (ptr), 11 verze. Jen za RECORDING.
+ * UK6 (11.11.): cas (get_us_clock) a hash CMOS seznamu jen s debug kitem — bez nej st[4..9] stoji (vypisuje je jen log lvfix kitu). */
+extern volatile int __attribute__((weak)) lvfix_dbgkit;
+#define CR_DBGKIT (&lvfix_dbgkit && lvfix_dbgkit)
 static uint32_t sio_st[12] = { [11] = 8 };   /* CM8: [2]=cache hit, [3]=miss (ADTG) */
 static uint32_t sio_key[32], sio_sum[32];
 uint32_t * crop_rec_sio_stats(void) { return sio_st; }
-static void sio_note(uint32_t key, uint32_t *lst, int base)
-{
-    uint32_t n = 0, h = 2166136261u;
-    for (uint32_t *b = lst; b && *b != 0xFFFFFFFF && n < 512; b++, n++) h = (h ^ *b) * 16777619u;
-    sio_st[base + 1] += n;
-    for (int k = 0; k < 32; k++) {
-        if (sio_key[k] == key) { if (sio_sum[k] == h) sio_st[base + 2]++; else { sio_st[base + 3]++; if (!sio_st[10]) sio_st[10] = key; } sio_sum[k] = h; return; }
-        if (!sio_key[k]) { sio_key[k] = key; sio_sum[k] = h; return; }
-    }
-}
 /* CM8 (04.10.2026): CACHE vystupu adtg_hook za REC. CM7 namerilo: hook stoji ~446 us/snimek PRIMO v okne STOP→START (9 volani)
  * a vystupni seznamy se za REC NEMENI (0 zmen z 3258) ⇒ pri shodnem vstupu (klic Canon ukazatel+cs, FNV hash slov) vratit ulozeny
  * vystup a jen zopakovat vedlejsi ucinek (prepis blanking registru v puvodnim seznamu kvuli indikatorum). Jinak plny vypocet.
@@ -1559,9 +1552,9 @@ static void sio_note(uint32_t key, uint32_t *lst, int base)
 #define AC_N 32   /* CC1: kapacita mimo REC 32 (FX337 [M]), za REC 16 jako drive */
 #define AC_W 96
 static uint32_t ac_key[AC_N], ac_in[AC_N], ac_len[AC_N], ac_out[AC_N][AC_W], ac_used = 0, ac_rec = 0, ac_hit = 0, ac_miss = 0;
-/* FX252 (18.10.): CM53 zpet jako RUNTIME paka crop_aclive (bez menu, bez CONFIG) — ridi ji lvfix: ABAB po 20 s MIMO REC jen v 1x3, stav + citace kazde faze
- * v logu lvfix (11.10. se ramena nelogovala ⇒ „ON = drobne zaseky“ nebylo prirazeno). Novy argument: FX250/FX251 [M] okno mimo REC 2,7–3,3 ms, lag (pyramida
- * 3–9/s) pri max/s o ~100 us vys; tenhle hook mimo REC ~340–446 us primo v okne [M CM7]. Vychozi 0 = puvodni chovani (cache jen za REC). */
+/* FX252 (18.10.): CM53 cache mimo REC ridi lvfix pres crop_aclive (bez menu, bez CONFIG): 1 v 1x3 mimo REC (FX272 rozhodnuto ON), jinak 0; faze po 20 s
+ * jen pro log lvfix. Argument: FX250/FX251 [M] okno mimo REC 2,7–3,3 ms, lag (pyramida 3–9/s) pri max/s o ~100 us vys; tenhle hook mimo REC ~340–446 us
+ * primo v okne [M CM7]. Vychozi 0 = puvodni chovani (cache jen za REC). */
 volatile int crop_aclive = 0;
 volatile uint32_t crop_ac_lhit = 0, crop_ac_lmiss = 0, crop_ac_mism = 0;   /* FX252: mimo REC zasahy / plne vypocty / neshody kontroly (export pro log lvfix) */
 /* CC1 (24.10.): duvody plnych vypoctu mimo REC (novy klic / plna cache / zmeneny obsah / dlouhy seznam) + vyprazdneni (crop_ac_fl) pro log lvfix.
@@ -1577,7 +1570,8 @@ volatile uint32_t crop_ac_mnew = 0, crop_ac_mfull = 0, crop_ac_mchg = 0, crop_ac
  * je rezerva, mimo REC ne ⇒ po REC staci malo navic (SD, AE/WB po unhack mlv_lite) a kazdy 2. snimek vypadne (lag az do dalsiho REC).
  * Vystup zavisi i na stavu MIMO vstupni seznam (predvolba, zoom, auto ISO) ⇒ zmena = prazdna cache; ML menu otevrene = vzdy plny vypocet;
  * mezera > 300 ms mezi volanimi (restart LV, Canon menu, zoom) = prazdna cache; prechod REC <-> mimo REC = prazdna cache.
- * Kontrola: kazdy 128. zasah mimo REC plny vypocet + porovnani s ulozenym (ac_mism = neshody ⇒ log lvfix). */
+ * Kontrola: kazdy 128. zasah mimo REC plny vypocet + porovnani s ulozenym (ac_mism = neshody ⇒ log lvfix); UK6: jen s debug kitem
+ * (FX252–FX337 [M] mism vzdy 0 — v prod bez kontroly mene plnych vypoctu v okne). */
 static uint32_t ac_sig = 0, ac_last_ms = 0, ac_vchk = 0;
 static void FAST adtg_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
@@ -1590,7 +1584,8 @@ static void FAST adtg_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
         if (ac_rec != 2 || gap > 300u || sig != ac_sig || gui_menu_shown()) { ac_rec = 2; ac_sig = sig; ac_used = 0; crop_ac_fl++; adtg_hook_body(regs, stack, pc); return; }
     }
     else if (ac_rec != 1) { ac_rec = 1; ac_used = 0; }               /* novy REC ⇒ prazdna cache */
-    const int tm = !RECORDING || (sio_st[0] & 15u) == 0u;   /* K2: mereni casu za REC jen kazde 16. volani */
+    const int dk = CR_DBGKIT;   /* UK6: mereni a kontrola jen s kitem */
+    const int tm = dk && (!RECORDING || (sio_st[0] & 15u) == 0u);   /* K2: mereni casu za REC jen kazde 16. volani */
     const uint32_t t = tm ? get_us_clock() : 0u;
     uint32_t key = regs[1] ^ (regs[0] << 28);
     uint32_t *in = (uint32_t *)regs[1], n = 0, h = 2166136261u;
@@ -1598,7 +1593,7 @@ static void FAST adtg_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
     int k = -1;
     for (uint32_t i = 0; i < ac_used; i++) if (ac_key[i] == key) { k = (int)i; break; }
     int hit = (k >= 0 && ac_in[k] == h && ac_len[k] == n && n < AC_W && is_supported_mode() && cmos_vidmode_ok);
-    if (hit && !RECORDING && ((++ac_vchk & 127u) == 0u)) { hit = 0; vk = k; }   /* CM53 kontrola */
+    if (hit && !RECORDING && dk && ((++ac_vchk & 127u) == 0u)) { hit = 0; vk = k; }   /* CM53 kontrola (jen kit) */
     if (hit) {
         fps_override_shutter_blanking();                            /* jako telo hooku (levne, kdyz FPS override vyp.) */
         const int bz = (is_5D3) ? 0x805E : 0x805F, bn = (is_5D3) ? 0x8060 : 0x8061;
@@ -1624,7 +1619,7 @@ static void FAST adtg_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 }
 static void FAST cmos_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
-    if (!RECORDING) { cmos_hook_body(regs, stack, pc); return; }
+    if (!RECORDING || !CR_DBGKIT) { cmos_hook_body(regs, stack, pc); return; }   /* UK6: mereni jen s debug kitem */
     const uint32_t mul = 16u;   /* K2: cas + diagnosticky hash jen kazde 16. volani za REC (citace ×16) */
     if (sio_st[5]++ & 15u) { cmos_hook_body(regs, stack, pc); return; }
     uint32_t key = regs[0] ^ 0x80000000u, t = get_us_clock();
