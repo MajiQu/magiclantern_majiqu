@@ -4364,39 +4364,6 @@ static void vbr_alloc(void)
  * ⚠️ Kolize by se proto projevila v prehravani/quick review, ne v LV. */
 /* B1396 — citace SKUTECNYCH engio_write() sady (deklarace nahore, pouziti v logu) */
 
-#define DECIM_OFF1B  3920u               /* 280 + 3640 = 0xF50 */
-/* ══ B1414 — ROZDELENI DECIM NA DVE NEZAVISLE CASTI ═════════════════════════
- * Korelace je 5:0 — `DECIM_ON=1` skoncilo ERR70 v B1408, B1409, B1411, B1412,
- * B1413; `DECIM_ON=0` (B1406, B1407, B1410 2x) ani jednou. A pritom
- * `# SEDC 0 volani` + `sed=279` hooku (session byla plnohodnotna, ne useknuta)
- * ⇒ blok v `sed_hook` se PROKAZATELNE neprovedl (ch 0x19 nikdy neprisel).
- * ⇒ Jedine druhe misto, ktere `DECIM_ON` zapina, je POLL (cteni C0F26910/18).
- * Ten je sice uvnitr `06804 == 0x0962011B`, ale ta signatura muze nakratko
- * nastat i behem prestavby cesty, aniz by se 1x3 ustalilo.
- * ⇒ `DECIM_POLL` to oddeluje: substituce zustava ZAP, cteni z pollu VYP.
- *   crash zmizi  ⇒ vinik je cteni `C0F26910`/`C0F26918` z pollu
- *   crash zustane ⇒ vinik je pritomnost bloku v `sed_hook` (ne jeho vykonani) */
-#define DECIM_RUN_INIT 0   /* B1423: VYP — runtime hradlo decimace */
-
-static volatile uint32_t decim_ybsub = 0, decim_o1sub = 0, decim_sed = 0;   /* B1408: sed_hook cesta */
-
-/* ══ B1418 — RUNTIME HRADLO MISTO `#define` ════════════════════════════════
- * Duvod: 8 buildu se bisectovalo pres `#define DECIM_ON`, a MERENIM se ukazalo,
- * ze to zadny cisty pokus nikdy nebyl — prepnuti makra meni CODEGEN:
- *     B1415 -> B1416:  decim_try +216 B, sed_hook +8 B,
- *                      `cam_dump_poll` +124 B (prerozdeleni registru po CELE
- *                      funkci, ackoli jediny `DECIM_ON` blok v pollu je v obou
- *                      buildech MRTVY — `DECIM_POLL = 0`)
- *     B1416 -> „jen zrusit volani": `cam_dump_poll` skoci ZPET na 13264
- * ⇒ „zapnuto/vypnuto" se nikdy nedalo oddelit od „jinak prelozeno".
- *   B1417 uz vyloucil velikost `.text` jako pricinu
- *   ⇒ [[project_B1417_VELIKOST_TEXT_NENI_PRICINA_2026_09_12]].
- * ⇒ Hradlo je od ted RUNTIME promenna. Oba varianty se prekladaji ze STEJNEHO
- *   kodu, takze `.text` je bajt po bajtu identicky a lisi se JEDINY bajt
- *   v `.data`. Tim je codegen jako promenna nadobro odstranen.
- * `section(".data")` je nutne: s hodnotou 0 by promenna spadla do `.bss`
- * a obe varianty by pak nemely stejny tvar sekci. */
-static volatile uint32_t __attribute__((used, section(".data"))) decim_run = DECIM_RUN_INIT;
 
 /* ════ B1423 — ZDROJ DERIVACE: develop deskriptor 0x1F0 na `obj+8` ═════════
  * PROC TADY (odvozeno z ROM, nic se netipuje):
@@ -4425,21 +4392,6 @@ static volatile uint32_t __attribute__((used, section(".data"))) decim_run = DEC
 #define SSD_OBJP      0x00026408u   /* literal [0xFF183B44] — zaloha na handle */
 #define SSD_NAT_V     1274u         /* slot k1 +0x144, cteno z ROM */
 #define SSD_RUN_INIT  3 /* B1493 zpet */             /* 0 = PASIVNI · 1 = V 1080 · 2 = V 2154 · 3 = V 2340 */
-/* ══ B1428 — SUBSTITUOVAT AZ PO NATIVNIM PRECHODU DO 1x3 ════════════════════
- * B1426 i B1427 dosahly deklarace 2340 (hdsz/11394/1A00C), ale dump develop
- * bufferu (B1427 `007_DEV.yuv`) ukazal obraz jen v hornich ~54 % — produkci
- * drzi `C0F1155C = 0x04F9076F` (vstup resizeru 1274).
- * Korpus 283 behu: `1155C` skoci na `0x0923076F` (2340) SAM, ale jen kdyz
- * `C0F08184` PREJDE 1317 -> 2401 pri stavbe 1x3 cesty. V obou nasich bezich
- * ten prechod nenastal: v B1426 uz tam nase 2340 bylo predem, v B1427
- * crop_rec 1x3 nenaskocil (`08184` = 525 cely beh).
- * ⇒ Hradlo: substituovat teprve, az je `1155C` NATIVNE na 2340. Pak sedi
- *   obe poloviny najednou a kazda z nich je samostatne zmerena.
- * ⚠️ Nesubstituuje-li se napoprve (SetParam vystrelil driv nez prepocet),
- *   staci vyskocit z 1x3 a zpet — SetParam vystreli znovu (B1423b). */
-#define SSD_WAIT_INIT 0             /* 1 = cekat na 1155C==2340 · 0 = chovani B1427 */
-static volatile uint32_t __attribute__((used, section(".data"))) ssd_wait = SSD_WAIT_INIT;
-#define SSD_GO_1155C  0x0923076Fu
 static volatile uint32_t __attribute__((used, section(".data"))) ssd_run = SSD_RUN_INIT;
 /* U13: hradlo bnc_run (BOUNCE_RUN_INIT 0) se nikde necetlo ⇒ odstraneno. */
 
@@ -4452,7 +4404,7 @@ static volatile uint32_t ssd_hits=0, ssd_ns=0, ssd_sub=0, ssd_bad=0, ssd_last=0;
 /* B1423c — `hits = 0` musi byt VYLOZITELNE: bez casu zapisu sondy je nulovy citac
  * jen snimek, ne mereni ⇒ [[feedback_payload_padleho_behu_je_zastaraly_snimek]] */
 static volatile uint32_t ssd_pre=0, ssd_post=0, ssd_t_sub=0;
-static volatile uint32_t ssd_skip=0, ssd_l55=0, ssd_l54=0;   /* B1428 */
+static volatile uint32_t ssd_l55=0, ssd_l54=0;   /* B1428 */
 static volatile int      ssd_ret=-99;
 static uint32_t ssd_t[SSD_N], ssd_ds[SSD_N], ssd_r68[SSD_N], ssd_r4[SSD_N];
 static uint32_t ssd_h1[SSD_N], ssd_h2[SSD_N], ssd_gate[SSD_N], ssd_mode[SSD_N];
@@ -4524,7 +4476,6 @@ static void ssd_apply(uint32_t d)
     uint32_t v = (ssd_run == 3u) ? DEV_V : (ssd_run == 2u) ? 2154u : 1080u;
     if ((uint32_t)MEM(d + 0x144u) != SSD_NAT_V) return;   /* klic: jen nativni 1x3 slot */
     /* B1428 — druhy klic: pustit se do toho AZ kdyz resizer uz nativne mluvi o 2340 */
-    if (ssd_wait && (uint32_t)shamem_read(0xC0F1155Cu) != SSD_GO_1155C) { ssd_skip++; return; }
     ssd_l55 = (uint32_t)shamem_read(0xC0F1155Cu);
     ssd_l54 = (uint32_t)shamem_read(0xC0F1154Cu);
     uint32_t rec = (((v + 6u) + 15u) / 16u) * 16u;        /* ceil16(outV+6) */
@@ -4579,40 +4530,6 @@ static void ssd_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
     }
 }
 
-/* ══ B1420 — SW RENDER: CAPTURE BUFFER → LCD (obchazi celou zamrzlou cestu) ══
- * Proc tudy: develop output je pevnych 1274 radku (per-mode ROM tabulka
- * @0xFF93FAA0, immovable) => nahled je CROP hornich ~54 % sceny. Vsechny paky
- * na vystupni strane jsou 5 mesicu mrtve (POSTMORTEM_2026_09_02).
- * ALE B1405 dokazal, ze CELA scena (2399 radku) v capture bufferu JE a da se
- * precist — dumpli jsme ji jako obrazek. Tenhle build ji misto do souboru
- * kresli rovnou na LCD. Canonova pipeline se tim vubec neresi.
- * Recording-safe: ctem jen capture buffer, nic v nem nemenime.
- *
- * Mechanismus = `CBR_DISPLAY_FILTER` (ML, `CONFIG_DISPLAY_FILTERS` je na
- * 5D3.123 zapnuty — platform/5D3.123/internals.h:79). Tentyz hook pouziva
- * `silent.mo` (`silent_pic_preview`) i `mlv_lite`, takze to neni nase novota:
- *   ctx == 0  → vratit, jestli filtr ma bezet
- *   ctx != 0  → ctx je `struct display_filter_buffers *`, kreslime do `dst_buf`
- * Vyhoda proti `CBR_VSYNC`: o casovani a double-buffering se stara display kod,
- * nezavodime s pipeline o obsah bufferu.
- *
- * Format cile: YUV422 **UYVY** (`src/imgconv.h:20`
- * `UYVY_PACK(u,y1,v,y2) = u | y1<<8 | v<<16 | y2<<24`), tedy jedno 32b slovo =
- * dva pixely. Sedive => U = V = 0x80 ⇒ slovo `0x00800080 | y<<8 | y<<24`.
- * ⚠️ POZOR: `write_capture_dump` (B1405) sklada bajty OPACNE (Y,128) — to je
- * format toho .yuv souboru pro nasi analyzu, NE format LCD bufferu.
- *
- * Hradlo je RUNTIME (`swr_run` v `.data`), ne `#define` — dnesni lekce:
- * prepnuti makra meni codegen napric modulem a zadny bisect pak neni
- * jednoproměnny ⇒ [[feedback_hradlo_pres_define_meni_codegen]].
- * ⇒ dvojice binarek se lisi JEDINYM bajtem.
- *
- * VYKON: v tesne smycce nesmi byt deleni — ARM946 nema HW divider a
- * `__aeabi_uidiv` by na 172 800 pixelu zabil snimek. Proto se mapovani
- * x i y predpocita do LUT a prepocita jen pri zmene geometrie. */
-#define SWR_RUN_INIT 0        /* B1422: SW render VYPNUT — tenhle beh je o decimaci */
-#define SWR_WMAX     1024     /* strop LUT, realne LV je 720x480 */
-#define SWR_HMAX     720
 /* ══ B1421 — FAZOVE KONSTANTNI VZORKOVANI (oprava pruhovani) ════════════════
  * B1420 vzorkoval `sx = ox*xb/W & ~3` (krok ~5 B zarovnany na slovo) a bral
  * horni bajt slova. To beatuje se DVEMA periodami zdroje naraz:
@@ -4631,7 +4548,6 @@ static void ssd_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
 #define DUMP_W 720
 #define DUMP_H 480
 
-static volatile uint32_t capd_off = 0;
 
 /* bajt na libovolne adrese (MEM je 32b, little-endian — stejne jako 006_ROW) */
 static inline uint32_t capd_byte(uint32_t a)
@@ -4688,68 +4604,7 @@ static int pya_gr_ret, pya_aw_ret;
 static volatile uint32_t pya_gr_n, pya_aw_n, pya_skip, pya_pool_last;
 static volatile uint32_t pyw_hits, pyw_subB, pyw_last;
 
-#define SWR_SAMP_STEP 28
-#define SWR_SAMPMAX   512
-static volatile uint32_t __attribute__((used, section(".data"))) swr_run = SWR_RUN_INIT;
 
-static volatile uint32_t swr_calls = 0, swr_draws = 0, swr_nogate = 0, swr_nocap = 0;
-static volatile uint32_t swr_ms_last = 0, swr_ms_max = 0, swr_ms_sum = 0;
-static volatile uint32_t swr_ch = 0xFF, swr_addr = 0, swr_yb = 0, swr_xb = 0;
-static volatile uint32_t swr_w = 0, swr_h = 0, swr_pitch = 0;
-static uint16_t swr_xlut[SWR_WMAX / 2];   /* index do swr_rowbuf pro vystupni slovo */
-static uint32_t swr_ylut[SWR_HMAX];
-static uint8_t  swr_rowbuf[SWR_SAMPMAX];  /* jeden zdrojovy radek, uz podvzorkovany */
-static volatile uint32_t swr_nsamp = 0;
-static uint32_t swr_lut_key = 0;          /* xb,yb,W,H — pri zmene prepocitat */
-
-/* Najdi capture kanal STEJNOU metodou jako B1405 (`write_capture_dump`):
- * EDMAC ch N: adresa = C0F04008 + N*0x100, size = C0F04010 + N*0x100 = (yb<<16)|xb.
- * Full-height capture = yb ~2399. Overeno merenim: ch=4 addr=0d31a000 yb=2399 xb=3640. */
-static int swr_find_capture(void)
-{
-    /* Rychla cesta: kanal uz zname => 2 MMIO cteni misto 64. Tohle bezi
-     * pri KAZDEM dotazu display filtru, takze na tom zalezi. */
-    if (swr_ch != 0xFFu) {
-        uint32_t sz = (uint32_t)shamem_read(0xC0F04010u + swr_ch * 0x100u);
-        uint32_t yb = sz >> 16, xb = sz & 0xFFFFu;
-        if (yb >= 2200u && yb <= 2500u && xb >= 1000u) {
-            uint32_t a = (uint32_t)shamem_read(0xC0F04008u + swr_ch * 0x100u);
-            if (a) { swr_addr = a; swr_yb = yb; swr_xb = xb; return 1; }
-        }
-        swr_ch = 0xFFu;                   /* uz nesedi — projit znovu vsechny */
-    }
-    for (uint32_t c = 0; c < 0x20u; c++) {
-        uint32_t sz = (uint32_t)shamem_read(0xC0F04010u + c * 0x100u);
-        uint32_t yb = sz >> 16, xb = sz & 0xFFFFu;
-        if (yb >= 2200u && yb <= 2500u && xb >= 1000u) {
-            uint32_t a = (uint32_t)shamem_read(0xC0F04008u + c * 0x100u);
-            if (!a) return 0;
-            swr_ch = c; swr_addr = a; swr_yb = yb; swr_xb = xb;
-            return 1;
-        }
-    }
-    return 0;
-}
-
-static void swr_build_lut(uint32_t xb, uint32_t yb, uint32_t W, uint32_t H)
-{
-    uint32_t key = (xb << 20) ^ (yb << 8) ^ (W << 4) ^ H;
-    if (key == swr_lut_key) return;
-    if (W > SWR_WMAX) W = SWR_WMAX;
-    if (H > SWR_HMAX) H = SWR_HMAX;
-    uint32_t ns = xb / SWR_SAMP_STEP;
-    if (ns > SWR_SAMPMAX) ns = SWR_SAMPMAX;
-    if (ns < 1u) ns = 1u;
-    swr_nsamp = ns;
-    for (uint32_t i = 0; i < W / 2u; i++) {      /* xlut = INDEX do swr_rowbuf */
-        uint32_t k = (i * 2u * ns) / W;
-        if (k >= ns) k = ns - 1u;
-        swr_xlut[i] = (uint16_t)k;
-    }
-    for (uint32_t j = 0; j < H; j++)
-        swr_ylut[j] = ((j * yb) / H) & ~1u;      /* suda radka = konst. Bayer parita */
-    swr_lut_key = key;
-}
 
 /* B1522 — DESQUEEZE NA DISPLEJI. LCD vetev da 464 r. (16/39) vystredene v 720x480 (r. 8..471);
  * spravny pomer 1x3 = 5712:2266 = 2,52:1 ⇒ na 714 px sirky 283 r. Filtr: dst r. [top,top+OUT) = src
@@ -4858,59 +4713,7 @@ static void dsq_gate_sample(void)
     dg_ds = lv_dispsize; dg_gs = gui_state; dg_gm = *(int *)0x26574;
     dg_disp = *(volatile uint32_t *)(*(volatile uint32_t *)0x24758u + 4u);   /* YUV422_LV_BUFFER_DISPLAY_ADDR (bez HDMI) */
 }
-static unsigned int swr_filter(unsigned int ctx)
-{
-    if (lvfix_blocked || fx_pwr_ev) return 0;   /* FX91 (REPORT2 TOP1): po vypinaci ML display filter VYP ⇒ displej zpet na nativni YUV buffer, nez Canon zhasina displej (OTHER_SUSPEND ceka na display driver bez timeoutu) */
-    if (ctx == 0) {                       /* ma filtr vubec bezet? */
-        swr_calls++;
-        if (!swr_run) return 0;
-        if (!decl_gate()) { swr_nogate++; return 0; }   /* jen zivy 1x3 v X1 */
-        if (!swr_find_capture()) { swr_nocap++; return 0; }
-        return 1;
-    }
 
-    struct display_filter_buffers *b = (struct display_filter_buffers *)(uintptr_t)ctx;
-    if (!b || !b->dst_buf) return CBR_RET_CONTINUE;
-
-    struct vram_info *v = get_yuv422_vram();
-    if (!v || v->width <= 0 || v->height <= 0) return CBR_RET_CONTINUE;
-    uint32_t W = (uint32_t)v->width, H = (uint32_t)v->height;
-    if (W > SWR_WMAX) W = SWR_WMAX;
-    if (H > SWR_HMAX) H = SWR_HMAX;
-    uint32_t stride = (v->pitch > 0) ? (uint32_t)v->pitch / 4u : W / 2u;
-    swr_w = W; swr_h = H; swr_pitch = (uint32_t)v->pitch;
-
-    uint32_t xb = swr_xb, yb = swr_yb;
-    if (!xb || !yb) return CBR_RET_CONTINUE;
-    swr_build_lut(xb, yb, W, H);
-
-    uint32_t src = swr_addr | 0x40000000u;    /* UNCACHED alias — vid DMA data */
-    uint32_t *dst = (uint32_t *)b->dst_buf;
-    uint32_t t0 = (uint32_t)get_ms_clock();
-
-    uint32_t ns = swr_nsamp;
-    for (uint32_t oy = 0; oy < H; oy++) {
-        uint32_t rb = src + swr_ylut[oy] * xb;
-        /* faze 1 — nacist radek s KONSTANTNI fazi (drahe uncached cteni, jen ns x) */
-        for (uint32_t k = 0; k < ns; k++)
-            /* B1445: tataz oprava faze jako v write_capture_dump.
-             * swr_run je 0, takze na TOMHLE behu to nic nemeni — jen at
-             * nezustane v modulu druha kopie te same chyby. */
-            swr_rowbuf[k] = (uint8_t)capd_byte(rb + k * SWR_SAMP_STEP + capd_off);
-        /* faze 2 — rozexpandovat do LCD radku (uz jen z SRAM) */
-        uint32_t *o = dst + oy * stride;
-        for (uint32_t i = 0; i < W / 2u; i++) {
-            uint32_t y = swr_rowbuf[swr_xlut[i]];
-            o[i] = 0x00800080u | (y << 8) | (y << 24);  /* UYVY, U=V=128 */
-        }
-    }
-
-    uint32_t dt = (uint32_t)get_ms_clock() - t0;
-    swr_ms_last = dt; swr_ms_sum += dt;
-    if (dt > swr_ms_max) swr_ms_max = dt;
-    swr_draws++;
-    return CBR_RET_CONTINUE;
-}
 
 /* ══ B1416 — SUBSTITUCE VYSTRCENA Z `sed_hook` DO VLASTNI FUNKCE ═══════════
  * B1415 (delici test) rozhodl: `DECIM_ON` JE vinik ERR70, ackoli se jeho kod
@@ -4924,41 +4727,6 @@ static unsigned int swr_filter(unsigned int ctx)
  * ⇒ Blok se presouva do vlastni `noinline` funkce. V hooku zustava jedina
  *   podminka a volani, takze se prolog ma vratit na 6 registru.
  * Kontrola pred nasazenim: `push` v `sed_hook` musi byt zase {r4..r8,lr}. */
-static __attribute__((used, noinline)) void decim_try(uint32_t st)
-{
-    if (!decim_run) return;          /* B1418: runtime hradlo — viz decim_run */
-    if (!decl_gate()) return;
-    if (!(st >= 0x1000u && st < 0x50000000u && !(st & 3u))) return;
-    decim_sed++;
-    if ((uint32_t)MEM(st + 0x20u) == 2339u &&      /* p3[8]  = yb    */
-        (uint32_t)MEM(st + 0x18u) == 3360u &&      /* p3[6]  = xb    */
-        (uint32_t)MEM(st + 0x04u) ==  280u) {      /* p3[1]  = off1b */
-        /* ══ B1422 — OPRAVA: yb ZUSTAVA 1274, meni se JEN krok ═════════════
-         * Mereni (LOTUS `E 1 17 c0f26900`) dokazalo, ze decimace B1411/B1416/
-         * B1419 DOSEDLA (`4910d20` = yb 1169) — a vsech 7 takovych behu umrelo.
-         * Padly payload to zatajil: `pl_write` bezi v ~1-2 s, substituce az v
-         * ~5-6 s, takze `# SEDC 0 volani` byl zastaraly snimek, ne mereni.
-         * ⇒ [[project_ERR70_JE_Z_DECIMACE_payload_byl_zastaraly_2026_09_12]]
-         *
-         * PROC to zabijelo (aritmetika, ne dohad):
-         *   nativni pitch CH19 = xb + off1b = 3360 + 280 = 3640
-         *                      = PRESNE jeden capture radek  ⇒ cte souvisle
-         *   consumer:  ch 0x0a = 1274 radku, ch 0x13 = 1273  (LOTUS, zmereno)
-         *   B1411 dalo yb = 2339/2 = 1169  ⇒ consumer chtel 1274, dostal 1169
-         *                                  ⇒ HLADOVENI o 105 radku = nekoherentni sada
-         * To je presne ZAKON projektu: kazdy nenativni POCET zastavi cestu.
-         *
-         * ⇒ Nechat POCET, ktery derivace vyrobila (1274), a zmenit JEN KROK:
-         *   off1b = 3920 ⇒ pitch 7280 = 2 capture radky
-         *   1274 radku x 2 = 2548 zdrojovych radku ⇒ pokryje CELOU scenu (2399)
-         *   span = 7280*1274 + 3360 = 9 278 080 B
-         *   capture buffer = 2400*3640 = 8 736 000 B
-         *   ⇒ presah 542 080 B = 149 radku = 5,8 % (jen CTENI, spodnich ~6 %
-         *     obrazu bude smeti — prijatelna cena za zbylych 94 % cele sceny) */
-        MEM(st + 0x20u) = 1274u;         decim_ybsub++;
-        MEM(st + 0x04u) = DECIM_OFF1B;   decim_o1sub++;
-    }
-}
 /* ══ B1410 — SEDC: obsah deskriptoru CH19 v OKAMZIKU volani SetEDmac ═══════
  * B1408/B1409 value-key nikdy nevystrelil a duvod je v DIAGNOSTICE, ne v pace:
  * `SEDD` tiskne obsah struktury az na KONCI behu (`sedh_r2[ch]` drzi jen ADRESU),
@@ -5640,7 +5408,6 @@ static void sed_hook_b(uint32_t *regs, uint32_t *stack, uint32_t pc)
      *     radku 2340             ->  1170                (yb+1)
      *     span  8 517 320        ->  8 513 680 = 0,9996x  ⇒ NEPRETECE zdroj
      * ⇒ [[KARTA_B1411]], [[reference_SetEDmac_p3_mapovani_a_vada_SEDD_2026_09_10]] */
-    if (ch == 0x19u) decim_try(regs[2]);   /* B1418: vzdy prelozeno, hradli `decim_run` */
     if (ch != SED_CH) return;
     sed_ch10++;
     if (sed_seen < SED_RING) {
@@ -6361,7 +6128,6 @@ static void te2_geom(uint32_t rw, int r)
     if ((rw & ~0x40000000u) == TE2R_BASE + TE2_LCD_I * 0x488u) hv8_x0w = 0u;   /* HV8: +0x20 radku (1,0) je ted logicky orez (vsechny vetve vyse ho pisou) */
     h2_canvas(rw);   /* H2: HDMI radek ⇒ pomery platna podle prave zapsanych poli LCD (bez H2 / radek LCD: nic) */
 }
-static void et_start(int ph, uint32_t now);   /* FX20 */
 /* FX21 (06.10. noc, NALEZ tracerem FX20 + Ghidra): orez B se na KONCI snimku UVOLNUJE (C0F11920←0, 11924←1, FUN_01e06dc8) jen pro mi1 5/6:
  * platno FUN_01e179d2 (+0xD0 == 0): 0x01E17A28 `cmp r0,#5; beq rel; cmp r0,#6; bne ret`; LCD FUN_01e18aa8 jen kdyz +0x1C == 0 (v x1 platno aktivni).
  * Tracer: x10 11920/11924 = 0/1 zapsano 134× (kazdy snimek), x1 jen 5×. ⇒ v x1 orez spusten, NIKDY uvolnen ⇒ po 1. snimku stoji ⇒ ch5 (maska 8).
@@ -6395,7 +6161,7 @@ static void eeko_crop_patch(int on)
         if (FX21_REL) { MEM(EEKO_REL_A1) = EEKO_REL_N1; MEM(EEKO_REL_A2) = EEKO_REL_N2; }   /* FX21: uvolneni orezu i pro x1 */
         if (FX25_LREL && (MEM(EEKO_L1_A) != EEKO_L1_O || MEM(EEKO_L2_A) != EEKO_L2_O)) return;
         if (FX25_LREL) { MEM(EEKO_L1_A) = EEKO_L1_N; MEM(EEKO_L2_A) = EEKO_L2_N; }   /* FX25 */
-        if (FX8_SRC) MEM(EEKO_SRC_A) = EEKO_SRC_NEW; MEM(EEKO_CROP_A) = EEKO_CROP_NEW; sync_caches(); eeko_crop_on = 1; eeko_crop_n++; et_start('B', (uint32_t)get_ms_clock()); }   /* FX20: faze B od patche (vc. initu LCD cesty) */
+        if (FX8_SRC) MEM(EEKO_SRC_A) = EEKO_SRC_NEW; MEM(EEKO_CROP_A) = EEKO_CROP_NEW; sync_caches(); eeko_crop_on = 1; eeko_crop_n++; }
     else if (!on && eeko_crop_on) { if (w == EEKO_CROP_NEW) MEM(EEKO_CROP_A) = EEKO_CROP_ORG; if (w2 == EEKO_SRC_NEW) MEM(EEKO_SRC_A) = EEKO_SRC_ORG;
         if (MEM(EEKO_REL_A1) == EEKO_REL_N1) MEM(EEKO_REL_A1) = EEKO_REL_O1; if (MEM(EEKO_REL_A2) == EEKO_REL_N2) MEM(EEKO_REL_A2) = EEKO_REL_O2;   /* FX21 */
         if (MEM(EEKO_L1_A) == EEKO_L1_N) MEM(EEKO_L1_A) = EEKO_L1_O; if (MEM(EEKO_L2_A) == EEKO_L2_N) MEM(EEKO_L2_A) = EEKO_L2_O;   /* FX25 */
@@ -7845,16 +7611,10 @@ static int lvg_konfig(char *b, int n)   /* LVG1: konfigurace + citace (KONFIG pr
     if (r > n - 1) r = n - 1;
     return r;
 }
-/* FX5 (06.10., TODO #8) — DRZET KOHERENCI SADY FIRE. Zamrzy FX4/MD3: ve stinu pri zamrzu NATIVNI 37AD0 (0x5250207, ref 0x9050207),
- * jinde 08184 0x525 (ref 0x905). 37AD0/08B64/08B6C/2E03C Canon pise cestou mimo hacky (B1507) ⇒ x4_force jen pri initu 1x3;
- * 08184 hak nahradi jen v okne initu (init_gate / 1 s po listu 1x3) ⇒ pozdejsi nativni zapis Canonu projde. Jediny nativni clen
- * = nekoherentni sada = zamrz („single-reg = freeze“). ⇒ 5×/s mimo REC: nativni hodnota ve stinu ⇒ vratit FIRE hodnotu (MMIO + stin,
- * stejne jako x4_force / Canon EngDrvOut). Log kazde opravy (max 20) do BOOTFIX. */
-#define FX5_ON 1
 static volatile uint32_t fx5_n = 0;
 static void fx5_step(uint32_t now)
 {
-    if (!FX5_ON || !lvfix_on || !pset_armed || RECORDING || !lv || LV_PAUSED || ps.on || ser_on || lv_dispsize != 1) return;
+    if (!lvfix_on || !pset_armed || RECORDING || !lv || LV_PAUSED || ps.on || ser_on || lv_dispsize != 1) return;
     if (!IS13V((uint32_t)shamem_read(0xC0F06804u))) return;
     static const uint32_t rr[4] = { 0xC0F08B64u, 0xC0F37AD0u, 0xC0F08B6Cu, 0xC0F2E03Cu }, nat[4] = { 0x525u, 0x525u, 0x51Eu, 0x51Du };
     uint32_t bad = 0, v84 = (uint32_t)shamem_read(0xC0F08184u);
@@ -7873,144 +7633,16 @@ static void fx5_step(uint32_t now)
                  FIO_WriteFile(f, b, n); FIO_CloseFile(f); }
     }
 }
-/* FX7d (06.10., #16) — PASIVNI ZAZNAM LCD vetve EEKO pri orezu (FX7c porad stoji, histogram okno nebylo jedinou pricinou).
- * 1×/s (max 40 r.) do ML/LOGS/FX7D.TXT: maska cekajicich bitu 0x01E80548 (1 vstup, 8 ch5 LCD, 0x80 histogram, 0x10/0x90 platno, 6/0x60),
- * vystupni rozmer retezce 0x1E81F74 (6 slov), stav 0x1E8053C (+0x10 mi1, +0x14 mi2, +0x28 hotove kroky, +0x90), ch5 C0F04500..14,
- * histogram C0F16080..8C. Necachovany alias 0x4xxxxxxx (EEKO RAM). Jen cteni. */
-#define FX7D_ON 0   /* FX10: VYP — prubezny zapis na kartu = dioda po vypnuti + lag (feedback_zadne_logy_na_kartu); data x1/x10 uz mame (logs_archive/2026_10_06_FX9_test) */
-static void fx7d_step(uint32_t now)
-{
-    static uint32_t n = 0, last = 0, row_done = 0;
-    if (!FX7D_ON || !lv || n >= 40u || now - last < (n >= 10u ? 5000u : 1000u) || !fio_ok()) return;   /* FX9: po 10 r. jen 1×/5 s */
-    last = now;
-    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/FX7D.TXT"); if (!f) return;
-    static char b[1600]; int m = 0;
-    #define U(a) (*(volatile uint32_t *)((a) | 0x40000000u))
-    {   static int dumped = 0; int bit = lv_dispsize == 10 ? 2 : lv_dispsize == 1 ? 1 : 0;   /* FX9: aktivni radek te2 (mi1/mi2 ze stavu) + vstup 0x1E81F14 */
-        if (bit && !(dumped & bit) && now > 3000u) { dumped |= bit;
-            uint32_t mi1 = U(0x01E8053Cu + 0x10u), mi2 = U(0x01E8053Cu + 0x14u), ar = 0x01E4C52Cu + mi1 * 0x488u + mi2 * 0xE8u;
-            m += snprintf(b + m, sizeof(b) - m, "FX9 ds %d mi %d/%d radek %x +00..+E4:", (int)lv_dispsize, (int)mi1, (int)mi2, (unsigned)ar);
-            for (uint32_t o = 0; o <= 0xE4u; o += 4u) { m += snprintf(b + m, sizeof(b) - m, " %x", (unsigned)U(ar + o)); }
-            m += snprintf(b + m, sizeof(b) - m, "\n  vstup 1E81F14:");
-            for (uint32_t o = 0; o < 0x18u; o += 4u) { m += snprintf(b + m, sizeof(b) - m, " %x", (unsigned)U(0x01E81F14u + o)); }
-            m += snprintf(b + m, sizeof(b) - m, " | 110D8 %x 11928 %x 1192C %x 11930 %x 11934 %x\n", (unsigned)MEM(0xC0F110D8u), (unsigned)MEM(0xC0F11928u),
-                          (unsigned)MEM(0xC0F1192Cu), (unsigned)MEM(0xC0F11930u), (unsigned)MEM(0xC0F11934u)); } }
-    if (!row_done && te2r_row) { row_done = 1; m += snprintf(b + m, sizeof(b) - m, "te2 radek %x +00..+64:", (unsigned)te2r_row);
-        for (uint32_t o = 0; o <= 0x64u; o += 4u) { m += snprintf(b + m, sizeof(b) - m, " %x", (unsigned)U(te2r_row + o)); }
-        m += snprintf(b + m, sizeof(b) - m, "\n"); }
-    m += snprintf(b + m, sizeof(b) - m, "t=%d geo %d fz %d full %d 6804 %x ds %d | maska %x | out", (int)now, te2_geo, (int)wd_frozen, (int)dv_s_full,
-                  (unsigned)shamem_read(0xC0F06804u), (int)lv_dispsize, (unsigned)U(0x01E80548u));
-    for (uint32_t o = 0; o < 0x18u; o += 4u) m += snprintf(b + m, sizeof(b) - m, " %x", (unsigned)U(0x01E81F74u + o));
-    m += snprintf(b + m, sizeof(b) - m, " | st mi %d/%d +28 %x +90 %x | ch5", (int)U(0x01E8053Cu + 0x10u), (int)U(0x01E8053Cu + 0x14u), (unsigned)U(0x01E8053Cu + 0x28u), (unsigned)U(0x01E8053Cu + 0x90u));
-    for (uint32_t a = 0xC0F04500u; a <= 0xC0F04514u; a += 4u) m += snprintf(b + m, sizeof(b) - m, " %x", (unsigned)MEM(a));
-    m += snprintf(b + m, sizeof(b) - m, " | hist");
-    for (uint32_t a = 0xC0F16080u; a <= 0xC0F1608Cu; a += 4u) m += snprintf(b + m, sizeof(b) - m, " %x", (unsigned)MEM(a));
-    m += snprintf(b + m, sizeof(b) - m, " | okno %x %x %x %x\n", (unsigned)hw_ctx ? (unsigned)MEM(hw_ctx + 0xA0u) : 0u, hw_ctx ? (unsigned)MEM(hw_ctx + 0xA4u) : 0u,
-                  hw_ctx ? (unsigned)MEM(hw_ctx + 0xA8u) : 0u, hw_ctx ? (unsigned)MEM(hw_ctx + 0xACu) : 0u);
-    #undef U
-    FIO_WriteFile(f, b, m); FIO_CloseFile(f); n++;
-}
-/* ═══ FX20 (06.10. noc, #16) — EEKO ZAPISOVY TRACER (port v228, crop_rec_id947 05-2026; user pref v247/v228 tracer pro EEKO reverz) ═══
- * Hook = B.W z EEKO_EngDrvOut (0x01E02A00, puvodni slovo 0xF3C04B33) na sablonu v EEKO RAM mezere 0x01E50000 (v172 overeno), ktera
- * zaznamena {addr, val, LR, lv_dispsize, ts} a sama provede puvodni zapis (stin + MMIO). Kruh ET_N udalosti. v257 substituce VYP (mode 0).
- * Faze: B = x1 s orezovym patchem od zapisu patche; C = x1 po pojistce (bez patche, reference); A = vstup do x10 (Canon nativni orez).
- * Kazda faze ⇒ souhrn unikatnich C0Fxxxxx registru (prvni/posledni hodnota, pocet, LR) ⇒ 1× ML/LOGS/ETR_x.TXT (jen kdyz LV bezi, ne pri vypinani). */
-#define FX20_ON 0   /* FX31: tracer VYP (FX30 s tracerem NEzamrzl ⇒ test: je zasek FX26 casovanim/.bss?). FX30: tracer ZAP s dynamickou pameti. FX21: tracer VYP (data mame; s nim dioda po vypnuti — hacek zustava v EEKO; nazvy souboru %c v ML snprintf nefunguje) */
 /* FX30 (06.10. noc): tracer s DYNAMICKOU pameti (pravidlo feedback_zadna_velka_staticka_pole_v_modulu — FX20 static 327 kB ⇒ dioda).
  * Buffer fio_malloc az pri 1. fazi, hacek instalovan az tehdy; po posledni fazi / pri vypinani hacek pryc (puvodni slovo) a buffer uvolnen. */
 #define ET_N 16384u
-#define ET_HOOK 0x01E50000u
-#define ET_TGT  0x01E02A00u
-#define ET_ORG  0xF3C04B33u
 typedef struct { uint32_t addr, val, caller, mode, ts; } et_evt_t;
-static volatile uint8_t et_active = 0; static volatile uint32_t et_count = 0, et_over = 0, et_installed = 0, et_orig = 0;
-static uint8_t *et_raw = 0; static volatile et_evt_t *et_evts = 0;   /* et_evts = necachovany alias pro cteni ARM */
-static volatile uint32_t et_v257_mode = 0, et_v257_cnt = 0; static volatile uint32_t et_v257_table[24][2];
-static const uint8_t et_tmpl[218] = {
-0x1f,0xb5,0x4c,0xf6,0xef,0x52,0xca,0xf6,0xab,0x32,0x13,0x78,
-    0x00,0x2b,0x2f,0xd0,0x4c,0xf6,0xef,0x52,0xca,0xf6,0xab,0x32,
-    0x13,0x68,0x40,0xf2,0x00,0x04,0xc0,0xf2,0x01,0x04,0xa3,0x42,
-    0x1c,0xda,0x4c,0xf6,0xef,0x54,0xca,0xf6,0xab,0x34,0x04,0xeb,
-    0x03,0x14,0x04,0xeb,0x83,0x04,0x20,0x60,0x61,0x60,0x05,0x9b,
-    0xa3,0x60,0x4c,0xf6,0xef,0x53,0xca,0xf6,0xab,0x33,0x1b,0x68,
-    0xe3,0x60,0x42,0xf2,0x14,0x03,0xcc,0xf2,0x24,0x03,0x1b,0x68,
-    0x23,0x61,0x13,0x68,0x03,0xf1,0x01,0x03,0x13,0x60,0x07,0xe0,
-    0x4c,0xf6,0xef,0x52,0xca,0xf6,0xab,0x32,0x13,0x68,0x03,0xf1,
-    0x01,0x03,0x13,0x60,0x4c,0xf6,0xef,0x52,0xca,0xf6,0xab,0x32,
-    0x14,0x68,0x00,0x2c,0x20,0xd0,0x4c,0xf6,0xef,0x53,0xca,0xf6,
-    0xab,0x33,0x1b,0x68,0x01,0x2b,0x19,0xd1,0x01,0x2c,0x01,0xd1,
-    0x0a,0x23,0x00,0xe0,0x14,0x23,0x00,0x98,0x4c,0xf6,0xef,0x52,
-    0xca,0xf6,0xab,0x32,0x14,0x68,0x84,0x42,0x09,0xd1,0x54,0x68,
-    0x01,0x94,0x4c,0xf6,0xef,0x52,0xca,0xf6,0xab,0x32,0x14,0x68,
-    0x01,0x34,0x14,0x60,0x02,0xe0,0x08,0x32,0x01,0x3b,0xef,0xd1,
-    0xbd,0xe8,0x1f,0x40,0x42,0xf6,0xd0,0x23,0xc0,0xf2,0xe0,0x13,
-    0x1b,0x68,0x1b,0x68,0xc0,0xf3,0x12,0x02,0xd1,0x50,0x01,0x60,
-    0x70,0x47,
-};
-static void et_movw(uint8_t *p, uint8_t rd, uint16_t v, int top)
-{
-    uint32_t imm4 = (v >> 12) & 0xF, i = (v >> 11) & 1, imm3 = (v >> 8) & 7, imm8 = v & 0xFF;
-    uint16_t hw1 = (top ? 0xF2C0 : 0xF240) | (i << 10) | imm4, hw2 = (imm3 << 12) | ((uint16_t)rd << 8) | imm8;
-    p[0] = hw1 & 0xFF; p[1] = hw1 >> 8; p[2] = hw2 & 0xFF; p[3] = hw2 >> 8;
-}
-static void et_pair(uint8_t *b, uint32_t off, uint8_t rd, uint32_t a) { et_movw(b + off, rd, (uint16_t)(a & 0xFFFF), 0); et_movw(b + off + 4, rd, (uint16_t)(a >> 16), 1); }
-static uint32_t et_bw(uint32_t src, uint32_t tgt)
-{
-    uint32_t u = (uint32_t)((int32_t)(tgt - (src + 4))), S = (u >> 24) & 1, I1 = (u >> 23) & 1, I2 = (u >> 22) & 1;
-    uint32_t J1 = (~(I1 ^ S)) & 1, J2 = (~(I2 ^ S)) & 1;
-    uint16_t hw1 = 0xF000 | (S << 10) | ((u >> 12) & 0x3FF), hw2 = 0x9000 | (J1 << 13) | (J2 << 11) | ((u >> 1) & 0x7FF);
-    return ((uint32_t)hw2 << 16) | hw1;
-}
+static volatile uint8_t et_active = 0; static volatile uint32_t et_count = 0, et_over = 0;
+static volatile et_evt_t *et_evts = 0;   /* et_evts = necachovany alias pro cteni ARM */
 #define ET_U 1024
 static uint32_t *et_ua = 0, *et_uf, *et_ul, *et_un, *et_uc; static int et_nu = 0;
-static int et_alloc(void)
-{
-    if (et_raw) return 1;
-    et_raw = fio_malloc(ET_N * sizeof(et_evt_t) + 64u);
-    et_ua = fio_malloc(ET_U * 5u * 4u);
-    if (!et_raw || !et_ua) { if (et_raw) fio_free(et_raw); if (et_ua) fio_free(et_ua); et_raw = 0; et_ua = 0; return 0; }
-    et_uf = et_ua + ET_U; et_ul = et_uf + ET_U; et_un = et_ul + ET_U; et_uc = et_un + ET_U;
-    et_evts = (volatile et_evt_t *)((uint32_t)et_raw | 0x40000000u);
-    return 1;
-}
-static void et_install(void)
-{
-    if (!FX20_ON || et_installed || !et_raw) return;
-    if (MEM(ET_TGT) != ET_ORG) return;
-    uint8_t *h = (uint8_t *)ET_HOOK;
-    for (unsigned i = 0; i < sizeof(et_tmpl); i++) h[i] = et_tmpl[i];
-    et_pair(h, 0x02, 2, (uint32_t)&et_active);
-    et_pair(h, 0x10, 2, (uint32_t)&et_count);
-    et_pair(h, 0x1a, 4, ET_N);
-    et_pair(h, 0x26, 4, (uint32_t)et_raw & ~0x40000000u);   /* EEKO pise fyzicky (cachovatelna adresa) */
-    et_pair(h, 0x3e, 3, (uint32_t)&lv_dispsize);
-    et_pair(h, 0x60, 2, (uint32_t)&et_over);
-    et_pair(h, 0x70, 2, (uint32_t)&et_v257_mode);
-    et_pair(h, 0x7e, 3, (uint32_t)&lv_dispsize);
-    et_pair(h, 0x98, 2, (uint32_t)&et_v257_table[0][0]);
-    et_pair(h, 0xaa, 2, (uint32_t)&et_v257_cnt);
-    et_orig = MEM(ET_TGT);
-    MEM(ET_TGT) = et_bw(ET_TGT, ET_HOOK);
-    sync_caches();
-    et_installed = 1;
-}
-static volatile uint32_t et_free_t = 0;
-static void et_uninstall(uint32_t now)
-{
-    et_active = 0;
-    if (et_installed) { MEM(ET_TGT) = et_orig; sync_caches(); et_installed = 0; }
-    if (et_raw && !et_free_t) et_free_t = now ? now : 1u;   /* uvolnit az za chvili (EEKO muze byt prave v hacku) */
-}
 static volatile int et_phase = 0;   /* 0 nic, 'B'/'C' bezi */
-static volatile uint32_t et_t0 = 0, et_done_mask = 0, et_tB = 0;
-static void et_start(int ph, uint32_t now)
-{
-    if (!FX20_ON || (et_done_mask & (1u << (ph - 'A'))) || et_phase || ml_shutdown_requested) return;
-    if (!et_alloc()) return;
-    et_active = 0; et_count = 0; et_over = 0;
-    et_install(); if (!et_installed) return;
-    et_phase = ph; et_t0 = now ? now : 1u; et_active = 1;
-}
+static volatile uint32_t et_done_mask = 0;
 static void et_stop(uint32_t now)
 {
     et_active = 0;
@@ -8036,14 +7668,6 @@ static void et_stop(uint32_t now)
     }
     if (m) FIO_WriteFile(f, b, m);
     FIO_CloseFile(f);
-}
-static void et_step(uint32_t now)   /* z fx8_step 5×/s */
-{
-    if (!FX20_ON) return;
-    if (ml_shutdown_requested) { if (et_installed) et_uninstall(now); return; }
-    if (et_phase && (et_count >= ET_N || now - et_t0 > 3000u)) { int ph = et_phase; et_stop(now); if (ph == 'B') et_tB = now ? now : 1u; if (ph == 'C') et_uninstall(now); }
-    if (et_tB && !et_phase && !(et_done_mask & (1u << ('C' - 'A'))) && now - et_tB > 15000u) { et_uninstall(now); et_tB = 0; }   /* bez zaseku C neprijde ⇒ konec */
-    if (et_free_t && now - et_free_t > 2000u) { fio_free(et_raw); fio_free(et_ua); et_raw = 0; et_ua = 0; et_evts = 0; et_free_t = 0; }
 }
 /* FX28 (#13 pri orezove ceste, user: „nechci fotak nicit“): pri POZADAVKU NA VYPNUTI (prop PROP_TERMINATE_SHUT_REQ = 0, jadro ML ho vola synchronne
  * pred zastavenim LV) HNED vratit patch EEKO i vsechna pole te2, ktera orezova cesta meni (inst1, orez, H decim/frakce, topologie) — driv az
@@ -8477,7 +8101,6 @@ static void fx8_step(uint32_t now)
 {
     static uint32_t lp = 0, same = 0, mv = 0;   /* mv: zmeny ch5 po bounce LAD-OFF */
     fx17_write(now);
-    et_step(now);   /* FX20 */
     /* FX24 (#16): 2× jednorazovy vypis ZOBRAZOVANEHO LCD bufferu pri bezici orezove ceste (12 s a 12,5 s od patche) ⇒ FXV1/2.422 + meta do BOOTFIX
      * (video FX22/FX23: ruzovy, stridave radky, zkoseni — rozteč 720 to nebyla) ⇒ pixel po pixelu: format / prokladani / rozteč. */
     {   static int nd = 0; static uint32_t lt = 0;
@@ -8573,7 +8196,6 @@ static void fx8_step(uint32_t now)
     for (uint32_t i = 0; i < te2s_n; i++) te2_w(te2s_rw[i] + 0xD0u, te2s_w[i][13]);   /* FX17: topologie platna zpet (jinak platno bez orezu = nic nespusti) */   /* FX9: te2 NEvracet (bez patche se pole orezu nepouzivaji; navrat nativnich radku + hned bounce = rozsypany obraz FX8) */
     h2_fix();   /* H2: pomery platna k vracenym H polim LCD */
     if (fio_ok()) { FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { char b[120]; int n = snprintf(b, sizeof(b), "t=%d FX8 POJISTKA: ch5 %x stoji 2 s ⇒ patch pryc, te2 zpet, lv_bounce\n", (int)now, (unsigned)p); FIO_WriteFile(f, b, n); FIO_CloseFile(f); } }
-    et_start('C', now);   /* FX20: reference x1 bez patche vc. reinitu */
     lvg_bounce(LVG_LAD, 2, 0);
 }
 static volatile int bs_active; static int rr_busy(uint32_t now);   /* LVG1: hlidac stoji za uvodni obrazovky a ukladani po REC (definice nize) */
@@ -8581,7 +8203,6 @@ static void wd_step(uint32_t now, int sec)   /* BETA9: 5×/s registry, 1×/s sta
 {
     r1_tick(now, sec);   /* R1 */
     if (sec) apo_tick(now);   /* APO2 */
-    fx7d_step(now);   /* FX7d */
     fx8_step(now);    /* FX8 */
     static uint32_t prev[WD_NR]; static int frames_bad = 0;
     fx5_step(now);   /* FX5 */
@@ -13659,7 +13280,6 @@ MODULE_CONFIGS_END()
 
 /* FX28b: obsluha PROP_TERMINATE_SHUT_REQ v modulu ODSTRANENA — FX28 s ni dioda pri vypnuti i bez orezu */
 MODULE_CBRS_START()
-    MODULE_CBR(CBR_DISPLAY_FILTER, swr_filter, 0)
     MODULE_CBR(CBR_KEYPRESS_RAW, lvfix_keypress_raw, 0)   /* FX526 CR86: PRED CBR_KEYPRESS (MLEV_REDRAW = klavesa 0) */
     MODULE_CBR(CBR_KEYPRESS, lvfix_keypress, 0)   /* PL83 zamek Saving, CL2 */   /* B1420 — SW render capture -> LCD */
 MODULE_CBRS_END()
