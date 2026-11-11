@@ -5,7 +5,7 @@ static char __module_string_b_value[] MODULE_STRINGS_SECTION = "MajiQu & Claude 
 static char __module_string_c_name [] MODULE_STRINGS_SECTION = "License";
 static char __module_string_c_value[] MODULE_STRINGS_SECTION = "GPL";
 static char __module_string_d_name [] MODULE_STRINGS_SECTION = "Summary";
-static char __module_string_d_value[] MODULE_STRINGS_SECTION = "LV UI tweaks: Canon 16:9 bars off. Menu Overlay.";
+static char __module_string_d_value[] MODULE_STRINGS_SECTION = "LiveView UI tweaks: Canon bars, REC brightness, button shortcuts, RATE quick menu.";
 
 #define MODULE_STRINGS() \
   MODULE_STRINGS_START() \

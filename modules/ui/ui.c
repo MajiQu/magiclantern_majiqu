@@ -43,6 +43,7 @@
 #include "../lvfix/lvfix_api.h"   /* CL2 brana zapisu na kartu (fio_ok) */
 extern const struct lvfix_api *lvfix_get_api(int ver) __attribute__((weak));
 extern volatile int __attribute__((weak)) lvfix_dbgkit;   /* RC1: UI.TXT je diagnostika ⇒ jen s debug kitem (lvdbg) */
+#define UI_DBGKIT (&lvfix_dbgkit && lvfix_dbgkit)
 
 #ifndef UI_BUILD
 #define UI_BUILD "dev"
@@ -295,6 +296,10 @@ static void key_step(uint32_t now)   /* rb_tick (CBR_SHOOT_TASK) */
 
 static void ui_log(const char *what)
 {
+    /* Pravidlo 2 (R1 27.10.: driv primo FIO): zapis jen pres branu lvfix — fio_ok = ne za REC, ne 6 s po klavese zaznamu, ne po vypinaci.
+     * Bez lvfix (nebo jina verze API) nic: UI.TXT je jen diagnostika. UK6: brana PRED formatovanim (bez kitu zadna prace). */
+    const struct lvfix_api *lf = &lvfix_get_api ? lvfix_get_api(LVFIX_API_VER) : 0;
+    if (!UI_DBGKIT || !lf || !lf->fio_ok()) return;
     char b[640];
     int n = snprintf(b, sizeof(b), "ui %s | %s | KONFIG cbars %d | patch 0x%08x ret %d (ROM 0x%08x) | dlg 0x%08x laid %d | hid %d ext %d mfail %d"
                      " | HS1 bbar %d (aplik %d) patch ret %d (0x%08x) dlg 0x%08x disp %d win_vis %d infotype %d | OLC3f %d n2 %d n4 %d n7 %d n8 %d jine %d tim %d n60 %d prechodu %d | FX177 sloty volne %d"
@@ -310,10 +315,6 @@ static void ui_log(const char *what)
                      key_act[0], key_act[1], key_act[2], key_act[3], key_last, key_last_on, key_gd_btn,
                      !qm_btn, ui_qm_items(), ui_qm_presets(), &crop_qm_info ? crop_qm_info(2) : -1, (int)get_ms_clock());
     if (n > (int)sizeof(b) - 1) n = sizeof(b) - 1;
-    /* Pravidlo 2 (R1 27.10.: driv primo FIO): zapis jen pres branu lvfix — fio_ok = ne za REC, ne 6 s po klavese zaznamu, ne po vypinaci.
-     * Bez lvfix (nebo jina verze API) nic: UI.TXT je jen diagnostika. */
-    const struct lvfix_api *lf = &lvfix_get_api ? lvfix_get_api(LVFIX_API_VER) : 0;
-    if (!lf || !lf->fio_ok() || !(&lvfix_dbgkit && lvfix_dbgkit)) return;
     FILE *f = FIO_CreateFileOrAppend("ML/LOGS/UI.TXT");
     if (f) { FIO_WriteFile(f, b, n); FIO_CloseFile(f); }
 }
@@ -321,6 +322,8 @@ static void ui_log(const char *what)
 /* UI2: radek „ui2“ = kruh KEY5 (ms pred vypisem:param:arg, nejstarsi vlevo) + stav Canon pruhu 3x3 16:9; jen s debug kitem, pres fio_ok */
 static void kr_log(const char *what)
 {
+    const struct lvfix_api *lf = &lvfix_get_api ? lvfix_get_api(LVFIX_API_VER) : 0;
+    if (!UI_DBGKIT || !lf || !lf->fio_ok()) return;   /* pravidlo 2: jen pres branu lvfix, jen s debug kitem; UK6: pred formatovanim */
     static uint32_t done = 0;
     char b[640];
     const uint32_t kn = kr_n, now = (uint32_t)get_ms_clock();
@@ -335,8 +338,6 @@ static void kr_log(const char *what)
     done = kn;
     if (n > (int)sizeof(b) - 2) n = sizeof(b) - 2;
     b[n++] = '\n'; b[n] = 0;
-    const struct lvfix_api *lf = &lvfix_get_api ? lvfix_get_api(LVFIX_API_VER) : 0;
-    if (!lf || !lf->fio_ok() || !(&lvfix_dbgkit && lvfix_dbgkit)) return;   /* pravidlo 2: jen pres branu lvfix, jen s debug kitem */
     FILE *f = FIO_CreateFileOrAppend("ML/LOGS/UI.TXT");
     if (f) { FIO_WriteFile(f, b, n); FIO_CloseFile(f); }
 }
@@ -462,7 +463,7 @@ static void uf_tick(uint32_t now)   /* rb_tick: 1×/s vzorek, 1× za 10 s radek 
 {
     static uint32_t ts = 0, tl = 0;
     if (!cb_ext || !lv || RECORDING || gui_menu_shown()) return;
-    if (!(&lvfix_dbgkit && lvfix_dbgkit)) return;   /* FX499: sonda jen s debug kitem (prod: zadny sken BMP) */
+    if (!UI_DBGKIT) return;   /* FX499: sonda jen s debug kitem (prod: zadny sken BMP) */
     if (now - ts < 1000u) return;
     ts = now;
     {   static uint32_t ns = 0; UI_HB(1, ++ns); }
@@ -476,7 +477,7 @@ static void uf_tick(uint32_t now)   /* rb_tick: 1×/s vzorek, 1× za 10 s radek 
     if (uf_n >= 40 || now - tl < 10000u) return;
     {   static uint32_t na = 0; UI_HB(2, ++na); }
     const struct lvfix_api *lf = &lvfix_get_api ? lvfix_get_api(LVFIX_API_VER) : 0;
-    if (!lf || !lf->fio_ok() || !(&lvfix_dbgkit && lvfix_dbgkit)) return;   /* pravidlo 2 */
+    if (!lf || !lf->fio_ok() || !UI_DBGKIT) return;   /* pravidlo 2 */
     tl = now; uf_n++; UI_HB(3, uf_n);
     static char t[1100];
     int n = snprintf(t, sizeof(t), "uif %s t %d |", UI_BUILD, (int)now);
@@ -517,13 +518,13 @@ static MENU_SELECT_FUNC(hs_select)
 
 static MENU_UPDATE_FUNC(hs_update)
 {
-    if (hs_mode && hs_ret != 0) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Patch failed (%d), see ML/LOGS/UI.TXT.", hs_ret);
+    if (hs_mode && hs_ret != 0) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, UI_DBGKIT ? "Patch failed (%d), see ML/LOGS/UI.TXT." : "Patch failed (code %d).", hs_ret);   /* UK6: UI.TXT vznika jen s kitem */
     else if ((int)MEM(0x46B54u) != 3 && (int)MEM(0x46B54u) != 5) MENU_SET_WARNING(MENU_WARN_ADVICE, "Works in Canon clean display: press INFO until the info bars are gone.");
 }
 
 static void hs_probe(void)   /* rb_tick: HS1 sonda (jen debug kit, LV, mimo REC; cteni RAM, zadny zapis) */
 {
-    if (!(&lvfix_dbgkit && lvfix_dbgkit) || !lv || RECORDING) return;
+    if (!UI_DBGKIT || !lv || RECORDING) return;
     const int v3f = *(volatile uint8_t *)(0x2E6E4u + 0x3Fu), v60 = (int)MEM(0x33268u + 0x60u);
     if (v3f != hs_last3f) { if (hs_last3f >= 0) hs_tr++; hs_last3f = v3f; hs_n3f[v3f & 15]++; }
     if (v60 != hs_last60) { if (hs_last60 >= 0) hs_tr++; if (v60) hs_n60++; hs_last60 = v60; }
@@ -542,7 +543,7 @@ static MENU_SELECT_FUNC(cb_select)
 
 static MENU_UPDATE_FUNC(cb_update)
 {
-    if (cb_hide && cb_ret != 0) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Patch failed (%d), see ML/LOGS/UI.TXT.", cb_ret);
+    if (cb_hide && cb_ret != 0) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, UI_DBGKIT ? "Patch failed (%d), see ML/LOGS/UI.TXT." : "Patch failed (code %d).", cb_ret);
     else if (!cb_hide) MENU_SET_HELP("Canon bars come back at the next LV layout change (LV start, DISP, zoom).");
 }
 
@@ -623,7 +624,7 @@ static unsigned int ui_init(void)
     cb_ext = cb_ext_now();   /* HF3: HDMI uz pri nacteni ⇒ rovnou patch master */
     cb_apply();
     hs_apply();   /* HS1 */
-    ui_slots();   /* FX177 */
+    if (UI_DBGKIT) ui_slots();   /* FX177; UK6: sonda tabulky patchu jen pro log kitu (bez kitu zadny patch/unpatch navic) */
     ui_log("init");
     menu_add("Overlay", ui_menu, COUNT(ui_menu));
     menu_add("Display", rb_menu, COUNT(rb_menu));   /* RB1; MNU1: z Movie do Display (jas LCD) */
