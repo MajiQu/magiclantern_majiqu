@@ -1,4 +1,4 @@
-/* lvfix_decl.h — GENEROVANO /ml_5d/uklid_C/kitgen.py z lvfix.c + *.inc (needitovat; po zmene lvfix: kitgen.py gen).
+/* lvfix_decl.h — GENEROVANO modules/lvdbg/kitgen/kitgen.py z lvfix.c + *.inc (needitovat; po zmene lvfix: kitgen.py gen).
  * Deklarace lvfix pro presunutou diagnostiku v kitu: makra, typy, extern (vc. weak symbolu jinych modulu), v poradi zdroje.
  * Bez definic a bez static (stav lvfix = lvfix_dst.h). */
 #ifndef LVFIX_DECL_H

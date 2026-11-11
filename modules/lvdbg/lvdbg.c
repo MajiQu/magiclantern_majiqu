@@ -7,7 +7,10 @@
  *   s lvdbg    — menu Debug → „1x3 debug“ (Settings / Checks & logs / Screen / Tests), hodnoty ulozene v konfiguraci lvdbg
  *                (prvni spusteni = vychozi hodnoty z lvfix, tj. dosavadni chovani dev buildu).
  * Polozky definuje lvfix (lvfix_dbg.h, tabulka dbg_items) ⇒ nova kontrola = 1 radek v lvfix, lvdbg se nemeni.
- * Zadna uloha, zadne hacky; jen menu. UI anglicky, komentare cesky. ⚠️ ML snprintf umi jen %d %x %08x %s.
+ * UK8 (11.11.2026): lvdbg je i slot 0 diag API lvfix (lvfix_diag.h v2) — diagnostika lvfix (logy BOOTFIX/LVR/R0/O4/M0/E2, On-screen stats,
+ * recon) zije v lvdbg_lvfix.c (presunuta doslova nastrojem kitgen/, stav lvfix cte pres tabulku lvfix_dst). Bez lvdbg = PROD: lvfix nic
+ * z toho nema, nealokuje ani nepise. Zadna vlastni uloha ani hak: kod bezi z udalosti lvfix (rl_task, STOP/START list).
+ * UI anglicky, komentare cesky. ⚠️ ML snprintf umi jen %d %x %08x %s.
  */
 
 #include <module.h>

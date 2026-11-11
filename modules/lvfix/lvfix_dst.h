@@ -1,4 +1,4 @@
-/* lvfix_dst.h — GENEROVANO /ml_5d/uklid_C/kitgen.py z lvfix_dst.names (needitovat rucne; po zmene: kitgen.py gen).
+/* lvfix_dst.h — GENEROVANO modules/lvdbg/kitgen/kitgen.py z lvfix_dst.names (needitovat rucne; po zmene: kitgen.py gen).
  * Tabulka stavu lvfix pro debug kit (UK8): ukazatele na promenne a funkce lvfix, ktere cte presunuta diagnostika v lvdbg.
  * Jen cteni stavu (kit nic produktoveho nepise); hash = kontrola, ze lvfix i kit jsou z tehoz zdroje. */
 #ifndef LVFIX_DST_H
