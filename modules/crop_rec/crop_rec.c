@@ -2489,8 +2489,6 @@ volatile int crop_x5_h169 = 0, crop_x5_h169_req = 0;   /* HALF2b: Half 1637 ve 3
 int crop_x5_rec = 0, crop_x5_rec_req = 0;   /* FX193 PRESNE NAHLEDY: w<<16 | h zaznamu 1x1 presetu (lvfix orez LCD te2 na zaznam), 0 = beze zmeny (3.3K 16:9 Fast 1635 / Full O4 1639); _req = volba, bez _req = aplikovano pred restartem LV */   /* X5T1: aplikovana / pozadovana sirka developu 3.3K (0 = nativ), cte lvfix — viz Crop mood */
 int crop_x5_phase = 0;   /* X5T8b: faze strídani dlazdic 0..3 (zive, RAM); menu smazano u13c 07.11., cte lvfix (weak) */
 int crop_x5_dy = 0, crop_x5_h4 = 0;   /* X5L1t (FX146): TEST posun okna 383D4/DC v radcich (sude, <= 0 = nahoru) / HEAD4 C0F07150 (0 = nativ) — RAM, vychozi 0, jen tester lvfix */
-int crop_x5_ta = 0, crop_x5_tb = 0;   /* X5L1q (FX143): TEST pridavek k casovaci A (delka radku) / B (pocet radku) jen 3.3K — RAM, vychozi 0, nastavuje jen tester lvfix (crop_x5_test_t) */
-int crop_x5_bb = 0;   /* X5T5: Bilaluv Black_Bar (C0F3B038/B088 = 2, „Exceed black bar width limit“) — test, jen RAM; menu smazano u13c 07.11., cte lvfix_m0 (weak) */
 /* ═══ FX157 (x5t50, 14.10.2026) L1 — memory research_2026_10_14_okno_zpomaleni/SYNTEZA.md ═══
  * [K] zapisy okna 383D4/383DC/38024 nezavisi na paru, ale bezely PRO KAZDY PAR kazdeho listu (3 × EngDrvOutLV, kazde i pres trampolinu lvfix)
  * ⇒ ~228 volani v okne STOP→START; [M fit 17 useku r 0,99] FX156: +1,3 us na kazde (rozlozeni kodu) ⇒ okno +450 us, nativ RAW posun, a1 DeadLine.
@@ -2707,8 +2705,8 @@ static inline int k5_cut(void)
 int crop_rec_ycut(void) { return k5_cut() + c35_cut(); }   /* FX243/FX244: mlv_lite — cteni je kratsi jen DOLE ⇒ zaznam drzet na puvodnim miste (= ramecek nahledu K5 / 3.5K Full REC) */
 static inline uint32_t reg_override_zoom_fps_33k(uint32_t reg, uint32_t old_val)
 {
-    int timerA = (crop_p25 == 3 ? P25_33K_A : 472) + reg_6008 + crop_x5_ta;    /* X5L1q: tester (0 = beze zmeny); P25: 1x1 25p */
-    int timerB = (crop_p25 == 3 ? P25_33K_B : 2121) + reg_6014 + crop_x5_tb;
+    int timerA = (crop_p25 == 3 ? P25_33K_A : 472) + reg_6008;    /* P25: 1x1 25p (UK6: testovaci pridavky X5L1q pryc) */
+    int timerB = (crop_p25 == 3 ? P25_33K_B : 2121) + reg_6014;
     
     // experimenting with expanding width and real time preview
     /* X5C1 (11.10.2026): okno nahledu VYCENTROVANE na zaznam 3264x1836. Puvodni 0x81448145/0x845c8270 = stred nativniho x5
@@ -3676,10 +3674,6 @@ static int cm_p11e(void);   /* P5: efektivni 1x1 preset (prepis prehravace cm_pl
 /* X5T1 (11.10.2026) — 3.3K: sirsi develop nahledu (krok k celemu zaberu, memory research_2026_10_11_x5_sirka/W_SET.md). Jen RAM (po zapnuti
  * vzdy nativ). crop_x5_w_req = volba v menu (lvfix podle ni hned prepise te2 radky x5 — plati az pri initu); crop_x5_w = APLIKOVANA sirka,
  * nastavi se tesne pred restartem LV (cm_lv_apply / cm_lv_apply_menu) ⇒ okno 383D4/DC tady i sada lvfix (SSLT/SSDEV) se prepnou pri tomtez initu. */
-static int cm_x5w_ovr = 0;   /* FX168: 1 = testovaci prepsani sirky (crop_x5_test / menu X5T1) ma prednost pred presetem; crop_x5_test_end ⇒ 0 */
-static int cm_x5w = 0;   /* 0 nativ, 1..3 = 1904/2560/3152 (X5T2; crop_x5_w / crop_x5_w_req definovany u reg_override_zoom_fps_33k) */
-static const int cm_x5wt[32] = { 0, 1904, 2048, 3264, 3265, 3266, 3267, 3268, 3269, 3270, 3271, 3272, 3273, 3274, 3275, 3276, 3277, 3278, 3279, 3280, 3281, 3282, 3283, 3284, 3285, 3286, 3287, 3288, 2560, 1632, 1634, 1635 };   /* FX161: 1634 = V608, 1635 = V624 (sady vysky a1, jen tester) */   /* FX160: 1632 = index 29 jen pro tester (sada G8, okno x1 56 px) */   /* X5L1q: 2560 = index 28 jen pro tester (menu max 27) */   /* X5L1i: 3288 = L1 1600 (LCD zarovnani) */   /* X5L1c: 3287 = L1 sirka 1620 + pady bloku 0 14/14 */   /* X5L1: 3285/3286 develop z L1 */   /* X5AT: 3281 R+AB, 3282 V0b pasivni+AB, 3283 V0b odlozeny 1-shot+AB, 3284 V0b odlozeny+AB */
-int crop_x5_autotest = 0;   /* X5AT: != 0 ⇒ lvfix spusti sekvenci (a vynuluje); menu „X5 autotest“ smazano u13c 07.11. — zustava kvuli weak extern lvfix */   /* X5T16: 3279 V0a L + AB, 3280 V0b 1-shot */   /* X5T15: 3277/3278 = V0b pasivni / 2 joby */   /* X5T14: 3275/3276 = V0a L/R */   /* X5T13: 3274 = T-A (inst1 H 2:1) */   /* X5T9: 3271 tiles sync, 3272 tiles 2buf */   /* X5T6: 2048 = HW mez developu 5D3 (63 %); X5T7: 3265 = dlazdice prava napevno, 3266 = strídani */
 
 /* PX1 (04.10.): docasny rezim pro prehravac lvfix (crop_mood_play) — jen RAM, config crop.cm_mode se nemeni
  * (vypnuti foťaku behem prehravani ⇒ po startu puvodni rezim). 0 = zadny, 1 = 1x3 5.7K 2.46, 2 = 3x3 1080p 3:2. */
@@ -3850,17 +3844,16 @@ static void cm_sync(void)
     crop_cm_norec = CM_11 ? 1 : 0;   /* FX191; P5: + prepis 1x1 */
     {   static const int ldb[5] = { 0, 8, 9, 10, 12 };   /* BPP1: bitdepth_cfg 0 14 b, 1 8, 2 9, 3 10, 4 12 */
         crop_cm_ldbits = ((cm_play_ovr ? cm_play_ovr == 2 && cm_play_cfg : cm_mode == 2) && (unsigned)bitdepth_cfg < 5u) ? ldb[bitdepth_cfg] : 0; }   /* T2v9: + prepis 3x3 jako config */
-    {   int wt = (cm_x5w >= 1 && cm_x5w <= 31) ? cm_x5wt[cm_x5w] : 0;   /* FX168: preset „3.3K full“ (CM_P11.x5w) — test (cm_x5w_ovr) ma prednost */
-        int pw = CM_P11.x5w;
-        const int pov = cm_play_ovr == 4 && !cm_play_cfg, fr = pov ? 3 : cm_fr, p35 = pov ? 3 : cm_35p, xo = cm_x5w_ovr && !pov, zm = crop_zm && !pov;   /* P5: prepis = Full, bez testu sirky a lupy */
+    {   int pw = CM_P11.x5w;   /* FX168: sada nahledu presetu (CM_P11.x5w); UK6: testovaci prepsani sirky (X5AT) pryc */
+        const int pov = cm_play_ovr == 4 && !cm_play_cfg, fr = pov ? 3 : cm_fr, p35 = pov ? 3 : cm_35p, zm = crop_zm && !pov;   /* P5: prepis = Full, bez lupy */
         if (pw == 1635 && fr) pw = (fr == 4) ? 0 : (fr == 2) ? 1637 : (fr == 3) ? 1643 : 1639;   /* FX237: 3 = Full REC (K5 1643) */   /* FX300: 4 = Centre = nativni x5 stred (jako 3.5K Centre) */
         if (pw == 1795) pw = (p35 == 3) ? 1803 : (p35 == 2) ? 1799 : p35 ? 1795 : 0;   /* CZ1/CZ3: 3.5K Centre = nativni stred (jako FX191), Fast 1795, Full 1799; FX244: Full REC 1803 */
         if (pw == 1641 && (pov || !cm_2kp || (&lvfix_ext && lvfix_ext))) pw = 1643;   /* FX299: 2K Full = K5 (nahled za REC); prehravac vzdy K5; FX524: na HDMI vzdy K5 (1641 = V 27/32 na radcich 1620
                        * ⇒ zaluzie od sl. 1280 jako FX518 [M]; 2K Full se zoomem X5HZ 1620×918) — bypass 1920×1080 = research_2026_11_07_hdmi_rest K2 (neovereno) */
         if (pw == 1643 && crop_k9 && !pov && CM_P11.w == 3264 && CM_P11.h == 1836) pw = 1649;   /* FX311 K9: 3.3K 16:9 Full = lehci sada (RD krok 9) — nahled za REC plynulejsi; prehravac (pov) dal K5 (kvalita) */
         crop_cm_2kp_v = cm_2kp;
-        crop_x5_w_req = CM_11 ? (xo ? wt : (zm ? 0 : pw ? pw : wt)) : 0;   /* P5: + prepis 1x1 */
-        crop_x5_rec_req = (crop_x5_w_req && !xo && CM_P11.x5w && !(CM_P11.w == 3264 && CM_P11.h == 1836 && crop_x5_w_req != 1643 && crop_x5_w_req != 1649 && crop_x5_w_req != 1637)) ? ((CM_P11.w << 16) | CM_P11.h) : 0; }   /* HALF5: + Half (vychozi radek 1637 neni tvar 16:9 ⇒ i 16:9 pres x5rc) */   /* FX311: + K9 */   /* FX237: K5 i 16:9 pres x5rc (LCD 31/56 ⇒ 405) */   /* FX193: orez nahledu = zaznam (3.3K 16:9 beze zmeny) */   /* FX161: + 1634/1635 (index 30/31, tester) */   /* FX160: + 1632 (index 29, tester) */   /* X5T1/X5T7/X5T8 */
+        crop_x5_w_req = CM_11 ? (zm ? 0 : pw) : 0;   /* P5: + prepis 1x1 */
+        crop_x5_rec_req = (crop_x5_w_req && CM_P11.x5w && !(CM_P11.w == 3264 && CM_P11.h == 1836 && crop_x5_w_req != 1643 && crop_x5_w_req != 1649 && crop_x5_w_req != 1637)) ? ((CM_P11.w << 16) | CM_P11.h) : 0; }   /* HALF5: + Half (vychozi radek 1637 neni tvar 16:9 ⇒ i 16:9 pres x5rc) */   /* FX311: + K9 */   /* FX237: K5 i 16:9 pres x5rc (LCD 31/56 ⇒ 405) */   /* FX193: orez nahledu = zaznam (3.3K 16:9 beze zmeny) */   /* FX161: + 1634/1635 (index 30/31, tester) */   /* FX160: + 1632 (index 29, tester) */   /* X5T1/X5T7/X5T8 */
     crop_czw_req = CM_11 ? CM_P11.czw : 0;   /* X0: varianta cteni CENTER_Z (UHD / 4K / 3K vys.) — i s HDMI (cteni a REC beze zmeny) */
     /* X5H: K9 1649 na HDMI jen se zoomem X5HZ (FX522 tabulka); bez nej ZADNE prehozeni na K5 (FX522 [M] klip 3: zoom OFF ⇒ K5 ⇒ Compression error -2/-3 ⇒ data corruption,
      * jako FX330/FX521) ⇒ sada na HDMI nesmi ⇒ cm_x5_commit Centre (REC funguje, nahled nativni x5). */
@@ -4151,7 +4144,7 @@ static void cm_pset(int i)   /* FX200: preset i rezimu ⇒ ulozene klice + crop_
 {
     if (cm_ogi() && i >= cm_np0()) { cm_og |= cm_ogi(); cm_sync(); cm_mlv_set(); return; }   /* OG3: 5.8K / 5.7K 1.53 (ulozeny preset rezimu zustava pro navrat) */
     if (cm_ogi()) cm_og &= ~cm_ogi();   /* OG3: preset tabulky ⇒ volba OG3 tohoto rezimu pryc */
-    if (cm_mode == 3) { cm_p11 = i; cm_x5w_ovr = 0; }   /* FX168: volba uzivatele ruci testovaci prepsani */
+    if (cm_mode == 3) cm_p11 = i;
     else if (cm_mode == 1) { cm_preset = i; cm_ar = cm_p13[i].ar; }
     else if (cm_mode == 2) cm_p33 = (i == 1);   /* P33 */
     else return;   /* OFF nic */
@@ -5206,90 +5199,19 @@ static void cm_lv_apply(int in_menu)   /* CM23: in_menu = potvrzeno SET v otevre
     msleep(500);                                   /* at raw_info / mlv_lite vidi novy rezim */
 }
 
-/* X5AT (12.10.): sirka 3.3K BEZ menu pro autotest lvfix (jeho uloha) — tataz cesta jako zavreni menu se zmenou (cm_lv_apply: zhasnuty displej,
- * Pause/Resume, ustaleni). Navrat: 1 = LV prepnuto, 0 = netreba, -1 = nelze (neni Crop mood 1x1, menu, REC, mimo LV, neznama sirka). */
-int crop_x5_test(int w)
-{
-    if (!is_5D3 || cm_mode != 3 || cm_play_ovr || !lv || RECORDING || gui_menu_shown() || !is_movie_mode()) return -1;
-    int i = -1; for (int k = 0; k < 32; k++) if (cm_x5wt[k] == w) i = k;
-    if (i < 0) return -1;
-    cm_x5w = i; cm_x5w_ovr = 1; cm_sync();         /* crop_x5_w_req = w ⇒ lvfix te2 tick (10×/s) pripravi radky; FX168: test ma prednost pred presetem */
-    msleep(400);
-    if (!cm_change_pending()) return 0;
-    cm_menu_applied = 0;
-    cm_lv_apply(0);
-    return (crop_x5_w == w) ? 1 : -1;
-}
-
-/* X5L1q (FX143): jako crop_x5_test + pridavky casovacu A/B (TEST, jen RAM; 0/0 = nativni 472/2121). Zmena casovacu pri stejne sirce ⇒ vynuceny
- * restart LV (CM38 force = tataz cesta jako zavreni menu po aplikaci). Navrat: 1 = prepnuto, 0 = netreba, -1 = nelze. */
-int crop_x5_test_t(int w, int ta, int tb)
-{
-    if (!is_5D3 || cm_mode != 3 || cm_play_ovr || !lv || RECORDING || gui_menu_shown() || !is_movie_mode()) return -1;
-    if (ta < 0 || ta > 400 || tb < 0 || tb > 400) return -1;
-    int i = -1; for (int k = 0; k < 32; k++) if (cm_x5wt[k] == w) i = k;
-    if (i < 0) return -1;
-    int dt = (ta != crop_x5_ta || tb != crop_x5_tb);
-    crop_x5_ta = ta; crop_x5_tb = tb;
-    cm_x5w = i; cm_x5w_ovr = 1; cm_sync();   /* FX168 */
-    msleep(400);
-    if (!cm_change_pending() && !dt) return 0;
-    cm_menu_applied = dt;                          /* CM38: restart i bez zmeny sirky */
-    cm_lv_apply(0);
-    return (crop_x5_w == w) ? 1 : -1;
-}
-
-/* X5L1s (FX145, research_2026_10_13_2xkos_barvy_vyska): TEST pro tester lvfix — (1) zoom bounce PRESNE jako po zavreni ML menu („2x kos“: polling
- * vetev lv_dirty ⇒ crop_rec_needs_lv_refresh ⇒ set_zoom x1 a zpet, v bezicim LV, bez Pause/Resume); (2) vynuceny Pause/Resume beze zmeny (CM38 force).
- * FX138 [M]: po 2x kosi 3288 zivy pres celou sirku; FX143/144 [M]: po Pause/Resume SMO FIFO kazdy snimek. Navrat 1 = provedeno, -1 nelze, -2 neni x5. */
-int crop_x5_bounce(void)
-{
-    if (!is_5D3 || cm_mode != 3 || cm_play_ovr || !lv || RECORDING || gui_menu_shown() || !is_movie_mode()) return -1;
-    if (lv_dispsize != 5) return -2;
-    info_led_on();
-    gui_uilock(UILOCK_EVERYTHING);
-    int old_zoom = lv_dispsize;
-    set_zoom(1);
-    set_zoom(old_zoom);
-    gui_uilock(UILOCK_NONE);
-    info_led_off();
-    lv_dirty = 0;
-    return 1;
-}
-int crop_x5_pr(void)
-{
-    if (!is_5D3 || cm_mode != 3 || cm_play_ovr || !lv || RECORDING || gui_menu_shown() || !is_movie_mode()) return -1;
-    cm_menu_applied = 1;                           /* CM38: restart i bez zmeny */
-    cm_lv_apply(0);
-    return 1;
-}
-
-/* X5AT (12.10.): Crop mood rezim BEZ menu pro autostart testeru (lvfix). m < 0 = jen zjistit; jinak prepnout (tataz cesta jako zavreni menu se zmenou).
- * Navrat: puvodni cm_mode, -1 = nelze. Cil 1x3 ⇒ lvfix (FIRE) pripravit 1,3 s pred restartem (PL82). */
+/* Crop mood rezim BEZ menu (X5AT 12.10.; m < 0 cte i lvfix_native_preview — produkt). m < 0 = jen zjistit; jinak prepnout (tataz cesta jako
+ * zavreni menu se zmenou). Navrat: puvodni cm_mode, -1 = nelze. Cil 1x3 ⇒ lvfix (FIRE) pripravit 1,3 s pred restartem (PL82). */
 int crop_x5_cm(int m)
 {
     if (m < 0) return (int)cm_mode;
     if (!is_5D3 || m > 3 || cm_play_ovr || !lv || RECORDING || gui_menu_shown() || !is_movie_mode()) return -1;
     int prev = (int)cm_mode;
-    if (m != 3) { cm_x5w = 0; cm_x5w_ovr = 0; }   /* FX168 */
     cm_mode = m; cm_sync();
     msleep(m == 1 ? 1300 : 400);
     if (cm_change_pending()) { cm_menu_applied = 0; cm_lv_apply(0); }
     return prev;
 }
 
-/* FX168 I1: konec testeru lvfix — zrusit testovaci prepsani sirky ⇒ zpet preset uzivatele (cm_p11, napr. „3.3K full“); zmena ⇒ restart LV (jako zavreni menu).
- * Navrat: 1 = restart, 0 = netreba, -1 = nelze (prepsani zruseno i tak). */
-int crop_x5_test_end(void)
-{
-    cm_x5w_ovr = 0; cm_x5w = 0; cm_sync();
-    if (!is_5D3 || cm_mode != 3 || cm_play_ovr || !lv || RECORDING || gui_menu_shown() || !is_movie_mode()) return -1;
-    msleep(400);
-    if (!cm_change_pending()) return 0;
-    cm_menu_applied = 0;
-    cm_lv_apply(0);
-    return 1;
-}
 
 /* ═══ QM1 (02.11.2026, user: „Crop mood preset bych nechal do menu RATE … modu, WB, cas, ISO, dual ISO“) — API pro rychle menu RATE (modul ui, qmenu.c) ═══
  * Memory project_RATE_menu_QM1_plan_2026_11_01 + research_2026_11_02_qm1/QM1_IMPLEMENTACE.md. Exporty (ui je ma weak). Vola se JEN z CBR_SHOOT_TASK (ui rb_tick) =
