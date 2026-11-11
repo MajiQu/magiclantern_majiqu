@@ -43,6 +43,7 @@
 #include "../lvfix/lvfix_api.h"   /* CL2 brana zapisu na kartu (fio_ok) */
 extern const struct lvfix_api *lvfix_get_api(int ver) __attribute__((weak));
 extern volatile int __attribute__((weak)) lvfix_dbgkit;   /* RC1: UI.TXT je diagnostika ⇒ jen s debug kitem (lvdbg) */
+#define UI_DBGKIT (&lvfix_dbgkit && lvfix_dbgkit)
 
 #ifndef UI_BUILD
 #define UI_BUILD "dev"
@@ -68,8 +69,8 @@ static CONFIG_INT("ui.cbars", cb_hide, 1);   /* 1 = Canon 16:9 pruhy skryte, 0 =
 #define CB_MASTER_ORIG 0xE92D4FF0u   /* push {r4-r11,lr} */
 extern volatile uint32_t __attribute__((weak)) lvfix_ext;   /* lvfix HP1: != 0 = externi vystup (HPD HDMI / AV) */
 extern volatile uint32_t lvfix_ui_hb[8] __attribute__((weak));   /* FX499: citace ui pro log lvfix (BOOTFIX GD1) — UI.TXT ve FX497/498 jen init [M], pricina neznama:
-                                                                 * 0 rb_tick, 1 vzorek uif, 2 pokus o radek uif, 3 zapsano, 4 nalez linek, 5 skryto, 6 bez ucinku, 7 cb_hid */
-#define UI_HB(i, v) do { if (lvfix_ui_hb) lvfix_ui_hb[i] = (uint32_t)(v); } while (0)
+                                                                 * 0 rb_tick, 1–3 vzdy 0 (sonda uif odstranena UK6), 4 nalez linek, 5 skryto, 6 bez ucinku, 7 cb_hid */
+#define UI_HB(i, v) do { if (lvfix_ui_hb && UI_DBGKIT) lvfix_ui_hb[i] = (uint32_t)(v); } while (0)   /* UK6: jen s kitem (cte jen log lvfix) */
 static uint32_t cb_at = CB_FN;                /* HF3: kde je patch (CB_FN na LCD, CB_MASTER na externim vystupu) */
 static int cb_ext = 0, cb_mfail = 0;         /* HF3: externi vystup viden (do vypnuti) / patch master selhal (zaloha SubMovieAspect) */
 
@@ -81,8 +82,7 @@ static const uint32_t hs_new[3] = { 0, 0xEBFA0EA3u /* bl Judge 0xFF4B7584 */, 0x
 static CONFIG_INT("ui.bbar", hs_mode, 0);    /* HS1: 0 Canon, 1 On change, 2 Never (stary klic ui.lvinfo3 = UI2b se uz necte) */
 static int hs_ret = -99, hs_cur = 0;         /* navrat patch_instruction (0 = aktivni) + prave aplikovany rezim */
 static uint32_t li_win_vis(void) { uint32_t d = MEM(LI_DLG); return d ? MEM(MEM(d + 4u) + 4u) : 0xFFu; }
-/* HS1 pasivni sonda (§1c, jen s debug kitem, mimo REC): prechody OLC stavu 0x2E6E4+0x3F a casovace listy 0x33268+0x60 — cetnost hodnot + posledni */
-static int hs_n3f[16], hs_n60 = 0, hs_last3f = -1, hs_last60 = -1, hs_tr = 0;
+/* HS1 pasivni sonda (§1c: prechody OLC stavu 0x2E6E4+0x3F a casovace listy 0x33268+0x60) odstranena UK6 11.11. — funkce HS1 bezi od 01.11. */
 static int cb_ret = -99;                     /* navrat patch_instruction (0 = aktivni) */
 
 static int cb_hid = 0;
@@ -104,7 +104,6 @@ static int rb_up = 0, rb_down = 0, rb_fix = 0;   /* citace: zvyseni, navraty po 
 static int rb_tgt(int lvl) { return rb_mode >= 3 ? 7 : (lvl + rb_mode > 7 ? 7 : lvl + rb_mode); }
 PROP_HANDLER(PROP_LCD_BRIGHTNESS_MODE) { rb_lcdmode = (int)buf[0]; }   /* jen ulozit */
 static void key_step(uint32_t now);
-static void hs_probe(void);
 static CONFIG_INT("ui.rateqm", qm_btn, 0);       /* QM1: 0 = Quick menu (vychozi), 1 = Canon (RATE jako drive: jadro arrow shortcuts) */
 extern int ui_qm_key(int p, int on);             /* qmenu.c */
 extern void ui_qm_tick(uint32_t now, int on);
@@ -115,17 +114,14 @@ extern int crop_qm_info(int cfg) __attribute__((weak));
 static void cb_apply(void); static int cb_ext_now(void); static void ui_log(const char *what);   /* HF3: z rb_tick */
 static void cb_relaid_tick(uint32_t now);   /* HF5 */
 static int cb_det_n, cb_det_hide, cb_det_miss;   /* HV9 (definice u cb_relaid_tick) */
-static void uf_tick(uint32_t now);   /* HF4 sonda (jen debug kit) */
 static unsigned int rb_tick(unsigned int ctx)
 {
     if (ml_shutdown_requested || (&lvfix_pwr_ev && lvfix_pwr_ev)) return CBR_RET_CONTINUE;
     {   static uint32_t hb = 0; UI_HB(0, ++hb); UI_HB(4, cb_det_n); UI_HB(5, cb_det_hide); UI_HB(6, cb_det_miss); UI_HB(7, cb_hid); }   /* FX499 jen RAM */
     if (!cb_ext && cb_ext_now()) { cb_ext = 1; cb_apply(); ui_log("ext"); }   /* HF3: Canon linky pozadi i z vetve multi-aspect pryc (jednou za zapnuti) */
     cb_relaid_tick((uint32_t)get_ms_clock());   /* HF5: linky LiveViewBackground pryc i v kazde NOVE instanci dialogu (externi vystup) */
-    uf_tick((uint32_t)get_ms_clock());   /* HF4: sonda vrstvy fialoveho obdelniku */
     key_step((uint32_t)get_ms_clock());   /* KEY4 */
     ui_qm_tick((uint32_t)get_ms_clock(), !qm_btn);   /* QM1 */
-    hs_probe();                           /* HS1 sonda */
     const uint32_t now = (uint32_t)get_ms_clock();
     const int rec = RECORDING ? 1 : 0, lvl = backlight_level;
     static int prev = -1; static uint32_t edge = 0;
@@ -210,11 +206,8 @@ static int key_gd_btn = 0;                        /* GD v LV zapnulo tlacitko (p
 static int key_last = -1, key_last_on = -1;       /* posledni akce + vysledek (log) */
 static char toast_s[40]; static uint32_t toast_t = 0; static int toast_up = 0;
 static void ui_log(const char *what);
-/* UI2 sonda KEY5 (FX471 [M]: M-Fn 0x18 a LIGHT 0x20 videno 0×, Q 22×, Creative 4×; jadro KEY1 v jinem startu 3× „0x52 + 0x21“ bez 0x22):
- * kruh poslednich 32 udalosti typu 0, ktere DOSLY do ui (krome OLC 0x67) — v haku jen zapis do RAM (pravidlo 4), vypis v ticku 3 s po utichnuti. */
-#define KR_N 32
-static volatile uint32_t kr_ms[KR_N], kr_pa[KR_N], kr_n = 0;
-static void kr_log(const char *what);
+/* UI2 sonda KEY5 (kruh poslednich 32 udalosti typu 0 + radek „ui2“) odstranena UK6 11.11. — otazka zodpovezena FX471 [M]: M-Fn 0x18 a LIGHT 0x20
+ * v LV nedojdou (0×), Q 22×, Creative 4× ⇒ dvojklik pres osamocene 0x52 (KEY5). Citace dvojkliku kd_* jsou v radku „ui“. */
 static unsigned int key_raw(unsigned int ctx)
 {
     const struct event *e = (const struct event *)ctx;
@@ -228,7 +221,7 @@ static unsigned int key_raw(unsigned int ctx)
         if (e->param == 0x1D || e->param == 0x21 || e->param == 0x23) { ui_k6_eat++; return 0; }
     }
     if (e->param != 0x67) {
-        const uint32_t i = kr_n & (KR_N - 1), tn = (uint32_t)get_ms_clock(); kr_ms[i] = tn; kr_pa[i] = ((uint32_t)(e->param & 0xFFFF) << 8) | ((uint32_t)e->arg & 0xFF); kr_n = kr_n + 1;   /* UI2 KEY5 */
+        const uint32_t tn = (uint32_t)get_ms_clock();
         if (e->param == 0x52 && ui_qm_busy(tn)) { kd_qm++; return 1; }   /* QM3: kolecko pri QM ≠ dvojklik M-Fn / LIGHT (0x52 jde dal Canonu) */
         if (e->param == 0x52) { kd_t1 = kd_t2; kd_b1 = kd_b2; kd_s1 = kd_s2; kd_t2 = tn ? tn : 1; kd_s2 = kd_sig(); kd_b2 = kd_oth && tn - kd_oth < 200u; return 1; }   /* KEY5: 0x52 nikdy nespolknout; WHL1 otisk */
         kd_oth = tn ? tn : 1; if (kd_t2 && tn - kd_t2 < 200u) kd_b2 = 1;
@@ -279,10 +272,6 @@ static void key_step(uint32_t now)   /* rb_tick (CBR_SHOOT_TASK) */
         redraw();
         ui_log("key");
     }
-    static uint32_t kr_seen = 0, kr_t = 0, kr_logged = 0;   /* UI2 KEY5: kruh udalosti vypsat 3 s po posledni (mimo REC) */
-    { const uint32_t kn = kr_n;
-      if (kn != kr_seen) { kr_seen = kn; kr_t = now ? now : 1; }
-      else if (kn != kr_logged && kr_t && now - kr_t >= 3000u && !RECORDING) { kr_logged = kn; kr_log("keyring"); } }
     static int seen_prev = 0; static uint32_t seen_t = 0;   /* pasivne: dorazi M-Fn / LIGHT / Creative v LV? (i v rezimu Canon) */
     const int seen = key_seen[0] + key_seen[1] + key_seen[2] + key_seen[3];
     if (seen != seen_prev) { seen_prev = seen; seen_t = now ? now : 1; }
@@ -295,48 +284,24 @@ static void key_step(uint32_t now)   /* rb_tick (CBR_SHOOT_TASK) */
 
 static void ui_log(const char *what)
 {
+    /* Pravidlo 2 (R1 27.10.: driv primo FIO): zapis jen pres branu lvfix — fio_ok = ne za REC, ne 6 s po klavese zaznamu, ne po vypinaci.
+     * Bez lvfix (nebo jina verze API) nic: UI.TXT je jen diagnostika. UK6: brana PRED formatovanim (bez kitu zadna prace). */
+    const struct lvfix_api *lf = &lvfix_get_api ? lvfix_get_api(LVFIX_API_VER) : 0;
+    if (!UI_DBGKIT || !lf || !lf->fio_ok()) return;
     char b[640];
     int n = snprintf(b, sizeof(b), "ui %s | %s | KONFIG cbars %d | patch 0x%08x ret %d (ROM 0x%08x) | dlg 0x%08x laid %d | hid %d ext %d mfail %d"
-                     " | HS1 bbar %d (aplik %d) patch ret %d (0x%08x) dlg 0x%08x disp %d win_vis %d infotype %d | OLC3f %d n2 %d n4 %d n7 %d n8 %d jine %d tim %d n60 %d prechodu %d | FX177 sloty volne %d"
+                     " | HS1 bbar %d (aplik %d) patch ret %d (0x%08x) dlg 0x%08x disp %d win_vis %d infotype %d | FX177 sloty volne %d"
                      " | RB1 rec jas %d user %d lcdmode %d lvl %d zvyseni %d navratu %d po startu %d"
-                     " | KEY5 mody Q/RATE/Cre/x2 %d/%d/%d/%d videno %d/%d/%d/%d akci %d/%d/%d/%d posl akce %d stav %d gd_btn %d"
+                     " | KEY5 mody Q/RATE/Cre/x2 %d/%d/%d/%d videno %d/%d/%d/%d akci %d/%d/%d/%d posl akce %d stav %d gd_btn %d x2 hit %d miss %d qm %d whl %d"
                      " | QM1 quick %d polozek %d presetu %d test %d | t %d ms\n",
                      UI_BUILD, what, cb_hide, cb_at, cb_ret, MEM(cb_at), MEM(CB_DLG), MEM(CB_LAID), cb_hid, cb_ext, cb_mfail,
                      hs_mode, hs_cur, hs_ret, MEM(HS_ADDR), MEM(LI_DLG), (int)MEM(LI_DISP), (int)li_win_vis(), (int)MEM(0x46B54u),
-                     hs_last3f, hs_n3f[2], hs_n3f[4], hs_n3f[7], hs_n3f[8], hs_n3f[0] + hs_n3f[1] + hs_n3f[3] + hs_n3f[5] + hs_n3f[6] + hs_n3f[9] + hs_n3f[10] + hs_n3f[11] + hs_n3f[12] + hs_n3f[13] + hs_n3f[14] + hs_n3f[15],
-                     hs_last60, hs_n60, hs_tr, ui_free,
+                     ui_free,
                      rb_mode, rb_user, rb_lcdmode, backlight_level, rb_up, rb_down, rb_fix,
                      qb_mode, rtb_mode, crb_mode, dbb_mode, key_seen[0], key_seen[1], key_seen[2], key_seen[3],
-                     key_act[0], key_act[1], key_act[2], key_act[3], key_last, key_last_on, key_gd_btn,
+                     key_act[0], key_act[1], key_act[2], key_act[3], key_last, key_last_on, key_gd_btn, kd_hit, kd_miss, (int)kd_qm, kd_whl,
                      !qm_btn, ui_qm_items(), ui_qm_presets(), &crop_qm_info ? crop_qm_info(2) : -1, (int)get_ms_clock());
     if (n > (int)sizeof(b) - 1) n = sizeof(b) - 1;
-    /* Pravidlo 2 (R1 27.10.: driv primo FIO): zapis jen pres branu lvfix — fio_ok = ne za REC, ne 6 s po klavese zaznamu, ne po vypinaci.
-     * Bez lvfix (nebo jina verze API) nic: UI.TXT je jen diagnostika. */
-    const struct lvfix_api *lf = &lvfix_get_api ? lvfix_get_api(LVFIX_API_VER) : 0;
-    if (!lf || !lf->fio_ok() || !(&lvfix_dbgkit && lvfix_dbgkit)) return;
-    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/UI.TXT");
-    if (f) { FIO_WriteFile(f, b, n); FIO_CloseFile(f); }
-}
-
-/* UI2: radek „ui2“ = kruh KEY5 (ms pred vypisem:param:arg, nejstarsi vlevo) + stav Canon pruhu 3x3 16:9; jen s debug kitem, pres fio_ok */
-static void kr_log(const char *what)
-{
-    static uint32_t done = 0;
-    char b[640];
-    const uint32_t kn = kr_n, now = (uint32_t)get_ms_clock();
-    uint32_t i0 = (kn - done > KR_N) ? kn - KR_N : done;
-    int n = snprintf(b, sizeof(b), "ui2 %s | %s | cbars %d patch ret %d dlg 0x%08x laid %d | x2 hit %d miss %d qm %d whl %d | udalosti %d..%d (ms pred:param:arg)",
-                     UI_BUILD, what, cb_hide, cb_ret, MEM(CB_DLG), MEM(CB_LAID),
-                     kd_hit, kd_miss, (int)kd_qm, kd_whl, (int)i0, (int)kn - 1);
-    for (uint32_t i = i0; i < kn && n < (int)sizeof(b) - 24; i++) {
-        const uint32_t k = i & (KR_N - 1);
-        n += snprintf(b + n, sizeof(b) - n, " %d:%x:%x", (int)(now - kr_ms[k]), (int)(kr_pa[k] >> 8), (int)(kr_pa[k] & 0xFF));
-    }
-    done = kn;
-    if (n > (int)sizeof(b) - 2) n = sizeof(b) - 2;
-    b[n++] = '\n'; b[n] = 0;
-    const struct lvfix_api *lf = &lvfix_get_api ? lvfix_get_api(LVFIX_API_VER) : 0;
-    if (!lf || !lf->fio_ok() || !(&lvfix_dbgkit && lvfix_dbgkit)) return;   /* pravidlo 2: jen pres branu lvfix, jen s debug kitem */
     FILE *f = FIO_CreateFileOrAppend("ML/LOGS/UI.TXT");
     if (f) { FIO_WriteFile(f, b, n); FIO_CloseFile(f); }
 }
@@ -380,7 +345,7 @@ static uint32_t cb_dlg_seen = 0, cb_dlg_t = 0, cb_rh_step = 0;
 /* HV9 (FX497 [M user]: fialovy ramecek po PREPNUTI ROZLISENI zpet — FX496 prepinani netestoval; re-hide jen pri zmene handle nestaci): linky jsou
  * v BMP paleta 0x2D, 4 px [M FX495 uif: real y150 x 600..603, real x100 y 450..453] ⇒ kazdych 500 ms levny sken radku y150 a sloupcu x100/x700
  * (jako sonda uif) na tenky beh 0x2D (1..8 px) ⇒ cb_hide_now. Pojistka proti falesnemu nalezu (ML seda ~GRAY(18) = 0x2D): 3× po sobe bez ucinku
- * ⇒ dal jen 1× za 10 s. Jen RAM cteni BMP (jako uf_tick), Canon GUI volani jen tamtez co dosud (cb_hide_now z rb_tick). */
+ * ⇒ dal jen 1× za 10 s. Jen RAM cteni BMP, Canon GUI volani jen tamtez co dosud (cb_hide_now z rb_tick). */
 static int cb_det_n = 0, cb_det_hide = 0, cb_det_miss = 0;   /* nalezy linek / skryti po nalezu / skryti bez ucinku po sobe */
 static int cb_thin(const uint8_t *v, int fixed, int horiz)   /* 1 = tenky beh palety 0x2D (1..8 px) napric radkem/sloupcem BMP */
 {
@@ -413,88 +378,9 @@ static void cb_relaid_tick(uint32_t now)   /* rb_tick */
     thide = now; cb_hide_now(); cb_det_hide++;
 }
 
-/* ═══ HF4 (user 05.11. noc, FX494 [M]: svetle fialovy obdelnik na HDMI) — (A) skryti AF ramecku Canonu ODSTRANENO v FX499 (uklid HDMI):
- * AF ramecek NENI zdroj [M FX495 uif: AF skryto, linky palety 0x2D dal] ⇒ skutecny zdroj = linky LiveViewBackground (HF5/HV9 cb_relaid_tick).
- * (B) PASIVNI SONDA (jen s debug kitem): 1×/s sken BMP real i idle (radek BMP y 150 = HDMI 360, sloupce x 100 / 700 = HDMI 440 / 1640) ⇒ behy
- *     nenulovych indexu palety, YUV HDMI bufferu na svetlych carach (radek HDMI 360, sloupec HDMI 440); radek „uif“ 1× za 10 s do UI.TXT. */
-/* sonda */
-#define UF_RN 8
-static int16_t uf_ra[4][UF_RN][2]; static uint8_t uf_rc[4][UF_RN]; static int uf_rn[4], uf_rt[4];   /* 4 skeny: real radek, idle radek, real sloupec x100, real sloupec x700 */
-static int uf_yx[4], uf_yv[4][3], uf_yn = 0, uf_cy[4], uf_cv[4][3], uf_cn = 0, uf_n = 0, uf_same = 0;
-static uint32_t uf_sig = 0;
-static void uf_scan(int k, const uint8_t *v, int fixed, int horiz)
-{
-    uf_rn[k] = 0; uf_rt[k] = 0;
-    if (!v) return;
-    const int n0 = horiz ? BMP_W_MINUS : BMP_H_MINUS, n1 = horiz ? BMP_W_PLUS : BMP_H_PLUS;
-    int a = 0, c = 0;
-    for (int i = n0; i <= n1; i++) {
-        const int p = (i < n1) ? (horiz ? v[i + fixed * BMPPITCH] : v[fixed + i * BMPPITCH]) : -1;
-        if (i > n0 && p == c) continue;
-        if (i > n0 && c > 0) { uf_rt[k]++; if (uf_rn[k] < UF_RN) { uf_ra[k][uf_rn[k]][0] = (int16_t)a; uf_ra[k][uf_rn[k]][1] = (int16_t)(i - 1); uf_rc[k][uf_rn[k]] = (uint8_t)c; uf_rn[k]++; } }
-        a = i; c = p;
-    }
-}
-static uint32_t uf_hdmi_buf(void)   /* zobrazovany HDMI buffer (jako lvfix ho1_disp(0x24758+4)); 0 = neplatny */
-{
-    const uint32_t p = MEM(0x24758u + 4u);
-    if (p < 0x1000u || p >= 0x20000000u || (p & 3u)) return 0;
-    const uint32_t b = MEM(p + 4u) & ~0x40000000u;
-    return (b >= 0x1000u && !(b & 3u) && b + 1920u * 1080u * 2u <= 0x20000000u) ? b : 0;
-}
-static void uf_yuv(uint32_t b, int x, int y, int *o)   /* UYVY: U Y0 V Y1 */
-{
-    const volatile uint8_t *q = (const volatile uint8_t *)((b + (uint32_t)(y * 1920 + (x & ~1)) * 2u) | 0x40000000u);
-    o[0] = q[1 + 2 * (x & 1)]; o[1] = q[0]; o[2] = q[2];
-}
-static void uf_peaks(uint32_t b, int fixed, int horiz, int lo, int hi, int *pos, int (*val)[3], int *cnt)   /* tenka svetla cara: Y(k) − max(Y(k±6)) > 30 */
-{
-    *cnt = 0;
-    if (!b) return;
-    for (int i = lo + 6; i < hi - 6 && *cnt < 4; i += 2) {
-        int c[3], l[3], r[3];
-        if (horiz) { uf_yuv(b, i, fixed, c); uf_yuv(b, i - 6, fixed, l); uf_yuv(b, i + 6, fixed, r); }
-        else { uf_yuv(b, fixed, i, c); uf_yuv(b, fixed, i - 6, l); uf_yuv(b, fixed, i + 6, r); }
-        if (c[0] - (l[0] > r[0] ? l[0] : r[0]) > 30) { pos[*cnt] = i; val[*cnt][0] = c[0]; val[*cnt][1] = c[1]; val[*cnt][2] = c[2]; (*cnt)++; i += 6; }
-    }
-}
-static void uf_tick(uint32_t now)   /* rb_tick: 1×/s vzorek, 1× za 10 s radek (max 40), jen externi vystup, LV, mimo REC a menu */
-{
-    static uint32_t ts = 0, tl = 0;
-    if (!cb_ext || !lv || RECORDING || gui_menu_shown()) return;
-    if (!(&lvfix_dbgkit && lvfix_dbgkit)) return;   /* FX499: sonda jen s debug kitem (prod: zadny sken BMP) */
-    if (now - ts < 1000u) return;
-    ts = now;
-    {   static uint32_t ns = 0; UI_HB(1, ++ns); }
-    uf_scan(0, bmp_vram_real(), 150, 1); uf_scan(1, bmp_vram_idle(), 150, 1);
-    uf_scan(2, bmp_vram_real(), 100, 0); uf_scan(3, bmp_vram_real(), 700, 0);
-    const uint32_t b = uf_hdmi_buf();
-    uf_peaks(b, 360, 1, 1300, 1600, uf_yx, uf_yv, &uf_yn);
-    uf_peaks(b, 440, 0, 860, 1000, uf_cy, uf_cv, &uf_cn);
-    uint32_t sig = 0; for (int k = 0; k < 4; k++) for (int j = 0; j < uf_rn[k]; j++) sig = sig * 31u + (uint32_t)uf_ra[k][j][0] * 7u + (uint32_t)uf_ra[k][j][1] + uf_rc[k][j];
-    if (sig == uf_sig) uf_same++; else { uf_sig = sig; uf_same = 0; }
-    if (uf_n >= 40 || now - tl < 10000u) return;
-    {   static uint32_t na = 0; UI_HB(2, ++na); }
-    const struct lvfix_api *lf = &lvfix_get_api ? lvfix_get_api(LVFIX_API_VER) : 0;
-    if (!lf || !lf->fio_ok() || !(&lvfix_dbgkit && lvfix_dbgkit)) return;   /* pravidlo 2 */
-    tl = now; uf_n++; UI_HB(3, uf_n);
-    static char t[1100];
-    int n = snprintf(t, sizeof(t), "uif %s t %d |", UI_BUILD, (int)now);
-    static const char *const kn[4] = { "real y150", "idle y150", "real x100", "real x700" };
-    for (int k = 0; k < 4 && n < (int)sizeof(t) - 120; k++) {
-        n += snprintf(t + n, sizeof(t) - n, " | %s behu %d:", kn[k], uf_rt[k]);
-        for (int j = 0; j < uf_rn[k] && n < (int)sizeof(t) - 40; j++) n += snprintf(t + n, sizeof(t) - n, " %d..%d=%x", uf_ra[k][j][0], uf_ra[k][j][1], uf_rc[k][j]);
-    }
-    n += snprintf(t + n, sizeof(t) - n, " | HV9 linky nalez %d skryto %d bez ucinku %d | stejne %d s | HDMI buf %x car y360:", cb_det_n, cb_det_hide, cb_det_miss, uf_same, (unsigned)b);
-    for (int j = 0; j < uf_yn && n < (int)sizeof(t) - 40; j++) n += snprintf(t + n, sizeof(t) - n, " x%d %d/%d/%d", uf_yx[j], uf_yv[j][0], uf_yv[j][1], uf_yv[j][2]);
-    n += snprintf(t + n, sizeof(t) - n, " | car x440:");
-    for (int j = 0; j < uf_cn && n < (int)sizeof(t) - 40; j++) n += snprintf(t + n, sizeof(t) - n, " y%d %d/%d/%d", uf_cy[j], uf_cv[j][0], uf_cv[j][1], uf_cv[j][2]);
-    if (n > (int)sizeof(t) - 2) n = (int)sizeof(t) - 2;
-    t[n++] = '\n'; t[n] = 0;
-    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/UI.TXT");
-    if (f) { FIO_WriteFile(f, t, n); FIO_CloseFile(f); }
-}
 
+/* HF4 sonda (fialovy obdelnik HDMI, FX494–FX495: sken BMP real/idle + YUV HDMI, radek „uif“) odstranena UK6 11.11. — zdroj = linky LiveViewBackground,
+ * opraveno HF5/HV9 (cb_relaid_tick). */
 /* RC13 (03.11.): test „Hide BUSY (test)“ (BZ1, B1 StroboBusy / B2 LV memory busy) odstranen — na kamere bez ucinku (FX473 cast I, memory
  * project_test_FX473_cast_I_2026_11_02); ROM podklady v research_2026_11_01_noc_tlacitka §4 (v1.1: BUSY pri pulce). */
 /* HS1: 1 instrukce na 0xFF633AF0; prepnuti = unpatch + patch; ucinek od dalsiho prekresleni spodni listy */
@@ -517,20 +403,8 @@ static MENU_SELECT_FUNC(hs_select)
 
 static MENU_UPDATE_FUNC(hs_update)
 {
-    if (hs_mode && hs_ret != 0) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Patch failed (%d), see ML/LOGS/UI.TXT.", hs_ret);
+    if (hs_mode && hs_ret != 0) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, UI_DBGKIT ? "Patch failed (%d), see ML/LOGS/UI.TXT." : "Patch failed (code %d).", hs_ret);   /* UK6: UI.TXT vznika jen s kitem */
     else if ((int)MEM(0x46B54u) != 3 && (int)MEM(0x46B54u) != 5) MENU_SET_WARNING(MENU_WARN_ADVICE, "Works in Canon clean display: press INFO until the info bars are gone.");
-}
-
-static void hs_probe(void)   /* rb_tick: HS1 sonda (jen debug kit, LV, mimo REC; cteni RAM, zadny zapis) */
-{
-    if (!(&lvfix_dbgkit && lvfix_dbgkit) || !lv || RECORDING) return;
-    const int v3f = *(volatile uint8_t *)(0x2E6E4u + 0x3Fu), v60 = (int)MEM(0x33268u + 0x60u);
-    if (v3f != hs_last3f) { if (hs_last3f >= 0) hs_tr++; hs_last3f = v3f; hs_n3f[v3f & 15]++; }
-    if (v60 != hs_last60) { if (hs_last60 >= 0) hs_tr++; if (v60) hs_n60++; hs_last60 = v60; }
-    static int tr_seen = 0, tr_logged = 0; static uint32_t t_chg = 0;   /* zapis 1× po utichnuti (3 s), ne pri kazde zmene */
-    const uint32_t now = (uint32_t)get_ms_clock();
-    if (hs_tr != tr_seen) { tr_seen = hs_tr; t_chg = now; }
-    else if (hs_tr != tr_logged && now - t_chg >= 3000u) { tr_logged = hs_tr; ui_log("hs"); }
 }
 
 static MENU_SELECT_FUNC(cb_select)
@@ -542,7 +416,7 @@ static MENU_SELECT_FUNC(cb_select)
 
 static MENU_UPDATE_FUNC(cb_update)
 {
-    if (cb_hide && cb_ret != 0) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Patch failed (%d), see ML/LOGS/UI.TXT.", cb_ret);
+    if (cb_hide && cb_ret != 0) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, UI_DBGKIT ? "Patch failed (%d), see ML/LOGS/UI.TXT." : "Patch failed (code %d).", cb_ret);
     else if (!cb_hide) MENU_SET_HELP("Canon bars come back at the next LV layout change (LV start, DISP, zoom).");
 }
 
@@ -623,7 +497,7 @@ static unsigned int ui_init(void)
     cb_ext = cb_ext_now();   /* HF3: HDMI uz pri nacteni ⇒ rovnou patch master */
     cb_apply();
     hs_apply();   /* HS1 */
-    ui_slots();   /* FX177 */
+    if (UI_DBGKIT) ui_slots();   /* FX177; UK6: sonda tabulky patchu jen pro log kitu (bez kitu zadny patch/unpatch navic) */
     ui_log("init");
     menu_add("Overlay", ui_menu, COUNT(ui_menu));
     menu_add("Display", rb_menu, COUNT(rb_menu));   /* RB1; MNU1: z Movie do Display (jas LCD) */

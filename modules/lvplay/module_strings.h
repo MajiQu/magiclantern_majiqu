@@ -5,7 +5,7 @@ static char __module_string_b_value[] MODULE_STRINGS_SECTION = "MajiQu & Claude 
 static char __module_string_c_name [] MODULE_STRINGS_SECTION = "License";
 static char __module_string_c_value[] MODULE_STRINGS_SECTION = "GPL";
 static char __module_string_d_name [] MODULE_STRINGS_SECTION = "Summary";
-static char __module_string_d_value[] MODULE_STRINGS_SECTION = "Prehravac MLV 1x3 + 1080p pres HW cestu lvfix. Menu Movie.";
+static char __module_string_d_value[] MODULE_STRINGS_SECTION = "In-camera MLV player (PLAY button): 1x3 anamorphic and 1080p clips.";
 
 #define MODULE_STRINGS() \
   MODULE_STRINGS_START() \
