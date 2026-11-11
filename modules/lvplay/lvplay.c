@@ -70,6 +70,10 @@ static FILE *pl_fappend(const char *p) { return (PL_DBGKIT && (!lf || lf->fio_ok
 /* PB9 (FX77, 10.10.): vsechny zapisy lvplay (vc. PLSHUT/PLWAIT/PLREST/THM/IDX) jdou timto makrem pres branu lvfix fio_ok — od FX77 i po vypinaci 0 */
 #define FIO_CreateFile(p)         pl_fcreate(p)
 #define FIO_CreateFileOrAppend(p) pl_fappend(p)
+/* UK6 (11.11., user: test a diagnostika ne v produktu): sondy obrazu / dekodu / GUI jen s debug kitem; PB2/PB4 plni i tapi stat
+ * pro lvtest (T2 kontrola prehravace) ⇒ bezi i kdyz je pripojen lvtest (set_tick). Bez nich prehravac dela totez, jen nic nemeri. */
+static void (*pl_ttick)(uint32_t now);   /* lvtest tick (tapi set_tick), definice u testovaciho rozhrani */
+#define PL_PROBE (PL_DBGKIT || pl_ttick)
 /* U3: mazani (klipy z galerie, PLREST, nahledy, indexy) a mkdir ML/DATA stejnou branou */
 static int pl_fremove(const char *p) { return (!lf || lf->fio_ok()) ? FIO_RemoveFile(p) : -1; }
 static int pl_fmkdir(const char *p)  { return (!lf || lf->fio_ok()) ? FIO_CreateDirectory(p) : -1; }
@@ -639,7 +643,7 @@ static uint32_t cw_vs(uint32_t p) { return ((p & 0xFFFu) == 0x100u) ? p - 0x70F8
 static uint32_t cw_px(uint32_t bm) { return (bm > 0x1000u && bm < 0x20000000u) ? MEM(bm + 0x10u) : 0u; }   /* bitmapa WinSys: +0x10 pixely [R] */
 static void cw_tick(void)
 {
-    if (pl_shut || pl_pwr_ev) return;
+    if (!PL_DBGKIT || pl_shut || pl_pwr_ev) return;   /* UK6: CW1 citace jen pro souhrn kitu */
     const uint32_t d = cw_px(MEM(0x32334u)), r = (uint32_t)bmp_vram_real(), g = MEM(0x32334u + 0x2Cu);
     if (!d) return;
     if (cw_dpx && d != cw_dpx) { cw_flip++; cw_tflip = (uint32_t)get_ms_clock(); }
@@ -1105,7 +1109,7 @@ static void pl_reader_task(void *arg)
         rd_avg[fi] = (rd_avg[fi] * 7u + (dt > 1000u ? 1000u : dt)) / 8u;
         if (g != pl_gen) { pl_bst[b] = 0; rd_pos[fi] = base; rd_pgen[fi] = g; continue; }   /* mezitim pauza/skok/klip ⇒ zahodit */
         pl_bt[b] = (uint32_t)get_ms_clock();   /* PB1 */
-        if (pl_rt && !pl_pause && pr_ok - tl_ok0 >= 30u && tr_n < TL_N) { uint32_t q = tr_n++; tr_k[q] = (uint16_t)base; tr_dt[q] = (uint16_t)dt; tr_fi[q] = (uint8_t)fi; tr_t[q] = t0 - pl_t_start; tr_ck[q] = (uint16_t)pl_clock_k(0); }
+        if (PL_DBGKIT && pl_rt && !pl_pause && pr_ok - tl_ok0 >= 30u && tr_n < TL_N) { uint32_t q = tr_n++; tr_k[q] = (uint16_t)base; tr_dt[q] = (uint16_t)dt; tr_fi[q] = (uint8_t)fi; tr_t[q] = t0 - pl_t_start; tr_ck[q] = (uint16_t)pl_clock_k(0); }
         pl_bk[b] = (uint32_t)base; pl_bg[b] = g; pl_bst[b] = 2u; rd_pos[fi] = base; rd_pgen[fi] = g;
     }
     if (pl_f[fi]) { FIO_CloseFile(pl_f[fi]); pl_f[fi] = 0; }   /* PL30: soubory zustavaly otevrene i po konci prehravani */
@@ -1952,7 +1956,7 @@ static int pb2_due(void) { uint32_t now = (uint32_t)get_ms_clock(); return pb2_n
 static void pb4_probe(const uint8_t *src, uint32_t sz)   /* PB4: hned po dekodu, kdyz bude vzorek PB2 */
 {
     pb4_have = 0;
-    if (!pb2_due() || !src || sz < 64u) return;
+    if (!PL_PROBE || !pb2_due() || !src || sz < 64u) return;
     const volatile uint8_t *q = (const volatile uint8_t *)src;   /* pl_sb = nekesovany alias (zapsala ctecka DMA) */
     pb4_sz = sz; pb4_b0 = (uint32_t)q[0] << 24 | (uint32_t)q[1] << 16 | (uint32_t)q[2] << 8 | q[3]; pb4_b4 = (uint32_t)q[4] << 24 | (uint32_t)q[5] << 16 | (uint32_t)q[6] << 8 | q[7];
     uint32_t n = sz < 4096u ? sz : 4096u, z = 0; for (uint32_t i = 0; i < n; i++) if (!q[i]) z++;
@@ -1963,10 +1967,11 @@ static void pb4_probe(const uint8_t *src, uint32_t sz)   /* PB4: hned po dekodu,
 }
 static void pb2_step(const uint8_t *img, uint32_t k, uint32_t slot)   /* po zobrazeni snimku: 1. hned, pak po 500 ms */
 {
+    if (!PL_PROBE) return;
     uint32_t now = (uint32_t)get_ms_clock();
     if (pb2_n >= PB2_N || (pb2_n && now - pb2_last < 500u)) return;
     uint32_t q = pb2_n++; pb2_last = now;
-    {   const uint32_t v = (uint32_t)shamem_read(0xC0F110C0u); fxc_n++; fxc_last = v; if (v == 0x15u) fxc_15++; else if (v == 6u) fxc_6++; else fxc_ji++;
+    if (PL_DBGKIT) {   const uint32_t v = (uint32_t)shamem_read(0xC0F110C0u); fxc_n++; fxc_last = v; if (v == 0x15u) fxc_15++; else if (v == 6u) fxc_6++; else fxc_ji++;
         if (MEM(0x41E80564u) != 0x17u) fxc_k17++; }   /* FXC3 (jen cteni) */
     pb2_t[q] = now - pl_t_start; pb2_k[q] = (uint16_t)k; pb2_sl[q] = (uint8_t)slot; pb2_nk[q] = (uint8_t)pl_nkeys;
     pb2_raw(img, pl_W, pl_H, q); pb2_yuv(q);
@@ -2135,23 +2140,23 @@ static void pl_dec_loop(void)
         if (pick < 0) { dc_wait++; msleep(2); continue; }
         pl_bst[pick] = 3u; pl_dec_busy = 1;
         uint32_t k = pl_bk[pick], t0 = (uint32_t)get_ms_clock(), tus = 0;
-        static uint32_t tl_end = 0, tl_late0 = 0, tl_early0 = 0, tl_dcw0 = 0; int tl_rec = pl_rt && !pl_pause && !pl_need1 && pr_ok - tl_ok0 >= 30u;   /* PB1 */
+        static uint32_t tl_end = 0, tl_late0 = 0, tl_early0 = 0, tl_dcw0 = 0; const int tl_on = PL_DBGKIT, tl_rec = tl_on && pl_rt && !pl_pause && !pl_need1 && pr_ok - tl_ok0 >= 30u;   /* PB1 (jen kit) */
         uint32_t tl_ckv = pl_clock_k(0), tl_wait = tl_end && tl_rec ? t0 - tl_end : 0, tl_agev = t0 - pl_bt[pick];
         int r = lf->dec_live(pl_sb[pick], pv_sz[k], pr_ring[slot] + PL_DOFF(), pl_W, pl_H, pl_pitch, &tus);   /* PLAY1: roztec slotu */
         pb4_probe(pl_sb[pick], pv_sz[k]);   /* PB4: zdroj jeste drzi dekoder */
         pl_bst[pick] = 0;
         uint32_t tt = (uint32_t)get_ms_clock() - t0;
-        uint32_t tl_d[10] = { 0 }; lf->dec_diag(tl_d, 10);   /* FX67 */
+        if (tl_on) { uint32_t tl_d[10] = { 0 }; lf->dec_diag(tl_d, 10);   /* FX67 */
         if (tl_rec) { tl_wsum += tl_wait; tl_ovsum += tt > tus / 1000u ? tt - tus / 1000u : 0; tl_cnt++; tl_lksum += tl_d[8]; tl_lkus += tl_d[9];
             if (tl_n < TL_N) { uint32_t q = tl_n++; tl_k[q] = (uint16_t)k; tl_lk[q] = (uint8_t)tl_d[8]; tl_lkm[q] = (uint8_t)(tl_d[9] / 1000u > 255u ? 255u : tl_d[9] / 1000u); tl_ck[q] = (uint16_t)tl_ckv; tl_w[q] = (uint16_t)tl_wait; tl_tt[q] = (uint16_t)tt; tl_hw[q] = (uint16_t)(tus / 1000u);
                 tl_age[q] = (uint16_t)(tl_agev > 65535u ? 65535u : tl_agev); tl_t[q] = t0 - pl_t_start;
                 tl_fl[q] = (uint16_t)(((pl_late - tl_late0) & 0xFu) | ((pl_early - tl_early0) & 0xFu) << 4 | ((dc_wait - tl_dcw0) > 255u ? 255u : (dc_wait - tl_dcw0)) << 8); } }
-        tl_end = (uint32_t)get_ms_clock(); tl_late0 = pl_late; tl_early0 = pl_early; tl_dcw0 = dc_wait;
+        tl_end = (uint32_t)get_ms_clock(); tl_late0 = pl_late; tl_early0 = pl_early; tl_dcw0 = dc_wait; }
         if (r == 1 && pl_bg[pick] == g) {
             if (k == 0 && lg->thm_on_play && pr_m && gt_buf && !gal_thm_exists(pr_m)) { int sh = pl_slot_of(ser_show), st = 0; while (st == (int)slot || st == sh) st++;   /* PL18: staging = volny slot kruhu */
                 gal_thumb_save_img((const uint8_t *)(((uint32_t)pr_ring[slot] & ~0x40000000u) + PL_DOFF()), pr_ring[st], pr_m, 1); gal_play_n++; }   /* GL7 */
             ser_show = ((uint32_t)pr_ring[slot] & ~0x40000000u) + pl_show_off();   /* PLAY1: v 1x1 radek 0 RAW */
-            if (k != pb7_k) {   /* FX527 PB7: otisk obsahu (64 slov, prvni 2 MB oblasti klipu; nekesovane) */
+            if (PL_DBGKIT && k != pb7_k) {   /* FX527 PB7: otisk obsahu (64 slov, prvni 2 MB oblasti klipu; nekesovane); UK6 jen kit */
                 const uint32_t u = (((uint32_t)pr_ring[slot] & 0x1FFFFFFFu) | 0x40000000u) + PL_DOFF(); uint32_t h = 0;
                 for (uint32_t i = 0; i < 64u; i++) h = (h << 7 | h >> 25) ^ MEM((u + i * 32749u + 1024u) & ~3u);
                 if (pb7_n && h == pb7_h) { if (!pb7_run) { pb7_runk = k; pb7_runt = (uint32_t)get_ms_clock() - pl_t_start; } pb7_run++; pb7_same++;
@@ -2822,12 +2827,12 @@ static void pe1_cancel(uint32_t now)   /* PE1: pozadavek zrusit (jeste nic nezac
 static void pl_step(uint32_t now)
 {
     pl_rest_boot();   /* PL24 */
-    {   if (pl_on) {   /* GL12 pasivne */
-            const uint32_t gm = (uint32_t)PL_GUIMODE;
-            if (gm != pl_gm_last) { pl_gm_last = gm; pl_gm_ch++; }
-            if (pl_gui_grab && !pl_gm_got) { pl_gm_got = 1; pl_gm_grab = gm; }
-            if (pl_gui_grab && gm != 86u) { if (!pl_gm_lt) { pl_gm_lt = now | 1u; pl_gm_lostn++; } }
-            else if (pl_gm_lt) { pl_gm_lostms += now - pl_gm_lt; pl_gm_lt = 0; } } }
+    if (pl_on && PL_DBGKIT) {   /* GL12 pasivne (jen kit) */
+        const uint32_t gm = (uint32_t)PL_GUIMODE;
+        if (gm != pl_gm_last) { pl_gm_last = gm; pl_gm_ch++; }
+        if (pl_gui_grab && !pl_gm_got) { pl_gm_got = 1; pl_gm_grab = gm; }
+        if (pl_gui_grab && gm != 86u) { if (!pl_gm_lt) { pl_gm_lt = now | 1u; pl_gm_lostn++; } }
+        else if (pl_gm_lt) { pl_gm_lostms += now - pl_gm_lt; pl_gm_lt = 0; } }
     if (pl_on && !pl_shut && (sensor_cleaning || ml_shutdown_requested)) {   /* GUI rezim jen logovat (adresa „not sure“) */   /* PL27: pojistka — GUI uz NEmenit, jen ukoncit prehravani */
         pl_gui_grab = 0; pl_shutdown_now(); }
     pl_ctl_tick(now);
@@ -3606,7 +3611,7 @@ static struct menu_entry lvplay_menu[] = {
 };
 
 /* ── TESTOVACI ROZHRANI pro modul lvtest (lvplay_tapi.h, 09.10.) — akce jako menu / klavesy uzivatele, stav jen ke cteni ── */
-static void (*pl_ttick)(uint32_t now) = 0;
+static void (*pl_ttick)(uint32_t now) = 0;   /* != 0 = lvtest pripojen (PL_PROBE) */
 static void tapi_set_tick(void (*t)(uint32_t now)) { pl_ttick = t; }
 static int tapi_clips(void) { if (lf && !pl_on && !pl_req) pl_rescan(); return ser_nmlv; }
 static int tapi_clip(int i, struct lvplay_tclip *c)   /* hlavicka jako PX1 v pl_step (docasny buffer, jen mimo sezeni) */
