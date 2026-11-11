@@ -642,7 +642,7 @@ static void r0_log(uint32_t now)   /* 1 radek po klipu 1x1 (rl_task, mimo REC a 
         if (m > (int)sizeof(g) - 1) m = (int)sizeof(g) - 1;
         f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, g, (size_t)m); FIO_CloseFile(f); } }
     {   static char p[420];   /* FX321 */
-        uint32_t q[6], l[4]; for (int k = 0; k < 6; k++) q[k] = (&mlvl_cpb[0] != 0) ? mlvl_cpb[k] : 0u; for (int k = 0; k < 4; k++) l[k] = (&mlvl_lag[0] != 0) ? mlvl_lag[k] : 0u;
+        uint32_t q[6], l[4]; for (int k = 0; k < 6; k++) q[k] = (&mlvl_cpb[0] != 0) ? mlvl_cpb[k] : 0u; for (int k = 0; k < 4; k++) l[k] = 0u;   /* UK8 C4: mlvl_lag (mlv_lite FX321) odstranen v UK6 ⇒ 0 (format radku beze zmeny) */
         int m = snprintf(p, sizeof(p), "  FX321 klip ES2 %d (zvyseni %d prio %x): dotazu %d, zvyseno %d vraceno %d chyb %d (ret %d) run_prio %x -> %x | TTL pri STOP: HW hotovo %d (max %d us pred STOP) / HW bezi %d, z toho do latche hotovo %d / bezi %d | konec SW − HW n %d prum %d max %d us, > 1 ms %d\n",
                          (int)(es2_act ? es2_clip : 0u), (int)es2_act, R5_CPRIO, (int)r5_cpbn, (int)q[0], (int)q[1], (int)q[2], (int)q[3], (unsigned)q[4], (unsigned)q[5],
                          (int)r5_hws, (int)r5_hwsmax, (int)r5_hwr, (int)r5_hwl, (int)r5_hwlr, (int)l[0], l[0] ? (int)(l[1] / l[0]) : 0, (int)l[2], (int)l[3]);   /* 19 konverzi = 19 argumentu */
@@ -975,7 +975,6 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | R4b1 v2 fiktivni RD za REC 1x1 STOP+2,9..8,9 ms (rezervace ve STOP x5), komprese ceka max 8 ms: on %d", (int)r4b1_on);
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | C1 conn1 sonda (Half, mimo REC, 40x ABAB: A TTL behem RD / B po RD) on %d mlv_lite %d", (int)c1_on, &mlvl_c1_probe ? 1 : 0);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | PLAY1 prehravac 1x1 v a1 (zdroj RD = slot prehravace, dekod x5 bez PACK32) en %d API %d | FX273 WR dekodu 0x06 %d | FX274 kopie R za prehravani ML memcpy %d | FX279 PL37 DMA straz on %d ret %d (DG1 jen nase kanaly 04 11 19 1D 21 2A 2B, 06 jen s pa_wr6)", (int)pa_en, (int)LVFIX_API_VER, (int)pa_wr6, (int)pa_cpml, dg_state(0), dg_state(1));
     if (r > n - 1) r = n - 1;

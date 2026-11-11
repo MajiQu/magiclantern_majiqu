@@ -96,7 +96,6 @@ static const struct lvfix_dst lvfix_dst = {
     .c169h_rest = &c169h_rest,
     .c169h_seen = &c169h_seen,
     .c169h_sub = &c169h_sub,
-    .c1_on = &c1_on,
     .cb1_ab = &cb1_ab,
     .cb1_f = &cb1_f,
     .cb1_mv = &cb1_mv,

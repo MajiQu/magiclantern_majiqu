@@ -316,7 +316,6 @@ static void x5r_tick(uint32_t now)
 /* X5T5 — BILALUV Black_Bar: FX109 vypis developu = data jen sloupce 0..2047 pri sirce 3264. Bilal (EOSM) nastavuje C0F3B038 = C0F3B088 = 2
  * („Exceed black bar width limit“) u vsech presetu s Preview_H > ~2048, 0 u ~1916. Na 5D3 tyto registry nejsou v ARM ROM listech ani jako literal
  * v EEKO (base + offset) ⇒ zapis MMIO + stin (jako x4_force) 1 s po aktivaci 3264 a pri zmene zpet znovu (max 50×, pocita se). Jen s volbou v menu. */
-extern int __attribute__((weak)) crop_x5_bb;
 static volatile uint32_t x5bb_n = 0, x5bb_re = 0, x5bb_t = 0, x5bb_pre38 = 0, x5bb_pre88 = 0;
 static void x5bb_write(void)
 {
@@ -328,7 +327,7 @@ static void x5bb_tick(uint32_t now)
 {
     /* X5T6: Black_Bar 2 automaticky pro 2048 (EEKO ho nuluje jen pri startu LV cesty FUN_01e08b5c ⇒ zapis po startu drzi); 3264 jen s volbou (test) */
     uint32_t aw = x5_act();
-    if (!(aw == 2048u || (aw == 3264u && &crop_x5_bb && crop_x5_bb)) || !lv || LV_PAUSED || RECORDING) { x5bb_t = 0; x5bb_n = 0; return; }
+    if (aw != 2048u || !lv || LV_PAUSED || RECORDING) { x5bb_t = 0; x5bb_n = 0; return; }
     if (!x5bb_t) { x5bb_t = now ? now : 1u; return; }
     if (now - x5bb_t < 1000u) return;
     if (!x5bb_n) { x5bb_pre38 = (uint32_t)shamem_read(0xC0F3B038u); x5bb_pre88 = (uint32_t)shamem_read(0xC0F3B088u); x5bb_write(); x5bb_n = 1; return; }
@@ -642,7 +641,7 @@ static void m0_write(uint32_t r6, uint32_t now)
 {
     const m0_pred_t *pp = 0; for (unsigned i = 0; i < M0_NP; i++) if (m0_pred[i].r6804 == r6) pp = &m0_pred[i];
     char x5p[8] = ""; if (x5_act() >= 3270u) snprintf(x5p, sizeof(x5p), "P%d", (int)x5_ph());   /* X5T9: kazda faze dlazdic vlastni zaznam */
-    char fn[48]; if (x5_act()) snprintf(fn, sizeof(fn), "ML/LOGS/M0_%08X_W%d%s%s%s%s.TXT", (unsigned)r6, (int)x5_act(), x5p, (&crop_x5_bb && crop_x5_bb) ? "B" : "", m0_sfx, lv_dispsize == 10 ? "_X10" : "");   /* FX171: x10 sady vlastni soubor (klic uz ds mel) */   /* X5L1s: m0_sfx „K1“ = po 2x kosi */   /* X5T1; X5T5 „B“ = Black_Bar */
+    char fn[48]; if (x5_act()) snprintf(fn, sizeof(fn), "ML/LOGS/M0_%08X_W%d%s%s%s%s.TXT", (unsigned)r6, (int)x5_act(), x5p, "", m0_sfx, lv_dispsize == 10 ? "_X10" : "");   /* FX171: x10 sady vlastni soubor (klic uz ds mel) */   /* X5L1s: m0_sfx „K1“ = po 2x kosi */   /* X5T1; X5T5 „B“ = Black_Bar */
     else if (m0_tb(r6)) snprintf(fn, sizeof(fn), "ML/LOGS/M0_%08X_B%X.TXT", (unsigned)r6, (unsigned)(shamem_read(0xC0F06014u) & 0xFFFFu));   /* HFRR: 3x3 x1 podle timer B */
     else snprintf(fn, sizeof(fn), lv_dispsize == 10 ? "ML/LOGS/M0_%08X_X10.TXT" : "ML/LOGS/M0_%08X.TXT", (unsigned)r6);   /* FX4: x10 = tentyz 6804 jako x5 */
     FILE *f = fio_create(fn); if (!f) return;
@@ -729,7 +728,7 @@ static void m0_write(uint32_t r6, uint32_t now)
         }
         m += snprintf(b + m, sizeof(b) - m, "X5T8b fc %d okno subst %d AW prava %d leva %d faze %d | X5T7 job hak %d n %d prava %d leva %d vraceno %d j0 %x j6 %x h85 %x | X5T5 bb vol %d zapis %d znovu %d pred 38 %x 88 %x | X5T2 bars %d dev_mv %d | X5T1 req %d apl %d te2 %d act %d | sslt stin n %d (ign %d) | ssd sub %d miss %d pred150 %d | te2 radku %d set %d rest %d | hist set %d fix %d now %d,%d,%d,%d\n",
             (int)x5_fc, (int)x5_wsub, (int)x5_aw_r, (int)x5_aw_l, &crop_x5_phase ? crop_x5_phase : -1, x5j_ret, (int)x5j_n, (int)x5j_r, (int)x5j_l, (int)x5j_undo, (unsigned)x5j_j0, (unsigned)x5j_j6, (unsigned)x5j_h85,
-            &crop_x5_bb ? crop_x5_bb : -1, (int)x5bb_n, (int)x5bb_re, (unsigned)x5bb_pre38, (unsigned)x5bb_pre88, (int)x5b_n, (int)x5_dev_mv, &crop_x5_w_req ? crop_x5_w_req : -1, &crop_x5_w ? crop_x5_w : -1, (int)x5t_w, (int)x5_act(), (int)x5_sl_n, (int)x5_sl_ign, (int)x5_ssd_sub, (int)x5_ssd_miss,
+            -1, (int)x5bb_n, (int)x5bb_re, (unsigned)x5bb_pre38, (unsigned)x5bb_pre88, (int)x5b_n, (int)x5_dev_mv, &crop_x5_w_req ? crop_x5_w_req : -1, &crop_x5_w ? crop_x5_w : -1, (int)x5t_w, (int)x5_act(), (int)x5_sl_n, (int)x5_sl_ign, (int)x5_ssd_sub, (int)x5_ssd_miss,
             (int)x5_ssd_pre150, (int)x5t_n, (int)x5t_set, (int)x5t_rest, (int)x5h_set, (int)x5h_fix,
             (int)MEM(MEM(0x2D30Cu) + 0xA0u), (int)MEM(MEM(0x2D30Cu) + 0xA4u), (int)MEM(MEM(0x2D30Cu) + 0xA8u), (int)MEM(MEM(0x2D30Cu) + 0xACu));
         x5_out1_hash(1);
@@ -765,7 +764,7 @@ static void m0_write(uint32_t r6, uint32_t now)
         uint32_t src = (a08 >= A && a08 < A + sz + 0x10000u) ? B : A;
         if (de && de->tile && de->tile < 12u) src = 0x0C582000u;   /* X5T7: spolecny buffer X = DEVA_BASE + 0x2000 (X5T15 V0b ma A/B) */
         char x5p[8] = ""; if (w >= 3270u) snprintf(x5p, sizeof(x5p), "P%d", (int)x5_ph());
-        char fn2[48]; snprintf(fn2, sizeof(fn2), "ML/LOGS/X5DEV%d%s%s%s.YUV", (int)w, x5p, (&crop_x5_bb && crop_x5_bb) ? "B" : "", m0_sfx);
+        char fn2[48]; snprintf(fn2, sizeof(fn2), "ML/LOGS/X5DEV%d%s%s%s.YUV", (int)w, x5p, "", m0_sfx);
         FILE *g = fio_create(fn2); if (g) { FIO_WriteFile(g, (void *)(src | 0x40000000u), sz); FIO_CloseFile(g); }
         if (de && ((de->tile >= 8u && de->tile <= 9u) || de->tile >= 12u)) {   /* X5T9 2buf: i buffer B (DEVB_BASE + 0x2000); X5T15 V0b: druhy z A/B */
             snprintf(fn2, sizeof(fn2), "ML/LOGS/X5DEV%d%sb.YUV", (int)w, x5p);
@@ -1240,12 +1239,11 @@ static void m0_tick(uint32_t now)   /* rl_task 10×/s */
     cz5_tick(now);       /* CZ5: vzorkovac sumu RAW (3.3K i 3.5K, nativ i a1) */
     x0_tick(now);        /* X0: pasivni recon UHD / 4K / 3K vys. (crop_czw) */
     if (!M0_ON || !DBG(DBG_M0) || !lv || LV_PAUSED || RECORDING || gui_menu_shown() || ser_on || ps.on) { m0_since = 0; return; }
-    uint32_t r6 = (uint32_t)shamem_read(0xC0F06804u), key = r6 ^ (lv_dispsize == 10 ? 0x80000000u : 0u) ^ (x5_act() * 0x9E3779B1u) ^ ((&crop_x5_bb && crop_x5_bb) ? 0x00800000u : 0u) ^ (x5_act() >= 3270u ? (x5_ph() + 1u) << 24 : 0u)
+    uint32_t r6 = (uint32_t)shamem_read(0xC0F06804u), key = r6 ^ (lv_dispsize == 10 ? 0x80000000u : 0u) ^ (x5_act() * 0x9E3779B1u) ^ (x5_act() >= 3270u ? (x5_ph() + 1u) << 24 : 0u)
                  ^ (m0_tb(r6) ? ((uint32_t)shamem_read(0xC0F06014u) & 0xFFFFu) << 4 : 0u);   /* HFRR: 3x3 x1 — kazdy Frame rate (timer B) vlastni zaznam */   /* X5T9: faze; FX4: x10; X5T2b: KAZDA sirka vlastni zaznam; X5T5: s Black_Bar zvlast */
     if (key != m0_cur) { m0_cur = key; m0_since = now ? now : 1u; return; }
     { static uint32_t x5o_since = 0; if (m0_since && now - m0_since >= 2000u && x5o_since != m0_since && x5t0_on) { x5o_since = m0_since; x5_out1_hash(0); } }   /* X5T1c: 1. vzorek ~1 s pred zapisem */
     if (!m0_since || now - m0_since < 3000u) return;
-    if (&crop_x5_bb && crop_x5_bb && x5_act() == 3264u && (!x5bb_n || now - x5bb_t < 3000u)) return;   /* X5T5: zaznam + vypis az po Black_Bar */
     for (int i = 0; i < m0_nseen; i++) if (m0_seen[i] == key) return;
     if (m0_nseen >= M0_SEEN || !fio_ok()) return;
     m0_seen[m0_nseen++] = key;

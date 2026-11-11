@@ -96,7 +96,6 @@ static const struct lvfix_dst *lvdbg_lvd;   /* nastavi lvdbg_lvfix_attach (kontr
 #define c169h_rest (*lvdbg_lvd->c169h_rest)
 #define c169h_seen (*lvdbg_lvd->c169h_seen)
 #define c169h_sub (*lvdbg_lvd->c169h_sub)
-#define c1_on (*lvdbg_lvd->c1_on)
 #define cb1_ab (*lvdbg_lvd->cb1_ab)
 #define cb1_f (*lvdbg_lvd->cb1_f)
 #define cb1_mv (*lvdbg_lvd->cb1_mv)

@@ -56,7 +56,7 @@ extern volatile int __attribute__((weak)) crop_x5_h169;
 extern volatile int __attribute__((weak)) crop_33k_top, crop_33k_top_ap, crop_k9;
 extern volatile int __attribute__((weak)) crop_33k_h1, crop_h1_cur, crop_h1_set, crop_h1_back, crop_h1_skip;
 extern volatile uint32_t __attribute__((weak)) mlvl_ttl[4];
-extern volatile uint32_t __attribute__((weak)) mlvl_cpb[6], mlvl_lag[4], lossless_cbr_t;
+extern volatile uint32_t __attribute__((weak)) mlvl_cpb[6], lossless_cbr_t;
 extern volatile uint32_t __attribute__((weak)) mlvl_tc[16];
 extern volatile uint32_t __attribute__((weak)) mlvl_og1[7];
 extern volatile uint32_t __attribute__((weak)) mlvl_mem[11];
@@ -147,7 +147,6 @@ typedef struct { uint32_t t, wake, lock, edma, post, kaw, fl; } cpx_t;
 #define X5D_EK 0x41E806F0u
 #define X5K_E0 0xC0F04A00u
 #define X5K_E8 0xC0F04A08u
-#define X5NR_SZ  (0xEF0u / 4u)
 extern int __attribute__((weak)) crop_x5_cm(int m);
 extern volatile int __attribute__((weak)) crop_edo_n1, crop_edo_skip;
 extern volatile int __attribute__((weak)) crop_a1_hold, crop_a1_live;
@@ -171,8 +170,6 @@ extern int __attribute__((weak)) lvplay_takes_play(void);
 #define A1A_STOP 3u
 #define A1A_FAULT 4u
 extern volatile int __attribute__((weak)) crop_x5_hiv;
-extern int __attribute__((weak)) mlvl_c1_probe(void);
-extern volatile uint32_t __attribute__((weak)) mlvl_c1[12];
 #define V1_N 400u
 typedef struct { uint32_t f; uint16_t tin, tout; } v1_e;
 typedef struct { uint16_t ss, la, st, eo, rd, sl; int32_t c4; } cz9_t;
@@ -448,7 +445,6 @@ extern void __attribute__((weak)) boot_screen_led(int on);
 #define D4_N 48
 #define E18_CH 0x2Au   /* PLAY19: 0x28 pouziva Canon v LV (C0F05040=0xC kazdy snimek) ⇒ volny idx 14 (edmac-memcpy.c 5D3: read 0 5 7 11 14 15) */
 #define E18_BASE 0xC0F30A00u
-#define C1_TTLRD 0xC0F26900u   /* C1: baze TTL RD1 = edmac_read_chan 0x19 (edmac.c: bases[1] + 9 << 8) */
 #define E7_NR (sizeof(e7_r) / 4)
 #define E10_PAT 4   /* PLAY39: 4 = sachovnice ve vlastnim srm bufferu; PLAY36: zivy RAW; PLAY35: 7 baleni v p7=2; PLAY29: zivy RAW +300 r. (PLAY28 L0 perioda 7 B = spravne rozbaleni); PLAY26: zpet 13 pasu (ML baleni); PLAY25: 3 = 4 baleni x 2 jasy; PLAY24: 2 = diagnosticky vzor (13 pasu jasu v 5D3 baleni); 1 = pruhy 0x00/0xFF; 0 = zivy RAW +300 r. */
 #define E21_DS 1   /* PLAY21: 1 = rozbalovac 08060 (Canon RAW processing), 0 = UNPACK24 08070 */
@@ -516,7 +512,6 @@ typedef struct { uint32_t r6804; const char *nm; uint32_t p[24][2]; } m0_pred_t;
 #define X5T_NO 20   /* X5L1g: + V vstup/orez +0x08/+0x0C/+0x2C (L1 vystup 376 r.); FX193: + orez x0/y0 +0x20/+0x24; X5HC: + y/x platna +0xE0/+0xDC NA ZACATKU (navrat y 0, x 150 pred pomery — R3) */
 #define X5R_N 48
 typedef struct { uint32_t t, req, apl, te2, act, a08, r1a, r94, r10c0, r1192c, rhist, dmv, ssd, sl; } x5r_t;
-extern int __attribute__((weak)) crop_x5_bb;
 typedef struct { uint16_t set, w, h, hn, hd, vn, vd, W, H, x, y; } x5h_t;
 #define X5H_N ((int)(sizeof(x5h_tab) / sizeof(x5h_tab[0])))
 typedef struct { x5h_t g; uint16_t p, q, rows, y0, ch, la, lb, out; } x5z_t;
