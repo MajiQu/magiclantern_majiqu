@@ -3,9 +3,8 @@ lvfix
 
 :Author: MajiQu & Claude Opus
 :License: GPL
-:Summary: Oprava LV nahledu 1x3 (cela scena, desqueeze) - FIRE
+:Summary: Crop mood live view: full-scene 1x3 anamorphic preview (desqueezed), covers, REC support.
 
-Samostatna oprava nahledu anamorphic 1x3 na 5D3.123 (FIRE B1527, bez diagnostiky).
-Prepinac: Movie -> 1x3 LV fix (ON/OFF). Po zmene restartuj LiveView.
-Nesmi byt soucasne nacten cam_dump (obsahuje tutez opravu) - lvfix se pak sam vypne.
-Nic nezapisuje na kartu.
+Live view engine of THE KING IS BACK for the 5D Mark III 1.2.3: full-scene 1x3 anamorphic preview (desqueezed),
+live view for the Crop mood presets, transition covers and the REC/playback support used by mlv_lite and lvplay.
+Settings are in Movie -> Crop mood. Logs on the card only with the debug kit (lvdbg); the release writes nothing.

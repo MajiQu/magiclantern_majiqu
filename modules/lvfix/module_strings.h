@@ -5,7 +5,7 @@ static char __module_string_b_value[] MODULE_STRINGS_SECTION = "MajiQu & Claude 
 static char __module_string_c_name [] MODULE_STRINGS_SECTION = "License";
 static char __module_string_c_value[] MODULE_STRINGS_SECTION = "GPL";
 static char __module_string_d_name [] MODULE_STRINGS_SECTION = "Summary";
-static char __module_string_d_value[] MODULE_STRINGS_SECTION = "Oprava LV nahledu 1x3 (FIRE): cela scena + desqueeze. Menu Movie.";
+static char __module_string_d_value[] MODULE_STRINGS_SECTION = "Crop mood live view: full-scene 1x3 anamorphic preview (desqueezed), covers, REC support.";
 
 #define MODULE_STRINGS() \
   MODULE_STRINGS_START() \

@@ -10130,6 +10130,7 @@ static int dg_state(int k);   /* FX279: DMA straz (definice u dg_hook) */
 static volatile uint32_t __attribute__((used, section(".data"))) bs_hdmi_chk = 1;
 static volatile uint32_t hv2_live = 0, bs_hdmi_n = 0, bs_hdmi_dead = 0;   /* zmeny konce EDMAC0 (ho1_tick, nenuluje se); reinity kvuli HDMI; kontroly s mrtvym HDMI */
 static int x5h_cfg(char *b, int n);   /* X5HC: KONFIG segment (definice lvfix_m0.inc) */
+static int uk_cfg(char *b, int n);    /* UK0: KONFIG segment volby z karty + paky (definice za cbars_mode) */
 static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni pravidlo 4) */
 {
     /* FX96 (11.10.): + baterie % / vykon (PROP_BATTERY_REPORT), teplota EFIC raw (PROP_EFIC_TEMP), Auto cleaning (sweep mode 0x26700+0x244: 1 = Enable)
@@ -10137,6 +10138,8 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     int r = snprintf(b, n, "FX95 KONFIG | beep canon %d ml %d | raw %d | lvfix %d eeko %d | fbneg %d | preset %s | FX96 bat %d%% perf %d teplota %d C autoclean %d",
                     (int)MEM(0x26878u), beep_enabled, raw_lv_is_enabled(), (int)lvfix_cfg, (int)eekocrop_cfg, (int)MEM(0x32334u + 0x2Cu),
                     get_config_preset_name() ? get_config_preset_name() : "-", GetBatteryLevel(), GetBatteryPerformance(), (int)efic_temp * 60 / 100 - 65, (int)MEM(0x26700u + 0x244u));
+    if (r > n - 1) r = n - 1;
+    r += uk_cfg(b + r, n - r);   /* UK0 (AUDIT 11.11.: volby LVFIX.CFG a paky v KONFIG chybely) */
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX99 cardguard %d okno %d", DBG(DBG_CARDGRD) ? 1 : 0, (int)fx_cg_window);
     if (r > n - 1) r = n - 1;
@@ -11063,28 +11066,45 @@ static void bs_task(void *unused)   /* PL43: hlidac kazdych 25 ms — BMP vrstva
         BP_STEP(2, msleep(25));
     }
 }
+/* UK0 (AUDIT 11.11.: od fx559 byl jediny radek KONFIG v bufferu 8 kB useknuty na 7906 znaku a radek KIB vypadl): KONFIG se sklada do bufferu
+ * alokovaneho jen pri zapisu (kit) a zapisuje se po radcich <= KF_LINE znaku, rez na hranici segmentu " | ". 1. radek zacina „FX95 KONFIG“
+ * (stable_check: druhy takovy radek = novy start), dalsi „KONFIG+k“. Kdyz buffer nestaci, posledni radek konci „KONFIG USEKNUTO“. */
+#define KF_LINE 1000
+#define KF_CAP  16384
+static void konfig_write(FILE *f, const char *s, int n)
+{
+    char hdr[24]; int k = 0, line = 1;
+    while (k < n) {
+        int e = n;
+        if (n - k > KF_LINE) {   /* posledni " | " v okne; bez nej natvrdo KF_LINE */
+            e = k + KF_LINE;
+            for (int c = k + KF_LINE - 3; c > k; c--) if (s[c] == ' ' && s[c + 1] == '|' && s[c + 2] == ' ') { e = c; break; }
+        }
+        if (line > 1) { const int h = snprintf(hdr, sizeof(hdr), "KONFIG+%d", line); FIO_WriteFile(f, hdr, h); }
+        FIO_WriteFile(f, (void *)(s + k), e - k); FIO_WriteFile(f, "\n", 1);
+        k = e; line++;
+    }
+}
 static void bs_end(void) { { int a, m; tasks_count(&a, &m); FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
-    if (f) { static char b[8192]; int n = snprintf(b, sizeof(b), "CL6 uloh po startu %d/%d (ML %d) | FX76 pamet: malloc %d, AllocateMemory %d | INTRO start %d faze2 %d konec %d ms (min %d) | "
+    if (f) { static char b[1024]; int n = snprintf(b, sizeof(b), "CL6 uloh po startu %d/%d (ML %d) | FX76 pamet: malloc %d, AllocateMemory %d | INTRO start %d faze2 %d konec %d ms (min %d) | "
                  "MEM1 kod modulu %s (lvfix bss %x) pool %x %d B | AllocateMemory po nacteni modulu volne %d max blok %d\n", a, (int)task_max, m, GetFreeMemForMalloc(), GetFreeMemForAllocateMemory(),
                  (int)intro_t0, (int)intro_t2, (int)get_ms_clock(), INTRO_MIN_MS,
                  mem1_low((uint32_t)r1_buf) ? "AllocateMemory OK" : "SHOOT PAMET (ERR70 riziko)", (unsigned)(uint32_t)r1_buf, (unsigned)mem1_pool, (int)mem1_sz, (int)mem1_free0, (int)mem1_max0);
-        n += fx95_konfig(b + n, (int)sizeof(b) - n - 2); if (n > (int)sizeof(b) - 2) n = (int)sizeof(b) - 2; b[n++] = '\n';   /* FX95: konfigurace kazdeho startu; FX317: 4096 → 6144 (FX316 KONFIG uriznut na 4006 znaku uprostred „FX316 aw7_dl“); C169: 6144 → 8192 (02.11. 5999 znaku, konec LVG1 uriznut) */
-        if (n < (int)sizeof(b) - 1) {   /* KIB: casy uvodni obrazovky */
+        if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
+        FIO_WriteFile(f, b, n);
+        {   /* KIB: build + casy uvodni obrazovky (UK0: samostatny zapis hned za CL6 ⇒ nikdy neuseknuty) */
             struct tm rt; LoadCalendarFromRTC(&rt);   /* RC2: cas startu (RTC kamery) pro pauzu mezi starty */
-            n += snprintf(b + n, sizeof(b) - n, "KIB %s | rtc %04d-%02d-%02d %02d:%02d:%02d up %d ms | jadro obrazovka %d ms, paleta0 pri nacteni %x, znovu izolovano %d | lvfix init %d..%d ms | BT1 vstup/mem/karta/fonty/menu/init_funcs/show %d %d %d %d %d %d %d\n",
+            n = snprintf(b, sizeof(b), "KIB %s | rtc %04d-%02d-%02d %02d:%02d:%02d up %d ms | jadro obrazovka %d ms, paleta0 pri nacteni %x, znovu izolovano %d | lvfix init %d..%d ms | BT1 vstup/mem/karta/fonty/menu/init_funcs/show %d %d %d %d %d %d %d\n",
                           LVFIX_BUILD, rt.tm_year + 1900, rt.tm_mon + 1, rt.tm_mday, rt.tm_hour, rt.tm_min, rt.tm_sec, (int)get_ms_clock(), (int)boot_screen_t0, (unsigned)bs_pal0, (int)boot_screen_reiso, (int)intro_t0, (int)bp_init_end,
                           &kib_bt ? (int)kib_bt[0] : -1, &kib_bt ? (int)kib_bt[1] : -1, &kib_bt ? (int)kib_bt[2] : -1, &kib_bt ? (int)kib_bt[3] : -1, &kib_bt ? (int)kib_bt[4] : -1, &kib_bt ? (int)kib_bt[5] : -1, &kib_bt ? (int)kib_bt[6] : -1);
-            if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1; }
-#if LVFIX_DIAG
-        if (n < (int)sizeof(b) - 1) {   /* FX360 BP */
-            const uint32_t t = (uint32_t)get_ms_clock();
-            if (intro_t2) bp_snap(1, intro_t2, t); else { bp_snap(0, intro_t0, t); snprintf(bp_txt[1], sizeof(bp_txt[1]), "BP okno1 -"); }
-            n += snprintf(b + n, sizeof(b) - n, "BP bs_task smycek %d, max mezera %d ms od %d ms | max us: kresleni %d (konec %d ms) tecky %d (%d) msleep %d (%d)\n%s\n%s\n",
-                          (int)bp_iter, (int)bp_gap, (int)bp_gap_at, (int)bp_kmax[0], (int)bp_kat[0], (int)bp_kmax[1], (int)bp_kat[1],
-                          (int)bp_kmax[2], (int)bp_kat[2], bp_txt[0], bp_txt[1]);
-            if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1; }
-#endif
-        FIO_WriteFile(f, b, n); FIO_CloseFile(f); } }
+            if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
+            FIO_WriteFile(f, b, n); }
+        {   char *kb = malloc(KF_CAP);   /* UK0: jen s kitem (f != 0), uvolni se hned */
+            if (kb) { int kn = fx95_konfig(kb, KF_CAP - 32);
+                      if (kn >= KF_CAP - 33) { kn = KF_CAP - 33; kn += snprintf(kb + kn, 32, " | KONFIG USEKNUTO"); }   /* snprintf vraci i delku, ktera se nevesla */
+                      konfig_write(f, kb, kn); free(kb); }
+            else FIO_WriteFile(f, "FX95 KONFIG malloc selhal\n", 26); }
+        FIO_CloseFile(f); } }
     be_dump(); be_remove(); bs_active = 0; boot_screen_end(); if (&kib_global_draw_lv && bs_gd_prev) { kib_global_draw_lv(1); bs_gd_prev = 0; }   /* GDI1 */ if (!gui_menu_shown() && !FATAL_UP) bs_fill(lvfix_a1cover ? COLOR_BLACK : COLOR_EMPTY);   /* FX296: v 1x1 Full plynule do cerneho krytu (zadny probliknuti zive faze) */ if (bs_fb_off) { if (!fb_by_bounce) canon_gui_enable_front_buffer(0); bs_fb_off = 0; } bars_burst((uint32_t)get_ms_clock()); }
 /* HB1 (05.11. vecer, user FX498: „full nahled uz po startu“): s HDMI (H2) po 1. rozjezdu LV pri startu HDMI cesta STOJI, i kdyz FIRE je zdrave
  * [M FX498: hak FF512C14 3 volani a EDMAC0 platna 1 zmena / 74 tiku od ~4 s do reinitu ve 32 s (zavreni menu); FX497: hak ~0 az do boot reinitu
@@ -15720,7 +15740,7 @@ static void heapwatch_step(uint32_t now)
                      n += snprintf(b + n, sizeof(b) - n, "\nkanaly (ch bezi ptr):");
                      for (int k = 0; k < 6; k++) { uint32_t bb = edm_base(chs[k]); n += snprintf(b + n, sizeof(b) - n, " %x:%d:%x", (unsigned)chs[k], (int)(MEM(bb) & 1u), (unsigned)MEM(bb + 8u)); }
                      n += snprintf(b + n, sizeof(b) - n, "\n"); FIO_WriteFile(f, b, n); FIO_CloseFile(f); }
-            beep_times(3);
+            if (lvfix_dbgkit) beep_times(3);   /* UK0 (AUDIT 11.11.): v prod nepipat (zadna hlaska, log nevznika) */
         }
         hw_ok[i] = 0;
     }
@@ -15752,6 +15772,14 @@ int get_global_draw(void);
  * Paleta 02/2D sdileji jine UI ⇒ NEMENIT paletu, ale prebarvit pixely v pruzich (Canon je pri prekresleni vrati,
  * my je znovu prebarvime). Spoustec = seda linka 2D v sloupci x=2 (podpis Canon pruhu), jen prvnich/poslednich 120 r. */
 static CONFIG_INT("lvfix.cbars", cbars_mode, 1);
+static int uk_cfg(char *b, int n)   /* UK0: volby z ML/SETTINGS/LVFIX.CFG (uzivatel je muze mit jinak nez cista instalace) + runtime paky */
+{
+    int r = snprintf(b, n, " | CFG on39 %d eekocrop %d fit169 %d reclines %d cbars %d cgmode %d conlog %d bootscr %d bootdly2 %d arb44 %d",
+                     lvfix_cfg, eekocrop_cfg, fit169, rl_on, cbars_mode, cg_mode, con_on, bs_on, lvfix_bootdly, lvfix_arb);
+    if (r > n - 1) r = n - 1;
+    r += snprintf(b + r, n - r, " | PAKY dg_on %d bars %d slw %d vl %d lvg2 %d kit %d", dg_on, bars_on_cfg, slw_on, (int)vl_on, (int)lvg2_on, (int)lvfix_dbgkit);
+    return r > n - 1 ? n - 1 : r;
+}
  
 /* PL57: geometrie pruhu po prvnim nalezu (konec horniho / zacatek dolniho) ⇒ hlidat i castecne prekresleni */
 
@@ -15874,7 +15902,7 @@ static uint32_t ho1_disp(uint32_t a) { const uint32_t p = MEM(a); return (p >= 0
 static void lvg2_tick(uint32_t now)   /* LVG2: viz komentar u deklarace (log-only) */
 {
     static uint32_t t_last = 0, hash_last = 0, addr_last = 0, since = 0;
-    if (!lvg2_on) return;
+    if (!lvg2_on || !lvfix_dbgkit) return;   /* UK0 (AUDIT 11.11.): sonda jen s debug kitem (vystup jen do logu kitu) */
     if (!lv || LV_PAUSED || fx_pwr_ev || gui_menu_shown()) { since = 0; t_last = 0; return; }   /* menu / pauza / vypinac = nehodnotit */
     if (t_last && (uint32_t)(now - t_last) < 100u) return;
     t_last = now ? now : 1u;
