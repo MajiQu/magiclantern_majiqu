@@ -76,6 +76,7 @@
 #include "../silent/lossless.h"
 #include "ml-cbr.h"
 #include "mlv_lite.h"
+#include "../lvfix/lvfix_api.h"   /* UK6: brana zapisu na kartu (fio_ok) pro diagnosticky RAWDET.TXT */
 
 THREAD_ROLE(RawRecTask);            /* our raw recording task */
 THREAD_ROLE(ShootTask);             /* polling CBR */
@@ -147,6 +148,7 @@ static int ldok0 = 0;
 extern int WEAK_FUNC(ldok0) lvfix_ld_ok;
 static int dbgkit0 = 0;
 extern int WEAK_FUNC(dbgkit0) lvfix_dbgkit;   /* RC1: diagnosticke logy jen s debug kitem (lvdbg); release nezapisuje */
+extern WEAK_FUNC(ret_0) const struct lvfix_api *lvfix_get_api(int ver);   /* UK6: RAWDET.TXT jen pres branu lvfix fio_ok (pravidlo 2) */
 /* BPP1: 1x1 Crop mood (crop_rec) ⇒ fullsize_buffers[0] vzdy pro 14 b — lvfix O4 (RAW2) do nej slurpuje mimo REC v 14 b i pri formatu 12/10 b */
 static int cmnr0 = 0;
 extern int WEAK_FUNC(cmnr0) crop_cm_norec;
@@ -3862,7 +3864,9 @@ void raw_video_rec_task(uint32_t thread)
         }
         if ((!rd_ok || rd_n > 1) && lvfix_dbgkit)
         {
-            FILE * f = FIO_CreateFileOrAppend("ML/LOGS/RAWDET.TXT");
+            /* UK6 (pravidlo 2): zapis jen pres branu lvfix — ta 6 s po klavese zaznamu, za REC a v R0 (1x1 PREPARING..STOPPED) nic nepusti */
+            const struct lvfix_api * lf = lvfix_get_api(LVFIX_API_VER);
+            FILE * f = (lf && lf->fio_ok()) ? FIO_CreateFileOrAppend("ML/LOGS/RAWDET.TXT") : 0;
             if (f)
             {
                 char b[200];
