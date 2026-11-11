@@ -10,7 +10,7 @@
 enum { OG2_OFF = 0, OG2_ON = 1, OG2_STOP = 2, OG2_FAULT = 3 };
 #define OG2_NLOG 24u
 static uint32_t og2_st = OG2_OFF, og2_tc = 0, og2_t0 = 0, og2_tsr = 0, og2_why = 0, og2_nses = 0, og2_nfail = 0, og2_nlog = 0, og2_logon = 0;
-static uint32_t og2_rdab0 = 0, og2_h0 = 0, og2_hn = 0, og2_hchg = 0, og2_clr = 0, og2_bad0 = 0;
+static uint32_t og2_rdab0 = 0, og2_h0 = 0, og2_hn = 0, og2_hchg = 0, og2_clr = 0;
 static volatile uint32_t og2_prep = 0;   /* PREPARING..STOPPED klipu (r0_rec_cbr) */
 static char og2_b[512];
 static void og2_put(const char *b)   /* 1 radek do BOOTFIX (fio_ok); ne za REC, ne po vypinaci */

@@ -118,8 +118,8 @@ struct lvfix_api {
 
     /* FX74 / T2 (STABLE test, lvtest): sekundovy zaznam LV z kruhu ht (hm_lv_step v rl_task 1×/s, 30 s zpet, bezi vzdy — i mimo 1x3).
      * Vraci pocet zaznamu od zapnuti (ht_n); pro k + 1 < ht_n a ht_n − k <= 30 vyplni o[]: [0] t ms, [1] sw (STOPy senzoru/s),
-     * [2] full (cele snimky FIRE/s; v nativu 0), [3] lcd (obnoveni LCD/s; jen s LVFIX_DIAG, jinak 0), [4] pyramida 0x13 opakovana/s (lag = opakovane snimky),
-     * [5] HeadError/s, [6] DeadLine/s, [7] fz (1 zamrzle, 2 pul; jen FIRE — otisk develop bufferu FIRE), [8] lv | paused<<1 | REC<<2 | lcd mereno (LVFIX_DIAG)<<3, [9] C0F06804, [10] epizod zviseni SSLT
+     * [2] full (cele snimky FIRE/s; v nativu 0), [3] lcd (vzdy 0; mereni LCD odstraneno UK4), [4] pyramida 0x13 opakovana/s (lag = opakovane snimky),
+     * [5] HeadError/s, [6] DeadLine/s, [7] fz (1 zamrzle, 2 pul; jen FIRE — otisk develop bufferu FIRE), [8] lv | paused<<1 | REC<<2 (bit 3 vzdy 0), [9] C0F06804, [10] epizod zviseni SSLT
      * (FX44, kumulativne), [11] 0x14 stoji/s. n <= 12. Posledni zaznam (ht_n − 1) se prave plni ⇒ cist jen starsi. */
     uint32_t (*lv_sec)(uint32_t k, uint32_t *o, int n);
 

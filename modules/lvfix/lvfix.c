@@ -261,14 +261,8 @@ static volatile int lvfix_blocked = 0;   /* 1 = nacten cam_dump ⇒ lvfix neakti
 enum { DBG_LOG, DBG_LCDDUMP, DBG_SHREK, DBG_LAT, DBG_TASKS, DBG_FIRE, DBG_SMOOTH, DBG_FREEZE, DBG_M0, DBG_RECLOG, DBG_CARDGRD, DBG_OSD, DBG_N };
 static int dbg_v[DBG_N];
 #define DBG(i) (dbg_v[(i)])
-/* CL1 (11.10.2026, user: „vycisti, odloz a rovnou vypni“ — 2 dny na lagu, ktery jsme si vyrobili sami): ciste MERICI bloky (ROM hacky FX65/FX66
- * HeadError/DeadLine, cteni FX36/FX38/FX39/FX41b/FX42/FX44/LAT v okne STOP, FX69 otisk stinu, FX72 souhrn, logy FX36/39/41b/42/44/48/63/65/66, TASKS)
- * jsou pod LVFIX_DIAG — vychozi 0 = neprekladaji se (uvolni 3 sloty patchu, ~10 nekeš. cteni v okne STOP). Nic se nemaze; -DLVFIX_DIAG=1 vrati.
- * Funkcni zasahy, zdravi FIRE (FX37 s13 = kriterium pyr_bad_s), KONFIG, M0, Card guard a REC log (LVR) zustavaji. lvdbg „Shrek hang guard“
- * a „Frame latency guard“ pri LVFIX_DIAG 0 nic nedelaji. */
-#ifndef LVFIX_DIAG
-#define LVFIX_DIAG 0
-#endif
+/* CL1 (11.10.2026): ciste MERICI bloky (ROM hacky FX65/FX66 HeadError/DeadLine, cteni FX36–FX44/LAT v okne STOP, FX69/FX72, TASKS) byly pod
+ * LVFIX_DIAG 0 (neprekladane); UK4 (11.11.) je ze zdroje odstranil — obnova z vetve archiv/diag-2026-11-11 (memory research_2026_11_11_uklid/ARCHIV_SEZNAM.md). */
 
 /* CL2 (05.10.) — POJISTKA ZAPISU NA KARTU pro cely lvfix. PL67 (04.10.): nas FIO zapis soubezne s mlv_lite (CF+SD) ⇒ „busy“,
  * REC nejde zastavit ani vypnout ⇒ baterka. CL1 brana: v 1x3 2/3 starty REC presne takhle; uvodni obrazovka (bs) pri strop 15 s
@@ -1729,7 +1723,6 @@ static volatile uint32_t x5at_busy = 0;
  * Jen po dobu testeru (sloty patchu jsou vzacne), na konci unpatch. Odpovi: restartuje restart LV z crop_rec EEKO? (rozhoduje o V1 patchi pri resetu). */
 static volatile uint32_t eek_n = 0, eek_t = 0, eek_ref = 0;
 static int eek_ret = -99;
-static void eek_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { (void)regs; (void)stack; (void)pc; if (fx_pwr_ev) return; eek_n++; eek_t = (uint32_t)get_ms_clock(); eek_ref = MEM(0x304D4u + 4u); }
 /* X5L1n (FX139 [M]: 3275/3279/3274/3288 VSECHNY zamrzle, MEMNAVI alloc +24/s = jen 1 alokace/snimek ⇒ pyramida se nealokuje nikdy; H_AB ❌):
  * slot testeru (driv P0 starteeko) ⇒ PASIVNI hak na vstup evfReadOutDoneInterrupt FF16C1F4 (ARM push {r4-r8,lr}, overeno ROM): r0 = ctx, r7 volajiciho.
  * Skip alokace kdyz ctx+0x3C ≠ 0 (HeadError FF16AB64 / DeadLine FF16AB00, FF16ABD0) nebo r7&1; ctx+0x30 == 0 ⇒ jina vetev. Jen cteni + citace. */
@@ -2039,16 +2032,6 @@ static void v1_stop(void)   /* ze sw_stop_wait (STOP list x5) jen pri x5a1_on &&
     r2_wr = 0;
 }
 #define V1_OUT(b) do { if (x5a1_on && v1_ts) { v1_pout = (uint32_t)get_us_clock() - v1_ts; v1_pfl |= (b); } } while (0)
-static uint32_t a1k_take(uint32_t xb)   /* FX156 K: z e2_hook (X5A vetev) — sf spotrebovat jednou; vraci posun zdroje RD v B (0 = bez kompenzace) */
-{
-    uint32_t sf = a1k_sf; a1k_sf = 0;
-    if (!a1_k || !sf) return 0u;
-    if (sf & 7u) { a1k_mis++; return 0u; }
-    if (sf > A1K_MAXR * xb) { a1k_big++; return 0u; }
-    a1k_n++; a1k_sum += sf; if (sf > a1k_max) a1k_max = sf;
-    if (v1_n && v1_n <= V1_N) v1_a[v1_n - 1u].f |= 1u << 29;   /* b29 = RD tohoto snimku kompenzovan */
-    return sf;
-}
 static volatile uint32_t a1f_e12skip = 0, e38_tk = 0, a1w_want = 0, a1w_on = 0;   /* a1w_on = faze W (1 s): OKNO se meri jen tehdy (cena ~3 us/udalost) */
 #define A1W_N 48
 static uint32_t a1w_id[A1W_N], a1w_n[A1W_N], a1w_mis[A1W_N], a1w_s[A1W_N], a1w_mn[A1W_N], a1w_mx[A1W_N], a1w_ne[A1W_N];
@@ -4386,11 +4369,6 @@ static volatile uint32_t fx37_s13 = 0, fx37_s14 = 0;
  * FF16AB00/FF16ABD0 (kdyz ctx+0x38 != 0 = zpracovani snimku nedobehlo) ⇒ po REC kazdy snimek HeadError nebo DeadLine (Ghidra 08.10.).
  * Hacky na vstup: pocet HeadError / DeadLine za s (ht, OSD, logy); po REC + hlidani PO ukladani (rr_busy) ⇒ 1 restart LV. */
 static volatile uint32_t he_n = 0, dl_n = 0, hede_bad_s = 0; static int he_ret = -99, dla_ret = -99, dlb_ret = -99;
-#if LVFIX_DIAG   /* CL1: mereni odlozeno (vychozi 0) */
-static void he_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { he_n++; }
-static void dl_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (regs[0] && MEM(regs[0] + 0x38u)) dl_n++; }
-static void dl_hook2(uint32_t *regs, uint32_t *stack, uint32_t pc) { dl_n++; }   /* FX66: 0xFF16ABE4 = jen vetev „Blanking DeadLine“ (FF16ABD0 vstup koliduje v cache) */
-#endif   /* LVFIX_DIAG */
 static volatile uint32_t pyr_rep_s = 0, pyr_bad_s = 0;   /* FX64: pyr_bad_s = sekund v kuse s opakovanim > PYR_REP_MAX */
 #define PYR_REP_MAX 3u
 #define PYR_BAD_SEC 3u
@@ -4641,9 +4619,6 @@ static fx42_e fx42_r[FX42_N]; static volatile uint32_t fx42_n = 0, fx42_dump_at 
 static volatile uint32_t py_w7 = 0, py_r7 = 0, py_wp = 0, py_rp = 0, py_w7_lr = 0, py_r7_lr = 0, py_w7_t = 0, py_r7_t = 0;
 static char py_w7_task[11], py_r7_task[11];
 static fx42_e fx63_d[2][FX42_N]; static volatile uint32_t fx63_have = 0, fx63_done = 0, fx63_t[2];   /* FX63: kruh 0 = zdravy, 1 = laggy (pyramida po dvou) */
-#if LVFIX_DIAG   /* CL1 */
-static fx42_e fx42_d[FX42_N];
-#endif
 static volatile uint32_t fx42_have = 0;
 static volatile uint32_t lat_prev = 0, lat_avg = 0, lat_n = 0, lat_t = 0; static volatile int32_t lat_dv = 0, lat_smax = 0, lat_smax_s = 0; static char lat_task[11];   /* DBG LAT */
 /* DBG TASKS (08.10., FX53: pred zvisenim Shreku STOP +1,2 ms pozde, pak −1,35 ms; 2/2 epizody) — ZAZNAMNIK PREPINANI ULOH:
@@ -4655,7 +4630,7 @@ static void (*ts_prev)() = 0; static volatile int ts_inst = 0;
 #define TS_CAP 24
 typedef struct { uint32_t t; const char *nm; } ts_e;
 static ts_e ts_r[TS_N]; static volatile uint32_t ts_n = 0;
-static ts_e ts_cap[TS_CAP]; static volatile uint32_t ts_cap_stop = 0, ts_cap_n = 0, ts_cap_have = 0; static volatile int32_t ts_cap_dv = 0;
+static volatile uint32_t ts_cap_stop = 0, ts_cap_n = 0, ts_cap_have = 0; static volatile int32_t ts_cap_dv = 0;
 static void ts_hook(void *a, void *b, void *c)
 {
     if (ts_prev) ((void (*)(void *, void *, void *))ts_prev)(a, b, c);
@@ -4669,17 +4644,8 @@ static void ts_install(void)   /* z rl_task, az kdyz zapnuto (lvdbg) */
     if (ts_inst || !DBG(DBG_TASKS)) return;
     ts_inst = 1; ts_prev = task_dispatch_hook; task_dispatch_hook = (void (*)())ts_hook;
 }
-static void ts_capture(uint32_t stop_us, int32_t dv)   /* ze STOP hacku pri pozdnim STOPu */
-{
-    if (!ts_inst || ts_cap_have) return;   /* 1 zachyt ceka na zapis z rl_task */
-    uint32_t n = ts_n, k0 = n > TS_CAP ? n - TS_CAP : 0;
-    for (uint32_t i = k0; i < n; i++) ts_cap[i - k0] = ts_r[i % TS_N];
-    ts_cap_n = n - k0; ts_cap_stop = stop_us; ts_cap_dv = dv; ts_cap_have = 1;
-}
 static volatile uint32_t fx44_ep = 0, fx44_t = 0, fx44_p13 = 0, fx44_p14 = 0, fx44_r = 0, fx44_ch4 = 0;   /* FX44: kazda epizoda zviseni (trvala diagnostika) */
-static uint32_t fx41_blk[2][66]; static volatile uint32_t fx41_have = 0, fx41_t[2];
-static void fx41_snap(int k) { for (int i = 0; i < 32; i++) { fx41_blk[k][i] = MEM(0xC0F26300u + 4u * i); fx41_blk[k][32 + i] = MEM(0xC0F26400u + 4u * i); }
-    fx41_blk[k][64] = MEM(0x2D328u) | (MEM(0x2D32Cu) << 8); fx41_blk[k][65] = MEM(0xC0F26808u); fx41_t[k] = (uint32_t)get_ms_clock(); fx41_have |= 1u << k; }
+static volatile uint32_t fx41_have = 0, fx41_t[2];
 /* PX7 (04.10.): prah zdraveho FIRE (celych snimku developu za s). Dosud 12 (boot: nezdravy 7–8 sn/s). Data: ~110 zaznamu
  * „PO REC“ v LVR = zdravy 24–34, nikdy min; PX6 navrat do 1x3 prosel s 13 ⇒ user: 1x3 laggy, pak zaseknute ⇒ 20. */
 #define FIRE_FULL_MIN 20u
@@ -5161,54 +5127,10 @@ static void sw_stop_wait(uint32_t *b)
         dv_lastp = p; dv_lastrows = rows; ser_cs++;   /* SER1: kumulativni (celych snimku developu / STOPu) */
         e2f_frame(e2full);   /* FX297 E2 */
     }
-#if LVFIX_DIAG   /* CL1: mereni odlozeno (vychozi 0) */
-    {   static const uint32_t lb[4] = { 0x07000000u, 0x070AF000u, 0x0715E000u, 0x0B546800u };   /* FX36: display buffery (FX27 db[]) */
-        uint32_t c5 = MEM(0xC0F04508u) & 0x0FFFFFFFu, k = 8u;
-        for (uint32_t q = 0; q < 4u; q++) if (c5 >= lb[q] && c5 < lb[q] + 0xAF000u) { k = q; break; }
-        if (k != fx36_lcd_k) { fx36_lcd_k = k; fx36_lcd++; } }
-#endif   /* LVFIX_DIAG */
     {   static uint32_t l13 = 0, l14 = 0; uint32_t a = MEM(0xC0F26308u), c = MEM(0xC0F26408u);   /* FX37 */
         if (a == l13) fx37_s13++;
         if (c == l14) fx37_s14++;
         l13 = a; l14 = c; }
-#if LVFIX_DIAG   /* CL1: mereni odlozeno (vychozi 0) */
-    {   static uint32_t l18 = 0; uint32_t h = MEM(0xC0F26808u);   /* FX38 */
-        if (MEM(0xC0F26300u) & 1u) fx38_r13++;
-        if (MEM(0xC0F26400u) & 1u) fx38_r14++;
-        if (h != l18) fx38_m18++;
-        if (MEM(0x2D328u)) fx38_c13++;
-        if (MEM(0x2D32Cu)) fx38_c14++;
-        {   int hang = ((MEM(0xC0F26300u) & 1u) && !MEM(0x2D328u)) || ((MEM(0xC0F26400u) & 1u) && !MEM(0x2D32Cu));   /* FX39 */
-            if (DBG(DBG_LAT)) {   /* DBG LAT (08.10., FX52: pred zvisenim snimek +0,9 ms pozde a dalsi −1,1 ms) — hlidac zpozdeni STOPu:
-                                     * dt mezi STOPy vs prumer; odchylka > 400 us ⇒ zapamatovat (kdy, o kolik, kdo byl prerusen / bezel) */
-                uint32_t tu = (uint32_t)get_us_clock(), dt = lat_prev ? tu - lat_prev : 0; lat_prev = tu;
-                if (dt > 30000u && dt < 60000u) {
-                    if (!lat_avg) lat_avg = dt; else lat_avg = (lat_avg * 15u + dt) / 16u;
-                    int32_t dv = (int32_t)dt - (int32_t)lat_avg;
-                    if (dv > 400 && DBG(DBG_TASKS)) ts_capture(tu, dv);   /* DBG TASKS: kdo bezel pred pozdnim STOPem */
-                    if (dv > 400 || dv < -400) { lat_n++; lat_t = (uint32_t)get_ms_clock(); lat_dv = dv;
-                        const char *tn = get_current_task_name(); int i = 0; if (tn) for (; i < 10 && tn[i]; i++) lat_task[i] = tn[i]; lat_task[i] = 0; }
-                    if (dv > lat_smax) { lat_smax = dv; }
-                    if (-dv > lat_smax) { lat_smax = -dv; }
-                    if (dv > lat_smax_s) { lat_smax_s = dv; }
-                    if (-dv > lat_smax_s) { lat_smax_s = -dv; } } }
-            if (DBG(DBG_SHREK)) {   fx42_e *e = &fx42_r[fx42_n % FX42_N]; fx42_n++;   /* FX42: kruh po snimcich (DBG Shrek hang guard) */
-                e->t = (uint32_t)get_us_clock(); e->ch4p = MEM(0xC0F04408u); e->ch4st = (uint8_t)(MEM(0xC0F04400u) & 1u); e->p13 = MEM(0xC0F26308u); e->p14 = MEM(0xC0F26408u);
-                e->p0a = MEM(0xC0F04A08u); e->r = (uint8_t)((MEM(0xC0F26300u) & 1u) | ((MEM(0xC0F26400u) & 1u) << 1)); e->c = (uint8_t)((MEM(0x2D328u) ? 1u : 0u) | (MEM(0x2D32Cu) ? 2u : 0u)); e->h = (uint8_t)hang;
-                {   uint32_t tn = e->t; e->sl = slr_t ? tn - slr_t : 0xFFFFFFFFu; e->sln = (uint8_t)(slr_n - slr_prev_n); slr_prev_n = slr_n; e->sb = (uint8_t)slr_b; }   /* FX57, FX59 b = ch4 bezel pri startu slurpu */
-                e->w7 = (uint8_t)py_w7; e->r7 = (uint8_t)py_r7; e->wp = (uint8_t)py_wp; e->rp = (uint8_t)py_rp; py_w7 = 0; py_r7 = 0;   /* FX63 */
-                {   static uint32_t warm = 0, prevh = 0;   /* FX44: vyzbrojit az po 10 s zdraveho FIRE (FX43: falesny zachyt prechodu nativ→FIRE pri bootu) */
-                    if (!hang && is13_cache) warm++; else if (!hang) warm = 0;   /* FX46: ZADNY shamem_read v STOP hacku (FX44/45: per-snimek shamem_read
-                                                                     * zdrzel okno STOP→START ⇒ sady pyramidy A/B se prestaly stridat, s13 436/30 s vs 4–19) */
-                    if (hang && !prevh && warm >= 240u) { fx44_ep++; fx44_t = (uint32_t)get_ms_clock(); fx44_p13 = e->p13; fx44_p14 = e->p14; fx44_r = e->r; fx44_ch4 = e->ch4p; }
-                    if (hang && warm >= 240u && !fx42_have && !fx42_dump_at) fx42_dump_at = fx42_n + 8u;
-                    prevh = (uint32_t)hang; }   /* zachytit i 8 snimku PO zacatku (1. epizoda) */
-                if (fx42_dump_at && fx42_n >= fx42_dump_at && !fx42_have) { for (uint32_t i = 0; i < FX42_N; i++) fx42_d[i] = fx42_r[(fx42_n + i) % FX42_N]; fx42_have = 1; } }
-            if (!hang) { fx39_hang = 0; if (!(fx41_have & 1u) && sw_n > 480u) fx41_snap(0); }   /* FX41b: zdravy ~20 s */
-            else if (++fx39_hang >= 2u && lvfix_on && !RECORDING && !ps.on && !ser_on) { if (!(fx41_have & 2u)) fx41_snap(1);
-                fx39_hang = 0; } }
-        l18 = h; }
-#endif   /* LVFIX_DIAG */
     if (ser_on) { uint32_t c1 = (uint32_t)shamem_read(0xC0F05024u); ser_conn1_last = c1; if (c1 == 0x0Eu && !e3_route) ser_conn1_bad++; }   /* SER1: conn 1 mimo test */
     if (e2_state == 2u) e2_rollback();                                        /* PLAY2 */
     else if (e2_state == 3u && e2_rows_i < 4u) e2_rows_after[e2_rows_i++] = dv_lastrows;
@@ -8660,7 +8582,6 @@ static void sq_step(uint32_t now)
     FILE *f = DBG(DBG_CARDGRD) ? (FIO_CreateFile)("ML/LOGS/SHUTSEQ.TXT") : 0; if (f) { FIO_WriteFile(f, b, n); FIO_CloseFile(f); }
     fg_self_fx68(0);
 }
-static void pq_led_patch_fx86(void);   /* FX86 (definice nize) */
 /* ═══ HFR60 (02.11.2026, memory research_2026_11_02_hfr60/SYNTEZA.md) — INIT CAST ZMENSENE SADY pro Crop mood 3x3 45 / 48 / 50 / 59.94 v Canon 1080p ═══
  * crop_rec (radek cm_frt s dev) pise per-snimkove klice v pair listech (6804, 08184, PSET, x4, DSET, casovace, HEAD3/HEAD4) a vynucuje 08B64/37AD0/08B6C/2E03C
  * pri seznamu rezimu; tady je zbytek koherentni sady, kterou FIRE (1x3) dela pri initu cesty — stejne mechanismy, jen mensi cisla, BEZ 1x3 casti
@@ -9873,12 +9794,6 @@ static void fx40_te2_restore(void)   /* FX40: geometrie orezu v te2 zpet na uloz
     h2_fix();   /* H2: pomery platna HDMI radku k vracenym polim LCD (sdilena decimace (1,2)/(1,3)) [E emu_hdmi2.py D] */
     te2_geo = -2; lcd_out = 0; lcd_w = 0;
 }
-static void fx_crop_undo(void)
-{
-    if (!eeko_crop_on && te2_geo == -2) return;
-    fx40_why = 3; eeko_crop_patch(0);
-    fx40_te2_restore();
-}
 /* FX82 SONDA VYPNUTI (10.10., vyzkum research_2026_10_10_shutdown/REPORT.md §5.2): v Canon kodu cesty vypnuti (IDLEHandler → GuiClearImage →
  * ActiveSweep → MPU → terminateChangeCBR; LV teardown StopAll/evfEnd/ClearPreproPath) NENI zadny busy-loop ⇒ „nase ulohy po 1,7 s nebezi“
  * (FIOGRD konci 4. STAV) neni dokazane hladoveni: muze to byt DryOS assert/panic, IRQ bourka, nebo zasek zapisu na kartu. Rozhodne sonda
@@ -9950,16 +9865,6 @@ static void pq_tick(int last_expiry, void *priv)
  * Po SHUT_REQ (z ctl_task, ne z ISR — patch manager) obe prepsat na `bx lr`, jen kdyz bajty sedi. Jen Card guard. */
 extern void info_led_on(void);
 static volatile int pq_lp = 0;   /* 0 neproslo, 1 patch OK, -1 bajty nesedi, -2 patch selhal */
-static void pq_led_patch(void)
-{
-    if (pq_lp) return;
-    uint32_t a1 = (uint32_t)&info_led_on, a0 = a1 - 0x30u; int ok = 0;
-    for (int i = 0; i < 2; i++) { uint32_t a = i ? a1 : a0; if (MEM(a) == 0xE59F3008u && MEM(a + 4u) == 0xE59F2008u && MEM(a + 8u) == 0xE583206Cu && MEM(a + 12u) == 0xE12FFF1Eu && MEM(a + 16u) == 0xC022C000u && MEM(a + 20u) == 0x00138800u) ok++; }
-    if (ok != 2) { pq_lp = -1; return; }
-    int r0 = patch_instruction(a0, 0xE59F3008u, 0xE12FFF1Eu, "lvfix FX86 _card_led_on off"), r1 = patch_instruction(a1, 0xE59F3008u, 0xE12FFF1Eu, "lvfix FX86 info_led_on off");
-    pq_lp = (r0 == 0 && r1 == 0) ? 1 : -2;
-}
-static void pq_led_patch_fx86(void) { pq_led_patch(); }
 /* FX83 (10.10.): KDE STOJI CtrlSrv (Winsys/CtrlMan server dialogu — FX82 dioda beh: ISR 8/8 vzorku CtrlSrv; cisty beh: PowerMgr = idle smycka).
  * Z rl_task (CtrlSrv tedy prave nebezi ⇒ kontext ulozeny): stav/wait/prio z tabulky uloh, PC/LR z ulozeneho kontextu (ukazatel z ISR) a
  * navratove adresy ROM (0xFF......) ze zasobniku od odhadu SP (stack + size - used) — bez cekani, jen cteni RAM. Stejne pro GuiMainTask, PropMgr, Evf. */
@@ -10195,7 +10100,7 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX177 x5 indikator ret %d (ROM %x)", &crop_zi_ret ? crop_zi_ret : -1, (unsigned)MEM(0xFF637D74u));
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | FX178 a1 pod menu %d, diag haky %d", &crop_menu_run ? crop_menu_run : -1, (int)LVFIX_DIAG);
+    r += snprintf(b + r, n - r, " | FX178 a1 pod menu %d", &crop_menu_run ? crop_menu_run : -1);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX181 Half sada 1637 %d orez LCD %d", x5w_find(1637u) ? 1 : 0, x5w_find(1637u) ? (int)x5w_find(1637u)->cx : -1);   /* HALF3 */
     if (r > n - 1) r = n - 1;
@@ -10833,11 +10738,7 @@ static void be_install(void)
 {
     be_addr_init();
     void (*const h[6])(uint32_t *, uint32_t *, uint32_t) = { be_h0, be_h1, be_h2, be_h3, be_h4, be_h5 };
-#if LVFIX_DIAG   /* FX178: 4 diagnosticke haky (jen zaznam udalosti boot screen) za LVFIX_DIAG — FX177 [M] „sloty volne 0“ v dobe initu ui; 3 funkcni nopy PL47 zustavaji */
-    for (int i = 0; i < 6; i++) if (i != 2 && i != 4) be_ret[i] = patch_hook_function(be_addr[i], MEM(be_addr[i]), h[i], "lvfix: boot blik diag");
-#else
     (void)h;
-#endif
     be_nop_ret[0] = patch_instruction(be_addr[2], MEM(be_addr[2]), 0xE12FFF1Eu, "lvfix boot: clrscr = nop");
     be_nop_ret[1] = patch_instruction(be_addr[4], MEM(be_addr[4]), 0xE12FFF1Eu, "lvfix boot: canon fb enable = nop");
     be_nop_ret[2] = patch_instruction(BE_NOTIFYBOX, MEM(BE_NOTIFYBOX), 0xE12FFF1Eu, "lvfix boot: NotifyBox = nop");
@@ -11004,39 +10905,6 @@ static void pm_step(void)   /* bs_task po 25 ms, jen pm_on */
 static volatile uint32_t bs_redraw_n = 0, bs_bmpon_n = 0;
 static uint32_t bs_pal0 = 0;   /* KIB: paleta indexu 0 pri nacteni modulu (radek KIB v BOOTFIX) */
 static volatile uint32_t bp_init_end = 0;   /* KIB: konec lvfix initu (ms) */
-#if LVFIX_DIAG
-/* FX360 BP (recon, jen cteni): kdo drzi CPU za boot screen. FX359 [M]: faze2 − start 3,8–4,1 s (cekano 1,5) ⇒ smycka bs_task po 1. kresleni
- * (1,59 s) stoji; okno lvfix init → ui init 4,1–4,4 s nezmereno (R1_CASOVA_MAPA). tskmon jadra (CONFIG_TSKMON) secte us po ulohach:
- * okno 0 = nacteni modulu → faze 2, okno 1 = faze 2 → konec. Kroky bs_task: max trvani kresleni / tecek / msleep (dlouhy msleep = uloha
- * pripravena, ale nedostala CPU; dlouhe kresleni = ceka na zamek BMP). 3 radky BP do BOOTFIX v bs_end.
- * U STABLE_11 (27.10.): vyreseno (FX361 scan_A5A5) ⇒ jen pri LVFIX_DIAG; v releasu zustava radek KIB (casy obrazovky). */
-extern char *get_task_name_from_id(int id);
-static cd_tl_t bp_tl[128];   /* TSKMON_MAX_TASKS jadra */
-static char bp_txt[2][400];
-static volatile uint32_t bp_iter = 0, bp_gap = 0, bp_gap_at = 0, bp_kmax[3], bp_kat[3];
-#define BP_LOOP(now) do { static uint32_t pt_; if (pt_ && (now) - pt_ > bp_gap) { bp_gap = (now) - pt_; bp_gap_at = pt_; } pt_ = (now); bp_iter++; } while (0)
-#define BP_SNAP(w, from, now) bp_snap(w, from, now)
-#define BP_RESET() tskmon_update_loads(bp_tl)   /* vynulovat citace tskmon ⇒ okno 0 od nacteni modulu */
-#define BP_STEP(k, x) do { const uint32_t a_ = (uint32_t)get_us_clock(); x; const uint32_t d_ = (uint32_t)get_us_clock() - a_; \
-                           if (d_ > bp_kmax[k]) { bp_kmax[k] = d_; bp_kat[k] = (uint32_t)get_ms_clock(); } } while (0)
-static void bp_snap(int w, uint32_t t_from, uint32_t now)   /* 8 nejvetsich uloh okna (vcetne idle) v ms; tskmon_update_loads citace zaroven nuluje */
-{
-    const int busy = tskmon_update_loads(bp_tl);
-    uint32_t sum = 0; for (int i = 0; i < 128; i++) sum += bp_tl[i].microseconds;
-    int n = snprintf(bp_txt[w], sizeof(bp_txt[w]), "BP okno%d %d..%d ms: zatez %d promile, soucet %d ms |", w, (int)t_from, (int)now, busy, (int)(sum / 1000u));
-    for (int k = 0; k < 8 && n < (int)sizeof(bp_txt[w]) - 40; k++) {
-        int b = 0; for (int i = 1; i < 128; i++) if (bp_tl[i].microseconds > bp_tl[b].microseconds) b = i;
-        if (!bp_tl[b].microseconds) break;
-        n += snprintf(bp_txt[w] + n, sizeof(bp_txt[w]) - n, " %s %d", get_task_name_from_id(b), (int)(bp_tl[b].microseconds / 1000u));
-        bp_tl[b].microseconds = 0;
-    }
-}
-#else
-#define BP_STEP(k, x) do { x; } while (0)
-#define BP_LOOP(now) do { } while (0)
-#define BP_SNAP(w, from, now) do { } while (0)
-#define BP_RESET() do { } while (0)
-#endif
 static void bs_task(void *unused)   /* PL43: hlidac kazdych 25 ms — BMP vrstva zapnuta? kontrolni body cerne? jinak hned prekreslit */
 {
     static const short px[8][2] = { { 4, 4 }, { 715, 4 }, { 4, 475 }, { 715, 475 }, { 360, 40 }, { 360, 440 }, { 100, 240 }, { 620, 240 } };
@@ -11044,7 +10912,6 @@ static void bs_task(void *unused)   /* PL43: hlidac kazdych 25 ms — BMP vrstva
     uint32_t lt = 0;
     while (bs_active && bs_on) {
         uint32_t now = (uint32_t)get_ms_clock();
-        BP_LOOP(now);
         if (pm_on) {   /* PM1 */
             if (fx_pwr_ev) break;   /* po vypinaci nic */
             pm_step();
@@ -11058,12 +10925,12 @@ static void bs_task(void *unused)   /* PL43: hlidac kazdych 25 ms — BMP vrstva
         if (!bad && bs_hd() && (bmp_getpixel(-100, 240) != COLOR_BLACK || bmp_getpixel(820, 240) != COLOR_BLACK)) bad = 1;   /* HF3: HDMI zjisten pozdeji / okraje prepsane */
         {   static int pl = -1, pp = -1; int l = lv ? 1 : 0, ps = LV_PAUSED ? 1 : 0; if (l != pl) { be_add(l ? 9 : 10); pl = l; } if (ps != pp) { if (pp >= 0) be_add(ps ? 11 : 12); pp = ps; } }
         if (bs_closing) { static int cl = 0; if (!cl) { cl = 1; BMP_LOCK( bmp_draw_to_idle(1); bs_fill(COLOR_BLACK); bmp_idle_copy(1, bs_hd()); bmp_draw_to_idle(0); ) } msleep(25); continue; }   /* PL49: cista cerna bez textu */
-        if (!intro_ph && (int32_t)(now - intro_t0) >= INTRO_THANKS_MS) { intro_ph = 1; intro_t2 = now; lt = 0; BP_SNAP(0, intro_t0, now); if (pm_cand && lv && !fx_pwr_ev) pm_on = 1; }   /* INTRO: 2. faze ⇒ cele prekreslit */
-        if (bad || !lt) { if (bad) be_add(7); BP_STEP(0, bs_draw(now)); lt = now; if (bad) bs_redraw_n++; }   /* PL48: jen kdyz je potreba (ne kazdych 500 ms) */
+        if (!intro_ph && (int32_t)(now - intro_t0) >= INTRO_THANKS_MS) { intro_ph = 1; intro_t2 = now; lt = 0; if (pm_cand && lv && !fx_pwr_ev) pm_on = 1; }   /* INTRO: 2. faze ⇒ cele prekreslit */
+        if (bad || !lt) { if (bad) be_add(7); bs_draw(now); lt = now; if (bad) bs_redraw_n++; }   /* PL48: jen kdyz je potreba (ne kazdych 500 ms) */
         else {   /* jen text (spinner) */
-            BP_STEP(1, ld_spin(LD_SPIN_X, LD_SPIN_Y, COLOR_GRAY(60), COLOR_GRAY(40), now); if (!intro_ph && &boot_screen_led) boot_screen_led(!((now / 500u) & 1u)));   /* LD2 + LOGO1 dioda */
+            ld_spin(LD_SPIN_X, LD_SPIN_Y, COLOR_GRAY(60), COLOR_GRAY(40), now); if (!intro_ph && &boot_screen_led) boot_screen_led(!((now / 500u) & 1u));   /* LD2 + LOGO1 dioda */
         }
-        BP_STEP(2, msleep(25));
+        msleep(25);
     }
 }
 /* UK0 (AUDIT 11.11.: od fx559 byl jediny radek KONFIG v bufferu 8 kB useknuty na 7906 znaku a radek KIB vypadl): KONFIG se sklada do bufferu
@@ -12592,18 +12459,6 @@ static int a1h_prep(uint32_t mode, uint32_t n)   /* vlastni V-tabulka n × 8 B (
     if (bad) return -4;
     a1h_csrc = sa; a1h_tab = a; a1h_mode = mode; return 0;
 }
-static void a1h_dump(const char *tag)   /* nativni V-tabulka HIV x5 (1380 × 8 B + 8 B za ni) ⇒ ML/LOGS/X5HIV.BIN, 2 kusy ≤ 8 kB */
-{
-    static char u[200];
-    uint32_t sa = a1h_src & 0x1FFFFFFFu;
-    if (!fio_ok() || RECORDING || fx_pwr_ev || !sa || (sa & 7u) || sa < 0x00100000u || sa + A1H_N0 * 8u + 8u > 0x1F000000u) {
-        snprintf(u, sizeof(u), "  %s H dump X5HIV.BIN VYNECHAN: src %x fio %d\n", tag, (unsigned)sa, fio_ok() ? 1 : 0); x5at_put(u); return; }
-    const volatile uint32_t *q = (const volatile uint32_t *)(sa | 0x40000000u);
-    FILE *g = fio_create("ML/LOGS/X5HIV.BIN"); int okf = g ? 1 : 0;
-    if (g) { FIO_WriteFile(g, (void *)(sa | 0x40000000u), 5520u); FIO_WriteFile(g, (void *)((sa + 5520u) | 0x40000000u), A1H_N0 * 8u + 8u - 5520u); FIO_CloseFile(g); }
-    snprintf(u, sizeof(u), "  %s H dump X5HIV.BIN %d: src %x 1380 x 8 B + 8 | r0 %x %x r1 %x %x r1379 %x %x | za %x %x\n", tag, okf, (unsigned)sa, (unsigned)q[0], (unsigned)q[1], (unsigned)q[2], (unsigned)q[3],
-             (unsigned)q[2u * (A1H_N0 - 1u)], (unsigned)q[2u * (A1H_N0 - 1u) + 1u], (unsigned)q[2u * A1H_N0], (unsigned)q[2u * A1H_N0 + 1u]); x5at_put(u);
-}
 static void a1h_log(const char *tag)
 {
     static char u[640];
@@ -12679,60 +12534,6 @@ static void a1_l2k(const char *tag)
 #define L1C_R1 200u
 #define L1C_N1 24u
 #define L1C_KR 12u
-static void l1c_log(const char *tag)
-{
-    static char u[320];
-    snprintf(u, sizeof(u), "  %s L1C x5_l1c %d: subst %d (pre S+0x6C %d) | zivy S +0x68 %d +0x6C %d skok +0xCC %x +0xD0 %x | stin 38444 %x 38464 %x 38494 %x 3817C %x\n", tag, (int)x5_l1c, (int)x5_l1c_n, (int)x5_l1c_pre,
-             (int)MEM(0x567C8u + 0x68u), (int)MEM(0x567C8u + 0x6Cu), (unsigned)MEM(0x567C8u + 0xCCu), (unsigned)MEM(0x567C8u + 0xD0u),
-             (unsigned)shamem_read(0xC0F38444u), (unsigned)shamem_read(0xC0F38464u), (unsigned)shamem_read(0xC0F38494u), (unsigned)shamem_read(0xC0F3817Cu));
-    x5at_put(u);
-}
-static void l1c_grab(const char *tag, int i)
-{
-    static char u[640]; char nm[40];
-    if (!fio_ok() || RECORDING || fx_pwr_ev || !x5at_alive()) return;
-    uint32_t r44 = (uint32_t)shamem_read(0xC0F38444u), r64 = (uint32_t)shamem_read(0xC0F38464u), r94 = (uint32_t)shamem_read(0xC0F38494u);
-    uint32_t s68 = MEM(0x567C8u + 0x68u), s6c = MEM(0x567C8u + 0x6Cu), scc = MEM(0x567C8u + 0xCCu), sd0 = MEM(0x567C8u + 0xD0u);
-    uint32_t lp0 = (r64 & 0xFFFFu) + scc, lp1 = (r94 & 0xFFFFu) + sd0, nh = 0;
-    if (lp0 < 1024u || lp0 > 8192u || (lp0 & 7u)) { lp0 = 4544u; nh |= 1u; }
-    if (lp1 < 1024u || lp1 > 8192u || (lp1 & 7u)) { lp1 = 4544u; nh |= 2u; }
-    uint8_t *bk[6] = { 0 }; int okA = 1;
-    for (int k = 0; k < 6; k++) { bk[k] = fio_malloc(L1C_KR * (k < 4 ? lp0 : lp1)); if (!bk[k]) okA = 0; }
-    if (!x5g_sem) x5g_sem = create_named_semaphore("lvfix_x5q", 0);
-    if (!okA || !x5g_sem) {
-        snprintf(u, sizeof(u), "  %s L1C grab %d VYNECHAN: alokace %d sem %x roztec %d %d\n", tag, i, okA, (unsigned)(uint32_t)x5g_sem, (int)lp0, (int)lp1); x5at_put(u);
-        for (int k = 0; k < 6; k++) if (bk[k]) fio_free(bk[k]);
-        return;
-    }
-    while (take_semaphore(x5g_sem, 10) == 0) ;   /* vyprazdnit */
-    uint32_t fc0 = x5g_fc, ta = (uint32_t)get_us_clock();
-    x5g_arm = 2u;
-    int ok = take_semaphore(x5g_sem, 1000) == 0;
-    uint32_t t0 = (uint32_t)get_us_clock(), fcw = x5g_fc, tw = x5g_t;
-    uint32_t a0 = x5g_mm[0] & 0x1FFFFFFFu, a0b = x5g_mm[1] & 0x1FFFFFFFu, a2 = x5g_mm[2] & 0x1FFFFFFFu, a2b = x5g_mm[3] & 0x1FFFFFFFu;
-    int ok0 = ok && a0 >= 0x00100000u && a0 + (L1C_R0 + L1C_N0) * lp0 < 0x1F000000u;
-    int ok1 = ok && a2 >= 0x00100000u && a2 + (L1C_R1 + L1C_N1) * lp1 < 0x1F000000u;
-    if (ok1) for (uint32_t r = 0; r < L1C_N1; r++) memcpy(bk[4u + r / L1C_KR] + (r % L1C_KR) * lp1, (void *)((a2 + (L1C_R1 + r) * lp1) | 0x40000000u), lp1);   /* nejdriv L1 */
-    uint32_t t1 = (uint32_t)get_us_clock(), fc1 = x5g_fc;
-    if (ok0) for (uint32_t r = 0; r < L1C_N0; r++) memcpy(bk[r / L1C_KR] + (r % L1C_KR) * lp0, (void *)((a0 + (L1C_R0 + r) * lp0) | 0x40000000u), lp0);
-    uint32_t t2 = (uint32_t)get_us_clock(), fc2 = x5g_fc;
-    x5g_arm = 1u;
-    uint32_t h0 = 2166136261u, h1 = 2166136261u;
-    for (int k = 0; k < 4 && ok0; k++) { const uint32_t *w = (const uint32_t *)bk[k]; for (uint32_t j = 0; j < L1C_KR * lp0 / 4u; j += 7u) h0 = (h0 ^ w[j]) * 16777619u; }
-    for (int k = 4; k < 6 && ok1; k++) { const uint32_t *w = (const uint32_t *)bk[k]; for (uint32_t j = 0; j < L1C_KR * lp1 / 4u; j += 7u) h1 = (h1 ^ w[j]) * 16777619u; }
-    snprintf(u, sizeof(u), "  %s L1C grab %d: sem %d cekani %d us | zprava fc %d -> %d, od zpravy %d us | L0 A %x B-A %x roztec %d r. %d..%d: %d us otisk %x | L1 A %x B-A %x roztec %d r. %d..%d: %d us otisk %x | fc po L1 %d po L0 %d (%s) | nahradni roztec %d | 38444 %x 38464 %x 38494 %x S68 %d S6C %d\n",
-             tag, i, ok, (int)(t0 - ta), (int)fc0, (int)fcw, (int)(t0 - tw), (unsigned)(ok0 ? a0 : 0u), (unsigned)(a0b - a0), (int)lp0, (int)L1C_R0, (int)(L1C_R0 + L1C_N0 - 1u), (int)(t2 - t1), (unsigned)h0,
-             (unsigned)(ok1 ? a2 : 0u), (unsigned)(a2b - a2), (int)lp1, (int)L1C_R1, (int)(L1C_R1 + L1C_N1 - 1u), (int)(t1 - t0), (unsigned)h1, (int)fc1, (int)fc2,
-             (fc2 == fcw) ? "BEZ DALSI ZPRAVY" : "BEHEM KOPIE DALSI ZPRAVA", (int)nh, (unsigned)r44, (unsigned)r64, (unsigned)r94, (int)s68, (int)s6c); x5at_put(u);
-    if ((ok0 || ok1) && fio_ok() && !RECORDING && !fx_pwr_ev) {
-        uint32_t hd[16] = { 0x3143314Cu, (uint32_t)i | ((uint32_t)ok0 << 8) | ((uint32_t)ok1 << 9) | (nh << 12), a0, a0b, a2, a2b, lp0, lp1, (L1C_R0 << 16) | L1C_N0, (L1C_R1 << 16) | L1C_N1,
-                            r44, r64, r94, (s68 & 0xFFu) | ((s6c & 0xFFu) << 8), (scc << 16) | (sd0 & 0xFFFFu), ((fc2 - fcw) & 0xFFu) | (((t0 - tw) & 0xFFFFFFu) << 8) };
-        snprintf(nm, sizeof(nm), "ML/LOGS/X5L1C_%s_%d.BIN", tag, i);
-        FILE *g = fio_create(nm);
-        if (g) { FIO_WriteFile(g, hd, sizeof(hd)); for (int k = 0; k < 6; k++) FIO_WriteFile(g, bk[k], L1C_KR * (k < 4 ? lp0 : lp1)); FIO_CloseFile(g); }
-    }
-    for (int k = 0; k < 6; k++) fio_free(bk[k]);
-}
 /* ═══ FX166 — start-sonda P1/P1S a sber po sekundach (jen uloha testeru) ═══ */
 static void a1s_reset(void)
 {
@@ -14611,9 +14412,6 @@ static uint32_t rb71_first[6], rb71_pre[6], rb71_post[6]; static int rb71_have =
 /* FX72 (09.10. noc): citace napajeni/zamku bloku RAM 0x4F320.. (v prazdnych REC jine nez v dobrem: rc4f328 2(1), rc4f330 20(17)) pred Setupem
  * a po Cleanupu kazdeho dekodu — nechava dekod citac jinak? Souhrn sezeni do BOOTFIX (SP v session(0) se do Pnn uz nezapsal: az po ser_flush). */
 static uint32_t rc72_pre[16], rc72_post[16]; static volatile uint32_t rc72_dec = 0, rc72_leak = 0;
-#if LVFIX_DIAG   /* CL1 */
-static char s72[720];
-#endif
 static volatile int s72_req = 0; static volatile uint32_t rb71_chg = 0, rb71_dec = 0;   /* FX73: chg = dekodu se zmenenym stinem RABBIT */
 void enter_play_mode(void); void exit_play_qr_mode(void); void force_liveview(void); int is_play_mode(void);
 /* SER4: own = vlastni zamek + RD2B/WR21 (jinak presne ML mlv_play: Canon zamek + RD0A/WR2, ale zamceny TryLockem ⇒ nemuze uviznout);
@@ -14967,7 +14765,7 @@ static void hm_lv_step(uint32_t now)
         ht_t *e = &ht[ht_n % HT_N]; ht_n++;   /* CL8 */
         e->t = now; e->ch4st = MEM(0xC0F04400u); e->ch4p = MEM(0xC0F04408u); e->ch4sz = MEM(0xC0F04410u); e->r6804 = (uint32_t)shamem_read(0xC0F06804u);
         e->sw = (uint16_t)sws; e->full = (uint16_t)cfs; e->menu = (uint8_t)gui_menu_shown(); e->gm = (uint8_t)MEM(0x26574u);   /* CURRENT_GUI_MODE (platform/5D3.123/consts.h, RAM Canonu) */
-        e->lvp = (uint8_t)((lv ? 1 : 0) | (LV_PAUSED ? 2 : 0) | (RECORDING ? 4 : 0) | (LVFIX_DIAG ? 8 : 0)); e->fz = (uint8_t)(wd_frozen | (fz_half << 1));   /* T2v7: 8 = lcd se meri (jen DIAG) */
+        e->lvp = (uint8_t)((lv ? 1 : 0) | (LV_PAUSED ? 2 : 0) | (RECORDING ? 4 : 0)); e->fz = (uint8_t)(wd_frozen | (fz_half << 1));   /* T2v7: 8 = lcd se meri (jen DIAG) */
         e->lcd = (uint8_t)(fx36_lcd - lc1); e->dvd = (uint8_t)(fx36_dvd - dd1); lc1 = fx36_lcd; dd1 = fx36_dvd;   /* FX36 */
         e->s13 = (uint8_t)(fx37_s13 - a1); e->s14 = (uint8_t)(fx37_s14 - c1); a1 = fx37_s13; c1 = fx37_s14; e->p13 = MEM(0xC0F26308u);   /* FX37 */
         pyr_rep_s = e->s13;   /* FX56: kriterium zdravi */
@@ -15006,93 +14804,10 @@ static void hm_lv_step(uint32_t now)
 }
 static void hd_log_step(uint32_t now)   /* z rl_task: 1× za epizodu, 5 s od zacatku */
 {
-#if LVFIX_DIAG   /* CL1: mereni odlozeno (vychozi 0) */
-    {   static int nw = 0;   /* DBG TASKS: zachyt pozdniho STOPu ⇒ 1 radek (max 20 za beh) */
-        if (ts_cap_have && fio_ok()) { if (nw < 20) { FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
-            if (f) { char b[700]; int n = snprintf(b, sizeof(b), "t=%d TASKS LAT dv +%d us | prepnuti pred STOP (us pred STOP:uloha):", (int)now, (int)ts_cap_dv);
-                for (uint32_t i = 0; i < ts_cap_n && n < (int)sizeof(b) - 40; i++) { int32_t d = (int32_t)(ts_cap_stop - ts_cap[i].t); if (d > 6000) continue;
-                    n += snprintf(b + n, sizeof(b) - n, " %d:%s", (int)d, ts_cap[i].nm ? ts_cap[i].nm : "?"); }
-                n += snprintf(b + n, sizeof(b) - n, "\n"); FIO_WriteFile(f, b, n); FIO_CloseFile(f); nw++; } }
-            ts_cap_have = 0; } }
-    {   static uint32_t le = 0;   /* FX44: radek na kazdou epizodu zviseni 0x13/0x14 */
-        if (fx44_ep != le && fio_ok()) { FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
-            if (f) { char b[400]; int n = snprintf(b, sizeof(b), "t=%d FX44 SSLT VISI #%d t=%d | r %d p13 %x p14 %x ch4 %x | fz %d", (int)now, (int)fx44_ep, (int)fx44_t, (int)fx44_r,
-                     (unsigned)fx44_p13, (unsigned)fx44_p14, (unsigned)fx44_ch4, (int)wd_frozen);
-                /* FX51 HLIDAC ZVISENI: kdo zatezoval pamet tesne pred zvisenim — CPU mazani pruhu (bars_fill, kazde 2 s) a operace karty
-                 * (kruh FX49: task, op, velikost) do 1 s pred STOPem se zvisenim; d = ms PRED zvisenim */
-                n += snprintf(b + n, sizeof(b) - n, " | bars d %d dur %d", bars_t0 ? (int)(fx44_t - bars_t0) : -1, (int)bars_dur);
-                n += snprintf(b + n, sizeof(b) - n, " | shw hook %d on %d n %d to %d max %d last %d", shw_ret, shw_on, (int)shw_n, (int)shw_to, (int)shw_max, (int)shw_last);   /* FX58 */
-                n += snprintf(b + n, sizeof(b) - n, " | ch4 fix on %d busy %d/%d abort %d fail %d max %d us", slw_on, (int)slw_busy, (int)slr_n, (int)slw_ab, (int)slw_to, (int)slw_max);   /* FX59 */
-                n += snprintf(b + n, sizeof(b) - n, " | slurp hook %d sl %d", slr_ret, slr_t ? (int)((uint32_t)(fx44_t * 1000u) - slr_t) : -1);   /* FX57 (sl jen orientacne: ms×1000 vs us) */
-                if (DBG(DBG_LAT)) n += snprintf(b + n, sizeof(b) - n, " | lat d %d dv %d task %s n %d", lat_t ? (int)(fx44_t - lat_t) : -1, (int)lat_dv, lat_task, (int)lat_n);
-                if (DBG(DBG_LAT) && ht_n >= 3u) n += snprintf(b + n, sizeof(b) - n, " | lmax3s %d %d %d", ht[(ht_n - 3u) % HT_N].lmax, ht[(ht_n - 2u) % HT_N].lmax, ht[(ht_n - 1u) % HT_N].lmax);   /* FX55 */
-                {   static const char *on[5] = { "?", "CREATE", "OPEN", "WRITE", "CLOSE" }; uint32_t fn = fg_n, k = 0;
-                    for (uint32_t i = fn; i > 0 && i + FG_N > fn && k < 4u && n < (int)sizeof(b) - 60; i--) { const fg_e *e = &fg_d[(i - 1u) % FG_N];
-                        int32_t d = (int32_t)(fx44_t - e->t); if (d < 0) continue; if (d > 1000) break;
-                        n += snprintf(b + n, sizeof(b) - n, " | fio d %d %s %s n %d", (int)d, on[e->op < 5 ? e->op : 0], e->task, e->op == 3 ? (int)e->a2 : 0); k++; } }
-                n += snprintf(b + n, sizeof(b) - n, "\n");
-                FIO_WriteFile(f, b, n); FIO_CloseFile(f); le = fx44_ep; } } }
-    {   static int done = 0;   /* FX42: kruh pri 1. zviseni */
-        if (fx42_have && !done && fio_ok()) { done = 1; FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
-            if (f) { static char b[4400]; int n = snprintf(b, sizeof(b), "t=%d FX42 KRUH 48 snimku (dt_us ch4st ch4p p13 p14 0A r c hang | sl = us od startu RAW slurpu, n = startu za snimek):\n", (int)now);
-                for (int i = 0; i < FX42_N && n < (int)sizeof(b) - 80; i++) { fx42_e *e = &fx42_d[i];
-                    n += snprintf(b + n, sizeof(b) - n, " %d %d %x %x %x %x %d %d %d sl %d n%d b%d W%d%s R%d%s\n", i ? (int)(e->t - fx42_d[i - 1].t) : 0, e->ch4st, (unsigned)e->ch4p, (unsigned)e->p13, (unsigned)e->p14, (unsigned)e->p0a, e->r, e->c, e->h, (int)e->sl, e->sln, e->sb, e->w7, e->wp == 1 ? "A" : e->wp == 2 ? "B" : "-", e->r7, e->rp == 1 ? "A" : e->rp == 2 ? "B" : "-"); }
-                FIO_WriteFile(f, b, n); FIO_CloseFile(f); } } }
-    {   /* FX63: kruh snimku se sadami pyramidy (W = AllocateWrite sel 7, R = GetRead sel 7; pocet za snimek + sada A/B) */
-        for (int k = 0; k < 2; k++) if ((fx63_have & ~fx63_done & (1u << k)) && fio_ok()) { FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
-            if (f) { static char b[5200]; int n = snprintf(b, sizeof(b), "t=%d FX63 KRUH %s t=%d | posl. W7 lr %x %s | R7 lr %x %s (dt_us ch4st ch4p p13 p14 0A r c hang sl n b W R):\n",
-                         (int)now, k ? "LAGGY (pyramida po dvou)" : "ZDRAVY", (int)fx63_t[k], (unsigned)py_w7_lr, py_w7_task, (unsigned)py_r7_lr, py_r7_task);
-                for (int i = 0; i < FX42_N && n < (int)sizeof(b) - 110; i++) { fx42_e *e = &fx63_d[k][i];
-                    n += snprintf(b + n, sizeof(b) - n, " %d %d %x %x %x %x %d %d %d sl %d n%d b%d W%d%s R%d%s\n", i ? (int)(e->t - fx63_d[k][i - 1].t) : 0, e->ch4st, (unsigned)e->ch4p,
-                                  (unsigned)e->p13, (unsigned)e->p14, (unsigned)e->p0a, e->r, e->c, e->h, (int)e->sl, e->sln, e->sb,
-                                  e->w7, e->wp == 1 ? "A" : e->wp == 2 ? "B" : "-", e->r7, e->rp == 1 ? "A" : e->rp == 2 ? "B" : "-"); }
-                FIO_WriteFile(f, b, n); FIO_CloseFile(f); }
-            fx63_done |= 1u << k; } }
-    {   static uint32_t lh = 0;   /* FX41b: snimky bloku 0x13/0x14 */
-        if ((fx41_have & ~lh) && fio_ok()) { FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
-            if (f) { static char b[1400]; for (int k = 0; k < 2; k++) if ((fx41_have & ~lh) & (1u << k)) { int n = snprintf(b, sizeof(b), "t=%d FX41b BLOK %s t=%d | c %x h18 %x\n  13:", (int)now,
-                         k ? "VISI" : "ZDRAVY", (int)fx41_t[k], (unsigned)fx41_blk[k][64], (unsigned)fx41_blk[k][65]);
-                     for (int i = 0; i < 32; i++) n += snprintf(b + n, sizeof(b) - n, " %x", (unsigned)fx41_blk[k][i]);
-                     n += snprintf(b + n, sizeof(b) - n, "\n  14:"); for (int i = 0; i < 32; i++) n += snprintf(b + n, sizeof(b) - n, " %x", (unsigned)fx41_blk[k][32 + i]);
-                     n += snprintf(b + n, sizeof(b) - n, "\n"); FIO_WriteFile(f, b, n); }
-                FIO_CloseFile(f); lh = fx41_have; } } }
-#endif   /* LVFIX_DIAG */
     {   static uint32_t ln = 0;   /* FX40: kazde vypnuti patche ⇒ radek s duvodem */
         if (fx40_n != ln && fio_ok()) { FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
             if (f) { char b[140]; int n = snprintf(b, sizeof(b), "t=%d FX40 PATCH VYP #%d duvod %d (1 off 2 nativ 3 vypinac 4x zoom 6 vypinani 5 pojistka) t=%d geo pred %d | dispsize %d menu %d\n",
                      (int)now, (int)fx40_n, (int)fx40_why, (int)fx40_t, (int)(int32_t)fx40_geo, (int)lv_dispsize, (int)gui_menu_shown()); FIO_WriteFile(f, b, n); FIO_CloseFile(f); ln = fx40_n; } } }
-#if LVFIX_DIAG   /* CL1: mereni odlozeno (vychozi 0) */
-    {   /* FX48 (07.10., user: po jednom prepnuti 3x3 → 1x3 4.1K horsi fps) — PASIVNE, bez zasahu: pri kazde zmene 6804 do FIRE rezimu
-         * (crop_rec prepina pres zoom x1→x5→x1 ⇒ lv zustava 1 ⇒ kontrola zdravi PL80 na hrane lv 0→1 NEbezi) zapsat 20 s osy + slozky
-         * fire_healthy v +3 s a +12 s a stav kontroly pr. Rozlisi: FIRE nezdravy (full < 20 pri sw 24) vs displej (lcd < sw pri full 24). */
-        static uint32_t l6804 = 0, st = 0, i0 = 0, ep = 0; static char hb[2][170];
-        if (ht_n) { ht_t *e = &ht[(ht_n - 1u) % HT_N];
-            if (e->r6804 != l6804) { if (!st && DBG(DBG_FIRE) && lvfix_on && e->r6804 != LVFIX_R6804_NAT && l6804) { st = 1; i0 = ht_n - 1u; ep++; } l6804 = e->r6804; } }
-        if (st && st <= 2u && ht_n - i0 >= (st == 1u ? 3u : 12u)) {
-            snprintf(hb[st - 1u], sizeof(hb[0]), "+%ds armed %d decl %d full/s %d rows %d frozen %d half %d pyr %d he %d dl %d | pr st %d n %d why %x full0 %x b %d",
-                     st == 1u ? 3 : 12, (int)pset_armed, decl_gate(), (int)dv_s_full, (int)dv_lastrows, (int)wd_frozen, (int)fz_half, (int)pyr_rep_s, ht_n ? (int)ht[(ht_n - 1u) % HT_N].he : -1, ht_n ? (int)ht[(ht_n - 1u) % HT_N].dl : -1, (int)pr_state, (int)pr_n, (unsigned)pr_why, (unsigned)pr_full0, (int)pr_bounce);
-            st++; }
-        if (st == 3u && ht_n - i0 > HT_N - 1u) st = 0;   /* kruh mezitim prepsan (menu otevrene dlouho) ⇒ epizodu zahodit */
-        if (st == 3u && ht_n - i0 >= 21u && !gui_menu_shown() && fio_ok()) { st = 0;
-            FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
-            if (f) { static char b[1600]; int n = snprintf(b, sizeof(b), "t=%d FX48 VSTUP FIRE #%d %s | 6804 %x orez %d | t sw full lcd dvd fz:", (int)now, (int)ep, LVFIX_BUILD,
-                         (unsigned)ht[i0 % HT_N].r6804, (int)eeko_crop_on);
-                for (uint32_t i = i0; i < i0 + 21u && n < (int)sizeof(b) - 40; i++) { ht_t *e = &ht[i % HT_N];
-                    n += snprintf(b + n, sizeof(b) - n, " %d:%d/%d/%d/%d/%d", (int)(e->t / 1000u), e->sw, e->full, e->lcd, e->dvd, e->fz); }
-                n += snprintf(b + n, sizeof(b) - n, "\n  %s\n  %s\n", hb[0], hb[1]);
-                FIO_WriteFile(f, b, n); FIO_CloseFile(f); } } }
-    {   static int done = 0;   /* FX36: osa plynulosti 1× po 32 s (jakykoli rezim) — 16:9 orez vs 2.46 vs nativ stejnym buildem */
-        if (!done && DBG(DBG_SMOOTH) && ht_n >= 32u && lv && !gui_menu_shown() && fio_ok()) { done = 1;
-            FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
-            if (f) { static char b[4000]; uint32_t ssw = 0, sfu = 0, slc = 0, sdd = 0, mlc = 255; int n = 0;
-                n += snprintf(b + n, sizeof(b) - n, "t=%d FX36 PLYNULOST %s | 6804 %x orez %d geo %d | t sw full lcd dvd fz s13 s14 r13 r14 m18 c13 c14 rw:\n", (int)now, LVFIX_BUILD,
-                              (unsigned)shamem_read(0xC0F06804u), (int)eeko_crop_on, te2_geo);
-                for (uint32_t i = ht_n - HT_N; i < ht_n; i++) { ht_t *e = &ht[i % HT_N];
-                    ssw += e->sw; sfu += e->full; slc += e->lcd; sdd += e->dvd; if (e->lcd < mlc) mlc = e->lcd;
-                    n += snprintf(b + n, sizeof(b) - n, " %d:%d/%d/%d/%d/%d/%d/%d/%d/%d/%d/%d/%d", (int)(e->t / 1000u), e->sw, e->full, e->lcd, e->dvd, e->fz, e->s13, e->s14, e->r13, e->r14, e->m18, e->c13, e->c14); }
-                n += snprintf(b + n, sizeof(b) - n, "\n  SOUCET 30 s: sw %d full %d lcd %d (min %d/s) dvd %d\n", (int)ssw, (int)sfu, (int)slc, (int)mlc, (int)sdd);
-                FIO_WriteFile(f, b, n); FIO_CloseFile(f); } } }
-#endif   /* LVFIX_DIAG */
     if (!DBG(DBG_FREEZE) || !hd_since || hd_log || now - hd_since < 5000u) return;
     hd_log = 1;
     bs_regs_log("LV FREEZE (CL3)");
@@ -15419,76 +15134,10 @@ static void api_nat_report(void)   /* PL88: denik sad (STOP = c13 ⇒ sada Shrek
                                             (int)(pn_dx[i] & 0xFFu), (int)((pn_dx[i] >> 8) & 0xFFu), (int)(pn_dx[i] >> 16));
     SP("\n");
 }
-#if LVFIX_DIAG   /* CL1: mereni odlozeno (vychozi 0) */
-/* FX69 (09.10. noc, T1: po JAKEMKOLI prehrani jsou vsechny dalsi nahravky prazdne az do restartu — snimky stejne velke = 5 b/px;
- * REC pred prehranim OK). Kandidat: Setup dekoderu v zivem LV meni pripojeni EDMAC / PACK32 (connection 0 = LV RAW, z nej ch4 → mlv_lite)
- * a po dekodu se vraci jen 8 registru (dlv_r) ⇒ CO ZUSTANE JINAK? OTISK 768 stinu (C0F05000.., C0F05200.., C0F37000.., C0F08000..)
- * + citace napajeni bloku zamku (RAM 0x4F320..0x4F35C). Reference: LV pred 1. prehranim (start sezeni) a 1. REC (+1 s), kdyz jeste
- * nic nehralo. Srovnani: 8 s po kazdem prehrani (vs LV ref) a 1 s po startu kazdeho REC (vs REC ref). Zapis do BOOTFIX az mimo REC.
- * Chovani beze zmeny. */
-#define OT69_N 896   /* FX71: + stin RABBIT C0F13000..C0F131FC (FX69 ho nesledoval) */
-static uint32_t ot69_reg(int i) { return i < 64 ? 0xC0F05000u + 4u * (uint32_t)i : i < 128 ? 0xC0F05200u + 4u * (uint32_t)(i - 64)
-                                       : i < 384 ? 0xC0F37000u + 4u * (uint32_t)(i - 128) : i < 768 ? 0xC0F08000u + 4u * (uint32_t)(i - 384)
-                                       : 0xC0F13000u + 4u * (uint32_t)(i - 768); }
-/* FX71b: ZADNE prime cteni MMIO RABBIT/JP57 (FX71 = zamrznuti) — jen stin */
-typedef struct { uint32_t v[OT69_N], rc[16], r6804, t; int have; } ot69_t;
-static ot69_t ot69_lv, ot69_rec;   /* reference: LV pred 1. prehranim, 1. REC pred prehranim */
-static int ot69_played = 0; static uint32_t ot69_rec_t = 0, ot69_after_t = 0;
-static char ot69_pend[2400]; static int ot69_pend_n = 0;
-static void ot69_take(ot69_t *r)
-{
-    for (int i = 0; i < OT69_N; i++) r->v[i] = (uint32_t)shamem_read(ot69_reg(i));
-    for (int k = 0; k < 16; k++) r->rc[k] = MEM(0x4F320u + 4u * (uint32_t)k);
-    r->r6804 = (uint32_t)shamem_read(0xC0F06804u); r->t = (uint32_t)get_ms_clock(); r->have = 1;
-}
-static void ot69_diff(const char *kde, const ot69_t *r, const char *rn)
-{
-    if (!r->have || ot69_pend_n > (int)sizeof(ot69_pend) - 200) return;
-    char *b = ot69_pend + ot69_pend_n; int cap = (int)sizeof(ot69_pend) - ot69_pend_n - 2, cnt = 0;
-    uint32_t m = (uint32_t)shamem_read(0xC0F06804u);
-    int n = snprintf(b, cap, "t=%d FX69 OTISK %s | 6804 %x vs ref %s (t=%d, 6804 %x)%s | lisi se (reg:ted(ref)):", (int)get_ms_clock(), kde, (unsigned)m, rn, (int)r->t,
-                     (unsigned)r->r6804, m != r->r6804 ? " JINY REZIM" : "");
-    for (int i = 0; i < OT69_N; i++) { uint32_t v = (uint32_t)shamem_read(ot69_reg(i)); if (v == r->v[i]) continue;
-        if (++cnt <= 60 && n < cap - 40) n += snprintf(b + n, cap - n, " %x:%x(%x)", (unsigned)(ot69_reg(i) & 0xFFFFFu), (unsigned)v, (unsigned)r->v[i]); }
-    for (int k = 0; k < 16; k++) { uint32_t v = MEM(0x4F320u + 4u * (uint32_t)k); if (v != r->rc[k] && n < cap - 40) n += snprintf(b + n, cap - n, " rc%x:%d(%d)", (unsigned)(0x4F320u + 4u * (uint32_t)k), (int)v, (int)r->rc[k]); }
-    n += snprintf(b + n, cap - n, " | celkem stinu %d\n", cnt);
-    ot69_pend_n += n;
-}
-static void ot69_step(uint32_t now, int rec_start)   /* z rl_task */
-{
-    {   static int on_prev = 0;
-        if (ps.on && !on_prev) { ot69_played = 1; }
-        if (!ps.on && on_prev) ot69_after_t = now ? now : 1u;
-        on_prev = ps.on; }
-    if (rec_start) ot69_rec_t = now ? now : 1u;
-    if (ot69_rec_t && now - ot69_rec_t >= 1000u) {
-        ot69_rec_t = 0;
-        if (!ot69_played && !ot69_rec.have) ot69_take(&ot69_rec);
-        else if (ot69_rec.have) ot69_diff("REC +1 s", &ot69_rec, "1. REC");
-        else ot69_diff("REC +1 s (REC ref neni)", &ot69_lv, "LV pred prehranim");
-    }
-    if (ot69_after_t && now - ot69_after_t >= 8000u && lv && !LV_PAUSED && lv_dispsize == 1 && !RECORDING && !ps.on) { ot69_after_t = 0; ot69_diff("po prehrani +8 s", &ot69_lv, "LV pred prehranim"); }
-    if (s72_req && ot69_pend_n + (int)strlen(s72) < (int)sizeof(ot69_pend) - 2) { memcpy(ot69_pend + ot69_pend_n, s72, strlen(s72)); ot69_pend_n += (int)strlen(s72); s72_req = 0; }   /* FX72 */
-    if (ot69_pend_n && fio_ok() && DBG(DBG_LOG)) { FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, ot69_pend, ot69_pend_n); FIO_CloseFile(f); } ot69_pend_n = 0; }
-}
-#endif   /* LVFIX_DIAG */
 static void api_session(int on)   /* sezeni prehravace: HW cesta „serie“ (ser_on), logy do souhrnu lvplay */
 {
-#if LVFIX_DIAG   /* CL1: mereni odlozeno (vychozi 0) */
-    if (on && !ot69_lv.have) ot69_take(&ot69_lv);   /* FX69: reference LV pred 1. prehranim (LV jeste beze zmen) */
-#endif   /* LVFIX_DIAG */
     if (on) { ser_vi = 0; ser_abort = 0; ser_nv = 1; ser_t_start = (uint32_t)get_ms_clock(); e43_set = 0; hr_step = 1; hr_n = 0; hr_skip = 0; hr_row0 = 0; sp_cl = cl != 0; ser_on = 1; }   /* PL87: e43 nezdedit z minuleho sezeni */
     else { if (hr_n || hr_skip) SP("DC2 sezeni: snimku decimovano %d, mimo RAM (bez decimace) %d\n", (int)hr_n, (int)hr_skip);
-#if LVFIX_DIAG   /* CL1: mereni odlozeno (vychozi 0) */
-           if (!s72_req) {   /* FX72: souhrn sezeni ⇒ BOOTFIX (ot69_step v rl_task) */
-               int n = snprintf(s72, sizeof(s72), "t=%d FX72 SEZENI dekodu %d, citac 0x4F320.. jiny po Cleanupu %d x | 1. dekod pred/po:", (int)get_ms_clock(), (int)rc72_dec, (int)rc72_leak);
-               for (int k = 0; k < 16 && n < (int)sizeof(s72) - 300; k++) if (rc72_pre[k] != rc72_post[k]) n += snprintf(s72 + n, sizeof(s72) - n, " rc%x:%d>%d", (unsigned)(0x4F320u + 4u * (uint32_t)k), (int)rc72_pre[k], (int)rc72_post[k]);
-               n += snprintf(s72 + n, sizeof(s72) - n, " | 50F4 %x | RABBIT stin 1. pred %x %x %x %x %x %x, posl. po dekodu %x %x %x %x %x %x, jiny po dekodu %d z %d (FX73: jen diagnostika)\n",
-                             (unsigned)shamem_read(0xC0F050F4u), (unsigned)rb71_first[0], (unsigned)rb71_first[1], (unsigned)rb71_first[2], (unsigned)rb71_first[3],
-                             (unsigned)rb71_first[4], (unsigned)rb71_first[5], (unsigned)rb71_post[0], (unsigned)rb71_post[1], (unsigned)rb71_post[2], (unsigned)rb71_post[3],
-                             (unsigned)rb71_post[4], (unsigned)rb71_post[5], (int)rb71_chg, (int)rb71_dec);
-               s72_req = 1; }
-#endif   /* LVFIX_DIAG */
            rc72_dec = 0; rc72_leak = 0;
            rb71_chg = 0; rb71_dec = 0; hr_step = 1; ser_on = a1e_on ? 1u : 0u; sp_cl = 0; }   /* PLAY1: a1 (x5) bezi dal ⇒ jeho ser_on nechat */
 }
@@ -16453,25 +16102,6 @@ static void rl_task(void *unused)
         {   static int rb_prev = 0; int rb = rr_recend && rr_busy(now);   /* FX65: po REC hlidat az PO skonceni ukladani (FX64 okno vyprselo behem rr_busy) */
             if (rb_prev && !rb && lvfix_on) pyr_watch_until = now + 10000u;
             rb_prev = rb; }
-#if LVFIX_DIAG   /* CL1: mereni odlozeno (vychozi 0) */
-        if (pyr_watch_until && (int32_t)(pyr_watch_until - now) > 0 && !pr_state && (pyr_bad_s >= PYR_BAD_SEC || hede_bad_s >= 2u) && lv && !LV_PAUSED && !RECORDING && lvfix_on
-            && lv_dispsize == 1 && !gui_menu_shown() && !ps.on) {
-            pyr_watch_until = 0;
-            {   char w[80]; snprintf(w, sizeof(w), "FX66 LAGGY jen zaznam (pyr %d/%ds, he+dl %ds)", (int)pyr_rep_s, (int)pyr_bad_s, (int)hede_bad_s); bs_regs_log(w); }
-            /* FX66: BEZ restartu LV — FX65: 2 restarty po REC lag nespravily (zdravo az za ~30 s), jen pridaly vypadky; ted jen merit */ }
-        {   static uint32_t lre = 0, due = 0; static int nax = 0;   /* FX66: OSA PO REC — 30 s po sekundach od konce klipu (bez zasahu) */
-            if (rr_recend && rr_recend != lre) { lre = rr_recend; due = rr_recend + 28000u; }   /* kruh ht = 30 s ⇒ pokryje −2..+28 s */
-            if (due && (int32_t)(now - due) >= 0 && nax < 6 && fio_ok() && DBG(DBG_LOG)) { due = 0; nax++;
-                FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
-                if (f) { static char b[2400]; int n = snprintf(b, sizeof(b), "t=%d FX66 OSA PO REC (konec REC t=%d) | s od konce: sw/full/lcd/pyr(s13)/he/dl/fz/lv:", (int)now, (int)lre);
-                    for (uint32_t i = ht_n > HT_N ? ht_n - HT_N : 0; i < ht_n && n < (int)sizeof(b) - 48; i++) { const ht_t *e = &ht[i % HT_N];
-                        if ((int32_t)(e->t - lre) < -2000) continue;
-                        n += snprintf(b + n, sizeof(b) - n, " %d:%d/%d/%d/%d/%d/%d/%d/%d", (int)((int32_t)(e->t - lre) / 1000), e->sw, e->full, e->lcd, e->s13, e->he, e->dl, e->fz, e->lvp); }
-                    n += snprintf(b + n, sizeof(b) - n, "\n"); FIO_WriteFile(f, b, n); FIO_CloseFile(f); } } }
-        {   static int ok_done = 0;   /* FX65: reference registru ve zdravem stavu (1× za beh) pro srovnani s „LAGGY“ */
-            if (!ok_done && is13_cache && ht_n > 30u && !RECORDING && !pr_state && pyr_bad_s == 0 && hede_bad_s == 0 && ht[(ht_n - 1u) % HT_N].he + ht[(ht_n - 1u) % HT_N].dl == 0)
-            { ok_done = 1; bs_regs_log("FX65 ZDRAVY (stav pro srovnani)"); } }
-#endif   /* LVFIX_DIAG */
         if (pyr_watch_until && (int32_t)(pyr_watch_until - now) <= 0) pyr_watch_until = 0;
         rr_tick(now);     /* RR1: stav epizody zamku po REC (jen RAM) — pred krytem, ten z nej cte konec „Saving“ */
         kryt_tick(now);   /* KRYT2 (rl_task po fx_pwr_ev jen spi ⇒ po vypinaci se nevola) */
@@ -16515,9 +16145,6 @@ static void rl_task(void *unused)
             wd_test_menu = 0; wd_test_t = 0;
         }
         RLPH(14);
-#if LVFIX_DIAG   /* CL1: mereni odlozeno (vychozi 0) */
-        ot69_step(now, rec && !was);   /* FX69 */
-#endif   /* LVFIX_DIAG */
         if (rec && !was && !rl_state) {
             rl_hn = 0; rl_lastrow = 0xFFFFFFFFu; rl_ns = 0;
             fr_n = 0; fr_on = 1;   /* MOD50 */
@@ -16844,7 +16471,6 @@ static unsigned int cam_dump_init(void)
         if (boot_screen_active()) boot_screen_claim(); else bs_fill(COLOR_BLACK);   /* HF3 */
         /* GDI1 (user 29.10.: s Global Draw ON se pres intro ukazal overlay ML a mezi tim probliknul zivy obraz): GD VYP po dobu uvodni obrazovky, bs_end ho vrati */
         if (&kib_global_draw_lv) bs_gd_prev = kib_global_draw_lv(0) & 1;
-        BP_RESET();   /* FX360 BP (jen LVFIX_DIAG) */
         /* FX361: prio 0x1d (driv 0x1e). FX360 [M] 2/2: jadro ml_init (0x1e) ~1,9 s po startu vola scan_A5A5 (5D3: 16 MB ROM1 po slovech, ~1,6 s CPU
          * naplno, pak uloha konci = tskmon „?“ 1595/1599 ms) ⇒ bs_task se stejnou prioritou cekal 3,3–3,4 s v msleep (faze 2 az +3,9 s);
          * b1455_ctl (0x1d) CPU dostaval. UI uloha boot screen nad tim (spotreba ~0,1 s za cele intro). */
@@ -16941,11 +16567,6 @@ static unsigned int cam_dump_init(void)
         else if (off < -0x2000000 || off >= 0x2000000) es_ret = -20;
         else { es_ret = patch_instruction(site, MEM(site), BL_INSTR(site, &es_gate), "lvfix: FX246 ES slurp gate"); if (!es_ret) { es_site = site; es_ok = 1u; slr_ret = 0; } }
         if (!es_ok) slr_ret = fg_safe(ins) ? patch_hook_function(a, ins, slr_hook, "lvfix: FX59 wait for RAW ch4") : -2; }
-#if LVFIX_DIAG   /* CL1: mereni odlozeno (vychozi 0) */
-    he_ret  = patch_hook_function(0xFF16AB64u, 0xE92D4010u, &he_hook, "lvfix: FX65 HeadError count");   /* stmdb sp!,{r4,lr} */
-    dla_ret = patch_hook_function(0xFF16AB00u, 0xE92D4038u, &dl_hook, "lvfix: FX65 DeadLine A count");  /* stmdb sp!,{r3,r4,r5,lr} */
-    dlb_ret = patch_hook_function(0xFF16ABE4u, 0xE5940010u, &dl_hook2, "lvfix: FX66 DeadLine B count");   /* ldr r0,[r4,#0x10] po beq (cache idx 0x3E0) */
-#endif   /* LVFIX_DIAG */
     kg_install();   /* FX97 brana karty — datovy patch 10 literalu veneeru jadra ML + samotest */
     fg_hooks_done = 1; fg_install();   /* FX49 hlidac karty — az posledni (sloty hacku: pri nedostatku selze jen hlidac); DBG: jinak dodatecne z rl_task */
 
