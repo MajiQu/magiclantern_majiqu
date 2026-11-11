@@ -163,7 +163,7 @@ static void ser_mlv_scan(void)
 
 /* ── index snimku klipu (VIDF v .MLV A: a .M00 B:, serazeny podle cisla snimku) ── */
 #define PV_N 16384   /* PL11: 4096 → 16384 (~11 min pri 24 sn/s) */
-static uint32_t *pv_off = 0, *pv_sz = 0, *pv_fr = 0, pv_n = 0; static uint8_t *pv_fi = 0;   /* LP2: PV_N × 13 B az pri 1. prehravani */
+static uint32_t *pv_off = 0, *pv_sz = 0, *pv_fr = 0, pv_n = 0; static uint8_t *pv_fi = 0;   /* LP2: PV_N × 13 B az pri 1. prehravani; PVA1 (FX594): 4 samostatne bloky */
 /* AU1 (08.10.) ZVUK — index AUDF (mlv_snd: blok = 1/5 s, 48 kHz 16 bit stereo = 38 400 B dat za hlavickou 0x100, cislo audio snimku od 0).
  * au_off[k] = offset dat audio snimku k v souboru au_fi[k] (0 A .MLV, 1 B .M00); AU_NONE = chybi ⇒ ticho. Ulozeno podle cisla snimku
  * (A a B se prekryvaji, spanning) ⇒ zadne trideni. Alokace s pv (pl_mem_once), drzet do vypnuti. */
@@ -2129,7 +2129,8 @@ static void pl_session(void)
     SP("PAMET: hlavicky %x zdroj %x %x %x (po %d B) kruh %d x %d B ⇒ celkem %d kB\n", (unsigned)hraw, (unsigned)sbraw[0], (unsigned)sbraw[1], (unsigned)sbraw[2], (int)PL_SBSZ, (int)nb, (int)RB,
        (int)((PL_NSB * (PL_SBSZ + 0x1000u) + nb * (RB + 0x1000u)) >> 10));
     SP("PAMET kruh: %x %x %x\n", nb > 0 ? (unsigned)raw_bufs[0] : 0, nb > 1 ? (unsigned)raw_bufs[1] : 0, nb > 2 ? (unsigned)raw_bufs[2] : 0);
-    SP("GL12 PAMET: mlv_lite pri alokaci prehravace drzi %d (0 nic, 1 shoot, 2 SRM, 3 obe, -1 bez exportu)\n", mlh);
+    SP("GL12 PAMET: mlv_lite pri alokaci prehravace drzi %d (0 nic, 1 shoot, 2 SRM, 3 obe, -1 bez exportu) | PVA1 index snimku %s, dlazdice %s\n", mlh,
+       pv_off ? "OK" : "CHYBI", gt_buf ? "OK" : "CHYBI");
     if (lg->fire_pools) {   /* PL10: kontrola prekryvu s pameti, kterou FIRE pouziva bez alokace (pool A/B 0x0B600000..0x0CE00000, 0x10700000..0x11F00000); PL87: v nativu FIRE neni */
         int bad = 0;
         for (uint32_t k = 0; k < PL_NSB + nb; k++) {   /* PLAY1: jen alokovane (raw_bufs je static) */
@@ -2444,11 +2445,19 @@ static int pl_cleanup_data(void)
     return rm;
 }
 /* LP2 (05.10.): index snimku (PV_N × 13 B = 208 kB) a souhrn sezeni (48 kB) driv v .bss od startu fotaku (volne pri startu jen ~212 kB,
- * TODO #1) ⇒ alokace az pri 1. prehravani a pak drzet do vypnuti (cte je i rl_task — uvolneni by byl soubeh). */
+ * TODO #1) ⇒ alokace az pri 1. prehravani a pak drzet do vypnuti (cte je i rl_task — uvolneni by byl soubeh).
+ * PVA1 (FX594, memory project_T2_FX591_prehravac_pamet_pv_off_2026_11_11): index = 4 samostatne bloky (3 × 64 kB + 16 kB) misto jednoho 208 kB.
+ * pl_mem_once bezi na zacatku pl_task jeste pri RAW ON (mlv_lite drzi shoot + SRM) ⇒ jen AllocateMemory; v ~11 % startu je jeho nejvetsi blok
+ * po nacteni modulu 334 128 B [M BOOTFIX 18/168] a po dalsich alokacich < 208 kB ⇒ T2 FX591 [M]: 25/25 sezeni „not enough memory“, az do restartu.
+ * Invariant beze zmeny: pv_off != 0 ⇔ vsechny 4 platne (castecny uspech se uvolni a zkusi pri dalsim prehrani). */
 static struct lvfix_client pl_client;
 static int pl_mem_once(void)
 {
-    if (!pv_off) { uint8_t *b = malloc(PV_N * 13u); if (b) { pv_off = (uint32_t *)b; pv_sz = pv_off + PV_N; pv_fr = pv_sz + PV_N; pv_fi = (uint8_t *)(pv_fr + PV_N); } }
+    if (!pv_off) {
+        uint32_t *o = malloc(PV_N * 4u), *z = malloc(PV_N * 4u), *f = malloc(PV_N * 4u); uint8_t *i = malloc(PV_N);
+        if (o && z && f && i) { pv_sz = z; pv_fr = f; pv_fi = i; pv_off = o; }
+        else { if (o) free(o); if (z) free(z); if (f) free(f); if (i) free(i); }
+    }
     if (!au_off) { uint8_t *b = malloc(AU_N * 5u); if (b) { au_off = (uint32_t *)b; au_fi = (uint8_t *)(au_off + AU_N); au_idx_reset(); } }   /* AU1: 20 kB */
     if (!pl_log && PL_DBGKIT) { pl_log = malloc(PL_LOG_SZ); pl_client.log = pl_log; }   /* UK6: souhrn jen s debug kitem; bez nej SP (i lvfix SP pres client.log) nic nedela */
     return pv_off != 0;
