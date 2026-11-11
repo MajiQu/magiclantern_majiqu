@@ -223,7 +223,7 @@ static const tstep_t t2p_rap[] = { T2_RAPSET, T2_RAPSET, T2_BACK };
 static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] = {
     { "vse (STABLE)", t2_steps, (int)COUNT(t2_steps) }, { "jen 1x3", t2p_13, (int)COUNT(t2p_13) },
     { "jen 1x1", t2p_11, (int)COUNT(t2p_11) }, { "1x3 -> 3x3 6x", t2p_sw, (int)COUNT(t2p_sw) }, { "jen bity (matice)", t2p_bits, (int)COUNT(t2p_bits) },
-    { "rozptyl ABAB (hrac)", t2p_var, (int)COUNT(t2p_var) }, { "REC hned po REC (zamek ABAB)", t2p_rrn, (int)COUNT(t2p_rrn) }, { "3x3 HFR (Frame rate)", t2p_hfr, (int)COUNT(t2p_hfr) },
+    { "rozptyl ABAB (hrac)", t2p_var, (int)COUNT(t2p_var) }, { "REC hned po REC (zamek REC_READY)", t2p_rrn, (int)COUNT(t2p_rrn) }, { "3x3 HFR (Frame rate)", t2p_hfr, (int)COUNT(t2p_hfr) },
     { "1x1 Half", t2p_half, (int)COUNT(t2p_half) },   /* T2v19 */
     { "1x3 + Half + bity", t2p_rchk, (int)COUNT(t2p_rchk) },   /* T2v19c */
     { "1x1 REC stop x24 (DMA straz)", t2p_dg, (int)COUNT(t2p_dg) },   /* T2v23 */
