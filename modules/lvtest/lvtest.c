@@ -1565,6 +1565,7 @@ static void cs_prog(int k, int n)   /* CS2: hloubkove porovnani — par k z n */
     cs_osd(COLOR_YELLOW, s);
 }
 #include "cscan_core.c"
+#include "lvtest_ext.c"   /* UK9: testovaci orchestrace ostatnich modulu (crop_rec/lvplay/mlv_lite/ui) */
 static void cs_flush(void)
 {
     if (!cs_log || cs_pwr() || !LF || !LF->fio_ok()) return;   /* nic na kartu za REC / po vypinaci */

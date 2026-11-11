@@ -8,7 +8,7 @@
 #ifndef LVPLAY_TAPI_H
 #define LVPLAY_TAPI_H
 
-#define LVPLAY_TAPI_VER 6   /* v6 (PB11): + sd_unlocks (hlidac zamku ovladace SD v pl_tick); v5 (PB10, 10.10.): + b_frames, sd_f50/sd_f4c v tstat, + sd_fix (zamek ovladace SD po chybe na 160 MHz); T02→T1: + find, + pb4 velikosti snimku klipu; T1c (PB7, 10.10.): + path, black v tclip; T2 (PB8, 10.10.): + lv_goto / lv_goto_stat (prepnuti rezimu LV jako prehravac, pro STABLE test vsech rezimu) */
+#define LVPLAY_TAPI_VER 7   /* v7 (UK9, 11.11.2026): + set_probe — vzorkovac obrazu PB2/PB4 je v lvtest (lvtest_ext.c), lvplay jen hlasi snimky; v6 (PB11): + sd_unlocks (hlidac zamku ovladace SD v pl_tick); v5 (PB10, 10.10.): + b_frames, sd_f50/sd_f4c v tstat, + sd_fix (zamek ovladace SD po chybe na 160 MHz); T02→T1: + find, + pb4 velikosti snimku klipu; T1c (PB7, 10.10.): + path, black v tclip; T2 (PB8, 10.10.): + lv_goto / lv_goto_stat (prepnuti rezimu LV jako prehravac, pro STABLE test vsech rezimu) */
 
 enum { TK_NONE = 0, TK_57 = 1, TK_41 = 2, TK_NAT = 3 };   /* typ klipu: 1x3 2.46 (5.7K), 1x3 16:9 (4.1K), nativ 1080p */
 
@@ -26,6 +26,7 @@ struct lvplay_tstat {
     int idle;                            /* nic nebezi, rezim LV vracen, prehravac by sel spustit (jinak duvod ve why) */
     int cur_clip, pfile;                 /* klip sezeni; cislo souboru PnnSUM posledniho sezeni */
     uint32_t dec_ok, dec_bad;            /* dekody v sezeni */
+    /* pb2_* / wr_* / pb4_* plni vzorkovac lvtest (set_probe, v7) pres lvplay_tprobe.stat; bez vzorkovace 0 */
     uint32_t pb2_n, pb2_rzero, pb2_lblack;   /* PB2 vzorku v sezeni, z toho RAW prazdny (max 0) / LCD cerne (Y prum < 8) */
     uint32_t pb2_ra, pb2_rl, pb2_ya, pb2_yl; /* SOUCTY za sezeni (prumer = soucet / pb2_n; tester pocita rozdily po usecich) */
     int32_t wr_rel, wr_exp;              /* FX67: ukazatel WR dekoderu po poslednim vzorkovanem dekodu − cil; ocekavany konec */
@@ -34,6 +35,25 @@ struct lvplay_tstat {
     uint32_t sd_f50, sd_f4c;             /* v5: priznaky Canon ovladace SD (dev+0x50 = zamek po chybe prenosu, dev+0x4C = rekonfigurovat); jen RAM */
     uint32_t sd_unlocks;                 /* v6: kolikrat hlidac v pl_tick zamek odemkl (mimo sezeni a mimo REC) */
     char why[64];                        /* proc nejde spustit / stav */
+};
+
+/* v7 (UK9): udalosti snimku pro vzorkovac lvtest (PB2/PB4 = hlidac obrazu T0/T1/T2). Vola uloha sezeni prehravace (dekod) —
+ * vzorkovac nic neblokuje, ukazatele plati jen behem volani. Bez pripojeneho vzorkovace lvplay nic nevola a nic nemeri. */
+enum { LVPLAY_TP_DECODED = 1,   /* po dec_live: src/src_sz (zdroj LJ92 jeste drzi dekoder, nekesovany alias) */
+       LVPLAY_TP_SHOWN = 2,     /* po zobrazeni snimku (ne v 1x1 a1): img, k, slot, W, H, pitch, t_start, nkeys */
+       LVPLAY_TP_CLIP_N = 3,    /* dotaz: vzorku v klipu (bez zmeny stavu) */
+       LVPLAY_TP_CLIP_END = 4,  /* prepnuti klipu / konec sezeni: W, H, pitch + log — vypis do souhrnu PnnSUM (jen s debug kitem) + nulovani klipu */
+       LVPLAY_TP_SESS = 5 };    /* zacatek sezeni: nulovani souctu sezeni */
+struct lvplay_tframe {
+    const uint8_t *src; uint32_t src_sz;   /* DECODED */
+    const uint8_t *img; uint32_t k, slot;  /* SHOWN: RAW pixel (0,0) zobrazeneho slotu kruhu, cislo snimku, slot */
+    uint32_t W, H, pitch;                  /* SHOWN, CLIP_END: RAW sezeni, roztec radku (D_PITCH) */
+    uint32_t t_start, nkeys;               /* SHOWN: start proudu (ms), klaves v sezeni */
+    char *log; int *log_n; int log_sz;     /* CLIP_END: souhrn sezeni (log 0 = bez debug kitu ⇒ jen nulovani) */
+};
+struct lvplay_tprobe {
+    int  (*ev)(int ev, const struct lvplay_tframe *f);   /* LVPLAY_TP_*; CLIP_N vrati pocet vzorku klipu, ostatni 0 */
+    void (*stat)(struct lvplay_tstat *s);                /* doplni pb2_*, wr_*, pb4_* (vola tapi stat) */
 };
 
 struct lvplay_tapi {
@@ -53,6 +73,7 @@ struct lvplay_tapi {
     int  (*lv_goto)(int w);
     void (*lv_goto_stat)(int *busy, int *ret, int *health, uint32_t *ms);
     void (*sd_fix)(void);                    /* v5: odemknout ovladac SD (dev+0x50 = 0, 0x4C = 1 ⇒ Canon rekonfiguruje pri dalsim pristupu) — po chybe / na konci testu */
+    void (*set_probe)(const struct lvplay_tprobe *p);   /* v7: pripojit vzorkovac snimku (NULL = odpojit); bez nej lvplay nic nemeri */
 };
 
 const struct lvplay_tapi *lvplay_get_tapi(int ver);
