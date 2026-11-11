@@ -5182,10 +5182,10 @@ int crop_x5_cm(int m)
  * Memory project_RATE_menu_QM1_plan_2026_11_01 + research_2026_11_02_qm1/QM1_IMPLEMENTACE.md. Exporty (ui je ma weak). Vola se JEN z CBR_SHOOT_TASK (ui rb_tick) =
  * tataz uloha jako crop_rec_polling_cbr ⇒ polling mezi vyberem a restartem nebezi (crop_lv_target se neprepne v zivem LV, P5 hold netreba).
  * Mode = radek seznamu nad EXISTUJICIMI tabulkami presetu (cm_p13 / cm_p11t / 3x3 cm_p33 / OG3), poradi 1x3, 1x1, 3x3; ulozene klice beze zmeny.
- * TEST radky (1x1 bez sady nahledu = „Centre only - TEST“, Full-res 5.8K / 5.7K 1.53) jen s cm_qm_test 1 (runtime .data, vychozi 0 = v1.0 jen overene).
+ * TEST radky (1x1 bez sady nahledu = „Centre only - TEST“, Full-res 5.8K / 5.7K 1.53) jen s CM_QM_TEST 1 (v1.0: 0 = jen overene; UK9: driv runtime .data cm_qm_test, nikdo ji nepsal).
  * HFR > 25p neni preset (Frame rate 3x3 = crop.cm_hfr zustava z menu). Aplikace = cesta prehravace/T2 (PX6: priprava 1x3 ≥ 1,2 s PL82 + zoom bounce) pod
  * prekryvem „Applying“ (cm_ov_start: zamek klaves vc. REC uz behem pripravy) ⇒ cm_lv_apply_menu (cm_quiet: prekryv drzi volajici) vc. cekani te2 / C169. */
-static volatile int __attribute__((used, section(".data"))) cm_qm_test = 0;
+#define CM_QM_TEST 0   /* UK9 (11.11.): prepinac TEST radku seznamu = konstanta jako P25_11_ON (static .data nikdo nezapisoval ⇒ vzdy 0) */
 static volatile uint32_t cm_qm_n = 0, cm_qm_ms = 0;   /* QM1: aplikaci s restartem LV / doba posledni (ms, vc. pripravy) — log ui */
 static int cm_qm_at(int i, int *m, int *p)   /* radek i ⇒ rezim (1 1x3, 2 3x3, 3 1x1) + preset rezimu (-1 = volba OG3 rezimu); 0 = mimo seznam */
 {
@@ -5193,10 +5193,10 @@ static int cm_qm_at(int i, int *m, int *p)   /* radek i ⇒ rezim (1 1x3, 2 3x3,
     if (i < CM_P13_N) { *m = 1; *p = i; return 1; }
     i -= CM_P13_N;
     for (int k = 0; k < CM_P11_N; k++)
-        if (cm_p11t[k].x5w || cm_qm_test) { if (!i--) { *m = 3; *p = k; return 1; } }   /* x5w 0 = nahled jen Centre, prehravac ne (X0 TEST) */
+        if (cm_p11t[k].x5w || CM_QM_TEST) { if (!i--) { *m = 3; *p = k; return 1; } }   /* x5w 0 = nahled jen Centre, prehravac ne (X0 TEST) */
     if (i < 2) { *m = 2; *p = i; return 1; }
     i -= 2;
-    if (cm_qm_test && i < 2) { *m = i ? 1 : 3; *p = -1; return 1; }   /* OG3: 5.8K 3:2 (1x1), 5.7K 1.53 (1x3) */
+    if (CM_QM_TEST && i < 2) { *m = i ? 1 : 3; *p = -1; return 1; }   /* OG3: 5.8K 3:2 (1x1), 5.7K 1.53 (1x3) */
     return 0;
 }
 int crop_qm_count(void) { int n = 0, m, p; while (cm_qm_at(n, &m, &p)) n++; return n; }
@@ -5213,7 +5213,7 @@ int crop_qm_mode(int i)   /* rezim radku 1 / 2 / 3, | 0x100 = TEST radek; 0 = mi
     if (!cm_qm_at(i, &m, &p)) return 0;
     return m | ((p < 0 || (m == 3 && !cm_p11t[p].x5w)) ? 0x100 : 0);
 }
-int crop_qm_get(void)   /* radek konfigurace Crop mood; -1 = OFF / mimo seznam (TEST bez cm_qm_test, stary 1x3 2.39/2.35) / prepis prehravace */
+int crop_qm_get(void)   /* radek konfigurace Crop mood; -1 = OFF / mimo seznam (TEST bez CM_QM_TEST, stary 1x3 2.39/2.35) / prepis prehravace */
 {
     if (!is_5D3 || cm_play_ovr || !cm_mode) return -1;
     const int og = cm_ogc();
@@ -5223,9 +5223,9 @@ int crop_qm_get(void)   /* radek konfigurace Crop mood; -1 = OFF / mimo seznam (
     for (int i = 0; cm_qm_at(i, &m, &q); i++) if (m == (int)cm_mode && q == p) return i;
     return -1;
 }
-int crop_qm_info(int cfg) { return cfg == 0 ? (int)cm_qm_n : cfg == 1 ? (int)cm_qm_ms : cfg == 2 ? (int)cm_qm_test : 0; }   /* log ui */
+int crop_qm_info(int cfg) { return cfg == 0 ? (int)cm_qm_n : cfg == 1 ? (int)cm_qm_ms : cfg == 2 ? CM_QM_TEST : 0; }   /* log ui */
 /* QM2 (user 02.11. FX478: „resolution a pak aspect ratio zvlast“): radek ULOZENEHO presetu rezimu m (Crop mood si ho drzi i pri jinem rezimu — cm_p11 / cm_preset+cm_ar /
- * cm_p33 / cm_og), tj. kam skoci menu Crop mood pri zmene rezimu; preset mimo seznam (TEST bez cm_qm_test, stary 1x3 2.39/2.35) ⇒ 1. radek rezimu; -1 = rezim bez radku. */
+ * cm_p33 / cm_og), tj. kam skoci menu Crop mood pri zmene rezimu; preset mimo seznam (TEST bez CM_QM_TEST, stary 1x3 2.39/2.35) ⇒ 1. radek rezimu; -1 = rezim bez radku. */
 int crop_qm_modrow(int m)
 {
     int mm, q, first = -1;
