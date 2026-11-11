@@ -138,7 +138,6 @@ struct lvfix_api {
  * (0 = jeste ne). Cleny se zaznamenavaji az po STOPPED klipu (u ne-RAW klipu hned); mimo 1x3 je FIRE hotovo = STOPPED. Nove polozky jen PRED RRS_N. */
 enum { RRS_EP = 0,   /* poradi epizody (konec REC) od zapnuti */
        RRS_T0,       /* konec REC (RECORDING 1 → 0 = rr_recend) */
-       RRS_MODE,     /* paka lvfix_rr_mode na zacatku epizody (0 = PL90 6 s, 1 = podlaha 2,5 s + stavy, 2 = jen stavy) — DOCASNE */
        RRS_RAW,      /* klip byl RAW (mlv_lite PREPARING od minuleho konce REC) */
        RRS_STOP,     /* mlv_lite cbr STOPPED (flush, SD zapisovac, free_buffers, bity, Resume LV, RAW_IDLE) */
        RRS_MEM,      /* pamet mlv_lite po REC zpet (realokace ShootTask dobehla) */
@@ -147,7 +146,7 @@ enum { RRS_EP = 0,   /* poradi epizody (konec REC) od zapnuti */
        RRS_PR0,      /* PL68 obnova FIRE skoncila (pr_state 0) */
        RRS_REL,      /* zamek uvolnen */
        RRS_WHY,      /* posledni nenulova maska RRW_* pred uvolnenim */
-       RRS_END,      /* 1 REC_READY, 2 uvolneno bez REC_READY (strop / rezim 0 PL90), 3 novy REC driv nez uvolneni (Movie Restart) */
+       RRS_END,      /* 1 REC_READY, 2 uvolneno bez REC_READY (strop), 3 novy REC driv nez uvolneni (Movie Restart) */
        RRS_MST,      /* mlvl_rec_state() pri uvolneni (0xFFFFFFFF = mlv_lite bez exportu) */
        RRS_KT0,      /* KRYT2 epizoda REC (Saving clip): zacatek krytu */
        RRS_KMS,      /* … delka krytu ms (0 = kryt nebezel / jeste bezi) */
@@ -155,10 +154,10 @@ enum { RRS_EP = 0,   /* poradi epizody (konec REC) od zapnuti */
        RRS_KTOK,     /* … vlastnik hotov (= zamek uvolnen) ms od zacatku krytu */
        RRS_KEND,     /* … konec krytu: znak 'L' LV_SLOZENO, 'C' strop, 'R' REC, 'M' menu, 'U' ustup, 'V' vystup */
        RRS_KKEYS,    /* … klaves spolknuto za krytu (KL1) */
-       RRS_NCAP,     /* kumulativne od zapnuti: uvolneni stropem (rezim 1/2) */
+       RRS_NCAP,     /* kumulativne od zapnuti: uvolneni stropem */
        RRS_NEAT,     /* kumulativne: klaves REC / LV spolknutych zamkem MIMO kryt (lvfix_keypress) */
        RRS_N };
-enum { RRW_FLOOR = 1, RRW_MLV = 2, RRW_MEM = 4, RRW_LV = 8, RRW_FIRE = 16 };   /* duvody, proc REC_READY neplati (RRS_WHY) */
+enum { RRW_MLV = 2, RRW_MEM = 4, RRW_LV = 8, RRW_FIRE = 16 };   /* duvody, proc REC_READY neplati (RRS_WHY); bit 1 = byvala podlaha (FX591 rezim 1), volny */
 
 const struct lvfix_api *lvfix_get_api(int ver);
 

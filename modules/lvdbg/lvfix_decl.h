@@ -479,12 +479,10 @@ typedef struct { void *address; int depth_type, is_not_16bpp, x_2, x_1, x_mul, y
 #define D_ROWS  2342u
 #define SMP_N 112
 #define SN_N 704
-#define RR_MIN_MS 6000u   /* PL84: user — 3 s slo zabugovat ⇒ minimum 5 s po konci REC; PL90: user 6 s — RR1: jen rezim 0 (docasne) */
 #define RR_TEXT "Saving..."   /* PL84: user (TODO: nahradit ikonou) */
 #define RR_CAP_MS     15000u   /* strop (pojistka) jako PL83 */
 #define RR_CAP_FIN_MS 35000u   /* strop, dokud mlv_lite konec klipu nedokoncil (SD zapisovac az 30 s) — REC by mlv_lite stejne nespustil (klavesa jen z RAW_IDLE) */
-#define RR_FLOOR_MS   2500u    /* RR1 rezim 1 (DOCASNE): podlaha bez mereneho signalu — jen srovnani v testu, s pakou zanikne */
-#define RR_FIRE_N     12u      /* RR1 rezim 2: plnych snimku developu v rade (12 / 23,976 sn/s = 0,5 s) misto 1s okna PL68 (2,2 s) */
+#define RR_FIRE_N     12u      /* RR1: plnych snimku developu v rade (12 / 23,976 sn/s = 0,5 s) misto 1s okna PL68 (2,2 s) */
 extern int mlvl_rec_state(void) __attribute__((weak));
 #define KY_W 0x1C   /* bily text krytu (index Canonem nepouzity, 03604d61) */
 #define KY_G 0x1D   /* sedy podtitul */
