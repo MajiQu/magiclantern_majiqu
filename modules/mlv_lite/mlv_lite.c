@@ -478,10 +478,7 @@ extern WEAK_FUNC(ret_0) int lvfix_ttlm_pre(void);   /* lvfix FX446: mereni TTL v
 extern WEAK_FUNC(ret_0) void lvfix_ttlm_post(uint32_t t_end, int sz);
 extern WEAK_FUNC(ret_0) int lvfix_ttl_prio(void);   /* lvfix FX321: priorita compress_task od cekani na RD do TTL_Start (0 = beze zmeny) */
 extern WEAK_FUNC(ret_0) int lvfix_ttl_wait(uint32_t ms);   /* lvfix R4b1: protokol RD × TTL na read conn 1 */
-extern WEAK_FUNC(ret_0) int lvfix_c1_sync(uint32_t ms);    /* lvfix C1 (FX227): start TTL sondy podle RD a1 (A behem RD / B po RD) */
-/* lvfix C1 (FX227): sonda konfliktu read conn 1 MIMO REC — 1 snimek lossless TTL (slot 0, RAW buffer ML) na pozadani lvfix; 0 pozadavku, 1 hotovo, 2 T_c us,
- * 3 velikost B, 4 chyb, 5 C0F05024 pred TTL, 6 po TTL, 7 sync (0 ok / 1 termin / 2 bez lvfix), 8 cas startu TTL (us), 9 cas konce */
-volatile uint32_t mlvl_c1[12] = { 0 };
+/* lvfix C1 (FX227) sonda konfliktu read conn 1 (mlvl_c1_probe / mlvl_c1 / zprava MLVL_C1_MSG) odstranena UK6 11.11. — zmereno FX227 [M], lvfix c1_on 0 od FX228. */
 volatile uint32_t mlvl_a38[16] = { 0 };
 volatile uint32_t mlvl_wg[2 * 16] = { 0 };   /* lvfix FX307 (Full zapisuje po ~6 MB, Centre po ~12 MB): per vlakno [0..3] zapisu s 1/2/3/4+ snimky, [4..7] kB, [8..11] ms ve FIO,
                                                * [12] skupina ukoncena: snimek nepripraven, [13] nesouvisly, [14] konec fronty, [15] zkraceno pred pretecenim (frame_limit) */
@@ -489,7 +486,6 @@ volatile uint32_t mlvl_sdw[6] = { 0 };   /* lvfix SDW1 (FX541 klip 5 jen CF, SD 
                                          * [2] kod task_create posledniho selhani, [3] SD soubor nevytvoren (File create error), [4] SD hlavicka nezapsana, [5] REC zastaven SDR1 — jen RAM */
 volatile uint32_t mlvl_wr[2 * 4] = { 0 };   /* lvfix FX304 (buffer_full 3.3K 16:9 Full vs Centre): zapis per vlakno (0 = CF, 1 = SD pri spanning) — [4t] kB, [4t+1] ms ve FIO_WriteFile, [4t+2] ms mimo zapis, [4t+3] zapisu */
 volatile uint32_t mlvl_ttl[4] = { 0 };   /* lvfix FX234: [0] TTL (lossless) prave bezi, [1] start us, [2] konec us, [3] pocet — lvfix nepripoji RD na read conn 1, dokud TTL bezi */   /* lvfix FX232 R5-0: 1. neshoda VIDF frameNumber (ASSERT 3803) — [0] pocet, [1..15] slot/ptr/size/status/fn/hdr fn/hdr bs/frame_count/ms/sousedi/fs */
-#define MLVL_C1_MSG 0x7FFE0000u
 static GUARDED_BY(LiveViewTask) int fullsize_buffer_pos = 0;        /* which of the full size buffers (double buffering) is currently in use */
 
 /* Semaphore for protecting frame slots and the queue, for card spanning where
@@ -1154,23 +1150,6 @@ static void measure_compression_ratio()
     //ASSERT(measured_compression_ratio);
 }
 
-/* lvfix C1 (FX227): z rl_task lvfix, synchronne (~50–90 ms); jako measure_compression_ratio pod settings_sem; 0 = hotovo, < 0 = nespusteno / nedobehlo */
-int mlvl_c1_probe(void)
-{
-    if (!RAW_IS_IDLE || !OUTPUT_COMPRESSION || !compress_mq || gui_menu_shown()) return -1;
-    take_semaphore(settings_sem, 0);
-    int r = -2;
-    if (RAW_IS_IDLE && valid_slot_count && slots[0].ptr && fullsize_buffers[1] && slots[0].status != SLOT_CAPTURING)
-    {
-        mlvl_c1[0]++;
-        slots[0].status = SLOT_CAPTURING;
-        msg_queue_post(compress_mq, MLVL_C1_MSG);
-        for (int w = 0; w < 100 && slots[0].status == SLOT_CAPTURING; w++) msleep(10);
-        r = (slots[0].status == SLOT_CAPTURING) ? -3 : 0;
-    }
-    give_semaphore(settings_sem);
-    return r;
-}
 
 static int setup_buffers();
 
@@ -3102,31 +3081,6 @@ static void compress_task()
 
             edmac_stop_spy();
 
-            continue;
-        }
-
-        if (msg == MLVL_C1_MSG)
-        {
-            /* lvfix C1 (FX227): sonda conn 1 — 1 snimek TTL z RAW bufferu ML (fullsize_buffers[1]) do slotu 0, start podle lvfix (A behem RD / B po RD) */
-            void* c1_out = slots[0].ptr + VIDF_HDR_SIZE;
-            struct memSuite * c1_suite = CreateMemorySuite(c1_out, max_frame_size, 0);
-            if (c1_suite)
-            {
-                mlvl_c1[7] = (uint32_t)lvfix_c1_sync(200);
-                mlvl_c1[5] = MEM(0xC0F05024);
-                uint32_t c1_t0 = (uint32_t)get_us_clock();
-                int c1_sz = lossless_compress_raw_rectangle(
-                    c1_suite, fullsize_buffers[1],
-                    raw_info.width, (skip_x + 7) & ~7, skip_y & ~1,
-                    res_x, res_y
-                );
-                uint32_t c1_t1 = (uint32_t)get_us_clock();
-                mlvl_c1[6] = MEM(0xC0F05024);
-                DeleteMemorySuite(c1_suite);
-                mlvl_c1[2] = c1_t1 - c1_t0; mlvl_c1[3] = c1_sz > 0 ? (uint32_t)c1_sz : 0; if (c1_sz < 0) mlvl_c1[4]++;
-                mlvl_c1[8] = c1_t0; mlvl_c1[9] = c1_t1; mlvl_c1[1]++;
-            }
-            slots[0].status = SLOT_FULL;
             continue;
         }
 
