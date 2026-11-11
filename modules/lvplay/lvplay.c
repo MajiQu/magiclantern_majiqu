@@ -2559,7 +2559,7 @@ static int pl_mem_once(void)
 {
     if (!pv_off) { uint8_t *b = malloc(PV_N * 13u); if (b) { pv_off = (uint32_t *)b; pv_sz = pv_off + PV_N; pv_fr = pv_sz + PV_N; pv_fi = (uint8_t *)(pv_fr + PV_N); } }
     if (!au_off) { uint8_t *b = malloc(AU_N * 5u); if (b) { au_off = (uint32_t *)b; au_fi = (uint8_t *)(au_off + AU_N); au_idx_reset(); } }   /* AU1: 20 kB */
-    if (!pl_log) { pl_log = malloc(PL_LOG_SZ); pl_client.log = pl_log; }
+    if (!pl_log && PL_DBGKIT) { pl_log = malloc(PL_LOG_SZ); pl_client.log = pl_log; }   /* UK6: souhrn jen s debug kitem; bez nej SP (i lvfix SP pres client.log) nic nedela */
     return pv_off != 0;
 }
 static void pl_task(void *unused)
@@ -2570,7 +2570,8 @@ static void pl_task(void *unused)
     gal_ms = gal_t_clear = gal_t_load = gal_t_blit = gal_t_gen = 0; gal_dma_n = 0;   /* GL12: za sezeni (dřív z minuleho — P06 ukazal casy P05) */
     pl_gm_grab = pl_gm_got = pl_gm_ch = pl_gm_lostn = pl_gm_lostms = pl_gm_lt = 0; pl_gm_last = (uint32_t)PL_GUIMODE; pl_ex_s0 = lens_info.raw_shutter; pl_ex_a0 = lens_info.raw_aperture;   /* GL12 */
     ser_sn = 0;
-    {   uint32_t sz; int i; char fn[32];
+    if (PL_DBGKIT) {   /* UK6: cislo souhrnu P%02dSUM jen pro log kitu */
+        uint32_t sz; int i; char fn[32];
         for (i = 0; i < 99; i++) { snprintf(fn, sizeof(fn), "ML/LOGS/P%02dSUM.TXT", i); if (FIO_GetFileSize(fn, &sz) != 0) break; }
         ser_idx = i; }
     lf->session(1); pl_msg[0] = 0; pl_msg_t = 0;   /* lvfix: HW cesta pro sezeni, logy HW cesty do tohoto souhrnu */
@@ -2784,7 +2785,7 @@ static int pl_ready(void)   /* PL1b: jako ser_ok_lv + pset_armed + init_gate, al
 }
 static void pl_wlog(const char *t)   /* PL1d: kratky denik cekani (ML/LOGS/PLWAIT.TXT, append) */
 {
-    if (!lf || pl_shut || pl_pwr_ev || !lf->fio_ok()) return;   /* OV1: pravidlo 2 — zapis jen pres fio_ok, po vypinaci nic (driv prime FIO bez kontroly) */
+    if (!PL_DBGKIT || !lf || pl_shut || pl_pwr_ev || !lf->fio_ok()) return;   /* OV1: pravidlo 2 — zapis jen pres fio_ok, po vypinaci nic; UK6: bez kitu hned zpet */
     FILE *f = FIO_CreateFileOrAppend("ML/LOGS/PLWAIT.TXT"); if (!f) return;
     char b[256]; int n = snprintf(b, sizeof(b), "t=%d %s\n", (int)get_ms_clock(), t); if (n > (int)sizeof(b) - 1) { n = (int)sizeof(b) - 1; b[n - 1] = '\n'; }   /* FX565 [M]: 128 B uriznul radek PH3 i s koncem radku */
     FIO_WriteFile(f, b, n); FIO_CloseFile(f);
@@ -2795,7 +2796,7 @@ static void pl_wlog(const char *t)   /* PL1d: kratky denik cekani (ML/LOGS/PLWAI
  * H1 (stara I-cache EEKO) ⇒ mixer s kde 1 110C0 6 / 11934 2ff047f / konfig 7 a kodem v DRAM spravnym; H2 (RAW VYP uvnitr 1x3) ⇒ kde 1 0x15, kde 2 6. */
 static void fxc_log(int kde)
 {
-    if (pl_shut || pl_pwr_ev) return;
+    if (!PL_DBGKIT || pl_shut || pl_pwr_ev) return;   /* UK6: sonda jen s debug kitem (vystup jde jen do PLWAIT) */
     char t[200]; snprintf(t, sizeof(t), "FXC1 kde %d | 110C0 %x 11934 %x | 11590 %x 112C8 %x 11308 %x | kod %x %x | konfig %x spust %x mi %x | 6804 %x", kde,
         (unsigned)shamem_read(0xC0F110C0u), (unsigned)shamem_read(0xC0F11934u), (unsigned)shamem_read(0xC0F11590u), (unsigned)shamem_read(0xC0F112C8u), (unsigned)shamem_read(0xC0F11308u),
         (unsigned)MEM(0x41E176B8u), (unsigned)MEM(0x41E18B08u), (unsigned)MEM(0x41E80564u), (unsigned)MEM(0x41E80568u), (unsigned)((MEM(0x41E8054Cu) << 16) | (MEM(0x41E80550u) & 0xFFFFu)),
@@ -3803,7 +3804,7 @@ static unsigned int lvplay_init(void)
     if (!is_camera("5D3", "1.2.3")) { printf("lvplay: only for 5D3 1.2.3 => disabled\n"); return 1; }   /* U0: dekoder / LV rezimy jen pro 5D3 1.2.3 */
     lf =&lvfix_get_api ? lvfix_get_api(LVFIX_API_VER) : 0;
     if (lf) { ps = lf->ps; lf->set_client(&pl_client); }
-    else printf("lvplay: lvfix chybi (nebo jina verze API) => prehravac neaktivni\n");
+    else printf("lvplay: lvfix missing (or other API version) => player inactive\n");
     menu_add("Debug", lvplay_menu, COUNT(lvplay_menu));   /* MNU2: z Movie, jen s debug kitem */
     {   /* PK1/FX360: 1 radek initu do BOOTFIX pri startu (lvfix pripojen, cas initu = osa startu); A/B prepinace PK1 odstraneny 07.11. */
         FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
