@@ -47,6 +47,7 @@ enum {   /* udalosti hooks.ev (v2) */
     LVFIX_EV_BOOTEND = 0x20,   /* C3: konec uvodu — BOOTFIX CL6 / KIB / KONFIG / BE (bs_end) */
     LVFIX_EV_OSD, LVFIX_EV_CON, LVFIX_EV_PLY, LVFIX_EV_E2DUMP, LVFIX_EV_E7V, LVFIX_EV_E2W, LVFIX_EV_DG1,   /* On-screen stats, CON1, PLAY1, E2/PLAY7 dumpy, DG1 */
     LVFIX_EV_HDLOG, LVFIX_EV_P25, LVFIX_EV_C13X, LVFIX_EV_TSR, LVFIX_EV_GD1, LVFIX_EV_KIBOV,             /* CL3/FX40, P25, 13X, TS1, GD1, KIB FC0/HG1/KEY1 */
+    LVFIX_EV_M0,                                                                                       /* M0 zaznamnik rezimu (m0_tick) */
     LVFIX_EV_F_REC = 0x100,
 };
 struct lvfix_dst;   /* lvfix_dst.h (generovano) */

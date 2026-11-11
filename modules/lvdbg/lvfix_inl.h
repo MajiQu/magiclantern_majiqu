@@ -37,3 +37,8 @@ static inline void hw_w(uint32_t a, uint32_t v)
     }
     jr_full++;
 }
+static inline uint32_t x5_ph(void) { return (&crop_x5_phase) ? (uint32_t)crop_x5_phase : 0u; }
+static inline int init_gate(void)
+{
+    return lv && IS13V((uint32_t)shamem_read(0xC0F06804u));
+}

@@ -1893,9 +1893,6 @@ static void a1o_ev(uint32_t k, uint32_t spec)   /* z haku (i ISR): ~10 cteni + g
     else if (k <= 3u && a1w_act) { a1w_ev(0xA1000000u | k); if (k == 3u) a1w_act = 0; }   /* SSLT stop / latch / SSLT start; konec OKNA = SSLT start */
 }
 void display_on(void);   /* ML (deklarovano az nize u FX59) */
-static char m0_sfx[4] = "";
-static int m0_nseen;
-static uint32_t m0_cur;
 static volatile uint32_t x5q_ctx = 0;        /* ctx evfReadOutDone — adresa se meni beh od behu (X5TSUM 0x6A2B1C..0x6A2EB8) ⇒ zachycen v Z1 */
 typedef struct { uint32_t n, ms, al, c3c, run13, run14, st13, st14, o13, o14, lf, l13, l14, f[4], p13[4], c13[4], p14[4], c14[4]; } x5q_t;
 static uint32_t x5r_ptr(uint32_t s)   /* *(*(s+8)+0x14) s kontrolou ukazatele (RAM nebo ROM) */

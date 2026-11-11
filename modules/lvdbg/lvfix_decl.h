@@ -501,11 +501,6 @@ typedef struct { uint32_t t; uint16_t om, mean; uint8_t o26, late, pyr, k1, k3, 
 #define CR86_GM() (*(volatile int *)0x26574)   /* 5D3 consts.h CURRENT_GUI_MODE (= lvplay PL_GUIMODE, GL12 [M] 86 po cele sezeni) */
 extern uint32_t LCD_Palette[];
 #define M0_ON 1
-typedef struct { uint32_t a; uint8_t mem; const char *nm; } m0_reg_t;
-#define M0_NR (sizeof(m0_regs) / sizeof(m0_regs[0]))
-typedef struct { uint32_t r6804; const char *nm; uint32_t p[24][2]; } m0_pred_t;
-#define M0_NP (sizeof(m0_pred) / sizeof(m0_pred[0]))
-#define M0_SEEN 24
 #define X5_SED_N 32
 #define X5TA_TAB (0x41E4C284u + 5u * 0x38u)
 #define X5T_N 6
@@ -517,7 +512,6 @@ typedef struct { uint16_t set, w, h, hn, hd, vn, vd, W, H, x, y; } x5h_t;
 typedef struct { x5h_t g; uint16_t p, q, rows, y0, ch, la, lb, out; } x5z_t;
 #define X5Z_N ((int)(sizeof(x5z_tab) / sizeof(x5z_tab[0])))
 extern int __attribute__((weak)) crop_mood_play_now(void);
-#define HFRR_K1 0xFF93FAA0u   /* ROM slot k1 (x1 1080p), tools/emu ROM_SLOTS */
 #define X0_NR 4u
 #define X0_NB 68u
 #define X0_NV 64u

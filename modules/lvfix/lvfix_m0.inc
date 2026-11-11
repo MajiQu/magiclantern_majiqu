@@ -8,119 +8,9 @@
  * nechat LV bezet ~5 s. Vysledek: memory research_2026_10_06_nahled_binningy/R9..R11 + project_PRIPRAVA_dalsi_nahledy_2026_10_06. */
 #define M0_ON 1
 
-/* registr: S = stin engio (shamem_read), M = zivy MEM (EDMAC / RAM) */
-typedef struct { uint32_t a; uint8_t mem; const char *nm; } m0_reg_t;
-static const m0_reg_t m0_regs[] = {
-    { 0xC0F06800u, 0, "6800 readout start" }, { 0xC0F06804u, 0, "6804 readout" }, { 0xC0F06008u, 0, "6008 timer A" },
-    { 0xC0F06014u, 0, "6014 timer B" }, { 0xC0F0713Cu, 0, "713C HEAD3" }, { 0xC0F07150u, 0, "7150 HEAD4" },
-    { 0xC0F08184u, 0, "08184 prepro V-1" }, { 0xC0F08548u, 0, "08548 RSHD" }, { 0xC0F08180u, 0, "08180 (720p bit)" },
-    { 0xC0F37014u, 0, "37014 (720p 0x22)" }, { 0xC0F37A70u, 0, "37A70 PSET" }, { 0xC0F37B8Cu, 0, "37B8C PSET" },
-    { 0xC0F37AD0u, 0, "37AD0 PSET" }, { 0xC0F2E02Cu, 0, "2E02C PSET" }, { 0xC0F08B64u, 0, "08B64 PSET" },
-    { 0xC0F080B0u, 0, "080B0 PSET" }, { 0xC0F08B6Cu, 0, "08B6C 08184-7" }, { 0xC0F2E03Cu, 0, "2E03C 08184-8" },
-    { 0xC0F38024u, 0, "38024 develop in" }, { 0xC0F383D4u, 0, "383D4 okno x0y0" }, { 0xC0F383DCu, 0, "383DC okno x1y1" },
-    { 0xC0F38070u, 0, "38070 DSET" }, { 0xC0F38080u, 0, "38080 DSET" }, { 0xC0F38094u, 0, "38094 DSET" },
-    { 0xC0F42014u, 0, "42014 DSET" }, { 0xC0F4204Cu, 0, "4204C DSET" }, { 0xC0F11394u, 0, "11394 EEKO size" },
-    { 0xC0F1A00Cu, 0, "1A00C develop" }, { 0xC0F1155Cu, 0, "1155C LESRSZ i1 in" }, { 0xC0F11548u, 0, "11548 LESRSZ i1 V" },
-    { 0xC0F11508u, 0, "11508 LESRSZ i1 H" }, { 0xC0F1150Cu, 0, "1150C i1 H n|d" }, { 0xC0F11510u, 0, "11510 i1 H p|k" },
-    { 0xC0F11514u, 0, "11514 i1 H" }, { 0xC0F11518u, 0, "11518 i1 H out-1" }, { 0xC0F1151Cu, 0, "1151C i1 H in" }, { 0xC0F1154Cu, 0, "1154C i1 V n|d" },
-    { 0xC0F11558u, 0, "11558 i1 V out-1" }, { 0x41E81A80u, 1, "EEKO slot idx (81A80)" }, { 0x41E4C284u + 5u * 0x38u, 1, "EEKO tab5 [0] H n" },
-    { 0x41E4C284u + 5u * 0x38u + 4u, 1, "EEKO tab5 [1] H d" }, { 0x41E4C284u + 5u * 0x38u + 8u, 1, "EEKO tab5 [2] V n" }, { 0xC0F11AC8u, 0, "11AC8 LESRSZ i2 V" }, { 0xC0F11ACCu, 0, "11ACC LESRSZ i2 V ratio" },
-    { 0xC0F11B88u, 0, "11B88 LESRSZ i4" }, { 0xC0F04210u, 0, "04210 YUV ch02" }, { 0xC0F04A10u, 0, "04A10 hdsz ch0A" },
-    { 0xC0F04410u, 1, "04410 ch4 RAW yb|xb" }, { 0xC0F26808u, 1, "26808 Hiv adresa" }, { 0xC0F26810u, 1, "26810 Hiv yb|xb" },
-    { 0xC0F04A08u, 1, "04A08 develop ptr" }, { 0xC0F26308u, 1, "26308 ch13 ptr" },
-    { 0x000567C8u + 0x14u, 1, "SSLT S+0x14 W" }, { 0x000567C8u + 0x1Cu, 1, "SSLT S+0x1C H" },
-    { 0x000567C8u + 0x28u, 1, "SSLT S+0x28 x0" }, { 0x000567C8u + 0x2Cu, 1, "SSLT S+0x2C y0" },
-    { 0x00056910u + 0x24u, 1, "mcfg +0x24" }, { 0x00056910u + 0x40u, 1, "mcfg +0x40" },
-    { 0x000329F8u, 1, "Hiv struct yb (0x329F8)" }, { 0x0002D324u + 0x18u, 1, "2D324+18 vystup" },
-    { 0x0002D324u + 0x24u, 1, "2D324+24 p1" }, { 0x0002D324u + 0x28u, 1, "2D324+28 p2" },
-    /* FX4 T0 (#16, plan project_PLAN_169): LCD orez Canonu (x5/x10) — predikce x10: 11930 0x00C00120, 11934 0x02400361, 110C0 0x15; x1: 110C0 6 */
-    { 0xC0F110C0u, 0, "110C0 LCD zdroj" }, { 0xC0F110D8u, 0, "110D8 vyber zdroje" }, { 0xC0F11928u, 0, "11928 orez" },
-    { 0xC0F1192Cu, 0, "1192C orez" }, { 0xC0F11930u, 0, "11930 orez x0y0" }, { 0xC0F11934u, 0, "11934 orez x1y1" },
-    { 0xC0F11938u, 0, "11938 orez" }, { 0xC0F1193Cu, 0, "1193C orez" }, { 0xC0F11940u, 0, "11940 orez" }, { 0xC0F11944u, 0, "11944 orez" },
-    /* X5T0 (11.10.): sirkove zavisle vystupy SSLT (W_SET §2, predikce nativ 299/298/300) */
-    { 0xC0F38078u, 0, "38078 SSLT W" }, { 0xC0F3807Cu, 0, "3807C SSLT W" }, { 0xC0F38084u, 0, "38084 SSLT W" },
-    { 0xC0F380A0u, 0, "380A0 SSLT W" }, { 0xC0F380A4u, 0, "380A4 SSLT W" },
-    /* X5T1c: pyramida L0 (FUN_0068ff40: 3846C = pitch S+0xCC & 0x7FFF0) + 38434/38444 */
-    { 0xC0F38434u, 0, "38434 pyr" }, { 0xC0F38444u, 0, "38444 pyr" }, { 0xC0F38448u, 0, "38448 pyr L0" }, { 0xC0F3844Cu, 0, "3844C pyr L0" },
-    { 0xC0F38450u, 0, "38450 pyr L0" }, { 0xC0F38454u, 0, "38454 pyr L0" }, { 0xC0F38458u, 0, "38458 pyr L0" }, { 0xC0F3845Cu, 0, "3845C pyr L0" },
-    { 0xC0F38460u, 0, "38460 pyr L0" }, { 0xC0F38464u, 0, "38464 pyr L0" }, { 0xC0F38468u, 0, "38468 pyr L0" }, { 0xC0F3846Cu, 0, "3846C pyr L0 pitch" },
-    { 0xC0F38470u, 0, "38470 pyr L0" }, { 0xC0F38474u, 0, "38474 pyr L0" }, { 0xC0F38478u, 0, "38478 pyr L0" }, { 0xC0F3847Cu, 0, "3847C pyr L0" },
-    /* X5T3 (LCD_WIDTH_PATH.md): LCD decim/frakce + EEKO ctx 0x01E8053C */
-    { 0xC0F11184u, 0, "11184 H decim" }, { 0xC0F11188u, 0, "11188 H decim" }, { 0xC0F11588u, 0, "11588 V decim" }, { 0xC0F11590u, 0, "11590 V decim" },
-    { 0xC0F112C8u, 0, "112C8 H frakce" }, { 0xC0F11308u, 0, "11308 V frakce" }, { 0xC0F11314u, 0, "11314 V frakce" },
-    { 0x01E8053Cu + 0x0Cu, 1, "EEKO ctx +0C" }, { 0x01E8053Cu + 0x10u, 1, "EEKO ctx +10" }, { 0x01E8053Cu + 0x14u, 1, "EEKO ctx +14" },
-    { 0x01E8053Cu + 0x18u, 1, "EEKO ctx +18" }, { 0x01E8053Cu + 0x1Cu, 1, "EEKO ctx +1C" }, { 0x01E8053Cu + 0x20u, 1, "EEKO ctx +20" },
-    { 0x01E8053Cu + 0x28u, 1, "EEKO ctx +28" }, { 0x01E8053Cu + 0x2Cu, 1, "EEKO ctx +2C" }, { 0x01E8053Cu + 0x90u, 1, "EEKO ctx +90" },
-    /* X5T5: Bilaluv blok (Crop-mood-eosm-filmgate crop_rec ř. 2862–2892): Black_Bar + geometrie 3B/3A (Ph) a 389xx (Ph/4) — stin */
-    { 0xC0F3B038u, 0, "3B038 Black_Bar" }, { 0xC0F3B088u, 0, "3B088 Black_Bar" }, { 0xC0F3B054u, 0, "3B054 (Pv+6,Ph+7)" },
-    { 0xC0F3B070u, 0, "3B070 (Pv+6,Ph+57)" }, { 0xC0F3B074u, 0, "3B074 (Pv,Ph+57)" }, { 0xC0F3B0D8u, 0, "3B0D8" }, { 0xC0F3B0DCu, 0, "3B0DC (Pv,Ph+4F)" },
-    { 0xC0F3A04Cu, 0, "3A04C (Pv+6,Ph/4+5)" }, { 0xC0F3A0A0u, 0, "3A0A0 (Pv+A,Ph+B)" }, { 0xC0F3A0B0u, 0, "3A0B0 (Pv+A,Ph+8)" },
-    /* X5L1c (NOC_L1_SYNTEZA §6): ctecka urovne 0 — orez (pad − okraj 14) >> 1 (3279 0x00020002, 3285 0x7FFD7FFD, 3287 0), radek, sirka, roztec */
-    { 0xC0F3AC04u, 0, "3AC04 L0A orez" }, { 0xC0F3AC38u, 0, "3AC38 L0B orez" }, { 0xC0F3ABE0u, 0, "3ABE0 L0 radek" }, { 0xC0F3ABFCu, 0, "3ABFC L0 sirka" },
-    { 0xC0F3ABECu, 0, "3ABEC L0 roztec" },
-    /* X5L1d (research_2026_10_12_L1_uroven/SYNTEZA §2): tabulky develop od ARM kazdy job (FF34310C) — predikce ze statickych ROM tabulek, stejne 3279 i 3287 */
-    { 0xC0F2C044u, 0, "2C044 0x31C b20/16" }, { 0xC0F2C058u, 0, "2C058 Postpro" }, { 0xC0F2C05Cu, 0, "2C05C Postpro" }, { 0xC0F2C060u, 0, "2C060 Postpro" },
-    { 0xC0F2C064u, 0, "2C064 Postpro" }, { 0xC0F2C068u, 0, "2C068 Postpro" }, { 0xC0F2C06Cu, 0, "2C06C Postpro" }, { 0xC0F2C070u, 0, "2C070 Postpro" },
-    { 0xC0F2C074u, 0, "2C074 Postpro" }, { 0xC0F2C078u, 0, "2C078 Postpro" }, { 0xC0F2C07Cu, 0, "2C07C Postpro" }, { 0xC0F2C080u, 0, "2C080 Postpro" },
-    { 0xC0F2C084u, 0, "2C084 Postpro" }, { 0xC0F2C088u, 0, "2C088 Postpro" }, { 0xC0F2C08Cu, 0, "2C08C Postpro" }, { 0xC0F2C090u, 0, "2C090 Postpro" },
-    { 0xC0F2C094u, 0, "2C094 Postpro" }, { 0xC0F2C098u, 0, "2C098 Postpro" }, { 0xC0F2C09Cu, 0, "2C09C Postpro" }, { 0xC0F2C0A0u, 0, "2C0A0 Postpro" },
-    { 0xC0F2C0A4u, 0, "2C0A4 Postpro" }, { 0xC0F2C0A8u, 0, "2C0A8 Postpro" }, { 0xC0F2C0ACu, 0, "2C0AC Postpro" },
-    { 0xC0F20000u, 0, "20000 Lotus LUT" }, { 0xC0F20004u, 0, "20004 Lotus LUT" }, { 0xC0F20008u, 0, "20008 Lotus LUT" }, { 0xC0F2000Cu, 0, "2000C Lotus LUT" },
-    { 0xC0F3D020u, 0, "3D020 0x318" }, { 0xC0F3D024u, 0, "3D024 0x318" }, { 0xC0F3D028u, 0, "3D028 0x318" }, { 0xC0F3D02Cu, 0, "3D02C 0x318" },
-    { 0xC0F38934u, 0, "38934" }, { 0xC0F38960u, 0, "38960" }, { 0xC0F389A4u, 0, "389A4" }, { 0xC0F389B4u, 0, "389B4" },
-    { 0xC0F389D4u, 0, "389D4" }, { 0xC0F389E4u, 0, "389E4" }, { 0xC0F389ECu, 0, "389EC" },
-};
-#define M0_NR (sizeof(m0_regs) / sizeof(m0_regs[0]))
 
-/* predikce: { 6804, nazev, { {reg, hodnota} ..., {0,0} } } — hodnota 0x0 = neznama (jen zapsat) */
-typedef struct { uint32_t r6804; const char *nm; uint32_t p[24][2]; } m0_pred_t;
-static const m0_pred_t m0_pred[] = {
-    { 0x0962011Bu, "1x3 2.46 24p (FIRE; ref.)", { { 0xC0F08184u, 0x905u }, { 0xC0F0713Cu, 0x930u }, { 0xC0F07150u, 2311u }, { 0x000567E4u, 2272u } /* FIRE stin SSLT ⇒ ziva kopie [O] */, { 0, 0 } } },
-    { 0x093A011Bu, "1x3 16:9/2.39 24p (FIRE)", { { 0xC0F0713Cu, 0x930u }, { 0xC0F07150u, 2311u }, { 0, 0 } } },
-    { 0x0528011Bu, "nativ 1080p (ref.)", { { 0xC0F08184u, 0x525u }, { 0xC0F38024u, 0x05250207u }, { 0xC0F383DCu, 0x05250207u },
-      { 0xC0F11394u, 0x04F9076Fu }, { 0xC0F1A00Cu, 0x04F9076Fu }, { 0xC0F07150u, 0x527u }, { 0x000567E4u, 1280u }, { 0, 0 } } },
-    /* R9: 25p — FIRE nema (init_gate 0) ⇒ ocekavan nativ downstream (pozor: ctl_apply muze menit te2) */
-    { 0x08F8011Bu, "1x3 2.46 25p (R9)", { { 0xC0F06014u, 0x9BDu }, { 0xC0F06008u, 0x01800180u }, { 0xC0F0713Cu, 0x8F8u }, { 0xC0F07150u, 0x527u },
-      { 0xC0F08184u, 0x525u }, { 0xC0F38024u, 0x05250207u }, { 0xC0F383DCu, 0x05250207u }, { 0xC0F11394u, 0x04F9076Fu }, { 0xC0F1A00Cu, 0x04F9076Fu }, { 0, 0 } } },
-    { 0x08D6011Bu, "1x3 pomer 25p (R9)", { { 0xC0F06014u, 0x9BDu }, { 0xC0F06008u, 0x01800180u }, { 0xC0F0713Cu, 0x8D6u }, { 0xC0F07150u, 0x527u },
-      { 0xC0F08184u, 0x525u }, { 0xC0F11394u, 0x04F9076Fu }, { 0xC0F1A00Cu, 0x04F9076Fu }, { 0, 0 } } },
-    /* R10: 720p — nativ a 3x3 presety (downstream = nativ 720p) */
-    { 0x02B6011Bu, "nativ 720p (R10 ref.)", { { 0xC0F08184u, 0x2B3u }, { 0xC0F1A00Cu, 0x0281076Fu }, { 0xC0F11394u, 0x027F076Fu }, { 0xC0F1155Cu, 0x028104FFu },
-      { 0xC0F11ACCu, 0x00030004u }, { 0xC0F38024u, 0x02B30207u }, { 0xC0F383D4u, 0x001D0020u }, { 0xC0F383DCu, 0x02B40207u },
-      { 0xC0F0713Cu, 0x2B4u }, { 0xC0F07150u, 0x26Du }, { 0x000567E4u, 656u }, { 0xC0F04210u, 0x018A06F0u }, { 0, 0 } } },
-#define M0_720 { 0xC0F08184u, 0x2B3u }, { 0xC0F1A00Cu, 0x0281076Fu }, { 0xC0F11394u, 0x027F076Fu }, { 0xC0F11ACCu, 0x00030004u }, { 0xC0F38024u, 0x02B30207u }, { 0x000567E4u, 656u }
-    { 0x0343011Bu, "3x3 60p (R10)", { { 0xC0F06014u, 0x3E8u }, { 0xC0F0713Cu, 0x32Bu }, { 0xC0F07150u, 0x2E5u }, { 0xC0F04410u, 0x03400E38u }, M0_720, { 0, 0 } } },
-    { 0x03DE011Bu, "3x3 50p (R10)", { { 0xC0F06014u, 0x4AFu }, { 0xC0F0713Cu, 0x3DEu }, { 0xC0F07150u, 0x3D2u }, { 0xC0F04410u, 0x03DB0E38u }, M0_720, { 0, 0 } } },
-    { 0x0438011Bu, "3x3 48p (R10)", { { 0xC0F06014u, 0x4E1u }, { 0xC0F0713Cu, 0x421u }, { 0xC0F07150u, 0x3DBu }, { 0xC0F04410u, 0x04350E38u }, M0_720, { 0, 0 } } },
-    { 0x0456011Bu, "3x3 45p (R10)", { { 0xC0F06014u, 0x531u }, { 0xC0F0713Cu, 0x440u }, { 0xC0F07150u, 0x3CFu }, { 0xC0F04410u, 0x04530E38u }, M0_720, { 0, 0 } } },
-    /* OG0 (29.10., memory research_2026_10_29_open_gate/SYNTEZA.md): open gate = crop_rec Full-res LV, anam. fullres — downstream = nativ 1080p (crop_rec ho nemeni) [K];
-     * 713C/7150 = Canon nativ (0x55E/0x527 [M M0 r1c]) + YRES_DELTA 2612 (fullres; reg_override_HEAD34); anam. jen 713C 0xEEE (reg_override_bits HEAD4 nesaha);
-     * 04410 (ch4 yb|xb) M0 cte MEM ⇒ vzdy 0 [M] ⇒ tady ne; predikce 0x0F592894 / 0x0EEB0E38 hlasi OG0 (shamem, jako jadro edmac_get_length) */
-    { 0x0F5C02FEu, "open gate Full-res LV (OG0)", { { 0xC0F06800u, 0x00010018u }, { 0xC0F06008u, 0x03170317u }, { 0xC0F06014u, 0xFFEu }, { 0xC0F0713Cu, 0xF92u },
-      { 0xC0F07150u, 0xF5Bu }, { 0xC0F38024u, 0x05250207u }, { 0xC0F1A00Cu, 0x04F9076Fu }, { 0xC0F11394u, 0x04F9076Fu }, { 0, 0 } } },
-    { 0x0EEE011Bu, "anamorphic fullres 1x3 (OG0)", { { 0xC0F06800u, 0x00010017u }, { 0xC0F06008u, 0x01800180u }, { 0xC0F06014u, 0x103Au }, { 0xC0F0713Cu, 0xEEEu },
-      { 0xC0F07150u, 0x527u }, { 0xC0F38024u, 0x05250207u }, { 0xC0F1A00Cu, 0x04F9076Fu }, { 0xC0F11394u, 0x04F9076Fu }, { 0, 0 } } },
-    /* R11: x5 — nativ, 3.3K, 3.5K CENTER_Z (downstream = nativ x5) */
-#define M0_X5 { 0xC0F08184u, 0x563u }, { 0xC0F37A70u, 0x056303A7u }, { 0xC0F08548u, 0x05630E9Cu }, { 0xC0F26810u, 0x05630008u }, { 0xC0F1A00Cu, 0x02FF047Fu }, \
-              { 0xC0F11394u, 0x02FF047Fu }, { 0xC0F1155Cu, 0x02FF047Fu }, { 0xC0F11ACCu, 0x0020002Du }, { 0xC0F38070u, 0x0317012Au }, { 0xC0F42014u, 0x0317012Au }, \
-              { 0xC0F4204Cu, 0x0316012Au }, { 0xC0F04A10u, 0x03000900u }, { 0xC0F07150u, 0x538u }, { 0x000567E4u, 784u }, { 0x00056934u, 792u }, { 0x000329F8u, 0x563u }
-    { 0x056601EBu, "nativ x5 (R11 ref.)", { M0_X5, { 0xC0F383D4u, 0x02080261u }, { 0, 0 } } },
-    { 0x076A01C3u, "3.3K x5 (R11)", { M0_X5, { 0xC0F0713Cu, 0x76Au }, { 0xC0F06014u, 0x848u }, { 0xC0F06008u, 0x01D701D7u }, { 0xC0F38024u, 0x05630357u },
-      { 0xC0F383D4u, 0x822A8129u }, { 0xC0F383DCu, 0x85428254u } /* X5C1 */, { 0xC0F04410u, 0x07671768u }, { 0, 0 } } },
-    { 0x070001EBu, "3.5K x5 CENTER_Z (R11)", { M0_X5, { 0xC0F0713Cu, 0x700u }, { 0xC0F04410u, 0x06FD1998u }, { 0, 0 } } },
-    /* X0 (29.10.): sirsi / vyssi CENTER_Z (crop_rec czw_tab) — downstream nativ x5 (okno 299 × 792), IN-A = sirka cteni, ch4 yb = hi − 3, xb = W·14/8 */
-    { 0x0683020Bu, "X0 UHD x5 (W 4000)", { M0_X5, { 0xC0F0713Cu, 0x683u }, { 0xC0F06008u, 0x02220222u }, { 0xC0F06014u, 0x725u }, { 0xC0F38024u, 0x056303E7u },
-      { 0xC0F383D4u, 0x81D28170u }, { 0xC0F383DCu, 0x84EA829Bu }, { 0xC0F04410u, 0x06801B58u }, { 0, 0 } } },
-    { 0x0624022Bu, "X0 4K x5 (W 4256)", { M0_X5, { 0xC0F0713Cu, 0x624u }, { 0xC0F06008u, 0x02400240u }, { 0xC0F06014u, 0x6C6u }, { 0xC0F38024u, 0x05630427u },
-      { 0xC0F383D4u, 0x81A28190u }, { 0xC0F383DCu, 0x84BA82BBu }, { 0xC0F04410u, 0x06211D18u }, { 0, 0 } } },
-    { 0x07BE01ABu, "X0 3K vys. x5 (W 3232)", { M0_X5, { 0xC0F0713Cu, 0x7BEu }, { 0xC0F06008u, 0x01BF01BFu }, { 0xC0F06014u, 0x8B9u }, { 0xC0F38024u, 0x05630327u },
-      { 0xC0F383D4u, 0x82208110u }, { 0xC0F383DCu, 0x8538823Bu }, { 0xC0F04410u, 0x07BB1618u }, { 0, 0 } } },
-};
-#define M0_NP (sizeof(m0_pred) / sizeof(m0_pred[0]))
 
-#define M0_SEEN 24
-static uint32_t m0_seen[M0_SEEN]; static int m0_nseen = 0;
-static uint32_t m0_cur = 0, m0_since = 0;
+ 
 /* ═══ X5T0 (11.10.2026) — PASIVNI zaznam pro 3.3K PLNY ZABER (memory research_2026_10_11_x5_sirka/W_SET.md §4) ═══════════════════
  * Pred sirsim developem (W 1904/2560/3264) zmerit, co W_SET neumi odvodit: zivy blok SSDEV k5 (pole +0x38..+0x18C — adresy bufferu,
  * nebo float konstanty? 0x42440000 = 49.0 = pyramida L4 V, 0x48364000 = 186624 = 432² a +0x184 = 432), vsechna SetEDmac v 3.3K
@@ -249,12 +139,7 @@ static void x5_hist_tick(void)
 }
 /* X5T1c: OUT1 slotu (+0x154, pevne 0x48440000; 1152x768x2 konci 0x485F0000, 1904x768x2 az 0x4870B000) — kdo pouziva pamet ZA nativnim koncem?
  * Hash 16 bloku po 0x11B00 B (= 0x485F0000..0x4870B000), 2 vzorky (pri zapisu M0 a o 1 s driv) ⇒ meni se = nekdo ji pouziva. */
-static uint32_t x5o_h[2][16]; static volatile uint32_t x5o_n = 0;
-static void x5_out1_hash(int k)
-{
-    for (int b = 0; b < 16; b++) { uint32_t h = 2166136261u, a = 0x485F0000u + (uint32_t)b * 0x11B00u; for (uint32_t i = 0; i < 0x11B00u; i += 256u) h = (h ^ MEM(a + i)) * 16777619u; x5o_h[k][b] = h; }
-    x5o_n++;
-}
+ 
 /* X5T2: CERNE PRUHY nad/pod pasem LCD (jako FIRE bars_fill B1521): Canon vystup vystredi, radky mimo nikdo neprepisuje ⇒ zmrzly stary obraz
  * (FX106: „nahore/dole zmrzly artefakt“). 4 display buffery 5D3 (platform consts YUV422_LV_BUFFER_1..4, nezavisle na rezimu).
  * Plan: po aktivaci +0,3 / +1 / +3 s, pak kazde 2 s; po zavreni menu znovu. */
@@ -616,14 +501,7 @@ static void x5t0_sed(uint32_t *regs)   /* sed_hook */
     uint32_t p = regs[2];
     if (p >= 0x1000u && p < 0x20000000u && !(p & 3u)) { x5_sed_p[ch] = p; for (int k = 0; k < 11; k++) x5_sed_w[ch][k] = MEM(p + 4u * (uint32_t)k); }
 }
-/* HFRR (29.10.2026, memory research_2026_10_29_hfrb/IMPLEMENTACE.md): PASIVNI recon pro 3x3 HFR v Canon 1080p (krok 2) — zadny zapis do HW ani RAM Canonu.
- * (a) M0 zaznam 3x3 x1 (6804 0x0528011B, ds 1) ma klic i soubor podle timer B ⇒ 23.976 / 25 / 40 (Frame rate FPS1) kazdy zvlast: M0_0528011B_B<6014>.TXT;
- * (b) slot SSDEV (develop deskriptor 0x1F0) zachyceny pri initu LV ve 3x3 x1 (crop_preset 0 nebo 14) + rozdil proti ROM k1 0xFF93FAA0 =
- *     premisa emulace cmd2 (analysis_hfrb/emu_x1_hfr.py: k1 nativ = M0 bitove, DEV 754–1082 bez assertu). Jen s debug kitem (Mode recorder M0), po vypinaci nic. */
-#define HFRR_K1 0xFF93FAA0u   /* ROM slot k1 (x1 1080p), tools/emu ROM_SLOTS */
 static uint32_t hfrr_ssd[124], hfrr_n = 0, hfrr_t = 0, hfrr_d = 0;
-static inline int hfrr_x1(uint32_t r6) { return r6 == 0x0528011Bu && lv_dispsize == 1 && !x5_act(); }
-static inline int m0_tb(uint32_t r6) { return hfrr_x1(r6) || (lv_dispsize == 1 && !x5_act() && video_mode_resolution == 1); }   /* FX508 R10: i Canon 720p (3x3 45..60p) klic + soubor podle timer B ⇒ polo-nastaveny rezim po bounce = vlastni M0_<6804>_B<6014> */
 static void hfrr_ssd_hook(uint32_t *regs)   /* ssd_hook (init LV) — jen cteni */
 {
     if (!M0_ON || !DBG(DBG_M0) || lvfix_on || lv_dispsize != 1 || x5_act() || !&crop_preset_index || (crop_preset_index != 0 && crop_preset_index != 14)) return;
@@ -632,162 +510,6 @@ static void hfrr_ssd_hook(uint32_t *regs)   /* ssd_hook (init LV) — jen cteni 
     const uint32_t d = h + 8u;
     for (uint32_t k = 0; k < 124u; k++) hfrr_ssd[k] = MEM(d + 4u * k);
     hfrr_d = d; hfrr_n++; hfrr_t = (uint32_t)get_ms_clock();
-}
-static void m0_val(uint32_t a, uint8_t mem, uint32_t *v)
-{
-    *v = (mem || a < 0xC0000000u) ? MEM(a) : (uint32_t)shamem_read(a);
-}
-static void m0_write(uint32_t r6, uint32_t now)
-{
-    const m0_pred_t *pp = 0; for (unsigned i = 0; i < M0_NP; i++) if (m0_pred[i].r6804 == r6) pp = &m0_pred[i];
-    char x5p[8] = ""; if (x5_act() >= 3270u) snprintf(x5p, sizeof(x5p), "P%d", (int)x5_ph());   /* X5T9: kazda faze dlazdic vlastni zaznam */
-    char fn[48]; if (x5_act()) snprintf(fn, sizeof(fn), "ML/LOGS/M0_%08X_W%d%s%s%s%s.TXT", (unsigned)r6, (int)x5_act(), x5p, "", m0_sfx, lv_dispsize == 10 ? "_X10" : "");   /* FX171: x10 sady vlastni soubor (klic uz ds mel) */   /* X5L1s: m0_sfx „K1“ = po 2x kosi */   /* X5T1; X5T5 „B“ = Black_Bar */
-    else if (m0_tb(r6)) snprintf(fn, sizeof(fn), "ML/LOGS/M0_%08X_B%X.TXT", (unsigned)r6, (unsigned)(shamem_read(0xC0F06014u) & 0xFFFFu));   /* HFRR: 3x3 x1 podle timer B */
-    else snprintf(fn, sizeof(fn), lv_dispsize == 10 ? "ML/LOGS/M0_%08X_X10.TXT" : "ML/LOGS/M0_%08X.TXT", (unsigned)r6);   /* FX4: x10 = tentyz 6804 jako x5 */
-    FILE *f = fio_create(fn); if (!f) return;
-    static char b[8192]; int m = 0, ok = 0, bad = 0;
-    m += snprintf(b + m, sizeof(b) - m, "M0 %s | 6804 %08x | %s | t=%d ms | ds %d | lvfix_on %d armed %d init_gate %d crop_preset %d\n",
-                  LVFIX_BUILD, (unsigned)r6, pp ? pp->nm : "neznamy rezim (bez predikce)", (int)now, (int)lv_dispsize, (int)lvfix_on, (int)pset_armed, init_gate(),
-                  &crop_preset_index ? crop_preset_index : -1);
-    m += snprintf(b + m, sizeof(b) - m, "registr                    hodnota     predikce\n");
-    for (unsigned k = 0; k < M0_NR; k++) {
-        uint32_t v; m0_val(m0_regs[k].a, m0_regs[k].mem, &v);
-        uint32_t pv = 0; int hp = 0;
-        if (pp) for (int j = 0; pp->p[j][0]; j++) if (pp->p[j][0] == m0_regs[k].a) { pv = pp->p[j][1]; hp = 1; }
-        int eq = hp && v == pv;
-        if (hp) { if (eq) ok++; else bad++; }
-        int nl = snprintf(b + m, sizeof(b) - m, "%s", m0_regs[k].nm); m += nl;   /* DryOS vsnprintf neumi %-26s (06.10.: tiskl „-26s“) */
-        while (nl++ < 26 && m < (int)sizeof(b) - 1) b[m++] = ' ';
-        m += snprintf(b + m, sizeof(b) - m, " %08x    %s%08x %s\n", (unsigned)v, hp ? "" : "--", hp ? (unsigned)pv : 0u, hp ? (eq ? "OK" : "!!") : "");
-        if (m > (int)sizeof(b) - 200) { FIO_WriteFile(f, b, m); m = 0; }
-    }
-    /* predikce mimo seznam (RAM adresy jako 0x567E4 / 0x56934) */
-    if (pp) for (int j = 0; pp->p[j][0]; j++) {
-        int inl = 0; for (unsigned k = 0; k < M0_NR; k++) if (m0_regs[k].a == pp->p[j][0]) inl = 1;
-        if (inl) continue;
-        uint32_t v; m0_val(pp->p[j][0], 0, &v);
-        int eq = v == pp->p[j][1]; if (eq) ok++; else bad++;
-        m += snprintf(b + m, sizeof(b) - m, "%-26x %08x    %08x %s\n", (unsigned)pp->p[j][0], (unsigned)v, (unsigned)pp->p[j][1], eq ? "OK" : "!!");
-    }
-    /* okno histogramu (B1526) */
-    {   uint32_t c = MEM(0x2D30Cu);
-        if (c >= 0x1000u && c < 0x40000000u && !(c & 3u)) m += snprintf(b + m, sizeof(b) - m, "histogram ctx %x: x0 %d y0 %d w %d h %d\n", (unsigned)c,
-            (int)MEM(c + 0xA0u), (int)MEM(c + 0xA4u), (int)MEM(c + 0xA8u), (int)MEM(c + 0xACu)); }
-    /* te2 radky: x1 cd54, 720p d1dc, x5 dbd4 (+0x08..+0x64) */
-    {   static const uint32_t te[3] = { 0x01E4CD54u, 0x01E4D1DCu, 0x01E4DBD4u }; static const char *const tn[3] = { "te2 x1 cd54", "te2 720p d1dc", "te2 x5 dbd4" };
-        for (int t = 0; t < 3; t++) { m += snprintf(b + m, sizeof(b) - m, "%s:", tn[t]); for (uint32_t o = 0x08u; o <= 0x64u; o += 4u) m += snprintf(b + m, sizeof(b) - m, " %x", (unsigned)MEM((te[t] + o) | 0x40000000u)); m += snprintf(b + m, sizeof(b) - m, "\n"); } }   /* R1: necache alias (cachovany mohl ukazat starou kopii ARM) */
-    /* zive kopie SSLT deskriptoru (0x567C8, 0x11C B) a master cfg (0x56910, 0x5C B) — R11 */
-    m += snprintf(b + m, sizeof(b) - m, "SSLT S 567C8:"); for (uint32_t o = 0; o < 0x11Cu; o += 4u) m += snprintf(b + m, sizeof(b) - m, " %x", (unsigned)MEM(0x567C8u + o));
-    m += snprintf(b + m, sizeof(b) - m, "\nmcfg 56910:"); for (uint32_t o = 0; o < 0x5Cu; o += 4u) m += snprintf(b + m, sizeof(b) - m, " %x", (unsigned)MEM(0x56910u + o));
-    m += snprintf(b + m, sizeof(b) - m, "\nSSLT hook (FIRE, jen lvfix_on): n %d", (int)ssl_n);
-    for (uint32_t i = 0; i < ssl_n && i < SSL_N; i++) m += snprintf(b + m, sizeof(b) - m, " [t %d 6804 %x ds %d S %x +1C %d]", (int)ssl_t[i], (unsigned)ssl_68[i], (int)ssl_ds[i], (unsigned)ssl_src[i], (int)ssl_w[i][7]);
-    m += snprintf(b + m, sizeof(b) - m, "\nPREDIKCE: %d OK, %d LISI (!!)\n", ok, bad);
-    if (hfrr_x1(r6)) {   /* HFRR */
-        FIO_WriteFile(f, b, m); m = 0;
-        {   const int ab = &crop_mood_hfr ? crop_mood_hfr(2) : 0, h34 = &crop_mood_hfr ? crop_mood_hfr(3) : 0;
-            m += snprintf(b + m, sizeof(b) - m, "HFRR crop_rec radek Frame rate (0 = nativ): A %d B %d HEAD3 %x HEAD4 %x | cil fps x1000 %d | fps z casovacu %d\n",
-                          ab >> 16, ab & 0xFFFF, h34 >> 16, h34 & 0xFFFF, &crop_mood_hfr ? crop_mood_hfr(0) : -1, fps_get_current_x1000()); }
-        int nd = 0; for (uint32_t k = 0; k < 124u; k++) if (hfrr_ssd[k] != MEM(HFRR_K1 + 4u * k)) nd++;
-        m += snprintf(b + m, sizeof(b) - m, "HFRR x1 SSDEV slot n %d t %d d %x | lisi proti ROM k1 %x: %d slov (+off zivy/ROM):", (int)hfrr_n, (int)hfrr_t, (unsigned)hfrr_d, (unsigned)HFRR_K1, hfrr_n ? nd : -1);
-        if (hfrr_n) for (uint32_t k = 0; k < 124u && m < (int)sizeof(b) - 300; k++) if (hfrr_ssd[k] != MEM(HFRR_K1 + 4u * k))
-            m += snprintf(b + m, sizeof(b) - m, " +%x %x/%x", (unsigned)(4u * k), (unsigned)hfrr_ssd[k], (unsigned)MEM(HFRR_K1 + 4u * k));
-        m += snprintf(b + m, sizeof(b) - m, "\nHFRR slot (+0x000..+0x1EC):");
-        for (uint32_t i = 0; i < 124u; i++) m += snprintf(b + m, sizeof(b) - m, "%s %x", (i & 7u) ? "" : "\n ", (unsigned)hfrr_ssd[i]);
-        m += snprintf(b + m, sizeof(b) - m, "\n");
-    }
-    if (x5t0_on) {   /* X5T0 */
-        FIO_WriteFile(f, b, m); m = 0;
-        m += snprintf(b + m, sizeof(b) - m, "X5T9 AW7 A %d B %d c7 %d tof %d %d wt %d | AWD vystupA L %d R %d vystupB L %d R %d | j0 mimo %d | dt AW7->AWD %d..%d us | ev",
-            (int)x5_w7[0], (int)x5_w7[1], (int)x5_c7, (int)x5_tof[0], (int)x5_tof[1], (int)x5_wt, (int)x5_dq[0][0], (int)x5_dq[0][1], (int)x5_dq[1][0], (int)x5_dq[1][1],
-            (int)x5_j0bad, (int)(x5_dtmin == 0xFFFFFFFFu ? -1 : (int)x5_dtmin), (int)x5_dtmax);
-        m += snprintf(b + m, sizeof(b) - m, " | X5T11 kopie ok %d stara %d timeout %d skip %d fail %d trvani %d..%d (posl %d) us zamek posl %d max %d us fn %d",
-            (int)x5cp_n, (int)x5cp_stale, (int)x5cp_to, (int)x5cp_skip, (int)x5cp_fail, (int)(x5cp_min == 0xFFFFFFFFu ? -1 : (int)x5cp_min), (int)x5cp_max, (int)x5cp_last, (int)x5cp_lk_last, (int)x5cp_lk_max,
-            (&edmac_copy_rectangle_cbr_start && &edmac_memcpy_res_lock) ? 1 : 0);
-        for (uint32_t q = (x5_evn > 32u ? x5_evn - 32u : 0u); q < x5_evn; q++) { uint8_t e = x5_ev[q & 31u];
-            if (e & 0x80u) m += snprintf(b + m, sizeof(b) - m, " W%s%s", (e & 2u) ? "B" : "A", (e & 1u) ? "R" : "L");   /* %c v DryOS snprintf tiskne 1. argument (FX116) */
-            else m += snprintf(b + m, sizeof(b) - m, " D%s%s%s", (e & 4u) ? "B" : "A", (e & 2u) ? "B" : "A", (e & 1u) ? "R" : "L"); }
-        m += snprintf(b + m, sizeof(b) - m, "\n");
-        m += snprintf(b + m, sizeof(b) - m, "X5T13 T-A tab5 %d/%d/%d/%d on %d set %d rest %d bad %d ulozeno %d/%d | X5T14 off1b %d\n"
-            "X5T15 V0b inst %d uninst %d bad %d obj %x mat %x | joby %d done %d prava %d skip %d fail %d visi %d r %d | dtL %d..%d (posl %d) dtR %d..%d (posl %d) us\n"
-            "X5T16 AB sslt %d cteni %d bad %d skip %d | zivy S B-A L0 %x L1 %x | 1-shot %d strazce %d osa %d\n", (int)MEM(X5TA_TAB), (int)MEM(X5TA_TAB + 4u), (int)MEM(X5TA_TAB + 8u), (int)MEM(X5TA_TAB + 12u),
-            (int)x5ta_on, (int)x5ta_set, (int)x5ta_rest, (int)x5ta_bad, (int)x5ta_sv[0], (int)x5ta_sv[1], (int)x5_ssd_off1b,
-            (int)x5d_inst, (int)x5d_uninst, (int)x5d_bad, (unsigned)x5d_obj, (unsigned)(x5d_obj ? MEM(x5d_obj + 0x10u) : 0u), (int)x5d_js, (int)x5d_n, (int)x5d_n2, (int)x5d_skip, (int)x5d_fail, (int)x5d_hang, (int)x5d_r,
-            (int)(x5d_dlmin == 0xFFFFFFFFu ? -1 : (int)x5d_dlmin), (int)x5d_dlmax, (int)x5d_dl, (int)(x5d_drmin == 0xFFFFFFFFu ? -1 : (int)x5d_drmin), (int)x5d_drmax, (int)x5d_dr,
-            (int)x5ab_sl, (int)x5ab_n, (int)x5ab_bad, (int)x5ab_skip, (unsigned)(MEM(0x567C8u + 0xA4u) - MEM(0x567C8u + 0x90u)), (unsigned)(MEM(0x567C8u + 0xA8u) - MEM(0x567C8u + 0x94u)),
-            (int)x5d_shot, (int)x5d_resc, (int)x5d_tl_n);
-        { uint32_t ty, cap, st = x5_stage(&ty), qn = x5_jobq(&cap);   /* X5L1c */
-          m += snprintf(b + m, sizeof(b) - m, "X5L1c slot L1 sub %d live %d rb +40 %x +60 %x +13C %d +150 %d | stav %d (typ %d) fronta %d/%d | joby %d posun %d\n",
-              (int)x5l1_sub, (int)x5l1_live, (unsigned)x5l1_rb[0], (unsigned)x5l1_rb[1], (int)x5l1_rb[2], (int)x5l1_rb[3], (int)st, (int)ty, (int)qn, (int)cap, (int)x5j_all, (int)x5l1_n); }
-        if (x5d_tl_n) {   /* X5T16 osa 1-shot */
-            m += snprintf(b + m, sizeof(b) - m, "X5T16 osa (dt us od 1. udalosti, udalost, hodnota):");
-            for (uint32_t q = 0; q < x5d_tl_n && q < 48u; q++) m += snprintf(b + m, sizeof(b) - m, " %d/%d/%x", (int)(x5d_tl[q][0] - x5d_tl[0][0]), (int)x5d_tl[q][1], (unsigned)x5d_tl[q][2]);
-            m += snprintf(b + m, sizeof(b) - m, "\nX5T16 EEKO 0x41E806F0 pred:"); for (int k = 0; k < 16; k++) m += snprintf(b + m, sizeof(b) - m, " %x", (unsigned)x5d_ek1[k]);
-            m += snprintf(b + m, sizeof(b) - m, "\n  po kicku:"); for (int k = 0; k < 16; k++) m += snprintf(b + m, sizeof(b) - m, " %x", (unsigned)x5d_ek3[k]);
-            m += snprintf(b + m, sizeof(b) - m, "\n  strazce:"); for (int k = 0; k < 16; k++) m += snprintf(b + m, sizeof(b) - m, " %x", (unsigned)x5d_ekw[k]);
-            m += snprintf(b + m, sizeof(b) - m, "\n");
-        }
-        m += snprintf(b + m, sizeof(b) - m, "X5T8b fc %d okno subst %d AW prava %d leva %d faze %d | X5T7 job hak %d n %d prava %d leva %d vraceno %d j0 %x j6 %x h85 %x | X5T5 bb vol %d zapis %d znovu %d pred 38 %x 88 %x | X5T2 bars %d dev_mv %d | X5T1 req %d apl %d te2 %d act %d | sslt stin n %d (ign %d) | ssd sub %d miss %d pred150 %d | te2 radku %d set %d rest %d | hist set %d fix %d now %d,%d,%d,%d\n",
-            (int)x5_fc, (int)x5_wsub, (int)x5_aw_r, (int)x5_aw_l, &crop_x5_phase ? crop_x5_phase : -1, x5j_ret, (int)x5j_n, (int)x5j_r, (int)x5j_l, (int)x5j_undo, (unsigned)x5j_j0, (unsigned)x5j_j6, (unsigned)x5j_h85,
-            -1, (int)x5bb_n, (int)x5bb_re, (unsigned)x5bb_pre38, (unsigned)x5bb_pre88, (int)x5b_n, (int)x5_dev_mv, &crop_x5_w_req ? crop_x5_w_req : -1, &crop_x5_w ? crop_x5_w : -1, (int)x5t_w, (int)x5_act(), (int)x5_sl_n, (int)x5_sl_ign, (int)x5_ssd_sub, (int)x5_ssd_miss,
-            (int)x5_ssd_pre150, (int)x5t_n, (int)x5t_set, (int)x5t_rest, (int)x5h_set, (int)x5h_fix,
-            (int)MEM(MEM(0x2D30Cu) + 0xA0u), (int)MEM(MEM(0x2D30Cu) + 0xA4u), (int)MEM(MEM(0x2D30Cu) + 0xA8u), (int)MEM(MEM(0x2D30Cu) + 0xACu));
-        x5_out1_hash(1);
-        m += snprintf(b + m, sizeof(b) - m, "X5T2b OSA (t req apl te2 act 04A08 1A00C 11394 110C0 1192C hist_y1 dev_mv ssd sslt), n %d:\n", (int)x5r_n);
-        for (uint32_t q = (x5r_n > X5R_N ? x5r_n - X5R_N : 0); q < x5r_n; q++) { const x5r_t *r = &x5r[q % X5R_N];
-            m += snprintf(b + m, sizeof(b) - m, " %d %d %d %d %d %x %x %x %x %x %d %d %d %d\n", (int)r->t, (int)r->req, (int)r->apl, (int)r->te2, (int)r->act, (unsigned)r->a08,
-                (unsigned)r->r1a, (unsigned)r->r94, (unsigned)r->r10c0, (unsigned)r->r1192c, (int)r->rhist, (int)r->dmv, (int)r->ssd, (int)r->sl);
-            if (m > (int)sizeof(b) - 300) { FIO_WriteFile(f, b, m); m = 0; } }
-        m += snprintf(b + m, sizeof(b) - m, "X5T1c OUT1 ocas 0x485F0000..0x4870B000 (16 bloku, 2 vzorky ~1 s, n %d) zmeneno:", (int)x5o_n);
-        for (int bb = 0; bb < 16; bb++) m += snprintf(b + m, sizeof(b) - m, " %d", x5o_h[0][bb] != x5o_h[1][bb]);
-        m += snprintf(b + m, sizeof(b) - m, " | h1 %x %x %x %x\n", (unsigned)x5o_h[1][0], (unsigned)x5o_h[1][1], (unsigned)x5o_h[1][8], (unsigned)x5o_h[1][15]);
-        m += snprintf(b + m, sizeof(b) - m, "X5T0 SSDEV slot d %x n %d t %d (+0x000..+0x1EC):", (unsigned)x5_ssd_d, (int)x5_ssd_n, (int)x5_ssd_t);
-        for (uint32_t i = 0; i < 124u; i++) m += snprintf(b + m, sizeof(b) - m, "%s %x", (i & 7u) ? "" : "\n ", (unsigned)x5_ssd[i]);
-        m += snprintf(b + m, sizeof(b) - m, "\nX5T0 te2 dbd4 (+0x00..+0xFC):");
-        for (uint32_t o = 0; o < 0x100u; o += 4u) m += snprintf(b + m, sizeof(b) - m, "%s %x", (o & 0x1Fu) ? "" : "\n ", (unsigned)MEM((0x01E4DBD4u + o) | 0x40000000u));   /* R1: necache alias */
-        m += snprintf(b + m, sizeof(b) - m, "\nX5T0 SetEDmac (ch n adresa flags desk: off1a off1b off2a off2b off3 xa xb ya yb xn yn):\n");
-        for (int c = 0; c < X5_SED_N; c++) {
-            if (!x5_sed_n[c]) continue;
-            m += snprintf(b + m, sizeof(b) - m, " ch %x n %d a %x fl %x p %x:", c, (int)x5_sed_n[c], (unsigned)x5_sed_a[c], (unsigned)x5_sed_fl[c], (unsigned)x5_sed_p[c]);
-            for (int k = 0; k < 11; k++) m += snprintf(b + m, sizeof(b) - m, " %x", (unsigned)x5_sed_w[c][k]);
-            m += snprintf(b + m, sizeof(b) - m, "\n");
-            if (m > (int)sizeof(b) - 300) { FIO_WriteFile(f, b, m); m = 0; }
-        }
-    }
-    FIO_WriteFile(f, b, m); FIO_CloseFile(f);
-    /* X5D (11.10.2026): VYPIS OBRAZU pri siroke sade — develop OUT (= ML „HD buffer“, REG_EDMAC_WRITE_HD_ADDR 0xC0F04A08) W×768 UYVY a LCD buffer 720×480.
-     * Otazka: je vyvolany obraz CELY a spravny (pak je chyba jen v LCD vetvi — radkova pamet orezu ~2048 px, FX108)? Bere se buffer, do ktereho se PRAVE NEPISE. */
-    uint32_t w = x5_act();
-    if (w && lv_dispsize != 10 && !(x5w_find(w) && x5w_find(w)->at)) {   /* FX172: a1T — M0 jen v zive fazi (stlaceny vyrez), 2× 4 MB zbytecne */   /* FX171: v x10 develop pise jinam (1152×768, 04A08) ⇒ vypis = stary obsah pameti (x10_pink SYNTEZA) — nezapisovat 2,5 MB zbytecne */
-        const x5w_t *de = x5w_find(w); uint32_t sww = de ? (de->lw ? de->lw : de->sw) : w;
-        uint32_t a08 = MEM(0xC0F04A08u) & 0x0FFFFFFFu, sz = sww * 2u * 768u, A, B;
-        if (de && (de->sw == 3264u || de->tile)) { A = 0x0C580000u; B = 0x11680000u; } else { A = 0x0EE00000u; B = 0x14000000u; }   /* DEVA/DEVB (relokace = podminka pya_apply) / nativ sel 0xD A/B */
-        uint32_t src = (a08 >= A && a08 < A + sz + 0x10000u) ? B : A;
-        if (de && de->tile && de->tile < 12u) src = 0x0C582000u;   /* X5T7: spolecny buffer X = DEVA_BASE + 0x2000 (X5T15 V0b ma A/B) */
-        char x5p[8] = ""; if (w >= 3270u) snprintf(x5p, sizeof(x5p), "P%d", (int)x5_ph());
-        char fn2[48]; snprintf(fn2, sizeof(fn2), "ML/LOGS/X5DEV%d%s%s%s.YUV", (int)w, x5p, "", m0_sfx);
-        FILE *g = fio_create(fn2); if (g) { FIO_WriteFile(g, (void *)(src | 0x40000000u), sz); FIO_CloseFile(g); }
-        if (de && ((de->tile >= 8u && de->tile <= 9u) || de->tile >= 12u)) {   /* X5T9 2buf: i buffer B (DEVB_BASE + 0x2000); X5T15 V0b: druhy z A/B */
-            snprintf(fn2, sizeof(fn2), "ML/LOGS/X5DEV%d%sb.YUV", (int)w, x5p);
-            uint32_t sb2 = (de->tile >= 12u) ? ((src == A) ? B : A) : 0x11682000u;
-            g = fio_create(fn2); if (g) { FIO_WriteFile(g, (void *)(sb2 | 0x40000000u), sz); FIO_CloseFile(g); }
-        }
-        struct vram_info *lv5 = get_yuv422_vram(); uint32_t lcd = lv5 ? (uint32_t)lv5->vram : 0u;   /* ML: aktualne zobrazovany LV buffer */
-        snprintf(fn2, sizeof(fn2), "ML/LOGS/X5LCD%d%s.YUV", (int)w, m0_sfx);
-        if (lcd >= 0x40000000u && lcd < 0x60000000u) { g = fio_create(fn2); if (g) { FIO_WriteFile(g, (void *)lcd, 720u * 480u * 2u); FIO_CloseFile(g); } }
-        /* X5L1d L1DUMP (research_2026_10_12_L1_uroven/SYNTEZA §2): PASIVNI dump pyramidy L0 (784 r.) a L1 (392 r.) × roztec 5888 B (A + B na +0xB80) z adres
-         * posledni zpravy cmd3 (x5py_adr, pred posunem L1) ⇒ offline: cerna L1 vs L0 (H1 L1 tma ≈ 2048 / H2 ≤ 64). Jen rezimy s AB (3279, 3285–3287). */
-        if (de && de->ab && x5py_n) {
-            uint32_t a0 = x5py_adr[0] & 0x1FFFFFFFu, a1 = x5py_adr[2] & 0x1FFFFFFFu, s0 = 784u * 5888u, s1 = 392u * 5888u;
-            snprintf(fn2, sizeof(fn2), "ML/LOGS/X5PYR%d%s.TXT", (int)w, m0_sfx);
-            g = fio_create(fn2);
-            if (g) { char h[256]; int hn = snprintf(h, sizeof(h), "X5L1d %s w %d | zprav %d | L0..L4 A/B %x %x %x %x %x %x %x %x %x %x | L0 784 r L1 392 r roztec 5888 B (B na +0xB80)\n",
-                         LVFIX_BUILD, (int)w, (int)x5py_n, (unsigned)x5py_adr[0], (unsigned)x5py_adr[1], (unsigned)x5py_adr[2], (unsigned)x5py_adr[3], (unsigned)x5py_adr[4],
-                         (unsigned)x5py_adr[5], (unsigned)x5py_adr[6], (unsigned)x5py_adr[7], (unsigned)x5py_adr[8], (unsigned)x5py_adr[9]);
-                     FIO_WriteFile(g, h, hn); FIO_CloseFile(g); }
-            if (a0 >= 0x00100000u && a0 + s0 < 0x20000000u) { snprintf(fn2, sizeof(fn2), "ML/LOGS/X5L0_%d%s.BIN", (int)w, m0_sfx); g = fio_create(fn2); if (g) { FIO_WriteFile(g, (void *)(a0 | 0x40000000u), s0); FIO_CloseFile(g); } }
-            if (a1 >= 0x00100000u && a1 + s1 < 0x20000000u) { snprintf(fn2, sizeof(fn2), "ML/LOGS/X5L1_%d%s.BIN", (int)w, m0_sfx); g = fio_create(fn2); if (g) { FIO_WriteFile(g, (void *)(a1 | 0x40000000u), s1); FIO_CloseFile(g); } }
-        }
-    }
 }
 /* X5T16: osa 1-shot HNED do vlastniho souboru (M0 az za 3 s — kdyby LV mezitim zamrzlo, aspon tohle) */
 static volatile uint32_t x5d_fw = 0;
@@ -1238,14 +960,5 @@ static void m0_tick(uint32_t now)   /* rl_task 10×/s */
     og0_tick(now);       /* OG0: pasivni recon open gate / anam. fullres (29.10.) */
     cz5_tick(now);       /* CZ5: vzorkovac sumu RAW (3.3K i 3.5K, nativ i a1) */
     x0_tick(now);        /* X0: pasivni recon UHD / 4K / 3K vys. (crop_czw) */
-    if (!M0_ON || !DBG(DBG_M0) || !lv || LV_PAUSED || RECORDING || gui_menu_shown() || ser_on || ps.on) { m0_since = 0; return; }
-    uint32_t r6 = (uint32_t)shamem_read(0xC0F06804u), key = r6 ^ (lv_dispsize == 10 ? 0x80000000u : 0u) ^ (x5_act() * 0x9E3779B1u) ^ (x5_act() >= 3270u ? (x5_ph() + 1u) << 24 : 0u)
-                 ^ (m0_tb(r6) ? ((uint32_t)shamem_read(0xC0F06014u) & 0xFFFFu) << 4 : 0u);   /* HFRR: 3x3 x1 — kazdy Frame rate (timer B) vlastni zaznam */   /* X5T9: faze; FX4: x10; X5T2b: KAZDA sirka vlastni zaznam; X5T5: s Black_Bar zvlast */
-    if (key != m0_cur) { m0_cur = key; m0_since = now ? now : 1u; return; }
-    { static uint32_t x5o_since = 0; if (m0_since && now - m0_since >= 2000u && x5o_since != m0_since && x5t0_on) { x5o_since = m0_since; x5_out1_hash(0); } }   /* X5T1c: 1. vzorek ~1 s pred zapisem */
-    if (!m0_since || now - m0_since < 3000u) return;
-    for (int i = 0; i < m0_nseen; i++) if (m0_seen[i] == key) return;
-    if (m0_nseen >= M0_SEEN || !fio_ok()) return;
-    m0_seen[m0_nseen++] = key;
-    m0_write(r6, now);
+    DIAG_EV(LVFIX_EV_M0, now);   /* UK8 C3b: M0 zaznamnik rezimu (DBG_M0) = kit */
 }
