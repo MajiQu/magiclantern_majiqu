@@ -448,17 +448,6 @@ static int x5h_hdmi_ver(void)   /* HDMI 1080 overeno: HPD HDMI 1, AV 0, cesta Ev
     return mi != 0xFFFFFFFFu && (mi & 0xFFFFu) == 0u && (mi >> 24) == 3u && (i == TE2_LCD_I || i == 5u);
 }
 int lvfix_x5h_ok(uint32_t set, uint32_t rec) { return x5h_hdmi && !x5h_trip && x5h_hdmi_ver() && x5h_find(set, rec) != 0; }   /* export (crop_rec weak): sada smi na HDMI */
-static int x5h_cfg(char *b, int n)   /* X5HC: efektivni konfigurace do KONFIG (pravidlo 13) */
-{
-    const x5h_t *a = x5h_find(1643u, (3264u << 16) | 1836u), *c = x5h_find(1643u, (1920u << 16) | 1080u), *d = x5h_find(1641u, (1920u << 16) | 1080u), *e = x5h_find(1803u, (3520u << 16) | 1472u),
-                  *f = x5h_find(1637u, (3264u << 16) | 1836u);   /* HXH1 */
-    const int n0 = snprintf(b, (size_t)n, " | X5HC paka %d cv %d sad %d V radek max 1280 stred %d: 16:9 %dx%d@%d,%d 3.5K %dx%d@%d,%d 2KF %dx%d@%d,%d 2K11 %dx%d@%d,%d Half %dx%d@%d,%d vypis A/B v a1",
-                    x5h_hdmi, x5h_cv, X5H_N, x5hc_pos, a ? a->W : 0, a ? a->H : 0, a ? a->x : 0, a ? a->y : 0, e ? e->W : 0, e ? e->H : 0, e ? e->x : 0, e ? e->y : 0,
-                    c ? c->W : 0, c ? c->H : 0, c ? c->x : 0, c ? c->y : 0, d ? d->W : 0, d ? d->H : 0, d ? d->x : 0, d ? d->y : 0, f ? f->W : 0, f ? f->H : 0, f ? f->x : 0, f ? f->y : 0);   /* HXH1: + Half 3.3K 16:9 */
-    if (n0 >= n - 1) return n0;
-    return n0 + snprintf(b + n0, (size_t)(n - n0), " | X5HZ paka %d sad %d V 1:1 Z-test %d res %x %d us akt %d %d->%d | PH5 prehravac zoom paka %d zml %d blok %d (%d)", x5hz_on, X5Z_N, (int)x5z_zok, (unsigned)x5z_zres, (int)x5z_zt, (int)x5z_act, (int)x5z_p, (int)x5z_q,
-                         x5hz_pl, (int)x5z_zml, (int)x5z_plb, (int)x5z_plbn);
-}
 static void x5_te2_tick(void)
 {
     uint32_t want = x5t_w, wrec = x5t_rec;

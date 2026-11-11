@@ -50,15 +50,13 @@ extern int crop_mood_og(int cfg) __attribute__((weak));
 #define DIAG_START(t)       do { void (*const t_)(uint32_t) = dh_start; if (t_) t_(t); } while (0)
 enum { DBG_LOG, DBG_LCDDUMP, DBG_SHREK, DBG_LAT, DBG_TASKS, DBG_FIRE, DBG_SMOOTH, DBG_FREEZE, DBG_M0, DBG_RECLOG, DBG_OSD, DBG_N };
 #define DBG(i) (dbg_v[(i)])
+extern WEAK_FUNC(ret_0) int mlvl_rec_cf(void);
+extern WEAK_FUNC(ret_0) int crop_rec_ycut(void);
 extern volatile int __attribute__((weak)) crop_x5_h169;
 extern volatile int __attribute__((weak)) crop_33k_top, crop_33k_top_ap, crop_k9;
 extern volatile int __attribute__((weak)) crop_33k_h1, crop_h1_cur, crop_h1_set, crop_h1_back, crop_h1_skip;
-extern volatile int __attribute__((weak)) crop_169_cut3k, crop_169_cut28, crop_169_cut25;
 extern volatile uint32_t __attribute__((weak)) mlvl_ttl[4];
 extern volatile uint32_t __attribute__((weak)) mlvl_cpb[6], mlvl_lag[4], lossless_cbr_t;
-extern volatile int __attribute__((weak)) mlvl_linkcap;
-extern volatile int __attribute__((weak)) mlvl_cprio;
-extern volatile uint32_t __attribute__((weak)) mlvl_a38[16];
 extern volatile uint32_t __attribute__((weak)) mlvl_tc[16];
 extern volatile uint32_t __attribute__((weak)) mlvl_og1[7];
 extern volatile uint32_t __attribute__((weak)) mlvl_mem[11];
@@ -82,14 +80,10 @@ extern int __attribute__((weak)) crop_lv_target;
 extern int __attribute__((weak)) crop_x5_w;
 extern int __attribute__((weak)) crop_x5_w_req;
 extern int __attribute__((weak)) crop_cm_norec;
-extern int __attribute__((weak)) crop_diso_lv, crop_diso_tb, crop_diso_3x3, crop_diso_seen, crop_diso_c0, crop_diso_prep, crop_diso_n1, crop_diso_nd, crop_diso_nk, crop_diso_tbn, crop_diso_tbv, crop_diso_tbnat, crop_diso_hkn;
-#define DIS_RD(x) (&(x) ? (int)(x) : -1)
 extern volatile int __attribute__((weak)) mlvl_rx, mlvl_ry, mlvl_sx, mlvl_sy;
 typedef struct { uint16_t set, w, h, x0, y0, cw, ch; uint8_t hd, hn, hdn, vd, vn, vdn; uint16_t out; } x5rc_t;
 #define X5RC_N ((int)(sizeof(x5rc_tab) / sizeof(x5rc_tab[0])))
 extern int __attribute__((weak)) crop_x5_rec_req;
-extern volatile int __attribute__((weak)) crop_35k_cut;
-extern volatile int __attribute__((weak)) crop_cz_cut;
 extern int __attribute__((weak)) crop_x5_rec;
 typedef struct { uint32_t w, l1, pad[5], hd, hn, hdn, vd, vn, vdn, i2n, i2d, out, sw, wd, wp, tile, lw, rz, ab, l1b, h, at, cx; } x5w_t;
 #define X5WT_N 40   /* FX311: + K9 1649 */
@@ -126,7 +120,6 @@ typedef struct { uint16_t set, h, m, nb; uint32_t xb, db, cpw, wpb, st; } o4p_t;
 #define R5S_N 4
 #define R5_DLB 41700u
 extern int crop_p25 __attribute__((weak)), crop_p25_req __attribute__((weak));
-extern volatile int crop_p25_sub __attribute__((weak));
 #define P25_X5_DT 1713u
 #define R5_DLMIN 8500u   /* FX246: termin nikdy pred koncem RD (~7,8 ms); 16:9 vzorec 5 874 (U13: paka r5_dlmin ⇒ konstanta) */
 #define R5W_N 3u
@@ -146,7 +139,6 @@ typedef struct { uint32_t t, wake, lock, edma, post, kaw, fl; } cpx_t;
 #define X5Z_DEV_USABLE 8904704u   /* DEVA/DEVB od +0x2000 [K, B §2] */
 #define HPT_DISC (*(volatile uint32_t *)0x00024CB8u)
 #define HPT_BITS (*(volatile uint32_t *)0x00024CBCu)
-#define HPT_MASK (*(volatile uint32_t *)0x00024CACu)
 #define X5AB_OFF 0xB80u   /* X5T16: offset proudu B L0/L1 (Canon 0x800) */
 #define X5PR_N 48
 #define X5_P6_ROM 0xFF9601D8u
@@ -160,11 +152,9 @@ extern int __attribute__((weak)) crop_x5_cm(int m);
 extern volatile int __attribute__((weak)) crop_edo_n1, crop_edo_skip;
 extern volatile int __attribute__((weak)) crop_a1_hold, crop_a1_live;
 extern volatile int __attribute__((weak)) crop_x5_a1rec;
-extern volatile int __attribute__((weak)) crop_33k_cut;
 extern volatile int __attribute__((weak)) crop_x5_8024, crop_x5_hy1, crop_x5_a1win;
 extern int GetBatteryLevel(void);
 extern volatile int __attribute__((weak)) crop_f10, crop_x5_wn10;
-extern int __attribute__((weak)) crop_zi_ret;
 extern volatile int __attribute__((weak)) crop_zm, crop_zm_req, crop_zm_n, crop_zm_t, crop_menu_run, crop_nb_n, crop_zm_done, crop_zm_xreq, crop_zm_xn, crop_zm_xt;
 #define A1O_NK 13   /* FX156: + 11 E2IN / 12 E2OUT (e2_hook v Canon retezu po SSTART) */
 #define A1F() (x5a1_on || og2_on)   /* OG2: i nahled open gate (TB, zivy RAW) bez e38/e7/e32 diagnostiky, e12 od 4. snimku; FX167 I0: F1–F4 natrvalo v a1 (produkt = jedine chovani, R4 §4); a1_fast jen do logu */
@@ -192,16 +182,7 @@ typedef struct { uint16_t ss, la, st, eo, rd, sl; int32_t c4; } cz9_t;
 typedef struct { uint32_t n, ms, al, c3c, run13, run14, st13, st14, o13, o14, lf, l13, l14, f[4], p13[4], c13[4], p14[4], c14[4]; } x5q_t;
 #define X5W_NR 4
 typedef struct { uint32_t n, smp, al, mis, unk, chg, run4, sh[7], mr[X5W_NR]; } x5w_st;
-extern volatile uint32_t __attribute__((weak)) mlvl_gd[6];
-extern volatile int __attribute__((weak)) crop_cm_2kp_v;
 extern volatile int kib_pwr_off __attribute__((weak));
-extern volatile uint32_t kib_fc[] __attribute__((weak));
-extern volatile uint32_t kib_hg[] __attribute__((weak));
-struct kib_ev { int ms, type, param, obj, arg; };
-extern struct kib_ev kib_evr[] __attribute__((weak));
-extern volatile uint32_t kib_evn __attribute__((weak));
-extern int falsecolor_draw, falsecolor_palette, hist_draw;
-extern int falsecolor_rate __attribute__((weak));
 #define ENGIO_HOOK_ADDR 0xFF290C80
 #define ENGIO_HOOK_ORIG 0xE5801000       /* str r1,[r0,#0x0] */
 #define EDO_HOOK_ADDR 0xFF290DA4
@@ -237,17 +218,10 @@ extern int falsecolor_rate __attribute__((weak));
 #define RC_P 6
 #define RQ_N 12u
 extern volatile int crop_aclive __attribute__((weak));
-extern volatile int crop_13_h1 __attribute__((weak));
 extern int crop_czw __attribute__((weak)), crop_czw_req __attribute__((weak));
 extern volatile int crop_czw_ina __attribute__((weak)), crop_czw_n __attribute__((weak));
-extern int bitdepth_cfg __attribute__((weak));
-extern int crop_mood_prev(void) __attribute__((weak));
-extern int crop_mood_pblk(void) __attribute__((weak));
-extern int crop_mood_pushdec(void) __attribute__((weak));
-extern int crop_mood_legacy(void) __attribute__((weak));
 extern int crop_mood_hfr(int cfg) __attribute__((weak));
 extern int fps_get_current_x1000();
-extern int sd_overclock __attribute__((weak));
 extern volatile uint32_t crop_ac_lhit __attribute__((weak)), crop_ac_lmiss __attribute__((weak)), crop_ac_mism __attribute__((weak));
 extern volatile uint32_t crop_ac_mnew __attribute__((weak)), crop_ac_mfull __attribute__((weak)), crop_ac_mchg __attribute__((weak)), crop_ac_mlong __attribute__((weak)), crop_ac_fl __attribute__((weak));
 #define CM_PH_S 20u
@@ -278,7 +252,6 @@ typedef struct { uint32_t t; const char *nm; } ts_e;
 enum { LVG_BOOT = 0, LVG_PR, LVG_LAD, LVG_OFF, LVG_WD, LVG_PLAY, LVG_TEST, LVG_SRC_N };
 extern volatile int lvfix_dbgkit;
 extern volatile uint32_t __attribute__((weak)) crop_e1[32];
-extern volatile uint32_t __attribute__((weak)) crop_sio_nrec;
 extern WEAK_FUNC(ret_0) uint32_t * crop_rec_sio_stats(void);
 #define RS_START_N 4u
 #ifndef LVFIX_BUILD
@@ -332,7 +305,6 @@ typedef struct { uint32_t kind, fi, trig, end, tot; uint32_t dt[RG_N]; uint32_t 
 #define DUMP_W 720
 #define DUMP_H 480
 extern int get_global_draw(void);
-extern int get_global_draw_setting(void);
 extern int liveview_display_idle(void);
 extern int zebra_should_run(void);
 extern int should_draw_zoom_overlay(void);
@@ -434,7 +406,6 @@ extern void console_puts(const char *str);
 extern const char *get_assert_msg(void);
 #define CS_W 80u
 #define CS_H 21u
-extern int console_visible;
 #define RL_HIST 32768u
 #define RL_MS   15000u
 #define FLK_PTR   (0x000263B4u + 0x18u)
@@ -445,8 +416,6 @@ typedef struct { uint32_t addr, val, caller, mode, ts; } et_evt_t;
 #define ET_U 1024
 extern int handle_common_events_startup(struct event * event);
 extern int config_autosave, module_autoload_disabled;
-extern int beep_enabled;
-extern char *get_config_preset_name(void);
 extern int GetBatteryLevel(void), GetBatteryPerformance(void);
 #define KG_N 10
 typedef uint32_t (*kg_fn)(uint32_t, uint32_t, uint32_t, uint32_t);
@@ -457,7 +426,6 @@ typedef uint32_t (*kg_fn)(uint32_t, uint32_t, uint32_t, uint32_t);
 #define FX8_NB      3u      /* strop reinitu s patchem za zapnuti (ochrana pred smyckou) */
 #define FX8_OFFWIN_MS 15000u
 #define FX8_OFFN      7u   /* ~1,4 s (v nativu ch5 jinak meni buffer kazdy snimek [M FX337: 77–150 zmen / okno]) */
-extern volatile uint32_t kib_bt[8] __attribute__((weak));
 extern int kib_global_draw_lv(int on) __attribute__((weak));
 #define BE_N 96
 #define BE_NOTIFYBOX ((uint32_t)&NotifyBox)   /* PL49: hlaska sd_uhs = nop po dobu boot screen; PL53: podle symbolu (driv 0x89C68) */
@@ -470,8 +438,6 @@ extern void __attribute__((weak)) boot_screen_led(int on);
 #define PM_DAY2 24
 #define PM_FILE "ML/MODULES/LVFIX.MO"
 #define PM_LEN  (720 * 480 + 4)
-#define KF_LINE 1000
-#define KF_CAP  16384
 #define LCK_MIN_MS 10000u
 #define PLY_ADDR 0xFF511004u
 #define PLY_ORIG 0xE92D4070u   /* push {r4,r5,r6,lr} — overeno ROM1.BIN */
@@ -502,6 +468,10 @@ typedef struct { const char *name; uint32_t fl, frames, r70, r7C, xreg, xval; co
 #define CAP_V   (1440u * 486u)
 typedef struct { uint32_t n, ms, al, jobs, c3c, f[4], run13, run14, run4, smp, alg, mis, unk, chg, d_n, d_0a, d_13, d_2a, d_4, sl_n, sl_b, sl_a, sl_t; } x5a_st;
 typedef struct { uint32_t frames, step, v1, g8, tap, p, h, p1s; int32_t r0; } a1e_cfg_t;
+extern WEAK_FUNC(ret_0) int kib_hdmi_full_on(void);
+extern WEAK_FUNC(ret_0) int kib_hdmi_full_count(void);
+extern WEAK_FUNC(ret_0) int kib_cropmarks_cfg(void);
+extern WEAK_FUNC(ret_0) int kib_menu_hdmi_fit_count(void);
 #define HF2_RN 6u
 typedef struct { int a, b, h3, hi; } p25p_t;
 typedef struct { void *address; int depth_type, is_not_16bpp, x_2, x_1, x_mul, y_2, ysize_raw, y_mul; } dec_args_t;
@@ -530,7 +500,6 @@ typedef struct { uint32_t t, ch4st, ch4p, ch4sz, r6804; uint16_t sw, full; uint8
 extern int efic_temp;
 extern const struct lvplay_tapi *lvplay_get_tapi(int ver) __attribute__((weak));
 #define TSR_N 256
-#define TSR_FL 100u
 typedef struct { uint32_t t; uint16_t om, mean; uint8_t o26, late, pyr, k1, k3, tmp, fl, pad; } tsr_e;
 #define TSR_BUF_SZ 5400
 #define CR86_GM() (*(volatile int *)0x26574)   /* 5D3 consts.h CURRENT_GUI_MODE (= lvplay PL_GUIMODE, GL12 [M] 86 po cele sezeni) */
