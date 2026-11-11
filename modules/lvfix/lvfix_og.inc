@@ -35,7 +35,7 @@ static uint32_t og2_why_now(const uint8_t *src)   /* proc nahled nesmi bezet (bi
     if (&crop_a1_hold && crop_a1_hold) w |= 2u;
     if (og2_kreq) w |= 4u;
     if (!og2_req() || !is_movie_mode() || og2_mode() != og2_k || !raw_info.buffer || (const uint8_t *)raw_info.buffer != src) w |= 8u;   /* OG3: paka nebo Crop mood */
-    if (x5at_busy || a1e_on) w |= 16u;
+    if (a1e_on) w |= 16u;
     if (ps.on) w |= 32u;
     if (!lv || LV_PAUSED || lv_dispsize != 1) w |= 64u;
     if (RECORDING) w |= 128u;

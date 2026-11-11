@@ -225,7 +225,7 @@ static void x5_ssd_hook(uint32_t *regs)   /* ssd_hook (init LV, vzacne). X5T0: s
 #define X5T_NO 20   /* X5L1g: + V vstup/orez +0x08/+0x0C/+0x2C (L1 vystup 376 r.); FX193: + orez x0/y0 +0x20/+0x24; X5HC: + y/x platna +0xE0/+0xDC NA ZACATKU (navrat y 0, x 150 pred pomery — R3) */
 static const uint8_t x5t_off[X5T_NO] = { 0xE0, 0xDC, 0x00, 0x04, 0x08, 0x0C, 0x28, 0x2C, 0x30, 0x34, 0x38, 0x3C, 0x40, 0x44, 0x48, 0x4C, 0x50, 0x54, 0x20, 0x24 };
 static uint32_t x5t_rw[X5T_N], x5t_sv[X5T_N][X5T_NO];
-static volatile uint32_t x5t_n = 0, x5t_set = 0, x5t_rest = 0, x5h_have = 0, x5h_orig[4], x5h_set = 0, x5h_bad = 0;
+static volatile uint32_t x5t_n = 0, x5t_set = 0, x5t_rest = 0, x5h_have = 0, x5h_orig[4], x5h_set = 0;
 static volatile uint32_t x5h_ctx = 0, x5h_fix = 0;
 /* X5T1b: okno histogramu OBNOVOVAT kazdy tik (jako FIRE hist_win_tick v ctl_task). X5T1 ho zapsal jen 1× pred restartem; Canon pri restartu LV
  * zalozil NOVY ctx (MEM(0x2D30C) 0x6a9e4c → 0x6a9d70) s oknem 0,0,720,480 > vystup 288 r. ⇒ IRQ histogramu (bit 0x80) neprijde ⇒ LCD stoji
@@ -1230,7 +1230,7 @@ static void m0_tick(uint32_t now)   /* rl_task 10×/s */
     x5_wm = x5_act();   /* X5T12 R2: rezim pro engio hak a kopii (10×/s) */
     x5d_watch();        /* X5T16: strazce 1-shot */
     x5d_file();         /* X5T16: osa do X5D1SHOT.TXT */
-    x5at_tick();        /* X5AT: start testeru z menu */
+    a1_ticks();         /* a1 automat, kryt a1c, GD1, KIB, R4, FX297, FX168 */
     if (!x5k_sem && (x5_wm == 3283u || x5_wm == 3284u)) x5k_need();   /* X5AT: odlozeny kick i pri rucni volbe */
     if ((x5_wm == 3273u || x5_wm == 1636u || x5_o4(x5_wm)) && !x5cp_alive) {   /* CZ3: + 1799 */   /* FX185: + O4 */   /* X5T10 + FX172: uloha az pri pouziti (3273 / a1T 1636) */
         if (!x5cp_sem) { x5cp_done = create_named_semaphore("lvfix_x5cd", 0); x5cp_sem = create_named_semaphore("lvfix_x5cp", 0); }
