@@ -3767,7 +3767,7 @@ static uint32_t e12_map(uint32_t r, uint32_t v)
 static void e12_note(uint32_t r, uint32_t v, uint32_t nv, uint8_t src)
 {
     if (nv != v) e12_sub++;
-    uint32_t i = e12_n; if (i >= E12_N) return; e12_n = i + 1;
+    uint32_t i = e12_n; if (i >= E12_N || !e12_a) return; e12_n = i + 1;   /* UK8 C1: zaznam jen s poolem kitu */
     e12_a[i] = r; e12_v[i] = v; e12_nv[i] = nv; e12_src[i] = src; e12_fr[i] = (uint8_t)d4_n;
 }
 static void e12_list(uint32_t *b)   /* pair-list: {reg,val}..., 0xFFFFFFFF */
@@ -7206,6 +7206,7 @@ static void rl_add(const volatile char *row)
 {
     uint32_t e = CS_W;
     while (e > 0 && row[e - 1u] == ' ') e--;
+    if (!rl_hist) return;   /* UK8 C1: pool jen s kitem */
     for (uint32_t k = 0; k < e; k++) rl_hist[(rl_hn++) % RL_HIST] = row[k];
     rl_hist[(rl_hn++) % RL_HIST] = '\n';
 }
@@ -7673,8 +7674,6 @@ extern int config_autosave, module_autoload_disabled;
 static int fg_safe(uint32_t ins) { return (ins & 0xFFFF0000u) == 0xE92D0000u || ins == 0xE52DE004u || (ins & 0xFFF00000u) == 0xE3100000u; }
 /* FX78 (10.10.): FIOGRD se drzi v RAM a pise se VZDY CELY (CreateFile) — pripojovani na teto SD dava od FX74 same nuly (hlidac byl slepy
  * presne tam, kde ma merit: STAV radky po vypinaci). STAV navic: udalost abortu 0x2D330, ukazatele ch 0x13/0x14 (C0F26308/26408). */
-#define FGB_SZ 8192   /* FX83: + radky TASKS */
-static char *fgb; /* MEM1: pool */
 /* FX95 (11.10., PASIVNI diagnostika — jen cteni RAM, chovani beze zmeny): Canon Beep OFF = 5/5 ciste, ON = 6/9 dioda; REPORT3_beep.md:
  * v ICU cesta vypnuti na PROP_BEEP nezavisi (pipak = MPU), jedina vazba = GUI prepousti props do WinSys jako udalosti (H1: MPU dorucuje
  * PROP_BEEP pri vypinani ⇒ CtrlSrv preklesluje = „inflate“ v FX83/FX86). P1 Beep cache GUI 0x26878 (1 = Enable), P2 kruh props GUI
@@ -8836,10 +8835,10 @@ static uint32_t (*e7_blk)[2][128]; static volatile uint32_t e7_bt[4];   /* 0 nat
 static volatile int e7_idx = -1; static volatile uint32_t e7_vn = 0, e7_dn = 0;
 static uint32_t e7_vmeta[16][5];   /* t_ms, w, pitch, h, e3_done */
 static uint32_t e7_dmeta[4][3];    /* base, t_ms, e3_done */
-static void e7_regs(uint32_t *o) { for (unsigned k = 0; k < E7_NR; k++) o[k] = MEM(e7_r[k]); }
+static void e7_regs(uint32_t (*t)[E7_NR], uint32_t i) { if (!t || i >= D4_N) return; uint32_t *o = t[i]; for (unsigned k = 0; k < E7_NR; k++) o[k] = MEM(e7_r[k]); }   /* UK8 C1: jen s poolem kitu */
 static void e7_block(int w)
 {
-    if (e7_bt[w]) return;
+    if (e7_bt[w] || !e7_blk) return;   /* UK8 C1: jen s poolem kitu */
     for (int k = 0; k < 128; k++) { e7_blk[w][0][k] = (uint32_t)shamem_read(0xC0F38000u + 4u * k); e7_blk[w][1][k] = (uint32_t)shamem_read(0xC0F38800u + 4u * k); }   /* PLAY8: MMIO C0F38 cte 0 (jen zapis) ⇒ stin */
     e7_bt[w] = (uint32_t)get_us_clock() | 1u;
 }
@@ -9269,7 +9268,7 @@ static void e2_hook_in(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* engio:
         e11_t = (uint32_t)get_us_clock(); e11_n = 0; e11_gen++; e11_tk = 0; e11_d0 = HPT_DISC;   /* FX256 recon */
         e2_state = 2;   /* FX256: PRED armovanim (viz hlavni cesta) */
         hpk_arm(50, e11_tick, 0, (void *)e11_gen);
-        if (d4_n < D4_N) e7_regs(e7_st[d4_n]);
+        e7_regs(e7_st, d4_n);
         return;
     }
     if (r5_keep && RECORDING && !a0_fb && E21_DS) r5_cpend = 1u;   /* FX234: za REC pripojit conn 1 az pri startu RD, jen kdyz TTL nebezi (e11_tick) */
@@ -9288,7 +9287,7 @@ static void e2_hook_in(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* engio:
     e2_state = 2;   /* FX256 [K ROM FF9F79D8]: PRED armovanim — pri 0x15 ROM vola e11_tick synchronne; s e2_state 0 retez tise skoncil (FX252 vadny #1 navrat 0x15) */
     o4_hpr = (uint32_t)SetHPTimerAfterNow(50, e11_tick, e11_tick, (void *)e11_gen); if (o4_hpr & 1u) { o4_hpbad++; if (hpk_on) { if (o4_hpr == 0x15u) hpk_ovr[0]++; else { hpk_err[0]++; hpk_arm(150, e11_tick, 0, (void *)e11_gen); } } }   /* FX256: 0x15 = cb uz bezela, neopakovat */   /* FX190: navrat (DryOS chyba = bit 0) */   /* PLAY11: start az po StartEDmac(0x13) Canonem (poradi EEKO 1ad9a) */
     e2_state = 2;
-    if (d4_n < D4_N && !A1F()) e7_regs(e7_st[d4_n]);   /* FX154 F2 */
+    if (!A1F()) e7_regs(e7_st, d4_n);   /* FX154 F2 */
     if (d4_n == 10u && !A1F()) e7_block(2);
 }
 static void e2_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* FX156: obal — osa E2IN/E2OUT jen pri zbrojeni (a1o_ev sam hlida a1o_on; jinak 1 load + skok) */
@@ -9322,7 +9321,7 @@ static void e2_rollback(void)   /* STOP list kazdeho snimku testu */
       else if (c13 >= 0x0B600000u && c13 < 0x0C580000u) e43_set = 1; else if (c13 >= 0x10700000u && c13 < 0x11680000u) e43_set = 2; }   /* PLAY43 */
     }
     if (d4_n < D4_N) { uint32_t i = d4_n++;
-        if (!f2) { e7_regs(e7_sp[i]); if (i == 10u) e7_block(3);
+        if (!f2) { e7_regs(e7_sp, i); if (i == 10u) e7_block(3);
         d4_c13[i] = (MEM(0xC0F26308u) & 0x3FFFFFFFu) | ((MEM(0xC0F26300u) & 1u) << 31);
         d4_c14[i] = (MEM(0xC0F26408u) & 0x3FFFFFFFu) | ((MEM(0xC0F26400u) & 1u) << 31);
         d4_c08[i] = (MEM(E18_BASE + 8u) & 0x3FFFFFFFu) | ((MEM(E18_BASE) & 1u) << 31); }
@@ -9447,7 +9446,7 @@ static void e2_write(void)
         }
         if (m) FIO_WriteFile(f, db, m);
     }
-    {   static char tb[4096]; int m = 0;   /* PLAY7 */
+    if (e7_st) {   static char tb[4096]; int m = 0;   /* PLAY7; UK8 C1: jen s poolem kitu */
         m += snprintf(tb + m, sizeof(tb) - m, "E7 REGS:");
         for (unsigned k = 0; k < E7_NR; k++) m += snprintf(tb + m, sizeof(tb) - m, " %x", (unsigned)(e7_r[k] & 0xFFFFFu));
         m += snprintf(tb + m, sizeof(tb) - m, "\n");
@@ -11654,7 +11653,7 @@ static char *tsr_buf;   /* MEM1: pool */
 static inline uint8_t tsr_c8(uint32_t v) { return (uint8_t)(v > 255u ? 255u : v); }
 static void tsr_tick(uint32_t now)
 {
-    if (!lvfix_dbgkit) return;
+    if (!lvfix_dbgkit || !tsr_r) return;   /* UK8 C1: + pool kitu */
     if (ow_i != tsr_li) {
         if (tsr_li && lvfix_on && lv && !LV_PAUSED && !bs_active && !ps.on) {
             const uint32_t k = (ow_i - 1u) & 15u; tsr_e *e = &tsr_r[tsr_n % TSR_N];
@@ -12057,9 +12056,11 @@ static int uk_cfg(char *b, int n)   /* UK0: volby z ML/SETTINGS/LVFIX.CFG (uziva
 }
 /* UK1 diag API v1 (definice diag_attach u lvfix_get_dbg) */
 static int diag_attach(int slot, const struct lvfix_diag_hooks *h);
+static uint32_t diag_mem(void *pv, uint32_t got);   /* UK8 C1 (definice u cam_dump_init) */
 static const struct lvfix_diag lvfix_diag_v1 = {
     .ver = LVFIX_DIAG_VER, .size = (int)sizeof(struct lvfix_diag), .attach = diag_attach, .fio_ok = api_fio_ok, .build_id = LVFIX_BUILD,
     .tev = lvfix_tev, .tev_n = LT_N, .hk = hk_calls, .hk_n = HK_N, .lv_sec = api_lv_sec, .cfg = uk_cfg_tab, .cfg_n = (int)COUNT(uk_cfg_tab),
+    .mem = diag_mem,
 };
 const struct lvfix_diag *lvfix_get_diag(int ver) { return (ver == LVFIX_DIAG_VER && !lvfix_blocked) ? &lvfix_diag_v1 : 0; }
  
@@ -13044,32 +13045,35 @@ static void ssd_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_
 static void pya_gr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; hk_calls[9]++; pya_gr_hook_b(regs, stack, pc); }
 static void pya_aw_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; hk_calls[10]++; pya_aw_hook_b(regs, stack, pc); }
 extern int GetSizeOfMaxRegion(int *max_region);   /* Canon (jadro: mem.c GetMaxRegionForAllocateMemory) */
-static int mem1_alloc(void)   /* MEM1: pool diagnostiky (jen ARM — zadny HW / EEKO je necte); 0 = nelze ⇒ lvfix se vypne (ne pad) */
+/* UK8 C1: diag pool (LVR historie, E12/E7 zaznam prehravace, TS1) NEALOKUJE lvfix — v prod zadna diagnosticka pamet a lvfix
+ * na ni nezavisi (driv: pool selhal ⇒ lvfix NEAKTIVNI). Kit (lvdbg) v hooks.init: n = mem(0, 0), alokuje, mem(p, n); lvfix jen
+ * rozdeli. Bez poolu jsou ukazatele 0 a zapisovace nic nezaznamenaji (rl_add, e12_note, e7_*, tsr_tick). */
+static uint32_t diag_mem(void *pv, uint32_t got)   /* p = 0 ⇒ potrebna velikost; jinak 0 = prijato, 1 = odmitnuto (mala / pamet obrazu Canonu) */
 {
     uint32_t o[9], n = 0;
 #define MEM1_ADD(i, b) do { n = (n + 31u) & ~31u; o[i] = n; n += (uint32_t)(b); } while (0)
-    MEM1_ADD(0, RL_HIST); MEM1_ADD(3, FGB_SZ);   /* UK1: 1/2 = m15_s0/s1 ⇒ lvtest (alokace pri pouziti) */
+    MEM1_ADD(0, RL_HIST);
     MEM1_ADD(4, E12_N * 4u * 3u + E12_N * 2u); MEM1_ADD(5, D4_N * E7_NR * 4u * 2u); MEM1_ADD(6, 4u * 2u * 128u * 4u);
     MEM1_ADD(7, TSR_N * sizeof(tsr_e)); MEM1_ADD(8, TSR_BUF_SZ);
 #undef MEM1_ADD
     n = (n + 31u) & ~31u;
-    uint8_t *p = malloc(n + 32u);   /* netemporalni ⇒ AllocateMemory (shoot_malloc az kdyby AllocateMemory nemelo ani 512 kB rezervy) */
-    if (!p) return 0;
-    if (!mem1_low((uint32_t)p)) { free(p); return 0; }   /* nikdy do pameti obrazu Canonu */
+    if (!pv) return n + 32u;
+    uint8_t *p = pv;
+    if (got < n + 32u || !mem1_low((uint32_t)p) || mem1_pool || lvfix_blocked) return 1;   /* nikdy do pameti obrazu Canonu */
     memset(p, 0, n + 32u);
     uint8_t *b = (uint8_t *)(((uint32_t)p + 31u) & ~31u);
-    rl_hist = (char *)(b + o[0]); fgb = (char *)(b + o[3]);
+    rl_hist = (char *)(b + o[0]);
     e12_a = (uint32_t *)(b + o[4]); e12_v = e12_a + E12_N; e12_nv = e12_v + E12_N; e12_src = (uint8_t *)(e12_nv + E12_N); e12_fr = e12_src + E12_N;
     e7_st = (void *)(b + o[5]); e7_sp = e7_st + D4_N; e7_blk = (void *)(b + o[6]);
     tsr_r = (tsr_e *)(b + o[7]); tsr_buf = (char *)(b + o[8]);
     mem1_pool = (uint32_t)p; mem1_sz = n + 32u;
-    return 1;
+    return 0;
 }
 static unsigned int cam_dump_init(void)
 {
     if (!is_camera("5D3", "1.2.3")) { lvfix_blocked = 1; printf("lvfix: only for 5D3 1.2.3 => disabled\n"); return 1; }   /* U0: ROM patche a MMIO jen pro 5D3 1.2.3; chyba initu ⇒ ML vypne cbr + prop handlery, API vraci 0 */
     {   int mx = 0; mem1_free0 = (uint32_t)GetFreeMemForAllocateMemory(); if (!GetSizeOfMaxRegion(&mx)) mem1_max0 = (uint32_t)mx;   /* MEM1: AllocateMemory hned po nacteni modulu */
-        if (!mem1_alloc()) { lvfix_blocked = 1; printf("lvfix: MEM1 pool nelze (AllocateMemory %d) => lvfix NEAKTIVNI\n", (int)mem1_free0); return 1; } }
+        const struct lvfix_diag_hooks *k = dh[LVFIX_DIAG_SLOT_DBG]; if (k && k->init) k->init(); }   /* UK8 C1: kit si alokuje diag pool (prod nic) */
     sk_fn =((void *)mlv_rec_skip_frames != (void *)ret_0) ? mlv_rec_skip_frames : 0;   /* PL65: zahazovani jen na startu klipu (SK_OK) */
     rl_buf = (char *)fio_malloc(RL_BUF_SZ);   /* PL71 */
     if ((void *)mlv_rec_register_cbr != (void *)ret_0) pr_cbr = mlv_rec_register_cbr(1u << 3, (void *)pr_stopped_cbr, 0) ? 1u : 0u;   /* PL68 */

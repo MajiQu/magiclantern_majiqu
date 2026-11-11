@@ -15,8 +15,23 @@
 #include <menu.h>
 #include <config.h>
 #include "../lvfix/lvfix_dbg.h"
+#include "../lvfix/lvfix_diag.h"
 
 extern const struct lvfix_dbg *lvfix_get_dbg(int ver) __attribute__((weak));
+extern const struct lvfix_diag *lvfix_get_diag(int ver) __attribute__((weak));
+
+/* UK8 (11.11.): lvdbg = slot 0 diag API lvfix (lvfix_diag.h). Diagnostika, ktera driv zila v lvfix, se stehuje sem; lvfix bez kitu
+ * nic nealokuje, nesbira ani nepise. C1: diag pool (LVR historie, E12/E7 zaznam prehravace, TS1) alokuje kit v hooks.init
+ * (vola ho lvfix z initu, na miste driv mem1_alloc ⇒ mereni AllocateMemory v BOOTFIX CL6 je pred poolem jako driv). */
+static const struct lvfix_diag *LD = 0;
+static void kit_init(void)
+{
+    const uint32_t n = LD->mem(0, 0);
+    void *p = malloc(n);   /* netemporalni ⇒ AllocateMemory (lvfix odmitne pamet obrazu Canonu) */
+    if (p && LD->mem(p, n)) { free(p); p = 0; }
+    if (!p) printf("lvdbg: diag pool %d B nelze => bez LVR historie / E12 / E7 / TS1\n", (int)n);
+}
+static const struct lvfix_diag_hooks kit_hooks = { .init = kit_init };
 
 /* ulozene hodnoty prepinacu persist (po 4 bitech, poradi = poradi v tabulce lvfix); -1 = jeste neulozeno ⇒ def */
 static CONFIG_INT("lvdbg.m1", dbg_m1, -1);
@@ -147,13 +162,14 @@ static int build_menu(void)
 static unsigned int lvdbg_init(void)
 {
     D = &lvfix_get_dbg ? lvfix_get_dbg(LVFIX_DBG_VER) : 0;
+    if (&lvfix_get_diag && (LD = lvfix_get_diag(LVFIX_DIAG_VER)) != 0 && LD->attach(LVFIX_DIAG_SLOT_DBG, &kit_hooks) != 0) LD = 0;   /* UK8 */
     if (D) { apply_saved(); build_menu(); }
     else grp_entries[0].priv = MENU_EOL_PRIV;
     menu_add("Debug", lvdbg_menu, COUNT(lvdbg_menu));
     return 0;
 }
 
-static unsigned int lvdbg_deinit(void) { return 0; }
+static unsigned int lvdbg_deinit(void) { if (LD) { LD->attach(LVFIX_DIAG_SLOT_DBG, 0); LD = 0; } return 0; }
 
 MODULE_INFO_START()
     MODULE_INIT(lvdbg_init)

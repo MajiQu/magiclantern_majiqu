@@ -15,11 +15,13 @@
  *   edo    — EngDrvOuts MIMO REC: regs[0] = prvni registr, regs[1] = ukazatel na hodnoty (RAM), regs[2] = pocet.
  *   rov    — par-list registru MIMO REC: regs[0] = ukazatel na pary {reg, val}, konec reg = 0xFFFFFFFF.
  *   Haky po vypinaci koncí hned na zacatku (fx_pwr_ev) ⇒ tapy se po vypinaci nevolaji.
+ *   init   — (v2) z initu lvfix (cam_dump_init, pred instalaci haku), jen slot 0 (lvdbg, attach v lvdbg_init — init modulu abecedne):
+ *            kit si alokuje diag pool (n = d->mem(0, 0); p = malloc(n); d->mem(p, n) == 0 ⇒ prijato). Bez kitu lvfix zadny pool nema.
  * Kazdy tap (engio/edo/rov) smi mit pripojen jen JEDEN slot (attach vrati -2). */
 #ifndef LVFIX_DIAG_H
 #define LVFIX_DIAG_H
 
-#define LVFIX_DIAG_VER 1
+#define LVFIX_DIAG_VER 2   /* v2 (UK8, 11.11.): hooks.init + mem (diag pool jen s kitem) */
 
 enum { LVFIX_DIAG_SLOT_DBG = 0, LVFIX_DIAG_SLOT_TEST = 1, LVFIX_DIAG_NSLOT = 2 };
 
@@ -28,6 +30,7 @@ struct lvfix_diag_hooks {
     void (*engio)(const uint32_t *regs);
     void (*edo)(const uint32_t *regs);
     void (*rov)(const uint32_t *regs);
+    void (*init)(void);                     /* v2 */
 };
 
 struct lvfix_cfg_item {             /* volba / paka lvfix pro KONFIG a menu kitu (jen cteni) */
@@ -45,6 +48,7 @@ struct lvfix_diag {
     const volatile uint32_t *hk; int hk_n;                            /* pocty volani haku (MOD63) */
     uint32_t (*lv_sec)(uint32_t k, uint32_t *o, int n);               /* sekundovy zaznam LV (jako lvfix_api lv_sec) */
     const struct lvfix_cfg_item *cfg; int cfg_n;                      /* volby a paky (KONFIG generovany z tabulky) */
+    uint32_t (*mem)(void *p, uint32_t n);                             /* v2: diag pool — p = 0 ⇒ potrebna velikost; jinak 0 = prijato (kit pamet neuvolni) */
 };
 
 const struct lvfix_diag *lvfix_get_diag(int ver);
