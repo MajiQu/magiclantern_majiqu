@@ -9,4 +9,4 @@ $(shell echo '$(LVTEST_BUILD)' | cmp -s - .build_id || echo '$(LVTEST_BUILD)' > 
 
 include $(TOP_DIR)/modules/Makefile.modules
 
-lvtest.o: .build_id cscan_core.c   # CS1: jadro Clip scan je vlozene (#include)
+lvtest.o: .build_id cscan_core.c lvtest_ext.c   # CS1: jadro Clip scan je vlozene (#include); UK9: lvtest_ext.c taky

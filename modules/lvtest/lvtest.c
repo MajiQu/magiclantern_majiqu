@@ -1808,7 +1808,7 @@ static MENU_UPDATE_FUNC(m15_upd)
 /* ── menu ── */
 static int t0_attach(void)   /* poradi initu modulu neni dane ⇒ pripojit i pozdeji (pri spusteni testu) */
 {
-    if (!T) { T = &lvplay_get_tapi ? lvplay_get_tapi(LVPLAY_TAPI_VER) : 0; if (T) T->set_tick(t0_tick); }
+    if (!T) { T = &lvplay_get_tapi ? lvplay_get_tapi(LVPLAY_TAPI_VER) : 0; if (T) { T->set_tick(t0_tick); ext_attach(); } }   /* UK9: + vzorkovac obrazu PB2/PB4 (lvtest_ext.c) */
     if (!LF) LF = &lvfix_get_api ? lvfix_get_api(LVFIX_API_VER) : 0;
     if (!LD && &lvfix_get_diag && (LD = lvfix_get_diag(LVFIX_DIAG_VER)) != 0 && LD->attach(LVFIX_DIAG_SLOT_TEST, &lt_hk_idle) != 0) LD = 0;   /* UK1 */
     return T != 0;
@@ -1902,7 +1902,7 @@ static unsigned int lvtest_init(void)
 }
 static unsigned int lvtest_deinit(void)
 {
-    if (T) T->set_tick(0);
+    if (T) { ext_detach(); T->set_tick(0); }   /* UK9 */
     if (LD) { LD->attach(LVFIX_DIAG_SLOT_TEST, 0); LD = 0; }   /* UK1 */
     m15_free();
     t0_free();
