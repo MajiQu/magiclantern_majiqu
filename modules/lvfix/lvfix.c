@@ -12035,7 +12035,6 @@ static void e2_write(void)
  * A (raw ON): T0 R1 T1 T1b T2 T4 R2 T5 T6 · B (raw OFF): T0 R1 T3 · C (pasivne): MLV hlavicky + rychlost cteni A:/B:.
  * Vystup: ML/LOGS/SnnSUM.TXT (souhrn + VERDIKTY, prepisuje se po kazde variante), SnnVk.TXT (log E2), SnnVkM.TXT (MB1, denik, otisk),
  * SnnVkL.BIN (L0 A|B pruh 512 B × 2368 r.), SnnVkD.BIN (develop A|B kazdy 16. r.), SnnVkC.422 (LCD). Nastroj: tools/ser_analyze.py */
-#define SER_MARK "ML/DC1.DON"   /* DC1: znacka auto serie D (smazat ⇒ serie znovu) */
 typedef struct { const char *name; uint32_t fl, frames, r70, r7C, xreg, xval; const uint32_t *xl; } ser_var_t;   /* SER6: xreg/xval; SER9: xl = {reg,val}…,0 */
 #define R7C_P43 ((16u + 486u) << 16 | 16u)
 #define R70_T1  0x08E701E6u
@@ -14726,7 +14725,7 @@ static void ser_task(void *unused)
         ser_idx = i; }
     ser_sn = 0; ser_vi = 0;
     {   uint32_t sz; if (FIO_GetFileSize("ML/SERIE.CFG", &sz) == 0) { FIO_RemoveFile("ML/SERIE.DON"); FIO_RenameFile("ML/SERIE.CFG", "ML/SERIE.DON"); }   /* hned: pad uprostred ⇒ zadna smycka pri dalsim bootu */
-        FILE *f = FIO_CreateFile(SER_MARK); if (f) { FIO_WriteFile(f, "DC1\n", 4); FIO_CloseFile(f); } }
+    }
     SP("SER1 serie testu prehravani | soubor S%02d | plan \"%s\" | start t=%d ms\n", ser_idx, ser_plan, (int)get_ms_clock());
     SP("KONFIG: E10_PAT %d E21_DS %d E23_FMT %x E34_W1952 %d FAST_HOOKS %d lvfix_on %d lvg %d (hlidac za serie VYP) | cap L0a %x L0b %x dev %x V %x\n",
        E10_PAT, E21_DS, (unsigned)E23_FMT, E34_W1952, (int)FAST_HOOKS, (int)lvfix_on, lvg_eff(), (unsigned)cap_l0a, (unsigned)cap_l0b, (unsigned)cap_dev, (unsigned)cap_v);
@@ -14760,6 +14759,7 @@ static void ser_task(void *unused)
 static void ser_step(uint32_t now)   /* rl_task: spoustec */
 {
     static uint32_t ok_since = 0;
+    if (!lvfix_dbgkit) return;   /* SER0 (11.11.): serie = vyvojovy nastroj (logy jen s lvdbg) ⇒ v prod nikdy */
     if (ser_menu && !ser_req && !ser_started) { ser_alloc(); if (!ser_plan[0]) snprintf(ser_plan, sizeof(ser_plan), "A"); ser_req = 1; }
     if (!ser_req || ser_started) return;
     int good = ser_ok_lv() && pset_armed && init_gate();
@@ -14772,11 +14772,7 @@ static void ser_step(uint32_t now)   /* rl_task: spoustec */
 static void ser_init(void)   /* cam_dump_init: SERIE.CFG / SER_AUTO ⇒ plan + pamet (pri bootu, ne za LV) */
 {
     uint32_t sz; char b[16];
-    if (FIO_GetFileSize("ML/SERIE.CFG", &sz) != 0) {
-        if (FIO_GetFileSize(SER_MARK, &sz) == 0) return;   /* DC1: auto serie D uz probehla (znacka se zaklada pri startu serie) */
-        snprintf(ser_plan, sizeof(ser_plan), "D"); ser_alloc(); ser_req = 1;   /* DC1: 1× automaticky, bez menu a bez CFG */
-        return;
-    }
+    if (FIO_GetFileSize("ML/SERIE.CFG", &sz) != 0) return;   /* SER0 (11.11.): bez CFG nic — DC1 auto serie D pryc (znacka DC1.DON bez debug kitu nesla zapsat ⇒ serie pri kazdem startu ciste karty) */
     memset(b, 0, sizeof(b)); read_file("ML/SERIE.CFG", b, sizeof(b) - 1);
     int n = 0; for (int i = 0; b[i] && n < 6; i++) { char c = b[i]; if (c >= 'a' && c <= 'z') c -= 32; if ((c == 'A' || c == 'B' || c == 'D') && !strchr(ser_plan, c)) { ser_plan[n++] = c; ser_plan[n] = 0; } }
     if (!n) snprintf(ser_plan, sizeof(ser_plan), "A");
