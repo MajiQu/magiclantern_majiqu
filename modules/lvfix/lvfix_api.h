@@ -133,6 +133,33 @@ struct lvfix_api {
     int  (*x5_poll)(uint32_t now);
 };
 
+/* RR1 (11.11.2026, FX591 — memory research_2026_11_11_rec_ready): ZAMEK REC PO KLIPU = predikat REC_READY (lvfix rr_why / rr_busy). Stav posledni
+ * epizody (konec klipu → uvolneni) JEN PRO CTENI: globalni pole lvfix_rrs[RRS_N] (vzor lvfix_tev; lvtest ho cte weak symbolem). Casy = get_ms_clock() | 1
+ * (0 = jeste ne). Cleny se zaznamenavaji az po STOPPED klipu (u ne-RAW klipu hned); mimo 1x3 je FIRE hotovo = STOPPED. Nove polozky jen PRED RRS_N. */
+enum { RRS_EP = 0,   /* poradi epizody (konec REC) od zapnuti */
+       RRS_T0,       /* konec REC (RECORDING 1 → 0 = rr_recend) */
+       RRS_MODE,     /* paka lvfix_rr_mode na zacatku epizody (0 = PL90 6 s, 1 = podlaha 2,5 s + stavy, 2 = jen stavy) — DOCASNE */
+       RRS_RAW,      /* klip byl RAW (mlv_lite PREPARING od minuleho konce REC) */
+       RRS_STOP,     /* mlv_lite cbr STOPPED (flush, SD zapisovac, free_buffers, bity, Resume LV, RAW_IDLE) */
+       RRS_MEM,      /* pamet mlv_lite po REC zpet (realokace ShootTask dobehla) */
+       RRS_LV,       /* LV bezi, ne pauza, ne lv_bounce */
+       RRS_FFAST,    /* FIRE prokazane zdravy snimky epochy (12 plnych v rade, >= 20 sn/s) */
+       RRS_PR0,      /* PL68 obnova FIRE skoncila (pr_state 0) */
+       RRS_REL,      /* zamek uvolnen */
+       RRS_WHY,      /* posledni nenulova maska RRW_* pred uvolnenim */
+       RRS_END,      /* 1 REC_READY, 2 uvolneno bez REC_READY (strop / rezim 0 PL90), 3 novy REC driv nez uvolneni (Movie Restart) */
+       RRS_MST,      /* mlvl_rec_state() pri uvolneni (0xFFFFFFFF = mlv_lite bez exportu) */
+       RRS_KT0,      /* KRYT2 epizoda REC (Saving clip): zacatek krytu */
+       RRS_KMS,      /* … delka krytu ms (0 = kryt nebezel / jeste bezi) */
+       RRS_KZIV,     /* … LV_SLOZENO (zive) ms od zacatku krytu, 0 = nedosazeno */
+       RRS_KTOK,     /* … vlastnik hotov (= zamek uvolnen) ms od zacatku krytu */
+       RRS_KEND,     /* … konec krytu: znak 'L' LV_SLOZENO, 'C' strop, 'R' REC, 'M' menu, 'U' ustup, 'V' vystup */
+       RRS_KKEYS,    /* … klaves spolknuto za krytu (KL1) */
+       RRS_NCAP,     /* kumulativne od zapnuti: uvolneni stropem (rezim 1/2) */
+       RRS_NEAT,     /* kumulativne: klaves REC / LV spolknutych zamkem MIMO kryt (lvfix_keypress) */
+       RRS_N };
+enum { RRW_FLOOR = 1, RRW_MLV = 2, RRW_MEM = 4, RRW_LV = 8, RRW_FIRE = 16 };   /* duvody, proc REC_READY neplati (RRS_WHY) */
+
 const struct lvfix_api *lvfix_get_api(int ver);
 
 /* ── sdilene pomucky (obe moduly) ── */

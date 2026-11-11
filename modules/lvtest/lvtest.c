@@ -74,7 +74,7 @@ extern int GetFreeMemForMalloc(void); extern int GetFreeMemForAllocateMemory(voi
 /* ── scenare ── */
 enum { C57 = 0, C57SD = 1, C41 = 2, CNAT = 3, NCAT };
 static const char *const cat_name[NCAT] = { "5.7K CF", "5.7K+SD", "4.1K", "1080p" };
-enum { A_END = 0, A_PLAY, A_GOTO, A_REC, A_PLAYNEW, A_CHECK, A_MODE, A_LVMEAS, A_MENU, A_BITS, A_LEVER, A_FR, A_GATE, A_PREV };   /* FX580: A_PB6 (paka lvplay_pb6) odstraneno — PB6 pryc */   /* RC13: A_SIO (A/B paky K2) odstraneno — K2 je konstanta [M FX549] */   /* T2v19: A_PREV c = Preview 3.3K/3K/2.8K/2.5K jako menu (2 Half, 3 Full) pro dalsi A_MODE 1x1 */   /* HFR60: A_FR c = radek 3x3 Frame rate (id cm_frt) pro dalsi A_MODE 2; A_GATE = STOP pri chybe v predchozim kroku */   /* FX469: A_LEVER c = crop_rec crop_lazy2 (L4/L5) */   /* T2v17: A_BITS c = bitdepth_cfg (0 14 b, 4 12, 3 10, 2 9, 1 8) */
+enum { A_END = 0, A_PLAY, A_GOTO, A_REC, A_PLAYNEW, A_CHECK, A_MODE, A_LVMEAS, A_MENU, A_BITS, A_LEVER, A_FR, A_GATE, A_PREV, A_RECNOW };   /* RR1 (FX591): A_LEVER c = lvfix_rr_mode (zamek po REC); A_RECNOW c = s, REC hned po odkryti */   /* FX580: A_PB6 (paka lvplay_pb6) odstraneno — PB6 pryc */   /* RC13: A_SIO (A/B paky K2) odstraneno — K2 je konstanta [M FX549] */   /* T2v19: A_PREV c = Preview 3.3K/3K/2.8K/2.5K jako menu (2 Half, 3 Full) pro dalsi A_MODE 1x1 */   /* HFR60: A_FR c = radek 3x3 Frame rate (id cm_frt) pro dalsi A_MODE 2; A_GATE = STOP pri chybe v predchozim kroku */   /* FX469: A_LEVER c = crop_rec crop_lazy2 (L4/L5) */   /* T2v17: A_BITS c = bitdepth_cfg (0 14 b, 4 12, 3 10, 2 9, 1 8) */
 /* A_CHECK (T1c): nejnovejsi klip ze souboru, bez prehravani; A_REC c = sekund (0 = REC_MS)
  * T2: A_MODE c = rezim (1 = 1x3 5.7K 2.46, 3 = 1x3 4.1K 16:9, 2 = 3x3 1080p, W11(p) = 1x1 preset p z crop_rec cm_p11t, 0 = puvodni); A_LVMEAS c = sekund mereni LV; A_MENU = ML menu otevrit + zavrit */
 typedef struct { uint8_t a; int32_t c; } act_t;   /* T2v8: c 32 b (1x1 = 4 | preset << 16, kod crop_mood_play) */
@@ -170,13 +170,16 @@ static const tstep_t t2p_11[] = { T2_ALL11, T2_BACK };
 static const tstep_t t2p_bits[] = { T2_BITS, T2_BACK };
 static const tstep_t t2p_half[] = { T2_HALF, T2_BACK };   /* T2v19 */
 static const tstep_t t2p_rchk[] = { T2_ALL13, T2_HALF, T2_BITS, T2_BACK };   /* T2v19c (user 07.11.: „testovat jen problemovou cast“): 1x3 + Half + bity v 1 behu = 1 T2SUM (kazdy beh soubor prepise) */
-/* FX469 (user 01.11.: „stable test jen na tuto cast“): blok 1x3 bitu (tam padalo RC4: kroky 67 -3, 70 a 83 opakovani) s pakou L4/L5 = 1, pak tentyz blok s pakou 0 ⇒ A B (Rounds 2 = A B A B). */
-#define T2_TUNE(L) \
-    { "1x3 5.7K bity: paka L4/L5 = " #L " + 14 b + rezim + LV 8 s", { { A_LEVER, L }, { A_BITS, 0 }, { A_MODE, 1 }, { A_LVMEAS, 8 } } }, \
-    T2_BITREC("1x3 5.7K bity", "12 b", 4), T2_BITREC("1x3 5.7K bity", "10 b", 3), T2_BITREC("1x3 5.7K bity", "9 b", 2), T2_BITREC("1x3 5.7K bity", "8 b", 1), \
-    { "1x3 5.7K bity: prehrani 8 b klipu + LV 10 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 10 } } }, \
-    T2_BACK
-static const tstep_t t2p_tune[] = { T2_TUNE(1), T2_TUNE(0) };
+/* RR1 (11.11.2026, FX591 — memory research_2026_11_11_rec_ready; driv FX469 „1x3 tune“ s pakou crop_lazy2, ta v crop_rec od RC5 neni): REC HNED PO REC.
+ * Par = paka zamku (A_LEVER 0 = dnes 6 s / 2 = REC_READY) + REC + REC HNED (A_RECNOW: <= 100 ms po odkryti, bez IDLE_MS a bez cteni karty) + kontrola nejnovejsiho
+ * klipu ze souboru a existence predposledniho (A_CHECK 2). Ramena A B A B v kazdem rezimu; LV 8 s po bloku; RRS1 radek za kazdou epizodu (casy clenu REC_READY). */
+#define T2_RRP(NM, M, R) { NM ": zamek " #M ": REC " #R " s + REC HNED 3 s + kontrola", { { A_LEVER, M }, { A_REC, R }, { A_RECNOW, 3 }, { A_CHECK, 2 } } }
+#define T2_RRM(NM, W, PA, PC) \
+    { NM ": rezim + LV 8 s", { { A_MODE, W }, { A_LVMEAS, 8 }, { PA, PC } } }, \
+    T2_RRP(NM, 0, 3), T2_RRP(NM, 2, 3), T2_RRP(NM, 0, 3), T2_RRP(NM, 2, 3), \
+    { NM ": LV po REC 8 s", { { A_LVMEAS, 8 } } }
+static const tstep_t t2p_rrn[] = { T2_RRM("1x3 5.7K 2.46", 1, A_PREV, 3), T2_RRP("1x3 5.7K 2.46", 0, 20), T2_RRP("1x3 5.7K 2.46", 2, 20),
+    T2_RRM("3x3 1080p", 2, A_END, 0), T2_RRM("1x1 3.3K 2.39", W11(1), A_END, 0), T2_RRM("1x1 3.3K 16:9", W11(0), A_END, 0), T2_BACK };   /* 1x3 krok 1: Preview Full pro 1x1 (T2v19b) */
 /* K2: cast „1x3 K2 A/B“ odstranena 08.11. — K2 je v crop_rec konstanta [M FX549 ABAB: ADTG 51–55 vs 115–123 us/sn, canon 2116–2123 vs 2390–2473 us,
  * CE 0/4 vs 1/4 klipu]; cisla v memory/project_test_FX549_K2_2026_11_08.md. Blok 1x3 zustava jako cast „jen 1x3“ (t2p_13). */
 /* HFR60 (02.11.2026, memory research_2026_11_02_hfr60): cast „3x3 HFR“ — 3x3 Frame rate 23.976 → 25 → 40 → 45 → 48 → 50 → 59.94 (id cm_frt 0 2 1 3 4 5 6), u kazdeho
@@ -218,7 +221,7 @@ static const tstep_t t2p_rap[] = { T2_RAPSET, T2_RAPSET, T2_BACK };
 static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] = {
     { "vse (STABLE)", t2_steps, (int)COUNT(t2_steps) }, { "jen 1x3", t2p_13, (int)COUNT(t2p_13) },
     { "jen 1x1", t2p_11, (int)COUNT(t2p_11) }, { "1x3 -> 3x3 6x", t2p_sw, (int)COUNT(t2p_sw) }, { "jen bity (matice)", t2p_bits, (int)COUNT(t2p_bits) },
-    { "rozptyl ABAB (hrac)", t2p_var, (int)COUNT(t2p_var) }, { "1x3 ladeni A/B (L4/L5)", t2p_tune, (int)COUNT(t2p_tune) }, { "3x3 HFR (Frame rate)", t2p_hfr, (int)COUNT(t2p_hfr) },
+    { "rozptyl ABAB (hrac)", t2p_var, (int)COUNT(t2p_var) }, { "REC hned po REC (zamek ABAB)", t2p_rrn, (int)COUNT(t2p_rrn) }, { "3x3 HFR (Frame rate)", t2p_hfr, (int)COUNT(t2p_hfr) },
     { "1x1 Half", t2p_half, (int)COUNT(t2p_half) },   /* T2v19 */
     { "1x3 + Half + bity", t2p_rchk, (int)COUNT(t2p_rchk) },   /* T2v19c */
     { "1x1 REC stop x24 (DMA straz)", t2p_dg, (int)COUNT(t2p_dg) },   /* T2v23 */
@@ -258,6 +261,7 @@ enum { ST_OFF = 0, ST_ARM, ST_SCAN, ST_STEP, ST_IDLE_WAIT, ST_WAIT_STREAM, ST_RU
 static volatile int st = ST_OFF;
 static int sc = 0;                       /* scenar (SC) */
 static uint32_t st_t = 0, seg_t = 0, idle_since = 0, rec_t = 0, rec_dt = 0, rec_ms = REC_MS, rec_len = 0;   /* rec_len = zmerena delka posledniho REC (ms) */
+static uint32_t rn_on = 0, rn_t = 0, rn_n = 0, rn_neat = 0, rn_neat0 = 0, rrs_logged = 0;   /* RR1: A_RECNOW bezi, posledni stisk, stisku, spolknuto lvfixem pri poslednim / 1. stisku; posledni RRS1 */
 static int round_i = 0, step_i = 0, act_i = 0, seg_i = 0, scan_i = 0, scan_n = 0, step_bad = 0;
 static char cat_name_clip[NCAT][16];     /* nejnovejsi klip kazdeho typu (jmeno; index se po REC posune ⇒ hledat podle jmena) */
 static struct lvplay_tclip cat_info[NCAT];
@@ -307,6 +311,10 @@ extern volatile uint32_t __attribute__((weak)) lvfix_tev[LT_N];          /* T2v1
 extern void __attribute__((weak)) crop_t2_restore(void);                  /* T2v16: crop_rec — vratit mlv_lite Resolution / Aspect ratio usera (prepis T2 je nastavuje jako menu) */
 extern int display_is_on(void);
 extern volatile int __attribute__((weak)) crop_lazy2, crop_lz_skip, crop_lz_wr;   /* FX469 crop_rec L4/L5 */
+extern volatile int __attribute__((weak)) lvfix_rr_mode;                   /* RR1 (FX591): lvfix DOCASNA paka zamku po REC (0 = 6 s, 1 = podlaha 2,5 s, 2 = REC_READY) */
+extern volatile uint32_t __attribute__((weak)) lvfix_rrs[RRS_N];            /* RR1: lvfix stav posledni epizody zamku po REC (lvfix_api.h RRS_*) */
+static int rr_menu = 0;   /* RR1: rucni volba „REC lock (test)“ — po testu se paka vraci sem (ne do CONFIG, po zapnuti 0) */
+static void rr_restore(void) { if (&lvfix_rr_mode) lvfix_rr_mode = rr_menu; }
 extern void __attribute__((weak)) crop_mood_bitset(int cfg);   /* T2v17: crop_rec — Bit depth jako menu (plati od dalsiho REC) */
 extern void __attribute__((weak)) crop_mood_t2fr(int id);   /* HFR60: crop_rec — radek 3x3 Frame rate pro T2 prepis 3x3 */
 extern int __attribute__((weak)) crop_mood_hfr(int cfg);     /* HFR60: 0 cil fps×1000, 2 A<<16|B, 6 bezi dev<<16|cteni, 9 pojistka 40p */
@@ -574,6 +582,7 @@ static void t0_abort(const char *why, uint32_t now)
     if (T->sd_fix) T->sd_fix();
     if (&crop_t2_restore) crop_t2_restore();   /* T2v16: volby zaznamu usera zpet i bez navratu rezimu */
     bits_restore();   /* T2v17 */
+    rr_restore();     /* RR1: paka zamku zpet na rucni volbu (vychozi 0) */
     powersave_permit();   /* APO1: Auto power off zase povolen */
     sd_log("po preruseni"); t0_flush();
     NotifyBox(20000, "Autotest %s ABORTED: %s\nSAFE TO POWER OFF", SC[sc].tag, why); beep_times(3);
@@ -626,6 +635,7 @@ static void t0_final(uint32_t now)
     if (T->sd_fix) T->sd_fix();   /* T2f: odemknout ovladac SD, pak teprve „muzes vypnout“ */
     if (&crop_t2_restore) crop_t2_restore();   /* T2v16: navrat rezimu je uz vratil; pojistka */
     bits_restore();   /* T2v17 */
+    rr_restore();     /* RR1: paka zamku zpet na rucni volbu (vychozi 0) */
     powersave_permit();   /* APO1: Auto power off zase povolen (Canon odpocet od ted) */
     sd_log("konec testu"); t0_flush();
     NotifyBox(30000, "Autotest %s done: %d OK, %d FAIL, %d skipped%s%s\nSAFE TO POWER OFF (wait for the card LED)", SC[sc].tag, n_ok, n_fail, n_skip, sc == 2 ? "\n" : "", sc == 2 ? vo : ""); beep_times(3);
@@ -646,15 +656,29 @@ static void act_run(uint32_t now)
     if (a->a == A_REC) {
         rec_ms = a->c > 0 ? (uint32_t)a->c * 1000u : REC_MS;
         rec_no++;   /* T2v11 OSD */
+        rn_on = 0;   /* RR1 */
         T->clips(); struct lvplay_tclip c; snprintf(rec_prev, sizeof(rec_prev), "%s", T->clip(0, &c) ? c.name : "-");
         t0_log("   REC %d s (nejnovejsi pred REC %s, LV 6804 %x, pamet malloc %d alloc %d)\n", (int)(rec_ms / 1000u), rec_prev, (unsigned)shamem_read(0xC0F06804u), GetFreeMemForMalloc(), GetFreeMemForAllocateMemory());
         sd_log("pred REC");
         tev_snap(tevR); lw_reset(now);   /* T2v16: citace lvfix a zivost nahledu za tento REC */
         schedule_movie_start(); go(ST_REC_ON, now); return;
     }
+    if (a->a == A_RECNOW) {   /* RR1 (FX591): REC HNED po odkryti — bez IDLE_MS a bez cteni karty (zamek po REC musi sam vedet, kdy je kamera pripravena); rec_prev beze zmeny (A_CHECK 2) */
+        const volatile uint32_t *r = &lvfix_rrs[0] ? lvfix_rrs : 0;
+        rec_ms = a->c > 0 ? (uint32_t)a->c * 1000u : REC_MS;
+        rec_no++;
+        t0_log("   REC HNED %d s: stisk +%d ms po uvolneni zamku (epizoda %d, kryt %d ms, konec %d, rezim %d)\n", (int)(rec_ms / 1000u),
+               r && r[RRS_REL] ? (int)(now - r[RRS_REL]) : -1, r ? (int)r[RRS_EP] : -1, r ? (int)r[RRS_KMS] : -1, r ? (int)r[RRS_END] : -1, &lvfix_rr_mode ? lvfix_rr_mode : -1);
+        tev_snap(tevR); lw_reset(now);
+        rn_on = 1; rn_n = 1; rn_t = now; rn_neat = rn_neat0 = r ? r[RRS_NEAT] : 0u;
+        schedule_movie_start(); go(ST_REC_ON, now); return;
+    }
     if (a->a == A_CHECK) {   /* T1c: nejnovejsi klip ze souboru, bez prehravani (A .MLV na CF, pak B .M00 na SD, kdyz je spanning) */
         T->clips(); struct lvplay_tclip c;
         if (!T->clip(0, &c) || !strcmp(c.name, rec_prev)) { step_bad |= F_NOCLIP; t0_log("   novy klip nevznikl (nejnovejsi %s)\n", c.name); act_next(now); return; }
+        if (a->c == 2) { struct lvplay_tclip c1; const int h1 = T->clip(1, &c1);   /* RR1: par REC + REC HNED — predposledni musi byt taky novy */
+            if (!h1 || !strcmp(c1.name, rec_prev)) { step_bad |= F_NOCLIP; t0_log("   1. klip paru nevznikl (predposledni %s, pred parem %s)\n", h1 ? c1.name : "-", rec_prev); }
+            else t0_log("   par: 1. klip %s, 2. (REC HNED) %s\n", c1.name, c.name); }
         chk_clip = c; chk_f = FIO_OpenFile(c.path, O_RDONLY | O_SYNC);
         chk_off = 0; chk_blocks = 0; chk_n = 0; chk_nA = 0; chk_min = chk_max = 0; chk_fnmin = 0xFFFFFFFFu; chk_fnmax = 0; chk_distinct = 0; chk_fid = 0; chk_berr = 0; chk_err = chk_f ? 0 : 1; chk_dup = 0; chk_pfn = 0; chk_psz = 0; chk_ph = 0; chk_pts = 0; chk_dtn = 0; chk_dtmin = chk_dtmax = 0; chk_poff = 0; chk_cand = 0; chk_cpart = 0;
         t0_log("   kontrola %s ze souboru (bez prehravani)%s\n", c.path, chk_f ? "" : ": NEJDE OTEVRIT");
@@ -691,7 +715,7 @@ static void act_run(uint32_t now)
         t2_prev = (int)a->c;
         if (!&crop_mood_prevset) { step_bad |= F_MODE; t0_log("   A_PREV: crop_rec bez crop_mood_prevset\n"); act_next(now); return; }
         crop_mood_prevset((int)a->c); t0_log("   Preview 3.3K/3K/2.8K/2.5K := %s\n", a->c == 2 ? "Half" : a->c == 3 ? "Full" : a->c == 4 ? "Centre" : "?"); act_next(now); return; }
-    if (a->a == A_LEVER) { if (&crop_lazy2) crop_lazy2 = (int)a->c; t0_log("   paka L4/L5 (zapis 0815C + zdvih cerne jen pri zmene) := %d%s\n", (int)a->c, &crop_lazy2 ? "" : " (crop_rec bez paky!)"); act_next(now); return; }   /* FX469 */
+    if (a->a == A_LEVER) { if (&lvfix_rr_mode) lvfix_rr_mode = (int)a->c; t0_log("   paka zamku po REC lvfix_rr_mode (0 = 6 s, 1 = podlaha 2,5 s, 2 = REC_READY) := %d%s\n", (int)a->c, &lvfix_rr_mode ? "" : " (lvfix bez paky!)"); act_next(now); return; }   /* RR1 (driv FX469 crop_lazy2) */
     if (a->a == A_BITS) {   /* T2v17: Bit depth jako menu; plati od dalsiho REC, cekani 3,5 s na prepocet LV (precedent Bit matrix PVM1) */
         if (!&crop_mood_bitset) { step_bad |= F_MODE; t0_log("   A_BITS: crop_rec bez crop_mood_bitset\n"); act_next(now); return; }
         crop_mood_bitset((int)a->c); t0_log("   bity ⇒ %s (bitdepth_cfg %d)\n", (unsigned)a->c < 5u ? bd_nm[a->c] : "?", (int)a->c); go(ST_BITS, now); return;
@@ -760,6 +784,25 @@ static void osd_draw(uint32_t now)   /* T2v11 */
     snprintf(p1, sizeof(p1), "%s", l1); snprintf(p2, sizeof(p2), "%s", l2); t_last = now;
 }
 
+/* RR1 (FX591): zamek po REC — 1 radek RRS1 za epizodu do logu testu (RAM; na kartu jen t0_flush pres LF->fio_ok). Casy od konce REC (RRS_T0) v ms, −1 = nenastalo.
+ * „kdyby r1 / r2“ = kdy by zamek uvolnil rezim 1 / 2 z clenu teze epizody (pasivne v kazdem rameni; bez krytu LV_SLOZENO). Kryt: od zacatku krytu. */
+static int rrs_dt(const volatile uint32_t *r, int k) { return r[k] ? (int)(r[k] - r[RRS_T0]) : -1; }
+static int rrs_mx(int a, int b) { return (a < 0 || b < 0) ? -1 : a > b ? a : b; }
+static void rrs_log(uint32_t now)
+{
+    if (!&lvfix_rrs[0] || sc != 2) return;
+    const volatile uint32_t *r = lvfix_rrs;
+    if (!r[RRS_EP] || r[RRS_EP] == rrs_logged || !r[RRS_END]) return;
+    if (!r[RRS_KMS] && r[RRS_END] != 3u && now - r[RRS_REL] < 21000u) return;   /* pockat na konec krytu po REC (strop 4–5 s po uvolneni) */
+    rrs_logged = r[RRS_EP];
+    const int st = rrs_dt(r, RRS_STOP), me = rrs_dt(r, RRS_MEM), l1 = rrs_dt(r, RRS_LV), ff = rrs_dt(r, RRS_FFAST), p0 = rrs_dt(r, RRS_PR0);
+    const int m2 = rrs_mx(rrs_mx(st, me), rrs_mx(l1, ff)), m1 = rrs_mx(rrs_mx(rrs_mx(st, me), rrs_mx(l1, p0)), (int)2500);
+    const uint32_t ke = r[RRS_KEND];
+    t0_log("   RRS1 ep %d rezim %d raw %d | STOPPED +%d pamet +%d LV +%d FIRE rychle +%d PL68 hotovo +%d | uvolneno +%d konec %d duvod posl %x mlv %x | kryt od +%d %d ms, zive +%d, vlastnik +%d, konec %s, klaves %d | kdyby r1 +%d r2 +%d | stropu %d spolknuto %d\n",
+           (int)r[RRS_EP], (int)r[RRS_MODE], (int)r[RRS_RAW], st, me, l1, ff, p0, rrs_dt(r, RRS_REL), (int)r[RRS_END], (unsigned)r[RRS_WHY], (unsigned)r[RRS_MST],
+           rrs_dt(r, RRS_KT0), (int)r[RRS_KMS], r[RRS_KZIV] ? (int)r[RRS_KZIV] : -1, r[RRS_KTOK] ? (int)r[RRS_KTOK] : -1,
+           ke == 'L' ? "LV" : ke == 'C' ? "CAP" : ke == 'R' ? "REC" : ke == 'M' ? "MENU" : ke ? "jiny" : "-", (int)r[RRS_KKEYS], m1, m2, (int)r[RRS_NCAP], (int)r[RRS_NEAT]);
+}
 static void t0_tick(uint32_t now)
 {
     osd_draw(now);   /* T2v22: zpet z ticku lvplay jako ve v1zo (STABLE_10/11); FX426–432 nekreslily kvuli neuzavrenemu komentari u osd_t0 ve t_start */
@@ -770,6 +813,7 @@ static void t0_tick(uint32_t now)
         else if (!nolv) nolv = now | 1u;
         else if (now - nolv > 20000u) { nolv = 0; t0_abort("neni LiveView 20 s", now); return; } }
     struct lvplay_tstat s; T->stat(&s);
+    rrs_log(now);   /* RR1 */
     switch (st) {
     case ST_ARM:   /* po zavreni menu 3 s klid */
         if (gui_menu_shown()) { st_t = now; return; }
@@ -794,6 +838,7 @@ static void t0_tick(uint32_t now)
         {   static char cb[1024]; cfg_span = 0; FILE *f = FIO_OpenFile(cfgp, O_RDONLY | O_SYNC);   /* T2f: spanning z configu (SD se nesaha) */
             if (f) { int n = FIO_ReadFile(f, cb, sizeof(cb) - 1); FIO_CloseFile(f); if (n > 0) { cb[n] = 0; for (int i = 0; i + 22 < n; i++) if (!memcmp(cb + i, "raw.card_spanning = 1", 21)) cfg_span = 1; } } else cfg_span = -1; }
         sd_abort = 0;
+        t0_log("   zamek po REC (lvfix_rr_mode): %d (0 = 6 s, 1 = podlaha 2,5 s, 2 = REC_READY)%s\n", &lvfix_rr_mode ? lvfix_rr_mode : -1, &lvfix_rrs[0] ? "" : " | lvfix bez RRS (stary lvfix)");   /* RR1 */
         t0_log("   spanning (%s): %s | ochrana karty: po chybejici SD casti / selhani REC se dalsi REC vynechaji\n", cfgp, cfg_span == 1 ? "ZAP" : cfg_span == 0 ? "vyp" : "cfg nejde cist");
         sd_log("start");
         for (int c = 0; c < NCAT; c++) t0_log("   %s: %s\n", cat_name[c], cat_name_clip[c][0] ? cat_name_clip[c] : "NENI ⇒ kroky s nim VYNECHANY");
@@ -818,7 +863,7 @@ static void t0_tick(uint32_t now)
         mlv_r0 = menu_get_value_from_script("RAW video", "Resolution"); mlv_a0 = menu_get_value_from_script("RAW video", "Aspect ratio");
         t0_log("   mlv_lite pred testem: Resolution %d, Aspect ratio %d (T2 je meni jako vyber v Crop mood, na konci se musi vratit)\n", mlv_r0, mlv_a0);
         tev_snap(tevT); ag_frz = ag_frzs = ag_rfrz = ag_rfrzs = ag_clips = ag_part = ag_dup = ag_miss = ag_cerr = ag_img = ag_pskip = ag_nsnap = ag_win = ag_dark = 0; ag_long[0] = 0; im_have = 0;   /* T2v16 */
-        rec_tot = 0; for (int i = 0; i < SC[sc].n; i++) for (int k = 0; k < 4 && SC[sc].st[i].act[k].a != A_END; k++) if (SC[sc].st[i].act[k].a == A_REC) rec_tot++;
+        rec_tot = 0; for (int i = 0; i < SC[sc].n; i++) for (int k = 0; k < 4 && SC[sc].st[i].act[k].a != A_END; k++) if (SC[sc].st[i].act[k].a == A_REC || SC[sc].st[i].act[k].a == A_RECNOW) rec_tot++;
         rec_tot *= t0_rounds;   /* T2v11 OSD */
         go(ST_STEP, now); return; }
     case ST_STEP: {
@@ -841,8 +886,8 @@ static void t0_tick(uint32_t now)
         if (!s.idle) { idle_since = 0;
             if (now - st_t > IDLE_TO) { t0_log("   prehravac neni pripraven %d s: %s\n", (int)(IDLE_TO / 1000u), s.why); step_bad |= F_END; step_finish(0); next_step(now); }
             return; }
-        if (!idle_since) { idle_since = now | 1u; return; }
-        if (now - idle_since < IDLE_MS) return;
+        if (!idle_since) { idle_since = now | 1u; if (!(cur_act() && cur_act()->a == A_RECNOW)) return; }   /* RR1: A_RECNOW hned v 1. tiku bez krytu */
+        if (now - idle_since < (cur_act() && cur_act()->a == A_RECNOW ? 0u : IDLE_MS)) return;
         act_run(now); return;
     case ST_WAIT_STREAM:
         if (s.streaming && !s.switching && s.cur_clip == seg_want) { s0 = s; seg_t = now; go(ST_RUN, now); return; }
@@ -867,7 +912,9 @@ static void t0_tick(uint32_t now)
         if (now - st_t > END_TO) { t0_log("   konec: LV se nevratilo do %d s: %s (on %d req %d)\n", (int)(END_TO / 1000u), s.why, s.on, s.req); step_finish(F_END); next_step(now); }
         return;
     case ST_REC_ON:   /* REC se rozbehl? */
-        if (RECORDING) { rec_t = now; t0_log("   REC bezi za %d ms\n", (int)(now - st_t)); go(ST_REC_RUN, now); return; }
+        if (RECORDING) { rec_t = now; t0_log("   REC bezi za %d ms | stisku %d, spolknuto zamkem lvfix %d\n", (int)(now - st_t), rn_on ? (int)rn_n : 1,
+                                             rn_on && &lvfix_rrs[0] ? (int)(lvfix_rrs[RRS_NEAT] - rn_neat0) : 0); go(ST_REC_RUN, now); return; }
+        if (rn_on && &lvfix_rrs[0] && lvfix_rrs[RRS_NEAT] != rn_neat && now - rn_t >= 300u && rn_n < 20u) { rn_neat = lvfix_rrs[RRS_NEAT]; rn_n++; rn_t = now; schedule_movie_start(); }   /* RR1 */
         if (now - st_t > 15000u) { step_bad |= F_REC; t0_log("   REC se nerozbehl do 15 s\n"); act_next(now); }
         return;
     case ST_REC_RUN:
@@ -1055,7 +1102,7 @@ static void t0_tick(uint32_t now)
             if (!np && rf >= LCDF_MS) step_bad |= F_RECFRZ;
             if (!np && rf > ag_rfrz) { ag_rfrz = rf; ag_rfrzs = (uint32_t)step_no(); }
             return; }
-        if (now - rec_dt < 3000u) return;
+        if (now - rec_dt < (act_i < 3 && SC[sc].st[step_i].act[act_i + 1].a == A_RECNOW ? 0u : 3000u)) return;   /* RR1: pred REC HNED bez 3 s */
         act_next(now); return;
     }
 }
@@ -1691,6 +1738,12 @@ static MENU_SELECT_FUNC(t0_run_sel) { t_start(0); }
 static MENU_SELECT_FUNC(t1_run_sel) { t_start(1); }
 static MENU_SELECT_FUNC(t2_run_sel) { t_start(2); }
 static MENU_SELECT_FUNC(t3_run_sel) { t_start(3); }
+static MENU_SELECT_FUNC(rr_sel) { rr_menu = (rr_menu + (delta < 0 ? 2 : 1)) % 3; rr_restore(); }   /* RR1 */
+static MENU_UPDATE_FUNC(rr_upd)
+{
+    if (!&lvfix_rr_mode) { MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "lvfix without the REC lock lever."); return; }
+    MENU_SET_VALUE("%s", lvfix_rr_mode == 2 ? "Ready (states)" : lvfix_rr_mode == 1 ? "Floor 2.5 s" : "Fixed 6 s");
+}
 static MENU_UPDATE_FUNC(t0_upd)
 {
     if (!t0_attach()) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Needs lvplay + lvfix modules.");
@@ -1709,9 +1762,12 @@ static struct menu_entry lvtest_menu[] = {
         { .name = "Run T2 (STABLE)", .select = t2_run_sel, .update = t0_upd,
           .help = "All 18 Crop mood modes + Half preview: LV smoothness idle / after REC / after menu / after playback, REC checked from file. Step and REC shown on top.",
           .help2 = "All: ~37 min, ~19 GB (one 60 s clip). Play a video in front of the camera. Ends with a STABLE verdict on screen and in T2SUM." },
-        { .name = "T2 part", .priv = &t2_part, .max = T2P_N - 1, .choices = CHOICES("All (STABLE)", "1x3 only", "1x1 only", "1x3 -> 3x3 6x", "bits matrix", "variance ABAB (player)", "1x3 tune (A/B)", "3x3 HFR", "1x1 Half", "1x3 + Half + bits", "1x1 REC stop x24", "REC after player"),
+        { .name = "T2 part", .priv = &t2_part, .max = T2P_N - 1, .choices = CHOICES("All (STABLE)", "1x3 only", "1x1 only", "1x3 -> 3x3 6x", "bits matrix", "variance ABAB (player)", "REC right after REC", "3x3 HFR", "1x1 Half", "1x3 + Half + bits", "1x1 REC stop x24", "REC after player"),
           .help = "Which T2 steps run. Only All counts as the STABLE gate. Resets to All at power on.",
           .help2 = "1x3 only ~6 min (5.7K + 4.1K). 1x1 only ~18 min. 1x3 -> 3x3 6x ~7 min: mode switch, half of them after REC + playback. 1x1 Half ~7 min. 1x3 + Half + bits ~23 min. 1x1 REC stop x24 ~9 min (2.8K, LiveView end after each REC)." },
+        { .name = "REC lock (test)", .priv = &rr_menu, .max = 2, .select = rr_sel, .update = rr_upd,
+          .help = "After a clip, REC is locked under Saving clip: Fixed 6 s (today), Floor 2.5 s + checks, or Ready = only the checks (camera ready).",
+          .help2 = "Test only, not saved (Fixed 6 s after power on). T2 part REC right after REC switches it itself and sets it back." },
         { .name = "Run T3 (SD quick)", .select = t3_run_sel, .update = t0_upd,
           .help = "~1.5 min: 2x REC 5 s + clip check + playback of the new clip; logs SD driver flags and whether the SD part (.M00) has frames.",
           .help2 = "Stops recording after the first SD failure (card protection). Ends with SAFE TO POWER OFF." },

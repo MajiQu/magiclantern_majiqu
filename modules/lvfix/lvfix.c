@@ -74,6 +74,12 @@ static void rl_app(const void *p, int n) { if (!rl_buf || n <= 0) return; if (rl
 static volatile uint32_t pr_state = 0, pr_t = 0, pr_cbr = 0, pr_n = 0, pr_bounce = 0, pr_full0 = 0, pr_rows0 = 0, pr_full1 = 0, pr_why = 0;
 static volatile uint32_t pr_pyr0 = 0, pr_pyr1 = 0, pyr_watch_until = 0;   /* FX61: opakovani pyramidy za s pri 1. kontrole / po poslednim reinitu */
 static volatile uint32_t rr_recend = 0;   /* PL83: cas konce posledniho REC (zamek „Please wait“) */
+/* RR1 (FX591): stav konce klipu pro REC_READY — cbr mlv_lite jen pricitaji / ulozi cas (vyhodnoti rr_why / rr_tick u rr_busy). Pocitadla misto priznaku:
+ * neuspesny start (Raw detect error = PREPARING + STOPPED bez REC) ani Movie Restart (PREPARING driv nez STOPPED minuleho klipu) je nerozhodi. */
+static volatile uint32_t rr_np = 0, rr_ns = 0, rr_npl = 0, rr_raw = 0, rr_stop_t = 0, rr_m0 = 0;   /* PREPARING / STOPPED od zapnuti, rr_np pri konci REC, klip byl RAW, cas STOPPED, mlvl_mem[0] pri STOPPED */
+volatile int __attribute__((used, section(".data"))) lvfix_rr_mode = 0;   /* RR1 DOCASNA paka (test FX591 ABAB — lvtest A_LEVER / „REC lock (test)“): 0 = PL90 (min 6 s) beze zmeny,
+                                     * 1 = podlaha 2,5 s + stavy, 2 = jen stavy. Po rozhodnuti ⇒ konstanta, paka i vetve 0/1 pryc (README FX591 „ZANIK PAKY“). */
+volatile uint32_t lvfix_rrs[RRS_N] = { 0 };   /* RR1: stav posledni epizody zamku po REC (lvfix_api.h RRS_*) — jen RAM, cte lvtest */
 #include <raw.h>
 /* LVFIX3 — PREPINAC V MENU (Overlay): LV fix 1x3 ON/OFF. OFF = vsechny hooky pasivni, te2 radky + okno histogramu
  * vraceny ⇒ nativni asintes_orig chovani (pro porovnani zaznamu). Zmena se plne projevi po restartu LV. */
@@ -13977,7 +13983,8 @@ static void r0_rec_cbr(uint32_t ev, void *ctx, void *hdr)   /* MLV_REC_EVENT_PRE
 {
     (void)ctx; (void)hdr;
     if (fx_pwr_ev) return;   /* pravidlo 1 */
-    if (ev & (1u << 7)) r0_npcur = 0u;   /* FX276 */
+    if (ev & (1u << 7)) { r0_npcur = 0u; rr_np++; }   /* FX276; RR1: PREPARING = klip RAW (zamek po REC ceka na jeho STOPPED) */
+    if (ev & (1u << 3)) { rr_stop_t = (uint32_t)get_ms_clock() | 1u; rr_m0 = &mlvl_mem[0] ? mlvl_mem[0] : 0u; rr_ns = rr_np; }   /* RR1: mlv_lite dokoncil konec klipu (cas, pocet realokaci); RR1b: STOPPED uzavre vsechny PREPARING (citace se nerozjedou) */
     og2_rec_prep(ev);   /* OG2: nahled open gate dolu pred startem komprese (read conn 1); STOPPED ⇒ smi zase */
     if ((ev & (1u << 7)) && &crop_cm_norec && crop_cm_norec) {   /* jen 1x1 (1x3 / 3x3 beze zmeny) */
         uint32_t t0 = (uint32_t)get_ms_clock();
@@ -14786,17 +14793,89 @@ static void ser_init(void)   /* cam_dump_init: SERIE.CFG / SER_AUTO ⇒ plan + p
  * pripravena“, dokud: < 3 s po konci REC, LV nebezi / pauza, bezi obnova FIRE (PL68/PL80), nebo ceka zapis LVR.
  * Strop 15 s po REC (nikdy natrvalo). Klavesa zaznamu (LV/REC) se po tu dobu spolkne (lvfix je pred mlv_lite — moduly
  * abecedne, module.c), hlaska NotifyBox (bez NotifyBoxHide — PL46: hide = blik). */
-#define RR_MIN_MS 6000u   /* PL84: user — 3 s slo zabugovat ⇒ minimum 5 s po konci REC; PL90: user 6 s */
+#define RR_MIN_MS 6000u   /* PL84: user — 3 s slo zabugovat ⇒ minimum 5 s po konci REC; PL90: user 6 s — RR1: jen rezim 0 (docasne) */
 #define RR_TEXT "Saving..."   /* PL84: user (TODO: nahradit ikonou) */
-static int rr_busy(uint32_t now)
+/* RR1 (11.11.2026, FX591 — memory research_2026_11_11_rec_ready; TODO_pred_prod #7/#12): REC_READY ZE STAVU MISTO PEVNEHO CASU. 6 s (PL84/PL90) bylo
+ * empiricke proti mlv_lite „portrait“ pred CL4/MLVFIX5/MEM1/BLK1/PL86; vse, co musi po klipu dobehnout, ma dnes signal:
+ *   MLV  mlv_lite dokoncil konec klipu = cbr STOPPED k poslednimu PREPARING (flush slotu, SD zapisovac, free_buffers, bity, UI, Resume LV, RAW_IDLE)
+ *        [+ export mlvl_rec_state: ne FINISHING, SD zapisovac nebezi (30s timeout), Movie Restart neceka]; jinak REC klavesu stejne ignoruje (jen z IDLE)
+ *   MEM  pamet po REC zpet: realokace ShootTask (zmena stavu lv 0→1 pres Pause/Resume) dobehla = mlvl_mem[10] != 0 nebo pokus probehl (mlvl_mem[0] != pri STOPPED)
+ *        [+ export: realokace neceka] — R1: REC pred ni = MEM1 realokace pri startu + visici `realloc` v pollingu ⇒ 2. realokace v PREPARING pod sloty
+ *   LV   LV bezi, ne pauza, ne lv_bounce
+ *   FIRE PL68 (pr_state) — rezim 2: pr_state 1 a FIRE prokazane zdravy snimky epochy (rr_fire_fast) uz nedrzi (PL68 sam dobehne a pripadne reinitne)
+ * Logy NEJSOU clen: soubeh nasich FIO s mlv_lite hlida fio_ok (za REC, r0_hold, 6 s po klavese REC); LVR / R0 / KRYT2 radek se jen odlozi (r0_lost).
+ * Kryt REC (KRYT2) konci az REC_READY ∧ LV_SLOZENO (lvfix_kryt.inc own); za krytu klavesy polyka KL1; mimo kryt rr_busy (lvfix_keypress). */
+#define RR_CAP_MS     15000u   /* strop (pojistka) jako PL83 */
+#define RR_CAP_FIN_MS 35000u   /* strop, dokud mlv_lite konec klipu nedokoncil (SD zapisovac az 30 s) — REC by mlv_lite stejne nespustil (klavesa jen z RAW_IDLE) */
+#define RR_FLOOR_MS   2500u    /* RR1 rezim 1 (DOCASNE): podlaha bez mereneho signalu — jen srovnani v testu, s pakou zanikne */
+#define RR_FIRE_N     12u      /* RR1 rezim 2: plnych snimku developu v rade (12 / 23,976 sn/s = 0,5 s) misto 1s okna PL68 (2,2 s) */
+extern int mlvl_rec_state(void) __attribute__((weak));   /* RR1: mlv_lite — bity 0–2 RAW stav, 8 SD zapisovac, 16 Movie Restart ceka, 32 realokace ceka, 64 pamet drzi */
+static int rr_fire_fast(void)   /* = fire_healthy bez 1s okna: nabity, zivy, n plnych v rade, snimek < 100 ms a >= FIRE_FULL_MIN sn/s od zacatku epochy (e2f, STOP hak) */
 {
-    if (RECORDING || !is_movie_mode()) return 0;
-    int after = rr_recend && now - rr_recend < 15000u;
+    if (!lvfix_fire_run_ok((int)RR_FIRE_N)) return 0;
+    const uint32_t n = e2f_nfr, dt = e2f_tl - e2f_t0;   /* snimku epochy, us od 1. snimku epochy k poslednimu */
+    return n > RR_FIRE_N && dt <= (n - 1u) * (1000000u / FIRE_FULL_MIN);
+}
+static uint32_t rr_why(uint32_t now)   /* REC_READY: 0 = pripraveno, jinak maska RRW_* (jen cteni RAM; vola se z klaves, rl_task i ctl_task) */
+{
+    uint32_t w = 0;
+    if (rr_recend && now - rr_recend < RR_CAP_FIN_MS) {   /* epizoda po konci klipu */
+        if (lvfix_rr_mode == 1 && now - rr_recend < RR_FLOOR_MS) w |= RRW_FLOOR;
+        if (rr_raw) {
+            const int st = &mlvl_rec_state ? mlvl_rec_state() : -1;
+            if ((int32_t)(rr_ns - rr_npl) < 0 || (st >= 0 && ((st & 7) == 3 || (st & 0x18)))) w |= RRW_MLV;   /* STOPPED chybi / FINISHING / SD zapisovac / Movie Restart */
+            else if ((&mlvl_mem[0] && !mlvl_mem[10] && mlvl_mem[0] == rr_m0) || (st >= 0 && (st & 0x20))) w |= RRW_MEM;   /* realokace po REC jeste neprobehla / ceka */
+        }
+        if (!lv || LV_PAUSED || lb_ph) w |= RRW_LV;
+    }
+    if (pr_state && lv && !LV_PAUSED && !(lvfix_rr_mode == 2 && pr_state == 1u && rr_fire_fast())) w |= RRW_FIRE;   /* PL68 / PL80: obnova FIRE po startu LV */
+    return w;
+}
+static int rr_busy_pl90(uint32_t now)   /* RR1 rezim 0 (DOCASNE) = PL83/PL90 beze zmeny */
+{
+    int after = rr_recend && now - rr_recend < RR_CAP_MS;
     if (!after && !pr_state) return 0;
     if (after && now - rr_recend < RR_MIN_MS) return 1;
     if (!lv || LV_PAUSED) return after;
     if (pr_state) return 1;
     return after && rl_state == 2;
+}
+static int rr_busy(uint32_t now)   /* RR1: 1 = kamera po REC neni pripravena ⇒ REC / LV klavesu spolknout, kryt REC drzet — JEDINA pravda (kryt, KL1, klavesy, LVG1, R0, OSD) */
+{
+    if (RECORDING || !is_movie_mode()) return 0;   /* za REC nic (R0: zastaveni klipu nikdy neblokovat), mimo film nic */
+    if (!lvfix_rr_mode) return rr_busy_pl90(now);
+    const uint32_t w = rr_why(now);
+    if (!w) return 0;
+    if (w & RRW_FIRE) return 1;                                                  /* PL68 drzi jako dosud (vlastni strop 10 s / 3 reinity) */
+    return now - rr_recend < ((w & RRW_MLV) ? RR_CAP_FIN_MS : RR_CAP_MS);        /* strop = pojistka (rr_tick: RRS_END 2, RRS_NCAP) */
+}
+static int rr_saving(uint32_t now)   /* RR1: zamek drzi KONEC KLIPU (ne jen PL68 po startu LV) — jedno misto stropu (driv 3× rucne „rr_recend ∧ < 15 s ∧ rr_busy“) */
+{
+    return rr_recend && now - rr_recend < (lvfix_rr_mode ? RR_CAP_FIN_MS : RR_CAP_MS) && rr_busy(now);
+}
+static void rr_tick(uint32_t now)   /* RR1: rl_task pred kryt_tick (po vypinaci se nevola) — stav epizody do lvfix_rrs, jen RAM, zadne FIO */
+{
+    volatile uint32_t *r = lvfix_rrs;
+    if (rr_recend != r[RRS_T0]) {   /* nova epizoda = konec klipu */
+        for (int k = RRS_T0; k < RRS_NCAP; k++) r[k] = 0;
+        r[RRS_EP]++; r[RRS_T0] = rr_recend; r[RRS_MODE] = (uint32_t)lvfix_rr_mode; r[RRS_RAW] = rr_raw;
+    }
+    if (!rr_recend || r[RRS_END]) return;
+    if (RECORDING) { r[RRS_END] = 3u; r[RRS_REL] = now | 1u; return; }   /* novy klip driv nez uvolneni (Movie Restart / cizi start) */
+    const uint32_t w = rr_why(now);
+    if (!rr_raw || (int32_t)(rr_ns - rr_npl) >= 0) {   /* cleny az po STOPPED (u RAW klipu) */
+        if (!r[RRS_STOP]) r[RRS_STOP] = rr_raw ? rr_stop_t : now | 1u;
+        if (!(w & RRW_MEM) && !r[RRS_MEM]) r[RRS_MEM] = now | 1u;
+        if (!(w & RRW_LV) && !r[RRS_LV]) r[RRS_LV] = now | 1u;
+        if (!r[RRS_FFAST] && (!lvfix_on || rr_fire_fast())) r[RRS_FFAST] = now | 1u;
+        if (!r[RRS_PR0] && !pr_state) r[RRS_PR0] = now | 1u;
+    }
+    if (w) r[RRS_WHY] = w;
+    if (!rr_busy(now)) {
+        r[RRS_REL] = now | 1u; r[RRS_END] = w ? 2u : 1u;
+        if (w && lvfix_rr_mode) r[RRS_NCAP]++;
+        r[RRS_MST] = &mlvl_rec_state ? (uint32_t)mlvl_rec_state() : 0xFFFFFFFFu;
+    }
 }
 #include "lvfix_kryt.inc"   /* KRYT2: dynamicky kryt prechodu do LV (KR1: automaticke vstupy REC / LV / RESUME) */
 /* CL2 (05.10.) — HLIDAC ZASEKNUTI REC na displeji (jen cte, nic nezapisuje). CL1 brana: v 1x3 2/3 starty REC — cas nebezi,
@@ -14872,7 +14951,7 @@ static void hm_lv_step(uint32_t now)
         e->lcd = (uint8_t)(fx36_lcd - lc1); e->dvd = (uint8_t)(fx36_dvd - dd1); lc1 = fx36_lcd; dd1 = fx36_dvd;   /* FX36 */
         e->s13 = (uint8_t)(fx37_s13 - a1); e->s14 = (uint8_t)(fx37_s14 - c1); a1 = fx37_s13; c1 = fx37_s14; e->p13 = MEM(0xC0F26308u);   /* FX37 */
         pyr_rep_s = e->s13;   /* FX56: kriterium zdravi */
-        if (pyr_rep_s > PYR_REP_MAX && !RECORDING && !(rr_recend && now - rr_recend < 15000u && rr_busy(now))) pyr_bad_s++; else pyr_bad_s = 0;   /* FX64: ne za REC / ukladani po REC */
+        if (pyr_rep_s > PYR_REP_MAX && !RECORDING && !rr_saving(now)) pyr_bad_s++; else pyr_bad_s = 0;   /* FX64: ne za REC / ukladani po REC */
         if (DBG(DBG_SHREK) && is13_cache && fx42_n > FX42_N) {   /* FX63: snimek kruhu zdravy (pyramida 0/s po >= 25 s) a prvni laggy */
             int k = (pyr_rep_s > PYR_REP_MAX) ? 1 : (pyr_rep_s == 0 && ht_n > 25u) ? 0 : -1;
             if (k >= 0 && !(fx63_have & (1u << k))) { uint32_t n0 = fx42_n; for (uint32_t i = 0; i < FX42_N; i++) fx63_d[k][i] = fx42_r[(n0 + i) % FX42_N]; fx63_t[k] = now; fx63_have |= 1u << k; } }
@@ -14880,7 +14959,7 @@ static void hm_lv_step(uint32_t now)
         e->c13 = (uint8_t)(fx38_c13 - k1); e->c14 = (uint8_t)(fx38_c14 - k2); k1 = fx38_c13; k2 = fx38_c14;   /* FX38b */
         e->lmax = (uint16_t)(lat_smax_s > 65535 ? 65535 : lat_smax_s); lat_smax_s = 0;   /* FX55: max |odchylka STOPu| za s */
         {   static uint32_t h1 = 0, d1 = 0; uint32_t h = he_n - h1, d = dl_n - d1; h1 = he_n; d1 = dl_n; e->he = (uint8_t)(h > 255 ? 255 : h); e->dl = (uint8_t)(d > 255 ? 255 : d);   /* FX65 */
-            if (h + d >= 10u && !RECORDING && !(rr_recend && now - rr_recend < 15000u && rr_busy(now))) hede_bad_s++; else hede_bad_s = 0; }
+            if (h + d >= 10u && !RECORDING && !rr_saving(now)) hede_bad_s++; else hede_bad_s = 0; }
         e->p14 = MEM(0xC0F26408u); e->h18 = MEM(0xC0F26808u); }   /* FX38 */   /* CL10: bit0 cely, bit1 horni, bit2 spodni */
     uint32_t rl_age = rl_beat ? now - rl_beat : 0;
     int scope = lvfix_on && lv && !RECORDING && !LV_PAUSED && !gui_menu_shown() && !ps.on && !ser_on && !bs_active && lv_dispsize == 1;
@@ -15248,7 +15327,7 @@ static unsigned int lvfix_keypress(unsigned int key)   /* PL83 zamek „Saving�
         if (kl) { if (kl == 1) ky_keys++; kl_eat[kl - 1]++; return 0; } }   /* KRYT2 (user 19:15): za krytu nic nejde kliknout (vc. REC / PLAY / MENU);
                                      * uvolneni tlacitek dal (Canon jinak „drzi“ pulstisk); vypinac sem nechodi (gui-common.c ho pusti pred moduly) */
     if (key == MODULE_KEY_PRESS_HALFSHUTTER && !RECORDING && !gui_menu_shown() && (bs_active || lvfix_a1cover || lb_ph || pr_state || fb_by_bounce || a1t_zb || FATAL_UP)) { lvfix_hs_blk++; return 0; }   /* RC5 */
-    if ((key == MODULE_KEY_LV || key == MODULE_KEY_REC) && !gui_menu_shown() && rr_busy((uint32_t)get_ms_clock())) { NotifyBox(1200, RR_TEXT); return 0; }   /* PL83/PL84 */
+    if ((key == MODULE_KEY_LV || key == MODULE_KEY_REC) && !gui_menu_shown() && rr_busy((uint32_t)get_ms_clock())) { lvfix_rrs[RRS_NEAT]++; NotifyBox(1200, RR_TEXT); return 0; }   /* PL83/PL84; RR1: citac (lvtest) */
     if ((key == MODULE_KEY_LV || key == MODULE_KEY_REC) && RECORDING) { hm_key(key); return 1; }   /* R0: zastaveni klipu nikdy neblokovat (1x1 i jinde) */
     if (lv && !gui_menu_shown() && is_movie_mode() && &crop_zm && crop_zm && &crop_zm_xreq && lv_dispsize == 10 && key == MODULE_KEY_PRESS_ZOOMIN) {   /* FX180: 10× + lupa ⇒ rovnou cely zaber */
         a1t_zb = 1; a1t_zb_t0 = (uint32_t)get_ms_clock(); crop_zm_xreq = 1; return 0;   /* jen priznaky (pravidlo 4); crop_rec 10× → 5× v pollingu */
@@ -16366,11 +16445,12 @@ static void rl_task(void *unused)
             { ok_done = 1; bs_regs_log("FX65 ZDRAVY (stav pro srovnani)"); } }
 #endif   /* LVFIX_DIAG */
         if (pyr_watch_until && (int32_t)(pyr_watch_until - now) <= 0) pyr_watch_until = 0;
+        rr_tick(now);     /* RR1: stav epizody zamku po REC (jen RAM) — pred krytem, ten z nej cte konec „Saving“ */
         kryt_tick(now);   /* KRYT2 (rl_task po fx_pwr_ev jen spi ⇒ po vypinaci se nevola) */
         {   static uint32_t nb = 0;   /* PL83: hlaska po dobu pripravy po REC */
             static int shown = 0;   /* PL90: user — hlaska vpravo nahore v miste indikatoru nahravani mlv_lite (500,40), ne NotifyBox uprostred */
             static uint32_t lb = 0;   /* FX65: user „Saving skace 2x“ — kratke vypadky rr_busy (restart LV mlv_lite) neschovavat: drzet 1 s */
-            int busy = rr_recend && now - rr_recend < 15000u && rr_busy(now);
+            int busy = rr_saving(now);   /* RR1 */
             if (busy) lb = now ? now : 1u;
             if (FATAL_UP) shown = 0;   /* RC2 */
             else if ((busy || (shown && lb && now - lb < 1000u)) && !gui_menu_shown() && !ps.on && !ky_st) {   /* KRYT2: za krytu „Saving…“ v jeho podtitulu */
@@ -16422,7 +16502,7 @@ static void rl_task(void *unused)
             { uint32_t *q = crop_rec_sio_stats(); sio_ok = q ? 1u : 0u; if (q) for (int k = 0; k < 12; k++) sio0[k] = q[k]; }   /* PL72 */
             rl_capture(); rl_sample(now);
         }
-        if (was && !rec) { t_recend = now; rr_recend = now ? now : 1u; if (rl_state) rs1_cap(2, now); }   /* PL83; FX349 RS1 */
+        if (was && !rec) { t_recend = now; rr_raw = rr_np != rr_npl ? 1u : 0u; rr_npl = rr_np; rr_recend = now ? now : 1u; if (rl_state) rs1_cap(2, now); }   /* PL83; FX349 RS1; RR1: RAW klip = PREPARING od minuleho konce */
         was = rec;
         if (!rl_state) continue;
         /* PL67: zapis LVR NIKDY behem REC — 04.10. kamera umirala uprostred zapisu logu (LVR useknute, „busy“, nejde stop REC

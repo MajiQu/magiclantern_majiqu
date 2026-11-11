@@ -436,6 +436,14 @@ volatile uint32_t mlvl_tc[16] = { 0 };
  * [2] bity stavu (prev ^ cur) posledni realokace ze zmeny stavu, [3] uvolneni po REC, [4] uvolneni pri RAW vyp, [5] obnova bez pameti v klidu,
  * [6] REC bez bufferu ⇒ realokace pri startu, [7] REC odmitnut (ani pak pamet), [8]/[9] shoot/SRM MB pri poslednim startu REC, [10] ted drzi (1 shoot | 2 SRM — cte lvplay pri sve alokaci). Kumulativni od zapnuti. */
 volatile uint32_t mlvl_mem[11] = { 0 };
+/* lvfix RR1 (11.11.2026, FX591 — memory research_2026_11_11_rec_ready): stav pro zamek REC po klipu v lvfix (REC_READY), JEN CTENI — chovani mlv_lite beze zmeny.
+ * Bity: 0–2 raw_recording_state (0 IDLE, 1 PREPARING, 2 RECORDING, 3 FINISHING, 4 PRE_RECORDING), 8 SD zapisovac (spanning) bezi (po 30s timeoutu konce klipu
+ * i po STOPPED), 16 Movie Restart ceka, 32 realokace pameti ceka (polling ShootTask — REC driv = MEM1 + 2. realokace v PREPARING, R1), 64 pamet drzi (shoot | SRM). */
+static volatile int mlvl_rlc = 0;   /* kopie `realloc` z raw_rec_polling_cbr (jen pro export) */
+int mlvl_rec_state(void)
+{
+    return (raw_recording_state & 7) | (sd_writer_busy ? 8 : 0) | (should_restart_recording ? 16 : 0) | (mlvl_rlc ? 32 : 0) | ((shoot_mem_suite || srm_mem_suite) ? 64 : 0);
+}
 /* lvfix OG1 (29.10., dev/og2 — memory research_2026_10_29_open_gate/SYNTEZA.md §4 + OG2_PLAN_NAHLED_ZA_REC.md): [0] pokusu, [1] z toho RAW buffer ziskan,
  * [2] raw_info.buffer po pokusu, [3] RAW pozadavek B (w·h·14/8 ze stinu 6800/6804), [4] SRM bufferu mlv_lite pred, [5] po, [6] ms posledniho pokusu (kumulativni od zapnuti) */
 volatile uint32_t mlvl_og1[7] = { 0 };
@@ -2337,6 +2345,7 @@ unsigned int raw_rec_polling_cbr(unsigned int unused)
         gui_uilock(UILOCK_NONE);
     }
 
+    mlvl_rlc = realloc;   /* lvfix RR1: realokace ceka (export mlvl_rec_state) */
     og1_tick();   /* OG1: RAW LV buffer open gate / anam. fullres (SRM) — jen pri RAW null v rezimu s pozadavkem > vychozi */
 
     /* update settings when changing video modes (outside menu) */

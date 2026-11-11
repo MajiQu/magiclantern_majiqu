@@ -10,7 +10,7 @@
  *         C13 1x3 FIRE: lvfix_fire_run_ok(6) (6 plnych snimku developu v rade, 333 ms od epochy [M FX569]); C13N 1x3 bez FIRE: readout 1x3;
  *         C11A 1x1 a1: a1 ON ∧ ≥ 3 snimky (= a1c), FAULT ⇒ jen LV; C11N 1x1 Centre: x5; C33 3x3: x1 ∧ readout ne 1x3; LIVE (foto apod.): jen BASE
  *   ZIVE  ≥ 3 zmeny (adresa | otisk 64 necache vzorku) zobrazeneho bufferu od chvile, kdy plati BASE ∧ STAB ∧ REZIM (= PC2 lvplay / LVG2)
- * KR1 (tento krok) = sluzba + AUTOMATICKE vstupy: REC (konec klipu: drzi i po celou dobu zamku „Saving“ rr_busy), LV (hrana lv 0→1 = navrat
+ * KR1 (tento krok) = sluzba + AUTOMATICKE vstupy: REC (konec klipu: drzi, dokud zamek „Saving“ rr_busy = !REC_READY (RR1 FX591), pak LV_SLOZENO), LV (hrana lv 0→1 = navrat
  * z Canon MENU / PLAY), RESUME (konec pauzy LV mimo REC: powersave, CM40 odchod z ML menu se zmenou). Prehravac (lvplay PC1), Applying
  * (crop_rec cm_ov) a boot screen kryji v KR1 dal samy (migrace K2–K4): sluzba pri jejich krytu NEZACNE a pri jejich startu hned USTOUPI —
  * lvplay vola kryt_yield() pred svou izolaci palety (jinak by si ulozil nase cerne hodnoty jako originaly Canonu).
@@ -196,6 +196,9 @@ static void ky_end(const char *why, uint32_t now, int cap)   /* why „USTUP“ 
     const uint32_t d = now - ky_t0;
     if (d > ky_tmax[ky_ke]) ky_tmax[ky_ke] = d;
     if (cap) ky_cap[ky_ke]++;
+    if (ky_ke == KE_REC) { volatile uint32_t *r = lvfix_rrs;   /* RR1: kryt po REC pro lvtest (jen RAM) */
+        r[RRS_KT0] = ky_t0; r[RRS_KMS] = d ? d : 1u; r[RRS_KZIV] = ky_ziv_t ? ky_ziv_t - ky_t0 : 0u; r[RRS_KTOK] = ky_tok ? ky_tok - ky_t0 : 0u;
+        r[RRS_KEND] = (uint32_t)(uint8_t)why[0]; r[RRS_KKEYS] = ky_keys; }
     ky_log(why, now); ky_gd = 0;
     if (!yield && !gui_menu_shown() && !lvfix_a1cover) redraw();   /* overlaye ML + GUI Canonu znovu (gate otevren); a1c drzi cernou ⇒ ne (clrscr by ji smazal) */
 }
@@ -244,5 +247,5 @@ static void kryt_tick(uint32_t now)   /* rl_task, za guardem fx_pwr_ev (10×/s) 
     if (own && rdy) { ky_end("LV", now, 0); return; }
     const int32_t cap = ky_tgt == KT_C11A ? 5000 : 4000;
     if (own && (int32_t)(now - ky_tp) > cap) { ky_end("CAP", now, 1); return; }
-    if ((int32_t)(now - ky_t0) > 20000) ky_end("CAP20", now, 1);   /* sirotek: nikdy natrvalo */
+    if ((int32_t)(now - ky_t0) > (ky_ke == KE_REC ? 40000 : 20000)) ky_end("CAP20", now, 1);   /* sirotek: nikdy natrvalo (RR1: REC az RR_CAP_FIN_MS 35 s + 4 s LV) */
 }
