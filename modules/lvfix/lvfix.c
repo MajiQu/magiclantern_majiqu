@@ -257,6 +257,7 @@ static volatile int lvfix_blocked = 0;   /* 1 = nacten cam_dump ⇒ lvfix neakti
 /* ═══ DBG (08.10.) — LADICI PREPINACE (user: debug menu za modulem, release/debug). Hodnoty nastavuje JEN modul lvdbg
  * (menu Debug → „1x3 debug“, lvfix_dbg.h). Bez lvdbg = RELEASE: vse 0 ⇒ zadne logy/vypisy na kartu, hlidace ani OSD. */
 #include "lvfix_dbg.h"
+#include "lvfix_diag.h"   /* UK1: diag API v1 (kit: lvdbg slot 0, lvtest slot 1) */
 enum { DBG_LOG, DBG_LCDDUMP, DBG_SHREK, DBG_LAT, DBG_TASKS, DBG_FIRE, DBG_SMOOTH, DBG_FREEZE, DBG_M0, DBG_RECLOG, DBG_CARDGRD, DBG_OSD, DBG_N };
 static int dbg_v[DBG_N];
 #define DBG(i) (dbg_v[(i)])
@@ -3493,9 +3494,7 @@ static uint32_t ta2_save[4];  /* SER13 T-C: RD ve 2 polovinach s mezerou 5 ms */
 #define SV_EXT_SRC  32u  /* SER2 D4: zdroj = dekodovany MLV snimek (ser_ext), ne sachovnice */
 static volatile uint32_t ser_on = 0, ser_fl = 0, ser_base_ok = 0, ser_alt_sub = 0, ser_ch4_seen = 0, ser_conn1_bad = 0, ser_conn1_last = 0;
 static volatile uint32_t ser_cf = 0, ser_cs = 0;
-static volatile uint32_t ser_rec = 0;
 static const uint32_t *dlv_excl = 0;   /* SER13: registry navic vyrazene ze START/STOP kopie */   /* SER11: zaznam Canon zapisu (m15) za dekodu v LV */
-static uint32_t *m15_buf; static volatile uint32_t m15_n, m15_t0;
 static volatile int ser_idx = 0; static volatile uint32_t ser_vi = 0;
 static volatile uint32_t ser_xreg = 0, ser_xval = 0; static const uint32_t *volatile ser_xl = 0;
 static volatile uint32_t ser_r38870 = 0x08E70207u, ser_r3887C = (16u + 486u) << 16 | 16u;
@@ -12686,63 +12685,6 @@ static const struct lvfix_api lvfix_api_v1 = {
     .x5_geo = api_x5_geo, .x5_attach = api_x5_attach, .x5_poll = api_x5_poll,   /* PLAY1 */
 };
 const struct lvfix_api *lvfix_get_api(int ver) { return ver == LVFIX_API_VER && !lvfix_blocked ? &lvfix_api_v1 : 0; }
-/* PLAY15 — ZAZNAMNIK CANON PAMETOVE CESTY: vicenasobna expozice (foto) pouziva EekoRshdShrekPathForMulExp (ARM otevreni ff512f78).
- * Mereni > disasm: zaznamenat KAZDY ARM zapis do C0F05/08/37/38/42 (engio, EngDrvOuts, pair-listy) behem snimku mimo LV
- * + stin bloku C0F08/37/38 v LV (pred) a po zaznamu ⇒ presna pracovni sada Canonu k porovnani s nasim testem. */
-static int m15_menu = 0; static volatile uint32_t m15_st = 0, m15_n = 0, m15_last = 0, m15_t0 = 0, m15_lvsnap = 0;
-#define M15_CAP 20000u
-static uint32_t *m15_buf = 0;
-static uint32_t (*m15_s0)[1024], (*m15_s1)[1024];   /* MEM1: pool (driv .bss 2×12 kB) */
-static const uint32_t m15_blk[3] = { 0xC0F08000u, 0xC0F37000u, 0xC0F38000u };
-static inline int m15_want(uint32_t r)
-{
-    uint32_t b = r & 0xFFFFF000u;
-    if (ser_rec && (b == 0xC0F13000u || (r & 0xFFFF0000u) == 0xC0E20000u)) return 1;   /* SER11: + RABBIT + JPCORE */
-    return b == 0xC0F05000u || b == 0xC0F08000u || b == 0xC0F37000u || b == 0xC0F38000u || b == 0xC0F42000u;
-}
-static void m15_note(uint32_t src, uint32_t r, uint32_t v)
-{
-    if (!m15_want(r)) return;
-    uint32_t i = m15_n; if (i >= M15_CAP) return; m15_n = i + 1;
-    uint32_t ms = (uint32_t)get_ms_clock(); m15_last = ms;
-    m15_buf[3*i] = (ms - m15_t0) | (src << 28); m15_buf[3*i+1] = r; m15_buf[3*i+2] = v;
-}
-static void m15_snap(uint32_t (*d)[1024]) { for (int b = 0; b < 3; b++) for (int k = 0; k < 1024; k++) d[b][k] = (uint32_t)shamem_read(m15_blk[b] + 4u * k); }
-static void m15_write(void)
-{
-    char fn[32]; uint32_t sz; int i;
-    for (i = 0; i < 100; i++) { snprintf(fn, sizeof(fn), "ML/LOGS/LVM%02d.TXT", i); if (FIO_GetFileSize(fn, &sz) != 0) break; }
-    if (i >= 100) return;
-    FILE *f = FIO_CreateFile(fn); if (!f) return;
-    static char b[4096]; int m = 0;
-    m += snprintf(b + m, sizeof(b) - m, "PLAY15 zaznam Canon cesty: zapisu %d (strop %d), LV snimek stinu %d | M src(1 engio,2 list,3 edo) ms reg val\n", (int)m15_n, (int)M15_CAP, (int)m15_lvsnap);
-    for (uint32_t k = 0; k < m15_n; k++) {
-        m += snprintf(b + m, sizeof(b) - m, "M %d %d %x %x\n", (int)(m15_buf[3*k] >> 28), (int)(m15_buf[3*k] & 0x0FFFFFFFu), (unsigned)m15_buf[3*k+1], (unsigned)m15_buf[3*k+2]);
-        if (m > (int)sizeof(b) - 64) { FIO_WriteFile(f, b, m); m = 0; }
-    }
-    for (int bl = 0; bl < 3; bl++) for (int k = 0; k < 1024; k++) {
-        if (m15_s0[bl][k] == 0 && m15_s1[bl][k] == 0) continue;
-        m += snprintf(b + m, sizeof(b) - m, "S %x %x %x\n", (unsigned)(m15_blk[bl] + 4u * k), (unsigned)m15_s0[bl][k], (unsigned)m15_s1[bl][k]);
-        if (m > (int)sizeof(b) - 64) { FIO_WriteFile(f, b, m); m = 0; }
-    }
-    if (m) FIO_WriteFile(f, b, m);
-    FIO_CloseFile(f);
-    beep(); NotifyBox(4000, "Canon path log %s (%d)", fn, (int)m15_n);
-}
-static void m15_step(uint32_t now)   /* rl_task */
-{
-    if (!m15_menu) { if (m15_st == 2u) m15_st = 3; else if (m15_st != 3u) m15_st = 0; }
-    if (m15_menu && m15_st == 0u) {
-        if (!m15_buf) m15_buf = malloc(M15_CAP * 12u);
-        if (!m15_buf) { NotifyBox(3000, "PLAY15: malloc fail"); m15_menu = 0; return; }
-        m15_lvsnap = lv ? 1 : 0; if (lv) m15_snap(m15_s0);
-        m15_n = 0; m15_st = 1;
-    }
-    if (m15_st == 1u && !lv && !gui_menu_shown()) { m15_t0 = now; m15_last = now; m15_st = 2; }
-    if (m15_st == 2u && (m15_n >= M15_CAP || (m15_n > 0 && now - m15_last > 15000u) || now - m15_t0 > 180000u)) m15_st = 3;
-    if (m15_st == 3u) { m15_snap(m15_s1); m15_write(); m15_st = 4; m15_menu = 0; }
-    if (m15_st == 4u && !m15_menu) m15_st = 0;
-}
 static void edo_hook(uint32_t *regs, uint32_t *stack, uint32_t pc);
 static uint32_t e7_t0 = 0, e7_tv = 0, e7_post = 0;   /* PLAY7 */
 /* PL35: ODKLAD FIRE PO STARTU — pri bootu bezi LV nejdriv nativne (Canon si rozdeli pamet), FIRE az po lvfix_bootdly s,
@@ -12852,14 +12794,29 @@ int get_global_draw(void);
  * Paleta 02/2D sdileji jine UI ⇒ NEMENIT paletu, ale prebarvit pixely v pruzich (Canon je pri prekresleni vrati,
  * my je znovu prebarvime). Spoustec = seda linka 2D v sloupci x=2 (podpis Canon pruhu), jen prvnich/poslednich 120 r. */
 static CONFIG_INT("lvfix.cbars", cbars_mode, 1);
+/* UK1: volby a paky lvfix v JEDNE tabulce (KONFIG segment CFG/PAKY i diag API cfg) — nova paka = 1 radek zde */
+static const struct lvfix_cfg_item uk_cfg_tab[] = {
+    { "on39", &lvfix_cfg, 1 }, { "eekocrop", &eekocrop_cfg, 1 }, { "fit169", &fit169, 1 }, { "reclines", &rl_on, 1 }, { "cbars", &cbars_mode, 1 },
+    { "cgmode", &cg_mode, 1 }, { "conlog", &con_on, 1 }, { "bootscr", &bs_on, 1 }, { "bootdly2", &lvfix_bootdly, 1 }, { "arb44", &lvfix_arb, 1 },
+    { "dg_on", &dg_on, 0 }, { "bars", &bars_on_cfg, 0 }, { "slw", &slw_on, 0 }, { "vl", (const volatile int *)&vl_on, 0 },
+    { "lvg2", (const volatile int *)&lvg2_on, 0 }, { "kit", &lvfix_dbgkit, 0 },
+};
 static int uk_cfg(char *b, int n)   /* UK0: volby z ML/SETTINGS/LVFIX.CFG (uzivatel je muze mit jinak nez cista instalace) + runtime paky */
 {
-    int r = snprintf(b, n, " | CFG on39 %d eekocrop %d fit169 %d reclines %d cbars %d cgmode %d conlog %d bootscr %d bootdly2 %d arb44 %d",
-                     lvfix_cfg, eekocrop_cfg, fit169, rl_on, cbars_mode, cg_mode, con_on, bs_on, lvfix_bootdly, lvfix_arb);
-    if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | PAKY dg_on %d bars %d slw %d vl %d lvg2 %d kit %d", dg_on, bars_on_cfg, slw_on, (int)vl_on, (int)lvg2_on, (int)lvfix_dbgkit);
+    int r = 0;
+    for (int p = 1; p >= 0; p--) {
+        if (r < n - 1) r += snprintf(b + r, n - r, p ? " | CFG" : " | PAKY");
+        for (unsigned i = 0; i < COUNT(uk_cfg_tab); i++) if (uk_cfg_tab[i].persist == p && r < n - 1) r += snprintf(b + r, n - r, " %s %d", uk_cfg_tab[i].key, *uk_cfg_tab[i].v);
+    }
     return r > n - 1 ? n - 1 : r;
 }
+/* UK1 diag API v1 (definice diag_attach u lvfix_get_dbg) */
+static int diag_attach(int slot, const struct lvfix_diag_hooks *h);
+static const struct lvfix_diag lvfix_diag_v1 = {
+    .ver = LVFIX_DIAG_VER, .size = (int)sizeof(struct lvfix_diag), .attach = diag_attach, .fio_ok = api_fio_ok, .build_id = LVFIX_BUILD,
+    .tev = lvfix_tev, .tev_n = LT_N, .hk = hk_calls, .hk_n = HK_N, .lv_sec = api_lv_sec, .cfg = uk_cfg_tab, .cfg_n = (int)COUNT(uk_cfg_tab),
+};
+const struct lvfix_diag *lvfix_get_diag(int ver) { return (ver == LVFIX_DIAG_VER && !lvfix_blocked) ? &lvfix_diag_v1 : 0; }
  
 /* PL57: geometrie pruhu po prvnim nalezu (konec horniho / zacatek dolniho) ⇒ hlidat i castecne prekresleni */
 
@@ -13451,6 +13408,9 @@ static void ho1_tick(uint32_t now)   /* rl_task 10×/s */
     if (why == 2) ho1_evt = 0;
     ho1_last = now; ho1_n++;
 }
+/* UK1 diag API v1 (lvfix_diag.h): klienti kitu a predpocitane tapy haku (1 load v hacich; bez kitu 0) */
+static const struct lvfix_diag_hooks *volatile dh[LVFIX_DIAG_NSLOT];
+static void (*volatile dh_engio)(const uint32_t *regs) = 0, (*volatile dh_edo)(const uint32_t *regs) = 0, (*volatile dh_rov)(const uint32_t *regs) = 0;
 static void rl_task(void *unused)
 {
     int was = 0; uint32_t t0 = 0, ts = 0, t_recend = 0;
@@ -13545,7 +13505,7 @@ static void rl_task(void *unused)
         RLPH(10);
         if (!kg_on && ml_shutdown_requested && !RECORDING) kg_on = 2;   /* FX97 fallback: SHUT_REQ bez udalosti vypinace / konec REC */
         RLPH(11); if (cl && cl->tick) cl->tick(now);   /* PL1: prehravac (lvplay) — pl_step + pl_draw */
-        RLPH(12); m15_step(now);   /* PLAY15 */
+        RLPH(12); for (int k = 0; k < LVFIX_DIAG_NSLOT; k++) { const struct lvfix_diag_hooks *h = dh[k]; if (h && h->tick) h->tick(now); }   /* UK1: kit (lvdbg/lvtest); prod: dh = 0 */
         /* PL58: cb_step (diag + auto log CBARnn) vypnut — diagnostika hotova, zbytecna zatez LV */
         RLPH(13); { static uint32_t wt = 0, ws = 0; if (now - wt >= 200u) { wt = now; int sec = (now - ws >= 1000u); if (sec) ws = now; wd_step(now, sec); } }   /* BETA9: 5×/s */
         lvg_tick(now);   /* LVG1: kontrola 3 s po reinitu */
@@ -13624,7 +13584,6 @@ static void hw_info(char *b, int n)
 /* ═══ DBG TABULKA pro lvdbg (lvfix_dbg.h). persist 1 = prepinace DBG (uklada lvdbg, bez lvdbg 0 = release),
  * persist 0 = vlastni promenne / konfigurace lvfix (testy, jako drive v menu Movie). */
 static const char *const dch_osd[] = { "OFF", "Basic", "Detail" };
-static const char *const dch_m15[] = { "OFF", "ON (vicenas. expozice)" };
 static const char *const dch_wdt[] = { "OFF", "D1 inject 3 s", "08184 native" };
 static const char *const dch_lvg[] = { "Auto", "OFF", "Log only", "ON" };   /* LVG1: lvg_mode */
 static void lvg_info(char *b, int n)   /* LVG1: ucinny rezim + citace (vpravo v menu) */
@@ -13667,8 +13626,6 @@ static const struct lvfix_dbg_item dbg_items[] = {
       &slw_on, 1, 0, 0, DBG_GRP_TEST, 0, 0, 0 },
     { "Shrek wait at STOP",       "FX58: before Canon resets Shrek at frame end, wait up to 0.4 ms until pyramid channels 0x13/0x14 finish (1x3, not in REC).", "OFF = Canon behaviour (A/B test of the preview hang fix).",
       &shw_on, 1, 0, 0, DBG_GRP_TEST, 0, 0, 0 },
-    { "1x3 zaznam Canon cesty",   "ON v LV, pak LV vypnout (foto+hledacek), vicenasobna expozice, vyfotit 2 snimky. Log LVMnn.TXT.", "Zaznam konci 15 s po poslednim zapisu. Jen cte, nic nemeni.",
-      &m15_menu, 1, 0, dch_m15, DBG_GRP_TEST, 0, 0, 0 },
     { "AB1 auto restarts",        "Self-running series: 2 min of idle 1x3 LV is measured, then the camera restarts itself (soft restart) and measures again; shows DONE at the end. Any key = stop.", "Needs Crop mood 1x3 + card. Do NOT touch the camera. ~2.5 min per start. Log: ML/LOGS/AB1AUTO.TXT.",
       &ab1a_sel, 4, 0, dch_ab1a, DBG_GRP_TEST, 0, 0, ab1a_info },
     { "1x3 test watchdogu",       "TEST, 8 s after switching on (outside menus): D1 inject = Preview guard sees 'develop < 1/2 full frames' for 3 s (waits until learned).", "08184 native = old BETA8 break (FX5 restores it within 0.2 s). The switch then turns itself off.",
@@ -13722,6 +13679,21 @@ static const struct lvfix_dbg lvfix_dbg_v1 = { LVFIX_DBG_VER, (int)COUNT(dbg_ite
 /* REL2a (28.10.): debug kit pritomen (lvdbg si vyzadal rozhrani) ⇒ ostatni moduly ukazi sve testovaci polozky menu (lvplay); bez lvdbg = release. */
 volatile int lvfix_dbgkit = 0;
 const struct lvfix_dbg *lvfix_get_dbg(int ver) { if (ver != LVFIX_DBG_VER || lvfix_blocked) return 0; lvfix_dbgkit = 1; return &lvfix_dbg_v1; }
+/* UK1 diag API v1: attach = ulozit ukazatel klienta a predpocitat tapy (kazdy tap max 1 klient). Volani lvfix_get_diag NEZAPINA
+ * lvfix_dbgkit (to dela jen lvdbg pres lvfix_get_dbg). Slot 0 = lvdbg, 1 = lvtest. */
+static int diag_attach(int slot, const struct lvfix_diag_hooks *h)
+{
+    if (slot < 0 || slot >= LVFIX_DIAG_NSLOT || lvfix_blocked) return -1;
+    const struct lvfix_diag_hooks *o = dh[slot ^ 1];
+    if (h && o && ((h->engio && o->engio) || (h->edo && o->edo) || (h->rov && o->rov))) return -2;
+    dh_engio = 0; dh_edo = 0; dh_rov = 0;   /* prepnuti: tapy nejdriv vypnout (hak si ukazatel cte jednou) */
+    dh[slot] = h;
+    const struct lvfix_diag_hooks *a = dh[0], *b = dh[1];
+    dh_engio = (a && a->engio) ? a->engio : (b && b->engio) ? b->engio : 0;
+    dh_edo   = (a && a->edo)   ? a->edo   : (b && b->edo)   ? b->edo   : 0;
+    dh_rov   = (a && a->rov)   ? a->rov   : (b && b->rov)   ? b->rov   : 0;
+    return 0;
+}
 /* MOD61: obalky hooku (mereni casu v okne STOP→START) */
 static void sslt_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; lm_sync(); hk_calls[0]++; sslt_hook_b(regs, stack, pc); }   /* 25x: lm_sync */
 static void engio_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return;
@@ -13739,15 +13711,15 @@ static void engio_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pw
             else { const uint32_t is_st = (regs[0] == 0xC0F42000u && regs[1] == 1u) ? 1u : 0u, tq = (uint32_t)get_us_clock(); engio_hook_b(regs, stack, pc); awt_engw += (uint32_t)get_us_clock() - tq; awt_engn++;   /* FX316 */
                 if (is_st) { awt_eng += awt_engw; if (awt_engw > awt_engmax) awt_engmax = awt_engw; awt_n++; awt_smp = 0; } } }
         return; }   /* PL64: za REC hned (jako FIRE_BETA: engio za REC nic) — Canon okno +130 us od 28.09.; FX233: s R5 a1 hak i za REC (bez m15; v x5 lvfix_on 0 ⇒ engio_fast ne) */
-    if (m15_st == 2u || ser_rec) m15_note(1, regs[0], regs[1]);
+    { void (*const t)(const uint32_t *) = dh_engio; if (t) t(regs); }   /* UK1: diag tap (lvtest Canon path log); bez kitu 0 */
     hfr_eng(regs);   /* HFR60: init 3x3 45–59.94 (mimo REC) */
     hk_calls[1]++; if (in_win) eng_win++; engio_hook_b(regs, stack, pc); }
 static void edo_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; if (RECORDING) return; lm_sync();   /* PL64; 25x: lm_sync */
     hfr_edo(regs);   /* HFR60: init 3x3 45–59.94 */
-    if ((m15_st == 2u || ser_rec) && regs[1] && !(regs[1] & 3u)) { uint32_t *bb = (uint32_t *)regs[1]; uint32_t c = regs[2] > 64u ? 64u : regs[2]; for (uint32_t k = 0; k < c; k++) m15_note(3, regs[0] + 4u * k, bb[k]); } hk_calls[3]++; edo_hook_b(regs, stack, pc); }
+    { void (*const t)(const uint32_t *) = dh_edo; if (t) t(regs); }   /* UK1: diag tap */ hk_calls[3]++; edo_hook_b(regs, stack, pc); }
 static void rov_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return;
     if (rq.on && RECORDING) { const uint32_t b = regs[0], n = rq.n; for (uint32_t i = 0; i < n; i++) if (rq.a[i] == b) { rq.hit++; return; } }   /* FX250 HP: naucene rc_skip listy hned zpet */
-    if (!RECORDING && (m15_st == 2u || ser_rec) && regs[0] && !(regs[0] & 3u)) { uint32_t *bb = (uint32_t *)regs[0]; for (uint32_t q = 0; q < 512u && bb[2*q] != 0xFFFFFFFFu; q++) m15_note(2, bb[2*q], bb[2*q+1]); } hk_calls[5]++; if (in_win) rov_win++; uint32_t t = hk_t0(); rov_hook_b(regs, stack, pc); hk_t1(t, 5, regs); }
+    { void (*const t)(const uint32_t *) = dh_rov; if (t && !RECORDING) t(regs); }   /* UK1: diag tap (mimo REC) */ hk_calls[5]++; if (in_win) rov_win++; uint32_t t = hk_t0(); rov_hook_b(regs, stack, pc); hk_t1(t, 5, regs); }
 /* HFLAT1 (29.10.2026, memory research_2026_10_29_noc/E_vypnout_stupen_pruhu.md §5, HYPOTEZA — <3 nohy): svisle pruhy 10/12 b v nahledu za REC (RAW cisty, prehravac cisty) = nejspis Hivshd H
  * (jedina sloupcova tabulka mezi RAW odbockou 0x10 a pushem; Canon ji nahrava KAZDY snimek: SetEDmac(0x18, r4[0x30]+0x1040, desc 0x325C0, 0x40000000) = H1st, pak r4[0x30] = H2nd; 2080 × u16).
  * Nahrada plochou tabulkou stejne velikosti (median zvlast sudych a lichych sloupcu) VSTUP derivace pres SetEDmac (vzor a1h_sed), jen za REC v 1x3 s analog bit depth 10/12/9/8 b a volbou On;
@@ -13843,7 +13815,7 @@ static int mem1_alloc(void)   /* MEM1: pool diagnostiky (jen ARM — zadny HW / 
 {
     uint32_t o[9], n = 0;
 #define MEM1_ADD(i, b) do { n = (n + 31u) & ~31u; o[i] = n; n += (uint32_t)(b); } while (0)
-    MEM1_ADD(0, RL_HIST); MEM1_ADD(1, 3u * 1024u * 4u); MEM1_ADD(2, 3u * 1024u * 4u); MEM1_ADD(3, FGB_SZ);
+    MEM1_ADD(0, RL_HIST); MEM1_ADD(3, FGB_SZ);   /* UK1: 1/2 = m15_s0/s1 ⇒ lvtest (alokace pri pouziti) */
     MEM1_ADD(4, E12_N * 4u * 3u + E12_N * 2u); MEM1_ADD(5, D4_N * E7_NR * 4u * 2u); MEM1_ADD(6, 4u * 2u * 128u * 4u);
     MEM1_ADD(7, TSR_N * sizeof(tsr_e)); MEM1_ADD(8, TSR_BUF_SZ);
 #undef MEM1_ADD
@@ -13853,7 +13825,7 @@ static int mem1_alloc(void)   /* MEM1: pool diagnostiky (jen ARM — zadny HW / 
     if (!mem1_low((uint32_t)p)) { free(p); return 0; }   /* nikdy do pameti obrazu Canonu */
     memset(p, 0, n + 32u);
     uint8_t *b = (uint8_t *)(((uint32_t)p + 31u) & ~31u);
-    rl_hist = (char *)(b + o[0]); m15_s0 = (void *)(b + o[1]); m15_s1 = (void *)(b + o[2]); fgb = (char *)(b + o[3]);
+    rl_hist = (char *)(b + o[0]); fgb = (char *)(b + o[3]);
     e12_a = (uint32_t *)(b + o[4]); e12_v = e12_a + E12_N; e12_nv = e12_v + E12_N; e12_src = (uint8_t *)(e12_nv + E12_N); e12_fr = e12_src + E12_N;
     e7_st = (void *)(b + o[5]); e7_sp = e7_st + D4_N; e7_blk = (void *)(b + o[6]);
     tsr_r = (tsr_e *)(b + o[7]); tsr_buf = (char *)(b + o[8]);

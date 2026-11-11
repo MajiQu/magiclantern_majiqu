@@ -59,6 +59,7 @@
 #include <powersave.h>   /* APO1: powersave_prohibit / permit (Auto power off po dobu testu) */
 #include "../lvplay/lvplay_tapi.h"
 #include "../lvfix/lvfix_api.h"
+#include "../lvfix/lvfix_diag.h"   /* UK1: diag API lvfix (tick + tapy haku) */
 
 #ifndef LVTEST_BUILD
 #define LVTEST_BUILD "dev"
@@ -1712,11 +1713,103 @@ static MENU_UPDATE_FUNC(cs_sel_upd)   /* CS2: „Clip to scan“ — jmeno klipu
     MENU_SET_VALUE("%s", cs_base(cs_rc[cs_sel - 1].path)); MENU_SET_RINFO("#%d newest, full", cs_sel);
 }
 
+/* ── M15 „Canon path log“ (PLAY15; UK1 11.11. presunuto z lvfix — pres diag API v1, lvfix sam nic nezaznamenava) ──
+ * Vicenasobna expozice (foto) pouziva EekoRshdShrekPathForMulExp. Mereni > disasm: zaznamenat KAZDY ARM zapis do C0F05/08/37/38/42
+ * (engio, EngDrvOuts, par-listy) behem snimku mimo LV + stin bloku C0F08/37/38 v LV (pred) a po zaznamu ⇒ pracovni sada Canonu.
+ * Postup: polozka ON v LV ⇒ LV vypnout (foto + hledacek), vicenasobna expozice, 2 snimky ⇒ zaznam konci 15 s po poslednim zapisu ⇒ LVMnn.TXT.
+ * Tapy lvfix jsou pripojene JEN behem zaznamu (mimo nej lvfix v hacich nevola nic). Pamet (240 kB + 24 kB) malloc pri startu, free po zapisu. */
+extern const struct lvfix_diag *lvfix_get_diag(int ver) __attribute__((weak));
+static const struct lvfix_diag *LD = 0;
+static int m15_menu = 0;
+static volatile uint32_t m15_st = 0, m15_n = 0, m15_last = 0, m15_t0 = 0, m15_lvsnap = 0;
+#define M15_CAP 20000u
+static uint32_t *m15_buf = 0;
+static uint32_t (*m15_s0)[1024] = 0, (*m15_s1)[1024] = 0;
+static const uint32_t m15_blk[3] = { 0xC0F08000u, 0xC0F37000u, 0xC0F38000u };
+static inline int m15_want(uint32_t r)
+{
+    const uint32_t b = r & 0xFFFFF000u;
+    return b == 0xC0F05000u || b == 0xC0F08000u || b == 0xC0F37000u || b == 0xC0F38000u || b == 0xC0F42000u;
+}
+static void m15_note(uint32_t src, uint32_t r, uint32_t v)   /* z haku lvfix: jen zapis do RAM */
+{
+    if (m15_st != 2u || !m15_want(r)) return;
+    uint32_t i = m15_n; if (i >= M15_CAP) return; m15_n = i + 1;
+    uint32_t ms = (uint32_t)get_ms_clock(); m15_last = ms;
+    m15_buf[3*i] = (ms - m15_t0) | (src << 28); m15_buf[3*i+1] = r; m15_buf[3*i+2] = v;
+}
+static void m15_engio(const uint32_t *regs) { m15_note(1, regs[0], regs[1]); }
+static void m15_edo(const uint32_t *regs)
+{
+    if (!regs[1] || (regs[1] & 3u)) return;
+    const uint32_t *bb = (const uint32_t *)regs[1]; const uint32_t c = regs[2] > 64u ? 64u : regs[2];
+    for (uint32_t k = 0; k < c; k++) m15_note(3, regs[0] + 4u * k, bb[k]);
+}
+static void m15_rov(const uint32_t *regs)
+{
+    if (!regs[0] || (regs[0] & 3u)) return;
+    const uint32_t *bb = (const uint32_t *)regs[0];
+    for (uint32_t q = 0; q < 512u && bb[2*q] != 0xFFFFFFFFu; q++) m15_note(2, bb[2*q], bb[2*q+1]);
+}
+static void lt_diag_tick(uint32_t now);
+static const struct lvfix_diag_hooks lt_hk_idle = { .tick = lt_diag_tick };
+static const struct lvfix_diag_hooks lt_hk_m15  = { .tick = lt_diag_tick, .engio = m15_engio, .edo = m15_edo, .rov = m15_rov };
+static void m15_snap(uint32_t (*d)[1024]) { for (int b = 0; b < 3; b++) for (int k = 0; k < 1024; k++) d[b][k] = (uint32_t)shamem_read(m15_blk[b] + 4u * k); }
+static void m15_free(void) { if (m15_buf) { free(m15_buf); m15_buf = 0; } if (m15_s0) { free(m15_s0); m15_s0 = 0; m15_s1 = 0; } }
+static void m15_write(void)
+{
+    char fn[32]; uint32_t sz; int i;
+    if (!LD || !LD->fio_ok()) return;
+    for (i = 0; i < 100; i++) { snprintf(fn, sizeof(fn), "ML/LOGS/LVM%02d.TXT", i); if (FIO_GetFileSize(fn, &sz) != 0) break; }
+    if (i >= 100) return;
+    FILE *f = FIO_CreateFile(fn); if (!f) return;
+    static char b[4096]; int m = 0;
+    m += snprintf(b + m, sizeof(b) - m, "PLAY15 zaznam Canon cesty (lvtest, lvfix %s): zapisu %d (strop %d), LV snimek stinu %d | M src(1 engio,2 list,3 edo) ms reg val\n", LD->build_id, (int)m15_n, (int)M15_CAP, (int)m15_lvsnap);
+    for (uint32_t k = 0; k < m15_n; k++) {
+        m += snprintf(b + m, sizeof(b) - m, "M %d %d %x %x\n", (int)(m15_buf[3*k] >> 28), (int)(m15_buf[3*k] & 0x0FFFFFFFu), (unsigned)m15_buf[3*k+1], (unsigned)m15_buf[3*k+2]);
+        if (m > (int)sizeof(b) - 64) { FIO_WriteFile(f, b, m); m = 0; }
+    }
+    for (int bl = 0; bl < 3; bl++) for (int k = 0; k < 1024; k++) {
+        if (m15_s0[bl][k] == 0 && m15_s1[bl][k] == 0) continue;
+        m += snprintf(b + m, sizeof(b) - m, "S %x %x %x\n", (unsigned)(m15_blk[bl] + 4u * k), (unsigned)m15_s0[bl][k], (unsigned)m15_s1[bl][k]);
+        if (m > (int)sizeof(b) - 64) { FIO_WriteFile(f, b, m); m = 0; }
+    }
+    if (m) FIO_WriteFile(f, b, m);
+    FIO_CloseFile(f);
+    beep(); NotifyBox(4000, "Canon path log %s (%d)", fn, (int)m15_n);
+}
+static void lt_diag_tick(uint32_t now)   /* rl_task lvfix ~10×/s (nikdy po vypinaci) */
+{
+    if (!m15_menu) { if (m15_st == 2u) m15_st = 3; else if (m15_st != 3u) m15_st = 0; }
+    if (m15_menu && m15_st == 0u) {
+        if (!m15_buf) m15_buf = malloc(M15_CAP * 12u);
+        if (!m15_s0) { m15_s0 = malloc(2u * 3u * 1024u * 4u); m15_s1 = m15_s0 ? m15_s0 + 3 : 0; }
+        if (!m15_buf || !m15_s0) { m15_free(); NotifyBox(3000, "PLAY15: malloc fail"); m15_menu = 0; return; }
+        memset(m15_s0, 0, 2u * 3u * 1024u * 4u);
+        m15_lvsnap = lv ? 1 : 0; if (lv) m15_snap(m15_s0);
+        m15_n = 0; m15_st = 1;
+    }
+    if (m15_st == 1u && !lv && !gui_menu_shown()) {
+        m15_t0 = now; m15_last = now;
+        if (LD->attach(LVFIX_DIAG_SLOT_TEST, &lt_hk_m15) == 0) m15_st = 2;   /* tapy jen behem zaznamu */
+        else { NotifyBox(3000, "PLAY15: lvfix tap busy"); m15_menu = 0; m15_st = 0; m15_free(); return; }
+    }
+    if (m15_st == 2u && (m15_n >= M15_CAP || (m15_n > 0 && now - m15_last > 15000u) || now - m15_t0 > 180000u)) m15_st = 3;
+    if (m15_st == 3u) { LD->attach(LVFIX_DIAG_SLOT_TEST, &lt_hk_idle); m15_snap(m15_s1); m15_write(); m15_free(); m15_st = 4; m15_menu = 0; }
+    if (m15_st == 4u && !m15_menu) m15_st = 0;
+}
+static MENU_UPDATE_FUNC(m15_upd)
+{
+    if (!LD) { MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Needs lvfix with diag API v%d.", LVFIX_DIAG_VER); return; }
+    MENU_SET_RINFO("%s", m15_st == 1u ? "turn LV off" : m15_st == 2u ? "recording" : "");
+}
+
 /* ── menu ── */
 static int t0_attach(void)   /* poradi initu modulu neni dane ⇒ pripojit i pozdeji (pri spusteni testu) */
 {
     if (!T) { T = &lvplay_get_tapi ? lvplay_get_tapi(LVPLAY_TAPI_VER) : 0; if (T) T->set_tick(t0_tick); }
     if (!LF) LF = &lvfix_get_api ? lvfix_get_api(LVFIX_API_VER) : 0;
+    if (!LD && &lvfix_get_diag && (LD = lvfix_get_diag(LVFIX_DIAG_VER)) != 0 && LD->attach(LVFIX_DIAG_SLOT_TEST, &lt_hk_idle) != 0) LD = 0;   /* UK1 */
     return T != 0;
 }
 static void t_start(int which)
@@ -1792,6 +1885,9 @@ static struct menu_entry lvtest_menu[] = {
         { .name = "OSD test", .select = os_run_sel,
           .help = "30 s: shows a status text 4 ways (small yellow top-left, after bmp_on, big centre, NotifyBox), 6 s each. Tell which ones you can see.",
           .help2 = "Run it in the mode you test in (1x3 / 1x1 Crop mood). Log ML/LOGS/OSDTEST.TXT." },
+        { .name = "Canon path log", .priv = &m15_menu, .max = 1, .update = m15_upd,
+          .help = "ON in LiveView, then turn LV off (photo + viewfinder), multiple exposure, take 2 photos. Log ML/LOGS/LVMnn.TXT.",
+          .help2 = "Recording ends 15 s after the last register write. Read only (moved from the lvfix debug menu)." },
         { .name = "Rounds", .priv = &t0_rounds, .min = 1, .max = 3, .help = "How many times the whole sequence runs." },
         MENU_EOL } },
 };
@@ -1806,6 +1902,8 @@ static unsigned int lvtest_init(void)
 static unsigned int lvtest_deinit(void)
 {
     if (T) T->set_tick(0);
+    if (LD) { LD->attach(LVFIX_DIAG_SLOT_TEST, 0); LD = 0; }   /* UK1 */
+    m15_free();
     t0_free();
     if (tlog) { fio_free(tlog); tlog = 0; }
     return 0;
