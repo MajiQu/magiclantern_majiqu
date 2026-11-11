@@ -1992,7 +1992,6 @@ static uint32_t x5r_ptr(uint32_t s)   /* *(*(s+8)+0x14) s kontrolou ukazatele (R
  * Geometrie (W7, 2048, slw_x5 1): PROUZKY ze stejneho snimku (ply_hook): RAW r. 0..1399 × 336 B (px 992..1183) a L0 proud A 784 r. × 392 B (bajty 224..615 = hodnoty
  * 128..351 ↔ RAW px 996..1442 dle FX150R: L0 sl. 0 = RAW px 740) — kusy po ≤ 120 kB (FX150R: fio_malloc 2,4 MB = NULL). Rozteč L0 2048 = 4880 B [M FX150R]. */
 static volatile uint32_t slr_n, slw_busy, slw_ab, slw_to, slw_max;   /* FX151: tentativni deklarace — definice u slr_hook (FX59) */
-static int slw_on;
 static volatile int slw_x5;
 #define X5W_NR 4
 typedef struct { uint32_t n, smp, al, mis, unk, chg, run4, sh[7], mr[X5W_NR]; } x5w_st;
@@ -2606,7 +2605,6 @@ static void x4_force(void)
 }
 /* MOD44: EDMAC arbitrazni tabulka C0F30E00..E90 (LVx1 list 0xFF95BCD0 par 17). E0C 0x1f2b1f2a: 2 prazdne sloty (0x1F)
  * ⇒ 0x242b242a = pridat 2 sloty kanalu ch4 (ID 0x24, INFERRED). Jen pri arb_on (menu, default OFF), uplatni se pri initu LV. */
-static CONFIG_INT("lvfix.arb44", lvfix_arb, 0);
 static volatile uint32_t arb_seen = 0, arb_sub = 0;
 /* ═══ MOD66 — ZA REC PRESKAKOVAT PRAZDNE ENGIO LISTY V rov_fast ═══════════════════════════════
  * MOD65 FIRE vs nativ: rozdil v okne STOP→START do posledniho listu (+202 us) = prakticky jen nas rov_fast (~175 us/okno;
@@ -2722,7 +2720,7 @@ static void rov_fast(uint32_t *regs)
         if (!rc_rq[ri]) { rc_rq[ri] = 1; const uint32_t a = (uint32_t)b & 0x0FFFFFFFu, n = rq.n;   /* FX250 HP: naucit rychlou vetev (jednou za list a REC) */
             if (n < RQ_N && a != (0xFF95C360u & 0x0FFFFFFFu) && a != (0xFF95C2F8u & 0x0FFFFFFFu) && a != (0xFF95FD6Cu & 0x0FFFFFFFu)) { rq.a[n] = (uint32_t)b; rq.n = n + 1u; } }
         return; }
-    if (ri >= 0 && (!rc_hard[ri] || !lvfix_arb) && rc_scan[ri] >= RC_LEARN && !rc_oth[ri] && rc_np[ri]) {   /* MOD67: rychla cesta (sub nebo citlivy); PL70: i tvrde */
+    if (ri >= 0 && rc_scan[ri] >= RC_LEARN && !rc_oth[ri] && rc_np[ri]) {   /* MOD67: rychla cesta (sub nebo citlivy); PL70: i tvrde */
         int ok = 1, ig = init_gate();
         for (uint32_t j = 0; j < rc_np[ri]; j++) {
             uint32_t m = rc_pos[ri][j], r = b[2 * m], v = b[2 * m + 1];
@@ -2745,7 +2743,7 @@ static void rov_fast(uint32_t *regs)
     if (ri >= 0) {
         uint32_t ds = rov_subsum() - s0, dp = pset_sum() - p0;
         rc_scan[ri]++; if (ds) rc_sub[ri]++; if (ds != dp) rc_oth[ri] = 1;
-        if (rc_scan[ri] == RC_LEARN && !rc_oth[ri] && (!rc_hard[ri] || !lvfix_arb) && (rc_sub[ri] || rc_crit[ri])) {   /* naucit pozice PSET/HEAD/08184/6804 (1× za REC) */
+        if (rc_scan[ri] == RC_LEARN && !rc_oth[ri] && (rc_sub[ri] || rc_crit[ri])) {   /* naucit pozice PSET/HEAD/08184/6804 (1× za REC) */
             uint32_t np = 0;
             for (uint32_t m = 0; m < ROV_MAXPAIR && b[2 * m] != 0xFFFFFFFFu; m++)
                 if (rc_poskind(b[2 * m])) { if (np < RC_P) { rc_pos[ri][np] = m; rc_val[ri][np] = b[2 * m + 1]; } np++; }
@@ -2781,7 +2779,6 @@ static void rov_fast_b(uint32_t *regs)
             break;
         case 0xC0F30E0Cu:                                   /* MOD44 */
             arb_seen++;
-            if (lvfix_arb && v == 0x1F2B1F2Au) { b[2*m+1] = 0x242B242Au; arb_sub++; }
             break;
         case 0xC0F08184u:
             p84_seen++;
@@ -3029,7 +3026,7 @@ static inline void es2_reg_cbr(void) { if (es2_act && r5_keep && RECORDING && !f
  * pak AbortEDmac(4) a pockat na zastaveni (<= 200 us, jako sw_stop_wait) ⇒ ML ho preprogramuje uz STOJICI. Za REC nic (resi STOP). */
 #define SLW_WAIT_US 150u
 static struct lvfix_play_state ps;   /* predbezna deklarace (definice nize u prehravace) */
-static int slw_on = 1;
+/* UK5: FX59 cisty re-arm ch4 vzdy (drive paka slw_on 1, kit „Clean RAW ch4 re-arm“) */
 /* FX151 (14.10., research_2026_10_14_3k3_nahled/R13_RAW_BUFFER.md): FX59 i v x5 1x1 (3.3K / 2048) — lvfix_on je tam 0 ⇒ ML prearmuje ZIVY ch4 ⇒ snimek v RAW bufferu
  * posunuty o par B (FX150R [M]: „smeti“ = platny 14b RAW s posunem 4–6 B). Runtime paka testeru (ABAB), vychozi 0 = chovani beze zmeny; mimo REC a prehravac jako 1x3. */
 static volatile int slw_x5 = 0;
@@ -3109,7 +3106,7 @@ static void slr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
     if (x5a1_on && v1_ts) { v1_pin = t0 - v1_ts; v1_pfl = (1u << 28) | (slr_b << 26); }   /* FX155: slurp v a1 (cas od STOP x5) */
     if (!slr_b) { a1o_ev(7u, 0u); V1_OUT(0u); return; }
     slw_busy++;
-    if (!slw_on || !(lvfix_on || (slw_x5 && x5_act())) || RECORDING || (ps.on && !pa_x5 && !pa_keep)) { a1o_ev(7u, 4u); V1_OUT(0u); return; }   /* FX151: + x5 1x1 jen s pakou slw_x5; PLAY1: prehravac v a1 = zivy RAW dal tece */
+    if (!(lvfix_on || (slw_x5 && x5_act())) || RECORDING || (ps.on && !pa_x5 && !pa_keep)) { a1o_ev(7u, 4u); V1_OUT(0u); return; }   /* FX151: + x5 1x1 jen s pakou slw_x5; PLAY1: prehravac v a1 = zivy RAW dal tece */
     uint32_t d = 0, ab = 0;
     while ((MEM(0xC0F04400u) & 1u) && (d = (uint32_t)get_us_clock() - t0) < SLW_WAIT_US) { }
     if (MEM(0xC0F04400u) & 1u) {   /* zbytek RAW uz neprijde ⇒ cisty abort */
@@ -3138,26 +3135,6 @@ static void es_gate(void *dst, int w, int h)   /* FX246: misto BL edmac_raw_slur
     slr_hook(rg, 0, 0);
     edmac_raw_slurp((void *)rg[0], (int)rg[1], (int)rg[2]);
     es2_reg_cbr();   /* FX301 */
-}
-/* FX58 (08.10., GHIDRA): STOP cesta LVx1_StopPreproPath FF491EE8 → SSLT DRV Stop FF344FE0 → FF509F14 + 12× 0x80000000 = reset bloku
- * Shreku BEZ kontroly, zda zapis pyramidy ch 0x13/0x14 dobehl (Canon kontroluje jen 0x12 pro debug hlasku; dokonceni hlasi az CBR
- * FF344BA8/FF344B80 ⇒ 0x2D328/0x2D32C). Reset mezi poslednimi daty a koncem kanalu ⇒ kanal „bezi“ s poctem 0 navzdy (FX41b BLOK VISI)
- * = zviseni typu B; START (FF34554C) bezici kanal nerestartuje. Nativ 1280 r. konci davno pred STOPem, FIRE 2272 r. ~0,7 ms.
- * ⇒ hacek na vstup FF344FE0: v 1x3 FIRE, kdyz 0x13 nebo 0x14 jeste bezi (C0F26300/C0F26400 bit 0), cekat <= SHW_MAX_US na doběhnuti.
- * Zdrave snimky: oba stoji (kruh FX42 r 0) ⇒ zadne cekani. Statistika: kolikrat, nejdele, kolikrat timeout. */
-#define SHW_ADDR   0xFF344FE0u
-#define SHW_ORIG   0xE92D4010u   /* stmdb sp!,{r4,lr} (Ghidra disasm rom1_deep) */
-#define SHW_MAX_US 400u
-static int shw_on = 0, shw_ret = -99;   /* FX59: VYP — FX58 test: u visiciho STOPu 4/4 timeout (kanal nedostal data, ne useknuty konec) */
-static volatile uint32_t shw_n = 0, shw_to = 0, shw_max = 0, shw_last = 0;
-static void shw_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
-{
-    if (!shw_on || !lvfix_on || RECORDING || fx_pwr_ev) return;   /* FX81 */
-    if (!((MEM(0xC0F26300u) | MEM(0xC0F26400u)) & 1u)) return;
-    uint32_t t0 = (uint32_t)get_us_clock(), d = 0;
-    while (((MEM(0xC0F26300u) | MEM(0xC0F26400u)) & 1u) && (d = (uint32_t)get_us_clock() - t0) < SHW_MAX_US) { }
-    shw_n++; shw_last = d; if (d > shw_max) shw_max = d;
-    if ((MEM(0xC0F26300u) | MEM(0xC0F26400u)) & 1u) shw_to++;
 }
 static fx42_e fx42_r[FX42_N]; static volatile uint32_t fx42_n = 0;
 static volatile uint32_t py_w7 = 0, py_r7 = 0, py_wp = 0, py_rp = 0, py_w7_lr = 0, py_r7_lr = 0, py_w7_t = 0, py_r7_t = 0;
@@ -6050,7 +6027,6 @@ static CONFIG_INT("lvfix.eekocrop", eekocrop_cfg, 1);   /* FX80: A/B diody po vy
 /* FX98 (11.10.): FX97 brana zablokovala zapis FIOGRD (FIOGRD po vypinaci nevznikl), a PRESTO Card guard ZAP + Auto cleaning Disable = 4/4 dioda
  * (VYP 1/7) ⇒ vadi NECO JINEHO, co Card guard po vypinaci dela. Puleni v menu (lvdbg): 0 vse, 1 jen hacky FIO (okno po vypinaci nic),
  * 2 okno bez volani jadra DryOS (is_taskid_valid ×104 v pp_census/pp_tasks, msg_queue_count na frontach Winsys), 3 okno bez textu na displeji a bez pokusu o flush. */
-static CONFIG_INT("lvfix.cgmode", cg_mode, 0);   /* FX98 test (FX99: bez vlivu, menu odstraneno) */
 #define FX7_SCALE 1   /* FX32: V 6/17 ⇒ 720×399 (16:9) v konfiguraci FX26 (FX31 T2a 720×283 ZDRAVY). FX7a: 0 = jen orez (T2a); 1 = orez + skalovani 720×399 (FX7, LCD stalo) */
 static volatile int te2_geo = -2;   /* pomer, pro ktery jsou radky te2 zapsane */
 /* 13X (03.11.2026, user: „1x3 dalsi orezy se SKUTECNYM orezem nahledu“; memory research_2026_11_03_13x/13X_IMPLEMENTACE.md, /ml_5d/analysis_13x/emu_lcd_13x.py):
@@ -6487,8 +6463,7 @@ static void cpu_sample(uint32_t now)
 /* B1521 — BLACK BARS: vystup LCD vetve je ~287 r., Canon ho vystredi, ale horni/dolni pas display bufferu
  * nikdo neprepisuje ⇒ zustava stary obraz („VRAM artefakty", Bilal je taky cisti). Po vstupu do 1x3
  * (a znovu po 1 a 3 s) vyplnit radky mimo obraz ve vsech 4 display bufferech cernou (UYVY, chroma int8 0). */
-static int bars_on_cfg = 1;   /* PL37: test T2 (menu) */
-#define BARS_ON bars_on_cfg   /* B1527: HW desqueeze (B1526) zije ⇒ cerne pruhy = vynulovat radky mimo obraz ve 4 display bufferech */
+/* B1527: HW desqueeze (B1526) zije ⇒ cerne pruhy = vynulovat radky mimo obraz ve 4 display bufferech (UK5: drive paka bars_on_cfg 1, kit „Black bars fill“) */
 static volatile uint32_t bars_since = 0, bars_step = 0;   /* bars_n deklarovan u HISTWIN (B1527) */
 static volatile uint32_t bars_t0 = 0, bars_dur = 0;   /* FX51: kdy a jak dlouho CPU mazalo pruhy (hlidac zviseni Shreku) */
 static void bars_clear(uint32_t out)   /* out = radky obrazu (vystup LCD vetve, Canon ho vystredi); FIRE pres bars_fill, C169 / HFR60 pres nat_bars_tick */
@@ -6521,7 +6496,7 @@ static void bars_fill_fast(void)
 static void bars_tick(uint32_t now)
 {
     if (!lvfix_on) return;   /* LVFIX3 prepinac */
-    if (!BARS_ON || !pset_armed) return;
+    if (!pset_armed) return;
     if (!is13_cache) { bars_since = 0; bars_step = 0; return; }
     {   static int pm = 0; int ms = gui_menu_shown(); if (pm && !ms) bars_burst(now); pm = ms;   /* zavreni menu */
         static const uint16_t bt[5] = { 0, 150, 400, 800, 1400 };   /* PL41: davka CPU mazani 5× (ne kazdych 50 ms) */
@@ -7207,7 +7182,7 @@ static MENU_SELECT_FUNC(lvfix_zapis)
         "PLAY6 %s t=%d ms E2[ret %d arm %d stav %d kick %d rd %d] wd %d (pozdni/s %d max %d, duvod %d reg %x, naucen %d maska %x) dev/s cele %d cast %d vypadek %d jine %d radku %d test %d lvg_det %d\nfix=%d arb=%d E0C=%x arb_sub=%d arb_seen=%d\n"
         "stop_listu=%d cekano=%d max_us=%d to=%d br=%d\n"
         "start_listu=%d zh=%d stop_start_max_us=%d mezera_max_us=%d\n",
-        fn, (int)get_ms_clock(), e2_ret, (int)e2_arm, (int)e2_state, (int)e2_kick, (int)e2_rd_n, (int)wd_n, (int)wd_fps, (int)wd_late_max, (int)wd_why, (unsigned)wd_why_reg, (int)wd_have, (unsigned)wd_mask, (int)dv_s_full, (int)dv_s_part, (int)dv_s_drop, (int)dv_s_other, (int)dv_lastrows, (int)wd_test_n, (int)lvfix_tev[LT_LVG_DET], (int)lvfix_on, (int)lvfix_arb, (unsigned)shamem_read(0xC0F30E0Cu), (int)arb_sub, (int)arb_seen,
+        fn, (int)get_ms_clock(), e2_ret, (int)e2_arm, (int)e2_state, (int)e2_kick, (int)e2_rd_n, (int)wd_n, (int)wd_fps, (int)wd_late_max, (int)wd_why, (unsigned)wd_why_reg, (int)wd_have, (unsigned)wd_mask, (int)dv_s_full, (int)dv_s_part, (int)dv_s_drop, (int)dv_s_other, (int)dv_lastrows, (int)wd_test_n, (int)lvfix_tev[LT_LVG_DET], (int)lvfix_on, 0 /* UK5: arb44 = konstanta 0 (format logu beze zmeny) */, (unsigned)shamem_read(0xC0F30E0Cu), (int)arb_sub, (int)arb_seen,
         (int)sw_n, (int)sw_w, (int)sw_max, (int)sw_to, (int)sw_low,
         (int)hd_n, (int)hd_skip, (int)hd_max, (int)hd_gapmax);
     FIO_WriteFile(f, b, n);
@@ -7309,7 +7284,7 @@ static void rl_write(uint32_t t0)
     FILE *f = (FILE *)1;   /* PL71: vse do rl_buf, na kartu az na konci jednim zapisem */
     char b[768]; int n;   /* CL7: hlavicka > 320 (CL2/CL6 pole) — snprintf vraci plnou delku ⇒ rl_app cetl za bufferem */
     n = snprintf(b, sizeof(b), LVFIX_BUILD " %s | REC start t=%d ms | start-skip %d | early-abort %d | rov preskoceno %d listu %d rychle %d prenauc %d | ZAHOZENO %d (z toho fl0 %d, fl4/8 %d; skip_fn %x) | flicker OFF %d/%d tab=%x +4=%x puvodni=%x | abort ch4 %d (selhal %d) | fix=%d arb=%d | konzole @%x idx @%x (idx=%d) | CL2 fio blok %d (za REC %d) | CL6 uloh %d/%d (ML %d)\n",
-                 fn, (int)t0, (int)rs_sk, (int)sw_early, (int)rc_skip, (int)rc_used, (int)rc_fast, (int)rc_relearn, (int)sk_n, (int)sk_n0, (int)sk_n4, (unsigned)sk_fn, (int)flk_n, (int)flk_rest, (unsigned)flk_cur, (unsigned)flk_cur4, (unsigned)flk_orig, (int)sw_ab, (int)sw_abf, (int)lvfix_on, (int)lvfix_arb, (unsigned)cs_buf, (unsigned)cs_idx, cs_idx ? (int)MEM(cs_idx) : -1, (int)fio_blk, (int)fio_blk_rec, lvr_tall, (int)task_max, lvr_tml);
+                 fn, (int)t0, (int)rs_sk, (int)sw_early, (int)rc_skip, (int)rc_used, (int)rc_fast, (int)rc_relearn, (int)sk_n, (int)sk_n0, (int)sk_n4, (unsigned)sk_fn, (int)flk_n, (int)flk_rest, (unsigned)flk_cur, (unsigned)flk_cur4, (unsigned)flk_orig, (int)sw_ab, (int)sw_abf, (int)lvfix_on, 0 /* UK5: arb44 = konstanta 0 (format logu beze zmeny) */, (unsigned)cs_buf, (unsigned)cs_idx, cs_idx ? (int)MEM(cs_idx) : -1, (int)fio_blk, (int)fio_blk_rec, lvr_tall, (int)task_max, lvr_tml);
     rl_app(b, n);
     n = snprintf(b, sizeof(b), "FX76 PAMET pri REC: malloc %d, AllocateMemory %d\n", GetFreeMemForMalloc(), GetFreeMemForAllocateMemory());   /* 10.10.: SD „File create error / Write error“ po FX74/75 (+17 kB) — halda? */
     rl_app(b, n);
@@ -7692,27 +7667,6 @@ static void fx40_te2_restore(void)   /* FX40: geometrie orezu v te2 zpet na uloz
 extern int handle_common_events_startup(struct event * event);
 static void rl_task(void *unused);
 static volatile uint32_t fx_pwr_ev = 0;
-/* FX93 (10.10. noc 3, derivace Ghidrou REPORT2 + maska EEKO): TurnOffDisplay (FF12F32C) ceka BEZ TIMEOUTU na display Vd
- * (FF12C60C → take_semaphore(+0xBC,0)); EEKO LCD vetev dokonci snimek jen pri masce 0x01E80548==0 (take bez timeoutu).
- * MERENI: dioda behy (fx86/89/91) zamrzla maska na 0x99 (bit 0x80 = histogram CEKA), cisty fx83 na 0x19 (bez 0x80).
- * PRICINA 0x80: `hist_win_tick(0)` pri vypinaci vraci NATIVNI histogramove okno, ale vystup je porad DESQUEEZED
- * ⇒ okno mimo vystup ⇒ IRQ histogramu neprijde ⇒ bit 0x80 visi ⇒ snimek se nedokonci ⇒ zadny Vd ⇒ TurnOffDisplay visi.
- * 5 buildu od 07.10 (FX35/FX40/FX90/FX91) vracelo EEKO/te2/histogram na nativni pri vypinaci — vzdy dioda.
- * JEDNA PROMENNA vs FX91: pri vypinaci NEVRACET nic (nechat zive-koherentni desqueezed stav), aby snimek dokoncil.
- * fx_pwr_restore=1 = stare chovani (diagnostika, nemazat — feedback_diagnostiku_nemazat_prepinac). Default 0 = nevracet. */
-static volatile uint32_t __attribute__((used, section(".data"))) fx_pwr_restore = 0;
-/* FX94 (10.10. noc 4, karta jako pasivni sonda — bez noveho kodu ve fotaku): jadro ML v PROP_TERMINATE_SHUT_REQ (bezi v PropMgr) dela
- * config_save_at_shutdown (magic.cfg + MENUS + .cfg kazdeho modulu = _FIO_RemoveFile + _FIO_CreateFile + zapis) a jako POSLEDNI krok
- * module_shutdown ⇒ FIO_RemoveFile(LOADING.LCK). Vypisy karty 14:07–21:45 (20×): po KAZDE diode od FX89 LCK na karte zustal, po kazdem
- * cistem vypnuti chybel; handler se zastavil v nahodnem miste (3× pred magic.cfg, 2× magic.cfg ZMIZEL = mezi remove a create, 1× lvdbg.cfg
- * zmizel, 1× mezi lvtest a mlv_lite, ~10× az po vsech .cfg u LCK) ⇒ operace se soubory pri SHUT_REQ se zasekne ⇒ PropMgr stoji ⇒ Canon
- * krok „prop 0x80010001:=2“ (REPORT2) nikdy ⇒ zadne init comp ⇒ dioda. Test 15:23 „Config autosave OFF“ NECHAL FIO_RemoveFile(LCK).
- * JEDNA PROMENNA vs FX93: od vypinace jadro ML pri SHUT_REQ na kartu NESAHA — jen RAM: config_autosave=0 PRVNI (config_save_at_shutdown
- * nic; ML uklada pri zavreni menu, menu.c), pak module_autoload_disabled=1 (module_shutdown preskoci FIO_RemoveFile(LCK); neulozi se,
- * protoze autosave=0; LCK pri dalsim bootu nevadi — module.ignore_crashes=1: PB12 3 diody za sebou = 3 booty s lvfix).
- * REL1 B4: bez ignore_crashes (cista instalace) by LCK vypnul moduly kazdy 2. start ⇒ maze ho lck_step po dobehnutem startu.
- * fx_pwr_nofs=0 = stare chovani (diagnostika). */
-static volatile uint32_t __attribute__((used, section(".data"))) fx_pwr_nofs = 1;
 static volatile int fx94_as0 = -1, fx94_ad0 = -1;   /* hodnoty pred zapisem ⇒ hlavicka FIOGRD (proces. pravidlo 4: efektivni konfigurace) */
 extern int config_autosave, module_autoload_disabled;
 /* prvni instrukce musi byt premistitelna (push / str lr / tst imm) — jinak hacek NEinstalovat (ret -2) */
@@ -7945,7 +7899,7 @@ static int kg_text(char *b, int n)   /* do KONFIG radku */
     for (int i = 0; i < KG_N && r < n - 24; i++) if (kg_ret[i] != 0) r += snprintf(b + r, n - r, " %s:%d", kg_nm[i], kg_ret[i]);
     return r;
 }
-static int fx_pwr_ret = -99; static volatile uint32_t fx_pwr_undo = 0;
+static int fx_pwr_ret = -99; 
 static void api_hw_fast_stop(void);   /* FX152: predbezna deklarace (definice u API prehravace) */
 /* APO2 (25.10., FX345/FX346 [M] + research_2026_10_25_apo/ZPRAVA.md [K]): Canon Auto power off NEPOSILA GUI udalost 95/91/89 — MPU posle 0x80030009 = 0,
  * EventMgr ji zrcadli do PROP_ICU_AUTO_POWEROFF 0x80030024 (jadro ML ji ma registrovanou) a teprve pak ICU zhasne displej (LV stop) a prijde SHUT_REQ.
@@ -7963,7 +7917,7 @@ static void fx_pwr_enter(int p)
     a1o_on = 0;   /* FX153: osa a1 vypnout (jen priznak; a1o_ev navic hlida fx_pwr_ev) */
     a1_fast = 0; a1w_act = 0; a1w_on = 0;   /* FX154: jen priznaky */
     a1_v1 = 0;                              /* FX155: jen priznak */
-    if (fx_pwr_nofs && fx94_as0 < 0) {   /* FX94: jadro ML pri SHUT_REQ bez operaci se soubory (jen RAM; autosave PRVNI ⇒ module.autoload=1 se nikdy neulozi) */
+    if (fx94_as0 < 0) {   /* FX94: jadro ML pri SHUT_REQ bez operaci se soubory (jen RAM; autosave PRVNI ⇒ module.autoload=1 se nikdy neulozi) */
         fx94_as0 = config_autosave; fx94_ad0 = module_autoload_disabled;
         config_autosave = 0; module_autoload_disabled = 1;
     }
@@ -7971,15 +7925,7 @@ static void fx_pwr_enter(int p)
     /* FX90 (10.10. vecer, user: „jiny pristup“): jediny tvrdy fakt dne = „1x3 LV fix OFF“ v menu ⇒ vypnuti ciste. Diff lvfix_off_tick vs tento hacek:
      * off-cesta vraci VSECHNA ulozena slova te2 (vcetne V desqueeze +34/+40/+44, ktere fx40_te2_restore nechava na FIRE hodnotach), nuluje pripravu
      * (te2p_n, pset_armed) a vraci okno histogramu Canonu (hist_win_tick(0)). Hacek delal jen podmnozinu ⇒ od vypinace udelat PRESNE to, co LV fix OFF. */
-    /* FX93: default fx_pwr_restore=0 ⇒ NEVRACET nic (nechat zive-koherentni desqueezed stav dojet; viz komentar u fx_pwr_restore).
-     * fx_pwr_restore=1 ⇒ stare chovani FX90 (vratit vse na nativni) = diagnostika / navrat. */
-    if (fx_pwr_restore) {
-        fx40_why = 4; eeko_crop_patch(0);
-        lcd_out = 0; lcd_w = 0; te2_geo = -2;
-        h2_restore();   /* H2 (jen diagnosticky fx_pwr_restore = 1) */
-        if (te2s_n) { for (uint32_t i = 0; i < te2s_n; i++) for (int k = 0; k < TE2S_N; k++) te2_w(te2s_rw[i] + te2s_off[k], te2s_w[i][k]); te2s_n = 0; fx_pwr_undo++; }
-        te2p_n = 0; pset_armed = 0; hist_win_tick(0);
-    }
+    /* FX93: pri vypinaci NEVRACET nic (nechat zive-koherentni desqueezed stav dojet). UK5: paka fx_pwr_restore (1 = FX90 navrat na nativ) smazana. */
     if (og2_on) { api_hw_fast_stop(); og2_on = 0; hg = &hg_13; }   /* OG2: nahled open gate ⇒ jen zapisy registru + p1/p2 (PL31), zadne cekani/FIO/timer */
     if (x5a1_on) { x5a1_cnt = 0; api_hw_fast_stop(); x5a1_on = 0; hg = &hg_13; }   /* X5A (FX152): krok testeru s HW cestou v x5 ⇒ v hacku udalosti OKAMZITE vratit smerovani
                                                                                   * Canonu (= pl_fast_stop prehravace PL29–31: jen zapisy registru + p1/p2, zadne cekani/FIO/timer) */
@@ -11997,8 +11943,8 @@ static volatile uint32_t bd_lv0 = 0, bd_done = 0, bd_bounce = 0, bd_release_t = 
  *     v 0x4AE00000–0x55000000, kratke cekani bez msleep (≤5 ms). */
 /* FX279 (FX278 [M] 20.10.: ERR70 RscMgr Memory.c:568 pri prechodu 1x3 → 1x1 z prehravace; strazce nikdy nebezel): stráž ZAPNUTA, po vypinaci nic (pravidlo 1),
  * kazde Add 1 radek do BOOTFIX z rl_task (kanaly, ktere jeste bezely do ExMem1 = pachatel). */
-static int __attribute__((used, section(".data"))) dg_on = 1; static int dg_ret = -99; static volatile uint32_t dg_logged = 0, dg_last_lo = 0, dg_last_hi = 0, dg_last_n = 0;
-static int dg_state(int k) { return k ? dg_ret : dg_on; }
+static int dg_ret = -99; static volatile uint32_t dg_logged = 0, dg_last_lo = 0, dg_last_hi = 0, dg_last_n = 0;   /* UK5: DMA straz vzdy (drive paka dg_on 1) */
+static int dg_state(int k) { return k ? dg_ret : 1; }
 static volatile uint32_t dg_calls = 0, dg_aborts = 0, dg_mask_lo = 0, dg_mask_hi = 0, dg_wait_max = 0;
 /* DG1 (FX559, 08.11.2026; memory project_err70_po_REC_dma_straz_ch6_2026_11_08 + research_2026_11_08_err70_dmastraz/SYNTEZA.md):
  * [M] vsechny 3 ERR70 hAbortSem EekoSsrawToYuvLvPath.c:617 (FX400, FX428, FX558) mely pri Add bezici CANON kanal 6 (EEKO develop v x5 = g_state2+0x4C,
@@ -12024,7 +11970,7 @@ static inline int dg_ours(uint32_t ch)   /* DG1: kanaly, ktere programuje nase k
 static void dg_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
 {
     dg_calls++;
-    if (!dg_on || fx_pwr_ev) return;   /* FX279: po vypinaci nic */
+    if (fx_pwr_ev) return;   /* FX279: po vypinaci nic */
     dg_last_lv = lv ? 1u : 0u;
     uint32_t lo = 0, hi = 0, na = 0, flo = 0, fhi = 0;
     for (uint32_t ch = 0; ch < 0x30u; ch++) {
@@ -12055,7 +12001,7 @@ static void heapwatch_step(uint32_t now)
         if (hw_ok[i] && !hw_bad) {   /* byla v poradku a ted neni ⇒ nekdo prepsal */
             hw_bad = 1; hw_bad_h = hw_heads[i]; hw_bad_t = now; hw_bad_lv = lv ? 1u : 0u;
             FILE *f = FIO_CreateFile("ML/LOGS/HEAPBAD.TXT");
-            if (f) { char b[640]; int n = snprintf(b, sizeof(b), "HALDA %x PREPSANA t=%d lv=%d podpis %x | dg_on %d bars %d | hlavicka:", (unsigned)hw_heads[i], (int)now, (int)hw_bad_lv, (unsigned)sig, dg_on, bars_on_cfg);
+            if (f) { char b[640]; int n = snprintf(b, sizeof(b), "HALDA %x PREPSANA t=%d lv=%d podpis %x | hlavicka:", (unsigned)hw_heads[i], (int)now, (int)hw_bad_lv, (unsigned)sig);
                      for (int k = 0; k < 16; k++) n += snprintf(b + n, sizeof(b) - n, " %x", (unsigned)MEM(hw_heads[i] + 4u * (uint32_t)k));
                      static const uint32_t chs[6] = { 0x04u, 0x0Au, 0x13u, 0x14u, 0x15u, 0x18u };
                      n += snprintf(b + n, sizeof(b) - n, "\nkanaly (ch bezi ptr):");
@@ -12096,8 +12042,8 @@ static CONFIG_INT("lvfix.cbars", cbars_mode, 1);
 /* UK1: volby a paky lvfix v JEDNE tabulce (KONFIG segment CFG/PAKY i diag API cfg) — nova paka = 1 radek zde */
 static const struct lvfix_cfg_item uk_cfg_tab[] = {
     { "on39", &lvfix_cfg, 1 }, { "eekocrop", &eekocrop_cfg, 1 }, { "fit169", &fit169, 1 }, { "reclines", &rl_on, 1 }, { "cbars", &cbars_mode, 1 },
-    { "cgmode", &cg_mode, 1 }, { "conlog", &con_on, 1 }, { "bootscr", &bs_on, 1 }, { "bootdly2", &lvfix_bootdly, 1 }, { "arb44", &lvfix_arb, 1 },
-    { "dg_on", &dg_on, 0 }, { "bars", &bars_on_cfg, 0 }, { "slw", &slw_on, 0 }, { "vl", (const volatile int *)&vl_on, 0 },
+    { "conlog", &con_on, 1 }, { "bootscr", &bs_on, 1 }, { "bootdly2", &lvfix_bootdly, 1 },
+    { "vl", (const volatile int *)&vl_on, 0 },
     { "lvg2", (const volatile int *)&lvg2_on, 0 }, { "kit", &lvfix_dbgkit, 0 },
 };
 static int uk_cfg(char *b, int n)   /* UK0: volby z ML/SETTINGS/LVFIX.CFG (uzivatel je muze mit jinak nez cista instalace) + runtime paky */
@@ -12917,20 +12863,12 @@ static const struct lvfix_dbg_item dbg_items[] = {
       &dbg_v[DBG_RECLOG], 1, 1, 0, DBG_GRP_CHECK, 1, 0, 0 },
     { "On-screen stats",          "Live text in 1x3 LV: fps sw/full/lcd, freeze, Shrek hangs, frame latency.", "Detail = + 6804, rows, armed, health check.",
       &dbg_v[DBG_OSD], 2, 0, dch_osd, DBG_GRP_SCREEN, 1, 0, 0 },
-    { "Clean RAW ch4 re-arm",     "FX59: if the RAW channel 4 still runs when ML re-arms it at vsync (last rows never come), abort it first - like lvfix does in REC (1x3, not in REC).", "OFF = ML behaviour (re-arms a running channel) - A/B test of the preview hang fix.",
-      &slw_on, 1, 0, 0, DBG_GRP_TEST, 0, 0, 0 },
-    { "Shrek wait at STOP",       "FX58: before Canon resets Shrek at frame end, wait up to 0.4 ms until pyramid channels 0x13/0x14 finish (1x3, not in REC).", "OFF = Canon behaviour (A/B test of the preview hang fix).",
-      &shw_on, 1, 0, 0, DBG_GRP_TEST, 0, 0, 0 },
     { "AB1 auto restarts",        "Self-running series: 2 min of idle 1x3 LV is measured, then the camera restarts itself (soft restart) and measures again; shows DONE at the end. Any key = stop.", "Needs Crop mood 1x3 + card. Do NOT touch the camera. ~2.5 min per start. Log: ML/LOGS/AB1AUTO.TXT.",
       &ab1a_sel, 4, 0, dch_ab1a, DBG_GRP_TEST, 0, 0, ab1a_info },
     { "1x3 test watchdogu",       "TEST, 8 s after switching on (outside menus): D1 inject = Preview guard sees 'develop < 1/2 full frames' for 3 s (waits until learned).", "08184 native = old BETA8 break (FX5 restores it within 0.2 s). The switch then turns itself off.",
       &wd_test_menu, 2, 0, dch_wdt, DBG_GRP_TEST, 0, 0, 0 },
     { "1x3 zapsat hodnoty",       "SET = hned zapise LVFnn.TXT (potrebuje Log to card).", "Citace se scitaji od zapnuti fotaku.",
       0, 0, 0, 0, DBG_GRP_TEST, 0, zapis_act, zapis_info },
-    { "1x3 RAW priorita",         "MOD44 test: EDMAC arbitraz — RAW kanal ch4 dostane 2 sloty navic (C0F30E0C). Po zmene restart LV.", 0,
-      &lvfix_arb, 1, 0, 0, DBG_GRP_TEST, 0, 0, 0 },
-    { "Black bars fill",          "CPU writes black rows into display buffers every 2 s (heap test T2 = OFF).", 0,
-      &bars_on_cfg, 1, 0, 0, DBG_GRP_TEST, 0, 0, 0 },
     { "1x1 canvas test (LCD)",    "X5H step 1: 1x1 Full also writes the HDMI canvas (X5HC, 1280 px) into the HD buffer. LCD image unchanged.", "LCD ONLY (no effect with HDMI): camera off, unplug HDMI, on. Apply: resolution away and back.",
       &x5h_cv, 1, 0, 0, DBG_GRP_SET, 0, 0, 0 },   /* X5H krok 1 */
     { "1x1 Full on HDMI (TEST)",  "X5H: 1x1 Full preview and the 1x1 player on an HDMI 1080 monitor instead of Centre (whole frame, 1280 px wide).", "Default ON (safety falls back to Centre). K9 3.3K 16:9 Full uses K5 on HDMI; 2K Full / 2K 3:2 are 1080 px wide.",
@@ -12942,7 +12880,7 @@ static const struct lvfix_dbg_item dbg_items[] = {
     { "1x1 HDMI zoom player",     "PH5: 1x1 MLV player on HDMI also 1620 px (zoom copy on ML channels). OFF = 1280 px (X5HC) in the player.", "ON needs the EDMAC self-test on ML channels (log Z-test zml 1). Playback in the same 1x1 mode as live keeps the live zoom.",
       &x5hz_pl, 1, 0, 0, DBG_GRP_SET, 0, 0, 0 },   /* PH5 */
     { "DMA guard",                "When LV ends, abort DMA channels still writing into LV memory (heap test T3).", 0,
-      &dg_on, 1, 0, 0, DBG_GRP_TEST, 0, 0, hw_info },
+      0, 0, 0, 0, DBG_GRP_TEST, 0, 0, hw_info },   /* UK5: jen info (DMA straz vzdy) */
     { "1x3 start delay",          "After power on, LiveView first runs natively; the 1x3 fix starts after this delay.", "Test against rare crashes right after power on.",
       &lvfix_bootdly, 3, 0, dch_dly, DBG_GRP_TEST, 0, 0, 0 },
     /* MNU1 (user 28.10. „uklidit nase polozky“): prepinace lvfix drive v menu Movie — vychozi hodnoty jsou rozhodnute (ON / Fit record),
@@ -13211,7 +13149,7 @@ static unsigned int cam_dump_init(void)
      * (viz R006/R007), tohle je jina funkce v jinem bloku. */
 
     ply_ret = patch_hook_function(PLY_ADDR, PLY_ORIG, &ply_hook, "lvfix: PLAY1 ssdev zprava");   /* PLAY1 pasivni */
-    if (dg_on) dg_ret = patch_hook_function(0xFF1FA244u, 0xE92D4FF8u, &dg_hook, "lvfix: AddExMem1Unit DMA straz");   /* FX279: ocekavana instrukce push {r3-fp,lr} [K ROM1.BIN] */   /* PL37 (aktivni jen dg_on) */
+    dg_ret = patch_hook_function(0xFF1FA244u, 0xE92D4FF8u, &dg_hook, "lvfix: AddExMem1Unit DMA straz");   /* FX279: ocekavana instrukce push {r3-fp,lr} [K ROM1.BIN] */   /* PL37 (aktivni jen dg_on) */
     e2_ret = 0;   /* PLAY2d: ROM hook E2 VYP (za behu nepusobil), spoustec pres engio hook C0F42000=1 */
     /* R028 — F9C, ne F98: crop_rec drzi F98, kolize by shodila 1x3 preset (R006). */
     rov_ret = patch_hook_function(ROV_HOOK_ADDR, ROV_HOOK_ORIG, &rov_hook,
@@ -13234,7 +13172,7 @@ static unsigned int cam_dump_init(void)
     /* B1530: odstraneno omylem zdedene `if (VBUF_ON)` — hlidalo pya_gr (ve FIRE VBUF_ON=1 ⇒ instalovano) */
     pya_gr_ret = patch_hook_function(PYA_GR, PYA_GR_O, &pya_gr_hook, "cam_dump: B1473 pyramida cteni");
     pya_aw_ret = patch_hook_function(PYA_AW, PYA_AW_O, &pya_aw_hook, "cam_dump: B1473 pyramida zapis");
-    if (shw_on) shw_ret = patch_hook_function(SHW_ADDR, SHW_ORIG, &shw_hook, "lvfix: FX58 Shrek wait at STOP");   /* FX58 — VYP ⇒ ROM hacek ani neinstalovat (cache slot 0x7E0 volny) */
+   /* FX58 — VYP ⇒ ROM hacek ani neinstalovat (cache slot 0x7E0 volny) */
     {   uint32_t a = (uint32_t)&edmac_raw_slurp, ins = MEM(a); slr_inst = 1;   /* FX59: oprava (ne diagnostika) ⇒ vzdy, v initu s ostatnimi hacky */
         uint32_t v = (uint32_t)&raw_lv_vsync, site = 0, ns = 0;   /* FX246 ES: presne 1 BL edmac_raw_slurp v raw_lv_vsync ⇒ es_gate (slot patche misto hacku FX59) */
         for (uint32_t i = 0; i < 96u; i++) { const uint32_t pc = v + 4u * i; if (MEM(pc) == BL_INSTR(pc, a)) { site = pc; ns++; } }
@@ -13271,11 +13209,9 @@ MODULE_CONFIGS_START()
     MODULE_CONFIG(lvfix_cfg)
     MODULE_CONFIG(lvfix_bootdly)
     MODULE_CONFIG(bs_on)
-    MODULE_CONFIG(lvfix_arb)
     MODULE_CONFIG(rl_on)   /* RL1 */
     MODULE_CONFIG(fit169)  /* FX62 */
     MODULE_CONFIG(eekocrop_cfg)   /* FX80 */
-    MODULE_CONFIG(cg_mode)        /* FX98 */
 MODULE_CONFIGS_END()
 
 /* FX28b: obsluha PROP_TERMINATE_SHUT_REQ v modulu ODSTRANENA — FX28 s ni dioda pri vypnuti i bez orezu */
