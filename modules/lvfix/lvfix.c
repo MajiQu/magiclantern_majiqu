@@ -828,11 +828,9 @@ static volatile uint32_t r5_skipn = 0, r5_lskip = 0, r5_rbskip = 0, r5_ttlstop =
 #define R5_DLSTK 10000u   /* us: termin komprese za REC nejpozdeji STOP + 10 ms (bezny RD konci do ~7,7, max 10,1 ms [M FX172]) */
 static volatile uint32_t r5_cpbn = 0, r5_hws = 0, r5_hwr = 0, r5_hwsmax = 0, r5_hwl = 0, r5_hwlr = 0, r5_hwp = 0;   /* sonda: dotazy na prioritu; HW konec komprese pri STOP / latchi */
 static volatile uint32_t r5_hwgon = 0, r5_hwgf = 0, r5_hwgn = 0, r5_hwgw = 0, r5_hwgrd = 0, r5_hwgbad = 0, r5_hwghang = 0, r5_hwgsr = 0, r5_hwgsa = 0;   /* HW brana: klip, snimek, citace */
-/* FS2 (11.11.2026, FX596 [M]: Preview Full sharp = K5 1643 v 3.3K 16:9 za REC ⇒ HW brana propustila RD 2x pri dobihajici kompresi ⇒ Compression error
- * -2/-3 sn. 25 + ASSERT slot size; stejny podpis FX330/FX520–522 7/7, FX310 bez brany cisty — memory research_2026_11_11_fs1 H1).
- * Paka r5_hwg_k5 (.data): 0 = v K5 3264x1836 brana VYP (FX241: snimek po kompresi bezici pri STOP bez RD, jako FX310), 1 = brana jako driv.
- * Ostatni presety s K5 (3K / 2.8K / 2.5K / 3.3K 2.39) a K9 beze zmeny. Readback: radek FX322 „zapnuto“ (r5_hwgon) za klip. */
-volatile int __attribute__((used, section(".data"))) r5_hwg_k5 = 0;
+/* FS3 (11.11.2026): ve Full sharp (K5 1643 + zaznam 3264x1836) HW brana FX322 NEBEZI — FX596 [M] s branou Compression error -2/-3 sn. 25 + ASSERT
+ * (stejny podpis FX330/FX520–522 7/7), FX597 [M] bez brany 566 sn. cisto (T_c 34,2 ms); plati pravidlo FX241 (snimek po kompresi bezici pri STOP
+ * bez RD ⇒ nahled ~30 % snimku vynecha). Plynuly nahled = research_2026_11_11_fs1/SYNTEZA_PLYNULY.md. Paka r5_hwg_k5 (FX597) ⇒ konstanta. */
 /* sonda zaseknuteho RD: [0] start RD po STOP us, [1] latch, [2] START (10 us), [3] ctx+0x3C pri startu RD, [4] posun kanalu RD pri terminu (B), [5] posun ve STOP / pri zruseni,
  * [6] kanal RD bezi, [7] zrusen, [8]/[9] ch 0x13/0x14 bezi, [10] zdroj RD, [11] snimek v klipu, [12] ch4 bezi, [13] zapis ch4 vuci cili slurpu, [14] cil slurpu */
 #define R5H_N 4
@@ -9526,7 +9524,7 @@ static void r0_rec_cbr(uint32_t ev, void *ctx, void *hdr)   /* MLV_REC_EVENT_PRE
         es2_pc_n = 0; es2_pc_late = 0;   /* FX326 */
         es2_skrd_n = 0; es2_pk_n = 0; es2_ref_ok = 0; es2_done_dst = 0; memset((void *)es2_pk, 0, sizeof(es2_pk));   /* FX306; FX307: vzorky klipu od nuly */
         if (es2_act) es2_clip++;
-        r5_hwgon = (es2_act && (r5_hwg_k5 || !(x5_act() == 1643u && &mlvl_rx && &mlvl_ry && mlvl_rx == 3264 && mlvl_ry == 1836))) ? 1u : 0u;   /* HW brana: klip ES2; FS2: ne v K5 16:9 */
+        r5_hwgon = (es2_act && !(x5_act() == 1643u && &mlvl_rx && &mlvl_ry && mlvl_rx == 3264 && mlvl_ry == 1836)) ? 1u : 0u;   /* HW brana: klip ES2; FS3: ne ve Full sharp (K5 16:9) */
         aw7_act = (es2_act && evf_ctx) ? 1u : 0u;   /* FX317/U1c: aw7_dl = kazdy klip ES2 (konstanta, paka i ABAB rezim 2 FX316 odstraneny v U1c) [M FX316 2./4. klip AW7 40/40, bez zamrzu] */
         if (keep) { r2_act = 0; r2_ok = 0; r5_done = 0; r5_slr = 0; r5_rm = 1u; if (&crop_x5_a1rec) crop_x5_a1rec = 1; r5_keep = 1u; }   /* RAW strana do REC rezimu od dalsiho STOP (synchronne) */
         r0_hold = 1u; r0_tprep = t0 | 1u; r0_trec = 0; r0_npre++;

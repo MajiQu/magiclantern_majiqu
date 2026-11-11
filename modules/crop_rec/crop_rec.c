@@ -3750,7 +3750,7 @@ volatile int crop_cm_ldbits = 0;
 static void cm_norm(void) { if (cm_fr != 4 && cm_fr != 2 && cm_fr != 5) cm_fr = 3; if (cm_35p != 0) cm_35p = 3; }   /* FX348: ulozena hodnota mimo menu (stary config 0 Fast / 1 Full (old), 3.5K 1 Fast / 2 Full (old)) ⇒ Full; HALF1: + Half (2) */
 /* FS1 (11.11., user: „vratit ostrou variantu Full, za REC to dnes jede dele“): Preview 5 = Full sharp = sada K5 1643 i v 3.3K 16:9
  * (Full = K9 1649 od FX311, mekci). Jen LCD: na HDMI K5 za REC = Compression error -2/-3 [M FX521/FX522] ⇒ tam jako Full (K9).
- * Riziko i na LCD: FX330 [M] K5 16:9 za REC ⇒ RD 11,5 ms, komprese 1 s, ASSERT; FX310 [M] LCD 2 klipy cisto (T_c 35 + RD ~5 ms z 41,7). TEST. */
+ * Za REC bez HW brany komprese (lvfix FS3): FX596 [M] s branou ASSERT, FX597 [M] bez ni 566 sn. cisto; nahled za REC ~30 % snimku vynecha (FX241). */
 static int cm_fs_preset(void) { return CM_P11.x5w == 1635 && CM_P11.w == 3264 && CM_P11.h == 1836; }
 static int cm_fs_lcd(int fr) { return fr == 5 && !(&lvfix_ext && lvfix_ext); }
 static int cm_step(int v, int delta, const int *seq, int n) { int i = 0; while (i < n && seq[i] != v) i++; if (i >= n) i = 0; return seq[(i + (delta < 0 ? n - 1 : 1)) % n]; }
@@ -4271,7 +4271,7 @@ static MENU_UPDATE_FUNC(cm_fr_update)
         entry->max = fs ? 3 : 2; entry->choices = fs ? cm_prv4 : cm_prv3; cm_pick2(entry, info, &cm_ui_prv);
         MENU_SET_VALUE("%s", fs ? cm_prv4[cm_ui_prv] : cm_prv3[cm_ui_prv]);
         const int hi = (fs && cm_ui_prv >= 2) ? cm_ui_prv - 1 : (fs && cm_ui_prv == 1) ? 3 : cm_ui_prv;   /* 0 Full, 1 Half, 2 Centre, 3 Full sharp */
-        MENU_SET_HELP("%s", hi == 3 ? "Full sharp: whole frame with full vertical detail - heavier while recording, shorter clips."
+        MENU_SET_HELP("%s", hi == 3 ? "Full sharp: whole frame with full vertical detail - while recording the preview skips some frames."
                           : hi == 2 ? "Centre: centre 1:1 (focus check), live while recording - longest clips in 3.3K 16:9."
                           : hi == 1 ? "Half: frame centre, full detail (sharp focus) - preview stays on while recording."   /* HL1: i 3.3K 16:9 */
                                     : "Full: whole frame - preview stays on while recording.");
