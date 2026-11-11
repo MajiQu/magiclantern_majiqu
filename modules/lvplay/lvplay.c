@@ -3511,7 +3511,7 @@ static MENU_SELECT_FUNC(pl_play_sel)
 static MENU_UPDATE_FUNC(pl_dbg_upd) { entry->shidden = !PL_DBGKIT; }
 /* MNU2 (user 28.10.: „player menu je pro vyvoj, ne pro uzivatele; ukazat jen s explicitnim nastavenim, ne v Movie“): cele menu v Debug, jen s debug kitem.
  * Uzivatel prehrava tlacitkem PLAY (lvplay.playbtn vychozi 1 = MLV player) a galerie lupou — bez menu. */
-static MENU_UPDATE_FUNC(pl_top_upd) { pl_dbg_upd(entry, info); pl_menu_upd(entry, info); }
+static MENU_UPDATE_FUNC(pl_top_upd) { pl_menu_upd(entry, info); }   /* PLM1: viditelnost horni polozky se rozhodne v initu (update bezi az pri 1. vykresleni) */
 static struct menu_entry lvplay_menu[] = {
     { .name = "1x3 MLV player", .select = menu_open_submenu, .update = pl_top_upd,
       .help = "Plays 1x3 and 1080p MLV clips. LiveView switches to the clip's mode and back after playback.",
@@ -3678,6 +3678,10 @@ static unsigned int lvplay_init(void)
     lf =&lvfix_get_api ? lvfix_get_api(LVFIX_API_VER) : 0;
     if (lf) { ps = lf->ps; lf->set_client(&pl_client); }
     else printf("lvplay: lvfix missing (or other API version) => player inactive\n");
+    /* PLM1 (11.11., user v PROD: „1x3 MLV player na konci Debug vidim na vterinu, pak zmizi“): skryt uz pri registraci.
+     * Skryvani v .update probehlo az pri 1. vykresleni (polozka probliknuta). ML inicializuje moduly abecedne
+     * (src/module.c „sort modules“) ⇒ lvdbg (kit, lvfix_get_dbg ⇒ lvfix_dbgkit) je hotovy pred lvplay. */
+    lvplay_menu[0].shidden = !PL_DBGKIT;
     menu_add("Debug", lvplay_menu, COUNT(lvplay_menu));   /* MNU2: z Movie, jen s debug kitem */
     {   /* PK1/FX360: 1 radek initu do BOOTFIX pri startu (lvfix pripojen, cas initu = osa startu); A/B prepinace PK1 odstraneny 07.11. */
         FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
