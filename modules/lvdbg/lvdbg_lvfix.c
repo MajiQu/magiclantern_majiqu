@@ -766,12 +766,17 @@ static void r0_log(uint32_t now)   /* 1 radek po klipu 1x1 (rl_task, mimo REC a 
         if (m > (int)sizeof(g) - 1) m = (int)sizeof(g) - 1;
         f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, g, (size_t)m); FIO_CloseFile(f); } }
     {   static char p[420];   /* FX321 */
-        uint32_t q[6], l[4]; for (int k = 0; k < 6; k++) q[k] = (&mlvl_cpb[0] != 0) ? mlvl_cpb[k] : 0u; for (int k = 0; k < 4; k++) l[k] = 0u;   /* UK8 C4: mlvl_lag (mlv_lite FX321) odstranen v UK6 ⇒ 0 (format radku beze zmeny) */
+        uint32_t q[6], l[4]; for (int k = 0; k < 6; k++) q[k] = (&mlvl_cpb[0] != 0) ? mlvl_cpb[k] : 0u; for (int k = 0; k < 4; k++) l[k] = (&mlvl_cpk[0] != 0) ? mlvl_cpk[3 + k] : 0u;   /* UK8 C4: mlvl_lag (mlv_lite FX321) odstranen v UK6 ⇒ 0 (format radku beze zmeny) */
         int m = snprintf(p, sizeof(p), "  FX321 klip ES2 %d (zvyseni %d prio %x): dotazu %d, zvyseno %d vraceno %d chyb %d (ret %d) run_prio %x -> %x | TTL pri STOP: HW hotovo %d (max %d us pred STOP) / HW bezi %d, z toho do latche hotovo %d / bezi %d | konec SW − HW n %d prum %d max %d us, > 1 ms %d\n",
                          (int)(es2_act ? es2_clip : 0u), (int)es2_act, R5_CPRIO, (int)r5_cpbn, (int)q[0], (int)q[1], (int)q[2], (int)q[3], (unsigned)q[4], (unsigned)q[5],
                          (int)r5_hws, (int)r5_hwsmax, (int)r5_hwr, (int)r5_hwl, (int)r5_hwlr, (int)l[0], l[0] ? (int)(l[1] / l[0]) : 0, (int)l[2], (int)l[3]);   /* 19 konverzi = 19 argumentu */
         if (m > (int)sizeof(p) - 1) m = (int)sizeof(p) - 1;
         f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, p, (size_t)m); FIO_CloseFile(f); } }
+    if (&mlvl_cpk[0] != 0) {   static char fs5[200];   /* FS5: ocas komprese nad Evf ve Full ostrem (kumulativne od zapnuti) */
+        int m = snprintf(fs5, sizeof(fs5), "  FS5 ocas komprese: r5_cpt %d klip %d | hook bez navratu %d, komprese s keep %d, run_prio zvysena po kompresi %d\n",
+                         (&r5_cpt ? r5_cpt : -1), (&lvfix_ttl_keep ? 1 : 0), (int)mlvl_cpk[0], (int)mlvl_cpk[2], (int)mlvl_cpk[1]);
+        if (m > (int)sizeof(fs5) - 1) m = (int)sizeof(fs5) - 1;
+        f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, fs5, (size_t)m); FIO_CloseFile(f); } }
     {   static char tmb[900];   /* FX446 TTLM */
         int m = snprintf(tmb, sizeof(tmb), "  FX446 TTLM 1x3: snimku %d | dalsi STOP behem TTL: ne %d (chyb %d), ano %d (chyb %d) | STOP listu s bezicim TTL %d\n"
                          "  FX446 hist start TTL-STOP po 2 ms: %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d\n"

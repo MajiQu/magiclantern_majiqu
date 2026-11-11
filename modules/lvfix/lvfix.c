@@ -2947,6 +2947,12 @@ int lvfix_ttl_wait(uint32_t ms)   /* R4b1: mlv_lite compress_task pred kompresi 
     uint32_t d = (uint32_t)get_us_clock() - t0; r4b_n++; r4b_sum += d; if (d > r4b_max) r4b_max = d; if (r) r4b_to++;
     return r ? 1 : 0;
 }
+/* FS5 (11.11.2026, memory research_2026_11_11_fs1/SYNTEZA_PLYNULY.md TS1): ve Full ostrem (K5 3.3K 16:9) mlv_lite po TTL_Start NEvraci prioritu
+ * compress_task (R5_CPRIO nad Evf) — ocas komprese (TTL_Stop/Finish) skonci pred dalsim STOP ⇒ mene snimku bez nahledu (FX597 [M] 169/566).
+ * Paka r5_cpt (.data, 1 = zapnuto v tomto testu); r5_cptk = klip ES2 ve Full ostrem. Proti HLAVNI_POZNATEK 23.10. bod 4 — viz mlv_lite FS5. */
+volatile int __attribute__((used, section(".data"))) r5_cpt = 1;
+static volatile uint32_t r5_cptk = 0;
+int lvfix_ttl_keep(void) { return (r5_cptk && r5_keep && es2_act && RECORDING && !fx_pwr_ev) ? 1 : 0; }   /* FS5: mlv_lite cprio_started */
 int lvfix_ttl_prio(void)   /* FX321: mlv_lite compress_task pred cekanim na RD — priorita do TTL_Start (0 = beze zmeny); jen klip ES2 */
 {
     if (!r5_keep || !es2_act || !RECORDING || fx_pwr_ev) return 0;
@@ -9524,7 +9530,9 @@ static void r0_rec_cbr(uint32_t ev, void *ctx, void *hdr)   /* MLV_REC_EVENT_PRE
         es2_pc_n = 0; es2_pc_late = 0;   /* FX326 */
         es2_skrd_n = 0; es2_pk_n = 0; es2_ref_ok = 0; es2_done_dst = 0; memset((void *)es2_pk, 0, sizeof(es2_pk));   /* FX306; FX307: vzorky klipu od nuly */
         if (es2_act) es2_clip++;
-        r5_hwgon = (es2_act && !(x5_act() == 1643u && &mlvl_rx && &mlvl_ry && mlvl_rx == 3264 && mlvl_ry == 1836)) ? 1u : 0u;   /* HW brana: klip ES2; FS3: ne ve Full sharp (K5 16:9) */
+        {   const uint32_t fsk = (x5_act() == 1643u && &mlvl_rx && &mlvl_ry && mlvl_rx == 3264 && mlvl_ry == 1836) ? 1u : 0u;   /* Full ostrý (K5 3.3K 16:9) */
+            r5_hwgon = (es2_act && !fsk) ? 1u : 0u;   /* HW brana: klip ES2; FS3: ne ve Full ostrem */
+            r5_cptk = (es2_act && fsk && r5_cpt) ? 1u : 0u; }   /* FS5: ocas komprese nad Evf jen ve Full ostrem */
         aw7_act = (es2_act && evf_ctx) ? 1u : 0u;   /* FX317/U1c: aw7_dl = kazdy klip ES2 (konstanta, paka i ABAB rezim 2 FX316 odstraneny v U1c) [M FX316 2./4. klip AW7 40/40, bez zamrzu] */
         if (keep) { r2_act = 0; r2_ok = 0; r5_done = 0; r5_slr = 0; r5_rm = 1u; if (&crop_x5_a1rec) crop_x5_a1rec = 1; r5_keep = 1u; }   /* RAW strana do REC rezimu od dalsiho STOP (synchronne) */
         r0_hold = 1u; r0_tprep = t0 | 1u; r0_trec = 0; r0_npre++;

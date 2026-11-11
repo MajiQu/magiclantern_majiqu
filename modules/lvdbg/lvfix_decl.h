@@ -57,6 +57,9 @@ extern volatile int __attribute__((weak)) crop_33k_top, crop_33k_top_ap, crop_k9
 extern volatile int __attribute__((weak)) crop_33k_h1, crop_h1_cur, crop_h1_set, crop_h1_back, crop_h1_skip;
 extern volatile uint32_t __attribute__((weak)) mlvl_ttl[4];
 extern volatile uint32_t __attribute__((weak)) mlvl_cpb[6], lossless_cbr_t;
+extern volatile uint32_t __attribute__((weak)) mlvl_cpk[7];   /* FS5 mlv_lite */
+extern volatile int __attribute__((weak)) r5_cpt;   /* FS5 lvfix */
+extern int __attribute__((weak)) lvfix_ttl_keep(void);   /* FS5 lvfix */
 extern volatile uint32_t __attribute__((weak)) mlvl_tc[16];
 extern volatile uint32_t __attribute__((weak)) mlvl_og1[7];
 extern volatile uint32_t __attribute__((weak)) mlvl_mem[11];

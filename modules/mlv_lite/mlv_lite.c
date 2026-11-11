@@ -476,6 +476,7 @@ volatile uint32_t mlvl_gd[6] = { 0 };   /* FX299 pro log lvfix: [0] should_previ
 static volatile int __attribute__((used, section(".data"))) gd1_kill = 1;   /* FX299 paka: 0 = overlaye za REC jako FX298 (kill_gd jen z menu) */
 extern WEAK_FUNC(ret_0) int lvfix_ttlm_pre(void);   /* lvfix FX446: mereni TTL vs STOP (jen cteni promennych, task) */
 extern WEAK_FUNC(ret_0) void lvfix_ttlm_post(uint32_t t_end, int sz);
+extern WEAK_FUNC(ret_0) int lvfix_ttl_keep(void);   /* lvfix FS5: Full ostry (K5 3.3K 16:9) ⇒ po TTL_Start prioritu nevracet */
 extern WEAK_FUNC(ret_0) int lvfix_ttl_prio(void);   /* lvfix FX321: priorita compress_task od cekani na RD do TTL_Start (0 = beze zmeny) */
 extern WEAK_FUNC(ret_0) int lvfix_ttl_wait(uint32_t ms);   /* lvfix R4b1: protokol RD × TTL na read conn 1 */
 /* lvfix C1 (FX227) sonda konfliktu read conn 1 (mlvl_c1_probe / mlvl_c1 / zprava MLVL_C1_MSG) odstranena UK6 11.11. — zmereno FX227 [M], lvfix c1_on 0 od FX228. */
@@ -2627,6 +2628,18 @@ static void cprio_restore(void)   /* lossless_started_hook: hned po TTL_Start; v
     cprio_up = 0;
     if (!cprio_ctp(mlvl_cprio)) mlvl_cpb[1]++;
 }
+/* FS5 (11.11., memory research_2026_11_11_fs1/SYNTEZA_PLYNULY.md TS1): ve Full ostrem (lvfix_ttl_keep) hook po TTL_Start prioritu NEvraci — ocas komprese
+ * (TTL_Stop/Finish) bezi nad Evf a skonci pred dalsim STOP; navrat dela pojistka po kompresi. Pravidlo 9 proti HLAVNI_POZNATEK 23.10. bod 4 („dokonceni
+ * komprese nezvysovat“ — riziko RD po ISR ≥ 5,1 ms = ztrata radku): varovani stalo na odvozeni; [M FX597] RD po ISR max 4,22 z 4,8 ms, hlida FX317/FX326,
+ * neuplne > 0 ⇒ zpet. mlvl_cpk: [0] hook bez navratu, [1] po kompresi run_prio = zvysena (readback), [2] komprese s keep,
+ * [3..6] konec SW − HW (mlvl_ttl[2] − lossless_cbr_t) pro vsechny komprese za REC: n, soucet us, max us, > 1 ms. */
+volatile uint32_t mlvl_cpk[7] = { 0 };
+static uint32_t cprio_val = 0;
+static void cprio_started(void)   /* lossless_started_hook: hned po TTL_Start */
+{
+    if (cprio_up && lvfix_ttl_keep()) { mlvl_cpk[0]++; return; }   /* FS5: ocas nad Evf */
+    cprio_restore();
+}
 volatile uint32_t mlvl_linkcap_n = 0;
 static void frame_add_checks(int slot_index);
 
@@ -3105,7 +3118,7 @@ static void compress_task()
 
             if (!RAW_IS_IDLE) {
                 const int bp = lvfix_ttl_prio();   /* lvfix FX321: nad Evf jen do TTL_Start */
-                if (bp) { mlvl_cpb[4] = current_task->run_prio; if (!cprio_ctp(bp)) { cprio_up = 1; mlvl_cpb[0]++; mlvl_cpb[5] = current_task->run_prio; } }
+                if (bp) { mlvl_cpb[4] = current_task->run_prio; if (!cprio_ctp(bp)) { cprio_up = 1; mlvl_cpb[0]++; mlvl_cpb[5] = current_task->run_prio; cprio_val = (uint32_t)current_task->run_prio; } }
                 lvfix_ttl_wait(8);   /* lvfix R4b1: za REC pockat na RD nahledu (dnes fiktivni 6 ms), termin 8 ms — nahravani ma prednost */
                 lvfix_ttlm_pre();   /* lvfix FX446 */
             }
@@ -3117,7 +3130,9 @@ static void compress_task()
                 res_x, res_y
             );
             mlvl_ttl[2] = (uint32_t)get_us_clock(); mlvl_ttl[3]++; mlvl_ttl[0] = 0;
-            cprio_restore();   /* lvfix FX321: pojistka (chyba pred TTL_Start) */
+            if (cprio_up && lvfix_ttl_keep()) { mlvl_cpk[2]++; if ((uint32_t)current_task->run_prio == cprio_val) mlvl_cpk[1]++; }   /* FS5: readback ocasu */
+            if (!RAW_IS_IDLE && lossless_cbr_t && (int32_t)(lossless_cbr_t - tc0) > 0 && (int32_t)(mlvl_ttl[2] - lossless_cbr_t) >= 0) { const uint32_t d = mlvl_ttl[2] - lossless_cbr_t; mlvl_cpk[3]++; mlvl_cpk[4] += d; if (d > mlvl_cpk[5]) mlvl_cpk[5] = d; if (d > 1000u) mlvl_cpk[6]++; }   /* FS5: konec SW − HW */
+            cprio_restore();   /* lvfix FX321: pojistka (chyba pred TTL_Start); FS5: ve Full ostrem bezny navrat */
             mlvl_tc_note((uint32_t)get_us_clock() - tc0, compressed_size);
             lvfix_ttlm_post(mlvl_ttl[2], compressed_size);   /* lvfix FX446 */
 
@@ -5235,7 +5250,7 @@ static unsigned int raw_rec_init()
     settings_sem = create_named_semaphore(0, 1);
     if (cam_dualcard) queue_sem = create_named_semaphore("queue_sem", 1);
 
-    lossless_started_hook = cprio_restore;   /* lvfix FX321 */
+    lossless_started_hook = cprio_started;   /* lvfix FX321; FS5 */
     ASSERT(((uint32_t)task_create("compress_task", mlvl_cprio, 0x1000, compress_task, (void *)0) & 1) == 0);   /* lvfix FX310 E3 */
 
     // reinject previously saved preview default values:
