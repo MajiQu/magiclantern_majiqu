@@ -1,0 +1,24 @@
+/* lvfix_inl.h — GENEROVANO kitgen.py (needitovat). Kopie static inline funkci lvfix, ktere pouziva presunuta diagnostika
+ * a zustavaji i v lvfix (ML: inline = always_inline). Jmena stavu jdou pres lvfix_dst_kit.h. */
+static inline int lvfix_tgt13(void)   /* PL79/PL81: aktivni jen pri 1x3; cil = aplikovany rezim (prepne se za zhasnutym displejem) */
+{
+    /* PL82: aktivni, kdyz 1x3 BEZI (crop_lv_target) NEBO je VYBRANE (crop_preset_index). Zapnout hned pri vyberu: priprava
+     * (Hiv-V tabulka 1x/s, armovani, te2) v zivem nativu je bezpecna a potrebuje cas — PL81 (jen crop_lv_target) zapinal
+     * 300 ms pred restartem ⇒ po bootu ve 3x3 FIRE nabehl polovicaty ⇒ rozsypany obraz, MENU ⇒ ERR70 Memory.c:568.
+     * Vypnout az pri aplikaci (crop_lv_target) ⇒ 1x3 -> 3x3 bez sumu pod menu (PL81). */
+    /* FX1 (06.10., TODO #21): FIRE sada je jen pro 1080p. crop_rec aplikuje 1x3 i v Canon 720p (is_supported_mode: 1080p || 720p)
+     * ⇒ preset 1x3 + video 1280x720 + lvfix ⇒ LV zamrzne pri kazdem startu (jen baterka). Mimo 1080p video lvfix NIC. */
+    if (video_mode_resolution != 0) return 0;   /* jen load+cmp: tgt13 je inline v REC hacich (rov/engio) */
+    if (!&crop_preset_index) return 1;
+    if (crop_preset_index == 1) return 1;
+    return &crop_lv_target && crop_lv_target == 1;
+}
+static inline const x5w_t *x5w_find(uint32_t w) { for (int i = 0; i < X5WT_N; i++) if (x5wt[i].w == w) return &x5wt[i]; return 0; }
+static inline uint32_t x5_o4(uint32_t w) { return (w == 1639u || w == 1799u || w == 1643u || w == 1803u || w == 1649u) ? 1u : 0u; }
+static inline uint32_t x5_act(void)
+{
+    if (!&crop_preset_index || (crop_preset_index != 3 && crop_preset_index != 5) || !&crop_x5_w) return 0;
+    uint32_t w = (uint32_t)crop_x5_w;
+    if ((crop_preset_index == 5) != X5_35(w)) return 0;   /* CZ1/CZ3: sady 1795/1799 (FX244: + 1803) jen v CENTER_Z (3.5K), sady 33K jen v 3.3K */
+    return (x5w_find(w) && w == x5t_w) ? w : 0u;
+}

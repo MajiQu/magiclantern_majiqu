@@ -24,14 +24,18 @@ extern const struct lvfix_diag *lvfix_get_diag(int ver) __attribute__((weak));
  * nic nealokuje, nesbira ani nepise. C1: diag pool (LVR historie, E12/E7 zaznam prehravace, TS1) alokuje kit v hooks.init
  * (vola ho lvfix z initu, na miste driv mem1_alloc ⇒ mereni AllocateMemory v BOOTFIX CL6 je pred poolem jako driv). */
 static const struct lvfix_diag *LD = 0;
+int lvdbg_lvfix_attach(const struct lvfix_diag *d, struct lvfix_diag_hooks *h);   /* lvdbg_lvfix.c (presunuta diagnostika lvfix) */
+void lvdbg_lvfix_init(void);
+static int lvd_ok = 0;   /* tabulka stavu lvfix sedi (hash) ⇒ LVR / R0 / O4 logy z kitu */
 static void kit_init(void)
 {
     const uint32_t n = LD->mem(0, 0);
     void *p = malloc(n);   /* netemporalni ⇒ AllocateMemory (lvfix odmitne pamet obrazu Canonu) */
     if (p && LD->mem(p, n)) { free(p); p = 0; }
     if (!p) printf("lvdbg: diag pool %d B nelze => bez LVR historie / E12 / E7 / TS1\n", (int)n);
+    if (lvd_ok) lvdbg_lvfix_init();   /* C2: buffer LVR (driv lvfix cam_dump_init) */
 }
-static const struct lvfix_diag_hooks kit_hooks = { .init = kit_init };
+static struct lvfix_diag_hooks kit_hooks = { .init = kit_init };
 
 /* ulozene hodnoty prepinacu persist (po 4 bitech, poradi = poradi v tabulce lvfix); -1 = jeste neulozeno ⇒ def */
 static CONFIG_INT("lvdbg.m1", dbg_m1, -1);
@@ -162,7 +166,10 @@ static int build_menu(void)
 static unsigned int lvdbg_init(void)
 {
     D = &lvfix_get_dbg ? lvfix_get_dbg(LVFIX_DBG_VER) : 0;
-    if (&lvfix_get_diag && (LD = lvfix_get_diag(LVFIX_DIAG_VER)) != 0 && LD->attach(LVFIX_DIAG_SLOT_DBG, &kit_hooks) != 0) LD = 0;   /* UK8 */
+    if (&lvfix_get_diag && (LD = lvfix_get_diag(LVFIX_DIAG_VER)) != 0) {   /* UK8 */
+        lvd_ok = lvdbg_lvfix_attach(LD, &kit_hooks) == 0;
+        if (!lvd_ok) printf("lvdbg: tabulka stavu lvfix nesedi (jiny build) => bez LVR / R0 / O4\n");
+        if (LD->attach(LVFIX_DIAG_SLOT_DBG, &kit_hooks) != 0) LD = 0; }
     if (D) { apply_saved(); build_menu(); }
     else grp_entries[0].priv = MENU_EOL_PRIV;
     menu_add("Debug", lvdbg_menu, COUNT(lvdbg_menu));

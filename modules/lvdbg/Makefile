@@ -1,10 +1,11 @@
 TOP_DIR=../..
 MODULE_NAME=lvdbg
-MODULE_OBJS=lvdbg.o
+MODULE_OBJS=lvdbg.o lvdbg_lvfix.o   # UK8: lvdbg_lvfix.c = diagnostika presunuta z lvfix (kitgen)
 
 # ID buildu = `git describe` (jako lvfix/ui)
 LVDBG_BUILD := $(shell git describe --always --dirty --tags 2>/dev/null || echo dev)
-MODULE_CFLAGS += -DLVDBG_BUILD='"$(LVDBG_BUILD)"'
+MODULE_CFLAGS += -I../lvfix -I../../src -Wno-comment   # UK8: lvfix_decl.h nese komentare lvfix 1:1
+MODULE_CFLAGS += -DLVDBG_BUILD='"$(LVDBG_BUILD)"' -DLVFIX_BUILD='"$(LVDBG_BUILD)"'   # UK8: presunuty kod lvfix pise ID lvfix (tyz git describe)
 $(shell echo '$(LVDBG_BUILD)' | cmp -s - .build_id || echo '$(LVDBG_BUILD)' > .build_id)
 
 include $(TOP_DIR)/modules/Makefile.modules

@@ -19,7 +19,6 @@ static void og2_put(const char *b)   /* 1 radek do BOOTFIX (fio_ok); ne za REC, 
     FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
     og2_nlog++; FIO_WriteFile(f, (void *)b, strlen(b)); FIO_CloseFile(f);
 }
-static uint32_t og2_state(void) { return ((og2_nses & 0xFFFFu) << 16) | ((og2_nfail & 0xFFu) << 8) | (og2_st & 0xFFu); }   /* OG3: pro LVR */
 static uint32_t og2_mode(void)   /* 1 = open gate, 2 = anam. fullres, 0 = jiny rezim (geometrie RAW + stin 6804 musi sedet presne) */
 {
     const int cpi = &crop_preset_index ? crop_preset_index : -1;

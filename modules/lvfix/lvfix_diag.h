@@ -17,11 +17,16 @@
  *   Haky po vypinaci koncí hned na zacatku (fx_pwr_ev) ⇒ tapy se po vypinaci nevolaji.
  *   init   — (v2) z initu lvfix (cam_dump_init, pred instalaci haku), jen slot 0 (lvdbg, attach v lvdbg_init — init modulu abecedne):
  *            kit si alokuje diag pool (n = d->mem(0, 0); p = malloc(n); d->mem(p, n) == 0 ⇒ prijato). Bez kitu lvfix zadny pool nema.
+ *   ev     — (v2) udalosti logu z rl_task / a1 (LVFIX_EV_*; nizsi bajt = druh, LVFIX_EV_F_REC = bezi REC, u O4EV bity 16+ = index).
+ *            Kontext rl_task (jako dosud zapis logu v lvfix): smi psat pres d->fio_ok (makra lvfix), po vypinaci se nevola.
+ *   stop   — (v2) STOP list (sw_stop_wait, HORKA cesta okna STOP→START): fl/r/w jako LVR „po snimcich“; jen RAM, zadne cekani.
+ *   win    — (v2) otevreni okna STOP→START (MOD61); start — (v2) START list (MOD60), t_us = get_us_clock.
+ *   Tapy ev/stop/win/start smi mit jen jeden slot (lvdbg).
  * Kazdy tap (engio/edo/rov) smi mit pripojen jen JEDEN slot (attach vrati -2). */
 #ifndef LVFIX_DIAG_H
 #define LVFIX_DIAG_H
 
-#define LVFIX_DIAG_VER 2   /* v2 (UK8, 11.11.): hooks.init + mem (diag pool jen s kitem) */
+#define LVFIX_DIAG_VER 2   /* v2 (UK8, 11.11.): hooks.init/ev/stop/win/start, mem (diag pool jen s kitem), dst (tabulka stavu pro presunutou diagnostiku) */
 
 enum { LVFIX_DIAG_SLOT_DBG = 0, LVFIX_DIAG_SLOT_TEST = 1, LVFIX_DIAG_NSLOT = 2 };
 
@@ -31,7 +36,17 @@ struct lvfix_diag_hooks {
     void (*edo)(const uint32_t *regs);
     void (*rov)(const uint32_t *regs);
     void (*init)(void);                     /* v2 */
+    void (*ev)(int ev, uint32_t now);       /* v2 */
+    void (*stop)(uint32_t fl, uint32_t r, uint32_t w);   /* v2 */
+    void (*win)(void);                      /* v2 */
+    void (*start)(uint32_t t_us);           /* v2 */
 };
+enum {   /* udalosti hooks.ev (v2) */
+    LVFIX_EV_LVR_START = 1, LVFIX_EV_LVR_RUN, LVFIX_EV_LVR_RECEND, LVFIX_EV_LVR_END, LVFIX_EV_LVR_WRITE,   /* REC log LVR (rl_task, automat rl_state v lvfix) */
+    LVFIX_EV_R0LOG, LVFIX_EV_R0MENU, LVFIX_EV_A1STOP, LVFIX_EV_O4LOG, LVFIX_EV_O4EV,                    /* R0 souhrn klipu 1x1, R0A, FX170, FX188, FX190 */
+    LVFIX_EV_F_REC = 0x100,
+};
+struct lvfix_dst;   /* lvfix_dst.h (generovano) */
 
 struct lvfix_cfg_item {             /* volba / paka lvfix pro KONFIG a menu kitu (jen cteni) */
     const char *key;                /* kratke jmeno (= text v KONFIG) */
@@ -49,6 +64,7 @@ struct lvfix_diag {
     uint32_t (*lv_sec)(uint32_t k, uint32_t *o, int n);               /* sekundovy zaznam LV (jako lvfix_api lv_sec) */
     const struct lvfix_cfg_item *cfg; int cfg_n;                      /* volby a paky (KONFIG generovany z tabulky) */
     uint32_t (*mem)(void *p, uint32_t n);                             /* v2: diag pool — p = 0 ⇒ potrebna velikost; jinak 0 = prijato (kit pamet neuvolni) */
+    const struct lvfix_dst *dst; uint32_t dst_hash; int dst_n;        /* v2: tabulka stavu (jen cteni) pro diagnostiku presunutou do kitu; hash = tyz zdroj */
 };
 
 const struct lvfix_diag *lvfix_get_diag(int ver);
