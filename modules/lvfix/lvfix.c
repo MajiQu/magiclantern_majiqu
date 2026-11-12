@@ -11132,15 +11132,8 @@ static void rl_task(void *unused)
         if (pyr_watch_until && (int32_t)(pyr_watch_until - now) <= 0) pyr_watch_until = 0;
         rr_tick(now);     /* RR1: stav epizody zamku po REC (jen RAM) — pred krytem, ten z nej cte konec „Saving“ */
         kryt_tick(now);   /* KRYT2 (rl_task po fx_pwr_ev jen spi ⇒ po vypinaci se nevola) */
-        {   static uint32_t nb = 0;   /* PL83: hlaska po dobu pripravy po REC */
-            static int shown = 0;   /* PL90: user — hlaska vpravo nahore v miste indikatoru nahravani mlv_lite (500,40), ne NotifyBox uprostred */
-            static uint32_t lb = 0;   /* FX65: user „Saving skace 2x“ — kratke vypadky rr_busy (restart LV mlv_lite) neschovavat: drzet 1 s */
-            int busy = rr_saving(now);   /* RR1 */
-            if (busy) lb = now ? now : 1u;
-            if (FATAL_UP) shown = 0;   /* RC2 */
-            else if ((busy || (shown && lb && now - lb < 1000u)) && !gui_menu_shown() && !ps.on && !ky_st) {   /* KRYT2: za krytu „Saving…“ v jeho podtitulu */
-                if (now - nb >= 200u) { nb = now; bmp_printf(FONT(FONT_MED, COLOR_YELLOW, COLOR_BLACK), 500, 40, RR_TEXT); shown = 1; } }
-            else if (shown) { shown = 0; if (!gui_menu_shown()) bmp_fill(COLOR_EMPTY, 500, 40, 720 - 500, 32); } }
+        /* SV1 (user 12.11.): zluta hlaska „Saving...“ vpravo nahore (PL83/PL90) pryc — konec klipu zakryva kryt „Saving clip“ (KRYT2);
+         * mimo kryt (napr. kontrola FIRE PL80 po restartu LV do 35 s po klipu) se kreslila bez ukladani a na HDMI ujizdela doprava. */
         if (fb_by_bounce && (int32_t)(now - fb_bounce_until) > 0) { fb_by_bounce = 0; if (!bs_active && !ps.gui_grab && !ky_st) { canon_gui_enable_front_buffer(0);   /* PL42; KRYT2: gate otevre konec krytu */
                 lvfix_cr86[12]++; if (CR86_GM() == 86 && !gui_menu_shown()) { lvfix_cr86[13]++; lvfix_cr86[14] = now; } } }   /* FX527 CR86: kdo otevira gate pri GUI 86 */
         {   static uint32_t fbw_t = 0;   /* FX527 CR86 FBW: tady (bezi ve vsech rezimech vc. sezeni prehravace), ne v kib_ov_tick (stoji v 1x3/3x3) */
