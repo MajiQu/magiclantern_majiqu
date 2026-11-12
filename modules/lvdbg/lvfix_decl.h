@@ -60,6 +60,8 @@ extern volatile uint32_t __attribute__((weak)) mlvl_cpb[6], lossless_cbr_t;
 extern volatile uint32_t __attribute__((weak)) mlvl_cpk[7];   /* FS5 mlv_lite */
 extern volatile int __attribute__((weak)) r5_cpt;   /* FS5 lvfix */
 extern int __attribute__((weak)) lvfix_ttl_keep(void);   /* FS5 lvfix */
+extern volatile int __attribute__((weak)) r5_ltd;   /* FS6 lvfix */
+extern volatile uint32_t __attribute__((weak)) r5_ltdc[15];   /* FS6 lvfix */
 extern volatile uint32_t __attribute__((weak)) mlvl_tc[16];
 extern volatile uint32_t __attribute__((weak)) mlvl_og1[7];
 extern volatile uint32_t __attribute__((weak)) mlvl_mem[11];
