@@ -476,7 +476,7 @@ volatile uint32_t mlvl_gd[6] = { 0 };   /* FX299 pro log lvfix: [0] should_previ
 static volatile int __attribute__((used, section(".data"))) gd1_kill = 1;   /* FX299 paka: 0 = overlaye za REC jako FX298 (kill_gd jen z menu) */
 extern WEAK_FUNC(ret_0) int lvfix_ttlm_pre(void);   /* lvfix FX446: mereni TTL vs STOP (jen cteni promennych, task) */
 extern WEAK_FUNC(ret_0) void lvfix_ttlm_post(uint32_t t_end, int sz);
-extern WEAK_FUNC(ret_0) int lvfix_ttl_keep(void);   /* lvfix FS5: Full ostry (K5 3.3K 16:9) ⇒ po TTL_Start prioritu nevracet */
+extern WEAK_FUNC(ret_0) int lvfix_ttl_keep(void);   /* lvfix FS5: klip REC s nahledem (politika lvfix) ⇒ po TTL_Start prioritu nevracet */
 extern WEAK_FUNC(ret_0) int lvfix_ttl_prio(void);   /* lvfix FX321: priorita compress_task od cekani na RD do TTL_Start (0 = beze zmeny) */
 extern WEAK_FUNC(ret_0) int lvfix_ttl_wait(uint32_t ms);   /* lvfix R4b1: protokol RD × TTL na read conn 1 */
 /* lvfix C1 (FX227) sonda konfliktu read conn 1 (mlvl_c1_probe / mlvl_c1 / zprava MLVL_C1_MSG) odstranena UK6 11.11. — zmereno FX227 [M], lvfix c1_on 0 od FX228. */
@@ -490,25 +490,17 @@ volatile uint32_t mlvl_wr[2 * 4] = { 0 };   /* lvfix FX304 (buffer_full 3.3K 16:
  * C = co se vejde do bufferu [M 3.3K 16:9: 119–141 MiB = ~26 sn. z 280 MB]: ocas chunku (< max_frame_size) lezel ladem a skupina se delila na 32 MiB mezerou 64 B.
  * BUF1: skupina = cely chunk (strop jednoho zapisu 0xFFFE*512 B hlida zapisovac) + ocas do 1. rezervovaneho slotu skupiny, dalsi rezervovane za nim s nulovou
  * velikosti (= invariant, ktery uz vytvari free_slot) ⇒ shrink_slot ocas pripoji a z ocasu + uspory komprese vznikne dalsi volny slot.
- * Paka mlvl_buf1 (DOCASNA, test FX603): 0 = puvodni ML, 1 = vzdy, 2 = ABAB podle parity klipu od zapnuti (lichy BUF1, sudy puvodni). Jen pri OUTPUT_COMPRESSION. */
-volatile int __attribute__((used, section(".data"))) mlvl_buf1 = 2;
-/* BUF1 pasivne (vzdy, i pri VYP; jen RAM): [0] BUF1 v rozvrzeni posledni stavby, [1] paka | small_hacks << 8 | more_hacks << 16 (readback pri initu a stavbe),
+ * BUF1 vzdy pri OUTPUT_COMPRESSION (bez komprese puvodni rozvrzeni ML); paka mlvl_buf1 (FX603–FX605 ABAB po klipech) ⇒ konstanta v UK14. */
+/* BUF1 pasivne (jen RAM): [0] BUF1 v rozvrzeni posledni stavby, [1] 1 (driv paka) | small_hacks << 8 | more_hacks << 16 (readback pri initu a stavbe),
  * [2] klipu (PREPARING) od zapnuti, [3] volnych slotu pri stavbe, [4] KiB ve volnych slotech, [5] ocasy vyuzite KiB, [6] ocasy nevyuzite KiB (vc. chunku < slot),
  * [7] chunku, [8..15] velikosti chunku KiB (2 na slovo: lo sudy, hi lichy; prvnich 16), [16] snimku ve fronte pri konci REC, [17] KiB v bufferu pri konci REC
  * (sloty CAPTURING/FULL/WRITING), [18] min. volnych slotu za klip (0xFFFFFFFF = nemereno), [19]/[20] max. doba jednoho zapisu CF / SD ms,
  * [21] max. komprimovany snimek B, [22] zapisu > 0xFFFE*512 B (musi 0), [23] skupin ukoncenych stropem 0xFFFE*512 B, [24] max_frame_size B. [16..23] nuluje PREPARING. */
 volatile uint32_t mlvl_bst[25] = { 0 };
 #define BUF1_WMAX (0xFFFE * 512)   /* CFDMA max. FFFF sektoru najednou (puvodne deleni skupin v add_mem_suite) */
-static int buf1_clip = 0;          /* klipu od zapnuti (PREPARING vlakna 0) */
 static int buf1_act = 0;           /* rozvrzeni prave stavenych slotu (add_mem_suite) */
-static int configured_buf1 = -1;   /* rozvrzeni aktualnich slotu */
-static int buf1_want(void)         /* BUF1: rozvrzeni pro klip v PREPARING, v klidu pro pristi klip */
-{
-    if (!OUTPUT_COMPRESSION) return 0;
-    const int v = mlvl_buf1, n = buf1_clip + (RAW_IS_PREPARING ? 0 : 1);
-    return v == 1 || (v == 2 && (n & 1));
-}
-static void buf1_cfg(void) { mlvl_bst[1] = (uint32_t)(mlvl_buf1 & 0xFF) | ((uint32_t)(small_hacks & 0xFF) << 8) | ((uint32_t)(more_hacks & 0xFF) << 16); }
+static int configured_buf1 = -1;   /* rozvrzeni aktualnich slotu (zmena vystupu s / bez komprese pri stejnych velikostech ⇒ sloty znovu) */
+static void buf1_cfg(void) { mlvl_bst[1] = 1u | ((uint32_t)(small_hacks & 0xFF) << 8) | ((uint32_t)(more_hacks & 0xFF) << 16); }
 volatile uint32_t mlvl_ttl[4] = { 0 };   /* lvfix FX234: [0] TTL (lossless) prave bezi, [1] start us, [2] konec us, [3] pocet — lvfix nepripoji RD na read conn 1, dokud TTL bezi */   /* lvfix FX232 R5-0: 1. neshoda VIDF frameNumber (ASSERT 3803) — [0] pocet, [1..15] slot/ptr/size/status/fn/hdr fn/hdr bs/frame_count/ms/sousedi/fs */
 static GUARDED_BY(LiveViewTask) int fullsize_buffer_pos = 0;        /* which of the full size buffers (double buffering) is currently in use */
 
@@ -1828,7 +1820,7 @@ int setup_buffers()
     int fullres_buf_size = raw_info.width * (raw_info.height + 2) * (crop_cm_norec ? 14 : BPP)/8;
 
     int pre_recording_settings = pre_record | (rec_trigger << 8);
-    const int want = buf1_want();   /* BUF1 */
+    const int want = OUTPUT_COMPRESSION ? 1 : 0;   /* BUF1 jen pri komprimovanem vystupu */
 
     if (configured_max_frame_size == max_frame_size &&
         configured_fullres_buf_size == fullres_buf_size &&
@@ -1837,7 +1829,7 @@ int setup_buffers()
         /* current configuration still valid, nothing to do */
         if (configured_buf1 == want) return 2;
 
-        /* BUF1: jine jen rozvrzeni slotu (parita klipu / paka) ⇒ fullres buffery beze zmeny, sloty znovu (jen v klidu / PREPARING, sloty nikdo nepouziva) */
+        /* BUF1: jine jen rozvrzeni slotu (vystup s / bez komprese) ⇒ fullres buffery beze zmeny, sloty znovu (jen v klidu / PREPARING, sloty nikdo nepouziva) */
         if (!setup_slots(fullres_buf_size, want))
         {
             configured_max_frame_size = 0;   /* pristi volani postavi vse znovu */
@@ -2691,7 +2683,7 @@ static void cprio_restore(void)   /* lossless_started_hook: hned po TTL_Start; v
     cprio_up = 0;
     if (!cprio_ctp(mlvl_cprio)) mlvl_cpb[1]++;
 }
-/* FS5 (11.11., memory research_2026_11_11_fs1/SYNTEZA_PLYNULY.md TS1): ve Full ostrem (lvfix_ttl_keep) hook po TTL_Start prioritu NEvraci — ocas komprese
+/* FS5 (11.11., memory research_2026_11_11_fs1/SYNTEZA_PLYNULY.md TS1): v klipu REC s nahledem (lvfix_ttl_keep, od FS7 vsechny 1x1) hook po TTL_Start prioritu NEvraci — ocas komprese
  * (TTL_Stop/Finish) bezi nad Evf a skonci pred dalsim STOP; navrat dela pojistka po kompresi. Pravidlo 9 proti HLAVNI_POZNATEK 23.10. bod 4 („dokonceni
  * komprese nezvysovat“ — riziko RD po ISR ≥ 5,1 ms = ztrata radku): varovani stalo na odvozeni; [M FX597] RD po ISR max 4,22 z 4,8 ms, hlida FX317/FX326,
  * neuplne > 0 ⇒ zpet. mlvl_cpk: [0] hook bez navratu, [1] po kompresi run_prio = zvysena (readback), [2] komprese s keep,
@@ -3195,7 +3187,7 @@ static void compress_task()
             mlvl_ttl[2] = (uint32_t)get_us_clock(); mlvl_ttl[3]++; mlvl_ttl[0] = 0;
             if (cprio_up && lvfix_ttl_keep()) { mlvl_cpk[2]++; if ((uint32_t)current_task->run_prio == cprio_val) mlvl_cpk[1]++; }   /* FS5: readback ocasu */
             if (!RAW_IS_IDLE && lossless_cbr_t && (int32_t)(lossless_cbr_t - tc0) > 0 && (int32_t)(mlvl_ttl[2] - lossless_cbr_t) >= 0) { const uint32_t d = mlvl_ttl[2] - lossless_cbr_t; mlvl_cpk[3]++; mlvl_cpk[4] += d; if (d > mlvl_cpk[5]) mlvl_cpk[5] = d; if (d > 1000u) mlvl_cpk[6]++; }   /* FS5: konec SW − HW */
-            cprio_restore();   /* lvfix FX321: pojistka (chyba pred TTL_Start); FS5: ve Full ostrem bezny navrat */
+            cprio_restore();   /* lvfix FX321: pojistka (chyba pred TTL_Start); FS5: v klipu s nahledem bezny navrat */
             mlvl_tc_note(mlvl_ttl[2] - tc0, compressed_size);   /* FS7: T_c do konce komprese (pred cprio_restore — FS5 navrat priority pusti Evf a merilo by ho pricetlo, FX600 36,2 vs R5T 33,3 ms) */
             if (!RAW_IS_IDLE && compressed_size > 0 && (uint32_t)compressed_size > mlvl_bst[21]) mlvl_bst[21] = (uint32_t)compressed_size;   /* BUF1: max. snimek klipu */
             lvfix_ttlm_post(mlvl_ttl[2], compressed_size);   /* lvfix FX446 */
@@ -3831,7 +3823,7 @@ void raw_video_rec_task(uint32_t thread)
         give_semaphore(settings_sem);
 
         for (int q = 4; q < 16; q++) if (q != 10) mlvl_tc[q] = 0;   /* lvfix R0: statistika klipu */
-        buf1_clip++; mlvl_bst[2] = (uint32_t)buf1_clip;   /* BUF1: parita klipu (setup_buffers nize uz rozvrhne pro tento klip) */
+        mlvl_bst[2]++;   /* BUF1 pasivne: klipu od zapnuti */
         for (int q = 16; q < 24; q++) mlvl_bst[q] = 0;
         mlvl_bst[18] = 0xFFFFFFFFu;
         for (int q = 0; q < 16; q++) mlvl_a38[q] = 0;   /* lvfix FX232 R5-0 */
@@ -5246,7 +5238,7 @@ static struct lvinfo_item info_items[] = {
 
 static unsigned int raw_rec_init()
 {
-    buf1_cfg();   /* BUF1: paka + hacks do KONFIG (lvdbg) */
+    buf1_cfg();   /* BUF1: hacks do KONFIG (lvdbg) */
     cam_eos_m = is_camera("EOSM", "2.0.2");
     cam_5d2   = is_camera("5D2",  "2.1.2");
     cam_50d   = is_camera("50D",  "1.0.9");
