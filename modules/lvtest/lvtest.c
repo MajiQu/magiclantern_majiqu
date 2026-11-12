@@ -566,9 +566,13 @@ static void seg_eval(int k, int fail_start)
     if (p11 && !pn) { int l = strlen(seg_line[k]); snprintf(seg_line[k] + l, sizeof(seg_line[k]) - l, " | PB2 N/A (1x1 a1)"); }   /* T2v10 */
 }
 static void sd_log(const char *kde)   /* T2f: priznaky ovladace SD (jen RAM) */
-{
+{   /* LG1 (FX608 [M]: 99× beze zmeny = 6,7 kB z 128 kB logu, brana „LOG PLNY“ v kroku 93/100) — start / konec / preruseni vzdy, jinak jen pri zmene */
+    static uint32_t l50, l4c, lun;
     struct lvplay_tstat s; T->stat(&s);
-    t0_log("   SD %s: dev+50=%x (zamek po chybe) 4c=%x | hlidac odemkl %dx\n", kde, (unsigned)s.sd_f50, (unsigned)s.sd_f4c, (int)s.sd_unlocks);
+    const int vzdy = !strcmp(kde, "start") || !strcmp(kde, "konec testu") || !strcmp(kde, "po preruseni");
+    if (!vzdy && (uint32_t)s.sd_f50 == l50 && (uint32_t)s.sd_f4c == l4c && (uint32_t)s.sd_unlocks == lun) return;
+    l50 = (uint32_t)s.sd_f50; l4c = (uint32_t)s.sd_f4c; lun = (uint32_t)s.sd_unlocks;
+    t0_log("   SD %s: dev+50=%x (zamek po chybe) 4c=%x | hlidac odemkl %dx%s\n", kde, (unsigned)s.sd_f50, (unsigned)s.sd_f4c, (int)s.sd_unlocks, vzdy ? "" : " (ZMENA)");
 }
 static void sd_protect(const char *why)   /* T2f: dal uz nenahravat, odemknout ovladac */
 {
@@ -614,7 +618,9 @@ static void step_finish(int end_bad)
         }
         any |= step_bad;
     }
-    if (&crop_lz_skip) t0_log("   L4/L5 paka %d | skip %d wr %d (od zapnuti)\n", &crop_lazy2 ? crop_lazy2 : -1, crop_lz_skip, crop_lz_wr);   /* FX469 */
+    if (&crop_lz_skip) {   /* FX469; LG1 (FX608 [M]: 92× „paka -1“ = 4,7 kB logu) — jen v 1. kroku faze a pri zmene paky */
+        static int lz_last = -2; const int lz = &crop_lazy2 ? crop_lazy2 : -1;
+        if (step_no() == 1 || lz != lz_last) { lz_last = lz; t0_log("   L4/L5 paka %d | skip %d wr %d (od zapnuti)\n", lz, crop_lz_skip, crop_lz_wr); } }
     if (step_bad) { static char r[200]; reasons(step_bad, r, sizeof(r)); t0_log("   krok: CHYBA: %s\n", r); }
     if (any & F_SDPART) sd_protect("SD cast klipu chybi");
     if (step_bad & F_REC) sd_protect("REC selhal");
@@ -795,7 +801,7 @@ static void act_run(uint32_t now)
             else t0_log("   par: 1. klip %s, 2. (REC HNED) %s\n", c1.name, c.name); }
         chk_clip = c; chk_f = FIO_OpenFile(c.path, O_RDONLY | O_SYNC);
         chk_off = 0; chk_blocks = 0; chk_n = 0; chk_nA = 0; chk_min = chk_max = 0; chk_fnmin = 0xFFFFFFFFu; chk_fnmax = 0; chk_distinct = 0; chk_fid = 0; chk_berr = 0; chk_err = chk_f ? 0 : 1; chk_dup = 0; chk_pfn = 0; chk_psz = 0; chk_ph = 0; chk_pts = 0; chk_dtn = 0; chk_dtmin = chk_dtmax = 0; chk_poff = 0; chk_cand = 0; chk_cpart = 0;
-        t0_log("   kontrola %s ze souboru (bez prehravani)%s\n", c.path, chk_f ? "" : ": NEJDE OTEVRIT");
+        if (!chk_f) t0_log("   kontrola %s ze souboru: NEJDE OTEVRIT\n", c.path);   /* LG1 (FX608: 38× 70 B; jmeno klipu je v radku KONTROLA) — jen chyba */
         go(ST_CHECK, now); return;
     }
     if (a->a == A_MODE) {   /* T2: prepnuti rezimu LV cestou prehravace (docasna uloha v lvplay) */
@@ -881,7 +887,8 @@ static void osd_draw(uint32_t now)   /* T2v11 */
         else if (recording) snprintf(rs, sizeof(rs), "REC %d/%d now", rec_no, rec_tot);
         else if (rec_no < rec_tot) snprintf(rs, sizeof(rs), "next REC %d/%d", rec_no + 1, rec_tot);
         else snprintf(rs, sizeof(rs), "REC %d/%d done", rec_no, rec_tot);
-        snprintf(l1, sizeof(l1), "%s step %d/%d   %s   %d:%02d", SC[sc].tag, step_no(), t0_rounds * SC[sc].n, rs, (int)(s / 60u), (int)(s % 60u));
+        const char *ph = (sc == 2 && t2_chain) ? " All 1/2" : (sc == 2 && !t2_run && ch_ok >= 0) ? " All 2/2" : "";   /* OSD1 (user 12.11.: „proc stable jen 30 kroku“) — faze behu All */
+        snprintf(l1, sizeof(l1), "%s%s step %d/%d  %s  %d:%02d", SC[sc].tag, ph, step_no(), t0_rounds * SC[sc].n, rs, (int)(s / 60u), (int)(s % 60u));
         const char *nm = SC[sc].st[step_i].name; int i = 0;
         if (!strchr(nm, ':')) snprintf(md, sizeof(md), "%s", sc == 2 ? "back to start mode" : "");   /* T2v15b: dlouhy nazev se zkrati (FX341: 3x3 > 31 zn. ukazoval „back to start mode“) */
         else { for (; nm[i] && nm[i] != ':' && i < (int)sizeof(md) - 1; i++) md[i] = nm[i]; md[i] = 0; }
@@ -1106,9 +1113,10 @@ static void t0_tick(uint32_t now)
         if (cerr > 0) step_bad |= F_CERR;
         /* T2v16: neuplne (ruzove) snimky zaznamu 1x1 z lvfix (STOPPED pred koncem cteni hlavicek), opakovane snimky, nahled za REC vynechal (R5) */
         const uint32_t c11 = tev_d(tevR, LT_CLIP11), part = tev_d(tevR, LT_PART), psk = tev_d(tevR, LT_PSKIP);
-        const int pbad = c11 && part && !(rf_self && part == 1u);   /* XT1: klip zastaveny sam (buffer full) — 1 neuplny = posledni snimek (predikce FX607 Q7 <= 1) ⇒ INFO */
+        const int bfk = &mlvl_tc[0] ? (int)mlvl_tc[12] : -1;   /* BF1 (FX608 [M] extras krok 4: buffer full prave ve 20. s = stop testem ⇒ falesna CHYBA; neuplny 1 ⇔ buffer_full 1 ve 4/4, 0/13 bez) */
+        const int pbad = c11 && part && !(bfk == 1 && part == 1u);   /* XT1 → BF1: klip s buffer full (kdokoli ho zastavil) — 1 neuplny = posledni snimek (predikce FX607 Q7 <= 1) ⇒ INFO */
         if (pbad) step_bad |= F_PART;
-        else if (c11 && part) t0_log("   neuplny 1 snimek u klipu zastaveneho samo (buffer full) = posledni snimek (predikce README FX607 <= 1) ⇒ INFO, ne CHYBA\n");
+        else if (c11 && part) t0_log("   neuplny 1 snimek u klipu s buffer full (%s) = posledni snimek (predikce README FX607 <= 1) ⇒ INFO, ne CHYBA\n", rf_self ? "zastavil se sam" : "zastaven testem");
         if (chk_dup || chk_cpart) step_bad |= F_DUP;
         if (psk) step_warn |= W_PSKIP;
         ag_clips++; ag_part += part; ag_dup += chk_dup + chk_cpart; ag_pskip += psk; if (cerr > 0) ag_cerr++; if (!chk_err && chk_n >= 5u && (few || gaps)) ag_miss++;
