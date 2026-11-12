@@ -35,6 +35,26 @@ enum { LT_LAD = 0,   /* FX8 LAD: ch5 v 1x3 stoji 2 s (po reaplikaci patche) ⇒ 
        LT_LVG_DET,   /* … hlidac (wd_step) zjistil poruchu ustaleneho 1x3 (incident; i v Log-only) */
        LT_LVG_GIVEUP,/* … hlidac: strop reinitu na LV sezeni ⇒ dal nic */
        LT_N };       /* nove polozky jen PRED LT_N (lvtest cte prefix) */
+/* HZ1 (12.11.2026, FX609): LOG-ONLY sonda zamrzleho LCD po prepnuti Half→Half (FX550 / FX608 [M] 2/52; memory research_2026_11_12_half_zamrz).
+ * lvfix jen pricita do lvfix_hz[HZ_N] (kumulativne od zapnuti, jen s debug kitem a pakou hz_on), lvtest cte weak symbolem a loguje rozdily za okno LV
+ * + udalosti z kruhu. Zadne MMIO, zadne cekani; v hacich jen inkrement / zapis do RAM. */
+enum { HZ_AW = 0,        /* [0..16]  MEMNAVI AllocateWrite po sel 0..0x10 (sel > 0x10 ⇒ 0x10) */
+       HZ_GR = 17,       /* [17..33] MEMNAVI GetRead po sel 0..0x10 (sel 0xD = vrmProcessJob, LCD) */
+       HZ_BLK5 = 34,     /* FX175 cerny start: presmerovani GetRead sel 0xD pri radku EEKO LCD (5,0) */
+       HZ_BLK1,          /* … pri jinem radku EEKO (LCD jeste neni x5) — kandidat K1 */
+       HZ_FILL_US,       /* trvani posledni vyplne A1T_BLK (us) */
+       HZ_EVN,           /* pocet udalosti (posledni = (EVN − 1) % HZ_EVK) */
+       HZ_EV = 40,       /* kruh HZ_EVK udalosti po 2 slovech: t (ms od zapnuti), (kod << 16) | arg */
+       HZ_N = 40 + 2 * 16 };
+#define HZ_EVK 16
+enum { HZE_DS = 1,       /* hrana lv_dispsize (arg = nova hodnota; vzorek rl_task 10×/s) */
+       HZE_LV,           /* hrana „LV bezi“ = lv && !LV_PAUSED (arg 0/1; vzorek rl_task) */
+       HZE_KILL,         /* a1 ukonceno KILL (arg = a1a_why) */
+       HZE_FILL0,        /* zacatek vyplne A1T_BLK (arg = lv_dispsize) */
+       HZE_FILL1,        /* konec vyplne (arg = trvani ms) */
+       HZE_SSLT,         /* x5_sslt: deskriptor S x5 (arg = x5_act() != 0) */
+       HZE_SSD,          /* x5_ssd_hook (arg = crop_preset_index) */
+       HZE_BLK1 };       /* 1. presmerovani cerneho pri radku EEKO != (5,0) od posledniho (5,0) (arg = r0 << 8 | r1) */
 
 enum { LVM_NONE = 0, LVM_13 = 1, LVM_NAT = 2, LVM_X5 = 3 };   /* rezim LV = typ klipu; PLAY1: LVM_X5 = 1x1 v x5 (a1/O4 nahled Full) */
 #define LVFIX_R6804_13  0x0962011Bu                /* 1x3 5.7K 2.46 (crop_rec); FIRE rezimy obecne = api fire_mode() */

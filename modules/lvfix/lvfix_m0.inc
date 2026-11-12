@@ -45,6 +45,7 @@ static void x5_vnx_apply(uint32_t d)
 }
 static void x5_ssd_hook(uint32_t *regs)   /* ssd_hook (init LV, vzacne). X5T0: ssd_chk pousti jen rezim 1..3 ⇒ x5 slot (word0 5) hledat primo */
 {
+    hz_ev(HZE_SSD, &crop_preset_index ? (uint32_t)crop_preset_index : 0xFFu);   /* HZ1 K3: SSDEV init (par k HZE_SSLT) */
     if (!x5t0_on && !(&crop_preset_index && (crop_preset_index == 3 || crop_preset_index == 5))) { x5ta_restore(); x5l1_live = 0; return; }   /* X5T13, X5L1; CZ1: + 3.5K */
     uint32_t hs[2] = { 0u, 0u }, b = MEM(SSD_OBJP);
     if (regs[4] >= 0x1000u && regs[4] < 0x20000000u && !(regs[4] & 3u)) hs[0] = MEM(regs[4] + 0xCu);

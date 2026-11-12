@@ -514,6 +514,20 @@ static volatile uint32_t x5t_rec = 0, x5t_out = 0, x5t_out_run = 0, x5rc_n = 0, 
 volatile uint32_t lvfix_pwr_ev = 0;   /* FX319: zrcadlo fx_pwr_ev pro crop_rec (HEAD1 — po vypinaci zadny zapis) */
 volatile uint32_t lvfix_ui_hb[8] = { 0 };   /* FX499: citace ui.mo (pise ui, jen RAM): 0 rb_tick, 1 vzorek uif, 2 pokus uif, 3 zapsano, 4 nalez linek, 5 skryto, 6 bez ucinku, 7 cb_hid */
 volatile uint32_t lvfix_tev[LT_N] = { 0 };   /* T2v16: citace udalosti pro lvtest (lvfix_api.h LT_*), jen se pricita */
+/* HZ1 (FX609): sonda zamrzleho LCD po Half→Half — popis u HZ_* v lvfix_api.h. Jen s debug kitem; paka hz_on (.data). Log dela lvtest (feedback: test/diag v separe modulu). */
+extern volatile int lvfix_dbgkit;
+volatile uint32_t lvfix_hz[HZ_N] = { 0 };
+static volatile int __attribute__((used, section(".data"))) hz_on = 1;
+static inline int hz_ok(void) { return hz_on && lvfix_dbgkit; }
+static void hz_ev(uint32_t code, uint32_t arg)   /* z haku i z uloh: jen RAM, kratke cli/sei kvuli indexu */
+{
+    if (!hz_ok()) return;
+    const uint32_t t = (uint32_t)get_ms_clock();
+    const int o = cli();
+    const uint32_t i = lvfix_hz[HZ_EVN] % HZ_EVK;
+    lvfix_hz[HZ_EV + 2u * i] = t; lvfix_hz[HZ_EV + 2u * i + 1u] = (code << 16) | (arg & 0xFFFFu); lvfix_hz[HZ_EVN]++;
+    sei(o);
+}
 volatile uint32_t lvfix_te2rec = 0;   /* FX193: zrcadlo x5t_rec pro crop_rec (ceka pred initem x5 jako lvfix_te2w) */
 static inline uint32_t x5_out_eff(void)   /* FX193: vyska vystupu LCD pro okno histogramu / pruhy; behem cekani na restart LV (volba v menu) mensi z bezici a nove — okno nesmi presahnout vystup (B1525 zasek LCD) */
 {
@@ -1411,6 +1425,7 @@ static void x5_sslt(uint32_t *regs, uint32_t *stack)
 {
     if (regs[0] != 0xFF9600BCu) return;   /* x5 deskriptor S (x10 = 0xFF961DFC nesahat) */
     uint32_t w = x5_act();
+    hz_ev(HZE_SSLT, w ? 1u : 0u);   /* HZ1 K3: init x5 (SSLT) — kratke x5 sezeni pri zoom bounce? */
     x5_iw = (w && regs[2] == 0xFF960060u) ? w : 0u;
     if (!w || regs[2] != 0xFF960060u) { if (w) x5_sl_ign++; return; }
     for (int k = 0; k < (int)(0x11Cu / 4u); k++) x5_S[k] = MEM(regs[0] + 4u * (uint32_t)k);
@@ -4599,6 +4614,7 @@ static void py_note(int w, uint32_t pool, uint32_t lr)
 static void pya_apply(uint32_t *regs, volatile uint32_t *cnt)
 {
     uint32_t sel = regs[3];
+    if (hz_ok()) lvfix_hz[(cnt == &pya_aw_n ? HZ_AW : HZ_GR) + (sel <= 16u ? sel : 16u)]++;   /* HZ1: ktery producent za SSLT stoji */
     if (sel == 7u && DBG(DBG_SHREK)) py_note(cnt == &pya_aw_n, *(volatile uint32_t *)(regs[2] + (regs[12] << 2) + 0xCu), regs[13]);   /* FX63 */
     if ((sel == 7u || sel == 8u) && x5t_w) { uint32_t pl = *(volatile uint32_t *)(regs[2] + (regs[12] << 2) + 0xCu); x5pr_put(cnt == &pya_aw_n ? 1u : 2u, sel, pl == 0x4AE00000u ? 1u : pl == 0x50000000u ? 2u : 3u); }   /* X5L1k pasivne */
     if (!lvfix_on && sel == 7u && cnt == &pya_aw_n) {   /* X5T9: AllocateWrite L0 pyramidy = nova sada pro SSLT ⇒ dlazdice + okno hned */
@@ -4628,6 +4644,12 @@ static void pya_apply(uint32_t *regs, volatile uint32_t *cnt)
         if (pool == 0x4AE00000u || pool == 0x50000000u) {
             *(volatile uint32_t *)regs[0] = a1t_blk_kind ? (DEVA_BASE_X5 + 0x2000u) : A1T_BLK; *(volatile uint32_t *)regs[1] = a1t_blk_kind ? 0x488000u : A1T_BLK_SZ;   /* FX191 */
             regs[0] = (uint32_t)&pya_dummy[0]; regs[1] = (uint32_t)&pya_dummy[1];
+            if (hz_ok()) {   /* HZ1 K1: je LCD v okamziku presmerovani uz x5? (radek EEKO necache, jako x5hb_job; jen RAM) */
+                static uint32_t hz_x1 = 0;
+                const uint32_t e0 = *(volatile uint32_t *)((0x01E8053Cu + 0x10u) | 0x40000000u), e1 = *(volatile uint32_t *)((0x01E8053Cu + 0x14u) | 0x40000000u);
+                if (e0 == 5u && e1 == 0u) { lvfix_hz[HZ_BLK5]++; hz_x1 = 0; }
+                else { lvfix_hz[HZ_BLK1]++; if (!hz_x1) { hz_x1 = 1; hz_ev(HZE_BLK1, ((e0 & 0xFFu) << 8) | (e1 & 0xFFu)); } }
+            }
             (*cnt)++; a1t_nblk++; if (a1t_zb) a1t_nzbg++; return;
         }
     }
@@ -9159,7 +9181,7 @@ static void a1a_end(uint32_t now, uint32_t kill)   /* z ulohy: po dobehnuti haku
     a1a_lv[13] = a1a_why; a1a_lv[14] = a1s_wmiss; a1a_lv[15] = a1p_on;
     a1e_end();
     if (&crop_a1_live) crop_a1_live = 0;
-    if (kill) a1a_nkill++; else a1a_nstop++;
+    if (kill) { a1a_nkill++; hz_ev(HZE_KILL, a1a_why); } else a1a_nstop++;   /* HZ1: K2 (KILL pri prepnuti) — cas vuci hranam ds */
     a1a_lkill = kill; a1a_lst = now | 1u;   /* radek STOP az za 200 ms (stin okna po konci = 1. STOP x5 po a1, a1s_rb1) */
     a1a_st = A1A_WAIT; a1a_tc = 0; a1a_tsr = 0;
 }
@@ -9210,8 +9232,10 @@ static void h1d_dump(void)
 static void a1t_fill_blk(void)   /* FX175: cerny snimek pro LCD v zive fazi (UYVY Y 16, U/V 128), ~4 MB necachovane, z rl_task; v 3.3K oblast nikdo jiny nepouziva */
 {
     volatile uint32_t *p = (volatile uint32_t *)(a1t_blk_kind ? (DEVA_BASE_X5 + 0x2000u) : A1T_BLK);   /* FX191: 2K vlastni misto */
+    const uint32_t hz_t0 = (uint32_t)get_us_clock(); hz_ev(HZE_FILL0, (uint32_t)lv_dispsize);   /* HZ1 K1b: vypln uprostred prechodu? */
     for (uint32_t k = 0; k < (a1t_blk_kind ? 0x488000u : A1T_BLK_SZ) / 4u; k++) p[k] = 0x00000000u;
     a1t_nfill++;
+    if (hz_ok()) { const uint32_t d = (uint32_t)get_us_clock() - hz_t0; lvfix_hz[HZ_FILL_US] = d; hz_ev(HZE_FILL1, d / 1000u); }
 }
 static void a1t_clear_r(void)   /* prava pulka vystupu (zive faze pise jen levou): 1636/1639 3264 B × 608 r. rozteč 6528 (drive napevno), CZ3 1799 3584 B × 576 r. rozteč 7168 */
 {
@@ -9599,6 +9623,11 @@ static void a1a_tick(uint32_t now)
 {
     if (fx_pwr_ev) return;   /* pravidlo 1 (rl_task od vypinace stejne spi; fx_pwr_hook uz vratil smerovani) */
     r0_tick(now);   /* R0 */
+    if (hz_ok()) {   /* HZ1: hrany ds / LV bezi (vzorek 10×/s) do kruhu udalosti */
+        static int hz_ds = -1, hz_lv = -1;
+        const int ds = lv_dispsize, lr = (lv && !LV_PAUSED) ? 1 : 0;
+        if (ds != hz_ds) { hz_ds = ds; hz_ev(HZE_DS, (uint32_t)ds); }
+        if (lr != hz_lv) { hz_lv = lr; hz_ev(HZE_LV, (uint32_t)lr); } }
     f10_tick(now);   /* FX171 */
     ph0_tick(now);   /* FX185 */
     {   static uint32_t clr_on = 0;   /* FX174: 1× za LV sezeni v 1636 (nabezna hrana), jen kdyz a1 nebezi */
@@ -10576,7 +10605,7 @@ static const struct lvfix_cfg_item uk_cfg_tab[] = {
     { "on39", &lvfix_cfg, 1 }, { "eekocrop", &eekocrop_cfg, 1 }, { "fit169", &fit169, 1 }, { "reclines", &rl_on, 1 }, { "cbars", &cbars_mode, 1 },
     { "conlog", &con_on, 1 }, { "bootscr", &bs_on, 1 }, { "bootdly2", &lvfix_bootdly, 1 },
     { "vl", (const volatile int *)&vl_on, 0 },
-    { "lvg2", (const volatile int *)&lvg2_on, 0 }, { "kit", &lvfix_dbgkit, 0 },
+    { "lvg2", (const volatile int *)&lvg2_on, 0 }, { "kit", &lvfix_dbgkit, 0 }, { "hz1", (const volatile int *)&hz_on, 0 },
 };
  
 /* PL57: geometrie pruhu po prvnim nalezu (konec horniho / zacatek dolniho) ⇒ hlidat i castecne prekresleni */
