@@ -623,7 +623,10 @@ static void FAST crop_diso_only(uint32_t *regs, int c0)
 typedef struct { uint16_t lo, a, b, hi, cm1, cm2, ina, wx1, wy1; } czw_t;   /* wx1/wy1 = okno x5 (4 px / radky RAW): stred zaznamu − (299 / 792) / 2 */
 static const czw_t czw_tab[4] = {
     { 0 },                                                                      /* 0 = 3.5K CENTER_Z (beze zmeny) */
-    { 0x20B, 547, 1830, 0x683, PACK12(9, 12), 0x08E, 0x3E7, 368, 466 },        /* 1 UHD: W 4000, fps 23,976; zaznam sl. 152..3991 (stred 2072) × r. 60..1663 (stred 862) */
+    { 0x20B, 547, 1830, 0x63E, PACK12(9, 12), 0x08E, 0x3E7, 368, 432 },        /* 1 UHD: W 4000, fps 23,976; zaznam sl. 152..3991 (stred 2072) × r. 60..1595 (stred 828) */
+    /* U1 (12.11., memory research_2026_11_12_4k_uhd_3k/SYNTEZA.md §7.1): UHD 2.39 (hi 0x683, 1604 r.) [M 04.11.] −3 16×/416 sn. 14 b, 100×/819 12 b — po HEAD3 jen 163 r.
+     * (3,72 ms) ⇒ proud dalsiho snimku 2,8–3,1 ms po STOP, slurp ch4 2,0–3,75 ms ⇒ ch4 prijde o zacatek. Cteni kratsi dole: 6804 hi + HEAD3 0x683 → 0x63E spolu (jako CZ12 /
+     * FX244 / k5_cut [M]) ⇒ mezera 5,29 ms, zaznam 3840×1536 (2.50:1 = upstream UHD 1:1); A, B, CMOS, IN-A, HEAD4 beze zmeny; okno x5 wy1 466 → 432 na stred zaznamu. */
     { 0x22B, 577, 1735, 0x624, PACK12(9, 12), 0x07E, 0x427, 400, 418 },        /* 2 4K:  W 4256, fps 23,974; zaznam sl. 152..4247 (stred 2200) × r. 60..1569 (stred 815) */
     { 0x1AB, 448, 2234, 0x7BE, PACK12(8, 13), 0x0BE, 0x327, 272, 544 },        /* 3 3K 1.60: W 3232, fps 23,980; stred zaznamu r. 1020 > mez prepro ⇒ okno y 544..1336 (HEAD4) */
 };
@@ -2440,7 +2443,7 @@ static inline int c35_cut(void) { return (crop_35k_cut > 0 && crop_35k_cut <= 86
  * Koherentni sada VSTUPU cteni (pravidlo 8): sirka 6804 lo, vyska 6804 hi = HEAD3, casovac A (radek) ≥ W/8 + 44 [K/M 33K/CZ], B pro 23,976, CMOS[1] svisle okno, CMOS[2] vodorovny zacatek
  * (~112 px/krok, x1 1:1 presety UHD 0x08E / 4K 0x07E / 3K 0x0BE [K]), IN-A 38024 = delka radku proudu (W/4 − 1, jako 33K 0x357 [M]) + okno nahledu x5 vystredene na zaznam.
  * Overhead B − hi = 163 r. (CENTER_Z 24p [M M0 06.10.]); 3K vys. 252 r. Varianta = crop_czw (0 = 3.5K beze zmeny; aplikovano pred restartem LV jako crop_x5_w).
- * Zaznam (mlv_lite: max_res_x = floor8(W − 2) − 152, max_res_y = hi − 62): UHD 3840×1604, 4K 4096×1510, 3K 3072×1920. Nahled jen Centre (nativni x5 stred 1:1). */
+ * Zaznam (mlv_lite: max_res_x = floor8(W − 2) − 152, max_res_y = hi − 62): UHD 3840×1536 (U1), 4K 4096×1510, 3K 3072×1920. Nahled jen Centre (nativni x5 stred 1:1). */
 static void czw_win_write(void)   /* jen z engio_write_hook (synchronne se seznamem rezimu, pravidlo 7); nic necte z HW */
 {
     const czw_t *c = czw_cur();
@@ -3665,7 +3668,7 @@ static const cm_p11_t cm_p11t[] = {   /* FX192: poradi = CHOICES polozky Preset 
     /* X0 (29.10., recon — research_2026_10_29_uhd): sirsi / vyssi CENTER_Z (czw_tab), nahled jen Centre (x5w 0), prehravac zatim ne (crop_mood_p11_find bere jen x5w).
      * Na konec tabulky (ulozene indexy cm_p11 beze zmeny; seznam Resolution radi cm_lists podle sirky). Vyska = calc_res_y oriznuta na max_res_y (hi − 62). */
     { "4K 2.71", 3, "2.67:1", 1510, 0, 4096, 10, "4096", 5, "Centre only", 2 },   /* stav: na kamere neovereno (drive „- TEST“ v UI; user 07.11. stav testu jen v komentari) */   /* 4096×1510 (2.67 ⇒ 1537 > max 1510) */
-    { "UHD 2.39", 5, "2.39:1", 1604, 0, 3840, 10, "4096", 5, "Centre only", 1 },  /* stav: na kamere neovereno */  /* 3840×1604 (4096 ⇒ max_res_x 3840; 2.39 ⇒ 1606 > max 1604) */
+    { "UHD 2.50", 4, "2.50:1", 1536, 0, 3840, 10, "4096", 5, "Centre only", 1 },   /* U1 (12.11.): driv UHD 2.39 3840×1604 (−3, mezera 3,72 ms) ⇒ cteni 0x63E; index radku beze zmeny ⇒ ulozeny config ukaze UHD 2.50 */  /* stav: na kamere neovereno */  /* 3840×1604 (4096 ⇒ max_res_x 3840; 2.39 ⇒ 1606 > max 1604) */
     { "3K 1.60", 12, "3:2", 1920, 0, 3072, 8, "3072", 5, "Centre only", 3 },     /* stav: na kamere neovereno */     /* 3072×1920 (3:2 ⇒ 2049 > max 1920) */
     /* 2K32 (29.10., user „opengate 1920x1280 v 1:1“ = O4; memory research_2026_10_29_2k32): cteni 3.3K x5 (33K) jako 2K 16:9, zaznam 1920×1280 (3:2 ⇒ 1281 ⇒ 1280)
      * @ RAW 824..2743 × 338..1617; nahled jen Full = K5 1643 (sada 1641 kryje 1184 r. < 1280) s ramovanim x5rc ⇒ LCD 720×480 [E /ml_5d/analysis_2k32/emu_lcd_2k32.py].

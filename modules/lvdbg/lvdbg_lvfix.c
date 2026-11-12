@@ -110,7 +110,7 @@ static const m0_pred_t m0_pred[] = {
       { 0xC0F383D4u, 0x822A8129u }, { 0xC0F383DCu, 0x85428254u } /* X5C1 */, { 0xC0F04410u, 0x07671768u }, { 0, 0 } } },
     { 0x070001EBu, "3.5K x5 CENTER_Z (R11)", { M0_X5, { 0xC0F0713Cu, 0x700u }, { 0xC0F04410u, 0x06FD1998u }, { 0, 0 } } },
     /* X0 (29.10.): sirsi / vyssi CENTER_Z (crop_rec czw_tab) — downstream nativ x5 (okno 299 × 792), IN-A = sirka cteni, ch4 yb = hi − 3, xb = W·14/8 */
-    { 0x0683020Bu, "X0 UHD x5 (W 4000)", { M0_X5, { 0xC0F0713Cu, 0x683u }, { 0xC0F06008u, 0x02220222u }, { 0xC0F06014u, 0x725u }, { 0xC0F38024u, 0x056303E7u },
+    { 0x063E020Bu, "X0 UHD x5 (W 4000)", { M0_X5, { 0xC0F0713Cu, 0x63Eu }, { 0xC0F06008u, 0x02220222u }, { 0xC0F06014u, 0x725u }, { 0xC0F38024u, 0x056303E7u },
       { 0xC0F383D4u, 0x81D28170u }, { 0xC0F383DCu, 0x84EA829Bu }, { 0xC0F04410u, 0x06801B58u }, { 0, 0 } } },
     { 0x0624022Bu, "X0 4K x5 (W 4256)", { M0_X5, { 0xC0F0713Cu, 0x624u }, { 0xC0F06008u, 0x02400240u }, { 0xC0F06014u, 0x6C6u }, { 0xC0F38024u, 0x05630427u },
       { 0xC0F383D4u, 0x81A28190u }, { 0xC0F383DCu, 0x84BA82BBu }, { 0xC0F04410u, 0x06211D18u }, { 0, 0 } } },
