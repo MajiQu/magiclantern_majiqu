@@ -500,6 +500,11 @@ static const x5rc_t x5rc_tab[] = {
     { 1643u, 1920u, 1080u,  682u,   74u, 1920u,  218u, 1u,   3u,   4u, 9u,  27u,  29u, 405u },   /* FX299 K5 2K 16:9 (Preview Full): RAW 824..2743 × 436..1525, zaznam 824..2743 × 438..1517 [E 0 assertu, 720×405; V4 15/8 → 408] (research_2026_10_22_release/R5_2K.md, /ml_5d/analysis_r5_2k) */
     /* 2K32 (29.10.): ch 256 = 1280/5 ⇒ V4 (k5_lcdv 4) 256·15/8 = 480 presne (kryti 258 ⇒ 483 > 480); kod 9 2·256·15/16 = 480 [E analysis_2k32/emu_lcd_2k32.py 0 assertu] */
     { 1643u, 1920u, 1280u,  682u,   54u, 1920u,  256u, 1u,   3u,   4u, 9u,  15u,  16u, 480u },   /* K5 2K 3:2: RAW 824..2743 × 336..1615, zaznam 824..2743 × 338..1617 [E 0 assertu, 720×480] */
+    /* C220 3.5K 2.20 (12.11., memory research_2026_11_12_35k_169/IMPL_220.md; na konci tabulky = kit lvdbg se starou hlavickou vidi prvnich 56 radku beze zmeny): zaznam 3520×1600 = r. 60..1659 ve vsech Preview (crop_rec C35_HCEN ⇒ cteni 1803 v cele rodine);
+     * RAW nahledu jen do r. 1659 (konec cteni, FX262/FX245 cervenosedy radek) ⇒ 1795/1799 ch 532 (r. 60..1655), 1803 ch 320 (r. 60..1659) [E skripty/emu_lcd_35k_220.py 0 assertu] */
+    { 1795u, 3520u, 1600u,   16u,    0u, 1760u,  532u, 1u,   9u,  11u, 0u,  27u,  44u, 326u },   /* 3.5K 2.20 Fast: RAW 184..3703 × 60..1655, zaznam × 60..1659 [E 0 assertu, 720×326, −0,3 %] */
+    { 1799u, 3520u, 1600u,   46u,    0u, 3520u,  532u, 3u,   9u,  11u, 0u,  27u,  44u, 326u },   /* 3.5K 2.20 Full (O4): RAW 184..3703 × 60..1655 [E 0 assertu, 720×326, −0,3 %] */
+    { 1803u, 3520u, 1600u,   46u,    0u, 3520u,  320u, 3u,   9u,  11u, 0u,   1u,   1u, 320u },   /* 3.5K 2.20 Full REC: RAW 184..3703 × 60..1659 = zaznam [E 0 assertu, 720×320, −2,1 %] */
 };
 #define X5RC_N ((int)(sizeof(x5rc_tab) / sizeof(x5rc_tab[0])))
 static inline const x5rc_t *x5rc_find(uint32_t set, uint32_t rec) { if (!rec) return 0; for (int i = 0; i < X5RC_N; i++) if (x5rc_tab[i].set == set && x5rc_tab[i].w == (rec >> 16) && x5rc_tab[i].h == (rec & 0xFFFFu)) return &x5rc_tab[i]; return 0; }
