@@ -114,6 +114,10 @@ extern volatile int __attribute__((weak)) mlvl_sdw_sim;   /* SDR1 test: mlv_lite
 static int sdsim = 0;
 static MENU_SELECT_FUNC(sdsim_select) { (void)priv; if (!&mlvl_sdw_sim) return; sdsim = (sdsim + (delta < 0 ? 2 : 1)) % 3; mlvl_sdw_sim = sdsim; }
 static MENU_UPDATE_FUNC(sdsim_update) { if (!&mlvl_sdw_sim) { MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "mlv_lite not loaded."); return; } sdsim = mlvl_sdw_sim; }   /* po pouziti zpet OFF */
+extern volatile int __attribute__((weak)) r5_fsa;   /* FS7 lvfix: politika Full ostreho ve vsech 1x1 (ABAB v sezeni) */
+static int fsa_v = 1;
+static MENU_SELECT_FUNC(fsa_select) { (void)priv; (void)delta; if (!&r5_fsa) return; fsa_v = !fsa_v; r5_fsa = fsa_v; }
+static MENU_UPDATE_FUNC(fsa_update) { if (!&r5_fsa) { MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "lvfix not loaded."); return; } fsa_v = r5_fsa ? 1 : 0; }
 static struct menu_entry lvdbg_menu[] = {
     {
         .name     = "1x3 debug",
@@ -138,6 +142,15 @@ static struct menu_entry lvdbg_menu[] = {
         .update   = sdsim_update,
         .help     = "Next REC with Card spanning simulates an SD failure (once), then OFF.",
         .help2    = "SD writer = task not created, SD file = .M00 not created. Checks Require SD card.",
+    },
+    {
+        .name     = "FS all 1x1",
+        .priv     = &fsa_v,
+        .max      = 1,
+        .select   = fsa_select,
+        .update   = fsa_update,
+        .help     = "Smooth REC preview policy in all 1x1 modes (no HW gate).",
+        .help2    = "OFF = only 3.3K 16:9 Full. Applies from the next clip.",
     },
 };
 

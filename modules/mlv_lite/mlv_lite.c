@@ -3133,7 +3133,7 @@ static void compress_task()
             if (cprio_up && lvfix_ttl_keep()) { mlvl_cpk[2]++; if ((uint32_t)current_task->run_prio == cprio_val) mlvl_cpk[1]++; }   /* FS5: readback ocasu */
             if (!RAW_IS_IDLE && lossless_cbr_t && (int32_t)(lossless_cbr_t - tc0) > 0 && (int32_t)(mlvl_ttl[2] - lossless_cbr_t) >= 0) { const uint32_t d = mlvl_ttl[2] - lossless_cbr_t; mlvl_cpk[3]++; mlvl_cpk[4] += d; if (d > mlvl_cpk[5]) mlvl_cpk[5] = d; if (d > 1000u) mlvl_cpk[6]++; }   /* FS5: konec SW − HW */
             cprio_restore();   /* lvfix FX321: pojistka (chyba pred TTL_Start); FS5: ve Full ostrem bezny navrat */
-            mlvl_tc_note((uint32_t)get_us_clock() - tc0, compressed_size);
+            mlvl_tc_note(mlvl_ttl[2] - tc0, compressed_size);   /* FS7: T_c do konce komprese (pred cprio_restore — FS5 navrat priority pusti Evf a merilo by ho pricetlo, FX600 36,2 vs R5T 33,3 ms) */
             lvfix_ttlm_post(mlvl_ttl[2], compressed_size);   /* lvfix FX446 */
 
             /* only report compression errors while recording

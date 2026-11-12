@@ -2952,7 +2952,7 @@ int lvfix_ttl_wait(uint32_t ms)   /* R4b1: mlv_lite compress_task pred kompresi 
  * Paka r5_cpt (.data, 1 = zapnuto v tomto testu); r5_cptk = klip ES2 ve Full ostrem. Proti HLAVNI_POZNATEK 23.10. bod 4 — viz mlv_lite FS5. */
 volatile int __attribute__((used, section(".data"))) r5_cpt = 1;
 static volatile uint32_t r5_cptk = 0;
-int lvfix_ttl_keep(void) { return (r5_cptk && r5_keep && es2_act && RECORDING && !fx_pwr_ev) ? 1 : 0; }   /* FS5: mlv_lite cprio_started */
+int lvfix_ttl_keep(void) { return (r5_cptk && r5_keep && RECORDING && !fx_pwr_ev) ? 1 : 0; }   /* FS5: mlv_lite cprio_started; FS7: r5_cptk per klip (i mimo ES2) */
 /* FS6 (12.11.2026, memory research_2026_10_22_lehci_full_rec/D_A1_KAZDY_SNIMEK.md §2 L1; FX600 [M]: TTL pri STOP 10/678, HW komprese hotova do latche 10/10,
  * R5T #19/#29 SW konec ~STOP + 0,4 ms, latch ~STOP + 2,4 ms; FX320 [M] bez FS5 „dobehla do latche“ 0/46): ve Full ostrem se o a1 snimku, pri jehoz STOP jeste bezi
  * komprese predchoziho, nerozhoduje ve STOP, ale az v latchi (e2_hookA, ten TTL testuje znovu) — TTL do latche dobehla (SW priznak mlvl_ttl[0] = 0, tj. i TTL_Stop/Finish)
@@ -2963,10 +2963,15 @@ volatile int __attribute__((used, section(".data"))) r5_ltd = 1;
 static volatile uint32_t r5_ltdk = 0, r5_ltdp = 0;   /* klip ES2 ve Full ostrem s FS6; snimek odlozen ve STOP */
 /* FS6 citace (klip): [0] odlozeno ve STOP, [1] a1 v latchi, [2] bez a1 v latchi (TTL bezi), [3] rezervace uvolnena v latchi, [4] SW konec − STOP max us (a1),
  * [5..9] SW konec po STOP ≤ 0,5 / ≤ 1 / ≤ 1,5 / ≤ 2 / > 2 ms (a1), [10] latch − STOP max us, [11]/[12] posl. a1: snimek / SW konec us, [13]/[14] posl. bez a1: snimek / latch us */
-volatile uint32_t __attribute__((used)) r5_ltdc[15] = { 0 };   /* = { 0 }: .bss jako mlvl_cpk (FS5), ne COMMON */
+volatile uint32_t __attribute__((used)) r5_ltdc[16] = { 0 };   /* = { 0 }: .bss jako mlvl_cpk (FS5), ne COMMON; [15] FS7 politika klipu (bity: 1 FS7, 2 K5 16:9, 4 brana, 8 ES2, 16 FS5, 32 FS6) */
+/* FS7 (12.11.2026, memory research_2026_11_12_vsechny_1x1/SYNTEZA.md): politika Full ostreho (FX321 priorita do TTL_Start + FS5 ocas + FS6 a1 v latchi, BEZ HW brany FX322)
+ * ve vsech klipech REC s nahledem (keep), ne jen K5 3.3K 16:9. [M FX541–FX601, 1 077 klipu] TTL pri STOP 0 ve 20/23 kombinacich; nejmensi rezerva K9 HDMI 1,35 ms
+ * (1 klip), Half 16:9 1,8, K9 LCD 2,0. Brana podle dat rizikova (K5 vis 7/7, Half 3/111, K9 pred L3 neuplne po propusteni ×4,8). Paka r5_fsa (.data, 1 = zapnuto v tomto
+ * testu; 0 = FX601), menu Debug „FS all 1x1“ (lvdbg) pro ABAB; plati od dalsiho klipu. */
+volatile int __attribute__((used, section(".data"))) r5_fsa = 1;
 int lvfix_ttl_prio(void)   /* FX321: mlv_lite compress_task pred cekanim na RD — priorita do TTL_Start (0 = beze zmeny); jen klip ES2 */
 {
-    if (!r5_keep || !es2_act || !RECORDING || fx_pwr_ev) return 0;
+    if (!r5_keep || !(es2_act || r5_cptk) || !RECORDING || fx_pwr_ev) return 0;   /* FS7: i klip s politikou Full ostreho mimo ES2 (jinak FS5 bez cprio_up) */
     r5_cpbn++;
     return R5_CPRIO;
 }
@@ -8125,7 +8130,8 @@ static void e2_hookA(void)   /* engio: pred zapisem C0F380F0=0 (latch) */
     if (r5_ltdp) { r5_ltdp = 0; r5_ltdc[1]++;   /* FS6: TTL dobehla do latche ⇒ snimek s a1 */
         const uint32_t dl = (uint32_t)get_us_clock() - r0_tstop; if (dl > r5_ltdc[10]) r5_ltdc[10] = dl;
         const int32_t z = (&mlvl_ttl[0] != 0) ? (int32_t)(mlvl_ttl[2] - r0_tstop) : 0; const uint32_t d = z > 0 ? (uint32_t)z : 0u;
-        if (d > r5_ltdc[4]) r5_ltdc[4] = d; r5_ltdc[d <= 500u ? 5 : d <= 1000u ? 6 : d <= 1500u ? 7 : d <= 2000u ? 8 : 9]++; r5_ltdc[11] = r0_n; r5_ltdc[12] = d; }
+        r5_ltdc[d <= 500u ? 5 : d <= 1000u ? 6 : d <= 1500u ? 7 : d <= 2000u ? 8 : 9]++; r5_ltdc[11] = r0_n; r5_ltdc[12] = d;
+        if (d > r5_ltdc[4]) r5_ltdc[4] = d; }
     if (x5a1_on) {   /* FX166: 1. snimek a1 = stin okna (P1S: y1 30, jinak cekat snimek); kazdy snimek latch od STOP x5 (v1_ts) */
         uint32_t tn = (uint32_t)get_us_clock();
         if (e3_done == 0u && !a1s_ok) {
@@ -9550,9 +9556,11 @@ static void r0_rec_cbr(uint32_t ev, void *ctx, void *hdr)   /* MLV_REC_EVENT_PRE
         es2_skrd_n = 0; es2_pk_n = 0; es2_ref_ok = 0; es2_done_dst = 0; memset((void *)es2_pk, 0, sizeof(es2_pk));   /* FX306; FX307: vzorky klipu od nuly */
         if (es2_act) es2_clip++;
         {   const uint32_t fsk = (x5_act() == 1643u && &mlvl_rx && &mlvl_ry && mlvl_rx == 3264 && mlvl_ry == 1836) ? 1u : 0u;   /* Full ostrý (K5 3.3K 16:9) */
-            r5_hwgon = (es2_act && !fsk) ? 1u : 0u;   /* HW brana: klip ES2; FS3: ne ve Full ostrem */
-            r5_cptk = (es2_act && fsk && r5_cpt) ? 1u : 0u;   /* FS5: ocas komprese nad Evf jen ve Full ostrem */
-            r5_ltdk = (es2_act && fsk && r5_ltd) ? 1u : 0u; r5_ltdp = 0; memset((void *)r5_ltdc, 0, sizeof(r5_ltdc)); }   /* FS6: rozhodnuti a1 v latchi jen ve Full ostrem */
+            const uint32_t fsc = ((es2_act && fsk) || (keep && r5_fsa)) ? 1u : 0u;   /* FS7: klip s politikou Full ostreho (r5_fsa 0 = jen Full ostry jako FX601) */
+            r5_hwgon = (es2_act && !fsc) ? 1u : 0u;   /* HW brana: klip ES2 mimo politiku Full ostreho (FS3, FS7) */
+            r5_cptk = (fsc && r5_cpt) ? 1u : 0u;   /* FS5: ocas komprese nad Evf */
+            r5_ltdk = (fsc && r5_ltd) ? 1u : 0u; r5_ltdp = 0; memset((void *)r5_ltdc, 0, sizeof(r5_ltdc));   /* FS6: rozhodnuti a1 v latchi */
+            r5_ltdc[15] = fsc | (fsk << 1) | (r5_hwgon << 2) | ((es2_act ? 1u : 0u) << 3) | (r5_cptk << 4) | (r5_ltdk << 5); }   /* FS7: readback politiky klipu (pravidlo 14) */
         aw7_act = (es2_act && evf_ctx) ? 1u : 0u;   /* FX317/U1c: aw7_dl = kazdy klip ES2 (konstanta, paka i ABAB rezim 2 FX316 odstraneny v U1c) [M FX316 2./4. klip AW7 40/40, bez zamrzu] */
         if (keep) { r2_act = 0; r2_ok = 0; r5_done = 0; r5_slr = 0; r5_rm = 1u; if (&crop_x5_a1rec) crop_x5_a1rec = 1; r5_keep = 1u; }   /* RAW strana do REC rezimu od dalsiho STOP (synchronne) */
         r0_hold = 1u; r0_tprep = t0 | 1u; r0_trec = 0; r0_npre++;

@@ -777,11 +777,12 @@ static void r0_log(uint32_t now)   /* 1 radek po klipu 1x1 (rl_task, mimo REC a 
                          (&r5_cpt ? r5_cpt : -1), (&lvfix_ttl_keep ? 1 : 0), (int)mlvl_cpk[0], (int)mlvl_cpk[2], (int)mlvl_cpk[1]);
         if (m > (int)sizeof(fs5) - 1) m = (int)sizeof(fs5) - 1;
         f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, fs5, (size_t)m); FIO_CloseFile(f); } }
-    if (&r5_ltdc[0] != 0) {   static char fs6[340];   /* FS6: rozhodnuti a1 v latchi ve Full ostrem (klip) */
+    if (&r5_ltdc[0] != 0) {   static char fs6[420];   /* FS6: rozhodnuti a1 v latchi ve Full ostrem (klip) */
         const volatile uint32_t *c = r5_ltdc;
-        int m = snprintf(fs6, sizeof(fs6), "  FS6 a1 v latchi: r5_ltd %d | odlozeno ve STOP %d: a1 v latchi %d, bez a1 (TTL bezi) %d, rezervace uvolnena %d | SW konec po STOP max %d us, kose 0,5/1/1,5/2/>2 ms %d %d %d %d %d | latch max %d us | posl. a1 sn. %d SW %d us, posl. bez a1 sn. %d latch %d us\n",
-                         (&r5_ltd ? r5_ltd : -1), (int)c[0], (int)c[1], (int)c[2], (int)c[3], (int)c[4], (int)c[5], (int)c[6], (int)c[7], (int)c[8], (int)c[9], (int)c[10],
-                         (int)c[11], (int)c[12], (int)c[13], (int)c[14]);   /* 16 konverzi = 16 argumentu */
+        const uint32_t pk = c[15];
+        int m = snprintf(fs6, sizeof(fs6), "  FS6 a1 v latchi: r5_ltd %d FS7 r5_fsa %d klip: politika %d K5_16:9 %d brana %d ES2 %d FS5 %d FS6 %d | odlozeno ve STOP %d: a1 v latchi %d, bez a1 (TTL bezi) %d, rezervace uvolnena %d | SW konec po STOP max %d us, kose 0,5/1/1,5/2/>2 ms %d %d %d %d %d | latch max %d us | posl. a1 sn. %d SW %d us, posl. bez a1 sn. %d latch %d us\n",
+                         (&r5_ltd ? r5_ltd : -1), (&r5_fsa ? r5_fsa : -1), (int)(pk & 1u), (int)((pk >> 1) & 1u), (int)((pk >> 2) & 1u), (int)((pk >> 3) & 1u), (int)((pk >> 4) & 1u), (int)((pk >> 5) & 1u), (int)c[0], (int)c[1], (int)c[2], (int)c[3], (int)c[4], (int)c[5], (int)c[6], (int)c[7], (int)c[8], (int)c[9], (int)c[10],
+                         (int)c[11], (int)c[12], (int)c[13], (int)c[14]);   /* 23 konverzi = 23 argumentu */
         if (m > (int)sizeof(fs6) - 1) m = (int)sizeof(fs6) - 1;
         f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, fs6, (size_t)m); FIO_CloseFile(f); } }
     {   static char tmb[900];   /* FX446 TTLM */
