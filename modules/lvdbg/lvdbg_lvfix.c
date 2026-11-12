@@ -223,6 +223,8 @@ extern volatile uint32_t __attribute__((weak)) mlvl_sdw[6];      /* SDW1: mlv_li
 extern int __attribute__((weak)) sd_require_cfg(void);
 extern volatile uint32_t __attribute__((weak)) mlvl_wr[8];       /* FX304: mlv_lite zapis per vlakno (CF, SD): kB, ms zapis, ms mimo zapis, zapisu */
 extern volatile uint32_t __attribute__((weak)) mlvl_wg[32];      /* FX307: mlv_lite zapisy podle velikosti skupiny + duvod konce skupiny (per vlakno 16 slov) */
+extern volatile uint32_t __attribute__((weak)) mlvl_bst[25];     /* BUF1: mlv_lite rozvrzeni slotu + stav bufferu klipu (mlv_lite.c u mlvl_bst) */
+extern volatile int __attribute__((weak)) mlvl_buf1;             /* BUF1: paka mlv_lite (0 VYP, 1 vzdy, 2 ABAB parita klipu) */
 extern volatile uint32_t __attribute__((weak)) mlvl_linkcap_n;
 extern volatile uint32_t __attribute__((weak)) mlvl_blk[3];       /* BLK1: cerna klipu zmerena / zapsana do RAWI / nahrazeno pevnou — popis u deklarace v mlv_lite */
 static void hflat_log(void);
@@ -785,6 +787,17 @@ static void r0_log(uint32_t now)   /* 1 radek po klipu 1x1 (rl_task, mimo REC a 
                          (int)c[11], (int)c[12], (int)c[13], (int)c[14]);   /* 23 konverzi = 23 argumentu */
         if (m > (int)sizeof(fs6) - 1) m = (int)sizeof(fs6) - 1;
         f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, fs6, (size_t)m); FIO_CloseFile(f); } }
+    if (&mlvl_bst[0] != 0) {   static char bf1[720];   /* BUF1: rozvrzeni slotu mlv_lite + stav bufferu pri konci klipu (C = v bufferu pri buffer_full) */
+        uint32_t s[25]; for (int k = 0; k < 25; k++) s[k] = mlvl_bst[k];
+        int m = snprintf(bf1, sizeof(bf1), "  BUF1 rozvrzeni: paka %d (readback %d) hacks small %d more %d | klip od zapnuti %d BUF1 %d | slotu %d = %d KiB, ocasy vyuzite %d / nevyuzite %d KiB | chunku %d KiB: %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d"
+                         " | pri konci REC: ve fronte %d sn., v bufferu %d KiB | min volnych slotu %d | max zapis CF %d / SD %d ms | max snimek %d B | zapisu > 32 MiB %d, skupin ukoncenych stropem %d | max_frame_size %d B\n",
+                         (&mlvl_buf1 ? mlvl_buf1 : -1), (int)(s[1] & 0xFFu), (int)((s[1] >> 8) & 0xFFu), (int)((s[1] >> 16) & 0xFFu), (int)s[2], (int)s[0],
+                         (int)s[3], (int)s[4], (int)s[5], (int)s[6], (int)s[7],
+                         (int)(s[8] & 0xFFFFu), (int)(s[8] >> 16), (int)(s[9] & 0xFFFFu), (int)(s[9] >> 16), (int)(s[10] & 0xFFFFu), (int)(s[10] >> 16), (int)(s[11] & 0xFFFFu), (int)(s[11] >> 16),
+                         (int)(s[12] & 0xFFFFu), (int)(s[12] >> 16), (int)(s[13] & 0xFFFFu), (int)(s[13] >> 16), (int)(s[14] & 0xFFFFu), (int)(s[14] >> 16), (int)(s[15] & 0xFFFFu), (int)(s[15] >> 16),
+                         (int)s[16], (int)s[17], s[18] == 0xFFFFFFFFu ? -1 : (int)s[18], (int)s[19], (int)s[20], (int)s[21], (int)s[22], (int)s[23], (int)s[24]);   /* 6 + 5 + 16 + 9 = 36 konverzi = 36 argumentu */
+        if (m > (int)sizeof(bf1) - 1) m = (int)sizeof(bf1) - 1;
+        f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, bf1, (size_t)m); FIO_CloseFile(f); } }
     {   static char tmb[900];   /* FX446 TTLM */
         int m = snprintf(tmb, sizeof(tmb), "  FX446 TTLM 1x3: snimku %d | dalsi STOP behem TTL: ne %d (chyb %d), ano %d (chyb %d) | STOP listu s bezicim TTL %d\n"
                          "  FX446 hist start TTL-STOP po 2 ms: %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d\n"
@@ -1029,6 +1042,9 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
                   &crop_mood_og ? crop_mood_og(4) : -1, (int)og2_req(), (int)og2_en);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX353 SD overclock %d (1 160 / 2 192 / 3 240 MHz zapis, cteni 96 MHz)", &sd_overclock ? sd_overclock : -1);
+    if (r > n - 1) r = n - 1;
+    r += snprintf(b + r, n - r, " | BUF1 paka %d (0 VYP, 1 vzdy, 2 ABAB lichy klip; readback init %d) | mlv_lite Small hacks %d More hacks %d (readback 0 0 0 = init mlv_lite jeste neprobehl, plati radek BUF1 klipu)",
+                  &mlvl_buf1 ? mlvl_buf1 : -1, &mlvl_bst[0] ? (int)(mlvl_bst[1] & 0xFFu) : -1, &mlvl_bst[0] ? (int)((mlvl_bst[1] >> 8) & 0xFFu) : -1, &mlvl_bst[0] ? (int)((mlvl_bst[1] >> 16) & 0xFFu) : -1);   /* 4 konverze = 4 argumenty */
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX170 a1 automat %d settle %d ms FX295 ceka na RAW %d (FX297 2 = soubezne) FX296 kryt %d FX297 PLAY bez stopu a1 %d RC4 settle 400 konst %d", 1, (int)A1A_SETTLE, 2, (int)a1c_on, (int)a1k_play, 1);
     if (r > n - 1) r = n - 1;

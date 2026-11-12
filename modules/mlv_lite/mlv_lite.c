@@ -486,6 +486,29 @@ volatile uint32_t mlvl_wg[2 * 16] = { 0 };   /* lvfix FX307 (Full zapisuje po ~6
 volatile uint32_t mlvl_sdw[6] = { 0 };   /* lvfix SDW1 (FX541 klip 5 jen CF, SD bez .M00): od zapnuti [0] startu REC se spanning, [1] SD zapisovac nevytvoren (task_create),
                                          * [2] kod task_create posledniho selhani, [3] SD soubor nevytvoren (File create error), [4] SD hlavicka nezapsana, [5] REC zastaven SDR1 — jen RAM */
 volatile uint32_t mlvl_wr[2 * 4] = { 0 };   /* lvfix FX304 (buffer_full 3.3K 16:9 Full vs Centre): zapis per vlakno (0 = CF, 1 = SD pri spanning) — [4t] kB, [4t+1] ms ve FIO_WriteFile, [4t+2] ms mimo zapis, [4t+3] zapisu */
+/* BUF1 (12.11.2026, memory research_2026_11_12_delka_rec/SYNTEZA.md §5 + SIM_BUF1.md): rozvrzeni slotu pro KOMPRIMOVANY vystup. Delka REC = C / deficit,
+ * C = co se vejde do bufferu [M 3.3K 16:9: 119–141 MiB = ~26 sn. z 280 MB]: ocas chunku (< max_frame_size) lezel ladem a skupina se delila na 32 MiB mezerou 64 B.
+ * BUF1: skupina = cely chunk (strop jednoho zapisu 0xFFFE*512 B hlida zapisovac) + ocas do 1. rezervovaneho slotu skupiny, dalsi rezervovane za nim s nulovou
+ * velikosti (= invariant, ktery uz vytvari free_slot) ⇒ shrink_slot ocas pripoji a z ocasu + uspory komprese vznikne dalsi volny slot.
+ * Paka mlvl_buf1 (DOCASNA, test FX603): 0 = puvodni ML, 1 = vzdy, 2 = ABAB podle parity klipu od zapnuti (lichy BUF1, sudy puvodni). Jen pri OUTPUT_COMPRESSION. */
+volatile int __attribute__((used, section(".data"))) mlvl_buf1 = 2;
+/* BUF1 pasivne (vzdy, i pri VYP; jen RAM): [0] BUF1 v rozvrzeni posledni stavby, [1] paka | small_hacks << 8 | more_hacks << 16 (readback pri initu a stavbe),
+ * [2] klipu (PREPARING) od zapnuti, [3] volnych slotu pri stavbe, [4] KiB ve volnych slotech, [5] ocasy vyuzite KiB, [6] ocasy nevyuzite KiB (vc. chunku < slot),
+ * [7] chunku, [8..15] velikosti chunku KiB (2 na slovo: lo sudy, hi lichy; prvnich 16), [16] snimku ve fronte pri konci REC, [17] KiB v bufferu pri konci REC
+ * (sloty CAPTURING/FULL/WRITING), [18] min. volnych slotu za klip (0xFFFFFFFF = nemereno), [19]/[20] max. doba jednoho zapisu CF / SD ms,
+ * [21] max. komprimovany snimek B, [22] zapisu > 0xFFFE*512 B (musi 0), [23] skupin ukoncenych stropem 0xFFFE*512 B, [24] max_frame_size B. [16..23] nuluje PREPARING. */
+volatile uint32_t mlvl_bst[25] = { 0 };
+#define BUF1_WMAX (0xFFFE * 512)   /* CFDMA max. FFFF sektoru najednou (puvodne deleni skupin v add_mem_suite) */
+static int buf1_clip = 0;          /* klipu od zapnuti (PREPARING vlakna 0) */
+static int buf1_act = 0;           /* rozvrzeni prave stavenych slotu (add_mem_suite) */
+static int configured_buf1 = -1;   /* rozvrzeni aktualnich slotu */
+static int buf1_want(void)         /* BUF1: rozvrzeni pro klip v PREPARING, v klidu pro pristi klip */
+{
+    if (!OUTPUT_COMPRESSION) return 0;
+    const int v = mlvl_buf1, n = buf1_clip + (RAW_IS_PREPARING ? 0 : 1);
+    return v == 1 || (v == 2 && (n & 1));
+}
+static void buf1_cfg(void) { mlvl_bst[1] = (uint32_t)(mlvl_buf1 & 0xFF) | ((uint32_t)(small_hacks & 0xFF) << 8) | ((uint32_t)(more_hacks & 0xFF) << 16); }
 volatile uint32_t mlvl_ttl[4] = { 0 };   /* lvfix FX234: [0] TTL (lossless) prave bezi, [1] start us, [2] konec us, [3] pocet — lvfix nepripoji RD na read conn 1, dokud TTL bezi */   /* lvfix FX232 R5-0: 1. neshoda VIDF frameNumber (ASSERT 3803) — [0] pocet, [1..15] slot/ptr/size/status/fn/hdr fn/hdr bs/frame_count/ms/sousedi/fs */
 static GUARDED_BY(LiveViewTask) int fullsize_buffer_pos = 0;        /* which of the full size buffers (double buffering) is currently in use */
 
@@ -1613,6 +1636,8 @@ int add_mem_suite(struct memSuite * mem_suite, int chunk_index, int max_frame_si
         {
             int size = GetSizeOfMemoryChunk(chunk);
             intptr_t ptr = (intptr_t) GetMemoryAddressOfMemoryChunk(chunk);
+            {   const uint32_t k = mlvl_bst[7]++;   /* BUF1 pasivne: velikost chunku KiB (prvnich 16, 2 na slovo) */
+                if (k < 16u) mlvl_bst[8 + k / 2u] |= ((uint32_t)(size >> 10) & 0xFFFFu) << (16u * (k & 1u)); }
 
             /* already used for a full-size buffer? */
             if ((void*)ptr == fullsize_buffers[0])
@@ -1653,7 +1678,7 @@ int add_mem_suite(struct memSuite * mem_suite, int chunk_index, int max_frame_si
                 /* (after this number, write speed decreases) */
                 /* (CFDMA can write up to FFFF sectors at once) */
                 /* (FFFE just in case) */
-                if (group_size + max_frame_size > 0xFFFE * 512)
+                if (!buf1_act && group_size + max_frame_size > BUF1_WMAX)   /* BUF1: skupina = cely chunk, strop zapisu hlida zapisovac */
                 {
                     /* insert a small gap to split the group here */
                     add_reserved_slots((void*)ptr, group_size / max_frame_size);
@@ -1662,8 +1687,19 @@ int add_mem_suite(struct memSuite * mem_suite, int chunk_index, int max_frame_si
                     group_size = 0;
                 }
             }
-        
-            add_reserved_slots((void*)ptr, group_size / max_frame_size);
+
+            /* BUF1: ocas chunku (< slot, zaokrouhleny na 512 B) = 1. rezervovany slot skupiny, dalsi rezervovane s nulovou velikosti az za nim
+             * (retez ptr + size jako po free_slot) ⇒ shrink_slot ho pripoji k usporam komprese; +1 rezervovany na snimek navic */
+            const int tail = (buf1_act && group_size > 0 && size > 0 && size < max_frame_size) ? (size & ~511) : 0;
+            const int r0 = total_slot_count;
+            add_reserved_slots((void*)ptr, group_size / max_frame_size + (tail ? 1 : 0));
+            if (tail && r0 < total_slot_count)
+            {
+                slots[r0].size = tail;
+                for (int k = r0 + 1; k < total_slot_count; k++) slots[k].ptr = (void*)(ptr + tail);
+            }
+            mlvl_bst[5] += (uint32_t)tail >> 10;
+            if (size > tail) mlvl_bst[6] += (uint32_t)(size - tail) >> 10;   /* nevyuzito: ocas bez BUF1, chunk mensi nez slot */
 
             /* next chunk */
             chunk = GetNextMemoryChunk(mem_suite, chunk);
@@ -1671,6 +1707,55 @@ int add_mem_suite(struct memSuite * mem_suite, int chunk_index, int max_frame_si
     }
     
     return chunk_index;
+}
+
+/* sloty z obou suite (puvodne cast setup_buffers); BUF1: rozvrzeni podle want + pasivni statistika stavby. 1 = aspon 2 sloty. */
+static REQUIRES(settings_sem)
+int setup_slots(int fullres_buf_size, int want)
+{
+    total_slot_count = 0;
+    valid_slot_count = 0;
+    buf1_act = want;
+    for (int k = 3; k < 16; k++) mlvl_bst[k] = 0;
+    buf1_cfg(); mlvl_bst[0] = (uint32_t)want; mlvl_bst[24] = (uint32_t)max_frame_size;
+
+    int chunk_index = 0;
+    chunk_index = add_mem_suite(shoot_mem_suite, chunk_index, max_frame_size, fullres_buf_size);
+    printf("%d slots from shoot_malloc.\n", valid_slot_count);
+    chunk_index = add_mem_suite(srm_mem_suite, chunk_index, max_frame_size, fullres_buf_size);
+
+    if (0)
+    {
+        /* keeping SRM allocated will block the half-shutter
+         * and may show BUSY on the screen. */
+        /* assuming no other task will allocate during recording,
+         * this intentional use-after-free should be fine */
+        srm_free_suite(srm_mem_suite);
+        srm_mem_suite = 0;
+    }
+
+    printf("Allocated %d slots%s.\n", valid_slot_count, want ? " (BUF1)" : "");
+    mlvl_bst[3] = (uint32_t)valid_slot_count;
+    for (int i = 0; i < total_slot_count; i++) if (slots[i].status == SLOT_FREE) mlvl_bst[4] += (uint32_t)slots[i].size >> 10;
+
+    /* we need at least 2 slots */
+    if (valid_slot_count < 2)
+    {
+        return 0;
+    }
+
+    /* note: rec_trigger is implemented via pre_recording
+     * even if pre_record is turned off, we still reuse its state machine
+     * for the rec_trigger feature - with an empty pre-recording buffer
+     */
+    if (pre_record || rec_trigger)
+    {
+        /* how much should we pre-record? */
+        int max_frames = pre_record_calc_max_frames(valid_slot_count);
+        pre_record_num_frames = pre_record_calc_num_frames(valid_slot_count, max_frames);
+        printf("Pre-rec: %d frames (max %d)\n", pre_record_num_frames, max_frames);
+    }
+    return 1;
 }
 
 static REQUIRES(settings_sem)
@@ -1743,13 +1828,23 @@ int setup_buffers()
     int fullres_buf_size = raw_info.width * (raw_info.height + 2) * (crop_cm_norec ? 14 : BPP)/8;
 
     int pre_recording_settings = pre_record | (rec_trigger << 8);
+    const int want = buf1_want();   /* BUF1 */
 
     if (configured_max_frame_size == max_frame_size &&
         configured_fullres_buf_size == fullres_buf_size &&
         configured_pre_recording_settings == pre_recording_settings)
     {
         /* current configuration still valid, nothing to do */
-        return 2;
+        if (configured_buf1 == want) return 2;
+
+        /* BUF1: jine jen rozvrzeni slotu (parita klipu / paka) ⇒ fullres buffery beze zmeny, sloty znovu (jen v klidu / PREPARING, sloty nikdo nepouziva) */
+        if (!setup_slots(fullres_buf_size, want))
+        {
+            configured_max_frame_size = 0;   /* pristi volani postavi vse znovu */
+            return 0;
+        }
+        configured_buf1 = want;
+        return 1;
     }
 
     if (!shoot_mem_suite && !srm_mem_suite)
@@ -1803,44 +1898,12 @@ int setup_buffers()
     if (fullsize_buffers[0] != fullsize_buffers[1]) { mlvl_fs0 = (uint32_t)fullsize_buffers[0]; mlvl_fs0_sz = (uint32_t)fullres_buf_size; mlvl_fs0_gen++; }   /* lvfix FX187: jen skutecny 2. buffer */
 
     /* allocate frame slots from the two memory suites */
-    total_slot_count = 0;
-    valid_slot_count = 0;
-
-    int chunk_index = 0;
-    chunk_index = add_mem_suite(shoot_mem_suite, chunk_index, max_frame_size, fullres_buf_size);
-    printf("%d slots from shoot_malloc.\n", valid_slot_count);
-    chunk_index = add_mem_suite(srm_mem_suite, chunk_index, max_frame_size, fullres_buf_size);
-
-    if (0)
-    {
-        /* keeping SRM allocated will block the half-shutter
-         * and may show BUSY on the screen. */
-        /* assuming no other task will allocate during recording, 
-         * this intentional use-after-free should be fine */
-        srm_free_suite(srm_mem_suite);
-        srm_mem_suite = 0;
-    }
-
-    printf("Allocated %d slots.\n", valid_slot_count);
-
-    /* we need at least 2 slots */
-    if (valid_slot_count < 2)
+    if (!setup_slots(fullres_buf_size, want))   /* BUF1: puvodni kod presunut do setup_slots (beze zmeny poradi) */
     {
         return 0;
     }
 
-    /* note: rec_trigger is implemented via pre_recording
-     * even if pre_record is turned off, we still reuse its state machine
-     * for the rec_trigger feature - with an empty pre-recording buffer
-     */
-    if (pre_record || rec_trigger)
-    {
-        /* how much should we pre-record? */
-        int max_frames = pre_record_calc_max_frames(valid_slot_count);
-        pre_record_num_frames = pre_record_calc_num_frames(valid_slot_count, max_frames);
-        printf("Pre-rec: %d frames (max %d)\n", pre_record_num_frames, max_frames);
-    }
-
+    configured_buf1 = want;
     configured_max_frame_size = max_frame_size;
     configured_fullres_buf_size = fullres_buf_size;
     configured_pre_recording_settings = pre_recording_settings;
@@ -3134,6 +3197,7 @@ static void compress_task()
             if (!RAW_IS_IDLE && lossless_cbr_t && (int32_t)(lossless_cbr_t - tc0) > 0 && (int32_t)(mlvl_ttl[2] - lossless_cbr_t) >= 0) { const uint32_t d = mlvl_ttl[2] - lossless_cbr_t; mlvl_cpk[3]++; mlvl_cpk[4] += d; if (d > mlvl_cpk[5]) mlvl_cpk[5] = d; if (d > 1000u) mlvl_cpk[6]++; }   /* FS5: konec SW − HW */
             cprio_restore();   /* lvfix FX321: pojistka (chyba pred TTL_Start); FS5: ve Full ostrem bezny navrat */
             mlvl_tc_note(mlvl_ttl[2] - tc0, compressed_size);   /* FS7: T_c do konce komprese (pred cprio_restore — FS5 navrat priority pusti Evf a merilo by ho pricetlo, FX600 36,2 vs R5T 33,3 ms) */
+            if (!RAW_IS_IDLE && compressed_size > 0 && (uint32_t)compressed_size > mlvl_bst[21]) mlvl_bst[21] = (uint32_t)compressed_size;   /* BUF1: max. snimek klipu */
             lvfix_ttlm_post(mlvl_ttl[2], compressed_size);   /* lvfix FX446 */
 
             /* only report compression errors while recording
@@ -3767,6 +3831,9 @@ void raw_video_rec_task(uint32_t thread)
         give_semaphore(settings_sem);
 
         for (int q = 4; q < 16; q++) if (q != 10) mlvl_tc[q] = 0;   /* lvfix R0: statistika klipu */
+        buf1_clip++; mlvl_bst[2] = (uint32_t)buf1_clip;   /* BUF1: parita klipu (setup_buffers nize uz rozvrhne pro tento klip) */
+        for (int q = 16; q < 24; q++) mlvl_bst[q] = 0;
+        mlvl_bst[18] = 0xFFFFFFFFu;
         for (int q = 0; q < 16; q++) mlvl_a38[q] = 0;   /* lvfix FX232 R5-0 */
         mlv_rec_call_cbr(MLV_REC_EVENT_PREPARING, NULL);
         if (gd1_kill_now()) { idle_globaldraw_dis(); clrscr(); gd_early = 1; }   /* GD4: overlaye VYP od PREPARING */
@@ -4085,10 +4152,11 @@ void raw_video_rec_task(uint32_t thread)
 
             /* TBH, I don't care if these are part of the same group or not,
              * as long as pointers are ordered correctly */
-            if (slots[slot_index].ptr == slots[first_slot].ptr + group_size)
+            if (slots[slot_index].ptr == slots[first_slot].ptr + group_size && group_size + slots[slot_index].size <= BUF1_WMAX)
                 last_grouped = i;
             else
             {
+                if (slots[slot_index].ptr == slots[first_slot].ptr + group_size) mlvl_bst[23]++;   /* BUF1: souvisle, ale strop jednoho zapisu (driv hlidalo deleni skupin v add_mem_suite) */
                 gwhy = 13;
                 break;
             }
@@ -4100,7 +4168,8 @@ void raw_video_rec_task(uint32_t thread)
         int num_frames = MOD(last_grouped - w_head + 1, COUNT(writing_queue));
 
         int free_slots = count_free_slots();
-        
+        if ((uint32_t)free_slots < mlvl_bst[18]) mlvl_bst[18] = (uint32_t)free_slots;   /* BUF1 pasivne: min. volnych slotu za klip */
+
         /* if we are about to overflow, save a smaller number of frames, so they can be freed quicker */
         if (measured_write_speed_thread[thread])
         {
@@ -4164,6 +4233,7 @@ void raw_video_rec_task(uint32_t thread)
         int t0 = get_ms_clock();
         if (!last_write_timestamp) last_write_timestamp = t0;
         idle_time[thread] += t0 - last_write_timestamp;
+        if (group_size > BUF1_WMAX) mlvl_bst[22]++;   /* BUF1 kontrola: zapis nad strop CFDMA (musi 0) */
 
         /* save a group of frames and measure execution time */
         if (!write_frames(&f, ptr, group_size, num_frames - meta_slots, thread))
@@ -4173,6 +4243,7 @@ void raw_video_rec_task(uint32_t thread)
         
         last_write_timestamp = get_ms_clock();
         writing_time[thread] += last_write_timestamp - t0;
+        if (thread < 2 && (uint32_t)(last_write_timestamp - t0) > mlvl_bst[19 + thread]) mlvl_bst[19 + thread] = (uint32_t)(last_write_timestamp - t0);   /* BUF1 pasivne: max. zapis CF / SD ms */
         mlvl_wr[4 * thread] = (uint32_t)(written_total[thread] >> 10); mlvl_wr[4 * thread + 1] = (uint32_t)writing_time[thread]; mlvl_wr[4 * thread + 2] = (uint32_t)idle_time[thread]; mlvl_wr[4 * thread + 3]++;   /* lvfix FX304 */
         {   const int nv = num_frames - meta_slots, b = nv <= 1 ? 0 : nv >= 4 ? 3 : nv - 1;   /* lvfix FX307: rychlost podle velikosti zapisu */
             mlvl_wg[16 * thread + b]++; mlvl_wg[16 * thread + 4 + b] += (uint32_t)group_size >> 10; mlvl_wg[16 * thread + 8 + b] += (uint32_t)(last_write_timestamp - t0); }
@@ -4266,6 +4337,13 @@ abort_and_check_early_stop:
     {
         /* make sure the user doesn't rush to turn off the camera or something */
         gui_uilock(UILOCK_EVERYTHING);
+
+        {   /* BUF1 pasivne: stav bufferu pri konci REC (pred dozapisem fronty) = C pri buffer_full; jen cteni RAM */
+            uint32_t kb = 0;
+            for (int i = 0; i < total_slot_count; i++)
+                if (slots[i].status == SLOT_CAPTURING || slots[i].status == SLOT_FULL || slots[i].status == SLOT_WRITING) kb += (uint32_t)slots[i].size >> 10;
+            mlvl_bst[16] = (uint32_t)MOD(writing_queue_tail - writing_queue_head, COUNT(writing_queue)); mlvl_bst[17] = kb;
+        }
 
         /* done, this will stop the vsync CBR and the copying task */
         raw_recording_state = RAW_FINISHING;
@@ -5168,6 +5246,7 @@ static struct lvinfo_item info_items[] = {
 
 static unsigned int raw_rec_init()
 {
+    buf1_cfg();   /* BUF1: paka + hacks do KONFIG (lvdbg) */
     cam_eos_m = is_camera("EOSM", "2.0.2");
     cam_5d2   = is_camera("5D2",  "2.1.2");
     cam_50d   = is_camera("50D",  "1.0.9");
