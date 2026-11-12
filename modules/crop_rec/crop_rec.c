@@ -4395,7 +4395,7 @@ void crop_mood_bitset(int cfg) { if ((unsigned)cfg < 5u) { bitdepth_cfg = cfg; c
 int crop_mood_bitget(void) { return bitdepth_cfg; }
 void crop_mood_prevset(int fr)   /* T2v19 (weak, lvtest A_PREV): Preview 3.3K/3K/2.8K/2.5K jako menu Full / Half / Centre (cm_fr 3 / 2 / 4); sada od dalsiho restartu LV (cm_x5_pend) */
 {
-    if (fr != 2 && fr != 3 && fr != 4) return;
+    if (fr != 2 && fr != 3 && fr != 4 && fr != 5) return;   /* XT2: + 5 = Full half (FS4, jako menu) */
     if (cm_t2_fr0 < 0) cm_t2_fr0 = cm_fr;
     cm_fr = fr; cm_sync();
 }
@@ -5124,7 +5124,7 @@ int crop_mood_play(int mode)   /* PX2: | 0x100 = bez prekryvu (kresli volajici) 
 {
     int quiet = (mode & 0x100) != 0, prep = (mode & 0x200) != 0, query = (mode & 0x800) != 0, cfg = (mode & 0x1000) != 0, p169 = (mode & 0x2000) != 0, p11 = (mode >> 16) & 0xFF; mode &= 0xFF;   /* C169: 0x2000 = 3x3 s orezem 16:9 */   /* T2v9: 0x1000 = jako vyber v menu */
     if (!is_5D3 || mode < 0 || mode > 4) return -1;   /* CM53: 3 = 1x3 16:9; P5: 4 = 1x1 preset p11 (bity 16..23) */
-    if (mode == 4 && ((unsigned)p11 >= (unsigned)CM_P11_N || !cm_p11t[p11].x5w)) return -1;
+    if (mode == 4 && ((unsigned)p11 >= (unsigned)CM_P11_N || (!cm_p11t[p11].x5w && !cfg))) return -1;   /* XT2: X0 (x5w 0, nahled jen Centre) jen jako vyber v menu (T2 0x1000), prehravac ne */
     if (query) {   /* PX5: zmeni navrat k puvodnimu rezimu bezici LV? (bez zasahu do globalu — lvfix je cte 20×/s) */
         if (!cm_play_ovr || !lv || RECORDING || !is_movie_mode()) return 0;
         const int op = (unsigned)cm_p11 < (unsigned)CM_P11_N ? cm_p11 : 0;   /* P5: PUVODNI preset (CM_P11 = prepis) */
