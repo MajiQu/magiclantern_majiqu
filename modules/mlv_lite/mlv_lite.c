@@ -3488,12 +3488,26 @@ static ml_cbr_action h264_proxy_snd_rec_cbr (const char *event, void *data)
     return ML_CBR_CONTINUE;
 }
 
+/* GUID klipu: dolní slovo z mlv_generate_guid, horní = kontrolní slovo dolního (xorshift32) */
+static uint64_t mlvl_file_guid(void)
+{
+    uint32_t lo = (uint32_t) mlv_generate_guid();
+    uint32_t s = lo ^ 0x26092026;
+    for (int i = 0; i < 4; i++)
+    {
+        s ^= s << 13;
+        s ^= s >> 17;
+        s ^= s << 5;
+    }
+    return ((uint64_t) s << 32) | lo;
+}
+
 static REQUIRES(RawRecTask)
 void init_mlv_chunk_headers(struct raw_info * raw_info)
 {
     mlv_start_timestamp = mlv_set_timestamp(NULL, 0);
 
-    uint64_t file_guid = mlv_generate_guid();
+    uint64_t file_guid = mlvl_file_guid();
 
     for (int thread = 0; thread < MAX_WRITER_THREADS; ++thread)
     {
