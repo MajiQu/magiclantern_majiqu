@@ -267,6 +267,7 @@ static const x5h_t x5h_tab[] = {
     { 1637, 2560, 1440,  20,  31,  60,  31, 1280,  743, 320, 168 },   /* 2.5K 16:9 Half (W 1280, V x1.94, konec +3497600) */
     { 1637, 2560, 1072,  20,  31,  29,  15, 1280,  688, 320, 196 },   /* 2.5K 2.39 Half (W 1280, V x1.93, konec +3393920) */
     { 1637, 2560, 1090,  20,  31,  60,  31, 1280,  700, 320, 190 },   /* 2.5K 2.35 Half (W 1280, V x1.94, konec +3416960) */
+    { 1803, 3520, 1600,   4,  11,  73,  41, 1280,  569, 320, 255 },   /* C220 3.5K 2.20 Full (W 1280, V x1.78, konec +3163520) — memory research_2026_11_12_35k_169/skripty/x5hc_220_emu.py [E 3/3 OK, 2.39/2.35 = tabulka]; na konci tabulky (kit) */
 };
 static inline uint32_t x5h_endxy(const x5h_t *xh, uint32_t x, uint32_t y) { return (y + (uint32_t)xh->H - 1u) * 3840u + 2u * (x + xh->W); }   /* konec EDMAC0 − buffer [E] */
 #define X5H_N ((int)(sizeof(x5h_tab) / sizeof(x5h_tab[0])))
