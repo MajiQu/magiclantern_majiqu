@@ -3650,7 +3650,7 @@ typedef struct { const char * name; int ai; const char * as; int h; int x5w; int
 /* FX191 (user 16.10.: „ostatni mody do Crop mood, rovnou rozliseni, cropy“): 3.3K a 3K = cteni 3.3K x5 (crop_rec 33K), zaznam = vycentrovany orez mlv_lite (sirka + pomer);
  * 2K = totez cteni + sada 1641 (plny nahled 1:1, kazdy radek); 3.5K = CENTER_Z x5 (nahled zatim nativni stred). Vyska = calc_res_y mlv_lite (sirka·den/num + 1, suda). */
 static const cm_p11_t cm_p11t[] = {   /* FX192: poradi = CHOICES polozky Preset 1x1 (index = ulozeny cm_p11; 0 = 3.3K 16:9 beze zmeny) */
-    { "3.3K 16:9", 10, "16:9", 1836, 1635, 3264, 11, "5796", 3, "full frame (Preview: Full / Half / Centre)" },
+    { "3.3K 16:9", 10, "16:9", 1836, 1635, 3264, 11, "5796", 3, "full frame (Preview: Full / Full half / Half / Centre)" },   /* UI1 (UK14): + Full half (FS4); help 98 B < MENU_MAX_HELP_LEN */
     { "3.3K 2.39", 5, "2.39:1", 1366, 1635, 3264, 11, "5796", 3, "exact 2.39 framing (Preview: Full / Half / Centre)" },
     { "3.3K 2.35", 6, "2.35:1", 1388, 1635, 3264, 11, "5796", 3, "exact 2.35 framing (Preview: Full / Half / Centre)" },
     { "3.5K 2.39", 5, "2.39:1", 1472, 1795, 3520, 9, "3520", 5, "exact 2.39 framing (Preview: Full / Centre)" },   /* CZ1/CZ3: sada 1795 / 1799 podle Preview (cm_35p) */
@@ -4285,15 +4285,16 @@ static MENU_UPDATE_FUNC(cm_fr_update)
         entry->max = fs ? 3 : 2; entry->choices = fs ? cm_prv4 : cm_prv3; cm_pick2(entry, info, &cm_ui_prv);
         MENU_SET_VALUE("%s", fs ? cm_prv4[cm_ui_prv] : cm_prv3[cm_ui_prv]);
         const int hi = !fs ? cm_ui_prv : cm_ui_prv == 0 ? 3 : cm_ui_prv == 1 ? 0 : cm_ui_prv - 1;   /* 0 Full (K9 / jiny preset), 1 Half, 2 Centre, 3 Full ostry 3.3K 16:9 */
-        MENU_SET_HELP("%s", hi == 3 ? "Full: whole frame with full detail - while recording the preview skips some frames."
-                          : (fs && hi == 0) ? "Full half: whole frame at half vertical detail - smoothest preview while recording."
+        MENU_SET_HELP("%s", hi == 3 ? "Full: whole frame with full detail (sharp) - smooth while recording."   /* UI1 (UK14): od FS6/FS7 bez vynechanych snimku [M FX601] */
+                          : (fs && hi == 0) ? "Full half: whole frame at half vertical detail (softer, lighter) - smooth while recording."
                           : hi == 2 ? "Centre: centre 1:1 (focus check), live while recording - longest clips in 3.3K 16:9."
                           : hi == 1 ? "Half: frame centre, full detail (sharp focus) - preview stays on while recording."   /* HL1: i 3.3K 16:9 */
                                     : "Full: whole frame - preview stays on while recording.");
         if (hi == 1 && &lvfix_ext && lvfix_ext && !cm_x5h()) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: Half shows the Centre preview on the monitor.");   /* HXH1: Half je v x5h_tab (X5HC 1280) ⇒ Centre jen na neoverenem vystupu (AV, ne HDMI 1080) */
         if (hi == 3 && &lvfix_ext && lvfix_ext) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: Full records with the Full half preview.");   /* FS4: na HDMI K9 (cm_fs_lcd) */
     }
-    if (cm_mode != 3 || !CM_P11.x5w) { MENU_SET_ENABLED(0); MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Only for Crop mood 1x1 (3.3K / 3K presets)."); return; }
+    if (cm_mode != 3) { MENU_SET_ENABLED(0); MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Only for Crop mood 1x1."); return; }
+    if (!CM_P11.x5w) { MENU_SET_VALUE("Centre"); MENU_SET_HELP("Centre: centre 1:1 (focus check)."); MENU_SET_ENABLED(0); MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "This resolution has the Centre preview only."); return; }   /* UI1 (UK14): 4K / UHD / 3K 1.60 (x5w 0, X0) — driv „3.3K / 3K presets“ a hodnota Full */
     MENU_SET_ENABLED(1);
     if (cm_x5_pend()) MENU_SET_RINFO("on LV restart");
 }
@@ -4549,7 +4550,7 @@ static struct menu_entry cm_menu[] =
         .children =  (struct menu_entry[]) {
             { .name = "Resolution",   .priv = &cm_ui_res, .max = 0, .select = cm_resl_select, .update = cm_resl_update, .icon_type = IT_DICE, .choices = cm_rch,   /* FX200 */
               .help = "Recorded width (K = width: 2.8K = 2880 px). The aspect ratio below crops the height.",
-              .help2 = "1x1: 3.3K readout with smaller record crops (3.5K own readout). 1x3: 5.7K / 4.1K readouts." },
+              .help2 = "1x1: 3.3K readout + smaller crops; 3.5K, 4K, UHD, 3K 1.60 own readouts. 1x3: 5.7K / 4.1K." },   /* UI1 (UK14): + X0 cteni */
             { .name = "Aspect ratio", .priv = &cm_ui_ar,  .max = 0, .select = cm_ar_select, .update = cm_ar_update, .icon_type = IT_DICE, .choices = cm_ach,   /* FX200 */
               .help = "Aspect ratios available for this resolution.",
               .help2 = "1x1: width stays, height is cropped (2.8K 2.39 = 2880x1206). 1x3: height is fixed by the sensor." },
