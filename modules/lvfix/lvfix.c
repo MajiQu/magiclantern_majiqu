@@ -528,6 +528,9 @@ static void hz_ev(uint32_t code, uint32_t arg)   /* z haku i z uloh: jen RAM, kr
     lvfix_hz[HZ_EV + 2u * i] = t; lvfix_hz[HZ_EV + 2u * i + 1u] = (code << 16) | (arg & 0xFFFFu); lvfix_hz[HZ_EVN]++;
     sei(o);
 }
+void lvfix_hz_note(uint32_t code, uint32_t arg) { hz_ev(code, arg); }   /* PACE1: udalosti bounce z crop_rec (jen s kitem) */
+volatile uint32_t lvfix_x5_done = 0;   /* PACE1: dokonceny init x5 = SSD po SSLT x5 (x5_ssd_hook); cte crop_rec (tempo bounce), produkt — jen inkrement */
+static volatile uint32_t x5_sslt_pend = 0;
 volatile uint32_t lvfix_te2rec = 0;   /* FX193: zrcadlo x5t_rec pro crop_rec (ceka pred initem x5 jako lvfix_te2w) */
 static inline uint32_t x5_out_eff(void)   /* FX193: vyska vystupu LCD pro okno histogramu / pruhy; behem cekani na restart LV (volba v menu) mensi z bezici a nove — okno nesmi presahnout vystup (B1525 zasek LCD) */
 {
@@ -1426,6 +1429,7 @@ static void x5_sslt(uint32_t *regs, uint32_t *stack)
     if (regs[0] != 0xFF9600BCu) return;   /* x5 deskriptor S (x10 = 0xFF961DFC nesahat) */
     uint32_t w = x5_act();
     hz_ev(HZE_SSLT, w ? 1u : 0u);   /* HZ1 K3: init x5 (SSLT) — kratke x5 sezeni pri zoom bounce? */
+    x5_sslt_pend = 1u;   /* PACE1: init x5 zacal (deskriptor S x5); dokonceni = nasledujici SSD */
     x5_iw = (w && regs[2] == 0xFF960060u) ? w : 0u;
     if (!w || regs[2] != 0xFF960060u) { if (w) x5_sl_ign++; return; }
     for (int k = 0; k < (int)(0x11Cu / 4u); k++) x5_S[k] = MEM(regs[0] + 4u * (uint32_t)k);

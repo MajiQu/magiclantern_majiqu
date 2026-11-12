@@ -483,6 +483,8 @@ static uint32_t tev_d(const uint32_t *d, int i) { return &lvfix_tev[0] ? lvfix_t
 /* HZ1 (FX609): sonda zamrzleho LCD po Half→Half z lvfix (lvfix_api.h HZ_*; jen s debug kitem) — snimek pri startu kroku (udalosti prepnuti) a okna LV
  * (rozdily za okno). Loguje se v casti „Half ping-pong“ a v kazde jine casti jen u okna se stojicim LCD (log brany 128 kB). */
 extern volatile uint32_t __attribute__((weak)) lvfix_hz[HZ_N];
+extern volatile uint32_t __attribute__((weak)) crop_bz_stat[6];
+extern volatile int __attribute__((weak)) crop_bz_pace;   /* PACE1 crop_rec: paka tempa bounce */   /* PACE1 crop_rec: bounce, strop x5, strop x1, max ms x5, max ms x1, tempo */
 static uint32_t hzS[HZ_N], hzW[HZ_N], hz_tS = 0, hz_alW = 0;
 static uint32_t hz_alloc(void) { const uint32_t S = *(volatile uint32_t *)0x25E50u; return (S >= 0x1000u && S < 0x40000000u && !(S & 3u)) ? *(volatile uint32_t *)(S + 0xCCu) : 0u; }   /* MEMNAVI alloc (jako lvfix a1a_alloc) */
 static void hz_snap(uint32_t *d) { for (int i = 0; i < HZ_N; i++) d[i] = &lvfix_hz[0] ? lvfix_hz[i] : 0u; }
@@ -498,13 +500,15 @@ static void hz_log(uint32_t len_ms)
     n += snprintf(b + n, sizeof(b) - n, " | GR/s 0xD %d (vse %d) | cerny x5 %d x1 %d | vypln posl %d us\n", (int)((lvfix_hz[HZ_GR + 13] - hzW[HZ_GR + 13]) * 1000u / len_ms),
                   (int)(gr * 1000u / len_ms), (int)(lvfix_hz[HZ_BLK5] - hzW[HZ_BLK5]), (int)(lvfix_hz[HZ_BLK1] - hzW[HZ_BLK1]), (int)lvfix_hz[HZ_FILL_US]);
     t0_log("%s", b);
-    static const char *const nm[] = { "?", "DS", "LV", "KILL", "FILL0", "FILL1ms", "SSLT", "SSD", "BLK1" };
+    static const char *const nm[] = { "?", "DS", "LV", "KILL", "FILL0", "FILL1ms", "SSLT", "SSD", "BLK1", "BZ5ack", "BZ5done", "BZ1ack", "BZ1done", "BZLds" };   /* PACE1: + bounce crop_rec (done arg = ms, 8xxx = strop) */
     const uint32_t e1 = lvfix_hz[HZ_EVN], e0 = (e1 - hzS[HZ_EVN] > HZ_EVK) ? e1 - HZ_EVK : hzS[HZ_EVN];
     n = snprintf(b, sizeof(b), "   HZ1 udalosti od startu kroku (%d%s):", (int)(e1 - hzS[HZ_EVN]), e1 - hzS[HZ_EVN] > HZ_EVK ? ", jen poslednich 16" : "");
     for (uint32_t k = e0; k < e1 && n < (int)sizeof(b) - 24; k++) {
         const uint32_t i = k % HZ_EVK, t = lvfix_hz[HZ_EV + 2u * i], ca = lvfix_hz[HZ_EV + 2u * i + 1u], c = ca >> 16;
-        n += snprintf(b + n, sizeof(b) - n, " +%d %s %x", (int)(t - hz_tS), c < 9u ? nm[c] : "?", (unsigned)(ca & 0xFFFFu)); }
+        n += snprintf(b + n, sizeof(b) - n, " +%d %s %x", (int)(t - hz_tS), c < 14u ? nm[c] : "?", (unsigned)(ca & 0xFFFFu)); }
     t0_log("%s\n", b);
+    if (&crop_bz_stat[0]) t0_log("   PACE1 bounce crop_rec (od zapnuti): %d, strop x5 %d, strop x1 %d, max ms x5 %d x1 %d, tempo %d\n", (int)crop_bz_stat[0], (int)crop_bz_stat[1],
+                                 (int)crop_bz_stat[2], (int)crop_bz_stat[3], (int)crop_bz_stat[4], (int)crop_bz_stat[5]);
 }
 /* zivost LCD: otisk 192 bodu (16×12) ZOBRAZOVANEHO bufferu 720×480 UYVY po 100 ms; tabulka 4 adres (Canon toci az 4 buffery displeje [M FX27]) —
  * zmena = jiny otisk na TEZE adrese nebo nova adresa (feedback_liveness_jen_ze_stejneho_bufferu); stoji = zadna zmena LCDF_MS (pred fotakem video).
@@ -1008,6 +1012,8 @@ static void t0_tick(uint32_t now)
                SC[sc].tag, LVTEST_BUILD, T->ver, bd_user >= 0 && bd_user < 5 ? bd_nm[bd_user] : "-", sc == 2 ? T2P[t2_run].name : "-", t0_rounds, SC[sc].n, (unsigned)shamem_read(0xC0F06804u), scan_n, (int)SEG_MS, (int)REC_MS,
                hdmi_code >= 5 ? "HDMI" : "LCD", hdmi_code, get_yuv422_vram() ? get_yuv422_vram()->width : -1, get_yuv422_vram() ? get_yuv422_vram()->height : -1,
                GetFreeMemForMalloc(), GetFreeMemForAllocateMemory(), am_max());
+        if (sc == 2) t0_log("   PACE1 tempo zoom bounce crop_rec: %d (1 = tempo, 0 = puvodni, -1 = crop_rec bez paky) | HZ1 sonda lvfix: %s\n",
+                            &crop_bz_pace ? crop_bz_pace : -1, &lvfix_hz[0] ? "ano (data jen s debug kitem)" : "NE");   /* pravidlo 13 */
         static char cfgp[96]; snprintf(cfgp, sizeof(cfgp), "%smlv_lite.cfg", get_config_dir());   /* T2g: config AKTIVNIHO presetu (FX328 [M]: ML/SETTINGS/ = vyp, preset 5.7K2.46 = spanning ZAP) */
         {   static char cb[1024]; cfg_span = 0; FILE *f = FIO_OpenFile(cfgp, O_RDONLY | O_SYNC);   /* T2f: spanning z configu (SD se nesaha) */
             if (f) { int n = FIO_ReadFile(f, cb, sizeof(cb) - 1); FIO_CloseFile(f); if (n > 0) { cb[n] = 0; for (int i = 0; i + 22 < n; i++) if (!memcmp(cb + i, "raw.card_spanning = 1", 21)) cfg_span = 1; } } else cfg_span = -1; }
@@ -1275,8 +1281,8 @@ static void t0_tick(uint32_t now)
                nfz, nlv, (int)(ep1 - ep0), still ? "STOJI" : "bezi", (int)ms_dchg, (unsigned)snap_va[1], (unsigned)snap_va[2], (unsigned)snap_da[1], (unsigned)snap_da[2],
                &crop_h1_cur ? crop_h1_cur : -1, (int)shamem_read(0xC0F07050u), &crop_13_h1n ? crop_13_h1n : -1, bad ? "CHYBA: " : "OK", r);
         if (t2_run != T2P_HZ || bad)   /* HZ1: v ping-pongu (100 kroku, 2 presety) jen pri chybe */
-        t0_log("   LCD podpis (EEKO, INFO): 11590 %x 112C8 %x 11308 %x\n", (unsigned)shamem_read(0xC0F11590u), (unsigned)shamem_read(0xC0F112C8u), (unsigned)shamem_read(0xC0F11308u));
-        if (sc == 2 && (t2_run == T2P_HZ || (bad & (F_LCDSTILL | F_LCDFRZ)))) hz_log(now - ms_t0);   /* HZ1: sonda za okno (brana jen u stojiciho LCD) */   /* T2v17 (R1): nativ 720x480 027F03BF/00550304/00550304, 1x3 16:9 08D9054F/001C0911/00550311; zastaraly te2 = 112C8 z druheho rezimu */
+        t0_log("   LCD podpis (EEKO, INFO): 11590 %x 112C8 %x 11308 %x\n", (unsigned)shamem_read(0xC0F11590u), (unsigned)shamem_read(0xC0F112C8u), (unsigned)shamem_read(0xC0F11308u));   /* T2v17 (R1): nativ 720x480 027F03BF/00550304/00550304, 1x3 16:9 08D9054F/001C0911/00550311; zastaraly te2 = 112C8 z druheho rezimu */
+        if (sc == 2 && (t2_run == T2P_HZ || (bad & (F_LCDSTILL | F_LCDFRZ)))) hz_log(now - ms_t0);   /* HZ1: sonda za okno (brana jen u stojiciho LCD) */
         step_bad |= bad; snap_have[1] = snap_have[2] = 0;
         act_next(now); return; }
     case ST_FIN:   /* T2v16: vysledek posledniho zaseku lvfix chodi ~8 s po bounce ⇒ max 12 s pockat, pak verdikt */
