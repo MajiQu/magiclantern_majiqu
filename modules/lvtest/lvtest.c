@@ -537,7 +537,15 @@ static void hz_log(uint32_t len_ms)
                                  &crop_bz2_stat[0] ? (int)crop_bz2_stat[0] : -1, &crop_bz2_stat[0] ? (int)crop_bz2_stat[1] : -1, &crop_bz2_stat[0] ? (int)crop_bz2_stat[2] : -1, &crop_bz2_stat[0] ? (int)crop_bz2_stat[3] : -1);
 }
 /* HZ2 (FX612): hlidani startu Evf po prepnuti. stav30 = ctx+0x30 evfVdInterrupt (4 = bezi; zamrz [M FX611 3/3] = 2 „3rd Frame“). Paka = runtime .data. */
-static volatile int __attribute__((used, section(".data"))) hz2_unstick = 1;
+static volatile int __attribute__((used, section(".data"))) hz2_unstick = 2;   /* 0 bez paky, 1 lv_enable_disp (GC+0x28; [M FX612–FX617] ozivi jen LCD), 2 aewb_setwaitflag 0 (FX618) */
+/* WF1 (FX618): [M FX617 2/2] zamrz = BadFrame 1, AEWB st 7, DSTOCK+0x80 0x10, AEWB+0x50 1, ColorController +0x10/+0x14 1 a rezim CC 30003 != DSTOCK 10001 —
+ * AEWB ceka v CLR_CTRL_CheckRshdMode FF246BD0 na ColorController. Eventproc Canonu aewb_setwaitflag FF245980 pise MEM(0x2934C); pri 0 vraci FF246BD0 hned 1 [K]. */
+static void hz2_lever(int on)
+{
+    if (hz2_unstick == 2) call("aewb_setwaitflag", on ? 0 : 1);
+    else call(on ? "lv_enable_disp" : "lv_disable_disp");
+}
+static const char *hz2_lever_nm(void) { return hz2_unstick == 2 ? "aewb_setwaitflag 0 (MEM(0x2934C) := 0)" : "lv_enable_disp (GC+0x28 := 1)"; }
 /* PACE2 (FX615): cast „Half switch fast“ si sama armuje crop_bz_pace = hz2_pace (2 = tempo podle startu Evf; 0 = puvodni bounce) a po konci / preruseni vraci puvodni hodnotu */
 static volatile int __attribute__((used, section(".data"))) hz2_pace = 0;   /* FX616: 0 — PACE2 [M FX615] VYVRACEN: zamrz v kroku 11 uz pri 1. vstupu do x5 po dokoncenem startu x1 (zadny prekryv pozadavku) */
 static int hz2_pace_old = -99;
@@ -796,7 +804,7 @@ static void t0_final(uint32_t now)
     tlog_fin = 1;   /* T2v21: verdikt smi do rezervy TLOG_FIN */
     if (sc == 2 && t2_run == T2P_HZ2) { t0_log("   PACE2 za beh: crop_bz_pace %d | cekani %d, strop dokonceni %d, start nezacal %d, max %d ms\n", &crop_bz_pace ? crop_bz_pace : -1,
         &crop_bz2_stat[0] ? (int)crop_bz2_stat[0] : -1, &crop_bz2_stat[0] ? (int)crop_bz2_stat[1] : -1, &crop_bz2_stat[0] ? (int)crop_bz2_stat[2] : -1, &crop_bz2_stat[0] ? (int)crop_bz2_stat[3] : -1); hz2_pace_back(); }
-    if (sc == 2 && t2_run == T2P_HZ2) t0_log("=== HZ2 VERDIKT: prepnuti hodnoceno %d, ZAMRZU %d, paka lv_enable_disp zabrala %d / bez ucinku %d (hz2_unstick %d), prepnuti vynechano (cekalo na REC) %d, kroku zkraceno po hz2_max %d: %d | paka ozivila LCD %d ===\n", hz2_n, hz2_frz, hz2_fix, hz2_nofix, (int)hz2_unstick, hz2_skip, (int)hz2_max, hz2_cut, hz2_lcd);
+    if (sc == 2 && t2_run == T2P_HZ2) t0_log("=== HZ2 VERDIKT: prepnuti hodnoceno %d, ZAMRZU %d, paka zabrala uplne %d / ne uplne %d (hz2_unstick %d), prepnuti vynechano (cekalo na REC) %d, kroku zkraceno po hz2_max %d: %d | paka ozivila LCD %d ===\n", hz2_n, hz2_frz, hz2_fix, hz2_nofix, (int)hz2_unstick, hz2_skip, (int)hz2_max, hz2_cut, hz2_lcd);
     t0_log("=== %s VYSLEDEK: OK %d, CHYBA %d, VYNECHANO %d (z %d kroku), s varovanim %d ⇒ %s%s ===\n", SC[sc].tag, n_ok, n_fail, n_skip, t0_rounds * SC[sc].n, n_warn,
            n_fail ? (sc == 2 && !t2_run ? "NESTABILNI" : "CHYBY") : "VSE OK", sc == 2 && t2_run ? " (cast T2, ne STABLE brana)" : "");   /* XT1: t2_run (= t2_part mimo All; v 1. fazi All = T2P_EXT) */
     const char *v = "-", *vo = "";
@@ -1096,7 +1104,7 @@ static void t0_tick(uint32_t now)
                hdmi_code >= 5 ? "HDMI" : "LCD", hdmi_code, get_yuv422_vram() ? get_yuv422_vram()->width : -1, get_yuv422_vram() ? get_yuv422_vram()->height : -1,
                GetFreeMemForMalloc(), GetFreeMemForAllocateMemory(), am_max());
         if (sc == 2 && t2_run == T2P_HZ2) hz2_pace_arm();   /* PACE2: pred hlavickou, at je v ni efektivni hodnota (pravidlo 13) */
-        if (sc == 2) t0_log("   tempo zoom bounce crop_rec (crop_bz_pace): %d (2 = PACE2 podle startu Evf, 1 = PACE1, 0 = puvodni, -1 = crop_rec bez paky) | HZ1 sonda lvfix: %s | EVF2 stav30 + GC + AEWB1 BadFrame v HZ1 (fx617) | paka hz2_unstick %d (jen cast Half switch fast, az PO pasivnim snimku zamrzu)\n",
+        if (sc == 2) t0_log("   tempo zoom bounce crop_rec (crop_bz_pace): %d (2 = PACE2 podle startu Evf, 1 = PACE1, 0 = puvodni, -1 = crop_rec bez paky) | HZ1 sonda lvfix: %s | EVF2 stav30 + GC + AEWB1 BadFrame v HZ1 (fx617) | paka hz2_unstick %d (2 = aewb_setwaitflag 0, 1 = lv_enable_disp; jen cast Half switch fast, az PO pasivnim snimku zamrzu)\n",
                             &crop_bz_pace ? crop_bz_pace : -1, &lvfix_hz[0] ? "ano (data jen s debug kitem)" : "NE", (int)hz2_unstick);   /* pravidlo 13 */
         static char cfgp[96]; snprintf(cfgp, sizeof(cfgp), "%smlv_lite.cfg", get_config_dir());   /* T2g: config AKTIVNIHO presetu (FX328 [M]: ML/SETTINGS/ = vyp, preset 5.7K2.46 = spanning ZAP) */
         {   static char cb[1024]; cfg_span = 0; FILE *f = FIO_OpenFile(cfgp, O_RDONLY | O_SYNC);   /* T2f: spanning z configu (SD se nesaha) */
@@ -1394,8 +1402,8 @@ static void t0_tick(uint32_t now)
             hz2_dump("pasivne"); hz_log(now - st_t);
             snap_take(1); snap_write_lv(1, "L"); ag_nsnap++; snap_have[1] = 0;
             if (!hz2_unstick) { hz2_stuck = 1; act_next(now); return; }
-            call("lv_enable_disp");   /* Canon eventproc FF17F360: GC+0x28 = 1 (jen RAM) ⇒ r8 != 0 v evfVdInterrupt „3rd Frame“ ⇒ LastRamClear ⇒ stav 3 ⇒ 4 */
-            t0_log("   HZ2 PAKA: lv_enable_disp (GC+0x28 := 1), mereni 3 s\n");
+            hz2_lever(1);   /* Canon eventproc, jen zapis RAM priznaku */
+            t0_log("   HZ2 PAKA: %s, mereni 3 s\n", hz2_lever_nm());
             hw_ph = 1; hw_pt = now; hw_dchg = 0; hz_snap(hzW); hz_alW = hz_alloc(); lw_reset(now); return; }
         if (hw_ph == 1) {   /* HZ3 (FX612 [M] krok 162: paka dala stav30 4, GC +2C 0 / +34 3 / +38 1, LCD prepina a ukazuje vyrez x5, ALE alloc zustal 24/s): cele okno 3 s, 3 verdikty zvlast */
             if (now - hw_pt < 3000u) return;
@@ -1406,7 +1414,7 @@ static void t0_tick(uint32_t now)
                    lcd ? "ZIJE" : "nezije / nehodnoceno", (int)lw_max, (int)lw_dark, (int)lw_evms, (int)hw_dchg, (int)hw_rate, hw_rate >= 100u ? "OK" : "NIZKY",
                    good && lcd ? "PAKA ZABRALA UPLNE" : lcd ? "PAKA OZIVILA JEN LCD" : s4 ? "PAKA POSUNULA JEN STAV" : "PAKA BEZ UCINKU", hz2_fix, hz2_lcd, hz2_nofix);
             hz2_dump("s pakou"); hz_log(now - hw_pt);
-            call("lv_disable_disp");   /* navrat: GC+0x28 := 0 (FF17F374) */
+            hz2_lever(0);   /* navrat priznaku */
             hw_ph = 2; hw_pt = now; hw_dchg = 0; hz_snap(hzW); hz_alW = hz_alloc(); lw_reset(now); return; }
         if (now - hw_pt < 3000u) return;   /* faze 2: 3 s po vraceni paky */
         hz2_dump("paka zpet (+3 s)"); hz_log(now - hw_pt);
