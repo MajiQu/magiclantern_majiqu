@@ -909,6 +909,17 @@ static uint32_t evf_ctx_find(void)
     return m == 1u ? r : 0u;
 }
 #define EVF_CTX evf_ctx
+/* PACE2 (FX615, memory project_FX611_zamrz_stav30_2_3rdFrame_2026_11_13): „start Evf dokoncen“ podle Canonu [K ROM + M FX612/FX614 210/210 zivych]:
+ * ctx+0x30 == 4 (evfVdInterrupt za „4th Frame“) a LvGraphicController (MEM(0x263A4)) +0x2C == 0, +0x38 != 0 (1. snimek noveho rezimu zobrazen).
+ * Jen cteni RAM (zadny zapis, zadne MMIO); vola crop_rec z polling ulohy mezi pozadavky zoomu. 1 = dokoncen, 0 = start bezi, -1 = nelze urcit. */
+int lvfix_evf_started(void)
+{
+    const uint32_t c = evf_ctx_find();
+    if (c < 0x1000u || c >= 0x1FFFFF00u) return -1;
+    const uint32_t g = MEM(0x263A4u);
+    if (g < 0x1000u || g >= 0x1FFFFF00u || (g & 3u) || MEM(g) != MEM(0xFF805208u)) return -1;
+    return (MEM(c + 0x30u) == 4u && MEM(g + 0x2Cu) == 0u && MEM(g + 0x38u) != 0u) ? 1 : 0;
+}
 static inline uint32_t evf_ctx_ok(void) { return evf_ctx != 0u; }
 /* EVF1 (FX611, memory project_FX610_pingpong_PACE1_vyvraceno_evf_skip_2026_11_13): zamrzly LCD po Half→Half [M FX608–FX610 6/151] ma AllocateWrite PRESNE bez sad
  * 7–0xB, 0xF, 0x10 (bezi jen 0xD) = vetev FF16C240 evfReadOutDone (ctx+0x3C | r7&1 ⇒ preskok prideleni sad; research_2026_10_12_zamrz_pyramidy/R1) — hypoteza K4.
