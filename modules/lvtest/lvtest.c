@@ -536,7 +536,8 @@ static void hz_log(uint32_t len_ms)
 /* HZ2 (FX612): hlidani startu Evf po prepnuti. stav30 = ctx+0x30 evfVdInterrupt (4 = bezi; zamrz [M FX611 3/3] = 2 „3rd Frame“). Paka = runtime .data. */
 static volatile int __attribute__((used, section(".data"))) hz2_unstick = 1;
 static uint32_t hw_al0 = 0, hw_al_t = 0, hw_rate = 0, hw_kn = 0, hw_ph = 0, hw_pt = 0, hw_okt = 0, hw_dchg = 0, hw_dlast = 0;
-static int hz2_n = 0, hz2_frz = 0, hz2_fix = 0, hz2_nofix = 0, hz2_skip = 0, hz2_stuck = 0;
+static int hz2_n = 0, hz2_frz = 0, hz2_fix = 0, hz2_nofix = 0, hz2_skip = 0, hz2_stuck = 0, hz2_cut = 0;
+static volatile int __attribute__((used, section(".data"))) hz2_max = 3;   /* OSD2: tolik zamrzu staci ⇒ zbytek prepnuti a REC vynechat, vratit rezim (0 = bez zkraceni) */
 static int step_has(int act) { for (int k = 0; k < 4 && SC[sc].st[step_i].act[k].a != A_END; k++) if (SC[sc].st[step_i].act[k].a == act) return 1; return 0; }
 static uint32_t hz_s30(void) { return &lvfix_hz[0] ? ((lvfix_hz[HZ_K1L] >> 12) & 0xFu) : 0xFu; }
 static void hz2_dump(const char *tag)
@@ -762,7 +763,7 @@ static void t0_final(uint32_t now)
 {
     const int pend = lad_pending();
     tlog_fin = 1;   /* T2v21: verdikt smi do rezervy TLOG_FIN */
-    if (sc == 2 && t2_run == T2P_HZ2) t0_log("=== HZ2 VERDIKT: prepnuti hodnoceno %d, ZAMRZU %d, paka lv_enable_disp zabrala %d / bez ucinku %d (hz2_unstick %d), prepnuti vynechano (cekalo na REC) %d ===\n", hz2_n, hz2_frz, hz2_fix, hz2_nofix, (int)hz2_unstick, hz2_skip);
+    if (sc == 2 && t2_run == T2P_HZ2) t0_log("=== HZ2 VERDIKT: prepnuti hodnoceno %d, ZAMRZU %d, paka lv_enable_disp zabrala %d / bez ucinku %d (hz2_unstick %d), prepnuti vynechano (cekalo na REC) %d, kroku zkraceno po hz2_max %d: %d ===\n", hz2_n, hz2_frz, hz2_fix, hz2_nofix, (int)hz2_unstick, hz2_skip, (int)hz2_max, hz2_cut);
     t0_log("=== %s VYSLEDEK: OK %d, CHYBA %d, VYNECHANO %d (z %d kroku), s varovanim %d ⇒ %s%s ===\n", SC[sc].tag, n_ok, n_fail, n_skip, t0_rounds * SC[sc].n, n_warn,
            n_fail ? (sc == 2 && !t2_run ? "NESTABILNI" : "CHYBY") : "VSE OK", sc == 2 && t2_run ? " (cast T2, ne STABLE brana)" : "");   /* XT1: t2_run (= t2_part mimo All; v 1. fazi All = T2P_EXT) */
     const char *v = "-", *vo = "";
@@ -988,7 +989,9 @@ static void osd_draw(uint32_t now)   /* T2v11 */
         else if (rec_no < rec_tot) snprintf(rs, sizeof(rs), "next REC %d/%d", rec_no + 1, rec_tot);
         else snprintf(rs, sizeof(rs), "REC %d/%d done", rec_no, rec_tot);
         const char *ph = (sc == 2 && t2_chain) ? " All 1/2" : (sc == 2 && !t2_run && ch_ok >= 0) ? " All 2/2" : "";   /* OSD1 (user 12.11.: „proc stable jen 30 kroku“) — faze behu All */
-        snprintf(l1, sizeof(l1), "%s%s step %d/%d  %s  %d:%02d", SC[sc].tag, ph, step_no(), t0_rounds * SC[sc].n, rs, (int)(s / 60u), (int)(s % 60u));
+        static char fl[24];   /* OSD2 (user 13.11.: „jenze to zjistim az na konci“): pocet CHYB za behu; Half switch fast i pocet zamrzu */
+        if (sc == 2 && t2_run == T2P_HZ2) snprintf(fl, sizeof(fl), "  frz %d fail %d", hz2_frz, n_fail); else snprintf(fl, sizeof(fl), "  fail %d", n_fail);
+        snprintf(l1, sizeof(l1), "%s%s step %d/%d  %s  %d:%02d%s", SC[sc].tag, ph, step_no(), t0_rounds * SC[sc].n, rs, (int)(s / 60u), (int)(s % 60u), fl);
         const char *nm = SC[sc].st[step_i].name; int i = 0;
         if (!strchr(nm, ':')) snprintf(md, sizeof(md), "%s", sc == 2 ? "back to start mode" : "");   /* T2v15b: dlouhy nazev se zkrati (FX341: 3x3 > 31 zn. ukazoval „back to start mode“) */
         else { for (; nm[i] && nm[i] != ':' && i < (int)sizeof(md) - 1; i++) md[i] = nm[i]; md[i] = 0; }
@@ -1093,7 +1096,7 @@ static void t0_tick(uint32_t now)
         round_i = 0; step_i = 0; n_ok = n_fail = n_skip = 0; n_warn = 0; n_fail_lr = 0;
         mlv_r0 = menu_get_value_from_script("RAW video", "Resolution"); mlv_a0 = menu_get_value_from_script("RAW video", "Aspect ratio");
         t0_log("   mlv_lite pred testem: Resolution %d, Aspect ratio %d (T2 je meni jako vyber v Crop mood, na konci se musi vratit)\n", mlv_r0, mlv_a0);
-        tev_snap(tevT); ag_frz = ag_frzs = ag_rfrz = ag_rfrzs = ag_clips = ag_part = ag_dup = ag_miss = ag_cerr = ag_img = ag_pskip = ag_nsnap = ag_win = ag_dark = 0; ag_long[0] = 0; im_have = 0; hz2_n = hz2_frz = hz2_fix = hz2_nofix = hz2_skip = hz2_stuck = 0;   /* T2v16 */
+        tev_snap(tevT); ag_frz = ag_frzs = ag_rfrz = ag_rfrzs = ag_clips = ag_part = ag_dup = ag_miss = ag_cerr = ag_img = ag_pskip = ag_nsnap = ag_win = ag_dark = 0; ag_long[0] = 0; im_have = 0; hz2_n = hz2_frz = hz2_fix = hz2_nofix = hz2_skip = hz2_stuck = hz2_cut = 0;   /* T2v16 */
         rec_tot = 0; for (int i = 0; i < SC[sc].n; i++) for (int k = 0; k < 4 && SC[sc].st[i].act[k].a != A_END; k++) if (SC[sc].st[i].act[k].a == A_REC || SC[sc].st[i].act[k].a == A_RECNOW || SC[sc].st[i].act[k].a == A_RECFULL) rec_tot++;
         rec_tot *= t0_rounds;   /* T2v11 OSD */
         go(ST_STEP, now); return; }
@@ -1101,6 +1104,9 @@ static void t0_tick(uint32_t now)
         const tstep_t *p = &SC[sc].st[step_i]; int miss = 0;
         for (int k = 0; k < 4 && p->act[k].a != A_END; k++) if ((p->act[k].a == A_PLAY || p->act[k].a == A_GOTO) && p->act[k].c >= 0 && !cat_name_clip[(int)p->act[k].c][0]) miss = 1;
         if (miss) { n_skip++; t0_log("KROK %d/%d %s ⇒ VYNECHANO (chybi klip)\n", step_no(), t0_rounds * SC[sc].n, p->name); next_step(now); return; }
+        if (sc == 2 && t2_run == T2P_HZ2 && hz2_max > 0 && hz2_frz >= hz2_max && (step_has(A_HZW) || (p->act[0].a == A_REC && !hz2_stuck))) {   /* OSD2: dost zamrzu; REC jeste probehne, kdyz zamrzly stav trva (obnova pred navratem rezimu) */
+            if (!hz2_cut++) t0_log("HZ2: %d zamrzy staci (hz2_max %d) - zbyvajici prepnuti a REC VYNECHANY, nasleduje navrat rezimu\n", hz2_frz, (int)hz2_max);
+            n_skip++; next_step(now); return; }
         {   int hm = 0, napi = 0;   /* XT1: rezim, ktery crop_rec pro T2 neumi (dotaz crop_mood_play | 0x800 bez vedlejsich ucinku = −1) ⇒ VYNECHANO i navazujici kroky bloku */
             for (int k = 0; k < 4 && p->act[k].a != A_END; k++) if (p->act[k].a == A_MODE) { hm = 1; if ((p->act[k].c & 0xFF) == 4 && &crop_mood_play && crop_mood_play(p->act[k].c | 0x1800) < 0) napi = 1; }
             if (hm) blk_skip = 0;
