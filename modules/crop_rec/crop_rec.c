@@ -4879,7 +4879,7 @@ static int set_zoom(int zoom)   /* PACE1: vraci ACK property (1 = potvrzeno; NEz
  * zamrzly LCD (pyramida/SSLT stoji, AW jen sel 0xD) = jedine prepnuti s 1 initem x5 misto 2 (OK 27/27 maji 2) ⇒ hypoteza: pozadavky x1/x5 se slily.
  * Oprava: dalsi pozadavek az po dokonceni predchoziho prechodu — x5: lvfix_x5_done (SSD po SSLT x5), x1: radek LCD v EEKO = 1; pak 2 snimky VD.
  * Strop 1000 / 600 ms, preruseni pri vypinaci / konci LV; udalosti do kruhu HZ1 lvfix (jen s kitem). Paka crop_bz_pace (.data, 1 = tempo, 0 = puvodni). */
-volatile int __attribute__((used, section(".data"))) crop_bz_pace = 1;   /* export: lvtest ji vypisuje v hlavicce T2 (pravidlo 13) */
+volatile int __attribute__((used, section(".data"))) crop_bz_pace = 0;   /* export: lvtest ji vypisuje v hlavicce T2 (pravidlo 13). FX611: 0 - PACE1 [M FX610] zamrzy nesnizil (3/48, krok 65 i s uplnymi inity) => puvodni bounce; kod zustava do opravy K4, pak uklid */
 volatile uint32_t crop_bz_stat[6] = { 0 };   /* PACE1 (cte lvtest): 0 bounce, 1 strop x5, 2 strop x1, 3 max ms x5, 4 max ms x1, 5 crop_bz_pace pri poslednim bounce */
 extern volatile uint32_t __attribute__((weak)) lvfix_x5_done;
 extern void __attribute__((weak)) lvfix_hz_note(uint32_t code, uint32_t arg);

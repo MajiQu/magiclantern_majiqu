@@ -492,7 +492,7 @@ static void t0_log(const char *fmt, ...);
 static void hz_log(uint32_t len_ms)
 {
     if (!&lvfix_hz[0] || !len_ms) return;
-    static char b[400]; int n = 0; const uint32_t al = hz_alloc() - hz_alW;
+    static char b[480]; int n = 0; const uint32_t al = hz_alloc() - hz_alW;
     uint32_t gr = 0, aw = 0; for (int s = 0; s <= 16; s++) { gr += lvfix_hz[HZ_GR + s] - hzW[HZ_GR + s]; aw += lvfix_hz[HZ_AW + s] - hzW[HZ_AW + s]; }
     if (!aw && !gr && lvfix_hz[HZ_EVN] == hzS[HZ_EVN]) { t0_log("   HZ1: sonda neaktivni (bez debug kitu / hz1 0)\n"); return; }
     n += snprintf(b + n, sizeof(b) - n, "   HZ1 okno %d ms: alloc %d/s | AW/s", (int)len_ms, (int)(al * 1000u / len_ms));
@@ -500,12 +500,18 @@ static void hz_log(uint32_t len_ms)
     n += snprintf(b + n, sizeof(b) - n, " | GR/s 0xD %d (vse %d) | cerny x5 %d x1 %d | vypln posl %d us\n", (int)((lvfix_hz[HZ_GR + 13] - hzW[HZ_GR + 13]) * 1000u / len_ms),
                   (int)(gr * 1000u / len_ms), (int)(lvfix_hz[HZ_BLK5] - hzW[HZ_BLK5]), (int)(lvfix_hz[HZ_BLK1] - hzW[HZ_BLK1]), (int)lvfix_hz[HZ_FILL_US]);
     t0_log("%s", b);
-    static const char *const nm[] = { "?", "DS", "LV", "KILL", "FILL0", "FILL1ms", "SSLT", "SSD", "BLK1", "BZ5ack", "BZ5done", "BZ1ack", "BZ1done", "BZLds" };   /* PACE1: + bounce crop_rec (done arg = ms, 8xxx = strop) */
+    {   /* EVF1 (FX611): K4 — preskok prideleni sad v evfReadOutDone za okno (popcount ctx+0x2C po vzorcich 10×/s); posl = HZ_K1L (popcount | 3C<<8 | 38<<9 | stav 30<<12) */
+        const uint32_t kn = lvfix_hz[HZ_K1N] - hzW[HZ_K1N], kf = lvfix_hz[HZ_K1F] - hzW[HZ_K1F], kp = lvfix_hz[HZ_K1P] - hzW[HZ_K1P], kc = lvfix_hz[HZ_K1C] - hzW[HZ_K1C],
+                       kx = lvfix_hz[HZ_K1X] - hzW[HZ_K1X], kl = lvfix_hz[HZ_K1L];
+        t0_log("   EVF1 okno: vzorku %d | plny preskok (popc >= 28) %d | castecny %d | +3C nastaven %d | bez ctx %d | posl popc %d 3C %d 38 %d stav30 %d\n", (int)kn, (int)kf, (int)kp, (int)kc,
+               (int)kx, (int)(kl & 0xFFu), (int)((kl >> 8) & 1u), (int)((kl >> 9) & 1u), (int)((kl >> 12) & 0xFu)); }
+    static const char *const nm[] = { "?", "DS", "LV", "KILL", "FILL0", "FILL1ms", "SSLT", "SSD", "BLK1", "BZ5ack", "BZ5done", "BZ1ack", "BZ1done", "BZLds", "EVF" };   /* PACE1: + bounce crop_rec (done arg = ms, 8xxx = strop); EVF1: EVF = hrana plneho preskoku (arg jako posl.) */
     const uint32_t e1 = lvfix_hz[HZ_EVN], e0 = (e1 - hzS[HZ_EVN] > HZ_EVK) ? e1 - HZ_EVK : hzS[HZ_EVN];
-    n = snprintf(b, sizeof(b), "   HZ1 udalosti od startu kroku (%d%s):", (int)(e1 - hzS[HZ_EVN]), e1 - hzS[HZ_EVN] > HZ_EVK ? ", jen poslednich 16" : "");
-    for (uint32_t k = e0; k < e1 && n < (int)sizeof(b) - 24; k++) {
+    n = snprintf(b, sizeof(b), "   HZ1 udalosti od startu kroku (%d%s):", (int)(e1 - hzS[HZ_EVN]), e1 - hzS[HZ_EVN] > HZ_EVK ? ", jen posledni" : "");
+    for (uint32_t k = e0; k < e1; k++) {
+        if (n > (int)sizeof(b) - 40) { t0_log("%s\n", b); n = snprintf(b, sizeof(b), "   HZ1 udalosti (pokr.):"); }   /* EVF1: radek t0_log max 511 znaku ⇒ zalomit */
         const uint32_t i = k % HZ_EVK, t = lvfix_hz[HZ_EV + 2u * i], ca = lvfix_hz[HZ_EV + 2u * i + 1u], c = ca >> 16;
-        n += snprintf(b + n, sizeof(b) - n, " +%d %s %x", (int)(t - hz_tS), c < 14u ? nm[c] : "?", (unsigned)(ca & 0xFFFFu)); }
+        n += snprintf(b + n, sizeof(b) - n, " +%d %s %x", (int)(t - hz_tS), c < 15u ? nm[c] : "?", (unsigned)(ca & 0xFFFFu)); }
     t0_log("%s\n", b);
     if (&crop_bz_stat[0]) t0_log("   PACE1 bounce crop_rec (od zapnuti): %d, strop x5 %d, strop x1 %d, max ms x5 %d x1 %d, tempo %d\n", (int)crop_bz_stat[0], (int)crop_bz_stat[1],
                                  (int)crop_bz_stat[2], (int)crop_bz_stat[3], (int)crop_bz_stat[4], (int)crop_bz_stat[5]);
@@ -1012,7 +1018,7 @@ static void t0_tick(uint32_t now)
                SC[sc].tag, LVTEST_BUILD, T->ver, bd_user >= 0 && bd_user < 5 ? bd_nm[bd_user] : "-", sc == 2 ? T2P[t2_run].name : "-", t0_rounds, SC[sc].n, (unsigned)shamem_read(0xC0F06804u), scan_n, (int)SEG_MS, (int)REC_MS,
                hdmi_code >= 5 ? "HDMI" : "LCD", hdmi_code, get_yuv422_vram() ? get_yuv422_vram()->width : -1, get_yuv422_vram() ? get_yuv422_vram()->height : -1,
                GetFreeMemForMalloc(), GetFreeMemForAllocateMemory(), am_max());
-        if (sc == 2) t0_log("   PACE1 tempo zoom bounce crop_rec: %d (1 = tempo, 0 = puvodni, -1 = crop_rec bez paky) | HZ1 sonda lvfix: %s\n",
+        if (sc == 2) t0_log("   PACE1 tempo zoom bounce crop_rec: %d (1 = tempo, 0 = puvodni, -1 = crop_rec bez paky) | HZ1 sonda lvfix: %s | EVF1 K4 ctx+0x2C v HZ1 (fx611)\n",
                             &crop_bz_pace ? crop_bz_pace : -1, &lvfix_hz[0] ? "ano (data jen s debug kitem)" : "NE");   /* pravidlo 13 */
         static char cfgp[96]; snprintf(cfgp, sizeof(cfgp), "%smlv_lite.cfg", get_config_dir());   /* T2g: config AKTIVNIHO presetu (FX328 [M]: ML/SETTINGS/ = vyp, preset 5.7K2.46 = spanning ZAP) */
         {   static char cb[1024]; cfg_span = 0; FILE *f = FIO_OpenFile(cfgp, O_RDONLY | O_SYNC);   /* T2f: spanning z configu (SD se nesaha) */

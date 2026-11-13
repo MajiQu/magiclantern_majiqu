@@ -910,6 +910,24 @@ static uint32_t evf_ctx_find(void)
 }
 #define EVF_CTX evf_ctx
 static inline uint32_t evf_ctx_ok(void) { return evf_ctx != 0u; }
+/* EVF1 (FX611, memory project_FX610_pingpong_PACE1_vyvraceno_evf_skip_2026_11_13): zamrzly LCD po Half→Half [M FX608–FX610 6/151] ma AllocateWrite PRESNE bez sad
+ * 7–0xB, 0xF, 0x10 (bezi jen 0xD) = vetev FF16C240 evfReadOutDone (ctx+0x3C | r7&1 ⇒ preskok prideleni sad; research_2026_10_12_zamrz_pyramidy/R1) — hypoteza K4.
+ * Pasivne jen s kitem (hz_ok), z rl_task 10×/s: cteni RAM ctx jako AB1b (ctx z tabulky VD CBR, CPU-zapsana RAM ⇒ bezny MEM), zadny zapis do ctx, zadny hak, zadne MMIO.
+ * popcount(+0x2C) = preskoky v poslednich 32 snimcich; +0x3C v okamziku vzorku (jen HeadError/DeadLine ho nastavuji, C3EC ho nuluje) — pri plnem preskoku s +0x3C
+ * vzdy 0 ⇒ vetev r7&1 (dispecer automatu), ne HeadError/DeadLine; +0x30 = stav (x5 [M FX140] 4). */
+static void hz_k1_tick(void)
+{
+    const uint32_t c = evf_ctx_find();
+    if (c < 0x1000u || c >= 0x1FFFFF00u) { lvfix_hz[HZ_K1X]++; return; }
+    const uint32_t h = MEM(c + 0x2Cu), f3c = MEM(c + 0x3Cu) ? 1u : 0u, f38 = MEM(c + 0x38u) ? 1u : 0u, s30 = MEM(c + 0x30u);
+    uint32_t pc = 0, v = h; while (v) { pc += v & 1u; v >>= 1; }
+    const uint32_t a = pc | (f3c << 8) | (f38 << 9) | ((s30 < 15u ? s30 : 15u) << 12);
+    lvfix_hz[HZ_K1N]++; if (pc >= 28u) lvfix_hz[HZ_K1F]++; else if (pc >= 2u) lvfix_hz[HZ_K1P]++;
+    if (f3c) lvfix_hz[HZ_K1C]++;
+    lvfix_hz[HZ_K1L] = a;
+    static int full = -1; const int fn = (pc >= 28u) ? 1 : 0;
+    if (fn != full) { if (full >= 0 || fn) hz_ev(HZE_K1, a); full = fn; }   /* hrana plneho preskoku (1. vzorek jen kdyz uz plny) */
+}
 /* FX316 aw7_dl (kazdy klip ES2 [M FX316 sude klipy AW7 40/40, vynulovano 103/140, bez zamrzu]): ve FX315 [M] dalsi snimek bez AW7 ⇔ H = ISR ch4 → Canon START ≥ ~3,7 ms (VD prisel, kdyz handler
  * jeste bezel ⇒ Blanking DeadLine nastavil +0x3C ⇒ pristi handler na C240 preskoci prideleni sad 7–0xB). V a1 cte SSLT nas RD z RAM po STARTu (ne zivy senzor) ⇒ pro
  * nasi cestu je preskoceni plane [O, vyzkum E]. Po kopii R (~16 ms po STOP, po VD, pred dalsim handlerem): +0x3C == 1, +0x38 == 0, H ≥ AW7_HMIN (DeadLine, ne HeadError
@@ -9631,7 +9649,8 @@ static void a1a_tick(uint32_t now)
         static int hz_ds = -1, hz_lv = -1;
         const int ds = lv_dispsize, lr = (lv && !LV_PAUSED) ? 1 : 0;
         if (ds != hz_ds) { hz_ds = ds; hz_ev(HZE_DS, (uint32_t)ds); }
-        if (lr != hz_lv) { hz_lv = lr; hz_ev(HZE_LV, (uint32_t)lr); } }
+        if (lr != hz_lv) { hz_lv = lr; hz_ev(HZE_LV, (uint32_t)lr); }
+        hz_k1_tick(); }   /* EVF1: K4 preskok prideleni sad v evfReadOutDone */
     f10_tick(now);   /* FX171 */
     ph0_tick(now);   /* FX185 */
     {   static uint32_t clr_on = 0;   /* FX174: 1× za LV sezeni v 1636 (nabezna hrana), jen kdyz a1 nebezi */
