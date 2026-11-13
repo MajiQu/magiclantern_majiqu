@@ -51,8 +51,15 @@ enum { HZ_AW = 0,        /* [0..16]  MEMNAVI AllocateWrite po sel 0..0x10 (sel >
        HZ_K1C,           /* … vzorku s ctx+0x3C != 0 (priznak HeadError/DeadLine jeste nevyhodnocen; 0 pri plnem preskoku ⇒ vetev r7&1) */
        HZ_K1X,           /* … vzorku bez ctx (0 nebo vic registraci) */
        HZ_K1L,           /* posledni vzorek (ne rozdil): popcount | +3C << 8 | +38 << 9 | min(+0x30, 15) << 12 */
-       HZ_EV = 44,       /* kruh HZ_EVK udalosti po 2 slovech: t (ms od zapnuti), (kod << 16) | arg */
-       HZ_N = 44 + 2 * 32 };
+       /* EVF2 (FX612): zamrz = start Evf uvizne ve „3rd Frame“ (ctx+0x30 == 2 [M FX611 3/3 vs 4 ve 197/197]) — evfVdInterrupt FF16BE38 ceka na r8 =
+        * LvGraphicController (GC = MEM(0x263A4)) +0x28 | +0x38; +0x38 nastavi DisplayForPanel/LineCompleteCBR (FF17F488 / F4E0) az +0x34 == 3 a jen pri +0x2C == 0;
+        * restart Evf (FF17FDA4) nuluje +0x34/+0x38/+0x60/+0x64/+0x24 a da +0x2C = 1 [K ROM]. Jen cteni RAM, vzorek rl_task 10×/s: */
+       HZ_K2S = 44,      /* [44..48] vzorku se stavem ctx+0x30 = 0, 1, 2, 3, >= 4 */
+       HZ_K2G = 49,      /* [49..72] posledni vzorek (ne rozdil): GC ukazatel (0 = neplatny podpis), GC+0x24,28,2C,30,34,38,3C,40,44,48,4C,50,54,5C,60,64,
+                          * MEM(0x25F20),24,28,2C (LastRamClear adr 1/2, HDMI, +0x10), ctx+0x34,+0x48,+0x4C */
+       HZ_EV = 76,       /* kruh HZ_EVK udalosti po 2 slovech: t (ms od zapnuti), (kod << 16) | arg */
+       HZ_N = 76 + 2 * 32 };
+#define HZ_K2GN 24
 #define HZ_EVK 32        /* PACE1: 16 → 24; EVF1: 24 → 32 (+ hrany plneho preskoku) */
 enum { HZE_DS = 1,       /* hrana lv_dispsize (arg = nova hodnota; vzorek rl_task 10×/s) */
        HZE_LV,           /* hrana „LV bezi“ = lv && !LV_PAUSED (arg 0/1; vzorek rl_task) */
@@ -67,7 +74,8 @@ enum { HZE_DS = 1,       /* hrana lv_dispsize (arg = nova hodnota; vzorek rl_tas
        HZE_BZ1,          /* … set_zoom(1) vratil (arg = ACK) */
        HZE_BZ1D,         /* … LCD radek EEKO x1 + 2 VD (arg = ms, | 0x8000 = strop) */
        HZE_BZL,          /* … set_lv_zoom(5) vratil (arg = lv_dispsize) */
-       HZE_K1 };         /* EVF1: hrana plneho preskoku (popcount >= 28 zacal / skoncil; arg = jako HZ_K1L) */
+       HZE_K1,           /* EVF1: hrana plneho preskoku (popcount >= 28 zacal / skoncil; arg = jako HZ_K1L) */
+       HZE_S30 };        /* EVF2: hrana stavu startu Evf ctx+0x30 (arg = stary << 4 | novy; vzorek 10×/s — kratke stavy nevidi) */
 /* PACE1: lvfix_x5_done = pocet dokoncenych initu x5 (SSD po SSLT x5; i bez kitu — signal pro tempo bounce v crop_rec), lvfix_hz_note = zapis do kruhu HZ1 (jen s kitem) */
 
 enum { LVM_NONE = 0, LVM_13 = 1, LVM_NAT = 2, LVM_X5 = 3 };   /* rezim LV = typ klipu; PLAY1: LVM_X5 = 1x1 v x5 (a1/O4 nahled Full) */

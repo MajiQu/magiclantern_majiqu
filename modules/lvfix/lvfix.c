@@ -927,6 +927,18 @@ static void hz_k1_tick(void)
     lvfix_hz[HZ_K1L] = a;
     static int full = -1; const int fn = (pc >= 28u) ? 1 : 0;
     if (fn != full) { if (full >= 0 || fn) hz_ev(HZE_K1, a); full = fn; }   /* hrana plneho preskoku (1. vzorek jen kdyz uz plny) */
+    /* EVF2 (FX612, memory project_FX611_zamrz_stav30_2_3rdFrame_2026_11_13): zamrz = ctx+0x30 zustane 2 („3rd Frame“ evfVdInterrupt ceka na potvrzeni 1. zobrazeni
+     * z LvGraphicController). Pasivne: rozdeleni vzorku podle stavu, hrana stavu do kruhu, posledni snimek poli GC a zadosti LastRamClear (viz lvfix_api.h HZ_K2G). */
+    lvfix_hz[HZ_K2S + (s30 < 4u ? s30 : 4u)]++;
+    static uint32_t ps30 = 0xFFu;
+    if (s30 != ps30) { if (ps30 != 0xFFu) hz_ev(HZE_S30, ((ps30 & 0xFu) << 4) | (s30 & 0xFu)); ps30 = s30; }
+    {   static const uint8_t go[16] = { 0x24, 0x28, 0x2C, 0x30, 0x34, 0x38, 0x3C, 0x40, 0x44, 0x48, 0x4C, 0x50, 0x54, 0x5C, 0x60, 0x64 };
+        const uint32_t g = MEM(0x263A4u);   /* g_LvGraphicController; podpis GC[0] == MEM(0xFF805208) overuje i Canon (FF17F38C) */
+        const int gok = g >= 0x1000u && g < 0x1FFFFF00u && !(g & 3u) && MEM(g) == MEM(0xFF805208u);
+        lvfix_hz[HZ_K2G] = gok ? g : 0u;
+        for (uint32_t i = 0; i < 16u; i++) lvfix_hz[HZ_K2G + 1u + i] = gok ? MEM(g + go[i]) : 0u;
+        for (uint32_t i = 0; i < 4u; i++) lvfix_hz[HZ_K2G + 17u + i] = MEM(0x25F20u + 4u * i);
+        lvfix_hz[HZ_K2G + 21u] = MEM(c + 0x34u); lvfix_hz[HZ_K2G + 22u] = MEM(c + 0x48u); lvfix_hz[HZ_K2G + 23u] = MEM(c + 0x4Cu); }
 }
 /* FX316 aw7_dl (kazdy klip ES2 [M FX316 sude klipy AW7 40/40, vynulovano 103/140, bez zamrzu]): ve FX315 [M] dalsi snimek bez AW7 ⇔ H = ISR ch4 → Canon START ≥ ~3,7 ms (VD prisel, kdyz handler
  * jeste bezel ⇒ Blanking DeadLine nastavil +0x3C ⇒ pristi handler na C240 preskoci prideleni sad 7–0xB). V a1 cte SSLT nas RD z RAM po STARTu (ne zivy senzor) ⇒ pro

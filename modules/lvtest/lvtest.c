@@ -79,7 +79,7 @@ extern int GetFreeMemForMalloc(void); extern int GetFreeMemForAllocateMemory(voi
 /* ── scenare ── */
 enum { C57 = 0, C57SD = 1, C41 = 2, CNAT = 3, NCAT };
 static const char *const cat_name[NCAT] = { "5.7K CF", "5.7K+SD", "4.1K", "1080p" };
-enum { A_END = 0, A_PLAY, A_GOTO, A_REC, A_PLAYNEW, A_CHECK, A_MODE, A_LVMEAS, A_MENU, A_BITS, A_FR, A_GATE, A_PREV, A_RECNOW, A_RECFULL };   /* XT1: A_RECFULL c = strop s (| RF_STR), REC do samovolneho zastaveni (buffer full) */   /* RR1 (FX591): A_RECNOW c = s, REC hned po odkryti; FX594: akce paky zamku po REC odstranena — zamek je konstanta REC_READY */   /* FX580: A_PB6 (paka lvplay_pb6) odstraneno — PB6 pryc */   /* RC13: A_SIO (A/B paky K2) odstraneno — K2 je konstanta [M FX549] */   /* T2v19: A_PREV c = Preview 3.3K/3K/2.8K/2.5K jako menu (2 Half, 3 Full) pro dalsi A_MODE 1x1 */   /* HFR60: A_FR c = radek 3x3 Frame rate (id cm_frt) pro dalsi A_MODE 2; A_GATE = STOP pri chybe v predchozim kroku */   /* T2v17: A_BITS c = bitdepth_cfg (0 14 b, 4 12, 3 10, 2 9, 1 8) */
+enum { A_END = 0, A_PLAY, A_GOTO, A_REC, A_PLAYNEW, A_CHECK, A_MODE, A_LVMEAS, A_MENU, A_BITS, A_FR, A_GATE, A_PREV, A_RECNOW, A_RECFULL, A_HZW };   /* HZ2 (FX612): A_HZW c = s drzet po OK; hlidani startu Evf po prepnuti (stav30, alloc) + paka pri zamrzu */   /* XT1: A_RECFULL c = strop s (| RF_STR), REC do samovolneho zastaveni (buffer full) */   /* RR1 (FX591): A_RECNOW c = s, REC hned po odkryti; FX594: akce paky zamku po REC odstranena — zamek je konstanta REC_READY */   /* FX580: A_PB6 (paka lvplay_pb6) odstraneno — PB6 pryc */   /* RC13: A_SIO (A/B paky K2) odstraneno — K2 je konstanta [M FX549] */   /* T2v19: A_PREV c = Preview 3.3K/3K/2.8K/2.5K jako menu (2 Half, 3 Full) pro dalsi A_MODE 1x1 */   /* HFR60: A_FR c = radek 3x3 Frame rate (id cm_frt) pro dalsi A_MODE 2; A_GATE = STOP pri chybe v predchozim kroku */   /* T2v17: A_BITS c = bitdepth_cfg (0 14 b, 4 12, 3 10, 2 9, 1 8) */
 /* A_CHECK (T1c): nejnovejsi klip ze souboru, bez prehravani; A_REC c = sekund (0 = REC_MS)
  * T2: A_MODE c = rezim (1 = 1x3 5.7K 2.46, 3 = 1x3 4.1K 16:9, 2 = 3x3 1080p, W11(p) = 1x1 preset p z crop_rec cm_p11t, 0 = puvodni); A_LVMEAS c = sekund mereni LV; A_MENU = ML menu otevrit + zavrit */
 typedef struct { uint8_t a; int32_t c; } act_t;   /* T2v8: c 32 b (1x1 = 4 | preset << 16, kod crop_mood_play) */
@@ -277,7 +277,23 @@ static const tstep_t t2p_hz[] = {
     T2_HZC4, T2_HZC4, T2_HZC4, T2_HZC4, T2_HZC4, T2_HZC4,
     { "1x3 5.7K 2.46: rezim + Preview Full + LV 8 s",                   { { A_MODE, 1 }, { A_PREV, 3 }, { A_LVMEAS, 8 } } },
     T2_BACK };
-#define T2P_N 14
+/* HZ2 (FX612, 13.11.2026, user: „nema smysl delat 80 min testu, musime testovat pouze tu jednu moznost“): „Half switch fast“ — jen prepinani Half ↔ Half cestou T2 /
+ * prehravace (zoom bounce), verdikt ze sondy (stav startu Evf ctx+0x30 + MEMNAVI alloc) do ~3 s po prepnuti misto okna LV 8 s + REC 4 s + kontrola klipu.
+ * Cyklus 8 kroku: REC 2 s (restart LV), 3 prepnuti, REC 2 s, 3 prepnuti ⇒ tridy „po REC“ (2) a „po prepnuti“ (4); 18 cyklu = 108 prepnuti ~24 min, ~6 GB.
+ * Pri zamrzu: pasivni snimek (GC, LastRamClear, udalosti), pak paka hz2_unstick (eventproc Canonu lv_enable_disp = GC+0x28 = 1 ⇒ r8 ve „3rd Frame“), mereni, paka zpet. */
+#define T2P_HZ2 14
+#define T2_HZ2R { "REC 2 s (restart LV pred prepnutim)", { { A_REC, 2 } } }
+#define T2_HZ2A(TAG) { "1x1 3K 16:9: Half prepnuti " TAG " + hlidani startu",   { { A_MODE, W11(5) }, { A_HZW, 3 } } }
+#define T2_HZ2B(TAG) { "1x1 3.3K 2.39: Half prepnuti " TAG " + hlidani startu", { { A_MODE, W11(1) }, { A_HZW, 3 } } }
+#define T2_HZ2C T2_HZ2R, T2_HZ2A("(po REC)"), T2_HZ2B("(po prepnuti)"), T2_HZ2A("(po prepnuti)"), T2_HZ2R, T2_HZ2B("(po REC)"), T2_HZ2A("(po prepnuti)"), T2_HZ2B("(po prepnuti)")
+#define T2_HZ2C6 T2_HZ2C, T2_HZ2C, T2_HZ2C, T2_HZ2C, T2_HZ2C, T2_HZ2C
+static const tstep_t t2p_hz2[] = {
+    { "1x1 3.3K 16:9: 1x3 + Preview Half + rezim + hlidani startu", { { A_MODE, 1 }, { A_PREV, 2 }, { A_MODE, W11(0) }, { A_HZW, 3 } } },
+    T2_HZ2C6, T2_HZ2C6, T2_HZ2C6,
+    { "1x3 5.7K 2.46: rezim + Preview Full + LV 8 s",               { { A_MODE, 1 }, { A_PREV, 3 }, { A_LVMEAS, 8 } } },
+    T2_BACK };
+#define T2P_IS_HZ(P) ((P) == T2P_HZ || (P) == T2P_HZ2)   /* casti se sondou HZ1 v kazdem kroku + deleny log */
+#define T2P_N 15
 static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] = {
     { "vse (STABLE)", t2_steps, (int)COUNT(t2_steps) }, { "jen 1x3", t2p_13, (int)COUNT(t2p_13) },
     { "jen 1x1", t2p_11, (int)COUNT(t2p_11) }, { "1x3 -> 3x3 6x", t2p_sw, (int)COUNT(t2p_sw) }, { "jen bity (matice)", t2p_bits, (int)COUNT(t2p_bits) },
@@ -287,7 +303,8 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "1x1 REC stop x24 (DMA straz)", t2p_dg, (int)COUNT(t2p_dg) },   /* T2v23 */
     { "REC po prehravaci (3 rodiny 2x)", t2p_rap, (int)COUNT(t2p_rap) },   /* T-PB6 → FX580 regrese */
     { "navic k vydani (README FX605 / FX607)", t2p_ext, (int)COUNT(t2p_ext) },   /* XT1 */
-    { "Half ping-pong (sonda HZ1)", t2p_hz, (int)COUNT(t2p_hz) } };   /* HZ1 */
+    { "Half ping-pong (sonda HZ1)", t2p_hz, (int)COUNT(t2p_hz) },   /* HZ1 */
+    { "Half switch fast (HZ2)", t2p_hz2, (int)COUNT(t2p_hz2) } };   /* HZ2 */
 static int t2_chain = 0;   /* XT1: beh „All“ = 1. faze cast T2P_EXT, pak brana t2_steps (T2SUM.TXT) */
 static int t2_part = 0;   /* volba v menu, schvalne bez CONFIG (po zapnuti vzdy cele T2) */
 static int t2_run = 0;    /* FX594: cast T2 bezici / posledniho behu (zachycena v t_start — jmeno logu nezavisi na menu) */
@@ -321,7 +338,7 @@ static struct { const char *tag; const tstep_t *st; int n; } SC[4] = { { "T0", t
 
 static CONFIG_INT("lvtest.rounds", t0_rounds, 2);
 
-enum { ST_OFF = 0, ST_ARM, ST_SCAN, ST_STEP, ST_IDLE_WAIT, ST_WAIT_STREAM, ST_RUN, ST_WAIT_END, ST_REC_ON, ST_REC_RUN, ST_REC_OFF, ST_CHECK, ST_MODE, ST_MEAS, ST_MENU, ST_FIN, ST_DONE, ST_BITS };   /* T2v16: ST_FIN = cekat na vysledek zaseku lvfix, pak verdikt */
+enum { ST_OFF = 0, ST_ARM, ST_SCAN, ST_STEP, ST_IDLE_WAIT, ST_WAIT_STREAM, ST_RUN, ST_WAIT_END, ST_REC_ON, ST_REC_RUN, ST_REC_OFF, ST_CHECK, ST_MODE, ST_MEAS, ST_MENU, ST_FIN, ST_DONE, ST_BITS, ST_HZW };   /* T2v16: ST_FIN = cekat na vysledek zaseku lvfix, pak verdikt */
 static volatile int st = ST_OFF;
 static int sc = 0;                       /* scenar (SC) */
 static uint32_t st_t = 0, seg_t = 0, idle_since = 0, rec_t = 0, rec_dt = 0, rec_ms = REC_MS, rec_len = 0;   /* rec_len = zmerena delka posledniho REC (ms) */
@@ -505,16 +522,33 @@ static void hz_log(uint32_t len_ms)
                        kx = lvfix_hz[HZ_K1X] - hzW[HZ_K1X], kl = lvfix_hz[HZ_K1L];
         t0_log("   EVF1 okno: vzorku %d | plny preskok (popc >= 28) %d | castecny %d | +3C nastaven %d | bez ctx %d | posl popc %d 3C %d 38 %d stav30 %d\n", (int)kn, (int)kf, (int)kp, (int)kc,
                (int)kx, (int)(kl & 0xFFu), (int)((kl >> 8) & 1u), (int)((kl >> 9) & 1u), (int)((kl >> 12) & 0xFu)); }
-    static const char *const nm[] = { "?", "DS", "LV", "KILL", "FILL0", "FILL1ms", "SSLT", "SSD", "BLK1", "BZ5ack", "BZ5done", "BZ1ack", "BZ1done", "BZLds", "EVF" };   /* PACE1: + bounce crop_rec (done arg = ms, 8xxx = strop); EVF1: EVF = hrana plneho preskoku (arg jako posl.) */
+    static const char *const nm[] = { "?", "DS", "LV", "KILL", "FILL0", "FILL1ms", "SSLT", "SSD", "BLK1", "BZ5ack", "BZ5done", "BZ1ack", "BZ1done", "BZLds", "EVF", "S30" };   /* EVF2: S30 = hrana stavu startu Evf (arg = stary << 4 | novy) */   /* PACE1: + bounce crop_rec (done arg = ms, 8xxx = strop); EVF1: EVF = hrana plneho preskoku (arg jako posl.) */
     const uint32_t e1 = lvfix_hz[HZ_EVN], e0 = (e1 - hzS[HZ_EVN] > HZ_EVK) ? e1 - HZ_EVK : hzS[HZ_EVN];
     n = snprintf(b, sizeof(b), "   HZ1 udalosti od startu kroku (%d%s):", (int)(e1 - hzS[HZ_EVN]), e1 - hzS[HZ_EVN] > HZ_EVK ? ", jen posledni" : "");
     for (uint32_t k = e0; k < e1; k++) {
         if (n > (int)sizeof(b) - 40) { t0_log("%s\n", b); n = snprintf(b, sizeof(b), "   HZ1 udalosti (pokr.):"); }   /* EVF1: radek t0_log max 511 znaku ⇒ zalomit */
         const uint32_t i = k % HZ_EVK, t = lvfix_hz[HZ_EV + 2u * i], ca = lvfix_hz[HZ_EV + 2u * i + 1u], c = ca >> 16;
-        n += snprintf(b + n, sizeof(b) - n, " +%d %s %x", (int)(t - hz_tS), c < 15u ? nm[c] : "?", (unsigned)(ca & 0xFFFFu)); }
+        n += snprintf(b + n, sizeof(b) - n, " +%d %s %x", (int)(t - hz_tS), c < 16u ? nm[c] : "?", (unsigned)(ca & 0xFFFFu)); }
     t0_log("%s\n", b);
     if (&crop_bz_stat[0]) t0_log("   PACE1 bounce crop_rec (od zapnuti): %d, strop x5 %d, strop x1 %d, max ms x5 %d x1 %d, tempo %d\n", (int)crop_bz_stat[0], (int)crop_bz_stat[1],
                                  (int)crop_bz_stat[2], (int)crop_bz_stat[3], (int)crop_bz_stat[4], (int)crop_bz_stat[5]);
+}
+/* HZ2 (FX612): hlidani startu Evf po prepnuti. stav30 = ctx+0x30 evfVdInterrupt (4 = bezi; zamrz [M FX611 3/3] = 2 „3rd Frame“). Paka = runtime .data. */
+static volatile int __attribute__((used, section(".data"))) hz2_unstick = 1;
+static uint32_t hw_al0 = 0, hw_al_t = 0, hw_rate = 0, hw_kn = 0, hw_ph = 0, hw_pt = 0, hw_okt = 0, hw_dchg = 0, hw_dlast = 0;
+static int hz2_n = 0, hz2_frz = 0, hz2_fix = 0, hz2_nofix = 0, hz2_skip = 0, hz2_stuck = 0;
+static int step_has(int act) { for (int k = 0; k < 4 && SC[sc].st[step_i].act[k].a != A_END; k++) if (SC[sc].st[step_i].act[k].a == act) return 1; return 0; }
+static uint32_t hz_s30(void) { return &lvfix_hz[0] ? ((lvfix_hz[HZ_K1L] >> 12) & 0xFu) : 0xFu; }
+static void hz2_dump(const char *tag)
+{
+    if (!&lvfix_hz[0]) return;
+    const volatile uint32_t *g = &lvfix_hz[HZ_K2G];
+    t0_log("   HZ2 %s: stav30 %d alloc %d/s disp zmen %d | GC %x +24 %x +28 %x +2C %x +30 %x +34 %x +38 %x +3C %x +40 %x +44 %x +48 %x +4C %x +50 %x +54 %x +5C %x +60 %x +64 %x\n", tag, (int)hz_s30(), (int)hw_rate, (int)hw_dchg,
+           (unsigned)g[0], (unsigned)g[1], (unsigned)g[2], (unsigned)g[3], (unsigned)g[4], (unsigned)g[5], (unsigned)g[6], (unsigned)g[7], (unsigned)g[8], (unsigned)g[9], (unsigned)g[10], (unsigned)g[11], (unsigned)g[12],
+           (unsigned)g[13], (unsigned)g[14], (unsigned)g[15], (unsigned)g[16]);
+    t0_log("   HZ2 %s: LastRamClear 25F20 %x 25F24 %x HDMI 25F28 %x 25F2C %x | ctx +34 %x +48 %x +4C %x | vzorku stavu od startu kroku 0:%d 1:%d 2:%d 3:%d 4:%d\n", tag,
+           (unsigned)g[17], (unsigned)g[18], (unsigned)g[19], (unsigned)g[20], (unsigned)g[21], (unsigned)g[22], (unsigned)g[23],
+           (int)(lvfix_hz[HZ_K2S] - hzS[HZ_K2S]), (int)(lvfix_hz[HZ_K2S + 1] - hzS[HZ_K2S + 1]), (int)(lvfix_hz[HZ_K2S + 2] - hzS[HZ_K2S + 2]), (int)(lvfix_hz[HZ_K2S + 3] - hzS[HZ_K2S + 3]), (int)(lvfix_hz[HZ_K2S + 4] - hzS[HZ_K2S + 4]));
 }
 /* zivost LCD: otisk 192 bodu (16×12) ZOBRAZOVANEHO bufferu 720×480 UYVY po 100 ms; tabulka 4 adres (Canon toci az 4 buffery displeje [M FX27]) —
  * zmena = jiny otisk na TEZE adrese nebo nova adresa (feedback_liveness_jen_ze_stejneho_bufferu); stoji = zadna zmena LCDF_MS (pred fotakem video).
@@ -728,6 +762,7 @@ static void t0_final(uint32_t now)
 {
     const int pend = lad_pending();
     tlog_fin = 1;   /* T2v21: verdikt smi do rezervy TLOG_FIN */
+    if (sc == 2 && t2_run == T2P_HZ2) t0_log("=== HZ2 VERDIKT: prepnuti hodnoceno %d, ZAMRZU %d, paka lv_enable_disp zabrala %d / bez ucinku %d (hz2_unstick %d), prepnuti vynechano (cekalo na REC) %d ===\n", hz2_n, hz2_frz, hz2_fix, hz2_nofix, (int)hz2_unstick, hz2_skip);
     t0_log("=== %s VYSLEDEK: OK %d, CHYBA %d, VYNECHANO %d (z %d kroku), s varovanim %d ⇒ %s%s ===\n", SC[sc].tag, n_ok, n_fail, n_skip, t0_rounds * SC[sc].n, n_warn,
            n_fail ? (sc == 2 && !t2_run ? "NESTABILNI" : "CHYBY") : "VSE OK", sc == 2 && t2_run ? " (cast T2, ne STABLE brana)" : "");   /* XT1: t2_run (= t2_part mimo All; v 1. fazi All = T2P_EXT) */
     const char *v = "-", *vo = "";
@@ -828,6 +863,12 @@ static void rf_post(uint32_t now)
 static void act_run(uint32_t now)
 {
     const act_t *a = cur_act();
+    if (a->a == A_REC || a->a == A_RECFULL) hz2_stuck = 0;   /* HZ2: REC = restart LV = obnova zamrzleho startu Evf [M FX608–FX611] */
+    if (t2_run == T2P_HZ2 && hz2_stuck && (a->a == A_MODE || a->a == A_HZW) && step_has(A_HZW)) {   /* jen kroky prepinani, ne navrat rezimu na konci */   /* HZ2: zamrzly stav trva (zoom bounce ho nespravi [M FX611 krok 2]) ⇒ neprepinat, pockat na REC */
+        hz2_skip++; t0_log("   HZ2: prepnuti vynechano - zamrzly start Evf trva, obnovi az REC (vynechano %d)\n", hz2_skip); step_finish(0); next_step(now); return; }
+    if (a->a == A_HZW) {   /* HZ2: hlidani startu Evf po prepnuti (sonda lvfix_hz, jen s debug kitem) */
+        hz_snap(hzW); hz_alW = hw_al0 = hz_alloc(); hw_al_t = now; hw_rate = 0; hw_kn = &lvfix_hz[0] ? lvfix_hz[HZ_K1N] : 0u; hw_ph = 0; hw_pt = now; hw_okt = 0; hw_dchg = 0; hw_dlast = disp_addr();
+        go(ST_HZW, now); return; }
     if (a->a == A_REC || a->a == A_RECFULL) {   /* XT1: A_RECFULL = totez + do samovolneho zastaveni (strop c s), radky REC+ */
         const int sec = a->a == A_RECFULL ? (int)(a->c & 0xFFFF) : (int)a->c;
         rec_ms = sec > 0 ? (uint32_t)sec * 1000u : REC_MS;
@@ -954,7 +995,7 @@ static void osd_draw(uint32_t now)   /* T2v11 */
         const act_t *a = cur_act(); const char *an = "";
         if (st == ST_ARM || st == ST_SCAN) an = "starting";
         else if (a) an = recording ? "RECORDING" : a->a == A_REC ? "REC next" : a->a == A_RECFULL ? "REC next (until buffer full)" : a->a == A_MODE ? "switching mode" : a->a == A_LVMEAS ? "LV check"
-                       : a->a == A_CHECK ? "checking clip" : a->a == A_MENU ? "ML menu" : a->a == A_BITS ? "bit depth" : a->a == A_PREV ? "preview" : "playback";
+                       : a->a == A_CHECK ? "checking clip" : a->a == A_MENU ? "ML menu" : a->a == A_BITS ? "bit depth" : a->a == A_PREV ? "preview" : a->a == A_HZW ? "watching LV start" : "playback";
         snprintf(l2, sizeof(l2), "%s%s%s", md, md[0] ? " - " : "", an);
     }
     if (!strcmp(l1, p1) && !strcmp(l2, p2) && now - t_last < 1000u) return;
@@ -1018,8 +1059,8 @@ static void t0_tick(uint32_t now)
                SC[sc].tag, LVTEST_BUILD, T->ver, bd_user >= 0 && bd_user < 5 ? bd_nm[bd_user] : "-", sc == 2 ? T2P[t2_run].name : "-", t0_rounds, SC[sc].n, (unsigned)shamem_read(0xC0F06804u), scan_n, (int)SEG_MS, (int)REC_MS,
                hdmi_code >= 5 ? "HDMI" : "LCD", hdmi_code, get_yuv422_vram() ? get_yuv422_vram()->width : -1, get_yuv422_vram() ? get_yuv422_vram()->height : -1,
                GetFreeMemForMalloc(), GetFreeMemForAllocateMemory(), am_max());
-        if (sc == 2) t0_log("   PACE1 tempo zoom bounce crop_rec: %d (1 = tempo, 0 = puvodni, -1 = crop_rec bez paky) | HZ1 sonda lvfix: %s | EVF1 K4 ctx+0x2C v HZ1 (fx611)\n",
-                            &crop_bz_pace ? crop_bz_pace : -1, &lvfix_hz[0] ? "ano (data jen s debug kitem)" : "NE");   /* pravidlo 13 */
+        if (sc == 2) t0_log("   PACE1 tempo zoom bounce crop_rec: %d (1 = tempo, 0 = puvodni, -1 = crop_rec bez paky) | HZ1 sonda lvfix: %s | EVF2 stav30 + GC v HZ1 (fx612) | paka hz2_unstick %d (jen cast Half switch fast, az PO pasivnim snimku zamrzu)\n",
+                            &crop_bz_pace ? crop_bz_pace : -1, &lvfix_hz[0] ? "ano (data jen s debug kitem)" : "NE", (int)hz2_unstick);   /* pravidlo 13 */
         static char cfgp[96]; snprintf(cfgp, sizeof(cfgp), "%smlv_lite.cfg", get_config_dir());   /* T2g: config AKTIVNIHO presetu (FX328 [M]: ML/SETTINGS/ = vyp, preset 5.7K2.46 = spanning ZAP) */
         {   static char cb[1024]; cfg_span = 0; FILE *f = FIO_OpenFile(cfgp, O_RDONLY | O_SYNC);   /* T2f: spanning z configu (SD se nesaha) */
             if (f) { int n = FIO_ReadFile(f, cb, sizeof(cb) - 1); FIO_CloseFile(f); if (n > 0) { cb[n] = 0; for (int i = 0; i + 22 < n; i++) if (!memcmp(cb + i, "raw.card_spanning = 1", 21)) cfg_span = 1; } } else cfg_span = -1; }
@@ -1052,7 +1093,7 @@ static void t0_tick(uint32_t now)
         round_i = 0; step_i = 0; n_ok = n_fail = n_skip = 0; n_warn = 0; n_fail_lr = 0;
         mlv_r0 = menu_get_value_from_script("RAW video", "Resolution"); mlv_a0 = menu_get_value_from_script("RAW video", "Aspect ratio");
         t0_log("   mlv_lite pred testem: Resolution %d, Aspect ratio %d (T2 je meni jako vyber v Crop mood, na konci se musi vratit)\n", mlv_r0, mlv_a0);
-        tev_snap(tevT); ag_frz = ag_frzs = ag_rfrz = ag_rfrzs = ag_clips = ag_part = ag_dup = ag_miss = ag_cerr = ag_img = ag_pskip = ag_nsnap = ag_win = ag_dark = 0; ag_long[0] = 0; im_have = 0;   /* T2v16 */
+        tev_snap(tevT); ag_frz = ag_frzs = ag_rfrz = ag_rfrzs = ag_clips = ag_part = ag_dup = ag_miss = ag_cerr = ag_img = ag_pskip = ag_nsnap = ag_win = ag_dark = 0; ag_long[0] = 0; im_have = 0; hz2_n = hz2_frz = hz2_fix = hz2_nofix = hz2_skip = hz2_stuck = 0;   /* T2v16 */
         rec_tot = 0; for (int i = 0; i < SC[sc].n; i++) for (int k = 0; k < 4 && SC[sc].st[i].act[k].a != A_END; k++) if (SC[sc].st[i].act[k].a == A_REC || SC[sc].st[i].act[k].a == A_RECNOW || SC[sc].st[i].act[k].a == A_RECFULL) rec_tot++;
         rec_tot *= t0_rounds;   /* T2v11 OSD */
         go(ST_STEP, now); return; }
@@ -1070,7 +1111,7 @@ static void t0_tick(uint32_t now)
                 const int fmb = get_free_space_32k(get_shooting_card()) / 32, need = 2000 + (rec_s >= 30 ? rec_s * REC_MB_S : 0);   /* T2v16: dlouhy REC ~110 MB/s */
                 if (fmb < need) { n_skip++; t0_log("KROK %d/%d %s ⇒ VYNECHANO (na karte jen %d MB, treba %d MB)\n", step_no(), t0_rounds * SC[sc].n, p->name, fmb, need); next_step(now); return; } } }
         snprintf(t0_stat, sizeof(t0_stat), "%s round %d step %d/%d: %s", SC[sc].tag, round_i + 1, step_i + 1, SC[sc].n, p->name);
-        if (sc == 2 && t2_run == T2P_HZ && tlog_n > TLOG_ROT && t0_flush()) {   /* HZ1: dil logu ulozen (zacatek kroku = nikdy za REC) ⇒ dalsi soubor */
+        if (sc == 2 && T2P_IS_HZ(t2_run) && tlog_n > TLOG_ROT && t0_flush()) {   /* HZ1: dil logu ulozen (zacatek kroku = nikdy za REC) ⇒ dalsi soubor */
             tlog_part++; tlog_n = 0; tlog_full = 0;
             t0_log("=== T2 cast %s (lvtest %s): pokracovani logu, dil %d (predchozi dil ulozen) ===\n", T2P[t2_run].name, LVTEST_BUILD, tlog_part + 1); }
         t0_log("KROK %d/%d %s (t=%d)\n", step_no(), t0_rounds * SC[sc].n, p->name, (int)now);
@@ -1286,10 +1327,46 @@ static void t0_tick(uint32_t now)
                (int)(spyr / d), (int)(spyr * 10u / d % 10u), (int)mpyr, (int)PYR_MAX, bpyr, (int)(shd / d), (int)(shd * 10u / d % 10u), (int)mhd, (int)HEDL_MAX, bhd,
                nfz, nlv, (int)(ep1 - ep0), still ? "STOJI" : "bezi", (int)ms_dchg, (unsigned)snap_va[1], (unsigned)snap_va[2], (unsigned)snap_da[1], (unsigned)snap_da[2],
                &crop_h1_cur ? crop_h1_cur : -1, (int)shamem_read(0xC0F07050u), &crop_13_h1n ? crop_13_h1n : -1, bad ? "CHYBA: " : "OK", r);
-        if (t2_run != T2P_HZ || bad)   /* HZ1: v ping-pongu (100 kroku, 2 presety) jen pri chybe */
+        if (!T2P_IS_HZ(t2_run) || bad)   /* HZ1: v ping-pongu (100 kroku, 2 presety) jen pri chybe */
         t0_log("   LCD podpis (EEKO, INFO): 11590 %x 112C8 %x 11308 %x\n", (unsigned)shamem_read(0xC0F11590u), (unsigned)shamem_read(0xC0F112C8u), (unsigned)shamem_read(0xC0F11308u));   /* T2v17 (R1): nativ 720x480 027F03BF/00550304/00550304, 1x3 16:9 08D9054F/001C0911/00550311; zastaraly te2 = 112C8 z druheho rezimu */
-        if (sc == 2 && (t2_run == T2P_HZ || (bad & (F_LCDSTILL | F_LCDFRZ)))) hz_log(now - ms_t0);   /* HZ1: sonda za okno (brana jen u stojiciho LCD) */
+        if (sc == 2 && (T2P_IS_HZ(t2_run) || (bad & (F_LCDSTILL | F_LCDFRZ)))) hz_log(now - ms_t0);   /* HZ1: sonda za okno (brana jen u stojiciho LCD) */
         step_bad |= bad; snap_have[1] = snap_have[2] = 0;
+        act_next(now); return; }
+    case ST_HZW: {   /* HZ2: 1× za s: dobra sekunda = stav30 4 a MEMNAVI alloc >= 100/s (OK 191–195, zamrz 24 [M]); faze 0 hlidani, 1 paka ZAP, 2 paka zpet, 9 drzeni po OK */
+        {   const uint32_t da = disp_addr(); if (da != hw_dlast) { hw_dchg++; hw_dlast = da; } }
+        if (now - hw_al_t < 1000u) return;
+        {   const uint32_t al = hz_alloc(); hw_rate = (al - hw_al0) * 1000u / (now - hw_al_t); hw_al0 = al; hw_al_t = now; }
+        const uint32_t kn = &lvfix_hz[0] ? lvfix_hz[HZ_K1N] : 0u; const int live = kn != hw_kn, good = live && hz_s30() == 4u && hw_rate >= 100u; hw_kn = kn;
+        if (!live && now - st_t >= 3000u && hw_ph == 0) { step_bad |= F_MODE; t0_log("   HZ2: sonda lvfix_hz nezije (bez debug kitu / hz1 0) - start Evf nelze hodnotit\n"); act_next(now); return; }
+        if (hw_ph == 9) {   /* drzeni po OK (a1 se rozjede ~3,4-3,9 s po prepnuti [M]) */
+            if (now - hw_okt < (uint32_t)cur_act()->c * 1000u) return;
+            t0_log("   HZ2 OK (%d. prepnuti): dobra sekunda %d ms po zacatku hlidani | na konci stav30 %d alloc %d/s disp zmen %d | GC +2C %x +34 %x +38 %x +28 %x | LastRamClear %x %x | vzorku stavu 0:%d 1:%d 2:%d 3:%d 4:%d\n", hz2_n, (int)(hw_okt - st_t),
+                   (int)hz_s30(), (int)hw_rate, (int)hw_dchg, (unsigned)lvfix_hz[HZ_K2G + 3], (unsigned)lvfix_hz[HZ_K2G + 5], (unsigned)lvfix_hz[HZ_K2G + 6], (unsigned)lvfix_hz[HZ_K2G + 2], (unsigned)lvfix_hz[HZ_K2G + 17], (unsigned)lvfix_hz[HZ_K2G + 18],
+                   (int)(lvfix_hz[HZ_K2S] - hzS[HZ_K2S]), (int)(lvfix_hz[HZ_K2S + 1] - hzS[HZ_K2S + 1]), (int)(lvfix_hz[HZ_K2S + 2] - hzS[HZ_K2S + 2]), (int)(lvfix_hz[HZ_K2S + 3] - hzS[HZ_K2S + 3]), (int)(lvfix_hz[HZ_K2S + 4] - hzS[HZ_K2S + 4]));
+            hz_log(now - st_t); act_next(now); return; }
+        if (hw_ph == 0) {
+            if (good) { hz2_n++; hw_okt = now; hw_ph = 9; return; }
+            if (now - st_t < 5000u) return;
+            hz2_n++; hz2_frz++; step_bad |= F_LCDFRZ;   /* 5 s bez dobre sekundy (7 s po konci prepnuti) = zamrzly start */
+            t0_log("   HZ2 ZAMRZ %d (z %d prepnuti): 5 s bez dobre sekundy\n", hz2_frz, hz2_n);
+            hz2_dump("pasivne"); hz_log(now - st_t);
+            snap_take(1); snap_write_lv(1, "L"); ag_nsnap++; snap_have[1] = 0;
+            if (!hz2_unstick) { hz2_stuck = 1; act_next(now); return; }
+            call("lv_enable_disp");   /* Canon eventproc FF17F360: GC+0x28 = 1 (jen RAM) ⇒ r8 != 0 v evfVdInterrupt „3rd Frame“ ⇒ LastRamClear ⇒ stav 3 ⇒ 4 */
+            t0_log("   HZ2 PAKA: lv_enable_disp (GC+0x28 := 1), mereni 3 s\n");
+            hw_ph = 1; hw_pt = now; hw_dchg = 0; return; }
+        if (hw_ph == 1) {
+            if (!good && now - hw_pt < 3000u) return;
+            if (good) hz2_fix++; else hz2_nofix++;
+            t0_log("   HZ2 PAKA %s za %d ms (uspechu %d, bez ucinku %d)\n", good ? "ZABRALA: stav30 4 a alloc >= 100/s" : "BEZ UCINKU", (int)(now - hw_pt), hz2_fix, hz2_nofix);
+            hz2_dump("s pakou");
+            call("lv_disable_disp");   /* navrat: GC+0x28 := 0 (FF17F374) */
+            hw_ph = 2; hw_pt = now; hw_dchg = 0; return; }
+        if (now - hw_pt < 3000u) return;   /* faze 2: 3 s po vraceni paky */
+        hz2_dump("paka zpet (+3 s)");
+        t0_log("   HZ2 po vraceni paky: %s\n", good ? "LV bezi (stav30 4, alloc >= 100/s)" : "zamrzly stav trva ⇒ dalsi prepnuti vynechana do pristiho REC");
+        snap_take(2); snap_write_lv(2, "M"); ag_nsnap++; snap_have[2] = 0;
+        if (!good) hz2_stuck = 1;
         act_next(now); return; }
     case ST_FIN:   /* T2v16: vysledek posledniho zaseku lvfix chodi ~8 s po bounce ⇒ max 12 s pockat, pak verdikt */
         if (lad_pending() && now - st_t < 12000u) return;
@@ -2067,9 +2144,9 @@ static struct menu_entry lvtest_menu[] = {
         { .name = "Run T2 (STABLE)", .select = t2_run_sel, .update = t0_upd,
           .help = "All: Release extras, then all 18 Crop mood modes + Half preview (LV idle / after REC / menu / playback, REC checked from file). Step shown on top.",
           .help2 = "All: ~60 min, ~60 GB. Start right after power on. Play a video in front of the camera. STABLE verdict on screen and in T2SUM (extras: T2P12)." },
-        { .name = "T2 part", .priv = &t2_part, .max = T2P_N - 1, .choices = CHOICES("All (STABLE)", "1x3 only", "1x1 only", "1x3 -> 3x3 6x", "bits matrix", "variance ABAB (player)", "REC right after REC", "3x3 HFR", "1x1 Half", "1x3 + Half + bits", "1x1 REC stop x24", "REC after player", "Release extras", "Half ping-pong"),
+        { .name = "T2 part", .priv = &t2_part, .max = T2P_N - 1, .choices = CHOICES("All (STABLE)", "1x3 only", "1x1 only", "1x3 -> 3x3 6x", "bits matrix", "variance ABAB (player)", "REC right after REC", "3x3 HFR", "1x1 Half", "1x3 + Half + bits", "1x1 REC stop x24", "REC after player", "Release extras", "Half ping-pong", "Half switch fast"),
           .help = "Which T2 steps run. Only All counts as the STABLE gate. Resets to All at power on.",
-          .help2 = "Release extras ~20 min, ~40 GB: 1st REC after power on until buffer full 2x, preview modes, Centre 4K/UHD/3K 14+12 bit, 1x3 60 s 2x. 1x1 only ~18 min. 1x1 Half ~7 min. Half ping-pong ~20 min, ~20 GB, Rounds 1 (debug kit)." },
+          .help2 = "Release extras ~20 min, ~40 GB: 1st REC after power on until buffer full 2x, preview modes, Centre 4K/UHD/3K 14+12 bit, 1x3 60 s 2x. 1x1 only ~18 min. 1x1 Half ~7 min. Half ping-pong ~40 min, ~20 GB. Half switch fast ~25 min, ~6 GB, Rounds 1 (debug kit)." },
         { .name = "Run T3 (SD quick)", .select = t3_run_sel, .update = t0_upd,
           .help = "~1.5 min: 2x REC 5 s + clip check + playback of the new clip; logs SD driver flags and whether the SD part (.M00) has frames.",
           .help2 = "Stops recording after the first SD failure (card protection). Ends with SAFE TO POWER OFF." },
