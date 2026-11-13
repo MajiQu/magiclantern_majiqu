@@ -950,6 +950,27 @@ static void hz_k1_tick(void)
         for (uint32_t i = 0; i < 16u; i++) lvfix_hz[HZ_K2G + 1u + i] = gok ? MEM(g + go[i]) : 0u;
         for (uint32_t i = 0; i < 4u; i++) lvfix_hz[HZ_K2G + 17u + i] = MEM(0x25F20u + 4u * i);
         lvfix_hz[HZ_K2G + 21u] = MEM(c + 0x34u); lvfix_hz[HZ_K2G + 22u] = MEM(c + 0x48u); lvfix_hz[HZ_K2G + 23u] = MEM(c + 0x4Cu); }
+    /* AEWB1 (FX617, research_2026_11_13_x5_start_readoutdone §3): pole priznaku BadFrame a handshake zmeny rezimu AEWB — jen cteni RAM (ukazatele overene rozsahem + magic) */
+#define HZ_PV(p) ((p) >= 0x1000u && (p) < 0x1FFFFF00u && !((p) & 3u))
+    {   volatile uint32_t *k = &lvfix_hz[HZ_K3];
+        const uint32_t ed = MEM(c + 0x6Cu), es = MEM(0x25F1Cu), A = MEM(0x24354u);
+        const uint32_t bf = HZ_PV(ed) ? MEM(ed + 8u) : 0xEEu;
+        uint32_t fl = 0, ast = 0xEu, d80 = 0;
+        k[1] = bf; k[2] = HZ_PV(es) ? MEM(es + 0x1Cu) : 0xEEu; k[3] = MEM(c + 0x40u);
+        if (HZ_PV(A)) {
+            const uint32_t so = MEM(A + 0xCu), D = MEM(A + 0x14u), C = MEM(A + 0x10u), CC = MEM(A + 0x24u);
+            fl |= 1u; k[7] = MEM(A + 0x50u);
+            if (HZ_PV(so)) { ast = MEM(so + 0x1Cu); k[4] = ast; }
+            if (HZ_PV(D)) { if (MEM(D) == MEM(0xFF920F3Cu)) fl |= 2u; d80 = MEM(D + 0x80u); k[5] = d80; k[6] = MEM(D + 0x84u); k[13] = MEM(D + 0xB4u); }
+            if (HZ_PV(C)) { if (MEM(C) == MEM(0xFF9514B4u)) fl |= 4u; k[14] = MEM(C + 0xA4u); k[15] = MEM(C + 0xA0u);
+                static uint32_t p70 = 0; const uint32_t v70 = MEM(C + 0x70u); if (v70 != p70) { k[26]++; p70 = v70; } k[16] = v70; k[17] = MEM(C + 0x80u); }
+            if (HZ_PV(CC)) { if (MEM(CC) == MEM(0xFF921010u)) fl |= 8u; k[8] = MEM(CC + 0x10u); k[9] = MEM(CC + 0x14u); k[10] = MEM(CC + 0x28u); k[11] = MEM(CC + 0x78u); k[12] = MEM(CC + 0xA4u); } }
+        k[0] = fl; k[18] = MEM(0x292CCu); k[19] = MEM(0x2D2E0u); k[20] = (MEM(0x318FCu) & 0xFFu) | ((MEM(0x31900u) & 0xFFu) << 8) | ((MEM(0x2934Cu) & 0xFFu) << 16); k[21] = MEM(0x25EF4u);
+        k[23]++; if (ast != 4u) k[24]++; if (d80) k[25]++;
+        static uint32_t run = 0, pbf = 0xFFu, past = 0xFFu;
+        if (bf && bf != 0xEEu) { k[22]++; if (++run > k[27]) k[27] = run; } else run = 0;
+        if ((bf ? 1u : 0u) != pbf) { if (pbf != 0xFFu) hz_ev(HZE_BF, ((bf ? 1u : 0u) << 8) | (d80 & 0xFFu)); pbf = bf ? 1u : 0u; }
+        if (ast != past) { if (past != 0xFFu) hz_ev(HZE_AST, ((past & 0xFu) << 4) | (ast & 0xFu)); past = ast; } }
 }
 /* FX316 aw7_dl (kazdy klip ES2 [M FX316 sude klipy AW7 40/40, vynulovano 103/140, bez zamrzu]): ve FX315 [M] dalsi snimek bez AW7 ⇔ H = ISR ch4 → Canon START ≥ ~3,7 ms (VD prisel, kdyz handler
  * jeste bezel ⇒ Blanking DeadLine nastavil +0x3C ⇒ pristi handler na C240 preskoci prideleni sad 7–0xB). V a1 cte SSLT nas RD z RAM po STARTu (ne zivy senzor) ⇒ pro

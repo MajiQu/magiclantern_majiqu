@@ -525,13 +525,13 @@ static void hz_log(uint32_t len_ms)
                        kx = lvfix_hz[HZ_K1X] - hzW[HZ_K1X], kl = lvfix_hz[HZ_K1L];
         t0_log("   EVF1 okno: vzorku %d | plny preskok (popc >= 28) %d | castecny %d | +3C nastaven %d | bez ctx %d | posl popc %d 3C %d 38 %d stav30 %d\n", (int)kn, (int)kf, (int)kp, (int)kc,
                (int)kx, (int)(kl & 0xFFu), (int)((kl >> 8) & 1u), (int)((kl >> 9) & 1u), (int)((kl >> 12) & 0xFu)); }
-    static const char *const nm[] = { "?", "DS", "LV", "KILL", "FILL0", "FILL1ms", "SSLT", "SSD", "BLK1", "BZ5ack", "BZ5done", "BZ1ack", "BZ1done", "BZLds", "EVF", "S30" };   /* EVF2: S30 = hrana stavu startu Evf (arg = stary << 4 | novy) */   /* PACE1: + bounce crop_rec (done arg = ms, 8xxx = strop); EVF1: EVF = hrana plneho preskoku (arg jako posl.) */
+    static const char *const nm[] = { "?", "DS", "LV", "KILL", "FILL0", "FILL1ms", "SSLT", "SSD", "BLK1", "BZ5ack", "BZ5done", "BZ1ack", "BZ1done", "BZLds", "EVF", "S30", "AST", "BF" };   /* EVF2: S30 = hrana stavu startu Evf (arg = stary << 4 | novy) */   /* PACE1: + bounce crop_rec (done arg = ms, 8xxx = strop); EVF1: EVF = hrana plneho preskoku (arg jako posl.) */
     const uint32_t e1 = lvfix_hz[HZ_EVN], e0 = (e1 - hzS[HZ_EVN] > HZ_EVK) ? e1 - HZ_EVK : hzS[HZ_EVN];
     n = snprintf(b, sizeof(b), "   HZ1 udalosti od startu kroku (%d%s):", (int)(e1 - hzS[HZ_EVN]), e1 - hzS[HZ_EVN] > HZ_EVK ? ", jen posledni" : "");
     for (uint32_t k = e0; k < e1; k++) {
         if (n > (int)sizeof(b) - 40) { t0_log("%s\n", b); n = snprintf(b, sizeof(b), "   HZ1 udalosti (pokr.):"); }   /* EVF1: radek t0_log max 511 znaku ⇒ zalomit */
         const uint32_t i = k % HZ_EVK, t = lvfix_hz[HZ_EV + 2u * i], ca = lvfix_hz[HZ_EV + 2u * i + 1u], c = ca >> 16;
-        n += snprintf(b + n, sizeof(b) - n, " +%d %s %x", (int)(t - hz_tS), c < 16u ? nm[c] : "?", (unsigned)(ca & 0xFFFFu)); }
+        n += snprintf(b + n, sizeof(b) - n, " +%d %s %x", (int)(t - hz_tS), c < 18u ? nm[c] : "?", (unsigned)(ca & 0xFFFFu)); }
     t0_log("%s\n", b);
     if (&crop_bz_stat[0]) t0_log("   bounce crop_rec (od zapnuti): %d, tempo %d | PACE2 cekani %d, strop dokonceni %d, start nezacal %d, max %d ms\n", (int)crop_bz_stat[0], (int)crop_bz_stat[5],
                                  &crop_bz2_stat[0] ? (int)crop_bz2_stat[0] : -1, &crop_bz2_stat[0] ? (int)crop_bz2_stat[1] : -1, &crop_bz2_stat[0] ? (int)crop_bz2_stat[2] : -1, &crop_bz2_stat[0] ? (int)crop_bz2_stat[3] : -1);
@@ -555,9 +555,23 @@ static void hz2_regs(const char *tag)
     t0_log("   HZ2 reg %s: 6008 %x 6014 %x 6800 %x 6804 %x 713C %x 7150 %x 7050 %x | ds %d sada %d\n", tag, (unsigned)shamem_read(0xC0F06008u), (unsigned)shamem_read(0xC0F06014u), (unsigned)shamem_read(0xC0F06800u),
            (unsigned)shamem_read(0xC0F06804u), (unsigned)shamem_read(0xC0F0713Cu), (unsigned)shamem_read(0xC0F07150u), (unsigned)shamem_read(0xC0F07050u), (int)lv_dispsize, &crop_x5_w ? crop_x5_w : -1);
 }
+/* AEWB1 (FX617): pole BadFrame / AEWB ze sondy lvfix_hz[HZ_K3..] + vlastni citac CBR_VSYNC (evfReadOutDone bezi?) — research_2026_11_13_x5_start_readoutdone §3 */
+static volatile uint32_t hz_vs = 0;   /* CBR_VSYNC: jen inkrement (uloha Evf, pravidlo 4) */
+static unsigned int hz_vsync_cbr(unsigned int unused) { hz_vs++; return CBR_RET_CONTINUE; }
+static uint32_t hw_vs0 = 0, hw_vd0 = 0, hw_vs_rate = 0, hw_vd_rate = 0;
+static void hz2_aewb(const char *tag)
+{
+    if (!&lvfix_hz[0]) return;
+    const volatile uint32_t *k = &lvfix_hz[HZ_K3];
+    t0_log("   HZ2 aewb %s: BadFrame %x | vsync %d/s VD %d/s | Evf st %d ca %x | AEWB st %d | D80 %x D84 %d A50 %d | CC 10 %d 14 %d 28 %x rshd %x alo %x | Dmode %x | C a4 %d a0 %d f70 %x z80 %d | vdh %x mask %x en %x | magic %x\n", tag,
+           (unsigned)k[1], (int)hw_vs_rate, (int)hw_vd_rate, (int)k[2], (unsigned)k[3], (int)k[4], (unsigned)k[5], (int)k[6], (int)k[7], (int)k[8], (int)k[9], (unsigned)k[10], (unsigned)k[11], (unsigned)k[12],
+           (unsigned)k[13], (int)k[14], (int)k[15], (unsigned)k[16], (int)k[17], (unsigned)k[18], (unsigned)k[19], (unsigned)k[20], (unsigned)k[0]);
+    t0_log("   HZ2 aewb %s od startu kroku: vzorku %d | s BadFrame %d (nejdelsi rada od zapnuti %d) | AEWB st != 4: %d | D80 != 0: %d | zmen C+70 %d\n", tag, (int)(k[23] - hzS[HZ_K3 + 23]), (int)(k[22] - hzS[HZ_K3 + 22]), (int)k[27],
+           (int)(k[24] - hzS[HZ_K3 + 24]), (int)(k[25] - hzS[HZ_K3 + 25]), (int)(k[26] - hzS[HZ_K3 + 26]));
+}
 static void hz2_dump(const char *tag)
 {
-    hz2_regs(tag);
+    hz2_regs(tag); hz2_aewb(tag);
     if (!&lvfix_hz[0]) return;
     const volatile uint32_t *g = &lvfix_hz[HZ_K2G];
     t0_log("   HZ2 %s: stav30 %d alloc %d/s disp zmen %d | GC %x +24 %x +28 %x +2C %x +30 %x +34 %x +38 %x +3C %x +40 %x +44 %x +48 %x +4C %x +50 %x +54 %x +5C %x +60 %x +64 %x\n", tag, (int)hz_s30(), (int)hw_rate, (int)hw_dchg,
@@ -887,7 +901,7 @@ static void act_run(uint32_t now)
     if (t2_run == T2P_HZ2 && hz2_stuck && (a->a == A_MODE || a->a == A_HZW) && step_has(A_HZW)) {   /* jen kroky prepinani, ne navrat rezimu na konci */   /* HZ2: zamrzly stav trva (zoom bounce ho nespravi [M FX611 krok 2]) ⇒ neprepinat, pockat na REC */
         hz2_skip++; t0_log("   HZ2: prepnuti vynechano - zamrzly start Evf trva, obnovi az REC (vynechano %d)\n", hz2_skip); step_finish(0); next_step(now); return; }
     if (a->a == A_HZW) {   /* HZ2: hlidani startu Evf po prepnuti (sonda lvfix_hz, jen s debug kitem) */
-        hz_snap(hzW); hz_alW = hw_al0 = hz_alloc(); hw_al_t = now; hw_rate = 0; hw_kn = &lvfix_hz[0] ? lvfix_hz[HZ_K1N] : 0u; hw_ph = 0; hw_pt = now; hw_okt = 0; hw_dchg = 0; hw_dlast = disp_addr();
+        hz_snap(hzW); hz_alW = hw_al0 = hz_alloc(); hw_al_t = now; hw_rate = 0; hw_kn = &lvfix_hz[0] ? lvfix_hz[HZ_K1N] : 0u; hw_ph = 0; hw_pt = now; hw_okt = 0; hw_dchg = 0; hw_dlast = disp_addr(); hw_vs0 = hz_vs; hw_vd0 = *(volatile uint32_t *)0x25EF4u;
         go(ST_HZW, now); return; }
     if (a->a == A_REC || a->a == A_RECFULL) {   /* XT1: A_RECFULL = totez + do samovolneho zastaveni (strop c s), radky REC+ */
         const int sec = a->a == A_RECFULL ? (int)(a->c & 0xFFFF) : (int)a->c;
@@ -1082,7 +1096,7 @@ static void t0_tick(uint32_t now)
                hdmi_code >= 5 ? "HDMI" : "LCD", hdmi_code, get_yuv422_vram() ? get_yuv422_vram()->width : -1, get_yuv422_vram() ? get_yuv422_vram()->height : -1,
                GetFreeMemForMalloc(), GetFreeMemForAllocateMemory(), am_max());
         if (sc == 2 && t2_run == T2P_HZ2) hz2_pace_arm();   /* PACE2: pred hlavickou, at je v ni efektivni hodnota (pravidlo 13) */
-        if (sc == 2) t0_log("   tempo zoom bounce crop_rec (crop_bz_pace): %d (2 = PACE2 podle startu Evf, 1 = PACE1, 0 = puvodni, -1 = crop_rec bez paky) | HZ1 sonda lvfix: %s | EVF2 stav30 + GC v HZ1 (fx612) | paka hz2_unstick %d (jen cast Half switch fast, az PO pasivnim snimku zamrzu)\n",
+        if (sc == 2) t0_log("   tempo zoom bounce crop_rec (crop_bz_pace): %d (2 = PACE2 podle startu Evf, 1 = PACE1, 0 = puvodni, -1 = crop_rec bez paky) | HZ1 sonda lvfix: %s | EVF2 stav30 + GC + AEWB1 BadFrame v HZ1 (fx617) | paka hz2_unstick %d (jen cast Half switch fast, az PO pasivnim snimku zamrzu)\n",
                             &crop_bz_pace ? crop_bz_pace : -1, &lvfix_hz[0] ? "ano (data jen s debug kitem)" : "NE", (int)hz2_unstick);   /* pravidlo 13 */
         static char cfgp[96]; snprintf(cfgp, sizeof(cfgp), "%smlv_lite.cfg", get_config_dir());   /* T2g: config AKTIVNIHO presetu (FX328 [M]: ML/SETTINGS/ = vyp, preset 5.7K2.46 = spanning ZAP) */
         {   static char cb[1024]; cfg_span = 0; FILE *f = FIO_OpenFile(cfgp, O_RDONLY | O_SYNC);   /* T2f: spanning z configu (SD se nesaha) */
@@ -1362,7 +1376,8 @@ static void t0_tick(uint32_t now)
         {   const uint32_t da = disp_addr(); if (da != hw_dlast) { hw_dchg++; hw_dlast = da; } }
         if (hw_ph == 1 || hw_ph == 2) lw_tick(now, now - hw_pt >= 500u);   /* HZ3: zivost obrazu LCD po pace (otisk bufferu po 100 ms; 1. 0,5 s = nabeh) */
         if (now - hw_al_t < 1000u) return;
-        {   const uint32_t al = hz_alloc(); hw_rate = (al - hw_al0) * 1000u / (now - hw_al_t); hw_al0 = al; hw_al_t = now; }
+        {   const uint32_t al = hz_alloc(), dt = now - hw_al_t, vd = *(volatile uint32_t *)0x25EF4u, vs = hz_vs;
+            hw_rate = (al - hw_al0) * 1000u / dt; hw_vs_rate = (vs - hw_vs0) * 1000u / dt; hw_vd_rate = (vd - hw_vd0) * 1000u / dt; hw_vs0 = vs; hw_vd0 = vd; hw_al0 = al; hw_al_t = now; }
         const uint32_t kn = &lvfix_hz[0] ? lvfix_hz[HZ_K1N] : 0u; const int live = kn != hw_kn, good = live && hz_s30() == 4u && hw_rate >= 100u; hw_kn = kn;
         if (!live && now - st_t >= 3000u && hw_ph == 0) { step_bad |= F_MODE; t0_log("   HZ2: sonda lvfix_hz nezije (bez debug kitu / hz1 0) - start Evf nelze hodnotit\n"); act_next(now); return; }
         if (hw_ph == 9) {   /* drzeni po OK (a1 se rozjede ~3,4-3,9 s po prepnuti [M]) */
@@ -1370,7 +1385,7 @@ static void t0_tick(uint32_t now)
             t0_log("   HZ2 OK (%d. prepnuti): dobra sekunda %d ms po zacatku hlidani | na konci stav30 %d alloc %d/s disp zmen %d | GC +2C %x +34 %x +38 %x +28 %x | LastRamClear %x %x | vzorku stavu 0:%d 1:%d 2:%d 3:%d 4:%d\n", hz2_n, (int)(hw_okt - st_t),
                    (int)hz_s30(), (int)hw_rate, (int)hw_dchg, (unsigned)lvfix_hz[HZ_K2G + 3], (unsigned)lvfix_hz[HZ_K2G + 5], (unsigned)lvfix_hz[HZ_K2G + 6], (unsigned)lvfix_hz[HZ_K2G + 2], (unsigned)lvfix_hz[HZ_K2G + 17], (unsigned)lvfix_hz[HZ_K2G + 18],
                    (int)(lvfix_hz[HZ_K2S] - hzS[HZ_K2S]), (int)(lvfix_hz[HZ_K2S + 1] - hzS[HZ_K2S + 1]), (int)(lvfix_hz[HZ_K2S + 2] - hzS[HZ_K2S + 2]), (int)(lvfix_hz[HZ_K2S + 3] - hzS[HZ_K2S + 3]), (int)(lvfix_hz[HZ_K2S + 4] - hzS[HZ_K2S + 4]));
-            hz2_regs("OK"); hz_log(now - st_t); act_next(now); return; }
+            hz2_regs("OK"); hz2_aewb("OK"); hz_log(now - st_t); act_next(now); return; }
         if (hw_ph == 0) {
             if (good) { hz2_n++; hw_okt = now; hw_ph = 9; return; }
             if (now - st_t < 5000u) return;
@@ -2232,3 +2247,7 @@ MODULE_INFO_START()
     MODULE_DEINIT(lvtest_deinit)
 MODULE_INFO_END()
 
+
+MODULE_CBRS_START()
+    MODULE_CBR(CBR_VSYNC, hz_vsync_cbr, 0)   /* AEWB1: citac snimku (vstup 5 automatu Evf = evfReadOutDone) */
+MODULE_CBRS_END()

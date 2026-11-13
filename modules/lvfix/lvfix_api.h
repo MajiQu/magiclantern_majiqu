@@ -57,10 +57,19 @@ enum { HZ_AW = 0,        /* [0..16]  MEMNAVI AllocateWrite po sel 0..0x10 (sel >
        HZ_K2S = 44,      /* [44..48] vzorku se stavem ctx+0x30 = 0, 1, 2, 3, >= 4 */
        HZ_K2G = 49,      /* [49..72] posledni vzorek (ne rozdil): GC ukazatel (0 = neplatny podpis), GC+0x24,28,2C,30,34,38,3C,40,44,48,4C,50,54,5C,60,64,
                           * MEM(0x25F20),24,28,2C (LastRamClear adr 1/2, HDMI, +0x10), ctx+0x34,+0x48,+0x4C */
-       HZ_EV = 76,       /* kruh HZ_EVK udalosti po 2 slovech: t (ms od zapnuti), (kod << 16) | arg */
-       HZ_N = 76 + 2 * 32 };
+       /* AEWB1 (FX617, memory research_2026_11_13_x5_start_readoutdone/SYNTEZA.md §3): podpis zamrzu = vetev BadFrame FF16C25C v evfReadOutDone (ExactData+8 != 0 ⇒ bez
+        * AllocateWrite sad 7–0xB, 0xF, 0x10, historie +0x2C beze zmeny) a EvfSetJobParam bez zadani zobrazeni; priznak pise AeWbController. Jen cteni RAM, 10×/s.
+        * A = MEM(0x24354) objekt AEWB, D = MEM(A+0x14) DSTOCK, C = MEM(A+0x10) AeWbController, CC = MEM(A+0x24) ColorController: */
+       HZ_K3 = 73,       /* [73..100] posledni vzorek: 0 platnost (bit 0 A, 1 D magic, 2 C magic, 3 CC magic), 1 ExactData+8 (BadFrame), 2 stav automatu Evf, 3 ctx+0x40,
+                          * 4 stav automatu AEWB, 5 D+0x80 (bity BadFrameStatus), 6 D+0x84, 7 A+0x50, 8 CC+0x10, 9 CC+0x14, 10 CC+0x28, 11 CC+0x78:7A, 12 CC+0xA4:A6,
+                          * 13 D+0xB4:B6, 14 C+0xA4, 15 C+0xA0, 16 C+0x70, 17 C+0x80, 18 MEM(0x292CC), 19 MEM(0x2D2E0), 20 MEM(0x318FC) | 31900 << 8 | 2934C << 16,
+                          * 21 MEM(0x25EF4) citac VD; kumulativne: 22 vzorku s BadFrame, 23 vzorku platnych, 24 vzorku se stavem AEWB != 4, 25 vzorku s D+0x80 != 0,
+                          * 26 zmen C+0x70, 27 nejdelsi souvisla rada vzorku s BadFrame */
+       HZ_EV = 104,      /* kruh HZ_EVK udalosti po 2 slovech: t (ms od zapnuti), (kod << 16) | arg */
+       HZ_N = 104 + 2 * 48 };
 #define HZ_K2GN 24
-#define HZ_EVK 32        /* PACE1: 16 → 24; EVF1: 24 → 32 (+ hrany plneho preskoku) */
+#define HZ_K3N 28
+#define HZ_EVK 48        /* PACE1: 16 → 24; EVF1: 24 → 32 (+ hrany plneho preskoku); AEWB1: 48 (+ hrany stavu AEWB a BadFrame) */
 enum { HZE_DS = 1,       /* hrana lv_dispsize (arg = nova hodnota; vzorek rl_task 10×/s) */
        HZE_LV,           /* hrana „LV bezi“ = lv && !LV_PAUSED (arg 0/1; vzorek rl_task) */
        HZE_KILL,         /* a1 ukonceno KILL (arg = a1a_why) */
@@ -75,7 +84,9 @@ enum { HZE_DS = 1,       /* hrana lv_dispsize (arg = nova hodnota; vzorek rl_tas
        HZE_BZ1D,         /* … LCD radek EEKO x1 + 2 VD (arg = ms, | 0x8000 = strop) */
        HZE_BZL,          /* … set_lv_zoom(5) vratil (arg = lv_dispsize) */
        HZE_K1,           /* EVF1: hrana plneho preskoku (popcount >= 28 zacal / skoncil; arg = jako HZ_K1L) */
-       HZE_S30 };        /* EVF2: hrana stavu startu Evf ctx+0x30 (arg = stary << 4 | novy; vzorek 10×/s — kratke stavy nevidi) */
+       HZE_S30,          /* EVF2: hrana stavu startu Evf ctx+0x30 (arg = stary << 4 | novy; vzorek 10×/s — kratke stavy nevidi) */
+       HZE_AST,          /* AEWB1: hrana stavu automatu AEWB (arg = stary << 4 | novy) */
+       HZE_BF };         /* AEWB1: hrana BadFrame ExactData+8 (arg = novy << 8 | D+0x80 & 0xFF) */
 /* PACE1: lvfix_x5_done = pocet dokoncenych initu x5 (SSD po SSLT x5; i bez kitu — signal pro tempo bounce v crop_rec), lvfix_hz_note = zapis do kruhu HZ1 (jen s kitem) */
 
 enum { LVM_NONE = 0, LVM_13 = 1, LVM_NAT = 2, LVM_X5 = 3 };   /* rezim LV = typ klipu; PLAY1: LVM_X5 = 1x1 v x5 (a1/O4 nahled Full) */
