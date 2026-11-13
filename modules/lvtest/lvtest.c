@@ -539,17 +539,25 @@ static void hz_log(uint32_t len_ms)
 /* HZ2 (FX612): hlidani startu Evf po prepnuti. stav30 = ctx+0x30 evfVdInterrupt (4 = bezi; zamrz [M FX611 3/3] = 2 „3rd Frame“). Paka = runtime .data. */
 static volatile int __attribute__((used, section(".data"))) hz2_unstick = 1;
 /* PACE2 (FX615): cast „Half switch fast“ si sama armuje crop_bz_pace = hz2_pace (2 = tempo podle startu Evf; 0 = puvodni bounce) a po konci / preruseni vraci puvodni hodnotu */
-static volatile int __attribute__((used, section(".data"))) hz2_pace = 2;
+static volatile int __attribute__((used, section(".data"))) hz2_pace = 0;   /* FX616: 0 — PACE2 [M FX615] VYVRACEN: zamrz v kroku 11 uz pri 1. vstupu do x5 po dokoncenem startu x1 (zadny prekryv pozadavku) */
 static int hz2_pace_old = -99;
 static void hz2_pace_arm(void) { if (&crop_bz_pace && hz2_pace_old == -99) { hz2_pace_old = crop_bz_pace; crop_bz_pace = hz2_pace; } }
 static void hz2_pace_back(void) { if (&crop_bz_pace && hz2_pace_old != -99) { crop_bz_pace = hz2_pace_old; hz2_pace_old = -99; } }
 static uint32_t hw_al0 = 0, hw_al_t = 0, hw_rate = 0, hw_kn = 0, hw_ph = 0, hw_pt = 0, hw_okt = 0, hw_dchg = 0, hw_dlast = 0;
 static int hz2_n = 0, hz2_frz = 0, hz2_fix = 0, hz2_nofix = 0, hz2_skip = 0, hz2_stuck = 0, hz2_cut = 0, hz2_lcd = 0;   /* hz2_lcd: paka ozivila LCD (stav30 4 a obraz zije), i kdyz alloc zustal nizky [M FX612 krok 162] */
-static volatile int __attribute__((used, section(".data"))) hz2_max = 3;   /* OSD2: tolik zamrzu staci ⇒ zbytek prepnuti a REC vynechat, vratit rezim (0 = bez zkraceni) */
+static volatile int __attribute__((used, section(".data"))) hz2_max = 2;   /* OSD2: tolik zamrzu staci ⇒ zbytek prepnuti a REC vynechat, vratit rezim (0 = bez zkraceni) */
 static int step_has(int act) { for (int k = 0; k < 4 && SC[sc].st[step_i].act[k].a != A_END; k++) if (SC[sc].st[step_i].act[k].a == act) return 1; return 0; }
 static uint32_t hz_s30(void) { return &lvfix_hz[0] ? ((lvfix_hz[HZ_K1L] >> 12) & 0xFu) : 0xFu; }
+/* REG1 (FX616): casovani cteni, ktere crop_rec v x5 prepisuje (reg_override_zoom_fps_33k: 6014 timer B, 6800, 6804 okno, 713C HEAD3 = ReadOutDone, 7150 HEAD4)
+ * + 6008 timer A, 7050 HEAD1 — stin EngDrvOut (shamem_read, zadne primy MMIO). Zamrz = evfReadOutDone se nevola [M FX614] ⇒ je HEAD3 / timer B jiny nez u OK tehoz presetu? */
+static void hz2_regs(const char *tag)
+{
+    t0_log("   HZ2 reg %s: 6008 %x 6014 %x 6800 %x 6804 %x 713C %x 7150 %x 7050 %x | ds %d sada %d\n", tag, (unsigned)shamem_read(0xC0F06008u), (unsigned)shamem_read(0xC0F06014u), (unsigned)shamem_read(0xC0F06800u),
+           (unsigned)shamem_read(0xC0F06804u), (unsigned)shamem_read(0xC0F0713Cu), (unsigned)shamem_read(0xC0F07150u), (unsigned)shamem_read(0xC0F07050u), (int)lv_dispsize, &crop_x5_w ? crop_x5_w : -1);
+}
 static void hz2_dump(const char *tag)
 {
+    hz2_regs(tag);
     if (!&lvfix_hz[0]) return;
     const volatile uint32_t *g = &lvfix_hz[HZ_K2G];
     t0_log("   HZ2 %s: stav30 %d alloc %d/s disp zmen %d | GC %x +24 %x +28 %x +2C %x +30 %x +34 %x +38 %x +3C %x +40 %x +44 %x +48 %x +4C %x +50 %x +54 %x +5C %x +60 %x +64 %x\n", tag, (int)hz_s30(), (int)hw_rate, (int)hw_dchg,
@@ -1362,7 +1370,7 @@ static void t0_tick(uint32_t now)
             t0_log("   HZ2 OK (%d. prepnuti): dobra sekunda %d ms po zacatku hlidani | na konci stav30 %d alloc %d/s disp zmen %d | GC +2C %x +34 %x +38 %x +28 %x | LastRamClear %x %x | vzorku stavu 0:%d 1:%d 2:%d 3:%d 4:%d\n", hz2_n, (int)(hw_okt - st_t),
                    (int)hz_s30(), (int)hw_rate, (int)hw_dchg, (unsigned)lvfix_hz[HZ_K2G + 3], (unsigned)lvfix_hz[HZ_K2G + 5], (unsigned)lvfix_hz[HZ_K2G + 6], (unsigned)lvfix_hz[HZ_K2G + 2], (unsigned)lvfix_hz[HZ_K2G + 17], (unsigned)lvfix_hz[HZ_K2G + 18],
                    (int)(lvfix_hz[HZ_K2S] - hzS[HZ_K2S]), (int)(lvfix_hz[HZ_K2S + 1] - hzS[HZ_K2S + 1]), (int)(lvfix_hz[HZ_K2S + 2] - hzS[HZ_K2S + 2]), (int)(lvfix_hz[HZ_K2S + 3] - hzS[HZ_K2S + 3]), (int)(lvfix_hz[HZ_K2S + 4] - hzS[HZ_K2S + 4]));
-            hz_log(now - st_t); act_next(now); return; }
+            hz2_regs("OK"); hz_log(now - st_t); act_next(now); return; }
         if (hw_ph == 0) {
             if (good) { hz2_n++; hw_okt = now; hw_ph = 9; return; }
             if (now - st_t < 5000u) return;
