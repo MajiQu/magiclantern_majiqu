@@ -551,7 +551,7 @@ static volatile int __attribute__((used, section(".data"))) hz2_pace = 0;   /* F
 static int hz2_pace_old = -99;
 /* WF2 (FX619): [M FX618 krok 35] aewb_setwaitflag 0 v zamrzu ⇒ BadFrame 0, AEWB 7 → 4, dirigent dokoncil odlozeny restart, alloc 196/s, LV uplne.
  * Test prevence: cast „Half switch fast“ drzi MEM(0x2934C) = 0 po cely beh (hz2_wf, .data) a na konci / pri preruseni vraci 1 (vychozi Canonu [M „en 10101“]). */
-static volatile int __attribute__((used, section(".data"))) hz2_wf = 1;
+static volatile int __attribute__((used, section(".data"))) hz2_wf = 0;   /* FX621: 0 = priznak Canonu beze zmeny (jako produkt) ⇒ test opravy FACE1 meri zamrzy; FX619/FX620: 1 */
 static int hz2_wf_on = 0, hz2_ccmis = 0;   /* hz2_ccmis: OK prepnuti, po kterych ColorController drzi stary rezim (vypocet barev neodpovedel, ale nic neceka) */
 static void hz2_pace_arm(void) { if (&crop_bz_pace && hz2_pace_old == -99) { hz2_pace_old = crop_bz_pace; crop_bz_pace = hz2_pace; }
     if (hz2_wf && !hz2_wf_on) { call("aewb_setwaitflag", 0); hz2_wf_on = 1; } }
@@ -588,9 +588,9 @@ static void hz2_ccq(const char *tag)
 {
     if (!&lvfix_hz[0]) return;
     const volatile uint32_t *q = &lvfix_hz[HZ_K4]; const uint32_t *s0 = &hzS[HZ_K4];
-    t0_log("   HZ2 ccq %s: ColorCalc st %d | CC 14 %d 1C %d 18 %d 20 %d 24 %d BC0 %d BC4 %d B74 %d | PS 25C %x 260 %x | lvface st %d cbr %d det %d face %d 56C %d 5AC %d VD %d | buf %x WH %x zn %x | tab %x %x | rd %x | job %d %d | magic %x\n", tag,
-           (int)q[1], (int)lvfix_hz[HZ_K3 + 9], (int)q[2], (int)q[6], (int)q[7], (int)q[8], (int)q[3], (int)q[4], (int)q[5], (unsigned)q[9], (unsigned)q[10], (int)q[11], (int)q[12], (int)q[13], (int)q[23], (int)q[14], (int)q[15], (int)q[24],
-           (unsigned)q[16], (unsigned)q[17], (unsigned)q[18], (unsigned)q[21], (unsigned)q[22], (unsigned)q[25], (int)q[19], (int)q[20], (unsigned)q[0]);
+    t0_log("   HZ2 ccq %s: ColorCalc st %d | CC 14 %d 1C %d 18 %d 20 %d 24 %d BC0 %d BC4 %d B74 %d | PS 25C %x 260 %x | lvface st %d cbr %d det %d face %d 56C %d 5AC %d | buf %x WH %x zn %x | FACE 11410 %x 04610 %x (nativ 11d01ab / 11d0282), v x5 nativ %d z %d vzorku od startu kroku | job %d %d | magic %x\n", tag,
+           (int)q[1], (int)lvfix_hz[HZ_K3 + 9], (int)q[2], (int)q[6], (int)q[7], (int)q[8], (int)q[3], (int)q[4], (int)q[5], (unsigned)q[9], (unsigned)q[10], (int)q[11], (int)q[12], (int)q[13], (int)q[23], (int)q[14], (int)q[15],
+           (unsigned)q[16], (unsigned)q[17], (unsigned)q[18], (unsigned)q[21], (unsigned)q[22], (int)(q[24] - s0[24]), (int)(q[25] - s0[25]), (int)q[19], (int)q[20], (unsigned)q[0]);
     t0_log("   HZ2 ccq %s od startu kroku: CC+14 hran 0>1 %d (posl +%d ms) 1>0 %d (posl +%d ms) | vzorku stavu lvface 0:%d 1:%d 2:%d 3:%d 4:%d 5:%d 6:%d zmen %d | detekci %d | znacka zac %d kon %d ze %d\n", tag,
            (int)(q[26] - s0[26]), (int)(q[27] - hz_tS), (int)(q[28] - s0[28]), (int)(q[29] - hz_tS), (int)(q[30] - s0[30]), (int)(q[31] - s0[31]), (int)(q[32] - s0[32]), (int)(q[33] - s0[33]), (int)(q[34] - s0[34]), (int)(q[35] - s0[35]),
            (int)(q[36] - s0[36]), (int)(q[37] - s0[37]), (int)(q[38] - s0[38]), (int)(q[39] - s0[39]), (int)(q[40] - s0[40]), (int)(q[41] - s0[41]));

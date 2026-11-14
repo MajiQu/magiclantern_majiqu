@@ -70,11 +70,11 @@ enum { HZ_AW = 0,        /* [0..16]  MEMNAVI AllocateWrite po sel 0..0x10 (sel >
         * lvface, +0xC priznak lvfaceImageCompleteCBR, +0x18 citac lvfaceCompleteFace od startu lvface), LVF = MEM(0x240F4) objekt lvface (+0x2C buffer FaceYuv, +0x10 tabulka
         * W / H, +0x5AC VD posledni zadosti), RD = MEM(0x25EC0+0x10) (FF169F60). Znacky 0x0BADFACE na buf[0] a buf + W·H·3/2 − 4 pise lvfaceRequestImage FF16E444 a
         * FF16F37C zada OBE prepsane [K vlastni disasm 14.11.]; pole CC / PS / CCALC jsou [K agent] — plati jen s bitem magic: */
-       HZ_K4 = 101,      /* [101..148] posledni vzorek: 0 platnost (1 CC magic, 2 PS magic, 4 LVF magic, 8 CCALC magic, 0x10 lvface objekt magic, 0x20 RD ukazatel, 0x40 znacky
+       HZ_K4 = 101,      /* [101..148] posledni vzorek: 0 platnost (1 CC magic, 2 PS magic, 4 LVF magic, 8 CCALC magic, 0x10 lvface objekt magic, 0x20 FACE MMIO precten (FX621), 0x40 znacky
                           * vyhodnoceny), 1 stav ColorCalc, 2 CC+0x1C, 3 CC+0xBC0, 4 CC+0xBC4, 5 CC+0xB74, 6 CC+0x18, 7 CC+0x20, 8 CC+0x24, 9 PS+0x25C, 10 PS+0x260,
                           * 11 stav lvface, 12 FS+0xC, 13 FS+0x18, 14 LVF+0x56C, 15 LVF+0x5AC, 16 buffer FaceYuv, 17 W << 16 | H pro znacky, 18 znacky (bit 0 zacatek
-                          * neprepsan, bit 1 konec neprepsan), 19 MEM(0x263DC+0x24), 20 MEM(0x26408+0x24), 21 tabulka +0xA << 16 | +0xC, 22 tabulka +0xE << 16 | +0x10,
-                          * 23 LVF+0x570 (FaceNum), 24 RD[0] citac VD, 25 RD+0xC | RD+8 << 8 | RD+0x1C << 16; kumulativne: 26 hran CC+0x14 0→1, 27 cas posledni (ms),
+                          * neprepsan, bit 1 konec neprepsan), 19 MEM(0x263DC+0x24), 20 MEM(0x26408+0x24), 21 C0F11410 (vystup FACE), 22 C0F04610 (kanal FACE),
+                          * 23 LVF+0x570 (FaceNum), 24 vzorku x5 s FACE = nativ 428×286 (kumulativne), 25 vzorku x5 s ctenim FACE (kumulativne); kumulativne: 26 hran CC+0x14 0→1, 27 cas posledni (ms),
                           * 28 hran 1→0, 29 cas posledni, 30..36 vzorku se stavem lvface 0..6+, 37 zmen stavu lvface, 38 prirustku FS+0x18 (dokoncene detekce),
                           * 39 vzorku se znackou na zacatku, 40 na konci, 41 vzorku s vyhodnocenymi znackami; snimek pri hrane lv_dispsize → 5: 42 stav ColorCalc,
                           * 43 CC+0x14 | CC+0x1C << 8 | stav lvface << 16, 44 pole 38, 45 cas (ms); pri hrane → 1: 46 pole 38, 47 stav ColorCalc | CC+0x14 << 8 | CC+0x1C << 16 */

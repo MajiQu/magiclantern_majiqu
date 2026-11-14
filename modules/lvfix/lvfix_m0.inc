@@ -27,6 +27,45 @@ static volatile uint32_t x5_ssd_sub = 0, x5_ssd_miss = 0, x5_ssd_pre150 = 0, x5_
 #define X5TA_TAB (0x41E4C284u + 5u * 0x38u)
 static volatile uint32_t x5ta_on = 0, x5ta_sv[2], x5ta_set = 0, x5ta_rest = 0, x5ta_bad = 0;
 static void x5ta_restore(void) { if (!x5ta_on) return; MEM(X5TA_TAB) = x5ta_sv[0]; MEM(X5TA_TAB + 4u) = x5ta_sv[1]; x5ta_on = 0; x5ta_rest++; }
+/* FACE1 (popis u face1_on v lvfix.c): radek 5 +0x20..+0x34 tehoz EEKO radku (necachovany alias); cte ho FUN_01e149ce v cmd2 i cmd3 (kazdy job s FaceYuv) ⇒
+ * prepinat jen v ssd haku se slotem (jako X5TA) a drzet po celou dobu nasi sady; radek 5 cte jen slot rezimu 5 (x1 radek 1, x10 radek 6 se nesahaji). */
+#define FACE1_ROW (X5TA_TAB + 0x20u)
+static const uint16_t face1_tab[][8] = {   /* vystup developu W (+0x15C), H (+0x164) → frakce H velky, maly, V velky, maly, decim H, decim V
+                                            * [E emu_face_fixsets.py: C0F11410 = 0x011D01AB (428×286), C0F04610 = 0x011D0282 (642 B × 286), 0 assertu] */
+    { 1632u,  608u, 136u, 107u, 152u, 143u, 2u, 1u },   /* 1635 Fast */
+    { 2032u,  384u, 127u, 107u, 192u, 143u, 3u, 0u },   /* 1637 Half (ROM 754×143) */
+    { 1632u, 1264u, 136u, 107u, 158u, 143u, 2u, 3u },   /* 1639 O4 */
+    { 2032u, 1168u, 127u, 107u, 146u, 143u, 3u, 3u },   /* 1641 2K 1:1 */
+    { 1632u,  784u, 136u, 107u, 196u, 143u, 2u, 1u },   /* 1643 K5 Full */
+    { 1632u,  464u, 136u, 107u, 232u, 143u, 2u, 0u },   /* 1649 K9 (ROM 606×172) */
+    { 1792u,  576u, 112u, 107u, 144u, 143u, 3u, 1u },   /* 1795 3.5K Fast */
+    { 1792u, 1200u, 112u, 107u, 150u, 143u, 3u, 3u },   /* 1799 3.5K Full */
+    { 1792u,  688u, 112u, 107u, 172u, 143u, 3u, 1u },   /* 1803 3.5K Full REC */
+};
+static const uint32_t face1_rom[6] = { 144u, 107u, 192u, 143u, 1u, 1u };   /* ROM radek 5 +0x20..+0x34 (eeko_main.bin 0x01E4C3BC = 0x01E4C284 + 5·0x38 + 0x20) */
+static uint32_t face1_live = 0;
+static void face1_rbk(void)
+{
+    face1_rb = MEM(FACE1_ROW) | (MEM(FACE1_ROW + 4u) << 8) | (MEM(FACE1_ROW + 8u) << 16) | (MEM(FACE1_ROW + 0xCu) << 24);
+    face1_rb2 = MEM(FACE1_ROW + 0x10u) | (MEM(FACE1_ROW + 0x14u) << 8);
+}
+static void face1_restore(void)
+{
+    if (!face1_live) return;
+    for (uint32_t k = 0; k < 6u; k++) MEM(FACE1_ROW + 4u * k) = face1_rom[k];
+    face1_live = 0; face1_cur = 0; face1_rest++; face1_rbk();
+}
+static void face1_apply(uint32_t d)   /* d = slot rezimu 5 nasi sady PO zasahu x5_ssd_hook */
+{
+    const uint32_t W = MEM(d + 0x15Cu), H = MEM(d + 0x164u);
+    if (!face1_on || x5ta_on) { face1_restore(); return; }   /* T-A meni vstup FACE (radek 5 [0]/[1]) ⇒ tabulka neplati */
+    const uint16_t *t = 0;
+    for (uint32_t i = 0; i < sizeof(face1_tab) / sizeof(face1_tab[0]); i++) if (face1_tab[i][0] == W && face1_tab[i][1] == H) { t = face1_tab[i]; break; }
+    if (!t) { face1_miss++; face1_restore(); return; }
+    if (!face1_live) for (uint32_t k = 0; k < 6u; k++) if (MEM(FACE1_ROW + 4u * k) != face1_rom[k]) { face1_bad++; face1_rbk(); return; }   /* neocekavany obsah ⇒ nesahat */
+    for (uint32_t k = 0; k < 6u; k++) MEM(FACE1_ROW + 4u * k) = t[2u + k];
+    face1_live = 1; face1_cur = (W << 16) | H; face1_set++; face1_rbk();
+}
 static void x5ta_apply(void)   /* jen z nativniho 1/1 (jinak nesahat a pocitat) */
 {
     if (x5ta_on) return;
@@ -47,7 +86,7 @@ static void x5_ssd_hook(uint32_t *regs)   /* ssd_hook (init LV, vzacne). X5T0: s
 {
     hz_ev(HZE_SSD, &crop_preset_index ? (uint32_t)crop_preset_index : 0xFFu);   /* HZ1 K3: SSDEV init (par k HZE_SSLT) */
     if (x5_sslt_pend) { x5_sslt_pend = 0u; lvfix_x5_done++; }   /* PACE1: init x5 dokoncen (SSLT x5 → SSD) */
-    if (!x5t0_on && !(&crop_preset_index && (crop_preset_index == 3 || crop_preset_index == 5))) { x5ta_restore(); x5l1_live = 0; return; }   /* X5T13, X5L1; CZ1: + 3.5K */
+    if (!x5t0_on && !(&crop_preset_index && (crop_preset_index == 3 || crop_preset_index == 5))) { x5ta_restore(); face1_restore(); x5l1_live = 0; return; }   /* X5T13, X5L1; CZ1: + 3.5K */
     uint32_t hs[2] = { 0u, 0u }, b = MEM(SSD_OBJP);
     if (regs[4] >= 0x1000u && regs[4] < 0x20000000u && !(regs[4] & 3u)) hs[0] = MEM(regs[4] + 0xCu);
     if (b >= 0x1000u && b < 0x20000000u && !(b & 3u)) hs[1] = MEM(b + 0xCu);
@@ -104,12 +143,14 @@ static void x5_ssd_hook(uint32_t *regs)   /* ssd_hook (init LV, vzacne). X5T0: s
             }
             x5_ssd_sub++;
         }
+        if (w && e) face1_apply(d); else face1_restore();   /* FACE1: obraz lvface z vystupu developu nasi sady = nativnich 428×286 (nativ x5 ⇒ ROM) */
         for (uint32_t k = 0; k < 124u; k++) x5_ssd[k] = MEM(d + 4u * k);   /* po zasahu = co develop dostal */
         x5_ssd_d = d; x5_ssd_n++; x5_ssd_t = (uint32_t)get_ms_clock();
         return;
     }
     x5_ssd_miss++;
     x5ta_restore();   /* X5T13: slot nepoznan ⇒ nativ */
+    face1_restore();   /* FACE1: radek 5 cte jen slot rezimu 5 ⇒ u x1 neskodne, nepoznany x5 ⇒ ROM */
     x5l1_live = 0;    /* X5L1 */
 }
 /* X5T1 te2 radky x5 + okno histogramu: zapis HNED pri volbe v menu (EEKO radek prebira az pri initu), navrat pri nativ / mimo 3.3K. */

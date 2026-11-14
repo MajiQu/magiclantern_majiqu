@@ -531,6 +531,14 @@ static void hz_ev(uint32_t code, uint32_t arg)   /* z haku i z uloh: jen RAM, kr
 void lvfix_hz_note(uint32_t code, uint32_t arg) { hz_ev(code, arg); }   /* PACE1: udalosti bounce z crop_rec (jen s kitem) */
 volatile uint32_t lvfix_x5_done = 0;   /* PACE1: dokonceny init x5 = SSD po SSLT x5 (x5_ssd_hook); cte crop_rec (tempo bounce), produkt — jen inkrement */
 static volatile uint32_t x5_sslt_pend = 0;
+/* FACE1 (14.11., memory project_FX620_CCQ1B_vysledek_zavod_ALO_lvface_x5_2026_11_14, /ml_5d/analysis_face_x5): EEKO stupen FACE (LESRSZ i0 C0F11344 + kanal C0F04600)
+ * zmensuje VYSTUP developu pomery z tabulky 0x01E4C284 radku slotu (+0x20 frakce H velky/maly, V velky/maly, +0x30 decim H, +0x34 decim V) na obraz FaceYuv pro lvface.
+ * Canon je ma pro nativ x1 (1904×1274) i x5 (1152×768) tak, ze vyjde PRESNE 428×286 = 183 612 B (= W·H·3/2 bufferu lvface se znackami 0x0BADFACE) [K tabulka + E].
+ * Nase sady x5 dodaji jiny develop [M 11394 v M0] ⇒ Half 1637 754×143 = 161 590 B (konec neprepsan ⇒ lvface „Bad Face“ navzdy ⇒ ALO_TARGET visi ⇒ zamrz Half)
+ * [M FX620 znacky + 0/69 detekci v x5], Full/Fast/3.5K 205–490 kB (zapis ZA buffer) [E]. Vstup derivace (pravidlo 8): pri initu nasi sady (x5_ssd_hook) radek 5 FACE
+ * = hodnoty, ktere pro vystup developu sady daji nativnich 428×286 [E emu_face_fixsets.py 9/9, 0 assertu, mimo FACE registry beze zmeny]; nativ / nepoznany rozmer ⇒ ROM. */
+static volatile uint32_t __attribute__((used, section(".data"))) face1_on = 1;   /* FX621: 1 = oprava FACE v nasich sadach x5; 0 = beze zmeny (ROM) */
+static volatile uint32_t face1_set = 0, face1_rest = 0, face1_bad = 0, face1_miss = 0, face1_cur = 0, face1_rb = 0, face1_rb2 = 0;
 volatile uint32_t lvfix_te2rec = 0;   /* FX193: zrcadlo x5t_rec pro crop_rec (ceka pred initem x5 jako lvfix_te2w) */
 static inline uint32_t x5_out_eff(void)   /* FX193: vyska vystupu LCD pro okno histogramu / pruhy; behem cekani na restart LV (volba v menu) mensi z bezici a nove — okno nesmi presahnout vystup (B1525 zasek LCD) */
 {
@@ -975,7 +983,7 @@ static void hz_k1_tick(void)
      * Jen cteni RAM (ukazatele overene rozsahem + magic); buffer FaceYuv se cte toutez adresou jako Canon ve FF16F3F4 (2 slova). */
 #define HZ_PB(p) ((((p) & ~0x40000000u) >= 0x1000u) && (((p) & ~0x40000000u) < 0x1FFFFF00u) && !((p) & 3u))
     {   volatile uint32_t *q = &lvfix_hz[HZ_K4];
-        const uint32_t A = MEM(0x24354u), sc = MEM(0x29350u), sf = MEM(0x25F94u), L = MEM(0x240F4u), R = MEM(0x25ED0u), now = (uint32_t)get_ms_clock();
+        const uint32_t A = MEM(0x24354u), sc = MEM(0x29350u), sf = MEM(0x25F94u), L = MEM(0x240F4u), now = (uint32_t)get_ms_clock();
         uint32_t fl = 0, c14 = 0, c1c = 0, cst = 0xEu, fst = 0xEu;
         if (HZ_PV(A)) {
             const uint32_t C = MEM(A + 0x10u), CC = MEM(A + 0x24u);
@@ -986,14 +994,13 @@ static void hz_k1_tick(void)
         if (HZ_PV(sf)) { if (MEM(sf) == MEM(0x22F08u)) fl |= 0x10u; fst = MEM(sf + 0x1Cu); }
         q[1] = cst; q[11] = fst; q[12] = MEM(0x25F94u + 0xCu); q[19] = MEM(0x263DCu + 0x24u); q[20] = MEM(0x26408u + 0x24u);
         {   static uint32_t p18 = 0; const uint32_t v18 = MEM(0x25F94u + 0x18u); if (v18 > p18) q[38] += v18 - p18; p18 = v18; q[13] = v18; }
-        uint32_t mode = 0, r1c = 0;
-        if (HZ_PV(R)) { fl |= 0x20u; mode = MEM(R + 0xCu); r1c = MEM(R + 0x1Cu); q[24] = MEM(R); q[25] = (mode & 0xFFu) | ((MEM(R + 8u) & 0xFFu) << 8) | ((r1c & 0xFFu) << 16); }
+        if (lv && !LV_PAUSED) {   /* FACE1 (FX621): co EEKO skutecne naprogramoval pro FaceYuv — vystup LESRSZ i0 C0F11410 a kanal FACE C0F04610 (nativ 0x011D01AB / 0x011D0282) */
+            const uint32_t f10 = (uint32_t)shamem_read(0xC0F11410u), f04 = (uint32_t)shamem_read(0xC0F04610u);
+            fl |= 0x20u; q[21] = f10; q[22] = f04;
+            if (lv_dispsize == 5) { q[25]++; if (f10 == 0x011D01ABu && f04 == 0x011D0282u) q[24]++; } }
         if (HZ_PV(L) && MEM(L) == MEM(0xFF7A2F90u)) {
-            const uint32_t tab = MEM(L + 0x10u), b = MEM(L + 0x2Cu);
-            uint32_t w = MEM(L + 0x1Cu), h = MEM(L + 0x20u);   /* W / H posledniho lvfaceRequestFace — jen kdyz tabulku nelze pouzit (RD+0x1C != 0) */
+            const uint32_t b = MEM(L + 0x2Cu), w = MEM(L + 0x1Cu), h = MEM(L + 0x20u);   /* W / H posledniho lvfaceRequestFace = 428×286 [M FX620] = nativ x1 i x5 [E]; tabulka LVF+0x10 mimo RAM */
             fl |= 4u; q[14] = MEM(L + 0x56Cu); q[15] = MEM(L + 0x5ACu); q[16] = b; q[23] = MEM(L + 0x570u);
-            if (HZ_PV(tab)) { const volatile uint16_t *t = (const volatile uint16_t *)tab; q[21] = ((uint32_t)t[5] << 16) | t[6]; q[22] = ((uint32_t)t[7] << 16) | t[8];
-                if ((fl & 0x20u) && !r1c) { if (mode - 2u <= 3u) { w = t[7]; h = t[8]; } else { w = t[5]; h = t[6]; } } }
             q[17] = (w << 16) | (h & 0xFFFFu);
             const uint32_t len = (w * h * 3u) >> 1;
             if (w && h && w <= 4096u && h <= 4096u && len >= 8u && !(len & 3u) && HZ_PB(b) && HZ_PB(b + len - 4u)) {
@@ -7239,6 +7246,9 @@ static int lvg_konfig(char *b, int n)   /* LVG1: konfigurace + citace (KONFIG pr
     r += snprintf(b + r, n - r, " | zdroje BOOT/PR/LAD/OFF/WD/PLAY/TEST reinit %d/%d/%d/%d/%d/%d/%d odm %d/%d/%d/%d/%d/%d/%d",
                   (int)lvg_n[0], (int)lvg_n[1], (int)lvg_n[2], (int)lvg_n[3], (int)lvg_n[4], (int)lvg_n[5], (int)lvg_n[6],
                   (int)lvg_dn[0], (int)lvg_dn[1], (int)lvg_dn[2], (int)lvg_dn[3], (int)lvg_dn[4], (int)lvg_dn[5], (int)lvg_dn[6]);
+    if (r > n - 1) r = n - 1;
+    r += snprintf(b + r, n - r, " | FACE1 obraz lvface v x5 (paka %d): nastaveno %d vraceno %d ROM nesedi %d rozmer neznamy %d | posledni develop %dx%d radek %x / %x",
+                  (int)face1_on, (int)face1_set, (int)face1_rest, (int)face1_bad, (int)face1_miss, (int)(face1_cur >> 16), (int)(face1_cur & 0xFFFFu), (unsigned)face1_rb, (unsigned)face1_rb2);
     if (r > n - 1) r = n - 1;
     return r;
 }
