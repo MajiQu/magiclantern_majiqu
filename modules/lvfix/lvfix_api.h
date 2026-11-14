@@ -92,7 +92,7 @@ enum { HZE_DS = 1,       /* hrana lv_dispsize (arg = nova hodnota; vzorek rl_tas
        HZE_SSLT,         /* x5_sslt: deskriptor S x5 (arg = x5_act() != 0) */
        HZE_SSD,          /* x5_ssd_hook (arg = crop_preset_index) */
        HZE_BLK1,         /* 1. presmerovani cerneho pri radku EEKO != (5,0) od posledniho (5,0) (arg = r0 << 8 | r1) */
-       HZE_BZ5,          /* PACE1 crop_rec bounce: set_zoom(5) vratil (arg = ACK 1/0) */
+       HZE_BZ5,          /* 9..13 rezervovano (PACE1 bounce crop_rec, odstraneno UK15 — kody udalosti beze zmeny kvuli parserum logu) */
        HZE_BZ5D,         /* … init x5 dokoncen (SSLT x5 + SSD) + 2 VD (arg = cekano ms, | 0x8000 = strop) */
        HZE_BZ1,          /* … set_zoom(1) vratil (arg = ACK) */
        HZE_BZ1D,         /* … LCD radek EEKO x1 + 2 VD (arg = ms, | 0x8000 = strop) */
@@ -102,7 +102,6 @@ enum { HZE_DS = 1,       /* hrana lv_dispsize (arg = nova hodnota; vzorek rl_tas
        HZE_AST,          /* AEWB1: hrana stavu automatu AEWB (arg = stary << 4 | novy) */
        HZE_BF,           /* AEWB1: hrana BadFrame ExactData+8 (arg = novy << 8 | D+0x80 & 0xFF) */
        HZE_C14 };        /* CCQ1b: hrana CC+0x14 (dotaz ColorCalc venku; arg = novy << 8 | (CC+0x1C != 0) << 4 | stav ColorCalc) */
-/* PACE1: lvfix_x5_done = pocet dokoncenych initu x5 (SSD po SSLT x5; i bez kitu — signal pro tempo bounce v crop_rec), lvfix_hz_note = zapis do kruhu HZ1 (jen s kitem) */
 
 enum { LVM_NONE = 0, LVM_13 = 1, LVM_NAT = 2, LVM_X5 = 3 };   /* rezim LV = typ klipu; PLAY1: LVM_X5 = 1x1 v x5 (a1/O4 nahled Full) */
 #define LVFIX_R6804_13  0x0962011Bu                /* 1x3 5.7K 2.46 (crop_rec); FIRE rezimy obecne = api fire_mode() */

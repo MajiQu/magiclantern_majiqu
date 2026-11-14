@@ -4866,67 +4866,13 @@ static void center_canon_preview()
 }
 
 /* faster version than the one from ML core */
-static int set_zoom(int zoom)   /* PACE1: vraci ACK property (1 = potvrzeno; NEznamena hotovou prestavbu LV) */
+static void set_zoom(int zoom)
 {
-    if (RECORDING) return 0;
-    if (is_movie_mode() && video_mode_crop) return 0;
+    if (RECORDING) return;
+    if (is_movie_mode() && video_mode_crop) return;
     zoom = COERCE(zoom, 1, 10);
     if (zoom > 1 && zoom < 10) zoom = 5;
-    return prop_request_change_wait(PROP_LV_DISPSIZE, &zoom, 4, 1000);
-}
-/* PACE1 (12.11.2026, FX610): TEMPO ZOOM BOUNCE. Vstup do x5 z pollingu dela set_zoom(5); set_zoom(1); set_lv_zoom(5) (Danne 5d3 2020) a set_zoom ceka jen na ACK
- * property, ne na prestavbu LV (DEAD_ENDS 49: Canon stavi cestu 125–300 ms po ACK) ⇒ set_zoom(1) prijde do rozjeteho initu x5. FX609 [M] Half ping-pong:
- * zamrzly LCD (pyramida/SSLT stoji, AW jen sel 0xD) = jedine prepnuti s 1 initem x5 misto 2 (OK 27/27 maji 2) ⇒ hypoteza: pozadavky x1/x5 se slily.
- * Oprava: dalsi pozadavek az po dokonceni predchoziho prechodu — x5: lvfix_x5_done (SSD po SSLT x5), x1: radek LCD v EEKO = 1; pak 2 snimky VD.
- * Strop 1000 / 600 ms, preruseni pri vypinaci / konci LV; udalosti do kruhu HZ1 lvfix (jen s kitem). Paka crop_bz_pace (.data, 1 = tempo, 0 = puvodni). */
-volatile int __attribute__((used, section(".data"))) crop_bz_pace = 0;   /* export: lvtest ji vypisuje v hlavicce T2 (pravidlo 13). FX611: 0 - PACE1 [M FX610] zamrzy nesnizil (3/48, krok 65 i s uplnymi inity) => puvodni bounce; kod zustava do opravy K4, pak uklid */
-volatile uint32_t crop_bz_stat[6] = { 0 };   /* PACE1 (cte lvtest): 0 bounce, 1 strop x5, 2 strop x1, 3 max ms x5, 4 max ms x1, 5 crop_bz_pace pri poslednim bounce */
-extern volatile uint32_t __attribute__((weak)) lvfix_x5_done;
-extern void __attribute__((weak)) lvfix_hz_note(uint32_t code, uint32_t arg);
-enum { BZE_5 = 9, BZE_5D = 10, BZE_1 = 11, BZE_1D = 12, BZE_L = 13 };   /* = HZE_BZ5.. v lvfix_api.h (musi sedet) */
-static void bz_note(uint32_t c, uint32_t a) { if (&lvfix_hz_note) lvfix_hz_note(c, a); }
-static uint32_t bz_vd(void) { return *(volatile uint32_t *)0x25EF4u; }   /* citac VD (~24/s; lvfix AB1 K4) */
-static uint32_t bz_lcd_row(void) { return *(volatile uint32_t *)((0x01E8053Cu + 0x10u) | 0x40000000u); }   /* radek LCD v EEKO (necache; 5 = x5, 1 = x1; jako lvfix x5hb_job) */
-static void bz_wait(int z, uint32_t done0)   /* jen z polling ulohy (msleep smi) — nikdy z GUI/prop haku (pravidlo 4) */
-{
-    const int t0 = get_ms_clock(), lim = (z == 5) ? 1000 : 600; int ok = 0, t = 0;
-    while ((t = get_ms_clock() - t0) < lim) {
-        if (!lv || ml_shutdown_requested || (&lvfix_pwr_ev && lvfix_pwr_ev)) return;   /* pravidlo 1: po vypinaci nic */
-        if (z == 5 ? (&lvfix_x5_done && lvfix_x5_done != done0) : (bz_lcd_row() == 1u)) { ok = 1; break; }
-        msleep(10);
-    }
-    if (ok) { const uint32_t v0 = bz_vd(); for (int i = 0; i < 25 && bz_vd() - v0 < 2u; i++) msleep(10); t = get_ms_clock() - t0; }   /* + 2 snimky VD (max 250 ms) */
-    const int k = (z == 5) ? 0 : 1;
-    if (!ok) crop_bz_stat[1 + k]++;
-    if ((uint32_t)t > crop_bz_stat[3 + k]) crop_bz_stat[3 + k] = (uint32_t)t;
-    bz_note(z == 5 ? BZE_5D : BZE_1D, ((uint32_t)t & 0x7FFFu) | (ok ? 0u : 0x8000u));
-}
-
-/* PACE2 (FX615): tempo podle STAVU STARTU Canonu, ne podle nasich znacek. [M FX612 + FX614] 4/4 zamrzy: po 3. pozadavku (set_lv_zoom 5) uz zadny restart Evf
- * (0 udalosti po BZLds; 209/209 zivych restart maji) a start z predchoziho pozadavku zustane ve „3rd Frame“ (ctx+0x30 2, GC+0x2C 1) — pozadavky 5, 1, 5 jdou
- * 20 ms po sobe do rozjeteho startu. PACE1 cekal na SSLT/SSD + 2 VD (start pak jeste az ~1 s ceka na 1. zobrazeni) ⇒ krok 65 FX610 zamrzl i s nim.
- * Tady: pred pozadavkem a po kazdem pozadavku pockat, az start ZACNE (max 500 ms; nezacne = pozadavek bez restartu) a DOKONCI se (lvfix_evf_started 1, max 2000 ms).
- * Paka crop_bz_pace == 2 (vychozi 0; arm si dela lvtest „Half switch fast“). Udalosti BZ5done / BZ1done: ms | 0x8000 strop | 0x4000 start nezacal. */
-extern int __attribute__((weak)) lvfix_evf_started(void);
-volatile uint32_t crop_bz2_stat[4] = { 0 };   /* PACE2 (cte lvtest): 0 cekani, 1 strop dokonceni, 2 start nezacal, 3 max ms */
-static void bz_wait2(int z, int pre)   /* jen z polling ulohy (msleep smi) */
-{
-    if (!&lvfix_evf_started) return;
-    const int t0 = get_ms_clock(); int t = 0, began = pre, done = 0;
-    while ((t = get_ms_clock() - t0) < (began ? 2000 : 500)) {
-        if (!lv || ml_shutdown_requested || (&lvfix_pwr_ev && lvfix_pwr_ev)) return;   /* pravidlo 1: po vypinaci nic */
-        const int s = lvfix_evf_started();
-        if (s < 0) break;
-        if (!began) { if (s == 0) began = 1; }
-        else if (s == 1) { done = 1; break; }
-        msleep(10);
-    }
-    if (done) { const uint32_t v0 = bz_vd(); for (int i = 0; i < 25 && bz_vd() - v0 < 2u; i++) msleep(10); t = get_ms_clock() - t0; }   /* + 2 snimky VD */
-    crop_bz2_stat[0]++;
-    if (began && !done) crop_bz2_stat[1]++;
-    if (!began) crop_bz2_stat[2]++;
-    if ((uint32_t)t > crop_bz2_stat[3]) crop_bz2_stat[3] = (uint32_t)t;
-    if (!pre) bz_note(z == 5 ? BZE_5D : BZE_1D, ((uint32_t)t & 0x3FFFu) | (began && !done ? 0x8000u : 0u) | (!began ? 0x4000u : 0u));
+    prop_request_change_wait(PROP_LV_DISPSIZE, &zoom, 4, 1000);
 }
 
 static void iso()
@@ -5711,20 +5657,11 @@ if (CROP_PRESET_MENU == CROP_PRESET_1x3 || CROP_PRESET_MENU == CROP_PRESET_anamo
         info_led_on();
         gui_uilock(UILOCK_EVERYTHING);
         int old_zoom = lv_dispsize;
-        const int pace = crop_bz_pace, z1 = (lv_dispsize == 1) ? 5 : 1;   /* PACE1: tempo bounce (viz bz_wait) */
-        crop_bz_stat[0]++; crop_bz_stat[5] = (uint32_t)pace;
-        uint32_t d0 = &lvfix_x5_done ? lvfix_x5_done : 0u;
-        if (pace == 2) bz_wait2(old_zoom, 1);   /* PACE2: nejdriv at dobehne start z predchoziho restartu (cm_lv_apply_menu x5 → x1) */
-        bz_note(BZE_5, (uint32_t)set_zoom(z1));
-        if (pace == 1) bz_wait(z1, d0); else if (pace == 2) bz_wait2(z1, 0);
-        d0 = &lvfix_x5_done ? lvfix_x5_done : 0u;
-        bz_note(BZE_1, (uint32_t)set_zoom(old_zoom));
-        if (pace == 1) bz_wait(old_zoom, d0); else if (pace == 2) bz_wait2(old_zoom, 0);
+        set_zoom(lv_dispsize == 1 ? 5 : 1);
+        set_zoom(old_zoom);
         gui_uilock(UILOCK_NONE);
         info_led_off();
         set_lv_zoom(5);
-        bz_note(BZE_L, (uint32_t)lv_dispsize);
-        if (pace == 2) bz_wait2(5, 0);   /* PACE2: a dokoncit i posledni start, nez se vratime volajicimu */
         crop_x5e_n++; crop_x5e_t = (uint32_t)get_ms_clock();   /* FX298 A: vstup do x5 dokoncen (lvplay cil 1x1) */
     }
     return CBR_RET_CONTINUE;

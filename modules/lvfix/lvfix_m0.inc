@@ -27,7 +27,7 @@ static volatile uint32_t x5_ssd_sub = 0, x5_ssd_miss = 0, x5_ssd_pre150 = 0, x5_
 #define X5TA_TAB (0x41E4C284u + 5u * 0x38u)
 static volatile uint32_t x5ta_on = 0, x5ta_sv[2], x5ta_set = 0, x5ta_rest = 0, x5ta_bad = 0;
 static void x5ta_restore(void) { if (!x5ta_on) return; MEM(X5TA_TAB) = x5ta_sv[0]; MEM(X5TA_TAB + 4u) = x5ta_sv[1]; x5ta_on = 0; x5ta_rest++; }
-/* FACE1 (popis u face1_on v lvfix.c): radek 5 +0x20..+0x34 tehoz EEKO radku (necachovany alias); cte ho FUN_01e149ce v cmd2 i cmd3 (kazdy job s FaceYuv) ⇒
+/* FACE1 (popis u face1_set v lvfix.c): radek 5 +0x20..+0x34 tehoz EEKO radku (necachovany alias); cte ho FUN_01e149ce v cmd2 i cmd3 (kazdy job s FaceYuv) ⇒
  * prepinat jen v ssd haku se slotem (jako X5TA) a drzet po celou dobu nasi sady; radek 5 cte jen slot rezimu 5 (x1 radek 1, x10 radek 6 se nesahaji). */
 #define FACE1_ROW (X5TA_TAB + 0x20u)
 static const uint16_t face1_tab[][8] = {   /* vystup developu W (+0x15C), H (+0x164) → frakce H velky, maly, V velky, maly, decim H, decim V
@@ -58,7 +58,7 @@ static void face1_restore(void)
 static void face1_apply(uint32_t d)   /* d = slot rezimu 5 nasi sady PO zasahu x5_ssd_hook */
 {
     const uint32_t W = MEM(d + 0x15Cu), H = MEM(d + 0x164u);
-    if (!face1_on || x5ta_on) { face1_restore(); return; }   /* T-A meni vstup FACE (radek 5 [0]/[1]) ⇒ tabulka neplati */
+    if (x5ta_on) { face1_restore(); return; }   /* T-A meni vstup FACE (radek 5 [0]/[1]) ⇒ tabulka neplati */
     const uint16_t *t = 0;
     for (uint32_t i = 0; i < sizeof(face1_tab) / sizeof(face1_tab[0]); i++) if (face1_tab[i][0] == W && face1_tab[i][1] == H) { t = face1_tab[i]; break; }
     if (!t) { face1_miss++; face1_restore(); return; }
@@ -85,7 +85,6 @@ static void x5_vnx_apply(uint32_t d)
 static void x5_ssd_hook(uint32_t *regs)   /* ssd_hook (init LV, vzacne). X5T0: ssd_chk pousti jen rezim 1..3 ⇒ x5 slot (word0 5) hledat primo */
 {
     hz_ev(HZE_SSD, &crop_preset_index ? (uint32_t)crop_preset_index : 0xFFu);   /* HZ1 K3: SSDEV init (par k HZE_SSLT) */
-    if (x5_sslt_pend) { x5_sslt_pend = 0u; lvfix_x5_done++; }   /* PACE1: init x5 dokoncen (SSLT x5 → SSD) */
     if (!x5t0_on && !(&crop_preset_index && (crop_preset_index == 3 || crop_preset_index == 5))) { x5ta_restore(); face1_restore(); x5l1_live = 0; return; }   /* X5T13, X5L1; CZ1: + 3.5K */
     uint32_t hs[2] = { 0u, 0u }, b = MEM(SSD_OBJP);
     if (regs[4] >= 0x1000u && regs[4] < 0x20000000u && !(regs[4] & 3u)) hs[0] = MEM(regs[4] + 0xCu);
