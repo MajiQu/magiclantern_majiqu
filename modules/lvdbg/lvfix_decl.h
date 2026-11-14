@@ -57,6 +57,7 @@ extern volatile int __attribute__((weak)) crop_x0_top, crop_x0_top4k, crop_x0_to
 extern volatile int __attribute__((weak)) crop_33k_top, crop_33k_top_ap, crop_k9;
 extern volatile int __attribute__((weak)) crop_33k_h1, crop_h1_cur, crop_h1_set, crop_h1_back, crop_h1_skip;
 extern volatile uint32_t __attribute__((weak)) mlvl_ttl[4];
+extern volatile uint32_t __attribute__((weak)) mlvl_cpk[7];
 extern volatile uint32_t __attribute__((weak)) mlvl_cpb[6], lossless_cbr_t;
 extern volatile uint32_t __attribute__((weak)) mlvl_tc[16];
 extern volatile uint32_t __attribute__((weak)) mlvl_og1[7];
@@ -88,7 +89,7 @@ extern int __attribute__((weak)) crop_x5_rec_req;
 extern int __attribute__((weak)) crop_x5_rec;
 extern volatile int lvfix_dbgkit;
 typedef struct { uint32_t w, l1, pad[5], hd, hn, hdn, vd, vn, vdn, i2n, i2d, out, sw, wd, wp, tile, lw, rz, ab, l1b, h, at, cx; } x5w_t;
-#define X5WT_N 49   /* FX311: + K9 1649; X0F1: + UHD 1905, 3K 1545; X0F3: + Full half 1909, 1549; X0F4: + Half 1907, 1547; X0F5: + 4K 2025, 2029, 2027 */
+#define X5WT_N 50   /* FX311: + K9 1649; X0F1: + UHD 1905, 3K 1545; X0F3: + Full half 1909, 1549; X0F4: + Half 1907, 1547; X0F5: + 4K 2025, 2029, 2027; FX633: + 4K Full ¾ 2031 */
 extern int __attribute__((weak)) crop_x5_phase;
 #define DEVA_BASE_X5 0x4C580000u   /* = DEVA_BASE / DEVB_BASE (definovane az u pya_apply) */
 #define DEVB_BASE_X5 0x51680000u
@@ -99,10 +100,10 @@ extern void edmac_memcpy_res_unlock(void) __attribute__((weak));
 #define A1T_BLK (DEVA_BASE_X5 + 0x4A4000u)
 #define A1T_BLK_SZ 0x3DC000u
 typedef struct { uint16_t set, h, m, nb; uint32_t xb, db, cpw, wpb, st; } o4p_t;
-#define X5_X0(w) ((w) == 1905u || (w) == 1545u || (w) == 1909u || (w) == 1549u || (w) == 2025u || (w) == 2029u)   /* X0F3: + Full half (krok 9); X0F5: + 4K Full / Full half */
+#define X5_X0(w) ((w) == 1905u || (w) == 1545u || (w) == 1909u || (w) == 1549u || (w) == 2025u || (w) == 2029u || (w) == 2031u)   /* X0F3: + Full half (krok 9); X0F5: + 4K Full / Full half; FX633: + 4K Full ¾ */
 #define X5_X0H(w) ((w) == 1907u || (w) == 1547u || (w) == 2027u)   /* X0F5: + 4K Half */
 #define X5_HALF(w) ((w) == 1637u || X5_X0H(w))   /* X0F4: sady Half (1 blok bez kopie R, Half-lean HL1, spolecna pojistka hl_off) */
-#define X5_4K(w) ((w) == 2025u || (w) == 2029u || (w) == 2027u)
+#define X5_4K(w) ((w) == 2025u || (w) == 2029u || (w) == 2027u || (w) == 2031u)
 #define O4L_SET(w) ((w) == 1639u || (w) == 1643u || (w) == 1803u || (w) == 1649u || X5_X0(w) || (X5_HALF(w) && !hl_off))   /* X0F4: Half = 1637 + X0 Half */   /* X0F1: + X0 Full (lean jako 1803) */   /* HL1: + Half (W 2176), dokud pojistka hl_off nezasahla */   /* FX311: + K9 (W 1760 jako K5) */   /* FX237: sady s O4-lean (W 1760, radek 3080 B; 1799 = 3.5K bez lean); FX244: + 1803 (W 1920, 3360 B) */
 #define X5_35(w) ((w) == 1795u || (w) == 1799u || (w) == 1803u || X5_X0(w) || X5_X0H(w))   /* sady CENTER_Z (X0F1: + X0 Full — cteni CENTER_Z, A1H_N35, hlidani paky hiv; X0F4: + X0 Half) */
 #define K5_LCD(w) ((w) == 1643u || (w) == 1649u)   /* FX311: sady s LCD V variantou k5_lcdv (krok RD z o4p) */
@@ -124,7 +125,7 @@ typedef struct { uint16_t set, h, m, nb; uint32_t xb, db, cpw, wpb, st; } o4p_t;
 #define O4L_RLUHD 3640u
 #define O4L_W3K   0x056301A7u   /* X0F1: 3K 1.60 Full (1545) W 1696 = konec okna 13..416 (1664) + 32 px; radek 2968 B = 106 × 28 B */
 #define O4L_RL3K  2968u
-#define O4L_W4K   0x05630227u   /* X0F5: 4K Full / Full half (2025 / 2029) W 2208 = konec okna IN-A 32..539 ·4 px (2156) + 52 px; radek 3864 B = 138 × 28 B [O k4/geom_4k §1.1] */
+#define O4L_W4K   0x05630227u   /* X0F5: 4K Full / Full half (2025 / 2029; FX633 + 2031) W 2208 = konec okna IN-A 32..539 ·4 px (2156) + 52 px; radek 3864 B = 138 × 28 B [O k4/geom_4k §1.1] */
 #define O4L_RL4K  3864u
 #define R5_DLMAX 45u      /* ms: odklad terminu komprese, dokud RD bezi (fakticky do STOP, ktery odklad nuluje) */
 #define R5_CPRIO 0x0E     /* priorita compress_task od cekani na RD do TTL_Start (Evf 0x0F, mlvl_cprio 0x10) */
@@ -254,6 +255,8 @@ extern void raw_lv_vsync(void);
 #define R5_TTLMAX 39500u   /* U13: paka r5_ttlmax ⇒ konstanta. FX249: REC s nahledem jen kdyz konec RD + T_c ≤ tohle (us po STOP) — FX246 [M] 16:9 3.3K rozbiti od 41,2 ms, OK ≤ 40,4 */   /* FX247: 16:9 Full REC s nahledem za REC (FX246 [M] ✗ sbernice) — jen experiment */
 #define R5_RDLATE 5000u   /* us: FX327 [M FX326] po HEAD1 neuplne 10/10 po RD 5,09–5,16 ms po ISR, bezne klipy max 4,45 ms ⇒ pojistka zaznamu (FX305: pred HEAD1 nepomahala) */
 #define SLW_WAIT_US 150u
+#define KB_TAIL 750u   /* us: ocas SW po HW konci komprese s FS5 [M FX632 „konec SW − HW“ ~0,72 ms] */
+#define KB_REZ  200u   /* us: rezerva */
 extern void (*task_dispatch_hook)();
 #define TS_N 64
 typedef struct { uint32_t t; const char *nm; } ts_e;
