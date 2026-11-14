@@ -88,7 +88,7 @@ extern int __attribute__((weak)) crop_x5_rec_req;
 extern int __attribute__((weak)) crop_x5_rec;
 extern volatile int lvfix_dbgkit;
 typedef struct { uint32_t w, l1, pad[5], hd, hn, hdn, vd, vn, vdn, i2n, i2d, out, sw, wd, wp, tile, lw, rz, ab, l1b, h, at, cx; } x5w_t;
-#define X5WT_N 44   /* FX311: + K9 1649; X0F1: + UHD 1905, 3K 1545; X0F3: + Full half 1909, 1549 */
+#define X5WT_N 46   /* FX311: + K9 1649; X0F1: + UHD 1905, 3K 1545; X0F3: + Full half 1909, 1549; X0F4: + Half 1907, 1547 */
 extern int __attribute__((weak)) crop_x5_phase;
 #define DEVA_BASE_X5 0x4C580000u   /* = DEVA_BASE / DEVB_BASE (definovane az u pya_apply) */
 #define DEVB_BASE_X5 0x51680000u
@@ -100,14 +100,16 @@ extern void edmac_memcpy_res_unlock(void) __attribute__((weak));
 #define A1T_BLK_SZ 0x3DC000u
 typedef struct { uint16_t set, h, m, nb; uint32_t xb, db, cpw, wpb, st; } o4p_t;
 #define X5_X0(w) ((w) == 1905u || (w) == 1545u || (w) == 1909u || (w) == 1549u)   /* X0F3: + Full half (krok 9) */
-#define O4L_SET(w) ((w) == 1639u || (w) == 1643u || (w) == 1803u || (w) == 1649u || X5_X0(w) || ((w) == 1637u && !hl_off))   /* X0F1: + X0 Full (lean jako 1803) */   /* HL1: + Half (W 2176), dokud pojistka hl_off nezasahla */   /* FX311: + K9 (W 1760 jako K5) */   /* FX237: sady s O4-lean (W 1760, radek 3080 B; 1799 = 3.5K bez lean); FX244: + 1803 (W 1920, 3360 B) */
-#define X5_35(w) ((w) == 1795u || (w) == 1799u || (w) == 1803u || X5_X0(w))   /* sady CENTER_Z (X0F1: + X0 Full — cteni CENTER_Z, A1H_N35, hlidani paky hiv) */
+#define X5_X0H(w) ((w) == 1907u || (w) == 1547u)
+#define X5_HALF(w) ((w) == 1637u || X5_X0H(w))   /* X0F4: sady Half (1 blok bez kopie R, Half-lean HL1, spolecna pojistka hl_off) */
+#define O4L_SET(w) ((w) == 1639u || (w) == 1643u || (w) == 1803u || (w) == 1649u || X5_X0(w) || (X5_HALF(w) && !hl_off))   /* X0F4: Half = 1637 + X0 Half */   /* X0F1: + X0 Full (lean jako 1803) */   /* HL1: + Half (W 2176), dokud pojistka hl_off nezasahla */   /* FX311: + K9 (W 1760 jako K5) */   /* FX237: sady s O4-lean (W 1760, radek 3080 B; 1799 = 3.5K bez lean); FX244: + 1803 (W 1920, 3360 B) */
+#define X5_35(w) ((w) == 1795u || (w) == 1799u || (w) == 1803u || X5_X0(w) || X5_X0H(w))   /* sady CENTER_Z (X0F1: + X0 Full — cteni CENTER_Z, A1H_N35, hlidani paky hiv; X0F4: + X0 Half) */
 #define K5_LCD(w) ((w) == 1643u || (w) == 1649u)   /* FX311: sady s LCD V variantou k5_lcdv (krok RD z o4p) */
 #define HL_W  0x0563021Fu   /* IN-A W 2176 (nasobek 32 px ⇒ radek 3808 B = 68 × 56 B) */
 #define HL_RL 3808u
 #define HL_C  1176u         /* RD start +RAW sl. 672 (· 14 b / 8 B) — okno IN-A o 672 px vlevo ⇒ tytez RAW sl. */
 #define HL_X1 18u
-#define R5_SET(w) ((w) == 1643u || (w) == 1803u || (w) == 1649u || X5_X0(w) || ((w) == 1637u && (!hl_off || !(&crop_x5_h169 && crop_x5_h169))))   /* FX311: + K9; HALF1: + Half; HALF2: 3.3K 16:9 Half bez nahledu jen po pojistce hl_off */   /* FX247: REC s nahledem jen v sadach Full REC (K5 3.3K / 3.5K); Full 1639 za REC = tezke O4 bez zkraceni cteni [M FX233–241] */   /* FX244: sady 3.5K (CENTER_Z): Fast, Full, Full REC */
+#define R5_SET(w) ((w) == 1643u || (w) == 1803u || (w) == 1649u || X5_X0(w) || (X5_X0H(w) && !hl_off) || ((w) == 1637u && (!hl_off || !(&crop_x5_h169 && crop_x5_h169))))   /* X0F4: + X0 Half (po pojistce hl_off REC bez nahledu, r0_rec_no) */   /* FX311: + K9; HALF1: + Half; HALF2: 3.3K 16:9 Half bez nahledu jen po pojistce hl_off */   /* FX247: REC s nahledem jen v sadach Full REC (K5 3.3K / 3.5K); Full 1639 za REC = tezke O4 bez zkraceni cteni [M FX233–241] */   /* FX244: sady 3.5K (CENTER_Z): Fast, Full, Full REC */
 #define O4_H  ((uint32_t)o4q->h)
 #define O4_M  ((uint32_t)o4q->m)
 #define O4_NB ((uint32_t)o4q->nb)

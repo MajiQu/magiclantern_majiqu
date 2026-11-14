@@ -33,7 +33,7 @@ static void x5ta_restore(void) { if (!x5ta_on) return; MEM(X5TA_TAB) = x5ta_sv[0
 static const uint16_t face1_tab[][8] = {   /* vystup developu W (+0x15C), H (+0x164) → frakce H velky, maly, V velky, maly, decim H, decim V
                                             * [E emu_face_fixsets.py: C0F11410 = 0x011D01AB (428×286), C0F04610 = 0x011D0282 (642 B × 286), 0 assertu] */
     { 1632u,  608u, 136u, 107u, 152u, 143u, 2u, 1u },   /* 1635 Fast */
-    { 2032u,  384u, 127u, 107u, 192u, 143u, 3u, 0u },   /* 1637 Half (ROM 754×143) */
+    { 2032u,  384u, 127u, 107u, 192u, 143u, 3u, 0u },   /* 1637 Half (ROM 754×143); X0F4: i 1907 UHD Half (tyz vystup 2032×384 [E half/emu_face_x0_half]) */
     { 1632u, 1264u, 136u, 107u, 158u, 143u, 2u, 3u },   /* 1639 O4 */
     { 2032u, 1168u, 127u, 107u, 146u, 143u, 3u, 3u },   /* 1641 2K 1:1 */
     { 1632u,  784u, 136u, 107u, 196u, 143u, 2u, 1u },   /* 1643 K5 Full */
@@ -45,6 +45,7 @@ static const uint16_t face1_tab[][8] = {   /* vystup developu W (+0x15C), H (+0x
     { 1568u,  816u, 196u, 107u, 204u, 143u, 1u, 1u },   /* 1545 X0F1 3K 1.60 Full (decim = ROM nativ) [E] */
     { 1952u,  400u, 122u, 107u, 200u, 143u, 3u, 0u },   /* 1909 X0F3 UHD Full half [E emu_face_x0] */
     { 1568u,  496u, 196u, 107u, 248u, 143u, 1u, 0u },   /* 1549 X0F3 3K 1.60 Full half [E] */
+    { 2032u,  432u, 127u, 107u, 216u, 143u, 3u, 0u },   /* 1547 X0F4 3K 1.60 Half (decim = 1637 [M FX621]) [E half/emu_face_x0_half] */
 };
 static const uint32_t face1_rom[6] = { 144u, 107u, 192u, 143u, 1u, 1u };   /* ROM radek 5 +0x20..+0x34 (eeko_main.bin 0x01E4C3BC = 0x01E4C284 + 5·0x38 + 0x20) */
 static uint32_t face1_live = 0;

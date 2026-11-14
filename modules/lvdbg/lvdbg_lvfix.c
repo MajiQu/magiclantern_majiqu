@@ -1082,6 +1082,10 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
                   x5w_find(1545u) ? 1 : 0, (int)o4p_of(1545u)->h, x5rc_find(1545u, (3072u << 16) | 1920u) ? 1 : 0, (unsigned)O4L_W3K, (int)O4L_RL3K, &crop_x0_top ? crop_x0_top : -1, &crop_x0_top_ap ? crop_x0_top_ap : -1,
                   x5w_find(1909u) ? 1 : 0, (int)o4p_of(1909u)->h, (int)o4p_of(1909u)->st, x5rc_find(1909u, (3840u << 16) | 1536u) ? 1 : 0,
                   x5w_find(1549u) ? 1 : 0, (int)o4p_of(1549u)->h, x5rc_find(1549u, (3072u << 16) | 1920u) ? 1 : 0);
+    if (r > n - 1) r = n - 1;
+    r += snprintf(b + r, n - r, " | X0F4 Half X0: UHD 1907 %d (h %d, x5rc %d, RD +%d B) 3K 1547 %d (h %d, x5rc %d, RD +%d B) lean 38024 %x / %d B, okno x1 %d, pojistka hl_off %d",
+                  x5w_find(1907u) ? 1 : 0, x5w_find(1907u) ? (int)x5w_find(1907u)->h : -1, x5rc_find(1907u, (3840u << 16) | 1536u) ? 1 : 0, (int)hl_c(1907u),
+                  x5w_find(1547u) ? 1 : 0, x5w_find(1547u) ? (int)x5w_find(1547u)->h : -1, x5rc_find(1547u, (3072u << 16) | 1920u) ? 1 : 0, (int)hl_c(1547u), (unsigned)HL_W, (int)HL_RL, (int)HL_X1, (int)hl_off);
     r += snprintf(b + r, n - r, " | FX244 3.5K Full REC sada 1803 %d (krok RD %d, blok %d r., lean 38024 %x / %d B, x5rc %d) cteni -%d r. navic (blanking pro slurp)", x5w_find(1803u) ? 1 : 0, (int)o4p_of(1803u)->st, (int)o4p_of(1803u)->h, (unsigned)O4L_W35, (int)O4L_RL35, x5rc_find(1803u, (3520u << 16) | 1472u) ? 1 : 0, &crop_35k_cut ? (int)crop_35k_cut : -1);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX186 pyramida 1639 FIRE %d (A %x B %x)", (int)o4_pyr, (unsigned)pya_A[0], (unsigned)pya_B[0]);

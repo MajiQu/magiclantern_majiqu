@@ -266,6 +266,9 @@ static const tstep_t t2p_x0f[] = { { "1x1 X0 Full: Preview Full (CENTER_Z)", { {
     { "1x1 X0 Full: Preview Full half (CENTER_Z)", { { A_PREV, 0x105 } } },   /* X0F3 */
     { "1x1 UHD 2.50: X0 Full half 12 b + rezim + klidne LV 28 s", { { A_BITS, 4 }, { A_MODE, W11(16) }, { A_LVMEAS, 28 } } }, T2_X0L("UHD 2.50"),
     { "1x1 3K 1.60: X0 Full half 12 b + rezim + klidne LV 28 s", { { A_BITS, 4 }, { A_MODE, W11(17) }, { A_LVMEAS, 28 } } }, T2_X0L("3K 1.60"),
+    { "1x1 X0 Full: Preview Half (CENTER_Z)", { { A_PREV, 0x102 } } },   /* X0F4: Half 1907 / 1547 (stred zaznamu 1:1, nahled i za REC) */
+    { "1x1 UHD 2.50: X0 Half 12 b + rezim + klidne LV 28 s", { { A_BITS, 4 }, { A_MODE, W11(16) }, { A_LVMEAS, 28 } } }, T2_X0L("UHD 2.50"),
+    { "1x1 3K 1.60: X0 Half 12 b + rezim + klidne LV 28 s", { { A_BITS, 4 }, { A_MODE, W11(17) }, { A_LVMEAS, 28 } } }, T2_X0L("3K 1.60"),
     { "1x1 X0 Full: Preview Centre (CENTER_Z)", { { A_PREV, 0x100 } } }, { "1x1 UHD 2.50: X0 Preview Centre + rezim + LV 10 s", { { A_MODE, W11(16) }, { A_LVMEAS, 10 } } }, T2_BACK };
 #define T2P_EXT 12   /* index v T2P = jmeno logu T2P12.TXT (i jako 1. faze „All“) */
 /* HZ1 (FX609, 12.11.2026): „Half ping-pong“ — zamrzly LCD po Half→Half (FX550 2.8K 2.35, FX608 3K 16:9 [M]: 2 z 52 vstupu, OBA po kroku „Half REC 4 s + kontrola
@@ -993,9 +996,9 @@ static void act_run(uint32_t now)
             const int rb = &crop_mood_prev ? (crop_mood_prev() & 0xFF) : -1;
             if (rb != 5 && hdmi_code >= 5) { t2_prev = 3; t0_log("   Preview := Full half: crop_mood_prevset(5) nebere (readback %d) ⇒ HDMI: Full = K9 = Full half, beh s Full\n", rb); act_next(now); return; }
             if (rb != 5) { t0_log("   Preview := Full half: crop_mood_prevset(5) nebere (readback %d), LCD Full = K5 ⇒ Full half nejde\n", rb); api_skip("crop_mood_prevset(5) Full half na LCD", 1, now); return; } }
-        if (a->c == 0x100 || a->c == 0x103 || a->c == 0x105) {   /* X0F1: Preview rodiny CENTER_Z (3.5K / UHD / 3K 1.60) — readback crop_mood_prev bity 8..15 = cm_35p */
+        if (a->c == 0x100 || a->c == 0x102 || a->c == 0x103 || a->c == 0x105) {   /* X0F1: Preview rodiny CENTER_Z (3.5K / UHD / 3K 1.60) — readback crop_mood_prev bity 8..15 = cm_35p */
             const int rb = &crop_mood_prev ? ((crop_mood_prev() >> 8) & 0xFF) : -1;
-            t0_log("   Preview CENTER_Z := %s (readback %d)\n", a->c == 0x103 ? "Full" : a->c == 0x105 ? "Full half" : "Centre", rb);
+            t0_log("   Preview CENTER_Z := %s (readback %d)\n", a->c == 0x103 ? "Full" : a->c == 0x105 ? "Full half" : a->c == 0x102 ? "Half" : "Centre", rb);
             if (rb != (int)(a->c & 0xFF)) api_skip("crop_mood_prevset(0x100/0x103) Preview CENTER_Z", 1, now); else act_next(now);
             return; }
         t0_log("   Preview 3.3K/3K/2.8K/2.5K := %s\n", a->c == 2 ? "Half" : a->c == 3 ? "Full" : a->c == 4 ? "Centre" : a->c == 5 ? "Full half" : "?"); act_next(now); return; }
@@ -1321,8 +1324,8 @@ static void t0_tick(uint32_t now)
                     const int s = &crop_x5_w ? crop_x5_w : -1;
                     t0_log("   X0 Centre: sada %d (ocekavano 0)\n", s);
                     if (s != 0) step_bad |= F_MODE; }
-                if ((t2_prev == 0x103 || t2_prev == 0x105) && (p == 16 || p == 17)) {   /* X0F1: X0 Full = sada 1905 (UHD) / 1545 (3K 1.60); X0F3: Full half 1909 / 1549; na HDMI Centre (sada 0, v1.1) = jen INFO */
-                    const int s = &crop_x5_w ? crop_x5_w : -1, ext = hdmi_code >= 5, e = ((p == 16) ? 1905 : 1545) + (t2_prev == 0x105 ? 4 : 0);
+                if ((t2_prev == 0x103 || t2_prev == 0x105 || t2_prev == 0x102) && (p == 16 || p == 17)) {   /* X0F1: X0 Full = sada 1905 (UHD) / 1545 (3K 1.60); X0F3: Full half 1909 / 1549; X0F4: Half 1907 / 1547; na HDMI Centre (sada 0, v1.1) = jen INFO */
+                    const int s = &crop_x5_w ? crop_x5_w : -1, ext = hdmi_code >= 5, e = ((p == 16) ? 1905 : 1545) + (t2_prev == 0x105 ? 4 : t2_prev == 0x102 ? 2 : 0);
                     t0_log("   X0 Full: sada %d (ocekavano %d, vystup %s)\n", s, ext ? 0 : e, ext ? "HDMI - Centre, jen INFO" : "LCD");
                     if (!ext && s != e) step_bad |= F_MODE; }
                 if (t2_prev == 5) {   /* XT1: Full half = K9 1649 (crop_rec cm_x5req FS4 + crop_k9); na HDMI jen INFO (sada vystupu jina cesta) */
@@ -2205,7 +2208,7 @@ static struct menu_entry lvtest_menu[] = {
           .help2 = "All: ~60 min, ~60 GB. Start right after power on. Play a video in front of the camera. STABLE verdict on screen and in T2SUM (extras: T2P12)." },
         { .name = "T2 part", .priv = &t2_part, .max = T2P_N - 1, .choices = CHOICES("All (STABLE)", "1x3 only", "1x1 only", "1x3 -> 3x3 6x", "bits matrix", "variance ABAB (player)", "REC right after REC", "3x3 HFR", "1x1 Half", "1x3 + Half + bits", "1x1 REC stop x24", "REC after player", "Release extras", "Half ping-pong", "Half switch fast", "X0 Full"),
           .help = "Which T2 steps run. Only All counts as the STABLE gate. Resets to All at power on.",
-          .help2 = "Release extras ~20 min, ~40 GB: 1st REC after power on until buffer full 2x, preview modes, Centre 4K/UHD/3K 14+12 bit, 1x3 60 s 2x. 1x1 only ~18 min. 1x1 Half ~7 min. Half ping-pong ~40 min, ~20 GB. Half switch fast ~25 min, ~11 GB (debug kit). X0 Full ~12 min: UHD + 3K 1.60, Preview Full and Full half, REC with live preview." },
+          .help2 = "Release extras ~20 min, ~40 GB: 1st REC after power on until buffer full 2x, preview modes, Centre 4K/UHD/3K 14+12 bit, 1x3 60 s 2x. 1x1 only ~18 min. 1x1 Half ~7 min. Half ping-pong ~40 min, ~20 GB. Half switch fast ~25 min, ~11 GB (debug kit). X0 Full ~16 min: UHD + 3K 1.60, Preview Full, Full half and Half, REC with live preview." },
         { .name = "Run T3 (SD quick)", .select = t3_run_sel, .update = t0_upd,
           .help = "~1.5 min: 2x REC 5 s + clip check + playback of the new clip; logs SD driver flags and whether the SD part (.M00) has frames.",
           .help2 = "Stops recording after the first SD failure (card protection). Ends with SAFE TO POWER OFF." },

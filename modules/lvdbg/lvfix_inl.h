@@ -42,3 +42,4 @@ static inline int init_gate(void)
 {
     return lv && IS13V((uint32_t)shamem_read(0xC0F06804u));
 }
+static inline uint32_t hl_c(uint32_t w) { return (w == 1907u) ? 1680u : (w == 1547u) ? 1008u : HL_C; }
