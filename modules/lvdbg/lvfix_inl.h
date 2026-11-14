@@ -42,4 +42,10 @@ static inline int init_gate(void)
 {
     return lv && IS13V((uint32_t)shamem_read(0xC0F06804u));
 }
-static inline uint32_t hl_c(uint32_t w) { return (w == 1907u) ? 1680u : (w == 1547u) ? 1008u : HL_C; }
+static inline uint32_t hl_c(uint32_t w) { return (w == 1907u) ? 1680u : (w == 1547u) ? 1008u : (w == 2027u) ? HL_C4K : HL_C; }
+static inline int x0_r0(uint32_t w)   /* X0F5: zaklad a1 r0 sad X0 (DEV r. 0 <-> RAW r. bez OB posunu; a1a_begin odecte crop_x0_top_ap) */
+{
+    return (w == 2025u) ? -157 : (w == 2029u) ? -329 : (w == 2027u) ? 105   /* 4K (OB 58 ⇒ DEV 0 <-> buffer 10 / 18 / 182: soused d2 v obrazu; k4/ROWS_4K.md §2) */
+         : (w == 1907u) ? 117 : (w == 1547u) ? 237                       /* X0F4 Half krok 3 (DEV 0 <-> senzor 252 / 372; half/HALF.md) */
+         : (o4p_of(w)->st == 9u) ? -335 : -159;                         /* X0F3 Full half krok 9 (= K9) / X0F1 Full krok 5 (DEV 0 <-> RAW 66 = K5) */
+}

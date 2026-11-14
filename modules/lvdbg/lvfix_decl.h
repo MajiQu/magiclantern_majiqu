@@ -53,7 +53,7 @@ enum { DBG_LOG, DBG_LCDDUMP, DBG_SHREK, DBG_LAT, DBG_TASKS, DBG_FIRE, DBG_SMOOTH
 extern WEAK_FUNC(ret_0) int mlvl_rec_cf(void);
 extern WEAK_FUNC(ret_0) int crop_rec_ycut(void);
 extern volatile int __attribute__((weak)) crop_x5_h169;
-extern volatile int __attribute__((weak)) crop_x0_top, crop_x0_top_ap;
+extern volatile int __attribute__((weak)) crop_x0_top, crop_x0_top4k, crop_x0_top_ap;
 extern volatile int __attribute__((weak)) crop_33k_top, crop_33k_top_ap, crop_k9;
 extern volatile int __attribute__((weak)) crop_33k_h1, crop_h1_cur, crop_h1_set, crop_h1_back, crop_h1_skip;
 extern volatile uint32_t __attribute__((weak)) mlvl_ttl[4];
@@ -88,7 +88,7 @@ extern int __attribute__((weak)) crop_x5_rec_req;
 extern int __attribute__((weak)) crop_x5_rec;
 extern volatile int lvfix_dbgkit;
 typedef struct { uint32_t w, l1, pad[5], hd, hn, hdn, vd, vn, vdn, i2n, i2d, out, sw, wd, wp, tile, lw, rz, ab, l1b, h, at, cx; } x5w_t;
-#define X5WT_N 46   /* FX311: + K9 1649; X0F1: + UHD 1905, 3K 1545; X0F3: + Full half 1909, 1549; X0F4: + Half 1907, 1547 */
+#define X5WT_N 49   /* FX311: + K9 1649; X0F1: + UHD 1905, 3K 1545; X0F3: + Full half 1909, 1549; X0F4: + Half 1907, 1547; X0F5: + 4K 2025, 2029, 2027 */
 extern int __attribute__((weak)) crop_x5_phase;
 #define DEVA_BASE_X5 0x4C580000u   /* = DEVA_BASE / DEVB_BASE (definovane az u pya_apply) */
 #define DEVB_BASE_X5 0x51680000u
@@ -99,9 +99,10 @@ extern void edmac_memcpy_res_unlock(void) __attribute__((weak));
 #define A1T_BLK (DEVA_BASE_X5 + 0x4A4000u)
 #define A1T_BLK_SZ 0x3DC000u
 typedef struct { uint16_t set, h, m, nb; uint32_t xb, db, cpw, wpb, st; } o4p_t;
-#define X5_X0(w) ((w) == 1905u || (w) == 1545u || (w) == 1909u || (w) == 1549u)   /* X0F3: + Full half (krok 9) */
-#define X5_X0H(w) ((w) == 1907u || (w) == 1547u)
+#define X5_X0(w) ((w) == 1905u || (w) == 1545u || (w) == 1909u || (w) == 1549u || (w) == 2025u || (w) == 2029u)   /* X0F3: + Full half (krok 9); X0F5: + 4K Full / Full half */
+#define X5_X0H(w) ((w) == 1907u || (w) == 1547u || (w) == 2027u)   /* X0F5: + 4K Half */
 #define X5_HALF(w) ((w) == 1637u || X5_X0H(w))   /* X0F4: sady Half (1 blok bez kopie R, Half-lean HL1, spolecna pojistka hl_off) */
+#define X5_4K(w) ((w) == 2025u || (w) == 2029u || (w) == 2027u)
 #define O4L_SET(w) ((w) == 1639u || (w) == 1643u || (w) == 1803u || (w) == 1649u || X5_X0(w) || (X5_HALF(w) && !hl_off))   /* X0F4: Half = 1637 + X0 Half */   /* X0F1: + X0 Full (lean jako 1803) */   /* HL1: + Half (W 2176), dokud pojistka hl_off nezasahla */   /* FX311: + K9 (W 1760 jako K5) */   /* FX237: sady s O4-lean (W 1760, radek 3080 B; 1799 = 3.5K bez lean); FX244: + 1803 (W 1920, 3360 B) */
 #define X5_35(w) ((w) == 1795u || (w) == 1799u || (w) == 1803u || X5_X0(w) || X5_X0H(w))   /* sady CENTER_Z (X0F1: + X0 Full — cteni CENTER_Z, A1H_N35, hlidani paky hiv; X0F4: + X0 Half) */
 #define K5_LCD(w) ((w) == 1643u || (w) == 1649u)   /* FX311: sady s LCD V variantou k5_lcdv (krok RD z o4p) */
@@ -109,6 +110,7 @@ typedef struct { uint16_t set, h, m, nb; uint32_t xb, db, cpw, wpb, st; } o4p_t;
 #define HL_RL 3808u
 #define HL_C  1176u         /* RD start +RAW sl. 672 (· 14 b / 8 B) — okno IN-A o 672 px vlevo ⇒ tytez RAW sl. */
 #define HL_X1 18u
+#define HL_C4K 1904u        /* X0F5: 4K Half 2027 — start RD +RAW sl. 1088 (okno IN-A 18..537 = 1637) ⇒ DEV <-> RAW 1182.. (stred zaznamu −2 px) [O k4/geom_4k §4] */
 #define R5_SET(w) ((w) == 1643u || (w) == 1803u || (w) == 1649u || X5_X0(w) || (X5_X0H(w) && !hl_off) || ((w) == 1637u && (!hl_off || !(&crop_x5_h169 && crop_x5_h169))))   /* X0F4: + X0 Half (po pojistce hl_off REC bez nahledu, r0_rec_no) */   /* FX311: + K9; HALF1: + Half; HALF2: 3.3K 16:9 Half bez nahledu jen po pojistce hl_off */   /* FX247: REC s nahledem jen v sadach Full REC (K5 3.3K / 3.5K); Full 1639 za REC = tezke O4 bez zkraceni cteni [M FX233–241] */   /* FX244: sady 3.5K (CENTER_Z): Fast, Full, Full REC */
 #define O4_H  ((uint32_t)o4q->h)
 #define O4_M  ((uint32_t)o4q->m)
@@ -122,6 +124,8 @@ typedef struct { uint16_t set, h, m, nb; uint32_t xb, db, cpw, wpb, st; } o4p_t;
 #define O4L_RLUHD 3640u
 #define O4L_W3K   0x056301A7u   /* X0F1: 3K 1.60 Full (1545) W 1696 = konec okna 13..416 (1664) + 32 px; radek 2968 B = 106 × 28 B */
 #define O4L_RL3K  2968u
+#define O4L_W4K   0x05630227u   /* X0F5: 4K Full / Full half (2025 / 2029) W 2208 = konec okna IN-A 32..539 ·4 px (2156) + 52 px; radek 3864 B = 138 × 28 B [O k4/geom_4k §1.1] */
+#define O4L_RL4K  3864u
 #define R5_DLMAX 45u      /* ms: odklad terminu komprese, dokud RD bezi (fakticky do STOP, ktery odklad nuluje) */
 #define R5_CPRIO 0x0E     /* priorita compress_task od cekani na RD do TTL_Start (Evf 0x0F, mlvl_cprio 0x10) */
 #define R5_DLSTK 10000u   /* us: termin komprese za REC nejpozdeji STOP + 10 ms (bezny RD konci do ~7,7, max 10,1 ms [M FX172]) */
@@ -171,6 +175,7 @@ extern volatile int __attribute__((weak)) crop_zm, crop_zm_req, crop_zm_n, crop_
 #define A1H_N35  1700u   /* CZ6 3.5K: proud 0x12 3744 × 1700 = 11 138 400 B (89 r. pred koncem RAW) — FX206 [M]: s 1789 r. (rezerva ~2 r. do HEAD3 0x700) proud v kazdem 2. snimku
 #define A1H_NUHD 1705u   /* X0F1: UHD 1905 — proud 0x12 = cely RAW 7000 × 1596 = 11 172 000 B / 6552 (jako 3.3K n = RAW [M]; ROWS.md §2.7) */
 #define A1H_N3K  1709u   /* X0F1: 3K 1.60 1545 — 5656 × 1980 / 6552 (1700 by nechal RAW r. >= 1969 v a1 neobnovene) */
+#define A1H_N4K  1784u   /* X0F5: 4K (2025/2029/2027) — 7448 × 1570 / 6552 (neposunuty RAW jako OB50 UHD/3K [M]; s OB 58 o 66 j. za daty) ⇒ P 0x06F703A7, 08184 0x6F7 */
 #define A1H_NMAX 1789u   /* CZ10b: velikost alokace / horni mez n = max(3.3K 1733, 3.5K CZ1 1789) — FX207–210 omylem A1H_N35 (1700) ⇒ 3.3K a1h_prep(1733) −5 ⇒ 3.3K bez P+H (jas 0,65×) [M FX209/210] */
 #define A1H_DESC 0x000329D8u   /* desc V-tabulky ch 0x18 (literal ROM FF494960) [K]; H1st/H2nd maji 0x329AC ⇒ netknute */
 #define A1A_SETTLE 400u

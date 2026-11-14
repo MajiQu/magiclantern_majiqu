@@ -1086,6 +1086,12 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     r += snprintf(b + r, n - r, " | X0F4 Half X0: UHD 1907 %d (h %d, x5rc %d, RD +%d B) 3K 1547 %d (h %d, x5rc %d, RD +%d B) lean 38024 %x / %d B, okno x1 %d, pojistka hl_off %d",
                   x5w_find(1907u) ? 1 : 0, x5w_find(1907u) ? (int)x5w_find(1907u)->h : -1, x5rc_find(1907u, (3840u << 16) | 1536u) ? 1 : 0, (int)hl_c(1907u),
                   x5w_find(1547u) ? 1 : 0, x5w_find(1547u) ? (int)x5w_find(1547u)->h : -1, x5rc_find(1547u, (3072u << 16) | 1920u) ? 1 : 0, (int)hl_c(1547u), (unsigned)HL_W, (int)HL_RL, (int)HL_X1, (int)hl_off);
+    if (r > n - 1) r = n - 1;
+    r += snprintf(b + r, n - r, " | X0F5 4K 2.71: Full 2025 %d (blok %d r. krok %d, x5rc %d, r0 %d) Full half 2029 %d (blok %d r. krok %d, x5rc %d, r0 %d) Half 2027 %d (h %d, x5rc %d, r0 %d, RD +%d B) lean 38024 %x / %d B, A1H n %d, OB posun 4K %d",
+                  x5w_find(2025u) ? 1 : 0, (int)o4p_of(2025u)->h, (int)o4p_of(2025u)->st, x5rc_find(2025u, (4096u << 16) | 1510u) ? 1 : 0, x0_r0(2025u),
+                  x5w_find(2029u) ? 1 : 0, (int)o4p_of(2029u)->h, (int)o4p_of(2029u)->st, x5rc_find(2029u, (4096u << 16) | 1510u) ? 1 : 0, x0_r0(2029u),
+                  x5w_find(2027u) ? 1 : 0, x5w_find(2027u) ? (int)x5w_find(2027u)->h : -1, x5rc_find(2027u, (4096u << 16) | 1510u) ? 1 : 0, x0_r0(2027u), (int)hl_c(2027u),
+                  (unsigned)O4L_W4K, (int)O4L_RL4K, (int)A1H_N4K, &crop_x0_top4k ? crop_x0_top4k : -1);
     r += snprintf(b + r, n - r, " | FX244 3.5K Full REC sada 1803 %d (krok RD %d, blok %d r., lean 38024 %x / %d B, x5rc %d) cteni -%d r. navic (blanking pro slurp)", x5w_find(1803u) ? 1 : 0, (int)o4p_of(1803u)->st, (int)o4p_of(1803u)->h, (unsigned)O4L_W35, (int)O4L_RL35, x5rc_find(1803u, (3520u << 16) | 1472u) ? 1 : 0, &crop_35k_cut ? (int)crop_35k_cut : -1);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX186 pyramida 1639 FIRE %d (A %x B %x)", (int)o4_pyr, (unsigned)pya_A[0], (unsigned)pya_B[0]);
