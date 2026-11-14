@@ -79,7 +79,7 @@ extern int GetFreeMemForMalloc(void); extern int GetFreeMemForAllocateMemory(voi
 /* ── scenare ── */
 enum { C57 = 0, C57SD = 1, C41 = 2, CNAT = 3, NCAT };
 static const char *const cat_name[NCAT] = { "5.7K CF", "5.7K+SD", "4.1K", "1080p" };
-enum { A_END = 0, A_PLAY, A_GOTO, A_REC, A_PLAYNEW, A_CHECK, A_MODE, A_LVMEAS, A_MENU, A_BITS, A_FR, A_GATE, A_PREV, A_RECNOW, A_RECFULL, A_HZW };   /* HZ2 (FX612): A_HZW c = s drzet po OK; hlidani startu Evf po prepnuti (stav30, alloc) + paka pri zamrzu */   /* XT1: A_RECFULL c = strop s (| RF_STR), REC do samovolneho zastaveni (buffer full) */   /* RR1 (FX591): A_RECNOW c = s, REC hned po odkryti; FX594: akce paky zamku po REC odstranena — zamek je konstanta REC_READY */   /* FX580: A_PB6 (paka lvplay_pb6) odstraneno — PB6 pryc */   /* RC13: A_SIO (A/B paky K2) odstraneno — K2 je konstanta [M FX549] */   /* T2v19: A_PREV c = Preview 3.3K/3K/2.8K/2.5K jako menu (2 Half, 3 Full) pro dalsi A_MODE 1x1 */   /* HFR60: A_FR c = radek 3x3 Frame rate (id cm_frt) pro dalsi A_MODE 2; A_GATE = STOP pri chybe v predchozim kroku */   /* T2v17: A_BITS c = bitdepth_cfg (0 14 b, 4 12, 3 10, 2 9, 1 8) */
+enum { A_END = 0, A_PLAY, A_GOTO, A_REC, A_PLAYNEW, A_CHECK, A_MODE, A_LVMEAS, A_MENU, A_BITS, A_FR, A_GATE, A_PREV, A_RECNOW, A_RECFULL, A_HZW, A_OKN };   /* OKN1: A_OKN c = okno CMOS[1] X0 (0 V0, 1 V1) */   /* HZ2 (FX612): A_HZW c = s drzet po OK; hlidani startu Evf po prepnuti (stav30, alloc) + paka pri zamrzu */   /* XT1: A_RECFULL c = strop s (| RF_STR), REC do samovolneho zastaveni (buffer full) */   /* RR1 (FX591): A_RECNOW c = s, REC hned po odkryti; FX594: akce paky zamku po REC odstranena — zamek je konstanta REC_READY */   /* FX580: A_PB6 (paka lvplay_pb6) odstraneno — PB6 pryc */   /* RC13: A_SIO (A/B paky K2) odstraneno — K2 je konstanta [M FX549] */   /* T2v19: A_PREV c = Preview 3.3K/3K/2.8K/2.5K jako menu (2 Half, 3 Full) pro dalsi A_MODE 1x1 */   /* HFR60: A_FR c = radek 3x3 Frame rate (id cm_frt) pro dalsi A_MODE 2; A_GATE = STOP pri chybe v predchozim kroku */   /* T2v17: A_BITS c = bitdepth_cfg (0 14 b, 4 12, 3 10, 2 9, 1 8) */
 /* A_CHECK (T1c): nejnovejsi klip ze souboru, bez prehravani; A_REC c = sekund (0 = REC_MS)
  * T2: A_MODE c = rezim (1 = 1x3 5.7K 2.46, 3 = 1x3 4.1K 16:9, 2 = 3x3 1080p, W11(p) = 1x1 preset p z crop_rec cm_p11t, 0 = puvodni); A_LVMEAS c = sekund mereni LV; A_MENU = ML menu otevrit + zavrit */
 typedef struct { uint8_t a; int32_t c; } act_t;   /* T2v8: c 32 b (1x1 = 4 | preset << 16, kod crop_mood_play) */
@@ -294,8 +294,21 @@ static const tstep_t t2p_hz2[] = {
     T2_HZ2R,   /* FX614 [M]: zamrz v poslednim prepnuti ⇒ navrat rezimu v neuplnem stavu selhal („1x3 nezdravy“) ⇒ pred navratem jeste REC = restart LV */
     { "1x3 5.7K 2.46: rezim + Preview Full + LV 8 s",               { { A_MODE, 1 }, { A_PREV, 3 }, { A_LVMEAS, 8 } } },
     T2_BACK };
+/* OKN1 (14.11., RECON, memory research_2026_11_14_zelena_okno §3): „Green window“ — zelena se svetlem pod obrazem. Scena: lampa (svitilna) pevne tam, kde user zelenou
+ * vyvola (vlevo dole pod obrazem), ABAB okno CMOS[1] V0 (dnes 0x309) / V1 (0x2C9, B o krok kratsi): 4K 3+3, UHD 2+2; kazde rameno = restart LV pres druhy X0 rezim,
+ * LV 8 s (barva LCD Y/U/V proti 1. oknu) + REC 5 s (KONTROLA: cerna RAWI). Predikce v README FX625. Okno na konci zpet V0 (i pri preruseni). */
+#define T2P_OKN 15
+#define T2_OKN4(V, TAG) \
+    { "1x1 4K 2.71: " TAG " + restart LV (pres UHD) + LV 8 s", { { A_OKN, V }, { A_MODE, W11(16) }, { A_MODE, W11(15) }, { A_LVMEAS, 8 } } }, \
+    { "1x1 4K 2.71: " TAG " REC 5 s + kontrola", { { A_REC, 5 }, { A_CHECK, 0 } } }
+#define T2_OKNU(V, TAG) \
+    { "1x1 UHD 2.50: " TAG " + restart LV (pres 4K) + LV 8 s", { { A_OKN, V }, { A_MODE, W11(15) }, { A_MODE, W11(16) }, { A_LVMEAS, 8 } } }, \
+    { "1x1 UHD 2.50: " TAG " REC 5 s + kontrola", { { A_REC, 5 }, { A_CHECK, 0 } } }
+static const tstep_t t2p_okn[] = { T2_OKN4(0, "V0 okno dnes"), T2_OKN4(1, "V1 okno sladene"), T2_OKN4(0, "V0 okno dnes"), T2_OKN4(1, "V1 okno sladene"),
+    T2_OKN4(0, "V0 okno dnes"), T2_OKN4(1, "V1 okno sladene"), T2_OKNU(0, "V0 okno dnes"), T2_OKNU(1, "V1 okno sladene"), T2_OKNU(0, "V0 okno dnes"), T2_OKNU(1, "V1 okno sladene"),
+    { "OKN1: okno zpet V0", { { A_OKN, 0 } } }, T2_BACK };
 #define T2P_IS_HZ(P) ((P) == T2P_HZ || (P) == T2P_HZ2)   /* casti se sondou HZ1 v kazdem kroku + deleny log */
-#define T2P_N 15
+#define T2P_N 16
 static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] = {
     { "vse (STABLE)", t2_steps, (int)COUNT(t2_steps) }, { "jen 1x3", t2p_13, (int)COUNT(t2p_13) },
     { "jen 1x1", t2p_11, (int)COUNT(t2p_11) }, { "1x3 -> 3x3 6x", t2p_sw, (int)COUNT(t2p_sw) }, { "jen bity (matice)", t2p_bits, (int)COUNT(t2p_bits) },
@@ -306,7 +319,8 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "REC po prehravaci (3 rodiny 2x)", t2p_rap, (int)COUNT(t2p_rap) },   /* T-PB6 → FX580 regrese */
     { "navic k vydani (README FX605 / FX607)", t2p_ext, (int)COUNT(t2p_ext) },   /* XT1 */
     { "Half ping-pong (sonda HZ1)", t2p_hz, (int)COUNT(t2p_hz) },   /* HZ1 */
-    { "Half switch fast (HZ2)", t2p_hz2, (int)COUNT(t2p_hz2) } };   /* HZ2 */
+    { "Half switch fast (HZ2)", t2p_hz2, (int)COUNT(t2p_hz2) },   /* HZ2 */
+    { "Green window (OKN1)", t2p_okn, (int)COUNT(t2p_okn) } };   /* OKN1 recon */
 static int t2_chain = 0;   /* XT1: beh „All“ = 1. faze cast T2P_EXT, pak brana t2_steps (T2SUM.TXT) */
 static int t2_part = 0;   /* volba v menu, schvalne bez CONFIG (po zapnuti vzdy cele T2) */
 static int t2_run = 0;    /* FX594: cast T2 bezici / posledniho behu (zachycena v t_start — jmeno logu nezavisi na menu) */
@@ -410,6 +424,10 @@ extern int __attribute__((weak)) crop_mood_bitget(void);
 static int bd_user = -1;   /* T2v17: Bit depth usera pred testem (vrati se na konci i pri preruseni) */
 static const char *const bd_nm[5] = { "14 b", "8 b", "9 b", "10 b", "12 b" };
 static void bits_restore(void) { if (bd_user >= 0 && &crop_mood_bitset) { crop_mood_bitset(bd_user); bd_user = -1; } }
+extern volatile int __attribute__((weak)) crop_okn;   /* OKN1: crop_rec okno CMOS[1] X0 (0 V0, 1 V1) */
+extern volatile int __attribute__((weak)) crop_okn_n;
+static void t0_log(const char *fmt, ...);
+static void okn_restore(void) { if (&crop_okn && crop_okn) { crop_okn = 0; t0_log("   OKN1: okno CMOS[1] X0 zpet V0 (plati od dalsiho startu LV)\n"); } }
 /* XT1: fakta k REC do samovolneho zastaveni — jen cteni pasivnich exportu (mlv_lite, lvfix, crop_rec) a stavu karet z ML core (vlastnosti Canonu, SD se necte) */
 extern int __attribute__((weak)) crop_mood_play(int mode);              /* crop_rec: | 0x800 = dotaz bez zasahu (−1 = rezim / preset T2 prepis neumi) */
 extern volatile uint32_t __attribute__((weak)) mlvl_bst[25];            /* mlv_lite BUF1: [2] klipu od zapnuti, [16] / [17] fronta sn. / KiB pri konci REC */
@@ -777,6 +795,7 @@ static void t0_abort(const char *why, uint32_t now)
     if (T->sd_fix) T->sd_fix();
     if (&crop_t2_restore) crop_t2_restore();   /* T2v16: volby zaznamu usera zpet i bez navratu rezimu */
     bits_restore();   /* T2v17 */
+    okn_restore();   /* OKN1 */
     powersave_permit();   /* APO1: Auto power off zase povolen */
     sd_log("po preruseni"); t0_flush();
     NotifyBox(20000, "Autotest %s ABORTED: %s\nSAFE TO POWER OFF", SC[sc].tag, why); beep_times(3);
@@ -840,6 +859,7 @@ static void t0_final(uint32_t now)
     if (T->sd_fix) T->sd_fix();   /* T2f: odemknout ovladac SD, pak teprve „muzes vypnout“ */
     if (&crop_t2_restore) crop_t2_restore();   /* T2v16: navrat rezimu je uz vratil; pojistka */
     bits_restore();   /* T2v17 */
+    okn_restore();   /* OKN1 */
     powersave_permit();   /* APO1: Auto power off zase povolen (Canon odpocet od ted) */
     sd_log("konec testu"); t0_flush();
     NotifyBox(30000, "Autotest %s done: %d OK, %d FAIL, %d skipped%s%s\nSAFE TO POWER OFF (wait for the card LED)", SC[sc].tag, n_ok, n_fail, n_skip, sc == 2 ? "\n" : "", sc == 2 ? vo : ""); beep_times(3);
@@ -982,6 +1002,10 @@ static void act_run(uint32_t now)
         if (!&crop_mood_bitset) { step_bad |= F_MODE; t0_log("   A_BITS: crop_rec bez crop_mood_bitset\n"); act_next(now); return; }
         crop_mood_bitset((int)a->c); t0_log("   bity ⇒ %s (bitdepth_cfg %d)\n", (unsigned)a->c < 5u ? bd_nm[a->c] : "?", (int)a->c); go(ST_BITS, now); return;
     }
+    if (a->a == A_OKN) {   /* OKN1: okno CMOS[1] X0 (crop_rec crop_okn), plati od dalsiho startu LV */
+        if (!&crop_okn) { step_bad |= F_MODE; t0_log("   A_OKN: crop_rec bez crop_okn\n"); act_next(now); return; }
+        crop_okn = (int)a->c; t0_log("   OKN1 okno CMOS[1] X0 := %s | zapisu V1 v cmos_hook od zapnuti %d\n", a->c ? "V1 sladene 0x2C9" : "V0 dnes 0x309", &crop_okn_n ? crop_okn_n : -1);
+        act_next(now); return; }
     if (a->a == A_MENU) { t0_log("   ML menu otevrit (2,5 s) + zavrit\n"); gui_open_menu(); go(ST_MENU, now); return; }
     if (seg_n >= 3) { t0_log("   (vic nez 3 useky v kroku — konec kroku)\n"); step_finish(0); next_step(now); return; }
     int k = seg_n, idx = -1;
@@ -2173,7 +2197,7 @@ static struct menu_entry lvtest_menu[] = {
         { .name = "Run T2 (STABLE)", .select = t2_run_sel, .update = t0_upd,
           .help = "All: Release extras, then all 18 Crop mood modes + Half preview (LV idle / after REC / menu / playback, REC checked from file). Step shown on top.",
           .help2 = "All: ~60 min, ~60 GB. Start right after power on. Play a video in front of the camera. STABLE verdict on screen and in T2SUM (extras: T2P12)." },
-        { .name = "T2 part", .priv = &t2_part, .max = T2P_N - 1, .choices = CHOICES("All (STABLE)", "1x3 only", "1x1 only", "1x3 -> 3x3 6x", "bits matrix", "variance ABAB (player)", "REC right after REC", "3x3 HFR", "1x1 Half", "1x3 + Half + bits", "1x1 REC stop x24", "REC after player", "Release extras", "Half ping-pong", "Half switch fast"),
+        { .name = "T2 part", .priv = &t2_part, .max = T2P_N - 1, .choices = CHOICES("All (STABLE)", "1x3 only", "1x1 only", "1x3 -> 3x3 6x", "bits matrix", "variance ABAB (player)", "REC right after REC", "3x3 HFR", "1x1 Half", "1x3 + Half + bits", "1x1 REC stop x24", "REC after player", "Release extras", "Half ping-pong", "Half switch fast", "Green window"),
           .help = "Which T2 steps run. Only All counts as the STABLE gate. Resets to All at power on.",
           .help2 = "Release extras ~20 min, ~40 GB: 1st REC after power on until buffer full 2x, preview modes, Centre 4K/UHD/3K 14+12 bit, 1x3 60 s 2x. 1x1 only ~18 min. 1x1 Half ~7 min. Half ping-pong ~40 min, ~20 GB. Half switch fast ~25 min, ~11 GB (debug kit)." },
         { .name = "Run T3 (SD quick)", .select = t3_run_sel, .update = t0_upd,

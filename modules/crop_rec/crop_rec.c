@@ -631,6 +631,11 @@ static const czw_t czw_tab[4] = {
     { 0x1AB, 448, 2234, 0x7BE, PACK12(8, 13), 0x0BE, 0x327, 272, 544 },        /* 3 3K 1.60: W 3232, fps 23,980; stred zaznamu r. 1020 > mez prepro ⇒ okno y 544..1336 (HEAD4) */
 };
 int crop_czw = 0, crop_czw_req = 0;   /* X0: aplikovana / pozadovana varianta (cte lvfix X0 sonda a KONFIG) */
+/* OKN1 (14.11., RECON, memory research_2026_11_14_zelena_okno §3): zelena se svetlem mimo obraz [M 4K RAWI 1911, B838 vs B840] — okno CMOS[1] X0 4K / UHD:
+ * 0 = tabulka PACK12(9,12) = 0x309 (dnes), 1 = V1 konec okna o 1 krok B kratsi PACK12(9,11) = 0x2C9 (v obou modelech jednotek okno dal pokryje cteni).
+ * Nastavuje JEN lvtest cast „Green window“ (plati od dalsiho startu LV, na konci 0); citac crop_okn_n = zapisu V1 v cmos_hook (pravidlo 14). */
+volatile int __attribute__((used, section(".data"))) crop_okn = 0;
+volatile int crop_okn_n = 0;
 /* C220 (12.11., user „3.5K 2.20“; memory research_2026_11_12_35k_169/IMPL_220.md): 3.5K zaznam vyssi nez C35_HCEN se nevejde VYSTREDENY do oblasti Centre (r. 60..1729)
  * a zaroven do konce cteni Full REC 1803 (r. 1659) ⇒ cela 3.5K rodina (Centre / Fast / Full / Full REC) cte jako 1803 (c35_cut) ⇒ mlv_lite max 1600 r., zaznam vzdy
  * r. 60..1659 nezavisle na Preview. Zadna nova sada cteni: 6804 0x067E01EB + HEAD3 0x67E = cteni 1803 [M FX244–FX594]. Aplikace pred restartem LV (jako crop_czw). */
@@ -801,7 +806,8 @@ static void FAST cmos_hook_body(uint32_t* regs, uint32_t* stack, uint32_t pc)
             case CROP_PRESET_CENTER_Z:
                 cmos_new[1] = PACK12(9,12); /* vertical (first|last) */
                 cmos_new[2] = 0x09E;            /* horizontal offset (mask 0xFF0) */
-                {   const czw_t *c = czw_cur(); if (c) { cmos_new[1] = c->cm1; cmos_new[2] = c->cm2; } }   /* X0: UHD / 4K / 3K vys. */
+                {   const czw_t *c = czw_cur(); if (c) { cmos_new[1] = c->cm1; cmos_new[2] = c->cm2;   /* X0: UHD / 4K / 3K vys. */
+                        if (crop_okn == 1 && (crop_czw == 1 || crop_czw == 2)) { cmos_new[1] = PACK12(9, 11); crop_okn_n++; } } }   /* OKN1 recon V1 */
                 break;
             
             case CROP_PRESET_33K:
