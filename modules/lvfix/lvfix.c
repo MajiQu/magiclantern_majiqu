@@ -7219,6 +7219,7 @@ static void lvg_tick(uint32_t now)   /* rl_task: vysledek posledniho reinitu */
     if (fire_healthy()) { lvfix_tev[LT_LVG_OK]++; lvg_fail_run = 0; lvg_log(now, src, 0, "po: FIRE ZDRAVY"); }
     else { lvg_bad++; lvg_fail_run++; lvg_log(now, src, 0, "po: FIRE NEZDRAVY"); }
 }
+static volatile uint32_t hf_kind, hf5_seen, hf5_sub, hf5_reset, hf_nsl, hf_sub, hf_bad;   /* HFLAT5: definice u hflat_sed (vypis v KONFIG) */
 static int lvg_konfig(char *b, int n)   /* LVG1: konfigurace + citace (KONFIG pri startu, hlavicka LVR) */
 {
     int r = snprintf(b, n, " | LVG1 Preview guard rezim %d ucinny %d (0 VYP 1 Log-only 2 ON; kit %d) mezera %d ms strop %d/min hlidac %d/LV kontrola %d ms | reinit %d ok %d nezdravy %d odlozeno %d detekce %d giveup %d preuceni %d test %d",
@@ -7231,6 +7232,9 @@ static int lvg_konfig(char *b, int n)   /* LVG1: konfigurace + citace (KONFIG pr
     r += snprintf(b + r, n - r, " | zdroje BOOT/PR/LAD/OFF/WD/PLAY/TEST reinit %d/%d/%d/%d/%d/%d/%d odm %d/%d/%d/%d/%d/%d/%d",
                   (int)lvg_n[0], (int)lvg_n[1], (int)lvg_n[2], (int)lvg_n[3], (int)lvg_n[4], (int)lvg_n[5], (int)lvg_n[6],
                   (int)lvg_dn[0], (int)lvg_dn[1], (int)lvg_dn[2], (int)lvg_dn[3], (int)lvg_dn[4], (int)lvg_dn[5], (int)lvg_dn[6]);
+    if (r > n - 1) r = n - 1;
+    r += snprintf(b + r, n - r, " | HFLAT5 Hiv H Flat v x5 (X0 / 3.5K, 12/10 b za REC): tabulek videno %d nahrazeno %d slotu %d druh %d znovu %d | x1 nahrazeno %d spatne %d",
+                  (int)hf5_seen, (int)hf5_sub, (int)hf_nsl, (int)hf_kind, (int)hf5_reset, (int)hf_sub, (int)hf_bad);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FACE1 obraz lvface v x5: nastaveno %d vraceno %d ROM nesedi %d rozmer neznamy %d | posledni develop %dx%d radek %x / %x",
                   (int)face1_set, (int)face1_rest, (int)face1_bad, (int)face1_miss, (int)(face1_cur >> 16), (int)(face1_cur & 0xFFFFu), (unsigned)face1_rb, (unsigned)face1_rb2);
@@ -11481,33 +11485,40 @@ static void rov_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_
 #define HF_SL 4u   /* HFLAT2: FX407 [M] bad 6076/6486 = Canon cte tabulku z vic nez 2 adres ⇒ klic podle OBSAHU (podpis), 4 sloty */
 static uint16_t hf_buf[HF_SL][HF_N] __attribute__((aligned(64)));
 static volatile uint32_t hf_nsl = 0;
-static uint16_t hf_tmp[HF_N / 2u];
+/* HFLAT5 (14.11., memory research_2026_11_12_4k_pruhy_zelena §3 A + 4): v x5 (X0 4K/UHD/3K, 3.5K = crop_preset_index 5) nahrava Canon Hivshd H STEJNE, jen jinym deskriptorem
+ * a delkou: SetEDmac(0x18, r4[0x30]+0x1D40 / r4[0x30], desc 0x329AC, 0x40000000), 7488 B = 3744 u16 [K ROM FF4942B4–C8, FF4943C4–D4] ⇒ v X0 12 b za REC push ×4 + zdvih G+8
+ * BEZ Flat = konfigurace „OFF G+8“, ktera v 1x3 mela pruhy [M 30.10.]; hf_sub v X0 0 [M FX605/FX621]. Sloty x5 (2 × 3744) ve stejnem bufferu (X0 a 1x3 nikdy soucasne);
+ * sloty jen pro druh tabulky AKTIVNIHO presetu (1x3 = x1, index 5 = x5) ⇒ obcasna x1 tabulka v X0 [M seen +12 / 68 s] je nerozbije. */
+#define HF_N5 3744u
+static volatile uint32_t hf_kind = 0, hf5_seen = 0, hf5_sub = 0, hf5_reset = 0;
+static inline uint16_t *hf_slot(uint32_t k) { return hf_kind == 5u ? (uint16_t *)hf_buf + k * HF_N5 : hf_buf[k]; }   /* x5: slot 1 od 7488 B (64 B zarovnani) */
+static uint16_t hf_tmp[HF_N5 / 2u];
 static volatile uint32_t hf_src[HF_SL], hf_sig[HF_SL], hf_seen, hf_sub, hf_bad, hf_chg;
 static uint32_t hf_med[HF_SL][2], hf_min[HF_SL], hf_max[HF_SL], hf_dist[HF_SL];
 static uint16_t hf_head[HF_SL][8];
 static void hf_sort(uint16_t *a, uint32_t n) { for (uint32_t gap = n / 2u; gap; gap /= 2u) for (uint32_t i = gap; i < n; i++) { uint16_t v = a[i]; uint32_t j = i; while (j >= gap && a[j - gap] > v) { a[j] = a[j - gap]; j -= gap; } a[j] = v; } }
 static int8_t hf_adj[4];   /* PVS1: soucet k hodnotam tabulky po fazich (slot&1)*2 + sudy/lichy sloupec — jen test (menu Debug -> Preview sweep), 0 = beze zmeny */
 static uint8_t hf_bm[HF_SL];   /* HFLAT3: rezim, pro ktery je slot postaven (1 Smooth, 2 Flat) */
-static void hf_build(uint32_t k, uint32_t sa, uint32_t mode)
+static void hf_build(uint32_t k, uint32_t sa, uint32_t mode, uint32_t n)   /* HFLAT5: n = delka tabulky (x1 2080, x5 3744) */
 {
     volatile const uint16_t *s = (volatile const uint16_t *)(sa | 0x40000000u);
-    volatile uint16_t *w = (volatile uint16_t *)((uint32_t)hf_buf[k] | 0x40000000u);
+    volatile uint16_t *w = (volatile uint16_t *)((uint32_t)hf_slot(k) | 0x40000000u);
     uint32_t mn = 0xFFFFu, mx = 0;
-    for (uint32_t i = 0; i < HF_N; i++) { uint32_t v = s[i]; if (v < mn) mn = v; if (v > mx) mx = v; }
+    for (uint32_t i = 0; i < n; i++) { uint32_t v = s[i]; if (v < mn) mn = v; if (v > mx) mx = v; }
     for (uint32_t ph = 0; ph < 2u; ph++) {
-        for (uint32_t i = 0; i < HF_N / 2u; i++) hf_tmp[i] = s[2u * i + ph];
-        hf_sort(hf_tmp, HF_N / 2u);
-        hf_med[k][ph] = hf_tmp[HF_N / 4u];
-        if (ph == 0) { uint32_t d = 1; for (uint32_t i = 1; i < HF_N / 2u; i++) if (hf_tmp[i] != hf_tmp[i - 1u]) d++; hf_dist[k] = d; }
+        for (uint32_t i = 0; i < n / 2u; i++) hf_tmp[i] = s[2u * i + ph];
+        hf_sort(hf_tmp, n / 2u);
+        hf_med[k][ph] = hf_tmp[n / 4u];
+        if (ph == 0) { uint32_t d = 1; for (uint32_t i = 1; i < n / 2u; i++) if (hf_tmp[i] != hf_tmp[i - 1u]) d++; hf_dist[k] = d; }
     }
-    if (mode == 2u) for (uint32_t i = 0; i < HF_N; i++) w[i] = (uint16_t)hf_med[k][i & 1u];   /* Flat (FX408): zelený nadech pres cely obraz [M user] — ztrata pomaleho barevneho prubehu */
+    if (mode == 2u) for (uint32_t i = 0; i < n; i++) w[i] = (uint16_t)hf_med[k][i & 1u];   /* Flat (FX408): zelený nadech pres cely obraz [M user] — ztrata pomaleho barevneho prubehu */
     else {   /* HFLAT4 Smooth: FX409 [M user] klouzavy MEDIAN = zelený nadech vic tam, kde bylo pruhu vic ⇒ [O] zlomkovy zisk Canon vyjadruje strídanim o 1 krok mezi sousednimi sloupci (= pruhy; krok 1/512 × pedestal ~2047 ≈ 4 LSB),
          * medián zlomek zahodi ⇒ posun pedestalu po fazich (tint). Misto toho: bloky 32 odberu jedne faze, PRESNY PRUMER bloku zachovan (celociselne: r odberu o 1 vyssi v souvisle rade, zbytek base; rade se strida zacatek/konec po blocich),
          * nuly (OB sloupce) zustavaji 0 a do prumeru nejdou ⇒ jemne stridani pryc, v bloku max 1 schod, mistni prumer zisku (barva, jas) beze zmeny. */
         for (uint32_t ph = 0; ph < 2u; ph++) {
-            for (uint32_t i = 0; i < HF_N / 2u; i++) hf_tmp[i] = s[2u * i + ph];
-            for (uint32_t b0 = 0, bi = 0; b0 < HF_N / 2u; b0 += 32u, bi++) {
-                const uint32_t b1 = b0 + 32u < HF_N / 2u ? b0 + 32u : HF_N / 2u;
+            for (uint32_t i = 0; i < n / 2u; i++) hf_tmp[i] = s[2u * i + ph];
+            for (uint32_t b0 = 0, bi = 0; b0 < n / 2u; b0 += 32u, bi++) {
+                const uint32_t b1 = b0 + 32u < n / 2u ? b0 + 32u : n / 2u;
                 uint32_t sum = 0, n = 0;
                 for (uint32_t i = b0; i < b1; i++) if (hf_tmp[i]) { sum += hf_tmp[i]; n++; }
                 if (!n) { for (uint32_t i = b0; i < b1; i++) w[2u * i + ph] = 0; continue; }
@@ -11522,7 +11533,7 @@ static void hf_build(uint32_t k, uint32_t sa, uint32_t mode)
         }
     }
     { const int a0 = hf_adj[(k & 1u) * 2u], a1 = hf_adj[(k & 1u) * 2u + 1u];   /* PVS1 */
-      if (a0 || a1) for (uint32_t i = 0; i < HF_N; i++) { const int a = (i & 1u) ? a1 : a0; if (w[i] && a) w[i] = (uint16_t)((int)w[i] + a); } }
+      if (a0 || a1) for (uint32_t i = 0; i < n; i++) { const int a = (i & 1u) ? a1 : a0; if (w[i] && a) w[i] = (uint16_t)((int)w[i] + a); } }
     hf_bm[k] = (uint8_t)mode;
     for (uint32_t i = 0; i < 8u; i++) hf_head[k][i] = s[i];
     hf_min[k] = mn; hf_max[k] = mx; hf_src[k] = sa;
@@ -11533,22 +11544,29 @@ void lvfix_hflat_adj(int a0, int a1, int a2, int a3)   /* PVS1: export pro lvtes
     for (uint32_t k = 0; k < HF_SL; k++) hf_bm[k] = 0xFFu;
 }
 int lvfix_rs_tear(void) { return (int)rs_tear; }   /* PVS4: roztrzene snimky klipu (lvtest) */
-int lvfix_hflat_sub(void) { return (int)hf_sub; }   /* PVS2: pocet nahrazeni (lvtest) */
+int lvfix_hflat_sub(void) { return (int)(hf_sub + hf5_sub); }   /* PVS2: pocet nahrazeni (lvtest); HFLAT5: + x5 */
 static void hflat_sed(uint32_t *regs)
 {
-    if (regs[0] != 0x18u || regs[2] != 0x325C0u || regs[3] != 0x40000000u) return;
-    hf_seen++;
+    if (regs[0] != 0x18u || regs[3] != 0x40000000u) return;
+    const uint32_t kind = regs[2] == 0x325C0u ? 1u : regs[2] == 0x329ACu ? 5u : 0u;   /* HFLAT5: x1 H (2080) / x5 H (3744) */
+    if (!kind) return;
+    if (kind == 1u) hf_seen++; else hf5_seen++;
+    const int pi = &crop_preset_index ? crop_preset_index : -1;
+    if (pi != (kind == 5u ? 5 : 1)) return;   /* HFLAT5: sloty jen pro druh tabulky aktivniho presetu (1x3 x1, index 5 x5); jinde Canon beze zmeny jako dosud */
+    if (kind != hf_kind) { hf_kind = kind; hf_nsl = 0; }   /* sdileny buffer ⇒ jiny druh = sloty znovu */
+    const uint32_t n = kind == 5u ? HF_N5 : HF_N, nsl = kind == 5u ? 2u : HF_SL;
     const uint32_t sa = regs[1] & ~0x40000000u;
     volatile const uint16_t *s = (volatile const uint16_t *)(sa | 0x40000000u);
     const uint32_t sig = s[2] * 31u + s[100] * 17u + s[517] * 13u + s[1034] * 7u + s[1301] * 5u + s[1700] * 3u + s[2002] * 11u + s[2078];
     const uint32_t mode = &crop_mood_hflat && crop_mood_hflat() == 2 ? 2u : 1u;   /* 0 Off a 1 Smooth stavi Smooth (pasivni dump), 2 Flat */
     uint32_t k = 0; while (k < hf_nsl && hf_sig[k] != sig) k++;
-    if (k == hf_nsl) { if (hf_nsl >= HF_SL) { hf_bad++; return; } hf_build(k, sa, mode); hf_sig[k] = sig; hf_nsl = k + 1u; hf_chg++; }   /* nova tabulka (obsah) ⇒ vlastni slot */
-    else if (hf_bm[k] != mode && !RECORDING) { hf_build(k, sa, mode); hf_chg++; }   /* zmena rezimu v menu (mimo REC) ⇒ prestavit */
-    const int act = &crop_mood_hflat && crop_mood_hflat() && RECORDING && &crop_preset_index && crop_preset_index == 1
-        && &mlvl_bits[0] && mlvl_bits[2] != 0 && mlvl_bits[2] < 5u && hf_max[k] != hf_min[k];
+    if (k == hf_nsl && hf_nsl >= nsl && kind == 5u && !RECORDING) { hf_nsl = 0; k = 0; hf5_reset++; }   /* HFLAT5: x5 jen 2 sloty ⇒ dalsi obsah mimo REC = sloty znovu */
+    if (k == hf_nsl) { if (hf_nsl >= nsl) { hf_bad++; return; } hf_build(k, sa, mode, n); hf_sig[k] = sig; hf_nsl = k + 1u; hf_chg++; }   /* nova tabulka (obsah) ⇒ vlastni slot */
+    else if (hf_bm[k] != mode && !RECORDING) { hf_build(k, sa, mode, n); hf_chg++; }   /* zmena rezimu v menu (mimo REC) ⇒ prestavit */
+    const int act = &crop_mood_hflat && crop_mood_hflat() && RECORDING
+        && &mlvl_bits[0] && mlvl_bits[2] != 0 && mlvl_bits[2] < 5u && hf_max[k] != hf_min[k];   /* preset uz overen nahore (HFLAT5) */
     if (!act) return;
-    regs[1] = ((uint32_t)hf_buf[k]) | 0x40000000u; hf_sub++;
+    regs[1] = ((uint32_t)hf_slot(k)) | 0x40000000u; if (kind == 5u) hf5_sub++; else hf_sub++;
 }
 static void sed_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; lm_sync(); if (a1w_act) a1w_ev(0xED000000u | (regs[0] & 0xFFu)); hk_calls[6]++; if (in_win) sed_win++; hflat_sed(regs); a1h_sed(regs); x5t0_sed(regs); sed_hook_b(regs, stack, pc); }   /* X5T0; FX165: a1h_sed (V-tabulka HIV) pred zaznamem M0 */
 static void ssd_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; lm_sync(); hk_calls[7]++; x5_ssd_hook(regs); hfrr_ssd_hook(regs); hfr_ssd(regs); ssd_hook_b(regs, stack, pc); }   /* HFR60: slot k1 V rada (po pasivnim zachytu HFRR) */   /* X5T0/X5T1; HFRR: x1 slot 3x3 (pasivni) */
