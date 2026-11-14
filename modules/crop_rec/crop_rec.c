@@ -4294,12 +4294,21 @@ static MENU_UPDATE_FUNC(cm_fr_update)
                           : hi == 2 ? "Centre: centre 1:1 (focus check), live while recording - longest clips in 3.3K 16:9."
                           : hi == 1 ? "Half: frame centre, full detail (sharp focus) - preview stays on while recording."   /* HL1: i 3.3K 16:9 */
                                     : "Full: whole frame - preview stays on while recording.");
-        if (hi == 1 && &lvfix_ext && lvfix_ext && !cm_x5h()) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: Half shows the Centre preview on the monitor.");   /* HXH1: Half je v x5h_tab (X5HC 1280) ⇒ Centre jen na neoverenem vystupu (AV, ne HDMI 1080) */
         if (hi == 3 && &lvfix_ext && lvfix_ext) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: Full records with the Full half preview.");   /* FS4: na HDMI K9 (cm_fs_lcd) */
     }
     if (cm_mode != 3) { MENU_SET_ENABLED(0); MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Only for Crop mood 1x1."); return; }
     if (!CM_P11.x5w) { MENU_SET_VALUE("Centre"); MENU_SET_HELP("Centre: centre 1:1 (focus check)."); MENU_SET_ENABLED(0); MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "This resolution has the Centre preview only."); return; }   /* UI1 (UK14): 4K / UHD / 3K 1.60 (x5w 0, X0) — driv „3.3K / 3K presets“ a hodnota Full */
     MENU_SET_ENABLED(1);
+    if (cm_x5_rej) {   /* PRV1 (user 14.11.: „kde pouzivame Centre, at je videt Centre v Preview, jinak zavadejici“): sadu odmitl vystup (HDMI bez overene sady X5H)
+                        * ⇒ nahled na monitoru je ve skutecnosti Centre (cm_x5_commit); volba usera plati dal na LCD */
+        char ch[24]; snprintf(ch, sizeof(ch), "%s", info->value);
+        MENU_SET_VALUE("Centre");
+        MENU_SET_RINFO("LCD: %s", ch);
+        MENU_SET_HELP("Centre: centre 1:1 (focus check). This resolution has no %s preview on HDMI yet.", ch);
+        MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: Centre preview on the monitor (%s on the camera LCD).", ch);
+        if (cm_x5_pend()) MENU_SET_RINFO("on LV restart");
+        return;
+    }
     if (cm_x5_pend()) MENU_SET_RINFO("on LV restart");
 }
 /* FPS1 (29.10.): 3x3 Frame rate = seznam radku cm_frt (pravidla UI 2 a 6; poradi = tabulka, fps vzestupne); ostatni rezimy jedina volba 23.976 jako driv (priv &cm_fps, max 0).
