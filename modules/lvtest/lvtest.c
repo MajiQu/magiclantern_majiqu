@@ -261,8 +261,9 @@ static const tstep_t t2p_rap[] = { T2_RAPSET, T2_RAPSET, T2_BACK };
 static const tstep_t t2p_ext[] = { T2_FIRST, T2_FS7, T2_X0("UHD 2.50", 16, 10), T2_X0("4K 2.71", 15, 30), T2_X0("3K 1.60", 17, 10), T2_X13, T2_BACK };
 /* X0F1 (14.11.): Full nahled X0 — UHD 2.50 (sada 1905) a 3K 1.60 (1545): Preview Full rodiny CENTER_Z, pak kroky T2_X0 (klidne LV 28 s = X0 sonda + a1, REC 14 b / 12 b bez nahledu
  * = kryt 4, LV po REC), na konci Preview Centre + navrat (Preview usera vraci crop_t2_restore). ~6 min. */
-static const tstep_t t2p_x0f[] = { { "1x1 X0 Full: Preview Full (CENTER_Z)", { { A_PREV, 0x103 } } }, T2_X0("UHD 2.50", 16, 10), T2_X0("3K 1.60", 17, 10),
-    { "1x1 X0 Full: Preview Centre (CENTER_Z) + UHD 2.50 LV 10 s", { { A_PREV, 0x100 }, { A_MODE, W11(16) }, { A_LVMEAS, 10 } } }, T2_BACK };
+#define T2_X0L(NM) { "1x1 " NM ": X0 12 b REC 30 s (nahled za REC) + kontrola + LV po REC 8 s", { { A_RECFULL, 30 | RF_STR }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }   /* X0F2 */
+static const tstep_t t2p_x0f[] = { { "1x1 X0 Full: Preview Full (CENTER_Z)", { { A_PREV, 0x103 } } }, T2_X0("UHD 2.50", 16, 10), T2_X0L("UHD 2.50"), T2_X0("3K 1.60", 17, 10), T2_X0L("3K 1.60"),
+    { "1x1 X0 Full: Preview Centre (CENTER_Z)", { { A_PREV, 0x100 } } }, { "1x1 UHD 2.50: X0 Preview Centre + rezim + LV 10 s", { { A_MODE, W11(16) }, { A_LVMEAS, 10 } } }, T2_BACK };
 #define T2P_EXT 12   /* index v T2P = jmeno logu T2P12.TXT (i jako 1. faze „All“) */
 /* HZ1 (FX609, 12.11.2026): „Half ping-pong“ — zamrzly LCD po Half→Half (FX550 2.8K 2.35, FX608 3K 16:9 [M]: 2 z 52 vstupu, OBA po kroku „Half REC 4 s + kontrola
  * + LV po REC 8 s“ v predchozim presetu) ⇒ cyklus kopiruje branu presne: prepnuti 3.3K 2.39 (6804 6f201c3) ↔ 3K 16:9 (73801c3), po kazdem REC 4 s + kontrola
@@ -1306,6 +1307,10 @@ static void t0_tick(uint32_t now)
                     const int s = &crop_x5_w ? crop_x5_w : -1, ext = hdmi_code >= 5;
                     t0_log("   Half: sada %d (ocekavano 1637, vystup %s)\n", s, ext ? "HDMI" : "LCD");
                     if (s != 1637) step_bad |= F_MODE; }
+                if (t2_prev == 0x100 && (p == 16 || p == 17)) {   /* X0F2: Preview Centre = sada 0 */
+                    const int s = &crop_x5_w ? crop_x5_w : -1;
+                    t0_log("   X0 Centre: sada %d (ocekavano 0)\n", s);
+                    if (s != 0) step_bad |= F_MODE; }
                 if (t2_prev == 0x103 && (p == 16 || p == 17)) {   /* X0F1: X0 Full = sada 1905 (UHD) / 1545 (3K 1.60); na HDMI Centre (sada 0, v1.1) = jen INFO */
                     const int s = &crop_x5_w ? crop_x5_w : -1, ext = hdmi_code >= 5, e = (p == 16) ? 1905 : 1545;
                     t0_log("   X0 Full: sada %d (ocekavano %d, vystup %s)\n", s, ext ? 0 : e, ext ? "HDMI - Centre, jen INFO" : "LCD");
@@ -2189,7 +2194,7 @@ static struct menu_entry lvtest_menu[] = {
           .help2 = "All: ~60 min, ~60 GB. Start right after power on. Play a video in front of the camera. STABLE verdict on screen and in T2SUM (extras: T2P12)." },
         { .name = "T2 part", .priv = &t2_part, .max = T2P_N - 1, .choices = CHOICES("All (STABLE)", "1x3 only", "1x1 only", "1x3 -> 3x3 6x", "bits matrix", "variance ABAB (player)", "REC right after REC", "3x3 HFR", "1x1 Half", "1x3 + Half + bits", "1x1 REC stop x24", "REC after player", "Release extras", "Half ping-pong", "Half switch fast", "X0 Full"),
           .help = "Which T2 steps run. Only All counts as the STABLE gate. Resets to All at power on.",
-          .help2 = "Release extras ~20 min, ~40 GB: 1st REC after power on until buffer full 2x, preview modes, Centre 4K/UHD/3K 14+12 bit, 1x3 60 s 2x. 1x1 only ~18 min. 1x1 Half ~7 min. Half ping-pong ~40 min, ~20 GB. Half switch fast ~25 min, ~11 GB (debug kit). X0 Full ~6 min: UHD + 3K 1.60 with Preview Full." },
+          .help2 = "Release extras ~20 min, ~40 GB: 1st REC after power on until buffer full 2x, preview modes, Centre 4K/UHD/3K 14+12 bit, 1x3 60 s 2x. 1x1 only ~18 min. 1x1 Half ~7 min. Half ping-pong ~40 min, ~20 GB. Half switch fast ~25 min, ~11 GB (debug kit). X0 Full ~8 min: UHD + 3K 1.60 with Preview Full, REC with live preview." },
         { .name = "Run T3 (SD quick)", .select = t3_run_sel, .update = t0_upd,
           .help = "~1.5 min: 2x REC 5 s + clip check + playback of the new clip; logs SD driver flags and whether the SD part (.M00) has frames.",
           .help2 = "Stops recording after the first SD failure (card protection). Ends with SAFE TO POWER OFF." },

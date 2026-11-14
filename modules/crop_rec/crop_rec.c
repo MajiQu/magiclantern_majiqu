@@ -2459,10 +2459,12 @@ static void czw_win_write(void)   /* jen z engio_write_hook (synchronne se sezna
     }
     crop_czw_n++;
 }
+static uint32_t x0_top_6800(uint32_t old_val);   /* X0F2: OB posun X0 Full (definice u crop_33k_top) */
 static inline uint32_t reg_override_zoom_fps(uint32_t reg, uint32_t old_val)
 {
     {   const czw_t *c = czw_cur();   /* X0 */
         if (c) {
+            if (reg == 0xC0F06800) return x0_top_6800(old_val);   /* X0F2: zacatek zachytavani o N r. horniho OB niz (jen sada Full) */
             if (reg == 0xC0F06804) return ((uint32_t)c->hi << 16) | c->lo;
             if (reg == 0xC0F0713c) return c->hi;   /* HEAD3 = vyska cteni */
             return reg_override_fps_nocheck(reg, c->a, c->b, old_val);
@@ -2658,6 +2660,19 @@ volatile int crop_h1_cur = 0, crop_h1_set = 0, crop_h1_back = 0, crop_h1_skip = 
 volatile int __attribute__((used, section(".data"))) crop_13_h1 = 24;
 volatile int crop_13_h1n = 0;   /* seznamu rezimu 1x3 od zapnuti (info) */
 static int h1_want = -1;   /* tento seznam engio: -1 = bez 6800, jinak cilovy radek HEAD1 */
+/* X0F2 (14.11., /ml_5d/builds/FX630_X0F2/README.txt): X0 Full (sady 1905 UHD / 1545 3K) za REC s nahledem jako 3.3K 16:9 Full (FX302 R4 + FX319 H1 [M FX303/FX601]):
+ * mezera dat po HEAD3 UHD 232 r. × 22,8 us = 5,29 ms, 3K 252 × 18,7 = 4,70 < 5,37 ms (slurp ML za REC) ⇒ zacatek zachytavani 6800 hi o N r. horniho OB niz
+ * (nativ X0 0x00010017 [M X0 sonda]), HEAD1 = N, raw_info skip_top 60 − N (raw_info_update_cbr), lvfix a1 r0 −N (crop_x0_top_ap); zaznam na tychz radcich senzoru.
+ * N 50 ⇒ UHD 6,43 ms, 3K 5,64 ms. Jen sada Full (crop_x5_w 1905 / 1545), Centre = nativ. Vlastni promenne (crop_33k_top_ap cte prehravac 3.3K). Paka crop_x0_top (.data, sude ≤ 58). */
+volatile int __attribute__((used, section(".data"))) crop_x0_top = 50;
+volatile int crop_x0_top_ap = 0;
+static uint32_t x0_top_6800(uint32_t old_val)   /* z reg_override_zoom_fps (engio hak, synchronne se seznamem rezimu — pravidlo 7) */
+{
+    const int n = (crop_x0_top > 0 && crop_x0_top <= 58 && (crop_x5_w == 1905 || crop_x5_w == 1545) && (old_val >> 16) == 1u && (old_val & 0xFFFFu) == 0x17u) ? (crop_x0_top & ~1) : 0;
+    crop_x0_top_ap = n;
+    h1_want = crop_33k_h1 ? n : 0;   /* FX319 H1: VD ~1 r. pred daty jako v nativu */
+    return n ? old_val + ((uint32_t)n << 16) : 0u;
+}
 extern volatile uint32_t __attribute__((weak)) lvfix_pwr_ev;   /* lvfix: 1. udalost vypinace */
 /* PBLK1 (29.10.2026, memory research_2026_10_29_noc/D_odecet_cerne_nahled.md, HYPOTEZA H2 — <3 nohy): svisle pruhy 10/12 b jsou jen v zivem nahledu a zustavaji pri dimovani (aditivni chyba pred pushem).
  * Odecet cerne po barvach C0F37AE0/AEC/AF8/B04 = 0x7800 ve vsech 5 modovych listech LV [K ROM], modove listy za REC hakem neprochazeji ⇒ primy zapis EngDrvOutLV (vzor BLK12, crop_0815c)
@@ -4286,7 +4301,6 @@ static MENU_UPDATE_FUNC(cm_fr_update)
         entry->max = 1; entry->choices = cm_prv1; cm_pick2(entry, info, &cm_ui_prv);
         MENU_SET_VALUE("%s", cm_prv1[cm_ui_prv]);
         MENU_SET_HELP("%s", cm_ui_prv ? "Centre: centre 1:1 (focus check), live while recording."
-                                      : CM_P11.czw ? "Full: whole frame. While recording: no preview (black) - Centre stays live."   /* X0F1: za REC zatim kryt 4 */
                                       : "Full: whole frame - preview stays on while recording.");
     }
     else {   /* HALF1: 3.3K / 3K / 2.8K / 2.5K (cm_fr) = Full / Half / Centre (seznam pres cm_pick2) */
@@ -5808,6 +5822,8 @@ static unsigned int raw_info_update_cbr(unsigned int unused)
             /* raw backend gets it right */
             if (is_5D3 && crop_preset == CROP_PRESET_33K && crop_33k_top_ap > 0)   /* FX302 R4: horni OB pruh x5 (60) mensi o posun zacatku zachytavani; left/right jako raw.c zoom */
                 raw_set_geometry(raw_info.width, raw_info.height, 146, 2, 60 - crop_33k_top_ap, 0);
+            if (is_5D3 && crop_preset == CROP_PRESET_CENTER_Z && crop_czw && crop_x0_top_ap > 0)   /* X0F2: totez v X0 Full (X0 akt. 146,60..W−2 [M sonda]) */
+                raw_set_geometry(raw_info.width, raw_info.height, 146, 2, 60 - crop_x0_top_ap, 0);
             return 0;
         }
         
