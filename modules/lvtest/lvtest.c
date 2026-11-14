@@ -525,13 +525,13 @@ static void hz_log(uint32_t len_ms)
                        kx = lvfix_hz[HZ_K1X] - hzW[HZ_K1X], kl = lvfix_hz[HZ_K1L];
         t0_log("   EVF1 okno: vzorku %d | plny preskok (popc >= 28) %d | castecny %d | +3C nastaven %d | bez ctx %d | posl popc %d 3C %d 38 %d stav30 %d\n", (int)kn, (int)kf, (int)kp, (int)kc,
                (int)kx, (int)(kl & 0xFFu), (int)((kl >> 8) & 1u), (int)((kl >> 9) & 1u), (int)((kl >> 12) & 0xFu)); }
-    static const char *const nm[] = { "?", "DS", "LV", "KILL", "FILL0", "FILL1ms", "SSLT", "SSD", "BLK1", "BZ5ack", "BZ5done", "BZ1ack", "BZ1done", "BZLds", "EVF", "S30", "AST", "BF" };   /* EVF2: S30 = hrana stavu startu Evf (arg = stary << 4 | novy) */   /* PACE1: + bounce crop_rec (done arg = ms, 8xxx = strop); EVF1: EVF = hrana plneho preskoku (arg jako posl.) */
+    static const char *const nm[] = { "?", "DS", "LV", "KILL", "FILL0", "FILL1ms", "SSLT", "SSD", "BLK1", "BZ5ack", "BZ5done", "BZ1ack", "BZ1done", "BZLds", "EVF", "S30", "AST", "BF", "C14" };   /* EVF2: S30 = hrana stavu startu Evf (arg = stary << 4 | novy) */   /* PACE1: + bounce crop_rec (done arg = ms, 8xxx = strop); EVF1: EVF = hrana plneho preskoku (arg jako posl.) */
     const uint32_t e1 = lvfix_hz[HZ_EVN], e0 = (e1 - hzS[HZ_EVN] > HZ_EVK) ? e1 - HZ_EVK : hzS[HZ_EVN];
     n = snprintf(b, sizeof(b), "   HZ1 udalosti od startu kroku (%d%s):", (int)(e1 - hzS[HZ_EVN]), e1 - hzS[HZ_EVN] > HZ_EVK ? ", jen posledni" : "");
     for (uint32_t k = e0; k < e1; k++) {
         if (n > (int)sizeof(b) - 40) { t0_log("%s\n", b); n = snprintf(b, sizeof(b), "   HZ1 udalosti (pokr.):"); }   /* EVF1: radek t0_log max 511 znaku ⇒ zalomit */
         const uint32_t i = k % HZ_EVK, t = lvfix_hz[HZ_EV + 2u * i], ca = lvfix_hz[HZ_EV + 2u * i + 1u], c = ca >> 16;
-        n += snprintf(b + n, sizeof(b) - n, " +%d %s %x", (int)(t - hz_tS), c < 18u ? nm[c] : "?", (unsigned)(ca & 0xFFFFu)); }
+        n += snprintf(b + n, sizeof(b) - n, " +%d %s %x", (int)(t - hz_tS), c < 19u ? nm[c] : "?", (unsigned)(ca & 0xFFFFu)); }
     t0_log("%s\n", b);
     if (&crop_bz_stat[0]) t0_log("   bounce crop_rec (od zapnuti): %d, tempo %d | PACE2 cekani %d, strop dokonceni %d, start nezacal %d, max %d ms\n", (int)crop_bz_stat[0], (int)crop_bz_stat[5],
                                  &crop_bz2_stat[0] ? (int)crop_bz2_stat[0] : -1, &crop_bz2_stat[0] ? (int)crop_bz2_stat[1] : -1, &crop_bz2_stat[0] ? (int)crop_bz2_stat[2] : -1, &crop_bz2_stat[0] ? (int)crop_bz2_stat[3] : -1);
@@ -583,9 +583,24 @@ static void hz2_aewb(const char *tag)
     t0_log("   HZ2 aewb %s od startu kroku: vzorku %d | s BadFrame %d (nejdelsi rada od zapnuti %d) | AEWB st != 4: %d | D80 != 0: %d | zmen C+70 %d\n", tag, (int)(k[23] - hzS[HZ_K3 + 23]), (int)(k[22] - hzS[HZ_K3 + 22]), (int)k[27],
            (int)(k[24] - hzS[HZ_K3 + 24]), (int)(k[25] - hzS[HZ_K3 + 25]), (int)(k[26] - hzS[HZ_K3 + 26]));
 }
+/* CCQ1b (FX620): stav ColorCalc, rozpracovany dotaz ColorControlleru a lvface / FaceYuv ze sondy lvfix_hz[HZ_K4..] — research_2026_11_14_cc_pricina §5.2 */
+static void hz2_ccq(const char *tag)
+{
+    if (!&lvfix_hz[0]) return;
+    const volatile uint32_t *q = &lvfix_hz[HZ_K4]; const uint32_t *s0 = &hzS[HZ_K4];
+    t0_log("   HZ2 ccq %s: ColorCalc st %d | CC 14 %d 1C %d 18 %d 20 %d 24 %d BC0 %d BC4 %d B74 %d | PS 25C %x 260 %x | lvface st %d cbr %d det %d face %d 56C %d 5AC %d VD %d | buf %x WH %x zn %x | tab %x %x | rd %x | job %d %d | magic %x\n", tag,
+           (int)q[1], (int)lvfix_hz[HZ_K3 + 9], (int)q[2], (int)q[6], (int)q[7], (int)q[8], (int)q[3], (int)q[4], (int)q[5], (unsigned)q[9], (unsigned)q[10], (int)q[11], (int)q[12], (int)q[13], (int)q[23], (int)q[14], (int)q[15], (int)q[24],
+           (unsigned)q[16], (unsigned)q[17], (unsigned)q[18], (unsigned)q[21], (unsigned)q[22], (unsigned)q[25], (int)q[19], (int)q[20], (unsigned)q[0]);
+    t0_log("   HZ2 ccq %s od startu kroku: CC+14 hran 0>1 %d (posl +%d ms) 1>0 %d (posl +%d ms) | vzorku stavu lvface 0:%d 1:%d 2:%d 3:%d 4:%d 5:%d 6:%d zmen %d | detekci %d | znacka zac %d kon %d ze %d\n", tag,
+           (int)(q[26] - s0[26]), (int)(q[27] - hz_tS), (int)(q[28] - s0[28]), (int)(q[29] - hz_tS), (int)(q[30] - s0[30]), (int)(q[31] - s0[31]), (int)(q[32] - s0[32]), (int)(q[33] - s0[33]), (int)(q[34] - s0[34]), (int)(q[35] - s0[35]),
+           (int)(q[36] - s0[36]), (int)(q[37] - s0[37]), (int)(q[38] - s0[38]), (int)(q[39] - s0[39]), (int)(q[40] - s0[40]), (int)(q[41] - s0[41]));
+    t0_log("   HZ2 ccq %s pri DS 5 (+%d ms): ColorCalc st %d CC 14 %d 1C %d lvface st %d | pri DS 1: ColorCalc st %d CC 14 %d 1C %d | detekci: x5 pred %d, x1 %d, x5 po %d\n", tag,
+           (int)(q[45] - hz_tS), (int)q[42], (int)(q[43] & 0xFFu), (int)((q[43] >> 8) & 0xFFu), (int)((q[43] >> 16) & 0xFFu), (int)(q[47] & 0xFFu), (int)((q[47] >> 8) & 0xFFu), (int)((q[47] >> 16) & 0xFFu),
+           (int)(q[46] - s0[38]), (int)(q[44] - q[46]), (int)(q[38] - q[44]));
+}
 static void hz2_dump(const char *tag)
 {
-    hz2_regs(tag); hz2_aewb(tag);
+    hz2_regs(tag); hz2_aewb(tag); hz2_ccq(tag);
     if (!&lvfix_hz[0]) return;
     const volatile uint32_t *g = &lvfix_hz[HZ_K2G];
     t0_log("   HZ2 %s: stav30 %d alloc %d/s disp zmen %d | GC %x +24 %x +28 %x +2C %x +30 %x +34 %x +38 %x +3C %x +40 %x +44 %x +48 %x +4C %x +50 %x +54 %x +5C %x +60 %x +64 %x\n", tag, (int)hz_s30(), (int)hw_rate, (int)hw_dchg,
@@ -1402,7 +1417,7 @@ static void t0_tick(uint32_t now)
             if (&lvfix_hz[0] && (lvfix_hz[HZ_K3] & 0xAu) == 0xAu && lvfix_hz[HZ_K3 + 11] != lvfix_hz[HZ_K3 + 13]) {   /* WF2: CC rezim RSHD != rezim DSTOCK na konci OK prepnuti */
                 hz2_ccmis++; t0_log("   HZ2 CC NEODPOVEDEL (%d): rezim ColorController %x != DSTOCK %x, CC+14 %d — LV presto bezi (waitflag %d)\n", hz2_ccmis, (unsigned)lvfix_hz[HZ_K3 + 11], (unsigned)lvfix_hz[HZ_K3 + 13],
                                         (int)lvfix_hz[HZ_K3 + 9], (int)((lvfix_hz[HZ_K3 + 20] >> 16) & 0xFFu)); }
-            hz2_regs("OK"); hz2_aewb("OK"); hz_log(now - st_t); act_next(now); return; }
+            hz2_regs("OK"); hz2_aewb("OK"); hz2_ccq("OK"); hz_log(now - st_t); act_next(now); return; }
         if (hw_ph == 0) {
             if (good) { hz2_n++; hw_okt = now; hw_ph = 9; return; }
             if (now - st_t < 5000u) return;

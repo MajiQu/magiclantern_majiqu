@@ -65,11 +65,25 @@ enum { HZ_AW = 0,        /* [0..16]  MEMNAVI AllocateWrite po sel 0..0x10 (sel >
                           * 13 D+0xB4:B6, 14 C+0xA4, 15 C+0xA0, 16 C+0x70, 17 C+0x80, 18 MEM(0x292CC), 19 MEM(0x2D2E0), 20 MEM(0x318FC) | 31900 << 8 | 2934C << 16,
                           * 21 MEM(0x25EF4) citac VD; kumulativne: 22 vzorku s BadFrame, 23 vzorku platnych, 24 vzorku se stavem AEWB != 4, 25 vzorku s D+0x80 != 0,
                           * 26 zmen C+0x70, 27 nejdelsi souvisla rada vzorku s BadFrame */
-       HZ_EV = 104,      /* kruh HZ_EVK udalosti po 2 slovech: t (ms od zapnuti), (kod << 16) | arg */
-       HZ_N = 104 + 2 * 48 };
+       /* CCQ1b (FX620, memory research_2026_11_14_cc_pricina/SYNTEZA.md §5.2): proc ColorController nedostane odpoved — stav ColorCalc, rozpracovany dotaz, lvface
+        * (FaceYuv). Jen cteni RAM, 10×/s. CC = MEM(A+0x24), PS = MEM(C+0x10) PsCalc, CCALC = MEM(0x29350) stavovy objekt ColorCalc, FS = 0x25F94 (MEM(FS) stavovy objekt
+        * lvface, +0xC priznak lvfaceImageCompleteCBR, +0x18 citac lvfaceCompleteFace od startu lvface), LVF = MEM(0x240F4) objekt lvface (+0x2C buffer FaceYuv, +0x10 tabulka
+        * W / H, +0x5AC VD posledni zadosti), RD = MEM(0x25EC0+0x10) (FF169F60). Znacky 0x0BADFACE na buf[0] a buf + W·H·3/2 − 4 pise lvfaceRequestImage FF16E444 a
+        * FF16F37C zada OBE prepsane [K vlastni disasm 14.11.]; pole CC / PS / CCALC jsou [K agent] — plati jen s bitem magic: */
+       HZ_K4 = 101,      /* [101..148] posledni vzorek: 0 platnost (1 CC magic, 2 PS magic, 4 LVF magic, 8 CCALC magic, 0x10 lvface objekt magic, 0x20 RD ukazatel, 0x40 znacky
+                          * vyhodnoceny), 1 stav ColorCalc, 2 CC+0x1C, 3 CC+0xBC0, 4 CC+0xBC4, 5 CC+0xB74, 6 CC+0x18, 7 CC+0x20, 8 CC+0x24, 9 PS+0x25C, 10 PS+0x260,
+                          * 11 stav lvface, 12 FS+0xC, 13 FS+0x18, 14 LVF+0x56C, 15 LVF+0x5AC, 16 buffer FaceYuv, 17 W << 16 | H pro znacky, 18 znacky (bit 0 zacatek
+                          * neprepsan, bit 1 konec neprepsan), 19 MEM(0x263DC+0x24), 20 MEM(0x26408+0x24), 21 tabulka +0xA << 16 | +0xC, 22 tabulka +0xE << 16 | +0x10,
+                          * 23 LVF+0x570 (FaceNum), 24 RD[0] citac VD, 25 RD+0xC | RD+8 << 8 | RD+0x1C << 16; kumulativne: 26 hran CC+0x14 0→1, 27 cas posledni (ms),
+                          * 28 hran 1→0, 29 cas posledni, 30..36 vzorku se stavem lvface 0..6+, 37 zmen stavu lvface, 38 prirustku FS+0x18 (dokoncene detekce),
+                          * 39 vzorku se znackou na zacatku, 40 na konci, 41 vzorku s vyhodnocenymi znackami; snimek pri hrane lv_dispsize → 5: 42 stav ColorCalc,
+                          * 43 CC+0x14 | CC+0x1C << 8 | stav lvface << 16, 44 pole 38, 45 cas (ms); pri hrane → 1: 46 pole 38, 47 stav ColorCalc | CC+0x14 << 8 | CC+0x1C << 16 */
+       HZ_EV = 149,      /* kruh HZ_EVK udalosti po 2 slovech: t (ms od zapnuti), (kod << 16) | arg */
+       HZ_N = 149 + 2 * 64 };
+#define HZ_K4N 48
 #define HZ_K2GN 24
 #define HZ_K3N 28
-#define HZ_EVK 48        /* PACE1: 16 → 24; EVF1: 24 → 32 (+ hrany plneho preskoku); AEWB1: 48 (+ hrany stavu AEWB a BadFrame) */
+#define HZ_EVK 64        /* CCQ1b: 64 (+ hrany CC+0x14) | PACE1: 16 → 24; EVF1: 24 → 32 (+ hrany plneho preskoku); AEWB1: 48 (+ hrany stavu AEWB a BadFrame) */
 enum { HZE_DS = 1,       /* hrana lv_dispsize (arg = nova hodnota; vzorek rl_task 10×/s) */
        HZE_LV,           /* hrana „LV bezi“ = lv && !LV_PAUSED (arg 0/1; vzorek rl_task) */
        HZE_KILL,         /* a1 ukonceno KILL (arg = a1a_why) */
@@ -86,7 +100,8 @@ enum { HZE_DS = 1,       /* hrana lv_dispsize (arg = nova hodnota; vzorek rl_tas
        HZE_K1,           /* EVF1: hrana plneho preskoku (popcount >= 28 zacal / skoncil; arg = jako HZ_K1L) */
        HZE_S30,          /* EVF2: hrana stavu startu Evf ctx+0x30 (arg = stary << 4 | novy; vzorek 10×/s — kratke stavy nevidi) */
        HZE_AST,          /* AEWB1: hrana stavu automatu AEWB (arg = stary << 4 | novy) */
-       HZE_BF };         /* AEWB1: hrana BadFrame ExactData+8 (arg = novy << 8 | D+0x80 & 0xFF) */
+       HZE_BF,           /* AEWB1: hrana BadFrame ExactData+8 (arg = novy << 8 | D+0x80 & 0xFF) */
+       HZE_C14 };        /* CCQ1b: hrana CC+0x14 (dotaz ColorCalc venku; arg = novy << 8 | (CC+0x1C != 0) << 4 | stav ColorCalc) */
 /* PACE1: lvfix_x5_done = pocet dokoncenych initu x5 (SSD po SSLT x5; i bez kitu — signal pro tempo bounce v crop_rec), lvfix_hz_note = zapis do kruhu HZ1 (jen s kitem) */
 
 enum { LVM_NONE = 0, LVM_13 = 1, LVM_NAT = 2, LVM_X5 = 3 };   /* rezim LV = typ klipu; PLAY1: LVM_X5 = 1x1 v x5 (a1/O4 nahled Full) */

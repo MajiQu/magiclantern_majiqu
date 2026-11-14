@@ -971,6 +971,45 @@ static void hz_k1_tick(void)
         if (bf && bf != 0xEEu) { k[22]++; if (++run > k[27]) k[27] = run; } else run = 0;
         if ((bf ? 1u : 0u) != pbf) { if (pbf != 0xFFu) hz_ev(HZE_BF, ((bf ? 1u : 0u) << 8) | (d80 & 0xFFu)); pbf = bf ? 1u : 0u; }
         if (ast != past) { if (past != 0xFFu) hz_ev(HZE_AST, ((past & 0xFu) << 4) | (ast & 0xFu)); past = ast; } }
+    /* CCQ1b (FX620, research_2026_11_14_cc_pricina §5.2): ktery dotaz ColorControlleru je venku a co dela lvface (FaceYuv) — popis poli u HZ_K4 v lvfix_api.h.
+     * Jen cteni RAM (ukazatele overene rozsahem + magic); buffer FaceYuv se cte toutez adresou jako Canon ve FF16F3F4 (2 slova). */
+#define HZ_PB(p) ((((p) & ~0x40000000u) >= 0x1000u) && (((p) & ~0x40000000u) < 0x1FFFFF00u) && !((p) & 3u))
+    {   volatile uint32_t *q = &lvfix_hz[HZ_K4];
+        const uint32_t A = MEM(0x24354u), sc = MEM(0x29350u), sf = MEM(0x25F94u), L = MEM(0x240F4u), R = MEM(0x25ED0u), now = (uint32_t)get_ms_clock();
+        uint32_t fl = 0, c14 = 0, c1c = 0, cst = 0xEu, fst = 0xEu;
+        if (HZ_PV(A)) {
+            const uint32_t C = MEM(A + 0x10u), CC = MEM(A + 0x24u);
+            if (HZ_PV(CC) && MEM(CC) == MEM(0xFF921010u)) { fl |= 1u; c14 = MEM(CC + 0x14u); c1c = MEM(CC + 0x1Cu); q[2] = c1c; q[3] = MEM(CC + 0xBC0u); q[4] = MEM(CC + 0xBC4u);
+                q[5] = MEM(CC + 0xB74u); q[6] = MEM(CC + 0x18u); q[7] = MEM(CC + 0x20u); q[8] = MEM(CC + 0x24u); }
+            if (HZ_PV(C)) { const uint32_t PS = MEM(C + 0x10u); if (HZ_PV(PS) && MEM(PS) == MEM(0xFF9515CCu)) { fl |= 2u; q[9] = MEM(PS + 0x25Cu); q[10] = MEM(PS + 0x260u); } } }
+        if (HZ_PV(sc)) { if (MEM(sc) == MEM(0x22F08u)) fl |= 8u; cst = MEM(sc + 0x1Cu); }
+        if (HZ_PV(sf)) { if (MEM(sf) == MEM(0x22F08u)) fl |= 0x10u; fst = MEM(sf + 0x1Cu); }
+        q[1] = cst; q[11] = fst; q[12] = MEM(0x25F94u + 0xCu); q[19] = MEM(0x263DCu + 0x24u); q[20] = MEM(0x26408u + 0x24u);
+        {   static uint32_t p18 = 0; const uint32_t v18 = MEM(0x25F94u + 0x18u); if (v18 > p18) q[38] += v18 - p18; p18 = v18; q[13] = v18; }
+        uint32_t mode = 0, r1c = 0;
+        if (HZ_PV(R)) { fl |= 0x20u; mode = MEM(R + 0xCu); r1c = MEM(R + 0x1Cu); q[24] = MEM(R); q[25] = (mode & 0xFFu) | ((MEM(R + 8u) & 0xFFu) << 8) | ((r1c & 0xFFu) << 16); }
+        if (HZ_PV(L) && MEM(L) == MEM(0xFF7A2F90u)) {
+            const uint32_t tab = MEM(L + 0x10u), b = MEM(L + 0x2Cu);
+            uint32_t w = MEM(L + 0x1Cu), h = MEM(L + 0x20u);   /* W / H posledniho lvfaceRequestFace — jen kdyz tabulku nelze pouzit (RD+0x1C != 0) */
+            fl |= 4u; q[14] = MEM(L + 0x56Cu); q[15] = MEM(L + 0x5ACu); q[16] = b; q[23] = MEM(L + 0x570u);
+            if (HZ_PV(tab)) { const volatile uint16_t *t = (const volatile uint16_t *)tab; q[21] = ((uint32_t)t[5] << 16) | t[6]; q[22] = ((uint32_t)t[7] << 16) | t[8];
+                if ((fl & 0x20u) && !r1c) { if (mode - 2u <= 3u) { w = t[7]; h = t[8]; } else { w = t[5]; h = t[6]; } } }
+            q[17] = (w << 16) | (h & 0xFFFFu);
+            const uint32_t len = (w * h * 3u) >> 1;
+            if (w && h && w <= 4096u && h <= 4096u && len >= 8u && !(len & 3u) && HZ_PB(b) && HZ_PB(b + len - 4u)) {
+                const uint32_t m = (MEM(b) == 0x0BADFACEu ? 1u : 0u) | (MEM(b + len - 4u) == 0x0BADFACEu ? 2u : 0u);
+                fl |= 0x40u; q[18] = m; q[41]++; if (m & 1u) q[39]++; if (m & 2u) q[40]++; } }
+        q[0] = fl;
+        q[30 + (fst < 6u ? fst : 6u)]++;
+        static uint32_t pfst = 0xFFu, pc14 = 0xFFu; static int pds = -1;
+        if (fst != pfst) { if (pfst != 0xFFu) q[37]++; pfst = fst; }
+        if (fl & 1u) { const uint32_t v = c14 ? 1u : 0u;
+            if (v != pc14) { if (pc14 != 0xFFu) { if (v) { q[26]++; q[27] = now; } else { q[28]++; q[29] = now; } hz_ev(HZE_C14, (v << 8) | ((c1c ? 1u : 0u) << 4) | (cst & 0xFu)); } pc14 = v; } }
+        {   const int ds = lv_dispsize;
+            if (ds != pds) {
+                if (ds == 5) { q[42] = cst; q[43] = (c14 & 0xFFu) | ((c1c & 0xFFu) << 8) | ((fst & 0xFFu) << 16); q[44] = q[38]; q[45] = now; }
+                else if (ds == 1) { q[46] = q[38]; q[47] = (cst & 0xFFu) | ((c14 & 0xFFu) << 8) | ((c1c & 0xFFu) << 16); }
+                pds = ds; } } }
 }
 /* FX316 aw7_dl (kazdy klip ES2 [M FX316 sude klipy AW7 40/40, vynulovano 103/140, bez zamrzu]): ve FX315 [M] dalsi snimek bez AW7 ⇔ H = ISR ch4 → Canon START ≥ ~3,7 ms (VD prisel, kdyz handler
  * jeste bezel ⇒ Blanking DeadLine nastavil +0x3C ⇒ pristi handler na C240 preskoci prideleni sad 7–0xB). V a1 cte SSLT nas RD z RAM po STARTu (ne zivy senzor) ⇒ pro
