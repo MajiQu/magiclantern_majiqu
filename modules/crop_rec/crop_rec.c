@@ -4238,6 +4238,7 @@ static MENU_SELECT_FUNC(cm_fr_select)   /* FX174: Preview (v1.0 Full / Half / Ce
     (void)priv; (void)delta;
     cm_norm();
     if (cm_ogc() == 1) { if (CM_OG_RAMPRV) cm_ogp = !cm_ogp; return; }   /* OG3: 5.8K Full / Centre (lvfix OG2 si volbu vezme pri dalsim startu nahledu — po zavreni menu) */
+    if (cm_mode == 1 || cm_mode == 2) return;   /* PRV2: 1x3 / 3x3 jen „Full“ (driv stisk tise menil volbu 1x1) */
     if (cm_mode == 3 && CM_P11.x5w == 1641) { cm_2kp = !cm_2kp; cm_sync(); return; }   /* FX299: 2K Full / 1:1 */
     if (cm_mode == 3 && CM_P11.x5w == 1795) { cm_35p = cm_35p ? 0 : 3; cm_sync(); return; }   /* CZ1/CZ3; FX348: Full ↔ Centre */
     static const int sfr1[3] = { 3, 2, 4 };   /* HALF1 (user 07.11.): v1.0 Full / Half / Centre */
@@ -4295,6 +4296,13 @@ static MENU_UPDATE_FUNC(cm_fr_update)
                           : hi == 1 ? "Half: frame centre, full detail (sharp focus) - preview stays on while recording."   /* HL1: i 3.3K 16:9 */
                                     : "Full: whole frame - preview stays on while recording.");
         if (hi == 3 && &lvfix_ext && lvfix_ext) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: Full records with the Full half preview.");   /* FS4: na HDMI K9 (cm_fs_lcd) */
+    }
+    if (cm_mode == 1 || cm_mode == 2) {   /* PRV2 (user 14.11.: „u 1x3 to nepotrebujeme, ale at je videt preview Full, at je to uzivateli jasne“): 1x3 / 3x3 = vzdy cely obraz */
+        entry->max = 0; entry->choices = 0;
+        MENU_SET_VALUE("Full");
+        MENU_SET_HELP("%s", cm_mode == 1 ? "1x3: the whole frame is always shown (Full)." : "3x3: the whole frame is always shown (Full).");
+        MENU_SET_ENABLED(0);
+        return;
     }
     if (cm_mode != 3) { MENU_SET_ENABLED(0); MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Only for Crop mood 1x1."); return; }
     if (!CM_P11.x5w) { MENU_SET_VALUE("Centre"); MENU_SET_HELP("Centre: centre 1:1 (focus check)."); MENU_SET_ENABLED(0); MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "This resolution has the Centre preview only."); return; }   /* UI1 (UK14): 4K / UHD / 3K 1.60 (x5w 0, X0) — driv „3.3K / 3K presets“ a hodnota Full */
