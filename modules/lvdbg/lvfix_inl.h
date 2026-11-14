@@ -14,7 +14,7 @@ static inline int lvfix_tgt13(void)   /* PL79/PL81: aktivni jen pri 1x3; cil = a
     return &crop_lv_target && crop_lv_target == 1;
 }
 static inline const x5w_t *x5w_find(uint32_t w) { for (int i = 0; i < X5WT_N; i++) if (x5wt[i].w == w) return &x5wt[i]; return 0; }
-static inline uint32_t x5_o4(uint32_t w) { return (w == 1639u || w == 1799u || w == 1643u || w == 1803u || w == 1649u) ? 1u : 0u; }
+static inline uint32_t x5_o4(uint32_t w) { return (w == 1639u || w == 1799u || w == 1643u || w == 1803u || w == 1649u || X5_X0(w)) ? 1u : 0u; }
 static inline uint32_t x5_act(void)
 {
     if (!&crop_preset_index || (crop_preset_index != 3 && crop_preset_index != 5) || !&crop_x5_w) return 0;
@@ -24,7 +24,7 @@ static inline uint32_t x5_act(void)
 }
 static inline uint32_t og2_req(void) { return og2_en == 3 ? 0u : og2_en ? (uint32_t)og2_en : (&crop_mood_og ? (uint32_t)crop_mood_og(1) : 0u); }
 static inline const x5rc_t *x5rc_find(uint32_t set, uint32_t rec) { if (!rec) return 0; for (int i = 0; i < X5RC_N; i++) if (x5rc_tab[i].set == set && x5rc_tab[i].w == (rec >> 16) && x5rc_tab[i].h == (rec & 0xFFFFu)) return &x5rc_tab[i]; return 0; }
-static inline const o4p_t *o4p_of(uint32_t w) { return (w == 1799u) ? &o4p_tab[1] : (w == 1643u) ? &o4p_tab[2] : (w == 1803u) ? &o4p_tab[3] : (w == 1649u) ? &o4p_tab[4] : &o4p_tab[0]; }
+static inline const o4p_t *o4p_of(uint32_t w) { for (uint32_t i = 1; i < sizeof(o4p_tab) / sizeof(o4p_tab[0]); i++) if (o4p_tab[i].set == w) return &o4p_tab[i]; return &o4p_tab[0]; }
 static inline uint32_t p25_dt(void) { return (&crop_p25 && crop_p25 == 3) ? P25_X5_DT : 0u; }
 static inline void hw_w(uint32_t a, uint32_t v)
 {

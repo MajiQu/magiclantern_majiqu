@@ -87,7 +87,7 @@ extern int __attribute__((weak)) crop_x5_rec_req;
 extern int __attribute__((weak)) crop_x5_rec;
 extern volatile int lvfix_dbgkit;
 typedef struct { uint32_t w, l1, pad[5], hd, hn, hdn, vd, vn, vdn, i2n, i2d, out, sw, wd, wp, tile, lw, rz, ab, l1b, h, at, cx; } x5w_t;
-#define X5WT_N 40   /* FX311: + K9 1649 */
+#define X5WT_N 42   /* FX311: + K9 1649; X0F1: + UHD 1905, 3K 1545 */
 extern int __attribute__((weak)) crop_x5_phase;
 #define DEVA_BASE_X5 0x4C580000u   /* = DEVA_BASE / DEVB_BASE (definovane az u pya_apply) */
 #define DEVB_BASE_X5 0x51680000u
@@ -98,8 +98,9 @@ extern void edmac_memcpy_res_unlock(void) __attribute__((weak));
 #define A1T_BLK (DEVA_BASE_X5 + 0x4A4000u)
 #define A1T_BLK_SZ 0x3DC000u
 typedef struct { uint16_t set, h, m, nb; uint32_t xb, db, cpw, wpb, st; } o4p_t;
-#define O4L_SET(w) ((w) == 1639u || (w) == 1643u || (w) == 1803u || (w) == 1649u || ((w) == 1637u && !hl_off))   /* HL1: + Half (W 2176), dokud pojistka hl_off nezasahla */   /* FX311: + K9 (W 1760 jako K5) */   /* FX237: sady s O4-lean (W 1760, radek 3080 B; 1799 = 3.5K bez lean); FX244: + 1803 (W 1920, 3360 B) */
-#define X5_35(w) ((w) == 1795u || (w) == 1799u || (w) == 1803u)
+#define X5_X0(w) ((w) == 1905u || (w) == 1545u)
+#define O4L_SET(w) ((w) == 1639u || (w) == 1643u || (w) == 1803u || (w) == 1649u || X5_X0(w) || ((w) == 1637u && !hl_off))   /* X0F1: + X0 Full (lean jako 1803) */   /* HL1: + Half (W 2176), dokud pojistka hl_off nezasahla */   /* FX311: + K9 (W 1760 jako K5) */   /* FX237: sady s O4-lean (W 1760, radek 3080 B; 1799 = 3.5K bez lean); FX244: + 1803 (W 1920, 3360 B) */
+#define X5_35(w) ((w) == 1795u || (w) == 1799u || (w) == 1803u || X5_X0(w))   /* sady CENTER_Z (X0F1: + X0 Full — cteni CENTER_Z, A1H_N35, hlidani paky hiv) */
 #define K5_LCD(w) ((w) == 1643u || (w) == 1649u)   /* FX311: sady s LCD V variantou k5_lcdv (krok RD z o4p) */
 #define HL_W  0x0563021Fu   /* IN-A W 2176 (nasobek 32 px ⇒ radek 3808 B = 68 × 56 B) */
 #define HL_RL 3808u
@@ -114,6 +115,10 @@ typedef struct { uint16_t set, h, m, nb; uint32_t xb, db, cpw, wpb, st; } o4p_t;
 #define O4L_RL 3080u
 #define O4L_W35  0x056301DFu   /* FX244: 3.5K Full REC (1803) W 1920 = konec okna IN-A 13..472 ·4 px (1888) + 32 px rezerva (3.3K 1760 vs 1732); nasobek 32 px ⇒ radek 3360 B = 120 × 28 B, ≡ 0 mod 8 [O geom_35k_k5] */
 #define O4L_RL35 3360u
+#define O4L_WUHD  0x05630207u   /* X0F1: UHD Full (1905) W 2080 = konec okna IN-A 13..512 ·4 px (2048) + 32 px; radek 3640 B = 130 × 28 B [O geom_x0_full] */
+#define O4L_RLUHD 3640u
+#define O4L_W3K   0x056301A7u   /* X0F1: 3K 1.60 Full (1545) W 1696 = konec okna 13..416 (1664) + 32 px; radek 2968 B = 106 × 28 B */
+#define O4L_RL3K  2968u
 #define R5_DLMAX 45u      /* ms: odklad terminu komprese, dokud RD bezi (fakticky do STOP, ktery odklad nuluje) */
 #define R5_CPRIO 0x0E     /* priorita compress_task od cekani na RD do TTL_Start (Evf 0x0F, mlvl_cprio 0x10) */
 #define R5_DLSTK 10000u   /* us: termin komprese za REC nejpozdeji STOP + 10 ms (bezny RD konci do ~7,7, max 10,1 ms [M FX172]) */
@@ -161,6 +166,8 @@ extern volatile int __attribute__((weak)) crop_zm, crop_zm_req, crop_zm_n, crop_
 #define A1H_N0   1380u
 #define A1H_N    1733u
 #define A1H_N35  1700u   /* CZ6 3.5K: proud 0x12 3744 × 1700 = 11 138 400 B (89 r. pred koncem RAW) — FX206 [M]: s 1789 r. (rezerva ~2 r. do HEAD3 0x700) proud v kazdem 2. snimku
+#define A1H_NUHD 1705u   /* X0F1: UHD 1905 — proud 0x12 = cely RAW 7000 × 1596 = 11 172 000 B / 6552 (jako 3.3K n = RAW [M]; ROWS.md §2.7) */
+#define A1H_N3K  1709u   /* X0F1: 3K 1.60 1545 — 5656 × 1980 / 6552 (1700 by nechal RAW r. >= 1969 v a1 neobnovene) */
 #define A1H_NMAX 1789u   /* CZ10b: velikost alokace / horni mez n = max(3.3K 1733, 3.5K CZ1 1789) — FX207–210 omylem A1H_N35 (1700) ⇒ 3.3K a1h_prep(1733) −5 ⇒ 3.3K bez P+H (jas 0,65×) [M FX209/210] */
 #define A1H_DESC 0x000329D8u   /* desc V-tabulky ch 0x18 (literal ROM FF494960) [K]; H1st/H2nd maji 0x329AC ⇒ netknute */
 #define A1A_SETTLE 400u
@@ -502,6 +509,7 @@ extern uint32_t LCD_Palette[];
 #define M0_ON 1
 #define X5_SED_N 32
 #define X5TA_TAB (0x41E4C284u + 5u * 0x38u)
+#define FACE1_ROW (X5TA_TAB + 0x20u)
 #define X5T_N 6
 #define X5T_NO 20   /* X5L1g: + V vstup/orez +0x08/+0x0C/+0x2C (L1 vystup 376 r.); FX193: + orez x0/y0 +0x20/+0x24; X5HC: + y/x platna +0xE0/+0xDC NA ZACATKU (navrat y 0, x 150 pred pomery — R3) */
 #define X5R_N 48
@@ -524,5 +532,6 @@ extern int __attribute__((weak)) crop_hp_rearm_on(void);
 extern volatile int __attribute__((weak)) cm_720_nb, crop_nb7_n, crop_b7_n;
 #define HF_N 2080u
 #define HF_SL 4u   /* HFLAT2: FX407 [M] bad 6076/6486 = Canon cte tabulku z vic nez 2 adres ⇒ klic podle OBSAHU (podpis), 4 sloty */
+#define HF_N5 3744u
 extern int GetSizeOfMaxRegion(int *max_region);
 #endif

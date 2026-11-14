@@ -1077,6 +1077,9 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX250 HP rychla vetev rov za REC 1x3 %d (FX251 konstanta), PL64 engio za REC hned 1, okno mimo REC po s -> LVR | FX252 CM53 cache adtg mimo REC v 1x3 ON, kapacita 32 (faze logu %d s, crop_rec %d) + rozklad kopie R | FX253 HP casovace s kontrolou navratu %d (FX256: 0x15 bez opakovani, e2_state pred armovanim e11, recon HPTimer maska %x) | FX254 priorita ulohy kopie R %x (pocatecni 1a do 1. sezeni O4; rameno logu kp_lo %x) | FX259 kick po developu %d | FX261 jas za REC: jen pasivni mereni (FX275, zapis 42748 odstranen)", 1, (int)CM_PH_S, &crop_aclive ? 1 : 0, (int)hpk_on, (unsigned)HPT_MASK, (unsigned)kp_hi, (unsigned)kp_lo, (int)pk_on);
     if (r > n - 1) r = n - 1;
+    r += snprintf(b + r, n - r, " | X0F1 Full X0: UHD 1905 %d (blok %d r. krok %d, x5rc %d, lean %x / %d B) 3K 1545 %d (blok %d r., x5rc %d, lean %x / %d B) za REC kryt 4",
+                  x5w_find(1905u) ? 1 : 0, (int)o4p_of(1905u)->h, (int)o4p_of(1905u)->st, x5rc_find(1905u, (3840u << 16) | 1536u) ? 1 : 0, (unsigned)O4L_WUHD, (int)O4L_RLUHD,
+                  x5w_find(1545u) ? 1 : 0, (int)o4p_of(1545u)->h, x5rc_find(1545u, (3072u << 16) | 1920u) ? 1 : 0, (unsigned)O4L_W3K, (int)O4L_RL3K);
     r += snprintf(b + r, n - r, " | FX244 3.5K Full REC sada 1803 %d (krok RD %d, blok %d r., lean 38024 %x / %d B, x5rc %d) cteni -%d r. navic (blanking pro slurp)", x5w_find(1803u) ? 1 : 0, (int)o4p_of(1803u)->st, (int)o4p_of(1803u)->h, (unsigned)O4L_W35, (int)O4L_RL35, x5rc_find(1803u, (3520u << 16) | 1472u) ? 1 : 0, &crop_35k_cut ? (int)crop_35k_cut : -1);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX186 pyramida 1639 FIRE %d (A %x B %x)", (int)o4_pyr, (unsigned)pya_A[0], (unsigned)pya_B[0]);
