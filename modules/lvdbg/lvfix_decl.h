@@ -88,7 +88,7 @@ extern int __attribute__((weak)) crop_x5_rec_req;
 extern int __attribute__((weak)) crop_x5_rec;
 extern volatile int lvfix_dbgkit;
 typedef struct { uint32_t w, l1, pad[5], hd, hn, hdn, vd, vn, vdn, i2n, i2d, out, sw, wd, wp, tile, lw, rz, ab, l1b, h, at, cx; } x5w_t;
-#define X5WT_N 42   /* FX311: + K9 1649; X0F1: + UHD 1905, 3K 1545 */
+#define X5WT_N 44   /* FX311: + K9 1649; X0F1: + UHD 1905, 3K 1545; X0F3: + Full half 1909, 1549 */
 extern int __attribute__((weak)) crop_x5_phase;
 #define DEVA_BASE_X5 0x4C580000u   /* = DEVA_BASE / DEVB_BASE (definovane az u pya_apply) */
 #define DEVB_BASE_X5 0x51680000u
@@ -99,7 +99,7 @@ extern void edmac_memcpy_res_unlock(void) __attribute__((weak));
 #define A1T_BLK (DEVA_BASE_X5 + 0x4A4000u)
 #define A1T_BLK_SZ 0x3DC000u
 typedef struct { uint16_t set, h, m, nb; uint32_t xb, db, cpw, wpb, st; } o4p_t;
-#define X5_X0(w) ((w) == 1905u || (w) == 1545u)
+#define X5_X0(w) ((w) == 1905u || (w) == 1545u || (w) == 1909u || (w) == 1549u)   /* X0F3: + Full half (krok 9) */
 #define O4L_SET(w) ((w) == 1639u || (w) == 1643u || (w) == 1803u || (w) == 1649u || X5_X0(w) || ((w) == 1637u && !hl_off))   /* X0F1: + X0 Full (lean jako 1803) */   /* HL1: + Half (W 2176), dokud pojistka hl_off nezasahla */   /* FX311: + K9 (W 1760 jako K5) */   /* FX237: sady s O4-lean (W 1760, radek 3080 B; 1799 = 3.5K bez lean); FX244: + 1803 (W 1920, 3360 B) */
 #define X5_35(w) ((w) == 1795u || (w) == 1799u || (w) == 1803u || X5_X0(w))   /* sady CENTER_Z (X0F1: + X0 Full — cteni CENTER_Z, A1H_N35, hlidani paky hiv) */
 #define K5_LCD(w) ((w) == 1643u || (w) == 1649u)   /* FX311: sady s LCD V variantou k5_lcdv (krok RD z o4p) */

@@ -43,6 +43,8 @@ static const uint16_t face1_tab[][8] = {   /* vystup developu W (+0x15C), H (+0x
     { 1792u,  688u, 112u, 107u, 172u, 143u, 3u, 1u },   /* 1803 3.5K Full REC */
     { 1952u,  688u, 122u, 107u, 172u, 143u, 3u, 1u },   /* 1905 X0F1 UHD Full (decim = 1803) [E emu_face_x0] */
     { 1568u,  816u, 196u, 107u, 204u, 143u, 1u, 1u },   /* 1545 X0F1 3K 1.60 Full (decim = ROM nativ) [E] */
+    { 1952u,  400u, 122u, 107u, 200u, 143u, 3u, 0u },   /* 1909 X0F3 UHD Full half [E emu_face_x0] */
+    { 1568u,  496u, 196u, 107u, 248u, 143u, 1u, 0u },   /* 1549 X0F3 3K 1.60 Full half [E] */
 };
 static const uint32_t face1_rom[6] = { 144u, 107u, 192u, 143u, 1u, 1u };   /* ROM radek 5 +0x20..+0x34 (eeko_main.bin 0x01E4C3BC = 0x01E4C284 + 5·0x38 + 0x20) */
 static uint32_t face1_live = 0;
