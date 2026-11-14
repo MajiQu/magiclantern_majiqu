@@ -623,19 +623,18 @@ static void FAST crop_diso_only(uint32_t *regs, int c0)
 typedef struct { uint16_t lo, a, b, hi, cm1, cm2, ina, wx1, wy1; } czw_t;   /* wx1/wy1 = okno x5 (4 px / radky RAW): stred zaznamu − (299 / 792) / 2 */
 static const czw_t czw_tab[4] = {
     { 0 },                                                                      /* 0 = 3.5K CENTER_Z (beze zmeny) */
-    { 0x20B, 547, 1830, 0x63E, PACK12(9, 12), 0x08E, 0x3E7, 368, 432 },        /* 1 UHD: W 4000, fps 23,976; zaznam sl. 152..3991 (stred 2072) × r. 60..1595 (stred 828) */
+    { 0x20B, 547, 1830, 0x63E, PACK12(9, 11), 0x08E, 0x3E7, 368, 432 },        /* OKN2: cm1 0x309 → 0x2C9 (viz pod tabulkou) */ /* 1 UHD: W 4000, fps 23,976; zaznam sl. 152..3991 (stred 2072) × r. 60..1595 (stred 828) */
     /* U1 (12.11., memory research_2026_11_12_4k_uhd_3k/SYNTEZA.md §7.1): UHD 2.39 (hi 0x683, 1604 r.) [M 04.11.] −3 16×/416 sn. 14 b, 100×/819 12 b — po HEAD3 jen 163 r.
      * (3,72 ms) ⇒ proud dalsiho snimku 2,8–3,1 ms po STOP, slurp ch4 2,0–3,75 ms ⇒ ch4 prijde o zacatek. Cteni kratsi dole: 6804 hi + HEAD3 0x683 → 0x63E spolu (jako CZ12 /
      * FX244 / k5_cut [M]) ⇒ mezera 5,29 ms, zaznam 3840×1536 (2.50:1 = upstream UHD 1:1); A, B, CMOS, IN-A, HEAD4 beze zmeny; okno x5 wy1 466 → 432 na stred zaznamu. */
-    { 0x22B, 577, 1735, 0x624, PACK12(9, 12), 0x07E, 0x427, 400, 418 },        /* 2 4K:  W 4256, fps 23,974; zaznam sl. 152..4247 (stred 2200) × r. 60..1569 (stred 815) */
+    { 0x22B, 577, 1735, 0x624, PACK12(9, 11), 0x07E, 0x427, 400, 418 },        /* OKN2: cm1 0x309 → 0x2C9 */ /* 2 4K:  W 4256, fps 23,974; zaznam sl. 152..4247 (stred 2200) × r. 60..1569 (stred 815) */
     { 0x1AB, 448, 2234, 0x7BE, PACK12(8, 13), 0x0BE, 0x327, 272, 544 },        /* 3 3K 1.60: W 3232, fps 23,980; stred zaznamu r. 1020 > mez prepro ⇒ okno y 544..1336 (HEAD4) */
 };
 int crop_czw = 0, crop_czw_req = 0;   /* X0: aplikovana / pozadovana varianta (cte lvfix X0 sonda a KONFIG) */
-/* OKN1 (14.11., RECON, memory research_2026_11_14_zelena_okno §3): zelena se svetlem mimo obraz [M 4K RAWI 1911, B838 vs B840] — okno CMOS[1] X0 4K / UHD:
- * 0 = tabulka PACK12(9,12) = 0x309 (dnes), 1 = V1 konec okna o 1 krok B kratsi PACK12(9,11) = 0x2C9 (v obou modelech jednotek okno dal pokryje cteni).
- * Nastavuje JEN lvtest cast „Green window“ (plati od dalsiho startu LV, na konci 0); citac crop_okn_n = zapisu V1 v cmos_hook (pravidlo 14). */
-volatile int __attribute__((used, section(".data"))) crop_okn = 0;
-volatile int crop_okn_n = 0;
+/* OKN2 (14.11., memory HLAVNI_POZNATEK_zelena_okno_CMOS_X0_2026_11_14): cely obraz zezelenal, kdyz svetlo dopadlo tesne pod obraz — okno CMOS[1] X0 4K / UHD
+ * (PACK12(9,12) = 0x309) koncilo dal nez cteni ⇒ svetlo na necteny radky posune cernou RAW. [M FX625 ABAB, lampa pod obrazem] 0x309: cerna 4K 1633–1635,
+ * UHD 1596/1611, LCD U/V −59/−29; 0x2C9 (B o 1 krok kratsi = konec okna u cteni): 2047 ve 5/5, LCD neutralni. Vstup senzoru (pravidlo 8); cteni / casovace beze zmeny.
+ * 3K 1.60 (0x348) a 3.5K (0x309, bez testu se svetlem) zatim beze zmeny. */
 /* C220 (12.11., user „3.5K 2.20“; memory research_2026_11_12_35k_169/IMPL_220.md): 3.5K zaznam vyssi nez C35_HCEN se nevejde VYSTREDENY do oblasti Centre (r. 60..1729)
  * a zaroven do konce cteni Full REC 1803 (r. 1659) ⇒ cela 3.5K rodina (Centre / Fast / Full / Full REC) cte jako 1803 (c35_cut) ⇒ mlv_lite max 1600 r., zaznam vzdy
  * r. 60..1659 nezavisle na Preview. Zadna nova sada cteni: 6804 0x067E01EB + HEAD3 0x67E = cteni 1803 [M FX244–FX594]. Aplikace pred restartem LV (jako crop_czw). */
@@ -806,8 +805,7 @@ static void FAST cmos_hook_body(uint32_t* regs, uint32_t* stack, uint32_t pc)
             case CROP_PRESET_CENTER_Z:
                 cmos_new[1] = PACK12(9,12); /* vertical (first|last) */
                 cmos_new[2] = 0x09E;            /* horizontal offset (mask 0xFF0) */
-                {   const czw_t *c = czw_cur(); if (c) { cmos_new[1] = c->cm1; cmos_new[2] = c->cm2;   /* X0: UHD / 4K / 3K vys. */
-                        if (crop_okn == 1 && (crop_czw == 1 || crop_czw == 2)) { cmos_new[1] = PACK12(9, 11); crop_okn_n++; } } }   /* OKN1 recon V1 */
+                {   const czw_t *c = czw_cur(); if (c) { cmos_new[1] = c->cm1; cmos_new[2] = c->cm2; } }   /* X0: UHD / 4K / 3K vys. */
                 break;
             
             case CROP_PRESET_33K:
