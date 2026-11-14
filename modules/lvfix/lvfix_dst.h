@@ -431,7 +431,7 @@ struct lvfix_dst {
     volatile uint32_t (*jy_rt);
     volatile uint32_t (*k5_lcdv);
     volatile uint32_t (*kb_arm);
-    volatile uint32_t (*kb_c)[6];
+    volatile uint32_t (*kb_c)[8];
     volatile uint32_t (*kb_cpk0);
     volatile int32_t (*kb_mlast);
     volatile int32_t (*kb_mmin);

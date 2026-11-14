@@ -3162,7 +3162,8 @@ static volatile uint32_t r5_fsc = 0, r5_ltdp = 0;   /* klip s politikou; FS6: sn
 #define KB_REZ  200u   /* us: rezerva */
 static volatile uint32_t __attribute__((used, section(".data"))) kb_on = 1;
 static volatile uint32_t kb_arm = 0, kb_onp = 0, kb_key = 0, kb_val = 1, kb_cpk0 = 0;
-static volatile uint32_t kb_c[6];   /* klip: [0] rozhodnuti, [1] keep, [2] drop, [3] keep bez odhadu, [4] 2. volani (readback), [5] HW delka posledni pouzite komprese us */
+static volatile uint32_t kb_c[8];   /* klip: [0] rozhodnuti, [1] keep, [2] drop, [3] keep bez odhadu, [4] 2. volani (readback), [5] HW delka posledni pouzite komprese us,
+                                    * FX634: [6] soucet / [7] max (hak po TTL_Start − tc0) us = priprava komprese */
 static volatile int32_t kb_mmin = 100000, kb_mlast = 0;   /* rezerva odhadu (us): min za klip, posledni */
 int lvfix_ttl_keep(void)   /* FS5: mlv_lite cprio_started — po TTL_Start prioritu nevracet; FX633 K-B */
 {
@@ -3172,8 +3173,9 @@ int lvfix_ttl_keep(void)   /* FS5: mlv_lite cprio_started — po TTL_Start prior
     if (k == kb_key) { kb_c[4]++; return (int)kb_val; }   /* 2. volani tehoz behu komprese = readback */
     const uint32_t now = (uint32_t)get_us_clock(), pk = kb_key, hw = (&lossless_cbr_t != 0) ? lossless_cbr_t - pk : 0u;
     kb_key = k; kb_c[0]++;
+    { const uint32_t s = now - k; if (s < 20000u) { kb_c[6] += s; if (s > kb_c[7]) kb_c[7] = s; } }   /* FX634: priprava komprese tc0 → hak (pasivne) */
     if (!pk || !r0_tstop || hw < 20000u || hw > 60000u) { kb_c[3]++; kb_c[1]++; kb_val = 1u; return 1; }   /* bez odhadu ⇒ FS5 */
-    const int32_t m = (int32_t)r5_dlbe - (int32_t)((now - r0_tstop) + hw + KB_TAIL + KB_REZ);
+    const int32_t m = (int32_t)r5_dlbe - (int32_t)((k - r0_tstop) + hw + KB_TAIL + KB_REZ);   /* FX634 K-B1: zaklad tc0 (= zaklad hw); FX633 „ted“ zapocital pripravu 2× [M FX633 KC1 drop 25–55 % pri c ≤ −0,8] */
     kb_c[5] = hw; kb_mlast = m; if (m < kb_mmin) kb_mmin = m;
     kb_val = (m >= 0) ? 1u : 0u; kb_c[kb_val ? 1 : 2]++;
     return (int)kb_val;
