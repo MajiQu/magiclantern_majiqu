@@ -226,7 +226,16 @@ static volatile uint32_t pl_rawk[16], pl_nrawk = 0; static int pl_keypress_raw_n
 static volatile int pl_switching = 0;
 static volatile int pl_clk_wait = 0, pl_revealed = 1;   /* PL32: hodiny realneho casu az od zobrazeni 1. snimku */
 static volatile int pl_del_dlg = 0, pl_del_yes = 0, pl_del_req = -1;   /* PL17: kos = smazat klip (No/Yes), 2× kos = konec */
-static volatile int pl_gal_selm = 0, pl_del_cnt = 0, pl_del_all = 0; static volatile uint32_t pl_gal_mver = 0;   /* PL73: RATE = rezim vyberu, SET oznacit, Q vse */
+static volatile int pl_gal_selm = 0, pl_del_cnt = 0, pl_del_all = 0; static volatile uint32_t pl_gal_mver = 0;
+/* DEL1 (user 14.11.: „behem odstranovani problikava SELECT, at je tam po celou dobu Deleting, idealne tecky, pripadne kolik z kolika“): mazani bezi = pl_del_n > 0
+ * (k-ty z n); galerie misto SELECT / hlasky ukazuje „Deleting k/n“ s animovanymi teckami po celou dobu (driv hlaska pl_msg jen 4 s ⇒ mezi klipy SELECT). */
+static volatile int pl_del_k = 0, pl_del_n = 0;
+static void pl_del_text(char *b, int sz, uint32_t now, int dots)
+{
+    static const char *const d[4] = { "   ", ".  ", ".. ", "..." };
+    const char *t = dots ? d[(now / 350u) & 3u] : "";
+    if (pl_del_n > 1) snprintf(b, sz, "Deleting %d/%d%s", pl_del_k, pl_del_n, t); else snprintf(b, sz, "Deleting%s", t);
+}   /* PL73: RATE = rezim vyberu, SET oznacit, Q vse */
 static void pl_mk_clear(void) { for (int i = 0; i < ser_nmlv; i++) ser_mlv[i].mk = 0; pl_gal_mver++; }   /* PL74: oznaceni = ser_mlv[i].mk (dřív bitova maska ⇒ strop 32) */
 static int pl_mk_count(void) { int k = 0; for (int i = 0; i < ser_nmlv; i++) k += ser_mlv[i].mk != 0; return k; }
 static volatile int pl_mode = 0, pl_gal_start = 0, pl_gal_sel = 0, pl_gal_dirty = 0, pl_gal_old = -1, pl_gal_busy = 0;   /* PL15: 0 prehravac, 1 galerie */
@@ -1968,10 +1977,11 @@ static void pl_dec_loop(void)
             au_stop(); au_close();   /* AU1 */
             if (c == -2) {
                 uint32_t t0 = (uint32_t)get_ms_clock(); int tot = pl_del_all ? ser_mlv_total : pl_mk_count(), k = 0, ok = 0, nf = 0, first = -1, pass = 0;
+                pl_del_k = 0; pl_del_n = tot > 0 ? tot : 1;   /* DEL1 */
                 for (;;) {   /* PL74: „vse na karte“ ⇒ po davce znovu seznam a dalsi davka, dokud karta neni prazdna */
                     int dn = 0;
                     for (int i = 0; i < ser_nmlv; i++) if (pl_del_all || ser_mlv[i].mk) {
-                        k++; PL_MSG("Deleting %d/%d...", k, tot > k ? tot : k);
+                        k++; if (k > pl_del_n) pl_del_n = k; pl_del_k = k; SP("MAZU %d/%d\n", k, pl_del_n);   /* DEL1: stav pro galerii (driv hlaska na 4 s) */
                         int nd = pl_delete_clip(&ser_mlv[i]); nf += nd; if (nd > 0) { ok++; dn++; }
                         if (pl_del_all) SP("%s ", pl_base(ser_mlv[i].path)); else SP("SMAZANO (vyber) %s: souboru %d\n", ser_mlv[i].path, nd);
                         if (first < 0) first = i;   /* kurzor pak na misto prvniho smazaneho */
@@ -1980,14 +1990,17 @@ static void pl_dec_loop(void)
                     pl_rescan(); if (ser_nmlv < 1) break;
                 }
                 SP("\nSMAZANI VYBERU%s: klipu %d/%d, souboru %d, davek %d, %d ms\n", pl_del_all ? " (VSE NA KARTE)" : "", ok, tot, nf, pass + 1, (int)((uint32_t)get_ms_clock() - t0));
+                pl_mk_clear(); pl_gal_selm = 0; pl_del_all = 0;   /* DEL1: vyber zavrit PRED koncem stavu mazani ⇒ SELECT uz neblikne */
                 if (ok >= tot) PL_MSG("Deleted %d clip%s", ok, ok == 1 ? "" : "s"); else PL_MSG("Deleted %d of %d clips", ok, tot);
-                pl_mk_clear(); pl_gal_selm = 0; pl_del_all = 0;
+                pl_del_n = 0;
                 c = first < 0 ? 0 : first;
             } else if (c < ser_nmlv) {
                 char nm[20]; snprintf(nm, sizeof(nm), "%s", pl_base(ser_mlv[c].path));
+                pl_del_k = 1; pl_del_n = 1;   /* DEL1 */
                 int nd = pl_delete_clip(&ser_mlv[c]);
                 SP("SMAZANO %s: souboru %d\n", ser_mlv[c].path, nd);
                 if (nd > 0) PL_MSG("Deleted %s", nm); else PL_MSG("Delete failed");
+                pl_del_n = 0;
             }
             pl_rescan();
             if (ser_nmlv < 1) { pl_quit = 1; continue; }
@@ -3168,12 +3181,17 @@ static void pl_draw(uint32_t now)
             bmp_printf(FONT(FONT_SMALL, DIM, TB), 16, 10, "%s", ib);
             bmp_printf(FONT(FONT_SMALL, FG, TB), 704 - bmp_string_width(FONT(FONT_SMALL, FG, TB), nb), 10, "%s", nb);
             if (!gal_fh() && lselm != pl_gal_selm) { lselm = pl_gal_selm; bmp_fill(pl_gal_selm ? TB : COLOR_EMPTY, 0, 36, 720, 28); }
-            if (pl_gal_selm && !gal_fh()) {   /* PL73; FX288: ve 3x3 v dolni liste */
+            if (pl_gal_selm && !gal_fh() && !pl_del_n) {   /* PL73; FX288: ve 3x3 v dolni liste; DEL1: pri mazani radek patri „Deleting“ */
                 int nm = pl_mk_count();
                 if (nm >= n && ser_mlv_total > n) bmp_printf(FONT(FONT_MED, COLOR_RED, TB), 16, 38, "SELECT  ALL %d clips on card", ser_mlv_total);   /* PL74 */
                 else bmp_printf(FONT(FONT_MED, nm ? COLOR_RED : COLOR_YELLOW, TB), 16, 38, "SELECT  %d/%d marked   ", nm, n);
             }
         }
+        {   static int ldn = 0, lsm = 0;   /* DEL1: velke nahledy — „Deleting k/n“ s teckami na radku SELECT (y 38) po celou dobu mazani */
+            if (pl_del_n && !gal_fh()) { static uint32_t ldt = 0; if (!ldn) { lsm = pl_gal_selm; bmp_fill(TB, 0, 36, 720, 28); }
+                if (now - ldt >= 100u) { ldt = now; char bd[48]; pl_del_text(bd, sizeof(bd), now, 1); bmp_printf(FONT(FONT_MED, COLOR_YELLOW, TB), 16, 38, "%s", pl_pad(bd, 28)); } }
+            else if (ldn && !gal_fh()) { if (!pl_gal_selm) bmp_fill(COLOR_EMPTY, 0, 36, 720, 28); lselm = lsm; lk[0] = 0; lt = 0; }   /* konec: radek pryc / SELECT znovu */
+            ldn = pl_del_n; }
         {   const uint32_t bk = pl_badge_key; pl_gal_badges();   /* FX285: popisky dlazdic prekreslene ⇒ legendu znovu navrch */
             static int hsel = -1;
             if (pl_gal_help && !pl_del_dlg) {   /* FX285 (user 20.10.: „INFO jen zobrazovat a schovavat legendu jako pri prehravani klipu, Q prepina nahledy“) */
@@ -3197,14 +3215,16 @@ static void pl_draw(uint32_t now)
         }
         if (gal_fh()) {   /* FX288 (user 20.10.: „max na jeden radek“): dolni lista — info vybraneho klipu / SELECT / zprava; vpravo generovani */
             static uint32_t bt2 = 0; char bt[96]; int bc = DIM;
-            if (pl_msg_t && now - pl_msg_t < 4000u) { snprintf(bt, sizeof(bt), "%s", pl_msg); bc = COLOR_YELLOW; }
+            if (pl_del_n) { pl_del_text(bt, sizeof(bt), now, 0); bc = COLOR_YELLOW; }   /* DEL1: po celou dobu mazani (klic bez tecek ⇒ lista se nemaze) */
+            else if (pl_msg_t && now - pl_msg_t < 4000u) { snprintf(bt, sizeof(bt), "%s", pl_msg); bc = COLOR_YELLOW; }
             else if (pl_gal_selm) { const int nm = pl_mk_count(); bc = COLOR_YELLOW; (void)nm;   /* user 27.10.: oznacovani zlute (drive cervene pri oznacenych) */
                 if (nm >= n && ser_mlv_total > n) snprintf(bt, sizeof(bt), "SELECT  ALL %d clips on card", ser_mlv_total); else snprintf(bt, sizeof(bt), "SELECT  %d/%d marked", nm, n); }
             else gal_info_text(bt, sizeof(bt), n ? &ser_mlv[sel] : 0);
             char k2[128]; snprintf(k2, sizeof(k2), "%s|%d|%d", bt, bc, (int)pl_gal_busy);
             const int ch2 = strcmp(k2, gal_bk2) != 0;
-            if (ch2 || now - bt2 > 1000u) { bt2 = now;
+            if (ch2 || now - bt2 > (pl_del_n ? 100u : 1000u)) { bt2 = now;
                 if (ch2) { snprintf(gal_bk2, sizeof(gal_bk2), "%s", k2); bmp_fill(TB, 0, 480 - PU_TOP_H, 720, PU_TOP_H); }
+                if (pl_del_n) pl_del_text(bt, sizeof(bt), now, 1);   /* DEL1: tecky (pevna sirka 3 znaky ⇒ bez mazani listy) */
                 bmp_printf(FONT(FONT_SMALL, bc, TB), 16, 480 - PU_TOP_H + 10, "%s", bt);
                 if (pl_gal_busy) { const char *g = "Generating previews..."; bmp_printf(FONT(FONT_SMALL, COLOR_YELLOW, TB), 704 - bmp_string_width(FONT(FONT_SMALL, COLOR_YELLOW, TB), g), 480 - PU_TOP_H + 10, "%s", g); } }
             return; }
