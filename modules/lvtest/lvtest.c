@@ -151,11 +151,142 @@ static const tstep_t t1_steps[] = {
     { NM ": prehrani 8 b klipu + LV 10 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 10 } } }
 #define T2_BITS T2_BITFAM("1x3 5.7K bity", 1), T2_BITFAM("3x3 1080p bity", 2), T2_BITFAM("1x1 3.3K 16:9", W11(0))   /* 1x1: jmeno kroku pred „:“ MUSI byt jmeno presetu crop_rec (ST_MODE; FX426 [M]: „bity 1x1 …“ = CHYBA „jmeno NESEDI“) */
 #define T2_BACK { "navrat puvodniho rezimu + LV 10 s",       { { A_BITS, 0 }, { A_MODE, 0 }, { A_LVMEAS, 10 } } }   /* T2v17: + zpet 14 b (Bit depth usera vraci bits_restore) */
+/* PMX1 (15.11., user „pridej, at je ve STABLE testovani vsech nahledu, co mame opravenych“): MATICE NAHLEDU — kazdy preset 1x1 × kazda volba Preview z menu Crop mood
+ * (crop_rec cm_fr_update): 3.3K / 3K / 2.8K / 2.5K Full / Half / Centre (+ 3.3K 16:9 Full half K9), X0 UHD 2.50 / 3K 1.60 / 4K 2.71 Full / Full half / Half / Centre,
+ * 3.5K Full / Centre (56 klipu). Bity rotuji 14/12/10/9/8 (kazda volba Preview kazdou hloubku aspon 1×, kazdy preset 1x1 3 ruzne). REC do samovolneho zastaveni
+ * (strop 6 s 1x1, 10 s X0 s metrikou pruhu, 8 s 3.5K) + kontrola ze souboru (neuplne, nahled za REC vynechal) + LV po REC 8 s; kontrola sady ST_MODE: Half 1637,
+ * Full half 1649, X0 sady. Blok zacina pres 1x3 (T2v19b: zmena Preview v bezicim 1x1 Half rusi sadu drive, nez LV restartuje). Mimo T2 API: 2K Full / 1:1,
+ * 5.8K Full-res, HDMI. Generovano /ml_5d/analysis_rb1/patch_pmx.py. */
+#define T2_PMX \
+    { "1x1 3.3K 16:9: matice 1x3 + Preview Full + 14 b + rezim", { { A_MODE, 1 }, { A_PREV, 3 }, { A_BITS, 0 }, { A_MODE, W11(0) } } }, \
+    { "1x1 3.3K 16:9: matice LV 8 s", { { A_LVMEAS, 8 } } }, \
+    { "1x1 3.3K 16:9: matice Preview Full 14 b REC 6 s + kontrola + LV po REC 8 s", { { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3.3K 2.39: matice 12 b + rezim + LV 8 s", { { A_BITS, 4 }, { A_MODE, W11(1) }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3.3K 2.39: matice Preview Full 12 b REC 6 s + kontrola + LV po REC 8 s", { { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3.3K 2.35: matice 10 b + rezim + LV 8 s", { { A_BITS, 3 }, { A_MODE, W11(2) }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3.3K 2.35: matice Preview Full 10 b REC 6 s + kontrola + LV po REC 8 s", { { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3K 16:9: matice 9 b + rezim + LV 8 s", { { A_BITS, 2 }, { A_MODE, W11(5) }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3K 16:9: matice Preview Full 9 b REC 6 s + kontrola + LV po REC 8 s", { { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3K 2.39: matice 8 b + rezim + LV 8 s", { { A_BITS, 1 }, { A_MODE, W11(6) }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3K 2.39: matice Preview Full 8 b REC 6 s + kontrola + LV po REC 8 s", { { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3K 2.35: matice 14 b + rezim + LV 8 s", { { A_BITS, 0 }, { A_MODE, W11(7) }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3K 2.35: matice Preview Full 14 b REC 6 s + kontrola + LV po REC 8 s", { { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 2.8K 16:9: matice 12 b + rezim + LV 8 s", { { A_BITS, 4 }, { A_MODE, W11(8) }, { A_LVMEAS, 8 } } }, \
+    { "1x1 2.8K 16:9: matice Preview Full 12 b REC 6 s + kontrola + LV po REC 8 s", { { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 2.8K 2.39: matice 10 b + rezim + LV 8 s", { { A_BITS, 3 }, { A_MODE, W11(9) }, { A_LVMEAS, 8 } } }, \
+    { "1x1 2.8K 2.39: matice Preview Full 10 b REC 6 s + kontrola + LV po REC 8 s", { { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 2.8K 2.35: matice 9 b + rezim + LV 8 s", { { A_BITS, 2 }, { A_MODE, W11(10) }, { A_LVMEAS, 8 } } }, \
+    { "1x1 2.8K 2.35: matice Preview Full 9 b REC 6 s + kontrola + LV po REC 8 s", { { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 2.5K 16:9: matice 8 b + rezim + LV 8 s", { { A_BITS, 1 }, { A_MODE, W11(11) }, { A_LVMEAS, 8 } } }, \
+    { "1x1 2.5K 16:9: matice Preview Full 8 b REC 6 s + kontrola + LV po REC 8 s", { { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 2.5K 2.39: matice 14 b + rezim + LV 8 s", { { A_BITS, 0 }, { A_MODE, W11(12) }, { A_LVMEAS, 8 } } }, \
+    { "1x1 2.5K 2.39: matice Preview Full 14 b REC 6 s + kontrola + LV po REC 8 s", { { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 2.5K 2.35: matice 12 b + rezim + LV 8 s", { { A_BITS, 4 }, { A_MODE, W11(13) }, { A_LVMEAS, 8 } } }, \
+    { "1x1 2.5K 2.35: matice Preview Full 12 b REC 6 s + kontrola + LV po REC 8 s", { { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3.3K 16:9: matice 1x3 + Preview Full half + 12 b + rezim", { { A_MODE, 1 }, { A_PREV, 5 }, { A_BITS, 4 }, { A_MODE, W11(0) } } }, \
+    { "1x1 3.3K 16:9: matice LV 8 s", { { A_LVMEAS, 8 } } }, \
+    { "1x1 3.3K 16:9: matice Preview Full half 12 b REC 6 s + kontrola + LV po REC 8 s", { { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3.3K 16:9: matice 10 b + rezim + LV 8 s", { { A_BITS, 3 }, { A_MODE, W11(0) }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3.3K 16:9: matice Preview Full half 10 b REC 6 s + kontrola + LV po REC 8 s", { { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3.3K 16:9: matice 1x3 + Preview Half + 12 b + rezim", { { A_MODE, 1 }, { A_PREV, 2 }, { A_BITS, 4 }, { A_MODE, W11(0) } } }, \
+    { "1x1 3.3K 16:9: matice LV 8 s", { { A_LVMEAS, 8 } } }, \
+    { "1x1 3.3K 16:9: matice Preview Half 12 b REC 6 s + kontrola + LV po REC 8 s", { { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3.3K 2.39: matice 10 b + rezim + LV 8 s", { { A_BITS, 3 }, { A_MODE, W11(1) }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3.3K 2.39: matice Preview Half 10 b REC 6 s + kontrola + LV po REC 8 s", { { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3.3K 2.35: matice 9 b + rezim + LV 8 s", { { A_BITS, 2 }, { A_MODE, W11(2) }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3.3K 2.35: matice Preview Half 9 b REC 6 s + kontrola + LV po REC 8 s", { { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3K 16:9: matice 8 b + rezim + LV 8 s", { { A_BITS, 1 }, { A_MODE, W11(5) }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3K 16:9: matice Preview Half 8 b REC 6 s + kontrola + LV po REC 8 s", { { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3K 2.39: matice 14 b + rezim + LV 8 s", { { A_BITS, 0 }, { A_MODE, W11(6) }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3K 2.39: matice Preview Half 14 b REC 6 s + kontrola + LV po REC 8 s", { { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3K 2.35: matice 12 b + rezim + LV 8 s", { { A_BITS, 4 }, { A_MODE, W11(7) }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3K 2.35: matice Preview Half 12 b REC 6 s + kontrola + LV po REC 8 s", { { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 2.8K 16:9: matice 10 b + rezim + LV 8 s", { { A_BITS, 3 }, { A_MODE, W11(8) }, { A_LVMEAS, 8 } } }, \
+    { "1x1 2.8K 16:9: matice Preview Half 10 b REC 6 s + kontrola + LV po REC 8 s", { { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 2.8K 2.39: matice 9 b + rezim + LV 8 s", { { A_BITS, 2 }, { A_MODE, W11(9) }, { A_LVMEAS, 8 } } }, \
+    { "1x1 2.8K 2.39: matice Preview Half 9 b REC 6 s + kontrola + LV po REC 8 s", { { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 2.8K 2.35: matice 8 b + rezim + LV 8 s", { { A_BITS, 1 }, { A_MODE, W11(10) }, { A_LVMEAS, 8 } } }, \
+    { "1x1 2.8K 2.35: matice Preview Half 8 b REC 6 s + kontrola + LV po REC 8 s", { { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 2.5K 16:9: matice 14 b + rezim + LV 8 s", { { A_BITS, 0 }, { A_MODE, W11(11) }, { A_LVMEAS, 8 } } }, \
+    { "1x1 2.5K 16:9: matice Preview Half 14 b REC 6 s + kontrola + LV po REC 8 s", { { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 2.5K 2.39: matice 12 b + rezim + LV 8 s", { { A_BITS, 4 }, { A_MODE, W11(12) }, { A_LVMEAS, 8 } } }, \
+    { "1x1 2.5K 2.39: matice Preview Half 12 b REC 6 s + kontrola + LV po REC 8 s", { { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 2.5K 2.35: matice 10 b + rezim + LV 8 s", { { A_BITS, 3 }, { A_MODE, W11(13) }, { A_LVMEAS, 8 } } }, \
+    { "1x1 2.5K 2.35: matice Preview Half 10 b REC 6 s + kontrola + LV po REC 8 s", { { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3.3K 16:9: matice 1x3 + Preview Centre + 10 b + rezim", { { A_MODE, 1 }, { A_PREV, 4 }, { A_BITS, 3 }, { A_MODE, W11(0) } } }, \
+    { "1x1 3.3K 16:9: matice LV 8 s", { { A_LVMEAS, 8 } } }, \
+    { "1x1 3.3K 16:9: matice Preview Centre 10 b REC 6 s + kontrola + LV po REC 8 s", { { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3.3K 2.39: matice 9 b + rezim + LV 8 s", { { A_BITS, 2 }, { A_MODE, W11(1) }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3.3K 2.39: matice Preview Centre 9 b REC 6 s + kontrola + LV po REC 8 s", { { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3.3K 2.35: matice 8 b + rezim + LV 8 s", { { A_BITS, 1 }, { A_MODE, W11(2) }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3.3K 2.35: matice Preview Centre 8 b REC 6 s + kontrola + LV po REC 8 s", { { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3K 16:9: matice 14 b + rezim + LV 8 s", { { A_BITS, 0 }, { A_MODE, W11(5) }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3K 16:9: matice Preview Centre 14 b REC 6 s + kontrola + LV po REC 8 s", { { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3K 2.39: matice 12 b + rezim + LV 8 s", { { A_BITS, 4 }, { A_MODE, W11(6) }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3K 2.39: matice Preview Centre 12 b REC 6 s + kontrola + LV po REC 8 s", { { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3K 2.35: matice 10 b + rezim + LV 8 s", { { A_BITS, 3 }, { A_MODE, W11(7) }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3K 2.35: matice Preview Centre 10 b REC 6 s + kontrola + LV po REC 8 s", { { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 2.8K 16:9: matice 9 b + rezim + LV 8 s", { { A_BITS, 2 }, { A_MODE, W11(8) }, { A_LVMEAS, 8 } } }, \
+    { "1x1 2.8K 16:9: matice Preview Centre 9 b REC 6 s + kontrola + LV po REC 8 s", { { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 2.8K 2.39: matice 8 b + rezim + LV 8 s", { { A_BITS, 1 }, { A_MODE, W11(9) }, { A_LVMEAS, 8 } } }, \
+    { "1x1 2.8K 2.39: matice Preview Centre 8 b REC 6 s + kontrola + LV po REC 8 s", { { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 2.8K 2.35: matice 14 b + rezim + LV 8 s", { { A_BITS, 0 }, { A_MODE, W11(10) }, { A_LVMEAS, 8 } } }, \
+    { "1x1 2.8K 2.35: matice Preview Centre 14 b REC 6 s + kontrola + LV po REC 8 s", { { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 2.5K 16:9: matice 12 b + rezim + LV 8 s", { { A_BITS, 4 }, { A_MODE, W11(11) }, { A_LVMEAS, 8 } } }, \
+    { "1x1 2.5K 16:9: matice Preview Centre 12 b REC 6 s + kontrola + LV po REC 8 s", { { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 2.5K 2.39: matice 10 b + rezim + LV 8 s", { { A_BITS, 3 }, { A_MODE, W11(12) }, { A_LVMEAS, 8 } } }, \
+    { "1x1 2.5K 2.39: matice Preview Centre 10 b REC 6 s + kontrola + LV po REC 8 s", { { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 2.5K 2.35: matice 9 b + rezim + LV 8 s", { { A_BITS, 2 }, { A_MODE, W11(13) }, { A_LVMEAS, 8 } } }, \
+    { "1x1 2.5K 2.35: matice Preview Centre 9 b REC 6 s + kontrola + LV po REC 8 s", { { A_RECFULL, 6 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 UHD 2.50: matice 1x3 + Preview Full + 14 b + rezim", { { A_MODE, 1 }, { A_PREV, 0x103 }, { A_BITS, 0 }, { A_MODE, W11(16) } } }, \
+    { "1x1 UHD 2.50: matice LV 8 s", { { A_LVMEAS, 8 } } }, \
+    { "1x1 UHD 2.50: matice Preview Full 14 b REC 10 s + kontrola + LV po REC 8 s", { { A_RECFULL, 10 | 0x10000 /* RF_STR */ }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3K 1.60: matice 12 b + rezim + LV 8 s", { { A_BITS, 4 }, { A_MODE, W11(17) }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3K 1.60: matice Preview Full 12 b REC 10 s + kontrola + LV po REC 8 s", { { A_RECFULL, 10 | 0x10000 /* RF_STR */ }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 4K 2.71: matice 10 b + rezim + LV 8 s", { { A_BITS, 3 }, { A_MODE, W11(15) }, { A_LVMEAS, 8 } } }, \
+    { "1x1 4K 2.71: matice Preview Full 10 b REC 10 s + kontrola + LV po REC 8 s", { { A_RECFULL, 10 | 0x10000 /* RF_STR */ }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 UHD 2.50: matice 1x3 + Preview Full half + 9 b + rezim", { { A_MODE, 1 }, { A_PREV, 0x105 }, { A_BITS, 2 }, { A_MODE, W11(16) } } }, \
+    { "1x1 UHD 2.50: matice LV 8 s", { { A_LVMEAS, 8 } } }, \
+    { "1x1 UHD 2.50: matice Preview Full half 9 b REC 10 s + kontrola + LV po REC 8 s", { { A_RECFULL, 10 | 0x10000 /* RF_STR */ }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3K 1.60: matice 8 b + rezim + LV 8 s", { { A_BITS, 1 }, { A_MODE, W11(17) }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3K 1.60: matice Preview Full half 8 b REC 10 s + kontrola + LV po REC 8 s", { { A_RECFULL, 10 | 0x10000 /* RF_STR */ }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 4K 2.71: matice 14 b + rezim + LV 8 s", { { A_BITS, 0 }, { A_MODE, W11(15) }, { A_LVMEAS, 8 } } }, \
+    { "1x1 4K 2.71: matice Preview Full half 14 b REC 10 s + kontrola + LV po REC 8 s", { { A_RECFULL, 10 | 0x10000 /* RF_STR */ }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 UHD 2.50: matice 1x3 + Preview Half + 12 b + rezim", { { A_MODE, 1 }, { A_PREV, 0x102 }, { A_BITS, 4 }, { A_MODE, W11(16) } } }, \
+    { "1x1 UHD 2.50: matice LV 8 s", { { A_LVMEAS, 8 } } }, \
+    { "1x1 UHD 2.50: matice Preview Half 12 b REC 10 s + kontrola + LV po REC 8 s", { { A_RECFULL, 10 | 0x10000 /* RF_STR */ }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3K 1.60: matice 10 b + rezim + LV 8 s", { { A_BITS, 3 }, { A_MODE, W11(17) }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3K 1.60: matice Preview Half 10 b REC 10 s + kontrola + LV po REC 8 s", { { A_RECFULL, 10 | 0x10000 /* RF_STR */ }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 4K 2.71: matice 9 b + rezim + LV 8 s", { { A_BITS, 2 }, { A_MODE, W11(15) }, { A_LVMEAS, 8 } } }, \
+    { "1x1 4K 2.71: matice Preview Half 9 b REC 10 s + kontrola + LV po REC 8 s", { { A_RECFULL, 10 | 0x10000 /* RF_STR */ }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 UHD 2.50: matice 1x3 + Preview Centre + 8 b + rezim", { { A_MODE, 1 }, { A_PREV, 0x100 }, { A_BITS, 1 }, { A_MODE, W11(16) } } }, \
+    { "1x1 UHD 2.50: matice LV 8 s", { { A_LVMEAS, 8 } } }, \
+    { "1x1 UHD 2.50: matice Preview Centre 8 b REC 10 s + kontrola + LV po REC 8 s", { { A_RECFULL, 10 | 0x10000 /* RF_STR */ }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3K 1.60: matice 14 b + rezim + LV 8 s", { { A_BITS, 0 }, { A_MODE, W11(17) }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3K 1.60: matice Preview Centre 14 b REC 10 s + kontrola + LV po REC 8 s", { { A_RECFULL, 10 | 0x10000 /* RF_STR */ }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 4K 2.71: matice 12 b + rezim + LV 8 s", { { A_BITS, 4 }, { A_MODE, W11(15) }, { A_LVMEAS, 8 } } }, \
+    { "1x1 4K 2.71: matice Preview Centre 12 b REC 10 s + kontrola + LV po REC 8 s", { { A_RECFULL, 10 | 0x10000 /* RF_STR */ }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3.5K 2.39: matice 1x3 + Preview Full + 14 b + rezim", { { A_MODE, 1 }, { A_PREV, 0x103 }, { A_BITS, 0 }, { A_MODE, W11(3) } } }, \
+    { "1x1 3.5K 2.39: matice LV 8 s", { { A_LVMEAS, 8 } } }, \
+    { "1x1 3.5K 2.39: matice Preview Full 14 b REC 8 s + kontrola + LV po REC 8 s", { { A_RECFULL, 8 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3.5K 2.35: matice 12 b + rezim + LV 8 s", { { A_BITS, 4 }, { A_MODE, W11(4) }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3.5K 2.35: matice Preview Full 12 b REC 8 s + kontrola + LV po REC 8 s", { { A_RECFULL, 8 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3.5K 2.20: matice 10 b + rezim + LV 8 s", { { A_BITS, 3 }, { A_MODE, W11(19) }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3.5K 2.20: matice Preview Full 10 b REC 8 s + kontrola + LV po REC 8 s", { { A_RECFULL, 8 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3.5K 2.39: matice 1x3 + Preview Centre + 9 b + rezim", { { A_MODE, 1 }, { A_PREV, 0x100 }, { A_BITS, 2 }, { A_MODE, W11(3) } } }, \
+    { "1x1 3.5K 2.39: matice LV 8 s", { { A_LVMEAS, 8 } } }, \
+    { "1x1 3.5K 2.39: matice Preview Centre 9 b REC 8 s + kontrola + LV po REC 8 s", { { A_RECFULL, 8 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3.5K 2.35: matice 8 b + rezim + LV 8 s", { { A_BITS, 1 }, { A_MODE, W11(4) }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3.5K 2.35: matice Preview Centre 8 b REC 8 s + kontrola + LV po REC 8 s", { { A_RECFULL, 8 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3.5K 2.20: matice 14 b + rezim + LV 8 s", { { A_BITS, 0 }, { A_MODE, W11(19) }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3.5K 2.20: matice Preview Centre 14 b REC 8 s + kontrola + LV po REC 8 s", { { A_RECFULL, 8 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x3 5.7K 2.46: matice konec - 14 b + rezim + Preview Full + LV 8 s", { { A_BITS, 0 }, { A_MODE, 1 }, { A_PREV, 3 }, { A_LVMEAS, 8 } } }
 static const tstep_t t2_steps[] = {   /* T2 STABLE: vsechny rezimy Crop mood; plne: klid / REC / po REC / menu / prehravac / REC po prehrani */
     T2_ALL13,
     T2_MODE("3x3 1080p", 2, 8),
     T2_ALL11,
     T2_HALF,   /* T2v19 */
+    T2_PMX,    /* PMX1: matice nahledu (pred bitovou matici — ta muze beh ukoncit ASSERTem) */
     T2_BITS,
     T2_BACK,
 };
@@ -333,7 +464,8 @@ static const tstep_t t2p_rb1[] = { { "1x1 X0 Full: Preview Full (CENTER_Z)", { {
 static const tstep_t t2p_kd1[] = { { "1x1 X0 Full: Preview Full (CENTER_Z)", { { A_PREV, 0x103 } } },
     { "1x1 4K 2.71: X0 Full 12 b + rezim + klidne LV 28 s", { { A_BITS, 4 }, { A_MODE, W11(15) }, { A_LVMEAS, 28 } } }, T2_X0L("4K 2.71"), T2_X0L("4K 2.71"), T2_X0L("4K 2.71"), T2_X0L("4K 2.71"),
     { "1x1 3K 1.60: X0 Full 12 b + rezim + klidne LV 28 s", { { A_BITS, 4 }, { A_MODE, W11(17) }, { A_LVMEAS, 28 } } }, T2_X0L("3K 1.60"), T2_X0L("3K 1.60"), T2_BACK };
-#define T2P_N 19   /* X0F1: + X0 Full; FX633: + 4K 2.71 (T2P16.TXT); RB1: + Budget RB1 (T2P17.TXT); K-D1: + K-D1 ABAB (T2P18.TXT) */
+static const tstep_t t2p_pmx[] = { T2_PMX, T2_BACK };   /* PMX1: samostatne (T2P19.TXT) */
+#define T2P_N 20   /* X0F1: + X0 Full; FX633: + 4K 2.71 (T2P16.TXT); RB1: + Budget RB1 (T2P17.TXT); K-D1: + K-D1 ABAB (T2P18.TXT); PMX1: + Matice nahledu (T2P19.TXT) */
 static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] = {
     { "vse (STABLE)", t2_steps, (int)COUNT(t2_steps) }, { "jen 1x3", t2p_13, (int)COUNT(t2p_13) },
     { "jen 1x1", t2p_11, (int)COUNT(t2p_11) }, { "1x3 -> 3x3 6x", t2p_sw, (int)COUNT(t2p_sw) }, { "jen bity (matice)", t2p_bits, (int)COUNT(t2p_bits) },
@@ -348,7 +480,8 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "X0 Full (UHD + 4K + 3K 1.60)", t2p_x0f, (int)COUNT(t2p_x0f) },   /* X0F1; X0F5: + 4K */
     { "4K 2.71 (Full 3/4 2031, Full half, Half, Centre)", t2p_x4k, (int)COUNT(t2p_x4k) },   /* FX633 */
     { "Budget RB1 (4K Full 3/4 x3, 4K Full half, 3K Full)", t2p_rb1, (int)COUNT(t2p_rb1) },   /* RB1 */
-    { "K-D1 ABAB (4K Full 3/4 x4, 3K Full x2)", t2p_kd1, (int)COUNT(t2p_kd1) } };   /* K-D1 */
+    { "K-D1 ABAB (4K Full 3/4 x4, 3K Full x2)", t2p_kd1, (int)COUNT(t2p_kd1) },   /* K-D1 */
+    { "Matice nahledu (vsechny Preview x presety, bity 14-8)", t2p_pmx, (int)COUNT(t2p_pmx) } };   /* PMX1 */
 static int t2_chain = 0;   /* XT1: beh „All“ = 1. faze cast T2P_EXT, pak brana t2_steps (T2SUM.TXT) */
 static int t2_part = 0;   /* volba v menu, schvalne bez CONFIG (po zapnuti vzdy cele T2) */
 static int t2_run = 0;    /* FX594: cast T2 bezici / posledniho behu (zachycena v t_start — jmeno logu nezavisi na menu) */
@@ -2236,7 +2369,7 @@ static struct menu_entry lvtest_menu[] = {
         { .name = "Run T2 (STABLE)", .select = t2_run_sel, .update = t0_upd,
           .help = "All: Release extras, then all 18 Crop mood modes + Half preview (LV idle / after REC / menu / playback, REC checked from file). Step shown on top.",
           .help2 = "All: ~60 min, ~60 GB. Start right after power on. Play a video in front of the camera. STABLE verdict on screen and in T2SUM (extras: T2P12)." },
-        { .name = "T2 part", .priv = &t2_part, .max = T2P_N - 1, .choices = CHOICES("All (STABLE)", "1x3 only", "1x1 only", "1x3 -> 3x3 6x", "bits matrix", "variance ABAB (player)", "REC right after REC", "3x3 HFR", "1x1 Half", "1x3 + Half + bits", "1x1 REC stop x24", "REC after player", "Release extras", "Half ping-pong", "Half switch fast", "X0 Full", "4K 2.71", "Budget RB1", "K-D1 ABAB"),
+        { .name = "T2 part", .priv = &t2_part, .max = T2P_N - 1, .choices = CHOICES("All (STABLE)", "1x3 only", "1x1 only", "1x3 -> 3x3 6x", "bits matrix", "variance ABAB (player)", "REC right after REC", "3x3 HFR", "1x1 Half", "1x3 + Half + bits", "1x1 REC stop x24", "REC after player", "Release extras", "Half ping-pong", "Half switch fast", "X0 Full", "4K 2.71", "Budget RB1", "K-D1 ABAB", "Preview matrix"),
           .help = "Which T2 steps run. Only All counts as the STABLE gate. Resets to All at power on.",
           .help2 = "Release extras ~20 min, ~40 GB: 1st REC after power on until buffer full 2x, preview modes, Centre 4K/UHD/3K 14+12 bit, 1x3 60 s 2x. 1x1 only ~18 min. 1x1 Half ~7 min. Half ping-pong ~40 min, ~20 GB. Half switch fast ~25 min, ~11 GB (debug kit). X0 Full ~22 min: UHD + 4K + 3K 1.60, Preview Full, Full half and Half, REC with live preview. 4K 2.71 ~10 min: 4K only." },
         { .name = "Run T3 (SD quick)", .select = t3_run_sel, .update = t0_upd,
