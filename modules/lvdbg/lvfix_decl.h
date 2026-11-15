@@ -58,6 +58,7 @@ extern volatile int __attribute__((weak)) crop_33k_top, crop_33k_top_ap, crop_k9
 extern volatile int __attribute__((weak)) crop_33k_h1, crop_h1_cur, crop_h1_set, crop_h1_back, crop_h1_skip;
 extern volatile uint32_t __attribute__((weak)) mlvl_ttl[4];
 extern volatile uint32_t __attribute__((weak)) mlvl_cpk[7];
+extern volatile uint32_t __attribute__((weak)) lossless_seg[8], lossless_seg_on, mlvl_wbusy[2];
 extern volatile uint32_t __attribute__((weak)) mlvl_cpb[6], lossless_cbr_t;
 extern volatile uint32_t __attribute__((weak)) mlvl_tc[16];
 extern volatile uint32_t __attribute__((weak)) mlvl_og1[7];
@@ -302,6 +303,8 @@ typedef struct { uint32_t kind, fi, trig, end, tot; uint32_t dt[RG_N]; uint32_t 
 #define SV_EXT_SRC  32u  /* SER2 D4: zdroj = dekodovany MLV snimek (ser_ext), ne sachovnice */
 #define SER_ALTREG(r) ((r) == 0xC0F3845Cu || (r) == 0xC0F3847Cu || (r) == 0xC0F3848Cu || (r) == 0xC0F384ACu || (r) == 0xC0F384BCu || \
                        (r) == 0xC0F384DCu || (r) == 0xC0F384ECu || (r) == 0xC0F3850Cu || (r) == 0xC0F3851Cu || (r) == 0xC0F3853Cu)
+typedef struct { uint16_t tp, pk; int16_t ee; uint8_t tq, tl, eh, ne, nl, rb; } rbu_t;
+#define RB_ACC(s, m, v) do { (s) += (v); if ((v) > (m)) (m) = (v); } while (0)
 #define E12_N 1200
 #define E14_REG(r) ((r) == 0xC0F37000u || (r) == 0xC0F37004u || (r) == 0xC0F37008u || (r) == 0xC0F37010u || (r) == 0xC0F3702Cu || (r) == 0xC0F37074u)
 #define TE2R_BASE 0x01E4C52Cu

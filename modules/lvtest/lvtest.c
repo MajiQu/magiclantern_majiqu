@@ -321,7 +321,15 @@ static const tstep_t t2p_hz2[] = {
     { "1x3 5.7K 2.46: rezim + Preview Full + LV 8 s",               { { A_MODE, 1 }, { A_PREV, 3 }, { A_LVMEAS, 8 } } },
     T2_BACK };
 #define T2P_IS_HZ(P) ((P) == T2P_HZ || (P) == T2P_HZ2)   /* casti se sondou HZ1 v kazdem kroku + deleny log */
-#define T2P_N 17   /* X0F1: + X0 Full; FX633: + 4K 2.71 (T2P16.TXT) */
+/* RB1 (15.11., memory research_2026_11_14_rozpocet_snimku SYNTEZA §4 bod 1): recon rozpoctu snimku — sady s nejmensi rezervou za REC s nahledem [D §2]:
+ * 4K Full 3/4 2031 (14 b 10 s, 12 b 30 s), 4K Full half 2029, 3K 1.60 Full 1545, na konci 2031 znovu (drift sezeni +0,1–0,25 ms/klip [M C §Pro ostatni]). T2P17.TXT. */
+static const tstep_t t2p_rb1[] = { { "1x1 X0 Full: Preview Full (CENTER_Z)", { { A_PREV, 0x103 } } }, T2_4KF, T2_X0L("4K 2.71"),
+    { "1x1 X0 Full: Preview Full half (CENTER_Z)", { { A_PREV, 0x105 } } },
+    { "1x1 4K 2.71: X0 Full half 12 b + rezim + klidne LV 28 s", { { A_BITS, 4 }, { A_MODE, W11(15) }, { A_LVMEAS, 28 } } }, T2_X0L("4K 2.71"),
+    { "1x1 X0 Full: Preview Full (CENTER_Z)", { { A_PREV, 0x103 } } },
+    { "1x1 3K 1.60: X0 Full 12 b + rezim + klidne LV 28 s", { { A_BITS, 4 }, { A_MODE, W11(17) }, { A_LVMEAS, 28 } } }, T2_X0L("3K 1.60"),
+    { "1x1 4K 2.71: X0 Full 12 b + rezim + klidne LV 28 s", { { A_BITS, 4 }, { A_MODE, W11(15) }, { A_LVMEAS, 28 } } }, T2_X0L("4K 2.71"), T2_BACK };
+#define T2P_N 18   /* X0F1: + X0 Full; FX633: + 4K 2.71 (T2P16.TXT); RB1: + Budget RB1 (T2P17.TXT) */
 static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] = {
     { "vse (STABLE)", t2_steps, (int)COUNT(t2_steps) }, { "jen 1x3", t2p_13, (int)COUNT(t2p_13) },
     { "jen 1x1", t2p_11, (int)COUNT(t2p_11) }, { "1x3 -> 3x3 6x", t2p_sw, (int)COUNT(t2p_sw) }, { "jen bity (matice)", t2p_bits, (int)COUNT(t2p_bits) },
@@ -334,7 +342,8 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "Half ping-pong (sonda HZ1)", t2p_hz, (int)COUNT(t2p_hz) },   /* HZ1 */
     { "Half switch fast (HZ2)", t2p_hz2, (int)COUNT(t2p_hz2) },   /* HZ2 */
     { "X0 Full (UHD + 4K + 3K 1.60)", t2p_x0f, (int)COUNT(t2p_x0f) },   /* X0F1; X0F5: + 4K */
-    { "4K 2.71 (Full 3/4 2031, Full half, Half, Centre)", t2p_x4k, (int)COUNT(t2p_x4k) } };   /* FX633 */
+    { "4K 2.71 (Full 3/4 2031, Full half, Half, Centre)", t2p_x4k, (int)COUNT(t2p_x4k) },   /* FX633 */
+    { "Budget RB1 (4K Full 3/4 x3, 4K Full half, 3K Full)", t2p_rb1, (int)COUNT(t2p_rb1) } };   /* RB1 */
 static int t2_chain = 0;   /* XT1: beh „All“ = 1. faze cast T2P_EXT, pak brana t2_steps (T2SUM.TXT) */
 static int t2_part = 0;   /* volba v menu, schvalne bez CONFIG (po zapnuti vzdy cele T2) */
 static int t2_run = 0;    /* FX594: cast T2 bezici / posledniho behu (zachycena v t_start — jmeno logu nezavisi na menu) */
@@ -2222,7 +2231,7 @@ static struct menu_entry lvtest_menu[] = {
         { .name = "Run T2 (STABLE)", .select = t2_run_sel, .update = t0_upd,
           .help = "All: Release extras, then all 18 Crop mood modes + Half preview (LV idle / after REC / menu / playback, REC checked from file). Step shown on top.",
           .help2 = "All: ~60 min, ~60 GB. Start right after power on. Play a video in front of the camera. STABLE verdict on screen and in T2SUM (extras: T2P12)." },
-        { .name = "T2 part", .priv = &t2_part, .max = T2P_N - 1, .choices = CHOICES("All (STABLE)", "1x3 only", "1x1 only", "1x3 -> 3x3 6x", "bits matrix", "variance ABAB (player)", "REC right after REC", "3x3 HFR", "1x1 Half", "1x3 + Half + bits", "1x1 REC stop x24", "REC after player", "Release extras", "Half ping-pong", "Half switch fast", "X0 Full", "4K 2.71"),
+        { .name = "T2 part", .priv = &t2_part, .max = T2P_N - 1, .choices = CHOICES("All (STABLE)", "1x3 only", "1x1 only", "1x3 -> 3x3 6x", "bits matrix", "variance ABAB (player)", "REC right after REC", "3x3 HFR", "1x1 Half", "1x3 + Half + bits", "1x1 REC stop x24", "REC after player", "Release extras", "Half ping-pong", "Half switch fast", "X0 Full", "4K 2.71", "Budget RB1"),
           .help = "Which T2 steps run. Only All counts as the STABLE gate. Resets to All at power on.",
           .help2 = "Release extras ~20 min, ~40 GB: 1st REC after power on until buffer full 2x, preview modes, Centre 4K/UHD/3K 14+12 bit, 1x3 60 s 2x. 1x1 only ~18 min. 1x1 Half ~7 min. Half ping-pong ~40 min, ~20 GB. Half switch fast ~25 min, ~11 GB (debug kit). X0 Full ~22 min: UHD + 4K + 3K 1.60, Preview Full, Full half and Half, REC with live preview. 4K 2.71 ~10 min: 4K only." },
         { .name = "Run T3 (SD quick)", .select = t3_run_sel, .update = t0_upd,

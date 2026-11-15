@@ -485,6 +485,7 @@ volatile uint32_t mlvl_wg[2 * 16] = { 0 };   /* lvfix FX307 (Full zapisuje po ~6
                                                * [12] skupina ukoncena: snimek nepripraven, [13] nesouvisly, [14] konec fronty, [15] zkraceno pred pretecenim (frame_limit) */
 volatile uint32_t mlvl_sdw[6] = { 0 };   /* lvfix SDW1 (FX541 klip 5 jen CF, SD bez .M00): od zapnuti [0] startu REC se spanning, [1] SD zapisovac nevytvoren (task_create),
                                          * [2] kod task_create posledniho selhani, [3] SD soubor nevytvoren (File create error), [4] SD hlavicka nezapsana, [5] REC zastaven SDR1 — jen RAM */
+volatile uint32_t mlvl_wbusy[2] = { 0 };   /* RB1 (15.11.): write_frames prave bezi (0 = CF, 1 = SD pri spanning) — lvfix STOP hak, „REC dan“ [B §5.4] */
 volatile uint32_t mlvl_wr[2 * 4] = { 0 };   /* lvfix FX304 (buffer_full 3.3K 16:9 Full vs Centre): zapis per vlakno (0 = CF, 1 = SD pri spanning) — [4t] kB, [4t+1] ms ve FIO_WriteFile, [4t+2] ms mimo zapis, [4t+3] zapisu */
 /* BUF1 (12.11.2026, memory research_2026_11_12_delka_rec/SYNTEZA.md §5 + SIM_BUF1.md): rozvrzeni slotu pro KOMPRIMOVANY vystup. Delka REC = C / deficit,
  * C = co se vejde do bufferu [M 3.3K 16:9: 119–141 MiB = ~26 sn. z 280 MB]: ocas chunku (< max_frame_size) lezel ladem a skupina se delila na 32 MiB mezerou 64 B.
@@ -4242,7 +4243,10 @@ void raw_video_rec_task(uint32_t thread)
         if (group_size > BUF1_WMAX) mlvl_bst[22]++;   /* BUF1 kontrola: zapis nad strop CFDMA (musi 0) */
 
         /* save a group of frames and measure execution time */
-        if (!write_frames(&f, ptr, group_size, num_frames - meta_slots, thread))
+        if (thread < 2) mlvl_wbusy[thread] = 1u;   /* RB1 */
+        const int wok = write_frames(&f, ptr, group_size, num_frames - meta_slots, thread);
+        if (thread < 2) mlvl_wbusy[thread] = 0u;   /* RB1 */
+        if (!wok)
         {
             goto abort;
         }
