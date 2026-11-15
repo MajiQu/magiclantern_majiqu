@@ -3645,7 +3645,7 @@ static void rb_pkn(const uint32_t *b)   /* rov hak (par-list): START list cesty 
  * (x5d_trk, a1w_on, x5a1_cnt, awt_on) predfiltr vypnou. g1_pf (FX317) nikdy nebezel kvuli hradlu !ser_on [C §2] — tady hradlo bez ser_on.
  * Paka kd1_on (.data, runtime): 0 vyp, 1 vsechny klipy s politikou nahledu, 2 ABAB po klipech (lichy r0_npre = zap). Rozhodnuti 1× za snimek ve STOP haku (kd1_upd).
  * Citace klipu kd1_c: [0] snimku s predfiltrem, [1] preskoceno, [2] propusteno (pri kd1_act), [3] readback kd1_arm v PREPARING. Po vypinaci nic (fx_pwr_ev v haku). */
-static volatile uint32_t __attribute__((used, section(".data"))) kd1_on = 2;
+static volatile uint32_t __attribute__((used, section(".data"))) kd1_on = 1;   /* FX637: vychozi ZAP [M FX636 ABAB: 2031 DL 0/0 vs 47/69, st −0,33 ms] — HLAVNI_POZNATEK_KD1_engio_predfiltr_4K_Full_REC_2026_11_15; 0 = navrat, 2 = ABAB */
 static volatile uint32_t kd1_arm = 0, kd1_act = 0, kd1_c[4];
 static void kd1_upd(void);   /* definice za e3_done */
 /* ES2b / CB1: ch4 ve STOP jeste bezi ⇒ dopisuje-li zbytek radku, nechat (max 300 us, stani 50 us); stoji-li, proud skoncil a ch4 ceka na radky dalsiho snimku
