@@ -22,11 +22,11 @@
 #define CS_BLK   20000u   /* pojistka retezu bloku */
 #define CS_SIM   500u     /* hloubkove: par s rozdilnymi slovy pod 500 promile = podobny (vypsat) */
 
-typedef struct { uint32_t fn, ts, off, sz; } cs_fr_t;                 /* cislo, timestamp us, offset dat v souboru, velikost dat */
+typedef struct { uint32_t fn, ts; uint64_t off; uint32_t sz; } cs_fr_t;   /* cislo, timestamp us, offset dat v souboru (64 b — UK16: klip > 4 GiB), velikost dat */
 typedef struct { cs_fr_t a, b; uint32_t d; int32_t ia; } cs_cand_t;   /* b opakuje a (d = b.fn − a.fn); ia = index a v cs_fr (−1 = mimo) */
 typedef struct { uint32_t nb, eq, dw; int32_t first; } cs_cmp_t;       /* bloku, shodnych bloku, rozdilnych slov, 1. rozdilny bajt (−1 zadny, −2 chyba cteni) */
 typedef struct { uint32_t clips, frames, cand, d1, d2, part, refut, dclips, dtclips, err, pairs, psame, psim; } cs_tot_t;
-typedef int (*cs_rdfn_t)(void *f, uint32_t off, void *dst, uint32_t n);
+typedef int (*cs_rdfn_t)(void *f, uint32_t off, void *dst, uint32_t n);   /* jen cs_win8: offsety relativne k zakladu volajiciho (2 sousedni snimky < 4 GiB od sebe) */
 
 static uint8_t *cs_a = 0, *cs_b = 0;
 static cs_fr_t *cs_fr = 0;
@@ -62,7 +62,7 @@ static int cs_win8(void *f, cs_rdfn_t rd, uint32_t oa, uint32_t ob, uint32_t sz,
     return eq;
 }
 
-static void cs_cmp(void *f, uint32_t oa, uint32_t ob, uint32_t sz, cs_cmp_t *r)   /* cela data dvou snimku po CS_BUF */
+static void cs_cmp(void *f, uint64_t oa, uint64_t ob, uint32_t sz, cs_cmp_t *r)   /* cela data dvou snimku po CS_BUF */
 {
     r->nb = r->eq = r->dw = 0; r->first = -1;
     for (uint32_t p = 0; p < sz; p += CS_BUF) {
@@ -85,12 +85,14 @@ static int32_t cs_dt_at(int32_t i, uint32_t nst)   /* dt snimku i k predchozimu 
     return (int32_t)(cs_fr[i].ts - cs_fr[i - 1].ts);
 }
 
-static int cs_rd_cb(void *f, uint32_t off, void *dst, uint32_t n) { return cs_rd(f, off, dst, n); }
+static uint64_t cs_rdbase = 0;   /* UK16: zaklad pro cs_win8 (32 b okna relativne k snimku A) — jako chk_rdbase v T2 KONTROLE (FX643) */
+static int cs_rd_cb(void *f, uint32_t off, void *dst, uint32_t n) { return cs_rd(f, cs_rdbase + off, dst, n); }
 
 /* jeden klip (soubor uz otevreny); deep = vsechny sousedni pary cele; vraci 0 = cely, 1 = zastaveno (cs_ok), 2 = vadny blok, 3 = pojistka retezu */
 static int cs_clip(void *f, const char *name, int deep)
 {
-    uint32_t off = 0, blk = 0, nv = 0, fnmin = 0xFFFFFFFFu, fnmax = 0, szmin = 0, szmax = 0, nd1 = 0, nd2 = 0, nc = 0, dtn = 0, dtmin = 0, dtmax = 0;
+    uint64_t off = 0;   /* UK16: 64 b — uint32 pretekl na 4 GiB (stejna vada jako T2 KONTROLA pred FX643: „vadny blok“ presne na 2^32) */
+    uint32_t nnull = 0, blk = 0, nv = 0, fnmin = 0xFFFFFFFFu, fnmax = 0, szmin = 0, szmax = 0, nd1 = 0, nd2 = 0, nc = 0, dtn = 0, dtmin = 0, dtmax = 0;
     uint32_t W = 0, H = 0, bpp = 0, blv = 0, wlv = 0, h1 = 0, h2 = 0, conf1 = 0, conf2 = 0, cpart = 0, refut = 0;
     int err = 0, n1 = 0, n2 = 0; int32_t i1 = -1, i2 = -1;
     cs_fr_t p1, p2;
@@ -100,7 +102,9 @@ static int cs_clip(void *f, const char *name, int deep)
     for (;;) {
         if (!cs_rd(f, off, cs_a, 32)) break;   /* konec souboru / stop */
         const uint32_t bs = *(const uint32_t *)(cs_a + 4);
-        if (bs < 16u || bs > 0x4000000u) { err = 2; break; }
+        const int isnull = !memcmp(cs_a, "NULL", 4);
+        if (isnull) nnull++;
+        if (bs < 16u || (bs > 0x4000000u && !isnull)) { err = 2; break; }   /* UK16 (= FX643 KONTROLA): NULL na konci chunku muze byt velky */
         if (!memcmp(cs_a, "RAWI", 4)) {
             if (bs >= 56u && cs_rd(f, off, cs_a, 56)) {
                 W = *(const uint16_t *)(cs_a + 16); H = *(const uint16_t *)(cs_a + 18);
@@ -152,9 +156,9 @@ static int cs_clip(void *f, const char *name, int deep)
         if (dt < 0) continue;
         if ((uint32_t)dt * 5u < med * 4u || (uint32_t)dt * 4u > med * 5u) { if (nout < 3u) { ofn[nout] = cs_fr[i].fn; odt[nout] = (uint32_t)dt; } nout++; }
     }
-    cs_app("%s %dx%d bpp %d cerna %d bila %d | VIDF %d cisla %d..%d | %d..%d B | dt med %d us, %d..%d (paru %d, mimo 0.8-1.25x %d) | kandidati (vzorek) d1 %d d2 %d%s\n",
+    cs_app("%s %dx%d bpp %d cerna %d bila %d | VIDF %d cisla %d..%d | %d..%d B | dt med %d us, %d..%d (paru %d, mimo 0.8-1.25x %d) | kandidati (vzorek) d1 %d d2 %d | precteno %d MiB, NULL %d%s%s\n",
            name, (int)W, (int)H, (int)bpp, (int)blv, (int)wlv, (int)nv, nv ? (int)fnmin : 0, (int)fnmax, (int)szmin, (int)szmax,
-           (int)med, (int)dtmin, (int)dtmax, (int)dtn, (int)nout, (int)nd1, (int)nd2,
+           (int)med, (int)dtmin, (int)dtmax, (int)dtn, (int)nout, (int)nd1, (int)nd2, (int)(off >> 20), (int)nnull, off > 0xFFFFFFFFull ? " (> 4 GiB)" : "",
            err == 1 ? " | ZASTAVENO" : err == 2 ? " | VADNY BLOK" : err == 3 ? " | POJISTKA RETEZU" : "");
     for (uint32_t k = 0; k < nout && k < 3u; k++) cs_app("   dt mimo: snimek %d dt %d us\n", (int)ofn[k], (int)odt[k]);
     for (uint32_t k = 0; k < nc && cs_ok(); k++) {
@@ -162,7 +166,7 @@ static int cs_clip(void *f, const char *name, int deep)
         const int32_t ib = q->ia >= 0 ? q->ia + (int32_t)q->d : -1;
         const int32_t dpre = q->ia >= 0 ? cs_dt_at(q->ia, nst) : -1, dpost = ib >= 0 ? cs_dt_at(ib + 1, nst) : -1;
         cs_cmp_t r, rc; r.first = rc.first = -3; rc.nb = rc.eq = rc.dw = 0;
-        int inf = 0; const int w8 = cs_win8(f, cs_rd_cb, q->a.off, q->b.off, q->b.sz, &inf);
+        int inf = 0; cs_rdbase = q->a.off; const int w8 = cs_win8(f, cs_rd_cb, 0u, (uint32_t)(q->b.off - q->a.off), q->b.sz, &inf); cs_rdbase = 0;   /* UK16: relativne */
         cs_cmp(f, q->a.off, q->b.off, q->b.sz, &r);
         const int same = r.first == -1 && r.nb > 0, part = !same && r.first >= 0 && (uint32_t)r.first >= q->b.sz / 10u;   /* part: shodny zacatek >= 10 % dat */
         if (same) { if (q->d == 1u) conf1++; else conf2++; } else if (part) cpart++; else if (r.first >= 0) refut++;

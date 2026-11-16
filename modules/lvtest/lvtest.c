@@ -2110,7 +2110,7 @@ static char cs_fn[40] = "ML/LOGS/CSCAN.TXT";   /* CS2: vse = CSCAN.TXT, jeden kl
 static int cs_pwr(void) { return &lvfix_pwr_ev && lvfix_pwr_ev; }   /* po 1. udalosti vypinace uz nic */
 static const char *cs_base(const char *p) { const char *b = p; for (; *p; p++) if (*p == '/') b = p + 1; return b; }   /* jmeno za posledni „/“ (ML nema strrchr) */
 static int cs_ok(void) { return cs_run && !cs_pwr() && LF && LF->fio_ok(); }   /* fio_ok: ne za REC, ne 6 s po klavese REC, ne pri vypinani */
-static int cs_rd(void *f, uint32_t off, void *dst, uint32_t n)
+static int cs_rd(void *f, uint64_t off, void *dst, uint32_t n)   /* UK16: 64 b offset (klip > 4 GiB) */
 {
     if (!cs_ok()) return 0;
     if (FIO_SeekSkipFile((FILE *)f, (int64_t)off, SEEK_SET) != (int64_t)off) return 0;
