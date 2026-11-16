@@ -734,13 +734,15 @@ static int xs_bad(void)
 }
 static void del_menu_line(int fnt, int y)   /* DLC1: „Press [MENU] to stop deleting“ — tlacitko jako SET u fatalni hlasky (debug.c fatal_set_line) */
 {
+    /* FX648 [M user FX647: ramecek nebyl videt]: za krytu je kazdy index krome CV_W / CV_G kryci cerna ⇒ ramecek + MENU barvou cov_fg() (bila krytu) */
+    const int wc = cov_fg(), fk = FONT(FONT_MED, wc, COLOR_BLACK);
     const char *a = "Press ", *k = "MENU", *b = " to stop deleting";
     const int wa = bmp_string_width(fnt, a), wk = bmp_string_width(fnt, k) + 14, wb = bmp_string_width(fnt, b), h = fontspec_height(fnt) + 12;
     const int x = 360 - (wa + wk + wb) / 2;
     bmp_printf(fnt, x, y, "%s", a);
-    bmp_draw_rect_chamfer(COLOR_WHITE, x + wa - 1, y - 7, wk + 2, h + 2, 2, 0);
-    bmp_draw_rect_chamfer(COLOR_WHITE, x + wa, y - 6, wk, h, 1, 0);
-    bmp_printf(fnt, x + wa + 7, y, "%s", k);
+    bmp_draw_rect_chamfer(wc, x + wa - 1, y - 7, wk + 2, h + 2, 2, 0);
+    bmp_draw_rect_chamfer(wc, x + wa, y - 6, wk, h, 1, 0);
+    bmp_printf(fk, x + wa + 7, y, "%s", k);
     bmp_printf(fnt, x + wa + wk, y, "%s", b);
 }
 static void xs_draw(int full, uint32_t now)
@@ -2955,11 +2957,12 @@ static void gal_ratio(char *o, int n, ser_mlv_t *m, int sx)
 extern const char * __attribute__((weak)) crop_mood_13_name(int w, int h);
 /* 2K32: 1x1 preset klipu pro galerii. 1x1 2K 3:2 a 3x3 „1080p 3:2“ maji oba 1920×1280 ⇒ rozhoduje sirka RAW (RAWI: 1x1 x5 ≥ 3000, 3x3 2080);
  * neznama (stary .THM) a 1920×1280 ⇒ 3x3 (ty klipy vznikaji odjakziva). Prehravani (pl_p11_of) bere RAW sirku z hlavicky vzdy. */
+extern int __attribute__((weak)) crop_mood_p11_gal(int w, int h, int rw);   /* FX648: jako p11_find + X0 (4K / UHD / 3K Full) — jen jmeno v galerii */
 static int gal_p11(ser_mlv_t *m)
 {
     if (!pl_p5_ok()) return -1;
     if (m->inf_rw ? m->inf_rw < 3000u : (m->xr == 1920u && m->yr == 1280u)) return -1;
-    return crop_mood_p11_find((int)m->xr, (int)m->yr, (int)m->inf_rw);
+    return &crop_mood_p11_gal ? crop_mood_p11_gal((int)m->xr, (int)m->yr, (int)m->inf_rw) : crop_mood_p11_find((int)m->xr, (int)m->yr, (int)m->inf_rw);   /* FX648 [M user]: X0 klipy byly „3x3“ */
 }   /* 25c: jmeno 1x3 presetu z crop_rec (5.7K / 4.1K, 25p 5.5K / 4.0K) */
 static void gal_klabel(char *o, int n, ser_mlv_t *m, int sx)
 {

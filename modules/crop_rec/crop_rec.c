@@ -3594,8 +3594,8 @@ static CONFIG_INT("crop.cm_ogp",   cm_ogp,   0);   /* 5.8K Preview: 0 Full (cely
 typedef struct { const char * name; int mode, cp, w, h, sw; const char * res; const char * pv; } cm_og_t;   /* sw = sirka na senzoru (1x3 po desqueeze) */
 static const cm_og_t cm_ogt[3] = {
     { "-", 0, 0, 0, 0, 1, "-", "-" },
-    { "5.8K 3:2",  3, 12, 5784, 3856, 5784, "5.8K", "Canon preview (original Full-res LiveView preset)" },   /* mlv_lite 5796 ⇒ max_res_x 5784, 3:2 ⇒ 3857 ⇒ suda 3856 (RAW 5936x3930, aktivni 138..5934 × 60..3930) */
-    { "5.7K 1.53", 1, 13, 1920, 3760, 5760, "5.7K", "Canon preview (original anamorphic fullres preset)" },   /* 3:2 s 1x3 (squeeze 1/3) ⇒ 3841 ⇒ max_res_y 3760 (RAW 2080x3820) ⇒ 5760x3760 */
+    { "5.8K 3:2",  3, 12, 5784, 3856, 5784, "5.8K", "Canon" },   /* FX648: napoveda Resolution s timto > 100 B ⇒ uriznuta [M user] */   /* mlv_lite 5796 ⇒ max_res_x 5784, 3:2 ⇒ 3857 ⇒ suda 3856 (RAW 5936x3930, aktivni 138..5934 × 60..3930) */
+    { "5.7K 1.53", 1, 13, 1920, 3760, 5760, "5.7K", "Canon" },   /* 3:2 s 1x3 (squeeze 1/3) ⇒ 3841 ⇒ max_res_y 3760 (RAW 2080x3820) ⇒ 5760x3760 */
 };
 typedef struct { const char * lbl; int b; } cm_ogf_t;
 static const cm_ogf_t cm_ogft[3] = { { "7.4", 4095 }, { "6", 5050 }, { "5", 6060 } };   /* radku snimku (registr 6014 = b − 1) */
@@ -3668,20 +3668,20 @@ typedef struct { const char * name; int ai; const char * as; int h; int x5w; int
  * 2K = totez cteni + sada 1641 (plny nahled 1:1, kazdy radek); 3.5K = CENTER_Z x5 (nahled zatim nativni stred). Vyska = calc_res_y mlv_lite (sirka·den/num + 1, suda). */
 static const cm_p11_t cm_p11t[] = {   /* FX192: poradi = CHOICES polozky Preset 1x1 (index = ulozeny cm_p11; 0 = 3.3K 16:9 beze zmeny) */
     { "3.3K 16:9", 10, "16:9", 1836, 1635, 3264, 11, "5796", 3, "full frame (Preview: Full / Full half / Half / Centre)" },   /* UI1 (UK14): + Full half (FS4); help 98 B < MENU_MAX_HELP_LEN */
-    { "3.3K 2.39", 5, "2.39:1", 1366, 1635, 3264, 11, "5796", 3, "exact 2.39 framing (Preview: Full / Half / Centre)" },
-    { "3.3K 2.35", 6, "2.35:1", 1388, 1635, 3264, 11, "5796", 3, "exact 2.35 framing (Preview: Full / Half / Centre)" },
-    { "3.5K 2.39", 5, "2.39:1", 1472, 1795, 3520, 9, "3520", 5, "exact 2.39 framing (Preview: Full / Centre)" },   /* CZ1/CZ3: sada 1795 / 1799 podle Preview (cm_35p) */
-    { "3.5K 2.35", 6, "2.35:1", 1498, 1795, 3520, 9, "3520", 5, "exact 2.35 framing (Preview: Full / Centre)" },
-    { "3K 16:9", 10, "16:9", 1728, 1635, 3072, 8, "3072", 3, "exact 3K framing (Preview: Full / Half / Centre)" },
-    { "3K 2.39", 5, "2.39:1", 1286, 1635, 3072, 8, "3072", 3, "exact 3K 2.39 framing (Preview: Full / Half / Centre)" },
-    { "3K 2.35", 6, "2.35:1", 1308, 1635, 3072, 8, "3072", 3, "exact 3K 2.35 framing (Preview: Full / Half / Centre)" },
-    { "2.8K 16:9", 10, "16:9", 1620, 1635, 2880, 7, "2880", 3, "exact 2.8K framing (Preview: Full / Half / Centre)" },
-    { "2.8K 2.39", 5, "2.39:1", 1206, 1635, 2880, 7, "2880", 3, "exact 2.8K 2.39 framing (Preview: Full / Half / Centre)" },
-    { "2.8K 2.35", 6, "2.35:1", 1226, 1635, 2880, 7, "2880", 3, "exact 2.8K 2.35 framing (Preview: Full / Half / Centre)" },
-    { "2.5K 16:9", 10, "16:9", 1440, 1635, 2560, 6, "2560", 3, "exact 2.5K framing (Preview: Full / Half / Centre)" },
-    { "2.5K 2.39", 5, "2.39:1", 1072, 1635, 2560, 6, "2560", 3, "exact 2.5K 2.39 framing (Preview: Full / Half / Centre)" },
-    { "2.5K 2.35", 6, "2.35:1", 1090, 1635, 2560, 6, "2560", 3, "exact 2.5K 2.35 framing (Preview: Full / Half / Centre)" },
-    { "2K 16:9", 10, "16:9", 1080, 1641, 1920, 4, "1920", 3, "exact 2K framing (Preview: Full / 1:1)" },   /* FX299: Full = K5 1643, 1:1 = 1641 (cm_2kp) */
+    { "3.3K 2.39", 5, "2.39:1", 1366, 1635, 3264, 11, "5796", 3, "exact 2.39 framing (Full / Half / Centre)" },
+    { "3.3K 2.35", 6, "2.35:1", 1388, 1635, 3264, 11, "5796", 3, "exact 2.35 framing (Full / Half / Centre)" },
+    { "3.5K 2.39", 5, "2.39:1", 1472, 1795, 3520, 9, "3520", 5, "exact 2.39 framing (Full / Centre)" },   /* CZ1/CZ3: sada 1795 / 1799 podle Preview (cm_35p) */
+    { "3.5K 2.35", 6, "2.35:1", 1498, 1795, 3520, 9, "3520", 5, "exact 2.35 framing (Full / Centre)" },
+    { "3K 16:9", 10, "16:9", 1728, 1635, 3072, 8, "3072", 3, "exact 3K framing (Full / Half / Centre)" },
+    { "3K 2.39", 5, "2.39:1", 1286, 1635, 3072, 8, "3072", 3, "exact 3K 2.39 framing (Full / Half / Centre)" },
+    { "3K 2.35", 6, "2.35:1", 1308, 1635, 3072, 8, "3072", 3, "exact 3K 2.35 framing (Full / Half / Centre)" },
+    { "2.8K 16:9", 10, "16:9", 1620, 1635, 2880, 7, "2880", 3, "exact 2.8K framing (Full / Half / Centre)" },
+    { "2.8K 2.39", 5, "2.39:1", 1206, 1635, 2880, 7, "2880", 3, "exact 2.8K 2.39 framing (Full / Half / Centre)" },
+    { "2.8K 2.35", 6, "2.35:1", 1226, 1635, 2880, 7, "2880", 3, "exact 2.8K 2.35 framing (Full / Half / Centre)" },
+    { "2.5K 16:9", 10, "16:9", 1440, 1635, 2560, 6, "2560", 3, "exact 2.5K framing (Full / Half / Centre)" },
+    { "2.5K 2.39", 5, "2.39:1", 1072, 1635, 2560, 6, "2560", 3, "exact 2.5K 2.39 framing (Full / Half / Centre)" },
+    { "2.5K 2.35", 6, "2.35:1", 1090, 1635, 2560, 6, "2560", 3, "exact 2.5K 2.35 framing (Full / Half / Centre)" },
+    { "2K 16:9", 10, "16:9", 1080, 1641, 1920, 4, "1920", 3, "exact 2K framing (Full / 1:1)" },   /* FX299: Full = K5 1643, 1:1 = 1641 (cm_2kp) */
     /* X0 (29.10., recon — research_2026_10_29_uhd): sirsi / vyssi CENTER_Z (czw_tab), nahled jen Centre (x5w 0), prehravac zatim ne (crop_mood_p11_find bere jen x5w).
      * Na konec tabulky (ulozene indexy cm_p11 beze zmeny; seznam Resolution radi cm_lists podle sirky). Vyska = calc_res_y oriznuta na max_res_y (hi − 62). */
     { "4K 2.71", 3, "2.67:1", 1510, 2025, 4096, 10, "4096", 5, "exact 4K framing (Full / Full half / Half / Centre)", 2 },   /* X0F5: Full = sada 2025, Full half 2029, Half 2027 (lvfix, k4/ROWS_4K.md) */   /* stav: na kamere neovereno (drive „- TEST“ v UI; user 07.11. stav testu jen v komentari) */   /* 4096×1510 (2.67 ⇒ 1537 > max 1510) */
@@ -3690,11 +3690,11 @@ static const cm_p11_t cm_p11t[] = {   /* FX192: poradi = CHOICES polozky Preset 
     /* 2K32 (29.10., user „opengate 1920x1280 v 1:1“ = O4; memory research_2026_10_29_2k32): cteni 3.3K x5 (33K) jako 2K 16:9, zaznam 1920×1280 (3:2 ⇒ 1281 ⇒ 1280)
      * @ RAW 824..2743 × 338..1617; nahled jen Full = K5 1643 (sada 1641 kryje 1184 r. < 1280) s ramovanim x5rc ⇒ LCD 720×480 [E /ml_5d/analysis_2k32/emu_lcd_2k32.py].
      * Na konec tabulky (ulozene indexy cm_p11 a T2 lvtest beze zmeny). */
-    { "2K 3:2", 12, "3:2", 1280, 1643, 1920, 4, "1920", 3, "exact 2K 3:2 framing (Preview: Full)" },
+    { "2K 3:2", 12, "3:2", 1280, 1643, 1920, 4, "1920", 3, "exact 2K 3:2 framing (Full)" },
     /* C220 (12.11., user „3.5K 2.20“ misto nemozne 3.5K 16:9 — senzor ve 24p necte 3520×1980, memory research_2026_11_12_35k_169/SYNTEZA.md): 3520×1600 = max zaznam
      * cteni 3.5K Full REC (1803, hi 0x67E) [M T2 3584×1600 sada 1803 18 klipu 0 chyb]; r. 60..1659 ve vsech Preview (C35_HCEN ⇒ crop_c35t); LCD x5rc [E emu_lcd_35k_220].
      * Na konec tabulky (ulozene indexy cm_p11 a T2 lvtest W11(0..18) beze zmeny; Aspect ratio 3.5K = 2.39 / 2.35 / 2.20 v poradi tabulky). */
-    { "3.5K 2.20", 7, "2.20:1", 1600, 1795, 3520, 9, "3520", 5, "exact 2.20 framing (Preview: Full / Centre)" },
+    { "3.5K 2.20", 7, "2.20:1", 1600, 1795, 3520, 9, "3520", 5, "exact 2.20 framing (Full / Centre)" },
 };   /* FX174: nahled Fast (1635) / Full res (1636 a1T) volbou „Preview“ (cm_fr) */   /* FX168 I1: sada V624 (1632×608, a1 = cely zaber od I2) */
 #define CM_P11_N ((int)(sizeof(cm_p11t) / sizeof(cm_p11t[0])))
 static int cm_p11e(void);   /* P5: efektivni 1x1 preset (prepis prehravace cm_play_p11 ma prednost pred configem cm_p11) */
@@ -5134,16 +5134,19 @@ static void cm_x5req(int pi, int fr, int p35, int *w, int *rec)
 }
 /* P5 exporty (lvplay, weak): preset podle rozmeru zaznamu (+ rodina RAW: 3.5K CENTER_Z = RAW 3744, ostatni 33K = 3424), bezici 1x1 rezim s nahledem
  * Full (O4/K5 sada, 2K 1641) jako index presetu, efektivni 1x1, jmeno presetu. */
-int crop_mood_p11_find(int w, int h, int rw)
+static int cm_p11_find(int w, int h, int rw, int x0)   /* x0 1 = i X0 (czw): rozmery 4096x1510 / 3840x1536 / 3072x1920 jsou v tabulce jedinecne */
 {
     for (int i = 0; i < CM_P11_N; i++) {
         const cm_p11_t *p = &cm_p11t[i];
-        if (p->w != w || p->h != h || !p->x5w || p->czw) continue;   /* X0F1: X0 Full zatim jen LV (prehravac ne) */
+        if (p->w != w || p->h != h || !p->x5w) continue;
+        if (p->czw) { if (x0) return i; continue; }   /* X0F1: X0 Full v prehravaci (P5) zatim ne; galerie ano (FX648) */
         if (rw > 0 && ((p->cp == 5) != (rw >= 3600))) continue;
         return i;
     }
     return -1;
 }
+int crop_mood_p11_find(int w, int h, int rw) { return cm_p11_find(w, h, rw, 0); }   /* prehravac P5 */
+int crop_mood_p11_gal(int w, int h, int rw) { return cm_p11_find(w, h, rw, 1); }   /* FX648: galerie lvplay — jmeno presetu i u X0 klipu (driv „3x3“) */
 int crop_mood_p11_now(void)
 {
     if (!is_5D3 || !CM_11 || !lv || RECORDING || gui_menu_shown() || cm_change_pending()) return -1;
