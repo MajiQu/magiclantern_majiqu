@@ -235,6 +235,7 @@ typedef struct { uint32_t t, req, apl, te2, act, a08, r1a, r94, r10c0, r1192c, r
 static x5r_t x5r[X5R_N]; static volatile uint32_t x5r_n = 0, x5r_key = 0xFFFFFFFFu, x5r_t0 = 0, x5r_last = 0;
 static void x5r_tick(uint32_t now)
 {
+    if (!lvfix_dbgkit) return;   /* CZ1: pasivni recon jen s debug kitem (vystup jen do logu / kruhu kitu) */
     uint32_t key = (&crop_x5_w ? (uint32_t)crop_x5_w : 0u) ^ (x5t_w << 12) ^ (x5_act() << 20) ^ ((uint32_t)lv << 31) ^ ((uint32_t)LV_PAUSED << 30);
     if (key != x5r_key) { x5r_key = key; x5r_t0 = now; x5r_last = 0; }
     if (!x5t0_on || now - x5r_t0 > 6000u || (x5r_last && now - x5r_last < 500u)) return;
@@ -605,6 +606,7 @@ static void cz0_sample(uint32_t k, uint32_t rb, uint32_t rsz)
 }
 static void cz0_tick(uint32_t now)   /* rl_task (m0_tick) */
 {
+    if (!lvfix_dbgkit) return;   /* CZ1: pasivni recon jen s debug kitem (vystup jen do logu / kruhu kitu) */
     int on = lv && !LV_PAUSED && !RECORDING && !fx_pwr_ev && !gui_menu_shown() && lv_dispsize == 5 && &crop_preset_index && crop_preset_index == 5;
     if (!on) { cz0_t = 0; cz0_st = 0; return; }
     if (cz0_st >= 3u || cz0_n >= 2u) return;
@@ -654,6 +656,7 @@ static void cz0_tick(uint32_t now)   /* rl_task (m0_tick) */
 static uint32_t og0_t = 0, og0_st = 0, og0_n[2] = { 0, 0 }, og0_s = 0, og0_r = 0, og0_h0 = 0, og0_bw = 0, og0_bwn = 0, og0_bwmn = 0, og0_bwmx = 0, og0_f0 = 0;
 static void og0_tick(uint32_t now)   /* rl_task (m0_tick) */
 {
+    if (!lvfix_dbgkit) return;   /* CZ1: pasivni recon jen s debug kitem (vystup jen do logu / kruhu kitu) */
     int cpi = &crop_preset_index ? crop_preset_index : -1, k = (cpi == 12) ? 0 : (cpi == 13) ? 1 : -1;
     int on = k >= 0 && lv && !LV_PAUSED && !RECORDING && !fx_pwr_ev && !gui_menu_shown() && lv_dispsize == 1;
     if (!on) { og0_t = 0; og0_st = 0; return; }
@@ -718,6 +721,7 @@ static uint32_t cz5_m(uint32_t base, uint32_t pitch)
 }
 static void cz5_tick(uint32_t now)   /* rl_task (m0_tick) */
 {
+    if (!lvfix_dbgkit) return;   /* CZ1: pasivni recon jen s debug kitem (vystup jen do logu / kruhu kitu) */
     const int cpi = &crop_preset_index ? crop_preset_index : -1;
     if (!lv || LV_PAUSED || RECORDING || fx_pwr_ev || !(cpi == 3 || cpi == 5) || lv_dispsize != 5 || cz5_nl >= 12u) { cz5_key = 0xFFFFFFFFu; return; }
     const uint32_t a1on = (a1a_st == A1A_ON) ? 1u : 0u, ms = gui_menu_shown() ? 1u : 0u;
