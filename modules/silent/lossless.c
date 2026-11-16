@@ -55,6 +55,38 @@ struct TwoInTwoOutLosslessPath_args
 static struct TwoInTwoOutLosslessPath_args TTL_Args;
 static struct LockEntry * TTL_ResLock = 0;
 static struct semaphore * lossless_sem = 0;
+
+/* HUF1 (16.11.2026, memory research_2026_11_16_delka_hdmi_full F §3/§7): Huffman tabulka koderu LJ92 = RAM 0x58558 (2 × {16 pocty + 32 symboly} = 96 B; init TTL
+ * ji plni z ROM zaznamu 0x30005 = T5 @0xFFEA9BE4), Canon ji pri KAZDEM TTL_Prepare kopiruje CPU do JP57 C0E20400/440 (FF293B00 → FF290F28) a hlavicku DHT
+ * generuje JP57 sam z registru [R]. lossless_huf_want 1 = Canon T6 tab0 (ROM zaznam 0x30006 @0xFFEA9C4C, sRAW/mRAW) v OBOU polovinach (lj92.c MLV App cte jen
+ * 1. tabulku) — bezeztratove, jen jiny kod. Zapis jen tady pred TTL_Prepare (tataz uloha, synchronne) a v lossless_huf_restore po REC (komprese stoji);
+ * zadne MMIO (pravidlo 5). Jen 5D3 1.2.3 s overenou hlavickou ROM i shodou RAM = ROM T5. */
+volatile int lossless_huf_want = 0;
+volatile uint32_t lossless_huf_st[6] = { 0 };   /* [0] Prepare s overenou tabulkou, [1] kopii do RAM, [2] tabulka v RAM (0 T5, 1 T6), [3] kontrola selhala, [4] RAM[0] pred, [5] po */
+static uint8_t huf_tab[2][96];
+static int huf_ok = -1;
+#define HUF_RAM ((uint8_t *)0x58558)
+static void huf_check(void)
+{
+    huf_ok = 0;
+    if (!is_camera("5D3", "1.2.3")) return;
+    if (MEM(0xFFEA9BE4) != 0x00030005u || MEM(0xFFEA9BE8) != 0x68u || MEM(0xFFEA9C4C) != 0x00030006u || MEM(0xFFEA9C50) != 0x68u
+        || memcmp(HUF_RAM, (const void *)0xFFEA9BEC, 96)) { lossless_huf_st[3]++; return; }
+    memcpy(huf_tab[0], (const void *)0xFFEA9BEC, 96);
+    memcpy(huf_tab[1], (const void *)0xFFEA9C54, 48);
+    memcpy(huf_tab[1] + 48, (const void *)0xFFEA9C54, 48);
+    huf_ok = 1;
+}
+static void huf_put(int t)
+{
+    lossless_huf_st[4] = *(volatile uint32_t *)HUF_RAM;
+    memcpy(HUF_RAM, huf_tab[t], 96);
+    lossless_huf_st[5] = *(volatile uint32_t *)HUF_RAM;
+    lossless_huf_st[2] = (uint32_t)t;
+    lossless_huf_st[1]++;
+}
+/* po REC (mlv_lite, komprese i zapis hotove): vratit Canon T5, aby fotky / dalsi pouziti TTL mely puvodni tabulku */
+int lossless_huf_restore(void) { if (huf_ok > 0 && lossless_huf_st[2]) { huf_put(0); return 1; } return 0; }
 static int verbose = 0;
 
 volatile uint32_t lossless_cbr_t = 0;   /* lvfix FX321 (pasivne): HW konec komprese = CBR (us | 1) */
@@ -320,6 +352,10 @@ int lossless_compress_raw_rectangle(
     {
         MEM(WR1_Address) = 0;
     }
+
+    /* HUF1: tabulka do RAM pred Prepare (Canon ji v Prepare zkopiruje do JP57) */
+    if (huf_ok < 0) huf_check();
+    if (huf_ok > 0) { const uint32_t t = lossless_huf_want ? 1u : 0u; lossless_huf_st[0]++; if (t != lossless_huf_st[2]) huf_put((int)t); }
 
     /* configure the processing modules */
     TTL_Prepare(TTL_ResLock, &TTL_Args);

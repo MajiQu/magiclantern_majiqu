@@ -416,13 +416,15 @@ struct frame_slot
     int payload_size;   /* size effectively used by image data */
     int frame_number;   /* from 0 to n */
     int is_meta;        /* when used by some other module and does not contain VIDF, disables consistency checks used for video frame slots */
+    int pool_meta;      /* SND1: 1 = slot z meta-poolu (mimo valid_slot_count, po zapisu zpet SLOT_META) */
     enum {
         SLOT_FREE,          /* available for image capture */
         SLOT_RESERVED,      /* it may become available when resizing the previous slots */
         SLOT_CAPTURING,     /* in progress */
         SLOT_LOCKED,        /* locked by some other module */
         SLOT_FULL,          /* contains fully captured image data */
-        SLOT_WRITING        /* it's being saved to card */
+        SLOT_WRITING,       /* it's being saved to card */
+        SLOT_META           /* SND1: volny slot meta-poolu (chunk < max_frame_size), jen pro mlv_rec_get_free_slot; nikdy se neslucuje s video sloty */
     } status;
 };
 
@@ -458,6 +460,20 @@ volatile uint32_t mlvl_blk[3] = { 0 };
 /* lvfix BIT1 (FX348, pravidlo 13 — efektivni bitova hloubka klipu nebyla v logu): pri startu REC [0] kontejner BPP, [1] efektivni BPP_D (digitalni zisk),
  * [2] analog crop_rec bitdepth (0 = 14 b, 1..4 = 8/9/10/12 b), [3] white zapsany do RAWI (v BPP), [4] output_format */
 volatile uint32_t mlvl_bits[5] = { 0 };
+/* SND1 (16.11., memory research_2026_11_16_delka_hdmi_full G §5 krok 2): mlv_snd drzi 2 video sloty × max_frame_size po cely REC (~17,5 MiB C ve 2031 [M]) ⇒ paka
+ * mlvl_sndmeta 1: chunky mensi nez slot (dnes nevyuzite) = meta-pool SLOT_META; mlv_rec_get_free_slot bere nejdriv z nej, pak video slot jako dnes; mlv_snd beze zmeny.
+ * Paka se cte pri stavbe slotu (zmena ⇒ setup_buffers postavi znovu). HUF1 (tamtez F §7): paka mlvl_huf12 1 = Canon Huffman T6 tab0 misto T5 pri analogovem bitdepth
+ * (lossless.c), navrat T5 po REC. Obe vychozi 0 (pravidlo 12); prepina lvtest cast „HUF1 + SND1 ABAB“. */
+volatile int mlvl_sndmeta = 0, mlvl_huf12 = 0;
+static int sm_act = 0, sm_n = 0, configured_sndmeta = -1;
+#define SM_MIN (1 << 20)
+#define SM_MAX 4
+volatile uint32_t mlvl_snd[6] = { 0 };   /* SND1: [0] paka pri stavbe, [1] meta slotu, [2] KiB meta, [3] vydano z meta (klip), [4] vydano z videa (klip), [5] vraceno do meta (klip) */
+volatile uint32_t mlvl_huf[22] = { 0 };  /* HUF1 klipu: [0] paka, [1] want (jen analog bitdepth), [2..21] prvnich 0x50 B vystupu 1. snimku (hlavicka SOI/DHT/SOF3/SOS) */
+static volatile int huf_hdr_pend = 0;
+extern volatile int lossless_huf_want;
+extern volatile uint32_t lossless_huf_st[6];
+extern int lossless_huf_restore(void);
 #define BLACK14_5D3 2047   /* = raw.c BLACK_LEVEL (EVF_STATE: 60D a novejsi maji pevnou cernou) */
 static void mlvl_tc_note(uint32_t us, int sz)
 {
@@ -673,7 +689,20 @@ void mlv_rec_get_slot_info(int32_t slot, uint32_t *size, void **address)
 int32_t mlv_rec_get_free_slot()
 {
     int32_t ret = -1;
-    
+
+    for (int i = 0; (i < total_slot_count) && (ret == -1); i++)   /* SND1: nejdriv meta-pool (je jen pri mlvl_sndmeta) */
+    {
+        uint32_t old_int = cli();
+        if (slots[i].status == SLOT_META)
+        {
+            slots[i].status = SLOT_LOCKED;
+            ret = i;
+            mlvl_snd[3]++;
+        }
+        sei(old_int);
+    }
+    if (ret != -1) return ret;
+
     for (int i = 0; (i < total_slot_count) && (ret == -1); i++)
     {
         uint32_t old_int = cli();
@@ -684,7 +713,8 @@ int32_t mlv_rec_get_free_slot()
         }
         sei(old_int);
     }
-    
+    if (ret != -1) mlvl_snd[4]++;
+
     return ret;
 }
 
@@ -707,7 +737,7 @@ void mlv_rec_release_slot(int32_t slot, uint32_t write)
     }
     else
     {
-        slots[slot].status = SLOT_FREE;
+        slots[slot].status = slots[slot].pool_meta ? SLOT_META : SLOT_FREE;   /* SND1 */
     }
 }
 
@@ -1618,6 +1648,7 @@ void add_reserved_slots(void * ptr, int n)
         slots[total_slot_count].ptr = ptr;
         slots[total_slot_count].size = 0;
         slots[total_slot_count].status = SLOT_RESERVED;
+        slots[total_slot_count].pool_meta = 0;
         total_slot_count++;
     }
 }
@@ -1633,6 +1664,7 @@ int add_mem_suite(struct memSuite * mem_suite, int chunk_index, int max_frame_si
         {
             int size = GetSizeOfMemoryChunk(chunk);
             intptr_t ptr = (intptr_t) GetMemoryAddressOfMemoryChunk(chunk);
+            const int sm_t0 = total_slot_count;   /* SND1: chunk bez video slotu ⇒ kandidat meta-poolu */
             {   const uint32_t k = mlvl_bst[7]++;   /* BUF1 pasivne: velikost chunku KiB (prvnich 16, 2 na slovo) */
                 if (k < 16u) mlvl_bst[8 + k / 2u] |= ((uint32_t)(size >> 10) & 0xFFFFu) << (16u * (k & 1u)); }
 
@@ -1655,6 +1687,7 @@ int add_mem_suite(struct memSuite * mem_suite, int chunk_index, int max_frame_si
             {
                 slots[total_slot_count].ptr = (void*) ptr;
                 slots[total_slot_count].status = SLOT_FREE;
+                slots[total_slot_count].pool_meta = 0;
                 slots[total_slot_count].size = max_frame_size;
 
                 /* fixme: duplicate code (shrink_slot, frame_size_uncompressed etc) */
@@ -1685,6 +1718,20 @@ int add_mem_suite(struct memSuite * mem_suite, int chunk_index, int max_frame_si
                 }
             }
 
+            if (sm_act && total_slot_count == sm_t0 && size >= SM_MIN && sm_n < SM_MAX && total_slot_count < COUNT(slots))
+            {   /* SND1: cely chunk < slot = 1 meta slot (zarovnany 64 B, delka na 512 B) */
+                const int s = size & ~511;
+                slots[total_slot_count].ptr = (void*) ptr;
+                slots[total_slot_count].size = s;
+                slots[total_slot_count].payload_size = 0;
+                slots[total_slot_count].is_meta = 0;
+                slots[total_slot_count].pool_meta = 1;
+                slots[total_slot_count].status = SLOT_META;
+                total_slot_count++;
+                sm_n++; mlvl_snd[1] = (uint32_t)sm_n; mlvl_snd[2] += (uint32_t)s >> 10;
+                size -= s;
+            }
+
             /* BUF1: ocas chunku (< slot, zaokrouhleny na 512 B) = 1. rezervovany slot skupiny, dalsi rezervovane s nulovou velikosti az za nim
              * (retez ptr + size jako po free_slot) ⇒ shrink_slot ho pripoji k usporam komprese; +1 rezervovany na snimek navic */
             const int tail = (buf1_act && group_size > 0 && size > 0 && size < max_frame_size) ? (size & ~511) : 0;
@@ -1713,6 +1760,7 @@ int setup_slots(int fullres_buf_size, int want)
     total_slot_count = 0;
     valid_slot_count = 0;
     buf1_act = want;
+    sm_act = mlvl_sndmeta ? 1 : 0; sm_n = 0; mlvl_snd[0] = (uint32_t)sm_act; mlvl_snd[1] = mlvl_snd[2] = 0;   /* SND1 latch */
     for (int k = 3; k < 16; k++) mlvl_bst[k] = 0;
     buf1_cfg(); mlvl_bst[0] = (uint32_t)want; mlvl_bst[24] = (uint32_t)max_frame_size;
 
@@ -1829,7 +1877,8 @@ int setup_buffers()
 
     if (configured_max_frame_size == max_frame_size &&
         configured_fullres_buf_size == fullres_buf_size &&
-        configured_pre_recording_settings == pre_recording_settings)
+        configured_pre_recording_settings == pre_recording_settings &&
+        configured_sndmeta == mlvl_sndmeta)   /* SND1: zmena paky ⇒ sloty znovu */
     {
         /* current configuration still valid, nothing to do */
         if (configured_buf1 == want) return 2;
@@ -1904,6 +1953,7 @@ int setup_buffers()
     configured_max_frame_size = max_frame_size;
     configured_fullres_buf_size = fullres_buf_size;
     configured_pre_recording_settings = pre_recording_settings;
+    configured_sndmeta = mlvl_sndmeta;   /* SND1 */
     return 1;
 }
 
@@ -2789,6 +2839,14 @@ void free_slot(int slot_index)
 
     int i = slot_index;
 
+    if (slots[i].pool_meta)   /* SND1: meta slot zpet do poolu — mimo valid_slot_count, bez slucovani s video sloty */
+    {
+        slots[i].status = SLOT_META;
+        mlvl_snd[5]++;
+        sei(old_int);
+        return;
+    }
+
     slots[i].status = SLOT_RESERVED;
     valid_slot_count--;
 
@@ -3195,6 +3253,12 @@ static void compress_task()
                 res_x, res_y
             );
             mlvl_ttl[2] = (uint32_t)get_us_clock(); mlvl_ttl[3]++; mlvl_ttl[0] = 0;
+            if (huf_hdr_pend && compressed_size > 0)   /* HUF1: hlavicka 1. snimku klipu (DHT 0x42 = T5, 0x44 = T6), necachovany alias */
+            {
+                const volatile uint32_t *h = (const volatile uint32_t *) UNCACHEABLE(GetMemoryAddressOfMemoryChunk(GetFirstChunkFromSuite(outSuite)));
+                for (int k = 0; k < 20; k++) mlvl_huf[2 + k] = h[k];
+                huf_hdr_pend = 0;
+            }
             if (cprio_up && lvfix_ttl_keep()) { mlvl_cpk[2]++; if ((uint32_t)current_task->run_prio == cprio_val) mlvl_cpk[1]++; }   /* FS5: readback ocasu */
             if (!RAW_IS_IDLE && lossless_cbr_t && (int32_t)(lossless_cbr_t - tc0) > 0 && (int32_t)(mlvl_ttl[2] - lossless_cbr_t) >= 0) { const uint32_t d = mlvl_ttl[2] - lossless_cbr_t; mlvl_cpk[3]++; mlvl_cpk[4] += d; if (d > mlvl_cpk[5]) mlvl_cpk[5] = d; if (d > 1000u) mlvl_cpk[6]++; }   /* FS5: konec SW − HW */
             cprio_restore();   /* lvfix FX321: pojistka (chyba pred TTL_Start); FS5: v klipu s nahledem bezny navrat */
@@ -3591,6 +3655,12 @@ void init_mlv_chunk_headers(struct raw_info * raw_info)
     rawi_hdr.raw_info.white_level = (white14 + bpp_scaling/2) / bpp_scaling;
     mlvl_bits[0] = BPP; mlvl_bits[1] = BPP_D; mlvl_bits[2] = (uint32_t)bitdepth;   /* FX348 BIT1 */
     mlvl_bits[3] = rawi_hdr.raw_info.white_level; mlvl_bits[4] = output_format;
+    lossless_huf_want = (mlvl_huf12 && bitdepth) ? 1 : 0;   /* HUF1: plati od 1. TTL_Prepare klipu (lossless.c); 14 b vzdy T5 */
+    lossless_huf_st[0] = lossless_huf_st[1] = 0;
+    mlvl_huf[0] = (uint32_t)mlvl_huf12; mlvl_huf[1] = (uint32_t)lossless_huf_want;
+    for (int k = 2; k < 22; k++) mlvl_huf[k] = 0;
+    huf_hdr_pend = 1;
+    mlvl_snd[3] = mlvl_snd[4] = mlvl_snd[5] = 0;   /* SND1 citace klipu */
 
 /* round trip analog gain bits reduction. Only EOSM for now. Setting registry flag. Hopefully not affection output. Connected with raw_lv_settings_still_valid() in raw.c */
 if (cam_5d3_113 || cam_5d3_123)
@@ -4515,6 +4585,7 @@ cleanup:
         free_buffers();
         mlvl_mem[3]++;   /* lvfix MEM1 */
         restore_bit_depth();
+        lossless_huf_want = 0; lossless_huf_restore();   /* HUF1: zpet Canon T5 (komprese i zapis hotove) */
         give_semaphore(settings_sem);
 
         /* everything saved, we can unlock the buttons */

@@ -229,6 +229,7 @@ extern volatile uint32_t __attribute__((weak)) mlvl_cpk[7];      /* FS5: mlv_lit
 extern int __attribute__((weak)) lvfix_ttl_keep(void);            /* FS5: lvfix */
 extern volatile uint32_t __attribute__((weak)) r5_ltdc[16];      /* FS6: lvfix a1 v latchi (klip); [15] readback politiky klipu */
 extern volatile uint32_t __attribute__((weak)) mlvl_linkcap_n;
+extern volatile uint32_t __attribute__((weak)) mlvl_huf[22], mlvl_snd[6], lossless_huf_st[6];   /* HUF1 / SND1 (mlv_lite, 16.11.) */
 extern volatile uint32_t __attribute__((weak)) mlvl_blk[3];       /* BLK1: cerna klipu zmerena / zapsana do RAWI / nahrazeno pevnou — popis u deklarace v mlv_lite */
 static void hflat_log(void);
 extern volatile int crop_x5w_skip __attribute__((weak)), crop_x5w_wr __attribute__((weak)), crop_x5w_recn __attribute__((weak));   /* FX467 */   /* crop_rec F1 (jen do KONFIG) */
@@ -385,6 +386,24 @@ static void rl_write(uint32_t t0)
                      (int)mlvl_bits[0], (int)mlvl_bits[1], mlvl_bits[2] < 5u ? an[mlvl_bits[2]] : -1, (int)mlvl_bits[2], (int)mlvl_bits[3], (int)mlvl_bits[4]);
         rl_app(b, n);
         hflat_log();   /* HFLAT1 */
+        if (&mlvl_huf[0] != 0 && &lossless_huf_st[0] != 0)
+        {
+            n = snprintf(b, sizeof(b), "HUF1 klip: paka %d, want %d (jen analog bitdepth) | Prepare %d, kopii do RAM %d, v RAM %d (0 T5, 1 T6), kontrola ROM/RAM selhala %d | RAM[0] %x -> %x\n",
+                         (int)mlvl_huf[0], (int)mlvl_huf[1], (int)lossless_huf_st[0], (int)lossless_huf_st[1], (int)lossless_huf_st[2], (int)lossless_huf_st[3], (int)lossless_huf_st[4], (int)lossless_huf_st[5]);
+            rl_app(b, n);
+            n = snprintf(b, sizeof(b), "HDR1 1. snimek (LE slova): %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x\n",
+                         (int)mlvl_huf[2], (int)mlvl_huf[3], (int)mlvl_huf[4], (int)mlvl_huf[5], (int)mlvl_huf[6], (int)mlvl_huf[7], (int)mlvl_huf[8], (int)mlvl_huf[9], (int)mlvl_huf[10], (int)mlvl_huf[11]);
+            rl_app(b, n);
+            n = snprintf(b, sizeof(b), "HDR1b: %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x\n",
+                         (int)mlvl_huf[12], (int)mlvl_huf[13], (int)mlvl_huf[14], (int)mlvl_huf[15], (int)mlvl_huf[16], (int)mlvl_huf[17], (int)mlvl_huf[18], (int)mlvl_huf[19], (int)mlvl_huf[20], (int)mlvl_huf[21]);
+            rl_app(b, n);
+        }
+        if (&mlvl_snd[0] != 0)
+        {
+            n = snprintf(b, sizeof(b), "SND1 klip: paka pri stavbe %d | meta slotu %d, KiB %d | zvuku vydano z meta %d, z videa %d | vraceno do meta %d\n",
+                         (int)mlvl_snd[0], (int)mlvl_snd[1], (int)mlvl_snd[2], (int)mlvl_snd[3], (int)mlvl_snd[4], (int)mlvl_snd[5]);
+            rl_app(b, n);
+        }
         n = snprintf(b, sizeof(b), "PBLK1 Preview black N %d (podil R %d B %d kroku G, procent): zapisu za REC %d, navratu 0x7800 %d\n", &crop_mood_pblk ? crop_mood_pblk() : -1, &crop_mood_pblrb ? (crop_mood_pblrb() >> 8) & 0xFF : -1, &crop_mood_pblrb ? crop_mood_pblrb() & 0xFF : -1, &crop_pblk_n ? (int)crop_pblk_n : -1, &crop_pblk_rst ? (int)crop_pblk_rst : -1);
         rl_app(b, n);
     }
