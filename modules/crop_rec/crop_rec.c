@@ -4293,7 +4293,7 @@ static MENU_UPDATE_FUNC(cm_fr_update)
         entry->max = 1; entry->choices = cm_prv1; cm_pick2(entry, info, &cm_ui_prv);
         MENU_SET_VALUE("%s", cm_prv1[cm_ui_prv]);
         MENU_SET_ENABLED(1);
-        MENU_SET_HELP("%s", cm_ui_prv ? "Centre: sensor centre 1:1 (focus check), from RAM - TEST." : "Full: whole frame at 1/3 resolution, from RAM - TEST.");
+        MENU_SET_HELP("%s", cm_ui_prv ? "Centre: sensor centre 1:1 (focus check), from RAM." : "Full: whole frame at 1/3 resolution, from RAM.");   /* UK16: bez „TEST“ v UI (feedback_stav_testu_ne_v_ui_popiscich) */
         MENU_SET_WARNING(MENU_WARN_ADVICE, "Outside REC only. While recording: Canon preview (may look broken).");
         return;
     }
