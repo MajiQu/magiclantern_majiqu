@@ -230,6 +230,9 @@ static volatile int pl_gal_selm = 0, pl_del_cnt = 0, pl_del_all = 0; static vola
 /* DEL1 (user 14.11.: „behem odstranovani problikava SELECT, at je tam po celou dobu Deleting, idealne tecky, pripadne kolik z kolika“): mazani bezi = pl_del_n > 0
  * (k-ty z n); galerie misto SELECT / hlasky ukazuje „Deleting k/n“ s animovanymi teckami po celou dobu (driv hlaska pl_msg jen 4 s ⇒ mezi klipy SELECT). */
 static volatile int pl_del_k = 0, pl_del_n = 0;
+/* DLC1 (FX647, user 16.11.: „pri deleting klasicky nas overlay … s vyjimkou abort MENU, styl jako u fatal erroru“): mazani pod krytem xs (cerna + text + tecky,
+ * zamek klaves KL1); jedina vyjimka MENU = dorazit rozmazany klip a skoncit (radek „Press [MENU] to stop deleting“ jako fatal_set_line). Vypinac: konec smycky (pravidlo 1/2). */
+static volatile int pl_del_stop = 0, pl_del_cov = 0;
 static void pl_del_text(char *b, int sz, uint32_t now, int dots)
 {
     static const char *const d[4] = { "   ", ".  ", ".. ", "..." };
@@ -729,6 +732,17 @@ static int xs_bad(void)
     for (int k = 0; k < 8; k++) if (bmp_getpixel(px[k][0], px[k][1]) != COLOR_BLACK) return 1;
     return 0;
 }
+static void del_menu_line(int fnt, int y)   /* DLC1: „Press [MENU] to stop deleting“ — tlacitko jako SET u fatalni hlasky (debug.c fatal_set_line) */
+{
+    const char *a = "Press ", *k = "MENU", *b = " to stop deleting";
+    const int wa = bmp_string_width(fnt, a), wk = bmp_string_width(fnt, k) + 14, wb = bmp_string_width(fnt, b), h = fontspec_height(fnt) + 12;
+    const int x = 360 - (wa + wk + wb) / 2;
+    bmp_printf(fnt, x, y, "%s", a);
+    bmp_draw_rect_chamfer(COLOR_WHITE, x + wa - 1, y - 7, wk + 2, h + 2, 2, 0);
+    bmp_draw_rect_chamfer(COLOR_WHITE, x + wa, y - 6, wk, h, 1, 0);
+    bmp_printf(fnt, x + wa + 7, y, "%s", k);
+    bmp_printf(fnt, x + wa + wk, y, "%s", b);
+}
 static void xs_draw(int full, uint32_t now)
 {
     int f2 = FONT(FONT_MED, cov_fg2(), COLOR_BLACK);   /* PC1: barvy krytu */
@@ -738,6 +752,7 @@ static void xs_draw(int full, uint32_t now)
         if (sb[0] && err) { if (full) BMP_LOCK( bmp_printf(f2, 360 - bmp_string_width(f2, sb) / 2, LD_TXT_Y, "%s", sb); ) }
         else if (sb[0]) BMP_LOCK( ld_text(f2, 360, LD_TXT_Y, sb, now, full != 0); ) }   /* LD2: sedy text uprostred; LD4: + animovane tecky */
     ld_spin(LD_SPIN_X, LD_SPIN_Y, cov_fg2(), cov_iso ? CV_G : COLOR_GRAY(40), now);   /* LD2: ikona nacitani dole uprostred (seda) */
+    if (full && pl_del_cov && !pl_del_stop && pl_del_n > 1) BMP_LOCK( del_menu_line(f2, LD_TXT_Y + 70); )   /* DLC1 */
 }
 static void xs_task(void *unused)
 {
@@ -1744,10 +1759,10 @@ static const struct lv_geo lg_nat = {
  * (pomer, ramovani, faze Bayer). Klip musi byt z TEHOZ rezimu (RAW sirka × vyska z RAWI = zivy RAW); jinak hlaska (prepinani rezimu az P5). */
 /* FX302 R4: radek klipu v BEZICIM RAW = cropPosY + (horni OB ted − horni OB pri zaznamu). crop_rec u 3.3K 16:9 Full zacina zachytavani o N r. horniho OB niz (x5 skip_top 60 − N)
  * ⇒ klip FX301 (y1 60, cy 60) i FX302 (y1 10, cy 10) lezi na tychz radcich senzoru; posun konce (cut dole) y1 nemeni ⇒ beze zmeny. RAWI bez y1 / mimo x5 ⇒ cy. */
-extern volatile int __attribute__((weak)) crop_33k_top_ap;
+extern int __attribute__((weak)) crop_rec_top_n(void);   /* PX0 (FX647): N horniho OB posunu ZIVE sady (3.3K crop_33k_top_ap / X0 crop_x0_top_ap) */
 static int pl_x5_cy(void)
 {
-    const int ap = &crop_33k_top_ap ? crop_33k_top_ap : 0, y1 = (int)pl_inf.ay1;
+    const int ap = &crop_rec_top_n ? crop_rec_top_n() : 0, y1 = (int)pl_inf.ay1;   /* PX0: driv jen crop_33k_top_ap ⇒ X0 klipy „mimo ramecek“ (duvod 3) */
     if (y1 < 2 || y1 > 200) return (int)pl_inf.cy;
     const int c = (int)pl_inf.cy + (60 - ap) - y1;
     return c >= 0 ? c : (int)pl_inf.cy;
@@ -1972,6 +1987,7 @@ static void pl_dec_loop(void)
         if (pl_gal_relaunch_req) { pl_gal_relaunch_req = 0; pl_relaunch = pl_cur_clip; pl_relaunch_gal = 1; xs_start("Loading gallery"); pl_quit = 1;   /* FX281 (user): galerie = jen „Loading“; LD3 */ SP("PX8 GALERIE ⇒ RESTART sezeni (%s)\n", gal_full && !gal_big ? "FX288 do 3x3" : "z 1x3 16:9 do 2.46"); }
         if (pl_del_req >= 0 || pl_del_req == -2) {   /* PL17: smazat klip — zastavit ctecky, zavrit soubory, smazat, znovu seznam; PL73: −2 = vsechny oznacene */
             int c = pl_del_req; pl_del_req = -1;
+            pl_del_stop = 0; pl_del_cov = 1; if (!xs_on) { xs_start(c == -2 ? "Deleting clips" : "Deleting clip"); xs_keep = 1; }   /* DLC1: kryt hned (klavesy KL1) */
             pl_hold = 1; pl_gen++;
             { uint32_t tw = (uint32_t)get_ms_clock(); while ((!rd_idle[0] || !rd_idle[1]) && (uint32_t)get_ms_clock() - tw < 8000u) msleep(10); }
             for (int b = 0; b < PL_NSB; b++) pl_bst[b] = 0;
@@ -1982,18 +1998,20 @@ static void pl_dec_loop(void)
                 pl_del_k = 0; pl_del_n = tot > 0 ? tot : 1;   /* DEL1 */
                 for (;;) {   /* PL74: „vse na karte“ ⇒ po davce znovu seznam a dalsi davka, dokud karta neni prazdna */
                     int dn = 0;
-                    for (int i = 0; i < ser_nmlv; i++) if (pl_del_all || ser_mlv[i].mk) {
+                    for (int i = 0; i < ser_nmlv && !pl_del_stop && !pl_shut && !pl_pwr_ev; i++) if (pl_del_all || ser_mlv[i].mk) {   /* DLC1: MENU / vypinac = konec po tomto klipu */
                         k++; if (k > pl_del_n) pl_del_n = k; pl_del_k = k; SP("MAZU %d/%d\n", k, pl_del_n);   /* DEL1: stav pro galerii (driv hlaska na 4 s) */
+                        if (pl_del_n > 1) snprintf(xs_sub, sizeof(xs_sub), "Deleting %d/%d", k, pl_del_n);   /* DLC1: postup na krytu (tecky kresli ld_text) */
                         int nd = pl_delete_clip(&ser_mlv[i]); nf += nd; if (nd > 0) { ok++; dn++; }
                         if (pl_del_all) SP("%s ", pl_base(ser_mlv[i].path)); else SP("SMAZANO (vyber) %s: souboru %d\n", ser_mlv[i].path, nd);
                         if (first < 0) first = i;   /* kurzor pak na misto prvniho smazaneho */
                     }
-                    if (!pl_del_all || !dn || ++pass >= 64) break;
+                    if (!pl_del_all || !dn || ++pass >= 64 || pl_del_stop || pl_shut || pl_pwr_ev) break;
                     pl_rescan(); if (ser_nmlv < 1) break;
                 }
-                SP("\nSMAZANI VYBERU%s: klipu %d/%d, souboru %d, davek %d, %d ms\n", pl_del_all ? " (VSE NA KARTE)" : "", ok, tot, nf, pass + 1, (int)((uint32_t)get_ms_clock() - t0));
+                SP("\nSMAZANI VYBERU%s: klipu %d/%d, souboru %d, davek %d, %d ms | DLC1 kryt %d, MENU stop %d, vypinac %d\n", pl_del_all ? " (VSE NA KARTE)" : "", ok, tot, nf, pass + 1, (int)((uint32_t)get_ms_clock() - t0),
+                   (int)pl_del_cov, (int)pl_del_stop, (int)(pl_shut || pl_pwr_ev));
                 pl_mk_clear(); pl_gal_selm = 0; pl_del_all = 0;   /* DEL1: vyber zavrit PRED koncem stavu mazani ⇒ SELECT uz neblikne */
-                if (ok >= tot) PL_MSG("Deleted %d clip%s", ok, ok == 1 ? "" : "s"); else PL_MSG("Deleted %d of %d clips", ok, tot);
+                if (ok >= tot) PL_MSG("Deleted %d clip%s", ok, ok == 1 ? "" : "s"); else if (pl_del_stop) PL_MSG("Stopped: deleted %d of %d clips", ok, tot); else PL_MSG("Deleted %d of %d clips", ok, tot);
                 pl_del_n = 0;
                 c = first < 0 ? 0 : first;
             } else if (c < ser_nmlv) {
@@ -2004,6 +2022,7 @@ static void pl_dec_loop(void)
                 if (nd > 0) PL_MSG("Deleted %s", nm); else PL_MSG("Delete failed");
                 pl_del_n = 0;
             }
+            if (pl_del_cov) { pl_del_cov = 0; if (xs_on && !pl_shut && !pl_pwr_ev) { xs_stop(0); xs_unpatch(); bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); cov_stop(); } }   /* DLC1: jako odkryti sezeni (GL86); po vypinaci nic */
             pl_rescan();
             if (ser_nmlv < 1) { pl_quit = 1; continue; }
             if (c >= ser_nmlv) c = ser_nmlv - 1;
@@ -3147,6 +3166,7 @@ static void pl_draw(uint32_t now)
         if (pl_msg_t) bmp_printf(FONT(FONT_MED, COLOR_YELLOW, BG), 20, 420, "%s", pl_pad(pl_msg, 44));
         return;
     }
+    if (pl_del_cov) return;   /* DLC1: za mazani kresli jen kryt (pl_loading) — lista / galerie az po odkryti */
     {   /* PU11 (08.10., user: „popup pri odstraneni hezky cisty s polopruhlednym pozadim“): jednolity pruhledny panel (TB jako lisy),
          * nadpis + podtitul na stred, tlacitka No / Yes (vybrane plne: No bile, Yes cervene; druhe jen obrys). Pri otevreni / zmene
          * volby plne prekresleni, jinak co 300 ms doplnit diry pozadi a texty (bez mazani ⇒ neblika). */
@@ -3417,6 +3437,7 @@ static unsigned int pl_keypress(unsigned int key)
         if (!pl_req && pl_playbtn && key == MODULE_KEY_PLAY && pl_ready()) { pl_gal_start = 0; pl_menu_sel = 0; pl_req_key = 1; pl_req = 1; return 0; }   /* PL16: PLAY v 1x3 LV ⇒ rovnou prehravac nejnovejsiho klipu (galerie jen lupa); jinde Canon */
         return 1; }   /* PL1d: MENU uz nerusi (otevreni menu = kontrola stavu) */
     uint32_t now = (uint32_t)get_ms_clock();
+    if (pl_del_cov && key == MODULE_KEY_MENU) { if (!pl_del_stop) { pl_del_stop = 1; cov_rdw = 1; } return 0; }   /* DLC1: MENU = stop mazani (radek s tlacitkem zmizi pri prekresleni) */
     if (key && !pl_unpress(key) && (xs_on || (!pl_streaming && (int32_t)(now - pl_tq0) < 10000))) { pl_kl_n++; return 0; }   /* KL1 */
     if (pl_del_dlg) {   /* PL17: dialog smazani */
         switch (key) {

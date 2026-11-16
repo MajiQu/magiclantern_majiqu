@@ -462,18 +462,13 @@ volatile uint32_t mlvl_blk[3] = { 0 };
 volatile uint32_t mlvl_bits[5] = { 0 };
 /* SND1 (16.11., memory research_2026_11_16_delka_hdmi_full G §5 krok 2): mlv_snd drzi 2 video sloty × max_frame_size po cely REC (~17,5 MiB C ve 2031 [M]) ⇒ paka
  * mlvl_sndmeta 1: chunky mensi nez slot (dnes nevyuzite) = meta-pool SLOT_META; mlv_rec_get_free_slot bere nejdriv z nej, pak video slot jako dnes; mlv_snd beze zmeny.
- * Paka se cte pri stavbe slotu (zmena ⇒ setup_buffers postavi znovu). HUF1 (tamtez F §7): paka mlvl_huf12 1 = Canon Huffman T6 tab0 misto T5 pri analogovem bitdepth
- * (lossless.c), navrat T5 po REC. Obe vychozi 0 (pravidlo 12); prepina lvtest cast „HUF1 + SND1 ABAB“. */
-volatile int mlvl_sndmeta = 0, mlvl_huf12 = 0;
+ * Paka se cte pri stavbe slotu (zmena ⇒ setup_buffers postavi znovu); vychozi 0 (pravidlo 12); prepina lvtest cast „SND1 ABAB“.
+ * (HUF1 Huffman T6 odstranen FX647: T6 tabulka z ROM ⇒ koder JP57 nevyda nic, Compression error -2, ASSERT + ERR70 [M FX646, DEAD_ENDS].) */
+volatile int mlvl_sndmeta = 0;
 static int sm_act = 0, sm_n = 0, configured_sndmeta = -1;
 #define SM_MIN (1 << 20)
 #define SM_MAX 4
 volatile uint32_t mlvl_snd[6] = { 0 };   /* SND1: [0] paka pri stavbe, [1] meta slotu, [2] KiB meta, [3] vydano z meta (klip), [4] vydano z videa (klip), [5] vraceno do meta (klip) */
-volatile uint32_t mlvl_huf[22] = { 0 };  /* HUF1 klipu: [0] paka, [1] want (jen analog bitdepth), [2..21] prvnich 0x50 B vystupu 1. snimku (hlavicka SOI/DHT/SOF3/SOS) */
-static volatile int huf_hdr_pend = 0;
-extern volatile int lossless_huf_want;
-extern volatile uint32_t lossless_huf_st[6];
-extern int lossless_huf_restore(void);
 #define BLACK14_5D3 2047   /* = raw.c BLACK_LEVEL (EVF_STATE: 60D a novejsi maji pevnou cernou) */
 static void mlvl_tc_note(uint32_t us, int sz)
 {
@@ -3253,12 +3248,6 @@ static void compress_task()
                 res_x, res_y
             );
             mlvl_ttl[2] = (uint32_t)get_us_clock(); mlvl_ttl[3]++; mlvl_ttl[0] = 0;
-            if (huf_hdr_pend && compressed_size > 0)   /* HUF1: hlavicka 1. snimku klipu (DHT 0x42 = T5, 0x44 = T6), necachovany alias */
-            {
-                const volatile uint32_t *h = (const volatile uint32_t *) UNCACHEABLE(GetMemoryAddressOfMemoryChunk(GetFirstChunkFromSuite(outSuite)));
-                for (int k = 0; k < 20; k++) mlvl_huf[2 + k] = h[k];
-                huf_hdr_pend = 0;
-            }
             if (cprio_up && lvfix_ttl_keep()) { mlvl_cpk[2]++; if ((uint32_t)current_task->run_prio == cprio_val) mlvl_cpk[1]++; }   /* FS5: readback ocasu */
             if (!RAW_IS_IDLE && lossless_cbr_t && (int32_t)(lossless_cbr_t - tc0) > 0 && (int32_t)(mlvl_ttl[2] - lossless_cbr_t) >= 0) { const uint32_t d = mlvl_ttl[2] - lossless_cbr_t; mlvl_cpk[3]++; mlvl_cpk[4] += d; if (d > mlvl_cpk[5]) mlvl_cpk[5] = d; if (d > 1000u) mlvl_cpk[6]++; }   /* FS5: konec SW − HW */
             cprio_restore();   /* lvfix FX321: pojistka (chyba pred TTL_Start); FS5: v klipu s nahledem bezny navrat */
@@ -3655,11 +3644,6 @@ void init_mlv_chunk_headers(struct raw_info * raw_info)
     rawi_hdr.raw_info.white_level = (white14 + bpp_scaling/2) / bpp_scaling;
     mlvl_bits[0] = BPP; mlvl_bits[1] = BPP_D; mlvl_bits[2] = (uint32_t)bitdepth;   /* FX348 BIT1 */
     mlvl_bits[3] = rawi_hdr.raw_info.white_level; mlvl_bits[4] = output_format;
-    lossless_huf_want = (mlvl_huf12 && bitdepth) ? 1 : 0;   /* HUF1: plati od 1. TTL_Prepare klipu (lossless.c); 14 b vzdy T5 */
-    lossless_huf_st[0] = lossless_huf_st[1] = 0;
-    mlvl_huf[0] = (uint32_t)mlvl_huf12; mlvl_huf[1] = (uint32_t)lossless_huf_want;
-    for (int k = 2; k < 22; k++) mlvl_huf[k] = 0;
-    huf_hdr_pend = 1;
     mlvl_snd[3] = mlvl_snd[4] = mlvl_snd[5] = 0;   /* SND1 citace klipu */
 
 /* round trip analog gain bits reduction. Only EOSM for now. Setting registry flag. Hopefully not affection output. Connected with raw_lv_settings_still_valid() in raw.c */
@@ -4585,7 +4569,6 @@ cleanup:
         free_buffers();
         mlvl_mem[3]++;   /* lvfix MEM1 */
         restore_bit_depth();
-        lossless_huf_want = 0; lossless_huf_restore();   /* HUF1: zpet Canon T5 (komprese i zapis hotove) */
         give_semaphore(settings_sem);
 
         /* everything saved, we can unlock the buttons */

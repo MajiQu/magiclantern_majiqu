@@ -2664,6 +2664,15 @@ static uint32_t x0_top_6800(uint32_t old_val)   /* z reg_override_zoom_fps (engi
     h1_want = crop_33k_h1 ? n : 0;   /* FX319 H1: VD ~1 r. pred daty jako v nativu */
     return n ? old_val + ((uint32_t)n << 16) : 0u;
 }
+/* PX0 (FX647, user 16.11. „PLAY ve 4K nejde“ [M FX646 P00SUM: klip 4096x1510 @152,2 = ramecek rezimu 4096x1510 @152,2, presto duvod 3]): lvplay klade klip
+ * do bezici sady podle N horniho OB posunu ZIVE sady; X0 ma vlastni crop_x0_top_ap (X0F2), prehravac cetl jen crop_33k_top_ap ⇒ v X0 r. 60 misto 2 / 10.
+ * Tataz podminka jako raw_set_geometry (skip_top 60 − N) ⇒ RAWI y1 zaznamu a tato hodnota jsou koherentni. */
+int crop_rec_top_n(void)
+{
+    if (crop_preset == CROP_PRESET_33K) return crop_33k_top_ap;
+    if (crop_preset == CROP_PRESET_CENTER_Z && crop_czw) return crop_x0_top_ap;
+    return 0;
+}
 extern volatile uint32_t __attribute__((weak)) lvfix_pwr_ev;   /* lvfix: 1. udalost vypinace */
 /* PBLK1 (29.10.2026, memory research_2026_10_29_noc/D_odecet_cerne_nahled.md, HYPOTEZA H2 — <3 nohy): svisle pruhy 10/12 b jsou jen v zivem nahledu a zustavaji pri dimovani (aditivni chyba pred pushem).
  * Odecet cerne po barvach C0F37AE0/AEC/AF8/B04 = 0x7800 ve vsech 5 modovych listech LV [K ROM], modove listy za REC hakem neprochazeji ⇒ primy zapis EngDrvOutLV (vzor BLK12, crop_0815c)

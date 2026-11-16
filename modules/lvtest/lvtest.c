@@ -474,19 +474,19 @@ static const tstep_t t2p_mh[] = { { "1x1 X0 Full: Preview Full (CENTER_Z)", { { 
     T2_MHR("4K 2.71", 2), T2_MHR("4K 2.71", 0), T2_MHR("4K 2.71", 1), T2_MHR("4K 2.71", 2),
     { "1x1 3K 1.60: X0 Full 12 b + rezim + klidne LV 28 s", { { A_BITS, 4 }, { A_MODE, W11(17) }, { A_LVMEAS, 28 } } },
     T2_MHR("3K 1.60", 2), T2_MHR("3K 1.60", 0), T2_MHR("3K 1.60", 1), T2_MHR("3K 1.60", 2), T2_BACK };
-/* HUF1 + SND1 (16.11., memory research_2026_11_16_delka_hdmi_full SYNTEZA §3): 1 promenna na rameno, ABAB po klipech. HUF: 4K Full 3/4 2031 a 3K Full 1545, 12 b
- * (T6 jen pri analog bitdepth), klip do samovolneho zastaveni (strop 60 s) — kB/sn, Σ, delka, radky HUF1/HDR1; SND: 4K Full 3/4 14 b do buffer_full (C pri bf, ne-VIDF bloky,
- * radek SND1). Paka se nastavi, pak 8 s LV (sloty se postavi znovu), pak REC. T2P21.TXT. Paky na konci 0 (lev_restore). Zvuk (Sound recording) ZAP, scena staticka detailni. */
+/* SND1 + PX0 (FX647; HUF1 Huffman T6 odstranen — FX646 [M] T6 klipy rozbite, ERR70): SND = 4K Full 3/4 2031, 14 b, do buffer_full, paka mlvl_sndmeta 0 1 0 1
+ * (memory research_2026_11_16_delka_hdmi_full SYNTEZA §3: C pri bf, ne-VIDF bloky, radek SND1). Paka se nastavi, pak 8 s LV (sloty se postavi znovu), pak REC.
+ * PX0 (user 16.11. „PLAY ve 4K nejde“): po SND prehrat nejnovejsi 4K klip; pak 3K 1.60 X0 Full REC 5 s + prehrat. T2P21.TXT. Paka na konci 0 (lev_restore). */
 #define T2_LVR(NM, K, V, TX) { "1x1 " NM ": " TX " (paka) + LV 8 s", { { A_LEVER, ((K) << 4) | (V) }, { A_LVMEAS, 8 } } }, \
     { "1x1 " NM ": " TX " REC do samovolneho zastaveni (max 60 s) + kontrola + LV po REC 8 s", { { A_RECFULL, 60 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }
 static const tstep_t t2p_hs[] = { { "1x1 X0 Full: Preview Full (CENTER_Z)", { { A_PREV, 0x103 } } },
-    { "1x1 4K 2.71: X0 Full 12 b + rezim + klidne LV 28 s", { { A_BITS, 4 }, { A_MODE, W11(15) }, { A_LVMEAS, 28 } } },
-    T2_LVR("4K 2.71", 1, 0, "Huffman T5"), T2_LVR("4K 2.71", 1, 1, "Huffman T6"), T2_LVR("4K 2.71", 1, 0, "Huffman T5"), T2_LVR("4K 2.71", 1, 1, "Huffman T6"),
-    { "1x1 3K 1.60: X0 Full 12 b + rezim + klidne LV 28 s", { { A_BITS, 4 }, { A_MODE, W11(17) }, { A_LVMEAS, 28 } } },
-    T2_LVR("3K 1.60", 1, 0, "Huffman T5"), T2_LVR("3K 1.60", 1, 1, "Huffman T6"), T2_LVR("3K 1.60", 1, 0, "Huffman T5"), T2_LVR("3K 1.60", 1, 1, "Huffman T6"),
-    { "1x1 4K 2.71: X0 Full 14 b + Huffman T5 + rezim + klidne LV 28 s", { { A_LEVER, 0x10 }, { A_BITS, 0 }, { A_MODE, W11(15) }, { A_LVMEAS, 28 } } },
+    { "1x1 4K 2.71: X0 Full 14 b + rezim + klidne LV 28 s", { { A_BITS, 0 }, { A_MODE, W11(15) }, { A_LVMEAS, 28 } } },
     T2_LVR("4K 2.71", 2, 0, "zvuk ve video slotech"), T2_LVR("4K 2.71", 2, 1, "zvuk v malych chuncich"),
-    T2_LVR("4K 2.71", 2, 0, "zvuk ve video slotech"), T2_LVR("4K 2.71", 2, 1, "zvuk v malych chuncich"), T2_BACK };
+    T2_LVR("4K 2.71", 2, 0, "zvuk ve video slotech"), T2_LVR("4K 2.71", 2, 1, "zvuk v malych chuncich"),
+    { "1x1 4K 2.71: prehrani noveho klipu + LV 8 s (PX0)", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } },
+    { "1x1 3K 1.60: X0 Full 12 b + rezim + klidne LV 28 s", { { A_BITS, 4 }, { A_MODE, W11(17) }, { A_LVMEAS, 28 } } },
+    { "1x1 3K 1.60: REC + kontrola", { { A_REC, 0 }, { A_CHECK, 0 } } },
+    { "1x1 3K 1.60: prehrani noveho klipu + LV 8 s (PX0)", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }, T2_BACK };
 #define T2P_N 22   /* X0F1: + X0 Full; FX633: + 4K 2.71 (T2P16.TXT); RB1: + Budget RB1 (T2P17.TXT); K-D1: + K-D1 ABAB (T2P18.TXT); PMX1: + Matice nahledu (T2P19.TXT); MH1: + More hacks ABC (T2P20.TXT) */
 static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] = {
     { "vse (STABLE)", t2_steps, (int)COUNT(t2_steps) }, { "jen 1x3", t2p_13, (int)COUNT(t2p_13) },
@@ -505,7 +505,7 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "K-D1 ABAB (4K Full 3/4 x4, 3K Full x2)", t2p_kd1, (int)COUNT(t2p_kd1) },   /* K-D1 */
     { "Matice nahledu (vsechny Preview x presety, bity 14-8)", t2p_pmx, (int)COUNT(t2p_pmx) },   /* PMX1 */
     { "More hacks ABC (2/0/1/2: 4K Full 3/4, 3K Full)", t2p_mh, (int)COUNT(t2p_mh) },   /* MH1 */
-    { "HUF1 + SND1 ABAB (4K Full 3/4 + 3K Full 12 b T5/T6, 4K 14 b zvuk)", t2p_hs, (int)COUNT(t2p_hs) } };   /* MH1 */
+    { "SND1 ABAB + PLAY X0 (4K Full 3/4 14 b zvuk, PLAY 4K + 3K)", t2p_hs, (int)COUNT(t2p_hs) } };   /* SND1 + PX0 (FX647) */
 static int t2_chain = 0;   /* XT1: beh „All“ = 1. faze cast T2P_EXT, pak brana t2_steps (T2SUM.TXT) */
 static int t2_part = 0;   /* volba v menu, schvalne bez CONFIG (po zapnuti vzdy cele T2) */
 static int t2_run = 0;    /* FX594: cast T2 bezici / posledniho behu (zachycena v t_start — jmeno logu nezavisi na menu) */
@@ -614,8 +614,8 @@ static const char *const bd_nm[5] = { "14 b", "8 b", "9 b", "10 b", "12 b" };
 static void bits_restore(void) { if (bd_user >= 0 && &crop_mood_bitset) { crop_mood_bitset(bd_user); bd_user = -1; } }
 static int mh_have = 0, mh_user = 0;   /* MH1: More hacks usera pred 1. A_MHACK (vrati se na konci i pri preruseni) */
 static void mh_restore(void) { if (mh_have) { menu_set_value_from_script("RAW video", "More hacks", mh_user); mh_have = 0; } }
-extern volatile int __attribute__((weak)) mlvl_huf12, mlvl_sndmeta;   /* HUF1 / SND1: paky mlv_lite (vychozi 0) */
-static void lev_restore(void) { if (&mlvl_huf12) mlvl_huf12 = 0; if (&mlvl_sndmeta) mlvl_sndmeta = 0; }
+extern volatile int __attribute__((weak)) mlvl_sndmeta;   /* SND1: paka mlv_lite (vychozi 0) */
+static void lev_restore(void) { if (&mlvl_sndmeta) mlvl_sndmeta = 0; }
 /* MH1: tik VD Canonu pro AEWB / lvface (ROM 5D3 1.2.3 [R]): tabulka RegisterVDInterruptCBR FF33FB4C = 0x56734, 5 × { cb, arg }; handle v MEM(0x292B0 + 0x1C) (AEWB)
  * a MEM(0x25F94 + 0x10) (lvface); UnregisterVDInterruptCBR FF33FBE0 nuluje cb ⇒ 1 registrovan, 0 odregistrovan, −1 handle mimo tabulku. Jen cteni RAM. */
 #define VDT_BASE 0x56734u
@@ -995,7 +995,7 @@ static void t0_abort(const char *why, uint32_t now)
     if (T->sd_fix) T->sd_fix();
     if (&crop_t2_restore) crop_t2_restore();   /* T2v16: volby zaznamu usera zpet i bez navratu rezimu */
     bits_restore();   /* T2v17 */
-    mh_restore(); lev_restore();   /* MH1; HUF1/SND1 paky na 0 */
+    mh_restore(); lev_restore();   /* MH1; SND1 paka na 0 */
     tk2_restore();   /* FX643 */
     powersave_permit();   /* APO1: Auto power off zase povolen */
     sd_log("po preruseni"); t0_flush();
@@ -1060,7 +1060,7 @@ static void t0_final(uint32_t now)
     if (T->sd_fix) T->sd_fix();   /* T2f: odemknout ovladac SD, pak teprve „muzes vypnout“ */
     if (&crop_t2_restore) crop_t2_restore();   /* T2v16: navrat rezimu je uz vratil; pojistka */
     bits_restore();   /* T2v17 */
-    mh_restore(); lev_restore();   /* MH1; HUF1/SND1 paky na 0 */
+    mh_restore(); lev_restore();   /* MH1; SND1 paka na 0 */
     tk2_restore();   /* FX643 */
     powersave_permit();   /* APO1: Auto power off zase povolen (Canon odpocet od ted) */
     sd_log("konec testu"); t0_flush();
@@ -1235,11 +1235,11 @@ static void act_run(uint32_t now)
         if (!ok || rb != (int)a->c) step_bad |= F_MODE;
         act_next(now); return;
     }
-    if (a->a == A_LEVER) {   /* HUF1/SND1: paka mlv_lite (c = paka << 4 | hodnota); huf12 plati od dalsiho REC, sndmeta od dalsi stavby slotu (polling 250 ms); na konci testu 0 */
+    if (a->a == A_LEVER) {   /* SND1: paka mlv_lite (c = paka << 4 | hodnota, paka 2 = sndmeta); plati od dalsi stavby slotu (polling 250 ms); na konci testu 0 */
         const int k = (int)a->c >> 4, v = (int)a->c & 15;
-        volatile int *p = (k == 1 && &mlvl_huf12) ? &mlvl_huf12 : (k == 2 && &mlvl_sndmeta) ? &mlvl_sndmeta : 0;
+        volatile int *p = (k == 2 && &mlvl_sndmeta) ? &mlvl_sndmeta : 0;
         if (p) *p = v;
-        t0_log("   paka %s := %d, readback %d%s\n", k == 1 ? "huf12 (Huffman T6)" : k == 2 ? "sndmeta (zvuk v malych chuncich)" : "?", v, p ? *p : -1,
+        t0_log("   paka %s := %d, readback %d%s\n", k == 2 ? "sndmeta (zvuk v malych chuncich)" : "?", v, p ? *p : -1,
                p && *p == v ? "" : " ⇒ NEPRESLO (krok CHYBA)");
         if (!p || *p != v) step_bad |= F_MODE;
         act_next(now); return;
@@ -2453,7 +2453,7 @@ static struct menu_entry lvtest_menu[] = {
         { .name = "Run T2 (STABLE)", .select = t2_run_sel, .update = t0_upd,
           .help = "All: Release extras, then all 18 Crop mood modes + Half preview (LV idle / after REC / menu / playback, REC checked from file). Step shown on top.",
           .help2 = "All: ~60 min, ~60 GB. Start right after power on. Play a video in front of the camera. STABLE verdict on screen and in T2SUM (extras: T2P12)." },
-        { .name = "T2 part", .priv = &t2_part, .max = T2P_N - 1, .choices = CHOICES("All (STABLE)", "1x3 only", "1x1 only", "1x3 -> 3x3 6x", "bits matrix", "variance ABAB (player)", "REC right after REC", "3x3 HFR", "1x1 Half", "1x3 + Half + bits", "1x1 REC stop x24", "REC after player", "Release extras", "Half ping-pong", "Half switch fast", "X0 Full", "4K 2.71", "Budget RB1", "K-D1 ABAB", "Preview matrix", "More hacks ABC", "HUF1+SND1 ABAB"),
+        { .name = "T2 part", .priv = &t2_part, .max = T2P_N - 1, .choices = CHOICES("All (STABLE)", "1x3 only", "1x1 only", "1x3 -> 3x3 6x", "bits matrix", "variance ABAB (player)", "REC right after REC", "3x3 HFR", "1x1 Half", "1x3 + Half + bits", "1x1 REC stop x24", "REC after player", "Release extras", "Half ping-pong", "Half switch fast", "X0 Full", "4K 2.71", "Budget RB1", "K-D1 ABAB", "Preview matrix", "More hacks ABC", "SND1 ABAB + PLAY X0"),
           .help = "Which T2 steps run. Only All counts as the STABLE gate. Resets to All at power on.",
           .help2 = "Release extras ~20 min, ~40 GB: 1st REC after power on until buffer full 2x, preview modes, Centre 4K/UHD/3K 14+12 bit, 1x3 60 s 2x. 1x1 only ~18 min. 1x1 Half ~7 min. Half ping-pong ~40 min, ~20 GB. Half switch fast ~25 min, ~11 GB (debug kit). X0 Full ~22 min: UHD + 4K + 3K 1.60, Preview Full, Full half and Half, REC with live preview. 4K 2.71 ~10 min: 4K only." },
         { .name = "Run T3 (SD quick)", .select = t3_run_sel, .update = t0_upd,
