@@ -604,6 +604,7 @@ static int vd_reg(uint32_t hp) { const uint32_t h = *(volatile uint32_t *)hp; re
 #define VD_AEWB 0x292CCu   /* 0x292B0 + 0x1C */
 #define VD_FACE 0x25FA4u   /* 0x25F94 + 0x10 */
 static int rf_vd[3][2] = { { -2, -2 }, { -2, -2 }, { -2, -2 } }, rf_vdd = 0;   /* MH1: pred REC / za REC (3 s) / po REC; −2 nemereno */
+extern int __attribute__((weak)) lvdbg_tk2_clip(int32_t *o, int n);   /* TK2 (lvdbg): CPU po ulohach za REC posledniho klipu */
 /* XT1: fakta k REC do samovolneho zastaveni — jen cteni pasivnich exportu (mlv_lite, lvfix, crop_rec) a stavu karet z ML core (vlastnosti Canonu, SD se necte) */
 extern int __attribute__((weak)) crop_mood_play(int mode);              /* crop_rec: | 0x800 = dotaz bez zasahu (−1 = rezim / preset T2 prepis neumi) */
 extern volatile uint32_t __attribute__((weak)) mlvl_bst[25];            /* mlv_lite BUF1: [2] klipu od zapnuti, [16] / [17] fronta sn. / KiB pri konci REC */
@@ -1099,6 +1100,10 @@ static void rf_post(uint32_t now)
         rf_vd[2][0] = vd_reg(VD_AEWB); rf_vd[2][1] = vd_reg(VD_FACE);
         t0_log("   REC+ hacks klipu (BUF1 readback): Small %d More %d | tik VD AEWB / lvface (1 reg., 0 odreg., -1 bez handle, -2 nemereno): pred REC %d/%d, za REC (3 s) %d/%d, po REC %d/%d\n",
                h ? (int)((h >> 8) & 0xFFu) : -1, h ? (int)((h >> 16) & 0xFFu) : -1, rf_vd[0][0], rf_vd[0][1], rf_vd[1][0], rf_vd[1][1], rf_vd[2][0], rf_vd[2][1]); }
+    {   int32_t k[14]; const int n = &lvdbg_tk2_clip ? lvdbg_tk2_clip(k, 14) : 0;   /* TK2: W2 = REC od 3 s do konce; us/s, 10000 = 1 proc. CPU */
+        if (n >= 14) t0_log("   REC+ ulohy klipu (TK2 klip %d): busy REC %d (LV klid %d) promile | AeWb %d LVFACE %d LVC_FACE %d CLR_CALC %d Evf %d compress %d zapis %d ML %d us/s | prepnuti %d/s | FaceYuv zmen %d z %d tiku\n",
+                            (int)k[13], (int)k[0], (int)k[1], (int)k[2], (int)k[3], (int)k[4], (int)k[5], (int)k[6], (int)k[7], (int)k[8], (int)k[9], (int)k[10], (int)k[11], (int)k[12]);
+        else t0_log("   REC+ ulohy klipu (TK2): bez dat (%s)\n", &lvdbg_tk2_clip ? "kit TK2 vypnuty nebo bez klipu" : "bez lvdbg"); }
     if (rf_str) {   /* koordinator 12.11.: svisle pruhy 4K 12 b ve tme jen za REC? predikce: 12 b za REC >= 2x 14 b a >= 2x vlastni LV pred REC; hflat_sub za klip 0 v X0 */
         const int bd = &crop_mood_bitget ? crop_mood_bitget() : -1, sub = (&lvfix_hflat_sub && rf_sub0 >= 0) ? lvfix_hflat_sub() - rf_sub0 : -1;
         t0_log("   REC+ pruhy LCD za REC%s: Y %d U %d V %d (LV pred REC Y %d U %d V %d) | lvfix_hflat_sub za klip %d | %s\n", rf_strd ? "" : " NEMERENO (REC skoncil pred bodem mereni)",

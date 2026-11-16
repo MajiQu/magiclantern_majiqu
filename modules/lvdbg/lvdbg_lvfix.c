@@ -2030,11 +2030,14 @@ static void kit_ev(int ev, uint32_t now)   /* hooks.ev: C2 udalosti LVR/R0/O4 (l
     if ((ev & 0xFF) == LVFIX_EV_M0) m0_rec(now);   /* C3b */
     else if ((ev & 0xFF) >= LVFIX_EV_BOOTEND) dbgk_ev(ev, now); else lvr_ev(ev, now);
 }
+void tk2_tick(uint32_t now, int (*fio_ok)(void), const volatile uint32_t *pwr);   /* TK2 (lvdbg_tk2.c): ulohy a CPU za LV i za REC */
+static void kit_tick(uint32_t now) { tk2_tick(now, lvdbg_lvd->fio_ok, &fx_pwr_ev); }   /* &fx_pwr_ev = ukazatel lvfix (makro lvfix_dst_kit.h) */   /* rl_task 10×/s (po vypinaci se nevola) */
 int lvdbg_lvfix_attach(const struct lvfix_diag *d, struct lvfix_diag_hooks *h)
 {
     if (!d || !d->dst || d->dst_hash != LVFIX_DST_HASH || d->dst_n != LVFIX_DST_N) return -1;
     lvdbg_lvd = d->dst;
     h->ev = kit_ev; h->stop = lvr_stop; h->win = lvr_win; h->start = lvr_start;
+    h->tick = kit_tick;   /* TK2 */
     return 0;
 }
 void lvdbg_lvfix_init(void) { if (lvdbg_lvd) lvr_init(); }   /* z hooks.init (cam_dump_init lvfix) */

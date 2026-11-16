@@ -114,6 +114,7 @@ extern volatile int __attribute__((weak)) mlvl_sdw_sim;   /* SDR1 test: mlv_lite
 static int sdsim = 0;
 static MENU_SELECT_FUNC(sdsim_select) { (void)priv; if (!&mlvl_sdw_sim) return; sdsim = (sdsim + (delta < 0 ? 2 : 1)) % 3; mlvl_sdw_sim = sdsim; }
 static MENU_UPDATE_FUNC(sdsim_update) { if (!&mlvl_sdw_sim) { MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "mlv_lite not loaded."); return; } sdsim = mlvl_sdw_sim; }   /* po pouziti zpet OFF */
+extern volatile int tk2_en;   /* TK2 (lvdbg_tk2.c) */
 static struct menu_entry lvdbg_menu[] = {
     {
         .name     = "1x3 debug",
@@ -138,6 +139,13 @@ static struct menu_entry lvdbg_menu[] = {
         .update   = sdsim_update,
         .help     = "Next REC with Card spanning simulates an SD failure (once), then OFF.",
         .help2    = "SD writer = task not created, SD file = .M00 not created. Checks Require SD card.",
+    },
+    {
+        .name     = "Task CPU (TK2)",
+        .priv     = (int *)&tk2_en,
+        .max      = 1,
+        .help     = "Logs CPU time per task in LV and during REC to BOOTFIX (TK2 lines).",
+        .help2    = "Passive. Written after REC only. OFF = hook passes through.",
     },
 };
 
