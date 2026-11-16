@@ -737,97 +737,8 @@ static int rs1_text(char *b, int n)
                     (int)rs1.v2, (int)rs1.hold2, (int)rs1.kill2, (int)rs1.nhto2, (int)r0_nfail);
 }
 static void r0_tc_copy(uint32_t *t) { for (int q = 0; q < 16; q++) t[q] = (&mlvl_tc[0] != 0) ? mlvl_tc[q] : 0u; }
-/* RB1 M3 (15.11.; memory research_2026_11_14_rozpocet_snimku A §5 M3; ROM overeno 15.11.: RAM 0x5B90 DryosDebugMsg, 0x1652C zapis do kruhu, 0x1739C adresa slotu,
- * 0x1736C cas = (ms tik << 16) | (C0242014 & 0xFFFF)): dm = *(0x24A70), dm+0xC povoleno, dm+0x14+3·trida ulozna uroven, +0x15 post, +0x16 oddil; kruh = *(dm+0x10)
- * s podpisem „KUWA“; oddil p < 2: kruh[3+15p] != 0 platny, slot = kruh + kruh[2+15p] + ((citac + kruh[5+15p]) mod kruh[4+15p]) · 0x54, citac = kruh[6+15p];
- * slot = [seq][cas][text 0x4C]. Za REC (LVR_RUN, rl_task ~10×/s) kit kopiruje nove sloty od snimku #12 do DMR_MAX (malloc pri startu zachytu), zapis DMRnn.TXT
- * v r0_log (po STOPPED, fio_ok). Jen cteni RAM Canonu, nic se nemeni (urovne DM, kruh). Kotvy A (snimek, STOP us, get_us_clock, C0242014) ⇒ cas DM na osu R5T. */
-#define DMR_MAX 600u
-#define DMR_ANC 40u
-#define DMR_WB 2200u   /* vypisovy buffer = konec dmr_b (ne .bss) */
-static uint8_t *dmr_b = 0;
-static uint32_t dmr_st = 0, dmr_n = 0, dmr_lost = 0, dmr_file = 0, dmr_an = 0, dmr_trn0 = 0;   /* st: 0 ceka, 1 zachyt bezi, 2 plny, 3 kruh nenalezen / bez pameti */
-static uint32_t dmr_c[2], dmr_ok[2], dmr_par[2][4], dmr_lv[6], dmr_anc[DMR_ANC][4];
-static uint32_t dmr_seq0 = 0;   /* K-D1/RB1b: globalni seq kruhu pri startu zachytu (pohne se vubec?) */
-static uint32_t dmr_ring(void)
-{
-    const uint32_t dm = *(volatile uint32_t *)0x24A70u;
-    if (dm < 0x1000u || dm >= 0x60000000u || (dm & 3u)) return 0;
-    const uint32_t r = *(volatile uint32_t *)(dm + 0x10u);
-    if (r < 0x1000u || r >= 0x60000000u || (r & 3u) || *(volatile uint32_t *)r != 0x4157554Bu) return 0;
-    return r;
-}
-static void dmr_tick(void)   /* LVR_RUN za REC (rl_task): jen cteni RAM + memcpy do bufferu kitu */
-{
-    if (dmr_st >= 2u || !rb_on || dmr_file >= 8u) return;
-    const uint32_t r = dmr_ring(); if (!r) { dmr_st = 3u; return; }
-    if (dmr_st == 0u) {
-        if (r5_trn < 12u) return;
-        if (!dmr_b) { if (GetFreeMemForAllocateMemory() < 1700000) { dmr_st = 3u; return; }   /* jen kdyz ML malloc vybere AllocateMemory (ne shoot_malloc za LV, pravidlo 6) */
-                      dmr_b = (uint8_t *)malloc(DMR_MAX * 0x54u + DMR_WB); if (dmr_b && !mem1_low((uint32_t)dmr_b)) { free(dmr_b); dmr_b = 0; } }   /* nikdy pamet obrazu Canonu */
-        if (!dmr_b) { dmr_st = 3u; return; }
-        const uint32_t dm = *(volatile uint32_t *)0x24A70u; const volatile uint8_t *c = (const volatile uint8_t *)dm;
-        dmr_lv[0] = *(volatile uint32_t *)(dm + 0xCu); dmr_lv[1] = c[0x14 + 3 * 0x15]; dmr_lv[2] = c[0x14 + 3 * 0x16]; dmr_lv[3] = c[0x16 + 3 * 0x15]; dmr_lv[4] = c[0x16 + 3 * 0x16]; dmr_lv[5] = c[0x15 + 3 * 0x16];
-        for (uint32_t p = 0; p < 2u; p++) { const volatile uint32_t *q = (const volatile uint32_t *)(r + 60u * p);
-            dmr_ok[p] = (q[3] && q[4] >= 16u && q[4] <= 65536u && q[2] < 0x1000000u) ? 1u : 0u; dmr_c[p] = q[6];
-            dmr_par[p][0] = q[2]; dmr_par[p][1] = q[4]; dmr_par[p][2] = q[5]; dmr_par[p][3] = q[6]; }
-        dmr_n = 0; dmr_lost = 0; dmr_an = 0; dmr_trn0 = r5_trn; dmr_seq0 = *(volatile uint32_t *)(r + 4u); dmr_st = 1u;
-        return;
-    }
-    if (dmr_an < DMR_ANC) { uint32_t *a = dmr_anc[dmr_an++]; a[0] = r5_trn; a[1] = r0_tstop; a[3] = GET_DIGIC_TIMER(); a[2] = (uint32_t)get_us_clock(); }
-    for (uint32_t p = 0; p < 2u && dmr_st == 1u; p++) {
-        if (!dmr_ok[p]) continue;
-        const volatile uint32_t *q = (const volatile uint32_t *)(r + 60u * p);
-        const uint32_t cnt = q[4], now = q[6], d = now - dmr_c[p];
-        if (cnt != dmr_par[p][1]) { dmr_ok[p] = 0; continue; }
-        if (d + 8u >= cnt) { dmr_lost += d; dmr_c[p] = now; continue; }   /* kruh mezitim pretekl */
-        for (uint32_t k = 0; k < d; k++) {
-            if (dmr_n >= DMR_MAX) { dmr_st = 2u; break; }
-            const uint32_t idx = (dmr_c[p] + q[5]) % cnt;
-            uint8_t *o = dmr_b + dmr_n * 0x54u; memcpy(o, (const void *)(r + q[2] + idx * 0x54u), 0x54u); o[0x53] = (uint8_t)(p + 1u);
-            dmr_n++; dmr_c[p]++;
-        }
-    }
-}
-static void dmr_dump(void)   /* r0_log (po STOPPED, fio_ok): DMRnn.TXT = zachyceny Canon DM kruh klipu */
-{
-    if (!dmr_st) return;
-    if (!(*lvdbg_lvd->fio_ok)()) { if (dmr_b) free(dmr_b); dmr_b = 0; dmr_st = 0; return; }
-    if (dmr_st == 3u || !dmr_b || !dmr_n) {   /* RB1 P10 ❌ (0 slotu bez hlavicky): hlavicka VZDY — stav kruhu ted vs pri startu zachytu */
-        static char hb[420]; const uint32_t r = dmr_ring(), dm = *(volatile uint32_t *)0x24A70u;
-        const volatile uint32_t *q0 = r ? (const volatile uint32_t *)r : 0; const volatile uint8_t *c = (dm >= 0x1000u && dm < 0x60000000u && !(dm & 3u)) ? (const volatile uint8_t *)dm : 0;
-        int m = snprintf(hb, sizeof(hb), "  DMR klip %d sada %d: stav %d slotu %d | kruh %x seq start %d ted %d | oddil 0 ok %d c start %d ted %d | oddil 1 ok %d c start %d ted %d | dm povoleno %x uroven 15 %d 16 %d oddil 15 %d 16 %d\n",
-                         (int)r0_npre, (int)(r0_mode & 0xFFFFu), (int)dmr_st, (int)dmr_n, (unsigned)r, (int)dmr_seq0, q0 ? (int)q0[1] : -1,
-                         (int)dmr_ok[0], (int)dmr_par[0][3], q0 ? (int)q0[6] : -1, (int)dmr_ok[1], (int)dmr_par[1][3], q0 ? (int)q0[15 + 6] : -1,
-                         c ? (unsigned)*(volatile uint32_t *)(dm + 0xCu) : 0xFFFFFFFFu, c ? (int)c[0x14 + 3 * 0x15] : -1, c ? (int)c[0x14 + 3 * 0x16] : -1, c ? (int)c[0x16 + 3 * 0x15] : -1, c ? (int)c[0x16 + 3 * 0x16] : -1);   /* 18 konverzi = 18 argumentu */
-        if (m > (int)sizeof(hb) - 1) m = (int)sizeof(hb) - 1;
-        FILE *g = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (g) { FIO_WriteFile(g, hb, (size_t)m); FIO_CloseFile(g); }
-        if (dmr_b) free(dmr_b); dmr_b = 0; dmr_st = 0; return; }
-    char fn[32]; snprintf(fn, sizeof(fn), "ML/LOGS/DMR%d%d.TXT", (int)(dmr_file / 10u), (int)(dmr_file % 10u)); dmr_file++;
-    FILE *f = FIO_CreateFile(fn);
-    if (f) {
-        char *const w = (char *)(dmr_b + DMR_MAX * 0x54u); const int wn = (int)DMR_WB;
-        int m = snprintf(w, wn, "DMR %s klip %d sada %d: stav %d | dm povoleno %x uroven 15 %d 16 %d oddil 15 %d 16 %d post 16 %d | oddil 0 ok %d off %x n %d base %d c %d | oddil 1 ok %d off %x n %d base %d c %d | slotu %d ztraceno %d od snimku %d\n",
-                         LVFIX_BUILD, (int)r0_npre, (int)(r0_mode & 0xFFFFu), (int)dmr_st, (unsigned)dmr_lv[0], (int)dmr_lv[1], (int)dmr_lv[2], (int)dmr_lv[3], (int)dmr_lv[4], (int)dmr_lv[5],
-                         (int)dmr_ok[0], (unsigned)dmr_par[0][0], (int)dmr_par[0][1], (int)dmr_par[0][2], (int)dmr_par[0][3], (int)dmr_ok[1], (unsigned)dmr_par[1][0], (int)dmr_par[1][1], (int)dmr_par[1][2], (int)dmr_par[1][3],
-                         (int)dmr_n, (int)dmr_lost, (int)dmr_trn0);   /* 23 konverzi = 23 argumentu */
-        if (m > wn - 1) m = wn - 1;
-        for (uint32_t k = 0; k < dmr_an; k++) {   /* kotvy: snimek (r5_trn), posledni STOP us, get_us_clock, C0242014 */
-            if (m > wn - 200) { FIO_WriteFile(f, w, (size_t)m); m = 0; }
-            m += snprintf(w + m, (size_t)(wn - m), "A %d %d %d %d\n", (int)dmr_anc[k][0], (int)dmr_anc[k][1], (int)dmr_anc[k][2], (int)dmr_anc[k][3]);
-        }
-        for (uint32_t k = 0; k < dmr_n; k++) {   /* sloty: seq, oddil+1, cas (ms << 16 | us & 0xFFFF), text */
-            const uint8_t *o = dmr_b + k * 0x54u; char tb[0x4C]; uint32_t L = 0;
-            for (; L < 0x4Bu && o[8u + L]; L++) tb[L] = (o[8u + L] < 32u || o[8u + L] > 126u) ? ' ' : (char)o[8u + L];
-            tb[L] = 0;
-            if (m > wn - 200) { FIO_WriteFile(f, w, (size_t)m); m = 0; }
-            m += snprintf(w + m, (size_t)(wn - m), "S %d %d %x %s\n", (int)((const uint32_t *)o)[0], (int)o[0x53], (unsigned)((const uint32_t *)o)[1], tb);
-        }
-        if (m > 0) FIO_WriteFile(f, w, (size_t)m);
-        FIO_CloseFile(f);
-    }
-    free(dmr_b); dmr_b = 0; dmr_st = 0;
-}
+/* RB1 M3 DMR (zachyt Canon DM kruhu za REC, DMRnn.TXT) odstranen UK16: dead end #53 — Canon za REC do kruhu nic neuklada (seq beze zmeny);
+ * kod zustava v tagu fx643 (diag-archiv-2026-11-16). Malloc ~52 kB pri startu kazdeho klipu s kitem + memcpy 10×/s za REC tim odpada. */
 static void r0_log(uint32_t now)   /* 1 radek po klipu 1x1 (rl_task, mimo REC a po STOPPED, fio_ok) */
 {
     static char b[1024]; uint32_t t[16]; r0_tc_copy(t);   /* FX276: 720 → 900 (+ cerna BMP); FX299: 1024 (+ predano a1c) */
@@ -885,7 +796,7 @@ static void r0_log(uint32_t now)   /* 1 radek po klipu 1x1 (rl_task, mimo REC a 
                          (int)(r0_mode & 0xFFFFu), (int)kb_on, (int)kb_onp, (int)kb_arm, (int)kb_c[0], (int)kb_c[1], (int)kb_c[2], (int)kb_c[3], (int)kb_c[4], (&mlvl_cpk[0] != 0) ? (int)(mlvl_cpk[0] - kb_cpk0) : -1, (int)kb_mmin, (int)kb_mlast, (int)kb_c[5], kb_c[0] ? (int)(kb_c[6] / kb_c[0]) : 0, (int)kb_c[7], (int)kc_c[0], (int)kc_c[1], (int)kc_c[2], (int)kc_c[3], (int)es2_ab_n, (int)cb1_ab, (int)kc_c[4], (int)kc_c[5], (int)r5_ttlstop, (int)kc_c[6], (int)kc_cmax, (int)kc_ch[0], (int)kc_ch[1], (int)kc_ch[2], (int)kc_ch[3], (int)kc_ch[4], (int)kc_ch[5], (int)kc_ch[6], (int)kc_ch[7], (int)kc_ch[8], (int)kc_ch[9], (int)kc_ch[10], (int)kc_ch[11], (int)kc_ch[12], (int)kc_ch[13], (int)g1_hn, (int)g1_hmax, (int)kc_hh[0], (int)kc_hh[1], (int)kc_hh[2], (int)kc_hh[3], (int)kc_hh[4], (int)kc_hh[5], (int)kc_hh[6], (int)kc_hh[7], (int)kc_c[7], kc_c[7] ? (int)(kc_c[8] / kc_c[7]) : 0, (int)kc_c[9]);
         if (m > (int)sizeof(kc1) - 1) m = (int)sizeof(kc1) - 1;
         f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, kc1, (size_t)m); FIO_CloseFile(f); } }
-    if (rb_sg[0] || rb_ehk[12] || rb_nn[0] || dmr_st) {   static char rb1[1500];   /* RB1 (15.11.): recon rozpoctu snimku za klip (popis u rb_sg v lvfix) */
+    if (rb_sg[0] || rb_ehk[12] || rb_nn[0]) {   static char rb1[1500];   /* RB1 (15.11.): recon rozpoctu snimku za klip (popis u rb_sg v lvfix) */
         const volatile uint32_t *g = rb_sg; const uint32_t n0 = g[0] ? g[0] : 1u, nk = g[8] ? g[8] : 1u, nd = g[15] ? g[15] : 1u, nr = (g[0] > g[25]) ? g[0] - g[25] : 1u, nb = g[25] ? g[25] : 1u;
         int m = snprintf(rb1, sizeof(rb1), "  RB1 klip sada %d: seg_on %d zmereno %d W %d | priprava A tc0->po Prepare prum %d max %d, B nase prum %d max %d, C TTL_Start prum %d max %d | priprava (tc0->po Start) s RD n %d prum %d, bez RD n %d prum %d"
                          " | dle startu po STOP (<5 / 5-6,5 / 6,5-7,5 / >7,5 ms) n %d %d %d %d prum %d %d %d %d"
@@ -899,13 +810,12 @@ static void r0_log(uint32_t now)   /* 1 radek po klipu 1x1 (rl_task, mimo REC a 
         { const volatile uint32_t *h = rb_ehk; const uint32_t np = rb_pk[2] ? rb_pk[2] : 1u, ne = rb_e2[0] ? rb_e2[0] : 1u, nn = rb_nn[0] ? rb_nn[0] : 1u;
           m += snprintf(rb1 + m, sizeof(rb1) - m, "  RB1b E = SW konec - ISR ch4 dalsiho (kose <-1, -1..+1,5 po 0,25, >=1,5 ms) %d %d %d %d %d %d %d %d %d %d %d %d neplatne %d max %d us"
                         " | pk START list - st n %d (ROM %d obsah %d) prum %d max %d us | eh e2_hook n %d prum %d max %d us | STOP->START engio prum %d max %d, listu prum %d max %d (n %d)"
-                        " | st dle zapisu pri STOP (zadny / CF / SD / oba) n %d %d %d %d prum %d %d %d %d us | DMR stav %d slotu %d ztraceno %d soubor %d\n",
+                        " | st dle zapisu pri STOP (zadny / CF / SD / oba) n %d %d %d %d prum %d %d %d %d us\n",
                         (int)h[0], (int)h[1], (int)h[2], (int)h[3], (int)h[4], (int)h[5], (int)h[6], (int)h[7], (int)h[8], (int)h[9], (int)h[10], (int)h[11], (int)h[12], (int)rb_emax,
                         (int)rb_pk[2], (int)rb_pk[0], (int)rb_pk[1], (int)(rb_pk[3] * 10u / np), (int)(rb_pk[4] * 10u),
                         (int)rb_e2[0], (int)(rb_e2[1] / ne), (int)rb_e2[2], (int)(rb_nn[1] / nn), (int)rb_nn[2], (int)(rb_nn[3] / nn), (int)rb_nn[4], (int)rb_nn[0],
                         (int)rb_wst[0], (int)rb_wst[2], (int)rb_wst[4], (int)rb_wst[6], rb_wst[0] ? (int)(rb_wst[1] * 10u / rb_wst[0]) : 0, rb_wst[2] ? (int)(rb_wst[3] * 10u / rb_wst[2]) : 0,
-                        rb_wst[4] ? (int)(rb_wst[5] * 10u / rb_wst[4]) : 0, rb_wst[6] ? (int)(rb_wst[7] * 10u / rb_wst[6]) : 0,
-                        (int)dmr_st, (int)dmr_n, (int)dmr_lost, (int)dmr_file); }   /* 14 + 5 + 3 + 5 + 8 + 4 = 39 konverzi = 39 argumentu */
+                        rb_wst[4] ? (int)(rb_wst[5] * 10u / rb_wst[4]) : 0, rb_wst[6] ? (int)(rb_wst[7] * 10u / rb_wst[6]) : 0); }   /* 14 + 5 + 3 + 5 + 8 = 35 konverzi = 35 argumentu (UK16: DMR pryc) */
         if (m > (int)sizeof(rb1) - 1) m = (int)sizeof(rb1) - 1;
         f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, rb1, (size_t)m); FIO_CloseFile(f); } }
     {   static char kd[200];   /* K-D1 (15.11.): predfiltr engio za REC — paka, readback, citace klipu */
@@ -1040,7 +950,6 @@ static void r0_log(uint32_t now)   /* 1 radek po klipu 1x1 (rl_task, mimo REC a 
             f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, d2, (size_t)m); FIO_CloseFile(f); }
         }
     }
-    dmr_dump();   /* RB1 M3: DMRnn.TXT (fio_ok uvnitr) */
 }
 static void r0_log_menu(uint32_t now)   /* R0A: T_c v pohotovosti (mlv_lite meri pomer v ML menu kazde 2 s) — 1 radek po zavreni menu */
 {
@@ -1070,7 +979,6 @@ static void lvr_ev(int ev, uint32_t now)
         /* PL65: sk_fn nastaven uz pri startu modulu (lvfix_init), gating SK_OK() */
         /* MOD60: HP sonda MOD59 vypnuta (rusi casovani) */
         t0 = now; ts = now; rs1_cap(0, now);   /* FX349 RS1 */
-        if (dmr_st == 1u) { dmr_st = 0; dmr_n = 0; }   /* RB1 M3: nedokonceny zachyt minuleho klipu bez r0_log zahodit */
         rl_fps1k = fps_get_current_x1000(); rl_hfr = &crop_mood_hfr ? crop_mood_hfr(0) : -1; rl_cpi = &crop_preset_index ? crop_preset_index : -1;   /* HFR1 (rl_task, ne hak) */
         rl_ab = &crop_mood_hfr ? crop_mood_hfr(2) : 0; rl_h34 = &crop_mood_hfr ? crop_mood_hfr(3) : 0;   /* FPS1: casovace bezicího radku Frame rate (RAM crop_rec) */
         { uint32_t *q = crop_rec_sio_stats(); sio_ok = q ? 1u : 0u; if (q) for (int k = 0; k < 12; k++) sio0[k] = q[k]; }   /* PL72 */
@@ -1081,7 +989,6 @@ static void lvr_ev(int ev, uint32_t now)
         break;
     case LVFIX_EV_LVR_RUN:
         rl_capture();
-        if (rec) dmr_tick();   /* RB1 M3 */
         if (rec && now - t0 >= 1000u) rs1_cap(1, now);   /* FX349 RS1: REC + 1 s (jednou) */
         if (now - ts >= 1000u) { ts = now; rl_sample(now); }
         break;
@@ -1237,7 +1144,7 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
                   x5w_find(2027u) ? 1 : 0, x5w_find(2027u) ? (int)x5w_find(2027u)->h : -1, x5rc_find(2027u, (4096u << 16) | 1510u) ? 1 : 0, x0_r0(2027u), (int)hl_c(2027u),
                   (unsigned)O4L_W4K, (int)O4L_RL4K, (int)A1H_N4K, &crop_x0_top4k ? crop_x0_top4k : -1);
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | FX633 K-C 4K Full 3/4 sada 2031 %d (blok %d r. krok %d, x5rc %d, r0 %d, FACE1 1984x496), 4K Preview Full = 2031 (2025 k uklidu) | K-B FS5 jen pred STOP kb_on %d (TAIL %d REZ %d us, FX634 zaklad tc0) | KC1 celoklipove citace 1 | RB1 recon rozpoctu (kit): R5U + RB1/RB1b + DMR (Canon DM kruh od sn. 12, max 600 slotu, 8 klipu; hlavicka vzdy) | K-D1 predfiltr engio za REC kd1_on %d (2 = ABAB po klipech)",
+    r += snprintf(b + r, n - r, " | FX633 K-C 4K Full 3/4 sada 2031 %d (blok %d r. krok %d, x5rc %d, r0 %d, FACE1 1984x496), 4K Preview Full = 2031 (2025 k uklidu) | K-B FS5 jen pred STOP kb_on %d (TAIL %d REZ %d us, FX634 zaklad tc0) | KC1 celoklipove citace 1 | RB1 recon rozpoctu (kit): R5U + RB1/RB1b (DMR pryc UK16) | K-D1 predfiltr engio za REC kd1_on %d (2 = ABAB po klipech)",
                   x5w_find(2031u) ? 1 : 0, (int)o4p_of(2031u)->h, (int)o4p_of(2031u)->st, x5rc_find(2031u, (4096u << 16) | 1510u) ? 1 : 0, x0_r0(2031u), (int)kb_on, (int)KB_TAIL, (int)KB_REZ, (int)kd1_on);
     r += snprintf(b + r, n - r, " | FX244 3.5K Full REC sada 1803 %d (krok RD %d, blok %d r., lean 38024 %x / %d B, x5rc %d) cteni -%d r. navic (blanking pro slurp)", x5w_find(1803u) ? 1 : 0, (int)o4p_of(1803u)->st, (int)o4p_of(1803u)->h, (unsigned)O4L_W35, (int)O4L_RL35, x5rc_find(1803u, (3520u << 16) | 1472u) ? 1 : 0, &crop_35k_cut ? (int)crop_35k_cut : -1);
     if (r > n - 1) r = n - 1;
