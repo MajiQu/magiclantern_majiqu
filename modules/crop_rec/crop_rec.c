@@ -4125,7 +4125,7 @@ static void cm_pick2(struct menu_entry * e, struct menu_display_info * info, int
 static void cm_vis_sync(void)   /* FX201: Preview jen tam, kde ma vic moznosti (1x1 3.3K / 3K / 2.8K / 2.5K = sada 1635); 3.5K, 2K, 1x3, 3x3 ne */
 {
     struct menu_entry * p = cm_ent("Preview");
-    if (p) p->shidden = cm_ogc() ? cm_ogc() != 1 : !(cm_mode == 3 && (CM_P11.x5w == 1635 || cm_czf(CM_P11.x5w) || CM_P11.x5w == 1641));   /* CZ1: + 3.5K (Centre / Fast / Fast no H) */   /* FX299: + 2K (Full / 1:1) */   /* OG3: 5.8K Full / Centre, 5.7K 1.53 jedina moznost */
+    if (p) p->shidden = cm_ogc() ? cm_ogc() != 1 : !(cm_mode == 1 || cm_mode == 2 || (cm_mode == 3 && (CM_P11.x5w == 1635 || cm_czf(CM_P11.x5w) || CM_P11.x5w == 1641)));   /* UK16: + 1x3 / 3x3 (sedy „Full“ z PRV2 FX628 byl skryty — user 14.11. „at je videt preview Full“) */   /* CZ1: + 3.5K (Centre / Fast / Fast no H) */   /* FX299: + 2K (Full / 1:1) */   /* OG3: 5.8K Full / Centre, 5.7K 1.53 jedina moznost */
 }
 /* OG3: texty menu Crop mood pro 5.8K / 5.7K 1.53 (spolecne hlavni radek, Resolution, Aspect ratio) */
 static int cm_change_pending(void);
