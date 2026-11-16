@@ -3682,7 +3682,8 @@ static const cm_p11_t cm_p11t[] = {   /* FX192: poradi = CHOICES polozky Preset 
     { "2.5K 2.39", 5, "2.39:1", 1072, 1635, 2560, 6, "2560", 3, "exact 2.5K 2.39 framing (Full / Half / Centre)" },
     { "2.5K 2.35", 6, "2.35:1", 1090, 1635, 2560, 6, "2560", 3, "exact 2.5K 2.35 framing (Full / Half / Centre)" },
     { "2K 16:9", 10, "16:9", 1080, 1641, 1920, 4, "1920", 3, "exact 2K framing (Full / 1:1)" },   /* FX299: Full = K5 1643, 1:1 = 1641 (cm_2kp) */
-    /* X0 (29.10., recon — research_2026_10_29_uhd): sirsi / vyssi CENTER_Z (czw_tab), nahled jen Centre (x5w 0), prehravac zatim ne (crop_mood_p11_find bere jen x5w).
+    /* X0 (29.10., recon — research_2026_10_29_uhd): sirsi / vyssi CENTER_Z (czw_tab); nahled Full / Full half / Half / Centre (X0F1–X0F5, x5w = sada Full);
+     * prehravac P5 = X0 Full presetu klipu (FX649 P5X0: cm_p5x0_ok — jen kdyz sadu prijme vystup, tj. LCD).
      * Na konec tabulky (ulozene indexy cm_p11 beze zmeny; seznam Resolution radi cm_lists podle sirky). Vyska = calc_res_y oriznuta na max_res_y (hi − 62). */
     { "4K 2.71", 3, "2.67:1", 1510, 2025, 4096, 10, "4096", 5, "exact 4K framing (Full / Full half / Half / Centre)", 2 },   /* X0F5: Full = sada 2025, Full half 2029, Half 2027 (lvfix, k4/ROWS_4K.md) */   /* stav: na kamere neovereno (drive „- TEST“ v UI; user 07.11. stav testu jen v komentari) */   /* 4096×1510 (2.67 ⇒ 1537 > max 1510) */
     { "UHD 2.50", 4, "2.50:1", 1536, 1905, 3840, 10, "4096", 5, "exact UHD framing (Full / Full half / Half / Centre)", 1 },   /* X0F1: Full = sada 1905 (lvfix), Centre = nativni x5 stred */   /* U1 (12.11.): driv UHD 2.39 3840×1604 (−3, mezera 3,72 ms) ⇒ cteni 0x63E; index radku beze zmeny ⇒ ulozeny config ukaze UHD 2.50 */  /* stav: na kamere neovereno */  /* 3840×1604 (4096 ⇒ max_res_x 3840; 2.39 ⇒ 1606 > max 1604) */
@@ -5132,26 +5133,34 @@ static void cm_x5req(int pi, int fr, int p35, int *w, int *rec)
     *w = pw;
     *rec = (pw && p->x5w && !(p->w == 3264 && p->h == 1836 && pw != 1643 && pw != 1649 && pw != 1637)) ? ((p->w << 16) | p->h) : 0;   /* HALF5: shodne s cm_sync (jinak po prehravaci zbytecny restart) */
 }
+/* P5X0 (FX649, user 16.11. „prehravani ze vsech 4K sad, pri pusteni prepnout na Full, to mame u vsech ostatnich“): prehravac smi X0 preset (czw) prepnout jen
+ * do sady X0 Full (cm_sync pov: UHD 1905, 3K 1545, 4K Full ¾ 2031), kterou prijme vystup — tataz podminka jako cm_sync (LCD; externi vystup jen sada v lvfix x5h_tab,
+ * X0 tam neni ⇒ na HDMI beze zmeny: Centre, hlaska „no 1x1 playback yet“). PLAY X0 v 2031 / 1545 [M FX647 PLWAIT START 1x1 (a1)], v 1905 neovereno. */
+static int cm_p5x0_ok(int pi)
+{
+    int w, rec; cm_x5req(pi, 3, 3, &w, &rec);   /* Preview Full = prepis prehravace (cm_sync pov: fr 3, p35 3) */
+    return w && (!(&lvfix_ext && lvfix_ext) || (&lvfix_x5h_ok && lvfix_x5h_ok((uint32_t)w, (uint32_t)rec)));
+}
 /* P5 exporty (lvplay, weak): preset podle rozmeru zaznamu (+ rodina RAW: 3.5K CENTER_Z = RAW 3744, ostatni 33K = 3424), bezici 1x1 rezim s nahledem
  * Full (O4/K5 sada, 2K 1641) jako index presetu, efektivni 1x1, jmeno presetu. */
-static int cm_p11_find(int w, int h, int rw, int x0)   /* x0 1 = i X0 (czw): rozmery 4096x1510 / 3840x1536 / 3072x1920 jsou v tabulce jedinecne */
+static int cm_p11_find(int w, int h, int rw, int x0)   /* X0 (czw): rozmery 4096x1510 / 3840x1536 / 3072x1920 jsou v tabulce jedinecne; x0 1 = galerie (jmeno vzdy), 0 = prehravac P5 (X0 jen cm_p5x0_ok) */
 {
     for (int i = 0; i < CM_P11_N; i++) {
         const cm_p11_t *p = &cm_p11t[i];
         if (p->w != w || p->h != h || !p->x5w) continue;
-        if (p->czw) { if (x0) return i; continue; }   /* X0F1: X0 Full v prehravaci (P5) zatim ne; galerie ano (FX648) */
+        if (p->czw) { if (x0 || cm_p5x0_ok(i)) return i; continue; }   /* FX648: galerie vzdy; P5X0 (FX649): prehravac jen kdyz vystup prijme sadu X0 Full (LCD) */
         if (rw > 0 && ((p->cp == 5) != (rw >= 3600))) continue;
         return i;
     }
     return -1;
 }
-int crop_mood_p11_find(int w, int h, int rw) { return cm_p11_find(w, h, rw, 0); }   /* prehravac P5 */
+int crop_mood_p11_find(int w, int h, int rw) { return cm_p11_find(w, h, rw, 0); }   /* prehravac P5 (P5X0: + X0 na LCD) */
 int crop_mood_p11_gal(int w, int h, int rw) { return cm_p11_find(w, h, rw, 1); }   /* FX648: galerie lvplay — jmeno presetu i u X0 klipu (driv „3x3“) */
 int crop_mood_p11_now(void)
 {
     if (!is_5D3 || !CM_11 || !lv || RECORDING || gui_menu_shown() || cm_change_pending()) return -1;
     const int w = crop_x5_w;
-    return (w == 1643 || w == 1803 || w == 1641 || w == 1639 || w == 1799) ? cm_p11e() : -1;   /* Full / Full (old) / 2K = PLAY1 v a1 */
+    return (w == 1643 || w == 1803 || w == 1641 || w == 1639 || w == 1799 || w == 1905 || w == 1545 || w == 2031) ? cm_p11e() : -1;   /* Full / Full (old) / 2K = PLAY1 v a1; P5X0: + X0 Full (cm_x5req fr 3 / p35 3) */
 }
 int crop_mood_is11(void) { return CM_11 ? 1 : 0; }
 int crop_mood_prev(void) { return (cm_fr & 0xFF) | ((cm_35p & 0xFF) << 8); }   /* APO1: Preview usera (3 = Full) pro lvtest T2 — 3.3K/3K/2.8K/2.5K (cm_fr) a 3.5K (cm_35p) */
@@ -5170,7 +5179,7 @@ int crop_mood_play(int mode)   /* PX2: | 0x100 = bez prekryvu (kresli volajici) 
 {
     int quiet = (mode & 0x100) != 0, prep = (mode & 0x200) != 0, query = (mode & 0x800) != 0, cfg = (mode & 0x1000) != 0, p169 = (mode & 0x2000) != 0, p11 = (mode >> 16) & 0xFF; mode &= 0xFF;   /* C169: 0x2000 = 3x3 s orezem 16:9 */   /* T2v9: 0x1000 = jako vyber v menu */
     if (!is_5D3 || mode < 0 || mode > 4) return -1;   /* CM53: 3 = 1x3 16:9; P5: 4 = 1x1 preset p11 (bity 16..23) */
-    if (mode == 4 && ((unsigned)p11 >= (unsigned)CM_P11_N || ((!cm_p11t[p11].x5w || cm_p11t[p11].czw) && !cfg))) return -1;   /* XT2: X0 (x5w 0, nahled jen Centre) jen jako vyber v menu (T2 0x1000), prehravac ne */
+    if (mode == 4 && ((unsigned)p11 >= (unsigned)CM_P11_N || (!cfg && (!cm_p11t[p11].x5w || (cm_p11t[p11].czw && !cm_p5x0_ok(p11)))))) return -1;   /* XT2: T2 (0x1000) jako vyber v menu; P5X0 (FX649): prehravac i X0 — jen sada X0 Full, kterou prijme vystup */
     if (query) {   /* PX5: zmeni navrat k puvodnimu rezimu bezici LV? (bez zasahu do globalu — lvfix je cte 20×/s) */
         if (!cm_play_ovr || !lv || RECORDING || !is_movie_mode()) return 0;
         const int op = (unsigned)cm_p11 < (unsigned)CM_P11_N ? cm_p11 : 0;   /* P5: PUVODNI preset (CM_P11 = prepis) */
