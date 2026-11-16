@@ -2560,6 +2560,11 @@ void hack_liveview_more()
         cam_5d3_123 ? 0xff16e318 :
         0;
 
+        /* MH1 (16.11.2026, ROM 5D3 1.2.3 [R], beze zmeny proti upstreamu / asintes_orig): obe funkce jsou handlery Canonu volane bez argumentu.
+         * lvfaceEnd (r2 nahodne → FF17B4F0(4, r2)) vrati MEM(0x25F94) = stavovy objekt lvface; ten dostane aewbSuspend jako ctx (spravne by byl
+         * MEM(0x24354), ctx+0xC = automat AEWB) ⇒ AF_CTRL_Stop / AEWB_CTRL_Suspend odmitnou „Invalid Handle“ a ucinna cast je nejspis jen
+         * UnregisterVDInterruptCBR AEWB (tik AE/WB za REC pryc) — hypoteza, neovereno merenim. AE/WB za REC zamyka uz Small hacks (eventproc aewb_enableaewb 0; lv_ae/lv_wb 5D3 nema).
+         * Obnova: Pause/ResumeLiveView na konci kazdeho REC = restart LV, Canon pri startu LV sam vola aewbInit/aewbStart* + lvfaceStart. */
         WillSuspendAeWbTask = 1; // we are going to suspend AeWb task (check code around shutter_blanking_idle in crop_rec.c)
         msleep(20);
         
@@ -4310,14 +4315,9 @@ abort:
 
 abort_and_check_early_stop:
 
-            if (!RECORDING_H264 && thread == 0)
-            {
-                /* faster writing speed that way */
-                /* seems to help 100D from going black screen */
-                PauseLiveView();
-                if (cam_100d) ResumeLiveView();
-            }
-            
+            /* C1 (16.11.2026, memory research_2026_11_15_optimalizace/C_STABILITA.md §1): bez casne PauseLiveView (upstream „faster writing“ / 100D).
+             * Pauza za RECORDING urizla cteni snimku po buffer_full (lvfix: neuplny 1 + nahled vynechal 1 v 18/18 bf klipu [M], do MLV se nedostane)
+             * a LCD stal 0,6–0,8 s. LV pauzne spolecna cesta nize az po NOT_RECORDING — stejne jako stop klavesou. */
             if (last_block_size > 3)
             {
                 bmp_printf( FONT_MED, 30, 90,
