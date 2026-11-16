@@ -218,7 +218,7 @@ static CONFIG_INT("raw.framed-preview-statistics", framed_preview_statistics, FR
 static CONFIG_INT("raw.warm.up", warm_up, 0);
 static CONFIG_INT("raw.use.srm.memory", use_srm_memory, 1);
 static CONFIG_INT("raw.small.hacks", small_hacks, 1);
-static CONFIG_INT("raw.more.hacks", more_hacks, 1);
+static CONFIG_INT("raw.more.hacks", more_hacks, 2);   /* MH2 (user 16.11.: More hacks z vychozi ZAP) — lvface + aewb za REC pryc = zapis +11…+14 MiB/s [M]; ulozena jina hodnota v cfg ma prednost */
 static CONFIG_INT("raw.one.more.hack", one_more_hack, 0);
 
 static CONFIG_INT("raw.h264.proxy", h264_proxy_menu, 0);
