@@ -22,12 +22,12 @@ extern int is_taskid_valid(int hidden, int task_id, void *task_attr);
 extern volatile uint32_t __attribute__((weak)) mlvl_wr[8];     /* mlv_lite FX304: [0] KiB, [1] ms ve FIO CF; [4] / [5] SD */
 extern volatile uint32_t __attribute__((weak)) mlvl_bst[25];   /* mlv_lite BUF1: [1] 1 | small_hacks << 8 | more_hacks << 16 (readback pri stavbe bufferu REC) */
 
-volatile int tk2_en = 1;   /* polozka menu „Task CPU (TK2)“ — vychozi ZAP v debug kitu (pasivni sber), bez CONFIG */
+volatile int tk2_en = 0;   /* polozka menu „Task CPU (TK2)“ — vychozi VYP (FX643: ladici hak jen kdyz se meri; lvtest ho zapne na dobu T2), bez CONFIG */
 
 #define TK2_N 128u
 #define TK2_TIMER (*(volatile uint32_t *)0xC0242014u)
 static void (*tk2_prev)() = 0;
-static volatile uint32_t tk2_inst = 0, tk2_on = 0, tk2_t = 0, tk2_id = TK2_N - 1u, tk2_sw = 0, tk2_acc[TK2_N];
+static volatile uint32_t tk2_inst = 0, tk2_on = 0, tk2_t = 0, tk2_id = TK2_N - 1u, tk2_sw = 0, tk2_acc[TK2_N], tk2_wk[TK2_N];   /* tk2_wk = probuzeni (prepnuti NA ulohu) */
 static const volatile uint32_t *tk2_pwr = 0;
 
 static void tk2_disp(void *a, void *b, void *c)   /* dispecer DryOS (IRQ vypnute): jen registry + 1 cteni casovace */
@@ -36,13 +36,14 @@ static void tk2_disp(void *a, void *b, void *c)   /* dispecer DryOS (IRQ vypnute
     if (!tk2_on || *tk2_pwr) return;   /* po 1. udalosti vypinace jen pruchod (pravidlo 1) */
     const uint32_t t = TK2_TIMER;
     tk2_acc[tk2_id] += (t - tk2_t) & 0xFFFFFu; tk2_t = t;
-    const struct task *n = a ? (const struct task *)a : current_task;
-    tk2_id = n ? (n->taskId & (TK2_N - 1u)) : (TK2_N - 1u); tk2_sw++;
+    const struct task *n = current_task;   /* FX643: 5D3 = stary DryOS ⇒ 1. arg haku je context**, dalsi uloha v HIJACK_TASK_ADDR = current_task (boot-hack.c:225, FX54 ts_hook) */
+    tk2_id = n ? (n->taskId & (TK2_N - 1u)) : (TK2_N - 1u); tk2_sw++; tk2_wk[tk2_id]++;
+    (void)a;
 }
 
-typedef struct { uint32_t sum[TK2_N]; uint32_t us, sw, sec, fy_chg, fy_n; } tk2_win_t;
+typedef struct { uint32_t sum[TK2_N], wk[TK2_N]; uint32_t us, sw, sec, fy_chg, fy_n; } tk2_win_t;
 static tk2_win_t tk2_w[4];
-static uint32_t tk2_last[TK2_N], tk2_max[TK2_N], tk2_lastsw = 0, tk2_lastus = 0, tk2_loc[TK2_N];
+static uint32_t tk2_last[TK2_N], tk2_max[TK2_N], tk2_lastsw = 0, tk2_lastus = 0, tk2_loc[TK2_N], tk2_lwk[TK2_N];
 #define TK2_SNW 37
 static uint32_t tk2_sn[3][TK2_SNW]; static int tk2_snh[3];   /* 0 LV (W0), 1 REC +3 s, 2 po REC (W3 +3 s) */
 static uint32_t tk2_ts = 0, tk2_clip = 0, tk2_rec = 0, tk2_rt0 = 0, tk2_rt1 = 0, tk2_pend = 0, tk2_lvt = 0, tk2_w0done = 0, tk2_w0t = 0, tk2_lost = 0, tk2_fy = 0, tk2_hdr = 0;
@@ -68,7 +69,7 @@ static void tk2_snap(int k)
 }
 static uint32_t tk2_fysum(void) { uint32_t s = 0; for (uint32_t k = 0; k < 4u; k++) for (uint32_t j = 0; j < 4u; j++) s += MEM(0x544C4000u + k * 0x8000u + 4u * j); return s; }
 static void tk2_wreset(tk2_win_t *w) { memset(w, 0, sizeof(*w)); }
-static void tk2_add(tk2_win_t *w, uint32_t us, uint32_t sw) { for (uint32_t i = 0; i < TK2_N; i++) w->sum[i] += tk2_loc[i]; w->us += us; w->sw += sw; w->sec++; }
+static void tk2_add(tk2_win_t *w, uint32_t us, uint32_t sw) { for (uint32_t i = 0; i < TK2_N; i++) { w->sum[i] += tk2_loc[i]; w->wk[i] += tk2_lwk[i]; } w->us += us; w->sw += sw; w->sec++; }
 static uint32_t tk2_ps(uint32_t v, uint32_t us)   /* us za s = v / (us / 1e6) bez 64 b deleni */
 {
     const uint32_t k = us / 1000u; if (!k) return 0;
@@ -93,7 +94,7 @@ static void tk2_cls(const tk2_win_t *w, uint32_t *o)   /* o[0] idle, [1] PowerMg
     for (int k = 0; k < 5; k++) o[k] = tk2_ps(a[k], w->us);
 }
 static void tk2_line(FILE *f, int m) { if (m > (int)sizeof(tk2_b) - 1) m = (int)sizeof(tk2_b) - 1; if (m > 0) FIO_WriteFile(f, tk2_b, (size_t)m); }
-static void tk2_top(FILE *f, const char *tag, uint32_t clip, const uint32_t *v, uint32_t us, int rows)   /* nejvetsi ulohy (us za s), 8 na radek */
+static void tk2_top(FILE *f, const char *tag, uint32_t clip, const uint32_t *v, const uint32_t *wk, uint32_t us, int rows)   /* nejvetsi ulohy (us za s [/ probuzeni za s]), 8 na radek */
 {
     uint8_t used[TK2_N]; memset(used, 0, sizeof(used));
     for (int r = 0; r < rows; r++) {
@@ -102,7 +103,8 @@ static void tk2_top(FILE *f, const char *tag, uint32_t clip, const uint32_t *v, 
             uint32_t bi = 0, bv = 0; for (uint32_t i = 0; i < TK2_N; i++) if (!used[i] && v[i] > bv) { bv = v[i]; bi = i; }
             if (!bv) break;
             used[bi] = 1;
-            m += snprintf(tk2_b + m, sizeof(tk2_b) - m, " %d=%s:%d", (int)bi, bi ? get_task_name_from_id((int)bi) : "?", (int)tk2_ps(bv, us));
+            if (wk) m += snprintf(tk2_b + m, sizeof(tk2_b) - m, " %d=%s:%d/%d", (int)bi, bi ? get_task_name_from_id((int)bi) : "?", (int)tk2_ps(bv, us), (int)tk2_ps(wk[bi] * 1000u, us) / 1000);
+            else m += snprintf(tk2_b + m, sizeof(tk2_b) - m, " %d=%s:%d", (int)bi, bi ? get_task_name_from_id((int)bi) : "?", (int)tk2_ps(bv, us));
             if (m > (int)sizeof(tk2_b) - 48) break; }
         m += snprintf(tk2_b + m, sizeof(tk2_b) - m, "\n"); tk2_line(f, m); }
 }
@@ -116,7 +118,7 @@ static void tk2_wline(FILE *f, int k, uint32_t now)
                      k, (int)tk2_clip, (int)now, (int)ms, (int)w->sec, (int)w->sw, (int)(w->sec ? w->sw / w->sec : 0), (int)((1000000u - idl) / 1000u), (int)c[0], (int)c[1], (int)c[2], (int)c[3], (int)c[4],
                      h ? (int)((h >> 8) & 0xFFu) : -1, h ? (int)((h >> 16) & 0xFFu) : -1);
     tk2_line(f, m);
-    if (w->sec) { char tg[4] = { 'T', (char)('0' + k), 0, 0 }; tk2_top(f, tg, tk2_clip, w->sum, w->us, k == 1 ? 1 : 2); }
+    if (w->sec) { char tg[4] = { 'T', (char)('0' + k), 0, 0 }; tk2_top(f, tg, tk2_clip, w->sum, w->wk, w->us, k == 1 ? 1 : 2); }
 }
 static void tk2_vdline(FILE *f, int k)
 {
@@ -133,7 +135,7 @@ static void tk2_vdline(FILE *f, int k)
 }
 static void tk2_hdr_write(FILE *f)
 {
-    int m = snprintf(tk2_b, sizeof(tk2_b), "TK2 %s | kit uloh+CPU: hak dispecera %d (pred %x, nas %x) | task_max %d | ISR cas = prerusena uloha (5D3 bez ISR haku) | tskmon jadra za RAW REC nemeri | us/s: 10000 = 1 proc. CPU\n",
+    int m = snprintf(tk2_b, sizeof(tk2_b), "TK2 %s | kit uloh+CPU: hak dispecera %d (pred %x, nas %x) | task_max %d | ISR cas = prerusena uloha (5D3 bez ISR haku) | tskmon jadra za RAW REC nemeri | T radky id=jmeno:us/s/probuzeni/s, 10000 us/s = 1 proc. CPU\n",
                      LVDBG_BUILD, (int)tk2_inst, (int)(uintptr_t)tk2_prev, (int)(uintptr_t)&tk2_disp, (int)task_max);
     tk2_line(f, m);
     for (int id = 1; id <= (int)task_max && id < (int)TK2_N; id++) {   /* seznam uloh jako Debug → Show tasks (prio, stav, cekani, zasobnik) */
@@ -157,9 +159,9 @@ static void tk2_write_clip(uint32_t now, int (*fio_ok)(void))
     if (!tk2_hdr) { tk2_hdr_write(f); tk2_hdr = 1; }
     for (int k = 1; k <= 3; k++) tk2_wline(f, k, now);
     {   int m = snprintf(tk2_b, sizeof(tk2_b), "TK2 P klip %d: posledni cela s REC, prepnuti %d | nejvetsi ulohy (us v te s):\n", (int)tk2_clip, (int)tk2_lastsw); tk2_line(f, m);
-        tk2_top(f, "P", tk2_clip, tk2_last, tk2_lastus ? tk2_lastus : 1u, 1);
+        tk2_top(f, "P", tk2_clip, tk2_last, 0, tk2_lastus ? tk2_lastus : 1u, 1);
         m = snprintf(tk2_b, sizeof(tk2_b), "TK2 M klip %d: max za s (W2, %d s) nejvetsi:\n", (int)tk2_clip, (int)tk2_w[2].sec); tk2_line(f, m);
-        tk2_top(f, "M", tk2_clip, tk2_max, 1000000u, 1); }
+        tk2_top(f, "M", tk2_clip, tk2_max, 0, 1000000u, 1); }
     tk2_vdline(f, 1); tk2_vdline(f, 2);
     {   const uint32_t rms = tk2_rt1 - tk2_rt0, ck = &mlvl_wr[0] ? mlvl_wr[0] : 0u, cm = &mlvl_wr[0] ? mlvl_wr[1] : 0u, sk = &mlvl_wr[0] ? mlvl_wr[4] : 0u, sm = &mlvl_wr[0] ? mlvl_wr[5] : 0u;
         int m = snprintf(tk2_b, sizeof(tk2_b), "TK2 F klip %d: FaceYuv 544C4000 zmen / tiku: W1 %d/%d W2 %d/%d W3 %d/%d\n", (int)tk2_clip,
@@ -173,13 +175,15 @@ static void tk2_write_clip(uint32_t now, int (*fio_ok)(void))
 void tk2_tick(uint32_t now, int (*fio_ok)(void), const volatile uint32_t *pwr)
 {
     if (!pwr || *pwr) return;
+    if (!tk2_en) {   /* FX643: vypnuto ⇒ hak odpojit (jen kdyz jsme posledni v retezu; jinak zustane pruchod tk2_on 0) */
+        tk2_on = 0;
+        if (tk2_inst) { const int o = cli(); if (task_dispatch_hook == (void (*)())tk2_disp) { task_dispatch_hook = tk2_prev; tk2_inst = 0; } sei(o); }
+        return; }
     if (!tk2_inst) {
-        if (!tk2_en) return;
         tk2_pwr = pwr;
         const int o = cli(); tk2_prev = task_dispatch_hook; if (tk2_prev != (void (*)())tk2_disp) task_dispatch_hook = (void (*)())tk2_disp; tk2_t = TK2_TIMER; sei(o);
         tk2_inst = 1; tk2_ts = now; }
-    tk2_on = tk2_en ? 1u : 0u;
-    if (!tk2_on) return;
+    tk2_on = 1u;
     const int st = RECORDING ? 2 : (LV_NON_PAUSED && !gui_menu_shown()) ? 1 : 0;
     {   const uint32_t s = tk2_fysum(); const int w = st == 2 ? (now - tk2_rt0 <= 3000u ? 1 : 2) : -1;   /* FaceYuv 10×/s */
         tk2_win_t *fw = w >= 0 ? &tk2_w[w] : (st == 1 && !tk2_w0done && !tk2_clip && tk2_w0t && now - tk2_w0t >= 5000u) ? &tk2_w[0] : (st == 1 && tk2_pend && tk2_lvt && now - tk2_lvt >= 1500u) ? &tk2_w[3] : 0;
@@ -195,7 +199,7 @@ void tk2_tick(uint32_t now, int (*fio_ok)(void), const volatile uint32_t *pwr)
     if (now - tk2_ts < 1000u) return;
     tk2_ts = now;
     uint32_t sw, us = 0;
-    {   const int o = cli(); for (uint32_t i = 0; i < TK2_N; i++) { tk2_loc[i] = tk2_acc[i]; tk2_acc[i] = 0; } sw = tk2_sw; tk2_sw = 0; sei(o); }
+    {   const int o = cli(); for (uint32_t i = 0; i < TK2_N; i++) { tk2_loc[i] = tk2_acc[i]; tk2_acc[i] = 0; tk2_lwk[i] = tk2_wk[i]; tk2_wk[i] = 0; } sw = tk2_sw; tk2_sw = 0; sei(o); }
     for (uint32_t i = 0; i < TK2_N; i++) us += tk2_loc[i];
     const int same = st == tk2_prevst; tk2_prevst = st;
     if (st == 2) {
@@ -219,19 +223,23 @@ void tk2_tick(uint32_t now, int (*fio_ok)(void), const volatile uint32_t *pwr)
     }
 }
 
-/* lvtest (weak): souhrn posledniho klipu po REC — [0] busy W2 promile, [1] busy W0, [2..9] us/s W2: AeWb, LVFACE, LVC_FACE, CLR_CALC, Evf, compress_task,
- * raw_rec_task (soucet), Σ ML; [10] prepnuti/s W2, [11] FaceYuv zmen W2, [12] tiku W2, [13] klip; vraci pocet vyplnenych (0 = kit vypnuty / bez dat) */
+/* lvtest (weak): souhrn posledniho klipu po REC — [0] busy W2 promile, [1] busy W0, [2..10] us/s W2: AeWb, LVFACE, LVC_FACE, CLR_CALC, Evf, compress_task,
+ * raw_rec_task (soucet), lvfix_x5cp, CtrlSrv; [11] Σ ML; [12] prepnuti/s W2, [13] FaceYuv zmen W2, [14] tiku W2, [15] klip; vraci pocet vyplnenych (0 = kit vypnuty / bez dat) */
+#define TK2_NM 9
 int lvdbg_tk2_clip(int32_t *o, int n)
 {
-    if (!o || n < 14 || !tk2_inst || !tk2_clip) return 0;
-    static const char *const nm[7] = { "AeWb", "LVFACE", "LVC_FACE", "CLR_CALC", "Evf", "compress_task", "raw_rec_task" };
-    const tk2_win_t *w = &tk2_w[2]; uint32_t v[7] = { 0, 0, 0, 0, 0, 0, 0 }, c[5], c0[5];
+    if (!o || n < 16 || !tk2_clip) return 0;
+    static const char *const nm[TK2_NM] = { "AeWb", "LVFACE", "LVC_FACE", "CLR_CALC", "Evf", "compress_task", "raw_rec_task", "lvfix_x5cp", "CtrlSrv" };
+    const tk2_win_t *w = &tk2_w[2]; uint32_t v[TK2_NM], c[5], c0[5];
+    for (int k = 0; k < TK2_NM; k++) v[k] = 0;
     for (uint32_t i = 1; i < TK2_N; i++) { if (!w->sum[i]) continue; const char *t = get_task_name_from_id((int)i);
-        for (int k = 0; k < 7; k++) if (t && !strcmp(t, nm[k])) v[k] += w->sum[i]; }
+        for (int k = 0; k < TK2_NM; k++) if (t && !strcmp(t, nm[k])) v[k] += w->sum[i]; }
     tk2_cls(w, c); tk2_cls(&tk2_w[0], c0);
     const uint32_t i2 = c[0] + c[1] > 1000000u ? 1000000u : c[0] + c[1], i0 = c0[0] + c0[1] > 1000000u ? 1000000u : c0[0] + c0[1];
     o[0] = w->us ? (int32_t)((1000000u - i2) / 1000u) : -1; o[1] = tk2_w[0].us ? (int32_t)((1000000u - i0) / 1000u) : -1;
-    for (int k = 0; k < 7; k++) o[2 + k] = (int32_t)tk2_ps(v[k], w->us);
-    o[9] = (int32_t)c[2]; o[10] = w->sec ? (int32_t)(w->sw / w->sec) : -1; o[11] = (int32_t)w->fy_chg; o[12] = (int32_t)w->fy_n; o[13] = (int32_t)tk2_clip;
-    return 14;
+    for (int k = 0; k < TK2_NM; k++) o[2 + k] = (int32_t)tk2_ps(v[k], w->us);
+    o[11] = (int32_t)c[2]; o[12] = w->sec ? (int32_t)(w->sw / w->sec) : -1; o[13] = (int32_t)w->fy_chg; o[14] = (int32_t)w->fy_n; o[15] = (int32_t)tk2_clip;
+    return 16;
 }
+/* lvtest (weak): zapnout / vypnout mereni na dobu testu; vraci predchozi stav (lvtest ho na konci vrati) */
+int lvdbg_tk2_set(int on) { const int p = tk2_en; tk2_en = on ? 1 : 0; return p; }

@@ -548,7 +548,9 @@ static uint32_t disp_addr(void) { const uint32_t p = MEM(0x24758u + (hdmi_code >
 static int seg_n = 0, seg_pfile[3], seg_bad[3], seg_want = -1; static char seg_line[3][260]; static struct lvplay_tclip seg_clip[3];
 static const char *const SEG[3] = { "A", "B", "C" };
 /* T1c: kontrola klipu ze souboru (bez prehravani): retez bloku MLV, u VIDF velikost dat = blockSize − 32 − frameSpace */
-static FILE *chk_f = 0; static uint32_t chk_off = 0, chk_blocks = 0, chk_n = 0, chk_nA = 0, chk_min = 0, chk_max = 0, chk_fnmin = 0, chk_fnmax = 0, chk_sizes[CHK_FRAMES];
+static uint64_t chk_off = 0, chk_rdbase = 0;   /* FX643: 64 b — uint32 pretekl na 4 GiB (FX642: 4 klipy 60 s „vadny blok“ presne na 2^32) */
+static uint32_t chk_nnull = 0; static char chk_last[5];   /* FX643: bloku NULL v .MLV (mlv_lite deleni na 4 GiB), posledni typ bloku */
+static FILE *chk_f = 0; static uint32_t chk_blocks = 0, chk_n = 0, chk_nA = 0, chk_min = 0, chk_max = 0, chk_fnmin = 0, chk_fnmax = 0, chk_sizes[CHK_FRAMES];
 static int chk_distinct = 0, chk_err = 0, chk_fid = 0, chk_berr = 0; static struct lvplay_tclip chk_clip;   /* chk_fid 0 = A .MLV (CF), 1 = B .M00 (SD) */
 /* T2v16: opakovany snimek = dalsi cislo se stejnou velikosti A stejnymi 64 B ze stredu komprimovanych dat (velikosti VIDF jsou zarovnane —
  * FX343 [M] 51 snimku jen 3 ruzne velikosti ⇒ samotna velikost nestaci); ruzne snimky (video pred fotakem, sum) se v datech LJ92 lisi */
@@ -559,11 +561,12 @@ static uint32_t chk_pts = 0, chk_dtn = 0, chk_dtmin = 0, chk_dtmax = 0, chk_dfn[
 /* T2v22 (FX558, Clip scan [M] 08.11.: krok 83 = FALESNY POPLACH — snimek 6 vs 5 v M08-1744 stejna velikost + stejnych 64 B uprostred, cela data
  * se lisi (0 z 91 bloku, 676 656 z 737 648 slov); ~8 % slov shodnych i u bezneho paru = plocha mista tmave 8 b sceny) ⇒ kandidat ze stredu se potvrdi
  * 8 okny (cs_win8 v cscan_core.c, PC test): CHYBA jen pri >= 2 neplochych shodnych oknech (8 z 8 = opakovany, mene = castecne stara data) */
-static uint32_t chk_poff = 0, chk_cand = 0, chk_cpart = 0; static int32_t chk_dw8[2], chk_dinf[2];
+static uint64_t chk_poff = 0; static uint32_t chk_cand = 0, chk_cpart = 0; static int32_t chk_dw8[2], chk_dinf[2];
 static int cs_win8(void *f, int (*rd)(void *, uint32_t, void *, uint32_t), uint32_t oa, uint32_t ob, uint32_t sz, int *inf);   /* cscan_core.c (vlozeno nize) */
 static int chk_rdw(void *f, uint32_t off, void *dst, uint32_t n)   /* cteni pro cs_win8 v T2 KONTROLE (bez stavu Clip scanu) */
 {
-    return FIO_SeekSkipFile((FILE *)f, (int64_t)off, SEEK_SET) == (int64_t)off && FIO_ReadFile((FILE *)f, dst, n) == (int)n;
+    const int64_t o = (int64_t)(chk_rdbase + off);   /* FX643: cs_win8 (32 b) dostava offsety relativne k chk_rdbase */
+    return FIO_SeekSkipFile((FILE *)f, o, SEEK_SET) == o && FIO_ReadFile((FILE *)f, dst, n) == (int)n;
 }
 /* T2: okno mereni LV (lv_sec) */
 static uint32_t ms_k0 = 0, ms_t0 = 0, ms_len = 0; static const char *ms_ctx = "";
@@ -605,6 +608,9 @@ static int vd_reg(uint32_t hp) { const uint32_t h = *(volatile uint32_t *)hp; re
 #define VD_FACE 0x25FA4u   /* 0x25F94 + 0x10 */
 static int rf_vd[3][2] = { { -2, -2 }, { -2, -2 }, { -2, -2 } }, rf_vdd = 0;   /* MH1: pred REC / za REC (3 s) / po REC; −2 nemereno */
 extern int __attribute__((weak)) lvdbg_tk2_clip(int32_t *o, int n);   /* TK2 (lvdbg): CPU po ulohach za REC posledniho klipu */
+extern int __attribute__((weak)) lvdbg_tk2_set(int on);   /* FX643: TK2 jen na dobu testu (vychozi VYP) */
+static int tk2_prev_en = -1;   /* stav TK2 pred testem (−1 = nemeneno) */
+static void tk2_restore(void) { if (tk2_prev_en >= 0 && &lvdbg_tk2_set) lvdbg_tk2_set(tk2_prev_en); tk2_prev_en = -1; }
 /* XT1: fakta k REC do samovolneho zastaveni — jen cteni pasivnich exportu (mlv_lite, lvfix, crop_rec) a stavu karet z ML core (vlastnosti Canonu, SD se necte) */
 extern int __attribute__((weak)) crop_mood_play(int mode);              /* crop_rec: | 0x800 = dotaz bez zasahu (−1 = rezim / preset T2 prepis neumi) */
 extern volatile uint32_t __attribute__((weak)) mlvl_bst[25];            /* mlv_lite BUF1: [2] klipu od zapnuti, [16] / [17] fronta sn. / KiB pri konci REC */
@@ -974,6 +980,7 @@ static void t0_abort(const char *why, uint32_t now)
     if (&crop_t2_restore) crop_t2_restore();   /* T2v16: volby zaznamu usera zpet i bez navratu rezimu */
     bits_restore();   /* T2v17 */
     mh_restore();   /* MH1 */
+    tk2_restore();   /* FX643 */
     powersave_permit();   /* APO1: Auto power off zase povolen */
     sd_log("po preruseni"); t0_flush();
     NotifyBox(20000, "Autotest %s ABORTED: %s\nSAFE TO POWER OFF", SC[sc].tag, why); beep_times(3);
@@ -1038,6 +1045,7 @@ static void t0_final(uint32_t now)
     if (&crop_t2_restore) crop_t2_restore();   /* T2v16: navrat rezimu je uz vratil; pojistka */
     bits_restore();   /* T2v17 */
     mh_restore();   /* MH1 */
+    tk2_restore();   /* FX643 */
     powersave_permit();   /* APO1: Auto power off zase povolen (Canon odpocet od ted) */
     sd_log("konec testu"); t0_flush();
     NotifyBox(30000, "Autotest %s done: %d OK, %d FAIL, %d skipped%s%s\nSAFE TO POWER OFF (wait for the card LED)", SC[sc].tag, n_ok, n_fail, n_skip, sc == 2 ? "\n" : "", sc == 2 ? vo : ""); beep_times(3);
@@ -1100,9 +1108,9 @@ static void rf_post(uint32_t now)
         rf_vd[2][0] = vd_reg(VD_AEWB); rf_vd[2][1] = vd_reg(VD_FACE);
         t0_log("   REC+ hacks klipu (BUF1 readback): Small %d More %d | tik VD AEWB / lvface (1 reg., 0 odreg., -1 bez handle, -2 nemereno): pred REC %d/%d, za REC (3 s) %d/%d, po REC %d/%d\n",
                h ? (int)((h >> 8) & 0xFFu) : -1, h ? (int)((h >> 16) & 0xFFu) : -1, rf_vd[0][0], rf_vd[0][1], rf_vd[1][0], rf_vd[1][1], rf_vd[2][0], rf_vd[2][1]); }
-    {   int32_t k[14]; const int n = &lvdbg_tk2_clip ? lvdbg_tk2_clip(k, 14) : 0;   /* TK2: W2 = REC od 3 s do konce; us/s, 10000 = 1 proc. CPU */
-        if (n >= 14) t0_log("   REC+ ulohy klipu (TK2 klip %d): busy REC %d (LV klid %d) promile | AeWb %d LVFACE %d LVC_FACE %d CLR_CALC %d Evf %d compress %d zapis %d ML %d us/s | prepnuti %d/s | FaceYuv zmen %d z %d tiku\n",
-                            (int)k[13], (int)k[0], (int)k[1], (int)k[2], (int)k[3], (int)k[4], (int)k[5], (int)k[6], (int)k[7], (int)k[8], (int)k[9], (int)k[10], (int)k[11], (int)k[12]);
+    {   int32_t k[16]; const int n = &lvdbg_tk2_clip ? lvdbg_tk2_clip(k, 16) : 0;   /* TK2: W2 = REC od 3 s do konce; us/s, 10000 = 1 proc. CPU */
+        if (n >= 16) t0_log("   REC+ ulohy klipu (TK2 klip %d): busy REC %d (LV klid %d) promile | AeWb %d LVFACE %d LVC_FACE %d CLR_CALC %d Evf %d compress %d zapis %d lvfix_x5cp %d CtrlSrv %d ML %d us/s | prepnuti %d/s | FaceYuv zmen %d z %d tiku\n",
+                            (int)k[15], (int)k[0], (int)k[1], (int)k[2], (int)k[3], (int)k[4], (int)k[5], (int)k[6], (int)k[7], (int)k[8], (int)k[9], (int)k[10], (int)k[11], (int)k[12], (int)k[13], (int)k[14]);
         else t0_log("   REC+ ulohy klipu (TK2): bez dat (%s)\n", &lvdbg_tk2_clip ? "kit TK2 vypnuty nebo bez klipu" : "bez lvdbg"); }
     if (rf_str) {   /* koordinator 12.11.: svisle pruhy 4K 12 b ve tme jen za REC? predikce: 12 b za REC >= 2x 14 b a >= 2x vlastni LV pred REC; hflat_sub za klip 0 v X0 */
         const int bd = &crop_mood_bitget ? crop_mood_bitget() : -1, sub = (&lvfix_hflat_sub && rf_sub0 >= 0) ? lvfix_hflat_sub() - rf_sub0 : -1;
@@ -1150,7 +1158,7 @@ static void act_run(uint32_t now)
             if (!h1 || !strcmp(c1.name, rec_prev)) { step_bad |= F_NOCLIP; t0_log("   1. klip paru nevznikl (predposledni %s, pred parem %s)\n", h1 ? c1.name : "-", rec_prev); }
             else t0_log("   par: 1. klip %s, 2. (REC HNED) %s\n", c1.name, c.name); }
         chk_clip = c; chk_f = FIO_OpenFile(c.path, O_RDONLY | O_SYNC);
-        chk_off = 0; chk_blocks = 0; chk_n = 0; chk_nA = 0; chk_min = chk_max = 0; chk_fnmin = 0xFFFFFFFFu; chk_fnmax = 0; chk_distinct = 0; chk_fid = 0; chk_berr = 0; chk_err = chk_f ? 0 : 1; chk_dup = 0; chk_pfn = 0; chk_psz = 0; chk_ph = 0; chk_pts = 0; chk_dtn = 0; chk_dtmin = chk_dtmax = 0; chk_poff = 0; chk_cand = 0; chk_cpart = 0;
+        chk_off = 0; chk_blocks = 0; chk_n = 0; chk_nA = 0; chk_min = chk_max = 0; chk_fnmin = 0xFFFFFFFFu; chk_fnmax = 0; chk_distinct = 0; chk_fid = 0; chk_berr = 0; chk_err = chk_f ? 0 : 1; chk_dup = 0; chk_pfn = 0; chk_psz = 0; chk_ph = 0; chk_pts = 0; chk_dtn = 0; chk_dtmin = chk_dtmax = 0; chk_poff = 0; chk_cand = 0; chk_cpart = 0; chk_nnull = 0; chk_last[0] = 0; chk_rdbase = 0;
         if (!chk_f) t0_log("   kontrola %s ze souboru: NEJDE OTEVRIT\n", c.path);   /* LG1 (FX608: 38× 70 B; jmeno klipu je v radku KONTROLA) — jen chyba */
         go(ST_CHECK, now); return;
     }
@@ -1358,6 +1366,7 @@ static void t0_tick(uint32_t now)
         if (!snap[0]) t0_log("   (bez snimku LCD: malloc %d B selhal)\n", (int)SNAP_SZ);
         round_i = 0; step_i = 0; n_ok = n_fail = n_skip = 0; n_warn = 0; n_fail_lr = 0;
         mlv_r0 = menu_get_value_from_script("RAW video", "Resolution"); mlv_a0 = menu_get_value_from_script("RAW video", "Aspect ratio");
+        if (sc == 2 && &lvdbg_tk2_set && tk2_prev_en < 0) tk2_prev_en = lvdbg_tk2_set(1);   /* FX643: TK2 jen na dobu T2 (vrati tk2_restore) */
         t0_log("   mlv_lite pred testem: Resolution %d, Aspect ratio %d (T2 je meni jako vyber v Crop mood, na konci se musi vratit) | Small hacks %d, More hacks %d (MH1: cast More hacks ABC je meni, na konci se vrati)\n",
                mlv_r0, mlv_a0, menu_get_value_from_script("RAW video", "Small hacks"), menu_get_value_from_script("RAW video", "More hacks"));
         tev_snap(tevT); ag_frz = ag_frzs = ag_rfrz = ag_rfrzs = ag_clips = ag_part = ag_dup = ag_miss = ag_cerr = ag_img = ag_pskip = ag_nsnap = ag_win = ag_dark = 0; ag_pcut = ag_bf = 0; ag_long[0] = 0; im_have = 0; hz2_n = hz2_frz = hz2_skip = hz2_stuck = hz2_cut = hz2_ccmis = 0;   /* T2v16 */
@@ -1440,7 +1449,8 @@ static void t0_tick(uint32_t now)
         for (int i = 0; i < CHK_PER_TICK && !done; i++) {
             if (FIO_SeekSkipFile(chk_f, (int64_t)chk_off, SEEK_SET) != (int64_t)chk_off || FIO_ReadFile(chk_f, h, 32) != 32) { done = 1; break; }   /* konec souboru */
             uint32_t bs = *(uint32_t *)(h + 4);
-            if (bs < 16u || bs > 0x4000000u) { chk_err = 2; done = 1; break; }
+            memcpy(chk_last, h, 4); chk_last[4] = 0; if (!memcmp(h, "NULL", 4)) chk_nnull++;   /* FX643 */
+            if (bs < 16u || (bs > 0x4000000u && memcmp(h, "NULL", 4))) { chk_err = 2; done = 1; break; }   /* FX643: NULL na konci chunku muze byt velky (do 4 GiB) */
             if (!memcmp(h, "VIDF", 4)) {
                 uint32_t fs = *(uint32_t *)(h + 28), sz = bs >= 32u + fs ? bs - 32u - fs : 0u, fn = *(uint32_t *)(h + 16);
                 if (!chk_n || sz < chk_min) chk_min = sz;
@@ -1449,7 +1459,7 @@ static void t0_tick(uint32_t now)
                 if (fn > chk_fnmax) chk_fnmax = fn;
                 {   uint32_t hh = 0;   /* T2v16: 64 B ze stredu dat snimku (2. cteni jen u VIDF) */
                     const uint32_t ts = *(uint32_t *)(h + 8);   /* T2v21: pred 2. ctenim (prepise h) */
-                    const uint32_t mo = chk_off + 32u + fs + ((sz / 2u) & ~63u);
+                    const uint64_t mo = chk_off + 32u + fs + ((sz / 2u) & ~63u);
                     if (sz >= 4096u && FIO_SeekSkipFile(chk_f, (int64_t)mo, SEEK_SET) == (int64_t)mo && FIO_ReadFile(chk_f, h, 64) == 64) {
                         hh = 2166136261u; for (int q = 0; q < 16; q++) hh = (hh ^ ((uint32_t *)h)[q]) * 16777619u; }
                     if (chk_n && fn == chk_pfn + 1u) {   /* T2v21: dt jen u sousednich cisel (spanning: v A chybi useky SD) */
@@ -1457,9 +1467,9 @@ static void t0_tick(uint32_t now)
                         if (!chk_dtn || dt < chk_dtmin) chk_dtmin = dt;
                         if (dt > chk_dtmax) chk_dtmax = dt;
                         chk_dtn++; }
-                    const uint32_t doff = chk_off + 32u + fs;   /* T2v22: zacatek dat snimku */
+                    const uint64_t doff = chk_off + 32u + fs;   /* T2v22: zacatek dat snimku */
                     if (chk_n && hh && fn == chk_pfn + 1u && sz == chk_psz && hh == chk_ph) {   /* T2v22: kandidat ⇒ potvrdit 8 okny */
-                        int inf = 0; const int w8 = cs_win8(chk_f, chk_rdw, chk_poff, doff, sz, &inf);
+                        int inf = 0; chk_rdbase = chk_poff; const int w8 = cs_win8(chk_f, chk_rdw, 0u, (uint32_t)(doff - chk_poff), sz, &inf); chk_rdbase = 0;   /* FX643: relativne (32 b okna) */
                         if (w8 >= 0 && inf >= 2) { if (w8 == 8) chk_dup++; else chk_cpart++; }
                         if (chk_cand < 2u) { chk_dfn[chk_cand] = fn; chk_ddt[chk_cand] = ts - chk_pts; chk_dw8[chk_cand] = w8; chk_dinf[chk_cand] = inf; }
                         chk_cand++; }
@@ -1500,6 +1510,8 @@ static void t0_tick(uint32_t now)
         if (bfk == 1) ag_bf++;
         ag_clips++; ag_part += part; ag_dup += chk_dup + chk_cpart; ag_pskip += psk; if (cerr > 0) ag_cerr++; if (!chk_err && chk_n >= 5u && (few || gaps)) ag_miss++;
         t0_log("   KONTROLA+ %s: snimku mlv_lite %d, opakovanych %d, castecne %d (kandidatu vzorku %d), neuplnych (lvfix 1x1) %s%d, nahled za REC vynechal %d | dt sousednich %d..%d us (%d paru)\n", chk_clip.name, (int)mf, (int)chk_dup, (int)chk_cpart, (int)chk_cand, c11 ? "" : "N/A 1x3/3x3 ", (int)part, (int)psk, (int)chk_dtmin, (int)chk_dtmax, (int)chk_dtn);
+        t0_log("   KONTROLA soubor A (CF .MLV): precteno %d MiB, bloku NULL %d, posledni blok %s%s\n", (int)(chk_off >> 20), (int)chk_nnull, chk_last[0] ? chk_last : "-",
+               chk_off > 0xFFFFFFFFull ? " | soubor > 4 GiB (jeden soubor)" : (chk_nnull && !strcmp(chk_last, "NULL")) ? " | konci NULL = deleni 4 GiB, pokracovani v dalsim chunku (.M01 na CF)" : "");   /* FX643 */
         for (uint32_t q = 0; q < chk_cand && q < 2u; q++)   /* T2v22: kazdy kandidat s vysledkem 8 oken */
             t0_log("   KANDIDAT snimek %d (dt %d us k predchozimu): okna 8x64 B shodnych %d, neplochych %d ⇒ %s%s | cela data: Debug > LV autotest > Clip scan (CF)\n", (int)chk_dfn[q], (int)chk_ddt[q], (int)chk_dw8[q], (int)chk_dinf[q],
                    chk_dw8[q] < 0 ? "CHYBA CTENI (nehodnoceno)" : chk_dinf[q] >= 2 ? (chk_dw8[q] == 8 ? "OPAKOVANY" : "CASTECNE OPAKOVANY") : "vyvracen (jen plocha mista)", (q == 1u && chk_cand > 2u) ? " + dalsi" : "");

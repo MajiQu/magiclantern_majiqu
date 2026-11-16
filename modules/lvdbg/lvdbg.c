@@ -145,7 +145,7 @@ static struct menu_entry lvdbg_menu[] = {
         .priv     = (int *)&tk2_en,
         .max      = 1,
         .help     = "Logs CPU time per task in LV and during REC to BOOTFIX (TK2 lines).",
-        .help2    = "Passive. Written after REC only. OFF = hook passes through.",
+        .help2    = "Default OFF. LV autotest turns it on for the test. Written after REC only.",
     },
 };
 
