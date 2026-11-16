@@ -81,13 +81,11 @@ static void x5ta_apply(void)   /* jen z nativniho 1/1 (jinak nesahat a pocitat) 
     if (n0 != 1u || d0 != 1u) { x5ta_bad++; return; }
     x5ta_sv[0] = n0; x5ta_sv[1] = d0; MEM(X5TA_TAB) = 160u; MEM(X5TA_TAB + 4u) = 80u; x5ta_on = 1; x5ta_set++;
 }
-/* X5L1v (FX148): SUSAN-0 „dalsi uroven“ slotu L1 podle paky x5_vnx (deklarace u x5_sslt v lvfix.c); jen z x5_ssd_hook (init). x5_vnx 0 = puvodni chovani
+/* X5L1v (FX148): SUSAN-0 „dalsi uroven“ slotu L1 (deklarace u x5_sslt v lvfix.c); jen z x5_ssd_hook (init) = puvodni chovani
  * (+0x178 = 196×824, +0x17C = hodnota ROM zachycena z cerstveho slotu) ⇒ bez paky beze zmeny i pri znovu predanem (uz prevedenem) slotu. */
 static void x5_vnx_apply(uint32_t d)
 {
-    if (x5_vnx == 1u) { MEM(d + 0x178u) = 0u; MEM(d + 0x17Cu) = 0u; x5_vnx_n++; }
-    else if (x5_vnx == 2u) { MEM(d + 0x178u) = (392u << 16) | 1608u; MEM(d + 0x17Cu) = x5_vnx_o17c; x5_vnx_n++; }
-    else { MEM(d + 0x178u) = (196u << 16) | 824u; MEM(d + 0x17Cu) = x5_vnx_o17c; }
+    MEM(d + 0x178u) = (196u << 16) | 824u; MEM(d + 0x17Cu) = x5_vnx_o17c;
     x5_vnx_rb[0] = MEM(d + 0x178u); x5_vnx_rb[1] = MEM(d + 0x17Cu); x5_vnx_ap++;
 }
 static void x5_ssd_hook(uint32_t *regs)   /* ssd_hook (init LV, vzacne). X5T0: ssd_chk pousti jen rezim 1..3 ⇒ x5 slot (word0 5) hledat primo */
@@ -110,7 +108,7 @@ static void x5_ssd_hook(uint32_t *regs)   /* ssd_hook (init LV, vzacne). X5T0: s
         x5_ssd_pre150 = h150;
         x5l1_live = (v144 == 376u && e && e->l1b) ? 1u : 0u;   /* X5L1: znovu predany prevedeny slot */
         if (w && e && e->rz) x5ta_apply(); else x5ta_restore();   /* X5T13: tabulka podle slotu, ktery EEKO prave dostane */
-        if (w && e && e->l1b == 1u && h150 == e->wp && v144 == 376u && x5_vnx_have) x5_vnx_apply(d);   /* X5L1v: znovu predany prevedeny slot L1 — paka V i tady */
+        if (w && e && e->l1b == 1u && h150 == e->wp && v144 == 376u && x5_vnx_have) x5_vnx_apply(d);   /* X5L1v: znovu predany prevedeny slot L1 */
         if (w && e && h150 == 1152u) {   /* X5T1: H rada (W_SET §2; pro 1904 = x1 slot k1); X5T7: sirka pruchodu wd ≠ roztec wp (jako k7) */
             if (e->l1b == 1u) { x5_vnx_o17c = MEM(d + 0x17Cu); x5_vnx_have = 1; }   /* X5L1v: +0x17C z cerstveho slotu Canonu (navrat po V0) */
             MEM(d + 0x13Cu) = e->wd; MEM(d + 0x150u) = e->wp; MEM(d + 0x15Cu) = e->wd; MEM(d + 0x170u) = e->wp; MEM(d + 0x1E4u) = e->wd;
@@ -140,7 +138,7 @@ static void x5_ssd_hook(uint32_t *regs)   /* ssd_hook (init LV, vzacne). X5T0: s
                 { uint32_t p0 = ((e->sw >> 1) + 16u - e->wd) / 2u;
                   MEM(d + 0x40u) = (e->wd << 16) | (MEM(d + 0x40u) & 0xFFFFu); MEM(d + 0x5Cu) = 0u; MEM(d + 0x60u) = (p0 << 16) | p0; }
                 MEM(d + 0x28u) = 0u;
-                if (e->l1b == 1u) x5_vnx_apply(d);   /* SUSAN-0: rozmery „dalsi“ urovne = L2 (x5_vnx 0); X5L1v: V0/V1 tester */
+                if (e->l1b == 1u) x5_vnx_apply(d);   /* SUSAN-0: rozmery „dalsi“ urovne = L2 */
                 MEM(d + 0x144u) = 376u; MEM(d + 0x164u) = 376u; MEM(d + 0x1E8u) = 376u;
                 /* X5L1b (FX128 X5EEKO.TXT: assert EekoOhyearKiPrm.c r. 167 v FUN_01e04300 ← FUN_01e14e92 ← cmd2): svisly krok mapy „Ohyear“
                  * ((+0x188 << 16) / V_in) / [+0x1A2] ≤ 0x8000 — 1146/376/6 = 33290 ✗ (nativ 1146/768 = 16298) ⇒ +0x188 · 376/768 (561 ⇒ 16296 = nativ krok) */

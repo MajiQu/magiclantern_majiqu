@@ -58,7 +58,7 @@ static int og2_begin(uint32_t now, uint32_t k)   /* 1 = zbrojeno; −2 IN-A neni
     if (!src) return -3;
     og2_k = k; og2_pitch = (uint32_t)raw_info.pitch; og2_pv = og2_req();   /* OG3: Full / Centre na cele sezeni */
     if (k == 2u) og2_clear_tail();
-    ser_base_ok = 0; sp_cl = 0; ser_xreg = 0; ser_xl = 0; e13_saved = 0; e21_saved = 0; e3_p_saved = 0;
+    sp_cl = 0; ser_xreg = 0; ser_xl = 0; e13_saved = 0; e21_saved = 0; e3_p_saved = 0;
     e2_kick = 0; e12_sub = 0; e12_n = 0; e6_rw = 0; e6_rw_fail = 0; e42_msg = 0; e38_tk = 0; a1f_e12skip = 0;
     hg = &hg_nat; hr_step = 1; og2_on = 1; ser_on = 1;   /* A1F() = x5a1_on || og2_on ⇒ F1–F4 (bez e38, e7/e32 diagnostiky, e12 od 4. snimku, bez kopie A→B a padu B v TB) */
     memset(jr_a, 0, sizeof(jr_a)); jr_n = 0; jr_full = 0;
