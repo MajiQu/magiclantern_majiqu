@@ -1564,7 +1564,7 @@ uint32_t * crop_rec_sio_stats(void) { return sio_st; }
  * Jen za RECORDING; cache se maze pri kazdem startu REC. */
 #define AC_N 32   /* CC1: kapacita mimo REC 32 (FX337 [M]), za REC 16 jako drive */
 #define AC_W 96
-static uint32_t ac_key[AC_N], ac_in[AC_N], ac_len[AC_N], ac_out[AC_N][AC_W], ac_used = 0, ac_rec = 0, ac_hit = 0, ac_miss = 0;
+static uint32_t ac_key[AC_N], ac_in[AC_N], ac_len[AC_N], ac_out[AC_N][AC_W], ac_used = 0, ac_rec = 0;
 /* FX252 (18.10.): CM53 cache mimo REC ridi lvfix pres crop_aclive (bez menu, bez CONFIG): 1 v 1x3 mimo REC (FX272 rozhodnuto ON), jinak 0; faze po 20 s
  * jen pro log lvfix. Argument: FX250/FX251 [M] okno mimo REC 2,7–3,3 ms, lag (pyramida 3–9/s) pri max/s o ~100 us vys; tenhle hook mimo REC ~340–446 us
  * primo v okne [M CM7]. Vychozi 0 = puvodni chovani (cache jen za REC). */
@@ -1612,7 +1612,7 @@ static void FAST adtg_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
         const int bz = (is_5D3) ? 0x805E : 0x805F, bn = (is_5D3) ? 0x8060 : 0x8061;
         for (uint32_t i = 0; i < n; i++) { int reg = in[i] >> 16; if (reg == bz || reg == bn) *(uint16_t *)&in[i] = (uint16_t)ac_out[k][i]; }
         regs[1] = (uint32_t)ac_out[k];
-        ac_hit++; sio_st[2]++; if (!RECORDING) ac_lhit++;
+        sio_st[2]++; if (!RECORDING) ac_lhit++;
     } else {
         if (!RECORDING) { crop_ac_lmiss++;   /* FX252 */
             if (vk < 0) { if (n >= AC_W) crop_ac_mlong++; else if (k < 0) { if (ac_used >= cap) crop_ac_mfull++; else crop_ac_mnew++; } else if (ac_in[k] != h || ac_len[k] != n) crop_ac_mchg++; } }   /* CC1 */
@@ -1626,7 +1626,7 @@ static void FAST adtg_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
                 if (k >= 0) { ac_key[k] = key; ac_in[k] = h; ac_len[k] = n; for (uint32_t i = 0; i <= m; i++) ac_out[k][i] = out[i]; }
             }
         }
-        ac_miss++; sio_st[3]++;
+        sio_st[3]++;
     }
     sio_st[1] += n; if (tm) sio_st[4] += (get_us_clock() - t) * (RECORDING ? 16u : 1u); sio_st[0]++;
 }
@@ -1648,8 +1648,7 @@ static void FAST cmos_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 /* FX169 L2 (HLAVNI_POZNATEK_okno_STOP_START_crop_rec_per_par „kandidat L2“; FX168 [M] cely beh +150–230 us po prekladu crop_rec, user: 1x3 laggy):
  * C0F0815C (white level pro raw.c / lens.c mimo REC) se psal v reg_override_bits za KAZDY par engio listu (~76×/snimek, vsechny presety) — hodnota na paru nezavisi
  * ⇒ zapis jednou za hak engio_write (pred listem; Canon zapisy listu az po haku ⇒ konecny stav registru stejny, vzor L1 [M FX157 ABA]).
- * crop_l2 1 = jednou za hak (vychozi, produkt), 0 = puvodni per par (jen tester ABA). Citace: crop_l2_n1 (zapis za hak), crop_l2_skip (vynechano za par). */
-volatile int crop_l2 = 1, crop_l2_n1 = 0, crop_l2_skip = 0;
+ * CZ1 (16.11.): jedine chovani (paka crop_l2 a zalozni per-par vetev testeru ABA pryc — archiv diag-archiv-2026-11-16). */
 /* FX469 L4/L5 (01.11., vzor L3 [M FX467: H −0,32 ms]): zapis jen kdyz se stin (shamem_read, RAM) lisi od cile — kazdy EngDrvOutLV = MMIO cteni C0400008 + zapis + lvfix hak (~4,7 us).
  * L4 = crop_0815c (mimo REC, u KAZDEHO engio seznamu, vsechny presety); L5 = crop_pblk (za REC 1x3 nizke bity). [RC5: prepinac crop_lazy2 odstranen, vzdy lazy] Test A/B FX469: crop_lazy2 (lvtest „1x3 tune“). */
 /* RC5: rozhodnuto [M FX469 A/B 01.11. „1x3 tune“: paka 1 okno STOP→START 1x3 2814 us (115 s) vs 0 3027 us (173 s) = −213 us, CHYBA 0 vs 1 (-3 ×2 12 b), skip 98 %] ⇒ vzdy lazy. */
@@ -1658,14 +1657,6 @@ static inline void lz_out(uint32_t reg, uint32_t val)
 {
     if (shamem_read(reg) == val) { crop_lz_skip++; return; }
     crop_lz_wr++; EngDrvOutLV(reg, val);
-}
-static inline void crop_0815c_eager(void)   /* FX469: puvodni (per-par zalozni vetev reg_override_bits, crop_l2 0 — jen tester ABA) — beze zmeny, aby reg_override_* zustaly jako RC4 */
-{
-    if (!bitdepth) EngDrvOutLV(0xc0f0815c, 0x2);
-    if (OUTPUT_8BIT) EngDrvOutLV(0xc0f0815c, 0x3);
-    if (OUTPUT_9BIT) EngDrvOutLV(0xc0f0815c, 0x4);
-    if (OUTPUT_10BIT) EngDrvOutLV(0xc0f0815c, 0x5);
-    if (OUTPUT_12BIT) EngDrvOutLV(0xc0f0815c, 0x6);
 }
 static inline void crop_0815c(void)   /* FX469 L4: jednou za hak (engio_write_hook), zapis jen pri zmene stinu */
 {
@@ -1736,12 +1727,7 @@ static inline uint32_t reg_override_bits(uint32_t reg, uint32_t old_val)
     }
     
     
-    /* used to check raw.c and lens.c displaying correct white level */
-    if (!RECORDING && is_5D3)
-    {
-        if (crop_l2) crop_l2_skip++;   /* FX169 L2: zapis jednou za hak (engio_write_hook) */
-        else crop_0815c_eager();       /* puvodni per par (tester ABA) */
-    }
+    /* white level C0F0815C pro raw.c / lens.c: FX169 L2 — jednou za hak v engio_write_hook (crop_0815c), ne za par */
     
     if (is_5D3 && !RECORDING)
     {
@@ -2503,13 +2489,12 @@ int crop_x5_w = 0, crop_x5_w_req = 0;
 volatile int crop_x5_h169 = 0, crop_x5_h169_req = 0;   /* HALF2b: Half 1637 ve 3.3K 16:9 (HALF5: crop_x5_rec_req = 3264x1836 jen pro ramovani x5rc; k5_cut 0) ⇒ OB50 (i mimo REC: bez nej mozaika [M FX537 V1 cely 1/263 vs FX535 s OB50 cisto]) + lvfix REC bez nahledu; _req = volba, bez _req = aplikovano */
 int crop_x5_rec = 0, crop_x5_rec_req = 0;   /* FX193 PRESNE NAHLEDY: w<<16 | h zaznamu 1x1 presetu (lvfix orez LCD te2 na zaznam), 0 = beze zmeny (3.3K 16:9 Fast 1635 / Full O4 1639); _req = volba, bez _req = aplikovano pred restartem LV */   /* X5T1: aplikovana / pozadovana sirka developu 3.3K (0 = nativ), cte lvfix — viz Crop mood */
 int crop_x5_phase = 0;   /* X5T8b: faze strídani dlazdic 0..3 (zive, RAM); menu smazano u13c 07.11., cte lvfix (weak) */
-int crop_x5_dy = 0, crop_x5_h4 = 0;   /* X5L1t (FX146): TEST posun okna 383D4/DC v radcich (sude, <= 0 = nahoru) / HEAD4 C0F07150 (0 = nativ) — RAM, vychozi 0, jen tester lvfix */
 /* ═══ FX157 (x5t50, 14.10.2026) L1 — memory research_2026_10_14_okno_zpomaleni/SYNTEZA.md ═══
  * [K] zapisy okna 383D4/383DC/38024 nezavisi na paru, ale bezely PRO KAZDY PAR kazdeho listu (3 × EngDrvOutLV, kazde i pres trampolinu lvfix)
  * ⇒ ~228 volani v okne STOP→START; [M fit 17 useku r 0,99] FX156: +1,3 us na kazde (rozlozeni kodu) ⇒ okno +450 us, nativ RAW posun, a1 DeadLine.
- * Paka crop_edo_once (RAM, vychozi 0 = puvodni chovani; nastavuje jen tester lvfix): zapsat jednou za volani haku engio_write (pred listem, Canon
- * mezi pary nic nespousti ⇒ stejny konecny stav registru). Citace: crop_edo_n1 (zapis za hak), crop_edo_skip (vynechane zapisy za par). */
-volatile int crop_edo_once = 1, crop_edo_n1 = 0, crop_edo_skip = 0;   /* FX168: L1 natrvalo v 33K (crop_edo_once uz jen informativni, vychozi 1) */
+ * Zapis jednou za volani haku engio_write (pred listem, Canon mezi pary nic nespousti ⇒ stejny konecny stav registru) — natrvalo od FX168.
+ * Citace: crop_edo_n1 (zapis za hak), crop_edo_skip (vynechane zapisy za par). */
+volatile int crop_edo_n1 = 0, crop_edo_skip = 0;
 /* FX161 (memory research_2026_10_14_vyska_a1/SYNTEZA.md §2 B): paka IN-A 38024 (0 = nativ 0x05630357 + reg_8024) — nastavuje JEN tester lvfix v kroku a1
  * (po 1. snimku a1, nula pred Pause/Resume) ⇒ vstup IN-A jen y2 + 3 radku (V624 0x02980357, V608 0x02880357). Mimo krok testeru vzdy 0. */
 volatile int crop_x5_8024 = 0;
@@ -2608,10 +2593,7 @@ static void x5_win_write(void)
         if (ws == 1545 || ws == 1549) { x1 = 13; x2 = 13 + (1568 + 44) / 4; }   /* X0F1: 3K 1.60 Full — IN-A 52..1664 */
         if (ws == 2025 || ws == 2029 || ws == 2031) { x1 = 32; x2 = 32 + (1984 + 44) / 4; }   /* FX633: + 2031 (vodorovne = 2025) */   /* X0F5 4K Full / Full half — IN-A 128..2156, DEV <-> RAW 214..4181 (stred zaznamu −2 px; lvfix k4/ROWS_4K.md §1.1) */
         if (ws == 1795 || ws == 1799 || ws == 1803) { x1 = 13; x2 = 13 + (1792 + 44) / 4; }   /* FX244: + 1803 */   /* CZ3: 1799 (O4) = okno 1795 jako 1639 = 1635 */   /* CZ1 3.5K (CENTER_Z): IN-A 52..1888 = G8 cast 1872 px + 16 ≤ pad 22 (pravidlo 1635: 1732 vs 1712) [research_2026_10_16_35k_nahled §4] */   /* FX185: 1639 (O4) = okno 1636 */   /* FX172: 1636 (a1T) = okno 1635 */   /* FX161: sady vysky = sirka 1632 (okno x jako FX160) */
-        /* X5L1t (FX145 [M]: SMO FIFO pri Ws 3280 kazdy snimek; po bounce L0 cista az na posledni ~12 r. = senzor ~1326..1337 ≈ HEAD4 0x538 = 1336 (SetParam);
-         * okno X5C1 konci 1346 = ZA HEAD4, nativ x5 konci 1116) ⇒ TEST crop_x5_dy posune okno nahoru (konec pred HEAD4). Vychozi 0 = beze zmeny. */
-        int dy = (crop_x5_dy <= 0 && crop_x5_dy >= -400) ? (crop_x5_dy & ~1) : 0;
-        int yh1 = 0x822A + dy, yh2 = 0x8542 + dy;
+        int yh1 = 0x822A, yh2 = 0x8542;   /* CZ1: TEST posun X5L1t (crop_x5_dy) pryc */
         /* FX161 (vyska_a1 §1/§2): okno y 30..30+h+8 (V608 30..646 = 0x801E/0x8286, V624 30..662 = 0x801E/0x8296) — uz pri initu; zivy nahled = horni pas 1:1,
          * a1 (RD krok 3 z RAM, r0 −49 / −69) = okno r. 0 ↔ RAW 50 / 30 ⇒ cely zaznam. Senzor 1:1 v prepro 0..1379 ⇒ okno uvnitr; 38024 beze zmeny (paka B vyse). */
         if (ws == 1634 || ws == 1635 || ws == 1636 || ws == 1637 || ws == 1639 || ws == 1641 || ws == 1643 || ws == 1649 || ws == 1795 || ws == 1799 || ws == 1803 || cz_x0set(ws)) {   /* X0F1: + X0 Full (ROWS.md); X0F3: + Full half; X0F4: + Half (h 400 / 448); X0F5: + 4K (h 672 / 416 / 400) */   /* FX311: + K9 1649 (h 480, zive y1 520) */   /* FX244: + 3.5K Full REC h 704 (zive y1 554 ⇒ konec 1266) */   /* FX237: + K5 1643 (h 800, zive y1 520 mimo SMO FIFO) */   /* CZ3: + 3.5K Full h 1216 (zive y1 44 jako 1639 ⇒ konec 1268 < HEAD4 1336) */   /* CZ1: + 3.5K h 592 (zive y1 554 ⇒ konec 1154 < HEAD4 1336) */   /* FX191: + 2K h 1184 */   /* FX172: 1636 = vyska 1635 (V624); FX181: 1637 h 400; FX185: 1639 h 1280 */
@@ -2770,10 +2752,6 @@ static inline uint32_t reg_override_zoom_fps_33k(uint32_t reg, uint32_t old_val)
         case 0xC0F0713c:
             return 0x76a + reg_713c - (uint32_t)k5_cut();   /* FX242: HEAD3 = vyska cteni */
 
-        case 0xC0F07150:   /* X5L1t: TEST HEAD4 (SetParam) — jen kdyz tester nastavi crop_x5_h4 (nativ x5 0x538; mez < 08184 0x563) */
-            if (crop_x5_h4 >= 0x538 && crop_x5_h4 <= 0x562) return (uint32_t)crop_x5_h4;
-            break;
-
         case 0xC0F06014:   /* P25: jen citac (hodnotu pise reg_override_fps_nocheck nize) */
             if (crop_p25 == 3) crop_p25_sub++;
             break;
@@ -2869,7 +2847,7 @@ static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
     
     if ((reg_override_func == reg_override_zoom_fps_33k || (reg_override_func == reg_override_zoom_fps && (crop_x5_w == 1795 || crop_x5_w == 1799 || crop_x5_w == 1803 || cz_x0set(crop_x5_w)) && lv_dispsize != 10)) && *(uint32_t *) regs[0] != 0xFFFFFFFF) { x5_win_write(); crop_edo_n1++; }   /* FX157 L1; FX168: natrvalo; CZ1: 3.5K Fast (sada 1795) jako 33K, v x10 center_canon_preview jako dnes */
     if (reg_override_func == reg_override_zoom_fps && crop_czw && *(uint32_t *) regs[0] != 0xFFFFFFFF) czw_win_write();   /* X0: IN-A + okno UHD / 4K / 3K vys. (jako 33K x5_win_write) */
-    if (crop_l2 && !RECORDING && is_5D3 && *(uint32_t *) regs[0] != 0xFFFFFFFF) { crop_0815c(); crop_l2_n1++; }   /* FX169 L2: 0815C jednou za hak (vsechny presety) */
+    if (!RECORDING && is_5D3 && *(uint32_t *) regs[0] != 0xFFFFFFFF) crop_0815c();   /* FX169 L2: 0815C jednou za hak (vsechny presety) */
     for (uint32_t * buf = (uint32_t *) regs[0]; *buf != 0xFFFFFFFF; buf += 2)
     {
         uint32_t reg = *buf;
@@ -4966,7 +4944,6 @@ static void iso()
  * Boot beze zmeny: spousti se jen na hrane zavreni menu. Volby mlv_lite se zapisuji uz pri vyberu (CM22). */
 static int lv_dirty = 1;   /* CM9: driv static uvnitr polling cbr */
 static int cm_menu_was_shown = 0;
-static volatile uint32_t cm_lv_restarts = 0;
 /* CM19 — rezim, ktery LV skutecne bezi / prave se aplikuje (index jako crop_preset_index). Cte lvfix (PL81) misto
  * crop_preset_index: dokud je menu otevrene, LV jede postaru a lvfix s nim (driv se lvfix vypnul uz pri vyberu v menu
  * ⇒ po zavreni menu na ms rozpadly obraz pred zhasnutim). Prepina se v cm_lv_apply za zhasnutym displejem; mimo LV
@@ -5086,7 +5063,7 @@ static int cm_quiet = 0;                           /* PX2: prehravac kresli vlas
 extern volatile uint32_t __attribute__((weak)) lvfix_ctl_n;
 static volatile int __attribute__((used, section(".data"))) cm_hs = 1;
 /* FX298 A (lvplay weak): pocet dokoncenych vstupu do x5 v pollingu (za set_lv_zoom 5) a cas posledniho ⇒ lvplay pozna cil 1x1 bez 3× 6804 po 100 ms */
-volatile uint32_t crop_x5e_n = 0, crop_x5e_t = 0;
+volatile uint32_t crop_x5e_n = 0;
 /* crop_e1[0] = pocet dokoncenych aplikaci Crop mood zoom bounce (cm_lv_apply_menu) — cte lvfix (LVG1: po zmene rezimu naucit hlidac znovu).
  * FX297 E1 casova osa zoom bounce ([1..31], research_2026_10_20_sensor_switch R2 E1) odstranena UK6 11.11. (body FX297/FX298 rozhodnuty kamerou);
  * pole zustava 32 slov (lvfix ho cte jako crop_e1[32], [1..31] = 0). */
@@ -5121,7 +5098,6 @@ static void cm_lv_apply_menu(void)
         canon_gui_disable_front_buffer(0);
         gui_uilock(UILOCK_NONE);
         info_led_off();
-        cm_lv_restarts++;
         lv_dirty = 0;                              /* zadny dalsi zoom bounce po zavreni menu */
         cm_lv_ratios = cm_geo(); cm_p33_lv = cm_p33; cm_c169_lv = crop_mood_c169();   /* UI2 */
         if (!cm_quiet) cm_wait(300);               /* mlv_lite: raw_info noveho rezimu (obnova a 250 ms) */
@@ -5148,8 +5124,7 @@ static void cm_x5req(int pi, int fr, int p35, int *w, int *rec)
     *rec = (pw && p->x5w && !(p->w == 3264 && p->h == 1836 && pw != 1643 && pw != 1649 && pw != 1637)) ? ((p->w << 16) | p->h) : 0;   /* HALF5: shodne s cm_sync (jinak po prehravaci zbytecny restart) */
 }
 /* P5 exporty (lvplay, weak): preset podle rozmeru zaznamu (+ rodina RAW: 3.5K CENTER_Z = RAW 3744, ostatni 33K = 3424), bezici 1x1 rezim s nahledem
- * Full (O4/K5 sada, 2K 1641) jako index presetu, efektivni 1x1, jmeno presetu. Citace cm_p5n: [0] prepisu 1x1, [1] dotazu find bez shody. */
-static volatile int cm_p5n[2] = { 0, 0 };   /* bez COMMON symbolu (zadny modul ho nema) */
+ * Full (O4/K5 sada, 2K 1641) jako index presetu, efektivni 1x1, jmeno presetu. */
 int crop_mood_p11_find(int w, int h, int rw)
 {
     for (int i = 0; i < CM_P11_N; i++) {
@@ -5158,7 +5133,6 @@ int crop_mood_p11_find(int w, int h, int rw)
         if (rw > 0 && ((p->cp == 5) != (rw >= 3600))) continue;
         return i;
     }
-    cm_p5n[1]++;
     return -1;
 }
 int crop_mood_p11_now(void)
@@ -5200,7 +5174,7 @@ int crop_mood_play(int mode)   /* PX2: | 0x100 = bez prekryvu (kresli volajici) 
     if (prep) {   /* PX3: jen vybrat rezim (lvfix se pripravi v zivem LV jako pri vyberu v menu, PL82), restart az dalsim volanim */
         if (!lv || RECORDING || gui_menu_shown()) return -1;
         lv_dirty = 0;                              /* zadny vlastni refresh z pollingu mezitim */
-        if (mode == 4) { cm_play_p11 = p11; cm_p5n[0]++; }   /* P5 */
+        if (mode == 4) { cm_play_p11 = p11; }   /* P5 */
         cm_play_ovr = mode; cm_play_169 = mode == 2 && p169; cm_play_cfg = mode && cfg; if (mode != 2 || !cfg) cm_play_fr = -1;   /* HFR60: radek T2 jen s prepisem 3x3 0x1000 */ cm_sync(); cm_t2_mlv(cm_play_cfg);   /* T2v16 */
         cm_p5_hold = CM_11 ? 1 : 0; cm_p5_hold_t = get_ms_clock();   /* P5: cil 1x1 ⇒ vstup do x5 az po restartu */
         return 0;
@@ -5246,7 +5220,6 @@ static void cm_lv_apply(int in_menu)   /* CM23: in_menu = potvrzeno SET v otevre
     cm_exit_ov = 0;
     display_on();                                  /* po uilock NONE (fake tlacitko) */
     info_led_off();
-    cm_lv_restarts++;
     lv_dirty = 0;                                  /* zadny zoom bounce po restartu */
     cm_lv_ratios = cm_geo(); cm_p33_lv = cm_p33; cm_c169_lv = crop_mood_c169();     /* CM23; UI2 */
     msleep(500);                                   /* at raw_info / mlv_lite vidi novy rezim */
@@ -5722,7 +5695,7 @@ if (CROP_PRESET_MENU == CROP_PRESET_1x3 || CROP_PRESET_MENU == CROP_PRESET_anamo
         gui_uilock(UILOCK_NONE);
         info_led_off();
         set_lv_zoom(5);
-        crop_x5e_n++; crop_x5e_t = (uint32_t)get_ms_clock();   /* FX298 A: vstup do x5 dokoncen (lvplay cil 1x1) */
+        crop_x5e_n++;   /* FX298 A: vstup do x5 dokoncen (lvplay cil 1x1) */
     }
     return CBR_RET_CONTINUE;
 }

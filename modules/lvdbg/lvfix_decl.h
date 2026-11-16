@@ -143,7 +143,6 @@ typedef struct { uint16_t sl, c4, rg, re, ts, te, c4r, hw, c4e, kc, st, la; uint
 #define EVF_CBRT 0x0005670Cu
 #define EVF_CTX evf_ctx
 #define AW7_HMIN 350u   /* 10 us (3,5 ms) */
-#define AWT_ON() (awt_smp && RECORDING)   /* FX317: FX316 nechaval awt_smp 1 po konci klipu ⇒ do souctu e2_hook/e2_hookA/STOP sly i snimky a1 po REC (prumer > max v klipech 1, 2, 4) */
 #define R5_RCH 0x1Du
 #define R5_WCH 0x21u
 #define PH0_NB 62u                       /* FX185 PH0 (ph0_tick u a1a_tick): bloky 256 KB oblasti FIRE poolu A/B */
@@ -156,7 +155,6 @@ typedef struct { uint32_t t, wake, lock, edma, post, kaw, fl; } cpx_t;
 #define HPT_BITS (*(volatile uint32_t *)0x00024CBCu)
 #define X5AB_OFF 0xB80u   /* X5T16: offset proudu B L0/L1 (Canon 0x800) */
 #define X5PR_N 48
-#define X5_P6_ROM 0xFF9601D8u
 #define X5D_MAT_ROM 0xFF8055BCu
 #define X5D_PC_ROM  0xFF184450u
 #define X5D_EK 0x41E806F0u
@@ -170,7 +168,6 @@ extern volatile int __attribute__((weak)) crop_x5_8024, crop_x5_hy1, crop_x5_a1w
 extern int GetBatteryLevel(void);
 extern volatile int __attribute__((weak)) crop_f10, crop_x5_wn10;
 extern volatile int __attribute__((weak)) crop_zm, crop_zm_req, crop_zm_n, crop_zm_t, crop_menu_run, crop_nb_n, crop_zm_done, crop_zm_xreq, crop_zm_xn, crop_zm_xt;
-#define A1O_NK 13   /* FX156: + 11 E2IN / 12 E2OUT (e2_hook v Canon retezu po SSTART) */
 #define A1F() (x5a1_on || og2_on)   /* OG2: i nahled open gate (TB, zivy RAW) bez e38/e7/e32 diagnostiky, e12 od 4. snimku; FX167 I0: F1–F4 natrvalo v a1 (produkt = jedine chovani, R4 §4); a1_fast jen do logu */
 #define A1H_N0   1380u
 #define A1H_N    1733u
@@ -193,7 +190,6 @@ typedef struct { uint32_t f; uint16_t tin, tout; } v1_e;
 typedef struct { uint16_t ss, la, st, eo, rd, sl; int32_t c4; } cz9_t;
 #define CZ9_EV(f) do { if (cz8_tstop) { uint32_t _d = (uint32_t)get_us_clock() - cz8_tstop; cz9_t *_e = &cz9_r[cz8_n & 15u]; if (!_e->f) _e->f = (uint16_t)(_d > 65535u ? 65535u : (_d ? _d : 1u)); } } while (0)
 #define V1_OUT(b) do { if (x5a1_on && v1_ts) { v1_pout = (uint32_t)get_us_clock() - v1_ts; v1_pfl |= (b); } } while (0)
-#define A1W_N 48
 typedef struct { uint32_t n, ms, al, c3c, run13, run14, st13, st14, o13, o14, lf, l13, l14, f[4], p13[4], c13[4], p14[4], c14[4]; } x5q_t;
 #define X5W_NR 4
 typedef struct { uint32_t n, smp, al, mis, unk, chg, run4, sh[7], mr[X5W_NR]; } x5w_st;
@@ -333,7 +329,7 @@ extern int job_state_ready_to_take_pic(void);
 extern int gui_state, lv_paused, mirror_down;
 #define EK_U(a) (*(volatile uint32_t *)(0x40000000u | (a)))
 #define HW_OUT (lcd_out ? lcd_out : lm_hw_out(lm_te2))   /* 25x: vystup LCD podle te2 (= rezim dalsiho / bezici initu) */
-#define HW_W (lcd_w ? lcd_w : 720u)
+#define HW_W 720u
 #define SEDC_W    11u          /* p3[0..10] = presne rozsah, ktery worker cte */
 #define SEDC_FIX  8            /* prvnich N volani */
 #define SEDC_LAST 8            /* poslednich N (kruhove) */
@@ -430,9 +426,6 @@ extern const char *get_assert_msg(void);
 #define FLK_PTR   (0x000263B4u + 0x18u)
 #define FLK_NOP   0xFF33BB88u
 #define WD_NR 19
-#define ET_N 16384u
-typedef struct { uint32_t addr, val, caller, mode, ts; } et_evt_t;
-#define ET_U 1024
 extern int handle_common_events_startup(struct event * event);
 extern int config_autosave, module_autoload_disabled;
 extern int GetBatteryLevel(void), GetBatteryPerformance(void);
