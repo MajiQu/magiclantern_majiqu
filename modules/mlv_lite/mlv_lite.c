@@ -2563,7 +2563,7 @@ void hack_liveview_more()
         /* MH1 (16.11.2026, ROM 5D3 1.2.3 [R], beze zmeny proti upstreamu / asintes_orig): obe funkce jsou handlery Canonu volane bez argumentu.
          * lvfaceEnd (r2 nahodne → FF17B4F0(4, r2)) vrati MEM(0x25F94) = stavovy objekt lvface; ten dostane aewbSuspend jako ctx (spravne by byl
          * MEM(0x24354), ctx+0xC = automat AEWB) ⇒ AF_CTRL_Stop / AEWB_CTRL_Suspend odmitnou „Invalid Handle“ a ucinna cast je nejspis jen
-         * UnregisterVDInterruptCBR AEWB (tik AE/WB za REC pryc) — hypoteza, neovereno merenim. AE/WB za REC zamyka uz Small hacks (eventproc aewb_enableaewb 0; lv_ae/lv_wb 5D3 nema).
+         * UnregisterVDInterruptCBR AEWB (handle globalni MEM(0x292CC) [R agent A]) ⇒ tik AE/WB pryc, automat AEWB zustane st4; Small hacks (aewb_enableaewb 0) AE/WB jen ZAMKNE, vypocet AeWb bezi dal; Canonuv suspend = COM_ACT 0xC (TryPostEvent 0x17D54(MEM(A+4), A, 14, 0, 0xC), A = MEM(0x24354)) — research_2026_11_16_nativni_ulohy/A §4, §7.
          * Obnova: Pause/ResumeLiveView na konci kazdeho REC = restart LV, Canon pri startu LV sam vola aewbInit/aewbStart* + lvfaceStart. */
         WillSuspendAeWbTask = 1; // we are going to suspend AeWb task (check code around shutter_blanking_idle in crop_rec.c)
         msleep(20);

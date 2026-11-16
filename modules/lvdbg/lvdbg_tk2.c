@@ -43,18 +43,27 @@ static void tk2_disp(void *a, void *b, void *c)   /* dispecer DryOS (IRQ vypnute
 typedef struct { uint32_t sum[TK2_N]; uint32_t us, sw, sec, fy_chg, fy_n; } tk2_win_t;
 static tk2_win_t tk2_w[4];
 static uint32_t tk2_last[TK2_N], tk2_max[TK2_N], tk2_lastsw = 0, tk2_lastus = 0, tk2_loc[TK2_N];
-#define TK2_SNW 33
+#define TK2_SNW 37
 static uint32_t tk2_sn[3][TK2_SNW]; static int tk2_snh[3];   /* 0 LV (W0), 1 REC +3 s, 2 po REC (W3 +3 s) */
 static uint32_t tk2_ts = 0, tk2_clip = 0, tk2_rec = 0, tk2_rt0 = 0, tk2_rt1 = 0, tk2_pend = 0, tk2_lvt = 0, tk2_w0done = 0, tk2_w0t = 0, tk2_lost = 0, tk2_fy = 0, tk2_hdr = 0;
 static int tk2_prevst = 0;   /* stav pri minulem odberu: 1 LV klid, 2 REC, 0 jine */
-static char tk2_b[520];
+static char tk2_b[640];   /* VD radek ~480 znaku nejhur */
 
+static int tk2_ram(uint32_t a) { return a >= 0x1000u && a < 0x20000000u && !(a & 3u); }
+static int tk2_sost(uint32_t x, int via_c)   /* stav automatu DryOS (−1 = neplatny objekt); via_c: x je ctx a objekt je MEM(x + 0xC) */
+{
+    if (via_c) { if (!tk2_ram(x)) return -1; x = MEM(x + 0xCu); }
+    if (!tk2_ram(x) || MEM(x) != MEM(0x22F08u)) return -1;
+    return (int)MEM(x + 0x1Cu);
+}
 static void tk2_snap(int k)
 {
     uint32_t *s = tk2_sn[k]; int i = 0;
     for (int j = 0; j < 10; j++) s[i++] = MEM(0x56734u + 4u * j);   /* RegisterVDInterruptCBR FF33FB4C: 5 × { cb, arg } */
     for (int j = 0; j < 18; j++) s[i++] = MEM(0x46380u + 4u * j);   /* dirigent LV FF17B548: obj 0x46380 / notify 0x46398 / cb 0x463B0, 6 clenu [R agent C] */
     s[i++] = MEM(0x26280u); s[i++] = MEM(0x292CCu); s[i++] = MEM(0x25FA4u); s[i++] = MEM(0x24354u); s[i++] = MEM(0x25F94u);   /* VD handle AEWB / lvface, ctx A / lvface */
+    /* SMS1 (agent A §8): stav automatu = so+0x1C, so = stavovy objekt tridy MEM(0x22F08) (jako 0x17A74); Gmt MEM(0x26280)+0xC, AEWB MEM(0x24354)+0xC, lvface MEM(0x25F94) a MEM(0x240F4)+0xC */
+    s[i++] = (uint32_t)tk2_sost(MEM(0x26280u), 1); s[i++] = (uint32_t)tk2_sost(MEM(0x24354u), 1); s[i++] = (uint32_t)tk2_sost(MEM(0x25F94u), 0); s[i++] = (uint32_t)tk2_sost(MEM(0x240F4u), 1);
     tk2_snh[k] = 1;
 }
 static uint32_t tk2_fysum(void) { uint32_t s = 0; for (uint32_t k = 0; k < 4u; k++) for (uint32_t j = 0; j < 4u; j++) s += MEM(0x544C4000u + k * 0x8000u + 4u * j); return s; }
@@ -118,7 +127,8 @@ static void tk2_vdline(FILE *f, int k)
     m += snprintf(tk2_b + m, sizeof(tk2_b) - m, " | LV obj %x %x %x %x %x %x", (int)s[10], (int)s[11], (int)s[12], (int)s[13], (int)s[14], (int)s[15]);
     m += snprintf(tk2_b + m, sizeof(tk2_b) - m, " ntf %x %x %x %x %x %x", (int)s[16], (int)s[17], (int)s[18], (int)s[19], (int)s[20], (int)s[21]);
     m += snprintf(tk2_b + m, sizeof(tk2_b) - m, " cb %x %x %x %x %x %x", (int)s[22], (int)s[23], (int)s[24], (int)s[25], (int)s[26], (int)s[27]);
-    m += snprintf(tk2_b + m, sizeof(tk2_b) - m, " | 26280 %x | aewb h %x face h %x | ctx 24354 %x 25F94 %x\n", (int)s[28], (int)s[29], (int)s[30], (int)s[31], (int)s[32]);
+    m += snprintf(tk2_b + m, sizeof(tk2_b) - m, " | 26280 %x | aewb h %x face h %x | ctx 24354 %x 25F94 %x", (int)s[28], (int)s[29], (int)s[30], (int)s[31], (int)s[32]);
+    m += snprintf(tk2_b + m, sizeof(tk2_b) - m, " | SMS1 stav gmt %d aewb %d face %d (B+0xC %d)\n", (int)s[33], (int)s[34], (int)s[35], (int)s[36]);
     tk2_line(f, m);
 }
 static void tk2_hdr_write(FILE *f)
