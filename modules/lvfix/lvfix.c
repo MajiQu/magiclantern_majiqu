@@ -739,6 +739,8 @@ static volatile uint32_t __attribute__((used, section(".data"))) a1t_en = 1, a1t
 static volatile uint32_t a1t_pi = 0, a1t_c = 0, a1t_n7 = 0, a1t_t7 = 0, a1t_ord_ok = 0, a1t_ord_bad = 0, a1t_dtmin = 0xFFFFFFFFu, a1t_dtmax = 0, a1t_rd[2], a1t_dq[2][3], a1t_dumped = 0, a1t_dumpn = 0;
 /* FX172: geometrie kopie z tabulky (3273 = 2560 B × 768 beze zmeny, 1636 = 3264 B × 608); uloha lvfix_x5cp konci returnem 2 s po odchodu z 3273/1636 (slot ulohy 102/104 zpet) */
 static volatile uint32_t x5cp_w = 2560u, x5cp_h = 768u, x5cp_quit = 0, x5cp_alive = 0, x5cp_off_t = 0, x5cp_nq = 0;
+static uint32_t x5cp_tf_t = 0;   /* RV1 (D1): cas posledniho selhani task_create (0 = zadne) */
+volatile uint32_t lvfix_x5cp_tfail = 0;   /* RV1 (D1) export (lvplay/lvdbg weak): task_create lvfix_x5cp selhal — od zapnuti */
 /* PZ7 (FX527, user FX526: „klip se po 1–3 s zastavi, zvuk jede, obraz stoji; po pauze naskoci spravne vteriny, pak uz ne“; dekodér [M] bezi dal):
  * PASIVNI otisk ZDROJE kopie zoomu na HDMI za prehravani (pml) — 32 slov radku zdroje v bufferu develop (nekesovane). Stoji-li obsah pri bezicim
  * dekoderu ⇒ obraz stoji uz pred kopii (a1 / develop); meni-li se ⇒ az za kopii. [0] vzorku [1] zmen [2] nejdelsi beh beze zmeny (kopii) [3] t zacatku

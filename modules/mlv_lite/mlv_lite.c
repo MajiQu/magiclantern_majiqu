@@ -394,6 +394,10 @@ static volatile int raw_recording_state = RAW_IDLE;
  * compression task also raced measure_compression_ratio (ASSERT RAW_IS_IDLE, shoot_task stuck).
  * Now only thread 0 owns the state/UI lock, and it waits for the SD writer before freeing buffers. */
 static volatile int sd_writer_busy = 0;
+/* RV1 (16.11.2026, revize C1): chyba zapisu SD vlakna (karta plna / zapis selhal) driv zahodila CELOU frontu a vlakno 1 skoncilo,
+ * ale RAW_FINISHING nastavuje jen vlakno 0 (c04c63f0) ⇒ REC jel dal jen na CF s dirou 10–26 sn. a sloty zustaly FULL.
+ * Ted: vlakno 1 frontu nechá, nastavi priznak a skonci tise; vlakno 0 klip ukonci (hlaska + pipnuti jako upstream) a frontu dozapise na CF. */
+static volatile int sd_writer_failed = 0;
 
 #define RAW_IS_IDLE      (raw_recording_state == RAW_IDLE)
 #define RAW_IS_PREPARING (raw_recording_state == RAW_PREPARING)
@@ -483,8 +487,8 @@ extern WEAK_FUNC(ret_0) int lvfix_ttl_wait(uint32_t ms);   /* lvfix R4b1: protok
 volatile uint32_t mlvl_a38[16] = { 0 };
 volatile uint32_t mlvl_wg[2 * 16] = { 0 };   /* lvfix FX307 (Full zapisuje po ~6 MB, Centre po ~12 MB): per vlakno [0..3] zapisu s 1/2/3/4+ snimky, [4..7] kB, [8..11] ms ve FIO,
                                                * [12] skupina ukoncena: snimek nepripraven, [13] nesouvisly, [14] konec fronty, [15] zkraceno pred pretecenim (frame_limit) */
-volatile uint32_t mlvl_sdw[6] = { 0 };   /* lvfix SDW1 (FX541 klip 5 jen CF, SD bez .M00): od zapnuti [0] startu REC se spanning, [1] SD zapisovac nevytvoren (task_create),
-                                         * [2] kod task_create posledniho selhani, [3] SD soubor nevytvoren (File create error), [4] SD hlavicka nezapsana, [5] REC zastaven SDR1 — jen RAM */
+volatile uint32_t mlvl_sdw[7] = { 0 };   /* lvfix SDW1 (FX541 klip 5 jen CF, SD bez .M00): od zapnuti [0] startu REC se spanning, [1] SD zapisovac nevytvoren (task_create),
+                                         * [2] kod task_create posledniho selhani, [3] SD soubor nevytvoren (File create error), [4] SD hlavicka nezapsana, [5] REC zastaven SDR1, [6] RV1 zapis SD selhal za REC — jen RAM */
 volatile uint32_t mlvl_wbusy[2] = { 0 };   /* RB1 (15.11.): write_frames prave bezi (0 = CF, 1 = SD pri spanning) — lvfix STOP hak, „REC dan“ [B §5.4] */
 volatile uint32_t mlvl_wr[2 * 4] = { 0 };   /* lvfix FX304 (buffer_full 3.3K 16:9 Full vs Centre): zapis per vlakno (0 = CF, 1 = SD pri spanning) — [4t] kB, [4t+1] ms ve FIO_WriteFile, [4t+2] ms mimo zapis, [4t+3] zapisu */
 /* BUF1 (12.11.2026, memory research_2026_11_12_delka_rec/SYNTEZA.md §5 + SIM_BUF1.md): rozvrzeni slotu pro KOMPRIMOVANY vystup. Delka REC = C / deficit,
@@ -3736,9 +3740,12 @@ int write_frames(FILE** pf, void* ptr, int group_size, int num_frames, int threa
         {
             printf("Failed before 4GB limit. Card full?\n");
             /* don't try and write the remaining frames, the card is full */
-            if (card_spanning) take_semaphore(queue_sem, 0);
-            writing_queue_head = writing_queue_tail;
-            if (card_spanning) give_semaphore(queue_sem);
+            if (thread == 0)   /* RV1: SD vlakno (1) frontu nezahazuje — dozapise ji vlakno 0 na CF pri konci klipu */
+            {
+                if (card_spanning) take_semaphore(queue_sem, 0);
+                writing_queue_head = writing_queue_tail;
+                if (card_spanning) give_semaphore(queue_sem);
+            }
             return 0;
         }
         
@@ -4066,6 +4073,11 @@ void raw_video_rec_task(uint32_t thread)
         {
             goto abort_and_check_early_stop;
         }
+
+        if (thread == 0 && sd_writer_failed)   /* RV1: SD vlakno selhalo ⇒ klip ukonci vlakno 0 (stav vlastni jen ono, c04c63f0) */
+        {
+            goto abort;
+        }
         
         if (use_h264_proxy())
         {
@@ -4312,6 +4324,7 @@ void raw_video_rec_task(uint32_t thread)
         {
 abort:
             last_block_size = 0; /* ignore early stop check */
+            if (thread == 1) { sd_writer_failed = 1; mlvl_sdw[6]++; break; }   /* RV1: SD vlakno jen priznak; hlaska, pipnuti a restart z vlakna 0 */
 
 abort_and_check_early_stop:
 
@@ -4384,7 +4397,7 @@ abort_and_check_early_stop:
     
     /* write all queued blocks, if any */
     uint32_t msg_count = 0;
-    msg_queue_count(mlv_block_queue, &msg_count);
+    if (!(thread == 1 && sd_writer_failed)) msg_queue_count(mlv_block_queue, &msg_count);   /* RV1: po chybe SD bloky zapise vlakno 0 */
     
     for(uint32_t msg = 0; msg < msg_count; msg++)
     {
@@ -4554,7 +4567,7 @@ void raw_start_stop()
     else
     {
         printf("Starting raw recording...\n");
-        sd_go = 0; sd_ready = 0;   /* SDR1: pred vytvorenim vlakna 0 (to na sd_ready ceka) */
+        sd_go = 0; sd_ready = 0; sd_writer_failed = 0;   /* RV1 */   /* SDR1: pred vytvorenim vlakna 0 (to na sd_ready ceka) */
         /* raw_rec_task will change state to RAW_PREPARING */
         gui_stop_menu();
         task_create("raw_rec_task", 0x19, 0x1000, raw_video_rec_task, (void*)0);

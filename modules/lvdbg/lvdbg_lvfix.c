@@ -219,7 +219,8 @@ static uint32_t rl_len = 0;
 #define RL_BUF_SZ 65536u
 static void rl_app(const void *p, int n) { if (!rl_buf || n <= 0) return; if (rl_len + (uint32_t)n > RL_BUF_SZ) n = (int)(RL_BUF_SZ - rl_len); memcpy(rl_buf + rl_len, p, n); rl_len += (uint32_t)n; }
 static uint32_t og2_state(void);   /* OG3: sezeni << 16 | selhanych startu << 8 | stav automatu (lvfix_og.inc) — LVR */
-extern volatile uint32_t __attribute__((weak)) mlvl_sdw[6];      /* SDW1: mlv_lite SD zapisovac pri spanning (startu, nevytvoren, kod, soubor nevytvoren, hlavicka, REC zastaven SDR1) — od zapnuti */
+extern volatile uint32_t __attribute__((weak)) mlvl_sdw[7];      /* SDW1: mlv_lite SD zapisovac pri spanning (startu, nevytvoren, kod, soubor nevytvoren, hlavicka, REC zastaven SDR1, RV1 zapis SD selhal) — od zapnuti */
+extern volatile uint32_t __attribute__((weak)) lvfix_x5cp_tfail;   /* RV1 (D1): lvfix — uloha kopie O4 nevznikla */
 extern int __attribute__((weak)) sd_require_cfg(void);
 extern volatile uint32_t __attribute__((weak)) mlvl_wr[8];       /* FX304: mlv_lite zapis per vlakno (CF, SD): kB, ms zapis, ms mimo zapis, zapisu */
 extern volatile uint32_t __attribute__((weak)) mlvl_wg[32];      /* FX307: mlv_lite zapisy podle velikosti skupiny + duvod konce skupiny (per vlakno 16 slov) */
@@ -877,9 +878,10 @@ static void r0_log(uint32_t now)   /* 1 radek po klipu 1x1 (rl_task, mimo REC a 
                          &mlvl_linkcap_n ? (int)mlvl_linkcap_n : -1, &mlvl_linkcap ? (int)mlvl_linkcap : -1, (unsigned)r0_keepm, (int)r0_ka1, (int)r0_lost, (unsigned)r0_lostm, (int)r5_dldefer, (int)r5_dlforce);
         if (m > (int)sizeof(w4) - 1) m = (int)sizeof(w4) - 1;
         f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, w4, (size_t)m); FIO_CloseFile(f); } }
-    if (&mlvl_sdw[0] != 0) {   static char w5[200];   /* SDW1 (FX541 klip 5: SD 0 kB, bez .M00): ktera cesta mlv_lite vynechala SD — pasivne, kumulativne od zapnuti */
-        int m = snprintf(w5, sizeof(w5), "  SDW1 SD zapisovac (od zapnuti): startu se spanning %d | nevytvoren %d (kod %x) | SD soubor nevytvoren %d | hlavicka nezapsana %d | SDR1 Require SD card %d, REC zastaven %d\n",
-                         (int)mlvl_sdw[0], (int)mlvl_sdw[1], (unsigned)mlvl_sdw[2], (int)mlvl_sdw[3], (int)mlvl_sdw[4], &sd_require_cfg ? sd_require_cfg() : -1, (int)mlvl_sdw[5]);
+    if (&mlvl_sdw[0] != 0) {   static char w5[300];   /* SDW1 (FX541 klip 5: SD 0 kB, bez .M00): ktera cesta mlv_lite vynechala SD — pasivne, kumulativne od zapnuti */
+        int m = snprintf(w5, sizeof(w5), "  SDW1 SD zapisovac (od zapnuti): startu se spanning %d | nevytvoren %d (kod %x) | SD soubor nevytvoren %d | hlavicka nezapsana %d | SDR1 Require SD card %d, REC zastaven %d | RV1 zapis SD selhal za REC %d | x5cp uloha nevznikla %d\n",
+                         (int)mlvl_sdw[0], (int)mlvl_sdw[1], (unsigned)mlvl_sdw[2], (int)mlvl_sdw[3], (int)mlvl_sdw[4], &sd_require_cfg ? sd_require_cfg() : -1, (int)mlvl_sdw[5],
+                         (int)mlvl_sdw[6], &lvfix_x5cp_tfail ? (int)lvfix_x5cp_tfail : -1);
         if (m > (int)sizeof(w5) - 1) m = (int)sizeof(w5) - 1;
         f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, w5, (size_t)m); FIO_CloseFile(f); } }
     if (&mlvl_wg[0] != 0) for (int t = 0; t < 2; t++) {   static char w7[300];   /* FX307: zapisy podle poctu snimku ve skupine (n / kB / ms) + duvod konce skupiny */
@@ -1050,7 +1052,7 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
 {
     /* FX96 (11.10.): + baterie % / vykon (PROP_BATTERY_REPORT), teplota EFIC raw (PROP_EFIC_TEMP), Auto cleaning (sweep mode 0x26700+0x244: 1 = Enable)
      * — dioda dnes rano ~65 %, odpoledne 1/25 pri stejnem kodu ⇒ podminky prostredi do logu, ne z pameti */
-    int r = snprintf(b, n, "FX95 KONFIG | beep canon %d ml %d | raw %d | lvfix %d eeko %d | fbneg %d | preset %s | FX96 bat %d%% perf %d teplota %d C autoclean %d",
+    int r = snprintf(b, n, "FX95 KONFIG | beep canon %d ml %d | raw %d | lvfix %d eeko %d | fbneg %d | preset %s | FX96 bat %d pct perf %d teplota %d C autoclean %d",
                     (int)MEM(0x26878u), beep_enabled, raw_lv_is_enabled(), (int)lvfix_cfg, (int)eekocrop_cfg, (int)MEM(0x32334u + 0x2Cu),
                     get_config_preset_name() ? get_config_preset_name() : "-", GetBatteryLevel(), GetBatteryPerformance(), (int)efic_temp * 60 / 100 - 65, (int)MEM(0x26700u + 0x244u));
     if (r > n - 1) r = n - 1;

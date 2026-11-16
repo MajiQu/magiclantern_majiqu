@@ -647,6 +647,8 @@ static volatile uint32_t xs_rd_n = 0, xs_bmpoff_n = 0;   /* PH3: za epizodu Load
  * offscreen → displej a refresh whole (ScreenUnlock 0xFF477AF4) dela flip displej ⇄ offscreen + gate 0. Offscreen = ML idle (premisa, overuje radek CW1).
  * Pasivni hlidac (jen cteni RAM, existujici smycky xs_task / pl_gui / pl_draw, 0 slotu, 0 uloh, po vypinaci nic): flipy, zmeny real, gate 1→0. */
 static volatile uint32_t pl_pwr_ev;   /* (definice nize u hacku vypinace) */
+static volatile uint32_t pl_tfail = 0;   /* RV1 (revize B2): task_create selhal (tabulka uloh plna) — od zapnuti */
+extern volatile uint32_t __attribute__((weak)) lvfix_x5cp_tfail;   /* RV1 (D1): lvfix — uloha kopie O4 nevznikla */
 static volatile uint32_t cw_n = 0, cw_flip = 0, cw_realch = 0, cw_g10 = 0, cw_dpx = 0, cw_real = 0, cw_gate = 1, cw_tflip = 0, cw_t1 = 0, cw_dmg = 0;
 static uint32_t cw_vs(uint32_t p) { return ((p & 0xFFFu) == 0x100u) ? p - 0x70F8u : p; }   /* okno LCD v BMP ⇒ zacatek bitmapy 960×540 (= BMP_VRAM_START) */
 static uint32_t cw_px(uint32_t bm) { return (bm > 0x1000u && bm < 0x20000000u) ? MEM(bm + 0x10u) : 0u; }   /* bitmapa WinSys: +0x10 pixely [R] */
@@ -924,7 +926,7 @@ static void pl_push_tick(void)   /* z pl_tick (rl_task lvfix 10×/s, ne z haku G
 static void pl_push_end(void)   /* FX197 R2: pred stream_end — puvodni hodnota (jednou), pak uz nic (Canon pri restartu LV nastavi svou) */
 {
     pl_push_stop = 1;
-    if (pl_push_w) { EngDrvOutLV(0xC0F42744u, pl_push_pre); pl_push_w = 0; pl_push_n++; }
+    if (pl_push_w && !pl_pwr_ev) { EngDrvOutLV(0xC0F42744u, pl_push_pre); pl_push_w = 0; pl_push_n++; }   /* RV1 (B1): po vypinaci nic */
 }
 static volatile int32_t pl_last_nb = -5;   /* PB10: VIDF v .M00 posledniho sezeni */
 static volatile uint32_t sd_wd_n = 0, sd_wd_t = 0;   /* PB11: hlidac zamku ovladace SD (sd_watchdog u pl_tick) */
@@ -1610,7 +1612,7 @@ static void pl_gui(int on)
         {   const uint32_t h = (uint32_t)get_current_dialog_handler(); gl86e_h = (*(volatile int *)0x26574 == 86 && h != h0) ? h : 0u; }
         gl86e_arm();   /* GL86E: kdyz enable pri Loading drzel cizi patch (crop_rec cm_ov) ⇒ vzit ho ted */
         pl_fbg_t0 = (uint32_t)get_ms_clock() | 1u; pl_fbg_n = 0; pl_fbg_first = 0;   /* FBG1 */   /* PL34: bez bmp_off/on (0,2 s skryta vrstva ⇒ probliklo zive LV); kresleni Canonu je vypnute */
-    } else if (!on && pl_gui_grab) {
+    } else if (!on && pl_gui_grab && !pl_pwr_ev) {   /* RV1 (revize B1): po vypinaci GUI / BMP / patche nevracet (pravidlo 1) */
         xs_unpatch();   /* GL86: drzene patche Loading (clrscr / NotifyBox / bmp_off); enable drzi GL86E do konce 86 */
         if (!cov_want) bmp_off();   /* PC1: pod krytem ne (bmp_off = cela paleta pruhledna ⇒ zive LV) */
         SetGUIRequestMode(0); msleep(100);
@@ -2272,7 +2274,7 @@ static void pl_session(void)
         if (xs_on) { pl_xs_style = 1; xs_keep = 1; xs_stop(0); }   /* GL86: patche drzet az do odkryti */   /* PX4: PX3 pl_dec = 5 (task_create SELHAL ⇒ stojici 1. snimek, galerie mrtva) — slot drzela uloha pl_loading (jako PL57 lvfix_cbars) ⇒ predat obrazovku pl_draw a ulohu ukoncit PRED ulohami prehravace */
         PL_TA("xs stop");   /* FX292 znacka: FX291 [M] pred proudem → proud start 310–390 ms jen v casti sezeni */
         SP("FX293 xs_stop: cekani na ulohu %d ms, unpatch %d ms, front buffer %d ms (posledni volani) | FX294 pl_loading nevznikla celkem %d | OV1 Loading bez prepnuti %d (od zapnuti)\n", (int)xs_ms[0], (int)xs_ms[1], (int)xs_ms[2], (int)xs_tfail, (int)ov1_n);
-        { int a, m; tasks_count(&a, &m); SP("CL6 uloh pred startem prehravace %d/%d (ML %d)\n", a, (int)task_max, m); }
+        { int a, m; tasks_count(&a, &m); SP("CL6 uloh pred startem prehravace %d/%d (ML %d) | RV1 task_create selhal %d (lvplay) %d (lvfix x5cp)\n", a, (int)task_max, m, (int)pl_tfail, &lvfix_x5cp_tfail ? (int)lvfix_x5cp_tfail : -1); }
         void *ta = task_create("pl_rdA", 0x1e, 0x2000, pl_reader_task, (void *)0);
         void *tb = task_create("pl_rdB", 0x1e, 0x2000, pl_reader_task, (void *)1);
         SP("ULOHY: pl_rdA %x pl_rdB %x | dekoder v uloze sezeni (LP2) | loading %d\n", (unsigned)ta, (unsigned)tb, (int)xs_run);   /* PL61 */
@@ -2281,6 +2283,8 @@ static void pl_session(void)
         if (x5 ? lf->x5_attach(1) : lf->stream_begin("PREHRAVAC", 200000u)) {   /* HW cesta se zdrojem ser_show; dekoder plni kruh; PLAY1: 1x1 = pripojit k bezicimu a1 */
             pl_dec_loop();
             PL_TW("konec proudu");   /* FX291 znacka; OV1 i PLWAIT */
+            if (pl_pwr_ev) return;   /* RV1 (revize B1): vypinac za prehravani ⇒ ZADNY uklid — pl_fast_stop uz vypnul HW smerovani; stream_end
+                                      * (ser_var_end: bounce az 20×250 ms + polling), pl_gui(0), EngDrvOutLV, x5_attach by bezely po vypinaci (pravidlo 1) */
             au_session_end();   /* AU1: pred stream_end (LV restart) */
             pl_push_end();      /* FX197 R2 */
             if (x5) { lf->x5_attach(0); msleep(100); pl_gui_release(); }   /* 100 ms: RD posledniho snimku ze slotu dobehne pred free */   /* PLAY1: zdroj a1 zpet zivy RAW (bez reinitu LV); GUI jako cl->release */
@@ -2783,7 +2787,8 @@ static void pl_step(uint32_t now)
                                 if (pl_raw_after) { pl_raw_after = 0; pl_raw(1); FIO_RemoveFile("ML/DATA/PLREST.TXT"); } }   /* mimo LV: jen nastaveni (start LV ho pouzije) */
         else if (!gui_menu_shown() && !LV_PAUSED && (lv_dispsize == 1 ? hw_idle() : (pl_p5_ok() && lv_dispsize == 5)) && (int32_t)(now - pl_xm_restore) > 50) {   /* FX298 D-XM: 200 → 50 */   /* P5: + z 1x1 (a1 zastavi crop_rec cm_a1_off); FX278: se znamenkem */
             pl_xr_ms = now - pl_xm_restore;   /* FX292 znacka: pozadavek navratu → start ulohy */
-            pl_xm_restore = 0; pl_xm_want = 0; pl_xm_169 = 0; pl_xm_state = 1; task_create("pl_xmode", 0x1a, 0x1000, pl_xm_task, 0); }
+            pl_xm_restore = 0; pl_xm_want = 0; pl_xm_169 = 0; pl_xm_state = 1;
+            if ((uint32_t)task_create("pl_xmode", 0x1a, 0x1000, pl_xm_task, 0) < 0x10000u) { pl_xm_state = 0; pl_xm_restore = (now + 1000u) | 1u; pl_tfail++; } }   /* RV1 (B2): navrat zkusit znovu za ~1 s */
     }
     if (pl_xm_state == 2 && !pl_req) pl_xm_state = 0;
     if (pl_xm_dark && pl_xm_restore && (int32_t)(now - (uint32_t)pl_xm_restore) > 6000) {   /* FX293: se znamenkem — restore = now|1 = now+1 ⇒ bez znamenka −1 = 0xFFFFFFFF ⇒ pojistka v 1. tiku (FX292 [M] t=64547 91 ms po KONEC, old-20261020-190632 +102 ms) ⇒ displej + RAW ZAP pred navratem */ pl_xm_dark = 0; if (xs_on) xs_stop(1); pl_wlog("PX5 navrat nezacal 6 s ⇒ kryt pryc");
@@ -2844,7 +2849,9 @@ static void pl_step(uint32_t now)
             { char s[24]; snprintf(s, sizeof(s), "%s", xs_on && xs_sub[0] ? xs_sub : "Opening player"); xs_start(s); }   /* PX2; LD3 (user 10.11.): obecne — vstup „Opening player“, restart sezeni nechava „Loading“ */
             pl_req_key = 0;   /* vyber uz je v pl_menu_sel; po prepnuti 1,5 s ustaleni */
             pl_xm_want = wm; pl_xm_state = 1; ok_since = 0;
-            task_create("pl_xmode", 0x1a, 0x1000, pl_xm_task, 0); return; }
+            if ((uint32_t)task_create("pl_xmode", 0x1a, 0x1000, pl_xm_task, 0) < 0x10000u) {   /* RV1 (B2): uloha nevznikla ⇒ nezustat v „Opening player“ */
+                pl_xm_state = 0; pl_req = 0; pl_tfail++; xs_stop(1); PL_MSG("cannot start player tasks - restart camera"); }
+            return; }
     }
     if (!req_t) { req_t = now ? now : 1u; pl_wlog("PREHRAT pozadavek");   /* PL5: now|1 bylo now+1 ⇒ now - req_t = -1 ⇒ okamzite „ZRUSENO 60 s“ */
         pl_mw_on = (!pl_req_key && pl_xm_state == 0) ? 1u : 0u; pl_mw_r6 = (uint32_t)shamem_read(0xC0F06804u); pl_mw_n = 0; pl_mw_last = 0; pl_mw_pz = 0; }   /* FX297 */
@@ -2888,7 +2895,13 @@ static void pl_step(uint32_t now)
                                                                * behem RAW VYP / GUI 86 ukazalo zive LV pod textem. */
     pl_on = 1; pl_wlog(lg->kind == LVM_X5 ? "START 1x1 (a1)" : pl_nat ? "START nativ 1080p" : pl_gal_start ? "START galerie" : "START");
     if (!ser_nmlv || pl_gal_start || pl_req_key_was) pl_rescan();
-    task_create("lvplay", 0x1e, 0x4000, pl_task, 0);   /* LP2: priorita dekoderu (driv pl_dec 0x1e, rizeni 0x1f) */
+    if ((uint32_t)task_create("lvplay", 0x1e, 0x4000, pl_task, 0) < 0x10000u) {   /* LP2: priorita dekoderu (driv pl_dec 0x1e, rizeni 0x1f) */
+        /* RV1 (revize B2): tabulka uloh plna ⇒ sezeni nezacalo; vratit stav jako zruseni pred startem (vyse: pl_xm_restore / xs_stop) */
+        pl_on = 0; pl_tfail++;
+        if (lg->kind == LVM_X5) lf->x5_attach(0);   /* uvolnit rezervaci a1 (x5_attach(2) vyse) */
+        if (pl_xm_active) pl_xm_restore = now | 1u; else xs_stop(1);
+        PL_MSG("cannot start player tasks - restart camera");
+    }
 }
 /* ── OSD v cernych pruzich (obraz LCD ~ radky 98..381) ── */
 static void pl_tc(char *o, int n, uint32_t ms) { uint32_t s = ms / 1000u; snprintf(o, n, "%02d:%02d", (int)(s / 60u), (int)(s % 60u)); }
@@ -3613,7 +3626,7 @@ static int tapi_lv_goto(int w)
     if (!lf || pl_on || pl_req || tx_busy || pl_xm_state || pl_xm_active || RECORDING || !lv || gui_menu_shown()) return 0;
     if (w && !pl_xm_can(w & ~0x1000)) return 0;   /* T2v9: 0x1000 = crop_rec prepis jako vyber v menu (projde pl_lv_goto do crop_mood_play) */
     tx_w = w; tx_busy = 1; tx_ret = -99; tx_hz = -1; tx_ms = 0;
-    task_create("pl_xmode", 0x1a, 0x1000, tapi_xm_task, 0);
+    if ((uint32_t)task_create("pl_xmode", 0x1a, 0x1000, tapi_xm_task, 0) < 0x10000u) { tx_busy = 0; pl_tfail++; return 0; }   /* RV1 (B2) */
     return 1;
 }
 static void tapi_lv_goto_stat(int *busy, int *ret, int *health, uint32_t *ms) { *busy = tx_busy; *ret = tx_ret; *health = tx_hz; *ms = tx_ms; }

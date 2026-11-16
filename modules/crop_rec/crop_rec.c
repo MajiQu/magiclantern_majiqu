@@ -5045,7 +5045,7 @@ static void cm_ov_start(int draw_now)   /* draw_now = 0 z GUI ulohy (klavesa): k
     canon_gui_disable_front_buffer(0);             /* CM35: Canon nekresli (menu ho uz vypnulo; jistota) */
     cm_ov_on = cm_ov_run = cm_ov_draw_on = 1;
     if (draw_now) cm_ov_draw(1);                   /* hned, at neni videt ani jeden snimek mezistavu */
-    task_create("cm_overlay", 0x1a, 0x1000, cm_ov_task, 0);
+    if ((uint32_t)task_create("cm_overlay", 0x1a, 0x1000, cm_ov_task, 0) < 0x10000u) cm_ov_run = 0;   /* RV1: uloha nevznikla ⇒ cm_ov_stop necekat 200 ms (stav vraci stop) */
 }
 static volatile int cm_idle_dirty = 0;   /* FX522: idle BMP po prekryvu v otevrenem menu ceka na uklid (zavreni menu) */
 static void cm_idle_clear(void) { BMP_LOCK( bmp_draw_to_idle(1); bmp_fill(COLOR_EMPTY, BMP_W_MINUS, BMP_H_MINUS, BMP_TOTAL_WIDTH, BMP_TOTAL_HEIGHT); bmp_draw_to_idle(0); ) }
