@@ -96,6 +96,14 @@ static void og2_end(uint32_t now, uint32_t kill)   /* uklid z ulohy po dobehnuti
     og2_put(og2_b);
     og2_kreq = 0;
 }
+/* KRYT2 (FX668): stav nahledu z RAM pro kryt prechodu do LV — 0 = nebude (Crop mood / HDMI / geometrie / FAULT), 1 = bude, 1. snimek jeste ne, 2 = 1. snimek OG2 hotov
+ * (e3_done = snimky dokoncene ve STOP haku, e2_rollback) nebo FAULT (neblokovat). Jen cteni (rl_task). */
+static int og2_kryt(void)
+{
+    if (og2_st == OG2_FAULT) return og2_req() ? 2 : 0;
+    if (!og2_req() || !og2_mode()) return 0;
+    return (og2_on && e3_done >= 1u) ? 2 : 1;
+}
 static uint32_t og2_ng_t = 0, og2_ng_done = 0;
 static void og2_nogeo(uint32_t now, uint32_t k)   /* OG3: Crop mood 5.8K / 5.7K 1.53 chce nahled, ale RAW neni (RAW video OFF) nebo ma jinou geometrii ⇒ po 4 s 1× na start LV hlaska + radek BOOTFIX */
 {

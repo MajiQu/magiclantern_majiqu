@@ -506,7 +506,7 @@ extern int mlvl_rec_state(void) __attribute__((weak));
 #define KY_W 0x1C   /* bily text krytu (index Canonem nepouzity, 03604d61) */
 #define KY_G 0x1D   /* sedy podtitul */
 enum { KE_REC = 0, KE_LV, KE_RESUME, KE_N };
-enum { KT_LIVE = 0, KT_C13, KT_C13N, KT_C11A, KT_C11N, KT_C33 };
+enum { KT_LIVE = 0, KT_C13, KT_C13N, KT_C11A, KT_C11N, KT_C33, KT_OG };
 extern int lvplay_busy(void) __attribute__((weak));
 #define HT_N 30
 typedef struct { uint32_t t, ch4st, ch4p, ch4sz, r6804; uint16_t sw, full; uint8_t menu, gm, lvp, fz, lcd, dvd, s13, s14, r13, r14, m18, c13, c14; uint32_t p13, p14, h18; uint16_t lmax; uint8_t he, dl; } ht_t;

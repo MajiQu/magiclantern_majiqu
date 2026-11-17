@@ -215,6 +215,7 @@ enum { OG5_ACT = 0, OG5_STOPS, OG5_RES, OG5_SKTTL, OG5_SKWAIT, OG5_RDS, OG5_RDD,
        OG5_ABORT, OG5_RBSKIP, OG5_LSKIP, OG5_E11SK, OG5_TRMIN, OG5_TRN, OG5_TEAR, OG5_SRC, OG5_DL, OG5_FPEND, OG5_KDEF, OG5_HPBAD, OG5_PER, OG5_TCMAX, OG5_NW, OG5_WHY, OG5_N };   /* og2_rc[] — popis u og2_rclip (lvfix_og.inc) */
 static volatile uint32_t og2_rc[OG5_N];
 static int og2_ttl_wait(void);
+static int og2_kryt(void);   /* KRYT2 (FX668): 0 = nahled z RAM nebude, 1 = bude a 1. snimek jeste ne, 2 = 1. snimek OG2 hotov / FAULT (lvfix_og.inc) */
 static void og2_nstop(void);
 static void og2_rddone(void);
 /* PLAY1 (FX271, research_2026_10_19_prehravac_1x1): prehravac 1x1 klipu v bezicim a1 (sada Full/Full REC/2K). pa_x5 = zdroj RD a1 je ps.show (slot = replika RAW

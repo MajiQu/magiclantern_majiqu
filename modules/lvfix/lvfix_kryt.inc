@@ -9,6 +9,9 @@
  *   REZIM cil = co ma Crop mood bezet (ne okamzity stav ⇒ mezistav x1 pri vstupu do 1x1 neodkryje):
  *         C13 1x3 FIRE: lvfix_fire_run_ok(6) (6 plnych snimku developu v rade, 333 ms od epochy [M FX569]); C13N 1x3 bez FIRE: readout 1x3;
  *         C11A 1x1 a1: a1 ON ∧ ≥ 3 snimky (= a1c), FAULT ⇒ jen LV; C11N 1x1 Centre: x5; C33 3x3: x1 ∧ readout ne 1x3; LIVE (foto apod.): jen BASE
+ *         OG (FX668) 5.8K s nahledem z RAM (og2_req ∧ geometrie OG2 ∧ ne FAULT): jako C33 ∧ 1. hotovy snimek OG2 (FAULT ⇒ jen LV). User FX667: po odkryti
+ *         ~1 s nativni ruzovy sum Canonu [M BOOTFIX ep 1/4/5: C33 pripraven 1,3–1,4 s / ziv 2,2–3,2 s, start OG2 az +3,30–3,36 s po zacatku krytu (settle 1,5 s)];
+ *         strop OG 6 s (1. snimek ~+3,5 s + ZIVE 3 snimky 0,4–0,6 s ≈ 4,1 s ⇒ 4 s by temer vzdy skoncil stropem).
  *   ZIVE  ≥ 3 zmeny (adresa | otisk 64 necache vzorku) zobrazeneho bufferu od chvile, kdy plati BASE ∧ STAB ∧ REZIM (= PC2 lvplay / LVG2)
  * KR1 (tento krok) = sluzba + AUTOMATICKE vstupy: REC (konec klipu: drzi, dokud zamek „Saving“ rr_busy = !REC_READY (RR1 FX591), pak LV_SLOZENO), LV (hrana lv 0→1 = navrat
  * z Canon MENU / PLAY), RESUME (konec pauzy LV mimo REC: powersave, CM40 odchod z ML menu se zmenou). Prehravac (lvplay PC1), Applying
@@ -30,8 +33,8 @@
 #define KY_G 0x1D   /* sedy podtitul */
 enum { KE_REC = 0, KE_LV, KE_RESUME, KE_N };
 static const char *const ky_ken[KE_N] = { "REC", "LV", "RESUME" };
-enum { KT_LIVE = 0, KT_C13, KT_C13N, KT_C11A, KT_C11N, KT_C33 };
-static const char *const ky_ktn[6] = { "LIVE", "C13", "C13N", "C11A", "C11N", "C33" };
+enum { KT_LIVE = 0, KT_C13, KT_C13N, KT_C11A, KT_C11N, KT_C33, KT_OG };
+static const char *const ky_ktn[7] = { "LIVE", "C13", "C13N", "C11A", "C11N", "C33", "OG" };
 extern int lvplay_busy(void) __attribute__((weak));   /* lvplay: sezeni / Loading / prepinani rezimu prehravacem */
 static struct semaphore *ky_sem = 0;   /* paleta: tik (rl_task) vs kryt_yield (uloha lvplay) */
 static volatile int ky_st = 0, ky_iso = 0, ky_ke = 0, ky_hd = 0, ky_gd = 0, ky_fb = 0, ky_drawn = 0, ky_tgt = 0;
@@ -39,6 +42,7 @@ static volatile uint32_t ky_t0 = 0, ky_tp = 0, ky_tok = 0, ky_real = 0, ky_ls = 
 static volatile uint32_t ky_rdy_t = 0, ky_ziv_t = 0, ky_ziv = 0, ky_la = 0, ky_lh = 0, ky_r6 = 0, ky_ds = 0, ky_stab = 0;
 static volatile uint32_t ky_rd = 0, ky_tab = 0, ky_dsp = 0, ky_re = 0, ky_bmpon = 0, ky_keys = 0, ky_ep = 0, ky_yield = 0, ky_cfg = 0;
 static volatile uint32_t ky_n[KE_N], ky_cap[KE_N], ky_tmax[KE_N];
+static volatile uint32_t ky_og_t = 0, ky_ogn = 0, ky_ogcap = 0;   /* FX668 cil OG: cas 1. snimku OG2 v epizode (od ky_t0), epizod s cilem OG, z toho konec stropem (kumulativne) */
 static uint32_t ky_orig[256];   /* paleta Canonu pred izolaci (1 kB .bss) */
 int kryt_active(void) { return ky_st; }   /* export: kreslici ML / lvplay / lvtest (K3); v KR1 jen informace */
 /* KL1 (10.11.2026, user: „pri kazdem nasem overlayi zamek, aby se nedalo ovladat a tim padem mene zabugovat“): klavesy spolknout za KAZDEHO krytu
@@ -116,6 +120,7 @@ static int ky_target(void)   /* cil = aplikovany rezim Crop mood (lvfix_tgt13 / 
     if (w) return x5_full(w) ? KT_C11A : KT_C11N;
     if (&crop_preset_index && (crop_preset_index == 3 || crop_preset_index == 5)) return KT_C11N;   /* 1x1 s nahledem Centre: sada x5 neni (x5_act 0) — FX571 [M]
                                      * „cil C33 … ds 5 … konec CAP“ 4,3 s (P25: rezim 1x1 crop_preset 3 x5 0) */
+    if (og2_kryt()) return KT_OG;   /* FX668: 5.8K s nahledem z RAM ⇒ odkryt az s obrazem OG2 */
     return KT_C33;
 }
 static int ky_mode_ok(int t, uint32_t r6)
@@ -126,6 +131,7 @@ static int ky_mode_ok(int t, uint32_t r6)
         case KT_C11A: return lv_dispsize == 5 && ((a1a_st == A1A_ON && e3_done >= 3u) || a1a_st == A1A_FAULT);   /* FAULT: a1 nenabehne ⇒ neblokovat do stropu */
         case KT_C11N: return lv_dispsize == 5;
         case KT_C33:  return lv_dispsize == 1 && !IS13V(r6);
+        case KT_OG:   return lv_dispsize == 1 && !IS13V(r6) && og2_kryt() == 2;   /* FX668: 1. snimek OG2 hotov (FAULT ⇒ neblokovat do stropu) */
         default:      return 1;
     }
 }
@@ -140,6 +146,7 @@ static int ky_ready(uint32_t now)   /* LV_SLOZENO; zaroven vede casy pripravenos
     ky_r6 = r6; ky_ds = ds;
     ky_tgt = ky_target();
     if (!base || ky_stab < 2u || !ky_mode_ok(ky_tgt, r6)) { ky_rdy_t = 0; ky_ziv = 0; ky_la = 0; return 0; }
+    if (ky_tgt == KT_OG && !ky_og_t) ky_og_t = now | 1u;   /* FX668: 1. snimek OG2 v teto epizode */
     if (!ky_rdy_t) ky_rdy_t = now | 1u;
     const uint32_t a = ky_disp(); if (!a) return 0;
     const volatile uint32_t *q = (const volatile uint32_t *)((a & 0x1FFFFFFFu) | 0x40000000u);
@@ -164,15 +171,16 @@ static void ky_log(const char *why, uint32_t now)   /* jen naformatovat (bez FIO
 {
     if (ky_ln) ky_llost++;
     char *b = ky_lb;
-    const int n = snprintf(b, sizeof(ky_lb), "t=%d KRYT2 ep %d %s: kryt %d ms (vlastnik hotov +%d ms) | cil %s pripraven %d ms, ziv %d ms | konec %s | 6804 %x ds %d | prekr %d paleta %d tab %d displej %d bmp_on %d | klaves %d (KL1 uvod %d a1c %d) | hdmi %d gd %d\n",
+    const int n = snprintf(b, sizeof(ky_lb), "t=%d KRYT2 ep %d %s: kryt %d ms (vlastnik hotov +%d ms) | cil %s pripraven %d ms, ziv %d ms | konec %s | 6804 %x ds %d | prekr %d paleta %d tab %d displej %d bmp_on %d | klaves %d (KL1 uvod %d a1c %d) | hdmi %d gd %d | OG2 1. snimek %d ms (epizod OG %d, strop %d)\n",
                            (int)now, (int)ky_ep, ky_ken[ky_ke], (int)(now - ky_t0), ky_tok ? (int)(ky_tok - ky_t0) : -1, ky_ktn[ky_tgt], ky_rdy_t ? (int)(ky_rdy_t - ky_t0) : -1,
-                           ky_ziv_t ? (int)(ky_ziv_t - ky_t0) : -1, why, (unsigned)ky_r6, (int)ky_ds, (int)ky_rd, (int)ky_re, (int)ky_tab, (int)ky_dsp, (int)ky_bmpon, (int)ky_keys, (int)kl_eat[1], (int)kl_eat[2], ky_hd, ky_gd);
+                           ky_ziv_t ? (int)(ky_ziv_t - ky_t0) : -1, why, (unsigned)ky_r6, (int)ky_ds, (int)ky_rd, (int)ky_re, (int)ky_tab, (int)ky_dsp, (int)ky_bmpon, (int)ky_keys, (int)kl_eat[1], (int)kl_eat[2], ky_hd, ky_gd,
+                           ky_og_t ? (int)(ky_og_t - ky_t0) : -1, (int)ky_ogn, (int)ky_ogcap);   /* 24 konverzi = 24 argumentu */
     ky_ln = n > (int)sizeof(ky_lb) - 1 ? (int)sizeof(ky_lb) - 1 : n;
 }
 static void ky_begin(int ke, uint32_t now)
 {
     ky_ke = ke; ky_t0 = ky_tp = now | 1u; ky_tok = 0; ky_ep++; ky_n[ke]++;
-    ky_rdy_t = ky_ziv_t = ky_ziv = ky_la = ky_lh = ky_stab = ky_r6 = ky_ds = 0;
+    ky_rdy_t = ky_ziv_t = ky_ziv = ky_la = ky_lh = ky_stab = ky_r6 = ky_ds = 0; ky_og_t = 0;
     ky_rd = ky_tab = ky_dsp = ky_re = ky_bmpon = ky_keys = 0; ky_drawn = 0; ky_tgt = ky_target();
     ky_hd = bs_hd(); ky_gd = 0;
     if (&kib_global_draw_lv) ky_gd = kib_global_draw_lv(0) & 1;   /* GD VYP (jako boot screen GDI1): overlaye ML nekresli pres kryt (na HDMI by byly videt) */
@@ -196,6 +204,7 @@ static void ky_end(const char *why, uint32_t now, int cap)   /* why „USTUP“ 
     const uint32_t d = now - ky_t0;
     if (d > ky_tmax[ky_ke]) ky_tmax[ky_ke] = d;
     if (cap) ky_cap[ky_ke]++;
+    if (ky_tgt == KT_OG) { ky_ogn++; if (cap) ky_ogcap++; }   /* FX668 */
     if (ky_ke == KE_REC) { volatile uint32_t *r = lvfix_rrs;   /* RR1: kryt po REC pro lvtest (jen RAM) */
         r[RRS_KT0] = ky_t0; r[RRS_KMS] = d ? d : 1u; r[RRS_KZIV] = ky_ziv_t ? ky_ziv_t - ky_t0 : 0u; r[RRS_KTOK] = ky_tok ? ky_tok - ky_t0 : 0u;
         r[RRS_KEND] = (uint32_t)(uint8_t)why[0]; r[RRS_KKEYS] = ky_keys; }
@@ -214,7 +223,7 @@ static void kryt_tick(uint32_t now)   /* rl_task, za guardem fx_pwr_ev (10×/s) 
     if (fx_pwr_ev || ml_shutdown_requested) return;   /* pravidlo 1: po vypinaci NIC (ani paleta, ani kresleni, ani log) */
     ky_flush();
     if (!ky_cfg && fio_ok()) { ky_cfg = 1;
-        char b[160]; const int n = snprintf(b, sizeof(b), "t=%d KRYT2 konfig (KR1): vstupy REC LV RESUME | tlacitka za krytu spolknuta (KL1: i uvodni obrazovka + a1c; lvplay Loading + priprava sezeni) | sem %x | strop 4 s (C11A 5 s, REC Saving + 4 s)\n",
+        char b[240]; const int n = snprintf(b, sizeof(b), "t=%d KRYT2 konfig (KR1): vstupy REC LV RESUME | tlacitka za krytu spolknuta (KL1: i uvodni obrazovka + a1c; lvplay Loading + priprava sezeni) | sem %x | strop 4 s (C11A 5 s, OG 6 s, REC Saving + 4 s)\n",   /* FX668: 160 B usekalo konec radku [M FX667: dalsi zaznam na temze radku] */
                                             (int)now, (unsigned)(uint32_t)ky_sem);
         FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, b, (size_t)n); FIO_CloseFile(f); } }
     static int lv_prev = -1, pz_prev = -1;
@@ -245,7 +254,7 @@ static void kryt_tick(uint32_t now)   /* rl_task, za guardem fx_pwr_ev (10×/s) 
     const int own = ky_ke == KE_REC ? !rr_busy(now) : 1;   /* REC: kamera neni pripravena, dokud bezi zamek „Saving“ (PL83) */
     if (own && !ky_tok) { ky_tok = now | 1u; if ((int32_t)(ky_tok - ky_tp) > 0) ky_tp = ky_tok; }
     if (own && rdy) { ky_end("LV", now, 0); return; }
-    const int32_t cap = ky_tgt == KT_C11A ? 5000 : 4000;
+    const int32_t cap = ky_tgt == KT_C11A ? 5000 : ky_tgt == KT_OG ? 6000 : 4000;   /* FX668: OG 6 s (viz KT_OG nahore) */
     if (own && (int32_t)(now - ky_tp) > cap) { ky_end("CAP", now, 1); return; }
     if ((int32_t)(now - ky_t0) > (ky_ke == KE_REC ? 40000 : 20000)) ky_end("CAP20", now, 1);   /* sirotek: nikdy natrvalo (RR1: REC az RR_CAP_FIN_MS 35 s + 4 s LV) */
 }
