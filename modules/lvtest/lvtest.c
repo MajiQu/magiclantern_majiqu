@@ -79,12 +79,18 @@ extern int GetFreeMemForMalloc(void); extern int GetFreeMemForAllocateMemory(voi
 /* ── scenare ── */
 enum { C57 = 0, C57SD = 1, C41 = 2, CNAT = 3, NCAT };
 static const char *const cat_name[NCAT] = { "5.7K CF", "5.7K+SD", "4.1K", "1080p" };
-enum { A_END = 0, A_PLAY, A_GOTO, A_REC, A_PLAYNEW, A_CHECK, A_MODE, A_LVMEAS, A_MENU, A_BITS, A_FR, A_GATE, A_PREV, A_RECNOW, A_RECFULL, A_HZW, A_MHACK, A_LEVER };   /* MH1 (16.11.): A_MHACK c = mlv_lite More hacks 0/1/2 jako menu (plati od dalsiho REC) */   /* HZ2 (FX612): A_HZW c = s drzet po OK; hlidani startu Evf po prepnuti (stav30, alloc) + paka pri zamrzu */   /* XT1: A_RECFULL c = strop s (| RF_STR), REC do samovolneho zastaveni (buffer full) */   /* RR1 (FX591): A_RECNOW c = s, REC hned po odkryti; FX594: akce paky zamku po REC odstranena — zamek je konstanta REC_READY */   /* FX580: A_PB6 (paka lvplay_pb6) odstraneno — PB6 pryc */   /* RC13: A_SIO (A/B paky K2) odstraneno — K2 je konstanta [M FX549] */   /* T2v19: A_PREV c = Preview 3.3K/3K/2.8K/2.5K jako menu (2 Half, 3 Full) pro dalsi A_MODE 1x1 */   /* HFR60: A_FR c = radek 3x3 Frame rate (id cm_frt) pro dalsi A_MODE 2; A_GATE = STOP pri chybe v predchozim kroku */   /* T2v17: A_BITS c = bitdepth_cfg (0 14 b, 4 12, 3 10, 2 9, 1 8) */
+enum { A_END = 0, A_PLAY, A_GOTO, A_REC, A_PLAYNEW, A_CHECK, A_MODE, A_LVMEAS, A_MENU, A_BITS, A_FR, A_GATE, A_PREV, A_RECNOW, A_RECFULL, A_HZW, A_MHACK, A_LEVER, A_CMS, A_CMO, A_V720 };   /* MH1 (16.11.): A_MHACK c = mlv_lite More hacks 0/1/2 jako menu (plati od dalsiho REC) */   /* HZ2 (FX612): A_HZW c = s drzet po OK; hlidani startu Evf po prepnuti (stav30, alloc) + paka pri zamrzu */   /* XT1: A_RECFULL c = strop s (| RF_STR), REC do samovolneho zastaveni (buffer full) */   /* RR1 (FX591): A_RECNOW c = s, REC hned po odkryti; FX594: akce paky zamku po REC odstranena — zamek je konstanta REC_READY */   /* FX580: A_PB6 (paka lvplay_pb6) odstraneno — PB6 pryc */   /* RC13: A_SIO (A/B paky K2) odstraneno — K2 je konstanta [M FX549] */   /* T2v19: A_PREV c = Preview 3.3K/3K/2.8K/2.5K jako menu (2 Half, 3 Full) pro dalsi A_MODE 1x1 */   /* HFR60: A_FR c = radek 3x3 Frame rate (id cm_frt) pro dalsi A_MODE 2; A_GATE = STOP pri chybe v predchozim kroku */   /* T2v17: A_BITS c = bitdepth_cfg (0 14 b, 4 12, 3 10, 2 9, 1 8) */
 /* A_CHECK (T1c): nejnovejsi klip ze souboru, bez prehravani; A_REC c = sekund (0 = REC_MS)
  * T2: A_MODE c = rezim (1 = 1x3 5.7K 2.46, 3 = 1x3 4.1K 16:9, 2 = 3x3 1080p, W11(p) = 1x1 preset p z crop_rec cm_p11t, 0 = puvodni); A_LVMEAS c = sekund mereni LV; A_MENU = ML menu otevrit + zavrit
  * P5X0 (FX649): A_PLAYNEW c = sada 1x1 (crop_x5_w), kterou musi mit LV pri rozjezdu proudu (prepnuti prehravacem P5), 0 = bez kontroly; na HDMI jen INFO */
 typedef struct { uint8_t a; int32_t c; } act_t;   /* T2v8: c 32 b (1x1 = 4 | preset << 16, kod crop_mood_play) */
 #define W11(p) (4 | ((p) << 16))
+/* MX2: A_CMS c = rezim | radek << 8 (crop_rec crop_mood_t2set: rezim 0 OFF / 1 1x3 / 2 3x3 / 3 1x1, radek tabulky rezimu; 1x3 radek 7 = 5.7K 1.53, 1x1 radek 20 = 5.8K),
+ * c = -1 = volby usera zpet; A_CMO c = klic << 8 | hodnota (crop_mood_t2opt: 1 3x3 Frame rate id, 2 5.8K Frame rate, 3 5.8K Preview, 4 2K Preview);
+ * A_MODE W_CFG = rezim podle voleb Crop mood (lvplay lv_goto(0) = SET v menu), volby usera se NEvraci; A_V720 = brana Canon 720p 50/60 (jinak STOP). */
+#define CMS(m, p) (((m) & 0xFF) | ((p) << 8))
+#define CMO(k, v) (((k) << 8) | ((v) & 0xFF))
+#define W_CFG 0x8000
 typedef struct { const char *name; act_t act[4]; } tstep_t;
 static const tstep_t t0_steps[] = {
     { "5.7K CF",                 { { A_PLAY, C57 } } },
@@ -282,13 +288,240 @@ static const tstep_t t1_steps[] = {
     { "1x1 3.5K 2.20: matice 14 b + rezim + LV 8 s", { { A_BITS, 0 }, { A_MODE, W11(19) }, { A_LVMEAS, 8 } } }, \
     { "1x1 3.5K 2.20: matice Preview Centre 14 b REC 8 s + kontrola + LV po REC 8 s", { { A_RECFULL, 8 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
     { "1x3 5.7K 2.46: matice konec - 14 b + rezim + Preview Full + LV 8 s", { { A_BITS, 0 }, { A_MODE, 1 }, { A_PREV, 3 }, { A_LVMEAS, 8 } } }
+/* MX2 (17.11.2026, user „all stable, ktery bude testovat vsechny varianty, co nyni umime — rozliseni i bitove hloubky“): MATICE v1.0 — kazdy rezim Crop mood
+ * PRODUKCNI cestou (volby jako menu crop_mood_t2set / t2opt + navrat do Crop mood = SET v menu), 135 klipu, kazdy REC 3 s (do samovolneho zastaveni) + kontrola
+ * ze souboru vc. ROZLISENI (RAWI = tabulka crop_rec) a fps: 1x3 vsech 7 pomeru × 14/12/10/9/8 b (+ prehrani), 5.7K 1.53 × 5 b, 3x3 3:2 / 16:9 × 23.976 / 25 / 40 × 5 b,
+ * OFF 14 b, 1x1 presety Preview Full v bitech, ktere matice PMX nema (s PMX kazdy preset × 5 b), 2K 16:9 Full / 1:1, 2K 3:2, 5.8K 7.4 / 6 / 5 × 5 b (Full) + Centre.
+ * Konci v rezimu testu — navrat (T2_BACK: A_MODE 0) vrati volby usera. 3x3 45–59.94 (Canon 720p) = cast „3x3 720p HFR“. Generovano /ml_5d/analysis_rb1/patch_mx2.py. */
+#define T2_MX2 \
+    { "1x3 5.7K 2.46: MX2 start 14 b + rezim + Preview Full (3.3K i CENTER_Z)", { { A_BITS, 0 }, { A_MODE, 1 }, { A_PREV, 3 }, { A_PREV, 0x103 } } }, \
+    { "1x3 5.7K 2.46: MX2 rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(1, 0) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
+    { "1x3 5.7K 2.46: MX2 14 b REC 3 s + kontrola", { { A_BITS, 0 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x3 5.7K 2.46: MX2 12 b REC 3 s + kontrola", { { A_BITS, 4 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x3 5.7K 2.46: MX2 10 b REC 3 s + kontrola", { { A_BITS, 3 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x3 5.7K 2.46: MX2 9 b REC 3 s + kontrola", { { A_BITS, 2 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x3 5.7K 2.46: MX2 8 b REC 3 s + kontrola + LV po REC 8 s", { { A_BITS, 1 }, { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x3 5.7K 2.46: MX2 prehrani 8 b klipu + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x3 5.4K 2.39: MX2 rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(1, 1) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
+    { "1x3 5.4K 2.39: MX2 14 b REC 3 s + kontrola", { { A_BITS, 0 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x3 5.4K 2.39: MX2 12 b REC 3 s + kontrola", { { A_BITS, 4 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x3 5.4K 2.39: MX2 10 b REC 3 s + kontrola", { { A_BITS, 3 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x3 5.4K 2.39: MX2 9 b REC 3 s + kontrola", { { A_BITS, 2 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x3 5.4K 2.39: MX2 8 b REC 3 s + kontrola + LV po REC 8 s", { { A_BITS, 1 }, { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x3 5.4K 2.39: MX2 prehrani 8 b klipu + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x3 5.4K 2.35: MX2 rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(1, 2) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
+    { "1x3 5.4K 2.35: MX2 14 b REC 3 s + kontrola", { { A_BITS, 0 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x3 5.4K 2.35: MX2 12 b REC 3 s + kontrola", { { A_BITS, 4 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x3 5.4K 2.35: MX2 10 b REC 3 s + kontrola", { { A_BITS, 3 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x3 5.4K 2.35: MX2 9 b REC 3 s + kontrola", { { A_BITS, 2 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x3 5.4K 2.35: MX2 8 b REC 3 s + kontrola + LV po REC 8 s", { { A_BITS, 1 }, { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x3 5.4K 2.35: MX2 prehrani 8 b klipu + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x3 5.1K 2.20: MX2 rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(1, 3) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
+    { "1x3 5.1K 2.20: MX2 14 b REC 3 s + kontrola", { { A_BITS, 0 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x3 5.1K 2.20: MX2 12 b REC 3 s + kontrola", { { A_BITS, 4 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x3 5.1K 2.20: MX2 10 b REC 3 s + kontrola", { { A_BITS, 3 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x3 5.1K 2.20: MX2 9 b REC 3 s + kontrola", { { A_BITS, 2 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x3 5.1K 2.20: MX2 8 b REC 3 s + kontrola + LV po REC 8 s", { { A_BITS, 1 }, { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x3 5.1K 2.20: MX2 prehrani 8 b klipu + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x3 4.7K 2:1: MX2 rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(1, 4) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
+    { "1x3 4.7K 2:1: MX2 14 b REC 3 s + kontrola", { { A_BITS, 0 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x3 4.7K 2:1: MX2 12 b REC 3 s + kontrola", { { A_BITS, 4 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x3 4.7K 2:1: MX2 10 b REC 3 s + kontrola", { { A_BITS, 3 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x3 4.7K 2:1: MX2 9 b REC 3 s + kontrola", { { A_BITS, 2 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x3 4.7K 2:1: MX2 8 b REC 3 s + kontrola + LV po REC 8 s", { { A_BITS, 1 }, { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x3 4.7K 2:1: MX2 prehrani 8 b klipu + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x3 4.1K 16:9: MX2 rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(1, 5) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
+    { "1x3 4.1K 16:9: MX2 14 b REC 3 s + kontrola", { { A_BITS, 0 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x3 4.1K 16:9: MX2 12 b REC 3 s + kontrola", { { A_BITS, 4 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x3 4.1K 16:9: MX2 10 b REC 3 s + kontrola", { { A_BITS, 3 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x3 4.1K 16:9: MX2 9 b REC 3 s + kontrola", { { A_BITS, 2 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x3 4.1K 16:9: MX2 8 b REC 3 s + kontrola + LV po REC 8 s", { { A_BITS, 1 }, { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x3 4.1K 16:9: MX2 prehrani 8 b klipu + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x3 UHD 16:9: MX2 rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(1, 6) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
+    { "1x3 UHD 16:9: MX2 14 b REC 3 s + kontrola", { { A_BITS, 0 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x3 UHD 16:9: MX2 12 b REC 3 s + kontrola", { { A_BITS, 4 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x3 UHD 16:9: MX2 10 b REC 3 s + kontrola", { { A_BITS, 3 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x3 UHD 16:9: MX2 9 b REC 3 s + kontrola", { { A_BITS, 2 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x3 UHD 16:9: MX2 8 b REC 3 s + kontrola + LV po REC 8 s", { { A_BITS, 1 }, { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x3 UHD 16:9: MX2 prehrani 8 b klipu + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x3 5.7K 1.53: MX2 rezim (Crop mood jako menu) + LV 12 s", { { A_CMS, CMS(1, 7) }, { A_MODE, W_CFG }, { A_LVMEAS, 12 } } }, \
+    { "1x3 5.7K 1.53: MX2 14 b REC 3 s + kontrola", { { A_BITS, 0 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x3 5.7K 1.53: MX2 12 b REC 3 s + kontrola", { { A_BITS, 4 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x3 5.7K 1.53: MX2 10 b REC 3 s + kontrola", { { A_BITS, 3 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x3 5.7K 1.53: MX2 9 b REC 3 s + kontrola", { { A_BITS, 2 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x3 5.7K 1.53: MX2 8 b REC 3 s + kontrola + LV po REC 8 s", { { A_BITS, 1 }, { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x3 5.7K 1.53: MX2 prehrani 8 b klipu + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }, \
+    { "3x3 1080p 3:2 23.976: MX2 rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(2, 0) }, { A_CMO, CMO(1, 0) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
+    { "3x3 1080p 3:2 23.976: MX2 14 b REC 3 s + kontrola", { { A_BITS, 0 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "3x3 1080p 3:2 23.976: MX2 12 b REC 3 s + kontrola", { { A_BITS, 4 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "3x3 1080p 3:2 23.976: MX2 10 b REC 3 s + kontrola", { { A_BITS, 3 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "3x3 1080p 3:2 23.976: MX2 9 b REC 3 s + kontrola", { { A_BITS, 2 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "3x3 1080p 3:2 23.976: MX2 8 b REC 3 s + kontrola + LV po REC 8 s", { { A_BITS, 1 }, { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "3x3 1080p 3:2 23.976: MX2 prehrani 8 b klipu + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }, \
+    { "3x3 1080p 3:2 25: MX2 rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(2, 0) }, { A_CMO, CMO(1, 2) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
+    { "3x3 1080p 3:2 25: MX2 14 b REC 3 s + kontrola", { { A_BITS, 0 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "3x3 1080p 3:2 25: MX2 12 b REC 3 s + kontrola", { { A_BITS, 4 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "3x3 1080p 3:2 25: MX2 10 b REC 3 s + kontrola", { { A_BITS, 3 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "3x3 1080p 3:2 25: MX2 9 b REC 3 s + kontrola", { { A_BITS, 2 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "3x3 1080p 3:2 25: MX2 8 b REC 3 s + kontrola + LV po REC 8 s", { { A_BITS, 1 }, { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "3x3 1080p 3:2 25: MX2 prehrani 8 b klipu + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }, \
+    { "3x3 1080p 3:2 40: MX2 rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(2, 0) }, { A_CMO, CMO(1, 1) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
+    { "3x3 1080p 3:2 40: MX2 14 b REC 3 s + kontrola", { { A_BITS, 0 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "3x3 1080p 3:2 40: MX2 12 b REC 3 s + kontrola", { { A_BITS, 4 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "3x3 1080p 3:2 40: MX2 10 b REC 3 s + kontrola", { { A_BITS, 3 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "3x3 1080p 3:2 40: MX2 9 b REC 3 s + kontrola", { { A_BITS, 2 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "3x3 1080p 3:2 40: MX2 8 b REC 3 s + kontrola + LV po REC 8 s", { { A_BITS, 1 }, { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "3x3 1080p 3:2 40: MX2 prehrani 8 b klipu + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }, \
+    { "3x3 1080p 16:9 23.976: MX2 rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(2, 1) }, { A_CMO, CMO(1, 0) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
+    { "3x3 1080p 16:9 23.976: MX2 14 b REC 3 s + kontrola", { { A_BITS, 0 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "3x3 1080p 16:9 23.976: MX2 12 b REC 3 s + kontrola", { { A_BITS, 4 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "3x3 1080p 16:9 23.976: MX2 10 b REC 3 s + kontrola", { { A_BITS, 3 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "3x3 1080p 16:9 23.976: MX2 9 b REC 3 s + kontrola", { { A_BITS, 2 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "3x3 1080p 16:9 23.976: MX2 8 b REC 3 s + kontrola + LV po REC 8 s", { { A_BITS, 1 }, { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "3x3 1080p 16:9 23.976: MX2 prehrani 8 b klipu + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }, \
+    { "3x3 1080p 16:9 25: MX2 rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(2, 1) }, { A_CMO, CMO(1, 2) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
+    { "3x3 1080p 16:9 25: MX2 14 b REC 3 s + kontrola", { { A_BITS, 0 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "3x3 1080p 16:9 25: MX2 12 b REC 3 s + kontrola", { { A_BITS, 4 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "3x3 1080p 16:9 25: MX2 10 b REC 3 s + kontrola", { { A_BITS, 3 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "3x3 1080p 16:9 25: MX2 9 b REC 3 s + kontrola", { { A_BITS, 2 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "3x3 1080p 16:9 25: MX2 8 b REC 3 s + kontrola + LV po REC 8 s", { { A_BITS, 1 }, { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "3x3 1080p 16:9 25: MX2 prehrani 8 b klipu + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }, \
+    { "3x3 1080p 16:9 40: MX2 rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(2, 1) }, { A_CMO, CMO(1, 1) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
+    { "3x3 1080p 16:9 40: MX2 14 b REC 3 s + kontrola", { { A_BITS, 0 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "3x3 1080p 16:9 40: MX2 12 b REC 3 s + kontrola", { { A_BITS, 4 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "3x3 1080p 16:9 40: MX2 10 b REC 3 s + kontrola", { { A_BITS, 3 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "3x3 1080p 16:9 40: MX2 9 b REC 3 s + kontrola", { { A_BITS, 2 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "3x3 1080p 16:9 40: MX2 8 b REC 3 s + kontrola + LV po REC 8 s", { { A_BITS, 1 }, { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "3x3 1080p 16:9 40: MX2 prehrani 8 b klipu + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }, \
+    { "OFF (Canon nativ): MX2 rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(0, 0) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
+    { "OFF (Canon nativ): MX2 14 b REC 3 s + kontrola + LV po REC 8 s", { { A_BITS, 0 }, { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "OFF (Canon nativ): MX2 prehrani 14 b klipu + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3.3K 16:9: MX2 rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(3, 0) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3.3K 16:9: MX2 9 b REC 3 s + kontrola", { { A_BITS, 2 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x1 3.3K 16:9: MX2 8 b REC 3 s + kontrola + LV po REC 8 s", { { A_BITS, 1 }, { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3.3K 2.39: MX2 rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(3, 1) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3.3K 2.39: MX2 14 b REC 3 s + kontrola", { { A_BITS, 0 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x1 3.3K 2.39: MX2 8 b REC 3 s + kontrola + LV po REC 8 s", { { A_BITS, 1 }, { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3.3K 2.35: MX2 rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(3, 2) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3.3K 2.35: MX2 14 b REC 3 s + kontrola", { { A_BITS, 0 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x1 3.3K 2.35: MX2 12 b REC 3 s + kontrola + LV po REC 8 s", { { A_BITS, 4 }, { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3K 16:9: MX2 rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(3, 5) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3K 16:9: MX2 12 b REC 3 s + kontrola", { { A_BITS, 4 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x1 3K 16:9: MX2 10 b REC 3 s + kontrola + LV po REC 8 s", { { A_BITS, 3 }, { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3K 2.39: MX2 rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(3, 6) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3K 2.39: MX2 10 b REC 3 s + kontrola", { { A_BITS, 3 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x1 3K 2.39: MX2 9 b REC 3 s + kontrola + LV po REC 8 s", { { A_BITS, 2 }, { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3K 2.35: MX2 rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(3, 7) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3K 2.35: MX2 9 b REC 3 s + kontrola", { { A_BITS, 2 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x1 3K 2.35: MX2 8 b REC 3 s + kontrola + LV po REC 8 s", { { A_BITS, 1 }, { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 2.8K 16:9: MX2 rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(3, 8) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
+    { "1x1 2.8K 16:9: MX2 14 b REC 3 s + kontrola", { { A_BITS, 0 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x1 2.8K 16:9: MX2 8 b REC 3 s + kontrola + LV po REC 8 s", { { A_BITS, 1 }, { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 2.8K 2.39: MX2 rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(3, 9) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
+    { "1x1 2.8K 2.39: MX2 14 b REC 3 s + kontrola", { { A_BITS, 0 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x1 2.8K 2.39: MX2 12 b REC 3 s + kontrola + LV po REC 8 s", { { A_BITS, 4 }, { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 2.8K 2.35: MX2 rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(3, 10) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
+    { "1x1 2.8K 2.35: MX2 12 b REC 3 s + kontrola", { { A_BITS, 4 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x1 2.8K 2.35: MX2 10 b REC 3 s + kontrola + LV po REC 8 s", { { A_BITS, 3 }, { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 2.5K 16:9: MX2 rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(3, 11) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
+    { "1x1 2.5K 16:9: MX2 10 b REC 3 s + kontrola", { { A_BITS, 3 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x1 2.5K 16:9: MX2 9 b REC 3 s + kontrola + LV po REC 8 s", { { A_BITS, 2 }, { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 2.5K 2.39: MX2 rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(3, 12) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
+    { "1x1 2.5K 2.39: MX2 9 b REC 3 s + kontrola", { { A_BITS, 2 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x1 2.5K 2.39: MX2 8 b REC 3 s + kontrola + LV po REC 8 s", { { A_BITS, 1 }, { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 2.5K 2.35: MX2 rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(3, 13) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
+    { "1x1 2.5K 2.35: MX2 14 b REC 3 s + kontrola", { { A_BITS, 0 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x1 2.5K 2.35: MX2 8 b REC 3 s + kontrola + LV po REC 8 s", { { A_BITS, 1 }, { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 UHD 2.50: MX2 rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(3, 16) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
+    { "1x1 UHD 2.50: MX2 10 b REC 3 s + kontrola + LV po REC 8 s", { { A_BITS, 3 }, { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3K 1.60: MX2 rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(3, 17) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3K 1.60: MX2 9 b REC 3 s + kontrola + LV po REC 8 s", { { A_BITS, 2 }, { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 4K 2.71: MX2 rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(3, 15) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
+    { "1x1 4K 2.71: MX2 8 b REC 3 s + kontrola + LV po REC 8 s", { { A_BITS, 1 }, { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3.5K 2.39: MX2 rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(3, 3) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3.5K 2.39: MX2 12 b REC 3 s + kontrola", { { A_BITS, 4 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x1 3.5K 2.39: MX2 10 b REC 3 s + kontrola", { { A_BITS, 3 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x1 3.5K 2.39: MX2 8 b REC 3 s + kontrola + LV po REC 8 s", { { A_BITS, 1 }, { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3.5K 2.35: MX2 rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(3, 4) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3.5K 2.35: MX2 14 b REC 3 s + kontrola", { { A_BITS, 0 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x1 3.5K 2.35: MX2 10 b REC 3 s + kontrola", { { A_BITS, 3 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x1 3.5K 2.35: MX2 9 b REC 3 s + kontrola + LV po REC 8 s", { { A_BITS, 2 }, { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3.5K 2.20: MX2 rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(3, 19) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
+    { "1x1 3.5K 2.20: MX2 12 b REC 3 s + kontrola", { { A_BITS, 4 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x1 3.5K 2.20: MX2 9 b REC 3 s + kontrola", { { A_BITS, 2 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x1 3.5K 2.20: MX2 8 b REC 3 s + kontrola + LV po REC 8 s", { { A_BITS, 1 }, { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 2K 16:9 Full: MX2 rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(3, 14) }, { A_CMO, CMO(4, 0) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
+    { "1x1 2K 16:9 Full: MX2 14 b REC 3 s + kontrola", { { A_BITS, 0 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x1 2K 16:9 Full: MX2 12 b REC 3 s + kontrola", { { A_BITS, 4 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x1 2K 16:9 Full: MX2 10 b REC 3 s + kontrola", { { A_BITS, 3 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x1 2K 16:9 Full: MX2 9 b REC 3 s + kontrola", { { A_BITS, 2 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x1 2K 16:9 Full: MX2 8 b REC 3 s + kontrola + LV po REC 8 s", { { A_BITS, 1 }, { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 2K 16:9 Full: MX2 prehrani 8 b klipu + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 2K 16:9 1:1: MX2 rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(3, 14) }, { A_CMO, CMO(4, 1) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
+    { "1x1 2K 16:9 1:1: MX2 14 b REC 3 s + kontrola", { { A_BITS, 0 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x1 2K 16:9 1:1: MX2 10 b REC 3 s + kontrola + LV po REC 8 s", { { A_BITS, 3 }, { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 2K 16:9 1:1: MX2 prehrani 10 b klipu + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 2K 3:2: MX2 rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(3, 18) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
+    { "1x1 2K 3:2: MX2 14 b REC 3 s + kontrola", { { A_BITS, 0 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x1 2K 3:2: MX2 12 b REC 3 s + kontrola", { { A_BITS, 4 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x1 2K 3:2: MX2 10 b REC 3 s + kontrola", { { A_BITS, 3 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x1 2K 3:2: MX2 9 b REC 3 s + kontrola", { { A_BITS, 2 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x1 2K 3:2: MX2 8 b REC 3 s + kontrola + LV po REC 8 s", { { A_BITS, 1 }, { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 2K 3:2: MX2 prehrani 8 b klipu + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 5.8K 3:2 7.4 fps Full: MX2 rezim (Crop mood jako menu)", { { A_CMS, CMS(3, 20) }, { A_CMO, CMO(2, 0) }, { A_CMO, CMO(3, 0) }, { A_MODE, W_CFG } } }, \
+    { "1x1 5.8K 3:2 7.4 fps Full: MX2 LV 12 s", { { A_LVMEAS, 12 } } }, \
+    { "1x1 5.8K 3:2 7.4 fps Full: MX2 14 b REC 3 s + kontrola", { { A_BITS, 0 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x1 5.8K 3:2 7.4 fps Full: MX2 12 b REC 3 s + kontrola", { { A_BITS, 4 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x1 5.8K 3:2 7.4 fps Full: MX2 10 b REC 3 s + kontrola", { { A_BITS, 3 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x1 5.8K 3:2 7.4 fps Full: MX2 9 b REC 3 s + kontrola", { { A_BITS, 2 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x1 5.8K 3:2 7.4 fps Full: MX2 8 b REC 3 s + kontrola + LV po REC 8 s", { { A_BITS, 1 }, { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 5.8K 3:2 7.4 fps Full: MX2 prehrani 8 b klipu + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 5.8K 3:2 6 fps Full: MX2 rezim (Crop mood jako menu)", { { A_CMS, CMS(3, 20) }, { A_CMO, CMO(2, 1) }, { A_CMO, CMO(3, 0) }, { A_MODE, W_CFG } } }, \
+    { "1x1 5.8K 3:2 6 fps Full: MX2 LV 12 s", { { A_LVMEAS, 12 } } }, \
+    { "1x1 5.8K 3:2 6 fps Full: MX2 14 b REC 3 s + kontrola", { { A_BITS, 0 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x1 5.8K 3:2 6 fps Full: MX2 12 b REC 3 s + kontrola", { { A_BITS, 4 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x1 5.8K 3:2 6 fps Full: MX2 10 b REC 3 s + kontrola", { { A_BITS, 3 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x1 5.8K 3:2 6 fps Full: MX2 9 b REC 3 s + kontrola", { { A_BITS, 2 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x1 5.8K 3:2 6 fps Full: MX2 8 b REC 3 s + kontrola + LV po REC 8 s", { { A_BITS, 1 }, { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 5.8K 3:2 6 fps Full: MX2 prehrani 8 b klipu + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 5.8K 3:2 5 fps Full: MX2 rezim (Crop mood jako menu)", { { A_CMS, CMS(3, 20) }, { A_CMO, CMO(2, 2) }, { A_CMO, CMO(3, 0) }, { A_MODE, W_CFG } } }, \
+    { "1x1 5.8K 3:2 5 fps Full: MX2 LV 12 s", { { A_LVMEAS, 12 } } }, \
+    { "1x1 5.8K 3:2 5 fps Full: MX2 14 b REC 3 s + kontrola", { { A_BITS, 0 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x1 5.8K 3:2 5 fps Full: MX2 12 b REC 3 s + kontrola", { { A_BITS, 4 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x1 5.8K 3:2 5 fps Full: MX2 10 b REC 3 s + kontrola", { { A_BITS, 3 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x1 5.8K 3:2 5 fps Full: MX2 9 b REC 3 s + kontrola", { { A_BITS, 2 }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }, \
+    { "1x1 5.8K 3:2 5 fps Full: MX2 8 b REC 3 s + kontrola + LV po REC 8 s", { { A_BITS, 1 }, { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 5.8K 3:2 5 fps Full: MX2 prehrani 8 b klipu + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }, \
+    { "1x1 5.8K 3:2 5 fps Centre: MX2 rezim (Crop mood jako menu)", { { A_CMS, CMS(3, 20) }, { A_CMO, CMO(2, 2) }, { A_CMO, CMO(3, 1) }, { A_MODE, W_CFG } } }, \
+    { "1x1 5.8K 3:2 5 fps Centre: MX2 LV 12 s", { { A_LVMEAS, 12 } } }, \
+    { "1x1 5.8K 3:2 5 fps Centre: MX2 14 b REC 3 s + kontrola + LV po REC 8 s", { { A_BITS, 0 }, { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }
+/* MX2: 3x3 45 / 48 / 50 / 59.94 v1.0 = puvodni presety 3x3_1X_45p..60p — jen s Canon Movie rec. size 1280x720 50/60 (user prepne v Canon menu); REC 5 s 14 / 10 b
+ * + prehrani; rozmery zaznamu se jen loguji (otevrena otazka popisku 1040p / 800p vs mlv_lite 1.85:1 / 2.50:1 — mereni). */
+#define T2_V720 \
+    { "3x3 720p: brana Canon 1280x720 50/60 fps", { { A_V720, 0 } } }, \
+    { "3x3 720p 45: MX2 rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(2, 0) }, { A_CMO, CMO(1, 3) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
+    { "3x3 720p 45: MX2 14 b REC 5 s + kontrola", { { A_BITS, 0 }, { A_RECFULL, 5 }, { A_CHECK, 0 } } }, \
+    { "3x3 720p 45: MX2 10 b REC 5 s + kontrola + LV po REC 8 s", { { A_BITS, 3 }, { A_RECFULL, 5 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "3x3 720p 45: MX2 prehrani 10 b klipu + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }, \
+    { "3x3 720p 48: MX2 rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(2, 0) }, { A_CMO, CMO(1, 4) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
+    { "3x3 720p 48: MX2 14 b REC 5 s + kontrola", { { A_BITS, 0 }, { A_RECFULL, 5 }, { A_CHECK, 0 } } }, \
+    { "3x3 720p 48: MX2 10 b REC 5 s + kontrola + LV po REC 8 s", { { A_BITS, 3 }, { A_RECFULL, 5 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "3x3 720p 48: MX2 prehrani 10 b klipu + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }, \
+    { "3x3 720p 50: MX2 rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(2, 0) }, { A_CMO, CMO(1, 5) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
+    { "3x3 720p 50: MX2 14 b REC 5 s + kontrola", { { A_BITS, 0 }, { A_RECFULL, 5 }, { A_CHECK, 0 } } }, \
+    { "3x3 720p 50: MX2 10 b REC 5 s + kontrola + LV po REC 8 s", { { A_BITS, 3 }, { A_RECFULL, 5 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "3x3 720p 50: MX2 prehrani 10 b klipu + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }, \
+    { "3x3 720p 59.94: MX2 rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(2, 0) }, { A_CMO, CMO(1, 6) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
+    { "3x3 720p 59.94: MX2 14 b REC 5 s + kontrola", { { A_BITS, 0 }, { A_RECFULL, 5 }, { A_CHECK, 0 } } }, \
+    { "3x3 720p 59.94: MX2 10 b REC 5 s + kontrola + LV po REC 8 s", { { A_BITS, 3 }, { A_RECFULL, 5 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }, \
+    { "3x3 720p 59.94: MX2 prehrani 10 b klipu + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }
 static const tstep_t t2_steps[] = {   /* T2 STABLE: vsechny rezimy Crop mood; plne: klid / REC / po REC / menu / prehravac / REC po prehrani */
     T2_ALL13,
     T2_MODE("3x3 1080p", 2, 8),
     T2_ALL11,
     T2_HALF,   /* T2v19 */
-    T2_PMX,    /* PMX1: matice nahledu (pred bitovou matici — ta muze beh ukoncit ASSERTem) */
-    T2_BITS,
+    T2_PMX,    /* PMX1: matice nahledu */
+    T2_MX2,    /* MX2: vsechny rezimy × bity (nahrazuje T2_BITS — ta zustava jako cast „jen bity“; posledni: ASSERT 12 b muze beh ukoncit) */
     T2_BACK,
 };
 /* T2v15 (user 24.10.: „neni to neefektivni? spustit separatni casti“): CAST T2 = tataz kriteria a T2SUM, jen vybrane kroky; STABLE brana = jen „All“.
@@ -466,6 +699,8 @@ static const tstep_t t2p_kd1[] = { { "1x1 X0 Full: Preview Full (CENTER_Z)", { {
     { "1x1 4K 2.71: X0 Full 12 b + rezim + klidne LV 28 s", { { A_BITS, 4 }, { A_MODE, W11(15) }, { A_LVMEAS, 28 } } }, T2_X0L("4K 2.71"), T2_X0L("4K 2.71"), T2_X0L("4K 2.71"), T2_X0L("4K 2.71"),
     { "1x1 3K 1.60: X0 Full 12 b + rezim + klidne LV 28 s", { { A_BITS, 4 }, { A_MODE, W11(17) }, { A_LVMEAS, 28 } } }, T2_X0L("3K 1.60"), T2_X0L("3K 1.60"), T2_BACK };
 static const tstep_t t2p_pmx[] = { T2_PMX, T2_BACK };   /* PMX1: samostatne (T2P19.TXT) */
+static const tstep_t t2p_mx2[] = { T2_MX2, T2_BACK };   /* MX2: samostatne (T2P23.TXT) */
+static const tstep_t t2p_v720[] = { T2_V720, T2_BACK };   /* MX2: Canon 720p (T2P24.TXT) */
 /* MH1 (16.11., memory research_2026_11_15_optimalizace A_DELKA_REC §5 T1): More hacks ABC 2 / 0 / 1 / 2 na 4K Full 3/4 2031 a 3K 1.60 Full 1545, 12 b, nahled za REC,
  * kazdy klip do samovolneho zastaveni (strop 60 s). Radky „REC+ zapis“ / „REC+ hacks klipu“ nesou MiB/s, readback hacks z BUF1 klipu a tik VD AEWB / lvface
  * pred / za / po REC. T2P20.TXT. Hodnotu usera vraci mh_restore (konec i preruseni). Scena staticka a detailni (zapis / delka), stejna pro vsechna ramena. */
@@ -509,7 +744,7 @@ static const tstep_t t2p_px5[] = {   /* A_PREV jen z 1x3 (T2v19b/d: A_PREV v bez
     { "1x1 3.3K 16:9 Full: prehrani UHD klipu (P5 -> UHD Full 1905) + LV 8 s", { { A_PLAYNEW, 1905 }, { A_LVMEAS, 8 } } },
     { "1x3 5.7K 2.46: rezim + LV 8 s", { { A_MODE, 1 }, { A_LVMEAS, 8 } } },
     { "1x3 5.7K 2.46: prehrani UHD klipu (P5 -> UHD Full 1905) + LV 8 s", { { A_PLAYNEW, 1905 }, { A_LVMEAS, 8 } } }, T2_BACK };
-#define T2P_N 23   /* X0F1: + X0 Full; FX633: + 4K 2.71 (T2P16.TXT); RB1: + Budget RB1 (T2P17.TXT); K-D1: + K-D1 ABAB (T2P18.TXT); PMX1: + Matice nahledu (T2P19.TXT); MH1: + More hacks ABC (T2P20.TXT); SND1/PX0: T2P21.TXT; P5X0: + PLAY X0 switch (T2P22.TXT) */
+#define T2P_N 25   /* MX2: + Matice v1.0 (T2P23.TXT), 3x3 720p HFR (T2P24.TXT);  X0F1: + X0 Full; FX633: + 4K 2.71 (T2P16.TXT); RB1: + Budget RB1 (T2P17.TXT); K-D1: + K-D1 ABAB (T2P18.TXT); PMX1: + Matice nahledu (T2P19.TXT); MH1: + More hacks ABC (T2P20.TXT); SND1/PX0: T2P21.TXT; P5X0: + PLAY X0 switch (T2P22.TXT) */
 static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] = {
     { "vse (STABLE)", t2_steps, (int)COUNT(t2_steps) }, { "jen 1x3", t2p_13, (int)COUNT(t2p_13) },
     { "jen 1x1", t2p_11, (int)COUNT(t2p_11) }, { "1x3 -> 3x3 6x", t2p_sw, (int)COUNT(t2p_sw) }, { "jen bity (matice)", t2p_bits, (int)COUNT(t2p_bits) },
@@ -528,7 +763,9 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "Matice nahledu (vsechny Preview x presety, bity 14-8)", t2p_pmx, (int)COUNT(t2p_pmx) },   /* PMX1 */
     { "More hacks ABC (2/0/1/2: 4K Full 3/4, 3K Full)", t2p_mh, (int)COUNT(t2p_mh) },   /* MH1 */
     { "SND1 ABAB + PLAY X0 (4K Full 3/4 14 b zvuk, PLAY 4K + 3K)", t2p_hs, (int)COUNT(t2p_hs) },   /* SND1 + PX0 (FX647) */
-    { "PLAY X0 prepnuti (P5: X0 Full z X0 Full / Half / Centre, 3.3K, 1x3)", t2p_px5, (int)COUNT(t2p_px5) } };   /* P5X0 (FX649) */
+    { "PLAY X0 prepnuti (P5: X0 Full z X0 Full / Half / Centre, 3.3K, 1x3)", t2p_px5, (int)COUNT(t2p_px5) },   /* P5X0 (FX649) */
+    { "Matice v1.0 (MX2: vsechny rezimy Crop mood x bity 14-8)", t2p_mx2, (int)COUNT(t2p_mx2) },   /* MX2 */
+    { "3x3 720p HFR (Canon 720p 50/60: 45 / 48 / 50 / 59.94)", t2p_v720, (int)COUNT(t2p_v720) } };   /* MX2 */
 static int t2_chain = 0;   /* XT1: beh „All“ = 1. faze cast T2P_EXT, pak brana t2_steps (T2SUM.TXT) */
 static int t2_part = 0;   /* volba v menu, schvalne bez CONFIG (po zapnuti vzdy cele T2) */
 static int t2_run = 0;    /* FX594: cast T2 bezici / posledniho behu (zachycena v t_start — jmeno logu nezavisi na menu) */
@@ -596,6 +833,10 @@ static uint32_t chk_dup = 0, chk_pfn = 0, chk_psz = 0, chk_ph = 0;
 /* T2v21 (FX557, T2 All 08.11. [M] krok 83: 1 opakovany snimek bez cisla a casu v logu): VIDF timestamp (us od startu klipu, dolnich 32 b) — dt sousednich cisel min/max
  * a u prvnich 2 opakovanych cislo snimku + dt k predchozimu (dvojity vsync ⇒ dt << 1/fps; stara data pri pravidelnem vsyncu ⇒ dt ≈ 1/fps) */
 static uint32_t chk_pts = 0, chk_dtn = 0, chk_dtmin = 0, chk_dtmax = 0, chk_dfn[2], chk_ddt[2];
+static uint32_t chk_fps = 0, chk_rw = 0, chk_rh = 0; static int32_t chk_bpp = 0;   /* MX2: MLVI fps ×1000, RAWI xRes / yRes / bits_per_pixel */
+static int rec_ed = 0, rec_ew = 0, rec_eh = 0;   /* MX2: ocekavane rozmery zaznamu pri startu REC (crop_mood_rec_dims) */
+static int ms_fps = 0;   /* MX2: fps rezimu pri startu okna LV (prah sw/s) */
+#define BAT_MIN 12   /* MX2: baterie pod 12 % ⇒ cisty konec testu (pravidlo 3: zadne vybiti uprostred zapisu) */
 /* T2v22 (FX558, Clip scan [M] 08.11.: krok 83 = FALESNY POPLACH — snimek 6 vs 5 v M08-1744 stejna velikost + stejnych 64 B uprostred, cela data
  * se lisi (0 z 91 bloku, 676 656 z 737 648 slov); ~8 % slov shodnych i u bezneho paru = plocha mista tmave 8 b sceny) ⇒ kandidat ze stredu se potvrdi
  * 8 okny (cs_win8 v cscan_core.c, PC test): CHYBA jen pri >= 2 neplochych shodnych oknech (8 z 8 = opakovany, mene = castecne stara data) */
@@ -615,6 +856,14 @@ extern int __attribute__((weak)) crop_mood_prev(void);   /* APO1: crop_rec — P
 extern const char * __attribute__((weak)) crop_mood_p11_name(int i);   /* T2v8: crop_rec — jmeno presetu 1x1 (mimo rozsah „1x1“) */
 extern int __attribute__((weak)) crop_mood_p11_eff(void);              /* T2v10: crop_rec — efektivni preset 1x1 (-1 = LV neni 1x1); p11_now zna jen sady prehravace (FX331 [M] K9 ⇒ -1) */
 extern int __attribute__((weak)) crop_x5_w;                             /* T2v10: crop_rec — aplikovana sada nahledu 1x1 (jen log) */
+extern int __attribute__((weak)) crop_mood_t2set(int mode, int pi);    /* MX2: crop_rec — rezim + radek tabulky jako menu (−1 = volby usera zpet) */
+extern int __attribute__((weak)) crop_mood_t2opt(int key, int val);    /* MX2: crop_rec — volba jako menu (readback, −1 = neplatne) */
+extern int __attribute__((weak)) crop_mood_rec_dims(int *w, int *h);   /* MX2: crop_rec — rozmery zaznamu efektivniho rezimu z tabulek (0 = neznamy) */
+extern int __attribute__((weak)) crop_mood_pending(void);              /* MX2: crop_rec — zvoleny rezim jeste neaplikovan */
+extern int __attribute__((weak)) crop_preset_index;                    /* MX2: crop_rec — efektivni preset (log) */
+extern volatile uint32_t __attribute__((weak)) mlvl_bits[5];           /* MX2: mlv_lite pri startu REC — [0] BPP, [1] BPP_D, [2] bitdepth crop_rec (analog) */
+extern int GetBatteryLevel(void);                                       /* MX2: jadro battery.c (obnova 1× za 10 s) */
+extern int fps_get_current_x1000(void);                                  /* MX2: jadro fps.c — fps bezicich casovacu (prah LV, delka REC) */
 extern volatile uint32_t __attribute__((weak)) lvfix_pwr_ev;            /* T2v11: lvfix — vypinac ⇒ ani OSD (pravidlo 1) */
 extern volatile uint32_t __attribute__((weak)) mlvl_tc[16];             /* T2v12: mlv_lite — [14] chyb komprese za REC klipu (nuluje PREPARING) */
 extern volatile int __attribute__((weak)) crop_h1_cur, crop_13_h1n;     /* T2v14: crop_rec F1 — HEAD1 (VD) aktualni posun = rameno ABAB (FX340: po minutach), seznamu 1x3 (info) */
@@ -672,6 +921,7 @@ static uint32_t osd_t0 = 0, osd_end = 0; static uint32_t osd_col = COLOR_YELLOW;
 static const char *mode_name(int w)
 {
     if ((w & 0xFF) == 4) { static char b[32]; snprintf(b, sizeof(b), "1x1 %s", &crop_mood_p11_name ? crop_mood_p11_name(w >> 16) : "?"); return b; }
+    if (w == W_CFG) return "Crop mood (volby T2)";   /* MX2 */
     return w == 1 ? "1x3 5.7K 2.46" : w == 3 ? "1x3 4.1K 16:9" : w == 2 ? "3x3 1080p" : "puvodni (Crop mood)";
 }
 
@@ -699,6 +949,7 @@ static int t0_flush(void)
     if (!tlog || (LF && !LF->fio_ok())) return 0;   /* T2e (FX77): nic na kartu po vypinaci / za REC */
     char fn[32];   /* FX594: cast T2 = vlastni soubor T2Pnn.TXT (nn = poradi v menu „T2 part“), T2SUM.TXT jen „All (STABLE)“ — brana stable_check beze zmeny */
     if (sc == 2 && t2_run) { if (tlog_part) snprintf(fn, sizeof(fn), "ML/LOGS/T2P%02d_%d.TXT", t2_run, tlog_part + 1); else snprintf(fn, sizeof(fn), "ML/LOGS/T2P%02d.TXT", t2_run); }
+    else if (tlog_part) snprintf(fn, sizeof(fn), "ML/LOGS/%sSUM_%d.TXT", SC[sc].tag, tlog_part + 1);   /* MX2: brana s PMX + MX2 ~400 kB ⇒ dily T2SUM_2.TXT … */
     else snprintf(fn, sizeof(fn), "ML/LOGS/%sSUM.TXT", SC[sc].tag);
     FILE *f = FIO_CreateFile(fn); if (!f) return 0;   /* T2g: cely soubor znovu (zadne pripojovani) */
     FIO_WriteFile(f, tlog, tlog_n); FIO_CloseFile(f);
@@ -706,6 +957,14 @@ static int t0_flush(void)
     return 1;
 }
 static void t0_log_reset(void) { tlog_n = 0; tlog_full = 0; tlog_fin = 0; tlog_part = 0; }
+static void t0_rmparts(void)   /* MX2: dily logu minuleho behu teze casti pryc (PC brana stable_check slepi T2SUM + T2SUM_n) — jen pri startu behu / faze (LV, zadny REC) */
+{
+    if (LF && !LF->fio_ok()) return;
+    static char fn[32];
+    for (int k = 2; k <= 12; k++) {
+        if (sc == 2 && t2_run) snprintf(fn, sizeof(fn), "ML/LOGS/T2P%02d_%d.TXT", t2_run, k); else snprintf(fn, sizeof(fn), "ML/LOGS/%sSUM_%d.TXT", SC[sc].tag, k);
+        FIO_RemoveFile(fn); }
+}
 #define TLOG_ROT (90 * 1024)   /* HZ1: Half ping-pong (100 kroku ~140 kB) — na zacatku kroku (nikdy za REC) po 90 kB ulozit dil a pokracovat v dalsim souboru */
 static void go(int s, uint32_t now) { st = s; st_t = now; }
 static void go_end(uint32_t now) { idle_since = 0; go(ST_WAIT_END, now); }    /* konec sezeni + navrat LV */
@@ -902,8 +1161,8 @@ static int pfile_emerg(int p)
 /* ── verdikt useku prehravani z rozdilu stavu (s0 = po rozjezdu, s1 = po SEG_MS) ── */
 enum { F_START = 1, F_FEWDEC = 2, F_DECERR = 4, F_RAW0 = 8, F_LCDBLACK = 16, F_NOSAMP = 32, F_EMERG = 64, F_END = 128, F_SAMESZ = 256, F_NOCLIP = 512, F_REC = 1024, F_FILE = 2048,
        F_MODE = 4096, F_LVFPS = 8192, F_LVLAG = 16384, F_LVFZ = 32768, F_LVOFF = 65536, F_LCDSTILL = 131072, F_FRAMES = 262144, F_MENU = 524288,
-       F_SDPART = 1048576, F_CERR = 2097152, F_LCDFRZ = 4194304, F_LCDFIX = 8388608, F_PART = 16777216, F_DUP = 33554432, F_RECFRZ = 67108864 };
-#define F_N 27
+       F_SDPART = 1048576, F_CERR = 2097152, F_LCDFRZ = 4194304, F_LCDFIX = 8388608, F_PART = 16777216, F_DUP = 33554432, F_RECFRZ = 67108864, F_RES = 134217728 };
+#define F_N 28
 enum { W_STALL = 1, W_IMG = 2, W_PSKIP = 4 };   /* T2v16: VAROVANI (krok OK, verdikt „S VYHRADOU“); W_IMG jen INFO (prahy metrik se kalibruji z cisteho behu) */
 #define W_VERD (W_STALL | W_PSKIP)
 #define W_N 3
@@ -957,7 +1216,8 @@ static void reasons(int bad, char *o, int n)
                                          "LV opakuje snimky (pyramida / HeadError+DeadLine)", "LV zamrzle", "LV neni / pauza", "LCD obraz stoji",
                                          "klipu chybi snimky", "ML menu se neotevrelo / nezavrelo", "SD cast klipu (.M00) chybi nebo je prazdna (spanning)",
                                          "chyby komprese za REC (rozbite snimky)", "LCD stal >= 1 s (zivost po 100 ms)", "zasek LCD nevyresen (pojistka lvfix)",
-                                         "neuplne (ruzove) snimky v zaznamu", "opakovane / castecne opakovane snimky v zaznamu (8 oken 64 B)", "nahled za REC stal >= 1 s" };
+                                         "neuplne (ruzove) snimky v zaznamu", "opakovane / castecne opakovane snimky v zaznamu (8 oken 64 B)", "nahled za REC stal >= 1 s",
+                                         "rozliseni zaznamu nesedi s Crop mood (RAWI vs tabulka crop_rec)" };
     int m = 0; o[0] = 0;
     for (int i = 0; i < F_N; i++) if (bad & (1 << i)) m += snprintf(o + m, n - m, "%s%s", m ? ", " : "", nm[i]);
 }
@@ -1072,7 +1332,7 @@ static void t0_final(uint32_t now)
         t0_log("   XT1: dale brana STABLE (All, T2SUM.TXT) bez zasahu usera\n"); t0_flush();
         ch_ok = n_ok; ch_fail = n_fail; ch_skip = n_skip; sd_abort_keep = sd_abort;   /* ochrana karty plati dal */
         t2_chain = 0; SC[2].st = T2P[0].st; SC[2].n = T2P[0].n; t2_run = 0; t2_prev = -1;
-        t0_free(); t0_log_reset(); rec_no = 0; rec_tot = 0; round_i = 0; step_i = 0; act_i = 0;   /* snimky LCD znovu v ST_SCAN; bity / Preview usera vraci az konec brany */
+        t0_free(); t0_log_reset(); t0_rmparts(); rec_no = 0; rec_tot = 0; round_i = 0; step_i = 0; act_i = 0;   /* snimky LCD znovu v ST_SCAN; bity / Preview usera vraci az konec brany; MX2: stare dily T2SUM_n pryc */
         snprintf(t0_stat, sizeof(t0_stat), "T2 extras done, STABLE gate starting...");
         go(ST_ARM, now); return;
     }
@@ -1138,7 +1398,7 @@ static void rf_post(uint32_t now)
     const uint32_t ck = &mlvl_wr[0] ? mlvl_wr[0] : 0u, cm = &mlvl_wr[0] ? mlvl_wr[1] : 0u, sk = &mlvl_wr[0] ? mlvl_wr[4] : 0u, sm = &mlvl_wr[0] ? mlvl_wr[5] : 0u;
     const int c10 = mib10(ck, cm), s10 = mib10(sk, sm), bad = rf_self && bf != 1; const uint32_t ms = rec_len;
     if (bad) step_bad |= F_REC;
-    if (rf_self && fr > 0) rec_len = (uint32_t)fr * 1001u / 24u;
+    if (rf_self && fr > 0) { const int f1 = fps_get_current_x1000(); const uint32_t fk = f1 > 1000 ? (uint32_t)f1 : 23976u; rec_len = (uint32_t)fr * 100000u / (fk / 10u); }   /* MX2: delka podle fps rezimu */
     t0_log("   REC+ vysledek: klip #%d od zapnuti, t od bootu %d ms | %s po %d ms (strop %d s), buffer_full %d, snimku mlv_lite %d%s | fronta pri konci %d sn. / %d KiB | %s, vystup %s ⇒ %s\n",
            nb, (int)now, rf_self ? "ZASTAVIL SE SAM" : "zastaven testem", (int)ms, (int)(rec_ms / 1000u), bf, fr, rf_self ? " (delka pro KONTROLU = snimky mlv_lite)" : "",
            qn, qk, mode_name(cur_w), hdmi_code >= 5 ? "HDMI" : "LCD", bad ? "CHYBA: zastavil se sam BEZ buffer full" : "OK");
@@ -1173,6 +1433,7 @@ static void act_run(uint32_t now)
         rec_no++;   /* T2v11 OSD */
         rn_on = 0;   /* RR1 */
         rec_full = a->a == A_RECFULL; rf_self = 0; rf_str = rec_full && (a->c & RF_STR); rf_strd = 0;
+        rec_ew = rec_eh = 0; rec_ed = &crop_mood_rec_dims ? crop_mood_rec_dims(&rec_ew, &rec_eh) : 0;   /* MX2: zaznam podle tabulky rezimu (jako RAW video menu) */
         rf_vdd = 0; for (int q = 0; q < 3; q++) rf_vd[q][0] = rf_vd[q][1] = -2;   /* MH1 */
         T->clips(); struct lvplay_tclip c; snprintf(rec_prev, sizeof(rec_prev), "%s", T->clip(0, &c) ? c.name : "-");
         t0_log("   REC %d s (nejnovejsi pred REC %s, LV 6804 %x, pamet malloc %d alloc %d max %d)\n", (int)(rec_ms / 1000u), rec_prev, (unsigned)shamem_read(0xC0F06804u), GetFreeMemForMalloc(), GetFreeMemForAllocateMemory(), am_max());
@@ -1198,6 +1459,7 @@ static void act_run(uint32_t now)
             if (!h1 || !strcmp(c1.name, rec_prev)) { step_bad |= F_NOCLIP; t0_log("   1. klip paru nevznikl (predposledni %s, pred parem %s)\n", h1 ? c1.name : "-", rec_prev); }
             else t0_log("   par: 1. klip %s, 2. (REC HNED) %s\n", c1.name, c.name); }
         chk_clip = c; chk_f = FIO_OpenFile(c.path, O_RDONLY | O_SYNC);
+        chk_fps = 0; chk_rw = chk_rh = 0; chk_bpp = 0;   /* MX2 */
         chk_off = 0; chk_blocks = 0; chk_n = 0; chk_nA = 0; chk_min = chk_max = 0; chk_fnmin = 0xFFFFFFFFu; chk_fnmax = 0; chk_distinct = 0; chk_fid = 0; chk_berr = 0; chk_err = chk_f ? 0 : 1; chk_dup = 0; chk_pfn = 0; chk_psz = 0; chk_ph = 0; chk_pts = 0; chk_dtn = 0; chk_dtmin = chk_dtmax = 0; chk_poff = 0; chk_cand = 0; chk_cpart = 0; chk_nnull = 0; chk_last[0] = 0; chk_rdbase = 0;
         if (!chk_f) t0_log("   kontrola %s ze souboru: NEJDE OTEVRIT\n", c.path);   /* LG1 (FX608: 38× 70 B; jmeno klipu je v radku KONTROLA) — jen chyba */
         go(ST_CHECK, now); return;
@@ -1207,7 +1469,8 @@ static void act_run(uint32_t now)
         t0_log("   prepnout LV rezim ⇒ %s (ted 6804 %x)\n", mode_name(a->c), (unsigned)shamem_read(0xC0F06804u));
         im_have = 0;   /* T2v16: 1. okno LV v novem rezimu = reference obrazu */
         cur_w = (int)a->c;   /* XT1: rezim do radku REC+ */
-        if (!T->lv_goto(a->c ? (a->c | 0x1000) : 0)) { step_bad |= F_MODE;   /* T2v9: | 0x1000 = rezim jako vyber v Crop mood (Preview a sady jako user), ne prepis prehravace (FX330 [M] 3.3K 16:9 K5 ⇒ ASSERT) */ t0_log("   prepnuti odmitnuto: %s\n", s.why); act_next(now); return; }
+        if (a->c == 0 && &crop_mood_t2set) crop_mood_t2set(-1, 0);   /* MX2: navrat puvodniho rezimu = nejdriv volby Crop mood usera (W_CFG je nevraci) */
+        if (!T->lv_goto(a->c == W_CFG ? 0 : a->c ? (a->c | 0x1000) : 0)) { step_bad |= F_MODE;   /* T2v9: | 0x1000 = rezim jako vyber v Crop mood (Preview a sady jako user), ne prepis prehravace (FX330 [M] 3.3K 16:9 K5 ⇒ ASSERT) */ t0_log("   prepnuti odmitnuto: %s\n", s.why); act_next(now); return; }
         go(ST_MODE, now); return;
     }
     if (a->a == A_LVMEAS) {   /* T2: okno mereni LV ze sekundoveho zaznamu lvfix + 2 snimky LCD */
@@ -1217,6 +1480,7 @@ static void act_run(uint32_t now)
             if (sec < (int)MEAS_GRACE + 4) { t0_log("   LV mereni %d s < rozjezd %d s + 1 neuplna + 3 vzorky ⇒ %d s (chyba zadani kroku, ne kamery)\n", sec, (int)MEAS_GRACE, (int)MEAS_GRACE + 4); sec = (int)MEAS_GRACE + 4; }
             ms_len = (uint32_t)sec * 1000u; }
         ms_k0 = LF->lv_sec(0, 0, 0); ms_t0 = now; if (ms_len > 28000u) ms_len = 28000u;   /* kruh = 30 s */
+        ms_fps = fps_get_current_x1000();   /* MX2 */
         {   const act_t *pv = act_i ? &SC[sc].st[step_i].act[act_i - 1] : 0;
             ms_ctx = !pv ? "po startu kroku" : pv->a == A_MODE ? "po prepnuti rezimu" : pv->a == A_CHECK || pv->a == A_REC || pv->a == A_RECFULL ? "po REC" : pv->a == A_MENU ? "po ML menu"
                    : pv->a == A_BITS ? "po zmene bitu" : "po prehravaci"; }   /* XT1: + A_RECFULL, A_BITS (X0 12 b; ve starsich tabulkach A_BITS pred A_LVMEAS neni) */
@@ -1246,6 +1510,22 @@ static void act_run(uint32_t now)
             if (rb != (int)(a->c & 0xFF)) api_skip("crop_mood_prevset(0x100/0x103) Preview CENTER_Z", 1, now); else act_next(now);
             return; }
         t0_log("   Preview 3.3K/3K/2.8K/2.5K := %s\n", a->c == 2 ? "Half" : a->c == 3 ? "Full" : a->c == 4 ? "Centre" : a->c == 5 ? "Full half" : "?"); act_next(now); return; }
+    if (a->a == A_CMS || a->a == A_CMO) {   /* MX2: volby Crop mood jako menu; plati od dalsiho A_MODE W_CFG (restart LV jako SET v menu) */
+        if (!&crop_mood_t2set || !&crop_mood_t2opt) { step_bad |= F_MODE; t0_log("   A_CMS / A_CMO: crop_rec bez crop_mood_t2set / t2opt\n"); act_next(now); return; }
+        static const char *const mn[4] = { "OFF", "1x3", "3x3", "1x1" }, *const kn[5] = { "?", "3x3 Frame rate id", "5.8K Frame rate", "5.8K Preview", "2K Preview" };
+        const int c = (int)a->c, m = c & 0xFF, k = (c >> 8) & 0xFF;
+        const int r = a->a == A_CMO ? crop_mood_t2opt(k, m) : c < 0 ? crop_mood_t2set(-1, 0) : crop_mood_t2set(m, k);
+        const int bad = r < 0 || (a->a == A_CMO && r != m);
+        if (a->a == A_CMO) t0_log("   Crop mood volba %s := %d, readback %d%s\n", kn[(unsigned)k < 5u ? k : 0], m, r, bad ? " ⇒ NEPRESLO (krok CHYBA)" : "");
+        else if (c < 0) t0_log("   Crop mood: volby usera zpet (navrat %d)\n", r);
+        else t0_log("   Crop mood rezim := %s, radek %d%s%s\n", mn[m & 3], k, (m == 1 && k == 7) ? " (5.7K 1.53)" : (m == 3 && k == 20) ? " (5.8K)" : "", bad ? " ⇒ ODMITNUTO (krok CHYBA)" : " (plati od navratu do Crop mood)");
+        if (bad) step_bad |= F_MODE;
+        {   const act_t *nx = act_i + 1 < 4 ? &SC[sc].st[step_i].act[act_i + 1] : 0;   /* dalsi volba / navrat do Crop mood HNED (bez IDLE_MS): mezistav „volby ≠ bezici LV“ jen ms jako SET v menu (1x3 pomer za 2 s cekani by rozhodil FIRE) */
+            if (nx && (nx->a == A_CMS || nx->a == A_CMO || nx->a == A_MODE)) { act_i++; act_run(now); return; } }
+        act_next(now); return; }
+    if (a->a == A_V720) {   /* MX2: 3x3 45 / 48 / 50 / 59.94 v1.0 = puvodni presety Canon 720p (crop_rec cm_fr_720) — bez Canon 720p 50/60 cast nema smysl */
+        if (video_mode_resolution != 1 || (video_mode_fps != 50 && video_mode_fps != 60)) { t0_abort("Canon Movie rec. size neni 1280x720 50/60 fps (3x3 45-59.94 = puvodni 720p presety)", now); return; }
+        t0_log("   Canon 720p %d fps: OK\n", video_mode_fps); act_next(now); return; }
     if (a->a == A_BITS) {   /* T2v17: Bit depth jako menu; plati od dalsiho REC, cekani 3,5 s na prepocet LV (precedent Bit matrix PVM1) */
         if (!&crop_mood_bitset) { step_bad |= F_MODE; t0_log("   A_BITS: crop_rec bez crop_mood_bitset\n"); act_next(now); return; }
         crop_mood_bitset((int)a->c); t0_log("   bity ⇒ %s (bitdepth_cfg %d)\n", (unsigned)a->c < 5u ? bd_nm[a->c] : "?", (int)a->c); go(ST_BITS, now); return;
@@ -1439,9 +1719,13 @@ static void t0_tick(uint32_t now)
                 const int fmb = get_free_space_32k(get_shooting_card()) / 32, need = 2000 + (rec_s >= 30 ? rec_s * REC_MB_S : 0);   /* T2v16: dlouhy REC ~110 MB/s */
                 if (fmb < need) { n_skip++; t0_log("KROK %d/%d %s ⇒ VYNECHANO (na karte jen %d MB, treba %d MB)\n", step_no(), t0_rounds * SC[sc].n, p->name, fmb, need); next_step(now); return; } } }
         snprintf(t0_stat, sizeof(t0_stat), "%s round %d step %d/%d: %s", SC[sc].tag, round_i + 1, step_i + 1, SC[sc].n, p->name);
-        if (sc == 2 && T2P_IS_HZ(t2_run) && tlog_n > TLOG_ROT && t0_flush()) {   /* HZ1: dil logu ulozen (zacatek kroku = nikdy za REC) ⇒ dalsi soubor */
+        if (sc == 2 && tlog_n > TLOG_ROT && t0_flush()) {   /* HZ1: dil logu ulozen (zacatek kroku = nikdy za REC) ⇒ dalsi soubor; MX2: cele T2 (brana s PMX + MX2 > 128 kB) */
             tlog_part++; tlog_n = 0; tlog_full = 0;
             t0_log("=== T2 cast %s (lvtest %s): pokracovani logu, dil %d (predchozi dil ulozen) ===\n", T2P[t2_run].name, LVTEST_BUILD, tlog_part + 1); }
+        if (sc == 2) {   /* MX2: All ~2,5 h — baterie pod BAT_MIN ⇒ cisty konec (ne vybiti za REC, pravidlo 3); podminky behu kazdych 10 kroku */
+            const int bat = GetBatteryLevel();
+            if (bat > 0 && bat < BAT_MIN) { static char ab[96]; snprintf(ab, sizeof(ab), "baterie %d pct pod %d - vymenit baterii, zbytek pustit jako cast T2 part", bat, BAT_MIN); t0_abort(ab, now); return; }
+            if (step_no() % 10 == 1) t0_log("   PODMINKY: baterie %d pct, teplota EFIC %d, volno CF %d MB\n", bat, efic_temp, get_free_space_32k(get_shooting_card()) / 32); }
         t0_log("KROK %d/%d %s (t=%d)\n", step_no(), t0_rounds * SC[sc].n, p->name, (int)now);
         /* T2v21 (FX557): radek OSD jen v 1. kroku a pri anomalii (BMP vypnuta, GD / BMP OFF) — za krok ~170 B = 16 kB z 128 kB logu ⇒ T2 All 08.11. [M] „LOG PLNY“ v kroku 96; souhrn OSD je ve verdiktu */
         if (sc == 2 && (step_no() == 1 || osd_bmpoff != osd_bmpoff_log || !get_global_draw() || !bmp_is_on())) { osd_bmpoff_log = osd_bmpoff; t0_log("   OSD: osd_t0 %d, vykresleno %d x, preskoceno vypinac %d / bez LV %d / menu %d / displej vyp %d / za REC %d, BMP vypnuta (clear overlays) %d x, GD %s, BMP ted %s\n", (int)osd_t0, (int)osd_n, (int)osd_sk[0], (int)osd_sk[1], (int)osd_sk[2], (int)osd_sk[3], (int)osd_sk[4], (int)osd_bmpoff, get_global_draw() ? "ON" : "OFF", bmp_is_on() ? "ON" : "OFF"); }
@@ -1506,6 +1790,11 @@ static void t0_tick(uint32_t now)
             uint32_t bs = *(uint32_t *)(h + 4);
             memcpy(chk_last, h, 4); chk_last[4] = 0; if (!memcmp(h, "NULL", 4)) chk_nnull++;   /* FX643 */
             if (bs < 16u || (bs > 0x4000000u && memcmp(h, "NULL", 4))) { chk_err = 2; done = 1; break; }   /* FX643: NULL na konci chunku muze byt velky (do 4 GiB) */
+            if ((!memcmp(h, "MLVI", 4) || !memcmp(h, "RAWI", 4)) && bs >= 52u) {   /* MX2: MLVI sourceFps +44/+48, RAWI xRes +16 yRes +18, raw_info.bits_per_pixel +44 */
+                const int mi = h[0] == 'M';
+                if (FIO_SeekSkipFile(chk_f, (int64_t)chk_off, SEEK_SET) == (int64_t)chk_off && FIO_ReadFile(chk_f, h, 64) == 64) {
+                    if (mi) { const uint32_t fn = *(uint32_t *)(h + 44), fd = *(uint32_t *)(h + 48); if (fd && fn < 4000000u) chk_fps = fn * 1000u / fd; }
+                    else { chk_rw = *(uint16_t *)(h + 16); chk_rh = *(uint16_t *)(h + 18); chk_bpp = *(int32_t *)(h + 44); } } }
             if (!memcmp(h, "VIDF", 4)) {
                 uint32_t fs = *(uint32_t *)(h + 28), sz = bs >= 32u + fs ? bs - 32u - fs : 0u, fn = *(uint32_t *)(h + 16);
                 if (!chk_n || sz < chk_min) chk_min = sz;
@@ -1541,7 +1830,8 @@ static void t0_tick(uint32_t now)
          * (dev+0x50, lvplay.c pl_sd_fix) ⇒ vsechna dalsi SD cteni i zapisy selzou az do restartu: FX75 T2 ⇒ mlv_lite „Write error /
          * Card full?“, logy na SD s prazdnymi bloky, prehravac bez .M00. U spanningu se pocet snimku odhadne z nejvyssiho cisla v A. */
         int empty = chk_n >= 5u && chk_min == chk_max;
-        uint32_t expf = rec_len ? rec_len * 24u / 1001u : 0u;   /* 23,976 sn/s za zmerenou delku REC */
+        const uint32_t fps1k = chk_fps > 1000u ? chk_fps : 23976u;   /* MX2: fps klipu z MLVI (5.8K 5–7,4, 3x3 25 / 40, 5.7K 1.53 15) */
+        uint32_t expf = rec_len ? rec_len * (fps1k / 10u) / 100000u : 0u;   /* snimku za zmerenou delku REC */
         int spn = cfg_span == 1;   /* T2f: spanning z configu (lvplay uz .M00 mimo sezeni nezjistuje) */
         const uint32_t mf = &mlvl_tc[0] ? mlvl_tc[11] : 0u;   /* T2v16: frame_count mlv_lite pri STOP (i SD cast) */
         uint32_t total = spn ? (mf ? mf : chk_n ? chk_fnmax + 1u : 0u) : chk_n;   /* +SD: mlv_lite, jinak odhad = nejvyssi cislo snimku v A + 1 */
@@ -1576,6 +1866,15 @@ static void t0_tick(uint32_t now)
                chk_err == 1 ? ", soubor nejde otevrit" : chk_err == 2 ? ", vadny blok" : "", cerr,
                chk_err || chk_n < 5u ? "CHYBA (nejde precist)" : empty ? "PRAZDNY (5 b/px)" : cerr > 0 ? "ROZBITY (chyby komprese)" : few ? "CHYBI SNIMKY (malo)" : gaps ? "CHYBI SNIMKY (mezery)"
                : pbad ? "ROZBITY (neuplne snimky)" : chk_dup ? "ROZBITY (opakovane snimky)" : chk_cpart ? "ROZBITY (castecne opakovane snimky)" : "PLNY");
+        {   /* MX2: rozliseni zaznamu = tabulka Crop mood (RAW video menu ukazuje totez) + fps + bity mlv_lite pri startu REC */
+            const int cw = chk_rw ? (int)chk_rw : (int)chk_clip.W, ch = chk_rh ? (int)chk_rh : (int)chk_clip.H;
+            const int rbad = rec_ed && !chk_err && chk_n >= 5u && (cw != rec_ew || ch != rec_eh);
+            if (rbad) step_bad |= F_RES;
+            const int bd = &crop_mood_bitget ? crop_mood_bitget() : -1;
+            t0_log("   ZAZNAM %s: %dx%d (RAWI bpp %d) @ %d.%03d fps%s | ocekavano %dx%d%s | bity mlv_lite BPP %d BPP_D %d analog %d, volba %s ⇒ %s\n", chk_clip.name, cw, ch, (int)chk_bpp,
+                   (int)(fps1k / 1000u), (int)(fps1k % 1000u), chk_fps ? "" : " (MLVI chybi, 23.976)", rec_ew, rec_eh, rec_ed ? "" : " (neznamy - nehodnoceno)",
+                   &mlvl_bits[0] ? (int)mlvl_bits[0] : -1, &mlvl_bits[0] ? (int)mlvl_bits[1] : -1, &mlvl_bits[0] ? (int)mlvl_bits[2] : -1, (unsigned)bd < 5u ? bd_nm[bd] : "?",
+                   rbad ? "CHYBA: rozliseni nesedi" : "OK"); }
         if (rec_ms >= 30000u && !rec_full)   /* T2v16: dlouhy klip do verdiktu; XT1: REC do samovolneho zastaveni ne (rucni bod brany = 3.3K 2.39 60 s) */
             snprintf(ag_long, sizeof(ag_long), "%s %d s, %d snimku (ocekavano ~%d) %s", chk_clip.name, (int)(rec_len / 1000u), (int)total, (int)expf,
                      (chk_err || chk_n < 5u || empty || cerr > 0 || few || gaps || pbad || chk_dup || chk_cpart || (step_bad & F_REC)) ? "CHYBA" : "PLNY");
@@ -1586,6 +1885,11 @@ static void t0_tick(uint32_t now)
         t0_log("   REZIM %s: navrat %d (%s), FIRE %s, %d ms, 6804 %x, lv %d\n", mode_name(cur_act()->c), r, r == 1 ? "prepnuto" : r == 0 ? "nebylo treba" : r == -2 ? "1x3 nezdravy" : "NELZE",
                hz < 0 ? "-" : hz == 1 ? "zdravy" : hz == 2 ? "zdravy po bounce" : "NEZDRAVY", (int)ms, (unsigned)shamem_read(0xC0F06804u), lv ? 1 : 0);
         if (r < 0) step_bad |= F_MODE;
+        if (cur_act()->c == W_CFG) {   /* MX2: rezim z voleb Crop mood — bezi to, co je zvolene? (cm_change_pending po restartu LV a vstupu do x5) */
+            const int pend = &crop_mood_pending ? crop_mood_pending() : -1; int ew = 0, eh = 0; const int ed = &crop_mood_rec_dims ? crop_mood_rec_dims(&ew, &eh) : 0;
+            t0_log("   Crop mood (volby T2): aplikovano %s | zaznam dle tabulky %dx%d%s | preset %d, sada %d, zoom %d, fps %d\n", pend == 0 ? "ano" : pend > 0 ? "NE (rezim ceka na restart LV)" : "?",
+                   ew, eh, ed ? "" : " (neznamy: volby mlv_lite usera)", &crop_preset_index ? crop_preset_index : -1, &crop_x5_w ? crop_x5_w : -1, lv_dispsize, fps_get_current_x1000());
+            if (pend > 0) step_bad |= F_MODE; }
         {   const int w = cur_act()->c;   /* T2v8: 1x1 — dosazeny preset = pozadovany a jmeno kroku = jmeno presetu v crop_rec (tabulka T2 nesmi ujet) */
             if ((w & 0xFF) == 4) {
                 const int p = w >> 16, a = &crop_mood_p11_eff ? crop_mood_p11_eff() : -2;
@@ -1627,6 +1931,7 @@ static void t0_tick(uint32_t now)
         /* T2v7 (FX328 [M]: 13 CHYB hlavne z kriterii mimo rezim): lcd jen kdyz ho lvfix meri (DIAG, o[8] bit 3); full + fz = develop FIRE ⇒ jen FIRE;
          * 1x1 (Crop mood x5) lvfix sw/full/fz nepocita ⇒ jen LV bezi, 6804 a stojici LCD */
         const int x11 = lv_dispsize > 1;
+        const uint32_t fmin = (ms_fps > 1000 && (uint32_t)ms_fps * 8u / 10000u < FPS_MIN) ? (uint32_t)ms_fps * 8u / 10000u : FPS_MIN;   /* MX2: rezim pod 25 sn/s (5.8K 5–7,4, 5.7K 1.53 15) ⇒ prah 80 % fps */
         for (uint32_t k = ms_k0; k + 1u < hn; k++) {
             memset(o, 0, sizeof(o)); LF->lv_sec(k, o, 12);
             if (k == ms_k0) ep0 = o[10];
@@ -1637,13 +1942,14 @@ static void t0_tick(uint32_t now)
             n++; ssw += o[1]; sfull += o[2]; slcd += o[3]; spyr += o[4]; shd += o[5] + o[6];
             if (o[4] > mpyr) mpyr = o[4];
             if (o[5] + o[6] > mhd) mhd = o[5] + o[6];
-            if ((!x11 && o[1] < FPS_MIN) || ((o[8] & 8u) && o[3] < FPS_MIN) || (fire && !x11 && o[2] < FPS_MIN)) bfps++;
+            if ((!x11 && o[1] < fmin) || ((o[8] & 8u) && o[3] < fmin) || (fire && !x11 && o[2] < fmin)) bfps++;
             if (o[4] > PYR_MAX) bpyr++;
             if (o[5] + o[6] > HEDL_MAX) bhd++;
             if (o[7] && fire && !x11) nfz++;
             if (!(o[8] & 1u) || (o[8] & 2u)) nlv++;
             if (o[9] != first6804) nmode++;
         }
+        if (fmin != FPS_MIN) t0_log("   prah snimku LV %d/s (rezim %d.%03d sn/s, jinak %d)\n", (int)fmin, ms_fps / 1000, ms_fps % 1000, (int)FPS_MIN);   /* MX2 */
         int still = snap_have[1] && snap_have[2] && !memcmp(snap[1], snap[2], SNAP_SZ);   /* T2v16: snimky L/M se zapisuji nize (reference / odchylka) */
         int bad = 0;
         if (n < 3) bad |= F_LVOFF;
@@ -2458,6 +2764,7 @@ static void t_start(int which)
     bd_user = -1; if (which == 2 && &crop_mood_bitget && &crop_mood_bitset) { bd_user = crop_mood_bitget(); if (bd_user != 0) crop_mood_bitset(0); }   /* T2v17: zaklad T2 vzdy 14 b (urcity stav), Bit depth usera se vrati */
     osd_t0 = (uint32_t)get_ms_clock() | 1u; osd_end = 0; osd_col = COLOR_YELLOW; rec_no = 0; rec_tot = 0; round_i = 0; step_i = 0; act_i = 0;   /* T2v11 OSD (krok z minuleho behu by ukazal 64/63) */
     t0_log_reset();   /* T2g: novy beh = novy soubor TnSUM (predchozi uz watcher odnesl, jinak se prepise) */
+    t0_rmparts();   /* MX2: dily minuleho behu */
     go(ST_ARM, (uint32_t)get_ms_clock());
     gui_stop_menu();
 }
@@ -2483,7 +2790,7 @@ static struct menu_entry lvtest_menu[] = {
         { .name = "Run T2 (STABLE)", .select = t2_run_sel, .update = t0_upd,
           .help = "All: Release extras, then all 18 Crop mood modes + Half preview (LV idle / after REC / menu / playback, REC checked from file). Step shown on top.",
           .help2 = "All: ~60 min, ~60 GB. Start right after power on. Play a video in front of the camera. STABLE verdict on screen and in T2SUM (extras: T2P12)." },
-        { .name = "T2 part", .priv = &t2_part, .max = T2P_N - 1, .choices = CHOICES("All (STABLE)", "1x3 only", "1x1 only", "1x3 -> 3x3 6x", "bits matrix", "variance ABAB (player)", "REC right after REC", "3x3 HFR", "1x1 Half", "1x3 + Half + bits", "1x1 REC stop x24", "REC after player", "Release extras", "Half ping-pong", "Half switch fast", "X0 Full", "4K 2.71", "Budget RB1", "K-D1 ABAB", "Preview matrix", "More hacks ABC", "SND1 ABAB + PLAY X0", "PLAY X0 switch"),
+        { .name = "T2 part", .priv = &t2_part, .max = T2P_N - 1, .choices = CHOICES("All (STABLE)", "1x3 only", "1x1 only", "1x3 -> 3x3 6x", "bits matrix", "variance ABAB (player)", "REC right after REC", "3x3 HFR", "1x1 Half", "1x3 + Half + bits", "1x1 REC stop x24", "REC after player", "Release extras", "Half ping-pong", "Half switch fast", "X0 Full", "4K 2.71", "Budget RB1", "K-D1 ABAB", "Preview matrix", "More hacks ABC", "SND1 ABAB + PLAY X0", "PLAY X0 switch", "Full matrix v1.0", "3x3 720p HFR"),
           .help = "Which T2 steps run. Only All counts as the STABLE gate. Resets to All at power on.",
           .help2 = "Release extras ~20 min, ~40 GB: 1st REC after power on until buffer full 2x, preview modes, Centre 4K/UHD/3K 14+12 bit, 1x3 60 s 2x. 1x1 only ~18 min. 1x1 Half ~7 min. Half ping-pong ~40 min, ~20 GB. Half switch fast ~25 min, ~11 GB (debug kit). X0 Full ~22 min: UHD + 4K + 3K 1.60, Preview Full, Full half and Half, REC with live preview. 4K 2.71 ~10 min: 4K only." },
         { .name = "Run T3 (SD quick)", .select = t3_run_sel, .update = t0_upd,

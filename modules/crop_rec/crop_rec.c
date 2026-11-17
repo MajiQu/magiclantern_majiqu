@@ -4069,9 +4069,11 @@ static void cm_mlv_set(void)
  * volby usera se ulozi pri 1. prepisu a vrati, jakmile cm_play_cfg skonci (navrat T2, prehravac bez 0x1000, crop_t2_restore z lvtest pri preruseni).
  * Prehravac a menu beze zmeny (cm_play_cfg 0). Jen RAM (priv), zadny restart LV navic — rozliseni vezme mlv_lite pri restartu LV prepisu / startu REC. */
 static int cm_t2_res = -1, cm_t2_ar = -1;
+static int cm_t2s_on = 0;   /* MX2: lvtest nastavil volby Crop mood jako menu (crop_mood_t2set / t2opt) — navrat do Crop mood = TESTOVANY rezim, volby usera vrati crop_t2_restore */
 static void cm_t2_mlv(int on)
 {
     if (!cm_raw_res || !cm_raw_ar || !IS_ML_PTR(cm_raw_res->priv) || !IS_ML_PTR(cm_raw_ar->priv)) return;
+    if (!on && cm_t2s_on) { cm_mlv_set(); return; }   /* MX2: ulozene volby mlv_lite usera zustavaji (vrati crop_t2_restore), zaznam = zvoleny rezim testu jako menu */
     if (!on) { if (cm_t2_res >= 0) { *(int*)cm_raw_res->priv = cm_t2_res; *(int*)cm_raw_ar->priv = cm_t2_ar; cm_t2_res = cm_t2_ar = -1; } return; }
     if (cm_t2_res < 0) { cm_t2_res = *(int*)cm_raw_res->priv; cm_t2_ar = *(int*)cm_raw_ar->priv; }
     if (cm_play_ovr == 4) { cm_pick(cm_raw_res, CM_P11.ri, CM_P11.rs); cm_pick(cm_raw_ar, CM_P11.ai, CM_P11.as); }   /* CM_P11 = prepis (cm_p11e) */
@@ -4080,7 +4082,8 @@ static void cm_t2_mlv(int on)
 }
 static int cm_t2_fr0 = -1;   /* T2v19: Preview usera (cm_fr) pred 1. A_PREV lvtest; vraci crop_t2_restore */
 static int cm_t2_35p0 = -1;   /* X0F1: Preview usera rodiny CENTER_Z (cm_35p) pred 1. A_PREV 0x100/0x103 */
-void crop_t2_restore(void) { cm_play_fr = -1; cm_t2_mlv(0); if (cm_t2_fr0 >= 0) { cm_fr = cm_t2_fr0; cm_t2_fr0 = -1; cm_sync(); } if (cm_t2_35p0 >= 0) { cm_35p = cm_t2_35p0; cm_t2_35p0 = -1; cm_sync(); } }   /* T2v16: lvtest pri preruseni testu (weak); HFR60: + radek T2; T2v19: + Preview */
+static void cm_t2s_restore(void);   /* MX2 (nize, za cm_pset) */
+void crop_t2_restore(void) { cm_play_fr = -1; cm_t2s_restore(); cm_t2_mlv(0); if (cm_t2_fr0 >= 0) { cm_fr = cm_t2_fr0; cm_t2_fr0 = -1; cm_sync(); } if (cm_t2_35p0 >= 0) { cm_35p = cm_t2_35p0; cm_t2_35p0 = -1; cm_sync(); } }   /* T2v16: lvtest pri preruseni testu (weak); HFR60: + radek T2; T2v19: + Preview */
 void crop_mood_t2fr(int id) { cm_play_fr = (id >= 0 && cm_fr_row(id) == 0 && id != 0) ? -1 : id; }   /* HFR60 (weak, lvtest A_FR): radek Frame rate pro dalsi prepis 3x3 T2 (id cm_frt; neznamy ⇒ -1) */
 /* 1x po nacteni mlv_lite: najit jeho polozky v Movie (stejny seznam jako Crop mood) */
 static void cm_raw_find(void)
@@ -4500,6 +4503,74 @@ static MENU_UPDATE_FUNC(cm_fps_update)
 static int cm_ui_bits = 0;
 void crop_mood_bitset(int cfg) { if ((unsigned)cfg < 5u) { bitdepth_cfg = cfg; cm_sync(); } }   /* PVS8: lvtest Preview sweep — referencni 14 b klip mezi variantami (jako menu Bit depth, plati od dalsiho REC) */
 int crop_mood_bitget(void) { return bitdepth_cfg; }
+/* MX2 (17.11.2026, user „all stable, ktery bude testovat vsechny varianty, co ted umime — rozliseni i bitove hloubky“): lvtest nastavi volby Crop mood
+ * PRESNE jako menu — rezim (cm_mode jako cm_mode_select) + polozka tabulky rezimu nebo 5.8K / 5.7K 1.53 (cm_pset = vyber Resolution), Frame rate 3x3 / 5.8K,
+ * Preview 5.8K, 2K Full / 1:1 — a aplikuje je navratem do Crop mood (lvplay lv_goto(0) ⇒ crop_mood_play(0) ⇒ cm_lv_apply_menu = SET v menu). Tim jede
+ * produkcni cesta (prepis prehravace cm_play_ovr ji obchazi). Volby usera se ulozi pri 1. zasahu a vrati crop_t2_restore (konec / preruseni testu,
+ * krok navratu lvtest); mlv_lite Resolution / Aspect usera drzi slot cm_t2_res (cm_t2_mlv). Config promenne jen v RAM (ulozi se az pri vypnuti — test je vzdy vrati). */
+static struct { int on, mode, preset, ar, p11, p33, og, hfr, ogfps, ogp, kp2; } cm_t2s_u = { 0 };
+static void cm_t2s_save(void)
+{
+    if (cm_t2s_u.on) return;
+    cm_t2s_u.mode = cm_mode; cm_t2s_u.preset = cm_preset; cm_t2s_u.ar = cm_ar; cm_t2s_u.p11 = cm_p11; cm_t2s_u.p33 = cm_p33; cm_t2s_u.og = cm_og;
+    cm_t2s_u.hfr = cm_hfr; cm_t2s_u.ogfps = cm_ogfps; cm_t2s_u.ogp = cm_ogp; cm_t2s_u.kp2 = cm_2kp; cm_t2s_u.on = 1;
+    if (cm_t2_res < 0 && cm_raw_res && cm_raw_ar && IS_ML_PTR(cm_raw_res->priv) && IS_ML_PTR(cm_raw_ar->priv)) { cm_t2_res = *(int*)cm_raw_res->priv; cm_t2_ar = *(int*)cm_raw_ar->priv; }
+    cm_t2s_on = 1;
+}
+static void cm_t2s_restore(void)
+{
+    if (!cm_t2s_u.on) return;
+    cm_mode = cm_t2s_u.mode; cm_preset = cm_t2s_u.preset; cm_ar = cm_t2s_u.ar; cm_p11 = cm_t2s_u.p11; cm_p33 = cm_t2s_u.p33; cm_og = cm_t2s_u.og;
+    cm_hfr = cm_t2s_u.hfr; cm_ogfps = cm_t2s_u.ogfps; cm_ogp = cm_t2s_u.ogp; cm_2kp = cm_t2s_u.kp2;
+    cm_t2s_u.on = 0; cm_t2s_on = 0;
+    cm_sync();   /* mlv_lite usera vrati volajici (crop_t2_restore ⇒ cm_t2_mlv(0)) */
+}
+/* mode 0 OFF / 1 1x3 / 2 3x3 / 3 1x1 (ulozena hodnota cm_mode), pi = radek tabulky rezimu (1x3 cm_p13, 3x3 0 = 3:2 / 1 = 16:9, 1x1 cm_p11t), pi = cm_np0() = 5.7K 1.53 (1x3) /
+ * 5.8K (1x1); mode −1 = vratit volby usera. Navrat 0 = nastaveno (plati od navratu do Crop mood), −1 = neplatne / ted nelze (REC). */
+int crop_mood_t2set(int mode, int pi)
+{
+    if (mode < 0) { cm_t2s_restore(); return 0; }
+    if (mode > 3 || RECORDING) return -1;   /* prepis T2 (cm_play_ovr) smi bezet — zrusi ho az navrat do Crop mood (crop_mood_play(0)), ktery volby aplikuje */
+    cm_t2s_save();
+    cm_mode = mode; cm_sync(); cm_mlv_set();   /* jako cm_mode_select */
+    if (!mode) return 0;
+    if (pi < 0 || pi > cm_np0() || (pi == cm_np0() && !cm_ogi())) return -1;
+    cm_pset(pi);   /* jako vyber Resolution v menu (OG3 bit / tabulka + cm_sync + cm_mlv_set) */
+    return 0;
+}
+/* volba jako menu: 1 = 3x3 Frame rate (id radku cm_frt), 2 = 5.8K Frame rate (0 7.4, 1 6, 2 5), 3 = 5.8K Preview (0 Full, 1 Centre), 4 = 2K Preview (0 Full, 1 1:1).
+ * Navrat = readback, −1 = neplatne. Plati od navratu do Crop mood (cm_change_pending ⇒ restart LV). */
+int crop_mood_t2opt(int key, int val)
+{
+    if (RECORDING) return -1;
+    if (key == 1 && (val < 0 || cm_frt[cm_fr_row(val)].id != val)) return -1;
+    if ((key == 2 && (unsigned)val >= (unsigned)CM_OGF_N) || ((key == 3 || key == 4) && (unsigned)val > 1u) || key < 1 || key > 4) return -1;
+    cm_t2s_save();
+    if (key == 1) cm_hfr = val; else if (key == 2) cm_ogfps = val; else if (key == 3) cm_ogp = val; else cm_2kp = val;
+    cm_sync(); cm_mlv_set();
+    return key == 1 ? (int)cm_hfr : key == 2 ? (int)cm_ogfps : key == 3 ? (int)cm_ogp : (int)cm_2kp;
+}
+/* MX2: rozmery ZAZNAMU efektivniho rezimu z tabulek (= mlv_lite po cm_mlv_set / cm_t2_mlv [M T2 KONTROLA 1x3 1920x2340 / 1360x2296, 3x3 1920x1280, 1x1 tabulka,
+ * FX683 FX193 X0 / 3.5K]); lvtest porovna s RAWI klipu. 0 = neznamy (OFF = volby mlv_lite usera, 3x3 720p radky jen s Canon 720p). */
+int crop_mood_rec_dims(int *w, int *h)
+{
+    int rw = 0, rh = 0;
+    const int k = cm_play_ovr ? 0 : cm_ogc();
+    if (cm_play_ovr == 4) { rw = CM_P11.w; rh = CM_P11.h; }
+    else if (cm_play_ovr == 1 || cm_play_ovr == 3) { const int a = cm_play_ovr == 3 ? 3 : 0; rw = cm_57w[a]; rh = cm_57h[a]; }   /* cm_t2_mlv: 5796 + 16:9 ⇒ 2.46 / 16:9 cela vyska */
+    else if (cm_play_ovr == 2) { rw = 1920; rh = CM_T2FR ? cm_fr_req()->h : 1280; }   /* cm_t2_mlv: 3:2, HFR60 radek dev = pomer podle vysky */
+    else if (cm_play_ovr) rw = 0;
+    else if ((cm_mode == 1 || cm_mode == 3) && cm_fps_off()) rw = 0;   /* REL1 B14: Canon fps != 23.976 ⇒ nativ (cm_sync) */
+    else if (k) { rw = cm_ogt[k].w; rh = cm_ogt[k].h; }
+    else if (cm_mode == 3) { rw = CM_P11.w; rh = CM_P11.h; }
+    else if (cm_mode == 1) { rw = cm_13w(cm_ari()); rh = cm_13h(cm_ari()); }
+    else if (cm_mode == 2 && !cm_fr_cfg()->cp7) { rw = 1920; rh = cm_33h(); }   /* 45–59.94 = puvodni 720p presety (jen Canon 720p) ⇒ bez kontroly */
+    if (!rw || !rh) return 0;
+    if (w) *w = rw;
+    if (h) *h = rh;
+    return 1;
+}
+int crop_mood_pending(void) { return cm_change_pending(); }   /* MX2 (lvtest ST_MODE): zvoleny rezim jeste neaplikovan (bezici LV jine nez volby) */
 void crop_mood_prevset(int fr)   /* T2v19 (weak, lvtest A_PREV): Preview 3.3K/3K/2.8K/2.5K jako menu Full / Half / Centre (cm_fr 3 / 2 / 4); sada od dalsiho restartu LV (cm_x5_pend) */
 {
     if (fr == 0x100 || fr == 0x102 || fr == 0x103 || fr == 0x105) { if (cm_t2_35p0 < 0) cm_t2_35p0 = cm_35p; cm_35p = fr & 0xFF; cm_sync(); return; }   /* X0F1: Preview CENTER_Z (3.5K / UHD / 3K 1.60) Centre / Full jako menu (cm_35p); X0F3 + 0x105 Full half; X0F4 + 0x102 Half */
