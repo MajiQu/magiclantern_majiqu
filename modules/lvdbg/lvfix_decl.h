@@ -545,6 +545,8 @@ enum { OG2_OFF = 0, OG2_ON = 1, OG2_STOP = 2, OG2_FAULT = 3 };
 #define OG5_PMAX_AF 75000u
 #define OG5_REZ     3000u   /* us: konec TTL pred dalsim STOP (probuzeni compress_task + abort RD + kriterium STOP − 0,8 ms) */
 #define OG5_DLMIN  12000u   /* us: termin nikdy pred koncem RD Centre (~STOP + 11 ms) */
+#define OG5_PMINC 130000u   /* us: nejkratsi perioda s nahledem za REC (7.4 fps 135 100) — jen Centre */
+#define OG5_C4N       10u   /* snimku sezeni bez ch4 pri STOP pred povolenim 7.4 Centre za REC */
 #define OGT_NLOG 100u   /* radku OGT1 na zapnuti */
 #define OGT_WN   150u   /* snimku na okno (7.4 fps 20 s, 6 fps 25 s, 5 fps 30 s); za REC okno az do konce klipu */
 #define OGT_WMIN 8u     /* kratsi okno (prechod) se zahodi */

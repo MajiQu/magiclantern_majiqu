@@ -195,7 +195,8 @@ static volatile int32_t __attribute__((used, section(".data"))) og2_c0 = -518;
 static volatile uint32_t og2_on = 0, og2_k = 0, og2_pitch = 0, og2_rdok = 0, og2_rdbad = 0, og2_kreq = 0;   /* og2_k: 1 = open gate (dlazdice 8 z 24 px), 2 = anam. fullres (plne radky, krok 3) */
 /* OG3 (02.11.2026, memory research_2026_11_02_og3/SYNTEZA.md): pozadavek nahledu OG2 = paka og2_en (Debug: 1 Full, 2 Centre, 3 OFF = vynutit vypnuto), jinak (0 Auto)
  * volba Crop mood 5.8K / 5.7K 1.53 (crop_rec crop_mood_og(1): 1 Full, 2 Centre, 0 = Crop mood nahled nechce — vc. starych Presets 12/13 ⇒ chovani FX472).
- * og2_pv = pozadavek ZACHYCENY pri startu sezeni (og2_begin) — RD hak ho cte kazdy snimek, volba z menu plati od dalsiho sezeni (menu sezeni zastavi). */
+ * og2_pv = pozadavek ZACHYCENY pri startu sezeni (og2_begin) — RD hak ho cte kazdy snimek, volba z menu plati od dalsiho sezeni (menu sezeni zastavi).
+ * FX679: za REC 5.8K 7.4 og2_rec_prep prepne og2_pv na Centre (og2_pvs = puvodni, zpet po klipu) — Full RD se do terminu komprese nevejde. */
 extern int crop_mood_og(int cfg) __attribute__((weak));
 static volatile uint32_t og2_pv = 0;
 /* FX679 (memory research_2026_11_17_74fps/SYNTEZA.md §7) [M FX676 OGT1]: po pozdnim slurpu (7.4 s HEAD3 0xF92) ML prezbrojuje ZIVY ch4 kazdy vsync ⇒ ch4 stoji
