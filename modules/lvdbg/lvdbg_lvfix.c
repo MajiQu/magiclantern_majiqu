@@ -386,6 +386,20 @@ static void rl_write(uint32_t t0)
         b[n++] = '\n';
         rl_app(b, n);
     }
+    if (&mlvl_wg[0] != 0 && &mlvl_sdw[0] != 0)   /* SDW2 (17.11.): 5.8K — 1. REC v sezeni dlouhy, dalsi SD skoro nic [M FX659 191 / 12 / 21 / 13 sn.]; FX307 + SDW1
+                                                  * (kumulativne od zapnuti) i po klipu mimo 1x1 ⇒ rozdil LVR po klipu n a n−1 = zapisy CF / SD v klipu n */
+    {
+        uint32_t a[2][7];
+        for (int t = 0; t < 2; t++) { const volatile uint32_t *g = &mlvl_wg[16 * t];
+            a[t][0] = g[0] + g[1] + g[2] + g[3]; a[t][1] = g[4] + g[5] + g[6] + g[7]; a[t][2] = g[8] + g[9] + g[10] + g[11];
+            a[t][3] = g[12]; a[t][4] = g[13]; a[t][5] = g[14]; a[t][6] = g[15]; }
+        n = snprintf(b, sizeof(b), "SDW2 zapisovace (kumul.): CF zapisu %d kB %d ms %d konec n/s/f %d/%d/%d zkr %d | SD zapisu %d kB %d ms %d konec n/s/f %d/%d/%d zkr %d",
+                     (int)a[0][0], (int)a[0][1], (int)a[0][2], (int)a[0][3], (int)a[0][4], (int)a[0][5], (int)a[0][6],
+                     (int)a[1][0], (int)a[1][1], (int)a[1][2], (int)a[1][3], (int)a[1][4], (int)a[1][5], (int)a[1][6]);
+        n += snprintf(b + n, sizeof(b) - n, " | SDW1 startu %d nevytvoren %d soubor %d hlavicka %d REC stop %d RV1 %d\n",
+                      (int)mlvl_sdw[0], (int)mlvl_sdw[1], (int)mlvl_sdw[3], (int)mlvl_sdw[4], (int)mlvl_sdw[5], (int)mlvl_sdw[6]);
+        rl_app(b, n);
+    }
     if (&mlvl_blk[0] != 0)
     {
         n = snprintf(b, sizeof(b), "BLK1 cerna klipu (14 b): zmerena %d, zapsana %d | pevna od zapnuti %d | FIRE %d\n",
