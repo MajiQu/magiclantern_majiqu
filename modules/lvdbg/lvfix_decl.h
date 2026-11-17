@@ -540,8 +540,6 @@ enum { OG2_OFF = 0, OG2_ON = 1, OG2_STOP = 2, OG2_FAULT = 3 };
 #define OG5_TC    116000u   /* us: T_c 5.8K [M FX662 max 115 600] */
 #define OG5_REZ     3000u   /* us: konec TTL pred dalsim STOP (probuzeni compress_task + abort RD + kriterium STOP − 0,8 ms) */
 #define OG5_DLMIN  12000u   /* us: termin nikdy pred koncem RD Centre (~STOP + 11 ms) */
-#define OG5_PMINC 130000u   /* us: nejkratsi perioda s nahledem za REC pro Centre (7.4 fps 135 100) */
-#define OG5_C4N       10u   /* snimku sezeni bez ch4 pri STOP pred povolenim 7.4 Centre za REC */
 #define HO1_MAX 150u   /* HV2: 40 ⇒ FX488 log uriznut po 377 s */
 #define H4B_N 6u
 extern volatile int __attribute__((weak)) crop_hp_defer, crop_hp_centre;

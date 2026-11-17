@@ -3604,9 +3604,12 @@ static const cm_ogf_t cm_ogft[3] = { { "7.4", 4095 }, { "6", 5050 }, { "5", 6060
 #define CM_OGF_N 3
 #define CM_OG_AF_B 4155   /* 5.7K 1.53: reg_override_anamorph_fullres 0x103A + 1 (jedina volba) */
 static int cm_ogc(void) { return (cm_mode == 3 && (cm_og & 1)) ? 1 : (cm_mode == 1 && (cm_og & 2)) ? 2 : 0; }   /* volba z configu (i pod prepisem prehravace — navrat) */
-static int cm_ogfi(void) { return (unsigned)cm_ogfps < (unsigned)CM_OGF_N ? cm_ogfps : 2; }   /* OG58: neplatna hodnota ⇒ 5 fps */
+/* FX670 (user po FX668): v1.0 5.8K jen 6 / 5 fps. v1.1: 7.4 fps — Full i Centre mozaika, ch4 pri RD / STOP [M FX668: Centre ch4 pri RD 80, pri STOP 81 z 89 snimku,
+ * zivost RAW 47/115; po navratu na 5 fps ch4 pri RD 10 a sum dal]; cteni senzoru 129,7 ms z periody 135,1 [M OG0]. Kod 7.4 (cm_ogft[0], napoveda) zustava za CM_OG_74. */
+#define CM_OG_74 0
+#define CM_OGF_MIN (CM_OG_74 ? 0 : 1)   /* nejmensi nabizeny index cm_ogft (1 = 6 fps) */
+static int cm_ogfi(void) { return (unsigned)cm_ogfps < (unsigned)CM_OGF_N ? (cm_ogfps < CM_OGF_MIN ? CM_OGF_MIN : cm_ogfps) : 2; }   /* OG58: neplatna hodnota ⇒ 5 fps; FX670: 7.4 ⇒ 6 */
 static int cm_og_b(int k) { return k == 1 ? cm_ogft[cm_ogfi()].b : k == 2 ? CM_OG_AF_B : 0; }   /* casovac B (radku) volby k */
-static int cm_og_c74(void) { return cm_ogc() == 1 && cm_ogfi() == 0; }   /* FX668: 5.8K 7.4 fps ⇒ nahled z RAM jen Centre (lvfix OG2; Full RD koliduje s ctenim senzoru, viz crop_mood_og) */
 static int cm_og_fps1k(int k) { const int b = cm_og_b(k); return b ? (int)((k == 1 ? 30303030u : 62337662u) / (uint32_t)b) : 0; }   /* = fps_get_current_x1000 (TG 24 MHz / A 792 resp. 385) */
 static int cm_dummy = 0;
 static void cm_mlv_set(void);                       /* CM22 */
@@ -3744,7 +3747,7 @@ static int cm_og_brun(void) { return CM_OG == 1 ? cm_og_b(1) - 1 : 0; }   /* OG3
  * „Open gate preview (test)“ Full / Centre zustava pro vyvoj (v1.1: 1).
  * OG5 (17.11.2026): pricinne opraveno — ruzova = faze Bayer (FX654, HLAVNI_POZNATEK_OG2_ruzova_faze_Bayer), kratky REC 5.8K = sloty (SRM2 FX656, SLOT2 FX663),
  * ne nahled ⇒ 5.8K Preview Full / Centre z RAM jako produkt (lvfix OG2; za REC lvfix OG5 pri 5 / 6 fps). 5.7K 1.53 dal nahled Canonu (bez mereni v novem stavu);
- * HDMI dal nahled Canonu (OG2 jen LCD cesta). 7.4 fps: mimo REC z RAM, za REC Canon (lvfix OG5_PMIN). */
+ * HDMI dal nahled Canonu (OG2 jen LCD cesta). 7.4 fps v1.0 neni (CM_OG_74). */
 #define CM_OG_RAMPRV 1
 int crop_mood_og(int cfg)
 {
@@ -3752,9 +3755,9 @@ int crop_mood_og(int cfg)
     switch (cfg)
     {
         case 0: return k;
-        case 1: return (!CM_OG_RAMPRV || (&lvfix_ext && lvfix_ext)) ? 0 : k == 1 ? ((cm_ogp || cm_og_c74()) ? 2 : 1) : 0;   /* HDMI (lvfix H1) ⇒ nahled Canonu (OG2 jen LCD cesta); OG5: 5.7K 1.53 nahled Canonu;
-                                     * FX668: 7.4 fps jen Centre — senzor cte 129,7 ms z periody 135,1 [M OG0 ch4 315 kB/ms × 40,8 MB] ⇒ Full RD 38–51 ms (dlazdice 14 B) bezi cely
-                                     * v aktivnim cteni: ch4 pri RD 24–51/59, RD +30 %, zivost RAW 0–62 % [M FX484 / FX667] = mozaika; Centre RD 6,9–8,1 ms souvisle (jako TTL) */
+        case 1: return (!CM_OG_RAMPRV || (&lvfix_ext && lvfix_ext)) ? 0 : k == 1 ? (cm_ogp ? 2 : 1) : 0;   /* HDMI (lvfix H1) ⇒ nahled Canonu (OG2 jen LCD cesta); OG5: 5.7K 1.53 nahled Canonu;
+                                     * ❌ FX668 „7.4 fps jen Centre“ (Centre jen 4–6 ms soubehu s ctenim senzoru) vyvraceno [M FX668: i Centre ch4 pri RD 80 / pri STOP 81
+                                     * z 89, zivost RAW 47/115, mozaika] ⇒ FX670 7.4 v1.0 vypnuto (CM_OG_74) */
         case 2: return cm_og_fps1k(k);
         case 3: return cm_og_b(k);
         case 4: return crop_og_b6014;
@@ -4139,7 +4142,7 @@ static void cm_og_main(struct menu_entry * entry, struct menu_display_info * inf
     MENU_SET_VALUE("%s %s", cm_ogt[k].name, k == 1 ? "1x1" : "1x3");
     MENU_SET_ENABLED(1);
     cm_og_help(entry, info);
-    if (!cm_fps_off()) MENU_SET_WARNING(MENU_WARN_ADVICE, cm_og_ram() ? (cm_og_c74() ? "7.4 fps: Centre preview from RAM. REC needs a CF card." : "RAM preview, also in REC. REC needs a CF card.") : "Canon preview (may look broken). REC needs a CF card.");   /* OG5 */
+    if (!cm_fps_off()) MENU_SET_WARNING(MENU_WARN_ADVICE, cm_og_ram() ? "RAM preview, also in REC. REC needs a CF card." : "Canon preview (may look broken). REC needs a CF card.");   /* OG5 */
 }
 static MENU_UPDATE_FUNC(cm_main_update)
 {
@@ -4263,7 +4266,7 @@ static MENU_SELECT_FUNC(cm_fr_select)   /* FX174: Preview (v1.0 Full / Half / Ce
 {
     (void)priv; (void)delta;
     cm_norm();
-    if (cm_ogc() == 1) { if (CM_OG_RAMPRV && !cm_og_c74()) cm_ogp = !cm_ogp; return; }   /* FX668: 7.4 fps pevne Centre (volba Full / Centre pro 5 / 6 fps zustava) */   /* OG3: 5.8K Full / Centre (lvfix OG2 si volbu vezme pri dalsim startu nahledu — po zavreni menu) */
+    if (cm_ogc() == 1) { if (CM_OG_RAMPRV) cm_ogp = !cm_ogp; return; }   /* OG3: 5.8K Full / Centre (lvfix OG2 si volbu vezme pri dalsim startu nahledu — po zavreni menu) */   /* OG3: 5.8K Full / Centre (lvfix OG2 si volbu vezme pri dalsim startu nahledu — po zavreni menu) */
     if (cm_mode == 1 || cm_mode == 2) return;   /* PRV2: 1x3 / 3x3 jen „Full“ (driv stisk tise menil volbu 1x1) */
     if (cm_mode == 3 && CM_P11.x5w == 1641) { cm_2kp = !cm_2kp; cm_sync(); return; }   /* FX299: 2K Full / 1:1 */
     if (cm_mode == 3 && cm_czf(CM_P11.x5w)) { static const int s35x0[4] = { 3, 5, 2, 0 }; cm_35p = CM_P11.czw ? cm_step(cm_35p, delta, s35x0, 4) : cm_35p ? 0 : 3; cm_sync(); return; }   /* X0F4: X0 Full / Full half / Half / Centre */   /* X0F3 */   /* CZ1/CZ3; FX348: Full ↔ Centre */
@@ -4286,15 +4289,6 @@ static MENU_UPDATE_FUNC(cm_fr_update)
         MENU_SET_HELP("5.8K: Canon preview, as the Full-res LV preset (may look broken).");
         return;
     }
-    if (cm_ogc() == 1 && cm_og_c74()) {   /* FX668: 5.8K 7.4 fps — jen Centre */
-        entry->max = 0; entry->choices = 0;
-        MENU_SET_VALUE("Centre");
-        MENU_SET_ENABLED(1);
-        MENU_SET_HELP("Centre: sensor centre 1:1 (focus check), from RAM.");
-        if (&lvfix_ext && lvfix_ext) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: Canon preview (RAM preview is LCD only).");
-        else MENU_SET_WARNING(MENU_WARN_ADVICE, "7.4 fps: Centre only (Full needs 5 or 6 fps).");
-        return;
-    }
     if (cm_ogc() == 1) {   /* OG3: 5.8K — 2 volby (seznam pres cm_pick2) */
         cm_ui_prv = cm_ogp ? 1 : 0;
         entry->max = 1; entry->choices = cm_prv1; cm_pick2(entry, info, &cm_ui_prv);
@@ -4302,7 +4296,7 @@ static MENU_UPDATE_FUNC(cm_fr_update)
         MENU_SET_ENABLED(1);
         MENU_SET_HELP("%s", cm_ui_prv ? "Centre: sensor centre 1:1 (focus check), from RAM." : "Full: whole frame at 1/3 resolution, from RAM.");   /* UK16: bez „TEST“ v UI (feedback_stav_testu_ne_v_ui_popiscich) */
         if (&lvfix_ext && lvfix_ext) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: Canon preview (RAM preview is LCD only).");   /* OG5 */
-        else MENU_SET_WARNING(MENU_WARN_ADVICE, "Also while recording.");   /* OG5 (od FX668 vzdy; 7.4 fps vetev vyse) */
+        else MENU_SET_WARNING(MENU_WARN_ADVICE, "Also while recording.");   /* OG5 (od FX668 vzdy) */
         return;
     }
     if (cm_mode == 3 && CM_P11.x5w == 1641) {   /* FX299: 2K — 2 volby (seznam pres cm_pick2) */
@@ -4403,12 +4397,13 @@ static void cm_og_fps_update(struct menu_entry * entry, struct menu_display_info
         MENU_SET_HELP("15 fps: full sensor height in 1x3 (readout limit ~15.6 fps).");   /* stav: na kamere neovereno (TEST) — jen komentar */
         return;
     }
-    cm_ui_ogf = cm_ogfi();
-    entry->max = CM_OGF_N - 1; entry->choices = cm_ogfch; cm_pick2(entry, info, &cm_ui_ogf);
-    MENU_SET_VALUE("%s", cm_ogfch[cm_ui_ogf]);
+    const int fi = cm_ogfi();
+    cm_ui_ogf = fi - CM_OGF_MIN;   /* FX670: index v nabidce (bez 7.4 od 6 fps) — entry->min nemenit, polozku sdili ostatni rezimy */
+    entry->max = CM_OGF_N - 1 - CM_OGF_MIN; entry->choices = cm_ogfch + CM_OGF_MIN; cm_pick2(entry, info, &cm_ui_ogf);
+    MENU_SET_VALUE("%s", cm_ogfch[fi]);
     if (cm_change_pending()) MENU_SET_RINFO("on LV restart"); else MENU_SET_RINFO("%d.%03d", f / 1000, f % 1000);
-    MENU_SET_HELP("%s", cm_ui_ogf == 0 ? "7.4 fps = sensor max. 14-bit: a few seconds; 10-bit near continuous."
-                      : cm_ui_ogf == 1 ? "6 fps: card write limit (~135 MB/s), may stop in detailed scenes."
+    MENU_SET_HELP("%s", fi == 0 ? "7.4 fps = sensor max. 14-bit: a few seconds; 10-bit near continuous."
+                      : fi == 1 ? (CM_OG_74 ? "6 fps: card write limit (~135 MB/s), may stop in detailed scenes." : "6 fps: max. Card write limit (~135 MB/s), may stop in detail.")
                                        : "5 fps: lowest data rate (~115 MB/s 14-bit) - longest clips.");   /* stav 6 / 5 fps: na kamere neovereno (TEST) — jen komentar */
 }
 static MENU_SELECT_FUNC(cm_fps_select)
@@ -4417,9 +4412,9 @@ static MENU_SELECT_FUNC(cm_fps_select)
     if (cm_ogc()) {   /* OG3 */
         if (cm_ogc() != 1) return;
         int k = cm_ogfi() + (delta < 0 ? -1 : 1);
-        while (k < 0) k += CM_OGF_N;
-        while (k >= CM_OGF_N) k -= CM_OGF_N;
-        cm_ogfps = k; cm_ui_ogf = k;
+        if (k < CM_OGF_MIN) k = CM_OGF_N - 1;   /* FX670: dokola jen nabizene (bez 7.4) */
+        if (k >= CM_OGF_N) k = CM_OGF_MIN;
+        cm_ogfps = k; cm_ui_ogf = k - CM_OGF_MIN;
         cm_sync();
         return;
     }
@@ -5938,6 +5933,7 @@ static void crop_diso_rec_cbr(uint32_t event, void *ctx, void *hdr)
 }
 static unsigned int crop_rec_init()
 {
+    if (cm_ogfps < CM_OGF_MIN) cm_ogfps = CM_OGF_MIN;   /* FX670: ulozena 5.8K 7.4 fps ⇒ 6 fps (migrace configu, bez hlasky; CM_OG_74 0) */
     cm_sync();   /* CM4: efektivni hodnoty z configu PRED hooky */
     cm_x5_commit();   /* HP1: pri initu vystup neovereny ⇒ 0 (sadu da vstup do x5 v pollingu po overeni); FX168 I1: boot do „3.3K full“ — sada uz pri 1. initu x5 (lvfix te2 tick si x5t_w pripravi z req; LV jeste nebezi) */
     crop_lv_target = crop_preset_index;   /* CM19 */

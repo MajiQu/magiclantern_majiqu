@@ -465,7 +465,7 @@ static void rl_write(uint32_t t0)
         {   /* OG5: nahled OG2 za REC (citace klipu lvfix og2_rc, PREPARING .. dalsi PREPARING; popis indexu u og2_rclip v lvfix_og.inc) */
             const volatile uint32_t *c = og2_rc;
             const uint32_t rdd = c[OG5_RDD], wn = c[OG5_WN];
-            n = snprintf(b, sizeof(b), "OG5 klip: rezim %x (1 = nahled za REC, +pv<<4; 0x100 OG2 nebezel, 0x200+ duvod 2 ne 5.8K 4 ne ON 8 perioda 10 7.4 Full 20 7.4 ch4) | perioda %d us, termin %d us, T_c max %d us | STOPu za REC %d, rezervaci %d",
+            n = snprintf(b, sizeof(b), "OG5 klip: rezim %x (1 = nahled za REC, +pv<<4; 0x100 OG2 nebezel, 0x200+ duvod 2 ne 5.8K 4 ne ON 8 perioda) | perioda %d us, termin %d us, T_c max %d us | STOPu za REC %d, rezervaci %d",
                          (unsigned)c[OG5_ACT], (int)c[OG5_PER], (int)c[OG5_DL], (int)c[OG5_TCMAX], (int)c[OG5_STOPS], (int)c[OG5_RES]);   /* 6 konverzi = 6 argumentu */
             if (n > (int)sizeof(b) - 200) n = (int)sizeof(b) - 200;
             n += snprintf(b + n, sizeof(b) - n, " | RD start %d konec %d prum %d max %d us, z double-bufferu %d, roztrzenych %d | bez a1: TTL pri STOP %d, komprese cekala %d, latch %d, e11 %d",
