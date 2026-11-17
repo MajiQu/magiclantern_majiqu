@@ -1387,9 +1387,9 @@ static void konfig_write(FILE *f, const char *s, int n)
 static void bf_bootend(void)   /* UK8 C3: BOOTFIX na konci uvodu (CL6, KIB, KONFIG, BE) — kit */
 {
     { int a, m; tasks_count(&a, &m); FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
-    if (f) { static char b[1024]; int n = snprintf(b, sizeof(b), "CL6 uloh po startu %d/%d (ML %d) | FX76 pamet: malloc %d, AllocateMemory %d | INTRO start %d faze2 %d konec %d ms (min %d) | "
+    if (f) { static char b[1024]; int n = snprintf(b, sizeof(b), "CL6 uloh po startu %d/%d (ML %d) | FX76 pamet: malloc %d, AllocateMemory %d | INTRO start %d faze2 %d konec %d ms (min %d) | OG2 drzeni %d ms%s | "
                  "MEM1 kod modulu %s (lvfix bss %x) pool %x %d B | AllocateMemory po nacteni modulu volne %d max blok %d\n", a, (int)task_max, m, GetFreeMemForMalloc(), GetFreeMemForAllocateMemory(),
-                 (int)intro_t0, (int)intro_t2, (int)get_ms_clock(), INTRO_MIN_MS,
+                 (int)intro_t0, (int)intro_t2, (int)get_ms_clock(), INTRO_MIN_MS, (int)(bs_ogw & 0x7FFFFFFFu), (bs_ogw & 0x80000000u) ? " STROP" : "",
                  mem1_low((uint32_t)r1_buf) ? "AllocateMemory OK" : "SHOOT PAMET (ERR70 riziko)", (unsigned)(uint32_t)r1_buf, (unsigned)mem1_pool, (int)mem1_sz, (int)mem1_free0, (int)mem1_max0);
         if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
         FIO_WriteFile(f, b, n);

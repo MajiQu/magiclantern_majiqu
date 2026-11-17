@@ -78,6 +78,7 @@ static const struct lvfix_dst *lvdbg_lvd;   /* nastavi lvdbg_lvfix_attach (kontr
 #define bs_hdmi_chk (*lvdbg_lvd->bs_hdmi_chk)
 #define bs_hdmi_dead (*lvdbg_lvd->bs_hdmi_dead)
 #define bs_hdmi_n (*lvdbg_lvd->bs_hdmi_n)
+#define bs_ogw (*lvdbg_lvd->bs_ogw)
 #define bs_pal0 (*lvdbg_lvd->bs_pal0)
 #define bs_regs_log (lvdbg_lvd->bs_regs_log)
 #define c13x_of (lvdbg_lvd->c13x_of)

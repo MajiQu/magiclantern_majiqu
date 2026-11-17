@@ -78,6 +78,7 @@ static const struct lvfix_dst lvfix_dst = {
     .bs_hdmi_chk = &bs_hdmi_chk,
     .bs_hdmi_dead = &bs_hdmi_dead,
     .bs_hdmi_n = &bs_hdmi_n,
+    .bs_ogw = &bs_ogw,
     .bs_pal0 = &bs_pal0,
     .bs_regs_log = bs_regs_log,
     .c13x_of = c13x_of,

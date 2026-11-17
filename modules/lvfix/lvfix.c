@@ -215,6 +215,7 @@ enum { OG5_ACT = 0, OG5_STOPS, OG5_RES, OG5_SKTTL, OG5_SKWAIT, OG5_RDS, OG5_RDD,
        OG5_ABORT, OG5_RBSKIP, OG5_LSKIP, OG5_E11SK, OG5_TRMIN, OG5_TRN, OG5_TEAR, OG5_SRC, OG5_DL, OG5_FPEND, OG5_KDEF, OG5_HPBAD, OG5_PER, OG5_TCMAX, OG5_NW, OG5_WHY, OG5_C4STOP, OG5_C4SES, OG5_N };   /* og2_rc[] — popis u og2_rclip (lvfix_og.inc) */
 static volatile uint32_t og2_rc[OG5_N];
 static int og2_ttl_wait(void);
+static int og2_boot_hold(void);   /* FX673: uvodni obrazovka drzi, dokud nahled z RAM (5.8K) nema obraz (lvfix_og.inc) */
 static int og2_kryt(void);   /* KRYT2 (FX668): 0 = nahled z RAM nebude, 1 = bude a 1. snimek jeste ne, 2 = 1. snimek OG2 hotov / FAULT (lvfix_og.inc) */
 static void og2_nstop(void);
 static void og2_rddone(void);
@@ -8017,6 +8018,19 @@ static int bs_hdmi_stall(void)   /* 1×/s z bootscr_step: H2 na HDMI 1080 a plat
     if (dead) bs_hdmi_dead++;
     return dead;
 }
+/* FX673 (user FX671: start primo v 5.8K ⇒ po konci intra ruzovy sum Canonu): mimo FIRE konci uvodni obrazovka po INTRO_MIN (3 s) [M FX671 1. boot: INTRO konec
+ * 5463 ms, OG2 start 7485 ms ⇒ ~2,2 s ruzovy sum, KRYT2 epizoda pri bootu neni (lv 0→1 probehl pod uvodem)]. V 5.8K s nahledem z RAM (og2_kryt) drzet, dokud OG2
+ * nema 1. snimek + 3 dalsi (= cil OG v KRYT2: 1. snimek + 3 zive zmeny displeje); FAULT / nahled nebude ⇒ hned. Strop BS_OG_CAP od startu LV (pak jako dosud),
+ * celkovy strop uvodu 15 s beze zmeny. bs_ogw = ms drzeni navic (bit 31 = konec stropem) ⇒ radek CL6 v BOOTFIX (kit). */
+#define BS_OG_CAP 9000u
+static volatile uint32_t bs_ogw = 0; static uint32_t bs_ogt = 0;
+static int bs_oghold(uint32_t now)
+{
+    if (!og2_boot_hold()) { if (bs_ogt) { bs_ogw = now - bs_ogt; bs_ogt = 0; } return 0; }
+    if (!bs_ogt) bs_ogt = now | 1u;
+    if ((int32_t)(now - bs_lv0) >= (int32_t)BS_OG_CAP) { bs_ogw = (now - bs_ogt) | 0x80000000u; bs_ogt = 0; return 0; }
+    return 1;
+}
 static void bootscr_step(uint32_t now)
 {
     if (!bs_active) return;
@@ -8027,7 +8041,7 @@ static void bootscr_step(uint32_t now)
     if (!lv && (is_play_mode() || now - bs_t0 > 2500u)) { bs_end(); return; }   /* foto bez LV / prehravani Canon: neblokovat */
     if (!lv || LV_PAUSED || RECORDING || gui_menu_shown()) { bs_lv0 = 0; bs_ok_s = 0; return; }
     if (!bs_lv0) { bs_lv0 = now ? now : 1u; return; }
-    if (!lvfix_on || lv_dispsize != 1 || (!decl_gate() && now - bs_lv0 > 1500u)) { if (now - bs_lv0 >= 1000u && intro_done(now)) bs_end(); return; }   /* mimo FIRE / 1x3; INTRO min. delka */
+    if (!lvfix_on || lv_dispsize != 1 || (!decl_gate() && now - bs_lv0 > 1500u)) { if (now - bs_lv0 >= 1000u && intro_done(now) && !bs_oghold(now)) bs_end(); return; }   /* mimo FIRE / 1x3; INTRO min. delka; FX673 5.8K: do obrazu OG2 */
     {   static uint32_t lastchk = 0; if (now - lastchk < 1000u) return; lastchk = now; }   /* dv_s_* se obnovuje 1×/s (wd_step) */
     const int fh = fire_healthy(), hdead = bs_hdmi_stall();
     int healthy = fh && !hdead;   /* HB1: s HDMI i zive platno */

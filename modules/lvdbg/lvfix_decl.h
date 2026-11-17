@@ -454,6 +454,7 @@ extern void __attribute__((weak)) boot_screen_led(int on);
 #define PM_DAY2 24
 #define PM_FILE "ML/MODULES/LVFIX.MO"
 #define PM_LEN  (720 * 480 + 4)
+#define BS_OG_CAP 9000u
 #define LCK_MIN_MS 10000u
 #define PLY_ADDR 0xFF511004u
 #define PLY_ORIG 0xE92D4070u   /* push {r4,r5,r6,lr} — overeno ROM1.BIN */

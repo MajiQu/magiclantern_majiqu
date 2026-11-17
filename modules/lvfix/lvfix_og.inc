@@ -107,6 +107,12 @@ static int og2_kryt(void)
     if (!og2_req() || !(&crop_mood_og && crop_mood_og(1)) || !h3_raw()) return 0;
     return (og2_on && e3_done >= 1u) ? 2 : 1;
 }
+/* FX673 uvodni obrazovka: 1 = drzet (nahled z RAM bude, OG2 jeste nema 1. snimek + 3 dalsi), 0 = nebude / hotovo / FAULT. Jen cteni (rl_task). */
+static int og2_boot_hold(void)
+{
+    if (!og2_kryt() || og2_st == OG2_FAULT) return 0;
+    return (og2_on && e3_done >= 4u) ? 0 : 1;
+}
 static uint32_t og2_ng_t = 0, og2_ng_done = 0, og2_ng_sig = 0, og2_ng_tr = 0;
 /* OG3: Crop mood 5.8K / 5.7K 1.53 chce nahled, ale RAW neni (RAW video OFF) nebo ma jinou geometrii ⇒ 1× na start LV hlaska + radek BOOTFIX.
  * FX670: jen TRVALY stav — RAW video VYP (volba mlv_lite), nebo RAW buffer s KONZISTENTNI raw_info (roztec = sirka × bpp / 8), oboji beze zmeny >= 4 s.

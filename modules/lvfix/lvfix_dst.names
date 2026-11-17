@@ -76,6 +76,7 @@ bs_active
 bs_hdmi_chk
 bs_hdmi_dead
 bs_hdmi_n
+bs_ogw
 bs_pal0
 bs_regs_log
 c13x_of
