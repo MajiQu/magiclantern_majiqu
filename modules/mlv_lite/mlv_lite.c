@@ -484,7 +484,7 @@ volatile uint32_t mlvl_og1b[2] = { 0 };
  * [3] nastaveni neplatne (FINISHING), [4] bez slotu, [5] frame_count pri 1. selhani (0..5 za klip); [6] SLOT2 slot 0 vracen po mereni v menu (od zapnuti). */
 #define SL1_N 16
 volatile uint32_t mlvl_sl[2][SL1_N + 3] = { { 0 } };
-volatile uint32_t mlvl_vs[7] = { 0 };
+volatile uint32_t mlvl_vs[8] = { 0 };   /* [7] SND2: klipu 5.8K bez zvuku (od zapnuti) */
 volatile uint32_t mlvl_fb1x = 0;   /* FB1X: free_buffers s RAW bufferem jinym nez fullsize_buffers[1] (driv ASSERT) — lvdbg radek SRM1 */
 /* lvfix BLK1 (24.10.): cerna klipu ve 14 b — [0] zmerena raw.c pri startu REC, [1] zapsana do RAWI, [2] nahrazeno pevnou (kumulativni od zapnuti) */
 volatile uint32_t mlvl_blk[3] = { 0 };
@@ -495,7 +495,7 @@ volatile uint32_t mlvl_bits[5] = { 0 };
  * mlvl_sndmeta 1: chunky mensi nez slot (dnes nevyuzite) = meta-pool SLOT_META; mlv_rec_get_free_slot bere nejdriv z nej, pak video slot jako dnes; mlv_snd beze zmeny.
  * Paka se cte pri stavbe slotu (zmena ⇒ setup_buffers postavi znovu); vychozi 0 (pravidlo 12); prepina lvtest cast „SND1 ABAB“.
  * (HUF1 Huffman T6 odstranen FX647: T6 tabulka z ROM ⇒ koder JP57 nevyda nic, Compression error -2, ASSERT + ERR70 [M FX646, DEAD_ENDS].) */
-volatile int mlvl_sndmeta = 0;
+volatile int mlvl_sndmeta = 0;   /* FX664 test SND1 = 1 ⇒ ERR70 pri start 5.8K → 1x3 (1/1, pricina neoverena) ⇒ zpet 0; 5.8K resi SND2 (bez zvuku) */
 static int sm_act = 0, sm_n = 0, configured_sndmeta = -1;
 #define SM_MIN (1 << 20)
 #define SM_MAX 4
@@ -3701,7 +3701,6 @@ void init_mlv_chunk_headers(struct raw_info * raw_info)
     rawi_hdr.raw_info.white_level = (white14 + bpp_scaling/2) / bpp_scaling;
     mlvl_bits[0] = BPP; mlvl_bits[1] = BPP_D; mlvl_bits[2] = (uint32_t)bitdepth;   /* FX348 BIT1 */
     mlvl_bits[3] = rawi_hdr.raw_info.white_level; mlvl_bits[4] = output_format;
-    mlvl_snd[3] = mlvl_snd[4] = mlvl_snd[5] = 0;   /* SND1 citace klipu */
 
 /* round trip analog gain bits reduction. Only EOSM for now. Setting registry flag. Hopefully not affection output. Connected with raw_lv_settings_still_valid() in raw.c */
 if (cam_5d3_113 || cam_5d3_123)
@@ -3962,6 +3961,8 @@ void raw_video_rec_task(uint32_t thread)
 
         for (int q = 4; q < 16; q++) if (q != 10) mlvl_tc[q] = 0;   /* lvfix R0: statistika klipu */
         for (int q = 0; q < 6; q++) mlvl_vs[q] = 0;   /* SLOT1: klip */
+        mlvl_snd[3] = mlvl_snd[4] = mlvl_snd[5] = 0;   /* SND1 citace klipu — FX664: tady (PREPARING), ne v init_mlv_chunk_headers: ta bezi AZ PO STARTING cbr,
+                                                        * kde mlv_snd sloty bere ⇒ citace vzdy 0 (16.11. zaver „zvuk nebere sloty“ = artefakt) */
         for (int q = 0; q < SL1_N + 3; q++) mlvl_sl[0][q] = mlvl_sl[1][q] = 0;
         mlvl_bst[2]++;   /* BUF1 pasivne: klipu od zapnuti */
         for (int q = 16; q < 24; q++) mlvl_bst[q] = 0;
@@ -4081,7 +4082,11 @@ void raw_video_rec_task(uint32_t thread)
         }
 
         /* Need to start the recording of audio before the init of the mlv chunk */
-        mlv_rec_call_cbr(MLV_REC_EVENT_STARTING, NULL);
+        /* SND2 (17.11., user „pokud to prida stabilitu, vypnout“): v 5.8K (crop_presets 12, open gate) zvuk NE — STARTING posloucha jen mlv_snd
+         * (dual_iso/crop_rec/lvfix PREPARING/STOPPED), bez nej zustane IDLE ⇒ nezamkne 2 cele video sloty (5.8K: 2 × 32 MB z 5 [M FX663 SLOT1 6/6]),
+         * nespusti ASIF ani skip_frames. Totez dela puvodni asintes: REC Full-res LV se hned zastavi [M user ORIG_58K 17.11.]. */
+        if (crop_preset_index == 12) mlvl_vs[7]++;
+        else mlv_rec_call_cbr(MLV_REC_EVENT_STARTING, NULL);
 
         init_mlv_chunk_headers(&raw_info);
         written_total[thread] = written_chunk[thread] = write_mlv_chunk_headers(f, mlv_chunk, thread);
