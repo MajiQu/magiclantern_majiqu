@@ -290,7 +290,9 @@ static volatile uint32_t r0_cbr = 0;          /* R0: callback PREPARING/STOPPED 
 extern WEAK_FUNC(ret_0) int mlvl_rec_cf(void);
 extern WEAK_FUNC(ret_0) int crop_rec_ycut(void);   /* FX265: crop_rec — o kolik r. je cteni kratsi DOLE (0 = plne cteni) */
 extern volatile int __attribute__((weak)) crop_x5_h169;   /* HALF1: crop_rec — Half 1637 ve 3.3K 16:9 (OB50), aplikovano pri initu LV */
-extern volatile int __attribute__((weak)) crop_x0_top, crop_x0_top4k, crop_x0_top_ap;   /* X0F2: crop_rec OB posun X0 Full (paka / aplikovano); X0F5: + paka 4K (58) */
+extern volatile int __attribute__((weak)) crop_x0_top_ap;   /* X0F2: crop_rec OB posun X0 Full (aplikovano) */
+#define CROP_X0_TOP   50   /* = crop_rec CROP_X0_TOP: OB posun X0 UHD / 3K (UK17 konstanta, driv paka crop_x0_top) — jen log (ob_tick, kit KONFIG X0F1) */
+#define CROP_X0_TOP4K 58   /* = crop_rec CROP_X0_TOP4K: OB posun X0 4K 2.71 (X0F5; driv paka crop_x0_top4k) — jen log (ob_tick, kit KONFIG X0F5) */
 extern volatile int __attribute__((weak)) crop_33k_top, crop_33k_top_ap, crop_k9;   /* FX302 R4: crop_rec posun zacatku zachytavani 3.3K 16:9 (paka / aplikovano) */
 extern volatile int __attribute__((weak)) crop_33k_h1, crop_h1_cur, crop_h1_set, crop_h1_back, crop_h1_skip;   /* FX319 H1: HEAD1 (VD) = posun OB (paka, aktualni, zapisu, navratu, vynechano po vypinaci) */
 extern volatile uint32_t __attribute__((weak)) mlvl_ttl[4];      /* FX234: mlv_lite TTL bezi / start / konec / pocet */
@@ -546,11 +548,11 @@ static volatile uint32_t x5t_rec = 0, x5t_out = 0, x5t_out_run = 0, x5rc_n = 0, 
 volatile uint32_t lvfix_pwr_ev = 0;   /* FX319: zrcadlo fx_pwr_ev pro crop_rec (HEAD1 — po vypinaci zadny zapis) */
 volatile uint32_t lvfix_ui_hb[8] = { 0 };   /* FX499: citace ui.mo (pise ui, jen RAM): 0 rb_tick, 1 vzorek uif, 2 pokus uif, 3 zapsano, 4 nalez linek, 5 skryto, 6 bez ucinku, 7 cb_hid */
 volatile uint32_t lvfix_tev[LT_N] = { 0 };   /* T2v16: citace udalosti pro lvtest (lvfix_api.h LT_*), jen se pricita */
-/* HZ1 (FX609): sonda zamrzleho LCD po Half→Half — popis u HZ_* v lvfix_api.h. Jen s debug kitem; paka hz_on (.data). Log dela lvtest (feedback: test/diag v separe modulu). */
+/* HZ1 (FX609): sonda zamrzleho LCD po Half→Half — popis u HZ_* v lvfix_api.h. Jen s debug kitem (bez kitu nic). Log dela lvtest (feedback: test/diag v separe modulu);
+ * je to detektor zamrzu casti T2 „Half switch fast“ (UK15). UK17: paka hz_on (.data, vzdy 1) odstranena. */
 extern volatile int lvfix_dbgkit;
 volatile uint32_t lvfix_hz[HZ_N] = { 0 };
-static volatile int __attribute__((used, section(".data"))) hz_on = 1;
-static inline int hz_ok(void) { return hz_on && lvfix_dbgkit; }
+static inline int hz_ok(void) { return lvfix_dbgkit; }
 static void hz_ev(uint32_t code, uint32_t arg)   /* z haku i z uloh: jen RAM, kratke cli/sei kvuli indexu */
 {
     if (!hz_ok()) return;
@@ -828,7 +830,7 @@ static const o4p_t *volatile o4q = &o4p_tab[0];   /* sada O4 beziciho a1 sezeni 
 #define X5_X0H(w) ((w) == 1907u || (w) == 1547u || (w) == 2027u)   /* X0F5: + 4K Half */
 #define X5_HALF(w) ((w) == 1637u || X5_X0H(w))   /* X0F4: sady Half (1 blok bez kopie R, Half-lean HL1, spolecna pojistka hl_off) */
 /* X0F5 (14.11., /ml_5d/analysis_x0_full/k4/ROWS_4K.md): 4K 2.71 (czw 2, RAW 4256 × 1512 s OB posunem 58 r., rozteč 7448 B) — Full 2025 / Full half 2029 = O4 jako X0 Full,
- * blok 1984 (pokryti 96,88 %); Half 2027 = 1637 s Half-lean od RAW sl. 1088 (HL_C4K). OB posun 58 (crop_rec crop_x0_top4k; UHD/3K 50) ⇒ mezera dat po HEAD3
+ * blok 1984 (pokryti 96,88 %); Half 2027 = 1637 s Half-lean od RAW sl. 1088 (HL_C4K). OB posun 58 (crop_rec CROP_X0_TOP4K; UHD/3K 50 CROP_X0_TOP) ⇒ mezera dat po HEAD3
  * 3,92 → 5,31 ms [O]; r0 vlastni zaklad (x0_r0). Full za REC nad rozpoctem (RD + T_c typ. 39,1 > 38,7 ms [O §5]) ⇒ FS6 vynecha a1 v latchi, zaznam cisty. */
 /* FX633 K-C (14.11., /ml_5d/analysis_x0_full/k4c/ROWS_4KC.md, memory research_2026_11_14_4k_rec): 2025 za REC nad rozpoctem [M FX632: RD 4,85–5,5 + T_c 34 ⇒ komprese pres STOP,
  * FS5 ocas ⇒ Canon START pozde ⇒ DeadLine ⇒ neuplne snimky]. 2031 „Full ¾“ = 2025 vodorovne beze zmeny, svisle krok RD 7 a blok H 224 (= 1549 [M]) ⇒ RD 586 r. (2,16 MiB,
@@ -3057,12 +3059,11 @@ static volatile uint32_t r5_fsc = 0, r5_ltdp = 0;   /* klip s politikou; FS6: sn
  * ocas skonci pred STOP (= jediny pripad, ktery FS5 [M FX597–FX601] overil); K-B meni jen pripad „ocas by stejne pretekl“, ktery FS5 nikdy nemerila jako prinos.
  * Rozhodnuti 1× za kompresi: 1. volani (mlv_lite cprio_started hned po TTL_Start) s klicem mlvl_ttl[1] (start komprese); 2. volani (readback po kompresi) vrati totez.
  * Odhad: rezerva = r5_dlbe − ((ted − STOP) + HW delka predchozi komprese (lossless_cbr_t − jeji start) + KB_TAIL + KB_REZ); rezerva < 0 ⇒ drop (mlv_lite vrati prioritu hned,
- * ocas pod Evf; a1 dalsiho snimku rozhodne FS6 latch). Bez odhadu (1. komprese klipu, neplatny HW cas) ⇒ keep = FS5 jako FX632. Paka kb_on (.data, runtime):
- * 0 vyp (= FX632), 1 jen 4K sady X5_4K (vychozi), 2 vsechny klipy s politikou; ozbrojeni kb_arm v PREPARING. Jen RAM + hodiny, nic neblokuje, po vypinaci nic (fx_pwr_ev). */
+ * ocas pod Evf; a1 dalsiho snimku rozhodne FS6 latch). Bez odhadu (1. komprese klipu, neplatny HW cas) ⇒ keep = FS5 jako FX632. Jen 4K sady X5_4K (ozbrojeni kb_arm
+ * v PREPARING; UK17: paka kb_on odstranena — rozhodnuto 1 = jen 4K; 0 vyp = FX632 a 2 = vsechny klipy s politikou pryc). Jen RAM + hodiny, nic neblokuje, po vypinaci nic (fx_pwr_ev). */
 #define KB_TAIL 750u   /* us: ocas SW po HW konci komprese s FS5 [M FX632 „konec SW − HW“ ~0,72 ms] */
 #define KB_REZ  200u   /* us: rezerva */
-static volatile uint32_t __attribute__((used, section(".data"))) kb_on = 1;
-static volatile uint32_t kb_arm = 0, kb_onp = 0, kb_key = 0, kb_val = 1, kb_cpk0 = 0;
+static volatile uint32_t kb_arm = 0, kb_key = 0, kb_val = 1, kb_cpk0 = 0;
 static volatile uint32_t kb_c[8];   /* klip: [0] rozhodnuti, [1] keep, [2] drop, [3] keep bez odhadu, [4] 2. volani (readback), [5] HW delka posledni pouzite komprese us,
                                     * FX634: [6] soucet / [7] max (hak po TTL_Start − tc0) us = priprava komprese */
 static volatile int32_t kb_mmin = 100000, kb_mlast = 0;   /* rezerva odhadu (us): min za klip, posledni */
@@ -3540,9 +3541,9 @@ static void rb_pkn(const uint32_t *b)   /* rov hak (par-list): START list cesty 
  * C0F380F0 (e2_hookA, la) a C0F383D4/DC (X5T12 okno), ostatni r5_eng++ a hned zpet. Ekvivalence [K 15.11.]: za REC v a1 (A1F, e3_done ≥ 4) engio_hook_b pro jine
  * registry dela jen diagnostiku (lm_sync = ukazatel rezimu, a1w/x5s/CZ9/a1o jen pro propoustene registry, e12 → jen citac a1f_e12skip, e9 citac). Testerove paky
  * (x5d_trk) predfiltr vypne. g1_pf (FX317) nikdy nebezel kvuli hradlu !ser_on [C §2] — tady hradlo bez ser_on.
- * Paka kd1_on (.data, runtime): 0 vyp, 1 vsechny klipy s politikou nahledu, 2 ABAB po klipech (lichy r0_npre = zap). Rozhodnuti 1× za snimek ve STOP haku (kd1_upd).
+ * Vzdy zap pro kazdy klip s politikou nahledu (kd1_arm = keep v PREPARING) — rozhodnuto FX637 [M FX636 ABAB: 2031 DL 0/0 vs 47/69, st −0,33 ms],
+ * HLAVNI_POZNATEK_KD1_engio_predfiltr_4K_Full_REC_2026_11_15; UK17: paka kd1_on (0 navrat, 2 ABAB po klipech) odstranena. Rozhodnuti 1× za snimek ve STOP haku (kd1_upd).
  * Citace klipu kd1_c: [0] snimku s predfiltrem, [1] preskoceno, [2] propusteno (pri kd1_act), [3] readback kd1_arm v PREPARING. Po vypinaci nic (fx_pwr_ev v haku). */
-static volatile uint32_t __attribute__((used, section(".data"))) kd1_on = 1;   /* FX637: vychozi ZAP [M FX636 ABAB: 2031 DL 0/0 vs 47/69, st −0,33 ms] — HLAVNI_POZNATEK_KD1_engio_predfiltr_4K_Full_REC_2026_11_15; 0 = navrat, 2 = ABAB */
 static volatile uint32_t kd1_arm = 0, kd1_act = 0, kd1_c[4];
 static void kd1_upd(void);   /* definice za e3_done */
 /* ES2b / CB1: ch4 ve STOP jeste bezi ⇒ dopisuje-li zbytek radku, nechat (max 300 us, stani 50 us); stoji-li, proud skoncil a ch4 ceka na radky dalsiho snimku
@@ -9633,7 +9634,7 @@ static int ob_mean(int y0, int y1, int x0, int x1, int dx)
 static void ob_tick(uint32_t now)
 {
     static uint32_t done = 0, nlog = 0;
-    const int x0 = (X5_X0(x5_act()) || X5_X0H(x5_act())) ? 1 : 0;   /* X0F2: + X0 Full (OB posun crop_x0_top); X0F4: + X0 Half */
+    const int x0 = (X5_X0(x5_act()) || X5_X0H(x5_act())) ? 1 : 0;   /* X0F2: + X0 Full (OB posun CROP_X0_TOP); X0F4: + X0 Half */
     if (fx_pwr_ev || !lv || (!x0 && ((x5_act() != 1643u && x5_act() != 1649u) || !&crop_x5_rec || crop_x5_rec != ((3264 << 16) | 1836)))) { done = 0; return; }   /* FX311: + K9 */
     if (done || nlog >= 10u || LV_PAUSED || RECORDING || r0_hold || gui_menu_shown() || a1a_st != A1A_ON || e3_done < 48u || !raw_info.buffer) return;
     done = 1u; nlog++;
@@ -9643,7 +9644,7 @@ static void ob_tick(uint32_t now)
     if (op >= 0x1000u && op < 0x20000000u && !(op & 1u)) for (int k = 0; k < 6; k++) oi[k] = *(volatile uint16_t *)(op + 2u * (uint32_t)k);
     static char b[560];   /* FX319: + HEAD1 */
     int n = snprintf(b, sizeof(b), "t=%d FX302 R4 OB %s: topskip paka %d aplikovano %d | 6800 %x 6804 %x | FX319 HEAD1 paka %d akt %d 7050 %x (zapsano %d zpet %d vynech %d) | RAW %dx%d active y1 %d x1 %d y2 %d | cerna ML %d levy OB %d | RAW r. 0..9 %d obraz %d | ObInteg %d %d %d %d %d %d (priznak %x) | a1 r0 %d | mlv_lite zaznam %dx%d @ %d,%d\n",
-                     (int)now, LVFIX_BUILD, x0 ? (X5_4K(x5_act()) ? (&crop_x0_top4k ? crop_x0_top4k : -1) : (&crop_x0_top ? crop_x0_top : -1)) : &crop_33k_top ? crop_33k_top : -1, x0 ? (&crop_x0_top_ap ? crop_x0_top_ap : -1) : &crop_33k_top_ap ? crop_33k_top_ap : -1, (unsigned)shamem_read(0xC0F06800u), (unsigned)shamem_read(0xC0F06804u),
+                     (int)now, LVFIX_BUILD, x0 ? (&crop_x0_top_ap ? (X5_4K(x5_act()) ? CROP_X0_TOP4K : CROP_X0_TOP) : -1) : &crop_33k_top ? crop_33k_top : -1, x0 ? (&crop_x0_top_ap ? crop_x0_top_ap : -1) : &crop_33k_top_ap ? crop_33k_top_ap : -1, (unsigned)shamem_read(0xC0F06800u), (unsigned)shamem_read(0xC0F06804u),
                      &crop_33k_h1 ? crop_33k_h1 : -1, &crop_h1_cur ? crop_h1_cur : -1, (unsigned)shamem_read(0xC0F07050u), &crop_h1_set ? crop_h1_set : -1, &crop_h1_back ? crop_h1_back : -1, &crop_h1_skip ? crop_h1_skip : -1,
                      raw_info.width, raw_info.height, ay1, ax1, raw_info.active_area.y2, raw_info.black_level, lob, top, img,
                      (int)oi[0], (int)oi[1], (int)oi[2], (int)oi[3], (int)oi[4], (int)oi[5], (unsigned)*(volatile uint32_t *)0x2D1C8u, (int)x5a1_r0,
@@ -9742,7 +9743,7 @@ static void r0_rec_cbr(uint32_t ev, void *ctx, void *hdr)   /* MLV_REC_EVENT_PRE
         es2_skrd_n = 0; es2_pk_n = 0; es2_ref_ok = 0; es2_done_dst = 0; memset((void *)es2_pk, 0, sizeof(es2_pk));   /* FX306; FX307: vzorky klipu od nuly */
         if (es2_act) es2_clip++;
         r5_fsc = keep; r5_ltdp = 0; memset((void *)r5_ltdc, 0, sizeof(r5_ltdc));   /* politika klipu REC s nahledem (FX321 + FS5 + FS6), prehled u R5_DLMAX */
-        kb_onp = kb_on; kb_arm = (keep && (kb_onp == 2u || (kb_onp == 1u && X5_4K(x5_act())))) ? 1u : 0u; kb_key = 0; kb_val = 1u; kb_mmin = 100000; kb_mlast = 0;   /* FX633 K-B */
+        kb_arm = (keep && X5_4K(x5_act())) ? 1u : 0u; kb_key = 0; kb_val = 1u; kb_mmin = 100000; kb_mlast = 0;   /* FX633 K-B */
         memset((void *)kb_c, 0, sizeof(kb_c)); kb_cpk0 = (&mlvl_cpk[0] != 0) ? mlvl_cpk[0] : 0u;
         memset((void *)kc_c, 0, sizeof(kc_c)); memset((void *)kc_ch, 0, sizeof(kc_ch)); memset((void *)kc_hh, 0, sizeof(kc_hh)); kc_cmax = -100000; kc_sp = 0; kc_tid = (&mlvl_ttl[0] != 0) ? mlvl_ttl[3] : 0u;   /* FX633 KC1 */
         rb_on = (keep && dh_ev) ? 1u : 0u; if (&lossless_seg_on != 0) lossless_seg_on = rb_on;   /* RB1: jen s debug kitem */
@@ -9752,7 +9753,7 @@ static void r0_rec_cbr(uint32_t ev, void *ctx, void *hdr)   /* MLV_REC_EVENT_PRE
         aw7_act = (es2_act && evf_ctx) ? 1u : 0u;   /* FX317/U1c: aw7_dl = kazdy klip ES2 (konstanta, paka i ABAB rezim 2 FX316 odstraneny v U1c) [M FX316 2./4. klip AW7 40/40, bez zamrzu] */
         if (keep) { r2_act = 0; r2_ok = 0; r5_done = 0; r5_slr = 0; r5_rm = 1u; if (&crop_x5_a1rec) crop_x5_a1rec = 1; r5_keep = 1u; }   /* RAW strana do REC rezimu od dalsiho STOP (synchronne) */
         r0_hold = 1u; r0_tprep = t0 | 1u; r0_trec = 0; r0_npre++;
-        kd1_act = 0; memset((void *)kd1_c, 0, sizeof(kd1_c)); kd1_arm = (keep && (kd1_on == 1u || (kd1_on == 2u && (r0_npre & 1u)))) ? 1u : 0u; kd1_c[3] = kd1_arm;   /* K-D1 */
+        kd1_act = 0; memset((void *)kd1_c, 0, sizeof(kd1_c)); kd1_arm = keep; kd1_c[3] = kd1_arm;   /* K-D1 (UK17: bez paky = kazdy klip s politikou nahledu) */
         /* min. 150 ms (> 1 tik rl_task): a1a_begin rozpracovany v rl_task by jinak nastavil ON az po nasem testu; pak cekat na STOP (duvod 8192 → hak → a1a_end) */
         if (keep) {   /* FX232: cekat (raw_rec_task smi), az 3 STOPy a1 probehnou v REC rezimu (P/H vracene, odbocka nativ) ⇒ raw detect mlv_lite vidi nativni RAW */
             while (r5_rmstops < 3u && (uint32_t)get_ms_clock() - t0 < 700u && !fx_pwr_ev && x5a1_on) msleep(20);
@@ -10792,8 +10793,7 @@ static const struct lvfix_cfg_item uk_cfg_tab[] = {
     { "on39", &lvfix_cfg, 1 }, { "eekocrop", &eekocrop_cfg, 1 }, { "fit169", &fit169, 1 }, { "reclines", &rl_on, 1 }, { "cbars", &cbars_mode, 1 },
     { "conlog", &con_on, 1 }, { "bootscr", &bs_on, 1 }, { "bootdly2", &lvfix_bootdly, 1 },
     { "vl", (const volatile int *)&vl_on, 0 },
-    { "lvg2", (const volatile int *)&lvg2_on, 0 }, { "kit", &lvfix_dbgkit, 0 }, { "hz1", (const volatile int *)&hz_on, 0 },
-    { "kb", (const volatile int *)&kb_on, 0 },   /* FX633 K-B */
+    { "lvg2", (const volatile int *)&lvg2_on, 0 }, { "kit", &lvfix_dbgkit, 0 },
 };
  
 /* PL57: geometrie pruhu po prvnim nalezu (konec horniho / zacatek dolniho) ⇒ hlidat i castecne prekresleni */

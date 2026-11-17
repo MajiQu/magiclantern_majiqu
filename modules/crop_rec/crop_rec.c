@@ -2651,16 +2651,18 @@ static int h1_want = -1;   /* tento seznam engio: -1 = bez 6800, jinak cilovy ra
 /* X0F2 (14.11., /ml_5d/builds/FX630_X0F2/README.txt): X0 Full (sady 1905 UHD / 1545 3K) za REC s nahledem jako 3.3K 16:9 Full (FX302 R4 + FX319 H1 [M FX303/FX601]):
  * mezera dat po HEAD3 UHD 232 r. × 22,8 us = 5,29 ms, 3K 252 × 18,7 = 4,70 < 5,37 ms (slurp ML za REC) ⇒ zacatek zachytavani 6800 hi o N r. horniho OB niz
  * (nativ X0 0x00010017 [M X0 sonda]), HEAD1 = N, raw_info skip_top 60 − N (raw_info_update_cbr), lvfix a1 r0 −N (crop_x0_top_ap); zaznam na tychz radcich senzoru.
- * N 50 ⇒ UHD 6,43 ms, 3K 5,64 ms. Jen sady X0 (cz_x0set: Full / Full half / Half), Centre = nativ. Vlastni promenne (crop_33k_top_ap cte prehravac 3.3K). Paka crop_x0_top (.data, sude ≤ 58). */
-volatile int __attribute__((used, section(".data"))) crop_x0_top = 50;
+ * N 50 ⇒ UHD 6,43 ms, 3K 5,64 ms. Jen sady X0 (cz_x0set: Full / Full half / Half), Centre = nativ. Vlastni promenne (crop_33k_top_ap cte prehravac 3.3K). N = CROP_X0_TOP (sude ≤ 58 = 60 OB − 2).
+ * UK17: konstanta (driv paka crop_x0_top .data, nikdo ji nemenil); lvfix / lvdbg ji jen loguji — tamtez makro v lvfix.c, hodnotu drzet shodnou. */
+#define CROP_X0_TOP 50
 /* X0F5 (14.11., /ml_5d/analysis_x0_full/k4/ROWS_4K.md §2): 4K 2.71 (czw 2) — po HEAD3 0x624 jen 163 r. × 24,04 us = 3,92 ms, s N 50 5,12 ms < 5,37 [M] ⇒ N 58 (nejvic = 60 OB − 2)
- * ⇒ 221 r. = 5,31 ms; raw_info 4256 × 1512, skip_top 2 (zaznam r. 2..1511 bufferu), lvfix a1 r0 −58. Paka crop_x0_top4k (.data, sude ≤ 58). */
-volatile int __attribute__((used, section(".data"))) crop_x0_top4k = 58;
+ * ⇒ 221 r. = 5,31 ms; raw_info 4256 × 1512, skip_top 2 (zaznam r. 2..1511 bufferu), lvfix a1 r0 −58. N = CROP_X0_TOP4K (sude ≤ 58).
+ * UK17: konstanta (driv paka crop_x0_top4k .data); makro i v lvfix.c (jen log), hodnotu drzet shodnou. */
+#define CROP_X0_TOP4K 58
 volatile int crop_x0_top_ap = 0;
 static uint32_t x0_top_6800(uint32_t old_val)   /* z reg_override_zoom_fps (engio hak, synchronne se seznamem rezimu — pravidlo 7) */
 {
-    const int t = (crop_czw == 2) ? crop_x0_top4k : crop_x0_top;   /* X0F5: 4K (czw 2) vlastni posun */
-    const int n = (t > 0 && t <= 58 && cz_x0set(crop_x5_w) && (old_val >> 16) == 1u && (old_val & 0xFFFFu) == 0x17u) ? (t & ~1) : 0;
+    const int t = (crop_czw == 2) ? CROP_X0_TOP4K : CROP_X0_TOP;   /* X0F5: 4K (czw 2) vlastni posun */
+    const int n = (cz_x0set(crop_x5_w) && (old_val >> 16) == 1u && (old_val & 0xFFFFu) == 0x17u) ? t : 0;   /* UK17: konstanty sude 1..58 ⇒ kontrola rozsahu paky pryc */
     crop_x0_top_ap = n;
     h1_want = crop_33k_h1 ? n : 0;   /* FX319 H1: VD ~1 r. pred daty jako v nativu */
     return n ? old_val + ((uint32_t)n << 16) : 0u;

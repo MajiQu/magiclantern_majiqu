@@ -427,14 +427,11 @@ kb_c
 kb_cpk0
 kb_mlast
 kb_mmin
-kb_on
-kb_onp
 kc_c
 kc_ch
 kc_cmax
 kc_hh
 kd1_c
-kd1_on
 kg_blk
 kg_inst
 kg_on

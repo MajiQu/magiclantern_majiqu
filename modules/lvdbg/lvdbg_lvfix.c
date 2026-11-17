@@ -233,6 +233,9 @@ extern volatile uint32_t __attribute__((weak)) mlvl_sl[2][19], mlvl_vs[8];   /* 
 extern volatile uint32_t __attribute__((weak)) mlvl_cpk[7];      /* FS5: mlv_lite ocas komprese nad Evf (citace) */
 extern int __attribute__((weak)) lvfix_ttl_keep(void);            /* FS5: lvfix */
 extern volatile uint32_t __attribute__((weak)) r5_ltdc[16];      /* FS6: lvfix a1 v latchi (klip); [15] readback politiky klipu */
+extern volatile uint32_t __attribute__((weak)) mlvl_srm[37];     /* SRM1 (17.11., mlv_lite): kruh bloku SRM — LVR; UK17: sem z generovaneho lvfix_decl.h (kitgen gen je zahodil) */
+extern volatile uint32_t __attribute__((weak)) mlvl_og1b[2];     /* SRM2 (17.11., mlv_lite): pokusu, bloku SRM po */
+extern volatile uint32_t __attribute__((weak)) mlvl_fb1x;        /* FB1X (17.11., mlv_lite): free_buffers s jinym RAW bufferem (driv ASSERT) */
 extern volatile uint32_t __attribute__((weak)) mlvl_linkcap_n;
 extern volatile uint32_t __attribute__((weak)) mlvl_snd[6];   /* SND1 (mlv_lite, 16.11.) */
 extern volatile uint32_t __attribute__((weak)) mlvl_blk[3];       /* BLK1: cerna klipu zmerena / zapsana do RAWI / nahrazeno pevnou — popis u deklarace v mlv_lite */
@@ -914,9 +917,9 @@ static void r0_log(uint32_t now)   /* 1 radek po klipu 1x1 (rl_task, mimo REC a 
                          (int)c[11], (int)c[12], (int)c[13], (int)c[14]);   /* 23 konverzi = 23 argumentu; UK14: paky r5_ltd, r5_fsa = konstanty 1 */
         if (m > (int)sizeof(fs6) - 1) m = (int)sizeof(fs6) - 1;
         f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, fs6, (size_t)m); FIO_CloseFile(f); } }
-    {   static char kc1[1024];   /* FX633 KC1 + K-B (klip; FX634: 53 konverzi = 53 argumentu) */
+    {   static char kc1[1024];   /* FX633 KC1 + K-B (klip; FX634: 53 konverzi = 53 argumentu); UK17: K-B paka + PREPARING = konstanty 1 (kb_on/kb_onp pryc, format beze zmeny) */
         int m = snprintf(kc1, sizeof(kc1), "  KC1 klip sada %d: K-B paka %d (PREPARING %d) ozbrojeno %d | rozhodnuti %d keep %d drop %d bez odhadu %d, readback 2. volani %d, mlv_lite hook bez navratu +%d | rezerva min %d posl %d us, HW posl %d us, priprava tc0->TTL_Start prum %d max %d us | DeadLine %d, neuplne s DL %d bez DL %d bez kopie %d (ES2b %d CB1 %d) | komprese %d c>0 %d (TTL pri STOP %d) nezmereno %d c max %d us | kose c (<-2, -2..+1 po 0,25, >=1 ms) %d %d %d %d %d %d %d %d %d %d %d %d %d %d | H n %d max %d us kose (<3,5, 3,5..5 po 0,25, >=5 ms) %d %d %d %d %d %d %d %d | RD n %d prum %d max %d us\n",
-                         (int)(r0_mode & 0xFFFFu), (int)kb_on, (int)kb_onp, (int)kb_arm, (int)kb_c[0], (int)kb_c[1], (int)kb_c[2], (int)kb_c[3], (int)kb_c[4], (&mlvl_cpk[0] != 0) ? (int)(mlvl_cpk[0] - kb_cpk0) : -1, (int)kb_mmin, (int)kb_mlast, (int)kb_c[5], kb_c[0] ? (int)(kb_c[6] / kb_c[0]) : 0, (int)kb_c[7], (int)kc_c[0], (int)kc_c[1], (int)kc_c[2], (int)kc_c[3], (int)es2_ab_n, (int)cb1_ab, (int)kc_c[4], (int)kc_c[5], (int)r5_ttlstop, (int)kc_c[6], (int)kc_cmax, (int)kc_ch[0], (int)kc_ch[1], (int)kc_ch[2], (int)kc_ch[3], (int)kc_ch[4], (int)kc_ch[5], (int)kc_ch[6], (int)kc_ch[7], (int)kc_ch[8], (int)kc_ch[9], (int)kc_ch[10], (int)kc_ch[11], (int)kc_ch[12], (int)kc_ch[13], (int)g1_hn, (int)g1_hmax, (int)kc_hh[0], (int)kc_hh[1], (int)kc_hh[2], (int)kc_hh[3], (int)kc_hh[4], (int)kc_hh[5], (int)kc_hh[6], (int)kc_hh[7], (int)kc_c[7], kc_c[7] ? (int)(kc_c[8] / kc_c[7]) : 0, (int)kc_c[9]);
+                         (int)(r0_mode & 0xFFFFu), 1, 1, (int)kb_arm, (int)kb_c[0], (int)kb_c[1], (int)kb_c[2], (int)kb_c[3], (int)kb_c[4], (&mlvl_cpk[0] != 0) ? (int)(mlvl_cpk[0] - kb_cpk0) : -1, (int)kb_mmin, (int)kb_mlast, (int)kb_c[5], kb_c[0] ? (int)(kb_c[6] / kb_c[0]) : 0, (int)kb_c[7], (int)kc_c[0], (int)kc_c[1], (int)kc_c[2], (int)kc_c[3], (int)es2_ab_n, (int)cb1_ab, (int)kc_c[4], (int)kc_c[5], (int)r5_ttlstop, (int)kc_c[6], (int)kc_cmax, (int)kc_ch[0], (int)kc_ch[1], (int)kc_ch[2], (int)kc_ch[3], (int)kc_ch[4], (int)kc_ch[5], (int)kc_ch[6], (int)kc_ch[7], (int)kc_ch[8], (int)kc_ch[9], (int)kc_ch[10], (int)kc_ch[11], (int)kc_ch[12], (int)kc_ch[13], (int)g1_hn, (int)g1_hmax, (int)kc_hh[0], (int)kc_hh[1], (int)kc_hh[2], (int)kc_hh[3], (int)kc_hh[4], (int)kc_hh[5], (int)kc_hh[6], (int)kc_hh[7], (int)kc_c[7], kc_c[7] ? (int)(kc_c[8] / kc_c[7]) : 0, (int)kc_c[9]);
         if (m > (int)sizeof(kc1) - 1) m = (int)sizeof(kc1) - 1;
         f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, kc1, (size_t)m); FIO_CloseFile(f); } }
     if (rb_sg[0] || rb_ehk[12] || rb_nn[0]) {   static char rb1[1500];   /* RB1 (15.11.): recon rozpoctu snimku za klip (popis u rb_sg v lvfix) */
@@ -944,7 +947,7 @@ static void r0_log(uint32_t now)   /* 1 radek po klipu 1x1 (rl_task, mimo REC a 
     {   static char kd[200];   /* K-D1 (15.11.): predfiltr engio za REC — paka, readback, citace klipu */
         const uint32_t nf = kd1_c[0] ? kd1_c[0] : 1u;
         int m = snprintf(kd, sizeof(kd), "  KD1 klip sada %d: paka kd1_on %d ozbrojeno %d | snimku s predfiltrem %d, preskoceno %d (%d/sn), propusteno %d (%d/sn)\n",
-                         (int)(r0_mode & 0xFFFFu), (int)kd1_on, (int)kd1_c[3], (int)kd1_c[0], (int)kd1_c[1], (int)(kd1_c[1] / nf), (int)kd1_c[2], (int)(kd1_c[2] / nf));   /* 8 konverzi = 8 argumentu */
+                         (int)(r0_mode & 0xFFFFu), 1, (int)kd1_c[3], (int)kd1_c[0], (int)kd1_c[1], (int)(kd1_c[1] / nf), (int)kd1_c[2], (int)(kd1_c[2] / nf));   /* 8 konverzi = 8 argumentu; UK17: paka kd1_on = konstanta 1 (format beze zmeny) */
         if (m > (int)sizeof(kd) - 1) m = (int)sizeof(kd) - 1;
         f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, kd, (size_t)m); FIO_CloseFile(f); } }
     if (&mlvl_bst[0] != 0) {   static char bf1[720];   /* BUF1: rozvrzeni slotu mlv_lite + stav bufferu pri konci klipu (C = v bufferu pri buffer_full) */
@@ -1259,7 +1262,7 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | X0F1 Full X0: UHD 1905 %d (blok %d r. krok %d, x5rc %d, lean %x / %d B) 3K 1545 %d (blok %d r., x5rc %d, lean %x / %d B) za REC s nahledem (R5), OB posun %d aplikovano %d | X0F3 Full half UHD 1909 %d (blok %d r. krok %d, x5rc %d) 3K 1549 %d (blok %d r., x5rc %d)",
                   x5w_find(1905u) ? 1 : 0, (int)o4p_of(1905u)->h, (int)o4p_of(1905u)->st, x5rc_find(1905u, (3840u << 16) | 1536u) ? 1 : 0, (unsigned)O4L_WUHD, (int)O4L_RLUHD,
-                  x5w_find(1545u) ? 1 : 0, (int)o4p_of(1545u)->h, x5rc_find(1545u, (3072u << 16) | 1920u) ? 1 : 0, (unsigned)O4L_W3K, (int)O4L_RL3K, &crop_x0_top ? crop_x0_top : -1, &crop_x0_top_ap ? crop_x0_top_ap : -1,
+                  x5w_find(1545u) ? 1 : 0, (int)o4p_of(1545u)->h, x5rc_find(1545u, (3072u << 16) | 1920u) ? 1 : 0, (unsigned)O4L_W3K, (int)O4L_RL3K, &crop_x0_top_ap ? CROP_X0_TOP : -1, &crop_x0_top_ap ? crop_x0_top_ap : -1,   /* UK17: OB posun = konstanta (format beze zmeny) */
                   x5w_find(1909u) ? 1 : 0, (int)o4p_of(1909u)->h, (int)o4p_of(1909u)->st, x5rc_find(1909u, (3840u << 16) | 1536u) ? 1 : 0,
                   x5w_find(1549u) ? 1 : 0, (int)o4p_of(1549u)->h, x5rc_find(1549u, (3072u << 16) | 1920u) ? 1 : 0);
     if (r > n - 1) r = n - 1;
@@ -1271,10 +1274,10 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
                   x5w_find(2025u) ? 1 : 0, (int)o4p_of(2025u)->h, (int)o4p_of(2025u)->st, x5rc_find(2025u, (4096u << 16) | 1510u) ? 1 : 0, x0_r0(2025u),
                   x5w_find(2029u) ? 1 : 0, (int)o4p_of(2029u)->h, (int)o4p_of(2029u)->st, x5rc_find(2029u, (4096u << 16) | 1510u) ? 1 : 0, x0_r0(2029u),
                   x5w_find(2027u) ? 1 : 0, x5w_find(2027u) ? (int)x5w_find(2027u)->h : -1, x5rc_find(2027u, (4096u << 16) | 1510u) ? 1 : 0, x0_r0(2027u), (int)hl_c(2027u),
-                  (unsigned)O4L_W4K, (int)O4L_RL4K, (int)A1H_N4K, &crop_x0_top4k ? crop_x0_top4k : -1);
+                  (unsigned)O4L_W4K, (int)O4L_RL4K, (int)A1H_N4K, &crop_x0_top_ap ? CROP_X0_TOP4K : -1);   /* UK17: OB posun 4K = konstanta (format beze zmeny) */
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX633 K-C 4K Full 3/4 sada 2031 %d (blok %d r. krok %d, x5rc %d, r0 %d, FACE1 1984x496), 4K Preview Full = 2031 (2025 k uklidu) | K-B FS5 jen pred STOP kb_on %d (TAIL %d REZ %d us, FX634 zaklad tc0) | KC1 celoklipove citace 1 | RB1 recon rozpoctu (kit): R5U + RB1/RB1b (DMR pryc UK16) | K-D1 predfiltr engio za REC kd1_on %d (2 = ABAB po klipech)",
-                  x5w_find(2031u) ? 1 : 0, (int)o4p_of(2031u)->h, (int)o4p_of(2031u)->st, x5rc_find(2031u, (4096u << 16) | 1510u) ? 1 : 0, x0_r0(2031u), (int)kb_on, (int)KB_TAIL, (int)KB_REZ, (int)kd1_on);
+                  x5w_find(2031u) ? 1 : 0, (int)o4p_of(2031u)->h, (int)o4p_of(2031u)->st, x5rc_find(2031u, (4096u << 16) | 1510u) ? 1 : 0, x0_r0(2031u), 1, (int)KB_TAIL, (int)KB_REZ, 1);   /* UK17: kb_on, kd1_on = konstanty 1 (format beze zmeny) */
     r += snprintf(b + r, n - r, " | FX244 3.5K Full REC sada 1803 %d (krok RD %d, blok %d r., lean 38024 %x / %d B, x5rc %d) cteni -%d r. navic (blanking pro slurp)", x5w_find(1803u) ? 1 : 0, (int)o4p_of(1803u)->st, (int)o4p_of(1803u)->h, (unsigned)O4L_W35, (int)O4L_RL35, x5rc_find(1803u, (3520u << 16) | 1472u) ? 1 : 0, &crop_35k_cut ? (int)crop_35k_cut : -1);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX186 pyramida 1639 FIRE %d (A %x B %x)", (int)o4_pyr, (unsigned)pya_A[0], (unsigned)pya_B[0]);
