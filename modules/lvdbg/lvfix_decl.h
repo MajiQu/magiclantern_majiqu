@@ -65,6 +65,7 @@ extern volatile uint32_t __attribute__((weak)) mlvl_og1[7];
 extern volatile uint32_t __attribute__((weak)) mlvl_mem[11];
 extern volatile uint32_t __attribute__((weak)) mlvl_srm[37];   /* SRM1 (17.11., mlv_lite): kruh bloku SRM — lvdbg_lvfix.c LVR */
 extern volatile uint32_t __attribute__((weak)) mlvl_og1b[2];   /* SRM2 (17.11., mlv_lite): pokusu, bloku SRM po */
+extern volatile uint32_t __attribute__((weak)) mlvl_fb1x;   /* FB1X (17.11., mlv_lite): free_buffers s jinym RAW bufferem (driv ASSERT) */
 extern volatile uint32_t __attribute__((weak)) mlvl_bits[5];
 #define FIO_CreateFile(p)         fio_create(p)
 #define FIO_CreateFileOrAppend(p) fio_append(p)

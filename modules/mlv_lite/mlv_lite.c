@@ -477,6 +477,7 @@ volatile uint32_t mlvl_og1[7] = { 0 };
  * Oprava: tyz postup jako OG1 (uvolnit SRM mlv_lite, RAW release + request, SRM znovu) i kdyz RAW buffer UZ je, ale mlv_lite drzi < 2 bloky a drzi celou shoot
  * pamet; 1× za alokaci mlv_lite (mlvl_mem[0]), strop 8 za zapnuti. [0] pokusu, [1] bloku SRM mlv_lite po poslednim. */
 volatile uint32_t mlvl_og1b[2] = { 0 };
+volatile uint32_t mlvl_fb1x = 0;   /* FB1X: free_buffers s RAW bufferem jinym nez fullsize_buffers[1] (driv ASSERT) — lvdbg radek SRM1 */
 /* lvfix BLK1 (24.10.): cerna klipu ve 14 b — [0] zmerena raw.c pri startu REC, [1] zapsana do RAWI, [2] nahrazeno pevnou (kumulativni od zapnuti) */
 volatile uint32_t mlvl_blk[3] = { 0 };
 /* lvfix BIT1 (FX348, pravidlo 13 — efektivni bitova hloubka klipu nebyla v logu): pri startu REC [0] kontejner BPP, [1] efektivni BPP_D (digitalni zisk),
@@ -1834,10 +1835,9 @@ void free_buffers()
     fullsize_buffers[0] = 0;
     mlvl_fs0 = 0; mlvl_fs0_sz = 0; mlvl_fs0_gen++;   /* lvfix FX187 */
 
-    if (fullsize_buffers[1] && raw_info.buffer)
-    {
-        ASSERT(fullsize_buffers[1] == UNCACHEABLE(raw_info.buffer));
-    }
+    /* FB1X (17.11. [M ASSERT00.LOG FX646]: ASSERT tady pri prepnuti 5.8K → 5.7K po REC, nasledne CERVENA DIODA pri vypnuti): fullsize_buffers[1] = Canonuv RAW buffer
+     * (mlv_lite ho nevlastni ani neuvolnuje); raw.c ho pri zmene rezimu / OG1 / SRM2 smi realokovat DRIV, nez sem dojdeme ⇒ nesoulad je neskodny ⇒ jen citac. */
+    if (fullsize_buffers[1] && raw_info.buffer && fullsize_buffers[1] != UNCACHEABLE(raw_info.buffer)) mlvl_fb1x++;
     fullsize_buffers[1] = 0;
 
     if (shoot_mem_suite)

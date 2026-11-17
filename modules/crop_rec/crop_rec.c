@@ -3589,7 +3589,7 @@ static void cm_menu_vis(void);   /* MENU1 (definice za cm_menu) */
  * Frame rate 5.8K = jen casovac B (6014; A 792, geometrie, HEAD3/4 beze zmeny): 7.4 (B 4095 = puvodni preset) / 6 (5050) / 5 (6060) — MLV fps×1000 = 30303030 / B
  * (fps_get_current_x1000) = 7400 / 6000 / 5000 [K fps-engio.c + O og2_model.py]; 5.7K 1.53 jen 15 (B 4155 puvodni preset ⇒ 15003). Vse jen v Canon 1080p 23.976 (REL1 B14). */
 static CONFIG_INT("crop.cm_og",    cm_og,    0);
-static CONFIG_INT("crop.cm_ogfps", cm_ogfps, 1);   /* 5.8K Frame rate: 0 = 7.4, 1 = 6 (vychozi — 14 b nejdelsi klipy pri plnem rozliseni [O]), 2 = 5 */
+static CONFIG_INT("crop.cm_ogfps", cm_ogfps, 2);   /* 5.8K Frame rate: 0 = 7.4, 1 = 6, 2 = 5 (vychozi od OG58 17.11.: 6 fps 14 b potrebuje ~132–137 MB/s = hrana CF+SD ~121 [M FX646 43 sn. / 7,2 s, fx646 16.11. 155 sn. pri 22,0 MB/sn.]) */
 static CONFIG_INT("crop.cm_ogp",   cm_ogp,   0);   /* 5.8K Preview: 0 Full (cely zaber ⅓), 1 Centre (stred 1:1 = kontrola ostreni) */
 typedef struct { const char * name; int mode, cp, w, h, sw; const char * res; const char * pv; } cm_og_t;   /* sw = sirka na senzoru (1x3 po desqueeze) */
 static const cm_og_t cm_ogt[3] = {
@@ -3602,7 +3602,7 @@ static const cm_ogf_t cm_ogft[3] = { { "7.4", 4095 }, { "6", 5050 }, { "5", 6060
 #define CM_OGF_N 3
 #define CM_OG_AF_B 4155   /* 5.7K 1.53: reg_override_anamorph_fullres 0x103A + 1 (jedina volba) */
 static int cm_ogc(void) { return (cm_mode == 3 && (cm_og & 1)) ? 1 : (cm_mode == 1 && (cm_og & 2)) ? 2 : 0; }   /* volba z configu (i pod prepisem prehravace — navrat) */
-static int cm_ogfi(void) { return (unsigned)cm_ogfps < (unsigned)CM_OGF_N ? cm_ogfps : 1; }
+static int cm_ogfi(void) { return (unsigned)cm_ogfps < (unsigned)CM_OGF_N ? cm_ogfps : 2; }   /* OG58: neplatna hodnota ⇒ 5 fps */
 static int cm_og_b(int k) { return k == 1 ? cm_ogft[cm_ogfi()].b : k == 2 ? CM_OG_AF_B : 0; }   /* casovac B (radku) volby k */
 static int cm_og_fps1k(int k) { const int b = cm_og_b(k); return b ? (int)((k == 1 ? 30303030u : 62337662u) / (uint32_t)b) : 0; }   /* = fps_get_current_x1000 (TG 24 MHz / A 792 resp. 385) */
 static int cm_dummy = 0;
@@ -4388,8 +4388,8 @@ static void cm_og_fps_update(struct menu_entry * entry, struct menu_display_info
     MENU_SET_VALUE("%s", cm_ogfch[cm_ui_ogf]);
     if (cm_change_pending()) MENU_SET_RINFO("on LV restart"); else MENU_SET_RINFO("%d.%03d", f / 1000, f % 1000);
     MENU_SET_HELP("%s", cm_ui_ogf == 0 ? "7.4 fps = sensor max. 14-bit: a few seconds; 10-bit near continuous."
-                      : cm_ui_ogf == 1 ? "6 fps: 14-bit about continuous at full resolution (~124 MB/s)."
-                                       : "5 fps: lowest data rate (~104 MB/s 14-bit).");   /* stav 6 / 5 fps: na kamere neovereno (TEST) — jen komentar */
+                      : cm_ui_ogf == 1 ? "6 fps: card write limit (~135 MB/s), may stop in detailed scenes."
+                                       : "5 fps: lowest data rate (~115 MB/s 14-bit) - longest clips.");   /* stav 6 / 5 fps: na kamere neovereno (TEST) — jen komentar */
 }
 static MENU_SELECT_FUNC(cm_fps_select)
 {
