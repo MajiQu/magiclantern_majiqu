@@ -736,14 +736,15 @@ static void del_menu_line(int fnt, int y)   /* DLC1: „Press [MENU] to stop del
 {
     /* FX648 [M user FX647: ramecek nebyl videt]: za krytu je kazdy index krome CV_W / CV_G kryci cerna ⇒ ramecek kreslit barvou krytu.
      * UI2 (FX650, user 17.11.: „prijde mi vetsi nez u hlasky fatal error“): ramecek + MENU barvou textu (cov_fg2, sedy kryt) jako u Fatal error (cely radek
-     * jednou barvou; driv bily ramecek u sedeho textu), okraj vedle MENU 5 px misto 7 (MENU je o 18 px sirsi nez SET); vyska beze zmeny = Fatal error. */
+     * jednou barvou; driv bily ramecek u sedeho textu), okraj vedle MENU 5 px misto 7 (MENU je o 18 px sirsi nez SET).
+     * UI3 (FX651, user 17.11. po FX650: „ubral bych drobet od zhora a zdola“): ramecek o 2 px nizsi nahore i dole (vnitrni 4 px nad / pod textem misto 6). */
     const int wc = cov_fg2(), fk = FONT(FONT_MED, wc, COLOR_BLACK);
     const char *a = "Press ", *k = "MENU", *b = " to stop deleting";
-    const int wa = bmp_string_width(fnt, a), wk = bmp_string_width(fnt, k) + 10, wb = bmp_string_width(fnt, b), h = fontspec_height(fnt) + 12;
+    const int wa = bmp_string_width(fnt, a), wk = bmp_string_width(fnt, k) + 10, wb = bmp_string_width(fnt, b), h = fontspec_height(fnt) + 8;
     const int x = 360 - (wa + wk + wb) / 2;
     bmp_printf(fnt, x, y, "%s", a);
-    bmp_draw_rect_chamfer(wc, x + wa - 1, y - 7, wk + 2, h + 2, 2, 0);
-    bmp_draw_rect_chamfer(wc, x + wa, y - 6, wk, h, 1, 0);
+    bmp_draw_rect_chamfer(wc, x + wa - 1, y - 5, wk + 2, h + 2, 2, 0);
+    bmp_draw_rect_chamfer(wc, x + wa, y - 4, wk, h, 1, 0);
     bmp_printf(fk, x + wa + 5, y, "%s", k);
     bmp_printf(fnt, x + wa + wk, y, "%s", b);
 }
