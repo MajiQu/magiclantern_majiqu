@@ -109,18 +109,26 @@ static int og2_kryt(void)
     if (!og2_req() || !(&crop_mood_og && crop_mood_og(1)) || !h3_raw()) return 0;
     return (og2_on && e3_done >= 1u) ? 2 : 1;
 }
-static uint32_t og2_ng_t = 0, og2_ng_done = 0;
-static void og2_nogeo(uint32_t now, uint32_t k)   /* OG3: Crop mood 5.8K / 5.7K 1.53 chce nahled, ale RAW neni (RAW video OFF) nebo ma jinou geometrii ⇒ po 4 s 1× na start LV hlaska + radek BOOTFIX */
+static uint32_t og2_ng_t = 0, og2_ng_done = 0, og2_ng_sig = 0, og2_ng_tr = 0;
+/* OG3: Crop mood 5.8K / 5.7K 1.53 chce nahled, ale RAW neni (RAW video OFF) nebo ma jinou geometrii ⇒ 1× na start LV hlaska + radek BOOTFIX.
+ * FX670: jen TRVALY stav — RAW video VYP (volba mlv_lite), nebo RAW buffer s KONZISTENTNI raw_info (roztec = sirka × bpp / 8), oboji beze zmeny >= 4 s.
+ * Prechodny stav po prepnuti z jineho rezimu (FX668 [M]: 5936x3930 roztec 3640 do OG1 / raw_update, ~4–6 s po startu LV) nebo chybejici buffer pri RAW ON
+ * (OG1 mlv_lite jeste nedobehl) nic nehlasi (og2_ng_tr = tiku v prechodnem stavu, do radku NELZE). */
+static void og2_nogeo(uint32_t now, uint32_t k)
 {
     const int cpi = &crop_preset_index ? crop_preset_index : -1;
-    if (!lv || LV_PAUSED) { og2_ng_t = 0; og2_ng_done = 0; return; }
+    if (!lv || LV_PAUSED) { og2_ng_t = 0; og2_ng_done = 0; og2_ng_tr = 0; return; }
     if (k || og2_ng_done || !og2_req() || (cpi != 12 && cpi != 13) || lv_dispsize != 1 || RECORDING || gui_menu_shown() || !is_movie_mode()) { og2_ng_t = 0; return; }
-    if (!og2_ng_t) { og2_ng_t = now | 1u; return; }
-    if ((int32_t)(now - og2_ng_t) < 4000) return;
+    const int raw = h3_raw();
+    const uint32_t rb = (uint32_t)raw_info.buffer, rw = (uint32_t)raw_info.width, rh = (uint32_t)raw_info.height, rp = (uint32_t)raw_info.pitch, bpp = (uint32_t)raw_info.bits_per_pixel;
+    if (raw && (!rb || !rw || !bpp || rp != rw * bpp / 8u)) { og2_ng_t = 0; og2_ng_tr++; return; }   /* prechodne: OG1 / raw_update mlv_lite jeste nedobehl */
+    const uint32_t sig = raw ? (rb ^ (rw << 16) ^ rh ^ (rp << 4) ^ (bpp << 28)) | 1u : 2u;
+    if (!og2_ng_t || sig != og2_ng_sig) { og2_ng_t = now | 1u; og2_ng_sig = sig; return; }
+    if ((int32_t)(now - og2_ng_t) < 4000) return;   /* 4 s beze zmeny */
     og2_ng_done = 1;
-    NotifyBox(5000, "%s", !raw_info.buffer ? "Full-res preview needs Movie > RAW video ON - Canon preview" : "Full-res preview: unexpected RAW size - Canon preview (log)");
-    snprintf(og2_b, sizeof(og2_b), "t=%d OG2 NELZE (%s) cpi %d pozadavek %d | 6804 %x | raw buf %x %dx%d pitch %d (ocekavano 5936x3930/10388 nebo 2080x3820/3640)\n",
-             (int)now, LVFIX_BUILD, cpi, (int)og2_req(), (unsigned)shamem_read(0xC0F06804u), (unsigned)raw_info.buffer, (int)raw_info.width, (int)raw_info.height, (int)raw_info.pitch);
+    NotifyBox(5000, "%s", !raw ? "Full-res preview needs Movie > RAW video ON - Canon preview" : "Full-res preview: unexpected RAW size - Canon preview (log)");
+    snprintf(og2_b, sizeof(og2_b), "t=%d OG2 NELZE (%s) cpi %d pozadavek %d RAW video %d | 6804 %x | raw buf %x %dx%d pitch %d bpp %d (ocekavano 5936x3930/10388 nebo 2080x3820/3640) | prechodnych tiku %d\n",
+             (int)now, LVFIX_BUILD, cpi, (int)og2_req(), raw, (unsigned)shamem_read(0xC0F06804u), (unsigned)rb, (int)rw, (int)rh, (int)rp, (int)bpp, (int)og2_ng_tr);   /* 12 konverzi = 12 argumentu */
     og2_put(og2_b);
 }
 static void og2_tick(uint32_t now)   /* rl_task (m0_tick) 10×/s */
