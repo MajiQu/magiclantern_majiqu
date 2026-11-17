@@ -1352,10 +1352,8 @@ static void rrs_log(uint32_t now)
            rrs_dt(r, RRS_KT0), (int)r[RRS_KMS], r[RRS_KZIV] ? (int)r[RRS_KZIV] : -1, r[RRS_KTOK] ? (int)r[RRS_KTOK] : -1,
            ke == 'L' ? "LV" : ke == 'C' ? "CAP" : ke == 'R' ? "REC" : ke == 'M' ? "MENU" : ke ? "jiny" : "-", (int)r[RRS_KKEYS], (int)r[RRS_NCAP], (int)r[RRS_NEAT]);
 }
-static void r58_tick(uint32_t now);   /* R58 (lvtest_ext.c): vysledek 5.8K decode testu po navratu LV */
 static void t0_tick(uint32_t now)
 {
-    r58_tick(now);
     osd_draw(now);   /* T2v22: zpet z ticku lvplay jako ve v1zo (STABLE_10/11); FX426–432 nekreslily kvuli neuzavrenemu komentari u osd_t0 ve t_start */
     if (st == ST_OFF || st == ST_DONE) return;
     if (st != ST_ARM && st != ST_MENU && gui_menu_shown()) { t0_abort("menu otevreno", now); return; }
@@ -2334,11 +2332,6 @@ static MENU_SELECT_FUNC(cs_run_sel)
     task_create("clip_scan", 0x1c, 0x1400, cs_task, 0);
 }
 static MENU_UPDATE_FUNC(cs_upd) { MENU_SET_RINFO("%s", cs_stat); }
-static MENU_UPDATE_FUNC(r58_upd)   /* R58 (FX669): vysledek posledniho pokusu (lvtest_ext.c) */
-{
-    if (!T || !LF) { MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Needs lvplay (tapi v%d) + lvfix.", LVPLAY_TAPI_VER); return; }
-    MENU_SET_RINFO("%s", r58_arm ? "next PLAY" : r58_res);
-}
 static MENU_UPDATE_FUNC(cs_sel_upd)   /* CS2: „Clip to scan“ — jmeno klipu; seznam nejnovejsich nacte docasna uloha (max 1x za 10 s, jen kdyz je polozka videt) */
 {
     const uint32_t now = (uint32_t)get_ms_clock();
@@ -2505,9 +2498,6 @@ static struct menu_entry lvtest_menu[] = {
         { .name = "Clip to scan", .priv = &cs_sel, .min = 0, .max = CS_RMAX, .update = cs_sel_upd,
           .help = "All clips: quick check of every clip. Or one of the newest clips: every pair of neighbouring frames is compared in full.",
           .help2 = "One clip: ~0.3-1 s per frame (4 s clip ~1 min, 60 s clip ~15 min). Newest first; the list is read from the CF card." },
-        { .name = "5.8K decode test", .priv = &r58_arm, .max = 1, .update = r58_upd,
-          .help = "ON: next PLAY of a 5.8K clip decodes its 1st frame once.",
-          .help2 = "No picture. Log ML/LOGS/R58nn.TXT. TIMEOUT: restart camera." },
         { .name = "Preview sweep", .select = pv_run_sel,
           .help = "Tries 32 preview variants (Hiv H flat / Preview black / table phases) while recording 4 s each and measures the LCD colours + stripes.",
           .help2 = "Set 10 bit + ISO first. Run twice: lens cap on, then a scene. ~3 min each, 14 short clips. Log ML/LOGS/PVSUM.TXT (settings restored after)." },

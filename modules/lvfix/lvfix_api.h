@@ -14,7 +14,7 @@
 #ifndef LVFIX_API_H
 #define LVFIX_API_H
 
-#define LVFIX_API_VER 8   /* PLAY1 (FX271): + x5_geo/x5_attach/x5_poll (prehravac 1x1 v a1); DC2: + hw_rd; MD2: + fire_mode; FX11: + client shutdown; FX35: + client power (hacek vypinace vlastni lvfix); FX67: + dec_diag; FX74 (T2 STABLE test): + lv_sec */
+#define LVFIX_API_VER 9   /* PL58C (FX678): + hw_og na konci struktury (v8 klienti — ui, mlv_lite — dostanou tutez strukturu, lvfix_get_api prijme 8 i 9); PLAY1 (FX271): + x5_geo/x5_attach/x5_poll (prehravac 1x1 v a1); DC2: + hw_rd; MD2: + fire_mode; FX11: + client shutdown; FX35: + client power (hacek vypinace vlastni lvfix); FX67: + dec_diag; FX74 (T2 STABLE test): + lv_sec */
 
 /* T2v16 (25.10., user: „at se na stable muzeme stoprocentne spolehnout a ty z neho mas jasna data“): citace udalosti pro lvtest —
  * globalni pole lvfix_tev[LT_N] (jako mlvl_tc v mlv_lite, lvtest ho cte weak symbolem), kumulativne od zapnuti. lvfix jen pricita na mistech,
@@ -198,6 +198,12 @@ struct lvfix_api {
     uint32_t (*x5_geo)(uint32_t *o, int n);
     int  (*x5_attach)(int on);
     int  (*x5_poll)(uint32_t now);
+
+    /* API 9 (PL58C, FX678): klip 5.8K v prehravaci (nativ 1080p) — RD cte slot vzorem OG2 Full (dlazdice 8 z 24 px, kazdy 3. radek, CFA2 og2_r0/og2_c0
+     * jako zivy nahled 5.8K). Slot = klip na sve pozici ve „virtualnim RAW“ s rozteci slotu: pixel RAW (x, y) = ps->show + raw0 + y·pitch + x/8·14.
+     * o != 0 ⇒ jen dotaz (beze zmeny): o[0] = og2_r0 (radek RAW pro radek 0 IN-A), o[1] = og2_c0 (bajtovy posun radku) — prehravac z nich spocita slot.
+     * o == 0 ⇒ nastavit: pitch 0 = vypnuto; size = bajtu slotu od ps->show (RD mimo slot ⇒ snimek bez vzoru, citac). Konec sezeni / hw_mode ⇒ vypnuto. */
+    void (*hw_og)(uint32_t pitch, int32_t raw0, uint32_t size, int32_t *o);
 };
 
 /* RR1 (11.11.2026, FX591 — memory research_2026_11_11_rec_ready): ZAMEK REC PO KLIPU = predikat REC_READY (lvfix rr_why / rr_busy). Stav posledni

@@ -568,7 +568,7 @@ static int pl_13_fit(ser_mlv_t *m)   /* FX4: obecny 1x3 vyrez (2.46, 16:9, 2.39 
 static int pl_af(ser_mlv_t *m) { return pl_tall(m) && !pl_13_fit(m) && pl_inf.v0sz && m->xr >= 640u && !(m->xr & 7u) && !(pl_inf.cx & 7u) && pl_inf.cx + m->xr <= 2080u && m->yr <= PL_AF_HMAX; }   /* po pl_head(m) */
 static uint32_t pl_rb_rows = 0;   /* AF1: radku slotu kruhu alokovanych v sezeni (roztec D_PITCH; 1x1 x5 = 0) */
 static int pl_af_ses = 0, pl_af_rlc = -1;   /* AF1: sezeni ma sloty AF (2 sloty, zdroj PL_SBSZ_X5); klip, kvuli kteremu uz byl restart sezeni (pojistka proti smycce) */
-static uint32_t pl_sbsz, pl_nring;   /* AF1: predbezna deklarace — definice s hodnotou u PL_SBSZ (nize) */
+static uint32_t pl_sbsz, pl_pitch, pl_nring, pl_ring_sz;   /* AF1 / PL58C: predbezna deklarace — definice s hodnotou u PL_SBSZ / PH4 (nize) */
 static int gn_row(int by);   /* GL4 (nize u galerie): radek BMP ⇒ radek IN-A / slotu v nativu */
 /* AF1: umisteni AF klipu v nativu. Obraz (yr/3 radku) na stred radku IN-A viditelnych na LCD (gn_row 0..480 [M FX289 37..1310]; obraz se neorezava),
  * top LICHY (faze Bayer jako DC2: Shrek r. k nese fazi raw r. k−1). Klip od radku slotu R0 = cy + 1 (jako nativ), posunuty o sudy pocet radku, kdyz by ctecka
@@ -586,6 +586,25 @@ static int pl_af_geo(ser_mlv_t *m, uint32_t H, int *top, int *r0)
     const int wr = R + (int)m->yr, rd = R - 3 * t + 3 * ((int)H + 61) + 1;
     return wr > rd ? wr : rd;
 }
+/* PL58C (FX678, B_PLAY §5 krok 3; R5800 [M]: HW dekoder 5.8K 5784x3856 umi — pauza 224 ms, zive LV 231 ms, WR presne, obsah A = B): klip Crop mood „5.8K 3:2“
+ * (1x1 open gate 5784x3856 @144,66, LJ92 14 b) hraje v NATIVU 1080p 3x3: slot = klip na sve pozici ve „virtualnim RAW“ s rozteci klipu xb (10 122 B), RD lvfix
+ * cte slot vzorem zivého nahledu OG2 Full (api hw_og: dlazdice 8 z 24 px, kazdy 3. radek, CFA2 og2_r0 / og2_c0 z lvfix) ⇒ tentyz zaber a faze Bayer jako zivy
+ * nahled 5.8K Full; develop nativni 2080 px (DEAD_END 30/32 se netyka). Slot = 1 blok SRM (srm_malloc PRVNI), zdroje 2 x PL_SBSZ_OG ze shoot (tmp_malloc);
+ * 2. slot (dvojity buffer) jen kdyz zbyde blok SRM, jinak 1 slot (dekod ~230 ms prepisuje zobrazeny snimek = trhani). Nikdy shoot_malloc_suite (DEAD_END 15). */
+static int pl_og_ses = 0;   /* PL58C: sezeni ma slot / zdroje / rozteč 5.8K */
+static int pl_og(ser_mlv_t *m) { return lf && lf->ver >= 9 && !pl_tall(m) && pl_inf.v0sz && pl_inf.bpp == 14u && m->xr > 4096u && m->xr <= 6144u && !(m->xr & 7u) && !(pl_inf.cx & 7u) && m->yr >= 1000u && m->yr <= 4096u; }   /* po pl_head(m) */
+#define PL_OG_RDL (259u * 42u + 14u)   /* 10 892 B: cteni 1 radku vzoru OG (259 dlazdic 14 B se skokem 28 B + 14 B = 2080 px) [K lvfix RD og2_k 1] */
+/* PL58C: geometrie slotu 5.8K. RD (radek j IN-A = RAW og2_r0 + 3j, zacatek radku + og2_c0 B) nad virtualnim RAW s rozteci P = xb klipu: klip od radku slotu h0
+ * (nejmensi, aby RD nezacinal pred slotem), RAW (0,0) = slot + raw0. Vrati bajtu slotu (cteni RD (H + 62) r. krok 3, zapis dekoderu h0 + yr radku). */
+static uint32_t pl_og_geo(ser_mlv_t *m, uint32_t H, uint32_t *P, uint32_t *h0, int32_t *raw0)
+{
+    int32_t o[2] = { 0, 0 }; lf->hw_og(0u, 0, 0u, o);   /* dotaz: og2_r0, og2_c0 (CFA2 −23 / −518) */
+    const int32_t p = (int32_t)(m->xr / 8u * 14u), cxb = (int32_t)(pl_inf.cx / 8u * 14u), cy = (int32_t)pl_inf.cy;
+    int32_t k = 0; while ((k - cy + o[0]) * p + o[1] - cxb < 0) k++;
+    const uint32_t rd = (uint32_t)((k - cy + o[0]) * p + o[1] - cxb) + 3u * (H + 61u) * (uint32_t)p + PL_OG_RDL, wr = ((uint32_t)k + m->yr) * (uint32_t)p;
+    *P = (uint32_t)p; *h0 = (uint32_t)k; *raw0 = (k - cy) * p - cxb;
+    return rd > wr ? rd : wr;
+}
 static int pl_fmt_ok(ser_mlv_t *m) { return (pl_inf.vcls & 0x20u) && lg->fits(m); }   /* LJ92 + vejde se do bezici LV (GL5 deskriptor); 1x3 1920×2340, PL87: v nativu klipy 1080p (3x3) */
 /* PX1 (04.10.) — PREHRAVANI ODKUDKOLI: typ klipu z hlavicky (1 = 1x3 1920x2340, 2 = 1080p nativ, 0 = nehratelny);
  * jiny nez bezici LV ⇒ crop_rec crop_mood_play() prepne rezim (prekryv „Applying“ + zoom bounce = overena cesta CM33–CM35),
@@ -601,7 +620,7 @@ static volatile uint32_t pl_lg_trs = 0, pl_lg_tcil = 0, pl_lg_hivt = 0, pl_fw_h1
 static volatile int pl_lg_fast = 0;   /* FX298: cil PX6 rozhodnut 1 = A (x5 crop_rec), 2 = C2 (6804 nativu), 0 = puvodni kriterium */
 static volatile uint32_t pl_xr_ms = 0;   /* FX292 znacka: navrat — od pozadavku (pl_xm_restore) do startu ulohy pl_xmode */
 static volatile uint32_t pl_xm_t = 0, pl_xm_n = 0; static volatile int pl_xm_dark = 0;   /* PX5: displej zhasnut kvuli navratu */ static int pl_xm_orig = 0;   /* PX2: rezim pred 1. prepnutim (1 = 1x3, 2 = 3x3, 0 = jiny) */
-static int pl_kind_of(ser_mlv_t *m) { return !(pl_inf.vcls & 0x20u) ? LVM_NONE : pl_13_fit(m) ? LVM_13 : (pl_nat_fit(m) || pl_af(m)) ? LVM_NAT : LVM_NONE; }   /* po pl_head(m); GL5: = lg->kind rezimu, kde hraje; AF1: 5.7K 1.53 v nativu */
+static int pl_kind_of(ser_mlv_t *m) { return !(pl_inf.vcls & 0x20u) ? LVM_NONE : pl_13_fit(m) ? LVM_13 : (pl_nat_fit(m) || pl_af(m) || pl_og(m)) ? LVM_NAT : LVM_NONE; }   /* po pl_head(m); GL5: = lg->kind rezimu, kde hraje; AF1: 5.7K 1.53 v nativu; PL58C: 5.8K v nativu */
 /* HFR1 (28.10., R9 K2): 3x3 40p (crop_rec jen casovace, 6804 nativni) NENI LV prehravace — nativni cesta PL87 (RD H + 62 r., sady pyramidy) merena jen
  * ve 24p (okno H3→VD 40p 3,3 ms) ⇒ klip 1080p (i 40p) i galerie se prehraji ve 3x3 24p overenou cestou PX1 (crop_mood_play 2) a po konci navrat (PX5). */
 extern int __attribute__((weak)) crop_mood_hfr(int cfg);
@@ -1019,6 +1038,18 @@ static int pl_load(int c)
         SP("ODMITNUTO %s: %dx%d @%d,%d bpp %d typ %d geo %d tall %d full %d | lg %d nat %d hdmi %d\n", pl_base(m->path), (int)m->xr, (int)m->yr, (int)pl_inf.cx, (int)pl_inf.cy,
            (int)pl_inf.bpp, pl_kind_of(m), pl_geo_of(m), pl_tall(m), pl_fullres(m), (int)lg->kind, (int)pl_nat, (int)hdmi_code);   /* FX508 (FX507: HLASKA urizla pl_msg[64], bez tridy) */
         pl_loading = 0; return 0; }
+    const int og = pl_nat && pl_og(m); uint32_t og_h0 = 0; int32_t og_raw0 = 0;   /* PL58C: 5.8K v nativu */
+    if (pl_nat && og != pl_og_ses) {   /* sezeni 5.8K ma rozteč slotu 10 122 B a 2 zdroje 23 MiB; jiny klip v nem (a 5.8K v jinem sezeni) ⇒ restart sezeni (jako AF1) */
+        SP("PL58C KLIP %s %dx%d: klip 5.8K %d, sezeni 5.8K %d ⇒ %s\n", pl_base(m->path), m->xr, m->yr, og, pl_og_ses, pl_streaming && pl_af_rlc != c ? "RESTART sezeni" : "NEHRAJE");
+        if (pl_streaming && pl_af_rlc != c) { pl_af_rlc = c; pl_relaunch = c; xs_start("Loading clip"); pl_quit = 1; pl_loading = 0; return 0; }   /* LD3: obecny text */
+        PL_MSG("%s: not enough player memory", pl_base(m->path)); pl_loading = 0; return 0; }
+    if (og) {
+        uint32_t P = 0; const uint32_t Hn = lf->nat_H() ? lf->nat_H() : 1288u, need = pl_og_geo(m, Hn, &P, &og_h0, &og_raw0);
+        if (need > pl_ring_sz || P != pl_pitch) {   /* nikdy dekod / cteni mimo slot (DEAD_END 14); zdroje 5.8K zajistuje pl_og_ses */
+            SP("PL58C KLIP %s: potreba %d B slotu roztec %d (sezeni %d B, roztec %d) ⇒ NEHRAJE\n", pl_base(m->path), (int)need, (int)P, (int)pl_ring_sz, (int)pl_pitch);
+            PL_MSG("%s: not enough player memory", pl_base(m->path)); pl_loading = 0; return 0; }
+        pl_af_rlc = -1;
+    }
     const int af = pl_nat && pl_af(m); int af_top = 0, af_r0 = 0;   /* AF1: 5.7K 1.53 v nativu */
     if (af) {
         const uint32_t Hn = lf->nat_H() ? lf->nat_H() : 1288u, need = (uint32_t)pl_af_geo(m, Hn, &af_top, &af_r0);
@@ -1030,7 +1061,10 @@ static int pl_load(int c)
         pl_af_rlc = -1;
     }
     pl_W = m->xr; pl_H = m->yr;
-    pl_noff = (uint32_t)(af ? af_r0 : (int)pl_inf.cy + 1) * D_PITCH + pl_inf.cx / 8u * 14u;   /* AF1: radek klipu R0 (pl_af_geo) */
+    pl_noff = og ? og_h0 * pl_pitch : (uint32_t)(af ? af_r0 : (int)pl_inf.cy + 1) * D_PITCH + pl_inf.cx / 8u * 14u;   /* AF1: radek klipu R0 (pl_af_geo); PL58C: klip od radku h0, sloupec 0 */
+    if (pl_nat && lf->ver >= 9) lf->hw_og(og ? pl_pitch : 0u, og_raw0, og ? pl_ring_sz : 0u, 0);   /* PL58C: RD vzorem OG2 Full nad slotem jen pro klip 5.8K */
+    if (og) SP("PL58C 5.8K v nativu: %s %dx%d @%d,%d, roztec %d, klip od radku slotu %d, RAW0 %d, slot %d B x %d, H %d\n", pl_base(m->path), m->xr, m->yr, (int)pl_inf.cx, (int)pl_inf.cy,
+               (int)pl_pitch, (int)og_h0, (int)og_raw0, (int)pl_ring_sz, (int)pl_nring, (int)lf->nat_H());
     pl_13base = (int32_t)pl_noff - 266; pl_dec_n = m->yr / 3u;   /* FX4 */
     if (!pl_nat) SP("1x3 umisteni %s: %dx%d crop %d,%d ⇒ offset %d (+pr_xoff %d − 266)\n", pl_base(m->path), m->xr, m->yr, pl_inf.cx, pl_inf.cy, (int)(pl_13base + (int32_t)pr_xoff), (int)pr_xoff);
     if (pl_nat) SP("NATIV umisteni %s: crop %d,%d ⇒ radek %d, x %d B (offset %d)\n", pl_base(m->path), pl_inf.cx, pl_inf.cy, pl_inf.cy + 1, pl_inf.cx / 8 * 14, (int)pl_noff);
@@ -1112,10 +1146,11 @@ static void pl_seek(int32_t k, int pause) { if (!pv_n) return; if (k < 0) k = 0;
  * Ted dekoder pri dekodu drzi 1 buffer, ctecky plni zbyle 2 ⇒ dekoder (50 ms) neceka. Pamet +4,25 MB (3 × 4,75 MB misto 2 × 5 MB). */
 #define PL_NSB 3
 #define PL_SBSZ_13 (4864u * 1024u)
+#define PL_SBSZ_OG (23552u * 1024u)   /* PL58C: 23 MiB — snimek 5.8K 20,6–22,9 MB [M] (R5800 1. VIDF 21 376 960 B); vetsi = „prilis velky“ (preskocen) */
 #define PL_SBSZ_X5 (7424u * 1024u)   /* PLAY1: 3.3K 16:9 VIDF ~5,9 MB (0,98 B/px [M 5.7K]), sum az ~7 MB.
  * FX531 [M]: 3 × 11 MB = vetsi snimky se nacetly („prilis velkych“ 0), ale HW dekoder na nich hlasi chybu (dec_mask ≠ 0 ⇒ −100; M07-0010 42 chyb,
  * plynulost 11,6 → 9,1 sn/s) ⇒ zpet 7,25 MB (preskoceni je levnejsi nez chybny dekod). Mez vstupu dekoderu = TODO v1.1. */
-static uint32_t pl_sbsz = PL_SBSZ_13, pl_pitch = D_PITCH, pl_nring = 3u;   /* PLAY1: 1x3/nativ beze zmeny (4,75 MB, 3640, 3 sloty); 1x1 x5: 7,25 MB, roztec RAW, 2 sloty */
+static uint32_t pl_sbsz = PL_SBSZ_13, pl_pitch = D_PITCH, pl_nring = 3u, pl_nsb = PL_NSB;   /* PL58C: pl_nsb = zdroju pouzitelnych ctecka (5.8K 2) */   /* PLAY1: 1x3/nativ beze zmeny (4,75 MB, 3640, 3 sloty); 1x1 x5: 7,25 MB, roztec RAW, 2 sloty */
 #define PL_SBSZ pl_sbsz
 static uint8_t *pl_sb[PL_NSB]; static volatile uint32_t pl_bst[PL_NSB], pl_bk[PL_NSB], pl_bg[PL_NSB]; static volatile int pl_bfi[PL_NSB];
 /* PB1 (08.10., user: „vyzkum rychlosti prehravani, u 5.7K lepsi snimky“) — HLIDAC casove osy: 5.7K CF dekod 49 ms (strop ~20 sn/s),
@@ -1167,7 +1202,7 @@ static void pl_reader_task(void *arg)
         }
         /* volny buffer (max 2 na kartu) */
         int b = -1;
-        if (pl_card_cnt(fi) < 2) { uint32_t st = cli(); for (int q = 0; q < PL_NSB; q++) if (pl_bst[q] == 0u) { b = q; pl_bst[q] = 1u; pl_bfi[q] = fi; break; } sei(st); }
+        if (pl_card_cnt(fi) < 2) { uint32_t st = cli(); for (int q = 0; q < (int)pl_nsb; q++) if (pl_bst[q] == 0u) { b = q; pl_bst[q] = 1u; pl_bfi[q] = fi; break; } sei(st); }
         if (b < 0) { rd_idle[fi] = 1; rd_wait++; msleep(3); continue; }
         rd_idle[fi] = 0;
         if (pv_sz[base] > PL_SBSZ) { pl_toobig++; pl_bst[b] = 0; rd_pos[fi] = base; rd_pgen[fi] = g; continue; }
@@ -1787,7 +1822,7 @@ static int lg_nat_enter(void)   /* PL87: nativni geometrie (stin IN-A + sady pyr
     gal_nat_map();   /* GL4 */
     return 1;
 }
-static int lg_nat_fits(struct ser_mlv_s *m) { return pl_nat_fit(m) || pl_af(m); }   /* DC2 volba „1x3 in 1080p“ odebrana (user 21.10.: v prehravaci nikdy horsi kvalita); AF1: DC2 jen pro 5.7K 1.53 (v 1x3 se nevejde) */
+static int lg_nat_fits(struct ser_mlv_s *m) { return pl_nat_fit(m) || pl_af(m) || pl_og(m); }   /* PL58C: + 5.8K */   /* DC2 volba „1x3 in 1080p“ odebrana (user 21.10.: v prehravaci nikdy horsi kvalita); AF1: DC2 jen pro 5.7K 1.53 (v 1x3 se nevejde) */
 static int lg_13_fits(struct ser_mlv_s *m) { return pl_13_fit(m); }
 static const struct lv_geo lg_13 = {
     .kind = LVM_13, .name = "1x3", .r6804 = LVFIX_R6804_13, .fits = lg_13_fits, .doff = pl_13_doff,
@@ -2021,7 +2056,7 @@ static void pb1_dump(const char *tag)
 static void pl_dec_loop(void)
 {
     pr_run = 1;
-    uint32_t slot = 1, tlast = (uint32_t)get_ms_clock(), tpoll = tlast;
+    uint32_t slot = pl_nring > 1u ? 1u : 0u, tlast = (uint32_t)get_ms_clock(), tpoll = tlast;   /* PL58C: 5.8K s 1 slotem dekoduje do zobrazovaneho */
     for (;;) {
         {   uint32_t tn = (uint32_t)get_ms_clock();
             if (pr_stop || tn - tpoll >= 20u) { tpoll = tn; if (lg->kind == LVM_X5 ? lf->x5_poll(tn) : lf->stream_poll(tn)) break; if (pr_stop) { msleep(20); continue; } }   /* pr_stop jen s quit/shut ⇒ poll brzy skonci; PLAY1: x5 = konec a1 / quit */
@@ -2154,7 +2189,7 @@ static void pl_dec_loop(void)
                     if (pb7_run > pb7_max) { pb7_max = pb7_run; pb7_maxk = pb7_runk; pb7_maxt = pb7_runt; } }
                 else pb7_run = 0;
                 pb7_n++; pb7_h = h; pb7_k = k; }
-            if (pl_tprobe && lg->kind != LVM_X5) { struct lvplay_tframe f = { .img = pr_ring[slot] + PL_DOFF(), .k = k, .slot = slot, .W = pl_W, .H = pl_H, .pitch = D_PITCH, .t_start = pl_t_start, .nkeys = pl_nkeys };
+            if (pl_tprobe && lg->kind != LVM_X5) { struct lvplay_tframe f = { .img = pr_ring[slot] + PL_DOFF(), .k = k, .slot = slot, .W = pl_W, .H = pl_H, .pitch = pl_pitch, .t_start = pl_t_start, .nkeys = pl_nkeys };
                 pl_tprobe->ev(LVPLAY_TP_SHOWN, &f); }   /* PB2 (UK9 vzorkovac; roztec D_PITCH) */
             if (!pl_pause && pl_rt && k > pl_cur_k) { pl_play_shown++; pl_play_gap += k - pl_cur_k - 1u; }
             if (pl_need1 && pl_rt && !pl_pause) { pl_fr_base = pv_fr[k]; pl_t_base = (uint32_t)get_ms_clock(); }   /* PL33: bez +42 (zaporny rozdil ⇒ hned „konec klipu“) */   /* PL32: hodiny od zobrazeneho snimku (skok/klip/smycka) */
@@ -2194,30 +2229,27 @@ static void pl_session(void)
         SP("PLAY1 1x1: roztec %d, RAW %dx%d, RD nad r. 0 %d r. / od r. 0 %d r. ⇒ slot %d B x %d, zdroj %d B x %d\n", (int)g[0], (int)g[2], (int)g[1], (int)g[3], (int)g[4], (int)RB, (int)NBW, (int)pl_sbsz, PL_NSB);
     }
     for (int k = 0; k < PR_NB; k++) pr_ring[k] = 0;   /* PLAY1: zadne stare ukazatele (1x1 jen 2 sloty) */
-    pl_af_ses = 0; pl_rb_rows = 0;
-    if (!pl_gal_start && pl_menu_sel >= 0 && pl_menu_sel < ser_nmlv) {   /* AF1 / R58: klip, kterym sezeni zacina, urci slot PRED alokaci (B_PLAY §7 PAST a); R58B: hlavicka v kazdem rezimu (duvod do logu) */
-        uint8_t *hb = malloc(8192u + 64u); int r58 = 0;
+    pl_af_ses = 0; pl_og_ses = 0; pl_rb_rows = 0; pl_nsb = PL_NSB;
+    if (!x5 && !pl_gal_start && pl_nat && pl_menu_sel >= 0 && pl_menu_sel < ser_nmlv) {   /* AF1 / PL58C: klip, kterym sezeni zacina, urci slot PRED alokaci (B_PLAY §7 PAST a) */
+        uint8_t *hb = malloc(8192u + 64u);
         if (hb) {
             sync_caches(); uint8_t *ob = pl_hbuf; pl_hbuf = (uint8_t *)((((uint32_t)hb + 63u) & ~63u) | 0x40000000u);   /* jako PX1 v pl_step */
             ser_mlv_t *m = &ser_mlv[pl_menu_sel];
             if (pl_head(m) && (pl_inf.vcls & 0x20u)) {
-                if (!x5 && pl_nat && pl_af(m)) {   /* slot = horni mez pl_af_geo pro H <= Hb: cy + 1 + 3·(Hb + 62) + 70 (pl_load overi presne a pripadne 1× restartuje) */
+                if (pl_og(m)) {   /* PL58C: 5.8K — slot = horni mez pl_og_geo pro H <= Hb (1 blok SRM), zdroje 2 x PL_SBSZ_OG (shoot); pl_load overi presne */
+                    const uint32_t Hb = lf->nat_H() > 1290u ? lf->nat_H() : 1290u; uint32_t P = 0, h0 = 0; int32_t r0 = 0;
+                    RB = pl_og_geo(m, Hb, &P, &h0, &r0); NBW = 2u; pl_nring = 2u; pl_sbsz = PL_SBSZ_OG; pl_nsb = 2u; pl_pitch = P; pl_og_ses = 1;
+                    SP("PL58C SEZENI 5.8K %s %dx%d @%d,%d (1. VIDF %d B): slot %d B (roztec %d, klip od r. %d, RAW0 %d) srm 1-2x, zdroj %d B x %d tmp (H nativu %d)\n", pl_base(m->path), m->xr, m->yr,
+                       (int)pl_inf.cx, (int)pl_inf.cy, (int)pl_inf.v0sz, (int)RB, (int)P, (int)h0, (int)r0, (int)pl_sbsz, (int)pl_nsb, (int)lf->nat_H());
+                } else if (pl_af(m)) {   /* slot = horni mez pl_af_geo pro H <= Hb: cy + 1 + 3·(Hb + 62) + 70 (pl_load overi presne a pripadne 1× restartuje) */
                     const uint32_t Hb = lf->nat_H() > 1290u ? lf->nat_H() : 1290u, rows = pl_inf.cy + 3u * Hb + 257u;
                     RB = D_PITCH * rows; NBW = 2u; pl_nring = 2u; pl_sbsz = PL_SBSZ_X5; pl_af_ses = 1;
                     SP("AF1 SEZENI 5.7K 1.53 %s %dx%d @%d,%d (1. VIDF %d B): slot %d r. = %d B x %d, zdroj %d B x %d (H nativu %d)\n", pl_base(m->path), m->xr, m->yr, (int)pl_inf.cx, (int)pl_inf.cy,
                        (int)pl_inf.v0sz, (int)rows, (int)RB, (int)NBW, (int)pl_sbsz, PL_NSB, (int)lf->nat_H());
-                } else if (pl_fullres(m) && !pl_af(m) && (x5 || !pl_nat || !pl_tprobe)) {   /* R58B: proc recon NEBEZI (klip 5.8K, sezeni mimo nativ / bez lvtest) */
-                    SP("R58 skipped: klip %s %dx%d, sezeni %s, vzorkovac lvtest %s (recon jen pri startu sezeni v nativu 3x3)\n", pl_base(m->path), m->xr, m->yr,
-                       x5 ? "1x1 (a1)" : pl_nat ? "nativ" : "1x3", pl_tprobe ? "pripojen" : "CHYBI");
-                } else if (pl_fullres(m) && !pl_af(m)) {   /* R58 (FX669): 5.8K — vzorkovac lvtest smi 1x dekodovat 1. snimek (jen kdyz ho tam user zapnul), pamet si bere sam */
-                    struct lvplay_tframe f = { .src_sz = pl_inf.v0sz, .W = m->xr, .H = m->yr, .log = pl_log, .log_n = &ser_sn, .log_sz = PL_LOG_SZ,
-                                               .path = m->path, .v0off = pl_inf.v0off, .cx = pl_inf.cx, .cy = pl_inf.cy };
-                    r58 = pl_tprobe->ev(LVPLAY_TP_FULLRES, &f) == 1;
                 }
             }
             pl_hbuf = ob; free(hb);
         }
-        if (r58) { SP("R58 klip %d zpracoval vzorkovac lvtest (recon dekoderu) ⇒ sezeni konci bez prehravani\n", pl_menu_sel); return; }
     }
     uint8_t *hraw = 0, *csrc_raw = 0, *csrc_raw2 = 0;
     uint32_t om = lens_info.wb_mode, ok = lens_info.kelvin, wb_set = 0;
@@ -2225,12 +2257,15 @@ static void pl_session(void)
     snprintf(pl_ph, sizeof(pl_ph), "memory...");
     static uint8_t *sbraw[PL_NSB];
     const int mlh = &mlvl_mem[0] ? (int)mlvl_mem[10] : -1;   /* GL12: drzi mlv_lite jeste pamet? (FX328 [M] P06/P07 zdroj i kruh ze SRM, ostatni sezeni shoot) */
-    hraw = malloc(8192u + 64u); for (int b = 0; b < PL_NSB; b++) sbraw[b] = malloc(PL_SBSZ + 0x1000u);
+    const int og = pl_og_ses; const uint32_t ral = og ? 0x3Fu : 0xFFFu;   /* PL58C: slot 5.8K = cely blok SRM (41 058 304 B) ⇒ zarovnani 64 B misto 4 kB */
+    if (og) { uint8_t *p = srm_malloc(RB + ral + 1u); if (p) raw_bufs[nb++] = p; }   /* PL58C (B_PLAY §2): velky slot ze SRM PRVNI (dekoder do SRM [M R5800]), pak zdroje ze shoot */
+    hraw = malloc(8192u + 64u); for (int b = 0; b < PL_NSB; b++) sbraw[b] = b >= (int)pl_nsb ? 0 : og ? tmp_malloc(PL_SBSZ + 0x1000u) : malloc(PL_SBSZ + 0x1000u);
     gt_raw = malloc(GT_QW * GT_QH * 8u + 64u); sync_caches(); gt_buf = gt_raw ? (uint16_t *)((((uint32_t)gt_raw + 31u) & ~31u) | 0x40000000u) : 0;   /* PL16: nekesovany alias ⇒ prime cteni z karty */
     csrc_raw = sbraw[0]; csrc_raw2 = sbraw[1];
-    while (nb < NBW) { uint8_t *p = malloc(RB + 0x1000u); if (!p) break; raw_bufs[nb++] = p; }
+    if (og) { if (nb) { uint8_t *p = srm_malloc(RB + ral + 1u); if (p) raw_bufs[nb++] = p; } pl_nring = nb ? nb : 1u; }   /* 2. slot jen kdyz zbyde blok SRM (jinak 1 slot = trhani prizn.) */
+    else while (nb < NBW) { uint8_t *p = malloc(RB + 0x1000u); if (!p) break; raw_bufs[nb++] = p; }
     SP("PAMET: hlavicky %x zdroj %x %x %x (po %d B) kruh %d x %d B ⇒ celkem %d kB\n", (unsigned)hraw, (unsigned)sbraw[0], (unsigned)sbraw[1], (unsigned)sbraw[2], (int)PL_SBSZ, (int)nb, (int)RB,
-       (int)((PL_NSB * (PL_SBSZ + 0x1000u) + nb * (RB + 0x1000u)) >> 10));
+       (int)((pl_nsb * (PL_SBSZ + 0x1000u) + nb * (RB + ral + 1u)) >> 10));
     SP("PAMET kruh: %x %x %x\n", nb > 0 ? (unsigned)raw_bufs[0] : 0, nb > 1 ? (unsigned)raw_bufs[1] : 0, nb > 2 ? (unsigned)raw_bufs[2] : 0);
     SP("GL12 PAMET: mlv_lite pri alokaci prehravace drzi %d (0 nic, 1 shoot, 2 SRM, 3 obe, -1 bez exportu) | PVA1 index snimku %s, dlazdice %s\n", mlh,
        pv_off ? "OK" : "CHYBI", gt_buf ? "OK" : "CHYBI");
@@ -2243,15 +2278,16 @@ static void pl_session(void)
         }
         if (bad) { PL_MSG("memory conflict - playback cancelled"); goto out; }
     }
-    if (!hraw || !sbraw[0] || !sbraw[1] || !sbraw[2] || nb < NBW || !gt_buf || !pv_off) { PL_MSG("not enough memory - restart camera"); goto out; }
+    if (!hraw || !sbraw[0] || !sbraw[1] || (pl_nsb > 2u && !sbraw[2]) || nb < (og ? 1u : NBW) || !gt_buf || !pv_off) { PL_MSG("not enough memory - restart camera"); goto out; }
     PL_TW("pamet");   /* FX291 znacka; OV1 i PLWAIT */
     sync_caches();
     pl_hbuf = (uint8_t *)((((uint32_t)hraw + 63u) & ~63u) | 0x40000000u);
-    for (int b = 0; b < PL_NSB; b++) { pl_sb[b] = (uint8_t *)((((uint32_t)sbraw[b] + 0xFFFu) & ~0xFFFu) | 0x40000000u); pl_bst[b] = 0; }
+    for (int b = 0; b < PL_NSB; b++) { pl_sb[b] = sbraw[b] ? (uint8_t *)((((uint32_t)sbraw[b] + 0xFFFu) & ~0xFFFu) | 0x40000000u) : 0; pl_bst[b] = 0; }   /* PL58C: sezeni 5.8K jen 2 zdroje (ctecky berou < pl_nsb) */
     pr_sb[0] = pl_sb[0]; gal_stg = pl_sb[1]; gal_blk = pl_sb[2]; gal_blk_ok = 0;   /* PL18: v galerii ctecky stoji ⇒ zdroje 1/2 volne */
-    for (uint32_t k = 0; k < nb; k++) { pr_ring[k] = (uint8_t *)((((uint32_t)raw_bufs[k] + 0xFFFu) & ~0xFFFu) | 0x40000000u); memset(pr_ring[k], 0, RB); }
+    for (uint32_t k = 0; k < nb; k++) { pr_ring[k] = (uint8_t *)((((uint32_t)raw_bufs[k] + ral) & ~ral) | 0x40000000u); memset(pr_ring[k], 0, RB); }
     pl_ring_sz = RB; pl_blk_doff = 0xFFFFFFFFu; pl_blk_wh = 0; pl_blk_n = 0;   /* PH4: kruh je novy (nulovy) ⇒ obdelnik zatim nevycernen */
-    pl_rb_rows = x5 ? 0u : RB / D_PITCH;   /* AF1: kontrola v pl_load (klip AF nikdy do mensiho slotu) */
+    pl_rb_rows = (x5 || og) ? 0u : RB / D_PITCH;   /* AF1: kontrola v pl_load (klip AF nikdy do mensiho slotu); PL58C: 5.8K kontroluje pl_ring_sz */
+    if (og) SP("PL58C PAMET: slot %d B x %d (%s), zdroj %d B x %d\n", (int)RB, (int)nb, nb > 1u ? "dvojity, bez trhani" : "1 slot - dekod prepisuje zobrazeny snimek", (int)PL_SBSZ, (int)pl_nsb);
     for (int q = 0; q < 2; q++) { rd_n[q] = rd_ms_sum[q] = rd_ms_max[q] = rd_bad[q] = rd_reopen[q] = 0; for (int m = 0; m < 4; m++) { rd_okm[q][m] = rd_badm[q][m] = 0; rd_lastr[q][m] = 0; } }
     PL_TA("memset");   /* FX291 znacka */
     sd_clock_play(1);   /* PL4: SD na 96 MHz uz pro sken */
@@ -2928,10 +2964,7 @@ static void pl_step(uint32_t now)
             if (raw) { sync_caches(); uint8_t *ob = pl_hbuf; pl_hbuf = (uint8_t *)((((uint32_t)raw + 63u) & ~63u) | 0x40000000u);
                        if (pl_head(&ser_mlv[pl_menu_sel])) { want = pl_kind_of(&ser_mlv[pl_menu_sel]); if (want == LVM_13) wgeo = pl_geo_of(&ser_mlv[pl_menu_sel]); wt = pl_p5_ok() ? pl_tgt_of(&ser_mlv[pl_menu_sel]) : 0;
                                                              c169x = want == LVM_NAT && lv_mode_of(r6) == LVM_NAT && pl_c169() && !pl_c169_fit(&ser_mlv[pl_menu_sel]);
-                                                             to169 = want == LVM_NAT && !pl_c169() && pl_c169_can() && pl_c169_fit(&ser_mlv[pl_menu_sel]);
-                                                             if (want == LVM_NONE && (pl_inf.vcls & 0x20u) && pl_fullres(&ser_mlv[pl_menu_sel]) && !pl_af(&ser_mlv[pl_menu_sel])
-                                                                 && lv_mode_of(r6) != LVM_NAT && pl_tp(LVPLAY_TP_FULLRES_Q, 0) == 1) {   /* R58B (FX674; FX671 [M] P02: PLAY v 1x3 ⇒ sezeni 1x3 ⇒ FULLRES nikdy) */
-                                                                 want = LVM_NAT; if (pl_p5_ok()) wt = 2; pl_wlog("R58 armed: klip 5.8K, vzorkovac lvtest chce recon => prepnout do 3x3"); } }
+                                                             to169 = want == LVM_NAT && !pl_c169() && pl_c169_can() && pl_c169_fit(&ser_mlv[pl_menu_sel]); }
                        if (want == LVM_NONE && &crop_mood_og && crop_mood_og(0) && lv_mode_of(r6) == LVM_NONE) { want = LVM_NAT; if (pl_p5_ok()) wt = 2; }   /* OG3: klip mimo prehravac (5.8K / 5.7K 1.53) z LV 5.8K / 5.7K ⇒ 3x3 (overena cesta PX1) a hlaska u klipu, ne 60 s „Waiting“ */
                        pl_hbuf = ob; free(raw); }
         }
@@ -3072,8 +3105,7 @@ static void pl_gal_badges_img(void)   /* GL1: popisky dlazdic (rezim uprostred, 
         if (m->xr && m->yr) {
             int sx = gal_sx(m->xr, m->yr); char md[8], rs[24];
             snprintf(md, sizeof(md), "%s", sx == 3 ? "1x3" : (gal_p11(m) >= 0 || m->xr > 4096u) ? "1x1" : "3x3");   /* FX278: 1x1 klip (rozmery presetu Crop mood) — drive „3x3“; FX669: 5.8K = 1x1 */
-            if (m->xr > 4096u) snprintf(rs, sizeof(rs), "not supported yet");   /* FX669 (OG3): 5.8K prehravac zatim neumi (dekoder: recon R58) — misto rozliseni */
-            else snprintf(rs, sizeof(rs), "%dx%d", (int)m->xr * sx, (int)m->yr);
+            snprintf(rs, sizeof(rs), "%dx%d", (int)m->xr * sx, (int)m->yr);
             int fm = pl_gal_grid ? FONT_MED : FONT_LARGE;
             int tw = bmp_string_width(FONT(fm, COLOR_WHITE, COLOR_BLACK), md), th = fontspec_height(fm);
             bmp_printf(SHADOW_FONT(FONT(fm, COLOR_WHITE, COLOR_BLACK)), bx + (cw - tw) / 2, by + (ch - th) / 2, "%s", md);
@@ -3577,7 +3609,7 @@ static unsigned int pl_keypress(unsigned int key)
         if (lg->kind == LVM_X5) { if (pl_p5_ok() && pl_xm_can(1)) { pl_gal_relaunch_req = 1; return 0; } PL_MSG("gallery: 1x3 / 1080p only"); return 0; }   /* PLAY1; P5: galerie ⇒ 1x3 */
         if (lg->kind == LVM_13 && pl_geo_now() != 0 && pl_xm_can(1)) { pl_gal_relaunch_req = 1; return 0; }   /* PX8: galerie jen v 2.46 (13X: i z orezu) */
         if (lg->kind == LVM_NAT && pl_c169() && !pl_hd169() && pl_xm_can(2)) { pl_gal_relaunch_req = 1; return 0; }   /* C169: galerie v nativu 3:2 (v orezu 16:9 useknuta); C169-H: na HDMI galerie v pasu */
-        if (lg->kind == LVM_NAT && pl_af_ses) { pl_gal_relaunch_req = 1; return 0; }   /* AF1: sezeni AF ma 2 sloty, galerie potrebuje 3 (platno, zobrazeny, docasny) ⇒ restart sezeni do galerie */
+        if (lg->kind == LVM_NAT && (pl_af_ses || pl_og_ses)) { pl_gal_relaunch_req = 1; return 0; }   /* AF1 / PL58C: sezeni AF / 5.8K ma 1–2 sloty jine roztece, galerie potrebuje 3 sloty D_PITCH ⇒ restart sezeni do galerie */
         pl_gal_enter(pl_cur_clip); return 0; }   /* GL4: galerie i v nativu */   /* PL87 */   /* PL15: lupa ⇒ galerie */
     switch (key) {
         case MODULE_KEY_PRESS_SET: case MODULE_KEY_JOY_CENTER:
