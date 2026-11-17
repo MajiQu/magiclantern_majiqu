@@ -212,7 +212,7 @@ static void og2_rec_prep(uint32_t ev);
 static volatile uint32_t og2_rec = 0, og2_skipn = 0, og2_rdrun = 0, og2_cpend = 0, og2_fpend = 0, og2_slr = 0, og2_sln = 0, og2_sln0 = 0, og2_done = 0;
 static volatile uint32_t og2_tst = 0, og2_per = 0, og2_dl = 0, og2_dlgen = 0, og2_ttid = 0;
 enum { OG5_ACT = 0, OG5_STOPS, OG5_RES, OG5_SKTTL, OG5_SKWAIT, OG5_RDS, OG5_RDD, OG5_RDSUM, OG5_RDMAX, OG5_WN, OG5_WSUM, OG5_WMAX, OG5_GRD, OG5_GDL,
-       OG5_ABORT, OG5_RBSKIP, OG5_LSKIP, OG5_E11SK, OG5_TRMIN, OG5_TRN, OG5_TEAR, OG5_SRC, OG5_DL, OG5_FPEND, OG5_KDEF, OG5_HPBAD, OG5_PER, OG5_TCMAX, OG5_NW, OG5_WHY, OG5_N };   /* og2_rc[] — popis u og2_rclip (lvfix_og.inc) */
+       OG5_ABORT, OG5_RBSKIP, OG5_LSKIP, OG5_E11SK, OG5_TRMIN, OG5_TRN, OG5_TEAR, OG5_SRC, OG5_DL, OG5_FPEND, OG5_KDEF, OG5_HPBAD, OG5_PER, OG5_TCMAX, OG5_NW, OG5_WHY, OG5_C4STOP, OG5_C4SES, OG5_N };   /* og2_rc[] — popis u og2_rclip (lvfix_og.inc) */
 static volatile uint32_t og2_rc[OG5_N];
 static int og2_ttl_wait(void);
 static int og2_kryt(void);   /* KRYT2 (FX668): 0 = nahled z RAM nebude, 1 = bude a 1. snimek jeste ne, 2 = 1. snimek OG2 hotov / FAULT (lvfix_og.inc) */

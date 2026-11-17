@@ -35,7 +35,7 @@ struct hw_geo {
 };
 extern int crop_mood_og(int cfg) __attribute__((weak));
 enum { OG5_ACT = 0, OG5_STOPS, OG5_RES, OG5_SKTTL, OG5_SKWAIT, OG5_RDS, OG5_RDD, OG5_RDSUM, OG5_RDMAX, OG5_WN, OG5_WSUM, OG5_WMAX, OG5_GRD, OG5_GDL,
-       OG5_ABORT, OG5_RBSKIP, OG5_LSKIP, OG5_E11SK, OG5_TRMIN, OG5_TRN, OG5_TEAR, OG5_SRC, OG5_DL, OG5_FPEND, OG5_KDEF, OG5_HPBAD, OG5_PER, OG5_TCMAX, OG5_NW, OG5_WHY, OG5_N };
+       OG5_ABORT, OG5_RBSKIP, OG5_LSKIP, OG5_E11SK, OG5_TRMIN, OG5_TRN, OG5_TEAR, OG5_SRC, OG5_DL, OG5_FPEND, OG5_KDEF, OG5_HPBAD, OG5_PER, OG5_TCMAX, OG5_NW, OG5_WHY, OG5_C4STOP, OG5_C4SES, OG5_N };
 #define hw_nat (hg->kind == LVM_NAT)
 #define PL_HW_ON (lvfix_on || hw_nat || x5a1_on)
 #define IS13V(v)  (lm_is(&lm_1x3_24, (uint32_t)(v)) || lm_is(&lm_1x3_25, (uint32_t)(v)))   /* 25x: zivy readout = nektery rezim 1x3 FIRE (24p / 25x) */
@@ -540,6 +540,8 @@ enum { OG2_OFF = 0, OG2_ON = 1, OG2_STOP = 2, OG2_FAULT = 3 };
 #define OG5_TC    116000u   /* us: T_c 5.8K [M FX662 max 115 600] */
 #define OG5_REZ     3000u   /* us: konec TTL pred dalsim STOP (probuzeni compress_task + abort RD + kriterium STOP − 0,8 ms) */
 #define OG5_DLMIN  12000u   /* us: termin nikdy pred koncem RD Centre (~STOP + 11 ms) */
+#define OG5_PMINC 130000u   /* us: nejkratsi perioda s nahledem za REC pro Centre (7.4 fps 135 100) */
+#define OG5_C4N       10u   /* snimku sezeni bez ch4 pri STOP pred povolenim 7.4 Centre za REC */
 #define HO1_MAX 150u   /* HV2: 40 ⇒ FX488 log uriznut po 377 s */
 #define H4B_N 6u
 extern volatile int __attribute__((weak)) crop_hp_defer, crop_hp_centre;

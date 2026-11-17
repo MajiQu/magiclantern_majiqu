@@ -11,6 +11,7 @@ enum { OG2_OFF = 0, OG2_ON = 1, OG2_STOP = 2, OG2_FAULT = 3 };
 #define OG2_NLOG 24u
 static uint32_t og2_st = OG2_OFF, og2_tc = 0, og2_t0 = 0, og2_tsr = 0, og2_why = 0, og2_nses = 0, og2_nfail = 0, og2_nlog = 0, og2_logon = 0;
 static uint32_t og2_rdab0 = 0, og2_h0 = 0, og2_hn = 0, og2_hchg = 0, og2_clr = 0;
+static volatile uint32_t og2_c4s = 0, og2_c4k = 0;   /* FX668: STOPu sezeni s bezicim ch4 (snimek nedopsan pri STOP = slurp ho prezbroji zivy); pojistka 7.4 Centre za REC */
 static volatile uint32_t og2_prep = 0;   /* PREPARING..STOPPED klipu (r0_rec_cbr) */
 static char og2_b[512];
 static void og2_put(const char *b)   /* 1 radek do BOOTFIX (fio_ok); ne za REC, ne po vypinaci */
@@ -28,7 +29,8 @@ static uint32_t og2_mode(void)   /* 1 = open gate, 2 = anam. fullres, 0 = jiny r
     if (cpi == 13 && r6804 == 0x0EEE011Bu && w == 2080u && h == 3820u && p == 3640u) return 2u;
     return 0u;
 }
-static uint32_t og2_why_now(const uint8_t *src)   /* proc nahled nesmi bezet (bity jako a1a_why: 1 menu, 2 crop_rec hold, 4 klavesa, 8 rezim, 16 tester, 32 prehravac, 64 LV, 128 REC, 8192 PREPARING) */
+static uint32_t og2_why_now(const uint8_t *src)   /* proc nahled nesmi bezet (bity jako a1a_why: 1 menu, 2 crop_rec hold, 4 klavesa, 8 rezim, 16 tester, 32 prehravac, 64 LV, 128 REC, 8192 PREPARING,
+                                                       * 0x4000 FX668 pojistka 7.4 Centre za REC) */
 {
     uint32_t w = 0;
     if (gui_menu_shown()) w |= 1u;
@@ -40,6 +42,7 @@ static uint32_t og2_why_now(const uint8_t *src)   /* proc nahled nesmi bezet (bi
     if (!lv || LV_PAUSED || lv_dispsize != 1) w |= 64u;
     if (RECORDING && !og2_rec) w |= 128u;   /* OG5: bezici sezeni drzene pres REC (og2_rec jen po og2_rec_prep) — start za REC nikdy */
     if ((og2_prep || r0_hold) && !og2_rec) w |= 8192u;
+    if (og2_c4k) w |= 0x4000u;   /* FX668: za REC 7.4 Centre ch4 pri STOP ⇒ nahled dolu do konce klipu (zaznam ma prednost) */
     return w;
 }
 static void og2_clear_tail(void)   /* AF: radky RAW za koncem snimku (3822..4024), ktere RD cte pro spodnich ~36 r. okna ⇒ nuly (= cerna) misto stareho obsahu SRM */
@@ -68,7 +71,7 @@ static int og2_begin(uint32_t now, uint32_t k)   /* 1 = zbrojeno; −2 IN-A neni
     e7_idx = -1; e38_cont = 0; e38_on = 0;
     e39_buf = src;
     dc_off1b = 0; dc_ya = 0; dc_yn = 0; dc_yb = 0; dc_off3 = 0; dc_skip = 0; dc_span = 0; dc_src = 0;
-    og2_rdok = 0; og2_rdbad = 0; og2_rdab0 = e2_rdab; og2_hn = 0; og2_hchg = 0;
+    og2_rdok = 0; og2_rdbad = 0; og2_rdab0 = e2_rdab; og2_hn = 0; og2_hchg = 0; og2_c4s = 0; og2_c4k = 0;
     og2_h0 = cz0_hash(0x40000000u | ((uint32_t)src & 0x1FFFFFFFu), (uint32_t)raw_info.pitch * (uint32_t)raw_info.height);
     RegisterEDmacCompleteCBR(E18_CH, e2_rd_done, 0);
     e2_rows_i = 0; e3_done = 0; d4_n = 0; d4_ply0 = ply_calls; e3_rdmin = 0xFFFFFFFFu; e3_rdmax = 0; hd_max = 0;
@@ -86,12 +89,12 @@ static void og2_end(uint32_t now, uint32_t kill)   /* uklid z ulohy po dobehnuti
     if (og2_rec) {   /* OG5: proc sezeni skoncilo za klipu (BOOTFIX za klipu nepise); rezervace pryc, cekajici komprese hned */
         og2_rc[OG5_WHY] = og2_why | (kill ? 0x80000000u : 0u) | (RECORDING ? 0x40000000u : 0u);
         uint32_t g = 0; { const int o = cli(); r4b_pend = 0; if (r4b_wait) { r4b_wait = 0; g = 1u; } sei(o); } if (g) { give_semaphore(r4b_sem); r4b_give++; } }
-    og2_rec = 0; og2_skipn = 0; og2_rdrun = 0; og2_cpend = 0; og2_fpend = 0;   /* OG5: sezeni skoncilo ⇒ dalsi start az mimo REC (og2_prep do STOPPED) */
+    og2_rec = 0; og2_skipn = 0; og2_rdrun = 0; og2_cpend = 0; og2_fpend = 0; og2_c4k = 0;   /* FX668: pojistka plati jen do konce sezeni; OG5: sezeni skoncilo ⇒ dalsi start az mimo REC (og2_prep do STOPPED) */
     if (&crop_a1_live) crop_a1_live = 0;
     const uint32_t dt = now - og2_t0 ? now - og2_t0 : 1u;
-    snprintf(og2_b, sizeof(og2_b), "t=%d OG2 STOP #%d (%s) %s duvod %x%s | %d ms, snimku %d = %d sn/s x100 | RD %d..%d us, RD mimo RAM %d, RD bezel pri STOP %d | ch13 timeout %d/%d | ch4 bezel pri RD %d | rewind %d (selhalo %d) | zivost RAW %d/%d vzorku | e12 sub %d skip %d | og2_en %d r0 %d c0 %d\n",
+    snprintf(og2_b, sizeof(og2_b), "t=%d OG2 STOP #%d (%s) %s duvod %x%s | %d ms, snimku %d = %d sn/s x100 | RD %d..%d us, RD mimo RAM %d, RD bezel pri STOP %d | ch13 timeout %d/%d | ch4 bezel pri RD %d, pri STOP %d | rewind %d (selhalo %d) | zivost RAW %d/%d vzorku | e12 sub %d skip %d | og2_en %d r0 %d c0 %d\n",
              (int)now, (int)og2_nses, LVFIX_BUILD, og2_k == 1u ? "OPEN-GATE" : "ANAM-FULLRES", (unsigned)og2_why, kill ? " KILL" : "", (int)dt, (int)e3_done, (int)((uint64_t)e3_done * 100000u / dt),
-             e3_rdmin == 0xFFFFFFFFu ? -1 : (int)e3_rdmin, (int)e3_rdmax, (int)og2_rdbad, (int)(e2_rdab - og2_rdab0), (int)e11_to, (int)(e11_ok + e11_to), (int)ser_ch4_seen,
+             e3_rdmin == 0xFFFFFFFFu ? -1 : (int)e3_rdmin, (int)e3_rdmax, (int)og2_rdbad, (int)(e2_rdab - og2_rdab0), (int)e11_to, (int)(e11_ok + e11_to), (int)ser_ch4_seen, (int)og2_c4s,
              (int)e6_rw, (int)e6_rw_fail, (int)og2_hchg, (int)og2_hn, (int)e12_sub, (int)a1f_e12skip, (int)og2_pv, (int)og2_r0, (int)og2_c0);   /* OG3: og2_en ⇒ efektivni pozadavek sezeni */
     og2_put(og2_b);
     og2_kreq = 0;
@@ -182,12 +185,20 @@ static void og2_tick(uint32_t now)   /* rl_task (m0_tick) 10×/s */
 #define OG5_TC    116000u   /* us: T_c 5.8K [M FX662 max 115 600] */
 #define OG5_REZ     3000u   /* us: konec TTL pred dalsim STOP (probuzeni compress_task + abort RD + kriterium STOP − 0,8 ms) */
 #define OG5_DLMIN  12000u   /* us: termin nikdy pred koncem RD Centre (~STOP + 11 ms) */
+/* FX668 7.4 fps (perioda 135,1 ms): senzor cte 129,7 ms [M OG0 ch4 315 kB/ms, RAW 40,8 MB] ⇒ zatemneni 5,4 ms, RD vzdy soubezne s ctenim dalsiho snimku.
+ * Full (dlazdice 14 B, 38–51 ms) tam ch4 zdrzi: ch4 pri RD 24–51/59, RD +30 %, zivost RAW 0–62 % [M FX484 / FX667] (mozaika) ⇒ crop_rec 7.4 = jen Centre.
+ * Za REC Centre: termin = 135,1 − 116 − 3 = 16,1 ms; RD 6,9–8,1 [M 6 fps] od ~STOP + 2,5 ⇒ konec TTL ~STOP + 124–128, rezerva 7–11 ms (v terminu >= 3 ms);
+ * TTL (souvisle cteni 355 MB/s) za REC 7.4 ch4 nezdrzuje [M FX666: ch4 pri STOP 0, 86 kompresi]. Brana: jen Centre a jen kdyz sezeni (>= OG5_C4N snimku) nemelo
+ * ch4 pri STOP; za REC ch4 pri STOP 2× ⇒ nahled dolu do konce klipu (og2_c4k). */
+#define OG5_PMINC 130000u   /* us: nejkratsi perioda s nahledem za REC pro Centre (7.4 fps 135 100) */
+#define OG5_C4N       10u   /* snimku sezeni bez ch4 pri STOP pred povolenim 7.4 Centre za REC */
 /* og2_rc (klip = PREPARING .. dalsi PREPARING, LVR kitu): [ACT] 1 = klip s nahledem za REC | pozadavek pv << 4, 0x100 OG2 pri PREPARING nebezel, 0x200 + duvod (2 ne 5.8K,
- * 4 ne ON, 8 perioda mimo 160..260 ms); [STOPS] STOPu za REC; [RES] rezervaci RD → komprese; [SKTTL] / [SKWAIT] dalsi snimek bez a1: TTL pri STOP bezela / komprese cekala;
+ * 4 ne ON, 8 perioda mimo 130..260 ms, 0x10 7.4 fps Full, 0x20 7.4 Centre: ch4 pri STOP v sezeni / malo snimku); [STOPS] STOPu za REC; [RES] rezervaci RD → komprese; [SKTTL] / [SKWAIT] dalsi snimek bez a1: TTL pri STOP bezela / komprese cekala;
  * [RDS] / [RDD] RD start / konec za REC, [RDSUM] / [RDMAX] doba RD us; [WN] / [WSUM] / [WMAX] cekani komprese us, [NW] bez cekani; [GRD] / [GDL] kompresi pustil konec RD /
  * termin; [ABORT] RD zrusen po terminu (pred TTL); [RBSKIP] rollback bez C0F37/C0F08 (TTL bezela); [LSKIP] latch bez a1; [E11SK] RD vynechan v e11 (TTL / termin);
  * [TRMIN] min. (STOP − konec posledni komprese) us, [TRN] pocet; [TEAR] slurp do cteneho bufferu behem RD; [SRC] RD z double-bufferu; [DL] posl. termin us; [FPEND] konec
- * sezeni odlozen (TTL); [KDEF] ser_emergency odlozen (TTL); [HPBAD] termin HP nenastaven; [PER] perioda us; [TCMAX] max T_c klipu us; [WHY] duvod konce sezeni za klipu. */
+ * sezeni odlozen (TTL); [KDEF] ser_emergency odlozen (TTL); [HPBAD] termin HP nenastaven; [PER] perioda us; [TCMAX] max T_c klipu us; [WHY] duvod konce sezeni za klipu;
+ * [C4STOP] FX668 STOPu za REC s bezicim ch4; [C4SES] STOPu sezeni s bezicim ch4 pri PREPARING. */
 static void og2_rclip(void)
 {
     for (uint32_t i = 0; i < OG5_N; i++) og2_rc[i] = 0;
@@ -210,6 +221,10 @@ static void og2_nstop(void)   /* nativni STOP list (sw_stop_wait, hned po e2_rol
     if (og2_tst) { const uint32_t p = t - og2_tst; if (p >= 60000u && p <= 400000u) og2_per = p; }
     og2_tst = t;
     if (og2_fpend && !r5_ttl_on()) { og2_fpend = 0; e2_finish(); e2_state = 3; }   /* konec sezeni odlozeny v e2_rollback (TTL bezela) — ted bez TTL */
+    if (MEM(0xC0F04400u) & 1u) {   /* FX668: ch4 snimek do STOP nedopsal (1 cteni stavu EDMAC, ne zamceny blok) */
+        og2_c4s++;
+        if (og2_rec && RECORDING) { og2_rc[OG5_C4STOP]++; if (og2_per < OG5_PMIN && og2_rc[OG5_C4STOP] >= 2u) og2_c4k = 1u; }   /* 7.4 Centre za REC: RD zdrzuje ch4 ⇒ pojistka */
+    }
     if (!og2_rec || !RECORDING) return;
     og2_rc[OG5_STOPS]++; og2_rc[OG5_PER] = og2_per;
     og2_done = og2_slr;   /* snimek tohoto STOP = v cili posledniho slurpu (ML ho prezbroji az ve vsync PO STOP) */
@@ -283,13 +298,16 @@ static void og2_rec_prep(uint32_t ev)
     og2_rclip();   /* citace klipu (jen RAM) */
     if (!og2_on) { og2_rc[OG5_ACT] |= 0x100u; return; }
     {   const uint32_t p = og2_per;
-        if (og2_k == 1u && og2_st == OG2_ON && p >= OG5_PMIN && p <= OG5_PMAX && r4b_sem) {   /* OG5: sezeni drzet pres REC */
+        const uint32_t c74 = (og2_pv == 2u && p >= OG5_PMINC && p < OG5_PMIN && og2_c4s == 0u && e3_done >= OG5_C4N) ? 1u : 0u;   /* FX668: 7.4 fps jen Centre bez ch4 pri STOP */
+        og2_rc[OG5_C4SES] = og2_c4s;
+        if (og2_k == 1u && og2_st == OG2_ON && (p >= OG5_PMIN || c74) && p <= OG5_PMAX && r4b_sem) {   /* OG5: sezeni drzet pres REC */
             const int o = cli(); r4b_pend = 0; r4b_wait = 0; og2_skipn = 0; og2_cpend = 0; og2_fpend = 0; og2_done = 0; og2_slr = 0; og2_rdrun = 0; sei(o);
             og2_rc[OG5_ACT] = 1u | ((og2_pv & 0xFu) << 4); og2_rc[OG5_PER] = p;
             og2_rec = 1u;
             return;
         }
-        og2_rc[OG5_ACT] = 0x200u | (og2_k != 1u ? 2u : 0u) | (og2_st != OG2_ON ? 4u : 0u) | ((p < OG5_PMIN || p > OG5_PMAX) ? 8u : 0u);
+        og2_rc[OG5_ACT] = 0x200u | (og2_k != 1u ? 2u : 0u) | (og2_st != OG2_ON ? 4u : 0u) | ((p < OG5_PMINC || p > OG5_PMAX) ? 8u : 0u)
+                        | ((p >= OG5_PMINC && p < OG5_PMIN) ? (og2_pv != 2u ? 0x10u : 0x20u) : 0u);   /* FX668: 0x10 7.4 Full, 0x20 7.4 Centre s ch4 pri STOP / < OG5_C4N snimku */
     }
     og2_why |= 8192u; og2_tsr = (uint32_t)get_ms_clock(); if (e3_left > 1u) e3_left = 1u; og2_st = OG2_STOP;
     const uint32_t t0 = (uint32_t)get_ms_clock();

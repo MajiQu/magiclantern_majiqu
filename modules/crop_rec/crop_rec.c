@@ -3606,6 +3606,7 @@ static const cm_ogf_t cm_ogft[3] = { { "7.4", 4095 }, { "6", 5050 }, { "5", 6060
 static int cm_ogc(void) { return (cm_mode == 3 && (cm_og & 1)) ? 1 : (cm_mode == 1 && (cm_og & 2)) ? 2 : 0; }   /* volba z configu (i pod prepisem prehravace — navrat) */
 static int cm_ogfi(void) { return (unsigned)cm_ogfps < (unsigned)CM_OGF_N ? cm_ogfps : 2; }   /* OG58: neplatna hodnota ⇒ 5 fps */
 static int cm_og_b(int k) { return k == 1 ? cm_ogft[cm_ogfi()].b : k == 2 ? CM_OG_AF_B : 0; }   /* casovac B (radku) volby k */
+static int cm_og_c74(void) { return cm_ogc() == 1 && cm_ogfi() == 0; }   /* FX668: 5.8K 7.4 fps ⇒ nahled z RAM jen Centre (lvfix OG2; Full RD koliduje s ctenim senzoru, viz crop_mood_og) */
 static int cm_og_fps1k(int k) { const int b = cm_og_b(k); return b ? (int)((k == 1 ? 30303030u : 62337662u) / (uint32_t)b) : 0; }   /* = fps_get_current_x1000 (TG 24 MHz / A 792 resp. 385) */
 static int cm_dummy = 0;
 static void cm_mlv_set(void);                       /* CM22 */
@@ -3751,7 +3752,9 @@ int crop_mood_og(int cfg)
     switch (cfg)
     {
         case 0: return k;
-        case 1: return (!CM_OG_RAMPRV || (&lvfix_ext && lvfix_ext)) ? 0 : k == 1 ? (cm_ogp ? 2 : 1) : 0;   /* HDMI (lvfix H1) ⇒ nahled Canonu (OG2 jen LCD cesta); OG5: 5.7K 1.53 nahled Canonu */
+        case 1: return (!CM_OG_RAMPRV || (&lvfix_ext && lvfix_ext)) ? 0 : k == 1 ? ((cm_ogp || cm_og_c74()) ? 2 : 1) : 0;   /* HDMI (lvfix H1) ⇒ nahled Canonu (OG2 jen LCD cesta); OG5: 5.7K 1.53 nahled Canonu;
+                                     * FX668: 7.4 fps jen Centre — senzor cte 129,7 ms z periody 135,1 [M OG0 ch4 315 kB/ms × 40,8 MB] ⇒ Full RD 38–51 ms (dlazdice 14 B) bezi cely
+                                     * v aktivnim cteni: ch4 pri RD 24–51/59, RD +30 %, zivost RAW 0–62 % [M FX484 / FX667] = mozaika; Centre RD 6,9–8,1 ms souvisle (jako TTL) */
         case 2: return cm_og_fps1k(k);
         case 3: return cm_og_b(k);
         case 4: return crop_og_b6014;
@@ -4136,7 +4139,7 @@ static void cm_og_main(struct menu_entry * entry, struct menu_display_info * inf
     MENU_SET_VALUE("%s %s", cm_ogt[k].name, k == 1 ? "1x1" : "1x3");
     MENU_SET_ENABLED(1);
     cm_og_help(entry, info);
-    if (!cm_fps_off()) MENU_SET_WARNING(MENU_WARN_ADVICE, cm_og_ram() ? "RAM preview, also in REC at 5 / 6 fps. REC needs a CF card." : "Canon preview (may look broken). REC needs a CF card.");   /* OG5 */
+    if (!cm_fps_off()) MENU_SET_WARNING(MENU_WARN_ADVICE, cm_og_ram() ? (cm_og_c74() ? "7.4 fps: Centre preview from RAM. REC needs a CF card." : "RAM preview, also in REC. REC needs a CF card.") : "Canon preview (may look broken). REC needs a CF card.");   /* OG5 */
 }
 static MENU_UPDATE_FUNC(cm_main_update)
 {
@@ -4260,7 +4263,7 @@ static MENU_SELECT_FUNC(cm_fr_select)   /* FX174: Preview (v1.0 Full / Half / Ce
 {
     (void)priv; (void)delta;
     cm_norm();
-    if (cm_ogc() == 1) { if (CM_OG_RAMPRV) cm_ogp = !cm_ogp; return; }   /* OG3: 5.8K Full / Centre (lvfix OG2 si volbu vezme pri dalsim startu nahledu — po zavreni menu) */
+    if (cm_ogc() == 1) { if (CM_OG_RAMPRV && !cm_og_c74()) cm_ogp = !cm_ogp; return; }   /* FX668: 7.4 fps pevne Centre (volba Full / Centre pro 5 / 6 fps zustava) */   /* OG3: 5.8K Full / Centre (lvfix OG2 si volbu vezme pri dalsim startu nahledu — po zavreni menu) */
     if (cm_mode == 1 || cm_mode == 2) return;   /* PRV2: 1x3 / 3x3 jen „Full“ (driv stisk tise menil volbu 1x1) */
     if (cm_mode == 3 && CM_P11.x5w == 1641) { cm_2kp = !cm_2kp; cm_sync(); return; }   /* FX299: 2K Full / 1:1 */
     if (cm_mode == 3 && cm_czf(CM_P11.x5w)) { static const int s35x0[4] = { 3, 5, 2, 0 }; cm_35p = CM_P11.czw ? cm_step(cm_35p, delta, s35x0, 4) : cm_35p ? 0 : 3; cm_sync(); return; }   /* X0F4: X0 Full / Full half / Half / Centre */   /* X0F3 */   /* CZ1/CZ3; FX348: Full ↔ Centre */
@@ -4283,6 +4286,15 @@ static MENU_UPDATE_FUNC(cm_fr_update)
         MENU_SET_HELP("5.8K: Canon preview, as the Full-res LV preset (may look broken).");
         return;
     }
+    if (cm_ogc() == 1 && cm_og_c74()) {   /* FX668: 5.8K 7.4 fps — jen Centre */
+        entry->max = 0; entry->choices = 0;
+        MENU_SET_VALUE("Centre");
+        MENU_SET_ENABLED(1);
+        MENU_SET_HELP("Centre: sensor centre 1:1 (focus check), from RAM.");
+        if (&lvfix_ext && lvfix_ext) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: Canon preview (RAM preview is LCD only).");
+        else MENU_SET_WARNING(MENU_WARN_ADVICE, "7.4 fps: Centre only (Full needs 5 or 6 fps).");
+        return;
+    }
     if (cm_ogc() == 1) {   /* OG3: 5.8K — 2 volby (seznam pres cm_pick2) */
         cm_ui_prv = cm_ogp ? 1 : 0;
         entry->max = 1; entry->choices = cm_prv1; cm_pick2(entry, info, &cm_ui_prv);
@@ -4290,7 +4302,7 @@ static MENU_UPDATE_FUNC(cm_fr_update)
         MENU_SET_ENABLED(1);
         MENU_SET_HELP("%s", cm_ui_prv ? "Centre: sensor centre 1:1 (focus check), from RAM." : "Full: whole frame at 1/3 resolution, from RAM.");   /* UK16: bez „TEST“ v UI (feedback_stav_testu_ne_v_ui_popiscich) */
         if (&lvfix_ext && lvfix_ext) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: Canon preview (RAM preview is LCD only).");   /* OG5 */
-        else MENU_SET_WARNING(MENU_WARN_ADVICE, "Also while recording at 5 and 6 fps.");   /* OG5 (od FX668 vzdy) */
+        else MENU_SET_WARNING(MENU_WARN_ADVICE, "Also while recording.");   /* OG5 (od FX668 vzdy; 7.4 fps vetev vyse) */
         return;
     }
     if (cm_mode == 3 && CM_P11.x5w == 1641) {   /* FX299: 2K — 2 volby (seznam pres cm_pick2) */

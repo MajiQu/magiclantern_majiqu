@@ -465,7 +465,7 @@ static void rl_write(uint32_t t0)
         {   /* OG5: nahled OG2 za REC (citace klipu lvfix og2_rc, PREPARING .. dalsi PREPARING; popis indexu u og2_rclip v lvfix_og.inc) */
             const volatile uint32_t *c = og2_rc;
             const uint32_t rdd = c[OG5_RDD], wn = c[OG5_WN];
-            n = snprintf(b, sizeof(b), "OG5 klip: rezim %x (1 = nahled za REC, +pv<<4; 0x100 OG2 nebezel, 0x200+ duvod 2 ne 5.8K 4 ne ON 8 perioda) | perioda %d us, termin %d us, T_c max %d us | STOPu za REC %d, rezervaci %d",
+            n = snprintf(b, sizeof(b), "OG5 klip: rezim %x (1 = nahled za REC, +pv<<4; 0x100 OG2 nebezel, 0x200+ duvod 2 ne 5.8K 4 ne ON 8 perioda 10 7.4 Full 20 7.4 ch4) | perioda %d us, termin %d us, T_c max %d us | STOPu za REC %d, rezervaci %d",
                          (unsigned)c[OG5_ACT], (int)c[OG5_PER], (int)c[OG5_DL], (int)c[OG5_TCMAX], (int)c[OG5_STOPS], (int)c[OG5_RES]);   /* 6 konverzi = 6 argumentu */
             if (n > (int)sizeof(b) - 200) n = (int)sizeof(b) - 200;
             n += snprintf(b + n, sizeof(b) - n, " | RD start %d konec %d prum %d max %d us, z double-bufferu %d, roztrzenych %d | bez a1: TTL pri STOP %d, komprese cekala %d, latch %d, e11 %d",
@@ -476,8 +476,8 @@ static void rl_write(uint32_t t0)
             n += snprintf(b + n, sizeof(b) - n, " cekala %d prum %d max %d us (bez cekani %d), pustil konec RD %d / termin %d, RD zrusen v terminu %d",
                           (int)wn, wn ? (int)(c[OG5_WSUM] / wn) : -1, (int)c[OG5_WMAX], (int)c[OG5_NW], (int)c[OG5_GRD], (int)c[OG5_GDL], (int)c[OG5_ABORT]);   /* 7 = 7 */
             if (n > (int)sizeof(b) - 160) n = (int)sizeof(b) - 160;
-            n += snprintf(b + n, sizeof(b) - n, " | STOP - konec TTL min %d us (n %d) | H_LATCH: rollback bez C0F37/08 %d, konec odlozen %d, emergency odlozen %d | HP termin chyba %d | konec sezeni %x\n",
-                          (int)(int32_t)c[OG5_TRMIN], (int)c[OG5_TRN], (int)c[OG5_RBSKIP], (int)c[OG5_FPEND], (int)c[OG5_KDEF], (int)c[OG5_HPBAD], (unsigned)c[OG5_WHY]);   /* 7 = 7 */
+            n += snprintf(b + n, sizeof(b) - n, " | STOP - konec TTL min %d us (n %d) | H_LATCH: rollback bez C0F37/08 %d, konec odlozen %d, emergency odlozen %d | HP termin chyba %d | konec sezeni %x | ch4 pri STOP za REC %d, v sezeni pred REC %d\n",
+                          (int)(int32_t)c[OG5_TRMIN], (int)c[OG5_TRN], (int)c[OG5_RBSKIP], (int)c[OG5_FPEND], (int)c[OG5_KDEF], (int)c[OG5_HPBAD], (unsigned)c[OG5_WHY], (int)c[OG5_C4STOP], (int)c[OG5_C4SES]);   /* 9 = 9 */
             if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
             rl_app(b, n);
         }
