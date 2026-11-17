@@ -8,7 +8,7 @@
 #ifndef LVPLAY_TAPI_H
 #define LVPLAY_TAPI_H
 
-#define LVPLAY_TAPI_VER 8   /* v8 (R58, FX669 17.11.2026): + udalost LVPLAY_TP_FULLRES a pole path/v0off/cx/cy v lvplay_tframe (recon dekoderu 5.8K v lvtest); v7 (UK9, 11.11.2026): + set_probe — vzorkovac obrazu PB2/PB4 je v lvtest (lvtest_ext.c), lvplay jen hlasi snimky; v6 (PB11): + sd_unlocks (hlidac zamku ovladace SD v pl_tick); v5 (PB10, 10.10.): + b_frames, sd_f50/sd_f4c v tstat, + sd_fix (zamek ovladace SD po chybe na 160 MHz); T02→T1: + find, + pb4 velikosti snimku klipu; T1c (PB7, 10.10.): + path, black v tclip; T2 (PB8, 10.10.): + lv_goto / lv_goto_stat (prepnuti rezimu LV jako prehravac, pro STABLE test vsech rezimu) */
+#define LVPLAY_TAPI_VER 9   /* v9 (R58B, FX674): + dotaz LVPLAY_TP_FULLRES_Q (vzorkovac chce klip 5.8K ⇒ prehravac prepne do nativu z jakehokoli rezimu); v8 (R58, FX669 17.11.2026): + udalost LVPLAY_TP_FULLRES a pole path/v0off/cx/cy v lvplay_tframe (recon dekoderu 5.8K v lvtest); v7 (UK9, 11.11.2026): + set_probe — vzorkovac obrazu PB2/PB4 je v lvtest (lvtest_ext.c), lvplay jen hlasi snimky; v6 (PB11): + sd_unlocks (hlidac zamku ovladace SD v pl_tick); v5 (PB10, 10.10.): + b_frames, sd_f50/sd_f4c v tstat, + sd_fix (zamek ovladace SD po chybe na 160 MHz); T02→T1: + find, + pb4 velikosti snimku klipu; T1c (PB7, 10.10.): + path, black v tclip; T2 (PB8, 10.10.): + lv_goto / lv_goto_stat (prepnuti rezimu LV jako prehravac, pro STABLE test vsech rezimu) */
 
 enum { TK_NONE = 0, TK_57 = 1, TK_41 = 2, TK_NAT = 3 };   /* typ klipu: 1x3 2.46 (5.7K), 1x3 16:9 (4.1K), nativ 1080p */
 
@@ -46,6 +46,8 @@ enum { LVPLAY_TP_DECODED = 1,   /* po dec_live: src/src_sz (zdroj LJ92 jeste drz
        LVPLAY_TP_SESS = 5,      /* zacatek sezeni: nulovani souctu sezeni */
        LVPLAY_TP_FULLRES = 6 }; /* v8 (R58): sezeni zacina klipem, ktery prehravac neumi (5.8K), PRED alokaci pameti sezeni (RAW VYP, nativ 3x3, dekoder volny):
                                  * path, v0off, src_sz (1. VIDF), W, H, cx, cy, log. Vzorkovac smi blokovat (recon ~5 s); 1 = zpracovano ⇒ sezeni konci bez prehravani */
+enum { LVPLAY_TP_FULLRES_Q = 7 };  /* v9 (R58B): dotaz bez dat z pl_step (rl_task — neblokovat): 1 = vzorkovac chce pristi klip, ktery prehravac neumi (5.8K) ⇒
+                                 * prehravac prepne LV do nativu 3x3 (PX1) i z 1x3 / 1x1, aby FULLRES prisel v nativu (RAW VYP); 0 = chovani v8 */
 struct lvplay_tframe {
     const uint8_t *src; uint32_t src_sz;   /* DECODED */
     const uint8_t *img; uint32_t k, slot;  /* SHOWN: RAW pixel (0,0) zobrazeneho slotu kruhu, cislo snimku, slot */

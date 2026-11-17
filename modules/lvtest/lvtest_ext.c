@@ -109,6 +109,7 @@ static void pb2_clip_end(const struct lvplay_tframe *f)   /* driv zacatek lvplay
     pb2_n = 0; pb2_last = 0; pb4c_n = pb4c_min = pb4c_max = 0;   /* T1: velikosti za klip */
 }
 static int r58_run(const struct lvplay_tframe *f);   /* R58 (nize) */
+static int r58_want(void);   /* R58B (nize): dotaz FULLRES_Q */
 static int ext_pb_ev(int ev, const struct lvplay_tframe *f)   /* uloha sezeni prehravace — nic neblokovat (vyjimka FULLRES: pred alokaci sezeni) */
 {
     switch (ev) {
@@ -118,6 +119,7 @@ static int ext_pb_ev(int ev, const struct lvplay_tframe *f)   /* uloha sezeni pr
         case LVPLAY_TP_CLIP_END: pb2_clip_end(f); return 0;
         case LVPLAY_TP_SESS:     pb2_sess_reset(); return 0;
         case LVPLAY_TP_FULLRES:  return r58_run(f);   /* R58 (v8): jen kdyz je „5.8K decode test“ ON, jinak 0 = prehravac pokracuje jako driv */
+        case LVPLAY_TP_FULLRES_Q: return r58_want();  /* R58B (v9): ON ⇒ prehravac prepne do 3x3 i z 1x3 / 1x1 */
     }
     return 0;
 }
@@ -175,10 +177,24 @@ static void r58_log_dec(const char *tag, int r, uint32_t mask, uint32_t tus, uin
            tag, (int)s->mn[0], s->np[0] ? (int)(s->sum[0] / s->np[0]) : -1, (int)s->mx[0], (int)s->a5[0], (int)s->hw[0],
            (int)s->mn[1], s->np[1] ? (int)(s->sum[1] / s->np[1]) : -1, (int)s->mx[1], (int)s->a5[1], (int)s->hw[1], (unsigned)s->h);
 }
+static void r58_boot(const char *t)   /* R58B: 1 radek do BOOTFIX (jako PK1; jen pres fio_ok, po vypinaci nic) */
+{
+    if (cs_pwr() || !LF || !LF->fio_ok()) return;
+    FILE *fb = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!fb) return;
+    char b[160]; const int n = snprintf(b, sizeof(b), "t=%d %s\n", (int)get_ms_clock(), t); FIO_WriteFile(fb, b, n); FIO_CloseFile(fb);
+}
+static int r58_want(void) { return r58_arm && (st == ST_OFF || st == ST_DONE); }   /* jen rucne, ne za autotestu; dotaz z ticku prehravace — nic neblokovat */
 static int r58_run(const struct lvplay_tframe *f)   /* LVPLAY_TP_FULLRES (uloha prehravace, pred alokaci sezeni); 1 = zpracovano */
 {
-    if (!r58_arm || !f || !f->path || (st != ST_OFF && st != ST_DONE)) return 0;   /* jen rucne, ne za autotestu */
+    if (!f || !f->path) return 0;
+    if (!r58_want()) {   /* R58B: duvod do PnnSUM (+ BOOTFIX, kdyz byl test zapnuty) */
+        const char *why = !r58_arm ? "5.8K decode test OFF" : "bezi autotest";
+        if (f->log && *f->log_n < f->log_sz - 2) { *f->log_n += snprintf(f->log + *f->log_n, f->log_sz - *f->log_n, "R58 skipped: %s (klip %s)\n", why, f->path);
+                                                   if (*f->log_n > f->log_sz - 2) *f->log_n = f->log_sz - 2; }
+        if (r58_arm) { char t[96]; snprintf(t, sizeof(t), "R58 skipped: %s (klip %s)", why, f->path); r58_boot(t); }
+        return 0; }
     r58_arm = 0; r58_show = 0; r58_ok = 0; r58_fn[0] = 0;
+    {   char t[120]; snprintf(t, sizeof(t), "R58 armed => start: klip %s %dx%d, 1. VIDF %d B, lv %d", f->path, (int)f->W, (int)f->H, (int)f->src_sz, (int)lv); r58_boot(t); }
     const uint32_t W = f->W, H = f->H, sz = f->src_sz, xb = W / 8u * 14u, need = xb * H, t0 = (uint32_t)get_ms_clock();
     void *dm = 0, *sm = 0; uint8_t *dst = 0, *src = 0, *cb = 0; int keep = 0, rA = -99, rB = -99, okA = 0, okB = 0, got = -1;
     uint32_t mA = 0, tusA = 0, tusB = 0, wA = 0, wB = 0, dA[10] = { 0 }, dB[10] = { 0 }, P = 0, Y = 0, X = 0, Nf = 0, y0 = 0;
@@ -258,12 +274,15 @@ done:
                 FILE *fb = FIO_CreateFile(fn); if (fb) { FIO_WriteFile(fb, hd, 32); FIO_WriteFile(fb, cb, 2u * R58_CW * R58_CR); FIO_CloseFile(fb); } } }
     }
     if (r58_lb) { fio_free(r58_lb); r58_lb = 0; }
+    {   char t[120]; snprintf(t, sizeof(t), "R58 vysledek: %s | A %d maska %x %d us, B %d %d us | %s", r58_res, rA, (unsigned)mA, (int)tusA, rB, (int)tusB, r58_fn[0] ? r58_fn : "-"); r58_boot(t); }
     r58_show = 1;   /* hlaseni az po navratu LV (r58_tick) */
     return 1;
 }
 static void r58_tick(uint32_t now)   /* z t0_tick (rl_task 10×/s): vysledek az kdyz prehravac skoncil a LV je zpet */
 {
     (void)now;
+    {   static int arm0 = 0;   /* R58B: zapnuti / vypnuti polozky do BOOTFIX (FX671: „user zapnul, recon nebezel“ — dolozit stav) */
+        if (r58_arm != arm0 && !cs_pwr()) { arm0 = r58_arm; r58_boot(r58_arm ? "R58 armed: 5.8K decode test ON (ceka na PLAY s klipem 5.8K, v jakemkoli rezimu LV)" : "R58 disarmed"); } }
     if (!r58_show || cs_pwr() || !T || gui_menu_shown()) return;
     struct lvplay_tstat s; T->stat(&s); if (!s.idle) return;
     r58_show = 0; NotifyBox(10000, "5.8K decode test: %s\nLog ML/LOGS/%s", r58_res, r58_fn[0] ? r58_fn : "-"); beep_times(r58_ok ? 1 : 3);
