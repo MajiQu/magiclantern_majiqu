@@ -9590,8 +9590,15 @@ static int hv3_hdmi_active(void)
 /* FX677 (user FX676 + ZB1 [M]: v lupe 1x3 zoom 1 → 5 cropmarks Dim se starym obdelnikem 1x3 y 98..381 ~0,4–0,5 s; „ML overlay v zoomu 5x neni potreba,
  * ale JEN v lupe usera“): lupa usera = zoom 5 / 10 mimo nase sady x5 (x5_act 0) a mimo nativni Centre 1x1 (3.3K / 3.5K Centre = produktovy nahled v x5, lupa crop_zm ne). */
 extern volatile int __attribute__((weak)) lvinfo_zoom_hide;   /* jadro KIB ZM1 (lvinfo.c) */
+extern void __attribute__((weak)) lvinfo_zoom_clear(void);     /* jadro KIB ZM2: smazat plochu listu hned */
+/* ZM2 (FX683, user FX682: „listy / audio meter v lupe jeste chvili zustavaji — at zmizi hned po kliknuti“; [M FX682 ZB1]: spodni list pryc az 3. vzorek, horni (audio meter)
+ * celou lupu): stisk lupy v 1x mimo sady x5 ⇒ v haku klavesy JEN priznaky + obdelnik cropmarks (cteni 4 int, pravidlo 4); smazani listu, meteru a letterboxu Dim
+ * (mimo obdelnik zaznamu) udela rl_task v nejblizsim tiku (<= 100 ms); zm2_t drzi skryti, nez Canon zoom opravdu prepne (strop 700 ms). */
+static volatile uint32_t zm2_t = 0, zm2_clr = 0, zm2_n = 0; static volatile int zm2_y1 = 0, zm2_y2 = 480;
+int get_movie_cropmarks_rect(int *x1, int *x2, int *y1, int *y2);   /* jadro (cropmarks.c) — prototyp i v lvfix_m0.inc */
 static int gd1_lupa(void)
 {
+    if (zm2_t && lv_dispsize == 1) return 1;   /* ZM2: stisk lupy, Canon jeste neprepnul ⇒ obdelnik cropmarks uz cely displej (mlv_lite <= 50 ms), jadro Dim znovu nekresli */
     if (lv_dispsize <= 1 || x5_act()) return 0;
     const int cpi = &crop_preset_index ? crop_preset_index : -1;
     if (lv_dispsize == 5 && (cpi == 3 || cpi == 5) && !(&crop_zm && crop_zm)) return 0;
@@ -10543,6 +10550,10 @@ static unsigned int lvfix_keypress(unsigned int key)   /* PL83 zamek „Saving�
         r0_nok++; hm_key(key); return 1;   /* mlv_lite spusti klip; a1 dolu v PREPARING (r0_rec_cbr) */
     }
     if (og2_on && (key == MODULE_KEY_MENU || key == MODULE_KEY_PLAY || key == MODULE_KEY_PRESS_ZOOMIN)) { og2_kreq = 1; if (e3_left > 1u) e3_left = 1u; }   /* OG2: hak STOP dobehne snimek (jen priznaky, pravidlo 4) */
+    if (key == MODULE_KEY_PRESS_ZOOMIN && lv && !gui_menu_shown() && !RECORDING && lv_dispsize == 1 && !x5_act() && &lvinfo_zoom_hide) {   /* ZM2: vstup do lupy usera — jen priznaky */
+        int x1 = 0, x2 = 720, y1 = 0, y2 = 480; get_movie_cropmarks_rect(&x1, &x2, &y1, &y2);
+        zm2_y1 = y1; zm2_y2 = y2; lvinfo_zoom_hide = 1; zm2_t = (uint32_t)get_ms_clock() | 1u; zm2_clr = 1;
+    }
     if (lv && !gui_menu_shown() && is_movie_mode() && x5_full(x5_act())) {   /* FX170 I2: „3.3K full“ — jen priznaky (pravidlo 4), cekani a uklid dela automat v rl_task */
         if (key == MODULE_KEY_PRESS_ZOOMIN && lv_dispsize == 5 && &crop_zm_req && &crop_zm && !crop_zm) {   /* FX178: celý záběr ⇒ nativni 5× (crop_rec); klavesa Canonu NEjde */
             a1t_zb = 1; a1t_zb_t0 = (uint32_t)get_ms_clock();   /* FX179: cerno hned od stisku */
@@ -11392,7 +11403,19 @@ static void rl_task(void *unused)
         if (pyr_watch_until && (int32_t)(pyr_watch_until - now) <= 0) pyr_watch_until = 0;
         rr_tick(now);     /* RR1: stav epizody zamku po REC (jen RAM) — pred krytem, ten z nej cte konec „Saving“ */
         kryt_tick(now);   /* KRYT2 (rl_task po fx_pwr_ev jen spi ⇒ po vypinaci se nevola) */
-        if (&lvinfo_zoom_hide) lvinfo_zoom_hide = gd1_lupa();   /* KIB ZM1 (FX682): v lupe usera jadro nekresli info listy ML (jen RAM) */
+        if (&lvinfo_zoom_hide) {   /* KIB ZM1 (FX682): v lupe usera jadro nekresli info listy ML ani audio meter; ZM2 (FX683): po stisku lupy hned */
+            const int hold = zm2_t && lv_dispsize == 1 && (int32_t)(now - zm2_t) < 700;   /* stisk lupy, Canon zoom jeste neprepnul */
+            if (!hold) zm2_t = 0;
+            const int prev = lvinfo_zoom_hide;
+            lvinfo_zoom_hide = hold || gd1_lupa();
+            if (zm2_clr || (!prev && lvinfo_zoom_hide)) {   /* plocha listu hned; letterbox Dim jen pri stisku (obdelnik pred lupou) a jen LCD */
+                const int lb = zm2_clr && hdmi_code < 5, y1 = zm2_y1, y2 = zm2_y2;
+                zm2_clr = 0; zm2_n++;
+                BMP_LOCK( if (&lvinfo_zoom_clear) lvinfo_zoom_clear();
+                          if (lb && y1 > 0 && y1 < 240) bmp_fill(COLOR_EMPTY, 0, 0, 720, y1);
+                          if (lb && y2 > 240 && y2 < 480) bmp_fill(COLOR_EMPTY, 0, y2, 720, 480 - y2); )
+            }
+        }
         /* SV1 (user 12.11.): zluta hlaska „Saving...“ vpravo nahore (PL83/PL90) pryc — konec klipu zakryva kryt „Saving clip“ (KRYT2);
          * mimo kryt (napr. kontrola FIRE PL80 po restartu LV do 35 s po klipu) se kreslila bez ukladani a na HDMI ujizdela doprava. */
         if (fb_by_bounce && (int32_t)(now - fb_bounce_until) > 0) { fb_by_bounce = 0; if (!bs_active && !ps.gui_grab && !ky_st) { canon_gui_enable_front_buffer(0);   /* PL42; KRYT2: gate otevre konec krytu */

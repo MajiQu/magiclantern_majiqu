@@ -67,7 +67,8 @@ static void og2_clear_tail(void)   /* AF: radky RAW za koncem snimku (3822..4024
 {
     const uint32_t b = (uint32_t)raw_info.buffer & 0x1FFFFFFFu;
     if (!b || (b - 0x0D31A000u) < 0x00CE6000u) return;   /* jen vlastni SRM alokace raw.c (0x2727000 B), nikdy vychozi buffer Canonu */
-    memset((void *)(0x40000000u | (b + 3822u * 3640u)), 0, (4025u - 3822u) * 3640u);   /* 739 K z 41 MB alokace */
+    memset((void *)(0x40000000u | (b + 3820u * 3640u)), 0, (4025u - 3820u) * 3640u);   /* 746 K z 41 MB alokace; FX683: od r. 3820 (= raw_info.height; ch4 pise r. 0..3819) —
+                                     * r. 3820/3821 driv nenulovane (stary obsah SRM, napr. z 5.8K) ⇒ za REC strida s nulovou rezervou fullsize_buffers[0] = slabe blikani dole [user FX682] */
     og2_clr++;
 }
 static int og2_begin(uint32_t now, uint32_t k)   /* 1 = zbrojeno; −2 IN-A neni nativ 1080p, −3 bez RAW */

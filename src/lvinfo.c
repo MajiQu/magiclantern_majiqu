@@ -579,6 +579,18 @@ void lvinfo_align_and_display(struct lvinfo_item * items[], int count, int bar_x
 volatile int lvinfo_zoom_hide = 0;
 static int lvi_zh_top = 0, lvi_zh_bot = 0;
 
+/* KIB ZM2 (FX683, user FX682: „listy v lupe zustavaji jeste chvili — at zmizi hned po kliknuti“): lvfix po stisku lupy (rl_task, pod BMP_LOCK) smaze plochu listu HNED,
+ * ne az pri dalsim prekresleni listu (kadence smycky zebra.c). Poradi zamku jako lvinfo_display (BMP, pak lvinfo_sem). */
+EXCLUDES(lvinfo_sem)
+void lvinfo_zoom_clear(void)
+{
+    take_semaphore(lvinfo_sem, 0);
+    bmp_fill(COLOR_EMPTY, lvi_x0, get_ml_topbar_pos(), lvi_w, 32);
+    bmp_fill(COLOR_EMPTY, lvi_x0, get_ml_bottombar_pos(), lvi_w, 32);
+    lvi_zh_top = lvi_zh_bot = 1;
+    give_semaphore(lvinfo_sem);
+}
+
 EXCLUDES(lvinfo_sem)
 void lvinfo_display(int top, int bottom)
 {

@@ -3611,6 +3611,14 @@ static const cm_ogf_t cm_ogft[3] = { { "7.4", 4095 }, { "6", 5050 }, { "5", 6060
 #define CM_OGF_N 3
 #define CM_OG_AF_B 4155   /* 5.7K 1.53: reg_override_anamorph_fullres 0x103A + 1 (jedina volba) */
 static int cm_ogc(void) { return (cm_mode == 3 && (cm_og & 1)) ? 1 : (cm_mode == 1 && (cm_og & 2)) ? 2 : 0; }   /* volba z configu (i pod prepisem prehravace — navrat) */
+int crop_mood_og_res(int *w, int *h)   /* FX683 export (mlv_lite weak): zvoleny 5.8K / 5.7K 1.53 ⇒ rozliseni ZAZNAMU (= LVR „zaznam mlv_lite“ [M FX681/682]); 0 = neni OG */
+{
+    const int k = cm_ogc();
+    if (!k) return 0;
+    if (w) *w = cm_ogt[k].w;
+    if (h) *h = cm_ogt[k].h;
+    return 1;
+}
 /* FX679 (17.11.2026, memory research_2026_11_17_74fps/SYNTEZA.md): 5.8K Frame rate 7.4 / 6 / 5. 7.4 (B 4095) s HEAD3 = 6804 hi + 1 (0xF5D) misto puvodniho
  * hi + 54 (0xF92): okno HEAD3 → dalsi proud 109 → 162 r. (3,6 → 5,35 ms). Pricina mozaiky 7.4 [M FX668/FX676 OGT1]: slurp ML (vsync az po ReadOutDone = HEAD3)
  * s haky nahledu z RAM 3,1–3,7 ms po STOP, proud dalsiho snimku uz 3,0–3,4 ms ⇒ ch4 bez zacatku snimku / zaseknuty. S 0xF5D [M FX676 user + OGT1]: start proudu

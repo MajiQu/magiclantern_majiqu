@@ -346,7 +346,8 @@ static int audio_meters_are_drawn_common()
     }
     else
     {
-        return is_movie_mode() && do_draw_meters && zebra_should_run() && !get_halfshutter_pressed();
+        extern volatile int lvinfo_zoom_hide;   /* KIB ZM2 (FX683, user FX682: „audio meter je v lupe celou dobu“): lupa usera (lvfix) ⇒ meter nekreslit (plochu smaze lvinfo_zoom_clear) */
+        return is_movie_mode() && do_draw_meters && zebra_should_run() && !get_halfshutter_pressed() && !lvinfo_zoom_hide;
     }
 #else
     return 0;

@@ -517,7 +517,12 @@ extern WEAK_FUNC(ret_0) int lvfix_raw_partial(void);   /* lvfix BLK1: RAW buffer
  * (CPU nahled = lag), za REC overlaye pryc (jen s GD v menu), ne Frozen LV; lvfix_gd_rect = obdelnik zaznamu na LCD pro ML cropmarks. Bez lvfix (WEAK) = puvodni chovani. */
 extern WEAK_FUNC(ret_0) int lvfix_native_preview(void);
 extern WEAK_FUNC(ret_0) int lvfix_gd_rect(int *x, int *y, int *w, int *h);
-extern WEAK_FUNC(ret_0) uint32_t lvfix_og_rdspan(void);   /* lvfix FX682: delka cteni RD ANAM od zacatku RAW bufferu (setup_buffers: vynulovana rezerva za snimkem) */
+extern WEAK_FUNC(ret_0) uint32_t lvfix_og_rdspan(void);
+extern WEAK_FUNC(ret_0) int crop_mood_og_res(int *w, int *h);   /* crop_rec FX683: rozliseni zaznamu 5.8K / 5.7K 1.53 (RAW video menu, nez OG1 alokuje RAW buffer) */
+/* FX683 (user FX682: „rozliseni v RAW video se meni az po chvili, jinde hned“): v 5.8K / 5.7K 1.53 RAW buffer vznika az OG1 (~1–2,5 s po prepnuti [M FX682 BOOTFIX
+ * OG1 120 764 vs prepnuti ~118 200]); do te doby raw_update_params selze a res_x / res_y jsou z minuleho rezimu ⇒ menu ukaze rozliseni zaznamu zvoleneho rezimu
+ * (jen ZOBRAZENI; nastaveni a zaznam pocita mlv_lite dal z raw_info). */
+static void og_menu_res(int *w, int *h) { if (!raw_info.buffer) crop_mood_og_res(w, h); }   /* lvfix FX682: delka cteni RD ANAM od zacatku RAW bufferu (setup_buffers: vynulovana rezerva za snimkem) */
 extern int get_global_draw_setting(void);
 volatile uint32_t mlvl_gd[6] = { 0 };   /* FX299 pro log lvfix: [0] should_preview dotazu, [1] vraceno 0 hradlem, [2] Framing kresleno, [3] cropmarks z lvfix, [4] kill GD za REC, [5] Frozen LV vynechan */
 static volatile int __attribute__((used, section(".data"))) gd1_kill = 1;   /* FX299 paka: 0 = overlaye za REC jako FX298 (kill_gd jen z menu) */
@@ -1304,7 +1309,7 @@ static MENU_UPDATE_FUNC(raw_main_update)
     }
     else
     {
-        MENU_SET_VALUE("ON, %dx%d", res_x, res_y);
+        {   int vw = res_x, vh = res_y; og_menu_res(&vw, &vh); MENU_SET_VALUE("ON, %dx%d", vw, vh); }   /* FX683 */
         int crop_factor = calc_crop_factor();
 /* exclude eosm. Too many inconsistencies due to crop_rec preset */
         if (crop_factor && !cam_eos_m) MENU_SET_RINFO("%s%d.%02dx", FMT_FIXEDPOINT2( crop_factor ));
@@ -1347,7 +1352,7 @@ static MENU_UPDATE_FUNC(resolution_update)
     
     refresh_raw_settings(1);
 
-    MENU_SET_VALUE("%dx%d", res_x, res_y);
+    {   int vw = res_x, vh = res_y; og_menu_res(&vw, &vh); MENU_SET_VALUE("%dx%d", vw, vh); }   /* FX683 */
     int crop_factor = calc_crop_factor();
 /* exclude eosm. Too many inconsistencies due to crop_rec preset */
     if (crop_factor && !cam_eos_m) MENU_SET_RINFO("%s%d.%02dx", FMT_FIXEDPOINT2( crop_factor ));
@@ -2385,7 +2390,7 @@ void og1_tick(void)   /* z raw_rec_polling_cbr (ShootTask) po realokaci, jen RAW
     if (!ok) { t0 = 0; return; }
     const uint32_t k = shamem_read(0xC0F06804);
     if (!t0 || k != key) { t0 = now | 1; key = k; return; }
-    if ((int32_t)(now - t0) < 1000) return;   /* stav 1 s ustaleny (casova razitka se znamenkem) */
+    if ((int32_t)(now - t0) < (menu ? 400 : 1000)) return;   /* stav 1 s ustaleny (casova razitka se znamenkem); FX683: v menu 400 ms (LV uz po SET restartovane, crop_rec v ShootTask) */
     t0 = 0;
     if (b) { og1b_gen = mlvl_mem[0]; mlvl_og1b[0]++; }   /* SRM2: nespotrebuje 3 pokusy OG1 */
     else { mlvl_og1[0]++; tries++; }   /* mlvl_og1[0] = pokusu od zapnuti (log), tries = na vstup do rezimu (strop) */
