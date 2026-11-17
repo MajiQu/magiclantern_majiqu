@@ -5437,7 +5437,7 @@ static unsigned int crop_rec_polling_cbr(unsigned int unused)
     if (ml_shutdown_requested || (&lvfix_pwr_ev && lvfix_pwr_ev)) return CBR_RET_CONTINUE;
     cm_sync();   /* CM4: efektivni hodnoty (Crop mood ma prednost) */
     {   static int og_rec = 0; const int r = RECORDING ? 1 : 0;   /* OG3: nahled z RAM jen mimo REC ⇒ pri startu REC jasna hlaska (nikdy cerno: dal nahled Canonu) */
-        if (r && !og_rec && CM_OG) NotifyBox(5000, "%s: Canon preview while recording", cm_ogt[CM_OG].res);   /* stav OG3: TEST (jen komentar) */
+        /* OG3 hlaska „Canon preview while recording“ pri startu REC v 5.8K / 5.7K 1.53 odstranena (user 17.11.: „idealne ji dej pryc“) — stav v napovede Crop mood */   /* stav OG3: TEST (jen komentar) */
         og_rec = r; }
     if (!dual_iso_is_enabled()) crop_diso_seen = 0;   /* FX197 R3: po vypnuti dual ISO zadna Timer B uprava / isoaverage blok / „active“ */
     if (patch_active == 3 && !crop_h1_cur && !up_busy) update_patch();   /* F1b: HEAD1 vracen ⇒ docasny engio hak pryc */
