@@ -1640,25 +1640,34 @@ static int gal_fit(ser_mlv_t *m)   /* GL1: dekodovatelny do slotu na pozici preh
 static volatile uint32_t __attribute__((used, section(".data"))) gal11_on = 1;
 static volatile uint32_t gal11_n = 0, gal11_slot = 0, gal11_tmp = 0, gal11_nomem = 0, gal11_fail = 0;
 static volatile uint32_t gg1_n = 0;   /* GG1 (08.11.): start galerie v nativu bez zahrivaciho snimku (zadny klip do slotu 1x3: sirka <= 1928 px / 1. snimek <= PL_SBSZ) */
-static int gal_is11(ser_mlv_t *m) { return gal11_on && lg->kind != LVM_X5 && (pl_inf.vcls & 0x20u) && pl_inf.bpp == 14u && m->xr > 2080u && !(m->xr & 7u) && m->yr >= 64u && !pl_tall(m) && pl_inf.v0sz && !pl_fullres(m); }   /* OG3: 5.8K (39 MB docasne) ne ⇒ sede pole */
-static int gal_make11(ser_mlv_t *m, uint8_t *tmp)   /* nahled 1x1 klipu do gal_stg (po pl_head(m)); 1 OK, 0 sede */
+/* GA1 (17.11., user FX683 „generovani nahledu nejde min. v 5.7K 1.53 a 5.8K“; memory research_2026_11_17_galerie/SYNTEZA.md): + 5.7K 1.53 (pl_af: vyska 3760 > slot 1x3
+ * ⇒ gal_fit 0; nahled s desqueeze sx 3) a 5.8K (pl_og: cil 39 MB = 1 blok SRM jako slot PL58D [M HW 226–228 ms, 0 chyb]). Vyluky OG3 / AF1 byly pred R5800 / PL58D. */
+static int gal_is11(ser_mlv_t *m) { return gal11_on && lg->kind != LVM_X5 && (pl_inf.vcls & 0x20u) && pl_inf.bpp == 14u && !(m->xr & 7u) && m->yr >= 64u && pl_inf.v0sz
+                                           && ((m->xr > 2080u && !pl_tall(m) && !pl_fullres(m)) || pl_af(m) || pl_og(m)); }
+static int gal_make11(ser_mlv_t *m, uint8_t *tmp)   /* nahled 1x1 / 5.7K 1.53 / 5.8K klipu do gal_stg (po pl_head(m)); 1 OK, 0 sede */
 {
     const uint32_t xb = m->xr / 8u * 14u, need = xb * m->yr, rb = D_PITCH * (D_ROWS + 64u), sz = pl_inf.v0sz;
+    const int sx = gal_sx(m->xr, m->yr), og = pl_og(m);   /* GA1: 5.7K 1.53 = 1x3 (sx 3); 5.8K = cil ze SRM */
     uint8_t *sraw = 0, *draw = 0, *src = pl_sb[0], *dst = tmp; int ok = 0, inslot = 0; uint32_t tus = 0;
-    if (sz > PL_SBSZ) { sraw = malloc(sz + 0x2000u); if (!sraw) { gal11_nomem++; goto out; } src = (uint8_t *)((((uint32_t)sraw + 0xFFFu) & ~0xFFFu) | 0x40000000u); }   /* +0x2000: zarovnani + CreateMemorySuite zaokrouhli na 4 kB */
-    if (need <= rb) { inslot = 1; gal11_slot++; }
-    else { draw = malloc(need + 0x1000u); if (!draw) { gal11_nomem++; goto out; } dst = (uint8_t *)((((uint32_t)draw + 0xFFFu) & ~0xFFFu) | 0x40000000u); gal11_tmp++; }
+    if (pl_shut || pl_pwr_ev) goto out;   /* pravidlo 1: po vypinaci ani cteni karty */
+    if (og) { draw = srm_malloc(need + 0x1000u); if (!draw) { gal11_nomem++; goto out; } dst = (uint8_t *)((((uint32_t)draw + 0xFFFu) & ~0xFFFu) | 0x40000000u); gal11_tmp++; }   /* GA1: ~39 MB = 1 blok SRM, PRVNI jako PL58D */
+    if (sz > PL_SBSZ) { sraw = og ? tmp_malloc(sz + 0x2000u) : malloc(sz + 0x2000u); if (!sraw) { gal11_nomem++; goto out; } src = (uint8_t *)((((uint32_t)sraw + 0xFFFu) & ~0xFFFu) | 0x40000000u); }   /* +0x2000: zarovnani + CreateMemorySuite zaokrouhli na 4 kB; GA1: 5.8K zdroj 21–23 MB ze shoot (malloc >= 20 MB by vzal SRM) */
+    if (!og) {
+        if (need <= rb) { inslot = 1; gal11_slot++; }
+        else { draw = malloc(need + 0x1000u); if (!draw) { gal11_nomem++; goto out; } dst = (uint8_t *)((((uint32_t)draw + 0xFFFu) & ~0xFFFu) | 0x40000000u); gal11_tmp++; }
+    }
     sync_caches();
     {   FILE *f = FIO_OpenFile(m->path, O_RDONLY | O_SYNC); if (!f) goto out;
         ok = FIO_SeekSkipFile(f, (int64_t)pl_inf.v0off, SEEK_SET) == (int64_t)pl_inf.v0off && FIO_ReadFile(f, src, sz) == (int)sz;
         FIO_CloseFile(f); }
+    if (pl_shut || pl_pwr_ev) ok = 0;   /* GA1: 5.8K = ~0,25 s cteni + 0,23 s dekod ⇒ po vypinaci dekod nezacinat */
     if (ok) ok = lf->dec_live(src, sz, dst, m->xr, m->yr, xb, &tus) == 1;   /* roztec = xb (off1b 0) ⇒ zapis presne need B od dst */
-    if (ok) { gal_thumb_from_p((const uint8_t *)((uint32_t)dst & ~0x40000000u), m->xr, m->yr, 1, xb); gal_pack_stg(gal_stg); gal_thm_save(m, gal_stg); gal11_n++; gal_gen_n++; }
+    if (ok) { gal_thumb_from_p((const uint8_t *)((uint32_t)dst & ~0x40000000u), m->xr, m->yr, sx, xb); gal_pack_stg(gal_stg); gal_thm_save(m, gal_stg); gal11_n++; gal_gen_n++; }
     else gal11_fail++;
     if (inslot) gal_nat_clear(tmp);   /* slot pak muze byt platnem / cilem videa 1x3 ⇒ cely cerny (DMA, jako nativ) */
     if (ok) { gal_l_flag = gal_valid() ? 0u : 1u; gal_l_st = gal_s_avg | gal_s_max << 16; gal_l_st2 = gal_s_min; }
-    SP("GL11 NAHLED 1x1 %s %dx%d (zdroj %d B%s) dekod do %s %d B: %s (+%d EV BPN1) min %d prum %d max %d sat %d (dek %d us) | celkem %d, slot %d, docasne %d, bez pameti %d, chyb %d\n",
-       pl_base(m->path), m->xr, m->yr, (int)sz, sraw ? " docasny" : "", inslot ? "slotu" : "alokace", (int)need, !ok ? "CHYBA" : gal_valid() ? "OK" : "NEVALIDNI", (int)gal_nsh,
+    SP("GL11 NAHLED %s %s %dx%d (zdroj %d B%s) dekod do %s %d B: %s (+%d EV BPN1) min %d prum %d max %d sat %d (dek %d us) | celkem %d, slot %d, docasne %d, bez pameti %d, chyb %d\n",
+       sx == 3 ? "1x3" : "1x1", pl_base(m->path), m->xr, m->yr, (int)sz, sraw ? " docasny" : "", inslot ? "slotu" : og ? "SRM" : "alokace", (int)need, !ok ? "CHYBA" : gal_valid() ? "OK" : "NEVALIDNI", (int)gal_nsh,
        (int)gal_s_min, (int)gal_s_avg, (int)gal_s_max, (int)gal_s_sat, (int)tus, (int)gal11_n, (int)gal11_slot, (int)gal11_tmp, (int)gal11_nomem, (int)gal11_fail);
     if (!pl_shut && lf && lf->fio_ok()) ser_flush();   /* FX282: souhrn hned (galerie se casto opousti vypnutim — FX280 [M] P01 jen hlavicka) */
 out:
@@ -3105,6 +3114,7 @@ static void gal_ratio(char *o, int n, ser_mlv_t *m, int sx)
 /* FX282 (user 20.10.: „v galerii u ratio nahore napis pred to kolik K je klip“): 1x1 = jmeno presetu Crop mood („3.3K 2.39“, „2.8K 16:9“, „2K 16:9“),
  * 1x3 = jmeno presetu Crop mood podle rozmeru (25c: crop_mood_13_name — 4.1K 16:9 orezanim davalo „4.0K“), jinak sirka po desqueeze v K s 1 desetinou orezanim, 3x3 1920 = „1080p“. */
 extern const char * __attribute__((weak)) crop_mood_13_name(int w, int h);
+extern const char * __attribute__((weak)) crop_mood_og_name(int w, int h);   /* GA1: crop_rec cm_ogt (5.8K 3:2 / 5.7K 1.53) */
 /* 2K32: 1x1 preset klipu pro galerii. 1x1 2K 3:2 a 3x3 „1080p 3:2“ maji oba 1920×1280 ⇒ rozhoduje sirka RAW (RAWI: 1x1 x5 ≥ 3000, 3x3 2080);
  * neznama (stary .THM) a 1920×1280 ⇒ 3x3 (ty klipy vznikaji odjakziva). Prehravani (pl_p11_of) bere RAW sirku z hlavicky vzdy. */
 extern int __attribute__((weak)) crop_mood_p11_gal(int w, int h, int rw);   /* FX648: jako p11_find + X0 (4K / UHD / 3K Full) — jen jmeno v galerii */
@@ -3119,8 +3129,10 @@ static void gal_klabel(char *o, int n, ser_mlv_t *m, int sx)
     char ar[12]; gal_ratio(ar, sizeof(ar), m, sx);
     const int i11 = sx == 1 ? gal_p11(m) : -1;
     const char *n13 = (sx == 3 && &crop_mood_13_name) ? crop_mood_13_name((int)m->xr, (int)m->yr) : 0;
+    const char *nog = &crop_mood_og_name ? crop_mood_og_name((int)m->xr, (int)m->yr) : 0;   /* GA1 (user FX683: u 5.8K popisek „5.7K“ = orez sirky 5784 ve fallbacku) */
     const uint32_t w = m->xr * (uint32_t)sx;
-    if (i11 >= 0) snprintf(o, n, "%s", crop_mood_p11_name(i11));
+    if (nog) snprintf(o, n, "%s", nog);
+    else if (i11 >= 0) snprintf(o, n, "%s", crop_mood_p11_name(i11));
     else if (n13) snprintf(o, n, "%s", n13);
     else if (sx == 1 && w == 1920u) snprintf(o, n, "1080p %s", ar);
     else snprintf(o, n, "%d.%dK %s", (int)(w / 1000u), (int)(w / 100u % 10u), ar);

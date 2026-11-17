@@ -5305,6 +5305,11 @@ const char * crop_mood_13_name(int w, int h)   /* 25c (lvplay galerie, weak): jm
     }
     return 0;
 }
+const char * crop_mood_og_name(int w, int h)   /* GA1 (lvplay galerie, weak; memory research_2026_11_17_galerie): jmeno OG volby podle rozmeru zaznamu (5784x3856 „5.8K 3:2“, 1920x3760 „5.7K 1.53“), 0 = jina */
+{
+    for (int k = 1; k < 3; k++) if (cm_ogt[k].w == w && cm_ogt[k].h == h) return cm_ogt[k].name;
+    return 0;
+}
 int crop_mood_p11_eff(void) { return (is_5D3 && CM_11) ? cm_p11e() : -1; }   /* T2v10: efektivni preset 1x1 (config / prepis) bez ohledu na sadu nahledu — p11_now vraci jen sady prehravace (ne K9 1649, Fast, Centre) */
 int crop_mood_play(int mode)   /* PX2: | 0x100 = bez prekryvu (kresli volajici) */
 {
