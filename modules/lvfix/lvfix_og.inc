@@ -13,12 +13,6 @@ static uint32_t og2_st = OG2_OFF, og2_tc = 0, og2_t0 = 0, og2_tsr = 0, og2_why =
 static uint32_t og2_rdab0 = 0, og2_h0 = 0, og2_hn = 0, og2_hchg = 0, og2_clr = 0;
 static volatile uint32_t og2_prep = 0;   /* PREPARING..STOPPED klipu (r0_rec_cbr) */
 static char og2_b[512];
-/* OGC1 (17.11., user „5.8K zkus jeste rozjet — ruzovy tint“): pasivni recon barvy nahledu OG2 [TEST_V10 C 04.11. M: kazdy nahled OG2 ruzovy, RAW klipu bez ruzove].
- * Hypoteza [O]: v 5.8K / 5.7K 1.53 Canon (mysli si 1080p 3x3) odvodi vstupy Shreku / SSLT (OBWB cerna + WB, kanalove zisky) z rozbiteho proudu ⇒ nase
- * cesta z RAM (nativni develop) je zdedi ⇒ nadech. Zadny zapis: jen stin (shamem_read) 8 registru v nativu 1080p (reference, 1× za s) a pri OG2 ON. */
-static const uint32_t og2_creg[8] = { 0xC0F3803Cu, 0xC0F38040u, 0xC0F38048u, 0xC0F3804Cu, 0xC0F4273Cu, 0xC0F42740u, 0xC0F42744u, 0xC0F42748u };
-static uint32_t og2_ref[8], og2_ref_t = 0, og2_ref_n = 0;
-static void og2_cread(uint32_t *v) { for (int i = 0; i < 8; i++) v[i] = (uint32_t)shamem_read(og2_creg[i]); }
 static void og2_put(const char *b)   /* 1 radek do BOOTFIX (fio_ok); ne za REC, ne po vypinaci */
 {
     if (og2_nlog >= OG2_NLOG || RECORDING || fx_pwr_ev || !fio_ok()) return;
@@ -89,10 +83,10 @@ static void og2_end(uint32_t now, uint32_t kill)   /* uklid z ulohy po dobehnuti
     og2_on = 0; hg = &hg_13; ser_on = 0;
     if (&crop_a1_live) crop_a1_live = 0;
     const uint32_t dt = now - og2_t0 ? now - og2_t0 : 1u;
-    snprintf(og2_b, sizeof(og2_b), "t=%d OG2 STOP #%d (%s) %s duvod %x%s | %d ms, snimku %d = %d sn/s x100 | RD %d..%d us, RD mimo RAM %d, RD bezel pri STOP %d | ch13 timeout %d/%d | ch4 bezel pri RD %d | rewind %d (selhalo %d) | zivost RAW %d/%d vzorku | e12 sub %d skip %d | og2_en %d r0 %d c0 %d | CFA1 radek +%d snimku s posunem %d\n",
+    snprintf(og2_b, sizeof(og2_b), "t=%d OG2 STOP #%d (%s) %s duvod %x%s | %d ms, snimku %d = %d sn/s x100 | RD %d..%d us, RD mimo RAM %d, RD bezel pri STOP %d | ch13 timeout %d/%d | ch4 bezel pri RD %d | rewind %d (selhalo %d) | zivost RAW %d/%d vzorku | e12 sub %d skip %d | og2_en %d r0 %d c0 %d\n",
              (int)now, (int)og2_nses, LVFIX_BUILD, og2_k == 1u ? "OPEN-GATE" : "ANAM-FULLRES", (unsigned)og2_why, kill ? " KILL" : "", (int)dt, (int)e3_done, (int)((uint64_t)e3_done * 100000u / dt),
              e3_rdmin == 0xFFFFFFFFu ? -1 : (int)e3_rdmin, (int)e3_rdmax, (int)og2_rdbad, (int)(e2_rdab - og2_rdab0), (int)e11_to, (int)(e11_ok + e11_to), (int)ser_ch4_seen,
-             (int)e6_rw, (int)e6_rw_fail, (int)og2_hchg, (int)og2_hn, (int)e12_sub, (int)a1f_e12skip, (int)og2_pv, (int)og2_r0, (int)og2_c0, (int)og2_dr, (int)og2_drn);   /* OG3: og2_en ⇒ efektivni pozadavek sezeni; CFA1 */
+             (int)e6_rw, (int)e6_rw_fail, (int)og2_hchg, (int)og2_hn, (int)e12_sub, (int)a1f_e12skip, (int)og2_pv, (int)og2_r0, (int)og2_c0);   /* OG3: og2_en ⇒ efektivni pozadavek sezeni */
     og2_put(og2_b);
     og2_kreq = 0;
 }
@@ -117,8 +111,6 @@ static void og2_tick(uint32_t now)   /* rl_task (m0_tick) 10×/s */
         if (og2_st == OG2_FAULT && (!lv || LV_PAUSED)) og2_st = OG2_OFF;   /* FAULT do dalsiho startu LV */
         const uint32_t k = og2_req() ? og2_mode() : 0u;   /* OG3: paka (Debug) nebo volba Crop mood 5.8K / 5.7K 1.53 */
         og2_nogeo(now, k);   /* OG3: jasna hlaska, kdyz nahled z RAM nemuze nabehnout */
-        if (!k && lv && !LV_PAUSED && lv_dispsize == 1 && !RECORDING && (uint32_t)shamem_read(0xC0F06804u) == 0x0528011Bu && now - og2_ref_t >= 1000u) {   /* OGC1: reference nativ 1080p */
-            og2_cread(og2_ref); og2_ref_t = now | 1u; og2_ref_n++; }
         if (og2_st == OG2_FAULT || !k || ser_on || og2_on) { og2_tc = 0; return; }
         og2_k = k;   /* og2_why_now porovnava rezim s og2_k */
         if (!raw_info.buffer) { og2_tc = 0; return; }
@@ -162,12 +154,6 @@ static void og2_tick(uint32_t now)   /* rl_task (m0_tick) 10×/s */
                      (unsigned)shamem_read(E18_BASE + 0x0Cu), (unsigned)shamem_read(E18_BASE + 0x10u), (unsigned)shamem_read(E18_BASE + 0x14u), (unsigned)shamem_read(E18_BASE + 0x18u),
                      (unsigned)shamem_read(E18_BASE + 0x1Cu), (unsigned)shamem_read(E18_BASE + 0x24u), (unsigned)shamem_read(E18_BASE + 0x28u), (int)e11_to, (int)(e11_ok + e11_to), (int)ser_ch4_seen, (int)og2_clr);
             og2_put(og2_b);
-            {   uint32_t v[8]; og2_cread(v);   /* OGC1: barva (Shrek OBWB 3803C/40/48/4C, SSLT 4273C/40/44/48) — OG2 vs nativ 1080p */
-                snprintf(og2_b, sizeof(og2_b), "t=%d OGC1 barva OG2 #%d %s | OBWB %x %x %x %x | SSLT %x %x %x %x | nativ ref (vzorku %d, pred %d ms) OBWB %x %x %x %x | SSLT %x %x %x %x | CFA1 radek +%d (snimku s posunem %d)\n",
-                         (int)now, (int)og2_nses, og2_k == 1u ? "OPEN-GATE" : "ANAM-FULLRES", (unsigned)v[0], (unsigned)v[1], (unsigned)v[2], (unsigned)v[3], (unsigned)v[4], (unsigned)v[5], (unsigned)v[6], (unsigned)v[7],
-                         (int)og2_ref_n, og2_ref_t ? (int)(now - og2_ref_t) : -1, (unsigned)og2_ref[0], (unsigned)og2_ref[1], (unsigned)og2_ref[2], (unsigned)og2_ref[3],
-                         (unsigned)og2_ref[4], (unsigned)og2_ref[5], (unsigned)og2_ref[6], (unsigned)og2_ref[7], (int)og2_dr, (int)og2_drn);
-                og2_put(og2_b); }
         }
     }
 }
