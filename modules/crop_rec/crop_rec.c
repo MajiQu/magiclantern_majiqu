@@ -2531,6 +2531,7 @@ static int cm_c169_wait(void) { return &lvfix_c169 && &lvfix_c169_ok && lvfix_c1
 static int p25_te2_wait(void) { return &lvfix_te2m && crop_preset_index == 1 && lvfix_te2m != 0xFFu && lvfix_te2m != 0u; }   /* 25x: te2 1x3 pripravene pro JINY rezim 1x3 nez 24p (0 = lm_1x3_24; RC13c: 1x3 25p uz neni); nepripravene (0xFF, z 3x3) resi PL82 jako dosud */
 extern volatile uint32_t __attribute__((weak)) lvfix_ext;    /* HDMI H1 (lvfix): != 0 ⇒ externi vystup (HDMI / AV) — lvfix pasivni, nahled nativni */
 extern volatile uint32_t __attribute__((weak)) lvfix_h2;     /* HDMI H2 (lvfix): 1 = na HDMI bezi FIRE 1x3 (Crop mood → HDMI preview: Same as LCD) */
+extern int __attribute__((weak)) lvfix_og2_inrec(void);       /* OG5 (lvfix): nahled 5.8K z RAM i za REC (paka lvfix og2_rk) — jen napoveda menu */
 /* HP1 (04.11.2026, TEST_V10 D zamrz s HDMI pri startu v 1x1; memory research_2026_11_04_hdmi_ochrana): sada x5 (X5T1/O4/K5/K9 + okno SSLT x5_win_write) jen na
  * OVERENEM LCD — lvfix_out_lcd() = radek te2, ktery Canon prave pouziva (1 LCD, 0 externi, -1 neovereno: po zapnuti pred 1. ctenim x1, po udalosti vystupu).
  * Jinak Centre (nativni x5) — tataz koherentni sada jako lupa crop_zm. Bez lvfix (slaby symbol) jako driv. Volba (_req) zustava, prepocita ji cm_sync. */
@@ -3738,19 +3739,23 @@ static int cm_og_brun(void) { return CM_OG == 1 ? cm_og_b(1) - 1 : 0; }   /* OG3
  * (1 Full, 2 Centre; 0 = Crop mood ho nechce), 2 = fps×1000 volby, 3 = radku B volby, 4 = registr B aplikovany v haku (0 = vzorec presetu), 5 = volba z configu (cm_ogc) */
 /* v1.0 (TEST_V10 C 04.11.2026 [M]): nahled OG2 z RAM (nova polozka) neprosel — ruzovy nadech, 7.4 mozaika (ch4 pri RD 43/68), v 5.8K po nem stoji SD cast
  * spanningu (REC sam stop 5/5) ⇒ 5.8K / 5.7K 1.53 s nahledem Canonu jako puvodni presety (memory project_test_TEST_V10_cast_C_2026_11_04). Paka lvdbg
- * „Open gate preview (test)“ Full / Centre zustava pro vyvoj (v1.1: 1). */
-#define CM_OG_RAMPRV 0
+ * „Open gate preview (test)“ Full / Centre zustava pro vyvoj (v1.1: 1).
+ * OG5 (17.11.2026): pricinne opraveno — ruzova = faze Bayer (FX654, HLAVNI_POZNATEK_OG2_ruzova_faze_Bayer), kratky REC 5.8K = sloty (SRM2 FX656, SLOT2 FX663),
+ * ne nahled ⇒ 5.8K Preview Full / Centre z RAM jako produkt (lvfix OG2; za REC lvfix OG5 pri 5 / 6 fps). 5.7K 1.53 dal nahled Canonu (bez mereni v novem stavu);
+ * HDMI dal nahled Canonu (OG2 jen LCD cesta). 7.4 fps: mimo REC z RAM, za REC Canon (lvfix OG5_PMIN). */
+#define CM_OG_RAMPRV 1
 int crop_mood_og(int cfg)
 {
     const int k = CM_OG;
     switch (cfg)
     {
         case 0: return k;
-        case 1: return (!CM_OG_RAMPRV || (&lvfix_ext && lvfix_ext)) ? 0 : k == 1 ? (cm_ogp ? 2 : 1) : k == 2 ? 1 : 0;   /* HDMI (lvfix H1) ⇒ nahled Canonu (OG2 jen LCD cesta) */
+        case 1: return (!CM_OG_RAMPRV || (&lvfix_ext && lvfix_ext)) ? 0 : k == 1 ? (cm_ogp ? 2 : 1) : 0;   /* HDMI (lvfix H1) ⇒ nahled Canonu (OG2 jen LCD cesta); OG5: 5.7K 1.53 nahled Canonu */
         case 2: return cm_og_fps1k(k);
         case 3: return cm_og_b(k);
         case 4: return crop_og_b6014;
         case 5: return cm_ogc();
+        case 6: return CM_OG_RAMPRV;   /* OG5: readback do KONFIG (pravidlo 13) */
     }
     return 0;
 }
@@ -4117,11 +4122,13 @@ static void cm_vis_sync(void)   /* FX201: Preview jen tam, kde ma vic moznosti (
 }
 /* OG3: texty menu Crop mood pro 5.8K / 5.7K 1.53 (spolecne hlavni radek, Resolution, Aspect ratio) */
 static int cm_change_pending(void);
+static int cm_og_ram(void) { return CM_OG_RAMPRV && cm_ogc() == 1 && !(&lvfix_ext && lvfix_ext); }   /* OG5: 5.8K nahled z RAM (LCD) */
+static int cm_og_inrec(void) { return cm_og_ram() && &lvfix_og2_inrec && lvfix_og2_inrec(); }   /* OG5: i za REC (lvfix og2_rk; 5 / 6 fps) */
 static void cm_og_help(struct menu_entry * entry, struct menu_display_info * info)
 {
     const int k = cm_ogc(), f = cm_og_fps1k(k);
     if (k == 2) MENU_SET_HELP("%dx%d, 1.53:1, %d.%03d fps, 5760x3760 desqueezed, %s preview", cm_ogt[k].w, cm_ogt[k].h, f / 1000, f % 1000, cm_ogt[k].pv);
-    else MENU_SET_HELP("%dx%d, 3:2, %d.%03d fps, full sensor 1:1, %s preview", cm_ogt[k].w, cm_ogt[k].h, f / 1000, f % 1000, cm_ogt[k].pv);
+    else MENU_SET_HELP("%dx%d, 3:2, %d.%03d fps, full sensor 1:1, %s preview", cm_ogt[k].w, cm_ogt[k].h, f / 1000, f % 1000, cm_og_ram() ? "RAM" : cm_ogt[k].pv);   /* OG5 */
 }
 static void cm_og_main(struct menu_entry * entry, struct menu_display_info * info)
 {
@@ -4129,7 +4136,7 @@ static void cm_og_main(struct menu_entry * entry, struct menu_display_info * inf
     MENU_SET_VALUE("%s %s", cm_ogt[k].name, k == 1 ? "1x1" : "1x3");
     MENU_SET_ENABLED(1);
     cm_og_help(entry, info);
-    if (!cm_fps_off()) MENU_SET_WARNING(MENU_WARN_ADVICE, CM_OG_RAMPRV ? "RAM preview outside REC, Canon preview in REC. REC needs a CF card." : "Canon preview (may look broken). REC needs a CF card.");
+    if (!cm_fps_off()) MENU_SET_WARNING(MENU_WARN_ADVICE, cm_og_inrec() ? "RAM preview, also in REC at 5 / 6 fps. REC needs a CF card." : cm_og_ram() ? "RAM preview outside REC only. REC needs a CF card." : "Canon preview (may look broken). REC needs a CF card.");   /* OG5 */
 }
 static MENU_UPDATE_FUNC(cm_main_update)
 {
@@ -4282,7 +4289,8 @@ static MENU_UPDATE_FUNC(cm_fr_update)
         MENU_SET_VALUE("%s", cm_prv1[cm_ui_prv]);
         MENU_SET_ENABLED(1);
         MENU_SET_HELP("%s", cm_ui_prv ? "Centre: sensor centre 1:1 (focus check), from RAM." : "Full: whole frame at 1/3 resolution, from RAM.");   /* UK16: bez „TEST“ v UI (feedback_stav_testu_ne_v_ui_popiscich) */
-        MENU_SET_WARNING(MENU_WARN_ADVICE, "Outside REC only. During REC: Canon preview (may look broken).");
+        if (&lvfix_ext && lvfix_ext) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: Canon preview (RAM preview is LCD only).");   /* OG5 */
+        else MENU_SET_WARNING(MENU_WARN_ADVICE, "%s", cm_og_inrec() ? "Also while recording at 5 and 6 fps." : "Outside REC only. During REC: Canon preview (may look broken).");
         return;
     }
     if (cm_mode == 3 && CM_P11.x5w == 1641) {   /* FX299: 2K — 2 volby (seznam pres cm_pick2) */

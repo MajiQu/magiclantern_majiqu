@@ -532,6 +532,8 @@ static const struct lvfix_dst *lvdbg_lvd;   /* nastavi lvdbg_lvfix_attach (kontr
 #define og2_en (*lvdbg_lvd->og2_en)
 #define og2_nfail (*lvdbg_lvd->og2_nfail)
 #define og2_nses (*lvdbg_lvd->og2_nses)
+#define og2_rc (*lvdbg_lvd->og2_rc)
+#define og2_rk (*lvdbg_lvd->og2_rk)
 #define og2_st (*lvdbg_lvd->og2_st)
 #define ow_i (*lvdbg_lvd->ow_i)
 #define ow_mean_last (*lvdbg_lvd->ow_mean_last)

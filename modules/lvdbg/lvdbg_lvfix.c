@@ -138,6 +138,10 @@ extern volatile int __attribute__((weak)) crop_169_cut3k, crop_169_cut28, crop_1
 extern volatile int __attribute__((weak)) mlvl_linkcap;
 extern volatile int __attribute__((weak)) mlvl_cprio;
 extern volatile uint32_t __attribute__((weak)) mlvl_a38[16];      /* FX232 R5-0: mlv_lite 1. neshoda VIDF frameNumber (ASSERT 3803) */
+/* mlv_lite (jen kit, LVR SRM1) — drive rucne v generovanem lvfix_decl.h (kitgen gen je smaze), ted tady */
+extern volatile uint32_t __attribute__((weak)) mlvl_srm[37];   /* SRM1 (17.11., mlv_lite): kruh bloku SRM — lvdbg_lvfix.c LVR */
+extern volatile uint32_t __attribute__((weak)) mlvl_og1b[2];   /* SRM2 (17.11., mlv_lite): pokusu, bloku SRM po */
+extern volatile uint32_t __attribute__((weak)) mlvl_fb1x;   /* FB1X (17.11., mlv_lite): free_buffers s jinym RAW bufferem (driv ASSERT) */
 /* DIS1 (crop_rec, memory research_2026_10_16_dualiso_kompat): dual ISO — volby + citace jen pro log (cteni) */
 extern int __attribute__((weak)) crop_diso_lv, crop_diso_tb, crop_diso_3x3, crop_diso_seen, crop_diso_c0, crop_diso_prep, crop_diso_n1, crop_diso_nd, crop_diso_nk, crop_diso_tbn, crop_diso_tbv, crop_diso_tbnat, crop_diso_hkn;
 #define DIS_RD(x) (&(x) ? (int)(x) : -1)
@@ -455,6 +459,25 @@ static void rl_write(uint32_t t0)
                      &crop_mood_og ? crop_mood_og(4) : -1, &mlvl_rx ? (int)mlvl_rx : -1, &mlvl_ry ? (int)mlvl_ry : -1,
                      (int)raw_info.width, (int)raw_info.height, (int)raw_info.pitch, (unsigned)raw_info.buffer, (int)(og2_state() >> 16), (int)((og2_state() >> 8) & 0xFFu), (int)(og2_state() & 0xFFu));
         rl_app(b, n);
+        {   /* OG5: nahled OG2 za REC (citace klipu lvfix og2_rc, PREPARING .. dalsi PREPARING; popis indexu u og2_rclip v lvfix_og.inc) */
+            const volatile uint32_t *c = og2_rc;
+            const uint32_t rdd = c[OG5_RDD], wn = c[OG5_WN];
+            n = snprintf(b, sizeof(b), "OG5 klip: paka og2_rk %d | rezim %x (1 = nahled za REC, +pv<<4; 0x400 paka 0, 0x100 OG2 nebezel, 0x200+ duvod 2 ne 5.8K 4 ne ON 8 perioda) | perioda %d us, termin %d us, T_c max %d us | STOPu za REC %d, rezervaci %d",
+                         (int)og2_rk, (unsigned)c[OG5_ACT], (int)c[OG5_PER], (int)c[OG5_DL], (int)c[OG5_TCMAX], (int)c[OG5_STOPS], (int)c[OG5_RES]);   /* 7 konverzi = 7 argumentu */
+            if (n > (int)sizeof(b) - 200) n = (int)sizeof(b) - 200;
+            n += snprintf(b + n, sizeof(b) - n, " | RD start %d konec %d prum %d max %d us, z double-bufferu %d, roztrzenych %d | bez a1: TTL pri STOP %d, komprese cekala %d, latch %d, e11 %d",
+                          (int)c[OG5_RDS], (int)rdd, rdd ? (int)(c[OG5_RDSUM] / rdd) : -1, (int)c[OG5_RDMAX], (int)c[OG5_SRC], (int)c[OG5_TEAR], (int)c[OG5_SKTTL], (int)c[OG5_SKWAIT], (int)c[OG5_LSKIP], (int)c[OG5_E11SK]);   /* 10 = 10 */
+            if (n > (int)sizeof(b) - 2) n = (int)sizeof(b) - 2;
+            b[n++] = '\n'; rl_app(b, n);   /* 2 radky (b[768]) */
+            n = snprintf(b, sizeof(b), "OG5 komprese:");
+            n += snprintf(b + n, sizeof(b) - n, " cekala %d prum %d max %d us (bez cekani %d), pustil konec RD %d / termin %d, RD zrusen v terminu %d",
+                          (int)wn, wn ? (int)(c[OG5_WSUM] / wn) : -1, (int)c[OG5_WMAX], (int)c[OG5_NW], (int)c[OG5_GRD], (int)c[OG5_GDL], (int)c[OG5_ABORT]);   /* 7 = 7 */
+            if (n > (int)sizeof(b) - 160) n = (int)sizeof(b) - 160;
+            n += snprintf(b + n, sizeof(b) - n, " | STOP - konec TTL min %d us (n %d) | H_LATCH: rollback bez C0F37/08 %d, konec odlozen %d, emergency odlozen %d | HP termin chyba %d | konec sezeni %x\n",
+                          (int)(int32_t)c[OG5_TRMIN], (int)c[OG5_TRN], (int)c[OG5_RBSKIP], (int)c[OG5_FPEND], (int)c[OG5_KDEF], (int)c[OG5_HPBAD], (unsigned)c[OG5_WHY]);   /* 7 = 7 */
+            if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
+            rl_app(b, n);
+        }
         if (&mlvl_vs[0] != 0) {   /* SLOT1: vsync a sloty klipu OG3 */
             n = snprintf(b, sizeof(b), "SLOT1 klip: vsync za REC %d, odeslano kompresi %d, navrat buffer_full %d, nastaveni neplatne %d, bez slotu %d (frame_count %d) | SLOT2 slot 0 vracen po mereni v menu (od zapnuti) %d",
                          (int)mlvl_vs[0], (int)mlvl_vs[1], (int)mlvl_vs[2], (int)mlvl_vs[3], (int)mlvl_vs[4], (int)mlvl_vs[5], (int)mlvl_vs[6]);   /* 7 konverzi = 7 argumentu */
@@ -1197,6 +1220,8 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     r += snprintf(b + r, n - r, " | OG3 Crop mood full-res %d (1 5.8K, 2 5.7K 1.53) cfg %d | fps x1000 %d B %d (hak reg %d) | nahled OG2 pozadavek %d (paka %d)",
                   &crop_mood_og ? crop_mood_og(0) : -1, &crop_mood_og ? crop_mood_og(5) : -1, &crop_mood_og ? crop_mood_og(2) : -1, &crop_mood_og ? crop_mood_og(3) : -1,
                   &crop_mood_og ? crop_mood_og(4) : -1, (int)og2_req(), (int)og2_en);
+    if (r > n - 1) r = n - 1;
+    r += snprintf(b + r, n - r, " | OG5 OG2 za REC og2_rk %d, CM_OG_RAMPRV %d", (int)og2_rk, &crop_mood_og ? crop_mood_og(6) : -1);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX353 SD overclock %d (1 160 / 2 192 / 3 240 MHz zapis, cteni 96 MHz)", &sd_overclock ? sd_overclock : -1);
     if (r > n - 1) r = n - 1;

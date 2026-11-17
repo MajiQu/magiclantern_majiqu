@@ -201,6 +201,22 @@ static volatile uint32_t og2_pv = 0;
 static inline uint32_t og2_req(void) { return og2_en == 3 ? 0u : og2_en ? (uint32_t)og2_en : (&crop_mood_og ? (uint32_t)crop_mood_og(1) : 0u); }
 static void og2_tick(uint32_t now);
 static void og2_rec_prep(uint32_t ev);
+/* OG5 (17.11.2026, memory research_2026_11_17_og_rec_play/A_REC_SYNTEZA.md §B2.2–B2.3): nahled OG2 i ZA REC — jen 5.8K open gate (og2_k 1), perioda >= OG5_PMIN (5 / 6 fps).
+ * Paka og2_rk (.data, runtime; Debug → „OG2 in REC“): 0 = PREPARING sezeni zastavi (chovani FX663), 1 = sezeni bezi pres REC (og2_rec = klip v tomto rezimu).
+ * RD a komprese TTL sdileji read conn 1 ⇒ SERIOVE (vzor R5 x5): nativni STOP list (og2_nstop) = rezervace r4b_pend + termin og2_dl (HP casovac og2_dltick),
+ * komprese (lvfix_ttl_wait → og2_ttl_wait) ceka na konec RD nejdele do STOP + og2_dl = perioda − T_c − rezerva ⇒ TTL skonci pred dalsim STOP; RD az v e11 a jen kdyz
+ * TTL nebezi (og2_cpend); e2_rd_done hned stop 08060/37270 (R5 FX240); RD zdroj = cil posledniho slurpu ML pred STOP (og2_done = dopsany buffer double-bufferu
+ * mlv_lite, tentyz komprimuje TTL). H_LATCH [M FX234–241 7/7: zapis C0F37/C0F08 za behu TTL ⇒ komprese visi]: bezi-li TTL, latch / rollback / konec sezeni nic do C0F37/C0F08.
+ * og2_rc = citace klipu (PREPARING..dalsi PREPARING) pro LVR kitu: viz OG5_* indexy v lvfix_og.inc. */
+static volatile int __attribute__((used, section(".data"))) og2_rk = 1;   /* OG5: TESTOVACI build FX665 vychozi 1 (ABAB pres Debug menu) */
+static volatile uint32_t og2_rec = 0, og2_skipn = 0, og2_rdrun = 0, og2_cpend = 0, og2_fpend = 0, og2_slr = 0, og2_sln = 0, og2_sln0 = 0, og2_done = 0;
+static volatile uint32_t og2_tst = 0, og2_per = 0, og2_dl = 0, og2_dlgen = 0, og2_ttid = 0;
+enum { OG5_ACT = 0, OG5_STOPS, OG5_RES, OG5_SKTTL, OG5_SKWAIT, OG5_RDS, OG5_RDD, OG5_RDSUM, OG5_RDMAX, OG5_WN, OG5_WSUM, OG5_WMAX, OG5_GRD, OG5_GDL,
+       OG5_ABORT, OG5_RBSKIP, OG5_LSKIP, OG5_E11SK, OG5_TRMIN, OG5_TRN, OG5_TEAR, OG5_SRC, OG5_DL, OG5_FPEND, OG5_KDEF, OG5_HPBAD, OG5_PER, OG5_TCMAX, OG5_NW, OG5_WHY, OG5_N };   /* og2_rc[] — popis u og2_rclip (lvfix_og.inc) */
+static volatile uint32_t og2_rc[OG5_N];
+static int og2_ttl_wait(void);
+static void og2_nstop(void);
+static void og2_rddone(void);
 /* PLAY1 (FX271, research_2026_10_19_prehravac_1x1): prehravac 1x1 klipu v bezicim a1 (sada Full/Full REC/2K). pa_x5 = zdroj RD a1 je ps.show (slot = replika RAW
  * bufferu, obraz klipu na cropPos) misto ziveho RAW; vse ostatni (okno, O4, kopie, pyramida, LCD) beze zmeny. pa_en (.data) 0 = vypnuto (x5_geo 0 ⇒ chovani FX270). */
 static volatile uint32_t __attribute__((used, section(".data"))) pa_en = 1;
@@ -3021,6 +3037,7 @@ static void r4b_tick(int last_expiry, void *priv)   /* R4b1 v2: konec fiktivniho
 }
 int lvfix_ttl_wait(uint32_t ms)   /* R4b1: mlv_lite compress_task pred kompresi snimku; 0 = bez cekani / RD hotov, 1 = termin (komprese jede tak jako tak) */
 {
+    if (og2_rec) return og2_ttl_wait();   /* OG5: 5.8K s nahledem OG2 za REC (lvfix_og.inc) */
     if (!(r4b1_on || r5_keep) || !r4b_sem || !RECORDING || !r0_tstop || !(&crop_cm_norec && crop_cm_norec) || fx_pwr_ev) return 0;
     uint32_t t0 = (uint32_t)get_us_clock();
     int o = cli();
@@ -3095,6 +3112,7 @@ static void slr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
     slr_t = t0; slr_n++;
     { uint32_t cr = MEM(0x25F1Cu + 0x34u) & 0x1FFFFFFFu; slr_to[slr_ton & 15u] = (int32_t)((regs[0] & 0x1FFFFFFFu) - cr); cz8_dt[slr_ton & 15u] = cz8_tstop ? (int32_t)(t0 - cz8_tstop) : -1; slr_ton++; }   /* CZ5: kam ML prave prezbroji ch4; CZ8: slurp − posledni STOP x5 (us) */
     if (r5_rm) r5_slr = regs[0] & 0x1FFFFFFFu;   /* FX232: skutecny cil slurpu (po presmerovani mlv_lite za REC) */
+    if (og2_rec) { og2_slr = regs[0] & 0x1FFFFFFFu; og2_sln++; }   /* OG5: cil slurpu (za REC presmerovany double-buffer mlv_lite) */
     if (RECORDING) { r5t_t *e = r5_trc(); if (e && !e->sl && r0_tstop) e->sl = r5_t10(t0, r0_tstop); }   /* FX234: osa — slurp po STOP */
     if (raw2_on && x5a1_on && x5_o4(x5_wm) && !RECORDING && !r5_rm && &mlvl_fs0) {   /* CZ3: + 1799 */   /* FX187 RAW2: cil slurpu = buffer, ktery RD necte (r2_done ^ 1) */
         uint32_t fs = mlvl_fs0 & 0x1FFFFFFFu, g = &mlvl_fs0_gen ? mlvl_fs0_gen : 0u, fsz = &mlvl_fs0_sz ? mlvl_fs0_sz : 0u, d = regs[0] & 0x1FFFFFFFu, r1 = v1_rb;
@@ -3667,6 +3685,7 @@ static void sw_stop_wait(uint32_t *b)
     if (ser_on) { uint32_t c1 = (uint32_t)shamem_read(0xC0F05024u); ser_conn1_last = c1; if (c1 == 0x0Eu && !e3_route) ser_conn1_bad++; }   /* SER1: conn 1 mimo test */
     if (e2_state == 2u) e2_rollback();                                        /* PLAY2 */
     else if (e2_state == 3u && e2_rows_i < 4u) e2_rows_after[e2_rows_i++] = dv_lastrows;
+    if (og2_on && (og2_rk || og2_rec) && !fx_pwr_ev) og2_nstop();   /* OG5: perioda STOP (i mimo REC); za REC rezervace RD → komprese nebo dalsi snimek bez a1 (lvfix_og.inc) */
     /* BETA5: cekani na RAW + abort JEN ZA REC. FIRE_ALPHA: po REC lag / po reinitu 1 s cisto pak lag — cekani/abort bezelo kazdy snimek
      * i mimo REC (MOD39+ bylo kvuli nahravani); nahled RAW nepotrebuje ⇒ mimo REC STOP list jako FIRE B1527. */
     if (!RECORDING) { sw_prev_nr++; rs_was = 0; return; }
@@ -8165,6 +8184,7 @@ static void o4_cbr(void)   /* z e2_rd_done: R2 konec bloku A ⇒ casovac bloku B
 }
 static void e2_rd_done(void *ctx) { e2_rd_t = (uint32_t)get_us_clock(); e2_rd_n++; r4a_rdd++;   /* R4a citac */
     r5_rdrun = 0;   /* FX309 Ř1 */
+    if (og2_rec) og2_rddone();   /* OG5: za REC stop 08060/37270 hned, pak komprese (lvfix_og.inc) */
     if (r5_keep && RECORDING && !fx_pwr_ev) { *(volatile uint32_t *)0xC0F08060u = 0x80000000u; *(volatile uint32_t *)0xC0F37270u = 0x80000000u; r5_xoffn++; }   /* = W() z e2_rollback (hw_w, MMIO) */   /* FX240: DSUNPACK + krizovatka stop HNED po RD (driv az ve STOP) — jinak cast proudu komprese (read conn 1) odteka do nasi cesty [M FX239 R5W: TTL cteni hotovo, zapis stoji] */
     if (r5_keep && r4b_pend) { r4b_pend = 0; if (r4b_wait) { r4b_wait = 0; give_semaphore(r4b_sem); r4b_give++; r5_rdgive++; } }   /* FX232 R4b2: RD prvni ⇒ ted komprese */
     if (r5_keep && RECORDING) { r5t_t *e = r5_trc(); if (e) { e->re = r5_t10(e2_rd_t, r0_tstop); e->c4e = (uint16_t)sw_rows();
@@ -8260,6 +8280,11 @@ static void e2_hookA(void)   /* engio: pred zapisem C0F380F0=0 (latch) */
 {
     if (e2_arm != 1u || !e6_first) return;   /* PLAY6: az po prvnim previnuti */
     if (MEM(0x0002D324u + 0x18u) != 0u) return;                 /* jen LV rezim s vystupem A */
+    if (og2_rec && RECORDING && (og2_skipn || r5_ttl_on())) {   /* OG5 H_LATCH: TTL bezi (nebo STOP rozhodl bez a1) ⇒ tento snimek bez a1, zadny zapis C0F37/C0F08 (e2_arm zustava 1) */
+        og2_skipn = 0; og2_rc[OG5_LSKIP]++;
+        uint32_t g = 0; { const int o = cli(); r4b_pend = 0; if (r4b_wait) { r4b_wait = 0; g = 1u; } sei(o); }   /* rezervace bez RD ⇒ komprese hned */
+        if (g) { give_semaphore(r4b_sem); r4b_give++; }
+        return; }
     if (r5_hwp) { r5_hwp = 0; const uint32_t hw = &lossless_cbr_t ? lossless_cbr_t : 0u; if (hw && &mlvl_ttl[0] && (int32_t)(hw - mlvl_ttl[1]) > 0) r5_hwl++; else r5_hwlr++; }   /* FX321 D: HW komprese pri latchi */
     if (r5_skipn || (r5_keep && RECORDING && r5_ttl_on())) { r5_skipn = 0; r5_lskip++; { r5t_t *e = r5_trc(); if (e) e->fl |= 4u; }   /* FX241: TTL bezi ⇒ tento snimek bez a1 (e2_arm zustava 1) */
         if (r5_ltdp) { r5_ltdp = 0; r5_ltdc[2]++; r5_ltdc[13] = r0_n; r5_ltdc[14] = (uint32_t)get_us_clock() - r0_tstop;   /* FS6: TTL ani v latchi nedobehla */
@@ -8429,6 +8454,16 @@ static void e11_tick(int last_expiry, void *priv)
         if (es2_act) g1_rdnote(now, e);   /* FX317 */
         r5_slrnrd = slr_n; if (e) { e->rg = r5_t10(now, r0_tstop); const uint32_t c = sw_rows(); e->c4r = (uint16_t)c; e->hw = es2_tisr ? r5_t10(now, es2_tisr) : 0xFFFFu; }   /* FX303: kolik radku noveho snimku uz ch4 ma pri startu RD (0 = RD pred proudem) */
     }
+    if (og2_cpend) {   /* OG5: RD za REC — read conn 1 az tady (preruseni HP casovace ⇒ atomicky vuci compress_task) a jen kdyz TTL nebezi a rezervace plati */
+        og2_cpend = 0;
+        if (r5_ttl_on() || !r4b_pend) {   /* TTL uz bezi / termin uplynul ⇒ snimek bez RD (SSLT bez dat ⇒ STOP rollback + rewind, LCD drzi predchozi), zadny zapis C0F37/C0F08 */
+            og2_rc[OG5_E11SK]++;
+            r4b_pend = 0; if (r4b_wait) { r4b_wait = 0; give_semaphore(r4b_sem); r4b_give++; }
+            return;
+        }
+        ConnectReadEDmac(E18_CH, 1u);
+        og2_sln0 = og2_sln; og2_rdrun = 1u; og2_rc[OG5_RDS]++;   /* do e2_rd_done / abortu */
+    }
     e11_go(now, run13);
 }
 static void r5h_note(void)   /* FX322: z r4b_tick pri 1. odkladu terminu (RD jeste bezi) */
@@ -8577,6 +8612,7 @@ static void e2_hook_in(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* engio:
         else hr_skip++;
     }
     if (src && og2_on && hg == &hg_nat) {   /* OG2: zivy RAW open gate / anam. fullres; geometrie Shreku/developu/LCD nativni (H + 62 r.) */
+        if (og2_rec && RECORDING && og2_done) { src = 0x40000000u | og2_done; og2_rc[OG5_SRC]++; }   /* OG5: za REC dopsany buffer double-bufferu mlv_lite (cil slurpu pred timto STOP; TTL komprimuje tentyz) — ne raw_info.buffer */
         const uint32_t p = og2_pitch, rows = inf.yb + 1u, ctr = (og2_k == 1u && og2_pv == 2u) ? 1u : 0u;   /* OG3: pozadavek zachyceny pri startu sezeni */
         /* Full: radek j vstupu IN-A = RAW og2_r0 + 3j (+ og2_c0 B jen OG); Centre (jen OG): stred 1:1 plochy — RAW sl. 1920..3999 (3360 B), r. 1323..2672 (CFA2)
          * (nativ aktivni stred 1111,5 / 672,5 ↔ RAW 3035,5 / 1994,5; sude ⇒ parita CFA), krok 1 */
@@ -8622,7 +8658,9 @@ static void e2_hook_in(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* engio:
         e7_regs(e7_st, d4_n);
         return;
     }
+    og2_cpend = 0u;   /* OG5: priznak jen pro retez e11 tohoto snimku */
     if (r5_keep && RECORDING && !a0_fb && E21_DS) r5_cpend = 1u;   /* FX234: za REC pripojit conn 1 az pri startu RD, jen kdyz TTL nebezi (e11_tick) */
+    else if (og2_rec && RECORDING) og2_cpend = 1u;   /* OG5: tataz zasada pro OG2 za REC (e11_tick) */
     else ConnectReadEDmac(E18_CH, a0_fb ? 0u : (E21_DS ? 1u : 0u));   /* A0 B: read conn 0 (C0F05020 = idx 0xE [E]) */
     if (a0_fb && a0_rbn == 1u) { a0_rb[3] = MEM(0xC0F05020u); a0_rb[4] = MEM(0xC0F05024u); a0_rbn = 2u; }   /* PLAY21: Canon RAW processing C0F05024=0xD ⇒ conn 1 */   /* PLAY20: baze ConnectRead = C0F05020 (ROM lit. ffa03098) ⇒ Canon C0F05020=0xC = CONN 0 ← ch 0x28; conn 8 = zivy retezec (PLAY18) */ //   /* PLAY18: RD = ch 0x28 jako Canon (ff512f78 arg, LVM00 C0F05020=0xC) */ //   /* PLAY17: ffa02f28 = MEM(C0F05000+4*conn)=idx kanalu; Canon C0F05020=0xC = conn 8 ← ch 0x28 ⇒ UNPACK24 z pameti = CONN 8 */
     if (o4_barm == 1u) o4_ib = inf;   /* FX185 R2: blok B = tentyz plochy deskriptor */
@@ -8688,6 +8726,13 @@ static void e2_rollback(void)   /* STOP list kazdeho snimku testu */
     if (hl_barm) { o4l_unf++; if ((MEM(E18_BASE + 8u) & 0x1FFFFFFFu) == o4l_end) o4l_unfend++; hl_barm = 0u; }   /* HL1: lean RD Half do STOP nedojel */
     if (o4_barm) { if (x5_o4(x5_wm)) o4_evcap(); if (o4l_cur) { o4l_unf++; if ((MEM(E18_BASE + 8u) & 0x1FFFFFFFu) == o4l_end) o4l_unfend++; } else o4_unf++; o4_barm = 0u; }   /* FX230: lean nedojel ⇒ vlastni citac (ne R1 vadne) */   /* FX190: zaznam */   /* FX185: RD O4 do STOP nedojel (R1 nebo blok B) */
     if (MEM(E18_BASE) & 1u) { AbortEDmac(E18_CH); e2_rdab++; }   /* ch 0x08 base C0F04800; FX166: citac */
+    og2_rdrun = 0u;   /* OG5: RD tohoto snimku dobehl / zrusen */
+    if (og2_rec && RECORDING && r5_ttl_on() && e3_left <= 1u) {   /* OG5 H_LATCH: konec sezeni, ale TTL bezi ⇒ e2_finish (zapisy C0F37/C0F08) az ve STOP po TTL (og2_nstop) */
+        if (TB_ON()) { W(0xC0F3801Cu, 0x21u); W(0xC0F38088u, tbr_88()); W(0xC0F38080u, tbr_80()); W(0xC0F38090u, tbr_90()); W(0xC0F38094u, tbr_94()); }   /* C0F38 smi */
+        W(0xC0F38808u, 0); W(0xC0F38804u, 0x80000000u); W(0xC0F38860u, 0);
+        e2_rb_t = (uint32_t)get_us_clock(); e2_arm = 0; e2_state = 0; og2_fpend = 1u; og2_rc[OG5_FPEND]++;
+        return;
+    }
     if (TB_ON() && e3_left <= 1u) { W(0xC0F3801Cu, 0x21u); W(0xC0F38088u, tbr_88()); W(0xC0F38080u, tbr_80()); W(0xC0F38090u, tbr_90()); W(0xC0F38094u, tbr_94()); }   /* SER17; PL87 nativ = ulozene */
     if (TA_ON()) {   /* SER15 T-A: ctecku stop; na poslednim snimku RCon8 zpet na RD 0x0B (jinak DEFM bez tabulky ⇒ zamrznuti jako PLAY19) */
         W(0xC0F085D0u, 0x80000000u); W(0xC0F08D3Cu, 0u);
@@ -8699,6 +8744,7 @@ static void e2_rollback(void)   /* STOP list kazdeho snimku testu */
     if (a0_fb == 5u || a0_fb == 7u) { W(0xC0F08BC0u, 0u); W(0xC0F08BB8u, 0u); if (a0_70sv == 1u) W(0xC0F37070u, a0_37070); a0_b5n++;
         if (a0_fb == 7u) { W(0xC0F08074u, 0u); W(0xC0F05020u, 0u); a0_b7n++; } }   /* B7: + UNPACK24 necinny a conn 0 odpojeny jako A (dalsi snimek e2_hookA + ConnectRead znovu) */   /* A0 B5: stop seznam UNPACK24 (ROM FFA203A4) pred 08070 stop; e2_hookA ho dalsi snimek znovu nastavi */
     if (r5_keep && RECORDING && r5_ttl_on()) r5_rbskip++;   /* FX241: TTL bezi ⇒ C0F37/C0F08 nechat (08060/37270 zastavene uz po RD — FX240) */
+    else if (og2_rec && RECORDING && r5_ttl_on()) og2_rc[OG5_RBSKIP]++;   /* OG5: tataz straz (08060/37270 zastavene po RD v og2_rddone) */
     else { W(0xC0F08060u, 0x80000000u); W(0xC0F37270u, 0x80000000u); W(0xC0F08070u, 0x80000000u); }
     W(0xC0F38808u, 0); W(0xC0F38804u, 0x80000000u); W(0xC0F38860u, 0);
     e2_rb_t = (uint32_t)get_us_clock();
@@ -9453,7 +9499,8 @@ static void ph0_tick(uint32_t now)
  * lvfix po celou dobu nic nezapisuje (fio_ok). Za REC pasivne STOP x5 (ch4) + slurp (sw_stop_wait / slr_hook), T_c z mlv_lite; 1 radek do BOOTFIX ~3 s po klipu. */
 static volatile uint32_t r0_tprep = 0, r0_wait = 0, r0_was = 0, r0_npre = 0, r0_nto = 0, r0_tstopped = 0, r0_logp = 0, r0_trec = 0, r0_nhto = 0, r0_mode = 0;
 static volatile uint32_t r0_nok = 0, r0_nno = 0, r0_nlog = 0, r0_tcm = 0;
-int lvfix_a1_active(void) { return x5a1_on ? 1 : 0; }   /* mlv_lite: mereni pomeru v menu ne soubezne s RD a1 (read conn 1 = lossless TTL) */
+int lvfix_og2_inrec(void) { return og2_rk ? 1 : 0; }   /* OG5: crop_rec (napoveda Crop mood 5.8K) — nahled OG2 i za REC (5 / 6 fps) */
+int lvfix_a1_active(void) { return (x5a1_on || og2_on) ? 1 : 0; }   /* mlv_lite: mereni pomeru v menu ne soubezne s RD a1 (read conn 1 = lossless TTL); OG5 (A4.4): i nahled OG2 */
 /* BLK1 (24.10., TODO prod #11): FIRE 1x3 ceka na dopsani RAW jen za REC (BETA5, sw_stop_wait) ⇒ mimo REC je RAW buffer posunuty o zbytek predchoziho
  * snimku (MASTER_RAW §2, R13) ⇒ OB neplatny pro autodetekci cerne; mlv_lite ji meri pri startu REC jeste pred RECORDING ⇒ do RAWI pevnou cernou. */
 int lvfix_raw_partial(void) { return lvfix_on ? 1 : 0; }
@@ -11459,8 +11506,10 @@ static const struct lvfix_dbg_item dbg_items[] = {
       &fit169, 1, 0, dch_fit, DBG_GRP_SET, 0, 0, 0 },
     { "1x3 16:9 record lines",    "In the 1x3 16:9 preview (Wide + lines): two vertical lines where the recorded frame ends.", 0,
       &rl_on, 1, 0, 0, DBG_GRP_SET, 0, 0, 0 },
-    { "Open gate preview (test)", "OG2: preview of Crop mood 5.8K / 5.7K 1.53 from RAM (native 1080p path), outside REC only. Auto = Crop mood Preview.", "Full = whole frame 1/3, Centre = 5.8K centre 1:1, OFF = Canon preview (test). During REC: Canon preview. Not saved.",
+    { "Open gate preview (test)", "OG2: RAM preview of Crop mood 5.8K / 5.7K 1.53 (native path).", "Auto = Crop mood. Full 1/3, Centre 1:1, OFF = Canon. Not saved.",
       (int *)&og2_en, 3, 0, og2_choices, DBG_GRP_TEST, 0, 0, 0 },
+    { "OG2 in REC",               "OG5: 5.8K RAM preview also while recording (5 / 6 fps).", "OFF = preview stops at REC start (Canon preview). Not saved.",
+      (int *)&og2_rk, 1, 0, 0, DBG_GRP_TEST, 0, 0, 0 },   /* OG5: ABAB po klipech (plati od dalsiho PREPARING) */
     { "Console log to card",      "Saves the ML console text to ML/LOGS/CONSOLE.TXT when it pops up, and once 20 s after power on (max 4x).", "Never writes after the power switch or during REC (waits until REC ends). OFF = nothing written.",
       &con_on, 1, 0, 0, DBG_GRP_SET, 0, 0, 0 },
 };
@@ -11492,7 +11541,7 @@ static void sslt_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr
 static void engio_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return;
     if (kd1_act && RECORDING && regs[0] != 0xC0F42000u && regs[0] != 0xC0F380F0u && regs[0] != 0xC0F383D4u && regs[0] != 0xC0F383DCu) { r5_eng++; kd1_c[1]++; return; }   /* K-D1 predfiltr */
     if (RECORDING) {
-        if (!r5_keep) { if (in_win) eng_rwin++; return; }   /* FX250: PL64 zase hned na zacatku (X5T16/X5T12 jen x5 mimo REC); citac EDO v okne za REC */
+        if (!r5_keep && !og2_rec) { if (in_win) eng_rwin++; return; }   /* FX250: PL64 zase hned na zacatku (X5T16/X5T12 jen x5 mimo REC); citac EDO v okne za REC; OG5: a1 OG2 za REC */
     }
     if (x5d_trk) x5d_poll();   /* X5T16 */
     uint32_t xa;
@@ -11500,7 +11549,7 @@ static void engio_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pw
         && crop_preset_index == 3 && (uint32_t)crop_x5_w == xa) {   /* X5T12 R2: predpocitany rezim (m0_tick) + levna ziva kontrola (prepnuti presetu), ne x5_act() ~470×/snimek */   /* X5T8b: okno leve/prave dlazdice (crop_rec pise levou); X5T9: x5_wt */
         uint32_t x1 = ((xa == 3270u) ? x5_win_tile() : x5_wt) ? 349u : 29u, x2 = x1 + 507u;
         regs[1] = (regs[0] == 0xC0F383D4u) ? (0x822A8000u | x1) : (0x85428000u | x2); x5_wsub++; }
-    if (RECORDING) { if (r5_keep) { r5_eng++; hk_calls[1]++; if (kd1_act) kd1_c[2]++;
+    if (RECORDING) { if (r5_keep || og2_rec) { r5_eng++; hk_calls[1]++; if (kd1_act) kd1_c[2]++;
             engio_hook_b(regs, stack, pc); }
         return; }   /* PL64: za REC hned (jako FIRE_BETA: engio za REC nic) — Canon okno +130 us od 28.09.; FX233: s R5 a1 hak i za REC (bez m15; v x5 lvfix_on 0 ⇒ engio_fast ne) */
     { void (*const t)(const uint32_t *) = dh_engio; if (t) t(regs); }   /* UK1: diag tap (lvtest Canon path log); bez kitu 0 */
