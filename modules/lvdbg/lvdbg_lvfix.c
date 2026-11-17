@@ -465,8 +465,8 @@ static void rl_write(uint32_t t0)
         {   /* OG5: nahled OG2 za REC (citace klipu lvfix og2_rc, PREPARING .. dalsi PREPARING; popis indexu u og2_rclip v lvfix_og.inc) */
             const volatile uint32_t *c = og2_rc;
             const uint32_t rdd = c[OG5_RDD], wn = c[OG5_WN];
-            n = snprintf(b, sizeof(b), "OG5 klip: paka og2_rk %d | rezim %x (1 = nahled za REC, +pv<<4; 0x400 paka 0, 0x100 OG2 nebezel, 0x200+ duvod 2 ne 5.8K 4 ne ON 8 perioda) | perioda %d us, termin %d us, T_c max %d us | STOPu za REC %d, rezervaci %d",
-                         (int)og2_rk, (unsigned)c[OG5_ACT], (int)c[OG5_PER], (int)c[OG5_DL], (int)c[OG5_TCMAX], (int)c[OG5_STOPS], (int)c[OG5_RES]);   /* 7 konverzi = 7 argumentu */
+            n = snprintf(b, sizeof(b), "OG5 klip: rezim %x (1 = nahled za REC, +pv<<4; 0x100 OG2 nebezel, 0x200+ duvod 2 ne 5.8K 4 ne ON 8 perioda) | perioda %d us, termin %d us, T_c max %d us | STOPu za REC %d, rezervaci %d",
+                         (unsigned)c[OG5_ACT], (int)c[OG5_PER], (int)c[OG5_DL], (int)c[OG5_TCMAX], (int)c[OG5_STOPS], (int)c[OG5_RES]);   /* 6 konverzi = 6 argumentu */
             if (n > (int)sizeof(b) - 200) n = (int)sizeof(b) - 200;
             n += snprintf(b + n, sizeof(b) - n, " | RD start %d konec %d prum %d max %d us, z double-bufferu %d, roztrzenych %d | bez a1: TTL pri STOP %d, komprese cekala %d, latch %d, e11 %d",
                           (int)c[OG5_RDS], (int)rdd, rdd ? (int)(c[OG5_RDSUM] / rdd) : -1, (int)c[OG5_RDMAX], (int)c[OG5_SRC], (int)c[OG5_TEAR], (int)c[OG5_SKTTL], (int)c[OG5_SKWAIT], (int)c[OG5_LSKIP], (int)c[OG5_E11SK]);   /* 10 = 10 */
@@ -1224,7 +1224,7 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
                   &crop_mood_og ? crop_mood_og(0) : -1, &crop_mood_og ? crop_mood_og(5) : -1, &crop_mood_og ? crop_mood_og(2) : -1, &crop_mood_og ? crop_mood_og(3) : -1,
                   &crop_mood_og ? crop_mood_og(4) : -1, (int)og2_req(), (int)og2_en);
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | OG5 OG2 za REC og2_rk %d, CM_OG_RAMPRV %d", (int)og2_rk, &crop_mood_og ? crop_mood_og(6) : -1);
+    r += snprintf(b + r, n - r, " | OG5 OG2 za REC (konstanta od FX668), CM_OG_RAMPRV %d", &crop_mood_og ? crop_mood_og(6) : -1);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX353 SD overclock %d (1 160 / 2 192 / 3 240 MHz zapis, cteni 96 MHz)", &sd_overclock ? sd_overclock : -1);
     if (r > n - 1) r = n - 1;

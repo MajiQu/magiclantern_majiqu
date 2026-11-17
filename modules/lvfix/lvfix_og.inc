@@ -16,7 +16,7 @@ static char og2_b[512];
 static void og2_put(const char *b)   /* 1 radek do BOOTFIX (fio_ok); ne za REC, ne po vypinaci */
 {
     if (og2_nlog >= OG2_NLOG || RECORDING || fx_pwr_ev || !fio_ok()) return;
-    if (og2_rec || (og2_rk && og2_prep)) return;   /* OG5: klip s nahledem za REC (PREPARING..STOPPED) — mlv_lite zaklada / dopisuje soubory, citace nese LVR kitu */
+    if (og2_rec || og2_prep) return;   /* OG5: klip s nahledem za REC (PREPARING..STOPPED) — mlv_lite zaklada / dopisuje soubory, citace nese LVR kitu */
     FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
     og2_nlog++; FIO_WriteFile(f, (void *)b, strlen(b)); FIO_CloseFile(f);
 }
@@ -164,7 +164,7 @@ static void og2_tick(uint32_t now)   /* rl_task (m0_tick) 10×/s */
         }
     }
 }
-/* ═══ OG5 (17.11.2026) — OG2 ZA REC, protokol RD → TTL na read conn 1 (prehled u og2_rk v lvfix.c) ═══
+/* ═══ OG5 (17.11.2026) — OG2 ZA REC, protokol RD → TTL na read conn 1 (prehled u og2_rec v lvfix.c) ═══
  * Rozpocet [M FX662: T_c 5.8K 14 b 114,3–115,6 ms (tc0 → konec SW), TTL start ~2 ms po STOP, nikdy pres dalsi STOP; M BOOTFIX OG2 Full RD 29,5–30,5 ms (max 45,6),
  * Centre 6,9–8,1]: TTL start = konec RD (~STOP + 33 Full / + 11 Centre) ⇒ konec ~STOP + 150 / + 128; perioda 166,8 (6 fps) / 200,2 (5 fps). Termin startu TTL
  * og2_dl = perioda − max(OG5_TC, T_c klipu) − OG5_REZ (6 fps 47,8 ms, 5 fps 81,2 ms) ⇒ i pri zruseni RD v terminu TTL skonci ~3 ms pred dalsim STOP.
@@ -174,7 +174,7 @@ static void og2_tick(uint32_t now)   /* rl_task (m0_tick) 10×/s */
 #define OG5_TC    116000u   /* us: T_c 5.8K [M FX662 max 115 600] */
 #define OG5_REZ     3000u   /* us: konec TTL pred dalsim STOP (probuzeni compress_task + abort RD + kriterium STOP − 0,8 ms) */
 #define OG5_DLMIN  12000u   /* us: termin nikdy pred koncem RD Centre (~STOP + 11 ms) */
-/* og2_rc (klip = PREPARING .. dalsi PREPARING, LVR kitu): [ACT] 1 = klip s nahledem za REC | pozadavek pv << 4, 0x400 paka og2_rk 0, 0x100 OG2 pri PREPARING nebezel, 0x200 + duvod (2 ne 5.8K,
+/* og2_rc (klip = PREPARING .. dalsi PREPARING, LVR kitu): [ACT] 1 = klip s nahledem za REC | pozadavek pv << 4, 0x100 OG2 pri PREPARING nebezel, 0x200 + duvod (2 ne 5.8K,
  * 4 ne ON, 8 perioda mimo 160..260 ms); [STOPS] STOPu za REC; [RES] rezervaci RD → komprese; [SKTTL] / [SKWAIT] dalsi snimek bez a1: TTL pri STOP bezela / komprese cekala;
  * [RDS] / [RDD] RD start / konec za REC, [RDSUM] / [RDMAX] doba RD us; [WN] / [WSUM] / [WMAX] cekani komprese us, [NW] bez cekani; [GRD] / [GDL] kompresi pustil konec RD /
  * termin; [ABORT] RD zrusen po terminu (pred TTL); [RBSKIP] rollback bez C0F37/C0F08 (TTL bezela); [LSKIP] latch bez a1; [E11SK] RD vynechan v e11 (TTL / termin);
@@ -263,7 +263,7 @@ static int og2_ttl_wait(void)   /* lvfix_ttl_wait (compress_task pred lossless):
     return r ? 1 : 0;
 }
 /* MLV_REC_EVENT_PREPARING (z r0_rec_cbr, uloha raw_rec_task): nahled dolu PRED raw_update_params / startem komprese (RD a TTL sdileji read conn 1);
- * OG5: s og2_rk v 5.8K 5 / 6 fps sezeni bezi dal (og2_rec) — RD a komprese pak seriove (og2_nstop / og2_ttl_wait) */
+ * OG5: v 5.8K 5 / 6 fps sezeni bezi dal (og2_rec) — RD a komprese pak seriove (og2_nstop / og2_ttl_wait) */
 static void og2_rec_prep(uint32_t ev)
 {
     if (ev & (1u << 3)) {   /* STOPPED */
@@ -272,16 +272,16 @@ static void og2_rec_prep(uint32_t ev)
         return; }
     if (!(ev & (1u << 7))) return;
     og2_prep = 1;
-    og2_rclip(); if (!og2_rk) og2_rc[OG5_ACT] = 0x400u;   /* citace klipu vzdy (jen RAM, ABAB ramena og2_rk 0 bez starych cisel); 0x400 = paka 0 */
+    og2_rclip();   /* citace klipu (jen RAM) */
     if (!og2_on) { og2_rc[OG5_ACT] |= 0x100u; return; }
     {   const uint32_t p = og2_per;
-        if (og2_rk && og2_k == 1u && og2_st == OG2_ON && p >= OG5_PMIN && p <= OG5_PMAX && r4b_sem) {   /* OG5: sezeni drzet pres REC */
+        if (og2_k == 1u && og2_st == OG2_ON && p >= OG5_PMIN && p <= OG5_PMAX && r4b_sem) {   /* OG5: sezeni drzet pres REC */
             const int o = cli(); r4b_pend = 0; r4b_wait = 0; og2_skipn = 0; og2_cpend = 0; og2_fpend = 0; og2_done = 0; og2_slr = 0; og2_rdrun = 0; sei(o);
             og2_rc[OG5_ACT] = 1u | ((og2_pv & 0xFu) << 4); og2_rc[OG5_PER] = p;
             og2_rec = 1u;
             return;
         }
-        if (og2_rk) og2_rc[OG5_ACT] = 0x200u | (og2_k != 1u ? 2u : 0u) | (og2_st != OG2_ON ? 4u : 0u) | ((p < OG5_PMIN || p > OG5_PMAX) ? 8u : 0u);
+        og2_rc[OG5_ACT] = 0x200u | (og2_k != 1u ? 2u : 0u) | (og2_st != OG2_ON ? 4u : 0u) | ((p < OG5_PMIN || p > OG5_PMAX) ? 8u : 0u);
     }
     og2_why |= 8192u; og2_tsr = (uint32_t)get_ms_clock(); if (e3_left > 1u) e3_left = 1u; og2_st = OG2_STOP;
     const uint32_t t0 = (uint32_t)get_ms_clock();

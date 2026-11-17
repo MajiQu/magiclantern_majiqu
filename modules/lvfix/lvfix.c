@@ -202,13 +202,13 @@ static inline uint32_t og2_req(void) { return og2_en == 3 ? 0u : og2_en ? (uint3
 static void og2_tick(uint32_t now);
 static void og2_rec_prep(uint32_t ev);
 /* OG5 (17.11.2026, memory research_2026_11_17_og_rec_play/A_REC_SYNTEZA.md §B2.2–B2.3): nahled OG2 i ZA REC — jen 5.8K open gate (og2_k 1), perioda >= OG5_PMIN (5 / 6 fps).
- * Paka og2_rk (.data, runtime; Debug → „OG2 in REC“): 0 = PREPARING sezeni zastavi (chovani FX663), 1 = sezeni bezi pres REC (og2_rec = klip v tomto rezimu).
+ * Sezeni bezi pres REC (og2_rec = klip v tomto rezimu). Uklid FX668 (pravidlo 11): paka og2_rk (FX665 Debug „OG2 in REC“) ⇒ konstanta ON — user FX667 [M]: 5 i 6 fps
+ * i za REC „moc pekne“, LVR 5 fps STOPu 131 / rezervaci 131 / RD konec 130 / komprese 128, chyb 0; vetev 0 (zastavit v PREPARING i v 5.8K 5 / 6 fps) pryc.
  * RD a komprese TTL sdileji read conn 1 ⇒ SERIOVE (vzor R5 x5): nativni STOP list (og2_nstop) = rezervace r4b_pend + termin og2_dl (HP casovac og2_dltick),
  * komprese (lvfix_ttl_wait → og2_ttl_wait) ceka na konec RD nejdele do STOP + og2_dl = perioda − T_c − rezerva ⇒ TTL skonci pred dalsim STOP; RD az v e11 a jen kdyz
  * TTL nebezi (og2_cpend); e2_rd_done hned stop 08060/37270 (R5 FX240); RD zdroj = cil posledniho slurpu ML pred STOP (og2_done = dopsany buffer double-bufferu
  * mlv_lite, tentyz komprimuje TTL). H_LATCH [M FX234–241 7/7: zapis C0F37/C0F08 za behu TTL ⇒ komprese visi]: bezi-li TTL, latch / rollback / konec sezeni nic do C0F37/C0F08.
  * og2_rc = citace klipu (PREPARING..dalsi PREPARING) pro LVR kitu: viz OG5_* indexy v lvfix_og.inc. */
-static volatile int __attribute__((used, section(".data"))) og2_rk = 1;   /* OG5: TESTOVACI build FX665 vychozi 1 (ABAB pres Debug menu) */
 static volatile uint32_t og2_rec = 0, og2_skipn = 0, og2_rdrun = 0, og2_cpend = 0, og2_fpend = 0, og2_slr = 0, og2_sln = 0, og2_sln0 = 0, og2_done = 0;
 static volatile uint32_t og2_tst = 0, og2_per = 0, og2_dl = 0, og2_dlgen = 0, og2_ttid = 0;
 enum { OG5_ACT = 0, OG5_STOPS, OG5_RES, OG5_SKTTL, OG5_SKWAIT, OG5_RDS, OG5_RDD, OG5_RDSUM, OG5_RDMAX, OG5_WN, OG5_WSUM, OG5_WMAX, OG5_GRD, OG5_GDL,
@@ -3686,7 +3686,7 @@ static void sw_stop_wait(uint32_t *b)
     if (ser_on) { uint32_t c1 = (uint32_t)shamem_read(0xC0F05024u); ser_conn1_last = c1; if (c1 == 0x0Eu && !e3_route) ser_conn1_bad++; }   /* SER1: conn 1 mimo test */
     if (e2_state == 2u) e2_rollback();                                        /* PLAY2 */
     else if (e2_state == 3u && e2_rows_i < 4u) e2_rows_after[e2_rows_i++] = dv_lastrows;
-    if (og2_on && (og2_rk || og2_rec) && !fx_pwr_ev) og2_nstop();   /* OG5: perioda STOP (i mimo REC); za REC rezervace RD → komprese nebo dalsi snimek bez a1 (lvfix_og.inc) */
+    if (og2_on && !fx_pwr_ev) og2_nstop();   /* OG5: perioda STOP (i mimo REC); za REC rezervace RD → komprese nebo dalsi snimek bez a1 (lvfix_og.inc) */
     /* BETA5: cekani na RAW + abort JEN ZA REC. FIRE_ALPHA: po REC lag / po reinitu 1 s cisto pak lag — cekani/abort bezelo kazdy snimek
      * i mimo REC (MOD39+ bylo kvuli nahravani); nahled RAW nepotrebuje ⇒ mimo REC STOP list jako FIRE B1527. */
     if (!RECORDING) { sw_prev_nr++; rs_was = 0; return; }
@@ -9500,7 +9500,6 @@ static void ph0_tick(uint32_t now)
  * lvfix po celou dobu nic nezapisuje (fio_ok). Za REC pasivne STOP x5 (ch4) + slurp (sw_stop_wait / slr_hook), T_c z mlv_lite; 1 radek do BOOTFIX ~3 s po klipu. */
 static volatile uint32_t r0_tprep = 0, r0_wait = 0, r0_was = 0, r0_npre = 0, r0_nto = 0, r0_tstopped = 0, r0_logp = 0, r0_trec = 0, r0_nhto = 0, r0_mode = 0;
 static volatile uint32_t r0_nok = 0, r0_nno = 0, r0_nlog = 0, r0_tcm = 0;
-int lvfix_og2_inrec(void) { return og2_rk ? 1 : 0; }   /* OG5: crop_rec (napoveda Crop mood 5.8K) — nahled OG2 i za REC (5 / 6 fps) */
 int lvfix_a1_active(void) { return (x5a1_on || og2_on) ? 1 : 0; }   /* mlv_lite: mereni pomeru v menu ne soubezne s RD a1 (read conn 1 = lossless TTL); OG5 (A4.4): i nahled OG2 */
 /* BLK1 (24.10., TODO prod #11): FIRE 1x3 ceka na dopsani RAW jen za REC (BETA5, sw_stop_wait) ⇒ mimo REC je RAW buffer posunuty o zbytek predchoziho
  * snimku (MASTER_RAW §2, R13) ⇒ OB neplatny pro autodetekci cerne; mlv_lite ji meri pri startu REC jeste pred RECORDING ⇒ do RAWI pevnou cernou. */
@@ -11508,8 +11507,6 @@ static const struct lvfix_dbg_item dbg_items[] = {
       &rl_on, 1, 0, 0, DBG_GRP_SET, 0, 0, 0 },
     { "Open gate preview (test)", "OG2: RAM preview of Crop mood 5.8K / 5.7K 1.53 (native path).", "Auto = Crop mood. Full 1/3, Centre 1:1, OFF = Canon. Not saved.",
       (int *)&og2_en, 3, 0, og2_choices, DBG_GRP_TEST, 0, 0, 0 },
-    { "OG2 in REC",               "OG5: 5.8K RAM preview also while recording (5 / 6 fps).", "OFF = preview stops at REC start (Canon preview). Not saved.",
-      (int *)&og2_rk, 1, 0, 0, DBG_GRP_TEST, 0, 0, 0 },   /* OG5: ABAB po klipech (plati od dalsiho PREPARING) */
     { "Console log to card",      "Saves the ML console text to ML/LOGS/CONSOLE.TXT when it pops up, and once 20 s after power on (max 4x).", "Never writes after the power switch or during REC (waits until REC ends). OFF = nothing written.",
       &con_on, 1, 0, 0, DBG_GRP_SET, 0, 0, 0 },
 };
