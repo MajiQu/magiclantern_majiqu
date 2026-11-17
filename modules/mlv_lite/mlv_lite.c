@@ -470,6 +470,13 @@ int mlvl_rec_state(void)
 /* lvfix OG1 (29.10., dev/og2 — memory research_2026_10_29_open_gate/SYNTEZA.md §4 + OG2_PLAN_NAHLED_ZA_REC.md): [0] pokusu, [1] z toho RAW buffer ziskan,
  * [2] raw_info.buffer po pokusu, [3] RAW pozadavek B (w·h·14/8 ze stinu 6800/6804), [4] SRM bufferu mlv_lite pred, [5] po, [6] ms posledniho pokusu (kumulativni od zapnuti) */
 volatile uint32_t mlvl_og1[7] = { 0 };
+/* SRM2 (17.11., [K src/exmem.c srm_alloc_internal + M SRM1 FX655]): jadro si od Canonu vezme vsechny bloky SRM a 1. UVOLNI; znovu ho pouzije (use-after-free)
+ * JEN kdyz je prave alokovana cela shoot pamet (shoot_full_suite), jinak ho zahodi. V 5.8K / 5.7K 1.53 si RAW buffer (raw.c fio_malloc = 1 blok SRM) SRM
+ * alokuje sam — pri startu LV nebo po uvolneni pameti mlv_lite po REC (shoot nikdo nedrzi) ⇒ zbudou 2 bloky: RAW 1 + mlv_lite 1 ⇒ 4 sloty ⇒ REC 5.8K 10–13 sn.
+ * [M 7 klipu 17.11.]. Kdyz SRM alokuje mlv_lite s celou shoot pameti (OG1 3 -> 2), ma mlv_lite 2 ⇒ 5 slotu ⇒ 153 / 154 sn. [M 04.11. / fx646].
+ * Oprava: tyz postup jako OG1 (uvolnit SRM mlv_lite, RAW release + request, SRM znovu) i kdyz RAW buffer UZ je, ale mlv_lite drzi < 2 bloky a drzi celou shoot
+ * pamet; 1× za alokaci mlv_lite (mlvl_mem[0]), strop 8 za zapnuti. [0] pokusu, [1] bloku SRM mlv_lite po poslednim. */
+volatile uint32_t mlvl_og1b[2] = { 0 };
 /* lvfix BLK1 (24.10.): cerna klipu ve 14 b — [0] zmerena raw.c pri startu REC, [1] zapsana do RAWI, [2] nahrazeno pevnou (kumulativni od zapnuti) */
 volatile uint32_t mlvl_blk[3] = { 0 };
 /* lvfix BIT1 (FX348, pravidlo 13 — efektivni bitova hloubka klipu nebyla v logu): pri startu REC [0] kontejner BPP, [1] efektivni BPP_D (digitalni zisk),
@@ -2337,14 +2344,19 @@ void og1_tick(void)   /* z raw_rec_polling_cbr (ShootTask) po realokaci, jen RAW
     if ((&lvfix_pwr_ev && lvfix_pwr_ev) || ml_shutdown_requested) return;   /* OG1b: po vypinaci nic */
     static uint32_t t0 = 0, key = 0;
     const uint32_t now = get_ms_clock(), need = og1_need();
-    const int ok = need && lv && !LV_PAUSED && lv_dispsize == 1 && RAW_IS_IDLE && gui_state == GUISTATE_IDLE && !gui_menu_shown()
-                   && srm_mem_suite && !raw_info.buffer && mlvl_og1[0] < 3;
+    const int idle = need && lv && !LV_PAUSED && lv_dispsize == 1 && RAW_IS_IDLE && gui_state == GUISTATE_IDLE && !gui_menu_shown() && srm_mem_suite;
+    static uint32_t og1b_gen = 0xFFFFFFFFu;   /* SRM2: alokace mlv_lite (mlvl_mem[0]), pro kterou uz pokus probehl */
+    const int a = idle && !raw_info.buffer && mlvl_og1[0] < 3;   /* OG1: RAW buffer chybi (SRM drzi mlv_lite) */
+    const int b = !a && idle && raw_info.buffer && shoot_mem_suite && srm_mem_suite->num_chunks < 2 && og1b_gen != mlvl_mem[0] && mlvl_og1b[0] < 8u;   /* SRM2 */
+    const int ok = a || b;
     if (!ok) { t0 = 0; return; }
     const uint32_t k = shamem_read(0xC0F06804);
     if (!t0 || k != key) { t0 = now | 1; key = k; return; }
     if ((int32_t)(now - t0) < 1000) return;   /* stav 1 s ustaleny (casova razitka se znamenkem) */
     t0 = 0;
-    mlvl_og1[0]++; mlvl_og1[3] = need; mlvl_og1[6] = now;
+    if (b) { og1b_gen = mlvl_mem[0]; mlvl_og1b[0]++; }   /* SRM2: nespotrebuje 3 pokusy OG1 */
+    else mlvl_og1[0]++;
+    mlvl_og1[3] = need; mlvl_og1[6] = now;
     mlvl_og1[4] = srm_mem_suite ? (uint32_t)srm_mem_suite->num_chunks : 0;
     gui_uilock(UILOCK_EVERYTHING);
     take_semaphore(settings_sem, 0);
@@ -2357,6 +2369,7 @@ void og1_tick(void)   /* z raw_rec_polling_cbr (ShootTask) po realokaci, jen RAW
     srm_mem_suite = use_srm_memory ? srm_malloc_suite(0) : 0;
     mlvl_og1[5] = srm_mem_suite ? (uint32_t)srm_mem_suite->num_chunks : 0;
     srm1_rec(2);   /* SRM1 */
+    if (b) mlvl_og1b[1] = mlvl_og1[5];   /* SRM2 */
     mlvl_mem[10] = (shoot_mem_suite ? 1u : 0u) | (srm_mem_suite ? 2u : 0u);
     give_semaphore(settings_sem);
     gui_uilock(UILOCK_NONE);
