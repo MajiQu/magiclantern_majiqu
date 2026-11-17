@@ -5752,10 +5752,28 @@ if (CROP_PRESET_MENU == CROP_PRESET_1x3 || CROP_PRESET_MENU == CROP_PRESET_anamo
     return CBR_RET_CONTINUE;
 }
 
+/* FX677 (user FX676: v info liste ML stary nazev presetu „anamorphic fullres“ apod.): s Crop mood nazev REZIMU jako v menu (≤ 15 znaku, anglicky) */
+static void cm_info_name(char * b, int n)
+{
+    const int k = cm_ogc();
+    if (k) { snprintf(b, n, "%s", cm_ogt[k].name); return; }   /* 5.8K 3:2 / 5.7K 1.53 */
+    if (cm_mode == 3) { snprintf(b, n, "%s", CM_P11.name); return; }   /* 1x1: 3.3K 16:9 … UHD 2.50 */
+    if (cm_mode == 2) {   /* 3x3: jako hlavni radek menu bez „3x3“ */
+        const cm_fr_t * r = cm_fr_req();
+        if (r->cp7 && !CM_T2FR) snprintf(b, n, "%dp %sfps", r->h7, r->lbl);
+        else if (r->a) snprintf(b, n, "1080p %sfps", r->lbl);
+        else snprintf(b, n, "1080p %s", cm_33ar());
+        return;
+    }
+    {   const int pi = cm_p13_idx();   /* 1x3: 5.7K 2.46 … UHD 16:9 */
+        if (pi >= 0) snprintf(b, n, "%s", cm_p13[pi].name); else snprintf(b, n, "%s %s", cm_p13[0].res, cm_arn[cm_ari()]); }
+}
 /* Display recording status in top info bar */
 static LVINFO_UPDATE_FUNC(crop_info)
 {
     LVINFO_BUFFER(16);
+    
+    if (cm_mode) { cm_info_name(buffer, sizeof(buffer)); return; }   /* FX677: Crop mood ⇒ nazev rezimu; OFF / stare Presets ⇒ puvodni texty nize */
     
     if (patch_active == 1)   /* FX197 R1: stav 2 = jen dual ISO haky (preset OFF) */
     {
