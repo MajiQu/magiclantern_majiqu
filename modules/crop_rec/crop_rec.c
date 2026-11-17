@@ -3771,7 +3771,8 @@ int crop_mood_og(int cfg)
     switch (cfg)
     {
         case 0: return k;
-        case 1: return (!CM_OG_RAMPRV || (&lvfix_ext && lvfix_ext)) ? 0 : k == 1 ? (cm_ogp ? 2 : 1) : 0;   /* HDMI (lvfix H1) ⇒ nahled Canonu (OG2 jen LCD cesta); OG5: 5.7K 1.53 nahled Canonu;
+        case 1: return (!CM_OG_RAMPRV || (&lvfix_ext && lvfix_ext)) ? 0 : k == 1 ? (cm_ogp ? 2 : 1) : k == 2 ? 1 : 0;   /* HDMI (lvfix H1) ⇒ nahled Canonu (OG2 jen LCD cesta); FX677: 5.7K 1.53 z RAM (Full = jedina volba;
+                                     * Canon ukazoval jen orizlou horni cast [M user FX676]; OG2 ANAM [M 02.11./04.11.]: RD 10,0–13,8 ms, ch4 pri RD 0, zivost RAW 100 %);
                                      * ❌ FX668 „7.4 fps jen Centre“ (Centre jen 4–6 ms soubehu s ctenim senzoru) vyvraceno [M FX668: i Centre ch4 pri RD 80 / pri STOP 81
                                      * z 89, zivost RAW 47/115, mozaika] ⇒ FX670 7.4 v1.0 vypnuto (CM_OG_74) */
         case 2: return cm_og_fps1k(k);
@@ -4145,11 +4146,11 @@ static void cm_vis_sync(void)   /* FX201: Preview jen tam, kde ma vic moznosti (
 }
 /* OG3: texty menu Crop mood pro 5.8K / 5.7K 1.53 (spolecne hlavni radek, Resolution, Aspect ratio) */
 static int cm_change_pending(void);
-static int cm_og_ram(void) { return CM_OG_RAMPRV && cm_ogc() == 1 && !(&lvfix_ext && lvfix_ext); }   /* OG5: 5.8K nahled z RAM (LCD) */
+static int cm_og_ram(void) { return CM_OG_RAMPRV && cm_ogc() && !(&lvfix_ext && lvfix_ext); }   /* OG5: 5.8K nahled z RAM (LCD); FX677: i 5.7K 1.53 */
 static void cm_og_help(struct menu_entry * entry, struct menu_display_info * info)
 {
     const int k = cm_ogc(), f = cm_og_fps1k(k);
-    if (k == 2) MENU_SET_HELP("%dx%d, 1.53:1, %d.%03d fps, 5760x3760 desqueezed, %s preview", cm_ogt[k].w, cm_ogt[k].h, f / 1000, f % 1000, cm_ogt[k].pv);
+    if (k == 2) MENU_SET_HELP("%dx%d, 1.53:1, %d.%03d fps, 5760x3760 desqueezed, %s preview", cm_ogt[k].w, cm_ogt[k].h, f / 1000, f % 1000, cm_og_ram() ? "RAM" : cm_ogt[k].pv);   /* FX677 */
     else MENU_SET_HELP("%dx%d, 3:2, %d.%03d fps, full sensor 1:1, %s preview", cm_ogt[k].w, cm_ogt[k].h, f / 1000, f % 1000, cm_og_ram() ? "RAM" : cm_ogt[k].pv);   /* OG5 */
 }
 static void cm_og_main(struct menu_entry * entry, struct menu_display_info * info)

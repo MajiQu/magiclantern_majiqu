@@ -540,6 +540,9 @@ enum { OG2_OFF = 0, OG2_ON = 1, OG2_STOP = 2, OG2_FAULT = 3 };
 #define OG5_PMIN  160000u   /* us: nejkratsi perioda STOP→STOP s nahledem za REC (6 fps 166 800) */
 #define OG5_PMAX  260000u   /* us: nejdelsi (5 fps 200 200; jinak mereni periody neplatne) */
 #define OG5_TC    116000u   /* us: T_c 5.8K [M FX662 max 115 600] */
+#define OG5_TC_AF  40000u   /* us: T_c 5.7K 1.53 */
+#define OG5_PMIN_AF 60000u  /* us: perioda 5.7K 1.53 (15 fps 66 650) */
+#define OG5_PMAX_AF 75000u
 #define OG5_REZ     3000u   /* us: konec TTL pred dalsim STOP (probuzeni compress_task + abort RD + kriterium STOP − 0,8 ms) */
 #define OG5_DLMIN  12000u   /* us: termin nikdy pred koncem RD Centre (~STOP + 11 ms) */
 #define OGT_NLOG 100u   /* radku OGT1 na zapnuti */

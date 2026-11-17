@@ -197,6 +197,11 @@ static void og2_tick(uint32_t now)   /* rl_task (m0_tick) 10×/s */
 #define OG5_PMIN  160000u   /* us: nejkratsi perioda STOP→STOP s nahledem za REC (6 fps 166 800) */
 #define OG5_PMAX  260000u   /* us: nejdelsi (5 fps 200 200; jinak mereni periody neplatne) */
 #define OG5_TC    116000u   /* us: T_c 5.8K [M FX662 max 115 600] */
+/* FX677 5.7K 1.53 (anam. fullres, og2_k 2, 15 fps, perioda 66,65 ms): T_c [M FX676 LVR, 165 kompresi] 38,9–39,7 ms (TTL start STOP + 2,2), RD ANAM [M 02.11. / 04.11.]
+ * 10,0–13,8 ms, ch4 pri RD 0, zivost RAW 100 % ⇒ RD konec ~STOP + 12,5–16,3, konec TTL ~STOP + 52–57, rezerva 9,6–14,6 ms; termin 66,65 − 40 − 3 = 23,6 ms. */
+#define OG5_TC_AF  40000u   /* us: T_c 5.7K 1.53 */
+#define OG5_PMIN_AF 60000u  /* us: perioda 5.7K 1.53 (15 fps 66 650) */
+#define OG5_PMAX_AF 75000u
 #define OG5_REZ     3000u   /* us: konec TTL pred dalsim STOP (probuzeni compress_task + abort RD + kriterium STOP − 0,8 ms) */
 #define OG5_DLMIN  12000u   /* us: termin nikdy pred koncem RD Centre (~STOP + 11 ms) */
 /* 7.4 fps (perioda 135,1 ms, cteni senzoru 129,7 ms): Full i Centre RD zdrzi ch4 [M FX667 / FX668: ch4 pri RD / STOP 80–81 z 89, mozaika] ⇒ v1.0 crop_rec 7.4 VYP
@@ -251,7 +256,7 @@ static void og2_nstop(void)   /* nativni STOP list (sw_stop_wait, hned po e2_rol
         return;
     }
     if (e3_left <= 1u || og2_fpend || !r4b_sem) return;   /* sezeni konci ⇒ bez rezervace */
-    const uint32_t tc = og2_rc[OG5_TCMAX] > OG5_TC ? og2_rc[OG5_TCMAX] : OG5_TC;
+    const uint32_t tc0 = og2_k == 2u ? OG5_TC_AF : OG5_TC, tc = og2_rc[OG5_TCMAX] > tc0 ? og2_rc[OG5_TCMAX] : tc0;   /* FX677: 5.7K 1.53 T_c 40 ms */
     const uint32_t dl = (og2_per > tc + OG5_REZ + OG5_DLMIN) ? og2_per - tc - OG5_REZ : OG5_DLMIN;
     og2_dl = dl; og2_rc[OG5_DL] = dl;
     { const int o = cli(); r4b_pend = 1u; sei(o); }   /* stav PRED armovanim (HPTimer 0x15 = ROM zavola cb hned) */
@@ -308,13 +313,14 @@ static void og2_rec_prep(uint32_t ev)
     if (!og2_on) { og2_rc[OG5_ACT] |= 0x100u; return; }
     {   const uint32_t p = og2_per;
         og2_rc[OG5_C4SES] = og2_c4s;
-        if (og2_k == 1u && og2_st == OG2_ON && p >= OG5_PMIN && p <= OG5_PMAX && r4b_sem) {   /* OG5: sezeni drzet pres REC */
+        const uint32_t pok = (og2_k == 1u && p >= OG5_PMIN && p <= OG5_PMAX) || (og2_k == 2u && p >= OG5_PMIN_AF && p <= OG5_PMAX_AF);   /* FX677: + 5.7K 1.53 15 fps */
+        if (pok && og2_st == OG2_ON && r4b_sem) {   /* OG5: sezeni drzet pres REC */
             const int o = cli(); r4b_pend = 0; r4b_wait = 0; og2_skipn = 0; og2_cpend = 0; og2_fpend = 0; og2_done = 0; og2_slr = 0; og2_rdrun = 0; sei(o);
             og2_rc[OG5_ACT] = 1u | ((og2_pv & 0xFu) << 4); og2_rc[OG5_PER] = p;
             og2_rec = 1u;
             return;
         }
-        og2_rc[OG5_ACT] = 0x200u | (og2_k != 1u ? 2u : 0u) | (og2_st != OG2_ON ? 4u : 0u) | ((p < OG5_PMIN || p > OG5_PMAX) ? 8u : 0u);
+        og2_rc[OG5_ACT] = 0x200u | ((og2_k != 1u && og2_k != 2u) ? 2u : 0u) | (og2_st != OG2_ON ? 4u : 0u) | (!pok ? 8u : 0u);
     }
     og2_why |= 8192u; og2_tsr = (uint32_t)get_ms_clock(); if (e3_left > 1u) e3_left = 1u; og2_st = OG2_STOP;
     const uint32_t t0 = (uint32_t)get_ms_clock();
