@@ -903,7 +903,7 @@ static void r0_log(uint32_t now)   /* 1 radek po klipu 1x1 (rl_task, mimo REC a 
     {   static char kd[200];   /* K-D1 (15.11.): predfiltr engio za REC — paka, readback, citace klipu */
         const uint32_t nf = kd1_c[0] ? kd1_c[0] : 1u;
         int m = snprintf(kd, sizeof(kd), "  KD1 klip sada %d: paka kd1_on %d ozbrojeno %d | snimku s predfiltrem %d, preskoceno %d (%d/sn), propusteno %d (%d/sn)\n",
-                         (int)(r0_mode & 0xFFFFu), (int)kd1_on, (int)kd1_c[3], (int)kd1_c[0], (int)kd1_c[1], (int)(kd1_c[1] / nf), (int)kd1_c[2], (int)(kd1_c[2] / nf));   /* 8 konverzi = 8 argumentu */
+                         (int)(r0_mode & 0xFFFFu), 1, (int)kd1_c[3], (int)kd1_c[0], (int)kd1_c[1], (int)(kd1_c[1] / nf), (int)kd1_c[2], (int)(kd1_c[2] / nf));   /* 8 konverzi = 8 argumentu; UK17: paka kd1_on = konstanta 1 (format beze zmeny) */
         if (m > (int)sizeof(kd) - 1) m = (int)sizeof(kd) - 1;
         f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, kd, (size_t)m); FIO_CloseFile(f); } }
     if (&mlvl_bst[0] != 0) {   static char bf1[720];   /* BUF1: rozvrzeni slotu mlv_lite + stav bufferu pri konci klipu (C = v bufferu pri buffer_full) */
@@ -1231,7 +1231,7 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
                   (unsigned)O4L_W4K, (int)O4L_RL4K, (int)A1H_N4K, &crop_x0_top4k ? crop_x0_top4k : -1);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX633 K-C 4K Full 3/4 sada 2031 %d (blok %d r. krok %d, x5rc %d, r0 %d, FACE1 1984x496), 4K Preview Full = 2031 (2025 k uklidu) | K-B FS5 jen pred STOP kb_on %d (TAIL %d REZ %d us, FX634 zaklad tc0) | KC1 celoklipove citace 1 | RB1 recon rozpoctu (kit): R5U + RB1/RB1b (DMR pryc UK16) | K-D1 predfiltr engio za REC kd1_on %d (2 = ABAB po klipech)",
-                  x5w_find(2031u) ? 1 : 0, (int)o4p_of(2031u)->h, (int)o4p_of(2031u)->st, x5rc_find(2031u, (4096u << 16) | 1510u) ? 1 : 0, x0_r0(2031u), (int)kb_on, (int)KB_TAIL, (int)KB_REZ, (int)kd1_on);
+                  x5w_find(2031u) ? 1 : 0, (int)o4p_of(2031u)->h, (int)o4p_of(2031u)->st, x5rc_find(2031u, (4096u << 16) | 1510u) ? 1 : 0, x0_r0(2031u), (int)kb_on, (int)KB_TAIL, (int)KB_REZ, 1);   /* UK17: kd1_on = konstanta 1 (format beze zmeny) */
     r += snprintf(b + r, n - r, " | FX244 3.5K Full REC sada 1803 %d (krok RD %d, blok %d r., lean 38024 %x / %d B, x5rc %d) cteni -%d r. navic (blanking pro slurp)", x5w_find(1803u) ? 1 : 0, (int)o4p_of(1803u)->st, (int)o4p_of(1803u)->h, (unsigned)O4L_W35, (int)O4L_RL35, x5rc_find(1803u, (3520u << 16) | 1472u) ? 1 : 0, &crop_35k_cut ? (int)crop_35k_cut : -1);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX186 pyramida 1639 FIRE %d (A %x B %x)", (int)o4_pyr, (unsigned)pya_A[0], (unsigned)pya_B[0]);

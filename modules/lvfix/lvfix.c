@@ -3522,9 +3522,9 @@ static void rb_pkn(const uint32_t *b)   /* rov hak (par-list): START list cesty 
  * C0F380F0 (e2_hookA, la) a C0F383D4/DC (X5T12 okno), ostatni r5_eng++ a hned zpet. Ekvivalence [K 15.11.]: za REC v a1 (A1F, e3_done ≥ 4) engio_hook_b pro jine
  * registry dela jen diagnostiku (lm_sync = ukazatel rezimu, a1w/x5s/CZ9/a1o jen pro propoustene registry, e12 → jen citac a1f_e12skip, e9 citac). Testerove paky
  * (x5d_trk) predfiltr vypne. g1_pf (FX317) nikdy nebezel kvuli hradlu !ser_on [C §2] — tady hradlo bez ser_on.
- * Paka kd1_on (.data, runtime): 0 vyp, 1 vsechny klipy s politikou nahledu, 2 ABAB po klipech (lichy r0_npre = zap). Rozhodnuti 1× za snimek ve STOP haku (kd1_upd).
+ * Vzdy zap pro kazdy klip s politikou nahledu (kd1_arm = keep v PREPARING) — rozhodnuto FX637 [M FX636 ABAB: 2031 DL 0/0 vs 47/69, st −0,33 ms],
+ * HLAVNI_POZNATEK_KD1_engio_predfiltr_4K_Full_REC_2026_11_15; UK17: paka kd1_on (0 navrat, 2 ABAB po klipech) odstranena. Rozhodnuti 1× za snimek ve STOP haku (kd1_upd).
  * Citace klipu kd1_c: [0] snimku s predfiltrem, [1] preskoceno, [2] propusteno (pri kd1_act), [3] readback kd1_arm v PREPARING. Po vypinaci nic (fx_pwr_ev v haku). */
-static volatile uint32_t __attribute__((used, section(".data"))) kd1_on = 1;   /* FX637: vychozi ZAP [M FX636 ABAB: 2031 DL 0/0 vs 47/69, st −0,33 ms] — HLAVNI_POZNATEK_KD1_engio_predfiltr_4K_Full_REC_2026_11_15; 0 = navrat, 2 = ABAB */
 static volatile uint32_t kd1_arm = 0, kd1_act = 0, kd1_c[4];
 static void kd1_upd(void);   /* definice za e3_done */
 /* ES2b / CB1: ch4 ve STOP jeste bezi ⇒ dopisuje-li zbytek radku, nechat (max 300 us, stani 50 us); stoji-li, proud skoncil a ch4 ceka na radky dalsiho snimku
@@ -9705,7 +9705,7 @@ static void r0_rec_cbr(uint32_t ev, void *ctx, void *hdr)   /* MLV_REC_EVENT_PRE
         aw7_act = (es2_act && evf_ctx) ? 1u : 0u;   /* FX317/U1c: aw7_dl = kazdy klip ES2 (konstanta, paka i ABAB rezim 2 FX316 odstraneny v U1c) [M FX316 2./4. klip AW7 40/40, bez zamrzu] */
         if (keep) { r2_act = 0; r2_ok = 0; r5_done = 0; r5_slr = 0; r5_rm = 1u; if (&crop_x5_a1rec) crop_x5_a1rec = 1; r5_keep = 1u; }   /* RAW strana do REC rezimu od dalsiho STOP (synchronne) */
         r0_hold = 1u; r0_tprep = t0 | 1u; r0_trec = 0; r0_npre++;
-        kd1_act = 0; memset((void *)kd1_c, 0, sizeof(kd1_c)); kd1_arm = (keep && (kd1_on == 1u || (kd1_on == 2u && (r0_npre & 1u)))) ? 1u : 0u; kd1_c[3] = kd1_arm;   /* K-D1 */
+        kd1_act = 0; memset((void *)kd1_c, 0, sizeof(kd1_c)); kd1_arm = keep; kd1_c[3] = kd1_arm;   /* K-D1 (UK17: bez paky = kazdy klip s politikou nahledu) */
         /* min. 150 ms (> 1 tik rl_task): a1a_begin rozpracovany v rl_task by jinak nastavil ON az po nasem testu; pak cekat na STOP (duvod 8192 → hak → a1a_end) */
         if (keep) {   /* FX232: cekat (raw_rec_task smi), az 3 STOPy a1 probehnou v REC rezimu (P/H vracene, odbocka nativ) ⇒ raw detect mlv_lite vidi nativni RAW */
             while (r5_rmstops < 3u && (uint32_t)get_ms_clock() - t0 < 700u && !fx_pwr_ev && x5a1_on) msleep(20);
