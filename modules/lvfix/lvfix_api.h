@@ -36,7 +36,7 @@ enum { LT_LAD = 0,   /* FX8 LAD: ch5 v 1x3 stoji 2 s (po reaplikaci patche) ⇒ 
        LT_LVG_GIVEUP,/* … hlidac: strop reinitu na LV sezeni ⇒ dal nic */
        LT_N };       /* nove polozky jen PRED LT_N (lvtest cte prefix) */
 /* HZ1 (12.11.2026, FX609): LOG-ONLY sonda zamrzleho LCD po prepnuti Half→Half (FX550 / FX608 [M] 2/52; memory research_2026_11_12_half_zamrz).
- * lvfix jen pricita do lvfix_hz[HZ_N] (kumulativne od zapnuti, jen s debug kitem a pakou hz_on), lvtest cte weak symbolem a loguje rozdily za okno LV
+ * lvfix jen pricita do lvfix_hz[HZ_N] (kumulativne od zapnuti, jen s debug kitem; UK17: paka hz_on pryc), lvtest cte weak symbolem a loguje rozdily za okno LV
  * + udalosti z kruhu. Zadne MMIO, zadne cekani; v hacich jen inkrement / zapis do RAM. */
 enum { HZ_AW = 0,        /* [0..16]  MEMNAVI AllocateWrite po sel 0..0x10 (sel > 0x10 ⇒ 0x10) */
        HZ_GR = 17,       /* [17..33] MEMNAVI GetRead po sel 0..0x10 (sel 0xD = vrmProcessJob, LCD) */

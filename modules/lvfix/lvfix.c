@@ -530,11 +530,11 @@ static volatile uint32_t x5t_rec = 0, x5t_out = 0, x5t_out_run = 0, x5rc_n = 0, 
 volatile uint32_t lvfix_pwr_ev = 0;   /* FX319: zrcadlo fx_pwr_ev pro crop_rec (HEAD1 — po vypinaci zadny zapis) */
 volatile uint32_t lvfix_ui_hb[8] = { 0 };   /* FX499: citace ui.mo (pise ui, jen RAM): 0 rb_tick, 1 vzorek uif, 2 pokus uif, 3 zapsano, 4 nalez linek, 5 skryto, 6 bez ucinku, 7 cb_hid */
 volatile uint32_t lvfix_tev[LT_N] = { 0 };   /* T2v16: citace udalosti pro lvtest (lvfix_api.h LT_*), jen se pricita */
-/* HZ1 (FX609): sonda zamrzleho LCD po Half→Half — popis u HZ_* v lvfix_api.h. Jen s debug kitem; paka hz_on (.data). Log dela lvtest (feedback: test/diag v separe modulu). */
+/* HZ1 (FX609): sonda zamrzleho LCD po Half→Half — popis u HZ_* v lvfix_api.h. Jen s debug kitem (bez kitu nic). Log dela lvtest (feedback: test/diag v separe modulu);
+ * je to detektor zamrzu casti T2 „Half switch fast“ (UK15). UK17: paka hz_on (.data, vzdy 1) odstranena. */
 extern volatile int lvfix_dbgkit;
 volatile uint32_t lvfix_hz[HZ_N] = { 0 };
-static volatile int __attribute__((used, section(".data"))) hz_on = 1;
-static inline int hz_ok(void) { return hz_on && lvfix_dbgkit; }
+static inline int hz_ok(void) { return lvfix_dbgkit; }
 static void hz_ev(uint32_t code, uint32_t arg)   /* z haku i z uloh: jen RAM, kratke cli/sei kvuli indexu */
 {
     if (!hz_ok()) return;
@@ -10744,7 +10744,7 @@ static const struct lvfix_cfg_item uk_cfg_tab[] = {
     { "on39", &lvfix_cfg, 1 }, { "eekocrop", &eekocrop_cfg, 1 }, { "fit169", &fit169, 1 }, { "reclines", &rl_on, 1 }, { "cbars", &cbars_mode, 1 },
     { "conlog", &con_on, 1 }, { "bootscr", &bs_on, 1 }, { "bootdly2", &lvfix_bootdly, 1 },
     { "vl", (const volatile int *)&vl_on, 0 },
-    { "lvg2", (const volatile int *)&lvg2_on, 0 }, { "kit", &lvfix_dbgkit, 0 }, { "hz1", (const volatile int *)&hz_on, 0 },
+    { "lvg2", (const volatile int *)&lvg2_on, 0 }, { "kit", &lvfix_dbgkit, 0 },
 };
  
 /* PL57: geometrie pruhu po prvnim nalezu (konec horniho / zacatek dolniho) ⇒ hlidat i castecne prekresleni */
