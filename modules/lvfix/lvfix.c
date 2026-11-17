@@ -9584,6 +9584,15 @@ static int hv3_hdmi_active(void)
     return hv3_set_row();
 }
 
+/* FX677 (user FX676 + ZB1 [M]: v lupe 1x3 zoom 1 → 5 cropmarks Dim se starym obdelnikem 1x3 y 98..381 ~0,4–0,5 s; „ML overlay v zoomu 5x neni potreba,
+ * ale JEN v lupe usera“): lupa usera = zoom 5 / 10 mimo nase sady x5 (x5_act 0) a mimo nativni Centre 1x1 (3.3K / 3.5K Centre = produktovy nahled v x5, lupa crop_zm ne). */
+static int gd1_lupa(void)
+{
+    if (lv_dispsize <= 1 || x5_act()) return 0;
+    const int cpi = &crop_preset_index ? crop_preset_index : -1;
+    if (lv_dispsize == 5 && (cpi == 3 || cpi == 5) && !(&crop_zm && crop_zm)) return 0;
+    return 1;
+}
 int lvfix_gd_rect(int *x, int *y, int *w, int *h)
 {
     gd1_rq++; hf2_src = 0;
@@ -9626,7 +9635,8 @@ int lvfix_gd_rect(int *x, int *y, int *w, int *h)
         return 1;
     }
     int rx = 0, ry = 0, rw = 0, rh = 0;
-    if (lvfix_on && pset_armed && lv_dispsize == 1) {   /* 1x3 FIRE */
+    if (gd1_lupa()) { rw = 720; rh = 480; hf2_src = 5; }   /* FX677: lupa usera ⇒ obdelnik = cely displej ⇒ zadna plocha „mimo“ (cropmarks Dim / Black nic nekresli) */
+    else if (lvfix_on && pset_armed && lv_dispsize == 1) {   /* 1x3 FIRE */
         rh = (int)HW_OUT; ry = (480 - rh) / 2; rx = 0; rw = 720;
         const int sl = raw_info.active_area.x1, sx2 = raw_info.active_area.x2;
         const int rok = sl >= 100 && sl <= 900 && sx2 >= 1200 && sx2 <= 2080 && sx2 > sl;

@@ -2397,6 +2397,11 @@ unsigned int raw_rec_polling_cbr(unsigned int unused)
 {
     if (!compress_mq) return 0;
 
+    /* FX677 (user FX676 + lvfix ZB1 [M]: po zmene zoomu / rezimu kreslilo jadro cropmarks Dim se STARYM obdelnikem ~0,4–0,5 s, dokud se neprepocitalo rozliseni):
+     * v klidu obdelnik zaznamu (refresh_cropmarks: lvfix GD1 / geometrie RAW) prepocitat nejpozdeji po 50 ms; jadro (cropmark_step) zmenu prekresli do 100 ms. Za REC beze zmeny. */
+    {   static uint32_t cm_t = 0; const uint32_t now = (uint32_t)get_ms_clock();
+        if (RAW_IS_IDLE && lv && (now - cm_t) >= 50u) { cm_t = now; refresh_cropmarks(); } }
+
     raw_lv_request_update();
 
     /* auto-disable raw video in photo mode or outside LiveView */
