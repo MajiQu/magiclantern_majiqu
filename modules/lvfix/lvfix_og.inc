@@ -99,12 +99,14 @@ static void og2_end(uint32_t now, uint32_t kill)   /* uklid z ulohy po dobehnuti
     og2_put(og2_b);
     og2_kreq = 0;
 }
-/* KRYT2 (FX668): stav nahledu z RAM pro kryt prechodu do LV — 0 = nebude (Crop mood / HDMI / geometrie / FAULT), 1 = bude, 1. snimek jeste ne, 2 = 1. snimek OG2 hotov
- * (e3_done = snimky dokoncene ve STOP haku, e2_rollback) nebo FAULT (neblokovat). Jen cteni (rl_task). */
+/* KRYT2 (FX668): stav nahledu z RAM pro kryt prechodu do LV — 0 = nebude, 1 = bude, 1. snimek jeste ne, 2 = 1. snimek OG2 hotov (e3_done = snimky dokoncene
+ * ve STOP haku, e2_rollback) nebo FAULT (neblokovat). FX670: cil podle POZADAVKU (Crop mood 5.8K na LCD = crop_mood_og(1), paka og2_en ne OFF, volba RAW video ON),
+ * ne podle og2_mode() — raw_info je po prepnuti z jineho rezimu do OG1 / raw_update nekonzistentni [M FX668: 5936x3930 roztec 3640 jeste 4 s po startu krytu,
+ * OG1 +3 s, OG2 start +5,8 s ⇒ kryt s cilem C33 odkryl ve 3,2 s ⇒ ~2 s ruzovy sum]. Jen cteni (rl_task). */
 static int og2_kryt(void)
 {
     if (og2_st == OG2_FAULT) return og2_req() ? 2 : 0;
-    if (!og2_req() || !og2_mode()) return 0;
+    if (!og2_req() || !(&crop_mood_og && crop_mood_og(1)) || !h3_raw()) return 0;
     return (og2_on && e3_done >= 1u) ? 2 : 1;
 }
 static uint32_t og2_ng_t = 0, og2_ng_done = 0;

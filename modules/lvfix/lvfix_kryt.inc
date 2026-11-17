@@ -9,9 +9,10 @@
  *   REZIM cil = co ma Crop mood bezet (ne okamzity stav ⇒ mezistav x1 pri vstupu do 1x1 neodkryje):
  *         C13 1x3 FIRE: lvfix_fire_run_ok(6) (6 plnych snimku developu v rade, 333 ms od epochy [M FX569]); C13N 1x3 bez FIRE: readout 1x3;
  *         C11A 1x1 a1: a1 ON ∧ ≥ 3 snimky (= a1c), FAULT ⇒ jen LV; C11N 1x1 Centre: x5; C33 3x3: x1 ∧ readout ne 1x3; LIVE (foto apod.): jen BASE
- *         OG (FX668) 5.8K s nahledem z RAM (og2_req ∧ geometrie OG2 ∧ ne FAULT): jako C33 ∧ 1. hotovy snimek OG2 (FAULT ⇒ jen LV). User FX667: po odkryti
- *         ~1 s nativni ruzovy sum Canonu [M BOOTFIX ep 1/4/5: C33 pripraven 1,3–1,4 s / ziv 2,2–3,2 s, start OG2 az +3,30–3,36 s po zacatku krytu (settle 1,5 s)];
- *         strop OG 6 s (1. snimek ~+3,5 s + ZIVE 3 snimky 0,4–0,6 s ≈ 4,1 s ⇒ 4 s by temer vzdy skoncil stropem).
+ *         OG (FX668) 5.8K s nahledem z RAM (og2_kryt: pozadavek Crop mood na LCD ∧ RAW video ON ∧ ne FAULT): jako C33 ∧ 1. hotovy snimek OG2 (FAULT ⇒ jen LV).
+ *         User FX667: po odkryti ~1 s nativni ruzovy sum Canonu [M BOOTFIX ep 1/4/5: C33 pripraven 1,3–1,4 s / ziv 2,2–3,2 s, start OG2 az +3,30–3,36 s po zacatku krytu
+ *         (settle 1,5 s)]. FX670 strop OG 9 s: start 1x3 → 5.8K ceka na OG1 mlv_lite [M FX668: OG1 +3,0 s, OG2 start +5,8 s, 1. snimek ~+6,0 s + ZIVE 0,4–0,6 s
+ *         ≈ 6,6 s]; zmena fps / po REC 1. snimek 3,4–4,1 s [M FX668 ep 2–7].
  *   ZIVE  ≥ 3 zmeny (adresa | otisk 64 necache vzorku) zobrazeneho bufferu od chvile, kdy plati BASE ∧ STAB ∧ REZIM (= PC2 lvplay / LVG2)
  * KR1 (tento krok) = sluzba + AUTOMATICKE vstupy: REC (konec klipu: drzi, dokud zamek „Saving“ rr_busy = !REC_READY (RR1 FX591), pak LV_SLOZENO), LV (hrana lv 0→1 = navrat
  * z Canon MENU / PLAY), RESUME (konec pauzy LV mimo REC: powersave, CM40 odchod z ML menu se zmenou). Prehravac (lvplay PC1), Applying
@@ -223,7 +224,7 @@ static void kryt_tick(uint32_t now)   /* rl_task, za guardem fx_pwr_ev (10×/s) 
     if (fx_pwr_ev || ml_shutdown_requested) return;   /* pravidlo 1: po vypinaci NIC (ani paleta, ani kresleni, ani log) */
     ky_flush();
     if (!ky_cfg && fio_ok()) { ky_cfg = 1;
-        char b[240]; const int n = snprintf(b, sizeof(b), "t=%d KRYT2 konfig (KR1): vstupy REC LV RESUME | tlacitka za krytu spolknuta (KL1: i uvodni obrazovka + a1c; lvplay Loading + priprava sezeni) | sem %x | strop 4 s (C11A 5 s, OG 6 s, REC Saving + 4 s)\n",   /* FX668: 160 B usekalo konec radku [M FX667: dalsi zaznam na temze radku] */
+        char b[240]; const int n = snprintf(b, sizeof(b), "t=%d KRYT2 konfig (KR1): vstupy REC LV RESUME | tlacitka za krytu spolknuta (KL1: i uvodni obrazovka + a1c; lvplay Loading + priprava sezeni) | sem %x | strop 4 s (C11A 5 s, OG 9 s, REC Saving + 4 s)\n",   /* FX668: 160 B usekalo konec radku [M FX667: dalsi zaznam na temze radku] */
                                             (int)now, (unsigned)(uint32_t)ky_sem);
         FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, b, (size_t)n); FIO_CloseFile(f); } }
     static int lv_prev = -1, pz_prev = -1;
@@ -254,7 +255,7 @@ static void kryt_tick(uint32_t now)   /* rl_task, za guardem fx_pwr_ev (10×/s) 
     const int own = ky_ke == KE_REC ? !rr_busy(now) : 1;   /* REC: kamera neni pripravena, dokud bezi zamek „Saving“ (PL83) */
     if (own && !ky_tok) { ky_tok = now | 1u; if ((int32_t)(ky_tok - ky_tp) > 0) ky_tp = ky_tok; }
     if (own && rdy) { ky_end("LV", now, 0); return; }
-    const int32_t cap = ky_tgt == KT_C11A ? 5000 : ky_tgt == KT_OG ? 6000 : 4000;   /* FX668: OG 6 s (viz KT_OG nahore) */
+    const int32_t cap = ky_tgt == KT_C11A ? 5000 : ky_tgt == KT_OG ? 9000 : 4000;   /* FX670: OG 9 s (viz KT_OG nahore) */
     if (own && (int32_t)(now - ky_tp) > cap) { ky_end("CAP", now, 1); return; }
     if ((int32_t)(now - ky_t0) > (ky_ke == KE_REC ? 40000 : 20000)) ky_end("CAP20", now, 1);   /* sirotek: nikdy natrvalo (RR1: REC az RR_CAP_FIN_MS 35 s + 4 s LV) */
 }
