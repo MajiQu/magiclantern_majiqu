@@ -32,8 +32,8 @@
  * Uklid pred STABLE_14 (FX587): paka kryt_auto (.data, 1 od FX571, T2 All 97/97 FX576) ⇒ konstanta, vetev 0 (chovani FX570) pryc. */
 #define KY_W 0x1C   /* bily text krytu (index Canonem nepouzity, 03604d61) */
 #define KY_G 0x1D   /* sedy podtitul */
-enum { KE_REC = 0, KE_LV, KE_RESUME, KE_N };
-static const char *const ky_ken[KE_N] = { "REC", "LV", "RESUME" };
+enum { KE_REC = 0, KE_LV, KE_RESUME, KE_MENU, KE_N };
+static const char *const ky_ken[KE_N] = { "REC", "LV", "RESUME", "MENU" };   /* FX682 MENU: zavreni ML menu v 5.8K / 5.7K 1.53, nahled z RAM jeste nebezi (OG2 pod menu stoji) */
 enum { KT_LIVE = 0, KT_C13, KT_C13N, KT_C11A, KT_C11N, KT_C33, KT_OG };
 static const char *const ky_ktn[7] = { "LIVE", "C13", "C13N", "C11A", "C11N", "C33", "OG" };
 extern int lvplay_busy(void) __attribute__((weak));   /* lvplay: sezeni / Loading / prepinani rezimu prehravacem */
@@ -103,7 +103,7 @@ static int ky_bad(void)   /* flip (na displeji druhy buffer bez textu) nebo posk
 }
 static void ky_draw(int full, uint32_t now)   /* full 1 = cela cerna + podtitul, 0 = jen tecky; primo do zobrazene BMP */
 {
-    static const char *const tx[KE_N] = { "Saving clip", "Loading live view", "Loading live view" };   /* LD3 (user 10.11.): vstup do LV obecne; LD4: „Saving clip“ */
+    static const char *const tx[KE_N] = { "Saving clip", "Loading live view", "Loading live view", "Loading live view" };   /* LD3 (user 10.11.): vstup do LV obecne; LD4: „Saving clip“ */
     const int f2 = FONT(FONT_MED, ky_fg(1), COLOR_BLACK); const char *t = tx[ky_ke < KE_N ? ky_ke : 0];
     if (full) {   /* LD2 (user 10.11.): uprostred mensi sedy text, co se deje; ikona nacitani dole uprostred */
         BMP_LOCK( bmp_draw_to_idle(0); bs_fill(COLOR_BLACK); )
@@ -137,6 +137,8 @@ static int ky_mode_ok(int t, uint32_t r6)
     }
 }
 int kryt_a1_tgt(void) { return ky_target() == KT_C11A; }   /* export (lvplay weak): cil 1x1 s a1 (Full / Half …) — v 1x1 Centre a1 nebezi (FX571 [M] PC2 POJISTKA) */
+int kryt_og(void) { return is_movie_mode() ? og2_kryt() : 0; }   /* export (lvplay weak) FX682: 0 = nahled z RAM nebude, 1 = bude a 1. snimek jeste ne, 2 = hotov / FAULT
+                                                                     * (navrat z prehravace do 5.8K: driv odkryti ~3,5 s pred OG2 [M FX681 PLWAIT 709 324 / OG2 start ~712 900]) */
 static uint32_t ky_disp(void) { const uint32_t p = MEM(0x24758u + (ho_ext ? 4u : 0u)); return (p >= 0x1000u && p < 0x20000000u && !(p & 3u)) ? MEM(p + 4u) : 0u; }   /* zobrazovany buffer (LVG2) */
 static int ky_ready(uint32_t now)   /* LV_SLOZENO; zaroven vede casy pripravenosti a zivosti (jen cteni RAM / shamem) */
 {
@@ -224,19 +226,22 @@ static void kryt_tick(uint32_t now)   /* rl_task, za guardem fx_pwr_ev (10×/s) 
     if (fx_pwr_ev || ml_shutdown_requested) return;   /* pravidlo 1: po vypinaci NIC (ani paleta, ani kresleni, ani log) */
     ky_flush();
     if (!ky_cfg && fio_ok()) { ky_cfg = 1;
-        char b[240]; const int n = snprintf(b, sizeof(b), "t=%d KRYT2 konfig (KR1): vstupy REC LV RESUME | tlacitka za krytu spolknuta (KL1: i uvodni obrazovka + a1c; lvplay Loading + priprava sezeni) | sem %x | strop 4 s (C11A 5 s, OG 9 s, REC Saving + 4 s)\n",   /* FX668: 160 B usekalo konec radku [M FX667: dalsi zaznam na temze radku] */
+        char b[280]; const int n = snprintf(b, sizeof(b), "t=%d KRYT2 konfig (KR1): vstupy REC LV RESUME MENU(OG) | tlacitka za krytu spolknuta (KL1: i uvodni obrazovka + a1c; lvplay Loading + priprava sezeni) | sem %x | strop 4 s (C11A 5 s, OG 9 s, REC Saving + 4 s)\n",   /* FX668: 160 B usekalo konec radku [M FX667: dalsi zaznam na temze radku] */
                                             (int)now, (unsigned)(uint32_t)ky_sem);
         FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, b, (size_t)n); FIO_CloseFile(f); } }
     static int lv_prev = -1, pz_prev = -1;
     const int lvn = lv ? 1 : 0, pzn = LV_PAUSED ? 1 : 0;
     const int e_lv = lv_prev == 0 && lvn, e_pz = pz_prev == 1 && !pzn;
     lv_prev = lvn; pz_prev = pzn;
+    static int mn_prev = 0; const int mnn = gui_menu_shown() ? 1 : 0, e_mn = mn_prev && !mnn; mn_prev = mnn;   /* FX682: hrana zavreni ML menu */
     const int e_rec = rr_recend && rr_recend != ky_recseen; if (e_rec) ky_recseen = rr_recend;
     if (!ky_st) {
         if (!is_movie_mode() || RECORDING || gui_menu_shown() || ky_foreign()) return;
         if (e_rec) ky_begin(KE_REC, now);
         else if (e_lv) ky_begin(KE_LV, now);
         else if (e_pz) ky_begin(KE_RESUME, now);
+        else if (e_mn && lvn && !pzn && og2_kryt() == 1) ky_begin(KE_MENU, now);   /* FX682 (user FX681 krok 7–8: po menu v 5.8K ~2 s ruzovy sum Canonu, nez OG2 znovu nabehne
+                                     * [M BOOTFIX: menu 0 ~472,5 s, OG2 start 474,1 s]): pod menu OG2 stoji ⇒ kryt do 1. snimku z RAM (cil OG, strop 9 s); FAULT / bez nahledu ⇒ nic */
         return;
     }
     /* epizoda bezi */

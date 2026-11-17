@@ -517,6 +517,7 @@ extern WEAK_FUNC(ret_0) int lvfix_raw_partial(void);   /* lvfix BLK1: RAW buffer
  * (CPU nahled = lag), za REC overlaye pryc (jen s GD v menu), ne Frozen LV; lvfix_gd_rect = obdelnik zaznamu na LCD pro ML cropmarks. Bez lvfix (WEAK) = puvodni chovani. */
 extern WEAK_FUNC(ret_0) int lvfix_native_preview(void);
 extern WEAK_FUNC(ret_0) int lvfix_gd_rect(int *x, int *y, int *w, int *h);
+extern WEAK_FUNC(ret_0) uint32_t lvfix_og_rdspan(void);   /* lvfix FX682: delka cteni RD ANAM od zacatku RAW bufferu (setup_buffers: vynulovana rezerva za snimkem) */
 extern int get_global_draw_setting(void);
 volatile uint32_t mlvl_gd[6] = { 0 };   /* FX299 pro log lvfix: [0] should_preview dotazu, [1] vraceno 0 hradlem, [2] Framing kresleno, [3] cropmarks z lvfix, [4] kill GD za REC, [5] Frozen LV vynechan */
 static volatile int __attribute__((used, section(".data"))) gd1_kill = 1;   /* FX299 paka: 0 = overlaye za REC jako FX298 (kill_gd jen z menu) */
@@ -1904,6 +1905,10 @@ int setup_buffers()
     /* BPP1: v 1x1 Crop mood vzdy 14 b — lvfix O4 RAW2 slurpuje do fullsize_buffers[0] mimo REC (PACK32 14 b); s 12/10 b by byl kratsi
      * (3424 × 1898 × 12/8 = 9 748 128 < 11 372 816) ⇒ lvfix RAW2 vypne ⇒ trhlina O4 zpet. Za REC se pouzije jen cast (pitch × vyska). */
     int fullres_buf_size = raw_info.width * (raw_info.height + 2) * (crop_cm_norec ? 14 : BPP)/8;
+    /* FX682 (lvfix OG ANAM, 5.7K 1.53 nahled z RAM za REC): RD cte az lvfix_og_rdspan() B od zacatku RAW bufferu (za koncem snimku) ⇒ fullres buffer o tolik delsi,
+     * rezerva za snimkem vynulovana (nize) — jinak RD cte zacatek slotu, ktery za bufferem lezi (bily sum dole, kazdy druhy snimek [M FX681]). 0 = beze zmeny. */
+    const int og_span = (int)lvfix_og_rdspan();
+    if (og_span > fullres_buf_size) fullres_buf_size = (og_span + 63) & ~63;
 
     int pre_recording_settings = pre_record | (rec_trigger << 8);
     const int want = OUTPUT_COMPRESSION ? 1 : 0;   /* BUF1 jen pri komprimovanem vystupu */
@@ -1975,6 +1980,12 @@ int setup_buffers()
         return 0;
     }
     if (fullsize_buffers[0] != fullsize_buffers[1]) { mlvl_fs0 = (uint32_t)fullsize_buffers[0]; mlvl_fs0_sz = (uint32_t)fullres_buf_size; mlvl_fs0_gen++; }   /* lvfix FX187: jen skutecny 2. buffer */
+    {   const int fs_raw = raw_info.height * raw_info.pitch;   /* FX682: slurp pise jen snimek (pitch × vyska); rezervu za nim jednou vynulovat (nikdo do ni nepise) */
+        if (og_span > fs_raw && fullres_buf_size > fs_raw && fullsize_buffers[0] != fullsize_buffers[1])
+        {
+            memset(UNCACHEABLE((uint8_t *)fullsize_buffers[0] + fs_raw), 0, fullres_buf_size - fs_raw);
+            printf("%x: OG tail %s zeroed.\n", (uint32_t)fullsize_buffers[0] + fs_raw, format_memory_size(fullres_buf_size - fs_raw));
+        } }
 
     /* allocate frame slots from the two memory suites */
     if (!setup_slots(fullres_buf_size, want))   /* BUF1: puvodni kod presunut do setup_slots (beze zmeny poradi) */
@@ -2358,9 +2369,17 @@ void og1_tick(void)   /* z raw_rec_polling_cbr (ShootTask) po realokaci, jen RAW
     if ((&lvfix_pwr_ev && lvfix_pwr_ev) || ml_shutdown_requested) return;   /* OG1b: po vypinaci nic */
     static uint32_t t0 = 0, key = 0;
     const uint32_t now = get_ms_clock(), need = og1_need();
-    const int idle = need && lv && !LV_PAUSED && lv_dispsize == 1 && RAW_IS_IDLE && gui_state == GUISTATE_IDLE && !gui_menu_shown() && srm_mem_suite;
+    const int base = need && lv && !LV_PAUSED && lv_dispsize == 1 && RAW_IS_IDLE && srm_mem_suite, menu = gui_menu_shown() ? 1 : 0;
+    const int idle = base && gui_state == GUISTATE_IDLE && !menu;   /* SRM2 (b) jen mimo menu */
+    /* FX682 (user FX681: „pri prepnuti na 5.8K se rozliseni v RAW video menu hned neaktualizuje, jinde ano“): bez RAW bufferu raw_update_params selze ⇒ RAW video
+     * drzi res_x / res_y minuleho rezimu, dokud OG1 buffer nealokuje — a OG1 driv cekal na zavreni menu (+ ~5 s). (a) proto i v otevrenem ML menu (klid jako jadro
+     * gui-common.c: menu || GUISTATE_IDLE; soubeh s apply crop_rec vylouci ShootTask). Strop 3 pokusy na VSTUP do rezimu (driv za zapnuti: dalsi vstup = RAW null natrvalo). */
+    const int idle_a = base && (gui_state == GUISTATE_IDLE || menu);
+    static uint32_t need_prev = 0, tries = 0;
+    if (need && !need_prev) tries = 0;
+    need_prev = need;
     static uint32_t og1b_gen = 0xFFFFFFFFu;   /* SRM2: alokace mlv_lite (mlvl_mem[0]), pro kterou uz pokus probehl */
-    const int a = idle && !raw_info.buffer && mlvl_og1[0] < 3;   /* OG1: RAW buffer chybi (SRM drzi mlv_lite) */
+    const int a = idle_a && !raw_info.buffer && tries < 3;   /* OG1: RAW buffer chybi (SRM drzi mlv_lite) */
     const int b = !a && idle && raw_info.buffer && shoot_mem_suite && srm_mem_suite->num_chunks < 2 && og1b_gen != mlvl_mem[0] && mlvl_og1b[0] < 8u;   /* SRM2 */
     const int ok = a || b;
     if (!ok) { t0 = 0; return; }
@@ -2369,7 +2388,7 @@ void og1_tick(void)   /* z raw_rec_polling_cbr (ShootTask) po realokaci, jen RAW
     if ((int32_t)(now - t0) < 1000) return;   /* stav 1 s ustaleny (casova razitka se znamenkem) */
     t0 = 0;
     if (b) { og1b_gen = mlvl_mem[0]; mlvl_og1b[0]++; }   /* SRM2: nespotrebuje 3 pokusy OG1 */
-    else mlvl_og1[0]++;
+    else { mlvl_og1[0]++; tries++; }   /* mlvl_og1[0] = pokusu od zapnuti (log), tries = na vstup do rezimu (strop) */
     mlvl_og1[3] = need; mlvl_og1[6] = now;
     mlvl_og1[4] = srm_mem_suite ? (uint32_t)srm_mem_suite->num_chunks : 0;
     gui_uilock(UILOCK_EVERYTHING);
@@ -2389,7 +2408,7 @@ void og1_tick(void)   /* z raw_rec_polling_cbr (ShootTask) po realokaci, jen RAW
     gui_uilock(UILOCK_NONE);
     mlvl_og1[2] = (uint32_t)raw_info.buffer;
     if (raw_info.buffer) mlvl_og1[1]++;
-    printf("OG1: RAW %d B > default, SRM %d -> %d, raw buf %x\n", (int)need, (int)mlvl_og1[4], (int)mlvl_og1[5], (int)mlvl_og1[2]);
+    printf("OG1: RAW %d B > default, SRM %d -> %d, raw buf %x, menu %d\n", (int)need, (int)mlvl_og1[4], (int)mlvl_og1[5], (int)mlvl_og1[2], menu);
 }
 
 static REQUIRES(ShootTask) EXCLUDES(settings_sem)

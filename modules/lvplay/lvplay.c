@@ -781,6 +781,7 @@ static void cov_set(int iso) { if (iso == cov_iso) return; cov_pal(iso); cov_iso
 extern void kryt_yield(void) __attribute__((weak));   /* KRYT2 (lvfix): sluzba krytu vrati paletu Canonu a ustoupi */
 extern int kryt_keylock(void) __attribute__((weak));   /* KRYT2 + KL1 (lvfix): kryt lvfix bezi a polyka klavesy (KRYT2 / uvodni obrazovka / a1c) */
 extern int kryt_a1_tgt(void) __attribute__((weak));   /* KRYT2 (lvfix): cil = 1x1 s a1 (ne Centre) */
+extern int kryt_og(void) __attribute__((weak));   /* KRYT2 (lvfix) FX682: 5.8K / 5.7K 1.53 s nahledem z RAM — 1 = bude, 1. snimek jeste ne; 0 = nebude; 2 = hotov / FAULT */
 static void cov_begin(void) { if (pl_shut || pl_pwr_ev) return; if (&kryt_yield) kryt_yield(); cov_want = 1; if (cov_can()) cov_set(1); }   /* KRYT2: ustup PRED ulozenim originalu (jinak cerne „originaly“) */
 static void cov_keep(void)   /* z hlidace Loading (10 ms), pl_gui(1) a pl_tick (10×/s); jen cteni stinu registru + pripadne znovu izolovat */
 {
@@ -2966,12 +2967,12 @@ static void pl_step(uint32_t now)
     {   static uint32_t idle_t = 0; const int idle = xs_on && !pl_on && !pl_req && !pl_xm_active && !pl_xm_restore && pl_xm_state == 0;   /* PX2 pojistka = PC1 odkryti navratu */
         if (!idle) idle_t = 0; else if (!idle_t) idle_t = now | 1u;
         const uint32_t settle = (lv && lv_dispsize == 1 && !fire_on()) ? 300u : 0u;   /* PC1 (user FX565: „3x3 … dole na chvili bily pruh“): 3x3 aspon 300 ms pod krytem */
-        const int ready = idle && (int32_t)(now - idle_t) >= (int32_t)settle && img_ready(), cap = idle && (int32_t)(now - idle_t) > (lv_dispsize == 5 ? 3500 : 4000);   /* PC2: obraz pripraven / pojistka 4 s
+        const int ready = idle && (int32_t)(now - idle_t) >= (int32_t)settle && img_ready(), cap = idle && (int32_t)(now - idle_t) > (lv_dispsize == 5 ? 3500 : (&kryt_og && kryt_og()) ? 9000 : 4000);   /* PC2: obraz pripraven / pojistka 4 s
                                      * (1x1 3,5 s: a1 po navratu nabiha 1,65–2,68 s po konci navratu [M FX569]; bez nahledu Full a1 nenabehne ⇒ cerna lvfix a1c / 800 ms) */
         if (xs_on && !pl_on && (ready || cap || (int32_t)(now - xs_t0) > 20000)) {
-            char t[120]; snprintf(t, sizeof(t), "PC2 odkryti navratu: %s | od konce navratu %d ms, rezim pripraven po %d ms, snimku %d | ds %d",
-                                  ready ? "obraz pripraven" : cap ? "POJISTKA 4 s" : "pojistka 20 s", idle_t ? (int)(now - idle_t) : -1,
-                                  (img_ok_t && idle_t) ? (int)(img_ok_t - idle_t) : -1, (int)img_n, (int)lv_dispsize); pl_wlog(t);
+            char t[160]; snprintf(t, sizeof(t), "PC2 odkryti navratu: %s | od konce navratu %d ms, rezim pripraven po %d ms, snimku %d | ds %d | OG %d",
+                                  ready ? "obraz pripraven" : cap ? "POJISTKA (4 s, OG 9 s)" : "pojistka 20 s", idle_t ? (int)(now - idle_t) : -1,
+                                  (img_ok_t && idle_t) ? (int)(img_ok_t - idle_t) : -1, (int)img_n, (int)lv_dispsize, &kryt_og ? kryt_og() : -1); pl_wlog(t);   /* FX682: + stav nahledu z RAM */
             idle_t = 0; xs_stop(1); } }   /* PX2: pojistky; FX278: se znamenkem (xs_start z jine ulohy) */
     if (pl_ext() && !pl_hd_ok()) {   /* HDMI H1 (R10 A2): na externim vystupu nespoustet, bezici sezeni ukoncit; PH1: HDMI 1080 s pakou pl_hdmi smi */
         if (pl_on && !pl_quit) pl_quit = 1;
@@ -3848,6 +3849,7 @@ static int img_mode_ok(void)
     if (!lf || !lv || LV_PAUSED || !display_is_on() || gui_menu_shown()) return 0;
     if (lf->fire_mode((uint32_t)shamem_read(0xC0F06804u))) return lf->healthy();   /* 1x3 FIRE */
     if (lv_dispsize == 5) return (&kryt_a1_tgt && !kryt_a1_tgt()) ? 1 : lf->x5_geo(0, 0) != 0;   /* 1x1 (a1); Centre (a1 se necili) ⇒ LV bezi (FX571 [M]: driv POJISTKA 3,5 s) */
+    if (&kryt_og && kryt_og() == 1) return 0;   /* FX682 (user FX681: po navratu z PLAY do 5.8K ruzovy sum [M PLWAIT: odkryto 709 324, OG2 start ~712 900]): az 1. snimek z RAM */
     return 1;
 }
 static void img_tick(uint32_t now)

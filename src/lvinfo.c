@@ -573,6 +573,12 @@ void lvinfo_align_and_display(struct lvinfo_item * items[], int count, int bar_x
     #endif
 }
 
+/* KIB ZM1 (FX682, user FX681: „ML overlay bary pri zoomu nejsou potreba, idealne jen v 1x ukazovat“): 1 = lupa usera (nastavuje lvfix: zoom 5 / 10 mimo produktove
+ * sady x5 a nativni 3.3K / 3.5K Centre — ty v x5 bezi normalne a listy maji) ⇒ info listy ML v LV nekreslit; jejich plochu pri prvnim volani jednou smazat (zbytek z 1x).
+ * ML menu kresli listy vzdy; bez lvfix 0 = puvodni chovani. */
+volatile int lvinfo_zoom_hide = 0;
+static int lvi_zh_top = 0, lvi_zh_bot = 0;
+
 EXCLUDES(lvinfo_sem)
 void lvinfo_display(int top, int bottom)
 {
@@ -599,6 +605,15 @@ void lvinfo_display(int top, int bottom)
         layout_dirty = 0;
     }
     
+    if (lvinfo_zoom_hide && lv && !gui_menu_shown())   /* KIB ZM1 */
+    {
+        if (top && !lvi_zh_top) { bmp_fill(COLOR_EMPTY, lvi_x0, get_ml_topbar_pos(), lvi_w, 32); lvi_zh_top = 1; }
+        if (bottom && !lvi_zh_bot) { bmp_fill(COLOR_EMPTY, lvi_x0, get_ml_bottombar_pos(), lvi_w, 32); lvi_zh_bot = 1; }
+        give_semaphore(lvinfo_sem);
+        return;
+    }
+    lvi_zh_top = lvi_zh_bot = 0;
+
     if (top)
     {
         lvinfo_align_and_display(top_items, top_count, lvi_x0, get_ml_topbar_pos(), lvi_w, 32);

@@ -14,6 +14,11 @@ static uint32_t og2_rdab0 = 0, og2_h0 = 0, og2_hn = 0, og2_hchg = 0, og2_clr = 0
 static volatile uint32_t og2_c4s = 0;   /* FX668: STOPu sezeni s bezicim ch4 (snimek nedopsan pri STOP = slurp ho prezbroji zivy) — BOOTFIX OG2; FX679 brana 7.4 za REC */
 static volatile uint32_t og2_c4k = 0, og2_pvs = 0;   /* FX679: pojistka 7.4 Centre za REC (2× ch4 pri STOP ⇒ nahled dolu do konce klipu); pozadavek sezeni pred REC (7.4 ⇒ za REC Centre) */
 static volatile uint32_t og2_prep = 0;   /* PREPARING..STOPPED klipu (r0_rec_cbr) */
+/* FX682 (user FX681 krok 7–8: po zavreni menu v 5.8K ~2 s ruzovy sum, nez OG2 znovu nabehne): sezeni skoncilo JEN kvuli ML menu (duvod 1, pripadne + 2 hold crop_rec)
+ * a od te doby LV nestalo / nezoomovalo (og2_lvg), RAW buffer i 6804 stejne ⇒ LV se neprestavovalo ⇒ klid pred startem OG2_CALM_MENU misto 1,5 s (ten ceka na ustaleni
+ * po startu LV / OG1). Hold crop_rec (cm_lv_apply po menu) dal blokuje start (duvod 2). Kryt MENU (lvfix_kryt.inc) prekryje zbytek do 1. snimku. */
+#define OG2_CALM_MENU 300
+static uint32_t og2_fast = 0, og2_fbuf = 0, og2_f6804 = 0, og2_lvg = 0, og2_flvg = 0, og2_lastfast = 0, og2_nfast = 0;
 static char og2_b[512];
 static void og2_put(const char *b)   /* 1 radek do BOOTFIX (fio_ok); ne za REC, ne po vypinaci */
 {
@@ -45,6 +50,18 @@ static uint32_t og2_why_now(const uint8_t *src)   /* proc nahled nesmi bezet (bi
     if ((og2_prep || r0_hold) && !og2_rec) w |= 8192u;
     if (og2_c4k) w |= 0x4000u;   /* FX679: za REC 7.4 Centre ch4 pri STOP 2× ⇒ nahled dolu do konce klipu (zaznam ma prednost) */
     return w;
+}
+/* FX682 (user FX681 krok 5: „5.7K 1.53 za REC dole ~3 % blika bily sum“): za REC mlv_lite strida fullsize_buffers[0] (shoot / SRM) a raw_info.buffer; hned za [0] lezi
+ * sloty klipu [M LVR00 FX681: „56d44874: 19MB after full-res buffer“] ⇒ RD ANAM cte spodnich ~34 r. IN-A kazdeho druheho snimku z dat slotu (raw_info.buffer ma tail
+ * nulovany og2_clear_tail ⇒ cerna). Export pro mlv_lite setup_buffers: kolik bajtu od zacatku RAW bufferu RD ANAM cte (radek IN-A j = RAW og2_r0 + 3j, j < H + 62 = 1350
+ * [M BOOTFIX OG2 ON „H 1288 (RD 1350 r.)“] ⇒ posledni r. 4024 ⇒ 4025 × roztec); mlv_lite za fullres bufferem necha vynulovanou rezervu do teto delky.
+ * 0 = neni potreba: jiny rezim, nahled z RAM nevyzadan; open gate cte za koncem snimku jen radky mimo aktivni obraz [K: aktivni IN-A 28..1315 ⇒ RAW <= 3922 < 3930]. Jen cteni. */
+#define OG2_RDROWS 1350
+uint32_t lvfix_og_rdspan(void)
+{
+    if (!og2_req() || og2_mode() != 2u) return 0;
+    const int32_t last = og2_r0 + 3 * (OG2_RDROWS - 1);
+    return last > 0 ? (uint32_t)(last + 1) * (uint32_t)raw_info.pitch : 0u;
 }
 static void og2_clear_tail(void)   /* AF: radky RAW za koncem snimku (3822..4024), ktere RD cte pro spodnich ~36 r. okna ⇒ nuly (= cerna) misto stareho obsahu SRM */
 {
@@ -100,6 +117,8 @@ static void og2_end(uint32_t now, uint32_t kill)   /* uklid z ulohy po dobehnuti
              (int)e6_rw, (int)e6_rw_fail, (int)og2_hchg, (int)og2_hn, (int)e12_sub, (int)a1f_e12skip, (int)og2_pv, (int)og2_r0, (int)og2_c0, (int)og2_slwab);   /* OG3: og2_en ⇒ efektivni pozadavek sezeni; FX679: aborty od zapnuti */
     og2_put(og2_b);
     og2_kreq = 0;
+    og2_fast = (!kill && (og2_why & 1u) && !(og2_why & ~3u)) ? 1u : 0u;   /* FX682: konec jen kvuli menu (+ hold crop_rec) ⇒ po zavreni rychly start, pokud LV stoji beze zmeny */
+    if (og2_fast) { og2_fbuf = (uint32_t)raw_info.buffer; og2_f6804 = (uint32_t)shamem_read(0xC0F06804u); og2_flvg = og2_lvg; }
 }
 /* KRYT2 (FX668): stav nahledu z RAM pro kryt prechodu do LV — 0 = nebude, 1 = bude, 1. snimek jeste ne, 2 = 1. snimek OG2 hotov (e3_done = snimky dokoncene
  * ve STOP haku, e2_rollback) nebo FAULT (neblokovat). FX670: cil podle POZADAVKU (Crop mood 5.8K na LCD = crop_mood_og(1), paka og2_en ne OFF, volba RAW video ON),
@@ -142,6 +161,7 @@ static void og2_nogeo(uint32_t now, uint32_t k)
 static void og2_tick(uint32_t now)   /* rl_task (m0_tick) 10×/s */
 {
     if (fx_pwr_ev) return;   /* pravidlo 1 */
+    if (!lv || LV_PAUSED || lv_dispsize != 1) og2_lvg++;   /* FX682: LV stoji / zoom ⇒ rychly start po menu neplati */
     og2_slw = (lv && !LV_PAUSED && !ps.on && og2_mode()) ? 1u : 0u;   /* FX679: FX59 cisty re-arm ch4 v 5.8K / 5.7K 1.53 (slr_hook) */
     if (og2_st == OG2_OFF || og2_st == OG2_FAULT) {
         if (og2_st == OG2_FAULT && (!lv || LV_PAUSED)) og2_st = OG2_OFF;   /* FAULT do dalsiho startu LV */
@@ -152,8 +172,9 @@ static void og2_tick(uint32_t now)   /* rl_task (m0_tick) 10×/s */
         if (!raw_info.buffer) { og2_tc = 0; return; }
         if (og2_why_now((const uint8_t *)raw_info.buffer)) { og2_tc = 0; return; }
         if (!og2_tc) { og2_tc = now | 1u; return; }
-        if ((int32_t)(now - og2_tc) < 1500) return;   /* 1,5 s klidu (LV ustalene, OG1 hotovo) */
-        og2_tc = 0; og2_why = 0;
+        const uint32_t fast = og2_fast && og2_flvg == og2_lvg && (uint32_t)raw_info.buffer == og2_fbuf && (uint32_t)shamem_read(0xC0F06804u) == og2_f6804;   /* FX682 */
+        if ((int32_t)(now - og2_tc) < (fast ? OG2_CALM_MENU : 1500)) return;   /* 1,5 s klidu (LV ustalene, OG1 hotovo); po samotnem menu OG2_CALM_MENU */
+        og2_tc = 0; og2_why = 0; og2_lastfast = fast; og2_fast = 0; if (fast) og2_nfast++;
         const int r = og2_begin(now, k);
         if (r <= 0) {
             snprintf(og2_b, sizeof(og2_b), "t=%d OG2 START NELZE (%s) rezim %d kod %d | IN-A stin 38080 %x 38088 %x 38090 %x 38094 %x | raw %x %dx%d pitch %d\n", (int)now, LVFIX_BUILD, (int)k, r,
@@ -185,11 +206,11 @@ static void og2_tick(uint32_t now)   /* rl_task (m0_tick) 10×/s */
             og2_hn++; if (h != og2_h0) og2_hchg++; og2_h0 = h; }
         if (!og2_logon && e3_done && now - og2_t0 > 2000u) {
             og2_logon = 1;
-            snprintf(og2_b, sizeof(og2_b), "t=%d OG2 ON #%d (%s) %s | snimku %d za %d ms | RD %d..%d us | zdroj %x pitch %d r0 %d c0 %d | H %d (RD %d r.) | RD 30A0C %x 10 %x 14 %x 18 %x 1C %x 24 %x 28 %x | ch13 to %d/%d | ch4 pri RD %d | tail %d\n",
+            snprintf(og2_b, sizeof(og2_b), "t=%d OG2 ON #%d (%s) %s | snimku %d za %d ms | RD %d..%d us | zdroj %x pitch %d r0 %d c0 %d | H %d (RD %d r.) | RD 30A0C %x 10 %x 14 %x 18 %x 1C %x 24 %x 28 %x | ch13 to %d/%d | ch4 pri RD %d | tail %d | start po menu %d (celkem %d)\n",
                      (int)now, (int)og2_nses, LVFIX_BUILD, og2_k == 1u ? "OPEN-GATE" : "ANAM-FULLRES", (int)e3_done, (int)(now - og2_t0), e3_rdmin == 0xFFFFFFFFu ? -1 : (int)e3_rdmin, (int)e3_rdmax,
                      (unsigned)e2_src, (int)og2_pitch, (int)og2_r0, (int)og2_c0, (int)PN_H(), (int)(PN_H() + 62u),
                      (unsigned)shamem_read(E18_BASE + 0x0Cu), (unsigned)shamem_read(E18_BASE + 0x10u), (unsigned)shamem_read(E18_BASE + 0x14u), (unsigned)shamem_read(E18_BASE + 0x18u),
-                     (unsigned)shamem_read(E18_BASE + 0x1Cu), (unsigned)shamem_read(E18_BASE + 0x24u), (unsigned)shamem_read(E18_BASE + 0x28u), (int)e11_to, (int)(e11_ok + e11_to), (int)ser_ch4_seen, (int)og2_clr);
+                     (unsigned)shamem_read(E18_BASE + 0x1Cu), (unsigned)shamem_read(E18_BASE + 0x24u), (unsigned)shamem_read(E18_BASE + 0x28u), (int)e11_to, (int)(e11_ok + e11_to), (int)ser_ch4_seen, (int)og2_clr, (int)og2_lastfast, (int)og2_nfast);
             og2_put(og2_b);
         }
     }

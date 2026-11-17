@@ -9589,6 +9589,7 @@ static int hv3_hdmi_active(void)
 
 /* FX677 (user FX676 + ZB1 [M]: v lupe 1x3 zoom 1 → 5 cropmarks Dim se starym obdelnikem 1x3 y 98..381 ~0,4–0,5 s; „ML overlay v zoomu 5x neni potreba,
  * ale JEN v lupe usera“): lupa usera = zoom 5 / 10 mimo nase sady x5 (x5_act 0) a mimo nativni Centre 1x1 (3.3K / 3.5K Centre = produktovy nahled v x5, lupa crop_zm ne). */
+extern volatile int __attribute__((weak)) lvinfo_zoom_hide;   /* jadro KIB ZM1 (lvinfo.c) */
 static int gd1_lupa(void)
 {
     if (lv_dispsize <= 1 || x5_act()) return 0;
@@ -11391,6 +11392,7 @@ static void rl_task(void *unused)
         if (pyr_watch_until && (int32_t)(pyr_watch_until - now) <= 0) pyr_watch_until = 0;
         rr_tick(now);     /* RR1: stav epizody zamku po REC (jen RAM) — pred krytem, ten z nej cte konec „Saving“ */
         kryt_tick(now);   /* KRYT2 (rl_task po fx_pwr_ev jen spi ⇒ po vypinaci se nevola) */
+        if (&lvinfo_zoom_hide) lvinfo_zoom_hide = gd1_lupa();   /* KIB ZM1 (FX682): v lupe usera jadro nekresli info listy ML (jen RAM) */
         /* SV1 (user 12.11.): zluta hlaska „Saving...“ vpravo nahore (PL83/PL90) pryc — konec klipu zakryva kryt „Saving clip“ (KRYT2);
          * mimo kryt (napr. kontrola FIRE PL80 po restartu LV do 35 s po klipu) se kreslila bez ukladani a na HDMI ujizdela doprava. */
         if (fb_by_bounce && (int32_t)(now - fb_bounce_until) > 0) { fb_by_bounce = 0; if (!bs_active && !ps.gui_grab && !ky_st) { canon_gui_enable_front_buffer(0);   /* PL42; KRYT2: gate otevre konec krytu */

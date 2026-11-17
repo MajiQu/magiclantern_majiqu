@@ -3970,7 +3970,18 @@ static void cm_sync(void)
 static const char * p25_fpstxt(int c) { return c == 3 ? "25.000" : "23.976"; }   /* P25: fps podle kodu crop_p25 (MLV fps x1000) */
 #define cm_help(info) MENU_SET_HELP("%dx%d, %s, %s fps, desqueeze %dx%d, 14b ~%d MB/s", \
     cm_13w(cm_ari()), cm_13h(cm_ari()), cm_arn[cm_ari()], p25_fpstxt(crop_p25_req), cm_13w(cm_ari()) * 3, cm_13h(cm_ari()), cm_13mbs(cm_ari()))   /* P25: fps volby; 25x: zaznam volby; 13X: odhad toku (CF 77–104 MB/s [M]) */
-#define cm_help11(info) MENU_SET_HELP("%dx%d, %s, %s fps. Preview: %s", CM_P11.w, CM_P11.h, CM_P11.as, p25_fpstxt(crop_p25_req), CM_P11.pv)   /* CM54; FX191: z tabulky; P25: fps volby */
+/* FX682 (user FX681: „u vsech polozek Crop mood souhrn zvolene konfigurace — vse vcetne ratio“): napoveda 1x1 = pomer ZAZNAMU (z nazvu presetu; .as je volba mlv_lite,
+ * u 4K 2.71 „2.67:1“ a 3K 1.60 „3:2“ pred orezem vysky) a ZVOLENY nahled (driv seznam voleb). */
+static const char * cm_pv11(void);
+static const char * cm_ar11(void)
+{
+    static char b[12]; const char * n = CM_P11.name, * sp = n; while (*sp && *sp != ' ') sp++;
+    if (!*sp) return CM_P11.as;
+    sp++; int c = 0; for (const char * q = sp; *q; q++) if (*q == ':') c = 1;
+    snprintf(b, sizeof(b), c ? "%s" : "%s:1", sp);
+    return b;
+}
+#define cm_help11(info) MENU_SET_HELP("%dx%d, %s, %s fps. Preview: %s", CM_P11.w, CM_P11.h, cm_ar11(), p25_fpstxt(crop_p25_req), cm_pv11())   /* CM54; FX191: z tabulky; P25: fps volby; FX682 */
 
 /* CM55 (user 11.10.): poradi v menu OFF / 1x1 / 1x3 / 3x3. Ulozena hodnota crop.cm_mode beze zmeny (0 OFF, 1 1x3, 2 3x3, 3 1x1);
  * menu ukazuje cm_mode_ui (jen RAM) ⇒ seznam (pickbox) i listovani maji stejne poradi. */
@@ -4185,7 +4196,7 @@ static MENU_UPDATE_FUNC(cm_main_update)
             return;
         }
         if (r->a) {   /* HFR1 / FPS1: radek s vlastnimi casovaci */
-            if (cm_p33 == 1) MENU_SET_VALUE("1080p 16:9 %sfps", r->lbl); else MENU_SET_VALUE("1080p %sfps 3x3", r->lbl);   /* UI2 (user 01.11.: v Crop mood stale 3:2) */
+            MENU_SET_VALUE("1080p %s %sfps 3x3", cm_33ar(), r->lbl);   /* UI2 (user 01.11.: v Crop mood stale 3:2); FX682: pomer i u 3:2, 3x3 i u 16:9 (jako ostatni rezimy) */
             MENU_SET_HELP("1920x%d, %s, %d.%03d fps: Canon 1080p 23.976 + own timers", cm_33h(), cm_33ar(), r->fps1k / 1000, r->fps1k % 1000);
             if (cm_hfr_off()) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "%s fps needs Canon 1080p 23.976 - now native video.", r->lbl);
             return;
@@ -4197,7 +4208,7 @@ static MENU_UPDATE_FUNC(cm_main_update)
         return;
     }
     int pi = cm_p13_idx();
-    if (pi >= 0) MENU_SET_VALUE("%s 1x3", cm_p13[pi].res); else MENU_SET_VALUE("%s %s 1x3", cm_p13[0].res, cm_arn[cm_ari()]);   /* CM50; CM52 #19: „4.1K 1x3“ / „5.7K 1x3“ */
+    if (pi >= 0) MENU_SET_VALUE("%s 1x3", cm_p13[pi].name); else MENU_SET_VALUE("%s %s 1x3", cm_p13[0].res, cm_arn[cm_ari()]);   /* CM50; CM52 #19; FX682: + pomer („5.7K 2.46 1x3“, jako 1x1 / 5.7K 1.53) */
     MENU_SET_ENABLED(1);
     cm_help(info);
     crop_update(entry, info);   /* varovani zoom x1 / 1080p jako Presets */
@@ -4291,6 +4302,14 @@ static const char * cm_prv1[2] = { "Full", "Centre" };   /* FX348: v1 (3.5K, 5.8
 static const char * cm_prv3[3] = { "Full", "Half", "Centre" };
 static const char * cm_prv4[4] = { "Full", "Full half", "Half", "Centre" };   /* FS4: 3.3K 16:9; X0F4: + UHD 2.50 / 3K 1.60 (cm_35p) */   /* HALF1 (user 07.11.: „přidat Half a vyřešit na něm REC“): 3.3K / 3K / 2.8K / 2.5K */
 static int cm_ui_prv = 0;   /* FX348: index v cm_prv1 jen pro zobrazeni (meni cm_fr_select) */
+static const char * cm_pv11(void)   /* FX682: zvoleny nahled 1x1 = hodnota polozky Preview (stejna logika jako cm_fr_update, jen cteni) */
+{
+    if (!CM_P11.x5w || cm_x5_rej) return "Centre";   /* UI1: jen Centre; PRV1: sadu odmitl vystup (HDMI) */
+    if (CM_P11.x5w == 1641) return cm_2kch[cm_2kp ? 1 : 0];
+    if (cm_czf(CM_P11.x5w)) return CM_P11.czw ? cm_prv4[cm_35p == 5 ? 1 : cm_35p == 2 ? 2 : cm_35p == 0 ? 3 : 0] : cm_prv1[cm_35p == 0];
+    const int fs = cm_fs_preset(), i = cm_fr == 4 ? (fs ? 3 : 2) : cm_fr == 2 ? (fs ? 2 : 1) : (cm_fr == 5 && fs) ? 1 : 0;
+    return fs ? cm_prv4[i] : cm_prv3[i];
+}
 static MENU_UPDATE_FUNC(cm_fr_update)
 {
     if (cm_ogc() == 1 && !CM_OG_RAMPRV) {   /* v1.0: nahled Canonu */
