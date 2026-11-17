@@ -517,12 +517,12 @@ extern WEAK_FUNC(ret_0) int lvfix_raw_partial(void);   /* lvfix BLK1: RAW buffer
  * (CPU nahled = lag), za REC overlaye pryc (jen s GD v menu), ne Frozen LV; lvfix_gd_rect = obdelnik zaznamu na LCD pro ML cropmarks. Bez lvfix (WEAK) = puvodni chovani. */
 extern WEAK_FUNC(ret_0) int lvfix_native_preview(void);
 extern WEAK_FUNC(ret_0) int lvfix_gd_rect(int *x, int *y, int *w, int *h);
-extern WEAK_FUNC(ret_0) uint32_t lvfix_og_rdspan(void);
-extern WEAK_FUNC(ret_0) int crop_mood_og_res(int *w, int *h);   /* crop_rec FX683: rozliseni zaznamu 5.8K / 5.7K 1.53 (RAW video menu, nez OG1 alokuje RAW buffer) */
-/* FX683 (user FX682: „rozliseni v RAW video se meni az po chvili, jinde hned“): v 5.8K / 5.7K 1.53 RAW buffer vznika az OG1 (~1–2,5 s po prepnuti [M FX682 BOOTFIX
- * OG1 120 764 vs prepnuti ~118 200]); do te doby raw_update_params selze a res_x / res_y jsou z minuleho rezimu ⇒ menu ukaze rozliseni zaznamu zvoleneho rezimu
- * (jen ZOBRAZENI; nastaveni a zaznam pocita mlv_lite dal z raw_info). */
-static void og_menu_res(int *w, int *h) { if (!raw_info.buffer) crop_mood_og_res(w, h); }   /* lvfix FX682: delka cteni RD ANAM od zacatku RAW bufferu (setup_buffers: vynulovana rezerva za snimkem) */
+extern WEAK_FUNC(ret_0) uint32_t lvfix_og_rdspan(void);   /* lvfix FX682: delka cteni RD ANAM od zacatku RAW bufferu (setup_buffers: vynulovana rezerva za snimkem) */
+extern WEAK_FUNC(ret_0) int crop_mood_rec_res(int *w, int *h, int raw_ok);   /* crop_rec FX684: rozliseni zaznamu zvoleneho Crop mood, dokud ho zive LV neukaze */
+/* FX683 / FX684 (user: „rozliseni v RAW video se meni az po chvili / az po vstupu do LV a zpet; at se meni pokazde, co uzivatel potvrdi“): zive raw_info
+ * pod menu jeste neni rezim zaznamu — 5.8K / 5.7K 1.53 bez RAW bufferu (vznika az OG1, ~1–2,5 s [M FX682]), 1x1 po potvrzeni v menu v x1 (x5 az po zavreni menu)
+ * ⇒ menu ukaze rozliseni ZAZNAMU zvoleneho rezimu z crop_rec. Jen ZOBRAZENI; nastaveni, buffery a zaznam pocita mlv_lite dal z raw_info. 1 = prevzato z crop_rec. */
+static int menu_res(int *w, int *h) { *w = res_x; *h = res_y; return crop_mood_rec_res(w, h, raw_info.buffer ? 1 : 0); }
 extern int get_global_draw_setting(void);
 volatile uint32_t mlvl_gd[6] = { 0 };   /* FX299 pro log lvfix: [0] should_preview dotazu, [1] vraceno 0 hradlem, [2] Framing kresleno, [3] cropmarks z lvfix, [4] kill GD za REC, [5] Frozen LV vynechan */
 static volatile int __attribute__((used, section(".data"))) gd1_kill = 1;   /* FX299 paka: 0 = overlaye za REC jako FX298 (kill_gd jen z menu) */
@@ -1309,8 +1309,9 @@ static MENU_UPDATE_FUNC(raw_main_update)
     }
     else
     {
-        {   int vw = res_x, vh = res_y; og_menu_res(&vw, &vh); MENU_SET_VALUE("ON, %dx%d", vw, vh); }   /* FX683 */
-        int crop_factor = calc_crop_factor();
+        int vw, vh; const int cm = menu_res(&vw, &vh);   /* FX683 / FX684 */
+        MENU_SET_VALUE("ON, %dx%d", vw, vh);
+        int crop_factor = cm ? 0 : calc_crop_factor();   /* FX684: z ziveho cteni by byl faktor jineho rezimu */
 /* exclude eosm. Too many inconsistencies due to crop_rec preset */
         if (crop_factor && !cam_eos_m) MENU_SET_RINFO("%s%d.%02dx", FMT_FIXEDPOINT2( crop_factor ));
     }
@@ -1352,13 +1353,15 @@ static MENU_UPDATE_FUNC(resolution_update)
     
     refresh_raw_settings(1);
 
-    {   int vw = res_x, vh = res_y; og_menu_res(&vw, &vh); MENU_SET_VALUE("%dx%d", vw, vh); }   /* FX683 */
+    int vw, vh; const int cm = menu_res(&vw, &vh);   /* FX683 / FX684 */
+    MENU_SET_VALUE("%dx%d", vw, vh);
+    if (cm) { MENU_SET_HELP("%dx%d, recording size of the selected Crop mood.", vw, vh); write_speed_update(entry, info); return; }   /* FX684: max_res_x / pomer z ziveho cteni = jiny rezim */
     int crop_factor = calc_crop_factor();
 /* exclude eosm. Too many inconsistencies due to crop_rec preset */
     if (crop_factor && !cam_eos_m) MENU_SET_RINFO("%s%d.%02dx", FMT_FIXEDPOINT2( crop_factor ));
 
     int selected_x = resolution_presets_x[resolution_index_x] + res_x_fine;
-    
+
     if (selected_x > max_res_x)
     {
         MENU_SET_HELP("%d is not possible in current video mode (max %d).", selected_x, max_res_x);
@@ -1426,10 +1429,11 @@ static MENU_UPDATE_FUNC(aspect_ratio_update)
     
     refresh_raw_settings(0);
 
+    {   int vw, vh; if (menu_res(&vw, &vh)) { MENU_SET_HELP("%dx%d, recording size of the selected Crop mood.", vw, vh); write_speed_update(entry, info); return; } }   /* FX684: „Could not get“ z ziveho cteni jineho rezimu ne */
     int num = aspect_ratio_presets_num[aspect_ratio_index];
     int den = aspect_ratio_presets_den[aspect_ratio_index];
     int selected_y = calc_res_y(res_x, max_res_y, num, den, squeeze_factor);
-    
+
     if (selected_y > max_res_y + 2)
     {
         char* ratio = guess_aspect_ratio(res_x, res_y * squeeze_factor);

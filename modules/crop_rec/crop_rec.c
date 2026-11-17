@@ -3611,14 +3611,6 @@ static const cm_ogf_t cm_ogft[3] = { { "7.4", 4095 }, { "6", 5050 }, { "5", 6060
 #define CM_OGF_N 3
 #define CM_OG_AF_B 4155   /* 5.7K 1.53: reg_override_anamorph_fullres 0x103A + 1 (jedina volba) */
 static int cm_ogc(void) { return (cm_mode == 3 && (cm_og & 1)) ? 1 : (cm_mode == 1 && (cm_og & 2)) ? 2 : 0; }   /* volba z configu (i pod prepisem prehravace — navrat) */
-int crop_mood_og_res(int *w, int *h)   /* FX683 export (mlv_lite weak): zvoleny 5.8K / 5.7K 1.53 ⇒ rozliseni ZAZNAMU (= LVR „zaznam mlv_lite“ [M FX681/682]); 0 = neni OG */
-{
-    const int k = cm_ogc();
-    if (!k) return 0;
-    if (w) *w = cm_ogt[k].w;
-    if (h) *h = cm_ogt[k].h;
-    return 1;
-}
 /* FX679 (17.11.2026, memory research_2026_11_17_74fps/SYNTEZA.md): 5.8K Frame rate 7.4 / 6 / 5. 7.4 (B 4095) s HEAD3 = 6804 hi + 1 (0xF5D) misto puvodniho
  * hi + 54 (0xF92): okno HEAD3 → dalsi proud 109 → 162 r. (3,6 → 5,35 ms). Pricina mozaiky 7.4 [M FX668/FX676 OGT1]: slurp ML (vsync az po ReadOutDone = HEAD3)
  * s haky nahledu z RAM 3,1–3,7 ms po STOP, proud dalsiho snimku uz 3,0–3,4 ms ⇒ ch4 bez zacatku snimku / zaseknuty. S 0xF5D [M FX676 user + OGT1]: start proudu
@@ -4032,6 +4024,22 @@ static void cm_33_ar(const cm_fr_t * r)
     else if (r->h == 1024) cm_pick(cm_raw_ar, 9, "1.85:1");
     else if (r->h == 960) cm_pick(cm_raw_ar, 8, "2:1");
     else cm_pick(cm_raw_ar, 4, "2.50:1");
+}
+/* FX684 export (mlv_lite weak, RAW video menu): rozliseni ZAZNAMU zvoleneho rezimu, dokud ho zive LV jeste neukazuje; 0 = mlv_lite ukaze sve (raw_info).
+ * User FX683 („zmena 3.3K → 3K a RAW je Full HD, az po vstupu do LV a zpet je OK; at se meni pokazde, co uzivatel potvrdi“): 1x1 (33K / CENTER_Z) dava RAW
+ * zaznamu jen v x5 — vstup do x5 dela polling az MIMO menu (return pri menu_shown), potvrzeni SET v menu (CM23 → cm_lv_apply_menu) konci zoom bounce
+ * v x1 (CM33) ⇒ pod menu raw_info = cteni x1 (~1920 sirka) a mlv_lite ukazuje to. Rozmery = tabulka presetu (CM_P11 w × h = zaznam mlv_lite
+ * [M FX683 FX193 „mlv_lite 4096x1510 / 3520x1472 / 3264x1836“ = zaznam sady]). Jen ZOBRAZENI; zaznam a buffery pocita mlv_lite dal z raw_info (REC jen mimo menu, po x5).
+ * OG (5.8K / 5.7K 1.53, FX683): RAW buffer vznika az OG1 ⇒ tabulka jen bez RAW bufferu (raw_ok 0). 1x3 / 3x3 se aplikuji v menu v x1 ⇒ zive raw_info plati. */
+int crop_mood_rec_res(int *w, int *h, int raw_ok)
+{
+    const int k = cm_ogc();
+    if (k) { if (raw_ok) return 0; *w = cm_ogt[k].w; *h = cm_ogt[k].h; return 1; }
+    if (!is_5D3 || cm_mode != 3 || cm_play_ovr) return 0;
+    const int active = patch_active ? crop_preset : CROP_PRESET_OFF;
+    if (lv && lv_dispsize == 5 && active == CROP_PRESET_MENU && !cm_x5_pend()) return 0;   /* x5 se zvolenou sadou / orezem ⇒ zive raw_info = zaznam */
+    *w = CM_P11.w; *h = CM_P11.h;
+    return 1;
 }
 static void cm_mlv_set(void)
 {
