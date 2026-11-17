@@ -98,11 +98,14 @@ static CONFIG_INT("ui.rb_user", rb_user, 0);     /* posledni uzivatelska uroven 
 extern int backlight_level;
 extern void set_backlight_level(int level);
 extern volatile uint32_t __attribute__((weak)) lvfix_pwr_ev;   /* lvfix: 1. udalost vypinace / Auto power off */
-static int rb_lcdmode = -1;                      /* 0 auto, 1 manual, -1 nevime */
+/* RB2 (17.11., [M] 1134 radku UI.TXT od 28.10.: lcdmode vzdy -1, zvyseni vzdy 0 ⇒ RB1 nikdy nezvysil): vlastni PROP_HANDLER modulu na 5D3 nedostane
+ * pocatecni hodnotu (module.c prop_update_registration bez CONFIG_UNREGISTER_PROP Canon slave znovu neregistruje) ⇒ rezim jasu bere z jadra
+ * (powersave.c lcd_brightness_mode, plnen pri startu i pri kazde zmene). Bez exportu (starsi jadro) -1 = nevime ⇒ jen varovani v menu. */
+extern volatile uint32_t __attribute__((weak)) lcd_brightness_mode;
+static int rb_lcdmode(void) { return &lcd_brightness_mode ? (int)lcd_brightness_mode : -1; }   /* 0 auto, 1 manual, -1 nevime */
 static int rb_on = 0, rb_lvl = 0, rb_boot = 0;   /* zvyseno nami / uroven pred zvysenim / kontrola po startu hotova */
 static int rb_up = 0, rb_down = 0, rb_fix = 0;   /* citace: zvyseni, navraty po REC, navrat po startu */
 static int rb_tgt(int lvl) { return rb_mode >= 3 ? 7 : (lvl + rb_mode > 7 ? 7 : lvl + rb_mode); }
-PROP_HANDLER(PROP_LCD_BRIGHTNESS_MODE) { rb_lcdmode = (int)buf[0]; }   /* jen ulozit */
 static void key_step(uint32_t now);
 static CONFIG_INT("ui.rateqm", qm_btn, 0);       /* QM1: 0 = Quick menu (vychozi), 1 = Canon (RATE jako drive: jadro arrow shortcuts) */
 extern int ui_qm_key(int p, int on);             /* qmenu.c */
@@ -137,7 +140,7 @@ static unsigned int rb_tick(unsigned int ctx)
         if (rb_mode && rb_user >= 1 && rb_user <= 7 && lvl != rb_user && lvl == rb_tgt(rb_user)) { set_backlight_level(rb_user); rb_fix++; return CBR_RET_CONTINUE; }
     }
     if (!rec) { rb_user = lvl; return CBR_RET_CONTINUE; }
-    if (rb_mode && rb_lcdmode == 1 && (int32_t)(now - edge) >= 700 && rb_tgt(lvl) > lvl) { rb_lvl = lvl; set_backlight_level(rb_tgt(lvl)); rb_on = 1; rb_up++; }
+    if (rb_mode && rb_lcdmode() == 1 && (int32_t)(now - edge) >= 700 && rb_tgt(lvl) > lvl) { rb_lvl = lvl; set_backlight_level(rb_tgt(lvl)); rb_on = 1; rb_up++; }
     return CBR_RET_CONTINUE;
 }
 
@@ -297,7 +300,7 @@ static void ui_log(const char *what)
                      UI_BUILD, what, cb_hide, cb_at, cb_ret, MEM(cb_at), MEM(CB_DLG), MEM(CB_LAID), cb_hid, cb_ext, cb_mfail,
                      hs_mode, hs_cur, hs_ret, MEM(HS_ADDR), MEM(LI_DLG), (int)MEM(LI_DISP), (int)li_win_vis(), (int)MEM(0x46B54u),
                      ui_free,
-                     rb_mode, rb_user, rb_lcdmode, backlight_level, rb_up, rb_down, rb_fix,
+                     rb_mode, rb_user, rb_lcdmode(), backlight_level, rb_up, rb_down, rb_fix,
                      qb_mode, rtb_mode, crb_mode, dbb_mode, key_seen[0], key_seen[1], key_seen[2], key_seen[3],
                      key_act[0], key_act[1], key_act[2], key_act[3], key_last, key_last_on, key_gd_btn, kd_hit, kd_miss, (int)kd_qm, kd_whl,
                      !qm_btn, ui_qm_items(), ui_qm_presets(), &crop_qm_info ? crop_qm_info(2) : -1, (int)get_ms_clock());
@@ -422,7 +425,7 @@ static MENU_UPDATE_FUNC(cb_update)
 
 static MENU_UPDATE_FUNC(rb_update)
 {
-    if (rb_mode && rb_lcdmode != 1) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Set Canon LCD brightness to Manual (Auto cannot be restored).");
+    if (rb_mode && rb_lcdmode() != 1) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Set Canon LCD brightness to Manual (Auto cannot be restored).");
 }
 
 static struct menu_entry rb_menu[] = {
@@ -514,9 +517,6 @@ MODULE_CBRS_START()
     MODULE_CBR(CBR_SHOOT_TASK, rb_tick, 0)   /* RB1 + KEY4 */
 MODULE_CBRS_END()
 
-MODULE_PROPHANDLERS_START()
-    MODULE_PROPHANDLER(PROP_LCD_BRIGHTNESS_MODE)   /* RB1 */
-MODULE_PROPHANDLERS_END()
 
 MODULE_CONFIGS_START()
     MODULE_CONFIG(cb_hide)

@@ -339,7 +339,7 @@ static void idle_bmp_on()
     bmp_on();
 }
 
-static PROP_INT(PROP_LCD_BRIGHTNESS_MODE, lcd_brightness_mode);
+PROP_INT(PROP_LCD_BRIGHTNESS_MODE, lcd_brightness_mode);   /* RB2 (17.11.): export pro ui.mo (REC brightness) — handler modulu na 5D3 pocatecni hodnotu nedostane (bez CONFIG_UNREGISTER_PROP), jadro ano */
 static PROP_INT(PROP_LOGICAL_CONNECT, logical_connect); // EOS utility?
 static int old_backlight_level = 0;
 
