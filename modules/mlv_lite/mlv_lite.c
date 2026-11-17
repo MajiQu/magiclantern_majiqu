@@ -477,6 +477,14 @@ volatile uint32_t mlvl_og1[7] = { 0 };
  * Oprava: tyz postup jako OG1 (uvolnit SRM mlv_lite, RAW release + request, SRM znovu) i kdyz RAW buffer UZ je, ale mlv_lite drzi < 2 bloky a drzi celou shoot
  * pamet; 1× za alokaci mlv_lite (mlvl_mem[0]), strop 8 za zapnuti. [0] pokusu, [1] bloku SRM mlv_lite po poslednim. */
 volatile uint32_t mlvl_og1b[2] = { 0 };
+/* SLOT1 (17.11., FX662 [M]: 5.8K spatny klip = komprese zdrava (115 ms, nikdy nevisi), ale vsync po ~3 snimcich nenajde volny slot ⇒ buffer_full):
+ * pasivni snimek slotu (jen cteni RAM ve vsync) — mlvl_sl[0] pri 1. snimku klipu (pred vyberem slotu), mlvl_sl[1] pri 1. selhani vyberu slotu.
+ * slovo slotu = stav (4 b: 0 FREE 1 RESERVED 2 CAPTURING 3 LOCKED 4 FULL 5 WRITING 6 META) | velikost v 64 KiB << 4 (12 b) | (ptr >> 16) << 16; 0xFFFFFFFF = slot neni.
+ * [16] total_slot_count, [17] valid_slot_count, [18] capture_slot. mlvl_vs: [0] vsync za REC, [1] snimku odeslano kompresi, [2] navrat buffer_full,
+ * [3] nastaveni neplatne (FINISHING), [4] bez slotu, [5] frame_count pri 1. selhani (0..5 za klip); [6] SLOT2 slot 0 vracen po mereni v menu (od zapnuti). */
+#define SL1_N 16
+volatile uint32_t mlvl_sl[2][SL1_N + 3] = { { 0 } };
+volatile uint32_t mlvl_vs[7] = { 0 };
 volatile uint32_t mlvl_fb1x = 0;   /* FB1X: free_buffers s RAW bufferem jinym nez fullsize_buffers[1] (driv ASSERT) — lvdbg radek SRM1 */
 /* lvfix BLK1 (24.10.): cerna klipu ve 14 b — [0] zmerena raw.c pri startu REC, [1] zapsana do RAWI, [2] nahrazeno pevnou (kumulativni od zapnuti) */
 volatile uint32_t mlvl_blk[3] = { 0 };
@@ -1214,6 +1222,12 @@ static void measure_compression_ratio()
     {
         msleep(10);
     }
+
+    /* SLOT2 (17.11., memory project_5_8K_REC_SRM_blok_ztracen_2026_11_17): compress_task oznaci i zkusebni snimek SLOT_FULL a upstream ho nikdy nevrati.
+     * Start REC bez prestavby slotu (setup_buffers vrati 2 = konfigurace plati) pak ma slot 0 trvale FULL — neni ve fronte zapisu, nikdo ho neuvolni
+     * a blokuje slucovani sousedu ⇒ v 5.8K buffer_full po ~3 snimcich [M FX662 5 fps: klip po mereni v menu 3 sn., bez mereni 4/4 dlouhe].
+     * V klidu se slot nezmensuje (shrink_slot jen za REC) ⇒ velikost = max_frame_size, staci vratit stav. */
+    if (slots[0].status == SLOT_FULL) { slots[0].status = SLOT_FREE; mlvl_vs[6]++; }
 
     /* fixme: may not succeed from the first try (allow some retries) */
     //ASSERT(measured_compression_ratio);
@@ -3347,6 +3361,14 @@ static void compress_task()
     }
 }
 
+static FAST void sl1_snap(int k)   /* SLOT1: vsync, jen cteni RAM */
+{
+    volatile uint32_t *s = mlvl_sl[k];
+    for (int i = 0; i < SL1_N; i++)
+        s[i] = (i < total_slot_count) ? (((uint32_t)slots[i].status & 0xFu) | ((((uint32_t)slots[i].size >> 16) & 0xFFFu) << 4) | (((uint32_t)slots[i].ptr >> 16) << 16)) : 0xFFFFFFFFu;
+    s[SL1_N] = (uint32_t)total_slot_count; s[SL1_N + 1] = (uint32_t)valid_slot_count; s[SL1_N + 2] = (uint32_t)capture_slot;
+}
+
 static REQUIRES(LiveViewTask) FAST
 void process_frame(int next_fullsize_buffer_pos)
 {
@@ -3381,6 +3403,7 @@ void process_frame(int next_fullsize_buffer_pos)
     pre_record_vsync_step();
     
     /* where to save the next frame? */
+    if (!mlvl_vs[1] && !mlvl_vs[4]) sl1_snap(0);   /* SLOT1: rozvrzeni pred 1. snimkem klipu */
     capture_slot = choose_next_capture_slot(capture_slot);
 
     if (capture_slot < 0 && raw_recording_state == RAW_PRE_RECORDING)
@@ -3419,6 +3442,7 @@ void process_frame(int next_fullsize_buffer_pos)
     else
     {
         /* card too slow */
+        if (!mlvl_vs[4]++) { mlvl_vs[5] = (uint32_t)frame_count; sl1_snap(1); }   /* SLOT1 */
         buffer_full = 1;
         return;
     }
@@ -3439,6 +3463,7 @@ void process_frame(int next_fullsize_buffer_pos)
     /* let's delegate it to another task */
     ASSERT(compress_mq);
     msg_queue_post(compress_mq, capture_slot | (next_fullsize_buffer_pos << 16));
+    mlvl_vs[1]++;   /* SLOT1 */
 
     /* advance to next frame */
     frame_count++;
@@ -3459,8 +3484,9 @@ unsigned int FAST raw_rec_vsync_cbr(unsigned int unused)
     panning_update();
 
     if (!RAW_IS_RECORDING) return 0;
-    if (!raw_lv_settings_still_valid()) { raw_recording_state = RAW_FINISHING; return 0; }
-    if (buffer_full) return 0;
+    mlvl_vs[0]++;   /* SLOT1 */
+    if (!raw_lv_settings_still_valid()) { mlvl_vs[3]++; raw_recording_state = RAW_FINISHING; return 0; }
+    if (buffer_full) { mlvl_vs[2]++; return 0; }
     
     /* double-buffering */
     raw_lv_redirect_edmac(fullsize_buffers[fullsize_buffer_pos % 2]);
@@ -3935,6 +3961,8 @@ void raw_video_rec_task(uint32_t thread)
         give_semaphore(settings_sem);
 
         for (int q = 4; q < 16; q++) if (q != 10) mlvl_tc[q] = 0;   /* lvfix R0: statistika klipu */
+        for (int q = 0; q < 6; q++) mlvl_vs[q] = 0;   /* SLOT1: klip */
+        for (int q = 0; q < SL1_N + 3; q++) mlvl_sl[0][q] = mlvl_sl[1][q] = 0;
         mlvl_bst[2]++;   /* BUF1 pasivne: klipu od zapnuti */
         for (int q = 16; q < 24; q++) mlvl_bst[q] = 0;
         mlvl_bst[18] = 0xFFFFFFFFu;

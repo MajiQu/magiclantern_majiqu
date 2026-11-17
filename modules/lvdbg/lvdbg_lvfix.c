@@ -225,6 +225,7 @@ extern int __attribute__((weak)) sd_require_cfg(void);
 extern volatile uint32_t __attribute__((weak)) mlvl_wr[8];       /* FX304: mlv_lite zapis per vlakno (CF, SD): kB, ms zapis, ms mimo zapis, zapisu */
 extern volatile uint32_t __attribute__((weak)) mlvl_wg[32];      /* FX307: mlv_lite zapisy podle velikosti skupiny + duvod konce skupiny (per vlakno 16 slov) */
 extern volatile uint32_t __attribute__((weak)) mlvl_bst[25];     /* BUF1: mlv_lite rozvrzeni slotu + stav bufferu klipu (mlv_lite.c u mlvl_bst) */
+extern volatile uint32_t __attribute__((weak)) mlvl_sl[2][19], mlvl_vs[7];   /* SLOT1/SLOT2: mlv_lite snimek slotu (popis u deklarace) */
 extern volatile uint32_t __attribute__((weak)) mlvl_cpk[7];      /* FS5: mlv_lite ocas komprese nad Evf (citace) */
 extern int __attribute__((weak)) lvfix_ttl_keep(void);            /* FS5: lvfix */
 extern volatile uint32_t __attribute__((weak)) r5_ltdc[16];      /* FS6: lvfix a1 v latchi (klip); [15] readback politiky klipu */
@@ -454,6 +455,26 @@ static void rl_write(uint32_t t0)
                      &crop_mood_og ? crop_mood_og(4) : -1, &mlvl_rx ? (int)mlvl_rx : -1, &mlvl_ry ? (int)mlvl_ry : -1,
                      (int)raw_info.width, (int)raw_info.height, (int)raw_info.pitch, (unsigned)raw_info.buffer, (int)(og2_state() >> 16), (int)((og2_state() >> 8) & 0xFFu), (int)(og2_state() & 0xFFu));
         rl_app(b, n);
+        if (&mlvl_vs[0] != 0) {   /* SLOT1: vsync a sloty klipu OG3 */
+            n = snprintf(b, sizeof(b), "SLOT1 klip: vsync za REC %d, odeslano kompresi %d, navrat buffer_full %d, nastaveni neplatne %d, bez slotu %d (frame_count %d) | SLOT2 slot 0 vracen po mereni v menu (od zapnuti) %d",
+                         (int)mlvl_vs[0], (int)mlvl_vs[1], (int)mlvl_vs[2], (int)mlvl_vs[3], (int)mlvl_vs[4], (int)mlvl_vs[5], (int)mlvl_vs[6]);   /* 7 konverzi = 7 argumentu */
+            if (n > (int)sizeof(b) - 160) n = (int)sizeof(b) - 160;
+            if (&mlvl_bst[0] != 0) n += snprintf(b + n, sizeof(b) - n, " | BUF1 konec REC: ve fronte %d sn., v bufferu %d KiB, min volnych slotu %d\n",
+                                                 (int)mlvl_bst[16], (int)mlvl_bst[17], mlvl_bst[18] == 0xFFFFFFFFu ? -1 : (int)mlvl_bst[18]);
+            else b[n++] = '\n';
+            rl_app(b, n);
+            for (int k = 0; k < 2; k++) {
+                const volatile uint32_t *s = mlvl_sl[k];
+                n = snprintf(b, sizeof(b), "SLOT1 %s: total %d valid %d capture %d | i:stav(0 FREE 1 RES 2 CAP 4 FULL 5 WR)/KiB@adr>>16:", k ? "1. bez slotu" : "pred 1. snimkem", (int)s[16], (int)s[17], (int)s[18]);
+                for (int i = 0; i < 16 && n < (int)sizeof(b) - 40; i++) {
+                    if (s[i] == 0xFFFFFFFFu) break;
+                    n += snprintf(b + n, sizeof(b) - n, " %d:%d/%d@%x", i, (int)(s[i] & 0xFu), (int)(((s[i] >> 4) & 0xFFFu) * 64u), (unsigned)(s[i] >> 16));
+                }
+                if (n > (int)sizeof(b) - 2) n = (int)sizeof(b) - 2;
+                b[n++] = '\n';
+                rl_app(b, n);
+            }
+        }
     }
     if (rl_hfr >= 45000) {   /* HFR60: klip radku s kratsim ctenim — sada + RAW pri STOPu (fl 0 = ch4 hotovy pred STOP listem) */
         n = hfr_text(b, (int)sizeof(b) - 120); if (n > (int)sizeof(b) - 120) n = (int)sizeof(b) - 120;
