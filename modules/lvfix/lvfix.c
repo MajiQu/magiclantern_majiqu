@@ -3040,12 +3040,11 @@ static volatile uint32_t r5_fsc = 0, r5_ltdp = 0;   /* klip s politikou; FS6: sn
  * ocas skonci pred STOP (= jediny pripad, ktery FS5 [M FX597–FX601] overil); K-B meni jen pripad „ocas by stejne pretekl“, ktery FS5 nikdy nemerila jako prinos.
  * Rozhodnuti 1× za kompresi: 1. volani (mlv_lite cprio_started hned po TTL_Start) s klicem mlvl_ttl[1] (start komprese); 2. volani (readback po kompresi) vrati totez.
  * Odhad: rezerva = r5_dlbe − ((ted − STOP) + HW delka predchozi komprese (lossless_cbr_t − jeji start) + KB_TAIL + KB_REZ); rezerva < 0 ⇒ drop (mlv_lite vrati prioritu hned,
- * ocas pod Evf; a1 dalsiho snimku rozhodne FS6 latch). Bez odhadu (1. komprese klipu, neplatny HW cas) ⇒ keep = FS5 jako FX632. Paka kb_on (.data, runtime):
- * 0 vyp (= FX632), 1 jen 4K sady X5_4K (vychozi), 2 vsechny klipy s politikou; ozbrojeni kb_arm v PREPARING. Jen RAM + hodiny, nic neblokuje, po vypinaci nic (fx_pwr_ev). */
+ * ocas pod Evf; a1 dalsiho snimku rozhodne FS6 latch). Bez odhadu (1. komprese klipu, neplatny HW cas) ⇒ keep = FS5 jako FX632. Jen 4K sady X5_4K (ozbrojeni kb_arm
+ * v PREPARING; UK17: paka kb_on odstranena — rozhodnuto 1 = jen 4K; 0 vyp = FX632 a 2 = vsechny klipy s politikou pryc). Jen RAM + hodiny, nic neblokuje, po vypinaci nic (fx_pwr_ev). */
 #define KB_TAIL 750u   /* us: ocas SW po HW konci komprese s FS5 [M FX632 „konec SW − HW“ ~0,72 ms] */
 #define KB_REZ  200u   /* us: rezerva */
-static volatile uint32_t __attribute__((used, section(".data"))) kb_on = 1;
-static volatile uint32_t kb_arm = 0, kb_onp = 0, kb_key = 0, kb_val = 1, kb_cpk0 = 0;
+static volatile uint32_t kb_arm = 0, kb_key = 0, kb_val = 1, kb_cpk0 = 0;
 static volatile uint32_t kb_c[8];   /* klip: [0] rozhodnuti, [1] keep, [2] drop, [3] keep bez odhadu, [4] 2. volani (readback), [5] HW delka posledni pouzite komprese us,
                                     * FX634: [6] soucet / [7] max (hak po TTL_Start − tc0) us = priprava komprese */
 static volatile int32_t kb_mmin = 100000, kb_mlast = 0;   /* rezerva odhadu (us): min za klip, posledni */
@@ -9695,7 +9694,7 @@ static void r0_rec_cbr(uint32_t ev, void *ctx, void *hdr)   /* MLV_REC_EVENT_PRE
         es2_skrd_n = 0; es2_pk_n = 0; es2_ref_ok = 0; es2_done_dst = 0; memset((void *)es2_pk, 0, sizeof(es2_pk));   /* FX306; FX307: vzorky klipu od nuly */
         if (es2_act) es2_clip++;
         r5_fsc = keep; r5_ltdp = 0; memset((void *)r5_ltdc, 0, sizeof(r5_ltdc));   /* politika klipu REC s nahledem (FX321 + FS5 + FS6), prehled u R5_DLMAX */
-        kb_onp = kb_on; kb_arm = (keep && (kb_onp == 2u || (kb_onp == 1u && X5_4K(x5_act())))) ? 1u : 0u; kb_key = 0; kb_val = 1u; kb_mmin = 100000; kb_mlast = 0;   /* FX633 K-B */
+        kb_arm = (keep && X5_4K(x5_act())) ? 1u : 0u; kb_key = 0; kb_val = 1u; kb_mmin = 100000; kb_mlast = 0;   /* FX633 K-B */
         memset((void *)kb_c, 0, sizeof(kb_c)); kb_cpk0 = (&mlvl_cpk[0] != 0) ? mlvl_cpk[0] : 0u;
         memset((void *)kc_c, 0, sizeof(kc_c)); memset((void *)kc_ch, 0, sizeof(kc_ch)); memset((void *)kc_hh, 0, sizeof(kc_hh)); kc_cmax = -100000; kc_sp = 0; kc_tid = (&mlvl_ttl[0] != 0) ? mlvl_ttl[3] : 0u;   /* FX633 KC1 */
         rb_on = (keep && dh_ev) ? 1u : 0u; if (&lossless_seg_on != 0) lossless_seg_on = rb_on;   /* RB1: jen s debug kitem */
@@ -10746,7 +10745,6 @@ static const struct lvfix_cfg_item uk_cfg_tab[] = {
     { "conlog", &con_on, 1 }, { "bootscr", &bs_on, 1 }, { "bootdly2", &lvfix_bootdly, 1 },
     { "vl", (const volatile int *)&vl_on, 0 },
     { "lvg2", (const volatile int *)&lvg2_on, 0 }, { "kit", &lvfix_dbgkit, 0 }, { "hz1", (const volatile int *)&hz_on, 0 },
-    { "kb", (const volatile int *)&kb_on, 0 },   /* FX633 K-B */
 };
  
 /* PL57: geometrie pruhu po prvnim nalezu (konec horniho / zacatek dolniho) ⇒ hlidat i castecne prekresleni */

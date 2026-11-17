@@ -428,8 +428,6 @@ static const struct lvfix_dst *lvdbg_lvd;   /* nastavi lvdbg_lvfix_attach (kontr
 #define kb_cpk0 (*lvdbg_lvd->kb_cpk0)
 #define kb_mlast (*lvdbg_lvd->kb_mlast)
 #define kb_mmin (*lvdbg_lvd->kb_mmin)
-#define kb_on (*lvdbg_lvd->kb_on)
-#define kb_onp (*lvdbg_lvd->kb_onp)
 #define kc_c (*lvdbg_lvd->kc_c)
 #define kc_ch (*lvdbg_lvd->kc_ch)
 #define kc_cmax (*lvdbg_lvd->kc_cmax)
