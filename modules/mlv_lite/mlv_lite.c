@@ -495,7 +495,7 @@ volatile uint32_t mlvl_bits[5] = { 0 };
  * mlvl_sndmeta 1: chunky mensi nez slot (dnes nevyuzite) = meta-pool SLOT_META; mlv_rec_get_free_slot bere nejdriv z nej, pak video slot jako dnes; mlv_snd beze zmeny.
  * Paka se cte pri stavbe slotu (zmena ⇒ setup_buffers postavi znovu); vychozi 0 (pravidlo 12); prepina lvtest cast „SND1 ABAB“.
  * (HUF1 Huffman T6 odstranen FX647: T6 tabulka z ROM ⇒ koder JP57 nevyda nic, Compression error -2, ASSERT + ERR70 [M FX646, DEAD_ENDS].) */
-volatile int mlvl_sndmeta = 0;
+volatile int mlvl_sndmeta = 1;   /* FX664 SND1 test (17.11.): ZAP — 5.8K: mlv_snd jinak zamkne 2 cele 32MB video sloty z 5 [M FX663 SLOT1], shoot ~35 MB v chuncich < slot nevyuzito */
 static int sm_act = 0, sm_n = 0, configured_sndmeta = -1;
 #define SM_MIN (1 << 20)
 #define SM_MAX 4
@@ -3701,7 +3701,6 @@ void init_mlv_chunk_headers(struct raw_info * raw_info)
     rawi_hdr.raw_info.white_level = (white14 + bpp_scaling/2) / bpp_scaling;
     mlvl_bits[0] = BPP; mlvl_bits[1] = BPP_D; mlvl_bits[2] = (uint32_t)bitdepth;   /* FX348 BIT1 */
     mlvl_bits[3] = rawi_hdr.raw_info.white_level; mlvl_bits[4] = output_format;
-    mlvl_snd[3] = mlvl_snd[4] = mlvl_snd[5] = 0;   /* SND1 citace klipu */
 
 /* round trip analog gain bits reduction. Only EOSM for now. Setting registry flag. Hopefully not affection output. Connected with raw_lv_settings_still_valid() in raw.c */
 if (cam_5d3_113 || cam_5d3_123)
@@ -3962,6 +3961,8 @@ void raw_video_rec_task(uint32_t thread)
 
         for (int q = 4; q < 16; q++) if (q != 10) mlvl_tc[q] = 0;   /* lvfix R0: statistika klipu */
         for (int q = 0; q < 6; q++) mlvl_vs[q] = 0;   /* SLOT1: klip */
+        mlvl_snd[3] = mlvl_snd[4] = mlvl_snd[5] = 0;   /* SND1 citace klipu — FX664: tady (PREPARING), ne v init_mlv_chunk_headers: ta bezi AZ PO STARTING cbr,
+                                                        * kde mlv_snd sloty bere ⇒ citace vzdy 0 (16.11. zaver „zvuk nebere sloty“ = artefakt) */
         for (int q = 0; q < SL1_N + 3; q++) mlvl_sl[0][q] = mlvl_sl[1][q] = 0;
         mlvl_bst[2]++;   /* BUF1 pasivne: klipu od zapnuti */
         for (int q = 16; q < 24; q++) mlvl_bst[q] = 0;
