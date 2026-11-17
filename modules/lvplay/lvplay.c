@@ -2195,18 +2195,21 @@ static void pl_session(void)
     }
     for (int k = 0; k < PR_NB; k++) pr_ring[k] = 0;   /* PLAY1: zadne stare ukazatele (1x1 jen 2 sloty) */
     pl_af_ses = 0; pl_rb_rows = 0;
-    if (!x5 && !pl_gal_start && pl_nat && pl_menu_sel >= 0 && pl_menu_sel < ser_nmlv) {   /* AF1 / R58: klip, kterym sezeni zacina, urci slot PRED alokaci (B_PLAY §7 PAST a) */
+    if (!pl_gal_start && pl_menu_sel >= 0 && pl_menu_sel < ser_nmlv) {   /* AF1 / R58: klip, kterym sezeni zacina, urci slot PRED alokaci (B_PLAY §7 PAST a); R58B: hlavicka v kazdem rezimu (duvod do logu) */
         uint8_t *hb = malloc(8192u + 64u); int r58 = 0;
         if (hb) {
             sync_caches(); uint8_t *ob = pl_hbuf; pl_hbuf = (uint8_t *)((((uint32_t)hb + 63u) & ~63u) | 0x40000000u);   /* jako PX1 v pl_step */
             ser_mlv_t *m = &ser_mlv[pl_menu_sel];
             if (pl_head(m) && (pl_inf.vcls & 0x20u)) {
-                if (pl_af(m)) {   /* slot = horni mez pl_af_geo pro H <= Hb: cy + 1 + 3·(Hb + 62) + 70 (pl_load overi presne a pripadne 1× restartuje) */
+                if (!x5 && pl_nat && pl_af(m)) {   /* slot = horni mez pl_af_geo pro H <= Hb: cy + 1 + 3·(Hb + 62) + 70 (pl_load overi presne a pripadne 1× restartuje) */
                     const uint32_t Hb = lf->nat_H() > 1290u ? lf->nat_H() : 1290u, rows = pl_inf.cy + 3u * Hb + 257u;
                     RB = D_PITCH * rows; NBW = 2u; pl_nring = 2u; pl_sbsz = PL_SBSZ_X5; pl_af_ses = 1;
                     SP("AF1 SEZENI 5.7K 1.53 %s %dx%d @%d,%d (1. VIDF %d B): slot %d r. = %d B x %d, zdroj %d B x %d (H nativu %d)\n", pl_base(m->path), m->xr, m->yr, (int)pl_inf.cx, (int)pl_inf.cy,
                        (int)pl_inf.v0sz, (int)rows, (int)RB, (int)NBW, (int)pl_sbsz, PL_NSB, (int)lf->nat_H());
-                } else if (pl_fullres(m) && pl_tprobe) {   /* R58 (FX669): 5.8K — vzorkovac lvtest smi 1x dekodovat 1. snimek (jen kdyz ho tam user zapnul), pamet si bere sam */
+                } else if (pl_fullres(m) && !pl_af(m) && (x5 || !pl_nat || !pl_tprobe)) {   /* R58B: proc recon NEBEZI (klip 5.8K, sezeni mimo nativ / bez lvtest) */
+                    SP("R58 skipped: klip %s %dx%d, sezeni %s, vzorkovac lvtest %s (recon jen pri startu sezeni v nativu 3x3)\n", pl_base(m->path), m->xr, m->yr,
+                       x5 ? "1x1 (a1)" : pl_nat ? "nativ" : "1x3", pl_tprobe ? "pripojen" : "CHYBI");
+                } else if (pl_fullres(m) && !pl_af(m)) {   /* R58 (FX669): 5.8K — vzorkovac lvtest smi 1x dekodovat 1. snimek (jen kdyz ho tam user zapnul), pamet si bere sam */
                     struct lvplay_tframe f = { .src_sz = pl_inf.v0sz, .W = m->xr, .H = m->yr, .log = pl_log, .log_n = &ser_sn, .log_sz = PL_LOG_SZ,
                                                .path = m->path, .v0off = pl_inf.v0off, .cx = pl_inf.cx, .cy = pl_inf.cy };
                     r58 = pl_tprobe->ev(LVPLAY_TP_FULLRES, &f) == 1;
@@ -2925,7 +2928,10 @@ static void pl_step(uint32_t now)
             if (raw) { sync_caches(); uint8_t *ob = pl_hbuf; pl_hbuf = (uint8_t *)((((uint32_t)raw + 63u) & ~63u) | 0x40000000u);
                        if (pl_head(&ser_mlv[pl_menu_sel])) { want = pl_kind_of(&ser_mlv[pl_menu_sel]); if (want == LVM_13) wgeo = pl_geo_of(&ser_mlv[pl_menu_sel]); wt = pl_p5_ok() ? pl_tgt_of(&ser_mlv[pl_menu_sel]) : 0;
                                                              c169x = want == LVM_NAT && lv_mode_of(r6) == LVM_NAT && pl_c169() && !pl_c169_fit(&ser_mlv[pl_menu_sel]);
-                                                             to169 = want == LVM_NAT && !pl_c169() && pl_c169_can() && pl_c169_fit(&ser_mlv[pl_menu_sel]); }
+                                                             to169 = want == LVM_NAT && !pl_c169() && pl_c169_can() && pl_c169_fit(&ser_mlv[pl_menu_sel]);
+                                                             if (want == LVM_NONE && (pl_inf.vcls & 0x20u) && pl_fullres(&ser_mlv[pl_menu_sel]) && !pl_af(&ser_mlv[pl_menu_sel])
+                                                                 && lv_mode_of(r6) != LVM_NAT && pl_tp(LVPLAY_TP_FULLRES_Q, 0) == 1) {   /* R58B (FX674; FX671 [M] P02: PLAY v 1x3 ⇒ sezeni 1x3 ⇒ FULLRES nikdy) */
+                                                                 want = LVM_NAT; if (pl_p5_ok()) wt = 2; pl_wlog("R58 armed: klip 5.8K, vzorkovac lvtest chce recon => prepnout do 3x3"); } }
                        if (want == LVM_NONE && &crop_mood_og && crop_mood_og(0) && lv_mode_of(r6) == LVM_NONE) { want = LVM_NAT; if (pl_p5_ok()) wt = 2; }   /* OG3: klip mimo prehravac (5.8K / 5.7K 1.53) z LV 5.8K / 5.7K ⇒ 3x3 (overena cesta PX1) a hlaska u klipu, ne 60 s „Waiting“ */
                        pl_hbuf = ob; free(raw); }
         }
