@@ -228,6 +228,9 @@ extern volatile uint32_t __attribute__((weak)) mlvl_bst[25];     /* BUF1: mlv_li
 extern volatile uint32_t __attribute__((weak)) mlvl_cpk[7];      /* FS5: mlv_lite ocas komprese nad Evf (citace) */
 extern int __attribute__((weak)) lvfix_ttl_keep(void);            /* FS5: lvfix */
 extern volatile uint32_t __attribute__((weak)) r5_ltdc[16];      /* FS6: lvfix a1 v latchi (klip); [15] readback politiky klipu */
+extern volatile uint32_t __attribute__((weak)) mlvl_srm[37];     /* SRM1 (17.11., mlv_lite): kruh bloku SRM — LVR; UK17: sem z generovaneho lvfix_decl.h (kitgen gen je zahodil) */
+extern volatile uint32_t __attribute__((weak)) mlvl_og1b[2];     /* SRM2 (17.11., mlv_lite): pokusu, bloku SRM po */
+extern volatile uint32_t __attribute__((weak)) mlvl_fb1x;        /* FB1X (17.11., mlv_lite): free_buffers s jinym RAW bufferem (driv ASSERT) */
 extern volatile uint32_t __attribute__((weak)) mlvl_linkcap_n;
 extern volatile uint32_t __attribute__((weak)) mlvl_snd[6];   /* SND1 (mlv_lite, 16.11.) */
 extern volatile uint32_t __attribute__((weak)) mlvl_blk[3];       /* BLK1: cerna klipu zmerena / zapsana do RAWI / nahrazeno pevnou — popis u deklarace v mlv_lite */
