@@ -3428,8 +3428,7 @@ static void sk_bad(int ab)   /* MOD58: vadny snimek mimo timeout — (abort ch4 
 #define SV_DEC2  32768u   /* off1b = xb ⇒ kazdy 2. radek (KONTROLA: sudy krok ⇒ Bayer rozbity, cekame spatne barvy) */
 #define SV_DEC3S 65536u   /* DEC3 ve skupinach: ya+1 = 780 r., yn = 2, off3 skok na zacatek ⇒ 3× tentyz decimovany snimek, nic za koncem */
 static volatile uint32_t dc_rb[3] = { 0, 0, 0 };
-static volatile uint32_t hr_step = 1, hr_n = 0, hr_skip = 0; static volatile int32_t hr_row0 = 0;   /* DC2: decimace sezeni prehravace (api hw_rd) */
-static volatile uint32_t pog_p = 0, pog_sz = 0, pog_n = 0, pog_skip = 0; static volatile int32_t pog_raw0 = 0;   /* PL58C: vzor OG2 Full nad slotem prehravace (api hw_og; pog_p 0 = vypnuto) */   /* R7: zpetne cteni RD 0x2A po SetEDmac: +0x0C (xb/yb), +0x14 (ya/yn?), +0x28 (off3) */
+static volatile uint32_t hr_step = 1, hr_n = 0, hr_skip = 0; static volatile int32_t hr_row0 = 0;   /* DC2: decimace sezeni prehravace (api hw_rd) */   /* R7: zpetne cteni RD 0x2A po SetEDmac: +0x0C (xb/yb), +0x14 (ya/yn?), +0x28 (off3) */
 static volatile uint32_t dc_off1b = 0, dc_ya = 0, dc_yn = 0, dc_yb = 0, dc_skip = 0; static volatile int32_t dc_off3 = 0; static volatile uint32_t dc_span = 0, dc_src = 0;
 static uint8_t *ser_seq[32]; static volatile uint32_t ser_seq_n = 0, ser_seq_hold = 1;
 /* SER29/PL1: stav sezeni prehravace (zdroj displeje ps.show = posledni dekodovany snimek, nekesovana adresa) — sdileny s lvplay */
@@ -8643,14 +8642,6 @@ static void e2_hook_in(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* engio:
         if ((s2 & 0xE0000000u) == 0x40000000u && hi < 0x5F000000u && hi > s2) { src = s2; inf.off1b = (hr_step - 1u) * inf.xb; hr_n++; }
         else hr_skip++;
     }
-    if (src && ps.on && hg == &hg_nat && pog_p) {   /* PL58C: klip 5.8K v prehravaci — vzor OG2 Full (dlazdice jako og2_k 1 nize) nad slotem, virtualni RAW (0,0) = src + pog_raw0 */
-        const uint32_t p = pog_p, rows = inf.yb + 1u, s2 = (uint32_t)((int32_t)src + pog_raw0 + og2_r0 * (int32_t)p + og2_c0), span = (rows - 1u) * 3u * p + 259u * 42u + 14u;
-        if (rows > 1u && s2 >= src && span <= pog_sz && s2 - src <= pog_sz - span && (s2 & 0xE0000000u) == 0x40000000u) {   /* cteni jen uvnitr slotu */
-            src = s2; e2_src = s2; pog_n++;
-            inf.xa = 14u; inf.xn = 259u; inf.off2a = 28u; inf.off2b = 28u; inf.xb = 14u; inf.ya = 0u; inf.yb = 0u;
-            inf.yn = rows - 1u; inf.off1a = 0u; inf.off1b = 0u; inf.off3 = 3u * p - (259u * 42u + 14u);
-        } else pog_skip++;
-    }
     if (src && og2_on && hg == &hg_nat) {   /* OG2: zivy RAW open gate / anam. fullres; geometrie Shreku/developu/LCD nativni (H + 62 r.) */
         if (og2_rec && RECORDING && og2_done) { src = 0x40000000u | og2_done; og2_rc[OG5_SRC]++; }   /* OG5: za REC dopsany buffer double-bufferu mlv_lite (cil slurpu pred timto STOP; TTL komprimuje tentyz) — ne raw_info.buffer */
         const uint32_t p = og2_pitch, rows = inf.yb + 1u, ctr = (og2_k == 1u && og2_pv == 2u) ? 1u : 0u;   /* OG3: pozadavek zachyceny pri startu sezeni */
@@ -10565,14 +10556,7 @@ static int api_hivt_ready(void) { return hivt_ready; }
 static void api_fire_stats(uint32_t *full, uint32_t *rows, uint32_t *armed) { *full = dv_s_full; *rows = dv_lastrows; *armed = pset_armed; }
 static int api_fb_bounce(void) { return fb_by_bounce; }
 static int api_fio_ok(void) { return fio_ok(); }
-static void api_hw_mode(int kind) { pog_p = 0; if (a1e_on && hg == &hg_x5) { hr_step = 1; return; } hg = kind == LVM_NAT ? &hg_nat : &hg_13; hr_step = 1; }   /* PL58C: i vzor OG vypnout */
-static void api_hw_og(uint32_t pitch, int32_t raw0, uint32_t size, int32_t *o)   /* PL58C — viz lvfix_api.h */
-{
-    if (o) { o[0] = og2_r0; o[1] = og2_c0; return; }
-    if (pitch != pog_p || raw0 != pog_raw0 || size != pog_sz) SP("PL58C hw_og: roztec %d -> %d, RAW0 %d, slot %d B, og2_r0 %d c0 %d (snimku se vzorem %d, mimo slot %d)\n",
-                                                                 (int)pog_p, (int)pitch, (int)raw0, (int)size, (int)og2_r0, (int)og2_c0, (int)pog_n, (int)pog_skip);
-    pog_p = 0; pog_raw0 = raw0; pog_sz = size; pog_p = pitch;   /* rozteč posledni (RD hak ji bere jako hradlo) */
-}   /* PLAY1: a1 vlastni hg_x5 (LVM_X5 / konec sezeni v x5 nic nemeni) */
+static void api_hw_mode(int kind) { if (a1e_on && hg == &hg_x5) { hr_step = 1; return; } hg = kind == LVM_NAT ? &hg_nat : &hg_13; hr_step = 1; }   /* PLAY1: a1 vlastni hg_x5 (LVM_X5 / konec sezeni v x5 nic nemeni) */
 static void api_hw_rd(uint32_t step, int32_t row0)   /* DC2 */
 {
     if (step < 1u || step > 5u) step = 1u;
@@ -10607,10 +10591,8 @@ static void api_nat_report(void)   /* PL88: denik sad (STOP = c13 ⇒ sada Shrek
 }
 static void api_session(int on)   /* sezeni prehravace: HW cesta „serie“ (ser_on), logy do souhrnu lvplay */
 {
-    if (on) { ser_vi = 0; ser_abort = 0; ser_nv = 1; ser_t_start = (uint32_t)get_ms_clock(); e43_set = 0; hr_step = 1; hr_n = 0; hr_skip = 0; hr_row0 = 0; pog_p = 0; pog_n = 0; pog_skip = 0; sp_cl = cl != 0; ser_on = 1; }   /* PL87: e43 nezdedit z minuleho sezeni */
+    if (on) { ser_vi = 0; ser_abort = 0; ser_nv = 1; ser_t_start = (uint32_t)get_ms_clock(); e43_set = 0; hr_step = 1; hr_n = 0; hr_skip = 0; hr_row0 = 0; sp_cl = cl != 0; ser_on = 1; }   /* PL87: e43 nezdedit z minuleho sezeni */
     else { if (hr_n || hr_skip) SP("DC2 sezeni: snimku decimovano %d, mimo RAM (bez decimace) %d\n", (int)hr_n, (int)hr_skip);
-           if (pog_n || pog_skip) SP("PL58C sezeni: snimku se vzorem OG %d, mimo slot (bez vzoru) %d\n", (int)pog_n, (int)pog_skip);
-           pog_p = 0;
            rc72_dec = 0; rc72_leak = 0;
            rb71_chg = 0; rb71_dec = 0; hr_step = 1; ser_on = a1e_on ? 1u : 0u; sp_cl = 0; }   /* PLAY1: a1 (x5) bezi dal ⇒ jeho ser_on nechat */
 }
@@ -10725,9 +10707,8 @@ static const struct lvfix_api lvfix_api_v1 = {
     .lv_check = ser_check, .lv_reinit = ser_bounce, .dec_live = ser_dec_live, .dec_paused = api_dec_paused,
     .hw_rd = api_hw_rd, .fire_mode = api_fire_mode, .dec_diag = api_dec_diag, .lv_sec = api_lv_sec,
     .x5_geo = api_x5_geo, .x5_attach = api_x5_attach, .x5_poll = api_x5_poll,   /* PLAY1 */
-    .hw_og = api_hw_og,   /* PL58C (API 9) */
 };
-const struct lvfix_api *lvfix_get_api(int ver) { return (ver == LVFIX_API_VER || ver == 8) && !lvfix_blocked ? &lvfix_api_v1 : 0; }   /* PL58C: API 9 = 8 + hw_og na konci ⇒ v8 klienti (ui, mlv_lite) beze zmeny */
+const struct lvfix_api *lvfix_get_api(int ver) { return ver == LVFIX_API_VER && !lvfix_blocked ? &lvfix_api_v1 : 0; }
 static void edo_hook(uint32_t *regs, uint32_t *stack, uint32_t pc);
 static uint32_t e7_tv = 0, e7_post = 0;   /* PLAY7 */
 /* PL35: ODKLAD FIRE PO STARTU — pri bootu bezi LV nejdriv nativne (Canon si rozdeli pamet), FIRE az po lvfix_bootdly s,
