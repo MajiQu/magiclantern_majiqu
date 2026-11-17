@@ -579,6 +579,7 @@ static int pl_kind_of(ser_mlv_t *m) { return !(pl_inf.vcls & 0x20u) ? LVM_NONE :
  * ve 24p (okno H3→VD 40p 3,3 ms) ⇒ klip 1080p (i 40p) i galerie se prehraji ve 3x3 24p overenou cestou PX1 (crop_mood_play 2) a po konci navrat (PX5). */
 extern int __attribute__((weak)) crop_mood_hfr(int cfg);
 extern int __attribute__((weak)) crop_mood_og(int cfg);   /* OG3: crop_rec — 1 / 2 = LV bezi v Crop mood 5.8K / 5.7K 1.53 (prehravac v nem nehraje) */
+static volatile uint32_t pl_og_take = 0;   /* PL-OG (FX652): kolikrat jsme vzali PLAY v LV 5.8K / 5.7K 1.53 (Crop mood OG) — pl_ready */
 static int lv_mode_of(uint32_t r6804) { return fire_tgt13() ? LVM_13 : (r6804 == lg_nat.r6804 && !(&crop_mood_hfr && crop_mood_hfr(0))) ? LVM_NAT : LVM_NONE; }   /* GL5: bezici (cileny) rezim LV */
 /* C169 (02.11., user: 3x3 16:9 = skutecny orez nahledu): lvfix v nativu 3x3 16:9 orizne LCD na radky RAW 133..1212 (= zaznam, crop y 132; memory
  * research_2026_11_02_3x3crop/R1_SYNTEZA.md). Klip 16:9 v tom pasu hraje v orezu (pas mimo klip neni videt); galerie a klipy 3:2 by byly useknute
@@ -2533,6 +2534,7 @@ static void pl_task(void *unused)
     if (lg->kind == LVM_X5) SP("PLAY1 1x1: RAW video VYP jako 1x3 (dekoder sdili PACK32 s zivym RAW), ch4 %d/%d, RAW automatu a1 uvolnen pri rezervaci\n", (int)c4, r_ns);   /* PLAY1 */
     SP("PX1 rezim LV: %s%s | klip %d\n", lg->kind == LVM_X5 ? "1x1 (a1)" : pl_nat ? "nativ 1080p" : "1x3", pl_xm_active ? " (PREPNUTO prehravacem, po konci zpet)" : "", pl_menu_sel);
     if (pl_p5_ok()) { const int i = crop_mood_p11_now(); SP("P5 rezim sezeni: 1x1 preset %d %s | prepnuti do 1x1 %d, restartu sezeni %d, navratu %d, bez ramecku mlv_lite %d, pojistka smycky %d (paka %d) | FX278 RAW ON pred 1x1 %d, RAW po zruseni %d | FX279 RAW VYP pred 1x1 %d, ZAP v 1x1 %d (paka %d)\n", i, i >= 0 ? crop_mood_p11_name(i) : "-", (int)pl_p5_sw, (int)pl_p5_rel, (int)pl_p5_ret, (int)pl_p5_skip3, (int)pl_p5_loop, (int)pl_p5, (int)pl_p5_rawon, (int)pl_p5_rawfix, (int)pl_p5_roff, (int)pl_p5_ron, (int)pl_p5rw); }
+    SP("PL-OG PLAY prevzato v LV 5.8K / 5.7K 1.53: %d x od zapnuti (OG ted %d)\n", (int)pl_og_take, &crop_mood_og ? crop_mood_og(0) : -1);   /* FX652 */
     pl_rest_write(was_raw, lens_info.wb_mode, lens_info.kelvin);   /* PL24 */
     if (was_raw && !r_skip) { snprintf(pl_ph, sizeof(pl_ph), "RAW video off..."); pl_raw(0); } else if (r_skip) pl_raw_ok = 1; PL_TW("raw vyp");
     if (was_raw && !pl_raw_ok) { pl_raw(0); }   /* PL9: 2. pokus */
@@ -2711,6 +2713,11 @@ static int pl_ready(void)   /* PL1b: jako ser_ok_lv + pset_armed + init_gate, al
      * deskriptor lg_nat v x5 ⇒ „START nativ 1080p“ ⇒ RAW nejde vypnout (ch4 BEZI DAL 2×) ⇒ „cannot stop RAW video“. Uspesny tok 07.11. [M] tu cekal
      * „1x1: waiting for preview (Full)“ ~1 s do „START 1x1 (a1)“. PL-C2 tedy jen pro PREVZETI klavesy (zadny pozadavek, zadne prepnuti). */
     if (!pl_req && pl_xm_state == 0 && !pl_xm_active && lv && !LV_PAUSED && !RECORDING && !gui_menu_shown() && lv_dispsize == 5) { pl_why[0] = 0; pl_c2_take++; return 1; }
+    /* PL-OG (user 17.11. po FX651: „u 5.8K pri PLAY znovu nativni Canon — ve vsech modech to musi hodit na nas prehravac“): v LV Crop mood 5.8K / 5.7K 1.53
+     * (crop_mood_og(0) != 0) nebezi FIRE ani nas develop ⇒ nize „needs 1x3 or 1080p LiveView“ a klavesa propadla Canonu (TEST_V10 C 04.11. [M]). Prepnuti z OG
+     * uz umime: sezeni (rl_task, PX1 / P5) vezme cil klipu (1x3 / 3x3 / 1x1 preset; klip 5.8K / 5.7K 1.53 ⇒ 3x3 + hlaska) a po konci crop_mood_play dotaz
+     * vrati cm_ogc (navrat do 5.8K). Jako PL-C2 tedy jen prevzit klavesu — zadny pozadavek ani prepnuti tady (GUI hak, pravidlo 4). */
+    if (!pl_req && pl_xm_state == 0 && !pl_xm_active && lv && !LV_PAUSED && !RECORDING && !gui_menu_shown() && lv_dispsize == 1 && &crop_mood_og && crop_mood_og(0) && is_movie_mode()) { pl_why[0] = 0; pl_og_take++; return 1; }
     const char *w = !lv ? "no LiveView" : LV_PAUSED ? "LiveView paused" : RECORDING ? "recording" : (lv_dispsize == 5 && !gui_menu_shown()) ? "1x1: waiting for preview (Full)" : lv_dispsize != 1 ? "zoom x5/x10 - back to x1" :
                     gui_menu_shown() ? "menu open" :
                     !fire_on() ? (r6804 == lg_nat.r6804 ? 0 : lf->fire_mode(r6804) ? (pl_ext() && !(&lvfix_h2 && lvfix_h2) ? "HDMI preview Native: use Same as LCD / Fill width" : "1x3 LV fix is OFF") : "needs 1x3 or 1080p LiveView (crop OFF)") :   /* PL87: nativ 1080p; PH1: 1x3 na HDMI jen s plátnem H2 */
@@ -3579,7 +3586,7 @@ static struct menu_entry lvplay_menu[] = {
       .children = (struct menu_entry[]) {
         { .name = "Play",  .select = pl_play_sel, .update = pl_menu_upd, .help = "Closes the menu and plays the selected clip.", .help2 = "During playback: MENU / PLAY = exit, trash = delete clip (twice = exit)." },
         { .name = "Gallery", .select = pl_gal_sel_menu, .update = pl_menu_upd, .help = "Opens the clip gallery (previews). Also: zoom button during playback." },
-        { .name = "PLAY button", .priv = &pl_playbtn, .max = 1, .choices = CHOICES("Canon playback", "MLV player"), .help = "In 1x3 or 1080p LiveView the PLAY button starts the MLV player.", .help2 = "Other modes always use Canon playback." },
+        { .name = "PLAY button", .priv = &pl_playbtn, .max = 1, .choices = CHOICES("Canon playback", "MLV player"), .help = "In movie LiveView the PLAY button starts the MLV player.", .help2 = "LV switches to the clip's mode and back (also from 5.8K)." },
         { .name = "HDMI output", .priv = &pl_hdmi, .max = 1, .choices = CHOICES("LCD only", "ON"), .help = "ON: MLV player also on an HDMI 1080 monitor (1x3, 3x3 and 1x1 clips).",
           .help2 = "1x3: HDMI preview = Same as LCD / Fill width. 1x1: 1x1 Full on HDMI." },   /* PH1; PH5 texty */
         { .name = "Clip",     .select = pl_sel_sel, .update = pl_sel_upd, .help = "Clips on CF, newest first. +SD = card spanning (.M00 on SD)." },
