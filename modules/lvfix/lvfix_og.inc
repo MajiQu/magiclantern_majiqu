@@ -314,3 +314,209 @@ static void og2_rec_prep(uint32_t ev)
     const uint32_t t0 = (uint32_t)get_ms_clock();
     while (og2_on && !(e2_state == 3u && !e3_left) && (uint32_t)get_ms_clock() - t0 < 500u && !fx_pwr_ev) msleep(20);   /* hak STOP dobehne snimek (OG 135 ms, AF 67 ms) */
 }
+/* ═══ OGT1 (FX672, 17.11.2026, memory research_2026_11_17_74fps/SYNTEZA.md) — 5.8K 7.4 fps: PASIVNI OSA SNIMKU STOP → slurp → RD → ISR ch4 → STOP ═══
+ * [M FX668] 7.4 s OG2: ch4 pri STOP bezi 81/89, zivost RAW 47/115, mozaika (5 / 6 fps 0); [M FX666] REC 7.4 bez OG2: ch4 pri STOP stoji 90/90.
+ * Hypoteza H1 (vzor 3.5K FX209/FX212, UHD U1, 3.3K 16:9 FX241): okno HEAD3 → dalsi proud jen 109 r. × 33 us = 3,6 ms; slurp ML (vsync az PO Canon ReadOutDone,
+ * s haky OG2 pozdeji) prijde po startu proudu ⇒ ch4 prijde o zacatek ⇒ snimek nedopsany / posunuty + ML prezbroji ZIVY ch4 (typ B FX59; v OG zadny abort).
+ * Zaznam snimku = interval STOP k → STOP k+1 (= snimek, ktery ch4 zacne psat po STOP k): slurp (cas, ch4 zivy?), RD start / konec (radky noveho snimku v ch4),
+ * ISR dokonceni ch4 (nas complete CBR misto prazdneho edmac_slurp_complete_cbr ML; jen pres ES branu slurpu, es_ok), stav ch4 v STOP k+1.
+ * Odvozeno: start proudu = ISR − H · t_r (t_r = (A + 1) / 24 MHz z 6008), rezerva slurpu = start proudu − slurp. RAW kontrola (rl_task 5×/s): 1. svetly radek nad
+ * aktivni oblasti (r. 60) v poslednim dopsanem bufferu (posun nahoru o k r. = chybi zacatek snimku; OB mimo cernou = bajtovy posun).
+ * Jen RAM + cteni ch4 C0F04400/08 (mimo zamcene bloky) + necachovane cteni RAW. Hradlo: lvfix_og74 != 0 a 5.8K (og2_mode 1, LV ds 1); bez paky nic (= FX671).
+ * Po vypinaci nic. Radky „OGT1“ do BOOTFIX po oknech (zmena kontextu / OGT_WN snimku / konec klipu), max OGT_NLOG; za REC a klipu nic nepise (jako og2_put). */
+#define OGT_NLOG 100u   /* radku OGT1 na zapnuti */
+#define OGT_WN   150u   /* snimku na okno (7.4 fps 20 s, 6 fps 25 s, 5 fps 30 s); za REC okno az do konce klipu */
+#define OGT_WMIN 8u     /* kratsi okno (prechod) se zahodi */
+#define OGT_RN   12u    /* posledni snimky okna do radku „kruh“ (jen okno s vadnym snimkem) */
+#define OGT_PQ   4u     /* fronta uzavrenych oken k zapisu (okno pred REC se zapise az po STOPPED ⇒ okno klipu nesmi propadnout) */
+typedef struct { uint16_t sl, slr, rd, rdr, re, rer, is, c4, fl; } ogt_f;   /* casy 10 us od STOP (0 = nebylo); radky ch4 (0xFFFF ch4 stoji, 0xFFFE mimo cil);
+                                                                           * slr 0 = ch4 pri slurpu stal, 1 + radky = zivy; fl 1 2. slurp, 2 2. ISR, 4 RD pred slurpem */
+typedef struct {
+    uint32_t ctx, t0, dur, n, fps, b, h3, og, rec, menu;
+    uint32_t okn, oks, okmin, okmax, okni;           /* dopsane (ch4 v dalsim STOP stoji): slurp po STOP soucet / min / max us; dopsane bez ISR v intervalu */
+    uint32_t bdn, bds, bdmin, bdmax;                 /* nedopsane s cistym startem (ch4 pri slurpu stal) */
+    uint32_t bln, live, c4out, nsl0, nsl2, mmin, mmax;   /* nedopsane po zivem prezbrojeni; ch4 zivy pri slurpu; ch4 mimo cil; bez slurpu; 2 slurpy; chybejicich radku */
+    uint32_t slh[8];
+    uint32_t nis, nisl, rimin, rimax; int32_t tsmin, tsmax, mgmin; uint32_t mgneg;
+    uint32_t nrd, rdmin, rdmax, rdidle, rdwait, rdflow, rdbef, remin, remax, rermax;
+    uint32_t chk, chkd, chko, bh[8];
+    ogt_f r[OGT_RN]; uint32_t rn;
+} ogt_w;
+static ogt_w ogt_W, ogt_P[OGT_PQ];
+static volatile ogt_f ogt_cur;
+static volatile uint32_t ogt_ts = 0, ogt_dst = 0, ogt_dprev = 0, ogt_pqw = 0, ogt_pqr = 0, ogt_drop = 0, ogt_nlog = 0, ogt_nw = 0, ogt_tk = 0;
+static uint32_t ogt_pitch = 10388u, ogt_h = 3930u, ogt_tl = 3300u, ogt_tfr = 129690u;   /* roztec B, radku RAW, radek senzoru 0,01 us, H · t_r us */
+static char ogt_b[800];
+static inline uint16_t ogt_t10(uint32_t d) { d /= 10u; return (uint16_t)(d > 65535u ? 65535u : d ? d : 1u); }
+static inline uint32_t ogt_rows(uint32_t p, uint32_t d) { if (!d || p < d) return 0xFFFEu; const uint32_t r = (p - d) / ogt_pitch; return r > 0xFFFDu ? 0xFFFEu : r; }
+static void ogt_fin(const volatile ogt_f *f, uint32_t per)   /* STOP (pod cli): snimek intervalu do okna */
+{
+    ogt_w *w = &ogt_W;
+    const uint32_t sl = f->sl ? 10u * f->sl : 0u, inc = (f->c4 != 0xFFFFu) ? 1u : 0u;   /* ch4 v tomto STOP jeste bezi = snimek nedopsany */
+    w->n++;
+    if (!sl) w->nsl0++;
+    if (f->fl & 1u) w->nsl2++;
+    if (f->slr) w->live++;
+    if (!inc) { w->okn++; if (sl) { w->oks += sl; if (sl < w->okmin) w->okmin = sl; if (sl > w->okmax) w->okmax = sl; } }
+    else if (!f->slr) { w->bdn++; if (sl) { w->bds += sl; if (sl < w->bdmin) w->bdmin = sl; if (sl > w->bdmax) w->bdmax = sl; } }
+    else w->bln++;
+    if (inc) { if (f->c4 >= 0xFFFEu) w->c4out++; else { const uint32_t m = (f->c4 < ogt_h) ? ogt_h - f->c4 : 0u; if (m < w->mmin) w->mmin = m; if (m > w->mmax) w->mmax = m; } }
+    if (sl) w->slh[sl < 2000u ? 0u : sl >= 5000u ? 7u : 1u + (sl - 2000u) / 500u]++;
+    uint32_t isok = 0;
+    if (f->is) {
+        const uint32_t is = 10u * f->is;
+        if (is < ogt_tfr / 2u) w->nisl++;   /* ISR brzy po STOP = dokonceni predchoziho (pozdniho / zivym prezbrojenim zkraceneho) prenosu */
+        else {
+            isok = 1u; w->nis++;
+            const int32_t ts = (int32_t)is - (int32_t)ogt_tfr;   /* start proudu po STOP (us), plati pro snimek zbrojeny pred proudem */
+            if (ts < w->tsmin) w->tsmin = ts;
+            if (ts > w->tsmax) w->tsmax = ts;
+            const uint32_t ri = per > is ? per - is : 0u; if (ri < w->rimin) w->rimin = ri; if (ri > w->rimax) w->rimax = ri;
+            if (sl) { const int32_t mg = ts - (int32_t)sl; if (mg < w->mgmin) w->mgmin = mg; if (mg < 0) w->mgneg++; }
+        }
+    }
+    if (!inc && !isok) w->okni++;
+    if (f->rd) { const uint32_t rd = 10u * f->rd; w->nrd++; if (rd < w->rdmin) w->rdmin = rd; if (rd > w->rdmax) w->rdmax = rd;
+        if (f->rdr == 0xFFFFu) w->rdidle++; else if (!f->rdr) w->rdwait++; else w->rdflow++;
+        if (f->fl & 4u) w->rdbef++; }
+    if (f->re) { const uint32_t re = 10u * f->re; if (re < w->remin) w->remin = re; if (re > w->remax) w->remax = re; if (f->rer < 0xFFFEu && f->rer > w->rermax) w->rermax = f->rer; }
+    w->r[w->rn % OGT_RN] = *(const ogt_f *)f; w->rn++;
+}
+static void ogt_stop(void)   /* nativni STOP list x1 (sw_stop_wait, 1. akce): uzavrit snimek intervalu, zalozit dalsi */
+{
+    if (fx_pwr_ev) return;   /* pravidlo 1 */
+    const uint32_t t = (uint32_t)get_us_clock(), run = MEM(0xC0F04400u) & 1u, p = MEM(0xC0F04408u) & 0x1FFFFFFFu;
+    const int o = cli();
+    if (ogt_ts) { ogt_cur.c4 = run ? (uint16_t)ogt_rows(p, ogt_dst) : 0xFFFFu; ogt_fin(&ogt_cur, t - ogt_ts); }
+    memset((void *)&ogt_cur, 0, sizeof(ogt_cur));
+    ogt_ts = t;
+    sei(o);
+}
+static void ogt_slurp(uint32_t dst)   /* slr_hook (uloha vsync, PRED prezbrojenim ch4 ML): cas + ch4 zivy? (= predchozi snimek nedopsany) */
+{
+    if (fx_pwr_ev || !ogt_ts) return;
+    const uint32_t t = (uint32_t)get_us_clock(), run = MEM(0xC0F04400u) & 1u, p = MEM(0xC0F04408u) & 0x1FFFFFFFu;
+    if (!ogt_cur.sl) {
+        ogt_cur.sl = ogt_t10(t - ogt_ts);
+        if (run) { const uint32_t r = ogt_rows(p, ogt_dst); ogt_cur.slr = (uint16_t)(r >= 0xFFFDu ? 0xFFFFu : r + 1u); }
+    } else ogt_cur.fl |= 1u;
+    ogt_dprev = ogt_dst; ogt_dst = dst & 0x1FFFFFFFu;
+}
+static void ogt_rd(uint32_t end)   /* e11_go (start RD) / e2_rd_done (konec RD, ISR): jen sezeni OG2 — kolik radku noveho snimku uz ch4 ma */
+{
+    if (!og2_on || fx_pwr_ev || !ogt_ts) return;
+    const uint32_t t = (uint32_t)get_us_clock(), run = MEM(0xC0F04400u) & 1u, p = MEM(0xC0F04408u) & 0x1FFFFFFFu;
+    const uint16_t r = run ? (uint16_t)ogt_rows(p, ogt_dst) : 0xFFFFu;
+    if (!end) { if (!ogt_cur.rd) { ogt_cur.rd = ogt_t10(t - ogt_ts); ogt_cur.rdr = r; if (!ogt_cur.sl) ogt_cur.fl |= 4u; } }
+    else if (!ogt_cur.re) { ogt_cur.re = ogt_t10(t - ogt_ts); ogt_cur.rer = r; }
+}
+static void ogt_cbr(void *ctx)   /* ISR dokonceni ch4 (WriteDMACInterrupt) — misto prazdneho edmac_slurp_complete_cbr ML; jen cas */
+{
+    (void)ctx;
+    if (!ogt_on || fx_pwr_ev || !ogt_ts) return;
+    const uint32_t d = (uint32_t)get_us_clock() - ogt_ts;
+    if (!ogt_cur.is) ogt_cur.is = ogt_t10(d); else ogt_cur.fl |= 2u;
+}
+static void ogt_regcbr(void) { if (!es2_act && !fx_pwr_ev) RegisterEDmacCompleteCBR(4u, ogt_cbr, 0); }   /* es_gate po slurpu ML (ML registruje svuj prazdny CBR pri kazdem slurpu) */
+static void ogt_wopen(uint32_t now, uint32_t ctx, uint32_t b, uint32_t h3)   /* rl_task: nove okno */
+{
+    const uint32_t fps = (uint32_t)fps_get_current_x1000(), og = (og2_on ? 1u : 0u) | ((og2_pv & 0xFu) << 4), rec = RECORDING ? 1u : 0u, menu = gui_menu_shown() ? 1u : 0u;
+    const int o = cli();
+    memset(&ogt_W, 0, sizeof(ogt_W));
+    ogt_W.ctx = ctx; ogt_W.t0 = now | 1u; ogt_W.fps = fps; ogt_W.b = b; ogt_W.h3 = h3; ogt_W.og = og; ogt_W.rec = rec; ogt_W.menu = menu;
+    ogt_W.okmin = ogt_W.bdmin = ogt_W.mmin = ogt_W.rimin = ogt_W.rdmin = ogt_W.remin = 0xFFFFFFFFu;
+    ogt_W.tsmin = ogt_W.mgmin = 0x7FFFFFFF; ogt_W.tsmax = -0x7FFFFFFF;
+    sei(o);
+}
+static void ogt_wclose(uint32_t now)   /* rl_task: okno do fronty zapisu (OGT_PQ; plna ⇒ zahodit + citac) */
+{
+    const int o = cli();
+    if (ogt_W.n >= OGT_WMIN) {
+        if (ogt_pqw - ogt_pqr < OGT_PQ) { ogt_w *q = &ogt_P[ogt_pqw % OGT_PQ]; memcpy(q, &ogt_W, sizeof(*q)); q->dur = now - ogt_W.t0; ogt_pqw++; }
+        else ogt_drop++;
+    }
+    ogt_W.n = 0;
+    sei(o);
+}
+static int ogt_rmean(void *p, int y, int x0, int x1, int dx) { int s = 0, n = 0; for (int x = x0; x < x1; x += dx) { s += raw_get_pixel_ex(p, x, y); n++; } return n ? s / n : 0; }
+static void ogt_chk(void)   /* rl_task: RAW posledniho dopsaneho snimku — 1. svetly radek nad aktivni oblasti (aktivni od r. 60 [K crop_rec skip_top]) */
+{
+    uint32_t a; { const int o = cli(); a = ogt_cur.sl ? ogt_dprev : ogt_dst; sei(o); }
+    if (!a || raw_info.width != 5936 || raw_info.height != 3930 || raw_info.pitch != 10388) return;
+    void *p = (void *)((a & 0x1FFFFFFFu) | 0x40000000u);   /* necachovany alias (psal DMA) */
+    ogt_W.chk++;
+    int ob = 0; for (int y = 1000; y <= 3000; y += 1000) ob += ogt_rmean(p, y, 24, 121, 16);
+    ob /= 3;   /* levy OB (sl. 0..137) */
+    if (ob < 1500 || ob > 2700) { ogt_W.chko++; return; }   /* OB neni cerna ⇒ bajtovy posun / smeti */
+    const int img = ogt_rmean(p, 66, 400, 5601, 400);
+    if (img - ob < 96) { ogt_W.chkd++; return; }   /* tma nahore ⇒ nerozhodne */
+    const int thr = ob + (img - ob) / 2;
+    int y0 = -1;
+    for (int y = 0; y < 40 && y0 < 0; y += 4) if (ogt_rmean(p, y, 400, 5601, 400) > thr) y0 = y;
+    for (int y = 40; y < 79 && y0 < 0; y++) if (ogt_rmean(p, y, 400, 5601, 400) > thr) y0 = y;
+    ogt_W.bh[y0 < 0 ? 7 : y0 == 0 ? 0 : y0 < 40 ? 1 : y0 < 56 ? 2 : y0 < 59 ? 3 : y0 < 62 ? 4 : y0 < 65 ? 5 : 6]++;
+}
+static void ogt_flush(uint32_t now)   /* rl_task: nejstarsi okno z fronty → BOOTFIX (1 okno na tik; jako og2_put: ne za REC / klipu, ne po vypinaci) */
+{
+    if (ogt_pqr == ogt_pqw || ogt_nlog >= OGT_NLOG || RECORDING || og2_rec || og2_prep || fx_pwr_ev || !fio_ok()) return;
+    const ogt_w *w = &ogt_P[ogt_pqr % OGT_PQ];
+    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
+    const int id = (int)ogt_nw;
+    snprintf(ogt_b, sizeof(ogt_b), "t=%d OGT1 #%d (%s) paka %d | fps %d B %x HEAD3 %x | es %d radek %d (us x100) H %d H*t %d us | OG2 %d pv %d REC %d menu %d | snimku %d za %d ms\n",
+             (int)now, id, LVFIX_BUILD, (int)lvfix_og74, (int)w->fps, (unsigned)w->b, (unsigned)w->h3, (int)es_ok, (int)ogt_tl, (int)ogt_h, (int)ogt_tfr,
+             (int)(w->og & 1u), (int)(w->og >> 4), (int)w->rec, (int)w->menu, (int)w->n, (int)w->dur);   /* 17 konverzi */
+    FIO_WriteFile(f, ogt_b, strlen(ogt_b)); ogt_nlog++;
+    snprintf(ogt_b, sizeof(ogt_b), "t=%d OGT1 #%d ch4: dopsanych %d (slurp po STOP %d..%d prum %d us, bez ISR %d) | nedopsanych: cisty start %d (slurp %d..%d prum %d us) + po zivem prezbrojeni %d | ch4 zivy pri slurpu %d, mimo cil %d | bez slurpu %d, 2 slurpy %d | chybi radku %d..%d\n",
+             (int)now, id, (int)w->okn, w->okmin == 0xFFFFFFFFu ? -1 : (int)w->okmin, (int)w->okmax, w->okn ? (int)(w->oks / w->okn) : -1, (int)w->okni,
+             (int)w->bdn, w->bdmin == 0xFFFFFFFFu ? -1 : (int)w->bdmin, (int)w->bdmax, w->bdn ? (int)(w->bds / w->bdn) : -1, (int)w->bln,
+             (int)w->live, (int)w->c4out, (int)w->nsl0, (int)w->nsl2, w->mmin == 0xFFFFFFFFu ? -1 : (int)w->mmin, (int)w->mmax);   /* 18 konverzi */
+    FIO_WriteFile(f, ogt_b, strlen(ogt_b)); ogt_nlog++;
+    snprintf(ogt_b, sizeof(ogt_b), "t=%d OGT1 #%d osa: slurp po STOP <2 %d <2,5 %d <3 %d <3,5 %d <4 %d <4,5 %d <5 %d >=5 %d ms | ISR ch4 %d (brzy po STOP %d), ISR->STOP %d..%d us | start proudu po STOP %d..%d us, rezerva slurpu min %d us, zapornych %d\n",
+             (int)now, id, (int)w->slh[0], (int)w->slh[1], (int)w->slh[2], (int)w->slh[3], (int)w->slh[4], (int)w->slh[5], (int)w->slh[6], (int)w->slh[7],
+             (int)w->nis, (int)w->nisl, w->rimin == 0xFFFFFFFFu ? -1 : (int)w->rimin, (int)w->rimax, w->nis ? (int)w->tsmin : -1, w->nis ? (int)w->tsmax : -1,
+             w->mgmin == 0x7FFFFFFF ? -1 : (int)w->mgmin, (int)w->mgneg);   /* 18 konverzi */
+    FIO_WriteFile(f, ogt_b, strlen(ogt_b)); ogt_nlog++;
+    snprintf(ogt_b, sizeof(ogt_b), "t=%d OGT1 #%d RD %d: start po STOP %d..%d us (ch4 stoji %d, zbrojen bez dat %d, tece %d; RD pred slurpem %d), konec %d..%d us, radku ch4 pri konci RD max %d\n",
+             (int)now, id, (int)w->nrd, w->rdmin == 0xFFFFFFFFu ? -1 : (int)w->rdmin, (int)w->rdmax, (int)w->rdidle, (int)w->rdwait, (int)w->rdflow, (int)w->rdbef,
+             w->remin == 0xFFFFFFFFu ? -1 : (int)w->remin, (int)w->remax, (int)w->rermax);   /* 12 konverzi */
+    FIO_WriteFile(f, ogt_b, strlen(ogt_b)); ogt_nlog++;
+    snprintf(ogt_b, sizeof(ogt_b), "t=%d OGT1 #%d RAW: vzorku %d tma %d OB mimo %d | 1. svetly r. (aktivni od 60): 0: %d, 1-39: %d, 40-55: %d, 56-58: %d, 59-61: %d, 62-64: %d, 65-78: %d, zadny: %d | zahozeno oken %d\n",
+             (int)now, id, (int)w->chk, (int)w->chkd, (int)w->chko, (int)w->bh[0], (int)w->bh[1], (int)w->bh[2], (int)w->bh[3], (int)w->bh[4], (int)w->bh[5], (int)w->bh[6], (int)w->bh[7],
+             (int)ogt_drop);   /* 14 konverzi */
+    FIO_WriteFile(f, ogt_b, strlen(ogt_b)); ogt_nlog++;
+    if (w->bdn || w->bln || w->c4out || w->live || w->nsl0 > 1u || w->nisl) {   /* kruh jen pro okno s vadnym snimkem */
+        const uint32_t k = w->rn < OGT_RN ? w->rn : OGT_RN;
+        int n = snprintf(ogt_b, sizeof(ogt_b), "t=%d OGT1 #%d kruh %d sn. [sl slr rd rdr re rer is c4 fl; cas 10 us od STOP, radky 65535 = ch4 stoji, 65534 mimo cil]:", (int)now, id, (int)k);
+        for (uint32_t i = 0; i < k && n < (int)sizeof(ogt_b) - 64; i++) {
+            const ogt_f *q = &w->r[(w->rn - k + i) % OGT_RN];
+            n += snprintf(ogt_b + n, sizeof(ogt_b) - n, " %d/%d/%d/%d/%d/%d/%d/%d/%x", (int)q->sl, (int)q->slr, (int)q->rd, (int)q->rdr, (int)q->re, (int)q->rer, (int)q->is, (int)q->c4, (unsigned)q->fl);
+        }
+        if (n < (int)sizeof(ogt_b) - 1) { ogt_b[n++] = '\n'; ogt_b[n] = 0; }
+        FIO_WriteFile(f, ogt_b, strlen(ogt_b)); ogt_nlog++;
+    }
+    FIO_CloseFile(f);
+    ogt_pqr++;
+}
+static void ogt_tick(uint32_t now)   /* rl_task 10×/s (m0_tick): hradlo, okna, RAW kontrola, zapis */
+{
+    if (fx_pwr_ev) return;   /* pravidlo 1 */
+    const uint32_t on = (lvfix_og74 && lv && !LV_PAUSED && lv_dispsize == 1 && og2_mode() == 1u) ? 1u : 0u;
+    if (!on) { if (ogt_on) { ogt_on = 0; ogt_wclose(now); } ogt_flush(now); return; }
+    const uint32_t b = (uint32_t)shamem_read(0xC0F06014u), h3 = (uint32_t)shamem_read(0xC0F0713Cu);
+    const uint32_t ctx = (b & 0xFFFFu) ^ ((h3 & 0xFFFu) << 16) ^ ((uint32_t)lvfix_og74 << 12) ^ (og2_on ? 1u << 28 : 0u) ^ ((og2_pv & 3u) << 29) ^ (RECORDING ? 1u << 31 : 0u)
+                       ^ (gui_menu_shown() ? 1u << 27 : 0u);
+    if (!ogt_on) {   /* zapnuti: geometrie a radek senzoru, novy zaznam */
+        ogt_pitch = raw_info.pitch > 0 ? (uint32_t)raw_info.pitch : 10388u; ogt_h = raw_info.height > 0 ? (uint32_t)raw_info.height : 3930u;
+        ogt_tl = ((((uint32_t)shamem_read(0xC0F06008u) & 0xFFFFu) + 1u) * 100u) / 24u;   /* 0,01 us: (A + 1) / 24 MHz [K crop_rec 0x317 ⇒ 3300] */
+        ogt_tfr = ogt_h * ogt_tl / 100u;
+        { const int o = cli(); ogt_ts = 0; memset((void *)&ogt_cur, 0, sizeof(ogt_cur)); ogt_dst = ogt_dprev = (uint32_t)raw_info.buffer & 0x1FFFFFFFu; sei(o); }
+        ogt_nw++; ogt_wopen(now, ctx, b, h3); ogt_on = 1u;
+    } else if (ctx != ogt_W.ctx || (ogt_W.n >= OGT_WN && !RECORDING)) { ogt_wclose(now); ogt_nw++; ogt_wopen(now, ctx, b, h3); }
+    if (!(ogt_tk++ & 1u)) ogt_chk();   /* 5×/s */
+    ogt_flush(now);
+}
+static void ogt_info(char *b, int n)   /* Debug menu RINFO */
+{
+    if (!lvfix_og74) { b[0] = 0; return; }
+    snprintf(b, n, "%s sn %d bad %d", ogt_on ? "on" : "off", (int)ogt_W.n, (int)(ogt_W.bdn + ogt_W.bln));
+}

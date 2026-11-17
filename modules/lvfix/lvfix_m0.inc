@@ -1012,6 +1012,7 @@ static void m0_tick(uint32_t now)   /* rl_task 10×/s */
     cz0_tick(now);       /* CZ0: pasivni recon 3.5K (CENTER_Z) */
     og2_tick(now);       /* OG2: nahled open gate / anam. fullres (paka og2_en, lvfix_og.inc) */
     og0_tick(now);       /* OG0: pasivni recon open gate / anam. fullres (29.10.) */
+    ogt_tick(now);       /* OGT1 (FX672): osa snimku 5.8K + RAW kontrola (jen s pakou lvfix_og74) */
     cz5_tick(now);       /* CZ5: vzorkovac sumu RAW (3.3K i 3.5K, nativ i a1) */
     x0_tick(now);        /* X0: pasivni recon UHD / 4K / 3K vys. (crop_czw) */
     DIAG_EV(LVFIX_EV_M0, now);   /* UK8 C3b: M0 zaznamnik rezimu (DBG_M0) = kit */

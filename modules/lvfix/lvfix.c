@@ -216,6 +216,16 @@ enum { OG5_ACT = 0, OG5_STOPS, OG5_RES, OG5_SKTTL, OG5_SKWAIT, OG5_RDS, OG5_RDD,
 static volatile uint32_t og2_rc[OG5_N];
 static int og2_ttl_wait(void);
 static int og2_kryt(void);   /* KRYT2 (FX668): 0 = nahled z RAM nebude, 1 = bude a 1. snimek jeste ne, 2 = 1. snimek OG2 hotov / FAULT (lvfix_og.inc) */
+/* OGT1 (FX672, 17.11.2026, memory research_2026_11_17_74fps/SYNTEZA.md): 5.8K 7.4 fps jen pro mereni s debug kitem + pasivni osa snimku (lvfix_og.inc).
+ * lvfix_og74 = paka (Debug → 1x3 debug → Tests „5.8K 7.4 fps (test)“, vychozi 0, neuklada se; export pro crop_rec, weak): 0 OFF (= FX671, 7.4 v nabidce neni),
+ * 1 = Frame rate 5.8K nabizi 7.4 (puvodni preset B 4095, HEAD3 0xF92), 2 = 7.4 + HEAD3 = 6804 hi + 1 (0xF5D), 3 = slot 7.4 bezi 7.2 fps (B 4210). */
+volatile int __attribute__((used, section(".data"))) lvfix_og74 = 0;
+static volatile uint32_t ogt_on = 0;   /* OGT1: zaznam bezi (paka + 5.8K LV ds 1), nastavuje rl_task (ogt_tick) */
+static void ogt_stop(void);
+static void ogt_slurp(uint32_t dst);
+static void ogt_rd(uint32_t end);
+static void ogt_regcbr(void);
+static void ogt_tick(uint32_t now);
 static void og2_nstop(void);
 static void og2_rddone(void);
 /* PLAY1 (FX271, research_2026_10_19_prehravac_1x1): prehravac 1x1 klipu v bezicim a1 (sada Full/Full REC/2K). pa_x5 = zdroj RD a1 je ps.show (slot = replika RAW
@@ -3096,6 +3106,7 @@ int lvfix_ttl_prio(void)   /* FX321: mlv_lite compress_task pred cekanim na RD �
 static void slr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
 {
     if (fx_pwr_ev) return;   /* FX81: po vypinaci nic (viz fx_pwr_hook) */
+    if (ogt_on) ogt_slurp(regs[0]);   /* OGT1 (FX672): slurp ML — cas a stav ch4 PRED prezbrojenim (zivy = predchozi snimek nedopsany) */
     if (r5_keep && RECORDING && !es_ing && (MEM(0xC0F04400u) & 1u)) {   /* FX246: ne pri ES (ch4 = nase rane zbrojeni) */   /* FX236: ch4 jeste pise ⇒ pockat, nez ho ML prearmuje (uloha vsync, max 2 ms) */
         const uint32_t tw0 = (uint32_t)get_us_clock(); uint32_t tw = 0;
         while ((MEM(0xC0F04400u) & 1u) && (tw = (uint32_t)get_us_clock() - tw0) < 2000u) { }
@@ -3162,6 +3173,7 @@ static void es_gate(void *dst, int w, int h)   /* FX246: misto BL edmac_raw_slur
     slr_hook(rg, 0, 0);
     edmac_raw_slurp((void *)rg[0], (int)rg[1], (int)rg[2]);
     es2_reg_cbr();   /* FX301 */
+    if (ogt_on) ogt_regcbr();   /* OGT1 (FX672): complete CBR ch4 = cas ISR (misto prazdneho CBR ML) */
 }
 static fx42_e fx42_r[FX42_N]; static volatile uint32_t fx42_n = 0;
 static volatile uint32_t py_w7 = 0, py_r7 = 0, py_wp = 0, py_rp = 0, py_w7_lr = 0, py_r7_lr = 0, py_w7_t = 0, py_r7_t = 0;
@@ -3670,6 +3682,7 @@ static void sw_stop_wait(uint32_t *b)
     if ((((uint32_t)b) & 0x0FFFFFFFu) == (0xFF95C360u & 0x0FFFFFFFu)) hd_tstop = (uint32_t)get_us_clock();   /* MOD41 */
     if ((((uint32_t)b) & 0x0FFFFFFFu) != (0xFF95C360u & 0x0FFFFFFFu)) return;
     sw_n++;
+    if (ogt_on) ogt_stop();   /* OGT1 (FX672): osa snimku 5.8K — 1. akce STOP x1 (cas + stav ch4), lvfix_og.inc */
     if (&mlvl_ttl[0] && mlvl_ttl[0]) tm_run++;   /* FX446 TTLM */
     {   /* BETA8: kolik radku develop (ch 0x0A, C0F04A08) vyrobil v tomto snimku — A 0x4C580000 / B 0x51680000, 3808 B/r. (1 cteni) */
         uint32_t p = MEM(0xC0F04A08u) & 0x3FFFFFFFu, rows = 0xFFFFu;
@@ -8185,6 +8198,7 @@ static void o4_cbr(void)   /* z e2_rd_done: R2 konec bloku A ⇒ casovac bloku B
         if (o4_hon) { if (o4_hash(o4_rawb) != o4_h0) o4_rch[o4_hsrc & 1u]++; else o4_rsm[o4_hsrc & 1u]++; } }   /* FX188: zdroj RD se behem cteni zmenil? FX317: jen kdyz byl otisk pri startu */
 }
 static void e2_rd_done(void *ctx) { e2_rd_t = (uint32_t)get_us_clock(); e2_rd_n++; r4a_rdd++;   /* R4a citac */
+    if (ogt_on) ogt_rd(1u);   /* OGT1 (FX672): konec RD (ISR) */
     r5_rdrun = 0;   /* FX309 Ř1 */
     if (og2_rec) og2_rddone();   /* OG5: za REC stop 08060/37270 hned, pak komprese (lvfix_og.inc) */
     if (r5_keep && RECORDING && !fx_pwr_ev) { *(volatile uint32_t *)0xC0F08060u = 0x80000000u; *(volatile uint32_t *)0xC0F37270u = 0x80000000u; r5_xoffn++; }   /* = W() z e2_rollback (hw_w, MMIO) */   /* FX240: DSUNPACK + krizovatka stop HNED po RD (driv az ve STOP) — jinak cast proudu komprese (read conn 1) odteka do nasi cesty [M FX239 R5W: TTL cteni hotovo, zapis stoji] */
@@ -8524,6 +8538,7 @@ static void e11_go(uint32_t now, int run13)   /* start RD (drive telo e11_tick) 
     }
     if (MEM(0xC0F04400u) & 1u) { if (RECORDING || r5_rm) r5_ch4++; else if (ser_on && (ser_fl & SV_NO_CH4AB)) ser_ch4_seen++; else { AbortEDmac(4u); e38_ab++; } }   /* SER1 T3; FX232: za REC ch4 = zaznam ⇒ nikdy abort */
     CZ9_EV(rd);
+    if (ogt_on) ogt_rd(0u);   /* OGT1 (FX672): start RD — radky noveho snimku v ch4 */
     if (!A1F()) { e38_n = 0; e38_on = 1; if (!e38_loop) { e38_loop = 1; hpk_arm(200, e38_tick, 2, 0); } }   /* PLAY38 (PLAY40: jediny timer); FX154 F1: a1_fast bez e38 */
     if (d4_n == 10u && !e32_n && !A1F()) { e32_t0 = e2_t0; e32_src = e2_src; e32_on = 1; SetHPTimerAfterNow(500, e32_tick, e32_tick, 0); }   /* PLAY32; FX154 F2 */
 }
@@ -11443,6 +11458,7 @@ static const char *const dch_fit[] = { "Wide + lines", "Fit record" };
 static void dbg_changed(void) { }   /* hlidac karty se doinstaluje z rl_task (po hacich lvfix) */
 static const char * const c169h_choices[] = { "OFF", "ON", "T3 test" };   /* C169-H paka c169h_cfg */
 static const char * const og2_choices[] = { "Auto", "Full", "Centre", "OFF" };   /* OG2 paka; OG3: 0 = Auto (Crop mood 5.8K / 5.7K 1.53), 3 = vynutit OFF */
+static const char * const og74_choices[] = { "OFF", "7.4", "7.4 HEAD3", "7.2" };   /* FX672 paka lvfix_og74 (OGT1) */
 static const struct lvfix_dbg_item dbg_items[] = {
     { "Log to card",              "All lvfix logs on the card (BOOTFIX.TXT, LVR, FIOGRD...). OFF = nothing written by lvfix.", "Master switch: the checks below write only when this is ON.",
       &dbg_v[DBG_LOG], 1, 1, 0, DBG_GRP_CHECK, 1, 0, 0 },
@@ -11508,6 +11524,8 @@ static const struct lvfix_dbg_item dbg_items[] = {
       &rl_on, 1, 0, 0, DBG_GRP_SET, 0, 0, 0 },
     { "Open gate preview (test)", "OG2: RAM preview of Crop mood 5.8K / 5.7K 1.53 (native path).", "Auto = Crop mood. Full 1/3, Centre 1:1, OFF = Canon. Not saved.",
       (int *)&og2_en, 3, 0, og2_choices, DBG_GRP_TEST, 0, 0, 0 },
+    { "5.8K 7.4 fps (test)",      "FX672: 5.8K Frame rate 7.4 + frame timing log (OGT1).", "HEAD3 = early readout-end timer; 7.2 = 7.4 slot at 7.2 fps.",
+      (int *)&lvfix_og74, 3, 0, og74_choices, DBG_GRP_TEST, 0, 0, ogt_info },   /* FX672 recon (lvfix_og.inc OGT1); neuklada se */
     { "Console log to card",      "Saves the ML console text to ML/LOGS/CONSOLE.TXT when it pops up, and once 20 s after power on (max 4x).", "Never writes after the power switch or during REC (waits until REC ends). OFF = nothing written.",
       &con_on, 1, 0, 0, DBG_GRP_SET, 0, 0, 0 },
 };

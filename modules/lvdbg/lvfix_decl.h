@@ -540,6 +540,22 @@ enum { OG2_OFF = 0, OG2_ON = 1, OG2_STOP = 2, OG2_FAULT = 3 };
 #define OG5_TC    116000u   /* us: T_c 5.8K [M FX662 max 115 600] */
 #define OG5_REZ     3000u   /* us: konec TTL pred dalsim STOP (probuzeni compress_task + abort RD + kriterium STOP − 0,8 ms) */
 #define OG5_DLMIN  12000u   /* us: termin nikdy pred koncem RD Centre (~STOP + 11 ms) */
+#define OGT_NLOG 100u   /* radku OGT1 na zapnuti */
+#define OGT_WN   150u   /* snimku na okno (7.4 fps 20 s, 6 fps 25 s, 5 fps 30 s); za REC okno az do konce klipu */
+#define OGT_WMIN 8u     /* kratsi okno (prechod) se zahodi */
+#define OGT_RN   12u    /* posledni snimky okna do radku „kruh“ (jen okno s vadnym snimkem) */
+typedef struct { uint16_t sl, slr, rd, rdr, re, rer, is, c4, fl; } ogt_f;
+typedef struct {
+    uint32_t ctx, t0, dur, n, fps, b, h3, og, rec, menu;
+    uint32_t okn, oks, okmin, okmax, okni;           /* dopsane (ch4 v dalsim STOP stoji): slurp po STOP soucet / min / max us; dopsane bez ISR v intervalu */
+    uint32_t bdn, bds, bdmin, bdmax;                 /* nedopsane s cistym startem (ch4 pri slurpu stal) */
+    uint32_t bln, live, c4out, nsl0, nsl2, mmin, mmax;   /* nedopsane po zivem prezbrojeni; ch4 zivy pri slurpu; ch4 mimo cil; bez slurpu; 2 slurpy; chybejicich radku */
+    uint32_t slh[8];
+    uint32_t nis, nisl, rimin, rimax; int32_t tsmin, tsmax, mgmin; uint32_t mgneg;
+    uint32_t nrd, rdmin, rdmax, rdidle, rdwait, rdflow, rdbef, remin, remax, rermax;
+    uint32_t chk, chkd, chko, bh[8];
+    ogt_f r[OGT_RN]; uint32_t rn;
+} ogt_w;
 #define HO1_MAX 150u   /* HV2: 40 ⇒ FX488 log uriznut po 377 s */
 #define H4B_N 6u
 extern volatile int __attribute__((weak)) crop_hp_defer, crop_hp_centre;
