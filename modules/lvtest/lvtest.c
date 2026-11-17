@@ -797,6 +797,8 @@ static struct { const char *tag; const tstep_t *st; int n; } SC[4] = { { "T0", t
 #define SNAP_H 240u
 #define SNAP_SZ (SNAP_W * SNAP_H * 2u)
 
+static int t2_from = 0, t2_to = 0;   /* RNG1: rozsah kroku T2 (0 = od zacatku / do konce), po 10, schvalne bez CONFIG */
+static int t2_rng = 0, t2_rs = 0, t2_re = 0, t2_rlog = 0;   /* RNG1: beh s rozsahem, index startu (zacatek bloku) a konce, radek ROZSAH zapsan */
 static int t0_rounds = 1;   /* RND1 (user 13.11.): schvalne bez CONFIG — po zapnuti vzdy 1, zmena jen pro dany beh (jako t2_part); driv CONFIG_INT vychozi 2 */
 
 enum { ST_OFF = 0, ST_ARM, ST_SCAN, ST_STEP, ST_IDLE_WAIT, ST_WAIT_STREAM, ST_RUN, ST_WAIT_END, ST_REC_ON, ST_REC_RUN, ST_REC_OFF, ST_CHECK, ST_MODE, ST_MEAS, ST_MENU, ST_FIN, ST_DONE, ST_BITS, ST_HZW };   /* T2v16: ST_FIN = cekat na vysledek zaseku lvfix, pak verdikt */
@@ -949,6 +951,7 @@ static int t0_flush(void)
     if (!tlog || (LF && !LF->fio_ok())) return 0;   /* T2e (FX77): nic na kartu po vypinaci / za REC */
     char fn[32];   /* FX594: cast T2 = vlastni soubor T2Pnn.TXT (nn = poradi v menu „T2 part“), T2SUM.TXT jen „All (STABLE)“ — brana stable_check beze zmeny */
     if (sc == 2 && t2_run) { if (tlog_part) snprintf(fn, sizeof(fn), "ML/LOGS/T2P%02d_%d.TXT", t2_run, tlog_part + 1); else snprintf(fn, sizeof(fn), "ML/LOGS/T2P%02d.TXT", t2_run); }
+    else if (sc == 2 && t2_rng) { if (tlog_part) snprintf(fn, sizeof(fn), "ML/LOGS/T2RNG_%d.TXT", tlog_part + 1); else snprintf(fn, sizeof(fn), "ML/LOGS/T2RNG.TXT"); }   /* RNG1: brana s rozsahem — T2SUM nechat */
     else if (tlog_part) snprintf(fn, sizeof(fn), "ML/LOGS/%sSUM_%d.TXT", SC[sc].tag, tlog_part + 1);   /* MX2: brana s PMX + MX2 ~400 kB ⇒ dily T2SUM_2.TXT … */
     else snprintf(fn, sizeof(fn), "ML/LOGS/%sSUM.TXT", SC[sc].tag);
     FILE *f = FIO_CreateFile(fn); if (!f) return 0;   /* T2g: cely soubor znovu (zadne pripojovani) */
@@ -962,7 +965,7 @@ static void t0_rmparts(void)   /* MX2: dily logu minuleho behu teze casti pryc (
     if (LF && !LF->fio_ok()) return;
     static char fn[32];
     for (int k = 2; k <= 12; k++) {
-        if (sc == 2 && t2_run) snprintf(fn, sizeof(fn), "ML/LOGS/T2P%02d_%d.TXT", t2_run, k); else snprintf(fn, sizeof(fn), "ML/LOGS/%sSUM_%d.TXT", SC[sc].tag, k);
+        if (sc == 2 && t2_run) snprintf(fn, sizeof(fn), "ML/LOGS/T2P%02d_%d.TXT", t2_run, k); else if (sc == 2 && t2_rng) snprintf(fn, sizeof(fn), "ML/LOGS/T2RNG_%d.TXT", k); else snprintf(fn, sizeof(fn), "ML/LOGS/%sSUM_%d.TXT", SC[sc].tag, k);
         FIO_RemoveFile(fn); }
 }
 #define TLOG_ROT (90 * 1024)   /* HZ1: Half ping-pong (100 kroku ~140 kB) — na zacatku kroku (nikdy za REC) po 90 kB ulozit dil a pokracovat v dalsim souboru */
@@ -1289,7 +1292,8 @@ static void t0_abort(const char *why, uint32_t now)
 static void next_step(uint32_t now)
 {
     step_i++;
-    if (step_i >= SC[sc].n) { step_i = 0; round_i++; }
+    if (sc == 2 && t2_rng && step_i > t2_re && step_i < SC[sc].n - 1) step_i = SC[sc].n - 1;   /* RNG1: po konci rozsahu jen navrat (posledni krok seznamu = T2_BACK) */
+    if (step_i >= SC[sc].n) { step_i = t2_rng && sc == 2 ? t2_rs : 0; round_i++; }
     if (round_i >= t0_rounds) { go(ST_FIN, now); return; }   /* T2v16: verdikt az po vysledku posledniho zaseku lvfix (t0_final) */
     go(ST_STEP, now);
 }
@@ -1314,6 +1318,8 @@ static void t0_final(uint32_t now)
         const int full = !t2_run && n_skip == n_skip_api && ag_long[0] && strstr(ag_long, "PLNY") && lit;   /* XT1: VYNECHANO pro chybejici API produkce (kroky pred XT1 neexistovaly) neuplnost nedela */
         v = n_fail || pj || pend || !mok ? "NEVHODNY" : !full ? "NEUPLNY" : n_warn ? "VHODNY S VYHRADOU" : "VHODNY";
         vo = n_fail || pj || pend || !mok ? "STABLE FAIL" : !full ? "INCOMPLETE" : n_warn ? "OK WITH NOTES" : "STABLE OK";
+        if (t2_rng) { v = n_fail || pj || pend || !mok ? "ROZSAH NEVHODNY" : n_warn ? "ROZSAH OK S VYHRADOU" : "ROZSAH OK"; vo = n_fail || pj || pend || !mok ? "RANGE FAIL" : n_warn ? "RANGE OK WITH NOTES" : "RANGE OK";   /* RNG1: cast brany — STABLE = vsechny rozsahy dohromady */
+            t0_log("   RNG1: kroky %d-%d z %d (+ navrat) — brana STABLE = vsechny kroky 1-%d v behach tehoz buildu (T2SUM / T2RNG)\n", t2_rs + 1, t2_re + 1, SC[sc].n, SC[sc].n); }
         t0_log("=== STABLE VERDIKT (T2v16, lvtest %s): %s ===\n", LVTEST_BUILD, v);
         t0_log("   kroky: OK %d (z toho s varovanim %d), CHYBA %d, VYNECHANO %d z %d | cast %s\n", n_ok, n_warn, n_fail, n_skip, t0_rounds * SC[sc].n, T2P[t2_run].name);
         if (n_skip_api) t0_log("   z VYNECHANO pro chybejici API produkce (crop_rec; verdikt neovlivni): %d\n", n_skip_api);   /* XT1 */
@@ -1352,6 +1358,7 @@ static void t0_final(uint32_t now)
     t0_free(); go(ST_DONE, now);
 }
 /* dalsi akce kroku (po predchozi), nebo konec kroku */
+static int st_has(const tstep_t *p, int a) { for (int k = 0; k < 4 && p->act[k].a != A_END; k++) if (p->act[k].a == a) return 1; return 0; }   /* RNG1 */
 static void act_next(uint32_t now)
 {
     act_i++;
@@ -1690,10 +1697,10 @@ static void t0_tick(uint32_t now)
             const int pv = &crop_mood_prev ? crop_mood_prev() : -1, fr = pv & 0xFF, p35 = (pv >> 8) & 0xFF;
             t0_log("   Crop mood Preview usera: 3.3K/3K/2.8K/2.5K %d, 3.5K %d (3 = Full) | kroku 1x1 %d | Auto power off po dobu testu ZAKAZAN\n", pv < 0 ? -1 : fr, pv < 0 ? -1 : p35, n11);
             powersave_prohibit();
-            if (sc == 2 && n11 && pv >= 0 && (fr != 3 || p35 != 3)) { t0_abort("Crop mood Preview not Full (3.3K / 3.5K) - set Full", now); return; } }
+            if (sc == 2 && n11 && pv >= 0 && (fr != 3 || p35 != 3) && !t2_rng) { t0_abort("Crop mood Preview not Full (3.3K / 3.5K) - set Full", now); return; } }
         for (int k = 0; k < 3; k++) { snap[k] = malloc(SNAP_SZ); snap_have[k] = 0; }
         if (!snap[0]) t0_log("   (bez snimku LCD: malloc %d B selhal)\n", (int)SNAP_SZ);
-        round_i = 0; step_i = 0; n_ok = n_fail = n_skip = 0; n_warn = 0; n_fail_lr = 0;
+        round_i = 0; step_i = (sc == 2 && t2_rng) ? t2_rs : 0; n_ok = n_fail = n_skip = 0; n_warn = 0; n_fail_lr = 0;   /* RNG1: rozsah od zacatku bloku */
         mlv_r0 = menu_get_value_from_script("RAW video", "Resolution"); mlv_a0 = menu_get_value_from_script("RAW video", "Aspect ratio");
         if (sc == 2 && &lvdbg_tk2_set && tk2_prev_en < 0) tk2_prev_en = lvdbg_tk2_set(1);   /* FX643: TK2 jen na dobu T2 (vrati tk2_restore) */
         t0_log("   mlv_lite pred testem: Resolution %d, Aspect ratio %d (T2 je meni jako vyber v Crop mood, na konci se musi vratit) | Small hacks %d, More hacks %d (MH1: cast More hacks ABC je meni, na konci se vrati)\n",
@@ -1724,8 +1731,10 @@ static void t0_tick(uint32_t now)
             t0_log("=== T2 cast %s (lvtest %s): pokracovani logu, dil %d (predchozi dil ulozen) ===\n", T2P[t2_run].name, LVTEST_BUILD, tlog_part + 1); }
         if (sc == 2) {   /* MX2: All ~2,5 h — baterie pod BAT_MIN ⇒ cisty konec (ne vybiti za REC, pravidlo 3); podminky behu kazdych 10 kroku */
             const int bat = GetBatteryLevel();
-            if (bat > 0 && bat < BAT_MIN) { static char ab[96]; snprintf(ab, sizeof(ab), "baterie %d pct pod %d - vymenit baterii, zbytek pustit jako cast T2 part", bat, BAT_MIN); t0_abort(ab, now); return; }
+            if (bat > 0 && bat < BAT_MIN) { static char ab[96]; snprintf(ab, sizeof(ab), "baterie %d pct pod %d - vymenit baterii, zbytek: T2 from step = cislo kroku", bat, BAT_MIN); t0_abort(ab, now); return; }
             if (step_no() % 10 == 1) t0_log("   PODMINKY: baterie %d pct, teplota EFIC %d, volno CF %d MB\n", bat, efic_temp, get_free_space_32k(get_shooting_card()) / 32); }
+        if (sc == 2 && t2_rng && !t2_rlog) { t2_rlog = 1; t0_log("=== ROZSAH (RNG1): kroky %d-%d z %d (volba od %d do %d; start na zacatku bloku), cast %s | stav pred startem: Preview %d / CENTER_Z %d, bity %d ===\n",
+            t2_rs + 1, t2_re + 1, SC[sc].n, t2_from ? t2_from : 1, t2_to ? t2_to : SC[sc].n, T2P[t2_run].name, &crop_mood_prev ? (crop_mood_prev() & 0xFF) : -1, &crop_mood_prev ? ((crop_mood_prev() >> 8) & 0xFF) : -1, &crop_mood_bitget ? crop_mood_bitget() : -1); }
         t0_log("KROK %d/%d %s (t=%d)\n", step_no(), t0_rounds * SC[sc].n, p->name, (int)now);
         /* T2v21 (FX557): radek OSD jen v 1. kroku a pri anomalii (BMP vypnuta, GD / BMP OFF) — za krok ~170 B = 16 kB z 128 kB logu ⇒ T2 All 08.11. [M] „LOG PLNY“ v kroku 96; souhrn OSD je ve verdiktu */
         if (sc == 2 && (step_no() == 1 || osd_bmpoff != osd_bmpoff_log || !get_global_draw() || !bmp_is_on())) { osd_bmpoff_log = osd_bmpoff; t0_log("   OSD: osd_t0 %d, vykresleno %d x, preskoceno vypinac %d / bez LV %d / menu %d / displej vyp %d / za REC %d, BMP vypnuta (clear overlays) %d x, GD %s, BMP ted %s\n", (int)osd_t0, (int)osd_n, (int)osd_sk[0], (int)osd_sk[1], (int)osd_sk[2], (int)osd_sk[3], (int)osd_sk[4], (int)osd_bmpoff, get_global_draw() ? "ON" : "OFF", bmp_is_on() ? "ON" : "OFF"); }
@@ -2757,7 +2766,9 @@ static void t_start(int which)
     if (cs_run) { snprintf(t0_stat, sizeof(t0_stat), "clip scan running"); return; }   /* CS1: CF cte Clip scan */
     if (which == 2 && !LF) { snprintf(t0_stat, sizeof(t0_stat), "needs lvfix (API v%d)", LVFIX_API_VER); return; }
     if (which == 2) { if (t2_part < 0 || t2_part >= T2P_N) t2_part = 0;   /* T2v15: cast T2; FX594 jmeno logu */
-        t2_chain = !t2_part; ch_ok = -1; sd_abort_keep = 0;   /* XT1: „All“ = 1. faze cast navic (T2P12.TXT; 1. REC od zapnuti), pak brana (t0_final ⇒ T2SUM.TXT) */
+        {   const int n = T2P[t2_part].n;   /* RNG1: rozsah kroku (All = brana bez extras) */
+            t2_rng = (t2_from > 1 && t2_from <= n) || (t2_to > 0 && t2_to < n); }
+        t2_chain = !t2_part && !t2_rng; ch_ok = -1; sd_abort_keep = 0;   /* XT1: „All“ = 1. faze cast navic (T2P12.TXT; 1. REC od zapnuti), pak brana (t0_final ⇒ T2SUM.TXT) */
         const int p = t2_chain ? T2P_EXT : t2_part; SC[2].st = T2P[p].st; SC[2].n = T2P[p].n; t2_run = p; }
     sc = which; snprintf(t0_stat, sizeof(t0_stat), "%s starting...", SC[sc].tag);
     t2_prev = -1;   /* T2v19 */
@@ -2765,9 +2776,31 @@ static void t_start(int which)
     osd_t0 = (uint32_t)get_ms_clock() | 1u; osd_end = 0; osd_col = COLOR_YELLOW; rec_no = 0; rec_tot = 0; round_i = 0; step_i = 0; act_i = 0;   /* T2v11 OSD (krok z minuleho behu by ukazal 64/63) */
     t0_log_reset();   /* T2g: novy beh = novy soubor TnSUM (predchozi uz watcher odnesl, jinak se prepise) */
     t0_rmparts();   /* MX2: dily minuleho behu */
+    if (which == 2 && t2_rng) {   /* RNG1: start na zacatku bloku (posledni krok s A_MODE <= from) + stav Preview / bity / HFR z kroku pred nim */
+        const tstep_t *L = SC[2].st; const int n = SC[2].n;
+        int a = t2_from > 1 ? t2_from - 1 : 0; if (a > n - 1) a = n - 1;
+        while (a > 0 && !st_has(&L[a], A_MODE)) a--;
+        t2_rs = a; t2_re = (t2_to > 0 && t2_to < n) ? t2_to - 1 : n - 1; if (t2_re < t2_rs) t2_re = t2_rs; t2_rlog = 0;
+        int p3 = -1, pz = -1, bd = -1, fr = -2;
+        for (int i = 0; i < a; i++) for (int k = 0; k < 4 && L[i].act[k].a != A_END; k++) {
+            const act_t *q = &L[i].act[k];
+            if (q->a == A_PREV) { if (q->c >= 0x100) pz = (int)q->c; else p3 = (int)q->c; }
+            else if (q->a == A_BITS) bd = (int)q->c; else if (q->a == A_FR) fr = (int)q->c; }
+        if (p3 >= 0 && &crop_mood_prevset) crop_mood_prevset(p3);
+        if (pz >= 0 && &crop_mood_prevset) crop_mood_prevset(pz);
+        if (bd >= 0 && &crop_mood_bitset) crop_mood_bitset(bd);
+        if (fr > -2 && &crop_mood_t2fr) crop_mood_t2fr(fr);
+        t2_prev = pz >= 0 ? pz : p3;   /* kontrola sady ST_MODE jako v celem behu */
+        step_i = a;
+        snprintf(t0_stat, sizeof(t0_stat), "T2 steps %d-%d starting...", a + 1, t2_re + 1); }
     go(ST_ARM, (uint32_t)get_ms_clock());
     gui_stop_menu();
 }
+static int rng_step(int v, int delta, int n) { int m = (n - 1) / 10 * 10; v = v - v % 10 + (delta < 0 ? -10 : 10); return v < 0 ? m : v > m ? 0 : v; }   /* RNG1: 0 (start / end), 10, 20 … < n, dokola */
+static MENU_SELECT_FUNC(t2_from_sel) { t2_from = rng_step(t2_from, delta, T2P[t2_part].n); }
+static MENU_SELECT_FUNC(t2_to_sel) { t2_to = rng_step(t2_to, delta, T2P[t2_part].n); }
+static MENU_UPDATE_FUNC(t2_from_upd) { if (t2_from) MENU_SET_VALUE("%d", t2_from); else MENU_SET_VALUE("start"); MENU_SET_RINFO("of %d", T2P[t2_part].n); }
+static MENU_UPDATE_FUNC(t2_to_upd) { if (t2_to) MENU_SET_VALUE("%d", t2_to); else MENU_SET_VALUE("end"); MENU_SET_RINFO("of %d", T2P[t2_part].n); }
 static MENU_SELECT_FUNC(t0_run_sel) { t_start(0); }
 static MENU_SELECT_FUNC(t1_run_sel) { t_start(1); }
 static MENU_SELECT_FUNC(t2_run_sel) { t_start(2); }
@@ -2789,7 +2822,7 @@ static struct menu_entry lvtest_menu[] = {
           .help2 = "Run right after power on. Point the camera at a detailed scene. The test clips stay on the card." },
         { .name = "Run T2 (STABLE)", .select = t2_run_sel, .update = t0_upd,
           .help = "All: Release extras, then all 18 Crop mood modes + Half preview (LV idle / after REC / menu / playback, REC checked from file). Step shown on top.",
-          .help2 = "All: ~60 min, ~60 GB. Start right after power on. Play a video in front of the camera. STABLE verdict on screen and in T2SUM (extras: T2P12)." },
+          .help2 = "All: ~4 h, ~100 GB (or ranges: T2 from / to step). Start right after power on. Play a video in front of the camera. STABLE verdict on screen and in T2SUM (extras: T2P12)." },
         { .name = "T2 part", .priv = &t2_part, .max = T2P_N - 1, .choices = CHOICES("All (STABLE)", "1x3 only", "1x1 only", "1x3 -> 3x3 6x", "bits matrix", "variance ABAB (player)", "REC right after REC", "3x3 HFR", "1x1 Half", "1x3 + Half + bits", "1x1 REC stop x24", "REC after player", "Release extras", "Half ping-pong", "Half switch fast", "X0 Full", "4K 2.71", "Budget RB1", "K-D1 ABAB", "Preview matrix", "More hacks ABC", "SND1 ABAB + PLAY X0", "PLAY X0 switch", "Full matrix v1.0", "3x3 720p HFR"),
           .help = "Which T2 steps run. Only All counts as the STABLE gate. Resets to All at power on.",
           .help2 = "Release extras ~20 min, ~40 GB: 1st REC after power on until buffer full 2x, preview modes, Centre 4K/UHD/3K 14+12 bit, 1x3 60 s 2x. 1x1 only ~18 min. 1x1 Half ~7 min. Half ping-pong ~40 min, ~20 GB. Half switch fast ~25 min, ~11 GB (debug kit). X0 Full ~22 min: UHD + 4K + 3K 1.60, Preview Full, Full half and Half, REC with live preview. 4K 2.71 ~10 min: 4K only." },
@@ -2820,6 +2853,12 @@ static struct menu_entry lvtest_menu[] = {
         { .name = "Canon path log", .priv = &m15_menu, .max = 1, .update = m15_upd,
           .help = "ON in LiveView, then turn LV off (photo + viewfinder), multiple exposure, take 2 photos. Log ML/LOGS/LVMnn.TXT.",
           .help2 = "Recording ends 15 s after the last register write. Read only (moved from the lvfix debug menu)." },
+        { .name = "T2 from step", .priv = &t2_from, .select = t2_from_sel, .update = t2_from_upd,
+          .help = "Run only part of T2 (All = STABLE gate list, no extras). Steps by 10.",
+          .help2 = "Starts at the beginning of the block with this step. Resets at power on." },
+        { .name = "T2 to step", .priv = &t2_to, .select = t2_to_sel, .update = t2_to_upd,
+          .help = "Last step of the T2 range (end = whole list). Then return to your mode.",
+          .help2 = "Log: ML/LOGS/T2RNG.TXT for All, T2Pnn.TXT for parts. Resets at power on." },
         { .name = "Rounds", .priv = &t0_rounds, .min = 1, .max = 3, .help = "How many times the whole sequence runs. Resets to 1 at power on." },
         MENU_EOL } },
 };
