@@ -198,6 +198,11 @@ static volatile uint32_t og2_on = 0, og2_k = 0, og2_pitch = 0, og2_rdok = 0, og2
  * og2_pv = pozadavek ZACHYCENY pri startu sezeni (og2_begin) — RD hak ho cte kazdy snimek, volba z menu plati od dalsiho sezeni (menu sezeni zastavi). */
 extern int crop_mood_og(int cfg) __attribute__((weak));
 static volatile uint32_t og2_pv = 0;
+/* FX679 (memory research_2026_11_17_74fps/SYNTEZA.md §7) [M FX676 OGT1]: po pozdnim slurpu (7.4 s HEAD3 0xF92) ML prezbrojuje ZIVY ch4 kazdy vsync ⇒ ch4 stoji
+ * zbrojeny na zacatku bufferu bez dat (pri slurpu i ve STOP 0 radku, chybi 3930) — pres zmenu fps, vypnuty nahled i restart LV, az do vypnuti fotaku
+ * (= FX58/FX59 typ B v 1x3). og2_slw = 5.8K / 5.7K 1.53 (og2_mode, rl_task) ⇒ FX59 cisty re-arm (abort ziveho ch4 pred slurpem ML) i tady, i za REC
+ * (v OG zadna jina cesta ch4 neabortuje; snimek se zivym ch4 pri slurpu je uz vadny, abort zachrani dalsi). og2_slwab = takovych abortu (BOOTFIX OG2 STOP). */
+static volatile uint32_t og2_slw = 0, og2_slwab = 0;
 static inline uint32_t og2_req(void) { return og2_en == 3 ? 0u : og2_en ? (uint32_t)og2_en : (&crop_mood_og ? (uint32_t)crop_mood_og(1) : 0u); }
 static void og2_tick(uint32_t now);
 static void og2_rec_prep(uint32_t ev);
@@ -3143,11 +3148,11 @@ static void slr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
     if (x5a1_on && v1_ts) { v1_pin = t0 - v1_ts; v1_pfl = (1u << 28) | (slr_b << 26); }   /* FX155: slurp v a1 (cas od STOP x5) */
     if (!slr_b) { V1_OUT(0u); return; }
     slw_busy++;
-    if (!(lvfix_on || (slw_x5 && x5_act())) || RECORDING || (ps.on && !pa_x5 && !pa_keep)) { V1_OUT(0u); return; }   /* FX151: + x5 1x1 jen s pakou slw_x5; PLAY1: prehravac v a1 = zivy RAW dal tece */
+    if (!(lvfix_on || (slw_x5 && x5_act()) || og2_slw) || (RECORDING && !og2_slw) || (ps.on && !pa_x5 && !pa_keep)) { V1_OUT(0u); return; }   /* FX151: + x5 1x1 jen s pakou slw_x5; PLAY1: prehravac v a1 = zivy RAW dal tece; FX679: + 5.8K / 5.7K 1.53 i za REC */
     uint32_t d = 0, ab = 0;
     while ((MEM(0xC0F04400u) & 1u) && (d = (uint32_t)get_us_clock() - t0) < SLW_WAIT_US) { }
     if (MEM(0xC0F04400u) & 1u) {   /* zbytek RAW uz neprijde ⇒ cisty abort */
-        AbortEDmac(4u); slw_ab++; ab = 1u;
+        AbortEDmac(4u); slw_ab++; ab = 1u; if (og2_slw) og2_slwab++;   /* FX679 */
         uint32_t ta = (uint32_t)get_us_clock();
         while ((MEM(0xC0F04400u) & 1u) && ((uint32_t)get_us_clock() - ta) < 200u) { }
         if (MEM(0xC0F04400u) & 1u) { slw_to++; ab |= 2u; }   /* abort nezabral */

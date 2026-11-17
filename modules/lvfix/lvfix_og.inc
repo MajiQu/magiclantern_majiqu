@@ -90,10 +90,10 @@ static void og2_end(uint32_t now, uint32_t kill)   /* uklid z ulohy po dobehnuti
     og2_rec = 0; og2_skipn = 0; og2_rdrun = 0; og2_cpend = 0; og2_fpend = 0;   /* OG5: sezeni skoncilo ⇒ dalsi start az mimo REC (og2_prep do STOPPED) */
     if (&crop_a1_live) crop_a1_live = 0;
     const uint32_t dt = now - og2_t0 ? now - og2_t0 : 1u;
-    snprintf(og2_b, sizeof(og2_b), "t=%d OG2 STOP #%d (%s) %s duvod %x%s | %d ms, snimku %d = %d sn/s x100 | RD %d..%d us, RD mimo RAM %d, RD bezel pri STOP %d | ch13 timeout %d/%d | ch4 bezel pri RD %d, pri STOP %d | rewind %d (selhalo %d) | zivost RAW %d/%d vzorku | e12 sub %d skip %d | og2_en %d r0 %d c0 %d\n",
+    snprintf(og2_b, sizeof(og2_b), "t=%d OG2 STOP #%d (%s) %s duvod %x%s | %d ms, snimku %d = %d sn/s x100 | RD %d..%d us, RD mimo RAM %d, RD bezel pri STOP %d | ch13 timeout %d/%d | ch4 bezel pri RD %d, pri STOP %d | rewind %d (selhalo %d) | zivost RAW %d/%d vzorku | e12 sub %d skip %d | og2_en %d r0 %d c0 %d | FX59 abort ziveho ch4 %d\n",
              (int)now, (int)og2_nses, LVFIX_BUILD, og2_k == 1u ? "OPEN-GATE" : "ANAM-FULLRES", (unsigned)og2_why, kill ? " KILL" : "", (int)dt, (int)e3_done, (int)((uint64_t)e3_done * 100000u / dt),
              e3_rdmin == 0xFFFFFFFFu ? -1 : (int)e3_rdmin, (int)e3_rdmax, (int)og2_rdbad, (int)(e2_rdab - og2_rdab0), (int)e11_to, (int)(e11_ok + e11_to), (int)ser_ch4_seen, (int)og2_c4s,
-             (int)e6_rw, (int)e6_rw_fail, (int)og2_hchg, (int)og2_hn, (int)e12_sub, (int)a1f_e12skip, (int)og2_pv, (int)og2_r0, (int)og2_c0);   /* OG3: og2_en ⇒ efektivni pozadavek sezeni */
+             (int)e6_rw, (int)e6_rw_fail, (int)og2_hchg, (int)og2_hn, (int)e12_sub, (int)a1f_e12skip, (int)og2_pv, (int)og2_r0, (int)og2_c0, (int)og2_slwab);   /* OG3: og2_en ⇒ efektivni pozadavek sezeni; FX679: aborty od zapnuti */
     og2_put(og2_b);
     og2_kreq = 0;
 }
@@ -138,6 +138,7 @@ static void og2_nogeo(uint32_t now, uint32_t k)
 static void og2_tick(uint32_t now)   /* rl_task (m0_tick) 10×/s */
 {
     if (fx_pwr_ev) return;   /* pravidlo 1 */
+    og2_slw = (lv && !LV_PAUSED && !ps.on && og2_mode()) ? 1u : 0u;   /* FX679: FX59 cisty re-arm ch4 v 5.8K / 5.7K 1.53 (slr_hook) */
     if (og2_st == OG2_OFF || og2_st == OG2_FAULT) {
         if (og2_st == OG2_FAULT && (!lv || LV_PAUSED)) og2_st = OG2_OFF;   /* FAULT do dalsiho startu LV */
         const uint32_t k = og2_req() ? og2_mode() : 0u;   /* OG3: paka (Debug) nebo volba Crop mood 5.8K / 5.7K 1.53 */
