@@ -2172,8 +2172,8 @@ static inline uint32_t reg_override_UHD(uint32_t reg, uint32_t old_val)
  * 0 = puvodni vzorec presetu (stare Presets / 7.4 beze zmeny). */
 static volatile int crop_og_b6014 = 0;
 static int cm_og_brun(void);   /* OG3 (sekce Crop mood): registr B, na ktery cili Crop mood 5.8K (0 = jinak) */
-static volatile int crop_og_h3d = 0;   /* FX672: posun HEAD3 5.8K ZACHYCENY pri aplikaci presetu (lvfix paka lvfix_og74 = 2 pri 7.4; 0 = puvodni preset) — hak cte jen RAM */
-static int cm_og_h3d(void);   /* FX672 (sekce Crop mood) */
+static volatile int crop_og_h3d = 0;   /* FX679: posun HEAD3 5.8K ZACHYCENY pri aplikaci presetu (7.4 fps: −53 r.; 0 = puvodni preset) — hak cte jen RAM */
+static int cm_og_h3d(void);   /* FX679 (sekce Crop mood) */
 static inline uint32_t reg_override_fullres_lv(uint32_t reg, uint32_t old_val)
 {
     switch (reg)
@@ -2197,7 +2197,7 @@ static inline uint32_t reg_override_fullres_lv(uint32_t reg, uint32_t old_val)
         case 0xC0F0600C:
             return 0x3170317;
             
-        case 0xC0F0713C:            /* FX672: HEAD3 s pakou 2 (7.4 HEAD3) = hi + 1; jinak beze zmeny reg_override_HEAD34 (old + YRES_DELTA = 0xF92) */
+        case 0xC0F0713C:            /* FX679: 5.8K 7.4 fps HEAD3 = 6804 hi + 1 (0xF5D); jinak beze zmeny reg_override_HEAD34 (old + YRES_DELTA = 0xF92) */
             if (crop_og_h3d) return old_val + YRES_DELTA + delta_head3 + crop_og_h3d;
             break;
             
@@ -2952,7 +2952,7 @@ static void update_patch_body(void)
             cm_fr_latch_n++;
         }
         crop_og_b6014 = (CROP_PRESET_MENU == CROP_PRESET_FULLRES_LV) ? cm_og_brun() : 0;   /* OG3: Frame rate 5.8K zachytit pri aplikaci (jako FPS1) */
-        crop_og_h3d = (CROP_PRESET_MENU == CROP_PRESET_FULLRES_LV) ? cm_og_h3d() : 0;   /* FX672: HEAD3 paky 2 zachytit pri aplikaci */
+        crop_og_h3d = (CROP_PRESET_MENU == CROP_PRESET_FULLRES_LV) ? cm_og_h3d() : 0;   /* FX679: HEAD3 5.8K 7.4 zachytit pri aplikaci (jako B) */
         /* update preset */
         crop_preset = CROP_PRESET_MENU;
         
@@ -3611,20 +3611,14 @@ static const cm_ogf_t cm_ogft[3] = { { "7.4", 4095 }, { "6", 5050 }, { "5", 6060
 #define CM_OGF_N 3
 #define CM_OG_AF_B 4155   /* 5.7K 1.53: reg_override_anamorph_fullres 0x103A + 1 (jedina volba) */
 static int cm_ogc(void) { return (cm_mode == 3 && (cm_og & 1)) ? 1 : (cm_mode == 1 && (cm_og & 2)) ? 2 : 0; }   /* volba z configu (i pod prepisem prehravace — navrat) */
-/* FX670 (user po FX668): v1.0 5.8K jen 6 / 5 fps. v1.1: 7.4 fps — Full i Centre mozaika, ch4 pri RD / STOP [M FX668: Centre ch4 pri RD 80, pri STOP 81 z 89 snimku,
- * zivost RAW 47/115; po navratu na 5 fps ch4 pri RD 10 a sum dal]; cteni senzoru 129,7 ms z periody 135,1 [M OG0]. Kod 7.4 (cm_ogft[0], napoveda) zustava za CM_OG_74. */
-#define CM_OG_74 0
-/* FX672 (17.11.2026, memory research_2026_11_17_74fps/SYNTEZA.md): 7.4 jen pro mereni s debug kitem — lvfix paka lvfix_og74 (Debug → 1x3 debug → Tests
- * „5.8K 7.4 fps (test)“, vychozi 0, neuklada se; bez lvfix / bez paky = produkt beze zmeny): 1 = nabidnout 7.4 (puvodni preset: B 4095, HEAD3 0xF92 = hi + 54),
- * 2 = 7.4 + HEAD3 = 6804 hi + 1 (0xF5D; okno HEAD3 → VD 109 → 162 r. = 3,6 → 5,35 ms; vzor Bilal/a1ex 713C = RAW_V + 1, x5 sady HEAD3 = hi [M 3.5K FX212]),
- * 3 = slot 7.4 bezi 7.2 fps (B 4210 ⇒ 7198, okno HEAD3 → VD 224 r. = 7,4 ms). Jedna promenna na variantu (HEAD3 / B). */
-extern volatile int __attribute__((weak)) lvfix_og74;
-static inline int cm_og74(void) { return &lvfix_og74 ? lvfix_og74 : 0; }
-#define CM_OGF_MIN ((CM_OG_74 || cm_og74()) ? 0 : 1)   /* nejmensi nabizeny index cm_ogft (1 = 6 fps; FX672 paka ⇒ 0 = 7.4) */
-#define CM_OG_72_B 4210   /* FX672 paka 3: 30303030 / 4210 = 7198 */
-#define CM_OG_H3D  (-53)  /* FX672 paka 2: HEAD3 0xF92 (hi + 54) → 0xF5D (hi + 1) */
-static int cm_ogfi(void) { return (unsigned)cm_ogfps < (unsigned)CM_OGF_N ? (cm_ogfps < CM_OGF_MIN ? CM_OGF_MIN : cm_ogfps) : 2; }   /* OG58: neplatna hodnota ⇒ 5 fps; FX670: 7.4 ⇒ 6 */
-static int cm_og_b(int k) { return k == 1 ? ((cm_ogfi() == 0 && cm_og74() == 3) ? CM_OG_72_B : cm_ogft[cm_ogfi()].b) : k == 2 ? CM_OG_AF_B : 0; }   /* casovac B (radku) volby k; FX672 paka 3 */
+/* FX679 (17.11.2026, memory research_2026_11_17_74fps/SYNTEZA.md): 5.8K Frame rate 7.4 / 6 / 5. 7.4 (B 4095) s HEAD3 = 6804 hi + 1 (0xF5D) misto puvodniho
+ * hi + 54 (0xF92): okno HEAD3 → dalsi proud 109 → 162 r. (3,6 → 5,35 ms). Pricina mozaiky 7.4 [M FX668/FX676 OGT1]: slurp ML (vsync az po ReadOutDone = HEAD3)
+ * s haky nahledu z RAM 3,1–3,7 ms po STOP, proud dalsiho snimku uz 3,0–3,4 ms ⇒ ch4 bez zacatku snimku / zaseknuty. S 0xF5D [M FX676 user + OGT1]: start proudu
+ * 4,46–4,83 ms po STOP, rezerva slurpu min +1,24 ms, ch4 dopsal 256/256 snimku OG2 Full a 45/45 za REC (ISR 0,63–0,98 ms pred STOP = konec snimku neuriznut).
+ * fps, cteni, radky, HEAD4 (0xF5B < HEAD3) beze zmeny. Testovaci paka FX672 (7.4 / 7.4 HEAD3 / 7.2) pryc (pravidlo 11). */
+#define CM_OG_H3D74 (-53)   /* radku: HEAD3 0xF92 → 0xF5D jen pro 5.8K 7.4 */
+static int cm_ogfi(void) { return (unsigned)cm_ogfps < (unsigned)CM_OGF_N ? cm_ogfps : 2; }   /* OG58: neplatna hodnota ⇒ 5 fps */
+static int cm_og_b(int k) { return k == 1 ? cm_ogft[cm_ogfi()].b : k == 2 ? CM_OG_AF_B : 0; }   /* casovac B (radku) volby k */
 static int cm_og_fps1k(int k) { const int b = cm_og_b(k); return b ? (int)((k == 1 ? 30303030u : 62337662u) / (uint32_t)b) : 0; }   /* = fps_get_current_x1000 (TG 24 MHz / A 792 resp. 385) */
 static int cm_dummy = 0;
 static void cm_mlv_set(void);                       /* CM22 */
@@ -3755,7 +3749,7 @@ static void cm_13cut(int * l, int * r, int * b)   /* 13X: aktivni oblast RAW ore
     if (g >= 4 && g < CM_AR_N && !crop_p25) { *l = cm_13sk[g][0]; *r = cm_13sk[g][1]; *b = cm_13sk[g][2]; }
 }
 static int cm_og_brun(void) { return CM_OG == 1 ? cm_og_b(1) - 1 : 0; }   /* OG3: registr 6014 pro update_patch_body (prehravac / stare Presets ⇒ 0 = vzorec presetu) */
-static int cm_og_h3d(void) { return (CM_OG == 1 && cm_ogfi() == 0 && cm_og74() == 2) ? CM_OG_H3D : 0; }   /* FX672: posun HEAD3 pozadovany (paka 2, 5.8K 7.4) */
+static int cm_og_h3d(void) { return (CM_OG == 1 && cm_ogfi() == 0) ? CM_OG_H3D74 : 0; }   /* FX679: posun HEAD3 pozadovany (5.8K 7.4) */
 /* OG3 export (weak) pro lvfix (OG2 nahled, KONFIG, LVR) a lvplay: cfg 0 = efektivni volba (1 5.8K, 2 5.7K 1.53, 0 jinak), 1 = pozadavek nahledu OG2
  * (1 Full, 2 Centre; 0 = Crop mood ho nechce), 2 = fps×1000 volby, 3 = radku B volby, 4 = registr B aplikovany v haku (0 = vzorec presetu), 5 = volba z configu (cm_ogc) */
 /* v1.0 (TEST_V10 C 04.11.2026 [M]): nahled OG2 z RAM (nova polozka) neprosel — ruzovy nadech, 7.4 mozaika (ch4 pri RD 43/68), v 5.8K po nem stoji SD cast
@@ -3763,7 +3757,7 @@ static int cm_og_h3d(void) { return (CM_OG == 1 && cm_ogfi() == 0 && cm_og74() =
  * „Open gate preview (test)“ Full / Centre zustava pro vyvoj (v1.1: 1).
  * OG5 (17.11.2026): pricinne opraveno — ruzova = faze Bayer (FX654, HLAVNI_POZNATEK_OG2_ruzova_faze_Bayer), kratky REC 5.8K = sloty (SRM2 FX656, SLOT2 FX663),
  * ne nahled ⇒ 5.8K Preview Full / Centre z RAM jako produkt (lvfix OG2; za REC lvfix OG5 pri 5 / 6 fps). 5.7K 1.53 dal nahled Canonu (bez mereni v novem stavu);
- * HDMI dal nahled Canonu (OG2 jen LCD cesta). 7.4 fps v1.0 neni (CM_OG_74). */
+ * HDMI dal nahled Canonu (OG2 jen LCD cesta). FX679: 7.4 fps zpet (HEAD3 hi + 1), za REC 7.4 nahled Centre (lvfix OG5). */
 #define CM_OG_RAMPRV 1
 int crop_mood_og(int cfg)
 {
@@ -3773,8 +3767,7 @@ int crop_mood_og(int cfg)
         case 0: return k;
         case 1: return (!CM_OG_RAMPRV || (&lvfix_ext && lvfix_ext)) ? 0 : k == 1 ? (cm_ogp ? 2 : 1) : k == 2 ? 1 : 0;   /* HDMI (lvfix H1) ⇒ nahled Canonu (OG2 jen LCD cesta); FX677: 5.7K 1.53 z RAM (Full = jedina volba;
                                      * Canon ukazoval jen orizlou horni cast [M user FX676]; OG2 ANAM [M 02.11./04.11.]: RD 10,0–13,8 ms, ch4 pri RD 0, zivost RAW 100 %);
-                                     * ❌ FX668 „7.4 fps jen Centre“ (Centre jen 4–6 ms soubehu s ctenim senzoru) vyvraceno [M FX668: i Centre ch4 pri RD 80 / pri STOP 81
-                                     * z 89, zivost RAW 47/115, mozaika] ⇒ FX670 7.4 v1.0 vypnuto (CM_OG_74) */
+                                     * FX679: 7.4 fps mimo REC Full / Centre podle volby (HEAD3 hi + 1 [M FX676]); za REC 7.4 vynuti Centre lvfix (OG5) */
         case 2: return cm_og_fps1k(k);
         case 3: return cm_og_b(k);
         case 4: return crop_og_b6014;
@@ -4415,12 +4408,12 @@ static void cm_og_fps_update(struct menu_entry * entry, struct menu_display_info
         return;
     }
     const int fi = cm_ogfi();
-    cm_ui_ogf = fi - CM_OGF_MIN;   /* FX670: index v nabidce (bez 7.4 od 6 fps) — entry->min nemenit, polozku sdili ostatni rezimy */
-    entry->max = CM_OGF_N - 1 - CM_OGF_MIN; entry->choices = cm_ogfch + CM_OGF_MIN; cm_pick2(entry, info, &cm_ui_ogf);
+    cm_ui_ogf = fi;   /* entry->min nemenit, polozku sdili ostatni rezimy */
+    entry->max = CM_OGF_N - 1; entry->choices = cm_ogfch; cm_pick2(entry, info, &cm_ui_ogf);
     MENU_SET_VALUE("%s", cm_ogfch[fi]);
     if (cm_change_pending()) MENU_SET_RINFO("on LV restart"); else MENU_SET_RINFO("%d.%03d", f / 1000, f % 1000);
-    MENU_SET_HELP("%s", fi == 0 ? "7.4 fps = sensor max. 14-bit: a few seconds; 10-bit near continuous."
-                      : fi == 1 ? (CM_OG_74 ? "6 fps: card write limit (~135 MB/s), may stop in detailed scenes." : "6 fps: max. Card write limit (~135 MB/s), may stop in detail.")
+    MENU_SET_HELP("%s", fi == 0 ? "7.4 fps: 14-bit ~155 MB/s > card write (~145): REC may stop."   /* FX679 [M FX666 7.4 14 b: snimek ~21,5 MB, CF+SD zapsaly ~146 MB/s] */
+                      : fi == 1 ? "6 fps: card write limit (~135 MB/s), may stop in detailed scenes."
                                        : "5 fps: lowest data rate (~115 MB/s 14-bit) - longest clips.");   /* stav 6 / 5 fps: na kamere neovereno (TEST) — jen komentar */
 }
 static MENU_SELECT_FUNC(cm_fps_select)
@@ -4429,9 +4422,9 @@ static MENU_SELECT_FUNC(cm_fps_select)
     if (cm_ogc()) {   /* OG3 */
         if (cm_ogc() != 1) return;
         int k = cm_ogfi() + (delta < 0 ? -1 : 1);
-        if (k < CM_OGF_MIN) k = CM_OGF_N - 1;   /* FX670: dokola jen nabizene (bez 7.4) */
-        if (k >= CM_OGF_N) k = CM_OGF_MIN;
-        cm_ogfps = k; cm_ui_ogf = k - CM_OGF_MIN;
+        if (k < 0) k = CM_OGF_N - 1;
+        if (k >= CM_OGF_N) k = 0;
+        cm_ogfps = k; cm_ui_ogf = k;
         cm_sync();
         return;
     }
@@ -4745,7 +4738,7 @@ static int cm_change_pending(void)
     return CROP_PRESET_MENU != active || (active == CROP_PRESET_1x3 && cm_lv_ratios >= 0 && cm_geo() != cm_lv_ratios) || (active && crop_p25 != crop_p25_req)   /* P25; 13X: klic geometrie (orezy 2.20 / 2:1 / UHD maji ratios 0 jako 2.46) */
         || ((active == CROP_PRESET_33K || active == CROP_PRESET_CENTER_Z) && cm_x5_pend())   /* X0: + varianta cteni CENTER_Z */
         || (active == CROP_PRESET_mv1080_mv720p && CROP_PRESET_MENU == active && cm_fr_run != cm_fr_req())
-        || (active == CROP_PRESET_FULLRES_LV && CROP_PRESET_MENU == active && (crop_og_b6014 != cm_og_brun() || crop_og_h3d != cm_og_h3d()))   /* OG3: 5.8K Frame rate 7.4 / 6 / 5 = jen casovac B ⇒ restart; FX672: + HEAD3 paky */
+        || (active == CROP_PRESET_FULLRES_LV && CROP_PRESET_MENU == active && (crop_og_b6014 != cm_og_brun() || crop_og_h3d != cm_og_h3d()))   /* OG3: 5.8K Frame rate 7.4 / 6 / 5 = casovac B (+ HEAD3 u 7.4) ⇒ restart */
         || (cm_c169_lv >= 0 && crop_mood_c169() != cm_c169_lv)   /* C169: prehravac galerie / klip 3:2 (cm_play_ovr) a navrat; jen stav crop_rec, ne uspech lvfix (bez smycky restartu) */
         || (cm_mode == 2 && !cm_play_ovr && cm_p33_lv >= 0 && cm_p33 != cm_p33_lv);   /* UI2 / C169: 3:2 ↔ 16:9 ⇒ zoom bounce ⇒ EEKO prevezme orez nahledu lvfix C169 (cmd2 pri initu) */   /* FPS1: 25 ↔ 40 = stejny preset, jine casovace ⇒ restart */   /* CZ1: + 3.5K Centre ↔ Fast */   /* X5T1; FX193: + orez zaznamu (3K → 2.5K = stejna sada) */
 }
@@ -5968,7 +5961,6 @@ static void crop_diso_rec_cbr(uint32_t event, void *ctx, void *hdr)
 }
 static unsigned int crop_rec_init()
 {
-    if (cm_ogfps < CM_OGF_MIN) cm_ogfps = CM_OGF_MIN;   /* FX670: ulozena 5.8K 7.4 fps ⇒ 6 fps (migrace configu, bez hlasky; CM_OG_74 0) */
     cm_sync();   /* CM4: efektivni hodnoty z configu PRED hooky */
     cm_x5_commit();   /* HP1: pri initu vystup neovereny ⇒ 0 (sadu da vstup do x5 v pollingu po overeni); FX168 I1: boot do „3.3K full“ — sada uz pri 1. initu x5 (lvfix te2 tick si x5t_w pripravi z req; LV jeste nebezi) */
     crop_lv_target = crop_preset_index;   /* CM19 */
