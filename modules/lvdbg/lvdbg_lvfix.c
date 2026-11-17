@@ -1216,7 +1216,7 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | X0F1 Full X0: UHD 1905 %d (blok %d r. krok %d, x5rc %d, lean %x / %d B) 3K 1545 %d (blok %d r., x5rc %d, lean %x / %d B) za REC s nahledem (R5), OB posun %d aplikovano %d | X0F3 Full half UHD 1909 %d (blok %d r. krok %d, x5rc %d) 3K 1549 %d (blok %d r., x5rc %d)",
                   x5w_find(1905u) ? 1 : 0, (int)o4p_of(1905u)->h, (int)o4p_of(1905u)->st, x5rc_find(1905u, (3840u << 16) | 1536u) ? 1 : 0, (unsigned)O4L_WUHD, (int)O4L_RLUHD,
-                  x5w_find(1545u) ? 1 : 0, (int)o4p_of(1545u)->h, x5rc_find(1545u, (3072u << 16) | 1920u) ? 1 : 0, (unsigned)O4L_W3K, (int)O4L_RL3K, &crop_x0_top ? crop_x0_top : -1, &crop_x0_top_ap ? crop_x0_top_ap : -1,
+                  x5w_find(1545u) ? 1 : 0, (int)o4p_of(1545u)->h, x5rc_find(1545u, (3072u << 16) | 1920u) ? 1 : 0, (unsigned)O4L_W3K, (int)O4L_RL3K, &crop_x0_top_ap ? CROP_X0_TOP : -1, &crop_x0_top_ap ? crop_x0_top_ap : -1,   /* UK17: OB posun = konstanta (format beze zmeny) */
                   x5w_find(1909u) ? 1 : 0, (int)o4p_of(1909u)->h, (int)o4p_of(1909u)->st, x5rc_find(1909u, (3840u << 16) | 1536u) ? 1 : 0,
                   x5w_find(1549u) ? 1 : 0, (int)o4p_of(1549u)->h, x5rc_find(1549u, (3072u << 16) | 1920u) ? 1 : 0);
     if (r > n - 1) r = n - 1;
@@ -1228,7 +1228,7 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
                   x5w_find(2025u) ? 1 : 0, (int)o4p_of(2025u)->h, (int)o4p_of(2025u)->st, x5rc_find(2025u, (4096u << 16) | 1510u) ? 1 : 0, x0_r0(2025u),
                   x5w_find(2029u) ? 1 : 0, (int)o4p_of(2029u)->h, (int)o4p_of(2029u)->st, x5rc_find(2029u, (4096u << 16) | 1510u) ? 1 : 0, x0_r0(2029u),
                   x5w_find(2027u) ? 1 : 0, x5w_find(2027u) ? (int)x5w_find(2027u)->h : -1, x5rc_find(2027u, (4096u << 16) | 1510u) ? 1 : 0, x0_r0(2027u), (int)hl_c(2027u),
-                  (unsigned)O4L_W4K, (int)O4L_RL4K, (int)A1H_N4K, &crop_x0_top4k ? crop_x0_top4k : -1);
+                  (unsigned)O4L_W4K, (int)O4L_RL4K, (int)A1H_N4K, &crop_x0_top_ap ? CROP_X0_TOP4K : -1);   /* UK17: OB posun 4K = konstanta (format beze zmeny) */
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX633 K-C 4K Full 3/4 sada 2031 %d (blok %d r. krok %d, x5rc %d, r0 %d, FACE1 1984x496), 4K Preview Full = 2031 (2025 k uklidu) | K-B FS5 jen pred STOP kb_on %d (TAIL %d REZ %d us, FX634 zaklad tc0) | KC1 celoklipove citace 1 | RB1 recon rozpoctu (kit): R5U + RB1/RB1b (DMR pryc UK16) | K-D1 predfiltr engio za REC kd1_on %d (2 = ABAB po klipech)",
                   x5w_find(2031u) ? 1 : 0, (int)o4p_of(2031u)->h, (int)o4p_of(2031u)->st, x5rc_find(2031u, (4096u << 16) | 1510u) ? 1 : 0, x0_r0(2031u), 1, (int)KB_TAIL, (int)KB_REZ, 1);   /* UK17: kb_on, kd1_on = konstanty 1 (format beze zmeny) */
