@@ -108,7 +108,8 @@ static void pb2_clip_end(const struct lvplay_tframe *f)   /* driv zacatek lvplay
         PB_SP("PB2 souhrn (%d vzorku): RAW prum %d lok %d | LCD Y prum %d lok %d\n", (int)pb2_n, (int)(ra / pb2_n), (int)(rl / pb2_n), (int)(ya / pb2_n), (int)(yl / pb2_n)); }
     pb2_n = 0; pb2_last = 0; pb4c_n = pb4c_min = pb4c_max = 0;   /* T1: velikosti za klip */
 }
-static int ext_pb_ev(int ev, const struct lvplay_tframe *f)   /* uloha sezeni prehravace — nic neblokovat */
+static int r58_run(const struct lvplay_tframe *f);   /* R58 (nize) */
+static int ext_pb_ev(int ev, const struct lvplay_tframe *f)   /* uloha sezeni prehravace — nic neblokovat (vyjimka FULLRES: pred alokaci sezeni) */
 {
     switch (ev) {
         case LVPLAY_TP_DECODED:  pb4_probe(f->src, f->src_sz); return 0;
@@ -116,6 +117,7 @@ static int ext_pb_ev(int ev, const struct lvplay_tframe *f)   /* uloha sezeni pr
         case LVPLAY_TP_CLIP_N:   return (int)pb2_n;
         case LVPLAY_TP_CLIP_END: pb2_clip_end(f); return 0;
         case LVPLAY_TP_SESS:     pb2_sess_reset(); return 0;
+        case LVPLAY_TP_FULLRES:  return r58_run(f);   /* R58 (v8): jen kdyz je „5.8K decode test“ ON, jinak 0 = prehravac pokracuje jako driv */
     }
     return 0;
 }
@@ -125,6 +127,146 @@ static void ext_pb_stat(struct lvplay_tstat *s)
     s->pb2_ra = pb2s_ra; s->pb2_rl = pb2s_rl; s->pb2_ya = pb2s_ya; s->pb2_yl = pb2s_yl;
     s->wr_rel = pb2s_wr; s->wr_exp = pb2s_wexp;
     s->pb4_n = pb4c_n; s->pb4_min = pb4c_min; s->pb4_max = pb4c_max;
+}
+/* ── R58 (FX669, 17.11.2026; memory research_2026_11_17_og_rec_play/B_PLAY_SYNTEZA.md §1, §5 krok 2): RECON HW DEKODERU NA 1 SNIMKU 5.8K (5784x3856) ──
+ * Otazka pred prehravanim 5.8K: dekoduje HW dekoder 5D3 snimek 20–23 MB siroky 5784 px? Nikdy mereno: nejvetsi dekodovany snimek <= 7,25 MB, nejsirsi 4096 px [M];
+ * FX531 7,25–11 MB v zivem x5 ⇒ −100 (maska 0x3131C ≠ 0, dekoder ale dobehl). Hypotezy [O]: H-SIZE (vnitrni mez ~8 MB) vs H-LV (dlouhy dekod v zivem LV).
+ * Jen RUCNE: menu „5.8K decode test“ = ON (jednorazove, neuklada se) a PLAY, kdyz je nejnovejsi klip 5.8K ⇒ prehravac prepne do 3x3 (RAW video VYP) a PRED
+ * alokaci sezeni zavola LVPLAY_TP_FULLRES ⇒ r58_run (uloha prehravace, smi blokovat ~6 s pod krytem „Opening player“), pak sezeni konci bez prehravani:
+ *   pamet: cil xb·H = 39 030 432 B srm_malloc (1 blok SRM 0x2728000 B) PRVNI, zdroj 1. VIDF tmp_malloc (shoot); 1. VIDF z .MLV (CF);
+ *   A = dec_paused (PauseLiveView, plny zamek jako kalibrace SER30, roztec ze Setupu = xb); B = dec_live (zive LV, roztec xb) jen kdyz A proslo;
+ *   pred kazdym dekodem cil vyplnen 0xA5 (nezapsane misto); mereni: navrat, maska, HW us, ukazatel WR po (dec_diag), 16 radku: podil 0xA5A5 a min/prum/max px
+ *   zvlast x < 4096 a x >= 4096, otisk radku (A vs B), vyrezy 64x64 px (x 2048 a 4096, stred vysky) z A do R58nn.BIN (offline srovnani tools/lj92_decode.py).
+ * Bezpecnost: EDMAC WR nezapise vic nez xb·H od cile (yb = H − 1); navrat > 0 = timeout semaforu 500 ms v lvfix (dekoder mozna bezi dal) ⇒ pamet se NEUVOLNI
+ * (do restartu), dalsi dekod nebezi, hlaseni „TIMEOUT - restart camera“; po vypinaci nic (ani Resume, zapis, free). Nic v lvfix/lvplay se nemeni (jen tapi v8). */
+void PauseLiveView(void); int ResumeLiveView(void);
+static int r58_arm = 0;   /* menu „5.8K decode test“ (neuklada se; po 1 pokusu zpet OFF) */
+static volatile int r58_show = 0, r58_ok = 0; static char r58_res[64] = "", r58_fn[24] = "";
+#define R58_LB 6144u    /* log (fio_malloc pri behu — zadna .bss, feedback_blob_modulu) */
+#define R58_CW 64u      /* vyrez: px */
+#define R58_CR 112u     /* vyrez: B na radek (64 px · 14 b) */
+static char *r58_lb = 0; static int r58_n = 0;
+#define R58_AP(...) do { if (r58_lb && r58_n < (int)R58_LB - 2) { r58_n += snprintf(r58_lb + r58_n, R58_LB - r58_n, __VA_ARGS__); \
+                         if (r58_n > (int)R58_LB - 2) r58_n = R58_LB - 2; } } while (0)
+struct r58_st { uint32_t a5[2], hw[2], mn[2], mx[2], sum[2], np[2], h; };   /* [0] x < 4096, [1] x >= 4096 */
+static void r58_stats(const uint8_t *img, uint32_t xb, uint32_t W, uint32_t H, struct r58_st *s)   /* img nekesovany; xb sude ⇒ radky 16b zarovnane */
+{
+    const uint32_t xs = 4096u / 8u * 14u;   /* 7168 B = pixel x 4096 */
+    memset(s, 0, sizeof(*s)); s->mn[0] = s->mn[1] = 0xFFFFu; uint32_t h = 2166136261u;
+    for (uint32_t k = 0; k < 16u; k++) {
+        const volatile uint16_t *r = (const volatile uint16_t *)(img + ((2u * k + 1u) * H / 32u) * xb);
+        for (uint32_t i = 0; i < xb / 2u; i++) { const uint32_t v = r[i], z = 2u * i >= xs; s->hw[z]++; if (v == 0xA5A5u) s->a5[z]++; h = (h ^ v) * 16777619u; }
+        for (uint32_t g = 0; g < W / 8u; g += 3u) {   /* kazda 3. skupina 8 px (14 B = 7 slov) */
+            uint16_t q[7]; uint32_t v[8]; for (uint32_t j = 0; j < 7u; j++) q[j] = r[g * 7u + j];
+            pb2_unpack8(q, v); const uint32_t z = g * 14u >= xs;
+            for (int j = 0; j < 8; j++) { if (v[j] < s->mn[z]) s->mn[z] = v[j]; if (v[j] > s->mx[z]) s->mx[z] = v[j]; s->sum[z] += v[j]; s->np[z]++; }
+        }
+    }
+    s->h = h;
+}
+static int r58_wr_ok(const uint32_t *d, uint32_t need) { return (d[3] & 0x3FFFFFFFu) - (d[0] & 0x3FFFFFFFu) == need; }   /* ukazatel WR po = cil + xb·H */
+static int r58_full(const struct r58_st *s) { return s->a5[0] * 100u <= s->hw[0] && s->a5[1] * 100u <= s->hw[1]; }   /* nezapsano <= 1 % (0xA5A5 jako data ~1/65536) */
+static void r58_log_dec(const char *tag, int r, uint32_t mask, uint32_t tus, uint32_t wms, const uint32_t *d, uint32_t need, const struct r58_st *s)
+{
+    R58_AP("R58 %s: navrat %d maska %x | HW %d us, volani %d ms | WR kanal %x: %x -> %x (po - cil %d, ocekavano %d ⇒ %s) stav %x | RD %x stav %x | zamek %d pokusu %d us\n",
+           tag, r, (unsigned)mask, (int)tus, (int)wms, (unsigned)d[1], (unsigned)d[2], (unsigned)d[3], (int)((d[3] & 0x3FFFFFFFu) - (d[0] & 0x3FFFFFFFu)), (int)need,
+           r58_wr_ok(d, need) ? "PRESNE" : "JINAK", (unsigned)d[4], (unsigned)d[5], (unsigned)d[6], (int)d[8], (int)d[9]);
+    R58_AP("R58 %s obsah (16 radku): x < 4096 px min %d prum %d max %d, nezapsano (A5A5) %d / %d | x >= 4096 px min %d prum %d max %d, nezapsano %d / %d | otisk %x\n",
+           tag, (int)s->mn[0], s->np[0] ? (int)(s->sum[0] / s->np[0]) : -1, (int)s->mx[0], (int)s->a5[0], (int)s->hw[0],
+           (int)s->mn[1], s->np[1] ? (int)(s->sum[1] / s->np[1]) : -1, (int)s->mx[1], (int)s->a5[1], (int)s->hw[1], (unsigned)s->h);
+}
+static int r58_run(const struct lvplay_tframe *f)   /* LVPLAY_TP_FULLRES (uloha prehravace, pred alokaci sezeni); 1 = zpracovano */
+{
+    if (!r58_arm || !f || !f->path || (st != ST_OFF && st != ST_DONE)) return 0;   /* jen rucne, ne za autotestu */
+    r58_arm = 0; r58_show = 0; r58_ok = 0; r58_fn[0] = 0;
+    const uint32_t W = f->W, H = f->H, sz = f->src_sz, xb = W / 8u * 14u, need = xb * H, t0 = (uint32_t)get_ms_clock();
+    void *dm = 0, *sm = 0; uint8_t *dst = 0, *src = 0, *cb = 0; int keep = 0, rA = -99, rB = -99, okA = 0, okB = 0, got = -1;
+    uint32_t mA = 0, tusA = 0, tusB = 0, wA = 0, wB = 0, dA[10] = { 0 }, dB[10] = { 0 }, P = 0, Y = 0, X = 0, Nf = 0, y0 = 0;
+    struct r58_st sa, sb; memset(&sa, 0, sizeof(sa)); memset(&sb, 0, sizeof(sb));
+    r58_lb = fio_malloc(R58_LB + 2u * R58_CW * R58_CR + 64u); r58_n = 0;   /* log + vyrezy (nekesovane ⇒ primo FIO_WriteFile) */
+    cb = r58_lb ? (uint8_t *)r58_lb + R58_LB : 0;
+    R58_AP("R58 lvtest %s | 5.8K decode test (B_PLAY §5 krok 2) | klip %s %dx%d @%d,%d | 1. VIDF @%d %d B | cil xb %d x %d r. = %d B | lv %d pauza %d | KONFIG: A dec_paused, B dec_live jen po A OK, vypln A5, timeout lvfix 500 ms\n",
+           LVTEST_BUILD, f->path, (int)W, (int)H, (int)f->cx, (int)f->cy, (int)f->v0off, (int)sz, (int)xb, (int)H, (int)need, (int)lv, (int)LV_PAUSED);
+    if (!LF || cs_pwr() || !LF->fio_ok() || !lv || LV_PAUSED || RECORDING || (W & 7u) || W <= 4096u || W > 8192u || H < 64u || H > 4096u || sz < (1u << 20) || sz > (32u << 20)) {
+        R58_AP("R58 NELZE: podminky (lvfix %d, vypinac %d, W %d, H %d, snimek %d B)\n", LF ? 1 : 0, cs_pwr(), (int)W, (int)H, (int)sz);
+        snprintf(r58_res, sizeof(r58_res), "not run (conditions)"); goto done; }
+    dm = srm_malloc(need + 0x1000u); sm = dm ? tmp_malloc(sz + 0x2000u) : 0;   /* B_PLAY §2: velky cil (srm) PRVNI, pak zdroj (shoot) */
+    R58_AP("R58 PAMET: cil srm_malloc %d B ⇒ %x, zdroj tmp_malloc %d B ⇒ %x\n", (int)(need + 0x1000u), (unsigned)dm, (int)(sz + 0x2000u), (unsigned)sm);
+    if (!dm || !sm) { snprintf(r58_res, sizeof(r58_res), "not enough memory"); goto done; }
+    sync_caches();
+    dst = (uint8_t *)((((uint32_t)dm + 0xFFFu) & ~0xFFFu) | 0x40000000u); src = (uint8_t *)((((uint32_t)sm + 0xFFFu) & ~0xFFFu) | 0x40000000u);   /* 4 kB: CreateMemorySuite zaokrouhli */
+    {   const uint32_t tr = (uint32_t)get_ms_clock(); FILE *fp = FIO_OpenFile(f->path, O_RDONLY | O_SYNC);
+        if (fp) { if (FIO_SeekSkipFile(fp, (int64_t)f->v0off, SEEK_SET) == (int64_t)f->v0off) got = FIO_ReadFile(fp, src, sz); FIO_CloseFile(fp); }
+        for (uint32_t i = 0; i + 10u < 512u && i + 10u < sz && got == (int)sz; i++) if (src[i] == 0xFFu && src[i + 1] == 0xC3u) {   /* SOF3: FF C3 Lf(2) P Y(2) X(2) Nf (jako PB4) */
+            P = src[i + 4]; Y = (uint32_t)src[i + 5] << 8 | src[i + 6]; X = (uint32_t)src[i + 7] << 8 | src[i + 8]; Nf = src[i + 9]; break; }
+        R58_AP("R58 CTENI 1. VIDF: %d / %d B za %d ms | LJ92 SOF3 P %d, Y %d, X %d, Nf %d\n", got, (int)sz, (int)((uint32_t)get_ms_clock() - tr), (int)P, (int)Y, (int)X, (int)Nf); }
+    if (got != (int)sz) { snprintf(r58_res, sizeof(r58_res), "cannot read the first frame"); goto done; }
+    /* A: dec_paused (LV v pauze, plny zamek) */
+    memset(dst, 0xA5, need);
+    PauseLiveView(); msleep(500);
+    {   const uint32_t ta = (uint32_t)get_ms_clock(); rA = LF->dec_paused(src, sz, dst, W, H, &tusA, &mA); wA = (uint32_t)get_ms_clock() - ta; LF->dec_diag(dA, 10); }
+    if (cs_pwr()) return 1;   /* pravidlo 1: po vypinaci nic (ani Resume, zapis, free) */
+    ResumeLiveView();
+    if (rA > 0) keep = 1;   /* timeout semaforu ⇒ dekoder mozna bezi dal ⇒ pamet drzet */
+    {   const uint32_t tw = (uint32_t)get_ms_clock(); while ((!lv || LV_PAUSED) && (uint32_t)get_ms_clock() - tw < 8000u && !cs_pwr()) msleep(100); }
+    if (cs_pwr()) return 1;
+    msleep(1500);
+    r58_stats(dst, xb, W, H, &sa); r58_log_dec("A dec_paused", rA, mA, tusA, wA, dA, need, &sa);
+    okA = rA == 0 && mA == 0 && r58_wr_ok(dA, need) && r58_full(&sa);
+    y0 = (H / 2u - R58_CW / 2u) & ~1u;   /* vyrezy z A (i neuspesneho — co dekoder zapsal) */
+    if (cb) for (uint32_t c = 0; c < 2u; c++) for (uint32_t r = 0; r < R58_CW; r++)
+        memcpy(cb + (c * R58_CW + r) * R58_CR, dst + (y0 + r) * xb + (c ? 4096u : 2048u) / 8u * 14u, R58_CR);
+    /* B: dec_live (zive LV, RAW VYP) — jen po uspesnem A */
+    if (okA && !keep && lv && !LV_PAUSED && !RECORDING) {
+        memset(dst, 0xA5, need);
+        const uint32_t tb = (uint32_t)get_ms_clock(); rB = LF->dec_live(src, sz, dst, W, H, xb, &tusB); wB = (uint32_t)get_ms_clock() - tb; LF->dec_diag(dB, 10);
+        if (cs_pwr()) return 1;
+        if (rB > 1) keep = 1;   /* timeout (ser_dec_live: 1 OK, −100 maska, < 0 pred startem, > 1 semafor) */
+        r58_stats(dst, xb, W, H, &sb); r58_log_dec("B dec_live", rB, dB[7], tusB, wB, dB, need, &sb);
+        okB = rB == 1 && r58_wr_ok(dB, need) && r58_full(&sb);
+        R58_AP("R58 A vs B: otisk 16 radku %s\n", sa.h == sb.h ? "SHODNY" : "RUZNY");
+    } else R58_AP("R58 B dec_live: NEBEZI (%s)\n", !okA ? "A neproslo" : keep ? "A timeout" : "LV / REC");
+    {   const char *v;   /* VERDIKT = rozhodovaci pravidlo README FX669 */
+        if (rA > 0) v = "A TIMEOUT (> 500 ms) ⇒ dekoder 5.8K nedobehl, restart; dalsi = Ghidra casu dekoderu";
+        else if (rA < 0) v = "A NEPROBEHLO (dekoder / zamek / pamet suite)";
+        else if (mA) v = "H-SIZE: maska i v pauze LV ⇒ HW dekoder 5.8K NEUMI ⇒ prehravani 5.8K jen hlaska";
+        else if (!r58_wr_ok(dA, need) || !r58_full(&sa)) v = sa.a5[1] * 100u > sa.hw[1] && sa.a5[0] * 100u <= sa.hw[0] ? "MEZ SIRKY: x < 4096 zapsano, x >= 4096 ne" : "A NEUPLNY zapis (WR / obsah)";
+        else if (rB > 1) v = "H-LV TIMEOUT: v pauze OK, zive LV nedobehl ⇒ restart; 5.8K jen dekod v pauze";
+        else if (rB == -100) v = "H-LV: v pauze OK, v zivem LV maska ⇒ 5.8K dekod jen v pauze / mezi VD";
+        else if (!okB) v = "B NEUPLNY / jiny navrat ⇒ zive LV rusi dekod";
+        else if (sa.h != sb.h) v = "A i B OK, ale obsah RUZNY ⇒ zive LV meni data";
+        else v = "HW UMI 5.8K (pauza i zive LV, obsah shodny) ⇒ dalsi krok PLAY 5.8K (B_PLAY §5 krok 3)";
+        r58_ok = okA && okB && sa.h == sb.h;
+        R58_AP("R58 VERDIKT: %s | A %d ms HW, B %d ms HW | celkem %d ms\n", v, (int)(tusA / 1000u), (int)(tusB / 1000u), (int)((uint32_t)get_ms_clock() - t0));
+        if (r58_ok) snprintf(r58_res, sizeof(r58_res), "OK %d ms (paused) / %d ms (live)", (int)(tusA / 1000u), (int)(tusB / 1000u));
+        else if (keep) snprintf(r58_res, sizeof(r58_res), "TIMEOUT - restart camera");
+        else if (rA == 0 && mA) snprintf(r58_res, sizeof(r58_res), "FAIL paused: mask %x", (unsigned)mA);
+        else if (okA) snprintf(r58_res, sizeof(r58_res), "paused OK %d ms, live FAIL %d", (int)(tusA / 1000u), rB);
+        else snprintf(r58_res, sizeof(r58_res), "FAIL paused: %d mask %x", rA, (unsigned)mA); }
+done:
+    if (keep) R58_AP("R58 PAMET DRZENA do restartu (cil %x, zdroj %x): dekoder mozna bezi (timeout)\n", (unsigned)dm, (unsigned)sm);
+    else { if (sm) free(sm); if (dm) free(dm); }   /* srm_free vrati blok SRM Canonu, kdyz ho nikdo jiny nedrzi */
+    if (f->log && *f->log_n < f->log_sz - 2) { *f->log_n += snprintf(f->log + *f->log_n, f->log_sz - *f->log_n, "R58 5.8K decode test: %s (navrat A %d maska %x %d us, B %d %d us) ⇒ R58nn.TXT\n",
+                                                                       r58_res, rA, (unsigned)mA, (int)tusA, rB, (int)tusB);
+                                               if (*f->log_n > f->log_sz - 2) *f->log_n = f->log_sz - 2; }   /* jako PB_SP (PnnSUM jen s debug kitem) */
+    if (r58_lb && !cs_pwr() && LF && LF->fio_ok()) {
+        uint32_t fs; int i; char fn[24];
+        for (i = 0; i < 100; i++) { snprintf(fn, sizeof(fn), "ML/LOGS/R58%02d.TXT", i); if (FIO_GetFileSize(fn, &fs) != 0) break; }
+        if (i < 100) { FILE *fo = FIO_CreateFile(fn); if (fo) { FIO_WriteFile(fo, r58_lb, r58_n); FIO_CloseFile(fo); snprintf(r58_fn, sizeof(r58_fn), "%s", fn + 8); }
+            if (cb && got == (int)sz) { snprintf(fn, sizeof(fn), "ML/LOGS/R58%02d.BIN", i);   /* hlavicka 8 slov + vyrez x 2048 + vyrez x 4096 (64 r. po 112 B, 14 b zabalene) */
+                uint32_t *hd = (uint32_t *)(cb + 2u * R58_CW * R58_CR); hd[0] = 0x43383552u; hd[1] = W; hd[2] = H; hd[3] = xb; hd[4] = y0; hd[5] = 2048u; hd[6] = 4096u; hd[7] = R58_CW;
+                FILE *fb = FIO_CreateFile(fn); if (fb) { FIO_WriteFile(fb, hd, 32); FIO_WriteFile(fb, cb, 2u * R58_CW * R58_CR); FIO_CloseFile(fb); } } }
+    }
+    if (r58_lb) { fio_free(r58_lb); r58_lb = 0; }
+    r58_show = 1;   /* hlaseni az po navratu LV (r58_tick) */
+    return 1;
+}
+static void r58_tick(uint32_t now)   /* z t0_tick (rl_task 10×/s): vysledek az kdyz prehravac skoncil a LV je zpet */
+{
+    (void)now;
+    if (!r58_show || cs_pwr() || !T || gui_menu_shown()) return;
+    struct lvplay_tstat s; T->stat(&s); if (!s.idle) return;
+    r58_show = 0; NotifyBox(10000, "5.8K decode test: %s\nLog ML/LOGS/%s", r58_res, r58_fn[0] ? r58_fn : "-"); beep_times(r58_ok ? 1 : 3);
 }
 static const struct lvplay_tprobe ext_pb = { .ev = ext_pb_ev, .stat = ext_pb_stat };
 
