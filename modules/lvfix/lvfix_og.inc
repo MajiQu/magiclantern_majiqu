@@ -89,10 +89,10 @@ static void og2_end(uint32_t now, uint32_t kill)   /* uklid z ulohy po dobehnuti
     og2_on = 0; hg = &hg_13; ser_on = 0;
     if (&crop_a1_live) crop_a1_live = 0;
     const uint32_t dt = now - og2_t0 ? now - og2_t0 : 1u;
-    snprintf(og2_b, sizeof(og2_b), "t=%d OG2 STOP #%d (%s) %s duvod %x%s | %d ms, snimku %d = %d sn/s x100 | RD %d..%d us, RD mimo RAM %d, RD bezel pri STOP %d | ch13 timeout %d/%d | ch4 bezel pri RD %d | rewind %d (selhalo %d) | zivost RAW %d/%d vzorku | e12 sub %d skip %d | og2_en %d r0 %d c0 %d\n",
+    snprintf(og2_b, sizeof(og2_b), "t=%d OG2 STOP #%d (%s) %s duvod %x%s | %d ms, snimku %d = %d sn/s x100 | RD %d..%d us, RD mimo RAM %d, RD bezel pri STOP %d | ch13 timeout %d/%d | ch4 bezel pri RD %d | rewind %d (selhalo %d) | zivost RAW %d/%d vzorku | e12 sub %d skip %d | og2_en %d r0 %d c0 %d | CFA1 radek +%d snimku s posunem %d\n",
              (int)now, (int)og2_nses, LVFIX_BUILD, og2_k == 1u ? "OPEN-GATE" : "ANAM-FULLRES", (unsigned)og2_why, kill ? " KILL" : "", (int)dt, (int)e3_done, (int)((uint64_t)e3_done * 100000u / dt),
              e3_rdmin == 0xFFFFFFFFu ? -1 : (int)e3_rdmin, (int)e3_rdmax, (int)og2_rdbad, (int)(e2_rdab - og2_rdab0), (int)e11_to, (int)(e11_ok + e11_to), (int)ser_ch4_seen,
-             (int)e6_rw, (int)e6_rw_fail, (int)og2_hchg, (int)og2_hn, (int)e12_sub, (int)a1f_e12skip, (int)og2_pv, (int)og2_r0, (int)og2_c0);   /* OG3: og2_en ⇒ efektivni pozadavek sezeni */
+             (int)e6_rw, (int)e6_rw_fail, (int)og2_hchg, (int)og2_hn, (int)e12_sub, (int)a1f_e12skip, (int)og2_pv, (int)og2_r0, (int)og2_c0, (int)og2_dr, (int)og2_drn);   /* OG3: og2_en ⇒ efektivni pozadavek sezeni; CFA1 */
     og2_put(og2_b);
     og2_kreq = 0;
 }
@@ -163,10 +163,10 @@ static void og2_tick(uint32_t now)   /* rl_task (m0_tick) 10×/s */
                      (unsigned)shamem_read(E18_BASE + 0x1Cu), (unsigned)shamem_read(E18_BASE + 0x24u), (unsigned)shamem_read(E18_BASE + 0x28u), (int)e11_to, (int)(e11_ok + e11_to), (int)ser_ch4_seen, (int)og2_clr);
             og2_put(og2_b);
             {   uint32_t v[8]; og2_cread(v);   /* OGC1: barva (Shrek OBWB 3803C/40/48/4C, SSLT 4273C/40/44/48) — OG2 vs nativ 1080p */
-                snprintf(og2_b, sizeof(og2_b), "t=%d OGC1 barva OG2 #%d %s | OBWB %x %x %x %x | SSLT %x %x %x %x | nativ ref (vzorku %d, pred %d ms) OBWB %x %x %x %x | SSLT %x %x %x %x\n",
+                snprintf(og2_b, sizeof(og2_b), "t=%d OGC1 barva OG2 #%d %s | OBWB %x %x %x %x | SSLT %x %x %x %x | nativ ref (vzorku %d, pred %d ms) OBWB %x %x %x %x | SSLT %x %x %x %x | CFA1 radek +%d (snimku s posunem %d)\n",
                          (int)now, (int)og2_nses, og2_k == 1u ? "OPEN-GATE" : "ANAM-FULLRES", (unsigned)v[0], (unsigned)v[1], (unsigned)v[2], (unsigned)v[3], (unsigned)v[4], (unsigned)v[5], (unsigned)v[6], (unsigned)v[7],
                          (int)og2_ref_n, og2_ref_t ? (int)(now - og2_ref_t) : -1, (unsigned)og2_ref[0], (unsigned)og2_ref[1], (unsigned)og2_ref[2], (unsigned)og2_ref[3],
-                         (unsigned)og2_ref[4], (unsigned)og2_ref[5], (unsigned)og2_ref[6], (unsigned)og2_ref[7]);
+                         (unsigned)og2_ref[4], (unsigned)og2_ref[5], (unsigned)og2_ref[6], (unsigned)og2_ref[7], (int)og2_dr, (int)og2_drn);
                 og2_put(og2_b); }
         }
     }

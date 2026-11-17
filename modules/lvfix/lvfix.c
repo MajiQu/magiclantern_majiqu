@@ -190,6 +190,11 @@ static volatile int32_t x5a1_r0 = 0;
 static volatile int __attribute__((used, section(".data"))) og2_en = 0;
 static volatile int32_t __attribute__((used, section(".data"))) og2_r0 = -24;
 static volatile int32_t __attribute__((used, section(".data"))) og2_c0 = -518;
+/* CFA1 (17.11., user FX652: nahled OG2 „jako by pres obraz bylo plne ruzove sklo“, ISO beze zmeny; OGC1: OBWB/SSLT = nativ [M]) ⇒ hypoteza [O]: faze Bayer
+ * vstupu IN-A o 1 posunuta (R/B pozice dostanou G ⇒ po WB R ×1,9 rovnomerny purpur). Paka og2_dr = cteni RAW o 1 radek niz (svisla faze), za behu,
+ * neukladana (Debug → Tests „OG2 row +1 (test)“), vychozi 0 = beze zmeny. Horizontalne 1 px EDMAC posunout nejde (14 b: 8 px = 14 B). */
+static volatile int32_t __attribute__((used, section(".data"))) og2_dr = 0;
+static volatile uint32_t og2_drn = 0;   /* CFA1: snimku OG2 cteno s posunem (citac v haku, jen RAM) */
 static volatile uint32_t og2_on = 0, og2_k = 0, og2_pitch = 0, og2_rdok = 0, og2_rdbad = 0, og2_kreq = 0;   /* og2_k: 1 = open gate (dlazdice 8 z 24 px), 2 = anam. fullres (plne radky, krok 3) */
 /* OG3 (02.11.2026, memory research_2026_11_02_og3/SYNTEZA.md): pozadavek nahledu OG2 = paka og2_en (Debug: 1 Full, 2 Centre, 3 OFF = vynutit vypnuto), jinak (0 Auto)
  * volba Crop mood 5.8K / 5.7K 1.53 (crop_rec crop_mood_og(1): 1 Full, 2 Centre, 0 = Crop mood nahled nechce — vc. starych Presets 12/13 ⇒ chovani FX472).
@@ -8578,7 +8583,9 @@ static void e2_hook_in(uint32_t *regs, uint32_t *stack, uint32_t pc)   /* engio:
         const uint32_t p = og2_pitch, rows = inf.yb + 1u, ctr = (og2_k == 1u && og2_pv == 2u) ? 1u : 0u;   /* OG3: pozadavek zachyceny pri startu sezeni */
         /* Full: radek j vstupu IN-A = RAW og2_r0 + 3j (+ og2_c0 B jen OG); Centre (jen OG): stred 1:1 plochy — RAW sl. 1920..3999 (3360 B), r. 1322..2671
          * (nativ aktivni stred 1111,5 / 672,5 ↔ RAW 3035,5 / 1994,5; sude ⇒ parita CFA), krok 1 */
-        const uint32_t s2 = ctr ? src + 1322u * p + 3360u : (uint32_t)((int32_t)src + og2_r0 * (int32_t)p + (og2_k == 1u ? og2_c0 : 0));
+        const uint32_t dr = og2_dr ? p : 0u;   /* CFA1: +1 radek RAW (jen s pakou) */
+        const uint32_t s2 = dr + (ctr ? src + 1322u * p + 3360u : (uint32_t)((int32_t)src + og2_r0 * (int32_t)p + (og2_k == 1u ? og2_c0 : 0)));
+        if (dr) og2_drn++;
         const uint32_t span = ctr ? (rows - 1u) * p + 3640u : ((rows - 1u) * 3u + 1u) * p + 1024u;   /* nejvzdalenejsi cteny bajt od s2 */
         if (p && rows > 1u && s2 >= 0x40001000u && s2 < 0x60000000u && span < 0x60000000u - s2) {   /* jako X5A: cteni jen v RAM (necachovany alias) */
             src = s2; e2_src = s2; og2_rdok++;
@@ -11459,6 +11466,8 @@ static const struct lvfix_dbg_item dbg_items[] = {
       &rl_on, 1, 0, 0, DBG_GRP_SET, 0, 0, 0 },
     { "Open gate preview (test)", "OG2: preview of Crop mood 5.8K / 5.7K 1.53 from RAM (native 1080p path), outside REC only. Auto = Crop mood Preview.", "Full = whole frame 1/3, Centre = 5.8K centre 1:1, OFF = Canon preview (test). During REC: Canon preview. Not saved.",
       (int *)&og2_en, 3, 0, og2_choices, DBG_GRP_TEST, 0, 0, 0 },
+    { "OG2 row +1 (test)",        "OG2 preview reads the RAW 1 row lower (colour phase test).", "Switch live while the 5.8K preview runs. Not saved.",
+      (int *)&og2_dr, 1, 0, 0, DBG_GRP_TEST, 0, 0, 0 },   /* CFA1 */
     { "Console log to card",      "Saves the ML console text to ML/LOGS/CONSOLE.TXT when it pops up, and once 20 s after power on (max 4x).", "Never writes after the power switch or during REC (waits until REC ends). OFF = nothing written.",
       &con_on, 1, 0, 0, DBG_GRP_SET, 0, 0, 0 },
 };
