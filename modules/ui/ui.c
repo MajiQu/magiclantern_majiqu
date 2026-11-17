@@ -404,7 +404,7 @@ static MENU_SELECT_FUNC(hs_select)
 static MENU_UPDATE_FUNC(hs_update)
 {
     if (hs_mode && hs_ret != 0) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, UI_DBGKIT ? "Patch failed (%d), see ML/LOGS/UI.TXT." : "Patch failed (code %d).", hs_ret);   /* UK6: UI.TXT vznika jen s kitem */
-    else if ((int)MEM(0x46B54u) != 3 && (int)MEM(0x46B54u) != 5) MENU_SET_WARNING(MENU_WARN_ADVICE, "Works in Canon clean display: press INFO until the info bars are gone.");
+    else if ((int)MEM(0x46B54u) != 3 && (int)MEM(0x46B54u) != 5) MENU_SET_WARNING(MENU_WARN_ADVICE, "Works in Canon clean display: press INFO until the bars are gone.");
 }
 
 static MENU_SELECT_FUNC(cb_select)
@@ -417,7 +417,7 @@ static MENU_SELECT_FUNC(cb_select)
 static MENU_UPDATE_FUNC(cb_update)
 {
     if (cb_hide && cb_ret != 0) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, UI_DBGKIT ? "Patch failed (%d), see ML/LOGS/UI.TXT." : "Patch failed (code %d).", cb_ret);
-    else if (!cb_hide) MENU_SET_HELP("Canon bars come back at the next LV layout change (LV start, DISP, zoom).");
+    else if (!cb_hide) MENU_SET_HELP("Canon bars return at next LV layout change (LV start, DISP, zoom).");
 }
 
 static MENU_UPDATE_FUNC(rb_update)
@@ -432,13 +432,13 @@ static struct menu_entry rb_menu[] = {
         .update  = rb_update,
         .max     = 3,
         .choices = CHOICES("OFF", "+1", "+2", "Max"),
-        .help    = "Brighter LCD backlight while recording; your level comes back 1 s after REC stops.",
+        .help    = "Brighter LCD during REC; your level returns 1 s after REC stops.",
         .help2   = "Same setting as Canon LCD brightness (Manual only).",
     },
 };
 
 #define KEY_CHOICES CHOICES("Canon", "False color", "Global Draw", "Zebras", "Focus peaking", "Cropmarks", "Spotmeter", "Waveform", "Vectorscope", "Level", "Ghost image", "Dual ISO")
-#define KEY_HELP     "Canon: as usual. Other: the button turns that LiveView item on/off (Global Draw comes on with it)."
+#define KEY_HELP     "Canon: as usual. Other: toggles that LV overlay (and Global Draw)."
 static struct menu_entry qb_menu[] = {
     {
         .name     = "Button shortcuts",
@@ -448,12 +448,12 @@ static struct menu_entry qb_menu[] = {
             { .name = "Q in LiveView",        .priv = &qb_mode,  .max = A_N - 1, .choices = KEY_CHOICES, .help = KEY_HELP,
               .help2 = "Canon = Quick Control screen. Not in menus and not during REC." },
             { .name = "RATE in LiveView",     .priv = &qm_btn,   .max = 1, .choices = CHOICES("Quick menu", "Canon"), .icon_type = IT_DICE,   /* QM1: dice = 0 neni „OFF“ */
-              .help = "Quick menu: RATE opens Mode, Resolution, Aspect, Aperture, Shutter, ISO, WB, Dual ISO, Bit depth, overlays (movie LV).",
-              .help2 = "Joystick up/down: item. Left/right: value. SET: apply Mode/Resolution/Aspect. RATE, MENU, Q, INFO, PLAY: close." },
+              .help = "Quick menu (movie LV): Mode, Resolution, exposure, WB, Dual ISO...",
+              .help2 = "Joystick: ^v item, <> value. SET applies. RATE/MENU closes." },
             { .name = "Creative photo in LV", .priv = &crb_mode, .max = A_N - 1, .choices = KEY_CHOICES, .help = KEY_HELP,
-              .help2 = "Canon = Picture Style screen. Dual ISO preview follows Crop mood > Dual ISO." },
+              .help2 = "Canon = Picture Style screen. Dual ISO preview as in Crop mood." },
             { .name = "M-Fn / LIGHT x2",      .priv = &dbb_mode, .max = A_N - 1, .choices = KEY_CHOICES, .help = KEY_HELP,
-              .help2 = "Press M-Fn, LIGHT or the AF-point button twice quickly. In LiveView Canon sends them as one anonymous key." },
+              .help2 = "Press M-Fn, LIGHT or AF-point twice quickly (Canon: one key in LV)." },
             MENU_EOL
         },
     },
@@ -467,7 +467,7 @@ static struct menu_entry ui_menu[] = {
         .update  = cb_update,
         .max     = 1,
         .choices = CHOICES("Show", "Hide"),
-        .help    = "Hide Canon black 16:9 frames and grey lines in LiveView (GD ON and OFF).",
+        .help    = "Hide Canon black 16:9 bars and grey lines in LV (GD ON and OFF).",
     },
     {
         .name    = "Canon bottom bar",
@@ -476,7 +476,7 @@ static struct menu_entry ui_menu[] = {
         .update  = hs_update,
         .max     = 2,
         .choices = CHOICES("Canon", "On change", "Never"),
-        .help    = "Canon clean display (INFO): On change = bar only after a wheel/setting change, not on half-press, * or AF-ON.",
+        .help    = "Clean display: On change = bar after a wheel/setting change only.",
         .help2   = "Never = no bottom bar at all. Focus box, Q and INFO stay as usual.",
     },
 };

@@ -3667,35 +3667,35 @@ typedef struct { const char * name; int ai; const char * as; int h; int x5w; int
 /* FX191 (user 16.10.: „ostatni mody do Crop mood, rovnou rozliseni, cropy“): 3.3K a 3K = cteni 3.3K x5 (crop_rec 33K), zaznam = vycentrovany orez mlv_lite (sirka + pomer);
  * 2K = totez cteni + sada 1641 (plny nahled 1:1, kazdy radek); 3.5K = CENTER_Z x5 (nahled zatim nativni stred). Vyska = calc_res_y mlv_lite (sirka·den/num + 1, suda). */
 static const cm_p11_t cm_p11t[] = {   /* FX192: poradi = CHOICES polozky Preset 1x1 (index = ulozeny cm_p11; 0 = 3.3K 16:9 beze zmeny) */
-    { "3.3K 16:9", 10, "16:9", 1836, 1635, 3264, 11, "5796", 3, "full frame (Preview: Full / Full half / Half / Centre)" },   /* UI1 (UK14): + Full half (FS4); help 98 B < MENU_MAX_HELP_LEN */
-    { "3.3K 2.39", 5, "2.39:1", 1366, 1635, 3264, 11, "5796", 3, "exact 2.39 framing (Full / Half / Centre)" },
-    { "3.3K 2.35", 6, "2.35:1", 1388, 1635, 3264, 11, "5796", 3, "exact 2.35 framing (Full / Half / Centre)" },
-    { "3.5K 2.39", 5, "2.39:1", 1472, 1795, 3520, 9, "3520", 5, "exact 2.39 framing (Full / Centre)" },   /* CZ1/CZ3: sada 1795 / 1799 podle Preview (cm_35p) */
-    { "3.5K 2.35", 6, "2.35:1", 1498, 1795, 3520, 9, "3520", 5, "exact 2.35 framing (Full / Centre)" },
-    { "3K 16:9", 10, "16:9", 1728, 1635, 3072, 8, "3072", 3, "exact 3K framing (Full / Half / Centre)" },
-    { "3K 2.39", 5, "2.39:1", 1286, 1635, 3072, 8, "3072", 3, "exact 3K 2.39 framing (Full / Half / Centre)" },
-    { "3K 2.35", 6, "2.35:1", 1308, 1635, 3072, 8, "3072", 3, "exact 3K 2.35 framing (Full / Half / Centre)" },
-    { "2.8K 16:9", 10, "16:9", 1620, 1635, 2880, 7, "2880", 3, "exact 2.8K framing (Full / Half / Centre)" },
-    { "2.8K 2.39", 5, "2.39:1", 1206, 1635, 2880, 7, "2880", 3, "exact 2.8K 2.39 framing (Full / Half / Centre)" },
-    { "2.8K 2.35", 6, "2.35:1", 1226, 1635, 2880, 7, "2880", 3, "exact 2.8K 2.35 framing (Full / Half / Centre)" },
-    { "2.5K 16:9", 10, "16:9", 1440, 1635, 2560, 6, "2560", 3, "exact 2.5K framing (Full / Half / Centre)" },
-    { "2.5K 2.39", 5, "2.39:1", 1072, 1635, 2560, 6, "2560", 3, "exact 2.5K 2.39 framing (Full / Half / Centre)" },
-    { "2.5K 2.35", 6, "2.35:1", 1090, 1635, 2560, 6, "2560", 3, "exact 2.5K 2.35 framing (Full / Half / Centre)" },
-    { "2K 16:9", 10, "16:9", 1080, 1641, 1920, 4, "1920", 3, "exact 2K framing (Full / 1:1)" },   /* FX299: Full = K5 1643, 1:1 = 1641 (cm_2kp) */
+    { "3.3K 16:9", 10, "16:9", 1836, 1635, 3264, 11, "5796", 3, "Full / Full half / Half / Centre" },   /* UI1 (UK14): + Full half (FS4); UI2 (FX650): pv = jen volby Preview, napoveda <= 700 px (tools/menu_help_width.py) */
+    { "3.3K 2.39", 5, "2.39:1", 1366, 1635, 3264, 11, "5796", 3, "Full / Half / Centre" },
+    { "3.3K 2.35", 6, "2.35:1", 1388, 1635, 3264, 11, "5796", 3, "Full / Half / Centre" },
+    { "3.5K 2.39", 5, "2.39:1", 1472, 1795, 3520, 9, "3520", 5, "Full / Centre" },   /* CZ1/CZ3: sada 1795 / 1799 podle Preview (cm_35p) */
+    { "3.5K 2.35", 6, "2.35:1", 1498, 1795, 3520, 9, "3520", 5, "Full / Centre" },
+    { "3K 16:9", 10, "16:9", 1728, 1635, 3072, 8, "3072", 3, "Full / Half / Centre" },
+    { "3K 2.39", 5, "2.39:1", 1286, 1635, 3072, 8, "3072", 3, "Full / Half / Centre" },
+    { "3K 2.35", 6, "2.35:1", 1308, 1635, 3072, 8, "3072", 3, "Full / Half / Centre" },
+    { "2.8K 16:9", 10, "16:9", 1620, 1635, 2880, 7, "2880", 3, "Full / Half / Centre" },
+    { "2.8K 2.39", 5, "2.39:1", 1206, 1635, 2880, 7, "2880", 3, "Full / Half / Centre" },
+    { "2.8K 2.35", 6, "2.35:1", 1226, 1635, 2880, 7, "2880", 3, "Full / Half / Centre" },
+    { "2.5K 16:9", 10, "16:9", 1440, 1635, 2560, 6, "2560", 3, "Full / Half / Centre" },
+    { "2.5K 2.39", 5, "2.39:1", 1072, 1635, 2560, 6, "2560", 3, "Full / Half / Centre" },
+    { "2.5K 2.35", 6, "2.35:1", 1090, 1635, 2560, 6, "2560", 3, "Full / Half / Centre" },
+    { "2K 16:9", 10, "16:9", 1080, 1641, 1920, 4, "1920", 3, "Full / 1:1" },   /* FX299: Full = K5 1643, 1:1 = 1641 (cm_2kp) */
     /* X0 (29.10., recon — research_2026_10_29_uhd): sirsi / vyssi CENTER_Z (czw_tab); nahled Full / Full half / Half / Centre (X0F1–X0F5, x5w = sada Full);
      * prehravac P5 = X0 Full presetu klipu (FX649 P5X0: cm_p5x0_ok — jen kdyz sadu prijme vystup, tj. LCD).
      * Na konec tabulky (ulozene indexy cm_p11 beze zmeny; seznam Resolution radi cm_lists podle sirky). Vyska = calc_res_y oriznuta na max_res_y (hi − 62). */
-    { "4K 2.71", 3, "2.67:1", 1510, 2025, 4096, 10, "4096", 5, "exact 4K framing (Full / Full half / Half / Centre)", 2 },   /* X0F5: Full = sada 2025, Full half 2029, Half 2027 (lvfix, k4/ROWS_4K.md) */   /* stav: na kamere neovereno (drive „- TEST“ v UI; user 07.11. stav testu jen v komentari) */   /* 4096×1510 (2.67 ⇒ 1537 > max 1510) */
-    { "UHD 2.50", 4, "2.50:1", 1536, 1905, 3840, 10, "4096", 5, "exact UHD framing (Full / Full half / Half / Centre)", 1 },   /* X0F1: Full = sada 1905 (lvfix), Centre = nativni x5 stred */   /* U1 (12.11.): driv UHD 2.39 3840×1604 (−3, mezera 3,72 ms) ⇒ cteni 0x63E; index radku beze zmeny ⇒ ulozeny config ukaze UHD 2.50 */  /* stav: na kamere neovereno */  /* 3840×1604 (4096 ⇒ max_res_x 3840; 2.39 ⇒ 1606 > max 1604) */
-    { "3K 1.60", 12, "3:2", 1920, 1545, 3072, 8, "3072", 5, "exact 3K framing (Full / Full half / Half / Centre)", 3 },   /* X0F1: Full = sada 1545 */     /* stav: na kamere neovereno */     /* 3072×1920 (3:2 ⇒ 2049 > max 1920) */
+    { "4K 2.71", 3, "2.67:1", 1510, 2025, 4096, 10, "4096", 5, "Full / Full half / Half / Centre", 2 },   /* X0F5: Full = sada 2025, Full half 2029, Half 2027 (lvfix, k4/ROWS_4K.md) */   /* stav: na kamere neovereno (drive „- TEST“ v UI; user 07.11. stav testu jen v komentari) */   /* 4096×1510 (2.67 ⇒ 1537 > max 1510) */
+    { "UHD 2.50", 4, "2.50:1", 1536, 1905, 3840, 10, "4096", 5, "Full / Full half / Half / Centre", 1 },   /* X0F1: Full = sada 1905 (lvfix), Centre = nativni x5 stred */   /* U1 (12.11.): driv UHD 2.39 3840×1604 (−3, mezera 3,72 ms) ⇒ cteni 0x63E; index radku beze zmeny ⇒ ulozeny config ukaze UHD 2.50 */  /* stav: na kamere neovereno */  /* 3840×1604 (4096 ⇒ max_res_x 3840; 2.39 ⇒ 1606 > max 1604) */
+    { "3K 1.60", 12, "3:2", 1920, 1545, 3072, 8, "3072", 5, "Full / Full half / Half / Centre", 3 },   /* X0F1: Full = sada 1545 */     /* stav: na kamere neovereno */     /* 3072×1920 (3:2 ⇒ 2049 > max 1920) */
     /* 2K32 (29.10., user „opengate 1920x1280 v 1:1“ = O4; memory research_2026_10_29_2k32): cteni 3.3K x5 (33K) jako 2K 16:9, zaznam 1920×1280 (3:2 ⇒ 1281 ⇒ 1280)
      * @ RAW 824..2743 × 338..1617; nahled jen Full = K5 1643 (sada 1641 kryje 1184 r. < 1280) s ramovanim x5rc ⇒ LCD 720×480 [E /ml_5d/analysis_2k32/emu_lcd_2k32.py].
      * Na konec tabulky (ulozene indexy cm_p11 a T2 lvtest beze zmeny). */
-    { "2K 3:2", 12, "3:2", 1280, 1643, 1920, 4, "1920", 3, "exact 2K 3:2 framing (Full)" },
+    { "2K 3:2", 12, "3:2", 1280, 1643, 1920, 4, "1920", 3, "Full" },
     /* C220 (12.11., user „3.5K 2.20“ misto nemozne 3.5K 16:9 — senzor ve 24p necte 3520×1980, memory research_2026_11_12_35k_169/SYNTEZA.md): 3520×1600 = max zaznam
      * cteni 3.5K Full REC (1803, hi 0x67E) [M T2 3584×1600 sada 1803 18 klipu 0 chyb]; r. 60..1659 ve vsech Preview (C35_HCEN ⇒ crop_c35t); LCD x5rc [E emu_lcd_35k_220].
      * Na konec tabulky (ulozene indexy cm_p11 a T2 lvtest W11(0..18) beze zmeny; Aspect ratio 3.5K = 2.39 / 2.35 / 2.20 v poradi tabulky). */
-    { "3.5K 2.20", 7, "2.20:1", 1600, 1795, 3520, 9, "3520", 5, "exact 2.20 framing (Full / Centre)" },
+    { "3.5K 2.20", 7, "2.20:1", 1600, 1795, 3520, 9, "3520", 5, "Full / Centre" },
 };   /* FX174: nahled Fast (1635) / Full res (1636 a1T) volbou „Preview“ (cm_fr) */   /* FX168 I1: sada V624 (1632×608, a1 = cely zaber od I2) */
 #define CM_P11_N ((int)(sizeof(cm_p11t) / sizeof(cm_p11t[0])))
 static int cm_p11e(void);   /* P5: efektivni 1x1 preset (prepis prehravace cm_play_p11 ma prednost pred configem cm_p11) */
@@ -3946,9 +3946,9 @@ static void cm_sync(void)
     }
 }
 static const char * p25_fpstxt(int c) { return c == 3 ? "25.000" : "23.976"; }   /* P25: fps podle kodu crop_p25 (MLV fps x1000) */
-#define cm_help(info) MENU_SET_HELP("%dx%d · %s · %s fps · desqueeze %dx%d · 14-bit ~%d MB/s", \
+#define cm_help(info) MENU_SET_HELP("%dx%d, %s, %s fps, desqueeze %dx%d, 14b ~%d MB/s", \
     cm_13w(cm_ari()), cm_13h(cm_ari()), cm_arn[cm_ari()], p25_fpstxt(crop_p25_req), cm_13w(cm_ari()) * 3, cm_13h(cm_ari()), cm_13mbs(cm_ari()))   /* P25: fps volby; 25x: zaznam volby; 13X: odhad toku (CF 77–104 MB/s [M]) */
-#define cm_help11(info) MENU_SET_HELP("%dx%d · %s · %s fps · preview: %s", CM_P11.w, CM_P11.h, CM_P11.as, p25_fpstxt(crop_p25_req), CM_P11.pv)   /* CM54; FX191: z tabulky; P25: fps volby */
+#define cm_help11(info) MENU_SET_HELP("%dx%d, %s, %s fps. Preview: %s", CM_P11.w, CM_P11.h, CM_P11.as, p25_fpstxt(crop_p25_req), CM_P11.pv)   /* CM54; FX191: z tabulky; P25: fps volby */
 
 /* CM55 (user 11.10.): poradi v menu OFF / 1x1 / 1x3 / 3x3. Ulozena hodnota crop.cm_mode beze zmeny (0 OFF, 1 1x3, 2 3x3, 3 1x1);
  * menu ukazuje cm_mode_ui (jen RAM) ⇒ seznam (pickbox) i listovani maji stejne poradi. */
@@ -4120,8 +4120,8 @@ static int cm_change_pending(void);
 static void cm_og_help(struct menu_entry * entry, struct menu_display_info * info)
 {
     const int k = cm_ogc(), f = cm_og_fps1k(k);
-    if (k == 2) MENU_SET_HELP("%dx%d · 1.53:1 · %d.%03d fps · desqueeze 5760x3760 · preview: %s", cm_ogt[k].w, cm_ogt[k].h, f / 1000, f % 1000, cm_ogt[k].pv);
-    else MENU_SET_HELP("%dx%d · 3:2 · %d.%03d fps · full sensor 1:1 · preview: %s", cm_ogt[k].w, cm_ogt[k].h, f / 1000, f % 1000, cm_ogt[k].pv);
+    if (k == 2) MENU_SET_HELP("%dx%d, 1.53:1, %d.%03d fps, 5760x3760 desqueezed, %s preview", cm_ogt[k].w, cm_ogt[k].h, f / 1000, f % 1000, cm_ogt[k].pv);
+    else MENU_SET_HELP("%dx%d, 3:2, %d.%03d fps, full sensor 1:1, %s preview", cm_ogt[k].w, cm_ogt[k].h, f / 1000, f % 1000, cm_ogt[k].pv);
 }
 static void cm_og_main(struct menu_entry * entry, struct menu_display_info * info)
 {
@@ -4129,7 +4129,7 @@ static void cm_og_main(struct menu_entry * entry, struct menu_display_info * inf
     MENU_SET_VALUE("%s %s", cm_ogt[k].name, k == 1 ? "1x1" : "1x3");
     MENU_SET_ENABLED(1);
     cm_og_help(entry, info);
-    if (!cm_fps_off()) MENU_SET_WARNING(MENU_WARN_ADVICE, CM_OG_RAMPRV ? "TEST: preview from RAM outside REC, Canon preview while recording. REC needs a CF card." : "Canon preview (may look broken). REC needs a CF card.");
+    if (!cm_fps_off()) MENU_SET_WARNING(MENU_WARN_ADVICE, CM_OG_RAMPRV ? "RAM preview outside REC, Canon preview in REC. REC needs a CF card." : "Canon preview (may look broken). REC needs a CF card.");
 }
 static MENU_UPDATE_FUNC(cm_main_update)
 {
@@ -4137,10 +4137,10 @@ static MENU_UPDATE_FUNC(cm_main_update)
     cm_vis_sync();   /* FX198: i v OFF (drive return pred skrytim ⇒ obe „Preset“ videt) */
     cm_sync();
     if (!cm_mode) { MENU_SET_VALUE("OFF"); MENU_SET_ENABLED(0); MENU_SET_HELP("%s", cm_legacy ? "OFF = sensor set by the old Presets menu." : "OFF = native Canon video."); return; }   /* LEG1 */
-    if ((cm_mode == 1 || cm_mode == 3) && cm_fps_off()) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Needs Canon movie mode 1920x1080 23.976 fps - now native Canon video.");   /* REL1 B14 */
+    if ((cm_mode == 1 || cm_mode == 3) && cm_fps_off()) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Needs Canon movie mode 1080p 23.976 - now native video.");   /* REL1 B14 */
     if (cm_mode == 1 && &lvfix_h2 && lvfix_h2) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: same as LCD, recording OK.");   /* HDMI H2 (HV2: FX489 zivy [M]) */
     else if (cm_mode == 3 && &lvfix_ext && lvfix_ext && cm_x5h()) MENU_SET_WARNING(MENU_WARN_ADVICE, crop_x5_w_req == 1637 ? "HDMI: 1x1 Half preview." : "HDMI: 1x1 Full preview.");   /* X5H; HXH1: Half = X5HC 1280 (lvfix x5h_tab) */
-    else if ((cm_mode == 1 || cm_mode == 3) && &lvfix_ext && lvfix_ext) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: native preview, recording OK. Full preview on the camera LCD.");   /* HDMI H1 */
+    else if ((cm_mode == 1 || cm_mode == 3) && &lvfix_ext && lvfix_ext) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: native preview, REC OK. Full preview on the camera LCD.");   /* HDMI H1 */
     if (cm_ogc()) { cm_og_main(entry, info); return; }   /* OG3 */
     /* podmenu jen pro rezim (jako EOSM); viditelnost Preset/Preview = cm_vis_sync (FX198) */
     if (cm_mode == 3) {   /* CM54 */
@@ -4157,20 +4157,20 @@ static MENU_UPDATE_FUNC(cm_main_update)
         const cm_fr_t * r = cm_fr_req();   /* FPS1 */
         if (r->cp7 && !CM_T2FR) {   /* v1.0: puvodni 720p preset */
             MENU_SET_VALUE("%dp %sfps 3x3", r->h7, r->lbl);   /* FX509/FX510 (user 06.11.: „spise 960p“) — zaznam 1920 x h7; Canon 720p je jen rezim (help) */
-            MENU_SET_HELP("1920x%d (%s) · %d.%03d fps · original crop_rec preset · Canon 1280x720 50/60 fps (preview 16:9 = Canon)", r->h7, r->h7 == 1080 ? "16:9" : r->h7 == 960 ? "2:1" : r->h7 == 800 ? "2.40:1" : "1.85:1", r->fps1k / 1000, r->fps1k % 1000);
-            if (!cm_fr_720(r)) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "%s fps needs Canon movie mode 1280x720 50/60 fps - now native Canon video.", r->lbl);
+            MENU_SET_HELP("1920x%d (%s), %d.%03d fps, original crop_rec preset (Canon 720p).", r->h7, r->h7 == 1080 ? "16:9" : r->h7 == 960 ? "2:1" : r->h7 == 800 ? "2.40:1" : "1.85:1", r->fps1k / 1000, r->fps1k % 1000);
+            if (!cm_fr_720(r)) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "%s fps needs Canon 720p 50/60 - now native video.", r->lbl);
             return;
         }
         if (r->a) {   /* HFR1 / FPS1: radek s vlastnimi casovaci */
             if (cm_p33 == 1) MENU_SET_VALUE("1080p 16:9 %sfps", r->lbl); else MENU_SET_VALUE("1080p %sfps 3x3", r->lbl);   /* UI2 (user 01.11.: v Crop mood stale 3:2) */
-            MENU_SET_HELP("1920x%d · %s · %d.%03d fps · Canon 1080p 23.976 + own sensor timers", cm_33h(), cm_33ar(), r->fps1k / 1000, r->fps1k % 1000);
-            if (cm_hfr_off()) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "%s fps needs Canon movie mode 1920x1080 23.976 fps - now native Canon video.", r->lbl);
+            MENU_SET_HELP("1920x%d, %s, %d.%03d fps: Canon 1080p 23.976 + own timers", cm_33h(), cm_33ar(), r->fps1k / 1000, r->fps1k % 1000);
+            if (cm_hfr_off()) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "%s fps needs Canon 1080p 23.976 - now native video.", r->lbl);
             return;
         }
         MENU_SET_VALUE("1080p %s 3x3", cm_33ar());   /* UI2 (user 01.11.: v Crop mood stale „1080p 3:2“ i pri 16:9) */
-        MENU_SET_HELP("1920x%d · %s · %d.%03d fps (Canon menu)", cm_33h(), cm_33ar(), f / 1000, f % 1000);
+        MENU_SET_HELP("1920x%d, %s, %d.%03d fps (Canon menu)", cm_33h(), cm_33ar(), f / 1000, f % 1000);
         if (lv && !is_1080p()) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Set Canon movie mode to 1080p.");
-        else if (cm_hfr_off()) MENU_SET_WARNING(MENU_WARN_ADVICE, "Frame rate list needs Canon 1920x1080 23.976 - now native Canon video.");   /* FPS1 */
+        else if (cm_hfr_off()) MENU_SET_WARNING(MENU_WARN_ADVICE, "More frame rates need Canon 1080p 23.976 - now native video.");   /* FPS1 */
         return;
     }
     int pi = cm_p13_idx();
@@ -4231,7 +4231,7 @@ static MENU_UPDATE_FUNC(cm_resl_update)   /* FX200 */
     if (cm_nres < 2) MENU_SET_RINFO("only option");
     if (cm_ogc()) { cm_og_help(entry, info); if (cm_change_pending()) MENU_SET_RINFO("on LV restart"); return; }   /* OG3 */
     if (cm_mode == 3) { cm_help11(info); if (cm_x5_pend() || crop_p25 != crop_p25_req) MENU_SET_RINFO("on LV restart"); return; }
-    if (cm_mode == 2) { const cm_fr_t * r = cm_fr_req(); if (r->a) MENU_SET_HELP("1920x%d · %s · native 1080p readout at %s fps (own sensor timers)", cm_33h(), cm_33ar(), r->lbl); else MENU_SET_HELP("1920x%d · %s · native 1080p readout (no crop_rec)", cm_33h(), cm_33ar()); return; }   /* HFR1; FPS1; P33 */
+    if (cm_mode == 2) { const cm_fr_t * r = cm_fr_req(); if (r->a) MENU_SET_HELP("1920x%d, %s, native 1080p readout at %s fps (own timers)", cm_33h(), cm_33ar(), r->lbl); else MENU_SET_HELP("1920x%d, %s, native 1080p readout (no crop_rec)", cm_33h(), cm_33ar()); return; }   /* HFR1; FPS1; P33 */
     if (cm_p13_idx() < 0) { MENU_SET_VALUE("%s", cm_p13[0].res); MENU_SET_WARNING(MENU_WARN_ADVICE, "Not in the preset list - choose a resolution."); }
     cm_help(info);
     if (!cm_mode) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Crop mood is OFF.");
@@ -4244,7 +4244,7 @@ static MENU_UPDATE_FUNC(cm_ar_update)   /* FX200 */
     if (cm_nar < 2) MENU_SET_RINFO("only option");
     if (cm_ogc()) { cm_og_help(entry, info); if (cm_change_pending()) MENU_SET_RINFO("on LV restart"); return; }   /* OG3 */
     if (cm_mode == 3) { cm_help11(info); if (cm_x5_pend() || crop_p25 != crop_p25_req) MENU_SET_RINFO("on LV restart"); return; }
-    if (cm_mode == 2) { const cm_fr_t * r = cm_fr_req(); if (r->a) MENU_SET_HELP("1920x%d · %s · native 1080p readout at %s fps (own sensor timers)", cm_33h(), cm_33ar(), r->lbl); else MENU_SET_HELP("1920x%d · %s · native 1080p readout (no crop_rec)", cm_33h(), cm_33ar()); return; }   /* HFR1; FPS1; P33 */
+    if (cm_mode == 2) { const cm_fr_t * r = cm_fr_req(); if (r->a) MENU_SET_HELP("1920x%d, %s, native 1080p readout at %s fps (own timers)", cm_33h(), cm_33ar(), r->lbl); else MENU_SET_HELP("1920x%d, %s, native 1080p readout (no crop_rec)", cm_33h(), cm_33ar()); return; }   /* HFR1; FPS1; P33 */
     if (cm_p13_idx() < 0) MENU_SET_VALUE("%s", cm_arn[cm_ari()]);
     cm_help(info);
     if (!cm_mode) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Crop mood is OFF.");
@@ -4273,7 +4273,7 @@ static MENU_UPDATE_FUNC(cm_fr_update)
     if (cm_ogc() == 1 && !CM_OG_RAMPRV) {   /* v1.0: nahled Canonu */
         entry->max = 0; entry->choices = 0;
         MENU_SET_VALUE("Canon");
-        MENU_SET_HELP("5.8K: Canon preview, like the original Full-res LiveView preset (may look broken).");
+        MENU_SET_HELP("5.8K: Canon preview, as the Full-res LV preset (may look broken).");
         return;
     }
     if (cm_ogc() == 1) {   /* OG3: 5.8K — 2 volby (seznam pres cm_pick2) */
@@ -4282,7 +4282,7 @@ static MENU_UPDATE_FUNC(cm_fr_update)
         MENU_SET_VALUE("%s", cm_prv1[cm_ui_prv]);
         MENU_SET_ENABLED(1);
         MENU_SET_HELP("%s", cm_ui_prv ? "Centre: sensor centre 1:1 (focus check), from RAM." : "Full: whole frame at 1/3 resolution, from RAM.");   /* UK16: bez „TEST“ v UI (feedback_stav_testu_ne_v_ui_popiscich) */
-        MENU_SET_WARNING(MENU_WARN_ADVICE, "Outside REC only. While recording: Canon preview (may look broken).");
+        MENU_SET_WARNING(MENU_WARN_ADVICE, "Outside REC only. During REC: Canon preview (may look broken).");
         return;
     }
     if (cm_mode == 3 && CM_P11.x5w == 1641) {   /* FX299: 2K — 2 volby (seznam pres cm_pick2) */
@@ -4298,9 +4298,9 @@ static MENU_UPDATE_FUNC(cm_fr_update)
             cm_ui_prv = cm_35p == 5 ? 1 : cm_35p == 2 ? 2 : cm_35p == 0 ? 3 : 0;
             entry->max = 3; entry->choices = cm_prv4; cm_pick2(entry, info, &cm_ui_prv);
             MENU_SET_VALUE("%s", cm_prv4[cm_ui_prv]);
-            MENU_SET_HELP("%s", cm_ui_prv == 3 ? "Centre: centre 1:1 (focus check), live while recording - longest clips."
-                              : cm_ui_prv == 2 ? "Half: frame centre, full detail (sharp focus) - preview stays on while recording."
-                              : cm_ui_prv == 1 ? "Full half: whole frame at half vertical detail (softer, lighter) - longer clips while recording."
+            MENU_SET_HELP("%s", cm_ui_prv == 3 ? "Centre: centre 1:1 (focus check), live in REC - longest clips."
+                              : cm_ui_prv == 2 ? "Half: frame centre, full detail (sharp focus) - live in REC."
+                              : cm_ui_prv == 1 ? "Full half: whole frame, half vertical detail (softer) - longer clips."
                                                : "Full: whole frame with full detail - preview stays on while recording.");
         } else {
         cm_ui_prv = cm_35p == 0;
@@ -4317,9 +4317,9 @@ static MENU_UPDATE_FUNC(cm_fr_update)
         MENU_SET_VALUE("%s", fs ? cm_prv4[cm_ui_prv] : cm_prv3[cm_ui_prv]);
         const int hi = !fs ? cm_ui_prv : cm_ui_prv == 0 ? 3 : cm_ui_prv == 1 ? 0 : cm_ui_prv - 1;   /* 0 Full (K9 / jiny preset), 1 Half, 2 Centre, 3 Full ostry 3.3K 16:9 */
         MENU_SET_HELP("%s", hi == 3 ? "Full: whole frame with full detail (sharp) - smooth while recording."   /* UI1 (UK14): od FS6/FS7 bez vynechanych snimku [M FX601] */
-                          : (fs && hi == 0) ? "Full half: whole frame at half vertical detail (softer, lighter) - smooth while recording."
-                          : hi == 2 ? "Centre: centre 1:1 (focus check), live while recording - longest clips in 3.3K 16:9."
-                          : hi == 1 ? "Half: frame centre, full detail (sharp focus) - preview stays on while recording."   /* HL1: i 3.3K 16:9 */
+                          : (fs && hi == 0) ? "Full half: whole frame, half vertical detail (softer) - smooth in REC."
+                          : hi == 2 ? "Centre: centre 1:1 (focus check) in REC - longest 3.3K 16:9 clips."
+                          : hi == 1 ? "Half: frame centre, full detail (sharp focus) - live in REC."   /* HL1: i 3.3K 16:9 */
                                     : "Full: whole frame - preview stays on while recording.");
         if (hi == 3 && &lvfix_ext && lvfix_ext) MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: Full records with the Full half preview.");   /* FS4: na HDMI K9 (cm_fs_lcd) */
     }
@@ -4338,7 +4338,7 @@ static MENU_UPDATE_FUNC(cm_fr_update)
         char ch[24]; snprintf(ch, sizeof(ch), "%s", info->value);
         MENU_SET_VALUE("Centre");
         MENU_SET_RINFO("LCD: %s", ch);
-        MENU_SET_HELP("Centre: centre 1:1 (focus check). This resolution has no %s preview on HDMI yet.", ch);
+        MENU_SET_HELP("Centre: centre 1:1 (focus check). No %s on HDMI here yet.", ch);
         MENU_SET_WARNING(MENU_WARN_ADVICE, "HDMI: Centre preview on the monitor (%s on the camera LCD).", ch);
         if (cm_x5_pend()) MENU_SET_RINFO("on LV restart");
         return;
@@ -4368,8 +4368,8 @@ static void p25_update(struct menu_entry * entry, struct menu_display_info * inf
     MENU_SET_VALUE("%s", cm_25ch[cm_ui_25]);
     if (cm_change_pending()) MENU_SET_RINFO("on LV restart"); else if (cm_ui_25) MENU_SET_RINFO("%s", p25_fpstxt(crop_p25_req));   /* FX532: bez „tested“ */
     MENU_SET_HELP("%s", !cm_ui_25 ? "23.976 fps."
-                      : "25.000 fps: same frame, shorter sensor readout (1712 lines). TEST - not verified on camera yet.");   /* jen 1x1 (1x3 se vrati vyse: p25_cap) */
-    if (cm_ui_25 && cm_fps_off()) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "25 fps needs Canon movie mode 1920x1080 23.976 fps - now native Canon video.");
+                      : "25.000 fps: same frame, shorter sensor readout (1712 lines).");   /* jen 1x1 (1x3 se vrati vyse: p25_cap) */
+    if (cm_ui_25 && cm_fps_off()) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "25 fps needs Canon 1080p 23.976 - now native video.");
 }
 static int cm_ui_ogf = 0;
 static const char * cm_ogfch[CM_OGF_N] = { "7.4", "6", "5" };   /* = cm_ogft[].lbl */
@@ -4387,7 +4387,7 @@ static void cm_og_fps_update(struct menu_entry * entry, struct menu_display_info
     entry->max = CM_OGF_N - 1; entry->choices = cm_ogfch; cm_pick2(entry, info, &cm_ui_ogf);
     MENU_SET_VALUE("%s", cm_ogfch[cm_ui_ogf]);
     if (cm_change_pending()) MENU_SET_RINFO("on LV restart"); else MENU_SET_RINFO("%d.%03d", f / 1000, f % 1000);
-    MENU_SET_HELP("%s", cm_ui_ogf == 0 ? "7.4 fps = sensor maximum (full readout 130 ms). 14-bit: few seconds; 10-bit about continuous."
+    MENU_SET_HELP("%s", cm_ui_ogf == 0 ? "7.4 fps = sensor max. 14-bit: a few seconds; 10-bit near continuous."
                       : cm_ui_ogf == 1 ? "6 fps: 14-bit about continuous at full resolution (~124 MB/s)."
                                        : "5 fps: lowest data rate (~104 MB/s 14-bit).");   /* stav 6 / 5 fps: na kamere neovereno (TEST) — jen komentar */
 }
@@ -4423,14 +4423,14 @@ static MENU_UPDATE_FUNC(cm_fps_update)
         MENU_SET_VALUE("%s", r->lbl);
         if (cm_change_pending()) MENU_SET_RINFO("on LV restart"); else MENU_SET_RINFO("%d.%03d", r->fps1k / 1000, r->fps1k % 1000);
         if (r->cp7) {   /* v1.0: puvodni 720p preset */
-            MENU_SET_HELP("%s fps (%d.%03d): original crop_rec 3x3 preset, 1920x%d, Canon movie mode 1280x720 50/60 fps, Canon preview.", r->lbl, r->fps1k / 1000, r->fps1k % 1000, r->h7);
-            if (!cm_fr_720(r)) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "%s fps needs Canon movie mode 1280x720 50/60 fps - now native Canon video.", r->lbl);
+            MENU_SET_HELP("%s fps (%d.%03d): original crop_rec preset, 1920x%d, Canon 720p.", r->lbl, r->fps1k / 1000, r->fps1k % 1000, r->h7);
+            if (!cm_fr_720(r)) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "%s fps needs Canon 720p 50/60 - now native video.", r->lbl);
             return;
         }
-        if (r->a) MENU_SET_HELP("%s fps (%d.%03d): same 1920x%d frame, own sensor timers. Canon preview as usual.", r->lbl, r->fps1k / 1000, r->fps1k % 1000, r->h);
+        if (r->a) MENU_SET_HELP("%s fps (%d.%03d): same 1920x%d frame, own sensor timers.", r->lbl, r->fps1k / 1000, r->fps1k % 1000, r->h);
         else MENU_SET_HELP("23.976 fps: native Canon 1080p (no crop_rec).");
-        if (cm_hfr_off()) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Frame rates need Canon movie mode 1920x1080 23.976 fps - now native Canon video.");
-        else if (r->id == 1) MENU_SET_WARNING(MENU_WARN_ADVICE, "40 fps: original crop_rec preset - recording may show compression errors.");   /* TEST_V10 B [M] */
+        if (cm_hfr_off()) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Frame rates need Canon 1080p 23.976 - now native video.");
+        else if (r->id == 1) MENU_SET_WARNING(MENU_WARN_ADVICE, "40 fps: original crop_rec preset - may show compression errors.");   /* TEST_V10 B [M] */
         return;
     }
     entry->max = 0; entry->choices = 0; entry->priv = &cm_fps;   /* HFR1: zpet jako pred 3x3 (jedina volba) */
@@ -4463,7 +4463,7 @@ static MENU_UPDATE_FUNC(cm_bits_update)
     cm_ui_bits = cm_b_ui2cfg[(unsigned)bitdepth_cfg < 5u ? bitdepth_cfg : 0];
     MENU_SET_VALUE("%s", bn[(unsigned)bitdepth_cfg < 5u ? bitdepth_cfg : 0]);
     /* FX532: bez popisku „shared“ (bitdepth_cfg je spolecny s crop_rec / mlv_lite — jen poznamka, ne UI) */
-    MENU_SET_HELP(cm_mode == 2 ? "3x3: digital gain before lossless compression (RAW video > Data format lossless)."   /* BPP1 */
+    MENU_SET_HELP(cm_mode == 2 ? "3x3: digital gain before lossless compression (Data format lossless)."   /* BPP1 */
                                : "Applied while recording (sensor readout bit depth).");   /* LEG2: stare Movie > Bitdepth odstraneno */
     if (!cm_mode) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Crop mood is OFF.");
 }
@@ -4519,7 +4519,7 @@ static MENU_UPDATE_FUNC(cm_rec_update)   /* FX200: drive „Resolution“ (jen c
     {   const int w = cm_mode == 3 ? CM_P11.w : cm_mode == 2 ? 1920 : cm_13w(cm_ar), h = cm_mode == 3 ? CM_P11.h : cm_mode == 2 ? cm_33h() : cm_13h(cm_ar);   /* FPS1: vyska z cm_frt; 25x; P33 */
         const int mp10 = (w * h + 50000) / 100000;
         MENU_SET_RINFO("%d.%d MP", mp10 / 10, mp10 % 10); }
-    if (cm_mode == 2) { const cm_fr_t * r = cm_fr_req(); MENU_SET_VALUE("1920x%d", cm_33h()); if (r->a) MENU_SET_HELP("Recorded RAW size at %s fps (%d.%03d) - same frame as 3x3 1080p.", r->lbl, r->fps1k / 1000, r->fps1k % 1000); return; }   /* HFR1; FPS1 */
+    if (cm_mode == 2) { const cm_fr_t * r = cm_fr_req(); MENU_SET_VALUE("1920x%d", cm_33h()); if (r->a) MENU_SET_HELP("RAW size at %s fps (%d.%03d) - same frame as 3x3 1080p.", r->lbl, r->fps1k / 1000, r->fps1k % 1000); return; }   /* HFR1; FPS1 */
     if (cm_mode == 3) {   /* CM54 */
         MENU_SET_VALUE("%dx%d", CM_P11.w, CM_P11.h);   /* FX191 */
         int w = raw_info.active_area.x2 - raw_info.active_area.x1, h = raw_info.active_area.y2 - raw_info.active_area.y1;
@@ -4530,7 +4530,7 @@ static MENU_UPDATE_FUNC(cm_rec_update)   /* FX200: drive „Resolution“ (jen c
     MENU_SET_VALUE("%dx%d", cm_13w(r), cm_13h(r));   /* 25x: zaznam podle Frame rate */
     int w = raw_info.active_area.x2 - raw_info.active_area.x1, h = raw_info.active_area.y2 - raw_info.active_area.y1;
     MENU_SET_HELP("Recorded RAW size; 1x3 desqueeze to %dx%d.", cm_13w(r) * 3, cm_13h(r));
-    if (cm_mode && lv && w > 0 && h > 0 && w < 8000 && h < 8000) MENU_SET_HELP("Recorded RAW size (desqueeze %dx%d). Live sensor area now: %dx%d.", cm_13w(r) * 3, cm_13h(r), w, h);
+    if (cm_mode && lv && w > 0 && h > 0 && w < 8000 && h < 8000) MENU_SET_HELP("RAW size (desqueeze %dx%d). Sensor area now: %dx%d.", cm_13w(r) * 3, cm_13h(r), w, h);
     if (!cm_mode) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Crop mood is OFF.");
 }
 /* stare menu: kdyz Crop mood bezi, jen informovat (hodnota se ulozi, ale neuplatni) */
@@ -4539,7 +4539,7 @@ static MENU_UPDATE_FUNC(cm_crop_update)   /* FX181 (user 16.10.): crop zaznamu v
     const int sw = cm_ogc() ? cm_ogt[cm_ogc()].sw : (cm_mode == 3) ? CM_P11.w : (cm_mode == 2) ? 1920 * 3 : cm_13w(cm_ar) * 3;   /* FX191: sirka zaznamu presetu; 25x; OG3 */   /* 1x1 3264 px 1:1; 3x3 a 1x3 = sirka zaznamu × 3 */
     const int x100 = 576000 / sw, mm10 = 360 * sw / 5760;
     MENU_SET_VALUE("%d.%02dx", x100 / 100, x100 % 100);
-    MENU_SET_HELP("Crop vs full frame: %d px of 5760 px sensor width = %d.%d mm of 36 mm.", sw, mm10 / 10, mm10 % 10);
+    MENU_SET_HELP("Crop: %d of 5760 px sensor width = %d.%d mm of 36 mm full frame.", sw, mm10 / 10, mm10 % 10);
     if (!cm_mode) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Crop mood is OFF.");
 }
 static MENU_UPDATE_FUNC(cm_old_update)
@@ -4597,11 +4597,11 @@ static struct menu_entry cm_menu[] =
         .submenu_width = 710,
         .children =  (struct menu_entry[]) {
             { .name = "Resolution",   .priv = &cm_ui_res, .max = 0, .select = cm_resl_select, .update = cm_resl_update, .icon_type = IT_DICE, .choices = cm_rch,   /* FX200 */
-              .help = "Recorded width (K = width: 2.8K = 2880 px). The aspect ratio below crops the height.",
-              .help2 = "1x1: 3.3K readout + smaller crops; 3.5K, 4K, UHD, 3K 1.60 own readouts. 1x3: 5.7K / 4.1K." },   /* UI1 (UK14): + X0 cteni */
+              .help = "Recorded width (2.8K = 2880 px). Aspect ratio crops the height.",
+              .help2 = "1x1: 3.3K readout + crops; 3.5K/4K/UHD/3K 1.60 own. 1x3: 5.7K, 4.1K." },   /* UI1 (UK14): + X0 cteni */
             { .name = "Aspect ratio", .priv = &cm_ui_ar,  .max = 0, .select = cm_ar_select, .update = cm_ar_update, .icon_type = IT_DICE, .choices = cm_ach,   /* FX200 */
               .help = "Aspect ratios available for this resolution.",
-              .help2 = "1x1: width stays, height is cropped (2.8K 2.39 = 2880x1206). 1x3: height is fixed by the sensor." },
+              .help2 = "1x1: height is cropped (2.8K 2.39 = 2880x1206). 1x3: fixed height." },
             { .name = "Frame rate",   .priv = &cm_fps,    .max = 0, .select = cm_fps_select, .update = cm_fps_update,  .icon_type = IT_DICE,   /* HFR1: 3x3 Canon / 40 */
               .help = "Frame rates available for this mode." },   /* FX532: drive „Only tested frame rates…“ */
             { .name = "Bit depth",    .priv = &cm_ui_bits, .max = 4, .select = cm_bits_select, .update = cm_bits_update, .icon_type = IT_DICE,   /* FX200: seznam 14/12/10/9/8 */
@@ -4609,24 +4609,24 @@ static struct menu_entry cm_menu[] =
               .help = "Applied while recording." },   /* CM6; LEG1; LEG2: stare menu Bitdepth odstraneno */
             { .name = "Dual ISO",     .priv = &cm_ui_diso, .max = 3, .select = cm_diso_select, .update = cm_diso_update, .icon_type = IT_DICE,   /* FX201: jedna polozka */
               .choices = CHOICES("OFF", "Clean preview", "Always dual", "Stock"),
-              .help = "Dual ISO (alternate ISO every 2 rows). Clean preview: one ISO in LiveView, dual only while recording.",
-              .help2 = "Line fix (Clean / Always): ISO rows stay on the same lines every frame. Recovery ISO: Expo > Dual ISO." },   /* DIS1 */
+              .help = "Dual ISO in alternating row pairs. Clean preview: dual only in REC.",
+              .help2 = "Line fix: ISO rows keep their lines. Recovery ISO: Expo > Dual ISO." },   /* DIS1 */
             { .name = "Preview",      .priv = &cm_ui_prv, .max = 1, .select = cm_fr_select, .update = cm_fr_update, .icon_type = IT_DICE,   /* FX237: + Full REC; FX348: v1 Full / Centre */
               .choices = cm_prv1,   /* FX348: update nastavi volby podle presetu (2K cm_2kch, 3.5K / 5.8K cm_prv1, HALF1 cm_prv3) */
               .help = "Full: whole frame, preview stays on while recording.",
-              .help2 = "Centre: centre 1:1 (focus check), live while recording - longest clips in 3.3K 16:9." },   /* FX185; FX189: Full = O4 */   /* FX174; FX175 Full res → Full */   /* FX275: Full = drivejsi Full REC */
+              .help2 = "Centre: centre 1:1 (focus check) in REC - longest 3.3K 16:9 clips." },   /* FX185; FX189: Full = O4 */   /* FX174; FX175 Full res → Full */   /* FX275: Full = drivejsi Full REC */
             { .name = "Sound",        .priv = &cm_hk_snd, .max = 1, .select = cm_hk_select, .update = cm_hk_update, .icon_type = IT_BOOL,   /* HK1 */
               .help = "Record sound into the clip (48 kHz). Keep ON for music videos and sync.",   /* SB1: OFF uz nepipa (Sync beep vychozi 0) */
               .help2 = "Same setting as RAW video > Sound recording > Enable sound." },
             { .name = "Hacks",        .select = menu_open_submenu, .icon_type = IT_ACTION,   /* HK1 */
-              .help = "Recording hacks: free CPU while recording (same settings as RAW video).",
+              .help = "Recording hacks: free CPU during REC (same as RAW video).",
               .children = (struct menu_entry[]) {
                   { .name = "Small hacks", .priv = &cm_hk_small, .max = 2, .select = cm_hk_select, .update = cm_hk_update, .icon_type = IT_DICE, .choices = cm_hk_ch_small,
-                    .help = "While recording: slows down Canon GUI, stops auto exposure, AF and WB tasks.",
-                    .help2 = "AF on: keeps autofocus (less CPU saved). Same as RAW video > Small hacks." },
+                    .help = "During REC: slower Canon GUI, no auto exposure, AF and WB tasks.",
+                    .help2 = "AF on: keeps AF, saves less CPU. Same as RAW video > Small hacks." },
                   { .name = "More hacks",  .priv = &cm_hk_more, .max = 2, .select = cm_hk_select, .update = cm_hk_update, .icon_type = IT_DICE, .choices = cm_hk_ch_more,
-                    .help = "While recording: stops face detection (lvface); aewb also locks WB and shutter.",
-                    .help2 = "lvface + aewb disables shutter fine-tuning. Same as RAW video > More hacks." },
+                    .help = "During REC: no face detection (lvface); aewb locks WB and shutter.",
+                    .help2 = "lvface + aewb: no shutter fine-tuning. As RAW video > More hacks." },
                   MENU_EOL,
               },
             },
@@ -4678,16 +4678,16 @@ static MENU_SELECT_FUNC(cm_style_select)   /* MENU1: Crop mood ⇄ Original (koh
 static struct menu_entry cm_prefs_menu[] =   /* MENU1: přepínač menu Movie (Crop mood / Original) */
 {
     { .name = "Movie menu", .priv = &cm_legacy, .max = 1, .choices = CHOICES("Crop mood", "Original"), .select = cm_style_select, .icon_type = IT_DICE,
-      .help = "Crop mood: the recording menu of this build. Original: the original crop_rec menus (Presets, Bitdepth, Ratio).",
-      .help2 = "Only one of them is shown. Original turns Crop mood OFF; back to Crop mood restores its last mode." },
+      .help = "Crop mood: this build's REC menu. Original: crop_rec Presets etc.",
+      .help2 = "One at a time. Original = Crop mood OFF; back restores its mode." },
 };
 static struct menu_entry cm_disp_menu[] =   /* user 07.11.: External monitor do Display (vedle ML „Force HDMI-VGA“), platí v Crop mood i Original */
 {
     { .name = "External monitor", .select = menu_open_submenu, .help = "HDMI monitor settings.", .submenu_width = 710,   /* šířka jako Crop mood (výchozí 600 = užší) */
       .children = (struct menu_entry[]) {
             { .name = "HDMI preview", .priv = &cm_hdmi2, .max = 2, .choices = CHOICES("Native", "Same as LCD", "Fill width"), .icon_type = IT_DICE,   /* H2; HV2 05.11.: TEST pryc (FX489 zivy 2.46 i 16:9, REC [M]); HV4: Fill width */
-              .help = "External HDMI monitor. Native: Canon preview (1x3 not desqueezed), recording OK.",
-              .help2 = "Same as LCD: 1x3 crops 1:1. Fill width: edge to edge (switch live). Native <-> others: restart." },
+              .help = "HDMI monitor. Native: Canon preview (1x3 squeezed), REC OK.",
+              .help2 = "Same as LCD: 1x3 1:1. Fill width: edge to edge. Native: restart." },
             MENU_EOL,
       } },
 };

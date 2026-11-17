@@ -734,15 +734,17 @@ static int xs_bad(void)
 }
 static void del_menu_line(int fnt, int y)   /* DLC1: „Press [MENU] to stop deleting“ — tlacitko jako SET u fatalni hlasky (debug.c fatal_set_line) */
 {
-    /* FX648 [M user FX647: ramecek nebyl videt]: za krytu je kazdy index krome CV_W / CV_G kryci cerna ⇒ ramecek + MENU barvou cov_fg() (bila krytu) */
-    const int wc = cov_fg(), fk = FONT(FONT_MED, wc, COLOR_BLACK);
+    /* FX648 [M user FX647: ramecek nebyl videt]: za krytu je kazdy index krome CV_W / CV_G kryci cerna ⇒ ramecek kreslit barvou krytu.
+     * UI2 (FX650, user 17.11.: „prijde mi vetsi nez u hlasky fatal error“): ramecek + MENU barvou textu (cov_fg2, sedy kryt) jako u Fatal error (cely radek
+     * jednou barvou; driv bily ramecek u sedeho textu), okraj vedle MENU 5 px misto 7 (MENU je o 18 px sirsi nez SET); vyska beze zmeny = Fatal error. */
+    const int wc = cov_fg2(), fk = FONT(FONT_MED, wc, COLOR_BLACK);
     const char *a = "Press ", *k = "MENU", *b = " to stop deleting";
-    const int wa = bmp_string_width(fnt, a), wk = bmp_string_width(fnt, k) + 14, wb = bmp_string_width(fnt, b), h = fontspec_height(fnt) + 12;
+    const int wa = bmp_string_width(fnt, a), wk = bmp_string_width(fnt, k) + 10, wb = bmp_string_width(fnt, b), h = fontspec_height(fnt) + 12;
     const int x = 360 - (wa + wk + wb) / 2;
     bmp_printf(fnt, x, y, "%s", a);
     bmp_draw_rect_chamfer(wc, x + wa - 1, y - 7, wk + 2, h + 2, 2, 0);
     bmp_draw_rect_chamfer(wc, x + wa, y - 6, wk, h, 1, 0);
-    bmp_printf(fk, x + wa + 7, y, "%s", k);
+    bmp_printf(fk, x + wa + 5, y, "%s", k);
     bmp_printf(fnt, x + wa + wk, y, "%s", b);
 }
 static void xs_draw(int full, uint32_t now)
@@ -3571,22 +3573,22 @@ static MENU_UPDATE_FUNC(pl_dbg_upd) { entry->shidden = !PL_DBGKIT; }
 static MENU_UPDATE_FUNC(pl_top_upd) { pl_menu_upd(entry, info); }   /* PLM1: viditelnost horni polozky se rozhodne v initu (update bezi az pri 1. vykresleni) */
 static struct menu_entry lvplay_menu[] = {
     { .name = "1x3 MLV player", .select = menu_open_submenu, .update = pl_top_upd,
-      .help = "Plays 1x3 and 1080p MLV clips. LiveView switches to the clip's mode and back after playback.",
-      .help2 = "SET pause, <> frame (hold = fast), ^v / top dial clip, rear dial +-5 s, INFO, Q, RATE, trash delete, MENU/PLAY exit.",
+      .help = "Plays MLV clips. LV switches to the clip's mode and back after.",
+      .help2 = "SET pause, <> frame, ^v clip, rear dial +-5 s, trash delete, MENU exit.",
       .children = (struct menu_entry[]) {
         { .name = "Play",  .select = pl_play_sel, .update = pl_menu_upd, .help = "Closes the menu and plays the selected clip.", .help2 = "During playback: MENU / PLAY = exit, trash = delete clip (twice = exit)." },
         { .name = "Gallery", .select = pl_gal_sel_menu, .update = pl_menu_upd, .help = "Opens the clip gallery (previews). Also: zoom button during playback." },
         { .name = "PLAY button", .priv = &pl_playbtn, .max = 1, .choices = CHOICES("Canon playback", "MLV player"), .help = "In 1x3 or 1080p LiveView the PLAY button starts the MLV player.", .help2 = "Other modes always use Canon playback." },
         { .name = "HDMI output", .priv = &pl_hdmi, .max = 1, .choices = CHOICES("LCD only", "ON"), .help = "ON: MLV player also on an HDMI 1080 monitor (1x3, 3x3 and 1x1 clips).",
-          .help2 = "1x3 needs Display > External monitor > HDMI preview = Same as LCD or Fill width. 1x1 needs 1x1 Full on HDMI." },   /* PH1; PH5 texty */
+          .help2 = "1x3: HDMI preview = Same as LCD / Fill width. 1x1: 1x1 Full on HDMI." },   /* PH1; PH5 texty */
         { .name = "Clip",     .select = pl_sel_sel, .update = pl_sel_upd, .help = "Clips on CF, newest first. +SD = card spanning (.M00 on SD)." },
-        { .name = "Speed", .priv = &pl_rt, .max = 1, .choices = CHOICES("all frames", "real time"), .help = "Real time: skips frames the decoder cannot keep up with. All frames: slower, every frame." },
-        { .name = "Mute",   .priv = &pl_mute, .max = 1, .choices = CHOICES("OFF", "ON"), .help = "Mutes the player until you unmute it (kept after power off).", .help2 = "During playback: the Creative photo button (above RATE). HFR clips: real time / slow motion." },   /* HFR2 */
-        { .name = "Sound",  .priv = &pl_snd, .max = 5, .choices = CHOICES("OFF", "1", "2", "3", "4", "5"), .help = "Clip sound (mlv_snd) through the speaker, or headphones when connected.", .help2 = "Real time speed only. Volume 1-5 (5 = Canon playback level)." },
+        { .name = "Speed", .priv = &pl_rt, .max = 1, .choices = CHOICES("all frames", "real time"), .help = "Real time: skips frames the decoder can't keep up with." },
+        { .name = "Mute",   .priv = &pl_mute, .max = 1, .choices = CHOICES("OFF", "ON"), .help = "Mutes the player until you unmute it (kept after power off).", .help2 = "Creative photo button (above RATE). HFR: real time / slow motion." },   /* HFR2 */
+        { .name = "Sound",  .priv = &pl_snd, .max = 5, .choices = CHOICES("OFF", "1", "2", "3", "4", "5"), .help = "Clip sound through the speaker, or headphones when connected.", .help2 = "Real time speed only. Volume 1-5 (5 = Canon playback level)." },
         { .name = "Loop",   .priv = &pl_loop, .max = 1, .choices = CHOICES("OFF", "ON"), .help = "OFF: stops on the last frame (SET = play again)." },
         { .name = "SD clock",  .priv = &pl_sdclk, .update = pl_dbg_upd, .max = 1, .choices = CHOICES("160 MHz (OC)", "96 MHz playback"), .help = "Reading .M00 from SD at 160 MHz causes errors (1-3 s recovery each).", .help2 = "96 MHz only during playback, back to 160 MHz for recording." },
         { .name = "CPU usage", .priv = &show_cpu_usage_flag, .update = pl_dbg_upd, .max = 3, .choices = CHOICES("OFF", "Percentage", "Busy tasks (ABS)", "Busy tasks (REL)"), .help = "Same as Debug > Show CPU usage." },
-        { .name = "OSD",      .priv = &pl_osd, .max = 2, .choices = CHOICES("auto hide", "basic", "+ help"), .help = "INFO during playback cycles: basic, + help, auto hide.", .help2 = "Auto hide: bars show on any key or pause, fade after 2.5 s, hide after 4 s." },
+        { .name = "OSD",      .priv = &pl_osd, .max = 2, .choices = CHOICES("auto hide", "basic", "+ help"), .help = "INFO during playback cycles: basic, + help, auto hide.", .help2 = "Auto hide: bars on key or pause, fade after 2.5 s, gone at 4 s." },
         MENU_EOL } },
 };
 
