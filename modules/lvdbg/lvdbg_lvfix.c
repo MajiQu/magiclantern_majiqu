@@ -246,8 +246,30 @@ static uint32_t sio0[12], sio1[12], sio_ok = 0;
 #define FR_N 420
 static uint32_t fr_t[FR_N], fr_f[FR_N], fr_sz[FR_N];
 static uint32_t fr_us[FR_N], fr_st[FR_N], fr_hk[FR_N], fr_cn[FR_N];   /* MOD61: nase hooky v okne, Canon cast (START - konec naseho cekani) */   /* MOD60: cas STOP listu (us) a nasledujiciho START listu */
+/* TTL5 (17.11., memory project_5_8K_REC_SRM_blok_ztracen_2026_11_17 — 5.8K 6 fps REC: komprese se nahodne zasekne [M FX660 jp_size stoji 7 STOPu]):
+ * v klipu OG3 (5.8K / 5.7K 1.53) u KAZDEHO STOP listu snimek stavu komprese do kruhu poslednich TT_N STOPu — jen cteni RAM mlv_lite/lossless (zadne MMIO,
+ * zadne cekani). Casy: tc0 = mlvl_ttl[1] (pred lossless), seg0 = po TTL_Prepare (zamek), seg1 = pred TTL_Start, cbr = HW konec (CBR), seg3 = probuzeni,
+ * end = mlvl_ttl[2]. Rozlisi H1 HW visi pres STOP (bezi bez CBR ~1 s ⇒ -2), H2 zamek v TTL_Prepare, H3 compress_task nema praci, H4 pomala HW (> 166 ms).
+ * lossless_seg_on zapina kit jen na dobu klipu OG3 (RB1: 4 cteni hodin za kompresi), na konci klipu vraci. */
+#define TT_N 96u
+static uint32_t tt_w[TT_N][9], tt_n = 0, tt_on = 0, tt_seg0 = 0;
+static void tt_note(uint32_t stop)   /* lvr_stop (STOP list): jen RAM */
+{
+    uint32_t *w = tt_w[tt_n % TT_N]; tt_n++;
+    const int hv = &mlvl_ttl[0] != 0, hs = &lossless_seg[0] != 0;
+    w[0] = stop;
+    w[1] = hv ? ((mlvl_ttl[0] ? 0x80000000u : 0u) | (mlvl_ttl[3] & 0xFFFFFFu)) : 0u;
+    w[2] = hv ? mlvl_ttl[1] : 0u;
+    w[3] = hv ? mlvl_ttl[2] : 0u;
+    w[4] = (&lossless_cbr_t != 0) ? lossless_cbr_t : 0u;
+    w[5] = hs ? lossless_seg[0] : 0u;
+    w[6] = hs ? lossless_seg[1] : 0u;
+    w[7] = hs ? lossless_seg[3] : 0u;
+    w[8] = ((&mlvl_tc[0] != 0) ? ((mlvl_tc[14] > 255u ? 255u : mlvl_tc[14]) << 24) : 0u) | (hs ? (((lossless_seg[5] & 1u) << 23) | (lossless_seg[6] & 0x7FFFFFu)) : 0u);
+}
 static void lvr_stop(uint32_t fl, uint32_t r, uint32_t w)   /* UK8 C2: tap stop (kit) — PL71 + MOD50 po snimcich */
 {
+    if (tt_on) tt_note(hd_tstop);   /* TTL5 (pred branou fr_on/FR_N: kruh i v dlouhem klipu) */
     if (RECORDING && pm_n < PM_N) { uint32_t k = pm_n++; pm_f[k] = (fl & 0xFFu) | ((r & 0xFFFu) << 8) | ((w > 0xFFFu ? 0xFFFu : w) << 20); pm_w[k] = hd_lastwin; }   /* PL71 */
     if (!fr_on || fr_n >= FR_N) return;
     uint32_t i = fr_n++;
@@ -509,6 +531,28 @@ static void rl_write(uint32_t t0)
             if (fl > (int)sizeof(fb) - 64) { rl_app(fb, fl); fl = 0; }
         }
         if (fl) rl_app(fb, fl);
+    }
+    if (tt_n) {   /* TTL5: kruh poslednich STOPu klipu OG3 — casy v us vuci TOMUTO STOPu (zaporne = pred nim) */
+        const uint32_t nn = tt_n < TT_N ? tt_n : TT_N, k0 = tt_n - nn;
+        const uint32_t tn = (&mlvl_tc[0] != 0) ? mlvl_tc[4] : 0u;
+        uint32_t run = 0, rmax = 0;
+        for (uint32_t k = k0; k < tt_n; k++) { if (tt_w[k % TT_N][1] & 0x80000000u) { run++; if (run > rmax) rmax = run; } else run = 0; }
+        n = snprintf(b, sizeof(b), "\n=== TTL5 komprese u STOP listu (OG3, poslednich %d z %d STOPu): klip kompresi %d chyb %d T_c prum %d min %d max %d us | nejdelsi rada STOPu s bezici TTL %d | seg %d ===\n",
+                     (int)nn, (int)tt_n, (int)tn, (&mlvl_tc[0] != 0) ? (int)mlvl_tc[14] : -1, tn ? (int)(mlvl_tc[5] / tn) : 0, tn ? (int)mlvl_tc[6] : 0, tn ? (int)mlvl_tc[7] : 0, (int)rmax,
+                     (&lossless_seg_on != 0) ? 1 : 0);
+        rl_app(b, n);
+        n = snprintf(b, sizeof(b), "i stop_ms bezi pocet chyb hotovo zamek tc0 seg0 seg1 cbr seg3 end (us vuci STOP; tc0 pred lossless, seg0 po TTL_Prepare, seg1 pred TTL_Start, cbr HW konec, seg3 probuzeni, end konec SW)\n");
+        rl_app(b, n);
+        {   static char tb2[4096]; int tl = 0;
+            for (uint32_t k = k0; k < tt_n; k++) {
+                const uint32_t *w = tt_w[k % TT_N], s = w[0];
+                tl += snprintf(tb2 + tl, sizeof(tb2) - tl, "%d %d %d %d %d %d %d %d %d %d %d %d %d\n", (int)k, (int)((s - tt_w[k0 % TT_N][0]) / 1000u),
+                               (w[1] & 0x80000000u) ? 1 : 0, (int)(w[1] & 0xFFFFFFu), (int)(w[8] >> 24), (int)(w[8] & 0x7FFFFFu), (int)((w[8] >> 23) & 1u),
+                               (int)(w[2] - s), (int)(w[5] - s), (int)(w[6] - s), (int)(w[4] - s), (int)(w[7] - s), (int)(w[3] - s));   /* 13 konverzi = 13 argumentu */
+                if (tl > (int)sizeof(tb2) - 128) { rl_app(tb2, tl); tl = 0; }
+            }
+            if (tl) rl_app(tb2, tl);
+        }
     }
     {   static const char *hn[HK_N] = { "sslt","engio","b4","edo","gen","rov","sed","ssd","vbuf","pya_gr","pya_aw","vbt","sel","vsp" };
         n = snprintf(b, sizeof(b), "\n=== NASE HOOKY V OKNE STOP->START: prumer us na okno (vse n=%d | pomala canon>=2700 n=%d) ===\n", (int)hk_win_all, (int)hk_win_slow);
@@ -1017,6 +1061,8 @@ static void lvr_ev(int ev, uint32_t now)
         t0 = now; ts = now; rs1_cap(0, now);   /* FX349 RS1 */
         rl_fps1k = fps_get_current_x1000(); rl_hfr = &crop_mood_hfr ? crop_mood_hfr(0) : -1; rl_cpi = &crop_preset_index ? crop_preset_index : -1;   /* HFR1 (rl_task, ne hak) */
         rl_ab = &crop_mood_hfr ? crop_mood_hfr(2) : 0; rl_h34 = &crop_mood_hfr ? crop_mood_hfr(3) : 0;   /* FPS1: casovace bezicího radku Frame rate (RAM crop_rec) */
+        tt_n = 0; tt_on = (rl_cpi == 12 || rl_cpi == 13) ? 1u : 0u;   /* TTL5: jen klip OG3 */
+        if (tt_on && &lossless_seg_on != 0) { tt_seg0 = lossless_seg_on; lossless_seg_on = 1; }   /* lvfix ho v PREPARING nastavil (rb_on = 0 mimo 1x1 s nahledem) */
         { uint32_t *q = crop_rec_sio_stats(); sio_ok = q ? 1u : 0u; if (q) for (int k = 0; k < 12; k++) sio0[k] = q[k]; }   /* PL72 */
         rl_capture(); rl_sample(now);
         break;
@@ -1030,6 +1076,7 @@ static void lvr_ev(int ev, uint32_t now)
         break;
     case LVFIX_EV_LVR_END:
         fr_on = 0; rg_run = 0; msleep(20);   /* MOD59: sonda stop */
+        if (tt_on) { tt_on = 0; if (&lossless_seg_on != 0) lossless_seg_on = tt_seg0; }   /* TTL5: kruh zmrazit, seg vratit */
         rl_capture(); rl_sample(now);
         { uint32_t *q = crop_rec_sio_stats(); if (q) for (int k = 0; k < 12; k++) sio1[k] = q[k]; }   /* PL72 */
         { rg_t *m = (*lvdbg_lvd->rg); (*lvdbg_lvd->rg) = 0; if (m) free(m); }
