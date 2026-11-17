@@ -444,6 +444,21 @@ volatile uint32_t mlvl_tc[16] = { 0 };
  * [2] bity stavu (prev ^ cur) posledni realokace ze zmeny stavu, [3] uvolneni po REC, [4] uvolneni pri RAW vyp, [5] obnova bez pameti v klidu,
  * [6] REC bez bufferu ⇒ realokace pri startu, [7] REC odmitnut (ani pak pamet), [8]/[9] shoot/SRM MB pri poslednim startu REC, [10] ted drzi (1 shoot | 2 SRM — cte lvplay pri sve alokaci). Kumulativni od zapnuti. */
 volatile uint32_t mlvl_mem[11] = { 0 };
+/* SRM1 (17.11., user „5.8K REC dele drive, oprav to“; memory project_5_8K_REC_SRM_blok_ztracen_2026_11_17): pasivni recon — 5.8K REC dlouhy jen se SRM 78 MB
+ * (2 bloky ⇒ 5. slot) [M 04.11. / fx646], jinak 39 MB; po OG1 („SRM 3 -> 2“) se mezi realokacemi blok ztraci. Kruh 6 udalosti × 6 slov: [0] pocet,
+ * pak { t ms | duvod << 28 (1 alokace, 2 OG1, 3 start REC, 4 pred uvolnenim), pocet bloku SRM suite, adresa 1. a 2. bloku, raw_info.buffer, fullsize_buffers[0] }.
+ * Jen RAM, zadne cteni HW, vypisuje lvdbg do LVR (debug kit). Chovani mlv_lite beze zmeny. */
+volatile uint32_t mlvl_srm[1 + 6 * 6] = { 0 };
+static void srm1_rec(uint32_t why)
+{
+    uint32_t n = 0, a0 = 0, a1 = 0;
+    if (srm_mem_suite) { struct memChunk * c = GetFirstChunkFromSuite(srm_mem_suite);
+        while (c && n < 16u) { const uint32_t a = (uint32_t)GetMemoryAddressOfMemoryChunk(c); if (n == 0) a0 = a; else if (n == 1) a1 = a; n++; c = GetNextMemoryChunk(srm_mem_suite, c); } }
+    const uint32_t o = 1u + (mlvl_srm[0] % 6u) * 6u;
+    mlvl_srm[o] = ((uint32_t)get_ms_clock() & 0x0FFFFFFFu) | (why << 28); mlvl_srm[o + 1] = n; mlvl_srm[o + 2] = a0; mlvl_srm[o + 3] = a1;
+    mlvl_srm[o + 4] = (uint32_t)raw_info.buffer; mlvl_srm[o + 5] = (uint32_t)fullsize_buffers[0];
+    mlvl_srm[0]++;
+}
 /* lvfix RR1 (11.11.2026, FX591 — memory research_2026_11_11_rec_ready): stav pro zamek REC po klipu v lvfix (REC_READY), JEN CTENI — chovani mlv_lite beze zmeny.
  * Bity: 0–2 raw_recording_state (0 IDLE, 1 PREPARING, 2 RECORDING, 3 FINISHING, 4 PRE_RECORDING), 8 SD zapisovac (spanning) bezi (po 30s timeoutu konce klipu
  * i po STOPPED), 16 Movie Restart ceka, 32 realokace pameti ceka (polling ShootTask — REC driv = MEM1 + 2. realokace v PREPARING, R1), 64 pamet drzi (shoot | SRM). */
@@ -1825,6 +1840,7 @@ void free_buffers()
     }
     if (srm_mem_suite)
     {
+        srm1_rec(4);   /* SRM1 */
         srm_free_suite(srm_mem_suite);
         srm_mem_suite = 0;
     }
@@ -1845,6 +1861,7 @@ void realloc_buffers()
     srm_mem_suite = use_srm_memory ? srm_malloc_suite(0) : 0;
     info_led_off();
     mlvl_mem[0]++; if (!shoot_mem_suite && !srm_mem_suite) mlvl_mem[1]++; mlvl_mem[10] = (shoot_mem_suite ? 1u : 0u) | (srm_mem_suite ? 2u : 0u);   /* lvfix MEM1 */
+    srm1_rec(1);   /* SRM1 */
 
     printf("Shoot memory: %s\n", shoot_mem_suite ? format_memory_size(shoot_mem_suite->size) : "N/A");
     printf("SRM memory: %s\n", srm_mem_suite ? format_memory_size(srm_mem_suite->size) : "N/A");
@@ -2339,6 +2356,7 @@ void og1_tick(void)   /* z raw_rec_polling_cbr (ShootTask) po realokaci, jen RAW
     raw_lv_request();   /* 0 → 1: raw_lv_enable ⇒ raw_lv_realloc_buffer ⇒ fio_malloc = volny SRM buffer */
     srm_mem_suite = use_srm_memory ? srm_malloc_suite(0) : 0;
     mlvl_og1[5] = srm_mem_suite ? (uint32_t)srm_mem_suite->num_chunks : 0;
+    srm1_rec(2);   /* SRM1 */
     mlvl_mem[10] = (shoot_mem_suite ? 1u : 0u) | (srm_mem_suite ? 2u : 0u);
     give_semaphore(settings_sem);
     gui_uilock(UILOCK_NONE);
@@ -4001,6 +4019,7 @@ void raw_video_rec_task(uint32_t thread)
             buf_ok = setup_buffers();
         }
         mlvl_mem[8] = shoot_mem_suite ? (uint32_t)shoot_mem_suite->size >> 20 : 0; mlvl_mem[9] = srm_mem_suite ? (uint32_t)srm_mem_suite->size >> 20 : 0;
+        srm1_rec(3);   /* SRM1 */
         setup_bit_depth();
         give_semaphore(settings_sem);
         if (!buf_ok)

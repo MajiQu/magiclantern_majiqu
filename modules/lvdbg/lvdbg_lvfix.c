@@ -373,6 +373,18 @@ static void rl_write(uint32_t t0)
                      (int)mlvl_mem[0], (int)mlvl_mem[1], (unsigned)mlvl_mem[2], (int)mlvl_mem[3], (int)mlvl_mem[4], (int)mlvl_mem[5], (int)mlvl_mem[6], (int)mlvl_mem[7], (int)mlvl_mem[8], (int)mlvl_mem[9]);
         rl_app(b, n);
     }
+    if (&mlvl_srm[0] != 0)   /* SRM1 (17.11.): bloky SRM mlv_lite pri alokaci / OG1 / startu REC / uvolneni — kde se v 5.8K ztraci 2. blok */
+    {
+        const uint32_t cnt = mlvl_srm[0], k0 = cnt > 6u ? cnt - 6u : 0u;
+        n = snprintf(b, sizeof(b), "SRM1 bloky SRM mlv_lite: udalosti %d (posl. 6; d 1 alok 2 OG1 3 REC 4 uvoln.) |", (int)cnt);
+        for (uint32_t k = k0; k < cnt && n < (int)sizeof(b) - 90; k++) {
+            const uint32_t o = 1u + (k % 6u) * 6u;
+            n += snprintf(b + n, sizeof(b) - n, " [t %d d%d n%d %x %x raw %x fs0 %x]", (int)(mlvl_srm[o] & 0x0FFFFFFFu), (int)(mlvl_srm[o] >> 28), (int)mlvl_srm[o + 1],
+                          (unsigned)mlvl_srm[o + 2], (unsigned)mlvl_srm[o + 3], (unsigned)mlvl_srm[o + 4], (unsigned)mlvl_srm[o + 5]);
+        }
+        b[n++] = '\n';
+        rl_app(b, n);
+    }
     if (&mlvl_blk[0] != 0)
     {
         n = snprintf(b, sizeof(b), "BLK1 cerna klipu (14 b): zmerena %d, zapsana %d | pevna od zapnuti %d | FIRE %d\n",
