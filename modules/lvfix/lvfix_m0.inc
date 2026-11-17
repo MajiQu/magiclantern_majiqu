@@ -653,6 +653,52 @@ static void cz0_tick(uint32_t now)   /* rl_task (m0_tick) */
  * cekani, max 8×; predikce 314 800 / 226 900 B/ms = roztec / doba radku) a zivost RAW (hash 64 slov po 4 s). NIC NEZAPISUJE do HW ani RAM (cteni EDMAC ch4
  * C0F044xx = mimo zamcene bloky; stin shamem). Hradlo: LV ds 1, cpi 12/13, ne REC, ne ML menu, ne po vypinaci; 1 s klid, 1..5 s vzorky ⇒ 2 radky „OG0“
  * do BOOTFIX (fio_ok); max 2 zaznamy na rezim za zapnuti. */
+/* ═══ ZB1 (FX673, user FX671: v 1x3 5.7K pri zoomu ~1 s „velke pruhledne ML listy nahore a dole“, mozna i jinde) — PASIVNI recon, jen s debug kitem.
+ * Kandidati [K]: (a) vychozi movie cropmarks jadra (Outside frame Dim = index 3 COLOR_TRANSPARENT_BLACK, v zrcadle bvram priznak 0x80; GD1 [M] cm 4 = Dim) se starym
+ * obdelnikem 1x3 z lvfix_gd_rect, dokud mlv_lite refresh_cropmarks neprepocita (v x5 s RAW is_zoom_mode_so_no_zebras = 0 ⇒ cropmarks se kresli i v zoomu);
+ * (b) ML info listy (lens.c should_draw_bottom_bar = 1, kdyz je Canon brana zavrena). Po kazde zmene lv_dispsize (LV, mimo REC / menu) 25 vzorku po 100 ms:
+ * BMP index v x 360 na y 12 / 70 / 410 / 470 + nibble (1 zrcadlo 0x80 na y 70, 2 na y 410, 4 Canon brana zavrena, 8 obdelnik movie cropmarks nastaven).
+ * 1 radek „ZB1“ do BOOTFIX za prechod (max 8 za zapnuti). Jen cteni RAM (BMP, zrcadlo, promenne jadra); nic nekresli, po vypinaci nic. */
+#define ZB1_N 25u
+static uint32_t zb1_ds = 0, zb1_from = 0, zb1_to = 0, zb1_k = 0, zb1_act = 0, zb1_lines = 0, zb1_edges = 0, zb1_s[ZB1_N][2];
+int get_movie_cropmarks_rect(int *x1, int *x2, int *y1, int *y2); int kib_cropmarks_cfg(void); uint8_t *get_bvram_mirror(void);   /* jadro (KIB, cropmarks.c / bmp.c) */
+static int zb1_y1 = -1, zb1_y2 = -1;
+static void zb1_put(uint32_t now)
+{
+    if (zb1_lines >= 8u || !fio_ok()) return;
+    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
+    zb1_lines++;
+    static char b[700]; int n = snprintf(b, sizeof(b), "t=%d ZB1 (%s) zoom %d -> %d (prechod %d) | crop_preset %d lvfix_on %d x5_act %d | GD %d cropmarks cfg %x rect y %d..%d | RAW %d | vzorky po 100 ms (y12 y70 y410 y470 + 1 m70 2 m410 4 brana 8 rect):",
+                         (int)now, LVFIX_BUILD, (int)zb1_from, (int)zb1_to, (int)zb1_edges, &crop_preset_index ? crop_preset_index : -1, (int)lvfix_on, (int)x5_act(),
+                         get_global_draw(), kib_cropmarks_cfg(), zb1_y1, zb1_y2, raw_lv_is_enabled());   /* 13 konverzi = 13 argumentu */
+    for (uint32_t i = 0; i < zb1_k && n < (int)sizeof(b) - 16; i++) n += snprintf(b + n, sizeof(b) - n, " %08x%x", (unsigned)zb1_s[i][0], (unsigned)zb1_s[i][1]);
+    if (n > (int)sizeof(b) - 2) n = (int)sizeof(b) - 2;
+    b[n++] = '\n';
+    FIO_WriteFile(f, b, (size_t)n); FIO_CloseFile(f);
+}
+static void zb1_tick(uint32_t now)   /* rl_task (m0_tick) 10×/s */
+{
+    if (!lvfix_dbgkit || fx_pwr_ev) return;
+    const uint32_t ds = (uint32_t)lv_dispsize;
+    const int ok = lv && !LV_PAUSED && !RECORDING && !gui_menu_shown() && display_is_on();
+    if (!ok) { if (zb1_act) { zb1_put(now); zb1_act = 0; } zb1_ds = 0; return; }   /* zmena zoomu pod menu / pauzou se nepocita */
+    if (zb1_ds && ds != zb1_ds) {   /* novy prechod zoomu */
+        if (zb1_act) zb1_put(now);
+        zb1_edges++; zb1_from = zb1_ds; zb1_to = ds; zb1_k = 0; zb1_y1 = zb1_y2 = -1; zb1_act = 1;
+    }
+    zb1_ds = ds;
+    if (!zb1_act) return;
+    {   const uint8_t *m = get_bvram_mirror();
+        const uint32_t px = ((uint32_t)bmp_getpixel(360, 12) << 24) | ((uint32_t)bmp_getpixel(360, 70) << 16) | ((uint32_t)bmp_getpixel(360, 410) << 8) | (uint32_t)bmp_getpixel(360, 470);
+        uint32_t fl = 0;
+        if (m && (m[360 + 70 * BMPPITCH] & 0x80u)) fl |= 1u;
+        if (m && (m[360 + 410 * BMPPITCH] & 0x80u)) fl |= 2u;
+        if (canon_gui_front_buffer_disabled()) fl |= 4u;
+        {   int x1, x2, y1, y2; if (get_movie_cropmarks_rect(&x1, &x2, &y1, &y2)) { fl |= 8u; if (zb1_y1 < 0) { zb1_y1 = y1; zb1_y2 = y2; } } }
+        zb1_s[zb1_k][0] = px; zb1_s[zb1_k][1] = fl; zb1_k++;
+    }
+    if (zb1_k >= ZB1_N) { zb1_put(now); zb1_act = 0; }
+}
 static uint32_t og0_t = 0, og0_st = 0, og0_n[2] = { 0, 0 }, og0_s = 0, og0_r = 0, og0_h0 = 0, og0_bw = 0, og0_bwn = 0, og0_bwmn = 0, og0_bwmx = 0, og0_f0 = 0;
 static void og0_tick(uint32_t now)   /* rl_task (m0_tick) */
 {
@@ -1012,6 +1058,7 @@ static void m0_tick(uint32_t now)   /* rl_task 10×/s */
     cz0_tick(now);       /* CZ0: pasivni recon 3.5K (CENTER_Z) */
     og2_tick(now);       /* OG2: nahled open gate / anam. fullres (paka og2_en, lvfix_og.inc) */
     og0_tick(now);       /* OG0: pasivni recon open gate / anam. fullres (29.10.) */
+    zb1_tick(now);       /* ZB1: pasivni recon list pri zmene zoomu (FX673) */
     cz5_tick(now);       /* CZ5: vzorkovac sumu RAW (3.3K i 3.5K, nativ i a1) */
     x0_tick(now);        /* X0: pasivni recon UHD / 4K / 3K vys. (crop_czw) */
     DIAG_EV(LVFIX_EV_M0, now);   /* UK8 C3b: M0 zaznamnik rezimu (DBG_M0) = kit */

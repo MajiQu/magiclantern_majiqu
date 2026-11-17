@@ -531,6 +531,7 @@ typedef struct { uint16_t set, w, h, hn, hd, vn, vd, W, H, x, y; } x5h_t;
 typedef struct { x5h_t g; uint16_t p, q, rows, y0, ch, la, lb, out; } x5z_t;
 #define X5Z_N ((int)(sizeof(x5z_tab) / sizeof(x5z_tab[0])))
 extern int __attribute__((weak)) crop_mood_play_now(void);
+#define ZB1_N 25u
 #define X0_NR 4u
 #define X0_NB 68u
 #define X0_NV 64u
