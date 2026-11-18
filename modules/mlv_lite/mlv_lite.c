@@ -495,6 +495,11 @@ volatile uint32_t mlvl_bits[5] = { 0 };
  * mlvl_sndmeta 1: chunky mensi nez slot (dnes nevyuzite) = meta-pool SLOT_META; mlv_rec_get_free_slot bere nejdriv z nej, pak video slot jako dnes; mlv_snd beze zmeny.
  * Paka se cte pri stavbe slotu (zmena ⇒ setup_buffers postavi znovu); vychozi 0 (pravidlo 12); prepina lvtest cast „SND1 ABAB“.
  * (HUF1 Huffman T6 odstranen FX647: T6 tabulka z ROM ⇒ koder JP57 nevyda nic, Compression error -2, ASSERT + ERR70 [M FX646, DEAD_ENDS].) */
+/* G40 (18.11., memory SESSION_SAVE_2026_11_18_FX689_VYSLEDEK): 40p 8 b ⇒ ch4 zaseknut po REC stop; hypoteza H-RT = restore_bit_depth vypne digitalni gain
+ * (raw.c RAW_TYPE 0x12 → 0x10) a refresh ho za ~250 ms zapne (→ 0x12) v ZIVEM 40p. Paka mlvl_g40 1 ⇒ restore_bit_depth gain nemeni (zadne prepnuti
+ * odbocky RAW pri REC stop / RAW video off). Vychozi 0. mlvl_g40t = pasivni stav pro lvfix / lvtest: [0] zmen gain (bpp_d), [1] ms posledni zmeny,
+ * [2] bpp_d po ni, [3] restore preskoceno pakou. */
+volatile int mlvl_g40 = 0; volatile uint32_t mlvl_g40t[4] = { 0 };
 volatile int mlvl_sndmeta = 0;   /* FX664 test SND1 = 1 ⇒ ERR70 pri start 5.8K → 1x3 (1/1, pricina neoverena) ⇒ zpet 0; 5.8K resi SND2 (bez zvuku) */
 static int sm_act = 0, sm_n = 0, configured_sndmeta = -1;
 #define SM_MIN (1 << 20)
@@ -1175,6 +1180,7 @@ void setup_bit_depth_digital_gain(int force_off)
 
     if (bpp_d != prev_bpp_d)
     {
+        mlvl_g40t[0]++; mlvl_g40t[1] = (uint32_t)get_ms_clock(); mlvl_g40t[2] = (uint32_t)bpp_d;   /* G40 */
         int div = 1 << (14 - bpp_d);
         raw_lv_request_digital_gain(bpp_d == 14 ? 0 : 4096 / div);
         wait_lv_frames(2);
@@ -1195,6 +1201,7 @@ static REQUIRES(settings_sem)
 void restore_bit_depth()
 {
     raw_lv_request_bpp(14);
+    if (mlvl_g40) { mlvl_g40t[3]++; return; }   /* G40 paka: gain (RAW_TYPE) beze zmeny */
     setup_bit_depth_digital_gain(1);
 }
 

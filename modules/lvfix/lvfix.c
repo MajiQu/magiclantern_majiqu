@@ -2931,7 +2931,12 @@ static volatile uint32_t fx38_r13 = 0, fx38_r14 = 0, fx38_m18 = 0;
 static volatile uint32_t fx38_c13 = 0, fx38_c14 = 0;
 /* S40 (18.11., memory research_2026_11_18_40p B_rom §5): pasivne v kazdem x1 STOP (i za REC) — [0] STOPu, [1] RAW ch4 jeste bezi (STOP pred koncem RAW),
  * [2] Shrek 0x13 nedopsal (MEM 0x2D328 = 0), [3] 0x14 (0x2D32C = 0). Jen RAM + stav EDMAC ch4; export pro lvtest (rozdil za krok). */
-volatile uint32_t lvfix_s40[4] = { 0 };
+/* G40 (18.11., FX689 [M]: po zaseku ch4 bezi pri 100 % STOPu i pres FIRE ⇒ REC se nerozbehne): [4] epizod „ch4 bezi >= 40 STOPu po sobe“,
+ * [5] ms prvniho STOPu te rady, [6] ms posledni zmeny digit. gainu mlv_lite pred ni, [7] bpp_d te zmeny, [8] stin RAW_TYPE C0F37014, [9] RECORDING,
+ * [10] C0F04400, [11] flags (+4 stin), [12] adresa (+8 stin), [13] ukazatel (+8 MEM), [14] delka (+0x10 stin), [15] zmen gainu do te doby.
+ * Snimek jen 1× za epizodu (pasivne, cteni). */
+volatile uint32_t lvfix_s40[16] = { 0 };
+extern volatile uint32_t __attribute__((weak)) mlvl_g40t[4];
 /* FX41b (M1 agent 07.10.): pasivni snimek bloku registru ch 0x13/0x14 (C0F26300..7C, C0F26400..7C) + 0x2D328/2C + C0F26808 —
  * [0] zdravy STOP (~20 s), [1] prvni visici STOP (pred previnutim) ⇒ hledat citac zbytku (ocasy L1–L4) a konecne p13 zdrave. */
 /* FX42 (07.10., FX41: po zviseni 262× rearm, p13 STEJNY ⇒ Shrek neprodukuje vubec): kruh 48 snimku pri STOP + rearm max 3× za epizodu. */
@@ -3704,7 +3709,20 @@ static void sw_stop_wait(uint32_t *b)
         if (a == l13) fx37_s13++;
         if (c == l14) fx37_s14++;
         l13 = a; l14 = c; }
-    lvfix_s40[0]++; if (MEM(0xC0F04400u) & 1u) lvfix_s40[1]++; if (!MEM(0x2D328u)) lvfix_s40[2]++; if (!MEM(0x2D32Cu)) lvfix_s40[3]++;   /* S40 */
+    lvfix_s40[0]++; if (!MEM(0x2D328u)) lvfix_s40[2]++; if (!MEM(0x2D32Cu)) lvfix_s40[3]++;   /* S40 */
+    {   static uint32_t c4run = 0, c4t0 = 0;   /* G40: rada STOPu s bezicim ch4 */
+        if (MEM(0xC0F04400u) & 1u) {
+            lvfix_s40[1]++;
+            if (!c4run) c4t0 = (uint32_t)get_ms_clock();
+            if (++c4run == 40u) {
+                lvfix_s40[4]++; lvfix_s40[5] = c4t0;
+                lvfix_s40[6] = &mlvl_g40t[0] ? mlvl_g40t[1] : 0u; lvfix_s40[7] = &mlvl_g40t[0] ? mlvl_g40t[2] : 0u; lvfix_s40[15] = &mlvl_g40t[0] ? mlvl_g40t[0] : 0u;
+                lvfix_s40[8] = (uint32_t)shamem_read(0xC0F37014u); lvfix_s40[9] = RECORDING ? 1u : 0u;
+                lvfix_s40[10] = MEM(0xC0F04400u); lvfix_s40[11] = (uint32_t)shamem_read(0xC0F04404u); lvfix_s40[12] = (uint32_t)shamem_read(0xC0F04408u);
+                lvfix_s40[13] = MEM(0xC0F04408u); lvfix_s40[14] = (uint32_t)shamem_read(0xC0F04410u);
+            }
+        } else c4run = 0;
+    }
     if (ser_on) { uint32_t c1 = (uint32_t)shamem_read(0xC0F05024u); ser_conn1_last = c1; if (c1 == 0x0Eu && !e3_route) ser_conn1_bad++; }   /* SER1: conn 1 mimo test */
     if (e2_state == 2u) e2_rollback();                                        /* PLAY2 */
     else if (e2_state == 3u && e2_rows_i < 4u) e2_rows_after[e2_rows_i++] = dv_lastrows;

@@ -724,6 +724,20 @@ static const tstep_t t2p_s40[] = { T2_S40(0), T2_S40(1), T2_S40(0), T2_S40(1), T
     { "3x3 1080p 16:9 40: prehrani " BN " klipu + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }
 static const tstep_t t2p_b40[] = { T2_B40(0, 0, "14 b"), T2_B40(1, 1, "8 b"), T2_B40(0, 0, "14 b"), T2_B40(1, 1, "8 b"), T2_B40(0, 0, "14 b"), T2_B40(1, 1, "8 b"),
                                    T2_B40(0, 0, "14 b"), T2_B40(1, 1, "8 b"), T2_B40(0, 0, "14 b"), T2_B40(1, 1, "8 b"), T2_B40(0, 0, "14 b"), T2_B40(1, 1, "8 b"), T2_BACK };
+/* G40 (18.11., memory SESSION_SAVE_2026_11_18_FX689_VYSLEDEK): jen 8 b, paka G40 (mlv_lite drzi digit. gain pres REC stop / RAW off = RAW_TYPE bez prepnuti).
+ * Poradi AABB (6 cyklu paka 1, pak 6 cyklu paka 0), ne ABAB: zaseknuty ch4 je KONCOVY (FX689: do konce sezeni i pres FIRE, REC se nerozbehne) ⇒ po 1. epizode
+ * dalsi ramena nic nemeri; rameno s predpovedi „0 zaseku“ jde prvni, aby epizoda v nem byla primym vyvracenim H-RT. Cyklus = 2× REC + LV po REC na kazdy
+ * rezim 40p (4 REC stop) + 2 prehrani (RAW video off/on). T2P27.TXT. */
+#define T2_G40R(M, V) { M ": 8 b REC 3 s + kontrola + LV po REC 8 s (G40 " #V ")", { { A_IFOK, 0 }, { A_RECFULL, 3 }, { A_CHECK, 0 }, { A_LVMEAS, 8 } } }
+#define T2_G40(V) { "1x3 5.7K 2.46: obnova LV + paka G40 " #V " + 8 b + LV 8 s", { { A_LEVER, (4 << 4) | (V) }, { A_BITS, 1 }, { A_MODE, 1 }, { A_LVMEAS, 8 } } }, \
+    { "3x3 1080p 3:2 40: rezim + LV 8 s (G40 " #V ")", { { A_CMS, CMS(2, 0) }, { A_CMO, CMO(1, 1) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
+    T2_G40R("3x3 1080p 3:2 40", V), T2_G40R("3x3 1080p 3:2 40", V), \
+    { "3x3 1080p 3:2 40: prehrani 8 b klipu + LV 8 s (G40 " #V ")", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }, \
+    { "3x3 1080p 16:9 40: rezim + LV 8 s (G40 " #V ")", { { A_CMS, CMS(2, 1) }, { A_CMO, CMO(1, 1) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
+    T2_G40R("3x3 1080p 16:9 40", V), T2_G40R("3x3 1080p 16:9 40", V), \
+    { "3x3 1080p 16:9 40: prehrani 8 b klipu + LV 8 s (G40 " #V ")", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }
+static const tstep_t t2p_g40[] = { T2_G40(1), T2_G40(1), T2_G40(1), T2_G40(1), T2_G40(1), T2_G40(1),
+                                   T2_G40(0), T2_G40(0), T2_G40(0), T2_G40(0), T2_G40(0), T2_G40(0), T2_BACK };
 /* MH1 (16.11., memory research_2026_11_15_optimalizace A_DELKA_REC §5 T1): More hacks ABC 2 / 0 / 1 / 2 na 4K Full 3/4 2031 a 3K 1.60 Full 1545, 12 b, nahled za REC,
  * kazdy klip do samovolneho zastaveni (strop 60 s). Radky „REC+ zapis“ / „REC+ hacks klipu“ nesou MiB/s, readback hacks z BUF1 klipu a tik VD AEWB / lvface
  * pred / za / po REC. T2P20.TXT. Hodnotu usera vraci mh_restore (konec i preruseni). Scena staticka a detailni (zapis / delka), stejna pro vsechna ramena. */
@@ -767,7 +781,7 @@ static const tstep_t t2p_px5[] = {   /* A_PREV jen z 1x3 (T2v19b/d: A_PREV v bez
     { "1x1 3.3K 16:9 Full: prehrani UHD klipu (P5 -> UHD Full 1905) + LV 8 s", { { A_PLAYNEW, 1905 }, { A_LVMEAS, 8 } } },
     { "1x3 5.7K 2.46: rezim + LV 8 s", { { A_MODE, 1 }, { A_LVMEAS, 8 } } },
     { "1x3 5.7K 2.46: prehrani UHD klipu (P5 -> UHD Full 1905) + LV 8 s", { { A_PLAYNEW, 1905 }, { A_LVMEAS, 8 } } }, T2_BACK };
-#define T2P_N 27   /* B40: + 40p stres bity ABAB (T2P26.TXT);  TR40: + 40p stres TR40 ABAB (T2P25.TXT);  MX2: + Matice v1.0 (T2P23.TXT), 3x3 720p HFR (T2P24.TXT);  X0F1: + X0 Full; FX633: + 4K 2.71 (T2P16.TXT); RB1: + Budget RB1 (T2P17.TXT); K-D1: + K-D1 ABAB (T2P18.TXT); PMX1: + Matice nahledu (T2P19.TXT); MH1: + More hacks ABC (T2P20.TXT); SND1/PX0: T2P21.TXT; P5X0: + PLAY X0 switch (T2P22.TXT) */
+#define T2P_N 28   /* G40: + 40p stres paka G40 AABB (T2P27.TXT);  B40: + 40p stres bity ABAB (T2P26.TXT);  TR40: + 40p stres TR40 ABAB (T2P25.TXT);  MX2: + Matice v1.0 (T2P23.TXT), 3x3 720p HFR (T2P24.TXT);  X0F1: + X0 Full; FX633: + 4K 2.71 (T2P16.TXT); RB1: + Budget RB1 (T2P17.TXT); K-D1: + K-D1 ABAB (T2P18.TXT); PMX1: + Matice nahledu (T2P19.TXT); MH1: + More hacks ABC (T2P20.TXT); SND1/PX0: T2P21.TXT; P5X0: + PLAY X0 switch (T2P22.TXT) */
 static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] = {
     { "vse (STABLE)", t2_steps, (int)COUNT(t2_steps) }, { "jen 1x3", t2p_13, (int)COUNT(t2p_13) },
     { "jen 1x1", t2p_11, (int)COUNT(t2p_11) }, { "1x3 -> 3x3 6x", t2p_sw, (int)COUNT(t2p_sw) }, { "jen bity (matice)", t2p_bits, (int)COUNT(t2p_bits) },
@@ -790,7 +804,8 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "Matice v1.0 (MX2: vsechny rezimy Crop mood x bity 14-8)", t2p_mx2, (int)COUNT(t2p_mx2) },   /* MX2 */
     { "3x3 720p HFR (Canon 720p 50/60: 45 / 48 / 50 / 59.94)", t2p_v720, (int)COUNT(t2p_v720) },   /* MX2 */
     { "40p stres TR40 ABAB (3:2 + 16:9 40, REC + prehrani, obnova FIRE)", t2p_s40, (int)COUNT(t2p_s40) },   /* TR40 */
-    { "40p stres bity ABAB (14 b / 8 b: 3:2 + 16:9 40, REC + prehrani tehoz klipu, obnova FIRE)", t2p_b40, (int)COUNT(t2p_b40) } };   /* B40 */
+    { "40p stres bity ABAB (14 b / 8 b: 3:2 + 16:9 40, REC + prehrani tehoz klipu, obnova FIRE)", t2p_b40, (int)COUNT(t2p_b40) },   /* B40 */
+    { "40p stres paka G40 AABB (8 b; 6× gain drzen, 6× vychozi; 2× REC + prehrani na rezim 40p)", t2p_g40, (int)COUNT(t2p_g40) } };   /* G40 */
 static int t2_chain = 0;   /* XT1: beh „All“ = 1. faze cast T2P_EXT, pak brana t2_steps (T2SUM.TXT) */
 static int t2_part = 0;   /* volba v menu, schvalne bez CONFIG (po zapnuti vzdy cele T2) */
 static int t2_run = 0;    /* FX594: cast T2 bezici / posledniho behu (zachycena v t_start — jmeno logu nezavisi na menu) */
@@ -919,11 +934,13 @@ extern volatile int __attribute__((weak)) mlvl_sndmeta;   /* SND1: paka mlv_lite
 extern volatile int __attribute__((weak)) crop_tr40;   /* TR40: paka crop_rec (vychozi 0) — preset 14 drzi sadu do restartu LV + C169 v lvfix ceka */
 extern volatile uint32_t __attribute__((weak)) crop_tr40_sub;
 extern volatile uint32_t __attribute__((weak)) lvfix_mx40[6];
-extern volatile uint32_t __attribute__((weak)) lvfix_s40[4];
-static int t40_arm = -1, t40_n[2], t40_bad[2], t40_lag[2], t40_hv[2], t40_prev_bad = 0;   /* TR40 ABAB: rameno = posledni A_LEVER paky 3; B40: A_ARM */
+extern volatile uint32_t __attribute__((weak)) lvfix_s40[16];   /* G40: [4..15] epizoda „ch4 zaseknut“ (lvfix.c) */
+extern volatile int __attribute__((weak)) mlvl_g40;   /* G40: paka mlv_lite (vychozi 0) — restore_bit_depth nemeni digit. gain */
+extern volatile uint32_t __attribute__((weak)) mlvl_g40t[4];
+static int t40_arm = -1, t40_n[2], t40_bad[2], t40_lag[2], t40_hv[2], t40_c4[2], t40_prev_bad = 0;   /* TR40 ABAB: rameno = posledni A_LEVER paky 3; B40: A_ARM */
 static const char *t40_lbl = "?";   /* B40: co ramena rozlisuje (souhrn) */
 static uint32_t step_pyr10 = 0;   /* B40: nejvyssi prumer pyramidy ×10 z LV mereni v kroku (tezky zasek = >= 50 = 5/s; FX688 mirne max 1,5, brana zasek 11,2 / 41,2) */
-static void lev_restore(void) { if (&mlvl_sndmeta) mlvl_sndmeta = 0; if (&crop_tr40) crop_tr40 = 0; }
+static void lev_restore(void) { if (&mlvl_sndmeta) mlvl_sndmeta = 0; if (&crop_tr40) crop_tr40 = 0; if (&mlvl_g40) mlvl_g40 = 0; }
 /* MH1: tik VD Canonu pro AEWB / lvface (ROM 5D3 1.2.3 [R]): tabulka RegisterVDInterruptCBR FF33FB4C = 0x56734, 5 × { cb, arg }; handle v MEM(0x292B0 + 0x1C) (AEWB)
  * a MEM(0x25F94 + 0x10) (lvface); UnregisterVDInterruptCBR FF33FBE0 nuluje cb ⇒ 1 registrovan, 0 odregistrovan, −1 handle mimo tabulku. Jen cteni RAM. */
 #define VDT_BASE 0x56734u
@@ -1302,6 +1319,16 @@ static void step_finish(int end_bad)
     if (&lvfix_s40[0]) {   /* S40: x1 STOP v tomto kroku — RAW ch4 jeste bezi / Shrek nedopsal (INFO) */
         static uint32_t s0[4]; uint32_t d[4]; for (int j = 0; j < 4; j++) { d[j] = lvfix_s40[j] - s0[j]; s0[j] = lvfix_s40[j]; }
         if (d[0]) t0_log("   S40 (INFO): x1 STOPu %d | ch4 jeste bezi %d | Shrek 0x13 nedopsal %d, 0x14 %d\n", (int)d[0], (int)d[1], (int)d[2], (int)d[3]); }
+    if (t40_arm >= 0 && &lvfix_s40[0] && &mlvl_g40t[0]) {   /* G40: zmeny digit. gainu mlv_lite + epizody zaseknuteho ch4 v kroku */
+        static uint32_t g0 = 0, r0 = 0, e0 = 0; const uint32_t g = mlvl_g40t[0], r = mlvl_g40t[3], e = lvfix_s40[4];
+        const int ago = mlvl_g40t[1] ? (int)((uint32_t)get_ms_clock() - mlvl_g40t[1]) : -1;
+        t0_log("   G40 (INFO): zmen digit. gainu +%d (celkem %d, posledni pred %d ms, bpp %d) | restore preskoceno pakou +%d | ch4 zasek epizod +%d (celkem %d)\n",
+               (int)(g - g0), (int)g, ago, (int)mlvl_g40t[2], (int)(r - r0), (int)(e - e0), (int)e);
+        if (e != e0) { t40_c4[t40_arm] += (int)(e - e0);
+            t0_log("   CH4 ZASEK: 1. STOP rady t %d, posl. zmena gainu t %d (bpp %d) ⇒ odstup %d ms | RAW_TYPE %x | REC %d | ch4 400 %x flags %x adr %x ptr %x len %x | zmen gainu do te doby %d\n",
+                   (int)lvfix_s40[5], (int)lvfix_s40[6], (int)lvfix_s40[7], (int)(lvfix_s40[5] - lvfix_s40[6]), (unsigned)lvfix_s40[8], (int)lvfix_s40[9],
+                   (unsigned)lvfix_s40[10], (unsigned)lvfix_s40[11], (unsigned)lvfix_s40[12], (unsigned)lvfix_s40[13], (unsigned)lvfix_s40[14], (int)lvfix_s40[15]); }
+        g0 = g; r0 = r; e0 = e; }
     if (&lvfix_mx40[0]) { static uint32_t m0 = 0; if (lvfix_mx40[0] != m0) { t0_log("   MX40 nekoherentni sada 40p ve stinu: +%d tiku (epizod celkem %d) | posl. B %x HEAD3 %x HEAD4 %x\n",
         (int)(lvfix_mx40[0] - m0), (int)lvfix_mx40[1], (unsigned)lvfix_mx40[3], (unsigned)lvfix_mx40[4], (unsigned)lvfix_mx40[5]); m0 = lvfix_mx40[0]; } }
     {   int pl = 0; for (int j = 0; j < 4; j++) if (SC[sc].st[step_i].act[j].a == A_PLAYNEW) pl = 1;   /* HFR60: brana jen na LV / REC (prehravac 45–60p v real time muze zahazovat) */
@@ -1353,8 +1380,8 @@ static void t0_final(uint32_t now)
     const int pend = lad_pending();
     tlog_fin = 1;   /* T2v21: verdikt smi do rezervy TLOG_FIN */
     if (sc == 2 && t2_run == T2P_HZ2) t0_log("=== HZ2 VERDIKT: prepnuti hodnoceno %d, ZAMRZU %d, prepnuti vynechano (cekalo na REC) %d, kroku zkraceno po hz2_max %d: %d | OK prepnuti s neodpovidajicim CC: %d ===\n", hz2_n, hz2_frz, hz2_skip, (int)hz2_max, hz2_cut, hz2_ccmis);
-    if (t40_arm >= 0) t0_log("=== 40p ABAB %s: rameno 0: kroku %d, CHYBA %d, LV opakuje / prehravac nespustil %d, TEZKY %d | rameno 1: kroku %d, CHYBA %d, LV opakuje / nespustil %d, TEZKY %d | crop_rec drzel sadu %d seznamu | MX40 epizod %d ===\n",
-        t40_lbl, t40_n[0], t40_bad[0], t40_lag[0], t40_hv[0], t40_n[1], t40_bad[1], t40_lag[1], t40_hv[1], &crop_tr40_sub ? (int)crop_tr40_sub : -1, &lvfix_mx40[0] ? (int)lvfix_mx40[1] : -1);   /* TR40, B40 */
+    if (t40_arm >= 0) t0_log("=== 40p ABAB %s: rameno 0: kroku %d, CHYBA %d, LV opakuje / prehravac nespustil %d, TEZKY %d, ch4 zasek %d | rameno 1: kroku %d, CHYBA %d, LV opakuje / nespustil %d, TEZKY %d, ch4 zasek %d | crop_rec drzel sadu %d seznamu | MX40 epizod %d ===\n",
+        t40_lbl, t40_n[0], t40_bad[0], t40_lag[0], t40_hv[0], t40_c4[0], t40_n[1], t40_bad[1], t40_lag[1], t40_hv[1], t40_c4[1], &crop_tr40_sub ? (int)crop_tr40_sub : -1, &lvfix_mx40[0] ? (int)lvfix_mx40[1] : -1);   /* TR40, B40 */
     t0_log("=== %s VYSLEDEK: OK %d, CHYBA %d, VYNECHANO %d (z %d kroku), s varovanim %d ⇒ %s%s ===\n", SC[sc].tag, n_ok, n_fail, n_skip, t0_rounds * SC[sc].n, n_warn,
            n_fail ? (sc == 2 && !t2_run ? "NESTABILNI" : "CHYBY") : "VSE OK", sc == 2 && t2_run ? " (cast T2, ne STABLE brana)" : "");   /* XT1: t2_run (= t2_part mimo All; v 1. fazi All = T2P_EXT) */
     const char *v = "-", *vo = "";
@@ -1604,10 +1631,11 @@ static void act_run(uint32_t now)
     }
     if (a->a == A_LEVER) {   /* SND1: paka mlv_lite (c = paka << 4 | hodnota, paka 2 = sndmeta); plati od dalsi stavby slotu (polling 250 ms); na konci testu 0 */
         const int k = (int)a->c >> 4, v = (int)a->c & 15;
-        volatile int *p = (k == 2 && &mlvl_sndmeta) ? &mlvl_sndmeta : (k == 3 && &crop_tr40) ? &crop_tr40 : 0;
+        volatile int *p = (k == 2 && &mlvl_sndmeta) ? &mlvl_sndmeta : (k == 3 && &crop_tr40) ? &crop_tr40 : (k == 4 && &mlvl_g40) ? &mlvl_g40 : 0;
         if (k == 3) { t40_arm = v & 1; t40_lbl = "paka TR40"; }   /* TR40 ABAB */
+        if (k == 4) { t40_arm = v & 1; t40_lbl = "paka G40 (rameno 1 = gain drzen pres REC stop)"; }   /* G40 */
         if (p) *p = v;
-        t0_log("   paka %s := %d, readback %d%s\n", k == 2 ? "sndmeta (zvuk v malych chuncich)" : k == 3 ? "TR40 (preset 14 drzi sadu do restartu LV, C169 ceka)" : "?", v, p ? *p : -1,
+        t0_log("   paka %s := %d, readback %d%s\n", k == 2 ? "sndmeta (zvuk v malych chuncich)" : k == 3 ? "TR40 (preset 14 drzi sadu do restartu LV, C169 ceka)" : k == 4 ? "G40 (mlv_lite nemeni digit. gain pri REC stop / RAW off)" : "?", v, p ? *p : -1,
                p && *p == v ? "" : " ⇒ NEPRESLO (krok CHYBA)");
         if (!p || *p != v) step_bad |= F_MODE;
         act_next(now); return;
@@ -2842,7 +2870,7 @@ static void t_start(int which)
         const int p = t2_chain ? T2P_EXT : t2_part; SC[2].st = T2P[p].st; SC[2].n = T2P[p].n; t2_run = p; }
     sc = which; snprintf(t0_stat, sizeof(t0_stat), "%s starting...", SC[sc].tag);
     t2_prev = -1;   /* T2v19 */
-    t40_arm = -1; t40_prev_bad = 0; t40_lbl = "?"; step_pyr10 = 0; for (int j = 0; j < 2; j++) t40_n[j] = t40_bad[j] = t40_lag[j] = t40_hv[j] = 0;   /* TR40, B40 */
+    t40_arm = -1; t40_prev_bad = 0; t40_lbl = "?"; step_pyr10 = 0; for (int j = 0; j < 2; j++) t40_n[j] = t40_bad[j] = t40_lag[j] = t40_hv[j] = t40_c4[j] = 0;   /* TR40, B40, G40 */
     bd_user = -1; if (which == 2 && &crop_mood_bitget && &crop_mood_bitset) { bd_user = crop_mood_bitget(); if (bd_user != 0) crop_mood_bitset(0); }   /* T2v17: zaklad T2 vzdy 14 b (urcity stav), Bit depth usera se vrati */
     osd_t0 = (uint32_t)get_ms_clock() | 1u; osd_end = 0; osd_col = COLOR_YELLOW; rec_no = 0; rec_tot = 0; round_i = 0; step_i = 0; act_i = 0;   /* T2v11 OSD (krok z minuleho behu by ukazal 64/63) */
     t0_log_reset();   /* T2g: novy beh = novy soubor TnSUM (predchozi uz watcher odnesl, jinak se prepise) */
@@ -2896,7 +2924,7 @@ static struct menu_entry lvtest_menu[] = {
         { .name = "Run T2 (STABLE)", .select = t2_run_sel, .update = t0_upd,
           .help = "All: Release extras, then all 18 Crop mood modes + Half preview (LV idle / after REC / menu / playback, REC checked from file). Step shown on top.",
           .help2 = "All: ~4 h, ~100 GB (or ranges: T2 from / to step). Start right after power on. Play a video in front of the camera. STABLE verdict on screen and in T2SUM (extras: T2P12)." },
-        { .name = "T2 part", .priv = &t2_part, .max = T2P_N - 1, .choices = CHOICES("All (STABLE)", "1x3 only", "1x1 only", "1x3 -> 3x3 6x", "bits matrix", "variance ABAB (player)", "REC right after REC", "3x3 HFR", "1x1 Half", "1x3 + Half + bits", "1x1 REC stop x24", "REC after player", "Release extras", "Half ping-pong", "Half switch fast", "X0 Full", "4K 2.71", "Budget RB1", "K-D1 ABAB", "Preview matrix", "More hacks ABC", "SND1 ABAB + PLAY X0", "PLAY X0 switch", "Full matrix v1.0", "3x3 720p HFR", "40p stress TR40", "40p stress bits"),
+        { .name = "T2 part", .priv = &t2_part, .max = T2P_N - 1, .choices = CHOICES("All (STABLE)", "1x3 only", "1x1 only", "1x3 -> 3x3 6x", "bits matrix", "variance ABAB (player)", "REC right after REC", "3x3 HFR", "1x1 Half", "1x3 + Half + bits", "1x1 REC stop x24", "REC after player", "Release extras", "Half ping-pong", "Half switch fast", "X0 Full", "4K 2.71", "Budget RB1", "K-D1 ABAB", "Preview matrix", "More hacks ABC", "SND1 ABAB + PLAY X0", "PLAY X0 switch", "Full matrix v1.0", "3x3 720p HFR", "40p stress TR40", "40p stress bits", "40p stress G40"),
           .help = "Which T2 steps run. Only All counts as the STABLE gate. Resets to All at power on.",
           .help2 = "Release extras ~20 min, ~40 GB: 1st REC after power on until buffer full 2x, preview modes, Centre 4K/UHD/3K 14+12 bit, 1x3 60 s 2x. 1x1 only ~18 min. 1x1 Half ~7 min. Half ping-pong ~40 min, ~20 GB. Half switch fast ~25 min, ~11 GB (debug kit). X0 Full ~22 min: UHD + 4K + 3K 1.60, Preview Full, Full half and Half, REC with live preview. 4K 2.71 ~10 min: 4K only." },
         { .name = "Run T3 (SD quick)", .select = t3_run_sel, .update = t0_upd,
