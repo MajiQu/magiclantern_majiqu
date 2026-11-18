@@ -3757,22 +3757,21 @@ static int cm_og_h3d(void) { return (CM_OG == 1 && cm_ogfi() == 0) ? CM_OG_H3D74
  * „Open gate preview (test)“ Full / Centre zustava pro vyvoj (v1.1: 1).
  * OG5 (17.11.2026): pricinne opraveno — ruzova = faze Bayer (FX654, HLAVNI_POZNATEK_OG2_ruzova_faze_Bayer), kratky REC 5.8K = sloty (SRM2 FX656, SLOT2 FX663),
  * ne nahled ⇒ 5.8K Preview Full / Centre z RAM jako produkt (lvfix OG2; za REC lvfix OG5 pri 5 / 6 fps). 5.7K 1.53 dal nahled Canonu (bez mereni v novem stavu);
- * HDMI dal nahled Canonu (OG2 jen LCD cesta). FX679: 7.4 fps zpet (HEAD3 hi + 1), za REC 7.4 nahled Centre (lvfix OG5). */
-#define CM_OG_RAMPRV 1
+ * HDMI dal nahled Canonu (OG2 jen LCD cesta). FX679: 7.4 fps zpet (HEAD3 hi + 1), za REC 7.4 nahled Centre (lvfix OG5).
+ * UK40: pak CM_OG_RAMPRV (1 od OG5) pryc, vetev „5.8K nahled Canonu“ odstranena. */
 int crop_mood_og(int cfg)
 {
     const int k = CM_OG;
     switch (cfg)
     {
         case 0: return k;
-        case 1: return (!CM_OG_RAMPRV || (&lvfix_ext && lvfix_ext)) ? 0 : k == 1 ? (cm_ogp ? 2 : 1) : k == 2 ? 1 : 0;   /* HDMI (lvfix H1) ⇒ nahled Canonu (OG2 jen LCD cesta); FX677: 5.7K 1.53 z RAM (Full = jedina volba;
+        case 1: return (&lvfix_ext && lvfix_ext) ? 0 : k == 1 ? (cm_ogp ? 2 : 1) : k == 2 ? 1 : 0;   /* HDMI (lvfix H1) ⇒ nahled Canonu (OG2 jen LCD cesta); FX677: 5.7K 1.53 z RAM (Full = jedina volba;
                                      * Canon ukazoval jen orizlou horni cast [M user FX676]; OG2 ANAM [M 02.11./04.11.]: RD 10,0–13,8 ms, ch4 pri RD 0, zivost RAW 100 %);
                                      * FX679: 7.4 fps mimo REC Full / Centre podle volby (HEAD3 hi + 1 [M FX676]); za REC 7.4 vynuti Centre lvfix (OG5) */
         case 2: return cm_og_fps1k(k);
         case 3: return cm_og_b(k);
         case 4: return crop_og_b6014;
         case 5: return cm_ogc();
-        case 6: return CM_OG_RAMPRV;   /* OG5: readback do KONFIG (pravidlo 13) */
     }
     return 0;
 }
@@ -4169,7 +4168,7 @@ static void cm_vis_sync(void)   /* FX201: Preview jen tam, kde ma vic moznosti (
 }
 /* OG3: texty menu Crop mood pro 5.8K / 5.7K 1.53 (spolecne hlavni radek, Resolution, Aspect ratio) */
 static int cm_change_pending(void);
-static int cm_og_ram(void) { return CM_OG_RAMPRV && cm_ogc() && !(&lvfix_ext && lvfix_ext); }   /* OG5: 5.8K nahled z RAM (LCD); FX677: i 5.7K 1.53 */
+static int cm_og_ram(void) { return cm_ogc() && !(&lvfix_ext && lvfix_ext); }   /* OG5: 5.8K nahled z RAM (LCD); FX677: i 5.7K 1.53 */
 static void cm_og_help(struct menu_entry * entry, struct menu_display_info * info)
 {
     const int k = cm_ogc(), f = cm_og_fps1k(k);
@@ -4306,7 +4305,7 @@ static MENU_SELECT_FUNC(cm_fr_select)   /* FX174: Preview (v1.0 Full / Half / Ce
 {
     (void)priv; (void)delta;
     cm_norm();
-    if (cm_ogc() == 1) { if (CM_OG_RAMPRV) cm_ogp = !cm_ogp; return; }   /* OG3: 5.8K Full / Centre (lvfix OG2 si volbu vezme pri dalsim startu nahledu — po zavreni menu) */   /* OG3: 5.8K Full / Centre (lvfix OG2 si volbu vezme pri dalsim startu nahledu — po zavreni menu) */
+    if (cm_ogc() == 1) { cm_ogp = !cm_ogp; return; }   /* OG3: 5.8K Full / Centre (lvfix OG2 si volbu vezme pri dalsim startu nahledu — po zavreni menu) */   /* OG3: 5.8K Full / Centre (lvfix OG2 si volbu vezme pri dalsim startu nahledu — po zavreni menu) */
     if (cm_mode == 1 || cm_mode == 2) return;   /* PRV2: 1x3 / 3x3 jen „Full“ (driv stisk tise menil volbu 1x1) */
     if (cm_mode == 3 && CM_P11.x5w == 1641) { cm_2kp = !cm_2kp; cm_sync(); return; }   /* FX299: 2K Full / 1:1 */
     if (cm_mode == 3 && cm_czf(CM_P11.x5w)) { static const int s35x0[4] = { 3, 5, 2, 0 }; cm_35p = CM_P11.czw ? cm_step(cm_35p, delta, s35x0, 4) : cm_35p ? 0 : 3; cm_sync(); return; }   /* X0F4: X0 Full / Full half / Half / Centre */   /* X0F3 */   /* CZ1/CZ3; FX348: Full ↔ Centre */
@@ -4331,12 +4330,6 @@ static const char * cm_pv11(void)   /* FX682: zvoleny nahled 1x1 = hodnota poloz
 }
 static MENU_UPDATE_FUNC(cm_fr_update)
 {
-    if (cm_ogc() == 1 && !CM_OG_RAMPRV) {   /* v1.0: nahled Canonu */
-        entry->max = 0; entry->choices = 0;
-        MENU_SET_VALUE("Canon");
-        MENU_SET_HELP("5.8K: Canon preview, as the Full-res LV preset (may look broken).");
-        return;
-    }
     if (cm_ogc() == 1) {   /* OG3: 5.8K — 2 volby (seznam pres cm_pick2) */
         cm_ui_prv = cm_ogp ? 1 : 0;
         entry->max = 1; entry->choices = cm_prv1; cm_pick2(entry, info, &cm_ui_prv);
