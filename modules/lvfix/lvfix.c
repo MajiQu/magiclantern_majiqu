@@ -2937,6 +2937,38 @@ static volatile uint32_t fx38_c13 = 0, fx38_c14 = 0;
  * Snimek jen 1× za epizodu (pasivne, cteni). */
 volatile uint32_t lvfix_s40[16] = { 0 };
 extern volatile uint32_t __attribute__((weak)) mlvl_g40t[4];
+/* P91 (18.11., memory research_2026_11_18_ch4/SYNTEZA): pasivne pri kazdem slurpu ML MIMO FIRE a MIMO REC — stav ovladace ch4 (RAM 0x4EE20 [R B_rom §3]),
+ * stin +0x34 (C0F04434, abort ceka na ISR), bit0 a ukazatel ch4; cas slurpu po x1 STOP. [0] slurpu, [1] zivy re-arm (bit0 1), [2] stav ovladace 1
+ * (cekajici abort), [3] stin 0x34 != 0, [4] zivy a ukazatel = adresa (0 B), [5..10] slurp − STOP < 1 / < 2 / < 3 / < 3,36 / < 4 / >= 4 ms, [11] bez casu STOP.
+ * Kruhy {ms, stav<<16 | 0x34<<8 | bit0, us po STOP, ukazatel − adresa}: A = cekajici abort, B = zivy re-arm; pri onsetu epizody snimek obou + stin 0x34 / 4EE20 / 4EE24.
+ * U (paka lvtest lvfix_p91u, vychozi 0, 1× za nastaveni): v x1 STOP pri epizode mimo FIRE / REC / prehravac — retry sekvence zapisoveho ISR Canonu
+ * (stav 1; +0x34 := 2; +0 := 4; +0x34 := 3 [R 0x1224C–0x12280]), ≤ 2 ms cekat na bit0 0 a stin 0x34 0; jinak zaverecna sekvence ISR (+4 := 0, +0x34 := 0,
+ * +0 := 4, stav 0), ≤ 2 ms. ur: [0] pokusu, [1] pre bit0 | 0x34<<8 | stav<<16, [2] pre ukazatel, [3] krok1 ok, [4] krok1 us, [5] krok2 proveden, [6] krok2 ok,
+ * [7] krok2 us, [8] post (jako [1]), [9] post ukazatel, [10] ms pokusu, [11] stin 0x34 po kroku 1. */
+volatile uint32_t lvfix_p91[12] = { 0 };
+volatile uint32_t lvfix_p91ra[8][4] = { { 0 } }, lvfix_p91rb[8][4] = { { 0 } }, lvfix_p91sa[8][4] = { { 0 } }, lvfix_p91sb[8][4] = { { 0 } };
+volatile uint32_t lvfix_p91na = 0, lvfix_p91nb = 0, lvfix_p91snap[4] = { 0 };   /* snap: [0] stin 0x34, [1] MEM 4EE20, [2] MEM 4EE24, [3] na | nb << 16 */
+volatile int lvfix_p91u = 0; volatile uint32_t lvfix_p91ur[12] = { 0 };
+static volatile uint32_t p91_tstop = 0;   /* us posledniho x1 STOP */
+static inline uint32_t p91_st(void) { return (MEM(0xC0F04400u) & 1u) | (((uint32_t)shamem_read(0xC0F04434u) & 0xFFu) << 8) | ((MEM(0x4EE20u) & 0xFFu) << 16); }
+static void p91_recover(void)
+{
+    lvfix_p91u = 0; lvfix_p91ur[0]++; lvfix_p91ur[10] = (uint32_t)get_ms_clock();
+    lvfix_p91ur[1] = p91_st(); lvfix_p91ur[2] = MEM(0xC0F04408u);
+    int o = cli(); MEM(0x4EE20u) = 1u; EngDrvOut(0xC0F04434u, 2u); EngDrvOut(0xC0F04400u, 4u); EngDrvOut(0xC0F04434u, 3u); sei(o);
+    uint32_t t0 = (uint32_t)get_us_clock(), d = 0;
+    while (((MEM(0xC0F04400u) & 1u) || shamem_read(0xC0F04434u)) && (d = (uint32_t)get_us_clock() - t0) < 2000u) { }
+    d = (uint32_t)get_us_clock() - t0; lvfix_p91ur[4] = d; lvfix_p91ur[11] = (uint32_t)shamem_read(0xC0F04434u);
+    lvfix_p91ur[3] = (!(MEM(0xC0F04400u) & 1u) && !shamem_read(0xC0F04434u)) ? 1u : 0u;
+    if (!lvfix_p91ur[3]) {
+        lvfix_p91ur[5] = 1u;
+        o = cli(); EngDrvOut(0xC0F04404u, 0u); EngDrvOut(0xC0F04434u, 0u); EngDrvOut(0xC0F04400u, 4u); MEM(0x4EE20u) = 0u; sei(o);
+        t0 = (uint32_t)get_us_clock();
+        while ((MEM(0xC0F04400u) & 1u) && (d = (uint32_t)get_us_clock() - t0) < 2000u) { }
+        lvfix_p91ur[7] = (uint32_t)get_us_clock() - t0; lvfix_p91ur[6] = (MEM(0xC0F04400u) & 1u) ? 0u : 1u;
+    }
+    lvfix_p91ur[8] = p91_st(); lvfix_p91ur[9] = MEM(0xC0F04408u);
+}
 /* FX41b (M1 agent 07.10.): pasivni snimek bloku registru ch 0x13/0x14 (C0F26300..7C, C0F26400..7C) + 0x2D328/2C + C0F26808 —
  * [0] zdravy STOP (~20 s), [1] prvni visici STOP (pred previnutim) ⇒ hledat citac zbytku (ocasy L1–L4) a konecne p13 zdrave. */
 /* FX42 (07.10., FX41: po zviseni 262× rearm, p13 STEJNY ⇒ Shrek neprodukuje vubec): kruh 48 snimku pri STOP + rearm max 3× za epizodu. */
@@ -3118,6 +3150,15 @@ int lvfix_ttl_prio(void)   /* FX321: mlv_lite compress_task pred cekanim na RD �
 static void slr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
 {
     if (fx_pwr_ev) return;   /* FX81: po vypinaci nic (viz fx_pwr_hook) */
+    if (!RECORDING && !lvfix_on && !es_ing) {   /* P91: pasivne pred prezbrojenim (jen cteni) */
+        const uint32_t tn = (uint32_t)get_us_clock(), run = MEM(0xC0F04400u) & 1u, st = MEM(0x4EE20u), s34 = (uint32_t)shamem_read(0xC0F04434u);
+        const uint32_t pd = MEM(0xC0F04408u) - (uint32_t)shamem_read(0xC0F04408u), dt = p91_tstop ? tn - p91_tstop : 0xFFFFFFFFu;
+        lvfix_p91[0]++; if (run) lvfix_p91[1]++; if (st == 1u) lvfix_p91[2]++; if (s34) lvfix_p91[3]++; if (run && !pd) lvfix_p91[4]++;
+        if (dt > 100000u) lvfix_p91[11]++; else lvfix_p91[dt < 1000u ? 5 : dt < 2000u ? 6 : dt < 3000u ? 7 : dt < 3360u ? 8 : dt < 4000u ? 9 : 10]++;
+        const uint32_t w1 = ((st & 0xFFu) << 16) | ((s34 & 0xFFu) << 8) | run;
+        if (st == 1u || s34) { const uint32_t i = lvfix_p91na++ & 7u; lvfix_p91ra[i][0] = (uint32_t)get_ms_clock(); lvfix_p91ra[i][1] = w1; lvfix_p91ra[i][2] = dt; lvfix_p91ra[i][3] = pd; }
+        if (run) { const uint32_t i = lvfix_p91nb++ & 7u; lvfix_p91rb[i][0] = (uint32_t)get_ms_clock(); lvfix_p91rb[i][1] = w1; lvfix_p91rb[i][2] = dt; lvfix_p91rb[i][3] = pd; }
+    }
     if (ogt_on) ogt_slurp(regs[0]);   /* OGT1 (FX672): slurp ML — cas a stav ch4 PRED prezbrojenim (zivy = predchozi snimek nedopsany) */
     if (r5_keep && RECORDING && !es_ing && (MEM(0xC0F04400u) & 1u)) {   /* FX246: ne pri ES (ch4 = nase rane zbrojeni) */   /* FX236: ch4 jeste pise ⇒ pockat, nez ho ML prearmuje (uloha vsync, max 2 ms) */
         const uint32_t tw0 = (uint32_t)get_us_clock(); uint32_t tw = 0;
@@ -3710,16 +3751,24 @@ static void sw_stop_wait(uint32_t *b)
         if (c == l14) fx37_s14++;
         l13 = a; l14 = c; }
     lvfix_s40[0]++; if (!MEM(0x2D328u)) lvfix_s40[2]++; if (!MEM(0x2D32Cu)) lvfix_s40[3]++;   /* S40 */
+    p91_tstop = (uint32_t)get_us_clock();   /* P91 */
     {   static uint32_t c4run = 0, c4t0 = 0;   /* G40: rada STOPu s bezicim ch4 */
         if (MEM(0xC0F04400u) & 1u) {
             lvfix_s40[1]++;
+            if (lvfix_on) c4run = 0;   /* P91: ve FIRE ch4 pri STOP bezne [M FX690 krok 1: 98 %, 3 falesne epizody] ⇒ epizody jen mimo FIRE */
+            else {
             if (!c4run) c4t0 = (uint32_t)get_ms_clock();
             if (++c4run == 40u) {
+                lvfix_p91snap[0] = (uint32_t)shamem_read(0xC0F04434u); lvfix_p91snap[1] = MEM(0x4EE20u); lvfix_p91snap[2] = MEM(0x4EE24u);   /* P91 */
+                lvfix_p91snap[3] = (lvfix_p91na & 0xFFFFu) | (lvfix_p91nb << 16);
+                for (int i = 0; i < 8; i++) for (int j = 0; j < 4; j++) { lvfix_p91sa[i][j] = lvfix_p91ra[i][j]; lvfix_p91sb[i][j] = lvfix_p91rb[i][j]; }
                 lvfix_s40[4]++; lvfix_s40[5] = c4t0;
                 lvfix_s40[6] = &mlvl_g40t[0] ? mlvl_g40t[1] : 0u; lvfix_s40[7] = &mlvl_g40t[0] ? mlvl_g40t[2] : 0u; lvfix_s40[15] = &mlvl_g40t[0] ? mlvl_g40t[0] : 0u;
                 lvfix_s40[8] = (uint32_t)shamem_read(0xC0F37014u); lvfix_s40[9] = RECORDING ? 1u : 0u;
                 lvfix_s40[10] = MEM(0xC0F04400u); lvfix_s40[11] = (uint32_t)shamem_read(0xC0F04404u); lvfix_s40[12] = (uint32_t)shamem_read(0xC0F04408u);
                 lvfix_s40[13] = MEM(0xC0F04408u); lvfix_s40[14] = (uint32_t)shamem_read(0xC0F04410u);
+            }
+            if (c4run >= 40u && lvfix_p91u && !ps.on && !RECORDING && !fx_pwr_ev) p91_recover();   /* P91 U (pokus, paka lvtest) */
             }
         } else c4run = 0;
     }
