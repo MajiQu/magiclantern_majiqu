@@ -2941,33 +2941,32 @@ extern volatile uint32_t __attribute__((weak)) mlvl_g40t[4];
  * stin +0x34 (C0F04434, abort ceka na ISR), bit0 a ukazatel ch4; cas slurpu po x1 STOP. [0] slurpu, [1] zivy re-arm (bit0 1), [2] stav ovladace 1
  * (cekajici abort), [3] stin 0x34 != 0, [4] zivy a ukazatel = adresa (0 B), [5..10] slurp − STOP < 1 / < 2 / < 3 / < 3,36 / < 4 / >= 4 ms, [11] bez casu STOP.
  * Kruhy {ms, stav<<16 | 0x34<<8 | bit0, us po STOP, ukazatel − adresa}: A = cekajici abort, B = zivy re-arm; pri onsetu epizody snimek obou + stin 0x34 / 4EE20 / 4EE24.
- * U (paka lvtest lvfix_p91u, vychozi 0, 1× za nastaveni): v x1 STOP pri epizode mimo FIRE / REC / prehravac — retry sekvence zapisoveho ISR Canonu
- * (stav 1; +0x34 := 2; +0 := 4; +0x34 := 3 [R 0x1224C–0x12280]), ≤ 2 ms cekat na bit0 0 a stin 0x34 0; jinak zaverecna sekvence ISR (+4 := 0, +0x34 := 0,
- * +0 := 4, stav 0), ≤ 2 ms. ur: [0] pokusu, [1] pre bit0 | 0x34<<8 | stav<<16, [2] pre ukazatel, [3] krok1 ok, [4] krok1 us, [5] krok2 proveden, [6] krok2 ok,
- * [7] krok2 us, [8] post (jako [1]), [9] post ukazatel, [10] ms pokusu, [11] stin 0x34 po kroku 1. */
+ * Snimek se dela pri 40. STOPu rady (detekce epizody; K4 zasahuje uz pri 20. ⇒ epizoda >= 40 = K4 selhal). */
 volatile uint32_t lvfix_p91[12] = { 0 };
 volatile uint32_t lvfix_p91ra[8][4] = { { 0 } }, lvfix_p91rb[8][4] = { { 0 } }, lvfix_p91sa[8][4] = { { 0 } }, lvfix_p91sb[8][4] = { { 0 } };
 volatile uint32_t lvfix_p91na = 0, lvfix_p91nb = 0, lvfix_p91snap[4] = { 0 };   /* snap: [0] stin 0x34, [1] MEM 4EE20, [2] MEM 4EE24, [3] na | nb << 16 */
-volatile int lvfix_p91u = 0; volatile uint32_t lvfix_p91ur[12] = { 0 };
 static volatile uint32_t p91_tstop = 0;   /* us posledniho x1 STOP */
 static inline uint32_t p91_st(void) { return (MEM(0xC0F04400u) & 1u) | (((uint32_t)shamem_read(0xC0F04434u) & 0xFFu) << 8) | ((MEM(0x4EE20u) & 0xFFu) << 16); }
-static void p91_recover(void)
+/* K4 (18.11., memory SESSION_SAVE_2026_11_18_FX691_VYSLEDEK): strazce RAW kanalu ch4 (slurp ML). [M FX689–691] po REC stop v 3x3 40p 8 b prenos ch4 prestane
+ * dobihat (bit0 drzi, ML ho kazdy snimek zive prezbroji) a abort takoveho kanalu (FX59 ve FIRE, PL37, es_gate) nastavi +0x34 = 3, ktere uz nikdo nevynuluje
+ * ⇒ REC se nerozbehne do vypnuti. Zaverecna sekvence zapisoveho ISR Canonu (+4 := 0, +0x34 := 0, +0 := 4, stav ovladace 0 [R B_rom §3]) ch4 zastavi
+ * za 1 us a REC pak jede [M FX691 1×]. Spoustec (jen mimo REC, prehravac, vypinac; max 1× za 2 s): (a) x1 mimo FIRE: ch4 bezi pri K4_N x1 STOPech po sobe
+ * (zdrave 40p: ch4 pri STOP 30–48 %, rady < 20); (b) kdekoli: stin +0x34 != 0 pri bezicim ch4 ve 3 STOPech po sobe (zaklineni, zdrave se abort ISR dokonci za us).
+ * lvfix_k4: [0] zasahu, [1] ok (bit0 0 do 200 us), [2] fail, [3] spoustec a, [4] spoustec b, [5] ms posledniho, [6] pre bit0 | 0x34<<8 | stav<<16, [7] post,
+ * [8] pre ukazatel − adresa, [9] us do bit0 0. lvfix_k4h: prirozene konce rad ch4 mimo FIRE delky 1–3 / 4–7 / 8–11 / 12–19 (rezerva K4_N). */
+#define K4_N 20u
+volatile uint32_t lvfix_k4[10] = { 0 }, lvfix_k4h[4] = { 0 };
+static void k4_stop(int why)
 {
-    lvfix_p91u = 0; lvfix_p91ur[0]++; lvfix_p91ur[10] = (uint32_t)get_ms_clock();
-    lvfix_p91ur[1] = p91_st(); lvfix_p91ur[2] = MEM(0xC0F04408u);
-    int o = cli(); MEM(0x4EE20u) = 1u; EngDrvOut(0xC0F04434u, 2u); EngDrvOut(0xC0F04400u, 4u); EngDrvOut(0xC0F04434u, 3u); sei(o);
-    uint32_t t0 = (uint32_t)get_us_clock(), d = 0;
-    while (((MEM(0xC0F04400u) & 1u) || shamem_read(0xC0F04434u)) && (d = (uint32_t)get_us_clock() - t0) < 2000u) { }
-    d = (uint32_t)get_us_clock() - t0; lvfix_p91ur[4] = d; lvfix_p91ur[11] = (uint32_t)shamem_read(0xC0F04434u);
-    lvfix_p91ur[3] = (!(MEM(0xC0F04400u) & 1u) && !shamem_read(0xC0F04434u)) ? 1u : 0u;
-    if (!lvfix_p91ur[3]) {
-        lvfix_p91ur[5] = 1u;
-        o = cli(); EngDrvOut(0xC0F04404u, 0u); EngDrvOut(0xC0F04434u, 0u); EngDrvOut(0xC0F04400u, 4u); MEM(0x4EE20u) = 0u; sei(o);
-        t0 = (uint32_t)get_us_clock();
-        while ((MEM(0xC0F04400u) & 1u) && (d = (uint32_t)get_us_clock() - t0) < 2000u) { }
-        lvfix_p91ur[7] = (uint32_t)get_us_clock() - t0; lvfix_p91ur[6] = (MEM(0xC0F04400u) & 1u) ? 0u : 1u;
-    }
-    lvfix_p91ur[8] = p91_st(); lvfix_p91ur[9] = MEM(0xC0F04408u);
+    const uint32_t now = (uint32_t)get_ms_clock();
+    if (lvfix_k4[5] && now - lvfix_k4[5] < 2000u) return;
+    lvfix_k4[0]++; lvfix_k4[why ? 4 : 3]++; lvfix_k4[5] = now;
+    lvfix_k4[6] = p91_st(); lvfix_k4[8] = MEM(0xC0F04408u) - (uint32_t)shamem_read(0xC0F04408u);
+    const int o = cli(); EngDrvOut(0xC0F04404u, 0u); EngDrvOut(0xC0F04434u, 0u); EngDrvOut(0xC0F04400u, 4u); MEM(0x4EE20u) = 0u; sei(o);
+    const uint32_t t0 = (uint32_t)get_us_clock(); uint32_t d = 0;
+    while ((MEM(0xC0F04400u) & 1u) && (d = (uint32_t)get_us_clock() - t0) < 200u) { }
+    lvfix_k4[9] = (uint32_t)get_us_clock() - t0; lvfix_k4[7] = p91_st();
+    if (MEM(0xC0F04400u) & 1u) lvfix_k4[2]++; else lvfix_k4[1]++;
 }
 /* FX41b (M1 agent 07.10.): pasivni snimek bloku registru ch 0x13/0x14 (C0F26300..7C, C0F26400..7C) + 0x2D328/2C + C0F26808 —
  * [0] zdravy STOP (~20 s), [1] prvni visici STOP (pred previnutim) ⇒ hledat citac zbytku (ocasy L1–L4) a konecne p13 zdrave. */
@@ -3768,9 +3767,12 @@ static void sw_stop_wait(uint32_t *b)
                 lvfix_s40[10] = MEM(0xC0F04400u); lvfix_s40[11] = (uint32_t)shamem_read(0xC0F04404u); lvfix_s40[12] = (uint32_t)shamem_read(0xC0F04408u);
                 lvfix_s40[13] = MEM(0xC0F04408u); lvfix_s40[14] = (uint32_t)shamem_read(0xC0F04410u);
             }
-            if (c4run >= 40u && lvfix_p91u && !ps.on && !RECORDING && !fx_pwr_ev) p91_recover();   /* P91 U (pokus, paka lvtest) */
+            if (c4run >= K4_N && lv_dispsize == 1 && !ps.on && !RECORDING && !fx_pwr_ev) { k4_stop(0); if (!(MEM(0xC0F04400u) & 1u)) c4run = 0; }   /* K4 (a) */
             }
-        } else c4run = 0;
+        } else { if (!lvfix_on && c4run && c4run < K4_N) lvfix_k4h[c4run < 4u ? 0 : c4run < 8u ? 1 : c4run < 12u ? 2 : 3]++; c4run = 0; }   /* K4: prirozene konce rad */
+        {   static uint32_t w34 = 0;   /* K4 (b): zaklineni = stin +0x34 != 0 pri bezicim ch4 ve 3 STOPech po sobe (kdekoli mimo REC / prehravac) */
+            if ((MEM(0xC0F04400u) & 1u) && shamem_read(0xC0F04434u) && !RECORDING && !ps.on && !fx_pwr_ev) { if (++w34 >= 3u) { k4_stop(1); if (!(MEM(0xC0F04400u) & 1u)) w34 = 0; } } else w34 = 0;
+        }
     }
     if (ser_on) { uint32_t c1 = (uint32_t)shamem_read(0xC0F05024u); ser_conn1_last = c1; if (c1 == 0x0Eu && !e3_route) ser_conn1_bad++; }   /* SER1: conn 1 mimo test */
     if (e2_state == 2u) e2_rollback();                                        /* PLAY2 */
@@ -6895,12 +6897,13 @@ static void mx40_tick(uint32_t now)
 static int c169_text(char *b, int n)   /* KONFIG, LVR a udalosti (jen RAM) */
 {
     return snprintf(b, n, "C169 3x3 16:9 real crop cfg %d mozno %d cil %d vlastnik %d nat %d | seen %d sub %d rb %d miss %d bad %d navrat %d | patch %x/%x/%x on %d | okno %d"
-                    " | init %d (11930 %x 11934 %x 110C0 %x 11590 %x 04010 %x) bounce %d LAD %d vyp %d TR40 %d",
+                    " | init %d (11930 %x 11934 %x 110C0 %x 11590 %x 04010 %x) bounce %d LAD %d vyp %d TR40 %d | K4 N %d zasahu %d (a %d b %d) ok %d fail %d",
                     c169_cfg, (int)lvfix_c169_ok, (&crop_mood_c169 && crop_mood_c169()) ? 1 : 0, (int)c169_own, (int)nat_own,
                     (int)c169_seen, (int)c169_sub, (int)c169_rb, (int)c169_miss, (int)c169_bad, (int)c169_rest,
                     (unsigned)MEM(EEKO_CROP_A), (unsigned)MEM(EEKO_L1_A), (unsigned)MEM(EEKO_L2_A), eeko_crop_on, (c169_own && hfr_hist_ok(C169_OUT)) ? 1 : 0,
                     (int)c169_init, (unsigned)c169_mm[0], (unsigned)c169_mm[1], (unsigned)c169_mm[2], (unsigned)c169_mm[3], (unsigned)c169_mm[4],
-                    (int)c169_bn, (int)c169_ladn, (int)c169_vyp, (int)c169_tr40);
+                    (int)c169_bn, (int)c169_ladn, (int)c169_vyp, (int)c169_tr40,
+                    (int)K4_N, (int)lvfix_k4[0], (int)lvfix_k4[3], (int)lvfix_k4[4], (int)lvfix_k4[1], (int)lvfix_k4[2]);   /* K4 */
 }
 static void c169_log(uint32_t now, const char *what)   /* udalost do BOOTFIX (max 32 za zapnuti, jen pres fio_ok, ne po vypinaci) */
 {
