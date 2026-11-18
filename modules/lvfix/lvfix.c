@@ -2952,15 +2952,20 @@ static inline uint32_t p91_st(void) { return (MEM(0xC0F04400u) & 1u) | (((uint32
  * ⇒ REC se nerozbehne do vypnuti. Zaverecna sekvence zapisoveho ISR Canonu (+4 := 0, +0x34 := 0, +0 := 4, stav ovladace 0 [R B_rom §3]) ch4 zastavi
  * za 1 us a REC pak jede [M FX691 1×]. Spoustec (jen mimo REC, prehravac, vypinac; max 1× za 2 s): (a) x1 mimo FIRE: ch4 bezi pri K4_N x1 STOPech po sobe
  * (zdrave 40p: ch4 pri STOP 30–48 %, rady < 20); (b) kdekoli: stin +0x34 != 0 pri bezicim ch4 ve 3 STOPech po sobe (zaklineni, zdrave se abort ISR dokonci za us).
+ * FX693 (memory SESSION_SAVE_2026_11_18_FX692_VYSLEDEK): (c) x1 mimo FIRE: pri slurpu ML zivy ch4 s 0 B (ukazatel = adresa) v K4_Z slurpech po sobe —
+ * [M FX691 + FX692] 0 B jen v epizodach typu 1 (13/25 FX692, 15–34 na epizodu), ve zdravem LV 0× (~60 000 slurpu) ⇒ zasah ~2 snimky po onsetu misto 20
+ * (FX692: 6 ze 7 „LV opakuje snimky“ = typ 1, pyramida ~K4_N opakovanych snimku). K4_N 20 → 12: prirozene rady ch4 mimo FIRE [M FX692 30 698 rad]
+ * 1–3 30 587, 4–7 111, 8–19 0 (typ 2 = data tecou, prenos nedobehne, 0 B nema).
  * lvfix_k4: [0] zasahu, [1] ok (bit0 0 do 200 us), [2] fail, [3] spoustec a, [4] spoustec b, [5] ms posledniho, [6] pre bit0 | 0x34<<8 | stav<<16, [7] post,
- * [8] pre ukazatel − adresa, [9] us do bit0 0. lvfix_k4h: prirozene konce rad ch4 mimo FIRE delky 1–3 / 4–7 / 8–11 / 12–19 (rezerva K4_N). */
-#define K4_N 20u
-volatile uint32_t lvfix_k4[10] = { 0 }, lvfix_k4h[4] = { 0 };
-static void k4_stop(int why)
+ * [8] pre ukazatel − adresa, [9] us do bit0 0, [10] spoustec c. lvfix_k4h: prirozene konce rad ch4 mimo FIRE delky 1–3 / 4–7 / 8–11 / 12–19 (rezerva K4_N). */
+#define K4_N 12u
+#define K4_Z 2u
+volatile uint32_t lvfix_k4[11] = { 0 }, lvfix_k4h[4] = { 0 };
+static void k4_stop(int why)   /* why: 0 = a, 1 = b, 2 = c */
 {
     const uint32_t now = (uint32_t)get_ms_clock();
     if (lvfix_k4[5] && now - lvfix_k4[5] < 2000u) return;
-    lvfix_k4[0]++; lvfix_k4[why ? 4 : 3]++; lvfix_k4[5] = now;
+    lvfix_k4[0]++; lvfix_k4[why == 2 ? 10 : why ? 4 : 3]++; lvfix_k4[5] = now;
     lvfix_k4[6] = p91_st(); lvfix_k4[8] = MEM(0xC0F04408u) - (uint32_t)shamem_read(0xC0F04408u);
     const int o = cli(); EngDrvOut(0xC0F04404u, 0u); EngDrvOut(0xC0F04434u, 0u); EngDrvOut(0xC0F04400u, 4u); MEM(0x4EE20u) = 0u; sei(o);
     const uint32_t t0 = (uint32_t)get_us_clock(); uint32_t d = 0;
@@ -3157,6 +3162,8 @@ static void slr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
         const uint32_t w1 = ((st & 0xFFu) << 16) | ((s34 & 0xFFu) << 8) | run;
         if (st == 1u || s34) { const uint32_t i = lvfix_p91na++ & 7u; lvfix_p91ra[i][0] = (uint32_t)get_ms_clock(); lvfix_p91ra[i][1] = w1; lvfix_p91ra[i][2] = dt; lvfix_p91ra[i][3] = pd; }
         if (run) { const uint32_t i = lvfix_p91nb++ & 7u; lvfix_p91rb[i][0] = (uint32_t)get_ms_clock(); lvfix_p91rb[i][1] = w1; lvfix_p91rb[i][2] = dt; lvfix_p91rb[i][3] = pd; }
+        {   static uint32_t z0 = 0;   /* K4 (c): zivy ch4 s 0 B v K4_Z slurpech po sobe (pred prezbrojenim ML ⇒ ML pak zbroji zastaveny kanal) */
+            if (run && !pd) { if (++z0 >= K4_Z && lv_dispsize == 1 && !ps.on) { k4_stop(2); if (!(MEM(0xC0F04400u) & 1u)) z0 = 0; } } else z0 = 0; }
     }
     if (ogt_on) ogt_slurp(regs[0]);   /* OGT1 (FX672): slurp ML — cas a stav ch4 PRED prezbrojenim (zivy = predchozi snimek nedopsany) */
     if (r5_keep && RECORDING && !es_ing && (MEM(0xC0F04400u) & 1u)) {   /* FX246: ne pri ES (ch4 = nase rane zbrojeni) */   /* FX236: ch4 jeste pise ⇒ pockat, nez ho ML prearmuje (uloha vsync, max 2 ms) */
@@ -6894,16 +6901,17 @@ static void mx40_tick(uint32_t now)
     if (mix) { lvfix_mx40[0]++; if (!was) lvfix_mx40[1]++; lvfix_mx40[2] = now; lvfix_mx40[3] = b; lvfix_mx40[4] = h3; lvfix_mx40[5] = (uint32_t)shamem_read(0xC0F07150u) & 0xFFFFu; }
     was = mix;
 }
+int lvfix_raw_partial(void);   /* BLK1 (nize) */
 static int c169_text(char *b, int n)   /* KONFIG, LVR a udalosti (jen RAM) */
 {
     return snprintf(b, n, "C169 3x3 16:9 real crop cfg %d mozno %d cil %d vlastnik %d nat %d | seen %d sub %d rb %d miss %d bad %d navrat %d | patch %x/%x/%x on %d | okno %d"
-                    " | init %d (11930 %x 11934 %x 110C0 %x 11590 %x 04010 %x) bounce %d LAD %d vyp %d TR40 %d | K4 N %d zasahu %d (a %d b %d) ok %d fail %d",
+                    " | init %d (11930 %x 11934 %x 110C0 %x 11590 %x 04010 %x) bounce %d LAD %d vyp %d TR40 %d | K4 N %d Z %d zasahu %d (a %d b %d c %d) ok %d fail %d | BLK1 40p %d",
                     c169_cfg, (int)lvfix_c169_ok, (&crop_mood_c169 && crop_mood_c169()) ? 1 : 0, (int)c169_own, (int)nat_own,
                     (int)c169_seen, (int)c169_sub, (int)c169_rb, (int)c169_miss, (int)c169_bad, (int)c169_rest,
                     (unsigned)MEM(EEKO_CROP_A), (unsigned)MEM(EEKO_L1_A), (unsigned)MEM(EEKO_L2_A), eeko_crop_on, (c169_own && hfr_hist_ok(C169_OUT)) ? 1 : 0,
                     (int)c169_init, (unsigned)c169_mm[0], (unsigned)c169_mm[1], (unsigned)c169_mm[2], (unsigned)c169_mm[3], (unsigned)c169_mm[4],
                     (int)c169_bn, (int)c169_ladn, (int)c169_vyp, (int)c169_tr40,
-                    (int)K4_N, (int)lvfix_k4[0], (int)lvfix_k4[3], (int)lvfix_k4[4], (int)lvfix_k4[1], (int)lvfix_k4[2]);   /* K4 */
+                    (int)K4_N, (int)K4_Z, (int)lvfix_k4[0], (int)lvfix_k4[3], (int)lvfix_k4[4], (int)lvfix_k4[10], (int)lvfix_k4[1], (int)lvfix_k4[2], lvfix_raw_partial());   /* K4, BLK1 */
 }
 static void c169_log(uint32_t now, const char *what)   /* udalost do BOOTFIX (max 32 za zapnuti, jen pres fio_ok, ne po vypinaci) */
 {
@@ -9627,8 +9635,14 @@ static volatile uint32_t r0_tprep = 0, r0_wait = 0, r0_was = 0, r0_npre = 0, r0_
 static volatile uint32_t r0_nok = 0, r0_nno = 0, r0_nlog = 0, r0_tcm = 0;
 int lvfix_a1_active(void) { return (x5a1_on || og2_on) ? 1 : 0; }   /* mlv_lite: mereni pomeru v menu ne soubezne s RD a1 (read conn 1 = lossless TTL); OG5 (A4.4): i nahled OG2 */
 /* BLK1 (24.10., TODO prod #11): FIRE 1x3 ceka na dopsani RAW jen za REC (BETA5, sw_stop_wait) ⇒ mimo REC je RAW buffer posunuty o zbytek predchoziho
- * snimku (MASTER_RAW §2, R13) ⇒ OB neplatny pro autodetekci cerne; mlv_lite ji meri pri startu REC jeste pred RECORDING ⇒ do RAWI pevnou cernou. */
-int lvfix_raw_partial(void) { return lvfix_on ? 1 : 0; }
+ * snimku (MASTER_RAW §2, R13) ⇒ OB neplatny pro autodetekci cerne; mlv_lite ji meri pri startu REC jeste pred RECORDING ⇒ do RAWI pevnou cernou.
+ * FX693: + zive 3x3 40p (crop_rec radek B 1512, jako TR40, ale jen 40p) — ch4 pri STOP 30–48 % [M FX692 S40] ⇒ RAW mimo REC neuplny;
+ * cerna RAWI 40p [M FX692] 31/45 klipu 93..8212 (14 b), FX688 9/24 6665–9128; ostatni rezimy 2047. 45–59.94 (B < 1512) nemereno ⇒ beze zmeny. */
+int lvfix_raw_partial(void)
+{
+    const uint32_t hb = &crop_mood_hfr ? ((uint32_t)crop_mood_hfr(2) & 0xFFFFu) : 0u;   /* B bezici radky presetu 3x3 (0 = neaktivni) */
+    return (lvfix_on || hb == 1512u) ? 1 : 0;
+}
 /* FX299 GD1: bezi nas HW nahled? (mlv_lite: Framing ne, kill GD za REC, ne Frozen LV). Bity duvodu: 1 FIRE 1x3, 2 sada 1x1 lvfix, 4 a1, 8 prehravac, 16 Crop mood (i 3x3 / 3.5K Centre).
  * 0 = Crop mood OFF bez FIRE ⇒ ML chovani. Vola se i z LiveViewHiPrio (display_filter_enabled) ⇒ jen cteni promennych. */
 int lvfix_native_preview(void)

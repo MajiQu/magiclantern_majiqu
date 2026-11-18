@@ -951,7 +951,7 @@ extern volatile int __attribute__((weak)) mlvl_g40;   /* G40: paka mlv_lite (vyc
 extern volatile uint32_t __attribute__((weak)) mlvl_g40t[4];
 extern volatile uint32_t __attribute__((weak)) lvfix_p91[12];   /* P91: pasivni stav ch4 pri slurpu (lvfix.c) */
 extern volatile uint32_t __attribute__((weak)) lvfix_p91sa[8][4], lvfix_p91sb[8][4], lvfix_p91snap[4];
-extern volatile uint32_t __attribute__((weak)) lvfix_k4[10], lvfix_k4h[4];   /* K4: strazce ch4 (lvfix.c) */
+extern volatile uint32_t __attribute__((weak)) lvfix_k4[11], lvfix_k4h[4];   /* K4: strazce ch4 (lvfix.c) */
 extern volatile uint32_t __attribute__((weak)) mlvl_srm[37];   /* mlv_lite realokace: [0] pocet, kruh 6 × {ms | why << 28, ...} */
 static int t40_arm = -1, t40_n[2], t40_bad[2], t40_lag[2], t40_hv[2], t40_c4[2], t40_prev_bad = 0;   /* TR40 ABAB: rameno = posledni A_LEVER paky 3; B40: A_ARM */
 static const char *t40_lbl = "?";   /* B40: co ramena rozlisuje (souhrn) */
@@ -1365,8 +1365,8 @@ static void step_finish(int end_bad)
                        (int)((mlvl_srm[o] & 0x0FFFFFFFu) - t1), (int)mlvl_srm[0]); }
             e1 = e; }
         if (&lvfix_k4[0]) {   /* K4: zasahy strazce ch4 v kroku */
-            static uint32_t k0[5], h0[4]; uint32_t dk[5], dh[4]; for (int j = 0; j < 5; j++) { dk[j] = lvfix_k4[j] - k0[j]; k0[j] = lvfix_k4[j]; } for (int j = 0; j < 4; j++) { dh[j] = lvfix_k4h[j] - h0[j]; h0[j] = lvfix_k4h[j]; }
-            t0_log("   K4 (strazce ch4): zasahu %d (a %d, b %d), ok %d, fail %d | rady ch4 mimo FIRE 1-3 %d, 4-7 %d, 8-11 %d, 12-19 %d\n", (int)dk[0], (int)dk[3], (int)dk[4], (int)dk[1], (int)dk[2], (int)dh[0], (int)dh[1], (int)dh[2], (int)dh[3]);
+            static uint32_t k0[5], h0[4], c0; uint32_t dk[5], dh[4], dc = lvfix_k4[10] - c0; c0 = lvfix_k4[10]; for (int j = 0; j < 5; j++) { dk[j] = lvfix_k4[j] - k0[j]; k0[j] = lvfix_k4[j]; } for (int j = 0; j < 4; j++) { dh[j] = lvfix_k4h[j] - h0[j]; h0[j] = lvfix_k4h[j]; }
+            t0_log("   K4 (strazce ch4): zasahu %d (a %d, b %d, c %d), ok %d, fail %d | rady ch4 mimo FIRE 1-3 %d, 4-7 %d, 8-11 %d, 12-19 %d\n", (int)dk[0], (int)dk[3], (int)dk[4], (int)dc, (int)dk[1], (int)dk[2], (int)dh[0], (int)dh[1], (int)dh[2], (int)dh[3]);
             if (dk[0]) t0_log("   K4 ZASAH: t %d | pre bit0 %d 0x34 %x stav %x ptr-adr %d | post bit0 %d 0x34 %x stav %x | bit0 0 za %d us\n", (int)lvfix_k4[5], (int)(lvfix_k4[6] & 1u),
                               (unsigned)((lvfix_k4[6] >> 8) & 0xFFu), (unsigned)(lvfix_k4[6] >> 16), (int)lvfix_k4[8], (int)(lvfix_k4[7] & 1u), (unsigned)((lvfix_k4[7] >> 8) & 0xFFu), (unsigned)(lvfix_k4[7] >> 16), (int)lvfix_k4[9]); }
     }
@@ -1421,9 +1421,9 @@ static void t0_final(uint32_t now)
     const int pend = lad_pending();
     tlog_fin = 1;   /* T2v21: verdikt smi do rezervy TLOG_FIN */
     if (sc == 2 && t2_run == T2P_HZ2) t0_log("=== HZ2 VERDIKT: prepnuti hodnoceno %d, ZAMRZU %d, prepnuti vynechano (cekalo na REC) %d, kroku zkraceno po hz2_max %d: %d | OK prepnuti s neodpovidajicim CC: %d ===\n", hz2_n, hz2_frz, hz2_skip, (int)hz2_max, hz2_cut, hz2_ccmis);
-    if (t40_arm >= 0) t0_log("=== 40p ABAB %s: rameno 0: kroku %d, CHYBA %d, LV opakuje / prehravac nespustil %d, TEZKY %d, ch4 zasek %d | rameno 1: kroku %d, CHYBA %d, LV opakuje / nespustil %d, TEZKY %d, ch4 zasek %d | crop_rec drzel sadu %d seznamu | MX40 epizod %d | K4 zasahu %d ok %d fail %d ===\n",
+    if (t40_arm >= 0) t0_log("=== 40p ABAB %s: rameno 0: kroku %d, CHYBA %d, LV opakuje / prehravac nespustil %d, TEZKY %d, ch4 zasek %d | rameno 1: kroku %d, CHYBA %d, LV opakuje / nespustil %d, TEZKY %d, ch4 zasek %d | crop_rec drzel sadu %d seznamu | MX40 epizod %d | K4 zasahu %d (c %d) ok %d fail %d ===\n",
         t40_lbl, t40_n[0], t40_bad[0], t40_lag[0], t40_hv[0], t40_c4[0], t40_n[1], t40_bad[1], t40_lag[1], t40_hv[1], t40_c4[1], &crop_tr40_sub ? (int)crop_tr40_sub : -1, &lvfix_mx40[0] ? (int)lvfix_mx40[1] : -1,
-        &lvfix_k4[0] ? (int)lvfix_k4[0] : -1, &lvfix_k4[0] ? (int)lvfix_k4[1] : -1, &lvfix_k4[0] ? (int)lvfix_k4[2] : -1);   /* TR40, B40, K4 */
+        &lvfix_k4[0] ? (int)lvfix_k4[0] : -1, &lvfix_k4[0] ? (int)lvfix_k4[10] : -1, &lvfix_k4[0] ? (int)lvfix_k4[1] : -1, &lvfix_k4[0] ? (int)lvfix_k4[2] : -1);   /* TR40, B40, K4 */
     t0_log("=== %s VYSLEDEK: OK %d, CHYBA %d, VYNECHANO %d (z %d kroku), s varovanim %d ⇒ %s%s ===\n", SC[sc].tag, n_ok, n_fail, n_skip, t0_rounds * SC[sc].n, n_warn,
            n_fail ? (sc == 2 && !t2_run ? "NESTABILNI" : "CHYBY") : "VSE OK", sc == 2 && t2_run ? " (cast T2, ne STABLE brana)" : "");   /* XT1: t2_run (= t2_part mimo All; v 1. fazi All = T2P_EXT) */
     const char *v = "-", *vo = "";
