@@ -2813,11 +2813,6 @@ static void FAST crop_diso_tb_native(uint32_t *regs)
     for (uint32_t *b = (uint32_t *)regs[0]; *b != 0xFFFFFFFF; b += 2)
         if (*b == 0xC0F06014 && b[1] == exp) { b[1] = exp | 3u; crop_diso_tbnat++; crop_diso_tbv = (int)b[1]; }
 }
-/* TR40 (18.11.2026, memory research_2026_11_18_40p): vyber jineho presetu (prehravac PX6, Crop mood OFF / 23.976) meni crop_preset_index HNED, restart LV prijde
- * az pozdeji (50–400 ms) ⇒ is_supported_mode() = 0 (CROP_PRESET_MENU OFF) ⇒ engio hak v ZIVEM 40p prestane prepisovat per-snimkove klice, casovace zustanou
- * z initu 40p = nekoherentni sada [K crop_rec.c:226, 2858; M beh A BOOTFIX t 390597 → 390875]. Aplikovany crop_preset meni jen PROP_LV_ACTION / DISPSIZE
- * (zamer upstreamu). crop_tr40 1 ⇒ preset 14 drzi svou sadu do restartu. Paka (lvtest 40p stres ABAB), vychozi 0; crop_tr40_sub = seznamu prepsanych diky TR40. */
-volatile int crop_tr40 = 0; volatile uint32_t crop_tr40_sub = 0;
 extern int __attribute__((weak)) lvplay_iso_push(void);   /* FX354: lvplay — ISO push 12/10/9/8b klipu pri prehravani (0 = nic) */
 volatile int crop_push_seen = 0, crop_push_sub = 0;   /* FX354: C0F42744 v engio seznamu za prehravani / nahrazeno (cte lvplay do P0x) */
 static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
@@ -2860,9 +2855,7 @@ static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
         }
     }
     
-    const int tr40 = crop_tr40 && crop_preset == CROP_PRESET_mv1080_mv720p && lv && is_movie_mode() && CROP_PRESET_MENU != CROP_PRESET_mv1080_mv720p;   /* TR40: vybrano jinak, LV jeste bezi preset 14 */
-    if (tr40 && engio_vidmode_ok) crop_tr40_sub++;
-    if ((!tr40 && !is_supported_mode()) || !engio_vidmode_ok)
+    if (!is_supported_mode() || !engio_vidmode_ok)
     {
         if (has6804) h1_put(0);   /* FX319 H1: jiny rezim (x1 …) ⇒ HEAD1 zpet na 0 */
         /* don't patch other video modes */
