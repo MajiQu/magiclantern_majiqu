@@ -822,7 +822,7 @@ static uint32_t snap_va[3], snap_da[3], ms_dlast = 0, ms_dchg = 0;
 extern int hdmi_code;
 static uint32_t disp_addr(void) { const uint32_t p = MEM(0x24758u + (hdmi_code >= 5 ? 4u : 0u)); return p ? MEM(p + 4u) : 0u; }
 static int seg_px = 0;   /* P5X0: sada 1x1 ocekavana pri rozjezdu proudu (A_PLAYNEW c; 0 = bez kontroly) */
-static int seg_n = 0, seg_pfile[3], seg_bad[3], seg_want = -1; static char seg_line[3][260]; static struct lvplay_tclip seg_clip[3];
+static int seg_n = 0, seg_pfile[3], seg_bad[3], seg_want = -1; static char seg_line[3][320]; static struct lvplay_tclip seg_clip[3];
 static const char *const SEG[3] = { "A", "B", "C" };
 /* T1c: kontrola klipu ze souboru (bez prehravani): retez bloku MLV, u VIDF velikost dat = blockSize − 32 − frameSpace */
 static uint64_t chk_off = 0, chk_rdbase = 0;   /* FX643: 64 b — uint32 pretekl na 4 GiB (FX642: 4 klipy 60 s „vadny blok“ presne na 2^32) */
@@ -1181,7 +1181,7 @@ static void seg_eval(int k, int fail_start)
     int bad = fail_start ? F_START : 0;
     const int p11 = lv_dispsize > 1;   /* T2v10: prehravac 1x1 (PLAY1 v a1, x5) — vzorkovac PB2 je jen 1x3/nativ (FX331 [M] P03 „PB2 0 vz.“, dekod 43 / 0 chyb) ⇒ PB2 kriteria N/A */
     if (!fail_start) {
-        if (dn < 30u) bad |= F_FEWDEC;
+        if (dn < (c->W >= 5000u ? 4u : 30u)) bad |= F_FEWDEC;   /* P58: 5.8K = cesta KOMPAKT bez svu (dekod 227 + kopie 438 ms [M FX686 P04–P06]) ⇒ ~1,4 sn/s, za 6 s 5–6 dekodu */
         if (db) bad |= F_DECERR;
         if (!pn && !p11) bad |= F_NOSAMP;
         if (rz) bad |= F_RAW0;
