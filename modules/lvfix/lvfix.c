@@ -2929,6 +2929,9 @@ static volatile uint32_t pyr_rep_s = 0, pyr_bad_s = 0;   /* FX64: pyr_bad_s = se
 static volatile uint32_t fx38_r13 = 0, fx38_r14 = 0, fx38_m18 = 0;
 /* FX38b: + Canonovy priznaky dokonceni zapisu pyramidy MEM(0x2D328)/(0x2D32C) (CBR FF344BA8/FF344B80; START FF34554C je nuluje a pri 0 hlasi SHREK1/2[W]) — cteno v STOP pred STARTem */
 static volatile uint32_t fx38_c13 = 0, fx38_c14 = 0;
+/* S40 (18.11., memory research_2026_11_18_40p B_rom §5): pasivne v kazdem x1 STOP (i za REC) — [0] STOPu, [1] RAW ch4 jeste bezi (STOP pred koncem RAW),
+ * [2] Shrek 0x13 nedopsal (MEM 0x2D328 = 0), [3] 0x14 (0x2D32C = 0). Jen RAM + stav EDMAC ch4; export pro lvtest (rozdil za krok). */
+volatile uint32_t lvfix_s40[4] = { 0 };
 /* FX41b (M1 agent 07.10.): pasivni snimek bloku registru ch 0x13/0x14 (C0F26300..7C, C0F26400..7C) + 0x2D328/2C + C0F26808 —
  * [0] zdravy STOP (~20 s), [1] prvni visici STOP (pred previnutim) ⇒ hledat citac zbytku (ocasy L1–L4) a konecne p13 zdrave. */
 /* FX42 (07.10., FX41: po zviseni 262× rearm, p13 STEJNY ⇒ Shrek neprodukuje vubec): kruh 48 snimku pri STOP + rearm max 3× za epizodu. */
@@ -3701,6 +3704,7 @@ static void sw_stop_wait(uint32_t *b)
         if (a == l13) fx37_s13++;
         if (c == l14) fx37_s14++;
         l13 = a; l14 = c; }
+    lvfix_s40[0]++; if (MEM(0xC0F04400u) & 1u) lvfix_s40[1]++; if (!MEM(0x2D328u)) lvfix_s40[2]++; if (!MEM(0x2D32Cu)) lvfix_s40[3]++;   /* S40 */
     if (ser_on) { uint32_t c1 = (uint32_t)shamem_read(0xC0F05024u); ser_conn1_last = c1; if (c1 == 0x0Eu && !e3_route) ser_conn1_bad++; }   /* SER1: conn 1 mimo test */
     if (e2_state == 2u) e2_rollback();                                        /* PLAY2 */
     else if (e2_state == 3u && e2_rows_i < 4u) e2_rows_after[e2_rows_i++] = dv_lastrows;
@@ -6807,15 +6811,29 @@ static uint32_t nat_out(void)   /* vyska LCD vystupu nativni sady se zmensenym o
     if (nat_own == NAT_HFR && lvfix_te2h && hfr_live(run) && (run >> 16) == lvfix_te2h) return (lvfix_te2h >> 1) * 3u / 4u;   /* [E] 1018 ⇒ 381 … 698 ⇒ 261 */
     return 0u;
 }
+extern volatile int __attribute__((weak)) crop_tr40;   /* TR40 (crop_rec, paka lvtest): v zivem rychlem 40p nepripravovat orez C169 (40p + orez = zasek ch5 [M FX476]) */
+static volatile uint32_t c169_tr40 = 0;   /* TR40: ticky ctl_task, kdy C169 cekal na restart z 40p */
+/* MX40 (18.11.): pasivne 20×/s — nekoherentni sada 40p ve stinu (B 40p 0x5E7 s HEAD3 jinym nez 0x51D nebo naopak) = prechod 40p ↔ nativ pred restartem LV
+ * (hypoteza H-INC, memory research_2026_11_18_40p A_kod). Export lvtest: [0] tiku, [1] epizod, [2] t posl., [3] B, [4] HEAD3, [5] HEAD4. */
+volatile uint32_t lvfix_mx40[6] = { 0 };
+static void mx40_tick(uint32_t now)
+{
+    static int was = 0;
+    if (!lv || LV_PAUSED || lv_dispsize != 1 || RECORDING) { was = 0; return; }
+    const uint32_t b = (uint32_t)shamem_read(0xC0F06014u) & 0xFFFFu, h3 = (uint32_t)shamem_read(0xC0F0713Cu) & 0xFFFFu;
+    const int mix = (b == 0x5E7u) != (h3 == 0x51Du);
+    if (mix) { lvfix_mx40[0]++; if (!was) lvfix_mx40[1]++; lvfix_mx40[2] = now; lvfix_mx40[3] = b; lvfix_mx40[4] = h3; lvfix_mx40[5] = (uint32_t)shamem_read(0xC0F07150u) & 0xFFFFu; }
+    was = mix;
+}
 static int c169_text(char *b, int n)   /* KONFIG, LVR a udalosti (jen RAM) */
 {
     return snprintf(b, n, "C169 3x3 16:9 real crop cfg %d mozno %d cil %d vlastnik %d nat %d | seen %d sub %d rb %d miss %d bad %d navrat %d | patch %x/%x/%x on %d | okno %d"
-                    " | init %d (11930 %x 11934 %x 110C0 %x 11590 %x 04010 %x) bounce %d LAD %d vyp %d",
+                    " | init %d (11930 %x 11934 %x 110C0 %x 11590 %x 04010 %x) bounce %d LAD %d vyp %d TR40 %d",
                     c169_cfg, (int)lvfix_c169_ok, (&crop_mood_c169 && crop_mood_c169()) ? 1 : 0, (int)c169_own, (int)nat_own,
                     (int)c169_seen, (int)c169_sub, (int)c169_rb, (int)c169_miss, (int)c169_bad, (int)c169_rest,
                     (unsigned)MEM(EEKO_CROP_A), (unsigned)MEM(EEKO_L1_A), (unsigned)MEM(EEKO_L2_A), eeko_crop_on, (c169_own && hfr_hist_ok(C169_OUT)) ? 1 : 0,
                     (int)c169_init, (unsigned)c169_mm[0], (unsigned)c169_mm[1], (unsigned)c169_mm[2], (unsigned)c169_mm[3], (unsigned)c169_mm[4],
-                    (int)c169_bn, (int)c169_ladn, (int)c169_vyp);
+                    (int)c169_bn, (int)c169_ladn, (int)c169_vyp, (int)c169_tr40);
 }
 static void c169_log(uint32_t now, const char *what)   /* udalost do BOOTFIX (max 32 za zapnuti, jen pres fio_ok, ne po vypinaci) */
 {
@@ -7025,7 +7043,10 @@ static void c169_tick(uint32_t now)   /* ctl_task 20×/s (po hfr_tick, pred ctl_
 {
     const int tgt = (&crop_mood_c169 && crop_mood_c169()) ? 1 : 0;
     if (!tgt) { c169_dis = 0; c169h_dis = 0; }   /* zmena rezimu ⇒ po vypnuti zebrikem (c169_lreq 2) zase zkusit; C169-H: totez po chybe */
-    const int ok_lcd = c169_cfg && eekocrop_cfg && lvfix_cfg && !lvfix_ext && !lvfix_blocked && !fx8_off && !c169_dis;
+    const uint32_t hb = &crop_mood_hfr ? ((uint32_t)crop_mood_hfr(2) & 0xFFFFu) : 0u;   /* TR40: B bezici radky presetu 14 (0 = neaktivni) */
+    const int run40 = &crop_tr40 && crop_tr40 && hb && hb < 2000u;   /* TR40: v LV bezi 40p (B 1512; 25p B 2000 ne) ⇒ orez az po restartu */
+    const int ok_lcd = c169_cfg && eekocrop_cfg && lvfix_cfg && !lvfix_ext && !lvfix_blocked && !fx8_off && !c169_dis && !run40;
+    if (tgt && run40 && !c169_own) c169_tr40++;
     const uint32_t ok_h = c169h_can();   /* C169-H: na HDMI 1080 misto LCD vetve (ta vyzaduje !lvfix_ext) */
     lvfix_c169_ok = (ok_lcd || ok_h) ? 1u : 0u;
     if (RECORDING) { c169_lreq = 0; return; }   /* sada klipu se za REC nemeni; zasek za REC = jen log FX8, reinit za REC nejde (lvg_bounce) */
@@ -7103,6 +7124,7 @@ static void ctl_task(void *unused)
         lvfix_native_tick(now);   /* PL52 */
         hfr_tick();   /* HFR60: te2 LCD + okno histogramu pro cil 3x3 45–59.94 (po navratu FIRE te2, pred FIRE pripravou) */
         c169_tick(now);   /* C169: 3x3 16:9 skutecny orez (po HFR, pred FIRE pripravou) */
+        mx40_tick(now);   /* MX40: pasivne */
         if (lv && !fx_pwr_ev) ctl_apply(now, since);   /* B1459: i mimo 1x3 (tabulka + armovani); FX90: po vypinaci nic nearmovat */
         tl_sample(now);
         cpu_sample(now);   /* B1486 */
