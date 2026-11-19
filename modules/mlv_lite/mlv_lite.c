@@ -554,6 +554,17 @@ volatile uint32_t mlvl_bst[25] = { 0 };
  * Canonovou cestou (COM_ACT 0xC do fronty LVFACE) — jen read-only citace pro lvdbg: [0] post OK, [1] post chyba (fronta plna ⇒ lvface za REC bezi
  * nativne jako s More hacks 0), [2] bez platneho objektu LVFACE (nic se nevola). Nuluje jen zapnuti. */
 volatile uint32_t mlvl_lvf[3] = { 0 };
+/* AWS1 (FX704, 19.11.2026; memory project_rec_cpu_uvolneni_TK2_2026_11_19.md, research_2026_11_16_nativni_ulohy/A §4, §7): paka suspendu AEWB pri startu REC
+ * (More hacks 2, 5D3 1.2.3). 0 = dnes (upstream): primy aewbSuspend FF23FF10 s ctx MEM(0x25F94) = objekt lvface ⇒ AF_CTRL_Stop / AEWB_CTRL_Suspend „Invalid Handle“,
+ *     ucinna jen odregistrace tiku AEWB (globalni handle); stav „ctx“ 2/10 by misto toho zapsal 0 do lvface +0x28 a tik nechal [R FF23FF10].
+ * 1 = Canonova cesta jako member cb AEWB FF0FFBF0: TryPostEvent 0x17D54(MEM(A+4), A, 14, 0, 0xC), A = MEM(0x24354) ⇒ aewbLvComAct 0xC (WriteMovieGeroData = pole
+ *     v RAM, ResetFaceAEL = priznaky AEL) → IN 5 → aewbSuspend se spravnym ctx → st9 [R FF240B94]; poradi jako Canonuv multicast (AEWB clen 3 PRED LVFACE clen 4).
+ *     Jen pri Gmt st6 a AEWB st4/5 (normalni beh), jinak a pri chybe postu cesta 0 (citac). Navrat restartem LV po REC (st9 + IN 5 opakovani, pak stop) [R A §0.5].
+ * Nastavuje jen lvtest (A_LEVER 3, ABAB po REC); vychozi 0; plati od dalsiho REC. */
+volatile int mlvl_aws = 0;
+/* AWS1 read-only: [0] post OK, [1] post chyba ⇒ cesta 0, [2] straz (Gmt != st6 / AEWB mimo st4/5 / objekt) ⇒ cesta 0, [3] stav AEWB pred (posledni REC),
+ * [4] stav AEWB hned po postu (posledni), [5] po postu st9 (kumul.), [6] stav Gmt pred (posledni). Nuluje jen zapnuti. */
+volatile uint32_t mlvl_aws_c[7] = { 0 };
 #define BUF1_WMAX (0xFFFE * 512)   /* CFDMA max. FFFF sektoru najednou (puvodne deleni skupin v add_mem_suite) */
 static int buf1_act = 0;           /* rozvrzeni prave stavenych slotu (add_mem_suite) */
 static int configured_buf1 = -1;   /* rozvrzeni aktualnich slotu (zmena vystupu s / bez komprese pri stejnych velikostech ⇒ sloty znovu) */
@@ -2693,6 +2704,26 @@ static uint32_t lvface_end_canon(void)
     return MEM(0x25F94u);
 }
 
+static int sm_state(uint32_t x)   /* AWS1: stav automatu Canonu objektu X (jako lvdbg TK2 SMS1 tk2_sost(x, 1)): so = MEM(X+0xC) tridy MEM(0x22F08), stav so+0x1C; -1 neplatny */
+{
+    if (x < 0x1000u || x >= 0x20000000u || (x & 3u)) return -1;
+    const uint32_t so = MEM(x + 0xCu);
+    if (so < 0x1000u || so >= 0x20000000u || (so & 3u) || MEM(so) != MEM(0x22F08u)) return -1;
+    return (int)MEM(so + 0x1Cu);
+}
+static int aewb_suspend_canon(void)   /* AWS1 paka 1: 1 = AEWB suspendovan Canonovou cestou, 0 = volajici pouzije cestu 0 (primy aewbSuspend) */
+{
+    const uint32_t a = MEM(0x24354u);
+    const int sg = sm_state(MEM(0x26280u)), sa = sm_state(a);
+    mlvl_aws_c[3] = (uint32_t)sa; mlvl_aws_c[6] = (uint32_t)sg;
+    if (sg != 6 || (sa != 4 && sa != 5) || MEM(a + 4u) == 0u) { mlvl_aws_c[2]++; return 0; }
+    int (*TryPostEvent)(uint32_t, uint32_t, int, int, int) = (void *)0x17D54;   /* jako member cb AEWB FF0FFBF0, jen bez jeho assertu */
+    if (TryPostEvent(MEM(a + 4u), a, 14, 0, 0xC) & 1) { mlvl_aws_c[1]++; return 0; }
+    mlvl_aws_c[0]++;
+    const int s2 = sm_state(a); mlvl_aws_c[4] = (uint32_t)s2; if (s2 == 9) mlvl_aws_c[5]++;   /* uloha AeWb (0x13) nad raw_rec_task (0x19) ⇒ obvykle zpracovano hned */
+    return 1;
+}
+
 static REQUIRES(LiveViewTask) FAST
 void hack_liveview_more()
 {
@@ -2718,11 +2749,12 @@ void hack_liveview_more()
         WillSuspendAeWbTask = 1; // we are going to suspend AeWb task (check code around shutter_blanking_idle in crop_rec.c)
         msleep(20);
 
+        const int aws = (cam_5d3_123 && more_hacks == 2 && (mlvl_aws & 1)) ? aewb_suspend_canon() : 0;   /* AWS1: paka 1 ⇒ AEWB Canonovou cestou PRED lvface (poradi Canonu) */
         const uint32_t ctx = cam_5d3_123 ? lvface_end_canon() : lvfaceEnd();   /* MHC2 (FX703): 5D3 1.2.3 Canonovou cestou, ostatni jako upstream */
 
-        if (more_hacks == 2)
+        if (more_hacks == 2 && !aws)
         {
-            aewbSuspend(ctx);
+            aewbSuspend(ctx);   /* paka 0 / straz / chyba postu: jako upstream (ctx = objekt lvface, viz AWS1 u mlvl_aws) */
         }
     }
     
