@@ -2932,7 +2932,7 @@ static struct menu_entry lvtest_menu[] = {
         { .name = "T2 to step", .priv = &t2_to, .select = t2_to_sel, .update = t2_to_upd,
           .help = "Ends with the last whole block up to this step (see ->).",
           .help2 = "Log: ML/LOGS/T2RNG.TXT for All, T2Pnn.TXT for parts. Resets at power on." },
-        { .name = "Rounds", .priv = &t0_rounds, .min = 1, .max = 3, .help = "How many times the whole sequence runs. Resets to 1 at power on." },
+        { .name = "Rounds", .priv = &t0_rounds, .min = 1, .max = 9, .help = "How many times the whole sequence runs. Resets to 1 at power on." },
         MENU_EOL } },
 };
 

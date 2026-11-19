@@ -10820,6 +10820,7 @@ static void dg_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
 {
     dg_calls++;
     if (fx_pwr_ev) return;   /* FX279: po vypinaci nic */
+    DIAG_EV(LVFIX_EV_DGSNAP, 0);   /* RC70 (FX701): snimek ch6 + kanaly developu PRED nasim abortem = kit (jen cteni; bez kitu nic) */
     dg_last_lv = lv ? 1u : 0u;
     uint32_t lo = 0, hi = 0, na = 0, flo = 0, fhi = 0;
     for (uint32_t ch = 0; ch < 0x30u; ch++) {

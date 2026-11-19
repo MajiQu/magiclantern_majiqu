@@ -1285,6 +1285,9 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX186 pyramida 1639 FIRE %d (A %x B %x)", (int)o4_pyr, (unsigned)pya_A[0], (unsigned)pya_B[0]);
     if (r > n - 1) r = n - 1;
+    r += snprintf(b + r, n - r, " | RC70 (FX701) snimek ch6 + kanaly developu pri kazdem Add + kruh ch6 64 x 100 ms (jen cteni, kit)");
+    if (r > n - 1) r = n - 1;
+    if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX187 RAW2 %d (mlv_lite export %d, fs0 %x)", (int)raw2_on, &mlvl_fs0 ? 1 : 0, &mlvl_fs0 ? (unsigned)mlvl_fs0 : 0u);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX188 kopie O4 casna (B) | FX190 zaznam vadnych snimku");
@@ -1862,8 +1865,85 @@ static void dbg_osd_step(uint32_t now)
     if (DBG(DBG_OSD) >= 2) bmp_printf(f, 8, 62, "6804 %x rows %d | pr %d n %d | ch4 busy %d/%d ab %d fail %d   ", (unsigned)e->r6804, (int)dv_lastrows, (int)pr_state, (int)pr_n, (int)slw_busy, (int)slr_n, (int)slw_ab, (int)slw_to);
     lat_smax = 0;
 }
+/* RC70 (FX701, 19.11.2026; memory research_2026_11_19_err70_hc/SYNTEZA.md + B_rom.md §3): ERR70 617 = ch6 bezi pri Add (pauza LV po REC) bez
+ * predchoziho assertu ⇒ kdo ch6 drzi: EEKO develop (FaceYuv) nebo ARM FencingMan (ConnectWriteEDmac(6, 0x12), CBR 0xFF0FD938)?
+ * (1) snimek pri KAZDEM Add: dgs_snap z dg_hook lvfix (uloha RscMgr) — JEN cteni MMIO EDMAC / RAM do static, zadny zapis, FIO ani cekani;
+ *     +0x30 a C0F04F10/F14 schvalne NEcteme (semantika neoverena — cteni nesmi sezrat preruseni kanalu).
+ * (2) kruh 64 vzorku ch6 v kit_tick (rl_task 10×/s, po vypinaci se nevola); zmrazi se pri 1. Add (baseline) a pri Add s bezicim ch6, max RC_RDUMPS vypisu.
+ * Zapis az v dg1_log (rl_task, brana fio_ok). */
+static const uint32_t dgs_adr[] = {
+    0xC0F04600u, 0xC0F04604u, 0xC0F04608u, 0xC0F04634u,   /* ch6: ctrl (bit0 bezi), flags, ukazatel, abort (3 = abort zapsan, ISR ho nevycistil) */
+    0xC0F26500u, 0xC0F26508u, 0xC0F26534u,                /* ch 0x15 (YUV vystup jobu) */
+    0xC0F04900u, 0xC0F04908u, 0xC0F04934u,                /* ch 0x09 */
+    0xC0F04A00u, 0xC0F04A08u, 0xC0F04A34u,                /* ch 0x0A */
+    0xC0F26A00u, 0xC0F26A08u, 0xC0F26A34u,                /* ch 0x1A (cteni jobu) */
+    0xC0F26B00u, 0xC0F26B08u, 0xC0F26B34u,                /* ch 0x1B (cteni jobu) */
+    0xC0F26300u, 0xC0F26308u, 0xC0F26334u,                /* ch 0x13 (e6_rewind) */
+    0xC0F26400u, 0xC0F26408u, 0xC0F26434u,                /* ch 0x14 (e6_rewind) */
+    0xC0F30A00u, 0xC0F30A08u, 0xC0F30A34u,                /* ch 0x2A (RD lvfix, 1x1 a1) */
+    0x0004EE60u, 0x0004EE64u, 0x0004EE68u, 0x0004EE6Cu,   /* ARM ovladac ch6 (0x4EDA0 + 6·0x20): stav, stin flags, complete CBR (0x120F0 dummy / 0xFF0FD938 FencingA), abort CBR */
+    0x0004EE70u, 0x0004EE74u, 0x0004EE78u, 0x0004EE7Cu,
+    0x000242FCu, 0x00024318u,                             /* FencingMan stav +0, +0x1C */
+    0x41E80728u, 0x41E803E8u, 0x41E803ECu, 0x41E803A4u,   /* EEKO pres alias (slaba noha, WB D-cache): S, g2+0x58 bity hotovo, g2+0x5C maska, g2+0x14 */
+    0x41E81A9Cu, 0x41E81AA0u, 0x41E81694u,                /* EEKO cfg, cfg, cb tabulka ch6 */
+};
+#define DGS_N ((int)COUNT(dgs_adr))
+#define RC_RN 64
+#define RC_RDUMPS 4
+static volatile uint32_t dgs_v[DGS_N + 2];   /* hodnoty dgs_adr + MMIO C0F05018 + stin ARM shamem_read(C0F05018) (spojeni zapisu ch6; 0x12 = FencingMan) */
+static volatile uint32_t dgs_t = 0, dgs_n = 0, dgs_logged = 0, dgs_c6 = 0, dgs_c6n = 0;   /* cas snimku, pocet, zapsano, ch6 bezi do ExMem1, kolikrat */
+typedef struct { uint32_t t, c, p, cs, cbr, fm, s, m58; } rcr_t;   /* 32 B: cas, C0F04600, C0F04608, stin C0F05018, CBR ch6 0x4EE68, FencingMan 0x242FC, EEKO S, g2+0x58 */
+static rcr_t rcr[RC_RN]; static volatile uint32_t rcr_i = 0, rcr_frz = 0, rcr_frz_add = 0, rcr_dumps = 0;
+static void dgs_snap(void)   /* uloha RscMgr (z dg_hook pred nasim abortem): jen cteni */
+{
+    for (int i = 0; i < DGS_N; i++) dgs_v[i] = MEM(dgs_adr[i]);
+    dgs_v[DGS_N] = MEM(0xC0F05018u); dgs_v[DGS_N + 1] = (uint32_t)shamem_read(0xC0F05018u);
+    const uint32_t p6 = dgs_v[2] & 0x3FFFFFFFu;
+    dgs_c6 = ((dgs_v[0] & 1u) && p6 >= 0x0AE00000u && p6 < 0x15000000u) ? 1u : 0u; if (dgs_c6) dgs_c6n++;
+    dgs_t = (uint32_t)get_ms_clock();
+    if (!rcr_frz && rcr_dumps < RC_RDUMPS && (dgs_c6 || dgs_n == 0u)) { rcr_frz = 1; rcr_frz_add = dgs_n + 1u; }   /* baseline 1. Add + kazdy Add s bezicim ch6 */
+    dgs_n++;
+}
+static void rcr_tick(uint32_t now)   /* kit_tick (rl_task 10×/s): vzorek ch6, dokud kruh neni zmrazen */
+{
+    if (rcr_frz || fx_pwr_ev) return;
+    rcr_t *e = &rcr[rcr_i % RC_RN];
+    e->t = now; e->c = MEM(0xC0F04600u); e->p = MEM(0xC0F04608u); e->cs = (uint32_t)shamem_read(0xC0F05018u);
+    e->cbr = MEM(0x0004EE68u); e->fm = MEM(0x000242FCu); e->s = MEM(0x41E80728u); e->m58 = MEM(0x41E803E8u);
+    rcr_i++;
+}
+static void rc70_log(uint32_t now)   /* rl_task: radek snimku za kazde Add + vypis kruhu pri zmrazeni */
+{
+    static char b[720];
+    if (dgs_n == dgs_logged || fx_pwr_ev || !(*lvdbg_lvd->fio_ok)()) return;
+    const uint32_t k = dgs_n; int n = 0;
+    if (dgs_logged == 0u) {   /* legenda (jednou za zapnuti): poradi adres v radcich RC70 */
+        n = snprintf(b, sizeof(b), "RC70 legenda (FX701): snimek pri Add = adresy");
+        for (int i = 0; i < DGS_N && n < (int)sizeof(b) - 12; i++) n += snprintf(b + n, sizeof(b) - n, " %x", (unsigned)dgs_adr[i]);
+        n += snprintf(b + n, sizeof(b) - n, " + MMIO C0F05018 + stin C0F05018 | kruh RC70R: t c6 ptr6 stin5018 cbr6 fm S m58\n");
+        FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, b, (size_t)(n > (int)sizeof(b) - 1 ? (int)sizeof(b) - 1 : n)); FIO_CloseFile(f); }
+    }
+    dgs_logged = k;
+    n = snprintf(b, sizeof(b), "t=%d RC70 Add #%d (t snimku %d): ch6 bezi do ExMem1 %d (celkem %d) |", (int)now, (int)k, (int)dgs_t, (int)dgs_c6, (int)dgs_c6n);
+    for (int i = 0; i < DGS_N + 2 && n < (int)sizeof(b) - 12; i++) n += snprintf(b + n, sizeof(b) - n, " %x", (unsigned)dgs_v[i]);
+    n += snprintf(b + n, sizeof(b) - n, "\n");
+    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, b, (size_t)(n > (int)sizeof(b) - 1 ? (int)sizeof(b) - 1 : n)); FIO_CloseFile(f); }
+    if (!rcr_frz) return;
+    const uint32_t cnt = rcr_i < RC_RN ? rcr_i : RC_RN, i0 = rcr_i - cnt;
+    n = snprintf(b, sizeof(b), "RC70R kruh pro Add #%d (vzorku %d, vypis %d/%d):\n", (int)rcr_frz_add, (int)cnt, (int)(rcr_dumps + 1u), (int)RC_RDUMPS);
+    for (uint32_t j = 0; j < cnt; j++) {
+        const rcr_t *e = &rcr[(i0 + j) % RC_RN];
+        n += snprintf(b + n, sizeof(b) - n, "RC70R %d %x %x %x %x %x %x %x\n", (int)e->t, (unsigned)e->c, (unsigned)e->p, (unsigned)e->cs, (unsigned)e->cbr, (unsigned)e->fm, (unsigned)e->s, (unsigned)e->m58);
+        if (n > (int)sizeof(b) - 110 || j + 1u == cnt) {   /* radek ≤ ~100 B ⇒ zapsat po davkach */
+            FILE *g = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (g) { FIO_WriteFile(g, b, (size_t)(n > (int)sizeof(b) - 1 ? (int)sizeof(b) - 1 : n)); FIO_CloseFile(g); }
+            n = 0;
+        }
+    }
+    rcr_dumps++; rcr_i = 0; rcr_frz = 0;   /* kruh znovu od nuly (vzorky po Add patri dalsimu klipu) */
+}
 static void dg1_log(uint32_t now)   /* UK8 C3: FX279 DG1 (driv inline v rl_task) */
 {
+    rc70_log(now);   /* RC70 (FX701) */
         if (dg_calls != dg_logged && !fx_pwr_ev && (*lvdbg_lvd->fio_ok)()) {   /* FX279: radek za kazde Add (DMA straz) */
             static char b[300]; dg_logged = dg_calls;   /* DG1: + cizi nechane kanaly, ukazatel ch6, cizi bezici po cekani, lv v okamziku haku */
             int n = snprintf(b, sizeof(b), "t=%d PL37 DMA straz Add #%d: zastaveno %d nasich kanalu (maska lo %x hi %x) | cizi nechano lo %x hi %x (ch6 %x), po cekani bezi lo %x hi %x | Add s cizim %d | celkem %d, kumul. maska %x %x, cekani max %d us | lv v haku %d\n",
@@ -1883,6 +1963,7 @@ static void dbgk_ev(int ev, uint32_t now)
     case LVFIX_EV_E7V:     e7_vsave(e7_t0); break;
     case LVFIX_EV_E2W:     e2_write(); break;
     case LVFIX_EV_DG1:     dg1_log(now); break;
+    case LVFIX_EV_DGSNAP:  dgs_snap(); break;   /* RC70: uloha RscMgr, jen cteni */
     case LVFIX_EV_HDLOG:   hd_log_step(now); break;
     case LVFIX_EV_P25:     p25_tick(now); break;
     case LVFIX_EV_C13X:    c13x_tick(now); break;
@@ -2073,7 +2154,7 @@ static void kit_ev(int ev, uint32_t now)   /* hooks.ev: C2 udalosti LVR/R0/O4 (l
     else if ((ev & 0xFF) >= LVFIX_EV_BOOTEND) dbgk_ev(ev, now); else lvr_ev(ev, now);
 }
 void tk2_tick(uint32_t now, int (*fio_ok)(void), const volatile uint32_t *pwr);   /* TK2 (lvdbg_tk2.c): ulohy a CPU za LV i za REC */
-static void kit_tick(uint32_t now) { tk2_tick(now, lvdbg_lvd->fio_ok, &fx_pwr_ev); }   /* &fx_pwr_ev = ukazatel lvfix (makro lvfix_dst_kit.h) */   /* rl_task 10×/s (po vypinaci se nevola) */
+static void kit_tick(uint32_t now) { tk2_tick(now, lvdbg_lvd->fio_ok, &fx_pwr_ev); rcr_tick(now); }   /* RC70: kruh ch6 */   /* &fx_pwr_ev = ukazatel lvfix (makro lvfix_dst_kit.h) */   /* rl_task 10×/s (po vypinaci se nevola) */
 int lvdbg_lvfix_attach(const struct lvfix_diag *d, struct lvfix_diag_hooks *h)
 {
     if (!d || !d->dst || d->dst_hash != LVFIX_DST_HASH || d->dst_n != LVFIX_DST_N) return -1;
