@@ -3707,6 +3707,10 @@ static volatile int cm_play_fr = -1;   /* HFR60: lvtest T2 cast „3x3 HFR“ �
 /* P5 (20.10., user „implementace pro vsechny momentalni mody do prehravace“): cm_play_ovr 4 = 1x1 preset klipu cm_play_p11 s Preview Full (jen RAM, config
  * cm_mode/cm_p11/cm_fr/cm_35p ani mlv_lite Resolution se nemeni ⇒ vypnuti fotaku behem prehravani = po startu puvodni rezim). CM_11 = efektivne Crop mood 1x1. */
 static volatile int cm_play_p11 = -1;
+/* PLAY54 (19.11., user: klip 5.4K 2.39 / 2.35 v prehravaci neni az ke stranam, zive LV ano): geometrie prepisu prehravace 1x3 = crop_mood_play(1 | g << 16),
+ * jen g 1 (2.39) / 2 (2.35) ⇒ ratios cm_rt13[g] = g ⇒ cteni 0x093A011B a klic cm_geo() = g (lvfix te2 13X c13x_t[g], LCD 720×300) jako zive LV toho presetu.
+ * 0 = 2.46 jako driv (ostatni orezy 13X, 4.1K = mode 3, galerie). Jen RAM; navrat crop_mood_play(0) ⇒ 0. */
+static volatile int cm_play_g13 = 0;
 /* P5: vyber 1x1 cile prehravacem (prep) v x1 ⇒ polling by hned sam vstoupil do x5 (konec crop_rec_polling_cbr: 33K/CENTER_Z && x1) DRIV, nez restart
  * cm_lv_apply_menu prepne crop_lv_target (lvfix) ⇒ do konce restartu drzet (max 10 s). Menu tohle resi tim, ze polling pod menu konci drive. */
 static volatile int cm_p5_hold = 0, cm_p5_hold_t = 0;
@@ -3715,7 +3719,8 @@ int crop_mood_play_now(void) { return cm_play_ovr; }   /* PH5 export (weak, lvfi
 #define CM_OG (cm_play_ovr ? 0 : cm_ogc())   /* OG3: efektivne cileny 5.8K (1) / 5.7K 1.53 (2) */
 static int cm_p11e(void) { return (cm_play_ovr == 4 && (unsigned)cm_play_p11 < (unsigned)CM_P11_N) ? cm_play_p11 : ((unsigned)cm_p11 < (unsigned)CM_P11_N ? cm_p11 : 0); }
 /* 13X: klic GEOMETRIE 1x3 (lvfix te2, lvplay trida, cm_lv_ratios) = ratios (0..3), u orezu uvnitr cteni 2.46 index pomeru 4..6. Pocita se z promennych, ktere cm_sync
- * nastavuje po 1 zapisu (ratios, crop_preset_index, cm_mode, cm_play_ovr, cm_ar) ⇒ zadna prechodna hodnota pro ctl_task lvfix (20×/s). Prehravac (cm_play_ovr) / 25p ⇒ ratios. */
+ * nastavuje po 1 zapisu (ratios, crop_preset_index, cm_mode, cm_play_ovr, cm_ar) ⇒ zadna prechodna hodnota pro ctl_task lvfix (20×/s). Prehravac (cm_play_ovr) / 25p ⇒ ratios
+ * (PLAY54: prepis 1 | g << 16 ⇒ ratios = cm_rt13[g] = g ⇒ cm_geo vrati g 1 / 2 bez vlastni vetve). */
 static int cm_geo(void) { return (ratios == 0 && crop_preset_index == 1 && cm_mode == 1 && !cm_play_ovr && !crop_p25_req && cm_ari() >= 4) ? cm_ari() : ratios; }
 int crop_rec_ratio(void) { return set_25fps ? -1 : cm_geo(); }   /* FX7 (lvfix #16): 0 2.46, 1 2.39, 2 2.35, 3 16:9; 13X: 4 2.20, 5 2:1, 6 UHD; 25p = -1 (jina geometrie) */
 static void cm_13cut(int * l, int * r, int * b)   /* 13X: aktivni oblast RAW orezu uvnitr cteni 2.46 (raw_info_update_cbr — ne hak; jen RAM, zadne cteni HW) */
@@ -3900,7 +3905,7 @@ static void cm_sync(void)
     }
     if (cm_play_ovr == 1 || cm_play_ovr == 3) {   /* PX1: prehravac 1x3 klipu = 5.7K 2.46 (6804 0x0962011B, jen tam FIRE prehravac);
                                                  * CM53 (08.10.): 3 = 1x3 16:9 (4.1K klip) ⇒ ratios 3 ⇒ lvfix LCD geometrie FX62 (720×399) jako LV nahled */
-        crop_preset_index = 1; ratios = cm_play_ovr == 3 ? 3 : 0; set_25fps = 0; bitdepth = bitdepth_cfg; return;
+        crop_preset_index = 1; ratios = cm_play_ovr == 3 ? 3 : cm_rt13[cm_play_g13]; set_25fps = 0; bitdepth = bitdepth_cfg; return;   /* PLAY54: 1 | g ⇒ cteni 2.39 / 2.35 (cm_geo = ratios = g) */
     }
     if ((cm_mode == 1 || cm_mode == 3) && cm_fps_off()) {   /* REL1 B14: Canon fps != 23.976 ⇒ nativ (crop_rec OFF, lvfix se nezapne) */
         crop_preset_index = 0; ratios = 0; set_25fps = 0; bitdepth = 0;
@@ -4052,6 +4057,7 @@ static void cm_t2_mlv(int on)
     if (cm_t2_res < 0) { cm_t2_res = *(int*)cm_raw_res->priv; cm_t2_ar = *(int*)cm_raw_ar->priv; }
     if (cm_play_ovr == 4) { cm_pick(cm_raw_res, CM_P11.ri, CM_P11.rs); cm_pick(cm_raw_ar, CM_P11.ai, CM_P11.as); }   /* CM_P11 = prepis (cm_p11e) */
     else if (cm_play_ovr == 2) { cm_pick(cm_raw_res, 4, "1920"); if (CM_T2FR && cm_fr_req()->dev) cm_33_ar(cm_fr_req()); else cm_pick(cm_raw_ar, 12, "3:2"); }   /* HFR60: T2 radek s kratsim ctenim */
+    else if (cm_play_ovr == 1 && cm_play_g13) { cm_pick(cm_raw_res, 11, "5796"); cm_pick(cm_raw_ar, cm_play_g13 == 1 ? 5 : 6, cm_play_g13 == 1 ? "2.39:1" : "2.35:1"); }   /* PLAY54: = cm_mlv_set cm_ar 1 / 2 */
     else { cm_pick(cm_raw_res, 11, "5796"); cm_pick(cm_raw_ar, 10, "16:9"); }   /* 1x3 2.46 / 16:9 = cm_mlv_set cm_ar 0 / 3 */
 }
 static int cm_t2_fr0 = -1;   /* T2v19: Preview usera (cm_fr) pred 1. A_PREV lvtest; vraci crop_t2_restore */
@@ -4525,7 +4531,7 @@ int crop_mood_rec_dims(int *w, int *h)
     int rw = 0, rh = 0;
     const int k = cm_play_ovr ? 0 : cm_ogc();
     if (cm_play_ovr == 4) { rw = CM_P11.w; rh = CM_P11.h; }
-    else if (cm_play_ovr == 1 || cm_play_ovr == 3) { const int a = cm_play_ovr == 3 ? 3 : 0; rw = cm_57w[a]; rh = cm_57h[a]; }   /* cm_t2_mlv: 5796 + 16:9 ⇒ 2.46 / 16:9 cela vyska */
+    else if (cm_play_ovr == 1 || cm_play_ovr == 3) { const int a = cm_play_ovr == 3 ? 3 : cm_play_g13; rw = cm_57w[a]; rh = cm_57h[a]; }   /* PLAY54: + 2.39 / 2.35 */   /* cm_t2_mlv: 5796 + 16:9 ⇒ 2.46 / 16:9 cela vyska */
     else if (cm_play_ovr == 2) { rw = 1920; rh = CM_T2FR ? cm_fr_req()->h : 1280; }   /* cm_t2_mlv: 3:2, HFR60 radek dev = pomer podle vysky */
     else if (cm_play_ovr) rw = 0;
     else if ((cm_mode == 1 || cm_mode == 3) && cm_fps_off()) rw = 0;   /* REL1 B14: Canon fps != 23.976 ⇒ nativ (cm_sync) */
@@ -5273,6 +5279,11 @@ const char * crop_mood_13_name(int w, int h)   /* 25c (lvplay galerie, weak): jm
     }
     return 0;
 }
+int crop_mood_13_geo(int w, int h)   /* PLAY54 (lvplay, weak): klic geometrie 1x3 klipu pro prepis prehravace — jen 5.4K 2.39 (1) / 2.35 (2) 23.976, jinak -1 */
+{
+    for (int g = 1; g <= 2; g++) if (cm_57w[g] == w && cm_57h[g] == h) return g;
+    return -1;
+}
 const char * crop_mood_og_name(int w, int h)   /* GA1 (lvplay galerie, weak; memory research_2026_11_17_galerie): jmeno OG volby podle rozmeru zaznamu (5784x3856 „5.8K 3:2“, 1920x3760 „5.7K 1.53“), 0 = jina */
 {
     for (int k = 1; k < 3; k++) if (cm_ogt[k].w == w && cm_ogt[k].h == h) return cm_ogt[k].name;
@@ -5284,6 +5295,8 @@ int crop_mood_play(int mode)   /* PX2: | 0x100 = bez prekryvu (kresli volajici) 
     int quiet = (mode & 0x100) != 0, prep = (mode & 0x200) != 0, query = (mode & 0x800) != 0, cfg = (mode & 0x1000) != 0, p169 = (mode & 0x2000) != 0, p11 = (mode >> 16) & 0xFF; mode &= 0xFF;   /* C169: 0x2000 = 3x3 s orezem 16:9 */   /* T2v9: 0x1000 = jako vyber v menu */
     if (!is_5D3 || mode < 0 || mode > 4) return -1;   /* CM53: 3 = 1x3 16:9; P5: 4 = 1x1 preset p11 (bity 16..23) */
     if (mode == 4 && ((unsigned)p11 >= (unsigned)CM_P11_N || (!cfg && (!cm_p11t[p11].x5w || (cm_p11t[p11].czw && !cm_p5x0_ok(p11)))))) return -1;   /* XT2: T2 (0x1000) jako vyber v menu; P5X0 (FX649): prehravac i X0 — jen sada X0 Full, kterou prijme vystup */
+    if (mode == 1 && p11 > 2) return -1;   /* PLAY54: 1 | g << 16 jen g 0 (2.46) / 1 (2.39) / 2 (2.35) */
+    const int g13 = mode == 1 ? p11 : 0;   /* PLAY54: kazdy jiny prepis i navrat (0) ⇒ 2.46 */
     if (query) {   /* PX5: zmeni navrat k puvodnimu rezimu bezici LV? (bez zasahu do globalu — lvfix je cte 20×/s) */
         if (!cm_play_ovr || !lv || RECORDING || !is_movie_mode()) return 0;
         const int op = (unsigned)cm_p11 < (unsigned)CM_P11_N ? cm_p11 : 0;   /* P5: PUVODNI preset (CM_P11 = prepis) */
@@ -5300,12 +5313,14 @@ int crop_mood_play(int mode)   /* PX2: | 0x100 = bez prekryvu (kresli volajici) 
         if (!lv || RECORDING || gui_menu_shown()) return -1;
         lv_dirty = 0;                              /* zadny vlastni refresh z pollingu mezitim */
         if (mode == 4) { cm_play_p11 = p11; }   /* P5 */
+        cm_play_g13 = g13;   /* PLAY54: pred cm_sync (ratios) */
         cm_play_ovr = mode; cm_play_169 = mode == 2 && p169; cm_play_cfg = mode && cfg; if (mode != 2 || !cfg) cm_play_fr = -1;   /* HFR60: radek T2 jen s prepisem 3x3 0x1000 */ cm_sync(); cm_t2_mlv(cm_play_cfg);   /* T2v16 */
         cm_p5_hold = CM_11 ? 1 : 0; cm_p5_hold_t = get_ms_clock();   /* P5: cil 1x1 ⇒ vstup do x5 az po restartu */
         return 0;
     }
     if (mode && (!lv || RECORDING || gui_menu_shown() || !is_movie_mode())) return -1;
     if (mode == 4) cm_play_p11 = p11;   /* P5 */
+    cm_play_g13 = g13;   /* PLAY54: pred cm_sync (ratios) */
     cm_play_ovr = mode; cm_play_169 = mode == 2 && p169; cm_play_cfg = mode && cfg; if (mode != 2 || !cfg) cm_play_fr = -1;   /* HFR60: radek T2 jen s prepisem 3x3 0x1000 */
     cm_sync(); cm_t2_mlv(cm_play_cfg);   /* T2v16 */
     if (!lv || RECORDING || gui_menu_shown() || !cm_change_pending()) { crop_lv_target = crop_preset_index; cm_p5_hold = 0; return 0; }
