@@ -380,12 +380,15 @@ static const char *cs_nm[CS_NV + 14] = { "engio_calls","h3_seen","h3_sub","h4_es
     "call_sslt","call_engio","call_b4","call_edo","call_gen","call_rov","call_sed","call_ssd","call_vbuf","call_pya_gr","call_pya_aw","call_vbt","call_sel","call_vsp" };
 static int rs1_text(char *b, int n);   /* RS1 (FX349, definice u r0_rec_cbr) */
 static int p25_rec_text(char *b, int n);   /* P25 (definice za ob_tick) */
+#define LVR_MAX 1000   /* LV1K (user 19.11.: T2 All FX694 [M] LVR00..99 plne od ~33. min, klip s CHYBOU krok 277 bez LVR): LVR00..LVR99, pak LVR100..LVR999 (8.3 OK) */
+static int rl_next = 0;   /* LV1K: od tohoto cisla hledat volne jmeno (za zapnuti jen roste) — ne ~1000 FIO_GetFileSize od 0 po kazdem klipu */
 static void rl_write(uint32_t t0)
 {
+    if (fx_pwr_ev) return;   /* LV1K: pravidlo 1 — po vypinaci ani hledani jmena na karte */
     int lvr_tall, lvr_tml; tasks_count(&lvr_tall, &lvr_tml);   /* CL6 */
     char fn[32]; uint32_t sz; int i;
-    for (i = 0; i < 100; i++) { snprintf(fn, sizeof(fn), "ML/LOGS/LVR%02d.TXT", i); if (FIO_GetFileSize(fn, &sz) != 0) break; }
-    if (i >= 100) { NotifyBox(4000, "LVR00..99 plne - smaz ML/LOGS/LVR*"); return; }
+    for (i = rl_next; i < LVR_MAX; i++) { snprintf(fn, sizeof(fn), "ML/LOGS/LVR%02d.TXT", i); if (FIO_GetFileSize(fn, &sz) != 0) break; }
+    if (i >= LVR_MAX) { NotifyBox(4000, "LVR00..999 plne - smaz ML/LOGS/LVR*"); return; }
     if (!rl_buf) { NotifyBox(4000, "LVR: bez bufferu"); return; }
     rl_len = 0;
     FILE *f = (FILE *)1;   /* PL71: vse do rl_buf, na kartu az na konci jednim zapisem */
@@ -687,11 +690,11 @@ static void rl_write(uint32_t t0)
         char q[96]; int m = snprintf(q, sizeof(q), "\n=== START KLIPU (PL71) prvnich %d STOPu: i fl rows wait win_pred ===\n", (int)pm_n); rl_app(q, m);
         for (uint32_t k = 0; k < pm_n && k < PM_N; k++) { m = snprintf(q, sizeof(q), "%d %d %d %d %d\n", (int)k, (int)(pm_f[k] & 0xFFu), (int)((pm_f[k] >> 8) & 0xFFFu), (int)(pm_f[k] >> 20), (int)pm_w[k]); rl_app(q, m); }
     }
-    if (RECORDING) { NotifyBox(3000, "LVR odlozen (REC)"); return; }   /* zapis nikdy za REC */
+    if (!(*lvdbg_lvd->fio_ok)()) { NotifyBox(3000, "LVR odlozen (REC / karta)"); return; }   /* LV1K: zapis jen pres fio_ok (pravidlo 2; zahrnuje RECORDING — driv jen ta) */
     f = FIO_CreateFile(fn);
     if (!f) { NotifyBox(4000, "Zapis logu selhal"); return; }
     { int wr = FIO_WriteFile(f, rl_buf, rl_len); FIO_CloseFile(f); if (wr != (int)rl_len) NotifyBox(4000, "LVR zapis %d/%d", wr, (int)rl_len); }
-    rl_last = i;   /* SB2: bez beep() (Sound OFF ⇒ pipalo ~3 s po kazdem klipu) */
+    rl_last = i; rl_next = i + 1;   /* SB2: bez beep() (Sound OFF ⇒ pipalo ~3 s po kazdem klipu); LV1K: dalsi hledani od i + 1 */
     NotifyBox(5000, "Stahovani logu dokonceno\n%s", fn);
 }
 static void o4_log(void);   /* FX188 */
