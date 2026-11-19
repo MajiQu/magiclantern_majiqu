@@ -230,8 +230,7 @@ extern volatile uint32_t __attribute__((weak)) mlvl_wr[8];       /* FX304: mlv_l
 extern volatile uint32_t __attribute__((weak)) mlvl_wg[32];      /* FX307: mlv_lite zapisy podle velikosti skupiny + duvod konce skupiny (per vlakno 16 slov) */
 extern volatile uint32_t __attribute__((weak)) mlvl_bst[25];     /* BUF1: mlv_lite rozvrzeni slotu + stav bufferu klipu (mlv_lite.c u mlvl_bst) */
 extern volatile uint32_t __attribute__((weak)) mlvl_lvf[3];      /* MHC2 (FX703): mlv_lite ukonceni lvface pri startu REC Canonovou cestou: post OK, post chyba, bez objektu */
-extern volatile int __attribute__((weak)) mlvl_aws;              /* AWS1 (FX704): paka mlv_lite suspend AEWB pri startu REC (0 primy aewbSuspend, 1 Canon COM_ACT 0xC) */
-extern volatile uint32_t __attribute__((weak)) mlvl_aws_c[7];    /* AWS1: citace a stavy (popis u deklarace v mlv_lite.c) */
+extern volatile uint32_t __attribute__((weak)) mlvl_aws_c[7];    /* AWS2 (FX706): suspend AEWB Canonovou cestou — citace a stavy (popis u deklarace v mlv_lite.c) */
 extern volatile uint32_t __attribute__((weak)) mlvl_sl[2][19], mlvl_vs[8];   /* SLOT1/SLOT2: mlv_lite snimek slotu (popis u deklarace) */
 extern volatile uint32_t __attribute__((weak)) mlvl_cpk[7];      /* FS5: mlv_lite ocas komprese nad Evf (citace) */
 extern int __attribute__((weak)) lvfix_ttl_keep(void);            /* FS5: lvfix */
@@ -1288,8 +1287,8 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX186 pyramida 1639 FIRE %d (A %x B %x)", (int)o4_pyr, (unsigned)pya_A[0], (unsigned)pya_B[0]);
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | RC70 (FX705) snimek ch6 + kanaly developu + Fencing 0x24324 + stav LVFACE pri kazdem Add, kruh ch6 64 x 100 ms (i u Fencing uprostred, max 8; jen cteni, kit) | MHC2 lvface pri startu REC = Canon COM_ACT 0xC (konstanta mlv_lite; export %d) | AWS1 paka mlvl_aws %d (0 primy aewbSuspend s ctx lvface, 1 Canon COM_ACT 0xC do AEWB; export %d) | E2 (FX705) diag lvfix sm/jy/jas/ek/dsq jen kit mimo REC, prod nikdy",
-                  &mlvl_lvf[0] ? 1 : 0, &mlvl_aws ? (int)mlvl_aws : -1, &mlvl_aws_c[0] ? 1 : 0);
+    r += snprintf(b + r, n - r, " | RC70 (FX706) snimek ch6 + kanaly developu + Fencing 0x24324 + stav LVFACE pri kazdem Add, kruh ch6 64 x 100 ms (i u Fencing uprostred, max 8; jen cteni, kit) | MHC2 lvface pri startu REC = Canon COM_ACT 0xC (konstanta mlv_lite; export %d) | AWS2 suspend AEWB pri startu REC = Canon COM_ACT 0xC (konstanta mlv_lite; export %d) | E2 diag lvfix sm/jy/jas/ek/dsq jen kit mimo REC, prod nikdy",
+                  &mlvl_lvf[0] ? 1 : 0, &mlvl_aws_c[0] ? 1 : 0);
     if (r > n - 1) r = n - 1;
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX187 RAW2 %d (mlv_lite export %d, fs0 %x)", (int)raw2_on, &mlvl_fs0 ? 1 : 0, &mlvl_fs0 ? (unsigned)mlvl_fs0 : 0u);
@@ -1937,7 +1936,7 @@ static void rc70_log(uint32_t now)   /* rl_task: radek snimku za kazde Add + vyp
     if (dgs_n == dgs_logged || fx_pwr_ev || !(*lvdbg_lvd->fio_ok)()) return;
     const uint32_t k = dgs_n; int n = 0;
     if (dgs_logged == 0u) {   /* legenda (jednou za zapnuti): poradi adres v radcich RC70 */
-        n = snprintf(b, sizeof(b), "RC70 legenda (FX705): snimek pri Add = adresy");
+        n = snprintf(b, sizeof(b), "RC70 legenda (FX706): snimek pri Add = adresy");
         for (int i = 0; i < DGS_N && n < (int)sizeof(b) - 12; i++) n += snprintf(b + n, sizeof(b) - n, " %x", (unsigned)dgs_adr[i]);
         n += snprintf(b + n, sizeof(b) - n, " + MMIO C0F05018 + stin C0F05018 + stav LVFACE | kruh RC70R: t c6 ptr6 stin5018 cbr6 fen24324 S face\n");
         FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, b, (size_t)(n > (int)sizeof(b) - 1 ? (int)sizeof(b) - 1 : n)); FIO_CloseFile(f); }
@@ -1951,8 +1950,8 @@ static void rc70_log(uint32_t now)   /* rl_task: radek snimku za kazde Add + vyp
                   (int)k, (int)dgs_mid, (int)dgs_cnt[0], (int)dgs_cnt[1], (int)dgs_cnt[2], (int)dgs_cnt[3], (int)dgs_cnt[4], (int)dgs_cnt[5],
                   &mlvl_lvf[0] ? (int)mlvl_lvf[0] : -1, &mlvl_lvf[0] ? (int)mlvl_lvf[1] : -1, &mlvl_lvf[0] ? (int)mlvl_lvf[2] : -1);   /* 11 konverzi = 11 argumentu */
     if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
-    if (&mlvl_aws_c[0]) n += snprintf(b + n, sizeof(b) - n, "   AWS1 Add #%d paka %d | AEWB Canon: post ok %d chyba %d straz %d | posledni REC: aewb pred %d po %d gmt %d | po postu st9 %d\n",
-                  (int)k, &mlvl_aws ? (int)mlvl_aws : -1, (int)mlvl_aws_c[0], (int)mlvl_aws_c[1], (int)mlvl_aws_c[2], (int)mlvl_aws_c[3], (int)mlvl_aws_c[4], (int)mlvl_aws_c[6], (int)mlvl_aws_c[5]);   /* 9 konverzi = 9 argumentu */
+    if (&mlvl_aws_c[0]) n += snprintf(b + n, sizeof(b) - n, "   AWS2 Add #%d | AEWB Canon: post ok %d chyba %d straz %d | posledni REC: aewb pred %d po %d gmt %d | po postu st9 %d\n",
+                  (int)k, (int)mlvl_aws_c[0], (int)mlvl_aws_c[1], (int)mlvl_aws_c[2], (int)mlvl_aws_c[3], (int)mlvl_aws_c[4], (int)mlvl_aws_c[6], (int)mlvl_aws_c[5]);   /* 8 konverzi = 8 argumentu */
     FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, b, (size_t)(n > (int)sizeof(b) - 1 ? (int)sizeof(b) - 1 : n)); FIO_CloseFile(f); }
     if (!rcr_frz) return;
     const uint32_t cnt = rcr_i < RC_RN ? rcr_i : RC_RN, i0 = rcr_i - cnt;
