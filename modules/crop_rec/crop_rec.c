@@ -1684,7 +1684,9 @@ static inline uint32_t push_dec(int base) { return 0x01010101u * (uint32_t)base;
  * [M FX696 + FX697 2/2, kontrola FX695 bez pushe 0/1] ⇒ ZPET: push JEN za RECORDING (jako do 16.11.), ale primym zapisem v tomto haku (synchronne,
  * pravidlo 7; vzor C0F08560 vyse), konec REC ⇒ jednou nativni hodnota Canonu (posledni zapis mimo REC). mlv_lite/ui beze zmeny (= FX694). */
 volatile uint32_t crop_push_n = 0;   /* PSH4: REC s pushem (RAM citac; lvtest do logu „nahrad“) */
-int crop_push_bits(void) { return !is_5D3 ? 0 : OUTPUT_8BIT ? 6 : OUTPUT_9BIT ? 5 : OUTPUT_10BIT ? 4 : OUTPUT_12BIT ? 2 : 0; }   /* push v EV (0 = bez analog. bitu) */
+/* PSH6 (19.11.): 8 b push 6 ⇒ 7 (max registru 0..7, src/lv-img-engio.c ISO_PUSH_REGISTER_D5). [M FX699 1x3, Y LCD za REC / pred REC]: 14 b 1,0;
+ * 12 b 0,91; 10 b 0,80; 9 b 0,86; 8 b 0,69 (0,60–0,75) ⇒ 8 b ve tmavsi scene pod prahem tmy (FX698 Y pred 12/16/27 ⇒ cerno). Ostatni hloubky beze zmeny. */
+int crop_push_bits(void) { return !is_5D3 ? 0 : OUTPUT_8BIT ? 7 : OUTPUT_9BIT ? 5 : OUTPUT_10BIT ? 4 : OUTPUT_12BIT ? 2 : 0; }   /* push v EV (0 = bez analog. bitu) */
 static uint32_t psh_nat = 0; static int psh_on = 0;   /* PSH4: posledni hodnota C0F42744 od Canonu mimo REC; push prave aktivni */
 static inline uint32_t reg_override_bits(uint32_t reg, uint32_t old_val)
 {
@@ -1699,7 +1701,7 @@ static inline uint32_t reg_override_bits(uint32_t reg, uint32_t old_val)
          * [M FX373]. 1x1 presety (33K/CENTER_Z) registr nepisou nikdy. V tomto haku nic necist (bezi pro kazdy registr, ~12 000×/s za REC). */
         if (CROP_PRESET_MENU != CROP_PRESET_CENTER_Z && CROP_PRESET_MENU != CROP_PRESET_33K) *(volatile uint32_t*)0xC0F08560 = 0x800;
 
-        /* correct liveview brightness: 8 b +6 EV, 9 b +5, 10 b +4, 12 b +2 */
+        /* correct liveview brightness: 8 b +7 EV (PSH6), 9 b +5, 10 b +4, 12 b +2 */
         const int b = crop_push_bits();
         if (b)
         {

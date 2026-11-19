@@ -1117,9 +1117,8 @@ static void hz2_dump(const char *tag)
  * Tmava scena (terminal, zhasly notebook) je tmava uz pred REC ⇒ nehodnoti se (FX695 kroky 345/357/1089 [M snimky]). */
 #define LW_LIT 30u
 static uint32_t rec_pre_ys = 0, rec_push0 = 0;
-extern volatile uint32_t __attribute__((weak)) crop_push_n;   /* crop_rec PSH2: nahrad C0F42744 pushem analog. bitu */
+extern volatile uint32_t __attribute__((weak)) crop_push_n;   /* crop_rec PSH4: REC s pushem C0F42744 (analog. bity, jen za RECORDING) */
 extern int __attribute__((weak)) crop_push_bits(void);
-extern volatile uint32_t __attribute__((weak)) mlvl_psh[4];   /* mlv_lite PSH2: [0] startu s analog. bity + More 2, [1] push pred suspendem ok, [2] AeWb nechan, [3] cekani ms */
 static uint32_t lcd_ys(void)   /* soucet Y 192 bodu × 2 (prumer = / 384) zobrazovaneho bufferu; 0 = displej vyp / bez bufferu */
 {
     const uint32_t a = disp_addr();
@@ -2096,10 +2095,9 @@ static void t0_tick(uint32_t now)
         if (!rec_dt) { rec_dt = now | 1u; rec_len = st_t - rec_t; t0_log("   REC zastaven za %d ms (delka %d ms)\n", (int)(now - st_t), (int)rec_len); sd_log("po REC");
             const uint32_t np = tev_d(tevR, LT_NOPRV), rf = lw_seen ? lw_max : 0u;   /* T2v16: nahled za REC — stal / cerno (REC bez nahledu z Crop mood = N/A) */
             const int py = (int)(rec_pre_ys / 384u), rdk = !np && lw_evms >= 1000u && lw_dark * 10u >= lw_evms * 9u && py >= (int)LW_LIT;   /* PSH2 */
-            t0_log("   nahled za REC: LCD stal max %d ms, tma %d z %d ms, LCD pred REC Y %d za REC Y %d%s | push bitu %d EV: nahrad %d, start mlv_lite ok %d / AeWb nechan %d, cekani %d ms ⇒ %s\n",
+            t0_log("   nahled za REC: LCD stal max %d ms, tma %d z %d ms, LCD pred REC Y %d za REC Y %d%s | push bitu %d EV: REC s pushem %d ⇒ %s\n",
                    (int)rf, (int)lw_dark, (int)lw_evms, py, lw_yn ? (int)(lw_ysum / lw_yn) : -1, np ? " (REC bez nahledu — Crop mood)" : "",
                    &crop_push_bits ? crop_push_bits() : -1, &crop_push_n ? (int)(crop_push_n - rec_push0) : -1,
-                   &mlvl_psh[0] ? (int)mlvl_psh[1] : -1, &mlvl_psh[0] ? (int)mlvl_psh[2] : -1, &mlvl_psh[0] ? (int)mlvl_psh[3] : -1,
                    np ? "N/A" : rf >= LCDF_MS ? "CHYBA: nahled za REC stal" : rdk ? "CHYBA: nahled za REC cerny (pred REC svetly)" : lw_seen ? "OK" : "nemereno (REC < 1,5 s / displej vyp)");
             if (!np && rf >= LCDF_MS) step_bad |= F_RECFRZ;
             if (rdk) step_bad |= F_RECDARK;
