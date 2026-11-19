@@ -229,6 +229,8 @@ extern int __attribute__((weak)) sd_require_cfg(void);
 extern volatile uint32_t __attribute__((weak)) mlvl_wr[8];       /* FX304: mlv_lite zapis per vlakno (CF, SD): kB, ms zapis, ms mimo zapis, zapisu */
 extern volatile uint32_t __attribute__((weak)) mlvl_wg[32];      /* FX307: mlv_lite zapisy podle velikosti skupiny + duvod konce skupiny (per vlakno 16 slov) */
 extern volatile uint32_t __attribute__((weak)) mlvl_bst[25];     /* BUF1: mlv_lite rozvrzeni slotu + stav bufferu klipu (mlv_lite.c u mlvl_bst) */
+extern volatile int __attribute__((weak)) mlvl_mhc;              /* MHC1 (FX702): paka mlv_lite ukonceni lvface pri startu REC (0 primy lvfaceEnd, 1 COM_ACT 0xC) */
+extern volatile uint32_t __attribute__((weak)) mlvl_mhs[20];     /* MHC1: snimek pred / po volani pri startu REC (popis u deklarace v mlv_lite.c) */
 extern volatile uint32_t __attribute__((weak)) mlvl_sl[2][19], mlvl_vs[8];   /* SLOT1/SLOT2: mlv_lite snimek slotu (popis u deklarace) */
 extern volatile uint32_t __attribute__((weak)) mlvl_cpk[7];      /* FS5: mlv_lite ocas komprese nad Evf (citace) */
 extern int __attribute__((weak)) lvfix_ttl_keep(void);            /* FS5: lvfix */
@@ -1285,7 +1287,8 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX186 pyramida 1639 FIRE %d (A %x B %x)", (int)o4_pyr, (unsigned)pya_A[0], (unsigned)pya_B[0]);
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | RC70 (FX701) snimek ch6 + kanaly developu pri kazdem Add + kruh ch6 64 x 100 ms (jen cteni, kit)");
+    r += snprintf(b + r, n - r, " | RC70 (FX702) snimek ch6 + kanaly developu + Fencing 0x24324 + stav LVFACE pri kazdem Add, kruh ch6 64 x 100 ms (i u Fencing uprostred, max 8; jen cteni, kit) | MHC1 paka mlvl_mhc %d (0 primy lvfaceEnd, 1 Canon COM_ACT 0xC; export %d)",
+                  &mlvl_mhc ? (int)mlvl_mhc : -1, &mlvl_mhs[0] ? 1 : 0);
     if (r > n - 1) r = n - 1;
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX187 RAW2 %d (mlv_lite export %d, fs0 %x)", (int)raw2_on, &mlvl_fs0 ? 1 : 0, &mlvl_fs0 ? (unsigned)mlvl_fs0 : 0u);
@@ -1883,25 +1886,48 @@ static const uint32_t dgs_adr[] = {
     0xC0F30A00u, 0xC0F30A08u, 0xC0F30A34u,                /* ch 0x2A (RD lvfix, 1x1 a1) */
     0x0004EE60u, 0x0004EE64u, 0x0004EE68u, 0x0004EE6Cu,   /* ARM ovladac ch6 (0x4EDA0 + 6·0x20): stav, stin flags, complete CBR (0x120F0 dummy / 0xFF0FD938 FencingA), abort CBR */
     0x0004EE70u, 0x0004EE74u, 0x0004EE78u, 0x0004EE7Cu,
-    0x000242FCu, 0x00024318u,                             /* FencingMan stav +0, +0x1C */
+    0x000242FCu, 0x00024324u,                             /* FencingMan +0, +0x28 = Fencing bezi (FF0FF208 _FencingStop; FX702 misto konstantniho +0x1C) */
     0x41E80728u, 0x41E803E8u, 0x41E803ECu, 0x41E803A4u,   /* EEKO pres alias (slaba noha, WB D-cache): S, g2+0x58 bity hotovo, g2+0x5C maska, g2+0x14 */
     0x41E81A9Cu, 0x41E81AA0u, 0x41E81694u,                /* EEKO cfg, cfg, cb tabulka ch6 */
 };
 #define DGS_N ((int)COUNT(dgs_adr))
 #define RC_RN 64
-#define RC_RDUMPS 4
-static volatile uint32_t dgs_v[DGS_N + 2];   /* hodnoty dgs_adr + MMIO C0F05018 + stin ARM shamem_read(C0F05018) (spojeni zapisu ch6; 0x12 = FencingMan) */
+#define RC_RDUMPS 8   /* FX702: + Add s prerusenym Fencingem (4 → 8) */
+static volatile uint32_t dgs_v[DGS_N + 3];   /* hodnoty dgs_adr + MMIO C0F05018 + stin ARM shamem_read(C0F05018) (spojeni zapisu ch6; 0x12 = FencingMan) + stav LVFACE (FX702) */
 static volatile uint32_t dgs_t = 0, dgs_n = 0, dgs_logged = 0, dgs_c6 = 0, dgs_c6n = 0;   /* cas snimku, pocet, zapsano, ch6 bezi do ExMem1, kolikrat */
-typedef struct { uint32_t t, c, p, cs, cbr, fm, s, m58; } rcr_t;   /* 32 B: cas, C0F04600, C0F04608, stin C0F05018, CBR ch6 0x4EE68, FencingMan 0x242FC, EEKO S, g2+0x58 */
+/* MHC1 (FX702): trida ch6 pri Add podle FX701 [M 216/216]: stin 3 ⇔ EEKO FaceYuv (konec 0x144F0D3C), stin 0x12 ⇔ Fencing FEN_WORK 0x144A2000–0x144C4000
+ * (konce pruchodu 0x144B4C00 / 0x144C18C0; jinde = prerusen); podle paky REC, ktery Add konci (mlvl_mhs[1]); [paka][n, ch6 bezi, Fencing, uprostred, face 5, fen != 0] */
+static volatile uint32_t dgs_mid = 0, dgs_arm = 2, dgs_cnt[2][7];   /* [6] uprostred A pri startu toho REC pruchod Fencing v letu (CBR 0xFF0FD960 / ch6 bezi do FEN_WORK, pred nebo po) */
+static int mhc_fly(int o)   /* MHC1: snimek mlvl_mhs od [o] (stav, fen, ch6 c, ch6 p, CBR) ukazuje bezici pruchod Fencing */
+{
+    const uint32_t p = mlvl_mhs[o + 3] & 0x3FFFFFFFu;
+    return mlvl_mhs[o + 4] == 0xFF0FD960u || ((mlvl_mhs[o + 2] & 1u) && p >= 0x144A2000u && p < 0x144C4000u);
+}
+static int rc_face(void)   /* stav automatu LVFACE (jako TK2 SMS1 / mlv_lite mhc_face): B = MEM(0x240F4), so = MEM(B+0xC) tridy MEM(0x22F08), stav so+0x1C; -1 neplatny */
+{
+    const uint32_t b = MEM(0x240F4u);
+    if (b < 0x1000u || b >= 0x20000000u || (b & 3u)) return -1;
+    const uint32_t so = MEM(b + 0xCu);
+    if (so < 0x1000u || so >= 0x20000000u || (so & 3u) || MEM(so) != MEM(0x22F08u)) return -1;
+    return (int)MEM(so + 0x1Cu);
+}
+typedef struct { uint32_t t, c, p, cs, cbr, fen, s, fc; } rcr_t;   /* 32 B: cas, C0F04600, C0F04608, stin C0F05018, CBR ch6 0x4EE68, Fencing bezi 0x24324, EEKO S, stav LVFACE (FX702) */
 static rcr_t rcr[RC_RN]; static volatile uint32_t rcr_i = 0, rcr_frz = 0, rcr_frz_add = 0, rcr_dumps = 0;
 static void dgs_snap(void)   /* uloha RscMgr (z dg_hook pred nasim abortem): jen cteni */
 {
     for (int i = 0; i < DGS_N; i++) dgs_v[i] = MEM(dgs_adr[i]);
-    dgs_v[DGS_N] = MEM(0xC0F05018u); dgs_v[DGS_N + 1] = (uint32_t)shamem_read(0xC0F05018u);
+    dgs_v[DGS_N] = MEM(0xC0F05018u); dgs_v[DGS_N + 1] = (uint32_t)shamem_read(0xC0F05018u); dgs_v[DGS_N + 2] = (uint32_t)rc_face();
     const uint32_t p6 = dgs_v[2] & 0x3FFFFFFFu;
     dgs_c6 = ((dgs_v[0] & 1u) && p6 >= 0x0AE00000u && p6 < 0x15000000u) ? 1u : 0u; if (dgs_c6) dgs_c6n++;
+    const uint32_t fen = (dgs_v[DGS_N + 1] == 0x12u) ? 1u : 0u;
+    dgs_mid = (!dgs_c6 && fen && p6 != 0x144B4C00u && p6 != 0x144C18C0u) ? 1u : 0u;
+    dgs_arm = (&mlvl_mhs[0] && mlvl_mhs[0]) ? (mlvl_mhs[1] & 1u) : 2u;   /* 2 = zadny REC s More hacks od zapnuti */
+    uint32_t fbz = 0; for (int i = 0; i < DGS_N; i++) if (dgs_adr[i] == 0x00024324u) fbz = dgs_v[i];   /* Fencing bezi pri Add */
+    if (dgs_arm < 2u) { volatile uint32_t *c = dgs_cnt[dgs_arm];
+        c[0]++; c[1] += dgs_c6; c[2] += fen; c[3] += dgs_mid; c[4] += (dgs_v[DGS_N + 2] == 5u); c[5] += (fbz != 0u);
+        c[6] += (dgs_mid && (mhc_fly(2) || mhc_fly(7))); }
     dgs_t = (uint32_t)get_ms_clock();
-    if (!rcr_frz && rcr_dumps < RC_RDUMPS && (dgs_c6 || dgs_n == 0u)) { rcr_frz = 1; rcr_frz_add = dgs_n + 1u; }   /* baseline 1. Add + kazdy Add s bezicim ch6 */
+    if (!rcr_frz && rcr_dumps < RC_RDUMPS && (dgs_c6 || dgs_mid || dgs_n == 0u)) { rcr_frz = 1; rcr_frz_add = dgs_n + 1u; }   /* baseline 1. Add + Add s bezicim ch6 / prerusenym Fencingem */
     dgs_n++;
 }
 static void rcr_tick(uint32_t now)   /* kit_tick (rl_task 10×/s): vzorek ch6, dokud kruh neni zmrazen */
@@ -1909,31 +1935,35 @@ static void rcr_tick(uint32_t now)   /* kit_tick (rl_task 10×/s): vzorek ch6, d
     if (rcr_frz || fx_pwr_ev) return;
     rcr_t *e = &rcr[rcr_i % RC_RN];
     e->t = now; e->c = MEM(0xC0F04600u); e->p = MEM(0xC0F04608u); e->cs = (uint32_t)shamem_read(0xC0F05018u);
-    e->cbr = MEM(0x0004EE68u); e->fm = MEM(0x000242FCu); e->s = MEM(0x41E80728u); e->m58 = MEM(0x41E803E8u);
+    e->cbr = MEM(0x0004EE68u); e->fen = MEM(0x00024324u); e->s = MEM(0x41E80728u); e->fc = (uint32_t)rc_face();
     rcr_i++;
 }
 static void rc70_log(uint32_t now)   /* rl_task: radek snimku za kazde Add + vypis kruhu pri zmrazeni */
 {
-    static char b[720];
+    static char b[1100];   /* FX702: radek Add (48 hodnot) + souhrn MHC1 */
     if (dgs_n == dgs_logged || fx_pwr_ev || !(*lvdbg_lvd->fio_ok)()) return;
     const uint32_t k = dgs_n; int n = 0;
     if (dgs_logged == 0u) {   /* legenda (jednou za zapnuti): poradi adres v radcich RC70 */
-        n = snprintf(b, sizeof(b), "RC70 legenda (FX701): snimek pri Add = adresy");
+        n = snprintf(b, sizeof(b), "RC70 legenda (FX702): snimek pri Add = adresy");
         for (int i = 0; i < DGS_N && n < (int)sizeof(b) - 12; i++) n += snprintf(b + n, sizeof(b) - n, " %x", (unsigned)dgs_adr[i]);
-        n += snprintf(b + n, sizeof(b) - n, " + MMIO C0F05018 + stin C0F05018 | kruh RC70R: t c6 ptr6 stin5018 cbr6 fm S m58\n");
+        n += snprintf(b + n, sizeof(b) - n, " + MMIO C0F05018 + stin C0F05018 + stav LVFACE | kruh RC70R: t c6 ptr6 stin5018 cbr6 fen24324 S face\n");
         FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, b, (size_t)(n > (int)sizeof(b) - 1 ? (int)sizeof(b) - 1 : n)); FIO_CloseFile(f); }
     }
     dgs_logged = k;
     n = snprintf(b, sizeof(b), "t=%d RC70 Add #%d (t snimku %d): ch6 bezi do ExMem1 %d (celkem %d) |", (int)now, (int)k, (int)dgs_t, (int)dgs_c6, (int)dgs_c6n);
-    for (int i = 0; i < DGS_N + 2 && n < (int)sizeof(b) - 12; i++) n += snprintf(b + n, sizeof(b) - n, " %x", (unsigned)dgs_v[i]);
+    for (int i = 0; i < DGS_N + 3 && n < (int)sizeof(b) - 12; i++) n += snprintf(b + n, sizeof(b) - n, " %x", (unsigned)dgs_v[i]);
     n += snprintf(b + n, sizeof(b) - n, "\n");
+    if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
+    n += snprintf(b + n, sizeof(b) - n, "   MHC1 Add #%d paka %d Fencing uprostred %d | kumul. paka 0: Add %d ch6 bezi %d Fencing %d uprostred %d (v letu pri startu REC %d) face5 %d fen %d | paka 1: Add %d ch6 bezi %d Fencing %d uprostred %d (v letu %d) face5 %d fen %d\n",
+                  (int)k, (int)dgs_arm, (int)dgs_mid, (int)dgs_cnt[0][0], (int)dgs_cnt[0][1], (int)dgs_cnt[0][2], (int)dgs_cnt[0][3], (int)dgs_cnt[0][6], (int)dgs_cnt[0][4], (int)dgs_cnt[0][5],
+                  (int)dgs_cnt[1][0], (int)dgs_cnt[1][1], (int)dgs_cnt[1][2], (int)dgs_cnt[1][3], (int)dgs_cnt[1][6], (int)dgs_cnt[1][4], (int)dgs_cnt[1][5]);   /* 17 konverzi = 17 argumentu */
     FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, b, (size_t)(n > (int)sizeof(b) - 1 ? (int)sizeof(b) - 1 : n)); FIO_CloseFile(f); }
     if (!rcr_frz) return;
     const uint32_t cnt = rcr_i < RC_RN ? rcr_i : RC_RN, i0 = rcr_i - cnt;
     n = snprintf(b, sizeof(b), "RC70R kruh pro Add #%d (vzorku %d, vypis %d/%d):\n", (int)rcr_frz_add, (int)cnt, (int)(rcr_dumps + 1u), (int)RC_RDUMPS);
     for (uint32_t j = 0; j < cnt; j++) {
         const rcr_t *e = &rcr[(i0 + j) % RC_RN];
-        n += snprintf(b + n, sizeof(b) - n, "RC70R %d %x %x %x %x %x %x %x\n", (int)e->t, (unsigned)e->c, (unsigned)e->p, (unsigned)e->cs, (unsigned)e->cbr, (unsigned)e->fm, (unsigned)e->s, (unsigned)e->m58);
+        n += snprintf(b + n, sizeof(b) - n, "RC70R %d %x %x %x %x %x %x %d\n", (int)e->t, (unsigned)e->c, (unsigned)e->p, (unsigned)e->cs, (unsigned)e->cbr, (unsigned)e->fen, (unsigned)e->s, (int)e->fc);
         if (n > (int)sizeof(b) - 110 || j + 1u == cnt) {   /* radek ≤ ~100 B ⇒ zapsat po davkach */
             FILE *g = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (g) { FIO_WriteFile(g, b, (size_t)(n > (int)sizeof(b) - 1 ? (int)sizeof(b) - 1 : n)); FIO_CloseFile(g); }
             n = 0;
@@ -1941,9 +1971,33 @@ static void rc70_log(uint32_t now)   /* rl_task: radek snimku za kazde Add + vyp
     }
     rcr_dumps++; rcr_i = 0; rcr_frz = 0;   /* kruh znovu od nuly (vzorky po Add patri dalsimu klipu) */
 }
+/* MHC1 (FX702; memory research_2026_11_19_err70_hc/C_rom_lvfaceEnd_fencing.md): radek za kazdy start REC s More hacks — snimek mlv_lite PRED / PO
+ * ukonceni lvface + vlastni cteni >= 300 ms po volani (paka 1: uloha LVFACE uz zpracovala COM_ACT 0xC ⇒ ocekavany stav 1). Jen cteni, rl_task, brana fio_ok. */
+static volatile uint32_t mhc_logged = 0, mhc_cnt[2][7];   /* [paka][REC, pruchod v letu pred, po, +ms face 1, +ms face 5, +ms fen (blok zapnut), +ms v letu] */
+static void mhc_log(void)
+{
+    static char b[600];
+    if (!&mlvl_mhs[0] || mlvl_mhs[0] == mhc_logged || fx_pwr_ev) return;
+    const uint32_t now = (uint32_t)get_ms_clock(), t = mlvl_mhs[13], dt = now - t;
+    if (dt < 300u || !(*lvdbg_lvd->fio_ok)()) return;
+    uint32_t s[20]; for (int i = 0; i < 20; i++) s[i] = mlvl_mhs[i];
+    const int lf = rc_face(); const uint32_t lfen = MEM(0x00024324u), lc = MEM(0xC0F04600u), lp = MEM(0xC0F04608u), lcb = MEM(0x0004EE68u);
+    const uint32_t a = s[1] & 1u; volatile uint32_t *c = mhc_cnt[a];
+    c[0]++; c[1] += mhc_fly(2); c[2] += mhc_fly(7); c[3] += (lf == 1); c[4] += (lf == 5); c[5] += (lfen != 0u); c[6] += (lcb == 0xFF0FD960u || ((lc & 1u) && (lp & 0x3FFFFFFFu) >= 0x144A2000u && (lp & 0x3FFFFFFFu) < 0x144C4000u));
+    mhc_logged = s[0];
+    int n = snprintf(b, sizeof(b), "t=%d MHC1 REC #%d paka %d (post %x) | pred: face %d fen %x ch6 %x %x cbr %x | po: face %d fen %x ch6 %x %x cbr %x | +%d ms: face %d fen %x ch6 %x %x cbr %x | kumul. bez obj. %d post ok %d chyba %d\n",
+                 (int)now, (int)s[0], (int)a, (unsigned)s[12], (int)s[2], (unsigned)s[3], (unsigned)s[4], (unsigned)s[5], (unsigned)s[6], (int)s[7], (unsigned)s[8], (unsigned)s[9], (unsigned)s[10], (unsigned)s[11],
+                 (int)dt, lf, (unsigned)lfen, (unsigned)lc, (unsigned)lp, (unsigned)lcb, (int)s[14], (int)s[15], (int)s[16]);   /* 23 konverzi = 23 argumentu */
+    if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
+    n += snprintf(b + n, sizeof(b) - n, "   MHC1 kumul. paka 0: REC %d v letu pred %d po %d | +ms face1 %d face5 %d fen %d v letu %d | paka 1: REC %d v letu pred %d po %d | +ms face1 %d face5 %d fen %d v letu %d\n",
+                  (int)mhc_cnt[0][0], (int)mhc_cnt[0][1], (int)mhc_cnt[0][2], (int)mhc_cnt[0][3], (int)mhc_cnt[0][4], (int)mhc_cnt[0][5], (int)mhc_cnt[0][6],
+                  (int)mhc_cnt[1][0], (int)mhc_cnt[1][1], (int)mhc_cnt[1][2], (int)mhc_cnt[1][3], (int)mhc_cnt[1][4], (int)mhc_cnt[1][5], (int)mhc_cnt[1][6]);   /* 14 konverzi = 14 argumentu */
+    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, b, (size_t)(n > (int)sizeof(b) - 1 ? (int)sizeof(b) - 1 : n)); FIO_CloseFile(f); }
+}
 static void dg1_log(uint32_t now)   /* UK8 C3: FX279 DG1 (driv inline v rl_task) */
 {
-    rc70_log(now);   /* RC70 (FX701) */
+    rc70_log(now);   /* RC70 (FX701/FX702) */
+    mhc_log();       /* MHC1 (FX702) */
         if (dg_calls != dg_logged && !fx_pwr_ev && (*lvdbg_lvd->fio_ok)()) {   /* FX279: radek za kazde Add (DMA straz) */
             static char b[300]; dg_logged = dg_calls;   /* DG1: + cizi nechane kanaly, ukazatel ch6, cizi bezici po cekani, lv v okamziku haku */
             int n = snprintf(b, sizeof(b), "t=%d PL37 DMA straz Add #%d: zastaveno %d nasich kanalu (maska lo %x hi %x) | cizi nechano lo %x hi %x (ch6 %x), po cekani bezi lo %x hi %x | Add s cizim %d | celkem %d, kumul. maska %x %x, cekani max %d us | lv v haku %d\n",

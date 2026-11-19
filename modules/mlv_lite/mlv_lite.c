@@ -550,6 +550,18 @@ volatile uint32_t mlvl_wr[2 * 4] = { 0 };   /* lvfix FX304 (buffer_full 3.3K 16:
  * (sloty CAPTURING/FULL/WRITING), [18] min. volnych slotu za klip (0xFFFFFFFF = nemereno), [19]/[20] max. doba jednoho zapisu CF / SD ms,
  * [21] max. komprimovany snimek B, [22] zapisu > 0xFFFE*512 B (musi 0), [23] skupin ukoncenych stropem 0xFFFE*512 B, [24] max_frame_size B. [16..23] nuluje PREPARING. */
 volatile uint32_t mlvl_bst[25] = { 0 };
+/* MHC1 (FX702, 19.11.2026; memory research_2026_11_19_err70_hc/C_rom_lvfaceEnd_fencing.md): paka ukonceni lvface pri startu REC (More hacks >= 1, jen 5D3 1.2.3).
+ * 0 = dnes: primy lvfaceEnd FF16E318 z raw_rec_task (handler automatu LVFACE pro st2/3/4/6, mimo jeho frontu; ve st5 = Fencing bezi vynecha
+ *     DetectFace_StopInDRAM FF3F05B4 = Fencing_DisablePath C0F1B080 + Fencing_Stop) — hypoteza H-MH: visici prenos Fencing na ch6 ⇒ ERR70 617.
+ * 1 = Canonova cesta jako member cb LVFACE FF0DD4C0 pri stopu LV: TryPostEvent 0x17D54(MEM(B+4), B, 14, 0, 0xC), B = MEM(0x240F4), bez assertu pri plne
+ *     fronte ⇒ uloha LVFACE: LvComAct 0xC → IN 2 → lvfaceEnd / lvfaceStopEnd (st5) → st1; pri stopu LV st1 + IN 2 = lvfaceEmergencyEnd (jen VD + Complete).
+ * Nastavuje jen lvtest (A_LEVER 3, ABAB po REC); vychozi 0; plati od dalsiho REC. */
+volatile int mlvl_mhc = 0;
+/* MHC1 pasivne (1x za start REC s More hacks, jen cteni RAM + EDMAC ch6): [0] pocet, [1] paka, [2..6] PRED (pred msleep 20): stav LVFACE (-1 neplatny),
+ * MEM(0x24324) = FencingMan +0x28 „blok Fencing zapnut“ (1 od 1. _FencingStart FF0FED04, 0 az _FencingStop FF0FF208 = jen lvfaceStopEnd), ch6 C0F04600,
+ * C0F04608, MEM(0x4EE68) complete CBR ch6 (0xFF0FD960 = pruchod Fencing bezi, 0x120F0 dummy); [7..11] totez PO volani; [12] navrat TryPostEvent
+ * (0xFFFFFFFF primy lvfaceEnd, 0xFFFFFFFE paka 1 bez platneho objektu ⇒ primy); [13] cas volani ms; [14] paka 1 bez objektu (kumul.); [15] post OK; [16] post chyba. */
+volatile uint32_t mlvl_mhs[20] = { 0 };
 #define BUF1_WMAX (0xFFFE * 512)   /* CFDMA max. FFFF sektoru najednou (puvodne deleni skupin v add_mem_suite) */
 static int buf1_act = 0;           /* rozvrzeni prave stavenych slotu (add_mem_suite) */
 static int configured_buf1 = -1;   /* rozvrzeni aktualnich slotu (zmena vystupu s / bez komprese pri stejnych velikostech ⇒ sloty znovu) */
@@ -2670,18 +2682,31 @@ void hack_liveview(int unhack)
     }
 }
 
+static int mhc_face(uint32_t b)   /* MHC1: stav automatu LVFACE (jako lvdbg TK2 SMS1): so = MEM(B+0xC) tridy MEM(0x22F08), stav so+0x1C; -1 = neplatny */
+{
+    if (b < 0x1000u || b >= 0x20000000u || (b & 3u)) return -1;
+    const uint32_t so = MEM(b + 0xCu);
+    if (so < 0x1000u || so >= 0x20000000u || (so & 3u) || MEM(so) != MEM(0x22F08u)) return -1;
+    return (int)MEM(so + 0x1Cu);
+}
+static void mhc_rd(int o)   /* MHC1: [o] stav LVFACE, [o+1] blok Fencing zapnut, [o+2] ch6 ctrl, [o+3] ch6 ukazatel, [o+4] CBR ch6 — jen cteni */
+{
+    mlvl_mhs[o] = (uint32_t)mhc_face(MEM(0x240F4u)); mlvl_mhs[o + 1] = MEM(0x24324u);
+    mlvl_mhs[o + 2] = MEM(0xC0F04600u); mlvl_mhs[o + 3] = MEM(0xC0F04608u); mlvl_mhs[o + 4] = MEM(0x0004EE68u);
+}
+
 static REQUIRES(LiveViewTask) FAST
 void hack_liveview_more()
 {
     if (more_hacks && shamem_read(0xc0f383d4) != 0x4f0010) /* excludes mcm mode on eosm */
     {
-        void (*aewbSuspend)() =
+        void (*aewbSuspend)(uint32_t) =   /* MHC1: FF23FF10 cte jen param_1 (ctx; 0 = assert) */
         cam_eos_m ? 0xff2606f4 :
         cam_5d3_113 ? 0xff23bc60 :
         cam_5d3_123 ? 0xff23ff10 :
         0;
-        
-        void (*lvfaceEnd)() =
+
+        uint32_t (*lvfaceEnd)() =   /* MHC1: vraci MEM(0x25F94) (FF16E318) */
         cam_eos_m ? 0xff177ff8 :
         cam_5d3_113 ? 0xff16d77c :
         cam_5d3_123 ? 0xff16e318 :
@@ -2693,13 +2718,33 @@ void hack_liveview_more()
          * UnregisterVDInterruptCBR AEWB (handle globalni MEM(0x292CC) [R agent A]) ⇒ tik AE/WB pryc, automat AEWB zustane st4; Small hacks (aewb_enableaewb 0) AE/WB jen ZAMKNE, vypocet AeWb bezi dal; Canonuv suspend = COM_ACT 0xC (TryPostEvent 0x17D54(MEM(A+4), A, 14, 0, 0xC), A = MEM(0x24354)) — research_2026_11_16_nativni_ulohy/A §4, §7.
          * Obnova: Pause/ResumeLiveView na konci kazdeho REC = restart LV, Canon pri startu LV sam vola aewbInit/aewbStart* + lvfaceStart. */
         WillSuspendAeWbTask = 1; // we are going to suspend AeWb task (check code around shutter_blanking_idle in crop_rec.c)
+        const int mhc = cam_5d3_123 ? (mlvl_mhc & 1) : 0;   /* MHC1: paku a snimek PRED cist PRED msleep — u paky 0 mezi msleep a lvfaceEnd nic (r2 jako dnes) */
+        if (cam_5d3_123) { mlvl_mhs[1] = (uint32_t)mhc; mhc_rd(2); }
         msleep(20);
-        
-        lvfaceEnd();
-        
+
+        uint32_t ctx;
+        if (!mhc)
+        {
+            ctx = lvfaceEnd();
+            if (cam_5d3_123) mlvl_mhs[12] = 0xFFFFFFFFu;
+        }
+        else
+        {
+            const uint32_t b = MEM(0x240F4u);
+            if (mhc_face(b) >= 0 && MEM(b + 4u) != 0)
+            {
+                int (*TryPostEvent)(uint32_t, uint32_t, int, int, int) = (void *)0x17D54;   /* jako member cb LVFACE FF0DD4C0, jen bez jeho assertu */
+                const int r = TryPostEvent(MEM(b + 4u), b, 14, 0, 0xC);
+                mlvl_mhs[12] = (uint32_t)r; if (r & 1) mlvl_mhs[16]++; else mlvl_mhs[15]++;
+            }
+            else { mlvl_mhs[14]++; mlvl_mhs[12] = 0xFFFFFFFEu; lvfaceEnd(); }
+            ctx = MEM(0x25F94u);   /* tytez ctx pro aewbSuspend jako po primem lvfaceEnd (ten vraci MEM(0x25F94)) ⇒ AEWB v obou ramenech stejne */
+        }
+        if (cam_5d3_123) { mhc_rd(7); mlvl_mhs[13] = (uint32_t)get_ms_clock(); mlvl_mhs[0]++; }   /* [0] posledni ⇒ lvdbg vidi uplny snimek */
+
         if (more_hacks == 2)
         {
-            aewbSuspend();
+            aewbSuspend(ctx);
         }
     }
     
