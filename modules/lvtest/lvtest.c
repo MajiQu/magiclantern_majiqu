@@ -1131,7 +1131,8 @@ static uint32_t lcd_ys(void)   /* soucet Y 192 bodu × 2 (prumer = / 384) zobraz
 }
 static void rec_pre(void) { rec_pre_ys = lcd_ys(); rec_push0 = &crop_push_n ? crop_push_n : 0u; }   /* PSH2: tesne pred stiskem REC */
 static uint32_t lw_a[LW_NB], lw_h[LW_NB], lw_n = 0, lw_tchg = 0, lw_max = 0, lw_dark = 0, lw_tl = 0, lw_seen = 0, lw_evms = 0, lw_gmax = 0;
-static void lw_reset(uint32_t now) { for (int k = 0; k < LW_NB; k++) lw_a[k] = 0; lw_n = 0; lw_tchg = now; lw_max = 0; lw_dark = 0; lw_tl = 0; lw_seen = 0; lw_evms = 0; lw_gmax = 0; }
+static uint32_t lw_ysum = 0, lw_yn = 0;   /* PSH5: prumer Y hodnocenych vzorku okna (kalibrace pushe za REC proti „LCD pred REC Y“) */
+static void lw_reset(uint32_t now) { lw_ysum = 0; lw_yn = 0; for (int k = 0; k < LW_NB; k++) lw_a[k] = 0; lw_n = 0; lw_tchg = now; lw_max = 0; lw_dark = 0; lw_tl = 0; lw_seen = 0; lw_evms = 0; lw_gmax = 0; }
 static void lw_tick(uint32_t now, int eval)
 {
     const uint32_t a = disp_addr();
@@ -1148,6 +1149,7 @@ static void lw_tick(uint32_t now, int eval)
     if (!eval) { if (ys >= LW_DARK * 384u && now - lw_tchg > lw_gmax) lw_gmax = now - lw_tchg; return; }   /* T2v17: rozjezd jen INFO (tma nehodnocena) */
     if (!lw_seen) { lw_seen = 1; lw_tchg = now; }   /* zacatek hodnoceni: stani pred nim (rozjezd LV) se nepocita */
     const uint32_t dt = lw_tl ? now - lw_tl : 0u; lw_tl = now; lw_evms += dt;
+    lw_ysum += ys / 384u; lw_yn++;   /* PSH5 */
     if (ys < LW_DARK * 384u) { lw_dark += dt; lw_tchg = now; return; }   /* tma = nehodnoceno */
     if (now - lw_tchg > lw_max) lw_max = now - lw_tchg;
 }
@@ -2094,8 +2096,8 @@ static void t0_tick(uint32_t now)
         if (!rec_dt) { rec_dt = now | 1u; rec_len = st_t - rec_t; t0_log("   REC zastaven za %d ms (delka %d ms)\n", (int)(now - st_t), (int)rec_len); sd_log("po REC");
             const uint32_t np = tev_d(tevR, LT_NOPRV), rf = lw_seen ? lw_max : 0u;   /* T2v16: nahled za REC — stal / cerno (REC bez nahledu z Crop mood = N/A) */
             const int py = (int)(rec_pre_ys / 384u), rdk = !np && lw_evms >= 1000u && lw_dark * 10u >= lw_evms * 9u && py >= (int)LW_LIT;   /* PSH2 */
-            t0_log("   nahled za REC: LCD stal max %d ms, tma %d z %d ms, LCD pred REC Y %d%s | push bitu %d EV: nahrad %d, start mlv_lite ok %d / AeWb nechan %d, cekani %d ms ⇒ %s\n",
-                   (int)rf, (int)lw_dark, (int)lw_evms, py, np ? " (REC bez nahledu — Crop mood)" : "",
+            t0_log("   nahled za REC: LCD stal max %d ms, tma %d z %d ms, LCD pred REC Y %d za REC Y %d%s | push bitu %d EV: nahrad %d, start mlv_lite ok %d / AeWb nechan %d, cekani %d ms ⇒ %s\n",
+                   (int)rf, (int)lw_dark, (int)lw_evms, py, lw_yn ? (int)(lw_ysum / lw_yn) : -1, np ? " (REC bez nahledu — Crop mood)" : "",
                    &crop_push_bits ? crop_push_bits() : -1, &crop_push_n ? (int)(crop_push_n - rec_push0) : -1,
                    &mlvl_psh[0] ? (int)mlvl_psh[1] : -1, &mlvl_psh[0] ? (int)mlvl_psh[2] : -1, &mlvl_psh[0] ? (int)mlvl_psh[3] : -1,
                    np ? "N/A" : rf >= LCDF_MS ? "CHYBA: nahled za REC stal" : rdk ? "CHYBA: nahled za REC cerny (pred REC svetly)" : lw_seen ? "OK" : "nemereno (REC < 1,5 s / displej vyp)");
