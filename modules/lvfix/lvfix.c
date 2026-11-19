@@ -1489,7 +1489,8 @@ static void x5cp_task(void)
             if (r) { const uint32_t fl = (RECORDING ? 1u : 0u) | (gui_menu_shown() ? 2u : 0u) | (x5cp_flag ? 0u : 4u) | (kp_cur == kp_hi ? 8u : 0u);   /* FX252: rozklad (pasivne); FX254: 8 = rameno kp_hi */
                 cpx_menu = (fl & 2u) ? 1u : 0u;   /* FX256 */
                 cpx_note(t0 - x5cp_req_t, t1 - t0, x5cp_flag ? x5cp_cbr_t - ts : 0u, x5cp_flag ? o4_cpend_t - x5cp_cbr_t : 0u, fl);
-                if (x5cp_flag) { sm_note(x5cp_dst - x5cp_w, x5cp_pitch, x5cp_w, x5cp_h, cpx_kaw); jy_note(x5cp_dst - x5cp_w, x5cp_pitch, x5cp_w, x5cp_h); vl_black(x5cp_dst - x5cp_w, x5cp_pitch, x5cp_h, zc == 1u ? x5z_y0 + x5z_H : 0u); }   /* FX519: se zoomem spodek zvetseneho orezu */   /* FX269 */ } }   /* FX258 recon; FX261 jas */
+                if (x5cp_flag) { if (lvfix_dbgkit && !RECORDING) { sm_note(x5cp_dst - x5cp_w, x5cp_pitch, x5cp_w, x5cp_h, cpx_kaw); jy_note(x5cp_dst - x5cp_w, x5cp_pitch, x5cp_w, x5cp_h); }   /* E2 (FX705): diag jen s kitem mimo REC (prod nikdy; 487–1 081 nekes. cteni/sn.) */
+                    vl_black(x5cp_dst - x5cp_w, x5cp_pitch, x5cp_h, zc == 1u ? x5z_y0 + x5z_H : 0u); }   /* FX519: se zoomem spodek zvetseneho orezu */   /* FX269 */ } }   /* FX258 recon; FX261 jas */
         x5cp_busy = 0;
     }
 }
@@ -3152,7 +3153,7 @@ static void slr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
         }
     }
     if (x5a1_on && !RECORDING && !r5_rm) { uint32_t tp = a1_tap; if (tp) { EngDrvOut(0xC0F37014u, tp); a1g1_n++; a1tap_n++; } }   /* FX158 G1 / FX164 a1_tap: RAW odbocka (jen a1, nikdy REC) */
-    jas_step();   /* FX261 */
+    if (lvfix_dbgkit && !RECORDING) jas_step();   /* FX261; E2 (FX705): pasivni mereni jen s kitem mimo REC (prod nikdy) */
     uint32_t t0 = (uint32_t)get_us_clock();
     slr_t = t0; slr_n++;
     { uint32_t cr = MEM(0x25F1Cu + 0x34u) & 0x1FFFFFFFu; slr_to[slr_ton & 15u] = (int32_t)((regs[0] & 0x1FFFFFFFu) - cr); cz8_dt[slr_ton & 15u] = cz8_tstop ? (int32_t)(t0 - cz8_tstop) : -1; slr_ton++; }   /* CZ5: kam ML prave prezbroji ch4; CZ8: slurp − posledni STOP x5 (us) */
@@ -7149,7 +7150,7 @@ static void ctl_task(void *unused)
         tl_sample(now);
         cpu_sample(now);   /* B1486 */
         is13_cache = lv && IS13V((uint32_t)shamem_read(0xC0F06804u));   /* B1508 */
-        if (is13_cache) { dsq_gate_sample(); ek_sample(); }   /* B1523/B1525 */
+        if (is13_cache && lvfix_dbgkit && !RECORDING) { dsq_gate_sample(); ek_sample(); }   /* B1523/B1525; E2 (FX705): mrtva diagnostika jen s kitem mimo REC (prod nikdy) */
         if (lv) hist_win_tick(pset_armed ? 1 : 0);   /* B1526 */
         bars_tick(now);   /* B1521 */
         nat_bars_tick(now);   /* C169 / HFR60 */

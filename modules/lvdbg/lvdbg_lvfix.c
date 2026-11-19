@@ -1288,7 +1288,7 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | FX186 pyramida 1639 FIRE %d (A %x B %x)", (int)o4_pyr, (unsigned)pya_A[0], (unsigned)pya_B[0]);
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | RC70 (FX704) snimek ch6 + kanaly developu + Fencing 0x24324 + stav LVFACE pri kazdem Add, kruh ch6 64 x 100 ms (i u Fencing uprostred, max 8; jen cteni, kit) | MHC2 lvface pri startu REC = Canon COM_ACT 0xC (konstanta mlv_lite; export %d) | AWS1 paka mlvl_aws %d (0 primy aewbSuspend s ctx lvface, 1 Canon COM_ACT 0xC do AEWB; export %d)",
+    r += snprintf(b + r, n - r, " | RC70 (FX705) snimek ch6 + kanaly developu + Fencing 0x24324 + stav LVFACE pri kazdem Add, kruh ch6 64 x 100 ms (i u Fencing uprostred, max 8; jen cteni, kit) | MHC2 lvface pri startu REC = Canon COM_ACT 0xC (konstanta mlv_lite; export %d) | AWS1 paka mlvl_aws %d (0 primy aewbSuspend s ctx lvface, 1 Canon COM_ACT 0xC do AEWB; export %d) | E2 (FX705) diag lvfix sm/jy/jas/ek/dsq jen kit mimo REC, prod nikdy",
                   &mlvl_lvf[0] ? 1 : 0, &mlvl_aws ? (int)mlvl_aws : -1, &mlvl_aws_c[0] ? 1 : 0);
     if (r > n - 1) r = n - 1;
     if (r > n - 1) r = n - 1;
@@ -1937,7 +1937,7 @@ static void rc70_log(uint32_t now)   /* rl_task: radek snimku za kazde Add + vyp
     if (dgs_n == dgs_logged || fx_pwr_ev || !(*lvdbg_lvd->fio_ok)()) return;
     const uint32_t k = dgs_n; int n = 0;
     if (dgs_logged == 0u) {   /* legenda (jednou za zapnuti): poradi adres v radcich RC70 */
-        n = snprintf(b, sizeof(b), "RC70 legenda (FX704): snimek pri Add = adresy");
+        n = snprintf(b, sizeof(b), "RC70 legenda (FX705): snimek pri Add = adresy");
         for (int i = 0; i < DGS_N && n < (int)sizeof(b) - 12; i++) n += snprintf(b + n, sizeof(b) - n, " %x", (unsigned)dgs_adr[i]);
         n += snprintf(b + n, sizeof(b) - n, " + MMIO C0F05018 + stin C0F05018 + stav LVFACE | kruh RC70R: t c6 ptr6 stin5018 cbr6 fen24324 S face\n");
         FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (f) { FIO_WriteFile(f, b, (size_t)(n > (int)sizeof(b) - 1 ? (int)sizeof(b) - 1 : n)); FIO_CloseFile(f); }
