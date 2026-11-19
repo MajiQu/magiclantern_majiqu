@@ -777,6 +777,7 @@ static void ui_qm_cfg_tick(uint32_t now)
 /* PROD1 (user 03.11.: prod pri chybe = crash log + 1 radek stopy): radek pro crash log jadra (debug.c save_crash_log cte ml_crash_trace).
  * Pripravuje se predem v ulohe ui (1× / 2 s, i za REC — jen RAM, zadny zapis), dva buffery na stridacku ⇒ jadro vzdy cte cely radek. */
 extern const char * volatile ml_crash_trace __attribute__((weak));
+extern volatile uint32_t __attribute__((weak)) mlvl_psh[4];   /* PSH3 (19.11.): mlv_lite push bitu [0] startu [1] ok [2] bez nahrady [3] cekani ms — do CRASH logu (FX696 ERR70 bez T2 logu) */
 static char qm_trace[2][128];
 static void qm_trace_tick(uint32_t now)
 {
@@ -787,9 +788,10 @@ static void qm_trace_tick(uint32_t now)
     int w = 0, h = 0, sq = 1; char ft[12] = "?";
     const int f = r >= 0 ? crop_qm_dims(r, k < 0 ? 0 : k, &w, &h, &sq) : 0;
     if (f > 0 && k >= 0) qm_fps_lab(f, ft, sizeof(ft));
-    snprintf(qm_trace[i], sizeof(qm_trace[i]), "KIB %s | Crop mood %s %s | %dx%d x%d %s fps | %s | lv %d rec %d gd %d",
+    snprintf(qm_trace[i], sizeof(qm_trace[i]), "KIB %s | Crop mood %s %s | %dx%d x%d %s fps | %s | lv %d rec %d gd %d | psh %d/%d/%d %d",
              UI_BUILD, md == 1 ? "1x3" : md == 2 ? "3x3" : md == 3 ? "1x1" : "OFF", r >= 0 && crop_qm_name(r) ? crop_qm_name(r) : "-",
-             w, h, sq, ft, u >= 0 ? qm_bits_lab[u] : "?", lv ? 1 : 0, RECORDING ? 1 : 0, get_global_draw());
+             w, h, sq, ft, u >= 0 ? qm_bits_lab[u] : "?", lv ? 1 : 0, RECORDING ? 1 : 0, get_global_draw(),
+             &mlvl_psh[0] ? (int)mlvl_psh[0] : -1, &mlvl_psh[0] ? (int)mlvl_psh[1] : -1, &mlvl_psh[0] ? (int)mlvl_psh[2] : -1, &mlvl_psh[0] ? (int)mlvl_psh[3] : -1);
     ml_crash_trace = qm_trace[i];
 }
 void ui_qm_tick(uint32_t now, int on)

@@ -2574,7 +2574,7 @@ int is_more_hacks_selected()
 static int WillSuspendAeWbTask = 0; // flag tells that we are going to suspend AeWb task
 /* PSH2 (19.11.2026): crop_rec pushne C0F42744 (jas nahledu analogovych bitu) jen prepisem zapisu AeWb ⇒ pred aewbSuspend musi AeWb zapsat aspon 1x
  * s pushem (mlvl_push_arm), jinak je nahled za REC v 1x1/1x3 8–10 b cerny (More hacks 2). Citace mlvl_psh: [0] start REC s analog. bity + More hacks 2,
- * [1] nahrada pred suspendem OK, [2] bez nahrady do PSH_WAIT_MS ⇒ AeWb NEodpojen (nahled ma prednost), [3] posledni cekani ms. */
+ * [1] nahrada pred suspendem OK, [2] bez nahrady do PSH_WAIT_MS (PSH3: AeWb se odpoji i tak), [3] posledni cekani ms. */
 #define PSH_WAIT_MS 300   /* AeWb pise kazdy snimek: 24p ~42 ms, 5.8K 5 fps 200 ms */
 volatile int mlvl_push_arm = 0;
 volatile uint32_t mlvl_psh[4] = { 0 };
@@ -2707,16 +2707,17 @@ void hack_liveview_more()
         
         if (more_hacks == 2)
         {
-            int susp = 1;
             if (&crop_push_bits && &crop_push_n && crop_push_bits() > 0)   /* PSH2: analog. bity ⇒ nejdriv 1 zapis AeWb s pushem */
             {
                 const uint32_t n0 = crop_push_n, t0 = get_ms_clock();
                 mlvl_psh[0]++; mlvl_push_arm = 1;
                 while (crop_push_n == n0 && get_ms_clock() - t0 < PSH_WAIT_MS) msleep(10);
                 mlvl_psh[3] = get_ms_clock() - t0;
-                if (crop_push_n != n0) mlvl_psh[1]++; else { mlvl_psh[2]++; susp = 0; }
+                if (crop_push_n != n0) mlvl_psh[1]++; else mlvl_psh[2]++;
             }
-            if (susp) aewbSuspend();
+            /* PSH3 (FX696 [M]: ERR70 hJpegMemSuite po 1. REC 12 b, priciny nezname): AeWb VZDY odpojit jako FX694 — zadna vetev s AeWb za REC
+             * (stav, ktery pametove rozvrzeni od 17.11. nikdy nezazilo); bez nahrady do PSH_WAIT_MS je nahled jen tmavy jako dosud (mlvl_psh[2]). */
+            aewbSuspend();
         }
     }
     
