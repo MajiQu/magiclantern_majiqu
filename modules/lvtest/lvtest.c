@@ -1112,6 +1112,24 @@ static void hz2_dump(const char *tag)
 #define LW_DARK 16u
 /* T2v17 (R1, 25.10.): stani i v ROZJEZDU okna (prvni MEAS_GRACE s, nehodnoceno) jako INFO — FX344 [M]: oba zaseky LAD padly do rozjezdu ⇒
  * detektor bez pozitivni kontroly; LAD (ch5 stoji 2 s ⇒ bounce) musi dat >= ~2000 ms, zdravy rozjezd mene. */
+/* PSH2 (19.11., user „nas test to nezachycuje“): tma za REC se jako „tmava scena“ nehodnotila ⇒ cerny nahled analog. bitu 0/204 svetlych prosel branou.
+ * Ted: jas LCD tesne pred stiskem REC (stejne body jako lw_tick); svetly pred REC (Y >= LW_LIT) a tma >= 90 % hodnoceneho okna za REC ⇒ CHYBA F_RECDARK.
+ * Tmava scena (terminal, zhasly notebook) je tmava uz pred REC ⇒ nehodnoti se (FX695 kroky 345/357/1089 [M snimky]). */
+#define LW_LIT 30u
+static uint32_t rec_pre_ys = 0, rec_push0 = 0;
+extern volatile uint32_t __attribute__((weak)) crop_push_n;   /* crop_rec PSH2: nahrad C0F42744 pushem analog. bitu */
+extern int __attribute__((weak)) crop_push_bits(void);
+extern volatile uint32_t __attribute__((weak)) mlvl_psh[4];   /* mlv_lite PSH2: [0] startu s analog. bity + More 2, [1] push pred suspendem ok, [2] AeWb nechan, [3] cekani ms */
+static uint32_t lcd_ys(void)   /* soucet Y 192 bodu × 2 (prumer = / 384) zobrazovaneho bufferu; 0 = displej vyp / bez bufferu */
+{
+    const uint32_t a = disp_addr();
+    if (!a || !display_is_on()) return 0;
+    const volatile uint32_t *p = (const volatile uint32_t *)(a | 0x40000000u);
+    uint32_t ys = 0;
+    for (uint32_t y = 0; y < 12u; y++) for (uint32_t x = 0; x < 16u; x++) { const uint32_t w = p[(20u + 40u * y) * 360u + 11u + 22u * x]; ys += ((w >> 8) & 0xFFu) + (w >> 24); }
+    return ys;
+}
+static void rec_pre(void) { rec_pre_ys = lcd_ys(); rec_push0 = &crop_push_n ? crop_push_n : 0u; }   /* PSH2: tesne pred stiskem REC */
 static uint32_t lw_a[LW_NB], lw_h[LW_NB], lw_n = 0, lw_tchg = 0, lw_max = 0, lw_dark = 0, lw_tl = 0, lw_seen = 0, lw_evms = 0, lw_gmax = 0;
 static void lw_reset(uint32_t now) { for (int k = 0; k < LW_NB; k++) lw_a[k] = 0; lw_n = 0; lw_tchg = now; lw_max = 0; lw_dark = 0; lw_tl = 0; lw_seen = 0; lw_evms = 0; lw_gmax = 0; }
 static void lw_tick(uint32_t now, int eval)
@@ -1180,8 +1198,8 @@ static int pfile_emerg(int p)
 /* ── verdikt useku prehravani z rozdilu stavu (s0 = po rozjezdu, s1 = po SEG_MS) ── */
 enum { F_START = 1, F_FEWDEC = 2, F_DECERR = 4, F_RAW0 = 8, F_LCDBLACK = 16, F_NOSAMP = 32, F_EMERG = 64, F_END = 128, F_SAMESZ = 256, F_NOCLIP = 512, F_REC = 1024, F_FILE = 2048,
        F_MODE = 4096, F_LVFPS = 8192, F_LVLAG = 16384, F_LVFZ = 32768, F_LVOFF = 65536, F_LCDSTILL = 131072, F_FRAMES = 262144, F_MENU = 524288,
-       F_SDPART = 1048576, F_CERR = 2097152, F_LCDFRZ = 4194304, F_LCDFIX = 8388608, F_PART = 16777216, F_DUP = 33554432, F_RECFRZ = 67108864, F_RES = 134217728 };
-#define F_N 28
+       F_SDPART = 1048576, F_CERR = 2097152, F_LCDFRZ = 4194304, F_LCDFIX = 8388608, F_PART = 16777216, F_DUP = 33554432, F_RECFRZ = 67108864, F_RES = 134217728, F_RECDARK = 268435456 };
+#define F_N 29
 enum { W_STALL = 1, W_IMG = 2, W_PSKIP = 4 };   /* T2v16: VAROVANI (krok OK, verdikt „S VYHRADOU“); W_IMG jen INFO (prahy metrik se kalibruji z cisteho behu) */
 #define W_VERD (W_STALL | W_PSKIP)
 #define W_N 3
@@ -1238,7 +1256,7 @@ static void reasons(int bad, char *o, int n)
                                          "klipu chybi snimky", "ML menu se neotevrelo / nezavrelo", "SD cast klipu (.M00) chybi nebo je prazdna (spanning)",
                                          "chyby komprese za REC (rozbite snimky)", "LCD stal >= 1 s (zivost po 100 ms)", "zasek LCD nevyresen (pojistka lvfix)",
                                          "neuplne (ruzove) snimky v zaznamu", "opakovane / castecne opakovane snimky v zaznamu (8 oken 64 B)", "nahled za REC stal >= 1 s",
-                                         "rozliseni zaznamu nesedi s Crop mood (RAWI vs tabulka crop_rec)" };
+                                         "rozliseni zaznamu nesedi s Crop mood (RAWI vs tabulka crop_rec)", "nahled za REC cerny (LCD pred REC svetly)" };
     int m = 0; o[0] = 0;
     for (int i = 0; i < F_N; i++) if (bad & (1 << i)) m += snprintf(o + m, n - m, "%s%s", m ? ", " : "", nm[i]);
 }
@@ -1480,7 +1498,7 @@ static void act_run(uint32_t now)
         t0_log("   REC %d s (nejnovejsi pred REC %s, LV 6804 %x, pamet malloc %d alloc %d max %d)\n", (int)(rec_ms / 1000u), rec_prev, (unsigned)shamem_read(0xC0F06804u), GetFreeMemForMalloc(), GetFreeMemForAllocateMemory(), am_max());
         if (rec_full) rf_pre(now);
         sd_log("pred REC");
-        tev_snap(tevR); lw_reset(now);   /* T2v16: citace lvfix a zivost nahledu za tento REC */
+        tev_snap(tevR); lw_reset(now); rec_pre();   /* T2v16: citace lvfix a zivost nahledu za tento REC; PSH2: jas LCD pred REC */
         schedule_movie_start(); go(ST_REC_ON, now); return;
     }
     if (a->a == A_RECNOW) {   /* RR1 (FX591): REC HNED po odkryti — bez IDLE_MS a bez cteni karty (zamek po REC musi sam vedet, kdy je kamera pripravena); rec_prev beze zmeny (A_CHECK 2) */
@@ -1489,7 +1507,7 @@ static void act_run(uint32_t now)
         rec_no++; rec_full = 0; rf_self = 0; rf_str = 0;   /* XT1 */
         t0_log("   REC HNED %d s: stisk +%d ms po uvolneni zamku (epizoda %d, kryt %d ms, konec %d)\n", (int)(rec_ms / 1000u),
                r && r[RRS_REL] ? (int)(now - r[RRS_REL]) : -1, r ? (int)r[RRS_EP] : -1, r ? (int)r[RRS_KMS] : -1, r ? (int)r[RRS_END] : -1);
-        tev_snap(tevR); lw_reset(now);
+        tev_snap(tevR); lw_reset(now); rec_pre();
         rn_on = 1; rn_n = 1; rn_t = now; rn_neat = rn_neat0 = r ? r[RRS_NEAT] : 0u;
         schedule_movie_start(); go(ST_REC_ON, now); return;
     }
@@ -2075,9 +2093,14 @@ static void t0_tick(uint32_t now)
         if (RECORDING) { rec_dt = 0; if (now - st_t > 20000u) { step_bad |= F_REC; t0_log("   REC se nezastavil do 20 s\n"); t0_abort("REC nejde zastavit", now); } return; }
         if (!rec_dt) { rec_dt = now | 1u; rec_len = st_t - rec_t; t0_log("   REC zastaven za %d ms (delka %d ms)\n", (int)(now - st_t), (int)rec_len); sd_log("po REC");
             const uint32_t np = tev_d(tevR, LT_NOPRV), rf = lw_seen ? lw_max : 0u;   /* T2v16: nahled za REC — stal / cerno (REC bez nahledu z Crop mood = N/A) */
-            t0_log("   nahled za REC: LCD stal max %d ms, tma (nehodnoceno) %d z %d ms%s ⇒ %s\n", (int)rf, (int)lw_dark, (int)lw_evms, np ? " (REC bez nahledu — Crop mood)" : "",
-                   np ? "N/A" : rf >= LCDF_MS ? "CHYBA: nahled za REC stal" : lw_seen ? "OK" : "nemereno (REC < 1,5 s / displej vyp)");
+            const int py = (int)(rec_pre_ys / 384u), rdk = !np && lw_evms >= 1000u && lw_dark * 10u >= lw_evms * 9u && py >= (int)LW_LIT;   /* PSH2 */
+            t0_log("   nahled za REC: LCD stal max %d ms, tma %d z %d ms, LCD pred REC Y %d%s | push bitu %d EV: nahrad %d, start mlv_lite ok %d / AeWb nechan %d, cekani %d ms ⇒ %s\n",
+                   (int)rf, (int)lw_dark, (int)lw_evms, py, np ? " (REC bez nahledu — Crop mood)" : "",
+                   &crop_push_bits ? crop_push_bits() : -1, &crop_push_n ? (int)(crop_push_n - rec_push0) : -1,
+                   &mlvl_psh[0] ? (int)mlvl_psh[1] : -1, &mlvl_psh[0] ? (int)mlvl_psh[2] : -1, &mlvl_psh[0] ? (int)mlvl_psh[3] : -1,
+                   np ? "N/A" : rf >= LCDF_MS ? "CHYBA: nahled za REC stal" : rdk ? "CHYBA: nahled za REC cerny (pred REC svetly)" : lw_seen ? "OK" : "nemereno (REC < 1,5 s / displej vyp)");
             if (!np && rf >= LCDF_MS) step_bad |= F_RECFRZ;
+            if (rdk) step_bad |= F_RECDARK;
             if (!np && rf > ag_rfrz) { ag_rfrz = rf; ag_rfrzs = (uint32_t)step_no(); }
             return; }
         if (now - rec_dt < (act_i < 3 && SC[sc].st[step_i].act[act_i + 1].a == A_RECNOW ? 0u : 3000u)) return;   /* RR1: pred REC HNED bez 3 s */

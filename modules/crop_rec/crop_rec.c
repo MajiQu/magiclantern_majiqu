@@ -1678,52 +1678,27 @@ int crop_mood_pushdec(void) { return 0; }   /* export (weak) pro KONFIG lvfix (P
 static CONFIG_INT("crop.hdmi2", cm_hdmi2, 2);   /* FX524: vychozi Fill width (dosud 0 Native ⇒ na ciste instalaci 1x3 na HDMI nedesqueezovane; research_2026_11_07_hdmi_rest K1) */
 int crop_mood_hdmi2(void) { return cm_hdmi2; }   /* export (weak) pro lvfix */
 static inline uint32_t push_dec(int base) { return 0x01010101u * (uint32_t)base; }   /* plný push po kanálech (PUSH1 Auto) */
+/* PSH2 (19.11.2026, memory project_cerny_nahled_za_REC_nizke_bity_2026_11_19): jas nahledu pri analogovych bitech = push C0F42744 jen PREPISEM zapisu
+ * Canonu v tomto haku (AeWb ho pise kazdy snimek). More hacks 2 (FX642, 16.11.) odpoji tik AeWb (aewbSuspend) PRED set_recording_custom ⇒ za RECORDING
+ * uz zadny zapis k prepsani ⇒ nahled 1x1/1x3 8–10 b cerny [M T2: fx636 16.11. 6/0 svetlych, fx684–fx694 0/204]. mlv_lite proto pred aewbSuspend
+ * nastavi mlvl_push_arm a pocka na 1. nahradu (crop_push_n); registr pak drzi push do konce REC (restart LV po REC vrati nativ). */
+extern volatile int __attribute__((weak)) mlvl_push_arm;
+volatile uint32_t crop_push_n = 0;   /* PSH2: nahrad C0F42744 pushem bitu (RAM citac; cte mlv_lite pri startu REC a lvtest do logu) */
+int crop_push_bits(void) { return !is_5D3 ? 0 : OUTPUT_8BIT ? 6 : OUTPUT_9BIT ? 5 : OUTPUT_10BIT ? 4 : OUTPUT_12BIT ? 2 : 0; }   /* push v EV (0 = bez analog. bitu) */
 static inline uint32_t reg_override_bits(uint32_t reg, uint32_t old_val)
 {
 
     /* only apply bit reducing while recording, not while idle */
-    if (RECORDING && is_5D3 && bitdepth)
+    const int rec = RECORDING;
+    if ((rec || (&mlvl_push_arm && mlvl_push_arm)) && is_5D3 && bitdepth)   /* PSH2: push uz od startu REC v mlv_lite (pred aewbSuspend), zbytek jen za RECORDING */
     {
         /* BLK12 (28.10., HLAVNI_POZNATEK_cerveny_zavoj_12b_C0F08560): upstream zde psal 0x7F6 („black level issues with analog gain“) ⇒ v nahledu
          * za REC 1x3 cerveny zavoj (posun cerne × push C0F42744); nativni 0x800 [K ROM engio tabulky FF963454/FF963EDC/FF9657EC] = bez zavoje
          * [M FX373]. 1x1 presety (33K/CENTER_Z) registr nepisou nikdy. V tomto haku nic necist (bezi pro kazdy registr, ~12 000×/s za REC). */
-        if (CROP_PRESET_MENU != CROP_PRESET_CENTER_Z && CROP_PRESET_MENU != CROP_PRESET_33K) *(volatile uint32_t*)0xC0F08560 = 0x800;
-        
-        if (OUTPUT_8BIT)
-        {
-            switch (reg)
-            {
-                /* correct liveview brightness */
-                case 0xC0F42744: return push_dec(6);
-            }
-        }
-        
-        if (OUTPUT_9BIT)
-        {
-            switch (reg)
-            {
-                /* correct liveview brightness */
-                case 0xC0F42744: return push_dec(5);
-            }
-        }
-        
-        if (OUTPUT_10BIT)
-        {
-            switch (reg)
-            {
-                /* correct liveview brightness */
-                case 0xC0F42744: return push_dec(4);
-            }
-        }
-        
-        if (OUTPUT_12BIT)
-        {
-            switch (reg)
-            {
-                /* correct liveview brightness */
-                case 0xC0F42744: return push_dec(2);
-            }
-        }
+        if (rec && CROP_PRESET_MENU != CROP_PRESET_CENTER_Z && CROP_PRESET_MENU != CROP_PRESET_33K) *(volatile uint32_t*)0xC0F08560 = 0x800;
+
+        /* correct liveview brightness: 8 b +6 EV, 9 b +5, 10 b +4, 12 b +2 (jako dosud) */
+        if (reg == 0xC0F42744) { const int b = crop_push_bits(); if (b) { crop_push_n++; return push_dec(b); } }
     }
     
     
