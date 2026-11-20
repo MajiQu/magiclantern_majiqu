@@ -285,10 +285,45 @@ static void tt_note(uint32_t stop)   /* lvr_stop (STOP list): jen RAM */
 #define R4_W 6u   /* t STOP, t START, historie, VD pri START, slr_t, slurpu od predch. START | slr_b << 7 */
 static uint32_t fr_vds[FR_N], fr_vdt[FR_N], fr_h[FR_N], fr_slt[FR_N]; static uint8_t fr_sl8[FR_N];
 static uint32_t r4_ring[R4_N][R4_W], r4_snap[R4_N][R4_W], r4_n = 0, r4_sn = 0, r4_sln = 0;
-extern volatile uint32_t __attribute__((weak)) lvfix_lvf1_on, lvfix_lvf1[16];   /* LVF1 (FX710): paka + citace predfiltru engio/edo mimo REC ve 3x3 40p (jen log) */
-extern volatile uint32_t __attribute__((weak)) lvfix_e40[16];   /* E40 (FX708; FX709 konstanta): citace klipu lvfix (jen log) */
+extern volatile uint32_t __attribute__((weak)) lvfix_lvf1[16];   /* LVF1 (FX710; FX711 konstanta): citace predfiltru engio/edo mimo REC ve 3x3 40p (jen log) */
+extern volatile uint32_t __attribute__((weak)) lvfix_e40[20];   /* E40 (FX708; FX709 konstanta; FX711 [16] F-E): citace klipu lvfix (jen log) */
 #define R4_VD() (MEM(0x00046008u) & 0xFFFFFu)
+/* HE1 (FX711, 20.11.2026, memory research_2026_11_20_40p_zamek/B_rom.md §1/§3): PASIVNI sonda HeadError (jen kit = lvdbg). ISR HEADERROR FF4FA3C4 (IRQ 0x6C) po acku
+ * typu (prymy str do C0F070E0/E8/F0/72CC/72D0) vola MEM(0x33708)(MEM(0x33724)) = NotifyHeadErrorCBR FF16AB64 (ctx+0x3C := 1 ⇒ pristi obsluha Evf bez AW7)
+ * [R overeno 20.11.: r5 = 0x336F8 (literal FF4F9FD8), FF4FA648 ldr r1,[r5,#0x10]; ldrne r0,[r5,#0x2C]; blxne r1; registrace FF4FA660 pise 0x336F8+0x10 a +0x2C].
+ * Zamek faze ½ za REC = HE po kazde A-obsluze (A→S 452/452 [M]); typ a cas HE nikdy nemeren ⇒ obal: v tapu START (LV, ne za REC) jen ve 3x3 40p (x1, radek B 1512)
+ * a pred vypinacem — MEM(0x33708) nenulovy a ne obal ⇒ orig := ukazatel, ukazatel := obal (Canon pri LiveViewPathMode prepise ⇒ znovu); mimo 40p vrati orig.
+ * Obal (kontext ISR): jen cteni RAM / MMIO do kruhu (C0F070DC zbytek po acku — blok C0F07 neni zamceny; ch4 C0F04400/08 cte lvfix bezne; Shrek 0x2D328/2C,
+ * VD 0x46008, ctx+0x2C = RAM), pak orig(ctx). Po vypinaci nic nezapisuje ani neinstaluje, obal jen predava (pravidlo 1). Zapis ukazatele = slovo RAM, ISR cte
+ * stary nebo novy (oba platne). */
+#define HE_N 64u
+#define HE_W 8u
+static volatile uint32_t he_orig = 0, he_n = 0, he_inst = 0, he_rest = 0, he_pwr = 0, he_lvc = 0, he_lvl = 0, he_lv0 = 0, he_lvseg = 0, he_recn = 0;
+static uint32_t he_ring[HE_N][HE_W];   /* t us, C0F070DC, C0F04408, priznaky (1 ch4 bezi, 2 REC, 4 Shrek1, 8 Shrek2, 16 fr_on), VD, ctx+0x2C, snimek (fr_n / r4_n), posl. x1 STOP */
+static uint8_t fr_hen[FR_N]; static uint32_t fr_het[FR_N];   /* HE1: HE v intervalu po STOPu i (pocet, cas posledniho) */
 static uint32_t r4_hist(void) { const uint32_t c = MEM(0x00033724u); return c ? MEM(c + 0x2Cu) : 0xFFFFFFFFu; }
+static void he_wrap(void *ctx)   /* HE1: kontext ISR HEADERROR — jen cteni + kruh, pak puvodni CBR Canonu */
+{
+    const uint32_t o = he_orig;
+    if (!fx_pwr_ev) {
+        const uint32_t k = he_n++, t = (uint32_t)get_us_clock(), c = (uint32_t)ctx;
+        uint32_t *e = he_ring[k % HE_N];
+        e[0] = t; e[1] = MEM(0xC0F070DCu); e[2] = MEM(0xC0F04408u);
+        e[3] = (MEM(0xC0F04400u) & 1u) | (RECORDING ? 2u : 0u) | (MEM(0x0002D328u) ? 4u : 0u) | (MEM(0x0002D32Cu) ? 8u : 0u) | (fr_on ? 16u : 0u);
+        e[4] = R4_VD(); e[5] = c ? MEM(c + 0x2Cu) : 0xFFFFFFFFu; e[6] = fr_on ? fr_n : r4_n; e[7] = hd_tstop;
+        if (fr_on) { he_recn++; if (fr_n > 0 && fr_n <= FR_N) { const uint32_t i = fr_n - 1u; if (fr_hen[i] < 255u) fr_hen[i]++; fr_het[i] = t; } }
+        else he_lvc++;
+    } else he_pwr++;
+    if (o) ((void (*)(void *))o)(ctx);
+}
+static void he_arm(void)   /* HE1: tap START mimo REC — obal jen ve 3x3 40p (x1, B 1512), jinak vratit puvodni */
+{
+    if (fx_pwr_ev) return;   /* pravidlo 1 */
+    const uint32_t cur = MEM(0x00033708u), w = (uint32_t)&he_wrap;
+    const int want = lv_dispsize == 1 && &crop_mood_hfr && ((uint32_t)crop_mood_hfr(2) & 0xFFFFu) == 1512u;
+    if (want) { if (cur && cur != w) { he_orig = cur; MEM(0x00033708u) = w; he_inst++; } }
+    else if (cur == w && he_orig) { MEM(0x00033708u) = he_orig; he_rest++; }
+}
 static void lvr_stop(uint32_t fl, uint32_t r, uint32_t w)   /* UK8 C2: tap stop (kit) — PL71 + MOD50 po snimcich */
 {
     if (tt_on) tt_note(hd_tstop);   /* TTL5 (pred branou fr_on/FR_N: kruh i v dlouhem klipu) */
@@ -299,6 +334,7 @@ static void lvr_stop(uint32_t fl, uint32_t r, uint32_t w)   /* UK8 C2: tap stop 
     fr_us[i] = hd_tstop; fr_st[i] = 0; fr_hk[i] = 0; fr_cn[i] = 0;
     fr_f[i] = fl | ((r & 0xFFFu) << 4) | ((w > 0xFFFFu ? 0xFFFFu : w) << 16);
     fr_sz[i] = MEM(0x00031610u);
+    fr_hen[i] = 0; fr_het[i] = 0;   /* HE1 */
     fr_vds[i] = R4_VD(); fr_vdt[i] = 0; fr_h[i] = 0xFFFFFFFFu; fr_slt[i] = 0; fr_sl8[i] = 0;   /* R40F: VD tohoto snimku (STOP je ~0,5–1,4 ms po HEAD3, dalsi VD az +3,36 ms) */
 }
 static volatile uint32_t sw_tend = 0;
@@ -332,8 +368,10 @@ static void lvr_start(uint32_t t)   /* UK8 C2: tap start (kit) — MOD60 cas STA
     {   const uint32_t sn = slr_n, d = sn - r4_sln; r4_sln = sn;   /* R40F: slurpu ML od predchoziho START (jen cteni RAM) */
         const uint32_t s8 = (d > 15u ? 15u : d) | (slr_b ? 0x80u : 0u), h = r4_hist(), vd = R4_VD();
         if (fr_on) { if (fr_n > 0 && fr_n <= FR_N && !fr_st[fr_n - 1]) { const uint32_t i = fr_n - 1; fr_vdt[i] = vd; fr_h[i] = h; fr_slt[i] = slr_t; fr_sl8[i] = (uint8_t)s8; } }
-        else { uint32_t *e = r4_ring[r4_n % R4_N]; e[0] = hd_tstop; e[1] = t; e[2] = h; e[3] = vd; e[4] = slr_t; e[5] = s8; r4_n++; }
+        else { const uint32_t hc = he_lvc, hd = hc - he_lvl; he_lvl = hc;   /* HE1: HE od minuleho START (LV) */
+               uint32_t *e = r4_ring[r4_n % R4_N]; e[0] = hd_tstop; e[1] = t; e[2] = h; e[3] = vd; e[4] = slr_t; e[5] = s8 | ((hd > 255u ? 255u : hd) << 8); r4_n++; }
     }
+    if (!RECORDING) he_arm();   /* HE1 (FX711): obal CBR HeadError jen ve 3x3 40p LV */
     if (fr_on && fr_n > 0 && fr_n <= FR_N && !fr_st[fr_n - 1]) fr_st[fr_n - 1] = t;   /* MOD60 */
     if (fr_on && fr_n > 0) win_close(t, fr_n - 1);   /* MOD61 */
 }
@@ -429,16 +467,29 @@ static void __attribute__((noinline)) r4_text(void)   /* R40F: z rl_write (rl_ta
                  &lvfix_e40[0] ? (int)lvfix_e40[0] : -1, ab >> 16, ab & 0xFFFF, (int)nn, (int)cn[0], (int)cn[1], (int)sk[0], (int)sk[1], (int)hbad, (int)dl, (int)vds, per);
     rl_app(rb, n);
     if (&lvfix_e40[0]) {   /* E40 (FX708): citace klipu (lvfix.c e40_*) */
-        n = snprintf(rb, sizeof(rb), "R40F E40 klip %d (konst %d): ISR %d zbrojeno %d pozde %d bez vsync %d ch4 bezi %d nd0 %d | x1 STOP %d, s nasim zbrojenim %d (ch4 stal %d), bez neho s ch4 %d | slurp ML preskocen %d normalne %d | zbrojeni po STOP min %d max %d us\n",
+        n = snprintf(rb, sizeof(rb), "R40F E40 klip %d (konst %d): ISR %d zbrojeno %d pozde %d bez vsync %d ch4 bezi %d nd0 %d | x1 STOP %d, s nasim zbrojenim %d (ch4 stal %d), bez neho s ch4 %d | slurp ML preskocen %d normalne %d | zbrojeni po STOP min %d max %d us | F-E odmitnuto %d\n",
                      (int)lvfix_e40[1], (int)lvfix_e40[0], (int)lvfix_e40[2], (int)lvfix_e40[3], (int)lvfix_e40[4], (int)lvfix_e40[5], (int)lvfix_e40[6], (int)lvfix_e40[7],
-                     (int)lvfix_e40[8], (int)lvfix_e40[9], (int)lvfix_e40[10], (int)lvfix_e40[15], (int)lvfix_e40[11], (int)lvfix_e40[12], (int)lvfix_e40[13], (int)lvfix_e40[14]);
+                     (int)lvfix_e40[8], (int)lvfix_e40[9], (int)lvfix_e40[10], (int)lvfix_e40[15], (int)lvfix_e40[11], (int)lvfix_e40[12], (int)lvfix_e40[13], (int)lvfix_e40[14], (int)lvfix_e40[16]);
         rl_app(rb, n);
     }
     if (&lvfix_lvf1[0]) {   /* LVF1 (FX710): paka + usek LV pred timto REC (od minuleho PREPARING) */
-        n = snprintf(rb, sizeof(rb), "R40F LVF1: paka %d (pri STOP %d) | usek LV pred REC: STOPu 40p %d, s act %d | engio videno %d odfiltrovano %d propusteno %d | edo odfiltrovano %d | zruseno zive %d\n",
-                     &lvfix_lvf1_on ? (int)lvfix_lvf1_on : -1, (int)lvfix_lvf1[0], (int)lvfix_lvf1[9], (int)lvfix_lvf1[10], (int)lvfix_lvf1[11], (int)lvfix_lvf1[12], (int)lvfix_lvf1[13],
+        n = snprintf(rb, sizeof(rb), "R40F LVF1: konst %d | usek LV pred REC: STOPu 40p %d, s act %d | engio videno %d odfiltrovano %d propusteno %d | edo odfiltrovano %d | zruseno zive %d\n",
+                     (int)lvfix_lvf1[0], (int)lvfix_lvf1[9], (int)lvfix_lvf1[10], (int)lvfix_lvf1[11], (int)lvfix_lvf1[12], (int)lvfix_lvf1[13],
                      (int)lvfix_lvf1[14], (int)lvfix_lvf1[15]);
         rl_app(rb, n);
+    }
+    {   uint32_t hs = 0, hb = 0; for (uint32_t i = 0; i < nn; i++) if (fr_hen[i]) { hs++; if (fr_h[i] != 0xFFFFFFFFu && !(fr_h[i] & 1u)) hb++; }   /* HE1: snimky s HE, z nich po A-obsluze */
+        n = snprintf(rb, sizeof(rb), "R40F HE1: kit 1 | obal instalaci %d navratu %d, orig %x, ukazatel ted %x | HE za tento REC %d (snimku s HE %d, z nich A %d), v LV od minuleho PREPARING %d, celkem %d, po vypinaci %d\n",
+                     (int)he_inst, (int)he_rest, (unsigned)he_orig, (unsigned)MEM(0x00033708u), (int)he_recn, (int)hs, (int)hb, (int)he_lvseg, (int)he_n, (int)he_pwr);
+        rl_app(rb, n);
+        const uint32_t hn = he_n, h0 = hn > 16u ? hn - 16u : 0u; n = 0;
+        for (uint32_t k = h0; k < hn; k++) {   /* posl. 16: dt od posl. x1 STOP, typ C0F070DC, priznaky, ch4 ukazatel, VD − STOP, ctx+0x2C, snimek */
+            const uint32_t *e = he_ring[k % HE_N];
+            n += snprintf(rb + n, sizeof(rb) - n, "R40F HE1 #%d: po STOP %d us | 70DC %x | prizn %x | ch4 %x | VD-STOP %d us | hist %x | snimek %d\n",
+                          (int)k, (int)(e[0] - e[7]), (unsigned)e[1], (unsigned)e[3], (unsigned)e[2], r4_d20(e[4], e[7] & 0xFFFFFu), (unsigned)e[5], (int)e[6]);
+            if (n > (int)sizeof(rb) - 200) { rl_app(rb, n); n = 0; }
+        }
+        if (n) rl_app(rb, n);
     }
     n = snprintf(rb, sizeof(rb), "R40F rezerva m = VD(k+1) - START(k) us: fl0 n %d min %d p5 %d med %d | ch4 bezi n %d min %d p5 %d med %d | slurpu na interval 0:%d 1:%d 2:%d 3+:%d, pri bezicim ch4 %d | slurp po predch. STOP min %d max %d us, pozde (>20 ms) %d\n",
                  mn[0], mn[0] ? r4_tmp[0][0] : 0, mn[0] ? r4_tmp[0][mn[0] / 20] : 0, mn[0] ? r4_tmp[0][mn[0] / 2] : 0,
@@ -446,28 +497,29 @@ static void __attribute__((noinline)) r4_text(void)   /* R40F: z rl_write (rl_ta
                  (int)sl[0], (int)sl[1], (int)sl[2], (int)sl[3], (int)slb, dmin == 999999 ? 0 : dmin, dmax == -999999 ? 0 : dmax, (int)late);
     rl_app(rb, n);
     if (rl_cpi != 14) return;   /* tabulky jen 3x3 presetu 14 (40p / 25p) — LVR buffer 64 kB */
-    n = snprintf(rb, sizeof(rb), "\n=== R40F PO SNIMCICH n=%d: i fl rows preskok hist8 m_us dl sl_n sl_b slurp_po_predch_stop_us start_minus_stop_us ===\n", (int)nn);
+    n = snprintf(rb, sizeof(rb), "\n=== R40F PO SNIMCICH n=%d: i fl rows preskok hist8 m_us dl sl_n sl_b slurp_po_predch_stop_us start_minus_stop_us he_n he_minus_start_us ===\n", (int)nn);
     rl_app(rb, n);
     n = 0;
     for (uint32_t i = 0; i < nn; i++) {
         const uint32_t s8 = fr_sl8[i], h = fr_h[i];
-        n += snprintf(rb + n, sizeof(rb) - n, "%d %d %d %d %d %d %d %d %d %d %d\n", (int)i, (int)(fr_f[i] & 0xFu), (int)((fr_f[i] >> 4) & 0xFFFu),
+        n += snprintf(rb + n, sizeof(rb) - n, "%d %d %d %d %d %d %d %d %d %d %d %d %d\n", (int)i, (int)(fr_f[i] & 0xFu), (int)((fr_f[i] >> 4) & 0xFFFu),
                       h == 0xFFFFFFFFu ? -1 : (int)(h & 1u), h == 0xFFFFFFFFu ? -1 : r4_pc8(h), r4_m(i, nn),
                       (i + 1u < nn && fr_vdt[i]) ? (fr_vdt[i] == fr_vds[i + 1u] ? 1 : 0) : -1, (int)(s8 & 15u), (int)(s8 >> 7),
-                      (i > 0 && (s8 & 15u)) ? (int)(fr_slt[i] - fr_us[i - 1u]) : -1, fr_st[i] ? (int)(fr_st[i] - fr_us[i]) : -1);
+                      (i > 0 && (s8 & 15u)) ? (int)(fr_slt[i] - fr_us[i - 1u]) : -1, fr_st[i] ? (int)(fr_st[i] - fr_us[i]) : -1,
+                      (int)fr_hen[i], (fr_hen[i] && fr_st[i]) ? (int)(fr_het[i] - fr_st[i]) : -999999);
         if (n > (int)sizeof(rb) - 80) { rl_app(rb, n); n = 0; }
     }
     if (n) rl_app(rb, n);
     const uint32_t rn = r4_sn < R4_N ? r4_sn : R4_N, k0 = r4_sn - rn;
-    n = snprintf(rb, sizeof(rb), "\n=== R40F PRED REC (LV, posl. %d z %d snimku): k t_stop_ms start_minus_stop_us preskok hist8 m_us sl_n sl_b slurp_po_predch_stop_us ===\n", (int)rn, (int)r4_sn);
+    n = snprintf(rb, sizeof(rb), "\n=== R40F PRED REC (LV, posl. %d z %d snimku): k t_stop_ms start_minus_stop_us preskok hist8 m_us sl_n sl_b slurp_po_predch_stop_us he_n ===\n", (int)rn, (int)r4_sn);
     rl_app(rb, n);
     n = 0;
     for (uint32_t k = k0; k < r4_sn; k++) {
         const uint32_t *e = r4_snap[k % R4_N], *x = (k + 1u < r4_sn) ? r4_snap[(k + 1u) % R4_N] : 0, *pv = (k > k0) ? r4_snap[(k - 1u) % R4_N] : 0;
         const uint32_t *e0 = r4_snap[k0 % R4_N];
-        n += snprintf(rb + n, sizeof(rb) - n, "%d %d %d %d %d %d %d %d %d\n", (int)(k - k0), (int)((e[0] - e0[0]) / 1000u), (int)(e[1] - e[0]),
+        n += snprintf(rb + n, sizeof(rb) - n, "%d %d %d %d %d %d %d %d %d %d\n", (int)(k - k0), (int)((e[0] - e0[0]) / 1000u), (int)(e[1] - e[0]),
                       e[2] == 0xFFFFFFFFu ? -1 : (int)(e[2] & 1u), e[2] == 0xFFFFFFFFu ? -1 : r4_pc8(e[2]), x ? r4_d20(x[3], e[1] & 0xFFFFFu) : -999999,
-                      (int)(e[5] & 15u), (int)(e[5] >> 7), (pv && (e[5] & 15u)) ? (int)(e[4] - pv[0]) : -1);
+                      (int)(e[5] & 15u), (int)((e[5] >> 7) & 1u), (pv && (e[5] & 15u)) ? (int)(e[4] - pv[0]) : -1, (int)((e[5] >> 8) & 0xFFu));
         if (n > (int)sizeof(rb) - 80) { rl_app(rb, n); n = 0; }
     }
     if (n) rl_app(rb, n);
@@ -1196,6 +1248,7 @@ static void lvr_ev(int ev, uint32_t now)
     case LVFIX_EV_LVR_START:
         rl_hn = 0; rl_lastrow = 0xFFFFFFFFu; rl_ns = 0;
         fr_n = 0; fr_on = 1;   /* MOD50 */
+        he_recn = 0; he_lvseg = he_lvc - he_lv0; he_lv0 = he_lvc;   /* HE1: klip / usek LV od minuleho PREPARING */
         r4_sn = r4_n; for (uint32_t q = 0; q < R4_N; q++) for (uint32_t w = 0; w < R4_W; w++) r4_snap[q][w] = r4_ring[q][w];   /* R40F: kruh LV pred REC (tap START ho za REC nepise) */
         cs_snap(cs0); for (int q = 0; q < PSET_N; q++) ps0[q] = pset_subn[q];   /* MOD63/64 */
         /* PL65: sk_fn nastaven uz pri startu modulu (lvfix_init), gating SK_OK() */

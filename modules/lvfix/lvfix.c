@@ -3050,10 +3050,16 @@ static inline void es2_reg_cbr(void) { if (es2_act && r5_keep && RECORDING && !f
  * snimek ⇒ zalozni slurp ML), vsync tohoto snimku probehl (e40_vsn), ch4 stoji. Vyska = lv_raw_height Canonu = vyska proudu [K src/raw.c:643–651].
  * FX709: KONSTANTA (paka lvfix_e40_on odstranena) — FX708 ABAB [M]: fl4 1/10 293 vs 169/9 491 STOPu, komprese 0/65 vs 3/59 klipu, faze ½ 0 vs 2, LCD Y 46/46
  * (memory project_40p_FX708_E40_vysledek_2026_11_20). Citace lvfix_e40[] = read-only stav pro lvtest (REC+ E40, detektor faze ½) a lvdbg. Po vypinaci nic (fx_pwr_ev). */
-volatile uint32_t lvfix_e40[16] = { 0 };   /* [0] 1 = E40 konstanta (FX709) [1] klip E40 [2] ISR [3] zbrojeno [4] pozde (< 20 ms po STOP) [5] bez vsync [6] ch4 bezi [7] nd 0
+volatile uint32_t lvfix_e40[20] = { 0 };   /* [0] 1 = E40 konstanta (FX709) [1] klip E40 [2] ISR [3] zbrojeno [4] pozde (< 20 ms po STOP) [5] bez vsync [6] ch4 bezi [7] nd 0
                                                [8] x1 STOPu za REC [9] STOP s nasim zbrojenim (ch4 ceka) [10] STOP se zbrojenim, ch4 stoji [11] slurp ML preskocen
-                                               [12] slurp ML normalne [13] min zbrojeni po STOP (us) [14] max [15] STOP s ch4 bez naseho zbrojeni (fl 4 / 8) */
-static volatile uint32_t e40_act = 0, e40_sn = 0, e40_vsn = 0xFFFFFFFFu, e40_tstop = 0, e40_tarm = 0;
+                                               [12] slurp ML normalne [13] min zbrojeni po STOP (us) [14] max [15] STOP s ch4 bez naseho zbrojeni (fl 4 / 8)
+                                               [16] F-E: ISR odmitnut (posledni STOP fl 4/8) [17..19] rezerva */
+/* F-E (FX711, 20.11.2026, memory research_2026_11_20_40p_zamek/A_data_kod.md §4 + project_40p_FX709_E40K_vysledek_2026_11_20): E40 predpoklada, ze dokonceni ch4 = konec
+ * snimku. V zamku faze ½ (Canon HeadError 2-cyklus) to neplati: zachyt zbrojeny slurpem ML po startu proudu je sikmy a konci UPROSTRED dalsiho snimku ⇒ E40 zbrojil
+ * z dokonceni 20,0–24,24 ms po STOP ⇒ dalsi zachyt pres dva snimky ⇒ ROZBITY 2/3 zamku [M FX709 LVR77/93, FX710 LVRe2]. Ciste zbrojeni vzdy >= 24 016 us a vzdy po STOPu
+ * „E“ (nase zbrojeni ceka) nebo „H“ (ch4 stoji) [M 331 klipu]; casem samotnym oddelit nejde (prekryv 24,0–24,24) ⇒ rozlisi stav posledniho STOPu: po STOPu s ch4
+ * bezicim bez naseho zbrojeni (fl 4/8) v tomto intervalu nezbrojit (slurp ML jako L0). Zamek tim nezmizi (F_LATE dal CHYBA), jen klip neni ROZBITY. */
+static volatile uint32_t e40_act = 0, e40_sn = 0, e40_vsn = 0xFFFFFFFFu, e40_tstop = 0, e40_tarm = 0, e40_ok = 0;
 static void e40_cbr(void *ctx)   /* ISR WriteDMACInterrupt(4): ch4 dopsal snimek (3x3 40p za REC) — jako es2_cbr */
 {
     (void)ctx;
@@ -3061,6 +3067,7 @@ static void e40_cbr(void *ctx)   /* ISR WriteDMACInterrupt(4): ch4 dopsal snimek
     const uint32_t now = (uint32_t)get_us_clock();
     lvfix_e40[2]++;
     if (!e40_tstop || now - e40_tstop < 20000u) { lvfix_e40[4]++; return; }   /* dokonceno az po STOP tohoto snimku ⇒ pozdni ⇒ slurp ML */
+    if (!e40_ok) { lvfix_e40[16]++; return; }   /* F-E (FX711): posledni STOP fl 4/8 ⇒ dokoncuje se sikmy zachyt ⇒ nezbrojit (slurp ML) */
     if (e40_vsn != e40_sn) { lvfix_e40[5]++; return; }   /* vsync tohoto snimku jeste neprobehl ⇒ cil mlv_lite neznamy */
     if (MEM(0xC0F04400u) & 1u) { lvfix_e40[6]++; return; }   /* nikdy neprezbrojit zivy ch4 */
     const uint32_t nd = mlvl_next_raw();
@@ -3074,9 +3081,9 @@ static inline void e40_reg_cbr(void) { if (e40_act && RECORDING && !fx_pwr_ev) R
 static void e40_prep(void)   /* MLV PREPARING (uloha): politika klipu E40 — kazdy klip 3x3 40p (radek 40 B 1512, x1, bez FIRE) */
 {
     const uint32_t hb = &crop_mood_hfr ? ((uint32_t)crop_mood_hfr(2) & 0xFFFFu) : 0u;
-    for (uint32_t k = 0; k < 16u; k++) lvfix_e40[k] = 0;
+    for (uint32_t k = 0; k < 20u; k++) lvfix_e40[k] = 0;
     lvfix_e40[13] = 0xFFFFFFFFu;
-    e40_sn = 0; e40_vsn = 0xFFFFFFFFu; e40_tstop = 0; e40_tarm = 0;
+    e40_sn = 0; e40_vsn = 0xFFFFFFFFu; e40_tstop = 0; e40_tarm = 0; e40_ok = 0;
     e40_act = (es_ok && !lvfix_on && lv_dispsize == 1 && hb == 1512u) ? 1u : 0u;
     lvfix_e40[0] = 1u; lvfix_e40[1] = e40_act;   /* politika klipu (pravidlo 14): 1 = E40 bezi v tomto klipu */
     if (e40_act) { es_dst = 0; es_skip = 0; es_flow = 0; es_lost = 0; es_mis = 0; es_mab = 0; }
@@ -3816,6 +3823,7 @@ static void sw_stop_wait(uint32_t *b)
     if (e40_act && !fx_pwr_ev) {   /* E40 (FX708): x1 STOP za REC — cas + pocitadlo pro fazi ISR; nase zbrojeni ⇒ ch4 ceka na proud dalsiho snimku = v poradku (ne fl 4) */
         const uint32_t armed = e40_tarm ? 1u : 0u, run = MEM(0xC0F04400u) & 1u;
         e40_tstop = (uint32_t)get_us_clock() | 1u; e40_sn++; e40_tarm = 0; lvfix_e40[8]++;
+        e40_ok = (run && !armed) ? 0u : 1u;   /* F-E (FX711): E (nase zbrojeni ceka) / H (ch4 stoji) = srovnany zachyt; fl 4/8 = sikmy ⇒ v tomto intervalu ISR nezbroji */
         if (armed && run) { lvfix_e40[9]++; DIAG_STOP(0, 0xFFEu, 0); sk_prev = 0; in_win = 1; DIAG_WIN(); return; }   /* fl 0, r 0xFFE = zbrojeno E40 */
         if (armed) lvfix_e40[10]++;   /* zbrojeni nekdo zrusil ⇒ bezna logika nize */
         else if (run) lvfix_e40[15]++;   /* ch4 bezi bez naseho zbrojeni (pozdni slurp ML) ⇒ bezna logika (fl 4) */
