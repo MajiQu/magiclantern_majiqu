@@ -277,6 +277,17 @@ static void tt_note(uint32_t stop)   /* lvr_stop (STOP list): jen RAM */
     w[7] = hs ? lossless_seg[3] : 0u;
     w[8] = ((&mlvl_tc[0] != 0) ? ((mlvl_tc[14] > 255u ? 255u : mlvl_tc[14]) << 24) : 0u) | (hs ? (((lossless_seg[5] & 1u) << 23) | (lossless_seg[6] & 0x7FFFFFu)) : 0u);
 }
+/* R40F (FX707, 20.11.2026, memory research_2026_11_20_40p_faze/SYNTEZA.md): PASIVNI sonda faze ½ (3x3 40p) — jen cteni RAM ve stavajicich tapech STOP / START
+ * (zadny novy hak, zadny zapis do HW, zadne MMIO): cas VD Canonu MEM(0x46008) = C0242014 & 0xFFFFF pri kazdem VD (ExactData 0x458F8 + 0x710, FF169470 [R 01.11.],
+ * tataz domena jako get_us_clock), historie preskoku obsluhy Evf MEM(ctx + 0x2C), ctx = MEM(0x33724) (bit 0 = tato obsluha preskocila AW7 [R]), slurp ML
+ * (lvfix slr_n / slr_t / slr_b). Za REC po snimcich (index = STOP list fr), mimo REC kruh R4_N snimku, pri startu REC zkopirovan ⇒ LVR „R40F PRED REC“. */
+#define R4_N 64u
+#define R4_W 6u   /* t STOP, t START, historie, VD pri START, slr_t, slurpu od predch. START | slr_b << 7 */
+static uint32_t fr_vds[FR_N], fr_vdt[FR_N], fr_h[FR_N], fr_slt[FR_N]; static uint8_t fr_sl8[FR_N];
+static uint32_t r4_ring[R4_N][R4_W], r4_snap[R4_N][R4_W], r4_n = 0, r4_sn = 0, r4_sln = 0;
+extern volatile int __attribute__((weak)) crop_k1;   /* R40F: paka K1 crop_rec (jen log) */
+#define R4_VD() (MEM(0x00046008u) & 0xFFFFFu)
+static uint32_t r4_hist(void) { const uint32_t c = MEM(0x00033724u); return c ? MEM(c + 0x2Cu) : 0xFFFFFFFFu; }
 static void lvr_stop(uint32_t fl, uint32_t r, uint32_t w)   /* UK8 C2: tap stop (kit) — PL71 + MOD50 po snimcich */
 {
     if (tt_on) tt_note(hd_tstop);   /* TTL5 (pred branou fr_on/FR_N: kruh i v dlouhem klipu) */
@@ -287,6 +298,7 @@ static void lvr_stop(uint32_t fl, uint32_t r, uint32_t w)   /* UK8 C2: tap stop 
     fr_us[i] = hd_tstop; fr_st[i] = 0; fr_hk[i] = 0; fr_cn[i] = 0;
     fr_f[i] = fl | ((r & 0xFFFu) << 4) | ((w > 0xFFFFu ? 0xFFFFu : w) << 16);
     fr_sz[i] = MEM(0x00031610u);
+    fr_vds[i] = R4_VD(); fr_vdt[i] = 0; fr_h[i] = 0xFFFFFFFFu; fr_slt[i] = 0; fr_sl8[i] = 0;   /* R40F: VD tohoto snimku (STOP je ~0,5–1,4 ms po HEAD3, dalsi VD az +3,36 ms) */
 }
 static volatile uint32_t sw_tend = 0;
 static void lvr_win(void)   /* UK8 C2: tap win (kit) — MOD61 mereni okna STOP→START */
@@ -316,6 +328,11 @@ static void win_close(uint32_t t, uint32_t fi)   /* na START listu */
 }
 static void lvr_start(uint32_t t)   /* UK8 C2: tap start (kit) — MOD60 cas START listu, MOD61 konec okna */
 {
+    {   const uint32_t sn = slr_n, d = sn - r4_sln; r4_sln = sn;   /* R40F: slurpu ML od predchoziho START (jen cteni RAM) */
+        const uint32_t s8 = (d > 15u ? 15u : d) | (slr_b ? 0x80u : 0u), h = r4_hist(), vd = R4_VD();
+        if (fr_on) { if (fr_n > 0 && fr_n <= FR_N && !fr_st[fr_n - 1]) { const uint32_t i = fr_n - 1; fr_vdt[i] = vd; fr_h[i] = h; fr_slt[i] = slr_t; fr_sl8[i] = (uint8_t)s8; } }
+        else { uint32_t *e = r4_ring[r4_n % R4_N]; e[0] = hd_tstop; e[1] = t; e[2] = h; e[3] = vd; e[4] = slr_t; e[5] = s8; r4_n++; }
+    }
     if (fr_on && fr_n > 0 && fr_n <= FR_N && !fr_st[fr_n - 1]) fr_st[fr_n - 1] = t;   /* MOD60 */
     if (fr_on && fr_n > 0) win_close(t, fr_n - 1);   /* MOD61 */
 }
@@ -384,6 +401,64 @@ static int rs1_text(char *b, int n);   /* RS1 (FX349, definice u r0_rec_cbr) */
 static int p25_rec_text(char *b, int n);   /* P25 (definice za ob_tick) */
 #define LVR_MAX 1000   /* LV1K (user 19.11.: T2 All FX694 [M] LVR00..99 plne od ~33. min, klip s CHYBOU krok 277 bez LVR): LVR00..LVR99, pak LVR100..LVR999 (8.3 OK) */
 static int rl_next = 0;   /* LV1K: od tohoto cisla hledat volne jmeno (za zapnuti jen roste) — ne ~1000 FIO_GetFileSize od 0 po kazdem klipu */
+static int r4_d20(uint32_t a, uint32_t b) { int d = (int)((a - b) & 0xFFFFFu); return d >= 0x80000 ? d - 0x100000 : d; }   /* R40F: a − b v 20bit us */
+static int r4_pc8(uint32_t h) { int c = 0; for (int k = 0; k < 8; k++) c += (int)((h >> k) & 1u); return c; }
+static void r4_sort(int *v, int n) { for (int i = 1; i < n; i++) { const int x = v[i]; int j = i - 1; while (j >= 0 && v[j] > x) { v[j + 1] = v[j]; j--; } v[j + 1] = x; } }
+static int r4_tmp[2][FR_N];
+static int r4_m(uint32_t i, uint32_t nn) { return (i + 1u < nn && fr_st[i]) ? r4_d20(fr_vds[i + 1u], fr_st[i] & 0xFFFFFu) : -999999; }   /* rezerva: VD(i+1) − START(i) */
+static void __attribute__((noinline)) r4_text(void)   /* R40F: z rl_write (rl_task) — souhrn klipu + po snimcich (preset 14) + kruh pred REC */
+{
+    static char rb[4096]; int n;
+    const uint32_t nn = fr_n < FR_N ? fr_n : FR_N;
+    uint32_t cn[2] = { 0, 0 }, sk[2] = { 0, 0 }, sl[4] = { 0, 0, 0, 0 }, slb = 0, late = 0, dl = 0, vds = 0, hbad = 0; int mn[2] = { 0, 0 }, dmin = 999999, dmax = -999999;
+    for (uint32_t i = 0; i < nn; i++) {
+        const int c = (fr_f[i] & 0xFu) ? 1 : 0; cn[c]++;
+        if (fr_h[i] == 0xFFFFFFFFu) hbad++; else if (fr_h[i] & 1u) sk[c]++;
+        if (i + 1u < nn && fr_vdt[i]) { if (fr_vdt[i] == fr_vds[i + 1u]) dl++; else if (fr_vdt[i] == fr_vds[i]) vds++; }
+        const uint32_t s8 = fr_sl8[i]; sl[(s8 & 15u) > 3u ? 3u : (s8 & 15u)]++; if (s8 & 0x80u) slb++;
+        if (i > 0 && (s8 & 15u)) { const int d = (int)(fr_slt[i] - fr_us[i - 1u]); if (d < dmin) dmin = d; if (d > dmax) dmax = d; if (d > 20000) late++; }
+    }
+    int per = -1, q = 0;   /* perioda VD (median, kontrola semantiky 0x46008: ~25 010 us) — pres r4_tmp[0], pak rezervy po tridach */
+    for (uint32_t i = 0; i + 1u < nn; i++) r4_tmp[0][q++] = r4_d20(fr_vds[i + 1u], fr_vds[i]);
+    r4_sort(r4_tmp[0], q); if (q) per = r4_tmp[0][q / 2];
+    for (uint32_t i = 0; i < nn; i++) { const int c = (fr_f[i] & 0xFu) ? 1 : 0, m = r4_m(i, nn); if (m != -999999) r4_tmp[c][mn[c]++] = m; }
+    r4_sort(r4_tmp[0], mn[0]); r4_sort(r4_tmp[1], mn[1]);
+    const int ab = rl_ab;
+    n = snprintf(rb, sizeof(rb), "R40F klip: K1 paka %d, radek A %d B %d | STOPu %d (fl0 %d, ch4 bezi %d) | preskok AW7 (ctx+0x2C b0) fl0 %d bezi %d, historie necitelna %d | START po dalsim VD %d, VD shoda %d | perioda VD med %d us\n",
+                 &crop_k1 ? (int)crop_k1 : -1, ab >> 16, ab & 0xFFFF, (int)nn, (int)cn[0], (int)cn[1], (int)sk[0], (int)sk[1], (int)hbad, (int)dl, (int)vds, per);
+    rl_app(rb, n);
+    n = snprintf(rb, sizeof(rb), "R40F rezerva m = VD(k+1) - START(k) us: fl0 n %d min %d p5 %d med %d | ch4 bezi n %d min %d p5 %d med %d | slurpu na interval 0:%d 1:%d 2:%d 3+:%d, pri bezicim ch4 %d | slurp po predch. STOP min %d max %d us, pozde (>20 ms) %d\n",
+                 mn[0], mn[0] ? r4_tmp[0][0] : 0, mn[0] ? r4_tmp[0][mn[0] / 20] : 0, mn[0] ? r4_tmp[0][mn[0] / 2] : 0,
+                 mn[1], mn[1] ? r4_tmp[1][0] : 0, mn[1] ? r4_tmp[1][mn[1] / 20] : 0, mn[1] ? r4_tmp[1][mn[1] / 2] : 0,
+                 (int)sl[0], (int)sl[1], (int)sl[2], (int)sl[3], (int)slb, dmin == 999999 ? 0 : dmin, dmax == -999999 ? 0 : dmax, (int)late);
+    rl_app(rb, n);
+    if (rl_cpi != 14) return;   /* tabulky jen 3x3 presetu 14 (40p / 25p) — LVR buffer 64 kB */
+    n = snprintf(rb, sizeof(rb), "\n=== R40F PO SNIMCICH n=%d: i fl rows preskok hist8 m_us dl sl_n sl_b slurp_po_predch_stop_us start_minus_stop_us ===\n", (int)nn);
+    rl_app(rb, n);
+    n = 0;
+    for (uint32_t i = 0; i < nn; i++) {
+        const uint32_t s8 = fr_sl8[i], h = fr_h[i];
+        n += snprintf(rb + n, sizeof(rb) - n, "%d %d %d %d %d %d %d %d %d %d %d\n", (int)i, (int)(fr_f[i] & 0xFu), (int)((fr_f[i] >> 4) & 0xFFFu),
+                      h == 0xFFFFFFFFu ? -1 : (int)(h & 1u), h == 0xFFFFFFFFu ? -1 : r4_pc8(h), r4_m(i, nn),
+                      (i + 1u < nn && fr_vdt[i]) ? (fr_vdt[i] == fr_vds[i + 1u] ? 1 : 0) : -1, (int)(s8 & 15u), (int)(s8 >> 7),
+                      (i > 0 && (s8 & 15u)) ? (int)(fr_slt[i] - fr_us[i - 1u]) : -1, fr_st[i] ? (int)(fr_st[i] - fr_us[i]) : -1);
+        if (n > (int)sizeof(rb) - 80) { rl_app(rb, n); n = 0; }
+    }
+    if (n) rl_app(rb, n);
+    const uint32_t rn = r4_sn < R4_N ? r4_sn : R4_N, k0 = r4_sn - rn;
+    n = snprintf(rb, sizeof(rb), "\n=== R40F PRED REC (LV, posl. %d z %d snimku): k t_stop_ms start_minus_stop_us preskok hist8 m_us sl_n sl_b slurp_po_predch_stop_us ===\n", (int)rn, (int)r4_sn);
+    rl_app(rb, n);
+    n = 0;
+    for (uint32_t k = k0; k < r4_sn; k++) {
+        const uint32_t *e = r4_snap[k % R4_N], *x = (k + 1u < r4_sn) ? r4_snap[(k + 1u) % R4_N] : 0, *pv = (k > k0) ? r4_snap[(k - 1u) % R4_N] : 0;
+        const uint32_t *e0 = r4_snap[k0 % R4_N];
+        n += snprintf(rb + n, sizeof(rb) - n, "%d %d %d %d %d %d %d %d %d\n", (int)(k - k0), (int)((e[0] - e0[0]) / 1000u), (int)(e[1] - e[0]),
+                      e[2] == 0xFFFFFFFFu ? -1 : (int)(e[2] & 1u), e[2] == 0xFFFFFFFFu ? -1 : r4_pc8(e[2]), x ? r4_d20(x[3], e[1] & 0xFFFFFu) : -999999,
+                      (int)(e[5] & 15u), (int)(e[5] >> 7), (pv && (e[5] & 15u)) ? (int)(e[4] - pv[0]) : -1);
+        if (n > (int)sizeof(rb) - 80) { rl_app(rb, n); n = 0; }
+    }
+    if (n) rl_app(rb, n);
+}
 static void rl_write(uint32_t t0)
 {
     if (fx_pwr_ev) return;   /* LV1K: pravidlo 1 — po vypinaci ani hledani jmena na karte */
@@ -584,6 +659,7 @@ static void rl_write(uint32_t t0)
         }
         if (fl) rl_app(fb, fl);
     }
+    r4_text();   /* R40F (FX707) */
     if (tt_n) {   /* TTL5: kruh poslednich STOPu klipu OG3 — casy v us vuci TOMUTO STOPu (zaporne = pred nim) */
         const uint32_t nn = tt_n < TT_N ? tt_n : TT_N, k0 = tt_n - nn;
         const uint32_t tn = (&mlvl_tc[0] != 0) ? mlvl_tc[4] : 0u;
@@ -1107,6 +1183,7 @@ static void lvr_ev(int ev, uint32_t now)
     case LVFIX_EV_LVR_START:
         rl_hn = 0; rl_lastrow = 0xFFFFFFFFu; rl_ns = 0;
         fr_n = 0; fr_on = 1;   /* MOD50 */
+        r4_sn = r4_n; for (uint32_t q = 0; q < R4_N; q++) for (uint32_t w = 0; w < R4_W; w++) r4_snap[q][w] = r4_ring[q][w];   /* R40F: kruh LV pred REC (tap START ho za REC nepise) */
         cs_snap(cs0); for (int q = 0; q < PSET_N; q++) ps0[q] = pset_subn[q];   /* MOD63/64 */
         /* PL65: sk_fn nastaven uz pri startu modulu (lvfix_init), gating SK_OK() */
         /* MOD60: HP sonda MOD59 vypnuta (rusi casovani) */

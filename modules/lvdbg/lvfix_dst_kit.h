@@ -929,3 +929,5 @@ static const struct lvfix_dst *lvdbg_lvd;   /* nastavi lvdbg_lvfix_attach (kontr
 #define x5z_zok (*lvdbg_lvd->x5z_zok)
 #define x5z_zres (*lvdbg_lvd->x5z_zres)
 #define x5z_zt (*lvdbg_lvd->x5z_zt)
+#define slr_t (*lvdbg_lvd->slr_t)
+#define slr_b (*lvdbg_lvd->slr_b)

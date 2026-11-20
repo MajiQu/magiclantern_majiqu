@@ -932,4 +932,6 @@ static const struct lvfix_dst lvfix_dst = {
     .x5z_zok = &x5z_zok,
     .x5z_zres = &x5z_zres,
     .x5z_zt = &x5z_zt,
+    .slr_t = &slr_t,
+    .slr_b = &slr_b,
 };
