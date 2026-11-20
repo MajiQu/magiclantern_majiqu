@@ -3048,9 +3048,9 @@ static inline void es2_reg_cbr(void) { if (es2_act && r5_keep && RECORDING && !f
  * E40 = ES2 (FX301) pro x1: ch4 na dalsi slot mlv_lite (mlvl_next_raw = cil pristiho vsyncu, double buffer) zbrojit HNED v ISR dokonceni ch4; es_gate pak slurp ML
  * preskoci. Cil i okamzik zapisu dat jako dnes (proud startuje az po STOP) — meni se jen KDY je ch4 naprogramovany. Faze: dokonceni ≥ 20 ms po x1 STOPu (jinak pozdni
  * snimek ⇒ zalozni slurp ML), vsync tohoto snimku probehl (e40_vsn), ch4 stoji. Vyska = lv_raw_height Canonu = vyska proudu [K src/raw.c:643–651].
- * Runtime paka lvfix_e40_on (.data, vychozi 0 = beze zmeny), plati od PREPARING klipu; citace lvfix_e40[] cte lvtest (REC+ E40). Po vypinaci nic (fx_pwr_ev). */
-volatile uint32_t __attribute__((used, section(".data"))) lvfix_e40_on = 0;
-volatile uint32_t lvfix_e40[16] = { 0 };   /* [0] paka pri PREPARING [1] klip E40 [2] ISR [3] zbrojeno [4] pozde (< 20 ms po STOP) [5] bez vsync [6] ch4 bezi [7] nd 0
+ * FX709: KONSTANTA (paka lvfix_e40_on odstranena) — FX708 ABAB [M]: fl4 1/10 293 vs 169/9 491 STOPu, komprese 0/65 vs 3/59 klipu, faze ½ 0 vs 2, LCD Y 46/46
+ * (memory project_40p_FX708_E40_vysledek_2026_11_20). Citace lvfix_e40[] = read-only stav pro lvtest (REC+ E40, detektor faze ½) a lvdbg. Po vypinaci nic (fx_pwr_ev). */
+volatile uint32_t lvfix_e40[16] = { 0 };   /* [0] 1 = E40 konstanta (FX709) [1] klip E40 [2] ISR [3] zbrojeno [4] pozde (< 20 ms po STOP) [5] bez vsync [6] ch4 bezi [7] nd 0
                                                [8] x1 STOPu za REC [9] STOP s nasim zbrojenim (ch4 ceka) [10] STOP se zbrojenim, ch4 stoji [11] slurp ML preskocen
                                                [12] slurp ML normalne [13] min zbrojeni po STOP (us) [14] max [15] STOP s ch4 bez naseho zbrojeni (fl 4 / 8) */
 static volatile uint32_t e40_act = 0, e40_sn = 0, e40_vsn = 0xFFFFFFFFu, e40_tstop = 0, e40_tarm = 0;
@@ -3071,14 +3071,14 @@ static void e40_cbr(void *ctx)   /* ISR WriteDMACInterrupt(4): ch4 dopsal snimek
     { const uint32_t d = now - e40_tstop; if (d < lvfix_e40[13]) lvfix_e40[13] = d; if (d > lvfix_e40[14]) lvfix_e40[14] = d; }
 }
 static inline void e40_reg_cbr(void) { if (e40_act && RECORDING && !fx_pwr_ev) RegisterEDmacCompleteCBR(4, e40_cbr, 0); }   /* ML ji prepise pri kazdem svem slurpu */
-static void e40_prep(void)   /* MLV PREPARING (uloha): politika klipu E40 — jen 3x3 40p (radek 40 B 1512, x1, bez FIRE) a paka 1 */
+static void e40_prep(void)   /* MLV PREPARING (uloha): politika klipu E40 — kazdy klip 3x3 40p (radek 40 B 1512, x1, bez FIRE) */
 {
     const uint32_t hb = &crop_mood_hfr ? ((uint32_t)crop_mood_hfr(2) & 0xFFFFu) : 0u;
     for (uint32_t k = 0; k < 16u; k++) lvfix_e40[k] = 0;
     lvfix_e40[13] = 0xFFFFFFFFu;
     e40_sn = 0; e40_vsn = 0xFFFFFFFFu; e40_tstop = 0; e40_tarm = 0;
-    e40_act = (lvfix_e40_on == 1u && es_ok && !lvfix_on && lv_dispsize == 1 && hb == 1512u) ? 1u : 0u;
-    lvfix_e40[0] = lvfix_e40_on; lvfix_e40[1] = e40_act;   /* readback paky a politiky klipu (pravidlo 14) */
+    e40_act = (es_ok && !lvfix_on && lv_dispsize == 1 && hb == 1512u) ? 1u : 0u;
+    lvfix_e40[0] = 1u; lvfix_e40[1] = e40_act;   /* politika klipu (pravidlo 14): 1 = E40 bezi v tomto klipu */
     if (e40_act) { es_dst = 0; es_skip = 0; es_flow = 0; es_lost = 0; es_mis = 0; es_mab = 0; }
 }
 /* FX59 (08.10.) — PRICINA ZAMRZU #8 (typ B): ML jadro edmac_raw_slurp (src/edmac-memcpy.c) pri KAZDEM vsyncu udela ConnectWriteEDmac(4,0)
