@@ -285,6 +285,7 @@ static void tt_note(uint32_t stop)   /* lvr_stop (STOP list): jen RAM */
 #define R4_W 6u   /* t STOP, t START, historie, VD pri START, slr_t, slurpu od predch. START | slr_b << 7 */
 static uint32_t fr_vds[FR_N], fr_vdt[FR_N], fr_h[FR_N], fr_slt[FR_N]; static uint8_t fr_sl8[FR_N];
 static uint32_t r4_ring[R4_N][R4_W], r4_snap[R4_N][R4_W], r4_n = 0, r4_sn = 0, r4_sln = 0;
+extern volatile uint32_t __attribute__((weak)) lvfix_lvf1_on, lvfix_lvf1[16];   /* LVF1 (FX710): paka + citace predfiltru engio/edo mimo REC ve 3x3 40p (jen log) */
 extern volatile uint32_t __attribute__((weak)) lvfix_e40[16];   /* E40 (FX708; FX709 konstanta): citace klipu lvfix (jen log) */
 #define R4_VD() (MEM(0x00046008u) & 0xFFFFFu)
 static uint32_t r4_hist(void) { const uint32_t c = MEM(0x00033724u); return c ? MEM(c + 0x2Cu) : 0xFFFFFFFFu; }
@@ -431,6 +432,12 @@ static void __attribute__((noinline)) r4_text(void)   /* R40F: z rl_write (rl_ta
         n = snprintf(rb, sizeof(rb), "R40F E40 klip %d (konst %d): ISR %d zbrojeno %d pozde %d bez vsync %d ch4 bezi %d nd0 %d | x1 STOP %d, s nasim zbrojenim %d (ch4 stal %d), bez neho s ch4 %d | slurp ML preskocen %d normalne %d | zbrojeni po STOP min %d max %d us\n",
                      (int)lvfix_e40[1], (int)lvfix_e40[0], (int)lvfix_e40[2], (int)lvfix_e40[3], (int)lvfix_e40[4], (int)lvfix_e40[5], (int)lvfix_e40[6], (int)lvfix_e40[7],
                      (int)lvfix_e40[8], (int)lvfix_e40[9], (int)lvfix_e40[10], (int)lvfix_e40[15], (int)lvfix_e40[11], (int)lvfix_e40[12], (int)lvfix_e40[13], (int)lvfix_e40[14]);
+        rl_app(rb, n);
+    }
+    if (&lvfix_lvf1[0]) {   /* LVF1 (FX710): paka + usek LV pred timto REC (od minuleho PREPARING) */
+        n = snprintf(rb, sizeof(rb), "R40F LVF1: paka %d (pri STOP %d) | usek LV pred REC: STOPu 40p %d, s act %d | engio videno %d odfiltrovano %d propusteno %d | edo odfiltrovano %d | zruseno zive %d\n",
+                     &lvfix_lvf1_on ? (int)lvfix_lvf1_on : -1, (int)lvfix_lvf1[0], (int)lvfix_lvf1[9], (int)lvfix_lvf1[10], (int)lvfix_lvf1[11], (int)lvfix_lvf1[12], (int)lvfix_lvf1[13],
+                     (int)lvfix_lvf1[14], (int)lvfix_lvf1[15]);
         rl_app(rb, n);
     }
     n = snprintf(rb, sizeof(rb), "R40F rezerva m = VD(k+1) - START(k) us: fl0 n %d min %d p5 %d med %d | ch4 bezi n %d min %d p5 %d med %d | slurpu na interval 0:%d 1:%d 2:%d 3+:%d, pri bezicim ch4 %d | slurp po predch. STOP min %d max %d us, pozde (>20 ms) %d\n",

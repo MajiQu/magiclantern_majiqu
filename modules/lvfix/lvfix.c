@@ -3081,6 +3081,25 @@ static void e40_prep(void)   /* MLV PREPARING (uloha): politika klipu E40 — ka
     lvfix_e40[0] = 1u; lvfix_e40[1] = e40_act;   /* politika klipu (pravidlo 14): 1 = E40 bezi v tomto klipu */
     if (e40_act) { es_dst = 0; es_skip = 0; es_flow = 0; es_lost = 0; es_mis = 0; es_mab = 0; }
 }
+/* LVF1 (FX710, 20.11.2026, memory research_2026_11_20_40p_pyramida/SYNTEZA.md §5 K-A + project_40p_FX709_E40K_vysledek_2026_11_20): 3x3 40p v LV ma rezervu
+ * VD−START 0,30 ms (za REC 0,86) a cely rozdil je v okne STOP→START (+0,55 ms) [M FX707/708]; tenka rezerva ⇒ Canon 2-cyklus preskoku AW7 v LV (L0 8 % snimku, K1 +0,65 ms
+ * 0 % [M FX707]); ABAB pri startu REC = zamek faze ½ na cely klip (5/5, 0/328 cistych [M FX708/709]). Kandidat [K+M, kauzalita nedokazana]: lvfix engio_hook / edo_hook
+ * mimo REC jde pres obalku + hfr_eng + engio_hook_b (~142 _EngDrvOut v okne), za REC vraci hned (PL64). LVF1 = predfiltr na vrcholu haku MIMO REC jen ve 3x3 40p, kdyz
+ * lvfix nic nesubstituuje a nic neni zbrojeno (PL_HW_ON 0 = lvfix_on/hw_nat/x5a1_on 0, prehravac ps.on 0, e2/e3 0, x5d_trk 0, diag tapy 0, HFR60 0); propousti
+ * C0F42000 / C0F380F0 / C0F383D4 / C0F383DC (CZ9, e2_hook, X5T12 — jako K-D1). Rozhodnuti 1× za snimek v x1 STOP haku (lvf1_upd), v haku jen zive RAM kontroly
+ * (zastaraly act pri prechodu rezimu / zbrojeni nic nezablokuje). Paka lvfix_lvf1_on (.data, vychozi 0 = beze zmeny) — lvtest „40p LVF1 ABAB“ (A_LEVER 5).
+ * Citace jen RAM (feedback_engio_hak_crop_rec_nic_necist). Po vypinaci nic (fx_pwr_ev v haku pred filtrem). */
+volatile uint32_t __attribute__((used, section(".data"))) lvfix_lvf1_on = 0;   /* runtime paka v .data (pravidlo experimentalniho hradla) */
+volatile uint32_t lvfix_lvf1[16] = { 0 };   /* [0] readback paky (posl. x1 STOP) [1] act tohoto snimku [2] STOPu 3x3 40p LV zpusobilych (i paka 0) [3] z nich s act 1
+                                               [4] engio videno pri act [5] engio odfiltrovano [6] engio propusteno (4 registry) [7] edo odfiltrovano [8] act zrusen zivou podminkou
+                                               [9..15] = [2..8] za usek od minuleho PREPARING do tohoto (LVR „R40F LVF1“) */
+static volatile uint32_t lvf1_act = 0;
+static void lvf1_upd(void);   /* definice pred engio_hook (vsechny podminky uz deklarovane) */
+static void lvf1_prep(void)   /* MLV PREPARING (uloha): usek LV pred timto REC = citace od minuleho PREPARING */
+{
+    static uint32_t l[7] = { 0 };
+    for (uint32_t k = 0; k < 7u; k++) { const uint32_t c = lvfix_lvf1[2u + k]; lvfix_lvf1[9u + k] = c - l[k]; l[k] = c; }
+}
 /* FX59 (08.10.) — PRICINA ZAMRZU #8 (typ B): ML jadro edmac_raw_slurp (src/edmac-memcpy.c) pri KAZDEM vsyncu udela ConnectWriteEDmac(4,0)
  * + SetEDmac + StartEDmac BEZ kontroly, zda ch4 jeste nebezi. V 1x3 FIRE posledni RAW radky prichazeji az PO vsyncu ⇒ ch4 se casto
  * preprogramuje uprostred proudu dat. Dukaz (kruh FX58): po snimku „ch4 bezi u konce“ (db3a618, chybi 0x10E28 B) nasleduje snimek
@@ -3756,6 +3775,7 @@ static void sw_stop_wait(uint32_t *b)
     if ((((uint32_t)b) & 0x0FFFFFFFu) == (0xFF95C360u & 0x0FFFFFFFu)) hd_tstop = (uint32_t)get_us_clock();   /* MOD41 */
     if ((((uint32_t)b) & 0x0FFFFFFFu) != (0xFF95C360u & 0x0FFFFFFFu)) return;
     sw_n++;
+    lvf1_upd();   /* LVF1 (FX710): rozhodnuti predfiltru pro okno tohoto snimku (jen RAM) */
     if (ogt_on) ogt_stop();   /* OGT1 (FX672): osa snimku 5.8K — 1. akce STOP x1 (cas + stav ch4), lvfix_og.inc */
     if (&mlvl_ttl[0] && mlvl_ttl[0]) tm_run++;   /* FX446 TTLM */
     {   /* BETA8: kolik radku develop (ch 0x0A, C0F04A08) vyrobil v tomto snimku — A 0x4C580000 / B 0x51680000, 3808 B/r. (1 cteni) */
@@ -9858,7 +9878,7 @@ static void r0_rec_cbr(uint32_t ev, void *ctx, void *hdr)   /* MLV_REC_EVENT_PRE
     if (fx_pwr_ev) return;   /* pravidlo 1 */
     if (ev & (1u << 7)) { r0_npcur = 0u; rr_np++; }   /* FX276; RR1: PREPARING = klip RAW (zamek po REC ceka na jeho STOPPED) */
     if (ev & (1u << 3)) { rr_stop_t = (uint32_t)get_ms_clock() | 1u; rr_m0 = &mlvl_mem[0] ? mlvl_mem[0] : 0u; rr_ns = rr_np; }   /* RR1: mlv_lite dokoncil konec klipu (cas, pocet realokaci); RR1b: STOPPED uzavre vsechny PREPARING (citace se nerozjedou) */
-    if (ev & (1u << 7)) e40_prep();   /* E40 (FX708): politika klipu 3x3 40p */
+    if (ev & (1u << 7)) { e40_prep(); lvf1_prep(); }   /* E40 (FX708): politika klipu 3x3 40p; LVF1 (FX710): usek LV pred REC */
     if (ev & (1u << 3)) e40_act = 0;
     og2_rec_prep(ev);   /* OG2: nahled open gate dolu pred startem komprese (read conn 1); STOPPED ⇒ smi zase */
     if ((ev & (1u << 7)) && &crop_cm_norec && crop_cm_norec) {   /* jen 1x1 (1x3 / 3x3 beze zmeny) */
@@ -11699,6 +11719,24 @@ static int diag_attach(int slot, const struct lvfix_diag_hooks *h)
     dh_start = (a && a->start) ? a->start : (b && b->start) ? b->start : 0;
     return 0;
 }
+static void lvf1_upd(void)   /* LVF1 (FX710): x1 STOP (kazdy snimek) — rozhodnuti pro okno tohoto snimku; jen RAM + crop_mood_hfr(2) (crop_rec, RAM) */
+{
+    const uint32_t on = lvfix_lvf1_on;
+    lvfix_lvf1[0] = on;
+    if (RECORDING || fx_pwr_ev || PL_HW_ON || lv_dispsize != 1 || ps.on || (e2_arm | e3_left | e3_route | e2_state) || x5d_trk || dh_engio || dh_edo || hfr_run()
+        || !&crop_mood_hfr || ((uint32_t)crop_mood_hfr(2) & 0xFFFFu) != 1512u) { lvf1_act = 0; lvfix_lvf1[1] = 0; return; }   /* jen 3x3 40p LV (radek B 1512, jako E40) */
+    lvfix_lvf1[2]++;
+    lvf1_act = (on == 1u) ? 1u : 0u; lvfix_lvf1[1] = lvf1_act;
+    if (lvf1_act) lvfix_lvf1[3]++;
+}
+static int __attribute__((noinline)) lvf1_filt(const uint32_t *regs)   /* LVF1 (FX710): 1 = _EngDrvOut odfiltrovat; zive jen RAM — REC / zbrojeni / zmena rezimu mezi STOPy ⇒ act 0 do dalsiho STOP */
+{
+    if (RECORDING) { lvf1_act = 0; return 0; }
+    if (PL_HW_ON || (e2_arm | e3_left | e3_route | e2_state) || x5d_trk || dh_engio || hfr_run()) { lvf1_act = 0; lvfix_lvf1[8]++; return 0; }
+    const uint32_t r = regs[0]; lvfix_lvf1[4]++;
+    if (r != 0xC0F42000u && r != 0xC0F380F0u && r != 0xC0F383D4u && r != 0xC0F383DCu) { lvfix_lvf1[5]++; return 1; }   /* propustit CZ9 / e2_hook / X5T12 (jako K-D1) */
+    lvfix_lvf1[6]++; return 0;
+}
 /* MOD61: obalky hooku (mereni casu v okne STOP→START) */
 static void sslt_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; lm_sync(); hk_calls[0]++; sslt_hook_b(regs, stack, pc); }   /* 25x: lm_sync */
 static void engio_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return;
@@ -11706,6 +11744,7 @@ static void engio_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pw
     if (RECORDING) {
         if (!r5_keep && !og2_rec) { if (in_win) eng_rwin++; return; }   /* FX250: PL64 zase hned na zacatku (X5T16/X5T12 jen x5 mimo REC); citac EDO v okne za REC; OG5: a1 OG2 za REC */
     }
+    if (lvf1_act && lvf1_filt(regs)) return;   /* LVF1 (FX710): predfiltr mimo REC ve 3x3 40p — az ZA navraty za REC (K-D1, PL64 beze zmeny); telo noinline (registry REC cesty jako FX709) */
     if (x5d_trk) x5d_poll();   /* X5T16 */
     uint32_t xa;
     if ((regs[0] == 0xC0F383D4u || regs[0] == 0xC0F383DCu) && (xa = x5_wm) >= 3270u && xa <= 3273u
@@ -11718,7 +11757,9 @@ static void engio_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pw
     { void (*const t)(const uint32_t *) = dh_engio; if (t) t(regs); }   /* UK1: diag tap (lvtest Canon path log); bez kitu 0 */
     hfr_eng(regs);   /* HFR60: init 3x3 45–59.94 (mimo REC) */
     hk_calls[1]++; if (in_win) eng_win++; engio_hook_b(regs, stack, pc); }
-static void edo_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; if (RECORDING) return; lm_sync();   /* PL64; 25x: lm_sync */
+static void edo_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return; if (RECORDING) return;
+    if (lvf1_act && !PL_HW_ON && !(e2_arm | e3_left | e3_route | e2_state) && !dh_edo && !hfr_run()) { lvfix_lvf1[7]++; return; }   /* LVF1 (FX710): predfiltr mimo REC ve 3x3 40p */
+    lm_sync();   /* PL64; 25x: lm_sync */
     hfr_edo(regs);   /* HFR60: init 3x3 45–59.94 */
     { void (*const t)(const uint32_t *) = dh_edo; if (t) t(regs); }   /* UK1: diag tap */ hk_calls[3]++; edo_hook_b(regs, stack, pc); }
 static void rov_hook(uint32_t *regs, uint32_t *stack, uint32_t pc) { if (fx_pwr_ev) return;

@@ -712,11 +712,12 @@ static const tstep_t t2p_v720[] = { T2_V720, T2_BACK };
     T2_K40R("3x3 1080p 16:9 40"), T2_K40R("3x3 1080p 16:9 40"), \
     { "3x3 1080p 16:9 40: prehrani 8 b klipu + LV 8 s", { { A_PLAYNEW, 0 }, { A_LVMEAS, 8 } } }
 static const tstep_t t2p_k40[] = { T2_K40, T2_K40, T2_K40, T2_K40, T2_K40, T2_K40, T2_K40, T2_K40, T2_K40, T2_K40, T2_K40, T2_K40, T2_BACK };
-/* E40 (FX709, 20.11.2026, memory project_40p_FX708_E40_vysledek_2026_11_20): 40p stres E40 — E40 je konstanta lvfix (ch4 3x3 40p zbrojen v ISR), cast jen overuje:
- * struktura jako FX708 bez paky (vstup pres 1x3 = prechody 40p ↔ 1x3 pro sondu ZB1), blok = 1x3 + vstup do 40p + 5 REC 14/12/14/12/10 b, konec cyklu prehrani.
- * 4 cykly = 80 REC 40p (32× 14 b, 32× 12 b, 16× 10 b). T2P26.TXT. Detektor faze ½ (F_LATE) v kontrole klipu. */
-#define T2_E4L(V) { "1x3 5.7K 2.46: obnova LV + LV 8 s", { { A_MODE, 1 }, { A_LVMEAS, 8 } } }
-#define T2_E4R(M, NB, B) { M ": E40 " NB " REC 3 s + kontrola", { { A_IFOK, 0 }, { A_BITS, B }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }
+/* LVF1 (FX710, 20.11.2026, memory project_40p_FX709_E40K_vysledek_2026_11_20 + research_2026_11_20_40p_pyramida/SYNTEZA.md §5 K-A): 40p LVF1 ABAB — paka lvfix_lvf1_on
+ * (predfiltr engio/edo haku lvfix mimo REC ve 3x3 40p) se nastavi v 1x3 PRED vstupem do 40p (meri se i vstup), E40 konstanta. Struktura jako FX708/FX709: cyklus ABBA
+ * 3:2 L0, 3:2 LVF1, 16:9 LVF1, 16:9 L0; blok = 1x3 + paka + vstup do 40p + 5 REC 14/12/14/12/10 b; konec cyklu prehrani (paka 0). 4 cykly = 80 REC 40p (40 / 40).
+ * T2P26.TXT. Paka na konci / pri preruseni 0 (lev_restore). Detektor faze ½ (F_LATE) v kontrole klipu. */
+#define T2_E4L(V) { "1x3 5.7K 2.46: obnova LV + paka LVF1 := " #V " + LV 8 s", { { A_MODE, 1 }, { A_LEVER, (5 << 4) | (V) }, { A_LVMEAS, 8 } } }
+#define T2_E4R(M, NB, B) { M ": " NB " REC 3 s + kontrola", { { A_IFOK, 0 }, { A_BITS, B }, { A_RECFULL, 3 }, { A_CHECK, 0 } } }
 #define T2_E4B(M, P, V) T2_E4L(V), \
     { M ": rezim (Crop mood jako menu) + LV 8 s", { { A_CMS, CMS(2, P) }, { A_CMO, CMO(1, 1) }, { A_MODE, W_CFG }, { A_LVMEAS, 8 } } }, \
     T2_E4R(M, "14 b", 0), T2_E4R(M, "12 b", 4), T2_E4R(M, "14 b", 0), T2_E4R(M, "12 b", 4), T2_E4R(M, "10 b", 3)
@@ -766,7 +767,7 @@ static const tstep_t t2p_px5[] = {   /* A_PREV jen z 1x3 (T2v19b/d: A_PREV v bez
     { "1x1 3.3K 16:9 Full: prehrani UHD klipu (P5 -> UHD Full 1905) + LV 8 s", { { A_PLAYNEW, 1905 }, { A_LVMEAS, 8 } } },
     { "1x3 5.7K 2.46: rezim + LV 8 s", { { A_MODE, 1 }, { A_LVMEAS, 8 } } },
     { "1x3 5.7K 2.46: prehrani UHD klipu (P5 -> UHD Full 1905) + LV 8 s", { { A_PLAYNEW, 1905 }, { A_LVMEAS, 8 } } }, T2_BACK };
-#define T2P_N 27   /* E40 (FX709): 40p stres E40 (T2P26.TXT; FX708 ABAB); R40F (FX707): + 40p K1 ABAB; UK40: + 40p stres 8 b (K4, T2P25.TXT; casti TR40 / B40 / G40 odstraneny);  MX2: + Matice v1.0 (T2P23.TXT), 3x3 720p HFR (T2P24.TXT);  X0F1: + X0 Full; FX633: + 4K 2.71 (T2P16.TXT); RB1: + Budget RB1 (T2P17.TXT); K-D1: + K-D1 ABAB (T2P18.TXT); PMX1: + Matice nahledu (T2P19.TXT); MH1: + More hacks ABC (T2P20.TXT); SND1/PX0: T2P21.TXT; P5X0: + PLAY X0 switch (T2P22.TXT) */
+#define T2P_N 27   /* LVF1 (FX710): 40p LVF1 ABAB (T2P26.TXT); E40 (FX709): 40p stres E40 (FX708 ABAB); R40F (FX707): + 40p K1 ABAB; UK40: + 40p stres 8 b (K4, T2P25.TXT; casti TR40 / B40 / G40 odstraneny);  MX2: + Matice v1.0 (T2P23.TXT), 3x3 720p HFR (T2P24.TXT);  X0F1: + X0 Full; FX633: + 4K 2.71 (T2P16.TXT); RB1: + Budget RB1 (T2P17.TXT); K-D1: + K-D1 ABAB (T2P18.TXT); PMX1: + Matice nahledu (T2P19.TXT); MH1: + More hacks ABC (T2P20.TXT); SND1/PX0: T2P21.TXT; P5X0: + PLAY X0 switch (T2P22.TXT) */
 static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] = {
     { "vse (STABLE)", t2_steps, (int)COUNT(t2_steps) }, { "jen 1x3", t2p_13, (int)COUNT(t2p_13) },
     { "jen 1x1", t2p_11, (int)COUNT(t2p_11) }, { "1x3 -> 3x3 6x", t2p_sw, (int)COUNT(t2p_sw) }, { "jen bity (matice)", t2p_bits, (int)COUNT(t2p_bits) },
@@ -789,7 +790,7 @@ static const struct { const char *name; const tstep_t *st; int n; } T2P[T2P_N] =
     { "Matice v1.0 (MX2: vsechny rezimy Crop mood x bity 14-8)", t2p_mx2, (int)COUNT(t2p_mx2) },   /* MX2 */
     { "3x3 720p HFR (Canon 720p 50/60: 45 / 48 / 50 / 59.94)", t2p_v720, (int)COUNT(t2p_v720) },   /* MX2 */
     { "40p stres 8 b (strazce ch4 K4; 2× REC + prehrani na rezim 40p)", t2p_k40, (int)COUNT(t2p_k40) },   /* UK40: 40p stres (K4) */
-    { "40p stres E40 (konstanta: ch4 v ISR; 3:2 + 16:9, 80 REC 14/12/10 b)", t2p_e40, (int)COUNT(t2p_e40) } };   /* E40 (FX709) */
+    { "40p LVF1 ABAB (predfiltr engio/edo mimo REC ve 40p; ABBA 3:2 + 16:9, 80 REC 14/12/10 b)", t2p_e40, (int)COUNT(t2p_e40) } };   /* LVF1 (FX710; FX709 40p stres E40) */
 static int t2_chain = 0;   /* XT1: beh „All“ = 1. faze cast T2P_EXT, pak brana t2_steps (T2SUM.TXT) */
 static int t2_part = 0;   /* volba v menu, schvalne bez CONFIG (po zapnuti vzdy cele T2) */
 static int t2_run = 0;    /* FX594: cast T2 bezici / posledniho behu (zachycena v t_start — jmeno logu nezavisi na menu) */
@@ -915,12 +916,14 @@ static int mh_have = 0, mh_user = 0;   /* MH1: More hacks usera pred 1. A_MHACK 
 static void mh_restore(void) { if (mh_have) { menu_set_value_from_script("RAW video", "More hacks", mh_user); mh_have = 0; } }
 extern volatile int __attribute__((weak)) mlvl_sndmeta;   /* SND1: paka mlv_lite (vychozi 0) */
 extern volatile uint32_t __attribute__((weak)) lvfix_e40[16];   /* E40 (FX709 konstanta): citace klipu lvfix (REC+ E40, detektor faze ½) */
+extern volatile uint32_t __attribute__((weak)) lvfix_lvf1_on, lvfix_lvf1[16];   /* LVF1 (FX710): paka lvfix (vychozi 0) + citace predfiltru (LV okno) */
+static uint32_t lf_s0[7];   /* LVF1: lvfix_lvf1[2..8] na zacatku okna LV */
 extern volatile uint32_t __attribute__((weak)) crop_zb[6];   /* ZB1 (FX708): crop_rec — vysledek posledniho zoom bounce (pasivne) */
 extern volatile uint32_t __attribute__((weak)) lvfix_k4[12], lvfix_k4h[4];   /* K4: strazce ch4 (lvfix.c) */
 static int t40_arm = -1, t40_n, t40_bad, t40_lag, t40_hv, t40_c4, t40_prev_bad = 0;   /* 40p souhrn (A_ARM zapne); t40_prev_bad pro A_IFOK */
 static const char *t40_lbl = "?";   /* 40p souhrn: popis casti */
 static uint32_t step_pyr10 = 0;   /* 40p souhrn: nejvyssi prumer pyramidy ×10 z LV mereni v kroku (tezky zasek = >= 50 = 5/s; FX688 mirne max 1,5, brana zasek 11,2 / 41,2) */
-static void lev_restore(void) { if (&mlvl_sndmeta) mlvl_sndmeta = 0; }
+static void lev_restore(void) { if (&mlvl_sndmeta) mlvl_sndmeta = 0; if (&lvfix_lvf1_on) lvfix_lvf1_on = 0; }   /* LVF1: i paka predfiltru */
 /* MH1: tik VD Canonu pro AEWB / lvface (ROM 5D3 1.2.3 [R]): tabulka RegisterVDInterruptCBR FF33FB4C = 0x56734, 5 × { cb, arg }; handle v MEM(0x292B0 + 0x1C) (AEWB)
  * a MEM(0x25F94 + 0x10) (lvface); UnregisterVDInterruptCBR FF33FBE0 nuluje cb ⇒ 1 registrovan, 0 odregistrovan, −1 handle mimo tabulku. Jen cteni RAM. */
 #define VDT_BASE 0x56734u
@@ -1566,6 +1569,7 @@ static void act_run(uint32_t now)
                    : pv->a == A_BITS ? "po zmene bitu" : "po prehravaci"; }   /* XT1: + A_RECFULL, A_BITS (X0 12 b; ve starsich tabulkach A_BITS pred A_LVMEAS neni) */
         snap_have[1] = snap_have[2] = 0; ms_dlast = disp_addr(); ms_dchg = 0; lw_reset(now);   /* T2v16: snimek 1 az po MEAS_GRACE (ST_MEAS), ne pri rozjezdu LV */
         hz_snap(hzW); hz_alW = hz_alloc();   /* HZ1: rozdily za okno LV */
+        if (&lvfix_lvf1[0]) for (int q = 0; q < 7; q++) lf_s0[q] = lvfix_lvf1[2 + q];   /* LVF1: citace za okno LV */
         t0_log("   LV mereni %d s (%s)\n", (int)(ms_len / 1000u), ms_ctx);
         go(ST_MEAS, now); return;
     }
@@ -1623,9 +1627,9 @@ static void act_run(uint32_t now)
     if (a->a == A_ARM) { t40_arm = 0; t40_lbl = "stres 8 b (K4)"; act_next(now); return; }   /* 40p stres: zapne souhrn casti */
     if (a->a == A_LEVER) {   /* SND1: paka mlv_lite (c = paka << 4 | hodnota, paka 2 = sndmeta); plati od dalsi stavby slotu (polling 250 ms); na konci testu 0 */
         const int k = (int)a->c >> 4, v = (int)a->c & 15;
-        volatile int *p = (k == 2 && &mlvl_sndmeta) ? &mlvl_sndmeta : 0;
+        volatile int *p = (k == 2 && &mlvl_sndmeta) ? &mlvl_sndmeta : (k == 5 && &lvfix_lvf1_on) ? (volatile int *)&lvfix_lvf1_on : 0;   /* LVF1: paka 5 = predfiltr (od dalsiho x1 STOP) */
         if (p) *p = v;
-        t0_log("   paka %s := %d, readback %d%s\n", k == 2 ? "sndmeta (zvuk v malych chuncich)" : "?", v, p ? *p : -1,
+        t0_log("   paka %s := %d, readback %d%s\n", k == 2 ? "sndmeta (zvuk v malych chuncich)" : k == 5 ? "LVF1 (predfiltr engio/edo mimo REC ve 3x3 40p)" : "?", v, p ? *p : -1,
                p && *p == v ? "" : " ⇒ NEPRESLO (krok CHYBA)");
         if (!p || *p != v) step_bad |= F_MODE;
         act_next(now); return;
@@ -2071,6 +2075,10 @@ static void t0_tick(uint32_t now)
                (int)(spyr / d), (int)(spyr * 10u / d % 10u), (int)mpyr, (int)PYR_MAX, bpyr,
                nfz, nlv, (int)(ep1 - ep0), still ? "STOJI" : "bezi", (int)ms_dchg, (unsigned)snap_va[1], (unsigned)snap_va[2], (unsigned)snap_da[1], (unsigned)snap_da[2],
                &crop_h1_cur ? crop_h1_cur : -1, (int)shamem_read(0xC0F07050u), &crop_13_h1n ? crop_13_h1n : -1, bad ? "CHYBA: " : "OK", r);
+        if (&lvfix_lvf1[0] && (lvfix_lvf1_on || lvfix_lvf1[2] != lf_s0[0])) {   /* LVF1 (FX710): paka a predfiltr v tomto okne (on = 1 nestaci — citace, pravidlo 14) */
+            uint32_t d[7]; for (int q = 0; q < 7; q++) d[q] = lvfix_lvf1[2 + q] - lf_s0[q];
+            t0_log("   LVF1 v okne LV: paka %d (pri STOP %d) | STOPu 40p %d, s act %d | engio videno %d odfiltrovano %d propusteno %d | edo odfiltrovano %d | zruseno zive %d\n",
+                   (int)lvfix_lvf1_on, (int)lvfix_lvf1[0], (int)d[0], (int)d[1], (int)d[2], (int)d[3], (int)d[4], (int)d[5], (int)d[6]); }
         if (!T2P_IS_HZ(t2_run) || bad)   /* HZ1: v ping-pongu (100 kroku, 2 presety) jen pri chybe */
         t0_log("   LCD podpis (EEKO, INFO): 11590 %x 112C8 %x 11308 %x\n", (unsigned)shamem_read(0xC0F11590u), (unsigned)shamem_read(0xC0F112C8u), (unsigned)shamem_read(0xC0F11308u));   /* T2v17 (R1): nativ 720x480 027F03BF/00550304/00550304, 1x3 16:9 08D9054F/001C0911/00550311; zastaraly te2 = 112C8 z druheho rezimu */
         if (sc == 2 && (T2P_IS_HZ(t2_run) || (bad & (F_LCDSTILL | F_LCDFRZ)))) hz_log(now - ms_t0);   /* HZ1: sonda za okno (brana jen u stojiciho LCD) */
@@ -2919,7 +2927,7 @@ static struct menu_entry lvtest_menu[] = {
         { .name = "Run T2 (STABLE)", .select = t2_run_sel, .update = t0_upd,
           .help = "All: Release extras, then all 18 Crop mood modes + Half preview (LV idle / after REC / menu / playback, REC checked from file). Step shown on top.",
           .help2 = "All: ~4 h, ~100 GB (or ranges: T2 from / to step). Start right after power on. Play a video in front of the camera. STABLE verdict on screen and in T2SUM (extras: T2P12)." },
-        { .name = "T2 part", .priv = &t2_part, .max = T2P_N - 1, .choices = CHOICES("All (STABLE)", "1x3 only", "1x1 only", "1x3 -> 3x3 6x", "bits matrix", "variance ABAB (player)", "REC right after REC", "3x3 HFR", "1x1 Half", "1x3 + Half + bits", "1x1 REC stop x24", "REC after player", "Release extras", "Half ping-pong", "Half switch fast", "X0 Full", "4K 2.71", "Budget RB1", "K-D1 ABAB", "Preview matrix", "More hacks ABC", "SND1 ABAB + PLAY X0", "PLAY X0 switch", "Full matrix v1.0", "3x3 720p HFR", "40p stress 8b", "40p E40 stress"),
+        { .name = "T2 part", .priv = &t2_part, .max = T2P_N - 1, .choices = CHOICES("All (STABLE)", "1x3 only", "1x1 only", "1x3 -> 3x3 6x", "bits matrix", "variance ABAB (player)", "REC right after REC", "3x3 HFR", "1x1 Half", "1x3 + Half + bits", "1x1 REC stop x24", "REC after player", "Release extras", "Half ping-pong", "Half switch fast", "X0 Full", "4K 2.71", "Budget RB1", "K-D1 ABAB", "Preview matrix", "More hacks ABC", "SND1 ABAB + PLAY X0", "PLAY X0 switch", "Full matrix v1.0", "3x3 720p HFR", "40p stress 8b", "40p LVF1 ABAB"),
           .help = "Which T2 steps run. Only All counts as the STABLE gate. Resets to All at power on.",
           .help2 = "Release extras ~20 min, ~40 GB: 1st REC after power on until buffer full 2x, preview modes, Centre 4K/UHD/3K 14+12 bit, 1x3 60 s 2x. 1x1 only ~18 min. 1x1 Half ~7 min. Half ping-pong ~40 min, ~20 GB. Half switch fast ~25 min, ~11 GB (debug kit). X0 Full ~22 min: UHD + 4K + 3K 1.60, Preview Full, Full half and Half, REC with live preview. 4K 2.71 ~10 min: 4K only." },
         { .name = "Run T3 (SD quick)", .select = t3_run_sel, .update = t0_upd,
