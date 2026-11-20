@@ -3043,6 +3043,44 @@ static void es2_cbr(void *ctx)   /* ISR WriteDMACInterrupt(4): ch4 dopsal snimek
     es_dst = nd & 0x1FFFFFFFu; sw_dst4 = nd; es2_tarm = now | 1u; es2_n++;   /* es_gate: ch4 = nas cil ⇒ slurp ML preskoci; sw_rows meri vuci nemu */
 }
 static inline void es2_reg_cbr(void) { if (es2_act && r5_keep && RECORDING && !fx_pwr_ev) { RegisterEDmacCompleteCBR(4, es2_cbr, 0); es2_reg++; } }   /* ML ji prepise pri kazdem svem slurpu */
+/* E40 (FX708, 20.11.2026, memory project_40p_fl4_pozdni_slurp_ES2_kandidat_2026_11_20): 3x3 40p (crop_rec radek 40 = B 1512, lvfix_on 0) za REC — rozbite snimky 12/14 b
+ * = ch4 zbrojen POZDE (slurp ML az po startu proudu: fl4 slurp med 2,65 vs 2,26 ms po STOP, nad 2,63 ms 100 % fl4 [M FX707 L0]; ocas roste s bity) ⇒ snimek bez zacatku.
+ * E40 = ES2 (FX301) pro x1: ch4 na dalsi slot mlv_lite (mlvl_next_raw = cil pristiho vsyncu, double buffer) zbrojit HNED v ISR dokonceni ch4; es_gate pak slurp ML
+ * preskoci. Cil i okamzik zapisu dat jako dnes (proud startuje az po STOP) — meni se jen KDY je ch4 naprogramovany. Faze: dokonceni ≥ 20 ms po x1 STOPu (jinak pozdni
+ * snimek ⇒ zalozni slurp ML), vsync tohoto snimku probehl (e40_vsn), ch4 stoji. Vyska = lv_raw_height Canonu = vyska proudu [K src/raw.c:643–651].
+ * Runtime paka lvfix_e40_on (.data, vychozi 0 = beze zmeny), plati od PREPARING klipu; citace lvfix_e40[] cte lvtest (REC+ E40). Po vypinaci nic (fx_pwr_ev). */
+volatile uint32_t __attribute__((used, section(".data"))) lvfix_e40_on = 0;
+volatile uint32_t lvfix_e40[16] = { 0 };   /* [0] paka pri PREPARING [1] klip E40 [2] ISR [3] zbrojeno [4] pozde (< 20 ms po STOP) [5] bez vsync [6] ch4 bezi [7] nd 0
+                                               [8] x1 STOPu za REC [9] STOP s nasim zbrojenim (ch4 ceka) [10] STOP se zbrojenim, ch4 stoji [11] slurp ML preskocen
+                                               [12] slurp ML normalne [13] min zbrojeni po STOP (us) [14] max [15] STOP s ch4 bez naseho zbrojeni (fl 4 / 8) */
+static volatile uint32_t e40_act = 0, e40_sn = 0, e40_vsn = 0xFFFFFFFFu, e40_tstop = 0, e40_tarm = 0;
+static void e40_cbr(void *ctx)   /* ISR WriteDMACInterrupt(4): ch4 dopsal snimek (3x3 40p za REC) — jako es2_cbr */
+{
+    (void)ctx;
+    if (!e40_act || fx_pwr_ev || !es_ok || !RECORDING || !es_w || !es_h) return;
+    const uint32_t now = (uint32_t)get_us_clock();
+    lvfix_e40[2]++;
+    if (!e40_tstop || now - e40_tstop < 20000u) { lvfix_e40[4]++; return; }   /* dokonceno az po STOP tohoto snimku ⇒ pozdni ⇒ slurp ML */
+    if (e40_vsn != e40_sn) { lvfix_e40[5]++; return; }   /* vsync tohoto snimku jeste neprobehl ⇒ cil mlv_lite neznamy */
+    if (MEM(0xC0F04400u) & 1u) { lvfix_e40[6]++; return; }   /* nikdy neprezbrojit zivy ch4 */
+    const uint32_t nd = mlvl_next_raw();
+    if (!nd) { lvfix_e40[7]++; return; }   /* buffer_full / konec REC */
+    struct edmac_info in; memset(&in, 0, sizeof(in)); in.xb = es_w; in.yb = es_h - 1u;   /* jako ML edmac_raw_slurp (bez jeho prazdneho CBR) */
+    ConnectWriteEDmac(4u, 0u); SetEDmac(4u, (void *)nd, &in, EDMAC_8_BYTES_PER_TRANSFER); StartEDmac(4u, 0);
+    es_dst = nd & 0x1FFFFFFFu; sw_dst4 = nd; e40_tarm = now | 1u; lvfix_e40[3]++;   /* es_gate: ch4 = nas cil ⇒ slurp ML preskoci; sw_rows meri vuci nemu */
+    { const uint32_t d = now - e40_tstop; if (d < lvfix_e40[13]) lvfix_e40[13] = d; if (d > lvfix_e40[14]) lvfix_e40[14] = d; }
+}
+static inline void e40_reg_cbr(void) { if (e40_act && RECORDING && !fx_pwr_ev) RegisterEDmacCompleteCBR(4, e40_cbr, 0); }   /* ML ji prepise pri kazdem svem slurpu */
+static void e40_prep(void)   /* MLV PREPARING (uloha): politika klipu E40 — jen 3x3 40p (radek 40 B 1512, x1, bez FIRE) a paka 1 */
+{
+    const uint32_t hb = &crop_mood_hfr ? ((uint32_t)crop_mood_hfr(2) & 0xFFFFu) : 0u;
+    for (uint32_t k = 0; k < 16u; k++) lvfix_e40[k] = 0;
+    lvfix_e40[13] = 0xFFFFFFFFu;
+    e40_sn = 0; e40_vsn = 0xFFFFFFFFu; e40_tstop = 0; e40_tarm = 0;
+    e40_act = (lvfix_e40_on == 1u && es_ok && !lvfix_on && lv_dispsize == 1 && hb == 1512u) ? 1u : 0u;
+    lvfix_e40[0] = lvfix_e40_on; lvfix_e40[1] = e40_act;   /* readback paky a politiky klipu (pravidlo 14) */
+    if (e40_act) { es_dst = 0; es_skip = 0; es_flow = 0; es_lost = 0; es_mis = 0; es_mab = 0; }
+}
 /* FX59 (08.10.) — PRICINA ZAMRZU #8 (typ B): ML jadro edmac_raw_slurp (src/edmac-memcpy.c) pri KAZDEM vsyncu udela ConnectWriteEDmac(4,0)
  * + SetEDmac + StartEDmac BEZ kontroly, zda ch4 jeste nebezi. V 1x3 FIRE posledni RAW radky prichazeji az PO vsyncu ⇒ ch4 se casto
  * preprogramuje uprostred proudu dat. Dukaz (kruh FX58): po snimku „ch4 bezi u konce“ (db3a618, chybi 0x10E28 B) nasleduje snimek
@@ -3195,17 +3233,20 @@ static void es_gate(void *dst, int w, int h)   /* FX246: misto BL edmac_raw_slur
     uint32_t rg[16] = { (uint32_t)dst, (uint32_t)w, (uint32_t)h };
     es_w = (uint32_t)w; es_h = (uint32_t)h;
     es2_vsn = r0_n;   /* FX301 ES2: vsync tohoto snimku probehl (mlvl_next_raw ukazuje na dalsi snimek) */
+    e40_vsn = e40_sn;   /* E40 (FX708): totez pro x1 STOP */
     const uint32_t a = es_dst; es_dst = 0;
     if (a && !fx_pwr_ev) {
         const uint32_t run = MEM(0xC0F04400u) & 1u, d = (uint32_t)dst & 0x1FFFFFFFu, p = MEM(0xC0F04408u) & 0x1FFFFFFFu;
-        if (run && d == a) { es_skip++; if (p != a) es_flow++; es_ing = 1u; slr_hook(rg, 0, 0); es_ing = 0; return; }   /* ch4 = nase zbrojeni (ceka / uz zapisuje) ⇒ neprezbrojit */
+        if (run && d == a) { es_skip++; if (e40_act) lvfix_e40[11]++; if (p != a) es_flow++; es_ing = 1u; slr_hook(rg, 0, 0); es_ing = 0; return; }   /* ch4 = nase zbrojeni (ceka / uz zapisuje) ⇒ neprezbrojit */
         if (!run) es_lost++;   /* zbrojeni nekdo zrusil ⇒ normalni slurp */
         else if (p == a) { es_mis++; es_mab++; AbortEDmac(4u); const uint32_t t = (uint32_t)get_us_clock(); while ((MEM(0xC0F04400u) & 1u) && (uint32_t)get_us_clock() - t < 200u) { } }   /* jiny cil, proud netece ⇒ zrusit, zbrojit cil ML */
         else { es_mis++; es_ing = 1u; slr_hook(rg, 0, 0); es_ing = 0; return; }   /* jiny cil a proud uz tece do naseho ⇒ nechat */
     }
     slr_hook(rg, 0, 0);
     edmac_raw_slurp((void *)rg[0], (int)rg[1], (int)rg[2]);
+    if (e40_act && RECORDING) lvfix_e40[12]++;   /* E40: slurp ML normalne (prvni snimky / zalozni cesta) */
     es2_reg_cbr();   /* FX301 */
+    e40_reg_cbr();   /* E40 (FX708) */
     if (ogt_on) ogt_regcbr();   /* OGT1 (FX672): complete CBR ch4 = cas ISR (misto prazdneho CBR ML) */
 }
 static fx42_e fx42_r[FX42_N]; static volatile uint32_t fx42_n = 0;
@@ -3732,7 +3773,7 @@ static void sw_stop_wait(uint32_t *b)
         l13 = a; l14 = c; }
     {   static uint32_t c4run = 0;   /* K4 (a): rada x1 STOPu s bezicim ch4 mimo FIRE (ve FIRE ch4 pri STOP bezne [M FX690 krok 1: 98 %]) */
         if (MEM(0xC0F04400u) & 1u) {
-            if (lvfix_on) c4run = 0;
+            if (lvfix_on || (RECORDING && e40_act)) c4run = 0;   /* E40: za REC ch4 pri STOP = nase zbrojeni dalsiho snimku */
             else {
                 if (++c4run == 40u) lvfix_k4[11]++;
                 if (c4run >= K4_N && lv_dispsize == 1 && !ps.on && !RECORDING && !fx_pwr_ev) { k4_stop(0); if (!(MEM(0xC0F04400u) & 1u)) c4run = 0; }
@@ -3751,6 +3792,13 @@ static void sw_stop_wait(uint32_t *b)
     if (!RECORDING) { sw_prev_nr++; rs_was = 0; return; }
     if (!rs_was) { rs_was = 1; rs_n = 0; rs_sk = 0; sk_prev = 0; pm_n = 0; sw_p4clip = sw_pitch4; hp_clip++; rq.hit = 0; eng_rwin = 0; rs_tear = 0; hp_log_on = 0; hp_log_n = 0; rq.on = 1u; }   /* FX251 HP natrvalo */   /* PL65: novy klip; PL71 pm; BPP1: roztec ch4 klipu */
     rs_n++;
+    if (e40_act && !fx_pwr_ev) {   /* E40 (FX708): x1 STOP za REC — cas + pocitadlo pro fazi ISR; nase zbrojeni ⇒ ch4 ceka na proud dalsiho snimku = v poradku (ne fl 4) */
+        const uint32_t armed = e40_tarm ? 1u : 0u, run = MEM(0xC0F04400u) & 1u;
+        e40_tstop = (uint32_t)get_us_clock() | 1u; e40_sn++; e40_tarm = 0; lvfix_e40[8]++;
+        if (armed && run) { lvfix_e40[9]++; DIAG_STOP(0, 0xFFEu, 0); sk_prev = 0; in_win = 1; DIAG_WIN(); return; }   /* fl 0, r 0xFFE = zbrojeno E40 */
+        if (armed) lvfix_e40[10]++;   /* zbrojeni nekdo zrusil ⇒ bezna logika nize */
+        else if (run) lvfix_e40[15]++;   /* ch4 bezi bez naseho zbrojeni (pozdni slurp ML) ⇒ bezna logika (fl 4) */
+    }
     /* MOD58: MOD57 zbyla 3× -3 = snimky, ktere nedobehly „cisty“ (fl 4 = ch4 bezi s ~30 r., fl 0 = ch4 skoncil PRED STOPem) —
      * v 5 bezich je normalni snimek VZDY fl=1 (bezi, dojede do 400 us); 0/4/8 jen v poruchovych sekvencich ⇒ i ty zahodit. */
     /* fl 0 = RAW hotovy uz pred STOPem: nativne / pri nizsich fps NORMALNI stav ⇒ zahodit JEN hned po vadnem snimku */
@@ -9810,6 +9858,8 @@ static void r0_rec_cbr(uint32_t ev, void *ctx, void *hdr)   /* MLV_REC_EVENT_PRE
     if (fx_pwr_ev) return;   /* pravidlo 1 */
     if (ev & (1u << 7)) { r0_npcur = 0u; rr_np++; }   /* FX276; RR1: PREPARING = klip RAW (zamek po REC ceka na jeho STOPPED) */
     if (ev & (1u << 3)) { rr_stop_t = (uint32_t)get_ms_clock() | 1u; rr_m0 = &mlvl_mem[0] ? mlvl_mem[0] : 0u; rr_ns = rr_np; }   /* RR1: mlv_lite dokoncil konec klipu (cas, pocet realokaci); RR1b: STOPPED uzavre vsechny PREPARING (citace se nerozjedou) */
+    if (ev & (1u << 7)) e40_prep();   /* E40 (FX708): politika klipu 3x3 40p */
+    if (ev & (1u << 3)) e40_act = 0;
     og2_rec_prep(ev);   /* OG2: nahled open gate dolu pred startem komprese (read conn 1); STOPPED ⇒ smi zase */
     if ((ev & (1u << 7)) && &crop_cm_norec && crop_cm_norec) {   /* jen 1x1 (1x3 / 3x3 beze zmeny) */
         uint32_t t0 = (uint32_t)get_ms_clock();

@@ -3839,15 +3839,7 @@ static int cm_fr_row(int id) { for (int i = 0; i < CM_FR_N; i++) if (cm_frt[i].i
 static const cm_fr_t * cm_fr_cfg(void) { return &cm_frt[cm_mode == 2 ? cm_fr_row(cm_hfr) : CM_FR_40]; }   /* volba: Crop mood 3x3 = volba; stare Presets (index 14) = 40p */
 static int cm_fr_720(const cm_fr_t * r) { return r->cp7 && is_720p() && (video_mode_fps == 50 || video_mode_fps == 60); }   /* v1.0: puvodni 720p preset radku pobezi */
 #define CM_T2FR (cm_play_ovr == 2 && cm_play_cfg && cm_play_fr >= 0)   /* HFR60: T2 prepis 3x3 s radkem Frame rate */
-/* R40F (FX707, 20.11.2026, memory research_2026_11_20_40p_faze/SYNTEZA.md) — EXPERIMENT, 1 promenna: K1 = koherentni sada 3x3 40p s rezervou okna HEAD3→VD.
- * Dnes A 397 / B 1512: (1512 − 0x51D) × 397 / 24 = 3,36 ms (Canon min. x5 3,76); K1 A 385 / B 1559: 250 r. × 16,04 us = 4,01 ms, fps 24e6 / (385 × 1559) = 39,986.
- * HEAD3 / HEAD4 / 6804 / CMOS / ADTG beze zmeny (jen vstupy casovacu, pravidlo 8; A 385 bezi denne v 1x3 FIRE se stejnym 6804 lo 0x11B).
- * Runtime paka crop_k1 (vychozi 0 = radek 40 beze zmeny). Zmena paky = zmena CILE ⇒ cm_change_pending ⇒ plati az od pristi aplikace presetu (restart LV), nikdy za behu (pravidlo 7).
- * Nastavuje jen lvtest (cast „40p K1 ABAB“, na konci / pri preruseni 0); rameno klipu = LVR „FPS1 radek A/B“. */
-static const cm_fr_t cm_fr_k1 = { 1, 39986, "40", 385, 1559, 0x51D, 0x4C3, 1280, 0, 0 };
-volatile int crop_k1 = 0;
-static const cm_fr_t * cm_fr_k1sel(const cm_fr_t * r) { return (crop_k1 == 1 && r == &cm_frt[CM_FR_40]) ? &cm_fr_k1 : r; }
-static const cm_fr_t * cm_fr_req(void) { return cm_fr_k1sel(CM_T2FR ? &cm_frt[cm_fr_row(cm_play_fr)] : cm_fr_cfg()); }   /* cil (HFR60: + T2 prepis; bez nej = cm_fr_cfg jako driv; R40F: + K1) */
+static const cm_fr_t * cm_fr_req(void) { return CM_T2FR ? &cm_frt[cm_fr_row(cm_play_fr)] : cm_fr_cfg(); }   /* cil (HFR60: + T2 prepis; bez nej = cm_fr_cfg jako driv) */
 /* HFR60: radek se zmensenou sadou (dev) jen kdyz ji lvfix umi pripravit (LV fix ON, bez HDMI — te2 jen pro LCD) a bez Dual ISO (Timer B ≡ 3 mod 4 by posunul
  * okno, dual ISO v HFR vyrazeno); jinak nativ 23.976 + varovani v menu. Radky bez dev beze zmeny. */
 extern volatile uint32_t __attribute__((weak)) lvfix_hfr_ok;
@@ -5202,6 +5194,10 @@ volatile uint32_t crop_x5e_n = 0;
  * FX297 E1 casova osa zoom bounce ([1..31], research_2026_10_20_sensor_switch R2 E1) odstranena UK6 11.11. (body FX297/FX298 rozhodnuty kamerou);
  * pole zustava 32 slov (lvfix ho cte jako crop_e1[32], [1..31] = 0). */
 volatile uint32_t crop_e1[32] = { 0 };   /* inicializovane: bez COMMON symbolu */
+/* ZB1 (FX708, 20.11.2026, memory project_40p_FX707_K1_ABAB_vysledek — krok 168: po zoom bounce 3x3 40p → 1x3 zustal Canon v „x5 hybridu“ (ds 1, 6804 0x56601EB),
+ * 1x3 sada se neaplikovala): PASIVNE vysledek obou pozadavku PROP_LV_DISPSIZE posledniho zoom bounce (navrat prop_request_change_wait 1 = ack, 0 = timeout 1000 ms)
+ * a doba v ms. [0] pocet bounce, [1] ack x5, [2] ms x5, [3] ack x1, [4] ms x1, [5] pocet timeoutu celkem. Cte lvtest (REZIM), nic nemeni. */
+volatile uint32_t crop_zb[6] = { 0 };
 static void cm_wait(uint32_t ms)   /* tataz smycka jako drive e1_wait (po ~5 ms do uplynuti ms), jen bez vzorku ⇒ stejna delka cekani */
 {
     const uint32_t tw = (uint32_t)get_ms_clock();
@@ -5225,10 +5221,14 @@ static void cm_lv_apply_menu(void)
         cm_x5_commit();                 /* X5T1; HP1: aplikovat tesne pred re-initem (lvfix uz ma te2 pripravene z volby v menu) */
         info_led_on();
         gui_uilock(UILOCK_EVERYTHING);
-        int z = 5; prop_request_change_wait(PROP_LV_DISPSIZE, &z, 4, 1000);
+        uint32_t zt = (uint32_t)get_ms_clock();   /* ZB1 (pasivne) */
+        int z = 5; crop_zb[1] = (uint32_t)prop_request_change_wait(PROP_LV_DISPSIZE, &z, 4, 1000);
+        crop_zb[2] = (uint32_t)get_ms_clock() - zt;
         canon_gui_disable_front_buffer(0);         /* CM35: zoom muze Canon kresleni obnovit (lvfix lv_bounce, ikona zoomu) */
         cm_wait(100);
-        z = 1;     prop_request_change_wait(PROP_LV_DISPSIZE, &z, 4, 1000);
+        zt = (uint32_t)get_ms_clock();
+        z = 1;     crop_zb[3] = (uint32_t)prop_request_change_wait(PROP_LV_DISPSIZE, &z, 4, 1000);
+        crop_zb[4] = (uint32_t)get_ms_clock() - zt; crop_zb[5] += (crop_zb[1] ? 0u : 1u) + (crop_zb[3] ? 0u : 1u); crop_zb[0]++;   /* ZB1 */
         canon_gui_disable_front_buffer(0);
         gui_uilock(UILOCK_NONE);
         info_led_off();

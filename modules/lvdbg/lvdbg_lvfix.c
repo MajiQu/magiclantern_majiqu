@@ -285,7 +285,7 @@ static void tt_note(uint32_t stop)   /* lvr_stop (STOP list): jen RAM */
 #define R4_W 6u   /* t STOP, t START, historie, VD pri START, slr_t, slurpu od predch. START | slr_b << 7 */
 static uint32_t fr_vds[FR_N], fr_vdt[FR_N], fr_h[FR_N], fr_slt[FR_N]; static uint8_t fr_sl8[FR_N];
 static uint32_t r4_ring[R4_N][R4_W], r4_snap[R4_N][R4_W], r4_n = 0, r4_sn = 0, r4_sln = 0;
-extern volatile int __attribute__((weak)) crop_k1;   /* R40F: paka K1 crop_rec (jen log) */
+extern volatile uint32_t __attribute__((weak)) lvfix_e40_on, lvfix_e40[16];   /* E40 (FX708): paka + citace klipu lvfix (jen log; K1 z FX707 odstranen) */
 #define R4_VD() (MEM(0x00046008u) & 0xFFFFFu)
 static uint32_t r4_hist(void) { const uint32_t c = MEM(0x00033724u); return c ? MEM(c + 0x2Cu) : 0xFFFFFFFFu; }
 static void lvr_stop(uint32_t fl, uint32_t r, uint32_t w)   /* UK8 C2: tap stop (kit) — PL71 + MOD50 po snimcich */
@@ -424,9 +424,15 @@ static void __attribute__((noinline)) r4_text(void)   /* R40F: z rl_write (rl_ta
     for (uint32_t i = 0; i < nn; i++) { const int c = (fr_f[i] & 0xFu) ? 1 : 0, m = r4_m(i, nn); if (m != -999999) r4_tmp[c][mn[c]++] = m; }
     r4_sort(r4_tmp[0], mn[0]); r4_sort(r4_tmp[1], mn[1]);
     const int ab = rl_ab;
-    n = snprintf(rb, sizeof(rb), "R40F klip: K1 paka %d, radek A %d B %d | STOPu %d (fl0 %d, ch4 bezi %d) | preskok AW7 (ctx+0x2C b0) fl0 %d bezi %d, historie necitelna %d | START po dalsim VD %d, VD shoda %d | perioda VD med %d us\n",
-                 &crop_k1 ? (int)crop_k1 : -1, ab >> 16, ab & 0xFFFF, (int)nn, (int)cn[0], (int)cn[1], (int)sk[0], (int)sk[1], (int)hbad, (int)dl, (int)vds, per);
+    n = snprintf(rb, sizeof(rb), "R40F klip: E40 paka %d, radek A %d B %d | STOPu %d (fl0 %d, ch4 bezi %d) | preskok AW7 (ctx+0x2C b0) fl0 %d bezi %d, historie necitelna %d | START po dalsim VD %d, VD shoda %d | perioda VD med %d us\n",
+                 &lvfix_e40[0] ? (int)lvfix_e40[0] : -1, ab >> 16, ab & 0xFFFF, (int)nn, (int)cn[0], (int)cn[1], (int)sk[0], (int)sk[1], (int)hbad, (int)dl, (int)vds, per);
     rl_app(rb, n);
+    if (&lvfix_e40[0]) {   /* E40 (FX708): citace klipu (lvfix.c e40_*) */
+        n = snprintf(rb, sizeof(rb), "R40F E40 klip %d (paka %d): ISR %d zbrojeno %d pozde %d bez vsync %d ch4 bezi %d nd0 %d | x1 STOP %d, s nasim zbrojenim %d (ch4 stal %d), bez neho s ch4 %d | slurp ML preskocen %d normalne %d | zbrojeni po STOP min %d max %d us\n",
+                     (int)lvfix_e40[1], (int)lvfix_e40[0], (int)lvfix_e40[2], (int)lvfix_e40[3], (int)lvfix_e40[4], (int)lvfix_e40[5], (int)lvfix_e40[6], (int)lvfix_e40[7],
+                     (int)lvfix_e40[8], (int)lvfix_e40[9], (int)lvfix_e40[10], (int)lvfix_e40[15], (int)lvfix_e40[11], (int)lvfix_e40[12], (int)lvfix_e40[13], (int)lvfix_e40[14]);
+        rl_app(rb, n);
+    }
     n = snprintf(rb, sizeof(rb), "R40F rezerva m = VD(k+1) - START(k) us: fl0 n %d min %d p5 %d med %d | ch4 bezi n %d min %d p5 %d med %d | slurpu na interval 0:%d 1:%d 2:%d 3+:%d, pri bezicim ch4 %d | slurp po predch. STOP min %d max %d us, pozde (>20 ms) %d\n",
                  mn[0], mn[0] ? r4_tmp[0][0] : 0, mn[0] ? r4_tmp[0][mn[0] / 20] : 0, mn[0] ? r4_tmp[0][mn[0] / 2] : 0,
                  mn[1], mn[1] ? r4_tmp[1][0] : 0, mn[1] ? r4_tmp[1][mn[1] / 20] : 0, mn[1] ? r4_tmp[1][mn[1] / 2] : 0,
