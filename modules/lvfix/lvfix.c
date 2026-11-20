@@ -3087,10 +3087,11 @@ static void e40_prep(void)   /* MLV PREPARING (uloha): politika klipu E40 — ka
  * mimo REC jde pres obalku + hfr_eng + engio_hook_b (~142 _EngDrvOut v okne), za REC vraci hned (PL64). LVF1 = predfiltr na vrcholu haku MIMO REC jen ve 3x3 40p, kdyz
  * lvfix nic nesubstituuje a nic neni zbrojeno (PL_HW_ON 0 = lvfix_on/hw_nat/x5a1_on 0, prehravac ps.on 0, e2/e3 0, x5d_trk 0, diag tapy 0, HFR60 0); propousti
  * C0F42000 / C0F380F0 / C0F383D4 / C0F383DC (CZ9, e2_hook, X5T12 — jako K-D1). Rozhodnuti 1× za snimek v x1 STOP haku (lvf1_upd), v haku jen zive RAM kontroly
- * (zastaraly act pri prechodu rezimu / zbrojeni nic nezablokuje). Paka lvfix_lvf1_on (.data, vychozi 0 = beze zmeny) — lvtest „40p LVF1 ABAB“ (A_LEVER 5).
+ * (zastaraly act pri prechodu rezimu / zbrojeni nic nezablokuje).
+ * FX711: KONSTANTA (runtime paka LVF1 odstranena) — FX710 ABAB [M]: s13 0,36 → 0,08 /s, pyramida pri vstupu prum 0,42 → 0,07 (CHYBA 1 → 0), okna > 2 600 us
+ * 3,2 → 1,1 /s; median STOP→START jen −49 us (K-A „hak = 0,55 ms“ ❌) — memory project_40p_FX710_LVF1_vysledek_2026_11_20.
  * Citace jen RAM (feedback_engio_hak_crop_rec_nic_necist). Po vypinaci nic (fx_pwr_ev v haku pred filtrem). */
-volatile uint32_t __attribute__((used, section(".data"))) lvfix_lvf1_on = 0;   /* runtime paka v .data (pravidlo experimentalniho hradla) */
-volatile uint32_t lvfix_lvf1[16] = { 0 };   /* [0] readback paky (posl. x1 STOP) [1] act tohoto snimku [2] STOPu 3x3 40p LV zpusobilych (i paka 0) [3] z nich s act 1
+volatile uint32_t lvfix_lvf1[16] = { 0 };   /* [0] 1 = LVF1 konstanta (FX711) [1] act tohoto snimku [2] STOPu 3x3 40p LV zpusobilych [3] z nich s act 1
                                                [4] engio videno pri act [5] engio odfiltrovano [6] engio propusteno (4 registry) [7] edo odfiltrovano [8] act zrusen zivou podminkou
                                                [9..15] = [2..8] za usek od minuleho PREPARING do tohoto (LVR „R40F LVF1“) */
 static volatile uint32_t lvf1_act = 0;
@@ -11721,13 +11722,11 @@ static int diag_attach(int slot, const struct lvfix_diag_hooks *h)
 }
 static void lvf1_upd(void)   /* LVF1 (FX710): x1 STOP (kazdy snimek) — rozhodnuti pro okno tohoto snimku; jen RAM + crop_mood_hfr(2) (crop_rec, RAM) */
 {
-    const uint32_t on = lvfix_lvf1_on;
-    lvfix_lvf1[0] = on;
+    lvfix_lvf1[0] = 1u;
     if (RECORDING || fx_pwr_ev || PL_HW_ON || lv_dispsize != 1 || ps.on || (e2_arm | e3_left | e3_route | e2_state) || x5d_trk || dh_engio || dh_edo || hfr_run()
         || !&crop_mood_hfr || ((uint32_t)crop_mood_hfr(2) & 0xFFFFu) != 1512u) { lvf1_act = 0; lvfix_lvf1[1] = 0; return; }   /* jen 3x3 40p LV (radek B 1512, jako E40) */
     lvfix_lvf1[2]++;
-    lvf1_act = (on == 1u) ? 1u : 0u; lvfix_lvf1[1] = lvf1_act;
-    if (lvf1_act) lvfix_lvf1[3]++;
+    lvf1_act = 1u; lvfix_lvf1[1] = 1u; lvfix_lvf1[3]++;
 }
 static int __attribute__((noinline)) lvf1_filt(const uint32_t *regs)   /* LVF1 (FX710): 1 = _EngDrvOut odfiltrovat; zive jen RAM — REC / zbrojeni / zmena rezimu mezi STOPy ⇒ act 0 do dalsiho STOP */
 {
