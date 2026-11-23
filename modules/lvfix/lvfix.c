@@ -2684,7 +2684,7 @@ static uint16_t ow_r[16][4], ow_snap[16][4];
 extern volatile int crop_aclive __attribute__((weak));
 extern int crop_czw __attribute__((weak)), crop_czw_req __attribute__((weak));   /* X0: crop_rec varianta cteni CENTER_Z (0 3.5K, 1 UHD, 2 4K, 3 3K vys.) — KONFIG + sonda X0 (lvfix_m0.inc) */
 extern volatile int crop_czw_ina __attribute__((weak)), crop_czw_n __attribute__((weak));   /* X0: paka IN-A/okno (1 koherentne) + citac zapisu v engio haku */
-extern int crop_mood_hfr(int cfg) __attribute__((weak));   /* HFR1: crop_rec — fps×1000 HFR presetu, na ktery cili (0 = fps Canonu; 3x3 40p = 39982); cfg 1 = volba v menu (KONFIG);
+extern int crop_mood_hfr(int cfg) __attribute__((weak));   /* HFR1: crop_rec — fps×1000 HFR presetu, na ktery cili (0 = fps Canonu; 3x3 39 = 38977, K2a FX721); cfg 1 = volba v menu (KONFIG);
                                                            * FPS1: cfg 2 = A << 16 | B, 3 = HEAD3 << 16 | HEAD4 bezicího radku Frame rate (0 = preset 14 neaktivni), 4 = pocet zachyceni */
 extern int fps_get_current_x1000();   /* jadro (fps.h): fps ze stinu casovacu A/B */
 extern volatile uint32_t crop_ac_lhit __attribute__((weak)), crop_ac_lmiss __attribute__((weak)), crop_ac_mism __attribute__((weak));
@@ -3111,7 +3111,7 @@ static void e40_cbr(void *ctx)   /* ISR WriteDMACInterrupt(4): ch4 dopsal snimek
     { const uint32_t d = now - e40_tstop; if (d < lvfix_e40[13]) lvfix_e40[13] = d; if (d > lvfix_e40[14]) lvfix_e40[14] = d; }
 }
 static inline void e40_reg_cbr(void) { if (e40_act && RECORDING && !fx_pwr_ev) RegisterEDmacCompleteCBR(4, e40_cbr, 0); }   /* ML ji prepise pri kazdem svem slurpu */
-static void e40_prep(void)   /* MLV PREPARING (uloha): politika klipu E40 — kazdy klip 3x3 40p (radek 40 B 1512, x1, bez FIRE) */
+static void e40_prep(void)   /* MLV PREPARING (uloha): politika klipu E40 — kazdy klip 3x3 39 fps (radek id 1 = K2a A 397 / B 1551, x1, bez FIRE) */
 {
     const int r40 = &crop_mood_hfr ? crop_mood_hfr(10) == 1 : 0;   /* K-D (FX719): 3x3 40p podle id radku (i se schody A), ne B == 1512 */
     for (uint32_t k = 0; k < 20u; k++) lvfix_e40[k] = 0;

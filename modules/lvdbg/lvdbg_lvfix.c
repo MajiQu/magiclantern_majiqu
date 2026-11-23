@@ -285,7 +285,6 @@ static void tt_note(uint32_t stop)   /* lvr_stop (STOP list): jen RAM */
 #define R4_W 6u   /* t STOP, t START, historie, VD pri START, slr_t, slurpu od predch. START | slr_b << 7 */
 static uint32_t fr_vds[FR_N], fr_vdt[FR_N], fr_h[FR_N], fr_slt[FR_N]; static uint8_t fr_sl8[FR_N];
 static uint32_t r4_ring[R4_N][R4_W], r4_snap[R4_N][R4_W], r4_n = 0, r4_sn = 0, r4_sln = 0;
-extern volatile int __attribute__((weak)) crop_k2a;   /* K2a (FX720): paka crop_rec 38,98 fps (jen log) */
 extern volatile uint32_t __attribute__((weak)) lvfix_lvf1[16];   /* LVF1 (FX710; FX711 konstanta): citace predfiltru engio/edo mimo REC ve 3x3 40p (jen log) */
 extern volatile uint32_t __attribute__((weak)) lvfix_e40[20];   /* E40 (FX708; FX709 konstanta; FX711 [16] F-E): citace klipu lvfix (jen log) */
 #define R4_VD() (MEM(0x00046008u) & 0xFFFFFu)
@@ -317,7 +316,7 @@ static void he_wrap(void *ctx)   /* HE1: kontext ISR HEADERROR — jen cteni + k
     } else he_pwr++;
     if (o) ((void (*)(void *))o)(ctx);
 }
-static void he_arm(void)   /* HE1: tap START mimo REC — obal jen ve 3x3 40p (x1, B 1512), jinak vratit puvodni */
+static void he_arm(void)   /* HE1: tap START mimo REC — obal jen ve 3x3 39 fps (x1, radek id 1), jinak vratit puvodni */
 {
     if (fx_pwr_ev) return;   /* pravidlo 1 */
     const uint32_t cur = MEM(0x00033708u), w = (uint32_t)&he_wrap;
@@ -536,8 +535,8 @@ static void rl_write(uint32_t t0)
     rl_len = 0;
     FILE *f = (FILE *)1;   /* PL71: vse do rl_buf, na kartu az na konci jednim zapisem */
     char b[768]; int n;   /* CL7: hlavicka > 320 (CL2/CL6 pole) — snprintf vraci plnou delku ⇒ rl_app cetl za bufferem */
-    n = snprintf(b, sizeof(b), LVFIX_BUILD " %s | REC start t=%d ms | start-skip %d | early-abort %d | rov preskoceno %d listu %d rychle %d prenauc %d | ZAHOZENO %d (z toho fl0 %d, fl4/8 %d; skip_fn %x) | flicker OFF %d/%d tab=%x +4=%x puvodni=%x | abort ch4 %d (selhal %d) | fix=%d arb=%d | konzole @%x idx @%x (idx=%d) | CL2 fio blok %d (za REC %d) | CL6 uloh %d/%d (ML %d) | K2a %d\n",
-                 fn, (int)t0, (int)rs_sk, (int)sw_early, (int)rc_skip, (int)rc_used, (int)rc_fast, (int)rc_relearn, (int)sk_n, (int)sk_n0, (int)sk_n4, (unsigned)sk_fn, (int)flk_n, (int)flk_rest, (unsigned)flk_cur, (unsigned)flk_cur4, (unsigned)flk_orig, (int)sw_ab, (int)sw_abf, (int)lvfix_on, 0 /* UK5: arb44 = konstanta 0 (format logu beze zmeny) */, (unsigned)cs_buf, (unsigned)cs_idx, cs_idx ? (int)MEM(cs_idx) : -1, (int)fio_blk, (int)fio_blk_rec, lvr_tall, (int)task_max, lvr_tml, &crop_k2a ? (int)crop_k2a : -1);   /* FX720: pravidlo 13 — paka K2a v 1. radku (K4R konstanta) */
+    n = snprintf(b, sizeof(b), LVFIX_BUILD " %s | REC start t=%d ms | start-skip %d | early-abort %d | rov preskoceno %d listu %d rychle %d prenauc %d | ZAHOZENO %d (z toho fl0 %d, fl4/8 %d; skip_fn %x) | flicker OFF %d/%d tab=%x +4=%x puvodni=%x | abort ch4 %d (selhal %d) | fix=%d arb=%d | konzole @%x idx @%x (idx=%d) | CL2 fio blok %d (za REC %d) | CL6 uloh %d/%d (ML %d)\n",
+                 fn, (int)t0, (int)rs_sk, (int)sw_early, (int)rc_skip, (int)rc_used, (int)rc_fast, (int)rc_relearn, (int)sk_n, (int)sk_n0, (int)sk_n4, (unsigned)sk_fn, (int)flk_n, (int)flk_rest, (unsigned)flk_cur, (unsigned)flk_cur4, (unsigned)flk_orig, (int)sw_ab, (int)sw_abf, (int)lvfix_on, 0 /* UK5: arb44 = konstanta 0 (format logu beze zmeny) */, (unsigned)cs_buf, (unsigned)cs_idx, cs_idx ? (int)MEM(cs_idx) : -1, (int)fio_blk, (int)fio_blk_rec, lvr_tall, (int)task_max, lvr_tml);
     rl_app(b, n);
     n = snprintf(b, sizeof(b), "FX76 PAMET pri REC: malloc %d, AllocateMemory %d\n", GetFreeMemForMalloc(), GetFreeMemForAllocateMemory());   /* 10.10.: SD „File create error / Write error“ po FX74/75 (+17 kB) — halda? */
     rl_app(b, n);
