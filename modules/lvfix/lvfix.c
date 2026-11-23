@@ -2944,12 +2944,12 @@ volatile uint32_t lvfix_k4[12] = { 0 }, lvfix_k4h[4] = { 0 };
  * ukazatel = adresa) vznikly na prechodu LV→REC; K4 (a/b/c) je hradlovan !RECORDING ⇒ prezije cely klip (2/1 769 klipu: FX716 LVR77, FX718 LVR82, rows 0 od STOP 0,
  * E40 ISR 0, stary obsah do komprese). Detektor (i) x1 STOP za REC v klipu E40: ch4 bezi, E40 nezbrojil, 0 radku [M 0 z ~285 000 cistych STOPu]; (ii) nasledny slurp ML:
  * ch4 bezi a pd 0 (kriterium K4 c). Akce: snimek (i) zahodit BEZ abortu (abort ⇒ 0x34 := 3), ve (ii) sekvence K4 (zaverecna sekvence zapisoveho ISR Canonu, 348/348
- * v LV za <= 2 us) PRED prezbrojenim ML ⇒ ML zbroji stojici kanal, E40 se vrati sam. Vlastni rozpocet 3/klip, >= 2 snimky mezi zasahy. Paka lvfix_k4r_on (.data, 0).
+ * v LV za <= 2 us) PRED prezbrojenim ML ⇒ ML zbroji stojici kanal, E40 se vrati sam. Vlastni rozpocet 3/klip, >= 2 snimky mezi zasahy. KONSTANTA od FX720
+ * (FX719 [M]: provokace paka 0 ⇒ 3/3 mrtve, paka 1 ⇒ 1/1 obnoveno presne dle predikce, 0 falesnych zasahu; detektor 0/285 000 cistych STOPu; K4 v LV 348/348).
  * Test (jen lvtest): lvfix_k4c_defer = LV typ 1 neuvolnit (K4 c, a K4 a pri drzeni), lvfix_k4c_pending ⇒ lvtest hned REC; strop 8 s. Po vypinaci nic. */
-volatile uint32_t __attribute__((used, section(".data"))) lvfix_k4r_on = 0;     /* runtime paka v .data (pravidlo experimentalniho hradla) */
 volatile uint32_t __attribute__((used, section(".data"))) lvfix_k4c_defer = 0;  /* jen lvtest „40p K4R ABAB“: provokace */
 volatile uint32_t lvfix_k4c_pending = 0;   /* ms | 1 drzeneho typu 1 v LV (lvtest ceka), 0 = zadny */
-volatile uint32_t lvfix_k4r[16] = { 0 };   /* KLIP: [0] readback paky [1] STOP s (i) [2] slurp s (ii) [3] zasahu [4] ok [5] fail [6] max us do bit0 0 [7] zahozeno [8] pre-stav
+volatile uint32_t lvfix_k4r[16] = { 0 };   /* KLIP: [0] 1 = aktivni (konstanta FX720) [1] STOP s (i) [2] slurp s (ii) [3] zasahu [4] ok [5] fail [6] max us do bit0 0 [7] zahozeno [8] pre-stav
                                              (bit0 | 0x34 << 8 | 4EE20 << 16) [9] snimek posl. zasahu [10] znovu-zaklineni do 8 sn. [11] rozpocet vycerpan
                                              CELKEM: [12] provokace drzeno [13] provokace vyprsela (8 s) [14] klipu s (i) [15] rezerva */
 static volatile uint32_t k4r_i = 0, k4r_n = 0, k4r_last = 0, k4r_clip = 0;
@@ -3117,7 +3117,7 @@ static void e40_prep(void)   /* MLV PREPARING (uloha): politika klipu E40 — ka
     for (uint32_t k = 0; k < 20u; k++) lvfix_e40[k] = 0;
     lvfix_e40[13] = 0xFFFFFFFFu;
     e40_sn = 0; e40_vsn = 0xFFFFFFFFu; e40_tstop = 0; e40_tarm = 0; e40_ok = 0;
-    k4r_i = 0; k4r_n = 0; k4r_last = 0; k4r_clip = 0; for (uint32_t k = 1; k <= 11u; k++) lvfix_k4r[k] = 0; lvfix_k4r[0] = lvfix_k4r_on;   /* K4R (FX719): citace klipu */
+    k4r_i = 0; k4r_n = 0; k4r_last = 0; k4r_clip = 0; for (uint32_t k = 1; k <= 11u; k++) lvfix_k4r[k] = 0; lvfix_k4r[0] = 1u;   /* K4R (FX719; konstanta FX720): citace klipu, [0] = 1 aktivni */
     e40_act = (es_ok && !lvfix_on && lv_dispsize == 1 && r40) ? 1u : 0u;
     lvfix_e40[0] = 1u; lvfix_e40[1] = e40_act;   /* politika klipu (pravidlo 14): 1 = E40 bezi v tomto klipu */
     if (e40_act) { es_dst = 0; es_skip = 0; es_flow = 0; es_lost = 0; es_mis = 0; es_mab = 0; }
@@ -3238,7 +3238,7 @@ static void slr_hook(uint32_t *regs, uint32_t *stack, uint32_t pc)
         const uint32_t run = MEM(0xC0F04400u) & 1u, pd = MEM(0xC0F04408u) - (uint32_t)shamem_read(0xC0F04408u);
         if (run && !pd) { if (++z0 >= K4_Z && lv_dispsize == 1 && !ps.on && !k4c_hold()) { k4_stop(2); if (!(MEM(0xC0F04400u) & 1u)) z0 = 0; } } else { z0 = 0; lvfix_k4c_pending = 0; }   /* K4R test: drzeni typu 1 */
     }
-    if (k4r_i && RECORDING && e40_act && lvfix_k4r_on == 1u && lv_dispsize == 1 && !ps.on && !es_ing) {   /* K4R (ii) (FX719): slurp ML po STOPu s (i) — uvolnit PRED prezbrojenim ML */
+    if (k4r_i && RECORDING && e40_act && lv_dispsize == 1 && !ps.on && !es_ing) {   /* K4R (ii) (FX719): slurp ML po STOPu s (i) — uvolnit PRED prezbrojenim ML */
         const uint32_t run = MEM(0xC0F04400u) & 1u, pd = MEM(0xC0F04408u) - (uint32_t)shamem_read(0xC0F04408u);
         k4r_i = 0u;
         if (run && !pd) { lvfix_k4r[2]++; k4r_fix(); }
@@ -3868,11 +3868,9 @@ static void sw_stop_wait(uint32_t *b)
         else if (run) lvfix_e40[15]++;   /* ch4 bezi bez naseho zbrojeni (pozdni slurp ML) ⇒ bezna logika (fl 4) */
         if (run && !armed && sw_rows() == 0u) {   /* K4R (i) (FX719): ch4 zbrojeny slurpem ML a za cely interval 0 B = zaklineni [M 0/285 000 cistych STOPu] */
             lvfix_k4r[1]++; if (!k4r_clip) { k4r_clip = 1u; lvfix_k4r[14]++; }
-            if (lvfix_k4r_on == 1u) {
-                k4r_i = 1u;
-                if (sk_fn && SK_MODE()) { sk_fn(1); sk_n++; lvfix_k4r[7]++; }   /* 0 B snimek neni zaznam (stary obsah = smeti) ⇒ zahodit; BEZ abortu (⇒ 0x34 := 3) */
-                DIAG_STOP(4, 0, 0); sk_prev = 0; in_win = 1; DIAG_WIN(); return;
-            }
+            k4r_i = 1u;
+            if (sk_fn && SK_MODE()) { sk_fn(1); sk_n++; lvfix_k4r[7]++; }   /* 0 B snimek neni zaznam (stary obsah = smeti) ⇒ zahodit; BEZ abortu (⇒ 0x34 := 3) */
+            DIAG_STOP(4, 0, 0); sk_prev = 0; in_win = 1; DIAG_WIN(); return;
         }
     }
     /* MOD58: MOD57 zbyla 3× -3 = snimky, ktere nedobehly „cisty“ (fl 4 = ch4 bezi s ~30 r., fl 0 = ch4 skoncil PRED STOPem) —

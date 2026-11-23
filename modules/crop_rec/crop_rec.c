@@ -3839,21 +3839,14 @@ static int cm_fr_row(int id) { for (int i = 0; i < CM_FR_N; i++) if (cm_frt[i].i
 static const cm_fr_t * cm_fr_cfg(void) { return &cm_frt[cm_mode == 2 ? cm_fr_row(cm_hfr) : CM_FR_40]; }   /* volba: Crop mood 3x3 = volba; stare Presets (index 14) = 40p */
 static int cm_fr_720(const cm_fr_t * r) { return r->cp7 && is_720p() && (video_mode_fps == 50 || video_mode_fps == 60); }   /* v1.0: puvodni 720p preset radku pobezi */
 #define CM_T2FR (cm_play_ovr == 2 && cm_play_cfg && cm_play_fr >= 0)   /* HFR60: T2 prepis 3x3 s radkem Frame rate */
-/* K-D (FX719, 23.11.2026, memory research_2026_11_23_40p_KD_robustnost/A_KD.md) — EXPERIMENT, 1 promenna: kratsi radek 3x3 40p pri ~stejnych fps ⇒ rezerva STARTu
- * (~ +54,5 us na takt A: 395 +115, 393 +212, 391 +324, 389 +435 us) proti HeadError SMO FIFO (pozdni START). K1 (FX707, A 385) rozbil nahled — hypoteza [M 4 nohy]:
- * 3radkovy binning senzoru se do radku 385 taktu nevejde (1x3 bez binningu A 385 cisty) ⇒ podlaha 3x3 v (385, 397] ⇒ nejdriv SCHODY v LV (lvtest „40p K-D schody“).
- * Meni se JEN vstupy casovacu A/B (pravidlo 8); HEAD3 / HEAD4 / 6804 / CMOS / ADTG beze zmeny, hak prepocita power-save / zaverku z B jako pro radek 40.
- * Paka crop_kd (.data, 0 = radek 40 beze zmeny) — zmena = zmena CILE ⇒ plati od pristi aplikace presetu (restart LV), nikdy za behu (pravidlo 7); nastavuje jen lvtest. */
-static const cm_fr_t cm_fr_kd[5] = {
-    { 1, 39973, "40", 395, 1520, 0x51D, 0x4C3, 1280, 0, 0 },
-    { 1, 39993, "40", 393, 1527, 0x51D, 0x4C3, 1280, 0, 0 },
-    { 1, 39988, "40", 391, 1535, 0x51D, 0x4C3, 1280, 0, 0 },
-    { 1, 39985, "40", 389, 1543, 0x51D, 0x4C3, 1280, 0, 0 },
-    { 1, 39984, "40", 387, 1551, 0x51D, 0x4C3, 1280, 0, 0 },
-};
-volatile int __attribute__((used, section(".data"))) crop_kd = 0;
-static const cm_fr_t * cm_fr_kdsel(const cm_fr_t * r) { return (crop_kd >= 1 && crop_kd <= 5 && r == &cm_frt[CM_FR_40]) ? &cm_fr_kd[crop_kd - 1] : r; }
-static const cm_fr_t * cm_fr_req(void) { return cm_fr_kdsel(CM_T2FR ? &cm_frt[cm_fr_row(cm_play_fr)] : cm_fr_cfg()); }   /* cil (HFR60: + T2 prepis; K-D: + schody A) */
+/* K2a (FX720, 23.11.2026, memory project_rozhodnuti_39fps_K2a_v10_2026_11_23) — EXPERIMENT, 1 promenna: K-D (kratsi radek) je MRTVE (DEAD END #56: kazde
+ * A < 397 rozbije nahled 3x3) ⇒ rezerva STARTu proti HeadError SMO FIFO jen DELSIM snimkem pri A 397: B 1512 → 1551 ⇒ 24e6 / (397 × 1551) = 38,98 fps, okno HEAD3→VD
+ * 3,36 → 4,00 ms (Canon min. x5 3,76), rezerva m +39 r. × 16,54 us ≈ +645 us. HEAD3 / HEAD4 / 6804 / CMOS / ADTG beze zmeny (hak prepocita power-save / zaverku z B).
+ * User 23.11.: pro v1.0 snizit fps a rezim prejmenovat na „39“, projde-li ABAB. Paka crop_k2a (.data, 0 = radek 40 beze zmeny) — plati od pristi aplikace presetu. */
+static const cm_fr_t cm_fr_k2a = { 1, 38984, "39", 397, 1551, 0x51D, 0x4C3, 1280, 0, 0 };
+volatile int __attribute__((used, section(".data"))) crop_k2a = 0;
+static const cm_fr_t * cm_fr_k2asel(const cm_fr_t * r) { return (crop_k2a == 1 && r == &cm_frt[CM_FR_40]) ? &cm_fr_k2a : r; }
+static const cm_fr_t * cm_fr_req(void) { return cm_fr_k2asel(CM_T2FR ? &cm_frt[cm_fr_row(cm_play_fr)] : cm_fr_cfg()); }   /* cil (HFR60: + T2 prepis; K2a: + delsi snimek) */
 /* HFR60: radek se zmensenou sadou (dev) jen kdyz ji lvfix umi pripravit (LV fix ON, bez HDMI — te2 jen pro LCD) a bez Dual ISO (Timer B ≡ 3 mod 4 by posunul
  * okno, dual ISO v HFR vyrazeno); jinak nativ 23.976 + varovani v menu. Radky bez dev beze zmeny. */
 extern volatile uint32_t __attribute__((weak)) lvfix_hfr_ok;
@@ -3889,7 +3882,7 @@ int crop_mood_hfr(int cfg)
         case 7: return (int)cm_hk_sub;      /* HFR60: substituci klicu v pair listech */
         case 8: return (int)cm_hk_x4;       /* HFR60: vynucenych zapisu 08B64/37AD0/08B6C/2E03C */
         case 9: return (int)cm_fr_fb;       /* HFR60: pojistka (radek dev zachycen bez te2 ⇒ 40p) */
-        case 10: return run ? r->id : -1;   /* K-D (FX719): id BEZICIHO radku (1 = 40p i se schody A) — lvfix/lvdbg poznavaji 3x3 40p podle nej, ne podle B */
+        case 10: return run ? r->id : -1;   /* FX719: id BEZICIHO radku (1 = 40p i K2a 39) — lvfix/lvdbg poznavaji 3x3 40p podle nej, ne podle B */
     }
     return 0;
 }
