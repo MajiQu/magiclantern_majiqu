@@ -369,68 +369,6 @@ static void pl_sd_fix(void)
     sd_f38 = MEM(d + 0x38u); sd_f4c = MEM(d + 0x4Cu); sd_f50 = MEM(d + 0x50u);
     if (sd_f50) { MEM(d + 0x50u) = 0; MEM(d + 0x4Cu) = 1; sd_clr++; }
 }
-/* PL4: TAKT SD JEN PRO PREHRAVANI. sd_uhs (160 MHz preset nalezeny brute-force pro ZAPIS; pro 192/240 MHz ma sd_uhs pro cteni
- * vlastni nizsi hodnoty ReadClock5D3 ⇒ cteni na vysokem taktu je zname slabe misto). Hodnoty do registru C04006xx zapisuje hook
- * sd_setup_mode_in pri kazde rekonfiguraci z jeho statickeho pole uhs_vals[9] ⇒ najdeme ho v pameti modulu podle tabulky uhs_regs
- * (C0400600,04,10,14,18,24,28,1C,20) a pole sdr50_700D hned za ni; uhs_vals = jediny jiny vyskyt aktualnich 160 MHz hodnot v okoli.
- * Prepnuti = prepsat uhs_vals na sdr50 (96 MHz) + dev+0x4C = 1 ⇒ Canon sam rekonfiguruje pri dalsim cteni. Po konci zpet 160 + rekonfigurace. */
-static int pl_sdclk = 1;   /* menu (jen debug kit, neuklada se): 0 = 160 MHz (OC), 1 = 96 MHz pri prehravani; adresa = kotva hledani v sd_find_uhs.
-                            * Volba 2 „TEST 160 alt“ (PL7, sdr_160MHz1 s navratem na 96 pri chybach) odstranena pri uklidu 07.11. */
-static uint32_t *sd_uhs_regs = 0, *sd_uhs_vals = 0, sd_vals_save[9]; static int sd_switched = 0, sd_find_r = 0;
-static const uint32_t sd_regs_pat[9] = { 0xC0400600u, 0xC0400604u, 0xC0400610u, 0xC0400614u, 0xC0400618u, 0xC0400624u, 0xC0400628u, 0xC040061Cu, 0xC0400620u };
-static const uint32_t sd_v50[9]  = { 3u, 3u, 4u, 0x1D000301u, 0u, 0x201u, 0x201u, 0x100u, 4u };   /* sd_uhs sdr50_700D (96 MHz) */
-static const uint32_t sd_v1601[9] = { 3u, 2u, 1u, 0x1D000001u, 0u, 0x201u, 0x201u, 0x100u, 1u };   /* sdr_160MHz1 — jen rozpoznani konst. tabulek sd_uhs */
-static const uint32_t sd_v192[9]  = { 8u, 3u, 4u, 0x1D000301u, 0u, 0x201u, 0x201u, 0x100u, 4u };   /* sdr_192MHz */
-static int sd_eq(uint32_t a, const uint32_t *v) { for (int k = 0; k < 9; k++) if (MEM(a + 4u * k) != v[k]) return 0; return 1; }
-static int sd_find_uhs(void)   /* PL5: poradi statickych poli GCC neni dane (PL4: -2) ⇒ konst. tabulku poznat podle sousedu */
-{
-    if (sd_uhs_vals) return 1;
-    uint32_t me = (uint32_t)&pl_sdclk & ~0x40000000u, lo = me > 0x02000000u ? me - 0x02000000u : 0x00100000u, hi = me + 0x02000000u;
-    if (hi > 0x1FF00000u) hi = 0x1FF00000u;
-    uint32_t cur[9]; for (int k = 0; k < 9; k++) cur[k] = MEM(sd_regs_pat[k]);
-    int ntab = 0;
-    for (uint32_t a = lo; a < hi; a += 4u) {
-        if (MEM(a) != 0xC0400600u || MEM(a + 4u) != 0xC0400604u || (uint32_t *)a == sd_regs_pat || a == ((uint32_t)sd_regs_pat & ~0x40000000u)) continue;
-        int ok = 1; for (int k = 2; k < 9; k++) if (MEM(a + 4u * k) != sd_regs_pat[k]) { ok = 0; break; }
-        if (!ok) continue;
-        ntab++;
-        uint32_t *cand = 0; int nc = 0, nconst = 0;
-        for (uint32_t b = a > 0x40000u ? a - 0x40000u : a; b < a + 0x40000u; b += 4u) {
-            if (!sd_eq(b, cur)) continue;
-            if (b == ((uint32_t)cur & ~0x40000000u) || b == (uint32_t)cur) continue;
-            int is_const = sd_eq(b - 36u, sd_v1601) || sd_eq(b + 36u, sd_v1601) || sd_eq(b - 36u, sd_v192) || sd_eq(b + 36u, sd_v192) || sd_eq(b - 36u, sd_v50) || sd_eq(b + 36u, sd_v50);
-            if (is_const) { nconst++; continue; }
-            cand = (uint32_t *)b; nc++;
-        }
-        SP("SD uhs: regs @%x, shod s registry %d konst + %d kandidatu (@%x) | registry %x %x %x %x %x %x %x %x %x\n", (unsigned)a, nconst, nc, (unsigned)cand,
-           (unsigned)cur[0], (unsigned)cur[1], (unsigned)cur[2], (unsigned)cur[3], (unsigned)cur[4], (unsigned)cur[5], (unsigned)cur[6], (unsigned)cur[7], (unsigned)cur[8]);
-        if (nc == 1) { sd_uhs_regs = (uint32_t *)a; sd_uhs_vals = cand; sd_find_r = 1; return 1; }
-        sd_find_r = -10 - nc;
-    }
-    if (!ntab) sd_find_r = -1;
-    SP("SD uhs: NEPOUZITO (%d, tabulek %d) v %x..%x\n", sd_find_r, ntab, (unsigned)lo, (unsigned)hi);
-    return 0;
-}
-static void sd_clock_play(int on)   /* 1 = 96 MHz na prehravani, 0 = zpet */
-{
-    uint32_t d = sd_dev();
-    if (on) {
-        if (sd_switched || !pl_sdclk || !d) return;
-        if (pl_sdclk == 1 && menu_get_value_from_script("Movie", "SD Overclock") == 1 && !MEM(d + 0x50u)) {   /* FX291 bod 2 */
-            SP("SD: SDU1 cte na 96 MHz samo (hacek sdReadBlk pred kazdym kusem) ⇒ bez vynucene rekonfigurace (FX291)\n"); return; }
-        if (!sd_find_uhs()) return;
-        for (int k = 0; k < 9; k++) { sd_vals_save[k] = sd_uhs_vals[k]; sd_uhs_vals[k] = sd_v50[k]; }
-        MEM(d + 0x50u) = 0; MEM(d + 0x4Cu) = 1; sd_switched = 1;
-        SP("SD: prehravani na 96 MHz (sdr50) (uhs_vals, rekonfigurace pri dalsim cteni)\n");
-    } else {
-        if (!sd_switched) return;
-        for (int k = 0; k < 9; k++) sd_uhs_vals[k] = sd_vals_save[k];
-        if (d) { MEM(d + 0x50u) = 0; MEM(d + 0x4Cu) = 1; }
-        sd_switched = 0;
-        if (pr_path[1][0]) { FILE *f = FIO_OpenFile(pr_path[1], O_RDONLY | O_SYNC); if (f) { FIO_ReadFile(f, pl_hbuf ? pl_hbuf : (uint8_t *)0, pl_hbuf ? 512 : 0); FIO_CloseFile(f); } }   /* vynutit rekonfiguraci hned */
-        sd_regs_sp("po navratu 160 MHz");
-    }
-}
 static int pl_open(int fi)
 {
     if (pl_f[fi]) { FIO_CloseFile(pl_f[fi]); pl_f[fi] = 0; }
@@ -2332,7 +2270,6 @@ static void pl_session(void)
                (int)(pl_ogc_rows * D_PITCH), (unsigned)sbraw[0], (unsigned)sbraw[1], (int)PL_SBSZ, (int)((RB + 64u + 2u * (pl_ogc_rows * D_PITCH + 64u) + 2u * (PL_SBSZ + 0x1000u)) >> 10));
     for (int q = 0; q < 2; q++) { rd_n[q] = rd_ms_sum[q] = rd_ms_max[q] = rd_bad[q] = rd_reopen[q] = 0; for (int m = 0; m < 4; m++) { rd_okm[q][m] = rd_badm[q][m] = 0; rd_lastr[q][m] = 0; } }
     PL_TA("memset");   /* FX291 znacka */
-    sd_clock_play(1);   /* PL4: SD na 96 MHz uz pro sken */
     SP("GL5 REZIM %s: ramecek %d r., prevzorkovani %d, FIRE pooly %d, kalibrace %d, .THM pri prehrani %d, galerie jakykoli klip %d, 6804 %x\n", lg->name, lg->border, lg->resample, lg->fire_pools, lg->calib, lg->thm_on_play, lg->gal_any, (unsigned)lg->r6804);
     if (lg->enter && !lg->enter()) goto out;   /* GL5: geometrie rezimu (nativ: stin IN-A + mapovani + sady pyramidy) */
     PL_TA("rezim");   /* FX291 znacka */
@@ -2504,7 +2441,6 @@ static void pl_session(void)
     ser_show = 0;
 out:
     if (pl_shut) { pl_streaming = 0; return; }   /* PL24 */
-    if (!rd_runn) sd_clock_play(0);
     PL_TA("sd zpet");   /* FX291 znacka */
     {   const int diff = (uint32_t)lens_info.wb_mode != om || (uint32_t)lens_info.kelvin != ok;   /* FX291 bod 4: obnova jen pri skutecnem rozdilu (i po zmene klipu v sezeni) */
         if (wb_set && diff) ser_wb_restore(om, ok);
@@ -2663,7 +2599,7 @@ static void pl_task(void *unused)
         ser_idx = i; }
     lf->session(1); pl_msg[0] = 0; pl_msg_t = 0;   /* lvfix: HW cesta pro sezeni, logy HW cesty do tohoto souhrnu */
     SP("PL34 prehravac MLV (lvplay " LVPLAY_BUILD ", lvfix API %d) | soubor P%02d | klip %d/%d %s | KONFIG: rezim %s, rychlost %s, SD takt %s, smycka %d, osd %d, warm %d, lvfix_on %d, PV_N %d, PR_NB %d, xoff %d, FX288 galerie 3x3 %d (velke 2.4 %d), FX291 SD OC eff %d | PH1 HDMI (paka %d hdmi_code %d ext %x h2 %d x5h %d p5 %d) sezeni na HDMI %d | PH3 vyjimka RAW %d, UI 16:9 (obrazovka x4/3, obraz x9/8) | C169H sezeni %d (lvfix %d, mozno %d) mrizka %dx%d | konec bez P/R %d x\n",
-       lf->ver, ser_idx, pl_menu_sel + 1, ser_nmlv, pl_menu_sel < ser_nmlv ? ser_mlv[pl_menu_sel].path : "-", lg->kind == LVM_X5 ? "1x1 a1 (PLAY1)" : pl_nat ? "NATIV 1080p (PL87)" : "1x3 FIRE", pl_slow_on() ? "slow motion 23,976 (HFR2)" : pl_rt ? "realny cas" : "vsechny snimky", pl_sdclk ? "96" : "160", pl_loop, pl_osd, pl_warm,
+       lf->ver, ser_idx, pl_menu_sel + 1, ser_nmlv, pl_menu_sel < ser_nmlv ? ser_mlv[pl_menu_sel].path : "-", lg->kind == LVM_X5 ? "1x1 a1 (PLAY1)" : pl_nat ? "NATIV 1080p (PL87)" : "1x3 FIRE", pl_slow_on() ? "slow motion 23,976 (HFR2)" : pl_rt ? "realny cas" : "vsechny snimky", menu_get_value_from_script("Movie", "SD Overclock") ? "96" : "Canon", pl_loop, pl_osd, pl_warm,
        (int)fire_on(), PV_N, PR_NB, (int)pr_xoff, (int)gal_full, 0, menu_get_value_from_script("Movie", "SD Overclock"),
        pl_hdmi, hdmi_code, (unsigned)(pl_ext() ? lvfix_ext : 0u), (int)(&lvfix_h2 ? lvfix_h2 : 0u), (int)(&lvfix_x5h ? lvfix_x5h : 0u), pl_p5_ok(), pl_hd_ses, (int)PH_HOLD,
        pl_w169s, &lvfix_c169h ? (int)lvfix_c169h : -1, pl_hd169(), gal_cols(), gal_per() / gal_cols(), (int)pl_end_n);
@@ -3728,7 +3664,7 @@ static MENU_SELECT_FUNC(pl_play_sel)
     pl_gal_start = 0; pl_req = 1; snprintf(pl_stat, sizeof(pl_stat), "starting...");
     gui_stop_menu();
 }
-/* REL2a (28.10.) + MNU1: testovaci polozky (CPU, SD takt) jen s debug kitem (lvdbg ⇒ lvfix_dbgkit); bez nej skryte = release. */
+/* REL2a (28.10.) + MNU1: testovaci polozka CPU jen s debug kitem (lvdbg ⇒ lvfix_dbgkit); bez nej skryte = release. */
 static MENU_UPDATE_FUNC(pl_dbg_upd) { entry->shidden = !PL_DBGKIT; }
 /* MNU2 (user 28.10.: „player menu je pro vyvoj, ne pro uzivatele; ukazat jen s explicitnim nastavenim, ne v Movie“): cele menu v Debug, jen s debug kitem.
  * Uzivatel prehrava tlacitkem PLAY (lvplay.playbtn vychozi 1 = MLV player) a galerie lupou — bez menu. */
@@ -3748,7 +3684,6 @@ static struct menu_entry lvplay_menu[] = {
         { .name = "Mute",   .priv = &pl_mute, .max = 1, .choices = CHOICES("OFF", "ON"), .help = "Mutes the player until you unmute it (kept after power off).", .help2 = "Creative photo button (above RATE). HFR: real time / slow motion." },   /* HFR2 */
         { .name = "Sound",  .priv = &pl_snd, .max = 5, .choices = CHOICES("OFF", "1", "2", "3", "4", "5"), .help = "Clip sound through the speaker, or headphones when connected.", .help2 = "Real time speed only. Volume 1-5 (5 = Canon playback level)." },
         { .name = "Loop",   .priv = &pl_loop, .max = 1, .choices = CHOICES("OFF", "ON"), .help = "OFF: stops on the last frame (SET = play again)." },
-        { .name = "SD clock",  .priv = &pl_sdclk, .update = pl_dbg_upd, .max = 1, .choices = CHOICES("160 MHz (OC)", "96 MHz playback"), .help = "Reading .M00 from SD at 160 MHz causes errors (1-3 s recovery each).", .help2 = "96 MHz only during playback, back to 160 MHz for recording." },
         { .name = "CPU usage", .priv = &show_cpu_usage_flag, .update = pl_dbg_upd, .max = 3, .choices = CHOICES("OFF", "Percentage", "Busy tasks (ABS)", "Busy tasks (REL)"), .help = "Same as Debug > Show CPU usage." },
         { .name = "OSD",      .priv = &pl_osd, .max = 2, .choices = CHOICES("auto hide", "basic", "+ help"), .help = "INFO during playback cycles: basic, + help, auto hide.", .help2 = "Auto hide: bars on key or pause, fade after 2.5 s, gone at 4 s." },
         MENU_EOL } },
