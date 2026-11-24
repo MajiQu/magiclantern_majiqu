@@ -1068,7 +1068,7 @@ static void t0_rmparts(void)   /* MX2: dily logu minuleho behu teze casti pryc (
 {
     if (LF && !LF->fio_ok()) return;
     static char fn[32];
-    for (int k = 2; k <= 12; k++) {
+    for (int k = 2; k <= 16; k++) {   /* T2F: brana s BMP1 ~0,9–1 MB ⇒ az ~12 dilu po 90 kB; mazat do 16 */
         if (sc == 2 && t2_run) snprintf(fn, sizeof(fn), "ML/LOGS/T2P%02d_%d.TXT", t2_run, k); else if (sc == 2 && t2_rng) snprintf(fn, sizeof(fn), "ML/LOGS/T2RNG_%d.TXT", k); else snprintf(fn, sizeof(fn), "ML/LOGS/%sSUM_%d.TXT", SC[sc].tag, k);
         FIO_RemoveFile(fn); }
 }
@@ -1267,6 +1267,7 @@ static int bm_src = 0, bm_rx = 0, bm_ry = 0, bm_rw = 0, bm_rh = 0, bm_cok = 0, b
 static uint32_t bm_gin = 0, bm_gout = 0, bm_in_max = 0, bm_in_gmax = 1, bm_in_tmax = 0, bm_in_emax = 0, bm_in_egmax = 1, bm_in_last = 0, bm_in_bad = 0;
 static uint32_t bm_dim_max = 0, bm_dim_tmax = 0, bm_dim_last = 0, bm_dim_bad = 0, bm_blk_last = 0;
 static int bm_bx0 = 0, bm_by0 = 0, bm_bx1 = 0, bm_by1 = 0, bm_snaps = 0; static uint8_t *bm_snap = 0;
+static int bm_lk[8] = { -1 };   /* posledni plne zalogovany obdelnik (src x y w h cfg GD vystup) — ciste okno beze zmeny = 1 kratky radek „BMP1 OK“ */
 static uint32_t ag_bmw = 0, ag_bmev = 0, ag_bmin = 0, ag_bmdim = 0, ag_bmpm = 0, ag_bmpms = 0, ag_bmsn = 0;   /* souhrn behu (verdikt) */
 /* T2F HFR: tabulka casti 3x3 720p HFR — radek (cm_frt id 3..6) × bity (bitdepth_cfg 0..4), plni KONTROLA REC 5 s; obdelnik nahledu z 1. okna radku (BMP1) */
 typedef struct { int16_t w, h, cerr, done, ok; int32_t fps, efps; uint16_t frz; } hfr_cell_t;
@@ -1333,6 +1334,13 @@ static int bm_end(uint32_t len_ms)   /* konec okna: 2 radky BMP1, snimek BMP pri
     {   const uint32_t pm = bm_in_emax * 1000u / bm_in_egmax; if (bm_ne && pm >= ag_bmpm) { ag_bmpm = pm; ag_bmpms = (uint32_t)step_no(); } }
     if (sc == 2 && t2_run == T2P_V720 && hfr_id >= 3 && hfr_id <= 6 && !hfr_rect[hfr_id - 3][0] && bm_src) {   /* T2F HFR: obdelnik nahledu radku (pozorovani) */
         int16_t *q = hfr_rect[hfr_id - 3]; q[0] = (int16_t)bm_src; q[1] = (int16_t)bm_rx; q[2] = (int16_t)bm_ry; q[3] = (int16_t)bm_rw; q[4] = (int16_t)bm_rh; }
+    {   const int k[8] = { bm_src, bm_rx, bm_ry, bm_rw, bm_rh, kib_cropmarks_cfg(), get_global_draw() ? 1 : 0, hdmi_code };
+        int same = 1; for (int j = 0; j < 8; j++) if (k[j] != bm_lk[j]) same = 0;
+        if (same && !bad && !bm_in_max && !bm_dim_max && bm_ne && !bm_nnr && !bm_noff && !bm_lockf && !ext) {   /* ciste okno, obdelnik jako minule ⇒ 1 radek (log brany) */
+            t0_log("   BMP1 OK: vzorku %d (po rozjezdu %d) | obdelnik %s x %d y %d w %d h %d (beze zmeny) | uvnitr 0 z %d, mimo Dim 0 z %d, cerna 02 %d\n", (int)bm_n, (int)bm_ne,
+                   sn[bm_src < 3 ? bm_src : 0], bm_rx, bm_ry, bm_rw, bm_rh, (int)bm_gin, (int)bm_gout, (int)bm_blk_last);
+            return 0; }
+        for (int j = 0; j < 8; j++) bm_lk[j] = k[j]; }
     t0_log("   BMP1 okno %d ms: vzorku %d (po rozjezdu %d ms: %d, bez obdelniku %d, BMP vyp %d, zamek / buffer %d) | obdelnik %s x %d y %d w %d h %d | cropmarks %s %d..%d x %d..%d cfg %x | GD %s listy %d / %d | vystup %s (hdmi_code %d) os %d,%d %dx%d\n",
            (int)len_ms, (int)bm_n, (int)BM_GRACE, (int)bm_ne, (int)bm_nnr, (int)bm_noff, (int)bm_lockf, sn[bm_src < 3 ? bm_src : 0], bm_rx, bm_ry, bm_rw, bm_rh,
            bm_cok ? "ano" : "ne", bm_cx1, bm_cx2, bm_cy1, bm_cy2, (unsigned)kib_cropmarks_cfg(), get_global_draw() ? "ON" : "OFF", bm_top, bm_bot,
@@ -2064,7 +2072,7 @@ static void t0_tick(uint32_t now)
         if (sc == 2 && &lvdbg_tk2_set && tk2_prev_en < 0) tk2_prev_en = lvdbg_tk2_set(1);   /* FX643: TK2 jen na dobu T2 (vrati tk2_restore) */
         t0_log("   mlv_lite pred testem: Resolution %d, Aspect ratio %d (T2 je meni jako vyber v Crop mood, na konci se musi vratit) | Small hacks %d, More hacks %d (MH1: cast More hacks ABC je meni, na konci se vrati)\n",
                mlv_r0, mlv_a0, menu_get_value_from_script("RAW video", "Small hacks"), menu_get_value_from_script("RAW video", "More hacks"));
-        tev_snap(tevT); ag_frz = ag_frzs = ag_rfrz = ag_rfrzs = ag_clips = ag_part = ag_dup = ag_miss = ag_cerr = ag_img = ag_pskip = ag_nsnap = ag_win = ag_dark = 0; ag_pcut = ag_bf = 0; ag_long[0] = 0; im_have = 0; ag_bmw = ag_bmev = ag_bmin = ag_bmdim = ag_bmpm = ag_bmpms = ag_bmsn = 0; bm_snaps = 0; x5h_init(); memset(hfr_tab, 0, sizeof(hfr_tab)); memset(hfr_rect, 0, sizeof(hfr_rect)); hfr_id = -1; rec_rf = 0; hz2_n = hz2_frz = hz2_skip = hz2_stuck = hz2_cut = hz2_ccmis = 0;   /* T2v16 */
+        tev_snap(tevT); ag_frz = ag_frzs = ag_rfrz = ag_rfrzs = ag_clips = ag_part = ag_dup = ag_miss = ag_cerr = ag_img = ag_pskip = ag_nsnap = ag_win = ag_dark = 0; ag_pcut = ag_bf = 0; ag_long[0] = 0; im_have = 0; ag_bmw = ag_bmev = ag_bmin = ag_bmdim = ag_bmpm = ag_bmpms = ag_bmsn = 0; bm_snaps = 0; bm_lk[0] = -1; x5h_init(); memset(hfr_tab, 0, sizeof(hfr_tab)); memset(hfr_rect, 0, sizeof(hfr_rect)); hfr_id = -1; rec_rf = 0; hz2_n = hz2_frz = hz2_skip = hz2_stuck = hz2_cut = hz2_ccmis = 0;   /* T2v16 */
         rec_tot = 0; for (int i = 0; i < SC[sc].n; i++) for (int k = 0; k < 4 && SC[sc].st[i].act[k].a != A_END; k++) if (SC[sc].st[i].act[k].a == A_REC || SC[sc].st[i].act[k].a == A_RECNOW || SC[sc].st[i].act[k].a == A_RECFULL) rec_tot++;
         rec_tot *= t0_rounds;   /* T2v11 OSD */
         go(ST_STEP, now); return; }
