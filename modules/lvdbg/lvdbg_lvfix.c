@@ -2302,17 +2302,21 @@ static void m0_rec(uint32_t now)   /* UK8 C3b: M0 — 1× zapis kazdeho noveho r
 }
 /* ═══ UK8: vstup kitu (rucne psany; vse vyse je presunuto z lvfix kitgen.py) ═══════════════════════════════════════════════════
  * lvdbg.c vola pri attach (slot 0): kontrola, ze tabulka stavu lvfix je z tehoz zdroje (hash + pocet), pak tapy presunute diagnostiky. */
+void zb2_ev(int ev, uint32_t now); void zb2_tick(uint32_t now);   /* ZB2 (lvdbg_zb2.c): sonda zoom bounce */
+void zb2_bind(int (*fio_ok)(void), const volatile uint32_t *pwr, const volatile uint32_t *lbph, int (*mem_ok)(uint32_t));
 static void kit_ev(int ev, uint32_t now)   /* hooks.ev: C2 udalosti LVR/R0/O4 (lvr_ev), C3 >= LVFIX_EV_BOOTEND (dbgk_ev) */
 {
-    if ((ev & 0xFF) == LVFIX_EV_M0) m0_rec(now);   /* C3b */
+    if ((ev & 0xFF) == LVFIX_EV_ZB) zb2_ev(ev, now);   /* ZB2: faze bounce (uloha volajiciho — jen cteni RAM) */
+    else if ((ev & 0xFF) == LVFIX_EV_M0) m0_rec(now);   /* C3b */
     else if ((ev & 0xFF) >= LVFIX_EV_BOOTEND) dbgk_ev(ev, now); else lvr_ev(ev, now);
 }
 void tk2_tick(uint32_t now, int (*fio_ok)(void), const volatile uint32_t *pwr);   /* TK2 (lvdbg_tk2.c): ulohy a CPU za LV i za REC */
-static void kit_tick(uint32_t now) { tk2_tick(now, lvdbg_lvd->fio_ok, &fx_pwr_ev); rcr_tick(now); }   /* RC70: kruh ch6 */   /* &fx_pwr_ev = ukazatel lvfix (makro lvfix_dst_kit.h) */   /* rl_task 10×/s (po vypinaci se nevola) */
+static void kit_tick(uint32_t now) { tk2_tick(now, lvdbg_lvd->fio_ok, &fx_pwr_ev); rcr_tick(now); zb2_tick(now); }   /* RC70: kruh ch6; ZB2: sonda zoom bounce */   /* &fx_pwr_ev = ukazatel lvfix (makro lvfix_dst_kit.h) */   /* rl_task 10×/s (po vypinaci se nevola) */
 int lvdbg_lvfix_attach(const struct lvfix_diag *d, struct lvfix_diag_hooks *h)
 {
     if (!d || !d->dst || d->dst_hash != LVFIX_DST_HASH || d->dst_n != LVFIX_DST_N) return -1;
     lvdbg_lvd = d->dst;
+    zb2_bind(d->fio_ok, &fx_pwr_ev, &lb_ph, mem1_low);   /* ZB2: brana zapisu, vypinac, faze lv_bounce lvfix, kontrola haldy (pres tabulku stavu) */
     h->ev = kit_ev; h->stop = lvr_stop; h->win = lvr_win; h->start = lvr_start;
     h->tick = kit_tick;   /* TK2 */
     return 0;
