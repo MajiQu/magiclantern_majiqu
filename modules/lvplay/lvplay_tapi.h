@@ -1,99 +1,104 @@
-/* lvplay_tapi.h — TESTOVACI ROZHRANI prehravace pro modul lvtest (autotest, 09.10.2026).
+/* lvplay_tapi.h - TEST INTERFACE of the player for the lvtest module (autotest).
  *
- * User 09.10.: „tester modul, ktery vsechny moznosti proklika, hlidac to behem toho sleduje ⇒ otestujes kameru sam“.
- * Smer zavislosti: lvtest -> lvplay (-> lvfix), nikdy naopak. lvplay exportuje JEDINY symbol lvplay_get_tapi(); lvtest ho ma
- * jako weak (bez lvplay = 0 ⇒ test se nespusti). Akce jsou presne to, co dela menu / klavesy uzivatele (Play s vybranym klipem,
- * ▲▼ / horni kolecko = jiny klip, MENU = konec) ⇒ test jde stejnou cestou jako user. Stav je jen ke cteni.
- * Bez lvtest se v lvplay nic nevola (tick NULL). */
+ * The tester module clicks through all player options while a watcher monitors the result, so the camera can be
+ * tested without manual clicking.
+ * Dependency direction: lvtest -> lvplay (-> lvfix), never the other way. lvplay exports a SINGLE symbol,
+ * lvplay_get_tapi(); lvtest declares it weak (without lvplay it is 0 and the test does not start). The actions are exactly
+ * what the menu / user keys do (Play with the selected clip, Up/Down / top wheel = another clip, MENU = quit), so the
+ * test takes the same path as the user. The state is read-only.
+ * Without lvtest nothing in lvplay calls into it (tick NULL).
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
 #ifndef LVPLAY_TAPI_H
 #define LVPLAY_TAPI_H
 
-#define LVPLAY_TAPI_VER 11   /* v11: + tframe PB1/PB7 (udalosti READ / FRAME, pole DECODED / CLIP_END — sber v lvtest); + menu — vyvojove menu prehravace (Debug → 1x3 MLV player) je v debug kitu lvdbg, produkt menu nema; + c2_take (drive export pl_c2_take); v10 (FX678, uklid): recon R58 / R58B (v8: udalost FULLRES + pole path/v0off/cx/cy, v9: dotaz FULLRES_Q) odstranen — dekoder 5.8K zmeren (R5800 [M]: HW 224 / 231 ms), 5.8K hraje prehravac; rozlozeni = v7; v7 (UK9, 11.11.2026): + set_probe — vzorkovac obrazu PB2/PB4 je v lvtest (lvtest_ext.c), lvplay jen hlasi snimky; v6 (PB11): + sd_unlocks (hlidac zamku ovladace SD v pl_tick); v5 (PB10, 10.10.): + b_frames, sd_f50/sd_f4c v tstat, + sd_fix (zamek ovladace SD po chybe na 160 MHz); T02→T1: + find, + pb4 velikosti snimku klipu; T1c (PB7, 10.10.): + path, black v tclip; T2 (PB8, 10.10.): + lv_goto / lv_goto_stat (prepnuti rezimu LV jako prehravac, pro STABLE test vsech rezimu) */
+#define LVPLAY_TAPI_VER 11   /* interface version: append fields only at the end and bump it (v11: tframe READ/FRAME events, menu, c2_take) */
 
-enum { TK_NONE = 0, TK_57 = 1, TK_41 = 2, TK_NAT = 3 };   /* typ klipu: 1x3 2.46 (5.7K), 1x3 16:9 (4.1K), nativ 1080p */
+enum { TK_NONE = 0, TK_57 = 1, TK_41 = 2, TK_NAT = 3 };   /* clip type: 1x3 2.46 (5.7K), 1x3 16:9 (4.1K), native 1080p */
 
 struct lvplay_tclip {
     char name[16];      /* M09-1706.MLV */
-    char path[48];      /* v3: A:/DCIM/100EOS5D/M09-1706.MLV (lvtest cte VIDF velikosti sam, bez prehravani) */
+    char path[48];      /* A:/DCIM/100EOS5D/M09-1706.MLV (lvtest reads the VIDF sizes itself, without playback) */
     uint32_t W, H;
-    uint32_t span;      /* velikost .M00 na SD (0 = jen CF) */
+    uint32_t span;      /* size of the .M00 on SD (0 = CF only) */
     int kind;           /* TK_* */
-    uint32_t black;     /* v3: cerna z RAWI (0 = hlavicka nenactena) */
+    uint32_t black;     /* black level from RAWI (0 = header not loaded) */
 };
 
 struct lvplay_tstat {
-    int on, req, streaming, switching;   /* sezeni bezi / pozadavek na start / proud bezi / prepina se klip */
-    int idle;                            /* nic nebezi, rezim LV vracen, prehravac by sel spustit (jinak duvod ve why) */
-    int cur_clip, pfile;                 /* klip sezeni; cislo souboru PnnSUM posledniho sezeni */
-    uint32_t dec_ok, dec_bad;            /* dekody v sezeni */
-    /* pb2_* / wr_* / pb4_* plni vzorkovac lvtest (set_probe, v7) pres lvplay_tprobe.stat; bez vzorkovace 0 */
-    uint32_t pb2_n, pb2_rzero, pb2_lblack;   /* PB2 vzorku v sezeni, z toho RAW prazdny (max 0) / LCD cerne (Y prum < 8) */
-    uint32_t pb2_ra, pb2_rl, pb2_ya, pb2_yl; /* SOUCTY za sezeni (prumer = soucet / pb2_n; tester pocita rozdily po usecich) */
-    int32_t wr_rel, wr_exp;              /* FX67: ukazatel WR dekoderu po poslednim vzorkovanem dekodu − cil; ocekavany konec */
-    uint32_t pb4_n, pb4_min, pb4_max;    /* PB4: velikost snimku (B) u vzorku PB2 PRAVE HRANEHO klipu — min == max u >= 5 vzorku ⇒ klip prazdny */
-    int32_t b_frames;                    /* v5: VIDF v SD casti (.M00) posledniho sezeni: > 0 OK, 0 = prazdna, -5 = .M00 neni / necitelna (sken v sezeni pri 96 MHz) */
-    uint32_t sd_f50, sd_f4c;             /* v5: priznaky Canon ovladace SD (dev+0x50 = zamek po chybe prenosu, dev+0x4C = rekonfigurovat); jen RAM */
-    uint32_t sd_unlocks;                 /* v6: kolikrat hlidac v pl_tick zamek odemkl (mimo sezeni a mimo REC) */
-    char why[64];                        /* proc nejde spustit / stav */
+    int on, req, streaming, switching;   /* session running / start requested / stream running / clip switch in progress */
+    int idle;                            /* nothing running, LV mode restored, the player could be started (otherwise the reason is in why) */
+    int cur_clip, pfile;                 /* clip of the session; number of the PnnSUM file of the last session */
+    uint32_t dec_ok, dec_bad;            /* decodes in the session */
+    /* pb2_* / wr_* / pb4_* are filled by the lvtest sampler (set_probe) through lvplay_tprobe.stat; 0 without a sampler */
+    uint32_t pb2_n, pb2_rzero, pb2_lblack;   /* PB2 samples in the session, of them RAW empty (max 0) / LCD black (Y mean < 8) */
+    uint32_t pb2_ra, pb2_rl, pb2_ya, pb2_yl; /* SUMS over the session (mean = sum / pb2_n; the tester computes differences per interval) */
+    int32_t wr_rel, wr_exp;              /* decoder WR pointer after the last sampled decode minus target; expected end */
+    uint32_t pb4_n, pb4_min, pb4_max;    /* PB4: frame size (bytes) of the PB2 samples of the clip PLAYING NOW - min == max over >= 5 samples => clip is empty */
+    int32_t b_frames;                    /* VIDF blocks in the SD part (.M00) of the last session: > 0 OK, 0 = empty, -5 = .M00 missing / unreadable (scanned at 96 MHz) */
+    uint32_t sd_f50, sd_f4c;             /* flags of the Canon SD driver (dev+0x50 = locked after a transfer error, dev+0x4C = reconfigure); RAM only */
+    uint32_t sd_unlocks;                 /* how many times the watcher in pl_tick released the lock (outside a session and outside REC) */
+    char why[64];                        /* why it cannot start / state */
 };
 
-/* v7 (UK9): udalosti snimku pro vzorkovac lvtest (PB2/PB4 = hlidac obrazu T0/T1/T2). Vola uloha sezeni prehravace (dekod) —
- * vzorkovac nic neblokuje, ukazatele plati jen behem volani. Bez pripojeneho vzorkovace lvplay nic nevola a nic nemeri. */
-enum { LVPLAY_TP_DECODED = 1,   /* po dec_live: src/src_sz (zdroj LJ92 jeste drzi dekoder, nekesovany alias); v11 + PB1: k, slot (buffer), t0, hw_us, ck, fl, ok, late, early, dcw, t_start */
-       LVPLAY_TP_SHOWN = 2,     /* po zobrazeni snimku (ne v 1x1 a1): img, k, slot, W, H, pitch, t_start, nkeys */
-       LVPLAY_TP_CLIP_N = 3,    /* dotaz: vzorku v klipu (bez zmeny stavu) */
-       LVPLAY_TP_CLIP_END = 4,  /* prepnuti klipu / konec sezeni: W, H, pitch + log — vypis do souhrnu PnnSUM (jen s debug kitem) + nulovani klipu; v11 + ok, tag, clip */
-       LVPLAY_TP_SESS = 5,      /* zacatek sezeni: nulovani souctu sezeni */
-       LVPLAY_TP_READ = 6,      /* v11 (PB1): ctecka dokoncila buffer — k, slot (buffer), fi (0 CF / 1 SD), t0, dt, ck, fl, ok, t_start; vola ULOHA CTECKY */
-       LVPLAY_TP_FRAME = 7 };   /* v11 (PB7): novy dekodovany snimek ke zobrazeni (i 1x1) — k, img = necache pixel (0,0) slotu, t_start */
+/* Frame events for the lvtest sampler (PB2/PB4 image watcher). Called by the player session task (decode); the sampler
+ * must not block anything and the pointers are valid only during the call. Without an attached sampler lvplay calls
+ * nothing and measures nothing. */
+enum { LVPLAY_TP_DECODED = 1,   /* after dec_live: src/src_sz (LJ92 source still held by the decoder, uncached alias); k, slot, t0, hw_us, ck, fl, ok, late, early, dcw, t_start */
+       LVPLAY_TP_SHOWN = 2,     /* after a frame is shown (not in 1x1 a1): img, k, slot, W, H, pitch, t_start, nkeys */
+       LVPLAY_TP_CLIP_N = 3,    /* query: samples in the clip (no state change) */
+       LVPLAY_TP_CLIP_END = 4,  /* clip switch / end of session: W, H, pitch, ok, tag, clip + log - PnnSUM summary (debug kit only), clip counters reset */
+       LVPLAY_TP_SESS = 5,      /* start of session: session sums reset */
+       LVPLAY_TP_READ = 6,      /* the reader finished a buffer - k, slot (buffer), fi (0 CF / 1 SD), t0, dt, ck, fl, ok, t_start; called by the READER TASK */
+       LVPLAY_TP_FRAME = 7 };   /* new decoded frame to show (also 1x1) - k, img = uncached pixel (0,0) of the slot, t_start */
 struct lvplay_tframe {
     const uint8_t *src; uint32_t src_sz;   /* DECODED */
-    const uint8_t *img; uint32_t k, slot;  /* SHOWN: RAW pixel (0,0) zobrazeneho slotu kruhu, cislo snimku, slot */
-    uint32_t W, H, pitch;                  /* SHOWN, CLIP_END: RAW sezeni, roztec radku (D_PITCH) */
-    uint32_t t_start, nkeys;               /* SHOWN: start proudu (ms), klaves v sezeni */
-    char *log; int *log_n; int log_sz;     /* CLIP_END: souhrn sezeni (log 0 = bez debug kitu ⇒ jen nulovani) */
-    /* v11: PB1 casova osa (DECODED, READ) — t0 = zacatek dekodu / cteni (ms), dt = trvani cteni, hw_us = HW dekod, ck = hodiny prehravace (snimek),
-     * fl = bit0 realny cas, bit1 pauza, bit2 ceka na 1. snimek; ok = dekodu v sezeni; late / early / dcw = citace zahozenych / predcasnych / cekani dekoderu */
+    const uint8_t *img; uint32_t k, slot;  /* SHOWN: RAW pixel (0,0) of the shown ring slot, frame number, slot */
+    uint32_t W, H, pitch;                  /* SHOWN, CLIP_END: RAW size of the session, line pitch (D_PITCH) */
+    uint32_t t_start, nkeys;               /* SHOWN: stream start (ms), keys pressed in the session */
+    char *log; int *log_n; int log_sz;     /* CLIP_END: session summary (log 0 = no debug kit => counters reset only) */
+    /* timeline (DECODED, READ): t0 = start of decode / read (ms), dt = read duration, hw_us = HW decode, ck = player clock (frame),
+     * fl = bit0 real time, bit1 pause, bit2 waiting for the 1st frame; ok = decodes in the session; late / early / dcw = counters of dropped / early frames / decoder waits */
     uint32_t t0, dt, hw_us, ck, fl, ok, late, early, dcw, fi;
-    const char *tag, *clip;                /* CLIP_END: duvod vypisu, jmeno klipu */
+    const char *tag, *clip;                /* CLIP_END: reason of the summary, clip name */
 };
 struct lvplay_tprobe {
-    int  (*ev)(int ev, const struct lvplay_tframe *f);   /* LVPLAY_TP_*; CLIP_N vrati pocet vzorku klipu, ostatni 0 */
-    void (*stat)(struct lvplay_tstat *s);                /* doplni pb2_*, wr_*, pb4_* (vola tapi stat) */
+    int  (*ev)(int ev, const struct lvplay_tframe *f);   /* LVPLAY_TP_*; CLIP_N returns the number of clip samples, the others 0 */
+    void (*stat)(struct lvplay_tstat *s);                /* fills pb2_*, wr_*, pb4_* (called by tapi stat) */
 };
 
-/* v11: vyvojove menu prehravace (lvdbg). Promenne patri lvplay (CONFIG lvplay.playbtn / hdmi / mute se ukladaji beze zmeny),
- * menu je meni pres ukazatele; akce = drivejsi handlery menu lvplay (vola je uloha menu ML jako drive). */
+/* Developer menu of the player (lvdbg). The variables belong to lvplay (CONFIG lvplay.playbtn / hdmi / mute are saved as
+ * before); the menu changes them through the pointers; the actions are the player menu handlers (called by the ML menu task). */
 struct lvplay_tmenu {
     int *playbtn, *hdmi, *rt, *mute, *snd, *loop, *osd;
-    int  (*avail)(void);                                  /* 0 = lze hrat, 1 = chybi lvfix, 2 = neni 1x3 / 1080p LV */
-    const char *(*state)(void);                           /* running / starting... / posledni stav */
-    int  (*clip)(const char **name, int *mb, int *span);  /* vybrany klip: 1 = plati, 0 = zadny MLV na CF, -1 = index mimo seznam */
+    int  (*avail)(void);                                  /* 0 = can play, 1 = lvfix missing, 2 = LV is not 1x3 / 1080p */
+    const char *(*state)(void);                           /* running / starting... / last state */
+    int  (*clip)(const char **name, int *mb, int *span);  /* selected clip: 1 = valid, 0 = no MLV on CF, -1 = index out of the list */
     void (*clip_sel)(int delta);
-    void (*play)(void);                                   /* Play (za sezeni = konec) */
+    void (*play)(void);                                   /* Play (during a session = quit) */
     void (*gallery)(void);
 };
 
 struct lvplay_tapi {
     int ver;
-    void (*set_tick)(void (*tick)(uint32_t now));   /* volano z ticku prehravace (rl_task lvfix, 10×/s), i mimo sezeni; NULL = vypnout */
-    int  (*clips)(void);                     /* znovu nacist seznam klipu (nejnovejsi prvni); vrati pocet. Jen mimo sezeni. */
-    int  (*clip)(int i, struct lvplay_tclip *c);   /* hlavicka klipu i (cte kartu) ⇒ typ; 0 = nejde. Jen mimo sezeni. */
-    int  (*play)(int i);                     /* jako menu Play s vybranym klipem i (prepne rezim LV, kdyz je treba); 0 = nejde */
-    void (*goto_clip)(int i);                /* za proudu: jako ▲▼ na klip i (jiny typ klipu ⇒ restart sezeni v jinem rezimu) */
-    void (*quit)(void);                      /* za sezeni: jako MENU */
+    void (*set_tick)(void (*tick)(uint32_t now));   /* called from the player tick (lvfix rl_task, 10x/s), also outside a session; NULL = off */
+    int  (*clips)(void);                     /* reload the clip list (newest first); returns the count. Only outside a session. */
+    int  (*clip)(int i, struct lvplay_tclip *c);   /* header of clip i (reads the card) => type; 0 = not possible. Only outside a session. */
+    int  (*play)(int i);                     /* like menu Play with the selected clip i (switches the LV mode when needed); 0 = not possible */
+    void (*goto_clip)(int i);                /* during the stream: like Up/Down to clip i (another clip type => session restart in another mode) */
+    void (*quit)(void);                      /* during a session: like MENU */
     void (*stat)(struct lvplay_tstat *s);
-    int  (*find)(const char *name);          /* v2: index klipu podle jmena (M09-1706.MLV), -1 = neni; bez cteni karty */
-    /* v4 (T2): prepnuti rezimu LV TOUTEZ cestou jako prehravac u klipu jineho typu (pl_lv_goto: crop_rec crop_mood_play, prekryv „Applying“
-     * + zoom bounce, v 1x3 cekani na zdravy FIRE). w: 1 = 1x3 5.7K 2.46, 3 = 1x3 4.1K 16:9, 2 = 3x3 1080p, 0 = puvodni (Crop mood z configu).
-     * Bezi v docasne uloze (~1–5 s); 0 = nejde (sezeni / REC / menu / jine prepinani / rezim bez LV fix). Stav: busy, navrat crop_mood_play
-     * (1 prepnuto, 0 nebylo treba, -1 nelze, -2 1x3 nezdravy), zdravi FIRE (1 zdravy, 2 po bounce, 0 nezdravy, -1 bez FIRE), trvani ms. */
+    int  (*find)(const char *name);          /* clip index by name (M09-1706.MLV), -1 = not found; no card access */
+    /* Switch the LV mode by THE SAME path as the player for a clip of another type (pl_lv_goto: crop_rec crop_mood_play, "Applying"
+     * cover + zoom bounce, in 1x3 wait for a healthy FIRE preview). w: 1 = 1x3 5.7K 2.46, 3 = 1x3 4.1K 16:9, 2 = 3x3 1080p, 0 = original (Crop mood from config).
+     * Runs in a temporary task (~1-5 s); 0 = not possible (session / REC / menu / another switch / mode without LV fix). State: busy, return of crop_mood_play
+     * (1 switched, 0 not needed, -1 not possible, -2 1x3 unhealthy), FIRE health (1 healthy, 2 after bounce, 0 unhealthy, -1 no FIRE), duration ms. */
     int  (*lv_goto)(int w);
     void (*lv_goto_stat)(int *busy, int *ret, int *health, uint32_t *ms);
-    void (*sd_fix)(void);                    /* v5: odemknout ovladac SD (dev+0x50 = 0, 0x4C = 1 ⇒ Canon rekonfiguruje pri dalsim pristupu) — po chybe / na konci testu */
-    void (*set_probe)(const struct lvplay_tprobe *p);   /* v7: pripojit vzorkovac snimku (NULL = odpojit); bez nej lvplay nic nemeri */
-    const struct lvplay_tmenu *menu;                    /* v11 */
-    const volatile uint32_t *c2_take;                   /* v11: kolikrat PLAY v 1x1 prevzato bez beziciho nahledu (PL-C2), jen cteni */
+    void (*sd_fix)(void);                    /* unlock the SD driver (dev+0x50 = 0, 0x4C = 1 => Canon reconfigures on the next access) - after an error / at the end of a test */
+    void (*set_probe)(const struct lvplay_tprobe *p);   /* attach the frame sampler (NULL = detach); without it lvplay measures nothing */
+    const struct lvplay_tmenu *menu;                    /* developer menu of the player (debug kit) */
+    const volatile uint32_t *c2_take;                   /* how many times PLAY in 1x1 was taken over without our preview running; read-only */
 };
 
 const struct lvplay_tapi *lvplay_get_tapi(int ver);

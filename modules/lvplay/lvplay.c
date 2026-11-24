@@ -1,16 +1,19 @@
 /*
- * lvplay — PREHRAVAC MLV v kamere pro 5D3.123 (samostatny modul od 05.10.2026, driv lvfix_play.inc v lvfix).
+ * lvplay - in-camera MLV player for the 5D Mark III 1.2.3.
  *
- * Prehrava 1x3 (1920×2340) a nativni 1080p klipy LJ92 z CF (+ .M00 na SD) pres HW cestu lvfix: HW dekoder Canonu
- * dekoduje snimek do slotu RAW, lvfix ho podstrci LV ceste (Shrek ⇒ SSLT ⇒ develop ⇒ LCD) ⇒ Canon develop + desqueeze
- * zdarma. Bez nacteneho lvfix (lvfix_get_api = 0) se prehravac nespusti.
+ * Plays 1x3 anamorphic clips (e.g. 1920x2340) and native 1080p LJ92 clips from CF (+ .M00 spanning files on SD)
+ * through the lvfix hardware path: Canon's HW decoder decodes a frame into a RAW slot and lvfix feeds that slot to the
+ * LV pipeline (Shrek -> SSLT -> develop -> LCD), so Canon's develop and the desqueeze come for free.
+ * Without lvfix loaded (lvfix_get_api == 0) the player does not start.
  *
- * Tady: MLV soubory (seznam, index .IDX, cteni CF/SD s opakovanim), planovani dekodu, galerie (.THM/.TH3), OSD, klavesy,
- * menu, prepnuti rezimu LV pro klip jineho typu (crop_rec crop_mood_play), obrazovka „Loading“.
- * HW cesta, geometrie IN-A, HW dekoder a nouzovy uklid jsou v lvfix ⇒ ../lvfix/lvfix_api.h.
+ * This file: MLV files (clip list, .IDX frame index, CF/SD reads with retry), decode scheduling, gallery (.THM/.TH3
+ * thumbnails), OSD, keys, menu, switching the LV mode for a clip of another type (crop_rec crop_mood_play) and the
+ * "Loading" screen. The HW path, IN-A geometry, HW decoder and emergency cleanup live in lvfix (../lvfix/lvfix_api.h).
  *
- * Log: ML/LOGS/PnnSUM.TXT (1 soubor na sezeni), PLWAIT.TXT (cekani na start). UI anglicky, logy a komentare cesky.
- * ⚠️ ML `snprintf` umi jen %d %x %08x %s — zadne %u ani sirky typu %-8d (pl_pad).
+ * Session logs (ML/LOGS/PnnSUM.TXT, PLWAIT.TXT) are written only when the debug kit (lvdbg) is loaded.
+ * Note: ML snprintf supports only %d %x %08x %s - no %u and no field widths such as %-8d (see pl_pad).
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
 #include <module.h>
@@ -36,12 +39,12 @@
 #define LVPLAY_BUILD "dev"
 #endif
 
-/* ── lvfix: API (weak — bez lvfix 0) a sdileny stav sezeni ── */
+/* -- lvfix: API (weak symbol, 0 without lvfix) and shared session state -- */
 extern const struct lvfix_api *lvfix_get_api(int ver) __attribute__((weak));
-extern volatile int __attribute__((weak)) lvfix_a1cover;   /* FX296: lvfix kryje zivou fazi 1x1 do startu a1 ⇒ BMP nemazat do pruhledna */
+extern volatile int __attribute__((weak)) lvfix_a1cover;   /* lvfix covers the live 1x1 phase until the a1 start => do not clear the BMP to transparent */
 #define A1COVER() (&lvfix_a1cover && lvfix_a1cover)
-static const struct lvfix_api *lf = 0;           /* 0 = lvfix chybi / jina verze ⇒ prehravac neaktivni */
-static struct lvfix_play_state pl_ps_dummy;      /* do pripojeni k lvfix (cteni stavu v menu/klavesach) */
+static const struct lvfix_api *lf = 0;           /* 0 = lvfix missing / other API version => player inactive */
+static struct lvfix_play_state pl_ps_dummy;      /* used until attached to lvfix (state read by menu / keys) */
 static struct lvfix_play_state *ps = &pl_ps_dummy;
 #define pl_on        (ps->on)
 #define pl_quit      (ps->quit)
@@ -52,37 +55,40 @@ static struct lvfix_play_state *ps = &pl_ps_dummy;
 #define ser_show_last (ps->show_last)
 #define ser_show_new (ps->show_new)
 #define ser_shown_n  (ps->shown_n)
-static int fire_on(void)    { return lf && lf->fire_on(); }    /* lvfix aktivni (1x3 FIRE) */
-static int fire_cfg(void)   { return lf && lf->fire_cfg(); }   /* prepinac „1x3 LV fix“ */
+static int fire_on(void)    { return lf && lf->fire_on(); }    /* lvfix active (1x3 FIRE path) */
+static int fire_cfg(void)   { return lf && lf->fire_cfg(); }   /* "1x3 LV fix" switch */
 static int fire_tgt13(void) { return lf && lf->tgt13(); }
 static int fire_armed(void) { return lf && lf->armed(); }
-static void hw_st(uint32_t *arm, uint32_t *st, uint32_t *left, uint32_t *bounce_req)   /* stav HW cesty (diagnostika, cekani) */
+static void hw_st(uint32_t *arm, uint32_t *st, uint32_t *left, uint32_t *bounce_req)   /* HW path state (diagnostics, waiting) */
 {
     if (lf) lf->hw_status(arm, st, left, bounce_req); else *arm = *st = *left = *bounce_req = 0;
 }
-static int hw_idle(void) { uint32_t a, st, left, br; hw_st(&a, &st, &left, &br); return !br && !st; }   /* HW cesta stoji, zadny reinit LV ve fronte */
+static int hw_idle(void) { uint32_t a, st, left, br; hw_st(&a, &st, &left, &br); return !br && !st; }   /* HW path idle, no LV reinit queued */
 
-/* CL2: pojistka zapisu na kartu jako v lvfix (za REC a 6 s po klavese zaznamu nic) */
+/* Card-write gate shared with lvfix: nothing is written during REC and for 6 s after the record key */
 static FILE *pl_fcreate(const char *p) { return (!lf || lf->fio_ok()) ? FIO_CreateFile(p) : 0; }
-static FILE *pl_fappend(const char *p) { return (!lf || lf->fio_ok()) ? FIO_CreateFileOrAppend(p) : 0; }   /* logy pise debug kit (lvdbg); produkt append nepouziva, brana zustava */
-/* PB9 (FX77, 10.10.): vsechny zapisy lvplay (vc. PLSHUT/PLWAIT/PLREST/THM/IDX) jdou timto makrem pres branu lvfix fio_ok — od FX77 i po vypinaci 0 */
+static FILE *pl_fappend(const char *p) { return (!lf || lf->fio_ok()) ? FIO_CreateFileOrAppend(p) : 0; }   /* logs are written by the debug kit (lvdbg); the product does not append, the gate stays */
+/* All lvplay file writes (incl. PLSHUT/PLWAIT/PLREST/THM/IDX) go through these macros and the lvfix fio_ok() gate,
+ * which also returns 0 once the power switch was operated. */
 #define FIO_CreateFile(p)         pl_fcreate(p)
 #define FIO_CreateFileOrAppend(p) pl_fappend(p)
-/* UK6 (11.11., user: test a diagnostika ne v produktu): sondy obrazu / dekodu / GUI jen s debug kitem.
- * UK9: hlidac obrazu PB2/PB4 (T0/T1/T2) je v lvtest (lvtest_ext.c) — lvplay jen hlasi snimky pripojenemu vzorkovaci (tapi v7 set_probe). */
-static const struct lvplay_tprobe *pl_tprobe = 0;   /* 0 = nic se nemeri (prod) */
+/* Image / decode / GUI probes exist only with the debug kit. The image watchdog lives in lvtest (lvtest_ext.c);
+ * lvplay only reports frames to an attached sampler (tapi v7 set_probe). */
+static const struct lvplay_tprobe *pl_tprobe = 0;   /* 0 = nothing is measured (release) */
 static int pl_tp(int ev, const struct lvplay_tframe *f) { return pl_tprobe ? pl_tprobe->ev(ev, f) : 0; }
-/* U3: mazani (klipy z galerie, PLREST, nahledy, indexy) a mkdir ML/DATA stejnou branou */
+/* Deletes (gallery clips, PLREST, thumbnails, indexes) and mkdir ML/DATA go through the same gate */
 static int pl_fremove(const char *p) { return (!lf || lf->fio_ok()) ? FIO_RemoveFile(p) : -1; }
 static int pl_fmkdir(const char *p)  { return (!lf || lf->fio_ok()) ? FIO_CreateDirectory(p) : -1; }
 #define FIO_RemoveFile(p)         pl_fremove(p)
 #define FIO_CreateDirectory(p)    pl_fmkdir(p)
 
-/* ── souhrn sezeni v RAM (PnnSUM, prepis celeho souboru = preziti zamrznuti); lvfix sem pise logy HW cesty (client.log), lvtest radky vzorkovace ──
- * Debug kit (lvdbg, lvplay_dlog.h) vlastni formaty radku, buffer (alokuje ho az pri 1. prehravani, pl_mem_once) a soubory PnnSUM / PLWAIT.
- * Bez kitu lvplay_dl == 0 ⇒ SP / PW nic (argumenty se nevyhodnoti). SP(id, …) = radek #id tabulky kitu s temito hodnotami. */
+/* -- session summary in RAM (PnnSUM; the whole file is rewritten, so it survives a freeze) --
+ * lvfix writes its HW path logs here (client.log), lvtest the sampler lines.
+ * The debug kit (lvdbg, lvplay_dlog.h) owns the line formats, the buffer (allocated at the first playback, pl_mem_once) and
+ * the PnnSUM / PLWAIT files. Without the kit lvplay_dl == 0 => SP / PW do nothing (arguments are not evaluated).
+ * SP(id, ...) = line #id of the kit table with these values. */
 #include "lvplay_dlog.h"
-const struct lvplay_dlog *lvplay_dl = 0;   /* nastavi lvdbg */
+const struct lvplay_dlog *lvplay_dl = 0;   /* set by lvdbg */
 #define PL_LOG_SZ 49152
 static char *pl_log = 0; static int ser_sn = 0;
 #define SP(id, ...) do { if (pl_log && ser_sn < PL_LOG_SZ - 2) lvplay_dl->log(id, ##__VA_ARGS__); } while (0)
@@ -92,43 +98,44 @@ static void ser_flush(void)
     if (pl_log) lvplay_dl->flush(ser_idx);
 }
 
-/* ── rezim LV sezeni: UI cast deskriptoru (HW cast = lf->hw_mode) ──
- * GL5: vse, cim se sezeni prehravace/galerie lisi podle bezici LV, je na JEDNOM miste. UI (galerie, popisky, OSD) pracuje
- * v souradnicich LCD/BMP a ve slotu jen pres lg->… ⇒ novy rezim = novy deskriptor, ne nove vetve v UI. Rezim se resi jen
- * pri prehrani klipu jineho typu (pl_kind_of ⇒ prepnuti, PX1). lg_13 = 1x3 FIRE, lg_nat = nativ 1080p. Mimo sezeni lg_13. */
+/* -- LV mode of the session: UI part of the descriptor (HW part = lf->hw_mode) --
+ * Everything in which a player / gallery session depends on the running LV mode is in ONE place. The UI (gallery, labels, OSD)
+ * works in LCD/BMP coordinates and touches the slot only through lg->..., so a new mode = a new descriptor, not new branches in
+ * the UI. The mode changes only when a clip of another type is played (pl_kind_of => mode switch).
+ * lg_13 = 1x3 FIRE, lg_nat = native 1080p. Outside a session lg_13. */
 struct ser_mlv_s;
 struct lv_geo {
     int kind; const char *name;
-    uint32_t r6804;                                    /* 6804 bezici LV daneho rezimu */
-    int (*fits)(struct ser_mlv_s *m);                  /* klip jde prehrat v tomto rezimu (po pl_head) */
-    uint32_t (*doff)(void);                            /* cil dekodu ve slotu (bajty) */
-    void (*cell)(int c, uint32_t *xa, int *ra, uint32_t *h);   /* dlazdice galerie ⇒ slot: x px (nasobek 8), radek, vyska */
-    void (*clear)(uint8_t *slot);                      /* galerie: cely viditelny slot na cerno */
-    void (*wipe)(uint8_t *slot);                       /* pred prehranim: co klip nepokryje */
-    int (*enter)(void);                                /* start sezeni: nacteni geometrie (1 OK, 0 = zprava uz nastavena) */
-    int border;                                        /* tloustka ramecku vyberu (radky slotu) */
-    int resample;                                      /* 1 = nahled svisle prevzorkovat na vysku bunky */
-    int fire_pools;                                    /* 1 = FIRE pouziva pool A/B bez alokace ⇒ kontrola prekryvu */
-    int calib;                                         /* 1 = smi kalibrovat dekoder (pauza LV + porovnani) */
-    int thm_on_play;                                   /* 1 = .THM z 1. snimku pri prehravani */
-    int gal_any;                                       /* 1 = studeny start galerie s jakymkoli klipem (gal_fit) */
-    const char *no_clip;                               /* hlaska: zadny prehratelny klip */
+    uint32_t r6804;                                    /* C0F06804 (readout size) of the running LV in this mode */
+    int (*fits)(struct ser_mlv_s *m);                  /* clip can play in this mode (after pl_head) */
+    uint32_t (*doff)(void);                            /* decode target offset within the slot (bytes) */
+    void (*cell)(int c, uint32_t *xa, int *ra, uint32_t *h);   /* gallery tile => slot: x px (multiple of 8), row, height */
+    void (*clear)(uint8_t *slot);                      /* gallery: whole visible slot to black */
+    void (*wipe)(uint8_t *slot);                       /* before playback: clear what the clip does not cover */
+    int (*enter)(void);                                /* session start: load geometry (1 OK, 0 = message already set) */
+    int border;                                        /* selection frame thickness (slot rows) */
+    int resample;                                      /* 1 = resample the thumbnail vertically to the cell height */
+    int fire_pools;                                    /* 1 = FIRE uses pools A/B without allocation => overlap check */
+    int calib;                                         /* 1 = decoder calibration allowed (LV pause + compare) */
+    int thm_on_play;                                   /* 1 = write .THM from the first frame during playback */
+    int gal_any;                                       /* 1 = gallery cold start with any clip (gal_fit) */
+    const char *no_clip;                               /* message: no playable clip */
 };
-static const struct lv_geo lg_13, lg_nat, lg_x5;   /* PLAY1: lg_x5 = 1x1 v a1 */
+static const struct lv_geo lg_13, lg_nat, lg_x5;   /* lg_x5 = 1x1 playback (a1 path) */
 static const struct lv_geo * volatile lg = &lg_13;
 #define pl_nat (lg->kind == LVM_NAT)
 static void pl_set_lg(const struct lv_geo *g) { lg = g; if (lf) lf->hw_mode(g->kind); }
 
-/* ── seznam klipu na CF (PL74: dynamicky, kapacita ×2, ~330 B/klip) ── */
-typedef struct ser_mlv_s { char path[48]; uint32_t size, ts, span; uint16_t xr, yr; uint32_t vcls, nv, voff[32], vsz[32]; uint8_t mk, inf_ok, inf_bpp, inf_d, inf_mo, inf_h, inf_mi; uint16_t inf_y, inf_rw; uint32_t inf_nfr, inf_fps1k; } ser_mlv_t;   /* 2K32: inf_rw = sirka RAW bufferu zaznamu (RAWI; 0 = neznama) — 1x1 vs 3x3 se stejnymi rozmery */   /* FX288: inf_* = hlavicka (1 nactena, 2 nejde) pro dolni listu galerie */   /* PL74: mk = oznaceni v galerii (jde se seznamem pri razeni) */
-#define SER_MLV_N 4096   /* PL74: jen pojistka */
-static ser_mlv_t *ser_mlv = 0; static int ser_nmlv = 0, ser_mlv_cap = 0, ser_mlv_total = 0;   /* total = vsech .MLV na karte */
-static int ser_mlv_grow(void)   /* PL74: kapacita ×2 (od 64); pri nedostatku pameti 0 ⇒ seznam drzi nejnovejsi (puvodni chovani) */
+/* -- clip list on CF (dynamic, capacity doubles, ~330 B per clip) -- */
+typedef struct ser_mlv_s { char path[48]; uint32_t size, ts, span; uint16_t xr, yr; uint32_t vcls, nv, voff[32], vsz[32]; uint8_t mk, inf_ok, inf_bpp, inf_d, inf_mo, inf_h, inf_mi; uint16_t inf_y, inf_rw; uint32_t inf_nfr, inf_fps1k; } ser_mlv_t;   /* inf_rw = RAW buffer width of the recording (RAWI; 0 = unknown): tells 1x1 from 3x3 with the same dimensions */   /* inf_* = header info (1 loaded, 2 unreadable) for the gallery bottom bar */   /* mk = gallery mark (moves with the list when sorting) */
+#define SER_MLV_N 4096   /* safety limit only */
+static ser_mlv_t *ser_mlv = 0; static int ser_nmlv = 0, ser_mlv_cap = 0, ser_mlv_total = 0;   /* total = all .MLV files on the card */
+static int ser_mlv_grow(void)   /* capacity x2 (from 64); out of memory => 0 and the list keeps the newest clips */
 {
     if (ser_mlv_cap >= SER_MLV_N) return 0;
     int nc = ser_mlv_cap ? ser_mlv_cap * 2 : 64; ser_mlv_t *n = malloc((size_t)nc * sizeof(ser_mlv_t));
     if (!n) return 0;
-    if (ser_mlv) memcpy(n, ser_mlv, (size_t)ser_nmlv * sizeof(ser_mlv_t));   /* stary blok NEuvolnit: menu (GUI uloha) muze prave cist ⇒ unik max ~1× seznam, kapacita drzi cele sezeni */
+    if (ser_mlv) memcpy(n, ser_mlv, (size_t)ser_nmlv * sizeof(ser_mlv_t));   /* do NOT free the old block: the menu (GUI task) may be reading it => leaks at most ~1x the list; capacity lasts the session */
     ser_mlv = n; ser_mlv_cap = nc; return 1;
 }
 static void ser_mlv_scan(void)
@@ -158,24 +165,24 @@ static void ser_mlv_scan(void)
     FIO_FindClose(d);
 }
 
-/* ── index snimku klipu (VIDF v .MLV A: a .M00 B:, serazeny podle cisla snimku) ── */
-#define PV_N 16384   /* PL11: 4096 → 16384 (~11 min pri 24 sn/s) */
-static uint32_t *pv_off = 0, *pv_sz = 0, *pv_fr = 0, pv_n = 0; static uint8_t *pv_fi = 0;   /* LP2: PV_N × 13 B az pri 1. prehravani; PVA1 (FX594): 4 samostatne bloky */
-/* AU1 (08.10.) ZVUK — index AUDF (mlv_snd: blok = 1/5 s, 48 kHz 16 bit stereo = 38 400 B dat za hlavickou 0x100, cislo audio snimku od 0).
- * au_off[k] = offset dat audio snimku k v souboru au_fi[k] (0 A .MLV, 1 B .M00); AU_NONE = chybi ⇒ ticho. Ulozeno podle cisla snimku
- * (A a B se prekryvaji, spanning) ⇒ zadne trideni. Alokace s pv (pl_mem_once), drzet do vypnuti. */
-#define AU_N 4096   /* ~13,6 min pri 5 blocich/s (PV_N ~11 min) */
+/* -- clip frame index (VIDF in .MLV on A: and .M00 on B:, sorted by frame number) -- */
+#define PV_N 16384   /* ~11 min at 24 fps */
+static uint32_t *pv_off = 0, *pv_sz = 0, *pv_fr = 0, pv_n = 0; static uint8_t *pv_fi = 0;   /* PV_N x 13 B, allocated at the first playback as 4 separate blocks */
+/* Audio: AUDF index (mlv_snd: block = 1/5 s, 48 kHz 16-bit stereo = 38 400 B of data after the 0x100 header,
+ * audio frame numbers from 0). au_off[k] = data offset of audio frame k in file au_fi[k] (0 = A .MLV, 1 = B .M00); AU_NONE = missing => silence. Stored by frame
+ * number (A and B overlap when spanning) => no sorting. Allocated together with pv (pl_mem_once), kept until power off. */
+#define AU_N 4096   /* ~13.6 min at 5 blocks/s (PV_N ~11 min) */
 #define AU_NONE 0xFFFFFFFFu
 static uint32_t *au_off = 0, au_n = 0, au_bsz = 0; static uint8_t *au_fi = 0;
 static uint32_t au_fmt = 0, au_ch = 0, au_rate = 0, au_bits = 0;   /* WAVI */
-static uint32_t au_sc_fnmin = 0xFFFFFFFFu, au_sc_frmin = 0xFFFFFFFFu;   /* sken: jina velikost, mimo AU_N, pocet, min. cislo */
-static uint32_t au_sc_tsa[2], au_sc_tsv[2];   /* sken: timestamp (us, lo/hi) AUDF s min. cislem a VIDF s min. cislem snimku */
-static int32_t au_t0_us = 0;   /* zacatek audio stopy (AUDF 0) − 1. snimek videa, us (z timestampu MLV) */
+static uint32_t au_sc_fnmin = 0xFFFFFFFFu, au_sc_frmin = 0xFFFFFFFFu;   /* scan: lowest AUDF and lowest VIDF frame number */
+static uint32_t au_sc_tsa[2], au_sc_tsv[2];   /* scan: timestamp (us, lo/hi) of the AUDF and of the VIDF with the lowest frame number */
+static int32_t au_t0_us = 0;   /* audio track start (AUDF 0) minus the first video frame, us (from the MLV timestamps) */
 static void au_idx_reset(void) { if (au_off) for (uint32_t i = 0; i < AU_N; i++) au_off[i] = AU_NONE; au_n = 0; au_bsz = 0; au_sc_fnmin = au_sc_frmin = 0xFFFFFFFFu; au_t0_us = 0; }
-#define AU_BMAX 65536u   /* max. dat jednoho AUDF (1 buffer DAC) */
+#define AU_BMAX 65536u   /* max. data of one AUDF (one DAC buffer) */
 static int au_clip_ok(void) { return au_n && au_bsz && au_bsz <= AU_BMAX && au_fmt == 1u && au_bits == 16u && (au_ch == 1u || au_ch == 2u) && au_rate == 48000u && !(au_bsz % (au_ch * 2u)); }
 static void au_wavi(const uint8_t *h) { au_fmt = *(uint16_t *)(h + 16); au_ch = *(uint16_t *)(h + 18); au_rate = *(uint32_t *)(h + 20); au_bits = *(uint16_t *)(h + 30); }
-static void pv_sort(void)   /* podle cisla snimku (insertion sort; pl_merge ho vola jen pri neserazenych castech) */
+static void pv_sort(void)   /* by frame number (insertion sort; pl_merge calls it only for unsorted parts) */
 {
     for (uint32_t i = 1; i < pv_n; i++) {
         uint32_t o = pv_off[i], z = pv_sz[i], fr = pv_fr[i]; uint8_t fi = pv_fi[i]; int j = (int)i - 1;
@@ -184,7 +191,7 @@ static void pv_sort(void)   /* podle cisla snimku (insertion sort; pl_merge ho v
     }
 }
 
-/* ── proud: kruh slotu RAW (cil dekodu = zdroj HW cesty), zdroje, statistika ── */
+/* -- stream: ring of RAW slots (decode target = HW path source), resources, statistics -- */
 #define PR_NB 3
 static uint8_t *pr_ring[PR_NB]; static ser_mlv_t *pr_m; static uint32_t pr_xoff = 266u;
 static volatile int pr_stop = 0, pr_run = 0;
@@ -193,7 +200,7 @@ static char pr_path[2][64]; static uint8_t *pr_sb[1];
 static volatile uint32_t rd_n[2], rd_ms_sum[2], rd_ms_max[2], rd_bad[2], rd_wait = 0, dc_wait = 0;
 
 void PauseLiveView(void); int ResumeLiveView(void);
-static void ser_wb_restore(uint32_t om, uint32_t ok)   /* SER24: obnova WB s overenim (SER22 obnova na AWB se neulozila) */
+static void ser_wb_restore(uint32_t om, uint32_t ok)   /* restore WB and verify it (a plain restore to AWB did not always stick) */
 {
     for (int t = 0; t < 3; t++) {
         if (om == 9u) lens_set_kelvin((int)ok);
@@ -204,99 +211,100 @@ static void ser_wb_restore(uint32_t om, uint32_t ok)   /* SER24: obnova WB s ove
     SP(1, (int)lens_info.wb_mode, (int)lens_info.kelvin, (int)om, (int)ok);
 }
 
-static void pl_tasks_dump(void);   /* CL5: definice u klaves */
-static int pl_lv_reveal(void);     /* J2: definice u PX6 (pl_fire_wait) */
-static void pl_stall_check(uint32_t now);   /* PS1: definice u klaves */
-/* ═══ PL1 — PREHRAVAC MLV v kamere (03.10.) ═══════════════════════════════════════════════════════════════════
- * Jadro = SER30 (dekod v zivem LV ser_dec_live, WR primo na pozici x 266 / y 61 / roztec 3640, LV cesta TB1 + SV_SEQ,
- * hook e2 bere ser_show = posledni hotovy snimek). Novinky: ovladani jako u novych kamer (pauza, krokovani, posun ±5 s,
- * dalsi/predchozi klip, realny cas / vsechny snimky, smycka), OSD v cernych pruzich letterboxu, info z MLV bloku,
- * WB z klipu (Kelvin), cteni s opakovanim a zmensovanim kusu (SD .M00 diagnostika), sken po 512 B.
- * Ovladani: SET pauza/prehrat · joystick ◀▶ / zadni kolecko = snimek · horni kolecko = ±5 s · joystick ▲▼ = klip
- *           INFO = OSD · Q = rychlost · RATE = smycka · MENU / PLAY / kos = konec (zpet do LV). Kolecka (jen rezim M): horni = klip, zadni = +-5 s.
- * Log: ML/LOGS/PnnSUM.TXT (1 soubor na sezeni, zapis az na konci). */
-static uint32_t pl_tq0 = 0; static volatile uint32_t pl_kl_n = 0;   /* KL1: klaves spolknuto pod krytem v sezeni */
+static void pl_tasks_dump(void);   /* defined near the key handlers */
+static int pl_lv_reveal(void);     /* defined near pl_fire_wait */
+static void pl_stall_check(uint32_t now);   /* defined near the key handlers */
+/* === MLV player ====================================================================================================
+ * Core: decode in live LV (the decoder writes directly at x 266 / y 61 / pitch 3640; the lvfix LV hook takes ser_show =
+ * the last finished frame). Controls like on newer cameras (pause, frame step, +-5 s, next / previous clip, real time /
+ * all frames, loop), OSD in the black letterbox bars, info from the MLV blocks, WB from the clip (Kelvin), reads with retry
+ * and shrinking chunks (SD .M00), VIDF scan in 512 B steps.
+ * Controls: SET pause/play, joystick left/right / rear wheel = frame, top wheel = +-5 s, joystick up/down = clip,
+ *           INFO = OSD, Q = speed, RATE = loop, MENU / PLAY / trash = exit (back to LV). Wheels (M mode only): top = clip,
+ *           rear = +-5 s.
+ * Log (debug kit): ML/LOGS/PnnSUM.TXT, one file per session, written at the end. */
+static uint32_t pl_tq0 = 0; static volatile uint32_t pl_kl_n = 0;   /* keys swallowed under the cover during the session */
 static volatile uint32_t pl_nkeys = 0;
 static volatile int pl_keys_free = 0;
-static volatile uint32_t pl_nrawk = 0;   /* AU3: surove BGMT udalosti (hlidac) */
+static volatile uint32_t pl_nrawk = 0;   /* raw BGMT events (watchdog) */
 static volatile int pl_switching = 0;
-static volatile int pl_clk_wait = 0, pl_revealed = 1;   /* PL32: hodiny realneho casu az od zobrazeni 1. snimku */
-static volatile int pl_del_dlg = 0, pl_del_yes = 0, pl_del_req = -1;   /* PL17: kos = smazat klip (No/Yes), 2× kos = konec */
+static volatile int pl_clk_wait = 0, pl_revealed = 1;   /* the real-time clock starts only when the first frame is shown */
+static volatile int pl_del_dlg = 0, pl_del_yes = 0, pl_del_req = -1;   /* trash = delete clip (No/Yes), trash twice = exit */
 static volatile int pl_gal_selm = 0, pl_del_cnt = 0, pl_del_all = 0; static volatile uint32_t pl_gal_mver = 0;
-/* DEL1 (user 14.11.: „behem odstranovani problikava SELECT, at je tam po celou dobu Deleting, idealne tecky, pripadne kolik z kolika“): mazani bezi = pl_del_n > 0
- * (k-ty z n); galerie misto SELECT / hlasky ukazuje „Deleting k/n“ s animovanymi teckami po celou dobu (driv hlaska pl_msg jen 4 s ⇒ mezi klipy SELECT). */
+/* While deleting (pl_del_n > 0, k-th of n) the gallery shows "Deleting k/n" with animated dots the whole time instead of
+ * SELECT / a message (a 4 s pl_msg let SELECT flash between clips). */
 static volatile int pl_del_k = 0, pl_del_n = 0;
-/* DLC1 (FX647, user 16.11.: „pri deleting klasicky nas overlay … s vyjimkou abort MENU, styl jako u fatal erroru“): mazani pod krytem xs (cerna + text + tecky,
- * zamek klaves KL1); jedina vyjimka MENU = dorazit rozmazany klip a skoncit (radek „Press [MENU] to stop deleting“ jako fatal_set_line). Vypinac: konec smycky (pravidlo 1/2). */
+/* Deleting runs under the xs cover (black + text + dots, keys locked). The only exception is MENU = finish the clip being
+ * deleted and stop ("Press [MENU] to stop deleting", like fatal_set_line). Power switch: leave the loop (no card access after it). */
 static volatile int pl_del_stop = 0, pl_del_cov = 0;
 static void pl_del_text(char *b, int sz, uint32_t now, int dots)
 {
     static const char *const d[4] = { "   ", ".  ", ".. ", "..." };
     const char *t = dots ? d[(now / 350u) & 3u] : "";
     if (pl_del_n > 1) snprintf(b, sz, "Deleting %d/%d%s", pl_del_k, pl_del_n, t); else snprintf(b, sz, "Deleting%s", t);
-}   /* PL73: RATE = rezim vyberu, SET oznacit, Q vse */
-static void pl_mk_clear(void) { for (int i = 0; i < ser_nmlv; i++) ser_mlv[i].mk = 0; pl_gal_mver++; }   /* PL74: oznaceni = ser_mlv[i].mk (dřív bitova maska ⇒ strop 32) */
+}   /* gallery selection mode: RATE enters it, SET marks a clip, Q marks all */
+static void pl_mk_clear(void) { for (int i = 0; i < ser_nmlv; i++) ser_mlv[i].mk = 0; pl_gal_mver++; }   /* the mark is ser_mlv[i].mk (a bit mask would limit it to 32 clips) */
 static int pl_mk_count(void) { int k = 0; for (int i = 0; i < ser_nmlv; i++) k += ser_mlv[i].mk != 0; return k; }
-static volatile int pl_mode = 0, pl_gal_start = 0, pl_gal_sel = 0, pl_gal_dirty = 0, pl_gal_old = -1, pl_gal_busy = 0;   /* PL15: 0 prehravac, 1 galerie */
-static volatile int pl_dec_clip = 0, pl_dec_top = 0, pl_dec_row0 = 0, pl_dec_set = 0, pl_dec_y0 = 0, pl_dec_y1 = 480;   /* DC2 */
-static CONFIG_INT("lvplay.playbtn", pl_playbtn, 1); static volatile int pl_req_key = 0;   /* PL15: PLAY v 1x3 LV ⇒ galerie prehravace (config) */   /* PL12: prepnuti klipu do zobrazeni 1. snimku ⇒ OSD „Nacitam“ */
-static volatile int pl_ap_moved = 0; static volatile uint8_t pl_ap_orig = 0;   /* PL21: puvodni clona (vratit na konci) */
-static volatile int pl_hold_dir = 0; static volatile uint32_t pl_hold_t0 = 0;   /* PL8: drzeni joysticku ⇒ zrychlene posouvani; kolecka pres expozici */   /* PL7: po konci proudu klavesy hned volne (kos/menu nesel ~4 s) */
-#define PL_T(tag) SP(2, tag, (int)((uint32_t)get_ms_clock() - pl_tq0))   /* ML src/tasks.c (exportovano) */
-#define PL_TA(tag) SP(3, tag, (int)((uint32_t)get_ms_clock() - pl_tq0), (int)get_ms_clock())   /* FX291: + absolutni cas (osa s PLWAIT) */
-#define PL_TW(tag) do { PL_TA(tag); pl_wlog("CAS " tag); } while (0)   /* OV1: faze sezeni i do PLWAIT (append hned) — P*SUM se zapisuje az na konci,
-                                                                         * hang P07 [M 09.11.] po nem nezanechal nic; jen faze mimo cteni klipu */
-/* FX291 ZRYCHLENI PREPINANI (research_2026_10_20_rychle_prepinani SYNTEZA §3 body 2/3/4/7): kazdy bod zkratil jiny usek osy sezeni.
- * Uklid 07.11. (pred STABLE_13): vsechny body rozhodnuty kamerou (FX290–FX298 [M]) ⇒ trvale zapnute; UK6 (11.11.): i jejich citace pryc (jen log).
- *   2: SDU1 cte na 96 MHz samo (hacek sdReadBlk pred kazdym kusem; P05 FX289 [M]: po skenu B 4c=0, registry 160 → 96) ⇒ bez vynucene rekonfigurace SD
- *   3: RAW video uz VYP (predane z minuleho sezeni, menu 0, ch4 stoji) ⇒ bez pl_raw(0) ≥ 350 ms, sonda 100 ms
- *   4: WB klipu = WB fotaku ⇒ bez nastaveni + 300 ms; obnova ≥ 500 ms jen kdyz se WB opravdu lisi
- *   7: po uspesnem PX6 (pl_lv_goto overil zdravy FIRE / 6804 3× stejny) start hned, ne po 250 ms
- * FX292 (FX291 [M] 11 sezeni + research_2026_10_20_rychle_prepinani/BOD1_NAVRAT_JEDNIM_RESTARTEM.md varianta A):
- *   9: uklid ML/DATA jen 1× po startu (mazani v prehravaci maze .IDX/.THM/.TH3 samo; FX291 [M] 360–440 ms / sezeni)
- * FX298 (memory research_2026_10_21_fx298/NAVRH.md; user 21.10.: „odchod z 1x3 do 1x1 a 3x3 musi byt rychly, at neblokuje prehravac“):
- *   D-SE: stream_end bez lv_bounce, kdyz hned nasleduje restart PX6 do NE-1x3 rezimu (konec sezeni = bounce, FX580) (FX297 [M] 311–336 ms)
- *   D-XM: navrat — pl_xmode 50 ms po pozadavku (driv 200, duvod v kodu neuveden; hw_idle zustava)
- *   C2: cil 3x3 = 6804 nativu (lg_nat) 2× po 20 ms (driv 4× stejny po 100 ms a >= 300 ms; cil 397–400 [M]), puvodni kriterium jako pojistka
- *   A: cil 1x1 = crop_rec dokoncil vstup do x5 (crop_x5e_n) 2× po 20 ms (cil 814–906 [M]); RAW ZAP pred logy
- *   B: cekani na FIRE = 12 plnych snimku v rade + min 300 ms (FX298 ABAB [M] rozhodl, od RC4 vzdy) (E2 [M] 1. plny 125 ms, zdravy 1096–1723) */
-extern volatile int __attribute__((weak)) lvfix_nobnc;            /* lvfix FX298: stream_end bez bounce (nuluje lvfix) */
-extern volatile uint32_t __attribute__((weak)) crop_x5e_n;        /* crop_rec FX298: pocet dokoncenych vstupu do x5 (polling, za set_lv_zoom 5) */
-extern int __attribute__((weak)) lvfix_fire_run_ok(int n);        /* lvfix FX298: FIRE nabity + posledni n snimku developu plnych v rade */
-extern volatile uint32_t __attribute__((weak)) lvfix_ext;         /* lvfix HDMI H1: != 0 ⇒ externi vystup; bit 0 HDMI, 1 AV, 2 ML ext_monitor_hdmi, 3 cesta EEKO, 4 HPD HDMI, 5 HPD AV */
-extern volatile uint32_t __attribute__((weak)) lvfix_h2;          /* lvfix H2: 1 = na HDMI bezi FIRE 1x3 (Crop mood → HDMI preview: Same as LCD / Fill width) */
-extern volatile uint32_t __attribute__((weak)) lvfix_x5h;         /* lvfix X5H: 1x1 Full (a1) smi na HDMI 1080 (Debug → 1x1 Full on HDMI, overeno, bez pojistky) */
-extern volatile uint32_t __attribute__((weak)) lvfix_raw_hold;    /* lvfix PH3: RAW vypnul prehravac (drzi REC/LV) ⇒ sada HDMI s topologii 3 smi zustat */
+static volatile int pl_mode = 0, pl_gal_start = 0, pl_gal_sel = 0, pl_gal_dirty = 0, pl_gal_old = -1, pl_gal_busy = 0;   /* 0 player, 1 gallery */
+static volatile int pl_dec_clip = 0, pl_dec_top = 0, pl_dec_row0 = 0, pl_dec_set = 0, pl_dec_y0 = 0, pl_dec_y1 = 480;   /* decimated playback in native (lvfix RD reads every 3rd slot row; 5.7K 1.53 clips): clip, top, first row, set, shown y range */
+static CONFIG_INT("lvplay.playbtn", pl_playbtn, 1); static volatile int pl_req_key = 0;   /* PLAY in 1x3 LV => player gallery (config) */   /* clip switch until the first frame is shown => OSD "Loading" */
+static volatile int pl_ap_moved = 0; static volatile uint8_t pl_ap_orig = 0;   /* original aperture (restored at the end) */
+static volatile int pl_hold_dir = 0; static volatile uint32_t pl_hold_t0 = 0;   /* holding the joystick => accelerated scrolling; wheels via exposure */   /* keys are free right after the stream ends (trash / menu used to be blocked for ~4 s) */
+#define PL_T(tag) SP(2, tag, (int)((uint32_t)get_ms_clock() - pl_tq0))   /* get_ms_clock: exported by the ML core (src/tasks.c) */
+#define PL_TA(tag) SP(3, tag, (int)((uint32_t)get_ms_clock() - pl_tq0), (int)get_ms_clock())   /* + absolute time (common time axis with PLWAIT) */
+#define PL_TW(tag) do { PL_TA(tag); pl_wlog("CAS " tag); } while (0)   /* phases also go to PLWAIT at once: P*SUM is written only at the end, a hang would leave nothing; not during clip reads */
+/* Faster mode switching: each item shortens another part of the session timeline (all measured on the camera, always on):
+ *   - SD reads at 96 MHz by itself (sd_uhs hook in sdReadBlk before every chunk) => no forced SD reconfiguration
+ *   - RAW video already OFF (carried over from the previous session, menu 0, ch4 idle) => no pl_raw(0) >= 350 ms, 100 ms probe only
+ *   - clip WB == camera WB => no setting (+300 ms); the restore (>= 500 ms) only when the WB really differs
+ *   - after a successful pl_lv_goto (healthy FIRE / C0F06804 3x the same) start at once, not after 250 ms
+ *   - ML/DATA cleanup only once after boot (deleting in the player removes .IDX/.THM/.TH3 itself; saves 360-440 ms per session)
+ *   - stream_end without lv_bounce when a restart into a non-1x3 mode follows right away (the session end does the bounce)
+ *   - return: pl_xmode 50 ms after the request (the hw_idle check stays)
+ *   - target 3x3 = C0F06804 equals native (lg_nat) twice 20 ms apart; the original criterion stays as fallback
+ *   - target 1x1 = crop_rec finished entering x5 (crop_x5e_n) twice 20 ms apart; RAW ON before the logs
+ *   - waiting for FIRE = 12 full frames in a row + at least 300 ms (first full frame after ~125 ms, healthy after 1096-1723 ms) */
+extern volatile int __attribute__((weak)) lvfix_nobnc;            /* lvfix: stream_end without bounce (cleared by lvfix) */
+extern volatile uint32_t __attribute__((weak)) crop_x5e_n;        /* crop_rec: number of completed entries into x5 (polled, after set_lv_zoom 5) */
+extern int __attribute__((weak)) lvfix_fire_run_ok(int n);        /* lvfix: FIRE armed + the last n develop frames full in a row */
+extern volatile uint32_t __attribute__((weak)) lvfix_ext;         /* lvfix: != 0 => external output; bit 0 HDMI, 1 AV, 2 ML ext_monitor_hdmi, 3 EEKO path, 4 HDMI HPD, 5 AV HPD */
+extern volatile uint32_t __attribute__((weak)) lvfix_h2;          /* lvfix: 1 = FIRE 1x3 runs on HDMI (Crop mood -> HDMI preview: Same as LCD / Fill width) */
+extern volatile uint32_t __attribute__((weak)) lvfix_x5h;         /* lvfix: 1x1 Full (a1) allowed on HDMI 1080 (Debug -> 1x1 Full on HDMI) */
+extern volatile uint32_t __attribute__((weak)) lvfix_raw_hold;    /* lvfix: RAW was turned off by the player (holding REC/LV) => an HDMI set with topology 3 may stay */
 #define PH_HOLD (&lvfix_raw_hold && lvfix_raw_hold)
 static void ph_hold(int on) { if (&lvfix_raw_hold) lvfix_raw_hold = on ? 1u : 0u; }
-extern volatile uint32_t __attribute__((weak)) mlvl_mem[11];      /* mlv_lite MEM1: [10] = drzi pamet (1 shoot | 2 SRM) — jen log GL12 */
+extern volatile uint32_t __attribute__((weak)) mlvl_mem[11];      /* mlv_lite: [10] = memory held (1 shoot | 2 SRM), log only */
 
-/* ═══ PH1 (06.11.2026, user 05.11.: „zkus to, rozjed ten port“) — PREHRAVAC NA HDMI 1080 ═══
- * Proc obraz jde sam: HW cesta = zdroj z pameti ⇒ Shrek ⇒ SSLT ⇒ develop; EEKO pocita a spousti LCD i HDMI vetev kazdy snimek (cmd2 vzdy TFT=1 i HDMI=1
- * [R FF343F98], memory research_2026_11_02_hdmi2 §1) ⇒ plátno HDMI ukazuje totez co LCD, at je zdroj senzor nebo slot. Zdravi HW cesty se meri v developu
- * (fire_healthy / ser_check = otisk develop bufferu), ne na LCD; LCD buffery CPU pise jen lvfix bars_clear a ten na externim vystupu stoji (ho_ext) [K].
- * ⇒ 1x3: plátno H2 (Same as LCD / Fill width, lvfix_h2 1 = FIRE bezi i na HDMI); 3x3: nativni plátno Canonu 1620×1080 @150,0.
- * OSD: lvplay kresli v souradnicich LCD 0..720 × 0..480. Na HDMI 1080 je BMP 960×540 (x −120..839, y −30..509, ×2 na HDMI) a obraz nativu 3x3
- * = BMP −45..765 × −30..510 = LCD ×9/8 (stejne meritko jako ML menu MF1, bmp_zoom_hdmi_fit) ⇒ vsechno kresleni lvplay jde pres ph_*.
- * PH3 (user 05.11.: „rozhrani prizpusobit na 16:9 display“): dve ukotveni — k OBRAZOVCE (vychozi: lisy, texty u kraju, osa, napoveda, dialogy, Loading)
- * = LCD x ×4/3 na celou BMP −120..840 (HDMI 0..1920), y ×9/8; k OBRAZU nativu 3x3 (ph_img 1: popisky dlazdic galerie, pruhy DC2) = ×9/8 na −45..765.
- * Sirka textu v souradnicich LCD = ×3/4 resp. ×8/9 (vystredeni / zarovnani vpravo sedi), obdelnik od x <= 0 / do x + w >= 720 az ke kraji BMP.
- * 1x1 (a1) na HDMI nebezi (crop_rec 1x1 ⇒ Centre [M FX485]) ⇒ pl_p5_ok 0. AV / HDMI 480p / zrcadleni (hdmi_code < 5) ⇒ dal jen LCD.
- * Paka pl_hdmi (config lvplay.hdmi, menu „HDMI output“): 0 = jako FX503 (na HDMI „player is LCD only“). LCD (hdmi_code < 5): ph_* = identita. */
-static CONFIG_INT("lvplay.hdmi", pl_hdmi, 1);   /* PH5 (rozhodnuti usera pred STABLE_13): vychozi ZAP — FX505/506/509 [M] 1x3 + 3x3 + galerie na HDMI hraji */
-#define PH_HD() (hdmi_code >= 5)                                    /* BMP HDMI 1080 (960×540) — urcuje souradnice, nezavisle na pace */
-static int pl_ext(void) { return &lvfix_ext && lvfix_ext; }        /* externi vystup (lvfix H1/HP1) */
-static int pl_hd_ok(void) { return pl_hdmi && PH_HD() && !(pl_ext() && (lvfix_ext & 0x22u)); }   /* prehravac smi na externim vystupu: jen HDMI 1080, bez AV */
-static int ph_img = 0;   /* PH3: 1 = kresleni ukotvene k obrazu nativu 3x3 (jen uvnitr pl_gal_badges / pl_dec_bars) */
-/* C169-H (05.11. noc, memory research_2026_11_05_ph/C169H_SYNTEZA.md): lvfix na HDMI 1080 v nativu 3x3 16:9 (crop_mood_c169: Crop mood 3x3 16:9 / prepis
- * prehravace 2 | 0x2000) prepise radek (1,0) ⇒ plátno 1920×1080 = pas zaznamu RAW 133..1212 pres CELOU obrazovku (T0; T3 test r. 136,5..1211).
- * Obraz = obrazovka ⇒ ukotveni k obrazu = ukotveni k obrazovce (×4/3), galerie 4×3 / Q 5×4 v pasu, radek slotu z pasu (gn_row). Zachyceno pri startu sezeni. */
-extern volatile uint32_t __attribute__((weak)) lvfix_c169h;   /* lvfix C169-H: 1 T0 / 2 T3 = sada (1,0) zapsana a vlastnena, 0 = nativ 3:2 */
-static int pl_w169s = 0;   /* C169-H sezeni (1 / 2), zachyceno v pl_step pri startu sezeni */
+/* === Player on HDMI 1080 ===
+ * Why the image works by itself: HW path = source from memory => Shrek => SSLT => develop; EEKO computes and starts both the LCD
+ * and the HDMI branch every frame (cmd2 always TFT=1 and HDMI=1, ROM FF343F98) => the HDMI canvas shows the same as the LCD,
+ * whether the source is the sensor or a slot. HW path health is measured in develop (fingerprint of the develop buffer), not on
+ * the LCD; the CPU writes LCD buffers only in lvfix bars_clear, which is idle on an external output.
+ * => 1x3: canvas H2 (Same as LCD / Fill width, lvfix_h2 1 = FIRE runs on HDMI too); 3x3: Canon's native canvas 1620x1080 @150,0.
+ * OSD: lvplay draws in LCD coordinates 0..720 x 0..480. On HDMI 1080 the BMP is 960x540 (x -120..839, y -30..509, x2 on HDMI)
+ * and the native 3x3 image = BMP -45..765 x -30..510 = LCD x9/8 (same scale as the ML menu, bmp_zoom_hdmi_fit) => all lvplay
+ * drawing goes through ph_*. Two anchors: to the SCREEN (default: bars, texts at the edges, timeline, help, dialogs, Loading)
+ * = LCD x * 4/3 over the whole BMP -120..840 (HDMI 0..1920), y * 9/8; to the IMAGE of native 3x3 (ph_img 1: gallery tile labels,
+ * decimation bars) = x9/8 over -45..765. Text width in LCD coordinates = x3/4 resp. x8/9 (centering / right alignment work);
+ * a rectangle from x <= 0 / to x + w >= 720 reaches the BMP edge.
+ * 1x1 (a1) runs on HDMI only with 1x1 Full (lvfix_x5h); otherwise crop_rec 1x1 => Centre and pl_p5_ok 0.
+ * AV / HDMI 480p / mirroring (hdmi_code < 5) => LCD only.
+ * Switch pl_hdmi (config lvplay.hdmi, menu "HDMI output"): 0 = the player is LCD only. LCD (hdmi_code < 5): ph_* = identity. */
+static CONFIG_INT("lvplay.hdmi", pl_hdmi, 1);   /* default ON: 1x3, 3x3 and the gallery play on HDMI (verified) */
+#define PH_HD() (hdmi_code >= 5)                                    /* BMP of HDMI 1080 (960x540): decides the coordinates, independent of the switch */
+static int pl_ext(void) { return &lvfix_ext && lvfix_ext; }        /* external output (lvfix) */
+static int pl_hd_ok(void) { return pl_hdmi && PH_HD() && !(pl_ext() && (lvfix_ext & 0x22u)); }   /* player allowed on the external output: HDMI 1080 only, not AV */
+static int ph_img = 0;   /* 1 = drawing anchored to the native 3x3 image (only inside pl_gal_badges / pl_dec_bars) */
+/* On HDMI 1080 in native 3x3 16:9 (crop_mood_c169: Crop mood 3x3 16:9 / player override 2 | 0x2000) lvfix rewrites set (1,0)
+ * => the 1920x1080 canvas = the recorded RAW band 133..1212 over the WHOLE screen (variant T3: rows 136.5..1211).
+ * Image = screen => anchoring to the image = anchoring to the screen (x4/3); gallery 4x3 / Q 5x4 inside the band, slot row from
+ * the band (gn_row). Captured at session start. */
+extern volatile uint32_t __attribute__((weak)) lvfix_c169h;   /* lvfix: 1 (T0) / 2 (T3) = set (1,0) written and owned, 0 = native 3:2 */
+static int pl_w169s = 0;   /* 16:9 HDMI session (1 / 2), captured in pl_step at session start */
 static int pl_w169(void) { return PH_HD() && pl_w169s; }
 static int ph_x(int x) { return PH_HD() ? ((ph_img && !pl_w169()) ? -45 + x * 9 / 8 : -120 + x * 4 / 3) : x; }
 static int ph_y(int y) { return PH_HD() ? -30 + y * 9 / 8 : y; }
-static void ph_rect(int *x, int *y, int *w, int *h, int edge)     /* LCD obdelnik ⇒ BMP; edge: od x <= 0 / do x + w >= 720 az ke kraji BMP */
+static void ph_rect(int *x, int *y, int *w, int *h, int edge)     /* LCD rectangle => BMP; edge: from x <= 0 / to x + w >= 720 reaches the BMP edge */
 {
     if (!PH_HD()) return;
     const int x0 = (edge && *x <= 0) ? BMP_W_MINUS : ph_x(*x), x1 = (edge && *x + *w >= 720) ? BMP_W_PLUS : ph_x(*x + *w);
@@ -305,30 +313,26 @@ static void ph_rect(int *x, int *y, int *w, int *h, int edge)     /* LCD obdelni
 }
 static void ph_fill(uint8_t c, int x, int y, int w, int h) { ph_rect(&x, &y, &w, &h, 1); bmp_fill(c, x, y, w, h); }
 static void ph_draw_rect(int c, int x, int y, int w, int h) { ph_rect(&x, &y, &w, &h, 0); bmp_draw_rect(c, x, y, w, h); }
-static int ph_sw(int f, const char *s) { const int w = bmp_string_width(f, s); return PH_HD() ? ((ph_img && !pl_w169()) ? w * 8 / 9 : w * 3 / 4) : w; }   /* sirka v souradnicich LCD */
+static int ph_sw(int f, const char *s) { const int w = bmp_string_width(f, s); return PH_HD() ? ((ph_img && !pl_w169()) ? w * 8 / 9 : w * 3 / 4) : w; }   /* width in LCD coordinates */
 #define bmp_fill(c, x, y, w, h)       ph_fill((c), (x), (y), (w), (h))
 #define bmp_draw_rect(c, x, y, w, h)  ph_draw_rect((c), (x), (y), (w), (h))
 #define bmp_string_width(f, s)        ph_sw((f), (s))
 #define bmp_printf(f, x, y, ...)      (bmp_printf)((f), ph_x(x), ph_y(y), __VA_ARGS__)
 #define bmp_getpixel(x, y)            (bmp_getpixel)(ph_x(x), ph_y(y))
-/* FX525 (user FX524: „pri zapinani play text pod neni vycentrovany … jeden vic vlevo a druhy vic vpravo“): ld_dots (lvfix_api.h) je inline PRED makry ph_*
- * ⇒ „Loading“ se kreslil v souradnicich BMP bez prepoctu, texty pod nim (a LD_X) s prepoctem ⇒ na HDMI posun proti sobe (PX4 podtitul o 30 px BMP vlevo,
- * xs_draw „Loading“ o sirku/8 vpravo). Ted pres ph_x / ph_y jako ostatni kresleni; LCD: ph_* = identita (beze zmeny). */
-static void ph_ld_spin(int cx, int cy, int c1, int c2, uint32_t now) { ld_spin(ph_x(cx), ph_y(cy), c1, c2, now); }   /* LD2: ikona nacitani (HDMI souradnice) */
+/* ld_spin (lvfix_api.h) is inline BEFORE the ph_* macros, so it must get its coordinates through ph_x / ph_y like all other drawing;
+ * otherwise "Loading" and the texts below it shift against each other on HDMI. LCD: ph_* = identity. */
+static void ph_ld_spin(int cx, int cy, int c1, int c2, uint32_t now) { ld_spin(ph_x(cx), ph_y(cy), c1, c2, now); }   /* loading icon (HDMI coordinates) */
 #define ld_spin(cx, cy, c1, c2, now)  ph_ld_spin((cx), (cy), (c1), (c2), (now))
-/* PH1 sonda platna HDMI (konec EDMAC0 C0F04008; FX498 [M] mrtve platno = 1 zmena / 74 tiku) odstranena UK6 11.11. — otazka zodpovezena. */
-static int pl_hd_ses = -1;   /* HDMI pri startu sezeni (-1 = mimo sezeni); zmena vystupu za sezeni ⇒ konec */
-/* PK1 (11.10.2026, bisekce DIODY po vypnuti): S6T (STABLE_6) 9/9 ciste a B1 (FX95D, lvplay = prazdna nahrazka) 8/8 ciste se stejnym
- * nastavenim (Beep ON, SD OC 160, RAW, 1x3) ⇒ dioda potrebuje lvplay. Mimo prehravani lvplay dela jen: pl_tick z rl_task lvfix 10×/s
- * (sd_watchdog = zapis do ovladace SD pri zamku; pl_step = stavovy automat + pl_rescan CF pri otevreni menu; pl_draw), klavesove CBR,
- * pl_power pri vypinaci (jen promenne). A/B prepinace PK1 (tick: nic / bez sd_watchdog / bez pl_step+pl_draw; klavesy: CBR hned vraci 1)
- * odstraneny pri uklidu 07.11. (pred STABLE_13): vychozi a na karte 0 = normal = PB12 [M BOOTFIX FX541]. */
-static CONFIG_INT("lvplay.mute", pl_mute, 0);   /* AU2: ztlumeno tlacitkem nad RATE (Creative photo), drzi do odtlumeni (i po vypnuti) */
-static int pl_snd = 5;   /* AU1: zvuk 0 = VYP, 1..5 hlasitost (5 = Canon pri prehravani WAV, FF139138) */
-static int pl_menu_sel = 0, pl_rt = 1, pl_loop = 0, pl_osd = 0;   /* PU6: vychozi OSD = auto skryti (user) */
-/* HFR2 (user 29.10.: „E v realtime, ale mit moznost si zapnout slow motion; pri toceni slow motion se vypina zvuk ⇒ na tlacitko vyp/zap zvuku“):
- * HFR klip (> 30,5 sn/s) — 0 realny cas se zvukem (vychozi pri kazdem startu prehravace), 1 slow motion 23,976 bez zvuku. Tlacitko zvuku (Creative photo)
- * u HFR klipu prepina tohle misto mute; jen pri Speed = real time (all frames hraje tempem dekoderu). */
+static int pl_hd_ses = -1;   /* HDMI state at session start (-1 = outside a session); output change during a session => exit */
+/* Outside playback lvplay only runs: pl_tick from the lvfix rl_task 10x/s (sd_watchdog = write to the SD driver when locked;
+ * pl_step = state machine + pl_rescan of CF when the menu opens; pl_draw), the key CBRs, and pl_power at the power switch
+ * (variables only). */
+static CONFIG_INT("lvplay.mute", pl_mute, 0);   /* muted by the button above RATE (Creative photo), stays until unmuted (also across power off) */
+static int pl_snd = 5;   /* sound 0 = OFF, 1..5 volume (5 = Canon's level for WAV playback, FF139138) */
+static int pl_menu_sel = 0, pl_rt = 1, pl_loop = 0, pl_osd = 0;   /* default OSD = auto hide */
+/* HFR clip (> 30.5 fps): 0 = real time with sound (default at every player start), 1 = slow motion 23.976 fps without sound.
+ * For HFR clips the sound button (Creative photo) toggles this instead of mute; only with Speed = real time (all frames plays at
+ * the decoder pace). */
 static int pl_slow = 0;
 static volatile int pl_req = 0, pl_pause = 0, pl_clip_req = -1, pl_cur_clip = -1, pl_loading = 0, pl_streaming = 0, pl_need1 = 0;
 static volatile int32_t pl_seek_k = -1;
@@ -339,22 +343,23 @@ static char pl_stat[48] = "SET = play";
 static char pl_ph[48] = "";
 static char pl_msg[64] = ""; static volatile uint32_t pl_msg_t = 0;
 #define PL_MSG(...) do { snprintf(pl_msg, sizeof(pl_msg), __VA_ARGS__); pl_msg_t = (uint32_t)get_ms_clock() | 1u; SP(4, pl_msg); } while (0)
-#define PE1_TEXT "No clips on the card"   /* PE1 (u pl_step): prazdna karta */
+#define PE1_TEXT "No clips on the card"   /* empty card (see pl_step) */
 typedef struct { uint32_t v0off, v0sz, fpsn, fpsd, nfr, iso, shut_us, focal, apert, wbmode, kelvin, bpp, black, white, vcls, diso, rh, rw, rp, ay1; int32_t disov; uint16_t y, mo, d, h, mi, cx, cy; char lens[33]; } pl_info_t;
 static pl_info_t pl_inf;
-static uint32_t pl_x5g[5];   /* PLAY1: x5_geo pri startu sezeni 1x1: roztec, RAW vyska, RAW sirka, radku nad r. 0, radku od r. 0 (definice funkci u lg_x5) */
+static uint32_t pl_x5g[5];   /* x5_geo at the start of a 1x1 session: pitch, RAW height, RAW width, rows above row 0, rows from row 0 (functions near lg_x5) */
 static uint32_t pl_x5_doff(void); static uint32_t pl_x5_show(void);
-extern volatile int __attribute__((weak)) mlvl_rx, mlvl_ry, mlvl_sx, mlvl_sy;   /* PLAY1: mlv_lite FX193 ramovani zaznamu v bezicim rezimu (res, cropPos) */
-static int pl_x5_why = 0;   /* PLAY1: duvod nepasovani 1x1 klipu: 1 1x3, 2 jina sirka RAW / format, 3 vetsi nez ramecek rezimu, 4 mimo slot */
-static uint8_t *pl_hbuf = 0;   /* nekesovany, 8 kB: hlavicky + sken */
-/* ── cteni s diagnostikou: 4 rezimy (cele / 1 MB / 256 kB / 64 kB kusy), po chybe znovu otevrit ── */
+extern volatile int __attribute__((weak)) mlvl_rx, mlvl_ry, mlvl_sx, mlvl_sy;   /* mlv_lite: framing of the recording in the running mode (res, cropPos) */
+static int pl_x5_why = 0;   /* why a 1x1 clip does not fit: 1 = 1x3, 2 = other RAW width / format, 3 = larger than the mode frame, 4 = outside the slot */
+static uint8_t *pl_hbuf = 0;   /* uncached, 8 kB: headers + scan */
+/* -- reads with diagnostics: 4 modes (whole / 1 MB / 256 kB / 64 kB chunks), reopen after an error -- */
 static FILE *pl_f[2];
 static const uint32_t pl_chunk[4] = { 0u, 1u << 20, 256u << 10, 64u << 10 };
 static volatile uint32_t rd_mode[2], rd_okm[2][4], rd_badm[2][4], rd_dead[2], rd_reopen[2]; static volatile int rd_lastr[2][4];
 static uint32_t pl_scan_err[2];
-/* SD (B:) zamceny chybovy priznak: sdReadBlk 0xFF6BC848 (Ghidra 03.10.) — drv = 0x39960 (literal ROM 0x6BC360), dev = MEM(drv+4);
- * po 1 chybe prenosu (160 MHz OC) dev+0x50 = 1 a dev+0x4C = 1 ⇒ kazde dalsi cteni vrati 0 bloku az do restartu (SER2/3/30).
- * Oprava: 0x50 = 0, 0x4C = 1 ⇒ Canon pri dalsim cteni sam SD_ReConfiguration (FUN_006bb368) pod svym mutexem (jako sd_uhs sd_reset). */
+/* SD (B:) sticky error flag: sdReadBlk 0xFF6BC848 - drv = 0x39960 (ROM literal 0x6BC360), dev = MEM(drv+4);
+ * after one transfer error (160 MHz overclock) dev+0x50 = 1 and dev+0x4C = 1 => every further read returns 0 blocks until restart.
+ * Fix: 0x50 = 0, 0x4C = 1 => on the next read Canon runs SD_ReConfiguration (FUN_006bb368) itself under its mutex
+ * (like sd_uhs sd_reset). */
 static volatile uint32_t sd_clr = 0, sd_f38 = 0, sd_f4c = 0, sd_f50 = 0;
 static uint32_t sd_dev(void) { uint32_t d = MEM(0x39960u + 4u); return (d >= 0x1000u && d < 0x40000000u && !(d & 3u)) ? d : 0; }
 static void sd_regs_sp(const char *tag) { SP(5, tag, (unsigned)sd_dev(), sd_dev() ? (unsigned)MEM(sd_dev() + 0x38u) : 0, sd_dev() ? (unsigned)MEM(sd_dev() + 0x4Cu) : 0, sd_dev() ? (unsigned)MEM(sd_dev() + 0x50u) : 0);
@@ -371,7 +376,7 @@ static int pl_open(int fi)
     if (pr_path[fi][0]) pl_f[fi] = FIO_OpenFile(pr_path[fi], O_RDONLY | O_SYNC);
     return pl_f[fi] != 0;
 }
-static int pl_rd1(int fi, uint32_t off, uint8_t *dst, uint32_t sz)   /* 1 = OK, jinak navrat FIO (<= 0 nebo kratke cteni) */
+static int pl_rd1(int fi, uint32_t off, uint8_t *dst, uint32_t sz)   /* 1 = OK, otherwise the FIO result (<= 0 or short read) */
 {
     FILE *f = pl_f[fi]; if (!f) return -1000;
     if (FIO_SeekSkipFile(f, (int64_t)off, SEEK_SET) != (int64_t)off) return -1001;
@@ -390,17 +395,17 @@ static int pl_read(int fi, uint32_t off, uint8_t *dst, uint32_t sz)
         uint32_t m = rd_mode[fi]; int r = pl_rd1(fi, off, dst, sz);
         if (r == 1) { rd_okm[fi][m]++; return 1; }
         rd_badm[fi][m]++; rd_lastr[fi][m] = r;
-        if (fi == 1) {   /* SD: odemknout chybovy priznak */
+        if (fi == 1) {   /* SD: unlock the sticky error flag */
             pl_sd_fix();
-            /* PL2: automaticke snizeni taktu VYP (zpomalilo by REC na SD az do restartu); chyby se obnovuji (P00: 43/43 obnoveno) */
+            /* No automatic SD clock reduction here: it would slow SD recording until restart; read errors recover (43/43 in a test) */
         }
         msleep(20); pl_open(fi); rd_reopen[fi]++;
-        if (m < 3u && rd_badm[fi][m] >= 2u && !rd_okm[fi][m]) rd_mode[fi] = m + 1u;   /* rezim nikdy neuspel ⇒ mensi kusy */
+        if (m < 3u && rd_badm[fi][m] >= 2u && !rd_okm[fi][m]) rd_mode[fi] = m + 1u;   /* mode never succeeded => smaller chunks */
         else if (m == 3u && rd_badm[fi][3] >= 6u && !rd_okm[fi][3] && fi == 0) { rd_dead[fi] = 1; return 0; }
     }
     return 0;
 }
-/* ── sken VIDF po 512 B (SER30 po 64 kB: A 233 sn. za 856 ms), pri chybe znovu otevrit ── */
+/* -- VIDF scan in 512 B steps, reopen on error -- */
 static int pl_scan_f(const char *path, uint32_t fsize, int fid)
 {
     uint32_t n0 = pv_n, fo = 0; int retry = 0; uint8_t *buf = pl_hbuf;
@@ -417,9 +422,9 @@ static int pl_scan_f(const char *path, uint32_t fsize, int fid)
         uint32_t bs = *(uint32_t *)(buf + 4);
         if (bs < 16u || bs > 0x4000000u) { pl_scan_err[fid] = 4; break; }
         if (!memcmp(buf, "VIDF", 4)) { uint32_t fs = *(uint32_t *)(buf + 28); pv_off[pv_n] = fo + 32u + fs; pv_sz[pv_n] = bs - 32u - fs; pv_fr[pv_n] = *(uint32_t *)(buf + 16); pv_fi[pv_n] = (uint8_t)fid;
-            if (pv_fr[pv_n] < au_sc_frmin) { au_sc_frmin = pv_fr[pv_n]; au_sc_tsv[0] = *(uint32_t *)(buf + 8); au_sc_tsv[1] = *(uint32_t *)(buf + 12); }   /* AU1 */
+            if (pv_fr[pv_n] < au_sc_frmin) { au_sc_frmin = pv_fr[pv_n]; au_sc_tsv[0] = *(uint32_t *)(buf + 8); au_sc_tsv[1] = *(uint32_t *)(buf + 12); }   /* audio sync: VIDF with the lowest frame number */
             pv_n++; }
-        else if (!memcmp(buf, "AUDF", 4) && au_off) {   /* AU1: audio snimek — data za frameSpace (mlv_snd 0x100 od zacatku bloku) */
+        else if (!memcmp(buf, "AUDF", 4) && au_off) {   /* audio frame: data after frameSpace (mlv_snd: 0x100 from the block start) */
             uint32_t fs = *(uint32_t *)(buf + 20), fn = *(uint32_t *)(buf + 16), dsz = bs - 24u - fs;
             if (!au_bsz) au_bsz = dsz;
             if (fn < au_sc_fnmin) { au_sc_fnmin = fn; au_sc_tsa[0] = *(uint32_t *)(buf + 8); au_sc_tsa[1] = *(uint32_t *)(buf + 12); }
@@ -430,8 +435,8 @@ static int pl_scan_f(const char *path, uint32_t fsize, int fid)
     if (f) FIO_CloseFile(f);
     return (int)(pv_n - n0);
 }
-/* ── hlavicky MLV: MLVI RAWI EXPO LENS RTCI WBAL (do prvniho VIDF) ── */
-static uint32_t pl_push_of(uint32_t black, uint32_t white);   /* BPP1 (nize) */
+/* -- MLV headers: MLVI RAWI EXPO LENS RTCI WBAL (up to the first VIDF) -- */
+static uint32_t pl_push_of(uint32_t black, uint32_t white);   /* defined below */
 static int pl_head(ser_mlv_t *m)
 {
     memset(&pl_inf, 0, sizeof(pl_inf)); pl_inf.fpsn = 24000; pl_inf.fpsd = 1001; au_fmt = au_ch = au_rate = au_bits = 0;
@@ -441,21 +446,21 @@ static int pl_head(ser_mlv_t *m)
     uint32_t fo = 0;
     while (fo + 32u <= (uint32_t)got) {
         uint8_t *h = pl_hbuf + fo; uint32_t bs = *(uint32_t *)(h + 4);
-        if (bs >= 64u && bs <= 0x4000000u && !memcmp(h, "VIDF", 4)) { uint32_t fs = *(uint32_t *)(h + 28); pl_inf.v0off = fo + 32u + fs; pl_inf.v0sz = bs - 32u - fs; pl_inf.cx = *(uint16_t *)(h + 20); pl_inf.cy = *(uint16_t *)(h + 22); break; }   /* PL87: cropPosX/Y (mlv_lite: data od (cx/8*14 B, cy r.) RAW bufferu) */   /* PL15: 1. snimek (nahled bez skenu) */
+        if (bs >= 64u && bs <= 0x4000000u && !memcmp(h, "VIDF", 4)) { uint32_t fs = *(uint32_t *)(h + 28); pl_inf.v0off = fo + 32u + fs; pl_inf.v0sz = bs - 32u - fs; pl_inf.cx = *(uint16_t *)(h + 20); pl_inf.cy = *(uint16_t *)(h + 22); break; }   /* cropPosX/Y (mlv_lite: data starts at (cx/8*14 B, row cy) of the RAW buffer) */   /* first frame (thumbnail without a scan) */
         if (bs < 16u || bs > 0x4000000u) break;
         int whole = fo + bs <= (uint32_t)got;
         if (!memcmp(h, "MLVI", 4) && whole) { pl_inf.vcls = *(uint16_t *)(h + 32); pl_inf.nfr = *(uint32_t *)(h + 36);
             if (*(uint32_t *)(h + 44) && *(uint32_t *)(h + 48)) { pl_inf.fpsn = *(uint32_t *)(h + 44); pl_inf.fpsd = *(uint32_t *)(h + 48); } }
-        if (!memcmp(h, "RAWI", 4) && whole) { m->xr = *(uint16_t *)(h + 16); m->yr = *(uint16_t *)(h + 18); pl_inf.bpp = *(uint32_t *)(h + 44); pl_inf.rh = *(uint32_t *)(h + 28); pl_inf.rw = *(uint32_t *)(h + 32); m->inf_rw = (uint16_t)pl_inf.rw; pl_inf.rp = *(uint32_t *)(h + 36);   /* PLAY1: RAW buffer zaznamu; 2K32: i do seznamu (galerie, .THM) */ pl_inf.black = *(uint32_t *)(h + 48); pl_inf.white = *(uint32_t *)(h + 52); pl_inf.ay1 = *(uint32_t *)(h + 72); }   /* FX302: RAWI raw_info.active_area.y1 (horni OB pruh zaznamu) */
+        if (!memcmp(h, "RAWI", 4) && whole) { m->xr = *(uint16_t *)(h + 16); m->yr = *(uint16_t *)(h + 18); pl_inf.bpp = *(uint32_t *)(h + 44); pl_inf.rh = *(uint32_t *)(h + 28); pl_inf.rw = *(uint32_t *)(h + 32); m->inf_rw = (uint16_t)pl_inf.rw; pl_inf.rp = *(uint32_t *)(h + 36);   /* RAW buffer of the recording; also stored in the list (gallery, .THM) */ pl_inf.black = *(uint32_t *)(h + 48); pl_inf.white = *(uint32_t *)(h + 52); pl_inf.ay1 = *(uint32_t *)(h + 72); }   /* RAWI raw_info.active_area.y1 (top OB band of the recording) */
         if (!memcmp(h, "EXPO", 4) && whole) { pl_inf.iso = *(uint32_t *)(h + 20); pl_inf.shut_us = *(uint32_t *)(h + 32); }
         if (!memcmp(h, "LENS", 4) && whole) { pl_inf.focal = *(uint16_t *)(h + 16); pl_inf.apert = *(uint16_t *)(h + 20); memcpy(pl_inf.lens, h + 32, 32); pl_inf.lens[32] = 0; }
         if (!memcmp(h, "RTCI", 4) && whole) { pl_inf.mi = *(uint16_t *)(h + 18); pl_inf.h = *(uint16_t *)(h + 20); pl_inf.d = *(uint16_t *)(h + 22); pl_inf.mo = *(uint16_t *)(h + 24) + 1u; pl_inf.y = *(uint16_t *)(h + 26) + 1900u; }
         if (!memcmp(h, "WBAL", 4) && whole) { pl_inf.wbmode = *(uint32_t *)(h + 16); pl_inf.kelvin = *(uint32_t *)(h + 20); }
-        if (!memcmp(h, "WAVI", 4) && whole) au_wavi(h);   /* AU1 */
-        if (!memcmp(h, "DISO", 4) && whole) { pl_inf.diso = *(uint32_t *)(h + 16); pl_inf.disov = *(int32_t *)(h + 20); }   /* DIS1: dual ISO klip (dual_iso v PREPARING) */
+        if (!memcmp(h, "WAVI", 4) && whole) au_wavi(h);   /* audio format (WAVI) */
+        if (!memcmp(h, "DISO", 4) && whole) { pl_inf.diso = *(uint32_t *)(h + 16); pl_inf.disov = *(int32_t *)(h + 20); }   /* dual ISO clip (dual_iso in PREPARING) */
         fo += bs;
     }
-    if (!pl_inf.v0sz) {   /* PL88: 1. VIDF za prvnimi 8 kB (M04-1950: crop „@0,0“ ⇒ does not fit) ⇒ projit retez bloku v souboru */
+    if (!pl_inf.v0sz) {   /* first VIDF beyond the first 8 kB (e.g. crop "@0,0" => does not fit) => walk the block chain in the file */
         FILE *f2 = FIO_OpenFile(m->path, O_RDONLY | O_SYNC); int n = 0;
         for (; f2 && n < 512; n++) {
             if (FIO_SeekSkipFile(f2, (int64_t)fo, SEEK_SET) != (int64_t)fo || FIO_ReadFile(f2, pl_hbuf, 32) != 32) break;
@@ -468,44 +473,45 @@ static int pl_head(ser_mlv_t *m)
         SP(8, m->path, pl_inf.v0sz ? "nalezen" : "NENALEZEN", n, (unsigned)fo, pl_inf.cx, pl_inf.cy);
     }
     m->vcls = pl_inf.vcls;
-    m->inf_nfr = pl_inf.nfr; m->inf_fps1k = pl_inf.fpsd ? (uint32_t)((uint64_t)pl_inf.fpsn * 1000u / pl_inf.fpsd) : 0u; m->inf_bpp = (uint8_t)(pl_inf.bpp == 14u ? 14u - pl_push_of(pl_inf.black, pl_inf.white) : pl_inf.bpp);   /* FX288: info pro galerii; BD1: SKUTECNE bity
-                                     * (crop_rec Bit depth / lossless 12–8 b = RAWI 14 + nizsi white: 8 b 2250 ⇒ 14 − 6) */
+    m->inf_nfr = pl_inf.nfr; m->inf_fps1k = pl_inf.fpsd ? (uint32_t)((uint64_t)pl_inf.fpsn * 1000u / pl_inf.fpsd) : 0u; m->inf_bpp = (uint8_t)(pl_inf.bpp == 14u ? 14u - pl_push_of(pl_inf.black, pl_inf.white) : pl_inf.bpp);   /* gallery info; real bit depth (crop_rec Bit depth / lossless 12-8 bit = RAWI 14 + lower white: 8 bit 2250 => 14 - 6) */
     m->inf_y = pl_inf.y; m->inf_mo = (uint8_t)pl_inf.mo; m->inf_d = (uint8_t)pl_inf.d; m->inf_h = (uint8_t)pl_inf.h; m->inf_mi = (uint8_t)pl_inf.mi; m->inf_ok = 1;
     return 1;
 }
-/* PL13: ML printf nezna zarovnani %-Ns / %-Nd (vypise doslova „-14s“) ⇒ vlastni doplneni mezerami */
+/* ML printf has no %-Ns / %-Nd alignment (prints "-14s" literally) => pad with spaces here */
 static const char *pl_pad(const char *src, int w) { static char rb[6][72]; static int ri = 0; char *o = rb[ri++ % 6]; int n = 0; while (src[n] && n < 70) { o[n] = src[n]; n++; } while (n < w && n < 70) o[n++] = ' '; o[n] = 0; return o; }
 static const char *pl_base(const char *p) { const char *b = p; for (const char *q = p; *q; q++) if (*q == '/') b = q + 1; return b; }
-/* FX4 (06.10., TODO #17): 1x3 klip = vyssi nez siroky (1x3 2.46 1920×2340, 16:9 1360×2296; 3x3 1920×1080/1280). Driv jen 1920×2340
- * ⇒ 16:9 klip sel do nativu (3x3) a krajni sloupce se roztahly. */
+/* 1x3 clip = taller than wide (1x3 2.46 1920x2340, 16:9 1360x2296; 3x3 1920x1080/1280). Checking only for 1920x2340 sent
+ * 16:9 clips to native 3x3 with stretched edge columns. */
 static int pl_tall(ser_mlv_t *m) { return m->yr > m->xr; }
-/* OG3 (02.11.2026, memory research_2026_11_02_og3/SYNTEZA.md): klip Crop mood 5.8K (5784x3856) / 5.7K 1.53 (1920x3760) — prehravac zatim neumi (dekod do platna
- * RAW geometrie = OG5) ⇒ jasna hlaska misto zavadejicich „play it in 1x3 / 1x1“; vsechny dnesni rezimy maji sirku ≤ 4096 a vysku ≤ 2340 ⇒ beze zmeny.
- * AF1 (FX669): 5.7K 1.53 uz hraje (pl_af nize) ⇒ hlaska jen 5.8K (a vysoky klip, ktery AF nesplni). */
+/* Clips larger than any slot mode (wider than 4096 or taller than 2400): 5.7K 1.53 plays via pl_af and 5.8K via pl_og (below);
+ * any other such clip gets a clear message instead of a misleading "play it in 1x3 / 1x1". */
 static int pl_fullres(ser_mlv_t *m) { return m->xr > 4096u || m->yr > 2400u; }
-static int32_t pl_13base = 0;   /* FX4: (cy+1)·D_PITCH + cx/8·14 − 266 (posun vuci kalibrovanemu pr_xoff klipu 1920 @152,60) */
-static uint32_t pl_dec_n = 780u;   /* FX4: radku 1x3 klipu po decimaci 3:1 (vyska/3) */
-static int pl_nat_fit(ser_mlv_t *m)   /* PL87: klip se vejde do nativni LV cesty (radky 0..H-1 vstupu IN-A, 2080 px) */
+static int32_t pl_13base = 0;   /* (cy+1)*D_PITCH + cx/8*14 - 266 (offset against the calibrated pr_xoff of a 1920 @152,60 clip) */
+static uint32_t pl_dec_n = 780u;   /* rows of a 1x3 clip after 3:1 decimation (height / 3) */
+static int pl_nat_fit(ser_mlv_t *m)   /* clip fits the native LV path (rows 0..H-1 of the IN-A input, 2080 px) */
 {
     uint32_t H = lf->nat_H() ? lf->nat_H() : 1290u;
-    return pl_inf.v0sz && m->xr >= 640u && !(m->xr & 7u) && !(pl_inf.cx & 7u) && pl_inf.cx + m->xr <= 2080u && pl_inf.cy + 1u + 64u < H && pl_inf.cy + 1u + m->yr <= D_ROWS + 64u && !pl_tall(m);   /* spodek pod H ořízne IN-A — jako zivy nahled (1x3 taky: 2280 z 2400) */
+    return pl_inf.v0sz && m->xr >= 640u && !(m->xr & 7u) && !(pl_inf.cx & 7u) && pl_inf.cx + m->xr <= 2080u && pl_inf.cy + 1u + 64u < H && pl_inf.cy + 1u + m->yr <= D_ROWS + 64u && !pl_tall(m);   /* the part below H is cut by IN-A, like in the live preview (1x3 too: 2280 of 2400) */
 }
-static int pl_13_fit(ser_mlv_t *m)   /* FX4: obecny 1x3 vyrez (2.46, 16:9, 2.39 …) — vejde se do slotu 1x3 */
+static int pl_13_fit(ser_mlv_t *m)   /* any 1x3 crop (2.46, 16:9, 2.39 ...) that fits the 1x3 slot */
 { return pl_tall(m) && pl_inf.v0sz && m->xr >= 640u && !(m->xr & 7u) && !(pl_inf.cx & 7u) && pl_inf.cx + m->xr <= 2080u && pl_inf.cy + 1u + m->yr <= D_ROWS + 64u; }
-/* AF1 (FX669, memory research_2026_11_17_og_rec_play/B_PLAY_SYNTEZA.md §0, §3, §5 krok 1, §7): klip Crop mood „5.7K 1.53“ (1x3 anamorf. fullres 1920x3760,
- * RAW 2080x3820 roztec 3640 [M LVR 04.11.]) je vyssi nez slot 1x3 (D_ROWS + 64 r.) ⇒ hraje v NATIVU 1080p 3x3 cestou DC2: RD lvfix cte kazdy 3. radek slotu
- * (api hw_rd 3, row0) ⇒ 1920 x 1253 ctvercovych px, develop/Shrek nativni 2080 px (DEAD_END 30/32 se netyka, lvfix beze zmeny). Snimek 6,59–6,62 MB [M]
- * > PL_SBSZ_13 ⇒ sezeni AF ma zdroje PL_SBSZ_X5 a slot podle klipu (pl_session), 2 sloty. Galerie: AF dal sede pole (gal_fit) — beze zmeny. */
-#define PL_AF_HMAX 3840u   /* AF: vyska klipu — obraz yr/3 musi byt v radcich IN-A nativu (H ~1288) a WR dekoderu yb = H − 1 <= 4095 [K ROM] */
-static int pl_af(ser_mlv_t *m) { return pl_tall(m) && !pl_13_fit(m) && pl_inf.v0sz && m->xr >= 640u && !(m->xr & 7u) && !(pl_inf.cx & 7u) && pl_inf.cx + m->xr <= 2080u && m->yr <= PL_AF_HMAX; }   /* po pl_head(m) */
-static uint32_t pl_rb_rows = 0;   /* AF1: radku slotu kruhu alokovanych v sezeni (roztec D_PITCH; 1x1 x5 = 0) */
-static int pl_af_ses = 0, pl_af_rlc = -1;   /* AF1: sezeni ma sloty AF (2 sloty, zdroj PL_SBSZ_X5); klip, kvuli kteremu uz byl restart sezeni (pojistka proti smycce) */
-static uint32_t pl_sbsz, pl_pitch, pl_nring, pl_ring_sz;   /* AF1 / PL58D: predbezna deklarace — definice s hodnotou u PL_SBSZ / PH4 (nize) */
-static int gn_row(int by);   /* GL4 (nize u galerie): radek BMP ⇒ radek IN-A / slotu v nativu */
-/* AF1: umisteni AF klipu v nativu. Obraz (yr/3 radku) na stred radku IN-A viditelnych na LCD (gn_row 0..480 [M FX289 37..1310]; obraz se neorezava),
- * top LICHY (faze Bayer jako DC2: Shrek r. k nese fazi raw r. k−1). Klip od radku slotu R0 = cy + 1 (jako nativ), posunuty o sudy pocet radku, kdyz by ctecka
- * zacinala pred slotem (R0 − 3·top < 0; obsah cteneho radku R0 − 3·top + 3k = radek klipu 3(k − top) na posunu R0 nezavisi). Vrati potrebnych radku slotu
- * (zapis dekoderu R0 + yr, cteni RD od R0 − 3·top: (H + 62) radku krok 3 [K lvfix RD hak DC2: hi = s2 + (yb·3 + 1)·xb, yb = H + 61]). */
+/* A Crop mood "5.7K 1.53" clip (1x3 anamorphic full-res 1920x3760, RAW 2080x3820 pitch 3640) is taller than the 1x3 slot
+ * (D_ROWS + 64 rows) => it plays in NATIVE 1080p 3x3 decimated: lvfix RD reads every 3rd slot row (api hw_rd 3, row0)
+ * => 1920 x 1253 square pixels, develop/Shrek at native 2080 px (lvfix unchanged). A frame is 6.59-6.62 MB > PL_SBSZ_13
+ * => an AF session uses PL_SBSZ_X5 resources and a slot sized for the clip (pl_session), 2 slots. Gallery: AF clips stay a
+ * grey tile (gal_fit). */
+#define PL_AF_HMAX 3840u   /* clip height: the image (yr/3) must fit the IN-A rows of native (H ~1288) and the decoder WR yb = H - 1 <= 4095 (ROM) */
+static int pl_af(ser_mlv_t *m) { return pl_tall(m) && !pl_13_fit(m) && pl_inf.v0sz && m->xr >= 640u && !(m->xr & 7u) && !(pl_inf.cx & 7u) && pl_inf.cx + m->xr <= 2080u && m->yr <= PL_AF_HMAX; }   /* after pl_head(m) */
+static uint32_t pl_rb_rows = 0;   /* slot rows of the ring allocated in this session (pitch D_PITCH; 1x1 x5 = 0) */
+static int pl_af_ses = 0, pl_af_rlc = -1;   /* session has AF slots (2 slots, PL_SBSZ_X5 resources); clip that already caused a session restart (guard against a loop) */
+static uint32_t pl_sbsz, pl_pitch, pl_nring, pl_ring_sz;   /* forward declaration; defined with values near PL_SBSZ (below) */
+static int gn_row(int by);   /* defined near the gallery: BMP row => IN-A / slot row in native */
+/* Placement of an AF clip in native. The image (yr/3 rows) is centred on the IN-A rows visible on the LCD (gn_row 0..480,
+ * measured 37..1310; the image is not cropped); top is ODD (Bayer phase as in decimated playback: Shrek row k carries the phase
+ * of raw row k-1). The clip starts at slot row R0 = cy + 1 (as native), shifted by an even number of rows when the reader would
+ * start before the slot (R0 - 3*top < 0; the content of read row R0 - 3*top + 3k = clip row 3(k - top) does not depend on R0).
+ * Returns the slot rows needed (decoder write R0 + yr, RD read from R0 - 3*top: (H + 62) rows step 3; lvfix RD hook:
+ * hi = s2 + (yb*3 + 1)*xb, yb = H + 61). */
 static int pl_af_geo(ser_mlv_t *m, uint32_t H, int *top, int *r0)
 {
     const int n = (int)(m->yr / 3u), v0 = gn_row(0), v1 = gn_row(480);
@@ -518,22 +524,28 @@ static int pl_af_geo(ser_mlv_t *m, uint32_t H, int *top, int *r0)
     const int wr = R + (int)m->yr, rd = R - 3 * t + 3 * ((int)H + 61) + 1;
     return wr > rd ? wr : rd;
 }
-/* PL58D (FX680; FX678 PL58C + user „sev bych nerad“ ⇒ SEV NIKDY; R5800 [M]: HW dekoder 5.8K 5784x3856 umi — pauza 224 ms, zive LV 231 ms, WR presne, obsah A = B):
- * klip Crop mood „5.8K 3:2“ (1x1 open gate 5784x3856 @144,66, LJ92 14 b) hraje v NATIVU 1080p 3x3 cestou KOMPAKT:
- *  - dekoder pise do 1 velkeho slotu (klip na sve pozici ve „virtualnim RAW“ s rozteci klipu xb = 10 122 B, 1 blok SRM, srm_malloc PRVNI) — slot se NIKDY nezobrazuje;
- *  - po dokonceni dekodu CPU vybere presne to, co by cetl zivy nahled 5.8K Full (radek j IN-A = RAW PL_OG_R0 + 3j, dlazdice 14 B (8 px) kazdych 42 B (24 px)
- *    od PL_OG_C0, 260 dlazdic = 3640 B), do kompaktniho bufferu 3640 B x (H + 62) r. = obycejny nativni slot (RD lvfix beze zmeny, zadny vzor v lvfix);
- *  - 2 kompaktni buffery: kopie jde do toho, ktery RD prave NEcte; zdroj RD (ser_show) se prepne az po cele kopii + clean D-cache ⇒ sev / pul snimku 0.
- *  Dalsi kopie do drive zobrazeneho bufferu zacne az po dalsim dekodu (>= 224 ms) ⇒ RD (1 VD) ho davno docetl. Dekod a kopie jdou po sobe (dekoder nikdy
- *  neprepise slot, ze ktereho se kopiruje). Zdroje 2 x PL_SBSZ_OG ze shoot (tmp_malloc). Nikdy shoot_malloc_suite (DEAD_END 15), nic mimo alokaci (DEAD_END 14).
- *  2 velke sloty (vzor RD nad slotem jako FX678) ne: 2. blok SRM v nativu za prehravace nezmeren a FX678 [user] ukazal sev = dostal jen 1 slot. */
-static int pl_og_ses = 0;   /* PL58D: sezeni ma slot / zdroje / rozteč 5.8K a kompaktni buffery */
-static int pl_og(ser_mlv_t *m) { return lf && !pl_tall(m) && pl_inf.v0sz && pl_inf.bpp == 14u && m->xr > 4096u && m->xr <= 6144u && !(m->xr & 7u) && !(pl_inf.cx & 7u) && m->yr >= 1000u && m->yr <= 4096u; }   /* po pl_head(m) */
-#define PL_OG_R0 (-23)    /* = lvfix og2_r0 (CFA2 [M FX653 ABAB], HLAVNI_POZNATEK_OG2_ruzova_faze_Bayer): radek RAW pro radek 0 IN-A — menit jen spolu s lvfix */
-#define PL_OG_C0 (-518)   /* = lvfix og2_c0: bajtovy posun zacatku radku (−296 px) — menit jen spolu s lvfix */
-#define PL_OG_RDL (259u * 42u + 14u)   /* 10 892 B: rozsah cteni 1 radku vzoru (260 dlazdic po 14 B se skokem 42 B) */
-/* PL58D: geometrie slotu 5.8K. Klip od radku slotu h0 (nejmensi, aby vzor nezacinal pred slotem); s0 = posun radku 0 IN-A / dlazdice 0 ve slotu.
- * Vrati bajtu slotu (cteni vzoru (H + 62) r. krok 3 + zapis dekoderu h0 + yr radku). */
+/* A Crop mood "5.8K 3:2" clip (1x1 open gate 5784x3856 @144,66, LJ92 14 bit) plays in NATIVE 1080p 3x3 via a COMPACT copy.
+ * The HW decoder handles 5.8K (decode ~224 ms with LV paused, ~231 ms in live LV, WR exact). A torn frame must never be shown.
+ *  - the decoder writes into 1 large slot (clip at its position in a "virtual RAW" with the clip pitch xb = 10 122 B, 1 SRM block,
+ *    srm_malloc FIRST); this slot is NEVER displayed;
+ *  - after the decode the CPU picks exactly what the live 5.8K Full preview would read (IN-A row j = RAW PL_OG_R0 + 3j, a 14 B tile
+ *    (8 px) every 42 B (24 px) from PL_OG_C0, 260 tiles = 3640 B) into a compact buffer 3640 B x (H + 62) rows = an ordinary
+ *    native slot (lvfix RD unchanged, no pattern in lvfix);
+ *  - 2 compact buffers: the copy goes to the one RD is NOT reading; the RD source (ser_show) switches only after the whole copy
+ *    + D-cache clean => no tearing, no half frames.
+ *  The next copy into the previously shown buffer starts only after the next decode (>= 224 ms), long after RD (1 VD) finished it.
+ *  Decode and copy run one after the other (the decoder never overwrites the slot being copied). Resources 2 x PL_SBSZ_OG from
+ *  shoot memory (tmp_malloc). Never shoot_malloc_suite, nothing outside the allocation.
+ *  Not 2 large slots (RD pattern over the slot): a second SRM block in native during playback is unmeasured, and tearing was seen
+ *  when only 1 slot was obtained. */
+static int pl_og_ses = 0;   /* session has the 5.8K slot / resources / pitch and the compact buffers */
+static int pl_og(ser_mlv_t *m) { return lf && !pl_tall(m) && pl_inf.v0sz && pl_inf.bpp == 14u && m->xr > 4096u && m->xr <= 6144u && !(m->xr & 7u) && !(pl_inf.cx & 7u) && m->yr >= 1000u && m->yr <= 4096u; }   /* after pl_head(m) */
+#define PL_OG_R0 (-23)    /* = lvfix og2_r0 (measured Bayer phase): RAW row for IN-A row 0 - change only together with lvfix */
+#define PL_OG_C0 (-518)   /* = lvfix og2_c0: byte offset of the row start (-296 px) - change only together with lvfix */
+#define PL_OG_RDL (259u * 42u + 14u)   /* 10 892 B: read span of one pattern row (260 tiles of 14 B with a 42 B step) */
+/* 5.8K slot geometry. The clip starts at slot row h0 (the smallest such that the pattern does not start before the slot);
+ * s0 = offset of IN-A row 0 / tile 0 within the slot. Returns slot bytes (pattern read (H + 62) rows step 3
+ * + decoder write h0 + yr rows). */
 static uint32_t pl_og_geo(ser_mlv_t *m, uint32_t H, uint32_t *P, uint32_t *h0, uint32_t *s0)
 {
     const int32_t p = (int32_t)(m->xr / 8u * 14u), cxb = (int32_t)(pl_inf.cx / 8u * 14u), cy = (int32_t)pl_inf.cy;
@@ -543,10 +555,10 @@ static uint32_t pl_og_geo(ser_mlv_t *m, uint32_t H, uint32_t *P, uint32_t *h0, u
     *P = (uint32_t)p; *h0 = (uint32_t)k;
     return rd > wr ? rd : wr;
 }
-static uint8_t *pl_ogc[2]; static uint32_t pl_ogc_i = 0, pl_ogc_rows = 0, pl_ogc_show = 0, pl_og_s0 = 0;   /* PL58D kompakt */
+static uint8_t *pl_ogc[2]; static uint32_t pl_ogc_i = 0, pl_ogc_rows = 0, pl_ogc_show = 0, pl_og_s0 = 0;   /* 5.8K compact buffers */
 #define OG_W(x) (*(const volatile uint32_t *)(x))
 #define OG_H(x) ((uint32_t)*(const volatile uint16_t *)(x))
-static inline void pl_og_tile(uint8_t *d, const uint8_t *q)   /* 14 B (8 px) z nekesovaneho slotu: 4 cteni a 4 zapisy (slova, kde je zarovnano; obe adresy sude) */
+static inline void pl_og_tile(uint8_t *d, const uint8_t *q)   /* 14 B (8 px) from the uncached slot: 4 reads and 4 writes (words where aligned; both addresses even) */
 {
     uint32_t h0, h1, h2, h3, h4, h5, h6;
     if (!((uint32_t)q & 2u)) { const uint32_t a = OG_W(q), b = OG_W(q + 4), c = OG_W(q + 8); h0 = a & 0xFFFFu; h1 = a >> 16; h2 = b & 0xFFFFu; h3 = b >> 16; h4 = c & 0xFFFFu; h5 = c >> 16; h6 = OG_H(q + 12); }
@@ -554,63 +566,66 @@ static inline void pl_og_tile(uint8_t *d, const uint8_t *q)   /* 14 B (8 px) z n
     if (!((uint32_t)d & 2u)) { *(uint32_t *)d = h0 | h1 << 16; *(uint32_t *)(d + 4) = h2 | h3 << 16; *(uint32_t *)(d + 8) = h4 | h5 << 16; *(uint16_t *)(d + 12) = (uint16_t)h6; }
     else { *(uint16_t *)d = (uint16_t)h0; *(uint32_t *)(d + 2) = h1 | h2 << 16; *(uint32_t *)(d + 6) = h3 | h4 << 16; *(uint32_t *)(d + 10) = h5 | h6 << 16; }
 }
-static volatile uint32_t pl_pwr_ev;   /* (definice nize u hacku vypinace) */
-static uint32_t pl_og_pack(const uint8_t *slot)   /* PL58D: dekodovany slot ⇒ kompaktni buffer, ktery RD necte; vrati jeho adresu pro ser_show (az po cele kopii) */
+static volatile uint32_t pl_pwr_ev;   /* (defined below, near the power switch hook) */
+static uint32_t pl_og_pack(const uint8_t *slot)   /* decoded slot => the compact buffer RD is not reading; returns its address for ser_show (only after the whole copy) */
 {
-    if (pl_pwr_ev) return pl_ogc_show;   /* pravidlo 1: po vypinaci nic (ani sync_caches) — zobrazeny zustava */
+    if (pl_pwr_ev) return pl_ogc_show;   /* after the power switch nothing (not even sync_caches) - the shown frame stays */
     const uint32_t P = pl_pitch, Hn = lf->nat_H() ? lf->nat_H() : 1288u, rows = Hn + 62u < pl_ogc_rows ? Hn + 62u : pl_ogc_rows;
-    uint8_t *d0 = (uint8_t *)((uint32_t)pl_ogc[pl_ogc_i] & ~0x40000000u);   /* zapis pres kesovany alias (rychle), pak clean D-cache */
-    const uint8_t *s0 = (const uint8_t *)(((uint32_t)slot | 0x40000000u) + pl_og_s0);   /* cteni nekesovane (data zapsal DMA dekoderu) */
+    uint8_t *d0 = (uint8_t *)((uint32_t)pl_ogc[pl_ogc_i] & ~0x40000000u);   /* write through the cached alias (fast), then clean the D-cache */
+    const uint8_t *s0 = (const uint8_t *)(((uint32_t)slot | 0x40000000u) + pl_og_s0);   /* uncached read (data written by the decoder DMA) */
     for (uint32_t j = 0; j < rows; j++) {
         const uint8_t *q = s0 + j * 3u * P; uint8_t *d = d0 + j * D_PITCH;
         for (uint32_t k = 0; k < 260u; k++, q += 42, d += 14) pl_og_tile(d, q);
     }
-    sync_caches();   /* clean D-cache ⇒ cely kompaktni snimek v RAM PRED prepnutim RD */
+    sync_caches();   /* clean D-cache => the whole compact frame is in RAM BEFORE RD switches */
     pl_ogc_show = (uint32_t)pl_ogc[pl_ogc_i] & ~0x40000000u; pl_ogc_i ^= 1u;
     return pl_ogc_show;
 }
-static int pl_fmt_ok(ser_mlv_t *m) { return (pl_inf.vcls & 0x20u) && lg->fits(m); }   /* LJ92 + vejde se do bezici LV (GL5 deskriptor); 1x3 1920×2340, PL87: v nativu klipy 1080p (3x3) */
-/* PX1 (04.10.) — PREHRAVANI ODKUDKOLI: typ klipu z hlavicky (1 = 1x3 1920x2340, 2 = 1080p nativ, 0 = nehratelny);
- * jiny nez bezici LV ⇒ crop_rec crop_mood_play() prepne rezim (prekryv „Applying“ + zoom bounce = overena cesta CM33–CM35),
- * po konci prehravani se vrati puvodni. Bez crop_rec (weak) = chovani PL90. */
+static int pl_fmt_ok(ser_mlv_t *m) { return (pl_inf.vcls & 0x20u) && lg->fits(m); }   /* LJ92 + fits the running LV (lg descriptor); 1x3 1920x2340; in native: 1080p (3x3) clips */
+/* Play from anywhere: clip type from the header (1 = 1x3 1920x2340, 2 = native 1080p, 0 = not playable); if it differs from the
+ * running LV, crop_rec crop_mood_play() switches the mode (cover "Applying" + zoom bounce) and the original mode is restored after
+ * playback. Without crop_rec (weak symbol) there is no mode switch. */
 extern int __attribute__((weak)) crop_mood_play(int mode); int display_is_on(void);
-extern int __attribute__((weak)) crop_preset_index;   /* crop_rec: efektivni preset, 1 = 1x3 */
+extern int __attribute__((weak)) crop_preset_index;   /* crop_rec: effective preset, 1 = 1x3 */
 static void pl_wlog(const char *t);
-#define PW(id, ...) do { const struct lvplay_dlog *d_ = lvplay_dl; if (d_ && lf && !pl_shut && !pl_pwr_ev && d_->wready()) d_->wlogf(id, ##__VA_ARGS__); } while (0)   /* PLWAIT radek #id kitu */
+#define PW(id, ...) do { const struct lvplay_dlog *d_ = lvplay_dl; if (d_ && lf && !pl_shut && !pl_pwr_ev && d_->wready()) d_->wlogf(id, ##__VA_ARGS__); } while (0)   /* PLWAIT line #id of the kit */
 static volatile int pl_xm_state = 0, pl_xm_want = 0, pl_xm_active = 0, pl_xm_checked = 0, pl_relaunch = -1, pl_raw_carry = 0, pl_xm_restore = 0;
-static volatile int pl_raw_after = 0;   /* PX6: RAW video zapnout az po navratu rezimu */
-static volatile int pl_xm_r = -99;   /* FX291: navrat posledniho pl_lv_goto (start hned jen po uspechu) */
-static volatile uint32_t pl_lg_trs = 0, pl_lg_tcil = 0, pl_lg_hivt = 0, pl_fw_h1 = 0;   /* FX291 znacky: restart, cekani na cil, 1. hivt_ready v priprave, 1. zdravy FIRE */
-static volatile int pl_lg_fast = 0;   /* FX298: cil PX6 rozhodnut 1 = A (x5 crop_rec), 2 = C2 (6804 nativu), 0 = puvodni kriterium */
-static volatile uint32_t pl_xr_ms = 0;   /* FX292 znacka: navrat — od pozadavku (pl_xm_restore) do startu ulohy pl_xmode */
-static volatile uint32_t pl_xm_t = 0; static volatile int pl_xm_dark = 0;   /* PX5: displej zhasnut kvuli navratu */
-static int pl_kind_of(ser_mlv_t *m) { return !(pl_inf.vcls & 0x20u) ? LVM_NONE : pl_13_fit(m) ? LVM_13 : (pl_nat_fit(m) || pl_af(m) || pl_og(m)) ? LVM_NAT : LVM_NONE; }   /* po pl_head(m); GL5: = lg->kind rezimu, kde hraje; AF1: 5.7K 1.53 v nativu; PL58D: 5.8K v nativu */
-/* HFR1 (28.10., R9 K2): 3x3 40p (crop_rec jen casovace, 6804 nativni) NENI LV prehravace — nativni cesta PL87 (RD H + 62 r., sady pyramidy) merena jen
- * ve 24p (okno H3→VD 40p 3,3 ms) ⇒ klip 1080p (i 40p) i galerie se prehraji ve 3x3 24p overenou cestou PX1 (crop_mood_play 2) a po konci navrat (PX5). */
+static volatile int pl_raw_after = 0;   /* turn RAW video on only after the mode returned */
+static volatile int pl_xm_r = -99;   /* result of the last pl_lv_goto (start at once only after success) */
+static volatile uint32_t pl_lg_trs = 0, pl_lg_tcil = 0, pl_lg_hivt = 0, pl_fw_h1 = 0;   /* timeline marks: restart, waiting for the target, first hivt_ready during preparation, first healthy FIRE */
+static volatile int pl_lg_fast = 0;   /* how the mode-switch target was decided: 1 = x5 entry (crop_rec), 2 = C0F06804 equals native, 0 = original criterion */
+static volatile uint32_t pl_xr_ms = 0;   /* timeline mark: return - from the request (pl_xm_restore) to the start of the pl_xmode task */
+static volatile uint32_t pl_xm_t = 0; static volatile int pl_xm_dark = 0;   /* display turned off because of the return */
+static int pl_kind_of(ser_mlv_t *m) { return !(pl_inf.vcls & 0x20u) ? LVM_NONE : pl_13_fit(m) ? LVM_13 : (pl_nat_fit(m) || pl_af(m) || pl_og(m)) ? LVM_NAT : LVM_NONE; }   /* after pl_head(m); = lg->kind of the mode the clip plays in; 5.7K 1.53 and 5.8K play in native */
+/* 3x3 40p (crop_rec timers only, native C0F06804) is NOT a player LV: the native path (RD H + 62 rows, pyramid sets) was measured
+ * only at 24p (the H3 -> VD window at 40p is 3.3 ms) => 1080p clips (also 40p) and the gallery play in 3x3 24p via the mode switch
+ * (crop_mood_play 2) and the mode returns afterwards. */
 extern int __attribute__((weak)) crop_mood_hfr(int cfg);
-extern int __attribute__((weak)) crop_mood_og(int cfg);   /* OG3: crop_rec — 1 / 2 = LV bezi v Crop mood 5.8K / 5.7K 1.53 (prehravac v nem nehraje) */
-static volatile uint32_t pl_og_take = 0;   /* PL-OG (FX652): kolikrat jsme vzali PLAY v LV 5.8K / 5.7K 1.53 (Crop mood OG) — pl_ready */
-static int lv_mode_of(uint32_t r6804) { return fire_tgt13() ? LVM_13 : (r6804 == lg_nat.r6804 && !(&crop_mood_hfr && crop_mood_hfr(0))) ? LVM_NAT : LVM_NONE; }   /* GL5: bezici (cileny) rezim LV */
-/* C169 (02.11., user: 3x3 16:9 = skutecny orez nahledu): lvfix v nativu 3x3 16:9 orizne LCD na radky RAW 133..1212 (= zaznam, crop y 132; memory
- * research_2026_11_02_3x3crop/R1_SYNTEZA.md). Klip 16:9 v tom pasu hraje v orezu (pas mimo klip neni videt); galerie a klipy 3:2 by byly useknute
- * ⇒ prepnout do nativu 3:2 overenou cestou PX1 (crop_mood_play 2: prepis vypne C169, crop_rec restartuje), po konci navrat PX5 (crop_rec dotaz C169). */
+extern int __attribute__((weak)) crop_mood_og(int cfg);   /* crop_rec: 1 / 2 = LV runs in Crop mood 5.8K / 5.7K 1.53 (the player does not play in it) */
+static volatile uint32_t pl_og_take = 0;   /* how many times PLAY was taken in LV 5.8K / 5.7K 1.53 (Crop mood OG), see pl_ready */
+static int lv_mode_of(uint32_t r6804) { return fire_tgt13() ? LVM_13 : (r6804 == lg_nat.r6804 && !(&crop_mood_hfr && crop_mood_hfr(0))) ? LVM_NAT : LVM_NONE; }   /* running (target) LV mode */
+/* In native 3x3 16:9 lvfix crops the LCD to RAW rows 133..1212 (= the recording, crop y 132). A 16:9 clip in that band plays
+ * cropped (nothing outside the band is visible); the gallery and 3:2 clips would be cut => switch to native 3:2 (crop_mood_play 2:
+ * the override turns the 16:9 crop off, crop_rec restarts) and return afterwards (crop_rec query crop_mood_c169). */
 extern int __attribute__((weak)) crop_mood_c169(void);
-#define C169_CY 132u     /* crop y zaznamu 3x3 16:9 (klip radek 0 = RAW 133) */
-#define C169_RH 1080u    /* radku pasu */
-extern volatile uint32_t __attribute__((weak)) lvfix_c169_ok;   /* lvfix: C169 povolen (hradlo, LV fix ON, bez HDMI, bez pojistky) */
-static volatile int pl_xm_169 = 0;   /* C169: cil prepnuti PX1 = 3x3 S orezem 16:9 (crop_mood_play 2 | 0x2000) */
+#define C169_CY 132u     /* crop y of a 3x3 16:9 recording (clip row 0 = RAW 133) */
+#define C169_RH 1080u    /* rows of the band */
+extern volatile uint32_t __attribute__((weak)) lvfix_c169_ok;   /* lvfix: 3x3 16:9 crop allowed (gate, LV fix ON, no HDMI, no fallback active) */
+static volatile int pl_xm_169 = 0;   /* switch target = 3x3 WITH the 16:9 crop (crop_mood_play 2 | 0x2000) */
 static int pl_c169(void) { return &crop_mood_c169 && crop_mood_c169(); }
 static int pl_c169_can(void) { return &crop_mood_c169 && &lvfix_c169_ok && lvfix_c169_ok; }
-static int pl_hd169(void) { return pl_ext() && pl_hd_ok() && &lvfix_c169h && pl_c169_can(); }   /* C169-H: na HDMI 1080 lvfix umi 3x3 16:9 pres celou obrazovku (lvfix_c169_ok na HDMI = C169-H) */
-static int pl_c169_fit(const ser_mlv_t *m) { return m->yr && m->yr <= C169_RH && pl_inf.cy >= C169_CY && pl_inf.cy + m->yr <= C169_CY + C169_RH; }   /* po pl_head(m) */
-static int pl_p5_ok(void);   /* P5 */
-/* PLAY54 (19.11., user: klip 5.4K 2.39 / 2.35 v prehravaci neni az ke stranam, zive LV ano): klip 1808×2268 / 1808×2300 hraje v LV s geometrii klipu
- * (crop_mood_play 1 | g << 16 ⇒ cteni 0x093A011B + lvfix te2 13X c13x_t[g] ⇒ LCD 720×300 jako zive LV) misto ramu 2.46 (684×283, boky PH4 cerne).
- * Jen LCD (HDMI: te2 13X tam ma zalozni platno ⇒ beze zmeny) a jen s crop_rec, ktery klic umi (weak crop_mood_13_geo). Ostatni orezy 13X / 2.46 / 4.1K beze zmeny.
- * Pojistka smycky restartu: crop_rec klic po prepnuti nepotvrdi (pl_geo_now() != g) ⇒ pl_g13_bad++; po PL_G13_MAX do vypnuti chovani jako driv (2.46) + log. */
+static int pl_hd169(void) { return pl_ext() && pl_hd_ok() && &lvfix_c169h && pl_c169_can(); }   /* on HDMI 1080 lvfix shows 3x3 16:9 over the whole screen (lvfix_c169_ok on HDMI) */
+static int pl_c169_fit(const ser_mlv_t *m) { return m->yr && m->yr <= C169_RH && pl_inf.cy >= C169_CY && pl_inf.cy + m->yr <= C169_CY + C169_RH; }   /* after pl_head(m) */
+static int pl_p5_ok(void);   /* 1x1 targets allowed (defined below) */
+/* 5.4K 2.39 / 2.35 clips (1808x2268 / 1808x2300) play in an LV with the clip geometry (crop_mood_play 1 | g << 16 => readout
+ * 0x093A011B + lvfix te2 c13x_t[g] => LCD 720x300 like the live LV) instead of the 2.46 frame (684x283, black sides), so they reach
+ * the screen edges. LCD only (HDMI: te2 there has a fallback canvas => unchanged) and only with a crop_rec that knows the key
+ * (weak crop_mood_13_geo). Other 1x3 crops / 2.46 / 4.1K unchanged.
+ * Restart loop guard: crop_rec does not confirm the key after the switch (pl_geo_now() != g) => pl_g13_bad++; after PL_G13_MAX the
+ * old behaviour (2.46 frame) until power off + log. */
 extern int __attribute__((weak)) crop_mood_13_geo(int w, int h);
 #define PL_G13_MAX 2
-static int pl_g13_bad = 0, pl_g13_req = -1, pl_g13_rlc = -1;   /* nepotvrzeni klice; klic posledniho prepnuti do 1x3 (-1 = bez prepnuti); klip posledniho restartu PX8 s klicem 1/2 */
+static int pl_g13_bad = 0, pl_g13_req = -1, pl_g13_rlc = -1;   /* key not confirmed; key of the last switch into 1x3 (-1 = none); clip of the last session restart with key 1/2 */
 static int pl_g13_ok(void) { return &crop_mood_13_geo && !pl_ext() && pl_g13_bad < PL_G13_MAX; }
 static void pl_g13_miss(const char *kde, int g, int lv)
 {
@@ -618,143 +633,151 @@ static void pl_g13_miss(const char *kde, int g, int lv)
     SP(9, kde, lv, g, pl_g13_bad, PL_G13_MAX, pl_g13_bad >= PL_G13_MAX ? " => 2.39/2.35 dal v ramu 2.46 do vypnuti" : "");
 }
 static int pl_xm_can(int k) { return &crop_mood_play != 0 && (k == 2 || ((k == 1 || k == 3) && fire_cfg()) || ((k & 0xFF) == 4 && pl_p5_ok())
-                                     || ((k & 0xFFFF) == 1 && ((k >> 16) == 1 || (k >> 16) == 2) && fire_cfg() && pl_g13_ok())); }   /* PX8: 3 = 1x3 16:9; P5: 4 | preset << 16 = 1x1; PLAY54: 1 | g << 16 */
-/* PX8 (08.10., user: „4.1K neni roztazeno jako nahled LV“): lvfix kresli LCD podle pomeru crop_rec (crop_rec_ratio, FX7/FX62): 16:9 = orez
- * 278/1360 + H 9/17, V 3/17 ⇒ 720×399; ostatni (2.46/2.39/2.35) = cely vstup ⇒ 714×283. EEKO prevezme te2 jen pri initu LCD cesty ⇒ klip
- * jine tridy = restart sezeni s prepnutim (crop_mood_play 3 = 1x3 16:9, 1 = 1x3 2.46), stejna cesta jako PX1 1x3 ⇄ 3x3 („Loading“).
- * Galerie pocita s 2.46 ⇒ z 16:9 taky prepnout. Trida klipu: 1x3 pomer sirka·3/vyska (4.1K 1360×2296 ⇒ 1,78). */
+                                     || ((k & 0xFFFF) == 1 && ((k >> 16) == 1 || (k >> 16) == 2) && fire_cfg() && pl_g13_ok())); }   /* 3 = 1x3 16:9; 4 | preset << 16 = 1x1; 1 | g << 16 = 1x3 with the clip geometry */
+/* lvfix draws the LCD by the crop_rec ratio (crop_rec_ratio): 16:9 = crop 278/1360 + H 9/17, V 3/17 => 720x399; others
+ * (2.46/2.39/2.35) = whole input => 714x283. EEKO takes te2 only at the LCD path init => a clip of another class = session restart
+ * with a switch (crop_mood_play 3 = 1x3 16:9, 1 = 1x3 2.46), the same path as 1x3 <-> 3x3 ("Loading").
+ * The gallery assumes 2.46 => switch from 16:9 too. Clip class: 1x3 ratio width*3/height (4.1K 1360x2296 => 1.78). */
 extern int __attribute__((weak)) crop_rec_ratio(void);
-static int pl_geo_of(ser_mlv_t *m)   /* PLAY54: nejdriv klic crop_rec podle rozmeru (jen 2.39 / 2.35, jen LCD), jinak trida podle pomeru (3 = 16:9, 0 = ram 2.46) */
+static int pl_geo_of(ser_mlv_t *m)   /* first the crop_rec key by dimensions (only 2.39 / 2.35, LCD only), otherwise the class by ratio (3 = 16:9, 0 = 2.46 frame) */
 {
     const int g = pl_g13_ok() ? crop_mood_13_geo((int)m->xr, (int)m->yr) : -1;
     if (g == 1 || g == 2) return g;
     uint32_t a = m->yr ? m->xr * 300u / m->yr : 0; return (a >= 170u && a <= 185u) ? 3 : 0;
 }
-static int pl_tgt13(int g) { return g == 3 ? 3 : ((g == 1 || g == 2) && pl_g13_ok()) ? (1 | (g << 16)) : g ? 0x23 : 1; }   /* PLAY54: kod crop_mood_play 1x3 podle klice geometrie; 0x23 = orez 13X bez prepisu prehravace (cil zadneho klipu) */
-static int pl_geo_now(void) { const int g = &crop_rec_ratio ? crop_rec_ratio() : 0; return g > 0 ? g : 0; }   /* 13X: klic geometrie crop_rec (3 = 16:9; 1/2/4/5/6 = orez te2
-                                                                                                                   * 2.39/2.35/2.20/2:1/UHD ⇒ galerie i klipy prepnout do 2.46 / 16:9 — LCD v orezu ukazuje jen pas;
-                * PLAY54: na LCD klip 2.39 / 2.35 hraje v LV 2.39 / 2.35 (pl_tgt13), ostatni beze zmeny) */
-/* 25x (29.10.2026): Crop mood 1x3 Frame rate 25 = cteni 2296 r. a sada FIRE lm_1x3_25 (lvfix). HW cesta prehravace (pad IN-A, RD 2342 r., 38870, galerie) je kalibrovana
- * jen na 1x3 24p ⇒ z 25x LV vzdy prepnout (crop_mood_play: cm_play_ovr ⇒ crop_p25_req 0 ⇒ restart do 24p; navrat PX5 vrati 25p — dotaz P25 v crop_rec). Klipy 25p
- * (1832×2234 @ 192 — 25c, 1320×2228) se vejdou do 1x3 24p slotu (pl_13_fit) a hraji tam jako ostatni 1x3 (2.46 trida, uzsi klip = uzky cerny okraj jako 2.39). */
+static int pl_tgt13(int g) { return g == 3 ? 3 : ((g == 1 || g == 2) && pl_g13_ok()) ? (1 | (g << 16)) : g ? 0x23 : 1; }   /* crop_mood_play 1x3 code from the geometry key; 0x23 = 1x3 crop without player override (the target of no clip) */
+static int pl_geo_now(void) { const int g = &crop_rec_ratio ? crop_rec_ratio() : 0; return g > 0 ? g : 0; }   /* crop_rec geometry key (3 = 16:9; 1/2/4/5/6 = te2 crop 2.39/2.35/2.20/2:1/UHD, the LCD shows only the band) */
+/* Crop mood 1x3 Frame rate 25 = readout of 2296 rows and the FIRE set lm_1x3_25 (lvfix). The player HW path (IN-A pad, RD 2342 rows,
+ * 38870, gallery) is calibrated only for 1x3 24p => from 25p LV always switch (crop_mood_play: cm_play_ovr => crop_p25_req 0 =>
+ * restart into 24p; the return restores 25p via the crop_rec P25 query). 25p clips (1832x2234 @ 192, 1320x2228) fit the 1x3 24p
+ * slot (pl_13_fit) and play there like other 1x3 clips (2.46 class; a narrower clip = narrow black border like 2.39). */
 extern int __attribute__((weak)) crop_p25;
 static int pl_p25x(void) { return &crop_p25 && crop_p25 == 1; }
-/* P5 (20.10., user „implementace pro vsechny momentalni mody do prehravace“): CIL = kod crop_mood_play rezimu, ve kterem klip hraje: 1 1x3 2.46, 3 1x3 16:9,
- * 2 3x3, 4 | preset << 16 = Crop mood 1x1 presetu klipu s Preview Full (crop_rec prepis jen v RAM). Klip jineho cile nez bezici rezim ⇒ prepnout tou PX1/PX6
- * cestou (vyber + zoom bounce crop_rec, u 1x1 cile pak polling crop_rec x1 → x5 a automat a1), po konci zpet (PX5). 1x1 klip = LJ92, ne vyssi nez siroky, RAW >= 3000 px
- * (RAWI; 3.3K x5 3424 / 3.5K 3744) a rozmery zaznamu = preset (cm_p11t w×h). Paka pl_p5 (.data) 0 = chovani FX275 (z 1x1 nikam, 1x1 klip hlaska). */
+/* Target = crop_mood_play code of the mode the clip plays in: 1 = 1x3 2.46, 3 = 1x3 16:9, 2 = 3x3, 4 | preset << 16 = Crop mood
+ * 1x1 preset of the clip with Preview Full (crop_rec override in RAM only). A clip with another target than the running mode =>
+ * switch like other mode switches (selection + crop_rec zoom bounce; for a 1x1 target then polling crop_rec x1 -> x5 and the a1
+ * state machine), back after playback. 1x1 clip = LJ92, not taller than wide, RAW >= 3000 px (RAWI; 3.3K x5 3424 / 3.5K 3744) and
+ * recording size = preset (cm_p11t w x h). Switch pl_p5 (.data) 0 = no 1x1 playback (a 1x1 clip gets a message). */
 extern int __attribute__((weak)) crop_mood_p11_find(int w, int h, int rw);
 extern int __attribute__((weak)) crop_mood_p11_now(void);
 extern int __attribute__((weak)) crop_mood_is11(void);
 extern const char * __attribute__((weak)) crop_mood_p11_name(int i);
 static const uint32_t pl_p5 = 1;
 static volatile uint32_t pl_p5_sw = 0, pl_p5_rel = 0, pl_p5_ret = 0, pl_p5_skip3 = 0, pl_p5_loop = 0;
-/* FX278 (FX277 [M] 20.10.: z galerie 1x3 → 1x1 klip „A1 START NELZE … brana raw 0“ 2×, PLWAIT „nepripraveno 12 s ⇒ ZRUSENO“, RAW video zustalo VYP):
- * restart sezeni prenasel RAW VYP (pl_raw_carry, PX1 pro 1x3 ⇄ 3x3), automat a1 ale bez ziveho RAW nenastartuje ⇒ cil 1x1 = RAW zpet ON pred prepnutim. */
+/* A session restart carries RAW OFF over (pl_raw_carry, for 1x3 <-> 3x3), but the a1 state machine does not start without live RAW
+ * => for a 1x1 target RAW goes back ON before the switch. */
 static volatile int pl_rl_tgt = 0; static volatile uint32_t pl_p5_rawfix = 0;
-/* FX279 (FX278 [M] 20.10.: 1x3 → prehravac → 1x1 klip ⇒ ERR70 RscMgr Memory.c:568 = prepsana hlavicka haldy, „RAW video := 0 … ch4 stoji po 1881 ms“; RAW buffer
- * 0x4D31A000..0x4DD795A0 prekryva hlavu ExMem1 U1 0x4D600000 [reference_FIRE_pamet_squatting]): prechod do 1x1 VZDY s RAW VYP (slurp ch4 nebezi pri bourani LV FIRE ani pri
- * vstupu do x5) a RAW ZAP az v cilovem 1x1 (automat a1 potrebuje zivy RAW). Paka pl_p5rw (.data) 0 = FX278 (bez vypinani pred prepnutim). */
+/* The switch into 1x1 ALWAYS happens with RAW OFF: the RAW buffer 0x4D31A000..0x4DD795A0 overlaps the ExMem1 U1 heap head 0x4D600000,
+ * and with RAW ON the switch ended in ERR70 (RscMgr Memory.c:568, corrupted heap header). With RAW OFF the ch4 slurp does not run
+ * while the FIRE LV is torn down or x5 is entered; RAW ON only in the target 1x1 (a1 needs live RAW).
+ * Switch pl_p5rw (.data) 0 = no RAW OFF before the switch. */
 static const uint32_t pl_p5rw = 1;
 static volatile uint32_t pl_p5_roff = 0, pl_p5_ron = 0;
-static volatile int pl_p5_lt = 0; static volatile uint32_t pl_p5_lt_t = 0;   /* posledni cil, do ktereho se prepnulo (pojistka: nepotvrzeny cil ⇒ ne znovu dokola, 20 s) */
-static int pl_p5_again(int t) { if (t && t == pl_p5_lt && (uint32_t)get_ms_clock() - pl_p5_lt_t < 20000u) { pl_p5_loop++; return 1; } return 0; }   /* prepnuti do 1x1 / restart sezeni kvuli cili / navraty z 1x1 prepisu / klip pusten bez ramecku mlv_lite */
-static int pl_p5_ok(void) { return pl_p5 && (!pl_ext() || (pl_hd_ok() && &lvfix_x5h && lvfix_x5h)) && &crop_mood_play && &crop_mood_p11_find && &crop_mood_p11_now && &crop_mood_is11 && &crop_mood_p11_name && lf && lf->ver >= 8; }   /* PH1: na externim vystupu ne (crop_rec 1x1 ⇒ Centre, a1 nebezi); X5H: na HDMI 1080 s 1x1 Full (lvfix_x5h) ano */
-static int pl_p11_of(ser_mlv_t *m) { return (pl_p5_ok() && (pl_inf.vcls & 0x20u) && !pl_tall(m) && pl_inf.rw >= 3000u) ? crop_mood_p11_find((int)m->xr, (int)m->yr, (int)pl_inf.rw) : -1; }   /* po pl_head(m) */
-static int pl_tgt_of(ser_mlv_t *m) { const int k = pl_kind_of(m); if (k == LVM_13) return pl_tgt13(pl_geo_of(m)); if (k == LVM_NAT) return 2;   /* PLAY54: 1 | g << 16 pro 2.39 / 2.35 */ const int i = pl_p11_of(m); return i >= 0 ? (4 | (i << 16)) : 0; }
-static int pl_tgt_now(uint32_t r6) { const int i = pl_p5_ok() ? crop_mood_p11_now() : -1; if (i >= 0) return 4 | (i << 16); const int c = lv_mode_of(r6); return c == LVM_13 ? (pl_p25x() ? 0x13 : pl_tgt13(pl_geo_now())) : c == LVM_NAT ? 2 : 0; }   /* 25x: 0x13 = 1x3 25p ⇒ zadny cil nesedi ⇒ prepnout; 13X: 0x23 = orez 1x3 ⇒ prepnout; PLAY54: LV 2.39 / 2.35 na LCD = 1 | g << 16 (cil klipu toho orezu) */
+static volatile int pl_p5_lt = 0; static volatile uint32_t pl_p5_lt_t = 0;   /* last target switched into (guard: an unconfirmed target is not retried in a loop, 20 s) */
+static int pl_p5_again(int t) { if (t && t == pl_p5_lt && (uint32_t)get_ms_clock() - pl_p5_lt_t < 20000u) { pl_p5_loop++; return 1; } return 0; }   /* switch into 1x1 / session restart for a target / return from the 1x1 override / clip played without the mlv_lite frame */
+static int pl_p5_ok(void) { return pl_p5 && (!pl_ext() || (pl_hd_ok() && &lvfix_x5h && lvfix_x5h)) && &crop_mood_play && &crop_mood_p11_find && &crop_mood_p11_now && &crop_mood_is11 && &crop_mood_p11_name && lf && lf->ver >= 8; }   /* not on an external output (crop_rec 1x1 => Centre, a1 does not run), except HDMI 1080 with 1x1 Full (lvfix_x5h) */
+static int pl_p11_of(ser_mlv_t *m) { return (pl_p5_ok() && (pl_inf.vcls & 0x20u) && !pl_tall(m) && pl_inf.rw >= 3000u) ? crop_mood_p11_find((int)m->xr, (int)m->yr, (int)pl_inf.rw) : -1; }   /* after pl_head(m) */
+static int pl_tgt_of(ser_mlv_t *m) { const int k = pl_kind_of(m); if (k == LVM_13) return pl_tgt13(pl_geo_of(m)); if (k == LVM_NAT) return 2;   /* 1 | g << 16 for 2.39 / 2.35 */ const int i = pl_p11_of(m); return i >= 0 ? (4 | (i << 16)) : 0; }
+static int pl_tgt_now(uint32_t r6) { const int i = pl_p5_ok() ? crop_mood_p11_now() : -1; if (i >= 0) return 4 | (i << 16); const int c = lv_mode_of(r6); return c == LVM_13 ? (pl_p25x() ? 0x13 : pl_tgt13(pl_geo_now())) : c == LVM_NAT ? 2 : 0; }   /* 25p: 0x13 = 1x3 25p matches no target => switch; 0x23 = 1x3 crop => switch; 2.39 / 2.35 LV on LCD = 1 | g << 16 */
 static volatile int pl_relaunch_gal = 0, pl_gal_relaunch_req = 0;
-/* PX2 (04.10.) — JEDNA SOUVISLA OBRAZOVKA „Loading“ (user: po vstupu do prehravace uz zadne dalsi nacitani / LV / Applying):
- * cerna + ikona nacitani + obecny sedy text (LD3 10.11.: „Opening player“ / „Loading“ / „Loading live view“). Bezi od rozhodnuti o prepnuti
- * (start / klip jineho typu / konec s navratem) pres restart LV a pripravu sezeni az do 1. snimku (pl_revealed) nebo do
- * dokonceni navratu. Technika = boot screen PL43–PL49 / crop_rec CM35: hlidac 10 ms (BMP zapnuta, kontrolni body cerne,
- * jinak prekreslit do skryteho bufferu), clrscr / canon fb enable / NotifyBox / bmp_off = bx lr (adresy podle symbolu). */
-static volatile int pl_xs_style = 0;   /* PX4: obrazovka predana prehravaci (kresli pl_draw, zadna uloha navic) */
-static volatile uint32_t xs_tfail = 0;   /* FX294: pl_loading nevznikla */
-static volatile int xs_run = 0;   /* xs_on = ps->ui_lock (lvfix pak klavesy necha prehravaci) */ static volatile uint32_t xs_t0 = 0; static char xs_sub[64] = "";   /* KRYT2: 64 (podtitul Waiting = duvod + PLAY = cancel) */
-static volatile int pw_cov;   /* KRYT2 P3: kryt drzi cekani na pripravenost (definice u PE1) */
+/* One continuous "Loading" screen: after entering the player no further loading / LV / Applying screen is visible:
+ * black + loading icon + a generic grey text ("Opening player" / "Loading" / "Loading live view"). It runs from the decision to
+ * switch (start / clip of another type / exit with return) through the LV restart and the session preparation until the first
+ * frame (pl_revealed) or until the return is complete. Same technique as the boot screen / crop_rec cover: a 10 ms watchdog (BMP
+ * on, check points black, otherwise redraw into the hidden buffer), clrscr / Canon fb enable / NotifyBox / bmp_off = bx lr
+ * (addresses from symbols). */
+static volatile int pl_xs_style = 0;   /* screen handed over to the player (drawn by pl_draw, no extra task) */
+static volatile uint32_t xs_tfail = 0;   /* the Loading screen task could not be created */
+static volatile int xs_run = 0;   /* xs_on = ps->ui_lock (lvfix then leaves the keys to the player) */ static volatile uint32_t xs_t0 = 0; static char xs_sub[64] = "";   /* 64: Waiting subtitle = reason + "PLAY = cancel" */
+static volatile int pw_cov;   /* the cover holds while waiting for readiness (defined near the empty-card message) */
 static void cov_keep(void); static int cov_fg(void); static int cov_fg2(void); static void img_tick(uint32_t now); static int img_ready(void);
-static uint32_t img_n = 0, img_ok_t = 0;   /* PC2: zmen zobrazeneho bufferu od pripravenosti rezimu, cas pripravenosti (definice u cov_tick) */
+static uint32_t img_n = 0, img_ok_t = 0;   /* changes of the shown buffer since the mode became ready, time of readiness (defined near cov_tick) */
 static uint32_t xs_addr[4]; static int xs_ret[4] = { -1, -1, -1, -1 };
-static volatile uint32_t ov1_n = 0;   /* OV1: sezeni bez prepnuti rezimu spustena pod chranenym Loading (od zapnuti) */
-static volatile uint32_t xs_rd_n = 0, xs_bmpoff_n = 0;   /* PH3: za epizodu Loading — prekresleni po poruse kontrolnich bodu, BMP vypnuta (log PLWAIT pri xs_stop) */
-static volatile uint32_t pl_pwr_ev;   /* (definice nize u hacku vypinace) */
-static volatile uint32_t pl_tfail = 0;   /* RV1 (revize B2): task_create selhal (tabulka uloh plna) — od zapnuti */
-extern volatile uint32_t __attribute__((weak)) lvfix_x5cp_tfail;   /* RV1 (D1): lvfix — uloha kopie O4 nevznikla */
-/* PC1 (user 09.11. po FX564: „ML overlay se tam kresli, Loading musi mit cerne pozadi pres cele … zakryt vse krome sestaveneho obrazu behem prechodu“):
- * KRYT PRECHODU = izolace palety jako uvodni obrazovka jadra (src/boot_screen.c bs_palette): po dobu krytu je KAZDY index krome naseho textu (vc. 0 = pruhledna)
- * kryci cerna ⇒ nic, co do BMP nakresli ML (overlaye, lisy, ramecky), Canon nebo kdokoli jiny, neni videt a zive LV neprosvita. Text krytu ma vlastni indexy
- * CV_W / CV_G (Canonem nepouzite 0x1C/0x1D, 03604d61 — ML bile texty by jinak zustaly videt); bez izolace (HDMI: paleta kryje jen LCD [jadro HF3], tabulka Canonu
- * jeste prazdna, ML menu) se kresli COLOR_WHITE / GRAY(60) jako driv. Canon paletu pri zmene GUI / restartu LV prepise ⇒ cov_keep (stin indexu 0) izoluje znovu.
- * Konec: nejdriv BMP (nas text pryc), pak paleta Canonu z jeho kopie LCD_Palette[3c+2] (jako boot_screen_end). Po vypinaci nic. */
+static volatile uint32_t ov1_n = 0;   /* sessions without a mode switch started under the protected Loading screen (since boot) */
+static volatile uint32_t xs_rd_n = 0, xs_bmpoff_n = 0;   /* per Loading episode: redraws after damaged check points, BMP turned off (PLWAIT log at xs_stop) */
+static volatile uint32_t pl_pwr_ev;   /* (defined below, near the power switch hook) */
+static volatile uint32_t pl_tfail = 0;   /* task_create failed (task table full), since boot */
+extern volatile uint32_t __attribute__((weak)) lvfix_x5cp_tfail;   /* lvfix: the x5 copy task could not be created */
+/* Transition cover: palette isolation, the same technique as the core boot screen (src/boot_screen.c bs_palette).
+ * While the cover is up, EVERY palette index except our text colours (including 0 = transparent) is opaque black,
+ * so nothing drawn into the BMP layer by ML (overlays, bars, frames), Canon or anyone else is visible and live view
+ * does not show through. The cover text has its own indexes CV_W / CV_G (0x1C / 0x1D, unused by Canon), otherwise
+ * white ML texts would stay visible. Without isolation (HDMI: the palette covers only the LCD; Canon palette table
+ * still empty; ML menu shown) the text is drawn with COLOR_WHITE / GRAY(60).
+ * Canon rewrites the palette on a GUI change / LV restart, so cov_keep (shadow of index 0) isolates again.
+ * End: first clear the BMP (our text), then restore the Canon palette from its copy LCD_Palette[3c+2]
+ * (as boot_screen_end). Nothing after the power switch. */
 #define CV_W 0x1C
 #define CV_G 0x1D
 static volatile int cov_want = 0, cov_iso = 0, cov_rdw = 0;
 static volatile uint32_t cov_w = 0, cov_k = 0, cov_n = 0, cov_re = 0, cov_ho_t = 0, cov_ho_n = 0, cov_ho_lv = 0, cov_ho_fb = 0, cov_orph = 0;
 static int cov_fg(void) { return cov_iso ? CV_W : COLOR_WHITE; }
 static int cov_fg2(void) { return cov_iso ? CV_G : COLOR_GRAY(60); }
-/* FX568 [M user: „po kliknuti text bily, pak se v rychlosti vypne a zapne obrazovka a naskoci Loading fialovy + ML overlaye“; log: stin registru beze zmeny
- * (Canon prepsal 0×), text ve druhem bufferu 0 px ⇒ H3 ❌]: PB6 Pause/Resume LV vypne a zapne displej a Canon pri zapnuti nahraje paletu ZE SVE TABULKY
- * LCD_Palette[3c+2] (z ni bere i jadro bmp_on / palette_disable(0)) mimo stin, ktery hlidame ⇒ izolace pryc. Ted po dobu krytu izolovane hodnoty i v teto
- * tabulce (jako pu_hb_pal pro PU_HB) ⇒ kazde znovunacteni nahraje cernou + nas text; originaly Canonu v cov_orig (zmeni-li Canon tabulku za krytu, cov_keep
- * novou hodnotu prevezme jako original); na konci krytu tabulka i registry zpet. Barvy pevne 0xAAYYUUVV (FX566 [M]: paleta GUI 86 nema bilou na indexu 1). */
-static uint32_t cov_orig[256];   /* hodnoty Canonu pred izolaci (1 kB .bss) */
-static volatile uint32_t cov_tab = 0, cov_dsp = 0;   /* Canon zmenil svou tabulku za krytu (×), prechody displej/LV pauza za krytu (×) */
-static uint32_t cov_val(int c) { return c == CV_W ? 0x03EB0000u : c == CV_G ? 0x03930000u : 0x03000000u; }   /* bila Y 235, seda Y 147, kryci cerna (jako intro lvfix) */
+/* Pause/Resume LV switches the display off and on, and on power-up Canon reloads the palette FROM ITS OWN TABLE
+ * LCD_Palette[3c+2] (the core bmp_on / palette_disable(0) read it too), bypassing the shadow register we watch,
+ * which undid the isolation (measured). Therefore, while the cover is up, the isolated values are written into this
+ * table too (like pu_hb_pal for PU_HB): every reload brings back black + our text. Canon originals are kept in
+ * cov_orig (if Canon changes its table under the cover, cov_keep takes the new value as the original); at the end
+ * of the cover both the table and the registers are restored. Fixed colours 0xAAYYUUVV (the GUI 86 palette has no
+ * white at index 1). */
+static uint32_t cov_orig[256];   /* Canon values before isolation (1 kB .bss) */
+static volatile uint32_t cov_tab = 0, cov_dsp = 0;   /* counters: Canon changed its table under the cover, display / LV pause transitions under the cover */
+static uint32_t cov_val(int c) { return c == CV_W ? 0x03EB0000u : c == CV_G ? 0x03930000u : 0x03000000u; }   /* white Y 235, gray Y 147, opaque black (as the lvfix intro) */
 static void cov_pal(int iso)
 {
-    if (((uint32_t)LCD_Palette[0] & 0xF0000000u) != 0xC0000000u) return;   /* tabulka Canonu (registr, -, hodnota) jeste neni (jako jadro bs_palette) */
+    if (((uint32_t)LCD_Palette[0] & 0xF0000000u) != 0xC0000000u) return;   /* Canon palette table (register, -, value) not set up yet (as core bs_palette) */
     for (int c = 0; c < 0x100; c++) {
-        if (iso && !cov_iso) cov_orig[c] = (uint32_t)LCD_Palette[3 * c + 2];   /* prvni izolace: originaly Canonu */
+        if (iso && !cov_iso) cov_orig[c] = (uint32_t)LCD_Palette[3 * c + 2];   /* first isolation: save the Canon originals */
         const uint32_t v = iso ? cov_val(c) : cov_orig[c];
-        LCD_Palette[3 * c + 2] = (int)v;   /* i tabulka Canonu (znovunacteni po zapnuti displeje / bmp_on nahraje totez) */
+        LCD_Palette[3 * c + 2] = (int)v;   /* Canon table too (a reload after display on / bmp_on loads the same values) */
         EngDrvOut(LCD_Palette[3 * c], v); EngDrvOut(LCD_Palette[3 * c + 0x300], v);
     }
     cov_k = cov_val(0); cov_w = cov_val(CV_W);
 }
 static int cov_can(void) { return !PH_HD() && !gui_menu_shown() && ((uint32_t)LCD_Palette[0] & 0xF0000000u) == 0xC0000000u; }
-static void cov_set(int iso) { if (iso == cov_iso) return; cov_pal(iso); cov_iso = iso; cov_rdw = 1; if (iso) cov_n++; }   /* zmena barev textu ⇒ cele prekreslit */
-extern void kryt_yield(void) __attribute__((weak));   /* KRYT2 (lvfix): sluzba krytu vrati paletu Canonu a ustoupi */
-extern int kryt_keylock(void) __attribute__((weak));   /* KRYT2 + KL1 (lvfix): kryt lvfix bezi a polyka klavesy (KRYT2 / uvodni obrazovka / a1c) */
-extern int kryt_a1_tgt(void) __attribute__((weak));   /* KRYT2 (lvfix): cil = 1x1 s a1 (ne Centre) */
-extern int kryt_og(void) __attribute__((weak));   /* KRYT2 (lvfix) FX682: 5.8K / 5.7K 1.53 s nahledem z RAM — 1 = bude, 1. snimek jeste ne; 0 = nebude; 2 = hotov / FAULT */
-static void cov_begin(void) { if (pl_shut || pl_pwr_ev) return; if (&kryt_yield) kryt_yield(); cov_want = 1; if (cov_can()) cov_set(1); }   /* KRYT2: ustup PRED ulozenim originalu (jinak cerne „originaly“) */
-static void cov_keep(void)   /* z hlidace Loading (10 ms), pl_gui(1) a pl_tick (10×/s); jen cteni stinu registru + pripadne znovu izolovat */
+static void cov_set(int iso) { if (iso == cov_iso) return; cov_pal(iso); cov_iso = iso; cov_rdw = 1; if (iso) cov_n++; }   /* text colours changed => full redraw */
+extern void kryt_yield(void) __attribute__((weak));   /* lvfix cover service: restores the Canon palette and steps aside */
+extern int kryt_keylock(void) __attribute__((weak));   /* lvfix cover is active and swallows keys (cover / boot screen / a1c) */
+extern int kryt_a1_tgt(void) __attribute__((weak));   /* lvfix cover: target is 1x1 with a1 (not Centre) */
+extern int kryt_og(void) __attribute__((weak));   /* lvfix: 5.8K / 5.7K 1.53 with preview from RAM - 1 = pending (first frame not yet), 0 = none, 2 = done / FAULT */
+static void cov_begin(void) { if (pl_shut || pl_pwr_ev) return; if (&kryt_yield) kryt_yield(); cov_want = 1; if (cov_can()) cov_set(1); }   /* let the lvfix cover step aside BEFORE saving the originals (otherwise black "originals") */
+static void cov_keep(void)   /* called from the Loading watcher (10 ms), pl_gui(1) and pl_tick (10x/s); only reads the register shadow and re-isolates if needed */
 {
     if (!cov_want || pl_shut || pl_pwr_ev) return;
-    if (!cov_can()) { cov_set(0); return; }   /* ML menu / HDMI: paletu Canonu zpet (menu se musi videt) */
+    if (!cov_can()) { cov_set(0); return; }   /* ML menu / HDMI: Canon palette back (the menu must be visible) */
     if (!cov_iso) { cov_set(1); return; }
-    {   int chg = 0;   /* Canon zapsal do sve tabulky novou paletu (zmena GUI) ⇒ prevzit jako original, znovu izolovat */
+    {   int chg = 0;   /* Canon wrote a new palette into its table (GUI change) => take it as the original, isolate again */
         for (int c = 0; c < 0x100; c++) { const uint32_t t = (uint32_t)LCD_Palette[3 * c + 2]; if (t != cov_val(c)) { cov_orig[c] = t; chg = 1; } }
         if (chg) { cov_pal(1); cov_tab++; return; } }
-    {   static int ld = -1, lp = -1; const int d = display_is_on() ? 1 : 0, pz = LV_PAUSED ? 1 : 0;   /* zapnuti displeje / konec pauzy LV ⇒ hned znovu (Canon nacita paletu) */
+    {   static int ld = -1, lp = -1; const int d = display_is_on() ? 1 : 0, pz = LV_PAUSED ? 1 : 0;   /* display on / end of LV pause => isolate again right away (Canon reloads the palette) */
         if ((ld >= 0 && d != ld) || (lp >= 0 && pz != lp)) { cov_pal(1); cov_dsp++; }
         ld = d; lp = pz; }
     const uint32_t v = (uint32_t)shamem_read(LCD_Palette[0]), vw = (uint32_t)shamem_read(LCD_Palette[3 * CV_W]);
-    if ((v && v != cov_k) || (vw && vw != cov_w)) { cov_pal(1); cov_re++; }   /* prepsano (Canon / jadro bmp_on ⇒ palette_disable(0)); FX565 [M user: fialovy Loading + ML
-                                                                              * overlaye pri navratu]: Canon index 0 = 0 ⇒ podle nej nepoznat, proto i nas CV_W (Canon 03604d61) */
+    if ((v && v != cov_k) || (vw && vw != cov_w)) { cov_pal(1); cov_re++; }   /* overwritten (Canon / core bmp_on => palette_disable(0)); Canon may leave index 0 at 0, so our CV_W is checked too */
 }
-static void cov_bmp_on(void) { bmp_on(); if (cov_iso) cov_pal(1); }   /* jadro bmp_on() vraci CELOU paletu Canonu (palette_disable(0)) ⇒ pod krytem hned znovu izolovat */
-/* (FX568: hypoteza H3 „text zustal ve druhem bufferu Canonu, flip ho ukaze“ ❌ [M: 0 px u vsech koncu krytu] ⇒ cisteni druheho bufferu odstraneno) */
-static void cov_stop(void) { cov_want = 0; if (!pl_shut && !pl_pwr_ev) cov_set(0); }   /* volajici uz nas text smazal (BMP EMPTY / cerna) */
-/* F1 (research_2026_11_09_creative86c P2): Loading driv kreslil do idle (= Canon offscreen) a kopiroval idle → real BEZ zamku WinSys ⇒ co Canon mezi nasim
- * fill a kopii slozil do offscreen (dialog 86 / pruhledna okna LV), kopie vynesla na displej. Ted primo do zobrazene BMP (real): cela cerna jen pri prvnim
- * kresleni a pri poskozeni (kontrolni body), podtitul jen svym pruhem, tecky jako driv ⇒ cerna pres cernou neblikne, Canon offscreen nepouzivame.
- * full: 0 = tecky, 1 = cela obrazovka (+ podtitul), 2 = jen pruh podtitulu. Na HDMI ph_fill (x <= 0 / >= 720) pokryje celou sirku plátna. */
-static uint32_t xs_real = 0;   /* PC1: zobrazeny buffer pri poslednim celem kresleni — Canon pri restartu LV flipne displej ⇄ offscreen [R + M FX564 CW1: 1 flip / sezeni s prepnutim] */
+static void cov_bmp_on(void) { bmp_on(); if (cov_iso) cov_pal(1); }   /* core bmp_on() restores the WHOLE Canon palette (palette_disable(0)) => re-isolate at once under the cover */
+/* The second Canon BMP buffer is not cleared: measured, none of our text remains there when the cover ends. */
+static void cov_stop(void) { cov_want = 0; if (!pl_shut && !pl_pwr_ev) cov_set(0); }   /* the caller has already erased our text (BMP EMPTY / black) */
+/* Loading draws directly into the displayed BMP (real). Drawing into idle (= Canon offscreen) and copying idle -> real
+ * without the WinSys lock let whatever Canon composed into the offscreen between our fill and the copy (dialog 86,
+ * transparent LV windows) reach the display. Full black only on the first draw and when damage is detected
+ * (check points), the subtitle only within its own band, the dots as before => no black-over-black flicker and
+ * the Canon offscreen is not used.
+ * full: 0 = dots, 1 = whole screen (+ subtitle), 2 = subtitle band only. On HDMI ph_fill (x <= 0 / >= 720) covers
+ * the full canvas width. */
+static uint32_t xs_real = 0;   /* buffer displayed at the last full draw: Canon flips display <-> offscreen on an LV restart (measured: 1 flip per session with a mode switch) */
 static int xs_bad(void)
 {
-    if ((uint32_t)bmp_vram_real() != xs_real) return 1;   /* po flipu je na displeji druhy buffer bez naseho textu ⇒ cele znovu */
+    if ((uint32_t)bmp_vram_real() != xs_real) return 1;   /* after a flip the other buffer, without our text, is shown => redraw everything */
     static const short px[8][2] = { { 4, 4 }, { 715, 4 }, { 4, 475 }, { 715, 475 }, { 360, 40 }, { 360, 440 }, { 100, 240 }, { 620, 240 } };
     for (int k = 0; k < 8; k++) if (bmp_getpixel(px[k][0], px[k][1]) != COLOR_BLACK) return 1;
     return 0;
 }
-static void del_menu_line(int fnt, int y)   /* DLC1: „Press [MENU] to stop deleting“ — tlacitko jako SET u fatalni hlasky (debug.c fatal_set_line) */
+static void del_menu_line(int fnt, int y)   /* "Press [MENU] to stop deleting" - the button is drawn like SET in the fatal error message (debug.c fatal_set_line) */
 {
-    /* FX648 [M user FX647: ramecek nebyl videt]: za krytu je kazdy index krome CV_W / CV_G kryci cerna ⇒ ramecek kreslit barvou krytu.
-     * UI2 (FX650, user 17.11.: „prijde mi vetsi nez u hlasky fatal error“): ramecek + MENU barvou textu (cov_fg2, sedy kryt) jako u Fatal error (cely radek
-     * jednou barvou; driv bily ramecek u sedeho textu), okraj vedle MENU 5 px misto 7 (MENU je o 18 px sirsi nez SET).
-     * UI3 (FX651, user 17.11. po FX650: „ubral bych drobet od zhora a zdola“): ramecek o 2 px nizsi nahore i dole (vnitrni 4 px nad / pod textem misto 6). */
+    /* Under the cover every index except CV_W / CV_G is opaque black => the frame must use a cover colour.
+     * Frame + MENU use the text colour (cov_fg2, gray cover) like the Fatal error message (the whole line in one
+     * colour); margin next to MENU 5 px (MENU is 18 px wider than SET); inner gap 4 px above / below the text. */
     const int wc = cov_fg2(), fk = FONT(FONT_MED, wc, COLOR_BLACK);
     const char *a = "Press ", *k = "MENU", *b = " to stop deleting";
     const int wa = bmp_string_width(fnt, a), wk = bmp_string_width(fnt, k) + 10, wb = bmp_string_width(fnt, b), h = fontspec_height(fnt) + 8;
@@ -767,32 +790,32 @@ static void del_menu_line(int fnt, int y)   /* DLC1: „Press [MENU] to stop del
 }
 static void xs_draw(int full, uint32_t now)
 {
-    int f2 = FONT(FONT_MED, cov_fg2(), COLOR_BLACK);   /* PC1: barvy krytu */
+    int f2 = FONT(FONT_MED, cov_fg2(), COLOR_BLACK);   /* cover colours */
     if (full == 1) { BMP_LOCK( bmp_fill(COLOR_BLACK, 0, 0, 720, 480); ) xs_real = (uint32_t)bmp_vram_real(); }
-    {   char sb[64]; snprintf(sb, sizeof(sb), "%s", xs_sub); const int err = pl_msg_t && !strcmp(sb, pl_msg);   /* LD4: chybova hlaska bez tecek */
+    {   char sb[64]; snprintf(sb, sizeof(sb), "%s", xs_sub); const int err = pl_msg_t && !strcmp(sb, pl_msg);   /* error message: no dots */
         if (full == 2) BMP_LOCK( bmp_fill(COLOR_BLACK, 0, LD_TXT_Y, 720, fontspec_height(f2)); )
         if (sb[0] && err) { if (full) BMP_LOCK( bmp_printf(f2, 360 - bmp_string_width(f2, sb) / 2, LD_TXT_Y, "%s", sb); ) }
-        else if (sb[0]) BMP_LOCK( ld_text(f2, 360, LD_TXT_Y, sb, now, full != 0); ) }   /* LD2: sedy text uprostred; LD4: + animovane tecky */
-    ld_spin(LD_SPIN_X, LD_SPIN_Y, cov_fg2(), cov_iso ? CV_G : COLOR_GRAY(40), now);   /* LD2: ikona nacitani dole uprostred (seda) */
-    if (full && pl_del_cov && !pl_del_stop && pl_del_n > 1) BMP_LOCK( del_menu_line(f2, LD_TXT_Y + 70); )   /* DLC1 */
+        else if (sb[0]) BMP_LOCK( ld_text(f2, 360, LD_TXT_Y, sb, now, full != 0); ) }   /* gray text centred, with animated dots */
+    ld_spin(LD_SPIN_X, LD_SPIN_Y, cov_fg2(), cov_iso ? CV_G : COLOR_GRAY(40), now);   /* loading icon at the bottom centre (gray) */
+    if (full && pl_del_cov && !pl_del_stop && pl_del_n > 1) BMP_LOCK( del_menu_line(f2, LD_TXT_Y + 70); )   /* MENU hint while deleting several clips */
 }
 static void xs_task(void *unused)
 {
     char last[64] = "\x01"; uint32_t ls = 0;
-    while (xs_on && !pl_shut && !pl_pwr_ev) {   /* pravidlo 1 (audit kryt U5): po vypinaci uz ani kreslit, ani bmp_on (EngDrvOut) — driv smycka bezela dal */
+    while (xs_on && !pl_shut && !pl_pwr_ev) {   /* nothing after the power switch: no drawing and no bmp_on (EngDrvOut) */
         uint32_t now = (uint32_t)get_ms_clock();
-        cov_keep(); img_tick(now);   /* PC1; PC2 */
+        cov_keep(); img_tick(now);
         if (!gui_menu_shown()) {
             if (!bmp_is_on()) { cov_bmp_on(); xs_bmpoff_n++; }
-            const int chg = strcmp(last, xs_sub) != 0, rdw = cov_rdw, bad = xs_bad() || rdw; cov_rdw = 0;   /* F1: prekresleni = jen skutecne poskozeni (driv i 1. pruchod a zmena podtitulu) */
+            const int chg = strcmp(last, xs_sub) != 0, rdw = cov_rdw, bad = xs_bad() || rdw; cov_rdw = 0;   /* redraw only on real damage */
             if (bad || chg) { snprintf(last, sizeof(last), "%s", xs_sub); xs_draw(bad ? 1 : 2, now); ls = now; if (bad) xs_rd_n++; }
-            else if (now - ls >= 175u) { xs_draw(0, now); ls = now; }   /* jen tecky */
+            else if (now - ls >= 175u) { xs_draw(0, now); ls = now; }   /* dots only */
         }
         msleep(10);
     }
     xs_run = 0;
 }
-static void gl86e_stub(int also_redraw); static void gl86e_arm(void);   /* GL86E (nize u GL86) */
+static void gl86e_stub(int also_redraw); static void gl86e_arm(void);   /* forward declarations, see the enable stub below */
 static void xs_start(const char *sub)
 {
     snprintf(xs_sub, sizeof(xs_sub), "%s", sub);
@@ -800,16 +823,17 @@ static void xs_start(const char *sub)
     if (xs_on) return;
     xs_addr[0] = (uint32_t)&clrscr; xs_addr[1] = (uint32_t)&canon_gui_enable_front_buffer; xs_addr[2] = (uint32_t)&NotifyBox; xs_addr[3] = (uint32_t)&bmp_off;
     for (int i = 0; i < 4; i++) if (i != 1) xs_ret[i] = patch_instruction(xs_addr[i], MEM(xs_addr[i]), 0xE12FFF1Eu, "lvfix: player Loading");
-    gl86e_arm();   /* GL86E: enable = stub (drzi se az do konce GUI 86, pri prepnuti klipu uz drzeny) */
+    gl86e_arm();   /* enable = stub (held until GUI 86 ends; already held when switching clips) */
     canon_gui_disable_front_buffer(0);
     xs_on = xs_run = 1;
-    cov_begin(); cov_rdw = 0;   /* PC1: izolace palety PRED prvnim kreslenim (cela obrazovka okamzite kryci cerna) */
-    if (!gui_menu_shown()) xs_draw(1, (uint32_t)get_ms_clock());   /* hned, at neni videt ani jeden snimek mezistavu */
+    cov_begin(); cov_rdw = 0;   /* palette isolation BEFORE the first draw (the whole screen is opaque black at once) */
+    if (!gui_menu_shown()) xs_draw(1, (uint32_t)get_ms_clock());   /* right away, so that not a single intermediate frame is visible */
     void *t = task_create("pl_loading", 0x1a, 0x1000, xs_task, 0);
-    if ((uint32_t)t < 0x10000u) { xs_run = 0; xs_tfail++; }   /* FX294: uloha nevznikla (FX293 [M] galerie z 1x1: „loading 1“ pri 101/104 ML 21 ⇒ uloha neexistuje) ⇒ xs_stop by cekal 300 ms na nic */
+    if ((uint32_t)t < 0x10000u) { xs_run = 0; xs_tfail++; }   /* task not created (task table full, seen with 101/104 entries) => xs_stop would wait 300 ms for nothing */
 }
-/* FX527 CR86 (memory research_2026_11_07_creative86): lvplay otevira gate kompozitoru Canonu — kdy pri GUI 86 mimo menu (dialog Creative picture muze jit do BMP).
- * Misto: 0 xs_stop, 1 pl_gui(0), 2 pl_xm_task navrat, 3 quiet restart. Jen citac + cas (RAM), chovani beze zmeny. */
+/* Counters of the places where lvplay re-opens the Canon compositor gate while GUI 86 is up outside the menu (the
+ * "Creative picture" dialog may then reach the BMP). Place: 0 xs_stop, 1 pl_gui(0), 2 pl_xm_task return,
+ * 3 quiet restart. Counter + time only (RAM), no change in behaviour. */
 void canon_gui_enable_front_buffer(int);
 static volatile uint32_t pl_fbo86[4] = { 0 }, pl_fbo86_t[4] = { 0 };
 static void pl_fb_enable(int s)
@@ -817,25 +841,29 @@ static void pl_fb_enable(int s)
     if (*(volatile int *)0x26574 == 86 && !gui_menu_shown()) { pl_fbo86[s]++; pl_fbo86_t[s] = (uint32_t)get_ms_clock(); }   /* CURRENT_GUI_MODE (= PL_GUIMODE) */
     canon_gui_enable_front_buffer(0);
 }
-extern volatile uint32_t lvfix_cr86[] __attribute__((weak));   /* FX527: lvfix CR86 (L1/L0/P/M/N, FBW, PL42) */
-extern volatile uint32_t lvfix_pz7[] __attribute__((weak));    /* FX527: lvfix PZ7 otisk zdroje kopie zoomu HDMI */
-/* PB7 (otisk obsahu dekodovaneho snimku, „obraz stoji“) pocita vzorkovac lvtest z udalosti FRAME (tapi v11). */
-/* GL86 (FX528; user FX526: Creative picture pri prepnuti klipu; CR86 [M FX526/527]: unik L1 3× vzdy ~200 ms po predani Loading pri vstupu do sezeni 3x3 —
- * MLEV_REDRAW pri GUI 86 mimo menu s nepatchnutym canon_gui_enable_front_buffer ⇒ _redraw_do docasne otevre gate a Canon vykresli dialog 86 [K+R]).
- * Start sezeni: xs_stop(0) sundaval patche (enable/clrscr/NotifyBox/bmp_off = bx lr) PRED pl_gui(1) ⇒ prekresleni po prevzeti GUI 86 slo do BMP.
- * Ted: pri predani patche DRZET (uloha Loading konci kvuli tabulce uloh) a sundat az pri odkryti obrazu (1. snimky / galerie / pauza / 3 s), pri pl_gui(0)
- * nebo pri konci sezeni. Po vypinaci nic (patche zustanou jako pri vypnuti za Loading). Paka pl_gl86 rozhodnuta (FX528) ⇒ vzdy drzet
- * (vetev 0 = jako FX527 odstranena pri uklidu 07.11.). */
+extern volatile uint32_t lvfix_cr86[] __attribute__((weak));   /* lvfix_cr86: lvfix counters of GUI 86 redraws (L1/L0/P/M/N, FBW) */
+extern volatile uint32_t lvfix_pz7[] __attribute__((weak));    /* lvfix_pz7: lvfix fingerprint of the HDMI zoom copy source */
+/* The fingerprint of the decoded frame content ("image frozen" check) is computed by the lvtest sampler from the FRAME event (tapi v11). */
+/* While handing over from Loading to the session, the Loading patches (enable / clrscr / NotifyBox / bmp_off = bx lr)
+ * are HELD: MLEV_REDRAW during GUI 86 outside the menu with an unpatched canon_gui_enable_front_buffer makes
+ * _redraw_do open the gate temporarily and Canon draws dialog 86 ("Creative picture") into the BMP - measured
+ * about 200 ms after the hand-over when entering a 3x3 session. Releasing the patches in xs_stop(0) before
+ * pl_gui(1) let that redraw through. The Loading task itself ends (task table limit); the patches are released when
+ * the image is revealed (first frames / gallery / pause / 3 s), at pl_gui(0) or at the end of the session.
+ * Nothing after the power switch (the patches stay, as when powering off during Loading). */
 static volatile int xs_keep = 0, xs_hold = 0;
-/* GL86E (08.11.2026; user po FX560: „po PLAY nejdriv nas Loading, pak kdyz se zobrazi obraz, na ms blikne Creative picture; obcas i pri prepinani klipu“).
- * [M] okamzik = odkryti obrazu: GL86 tam sundaval i patch canon_gui_enable_front_buffer, Canon ale dal drzi dialog GUI 86 (= Creative picture) ⇒ jadro
- * _redraw_do (zebra.c: docasne enable + dialog_redraw + idle_kill_flicker) ho na ms vykreslilo pres kompozitor [K + R memory research_2026_11_07_creative86].
- * [K grep 08.11.] gate kompozitoru (WINSYS_BMP_DIRTY_BIT_NEG) nuluje JEN canon_gui_enable_front_buffer, ROM nikdy [R] ⇒ jedno uzke hrdlo pro vsechny volajici.
- * Ted: enable = stub (B do lvplay: jen citac + LR volajiciho a navrat — vola se i z GUI ulohy, pravidlo 4) po CELOU dobu, kdy prehravac drzi GUI 86
- * (od Loading pres odkryti az do pl_gui(0)); sundat az kdyz Canon dialog 86 opravdu skoncil (GUI rezim != 86 a jiny handler dialogu, strop 1 s).
- * Po vypinaci nic (patch zustane; Canon pri vypnuti kresli s gate zavrenym jako pri cisteni snimace, PL27). Pozn.: lvfix CR86 „P“ pozna jen bx lr ⇒ redraw
- * pri drzenem stubu pocita jako L1 (= zablokovany pokus, ne unik). */
-static volatile uint32_t gl86e_n[3] = { 0 }, gl86e_lr[4] = { 0 }, gl86e_li = 0, gl86e_t = 0;   /* n: 0 Loading/drzeni xs, 1 GUI 86 po odkryti (= driv blik), 2 jinde */
+/* GUI 86 enable stub. Measured: when the image was revealed, releasing the canon_gui_enable_front_buffer patch let
+ * the core _redraw_do (zebra.c: temporary enable + dialog_redraw + idle_kill_flicker) draw the still-open Canon
+ * dialog GUI 86 (= "Creative picture") through the compositor for a few ms. The compositor gate
+ * (WINSYS_BMP_DIRTY_BIT_NEG) is cleared ONLY by canon_gui_enable_front_buffer, never by the ROM => one choke point
+ * for all callers.
+ * So enable = stub (B into lvplay: only a counter + caller LR and return; it is also called from the GUI task,
+ * which must not block) for the WHOLE time the player holds GUI 86 (from Loading through the reveal up to
+ * pl_gui(0)); it is released only after the Canon dialog 86 has really ended (GUI mode != 86 and another dialog
+ * handler, 1 s cap). Nothing after the power switch (the patch stays; Canon draws with the gate closed while
+ * powering off, as during sensor cleaning). Note: lvfix_cr86 "P" detects only bx lr, so a redraw while the stub is
+ * held counts as L1 (= a blocked attempt, not a leak). */
+static volatile uint32_t gl86e_n[3] = { 0 }, gl86e_lr[4] = { 0 }, gl86e_li = 0, gl86e_t = 0;   /* n: 0 Loading / xs hold, 1 GUI 86 after the reveal (where the flash used to happen), 2 elsewhere */
 static volatile int gl86e_pret = -99; static volatile uint32_t gl86e_ins = 0, gl86e_rb = 0, gl86e_try = 0;
 static volatile uint32_t gl86e_wait = 0, gl86e_waitmax = 0, gl86e_cap = 0, gl86e_rel = 0, gl86e_h = 0;
 static void __attribute__((noinline)) gl86e_stub(int also_redraw)
@@ -846,7 +874,7 @@ static void __attribute__((noinline)) gl86e_stub(int also_redraw)
     gl86e_n[k]++;
     if (k) { gl86e_lr[gl86e_li++ & 3u] = lr; gl86e_t = (uint32_t)get_ms_clock(); }
 }
-static void gl86e_arm(void)   /* patch enable ⇒ B gl86e_stub (ARM, +-32 MB; jinak bx lr jako driv); uz drzeny ⇒ nic; jen mimo vypinac */
+static void gl86e_arm(void)   /* patch enable => B gl86e_stub (ARM, +-32 MB; otherwise bx lr); already held => nothing; never after the power switch */
 {
     xs_addr[1] = (uint32_t)&canon_gui_enable_front_buffer;
     if (xs_ret[1] == 0 || pl_shut) return;
@@ -855,47 +883,46 @@ static void gl86e_arm(void)   /* patch enable ⇒ B gl86e_stub (ARM, +-32 MB; ji
     gl86e_ins = (!(to & 3u) && off >= -0x800000 && off < 0x800000) ? (0xEA000000u | ((uint32_t)off & 0x00FFFFFFu)) : 0xE12FFF1Eu;
     gl86e_try++;
     xs_ret[1] = gl86e_pret = patch_instruction(at, MEM(at), gl86e_ins, "lvplay: GL86E enable pri GUI 86");
-    gl86e_rb = MEM(at);   /* readback (pravidlo 14) */
+    gl86e_rb = MEM(at);   /* readback */
 }
-static void gl86e_release(void)   /* enable zpet: jen mimo Loading, po skutecnem konci GUI 86 (pl_gui(0)) nebo pojistkou na konci; po vypinaci nikdy */
+static void gl86e_release(void)   /* enable back: only outside Loading, after GUI 86 has really ended (pl_gui(0)) or by the final fallback; never after the power switch */
 {
     if (xs_ret[1] != 0 || xs_on || pl_shut) return;
     unpatch_memory(xs_addr[1]); xs_ret[1] = -1; gl86e_rel++;
 }
-static void xs_unpatch(void)   /* GL86: drzene patche Loading sundat (gate neotevirat — pri GUI 86 ho drzi pl_gui) */
+static void xs_unpatch(void)   /* release the held Loading patches (do not open the gate - during GUI 86 pl_gui holds it) */
 {
     if (!xs_hold) return;
-    for (int i = 0; i < 4; i++) if (xs_ret[i] == 0 && !(i == 1 && pl_gui_grab)) { unpatch_memory(xs_addr[i]); xs_ret[i] = -1; if (i == 1) gl86e_rel++; }   /* GL86E: enable drzi dal */
+    for (int i = 0; i < 4; i++) if (xs_ret[i] == 0 && !(i == 1 && pl_gui_grab)) { unpatch_memory(xs_addr[i]); xs_ret[i] = -1; if (i == 1) gl86e_rel++; }   /* the enable patch stays held */
     xs_hold = 0;
 }
-static void xs_stop(int reveal_lv)   /* reveal_lv = 1: zpet na zive LV (konec); 0 = predani prehravaci (on kresli dal) */
+static void xs_stop(int reveal_lv)   /* reveal_lv = 1: back to live LV (end); 0 = hand-over to the player (it keeps drawing) */
 {
     if (!xs_on) return;
-    xs_on = 0; pw_cov = 0;   /* KRYT2 P3 */
+    xs_on = 0; pw_cov = 0;
     {   PW(0, xs_sub, (int)((uint32_t)get_ms_clock() - xs_t0),
                               (int)xs_rd_n, (int)xs_bmpoff_n, hdmi_code, !reveal_lv, (int)cov_iso, (int)cov_re, (int)cov_tab, (int)cov_dsp); xs_rd_n = xs_bmpoff_n = 0; }
     for (int i = 0; i < 30 && xs_run; i++) msleep(5);
-    if (xs_keep && !reveal_lv) { xs_hold = 1; }   /* GL86: patche drzet do odkryti */
-    else for (int i = 0; i < 4; i++) if (xs_ret[i] == 0 && !(i == 1 && pl_gui_grab)) { unpatch_memory(xs_addr[i]); xs_ret[i] = -1; if (i == 1) gl86e_rel++; }   /* GL86E */
+    if (xs_keep && !reveal_lv) { xs_hold = 1; }   /* hold the patches until the image is revealed */
+    else for (int i = 0; i < 4; i++) if (xs_ret[i] == 0 && !(i == 1 && pl_gui_grab)) { unpatch_memory(xs_addr[i]); xs_ret[i] = -1; if (i == 1) gl86e_rel++; }   /* the enable patch stays held while GUI 86 is grabbed */
     xs_keep = 0;
-    if (!xs_hold) pl_fb_enable(0);   /* FX527 CR86; GL86: s drzenymi patchi by enable byl bx lr — gate zavre pl_gui(1) */
-    if (reveal_lv) {   /* PC1: konec krytu — nejdriv BMP (nas text pryc), pak paleta Canonu */
-        if (cov_iso && lv && lv_dispsize == 5 && !gui_menu_shown() && !(lf && lf->x5_geo(0, 0)) && !(&kryt_a1_tgt && !kryt_a1_tgt())) {   /* Centre: a1c cernou neprevezme (FX571 +800 ms) */ bmp_fill(COLOR_BLACK, 0, 0, 720, 480); cov_stop();   /* PC2: jen kdyz a1 jeste nebezi (pojistka) */ cov_ho_t = (uint32_t)get_ms_clock() | 1u; cov_ho_n++; }   /* 1x1: cerna
-                                     * predana lvfix a1c (FX296: kryje do zivych snimku a1; pod ui_lock nekryje) — pojistka v cov_tick */
+    if (!xs_hold) pl_fb_enable(0);   /* with held patches enable would be bx lr; pl_gui(1) closes the gate */
+    if (reveal_lv) {   /* end of the cover: first the BMP (our text gone), then the Canon palette */
+        if (cov_iso && lv && lv_dispsize == 5 && !gui_menu_shown() && !(lf && lf->x5_geo(0, 0)) && !(&kryt_a1_tgt && !kryt_a1_tgt())) {   /* Centre: a1c would not take over the black (+800 ms) */ bmp_fill(COLOR_BLACK, 0, 0, 720, 480); cov_stop();   /* only while a1 is not running yet (fallback) */ cov_ho_t = (uint32_t)get_ms_clock() | 1u; cov_ho_n++; }   /* 1x1: the black is handed over to the lvfix a1c cover (covers until live a1 frames; not under ui_lock) - fallback in cov_tick */
         else { if (cov_iso) bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); cov_stop(); pl_lv_reveal(); }
     }
 }
-static uint32_t pl_noff = 0;   /* PL87: cil dekodu v nativu = (cy + 1) radku + cx px (1x3: cy 60 ⇒ r. 61, cx 152 ⇒ 266 B — tentyz vztah) */
-#define PL_DOFF() (lg->doff())   /* GL5 */
-static uint32_t pl_13_doff(void) { return (uint32_t)(pl_13base + (int32_t)pr_xoff); }   /* FX4: klip 1920 @152,60 ⇒ 61·D_PITCH + pr_xoff jako driv */
+static uint32_t pl_noff = 0;   /* decode target in native mode = (cy + 1) rows + cx px (1x3: cy 60 => row 61, cx 152 => 266 B - same relation) */
+#define PL_DOFF() (lg->doff())
+static uint32_t pl_13_doff(void) { return (uint32_t)(pl_13base + (int32_t)pr_xoff); }   /* clip 1920 @152,60 => 61 * D_PITCH + pr_xoff */
 static uint32_t pl_nat_doff(void) { return pl_noff; }
 static uint32_t pl_kelvin(void) { return (pl_inf.wbmode == 9u && pl_inf.kelvin >= 2500u && pl_inf.kelvin <= 10000u) ? pl_inf.kelvin : 5500u; }
-/* nacteni klipu c: hlavicky, sken A (+ B .M00), razeni, otevreni souboru. Vola ctecka (nebo sezeni pred startem uloh). */
-/* PL6: CACHE INDEXU SNIMKU (ML/DATA/<klip>.IDX): sken A+B trval 1–2 s (B na 96 MHz 1,0–1,3 s) ⇒ podruhe ~10 ms.
- * Klic = velikost .MLV + velikost .M00 + cas souboru. */
-#define PLI_MAGIC 0x32494C50u   /* "PLI2" (AU1: + index AUDF; stare PLI1 ⇒ jednou znovu sken) */
+/* load clip c: headers, scan A (+ B .M00), sort, open the files. Called by the reader (or by the session before the tasks start). */
+/* FRAME INDEX CACHE (ML/DATA/<clip>.IDX): the A+B scan takes 1-2 s (B on the 96 MHz SD bus 1.0-1.3 s), a cached load ~10 ms.
+ * Key = .MLV size + .M00 size + file time. */
+#define PLI_MAGIC 0x32494C50u   /* "PLI2": index with AUDF audio blocks; a file with another magic is rescanned once */
 static void pl_idx_name(char *o, int n, const char *path) { const char *b = pl_base(path); int l = 0; char nm[16]; while (b[l] && b[l] != '.' && l < 8) { nm[l] = b[l]; l++; } nm[l] = 0; snprintf(o, n, "ML/DATA/%s.IDX", nm); }
-/* PL16: ML FIO_ReadFile do KESOVANE pameti umi max 8 kB (jinak ASSERT count <= 8192, PL15 pad pl_dec) ⇒ po kusech */
+/* ML FIO_ReadFile into CACHED memory handles at most 8 kB (otherwise ASSERT count <= 8192) => read in chunks */
 static int pl_fread(FILE *f, void *dst, uint32_t n)
 {
     if ((uint32_t)dst & 0x40000000u) return FIO_ReadFile(f, dst, n);
@@ -911,7 +938,7 @@ static int pl_idx_load(ser_mlv_t *m)
     if (ok) { uint32_t n = h[4];
         ok = pl_fread(f, pv_off, n * 4u) == (int)(n * 4u) && pl_fread(f, pv_sz, n * 4u) == (int)(n * 4u) && pl_fread(f, pv_fr, n * 4u) == (int)(n * 4u) && pl_fread(f, pv_fi, n) == (int)n;
         if (ok) pv_n = n;
-        if (ok && h[5] && au_off) {   /* AU1: [au_n, au_bsz, au_t0_us, 0] + au_off[au_n] + au_fi[au_n] */
+        if (ok && h[5] && au_off) {   /* audio index: [au_n, au_bsz, au_t0_us, 0] + au_off[au_n] + au_fi[au_n] */
             uint32_t a[4]; ok = h[5] <= AU_N && pl_fread(f, a, 16) == 16 && a[0] == h[5] && pl_fread(f, au_off, a[0] * 4u) == (int)(a[0] * 4u) && pl_fread(f, au_fi, a[0]) == (int)a[0];
             if (ok) { au_n = a[0]; au_bsz = a[1]; au_t0_us = (int32_t)a[2]; } else { au_idx_reset(); pv_n = 0; } } }
     FIO_CloseFile(f);
@@ -925,40 +952,41 @@ static void pl_idx_save(ser_mlv_t *m)
     FILE *f = FIO_CreateFile(fn); if (!f) return;
     uint32_t h[6] = { PLI_MAGIC, m->size, m->span, m->ts, pv_n, au_n };
     FIO_WriteFile(f, h, sizeof(h)); FIO_WriteFile(f, pv_off, pv_n * 4u); FIO_WriteFile(f, pv_sz, pv_n * 4u); FIO_WriteFile(f, pv_fr, pv_n * 4u); FIO_WriteFile(f, pv_fi, pv_n);
-    if (au_n) { uint32_t a[4] = { au_n, au_bsz, (uint32_t)au_t0_us, 0 }; FIO_WriteFile(f, a, 16); FIO_WriteFile(f, au_off, au_n * 4u); FIO_WriteFile(f, au_fi, au_n); }   /* AU1 */
+    if (au_n) { uint32_t a[4] = { au_n, au_bsz, (uint32_t)au_t0_us, 0 }; FIO_WriteFile(f, a, 16); FIO_WriteFile(f, au_off, au_n * 4u); FIO_WriteFile(f, au_fi, au_n); }   /* audio index */
     FIO_CloseFile(f);
 }
 static void pl_merge(uint32_t na);
-/* BPP1 (16.10.2026): klipy se snizenym signalem (crop_rec Bit depth 12/10/9/8 = white 6000/2840/2550/2250, ML lossless 12…8 b = white 5586…2269)
- * dekoduje HW jako 14 b ⇒ nahled o 2–6 EV tmavsi. ISO push C0F42744 (ML lv-img-engio ISO_PUSH_REGISTER_D5: cele EV na kanal, za odbockou RAW —
- * stejny registr kompenzuje crop_rec za REC 0x02/04/05/06) = round(log2((16200 − black) / (white − black))). 14b klip ⇒ 0 ⇒ zadny zapis. */
+/* Clips with reduced signal (crop_rec Bit depth 12/10/9/8 = white 6000/2840/2550/2250, ML lossless 12...8 bit =
+ * white 5586...2269) are decoded by the HW as 14 bit => preview 2-6 EV too dark. ISO push C0F42744 (ML lv-img-engio
+ * ISO_PUSH_REGISTER_D5: whole EV per channel, after the RAW tap - the same register compensates crop_rec during REC
+ * 0x02/04/05/06) = round(log2((16200 - black) / (white - black))). 14-bit clip => 0 => no write. */
 static volatile uint32_t pl_push = 0, pl_push_w = 0, pl_push_n = 0, pl_push_re = 0, pl_push_pre = 0;
-static volatile uint32_t pl_push_spn = 0, pl_push_spfix = 0;   /* FX355: zapisy ISO push v CBR_VSYNC_SETPARAM / z toho registr jiny (Canon prepsal) */
-/* FX194: ISO push vzdy (paka pl_push_on rozhodnuta, 0 = bez push odstraneno pri uklidu 07.11.) */
-static volatile uint32_t pl_push_stop = 0;   /* FX197 R2: 1 = sezeni konci (pred stream_end / restartem LV) ⇒ zadny dalsi zapis z ticku */
+static volatile uint32_t pl_push_spn = 0, pl_push_spfix = 0;   /* ISO push writes in CBR_VSYNC_SETPARAM / of those, register found changed (Canon overwrote it) */
+/* ISO push is always applied (no switch). */
+static volatile uint32_t pl_push_stop = 0;   /* 1 = the session is ending (before stream_end / LV restart) => no more writes from the tick */
 static uint32_t pl_push_of(uint32_t black, uint32_t white)
 {
     if (white <= black + 16u || white >= 15000u || black >= 4096u) return 0;
-    uint32_t r16 = (16200u - black) * 16u / (white - black), n = 0;   /* 16 × pomer */
-    while (n < 7u && r16 >= (23u << n)) n++;   /* 23/16 ≈ √2 ⇒ zaokrouhleni log2 */
+    uint32_t r16 = (16200u - black) * 16u / (white - black), n = 0;   /* 16 x ratio */
+    while (n < 7u && r16 >= (23u << n)) n++;   /* 23/16 ~ sqrt(2) => rounding of log2 */
     return n;
 }
-static void pl_push_tick(void)   /* z pl_tick (rl_task lvfix 10×/s, ne z haku GUI) */
+static void pl_push_tick(void)   /* from pl_tick (lvfix rl_task 10x/s, not from a GUI hook) */
 {
-    if (pl_push_stop) return;   /* FX197 R2: obnova probehla synchronne v pl_push_end; restart LV vraci registr Canonu */
-    uint32_t want = (pl_streaming && pl_mode == 0 && lv && !RECORDING) ? pl_push : 0u;   /* BPN1: v galerii nikdy ([M] fx580 P01: galerie +6 EV po 8b klipu) */
+    if (pl_push_stop) return;   /* restored synchronously in pl_push_end; the LV restart brings back the Canon register value */
+    uint32_t want = (pl_streaming && pl_mode == 0 && lv && !RECORDING) ? pl_push : 0u;   /* never in the gallery (measured: gallery +6 EV after an 8-bit clip) */
     want = want | (want << 8) | (want << 16) | (want << 24);
     if (want == pl_push_w) { if (want && (uint32_t)shamem_read(0xC0F42744u) != want) { EngDrvOutLV(0xC0F42744u, want); pl_push_re++; } return; }
     if (!pl_push_w) pl_push_pre = (uint32_t)shamem_read(0xC0F42744u);
     EngDrvOutLV(0xC0F42744u, want ? want : pl_push_pre); pl_push_w = want; pl_push_n++;
 }
-static void pl_push_end(void)   /* FX197 R2: pred stream_end — puvodni hodnota (jednou), pak uz nic (Canon pri restartu LV nastavi svou) */
+static void pl_push_end(void)   /* before stream_end: original value (once), then nothing (Canon sets its own value on the LV restart) */
 {
     pl_push_stop = 1;
-    if (pl_push_w && !pl_pwr_ev) { EngDrvOutLV(0xC0F42744u, pl_push_pre); pl_push_w = 0; pl_push_n++; }   /* RV1 (B1): po vypinaci nic */
+    if (pl_push_w && !pl_pwr_ev) { EngDrvOutLV(0xC0F42744u, pl_push_pre); pl_push_w = 0; pl_push_n++; }   /* nothing after the power switch */
 }
-static volatile int32_t pl_last_nb = -5;   /* PB10: VIDF v .M00 posledniho sezeni */
-static volatile uint32_t sd_wd_n = 0;   /* PB11: hlidac zamku ovladace SD (sd_watchdog u pl_tick) */
+static volatile int32_t pl_last_nb = -5;   /* VIDF frames in the .M00 of the last session */
+static volatile uint32_t sd_wd_n = 0;   /* SD controller lock watchdog (sd_watchdog in pl_tick) */
 static int pl_load(int c)
 {
     pl_loading = 1; snprintf(pl_ph, sizeof(pl_ph), "reading clip...");
@@ -968,95 +996,95 @@ static int pl_load(int c)
     ser_mlv_t *m = &ser_mlv[c]; pr_m = m; pl_cur_clip = c; pl_menu_sel = c;
     uint32_t t0 = (uint32_t)get_ms_clock();
     if (!pl_head(m)) { PL_MSG("%s: cannot read header", pl_base(m->path)); pl_loading = 0; return 0; }
-    if (pl_streaming && pl_p5_ok()) {   /* P5: 1x1 klip jineho presetu / 1x1 klip v 1x3 / 3x3 / 1x3 nebo 3x3 klip v 1x1 sezeni ⇒ konec sezeni, prepnout, znovu */
+    if (pl_streaming && pl_p5_ok()) {   /* 1x1 clip of another preset / 1x1 clip in 1x3 / 3x3 / 1x3 or 3x3 clip in a 1x1 session => end the session, switch, start again */
         const int t = pl_tgt_of(m), nt = pl_tgt_now((uint32_t)shamem_read(0xC0F06804u));
         if (t && t != nt && ((t & 0xFF) == 4 || lg->kind == LVM_X5) && pl_xm_can(t) && !pl_p5_again(t)) {
-            pl_relaunch = c; pl_rl_tgt = t; pl_p5_rel++; xs_start("Loading clip"); pl_quit = 1;   /* LD3/LD4: obecny text */   /* FX278: cil restartu */
+            pl_relaunch = c; pl_rl_tgt = t; pl_p5_rel++; xs_start("Loading clip"); pl_quit = 1;   /* generic text */   /* restart target */
             SP(10, m->path, m->xr, m->yr, (int)pl_inf.rw, (unsigned)t, (unsigned)nt); pl_loading = 0; return 0; } }
-    if (lg->kind != LVM_X5 && !pl_fmt_ok(m) && pl_streaming && pl_kind_of(m) && pl_kind_of(m) != lg->kind && pl_xm_can(pl_kind_of(m))) {   /* PX1: jiny rezim ⇒ konec sezeni, prepnout LV, znovu; PLAY1: z 1x1 ne */
+    if (lg->kind != LVM_X5 && !pl_fmt_ok(m) && pl_streaming && pl_kind_of(m) && pl_kind_of(m) != lg->kind && pl_xm_can(pl_kind_of(m))) {   /* other mode => end the session, switch LV, start again; not from 1x1 */
         pl_relaunch = c; xs_start("Loading clip"); pl_quit = 1; SP(11, m->path, pl_kind_of(m)); pl_loading = 0; return 0; }
-    if (pl_fmt_ok(m) && pl_streaming && pl_kind_of(m) == LVM_13 && lg->kind == LVM_13) {   /* PLAY54: pojistka smycky — 2. restart PX8 tehoz klipu 2.39 / 2.35 = klic nepotvrzen */
+    if (pl_fmt_ok(m) && pl_streaming && pl_kind_of(m) == LVM_13 && lg->kind == LVM_13) {   /* loop guard: a second geometry restart for the same 2.39 / 2.35 clip means the geometry key was not confirmed */
         const int g = pl_geo_of(m), gn = pl_geo_now();
         if ((g == 1 || g == 2) && g != gn && pl_g13_rlc == c) pl_g13_miss("PX8 znovu tyz klip", g, gn);
         if (pl_geo_of(m) == pl_geo_now()) pl_g13_rlc = -1; }
-    if (pl_fmt_ok(m) && pl_streaming && pl_kind_of(m) == LVM_13 && lg->kind == LVM_13 && pl_geo_of(m) != pl_geo_now() && pl_xm_can(pl_tgt13(pl_geo_of(m)))) {   /* PX8 (lg 1x3 ⇒ PLAY1 nedotceno); PLAY54: cil s klicem 2.39 / 2.35 */
+    if (pl_fmt_ok(m) && pl_streaming && pl_kind_of(m) == LVM_13 && lg->kind == LVM_13 && pl_geo_of(m) != pl_geo_now() && pl_xm_can(pl_tgt13(pl_geo_of(m)))) {   /* 1x3 geometry restart (lg 1x3 only, 1x1 path untouched); target with the 2.39 / 2.35 key */
         pl_g13_rlc = (pl_geo_of(m) == 1 || pl_geo_of(m) == 2) ? c : -1;
         pl_relaunch = c; xs_start("Loading clip"); pl_quit = 1;
         SP(12, m->path, m->xr, m->yr, pl_geo_of(m), pl_geo_now()); pl_loading = 0; return 0; }
-    if (pl_fmt_ok(m) && pl_streaming && lg->kind == LVM_NAT && pl_kind_of(m) == LVM_NAT && pl_c169() && !pl_c169_fit(m) && pl_xm_can(2)) {   /* C169: klip mimo pas orezu */
+    if (pl_fmt_ok(m) && pl_streaming && lg->kind == LVM_NAT && pl_kind_of(m) == LVM_NAT && pl_c169() && !pl_c169_fit(m) && pl_xm_can(2)) {   /* 16:9 crop: clip outside the crop band */
         pl_relaunch = c; xs_start("Loading clip"); pl_quit = 1;
         SP(13, m->path, m->xr, m->yr, (int)pl_inf.cy); pl_loading = 0; return 0; }
-    if (pl_fmt_ok(m) && pl_streaming && lg->kind == LVM_NAT && pl_kind_of(m) == LVM_NAT && !pl_c169() && pl_c169_can() && pl_c169_fit(m) && pl_xm_can(2)) {   /* C169: klip 16:9 bez orezu */
+    if (pl_fmt_ok(m) && pl_streaming && lg->kind == LVM_NAT && pl_kind_of(m) == LVM_NAT && !pl_c169() && pl_c169_can() && pl_c169_fit(m) && pl_xm_can(2)) {   /* 16:9 crop: 16:9 clip without crop */
         pl_relaunch = c; xs_start("Loading clip"); pl_quit = 1;
         SP(14, m->path, m->xr, m->yr, (int)pl_inf.cy); pl_loading = 0; return 0; }
-    if (!pl_fmt_ok(m)) { if (pl_af(m)) PL_MSG("%s: 5.7K 1.53 clip - plays in 1080p LiveView only", pl_base(m->path));   /* AF1: sem jen kdyz prepnuti do nativu nejde */
-        else if (pl_fullres(m)) PL_MSG("%s: %dx%d - playback not supported yet", pl_base(m->path), m->xr, m->yr);   /* OG3; AF1: 5.7K 1.53 hraje (nativ), sem jen 5.8K */
-        else if (lg->kind == LVM_X5) { if (pl_tall(m)) PL_MSG("%s: 1x3 clip - play it in 1x3 LiveView", pl_base(m->path));   /* PLAY1 */
+    if (!pl_fmt_ok(m)) { if (pl_af(m)) PL_MSG("%s: 5.7K 1.53 clip - plays in 1080p LiveView only", pl_base(m->path));   /* only reached when switching to native mode is not possible */
+        else if (pl_fullres(m)) PL_MSG("%s: %dx%d - playback not supported yet", pl_base(m->path), m->xr, m->yr);   /* 5.7K 1.53 plays (native mode), only 5.8K gets here */
+        else if (lg->kind == LVM_X5) { if (pl_tall(m)) PL_MSG("%s: 1x3 clip - play it in 1x3 LiveView", pl_base(m->path));
             else if (pl_x5_why == 3) PL_MSG("%s: %dx%d - set Crop mood to this size (now %dx%d)", pl_base(m->path), m->xr, m->yr, &mlvl_rx ? mlvl_rx : 0, &mlvl_ry ? mlvl_ry : 0);
             else PL_MSG("%s: %dx%d (raw %dx%d) - other 1x1 mode (now %dx%d)", pl_base(m->path), m->xr, m->yr, (int)pl_inf.rw, (int)pl_inf.rh, (int)pl_x5g[2], (int)pl_x5g[1]);
             SP(15, pl_x5_why, m->path, m->xr, m->yr, pl_inf.cx, pl_inf.cy, (int)pl_inf.bpp, (int)pl_inf.rw, (int)pl_inf.rh, (int)pl_inf.rp,
                (int)pl_x5g[2], (int)pl_x5g[1], (int)pl_x5g[0], (int)pl_x5g[4], &mlvl_rx ? mlvl_rx : -1, &mlvl_ry ? mlvl_ry : -1, &mlvl_sx ? mlvl_sx : -1, &mlvl_sy ? mlvl_sy : -1); }
-        else if (!pl_tall(m) && pl_inf.rw >= 3000u && pl_ext() && !pl_p5_ok()) PL_MSG("%s: 1x1 clip - HDMI 1x1 off, use LCD", pl_base(m->path));   /* PH5: lvfix_x5h 0 (paka / pojistka / radek INFO) */
-        else if (!pl_tall(m) && pl_inf.rw >= 3000u && pl_p5_ok() && (pl_inf.vcls & 0x20u) && crop_mood_p11_find((int)m->xr, (int)m->yr, (int)pl_inf.rw) < 0) PL_MSG("%s: %dx%d - no 1x1 playback yet", pl_base(m->path), m->xr, m->yr);   /* PH5: preset bez sady pro tento vystup (P5X0 FX649: drive X0 na HDMI — od K-H1x 24.11. ma X0 Full geometrii X5H, hlaska jen kdyz vystup sadu neprijme) */
-        else if (!pl_tall(m) && (m->xr > 2080u || pl_inf.rw >= 3000u)) PL_MSG("%s: 1x1 clip - play it in its Crop mood 1x1 mode", pl_base(m->path));   /* PLAY1; FX510: + RAW x5 (sirka >= 3000) = 1x1 i pro 2K 1920 [M FX509 M06-1847 1920x1080 @824,438] */
+        else if (!pl_tall(m) && pl_inf.rw >= 3000u && pl_ext() && !pl_p5_ok()) PL_MSG("%s: 1x1 clip - HDMI 1x1 off, use LCD", pl_base(m->path));   /* lvfix_x5h 0 (switch / fallback / INFO line) */
+        else if (!pl_tall(m) && pl_inf.rw >= 3000u && pl_p5_ok() && (pl_inf.vcls & 0x20u) && crop_mood_p11_find((int)m->xr, (int)m->yr, (int)pl_inf.rw) < 0) PL_MSG("%s: %dx%d - no 1x1 playback yet", pl_base(m->path), m->xr, m->yr);   /* preset without a register set for this output (message only when the output does not accept the set) */
+        else if (!pl_tall(m) && (m->xr > 2080u || pl_inf.rw >= 3000u)) PL_MSG("%s: 1x1 clip - play it in its Crop mood 1x1 mode", pl_base(m->path));   /* RAW x5 (width >= 3000) = 1x1 even for 2K 1920 (measured: 1920x1080 @824,438) */
         else if (pl_nat && pl_tall(m)) PL_MSG("%s: 1x3 clip - play it in 1x3 LiveView", pl_base(m->path));
         else if (pl_nat) PL_MSG("%s: %dx%d @%d,%d does not fit 1080p LiveView", pl_base(m->path), m->xr, m->yr, pl_inf.cx, pl_inf.cy);
         else PL_MSG("%s: %dx%d not supported (1x3 LJ92 only)", pl_base(m->path), m->xr, m->yr);
         SP(16, pl_base(m->path), (int)m->xr, (int)m->yr, (int)pl_inf.cx, (int)pl_inf.cy,
-           (int)pl_inf.bpp, pl_kind_of(m), pl_geo_of(m), pl_tall(m), pl_fullres(m), (int)lg->kind, (int)pl_nat, (int)hdmi_code);   /* FX508 (FX507: HLASKA urizla pl_msg[64], bez tridy) */
+           (int)pl_inf.bpp, pl_kind_of(m), pl_geo_of(m), pl_tall(m), pl_fullres(m), (int)lg->kind, (int)pl_nat, (int)hdmi_code);
         pl_loading = 0; return 0; }
-    const int og = pl_nat && pl_og(m); uint32_t og_h0 = 0, og_s0 = 0;   /* PL58D: 5.8K v nativu */
-    if (pl_nat && og != pl_og_ses) {   /* sezeni 5.8K ma rozteč slotu 10 122 B, 2 zdroje 23 MiB a kompakt; jiny klip v nem (a 5.8K v jinem sezeni) ⇒ restart sezeni (jako AF1) */
+    const int og = pl_nat && pl_og(m); uint32_t og_h0 = 0, og_s0 = 0;   /* 5.8K in native mode */
+    if (pl_nat && og != pl_og_ses) {   /* a 5.8K session has slot pitch 10 122 B, 2 sources of 23 MiB and a compact buffer; another clip in it (or 5.8K in another session) => restart the session */
         SP(17, pl_base(m->path), m->xr, m->yr, og, pl_og_ses, pl_streaming && pl_af_rlc != c ? "RESTART sezeni" : "NEHRAJE");
-        if (pl_streaming && pl_af_rlc != c) { pl_af_rlc = c; pl_relaunch = c; xs_start("Loading clip"); pl_quit = 1; pl_loading = 0; return 0; }   /* LD3: obecny text */
+        if (pl_streaming && pl_af_rlc != c) { pl_af_rlc = c; pl_relaunch = c; xs_start("Loading clip"); pl_quit = 1; pl_loading = 0; return 0; }   /* generic text */
         PL_MSG("%s: not enough player memory", pl_base(m->path)); pl_loading = 0; return 0; }
     if (og) {
         uint32_t P = 0; const uint32_t Hn = lf->nat_H() ? lf->nat_H() : 1288u, need = pl_og_geo(m, Hn, &P, &og_h0, &og_s0);
-        if (need > pl_ring_sz || P != pl_pitch || Hn + 62u > pl_ogc_rows || !pl_ogc[0] || !pl_ogc[1]) {   /* nikdy dekod / kopie mimo slot ani kompakt (DEAD_END 14); zdroje 5.8K zajistuje pl_og_ses */
+        if (need > pl_ring_sz || P != pl_pitch || Hn + 62u > pl_ogc_rows || !pl_ogc[0] || !pl_ogc[1]) {   /* never decode / copy outside the slot or the compact buffer (write outside the allocation); pl_og_ses provides the 5.8K buffers */
             SP(18, pl_base(m->path), (int)need, (int)P, (int)(Hn + 62u),
                (int)pl_ring_sz, (int)pl_pitch, (int)pl_ogc_rows);
             PL_MSG("%s: not enough player memory", pl_base(m->path)); pl_loading = 0; return 0; }
         pl_af_rlc = -1; pl_og_s0 = og_s0;
     }
-    const int af = pl_nat && pl_af(m); int af_top = 0, af_r0 = 0;   /* AF1: 5.7K 1.53 v nativu */
+    const int af = pl_nat && pl_af(m); int af_top = 0, af_r0 = 0;   /* 5.7K 1.53 in native mode */
     if (af) {
         const uint32_t Hn = lf->nat_H() ? lf->nat_H() : 1288u, need = (uint32_t)pl_af_geo(m, Hn, &af_top, &af_r0);
-        if (need > pl_rb_rows || !pl_af_ses) {   /* B_PLAY §7 PAST: AF snimek nikdy do mensiho slotu / zdroje (sezeni AF = zdroj PL_SBSZ_X5; zapis mimo alokaci = DEAD_END 14) */
+        if (need > pl_rb_rows || !pl_af_ses) {   /* an AF frame never goes into a smaller slot / source buffer (AF session = PL_SBSZ_X5 source; a write outside the allocation corrupts memory) */
             SP(19, pl_base(m->path), m->xr, m->yr, (int)pl_inf.cx, (int)pl_inf.cy,
                (int)need, (int)pl_rb_rows, pl_af_ses, (int)pl_sbsz, pl_streaming && pl_af_rlc != c ? "RESTART sezeni se slotem AF" : "NEHRAJE");
-            if (pl_streaming && pl_af_rlc != c) { pl_af_rlc = c; pl_relaunch = c; xs_start("Loading clip"); pl_quit = 1; pl_loading = 0; return 0; }   /* LD3: obecny text */
+            if (pl_streaming && pl_af_rlc != c) { pl_af_rlc = c; pl_relaunch = c; xs_start("Loading clip"); pl_quit = 1; pl_loading = 0; return 0; }   /* generic text */
             PL_MSG("%s: not enough player memory", pl_base(m->path)); pl_loading = 0; return 0; }
         pl_af_rlc = -1;
     }
     pl_W = m->xr; pl_H = m->yr;
-    pl_noff = og ? og_h0 * pl_pitch : (uint32_t)(af ? af_r0 : (int)pl_inf.cy + 1) * D_PITCH + pl_inf.cx / 8u * 14u;   /* AF1: radek klipu R0 (pl_af_geo); PL58D: klip od radku h0, sloupec 0 */
+    pl_noff = og ? og_h0 * pl_pitch : (uint32_t)(af ? af_r0 : (int)pl_inf.cy + 1) * D_PITCH + pl_inf.cx / 8u * 14u;   /* clip row R0 (pl_af_geo); 5.8K: clip from row h0, column 0 */
     if (og) SP(20, pl_base(m->path), m->xr, m->yr,
                (int)pl_inf.cx, (int)pl_inf.cy, (int)pl_pitch, (int)og_h0, (int)og_s0, (int)pl_ring_sz, (int)pl_ogc_rows, (int)lf->nat_H());
-    pl_13base = (int32_t)pl_noff - 266; pl_dec_n = m->yr / 3u;   /* FX4 */
+    pl_13base = (int32_t)pl_noff - 266; pl_dec_n = m->yr / 3u;
     if (!pl_nat) SP(21, pl_base(m->path), m->xr, m->yr, pl_inf.cx, pl_inf.cy, (int)(pl_13base + (int32_t)pr_xoff), (int)pr_xoff);
     if (pl_nat) SP(22, pl_base(m->path), pl_inf.cx, pl_inf.cy, pl_inf.cy + 1, pl_inf.cx / 8 * 14, (int)pl_noff);
     if (lg->kind == LVM_X5) SP(23, pl_base(m->path), m->xr, m->yr, pl_inf.cx, pl_inf.cy,
                                (int)pl_inf.rw, (int)pl_inf.rh, pl_inf.cy, (int)(pl_inf.cy + pl_x5g[3]), pl_inf.cx / 8 * 14, (int)pl_x5_doff(), (int)pl_x5_show(), (int)pl_x5g[0]);
-    pl_dec_clip = af;   /* DC2: v nativu RD kazdy 3. radek; od AF1 jen klip 5.7K 1.53 (1x3 klipy, ktere se vejdou do 1x3, hraji v 1x3 — lg_nat_fits) */
+    pl_dec_clip = af;   /* decode-clip mode (every 3rd row in native mode) only for 5.7K 1.53 clips; 1x3 clips that fit play in 1x3 (lg_nat_fits) */
     if (pl_dec_clip) {
-        pl_dec_top = af_top;   /* LICHY: Shrek r. k nese fazi raw r. k−1 (pl_af_geo) */
+        pl_dec_top = af_top;   /* odd: Shrek row k carries the Bayer phase of raw row k-1 (pl_af_geo) */
         pl_dec_row0 = af_r0 - 3 * af_top;
-        pl_dec_y0 = -1;   /* pruhy BMP dopocita pl_dec_tick (mapovani galerie) */
+        pl_dec_y0 = -1;   /* BMP bars are computed by pl_dec_tick (gallery mapping) */
         SP(24,
            (int)lf->nat_H(), gn_row(0), gn_row(480), pl_dec_top, pl_dec_top + (int)pl_dec_n - 1, af_r0, (int)pl_inf.cy + 1, pl_dec_row0, (int)pl_rb_rows, (int)pl_sbsz, (int)pl_nring);
     }
     snprintf(pr_path[0], sizeof(pr_path[0]), "%s", m->path);
     snprintf(pr_path[1], sizeof(pr_path[1]), "%s", m->path); pr_path[1][0] = 'B'; { int l = strlen(pr_path[1]); pr_path[1][l - 3] = 'M'; pr_path[1][l - 2] = '0'; pr_path[1][l - 1] = '0'; }
     { uint32_t sz; m->span = (FIO_GetFileSize(pr_path[1], &sz) == 0) ? sz : 0; }
-    au_idx_reset();   /* AU1 */
+    au_idx_reset();   /* audio index */
     int na = 0, nb = -5, cached = pl_idx_load(m);
     if (cached) { for (uint32_t i = 0; i < pv_n; i++) { if (pv_fi[i]) nb = nb < 0 ? 1 : nb + 1; else na++; } if (!m->span) nb = -5; }
     else na = pl_scan_f(m->path, m->size, 0);
     uint32_t t1 = (uint32_t)get_ms_clock();
     if (!cached && m->span) { sd_regs_sp("pred skenem B"); nb = pl_scan_f(pr_path[1], m->span, 1); sd_regs_sp("po skenu B"); SP(25, (int)sd_clr, (unsigned)sd_f38, (unsigned)sd_f4c, (unsigned)sd_f50); }
     if (nb <= 0) pr_path[1][0] = 0;
-    pl_last_nb = nb;   /* PB10: pro tapi (SD cast klipu) */
-    if (!cached && au_n && au_sc_fnmin != 0xFFFFFFFFu && au_sc_frmin != 0xFFFFFFFFu && au_rate) {   /* AU1: posun zvuku z timestampu MLV (us od startu zaznamu) */
+    pl_last_nb = nb;   /* for tapi (SD part of the clip) */
+    if (!cached && au_n && au_sc_fnmin != 0xFFFFFFFFu && au_sc_frmin != 0xFFFFFFFFu && au_rate) {   /* audio offset from the MLV timestamps (us from the start of recording) */
         uint64_t ta = ((uint64_t)au_sc_tsa[1] << 32) | au_sc_tsa[0], tv = ((uint64_t)au_sc_tsv[1] << 32) | au_sc_tsv[0];
         int64_t d = (int64_t)ta - (int64_t)tv - (int64_t)au_sc_fnmin * 1000000 * (int64_t)au_bsz / ((int64_t)au_rate * (au_ch ? au_ch : 1u) * (au_bits ? au_bits / 8u : 2u));
         au_t0_us = (d > 2000000 || d < -2000000) ? 0 : (int32_t)d;
@@ -1068,23 +1096,23 @@ static int pl_load(int c)
     SP(28,
        m->path, m->xr, m->yr, (unsigned)pl_inf.vcls, (int)pl_inf.bpp, (int)pl_inf.black, (int)pl_inf.white, (int)pl_inf.fpsn, (int)pl_inf.fpsd, (int)pl_inf.iso, (int)pl_inf.shut_us, (int)pl_inf.diso, (int)pl_inf.disov,
        (int)pl_inf.focal, (int)(pl_inf.apert / 100u), (int)((pl_inf.apert / 10u) % 10u), pl_inf.lens, (int)pl_inf.wbmode, (int)pl_inf.kelvin, pl_inf.y, pl_inf.mo, pl_inf.d, pl_inf.h, pl_inf.mi);
-    pl_push = pl_push_of(pl_inf.black, pl_inf.white);   /* BPP1 */
+    pl_push = pl_push_of(pl_inf.black, pl_inf.white);   /* ISO push for reduced bit depth */
     SP(29, (int)pl_inf.white, (int)pl_inf.black, (int)pl_push,
        (unsigned)shamem_read(0xC0F42744u), (int)pl_push_n, (int)pl_push_re);
     SP(30,
        na, (int)(t1 - t0), (int)pl_scan_err[0], 0, 0u, m->span ? "M00" : "-", nb, (int)((uint32_t)get_ms_clock() - t1), (int)pl_scan_err[1], 0,
        0u, (unsigned)m->span, (int)pv_n, (int)(pv_n ? pv_fr[0] : 0), (int)(pv_n ? pv_fr[pv_n - 1] : 0), (int)gaps);
-    {   uint32_t miss = 0; for (uint32_t i = 0; i < au_n; i++) if (au_off[i] == AU_NONE) miss++;   /* AU1 */
+    {   uint32_t miss = 0; for (uint32_t i = 0; i < au_n; i++) if (au_off[i] == AU_NONE) miss++;   /* audio */
         SP(31, (int)au_fmt, (int)au_ch, (int)au_rate, (int)au_bits,
            (int)au_n, 0, (int)au_bsz, 0, 0, (int)miss, (int)au_t0_us, au_clip_ok() ? "PREHRAJE" : "bez zvuku"); }
-    if (m->span && nb <= 0 && m->span >= (1u << 20)) PL_MSG("SD (.M00) unreadable - CF frames only");   /* PL89: .M00 bez snimku (jen hlavicka, M04-1950: 512 B) neni chyba */
+    if (m->span && nb <= 0 && m->span >= (1u << 20)) PL_MSG("SD (.M00) unreadable - CF frames only");   /* .M00 without frames (header only, e.g. 512 B) is not an error */
     else if (m->span && pl_scan_err[1] && pl_scan_err[1] != 4u) PL_MSG("SD (.M00) read interrupted - frames missing");
     pl_open(0); if (pr_path[1][0]) pl_open(1);
     pl_fr_base = pv_n ? pv_fr[0] : 0; pl_t_base = (uint32_t)get_ms_clock(); pl_eof = 0; pl_cur_k = 0; pl_cur_fr = pl_fr_base;
     pl_loading = 0; pl_ph[0] = 0;
     return pv_n > 0;
 }
-static void pl_merge(uint32_t na)   /* PL11: A [0,na) a B [na,n) jsou kazdy serazene ⇒ slit O(n) (insertion sort pro 16k snimku az ~s) */
+static void pl_merge(uint32_t na)   /* A [0,na) and B [na,n) are each sorted => O(n) merge (insertion sort took up to ~1 s for 16k frames) */
 {
     int sorted = 1; for (uint32_t i = 1; i < pv_n; i++) if (i != na && pv_fr[i] < pv_fr[i - 1]) { sorted = 0; break; }
     if (!sorted || na >= pv_n) { pv_sort(); return; }
@@ -1098,40 +1126,42 @@ static void pl_merge(uint32_t na)   /* PL11: A [0,na) a B [na,n) jsou kazdy sera
     memcpy(pv_off, to, n * 4u); memcpy(pv_sz, tz, n * 4u); memcpy(pv_fr, tf, n * 4u); memcpy(pv_fi, ti, n);
     free(t);
 }
-static uint32_t pl_find_fr(uint32_t fr)   /* prvni index s pv_fr >= fr (pv serazene) */
+static uint32_t pl_find_fr(uint32_t fr)   /* first index with pv_fr >= fr (pv sorted) */
 {
     uint32_t lo = 0, hi = pv_n; while (lo < hi) { uint32_t mid = (lo + hi) / 2u; if (pv_fr[mid] < fr) lo = mid + 1u; else hi = mid; }
     return lo < pv_n ? lo : (pv_n ? pv_n - 1u : 0);
 }
 static uint32_t pl_fps100(void) { return pl_inf.fpsd ? pl_inf.fpsn * 100u / pl_inf.fpsd : 2400u; }
-static int pl_hfr(void) { return pl_inf.fpsd && (uint64_t)pl_inf.fpsn * 1000u > 30500ull * pl_inf.fpsd; }   /* HFR2: klip > 30,5 sn/s */
-static int pl_slow_on(void) { return pl_slow && pl_rt && pl_hfr(); }   /* HFR2: hodiny prehravace 24000/1001 misto fps klipu */
+static int pl_hfr(void) { return pl_inf.fpsd && (uint64_t)pl_inf.fpsn * 1000u > 30500ull * pl_inf.fpsd; }   /* clip > 30.5 fps */
+static int pl_slow_on(void) { return pl_slow && pl_rt && pl_hfr(); }   /* player clock 24000/1001 instead of the clip fps */
 static uint32_t pl_fr_ms(uint32_t dfr) { return (uint32_t)((uint64_t)dfr * 1000u * pl_inf.fpsd / (pl_inf.fpsn ? pl_inf.fpsn : 24000u)); }
 static void pl_seek(int32_t k, int pause) { if (!pv_n) return; if (k < 0) k = 0; if (k >= (int32_t)pv_n) k = (int32_t)pv_n - 1; pl_pause = pause; pl_gen++; pl_seek_k = k; }
-/* PL4: SPOLECNY POOL 3 ZDROJOVYCH BUFFERU pro obe ctecky (max 2 na kartu) + dekoder = ridici uloha.
- * PL3 (P00): 1 buffer na kartu ⇒ CF cetla dalsi snimek az po dekodu predchoziho (44 + 50 ms) ⇒ ~10 sn/s z CF; displej 8,3 sn/s.
- * Ted dekoder pri dekodu drzi 1 buffer, ctecky plni zbyle 2 ⇒ dekoder (50 ms) neceka. Pamet +4,25 MB (3 × 4,75 MB misto 2 × 5 MB). */
+/* SHARED POOL OF 3 SOURCE BUFFERS for both readers (max 2 per card) + the decoder = control task.
+ * With 1 buffer per card the CF reader read the next frame only after the previous one was decoded (44 + 50 ms)
+ * => ~10 fps from CF, 8.3 fps on screen. Now the decoder holds 1 buffer while decoding and the readers fill the
+ * other 2 => the decoder (50 ms) never waits. Memory +4.25 MB (3 x 4.75 MB instead of 2 x 5 MB). */
 #define PL_NSB 3
 #define PL_SBSZ_13 (4864u * 1024u)
-#define PL_SBSZ_OG (23552u * 1024u)   /* PL58D: 23 MiB — snimek 5.8K 20,6–22,9 MB [M] (R5800 1. VIDF 21 376 960 B); vetsi = „prilis velky“ (preskocen) */
-#define PL_SBSZ_X5 (7424u * 1024u)   /* PLAY1: 3.3K 16:9 VIDF ~5,9 MB (0,98 B/px [M 5.7K]), sum az ~7 MB.
- * FX531 [M]: 3 × 11 MB = vetsi snimky se nacetly („prilis velkych“ 0), ale HW dekoder na nich hlasi chybu (dec_mask ≠ 0 ⇒ −100; M07-0010 42 chyb,
- * plynulost 11,6 → 9,1 sn/s) ⇒ zpet 7,25 MB (preskoceni je levnejsi nez chybny dekod). Mez vstupu dekoderu = TODO v1.1. */
-static uint32_t pl_sbsz = PL_SBSZ_13, pl_pitch = D_PITCH, pl_nring = 3u, pl_nsb = PL_NSB;   /* PL58D: pl_nsb = zdroju pouzitelnych ctecka (5.8K 2) */   /* PLAY1: 1x3/nativ beze zmeny (4,75 MB, 3640, 3 sloty); 1x1 x5: 7,25 MB, roztec RAW, 2 sloty */
+#define PL_SBSZ_OG (23552u * 1024u)   /* 23 MiB - a 5.8K frame is 20.6-22.9 MB (measured, first VIDF 21 376 960 B); larger = "too big" (skipped) */
+#define PL_SBSZ_X5 (7424u * 1024u)   /* 3.3K 16:9 VIDF ~5.9 MB (0.98 B/px measured on 5.7K), noisy scenes up to ~7 MB.
+ * Measured with 3 x 11 MB: the larger frames were read (0 "too big"), but the HW decoder reports an error on them
+ * (dec_mask != 0 => -100; 42 errors in one clip, smoothness 11.6 -> 9.1 fps) => 7.25 MB (skipping is cheaper than
+ * a failed decode). The exact decoder input limit is not known yet. */
+static uint32_t pl_sbsz = PL_SBSZ_13, pl_pitch = D_PITCH, pl_nring = 3u, pl_nsb = PL_NSB;   /* pl_nsb = source buffers usable by the readers (5.8K: 2) */   /* 1x3 / native: 4.75 MB, pitch 3640, 3 slots; 1x1 x5: 7.25 MB, RAW pitch, 2 slots */
 #define PL_SBSZ pl_sbsz
 static uint8_t *pl_sb[PL_NSB]; static volatile uint32_t pl_bst[PL_NSB], pl_bk[PL_NSB], pl_bg[PL_NSB]; static volatile int pl_bfi[PL_NSB];
-/* PB1 (casova osa dekoderu a ctecky) sbira vzorkovac lvtest z udalosti DECODED / READ (tapi v11); lvplay nic nemeri. */
+/* The decoder / reader timeline is collected by the lvtest sampler from the DECODED / READ events (tapi v11); lvplay measures nothing. */
 static volatile int32_t pl_want_k = 0, rd_pos[2] = { -1, -1 };
-static volatile uint32_t rd_pgen[2];   /* generace, ke ktere patri rd_pos */
+static volatile uint32_t rd_pgen[2];   /* generation that rd_pos belongs to */
 static volatile int pl_hold = 0, rd_idle[2] = { 1, 1 }, rd_live[2] = { 0, 0 };
 #define rd_runn (rd_live[0] | rd_live[1])
 static volatile uint32_t rd_avg[2] = { 50u, 100u }, pl_late = 0, pl_toobig = 0, pl_early = 0, pl_ahead[2];
 static volatile uint32_t pl_play_ms = 0, pl_play_shown = 0, pl_play_gap = 0;
-static uint32_t pl_clock_k(uint32_t lead)   /* index snimku podle hodin (realny cas), pv_n = za koncem */
+static uint32_t pl_clock_k(uint32_t lead)   /* frame index by the clock (real time), pv_n = past the end */
 {
     uint32_t now = (uint32_t)get_ms_clock();
-    int32_t el = (int32_t)(now - pl_t_base) + (int32_t)lead; if (el < 0) el = 0;   /* PL33: nikdy zaporne */
-    const int sl = pl_slow_on();   /* HFR2 */
+    int32_t el = (int32_t)(now - pl_t_base) + (int32_t)lead; if (el < 0) el = 0;   /* never negative */
+    const int sl = pl_slow_on();   /* HFR slow-motion clock */
     const uint32_t cn = sl ? 24000u : pl_inf.fpsn, cd = sl ? 1001u : pl_inf.fpsd;
     uint32_t tf = pl_fr_base + (uint32_t)((uint64_t)(uint32_t)el * cn / ((uint64_t)cd * 1000u));
     if (!pv_n || tf > pv_fr[pv_n - 1]) return pv_n;
@@ -1148,7 +1178,7 @@ static void pl_reader_task(void *arg)
         uint32_t g = pl_gen;
         if (g != lg) { lg = g; rd_pos[fi] = -1; }
         int32_t base = pl_want_k;
-        if (pl_pause || pl_need1) {   /* pauza / skok: jen presne pozadovany snimek, kdyz je na teto karte */
+        if (pl_pause || pl_need1) {   /* pause / seek: only the requested frame, if it is on this card */
             if (pl_pause && !pl_need1) { rd_idle[fi] = 1; msleep(10); continue; }
             if (base < 0 || base >= (int32_t)pv_n || pv_fi[base] != fi || (rd_pgen[fi] == g && rd_pos[fi] >= base)) { rd_idle[fi] = 1; msleep(5); continue; }
         } else {
@@ -1156,9 +1186,9 @@ static void pl_reader_task(void *arg)
             if (base <= rd_pos[fi]) base = rd_pos[fi] + 1;
             while (base < (int32_t)pv_n && pv_fi[base] != fi) base++;
             if (base >= (int32_t)pv_n) { rd_idle[fi] = 1; msleep(10); continue; }
-            if (pl_rt && (uint32_t)base > pl_clock_k(rd_avg[fi] + 250u)) { rd_idle[fi] = 1; pl_ahead[fi]++; msleep(3); continue; }   /* PL6: necist moc dopredu */
+            if (pl_rt && (uint32_t)base > pl_clock_k(rd_avg[fi] + 250u)) { rd_idle[fi] = 1; pl_ahead[fi]++; msleep(3); continue; }   /* do not read too far ahead */
         }
-        /* volny buffer (max 2 na kartu) */
+        /* free buffer (max 2 per card) */
         int b = -1;
         if (pl_card_cnt(fi) < 2) { uint32_t st = cli(); for (int q = 0; q < (int)pl_nsb; q++) if (pl_bst[q] == 0u) { b = q; pl_bst[q] = 1u; pl_bfi[q] = fi; break; } sei(st); }
         if (b < 0) { rd_idle[fi] = 1; rd_wait++; msleep(3); continue; }
@@ -1170,34 +1200,33 @@ static void pl_reader_task(void *arg)
         if (!ok) { rd_bad[fi]++; pl_bst[b] = 0; rd_pos[fi] = base; rd_pgen[fi] = g; continue; }
         rd_n[fi]++; rd_ms_sum[fi] += dt; if (dt > rd_ms_max[fi]) rd_ms_max[fi] = dt;
         rd_avg[fi] = (rd_avg[fi] * 7u + (dt > 1000u ? 1000u : dt)) / 8u;
-        if (g != pl_gen) { pl_bst[b] = 0; rd_pos[fi] = base; rd_pgen[fi] = g; continue; }   /* mezitim pauza/skok/klip ⇒ zahodit */
+        if (g != pl_gen) { pl_bst[b] = 0; rd_pos[fi] = base; rd_pgen[fi] = g; continue; }   /* pause / seek / clip changed meanwhile => drop */
         if (pl_tprobe) { struct lvplay_tframe f = { .k = (uint32_t)base, .slot = (uint32_t)b, .fi = (uint32_t)fi, .t0 = t0, .dt = dt, .ck = pl_clock_k(0),
-                                                    .fl = (uint32_t)pl_rt | (uint32_t)pl_pause << 1, .ok = pr_ok, .t_start = pl_t_start }; pl_tp(LVPLAY_TP_READ, &f); }   /* PB1 (vzorkovac lvtest) */
+                                                    .fl = (uint32_t)pl_rt | (uint32_t)pl_pause << 1, .ok = pr_ok, .t_start = pl_t_start }; pl_tp(LVPLAY_TP_READ, &f); }   /* lvtest sampler */
         pl_bk[b] = (uint32_t)base; pl_bg[b] = g; pl_bst[b] = 2u; rd_pos[fi] = base; rd_pgen[fi] = g;
     }
-    if (pl_f[fi]) { FIO_CloseFile(pl_f[fi]); pl_f[fi] = 0; }   /* PL30: soubory zustavaly otevrene i po konci prehravani */
+    if (pl_f[fi]) { FIO_CloseFile(pl_f[fi]); pl_f[fi] = 0; }   /* close the file at the end of playback */
     rd_idle[fi] = 1; rd_live[fi] = 0;
 }
-/* ═══ PL15 GALERIE NAHLEDU: nahledy se skladaji do RAW platna (1920×2340, 14 bit) v jednom slotu kruhu a jdou stejnou HW cestou
- * jako video ⇒ barevne, s desqueeze, ramecek vyberu vzdy sedi. Mrizka 3×2, bunka 640×1170 px, nahled 600×1100 (ulozeny 300×550 px =
- * 150×275 Bayer ctveric, ×2 nejblizsi soused). Cache ML/DATA/<klip>.THM (uint16, ~330 kB, klic velikost + cas). */
-/* FX286 GALBIG (user 20.10.: „nezvetsit nahledy? ted je to zbytecne zmacknute v 2.39“): bunky ~2,41:1 (klipy jsou vetsinou 2.39/2.35/2.46) —
- * velka mrizka 2×2 (nahled 896×1100 platna = LCD 336×139,6), mala 3×3 (576×704 = LCD 216×89,3); klip CELY (pruhy GAL_BLACK, zadny orez).
- * Sirka nahledu nasobek 64 px ⇒ radek 1568 / 1008 B = nasobek 16 ⇒ DMA w·h % 16 pro libovolnou vysku. Nova magie cache (PLTA/PLTB) ⇒ 1× pregenerovat.
- * UK24: varianta FX286 (paka gal_big, vychozi 0) pryc ⇒ vzdy rozlozeni FX285 (3×2 608×1100 / 4×3 464×720, vyrez stredu). [E /ml_5d/builds/FX286_GALBIG/geom.txt] */
-/* FX288 (user 20.10.: „vyuzit vic vysky, dole nic neni; hlavne videt vic dlazdic“; FX287 2.4:1 ⇒ zpet gal_big 0) — GALERIE VZDY VE 3x3 (nativ 1080p):
- * obraz pres cele LCD 720×480 (mapovani GL4 zmerene 60×: x 0→160, 720→2063, r 0→37, 480→1310); v 1x3 jen pas 2.46 (BMP 96..384).
- * Mrizka 3×3 / Q 4×4 (driv 3×2 / 4×3), dlazdice 228×126 (nahled 1.63 svisle orezany na stred) / 174×91, dole lista s info vybraneho klipu.
- * 0 = galerie v bezicim 1x3 / 3x3 jako FX285. Jen s gal_big 0 (nahledy 608 / 464 px siroke). */
+/* THUMBNAIL GALLERY: thumbnails are composed into a RAW canvas (1920x2340, 14 bit) in one ring slot and go through
+ * the same HW path as video => colour, desqueeze, the selection frame always matches. Grid 3x2, cell 640x1170 px,
+ * thumbnail 600x1100 (stored 300x550 px = 150x275 Bayer quads, x2 nearest neighbour). Cache ML/DATA/<clip>.THM
+ * (uint16, ~330 kB, key size + time). */
+/* Layout in 1x3: big grid 3x2 (thumbnail 608x1100 canvas px), small grid 4x3 (464x720), centre crop of the clip.
+ * The EDMAC copy needs w * h % 16 == 0 (holds for both sizes, see GT_BPR / GT3_BPR). */
+/* GALLERY ALWAYS IN 3x3 (native 1080p): the image covers the whole LCD 720x480 (mapping measured at 60 points:
+ * x 0->160, 720->2063, row 0->37, 480->1310); in 1x3 only the 2.46 band (BMP 96..384) would be used.
+ * Grid 3x3 / Q 4x4 (in 1x3: 3x2 / 4x3), tiles 228x126 (1.63 thumbnail cropped vertically to the centre) / 174x91,
+ * bottom bar with info on the selected clip. gal_full 0 = gallery in the running 1x3 / 3x3 mode. */
 static const uint32_t gal_full = 1;
 static int gal_fh(void) { return gal_full && lg->kind == LVM_NAT; }
 #define GAL_FH_Y0 42
-static uint32_t pu_hb_get(void);   /* FX289: kryti INFO do souhrnu (pu_hb_val je definovana az u OSD) */
+static uint32_t pu_hb_get(void);   /* forward declaration for the summary (pu_hb_val is defined later, at the OSD) */
 #define GT_QW 150u
 #define GT_QH 275u
 #define GAL_BLACK 2047u
 #define GAL_SEL 16000u
-static uint16_t *gt_buf = 0; static void *gt_raw = 0;   /* GT_QW*GT_QH*4, vzdy pres nekesovany alias */
+static uint16_t *gt_buf = 0; static void *gt_raw = 0;   /* GT_QW*GT_QH*4, always through the uncached alias */
 static inline void raw_unpack8(const uint16_t *q, uint32_t *v)
 {
     v[0] = q[0] >> 2; v[1] = (q[0] & 3u) << 12 | q[1] >> 4; v[2] = (q[1] & 0xFu) << 10 | q[2] >> 6; v[3] = (q[2] & 0x3Fu) << 8 | q[3] >> 8;
@@ -1209,30 +1238,31 @@ static inline void raw_pack8(uint16_t *q, const uint32_t *v)
     q[3] = (uint16_t)((v[3] & 0xFFu) << 8 | v[4] >> 6); q[4] = (uint16_t)((v[4] & 0x3Fu) << 10 | v[5] >> 4); q[5] = (uint16_t)((v[5] & 0xFu) << 12 | v[6] >> 2);
     q[6] = (uint16_t)((v[6] & 3u) << 14 | v[7]);
 }
-static void gal_fill_blocks(uint8_t *slot, int row, uint32_t b0, uint32_t nb, uint32_t val)   /* GL4: absolutni radek slotu, b0 = 8px blok od zacatku radku */
+static void gal_fill_blocks(uint8_t *slot, int row, uint32_t b0, uint32_t nb, uint32_t val)   /* absolute slot row, b0 = 8 px block from the row start */
 {
     uint32_t v[8]; uint16_t blk[7]; for (int k = 0; k < 8; k++) v[k] = val; raw_pack8(blk, v);
     uint16_t *r = (uint16_t *)(((uint32_t)slot & ~0x40000000u) + (uint32_t)row * D_PITCH) + b0 * 7u;
     for (uint32_t b = 0; b < nb; b++) memcpy(r + b * 7u, blk, 14);
 }
-/* PL18: CPU zapis do obrazove pameti jen ~10 MB/s (PL17: clear 809 ms, blit 1105 ms / 6 nahledu) ⇒ kopirovani EDMAC
- * (ML edmac_copy_rectangle_adv, kanaly 0x19/0x11; RAW video je pri prehravani vyp). Nahled se uklada uz ZABALENY v rozliseni
- * platna (608×1100 px = 1064 B × 1100 r., .THM „PLT2“ ~1,17 MB) ⇒ cteni z karty primo do nekesovaneho bufferu + 1 DMA. */
-#define GT_W 608u   /* FX285 (FX286 896 pryc v UK24) */
+/* CPU writes into image memory reach only ~10 MB/s (clear 809 ms, blit 1105 ms for 6 thumbnails) => EDMAC copy
+ * (ML edmac_copy_rectangle_adv, channels 0x19/0x11; RAW video is off during playback). The thumbnail is stored
+ * already PACKED at canvas resolution (608x1100 px = 1064 B x 1100 rows, .THM ~1.17 MB) => read from the card
+ * directly into the uncached buffer + 1 DMA. */
+#define GT_W 608u
 #define GT_H 1100u
-#define GT_BPR (GT_W / 8u * 14u)   /* 1568 B (FX285 1064 B) na radek; × 1100 % 16 == 0 (podminka EDMAC) */
+#define GT_BPR (GT_W / 8u * 14u)   /* 1064 B per row; x 1100 % 16 == 0 (EDMAC requirement) */
 #define GT_SZ (GT_BPR * GT_H)
 void *edmac_copy_rectangle_adv(void *dst, void *src, int src_width, int src_x, int src_y, int dst_width, int dst_x, int dst_y, int w, int h);
-static uint8_t *gal_stg = 0, *gal_blk = 0;   /* nekesovane: staging nahledu (pl_sb[1]) a cerna dlazdice (pl_sb[2]) */
+static uint8_t *gal_stg = 0, *gal_blk = 0;   /* uncached: thumbnail staging (pl_sb[1]) and black tile (pl_sb[2]) */
 static int gal_blk_ok = 0;
 static volatile uint32_t gal_dma_n = 0;
-static void gal_dma_abs(uint8_t *slot, uint32_t xb, int row, uint8_t *src, uint32_t w, uint32_t h)   /* GL4: xb bajty od zacatku radku slotu, absolutni radek */
+static void gal_dma_abs(uint8_t *slot, uint32_t xb, int row, uint8_t *src, uint32_t w, uint32_t h)   /* xb bytes from the slot row start, absolute row */
 {
     edmac_copy_rectangle_adv((void *)((uint32_t)slot | 0x40000000u), (void *)((uint32_t)src | 0x40000000u), (int)w, 0, 0, (int)D_PITCH, (int)xb, row, (int)w, (int)h);
     gal_dma_n++;
 }
-static void gal_dma(uint8_t *slot, uint32_t xb, int y, uint8_t *src, uint32_t w, uint32_t h) { gal_dma_abs(slot, pr_xoff + xb, 61 + y, src, w, h); }   /* xb = bajty od zacatku obrazu, y obrazovy radek (muze byt < 0) */
-static void gal_blk_make(void)   /* cerna dlazdice 1064 × 1100 (1× za sezeni, CPU pres kesovany alias) */
+static void gal_dma(uint8_t *slot, uint32_t xb, int y, uint8_t *src, uint32_t w, uint32_t h) { gal_dma_abs(slot, pr_xoff + xb, 61 + y, src, w, h); }   /* xb = bytes from the image start, y image row (may be < 0) */
+static void gal_blk_make(void)   /* black tile 1064 B x 1100 rows (once per session, CPU through the cached alias) */
 {
     if (gal_blk_ok) return;
     uint16_t *c = (uint16_t *)((uint32_t)gal_blk & ~0x40000000u); uint32_t v[8]; for (int q = 0; q < 8; q++) v[q] = GAL_BLACK;
@@ -1240,12 +1270,14 @@ static void gal_blk_make(void)   /* cerna dlazdice 1064 × 1100 (1× za sezeni, 
     for (uint32_t r = 1; r < GT_H; r++) memcpy((uint8_t *)c + r * GT_BPR, c, GT_BPR);
     sync_caches(); gal_blk_ok = 1;
 }
-/* PH3 (05.11. noc; FX505 [M] HDMI: 4.1K 16:9 v ramu 5.7K ⇒ „boky = posledni pixel roztazeny do stran“; #17 06.10. [M] totez v nativu): kruh je od alokace NULOVY
- * a RAW 0 lezi hluboko pod cernou (2047) — develop ho cerne nezobrazi; galerie maze cernou urovni GAL_BLACK 2047 a je cerna [M] ⇒ vse mimo obdelnik klipu
- * (radky nad/pod, boky) zabalenou 2047. Dekoder pise jen obdelnik (EDMAC xb = W·14/8, skip do rozteci) ⇒ staci 1× za sezeni. CPU pres nekesovany alias. */
+/* The ring is ZERO from allocation and RAW 0 lies far below black (2047), so the develop step does not show it as
+ * black (measured: the edge pixel looks stretched sideways, on HDMI and in native mode); the gallery clears with
+ * the black level GAL_BLACK 2047 and is black (measured) => everything outside the clip rectangle (rows above /
+ * below, sides) is filled with packed 2047. The decoder writes only the rectangle (EDMAC xb = W*14/8, skip to the
+ * pitch) => once per session is enough. CPU through the uncached alias. */
 static void pl_slot_black(uint8_t *slot, uint32_t doff, uint32_t W, uint32_t H, uint32_t sz)
 {
-    static uint8_t blk[D_PITCH]; static int ok = 0;   /* 1 radek slotu = 260 × 14 B cerne */
+    static uint8_t blk[D_PITCH]; static int ok = 0;   /* 1 slot row = 260 x 14 B of black */
     if (!slot || pl_pitch != D_PITCH) return;
     if (!ok) { uint32_t v[8]; for (int q = 0; q < 8; q++) v[q] = GAL_BLACK; raw_pack8((uint16_t *)blk, v); for (uint32_t b = 1; b < D_PITCH / 14u; b++) memcpy(blk + b * 14u, blk, 14); ok = 1; }
     const uint32_t r0 = doff / D_PITCH, c0 = doff % D_PITCH, cw = W * 14u / 8u, rows = sz / D_PITCH, c1 = c0 + cw;
@@ -1255,98 +1287,102 @@ static void pl_slot_black(uint8_t *slot, uint32_t doff, uint32_t W, uint32_t H, 
         else { memcpy(row, blk, c0); memcpy(row + c1, blk + c1, D_PITCH - c1); }
     }
 }
-/* PH4 (FX506 [M user]: klip 1808×2268 po prepnuti v sezeni ⇒ vedle klipu zase roztazeny pixel): cerneni pri KAZDE zmene obdelniku klipu 1x3 (start sezeni
- * i prepnuti klipu bez restartu — 2.39 / 2.20 / 5.7K sdili ramec 2.46), ne jen pri startu a ≠ 1920×2340. Vola rozhodovaci smycka (ctecky stoji, dekod je tataz uloha). */
+/* Black fill on EVERY change of the 1x3 clip rectangle (session start and clip switch without a restart -
+ * 2.39 / 2.20 / 5.7K share the 2.46 frame), not only at start for sizes != 1920x2340 (measured: otherwise the
+ * stretched edge pixel appears next to the clip). Called by the decision loop (readers stopped, decode runs in
+ * the same task). */
 static uint32_t pl_ring_sz = 0, pl_blk_doff = 0xFFFFFFFFu, pl_blk_wh = 0, pl_blk_n = 0;
 static void pl_ring_black(void)
 {
-    if (!pl_ring_sz || (lg->kind != LVM_13 && !(pl_nat && pl_af_ses))) return;   /* AF1: i nativ se sloty AF (ctecka DC2 cte i radky nad / pod klipem; jiny klip v sezeni AF = jiny obdelnik) */
+    if (!pl_ring_sz || (lg->kind != LVM_13 && !(pl_nat && pl_af_ses))) return;   /* also native mode with AF slots (the reader also reads rows above / below the clip; another clip in an AF session = another rectangle) */
     const uint32_t d = PL_DOFF(), wh = (pl_W << 16) | pl_H;
     if (d == pl_blk_doff && wh == pl_blk_wh) return;
     const uint32_t tb = (uint32_t)get_ms_clock();
-    for (int i = 0; i < PR_NB; i++) pl_slot_black(pr_ring[i], d, pl_W, pl_H, pl_ring_sz);   /* AF1: nealokovany 3. slot (pr_ring 0) pl_slot_black preskoci */
+    for (int i = 0; i < PR_NB; i++) pl_slot_black(pr_ring[i], d, pl_W, pl_H, pl_ring_sz);   /* pl_slot_black skips the unallocated 3rd slot (pr_ring 0) */
     pl_blk_doff = d; pl_blk_wh = wh; pl_blk_n++;
     SP(32, (int)pl_W, (int)pl_H, (int)d, (int)pl_nring, (int)((uint32_t)get_ms_clock() - tb), (int)pl_blk_n);
 }
-static int gal_xtiles(uint32_t width, uint32_t *xs)   /* FX286: pozice dlazdic GT_BPR pres sirku (posledni zarovnana na konec); FX285 1064 B ⇒ 0/1064/2128/sirka−1064 */
+static int gal_xtiles(uint32_t width, uint32_t *xs)   /* tile x positions (GT_BPR) across the width, the last one aligned to the end */
 {
     const uint32_t w = GT_BPR; int n = 0; uint32_t x = 0;
     while (n < 7) { if (x + w >= width) { xs[n++] = width - w; break; } xs[n++] = x; x += w; }
     return n;
 }
-static void gal_nat_clear(uint8_t *slot)   /* GL4: nativ — cely slot (vc. leveho okraje a radku nad obrazem, jsou na LCD videt) */
+static void gal_nat_clear(uint8_t *slot)   /* native mode: the whole slot (incl. the left margin and the rows above the image, visible on the LCD) */
 {
-    static const int ny[3] = { 0, 1100, (int)(D_ROWS + 64u) - 1100 }; uint32_t nx[8]; const int nn = gal_xtiles(D_PITCH, nx);   /* FX286 */
+    static const int ny[3] = { 0, 1100, (int)(D_ROWS + 64u) - 1100 }; uint32_t nx[8]; const int nn = gal_xtiles(D_PITCH, nx);
     for (int a = 0; a < 3; a++) for (int b = 0; b < nn; b++) gal_dma_abs(slot, nx[b], ny[a], gal_blk, GT_BPR, GT_H);
 }
-static void gal_13_clear(uint8_t *slot)   /* dlazdice DMA pres obraz (sirka 3360 B, 2340 r.) */
+static void gal_13_clear(uint8_t *slot)   /* DMA tiles over the image (width 3360 B, 2340 rows) */
 {
-    static const int ys[3] = { -61, 1039, 2340 - 1100 }; uint32_t xs[8]; const int nn = gal_xtiles(3360u, xs);   /* PL23: i radky nad obrazem; FX286: sloupce podle GT_BPR */
+    static const int ys[3] = { -61, 1039, 2340 - 1100 }; uint32_t xs[8]; const int nn = gal_xtiles(3360u, xs);   /* also the rows above the image; columns by GT_BPR */
     for (int a = 0; a < 3; a++) for (int b = 0; b < nn; b++) gal_dma(slot, xs[b], ys[a], gal_blk, GT_BPR, GT_H);
 }
-#define gal_clear(slot) (lg->clear(slot))   /* GL5 */
-/* PL22: 2 mrizky se stejnou plochou: G0 3×2 (608×1100), G1 4×3 (400×720, .TH3 „PLT3“ odvozeny z velkeho). FIRE nahled ukaze ~2272 r. */
+#define gal_clear(slot) (lg->clear(slot))
+/* 2 grids with the same area: G0 3x2 (608x1100), G1 4x3 (464x720, .TH3 derived from the big one). The 1x3 preview shows ~2272 rows. */
 static volatile int pl_gal_grid = 0;
-#define GT3_W 464u   /* PL25: 464 (mezera = jen ramecek; pomer +17 pct) */
+#define GT3_W 464u   /* 464: the gap is just the frame; aspect +17 % */
 #define GT3_H 720u
-#define GT3_BPR (GT3_W / 8u * 14u)   /* 1008 B (FX285 812 B); × vyska % 16 == 0 */
+#define GT3_BPR (GT3_W / 8u * 14u)   /* 812 B; x height % 16 == 0 */
 #define GT3_SZ (GT3_BPR * GT3_H)
-/* C169-H galerie 16:9 (pas 1904 × 1080 r. pres celou HDMI obrazovku): 4×3 (nahled 608 → 448 stred, rozestup 472) / Q 5×4 (464 → 352, rozestup 368);
- * radky jako 3x3 na LCD (126 / 91 LCD = 284 / 204 r. slotu). Mezera >= 16 px (ramecky 8 px se neprekryvaji), krajni ramecky ve viditelnych sloupcich 8..1895. */
+/* 16:9 gallery on HDMI (band 1904 x 1080 rows across the whole HDMI screen): 4x3 (thumbnail 608 -> 448 centre,
+ * spacing 472) / Q 5x4 (464 -> 352, spacing 368); rows as in 3x3 on the LCD (126 / 91 LCD = 284 / 204 slot rows).
+ * Gap >= 16 px (the 8 px frames do not overlap), outer frames within the visible columns 8..1895. */
 static int gal_w169(void) { return gal_fh() && pl_w169(); }
 static int gal_cols(void) { return gal_w169() ? (pl_gal_grid ? 5 : 4) : (pl_gal_grid ? 4 : 3); }
-static int gal_per(void) { return gal_w169() ? (pl_gal_grid ? 20 : 12) : gal_fh() ? (pl_gal_grid ? 16 : 9) : (pl_gal_grid ? 12 : 6); }   /* FX288: ve 3x3 o radek vic */
+static int gal_per(void) { return gal_w169() ? (pl_gal_grid ? 20 : 12) : gal_fh() ? (pl_gal_grid ? 16 : 9) : (pl_gal_grid ? 12 : 6); }   /* in 3x3 one row more */
 static uint32_t gal_tw(void) { return pl_gal_grid ? GT3_W : GT_W; }
-static uint32_t gal_cwp(void) { return gal_w169() ? (pl_gal_grid ? 352u : 448u) : gal_fh() && pl_gal_grid ? 432u : gal_tw(); }   /* FX289: 4×4 ve 3x3 — 4 × (464 + 2×8) = 1920 > 1903 viditelnych px ⇒ orez 464 → 432 (stred) */
+static uint32_t gal_cwp(void) { return gal_w169() ? (pl_gal_grid ? 352u : 448u) : gal_fh() && pl_gal_grid ? 432u : gal_tw(); }   /* 4x4 in 3x3: 4 x (464 + 2x8) = 1920 > 1903 visible px => crop 464 -> 432 (centre) */
 static uint32_t gal_th(void) { return pl_gal_grid ? GT3_H : GT_H; }
-static void gal_cell(int c, uint32_t *x0, int *y0)   /* PL23: FIRE ukaze radky BUFFERU ~0..2271 = obraz −61..2210 ⇒ mrizka od −40; y0 SUDE (faze Bayer, jinak fialova) */
+static void gal_cell(int c, uint32_t *x0, int *y0)   /* cell origin in image coordinates; y0 must be EVEN (Bayer phase, otherwise purple) */
 {
-    if (pl_gal_grid) { *x0 = (uint32_t)(c % 4) * 480u + 8u; *y0 = -20 + (c / 4) * 744; }   /* PL24: viditelne ~buffer 21..2290 ⇒ od −20 (buffer 41), ramecek 12 r. */
-    else { *x0 = (uint32_t)(c % 3) * 632u + 24u; *y0 = -20 + (c / 3) * 1124; }   /* GL11 (user: v 3×2 neni videt leva hrana ramecku): bylo 640·c + 16 ⇒ levy ramecek
-                                                                                      * RAW 160..167 = hrana LCD (develop od RAW ~154); ted +8 dovnitr, pravy konci 1903 (driv 1911) */
+    if (pl_gal_grid) { *x0 = (uint32_t)(c % 4) * 480u + 8u; *y0 = -20 + (c / 4) * 744; }   /* visible ~buffer rows 21..2290 => start at -20 (buffer row 41), frame 12 rows */
+    else { *x0 = (uint32_t)(c % 3) * 632u + 24u; *y0 = -20 + (c / 3) * 1124; }   /* +8 inwards: a left frame at RAW 160..167 sat on the LCD edge (develop starts at RAW ~154); the right frame ends at 1903 */
 }
-static uint8_t *gal_cur = 0;   /* staging s nahledem pro aktualni mrizku */
-/* GL4 (04.10.) — GALERIE I V NATIVU 3x3 (user: galerie globalni, bez zbytecneho prepinani senzoru). Rozlozeni je definovane
- * v souradnicich LCD/BMP (tytez obdelniky jako v 1x3: gal_cell ⇒ x·720/1920, 96 + (61 + y0 − 21)·288/2270 — popisky beze zmeny).
- * V nativu se obdelnik prevede zpet na slot (ctverecne pixely, ~2,6 r./px misto 7,9) a nahled 1x3 tvaru se svisle prevzorkuje.
- * Prevod BMP ⇒ slot = mapovani ML (bm2lv, lv2raw — totez co zebry), radek slotu = raw y + 1 (dekod na cy + 1, PL87);
- * nesedi-li rozsah (napr. hodnoty z 1x3), posledni platne, jinak predpoklad: klip 1920×1280 @152,32 = cele LCD. */
-static struct trans2d gn_b2l, gn_l2r; static int gn_src = 0;   /* 0 predpoklad, 1 ML mapovani */
+static uint8_t *gal_cur = 0;   /* staging with the thumbnail for the current grid */
+/* GALLERY IN NATIVE 3x3 TOO (the gallery is global, no needless sensor mode switching). The layout is defined in
+ * LCD/BMP coordinates (the same rectangles as in 1x3: gal_cell => x*720/1920, 96 + (61 + y0 - 21)*288/2270 -
+ * labels unchanged). In native mode the rectangle is converted back to the slot (square pixels, ~2.6 rows/px
+ * instead of 7.9) and the 1x3-shaped thumbnail is resampled vertically.
+ * BMP => slot conversion = ML mapping (bm2lv, lv2raw - as for zebras), slot row = raw y + 1 (decode at cy + 1);
+ * if the range does not fit (e.g. values from 1x3), the last valid one is kept, otherwise the assumption is used:
+ * clip 1920x1280 @152,32 = whole LCD. */
+static struct trans2d gn_b2l, gn_l2r; static int gn_src = 0;   /* 0 assumption, 1 ML mapping */
 static int gn_px_m(const struct trans2d *b, const struct trans2d *a, int bx) { int lx = ((bx * b->sx) >> 10) + b->tx; return ((lx * a->sx) >> 10) + a->tx; }
 static int gn_row_m(const struct trans2d *b, const struct trans2d *a, int by) { int ly = ((by * b->sy) >> 10) + b->ty; return ((ly * a->sy) >> 10) + a->ty + 1; }
-static int gn_px(int bx) { return gn_src ? gn_px_m(&gn_b2l, &gn_l2r, bx) : 160 + bx * 1903 / 720; }   /* FX289: predpoklad = zmerene GL4 [M 60×] (driv 152 + ·1920/720 ⇒ krajni ramecky mimo LCD) */
-static int gn_row(int by)   /* FX289: [M] r 0→37, 480→1310 (driv 33 / 1313); C169-H: LCD y ×9/4 = radek HDMI = radek developu pasu (develop = slot − 37) */
+static int gn_px(int bx) { return gn_src ? gn_px_m(&gn_b2l, &gn_l2r, bx) : 160 + bx * 1903 / 720; }   /* assumption = measured mapping (60 points) */
+static int gn_row(int by)   /* measured: row 0->37, 480->1310; 16:9 HDMI: LCD y x9/4 = HDMI row = develop row of the band (develop = slot - 37) */
 {
-    if (pl_w169()) return pl_w169s == 2 ? 37 + (100 * 637 + by * 9 * 637 / 4) / 640 : 133 + by * 9 / 4;   /* T0 develop 96 + Y; T3 vystup inst1 100 + Y (×637/640) */
+    if (pl_w169()) return pl_w169s == 2 ? 37 + (100 * 637 + by * 9 * 637 / 4) / 640 : 133 + by * 9 / 4;   /* pl_w169s 2: output inst1 at 100 + Y (x637/640); otherwise develop at 96 + Y */
     return gn_src ? gn_row_m(&gn_b2l, &gn_l2r, by) : 37 + by * 1273 / 480;
 }
-static void gal_nat_map(void)   /* pri startu nativniho sezeni */
+static void gal_nat_map(void)   /* at the start of a native session */
 {
     struct trans2d b = bm2lv, a = lv2raw;
     int ok = b.sx > 0 && b.sy > 0 && a.sx > 0 && a.sy > 0;
     int p0 = ok ? gn_px_m(&b, &a, 0) : 0, p1 = ok ? gn_px_m(&b, &a, 720) : 0, r0 = ok ? gn_row_m(&b, &a, 0) : 0, r1 = ok ? gn_row_m(&b, &a, 480) : 0;
     ok = ok && p0 >= 0 && p0 <= 300 && p1 >= 1800 && p1 <= 2200 && r0 >= -60 && r0 <= 150 && r1 >= 1150 && r1 <= 1450;
-    if (PH_HD()) { ok = 0; gn_src = 0; }   /* C169-H/PH3: na HDMI ML bm2lv mapuje LCD 0..720 na HDMI 240..1680, popisky (ph_img) ale na obraz 150..1770 / celou obrazovku ⇒ vzorec */
+    if (PH_HD()) { ok = 0; gn_src = 0; }   /* on HDMI the ML bm2lv maps LCD 0..720 to HDMI 240..1680, but the labels (ph_img) go to image 150..1770 / the whole screen => use the formula */
     if (ok) { gn_b2l = b; gn_l2r = a; gn_src = 1; }
     SP(33, ok ? "PLATNE" : "neplatne",
        p0, p1, r0, r1, gn_src ? "ML" : "predpoklad", gn_px(0), gn_px(720), gn_row(0), gn_row(480));
 }
-static void gal_cell_bm(int c, int *bx, int *by, int *cw, int *ch)   /* obdelnik dlazdice na LCD (spolecny 1x3 i nativ) */
+static void gal_cell_bm(int c, int *bx, int *by, int *cw, int *ch)   /* tile rectangle on the LCD (shared by 1x3 and native mode) */
 {
     uint32_t x0; int y0; gal_cell(c, &x0, &y0);
     *bx = (int)(x0 * 720u / 1920u); *by = 96 + (61 + y0 - 21) * 288 / 2270; *cw = (int)(gal_tw() * 720u / 1920u); *ch = (int)(gal_th() * 288u / 2270u);
     if (gal_fh()) { const int r = c / gal_cols(); *ch = pl_gal_grid ? 91 : 126; *by = GAL_FH_Y0 + r * (*ch + 8);
-        if (gal_w169()) { const int xd = pl_gal_grid ? 39 + (c % 5) * 368 : 20 + (c % 4) * 472; *bx = xd * 720 / 1903; *cw = (int)(gal_cwp() * 720u / 1903u); }   /* C169-H: sloupce developu ⇒ slot 192/560/928/1296/1664, 176/648/1120/1592 */
-        else if (pl_gal_grid) { *bx = 10 + (c % 4) * 357 / 2; *cw = (int)(gal_cwp() * 720u / 1903u); } }   /* FX289: bx 10 / 188 / 367 / 545 ⇒ slot 184 / 656 / 1128 / 1600 */   /* FX288: radky pres celou vysku (3×126 / 4×91 + mezery 8 ⇒ do 436 / 430; dole lista 448..480) */
+        if (gal_w169()) { const int xd = pl_gal_grid ? 39 + (c % 5) * 368 : 20 + (c % 4) * 472; *bx = xd * 720 / 1903; *cw = (int)(gal_cwp() * 720u / 1903u); }   /* 16:9 HDMI: develop columns => slot 192/560/928/1296/1664, 176/648/1120/1592 */
+        else if (pl_gal_grid) { *bx = 10 + (c % 4) * 357 / 2; *cw = (int)(gal_cwp() * 720u / 1903u); } }   /* bx 10 / 188 / 367 / 545 => slot 184 / 656 / 1128 / 1600 */   /* rows over the whole height (3x126 / 4x91 + gaps of 8 => up to 436 / 430; bottom bar 448..480) */
 }
-static void gal_badge_clr(void) { if (gal_fh()) bmp_fill(COLOR_EMPTY, 0, 32, 720, 448 - 32); else bmp_fill(COLOR_EMPTY, 0, 96, 720, 288); }   /* FX288: ve 3x3 cela plocha mezi listami */
-/* absolutni pozice dlazdice ve slotu: x px (nasobek 8), radek (licha faze = jako obraz), vyska — GL5: lg->cell */
-static void gal_13_cell(int c, uint32_t *xa, int *ra, uint32_t *h)   /* 1x3: rozlozeni gal_cell JE v souradnicich slotu */
+static void gal_badge_clr(void) { if (gal_fh()) bmp_fill(COLOR_EMPTY, 0, 32, 720, 448 - 32); else bmp_fill(COLOR_EMPTY, 0, 96, 720, 288); }   /* in 3x3 the whole area between the bars */
+/* absolute tile position in the slot: x px (multiple of 8), row (odd phase = as the image), height - via lg->cell */
+static void gal_13_cell(int c, uint32_t *xa, int *ra, uint32_t *h)   /* 1x3: the gal_cell layout IS in slot coordinates */
 {
     uint32_t x0; int y0; gal_cell(c, &x0, &y0);
     *xa = pr_xoff / 14u * 8u + x0; *ra = 61 + y0; *h = gal_th();
 }
-static void gal_nat_cell(int c, uint32_t *xa, int *ra, uint32_t *h)   /* nativ: obdelnik LCD ⇒ slot (gn_px/gn_row) */
+static void gal_nat_cell(int c, uint32_t *xa, int *ra, uint32_t *h)   /* native mode: LCD rectangle => slot (gn_px/gn_row) */
 {
     int bx, by, cw, ch; gal_cell_bm(c, &bx, &by, &cw, &ch);
     int x = gn_px(bx); if (x < 8) x = 8;
@@ -1354,34 +1390,34 @@ static void gal_nat_cell(int c, uint32_t *xa, int *ra, uint32_t *h)   /* nativ: 
     int hh = (gn_row(by + ch) - r) & ~3; if (hh < 32) hh = 32; if (hh > (int)gal_th()) hh = (int)gal_th();
     *xa = (uint32_t)x & ~7u; *ra = r; *h = (uint32_t)hh;
 }
-#define gal_geo(c, xa, ra, h) (lg->cell((c), (xa), (ra), (h)))   /* GL5 */
-static void gal_border(uint8_t *slot, int c, uint32_t val)   /* CPU (malo dat), po DMA vzdy sync_caches pred volanim */
+#define gal_geo(c, xa, ra, h) (lg->cell((c), (xa), (ra), (h)))
+static void gal_border(uint8_t *slot, int c, uint32_t val)   /* CPU (little data); always sync_caches after DMA before calling */
 {
     uint32_t xa, th; int ra; gal_geo(c, &xa, &ra, &th);
-    uint32_t b0 = xa / 8u - 1u, nbk = gal_cwp() / 8u + 2u; int bt = lg->border;   /* FX289: gal_cwp */   /* GL5; GL4: v nativu 4 r. (~1,5 px na LCD jako 12 r. v 1x3) */
+    uint32_t b0 = xa / 8u - 1u, nbk = gal_cwp() / 8u + 2u; int bt = lg->border;   /* frame thickness per mode: native 4 rows (~1.5 px on the LCD, like 12 rows in 1x3) */
     for (int y = ra - bt; y < ra; y++) gal_fill_blocks(slot, y, b0, nbk, val);
     for (int y = ra + (int)th; y < ra + (int)th + bt; y++) gal_fill_blocks(slot, y, b0, nbk, val);
     for (int y = ra; y < ra + (int)th; y++) { gal_fill_blocks(slot, y, b0, 1, val); gal_fill_blocks(slot, y, b0 + nbk - 1u, 1, val); }
 }
-static uint8_t *gal_vres(uint8_t *src, uint32_t bpr, uint32_t sh, uint32_t dh, uint32_t r0, uint32_t cx, uint32_t obpr)   /* GL4: svisle prevzorkovani zabaleneho nahledu (pary radku = faze Bayer) */
+static uint8_t *gal_vres(uint8_t *src, uint32_t bpr, uint32_t sh, uint32_t dh, uint32_t r0, uint32_t cx, uint32_t obpr)   /* vertical resampling of the packed thumbnail (row pairs = Bayer phase) */
 {
     uint8_t *dst = (((uint32_t)src & ~0x40000000u) == ((uint32_t)pl_sb[0] & ~0x40000000u)) ? gal_stg : pl_sb[0];
     sync_caches();
     const uint8_t *sc = (const uint8_t *)(((uint32_t)src & ~0x40000000u) + r0 * bpr); uint8_t *dc = (uint8_t *)((uint32_t)dst & ~0x40000000u);
-    for (uint32_t r = 0; r < dh; r++) { uint32_t sp = (r / 2u) * (sh / 2u) / (dh / 2u), sr = 2u * sp + (r & 1u); memcpy(dc + r * obpr, sc + sr * bpr + cx, obpr); }   /* FX289: + vodorovny orez */
+    for (uint32_t r = 0; r < dh; r++) { uint32_t sp = (r / 2u) * (sh / 2u) / (dh / 2u), sr = 2u * sp + (r & 1u); memcpy(dc + r * obpr, sc + sr * bpr + cx, obpr); }   /* + horizontal crop */
     sync_caches(); return dst;
 }
-static void gal_blit(uint8_t *slot, int c)   /* staging ⇒ bunka */
+static void gal_blit(uint8_t *slot, int c)   /* staging => cell */
 {
     uint32_t xa, h; int ra; gal_geo(c, &xa, &ra, &h);
     uint8_t *src = gal_cur ? gal_cur : gal_stg; uint32_t bpr = gal_tw() / 8u * 14u, obpr = gal_cwp() / 8u * 14u;
     if (lg->resample) { uint32_t sh = gal_th(), r0 = 0;
-        if (gal_fh()) { int bx, by, cw, ch; gal_cell_bm(c, &bx, &by, &cw, &ch); const uint32_t sp = ((uint32_t)ch * 2270u * (gal_w169() ? 27u : 32u) / (288u * 32u)) & ~1u; if (sp < sh) { r0 = ((sh - sp) / 2u) & ~1u; sh = sp; } }   /* FX288: bunka nizsi nez nahled ⇒ orez na stred (sude = faze Bayer), bez deformace */
-        src = gal_vres(src, bpr, sh, h, r0, (bpr - obpr) / 28u * 14u, obpr); }   /* FX289: orez sirky na stred (cele bloky 8 px) */
+        if (gal_fh()) { int bx, by, cw, ch; gal_cell_bm(c, &bx, &by, &cw, &ch); const uint32_t sp = ((uint32_t)ch * 2270u * (gal_w169() ? 27u : 32u) / (288u * 32u)) & ~1u; if (sp < sh) { r0 = ((sh - sp) / 2u) & ~1u; sh = sp; } }   /* cell lower than the thumbnail => crop to the centre (even = Bayer phase), no distortion */
+        src = gal_vres(src, bpr, sh, h, r0, (bpr - obpr) / 28u * 14u, obpr); }   /* crop the width to the centre (whole 8 px blocks) */
     else obpr = bpr;
     gal_dma_abs(slot, xa / 8u * 14u, ra, src, obpr, h);
 }
-static void gal_placeholder(uint32_t val)   /* sede pole do stagingu (velikost podle mrizky) */
+static void gal_placeholder(uint32_t val)   /* gray field into the staging buffer (size by grid) */
 {
     uint32_t bpr = gal_tw() / 8u * 14u, th = gal_th();
     uint16_t *c = (uint16_t *)((uint32_t)gal_stg & ~0x40000000u); uint32_t v[8]; for (int q = 0; q < 8; q++) v[q] = val;
@@ -1389,7 +1425,7 @@ static void gal_placeholder(uint32_t val)   /* sede pole do stagingu (velikost p
     for (uint32_t r = 1; r < th; r++) memcpy((uint8_t *)c + r * bpr, c, bpr);
     sync_caches(); gal_cur = gal_stg;
 }
-static void gal_pack_stg(uint8_t *stg)   /* gt_buf (150×275 ctveric) ⇒ zabaleny nahled 608×1100 v stg (kesovany zapis + sync) */
+static void gal_pack_stg(uint8_t *stg)   /* gt_buf (150x275 quads) => packed thumbnail 608x1100 in stg (cached write + sync) */
 {
     uint16_t *c = (uint16_t *)((uint32_t)stg & ~0x40000000u); uint32_t v[8];
     for (uint32_t r = 0; r < GT_H; r++) {
@@ -1404,38 +1440,41 @@ static void gal_pack_stg(uint8_t *stg)   /* gt_buf (150×275 ctveric) ⇒ zabale
     }
     sync_caches();
 }
-/* GL1 (04.10.): vzorkovani se SPRAVNYM pomerem stran (dřív 1x3 2.46 smacknuto do bunky ~1.61) a pro libovolny klip (3x3 taky).
- * Bunka 600×1100 platna = na LCD 225 × 139,6 px (mapovani PL73: x·720/1920, y·288/2270) ⇒ pomer GAL_CASP/1000.
- * Zdroj: W×H, sx = 3 pro 1x3 (anamorfni, 3× desqueeze), 1 pro 3x3 ⇒ vyrez stredu (vyplnit bunku), jen sude souradnice (faze Bayer). */
+/* Sampling with the CORRECT aspect ratio, for any clip (3x3 too).
+ * Cell 600x1100 canvas = 225 x 139.6 px on the LCD (mapping x*720/1920, y*288/2270) => ratio GAL_CASP/1000.
+ * Source: WxH, sx = 3 for 1x3 (anamorphic, 3x desqueeze), 1 for 3x3 => centre crop (fill the cell), even
+ * coordinates only (Bayer phase). */
 #define GAL_CASP 1612u
-static int gal_sx(uint32_t W, uint32_t H) { return W * 5u < H * 6u ? 3 : 1; }   /* 1x3 = vyssi nez siroky (1920×2340); 3x3 1920×1080/1280 */
-static uint32_t gal_s_min, gal_s_max, gal_s_avg, gal_s_sat;   /* GL2: statistika posledniho vzorkovani (diagnostika + platnost) */
-static int gal_valid(void) { return gal_s_avg >= GAL_BLACK - 300u && gal_s_avg <= 15000u && gal_s_max - gal_s_min >= 64u && gal_s_sat < GT_QW * GT_QH * 2u; }   /* GL2: cerny / preexponovany / plochy ⇒ nevalidni (sede pole) */
-/* BPN1 (10.11.2026, user: „nektere nahledy se negeneruji, jine jsou jakoby preexponovane“; [M] fx580 P01: M10-1830 white 2250 ⇒ min 2047 max 2063 NEVALIDNI):
- * klipy se snizenym signalem (crop_rec Bit depth / ML lossless 12…8 b: hlavicka bpp 14, white 6000…2250). Nahled = RAW do slotu, develop bez push ⇒ skoro
- * cerny a plochy. Vzorky nad cernou posunout o tolik EV jako prehravani (pl_push_of, BPP1) ⇒ nahled jasny jako prehrani; 14b klip ⇒ 0 EV ⇒ beze zmeny. */
+static int gal_sx(uint32_t W, uint32_t H) { return W * 5u < H * 6u ? 3 : 1; }   /* 1x3 = taller than wide (1920x2340); 3x3 1920x1080/1280 */
+static uint32_t gal_s_min, gal_s_max, gal_s_avg, gal_s_sat;   /* statistics of the last sampling (diagnostics + validity) */
+static int gal_valid(void) { return gal_s_avg >= GAL_BLACK - 300u && gal_s_avg <= 15000u && gal_s_max - gal_s_min >= 64u && gal_s_sat < GT_QW * GT_QH * 2u; }   /* black / overexposed / flat => invalid (gray field) */
+/* Clips with reduced signal (crop_rec Bit depth / ML lossless 12...8 bit: header bpp 14, white 6000...2250).
+ * Thumbnail = RAW into the slot, developed without push => almost black and flat (measured: white 2250 => min 2047
+ * max 2063, invalid). Samples above black are shifted by as many EV as in playback (pl_push_of) => thumbnail as
+ * bright as playback; 14-bit clip => 0 EV => unchanged. */
 static uint32_t gal_nb = 0, gal_nsh = 0;
-/* BPN2 (10.11., user FX581: „8b nahledy maji fialovy tint, jak instagram filtr“): pivot posunu = cerna, kterou odecita HW develop — 2048 = nativni C0F08560 0x800
- * [K ROM engio tabulky; HLAVNI_POZNATEK_cerveny_zavoj_12b_C0F08560: posun cerne × push ⇒ zavoj po WB], ne 2047 z hlavicky: (2048 − 2047) × 2^N = +63 DN u 8 b zvedlo
- * stiny a po WB (zisk R, B > G) fialovy zavoj. Prehravani (HW push az za odectenim cerne) = (v − 2048) × 2^N ⇒ nahled = prehrani. */
+/* Pivot of the shift = the black level subtracted by the HW develop: 2048 = native C0F08560 0x800 (ROM engio
+ * tables; a black offset multiplied by the push gives a colour cast after WB), not 2047 from the header:
+ * (2048 - 2047) x 2^N = +63 DN at 8 bit lifted the shadows and after WB (gain R, B > G) gave a purple cast.
+ * Playback (HW push after the black subtraction) = (v - 2048) x 2^N => thumbnail = playback. */
 #define GAL_BLACK_HW 2048u
-static void gal_nset(void) { gal_nb = GAL_BLACK_HW; gal_nsh = pl_push_of(pl_inf.black, pl_inf.white); }   /* pl_inf = klip nahledu (pl_head / pl_load) */
+static void gal_nset(void) { gal_nb = GAL_BLACK_HW; gal_nsh = pl_push_of(pl_inf.black, pl_inf.white); }   /* pl_inf = clip of the thumbnail (pl_head / pl_load) */
 static inline uint16_t gal_nv(uint32_t q) { if (!gal_nsh || q <= gal_nb) return (uint16_t)q; q = gal_nb + ((q - gal_nb) << gal_nsh); return (uint16_t)(q > 16383u ? 16383u : q); }
 static void gal_thumb_from_p(const uint8_t *img, uint32_t W, uint32_t H, int sx, uint32_t pitch);
 static void gal_thumb_from(const uint8_t *img, uint32_t W, uint32_t H, int sx) { gal_thumb_from_p(img, W, H, sx, D_PITCH); }
-static void gal_thumb_from_p(const uint8_t *img, uint32_t W, uint32_t H, int sx, uint32_t pitch)   /* FX279: + roztec (1x1 dekod s prirozenou rozteci W·14/8) */
+static void gal_thumb_from_p(const uint8_t *img, uint32_t W, uint32_t H, int sx, uint32_t pitch)   /* + pitch (1x1 decode with the natural pitch W*14/8) */
 {
     uint32_t v[8], x0 = 0, y0 = 0, ws = W, hs = H, sasp = W * (uint32_t)sx * 1000u / H;
-    gal_nset();   /* BPN1: i pro gal_thumb_fit */
+    gal_nset();   /* shift for reduced bit depth */
     if (sasp > GAL_CASP) { ws = H * GAL_CASP / (1000u * (uint32_t)sx); x0 = ((W - ws) / 2u) & ~1u; }
     else { hs = W * (uint32_t)sx * 1000u / GAL_CASP; y0 = ((H - hs) / 2u) & ~1u; }
-    sync_caches();   /* slot zapsal HW (DMA) ⇒ zahodit pripadne zastarale radky cache */
+    sync_caches();   /* the slot was written by HW (DMA) => discard possibly stale cache lines */
     for (uint32_t qy = 0; qy < GT_QH; qy++) {
         uint32_t y = y0 + 2u * (qy * (hs / 2u) / GT_QH);
         const uint16_t *r0 = (const uint16_t *)(img + y * pitch), *r1 = (const uint16_t *)(img + (y + 1u) * pitch);
         for (uint32_t qx = 0; qx < GT_QW; qx++) {
             uint32_t x = x0 + 2u * (qx * (ws / 2u) / GT_QW), b = x / 8u, i = x & 7u; uint16_t *o = gt_buf + (qy * GT_QW + qx) * 4u;
-            raw_unpack8(r0 + b * 7u, v); o[0] = gal_nv(v[i]); o[1] = gal_nv(v[i + 1u]);   /* BPN1 */
+            raw_unpack8(r0 + b * 7u, v); o[0] = gal_nv(v[i]); o[1] = gal_nv(v[i + 1u]);   /* shift for reduced bit depth */
             raw_unpack8(r1 + b * 7u, v); o[2] = gal_nv(v[i]); o[3] = gal_nv(v[i + 1u]);
         }
     }
@@ -1444,21 +1483,21 @@ static void gal_thumb_from_p(const uint8_t *img, uint32_t W, uint32_t H, int sx,
     gal_s_min = mn; gal_s_max = mx; gal_s_avg = (uint32_t)(sum / N); gal_s_sat = sat;
 }
 static const uint8_t *gal_img(uint8_t *slot) { return (const uint8_t *)(((uint32_t)slot & ~0x40000000u) + 61u * D_PITCH + pr_xoff); }
-#define GAL_MAG_BIG   0x48544C50u   /* BPN2: „PLTG“/„PLTH“ (pivot 2048 ⇒ 1× pregenerovat); BPN1: „PLTC“/„PLTE“ (nahledy 8–12 b normalizovane ⇒ 1× pregenerovat); FX286: „PLTA“ (vetsi nahledy ⇒ 1× pregenerovat); stare: GL7: „PLT8“ (nahledy 4.1K z prehravani posunute ⇒ vse 1× pregenerovat); GL2: „PLT6“ (GL1 PLT4 bez kontroly platnosti ⇒ pregenerovat), GL1: „PLT4“ (dřív PLT2 16 B hlavicka, smacknuty pomer) ⇒ stare .THM se pregeneruji */
-#define GAL_MAG_SMALL 0x4A544C50u   /* BPN2: „PLTI“/„PLTJ“; BPN1: „PLTD“/„PLTF“; FX286: „PLTB“; stare: GL7: „PLT9“; GL2: „PLT7“, GL1: „PLT5“ (dřív PLT3) */
+#define GAL_MAG_BIG   0x48544C50u   /* "PLTH": change the magic whenever the thumbnail content changes, so old .THM files are regenerated once */
+#define GAL_MAG_SMALL 0x4A544C50u   /* "PLTJ" (small grid .TH3), changed together with GAL_MAG_BIG */
 static void gal_thm_name(char *o, int n, const char *path) { pl_idx_name(o, n, path); int l = strlen(o); if (l > 3) { o[l - 3] = 'T'; o[l - 2] = 'H'; o[l - 1] = 'M'; } }
-static uint32_t gal_l_flag, gal_l_st, gal_l_st2;   /* GL2: hlavicka posledniho nacteneho .THM (diagnostika kurzoru) */
-static int gal_thm_load(ser_mlv_t *m, uint8_t *stg)   /* PLT4 ⇒ stg (nekesovany, primo z karty); 1 OK, 2 nevalidni, 0 neni */
+static uint32_t gal_l_flag, gal_l_st, gal_l_st2;   /* header of the last loaded .THM (cursor diagnostics) */
+static int gal_thm_load(ser_mlv_t *m, uint8_t *stg)   /* .THM => stg (uncached, straight from the card); 1 OK, 2 invalid, 0 none */
 {
     char fn[40]; gal_thm_name(fn, sizeof(fn), m->path);
     FILE *f = FIO_OpenFile(fn, O_RDONLY | O_SYNC); if (!f) return 0;
     uint32_t h[8]; int ok = pl_fread(f, h, sizeof(h)) == (int)sizeof(h) && h[0] == GAL_MAG_BIG && h[1] == m->size && h[2] == m->ts && h[3] == GT_SZ;
     if (ok) ok = FIO_ReadFile(f, (void *)((uint32_t)stg | 0x40000000u), GT_SZ) == (int)GT_SZ;
     if (ok && !m->xr) { m->xr = (uint16_t)h[4]; m->yr = (uint16_t)(h[4] >> 16); }
-    if (ok && !m->inf_rw) m->inf_rw = (uint16_t)(h[5] >> 16);   /* 2K32 */
-    if (ok && !m->inf_bpp) m->inf_bpp = (uint8_t)(h[5] >> 8 & 0x1Fu);   /* BD1: bity (0 = cache pred FX588 ⇒ hlavicka klipu v galerii) */
+    if (ok && !m->inf_rw) m->inf_rw = (uint16_t)(h[5] >> 16);   /* RAW width */
+    if (ok && !m->inf_bpp) m->inf_bpp = (uint8_t)(h[5] >> 8 & 0x1Fu);   /* bit depth (0 = old cache without it => the clip header is read in the gallery) */
     if (ok) { gal_l_flag = h[5]; gal_l_st = h[6]; gal_l_st2 = h[7]; }
-    FIO_CloseFile(f); return ok ? (h[5] & 1u ? 2 : 1) : 0;   /* GL2: 2 = v cache, ale nevalidni */
+    FIO_CloseFile(f); return ok ? (h[5] & 1u ? 2 : 1) : 0;   /* 2 = cached, but invalid */
 }
 static void gal_thm_save(ser_mlv_t *m, uint8_t *stg)
 {
@@ -1467,23 +1506,23 @@ static void gal_thm_save(ser_mlv_t *m, uint8_t *stg)
     uint32_t h[8] = { GAL_MAG_BIG, m->size, m->ts, GT_SZ, (uint32_t)m->xr | (uint32_t)m->yr << 16, (gal_valid() ? 0u : 1u) | (uint32_t)(m->inf_bpp & 0x1Fu) << 8 | (uint32_t)m->inf_rw << 16, gal_s_avg | gal_s_max << 16, gal_s_min | (gal_s_sat > 0xFFFFu ? 0xFFFFu : gal_s_sat) << 16 };
     FIO_WriteFile(f, h, sizeof(h)); FIO_WriteFile(f, (void *)((uint32_t)stg | 0x40000000u), GT_SZ); FIO_CloseFile(f);
 }
-static volatile uint32_t gal_ok_t = 0;   /* PC1: 1. stranka galerie dokreslena (cas) ⇒ odkryt krytu (user FX565: „lupa ⇒ problikne LV, pak az klipy“) */
+static volatile uint32_t gal_ok_t = 0;   /* first gallery page drawn (time) => the cover may be revealed */
 static volatile uint32_t gal_gen_n = 0, gal_cache_n = 0, gal_ms = 0, gal_play_n = 0, gal_t_clear = 0, gal_t_load = 0, gal_t_blit = 0, gal_t_gen = 0;
-static int gal_thm_exists(ser_mlv_t *m)   /* GL7: i magie (stary posunuty nahled ⇒ prehravani ho prepise spravnym) */
+static int gal_thm_exists(ser_mlv_t *m)   /* magic too (an old shifted thumbnail => playback overwrites it with a correct one) */
 {
     char fn[40]; uint32_t sz, h = 0; gal_thm_name(fn, sizeof(fn), m->path);
     if (FIO_GetFileSize(fn, &sz) != 0 || sz != 32u + GT_SZ) return 0;
     FILE *f = FIO_OpenFile(fn, O_RDONLY | O_SYNC); if (!f) return 0;
     int ok = pl_fread(f, &h, 4) == 4 && h == GAL_MAG_BIG; FIO_CloseFile(f); return ok;
 }
-/* GL7 (08.10., user: „nahledy 1x3 4.1K se generuji po leve strane s prazdnou casti“): pri prehravani se nahled bral z gal_img
- * (radek 61 + pr_xoff = umisteni 5.7K @152,60), ale snimek lezi na PL_DOFF (4.1K @432,62 ⇒ o 280 px vpravo, 2 r. niz) ⇒ img = skutecny zacatek. */
+/* During playback the thumbnail was taken from gal_img (row 61 + pr_xoff = position of 5.7K @152,60), but the
+ * frame lies at PL_DOFF (e.g. 4.1K @432,62 => 280 px to the right, 2 rows lower) => img = the real frame start. */
 static void gal_thumb_save_img(const uint8_t *img, uint8_t *stg, ser_mlv_t *m, int wipe)
 {
     gal_thumb_from(img, m->xr, m->yr, gal_sx(m->xr, m->yr)); gal_pack_stg(stg); gal_thm_save(m, stg);
-    if (wipe) { memset((void *)((uint32_t)stg & ~0x40000000u), 0, GT_SZ); sync_caches(); }   /* PL19: staging v kruhu ⇒ vycistit (okraj slotu je videt: barevna linka nahore) */
+    if (wipe) { memset((void *)((uint32_t)stg & ~0x40000000u), 0, GT_SZ); sync_caches(); }   /* staging in the ring => clear it (the slot edge is visible: coloured line at the top) */
 }
-static void gal_thumb_save_from(uint8_t *slot, uint8_t *stg, ser_mlv_t *m, int wipe) { gal_thumb_save_img(gal_img(slot), stg, m, wipe); }   /* galerie: dekod na pr_xoff, radek 61 */
+static void gal_thumb_save_from(uint8_t *slot, uint8_t *stg, ser_mlv_t *m, int wipe) { gal_thumb_save_img(gal_img(slot), stg, m, wipe); }   /* gallery: decode at pr_xoff, row 61 */
 static void gal_th3_name(char *o, int n, const char *path) { gal_thm_name(o, n, path); int l = strlen(o); if (l > 1) o[l - 1] = '3'; }
 static int gal_th3_load(ser_mlv_t *m, uint8_t *stg)
 {
@@ -1492,17 +1531,17 @@ static int gal_th3_load(ser_mlv_t *m, uint8_t *stg)
     uint32_t h[8]; int ok = pl_fread(f, h, sizeof(h)) == (int)sizeof(h) && h[0] == GAL_MAG_SMALL && h[1] == m->size && h[2] == m->ts && h[3] == GT3_SZ;
     if (ok) ok = FIO_ReadFile(f, (void *)((uint32_t)stg | 0x40000000u), GT3_SZ) == (int)GT3_SZ;
     if (ok && !m->xr) { m->xr = (uint16_t)h[4]; m->yr = (uint16_t)(h[4] >> 16); }
-    if (ok && !m->inf_rw) m->inf_rw = (uint16_t)(h[5] >> 16);   /* 2K32 */
-    if (ok && !m->inf_bpp) m->inf_bpp = (uint8_t)(h[5] >> 8 & 0x1Fu);   /* BD1: bity (0 = cache pred FX588 ⇒ hlavicka klipu v galerii) */
+    if (ok && !m->inf_rw) m->inf_rw = (uint16_t)(h[5] >> 16);   /* RAW width */
+    if (ok && !m->inf_bpp) m->inf_bpp = (uint8_t)(h[5] >> 8 & 0x1Fu);   /* bit depth (0 = old cache without it => the clip header is read in the gallery) */
     if (ok) { gal_l_flag = h[5]; gal_l_st = h[6]; gal_l_st2 = h[7]; }
     FIO_CloseFile(f); return ok ? (h[5] & 1u ? 2 : 1) : 0;
 }
-static void gal_th3_from_big(uint8_t *big, uint8_t *small, ser_mlv_t *m)   /* zabaleny 608×1100 ⇒ 400×720 (ctverice nejblizsi soused), ulozit .TH3 */
+static void gal_th3_from_big(uint8_t *big, uint8_t *small, ser_mlv_t *m)   /* packed 608x1100 => 464x720 (quads, nearest neighbour), save .TH3 */
 {
     sync_caches();
     const uint8_t *bc = (const uint8_t *)((uint32_t)big & ~0x40000000u); uint16_t *sc = (uint16_t *)((uint32_t)small & ~0x40000000u); uint32_t v[8], u[8];
     for (uint32_t r = 0; r < GT3_H; r++) {
-        uint32_t qy = 19u + (r / 2u) * 236u / 360u, br = qy * 4u + (r & 1u);   /* GL1: velky 1,61 ⇒ maly 1,905 = stred 236 z 275 ctveric (bez natazeni); FX286: stejny pomer ⇒ cela vyska */
+        uint32_t qy = 19u + (r / 2u) * 236u / 360u, br = qy * 4u + (r & 1u);   /* big 1.61 => small 1.905 = centre 236 of 275 quads (no stretching) */
         const uint16_t *brow = (const uint16_t *)(bc + br * GT_BPR); uint16_t *srow = (uint16_t *)((uint8_t *)sc + r * GT3_BPR);
         for (uint32_t b = 0; b < GT3_W / 8u; b++) {
             for (uint32_t k = 0; k < 4u; k++) {
@@ -1520,30 +1559,32 @@ static void gal_th3_from_big(uint8_t *big, uint8_t *small, ser_mlv_t *m)   /* za
     FIO_WriteFile(f, h, sizeof(h)); FIO_WriteFile(f, (void *)((uint32_t)small | 0x40000000u), GT3_SZ); FIO_CloseFile(f);
 }
 static int gal_make_big(ser_mlv_t *m, uint8_t *tmp);
-static int gal_fit(ser_mlv_t *m)   /* GL1: dekodovatelny do slotu na pozici prehravace (x pr_xoff, radek 61) */
+static int gal_fit(ser_mlv_t *m)   /* decodable into the slot at the player position (x pr_xoff, row 61) */
 {
-    return (pl_inf.vcls & 0x20u) && m->xr >= 64u && m->yr >= 64u && !(m->xr & 7u) && pr_xoff + m->xr / 8u * 14u <= D_PITCH && 61u + m->yr <= D_ROWS + 64u;   /* slot = D_PITCH × (D_ROWS + 64), 1x3: 61 + 2340 = 2401 */
+    return (pl_inf.vcls & 0x20u) && m->xr >= 64u && m->yr >= 64u && !(m->xr & 7u) && pr_xoff + m->xr / 8u * 14u <= D_PITCH && 61u + m->yr <= D_ROWS + 64u;   /* slot = D_PITCH x (D_ROWS + 64), 1x3: 61 + 2340 = 2401 */
 }
-/* FX279 GAL11 (user 20.10. „1x1 nahledy jen sede, nejspise se negeneruji“): gal_fit (1x3 slot: pr_xoff 266 + xr·14/8 ≤ D_PITCH 3640) 1x1 klip
- * (3264 px = 5712 B) nikdy nesplni ⇒ sede pole. 1x1 = LJ92, sirsi nez 2080 px, ne vyssi nez siroky, 14 bit: dekod s prirozenou rozteci xb = W·14/8 (off1b 0,
- * zapis presne xb·H B) do volneho slotu kruhu, kdyz xb·H ≤ slot (D_PITCH·(D_ROWS+64) = 8 757 840 B; 3.3K/3K 2.39/2.35, 2.8K, 2.5K), jinak do docasne
- * alokace (3.3K 16:9, 3K 16:9, 3.5K; uvolnit hned); 1. snimek > PL_SBSZ ⇒ docasny zdroj. Slot po dekodu cely cerne (gal_nat_clear, DMA) ⇒ okraje 1x3 bez zbytku.
- * Nahled = vyrez stredu se spravnym pomerem (sx 1, bez desqueeze) jako u 3x3. Paka gal11_on (.data) 0 = FX278 (sede). [E /ml_5d/analysis_gal11/geom.txt] */
+/* 1x1 clips: gal_fit (1x3 slot: pr_xoff 266 + xr*14/8 <= D_PITCH 3640) never passes for a 1x1 clip (3264 px =
+ * 5712 B) => gray field. 1x1 = LJ92, wider than 2080 px, not taller than wide, 14 bit: decode with the natural
+ * pitch xb = W*14/8 (off1b 0, writes exactly xb*H B) into a free ring slot when xb*H <= slot
+ * (D_PITCH*(D_ROWS+64) = 8 757 840 B; 3.3K/3K 2.39/2.35, 2.8K, 2.5K), otherwise into a temporary allocation
+ * (3.3K 16:9, 3K 16:9, 3.5K; freed at once); first frame > PL_SBSZ => temporary source buffer. After the decode
+ * the slot is filled black (gal_nat_clear, DMA) => no leftovers at the 1x3 edges. Thumbnail = centre crop with
+ * the correct aspect (sx 1, no desqueeze) as for 3x3. gal11_on 0 = gray field for these clips. */
 static const uint32_t gal11_on = 1;
 static volatile uint32_t gal11_n = 0, gal11_slot = 0, gal11_tmp = 0, gal11_nomem = 0, gal11_fail = 0;
-static volatile uint32_t gg1_n = 0;   /* GG1 (08.11.): start galerie v nativu bez zahrivaciho snimku (zadny klip do slotu 1x3: sirka <= 1928 px / 1. snimek <= PL_SBSZ) */
-/* GA1 (17.11., user FX683 „generovani nahledu nejde min. v 5.7K 1.53 a 5.8K“; memory research_2026_11_17_galerie/SYNTEZA.md): + 5.7K 1.53 (pl_af: vyska 3760 > slot 1x3
- * ⇒ gal_fit 0; nahled s desqueeze sx 3) a 5.8K (pl_og: cil 39 MB = 1 blok SRM jako slot PL58D [M HW 226–228 ms, 0 chyb]). Vyluky OG3 / AF1 byly pred R5800 / PL58D. */
+static volatile uint32_t gg1_n = 0;   /* gallery start in native mode without a warm-up frame (no clip into the 1x3 slot: width <= 1928 px / first frame <= PL_SBSZ) */
+/* + 5.7K 1.53 (pl_af: height 3760 > 1x3 slot => gal_fit 0; thumbnail with desqueeze sx 3) and 5.8K (pl_og: target
+ * 39 MB = 1 SRM block like the 5.8K playback slot; measured HW decode 226-228 ms, 0 errors). */
 static int gal_is11(ser_mlv_t *m) { return gal11_on && lg->kind != LVM_X5 && (pl_inf.vcls & 0x20u) && pl_inf.bpp == 14u && !(m->xr & 7u) && m->yr >= 64u && pl_inf.v0sz
                                            && ((m->xr > 2080u && !pl_tall(m) && !pl_fullres(m)) || pl_af(m) || pl_og(m)); }
-static int gal_make11(ser_mlv_t *m, uint8_t *tmp)   /* nahled 1x1 / 5.7K 1.53 / 5.8K klipu do gal_stg (po pl_head(m)); 1 OK, 0 sede */
+static int gal_make11(ser_mlv_t *m, uint8_t *tmp)   /* thumbnail of a 1x1 / 5.7K 1.53 / 5.8K clip into gal_stg (after pl_head(m)); 1 OK, 0 gray */
 {
     const uint32_t xb = m->xr / 8u * 14u, need = xb * m->yr, rb = D_PITCH * (D_ROWS + 64u), sz = pl_inf.v0sz;
-    const int sx = gal_sx(m->xr, m->yr), og = pl_og(m);   /* GA1: 5.7K 1.53 = 1x3 (sx 3); 5.8K = cil ze SRM */
+    const int sx = gal_sx(m->xr, m->yr), og = pl_og(m);   /* 5.7K 1.53 = 1x3 (sx 3); 5.8K = target from SRM */
     uint8_t *sraw = 0, *draw = 0, *src = pl_sb[0], *dst = tmp; int ok = 0, inslot = 0; uint32_t tus = 0;
-    if (pl_shut || pl_pwr_ev) goto out;   /* pravidlo 1: po vypinaci ani cteni karty */
-    if (og) { draw = srm_malloc(need + 0x1000u); if (!draw) { gal11_nomem++; goto out; } dst = (uint8_t *)((((uint32_t)draw + 0xFFFu) & ~0xFFFu) | 0x40000000u); gal11_tmp++; }   /* GA1: ~39 MB = 1 blok SRM, PRVNI jako PL58D */
-    if (sz > PL_SBSZ) { sraw = og ? tmp_malloc(sz + 0x2000u) : malloc(sz + 0x2000u); if (!sraw) { gal11_nomem++; goto out; } src = (uint8_t *)((((uint32_t)sraw + 0xFFFu) & ~0xFFFu) | 0x40000000u); }   /* +0x2000: zarovnani + CreateMemorySuite zaokrouhli na 4 kB; GA1: 5.8K zdroj 21–23 MB ze shoot (malloc >= 20 MB by vzal SRM) */
+    if (pl_shut || pl_pwr_ev) goto out;   /* after the power switch not even card reads */
+    if (og) { draw = srm_malloc(need + 0x1000u); if (!draw) { gal11_nomem++; goto out; } dst = (uint8_t *)((((uint32_t)draw + 0xFFFu) & ~0xFFFu) | 0x40000000u); gal11_tmp++; }   /* ~39 MB = 1 SRM block, allocated FIRST (as for 5.8K playback) */
+    if (sz > PL_SBSZ) { sraw = og ? tmp_malloc(sz + 0x2000u) : malloc(sz + 0x2000u); if (!sraw) { gal11_nomem++; goto out; } src = (uint8_t *)((((uint32_t)sraw + 0xFFFu) & ~0xFFFu) | 0x40000000u); }   /* +0x2000: alignment + CreateMemorySuite rounds to 4 kB; 5.8K source 21-23 MB from shoot memory (malloc >= 20 MB would take SRM) */
     if (!og) {
         if (need <= rb) { inslot = 1; gal11_slot++; }
         else { draw = malloc(need + 0x1000u); if (!draw) { gal11_nomem++; goto out; } dst = (uint8_t *)((((uint32_t)draw + 0xFFFu) & ~0xFFFu) | 0x40000000u); gal11_tmp++; }
@@ -1552,23 +1593,23 @@ static int gal_make11(ser_mlv_t *m, uint8_t *tmp)   /* nahled 1x1 / 5.7K 1.53 / 
     {   FILE *f = FIO_OpenFile(m->path, O_RDONLY | O_SYNC); if (!f) goto out;
         ok = FIO_SeekSkipFile(f, (int64_t)pl_inf.v0off, SEEK_SET) == (int64_t)pl_inf.v0off && FIO_ReadFile(f, src, sz) == (int)sz;
         FIO_CloseFile(f); }
-    if (pl_shut || pl_pwr_ev) ok = 0;   /* GA1: 5.8K = ~0,25 s cteni + 0,23 s dekod ⇒ po vypinaci dekod nezacinat */
-    if (ok) ok = lf->dec_live(src, sz, dst, m->xr, m->yr, xb, &tus) == 1;   /* roztec = xb (off1b 0) ⇒ zapis presne need B od dst */
+    if (pl_shut || pl_pwr_ev) ok = 0;   /* 5.8K = ~0.25 s read + 0.23 s decode => do not start the decode after the power switch */
+    if (ok) ok = lf->dec_live(src, sz, dst, m->xr, m->yr, xb, &tus) == 1;   /* pitch = xb (off1b 0) => writes exactly need B from dst */
     if (ok) { gal_thumb_from_p((const uint8_t *)((uint32_t)dst & ~0x40000000u), m->xr, m->yr, sx, xb); gal_pack_stg(gal_stg); gal_thm_save(m, gal_stg); gal11_n++; gal_gen_n++; }
     else gal11_fail++;
-    if (inslot) gal_nat_clear(tmp);   /* slot pak muze byt platnem / cilem videa 1x3 ⇒ cely cerny (DMA, jako nativ) */
+    if (inslot) gal_nat_clear(tmp);   /* the slot may later be the canvas / 1x3 video target => fill it all black (DMA, as in native mode) */
     if (ok) { gal_l_flag = gal_valid() ? 0u : 1u; gal_l_st = gal_s_avg | gal_s_max << 16; gal_l_st2 = gal_s_min; }
     SP(34,
        sx == 3 ? "1x3" : "1x1", pl_base(m->path), m->xr, m->yr, (int)sz, sraw ? " docasny" : "", inslot ? "slotu" : og ? "SRM" : "alokace", (int)need, !ok ? "CHYBA" : gal_valid() ? "OK" : "NEVALIDNI", (int)gal_nsh,
        (int)gal_s_min, (int)gal_s_avg, (int)gal_s_max, (int)gal_s_sat, (int)tus, (int)gal11_n, (int)gal11_slot, (int)gal11_tmp, (int)gal11_nomem, (int)gal11_fail);
-    if (!pl_shut && lf && lf->fio_ok()) ser_flush();   /* FX282: souhrn hned (galerie se casto opousti vypnutim — FX280 [M] P01 jen hlavicka) */
+    if (!pl_shut && lf && lf->fio_ok()) ser_flush();   /* flush the summary at once (the gallery is often left by powering off - then only the header was written) */
 out:
     if (draw) free(draw);
     if (sraw) free(sraw);
     if (!ok || !gal_valid()) { gal_placeholder(GAL_BLACK); return 0; }
     return 1;
 }
-static int gal_make(ser_mlv_t *m, uint8_t *tmp)   /* PL22: podle mrizky; vysledek v gal_cur */
+static int gal_make(ser_mlv_t *m, uint8_t *tmp)   /* by grid; result in gal_cur */
 {
     if (!pl_gal_grid) { gal_cur = gal_stg; return gal_make_big(m, tmp); }
     int c3 = gal_th3_load(m, pl_sb[0]); if (c3 == 2) { gal_placeholder(GAL_BLACK); return 0; } if (c3) { gal_cur = pl_sb[0]; gal_cache_n++; return 1; }
@@ -1578,13 +1619,13 @@ static int gal_make(ser_mlv_t *m, uint8_t *tmp)   /* PL22: podle mrizky; vyslede
     if (r == 1) { gal_th3_from_big(gal_stg, pl_sb[0], m); gal_cur = pl_sb[0]; } else gal_placeholder(GAL_BLACK);
     return r;
 }
-static int gal_make_big(ser_mlv_t *m, uint8_t *tmp)   /* nahled do gal_stg: cache (PLT2), jinak 1. snimek ⇒ dekod do tmp ⇒ vzorkovani ⇒ ulozit */
+static int gal_make_big(ser_mlv_t *m, uint8_t *tmp)   /* thumbnail into gal_stg: cache (.THM), otherwise first frame => decode into tmp => sample => save */
 {
     { int cb = gal_thm_load(m, gal_stg); if (cb == 2) { gal_placeholder(GAL_BLACK); return 0; } if (cb) { gal_cache_n++; return 1; } }
-    if (!tmp) { gal_placeholder(GAL_BLACK); return -1; }   /* 1. pruchod jen cache */
+    if (!tmp) { gal_placeholder(GAL_BLACK); return -1; }   /* first pass: cache only */
     {   const int hd = pl_head(m);
-        if (hd && !gal_fit(m) && gal_is11(m)) return gal_make11(m, tmp);   /* FX279: 1x1 klip */
-        if (!hd || !gal_fit(m) || !pl_inf.v0sz || pl_inf.v0sz > PL_SBSZ) { gal_placeholder(GAL_BLACK); return 0; } }   /* GL1: i 3x3 klipy (dřív pl_fmt_ok = jen 1920×2340) */
+        if (hd && !gal_fit(m) && gal_is11(m)) return gal_make11(m, tmp);   /* 1x1 clip */
+        if (!hd || !gal_fit(m) || !pl_inf.v0sz || pl_inf.v0sz > PL_SBSZ) { gal_placeholder(GAL_BLACK); return 0; } }   /* 3x3 clips too */
     FILE *f = FIO_OpenFile(m->path, O_RDONLY | O_SYNC); if (!f) { gal_placeholder(GAL_BLACK); return 0; }
     int ok = FIO_SeekSkipFile(f, (int64_t)pl_inf.v0off, SEEK_SET) == (int64_t)pl_inf.v0off && FIO_ReadFile(f, pl_sb[0], pl_inf.v0sz) == (int)pl_inf.v0sz;
     FIO_CloseFile(f);
@@ -1594,10 +1635,10 @@ static int gal_make_big(ser_mlv_t *m, uint8_t *tmp)   /* nahled do gal_stg: cach
     gal_thumb_save_from(tmp, gal_stg, m, 0); gal_gen_n++;
     gal_l_flag = gal_valid() ? 0u : 1u; gal_l_st = gal_s_avg | gal_s_max << 16; gal_l_st2 = gal_s_min;
     SP(35, pl_base(m->path), m->xr, m->yr, (int)pl_inf.black, (int)pl_inf.white, (int)gal_nsh, (int)gal_s_min, (int)gal_s_avg, (int)gal_s_max, (int)gal_s_sat, gal_valid() ? "OK" : "NEVALIDNI", (int)tus);
-    if (!gal_valid()) { gal_placeholder(GAL_BLACK); return 0; }   /* GL2: ulozeno s priznakem nevalidni ⇒ priste rovnou sede */
+    if (!gal_valid()) { gal_placeholder(GAL_BLACK); return 0; }   /* saved with the invalid flag => gray next time straight away */
     return 1;
 }
-static int pl_delete_clip(ser_mlv_t *m)   /* PL17: .MLV + .M00..M09 na A: i B: + ML/DATA .IDX/.THM */
+static int pl_delete_clip(ser_mlv_t *m)   /* .MLV + .M00..M09 on A: and B: + ML/DATA .IDX/.THM/.TH3 */
 {
     char p[64]; uint32_t sz; int n = 0, l;
     for (int card = 0; card < 2; card++) for (int e = -1; e < 10; e++) {
@@ -1611,19 +1652,21 @@ static int pl_delete_clip(ser_mlv_t *m)   /* PL17: .MLV + .M00..M09 na A: i B: +
     return n;
 }
 static void pl_rescan(void);
-/* PL22: KOLECKA — v LV posila Canon kolecka jako klavesy jen v GUI rezimu 86 (= ML menu v LV, consts.h GUIMODE_ML_MENU);
- * jinak je rovnou meni na cas/clonu (PL8–21 cteni pres expozici: s manualnim sklem / na kraji rozsahu nefunguje, PL21 ujizdelo).
- * Stejne jako ML menu: Canon kresleni do predniho BMP vypnout, rezim 86, po konci rezim 0 + zapnout. */
+/* SCROLL WHEELS: in LV Canon sends the wheels as key events only in GUI mode 86 (= ML menu in LV,
+ * consts.h GUIMODE_ML_MENU); otherwise it applies them directly to shutter / aperture (reading them back through
+ * the exposure does not work with manual lenses / at the end of the range and drifted).
+ * Same as the ML menu: Canon drawing into the front BMP off, mode 86, at the end mode 0 + drawing on. */
 void SetGUIRequestMode(int mode); void redraw(void); void bmp_on(void); void bmp_off(void);
-/* pl_gui_grab = ps->gui_grab (cte i lvfix) */
-/* FBG1 (02.11., user FX476: pri vstupu s prepnutim rezimu obcas problikne Canon dialog „Creative picture“ = dialog GUI 86): vypnuti kresleni Canonu
- * je synchronni priznak (WINSYS_BMP_DIRTY_BIT_NEG), ale Canon ho po zoomu / restartu LV obcas sam vrati (crop_rec CM35 ho po bounce proto nastavuje znovu)
- * ⇒ HYPOTEZA: vraci ho az po nasem SetGUIRequestMode(86). Prvni 2 s po zabrani ho hlidac v dekoderu obnovi a zapise (P*SUM „FBG1“). */
+/* pl_gui_grab = ps->gui_grab (lvfix reads it too) */
+/* Disabling Canon drawing is a synchronous flag (WINSYS_BMP_DIRTY_BIT_NEG), but Canon sometimes restores it by
+ * itself after a zoom / LV restart (crop_rec sets it again after a bounce for this reason), presumably only after
+ * our SetGUIRequestMode(86); the "Creative picture" dialog (GUI 86) then flashes when entering with a mode switch.
+ * For the first 2 s after the grab the watcher in the decoder disables it again and counts it. */
 int canon_gui_front_buffer_disabled(void);
 static uint32_t pl_fbg_t0 = 0, pl_fbg_n = 0;
-static void fbg_tick(void)   /* z dekoderu sezeni; po vypinaci nic */
+static void fbg_tick(void)   /* from the session decoder; nothing after the power switch */
 {
-    if (!pl_fbg_t0 || !pl_gui_grab || pl_shut) return;   /* pl_shut = vypinac za prehravani (nastavi se hned) */
+    if (!pl_fbg_t0 || !pl_gui_grab || pl_shut) return;   /* pl_shut = power switch during playback (set at once) */
     const uint32_t el = (uint32_t)get_ms_clock() - pl_fbg_t0;
     if (el > 2000u) { pl_fbg_t0 = 0; return; }
     if (!canon_gui_front_buffer_disabled()) { canon_gui_disable_front_buffer(0); pl_fbg_n++; }
@@ -1631,42 +1674,42 @@ static void fbg_tick(void)   /* z dekoderu sezeni; po vypinaci nic */
 static void pl_gui(int on)
 {
     if (on && !pl_gui_grab && lv && !RECORDING && !pl_shut) {
-        const uint32_t h0 = (uint32_t)get_current_dialog_handler();   /* GL86E: handler pred 86 (LV) */
+        const uint32_t h0 = (uint32_t)get_current_dialog_handler();   /* dialog handler before 86 (LV) */
         canon_gui_disable_front_buffer(0); SetGUIRequestMode(86);
-        for (int i = 0; i < 20; i++) { msleep(10); cov_keep(); }   /* PC1: vznik GUI 86 muze nahrat paletu Canonu ⇒ znovu izolovat hned */   /* CW1: driv msleep(200) — tytez 200 ms, vzorek flipu / gate po 10 ms (vznik dialogu 86) */
+        for (int i = 0; i < 20; i++) { msleep(10); cov_keep(); }   /* creating GUI 86 may load the Canon palette => isolate again at once */   /* 200 ms in 10 ms steps, watching the flip / gate while dialog 86 is created */
         pl_gui_grab = 1;
         {   const uint32_t h = (uint32_t)get_current_dialog_handler(); gl86e_h = (*(volatile int *)0x26574 == 86 && h != h0) ? h : 0u; }
-        gl86e_arm();   /* GL86E: kdyz enable pri Loading drzel cizi patch (crop_rec cm_ov) ⇒ vzit ho ted */
-        pl_fbg_t0 = (uint32_t)get_ms_clock() | 1u; pl_fbg_n = 0;   /* FBG1 */   /* PL34: bez bmp_off/on (0,2 s skryta vrstva ⇒ probliklo zive LV); kresleni Canonu je vypnute */
-    } else if (!on && pl_gui_grab && !pl_pwr_ev) {   /* RV1 (revize B1): po vypinaci GUI / BMP / patche nevracet (pravidlo 1) */
-        xs_unpatch();   /* GL86: drzene patche Loading (clrscr / NotifyBox / bmp_off); enable drzi GL86E do konce 86 */
-        if (!cov_want) bmp_off();   /* PC1: pod krytem ne (bmp_off = cela paleta pruhledna ⇒ zive LV) */
+        gl86e_arm();   /* if a foreign patch (crop_rec cm_ov) held enable during Loading => take it over now */
+        pl_fbg_t0 = (uint32_t)get_ms_clock() | 1u; pl_fbg_n = 0;   /* start the fbg_tick watcher */   /* no bmp_off/on (a hidden layer for 0.2 s let live LV flash through); Canon drawing is off */
+    } else if (!on && pl_gui_grab && !pl_pwr_ev) {   /* nothing after the power switch: do not restore GUI / BMP / patches */
+        xs_unpatch();   /* held Loading patches (clrscr / NotifyBox / bmp_off); enable stays held until GUI 86 ends */
+        if (!cov_want) bmp_off();   /* not under the cover (bmp_off = whole palette transparent => live LV) */
         SetGUIRequestMode(0); msleep(100);
-        {   /* GL86E: gate az po SKUTECNEM konci dialogu 86 (driv pevnych 100 ms) — GUI rezim != 86 a jiny handler, strop 1 s */
+        {   /* gate only after dialog 86 has REALLY ended (GUI mode != 86 and another handler), 1 s cap */
             const uint32_t t0 = (uint32_t)get_ms_clock() - 100u; int w = 0;
             while (w < 90 && !pl_shut && (*(volatile int *)0x26574 == 86 || (gl86e_h && (uint32_t)get_current_dialog_handler() == gl86e_h))) { msleep(10); w++; }
             gl86e_wait = (uint32_t)get_ms_clock() - t0;
             if (gl86e_wait > gl86e_waitmax) gl86e_waitmax = gl86e_wait;
             if (w >= 90) gl86e_cap++;
         }
-        gl86e_release();   /* pri Loading (prepnuti klipu) zustane drzeny — sunda ho xs_stop po konci sezeni */
+        gl86e_release();   /* during Loading (clip switch) it stays held - xs_stop releases it after the session ends */
         if (!lf->fb_bounce()) pl_fb_enable(1);
-        if (!cov_want) bmp_on(); else if (!bmp_is_on()) cov_bmp_on();   /* PC1: bmp_on vraci paletu Canonu ⇒ pod krytem jen kdyz BMP opravdu vypnuta, a hned izolovat */
+        if (!cov_want) bmp_on(); else if (!bmp_is_on()) cov_bmp_on();   /* bmp_on restores the Canon palette => under the cover only when the BMP is really off, and isolate at once */
         pl_gui_grab = 0;
     }
 }
 static void pl_gui_release(void) { pl_gui(0); }
 static int pl_slot_of(uint32_t a) { for (int k = 0; k < PR_NB; k++) if (((uint32_t)pr_ring[k] & ~0x40000000u) == (a & ~0x40000000u)) return k; return -1; }
-/* GL1: stav dlazdic pro popisky v BMP (pl_gal_badges): 0 nahled, 1 ceka na vygenerovani, 2 bez nahledu (sede pole v BMP) */
-#define GAL_NC 20   /* max. dlazdic na stranku: C169-H Q 5×4 (driv 16 = 4×4) */
-static volatile uint8_t gal_cst[GAL_NC]; static volatile uint32_t gal_cver = 0, gal_ckey[GAL_NC];   /* FX288: 4×4 */
-static void gal_set_st(int c, int r, ser_mlv_t *m)   /* GL2: prekreslit i kdyz se jen dozvime rozliseni (z .THM) — dřív popisky jen 1. radku */
+/* tile states for the BMP labels (pl_gal_badges): 0 thumbnail, 1 waiting to be generated, 2 no thumbnail (gray field in the BMP) */
+#define GAL_NC 20   /* max tiles per page: 16:9 HDMI Q 5x4 */
+static volatile uint8_t gal_cst[GAL_NC]; static volatile uint32_t gal_cver = 0, gal_ckey[GAL_NC];
+static void gal_set_st(int c, int r, ser_mlv_t *m)   /* redraw even when only the resolution is learned (from .THM) */
 {
-    uint8_t st = r == 1 ? 0 : r < 0 ? 1 : 2; uint32_t k = (st | (uint32_t)m->xr << 2 | (uint32_t)m->yr << 18) ^ (uint32_t)(m - ser_mlv + 1) * 2654435761u;   /* GL6: dřív index << 30 = jen 2 bity ⇒ shoda klice o 4 klipy vedle ⇒ bez prekresleni */
+    uint8_t st = r == 1 ? 0 : r < 0 ? 1 : 2; uint32_t k = (st | (uint32_t)m->xr << 2 | (uint32_t)m->yr << 18) ^ (uint32_t)(m - ser_mlv + 1) * 2654435761u;   /* clip index hashed into the key (a plain index << 30 kept only 2 bits => clips 4 apart had the same key) */
     gal_cst[c] = st;
     if (gal_ckey[c] != k) { gal_ckey[c] = k; gal_cver++; }
-}   /* GL2: vzdy (rozliseni z .THM se dozvime az pri nacteni — stejny stav ⇒ dřív bez prekresleni ⇒ popisky jen 1. radku) */
-static void pl_gal_tick(uint32_t *slotp)   /* z dekoderu: vykresli / aktualizuj galerii (PL18: DMA) */
+}   /* bump always: the .THM resolution is known only after loading; same state would skip the redraw (labels only on the first row) */
+static void pl_gal_tick(uint32_t *slotp)   /* from the decoder: draw / update the gallery (DMA) */
 {
     static int canvas = -1, page_drawn = -1;
     int n = ser_nmlv; if (n < 1) { msleep(20); return; }
@@ -1687,7 +1730,7 @@ static void pl_gal_tick(uint32_t *slotp)   /* z dekoderu: vykresli / aktualizuj 
         gal_t_clear = (uint32_t)get_ms_clock() - t0; gal_t_load = gal_t_blit = gal_t_gen = 0;
         ser_show = (uint32_t)pr_ring[canvas] & ~0x40000000u;
         int miss[GAL_NC] = { 0 }; gal_cver++;
-        for (int c = 0; c < per && !pl_quit && pl_mode == 1; c++) {   /* 1. pruchod: cache (rychle), chybejici = sede pole */
+        for (int c = 0; c < per && !pl_quit && pl_mode == 1; c++) {   /* 1st pass: cache (fast), missing = gray field */
             int i = page * per + c; if (i >= n) break;
             uint32_t ta = (uint32_t)get_ms_clock();
             int r = gal_make(&ser_mlv[i], 0); miss[c] = r < 0; gal_set_st(c, r, &ser_mlv[i]);
@@ -1695,11 +1738,11 @@ static void pl_gal_tick(uint32_t *slotp)   /* z dekoderu: vykresli / aktualizuj 
             gal_blit(pr_ring[canvas], c);
             gal_t_load += tb - ta; gal_t_blit += (uint32_t)get_ms_clock() - tb;
         }
-        gal_cver++;   /* GL6: popisky (jina uloha) mohly kreslit pred nactenim rozliseni z .THM ⇒ po 1. pruchodu vzdy prekreslit */
+        gal_cver++;   /* labels (another task) may have drawn before the resolution was loaded from .THM => always redraw after the 1st pass */
         sync_caches();
         for (int c = 0; c < per; c++) { int i = page * per + c; if (i >= n) break; gal_border(pr_ring[canvas], c, i == pl_gal_sel ? GAL_SEL : GAL_BLACK); }
         sync_caches(); pl_gal_old = pl_gal_sel;
-        for (int c = 0; c < per && !pl_quit && pl_mode == 1; c++) {   /* 2. pruchod: chybejici dopocitat (mezi nimi reagovat na vyber) */
+        for (int c = 0; c < per && !pl_quit && pl_mode == 1; c++) {   /* 2nd pass: generate the missing ones (react to selection changes in between) */
             if (!miss[c]) continue;
             if (page != pl_gal_sel / per || grid_drawn != pl_gal_grid) break;
             if (pl_gal_old != pl_gal_sel) { if (pl_gal_old >= 0 && pl_gal_old / per == page) gal_border(pr_ring[canvas], pl_gal_old % per, GAL_BLACK); gal_border(pr_ring[canvas], pl_gal_sel % per, GAL_SEL); sync_caches(); pl_gal_old = pl_gal_sel; }
@@ -1710,13 +1753,13 @@ static void pl_gal_tick(uint32_t *slotp)   /* z dekoderu: vykresli / aktualizuj 
             sync_caches(); gal_border(pr_ring[canvas], c, i == pl_gal_sel ? GAL_SEL : GAL_BLACK); sync_caches();
             gal_t_gen += (uint32_t)get_ms_clock() - tg;
         }
-        gal_cver++;   /* GL6: totez po 2. pruchodu */
-        page_drawn = page; pl_gal_busy = 0; if (!gal_ok_t) gal_ok_t = (uint32_t)get_ms_clock() | 1u;   /* PC1 */
+        gal_cver++;   /* the same after the 2nd pass */
+        page_drawn = page; pl_gal_busy = 0; if (!gal_ok_t) gal_ok_t = (uint32_t)get_ms_clock() | 1u;   /* first page drawn => the cover may be revealed */
         gal_ms = (uint32_t)get_ms_clock() - t0;
-        *slotp = (uint32_t)tmp;   /* prehravac pak dekoduje mimo platno */
+        *slotp = (uint32_t)tmp;   /* the player then decodes outside the canvas */
         return;
     }
-    if (pl_gal_old != pl_gal_sel) {   /* PL19: dvojity buffer — kopie platna (DMA) do druheho slotu, ramecek tam, pak prepnout (bez trhani) */
+    if (pl_gal_old != pl_gal_sel) {   /* double buffer: copy the canvas (DMA) into the second slot, draw the frame there, then switch (no tearing) */
         int oth = 0; while (oth == canvas) oth++;
         edmac_copy_rectangle_adv((void *)((uint32_t)pr_ring[oth] | 0x40000000u), (void *)((uint32_t)pr_ring[canvas] | 0x40000000u), (int)D_PITCH, 0, 0, (int)D_PITCH, 0, 0, (int)D_PITCH, 2400);
         gal_dma_n++;
@@ -1729,32 +1772,32 @@ static void pl_gal_tick(uint32_t *slotp)   /* z dekoderu: vykresli / aktualizuj 
         {   int c = pl_gal_sel % per, i = pl_gal_sel; if (i < n) SP(36, pl_base(ser_mlv[i].path), c, gal_cst[c], ser_mlv[i].xr, ser_mlv[i].yr, 0, 0); }
         return;
     }
-    if (gal_fh() && !pl_shut && !pl_quit && pl_gal_sel < n && !ser_mlv[pl_gal_sel].inf_ok) { ser_mlv_t *m = &ser_mlv[pl_gal_sel]; const uint8_t b0 = m->inf_bpp; if (!pl_head(m)) m->inf_ok = 2; if (m->inf_bpp != b0) gal_cver++; return; }   /* BD2: bity ⇒ popisky znovu; FX288: info vybraneho klipu (hlavicka 8 kB; z cache .THM neni) */
-    if (!pl_shut && !pl_quit && pl_mode == 1) {   /* BD1: bity do horniho popisku — bunka stranky bez bitu (cache .THM pred FX588) ⇒ 1 hlavicka za pruchod */
+    if (gal_fh() && !pl_shut && !pl_quit && pl_gal_sel < n && !ser_mlv[pl_gal_sel].inf_ok) { ser_mlv_t *m = &ser_mlv[pl_gal_sel]; const uint8_t b0 = m->inf_bpp; if (!pl_head(m)) m->inf_ok = 2; if (m->inf_bpp != b0) gal_cver++; return; }   /* bit depth => labels again; info on the selected clip (8 kB header; not in the .THM cache) */
+    if (!pl_shut && !pl_quit && pl_mode == 1) {   /* bit depth for the top label: page cells without it (old .THM cache) => 1 header per pass */
         const int bp = gal_per(), b0 = pl_gal_sel / bp * bp;
         for (int i = b0; i < b0 + bp && i < n; i++) { ser_mlv_t *mb = &ser_mlv[i];
             if (mb->inf_bpp || mb->inf_ok) continue;
-            if (!pl_head(mb)) { mb->inf_ok = 2; } if (mb->inf_bpp) gal_cver++; return; }   /* gal_cver ⇒ popisky znovu (GL6) */
+            if (!pl_head(mb)) { mb->inf_ok = 2; } if (mb->inf_bpp) gal_cver++; return; }   /* gal_cver => labels again */
     }
     msleep(10);
 }
-static void pl_gal_enter(int sel) { gal_blk_ok = 0; gal_ok_t = 0; pl_push = 0;   /* BPN1: push minuleho klipu neplati (dalsi klip ho nastavi v pl_load) */   /* PL19: pl_sb[2] mezitim plnila ctecka ⇒ „cerna“ dlazdice = data videa (sum za nahledy) */ pl_gal_sel = sel; pl_hold = 1; pl_pause = 1; pl_gen++; pl_gal_old = -1; pl_gal_dirty = 1; pl_mode = 1; }
+static void pl_gal_enter(int sel) { gal_blk_ok = 0; gal_ok_t = 0; pl_push = 0;   /* push of the previous clip is no longer valid (the next clip sets it in pl_load) */   /* the reader was filling pl_sb[2] meanwhile => "black" tile = video data (noise behind the thumbnails) */ pl_gal_sel = sel; pl_hold = 1; pl_pause = 1; pl_gen++; pl_gal_old = -1; pl_gal_dirty = 1; pl_mode = 1; }
 static volatile int pl_gal_wipe = 0;
-static void pl_gal_wipe_now(void)   /* PL24: radky nad obrazem (−61..0) ve vsech slotech na cerno — jinak zbytky galerie nad videem (barevny pruh ~2 pct) */
+static void pl_gal_wipe_now(void)   /* rows above the image (-61..0) in all slots to black - otherwise gallery leftovers above the video (coloured band ~2 %) */
 {
     if (!gal_blk || !gal_blk_ok) return;
-    for (int k = 0; k < PR_NB; k++) if (pr_ring[k]) lg->wipe(pr_ring[k]);   /* GL5; AF1: sezeni AF ma jen 2 sloty */
+    for (int k = 0; k < PR_NB; k++) if (pr_ring[k]) lg->wipe(pr_ring[k]);   /* lg->wipe per mode; an AF session has only 2 slots (pr_ring NULL) */
 }
-static void gal_13_wipe(uint8_t *slot) { uint32_t xs[8]; const int nn = gal_xtiles(3360u, xs); for (int b = 0; b < nn; b++) gal_dma(slot, xs[b], -61, gal_blk, GT_BPR, 62); }   /* FX286: sloupce podle GT_BPR (1568 × 62 % 16 = 0) */
-/* GL4: nativ — klip nepokryje radky nad sebou ani levy okraj ⇒ cely slot (gal_nat_clear) */
-static int lg_nat_enter(void)   /* PL87: nativni geometrie (stin IN-A + sady pyramidy = lf->nat_enter) + GL4 mapovani galerie */
+static void gal_13_wipe(uint8_t *slot) { uint32_t xs[8]; const int nn = gal_xtiles(3360u, xs); for (int b = 0; b < nn; b++) gal_dma(slot, xs[b], -61, gal_blk, GT_BPR, 62); }   /* columns by GT_BPR (1568 x 62 % 16 = 0) */
+/* native: the clip does not cover the rows above it nor the left margin => clear the whole slot (gal_nat_clear) */
+static int lg_nat_enter(void)   /* native geometry (IN-A shadow + pyramid register sets = lf->nat_enter) + gallery mapping */
 {
     char msg[64]; msg[0] = 0;
     if (!lf->nat_enter(msg, sizeof(msg))) { PL_MSG("%s", msg); return 0; }
-    gal_nat_map();   /* GL4 */
+    gal_nat_map();
     return 1;
 }
-static int lg_nat_fits(struct ser_mlv_s *m) { return pl_nat_fit(m) || pl_af(m) || pl_og(m); }   /* PL58D: + 5.8K */   /* DC2 volba „1x3 in 1080p“ odebrana (user 21.10.: v prehravaci nikdy horsi kvalita); AF1: DC2 jen pro 5.7K 1.53 (v 1x3 se nevejde) */
+static int lg_nat_fits(struct ser_mlv_s *m) { return pl_nat_fit(m) || pl_af(m) || pl_og(m); }   /* + 5.8K */   /* 1x3 clips are never played in 1080p (no reduced quality in the player); native hosts 5.7K 1.53 (does not fit 1x3) */
 static int lg_13_fits(struct ser_mlv_s *m) { return pl_13_fit(m); }
 static const struct lv_geo lg_13 = {
     .kind = LVM_13, .name = "1x3", .r6804 = LVFIX_R6804_13, .fits = lg_13_fits, .doff = pl_13_doff,
@@ -1764,42 +1807,45 @@ static const struct lv_geo lg_nat = {
     .kind = LVM_NAT, .name = "1080p", .r6804 = LVFIX_R6804_NAT, .fits = lg_nat_fits, .doff = pl_nat_doff,
     .cell = gal_nat_cell, .clear = gal_nat_clear, .wipe = gal_nat_clear, .enter = lg_nat_enter,
     .border = 4, .resample = 1, .fire_pools = 0, .calib = 0, .thm_on_play = 0, .gal_any = 1, .no_clip = "no playable 1080p clip" };
-/* PLAY1 (FX271, research_2026_10_19_prehravac_1x1): 1x1 klip hraje v BEZICIM 1x1 nahledu Full (automat a1 lvfix: O4 / K5 Full REC / 2K / 3.5K). Slot = replika
- * ziveho RAW bufferu: roztec RAW (x5_geo o[0]), radek 0 RAW = ps.show = slot + o[3] radku (RD a1 cte i nad nim, r0 < 0), obraz klipu na cropPos (cx/8·14 B, cy r.)
- * = presne odkud mlv_lite komprimoval [K mlv_lite lossless_compress_raw_rectangle(raw, width, cx, cy)] ⇒ a1 ukaze klip tak, jak nahled ukazal zaznam
- * (pomer, ramovani, faze Bayer). Klip musi byt z TEHOZ rezimu (RAW sirka × vyska z RAWI = zivy RAW); jinak hlaska (prepinani rezimu az P5). */
-/* FX302 R4: radek klipu v BEZICIM RAW = cropPosY + (horni OB ted − horni OB pri zaznamu). crop_rec u 3.3K 16:9 Full zacina zachytavani o N r. horniho OB niz (x5 skip_top 60 − N)
- * ⇒ klip FX301 (y1 60, cy 60) i FX302 (y1 10, cy 10) lezi na tychz radcich senzoru; posun konce (cut dole) y1 nemeni ⇒ beze zmeny. RAWI bez y1 / mimo x5 ⇒ cy. */
-extern int __attribute__((weak)) crop_rec_top_n(void);   /* PX0 (FX647): N horniho OB posunu ZIVE sady (3.3K crop_33k_top_ap / X0 crop_x0_top_ap) */
+/* 1x1 playback: a 1x1 clip plays inside the RUNNING 1x1 Full preview (lvfix a1 path, the 1x1 Full presets such as 2K / 3.5K).
+ * The slot is a replica of the live RAW buffer: RAW pitch (x5_geo o[0]); RAW row 0 = ps.show = slot + o[3] rows (RD a1 also
+ * reads above it, r0 < 0); the clip image sits at cropPos (cx/8*14 B, cy rows) = exactly where mlv_lite compressed it
+ * (lossless_compress_raw_rectangle(raw, width, cx, cy)) => a1 shows the clip the way the preview showed the recording
+ * (aspect, framing, Bayer phase). The clip must come from the SAME mode (RAW width x height from RAWI = live RAW),
+ * otherwise it is rejected with a reason (pl_x5_why). */
+/* clip row in the RUNNING RAW = cropPosY + (top OB now - top OB at recording time). For 3.3K 16:9 Full crop_rec starts the
+ * capture N rows of top OB lower (x5 skip_top 60 - N) => clips recorded with y1 60 / cy 60 and with y1 10 / cy 10 lie on the
+ * same sensor rows; moving the bottom cut does not change y1. RAWI without y1 / not x5 => cy. */
+extern int __attribute__((weak)) crop_rec_top_n(void);   /* top OB shift N of the LIVE register set (3.3K crop_33k_top_ap / X0 crop_x0_top_ap) */
 static int pl_x5_cy(void)
 {
-    const int ap = &crop_rec_top_n ? crop_rec_top_n() : 0, y1 = (int)pl_inf.ay1;   /* PX0: driv jen crop_33k_top_ap ⇒ X0 klipy „mimo ramecek“ (duvod 3) */
+    const int ap = &crop_rec_top_n ? crop_rec_top_n() : 0, y1 = (int)pl_inf.ay1;   /* covers X0 too (crop_33k_top_ap alone put X0 clips "outside the frame", reason 3) */
     if (y1 < 2 || y1 > 200) return (int)pl_inf.cy;
     const int c = (int)pl_inf.cy + (60 - ap) - y1;
     return c >= 0 ? c : (int)pl_inf.cy;
 }
 static int pl_x5_fit(struct ser_mlv_s *m)
 {
-    const uint32_t hmax = pl_x5g[4] > pl_x5g[1] ? pl_x5g[4] : pl_x5g[1];   /* slot ma max(RAW vyska, dosah RD) radku od r. 0 */
+    const uint32_t hmax = pl_x5g[4] > pl_x5g[1] ? pl_x5g[4] : pl_x5g[1];   /* the slot has max(RAW height, RD reach) rows from row 0 */
     pl_x5_why = 0;
     if (!pl_x5g[0] || !pl_inf.v0sz || !(pl_inf.vcls & 0x20u)) { pl_x5_why = 2; return 0; }
     if (pl_tall(m)) { pl_x5_why = 1; return 0; }
-    if (pl_inf.rw != pl_x5g[2] || pl_x5g[0] != pl_x5g[2] * 14u / 8u || m->xr < 64u || m->yr < 16u || (m->xr & 7u) || (pl_inf.cx & 7u)) { pl_x5_why = 2; return 0; }   /* RAW sirka = rezim (roztec slotu); vyska jen dosahem (cteni se zkracuje dole [M FX243]) */
-    if (pl_inf.cx + m->xr > pl_x5g[2] || (uint32_t)pl_x5_cy() + m->yr > hmax) { pl_x5_why = 4; return 0; }   /* FX302: radek v bezicim RAW */
-    {   const int i = pl_p11_of(m); if (i >= 0 && i == crop_mood_p11_now()) { pl_p5_skip3++; return 1; } }   /* P5: bezi preset klipu (K5/O4 ramecek = jeho zaznam) */
-    if (&mlvl_rx && &mlvl_ry && &mlvl_sx && &mlvl_sy && mlvl_rx >= 64 && mlvl_ry >= 16   /* ramecek nahledu = zaznam rezimu [feedback_nahled_rameckem]: klip musi lezet uvnitr, jinak by nahled usekl */
+    if (pl_inf.rw != pl_x5g[2] || pl_x5g[0] != pl_x5g[2] * 14u / 8u || m->xr < 64u || m->yr < 16u || (m->xr & 7u) || (pl_inf.cx & 7u)) { pl_x5_why = 2; return 0; }   /* RAW width = mode (slot pitch); height only by reach (the readout is shortened at the bottom, measured) */
+    if (pl_inf.cx + m->xr > pl_x5g[2] || (uint32_t)pl_x5_cy() + m->yr > hmax) { pl_x5_why = 4; return 0; }   /* row in the running RAW */
+    {   const int i = pl_p11_of(m); if (i >= 0 && i == crop_mood_p11_now()) { pl_p5_skip3++; return 1; } }   /* the clip's own preset is running (its preview frame = its recording area) */
+    if (&mlvl_rx && &mlvl_ry && &mlvl_sx && &mlvl_sy && mlvl_rx >= 64 && mlvl_ry >= 16   /* preview frame = recording area of the mode: the clip must lie inside, otherwise the preview would cut it */
         && ((int)pl_inf.cx < mlvl_sx || pl_x5_cy() < mlvl_sy || (int)(pl_inf.cx + m->xr) > mlvl_sx + mlvl_rx || pl_x5_cy() + (int)m->yr > mlvl_sy + mlvl_ry)) { pl_x5_why = 3; return 0; }
     return 1;
 }
-static uint32_t pl_x5_show(void) { return pl_x5g[3] * pl_x5g[0]; }   /* ps.show − zacatek slotu */
-static uint32_t pl_x5_doff(void) { return (pl_x5g[3] + (uint32_t)pl_x5_cy()) * pl_x5g[0] + pl_inf.cx / 8u * 14u; }   /* FX302: + normalizace horniho OB */
+static uint32_t pl_x5_show(void) { return pl_x5g[3] * pl_x5g[0]; }   /* ps.show - slot start */
+static uint32_t pl_x5_doff(void) { return (pl_x5g[3] + (uint32_t)pl_x5_cy()) * pl_x5g[0] + pl_inf.cx / 8u * 14u; }   /* + top OB normalization */
 static uint32_t pl_show_off(void) { return lg->kind == LVM_X5 ? pl_x5_show() : 0u; }
-static void lg_x5_wipe(uint8_t *slot) { (void)slot; }   /* galerie v 1x1 neni */
+static void lg_x5_wipe(uint8_t *slot) { (void)slot; }   /* no gallery in 1x1 */
 static const struct lv_geo lg_x5 = {
     .kind = LVM_X5, .name = "1x1", .r6804 = 0, .fits = pl_x5_fit, .doff = pl_x5_doff,
     .cell = 0, .clear = 0, .wipe = lg_x5_wipe, .enter = 0,
     .border = 4, .resample = 0, .fire_pools = 1, .calib = 0, .thm_on_play = 0, .gal_any = 0, .no_clip = "no 1x1 clip from this Crop mood mode" };
-static int pl_x5_live(void) { return lf && lv && !LV_PAUSED && !RECORDING && lv_dispsize == 5 && lf->x5_geo(0, 0) != 0; }   /* 1x1 nahled Full bezi (a1 ON) */
+static int pl_x5_live(void) { return lf && lv && !LV_PAUSED && !RECORDING && lv_dispsize == 5 && lf->x5_geo(0, 0) != 0; }   /* 1x1 Full preview running (a1 ON) */
 
 static void pl_gal_play(void) { pl_gal_wipe = 1; pl_pause = 0; pl_switching = 1; pl_clip_req = pl_gal_sel; pl_gen++; pl_mode = 0; }
 static void pl_end_or_loop(void)
@@ -1807,37 +1853,41 @@ static void pl_end_or_loop(void)
     if (pl_loop) { pl_want_k = 0; pl_fr_base = pv_fr[0]; pl_t_base = (uint32_t)get_ms_clock(); pl_gen++; pl_need1 = 1; pr_loops++; }
     else { pl_eof = 1; pl_pause = 1; pl_gen++; }
 }
-/* ── AU1 (08.10.) ZVUK V PREHRAVACI — ASIF DAC jako Canon pri prehravani WAV (Ghidra FF139138):
- *   SetSamplingRate(rate, 1) → FF10E968 SetASIFDACModeInterleaveINT16 (C0920210 = 6 + ASIF ctx+0x28 = 1) → PowerAudioOutput
- *   (reproduktor / sluchatka podle AudioIC) → SetAudioVolumeOut → StartASIFDMADAC(b0, n0, b1, n1, cbr, 0); konec: StopASIFDMADAC
- *   + FF13758C (Unpower — volaji ho Canon SoundDevStopOut FF111698 / SoundDevStandbyOut).
- * Callback vola Canon uloha „ASIF“ (FF10E1F8; preruseni jen probudi semafor) ⇒ smi FIO (jako ML wav_play). Kod 2 = DAC dohral buffer,
- * dalsi je volny (Canon StartOutCBR FF111314 i WAV cbr FF1376D4 pri 2 podavaji dalsi), kod 1 = DMA dobehlo bez dalsiho, 3 = stop.
- * ⚠️ ASIF ma JEDINY slot callbacku pro ADC i DAC (ctx 0x24404 +8) ⇒ bezi-li jeste Canon vstup (ADC), jeho udalosti chodi k nam
- * ⇒ filtr podle stavu ctx+0xC (0x24410): DAC = 0x10x, ADC = 0x00x. Canon vstup tim prijde o callback (stejne jako pri mlv_snd REC).
- * Synchronizace: zvuk startuje z pozice hodin videa (pl_t_base / pl_fr_base) + posun z timestampu MLV; kazdy skok/pauza/klip = stop
- * a novy start. Jen realny cas (pl_rt). Hlidac: Canon stav pred/po, kody callbacku, drift (prehrano vs hodiny), podteceni. */
+/* -- Audio in the player: ASIF DAC driven like Canon's WAV playback (Ghidra FF139138):
+ *   SetSamplingRate(rate, 1) -> FF10E968 SetASIFDACModeInterleaveINT16 (C0920210 = 6 + ASIF ctx+0x28 = 1) -> PowerAudioOutput
+ *   (speaker / headphones per AudioIC) -> SetAudioVolumeOut -> StartASIFDMADAC(b0, n0, b1, n1, cbr, 0); end: StopASIFDMADAC
+ *   + FF13758C (Unpower - called by Canon SoundDevStopOut FF111698 / SoundDevStandbyOut).
+ * The callback runs in the Canon "ASIF" task (FF10E1F8; the interrupt only wakes a semaphore) => FIO is allowed (as in ML
+ * wav_play). Code 2 = the DAC finished a buffer and the next one is free (Canon StartOutCBR FF111314 and the WAV cbr FF1376D4
+ * queue the next one on 2), code 1 = DMA ran out without a next buffer, 3 = stop.
+ * ASIF has a SINGLE callback slot for ADC and DAC (ctx 0x24404 +8) => if Canon audio input (ADC) still runs, its events come
+ * to us => filter by the state at ctx+0xC (0x24410): DAC = 0x10x, ADC = 0x00x. Canon input loses its callback (same as
+ * mlv_snd during REC).
+ * Sync: audio starts from the video clock position (pl_t_base / pl_fr_base) + the offset from the MLV timestamps; every
+ * seek / pause / clip change = stop and a new start. Real time only (pl_rt). Watch: Canon state before/after, callback codes,
+ * drift (played vs clock), underruns. */
 extern void StartASIFDMADAC(void *buf1, int n1, void *buf2, int n2, void (*cbr)(void *, int, int), void *arg);
 extern void StopASIFDMADAC(void (*cbr)(void *, int, int), void *arg);
 extern void SetNextASIFDACBuffer(void *buf, int n);
 extern void SetSamplingRate(int rate, int unk);
 extern void PowerAudioOutput(void);
 extern void SetAudioVolumeOut(int vol);
-#define AU_ASIF_CTX 0x24404u      /* ASIF.c ctx (iRamff10e3f8): +4 inicializovano, +8 callback, +0xC stav udalosti */
-#define AU_AIC_CTX  0x24988u      /* AudioIC.c ctx (iRamff137114): +0xC inicializovano */
+#define AU_ASIF_CTX 0x24404u      /* ASIF.c ctx (iRamff10e3f8): +4 initialized, +8 callback, +0xC event state */
+#define AU_AIC_CTX  0x24988u      /* AudioIC.c ctx (iRamff137114): +0xC initialized */
 #define AU_SDEV_CTX 0x24460u      /* SoundDevice ctx (iRamff11123c): +0xC m_fStarted */
 static void (*const au_dac_st16)(void) = (void (*)(void))0xFF10E968;   /* SetASIFDACModeInterleaveINT16 */
 static void (*const au_dac_mo16)(void) = (void (*)(void))0xFF10E98C;   /* SetASIFDACModeSingleINT16 */
-static void (*const au_unpower)(void) = (void (*)(void))0xFF13758C;    /* Unpower vystupu (par k PowerAudioOutput) */
-/* AU2 (08.10., P01: SD klip 3× podteceni, cteni max 211 ms > 0,2 s bufferu): 4 buffery v kruhu — v DAC hraje i, ceka i+1, pripravene
- * i+2, i+3. Callback (i dohral) HNED poda i+2 a az pak docte blok do i ⇒ cteni smi trvat ~0,4 s misto 0,2 s. */
+static void (*const au_unpower)(void) = (void (*)(void))0xFF13758C;    /* output Unpower (pair of PowerAudioOutput) */
+/* 4 buffers in a ring (with 2, an SD clip underran: a read took up to 211 ms > 0.2 s of buffer): i plays in the DAC,
+ * i+1 waits, i+2 and i+3 are ready. The callback (i finished) queues i+2 FIRST and only then reads the next block into i
+ * => a read may take ~0.4 s instead of 0.2 s. */
 #define AU_NB 4
 static uint8_t *au_raw = 0, *au_buf[AU_NB]; static FILE *au_f[2];
 static volatile int au_run = 0, au_busy = 0, au_stall = 0, au_end = 0, au_fin = 0, au_ok[AU_NB];
 static volatile uint32_t au_nb = 0, au_len[AU_NB];
 static uint32_t au_key_t = 0, au_key_fr = 0, au_t_stop = 0, au_starts = 0, au_pow = 0, au_vol = 0, au_bps = 0;
-static int au_dma = 0, au_logged = 0, au_dis = 0;   /* au_dis: v tomto sezeni zvuk nejde (pamet / ASIF) */
-static void au_state_sp(const char *tag)   /* hlidac: Canon zvuk (pred startem / po konci) */
+static int au_dma = 0, au_logged = 0, au_dis = 0;   /* au_dis: no audio in this session (memory / ASIF) */
+static void au_state_sp(const char *tag)   /* watch: Canon audio state (before start / after end) */
 {
     SP(37, tag,
        (int)MEM(AU_ASIF_CTX + 4u), (unsigned)MEM(AU_ASIF_CTX + 8u), (unsigned)MEM(AU_ASIF_CTX + 0xCu),
@@ -1845,7 +1895,7 @@ static void au_state_sp(const char *tag)   /* hlidac: Canon zvuk (pred startem /
        (int)MEM(AU_AIC_CTX + 0xCu), (int)MEM(AU_AIC_CTX + 0x10u), (int)MEM(AU_AIC_CTX + 0x14u), (int)MEM(AU_AIC_CTX + 0x18u), (int)MEM(AU_AIC_CTX + 0x24u), (int)*(uint8_t *)(AU_AIC_CTX + 8u),
        (unsigned)MEM(0xC0920118u), (unsigned)MEM(0xC0920120u), (unsigned)MEM(0xC092020Cu), (unsigned)MEM(0xC0920210u), (unsigned)MEM(0xC0920220u));
 }
-/* data audio snimku blk od bajtu off do dst (blk mimo stopu / chybi ⇒ ticho); vola start i callback */
+/* audio data of block blk from byte off into dst (blk outside the track / missing => silence); used by start and callback */
 static uint32_t au_fill(uint8_t *dst, int32_t blk, uint32_t off)
 {
     uint32_t len = au_bsz - off;
@@ -1858,15 +1908,15 @@ static uint32_t au_fill(uint8_t *dst, int32_t blk, uint32_t off)
 }
 static void au_cbr(void *arg, int code, int n)
 {
-    uint32_t st = MEM(AU_ASIF_CTX + 0xCu);   /* udalost, kvuli ktere uloha ASIF vola (pred volanim se nenuluje) */
-    if (!(st & 0x100u)) return;   /* ADC (Canon vstup) — ne nase */
+    uint32_t st = MEM(AU_ASIF_CTX + 0xCu);   /* event the ASIF task is calling for (not cleared before the call) */
+    if (!(st & 0x100u)) return;   /* ADC (Canon input) - not ours */
     if (!au_run) return;
-    if (code == 1) { au_stall = 1; return; }       /* DAC dobehl bez dalsiho bufferu: podteceni nebo konec stopy */
+    if (code == 1) { au_stall = 1; return; }       /* DAC ran out without a next buffer: underrun or end of track */
     if (code != 2) return;
     au_busy = 1;
-    int i = au_fin, j = (i + 2) % AU_NB;   /* i dohral, i+1 hraje, j = dalsi pripraveny */
+    int i = au_fin, j = (i + 2) % AU_NB;   /* i finished, i+1 plays, j = next ready buffer */
     if (au_ok[j]) { if (au_run) SetNextASIFDACBuffer(au_buf[j], (int)au_len[j]); }
-    else au_end = 1;   /* konec stopy: nic nepodat ⇒ dohraje, pak kod 1 */
+    else au_end = 1;   /* end of track: queue nothing => it plays out, then code 1 */
     if (au_run && au_nb < au_n) { au_len[i] = au_fill(au_buf[i], (int32_t)au_nb, 0); au_ok[i] = 1; au_nb++; } else au_ok[i] = 0;
     au_fin = (i + 1) % AU_NB;
     au_busy = 0;
@@ -1878,38 +1928,38 @@ static void au_stop(void)
     if (!au_dma) return;
     au_run = 0;
     { uint32_t t = (uint32_t)get_ms_clock(); while (au_busy && (uint32_t)get_ms_clock() - t < 500u) msleep(5); }
-    if (!au_stall) StopASIFDMADAC(au_stop_cbr, 0);   /* Canon SoundDevStopOut taky jen kdyz jeste bezi (po kodu 1 ne) */
+    if (!au_stall) StopASIFDMADAC(au_stop_cbr, 0);   /* like Canon SoundDevStopOut: only while still running (not after code 1) */
     au_dma = 0; au_t_stop = (uint32_t)get_ms_clock();
 }
 static void au_start(void)
 {
     if (!au_raw) { au_raw = malloc(AU_NB * AU_BMAX + 64u); sync_caches(); if (!au_raw) { SP(38); au_dis = 1; return; }
-        au_buf[0] = (uint8_t *)((((uint32_t)au_raw + 31u) & ~31u) | 0x40000000u); for (int q = 1; q < AU_NB; q++) au_buf[q] = au_buf[q - 1] + AU_BMAX; }   /* nekesovany alias: FIO i DAC primo */
+        au_buf[0] = (uint8_t *)((((uint32_t)au_raw + 31u) & ~31u) | 0x40000000u); for (int q = 1; q < AU_NB; q++) au_buf[q] = au_buf[q - 1] + AU_BMAX; }   /* uncached alias: FIO and DAC access it directly */
     if (!MEM(AU_ASIF_CTX + 4u) || !MEM(AU_AIC_CTX + 0xCu)) { SP(39, (int)MEM(AU_ASIF_CTX + 4u), (int)MEM(AU_AIC_CTX + 0xCu)); au_dis = 1; return; }
     for (int q = 0; q < 2; q++) if (!au_f[q] && pr_path[q][0]) au_f[q] = FIO_OpenFile(pr_path[q], O_RDONLY | O_SYNC);
     if (!au_logged) { au_logged = 1; au_state_sp("pred startem"); }
     au_bps = au_rate * au_ch * 2u;
     SetSamplingRate((int)au_rate, 1);
     if (au_ch == 2u) au_dac_st16(); else au_dac_mo16();
-    if (!au_pow) { PowerAudioOutput(); au_pow = 1; }   /* sluchatka: Canon ceka ~200 ms (DelayHeadPhoneOut) ⇒ jen 1× za sezeni */
+    if (!au_pow) { PowerAudioOutput(); au_pow = 1; }   /* headphones: Canon waits ~200 ms (DelayHeadPhoneOut) => only once per session */
     SetAudioVolumeOut(pl_snd); au_vol = (uint32_t)pl_snd;
-    /* pozice: cas videa (od 1. snimku) − posun zvuku */
+    /* position: video time (from the 1st frame) - audio offset */
     uint32_t tc = (uint32_t)get_ms_clock(), kt = pl_t_base, kf = pl_fr_base;
     int64_t tv_us = (int64_t)(kf - pv_fr[0]) * pl_inf.fpsd * 1000000 / (pl_inf.fpsn ? pl_inf.fpsn : 24000u) + (int64_t)(int32_t)(tc - kt) * 1000;
     int64_t pos = (tv_us - au_t0_us) * (int64_t)au_bps / 1000000; pos -= pos % (int64_t)(au_ch * 2u);
     int64_t blk = pos >= 0 ? pos / au_bsz : -((-pos + au_bsz - 1) / au_bsz);
     uint32_t off = (uint32_t)(pos - blk * (int64_t)au_bsz);
-    if (blk >= (int64_t)au_n) { au_end = 1; au_key_t = kt; au_key_fr = kf; return; }   /* za koncem stopy ⇒ do dalsiho skoku nic */
+    if (blk >= (int64_t)au_n) { au_end = 1; au_key_t = kt; au_key_fr = kf; return; }   /* past the end of the track => nothing until the next seek */
     au_len[0] = au_fill(au_buf[0], (int32_t)blk, off); au_ok[0] = 1;
     for (int q = 1; q < AU_NB; q++) { int64_t b = blk + q; au_ok[q] = b < (int64_t)au_n; au_len[q] = au_ok[q] ? au_fill(au_buf[q], (int32_t)b, 0) : 0; }
-    /* cteni trvalo ⇒ preskocit tolik dat v 1. bufferu (jinak by zvuk byl o dobu cteni pozadu) */
+    /* the reads took time => skip that much data in the 1st buffer (otherwise audio would lag by the read time) */
     uint32_t sk = ((uint32_t)get_ms_clock() - tc) * au_bps / 1000u; sk -= sk % (au_ch * 2u); if (sk + 4096u > au_len[0]) sk = 0;
     au_nb = (uint32_t)(blk + AU_NB); au_fin = 0; au_stall = 0; au_end = 0; au_busy = 0;
     au_len[0] -= sk;
     au_key_t = kt; au_key_fr = kf; au_run = 1; au_dma = 1; au_starts++;
     StartASIFDMADAC(au_buf[0] + sk, (int)au_len[0], au_ok[1] ? au_buf[1] : 0, au_ok[1] ? (int)au_len[1] : 0, au_cbr, 0);
 }
-/* rizeni z ulohy prehravace (pl_dec_loop, kazde kolo): zvuk ma hrat ⇔ realny cas, hraje, nic se nemeni */
+/* driven from the player task (pl_dec_loop, every round): audio plays <=> real time, playing, nothing changing */
 static void au_tick(void)
 {
     int want = pl_snd && !pl_mute && au_clip_ok() && pl_rt && !pl_slow_on() && pl_streaming && !pr_stop && !pl_quit && pl_mode == 0 && !pl_pause && !pl_eof && !pl_loading && !pl_switching
@@ -1918,13 +1968,13 @@ static void au_tick(void)
         au_stop();
     }
     if (!want || au_dis) { au_end = 0; return; }
-    if (au_end && au_key_t == pl_t_base && au_key_fr == pl_fr_base) return;   /* stopa dohrala ⇒ do dalsiho skoku ticho */
+    if (au_end && au_key_t == pl_t_base && au_key_fr == pl_fr_base) return;   /* track finished => silence until the next seek */
     if (!au_dma && (uint32_t)get_ms_clock() - au_t_stop >= 150u) au_start();
     if (au_dma && au_vol != (uint32_t)pl_snd) { SetAudioVolumeOut(pl_snd); au_vol = (uint32_t)pl_snd; }
 }
-static void au_session_end(void)   /* uloha prehravace, po konci proudu */
+static void au_session_end(void)   /* player task, after the stream ended */
 {
-    if (pl_shut) { au_run = 0; return; }   /* vypinani: zadny uklid (PL24) */
+    if (pl_shut) { au_run = 0; return; }   /* power-off: no cleanup (powering off during playback froze the camera) */
     au_stop(); au_close(); au_dis = 0;
     if (au_pow) { au_unpower(); au_pow = 0; }
     if (au_starts || au_logged) {
@@ -1936,12 +1986,12 @@ static void au_session_end(void)   /* uloha prehravace, po konci proudu */
     au_starts = 0; au_logged = 0;
     if (au_raw) { free(au_raw); au_raw = 0; }
 }
-/* RC13 (03.11.): pasivni sonda ZP1 (YUV pasu v nativu 4×/s) odstranena — otazka zodpovezena: pas mimo klip 3x3 16:9 = stara VRAM [M FX474]
- * ⇒ oprava „to169“ (orez, pas cerny); podklad research_2026_11_02_3x3crop/R2. FBG1 hlidac (fbg_tick) zustava (funkcni pojistka). */
-static void pb2_dump(const char *tag)   /* pri prepnuti klipu a na konci sezeni */
+/* The band outside a 3x3 16:9 clip showed stale VRAM (measured) => handled by the "to169" crop (black band).
+ * The fbg_tick watch stays as a functional safety net. */
+static void pb2_dump(const char *tag)   /* on clip change and at session end */
 {
     {   struct lvplay_tframe f = { .W = pl_W, .H = pl_H, .pitch = D_PITCH, .log = pl_log, .log_n = &ser_sn, .log_sz = PL_LOG_SZ, .ok = pr_ok, .tag = tag, .clip = pr_m ? pl_base(pr_m->path) : "-" };
-        pl_tp(LVPLAY_TP_CLIP_END, &f); }   /* vzorkovac lvtest: radky PB1 / FXC3 / PB2 / PB7 + nulovani klipu */
+        pl_tp(LVPLAY_TP_CLIP_END, &f); }   /* lvtest sampler: log lines PB1 / FXC3 / PB2 / PB7 + per-clip reset */
     SP(41, (int)pl_fbg_n, 0, pl_xm_active);
     if (&lvfix_pz7) SP(43,
                        (int)lvfix_pz7[0], (int)lvfix_pz7[1], (int)lvfix_pz7[2], lvfix_pz7[3] ? (int)(lvfix_pz7[3] - pl_t_start) : -1, (int)lvfix_pz7[4]);
@@ -1956,58 +2006,59 @@ static void pb2_dump(const char *tag)   /* pri prepnuti klipu a na konci sezeni 
     SP(48, 0, 0, 0, 0,
        (int)pl_fbo86[0], (int)pl_fbo86[1], (int)pl_fbo86[2], (int)pl_fbo86[3], (int)pl_fbo86_t[0], (int)pl_fbo86_t[1], (int)pl_fbo86_t[2], (int)pl_fbo86_t[3]);
 }
-/* LP2 (05.10.) — DEKODER BEZI V ULOZE SEZENI (driv vlastni uloha pl_dec). Tabulka uloh DryOS je plna od startu (101/104),
- * prehravac bral 4 ⇒ ted 3 (lvplay + 2 ctecky). Proud HW cesty (lvfix stream_poll) se hlida tady na zacatku kazdeho kola
- * (po >= 20 ms, pri pr_stop hned) — konec proudu = konec smycky. Hlidac zaseknuti (PS2) bezi z rl_task (pl_step). */
+/* The decoder runs in the session task (no task of its own): the DryOS task table is full from boot (101/104), so the
+ * player uses 3 tasks (lvplay + 2 readers). The HW path stream (lvfix stream_poll) is polled here at the start of every
+ * round (every >= 20 ms, immediately on pr_stop) - end of stream = end of the loop. The stall watch runs from rl_task
+ * (pl_step). */
 static void pl_dec_loop(void)
 {
     pr_run = 1;
-    uint32_t slot = pl_nring > 1u ? 1u : 0u, tlast = (uint32_t)get_ms_clock(), tpoll = tlast;   /* PL58D: 5.8K 1 slot (zobrazuje se kompakt, ne slot) */
+    uint32_t slot = pl_nring > 1u ? 1u : 0u, tlast = (uint32_t)get_ms_clock(), tpoll = tlast;   /* 5.8K: 1 slot (the compact buffer is displayed, not the slot) */
     for (;;) {
         {   uint32_t tn = (uint32_t)get_ms_clock();
-            if (pr_stop || tn - tpoll >= 20u) { tpoll = tn; if (lg->kind == LVM_X5 ? lf->x5_poll(tn) : lf->stream_poll(tn)) break; if (pr_stop) { msleep(20); continue; } }   /* pr_stop jen s quit/shut ⇒ poll brzy skonci; PLAY1: x5 = konec a1 / quit */
+            if (pr_stop || tn - tpoll >= 20u) { tpoll = tn; if (lg->kind == LVM_X5 ? lf->x5_poll(tn) : lf->stream_poll(tn)) break; if (pr_stop) { msleep(20); continue; } }   /* pr_stop only with quit/shut => poll ends soon; x5: end of a1 / quit */
             if (!pl_pause && !pl_loading && pv_n && pl_clip_req < 0) pl_play_ms += tn - tlast;
             tlast = tn; }
-        au_tick();   /* AU1 */
-        if (pl_gal_relaunch_req) { pl_gal_relaunch_req = 0; pl_relaunch = pl_cur_clip; pl_relaunch_gal = 1; xs_start("Loading gallery"); pl_quit = 1;   /* FX281 (user): galerie = jen „Loading“; LD3 */ SP(54, gal_full ? "FX288 do 3x3" : "z 1x3 16:9 do 2.46"); }
-        if (pl_del_req >= 0 || pl_del_req == -2) {   /* PL17: smazat klip — zastavit ctecky, zavrit soubory, smazat, znovu seznam; PL73: −2 = vsechny oznacene */
+        au_tick();
+        if (pl_gal_relaunch_req) { pl_gal_relaunch_req = 0; pl_relaunch = pl_cur_clip; pl_relaunch_gal = 1; xs_start("Loading gallery"); pl_quit = 1;   /* the cover only says "Loading gallery" */ SP(54, gal_full ? "FX288 do 3x3" : "z 1x3 16:9 do 2.46"); }
+        if (pl_del_req >= 0 || pl_del_req == -2) {   /* delete clip(s): stop the readers, close files, delete, rescan; -2 = all marked */
             int c = pl_del_req; pl_del_req = -1;
-            pl_del_stop = 0; pl_del_cov = 1; if (!xs_on) { xs_start(c == -2 ? "Deleting clips" : "Deleting clip"); xs_keep = 1; }   /* DLC1: kryt hned (klavesy KL1) */
+            pl_del_stop = 0; pl_del_cov = 1; if (!xs_on) { xs_start(c == -2 ? "Deleting clips" : "Deleting clip"); xs_keep = 1; }   /* cover right away (keys are locked under it) */
             pl_hold = 1; pl_gen++;
             { uint32_t tw = (uint32_t)get_ms_clock(); while ((!rd_idle[0] || !rd_idle[1]) && (uint32_t)get_ms_clock() - tw < 8000u) msleep(10); }
             for (int b = 0; b < PL_NSB; b++) pl_bst[b] = 0;
             for (int q = 0; q < 2; q++) if (pl_f[q]) { FIO_CloseFile(pl_f[q]); pl_f[q] = 0; }
-            au_stop(); au_close();   /* AU1 */
+            au_stop(); au_close();
             if (c == -2) {
                 uint32_t t0 = (uint32_t)get_ms_clock(); int tot = pl_del_all ? ser_mlv_total : pl_mk_count(), k = 0, ok = 0, nf = 0, first = -1, pass = 0;
-                pl_del_k = 0; pl_del_n = tot > 0 ? tot : 1;   /* DEL1 */
-                for (;;) {   /* PL74: „vse na karte“ ⇒ po davce znovu seznam a dalsi davka, dokud karta neni prazdna */
+                pl_del_k = 0; pl_del_n = tot > 0 ? tot : 1;
+                for (;;) {   /* "all on card": after each batch rescan and delete the next batch until the card is empty */
                     int dn = 0;
-                    for (int i = 0; i < ser_nmlv && !pl_del_stop && !pl_shut && !pl_pwr_ev; i++) if (pl_del_all || ser_mlv[i].mk) {   /* DLC1: MENU / vypinac = konec po tomto klipu */
-                        k++; if (k > pl_del_n) pl_del_n = k; pl_del_k = k; SP(55, k, pl_del_n);   /* DEL1: stav pro galerii (driv hlaska na 4 s) */
-                        if (pl_del_n > 1) snprintf(xs_sub, sizeof(xs_sub), "Deleting %d/%d", k, pl_del_n);   /* DLC1: postup na krytu (tecky kresli ld_text) */
+                    for (int i = 0; i < ser_nmlv && !pl_del_stop && !pl_shut && !pl_pwr_ev; i++) if (pl_del_all || ser_mlv[i].mk) {   /* MENU / power switch = stop after this clip */
+                        k++; if (k > pl_del_n) pl_del_n = k; pl_del_k = k; SP(55, k, pl_del_n);   /* progress state for the gallery */
+                        if (pl_del_n > 1) snprintf(xs_sub, sizeof(xs_sub), "Deleting %d/%d", k, pl_del_n);   /* progress on the cover (ld_text draws the dots) */
                         int nd = pl_delete_clip(&ser_mlv[i]); nf += nd; if (nd > 0) { ok++; dn++; }
                         if (pl_del_all) SP(56, pl_base(ser_mlv[i].path)); else SP(57, ser_mlv[i].path, nd);
-                        if (first < 0) first = i;   /* kurzor pak na misto prvniho smazaneho */
+                        if (first < 0) first = i;   /* the cursor then goes to the first deleted position */
                     }
                     if (!pl_del_all || !dn || ++pass >= 64 || pl_del_stop || pl_shut || pl_pwr_ev) break;
                     pl_rescan(); if (ser_nmlv < 1) break;
                 }
                 SP(58, pl_del_all ? " (VSE NA KARTE)" : "", ok, tot, nf, pass + 1, (int)((uint32_t)get_ms_clock() - t0),
                    (int)pl_del_cov, (int)pl_del_stop, (int)(pl_shut || pl_pwr_ev));
-                pl_mk_clear(); pl_gal_selm = 0; pl_del_all = 0;   /* DEL1: vyber zavrit PRED koncem stavu mazani ⇒ SELECT uz neblikne */
+                pl_mk_clear(); pl_gal_selm = 0; pl_del_all = 0;   /* close the selection BEFORE leaving the delete state => SELECT does not flash */
                 if (ok >= tot) PL_MSG("Deleted %d clip%s", ok, ok == 1 ? "" : "s"); else if (pl_del_stop) PL_MSG("Stopped: deleted %d of %d clips", ok, tot); else PL_MSG("Deleted %d of %d clips", ok, tot);
                 pl_del_n = 0;
                 c = first < 0 ? 0 : first;
             } else if (c < ser_nmlv) {
                 char nm[20]; snprintf(nm, sizeof(nm), "%s", pl_base(ser_mlv[c].path));
-                pl_del_k = 1; pl_del_n = 1;   /* DEL1 */
+                pl_del_k = 1; pl_del_n = 1;
                 int nd = pl_delete_clip(&ser_mlv[c]);
                 SP(59, ser_mlv[c].path, nd);
                 if (nd > 0) PL_MSG("Deleted %s", nm); else PL_MSG("Delete failed");
                 pl_del_n = 0;
             }
-            if (pl_del_cov) { pl_del_cov = 0; if (xs_on && !pl_shut && !pl_pwr_ev) { xs_stop(0); xs_unpatch(); bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); cov_stop(); } }   /* DLC1: jako odkryti sezeni (GL86); po vypinaci nic */
+            if (pl_del_cov) { pl_del_cov = 0; if (xs_on && !pl_shut && !pl_pwr_ev) { xs_stop(0); xs_unpatch(); bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); cov_stop(); } }   /* uncover like at session end; nothing after the power switch */
             pl_rescan();
             if (ser_nmlv < 1) { pl_quit = 1; continue; }
             if (c >= ser_nmlv) c = ser_nmlv - 1;
@@ -2017,54 +2068,54 @@ static void pl_dec_loop(void)
         }
         if (pl_mode == 1) { if (!pl_hold) pl_hold = 1; for (int b = 0; b < PL_NSB; b++) if (pl_bst[b] == 2u) pl_bst[b] = 0;
             if (!rd_idle[0] || !rd_idle[1]) { msleep(5); continue; }
-            pl_gal_tick(&slot); continue; }   /* PL15: galerie */
-        if (pl_clip_req >= 0) {   /* jiny klip: zastavit ctecky, nacist, znovu */
-            pl_hold = 1; pl_gen++; au_stop(); au_close();   /* AU1 */
-            if (pl_tp(LVPLAY_TP_CLIP_N, 0)) pb2_dump("prepnuti klipu");   /* vzorkovac lvtest ma data klipu (PB1 / PB2) */
+            pl_gal_tick(&slot); continue; }   /* gallery */
+        if (pl_clip_req >= 0) {   /* other clip: stop the readers, load, restart */
+            pl_hold = 1; pl_gen++; au_stop(); au_close();
+            if (pl_tp(LVPLAY_TP_CLIP_N, 0)) pb2_dump("prepnuti klipu");   /* the lvtest sampler has data of the clip (PB1 / PB2) */
             uint32_t tw = (uint32_t)get_ms_clock();
             while ((!rd_idle[0] || !rd_idle[1]) && (uint32_t)get_ms_clock() - tw < 8000u) msleep(10);
             for (int b = 0; b < PL_NSB; b++) pl_bst[b] = 0;
             int c = pl_clip_req; pl_clip_req = -1; pl_switching = 1;
-            SP(60, pl_cur_clip, c, (int)get_ms_clock(), (int)pr_ok, rd_idle[0], rd_idle[1], (int)((uint32_t)get_ms_clock() - tw));   /* PS1 */
+            SP(60, pl_cur_clip, c, (int)get_ms_clock(), (int)pr_ok, rd_idle[0], rd_idle[1], (int)((uint32_t)get_ms_clock() - tw));
             if (pl_gal_wipe) { pl_gal_wipe = 0; pl_gal_wipe_now(); }
-            if (pl_load(c)) { pl_ring_black();   /* PH4: novy obdelnik klipu (2.39 / 2.20 / 5.7K v ramu 2.46 bez restartu) */
+            if (pl_load(c)) { pl_ring_black();   /* new clip rectangle (2.39 / 2.20 / 5.7K in the 2.46 frame, without restart) */
                               uint32_t kk = pl_kelvin(); if ((uint32_t)lens_info.kelvin != kk || lens_info.wb_mode != 9) lens_set_kelvin((int)kk); }
-            pl_want_k = 0; pl_cur_k = 0; pl_eof = 0; pl_need1 = 1; pl_gen++; pl_hold = 0;   /* PL11: pauza zustava (v pauze ⇒ 1. snimek noveho klipu a stat), jinak hraje dal */
+            pl_want_k = 0; pl_cur_k = 0; pl_eof = 0; pl_need1 = 1; pl_gen++; pl_hold = 0;   /* pause is kept (paused => show the 1st frame of the new clip and stop), otherwise keep playing */
             continue;
         }
-        if (pl_hold_dir && pl_streaming && !pl_quit) {   /* PL11: drzeni ◀▶ — po 0,25 s opakovat, dalsi krok az po zobrazeni predchoziho; krok 1→3→8→24→48 */
+        if (pl_hold_dir && pl_streaming && !pl_quit) {   /* holding Left/Right: repeat after 0.25 s, next step only after the previous one is shown */
             uint32_t tn = (uint32_t)get_ms_clock(), h = tn - pl_hold_t0;
             static uint32_t lr = 0;
             if (h > 250u && tn - lr >= 40u && !pl_need1 && pl_seek_k < 0) {
-                int32_t st = h < 1000u ? 4 : h < 2000u ? 8 : h < 3000u ? 24 : 48;   /* PL12: pri drzeni rovnou po 4 (po 1 = kratky klik) */
+                int32_t st = h < 1000u ? 4 : h < 2000u ? 8 : h < 3000u ? 24 : 48;   /* while held, step by 4 right away (step 1 = short press), then 8 / 24 / 48 */
                 lr = tn; pl_eof = 0; pl_key_t = tn; pl_seek((int32_t)pl_cur_k + pl_hold_dir * st, 1);
             }
         }
         if (pl_seek_k >= 0) { pl_want_k = pl_seek_k; pl_seek_k = -1; pl_fr_base = pv_fr[pl_want_k]; pl_t_base = (uint32_t)get_ms_clock(); pl_eof = 0; pl_need1 = 1; pl_gen++; }
         if (!pv_n || pl_loading) { msleep(20); continue; }
-        if (pl_clk_wait) {   /* PL32: start — cekat, az LV cesta zobrazi 1. snimek, pak hodiny od nej (jinak skok o ~0,5 s) */
+        if (pl_clk_wait) {   /* start: wait until the LV path shows the 1st frame, then run the clock from it (otherwise a ~0.5 s jump) */
             if (!ser_shown_n) { msleep(3); continue; }
             pl_fr_base = pv_fr[pl_cur_k]; pl_t_base = (uint32_t)get_ms_clock(); pl_clk_wait = 0;
         }
         uint32_t g = pl_gen;
         pl_flush_stale(g);
-        fbg_tick();   /* FBG1 */
+        fbg_tick();
         if (pl_pause && !pl_need1) { dc_wait++; msleep(10); continue; }
         int pick = -1;
-        if (pl_need1 || !pl_rt) {   /* presne pl_want_k (skok, krok, vsechny snimky) */
+        if (pl_need1 || !pl_rt) {   /* exactly pl_want_k (seek, step, all frames) */
             if (!pl_need1) { int32_t w = (int32_t)pl_cur_k + 1; if (w >= (int32_t)pv_n) { pl_end_or_loop(); continue; } pl_want_k = w; }
             int32_t w = pl_want_k; int wf = pv_fi[w];
             for (int b = 0; b < PL_NSB; b++) if (pl_bst[b] == 2u && (int32_t)pl_bk[b] == w) pick = b;
             if (pick < 0 && (rd_dead[wf] || !pr_path[wf][0] || (rd_pgen[wf] == g && rd_pos[wf] >= w))) { pl_cur_k = (uint32_t)w; pl_need1 = 0; pl_skip++; continue; }
-            if (pick < 0) for (int b = 0; b < PL_NSB; b++) if (pl_bst[b] == 2u && (int32_t)pl_bk[b] < w) pl_bst[b] = 0;   /* starsi nez chceme ⇒ uvolnit */
-        } else {   /* realny cas: nejblizsi novejsi nez zobrazeny */
+            if (pick < 0) for (int b = 0; b < PL_NSB; b++) if (pl_bst[b] == 2u && (int32_t)pl_bk[b] < w) pl_bst[b] = 0;   /* older than wanted => release */
+        } else {   /* real time: the nearest one newer than the displayed frame */
             uint32_t ck = pl_clock_k(0);
             if (ck >= pv_n) { pl_end_or_loop(); continue; }
             pl_want_k = (int32_t)ck;
             for (int b = 0; b < PL_NSB; b++) if (pl_bst[b] == 2u && pl_bk[b] <= pl_cur_k) { pl_bst[b] = 0; pl_late++; }
             for (int b = 0; b < PL_NSB; b++) if (pl_bst[b] == 2u && (pick < 0 || pl_bk[b] < pl_bk[pick])) pick = b;
-            if (pick >= 0 && pl_bk[pick] > pl_clock_k(55u) && pl_bk[pick] > pl_cur_k + 1u) { pl_early++; msleep(2); continue; }   /* PL6: jeste neni cas ⇒ pockat (jinak predbehne snimky ze SD ⇒ pozde) */
-            if (pick >= 0 && pl_bk[pick] + 3u < ck) {   /* hodne stary a je novejsi ⇒ ten */
+            if (pick >= 0 && pl_bk[pick] > pl_clock_k(55u) && pl_bk[pick] > pl_cur_k + 1u) { pl_early++; msleep(2); continue; }   /* not yet due => wait (otherwise it runs ahead of the SD frames => late) */
+            if (pick >= 0 && pl_bk[pick] + 3u < ck) {   /* far behind and a newer one exists => take that */
                 int nb = -1; for (int b = 0; b < PL_NSB; b++) if (b != pick && pl_bst[b] == 2u && pl_bk[b] > pl_bk[pick] && (nb < 0 || pl_bk[b] < pl_bk[nb])) nb = b;
                 if (nb >= 0) { pl_bst[pick] = 0; pl_late++; pick = nb; }
             }
@@ -2072,70 +2123,70 @@ static void pl_dec_loop(void)
         if (pick < 0) { dc_wait++; msleep(2); continue; }
         pl_bst[pick] = 3u;
         uint32_t k = pl_bk[pick], t0 = (uint32_t)get_ms_clock(), tus = 0;
-        uint32_t tck = 0, tfl = 0, tok = 0; if (pl_tprobe) { tck = pl_clock_k(0); tfl = (uint32_t)pl_rt | (uint32_t)pl_pause << 1 | (uint32_t)pl_need1 << 2; tok = pr_ok; }   /* PB1 (vzorkovac): stav pred dekodem */
-        int r = lf->dec_live(pl_sb[pick], pv_sz[k], pr_ring[slot] + PL_DOFF(), pl_W, pl_H, pl_pitch, &tus);   /* PLAY1: roztec slotu */
+        uint32_t tck = 0, tfl = 0, tok = 0; if (pl_tprobe) { tck = pl_clock_k(0); tfl = (uint32_t)pl_rt | (uint32_t)pl_pause << 1 | (uint32_t)pl_need1 << 2; tok = pr_ok; }   /* PB1 (sampler): state before decode */
+        int r = lf->dec_live(pl_sb[pick], pv_sz[k], pr_ring[slot] + PL_DOFF(), pl_W, pl_H, pl_pitch, &tus);   /* slot pitch */
         if (pl_tprobe) { struct lvplay_tframe f = { .src = pl_sb[pick], .src_sz = pv_sz[k], .k = k, .slot = (uint32_t)pick, .t0 = t0, .hw_us = tus, .ck = tck, .fl = tfl, .ok = tok,
-                                                    .late = pl_late, .early = pl_early, .dcw = dc_wait, .t_start = pl_t_start }; pl_tp(LVPLAY_TP_DECODED, &f); }   /* PB4 + PB1 (vzorkovac): zdroj jeste drzi dekoder */
+                                                    .late = pl_late, .early = pl_early, .dcw = dc_wait, .t_start = pl_t_start }; pl_tp(LVPLAY_TP_DECODED, &f); }   /* PB4 + PB1 (sampler): the decoder still holds the source */
         pl_bst[pick] = 0;
         uint32_t tt = (uint32_t)get_ms_clock() - t0;
         if (r == 1 && pl_bg[pick] == g) {
-            if (k == 0 && lg->thm_on_play && pr_m && gt_buf && !gal_thm_exists(pr_m)) { int sh = pl_slot_of(ser_show), st = 0; while (st == (int)slot || st == sh) st++;   /* PL18: staging = volny slot kruhu */
-                gal_thumb_save_img((const uint8_t *)(((uint32_t)pr_ring[slot] & ~0x40000000u) + PL_DOFF()), pr_ring[st], pr_m, 1); gal_play_n++; }   /* GL7 */
-            ser_show = pl_og_ses ? pl_og_pack(pr_ring[slot]) : ((uint32_t)pr_ring[slot] & ~0x40000000u) + pl_show_off();   /* PLAY1: v 1x1 radek 0 RAW; PL58D: kompakt az po cele kopii */
+            if (k == 0 && lg->thm_on_play && pr_m && gt_buf && !gal_thm_exists(pr_m)) { int sh = pl_slot_of(ser_show), st = 0; while (st == (int)slot || st == sh) st++;   /* staging = a free ring slot */
+                gal_thumb_save_img((const uint8_t *)(((uint32_t)pr_ring[slot] & ~0x40000000u) + PL_DOFF()), pr_ring[st], pr_m, 1); gal_play_n++; }
+            ser_show = pl_og_ses ? pl_og_pack(pr_ring[slot]) : ((uint32_t)pr_ring[slot] & ~0x40000000u) + pl_show_off();   /* 1x1: RAW row 0; 5.8K: the compact buffer only after the full copy */
             if (pl_tprobe) { struct lvplay_tframe f = { .img = (const uint8_t *)((((uint32_t)pr_ring[slot] & 0x1FFFFFFFu) | 0x40000000u) + PL_DOFF()), .k = k, .t_start = pl_t_start };
-                pl_tp(LVPLAY_TP_FRAME, &f); }   /* PB7 (vzorkovac): necache pixel (0,0), i 1x1 */
+                pl_tp(LVPLAY_TP_FRAME, &f); }   /* PB7 (sampler): uncached pixel (0,0), also in 1x1 */
             if (pl_tprobe && lg->kind != LVM_X5) { struct lvplay_tframe f = { .img = pr_ring[slot] + PL_DOFF(), .k = k, .slot = slot, .W = pl_W, .H = pl_H, .pitch = pl_pitch, .t_start = pl_t_start, .nkeys = pl_nkeys };
-                pl_tprobe->ev(LVPLAY_TP_SHOWN, &f); }   /* PB2 (UK9 vzorkovac; roztec D_PITCH) */
+                pl_tprobe->ev(LVPLAY_TP_SHOWN, &f); }   /* PB2 (sampler; pitch D_PITCH) */
             if (!pl_pause && pl_rt && k > pl_cur_k) { pl_play_shown++; pl_play_gap += k - pl_cur_k - 1u; }
-            if (pl_need1 && pl_rt && !pl_pause) { pl_fr_base = pv_fr[k]; pl_t_base = (uint32_t)get_ms_clock(); }   /* PL33: bez +42 (zaporny rozdil ⇒ hned „konec klipu“) */   /* PL32: hodiny od zobrazeneho snimku (skok/klip/smycka) */
-            pl_cur_k = k; pl_cur_fr = pv_fr[k]; pr_ok++; slot = (slot + 1u) % pl_nring; pl_need1 = 0; pl_switching = 0;   /* PLAY1: 1x1 = 2 sloty */
+            if (pl_need1 && pl_rt && !pl_pause) { pl_fr_base = pv_fr[k]; pl_t_base = (uint32_t)get_ms_clock(); }   /* no +42 offset (a negative difference => immediate "end of clip") */   /* clock from the displayed frame (seek / clip / loop) */
+            pl_cur_k = k; pl_cur_fr = pv_fr[k]; pr_ok++; slot = (slot + 1u) % pl_nring; pl_need1 = 0; pl_switching = 0;   /* 1x1 = 2 slots */
         }
         else if (r != 1) { pr_bad++; pr_last_err = (uint32_t)r; msleep(20); if (pl_need1) { pl_cur_k = k; pl_need1 = 0; } }
         pr_dsum += tus; if (tus > pr_dmax) pr_dmax = tus; pr_tsum += tt; if (tt > pr_tmax) pr_tmax = tt;
     }
     pr_run = 0;
 }
-/* ── sezeni: pamet, 1. klip, (1× od zapnuti) referencni dekod v pauze + kontrola umisteni, proud, uklid ── */
-/* Konec sezeni BEZ Pause/Resume (FX576, uklid FX580; memory HLAVNI_POZNATEK_prazdny_REC_po_prehravaci_ILIM_2026_11_10): prazdny 1. REC po prehravaci
- * (FX72 09.10. ⇒ PB6 = Pause/Resume LV na konci kazdeho sezeni, LCD zhasl) byl orez C0F085B0 vraceny lvfixem po dekodu, ne stav LV ⇒ PB6 pryc
- * [M FX575 9/9 PLNY, FX576 T2 All 97/97 + 30 sezeni bez P/R]. 1x3 / nativ: stream_end S bounce; 1x1: a1 bezi dal. */
+/* -- session: memory, 1st clip, (once per boot) reference decode in paused LV + placement check, stream, cleanup -- */
+/* The session ends WITHOUT Pause/Resume LV: the empty 1st REC after the player was caused by the C0F085B0 crop restored
+ * by lvfix after decode, not by the LV state (measured), so no Pause/Resume is needed (it also blanked the LCD).
+ * 1x3 / native: stream_end with bounce; 1x1: a1 keeps running. */
 static volatile uint32_t pl_end_n = 0;
-static int pl_nobnc_ok(void)   /* FX298 D-SE: po proudu hned restart PX6 do jineho rezimu, ktery NENI 1x3 (relaunch do 1x3 bounce potrebuje, BOD1 §4d) */
+static int pl_nobnc_ok(void)   /* a mode switch to a different non-1x3 mode follows right after the stream (pl_step) => skip the bounce; relaunch into 1x3 needs it */
 {
-    if (pl_shut || RECORDING || !lv) return 0;   /* po vypinaci (pl_pwr_ev, deklarace nize) bounce odpadne taky — pravidlo 1 */
-    if (pl_relaunch < 0 || pl_relaunch >= ser_nmlv) return 0;   /* konec sezeni ⇒ bounce ve stream_end (FX580: bez PB6) */
-    int t;   /* cilova trida: 1 = 1x3, 2 = 3x3, 4 = 1x1 */
+    if (pl_shut || RECORDING || !lv) return 0;   /* after the power switch (pl_pwr_ev, declared below) no bounce either: nothing may run after power-off */
+    if (pl_relaunch < 0 || pl_relaunch >= ser_nmlv) return 0;   /* end of session => bounce in stream_end (no Pause/Resume) */
+    int t;   /* target class: 1 = 1x3, 2 = 3x3, 4 = 1x1 */
     if (pl_relaunch_gal) t = gal_full ? 2 : 1;
     else if (pl_rl_tgt) t = (pl_rl_tgt & 0xFF) == 4 ? 4 : (pl_rl_tgt & 0xFF) == 2 ? 2 : 1;
-    else t = pl_kind_of(&ser_mlv[pl_relaunch]) == LVM_13 ? 1 : 2;   /* PX1 / PX8 */
+    else t = pl_kind_of(&ser_mlv[pl_relaunch]) == LVM_13 ? 1 : 2;
     const int cur = lg->kind == LVM_13 ? 1 : lg->kind == LVM_X5 ? 4 : 2;
-    return t != 1 && t != cur;   /* jiny NE-1x3 rezim ⇒ PX6 restartuje LV stejne */
+    return t != 1 && t != cur;   /* a different non-1x3 mode => the mode switch restarts LV anyway */
 }
 static void pl_session(void)
 {
     static uint8_t *raw_bufs[PR_NB]; uint32_t nb = 0, RB = D_PITCH * (D_ROWS + 64u), NBW = PR_NB;
-    const int x5 = lg->kind == LVM_X5;   /* PLAY1 */
+    const int x5 = lg->kind == LVM_X5;
     pl_sbsz = PL_SBSZ_13; pl_pitch = D_PITCH; pl_nring = PR_NB;
-    if (x5) {   /* PLAY1: slot = replika RAW (roztec RAW × (radky nad r. 0 + max(RAW vyska, dosah RD))), 2 sloty, zdroje 7,25 MB */
+    if (x5) {   /* 1x1: slot = RAW replica (RAW pitch x (rows above row 0 + max(RAW height, RD reach))), 2 slots, sources 7.25 MB */
         uint32_t g[5] = { 0 }; if (!lf->x5_geo(g, 5)) { PL_MSG("1x1 preview not running - wait for the picture"); return; }
         for (int q = 0; q < 5; q++) pl_x5g[q] = g[q];
         pl_pitch = g[0]; RB = g[0] * (g[3] + (g[4] > g[1] ? g[4] : g[1]) + 2u); NBW = 2u; pl_nring = 2u; pl_sbsz = PL_SBSZ_X5;
         SP(61, (int)g[0], (int)g[2], (int)g[1], (int)g[3], (int)g[4], (int)RB, (int)NBW, (int)pl_sbsz, PL_NSB);
     }
-    for (int k = 0; k < PR_NB; k++) pr_ring[k] = 0;   /* PLAY1: zadne stare ukazatele (1x1 jen 2 sloty) */
+    for (int k = 0; k < PR_NB; k++) pr_ring[k] = 0;   /* no stale pointers (1x1 has only 2 slots) */
     pl_af_ses = 0; pl_og_ses = 0; pl_rb_rows = 0; pl_nsb = PL_NSB;
-    if (!x5 && !pl_gal_start && pl_nat && pl_menu_sel >= 0 && pl_menu_sel < ser_nmlv) {   /* AF1 / PL58D: klip, kterym sezeni zacina, urci slot PRED alokaci (B_PLAY §7 PAST a) */
+    if (!x5 && !pl_gal_start && pl_nat && pl_menu_sel >= 0 && pl_menu_sel < ser_nmlv) {   /* 5.7K 1.53 / 5.8K: the clip the session starts with sizes the slot BEFORE allocation */
         uint8_t *hb = malloc(8192u + 64u);
         if (hb) {
-            sync_caches(); uint8_t *ob = pl_hbuf; pl_hbuf = (uint8_t *)((((uint32_t)hb + 63u) & ~63u) | 0x40000000u);   /* jako PX1 v pl_step */
+            sync_caches(); uint8_t *ob = pl_hbuf; pl_hbuf = (uint8_t *)((((uint32_t)hb + 63u) & ~63u) | 0x40000000u);   /* same as in pl_step */
             ser_mlv_t *m = &ser_mlv[pl_menu_sel];
             if (pl_head(m) && (pl_inf.vcls & 0x20u)) {
-                if (pl_og(m)) {   /* PL58D: 5.8K — slot = horni mez pl_og_geo pro H <= Hb (1 blok SRM, jen dekoder), kompakt 2 x 3640 x (Hb + 62), zdroje 2 x PL_SBSZ_OG; pl_load overi presne */
+                if (pl_og(m)) {   /* 5.8K: slot = upper bound of pl_og_geo for H <= Hb (1 SRM block, decoder only), compact 2 x 3640 x (Hb + 62), sources 2 x PL_SBSZ_OG; pl_load checks exactly */
                     const uint32_t Hb = lf->nat_H() > 1290u ? lf->nat_H() : 1290u; uint32_t P = 0, h0 = 0, s0 = 0;
                     RB = pl_og_geo(m, Hb, &P, &h0, &s0); NBW = 1u; pl_nring = 1u; pl_sbsz = PL_SBSZ_OG; pl_nsb = 2u; pl_pitch = P; pl_og_ses = 1; pl_ogc_rows = Hb + 62u;
                     SP(62,
                        pl_base(m->path), m->xr, m->yr, (int)pl_inf.cx, (int)pl_inf.cy, (int)pl_inf.v0sz, (int)(pl_ogc_rows * D_PITCH), (int)RB, (int)P, (int)h0, (int)s0, (int)pl_sbsz, (int)pl_nsb, (int)lf->nat_H());
-                } else if (pl_af(m)) {   /* slot = horni mez pl_af_geo pro H <= Hb: cy + 1 + 3·(Hb + 62) + 70 (pl_load overi presne a pripadne 1× restartuje) */
+                } else if (pl_af(m)) {   /* slot = upper bound of pl_af_geo for H <= Hb: cy + 1 + 3*(Hb + 62) + 70 (pl_load checks exactly and restarts once if needed) */
                     const uint32_t Hb = lf->nat_H() > 1290u ? lf->nat_H() : 1290u, rows = pl_inf.cy + 3u * Hb + 257u;
                     RB = D_PITCH * rows; NBW = 2u; pl_nring = 2u; pl_sbsz = PL_SBSZ_X5; pl_af_ses = 1;
                     SP(63, pl_base(m->path), m->xr, m->yr, (int)pl_inf.cx, (int)pl_inf.cy,
@@ -2147,26 +2198,26 @@ static void pl_session(void)
     }
     uint8_t *hraw = 0, *csrc_raw = 0, *csrc_raw2 = 0;
     uint32_t om = lens_info.wb_mode, ok = lens_info.kelvin, wb_set = 0;
-    pr_stop = 0;   /* PL3: po 1. sezeni zustal pr_stop = 1 ⇒ pl_read nic necetl ⇒ 2. spusteni skoncilo hned (P01/P02) */
+    pr_stop = 0;   /* pr_stop stays 1 after a session => pl_read would read nothing and the next start would end at once */
     snprintf(pl_ph, sizeof(pl_ph), "memory...");
     static uint8_t *sbraw[PL_NSB];
-    const int mlh = &mlvl_mem[0] ? (int)mlvl_mem[10] : -1;   /* GL12: drzi mlv_lite jeste pamet? (FX328 [M] P06/P07 zdroj i kruh ze SRM, ostatni sezeni shoot) */
-    const int og = pl_og_ses; const uint32_t ral = og ? 0x3Fu : 0xFFFu;   /* PL58D: slot 5.8K = cely blok SRM (41 058 304 B) ⇒ zarovnani 64 B misto 4 kB */
-    static uint8_t *ogc_raw[2]; ogc_raw[0] = ogc_raw[1] = 0; pl_ogc[0] = pl_ogc[1] = 0; pl_ogc_i = 0; pl_ogc_show = 0;   /* PL58D kompakt */
-    if (og) { uint8_t *p = srm_malloc(RB + ral + 1u); if (p) raw_bufs[nb++] = p; }   /* PL58D (B_PLAY §2): velky slot ze SRM PRVNI (dekoder do SRM [M R5800]), pak zdroje ze shoot */
+    const int mlh = &mlvl_mem[0] ? (int)mlvl_mem[10] : -1;   /* does mlv_lite still hold memory? (when it did, sources and ring came from SRM, otherwise from shoot - measured) */
+    const int og = pl_og_ses; const uint32_t ral = og ? 0x3Fu : 0xFFFu;   /* 5.8K slot = a whole SRM block (41 058 304 B) => 64 B alignment instead of 4 kB */
+    static uint8_t *ogc_raw[2]; ogc_raw[0] = ogc_raw[1] = 0; pl_ogc[0] = pl_ogc[1] = 0; pl_ogc_i = 0; pl_ogc_show = 0;   /* 5.8K compact buffers */
+    if (og) { uint8_t *p = srm_malloc(RB + ral + 1u); if (p) raw_bufs[nb++] = p; }   /* the big slot from SRM FIRST (the decoder can write to SRM, measured), then the sources from shoot */
     hraw = malloc(8192u + 64u); for (int b = 0; b < PL_NSB; b++) sbraw[b] = b >= (int)pl_nsb ? 0 : og ? tmp_malloc(PL_SBSZ + 0x1000u) : malloc(PL_SBSZ + 0x1000u);
-    gt_raw = malloc(GT_QW * GT_QH * 8u + 64u); sync_caches(); gt_buf = gt_raw ? (uint16_t *)((((uint32_t)gt_raw + 31u) & ~31u) | 0x40000000u) : 0;   /* PL16: nekesovany alias ⇒ prime cteni z karty */
+    gt_raw = malloc(GT_QW * GT_QH * 8u + 64u); sync_caches(); gt_buf = gt_raw ? (uint16_t *)((((uint32_t)gt_raw + 31u) & ~31u) | 0x40000000u) : 0;   /* uncached alias => direct reads from the card */
     csrc_raw = sbraw[0]; csrc_raw2 = sbraw[1];
-    if (og) for (int c = 0; c < 2; c++) { ogc_raw[c] = malloc(pl_ogc_rows * D_PITCH + 64u); if (ogc_raw[c]) pl_ogc[c] = (uint8_t *)((((uint32_t)ogc_raw[c] + 63u) & ~63u) | 0x40000000u); }   /* PL58D: kompakt (zobrazuje RD) */
+    if (og) for (int c = 0; c < 2; c++) { ogc_raw[c] = malloc(pl_ogc_rows * D_PITCH + 64u); if (ogc_raw[c]) pl_ogc[c] = (uint8_t *)((((uint32_t)ogc_raw[c] + 63u) & ~63u) | 0x40000000u); }   /* 5.8K compact buffers (RD displays them) */
     else while (nb < NBW) { uint8_t *p = malloc(RB + 0x1000u); if (!p) break; raw_bufs[nb++] = p; }
     SP(64, (unsigned)hraw, (unsigned)sbraw[0], (unsigned)sbraw[1], (unsigned)sbraw[2], (int)PL_SBSZ, (int)nb, (int)RB,
        (int)((pl_nsb * (PL_SBSZ + 0x1000u) + nb * (RB + ral + 1u)) >> 10));
     SP(65, nb > 0 ? (unsigned)raw_bufs[0] : 0, nb > 1 ? (unsigned)raw_bufs[1] : 0, nb > 2 ? (unsigned)raw_bufs[2] : 0);
     SP(66, mlh,
        pv_off ? "OK" : "CHYBI", gt_buf ? "OK" : "CHYBI");
-    if (lg->fire_pools) {   /* PL10: kontrola prekryvu s pameti, kterou FIRE pouziva bez alokace (pool A/B 0x0B600000..0x0CE00000, 0x10700000..0x11F00000); PL87: v nativu FIRE neni */
+    if (lg->fire_pools) {   /* check overlap with memory FIRE uses without allocation (pools A/B 0x0B600000..0x0CE00000, 0x10700000..0x11F00000); native has no FIRE */
         int bad = 0;
-        for (uint32_t k = 0; k < PL_NSB + nb; k++) {   /* PLAY1: jen alokovane (raw_bufs je static) */
+        for (uint32_t k = 0; k < PL_NSB + nb; k++) {   /* allocated ones only (raw_bufs is static) */
             uint32_t a0 = ((uint32_t)(k < PL_NSB ? (void *)sbraw[k] : (void *)raw_bufs[k - PL_NSB])) & ~0x40000000u, sz = k < PL_NSB ? PL_SBSZ + 0x1000u : RB + 0x1000u;
             if (!a0) continue;
             if ((a0 < 0x0CE00000u && a0 + sz > 0x0B600000u) || (a0 < 0x11F00000u && a0 + sz > 0x10700000u)) { bad++; SP(67, (int)k, (unsigned)a0); }
@@ -2174,74 +2225,75 @@ static void pl_session(void)
         if (bad) { PL_MSG("memory conflict - playback cancelled"); goto out; }
     }
     if (!hraw || !sbraw[0] || !sbraw[1] || (pl_nsb > 2u && !sbraw[2]) || nb < NBW || (og && (!pl_ogc[0] || !pl_ogc[1])) || !gt_buf || !pv_off) { PL_MSG("not enough memory - restart camera"); goto out; }
-    PL_TW("pamet");   /* FX291 znacka; OV1 i PLWAIT */
+    PL_TW("pamet");   /* timing mark (summary and PLWAIT log) */
     sync_caches();
     pl_hbuf = (uint8_t *)((((uint32_t)hraw + 63u) & ~63u) | 0x40000000u);
-    for (int b = 0; b < PL_NSB; b++) { pl_sb[b] = sbraw[b] ? (uint8_t *)((((uint32_t)sbraw[b] + 0xFFFu) & ~0xFFFu) | 0x40000000u) : 0; pl_bst[b] = 0; }   /* PL58D: sezeni 5.8K jen 2 zdroje (ctecky berou < pl_nsb) */
-    pr_sb[0] = pl_sb[0]; gal_stg = pl_sb[1]; gal_blk = pl_sb[2]; gal_blk_ok = 0;   /* PL18: v galerii ctecky stoji ⇒ zdroje 1/2 volne */
+    for (int b = 0; b < PL_NSB; b++) { pl_sb[b] = sbraw[b] ? (uint8_t *)((((uint32_t)sbraw[b] + 0xFFFu) & ~0xFFFu) | 0x40000000u) : 0; pl_bst[b] = 0; }   /* 5.8K session: only 2 sources (readers use < pl_nsb) */
+    pr_sb[0] = pl_sb[0]; gal_stg = pl_sb[1]; gal_blk = pl_sb[2]; gal_blk_ok = 0;   /* in the gallery the readers stand still => sources 1/2 are free */
     for (uint32_t k = 0; k < nb; k++) { pr_ring[k] = (uint8_t *)((((uint32_t)raw_bufs[k] + ral) & ~ral) | 0x40000000u); memset(pr_ring[k], 0, RB); }
-    pl_ring_sz = RB; pl_blk_doff = 0xFFFFFFFFu; pl_blk_wh = 0; pl_blk_n = 0;   /* PH4: kruh je novy (nulovy) ⇒ obdelnik zatim nevycernen */
-    pl_rb_rows = (x5 || og) ? 0u : RB / D_PITCH;   /* AF1: kontrola v pl_load (klip AF nikdy do mensiho slotu); PL58D: 5.8K kontroluje pl_ring_sz */
+    pl_ring_sz = RB; pl_blk_doff = 0xFFFFFFFFu; pl_blk_wh = 0; pl_blk_n = 0;   /* the ring is new (zeroed) => rectangle not blackened yet */
+    pl_rb_rows = (x5 || og) ? 0u : RB / D_PITCH;   /* checked in pl_load (a 5.7K 1.53 clip never into a smaller slot); 5.8K checks pl_ring_sz */
     if (og) SP(68, (unsigned)raw_bufs[0], (int)RB, (unsigned)ogc_raw[0], (unsigned)ogc_raw[1],
                (int)(pl_ogc_rows * D_PITCH), (unsigned)sbraw[0], (unsigned)sbraw[1], (int)PL_SBSZ, (int)((RB + 64u + 2u * (pl_ogc_rows * D_PITCH + 64u) + 2u * (PL_SBSZ + 0x1000u)) >> 10));
     for (int q = 0; q < 2; q++) { rd_n[q] = rd_ms_sum[q] = rd_ms_max[q] = rd_bad[q] = rd_reopen[q] = 0; for (int m = 0; m < 4; m++) { rd_okm[q][m] = rd_badm[q][m] = 0; rd_lastr[q][m] = 0; } }
-    PL_TA("memset");   /* FX291 znacka */
+    PL_TA("memset");   /* timing mark */
     SP(69, lg->name, lg->border, lg->resample, lg->fire_pools, lg->calib, lg->thm_on_play, lg->gal_any, (unsigned)lg->r6804);
-    if (lg->enter && !lg->enter()) goto out;   /* GL5: geometrie rezimu (nativ: stin IN-A + mapovani + sady pyramidy) */
-    PL_TA("rezim");   /* FX291 znacka */
-    uint32_t fsz0 = 0; int pl_badclip = -1, nowarm = 0;   /* GG1 */
-    if (x5 && pl_gal_start) { pl_gal_start = 0; SP(70); }   /* PLAY1 */
+    if (lg->enter && !lg->enter()) goto out;   /* mode geometry (native: IN-A shadow + mapping + pyramid register sets) */
+    PL_TA("rezim");   /* timing mark */
+    uint32_t fsz0 = 0; int pl_badclip = -1, nowarm = 0;
+    if (x5 && pl_gal_start) { pl_gal_start = 0; SP(70); }
     if (!pl_gal_start) {
-        if (!pl_load(pl_menu_sel)) {   /* vybrany nejde ⇒ prvni prehratelny */
+        if (!pl_load(pl_menu_sel)) {   /* the selected one fails => first playable one */
             int c = -1; for (int i = 0; i < ser_nmlv && c < 0; i++) if (i != pl_menu_sel && pl_load(i)) c = i;
-            if (c < 0) { if (!pl_msg_t) PL_MSG("%s", ser_nmlv ? lg->no_clip : PE1_TEXT); goto out; }   /* PE1 */
+            if (c < 0) { if (!pl_msg_t) PL_MSG("%s", ser_nmlv ? lg->no_clip : PE1_TEXT); goto out; }
         }
         snprintf(pl_ph, sizeof(pl_ph), "first frame...");
         int big = pv_sz[0] > PL_SBSZ, rr = big ? 0 : pl_read(pv_fi[0], pv_off[0], pr_sb[0], pv_sz[0]);
-        if ((big || rr != 1) && x5) { SP(71, pr_m ? pr_m->path : "-", (int)pv_sz[0], (int)PL_SBSZ, rr); PL_MSG("cannot read first frame"); goto out; }   /* PLAY1: bez galerie */
-        if (big || rr != 1) {   /* PL74: vadny klip ⇒ do galerie (kurzor na nem, jde smazat), ne konec prehravace */
+        if ((big || rr != 1) && x5) { SP(71, pr_m ? pr_m->path : "-", (int)pv_sz[0], (int)PL_SBSZ, rr); PL_MSG("cannot read first frame"); goto out; }   /* 1x1: no gallery */
+        if (big || rr != 1) {   /* broken clip => open the gallery (cursor on it, can be deleted) instead of quitting the player */
             pl_badclip = pl_cur_clip;
             SP(72, pr_m ? pr_m->path : "-", (int)pv_sz[0], (int)PL_SBSZ, rr);
             pl_menu_sel = pl_cur_clip; pl_gal_start = 1;
         } else fsz0 = pv_sz[0];
     }
-    if (pl_gal_start) {   /* PL15: start do galerie — bez skenu, jen 1. snimek prvniho prehratelneho klipu (studeny dekod); PL74: necitelny ⇒ dalsi */
-        int c = -1, nh = 0, lh = -1;   /* GG1: citelnych hlavicek, posledni citelna */
+    if (pl_gal_start) {   /* start into the gallery: no scan, only the 1st frame of the first playable clip (cold decode); unreadable => next */
+        int c = -1, nh = 0, lh = -1;   /* readable headers, last readable one */
         for (int i = 0; i < ser_nmlv && c < 0; i++) {
             ser_mlv_t *m = &ser_mlv[i];
             if (i == pl_badclip || !pl_head(m)) continue;
             nh++; lh = i;
-            if (!(lg->gal_any ? gal_fit(m) : pl_fmt_ok(m)) || !pl_inf.v0sz || pl_inf.v0sz > PL_SBSZ) continue;   /* GL4: v nativu jakykoli (jen zahrati dekoderu) */
+            if (!(lg->gal_any ? gal_fit(m) : pl_fmt_ok(m)) || !pl_inf.v0sz || pl_inf.v0sz > PL_SBSZ) continue;   /* native: any clip (only a decoder warm-up) */
             FILE *f = FIO_OpenFile(m->path, O_RDONLY | O_SYNC); int ok = 0;
             if (f) { ok = FIO_SeekSkipFile(f, (int64_t)pl_inf.v0off, SEEK_SET) == (int64_t)pl_inf.v0off && FIO_ReadFile(f, pr_sb[0], pl_inf.v0sz) == (int)pl_inf.v0sz; FIO_CloseFile(f); }
             if (ok) c = i; else SP(73, m->path);
         }
-        if (c < 0 && (lg->calib || !nh)) { PL_MSG("%s", ser_nmlv ? "no clip with readable first frame" : PE1_TEXT); goto out; }   /* PE1; GG1: 1x3 (zahrati = kalibrace pr_xoff) a bez citelne hlavicky beze zmeny */
-        if (c < 0) {   /* GG1 (user 08.11.: 1 klip 1x1 3.3K, lupa ⇒ zpet do LV; [M FX561 P03/P05] + [K] gal_fit pusti jen sirku <= 1928 px): v nativu (calib 0) je 1. snimek
-                        * jen test dekoderu a 1. kresleni galerie ho prepise platnem ve slotu 1; nahledy 1x1 dela GL11 (gal_make11) samo ⇒ start bez zahrati. */
+        if (c < 0 && (lg->calib || !nh)) { PL_MSG("%s", ser_nmlv ? "no clip with readable first frame" : PE1_TEXT); goto out; }   /* 1x3 (warm-up = pr_xoff calibration) and no readable header: unchanged behaviour */
+        if (c < 0) {   /* no warm-up clip (e.g. a single 1x1 3.3K clip; gal_fit only accepts widths <= 1928 px): in native (calib 0) the 1st frame
+                        * is only a decoder test and the first gallery draw overwrites it with the canvas in slot 1; 1x1 thumbnails
+                        * are made by gal_make11 itself => start without warm-up. */
             const int s1 = (pl_menu_sel >= 0 && pl_menu_sel < ser_nmlv) ? pl_menu_sel : 0;
             pr_m = &ser_mlv[s1]; pl_W = pr_m->xr; pl_H = pr_m->yr; pv_n = 0; nowarm = 1; gg1_n++;
-            pl_noff = 61u * D_PITCH + pr_xoff; pl_13base = (int32_t)(61u * D_PITCH); pl_dec_n = 780u;   /* neutralni (jako pred FX4); pred dekodem klipu je nastavi pl_load */
+            pl_noff = 61u * D_PITCH + pr_xoff; pl_13base = (int32_t)(61u * D_PITCH); pl_dec_n = 780u;   /* neutral values; pl_load sets them before a clip is decoded */
             SP(74,
                ser_nmlv, nh, (int)PL_SBSZ, pl_base(ser_mlv[lh].path), (int)ser_mlv[lh].xr, (int)ser_mlv[lh].yr, (int)pl_inf.v0sz, (int)gg1_n);
         } else {
             ser_mlv_t *m = &ser_mlv[c]; pr_m = m; pl_W = m->xr; pl_H = m->yr; pv_n = 0;
-            pl_noff = pl_nat_fit(m) ? (pl_inf.cy + 1u) * D_PITCH + pl_inf.cx / 8u * 14u : 61u * D_PITCH + pr_xoff;   /* GL4: pl_load se v galerii nevola */
-            pl_13base = (int32_t)((pl_inf.cy + 1u) * D_PITCH + pl_inf.cx / 8u * 14u) - 266; pl_dec_n = m->yr / 3u;   /* FX4 */
+            pl_noff = pl_nat_fit(m) ? (pl_inf.cy + 1u) * D_PITCH + pl_inf.cx / 8u * 14u : 61u * D_PITCH + pr_xoff;   /* pl_load is not called in the gallery */
+            pl_13base = (int32_t)((pl_inf.cy + 1u) * D_PITCH + pl_inf.cx / 8u * 14u) - 266; pl_dec_n = m->yr / 3u;
             fsz0 = pl_inf.v0sz;
             SP(75, ser_nmlv, m->path, (int)fsz0);
         }
     }
     PL_TW("klip nacten");
-    if (!x5) pl_ring_black();   /* FX4: boky mimo mensi klip, ne stare snimky; PH3: CERNA 2047, ne 0 (0 develop roztahne krajni pixel); PH4: kazdy obdelnik (pl_ring_black) */
+    if (!x5) pl_ring_black();   /* sides outside a smaller clip are black, not old frames; black = 2047, not 0 (with 0 the develop stretches the edge pixel); every rectangle (pl_ring_black) */
     uint32_t W = pl_W, H = pl_H, tus;
-    if (!pl_warm && !nowarm) {   /* PL6: nejdriv rovnou zive (kalibrace 7,7 s jen kdyz zivy dekod selze); GG1: bez zahrati zadny dekod */
-        int r0 = lf->dec_live(pr_sb[0], fsz0, pr_ring[0] + PL_DOFF(), W, H, pl_pitch, &tus);   /* PLAY1: roztec slotu */
+    if (!pl_warm && !nowarm) {   /* first try live decode directly (the 7.7 s calibration only if live decode fails); no warm-up => no decode */
+        int r0 = lf->dec_live(pr_sb[0], fsz0, pr_ring[0] + PL_DOFF(), W, H, pl_pitch, &tus);   /* slot pitch */
         SP(76, r0, (int)tus, r0 == 1 ? "bez kalibrace" : "KALIBRACE");
         if (r0 == 1) pl_warm = 1;
-        else if (!lg->calib) { PL_MSG("decoder failed (%d)", r0); goto out; }   /* PL87: kalibrace (pauza LV + 1x3 umisteni) jen v 1x3 */
+        else if (!lg->calib) { PL_MSG("decoder failed (%d)", r0); goto out; }   /* calibration (paused LV + 1x3 placement) only in 1x3 */
     }
-    if (!pl_warm && !nowarm) {   /* SER30 postup: reference v pauze LV (rozteč 3360) + kontrola primeho zapisu na pozici */
+    if (!pl_warm && !nowarm) {   /* reference decode in paused LV (pitch 3360) + check of the direct write at the position */
         snprintf(pl_ph, sizeof(pl_ph), "decoder calibration...");
         PauseLiveView(); msleep(500);
         uint32_t mask = 0;
@@ -2251,7 +2303,7 @@ static void pl_session(void)
         msleep(1500);
         { int b = lf->lv_reinit(), h = lf->lv_check(); (void)b; if (!h) { lf->lv_reinit(); if (!lf->lv_check()) { PL_MSG("LiveView did not recover"); goto out; } } }
         SP(77, dr0, (unsigned)mask);
-        const uint32_t cxb = pl_inf.cx / 8u * 14u, prow = W / 8u * 14u, r0w = pl_inf.cy + 1u;   /* FX4: rozmery klipu (driv 1920×2340 natvrdo) */
+        const uint32_t cxb = pl_inf.cx / 8u * 14u, prow = W / 8u * 14u, r0w = pl_inf.cy + 1u;   /* clip dimensions (not a fixed 1920x2340) */
         const uint32_t xo[2] = { cxb, cxb + 14u }; int placed = -1;
         for (int q = 0; q < 2 && placed < 0; q++) {
             uint8_t *rb = pr_ring[q]; memset(rb, 0, RB);
@@ -2265,56 +2317,56 @@ static void pl_session(void)
             if (r == 1 && bad == 0u) placed = q;
         }
         if (placed < 0) { PL_MSG("decoder placement failed"); goto out; }
-        pr_xoff = xo[placed] - cxb + 266u; pl_warm = 1;   /* FX4: pr_xoff vztazeny ke klipu @152 (jako driv) */
+        pr_xoff = xo[placed] - cxb + 266u; pl_warm = 1;   /* pr_xoff relative to the clip @152 */
         if (placed != 0) { memset(pr_ring[0], 0, RB); lf->dec_live(pr_sb[0], fsz0, pr_ring[0] + PL_DOFF(), W, H, D_PITCH, &tus); }
         memset(pr_ring[2], 0, RB);
-    } else if (!nowarm) {   /* GG1 */
-        int r = lf->dec_live(pr_sb[0], fsz0, pr_ring[0] + PL_DOFF(), W, H, pl_pitch, &tus);   /* PLAY1 */
+    } else if (!nowarm) {
+        int r = lf->dec_live(pr_sb[0], fsz0, pr_ring[0] + PL_DOFF(), W, H, pl_pitch, &tus);
         SP(79, r, (int)tus);
         if (r != 1) { PL_MSG("decoder failed (%d)", r); goto out; }
     }
-    if (!pl_gal_start && lg->thm_on_play && pr_m && gt_buf && !gal_thm_exists(pr_m)) { gal_thumb_save_from(pr_ring[0], pr_ring[2], pr_m, 1); gal_play_n++; }   /* PL16/18 */
-    {   uint32_t kk = pl_kelvin(); const int same = (uint32_t)lens_info.wb_mode == 9u && (uint32_t)lens_info.kelvin == kk;   /* FX291 bod 4 */
-        if (!same) { lens_set_kelvin((int)kk); wb_set = 1; } else wb_set = 2;   /* 2 = WB videna, beze zmeny */
+    if (!pl_gal_start && lg->thm_on_play && pr_m && gt_buf && !gal_thm_exists(pr_m)) { gal_thumb_save_from(pr_ring[0], pr_ring[2], pr_m, 1); gal_play_n++; }
+    {   uint32_t kk = pl_kelvin(); const int same = (uint32_t)lens_info.wb_mode == 9u && (uint32_t)lens_info.kelvin == kk;
+        if (!same) { lens_set_kelvin((int)kk); wb_set = 1; } else wb_set = 2;   /* 2 = WB checked, unchanged */
         SP(80, (int)pl_inf.wbmode, (int)pl_inf.kelvin, same ? "uz nastaveno (FX291: bez zmeny a bez 300 ms)" : "nastaveno", (int)kk, (int)om, (int)ok);
         if (!same) msleep(300); }
-    PL_TW("pred proudem"); if (!pl_shut && lf && lf->fio_ok()) ser_flush();   /* OV1: souhrn do teto chvile (ctecky jeste nebezi) — hang dal v sezeni zanecha P*SUM */
-    /* proud */
+    PL_TW("pred proudem"); if (!pl_shut && lf && lf->fio_ok()) ser_flush();   /* summary up to here (readers not running yet) - a hang later in the session still leaves P*SUM */
+    /* stream */
     pr_stop = 0; pr_ok = pr_bad = pr_dsum = pr_dmax = pr_tsum = pr_tmax = pr_last_err = pr_loops = 0;
-    pl_tp(LVPLAY_TP_SESS, 0);   /* vzorkovac lvtest: zacatek sezeni (PB1 / PB2 / PB7) */
+    pl_tp(LVPLAY_TP_SESS, 0);   /* lvtest sampler: session start (PB1 / PB2 / PB7) */
     rd_wait = dc_wait = 0; pl_skip = 0; pl_gen++; pl_play_ms = pl_play_shown = pl_play_gap = 0;
-    if (pl_og_ses) pl_og_pack(pr_ring[0]);   /* PL58D: 1. snimek (dekodovany vyse) ⇒ kompakt; RD nikdy necte slot dekoderu */
-    ser_show = pl_og_ses ? pl_ogc_show : ((uint32_t)pr_ring[0] & ~0x40000000u) + pl_show_off(); ser_show_last = 0; ser_show_new = 0; ser_shown_n = 0;   /* PLAY1 */
+    if (pl_og_ses) pl_og_pack(pr_ring[0]);   /* 5.8K: 1st frame (decoded above) => compact buffer; RD never reads the decoder slot */
+    ser_show = pl_og_ses ? pl_ogc_show : ((uint32_t)pr_ring[0] & ~0x40000000u) + pl_show_off(); ser_show_last = 0; ser_show_new = 0; ser_shown_n = 0;
     pl_cur_k = 0; pl_cur_fr = pv_fr[0]; pl_pause = 0; pl_need1 = 0; pl_want_k = 0; pl_late = 0; pl_hold = 0; rd_pos[0] = rd_pos[1] = -1; rd_avg[0] = 50u; rd_avg[1] = 100u; pl_toobig = 0; pl_early = 0; pl_ahead[0] = pl_ahead[1] = 0; for (int b = 0; b < PL_NSB; b++) pl_bst[b] = 0;
     pl_fr_base = pv_fr[0]; pl_t_base = (uint32_t)get_ms_clock();
-    pl_mode = 0; if (pl_gal_start) pl_gal_enter(pl_menu_sel);   /* PL15 */
-    if (pl_badclip >= 0 && pl_badclip < ser_nmlv) PL_MSG("%s: cannot read first frame", pl_base(ser_mlv[pl_badclip].path));   /* PL74: hlaska az v galerii (jinak by vyprsela pri startu) */
+    pl_mode = 0; if (pl_gal_start) pl_gal_enter(pl_menu_sel);
+    if (pl_badclip >= 0 && pl_badclip < ser_nmlv) PL_MSG("%s: cannot read first frame", pl_base(ser_mlv[pl_badclip].path));   /* message only once in the gallery (it would expire during start) */
     pl_clk_wait = 1;
     {
-        if (xs_on) { pl_xs_style = 1; xs_keep = 1; xs_stop(0); }   /* GL86: patche drzet az do odkryti */   /* PX4: PX3 pl_dec = 5 (task_create SELHAL ⇒ stojici 1. snimek, galerie mrtva) — slot drzela uloha pl_loading (jako PL57 lvfix_cbars) ⇒ predat obrazovku pl_draw a ulohu ukoncit PRED ulohami prehravace */
-        PL_TA("xs stop");   /* FX292 znacka: FX291 [M] pred proudem → proud start 310–390 ms jen v casti sezeni */
+        if (xs_on) { pl_xs_style = 1; xs_keep = 1; xs_stop(0); }   /* keep the patches until uncovered */   /* the pl_loading task held a task slot (task_create failed => frozen 1st frame, dead gallery) => hand the screen to pl_draw and end that task BEFORE the player tasks are created */
+        PL_TA("xs stop");   /* timing mark: "before stream" -> "stream start" took 310-390 ms in some sessions (measured) */
         SP(81, 0, 0, 0, (int)xs_tfail, (int)ov1_n);
         if (pl_log) { int a, m; tasks_count(&a, &m); SP(82, a, (int)task_max, m, (int)pl_tfail, &lvfix_x5cp_tfail ? (int)lvfix_x5cp_tfail : -1); }
         void *ta = task_create("pl_rdA", 0x1e, 0x2000, pl_reader_task, (void *)0);
         void *tb = task_create("pl_rdB", 0x1e, 0x2000, pl_reader_task, (void *)1);
-        SP(83, (unsigned)ta, (unsigned)tb, (int)xs_run);   /* PL61 */
-        if ((uint32_t)ta < 0x10000u || (uint32_t)tb < 0x10000u) { pl_tasks_dump(); PL_MSG("cannot start player tasks (%x) - restart camera", (unsigned)((uint32_t)ta < 0x10000u ? ta : tb)); pl_quit = 1; }   /* PX4: radeji konec nez zamrzly obraz */
-        pl_ph[0] = 0; PL_T("proud start"); if (&lvfix_pz7 && pl_log) for (int i = 0; i < 8; i++) lvfix_pz7[i] = 0;   /* FX527 PB7/PZ7 za sezeni */ pl_gui(1); pl_revealed = 0; pl_push_stop = 0; pl_streaming = 1;   /* FX197 R2 */   /* PL33: cerny prekryv az do rozjezdu */ pl_t_start = (uint32_t)get_ms_clock(); pl_key_t = pl_t_start;
-        if (x5 ? lf->x5_attach(1) : lf->stream_begin("PREHRAVAC", 200000u)) {   /* HW cesta se zdrojem ser_show; dekoder plni kruh; PLAY1: 1x1 = pripojit k bezicimu a1 */
+        SP(83, (unsigned)ta, (unsigned)tb, (int)xs_run);
+        if ((uint32_t)ta < 0x10000u || (uint32_t)tb < 0x10000u) { pl_tasks_dump(); PL_MSG("cannot start player tasks (%x) - restart camera", (unsigned)((uint32_t)ta < 0x10000u ? ta : tb)); pl_quit = 1; }   /* rather quit than show a frozen picture */
+        pl_ph[0] = 0; PL_T("proud start"); if (&lvfix_pz7 && pl_log) for (int i = 0; i < 8; i++) lvfix_pz7[i] = 0;   /* PB7/PZ7 counters per session */ pl_gui(1); pl_revealed = 0; pl_push_stop = 0; pl_streaming = 1;   /* black overlay until the stream runs */ pl_t_start = (uint32_t)get_ms_clock(); pl_key_t = pl_t_start;
+        if (x5 ? lf->x5_attach(1) : lf->stream_begin("PREHRAVAC", 200000u)) {   /* HW path with source ser_show; the decoder fills the ring; 1x1 = attach to the running a1 */
             pl_dec_loop();
-            PL_TW("konec proudu");   /* FX291 znacka; OV1 i PLWAIT */
-            if (pl_pwr_ev) return;   /* RV1 (revize B1): vypinac za prehravani ⇒ ZADNY uklid — pl_fast_stop uz vypnul HW smerovani; stream_end
-                                      * (ser_var_end: bounce az 20×250 ms + polling), pl_gui(0), EngDrvOutLV, x5_attach by bezely po vypinaci (pravidlo 1) */
-            au_session_end();   /* AU1: pred stream_end (LV restart) */
-            pl_push_end();      /* FX197 R2 */
-            if (x5) { lf->x5_attach(0); msleep(100); pl_gui_release(); }   /* 100 ms: RD posledniho snimku ze slotu dobehne pred free */   /* PLAY1: zdroj a1 zpet zivy RAW (bez reinitu LV); GUI jako cl->release */
-            else { if (&lvfix_nobnc && pl_nobnc_ok()) lvfix_nobnc = 1; lf->stream_end(); }   /* FX298 D-SE */
-            PL_TA("stream_end");   /* FX291 znacka */
+            PL_TW("konec proudu");   /* timing mark (summary and PLWAIT log) */
+            if (pl_pwr_ev) return;   /* power switch during playback => NO cleanup: pl_fast_stop already turned off the HW routing; stream_end
+                                      * (ser_var_end: bounce up to 20 x 250 ms + polling), pl_gui(0), EngDrvOutLV, x5_attach would run after power-off */
+            au_session_end();   /* before stream_end (LV restart) */
+            pl_push_end();
+            if (x5) { lf->x5_attach(0); msleep(100); pl_gui_release(); }   /* 100 ms: RD of the last frame from the slot completes before free */   /* a1 source back to the live RAW (no LV reinit); GUI as in cl->release */
+            else { if (&lvfix_nobnc && pl_nobnc_ok()) lvfix_nobnc = 1; lf->stream_end(); }
+            PL_TA("stream_end");   /* timing mark */
         } else { if (x5) PL_MSG("1x1 preview stopped - try again"); au_session_end(); pl_push_end(); }
         uint32_t dt = (uint32_t)get_ms_clock() - pl_t_start; if (!dt) dt = 1;
         pl_streaming = 0; pl_keys_free = 1;
         pr_stop = 1; { uint32_t t = (uint32_t)get_ms_clock(); while ((pr_run || rd_runn) && (uint32_t)get_ms_clock() - t < 3000u) msleep(20); }
-        PL_TA("ulohy stoji");   /* FX291 znacka */
+        PL_TA("ulohy stoji");   /* timing mark */
         uint32_t n = pr_ok + pr_bad; if (!n) n = 1;
         SP(84,
            (int)(dt / 1000u), (int)pr_ok, (int)(pr_ok * 1000u / dt), (int)((pr_ok * 10000u / dt) % 10u), (int)pr_bad, (int)pr_last_err, (int)(pr_dsum / n), (int)pr_dmax,
@@ -2327,7 +2379,7 @@ static void pl_session(void)
                (int)rd_okm[q][0], (int)rd_okm[q][1], (int)rd_okm[q][2], (int)rd_okm[q][3], (int)rd_badm[q][0], (int)rd_badm[q][1], (int)rd_badm[q][2], (int)rd_badm[q][3],
                rd_lastr[q][0], rd_lastr[q][1], rd_lastr[q][2], rd_lastr[q][3]);
         }
-        {   extern volatile int __attribute__((weak)) crop_push_seen, crop_push_sub;   /* FX354: crop_rec engio C0F42744 */
+        {   extern volatile int __attribute__((weak)) crop_push_seen, crop_push_sub;   /* crop_rec engio C0F42744 counters */
             if (pl_push) SP(88, (int)pl_push, (int)pl_push_n, (int)pl_push_re,
                             &crop_push_seen ? crop_push_seen : -1, &crop_push_sub ? crop_push_sub : -1, (int)pl_push_spn, (int)pl_push_spfix, (unsigned)shamem_read(0xC0F42744u)); }
         {   uint32_t pm = pl_play_ms ? pl_play_ms : 1u, f100 = pl_fps100();
@@ -2343,41 +2395,44 @@ static void pl_session(void)
         SP(95); SP(97, (int)pl_nkeys, (int)pl_kl_n);
         SP(98); SP(100, (int)pl_nrawk, 0, pl_mute);
         sd_regs_sp("konec"); SP(101, (int)sd_clr);
-        if (pl_nat) lf->nat_report();   /* PL88: denik sad (STOP = c13 ⇒ sada Shreku; DEV = zprava developu L0 ⇒ ktera sada, substituce) */
-        if (!pl_shut) ser_flush();   /* PL5: hned; PL24: ne pri vypinani */
-        PL_TA("flush");   /* FX291 znacka */
+        if (pl_nat) lf->nat_report();   /* register set log (STOP = c13 => Shrek set; DEV = develop L0 message => which set, substitution) */
+        if (!pl_shut) ser_flush();   /* right away; not during power-off */
+        PL_TA("flush");   /* timing mark */
         SP(102, (int)rd_wait, (int)dc_wait, rd_wait > dc_wait ? "DEKOD" : "CTENI", (pr_run || rd_runn) ? "NE" : "ano");
     }
     ser_show = 0;
 out:
-    if (pl_shut) { pl_streaming = 0; return; }   /* PL24 */
-    PL_TA("sd zpet");   /* FX291 znacka */
-    {   const int diff = (uint32_t)lens_info.wb_mode != om || (uint32_t)lens_info.kelvin != ok;   /* FX291 bod 4: obnova jen pri skutecnem rozdilu (i po zmene klipu v sezeni) */
+    if (pl_shut) { pl_streaming = 0; return; }
+    PL_TA("sd zpet");   /* timing mark */
+    {   const int diff = (uint32_t)lens_info.wb_mode != om || (uint32_t)lens_info.kelvin != ok;   /* restore only on a real difference (also after a clip change in the session) */
         if (wb_set && diff) ser_wb_restore(om, ok);
         else if (wb_set) { SP(103, (int)om, (int)ok); } }
-    PL_TA("wb zpet");   /* FX291 znacka */
+    PL_TA("wb zpet");   /* timing mark */
     pl_streaming = 0;
     if (!pr_run && !rd_runn) {
         for (uint32_t k = 0; k < nb; k++) free(raw_bufs[k]);
-        for (int c = 0; c < 2; c++) { if (ogc_raw[c]) free(ogc_raw[c]); ogc_raw[c] = 0; pl_ogc[c] = 0; }   /* PL58D */
+        for (int c = 0; c < 2; c++) { if (ogc_raw[c]) free(ogc_raw[c]); ogc_raw[c] = 0; pl_ogc[c] = 0; }
         for (int b = 0; b < PL_NSB; b++) if (sbraw[b]) { free(sbraw[b]); sbraw[b] = 0; }
         if (hraw) free(hraw); (void)csrc_raw; (void)csrc_raw2;
         if (gt_raw) { free(gt_raw); gt_raw = 0; } gt_buf = 0;
         pl_hbuf = 0;
     } else SP(104);
 }
-/* PL24: VYPNUTI FOTAKU BEHEM PREHRAVANI zamrzlo (baterka). ML pri PROP_TERMINATE_SHUT_REQ ulozi config (RAW video uz VYP!)
- * a zavola deinit modulu ⇒ tady hned zrusit HW smerovani (ser_emergency), zbytek uklidu preskocit (zadny reinit LV, FIO, GUI).
- * Obnova RAW video / WB podle ML/DATA/PLREST.TXT pri dalsim startu. */
+/* Powering the camera off during playback froze it (battery pull needed). On PROP_TERMINATE_SHUT_REQ ML saves the config
+ * (with RAW video already OFF) and calls module deinit => drop the HW routing here at once (ser_emergency) and skip the rest
+ * of the cleanup (no LV reinit, FIO, GUI). RAW video / WB are restored from ML/DATA/PLREST.TXT at the next start. */
 static volatile uint32_t pl_pwr_ev = 0, pl_pwr_t = 0;
-/* FX354 (26.10. [M]: prehrani 12b klipu „rychle nepravidelne blika“ — RAW stale 2082 ve 13 vzorcich, LCD Y 6 ↔ 21–23): Canon C0F42744 prepisuje kazdy snimek
- * v engio seznamu, pl_push_tick (rl_task 10×/s) ho jen dohani ⇒ stridani. Pravidlo 7: zivy registr jen synchronne v engio haku ⇒ crop_rec engio_write_hook
- * nahradi hodnotu v seznamu touto (0 = nic). Tick zustava jen pro prvni zapis / nouzi (citac pl_push_re ukaze, zda Canon jeste prepisuje mimo seznam). */
-static int pl_push_want(void) { const uint32_t w = (pl_streaming && pl_mode == 0 && lv && !RECORDING && !pl_push_stop && !pl_pwr_ev) ? pl_push : 0u;   /* pravidlo 1: po vypinaci 0 */ return (int)(w | (w << 8) | (w << 16) | (w << 24)); }
-int lvplay_iso_push(void) { return pl_push_want(); }   /* FX354: cte crop_rec engio_write_hook */
-/* FX355 (26.10. [M] FX354: ve 3x3 prehravani dal blika — crop_rec engio hak tam neni nainstalovan (bez presetu), C0F42744 videno 0 za 3x3, tick obnov 81):
- * zapis v CBR_VSYNC_SETPARAM = evfSetParamInterrupt (5D3 CONFIG_EVF_STATE_SYNC, hdr_step) — tentyz synchronni bod, kde ML sam nastavuje digitalni ISO
- * (digic_iso_step, lv-img-engio.c). Jen EngDrvOutLV, nic dalsiho (preruseni). */
+/* Playing a 12-bit clip flickered irregularly (RAW constant, LCD luma alternating 6 <-> 21-23): Canon rewrites C0F42744 every
+ * frame in the engio list and pl_push_tick (rl_task, 10x/s) only catches up => alternation. A register the HW reads live must
+ * be written synchronously in the engio hook => crop_rec engio_write_hook replaces the value in the list with this one
+ * (0 = none). The tick stays only for the first write / fallback (counter pl_push_re shows whether Canon still writes it
+ * outside the list). */
+static int pl_push_want(void) { const uint32_t w = (pl_streaming && pl_mode == 0 && lv && !RECORDING && !pl_push_stop && !pl_pwr_ev) ? pl_push : 0u;   /* 0 after the power switch */ return (int)(w | (w << 8) | (w << 16) | (w << 24)); }
+int lvplay_iso_push(void) { return pl_push_want(); }   /* read by crop_rec engio_write_hook */
+/* In 3x3 playback the flicker remained: the crop_rec engio hook is not installed there (no preset), C0F42744 was seen 0 times
+ * in 3x3 and the tick restored it 81 times (measured). So write it in CBR_VSYNC_SETPARAM = evfSetParamInterrupt (5D3
+ * CONFIG_EVF_STATE_SYNC, hdr_step) - the same synchronous point where ML itself sets digital ISO (digic_iso_step,
+ * lv-img-engio.c). Only EngDrvOutLV, nothing else (interrupt context). */
 static unsigned int pl_push_setparam(unsigned int ctx)
 {
     (void)ctx;
@@ -2386,37 +2441,37 @@ static unsigned int pl_push_setparam(unsigned int ctx)
     return 0;
 }
 #define PL_GUIMODE (*(volatile int *)0x26574)   /* 5D3 consts.h CURRENT_GUI_MODE */
-/* PL27 kruh stavu vypinani (sh_*, SH_EV): vypis PLSHUT.TXT odstranen 07.11. (PL38, pravidla 1/2), kruh od te doby nikdo necetl ⇒ UK6 11.11. pryc. */
-/* PL28: VYPINAC. Log PL27: Canon zastavi LV (lv=0 @25988) DRIV nez ML deinit (@26103, uz s cistenim snimace) ⇒ deinit je pozde,
- * LV se zastavi s nasim smerovanim a cisteni cykli. Vypinac prijde do ML jako GUI udalost 95/91/89 (START_AS_CHECK, OPEN_SLOT_COVER,
- * LOCK_OFF), kterou ML modulum nepreda (powersave vetev) ⇒ hacek na ML handle_common_events_startup (0x861D0, 5D3_123.sym; vola se
- * pro KAZDOU udalost jako prvni) ⇒ dokoncit snimek a vratit smerovani Canonu jeste za behu LV. */
-/* FX35: hacek presunut do lvfix (fx_pwr_hook) — ML dovoli na adresu jen jeden; lvplay dostava udalost pres client.power. */
-static void pl_fast_stop(void)   /* PL31: OKAMZITE vypnout vsechna nase presmerovani (zadne cekani, zadny EDMAC abort, zadne FIO).
-                                  * PL29/30 (jen e3_left=1) ⇒ substituce engio + HP timer 200 us (AbortEDmac ch4) bezely dal, kdyz Canon
-                                  * zastavoval LV ⇒ fotak „vypnuty“, ale zaseknuty (nesel znovu zapnout bez baterky). */
+/* Power switch: Canon stops LV (lv=0 at 25988 ms) BEFORE ML calls module deinit (at 26103 ms, already with sensor cleaning)
+ * => deinit is too late, LV would stop with our routing active and the cleaning cycle loops. The power switch reaches ML as
+ * GUI event 95/91/89 (START_AS_CHECK, OPEN_SLOT_COVER, LOCK_OFF), which ML does not pass to modules (powersave branch)
+ * => hook ML handle_common_events_startup (0x861D0, 5D3_123.sym; called first for EVERY event) => finish the frame and give
+ * the routing back to Canon while LV still runs. */
+/* The hook lives in lvfix (fx_pwr_hook) - ML allows only one hook per address; lvplay gets the event through client.power. */
+static void pl_fast_stop(void)   /* turn off ALL our redirections IMMEDIATELY (no waiting, no EDMAC abort, no FIO).
+                                  * Only finishing the frame (e3_left=1) left the engio substitution + 200 us HP timer (AbortEDmac ch4) running
+                                  * while Canon stopped LV => camera "off" but hung (could not be turned on again without a battery pull). */
 {
     pl_shut = 1; pl_quit = 1; pr_stop = 1;
-    au_run = 0;   /* AU1: callback uz nic nepoda ⇒ DAC sam dobehne (≤ 0,4 s), zadne cekani */
-    lf->hw_fast_stop();   /* HW smerovani + HP timery + e2_finish (lvfix), bez cekani/FIO */
+    au_run = 0;   /* the callback queues nothing more => the DAC runs out by itself (<= 0.4 s), no waiting */
+    lf->hw_fast_stop();   /* HW routing + HP timers + e2_finish (lvfix), no waiting / FIO */
 }
-static void pl_power(int p)   /* FX35: hacek vypinace vlastni lvfix (fx_pwr_hook) a vola tohle — driv PL28 vlastni hacek zde */
+static void pl_power(int p)   /* the power-switch hook is owned by lvfix (fx_pwr_hook), which calls this */
 {
     pl_pwr_ev = (uint32_t)p; pl_pwr_t = (uint32_t)get_ms_clock();
-    /* PB12 (10.10. vecer): PB11 tady volal pl_sd_fix() (dev+0x50=0, 0x4C=1 = Canon ma SD REKONFIGUROVAT) presne ve chvili, kdy Canon zacina
-     * karty zavirat ⇒ do ovladace SD po vypinaci NESAHAT (user: „po rozdeleni modulu spolu komunikovaly“ = cl->power/cl->tick z lvfix). */
+    /* Do NOT touch the SD driver after the power switch: calling pl_sd_fix() here (dev+0x50=0, 0x4C=1 = Canon must
+     * RECONFIGURE the SD) hit exactly the moment Canon starts closing the cards. */
     if (pl_on && !pl_shut) pl_fast_stop();
 }
-static void pl_shutdown_now(void)   /* PL25: ne natvrdo uprostred snimku (PL24 ser_emergency ⇒ stale zamrznuti), ale konec na hranici snimku jako normalne */
+static void pl_shutdown_now(void)   /* not a hard stop in mid-frame (ser_emergency alone still froze), but end at a frame boundary as normal */
 {
-    if (pl_pwr_t && pl_shut) return;   /* PL28/29: uz zastaveno vypinacem ⇒ zadne cekani ani ser_emergency */
+    if (pl_pwr_t && pl_shut) return;   /* already stopped by the power switch => no waiting, no ser_emergency */
     pl_shut = 1;
     if (!pl_on) return;
-    /* PL27: jako ML — behem cisteni snimace GUI rezim NEMENIT (ML close_canon_menu: if (sensor_cleaning) return); jinak vratit 0 */
+    /* like ML: do NOT change the GUI mode during sensor cleaning (ML close_canon_menu: if (sensor_cleaning) return); otherwise set 0 */
     if (pl_gui_grab) { if (!sensor_cleaning) { SetGUIRequestMode(0); canon_gui_enable_front_buffer(0); } pl_gui_grab = 0; }
     pl_quit = 1; pr_stop = 1;
     if (!pl_streaming) return;
-    lf->hw_finish_soon();   /* posledni snimek ⇒ e2_finish vrati smerovani Canonu */
+    lf->hw_finish_soon();   /* last frame => e2_finish gives the routing back to Canon */
     uint32_t t = (uint32_t)get_ms_clock(), arm, st, left, br;
     for (;;) { hw_st(&arm, &st, &left, &br); if (!(left || arm) || (uint32_t)get_ms_clock() - t >= 300u) break; msleep(5); }
     if (left || arm) lf->hw_emergency();
@@ -2426,7 +2481,7 @@ static void pl_rest_write(int was_raw, uint32_t om, uint32_t ok)
     FIO_CreateDirectory("ML/DATA"); FILE *f = FIO_CreateFile("ML/DATA/PLREST.TXT"); if (!f) return;
     char b[48]; int n = snprintf(b, sizeof(b), "%d %d %d\n", was_raw, (int)om, (int)ok); FIO_WriteFile(f, b, n); FIO_CloseFile(f);
 }
-static void pl_rest_boot(void)   /* rl_task: jednou po startu v LV — obnovit RAW video / WB po vypnuti behem prehravani */
+static void pl_rest_boot(void)   /* rl_task: once after start in LV - restore RAW video / WB after a power-off during playback */
 {
     static int done = 0; if (done || !lv || gui_menu_shown() || pl_on) return;
     done = 1;
@@ -2439,10 +2494,10 @@ static void pl_rest_boot(void)   /* rl_task: jednou po startu v LV — obnovit R
     if (om >= 0 && ok > 0 && ((uint32_t)om != lens_info.wb_mode || (om == 9 && (uint32_t)ok != lens_info.kelvin))) ser_wb_restore((uint32_t)om, (uint32_t)ok);
 }
 static int pl_raw_ok = 1;
-static uint32_t ph_rec_eat = 0;   /* PH3: pohlcene klavesy REC/LV pri vyjimce RAW */
-static void pl_raw(int on)   /* PL5: misto ser_raw (pevne 4 s + 1 s mereni): vypnout ⇒ cekat jen do zastaveni ch4; zapnout ⇒ necekat */
+static uint32_t ph_rec_eat = 0;   /* REC/LV keys swallowed during the RAW exception */
+static void pl_raw(int on)   /* switch RAW video: off => wait only until ch4 stops (not a fixed 4 s + 1 s); on => no waiting */
 {
-    if (!on) ph_hold(1);   /* PH3: PRED vypnutim — lvfix necha sadu HDMI s topologii 3 (REC/LV drzi pl_keypress) */
+    if (!on) ph_hold(1);   /* BEFORE switching off: lvfix keeps the HDMI set with topology 3 (pl_keypress holds REC/LV) */
     int r = menu_set_value_from_script("Movie", "RAW video", on);
     if (on) { ph_hold(0); SP(105, r, (int)ph_rec_eat); return; }
     uint32_t t = (uint32_t)get_ms_clock(), quiet = 0;
@@ -2451,7 +2506,7 @@ static void pl_raw(int on)   /* PL5: misto ser_raw (pevne 4 s + 1 s mereni): vyp
     SP(106, r, quiet >= 15u ? "stoji" : "BEZI DAL", (int)((uint32_t)get_ms_clock() - t));
     pl_raw_ok = quiet >= 15u;
 }
-/* PL16: uklid ML/DATA — .IDX/.THM klipu, ktere uz na CF nejsou (smazane) */
+/* clean ML/DATA: .IDX/.THM of clips no longer on the CF card (deleted) */
 static int pl_cleanup_data(void)
 {
     static char dirs[8][16]; int nd = 0, rm = 0;
@@ -2472,12 +2527,12 @@ static int pl_cleanup_data(void)
     for (int i = 0; i < ndel; i++) { char p[40]; snprintf(p, sizeof(p), "ML/DATA/%s", del[i]); if (FIO_RemoveFile(p) == 0) rm++; }
     return rm;
 }
-/* LP2 (05.10.): index snimku (PV_N × 13 B = 208 kB) a souhrn sezeni (48 kB) driv v .bss od startu fotaku (volne pri startu jen ~212 kB,
- * TODO #1) ⇒ alokace az pri 1. prehravani a pak drzet do vypnuti (cte je i rl_task — uvolneni by byl soubeh).
- * PVA1 (FX594, memory project_T2_FX591_prehravac_pamet_pv_off_2026_11_11): index = 4 samostatne bloky (3 × 64 kB + 16 kB) misto jednoho 208 kB.
- * pl_mem_once bezi na zacatku pl_task jeste pri RAW ON (mlv_lite drzi shoot + SRM) ⇒ jen AllocateMemory; v ~11 % startu je jeho nejvetsi blok
- * po nacteni modulu 334 128 B [M BOOTFIX 18/168] a po dalsich alokacich < 208 kB ⇒ T2 FX591 [M]: 25/25 sezeni „not enough memory“, az do restartu.
- * Invariant beze zmeny: pv_off != 0 ⇔ vsechny 4 platne (castecny uspech se uvolni a zkusi pri dalsim prehrani). */
+/* Frame index (PV_N x 13 B = 208 kB) and session summary (48 kB) are allocated at the first playback, not in .bss from
+ * camera start (only ~212 kB are free at boot), and then kept until power-off (rl_task reads them too - freeing would race).
+ * The index = 4 separate blocks (3 x 64 kB + 16 kB) instead of one 208 kB block: pl_mem_once runs at the start of pl_task
+ * still with RAW ON (mlv_lite holds shoot + SRM) => AllocateMemory only; in ~11 % of boots its largest block after module
+ * load is 334 128 B and after further allocations < 208 kB (measured) => every session failed with "not enough memory"
+ * until restart. Invariant: pv_off != 0 <=> all 4 valid (a partial success is freed and retried at the next playback). */
 static struct lvfix_client pl_client;
 static int pl_mem_once(void)
 {
@@ -2486,18 +2541,18 @@ static int pl_mem_once(void)
         if (o && z && f && i) { pv_sz = z; pv_fr = f; pv_fi = i; pv_off = o; }
         else { if (o) free(o); if (z) free(z); if (f) free(f); if (i) free(i); }
     }
-    if (!au_off) { uint8_t *b = malloc(AU_N * 5u); if (b) { au_off = (uint32_t *)b; au_fi = (uint8_t *)(au_off + AU_N); au_idx_reset(); } }   /* AU1: 20 kB */
-    if (!pl_log && lvplay_dl) { pl_log = lvplay_dl->alloc(PL_LOG_SZ, &ser_sn); pl_client.log = pl_log; }   /* UK6: souhrn jen s debug kitem (alokuje kit); bez nej SP (i lvfix SP pres client.log) nic nedela */
+    if (!au_off) { uint8_t *b = malloc(AU_N * 5u); if (b) { au_off = (uint32_t *)b; au_fi = (uint8_t *)(au_off + AU_N); au_idx_reset(); } }   /* audio index: 20 kB */
+    if (!pl_log && lvplay_dl) { pl_log = lvplay_dl->alloc(PL_LOG_SZ, &ser_sn); pl_client.log = pl_log; }   /* summary only with the debug kit (the kit allocates it); without it SP (and lvfix SP via client.log) does nothing */
     return pv_off != 0;
 }
 static void pl_task(void *unused)
 {
     pl_mem_once();
     pl_tq0 = (uint32_t)get_ms_clock(); pl_kl_n = 0; pl_nkeys = 0; pl_nrawk = 0; pl_keys_free = 0; gal_gen_n = gal_cache_n = gal_play_n = 0;
-    gal_ms = gal_t_clear = gal_t_load = gal_t_blit = gal_t_gen = 0; gal_dma_n = 0;   /* GL12: za sezeni (dřív z minuleho — P06 ukazal casy P05) */
+    gal_ms = gal_t_clear = gal_t_load = gal_t_blit = gal_t_gen = 0; gal_dma_n = 0;   /* per session (otherwise the previous session's times would be reported) */
     ser_sn = 0;
-    if (lvplay_dl) ser_idx = lvplay_dl->next_idx();   /* UK6: cislo souhrnu PnnSUM jen pro log kitu */
-    lf->session(1); pl_msg[0] = 0; pl_msg_t = 0;   /* lvfix: HW cesta pro sezeni, logy HW cesty do tohoto souhrnu */
+    if (lvplay_dl) ser_idx = lvplay_dl->next_idx();   /* PnnSUM summary number only for the kit log */
+    lf->session(1); pl_msg[0] = 0; pl_msg_t = 0;   /* lvfix: HW path for the session, HW path logs go into this summary */
     SP(107, LVPLAY_BUILD,
        lf->ver, ser_idx, pl_menu_sel + 1, ser_nmlv, pl_menu_sel < ser_nmlv ? ser_mlv[pl_menu_sel].path : "-", lg->kind == LVM_X5 ? "1x1 a1 (PLAY1)" : pl_nat ? "NATIV 1080p (PL87)" : "1x3 FIRE", pl_slow_on() ? "slow motion 23,976 (HFR2)" : pl_rt ? "realny cas" : "vsechny snimky", menu_get_value_from_script("Movie", "SD Overclock") ? "96" : "Canon", pl_loop, pl_osd, pl_warm,
        (int)fire_on(), PV_N, PR_NB, (int)pr_xoff, (int)gal_full, 0, menu_get_value_from_script("Movie", "SD Overclock"),
@@ -2505,117 +2560,118 @@ static void pl_task(void *unused)
        pl_w169s, &lvfix_c169h ? (int)lvfix_c169h : -1, pl_hd169(), gal_cols(), gal_per() / gal_cols(), (int)pl_end_n);
     SP(108);
     ser_flush();
-    const int r_carry = pl_raw_carry, r_menu = menu_get_value_from_script("Movie", "RAW video");   /* FX291 bod 3 */
-    const int r_off = r_carry && r_menu == 0, r_ns = r_off ? 10 : 20;   /* RAW uz VYP (predane z minuleho sezeni) ⇒ kratsi sonda */
+    const int r_carry = pl_raw_carry, r_menu = menu_get_value_from_script("Movie", "RAW video");
+    const int r_off = r_carry && r_menu == 0, r_ns = r_off ? 10 : 20;   /* RAW already OFF (carried over from the previous session) => shorter probe */
     uint32_t c4 = 0; for (int k = 0; k < r_ns; k++) { if (MEM(0xC0F04400u) & 1u) c4++; msleep(10); }
-    int was_raw = c4 > 0 || pl_raw_carry; pl_raw_carry = 0;   /* PX1: RAW vypnulo predchozi sezeni (restart v jinem rezimu) */
-    const int r_skip = r_off && !c4;   /* FX291: menu 0 a ch4 stoji ⇒ pl_raw(0) by jen cekal ≥ 350 ms */
+    int was_raw = c4 > 0 || pl_raw_carry; pl_raw_carry = 0;   /* RAW was switched off by the previous session (restart in another mode) */
+    const int r_skip = r_off && !c4;   /* menu 0 and ch4 idle => pl_raw(0) would only wait >= 350 ms */
     SP(109, r_carry, r_menu, (int)c4, r_ns, r_skip ? "uz VYP, pl_raw(0) vynechano" : was_raw ? "vypnout" : "nebylo");
-    if (lg->kind == LVM_X5) SP(110, (int)c4, r_ns);   /* PLAY1 */
+    if (lg->kind == LVM_X5) SP(110, (int)c4, r_ns);
     SP(111, lg->kind == LVM_X5 ? "1x1 (a1)" : pl_nat ? "nativ 1080p" : "1x3", pl_xm_active ? " (PREPNUTO prehravacem, po konci zpet)" : "", pl_menu_sel,
-       pl_geo_now(), pl_g13_req);   /* PLAY54: klic crop_rec bezici LV a klic posledniho prepnuti (-1 = bez prepnuti) */
-    if ((pl_g13_req == 1 || pl_g13_req == 2) && pl_geo_now() != pl_g13_req) pl_g13_miss("start sezeni", pl_g13_req, pl_geo_now());   /* PLAY54: crop_rec klic nepotvrdil */
+       pl_geo_now(), pl_g13_req);   /* crop_rec key of the running LV and key of the last switch (-1 = no switch) */
+    if ((pl_g13_req == 1 || pl_g13_req == 2) && pl_geo_now() != pl_g13_req) pl_g13_miss("start sezeni", pl_g13_req, pl_geo_now());   /* crop_rec key did not confirm */
     pl_g13_req = -1;
     if (pl_p5_ok()) { const int i = crop_mood_p11_now(); SP(112, i, i >= 0 ? crop_mood_p11_name(i) : "-", (int)pl_p5_sw, (int)pl_p5_rel, (int)pl_p5_ret, (int)pl_p5_skip3, (int)pl_p5_loop, (int)pl_p5, 0, (int)pl_p5_rawfix, (int)pl_p5_roff, (int)pl_p5_ron, (int)pl_p5rw); }
-    SP(113, (int)pl_og_take, &crop_mood_og ? crop_mood_og(0) : -1);   /* FX652 */
-    pl_rest_write(was_raw, lens_info.wb_mode, lens_info.kelvin);   /* PL24 */
+    SP(113, (int)pl_og_take, &crop_mood_og ? crop_mood_og(0) : -1);
+    pl_rest_write(was_raw, lens_info.wb_mode, lens_info.kelvin);   /* restore data in case of a power-off during playback */
     if (was_raw && !r_skip) { snprintf(pl_ph, sizeof(pl_ph), "RAW video off..."); pl_raw(0); } else if (r_skip) pl_raw_ok = 1; PL_TW("raw vyp");
-    if (was_raw && !pl_raw_ok) { pl_raw(0); }   /* PL9: 2. pokus */
+    if (was_raw && !pl_raw_ok) { pl_raw(0); }   /* 2nd attempt */
     if (was_raw && !pl_raw_ok) PL_MSG("cannot stop RAW video - try again");
     else if (!pl_quit) pl_session();
-    if (pl_shut) { pl_on = 0; pl_set_lg(&lg_13); return; }   /* PL24: vypinani — nic dalsiho (zadne FIO/GUI/prop) */
-    pl_gui(0);   /* PL22: pojistka */
-    if (pl_ap_moved) { msleep(200); lens_set_rawaperture(pl_ap_orig); SP(114, (int)pl_ap_orig); pl_ap_moved = 0; }   /* PL21 */
+    if (pl_shut) { pl_on = 0; pl_set_lg(&lg_13); return; }   /* power-off: nothing more (no FIO / GUI / prop) */
+    pl_gui(0);   /* safety net */
+    if (pl_ap_moved) { msleep(200); lens_set_rawaperture(pl_ap_orig); SP(114, (int)pl_ap_orig); pl_ap_moved = 0; }
     int relaunch = pl_relaunch; pl_relaunch = -1;
-    if (relaunch >= 0 && relaunch < ser_nmlv) { pl_raw_carry = was_raw; if (was_raw && (pl_rl_tgt & 0xFF) == 4) SP(115, (unsigned)pl_rl_tgt); }   /* PX1: hned dalsi sezeni ⇒ RAW nechat vypnute; FX279: i pro cil 1x1 (FX278 RAW ON PRED prepnutim ❌ — PX6 bod 4 „RAW az v cilovem rezimu“) */
+    if (relaunch >= 0 && relaunch < ser_nmlv) { pl_raw_carry = was_raw; if (was_raw && (pl_rl_tgt & 0xFF) == 4) SP(115, (unsigned)pl_rl_tgt); }   /* next session follows right away => keep RAW off; also for a 1x1 target (RAW ON before the switch failed - RAW only in the target mode) */
     else { relaunch = -1;
-        pl_end_n++; SP(116, (int)pl_end_n, lg->kind == LVM_X5 ? "1x1 a1 bezi dal" : "stream_end s bounce");   /* FX580 */
-        PL_TA("konec");   /* FX291 znacka */
-        if (pl_shut || pl_pwr_ev) { pl_on = 0; pl_set_lg(&lg_13); return; }   /* FX292: vypinac na konci sezeni ⇒ NIC (zadne RAW ON, uklid FIO_RemoveFile, PLREST) */
-        if (was_raw && pl_xm_active && !pl_shut && crop_mood_play(0x800) > 0) pl_raw_after = 1;   /* PX6: RAW az po navratu rezimu */
+        pl_end_n++; SP(116, (int)pl_end_n, lg->kind == LVM_X5 ? "1x1 a1 bezi dal" : "stream_end s bounce");
+        PL_TA("konec");   /* timing mark */
+        if (pl_shut || pl_pwr_ev) { pl_on = 0; pl_set_lg(&lg_13); return; }   /* power switch at session end => NOTHING (no RAW ON, no FIO_RemoveFile cleanup, no PLREST) */
+        if (was_raw && pl_xm_active && !pl_shut && crop_mood_play(0x800) > 0) pl_raw_after = 1;   /* RAW only after the mode is back */
         else if (was_raw) { snprintf(pl_ph, sizeof(pl_ph), "RAW video on..."); pl_raw(1); } }
-    pl_rl_tgt = 0;   /* FX278 */
-    if (pl_shut || pl_pwr_ev) { pl_on = 0; pl_set_lg(&lg_13); return; }   /* FX292: po vypinaci zadny uklid / FIO */
-    {   static int cl_done = 0;   /* FX292 bod 9: 1× po startu (klipy smazane mimo prehravac); mazani v prehravaci uklidi samo (pl_delete_clip) */
+    pl_rl_tgt = 0;
+    if (pl_shut || pl_pwr_ev) { pl_on = 0; pl_set_lg(&lg_13); return; }   /* after the power switch: no cleanup / FIO */
+    {   static int cl_done = 0;   /* once after boot (clips deleted outside the player); deleting in the player cleans up itself (pl_delete_clip) */
         if (!cl_done) { int rm = pl_cleanup_data(); cl_done = 1; SP(117, rm); }
         else SP(118); }
-    PL_TA("uklid");   /* FX291 znacka */
+    PL_TA("uklid");   /* timing mark */
     SP(119, (int)get_ms_clock()); ser_flush();
-    if (relaunch < 0 && !pl_raw_after) FIO_RemoveFile("ML/DATA/PLREST.TXT");   /* PL24: normalni konec ⇒ neni co obnovovat; PX1: pri restartu plati dal */
+    if (relaunch < 0 && !pl_raw_after) FIO_RemoveFile("ML/DATA/PLREST.TXT");   /* normal end => nothing to restore; on a restart the file stays valid */
     pl_mode = 0; pl_gal_start = 0;
     snprintf(pl_stat, sizeof(pl_stat), "P%02d: %d frames, %d errors", ser_idx, (int)pr_ok, (int)pr_bad);
     lf->session(0); pl_ph[0] = 0;
     pl_xs_style = 0;
-    if (relaunch < 0 && pl_xm_active && !pl_shut && crop_mood_play(0x800) <= 0) { crop_mood_play(0); pl_xm_active = 0; pl_xm_dark = 0; }   /* PX5: puvodni rezim = ten, co bezi (3x3 ⇒ 3x3) ⇒ nic; PC1: kryt odkryje pojistka PX2 (xs_stop(1)) */
-    else if (relaunch < 0 && pl_xm_active && !pl_shut && !pl_xm_dark) { xs_start("Loading live view"); pl_xm_dark = 1; }   /* PC1: navrat pod krytem (driv zhasnuty displej) */
-    if (relaunch >= 0) { pl_menu_sel = relaunch; pl_gal_start = pl_relaunch_gal; pl_req_key = 0; pl_xm_checked = 0; pl_req = 1; }   /* PX8: i do galerie */
-    pl_relaunch_gal = 0;   /* PX1: pl_step prepne rezim a spusti (pl_req PRED pl_on = 0 ⇒ zadny navrat mezi tim) */
-    if (lg->kind == LVM_X5) lf->x5_attach(0);   /* PLAY1: konec rezervace a1 (i po neuspesnem startu) */
-    xs_unpatch();   /* GL86: pojistka (pl_gui(1) nevzal GUI) — po vypinaci sem nedojde (navrat vyse) */
-    if (!pl_gui_grab) gl86e_release();   /* GL86E: pojistka */
+    if (relaunch < 0 && pl_xm_active && !pl_shut && crop_mood_play(0x800) <= 0) { crop_mood_play(0); pl_xm_active = 0; pl_xm_dark = 0; }   /* original mode = the running one (3x3 => 3x3) => nothing; the cover is removed by the xs_stop(1) safety net */
+    else if (relaunch < 0 && pl_xm_active && !pl_shut && !pl_xm_dark) { xs_start("Loading live view"); pl_xm_dark = 1; }   /* return under the cover (not a blanked display) */
+    if (relaunch >= 0) { pl_menu_sel = relaunch; pl_gal_start = pl_relaunch_gal; pl_req_key = 0; pl_xm_checked = 0; pl_req = 1; }   /* also into the gallery */
+    pl_relaunch_gal = 0;   /* pl_step switches the mode and starts (pl_req BEFORE pl_on = 0 => no return in between) */
+    if (lg->kind == LVM_X5) lf->x5_attach(0);   /* end of the a1 reservation (also after a failed start) */
+    xs_unpatch();   /* safety net (pl_gui(1) did not take the GUI) - not reached after the power switch (returned above) */
+    if (!pl_gui_grab) gl86e_release();   /* safety net */
     pl_on = 0; pl_set_lg(&lg_13); pl_quit = 0; pl_clear = 1; pl_keys_free = 0; pl_hd_ses = -1;
-    lf->bars_burst((uint32_t)get_ms_clock());   /* PL40: po prehravaci hned mazat pruhy */
+    lf->bars_burst((uint32_t)get_ms_clock());   /* after the player clear the bars right away */
 }
-/* PX6 (04.10.) — JEDEN UNIVERZALNI PRECHOD pro vsechny zmeny rezimu prehravacem (vstup, klip jineho typu, NAVRAT):
- *   1) vybrat cil (crop_mood_play | 0x200: jen cm_sync, bez restartu) — cil 1x3 ⇒ lvfix se pripravi >= 1,2 s (PL82/PX3)
- *   2) restart LV = zoom bounce bez prekryvu crop_rec (crop_mood_play | 0x100; CM33 cesta)
- *   3) pockat na cil: 1x3 ⇒ zdravy FIRE (kriterium boot screen/PL80, jinak 1x lv_bounce), jiny ⇒ 6804 ustaleny
- *   4) teprve pak RAW video (pri navratu) a odkryt (Loading pri vstupu / zhasnuty displej pri odchodu).
- * PX5 navrat pres Pause/Resume (CM40) + RAW zapnute PRED restartem ⇒ 3x3 rozbite (user); tataz zmena 1x3 ⇒ 3x3 zoom bouncem
- * pri restartu sezeni (RAW vypnute) byla ve stejnem behu cista (PLWAIT klipy 1, 7) ⇒ navrat jde ted presne tou cestou.
- * Novy rezim = jen radek v pl_kind_of (typ klipu) a crop_mood_play (cm_sync); prechod se nemeni. */
-static int pl_fw_nw = 0;   /* FX298 B: 0 puvodni, 1 nove kriterium splneno, 2 nove nesplneno (rozhodl zdravy) */
-static int pl_fire_wait(void)   /* PX6 krok 3: zdravy FIRE po restartu LV; 1 = zdravy, 2 = zdravy po bounce, 0 = nezdravy */
+/* ONE universal transition for all mode changes by the player (entry, clip of another type, RETURN):
+ *   1) select the target (crop_mood_play | 0x200: cm_sync only, no restart) - target 1x3 => lvfix prepares >= 1.2 s
+ *   2) restart LV = zoom bounce without the crop_rec overlay (crop_mood_play | 0x100)
+ *   3) wait for the target: 1x3 => healthy FIRE (boot screen criterion, otherwise 1x lv_bounce), other => 6804 stable
+ *   4) only then RAW video (on return) and uncover (Loading on entry / blanked display on exit).
+ * Returning via Pause/Resume + RAW enabled BEFORE the restart broke 3x3, while the same 1x3 => 3x3 change by zoom bounce
+ * at session restart (RAW off) was clean in the same run => the return now takes exactly that path.
+ * A new mode = only a line in pl_kind_of (clip type) and crop_mood_play (cm_sync); the transition does not change. */
+static int pl_fw_nw = 0;   /* 0 = old criterion, 1 = new criterion met, 2 = new not met (healthy decided) */
+static int pl_fire_wait(void)   /* step 3: healthy FIRE after LV restart; 1 = healthy, 2 = healthy after bounce, 0 = unhealthy */
 {
     int bounced = 0; uint32_t tb = (uint32_t)get_ms_clock();
-    pl_fw_h1 = 0; pl_fw_nw = 0;   /* FX291 znacka: 1. zdravy (kolik z min. 1200 ms je navic); FX298 B znacka */
-    const int nw = &lvfix_fire_run_ok != 0;   /* RC4: vzdy nove kriterium (FX298 B ABAB [M]: 12 v rade rozhodlo 4/4, zdravy 0); 0 jen bez lvfix_fire_run_ok */
+    pl_fw_h1 = 0; pl_fw_nw = 0;   /* timing mark: 1st healthy (how much of the 1200 ms minimum is extra) */
+    const int nw = &lvfix_fire_run_ok != 0;   /* always the new criterion (12 full frames in a row decided 4/4 in an ABAB test, "healthy" 0); 0 only without lvfix_fire_run_ok */
     for (;;) {
-        if (pl_shut || pl_pwr_ev) return 0;   /* FX292: po vypinaci NIC (zadny lv_bounce) */
+        if (pl_shut || pl_pwr_ev) return 0;   /* after the power switch NOTHING (no lv_bounce) */
         uint32_t el = (uint32_t)get_ms_clock() - tb;
         int healthy = fire_on() && lf->healthy();
         if (healthy && !pl_fw_h1) pl_fw_h1 = el | 1u;
-        if (nw && el >= 300u && fire_on() && lvfix_fire_run_ok(12)) { pl_fw_nw = 1; return 1 + bounced; }   /* FX298 B: 12 plnych v rade */
-        if (el >= 1200u && healthy) { pl_fw_nw = nw ? 2 : 0; return 1 + bounced; }   /* dv_s_* 1×/s ⇒ aspon 1 cela sekunda po restartu */
+        if (nw && el >= 300u && fire_on() && lvfix_fire_run_ok(12)) { pl_fw_nw = 1; return 1 + bounced; }   /* 12 full frames in a row */
+        if (el >= 1200u && healthy) { pl_fw_nw = nw ? 2 : 0; return 1 + bounced; }   /* dv_s_* 1x/s => at least 1 full second after the restart */
         if (el >= 3500u) { if (bounced) return 0; if (lf->lv_bounce()) bounced = 1; tb = (uint32_t)get_ms_clock(); continue; }
         msleep(100);
     }
 }
-/* J2 (02.11., test FX473: po navratu z prehravace ve 3x3 16:9 Canon pruh zmizel, zustal odsazeny pruhledny bar, 2× kos ho vratil):
- * navrat na zive LV = smazat BMP prehravace a pozadat o plne prekresleni — redraw() posle MLEV_REDRAW ⇒ _redraw_do v GUI uloze (dialog LV Canonu
- * vc. pruhu 16:9 + crop_set_dirty ⇒ ML cropmarks a lvinfo), totez co zavreni ML menu. Spolecne pro vsechny vystupy: xs_stop (konec z nacitani),
- * navrat PX6, konec sezeni (driv BEZ prekresleni ⇒ J2) a PB8 (T2). Vola se jen z uloh lvplay / rl_task, nic neblokuje; po vypinaci nic
- * (pravidlo 1), pri otevrenem menu ne (prekresli ho menu samo). Navrat 1 = prekresleni vyzadano. */
+/* After returning from the player in 3x3 16:9 the Canon bar vanished and an offset transparent bar remained (the trash
+ * button brought it back): return to live LV = clear the player BMP and request a full redraw - redraw() sends MLEV_REDRAW
+ * => _redraw_do in the GUI task (Canon LV dialog incl. the 16:9 bar + crop_set_dirty => ML cropmarks and lvinfo), the same
+ * as closing the ML menu. Common for all exits: xs_stop (end of loading), mode return, session end and the T2 test path.
+ * Called only from lvplay tasks / rl_task, never blocks; nothing after the power switch, not with the menu open (the menu
+ * redraws itself). Returns 1 = redraw requested. */
 static int pl_lv_reveal(void)
 {
     if (pl_shut || pl_pwr_ev || gui_menu_shown()) return 0;
     bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); redraw();
     return 1;
 }
-static int pl_lv_goto(int w, uint32_t *tprep, int *health)   /* w: 1 = 1x3, 2 = 3x3, 0 = puvodni; navrat crop_mood_play (-2 = 1x3 nezdravy) */
+static int pl_lv_goto(int w, uint32_t *tprep, int *health)   /* w: 1 = 1x3, 2 = 3x3, 0 = original; returns crop_mood_play (-2 = 1x3 unhealthy) */
 {
     uint32_t tp = (uint32_t)get_ms_clock(); int hz = -1, r;
     int to13 = 0;
-    const int f169 = w & 0x2000; w &= ~0x2000;   /* C169: 3x3 s orezem 16:9 — crop_rec cm_play_169 */
-    if (crop_mood_play(w | 0x200 | f169) == 0) to13 = &crop_preset_index && crop_preset_index == 1;   /* 1) vyber */
-    pl_lg_hivt = 0;   /* FX291 znacka: 1. hivt_ready v priprave (podklad pro hradlo pripravenosti, SYNTEZA bod 5) */
+    const int f169 = w & 0x2000; w &= ~0x2000;   /* 3x3 with 16:9 crop - crop_rec cm_play_169 */
+    if (crop_mood_play(w | 0x200 | f169) == 0) to13 = &crop_preset_index && crop_preset_index == 1;   /* 1) select */
+    pl_lg_hivt = 0;   /* timing mark: 1st hivt_ready during preparation (input for a readiness gate) */
     if (to13) while (((uint32_t)get_ms_clock() - tp < 1200u || (!lf->hivt_ready() && (uint32_t)get_ms_clock() - tp < 3000u)) && !pl_shut && !pl_pwr_ev) { if (!pl_lg_hivt && lf->hivt_ready()) pl_lg_hivt = ((uint32_t)get_ms_clock() - tp) | 1u; msleep(50); }
     *tprep = (uint32_t)get_ms_clock() - tp;
-    if (pl_shut || pl_pwr_ev) { *health = -1; return -3; }   /* FX292: po vypinaci zadny restart LV */
-    const uint32_t trs = (uint32_t)get_ms_clock(), x5n0 = &crop_x5e_n ? crop_x5e_n : 0u;   /* FX298 A: vstupy do x5 PRED restartem */
+    if (pl_shut || pl_pwr_ev) { *health = -1; return -3; }   /* after the power switch: no LV restart */
+    const uint32_t trs = (uint32_t)get_ms_clock(), x5n0 = &crop_x5e_n ? crop_x5e_n : 0u;   /* x5 entries BEFORE the restart */
     r = crop_mood_play(w | 0x100 | f169);                                                            /* 2) restart */
-    pl_lg_trs = (uint32_t)get_ms_clock() - trs; const uint32_t tcil = (uint32_t)get_ms_clock();   /* FX291 znacka */
-    if (r >= 0 && to13) {                                                                            /* 3) cil */
+    pl_lg_trs = (uint32_t)get_ms_clock() - trs; const uint32_t tcil = (uint32_t)get_ms_clock();   /* timing mark */
+    if (r >= 0 && to13) {                                                                            /* 3) target */
         hz = pl_fire_wait();
         if (!hz) r = -2;
     } else if (r >= 0) {
-        const int x5 = (w & 0xFF) == 4 || (!w && &crop_mood_is11 && crop_mood_is11());   /* P5: 1x1 ⇒ po bounce polling crop_rec x1 → x5 (jako start LV v 1x1) */
+        const int x5 = (w & 0xFF) == 4 || (!w && &crop_mood_is11 && crop_mood_is11());   /* 1x1 => after the bounce poll crop_rec x1 -> x5 (like LV start in 1x1) */
         uint32_t tb = (uint32_t)get_ms_clock(), last = 0, tl = 0; int same = 0, ok2 = 0;
-        const int f3 = !x5 && (w & 0xFF) == 2, f1 = x5 && &crop_x5e_n;   /* FX298 C2 (cil 3x3) / A (cil 1x1) */
+        const int f3 = !x5 && (w & 0xFF) == 2, f1 = x5 && &crop_x5e_n;   /* fast criteria: target 3x3 / target 1x1 */
         pl_lg_fast = 0;
-        while ((uint32_t)get_ms_clock() - tb < (x5 ? 6000u : 2000u) && !pl_shut && !pl_pwr_ev) {   /* 6804 dvakrat po sobe stejny, LV bezi, x1 (P5: 1x1 cil x5); FX292: vypinac ⇒ konec */
+        while ((uint32_t)get_ms_clock() - tb < (x5 ? 6000u : 2000u) && !pl_shut && !pl_pwr_ev) {   /* 6804 stable, LV running, x1 (1x1 target: x5); power switch => end */
             const uint32_t tn = (uint32_t)get_ms_clock(), v = (uint32_t)shamem_read(0xC0F06804u);
-            if (f3 || f1) {   /* FX298: znamy cil (6804 nativu / dokonceny vstup crop_rec do x5) 2× po 20 ms; puvodni kriterium dal po 100 ms jako pojistka */
+            if (f3 || f1) {   /* known target (native 6804 / completed crop_rec entry into x5) 2x at 20 ms; the original criterion still runs every 100 ms as a fallback */
                 const int c = f3 ? (v == lg_nat.r6804 && lv && !LV_PAUSED && lv_dispsize == 1) : (crop_x5e_n != x5n0 && lv && !LV_PAUSED && lv_dispsize == 5);
                 ok2 = c ? ok2 + 1 : 0;
                 if (ok2 >= 2 && tn - tb >= 40u) { pl_lg_fast = f3 ? 2 : 1; break; }
@@ -2626,118 +2682,122 @@ static int pl_lv_goto(int w, uint32_t *tprep, int *health)   /* w: 1 = 1x3, 2 = 
             msleep((f3 || f1) ? 20 : 100);
         }
     }
-    pl_lg_tcil = (uint32_t)get_ms_clock() - tcil;   /* FX291 znacka */
+    pl_lg_tcil = (uint32_t)get_ms_clock() - tcil;   /* timing mark */
     *health = hz;
     return r;
 }
-static void pl_xm_task(void *unused)   /* PX1: prepnuti rezimu (blokuje ~1–4 s) mimo rl_task */
+static void pl_xm_task(void *unused)   /* mode switch (blocks ~1-4 s) outside rl_task */
 {
     int w = pl_xm_want, hz; uint32_t tp;
-    if (pl_shut || pl_pwr_ev) { pl_xm_state = 0; return; }   /* FX292: po vypinaci NIC */
-    if (!w) { xs_start("Loading live view"); pl_xm_dark = 1; }   /* navrat pod krytem PC1 (driv zhasnuty displej); kdyz uz kryt bezi (konec sezeni), jen podtitul */
-    const int to11 = (w & 0xFF) == 4 && pl_p5rw; int roff = 0;   /* FX279 */
+    if (pl_shut || pl_pwr_ev) { pl_xm_state = 0; return; }   /* after the power switch NOTHING */
+    if (!w) { xs_start("Loading live view"); pl_xm_dark = 1; }   /* return under the cover (not a blanked display); if the cover already runs (session end), only the subtitle */
+    const int to11 = (w & 0xFF) == 4 && pl_p5rw; int roff = 0;
     if (to11 && !pl_raw_carry) { uint32_t c = 0; for (int k = 0; k < 10; k++) { if (MEM(0xC0F04400u) & 1u) c++; msleep(10); }
         if (c) { pl_raw(0); roff = 1; pl_p5_roff++; pl_wlog("P5 RAW VYP pred prepnutim do 1x1"); } }
-    int r = pl_lv_goto(w | ((w == 2 && pl_xm_169) ? 0x2000 : 0), &tp, &hz);   /* C169 */
-    if (pl_shut || pl_pwr_ev) { pl_xm_state = 0; return; }   /* FX292: vypinac behem prepnuti ⇒ zadne RAW ZAP, display_on, FIO */
-    if (!w && pl_lg_fast == 1 && pl_raw_after) { pl_raw_after = 0; pl_raw(1); FIO_RemoveFile("ML/DATA/PLREST.TXT"); }   /* FX298 A: RAW hned v cilovem x5, ne az po logech */
-    if (to11 && (roff || pl_raw_carry)) { pl_raw(1); pl_raw_carry = 0; pl_p5_ron++; pl_wlog(r >= 0 ? "P5 RAW ZAP v cilovem 1x1" : "P5 RAW ZAP (prepnuti selhalo)"); }   /* FX279: a1 potrebuje zivy RAW */
+    int r = pl_lv_goto(w | ((w == 2 && pl_xm_169) ? 0x2000 : 0), &tp, &hz);
+    if (pl_shut || pl_pwr_ev) { pl_xm_state = 0; return; }   /* power switch during the switch => no RAW ON, display_on, FIO */
+    if (!w && pl_lg_fast == 1 && pl_raw_after) { pl_raw_after = 0; pl_raw(1); FIO_RemoveFile("ML/DATA/PLREST.TXT"); }   /* RAW right away in the target x5, not after the logs */
+    if (to11 && (roff || pl_raw_carry)) { pl_raw(1); pl_raw_carry = 0; pl_p5_ron++; pl_wlog(r >= 0 ? "P5 RAW ZAP v cilovem 1x1" : "P5 RAW ZAP (prepnuti selhalo)"); }   /* a1 needs live RAW */
     uint32_t full, rows, armed; lf->fire_stats(&full, &rows, &armed);
-    if ((w & 0xFF) == 4 && r >= 0) pl_p5_sw++; else if (!w && r > 0 && &crop_mood_is11 && crop_mood_is11()) pl_p5_ret++;   /* P5 */
-    if (w && r >= 0) { pl_p5_lt = w; pl_p5_lt_t = (uint32_t)get_ms_clock(); } else if (!w) pl_p5_lt = 0;   /* P5: pojistka smycky */
+    if ((w & 0xFF) == 4 && r >= 0) pl_p5_sw++; else if (!w && r > 0 && &crop_mood_is11 && crop_mood_is11()) pl_p5_ret++;
+    if (w && r >= 0) { pl_p5_lt = w; pl_p5_lt_t = (uint32_t)get_ms_clock(); } else if (!w) pl_p5_lt = 0;   /* loop guard */
     { PW(1, (unsigned)w, (int)tp, r, hz < 0 ? "-" : hz == 1 ? "zdravy" : hz == 2 ? "zdravy po bounce" : "NEZDRAVY",
                            (int)full, (int)rows, (int)armed, (unsigned)shamem_read(0xC0F06804u)); }
     { PW(2, (int)pl_lg_trs, (int)pl_lg_tcil,
                            hz < 0 ? (pl_lg_fast == 1 ? "FX298 A x5" : pl_lg_fast == 2 ? "FX298 C2 6804" : "puvodni") : pl_fw_nw == 1 ? "FX298 B 12 v rade" : pl_fw_nw == 2 ? "B: rozhodl zdravy" : "zdravy (B sudy)",
                            hz < 0 ? 0 : (int)pl_fw_h1, (int)pl_lg_hivt); }
-    pl_xm_r = r;   /* FX291 bod 7 */
+    pl_xm_r = r;
     if (!w) { PW(3, (int)pl_xr_ms); }
     if (!w) {
         pl_xm_active = 0;
-        if (pl_raw_after) { pl_raw_after = 0; pl_raw(1); FIO_RemoveFile("ML/DATA/PLREST.TXT"); }   /* 4) RAW az v cilovem rezimu */
-        pl_xm_dark = 0; if (!lf->fb_bounce()) pl_fb_enable(2);   /* quiet restart crop_rec Canon kresleni vypnul */
-        if (!display_is_on()) display_on();   /* pojistka: Canon displej sam zhasl */
-        if (!xs_on && !A1COVER()) pl_lv_reveal();   /* FX296: navrat do 1x1 ⇒ cerny kryt lvfix az do zivych snimku a1; PC1: s krytem odkryje xs_stop(1) (pojistka PX2) */
+        if (pl_raw_after) { pl_raw_after = 0; pl_raw(1); FIO_RemoveFile("ML/DATA/PLREST.TXT"); }   /* 4) RAW only in the target mode */
+        pl_xm_dark = 0; if (!lf->fb_bounce()) pl_fb_enable(2);   /* the crop_rec quiet restart turned Canon drawing off */
+        if (!display_is_on()) display_on();   /* safety net: Canon turned the display off itself */
+        if (!xs_on && !A1COVER()) pl_lv_reveal();   /* return to 1x1 => lvfix black cover until live a1 frames; with a cover xs_stop(1) uncovers (safety net) */
         pl_xm_t = (uint32_t)get_ms_clock() | 1u; pl_xm_state = 0; return;
     }
     if (r == -2) { pl_req = 0; pl_xm_active = 1; snprintf(pl_stat, sizeof(pl_stat), "cancelled: 1x3 preview not ready"); pl_xm_restore = (uint32_t)get_ms_clock() | 1u; pl_xm_state = 0; return; }
     if (r >= 0) pl_xm_active = 1; else xs_stop(1);
     pl_xm_t = (uint32_t)get_ms_clock() | 1u; pl_xm_state = 2;
 }
-/* ── rl_task: seznam klipu pri otevreni menu + spoustec ── */
+/* -- rl_task: clip list when the menu opens + launcher -- */
 static void pl_rescan(void)
 {
-    ser_nmlv = 0; ser_mlv_scan(); pl_mk_clear();   /* PL73: indexy se preradi ⇒ oznaceni neplati */
-    for (int i = 0; i < ser_nmlv; i++) { int b = i; for (int j = i + 1; j < ser_nmlv; j++) if (ser_mlv[j].ts > ser_mlv[b].ts) b = j; if (b != i) { ser_mlv_t t = ser_mlv[i]; ser_mlv[i] = ser_mlv[b]; ser_mlv[b] = t; } }   /* nejnovejsi prvni; PL74: max n kopii (stovky klipu) */
-    /* PB10 (10.10.): ZADNY pristup na SD (B:) mimo sezeni — stat .M00 tady bezel pri 160 MHz OC a po 1 chybe prenosu zamkl ovladac SD
-     * (dev+0x50 ⇒ „File create error“ spanningu pri dalsim REC, visici zapisovac, dioda; T1/T2 to delaly pred kazdym REC). span se zjisti
-     * az v sezeni (pl_load) po prepnuti na 96 MHz; do te doby 0 = neznamo (menu bez „+SD“). */
+    ser_nmlv = 0; ser_mlv_scan(); pl_mk_clear();   /* indices get reordered => marks are no longer valid */
+    for (int i = 0; i < ser_nmlv; i++) { int b = i; for (int j = i + 1; j < ser_nmlv; j++) if (ser_mlv[j].ts > ser_mlv[b].ts) b = j; if (b != i) { ser_mlv_t t = ser_mlv[i]; ser_mlv[i] = ser_mlv[b]; ser_mlv[b] = t; } }   /* newest first; at most n swaps (hundreds of clips) */
+    /* NO access to the SD card (B:) outside a session: a stat of .M00 here ran at the 160 MHz overclock and after 1 transfer
+     * error locked the SD driver (dev+0x50 => "File create error" of spanning at the next REC, hung writer, card LED on).
+     * span is determined only in the session (pl_load) after switching to 96 MHz; until then 0 = unknown (menu without "+SD"). */
     for (int i = 0; i < ser_nmlv; i++) ser_mlv[i].span = 0;
     if (pl_menu_sel >= ser_nmlv) pl_menu_sel = 0;
 }
 static char pl_why[64] = "";
-static volatile uint32_t pl_c2_take = 0;   /* PL-C2 (kit cte pres tapi .c2_take): kolikrat jsme vzali PLAY v 1x1 bez beziciho nasleho nahledu (Centre / Half na HDMI) */
-static int pl_ready(void)   /* PL1b: jako ser_ok_lv + pset_armed + init_gate, ale s DUVODEM (PL1: jen „neni 1x3 LV s FIRE“) */
+static volatile uint32_t pl_c2_take = 0;   /* read by the kit via tapi .c2_take: how many times PLAY was taken in 1x1 without our preview running (Centre / Half on HDMI) */
+static int pl_ready(void)   /* like ser_ok_lv + pset_armed + init_gate, but with a REASON (pl_why) */
 {
-    if (pl_ext() && !pl_hd_ok()) { snprintf(pl_why, sizeof(pl_why), "%s", !pl_hdmi ? "HDMI: player is LCD only" : "AV / HDMI 480p: player is LCD only"); return 0; }   /* HDMI H1: PLAY v LV ⇒ Canon prehravani; PH1: HDMI 1080 s pakou ano */
+    if (pl_ext() && !pl_hd_ok()) { snprintf(pl_why, sizeof(pl_why), "%s", !pl_hdmi ? "HDMI: player is LCD only" : "AV / HDMI 480p: player is LCD only"); return 0; }   /* HDMI: PLAY in LV => Canon playback; HDMI 1080 allowed with the pl_hdmi switch */
     uint32_t r6804 = (uint32_t)shamem_read(0xC0F06804u);
-    if (pl_x5_live() && !gui_menu_shown()) { pl_why[0] = 0; return 1; }   /* PLAY1: 1x1 nahled Full bezi */
-    /* PL-C (user 08.11. pri brane: „kdyz nekdo nahrava v Centre a pak da PLAY, at se to prepne na Full a hraje — at to je vsude stejne“):
-     * v 1x1 s nahledem Centre nas develop nebezi (x5_geo 0) ⇒ pl_ready vracelo 0 („1x1: waiting for preview (Full)“) a klavesa PLAY propadla
-     * Canonu ⇒ otevrel se Canon prohlizec. Prepnuti uz umime: sezeni si rezim klipu nastavuje samo (P5 = cm_play_ovr 4: 1x1 preset klipu
-     * s Preview Full, jen RAM ⇒ vypnuti behem prehravani vraci puvodni rezim) a vetev `pl_p5_ok()` v pl_xm rozhoduje „cil != bezici“ i z 1x1.
-     * Staci tedy klavesu vzit. Jen pro Preview Centre (cm_fr 4 / 0) — „ceka na Full“ pri rozjezdu nahledu se chova jako dosud. */
-    /* PL-C2 (08.11. po testu FX552 [M]): rozhoduje SKUTECNY stav, ne nastaveni. Puvodni test na „Preview = Centre“ selhal, protoze user mel
-     * nastaveno Preview = Half (KONFIG „Preview 3.3K 2“) a na HDMI se Half jen CHOVA jako Centre (znama mez „HDMI za behu v 1x1 ⇒ Centre“).
-     * Podminka: jsme v 1x1 (ds 5), nas develop nebezi (pl_x5_live vyse uz nesedi) a nic nebrani ⇒ klavesu vzit; sezeni si Full nastavi samo (P5). */
-    /* PL-C3 (FX554 [M] + FX553 P00SUM bitove totez): PL-C2 platilo i PO nasem prepnuti na Full (pl_xm_state 2, pl_xm_active), nez a1 nabehl ⇒ pl_x5_live 0 ⇒
-     * deskriptor lg_nat v x5 ⇒ „START nativ 1080p“ ⇒ RAW nejde vypnout (ch4 BEZI DAL 2×) ⇒ „cannot stop RAW video“. Uspesny tok 07.11. [M] tu cekal
-     * „1x1: waiting for preview (Full)“ ~1 s do „START 1x1 (a1)“. PL-C2 tedy jen pro PREVZETI klavesy (zadny pozadavek, zadne prepnuti). */
+    if (pl_x5_live() && !gui_menu_shown()) { pl_why[0] = 0; return 1; }   /* 1x1 Full preview running */
+    /* By design PLAY behaves the same everywhere: after recording in Centre, PLAY switches to Full and plays.
+     * In 1x1 with the Centre preview our develop does not run (x5_geo 0) => pl_ready returned 0 ("1x1: waiting for preview
+     * (Full)") and the PLAY key fell through to Canon => the Canon viewer opened. The switch is already available: the
+     * session sets the clip's mode itself (cm_play_ovr 4: 1x1 preset of the clip with Preview Full, RAM only => a power-off
+     * during playback restores the original mode) and the pl_p5_ok() branch in pl_xm decides "target != running" also from
+     * 1x1. So it is enough to take the key. Only for Preview Centre (cm_fr 4 / 0) - "waiting for Full" during preview
+     * start-up behaves as before. */
+    /* The ACTUAL state decides, not the setting: a test of "Preview = Centre" failed with Preview = Half, because on HDMI
+     * Half only BEHAVES like Centre (known limit: HDMI while running in 1x1 => Centre). Condition: we are in 1x1 (ds 5),
+     * our develop does not run (pl_x5_live above did not match) and nothing prevents it => take the key; the session sets
+     * Full itself. */
+    /* The take-over also applied AFTER our own switch to Full (pl_xm_state 2, pl_xm_active) before a1 came up => pl_x5_live 0
+     * => descriptor lg_nat in x5 => "START native 1080p" => RAW could not be switched off (ch4 kept running) => "cannot stop
+     * RAW video". The working flow waits here with "1x1: waiting for preview (Full)" ~1 s until "START 1x1 (a1)". So the
+     * take-over is limited to the idle state (no request, no switch in progress). */
     if (!pl_req && pl_xm_state == 0 && !pl_xm_active && lv && !LV_PAUSED && !RECORDING && !gui_menu_shown() && lv_dispsize == 5) { pl_why[0] = 0; pl_c2_take++; return 1; }
-    /* PL-OG (user 17.11. po FX651: „u 5.8K pri PLAY znovu nativni Canon — ve vsech modech to musi hodit na nas prehravac“): v LV Crop mood 5.8K / 5.7K 1.53
-     * (crop_mood_og(0) != 0) nebezi FIRE ani nas develop ⇒ nize „needs 1x3 or 1080p LiveView“ a klavesa propadla Canonu (TEST_V10 C 04.11. [M]). Prepnuti z OG
-     * uz umime: sezeni (rl_task, PX1 / P5) vezme cil klipu (1x3 / 3x3 / 1x1 preset; klip 5.8K / 5.7K 1.53 ⇒ 3x3 + hlaska) a po konci crop_mood_play dotaz
-     * vrati cm_ogc (navrat do 5.8K). Jako PL-C2 tedy jen prevzit klavesu — zadny pozadavek ani prepnuti tady (GUI hak, pravidlo 4). */
+    /* By design PLAY opens our player in all modes, also in Crop mood 5.8K / 5.7K 1.53 LV (crop_mood_og(0) != 0), where
+     * neither FIRE nor our develop runs => below it would say "needs 1x3 or 1080p LiveView" and the key fell through to Canon.
+     * Switching away from OG is already available: the session (rl_task, pl_xm) takes the clip's target (1x3 / 3x3 / 1x1
+     * preset; a 5.8K / 5.7K 1.53 clip => 3x3 + message) and at the end the crop_mood_play query returns cm_ogc (back to
+     * 5.8K). So, as above, only take the key - no request or switch here (GUI hook, must not block). */
     if (!pl_req && pl_xm_state == 0 && !pl_xm_active && lv && !LV_PAUSED && !RECORDING && !gui_menu_shown() && lv_dispsize == 1 && &crop_mood_og && crop_mood_og(0) && is_movie_mode()) { pl_why[0] = 0; pl_og_take++; return 1; }
     const char *w = !lv ? "no LiveView" : LV_PAUSED ? "LiveView paused" : RECORDING ? "recording" : (lv_dispsize == 5 && !gui_menu_shown()) ? "1x1: waiting for preview (Full)" : lv_dispsize != 1 ? "zoom x5/x10 - back to x1" :
                     gui_menu_shown() ? "menu open" :
-                    !fire_on() ? (r6804 == lg_nat.r6804 ? 0 : lf->fire_mode(r6804) ? (pl_ext() && !(&lvfix_h2 && lvfix_h2) ? "HDMI preview Native: use Same as LCD / Fill width" : "1x3 LV fix is OFF") : "needs 1x3 or 1080p LiveView (crop OFF)") :   /* PL87: nativ 1080p; PH1: 1x3 na HDMI jen s plátnem H2 */
+                    !fire_on() ? (r6804 == lg_nat.r6804 ? 0 : lf->fire_mode(r6804) ? (pl_ext() && !(&lvfix_h2 && lvfix_h2) ? "HDMI preview Native: use Same as LCD / Fill width" : "1x3 LV fix is OFF") : "needs 1x3 or 1080p LiveView (crop OFF)") :   /* native 1080p; 1x3 on HDMI only with the H2 canvas */
                     !lf->fire_mode(r6804) ? "1x3 preset not active" : !fire_armed() ? "LV fix not ready - toggle LiveView" : 0;
     if (w) snprintf(pl_why, sizeof(pl_why), "%s [6804 %x a%d f%d d%d]", w, (unsigned)r6804, (int)fire_armed(), (int)fire_on(), (int)lv_dispsize);
     else pl_why[0] = 0;
     return w == 0;
 }
-static void pl_wlog(const char *t)   /* PL1d: kratky denik cekani (ML/LOGS/PLWAIT.TXT, append — pise kit) */
+static void pl_wlog(const char *t)   /* short wait log (ML/LOGS/PLWAIT.TXT, append - written by the kit) */
 {
     const struct lvplay_dlog *d = lvplay_dl;
-    if (!d || !lf || pl_shut || pl_pwr_ev || !d->wready()) return;   /* OV1: pravidlo 2 — zapis jen pres fio_ok, po vypinaci nic */
+    if (!d || !lf || pl_shut || pl_pwr_ev || !d->wready()) return;   /* card writes only through fio_ok, nothing after the power switch */
     d->wlog(t);
 }
-static void pl_ctl_tick(uint32_t now)   /* PL8: z rl_task (10×/s) behem proudu */
+static void pl_ctl_tick(uint32_t now)   /* from rl_task (10x/s) during the stream */
 {
     static uint32_t last_rep = 0, cool = 0; static int dial_init = 0; static uint8_t s0 = 0, a0 = 0;
     if (!pl_streaming || pl_quit) { dial_init = 0; pl_hold_dir = 0; return; }
-    /* drzeni ◀▶: po 0,4 s opakovat, krok roste 1 → 3 → 8 → 24 snimku (kazdy dalsi az po zobrazeni predchoziho) */
-    (void)last_rep;   /* PL11: drzeni ◀▶ presunuto do dekoderu (rl_task tika jen po 100 ms) */
-    /* kolecka: Canon je v LV posle rovnou jako zmenu casu (horni) / clony (zadni), ne jako klavesu ⇒ zachytit zmenu a vratit puvodni */
-    if (pl_gui_grab || shooting_mode != SHOOTMODE_M) { dial_init = 0; return; }   /* PL22: kolecka chodi jako klavesy (GUI 86); expozice jen zaloha. v Av/Tv/P ⇒ nic */
+    (void)last_rep;   /* holding Left/Right is handled in the decoder loop (rl_task only ticks every 100 ms) */
+    /* dials: in LV Canon sends them directly as a shutter (top) / aperture (rear) change, not as a key => catch the change and restore the original */
+    if (pl_gui_grab || shooting_mode != SHOOTMODE_M) { dial_init = 0; return; }   /* with the GUI grabbed the dials arrive as keys (GUI 86); exposure is only a fallback; Av/Tv/P => nothing */
     if (!dial_init) {
         s0 = lens_info.raw_shutter; a0 = lens_info.raw_aperture; dial_init = 1;
-        /* PL21: clona na kraji rozsahu (napr. f/1.7 uplne otevrena) ⇒ zadni kolecko jednim smerem nic nezmeni ⇒ na dobu prehravani doprostred */
-        /* PL22: centrovani clony (PL21) zruseno — s adapterem se nastaveni neudrzelo ⇒ smycka „ujizdi doprava“ */
+        /* aperture at the end of its range (e.g. f/1.7 wide open) => the rear dial does nothing in one direction */
+        /* do not move the aperture to the middle for playback: with a lens adapter the setting did not hold and the loop kept drifting */
         return;
     }
     if (now - cool < 350u) return;
     uint8_t s = lens_info.raw_shutter, a = lens_info.raw_aperture;
-    if (pl_del_dlg && ((s && s0 && s != s0) || (a && a0 && a != a0))) {   /* PL18: kolecka v dialogu smazani = No/Yes */
+    if (pl_del_dlg && ((s && s0 && s != s0) || (a && a0 && a != a0))) {   /* dials in the delete dialog = No/Yes */
         cool = now; if (s != s0) lens_set_rawshutter(s0); if (a != a0) lens_set_rawaperture(a0); pl_del_yes = !pl_del_yes; return;
     }
-    if (s && s0 && s != s0) {   /* horni kolecko ⇒ dalsi / predchozi klip */
+    if (s && s0 && s != s0) {   /* top dial => next / previous clip */
         int dir = s > s0 ? 1 : -1; cool = now; pl_key_t = now;
         lens_set_rawshutter(s0);
-        if (pl_mode == 1) { int c = pl_gal_sel + dir * 6; if (c < 0) c = 0; if (c >= ser_nmlv) c = ser_nmlv - 1; pl_gal_sel = c; }   /* PL15: galerie = stranka */
+        if (pl_mode == 1) { int c = pl_gal_sel + dir * 6; if (c < 0) c = 0; if (c >= ser_nmlv) c = ser_nmlv - 1; pl_gal_sel = c; }   /* gallery: one page */
         else if (ser_nmlv > 1) { int c = pl_cur_clip + dir; if (c < 0) c = ser_nmlv - 1; if (c >= ser_nmlv) c = 0; pl_clip_req = c; pl_switching = 1; pl_gen++; }
-    } else if (a && a0 && a != a0) {   /* zadni kolecko ⇒ ±5 s */
+    } else if (a && a0 && a != a0) {   /* rear dial => +-5 s */
         int dir = a > a0 ? 1 : -1; cool = now; pl_key_t = now;
         lens_set_rawaperture(a0);
         if (pl_mode == 1) { int c = pl_gal_sel + dir; if (c < 0) c = 0; if (c >= ser_nmlv) c = ser_nmlv - 1; pl_gal_sel = c; return; }
@@ -2746,61 +2806,63 @@ static void pl_ctl_tick(uint32_t now)   /* PL8: z rl_task (10×/s) behem proudu 
         pl_eof = 0; pl_seek((int32_t)pl_find_fr(f), pl_pause);
     }
 }
-/* FX297 (pasivni znacka; research_2026_10_20_sensor_switch R4 pripsal PLWAIT 1597–1669 ms pojistce 1500 — [M] FX295 to byl restart a1 po klavese PLAY): start z ML menu
- * (pozadavek bez klavesy a bez PX prepnuti) ceka pevne 1500 ms (PL9: reinit LV po zavreni menu se zmenou). Kolikrat se behem cekani zmenil 6804 / LV stal ⇒ podklad kriteria klidu. */
+/* A start from the ML menu (request without a key and without a mode switch) waits a fixed 1500 ms in pl_step (LV reinit
+ * after the menu closes with a change); the longer 1597-1669 ms waits seen in PLWAIT were the a1 restart after the PLAY key
+ * (measured). */
 
-/* PE1 (user 08.11.2026: „kdyz otevre uzivatel prehravac a nema zadne nahravky, dal bych tam jasnou hlasku a ne neco random“).
- * [M FX561 P00/P01] prazdna karta ⇒ sezeni stejne zacalo (RAW VYP, 53 MB, memset, reset LV ~3,4 s) a skoncilo hlaskou „no 1x1 clip from this Crop mood mode“.
- * Ted: PLAY bez klipu ⇒ sezeni vubec nezacit, v LV 3 s hlaska (bmp_printf 10×/s — NotifyBox v 1x1 Full LV neni videt). */
+/* PLAY with no clips => a clear message. An empty card used to start the session anyway (RAW OFF, 53 MB, memset, LV reset
+ * ~3.4 s) and end with "no 1x1 clip from this Crop mood mode". Now PLAY without clips => the session does not start at all,
+ * a 3 s message in LV (bmp_printf 10x/s - NotifyBox is not visible in 1x1 Full LV). */
 static volatile uint32_t pe1_t = 0, pe1_n = 0;
-/* KRYT2 P3 (user 09.11. 19:15 „jj kryt i stav waiting“; navrh U8): cekani na pripravenost pod krytem Loading (driv zluty text „Waiting (60 s)“ pres zive LV) —
- * podtitul = duvod + „PLAY = cancel“; PLAY zrusi; 12 s ⇒ zrusit a duvod ukazat v zivem LV po odkryti (jako PE1). Odkryti = PX2 (predikat obrazu / 4 s). */
+/* Waiting for readiness happens under the Loading cover (no yellow "Waiting (60 s)" text over live LV): subtitle = reason
+ * + "PLAY = cancel"; PLAY cancels; after 12 s cancel and show the reason in live LV after uncovering (like pe1_cancel).
+ * Uncovering = xs_stop safety net (picture predicate / 4 s). */
 static volatile int pw_cov = 0, pw_msg = 0; static volatile uint32_t pw_n = 0; static char pw_txt[64] = "";
 static const char *pe1_txt = PE1_TEXT;
-static void pe1_cancel(uint32_t now)   /* PE1: pozadavek zrusit (jeste nic nezacalo) + hlaska v LV */
+static void pe1_cancel(uint32_t now)   /* cancel the request (nothing started yet) + message in LV */
 {
     pl_req = 0; pl_req_key = 0; pl_xm_checked = 0; pl_gal_start = 0; pe1_t = now | 1u; pe1_n++; pe1_txt = PE1_TEXT;
     PW(4, (int)pe1_n);
 }
 static void pl_step(uint32_t now)
 {
-    pl_rest_boot();   /* PL24 */
-    if (pl_on && !pl_shut && (sensor_cleaning || ml_shutdown_requested)) {   /* GUI rezim jen logovat (adresa „not sure“) */   /* PL27: pojistka — GUI uz NEmenit, jen ukoncit prehravani */
+    pl_rest_boot();
+    if (pl_on && !pl_shut && (sensor_cleaning || ml_shutdown_requested)) {   /* GUI mode only logged (address "not sure") */   /* safety net: do NOT change the GUI any more, only end playback */
         pl_gui_grab = 0; pl_shutdown_now(); }
     pl_ctl_tick(now);
-    if (pl_on) pl_stall_check(now);   /* PS1/LP2: hlidac zaseknuti — z rl_task, nezavisle na dekoderu */
+    if (pl_on) pl_stall_check(now);   /* stall watch - from rl_task, independent of the decoder */
     static int menu_was = 0; static uint32_t ok_since = 0, req_t = 0;
     int ms = gui_menu_shown();
     if (ms && !menu_was && !pl_on) pl_rescan();
     menu_was = ms;
-    if (!pl_on && !pl_req && pl_xm_active && !pl_xm_restore && pl_xm_state != 1) pl_xm_restore = now | 1u;   /* PX1: konec / zruseni ⇒ vratit rezim (PX5: bez obrazovky, jako odchod z menu) */
-    if (!pl_on && !pl_req && pl_xm_restore && pl_xm_state != 1) {   /* PX1: navrat puvodniho rezimu po prehravani */
-        if (!lv || RECORDING) { pl_xm_restore = 0; pl_xm_want = 0; pl_xm_169 = 0; crop_mood_play(0); pl_xm_active = 0; pl_xm_dark = 0;   /* PC1: kryt odkryje pojistka PX2 */
-                                if (pl_raw_after) { pl_raw_after = 0; pl_raw(1); FIO_RemoveFile("ML/DATA/PLREST.TXT"); } }   /* mimo LV: jen nastaveni (start LV ho pouzije) */
-        else if (!gui_menu_shown() && !LV_PAUSED && (lv_dispsize == 1 ? hw_idle() : (pl_p5_ok() && lv_dispsize == 5)) && (int32_t)(now - pl_xm_restore) > 50) {   /* FX298 D-XM: 200 → 50 */   /* P5: + z 1x1 (a1 zastavi crop_rec cm_a1_off); FX278: se znamenkem */
-            pl_xr_ms = now - pl_xm_restore;   /* FX292 znacka: pozadavek navratu → start ulohy */
+    if (!pl_on && !pl_req && pl_xm_active && !pl_xm_restore && pl_xm_state != 1) pl_xm_restore = now | 1u;   /* end / cancel => restore the mode (no screen, like leaving the menu) */
+    if (!pl_on && !pl_req && pl_xm_restore && pl_xm_state != 1) {   /* return to the original mode after playback */
+        if (!lv || RECORDING) { pl_xm_restore = 0; pl_xm_want = 0; pl_xm_169 = 0; crop_mood_play(0); pl_xm_active = 0; pl_xm_dark = 0;   /* the cover is removed by the xs_stop safety net */
+                                if (pl_raw_after) { pl_raw_after = 0; pl_raw(1); FIO_RemoveFile("ML/DATA/PLREST.TXT"); } }   /* outside LV: setting only (LV start applies it) */
+        else if (!gui_menu_shown() && !LV_PAUSED && (lv_dispsize == 1 ? hw_idle() : (pl_p5_ok() && lv_dispsize == 5)) && (int32_t)(now - pl_xm_restore) > 50) {   /* 50 ms after the request */   /* also from 1x1 (a1 stops crop_rec cm_a1_off); signed comparison */
+            pl_xr_ms = now - pl_xm_restore;   /* timing mark: return request -> task start */
             pl_xm_restore = 0; pl_xm_want = 0; pl_xm_169 = 0; pl_xm_state = 1;
-            if ((uint32_t)task_create("pl_xmode", 0x1a, 0x1000, pl_xm_task, 0) < 0x10000u) { pl_xm_state = 0; pl_xm_restore = (now + 1000u) | 1u; pl_tfail++; } }   /* RV1 (B2): navrat zkusit znovu za ~1 s */
+            if ((uint32_t)task_create("pl_xmode", 0x1a, 0x1000, pl_xm_task, 0) < 0x10000u) { pl_xm_state = 0; pl_xm_restore = (now + 1000u) | 1u; pl_tfail++; } }   /* retry the return in ~1 s */
     }
     if (pl_xm_state == 2 && !pl_req) pl_xm_state = 0;
-    if (pl_xm_dark && pl_xm_restore && (int32_t)(now - (uint32_t)pl_xm_restore) > 6000) {   /* FX293: se znamenkem — restore = now|1 = now+1 ⇒ bez znamenka −1 = 0xFFFFFFFF ⇒ pojistka v 1. tiku (FX292 [M] t=64547 91 ms po KONEC, old-20261020-190632 +102 ms) ⇒ displej + RAW ZAP pred navratem */ pl_xm_dark = 0; if (xs_on) xs_stop(1); pl_wlog("PX5 navrat nezacal 6 s ⇒ kryt pryc");
-        if (pl_raw_after) { pl_raw_after = 0; pl_raw(1); } }   /* PX5: pojistka — nikdy nenechat zhasnuto */
-    {   static uint32_t idle_t = 0; const int idle = xs_on && !pl_on && !pl_req && !pl_xm_active && !pl_xm_restore && pl_xm_state == 0;   /* PX2 pojistka = PC1 odkryti navratu */
+    if (pl_xm_dark && pl_xm_restore && (int32_t)(now - (uint32_t)pl_xm_restore) > 6000) {   /* signed: restore = now|1 can be now+1 => unsigned now - restore = 0xFFFFFFFF => the safety net fired in the 1st tick (measured) => display + RAW ON before the return */ pl_xm_dark = 0; if (xs_on) xs_stop(1); pl_wlog("PX5 navrat nezacal 6 s ⇒ kryt pryc");
+        if (pl_raw_after) { pl_raw_after = 0; pl_raw(1); } }   /* safety net: never leave the display dark */
+    {   static uint32_t idle_t = 0; const int idle = xs_on && !pl_on && !pl_req && !pl_xm_active && !pl_xm_restore && pl_xm_state == 0;   /* safety net = uncovering after the return */
         if (!idle) idle_t = 0; else if (!idle_t) idle_t = now | 1u;
-        const uint32_t settle = (lv && lv_dispsize == 1 && !fire_on()) ? 300u : 0u;   /* PC1 (user FX565: „3x3 … dole na chvili bily pruh“): 3x3 aspon 300 ms pod krytem */
-        const int ready = idle && (int32_t)(now - idle_t) >= (int32_t)settle && img_ready(), cap = idle && (int32_t)(now - idle_t) > (lv_dispsize == 5 ? 3500 : (&kryt_og && kryt_og()) ? 9000 : 4000);   /* PC2: obraz pripraven / pojistka 4 s
-                                     * (1x1 3,5 s: a1 po navratu nabiha 1,65–2,68 s po konci navratu [M FX569]; bez nahledu Full a1 nenabehne ⇒ cerna lvfix a1c / 800 ms) */
+        const uint32_t settle = (lv && lv_dispsize == 1 && !fire_on()) ? 300u : 0u;   /* 3x3 at least 300 ms under the cover (otherwise a white bar flashes at the bottom) */
+        const int ready = idle && (int32_t)(now - idle_t) >= (int32_t)settle && img_ready(), cap = idle && (int32_t)(now - idle_t) > (lv_dispsize == 5 ? 3500 : (&kryt_og && kryt_og()) ? 9000 : 4000);   /* picture ready / 4 s safety net
+                                     * (1x1 3.5 s: a1 comes up 1.65-2.68 s after the end of the return, measured; without Preview Full a1 does not start => black lvfix a1c / 800 ms) */
         if (xs_on && !pl_on && (ready || cap || (int32_t)(now - xs_t0) > 20000)) {
             PW(5,
                                   ready ? "obraz pripraven" : cap ? "POJISTKA (4 s, OG 9 s)" : "pojistka 20 s", idle_t ? (int)(now - idle_t) : -1,
-                                  (img_ok_t && idle_t) ? (int)(img_ok_t - idle_t) : -1, (int)img_n, (int)lv_dispsize, &kryt_og ? kryt_og() : -1);   /* FX682: + stav nahledu z RAM */
-            idle_t = 0; xs_stop(1); } }   /* PX2: pojistky; FX278: se znamenkem (xs_start z jine ulohy) */
-    if (pl_ext() && !pl_hd_ok()) {   /* HDMI H1 (R10 A2): na externim vystupu nespoustet, bezici sezeni ukoncit; PH1: HDMI 1080 s pakou pl_hdmi smi */
+                                  (img_ok_t && idle_t) ? (int)(img_ok_t - idle_t) : -1, (int)img_n, (int)lv_dispsize, &kryt_og ? kryt_og() : -1);   /* + RAM preview state */
+            idle_t = 0; xs_stop(1); } }   /* safety nets; signed comparison (xs_start from another task) */
+    if (pl_ext() && !pl_hd_ok()) {   /* external output: do not start, end a running session; HDMI 1080 allowed with the pl_hdmi switch */
         if (pl_on && !pl_quit) pl_quit = 1;
         if (pl_req && !pl_on) { pl_req = 0; snprintf(pl_stat, sizeof(pl_stat), "cancelled: HDMI (player is LCD only)"); }
     }
-    if (pl_on && pl_hd_ses >= 0 && pl_hd_ses != (pl_ext() ? 1 : 0) && !pl_quit) { pl_quit = 1; SP(120, pl_hd_ses, pl_ext() ? 1 : 0, (unsigned)(pl_ext() ? lvfix_ext : 0u), hdmi_code); }   /* PH1: souradnice OSD i plátno patri vystupu */
-    {   static uint32_t idle_n = 0;   /* PH3: vyjimka RAW nikdy nesmi zustat (REC/LV by byl blokovany): RAW zase ON ⇒ hned, klid prehravace 3 s ⇒ pryc */
+    if (pl_on && pl_hd_ses >= 0 && pl_hd_ses != (pl_ext() ? 1 : 0) && !pl_quit) { pl_quit = 1; SP(120, pl_hd_ses, pl_ext() ? 1 : 0, (unsigned)(pl_ext() ? lvfix_ext : 0u), hdmi_code); }   /* OSD coordinates and the canvas belong to the output */
+    {   static uint32_t idle_n = 0;   /* the RAW exception must never persist (REC/LV would stay blocked): RAW ON again => clear now; player idle 3 s => clear */
         if (PH_HOLD) {
             const int idle = !pl_on && !xs_on && !pl_req && !pl_xm_active && !pl_xm_restore && pl_xm_state == 0 && !pl_raw_after && !pl_raw_carry;
             if (menu_get_value_from_script("Movie", "RAW video") > 0) { ph_hold(0); idle_n = 0; }
@@ -2808,96 +2870,95 @@ static void pl_step(uint32_t now)
             else if (!idle) idle_n = 0;
         } else idle_n = 0; }
     if (!pl_req || pl_on) { ok_since = 0; req_t = 0; if (!pl_req) { pl_req_key = 0; pl_xm_checked = 0; } return; }
-    if (pl_xm_state == 1) { ok_since = 0; return; }   /* PX1: prave se prepina (prekryv crop_rec) */
-    if (!pl_xm_checked && pl_xm_state == 0 && &crop_mood_play && lv && !LV_PAUSED && !RECORDING && !gui_menu_shown() && (lv_dispsize == 1 || (pl_p5_ok() && lv_dispsize == 5)) && is_movie_mode()) {   /* P5: + z 1x1 */
-        pl_xm_checked = 1;   /* PX1: typ vybraneho klipu (galerie = 1x3) vs bezici rezim */
-        pl_g13_req = -1;     /* PLAY54: kontrola klice na startu sezeni jen po prepnuti z TOHOTO rozhodnuti */
+    if (pl_xm_state == 1) { ok_since = 0; return; }   /* mode switch in progress (crop_rec overlay) */
+    if (!pl_xm_checked && pl_xm_state == 0 && &crop_mood_play && lv && !LV_PAUSED && !RECORDING && !gui_menu_shown() && (lv_dispsize == 1 || (pl_p5_ok() && lv_dispsize == 5)) && is_movie_mode()) {   /* + from 1x1 */
+        pl_xm_checked = 1;   /* type of the selected clip (gallery = 1x3) vs the running mode */
+        pl_g13_req = -1;     /* key check at session start only after a switch from THIS decision */
         if (pl_req_key || !ser_nmlv) { pl_rescan(); if (pl_req_key) pl_menu_sel = 0; }
-        if (!ser_nmlv && !pl_xm_active) { ok_since = 0; pe1_cancel(now); return; }   /* PE1: pred PX1 (zadne prepnuti rezimu kvuli prazdne karte, i galerie z menu) */
-        int want = 0, wgeo = 0, wt = 0, c169x = 0, to169 = 0;   /* P5: wt = cil (kod crop_mood_play); C169: c169x = z orezu do nativu 3:2 (galerie / klip 3:2),
-                                                                 * to169 = klip 3x3 16:9 ⇒ 3x3 s orezem (pas mimo klip cerny, ne stara VRAM — ZP1 FX474 [M]) */
+        if (!ser_nmlv && !pl_xm_active) { ok_since = 0; pe1_cancel(now); return; }   /* before the mode switch (no mode switch for an empty card, also for the gallery from the menu) */
+        int want = 0, wgeo = 0, wt = 0, c169x = 0, to169 = 0;   /* wt = target (crop_mood_play code); c169x = from the crop to native 3:2 (gallery / 3:2 clip),
+                                                                 * to169 = 3x3 16:9 clip => 3x3 with crop (band outside the clip black, not stale VRAM - measured) */
         uint32_t r6 = (uint32_t)shamem_read(0xC0F06804u);
-        if (pl_gal_start && gal_full) { const int g169 = pl_hd169();   /* C169-H: na HDMI galerie v pasu 16:9 pres celou obrazovku */
+        if (pl_gal_start && gal_full) { const int g169 = pl_hd169();   /* on HDMI the gallery in a 16:9 band across the whole screen */
             c169x = lv_mode_of(r6) == LVM_NAT && pl_c169() && !g169; to169 = g169 && !(lv_mode_of(r6) == LVM_NAT && pl_c169());
-            want = (lv_mode_of(r6) == LVM_NAT && !c169x && !to169) ? LVM_NONE : LVM_NAT; wt = want == LVM_NAT ? 2 : 0; }   /* FX288: galerie vzdy ve 3x3 (cela vyska LCD) */
-        else if (pl_gal_start) { int cur = lv_mode_of(r6); c169x = cur == LVM_NAT && pl_c169(); want = c169x ? LVM_NAT : (cur == LVM_13 && (pl_geo_now() != 0 || pl_p25x())) ? LVM_13 : cur ? LVM_NONE : LVM_13; wt = want == LVM_13 ? 1 : want == LVM_NAT ? 2 : 0; }   /* 25x: z 1x3 25p ⇒ 1x3 24p */   /* GL4: galerie v bezicim rezimu (1x3 / 3x3), jinak 1x3; PX8: z 1x3 16:9 ⇒ 1x3 2.46; P5: z 1x1 ⇒ 1x3 */
+            want = (lv_mode_of(r6) == LVM_NAT && !c169x && !to169) ? LVM_NONE : LVM_NAT; wt = want == LVM_NAT ? 2 : 0; }   /* gallery always in 3x3 (full LCD height) */
+        else if (pl_gal_start) { int cur = lv_mode_of(r6); c169x = cur == LVM_NAT && pl_c169(); want = c169x ? LVM_NAT : (cur == LVM_13 && (pl_geo_now() != 0 || pl_p25x())) ? LVM_13 : cur ? LVM_NONE : LVM_13; wt = want == LVM_13 ? 1 : want == LVM_NAT ? 2 : 0; }   /* from 1x3 25p => 1x3 24p */   /* gallery in the running mode (1x3 / 3x3), otherwise 1x3; from 1x3 16:9 => 1x3 2.46; from 1x1 => 1x3 */
         else if (pl_menu_sel < ser_nmlv) {
             uint8_t *raw = malloc(8192u + 64u);
             if (raw) { sync_caches(); uint8_t *ob = pl_hbuf; pl_hbuf = (uint8_t *)((((uint32_t)raw + 63u) & ~63u) | 0x40000000u);
                        if (pl_head(&ser_mlv[pl_menu_sel])) { want = pl_kind_of(&ser_mlv[pl_menu_sel]); if (want == LVM_13) wgeo = pl_geo_of(&ser_mlv[pl_menu_sel]); wt = pl_p5_ok() ? pl_tgt_of(&ser_mlv[pl_menu_sel]) : 0;
                                                              c169x = want == LVM_NAT && lv_mode_of(r6) == LVM_NAT && pl_c169() && !pl_c169_fit(&ser_mlv[pl_menu_sel]);
                                                              to169 = want == LVM_NAT && !pl_c169() && pl_c169_can() && pl_c169_fit(&ser_mlv[pl_menu_sel]); }
-                       if (want == LVM_NONE && &crop_mood_og && crop_mood_og(0) && lv_mode_of(r6) == LVM_NONE) { want = LVM_NAT; if (pl_p5_ok()) wt = 2; }   /* OG3: klip mimo prehravac (5.8K / 5.7K 1.53) z LV 5.8K / 5.7K ⇒ 3x3 (overena cesta PX1) a hlaska u klipu, ne 60 s „Waiting“ */
+                       if (want == LVM_NONE && &crop_mood_og && crop_mood_og(0) && lv_mode_of(r6) == LVM_NONE) { want = LVM_NAT; if (pl_p5_ok()) wt = 2; }   /* clip the player cannot show (5.8K / 5.7K 1.53) from 5.8K / 5.7K LV => 3x3 (proven switch path) and a message at the clip, not a 60 s "Waiting" */
                        pl_hbuf = ob; free(raw); }
         }
-        int need = want != LVM_NONE && (lv_mode_of(r6) != want || (want == LVM_13 && (pl_geo_now() != wgeo || pl_p25x())));   /* GL5; PX8: i trida geometrie; 25x: z 1x3 25p vzdy */
-        int wm = want == LVM_13 ? pl_tgt13(wgeo) : want;   /* crop_mood_play: 1 1x3 2.46, 3 1x3 16:9, 2 3x3; PLAY54: 1 | g << 16 = 1x3 2.39 / 2.35 */
-        if (pl_p5_ok()) { const int nt = pl_tgt_now(r6); need = wt && wt != nt && !pl_p5_again(wt); wm = wt;   /* P5: cil vs bezici rezim (i 1x1 preset / z 1x1) */
+        int need = want != LVM_NONE && (lv_mode_of(r6) != want || (want == LVM_13 && (pl_geo_now() != wgeo || pl_p25x())));   /* also the geometry class; from 1x3 25p always */
+        int wm = want == LVM_13 ? pl_tgt13(wgeo) : want;   /* crop_mood_play: 1 1x3 2.46, 3 1x3 16:9, 2 3x3; 1 | g << 16 = 1x3 2.39 / 2.35 */
+        if (pl_p5_ok()) { const int nt = pl_tgt_now(r6); need = wt && wt != nt && !pl_p5_again(wt); wm = wt;   /* target vs running mode (also 1x1 preset / from 1x1) */
             PW(6, pl_menu_sel, (unsigned)wt, (unsigned)nt, (int)lv_dispsize, need && pl_xm_can(wm) ? "PREPNOUT" : "ne"); }
-        if (c169x || to169) { need = 1; wm = 2; }   /* C169: galerie / klip 3:2 z orezu ⇒ nativ 3:2; klip 16:9 bez orezu ⇒ 3x3 s orezem (2 | 0x2000) */
+        if (c169x || to169) { need = 1; wm = 2; }   /* gallery / 3:2 clip from the 16:9 crop -> native 3:2; 16:9 clip from uncropped LV -> 3x3 with the 16:9 crop (2 | 0x2000) */
         { PW(7, pl_menu_sel, want, wgeo, pl_geo_now(), (unsigned)r6, fire_tgt13(), c169x, to169, need && pl_xm_can(wm) ? "PREPNOUT" : "ne"); }
         if (need && pl_xm_can(wm)) {
-            pl_xm_169 = to169; pw_cov = 0;   /* KRYT2 P3: prepnuti rezimu ma vlastni Loading a 12 s (PLAY ho nerusi) */
-            { char s[24]; snprintf(s, sizeof(s), "%s", xs_on && xs_sub[0] ? xs_sub : "Opening player"); xs_start(s); }   /* PX2; LD3 (user 10.11.): obecne — vstup „Opening player“, restart sezeni nechava „Loading“ */
-            pl_req_key = 0;   /* vyber uz je v pl_menu_sel; po prepnuti 1,5 s ustaleni */
+            pl_xm_169 = to169; pw_cov = 0;   /* the mode switch has its own Loading cover and 12 s timeout (PLAY does not cancel it) */
+            { char s[24]; snprintf(s, sizeof(s), "%s", xs_on && xs_sub[0] ? xs_sub : "Opening player"); xs_start(s); }   /* generic cover text: "Opening player" on entry; a session restart keeps its "Loading" text */
+            pl_req_key = 0;   /* the selection is already in pl_menu_sel; after the switch wait 1.5 s for LV to settle */
             pl_xm_want = wm; pl_xm_state = 1; ok_since = 0;
-            pl_g13_req = (wm & 0xFFFF) == 1 ? (wm >> 16) & 0xFF : (wm & 0xFFFF) == 3 ? 3 : -1;   /* PLAY54: klic, ktery ma crop_rec po prepnuti hlasit (kontrola na startu sezeni) */
-            if ((uint32_t)task_create("pl_xmode", 0x1a, 0x1000, pl_xm_task, 0) < 0x10000u) {   /* RV1 (B2): uloha nevznikla ⇒ nezustat v „Opening player“ */
+            pl_g13_req = (wm & 0xFFFF) == 1 ? (wm >> 16) & 0xFF : (wm & 0xFFFF) == 3 ? 3 : -1;   /* key that crop_rec must report after the switch (checked at session start) */
+            if ((uint32_t)task_create("pl_xmode", 0x1a, 0x1000, pl_xm_task, 0) < 0x10000u) {   /* task not created (task table full) -> do not stay under "Opening player" */
                 pl_xm_state = 0; pl_req = 0; pl_tfail++; xs_stop(1); PL_MSG("cannot start player tasks - restart camera"); }
             return; }
     }
-    if (!req_t) { req_t = now ? now : 1u; pl_wlog("PREHRAT pozadavek"); }   /* PL5: now|1 bylo now+1 ⇒ now - req_t = -1 ⇒ okamzite „ZRUSENO 60 s“ */
+    if (!req_t) { req_t = now ? now : 1u; pl_wlog("PREHRAT pozadavek"); }   /* not now + 1: then now - req_t = -1 (unsigned) and the 60 s timeout would cancel at once */
     {   static char lastw[64] = ""; if (!pl_ready() && !gui_menu_shown() && strcmp(lastw, pl_why)) { snprintf(lastw, sizeof(lastw), "%s", pl_why); pl_wlog(pl_why); } }
-    if (pl_xm_state == 2 && (int32_t)(now - pl_xm_t) > 12000 && !pl_ready()) { pl_req = 0; pl_xm_state = 0; snprintf(pl_stat, sizeof(pl_stat), "cancelled: %s", pl_why); pl_wlog("PX1 po prepnuti nepripraveno 12 s ⇒ ZRUSENO");   /* FX278: se znamenkem — pl_xm_t pise pl_xm_task po „now“ tohoto tiku (FX277 [M] zruseno po 46 ms) */
-        if (pl_raw_carry) { pl_raw_carry = 0; pl_p5_rawfix++; if (pl_xm_active) pl_raw_after = 1; else pl_raw(1); }   /* FX278: nikdy nenechat RAW video VYP */
+    if (pl_xm_state == 2 && (int32_t)(now - pl_xm_t) > 12000 && !pl_ready()) { pl_req = 0; pl_xm_state = 0; snprintf(pl_stat, sizeof(pl_stat), "cancelled: %s", pl_why); pl_wlog("PX1 po prepnuti nepripraveno 12 s ⇒ ZRUSENO");   /* signed compare: pl_xm_task writes pl_xm_t after this tick took "now" (unsigned, it cancelled after 46 ms) */
+        if (pl_raw_carry) { pl_raw_carry = 0; pl_p5_rawfix++; if (pl_xm_active) pl_raw_after = 1; else pl_raw(1); }   /* never leave RAW video OFF */
         if (pl_xm_active) pl_xm_restore = now | 1u; else xs_stop(1); return; }
     if (now - req_t > 60000u) { pl_req = 0; if (pl_xm_active) pl_xm_restore = now | 1u; snprintf(pl_stat, sizeof(pl_stat), "cancelled: %s", pl_why); pl_wlog("ZRUSENO 60 s"); return; }
     if (!pl_ready()) { ok_since = 0; if (!gui_menu_shown()) snprintf(pl_stat, sizeof(pl_stat), "waiting: %s", pl_why);
-        if (lv && !gui_menu_shown() && (!xs_on || pw_cov)) {   /* KRYT2 P3: cekani pod krytem (pod Loading prepnuti PX1 beze zmeny — ma vlastni 12 s) */
-            char w[40]; int k = 0; while (pl_why[k] && k < 38 && !(pl_why[k] == ' ' && pl_why[k + 1] == '[')) { w[k] = pl_why[k]; k++; } w[k] = 0;   /* bez ladici casti „[6804 …]“ */
-            char sub[64]; snprintf(sub, sizeof(sub), "Please wait");   /* LD3: duvod w jen do logu; LD4: s teckami (PLAY dal rusi) */
+        if (lv && !gui_menu_shown() && (!xs_on || pw_cov)) {   /* wait under the cover (the mode-switch Loading cover is left as is - it has its own 12 s) */
+            char w[40]; int k = 0; while (pl_why[k] && k < 38 && !(pl_why[k] == ' ' && pl_why[k + 1] == '[')) { w[k] = pl_why[k]; k++; } w[k] = 0;   /* without the debug part " [6804 ...]" */
+            char sub[64]; snprintf(sub, sizeof(sub), "Please wait");   /* the reason w goes only to the log; the cover shows animated dots (PLAY still cancels) */
             if (!xs_on) { xs_start(sub); pw_cov = 1; pw_n++; { PW(8, (int)pw_n, w); } }
             else if (strcmp(xs_sub, sub)) snprintf(xs_sub, sizeof(xs_sub), "%s", sub);
             if ((int32_t)(now - req_t) > 12000) { pl_req = 0; snprintf(pl_stat, sizeof(pl_stat), "cancelled: %s", pl_why); snprintf(pw_txt, sizeof(pw_txt), "%s", w); pw_msg = 1;
                                                    pl_wlog("KRYT2 P3 Waiting 12 s ⇒ ZRUSENO (duvod v LV po odkryti)"); } }
         return; }
-    if (pw_cov) { pw_cov = 0; xs_sub[0] = 0; }   /* KRYT2 P3: pripraveno pod krytem ⇒ sezeni pokracuje pod tymz Loading (OV1), bez duvodu */
-    const int go = pl_xm_state == 2 && pl_xm_r >= 0;   /* FX291 bod 7: PX6 uz overil cil (zdravy FIRE / 6804 3× stejny) ⇒ bez 250 ms */
+    if (pw_cov) { pw_cov = 0; xs_sub[0] = 0; }   /* ready under the cover -> the session continues under the same Loading cover, without the reason text */
+    const int go = pl_xm_state == 2 && pl_xm_r >= 0;   /* the mode switch already verified the target (healthy FIRE / C0F06804 stable 3x) -> skip the 250 ms settle */
     if (!ok_since) { ok_since = now | 1u; if (!go) return; }
-    if (!go && now - ok_since < ((pl_req_key || pl_xm_state == 2) ? 250u : 1500u)) return;   /* PX2: po nasem prepnuti (synchronni zoom bounce) neni co ustalovat */   /* PL15: z tlacitka PLAY (bez menu) neni reinit LV ⇒ kratke cekani */   /* PL9: PL7/8 300 ms ⇒ start uprostred reinitu LV po zavreni menu (6804 kratce ne-1x3 ~0,6–1,7 s) ⇒ RAW nesel vypnout, dekod timeout 9 */
-    if (!ser_nmlv) pl_rescan();   /* PE1: jeste nic nezacalo (RAW bezi, pamet ani rezim beze zmeny) */
-    if (!ser_nmlv && !pl_xm_active) {   /* PE1: prazdna karta ⇒ sezeni nezacit (pri prepnutem rezimu prehravacem radeji normalni cesta + hlaska v sezeni) */
-        ok_since = 0; pe1_cancel(now); return;   /* pojistka, kdyz blok PX1 nebezel (jiny stav LV) */
+    if (!go && now - ok_since < ((pl_req_key || pl_xm_state == 2) ? 250u : 1500u)) return;   /* after our own switch (synchronous zoom bounce) there is nothing to settle */   /* from the PLAY button (no menu) LV is not re-initialised -> short wait */   /* 1.5 s after the menu: with 300 ms the session started in the middle of the LV re-init after closing the menu (C0F06804 briefly not 1x3 for ~0.6-1.7 s) -> RAW could not be turned off, decoder timeout */
+    if (!ser_nmlv) pl_rescan();   /* nothing has started yet (RAW still on, memory and mode unchanged) */
+    if (!ser_nmlv && !pl_xm_active) {   /* empty card -> do not start the session (if the player already switched the mode, take the normal path and show the message in the session) */
+        ok_since = 0; pe1_cancel(now); return;   /* fallback when the mode-switch block above did not run (other LV state) */
     }
     int pl_req_key_was = pl_req_key; if (pl_req_key) pl_menu_sel = 0;
-    pl_gal_selm = 0; pl_del_all = 0; pl_mk_clear();   /* PL73 */
-    {   const int x5 = pl_x5_live();   /* PLAY1: 1x1 nahled Full ⇒ lg_x5; a1 rezervovat PRED pl_on (jinak ho ps.on zastavi, duvod 32) */
-        if (x5 && !lf->x5_attach(2)) { ok_since = 0; return; }   /* a1 prave nebezi ⇒ dalsi tik */
-        pl_set_lg(x5 ? &lg_x5 : fire_on() ? &lg_13 : &lg_nat); }   /* GL5 deskriptor rezimu; GL4: galerie i v nativu */   /* PL87: rezim sezeni (pl_ready prosel: 1x3 FIRE nebo nativ 1080p); galerie jen 1x3 */
+    pl_gal_selm = 0; pl_del_all = 0; pl_mk_clear();
+    {   const int x5 = pl_x5_live();   /* 1x1 Full preview -> lg_x5; reserve a1 BEFORE pl_on (otherwise ps.on stops it, reason 32) */
+        if (x5 && !lf->x5_attach(2)) { ok_since = 0; return; }   /* a1 not running right now -> next tick */
+        pl_set_lg(x5 ? &lg_x5 : fire_on() ? &lg_13 : &lg_nat); }   /* session mode descriptor: 1x1 (a1), 1x3 FIRE or native (the gallery works in native too) */
     pl_xm_state = 0; pl_req = 0; pl_req_key = 0; pl_quit = 0; pl_slow = 0;
-    pl_hd_ses = pl_ext() ? 1 : 0;   /* PH1: vystup sezeni */
-    pl_w169s = (PH_HD() && lg == &lg_nat && &lvfix_c169h) ? (int)lvfix_c169h : 0;   /* C169-H: rozlozeni galerie / OSD 16:9 po celou dobu sezeni */
-    if (!xs_on && !pl_xs_style) { xs_start("Opening player"); ov1_n++; }   /* OV1 (user 09.11.: „text Loading ukazoval primo obraz … overlaye musi zakryt rekonfiguraci“; P07 [M] = PLAY primo z LV
-                                                               * bez prepnuti rezimu): i takove sezeni pod chranenym Loading jako po prepnuti (patche clrscr / NotifyBox / bmp_off / enable,
-                                                               * hlidac, predani pri „pred proudem“, drzeni do odkryti). Driv pl_draw jen bmp_fill 1× za 500 ms bez patchu ⇒ smazani BMP
-                                                               * behem RAW VYP / GUI 86 ukazalo zive LV pod textem. */
+    pl_hd_ses = pl_ext() ? 1 : 0;   /* session output: external (HDMI) or LCD */
+    pl_w169s = (PH_HD() && lg == &lg_nat && &lvfix_c169h) ? (int)lvfix_c169h : 0;   /* 16:9 gallery / OSD layout for the whole session */
+    if (!xs_on && !pl_xs_style) { xs_start("Opening player"); ov1_n++; }   /* a session started straight from LV (no mode switch) also runs under the protected Loading cover, like after a switch
+                                                               * (clrscr / NotifyBox / bmp_off / enable patches, watchdog, hand-over before the stream, held until the reveal). A plain
+                                                               * bmp_fill every 500 ms without the patches let live LV show through under the text while RAW was off / in GUI mode 86. */
     pl_on = 1; pl_wlog(lg->kind == LVM_X5 ? "START 1x1 (a1)" : pl_nat ? "START nativ 1080p" : pl_gal_start ? "START galerie" : "START");
     if (!ser_nmlv || pl_gal_start || pl_req_key_was) pl_rescan();
-    if ((uint32_t)task_create("lvplay", 0x1e, 0x4000, pl_task, 0) < 0x10000u) {   /* LP2: priorita dekoderu (driv pl_dec 0x1e, rizeni 0x1f) */
-        /* RV1 (revize B2): tabulka uloh plna ⇒ sezeni nezacalo; vratit stav jako zruseni pred startem (vyse: pl_xm_restore / xs_stop) */
+    if ((uint32_t)task_create("lvplay", 0x1e, 0x4000, pl_task, 0) < 0x10000u) {   /* decoder priority: the session task also runs the decode loop */
+        /* task table full -> the session did not start; restore the state like a cancel before start (as above: pl_xm_restore / xs_stop) */
         pl_on = 0; pl_tfail++;
-        if (lg->kind == LVM_X5) lf->x5_attach(0);   /* uvolnit rezervaci a1 (x5_attach(2) vyse) */
+        if (lg->kind == LVM_X5) lf->x5_attach(0);   /* release the a1 reservation (x5_attach(2) above) */
         if (pl_xm_active) pl_xm_restore = now | 1u; else xs_stop(1);
         PL_MSG("cannot start player tasks - restart camera");
     }
 }
-/* ── OSD v cernych pruzich (obraz LCD ~ radky 98..381) ── */
+/* -- OSD in the black bars (LCD image ~ rows 98..381) -- */
 static void pl_tc(char *o, int n, uint32_t ms) { uint32_t s = ms / 1000u; snprintf(o, n, "%02d:%02d", (int)(s / 60u), (int)(s % 60u)); }
-/* PL12 OSD (PU2–PU4 08.10.): pruhledne lisy pres obraz. Nahore vlevo info o klipu, vpravo klip n/N. Dole cas | ikona stavu | delka, osa.
- * INFO: zakladni → + napoveda (blok uprostred, s vyvojovymi udaji) → skryte (pri stisku klavesy / pauze se na chvili ukaze). */
+/* OSD: transparent bars over the image. Top left clip info, top right clip n/N. Bottom: time | state icon | length, timeline.
+ * INFO toggles the help block (centre, with developer data); otherwise the OSD shows after a key press / in pause and then hides. */
 static void pl_dec_bars_img(void);
-static void pl_dec_bars(void) { ph_img = 1; pl_dec_bars_img(); ph_img = 0; }   /* PH3: pruhy kolem obrazu ⇒ ukotveni k obrazu */
-static void pl_dec_bars_img(void)   /* DC2: mimo obraz cte RD pamet okolo snimku ⇒ cerne pruhy BMP (jen prehravani, ne galerie) */
+static void pl_dec_bars(void) { ph_img = 1; pl_dec_bars_img(); ph_img = 0; }   /* bars around the image -> anchored to the image */
+static void pl_dec_bars_img(void)   /* outside the image the display reads memory around the frame -> black BMP bars (playback only, not the gallery) */
 {
     if (pl_dec_set <= 1 || pl_mode != 0 || pl_dec_y0 < 0) return;
     if (pl_dec_y0 > 0) bmp_fill(COLOR_BLACK, 0, 0, 720, pl_dec_y0);
@@ -2905,53 +2966,55 @@ static void pl_dec_bars_img(void)   /* DC2: mimo obraz cte RD pamet okolo snimku
 }
 static void pl_bars_clear(void)
 {
-    int a = (pl_dec_y0 > 96) ? pl_dec_y0 : 96, b = (pl_dec_y0 >= 0 && pl_dec_y1 < 384) ? pl_dec_y1 : 384;   /* DC2: i pripadne pruhy decimace */
+    int a = (pl_dec_y0 > 96) ? pl_dec_y0 : 96, b = (pl_dec_y0 >= 0 && pl_dec_y1 < 384) ? pl_dec_y1 : 384;   /* include the decimation bars, if any */
     bmp_fill(COLOR_EMPTY, 0, 0, 720, a); bmp_fill(COLOR_EMPTY, 0, b, 720, 480 - b);
     pl_dec_bars();
 }
-/* PL73: znacky vyberu v BMP (paleta ⇒ barva nezavisla na Bayer fazi platna). Mapovani platno ⇒ BMP: sirka 1920 ⇒ 720,
- * viditelne radky bufferu ~21..2290 (PL24) ⇒ BMP 96..384 (obraz 1x3 2.46 mezi pruhy). Bunka: gal_cell (y0 = obraz, buffer = 61 + y0). */
+/* Selection marks drawn in BMP (palette colour -> independent of the canvas Bayer phase). Canvas -> BMP mapping: width 1920 -> 720,
+ * visible buffer rows ~21..2290 -> BMP 96..384 (1x3 2.46 image between the bars). Cell: gal_cell (y0 = image, buffer = 61 + y0). */
 static uint32_t pl_badge_key = 0xFFFFFFFFu; static int pl_badge_on = 0;
-/* GL8 (user: „u nahledu nahore nad binningem ratio“): pomer obrazu po desqueeze (sirka·sx / vyska) */
+/* aspect ratio of the image after desqueeze (width * sx / height), shown at the top of the tile */
 static void gal_ratio(char *o, int n, ser_mlv_t *m, int sx)
 {
-    uint32_t a = m->yr ? (m->xr * (uint32_t)sx * 100u + m->yr / 2u) / m->yr : 0;   /* FX279: zaokrouhlit (user „casto 2.38“: 3264/1366 = 2,3895 ⇒ oriznuti 2.38) */
+    uint32_t a = m->yr ? (m->xr * (uint32_t)sx * 100u + m->yr / 2u) / m->yr : 0;   /* round, do not truncate: 3264/1366 = 2.3895 would show as 2.38 */
     if (a >= 175u && a <= 180u) snprintf(o, n, "16:9"); else if (a >= 148u && a <= 152u) snprintf(o, n, "3:2"); else if (a >= 132u && a <= 134u) snprintf(o, n, "4:3");
     else snprintf(o, n, "%d.%02d", (int)(a / 100u), (int)(a % 100u));
 }
-/* FX282 (user 20.10.: „v galerii u ratio nahore napis pred to kolik K je klip“): 1x1 = jmeno presetu Crop mood („3.3K 2.39“, „2.8K 16:9“, „2K 16:9“),
- * 1x3 = jmeno presetu Crop mood podle rozmeru (25c: crop_mood_13_name — 4.1K 16:9 orezanim davalo „4.0K“), jinak sirka po desqueeze v K s 1 desetinou orezanim, 3x3 1920 = „1080p“. */
+/* Gallery label in front of the ratio: 1x1 = Crop mood preset name ("3.3K 2.39", "2.8K 16:9", "2K 16:9"),
+ * 1x3 = Crop mood preset name by size (crop_mood_13_name; truncating 4.1K 16:9 gave "4.0K"), otherwise the desqueezed
+ * width in K with one decimal (truncated), 3x3 1920 = "1080p". */
 extern const char * __attribute__((weak)) crop_mood_13_name(int w, int h);
-extern const char * __attribute__((weak)) crop_mood_og_name(int w, int h);   /* GA1: crop_rec cm_ogt (5.8K 3:2 / 5.7K 1.53) */
-/* 2K32: 1x1 preset klipu pro galerii. 1x1 2K 3:2 a 3x3 „1080p 3:2“ maji oba 1920×1280 ⇒ rozhoduje sirka RAW (RAWI: 1x1 x5 ≥ 3000, 3x3 2080);
- * neznama (stary .THM) a 1920×1280 ⇒ 3x3 (ty klipy vznikaji odjakziva). Prehravani (pl_p11_of) bere RAW sirku z hlavicky vzdy. */
-extern int __attribute__((weak)) crop_mood_p11_gal(int w, int h, int rw);   /* FX648: jako p11_find + X0 (4K / UHD / 3K Full) — jen jmeno v galerii */
+extern const char * __attribute__((weak)) crop_mood_og_name(int w, int h);   /* crop_rec cm_ogt (5.8K 3:2 / 5.7K 1.53) */
+/* 1x1 preset of a clip for the gallery. 1x1 2K 3:2 and 3x3 "1080p 3:2" are both 1920x1280 -> the RAW width decides
+ * (RAWI block: 1x1 x5 >= 3000, 3x3 2080); unknown width (old .THM) and 1920x1280 -> 3x3 (the older, common case).
+ * Playback (pl_p11_of) always takes the RAW width from the clip header. */
+extern int __attribute__((weak)) crop_mood_p11_gal(int w, int h, int rw);   /* like p11_find plus the X0 presets (4K / UHD / 3K Full) - gallery name only */
 static int gal_p11(ser_mlv_t *m)
 {
     if (!pl_p5_ok()) return -1;
     if (m->inf_rw ? m->inf_rw < 3000u : (m->xr == 1920u && m->yr == 1280u)) return -1;
-    return &crop_mood_p11_gal ? crop_mood_p11_gal((int)m->xr, (int)m->yr, (int)m->inf_rw) : crop_mood_p11_find((int)m->xr, (int)m->yr, (int)m->inf_rw);   /* FX648 [M user]: X0 klipy byly „3x3“ */
-}   /* 25c: jmeno 1x3 presetu z crop_rec (5.7K / 4.1K, 25p 5.5K / 4.0K) */
+    return &crop_mood_p11_gal ? crop_mood_p11_gal((int)m->xr, (int)m->yr, (int)m->inf_rw) : crop_mood_p11_find((int)m->xr, (int)m->yr, (int)m->inf_rw);   /* without it X0 clips were labelled "3x3" */
+}   /* crop_mood_13_name: 1x3 preset name from crop_rec (5.7K / 4.1K, 25p 5.5K / 4.0K) */
 static void gal_klabel(char *o, int n, ser_mlv_t *m, int sx)
 {
     char ar[12]; gal_ratio(ar, sizeof(ar), m, sx);
     const int i11 = sx == 1 ? gal_p11(m) : -1;
     const char *n13 = (sx == 3 && &crop_mood_13_name) ? crop_mood_13_name((int)m->xr, (int)m->yr) : 0;
-    const char *nog = &crop_mood_og_name ? crop_mood_og_name((int)m->xr, (int)m->yr) : 0;   /* GA1 (user FX683: u 5.8K popisek „5.7K“ = orez sirky 5784 ve fallbacku) */
+    const char *nog = &crop_mood_og_name ? crop_mood_og_name((int)m->xr, (int)m->yr) : 0;   /* 5.8K: the width fallback would truncate 5784 to "5.7K" */
     const uint32_t w = m->xr * (uint32_t)sx;
     if (nog) snprintf(o, n, "%s", nog);
     else if (i11 >= 0) snprintf(o, n, "%s", crop_mood_p11_name(i11));
     else if (n13) snprintf(o, n, "%s", n13);
     else if (sx == 1 && w == 1920u) snprintf(o, n, "1080p %s", ar);
     else snprintf(o, n, "%d.%dK %s", (int)(w / 1000u), (int)(w / 100u % 10u), ar);
-    if (m->inf_bpp >= 8u && m->inf_bpp <= 16u) { const int l = strlen(o); if (l < n - 5) snprintf(o + l, n - l, " %db", (int)m->inf_bpp); }   /* BD1 (user 10.11.): bity za pomer */
+    if (m->inf_bpp >= 8u && m->inf_bpp <= 16u) { const int l = strlen(o); if (l < n - 5) snprintf(o + l, n - l, " %db", (int)m->inf_bpp); }   /* bit depth after the ratio */
 }
 static void pl_gal_badges_img(void);
-static void pl_gal_badges(void) { ph_img = 1; pl_gal_badges_img(); ph_img = 0; }   /* PH3: popisky lezi na dlazdicich (obraz nativu 3x3) */
-static void pl_gal_badges_img(void)   /* GL1: popisky dlazdic (rezim uprostred, rozliseni dole; 4×3 jen rezim), sede pole bez nahledu, znacky vyberu (PL73) */
+static void pl_gal_badges(void) { ph_img = 1; pl_gal_badges_img(); ph_img = 0; }   /* labels lie on the tiles (native 3x3 image) -> anchored to the image */
+static void pl_gal_badges_img(void)   /* tile labels (mode in the centre, resolution at the bottom), grey field without preview, selection marks */
 {
     int n = ser_nmlv, per = gal_per(), page = n ? pl_gal_sel / per : 0;
-    if (pl_del_dlg) { pl_badge_key = 0xFFFFFFFFu; return; }   /* dialog prekryva stred; po zavreni prekreslit */
+    if (pl_del_dlg) { pl_badge_key = 0xFFFFFFFFu; return; }   /* the dialog covers the centre; redraw after it closes */
     uint32_t key = pl_gal_mver * 2654435761u ^ (uint32_t)page << 1 ^ (uint32_t)pl_gal_grid << 9 ^ (uint32_t)pl_gal_selm << 10 ^ (uint32_t)n << 11 ^ gal_cver * 40503u;
     if (key == pl_badge_key) return;
     pl_badge_key = key;
@@ -2959,20 +3022,20 @@ static void pl_gal_badges_img(void)   /* GL1: popisky dlazdic (rezim uprostred, 
     int cw, ch;
     for (int c = 0; c < per; c++) {
         int i = page * per + c; if (i >= n) break;
-        int bx, by, cw_, ch_; gal_cell_bm(c, &bx, &by, &cw_, &ch_); cw = cw_; ch = ch_;   /* FX288: vyska bunky z rozlozeni */
+        int bx, by, cw_, ch_; gal_cell_bm(c, &bx, &by, &cw_, &ch_); cw = cw_; ch = ch_;   /* cell height from the layout */
         ser_mlv_t *m = &ser_mlv[i]; int st = gal_cst[c];
-        if (st == 2) bmp_fill(COLOR_GRAY(35), bx, by, cw, ch);   /* user: nevalidni nahled sede (RAW pole by po WB bylo ruzove) */
+        if (st == 2) bmp_fill(COLOR_GRAY(35), bx, by, cw, ch);   /* invalid preview -> grey (the raw field would look pink after WB) */
         if (m->xr && m->yr) {
             int sx = gal_sx(m->xr, m->yr); char md[8], rs[24];
-            snprintf(md, sizeof(md), "%s", sx == 3 ? "1x3" : (gal_p11(m) >= 0 || m->xr > 4096u) ? "1x1" : "3x3");   /* FX278: 1x1 klip (rozmery presetu Crop mood) — drive „3x3“; FX669: 5.8K = 1x1 */
+            snprintf(md, sizeof(md), "%s", sx == 3 ? "1x3" : (gal_p11(m) >= 0 || m->xr > 4096u) ? "1x1" : "3x3");   /* 1x1 clip: Crop mood preset size, or wider than 4096 (5.8K) */
             snprintf(rs, sizeof(rs), "%dx%d", (int)m->xr * sx, (int)m->yr);
             int fm = pl_gal_grid ? FONT_MED : FONT_LARGE;
             int tw = bmp_string_width(FONT(fm, COLOR_WHITE, COLOR_BLACK), md), th = fontspec_height(fm);
             bmp_printf(SHADOW_FONT(FONT(fm, COLOR_WHITE, COLOR_BLACK)), bx + (cw - tw) / 2, by + (ch - th) / 2, "%s", md);
-            {   char ar[28]; gal_klabel(ar, sizeof(ar), m, sx);   /* GL8; GL10 (user): pomer k HORNI strane (zrcadlove k rozliseni dole), stejne pismo; FX282: + K */
+            {   char ar[28]; gal_klabel(ar, sizeof(ar), m, sx);   /* preset / ratio label at the TOP edge (mirrors the resolution at the bottom), same font */
                 int aw = bmp_string_width(FONT(FONT_SMALL, COLOR_WHITE, COLOR_BLACK), ar);
                 bmp_printf(SHADOW_FONT(FONT(FONT_SMALL, COLOR_WHITE, COLOR_BLACK)), bx + (cw - aw) / 2, by + (pl_gal_grid ? 3 : 6), "%s", ar); }
-            {   int rw = bmp_string_width(FONT(FONT_SMALL, COLOR_WHITE, COLOR_BLACK), rs);   /* GL2: i ve 4×3 (user) */
+            {   int rw = bmp_string_width(FONT(FONT_SMALL, COLOR_WHITE, COLOR_BLACK), rs);   /* also in the 4x3 grid */
                 bmp_printf(SHADOW_FONT(FONT(FONT_SMALL, COLOR_WHITE, COLOR_BLACK)), bx + (cw - rw) / 2, by + ch - fontspec_height(FONT_SMALL) - (pl_gal_grid ? 3 : 6), "%s", rs); }
         } else if (st == 2) {
             const char *t = "no preview"; int tw = bmp_string_width(FONT(FONT_SMALL, COLOR_WHITE, COLOR_GRAY(35)), t);
@@ -2980,9 +3043,9 @@ static void pl_gal_badges_img(void)   /* GL1: popisky dlazdic (rezim uprostred, 
         }
         if (pl_gal_selm) {
             int mk = m->mk;
-            if (pl_gal_grid) {   /* GL10 (user): ve 4×3 (3 radky) mensi ctverecek 18×18, fajfka tloustka 2 */
+            if (pl_gal_grid) {   /* 4x3 grid (3 rows): smaller 18x18 box, check mark 2 px thick */
                 int qx = bx + 5, qy = by + 4;
-                bmp_fill(mk ? COLOR_YELLOW : COLOR_BLACK, qx, qy, 18, 18);   /* user 27.10.: oznaceny = zluty, cerna fajfka */
+                bmp_fill(mk ? COLOR_YELLOW : COLOR_BLACK, qx, qy, 18, 18);   /* marked = yellow box with a black check mark */
                 bmp_draw_rect(COLOR_WHITE, qx, qy, 18, 18); bmp_draw_rect(COLOR_WHITE, qx + 1, qy + 1, 16, 16);
                 if (mk) { for (int k = 0; k < 4; k++) bmp_fill(COLOR_BLACK, qx + 4 + k, qy + 9 + k, 2, 2);
                           for (int k = 0; k < 8; k++) bmp_fill(COLOR_BLACK, qx + 7 + k, qy + 12 - k, 2, 2); }
@@ -2990,7 +3053,7 @@ static void pl_gal_badges_img(void)   /* GL1: popisky dlazdic (rezim uprostred, 
                 int qx = bx + 8, qy = by + 6;
                 bmp_fill(mk ? COLOR_YELLOW : COLOR_BLACK, qx, qy, 26, 26);
                 bmp_draw_rect(COLOR_WHITE, qx, qy, 26, 26); bmp_draw_rect(COLOR_WHITE, qx + 1, qy + 1, 24, 24);
-                if (mk) {   /* fajfka: kratke rameno (6,13)→(10,17), dlouhe (10,17)→(19,8), tloustka 3 */
+                if (mk) {   /* check mark: short arm (6,13)->(10,17), long arm (10,17)->(19,8), 3 px thick */
                     for (int k = 0; k <= 4; k++) bmp_fill(COLOR_BLACK, qx + 6 + k, qy + 12 + k, 3, 3);
                     for (int k = 0; k <= 9; k++) bmp_fill(COLOR_BLACK, qx + 10 + k, qy + 16 - k, 3, 3);
                 }
@@ -2999,12 +3062,12 @@ static void pl_gal_badges_img(void)   /* GL1: popisky dlazdic (rezim uprostred, 
     }
     pl_badge_on = 1;
 }
-static void pl_dec_tick(void)   /* DC2: decimace jen pri prehravani 1x3 klipu v nativu (galerie = plna platna) */
+static void pl_dec_tick(void)   /* row decimation only while playing a 1x3 clip in native LV (gallery = full canvas) */
 {
     if (!pl_on) { pl_dec_set = 0; return; }
     int want = (pl_dec_clip && pl_nat && pl_mode == 0 && pl_streaming) ? 3 : 1;
     if (want == pl_dec_set) return;
-    if (want > 1 && pl_dec_y0 < 0) {   /* BMP radky, kde je obraz: gn_row(y) = radek IN-A */
+    if (want > 1 && pl_dec_y0 < 0) {   /* BMP rows that show the image: gn_row(y) = input row (IN-A) */
         int y0 = -1, y1 = 480;
         for (int y = 0; y < 480; y++) { int r = gn_row(y); if (r >= pl_dec_top && r < pl_dec_top + (int)pl_dec_n) { if (y0 < 0) y0 = y; y1 = y + 1; } }
         pl_dec_y0 = y0 < 0 ? 0 : y0; pl_dec_y1 = y1;
@@ -3013,37 +3076,37 @@ static void pl_dec_tick(void)   /* DC2: decimace jen pri prehravani 1x3 klipu v 
     lf->hw_rd((uint32_t)want, want > 1 ? pl_dec_row0 : 0); pl_dec_set = want;
     if (want > 1 && pl_revealed) pl_dec_bars();
 }
-/* PU2 (08.10., user): lisy prehravace PRUHLEDNE pres obraz, nahore 32 / dole 48 px; kryti = test PU1 „A“ = COLOR_TRANSPARENT_BLACK
- * (paleta 0x00000000). PU4: test kryti (menu „Bar opacity test“, sloty palety 27–32) odstranen — vybrano. */
-#define PU_TOP_H 32   /* PU2: horni lista */
-#define PU_BOT_H 48   /* PU2: spodni lista */
-#define TB COLOR_TRANSPARENT_BLACK   /* PU2: pozadi lisu a textu prehravace */
-/* PU4 (08.10., user: „napovedu do stejne pruhledneho bloku na stredu“): blok napovedy uprostred obrazovky, OSD „+ help“ */
+/* Player bars are transparent over the image, 32 px at the top / 48 px at the bottom; background COLOR_TRANSPARENT_BLACK
+ * (palette 0x00000000), chosen by comparing opacities. */
+#define PU_TOP_H 32   /* top bar */
+#define PU_BOT_H 48   /* bottom bar */
+#define TB COLOR_TRANSPARENT_BLACK   /* background of the player bars and texts */
+/* help block in the centre of the screen (OSD "+ help"), same transparent background */
 #define PU_HLP_X 144
 #define PU_HLP_W 432
 #define PU_HLP_Y 130
 #define PU_HLP_H 220
-static int pu_help_on = 0, pu_gal_bars = 0;   /* GL9: lisy galerie nakresleny */
-static int pu_hlp_h = PU_HLP_H;   /* FX293 (user 20.10.: „u infa v galerii at dole neni prazdne odsazeni“): vyska bloku = obsah; prehravac 220 (11 radku + vyvoj. udaje), galerie 16·radku + 20 */
-static int pl_gal_help = 0;   /* FX285: legenda ovladani galerie (INFO) */
-/* PU3 (08.10., user: „pozadi prvku je jen oramovani, ne jednotny podklad“): plochu po nakresleni neco smaze (zustane jen pozadi textu)
- * ⇒ kazdych 200 ms dobarvit JEN prazdne pixely (COLOR_EMPTY) na TB — texty se neprekresluji ⇒ zadne blikani. PU4: i blok napovedy. */
+static int pu_help_on = 0, pu_gal_bars = 0;   /* gallery bars drawn */
+static int pu_hlp_h = PU_HLP_H;   /* block height = content: player 220 (11 rows + developer data), gallery 16 * rows + 20 */
+static int pl_gal_help = 0;   /* gallery controls legend (INFO) */
+/* Something erases the bar area after it is drawn (only the text background stays), so every 200 ms fill ONLY the empty
+ * pixels (COLOR_EMPTY) with TB - texts are not redrawn -> no flicker. Also used for the help block. */
 static void pu_fill_holes(int x0, int y0, int w, int h)
 {
     uint8_t *bv = bmp_vram(); if (!bv) return;
-    ph_rect(&x0, &y0, &w, &h, 1);   /* PH1: souradnice LCD ⇒ BMP (na LCD identita) */
+    ph_rect(&x0, &y0, &w, &h, 1);   /* LCD coordinates -> BMP (identity on the LCD) */
     for (int y = y0; y < y0 + h; y++) { uint8_t *r = bv + y * BMPPITCH; for (int x = x0; x < x0 + w; x++) if (r[x] == COLOR_EMPTY) r[x] = TB; }
 }
-/* FX284 (user 20.10.: „odebrat ovladani ze spodu, presunout pod info a stylizovat stejne jako u klipu, prepinani malych/velkych nahledu na Q“):
- * galerie = jen horni lista 2 radky (info / ovladani), spodni lista pryc; ovladani jako napoveda prehravace (klavesa bile, akce tlumene, sipky kreslene). */
+/* Gallery: top bar with the clip info / name, below it (up to PU_GTOP_H) the SELECT row; the controls are in the INFO legend
+ * (key white, action dimmed, drawn arrows), like the player help. */
 #define PU_GTOP_H 48
-static char gal_bk2[128];   /* FX288: klic dolni listy galerie (3x3) */
-static void gal_fps_str(char *o, int n, uint32_t f)   /* fps klipu: 25 / 23.98 (jen 2 mista, kdyz staci) / 39.982 */
+static char gal_bk2[128];   /* key of the gallery bottom bar (gallery in 3x3) */
+static void gal_fps_str(char *o, int n, uint32_t f)   /* clip fps: 25 / 23.98 (2 decimals when enough) / 39.982 */
 {
     if (f % 1000u == 0) snprintf(o, n, "%d fps", (int)(f / 1000u)); else if (f % 10u == 0) snprintf(o, n, "%d.%02d fps", (int)(f / 1000u), (int)(f % 1000u / 10u));
     else snprintf(o, n, "%d.%03d fps", (int)(f / 1000u), (int)(f % 1000u));
 }
-static void gal_info_text(char *o, int n, const ser_mlv_t *m)   /* FX288 (user 20.10.): 1 radek — datum a cas, delka, fps, bity */
+static void gal_info_text(char *o, int n, const ser_mlv_t *m)   /* one line: date and time, length, fps, bit depth */
 {
     o[0] = 0; if (!m || m->inf_ok != 1) return;
     char p[4][24]; int np = 0;
@@ -3053,28 +3116,30 @@ static void gal_info_text(char *o, int n, const ser_mlv_t *m)   /* FX288 (user 2
     if (m->inf_bpp) snprintf(p[np++], 24, "%d-bit", (int)m->inf_bpp);
     for (int i = 0; i < np; i++) { const int k = strlen(o); if (k >= n - 1) break; snprintf(o + k, n - k, "%s%s", i ? "     " : "", p[i]); }
 }
-static int __attribute__((unused)) pu_hk(int x, int y, const char *k, const char *a, int fg, int dim)   /* FX284: klavesa + akce; vraci x za segmentem (FX285 nepouzito) */
+static int __attribute__((unused)) pu_hk(int x, int y, const char *k, const char *a, int fg, int dim)   /* key + action; returns x after the segment (currently unused) */
 {
     if (k && k[0]) { bmp_printf(FONT(FONT_SMALL, fg, TB), x, y, "%s", k); x += bmp_string_width(FONT(FONT_SMALL, fg, TB), k) + 5; }
     bmp_printf(FONT(FONT_SMALL, dim, TB), x, y, "%s", a); return x + bmp_string_width(FONT(FONT_SMALL, dim, TB), a) + 11;
 }
-/* FX286 (user 20.10.: „mensi opacitu pri INFO, jak v prehravaci tak primo ve videu, cca 2× tolik, at je to vice citelne“): pozadi bloku napovedy / legendy
- * = vlastni index palety 27 (volne 27–37, PU1) s kryti o 2 stupne vyssim nez lisy (A = 0x00000000 ⇒ C = 0x02000000; 0x03000000 = plna cerna).
- * Paleta se nastavi pri vykresleni bloku a 1× za s (Canon ji muze prepsat). Paka pu_hb_val (.data): 0 = jako lisy (FX285). */
+/* Background of the help / legend block = own palette index 27 (27-37 are free) with higher opacity than the bars
+ * (bars 0x00000000; 0x03000000 = solid black), so the text is easier to read. The palette entry is set when the block
+ * is drawn and once per second (Canon may overwrite it). pu_hb_val 0 would look like the bars. */
 #define PU_HB 27
-static const uint32_t pu_hb_val = 0x01000000u;   /* FX289 (user: „info pozadi vic pruhledne“): FX287/288 0x02000000 */
+static const uint32_t pu_hb_val = 0x01000000u;   /* one step above the bars; 0x02000000 was too opaque */
 static uint32_t pu_hb_get(void) { return pu_hb_val; }
 static void pu_hb_pal(void) { const int i = PU_HB; const uint32_t v = pu_hb_val; LCD_Palette[i * 3 + 2] = v; EngDrvOut(LCD_Palette[i * 3], v); EngDrvOut(LCD_Palette[i * 3 + 0x300], v); }
 static void pu_fill_holes_c(int x0, int y0, int w, int h, int col)
 {
     uint8_t *bv = bmp_vram(); if (!bv) return;
-    ph_rect(&x0, &y0, &w, &h, 1);   /* PH1 */
+    ph_rect(&x0, &y0, &w, &h, 1);   /* LCD coordinates -> BMP */
     for (int y = y0; y < y0 + h; y++) { uint8_t *r = bv + y * BMPPITCH; for (int x = x0; x < x0 + w; x++) if (r[x] == COLOR_EMPTY) r[x] = (uint8_t)col; }
 }
 static void pu_help_hide(void) { if (pu_help_on) { pu_help_on = 0; bmp_fill(COLOR_EMPTY, PU_HLP_X, PU_HLP_Y, PU_HLP_W, pu_hlp_h); } }
-/* PU4 (user: misto „real time / all frames“ ikona play/pause, velka jako maly text): 12 px vysoka (= FONT_SMALL), 10 px siroka, stred cx.
- * k: 1 play (trojuhelnik), 2 pause (2 sloupky), 3 stop (ctverec, konec klipu), 0 nic. Kresli jen pixely ikony (bez mazani) ⇒ bez blikani. */
-/* PU10: plne trojuhelnicky sipek (napoveda misto < > ^ v): d 0 vlevo, 1 vpravo (5×9), 2 nahoru, 3 dolu (9×5); x,y = levy horni roh radku textu (12 px) */
+/* State icon, 12 px high (= FONT_SMALL), 10 px wide, centred at cx.
+ * k: 1 play (triangle), 2 pause (2 bars), 3 stop (square, end of clip), 4 muted, 5 sound, 6/7 loop on/off, 0 none.
+ * Draws only the icon pixels (no erase) -> no flicker. */
+/* Filled arrow triangles for the help (instead of < > ^ v): d 0 left, 1 right (5x9), 2 up, 3 down (9x5);
+ * x,y = top left corner of the 12 px text row. */
 static void pu_arrow(int d, int x, int y, int col)
 {
     if (d < 2) for (int r = 0; r < 9; r++) { int m = r < 5 ? r : 8 - r; bmp_fill(col, d ? x : x + 4 - m, y + 1 + r, m + 1, 1); }
@@ -3083,19 +3148,19 @@ static void pu_arrow(int d, int x, int y, int col)
 static void pu_icon(int k, int cx, int y, int col)
 {
     int x = cx - 5;
-    if (k == 1) for (int r = 0; r < 10; r++) { int m = r < 5 ? r : 9 - r; bmp_fill(col, cx - 4, y + 1 + r, ((m + 1) * 8 + 2) / 5, 1); }   /* PU5: play mensi (user) — 8×10, svisle na stred */
+    if (k == 1) for (int r = 0; r < 10; r++) { int m = r < 5 ? r : 9 - r; bmp_fill(col, cx - 4, y + 1 + r, ((m + 1) * 8 + 2) / 5, 1); }   /* play: 8x10, vertically centred */
     else if (k == 2) { bmp_fill(col, x, y, 4, 12); bmp_fill(col, x + 6, y, 4, 12); }
     else if (k == 3) bmp_fill(col, x, y + 1, 10, 10);
-    else if (k == 4) {   /* AU2: ztlumeno — reproduktor + krizek, 13×10 */
+    else if (k == 4) {   /* muted: speaker + cross, 13x10 */
         bmp_fill(col, x, y + 4, 3, 4); bmp_fill(col, x + 3, y + 3, 1, 6); bmp_fill(col, x + 4, y + 2, 1, 8); bmp_fill(col, x + 5, y + 1, 1, 10);
         for (int i = 0; i < 5; i++) { bmp_fill(col, x + 8 + i, y + 3 + i, 1, 1); bmp_fill(col, x + 12 - i, y + 3 + i, 1, 1); } }
-    else if (k == 6 || k == 7) {   /* PU10: opakovani (smycka) 11×11 — horni rameno s plnou sipkou vpravo, dolni vlevo; 7 = preskrtnute (loop VYP) */
-        bmp_fill(col, x + 1, y + 2, 7, 1); bmp_fill(col, x + 1, y + 2, 1, 5);      /* horni rameno + levy bok */
-        bmp_fill(col, x + 7, y, 1, 5); bmp_fill(col, x + 8, y + 1, 1, 3); bmp_fill(col, x + 9, y + 2, 1, 1);      /* ▶ */
-        bmp_fill(col, x + 4, y + 8, 7, 1); bmp_fill(col, x + 10, y + 4, 1, 5);     /* dolni rameno + pravy bok */
-        bmp_fill(col, x + 4, y + 6, 1, 5); bmp_fill(col, x + 3, y + 7, 1, 3); bmp_fill(col, x + 2, y + 8, 1, 1);  /* ◀ */
-        if (k == 7) for (int i = 0; i < 11; i++) bmp_fill(col, x + i, y + 10 - i, 1, 1); }      /* preskrtnuti */
-    else if (k == 5) {   /* PU8: reproduktor hraje — telo + 2 vlny, 12×10 */
+    else if (k == 6 || k == 7) {   /* loop 11x11: top arm with a filled arrow to the right, bottom arm to the left; 7 = crossed out (loop OFF) */
+        bmp_fill(col, x + 1, y + 2, 7, 1); bmp_fill(col, x + 1, y + 2, 1, 5);      /* top arm + left side */
+        bmp_fill(col, x + 7, y, 1, 5); bmp_fill(col, x + 8, y + 1, 1, 3); bmp_fill(col, x + 9, y + 2, 1, 1);      /* right arrow head */
+        bmp_fill(col, x + 4, y + 8, 7, 1); bmp_fill(col, x + 10, y + 4, 1, 5);     /* bottom arm + right side */
+        bmp_fill(col, x + 4, y + 6, 1, 5); bmp_fill(col, x + 3, y + 7, 1, 3); bmp_fill(col, x + 2, y + 8, 1, 1);  /* left arrow head */
+        if (k == 7) for (int i = 0; i < 11; i++) bmp_fill(col, x + i, y + 10 - i, 1, 1); }      /* cross-out line */
+    else if (k == 5) {   /* sound on: speaker body + 2 waves, 12x10 */
         bmp_fill(col, x, y + 4, 3, 4); bmp_fill(col, x + 3, y + 3, 1, 6); bmp_fill(col, x + 4, y + 2, 1, 8); bmp_fill(col, x + 5, y + 1, 1, 10);
         bmp_fill(col, x + 7, y + 3, 1, 1); bmp_fill(col, x + 8, y + 4, 1, 4); bmp_fill(col, x + 7, y + 8, 1, 1);
         bmp_fill(col, x + 9, y + 1, 1, 1); bmp_fill(col, x + 10, y + 2, 1, 1); bmp_fill(col, x + 11, y + 3, 1, 6); bmp_fill(col, x + 10, y + 9, 1, 1); bmp_fill(col, x + 9, y + 10, 1, 1); }
@@ -3103,56 +3168,56 @@ static void pu_icon(int k, int cx, int y, int col)
 static void pl_draw(uint32_t now)
 {
     pl_dec_tick();
-    if (pl_clear) { pl_clear = 0; if (!gui_menu_shown() && !xs_on) { bmp_fill(A1COVER() ? COLOR_BLACK : COLOR_EMPTY, 0, 0, 720, 480); pu_help_on = 0; } return; }   /* FX296 */
-    if (pw_msg && !xs_on && !pl_on && lv && !gui_menu_shown()) { pw_msg = 0; pe1_t = now | 1u; pe1_txt = pw_txt; }   /* KRYT2 P3: duvod zruseneho cekani az v zivem LV */
-    if (pe1_t) {   /* PE1: hlaska prazdne karty v zivem LV 3 s, pak oblast smazat */
+    if (pl_clear) { pl_clear = 0; if (!gui_menu_shown() && !xs_on) { bmp_fill(A1COVER() ? COLOR_BLACK : COLOR_EMPTY, 0, 0, 720, 480); pu_help_on = 0; } return; }   /* clear the screen once (e.g. after a cancelled request) */
+    if (pw_msg && !xs_on && !pl_on && lv && !gui_menu_shown()) { pw_msg = 0; pe1_t = now | 1u; pe1_txt = pw_txt; }   /* show the reason of a cancelled wait only in live LV */
+    if (pe1_t) {   /* message (empty card / cancel reason) in live LV for 3 s, then clear the area */
         const int busy = pl_on || xs_on || gui_menu_shown() || !lv;
         if (busy || now - pe1_t > 3000u) { if (!busy) bmp_fill(A1COVER() ? COLOR_BLACK : COLOR_EMPTY, 0, 36, 720, 44); pe1_t = 0; }
         else { const int f = FONT(FONT_LARGE, COLOR_YELLOW, COLOR_BLACK); bmp_printf(f, 360 - bmp_string_width(f, pe1_txt) / 2, 40, "%s", pe1_txt); return; }
     }
     if (!pl_on || gui_menu_shown() || !lv) return;
     {   static int qc = 0; if (pl_quit) { if (!qc) { qc = 1;
-            if (!xs_on && pl_relaunch < 0) { xs_start("Loading live view"); if (pl_xm_active && crop_mood_play(0x800) > 0) pl_xm_dark = 1; }   /* PC1: kazdy odchod hned pod krytem — driv se zmenou rezimu
-                                     * zhasnuti (PX5/CM40), bez zmeny pruhledna BMP ⇒ (do FX580 reset LV PB6) a nabeh 1x1 na oci; odkryje pojistka PX2 az nic nebezi */
+            if (!xs_on && pl_relaunch < 0) { xs_start("Loading live view"); if (pl_xm_active && crop_mood_play(0x800) > 0) pl_xm_dark = 1; }   /* every exit goes under the cover at once - otherwise the LV restart of a mode change and the 1x1 start-up
+                                     * were visible; the cover watchdog reveals once nothing runs */
             else if (!xs_on) bmp_fill(COLOR_EMPTY, 0, 0, 720, 480);
             pu_help_on = 0; } return; } qc = 0; }
     static uint32_t tl = 0; if (now - tl < 100u) return; tl = now;
     const int FG = COLOR_WHITE, BG = COLOR_BLACK, DIM = COLOR_GRAY(70);
-    if (pl_streaming && !pl_revealed) {   /* PL33: odkryt az se obraz rozjede (2 nove snimky) nebo galerie / pauza / 3 s */
-        if ((pl_mode == 1 ? (gal_ok_t && now - gal_ok_t >= 60u) : (ser_show_new >= 2u || pl_pause)) || now - pl_t_start > (pl_mode == 1 ? 6000u : 3000u)) {   /* PC1: galerie az dokreslena
-                                     * (+ 60 ms = displej uz ukazuje platno), pojistka 6 s; driv hned pri vstupu (pl_mode 1 / pl_pause) ⇒ problikle LV */ xs_stop(0); xs_unpatch(); pl_xs_style = 0;   /* GL86 */ bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); cov_stop();   /* PC1: az po smazani textu */ pu_help_on = 0; pl_revealed = 1; pl_dec_bars(); if (pl_mode == 1) gal_cver++;   /* PC1: popisky galerie znovu (odkryti smazalo BMP) */
-            pl_wlog(pl_mode == 1 ? "ODKRYTO galerie" : ser_show_new >= 2u ? "ODKRYTO obraz" : "ODKRYTO pauza / 3 s"); }   /* PX2: predani; DC2 pruhy; OV1: faze do PLWAIT */
+    if (pl_streaming && !pl_revealed) {   /* reveal once the image runs (2 new frames), or the gallery is drawn / pause / timeout */
+        if ((pl_mode == 1 ? (gal_ok_t && now - gal_ok_t >= 60u) : (ser_show_new >= 2u || pl_pause)) || now - pl_t_start > (pl_mode == 1 ? 6000u : 3000u)) {   /* gallery only when fully drawn
+                                     * (+ 60 ms = the display already shows the canvas), fallback 6 s; revealing at entry flashed live LV */ xs_stop(0); xs_unpatch(); pl_xs_style = 0; bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); cov_stop();   /* only after the text is erased */ pu_help_on = 0; pl_revealed = 1; pl_dec_bars(); if (pl_mode == 1) gal_cver++;   /* redraw the gallery labels (the reveal erased BMP) */
+            pl_wlog(pl_mode == 1 ? "ODKRYTO galerie" : ser_show_new >= 2u ? "ODKRYTO obraz" : "ODKRYTO pauza / 3 s"); }   /* hand-over done; decimation bars; phase to the log */
     }
-    if (!pl_streaming || !pl_revealed) {   /* priprava: cerne pozadi (bez blikani LV) + Nacitam */
-        if (xs_on || pl_xs_style) {   /* PX4: sezeni po prepnuti rezimu ⇒ dal tataz obrazovka „Loading“ (po predani bez ulohy, z rl_task) */
-            const char *sb = pl_msg_t ? pl_msg : "";   /* LD3: faze (memory…, first frame…, RAW video…) jen do logu; na krytu obecny text, chyby ano */
+    if (!pl_streaming || !pl_revealed) {   /* preparing: black background (no LV flashing) + loading text */
+        if (xs_on || pl_xs_style) {   /* session after a mode switch -> keep the same "Loading" screen (after the hand-over, drawn from rl_task without a task) */
+            const char *sb = pl_msg_t ? pl_msg : "";   /* phases (memory..., first frame..., RAW video...) only to the log; the cover shows a generic text, errors yes */
             if (sb[0] && strcmp(xs_sub, sb)) snprintf(xs_sub, sizeof(xs_sub), "%s", sb);
-            if (!xs_on) { static char ls[40] = ""; const int chg = strcmp(ls, xs_sub) != 0, rdw = cov_rdw, bad = xs_bad() || rdw; cov_rdw = 0;   /* F1: cela cerna jen pri poskozeni (driv slepe 1× za 500 ms) */
+            if (!xs_on) { static char ls[40] = ""; const int chg = strcmp(ls, xs_sub) != 0, rdw = cov_rdw, bad = xs_bad() || rdw; cov_rdw = 0;   /* full black fill only when damaged (not blindly every 500 ms) */
                           if (chg) { snprintf(ls, sizeof(ls), "%s", xs_sub); }
                           xs_draw(bad ? 1 : chg ? 2 : 0, now); }
             return;
         }
-        static uint32_t bf = 0; const int rf = now - bf > 500u; if (rf) { bf = now; bmp_fill(BG, 0, 0, 720, 480); }   /* PX4: bez prepnuti puvodni vzhled (user) */
-        ld_spin(LD_SPIN_X, LD_SPIN_Y, COLOR_GRAY(60), COLOR_GRAY(40), now);   /* LD2: ikona nacitani dole uprostred (seda) */
-        ld_text(FONT(FONT_MED, DIM, BG), 360, LD_TXT_Y, "Opening player", now, rf);   /* LD3: obecny text (faze jen do logu); LD4: animovane tecky */
+        static uint32_t bf = 0; const int rf = now - bf > 500u; if (rf) { bf = now; bmp_fill(BG, 0, 0, 720, 480); }   /* without a mode switch: the original look */
+        ld_spin(LD_SPIN_X, LD_SPIN_Y, COLOR_GRAY(60), COLOR_GRAY(40), now);   /* loading spinner at the bottom centre (grey) */
+        ld_text(FONT(FONT_MED, DIM, BG), 360, LD_TXT_Y, "Opening player", now, rf);   /* generic text (phases only to the log), animated dots */
         if (pl_msg_t) bmp_printf(FONT(FONT_MED, COLOR_YELLOW, BG), 20, 420, "%s", pl_pad(pl_msg, 44));
         return;
     }
-    if (pl_del_cov) return;   /* DLC1: za mazani kresli jen kryt (pl_loading) — lista / galerie az po odkryti */
-    {   /* PU11 (08.10., user: „popup pri odstraneni hezky cisty s polopruhlednym pozadim“): jednolity pruhledny panel (TB jako lisy),
-         * nadpis + podtitul na stred, tlacitka No / Yes (vybrane plne: No bile, Yes cervene; druhe jen obrys). Pri otevreni / zmene
-         * volby plne prekresleni, jinak co 300 ms doplnit diry pozadi a texty (bez mazani ⇒ neblika). */
+    if (pl_del_cov) return;   /* while deleting only the cover is drawn (pl_loading) - bars / gallery after the reveal */
+    {   /* Delete dialog: one transparent panel, centred title + subtitle, buttons No / Yes (selected one filled: No white,
+         * Yes red; the other only outlined). Full redraw on open / selection change, otherwise every 300 ms fill the
+         * background holes and redraw the texts (no erase -> no flicker). */
         enum { DX = 180, DY = 168, DW = 360, DH = 136, BW = 104, BH = 30, BY = DY + 88, BX0 = 360 - 12 - BW, BX1 = 360 + 12 };
         static int was = 0, ly = -1; static uint32_t lr = 0;
-        if (pl_del_dlg) {   /* FX290 (user 20.10.): pozadi jako INFO blok (PU_HB, pu_hb_val) */
+        if (pl_del_dlg) {   /* background like the INFO block (PU_HB, pu_hb_val) */
             int full = !was || ly != pl_del_yes;
             if (full || now - lr >= 300u) {
                 lr = now;
-                if (!was) { pu_help_hide(); pu_hb_pal(); bmp_fill(PU_HB, DX, DY, DW, DH); } else { pu_hb_pal(); pu_fill_holes_c(DX, DY, DW, DH, PU_HB); }   /* napoveda by panel prekryvala */
+                if (!was) { pu_help_hide(); pu_hb_pal(); bmp_fill(PU_HB, DX, DY, DW, DH); } else { pu_hb_pal(); pu_fill_holes_c(DX, DY, DW, DH, PU_HB); }   /* the help block would cover the panel */
                 was = 1;
                 int n = ser_nmlv, c = pl_mode == 1 ? pl_gal_sel : pl_cur_clip; char t1[48], t2[48];
                 if (pl_del_cnt > 0) { snprintf(t1, sizeof(t1), pl_del_cnt >= n ? "Delete ALL %d clips?" : "Delete %d clip%s?", pl_del_cnt, pl_del_cnt == 1 ? "" : "s");
-                                      snprintf(t2, sizeof(t2), "%s", pl_del_all ? "whole card, CF + SD" : "marked clips, CF + SD"); }   /* PL73 */
+                                      snprintf(t2, sizeof(t2), "%s", pl_del_all ? "whole card, CF + SD" : "marked clips, CF + SD"); }
                 else { snprintf(t1, sizeof(t1), "Delete clip?"); snprintf(t2, sizeof(t2), "%s", c >= 0 && c < n ? pl_base(ser_mlv[c].path) : "-"); }
                 bmp_printf(FONT(FONT_MED, FG, PU_HB), 360 - bmp_string_width(FONT(FONT_MED, FG, PU_HB), t1) / 2, DY + 18, "%s", t1);
                 bmp_printf(FONT(FONT_SMALL, DIM, PU_HB), 360 - bmp_string_width(FONT(FONT_SMALL, DIM, PU_HB), t2) / 2, DY + 54, "%s", t2);
@@ -3166,19 +3231,19 @@ static void pl_draw(uint32_t now)
             }
         } else if (was) { was = 0; ly = -1; bmp_fill(COLOR_EMPTY, DX, DY, DW, DH); }
     }
-    {   static int lm = -1; if (lm != pl_mode) { pu_help_hide(); pu_gal_bars = 0; pl_bars_clear(); if (lm == 1 && pl_badge_on) { gal_badge_clr(); pl_badge_on = 0; } pl_badge_key = 0xFFFFFFFFu; lm = pl_mode; } }   /* PL73: + znacky vyberu */
-    if (pl_mode == 1) {   /* PL15: galerie. GL9 (08.10., user: „pocet a nazev klipu doprava, stejne jako v prehravaci“): pruhledne lisy 32/48 px
-                           * jako prehravac — nahore vlevo info vybraneho klipu (rozliseni po desqueeze, pomer, MB, +SD), vpravo nazev + n/N; dole napoveda.
-                           * Texty se prekresluji bez mazani (driv pl_bars_clear kazdou 1 s = blik), lisa jen pri vstupu + dopln. der. */
+    {   static int lm = -1; if (lm != pl_mode) { pu_help_hide(); pu_gal_bars = 0; pl_bars_clear(); if (lm == 1 && pl_badge_on) { gal_badge_clr(); pl_badge_on = 0; } pl_badge_key = 0xFFFFFFFFu; lm = pl_mode; } }   /* + selection marks */
+    if (pl_mode == 1) {   /* gallery: transparent bars like the player - top left info of the selected clip
+                           * (desqueezed resolution, ratio, MB, +SD), top right name + n/N. Texts are redrawn without erasing
+                           * (clearing the bars every second flickered); the bar is filled only on entry + hole filling. */
         static uint32_t lt = 0, lh = 0; static char lk[200]; static int lselm = -1;
-        if (!pu_gal_bars) { pu_gal_bars = 1; bmp_fill(TB, 0, 0, 720, PU_TOP_H); bmp_fill(COLOR_EMPTY, 0, PU_TOP_H, 720, PU_GTOP_H - PU_TOP_H); bmp_fill(COLOR_EMPTY, 0, 480 - PU_BOT_H, 720, PU_BOT_H); lk[0] = 0; lselm = -1; gal_bk2[0] = 0; }   /* FX284: dole nic; FX285: nahore zase 1 radek; FX288: ve 3x3 dole lista info */
+        if (!pu_gal_bars) { pu_gal_bars = 1; bmp_fill(TB, 0, 0, 720, PU_TOP_H); bmp_fill(COLOR_EMPTY, 0, PU_TOP_H, 720, PU_GTOP_H - PU_TOP_H); bmp_fill(COLOR_EMPTY, 0, 480 - PU_BOT_H, 720, PU_BOT_H); lk[0] = 0; lselm = -1; gal_bk2[0] = 0; }   /* top bar one row, nothing at the bottom (gallery in 3x3: bottom info bar, see gal_fh) */
         if (now - lh >= 200u) { lh = now; pu_fill_holes(0, 0, 720, PU_TOP_H); if (gal_fh()) pu_fill_holes(0, 480 - PU_TOP_H, 720, PU_TOP_H); if (pu_help_on) { pu_hb_pal(); pu_fill_holes_c(PU_HLP_X, PU_HLP_Y, PU_HLP_W, pu_hlp_h, PU_HB); } }
         int n = ser_nmlv, sel = pl_gal_sel < n ? pl_gal_sel : 0; char ib[64], nb[48], k[200];
-        if (n) { ser_mlv_t *m = &ser_mlv[sel]; int sx = gal_sx(m->xr, m->yr); char ar[28]; gal_klabel(ar, sizeof(ar), m, sx);   /* FX282: + K */
+        if (n) { ser_mlv_t *m = &ser_mlv[sel]; int sx = gal_sx(m->xr, m->yr); char ar[28]; gal_klabel(ar, sizeof(ar), m, sx);   /* preset / K label */
             if (m->xr && m->yr) snprintf(ib, sizeof(ib), "%dx%d  %s  %d MB%s", (int)m->xr * sx, (int)m->yr, ar, (int)(m->size >> 20), m->span ? " +SD" : "");
             else snprintf(ib, sizeof(ib), "%d MB%s", (int)(m->size >> 20), m->span ? " +SD" : ""); }
         else snprintf(ib, sizeof(ib), "no clips");
-        snprintf(nb, sizeof(nb), "%s %d/%d%s", n ? pl_base(ser_mlv[sel].path) : "-", n ? sel + 1 : 0, n, ser_mlv_total > n ? "+" : "");   /* PL74: + = na karte jich je vic */
+        snprintf(nb, sizeof(nb), "%s %d/%d%s", n ? pl_base(ser_mlv[sel].path) : "-", n ? sel + 1 : 0, n, ser_mlv_total > n ? "+" : "");   /* "+" = the card has more clips than the list */
         snprintf(k, sizeof(k), "%s|%s|%d", ib, nb, pl_gal_selm);
         int chg = strcmp(k, lk) != 0;
         if (chg || now - lt > 1000u) { lt = now;
@@ -3186,50 +3251,50 @@ static void pl_draw(uint32_t now)
             bmp_printf(FONT(FONT_SMALL, DIM, TB), 16, 10, "%s", ib);
             bmp_printf(FONT(FONT_SMALL, FG, TB), 704 - bmp_string_width(FONT(FONT_SMALL, FG, TB), nb), 10, "%s", nb);
             if (!gal_fh() && lselm != pl_gal_selm) { lselm = pl_gal_selm; bmp_fill(pl_gal_selm ? TB : COLOR_EMPTY, 0, 36, 720, 28); }
-            if (pl_gal_selm && !gal_fh() && !pl_del_n) {   /* PL73; FX288: ve 3x3 v dolni liste; DEL1: pri mazani radek patri „Deleting“ */
+            if (pl_gal_selm && !gal_fh() && !pl_del_n) {   /* in 3x3 it is in the bottom bar; while deleting the row shows "Deleting" */
                 int nm = pl_mk_count();
-                if (nm >= n && ser_mlv_total > n) bmp_printf(FONT(FONT_MED, COLOR_RED, TB), 16, 38, "SELECT  ALL %d clips on card", ser_mlv_total);   /* PL74 */
+                if (nm >= n && ser_mlv_total > n) bmp_printf(FONT(FONT_MED, COLOR_RED, TB), 16, 38, "SELECT  ALL %d clips on card", ser_mlv_total);
                 else bmp_printf(FONT(FONT_MED, nm ? COLOR_RED : COLOR_YELLOW, TB), 16, 38, "SELECT  %d/%d marked   ", nm, n);
             }
         }
-        {   static int ldn = 0, lsm = 0;   /* DEL1: velke nahledy — „Deleting k/n“ s teckami na radku SELECT (y 38) po celou dobu mazani */
+        {   static int ldn = 0, lsm = 0;   /* large previews: "Deleting k/n" with dots on the SELECT row (y 38) for the whole deletion */
             if (pl_del_n && !gal_fh()) { static uint32_t ldt = 0; if (!ldn) { lsm = pl_gal_selm; bmp_fill(TB, 0, 36, 720, 28); }
                 if (now - ldt >= 100u) { ldt = now; char bd[48]; pl_del_text(bd, sizeof(bd), now, 1); bmp_printf(FONT(FONT_MED, COLOR_YELLOW, TB), 16, 38, "%s", pl_pad(bd, 28)); } }
-            else if (ldn && !gal_fh()) { if (!pl_gal_selm) bmp_fill(COLOR_EMPTY, 0, 36, 720, 28); lselm = lsm; lk[0] = 0; lt = 0; }   /* konec: radek pryc / SELECT znovu */
+            else if (ldn && !gal_fh()) { if (!pl_gal_selm) bmp_fill(COLOR_EMPTY, 0, 36, 720, 28); lselm = lsm; lk[0] = 0; lt = 0; }   /* done: clear the row / show SELECT again */
             ldn = pl_del_n; }
-        {   const uint32_t bk = pl_badge_key; pl_gal_badges();   /* FX285: popisky dlazdic prekreslene ⇒ legendu znovu navrch */
+        {   const uint32_t bk = pl_badge_key; pl_gal_badges();   /* tile labels redrawn -> draw the legend on top again */
             static int hsel = -1;
-            if (pl_gal_help && !pl_del_dlg) {   /* FX285 (user 20.10.: „INFO jen zobrazovat a schovavat legendu jako pri prehravani klipu, Q prepina nahledy“) */
+            if (pl_gal_help && !pl_del_dlg) {   /* INFO only shows / hides the legend, like in playback; Q switches the preview size */
                 static const char * const hk[11] = { "SET", "", "", "top dial", "rear dial", "Q", "RATE", "trash", "zoom", "INFO", "MENU, PLAY" };
                 static const char * const ha[11] = { "play clip", "previous / next clip", "row up / down", "page", "previous / next clip", "small / large previews", "select clips", "delete clip", "play clip", "legend on / off", "exit" };
                 static const char * const sk[6] = { "SET", "Q", "trash", "RATE", "zoom", "INFO" };
                 static const char * const sa[6] = { "mark / unmark", "all / none", "delete marked", "done (end select)", "play clip", "legend on / off" };
                 static uint32_t lht = 0;
                 const int x0 = PU_HLP_X + 16, xa = x0 + 15 * 8, y0 = PU_HLP_Y + 12, full = !pu_help_on || hsel != pl_gal_selm || bk != pl_badge_key;
-                const int nr = pl_gal_selm ? 6 : 11, hh = 16 * nr + 20;   /* FX293: 12 px nad 1. a pod poslednim radkem (FONT_SMALL 12 px, krok 16) — 196 / 116 px misto 220 */
-                if (full) { if (pu_help_on && pu_hlp_h > hh) { bmp_fill(COLOR_EMPTY, PU_HLP_X, PU_HLP_Y + hh, PU_HLP_W, pu_hlp_h - hh); pl_badge_key = 0xFFFFFFFFu; }   /* mensi blok (SELECT) ⇒ zbytek smazat, popisky dlazdic pod nim znovu */
-                    pu_help_on = 1; hsel = pl_gal_selm; pu_hlp_h = hh; pu_hb_pal(); bmp_fill(PU_HB, PU_HLP_X, PU_HLP_Y, PU_HLP_W, hh); }   /* FX286: krytejsi pozadi */
-                if (full || now - lht >= 1000u) { lht = now;   /* staticky text: pri zmene / 1× za s */
+                const int nr = pl_gal_selm ? 6 : 11, hh = 16 * nr + 20;   /* 12 px above the first and below the last row (FONT_SMALL 12 px, step 16) - 196 / 116 px instead of 220 */
+                if (full) { if (pu_help_on && pu_hlp_h > hh) { bmp_fill(COLOR_EMPTY, PU_HLP_X, PU_HLP_Y + hh, PU_HLP_W, pu_hlp_h - hh); pl_badge_key = 0xFFFFFFFFu; }   /* smaller block (SELECT) -> erase the rest, redraw the tile labels below it */
+                    pu_help_on = 1; hsel = pl_gal_selm; pu_hlp_h = hh; pu_hb_pal(); bmp_fill(PU_HB, PU_HLP_X, PU_HLP_Y, PU_HLP_W, hh); }   /* more opaque background */
+                if (full || now - lht >= 1000u) { lht = now;   /* static text: on change / once per second */
                     for (int r = 0; r < nr; r++) {
                         bmp_printf(FONT(FONT_SMALL, FG, PU_HB), x0, y0 + r * 16, "%s", pl_gal_selm ? sk[r] : hk[r]);
                         bmp_printf(FONT(FONT_SMALL, DIM, PU_HB), xa, y0 + r * 16, "%s", pl_pad(pl_gal_selm ? sa[r] : ha[r], 32));
                     }
-                    if (!pl_gal_selm) { pu_arrow(0, x0, y0 + 16, FG); pu_arrow(1, x0 + 10, y0 + 16, FG); pu_arrow(2, x0, y0 + 32, FG); pu_arrow(3, x0 + 12, y0 + 32, FG); }   /* ◀ ▶ / ▲ ▼ */
+                    if (!pl_gal_selm) { pu_arrow(0, x0, y0 + 16, FG); pu_arrow(1, x0 + 10, y0 + 16, FG); pu_arrow(2, x0, y0 + 32, FG); pu_arrow(3, x0 + 12, y0 + 32, FG); }   /* left / right, up / down arrows */
                 }
-            } else if (pu_help_on) { pu_help_hide(); hsel = -1; pl_badge_key = 0xFFFFFFFFu; }   /* schovat ⇒ popisky dlazdic pod blokem znovu */
+            } else if (pu_help_on) { pu_help_hide(); hsel = -1; pl_badge_key = 0xFFFFFFFFu; }   /* hide -> redraw the tile labels below the block */
         }
-        if (gal_fh()) {   /* FX288 (user 20.10.: „max na jeden radek“): dolni lista — info vybraneho klipu / SELECT / zprava; vpravo generovani */
+        if (gal_fh()) {   /* bottom bar (one row): selected clip info / SELECT / message; preview generation on the right */
             static uint32_t bt2 = 0; char bt[96]; int bc = DIM;
-            if (pl_del_n) { pl_del_text(bt, sizeof(bt), now, 0); bc = COLOR_YELLOW; }   /* DEL1: po celou dobu mazani (klic bez tecek ⇒ lista se nemaze) */
+            if (pl_del_n) { pl_del_text(bt, sizeof(bt), now, 0); bc = COLOR_YELLOW; }   /* for the whole deletion (key without the dots -> the bar is not erased) */
             else if (pl_msg_t && now - pl_msg_t < 4000u) { snprintf(bt, sizeof(bt), "%s", pl_msg); bc = COLOR_YELLOW; }
-            else if (pl_gal_selm) { const int nm = pl_mk_count(); bc = COLOR_YELLOW; (void)nm;   /* user 27.10.: oznacovani zlute (drive cervene pri oznacenych) */
+            else if (pl_gal_selm) { const int nm = pl_mk_count(); bc = COLOR_YELLOW; (void)nm;   /* select mode in yellow */
                 if (nm >= n && ser_mlv_total > n) snprintf(bt, sizeof(bt), "SELECT  ALL %d clips on card", ser_mlv_total); else snprintf(bt, sizeof(bt), "SELECT  %d/%d marked", nm, n); }
             else gal_info_text(bt, sizeof(bt), n ? &ser_mlv[sel] : 0);
             char k2[128]; snprintf(k2, sizeof(k2), "%s|%d|%d", bt, bc, (int)pl_gal_busy);
             const int ch2 = strcmp(k2, gal_bk2) != 0;
             if (ch2 || now - bt2 > (pl_del_n ? 100u : 1000u)) { bt2 = now;
                 if (ch2) { snprintf(gal_bk2, sizeof(gal_bk2), "%s", k2); bmp_fill(TB, 0, 480 - PU_TOP_H, 720, PU_TOP_H); }
-                if (pl_del_n) pl_del_text(bt, sizeof(bt), now, 1);   /* DEL1: tecky (pevna sirka 3 znaky ⇒ bez mazani listy) */
+                if (pl_del_n) pl_del_text(bt, sizeof(bt), now, 1);   /* dots (fixed width of 3 characters -> no bar erase) */
                 bmp_printf(FONT(FONT_SMALL, bc, TB), 16, 480 - PU_TOP_H + 10, "%s", bt);
                 if (pl_gal_busy) { const char *g = "Generating previews..."; bmp_printf(FONT(FONT_SMALL, COLOR_YELLOW, TB), 704 - bmp_string_width(FONT(FONT_SMALL, COLOR_YELLOW, TB), g), 480 - PU_TOP_H + 10, "%s", g); } }
             return; }
@@ -3240,19 +3305,20 @@ static void pl_draw(uint32_t now)
         return;
     }
     static int last_vis = -1;
-    /* PU6 (08.10., user: „at to zmizi chvili po tom, co se snizi opacita“): auto OSD — po klavese 2,5 s plne, pak tlumene (idle), ve 4 s pryc */
+    /* auto OSD: full for 2.5 s after a key press, then dimmed (idle), gone after 4 s */
     int vis = pl_osd ? pl_osd : ((pl_pause || now - pl_key_t < 4000u || pl_switching || (pl_msg_t && now - pl_msg_t < 3000u)) ? 1 : 0);
-    /* PU2 (08.10., user): video pres celou vysku, lisy PRUHLEDNE pres obraz — nahore 0..31, dole 432..479, krytí A = COLOR_TRANSPARENT_BLACK
-     * (test PU1: A nejlepsi); text ma stejne pozadi ⇒ zadny tmavsi obdelnik kolem pismen. Mimo lisy jen docasne zpravy/napoveda (taky TB). */
+    /* Video over the full height, bars transparent over the image: top 0..31, bottom 432..479, COLOR_TRANSPARENT_BLACK;
+     * the text has the same background -> no darker box around the letters.
+     * Outside the bars only temporary messages / help (also TB). */
     if (vis != last_vis) { if (vis != 2) pu_help_hide(); pl_bars_clear(); last_vis = vis; if (vis) { bmp_fill(TB, 0, 0, 720, PU_TOP_H); bmp_fill(TB, 0, 480 - PU_BOT_H, 720, PU_BOT_H); } }
     if (!vis) return;
-    {   static uint32_t lh = 0; if (now - lh >= 200u) { lh = now;   /* PU3 */
+    {   static uint32_t lh = 0; if (now - lh >= 200u) { lh = now;   /* fill the bar holes (see pu_fill_holes) */
             pu_fill_holes(0, 0, 720, PU_TOP_H); pu_fill_holes(0, 480 - PU_BOT_H, 720, PU_BOT_H);
             if (pu_help_on) { pu_hb_pal(); pu_fill_holes_c(PU_HLP_X, PU_HLP_Y, PU_HLP_W, pu_hlp_h, PU_HB); } } }
-    /* nahore — 1 radek: PU4 (user) vlevo info o klipu, vpravo nazev + poradi, oboje malym pismem; pri prehravani tlumene barvy */
+    /* top - one row: clip info on the left, name + position on the right, both small font; dimmed colours while playing */
     int playing = !pl_pause && !pl_switching && !pl_loading;
-    int idle = playing && now - pl_key_t > 2500u;   /* PL18: po chvili bez klaves jeste tlumeneji */
-    int fg = idle ? COLOR_GRAY(18) : playing ? COLOR_GRAY(40) : FG, dim = idle ? COLOR_GRAY(10) : playing ? COLOR_GRAY(28) : DIM;   /* PL20: tlumeneji */
+    int idle = playing && now - pl_key_t > 2500u;   /* after a while without keys even dimmer */
+    int fg = idle ? COLOR_GRAY(18) : playing ? COLOR_GRAY(40) : FG, dim = idle ? COLOR_GRAY(10) : playing ? COLOR_GRAY(28) : DIM;   /* dimmed colours while playing */
     {   int ld = pl_switching || pl_loading; static char ib[80], nb[48], lk[132];
         if (ld) snprintf(ib, sizeof(ib), "Loading...");
         else {
@@ -3261,26 +3327,26 @@ static void pl_draw(uint32_t now)
                      pl_inf.shut_us ? (int)(1000000u / pl_inf.shut_us) : 0, (int)(pl_inf.apert / 100u), (int)((pl_inf.apert / 10u) % 10u), (int)pl_kelvin(), pl_inf.d, pl_inf.mo, pl_inf.h, pl_inf.mi);
         }
         snprintf(nb, sizeof(nb), "%s %d/%d", pr_m ? pl_base(pr_m->path) : "-", pl_cur_clip + 1, ser_nmlv);
-        {   char k[132]; snprintf(k, sizeof(k), "%s|%s", ib, nb); if (strcmp(lk, k)) { snprintf(lk, sizeof(lk), "%s", k); bmp_fill(TB, 0, 8, 720, 16); } }   /* zmena textu ⇒ smazat radek */
+        {   char k[132]; snprintf(k, sizeof(k), "%s|%s", ib, nb); if (strcmp(lk, k)) { snprintf(lk, sizeof(lk), "%s", k); bmp_fill(TB, 0, 8, 720, 16); } }   /* text changed -> erase the row */
         bmp_printf(FONT(FONT_SMALL, ld ? COLOR_YELLOW : dim, TB), 16, 10, "%s", ib);
         bmp_printf(FONT(FONT_SMALL, fg, TB), 704 - bmp_string_width(FONT(FONT_SMALL, fg, TB), nb), 10, "%s", nb);
     }
-    if (vis == 2 && !pl_del_dlg) {   /* PU4: napoveda (ovladani + aktualni rychlost/smycka) a vyvojove udaje v jednolitem pruhlednem bloku uprostred */
-        static const char * const hk[11] = { "SET", "", "    top dial", "rear dial",   /* PU10: sipky kreslene (pu_arrow) */ "Q", "RATE", "Creative photo", "INFO", "zoom", "trash", "MENU, PLAY" };
+    if (vis == 2 && !pl_del_dlg) {   /* help (controls + current speed / loop) and developer data in one transparent block in the centre */
+        static const char * const hk[11] = { "SET", "", "    top dial", "rear dial",   /* arrows are drawn (pu_arrow) */ "Q", "RATE", "Creative photo", "INFO", "zoom", "trash", "MENU, PLAY" };
         static const char * const ha[11] = { "pause / play", "frame (hold = fast)", "previous / next clip", "-5 s / +5 s", 0, 0, 0, "OSD: basic, + help, auto hide", "gallery", "delete clip", "exit" };
         const int x0 = PU_HLP_X + 16, xa = x0 + 15 * 8, y0 = PU_HLP_Y + 12;
-        static int lkey = -1; static uint32_t lt = 0; int key = pl_rt | (pl_loop << 1) | (pl_mute << 2) | (pl_slow << 3) | (pl_hfr() << 4), full = 0;   /* HFR2 */
-        if (!pu_help_on) { pu_help_on = 1; pu_hlp_h = PU_HLP_H; pu_hb_pal(); bmp_fill(PU_HB, PU_HLP_X, PU_HLP_Y, PU_HLP_W, PU_HLP_H); full = 1; }   /* FX286: krytejsi pozadi */
-        if (full || key != lkey || now - lt >= 1000u) {   /* staticky text: jen pri zmene / 1× za s (kdyby ho neco smazalo) */
+        static int lkey = -1; static uint32_t lt = 0; int key = pl_rt | (pl_loop << 1) | (pl_mute << 2) | (pl_slow << 3) | (pl_hfr() << 4), full = 0;   /* + high frame rate clip state */
+        if (!pu_help_on) { pu_help_on = 1; pu_hlp_h = PU_HLP_H; pu_hb_pal(); bmp_fill(PU_HB, PU_HLP_X, PU_HLP_Y, PU_HLP_W, PU_HLP_H); full = 1; }   /* more opaque background */
+        if (full || key != lkey || now - lt >= 1000u) {   /* static text: only on change / once per second (in case something erased it) */
             lkey = key; lt = now;
             for (int i = 0; i < 11; i++) {
                 const char *t = ha[i] ? ha[i] : i == 4 ? (pl_slow_on() ? "speed: slow motion" : pl_rt ? "speed: real time" : "speed: all frames") : i == 5 ? (pl_loop ? "loop: ON" : "loop: OFF")
-                              : (pl_rt && pl_hfr()) ? (pl_slow ? "slow motion: ON" : "slow motion: OFF") : (pl_mute ? "mute: ON" : "mute: OFF");   /* HFR2 */
+                              : (pl_rt && pl_hfr()) ? (pl_slow ? "slow motion: ON" : "slow motion: OFF") : (pl_mute ? "mute: ON" : "mute: OFF");   /* high frame rate clip: slow motion row instead of mute */
                 bmp_printf(FONT(FONT_SMALL, FG, PU_HB), x0, y0 + i * 16, "%s", hk[i]);
                 bmp_printf(FONT(FONT_SMALL, DIM, PU_HB), xa, y0 + i * 16, "%s", pl_pad(t, 32));
             }
-            pu_arrow(0, x0, y0 + 16, FG); pu_arrow(1, x0 + 10, y0 + 16, FG);           /* ◀ ▶ */
-            pu_arrow(2, x0, y0 + 32, FG); pu_arrow(3, x0 + 12, y0 + 32, FG);           /* ▲ ▼ + „top dial“ */
+            pu_arrow(0, x0, y0 + 16, FG); pu_arrow(1, x0 + 10, y0 + 16, FG);           /* left / right */
+            pu_arrow(2, x0, y0 + 32, FG); pu_arrow(3, x0 + 12, y0 + 32, FG);           /* up / down + "top dial" */
         }
         uint32_t el = now - pl_t_start; if (!el) el = 1; char db[72];
         snprintf(db, sizeof(db), "frame %d (%d/%d)  decode %d.%d fps  SD %s",
@@ -3288,25 +3354,25 @@ static void pl_draw(uint32_t now)
                  !pr_path[1][0] ? "-" : rd_dead[1] ? "ERROR" : rd_okm[1][0] + rd_okm[1][1] + rd_okm[1][2] + rd_okm[1][3] ? "OK" : "?");
         bmp_printf(FONT(FONT_SMALL, COLOR_GRAY(50), PU_HB), x0, y0 + 11 * 16 + 8, "%s", pl_pad(db, 50));
     }
-    /* dole: zprava, cas, ikona stavu, osa */
+    /* bottom: message, time, state icon, timeline */
     if (pl_msg_t && now - pl_msg_t < 4000u) bmp_printf(FONT(FONT_MED, COLOR_YELLOW, TB), 20, 392, "%s", pl_pad(pl_msg, 44));
-    else bmp_fill(COLOR_EMPTY, 0, 388, 720, 480 - PU_BOT_H - 388);   /* PU2: mimo lisu nic (driv cerny obdelnik) */
+    else bmp_fill(COLOR_EMPTY, 0, 388, 720, 480 - PU_BOT_H - 388);   /* nothing outside the bar */
     char a[16], b[16];
     uint32_t fr0 = pv_n ? pv_fr[0] : 0, frl = pv_n ? pv_fr[pv_n - 1] : 0;
-    uint32_t tot = frl - fr0 + 1u, cur = pl_switching ? 0u : pl_eof ? tot - 1u : pl_cur_fr >= fr0 ? pl_cur_fr - fr0 : 0u;   /* FX530: konec klipu = osa i cas na konci (realny cas mohl posledni snimky preskocit) */
+    uint32_t tot = frl - fr0 + 1u, cur = pl_switching ? 0u : pl_eof ? tot - 1u : pl_cur_fr >= fr0 ? pl_cur_fr - fr0 : 0u;   /* end of clip = timeline and time at the end (real-time playback may have skipped the last frames) */
     if (pl_switching) { snprintf(a, sizeof(a), "--:--"); snprintf(b, sizeof(b), "--:--"); }
     else { pl_tc(a, sizeof(a), pl_fr_ms(cur)); pl_tc(b, sizeof(b), pl_fr_ms(tot)); }
-    {   char t[40]; snprintf(t, sizeof(t), "%s / %s", a, b);   /* PU8 (user): „ted / celkem“; PU9: cas uprostred, play vlevo, reproduktor vpravo */
+    {   char t[40]; snprintf(t, sizeof(t), "%s / %s", a, b);   /* "current / total"; time in the centre, play icon left, speaker right */
         static int lw = -1; int w = bmp_string_width(FONT(FONT_SMALL, fg, TB), t);
-        if (w != lw) { lw = w; bmp_fill(TB, 200, 440, 320, 14); }   /* jina delka (hodina+) ⇒ smazat zbytky */
+        if (w != lw) { lw = w; bmp_fill(TB, 200, 440, 320, 14); }   /* different width (hour+) -> erase leftovers */
         bmp_printf(FONT(FONT_SMALL, fg, TB), 360 - w / 2, 442, "%s", t); }
-    {   int ik = (pl_switching || pl_loading) ? 0 : pl_eof ? 3 : pl_pause ? 2 : 1; static int lik = -1;   /* PU4: ikona misto „real time / all frames“ */
-        if (ik != lik) { lik = ik; bmp_fill(TB, 17, 440, 16, 16); }   /* PU9: vlevo, zarovnane se zacatkem osy (x 20) */
+    {   int ik = (pl_switching || pl_loading) ? 0 : pl_eof ? 3 : pl_pause ? 2 : 1; static int lik = -1;   /* state icon */
+        if (ik != lik) { lik = ik; bmp_fill(TB, 17, 440, 16, 16); }   /* left, aligned with the start of the timeline (x 20) */
         pu_icon(ik, 25, 442, pl_pause && !pl_eof ? COLOR_YELLOW : fg);
-        static int lsp = -1; int sp = !au_clip_ok() ? 0 : (pl_mute || !pl_snd || pl_slow_on()) ? 4 : 5;   /* HFR2: slow motion = bez zvuku */   /* PU8: reproduktor vpravo — 5 hraje, 4 ztlumeno, 0 klip bez zvuku */
+        static int lsp = -1; int sp = !au_clip_ok() ? 0 : (pl_mute || !pl_snd || pl_slow_on()) ? 4 : 5;   /* slow motion = no sound */   /* speaker on the right: 5 sound on, 4 muted, 0 clip without sound */
         if (sp != lsp) { lsp = sp; bmp_fill(TB, 684, 440, 20, 16); }
         if (sp) pu_icon(sp, 692, 442, fg);
-        static int llp = -1; int lp = pl_loop ? 6 : 7;   /* PU10 (user): opakovani pred reproduktorem, preskrtnute = loop VYP (RATE) */
+        static int llp = -1; int lp = pl_loop ? 6 : 7;   /* loop icon before the speaker, crossed out = loop OFF (RATE) */
         if (lp != llp) { llp = lp; bmp_fill(TB, 662, 440, 20, 16); }
         pu_icon(lp, 670, 442, fg); }
     {   const int x0 = 20, w = 680, y = 466;
@@ -3319,9 +3385,10 @@ static void pl_draw(uint32_t now)
         bmp_fill(pl_pause ? COLOR_YELLOW : fg, x0 + p - 2 < x0 ? x0 : x0 + p - 2, y - 4, 5, 14);
     }
 }
-/* CL5 (05.10.) — task_create pl_dec = 5 (STABLE_2, GL6, CL4: po vice REC / Raw detect error) = zadny volny slot uloh.
- * Kdo je drzi: vypis ulohy ML (male jmeno) — id, priorita, stav (0 ready 1 wait 2 susp), wait_id (0 sleep 1 sem 2 flag 3 sendmq 4 recvmq 5 mutex). */
-static void pl_tasks_dump(void)   /* CL6: i ulohy Canonu (jen jmena), tattr_t/task_is_ml v lvfix.c */
+/* task_create returned 5 = no free task slot (seen after several recordings). Dump who holds the slots:
+ * ML tasks (lower-case names) - id, priority, state (0 ready 1 wait 2 susp),
+ * wait_id (0 sleep 1 sem 2 flag 3 sendmq 4 recvmq 5 mutex). */
+static void pl_tasks_dump(void)   /* Canon tasks too (names only); tattr_t / task_is_ml come from lvfix */
 {
     tattr_t a; int nall = 0, nml = 0;
     SP(122, (int)task_max);
@@ -3340,14 +3407,14 @@ static void pl_tasks_dump(void)   /* CL6: i ulohy Canonu (jen jmena), tattr_t/ta
     }
     SP(126, nall, nml);
 }
-/* PS1 (05.10.) — HLIDAC ZASEKNUTI PREHRAVACE. STABLE_7: po prepinani klipu (2121 → 2120 → 2121) prehravac uvizl, user vypnul
- * (pl_shut ⇒ „NOUZOVY UKLID“), souhrn useknuty ⇒ nevime, kdo stal. Vola se z pl_step (rl_task lvfix, 100 ms) — NEZAVISLE
- * na dekoderu (LP2: dekoder je ve smycce ulohy sezeni). Prehrava se (ne pauza/nacitani/konec klipu) a 3 s zadny novy dekodovany snimek ⇒ 1× za epizodu stav do souhrnu (RAM). */
+/* Player stall watchdog. Called from pl_step (lvfix rl_task, 100 ms), independent of the decoder (the decoder runs in the
+ * session task loop). While playing (not paused / loading / end of clip) with no new decoded frame for 3 s -> log the
+ * state once per episode to the summary (RAM), so a hang that ends with a power-off still leaves a record. */
 static void pl_stall_check(uint32_t now)
 {
     static uint32_t last_ok = 0, t_ok = 0, logged = 0;
     if (!pl_streaming || pl_pause || pl_loading || !pv_n || pl_quit || pl_eof || pl_mode == 1) { t_ok = now; last_ok = pr_ok; logged = 0; return; }
-    if (pr_ok != last_ok || !t_ok) { last_ok = pr_ok; t_ok = now ? now : 1u; logged = 0; return; }   /* PS2: 1. volani (t_ok 0) = falesny STALL v PS1 */
+    if (pr_ok != last_ok || !t_ok) { last_ok = pr_ok; t_ok = now ? now : 1u; logged = 0; return; }   /* the first call (t_ok 0) would report a false stall */
     if (logged || now - t_ok < 3000u) return;
     logged = 1;
     SP(127,
@@ -3356,27 +3423,28 @@ static void pl_stall_check(uint32_t now)
        (int)rd_mode[0], (int)rd_mode[1], pr_path[1][0] ? "ano" : "ne", (int)pl_bst[0], (int)pl_bst[1], (int)pl_bst[2], (int)pl_bk[0], (int)pl_bk[1], (int)pl_bk[2],
        (int)pl_bg[0], (int)pl_bg[1], (int)pl_bg[2], 0, (int)pr_run, (int)rd_runn);
 }
-/* ── klavesy ── */
-/* AU3 (08.10., user: „creative button nefunguje“): Ghidra gui_massive_event_loop FF1A7BBC — BGMT kod → GUI udalost: 0x12 → 0x10000012
- * = IDLEHandler PRESS_MAGNIFY_BUTTON (= ML BGMT_PRESS_ZOOM_IN, kalibrace), 0x23 → 0x10000018 = PRESS_PICTURE_EDIT (Creative photo,
- * nad RATE); ML 5D3 gui.h ma BGMT_PICSTYLE 0x13 (→ 0x10000013, v IDLE nic) ⇒ modul tlacitko nedostal (preklad 0 ⇒ pl_keypress ho
- * spolkl). ⇒ surova udalost (bez zmeny jadra ML): param 0x23 = mute. Posledni surove kody do PnnSUM (hlidac). */
+/* -- keys -- */
+/* Creative photo button. Ghidra gui_massive_event_loop FF1A7BBC - BGMT code -> GUI event: 0x12 -> 0x10000012
+ * = IDLEHandler PRESS_MAGNIFY_BUTTON (= ML BGMT_PRESS_ZOOM_IN), 0x23 -> 0x10000018 = PRESS_PICTURE_EDIT (Creative photo,
+ * above RATE); ML 5D3 gui.h has BGMT_PICSTYLE 0x13 (-> 0x10000013, nothing in IDLE) -> the module never got the button
+ * (translated to 0, swallowed by pl_keypress). So use the raw event (no ML core change): param 0x23 = mute. */
 #define PL_BGMT_CREATIVE 0x23
 static unsigned int pl_keypress_raw(unsigned int raw)
 {
     struct event *e = (struct event *)raw;
     if (!lf || !pl_on || !e || (pl_keys_free && pl_on)) return 1;
     if (e->type == 0) pl_nrawk++;
-    if (e->type == 0 && e->param == PL_BGMT_CREATIVE && pl_streaming && pl_rt && pl_hfr()) {   /* HFR2: HFR klip — realny cas se zvukem / slow motion bez zvuku (jen priznak + pl_seek, jako Q) */
+    if (e->type == 0 && e->param == PL_BGMT_CREATIVE && pl_streaming && pl_rt && pl_hfr()) {   /* high frame rate clip: real time with sound / slow motion without sound (flag + pl_seek only, like Q) */
         pl_slow = !pl_slow; pl_key_t = (uint32_t)get_ms_clock(); pl_seek((int32_t)pl_cur_k, pl_pause);
         PL_MSG("%s", pl_slow ? "slow motion 23.976 fps (no sound)" : "real time"); return 0; }
-    if (e->type == 0 && e->param == PL_BGMT_CREATIVE && pl_streaming) {   /* mute ZAP/VYP, drzi do odtlumeni */
+    if (e->type == 0 && e->param == PL_BGMT_CREATIVE && pl_streaming) {   /* mute on / off, stays until unmuted */
         pl_mute = !pl_mute; pl_key_t = (uint32_t)get_ms_clock();
         PL_MSG("sound %s", pl_mute ? "muted" : !pl_snd ? "off in menu" : !au_clip_ok() ? "on (clip has no sound)" : "on"); return 0; }
     return 1;
 }
-/* FX297 (export, lvfix weak): klavesu PLAY mimo sezeni pl_keypress SPOLKNE (pod Loading, zruseni cekani, start prehravace) ⇒ Canon LV nekonci ⇒ lvfix (jeho CBR muze
- * bezet drive) nezastavi a1 — prehravac 1x1 se pripoji k bezicimu a1 (x5_attach 2). Tytez podminky jako nize, jen cteni (pl_ready v 1x1 = x5_geo). */
+/* Exported (weak in lvfix): pl_keypress SWALLOWS the PLAY key outside a session (under Loading, cancelling a wait, starting
+ * the player) -> Canon LV does not end -> lvfix (its CBR may run first) must not stop a1; the 1x1 player attaches to the
+ * running a1 (x5_attach 2). Same conditions as below, read only (pl_ready in 1x1 = x5_geo). */
 int lvplay_takes_play(void)
 {
     if (!lf || pl_on) return 0;
@@ -3384,11 +3452,13 @@ int lvplay_takes_play(void)
     if (gui_menu_shown()) return 0;
     return pl_req || (pl_playbtn && pl_ready());
 }
-/* FX526 export (crop_rec weak, cm_hp_rearm_tick): prehravac drzi LV — sezeni, pozadavek, Loading, prepnuti / restart sezeni, navrat rezimu (PX5/PX6), zhasnuty displej navratu */
+/* Exported (weak in crop_rec, cm_hp_rearm_tick): the player holds LV - session, request, Loading, mode switch / session
+ * restart, mode return, display dark during the return. */
 int lvplay_busy(void) { return pl_on || pl_req || xs_on || pl_xm_active || pl_xm_restore || pl_xm_want || pl_relaunch >= 0 || pl_relaunch_gal || pl_xm_dark; }
-/* KL1 (10.11.2026, user: „pri kazdem nasem overlayi zamek“): uvnitr sezeni klavesy spolknout pod Loading (xs_on: klip / galerie jineho rezimu, navrat
- * do LV) a za pripravy („Opening player“ do rozjezdu proudu; driv MENU / PLAY / kos sezeni ukoncily uprostred pripravy). Pojistka: priprava
- * > 10 s od startu sezeni ⇒ ukonceni zase jde (zaseknuty klip). Uvolneni tlacitek dal (pl_hold_dir). Mimo sezeni Loading zamyka uz PX2 / KRYT2 P3. */
+/* Key lock: inside a session swallow keys under Loading (xs_on: clip / gallery of another mode, return to LV) and during
+ * preparation ("Opening player" until the stream runs; otherwise MENU / PLAY / trash ended the session mid-preparation).
+ * Fallback: preparation > 10 s since session start -> exit works again (stuck clip). Key releases still pass (pl_hold_dir).
+ * Outside a session the Loading / wait covers already lock the keys. */
 static int pl_unpress(unsigned int k)
 {
     return k == MODULE_KEY_UNPRESS_HALFSHUTTER || k == MODULE_KEY_UNPRESS_FULLSHUTTER || k == MODULE_KEY_UNPRESS_SET || k == MODULE_KEY_UNPRESS_UDLR
@@ -3396,65 +3466,65 @@ static int pl_unpress(unsigned int k)
 }
 static unsigned int pl_keypress(unsigned int key)
 {
-    if (!lf) return 1;   /* bez lvfix nic */
-    if (PH_HOLD && (key == MODULE_KEY_REC || key == MODULE_KEY_LV)) { ph_rec_eat++; return 0; }   /* PH3: RAW vypnul prehravac ⇒ Canon H.264 REC nesmi zacit (okno NV12 / sada T3) */
-    if (pl_keys_free && pl_on) return 1;   /* PL20: jen do konce sezeni (PL19: zustalo 1 ⇒ dalsi PLAY = Canon / mlv_play) */
-    if (pl_on && key) pl_nkeys++;   /* PL6: klavesy v sezeni (pocet cte i vzorkovac lvtest) */
-    if (!pl_on && xs_on && key) {   /* PX2: prepinani rezimu pod „Loading“ */
-        if (pw_cov && pl_req && key == MODULE_KEY_PLAY) { pl_req = 0; snprintf(pl_stat, sizeof(pl_stat), "cancelled: %s", pl_why[0] ? pl_why : "-"); }   /* KRYT2 P3: PLAY = zrusit cekani (odkryje PX2) */
+    if (!lf) return 1;   /* nothing without lvfix */
+    if (PH_HOLD && (key == MODULE_KEY_REC || key == MODULE_KEY_LV)) { ph_rec_eat++; return 0; }   /* RAW was turned off by the player -> Canon H.264 REC must not start (NV12 window) */
+    if (pl_keys_free && pl_on) return 1;   /* only until the session ends (if it stayed 1, the next PLAY would go to Canon / mlv_play) */
+    if (pl_on && key) pl_nkeys++;   /* keys in the session (the count is also read by the lvtest sampler) */
+    if (!pl_on && xs_on && key) {   /* mode switch under "Loading" */
+        if (pw_cov && pl_req && key == MODULE_KEY_PLAY) { pl_req = 0; snprintf(pl_stat, sizeof(pl_stat), "cancelled: %s", pl_why[0] ? pl_why : "-"); }   /* PLAY = cancel the wait (the cover watchdog reveals) */
         return 0; }
     if (!pl_on) {
         if (pl_req && !gui_menu_shown() && key == MODULE_KEY_PLAY) { pl_req = 0; pl_clear = 1; snprintf(pl_stat, sizeof(pl_stat), "cancelled: %s", pl_why[0] ? pl_why : "-"); return 0; }
-        if (!pl_req && pl_playbtn && key == MODULE_KEY_PLAY && pl_ready()) { pl_gal_start = 0; pl_menu_sel = 0; pl_req_key = 1; pl_req = 1; return 0; }   /* PL16: PLAY v 1x3 LV ⇒ rovnou prehravac nejnovejsiho klipu (galerie jen lupa); jinde Canon */
-        return 1; }   /* PL1d: MENU uz nerusi (otevreni menu = kontrola stavu) */
+        if (!pl_req && pl_playbtn && key == MODULE_KEY_PLAY && pl_ready()) { pl_gal_start = 0; pl_menu_sel = 0; pl_req_key = 1; pl_req = 1; return 0; }   /* PLAY in a ready LV -> player with the newest clip (gallery = zoom key); elsewhere Canon */
+        return 1; }   /* MENU does not cancel (opening the menu is used to check the state) */
     uint32_t now = (uint32_t)get_ms_clock();
-    if (pl_del_cov && key == MODULE_KEY_MENU) { if (!pl_del_stop) { pl_del_stop = 1; cov_rdw = 1; } return 0; }   /* DLC1: MENU = stop mazani (radek s tlacitkem zmizi pri prekresleni) */
-    if (key && !pl_unpress(key) && (xs_on || (!pl_streaming && (int32_t)(now - pl_tq0) < 10000))) { pl_kl_n++; return 0; }   /* KL1 */
-    if (pl_del_dlg) {   /* PL17: dialog smazani */
+    if (pl_del_cov && key == MODULE_KEY_MENU) { if (!pl_del_stop) { pl_del_stop = 1; cov_rdw = 1; } return 0; }   /* MENU = stop deleting (the row with the button disappears on redraw) */
+    if (key && !pl_unpress(key) && (xs_on || (!pl_streaming && (int32_t)(now - pl_tq0) < 10000))) { pl_kl_n++; return 0; }   /* key lock, see pl_unpress */
+    if (pl_del_dlg) {   /* delete dialog */
         switch (key) {
-            case MODULE_KEY_TRASH: pl_del_dlg = 0; pl_quit = 1; return 0;   /* 2× kos = konec */
+            case MODULE_KEY_TRASH: pl_del_dlg = 0; pl_quit = 1; return 0;   /* trash twice = exit */
             case MODULE_KEY_MENU: case MODULE_KEY_PLAY: pl_del_dlg = 0; pl_quit = 1; return 0;
             case MODULE_KEY_PRESS_LEFT: case MODULE_KEY_PRESS_RIGHT: case MODULE_KEY_WHEEL_UP: case MODULE_KEY_WHEEL_DOWN: case MODULE_KEY_WHEEL_LEFT: case MODULE_KEY_WHEEL_RIGHT:
                 pl_del_yes = !pl_del_yes; return 0;
             case MODULE_KEY_PRESS_SET: case MODULE_KEY_JOY_CENTER:
-                if (pl_del_yes) pl_del_req = pl_del_cnt > 0 ? -2 : pl_mode == 1 ? pl_gal_sel : pl_cur_clip;   /* PL73: −2 = oznacene */
+                if (pl_del_yes) pl_del_req = pl_del_cnt > 0 ? -2 : pl_mode == 1 ? pl_gal_sel : pl_cur_clip;   /* -2 = marked clips */
                 pl_del_dlg = 0; return 0;
-            case MODULE_KEY_INFO: case MODULE_KEY_Q: pl_del_dlg = 0; return 0;   /* zrusit */
+            case MODULE_KEY_INFO: case MODULE_KEY_Q: pl_del_dlg = 0; return 0;   /* cancel */
         }
         return 0;
     }
     switch (key) {
         case MODULE_KEY_MENU: case MODULE_KEY_PLAY:
             pl_quit = 1; return 0;
-        case MODULE_KEY_TRASH:   /* PL17: kos = dialog smazani (pri priprave = konec) */
+        case MODULE_KEY_TRASH:   /* trash = delete dialog (during preparation = exit) */
             if (!pl_streaming || pl_switching || pl_loading) { pl_quit = 1; return 0; }
             if (pl_mode == 0 && !pl_pause) { pl_pause = 1; pl_gen++; }
-            pl_del_cnt = pl_mode == 1 && pl_gal_selm ? pl_mk_count() : 0;   /* PL73: oznacene ⇒ hromadne, jinak vybrany klip */
-            pl_del_all = pl_del_cnt > 0 && pl_del_cnt >= ser_nmlv && ser_mlv_total > ser_nmlv;   /* PL74: vse oznaceno a na karte jich je vic nez seznam ⇒ smazat celou kartu */
+            pl_del_cnt = pl_mode == 1 && pl_gal_selm ? pl_mk_count() : 0;   /* marked -> bulk delete, otherwise the selected clip */
+            pl_del_all = pl_del_cnt > 0 && pl_del_cnt >= ser_nmlv && ser_mlv_total > ser_nmlv;   /* all marked and the card has more clips than the list -> delete all clips on the card */
             if (pl_del_all) pl_del_cnt = ser_mlv_total;
             pl_del_yes = 0; pl_del_dlg = 1; pl_key_t = now; return 0;
         case 0: case MODULE_KEY_UNPRESS_SET: case MODULE_KEY_UNPRESS_UDLR:
             pl_hold_dir = 0; return 0;
     }
-    if (!pl_streaming) return 0;   /* priprava: ostatni klavesy ignorovat */
+    if (!pl_streaming) return 0;   /* preparing: ignore other keys */
     pl_key_t = now;
-    if (pl_mode == 1) {   /* PL15: galerie */
+    if (pl_mode == 1) {   /* gallery */
         int n = ser_nmlv, c = pl_gal_sel;
         switch (key) {
-            case MODULE_KEY_PRESS_LEFT: case MODULE_KEY_WHEEL_UP: c--; break;   /* zadni kolecko ±1 */
+            case MODULE_KEY_PRESS_LEFT: case MODULE_KEY_WHEEL_UP: c--; break;   /* rear dial +-1 */
             case MODULE_KEY_PRESS_RIGHT: case MODULE_KEY_WHEEL_DOWN: c++; break;
             case MODULE_KEY_PRESS_UP: c -= gal_cols(); break;
             case MODULE_KEY_PRESS_DOWN: c += gal_cols(); break;
-            case MODULE_KEY_WHEEL_LEFT: c -= gal_per(); break;   /* horni kolecko = stranka */
+            case MODULE_KEY_WHEEL_LEFT: c -= gal_per(); break;   /* top dial = page */
             case MODULE_KEY_WHEEL_RIGHT: c += gal_per(); break;
-            case MODULE_KEY_INFO: pl_gal_help = !pl_gal_help; return 0;   /* FX285 (user): INFO = legenda zap / vyp (mrizka jen Q); PL22: driv 3×2 ↔ 4×3 */
-            case MODULE_KEY_RATE: pl_gal_selm = !pl_gal_selm; pl_mk_clear(); SP(128, pl_gal_selm ? "ZAP" : "VYP"); return 0;   /* PL73: rezim vyberu */
+            case MODULE_KEY_INFO: pl_gal_help = !pl_gal_help; return 0;   /* INFO = legend on / off (grid size only with Q) */
+            case MODULE_KEY_RATE: pl_gal_selm = !pl_gal_selm; pl_mk_clear(); SP(128, pl_gal_selm ? "ZAP" : "VYP"); return 0;   /* select mode */
             case MODULE_KEY_Q:
-                if (pl_gal_selm && n > 0) { int all = pl_mk_count() >= n; for (int i = 0; i < n; i++) ser_mlv[i].mk = !all; pl_gal_mver++; }   /* PL73: vse ↔ nic (i dalsi stranky) */
-                else if (!pl_gal_selm) { pl_gal_grid = !pl_gal_grid; pl_gal_old = -1; }   /* FX284 (user): male ↔ velke nahledy na Q */
+                if (pl_gal_selm && n > 0) { int all = pl_mk_count() >= n; for (int i = 0; i < n; i++) ser_mlv[i].mk = !all; pl_gal_mver++; }   /* all <-> none (other pages too) */
+                else if (!pl_gal_selm) { pl_gal_grid = !pl_gal_grid; pl_gal_old = -1; }   /* Q: small <-> large previews */
                 return 0;
             case MODULE_KEY_PRESS_SET: case MODULE_KEY_JOY_CENTER:
-                if (pl_gal_selm) { if (c >= 0 && c < n) { ser_mlv[c].mk = !ser_mlv[c].mk; pl_gal_mver++; } return 0; }   /* PL73: oznacit / odznacit */
+                if (pl_gal_selm) { if (c >= 0 && c < n) { ser_mlv[c].mk = !ser_mlv[c].mk; pl_gal_mver++; } return 0; }   /* mark / unmark */
                 pl_gal_play(); return 0;
             case MODULE_KEY_PRESS_ZOOMIN: pl_gal_play(); return 0;
             default: return 0;
@@ -3463,12 +3533,12 @@ static unsigned int pl_keypress(unsigned int key)
         if (c >= n) c = n - 1;
         pl_gal_sel = c; return 0;
     }
-    if (key == MODULE_KEY_PRESS_ZOOMIN) { if (gal_full && lg->kind != LVM_NAT && (lg->kind != LVM_X5 || pl_p5_ok()) && pl_xm_can(2)) { pl_gal_relaunch_req = 1; return 0; }   /* FX288: galerie ve 3x3 ⇒ restart sezeni */
-        if (lg->kind == LVM_X5) { if (pl_p5_ok() && pl_xm_can(1)) { pl_gal_relaunch_req = 1; return 0; } PL_MSG("gallery: 1x3 / 1080p only"); return 0; }   /* PLAY1; P5: galerie ⇒ 1x3 */
-        if (lg->kind == LVM_13 && pl_geo_now() != 0 && pl_xm_can(1)) { pl_gal_relaunch_req = 1; return 0; }   /* PX8: galerie jen v 2.46 (13X: i z orezu) */
-        if (lg->kind == LVM_NAT && pl_c169() && !pl_hd169() && pl_xm_can(2)) { pl_gal_relaunch_req = 1; return 0; }   /* C169: galerie v nativu 3:2 (v orezu 16:9 useknuta); C169-H: na HDMI galerie v pasu */
-        if (lg->kind == LVM_NAT && (pl_af_ses || pl_og_ses)) { pl_gal_relaunch_req = 1; return 0; }   /* AF1 / PL58D: sezeni AF / 5.8K ma 1–2 sloty jine roztece, galerie potrebuje 3 sloty D_PITCH ⇒ restart sezeni do galerie */
-        pl_gal_enter(pl_cur_clip); return 0; }   /* GL4: galerie i v nativu */   /* PL87 */   /* PL15: lupa ⇒ galerie */
+    if (key == MODULE_KEY_PRESS_ZOOMIN) { if (gal_full && lg->kind != LVM_NAT && (lg->kind != LVM_X5 || pl_p5_ok()) && pl_xm_can(2)) { pl_gal_relaunch_req = 1; return 0; }   /* gallery in 3x3 -> restart the session */
+        if (lg->kind == LVM_X5) { if (pl_p5_ok() && pl_xm_can(1)) { pl_gal_relaunch_req = 1; return 0; } PL_MSG("gallery: 1x3 / 1080p only"); return 0; }   /* 1x1 session: gallery -> 1x3 */
+        if (lg->kind == LVM_13 && pl_geo_now() != 0 && pl_xm_can(1)) { pl_gal_relaunch_req = 1; return 0; }   /* gallery only in 2.46 (also from the cropped 1x3 modes) */
+        if (lg->kind == LVM_NAT && pl_c169() && !pl_hd169() && pl_xm_can(2)) { pl_gal_relaunch_req = 1; return 0; }   /* gallery in native 3:2 (cut off in the 16:9 crop); on HDMI the gallery fits in the band */
+        if (lg->kind == LVM_NAT && (pl_af_ses || pl_og_ses)) { pl_gal_relaunch_req = 1; return 0; }   /* AF / 5.8K sessions use 1-2 slots of another pitch; the gallery needs 3 slots of D_PITCH -> restart the session into the gallery */
+        pl_gal_enter(pl_cur_clip); return 0; }   /* gallery also in native */   /* zoom key -> gallery */
     switch (key) {
         case MODULE_KEY_PRESS_SET: case MODULE_KEY_JOY_CENTER:
             if (pl_eof) { pl_seek(0, 0); }
@@ -3479,57 +3549,58 @@ static unsigned int pl_keypress(unsigned int key)
             pl_eof = 0; pl_seek((int32_t)pl_cur_k + 1, 1); pl_hold_dir = 1; pl_hold_t0 = now; return 0;
         case MODULE_KEY_PRESS_LEFT:
             pl_eof = 0; pl_seek((int32_t)pl_cur_k - 1, 1); pl_hold_dir = -1; pl_hold_t0 = now; return 0;
-        case MODULE_KEY_WHEEL_DOWN: case MODULE_KEY_WHEEL_UP: {   /* PL22: zadni kolecko = ±5 s (GUI rezim 86 ⇒ prichazi jako klavesa) */
+        case MODULE_KEY_WHEEL_DOWN: case MODULE_KEY_WHEEL_UP: {   /* rear dial = -5 s / +5 s (GUI mode 86 -> it arrives as a key) */
             uint32_t d = pl_inf.fpsd ? 5u * pl_inf.fpsn / pl_inf.fpsd : 120u, f = pl_cur_fr;
             f = key == MODULE_KEY_WHEEL_DOWN ? f + d : (f > d ? f - d : 0);
             pl_eof = 0; pl_seek((int32_t)pl_find_fr(f), pl_pause); return 0; }
-        case MODULE_KEY_PRESS_UP: case MODULE_KEY_PRESS_DOWN: case MODULE_KEY_WHEEL_LEFT: case MODULE_KEY_WHEEL_RIGHT: {   /* ▲▼ a horni kolecko = klip */
+        case MODULE_KEY_PRESS_UP: case MODULE_KEY_PRESS_DOWN: case MODULE_KEY_WHEEL_LEFT: case MODULE_KEY_WHEEL_RIGHT: {   /* up / down and top dial = clip */
             if (ser_nmlv < 2) { PL_MSG("only one clip"); return 0; }
             int c = pl_cur_clip + ((key == MODULE_KEY_PRESS_DOWN || key == MODULE_KEY_WHEEL_RIGHT) ? 1 : -1);
             if (c < 0) c = ser_nmlv - 1;
             if (c >= ser_nmlv) c = 0;
             pl_clip_req = c; pl_switching = 1; pl_gen++; return 0; }
-        case MODULE_KEY_INFO: {   /* PU7 (user: „napoveda az na druhy klik“ — auto ⇒ basic nic nezmenilo): INFO = napoveda ZAP/VYP, navrat na predchozi rezim */
+        case MODULE_KEY_INFO: {   /* INFO = help on / off, back to the previous OSD mode */
             static int prev = 0; if (pl_osd == 2) pl_osd = prev; else { prev = pl_osd; pl_osd = 2; } return 0; }
         case MODULE_KEY_Q:
             pl_rt = !pl_rt; pl_seek((int32_t)pl_cur_k, pl_pause); PL_MSG("speed: %s", pl_rt ? "real time" : "all frames (slow)"); return 0;
         case MODULE_KEY_RATE:
             pl_loop = !pl_loop; PL_MSG("loop %s", pl_loop ? "on" : "off"); return 0;
     }
-    return 0;   /* PL22: v GUI rezimu 86 nic nepoustet Canonu */
+    return 0;   /* in GUI mode 86 pass nothing to Canon */
 }
-/* ── vyvojove menu prehravace: polozky a texty jsou v debug kitu (lvdbg, tapi v11 .menu), produkt menu nema.
- * Uzivatel hraje tlacitkem PLAY a galerii lupou. Promenne (i CONFIG lvplay.playbtn / hdmi / mute) zustavaji tady. ── */
-static int tmenu_avail(void)   /* = drive pl_menu_upd: 0 = lze hrat, 1 = chybi lvfix, 2 = neni 1x3 / 1080p LV */
+/* -- developer menu of the player: items and texts live in the debug kit (lvdbg, tapi .menu); the release has no menu.
+ * The user plays with the PLAY button and opens the gallery with zoom.
+ * The variables (and CONFIG lvplay.playbtn / hdmi / mute) stay here. -- */
+static int tmenu_avail(void)   /* 0 = can play, 1 = lvfix missing, 2 = not 1x3 / 1080p LV */
 {
     if (!lf) return 1;
     return (!fire_on() && !pl_xm_can(2) && (uint32_t)shamem_read(0xC0F06804u) != lg_nat.r6804) ? 2 : 0;
 }
 static const char *tmenu_state(void) { return pl_on ? "running" : pl_req ? "starting..." : pl_stat; }
-static int tmenu_clip(const char **name, int *mb, int *span)   /* = drive pl_sel_upd: 1 = vybrany klip, 0 = zadny MLV na CF, -1 = index mimo seznam */
+static int tmenu_clip(const char **name, int *mb, int *span)   /* 1 = clip selected, 0 = no MLV on CF, -1 = index outside the list */
 {
     if (pl_menu_sel >= ser_nmlv) return ser_nmlv ? -1 : 0;
     ser_mlv_t *m = &ser_mlv[pl_menu_sel];
     *name = pl_base(m->path); *mb = (int)(m->size >> 20); *span = m->span ? 1 : 0;
     return 1;
 }
-static void tmenu_clip_sel(int delta)   /* = drive pl_sel_sel */
+static void tmenu_clip_sel(int delta)
 {
     if (!ser_nmlv) return;
     pl_menu_sel += delta; if (pl_menu_sel < 0) pl_menu_sel = ser_nmlv - 1; if (pl_menu_sel >= ser_nmlv) pl_menu_sel = 0;
 }
-static void tmenu_gallery(void)   /* = drive pl_gal_sel_menu */
+static void tmenu_gallery(void)
 {
     if (pl_on || !lf) return;
-    if (!fire_on() && (uint32_t)shamem_read(0xC0F06804u) != lg_nat.r6804 && !pl_xm_can(gal_full ? 2 : 1)) { snprintf(pl_stat, sizeof(pl_stat), "gallery: 1x3 or 1080p LiveView"); return; }   /* GL4 */   /* PX1: jinak prepne do 1x3 */
+    if (!fire_on() && (uint32_t)shamem_read(0xC0F06804u) != lg_nat.r6804 && !pl_xm_can(gal_full ? 2 : 1)) { snprintf(pl_stat, sizeof(pl_stat), "gallery: 1x3 or 1080p LiveView"); return; }   /* otherwise the session switches to 1x3 */
     pl_gal_start = 1; pl_req = 1; snprintf(pl_stat, sizeof(pl_stat), "starting...");
     gui_stop_menu();
 }
-static void tmenu_play(void)   /* = drive pl_play_sel */
+static void tmenu_play(void)
 {
     if (pl_on) { pl_quit = 1; return; }
     if (!lf) return;
-    if (!fire_on() && !pl_xm_can(2) && (uint32_t)shamem_read(0xC0F06804u) != lg_nat.r6804) { snprintf(pl_stat, sizeof(pl_stat), "needs 1x3 or 1080p LiveView"); return; }   /* PL87 */
+    if (!fire_on() && !pl_xm_can(2) && (uint32_t)shamem_read(0xC0F06804u) != lg_nat.r6804) { snprintf(pl_stat, sizeof(pl_stat), "needs 1x3 or 1080p LiveView"); return; }
     pl_gal_start = 0; pl_req = 1; snprintf(pl_stat, sizeof(pl_stat), "starting...");
     gui_stop_menu();
 }
@@ -3538,31 +3609,31 @@ static const struct lvplay_tmenu pl_tmenu = {
     .avail = tmenu_avail, .state = tmenu_state, .clip = tmenu_clip, .clip_sel = tmenu_clip_sel, .play = tmenu_play, .gallery = tmenu_gallery,
 };
 
-/* ── TESTOVACI ROZHRANI pro modul lvtest (lvplay_tapi.h, 09.10.) — akce jako menu / klavesy uzivatele, stav jen ke cteni ── */
-static void (*pl_ttick)(uint32_t now) = 0;   /* != 0 = lvtest pripojen */
+/* -- test interface for the lvtest module (lvplay_tapi.h): actions like the user's menu / keys, state read only -- */
+static void (*pl_ttick)(uint32_t now) = 0;   /* != 0 = lvtest attached */
 static void tapi_set_tick(void (*t)(uint32_t now)) { pl_ttick = t; }
 static int tapi_clips(void) { if (lf && !pl_on && !pl_req) pl_rescan(); return ser_nmlv; }
-static int tapi_clip(int i, struct lvplay_tclip *c)   /* hlavicka jako PX1 v pl_step (docasny buffer, jen mimo sezeni) */
+static int tapi_clip(int i, struct lvplay_tclip *c)   /* header read like the mode check in pl_step (temporary buffer, outside a session only) */
 {
     memset(c, 0, sizeof(*c));
     if (!lf || pl_on || pl_req || i < 0 || i >= ser_nmlv) return 0;
     ser_mlv_t *m = &ser_mlv[i]; int ok = 0;
     uint8_t *raw = malloc(8192u + 64u); if (!raw) return 0;
     sync_caches(); uint8_t *ob = pl_hbuf; pl_hbuf = (uint8_t *)((((uint32_t)raw + 63u) & ~63u) | 0x40000000u);
-    if (pl_head(m)) { ok = 1; c->black = pl_inf.black;   /* PB7 (tapi v3) */
+    if (pl_head(m)) { ok = 1; c->black = pl_inf.black;
         c->kind = !(pl_inf.vcls & 0x20u) ? TK_NONE : pl_tall(m) ? (pl_13_fit(m) ? (pl_geo_of(m) == 3 ? TK_41 : TK_57) : TK_NONE) : pl_nat_fit(m) ? TK_NAT : TK_NONE; }
     pl_hbuf = ob; free(raw);
     snprintf(c->name, sizeof(c->name), "%s", pl_base(m->path)); snprintf(c->path, sizeof(c->path), "%s", m->path); c->W = m->xr; c->H = m->yr; c->span = m->span;
     return ok;
 }
-static int tapi_play(int i)   /* = pl_play_sel s vybranym klipem */
+static int tapi_play(int i)   /* = play from the menu with the given clip */
 {
     if (!lf || pl_on || pl_req || i < 0 || i >= ser_nmlv) { snprintf(pl_why, sizeof(pl_why), "test: busy or bad clip %d/%d", i, ser_nmlv); return 0; }
     if (!fire_on() && !pl_xm_can(2) && (uint32_t)shamem_read(0xC0F06804u) != lg_nat.r6804) { snprintf(pl_why, sizeof(pl_why), "needs 1x3 or 1080p LiveView"); return 0; }
     pl_menu_sel = i; pl_gal_start = 0; pl_req_key = 0; pl_req = 1; snprintf(pl_stat, sizeof(pl_stat), "starting (test)...");
     return 1;
 }
-static void tapi_goto_clip(int i)   /* = ▲▼ / horni kolecko */
+static void tapi_goto_clip(int i)   /* = up / down / top dial */
 {
     if (!pl_on || !pl_streaming || pl_mode != 0 || i < 0 || i >= ser_nmlv) return;
     pl_key_t = (uint32_t)get_ms_clock(); pl_clip_req = i; pl_switching = 1; pl_gen++;
@@ -3570,24 +3641,24 @@ static void tapi_goto_clip(int i)   /* = ▲▼ / horni kolecko */
 static void tapi_quit(void) { if (pl_on) pl_quit = 1; else if (pl_req) { pl_req = 0; snprintf(pl_stat, sizeof(pl_stat), "cancelled (test)"); } }   /* = MENU / PLAY */
 static void tapi_stat(struct lvplay_tstat *s)
 {
-    memset(s, 0, sizeof(*s));   /* UK9: pb2_* / wr_* / pb4_* jen od vzorkovace */
+    memset(s, 0, sizeof(*s));   /* pb2_* / wr_* / pb4_* come only from the probe (lvtest sampler) */
     s->on = pl_on; s->req = pl_req; s->streaming = pl_streaming; s->switching = pl_switching;
     s->idle = lf && !pl_on && !pl_req && pl_xm_state == 0 && !pl_xm_restore && !pl_xm_active && !xs_on && pl_relaunch < 0 && pl_ready()
-              && !(&kryt_keylock && kryt_keylock());   /* KRYT2 + KL1: za krytu lvfix tlacitka spolknuta (REC testu = falesne BGMT_LV) ⇒ test ceka na odkryti */
+              && !(&kryt_keylock && kryt_keylock());   /* under an lvfix cover keys are swallowed (a test REC key would become a false BGMT_LV) -> the test waits for the reveal */
     s->cur_clip = pl_cur_clip; s->pfile = ser_idx; s->dec_ok = pr_ok; s->dec_bad = pr_bad;
-    if (pl_tprobe) pl_tprobe->stat(s);   /* UK9: PB2/PB4 */
-    s->b_frames = pl_last_nb; { uint32_t d = sd_dev(); s->sd_f50 = d ? MEM(d + 0x50u) : 0xFFFFFFFFu; s->sd_f4c = d ? MEM(d + 0x4Cu) : 0xFFFFFFFFu; }   /* PB10 */
-    s->sd_unlocks = sd_wd_n;   /* PB11 */
+    if (pl_tprobe) pl_tprobe->stat(s);   /* probe fields (lvtest) */
+    s->b_frames = pl_last_nb; { uint32_t d = sd_dev(); s->sd_f50 = d ? MEM(d + 0x50u) : 0xFFFFFFFFu; s->sd_f4c = d ? MEM(d + 0x4Cu) : 0xFFFFFFFFu; }   /* SD device lock flags (+0x50 / +0x4C) */
+    s->sd_unlocks = sd_wd_n;   /* SD lock watchdog count */
     snprintf(s->why, sizeof(s->why), "%s", pl_on || !pl_why[0] ? pl_stat : pl_why);
 }
 static int tapi_find(const char *name) { for (int i = 0; i < ser_nmlv; i++) if (!strcmp(pl_base(ser_mlv[i].path), name)) return i; return -1; }
-/* PB8 (tapi v4, T2 STABLE test): prepnuti rezimu LV mimo sezeni — tataz cesta jako PX (pl_lv_goto), docasna uloha jako pl_xm_task */
+/* LV mode switch outside a session for tests - same path as the player (pl_lv_goto), temporary task like pl_xm_task */
 static volatile int tx_busy = 0, tx_ret = -99, tx_hz = -1, tx_w = 0; static volatile uint32_t tx_ms = 0;
 static void tapi_xm_task(void *unused)
 {
     uint32_t tp, t0 = (uint32_t)get_ms_clock(); int hz;
     int r = pl_lv_goto(tx_w, &tp, &hz);
-    if (!lf->fb_bounce()) pl_fb_enable(3);   /* quiet restart crop_rec Canon kresleni vypnul (jako pl_xm_task) */
+    if (!lf->fb_bounce()) pl_fb_enable(3);   /* the quiet restart of crop_rec turned Canon drawing off (as in pl_xm_task) */
     if (!display_is_on()) display_on();
     pl_lv_reveal();
     { PW(10, tx_w, (int)tp, r, hz < 0 ? "-" : hz == 1 ? "zdravy" : hz == 2 ? "zdravy po bounce" : "NEZDRAVY", (unsigned)shamem_read(0xC0F06804u)); }
@@ -3596,35 +3667,37 @@ static void tapi_xm_task(void *unused)
 static int tapi_lv_goto(int w)
 {
     if (!lf || pl_on || pl_req || tx_busy || pl_xm_state || pl_xm_active || RECORDING || !lv || gui_menu_shown()) return 0;
-    if (w && !pl_xm_can(w & ~0x1000)) return 0;   /* T2v9: 0x1000 = crop_rec prepis jako vyber v menu (projde pl_lv_goto do crop_mood_play) */
+    if (w && !pl_xm_can(w & ~0x1000)) return 0;   /* 0x1000 = crop_rec override like a menu selection (passed through pl_lv_goto to crop_mood_play) */
     tx_w = w; tx_busy = 1; tx_ret = -99; tx_hz = -1; tx_ms = 0;
-    if ((uint32_t)task_create("pl_xmode", 0x1a, 0x1000, tapi_xm_task, 0) < 0x10000u) { tx_busy = 0; pl_tfail++; return 0; }   /* RV1 (B2) */
+    if ((uint32_t)task_create("pl_xmode", 0x1a, 0x1000, tapi_xm_task, 0) < 0x10000u) { tx_busy = 0; pl_tfail++; return 0; }   /* task table full */
     return 1;
 }
 static void tapi_lv_goto_stat(int *busy, int *ret, int *health, uint32_t *ms) { *busy = tx_busy; *ret = tx_ret; *health = tx_hz; *ms = tx_ms; }
-static void tapi_sd_fix(void) { if (!pl_on) pl_sd_fix(); }   /* PB10: mimo sezeni; v sezeni to dela cteni B samo */
-static void tapi_set_probe(const struct lvplay_tprobe *p) { pl_tprobe = p; }   /* v7 (UK9) */
+static void tapi_sd_fix(void) { if (!pl_on) pl_sd_fix(); }   /* outside a session only; in a session the SD reader (B) does it itself */
+static void tapi_set_probe(const struct lvplay_tprobe *p) { pl_tprobe = p; }
 static const struct lvplay_tapi lvplay_tapi_v1 = {
     .ver = LVPLAY_TAPI_VER, .set_tick = tapi_set_tick, .clips = tapi_clips, .clip = tapi_clip, .play = tapi_play,
     .goto_clip = tapi_goto_clip, .quit = tapi_quit, .stat = tapi_stat, .find = tapi_find, .lv_goto = tapi_lv_goto, .lv_goto_stat = tapi_lv_goto_stat, .sd_fix = tapi_sd_fix,
     .set_probe = tapi_set_probe, .menu = &pl_tmenu, .c2_take = &pl_c2_take,
 };
-const struct lvplay_tapi *lvplay_get_tapi(int ver) { return ver == LVPLAY_TAPI_VER ? &lvplay_tapi_v1 : 0; }   /* poradi initu modulu neni dane ⇒ bez podminky na lf (akce lf kontroluji) */
+const struct lvplay_tapi *lvplay_get_tapi(int ver) { return ver == LVPLAY_TAPI_VER ? &lvplay_tapi_v1 : 0; }   /* module init order is not defined -> no condition on lf here (the actions check lf) */
 
-/* ── modul: pripojeni k lvfix, menu, klavesy ── */
-/* PB11 (10.10., T3/T4 fx78: dev+0x50 = 1 uz 33 s po bootu pri sd_uhs 160 MHz ⇒ SD cteni vraci nuly, spanning „File create error“, logy nuly,
- * vypnuti nedobehne = dioda; bez pretaktovani / bez modulu vse ciste): HLIDAC ZAMKU — mimo sezeni a mimo REC odemknout (0x50 = 0, 0x4C = 1 ⇒
- * Canon pri dalsim pristupu SD_ReConfiguration pod svym mutexem, totez dela prehravac pri cteni B). Pocet v tapi sd_unlocks + PLWAIT. */
+/* -- module: attach to lvfix, menu, keys -- */
+/* SD lock watchdog: with sd_uhs at 160 MHz dev+0x50 = 1 was seen 33 s after boot -> SD reads return zeros, spanning gives
+ * "File create error", logs are zeros, power-off does not finish (card LED stays on); without overclock / without the module
+ * everything is clean. Outside a session and outside REC unlock it (0x50 = 0, 0x4C = 1 -> Canon runs SD_ReConfiguration
+ * under its mutex on the next access; the player does the same when reading SD). Count in tapi sd_unlocks + log. */
 static void sd_watchdog(uint32_t now)
 {
-    if (pl_on || RECORDING || pl_pwr_ev) return;   /* PB12: po vypinaci nikdy (Canon pri zavirani karty muze 0x50 nastavit sam; nase 0x4C=1 = rekonfigurace uprostred vypinani) */
+    if (pl_on || RECORDING || pl_pwr_ev) return;   /* never after the power switch (Canon may set 0x50 itself while closing the card; our 0x4C = 1 would reconfigure mid shutdown) */
     uint32_t d = sd_dev(); if (!d || MEM(d + 0x50u) != 1u) return;
     pl_sd_fix(); sd_wd_n++;
     if (sd_wd_n <= 20u) { PW(11, (int)sd_wd_n, (int)now); }
 }
-/* GD3 (user 28.10.: „pri global draw ON, napr. pri nasem prehravaci nez se nastartuje, overlay tam problikava“): ML smycka kresli overlaye
- * (cropmarks, histogram, FC…) i behem prepnuti LV do rezimu klipu a navratu ⇒ po celou dobu aktivity prehravace overlaye VYP citacem jadra
- * idle_globaldraw_dis/en (get_global_draw ho respektuje, jako mlv_lite za REC); uvolnit 1,5 s po konci (LV se ustali). Jen promenna. */
+/* With Global Draw ON the ML loop draws overlays (cropmarks, histogram, false colour...) even while LV switches to the
+ * clip's mode and back -> they flashed. So keep overlays OFF for the whole player activity with the core counter
+ * idle_globaldraw_dis/en (get_global_draw honours it, as mlv_lite does during REC); release 1.5 s after the end
+ * (LV settled). Variable only. */
 extern void idle_globaldraw_dis(void);
 extern void idle_globaldraw_en(void);
 static void pl_gd_guard(uint32_t now)
@@ -3635,18 +3708,19 @@ static void pl_gd_guard(uint32_t now)
     if (!idle_t) { idle_t = now | 1u; return; }
     if ((int32_t)(now - idle_t) >= 1500) { idle_globaldraw_en(); dis = 0; idle_t = 0; }
 }
-/* PC2 (user FX569: „obraz se ukaze az cca 1 s po tom, co zmizi Loading — at Loading konci az bude obraz pripraven, dynamicky, vsude pri vstupu do LV“):
- * odkryti NAVRATU az kdyz (a) rezim je pripraven — 1x3: FIRE zdravy (lf->healthy), 1x1: a1 zivy (lf->x5_geo ≠ 0 = a1 ON a ≥ 2 snimky), jinak (3x3 / nativ):
- * LV bezi — a (b) ZOBRAZENY buffer je zivy: ≥ 3 zmeny otisku (64 necache vzorku jako lvfix LVG2, adresa z 0x24758 / 0x2475C) od chvile, kdy (a) plati.
- * Pojistka 4 s od dokonceni navratu. Jen cteni; vzorkuje hlidac Loading (10 ms) i pl_tick (10×/s). */
+/* Reveal the RETURN only when (a) the mode is ready - 1x3: FIRE healthy (lf->healthy), 1x1: a1 live (lf->x5_geo != 0 = a1 ON
+ * and >= 2 frames), otherwise (3x3 / native): LV runs - and (b) the DISPLAYED buffer is live: >= 3 changes of its fingerprint
+ * (64 uncached samples like the lvfix live check, address from 0x24758 / 0x2475C) since (a) holds. Otherwise the image showed
+ * ~1 s after Loading disappeared. Fallback 4 s after the return completes. Read only; sampled by the Loading watchdog (10 ms)
+ * and pl_tick (10x/s). */
 static uint32_t img_la = 0, img_lh = 0;
 static uint32_t img_disp(void) { const uint32_t p = MEM(0x24758u + (pl_ext() ? 4u : 0u)); return (p >= 0x1000u && p < 0x20000000u && !(p & 3u)) ? MEM(p + 4u) : 0u; }
 static int img_mode_ok(void)
 {
     if (!lf || !lv || LV_PAUSED || !display_is_on() || gui_menu_shown()) return 0;
     if (lf->fire_mode((uint32_t)shamem_read(0xC0F06804u))) return lf->healthy();   /* 1x3 FIRE */
-    if (lv_dispsize == 5) return (&kryt_a1_tgt && !kryt_a1_tgt()) ? 1 : lf->x5_geo(0, 0) != 0;   /* 1x1 (a1); Centre (a1 se necili) ⇒ LV bezi (FX571 [M]: driv POJISTKA 3,5 s) */
-    if (&kryt_og && kryt_og() == 1) return 0;   /* FX682 (user FX681: po navratu z PLAY do 5.8K ruzovy sum [M PLWAIT: odkryto 709 324, OG2 start ~712 900]): az 1. snimek z RAM */
+    if (lv_dispsize == 5) return (&kryt_a1_tgt && !kryt_a1_tgt()) ? 1 : lf->x5_geo(0, 0) != 0;   /* 1x1 (a1); Centre (a1 not targeted) -> LV running is enough (otherwise only the 3.5 s fallback revealed) */
+    if (&kryt_og && kryt_og() == 1) return 0;   /* 5.8K: wait for the first frame from RAM (revealing earlier showed pink noise for ~3.5 s, measured) */
     return 1;
 }
 static void img_tick(uint32_t now)
@@ -3661,26 +3735,26 @@ static void img_tick(uint32_t now)
     img_la = a; img_lh = h;
 }
 static int img_ready(void) { return img_n >= 3u; }
-static void cov_tick(uint32_t now)   /* PC1 z rl_task (10×/s): izolaci drzet; 1x1 predani lvfix s pojistkou; kryt bez vlastnika nikdy nenechat */
+static void cov_tick(uint32_t now)   /* from rl_task (10x/s): keep the palette isolation; 1x1 hand-over to lvfix with a fallback; never leave a cover without an owner */
 {
     if (pl_shut || pl_pwr_ev) return;
-    cov_keep(); img_tick(now);   /* PC2 */
-    if (cov_ho_t) {   /* lvfix a1c prevzal cernou (a1 jeste nezivy) ⇒ jeho; jinak po 800 ms odkryt sami */
+    cov_keep(); img_tick(now);   /* live image check */
+    if (cov_ho_t) {   /* lvfix took over the black cover (a1 not live yet) -> its job; otherwise reveal ourselves after 800 ms */
         if (A1COVER()) { cov_ho_t = 0; cov_ho_lv++; }
         else if ((int32_t)(now - cov_ho_t) > 800) { cov_ho_t = 0; cov_ho_fb++; pl_lv_reveal(); }
     }
-    if (cov_want && !xs_on && !pl_xs_style && !pl_on && !pl_req && !pl_xm_active && !pl_xm_restore && pl_xm_state == 0) {   /* napr. sezeni skoncilo pred odkrytim bez PB6 */
+    if (cov_want && !xs_on && !pl_xs_style && !pl_on && !pl_req && !pl_xm_active && !pl_xm_restore && pl_xm_state == 0) {   /* e.g. the session ended before the reveal */
         bmp_fill(COLOR_EMPTY, 0, 0, 720, 480); cov_stop(); pl_lv_reveal(); cov_orph++; pl_wlog("PC1 kryt bez vlastnika ⇒ odkryto");
     }
 }
-static void pl_tick(uint32_t now) { if (pl_pwr_ev) return; pl_gd_guard(now);   /* GD3 */ cov_tick(now);   /* PC1 */ sd_watchdog(now); pl_step(now); pl_draw(now); pl_push_tick();   /* BPP1 */ if (pl_ttick) pl_ttick(now); }   /* PB12: po vypinaci nic (ani kresleni) */   /* z rl_task lvfix (10×/s); lvtest: tick testu */
-static struct lvfix_client pl_client = {   /* .log az pl_mem_once */
-    .tick = pl_tick, .release = pl_gui_release, .shutdown = pl_shutdown_now, .power = pl_power,   /* FX11, FX35 */
+static void pl_tick(uint32_t now) { if (pl_pwr_ev) return; pl_gd_guard(now); cov_tick(now); sd_watchdog(now); pl_step(now); pl_draw(now); pl_push_tick(); if (pl_ttick) pl_ttick(now); }   /* nothing after the power switch (not even drawing) */   /* called from lvfix rl_task (10x/s); lvtest: test tick */
+static struct lvfix_client pl_client = {   /* .log is set later in pl_mem_once */
+    .tick = pl_tick, .release = pl_gui_release, .shutdown = pl_shutdown_now, .power = pl_power,
     .log_cap = PL_LOG_SZ, .log_len = &ser_sn, .log_flush = ser_flush,
 };
 static unsigned int lvplay_init(void)
 {
-    if (!is_camera("5D3", "1.2.3")) { printf("lvplay: only for 5D3 1.2.3 => disabled\n"); return 1; }   /* U0: dekoder / LV rezimy jen pro 5D3 1.2.3 */
+    if (!is_camera("5D3", "1.2.3")) { printf("lvplay: only for 5D3 1.2.3 => disabled\n"); return 1; }   /* decoder / LV modes are for 5D3 1.2.3 only */
     lf =&lvfix_get_api ? lvfix_get_api(LVFIX_API_VER) : 0;
     if (lf) { ps = lf->ps; lf->set_client(&pl_client); }
     else printf("lvplay: lvfix missing (or other API version) => player inactive\n");
@@ -3688,18 +3762,18 @@ static unsigned int lvplay_init(void)
 }
 
 MODULE_CONFIGS_START()
-    MODULE_CONFIG(pl_playbtn)   /* PL15 */
-    MODULE_CONFIG(pl_hdmi)      /* PH1 */
-    MODULE_CONFIG(pl_mute)      /* AU2 */
+    MODULE_CONFIG(pl_playbtn)   /* PLAY button starts the player */
+    MODULE_CONFIG(pl_hdmi)      /* HDMI output of the player */
+    MODULE_CONFIG(pl_mute)      /* mute */
 MODULE_CONFIGS_END()
 
 MODULE_CBRS_START()
-    MODULE_CBR(CBR_VSYNC_SETPARAM, pl_push_setparam, 0)   /* FX355: ISO push 12b klipu synchronne (evfSetParamInterrupt) */
-    MODULE_CBR(CBR_KEYPRESS_RAW, pl_keypress_raw, 0)   /* AU3: PRED CBR_KEYPRESS (ten nepreklopene kody spolkne jako 0) */
-    MODULE_CBR(CBR_KEYPRESS, pl_keypress, 0)   /* PL1 */
+    MODULE_CBR(CBR_VSYNC_SETPARAM, pl_push_setparam, 0)   /* ISO push for 12-bit clips, synchronous (evfSetParamInterrupt) */
+    MODULE_CBR(CBR_KEYPRESS_RAW, pl_keypress_raw, 0)   /* BEFORE CBR_KEYPRESS (that one swallows untranslated codes as 0) */
+    MODULE_CBR(CBR_KEYPRESS, pl_keypress, 0)
 MODULE_CBRS_END()
 
 MODULE_INFO_START()
     MODULE_INIT(lvplay_init)
-    /* FX11: bez vlastniho deinit — ukonceni vola lvfix (cl->shutdown) jako PS2 */
+    /* no own deinit - lvfix calls the shutdown (cl->shutdown) */
 MODULE_INFO_END()
