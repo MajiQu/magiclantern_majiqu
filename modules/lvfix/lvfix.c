@@ -2709,9 +2709,6 @@ static void k4r_fix(void)   /* K4R (ii): sekvence K4 za REC (jako k4_stop, vlast
 }
 /* FX41b (M1 agent 07.10.): pasivni snimek bloku registru ch 0x13/0x14 (C0F26300..7C, C0F26400..7C) + 0x2D328/2C + C0F26808 —
  * [0] zdravy STOP (~20 s), [1] prvni visici STOP (pred previnutim) ⇒ hledat citac zbytku (ocasy L1–L4) a konecne p13 zdrave. */
-/* FX42 (07.10., FX41: po zviseni 262× rearm, p13 STEJNY ⇒ Shrek neprodukuje vubec): kruh 48 snimku pri STOP + rearm max 3× za epizodu. */
-#define FX42_N 48
-typedef struct { uint32_t t, ch4p, p13, p14, p0a, sl; uint8_t ch4st, r, c, h, sln, sb, w7, r7, wp, rp; } fx42_e;
 /* FX57 (08.10., FX54–FX56: zviseni typu B — bez pozdniho STOPu; u PRVNIHO visiciho snimku 3/3 ch4 bezi a stoji na ZACATKU raw bufferu
  * d31a000..d31ae20, zdrave snimky s ch4 v behu ~db3xxxx = skoro cely snimek) — HLIDAC CASOVANI RAW SLURPU (ML raw.c raw_lv_vsync ⇒
  * edmac_raw_slurp ⇒ ch4): hacek na vstup edmac_raw_slurp (&symbol jadra) = cas startu ch4 + pocet; v kruhu FX42 u kazdeho STOPu
@@ -3030,8 +3027,6 @@ static void es_gate(void *dst, int w, int h)   /* FX246: misto BL edmac_raw_slur
     es2_reg_cbr();   /* FX301 */
     e40_reg_cbr();   /* E40 (FX708) */
 }
-static fx42_e fx42_r[FX42_N]; static volatile uint32_t fx42_n = 0;
-static fx42_e fx63_d[2][FX42_N]; static volatile uint32_t fx63_have = 0, fx63_t[2];   /* FX63: kruh 0 = zdravy, 1 = laggy (pyramida po dvou) */
 /* DBG TASKS (08.10., FX53: pred zvisenim Shreku STOP +1,2 ms pozde, pak −1,35 ms; 2/2 epizody) — ZAZNAMNIK PREPINANI ULOH:
  * ML hacek dispecera DryOS (task_dispatch_hook, retezime predchozi) zapise (us, jmeno nove ulohy) do kruhu 64; pri POZDNIM STOPu
  * (dv > +400 us) se zkopiruje poslednich 24 prepnuti ⇒ BOOTFIX „TASKS LAT“: kdo bezel v ~2 ms pred pozdnim STOPem (napraska zdrzovatele). */
@@ -9259,9 +9254,6 @@ static void hm_lv_step(uint32_t now)
         e->s13 = (uint8_t)(fx37_s13 - a1); e->s14 = (uint8_t)(fx37_s14 - c1); a1 = fx37_s13; c1 = fx37_s14; e->p13 = MEM(0xC0F26308u);   /* FX37 */
         pyr_rep_s = e->s13;   /* FX56: kriterium zdravi */
         if (pyr_rep_s > PYR_REP_MAX && !RECORDING && !rr_saving(now)) pyr_bad_s++; else pyr_bad_s = 0;   /* FX64: ne za REC / ukladani po REC */
-        if (DBG(DBG_SHREK) && is13_cache && fx42_n > FX42_N) {   /* FX63: snimek kruhu zdravy (pyramida 0/s po >= 25 s) a prvni laggy */
-            int k = (pyr_rep_s > PYR_REP_MAX) ? 1 : (pyr_rep_s == 0 && ht_n > 25u) ? 0 : -1;
-            if (k >= 0 && !(fx63_have & (1u << k))) { uint32_t n0 = fx42_n; for (uint32_t i = 0; i < FX42_N; i++) fx63_d[k][i] = fx42_r[(n0 + i) % FX42_N]; fx63_t[k] = now; fx63_have |= 1u << k; } }
         e->r13 = 0; e->r14 = 0; e->m18 = 0; e->c13 = 0; e->c14 = 0;   /* FX38/FX38b: citace bez zapisovatele pryc (UK24) */
         e->lmax = 0;   /* FX55: lat_smax_s bez zapisovatele pryc (UK24) */
         e->p14 = MEM(0xC0F26408u); e->h18 = MEM(0xC0F26808u); }   /* FX38 */   /* CL10: bit0 cely, bit1 horni, bit2 spodni */

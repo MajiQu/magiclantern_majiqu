@@ -237,8 +237,6 @@ typedef struct { uint32_t n, canon, hk; uint32_t b[WL_N], t[WL_N], d[WL_N]; } wl
 #define PYR_BAD_SEC 3u
 #define K4_N 12u
 #define K4_Z 2u
-#define FX42_N 48
-typedef struct { uint32_t t, ch4p, p13, p14, p0a, sl; uint8_t ch4st, r, c, h, sln, sb, w7, r7, wp, rp; } fx42_e;
 extern void edmac_raw_slurp(void *dst, int w, int h);
 extern void raw_lv_vsync(void);
 #define R5_TTLMAX 39500u   /* U13: paka r5_ttlmax ⇒ konstanta. FX249: REC s nahledem jen kdyz konec RD + T_c ≤ tohle (us po STOP) — FX246 [M] 16:9 3.3K rozbiti od 41,2 ms, OK ≤ 40,4 */   /* FX247: 16:9 Full REC s nahledem za REC (FX246 [M] ✗ sbernice) — jen experiment */
