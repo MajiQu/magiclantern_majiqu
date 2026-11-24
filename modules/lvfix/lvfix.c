@@ -8604,8 +8604,6 @@ static int hv3_set_row(void)
 }
 /* HF2: tiky prechodu (sada zvolena, te2 jeste ne); zdroj posledniho obdelniku lvfix 0 zadny / 1 HV3 / 2 FX489 / 3 C169-H; skryti default cropmarks na HDMI (stav / prepnuti) */
 static volatile uint32_t hf2_tr = 0, hf2_src = 0, hf2_hide = 0, hf2_hide_n = 0;
-#define HF2_RN 6u
-static int16_t hf2_r[HF2_RN][7]; static uint32_t hf2_rt[HF2_RN], hf2_rn = 0;   /* HF2 diag (hf2_tick): x1 x2 y1 y2 os.x0 os.x_ex zdroj|HF1<<4 */
 /* H2 na HDMI 1080 se zvolenou sadou HV3 (stejne podminky jako HDMI vetev lvfix_gd_rect) */
 static int hv3_hdmi_active(void)
 {
@@ -9820,9 +9818,6 @@ static void hf1_tick(void)
  * Odpovi, kde byl ramecek, kdyz ho user videl „vlevo nahore“ (FX489/FX491 [M user], z geometrie nevysvetleno). Po vypinaci nic (pravidlo 1). */
 extern WEAK_FUNC(ret_0) int get_movie_cropmarks_rect(int *x1, int *x2, int *y1, int *y2);
 extern WEAK_FUNC(ret_0) void kib_cropmarks_hide_set(int on);
-/* KIB HF2 (user 05.11. FX492: „anchor point do leveho horniho rohu … pokud bychom ho neumeli fixnout, tak dame pryc pri externim monitoru“):
- * H2 na HDMI ma obdelnik zaznamu jen s USAZENOU sadou HV3/HV4 (te2 x/y = cil, tj. po cmd2 a h2y); behem prechodu orezu (stare platno, nove pole)
- * a bez sady (FX489) jadro default cropmarks na HDMI NEKRESLI (Dim / Record frame / 0x80). Nativ a LCD beze zmeny (LCD: jadro hlida hdmi_code). */
 static void hf2_tick(uint32_t now)
 {
     if (fx_pwr_ev) return;
@@ -9830,13 +9825,7 @@ static void hf2_tick(uint32_t now)
         const uint32_t hide = (h2on && hv3_live_row() < 0) ? 1u : 0u;
         if (hide != hf2_hide) { hf2_hide = hide; hf2_hide_n++; }
         kib_cropmarks_hide_set((int)hide); }   /* jadro meni jen pri zmene (crop_set_dirty) */
-    int c[4] = { -1, -1, -1, -1 };
-    if (!get_movie_cropmarks_rect(&c[0], &c[1], &c[2], &c[3])) c[0] = c[1] = c[2] = c[3] = -1;
-    const int v[7] = { c[0], c[1], c[2], c[3], os.x0, os.x_ex, (int)hf2_src | (kib_hdmi_full_on() ? 16 : 0) };
-    if (hf2_rn) { const uint32_t k = (hf2_rn - 1u) % HF2_RN; int same = 1; for (int i = 0; i < 7; i++) if (hf2_r[k][i] != (int16_t)v[i]) same = 0; if (same) return; }
-    const uint32_t q = hf2_rn % HF2_RN;
-    for (int i = 0; i < 7; i++) hf2_r[q][i] = (int16_t)v[i];
-    hf2_rt[q] = now; hf2_rn++;
+    DIAG_EV(LVFIX_EV_HF2, now);   /* HF2 diag: kruh zmen obdelniku cropmarks jadra (kit, log GD1) */
 }
 
 static void ho1_tick(uint32_t now)   /* rl_task 10×/s */

@@ -17,6 +17,9 @@
 static volatile uint32_t ab1_klast = 0, ab1_k3 = 0;
 static volatile uint32_t ab1_kn = 0, ab1_ksum = 0, ab1_kmax = 0, ab1_kor = 0, ab1_kt = 0, ab1_kt3 = 0, ab1_k3p = 0, ab1_k4vd = 0, ab1_k4p = 0, ab1_k38 = 0, ab1_k3c = 0, ab1_k30 = 0, ab1_kdof = 0, ab1_kctx = 0;   /* UK8: z rozdelene deklarace lvfix */
 static int ab1_okf(void); static void ab1_step(uint32_t now);   /* definice nize (presunuto z lvfix) */
+#define HF2_RN 6u
+static int16_t hf2_r[HF2_RN][7]; static uint32_t hf2_rt[HF2_RN], hf2_rn = 0;   /* HF2 diag (hf2_ring_k): x1 x2 y1 y2 os.x0 os.x_ex zdroj|HF1<<4 */
+static void hf2_ring_k(uint32_t now);   /* definice nize (presunuto z lvfix) */
 /* ═══ API PRO lvplay (prehravac MLV, samostatny modul od 05.10.) — lvfix_api.h ═══════════════════════════════════════════
  * Prehravac ridi sezeni pres tyto funkce; lvfix o nem vi jen pres ps (stav) a cl (tick, release, log). */
 /* AB1 (31.10.2026) — RECON „pomaleho Canon sezeni“ (typ B, research_2026_10_24_aabb): PASIVNI, 0 paka, jen za debug kitem (lvdbg). Canon STOP→START je v nekterych bootech o 0,15–0,35 ms
@@ -2234,6 +2237,7 @@ static void dbgk_ev(int ev, uint32_t now)
     case LVFIX_EV_C13X:    c13x_tick(now); break;
     case LVFIX_EV_TSR:     tsr_tick(now); break;
     case LVFIX_EV_AB1:     ab1_step(now); break;   /* FL3: AB1 recon (rl_task) */
+    case LVFIX_EV_HF2:     hf2_ring_k(now); break;   /* FL3: HF2 kruh cropmarks (ho1_tick) */
     case LVFIX_EV_GD1:     gd1_tick(now); break;
     case LVFIX_EV_KIBOV:   kib_ov_tick(now); break;
     case LVFIX_EV_X5SESS:  x5_sess_log(now); break;      /* FL1 D3: recon / logy z ticku lvfix (a1_ticks, wd_step, rl_task, ctl_task, m0_tick) */
@@ -3662,6 +3666,19 @@ static void ab1_step(uint32_t now)
     if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
     FIO_WriteFile(f, b, n); FIO_CloseFile(f);
     ab1_n++;
+}
+/* KIB HF2 (user 05.11. FX492: „anchor point do leveho horniho rohu … pokud bychom ho neumeli fixnout, tak dame pryc pri externim monitoru“):
+ * H2 na HDMI ma obdelnik zaznamu jen s USAZENOU sadou HV3/HV4 (te2 x/y = cil, tj. po cmd2 a h2y); behem prechodu orezu (stare platno, nove pole)
+ * a bez sady (FX489) jadro default cropmarks na HDMI NEKRESLI (Dim / Record frame / 0x80). Nativ a LCD beze zmeny (LCD: jadro hlida hdmi_code). */
+static void hf2_ring_k(uint32_t now)   /* kit: kruh zmen obdelniku cropmarks jadra + os ML (HF2, log GD1) — z ho1_tick po skryti cropmarks */
+{
+    int c[4] = { -1, -1, -1, -1 };
+    if (!get_movie_cropmarks_rect(&c[0], &c[1], &c[2], &c[3])) c[0] = c[1] = c[2] = c[3] = -1;
+    const int v[7] = { c[0], c[1], c[2], c[3], os.x0, os.x_ex, (int)hf2_src | (kib_hdmi_full_on() ? 16 : 0) };
+    if (hf2_rn) { const uint32_t k = (hf2_rn - 1u) % HF2_RN; int same = 1; for (int i = 0; i < 7; i++) if (hf2_r[k][i] != (int16_t)v[i]) same = 0; if (same) return; }
+    const uint32_t q = hf2_rn % HF2_RN;
+    for (int i = 0; i < 7; i++) hf2_r[q][i] = (int16_t)v[i];
+    hf2_rt[q] = now; hf2_rn++;
 }
 /* ═══ UK8: vstup kitu (rucne psany; vse vyse je presunuto z lvfix kitgen.py) ═══════════════════════════════════════════════════
  * lvdbg.c vola pri attach (slot 0): kontrola, ze tabulka stavu lvfix je z tehoz zdroje (hash + pocet), pak tapy presunute diagnostiky. */

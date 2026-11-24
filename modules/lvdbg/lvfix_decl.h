@@ -448,7 +448,6 @@ extern WEAK_FUNC(ret_0) int kib_hdmi_full_on(void);
 extern WEAK_FUNC(ret_0) int kib_hdmi_full_count(void);
 extern WEAK_FUNC(ret_0) int kib_cropmarks_cfg(void);
 extern WEAK_FUNC(ret_0) int kib_menu_hdmi_fit_count(void);
-#define HF2_RN 6u
 extern volatile int __attribute__((weak)) lvinfo_zoom_hide;
 extern void __attribute__((weak)) lvinfo_zoom_clear(void);
 typedef struct { int a, b, h3, hi; } p25p_t;
