@@ -1180,6 +1180,104 @@ static void lw_tick(uint32_t now, int eval)
     if (ys < LW_DARK * 384u) { lw_dark += dt; lw_tchg = now; return; }   /* tma = nehodnoceno */
     if (now - lw_tchg > lw_max) lw_max = now - lw_tchg;
 }
+/* T2F S2 (24.11.2026, audit B G2 / BAR1; zadani research_2026_11_24_prod/D_T2_final_spec.md): DETEKTOR BMP VRSTVY v kazdem okne LV (A_LVMEAS).
+ * Snimky a detektory T2 ctou jen YUV displeje — BMP vrstvu (cropmarks BAR1: plna cerna 02 mimo obdelnik zaznamu, drive Dim 03; OSD; overlaye ML) T2 nevidel.
+ * Mrizka 8×8 px po BM_MS ze ZOBRAZOVANEHO BMP (bmp_vram_real), pod bmp_lock s timeoutem BM_LOCK_MS (jinak vzorek vynechan — tick bezi v rl_task lvfix):
+ *  - uvnitr obdelniku zaznamu (lvfix_gd_rect = nas nahled, jinak get_movie_cropmarks_rect; zmenseny o 4 px; bez pasu list ML [pos, pos + 32) pri GD ON
+ *    a bez radku OSD lvtest) pocet 02 + 03 = „overlay pres obraz“;
+ *  - mimo obdelnik (zvetseny o 4 px) a mimo listy: pocet 03 = „Dim mimo obraz“ (regrese BAR1); 02 = cerne pruhy BAR1 jen INFO.
+ * Verdikt okna: od BM_GRACE ms okna uvnitr > 5 promile mrizky ⇒ CHYBA, Dim mimo > 0 ⇒ CHYBA (F_BMP); v rozjezdu jen INFO. Bez obdelniku = nehodnoceno.
+ * Pri 1. CHYBE okna snimek BMP 360×240 (kazdy 2. px oblasti 720×480, 8 b index palety) ML/LOGS/<T>R<r>S<s>B.BM8 (max BM_SNAPMAX za beh) + snimek M (YUV).
+ * Jen cteni; lvfix_gd_rect pri kazdem volani pricita sve diag citace (gd1_rq / gd1_rok / hf2_src) — rozdil v BOOTFIX GD1 = volani lvtest, ne zmena chovani. */
+#define BM_GRID 8
+#define BM_MS 200u
+#define BM_GRACE 1500u
+#define BM_LOCK_MS 20
+#define BM_SNAPMAX 12
+#define BM_SW 360u
+#define BM_SH 240u
+extern int __attribute__((weak)) lvfix_gd_rect(int *x, int *y, int *w, int *h);   /* lvfix: obdelnik zaznamu na displeji (BMP souradnice), 0 = nezna */
+extern int get_movie_cropmarks_rect(int *x1, int *x2, int *y1, int *y2);           /* jadro KIB FC3: obdelnik, podle ktereho kresli cropmarks */
+extern int get_ml_topbar_pos(void); extern int get_ml_bottombar_pos(void);         /* jadro lens.c: y list ML */
+extern int kib_cropmarks_cfg(void);                                                 /* jadro KIB HF1: bit 0 enable, 1 Record frame, 2-3 Outside (0 Black), 4 movie only, 5 obdelnik = nas nahled */
+static uint32_t bm_t0 = 0, bm_tl = 0, bm_n = 0, bm_ne = 0, bm_nnr = 0, bm_noff = 0, bm_lockf = 0;   /* okno: start, posledni vzorek, vzorku / po rozjezdu / bez obdelniku / BMP vyp / zamek */
+static int bm_src = 0, bm_rx = 0, bm_ry = 0, bm_rw = 0, bm_rh = 0, bm_cok = 0, bm_cx1 = 0, bm_cx2 = 0, bm_cy1 = 0, bm_cy2 = 0, bm_top = -1, bm_bot = -1;
+static uint32_t bm_gin = 0, bm_gout = 0, bm_in_max = 0, bm_in_gmax = 1, bm_in_tmax = 0, bm_in_emax = 0, bm_in_egmax = 1, bm_in_last = 0, bm_in_bad = 0;
+static uint32_t bm_dim_max = 0, bm_dim_tmax = 0, bm_dim_last = 0, bm_dim_bad = 0, bm_blk_last = 0;
+static int bm_bx0 = 0, bm_by0 = 0, bm_bx1 = 0, bm_by1 = 0, bm_snaps = 0; static uint8_t *bm_snap = 0;
+static uint32_t ag_bmw = 0, ag_bmev = 0, ag_bmin = 0, ag_bmdim = 0, ag_bmpm = 0, ag_bmpms = 0, ag_bmsn = 0;   /* souhrn behu (verdikt) */
+static void bm_reset(uint32_t now)
+{
+    bm_t0 = now; bm_tl = 0; bm_n = bm_ne = bm_nnr = bm_noff = bm_lockf = 0; bm_src = 0; bm_cok = 0; bm_gin = bm_gout = 0;
+    bm_in_max = bm_in_tmax = bm_in_emax = bm_in_last = bm_in_bad = 0; bm_in_gmax = bm_in_egmax = 1; bm_dim_max = bm_dim_tmax = bm_dim_last = bm_dim_bad = bm_blk_last = 0;
+    bm_bx0 = bm_by0 = bm_bx1 = bm_by1 = 0;
+    if (bm_snap) { free(bm_snap); bm_snap = 0; }
+}
+static void bm_tick(uint32_t now)   /* ST_MEAS kazdy tick; vzorek 1× za BM_MS */
+{
+    if (bm_tl && now - bm_tl < BM_MS) return;
+    bm_tl = now | 1u;
+    const uint32_t dt = now - bm_t0; const int ev = dt >= BM_GRACE;
+    int rx = 0, ry = 0, rw = 0, rh = 0, src = 0;
+    if (&lvfix_gd_rect && lvfix_gd_rect(&rx, &ry, &rw, &rh) && rw > 8 && rh > 8) src = 1;
+    {   int x1 = 0, x2 = 0, y1 = 0, y2 = 0; bm_cok = get_movie_cropmarks_rect(&x1, &x2, &y1, &y2);
+        if (bm_cok) { bm_cx1 = x1; bm_cx2 = x2; bm_cy1 = y1; bm_cy2 = y2; }
+        if (!src && bm_cok && x2 - x1 > 8 && y2 - y1 > 8) { rx = x1; ry = y1; rw = x2 - x1; rh = y2 - y1; src = 2; } }
+    bm_src = src; bm_rx = rx; bm_ry = ry; bm_rw = rw; bm_rh = rh;
+    const int gd = get_global_draw();
+    bm_top = gd ? get_ml_topbar_pos() : -1; bm_bot = gd ? get_ml_bottombar_pos() : -1;
+    if (!src) { bm_nnr++; return; }
+    if (!bmp_is_on()) { bm_noff++; return; }   /* Clear overlays / powersave: BMP se nezobrazuje ⇒ nic nezakryva */
+    const int ext = hdmi_code >= 5, X0 = ext ? BMP_W_MINUS : 0, X1 = ext ? BMP_W_PLUS : 720, Y0 = ext ? BMP_H_MINUS : 0, Y1 = ext ? BMP_H_PLUS : 480;
+    const int ix0 = rx + 4, ix1 = rx + rw - 4, iy0 = ry + 4, iy1 = ry + rh - 4, ox0 = rx - 4, ox1 = rx + rw + 4, oy0 = ry - 4, oy1 = ry + rh + 4;
+    uint32_t gin = 0, gout = 0, cin = 0, cdim = 0, cblk = 0; int bx0 = 9999, by0 = 9999, bx1 = -9999, by1 = -9999;
+    if (!bmp_lock || AcquireRecursiveLock(bmp_lock, BM_LOCK_MS)) { bm_lockf++; return; }
+    const uint8_t *b = bmp_vram_real();
+    if (b) for (int y = Y0 + BM_GRID / 2; y < Y1; y += BM_GRID) {
+        if (bm_top >= 0 && y >= bm_top && y < bm_top + 32) continue;   /* lista ML nahore */
+        if (bm_bot >= 0 && y >= bm_bot && y < bm_bot + 32) continue;   /* lista ML dole */
+        if (y >= OSD_Y - 2 && y < OSD_Y + 2 * OSD_LH + 2) continue;    /* OSD lvtest (cerne pozadi FONT_MED) */
+        const int yin = y >= iy0 && y < iy1, yout = y < oy0 || y >= oy1;
+        for (int x = X0 + BM_GRID / 2; x < X1; x += BM_GRID) {
+            const uint8_t c = b[x + y * BMPPITCH];
+            if (yin && x >= ix0 && x < ix1) { gin++; if (c == COLOR_BLACK || c == COLOR_TRANSPARENT_BLACK) { cin++; if (x < bx0) bx0 = x; if (x > bx1) bx1 = x; if (y < by0) by0 = y; if (y > by1) by1 = y; } }
+            else if (yout || x < ox0 || x >= ox1) { gout++; if (c == COLOR_TRANSPARENT_BLACK) cdim++; else if (c == COLOR_BLACK) cblk++; }
+        }
+    }
+    const int bad = ev && ((cin * 200u > gin && gin) || cdim);
+    if (bad && !bm_snap && bm_snaps < BM_SNAPMAX && b && (bm_snap = malloc(BM_SW * BM_SH)) != 0)   /* snimek BMP pri 1. CHYBE okna (zapis az na konci okna) */
+        for (uint32_t j = 0; j < BM_SH; j++) for (uint32_t i = 0; i < BM_SW; i++) bm_snap[j * BM_SW + i] = b[(int)(2u * i) + (int)(2u * j) * BMPPITCH];
+    ReleaseRecursiveLock(bmp_lock);
+    if (!b) { bm_lockf++; return; }
+    bm_n++; bm_gin = gin; bm_gout = gout; bm_in_last = cin; bm_dim_last = cdim; bm_blk_last = cblk;
+    if (cin * 1000u / (gin ? gin : 1u) >= bm_in_max * 1000u / bm_in_gmax && (cin || !bm_in_max)) { bm_in_max = cin; bm_in_gmax = gin ? gin : 1u; bm_in_tmax = dt; if (cin) { bm_bx0 = bx0; bm_by0 = by0; bm_bx1 = bx1; bm_by1 = by1; } }
+    if (cdim > bm_dim_max) { bm_dim_max = cdim; bm_dim_tmax = dt; }
+    if (ev) { bm_ne++; if (cin * 1000u / (gin ? gin : 1u) > bm_in_emax * 1000u / bm_in_egmax) { bm_in_emax = cin; bm_in_egmax = gin ? gin : 1u; }
+        if (gin && cin * 200u > gin) bm_in_bad++;
+        if (cdim) bm_dim_bad++; }
+}
+static int bm_end(uint32_t len_ms)   /* konec okna: 2 radky BMP1, snimek BMP pri CHYBE; navrat 1 = CHYBA (volajici F_BMP) */
+{
+    static const char *const sn[3] = { "ZADNY", "lvfix", "cropmarks" };
+    const int ext = hdmi_code >= 5, bad = bm_in_bad || bm_dim_bad;
+    ag_bmw++; if (bm_ne) ag_bmev++; if (bm_in_bad) ag_bmin++; if (bm_dim_bad) ag_bmdim++;
+    {   const uint32_t pm = bm_in_emax * 1000u / bm_in_egmax; if (bm_ne && pm >= ag_bmpm) { ag_bmpm = pm; ag_bmpms = (uint32_t)step_no(); } }
+    t0_log("   BMP1 okno %d ms: vzorku %d (po rozjezdu %d ms: %d, bez obdelniku %d, BMP vyp %d, zamek / buffer %d) | obdelnik %s x %d y %d w %d h %d | cropmarks %s %d..%d x %d..%d cfg %x | GD %s listy %d / %d | vystup %s (hdmi_code %d) os %d,%d %dx%d\n",
+           (int)len_ms, (int)bm_n, (int)BM_GRACE, (int)bm_ne, (int)bm_nnr, (int)bm_noff, (int)bm_lockf, sn[bm_src < 3 ? bm_src : 0], bm_rx, bm_ry, bm_rw, bm_rh,
+           bm_cok ? "ano" : "ne", bm_cx1, bm_cx2, bm_cy1, bm_cy2, (unsigned)kib_cropmarks_cfg(), get_global_draw() ? "ON" : "OFF", bm_top, bm_bot,
+           ext ? "HDMI" : "LCD", hdmi_code, os.x0, os.y0, os.x_ex, os.y_ex);
+    const char *v = !bm_ne ? (bm_nnr ? "NEHODNOCENO (bez obdelniku zaznamu)" : "NEHODNOCENO (bez vzorku po rozjezdu)")
+                  : (bm_in_bad && bm_dim_bad) ? "CHYBA: overlay pres obraz + Dim mimo obraz" : bm_in_bad ? "CHYBA: overlay pres obraz" : bm_dim_bad ? "CHYBA: Dim mimo obraz"
+                  : (bm_in_max || bm_dim_max) ? "OK (v rozjezdu INFO)" : "OK";
+    t0_log("   BMP1 vysledek: uvnitr 02+03 max %d z %d (%d promile) v +%d ms, po rozjezdu max %d promile, posledni %d z %d, vzorku nad 5 promile %d, bbox %d,%d..%d,%d | mimo Dim 03 max %d v +%d ms, posledni %d z %d, vzorku nad 0 %d | mimo cerna 02 posledni %d ⇒ %s\n",
+           (int)bm_in_max, (int)bm_in_gmax, (int)(bm_in_max * 1000u / bm_in_gmax), (int)bm_in_tmax, (int)(bm_in_emax * 1000u / bm_in_egmax), (int)bm_in_last, (int)bm_gin, (int)bm_in_bad,
+           bm_bx0, bm_by0, bm_bx1, bm_by1, (int)bm_dim_max, (int)bm_dim_tmax, (int)bm_dim_last, (int)bm_gout, (int)bm_dim_bad, (int)bm_blk_last, v);
+    if (bm_snap) {
+        if (!LF || LF->fio_ok()) { char fn[32]; snprintf(fn, sizeof(fn), "ML/LOGS/%sR%dS%dB.BM8", snap_pfx(), round_i + 1, step_i + 1);
+            FILE *f = FIO_CreateFile(fn); if (f) { FIO_WriteFile(f, bm_snap, BM_SW * BM_SH); FIO_CloseFile(f); bm_snaps++; ag_bmsn++; t0_log("   BMP1 snimek %s (360x240, index palety, kazdy 2. px z 720x480)\n", fn); } }
+        free(bm_snap); bm_snap = 0; }
+    return bad ? 1 : 0;
+}
 /* metriky snimku LCD 360×240 (snap): prumer Y, U, V (chroma int8 se znamenkem, feedback_yuv_chroma_se_znamenkem), dh = prumer |Y0 − Y1| sousednich px ×10
  * (sum / mozaika); reference = 1. okno LV po prepnuti rezimu */
 typedef struct { int y, u, v, dh; } im_t;
@@ -1227,8 +1325,8 @@ static int pfile_emerg(int p)
 /* ── verdikt useku prehravani z rozdilu stavu (s0 = po rozjezdu, s1 = po SEG_MS) ── */
 enum { F_START = 1, F_FEWDEC = 2, F_DECERR = 4, F_RAW0 = 8, F_LCDBLACK = 16, F_NOSAMP = 32, F_EMERG = 64, F_END = 128, F_SAMESZ = 256, F_NOCLIP = 512, F_REC = 1024, F_FILE = 2048,
        F_MODE = 4096, F_LVFPS = 8192, F_LVLAG = 16384, F_LVFZ = 32768, F_LVOFF = 65536, F_LCDSTILL = 131072, F_FRAMES = 262144, F_MENU = 524288,
-       F_SDPART = 1048576, F_CERR = 2097152, F_LCDFRZ = 4194304, F_LCDFIX = 8388608, F_PART = 16777216, F_DUP = 33554432, F_RECFRZ = 67108864, F_RES = 134217728, F_RECDARK = 268435456, F_LATE = 536870912 };
-#define F_N 30
+       F_SDPART = 1048576, F_CERR = 2097152, F_LCDFRZ = 4194304, F_LCDFIX = 8388608, F_PART = 16777216, F_DUP = 33554432, F_RECFRZ = 67108864, F_RES = 134217728, F_RECDARK = 268435456, F_LATE = 536870912, F_BMP = 1073741824 };   /* T2F S2: F_BMP = detektor BMP vrstvy (radky BMP1) */
+#define F_N 31
 enum { W_STALL = 1, W_IMG = 2, W_PSKIP = 4 };   /* T2v16: VAROVANI (krok OK, verdikt „S VYHRADOU“); W_IMG jen INFO (prahy metrik se kalibruji z cisteho behu) */
 #define W_VERD (W_STALL | W_PSKIP)
 #define W_N 3
@@ -1286,7 +1384,8 @@ static void reasons(int bad, char *o, int n)
                                          "chyby komprese za REC (rozbite snimky)", "LCD stal >= 1 s (zivost po 100 ms)", "zasek LCD nevyresen (pojistka lvfix)",
                                          "neuplne (ruzove) snimky v zaznamu", "opakovane / castecne opakovane snimky v zaznamu (8 oken 64 B)", "nahled za REC stal >= 1 s",
                                          "rozliseni zaznamu nesedi s Crop mood (RAWI vs tabulka crop_rec)", "nahled za REC cerny (LCD pred REC svetly)",
-                                         "40p: ch4 pozde v > 25 % STOPu (faze ½ / posunute snimky; KONTROLA komprese to nevidi)" };
+                                         "40p: ch4 pozde v > 25 % STOPu (faze ½ / posunute snimky; KONTROLA komprese to nevidi)",
+                                         "BMP vrstva: overlay pres obraz / Dim mimo obraz (radek BMP1)" };
     int m = 0; o[0] = 0;
     for (int i = 0; i < F_N; i++) if (bad & (1 << i)) m += snprintf(o + m, n - m, "%s%s", m ? ", " : "", nm[i]);
 }
@@ -1345,7 +1444,7 @@ static void step_finish(int end_bad)
     t0_flush();
 }
 
-static void t0_free(void) { for (int k = 0; k < 3; k++) if (snap[k]) { free(snap[k]); snap[k] = 0; } }
+static void t0_free(void) { for (int k = 0; k < 3; k++) if (snap[k]) { free(snap[k]); snap[k] = 0; } if (bm_snap) { free(bm_snap); bm_snap = 0; } }   /* T2F S2: + snimek BMP */
 static void t0_abort(const char *why, uint32_t now)
 {
     if (st == ST_OFF || st == ST_DONE) return;
@@ -1411,6 +1510,8 @@ static void t0_final(uint32_t now)
         t0_log("   zaznam: klipu %d, neuplnych (ruzovych) snimku %d (1x1, lvfix), opakovanych %d, klipu s chybejicimi snimky %d, s chybami komprese %d | dlouhy klip: %s\n",
                (int)ag_clips, (int)ag_part, (int)ag_dup, (int)ag_miss, (int)ag_cerr, ag_long[0] ? ag_long : "NEBYL");
         t0_log("   obraz LCD: odchylek metrik %d (jen INFO — prahy z tohoto behu), snimku na karte %d (ML/LOGS/T2R*L/M.YUV), neporizeno pro malloc %d | nahled za REC vynechal snimku %d (R5) | klipu s buffer full %d, z nich s rezem LV (neuplny 1 + vynechal 1) %d (C1: 0)\n", (int)ag_img, (int)ag_nsnap, (int)snap_mf, (int)ag_pskip, (int)ag_bf, (int)ag_pcut);
+        t0_log("   BMP1 (S2 detektor BMP vrstvy): oken %d, hodnoceno %d, CHYBA overlay pres obraz %d, CHYBA Dim mimo obraz %d | max uvnitr po rozjezdu %d promile (krok %d) | snimku BMP %d\n",
+               (int)ag_bmw, (int)ag_bmev, (int)ag_bmin, (int)ag_bmdim, (int)ag_bmpm, (int)ag_bmpms, (int)ag_bmsn);   /* T2F S2 */
         t0_log("   volby zaznamu usera (mlv_lite Resolution / Aspect ratio): pred %d / %d, po %d / %d ⇒ %s\n", mlv_r0, mlv_a0, mr, ma, mok ? "vraceno" : "NEVRACENO (chyba testu)");
         t0_log("   OSD stav na displeji: vykresleno %d x, preskoceno vypinac %d / bez LV %d / menu %d / displej vyp %d / za REC %d, BMP vypnuta %d x (kresli se pres bmp_printf y %d; GD %s)\n", (int)osd_n, (int)osd_sk[0], (int)osd_sk[1], (int)osd_sk[2], (int)osd_sk[3], (int)osd_sk[4], (int)osd_bmpoff, OSD_Y, get_global_draw() ? "ON" : "OFF");
         t0_log("   RC5 focus box: pulka spouste spolknuta v nasem overlayi %d x\n", &lvfix_hs_blk ? (int)lvfix_hs_blk : -1);
@@ -1583,6 +1684,7 @@ static void act_run(uint32_t now)
                    : pv->a == A_BITS ? "po zmene bitu" : "po prehravaci"; }   /* XT1: + A_RECFULL, A_BITS (X0 12 b; ve starsich tabulkach A_BITS pred A_LVMEAS neni) */
         snap_have[1] = snap_have[2] = 0; ms_dlast = disp_addr(); ms_dchg = 0; lw_reset(now);   /* T2v16: snimek 1 az po MEAS_GRACE (ST_MEAS), ne pri rozjezdu LV */
         hz_snap(hzW); hz_alW = hz_alloc();   /* HZ1: rozdily za okno LV */
+        bm_reset(now);   /* T2F S2: detektor BMP vrstvy za okno */
         t0_log("   LV mereni %d s (%s)\n", (int)(ms_len / 1000u), ms_ctx);
         go(ST_MEAS, now); return;
     }
@@ -1797,7 +1899,7 @@ static void t0_tick(uint32_t now)
         if (sc == 2 && &lvdbg_tk2_set && tk2_prev_en < 0) tk2_prev_en = lvdbg_tk2_set(1);   /* FX643: TK2 jen na dobu T2 (vrati tk2_restore) */
         t0_log("   mlv_lite pred testem: Resolution %d, Aspect ratio %d (T2 je meni jako vyber v Crop mood, na konci se musi vratit) | Small hacks %d, More hacks %d (MH1: cast More hacks ABC je meni, na konci se vrati)\n",
                mlv_r0, mlv_a0, menu_get_value_from_script("RAW video", "Small hacks"), menu_get_value_from_script("RAW video", "More hacks"));
-        tev_snap(tevT); ag_frz = ag_frzs = ag_rfrz = ag_rfrzs = ag_clips = ag_part = ag_dup = ag_miss = ag_cerr = ag_img = ag_pskip = ag_nsnap = ag_win = ag_dark = 0; ag_pcut = ag_bf = 0; ag_long[0] = 0; im_have = 0; hz2_n = hz2_frz = hz2_skip = hz2_stuck = hz2_cut = hz2_ccmis = 0;   /* T2v16 */
+        tev_snap(tevT); ag_frz = ag_frzs = ag_rfrz = ag_rfrzs = ag_clips = ag_part = ag_dup = ag_miss = ag_cerr = ag_img = ag_pskip = ag_nsnap = ag_win = ag_dark = 0; ag_pcut = ag_bf = 0; ag_long[0] = 0; im_have = 0; ag_bmw = ag_bmev = ag_bmin = ag_bmdim = ag_bmpm = ag_bmpms = ag_bmsn = 0; bm_snaps = 0; hz2_n = hz2_frz = hz2_skip = hz2_stuck = hz2_cut = hz2_ccmis = 0;   /* T2v16 */
         rec_tot = 0; for (int i = 0; i < SC[sc].n; i++) for (int k = 0; k < 4 && SC[sc].st[i].act[k].a != A_END; k++) if (SC[sc].st[i].act[k].a == A_REC || SC[sc].st[i].act[k].a == A_RECNOW || SC[sc].st[i].act[k].a == A_RECFULL) rec_tot++;
         rec_tot *= t0_rounds;   /* T2v11 OSD */
         go(ST_STEP, now); return; }
@@ -2029,6 +2131,7 @@ static void t0_tick(uint32_t now)
     case ST_MEAS: {   /* T2: konec okna ⇒ vyhodnotit sekundy ms_k0.. (bez prvnich MEAS_GRACE s) */
         {   const uint32_t da = disp_addr(); if (da != ms_dlast) { ms_dchg++; ms_dlast = da; } }   /* T2v13: Canon prepina zobrazovany buffer? (10×/s) */
         lw_tick(now, now - ms_t0 >= MEAS_GRACE * 1000u);   /* T2v16 */
+        bm_tick(now);   /* T2F S2 */
         if (!snap_have[1] && now - ms_t0 >= MEAS_GRACE * 1000u) snap_take(1);   /* T2v16: L = po rozjezdu (pravidlo: dump ne behem rozjezdu LV) */
         if (now - st_t < ms_len) return;
         snap_take(2);
@@ -2065,6 +2168,7 @@ static void t0_tick(uint32_t now)
         if (nlv) bad |= F_LVOFF;
         if (nmode) bad |= F_MODE;
         if (still) bad |= F_LCDSTILL;
+        const int bmb = bm_end(now - ms_t0); if (bmb) bad |= F_BMP;   /* T2F S2: BMP vrstva (radky BMP1) */
         /* T2v16: zivost LCD po 100 ms a metriky obrazu (M = konec okna) proti 1. oknu rezimu */
         const uint32_t frz = lw_seen ? lw_max : 0u;
         if (frz >= LCDF_MS) bad |= F_LCDFRZ;
@@ -2076,7 +2180,7 @@ static void t0_tick(uint32_t now)
             t0_log("   obraz LCD: stal max %d ms (rozjezd %d s: %d ms, INFO), tma (nehodnoceno) %d z %d ms%s | Y %d U %d V %d dH %d.%d%s (ref Y %d U %d V %d dH %d.%d) ⇒ %s\n", (int)frz, (int)MEAS_GRACE, (int)lw_gmax, (int)lw_dark, (int)lw_evms, dk ? " = ZIVOST NEHODNOCENA (tmava scena)" : "",
                    m.y, m.u, m.v, m.dh / 10, m.dh % 10, have ? (ref ? " = reference rezimu" : "") : " (bez snimku)", im_ref.y, im_ref.u, im_ref.v, im_ref.dh / 10, im_ref.dh % 10,
                    frz >= LCDF_MS ? "CHYBA: LCD stal" : dev ? "INFO: odchylka obrazu" : "OK");
-            if (have && (ref || dev || frz >= LCDF_MS || still || t2_run == T2P_KDS)) {   /* snimky na kartu: reference rezimu (M), pri odchylce / stani oba; K-D (FX719): v casti schody VZDY M (detektor svisleho rozmazani) */
+            if (have && (ref || dev || frz >= LCDF_MS || still || bmb || t2_run == T2P_KDS)) {   /* T2F S2: + CHYBA BMP (snimek M k BMP snimku) */   /* snimky na kartu: reference rezimu (M), pri odchylce / stani oba; K-D (FX719): v casti schody VZDY M (detektor svisleho rozmazani) */
                 if (dev || frz >= LCDF_MS || still) { snap_write_lv(1, "L"); ag_nsnap++; }
                 snap_write_lv(2, "M"); ag_nsnap++; }
         }
