@@ -8,7 +8,7 @@
 #ifndef LVPLAY_TAPI_H
 #define LVPLAY_TAPI_H
 
-#define LVPLAY_TAPI_VER 10   /* v10 (FX678, uklid): recon R58 / R58B (v8: udalost FULLRES + pole path/v0off/cx/cy, v9: dotaz FULLRES_Q) odstranen — dekoder 5.8K zmeren (R5800 [M]: HW 224 / 231 ms), 5.8K hraje prehravac; rozlozeni = v7; v7 (UK9, 11.11.2026): + set_probe — vzorkovac obrazu PB2/PB4 je v lvtest (lvtest_ext.c), lvplay jen hlasi snimky; v6 (PB11): + sd_unlocks (hlidac zamku ovladace SD v pl_tick); v5 (PB10, 10.10.): + b_frames, sd_f50/sd_f4c v tstat, + sd_fix (zamek ovladace SD po chybe na 160 MHz); T02→T1: + find, + pb4 velikosti snimku klipu; T1c (PB7, 10.10.): + path, black v tclip; T2 (PB8, 10.10.): + lv_goto / lv_goto_stat (prepnuti rezimu LV jako prehravac, pro STABLE test vsech rezimu) */
+#define LVPLAY_TAPI_VER 11   /* v11: + menu — vyvojove menu prehravace (Debug → 1x3 MLV player) je v debug kitu lvdbg, produkt menu nema; v10 (FX678, uklid): recon R58 / R58B (v8: udalost FULLRES + pole path/v0off/cx/cy, v9: dotaz FULLRES_Q) odstranen — dekoder 5.8K zmeren (R5800 [M]: HW 224 / 231 ms), 5.8K hraje prehravac; rozlozeni = v7; v7 (UK9, 11.11.2026): + set_probe — vzorkovac obrazu PB2/PB4 je v lvtest (lvtest_ext.c), lvplay jen hlasi snimky; v6 (PB11): + sd_unlocks (hlidac zamku ovladace SD v pl_tick); v5 (PB10, 10.10.): + b_frames, sd_f50/sd_f4c v tstat, + sd_fix (zamek ovladace SD po chybe na 160 MHz); T02→T1: + find, + pb4 velikosti snimku klipu; T1c (PB7, 10.10.): + path, black v tclip; T2 (PB8, 10.10.): + lv_goto / lv_goto_stat (prepnuti rezimu LV jako prehravac, pro STABLE test vsech rezimu) */
 
 enum { TK_NONE = 0, TK_57 = 1, TK_41 = 2, TK_NAT = 3 };   /* typ klipu: 1x3 2.46 (5.7K), 1x3 16:9 (4.1K), nativ 1080p */
 
@@ -56,6 +56,18 @@ struct lvplay_tprobe {
     void (*stat)(struct lvplay_tstat *s);                /* doplni pb2_*, wr_*, pb4_* (vola tapi stat) */
 };
 
+/* v11: vyvojove menu prehravace (lvdbg). Promenne patri lvplay (CONFIG lvplay.playbtn / hdmi / mute se ukladaji beze zmeny),
+ * menu je meni pres ukazatele; akce = drivejsi handlery menu lvplay (vola je uloha menu ML jako drive). */
+struct lvplay_tmenu {
+    int *playbtn, *hdmi, *rt, *mute, *snd, *loop, *osd;
+    int  (*avail)(void);                                  /* 0 = lze hrat, 1 = chybi lvfix, 2 = neni 1x3 / 1080p LV */
+    const char *(*state)(void);                           /* running / starting... / posledni stav */
+    int  (*clip)(const char **name, int *mb, int *span);  /* vybrany klip: 1 = plati, 0 = zadny MLV na CF, -1 = index mimo seznam */
+    void (*clip_sel)(int delta);
+    void (*play)(void);                                   /* Play (za sezeni = konec) */
+    void (*gallery)(void);
+};
+
 struct lvplay_tapi {
     int ver;
     void (*set_tick)(void (*tick)(uint32_t now));   /* volano z ticku prehravace (rl_task lvfix, 10×/s), i mimo sezeni; NULL = vypnout */
@@ -74,6 +86,7 @@ struct lvplay_tapi {
     void (*lv_goto_stat)(int *busy, int *ret, int *health, uint32_t *ms);
     void (*sd_fix)(void);                    /* v5: odemknout ovladac SD (dev+0x50 = 0, 0x4C = 1 ⇒ Canon rekonfiguruje pri dalsim pristupu) — po chybe / na konci testu */
     void (*set_probe)(const struct lvplay_tprobe *p);   /* v7: pripojit vzorkovac snimku (NULL = odpojit); bez nej lvplay nic nemeri */
+    const struct lvplay_tmenu *menu;                    /* v11 */
 };
 
 const struct lvplay_tapi *lvplay_get_tapi(int ver);

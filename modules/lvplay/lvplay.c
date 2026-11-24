@@ -217,7 +217,6 @@ static void pl_stall_check(uint32_t now);   /* PS1: definice u klaves */
  * Ovladani: SET pauza/prehrat · joystick ◀▶ / zadni kolecko = snimek · horni kolecko = ±5 s · joystick ▲▼ = klip
  *           INFO = OSD · Q = rychlost · RATE = smycka · MENU / PLAY / kos = konec (zpet do LV). Kolecka (jen rezim M): horni = klip, zadni = +-5 s.
  * Log: ML/LOGS/PnnSUM.TXT (1 soubor na sezeni, zapis az na konci). */
-extern int show_cpu_usage_flag;
 static uint32_t pl_tq0 = 0; static volatile uint32_t pl_kl_n = 0;   /* KL1: klaves spolknuto pod krytem v sezeni */
 static volatile uint32_t pl_keys[16], pl_nkeys = 0;
 static volatile int pl_keys_free = 0;
@@ -3567,33 +3566,34 @@ static unsigned int pl_keypress(unsigned int key)
     }
     return 0;   /* PL22: v GUI rezimu 86 nic nepoustet Canonu */
 }
-/* ── menu ── */
-static MENU_UPDATE_FUNC(pl_menu_upd)
+/* ── vyvojove menu prehravace: polozky a texty jsou v debug kitu (lvdbg, tapi v11 .menu), produkt menu nema.
+ * Uzivatel hraje tlacitkem PLAY a galerii lupou. Promenne (i CONFIG lvplay.playbtn / hdmi / mute) zustavaji tady. ── */
+static int tmenu_avail(void)   /* = drive pl_menu_upd: 0 = lze hrat, 1 = chybi lvfix, 2 = neni 1x3 / 1080p LV */
 {
-    if (!lf) { MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Needs the lvfix module (1x3 LV fix)."); return; }
-    if (!fire_on() && !pl_xm_can(2) && (uint32_t)shamem_read(0xC0F06804u) != lg_nat.r6804) MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Needs 1x3 LiveView (LV fix ON) or 1080p LiveView (crop OFF).");
-    MENU_SET_RINFO("%s", pl_on ? "running" : pl_req ? "starting..." : pl_stat);
+    if (!lf) return 1;
+    return (!fire_on() && !pl_xm_can(2) && (uint32_t)shamem_read(0xC0F06804u) != lg_nat.r6804) ? 2 : 0;
 }
-static MENU_UPDATE_FUNC(pl_sel_upd)
+static const char *tmenu_state(void) { return pl_on ? "running" : pl_req ? "starting..." : pl_stat; }
+static int tmenu_clip(const char **name, int *mb, int *span)   /* = drive pl_sel_upd: 1 = vybrany klip, 0 = zadny MLV na CF, -1 = index mimo seznam */
 {
-    if (pl_menu_sel >= ser_nmlv) { MENU_SET_VALUE("%s", ser_nmlv ? "?" : "no MLV on CF"); return; }
+    if (pl_menu_sel >= ser_nmlv) return ser_nmlv ? -1 : 0;
     ser_mlv_t *m = &ser_mlv[pl_menu_sel];
-    MENU_SET_VALUE("%s", pl_base(m->path));
-    MENU_SET_RINFO("%d MB%s", (int)(m->size >> 20), m->span ? " +SD" : "");
+    *name = pl_base(m->path); *mb = (int)(m->size >> 20); *span = m->span ? 1 : 0;
+    return 1;
 }
-static MENU_SELECT_FUNC(pl_sel_sel)
+static void tmenu_clip_sel(int delta)   /* = drive pl_sel_sel */
 {
     if (!ser_nmlv) return;
     pl_menu_sel += delta; if (pl_menu_sel < 0) pl_menu_sel = ser_nmlv - 1; if (pl_menu_sel >= ser_nmlv) pl_menu_sel = 0;
 }
-static MENU_SELECT_FUNC(pl_gal_sel_menu)
+static void tmenu_gallery(void)   /* = drive pl_gal_sel_menu */
 {
     if (pl_on || !lf) return;
     if (!fire_on() && (uint32_t)shamem_read(0xC0F06804u) != lg_nat.r6804 && !pl_xm_can(gal_full ? 2 : 1)) { snprintf(pl_stat, sizeof(pl_stat), "gallery: 1x3 or 1080p LiveView"); return; }   /* GL4 */   /* PX1: jinak prepne do 1x3 */
     pl_gal_start = 1; pl_req = 1; snprintf(pl_stat, sizeof(pl_stat), "starting...");
     gui_stop_menu();
 }
-static MENU_SELECT_FUNC(pl_play_sel)
+static void tmenu_play(void)   /* = drive pl_play_sel */
 {
     if (pl_on) { pl_quit = 1; return; }
     if (!lf) return;
@@ -3601,29 +3601,9 @@ static MENU_SELECT_FUNC(pl_play_sel)
     pl_gal_start = 0; pl_req = 1; snprintf(pl_stat, sizeof(pl_stat), "starting...");
     gui_stop_menu();
 }
-/* REL2a (28.10.) + MNU1: testovaci polozka CPU jen s debug kitem (lvdbg ⇒ lvfix_dbgkit); bez nej skryte = release. */
-static MENU_UPDATE_FUNC(pl_dbg_upd) { entry->shidden = !PL_DBGKIT; }
-/* MNU2 (user 28.10.: „player menu je pro vyvoj, ne pro uzivatele; ukazat jen s explicitnim nastavenim, ne v Movie“): cele menu v Debug, jen s debug kitem.
- * Uzivatel prehrava tlacitkem PLAY (lvplay.playbtn vychozi 1 = MLV player) a galerie lupou — bez menu. */
-static MENU_UPDATE_FUNC(pl_top_upd) { pl_menu_upd(entry, info); }   /* PLM1: viditelnost horni polozky se rozhodne v initu (update bezi az pri 1. vykresleni) */
-static struct menu_entry lvplay_menu[] = {
-    { .name = "1x3 MLV player", .select = menu_open_submenu, .update = pl_top_upd,
-      .help = "Plays MLV clips. LV switches to the clip's mode and back after.",
-      .help2 = "SET pause, <> frame, ^v clip, rear dial +-5 s, trash delete, MENU exit.",
-      .children = (struct menu_entry[]) {
-        { .name = "Play",  .select = pl_play_sel, .update = pl_menu_upd, .help = "Closes the menu and plays the selected clip.", .help2 = "During playback: MENU / PLAY = exit, trash = delete clip (twice = exit)." },
-        { .name = "Gallery", .select = pl_gal_sel_menu, .update = pl_menu_upd, .help = "Opens the clip gallery (previews). Also: zoom button during playback." },
-        { .name = "PLAY button", .priv = &pl_playbtn, .max = 1, .choices = CHOICES("Canon playback", "MLV player"), .help = "In movie LiveView the PLAY button starts the MLV player.", .help2 = "LV switches to the clip's mode and back (also from 5.8K)." },
-        { .name = "HDMI output", .priv = &pl_hdmi, .max = 1, .choices = CHOICES("LCD only", "ON"), .help = "ON: MLV player also on an HDMI 1080 monitor (1x3, 3x3 and 1x1 clips).",
-          .help2 = "1x3: HDMI preview = Same as LCD / Fill width. 1x1: 1x1 Full on HDMI." },   /* PH1; PH5 texty */
-        { .name = "Clip",     .select = pl_sel_sel, .update = pl_sel_upd, .help = "Clips on CF, newest first. +SD = card spanning (.M00 on SD)." },
-        { .name = "Speed", .priv = &pl_rt, .max = 1, .choices = CHOICES("all frames", "real time"), .help = "Real time: skips frames the decoder can't keep up with." },
-        { .name = "Mute",   .priv = &pl_mute, .max = 1, .choices = CHOICES("OFF", "ON"), .help = "Mutes the player until you unmute it (kept after power off).", .help2 = "Creative photo button (above RATE). HFR: real time / slow motion." },   /* HFR2 */
-        { .name = "Sound",  .priv = &pl_snd, .max = 5, .choices = CHOICES("OFF", "1", "2", "3", "4", "5"), .help = "Clip sound through the speaker, or headphones when connected.", .help2 = "Real time speed only. Volume 1-5 (5 = Canon playback level)." },
-        { .name = "Loop",   .priv = &pl_loop, .max = 1, .choices = CHOICES("OFF", "ON"), .help = "OFF: stops on the last frame (SET = play again)." },
-        { .name = "CPU usage", .priv = &show_cpu_usage_flag, .update = pl_dbg_upd, .max = 3, .choices = CHOICES("OFF", "Percentage", "Busy tasks (ABS)", "Busy tasks (REL)"), .help = "Same as Debug > Show CPU usage." },
-        { .name = "OSD",      .priv = &pl_osd, .max = 2, .choices = CHOICES("auto hide", "basic", "+ help"), .help = "INFO during playback cycles: basic, + help, auto hide.", .help2 = "Auto hide: bars on key or pause, fade after 2.5 s, gone at 4 s." },
-        MENU_EOL } },
+static const struct lvplay_tmenu pl_tmenu = {
+    .playbtn = &pl_playbtn, .hdmi = &pl_hdmi, .rt = &pl_rt, .mute = &pl_mute, .snd = &pl_snd, .loop = &pl_loop, .osd = &pl_osd,
+    .avail = tmenu_avail, .state = tmenu_state, .clip = tmenu_clip, .clip_sel = tmenu_clip_sel, .play = tmenu_play, .gallery = tmenu_gallery,
 };
 
 /* ── TESTOVACI ROZHRANI pro modul lvtest (lvplay_tapi.h, 09.10.) — akce jako menu / klavesy uzivatele, stav jen ke cteni ── */
@@ -3695,7 +3675,7 @@ static void tapi_set_probe(const struct lvplay_tprobe *p) { pl_tprobe = p; }   /
 static const struct lvplay_tapi lvplay_tapi_v1 = {
     .ver = LVPLAY_TAPI_VER, .set_tick = tapi_set_tick, .clips = tapi_clips, .clip = tapi_clip, .play = tapi_play,
     .goto_clip = tapi_goto_clip, .quit = tapi_quit, .stat = tapi_stat, .find = tapi_find, .lv_goto = tapi_lv_goto, .lv_goto_stat = tapi_lv_goto_stat, .sd_fix = tapi_sd_fix,
-    .set_probe = tapi_set_probe,
+    .set_probe = tapi_set_probe, .menu = &pl_tmenu,
 };
 const struct lvplay_tapi *lvplay_get_tapi(int ver) { return ver == LVPLAY_TAPI_VER ? &lvplay_tapi_v1 : 0; }   /* poradi initu modulu neni dane ⇒ bez podminky na lf (akce lf kontroluji) */
 
@@ -3772,11 +3752,6 @@ static unsigned int lvplay_init(void)
     lf =&lvfix_get_api ? lvfix_get_api(LVFIX_API_VER) : 0;
     if (lf) { ps = lf->ps; lf->set_client(&pl_client); }
     else printf("lvplay: lvfix missing (or other API version) => player inactive\n");
-    /* PLM1 (11.11., user v PROD: „1x3 MLV player na konci Debug vidim na vterinu, pak zmizi“): skryt uz pri registraci.
-     * Skryvani v .update probehlo az pri 1. vykresleni (polozka probliknuta). ML inicializuje moduly abecedne
-     * (src/module.c „sort modules“) ⇒ lvdbg (kit, lvfix_get_dbg ⇒ lvfix_dbgkit) je hotovy pred lvplay. */
-    lvplay_menu[0].shidden = !PL_DBGKIT;
-    menu_add("Debug", lvplay_menu, COUNT(lvplay_menu));   /* MNU2: z Movie, jen s debug kitem */
     return 0;
 }
 
