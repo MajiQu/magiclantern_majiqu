@@ -154,8 +154,6 @@ extern int falsecolor_draw, falsecolor_palette, hist_draw;
 extern int falsecolor_rate __attribute__((weak));
 static void p25_tick(uint32_t now);   /* P25 (definice za ob_tick) */
 extern int bitdepth_cfg __attribute__((weak));   /* FX348: crop_rec Bit depth (0 = 14 b, 1..4 = 8/9/10/12 b analog; jen do KONFIG) */
-extern int crop_mood_pblk(void) __attribute__((weak));   /* PBLK1: crop_rec — zvyseni cerne nahledu za REC (jednotky registru, 0 = Off) */
-extern int crop_mood_pushdec(void) __attribute__((weak));   /* PUSH1: crop_rec — snizeni pushe nahledu za REC 10/12 b o N EV (0 = Auto) */
 static volatile uint32_t lat_n = 0;
 static char lat_task[11];
 extern volatile uint32_t __attribute__((weak)) crop_sio_nrec;   /* K2: crop_rec SIO haky za REC bez prace navic (RC13 konstanta) — pocet REC od zapnuti */
@@ -215,7 +213,6 @@ extern int __attribute__((weak)) lvfix_ttl_keep(void);            /* FS5: lvfix 
 extern volatile uint32_t __attribute__((weak)) r5_ltdc[16];      /* FS6: lvfix a1 v latchi (klip); [15] readback politiky klipu */
 static void hflat_log(void);
 extern volatile int crop_x5w_skip __attribute__((weak)), crop_x5w_wr __attribute__((weak)), crop_x5w_recn __attribute__((weak));   /* FX467 */   /* crop_rec F1 (jen do KONFIG) */
-extern int crop_mood_pblrb(void) __attribute__((weak));   /* PBLK3: (R % << 8) | B % kroku G */
 static volatile int rl_fps1k = 0, rl_hfr = 0, rl_cpi = -1, rl_ab = 0, rl_h34 = 0;   /* HFR1: klip — fps z casovacu, cil HFR crop_rec a crop_preset_index pri startu REC (jen LVR); FPS1: + casovace radku */
 static volatile uint32_t hk_us_all[HK_N], hk_us_slow[HK_N], hk_win_all = 0, hk_win_slow = 0;
 static wl_t wl_buf[3];
@@ -558,7 +555,7 @@ static void rl_write(uint32_t t0)
                      (int)mlvl_bits[0], (int)mlvl_bits[1], mlvl_bits[2] < 5u ? an[mlvl_bits[2]] : -1, (int)mlvl_bits[2], (int)mlvl_bits[3], (int)mlvl_bits[4]);
         rl_app(b, n);
         hflat_log();   /* HFLAT1 */
-        n = snprintf(b, sizeof(b), "PBLK1 Preview black N %d (podil R %d B %d kroku G, procent): zapisu za REC %d, navratu 0x7800 %d\n", &crop_mood_pblk ? crop_mood_pblk() : -1, &crop_mood_pblrb ? (crop_mood_pblrb() >> 8) & 0xFF : -1, &crop_mood_pblrb ? crop_mood_pblrb() & 0xFF : -1, &crop_pblk_n ? (int)crop_pblk_n : -1, &crop_pblk_rst ? (int)crop_pblk_rst : -1);
+        n = snprintf(b, sizeof(b), "PBLK1 Preview black N %d (podil R %d B %d kroku G, procent): zapisu za REC %d, navratu 0x7800 %d\n", 8, 100, 100, &crop_pblk_n ? (int)crop_pblk_n : -1, &crop_pblk_rst ? (int)crop_pblk_rst : -1);
         rl_app(b, n);
     }
     n = rs1_text(b, sizeof(b)); if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1; rl_app(b, n);   /* FX349 RS1 */
@@ -1307,9 +1304,9 @@ static int fx95_konfig(char *b, int n)   /* efektivni konfigurace (procesni prav
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | HFLAT1 Hiv H flat %d (0 = Off; Hivshd H tabulky plochou jen za REC 1x3 10/12 b)", &crop_mood_hflat ? crop_mood_hflat() : -1);
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | PBLK1 Preview black %d (0 = Off; C0F37AE0/AEC/AF8/B04 = 0x7800 + N za REC 10/12 b)", &crop_mood_pblk ? crop_mood_pblk() : -1);
+    r += snprintf(b + r, n - r, " | PBLK1 Preview black %d (0 = Off; C0F37AE0/AEC/AF8/B04 = 0x7800 + N za REC 10/12 b)", 8);
     if (r > n - 1) r = n - 1;
-    r += snprintf(b + r, n - r, " | PUSH1 Preview boost -%d EV (0 = Auto, jen nahled 10/12 b za REC)", &crop_mood_pushdec ? crop_mood_pushdec() : -1);
+    r += snprintf(b + r, n - r, " | PUSH1 Preview boost -%d EV (0 = Auto, jen nahled 10/12 b za REC)", 0);
     if (r > n - 1) r = n - 1;
     r += snprintf(b + r, n - r, " | LEG1 Legacy presets %d (0 = stare menu schovane, 1 = viditelne, 2 = odstraneno LEG2; Crop mood OFF = nativ) crop_preset_index %d", &crop_mood_legacy ? crop_mood_legacy() : -1, &crop_preset_index ? crop_preset_index : -1);
     if (r > n - 1) r = n - 1;
@@ -1769,8 +1766,8 @@ static void gd1_tick(uint32_t now)   /* rl_task (a1_ticks): vzorky 10×/s, 1 rad
                       &ui_k6_eat ? (int)ui_k6_eat : -1, &pl_c2_take ? (int)pl_c2_take : -1);
         if (&ui_k6_cnt[0]) for (int i = 0; i < 6 && ui_k6_cnt[i]; i++) { if (n > (int)sizeof(b) - 1) break; n += snprintf(b + n, sizeof(b) - n, " %x x%d", (unsigned)ui_k6_code[i], (int)ui_k6_cnt[i]); } }
     if (n > (int)sizeof(b) - 1) n = (int)sizeof(b) - 1;
-    {   extern volatile int crop_hp_rearm __attribute__((weak)); extern int crop_hp_rearm_on(void) __attribute__((weak));   /* FX526 crop_rec: navrat sady 1x1 po overeni HDMI */
-        n += snprintf(b + n, sizeof(b) - n, " | HP1 navrat sady %d paka %d", &crop_hp_rearm ? crop_hp_rearm : -1, &crop_hp_rearm_on ? crop_hp_rearm_on() : -1); }
+    {   extern volatile int crop_hp_rearm __attribute__((weak));   /* FX526 crop_rec: navrat sady 1x1 po overeni HDMI (paka natrvalo 1) */
+        n += snprintf(b + n, sizeof(b) - n, " | HP1 navrat sady %d paka %d", &crop_hp_rearm ? crop_hp_rearm : -1, 1); }
     n += snprintf(b + n, sizeof(b) - n, " | HF2 prechod %d zdroj %d skryto %d/%d zmen %d:", (int)hf2_tr, (int)hf2_src, (int)hf2_hide, (int)hf2_hide_n, (int)hf2_rn);
     for (uint32_t i = hf2_rn > HF2_RN ? hf2_rn - HF2_RN : 0u; i < hf2_rn && n < (int)sizeof(b) - 64; i++) { const uint32_t q = i % HF2_RN;
         n += snprintf(b + n, sizeof(b) - n, " %d:%d..%d,%d..%d os %d/%d z%d", (int)hf2_rt[q], (int)hf2_r[q][0], (int)hf2_r[q][1], (int)hf2_r[q][2], (int)hf2_r[q][3], (int)hf2_r[q][4], (int)hf2_r[q][5], (int)hf2_r[q][6]); }
@@ -2174,7 +2171,7 @@ static void m0_write(uint32_t r6, uint32_t now)
             m += snprintf(b + m, sizeof(b) - m, "\n");
         }
         m += snprintf(b + m, sizeof(b) - m, "X5T8b fc %d okno subst %d AW prava %d leva %d faze %d | X5T7 job hak %d n %d prava %d leva %d vraceno %d j0 %x j6 %x h85 %x | X5T5 bb vol %d zapis %d znovu %d pred 38 %x 88 %x | X5T2 bars %d dev_mv %d | X5T1 req %d apl %d te2 %d act %d | sslt stin n %d (ign %d) | ssd sub %d miss %d pred150 %d | te2 radku %d set %d rest %d | hist set %d fix %d now %d,%d,%d,%d\n",
-            (int)x5_fc, (int)x5_wsub, (int)x5_aw_r, (int)x5_aw_l, &crop_x5_phase ? crop_x5_phase : -1, x5j_ret, (int)x5j_n, (int)x5j_r, (int)x5j_l, (int)x5j_undo, (unsigned)x5j_j0, (unsigned)x5j_j6, (unsigned)x5j_h85,
+            (int)x5_fc, (int)x5_wsub, (int)x5_aw_r, (int)x5_aw_l, 0, x5j_ret, (int)x5j_n, (int)x5j_r, (int)x5j_l, (int)x5j_undo, (unsigned)x5j_j0, (unsigned)x5j_j6, (unsigned)x5j_h85,
             -1, (int)x5bb_n, (int)x5bb_re, (unsigned)x5bb_pre38, (unsigned)x5bb_pre88, (int)x5b_n, (int)x5_dev_mv, &crop_x5_w_req ? crop_x5_w_req : -1, &crop_x5_w ? crop_x5_w : -1, (int)x5t_w, (int)x5_act(), (int)x5_sl_n, (int)x5_sl_ign, (int)x5_ssd_sub, (int)x5_ssd_miss,
             (int)x5_ssd_pre150, (int)x5t_n, (int)x5t_set, (int)x5t_rest, (int)x5h_set, (int)x5h_fix,
             (int)MEM(MEM(0x2D30Cu) + 0xA0u), (int)MEM(MEM(0x2D30Cu) + 0xA4u), (int)MEM(MEM(0x2D30Cu) + 0xA8u), (int)MEM(MEM(0x2D30Cu) + 0xACu));
