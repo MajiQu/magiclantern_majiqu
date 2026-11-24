@@ -143,7 +143,7 @@ static const struct { int sz; const char *fmt; } pwd_fmt[PWD_N] = {   /* sz = bu
     /*  6 pl_step */ { 96, "P5 klip %d cil %x (ted %x) ds %d ⇒ %s" },
     /*  7 pl_step */ { 96, "PX1 klip %d typ %d geo %d (LV %d), 6804 %x tgt13 %d c169 %d/%d ⇒ %s" },
     /*  8 pl_step */ { 96, "KRYT2 P3 Waiting pod krytem (%d x): %s" },
-    /*  9 pl_step */ { 128, "FX297 menu 1500: od pozad. %d ms, ready +%d, 6804 zmen %d (posl. +%d), LV pauza %d tiku" },
+    /*  9 pl_step — radek zrusen (sonda bez ctenare) */ { 128, "" },
     /* 10 tapi_xm_task */ { 112, "PB8 test rezim %d: priprava %d ms, navrat %d, FIRE %s, 6804 %x" },
     /* 11 sd_watchdog */ { 64, "PB11 SD zamek odemknut #%d t=%d" },
 };
