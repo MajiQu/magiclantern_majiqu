@@ -1,5 +1,7 @@
-# Odstrani mrtve staticke promenne (seznam dead_final.txt: path:line:name) z deklaraci na danem radku.
-# Deklarace musi koncit na tomtez radku (jinak STOP a vypis). Radek bez zbyvajicich deklaratoru se smaze (vc. koncoveho komentare).
+# Removes dead static variables listed in a file of path:line:name entries (e.g. from dead_static.py).
+# The declaration must end on the same line (otherwise STOP and print it). A line left without declarators
+# is deleted (including its trailing comment). Usage: rm_dead.py <list.txt>  (rewrites the listed files)
+# SPDX-License-Identifier: GPL-2.0-or-later
 import re, sys, collections
 tgt = collections.defaultdict(lambda: collections.defaultdict(set))
 for l in open(sys.argv[1]):
@@ -20,7 +22,7 @@ def split_top(s, sep):
         else: cur += c
         i += 1
     out.append(cur); return out
-def find_stmt_end(line, start):   # index ';' na hloubce 0 mimo retezce/komentare
+def find_stmt_end(line, start):   # index of ';' at nesting depth 0, outside strings and comments; -1 if none
     d, q, i = 0, None, start
     while i < len(line):
         c = line[i]
@@ -50,7 +52,7 @@ for path, lines_t in tgt.items():
             if e < 0: continue
             stmt = line[m.start():e]
             parts = split_top(stmt, ',')
-            # prefix typu = cast prvniho chunku pred jmenem
+            # type prefix = part of the first declarator before its name
             n0 = decl_name(parts[0]); k0 = re.search(r'\b%s\b' % re.escape(n0), parts[0]).start()
             prefix, parts[0] = parts[0][:k0], parts[0][k0:]
             keep = [p for p in parts if decl_name(p) not in names]
