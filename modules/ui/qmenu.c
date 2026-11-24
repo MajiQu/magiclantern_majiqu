@@ -746,7 +746,7 @@ static void qm_apply(void)   /* SET: nepotvrzeny Mode/Resolution/Aspect ⇒ crop
     qm_last_row = qm_prow; qm_last_ret = r; qm_last_ms = (int)((uint32_t)get_ms_clock() - t0);
     if (r > 0) qm_napply++; else if (r == 0) qm_napply0++; else qm_napplyerr++;
     if (r >= 0) { qm_cfg_dirty = 1; qm_cfg_t = (uint32_t)get_ms_clock(); }   /* QM2: config Crop mood + mlv_lite zmenen ⇒ ulozit (ui_qm_cfg_tick) */
-    if (r > 0) { qm_hchk_t = (uint32_t)get_ms_clock() | 1u; qm_hchk2_t = qm_hchk_t; qm_close(QC_MODE, 0); }   /* BMP vycistil „Applying“ (cm_ov_stop + redraw) */
+    if (r > 0) { if (ui_dl) { qm_hchk_t = (uint32_t)get_ms_clock() | 1u; qm_hchk2_t = qm_hchk_t; } qm_close(QC_MODE, 0); }   /* kontrola zdravi = jen radek logu (kit) */   /* BMP vycistil „Applying“ (cm_ov_stop + redraw) */
     else if (r == 0) qm_close(QC_MODE, 1);                                             /* bez restartu (jen volby mlv_lite): smazat + prekreslit */
     else { qm_dirty = 1; qm_log("mode nelze"); }
 }

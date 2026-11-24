@@ -277,10 +277,12 @@ static void key_step(uint32_t now)   /* rb_tick (CBR_SHOOT_TASK) */
         redraw();
         ui_log("key");
     }
-    static int seen_prev = 0; static uint32_t seen_t = 0;   /* pasivne: dorazi M-Fn / LIGHT / Creative v LV? (i v rezimu Canon) */
-    const int seen = key_seen[0] + key_seen[1] + key_seen[2] + key_seen[3];
-    if (seen != seen_prev) { seen_prev = seen; seen_t = now ? now : 1; }
-    else if (seen_t && now - seen_t >= 3000u && !RECORDING) { seen_t = 0; ui_log("keys"); }
+    static int seen_prev = 0; static uint32_t seen_t = 0;   /* pasivne: dorazi M-Fn / LIGHT / Creative v LV? (i v rezimu Canon) — jen pro radek logu, bez kitu nic */
+    if (ui_dl) {
+        const int seen = key_seen[0] + key_seen[1] + key_seen[2] + key_seen[3];
+        if (seen != seen_prev) { seen_prev = seen; seen_t = now ? now : 1; }
+        else if (seen_t && now - seen_t >= 3000u && !RECORDING) { seen_t = 0; ui_log("keys"); }
+    }
     if (!toast_up) return;
     if (now - toast_t >= 1200u || !lv || gui_menu_shown() || RECORDING) { toast_up = 0; redraw(); return; }
     const int f = FONT(FONT_LARGE, COLOR_WHITE, COLOR_TRANSPARENT_BLACK);
