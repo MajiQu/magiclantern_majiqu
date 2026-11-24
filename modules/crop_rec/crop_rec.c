@@ -39,7 +39,6 @@ int crop_rec_ratio(void);   /* FX7 (lvfix #16) / 13X: klic geometrie 1x3 — def
 /* P25 (29.10.2026, user „25p pridej taky do frameratu, pripadne vyzkousime“; memory research_2026_10_29_25p/IMPLEMENTACE.md): Crop mood 1x3 / 1x1 Frame rate 25
  * v Canon 1080p 23.976 (vlastni casovace senzoru; Canon 25p menu NE). Popis a volba u cm_25p_ok (sekce Crop mood). crop_p25 = APLIKOVANO pri poslednim startu LV /
  * zoomu (update_patch, jako crop_preset): 0 = 23.976 (beze zmeny), 3 = 1x1 33K A 480 / B 2000 + cteni 1712 r.; crop_p25_req = volba (cm_sync);
- * crop_p25_sub = zapisy casovace B 25p v engio haku (citac pro lvfix KONFIG / LVR). Engio hak jen cte RAM a pise.
  * RC13c (uklid 03.11.): 1x3 25p (kod 1 = 25x, kod 2 = TEST A 367) user 29.10. vypnul (FX400 pruhy + Err70) ⇒ kod 1x3 25p odstranen z menu, cm_sync i haku;
  * popis nize jen jako historie (kod: tag v1zzzzx). Tabulky 25x (cm_57w25 / cm_57h25 / cm_p13_25) zustavaji jen pro jmena starych klipu (crop_mood_13_name).
  * 25x (29.10.2026 odpoledne; user k FX393: „chci at to dela to stejne jako pri 25 fps moznosti v menu“ ⇒ presnych 25,000, MLV 25000/1000; memory research_2026_10_29_25x/
@@ -48,7 +47,6 @@ int crop_rec_ratio(void);   /* FX7 (lvfix #16) / 13X: klic geometrie 1x3 — def
  * (24p 3,176 [M]); lvfix ma pro 0x08F8011B vlastni sadu FIRE (deskriptor lm_1x3_25: DEV 2138 / SSLT 2144 / 08184 2181 / HEAD3 0x8C6 = RAW − 50 jako 24p).
  * Zaznam (mlv_lite z raw_info): 2.46 ⇒ 1832 × 2234 (5496 × 2234 = 2,46:1; 25c — driv 1920 = 2,58:1 jako stary set_25fps), 16:9 ⇒ 1320 × 2228 (3960 × 2228, vystredeno jako 24p). */
 int crop_p25 = 0, crop_p25_req = 0;
-volatile int crop_p25_sub = 0;
 #define P25_33K_A   480                       /* 1x1 33K: 480 × 2000 = 960 000 ⇒ presne 25,000 (A ≥ A_min 472) */
 #define P25_33K_B   2000
 #define P25_33K_HI  1712                      /* 1x1 33K: 6804 hi = HEAD3 (24p 0x76A = 1898 ⇒ cut 186 dole, zaznam na miste pres crop_rec_ycut) */
@@ -249,12 +247,11 @@ static int is_supported_mode_calc(void)
  * bitove stejne).
  * RC13: ROZHODNUTO [M FX549 A/B ABAB 08.11., 8 klipu 5.7K 14 b / 1614 snimku]: ADTG hak 51–55 vs 115–123 us/sn, canon v okne 2116–2123 vs 2390–2473 us,
  * faze p99 2325–2359 vs 2627–2796 (mez 2700–2800), okna >= 2900 us 0 vs 40, chyby komprese 0/4 vs 1/4 klipu; 4.1K 0/0 ⇒ paka odstranena, vzdy zap. */
-volatile uint32_t crop_sio_nrec = 0;   /* K2: pocet REC (vstupu) od zapnuti — log */
 static int sup_rec = -1, sup_was_rec = 0;
 static int is_supported_mode()
 {
     if (!RECORDING) { sup_was_rec = 0; sup_rec = -1; return is_supported_mode_calc(); }
-    if (!sup_was_rec) { sup_was_rec = 1; sup_rec = -1; crop_sio_nrec++; }
+    if (!sup_was_rec) { sup_was_rec = 1; sup_rec = -1; }
     if (sup_rec < 0) sup_rec = is_supported_mode_calc();
     return sup_rec;
 }
@@ -1552,7 +1549,7 @@ static void FAST adtg_hook_body(uint32_t* regs, uint32_t* stack, uint32_t pc)
 /* CM7 (04.10.2026) MERENI pro lvfix: cena hooku ADTG/CMOS v okne STOP→START a zda se seriove seznamy za REC meni.
  * st[]: 0 adtg volani, 1 adtg slov, 2 adtg seznam shodny s minulym (klic orig. ukazatel+cs), 3 zmeneny, 4 adtg us,
  *       5 cmos volani, 6 cmos slov, 7 cmos shodny, 8 cmos zmeneny, 9 cmos us, 10 prvni zmeneny klic (ptr), 11 verze. Jen za RECORDING.
- * UK6 (11.11.): cas (get_us_clock) a hash CMOS seznamu jen s debug kitem — bez nej st[4..9] stoji (vypisuje je jen log lvfix kitu). */
+ * UK6 (11.11.): cas (get_us_clock) a hash CMOS seznamu jen s debug kitem; FM1: i citace st[0..3] jen s kitem — bez nej cele st[] stoji (cte ho jen log kitu). */
 extern volatile int __attribute__((weak)) lvfix_dbgkit;
 #define CR_DBGKIT (&lvfix_dbgkit && lvfix_dbgkit)
 static uint32_t sio_st[12] = { [11] = 8 };   /* CM8: [2]=cache hit, [3]=miss (ADTG) */
@@ -1612,7 +1609,8 @@ static void FAST adtg_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
         const int bz = (is_5D3) ? 0x805E : 0x805F, bn = (is_5D3) ? 0x8060 : 0x8061;
         for (uint32_t i = 0; i < n; i++) { int reg = in[i] >> 16; if (reg == bz || reg == bn) *(uint16_t *)&in[i] = (uint16_t)ac_out[k][i]; }
         regs[1] = (uint32_t)ac_out[k];
-        sio_st[2]++; if (!RECORDING) ac_lhit++;
+        if (dk) sio_st[2]++;
+        if (!RECORDING) ac_lhit++;
     } else {
         if (!RECORDING) { crop_ac_lmiss++;   /* FX252 */
             if (vk < 0) { if (n >= AC_W) crop_ac_mlong++; else if (k < 0) { if (ac_used >= cap) crop_ac_mfull++; else crop_ac_mnew++; } else if (ac_in[k] != h || ac_len[k] != n) crop_ac_mchg++; } }   /* CC1 */
@@ -1626,9 +1624,9 @@ static void FAST adtg_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
                 if (k >= 0) { ac_key[k] = key; ac_in[k] = h; ac_len[k] = n; for (uint32_t i = 0; i <= m; i++) ac_out[k][i] = out[i]; }
             }
         }
-        sio_st[3]++;
+        if (dk) sio_st[3]++;
     }
-    sio_st[1] += n; if (tm) sio_st[4] += (get_us_clock() - t) * (RECORDING ? 16u : 1u); sio_st[0]++;
+    if (dk) { sio_st[1] += n; if (tm) sio_st[4] += (get_us_clock() - t) * (RECORDING ? 16u : 1u); sio_st[0]++; }
 }
 static void FAST cmos_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
 {
@@ -1668,7 +1666,6 @@ static inline void crop_0815c(void)   /* FX469 L4: jednou za hak (engio_write_ho
 }
 /* PUSH1 (29.10.) „Preview boost“ (snížení pushe C0F42744 za REC v 10/12 b) ODSTRANĚN 07.11. (FX534, user „potřebujeme ještě?“): pruhy 10/12 b opraveny
  * příčinou — Hivshd H Flat + zdvih černé (HLAVNI_POZNATEK_pruhy_nahled_10_12b_Flat 30.10.); nižší push je jen ztmavoval [M FX403]. Push = plný (dřív Auto). */
-int crop_mood_pushdec(void) { return 0; }   /* export (weak) pro KONFIG lvfix (PUSH1 vždy 0) */
 /* H2 (02.11.2026, memory research_2026_11_02_hdmi2): Crop mood → HDMI preview — 0 Native (= H1: na HDMI nativni Canon nahled, lvfix pasivni),
  * 1 Same as LCD (TEST: 1x3 FIRE i na HDMI, radky te2 HDMI pripravi lvfix; 1x1 dal Centre). lvfix volbu prevezme, az neni nic pripraveno
  * (po zapnuti fotaku / zmene Crop mood mimo 1x3) — HDMI radky vznikaji jen spolu s pripravou FIRE.
@@ -2482,18 +2479,15 @@ static inline uint32_t reg_override_zoom_fps(uint32_t reg, uint32_t old_val)
 int crop_x5_w = 0, crop_x5_w_req = 0;
 volatile int crop_x5_h169 = 0, crop_x5_h169_req = 0;   /* HALF2b: Half 1637 ve 3.3K 16:9 (HALF5: crop_x5_rec_req = 3264x1836 jen pro ramovani x5rc; k5_cut 0) ⇒ OB50 (i mimo REC: bez nej mozaika [M FX537 V1 cely 1/263 vs FX535 s OB50 cisto]) + lvfix REC bez nahledu; _req = volba, bez _req = aplikovano */
 int crop_x5_rec = 0, crop_x5_rec_req = 0;   /* FX193 PRESNE NAHLEDY: w<<16 | h zaznamu 1x1 presetu (lvfix orez LCD te2 na zaznam), 0 = beze zmeny (3.3K 16:9 Fast 1635 / Full O4 1639); _req = volba, bez _req = aplikovano pred restartem LV */   /* X5T1: aplikovana / pozadovana sirka developu 3.3K (0 = nativ), cte lvfix — viz Crop mood */
-int crop_x5_phase = 0;   /* X5T8b: faze strídani dlazdic 0..3 (zive, RAM); menu smazano u13c 07.11., cte lvfix (weak) */
 /* ═══ FX157 (x5t50, 14.10.2026) L1 — memory research_2026_10_14_okno_zpomaleni/SYNTEZA.md ═══
  * [K] zapisy okna 383D4/383DC/38024 nezavisi na paru, ale bezely PRO KAZDY PAR kazdeho listu (3 × EngDrvOutLV, kazde i pres trampolinu lvfix)
  * ⇒ ~228 volani v okne STOP→START; [M fit 17 useku r 0,99] FX156: +1,3 us na kazde (rozlozeni kodu) ⇒ okno +450 us, nativ RAW posun, a1 DeadLine.
  * Zapis jednou za volani haku engio_write (pred listem, Canon mezi pary nic nespousti ⇒ stejny konecny stav registru) — natrvalo od FX168.
- * Citace: crop_edo_n1 (zapis za hak), crop_edo_skip (vynechane zapisy za par). */
-volatile int crop_edo_n1 = 0, crop_edo_skip = 0;
+ * Citac: crop_edo_n1 (zapis za hak). */
+volatile int crop_edo_n1 = 0;
 /* FX161 (memory research_2026_10_14_vyska_a1/SYNTEZA.md §2 B): paka IN-A 38024 (0 = nativ 0x05630357 + reg_8024) — nastavuje JEN tester lvfix v kroku a1
  * (po 1. snimku a1, nula pred Pause/Resume) ⇒ vstup IN-A jen y2 + 3 radku (V624 0x02980357, V608 0x02880357). Mimo krok testeru vzdy 0. */
 volatile int crop_x5_8024 = 0;
-/* FX162 (FX161_VYSLEDEK H_TAIL vs H_EARLY): TEST y1 okna sady vysky 1634/1635 (0 = 30; jen sude, okno cele do 1346 jako 1632) — nastavuje JEN tester lvfix pred restartem LV. */
-volatile int crop_x5_hy1 = 0;
 /* FX168 I1 (memory research_2026_10_15_integrace_a1 R2 §7, FX166 [M] P1S): okno a1 nahore (y1 30) — nastavuje JEN lvfix (hak STOP listu x5 / tester); 0 = zive okno sady 1634/1635
  * y1 554 (vychozi; drive 0 = y1 30 ⇒ SMO FIFO zive [M FX161–163]; y1 554 SMO FIFO 0 [M FX164B–FX167 Z2/Z8]). Za REC vzdy zive (pojistka v x5_win_write).
  * crop_a1_hold / crop_a1_live = rozhrani pro automat lvfix (FX170 I2): crop_a1_hold 1 = a1 nespoustet / zastavit (od otevreni ML menu do konce zoom bounce po jeho zavreni
@@ -2557,12 +2551,11 @@ const int crop_f10 = 1;   /* UK24: konstanta */
 volatile int crop_x5_wn10 = 0;
 /* FX467 X5W1 (01.11., HLAVNI_POZNATEK_okno_STOP_START_crop_rec_per_par: zapisy okna v haku stoji cas okna; L1 −340 us, L2 −148 us): x5_win_write bezi u KAZDEHO engio seznamu
  * (~400/snimek) a dela 3× EngDrvOutLV = MMIO cteni C0400008 + zapis + trampolina lvfix _EngDrvOut haku. ISO 2000 pridava ~42 seznamu/snimek [M agent x5pink]. Paka L3: za REC zapsat
- * jen kdyz stin (shamem_read = RAM, FF290D1C [R agent]) != cil. [RC4: ABA odstraneno, lazy vzdy] Test ABA FX467: crop_x5w_ab 1 ⇒ liche klipy lazy, sude eager; citace do lvfix R0 radku. Mimo REC beze zmeny. */
+ * jen kdyz stin (shamem_read = RAM, FF290D1C [R agent]) != cil. [RC4: ABA odstraneno, lazy vzdy] Mimo REC beze zmeny. */
 /* RC4: rozhodnuto [M FX467 ABA 01.11.: lazy H 3,84 ms / 0 neuplnych (6 klipu), eager 4,16 ms / 28 (5), skip 100 % — Canon okno za REC neprepisuje] ⇒ za REC vzdy lazy. */
-volatile int crop_x5w_skip = 0, crop_x5w_wr = 0, crop_x5w_recn = 0;
 static inline void x5w_out(uint32_t reg, uint32_t val)
 {
-    if (RECORDING) { if (shamem_read(reg) == val) { crop_x5w_skip++; return; } crop_x5w_wr++; }
+    if (RECORDING && shamem_read(reg) == val) return;
     EngDrvOutLV(reg, val);
 }
 static void x5_win_write(void)
@@ -2593,7 +2586,7 @@ static void x5_win_write(void)
          * a1 (RD krok 3 z RAM, r0 −49 / −69) = okno r. 0 ↔ RAW 50 / 30 ⇒ cely zaznam. Senzor 1:1 v prepro 0..1379 ⇒ okno uvnitr; 38024 beze zmeny (paka B vyse). */
         if (ws == 1634 || ws == 1635 || ws == 1636 || ws == 1637 || ws == 1639 || ws == 1641 || ws == 1643 || ws == 1649 || ws == 1795 || ws == 1799 || ws == 1803 || cz_x0set(ws)) {   /* X0F1: + X0 Full (ROWS.md); X0F3: + Full half; X0F4: + Half (h 400 / 448); X0F5: + 4K (h 672 / 416 / 400) */   /* FX311: + K9 1649 (h 480, zive y1 520) */   /* FX244: + 3.5K Full REC h 704 (zive y1 554 ⇒ konec 1266) */   /* FX237: + K5 1643 (h 800, zive y1 520 mimo SMO FIFO) */   /* CZ3: + 3.5K Full h 1216 (zive y1 44 jako 1639 ⇒ konec 1268 < HEAD4 1336) */   /* CZ1: + 3.5K h 592 (zive y1 554 ⇒ konec 1154 < HEAD4 1336) */   /* FX191: + 2K h 1184 */   /* FX172: 1636 = vyska 1635 (V624); FX181: 1637 h 400; FX185: 1639 h 1280 */
             /* FX185 O4 (PLAN §1/§7): hh 1288 ⇒ a1 y 30..1318 (< HEAD4 1336), zive y1 44 (554 + 1288 > IN-A 1380; konec 1332 < HEAD4) — zive faze v zone SMO FIFO (FX163: y1 60/120 ⇒ ~24/s, LV zije) */
-            int hh = (ws == 1634 ? 608 : ws == 1637 ? 400 : ws == 1639 ? 1280 : ws == 1641 ? 1184 : ws == 1643 ? 800 : ws == 1649 ? 480 : ws == 1795 ? 592 : ws == 1799 ? 1216 : ws == 1803 ? 704 : ws == 1905 ? 704 : ws == 1545 ? 832 : ws == 1909 ? 416 : ws == 1549 ? 512 : ws == 1907 ? 400 : ws == 1547 ? 448 : ws == 2025 ? 672 : ws == 2031 ? 512 : ws == 2029 ? 416 : ws == 2027 ? 400 : 624) + 8, y1 = (crop_x5_a1win && (!RECORDING || crop_x5_a1rec)) ? 30 : (crop_x5_hy1 > 30 && crop_x5_hy1 + hh <= 1346) ? (crop_x5_hy1 & ~1) : ((ws == 1639 || ws == 1799) ? 44 : (ws == 1643 || ws == 1649) ? 520 : ws == 1641 ? 144 : ws == 1545 ? 488 : 554);   /* FX191: 2K zive y1 144 (konec 1336 = HEAD4) */   /* FX168: a1 y1 30 (lvfix) / TEST y1 / zive 554 (drive 0 = 30) */
+            int hh = (ws == 1634 ? 608 : ws == 1637 ? 400 : ws == 1639 ? 1280 : ws == 1641 ? 1184 : ws == 1643 ? 800 : ws == 1649 ? 480 : ws == 1795 ? 592 : ws == 1799 ? 1216 : ws == 1803 ? 704 : ws == 1905 ? 704 : ws == 1545 ? 832 : ws == 1909 ? 416 : ws == 1549 ? 512 : ws == 1907 ? 400 : ws == 1547 ? 448 : ws == 2025 ? 672 : ws == 2031 ? 512 : ws == 2029 ? 416 : ws == 2027 ? 400 : 624) + 8, y1 = (crop_x5_a1win && (!RECORDING || crop_x5_a1rec)) ? 30 : ((ws == 1639 || ws == 1799) ? 44 : (ws == 1643 || ws == 1649) ? 520 : ws == 1641 ? 144 : ws == 1545 ? 488 : 554);   /* FX191: 2K zive y1 144 (konec 1336 = HEAD4) */   /* FX168: a1 y1 30 (lvfix) / zive 554 (drive 0 = 30) */
             yh1 = 0x8000 + y1; yh2 = yh1 + hh;
         }
             x5w_out(0xc0f383d4, ((uint32_t)yh1 << 16) + 0x8000 + x1 + reg_83d4);   /* y1 554, x1 297 (X5C1) */
@@ -2741,7 +2734,6 @@ static inline uint32_t reg_override_zoom_fps_33k(uint32_t reg, uint32_t old_val)
      * 0x8000 = priznak „vycentrovano“. Velikost beze zmeny (Δx 299, Δy 792 = Canon okno (W+28)×(H+8), W 1168, H 784).
      * y: prepro dava jen radky 0..1379 (08184 = 0x563) ⇒ stred max 950 (crop_rec COERCE 444..950, Canon y0 ≤ 588) ⇒ y 554..1346
      * (o 28 r. nad stredem zaznamu); x: 297..596 (stred 446,5·4 = 1786). y1 sude (ruzova). */
-    crop_edo_skip++;   /* FX157 L1: zapisy okna jednou za hak (engio_write_hook), ne za par; FX168: natrvalo [M FX157 ABA, FX158–167 vsechny kroky s L1] */
         
     switch (reg)
     {
@@ -2758,9 +2750,6 @@ static inline uint32_t reg_override_zoom_fps_33k(uint32_t reg, uint32_t old_val)
         case 0xC0F0713c:
             return 0x76a + reg_713c - (uint32_t)k5_cut();   /* FX242: HEAD3 = vyska cteni */
 
-        case 0xC0F06014:   /* P25: jen citac (hodnotu pise reg_override_fps_nocheck nize) */
-            if (crop_p25 == 3) crop_p25_sub++;
-            break;
     }
     
     return reg_override_fps_nocheck(reg, timerA, timerB, old_val);
@@ -2811,9 +2800,6 @@ static void FAST engio_write_hook(uint32_t* regs, uint32_t* stack, uint32_t pc)
     int has6804 = 0;   /* FX319 H1: seznam rezimu */
     uint32_t h6804 = 0;   /* HFR60: nativni 6804 seznamu rezimu (x4 jen v 1080p x1) */
     h1_want = -1;
-    {   static int x5w_wasrec = 0; const int r = RECORDING ? 1 : 0;   /* X5W1: hrana startu REC ⇒ nulovani citacu klipu (lvfix R0) */
-        if (r && !x5w_wasrec) { crop_x5w_recn++; crop_x5w_skip = 0; crop_x5w_wr = 0; }
-        x5w_wasrec = r; }
     if (*(uint32_t *) regs[0] != 0xFFFFFFFF) crop_pblk();   /* PBLK1: jednou za hak */
     {   const int pw = &lvplay_iso_push ? lvplay_iso_push() : 0;   /* FX354: synchronne (pravidlo 7) — Canon C0F42744 prepisuje kazdy snimek */
         if (pw) for (uint32_t * buf = (uint32_t *) regs[0]; *buf != 0xFFFFFFFF; buf += 2) if (*buf == 0xC0F42744u) { crop_push_seen++; if (buf[1] != (uint32_t)pw) { buf[1] = (uint32_t)pw; crop_push_sub++; } } }
@@ -3563,9 +3549,8 @@ static CONFIG_INT("crop.cm_fr",     cm_fr,     3);   /* FX348: vychozi Full */  
  * 2 Full (sada 1799 = O4 2 × 1792 jako 3.3K Full 1639). FX203 test „Fast no H“ (drive 2) splnen [M: H 1789 konec V 161/167] ⇒ pryc. */
 static CONFIG_INT("crop.cm_35p",    cm_35p,    3);   /* FX348: vychozi Full */
 /* FX299 (user 22.10. „vsechny mody nahled i s REC“; memory research_2026_10_22_release/R5_2K.md): Preview 2K — 0 Full = sada K5 1643 s ramovanim 2K (x5rc lvfix, nahled i ZA REC),
- * 1 = 1:1 = sada 1641 (kazdy radek, ostrejsi; za REC bez nahledu = cerno). Prehravac hraje 2K klip vzdy pres K5 (overena cesta). crop_cm_2kp_v = zrcadlo pro log lvfix. */
+ * 1 = 1:1 = sada 1641 (kazdy radek, ostrejsi; za REC bez nahledu = cerno). Prehravac hraje 2K klip vzdy pres K5 (overena cesta). */
 static CONFIG_INT("crop.cm_2kp",    cm_2kp,    0);
-volatile int crop_cm_2kp_v = 0;
 /* LEG1 (user 29.10.: „ve v1 menu jen schovat, s moznosti zapnout zpet v menu; do budoucna zbavit a vycistit“): stare menu Movie → Presets / Ratio / Bitdepth.
  * 0 = schovane (vychozi): Crop mood OFF = nativ Canonu a skryte paky podmenu Presets = 0 (zoomaid: pulstisk > 300 ms vypne crop = shodi FIRE;
  * isoauto prepisuje ISO v metadatech; x3crop / iso* / frame*); 1 = jako drive. Prepinac Crop mood → Legacy presets. Kod stareho menu jen do uklidu (R9 §4). */
@@ -3904,7 +3889,6 @@ static void cm_sync(void)
         if (pw == 1641 && (pov || !cm_2kp || (&lvfix_ext && lvfix_ext))) pw = 1643;   /* FX299: 2K Full = K5 (nahled za REC); prehravac vzdy K5; FX524: na HDMI vzdy K5 (1641 = V 27/32 na radcich 1620
                        * ⇒ zaluzie od sl. 1280 jako FX518 [M]; 2K Full se zoomem X5HZ 1620×918) — bypass 1920×1080 = research_2026_11_07_hdmi_rest K2 (neovereno) */
         if (pw == 1643 && crop_k9 && !pov && !cm_fs_lcd(fr) && CM_P11.w == 3264 && CM_P11.h == 1836) pw = 1649;   /* FX311 K9 (RD krok 9, plynulejsi nahled za REC) = od FS4 „Full half“ (5) a Full na HDMI; Full na LCD = K5; prehravac (pov) K5 */
-        crop_cm_2kp_v = cm_2kp;
         crop_x5_w_req = CM_11 ? (zm ? 0 : pw) : 0;   /* P5: + prepis 1x1 */
         crop_x5_rec_req = (crop_x5_w_req && CM_P11.x5w && !(CM_P11.w == 3264 && CM_P11.h == 1836 && crop_x5_w_req != 1643 && crop_x5_w_req != 1649 && crop_x5_w_req != 1637)) ? ((CM_P11.w << 16) | CM_P11.h) : 0; }   /* HALF5: + Half (vychozi radek 1637 neni tvar 16:9 ⇒ i 16:9 pres x5rc) */   /* FX311: + K9 */   /* FX237: K5 i 16:9 pres x5rc (LCD 31/56 ⇒ 405) */   /* FX193: orez nahledu = zaznam (3.3K 16:9 beze zmeny) */   /* FX161: + 1634/1635 (index 30/31, tester) */   /* FX160: + 1632 (index 29, tester) */   /* X5T1/X5T7/X5T8 */
     crop_czw_req = CM_11 ? CM_P11.czw : 0;   /* X0: varianta cteni CENTER_Z (UHD / 4K / 3K vys.) — i s HDMI (cteni a REC beze zmeny) */
@@ -5562,7 +5546,6 @@ int crop_qm_dims(int i, int k, int *w, int *h, int *sq)
  * vc. navratu, zoom 10×) ⇒ tentyz restart jako zavreni menu (cm_lv_apply 0, commit uz s overenym vystupem). Max 3× za 60 s (proti smycce).
  * Citac crop_hp_rearm (lvfix HP1 / GD1). u13c (07.11.): runtime paka cm_hp_rearm (.data 1; 0 bylo = jako FX525) rozhodnuta ⇒ navrat sady vzdy (konstanta). */
 volatile int crop_hp_rearm = 0;   /* export (lvfix weak): provedenych navratu sady */
-int crop_hp_rearm_on(void) { return 1; }   /* export (lvfix weak, KONFIG „paka“): navrat sady natrvalo zapnut (drive cm_hp_rearm = 1) */
 extern int __attribute__((weak)) lvplay_busy(void);   /* lvplay: sezeni / Loading / prepnuti / navrat prehravace */
 static void cm_hp_rearm_tick(void)
 {
