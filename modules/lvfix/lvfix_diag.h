@@ -46,6 +46,9 @@ enum {   /* druhy hooks.log (v3) */
     LVFIX_LOG_TTLM = 1,   /* FX446: a0 0 = pred kompresi (compress_task), 1 = po ni (a1 = konec TTL us, a2 = vysledek komprese) */
     LVFIX_LOG_CZ8,        /* CZ8/CZ9: STOP list x5 (sw_stop_wait, horka cesta) — kit cte ch4 pri STOP a cas STOPu (jen RAM / MMIO EDMAC ch4) */
     LVFIX_LOG_SSD,        /* ssd_hook (init LV): a0 = regs haku — kit jen cte deskriptor SSDEV (HFRR) */
+    LVFIX_LOG_LVG, LVFIX_LOG_C169, LVFIX_LOG_C169H, LVFIX_LOG_LADOFF, LVFIX_LOG_FX8LAD, LVFIX_LOG_O4L, LVFIX_LOG_A1ALON, LVFIX_LOG_BSREGS, LVFIX_LOG_BSREF,
+                          /* D6: radky z produktovych funkci (LVG, C169, C169-H, LAD-OFF, FX8 LAD, O4L, a1 ON, BOOTFIX BE): a0..a2 = argumenty puvodni funkce,
+                           * text (const char *) = retezec v .rodata lvfix (plati, dokud je lvfix nacten); u LVG bity 8..15 druhu = zdroj LVG_* */
 };
 enum {   /* udalosti hooks.ev (v2) */
     LVFIX_EV_LVR_START = 1, LVFIX_EV_LVR_RUN, LVFIX_EV_LVR_RECEND, LVFIX_EV_LVR_END, LVFIX_EV_LVR_WRITE,   /* REC log LVR (rl_task, automat rl_state v lvfix) */

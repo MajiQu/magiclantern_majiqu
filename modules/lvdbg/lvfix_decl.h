@@ -400,9 +400,11 @@ extern volatile int __attribute__((weak)) ml_fatal_state;
 #define C169_OUT 405u          /* vyska LCD vystupu [E] = 1080 / 2 · 3/4 */
 #define C169_SIG 0x021B03B7u   /* C0F11590 po initu s orezem [E]; shamem_read LCD vetve = emulace v 18/18 archivnich radcich LAD [M] */
 extern int __attribute__((weak)) crop_mood_c169(void);
+#define c169_log(now, what) DIAG_LOG(LVFIX_LOG_C169, (now), (uint32_t)(what), 0)   /* FL1 D6: radek = kit (c169_log_k), produkt jen tap */
 #define C169H_SHIFT (96u * 3808u)   /* T0: posun vstupu = 96 r. × roztec 1904 px (0x59400 B, zarovnani 32 B) */
 #define C169H_GATE  0x04370F00u     /* C0F04010 platna 1920×1080 (na (1,0) jen cilova sada; nativ 04370CA8 [M]) */
 #define C169H_NW    7
+#define c169h_log(now, what) DIAG_LOG(LVFIX_LOG_C169H, (now), (uint32_t)(what), 0)   /* FL1 D6: radek = kit (c169h_log_k), produkt jen tap */
 extern void console_puts(const char *str);
 extern const char *get_assert_msg(void);
 #define CS_W 80u
@@ -413,6 +415,7 @@ extern const char *get_assert_msg(void);
 #define FLK_NOP   0xFF33BB88u
 #define WD_NR 19
 #include "lvfix_zb.h"
+#define lvg_log(now, src, why, what) DIAG_LOG(LVFIX_LOG_LVG | (int)(((uint32_t)(src) & 0xFFu) << 8), (now), (why), (uint32_t)(what))   /* FL1 D6: radek = kit (lvg_log_k), produkt jen tap */
 extern int handle_common_events_startup(struct event * event);
 extern int config_autosave, module_autoload_disabled;
 extern int GetBatteryLevel(void), GetBatteryPerformance(void);
@@ -425,7 +428,11 @@ typedef uint32_t (*kg_fn)(uint32_t, uint32_t, uint32_t, uint32_t);
 #define FX8_NB      3u      /* strop reinitu s patchem za zapnuti (ochrana pred smyckou) */
 #define FX8_OFFWIN_MS 15000u
 #define FX8_OFFN      7u   /* ~1,4 s (v nativu ch5 jinak meni buffer kazdy snimek [M FX337: 77–150 zmen / okno]) */
+#define lad_off_log(now, what, p) DIAG_LOG(LVFIX_LOG_LADOFF, (now), (uint32_t)(what), (p))   /* FL1 D6: radek = kit (lad_off_log_k), produkt jen tap */
+#define fx8_lad_log(now, what, p) DIAG_LOG(LVFIX_LOG_FX8LAD, (now), (uint32_t)(what), (p))   /* FL1 D6: radek = kit (fx8_lad_log_k), produkt jen tap */
 extern int kib_global_draw_lv(int on) __attribute__((weak));
+#define bs_regs_log(why) DIAG_LOG(LVFIX_LOG_BSREGS, (uint32_t)(why), 0, 0)   /* FL1 D6: radek = kit (bs_regs_log_k), produkt jen tap */
+#define bs_ref_save() DIAG_LOG(LVFIX_LOG_BSREF, 0, 0, 0)   /* FL1 D6: radek = kit (bs_ref_save_k), produkt jen tap */
 #define BE_N 96
 #define BE_NOTIFYBOX ((uint32_t)&NotifyBox)   /* PL49: hlaska sd_uhs = nop po dobu boot screen; PL53: podle symbolu (driv 0x89C68) */
 #define INTRO_THANKS_MS 1500
@@ -467,6 +474,8 @@ typedef struct { const char *name; uint32_t fl, frames, r70, r7C, xreg, xval; co
 #define CAP_V   (1440u * 486u)
 typedef struct { uint32_t n, ms, al, jobs, c3c, f[4], run13, run14, run4, smp, alg, mis, unk, chg, d_n, d_0a, d_13, d_2a, d_4, sl_n, sl_b, sl_a, sl_t; } x5a_st;
 typedef struct { uint32_t frames, step, v1, g8, tap, p, h, p1s; int32_t r0; } a1e_cfg_t;
+#define o4l_log(now, end) DIAG_LOG(LVFIX_LOG_O4L, (now), (end), 0)   /* FL1 D6: radek = kit (o4l_log_k), produkt jen tap */
+#define a1a_log_on(now) DIAG_LOG(LVFIX_LOG_A1ALON, (now), 0, 0)   /* FL1 D6: radek = kit (a1a_log_on_k), produkt jen tap */
 extern WEAK_FUNC(ret_0) int kib_hdmi_full_on(void);
 extern WEAK_FUNC(ret_0) int kib_hdmi_full_count(void);
 extern WEAK_FUNC(ret_0) int kib_cropmarks_cfg(void);
