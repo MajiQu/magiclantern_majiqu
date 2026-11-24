@@ -1003,7 +1003,6 @@ extern volatile int __attribute__((weak)) crop_h1_cur, crop_13_h1n;     /* T2v14
 extern volatile uint32_t __attribute__((weak)) lvfix_tev[LT_N];          /* T2v16: lvfix — citace udalosti (lvfix_api.h LT_*), kumulativne od zapnuti */
 extern void __attribute__((weak)) crop_t2_restore(void);                  /* T2v16: crop_rec — vratit mlv_lite Resolution / Aspect ratio usera (prepis T2 je nastavuje jako menu) */
 extern int display_is_on(void);
-extern volatile int __attribute__((weak)) crop_lz_skip, crop_lz_wr;   /* FX469 crop_rec L4/L5 (paka crop_lazy2 od RC5 neni — vzdy lazy) */
 extern volatile uint32_t __attribute__((weak)) lvfix_rrs[RRS_N];            /* RR1: lvfix stav posledni epizody zamku po REC (lvfix_api.h RRS_*) */
 extern int GetSizeOfMaxRegion(int *max_region);   /* FX594: Canon (stubs.S) — nejvetsi souvisly blok AllocateMemory (index prehravace pv_* chtel 208 kB souvisle) */
 static int am_max(void) { int mx = 0; return GetSizeOfMaxRegion(&mx) ? -1 : mx; }
@@ -1566,9 +1565,6 @@ static void step_finish(int end_bad)
         }
         any |= step_bad;
     }
-    if (&crop_lz_skip) {   /* FX469; LG1 (FX608 [M]: 92× „paka -1“ = 4,7 kB logu) — jen v 1. kroku faze a pri zmene paky */
-        static int lz_last = -2; const int lz = -1;   /* paka crop_lazy2 od RC5 neni; -1 = format FX469 (check_tune1.py) */
-        if (step_no() == 1 || lz != lz_last) { lz_last = lz; t0_log("   L4/L5 paka %d | skip %d wr %d (od zapnuti)\n", lz, crop_lz_skip, crop_lz_wr); } }
     if (step_bad) { static char r[200]; reasons(step_bad, r, sizeof(r)); t0_log("   krok: CHYBA: %s\n", r); }
     if (any & F_SDPART) sd_protect("SD cast klipu chybi");
     if (step_bad & F_REC) sd_protect("REC selhal");
