@@ -28,6 +28,8 @@ struct mlvl_diag {
     volatile uint32_t *aws_c;              /* [7]  AWS2 suspend AEWB Canonovou cestou */
     volatile uint32_t *linkcap_n;          /* presunutych slotu CAPTURING (FX308) za klip */
     const int *linkcap;                    /* 1 = presun slotu CAPTURING zapnut (konstanta) */
+    volatile uint32_t *cpb;                /* [6]  FX321 priorita compress_task: zvyseni, navraty, chyby, kod, run_prio pred / po */
+    const int *cprio;                      /* priorita compress_task pri vzniku (konstanta) */
 };
 
 #ifndef MLVL_DIAG_IMPL

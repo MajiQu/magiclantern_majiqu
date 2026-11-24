@@ -2800,7 +2800,7 @@ static const int mlvl_linkcap = 1;   /* UK24: konstanta (kit cte pres mlvl_get_d
 /* lvfix FX310 E3 (memory research_2026_10_22_lehci_full_rec/B_CASOVANI_RD_KOMPRESE.md) [M FX306–FX309]: v ustalenem REC startuje RD nahledu ~0,8 ms pozdeji (3,3 vs 2,5 ms
  * po STOP) — Evf (START list) je zdrzene; compress_task mel stejnou prioritu 0x0F jako Evf a DryOS neprepina podle casu ⇒ komprese o stupen niz (0x10), Evf ji predbehne.
  * Paka mlvl_cprio (plati pri nacteni modulu; 0x0F = puvodni ML). */
-const int mlvl_cprio = 0x10;   /* UK24: konstanta (export pro log kitu) */
+static const int mlvl_cprio = 0x10;   /* UK24: konstanta (kit cte pres mlvl_get_diag) */
 /* lvfix FX321 (memory research_2026_10_22_lehci_full_rec/FX320_VYSLEDEK.md) [M FX320: TTL start 1,0–1,1 ms po konci RD (min 0,4; FX317 0,5–0,6) ⇒ v 3.3K 16:9 Full
  * konec komprese > ~40,75 ms po STOP u 8/8 udalosti, u 0/116 ostatnich ⇒ dalsi snimek bez nahledu]: compress_task (0x10) po give z konce RD ceka na Evf (0x0F).
  * Jen kdyz lvfix vrati prioritu (lvfix_ttl_prio, klip ES2): od cekani na RD do TTL_Start compress_task nad Evf, hned po TTL_Start (lossless_started_hook) zpet
@@ -2808,7 +2808,7 @@ const int mlvl_cprio = 0x10;   /* UK24: konstanta (export pro log kitu) */
  * (ROM 0xFF9F951C) [R: volajici s retezcem „ChangeTaskPriority failed“ 0xFF2BF5D8, 0xFF2C6074 pres obal 0x17F54; 0 ok, 3 spatna priorita, 7 spatne id];
  * pred 1. volanim podpis 2 instrukci. Jine id nez vlastni uloha nelze zasahnout: jadro porovna cele taskId, jinak vrati 7. */
 #define CTP_ADDR 0x8D5Cu
-volatile uint32_t mlvl_cpb[6] = { 0 };   /* lvfix FX321: [0] zvyseni, [1] navraty, [2] chyb (podpis/jadro), [3] posledni navratovy kod, [4] run_prio pred / [5] po zvyseni (posledni) */
+static volatile uint32_t mlvl_cpb[6] = { 0 };   /* lvfix FX321: [0] zvyseni, [1] navraty, [2] chyb (podpis/jadro), [3] posledni navratovy kod, [4] run_prio pred / [5] po zvyseni (posledni) */
 static int cprio_up = 0;   /* compress_task prave bezi s prioritou od lvfix (do TTL_Start) */
 static int cprio_ctp(int prio)
 {
@@ -2844,6 +2844,7 @@ static const struct mlvl_diag mlvl_diag_tab = {
     .ver = MLVL_DIAG_VER, .size = sizeof(struct mlvl_diag),
     .srm = mlvl_srm, .og1b = mlvl_og1b, .sl = mlvl_sl, .vs = mlvl_vs, .fb1x = &mlvl_fb1x, .blk = mlvl_blk, .gd = mlvl_gd, .a38 = mlvl_a38,
     .wg = mlvl_wg, .sdw = mlvl_sdw, .wr = mlvl_wr, .bst = mlvl_bst, .lvf = mlvl_lvf, .aws_c = mlvl_aws_c, .linkcap_n = &mlvl_linkcap_n, .linkcap = &mlvl_linkcap,
+    .cpb = mlvl_cpb, .cprio = &mlvl_cprio,
 };
 const struct mlvl_diag *mlvl_get_diag(int ver) { return (ver >= 1 && ver <= MLVL_DIAG_VER) ? &mlvl_diag_tab : 0; }
 static void frame_add_checks(int slot_index);
