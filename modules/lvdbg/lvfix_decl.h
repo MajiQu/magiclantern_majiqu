@@ -229,7 +229,6 @@ extern volatile uint32_t crop_ac_lhit __attribute__((weak)), crop_ac_lmiss __att
 extern volatile uint32_t crop_ac_mnew __attribute__((weak)), crop_ac_mfull __attribute__((weak)), crop_ac_mchg __attribute__((weak)), crop_ac_mlong __attribute__((weak)), crop_ac_fl __attribute__((weak));
 #define CM_PH_S 20u
 #define CM_RN 24u
-#define CM_LOGMAX 80u   /* CC1: fazi do BOOTFIX (driv 20 ⇒ T2 25 min zalogoval jen prvnich ~5 min) */
 typedef struct { uint8_t post, s; uint16_t pyr, n27, wmax, hit, miss, mism, mnew, mfull, mchg, mlong, fl; } cmph_t;
 extern void AbortEDmac(unsigned int channel);
 #define HK_N 14
@@ -440,9 +439,6 @@ typedef struct { const char *name; uint32_t fl, frames, r70, r7C, xreg, xval; co
 #define R7C_P43 ((16u + 486u) << 16 | 16u)
 #define R70_T1  0x08E701E6u
 #define SER_PH(...) snprintf(ser_ph, sizeof(ser_ph), __VA_ARGS__)
-#define SER_SUM_SZ 49152
-#define SP(...) do { char *b_ = sp_cl ? cl->log : ser_sum; int c_ = sp_cl ? cl->log_cap : SER_SUM_SZ, *n_ = sp_cl ? cl->log_len : &ser_sn; \
-                     if (b_ && *n_ < c_ - 2) { *n_ += snprintf(b_ + *n_, c_ - *n_, __VA_ARGS__); if (*n_ > c_ - 2) *n_ = c_ - 2; } } while (0)
 #define OT_MAX 224
 #define CAP_L0  (2368u * 512u)
 #define CAP_DEV (142u * 3808u)

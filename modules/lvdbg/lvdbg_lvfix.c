@@ -10,6 +10,15 @@
 #include "../ui/ui_diag.h"           /* telemetrie ui: ui_k6_xxx = makra nad ui_get_diag() */
 #include "../crop_rec/crop_diag.h"     /* stav crop_rec pro log: crop_xxx = makra nad crop_get_diag() */
 /* ═══ UK8: presunute deklarace (makra, typy, extern, data, inline) ═══ */
+static uint32_t a1a_nflog = 0, a1a_nlog = 0;   /* UK8: z rozdelene deklarace lvfix */
+#define CM_LOGMAX 80u   /* CC1: fazi do BOOTFIX (driv 20 ⇒ T2 25 min zalogoval jen prvnich ~5 min) */
+static volatile uint32_t dc_rb[3] = { 0, 0, 0 };
+/* souhrn sezeni prehravace v RAM: za sezeni s klientem (sp_cl) jde radek do souhrnu lvplay (cl->log = PnnSUM.TXT, buffer od kitu);
+ * mimo sezeni nic (vlastni SnnSUM.TXT serie testu uz neexistuje — ser_sum byl vzdy 0). */
+#define SP(...) do { if (sp_cl) { char *b_ = cl->log; int c_ = cl->log_cap, *n_ = cl->log_len; \
+                     if (b_ && *n_ < c_ - 2) { *n_ += snprintf(b_ + *n_, c_ - *n_, __VA_ARGS__); if (*n_ > c_ - 2) *n_ = c_ - 2; } } } while (0)
+static void a1a_put(const char *b);   /* radek do BOOTFIX (definice nize, presunuto z lvfix) */
+static uint32_t sp_crc0, sp_dt, sp_sv[16];   /* kit: snimek testu (CRC zdroje pri zbrojeni, doba, verdikt pred nulovanim citacu) */
 static volatile uint32_t ky_cfg = 0;   /* UK8: z rozdelene deklarace lvfix */
 static const char *const ky_ken[KE_N] = { "REC", "LV", "RESUME", "MENU" };   /* FX682 MENU: zavreni ML menu v 5.8K / 5.7K 1.53, nahled z RAM jeste nebezi (OG2 pod menu stoji) */
 static const char *const ky_ktn[7] = { "LIVE", "C13", "C13N", "C11A", "C11N", "C33", "OG" };
@@ -3446,6 +3455,143 @@ static void lck_log_k(uint32_t now)   /* kit: radek LCK1 */
     FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
     if (f) { static char b[64]; int n = snprintf(b, sizeof(b), "LCK1 LOADING.LCK ret %d v %d ms\n", lck_ret, (int)now); FIO_WriteFile(f, b, n); FIO_CloseFile(f); }
 }
+static void cm_log_k(uint32_t now)   /* kit: radek CM53 (po kazdem 2. uzavreni faze, z wd_step) */
+{
+    if (!(cm_n & 1u) && cm_n <= CM_LOGMAX && (*lvdbg_lvd->fio_ok)()) { 
+        FILE *fb = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
+        if (fb) { static char cb[640]; int m = snprintf(cb, sizeof(cb), "t=%d FX252 CM53 mimo REC par %d (1x3, %d s/faze, prerusena >= 5 s se pocita) [po REC: s pyr >2700 max hit miss mism | novy plna zmena dlouhy vyprazd]:", (int)now, (int)(cm_n / 2u), (int)CM_PH_S);
+            for (uint32_t j = cm_n - 2u; j < cm_n && m < (int)sizeof(cb) - 48; j++) { const cmph_t *q = &cm_r[j % CM_RN]; m += snprintf(cb + m, sizeof(cb) - m, " [%d: %d %d %d %d %d %d %d | %d %d %d %d %d]", (int)q->post, (int)q->s, (int)q->pyr, (int)q->n27, (int)q->wmax, (int)q->hit, (int)q->miss, (int)q->mism,
+                                                                                                          (int)q->mnew, (int)q->mfull, (int)q->mchg, (int)q->mlong, (int)q->fl); }
+            if (m > (int)sizeof(cb) - 2) m = (int)sizeof(cb) - 2;
+            cb[m++] = '\n'; FIO_WriteFile(fb, cb, (size_t)m); FIO_CloseFile(fb); } }
+}
+static void ser_flush(void)   /* zapis souhrnu sezeni (lvplay PnnSUM.TXT) */
+{
+    if (sp_cl) cl->log_flush();
+}
+static uint32_t ser_src_crc(void)   /* 37 radku zdroje (kazdy 64.) — prepsal nekdo zdroj za testu? */
+{
+    if (!e39_buf) return 0;
+    volatile uint32_t *b = (volatile uint32_t *)((uint32_t)e39_buf | 0x40000000u); uint32_t h = 0x5EED;
+    for (uint32_t k = 0; k < 37u; k++) for (uint32_t w = 0; w < 910u; w++) h = ((h << 5) | (h >> 27)) ^ b[k * 64u * 910u + w];
+    return h;
+}
+static void a1a_put(const char *b)   /* 1 radek do BOOTFIX (FIO_CreateFileOrAppend = fio_append: fio_ok + DBG_LOG); ne za REC, ne po vypinaci, max 30 na zapnuti */
+{
+    if (a1a_nlog >= 100u || RECORDING || fx_pwr_ev) return;   /* FX185: 45 → 60 (+ radky O4/PH0); FX258: 60 → 100 (FX257 6 sezeni = 60 ⇒ konec 6. chybel) */
+    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
+    a1a_nlog++; FIO_WriteFile(f, (void *)b, strlen(b)); FIO_CloseFile(f);
+}
+static void a1a_snelze_k(uint32_t now, int r, int hp)   /* kit: radek A1 START NELZE (max 3 na zapnuti) + text a1e_begin */
+{
+    if (a1a_nflog < 3u) { static char b[200]; a1a_nflog++;
+        snprintf(b, sizeof(b), "t=%d FX170 A1 START NELZE #%d (a1e_begin %d, H %d) | selhani v LV sezeni %d%s\n", (int)now, (int)a1a_nflog, r, hp, (int)a1a_nfail, a1a_st == A1A_FAULT ? " => FAULT do dalsiho startu LV" : "");
+        a1a_put(b); a1a_put(a1a_tb); }
+}
+static void sp_log_k(int k, uint32_t a0, uint32_t a1, uint32_t a2)   /* kit: souhrn sezeni prehravace (PnnSUM pres cl->log); k = druh mista v lvfix */
+{
+    (void)a2;
+    switch (k) {
+    case 0: {
+        const ser_var_t *v = (const ser_var_t *)a0; SP("V%X %s: NEPROVEDENO (LV neni pripraveno 15 s)\n", (unsigned)ser_vi, v->name); ser_flush();
+        } break;
+    case 1: {
+        sp_crc0 = ser_src_crc();
+        } break;
+    case 2: {
+        SP("NATIV: test nenabehl za 4 s | e2_arm %d e2_state %d e6_first %d kick %d | 2D324+18 %x\n", (int)e2_arm, (int)e2_state, (int)e6_first, (int)e2_kick, (unsigned)MEM(0x0002D324u + 0x18u));
+        } break;
+    case 3: {
+        uint32_t t_end = (uint32_t)get_ms_clock(), dt = t_end - svx.t_arm; if (!dt) dt = 1; sp_dt = dt;
+        } break;
+    case 4: {
+        uint32_t n = d4_n < D4_N ? d4_n : D4_N, fl_lo1 = 0, fl_hi1 = 0, rd_ok = 0;
+        for (uint32_t i = 0; i < n; i++) { if ((d4_fl[i] & 0xFFFFu) == 1u) fl_lo1++; if ((d4_fl[i] >> 16) == 1u) fl_hi1++; if (d4_rd[i] != 0xFFFFFFFFu) rd_ok++; }
+        uint32_t crc1 = ser_src_crc(), hdm = hd_max, set = e43_set, sub42 = e42_sub, ab = e38_ab, c4 = ser_ch4_seen, alt = ser_alt_sub, ok11 = e11_ok, to11 = e11_to, sub12 = e12_sub;
+        uint32_t c1 = (uint32_t)shamem_read(0xC0F05024u), p_ok = (MEM(0x0002D324u + 0x24u) == ser_bp1 && MEM(0x0002D324u + 0x28u) == ser_bp2);
+        const uint32_t q[16] = { n, fl_lo1, fl_hi1, rd_ok, crc1, hdm, set, sub42, ab, c4, alt, ok11, to11, sub12, c1, p_ok };
+        for (int i = 0; i < 16; i++) sp_sv[i] = q[i];
+        } break;
+    case 5: {
+        const ser_var_t *v = svx.v; int have_src = svx.have_src; uint32_t crc0 = sp_crc0, cf0 = svx.cf0, cs0 = svx.cs0, ok = svx.ok, dt = sp_dt;
+        const uint32_t n = sp_sv[0], fl_lo1 = sp_sv[1], fl_hi1 = sp_sv[2], rd_ok = sp_sv[3], crc1 = sp_sv[4], hdm = sp_sv[5], set = sp_sv[6], sub42 = sp_sv[7], ab = sp_sv[8], c4 = sp_sv[9];
+        const uint32_t alt = sp_sv[10], ok11 = sp_sv[11], to11 = sp_sv[12], sub12 = sp_sv[13], c1 = sp_sv[14], p_ok = sp_sv[15];
+        SP("V%X %s: %s | sn %d/%d za %d ms (fps10 dev %d, STOPu %d) | flagy lo1 %d hi1 %d /%d | RD dojel %d (%d..%d us) | sada %d | dev subst %d | T4 subst %d | e12 subst %d\n",
+           (unsigned)ser_vi, v->name, ok ? "DOBEHL" : "NOUZOVY UKLID (timeout)", (int)e3_done, (int)v->frames, (int)dt, (int)((ser_cf - cf0) * 10000u / dt), (int)(ser_cs - cs0),
+           (int)fl_lo1, (int)fl_hi1, (int)n, (int)rd_ok, (int)e3_rdmin, (int)e3_rdmax, (int)set, (int)sub42, (int)alt, (int)sub12);
+        SP("   zdroj %s crc %x→%x %s | abort ch4 %d (bezel bez abortu %d) | start po ch13 ok %d to %d | hd_max %d us | conn1 po %x | p1/p2 po finish %s | cap %d\n",
+           have_src ? "OK" : "0!", (unsigned)crc0, (unsigned)crc1, crc0 == crc1 ? "beze zmeny" : "ZMENEN", (int)ab, (int)c4, (int)ok11, (int)to11, (int)hdm, (unsigned)c1, p_ok ? "OK" : "JINE", (int)cap_have);
+        if (v->fl & SV_LIVE)   /* DC1: skutecne pouzity deskriptor */
+            SP("   DC src %x span %d B | off1b %d ya %d yn %d yb %d off3 %d | preskoceno (mimo RAM) %d | rd_us %d..%d | RB 0C %x 14 %x 28 %x\n", (unsigned)dc_src, (int)dc_span,
+               (int)dc_off1b, (int)dc_ya, (int)dc_yn, (int)dc_yb, (int)dc_off3, (int)dc_skip, (int)e3_rdmin, (int)e3_rdmax, (unsigned)dc_rb[0], (unsigned)dc_rb[1], (unsigned)dc_rb[2]);
+        ser_flush();
+        } break;
+    case 6: {
+        const int nb = (int)a0, b1 = (int)a1;
+        SP("   po reinitu (%s): fps10 %d %s rows %d | p1/p2 %s | otisk rozdilu %d | conn1 mimo test 0E %d", nb ? "VYNECHAN FX298 - nasleduje PB6 / PX6" : b1 ? "ok" : "SELHAL", (int)ck_fps10, ck_frozen ? "STOJI" : "zive",
+           (int)ck_rows, ck_p ? "OK" : "JINE", (int)ck_ot, (int)ser_conn1_bad);
+        } break;
+    case 7: {
+        const int b2 = (int)a0, h = (int)a1;
+        SP(" | 2. reinit (%s): fps10 %d %s p %s otisk %d", b2 ? "ok" : "SELHAL", (int)ck_fps10, ck_frozen ? "STOJI" : "zive", ck_p ? "OK" : "JINE", (int)ck_ot);
+        if (!h) { SP(" ⇒ ZAMORENO, SERIE PRERUSENA"); }
+        } break;
+    case 8: {
+        const int h = (int)a0;
+        SP(" ⇒ %s\n", h ? "LV CISTE" : "LV ZAMORENE");
+        if (ck_ot) {   /* otisk: co se lisi od T0 (mimo tekave) */
+            int c = 0; SP("   otisk:");
+            for (int i = 0; i < ot_n && c < 24; i++) if (!ot_vol[i] && ot_cur[i] != ot_base[i]) { SP(" %x:%x>%x", (unsigned)(ot_r[i] & 0xFFFFFu), (unsigned)ot_base[i], (unsigned)ot_cur[i]); c++; }
+            SP("\n");
+        }
+        ser_flush();
+        } break;
+    case 9: {
+        const uint32_t step = a0; const int32_t row0 = (int32_t)a1;
+        if (step != hr_step || row0 != hr_row0) SP("DC2 hw_rd: krok %d -> %d, row0 %d -> %d (snimku decimovano %d, mimo RAM %d)\n", (int)hr_step, (int)step, (int)hr_row0, (int)row0, (int)hr_n, (int)hr_skip);
+        } break;
+    case 10: {
+        const uint32_t H = PN_H();
+        SP("NATIV 1080p (PL87): 6804 %x | stin IN-A 38080 %x 38088 %x 38090 %x 38094 %x ⇒ H %d | pad 38080 %x 38088 %x 38094 hi %x | RD %d r. | 2D324+18 %x p1 %x p2 %x\n",
+           (unsigned)shamem_read(0xC0F06804u), (unsigned)pn_80, (unsigned)pn_88, (unsigned)pn_90, (unsigned)pn_94, (int)H, (unsigned)tb_80(), (unsigned)tb_88(), (unsigned)tb_94hi(), (int)(H + 62u),
+           (unsigned)MEM(0x0002D324u + 0x18u), (unsigned)MEM(0x0002D324u + 0x24u), (unsigned)MEM(0x0002D324u + 0x28u));
+        } break;
+    case 11: {
+        SP("NATIV sady pyramidy: nauceno %d | L0 A %x B %x | rozpeti %x%s\n", (int)pn_nL, (unsigned)pn_L0[0], (unsigned)(pn_nL > 1u ? pn_L0[1] : 0u), (unsigned)pn_span,
+           pn_nL < 2u ? " ⇒ BEZ substituce developu" : "");
+        } break;
+    case 12: {
+        SP("NATIV SADY: STOP stejna sada %d x, zmena %d x ⇒ Shrek %s | substituce poli %d\nNATIV DENIK (t_us typ hodnota sada/nsub/same):", (int)pn_eq, (int)pn_chg,
+           pn_chg > pn_eq ? "STRIDA (develop cte minulou, bez substituce)" : "STOJI (substituce)", (int)e42_sub);
+        for (uint32_t i = 0; i < pn_dn; i++) SP("%s%d %s %x %d/%d/%d", (i % 4u) ? " | " : "\n", (int)(pn_dt[i] & 0x7FFFFFFFu), (pn_dt[i] >> 31) ? "DEV" : "STOP", (unsigned)pn_dv[i],
+                                                (int)(pn_dx[i] & 0xFFu), (int)((pn_dx[i] >> 8) & 0xFFu), (int)(pn_dx[i] >> 16));
+        SP("\n");
+        } break;
+    case 13: {
+        if (hr_n || hr_skip) SP("DC2 sezeni: snimku decimovano %d, mimo RAM (bez decimace) %d\n", (int)hr_n, (int)hr_skip);
+        } break;
+    case 14: {
+        const uint32_t t = a0;
+        SP("PLAY1 a1 ZASTAVENO pred resetem LV: stav %d za %d ms\n", (int)a1a_st, (int)((uint32_t)get_ms_clock() - t));
+        } break;
+    case 15: {
+        if (pa_x5) SP("PLAY1 a1 ODPOJENO po %d ms: snimku a1 ze slotu %d (a1 celkem %d) | a1 mimo ON %d x | dekod x5: STOP x5 podvrzen %d, list bez PACK32 %d / s C0F08090 %d | RD O4 nedojel %d, RD mimo RAM %d, a1 kill %d | FX273 WR dekodu 0x06 %d / 0x21 %d (paka %d) | FX274 kopie R pres ML memcpy %d (paka %d) | PH5 X5HZ %d->%d: kopii pml %d ok %d chyb %d (kod %d) jina brana %d bad %d | t max %d us, > 25 ms %d\n",
+                      (int)((uint32_t)get_ms_clock() - pa_t0), (int)pa_n, (int)(e3_done - pa_s[0]), (int)pa_off_n, (int)dec_x5n[0], (int)dec_x5n[1], (int)dec_x5n[2],
+                      (int)(o4_unf - pa_s[1]), (int)(x5a1_rd_bad - pa_s[2]), (int)(a1e_nkill - pa_s[3]), (int)pa_wr6n[0], (int)pa_wr6n[1], 0, (int)pa_cpmln, (int)pa_cpml,
+                      (int)x5z_p, (int)x5z_q, (int)pz_pml, (int)(x5z_n - pz_s[0]), (int)(x5z_fail - pz_s[1]), (int)pz_err, (int)(x5z_gmis - pz_s[2]), (int)(x5z_bad - pz_s[3]), (int)pz_tmax, (int)pz_slow);
+        } break;
+    case 16: {
+        SP("PLAY1 a1 REZERVACE: sada %d, RAW automatu uvolnen %d (ch4 %d)\n", (int)pa_set, (int)pa_rawrel, (int)(MEM(0xC0F04400u) & 1u));
+        } break;
+    case 17: {
+        const uint32_t *g = (const uint32_t *)a0;
+        SP("PLAY1 a1 PRIPOJENO: sada %d krok %d r0 %d radku RD %d O4 %d (nb %d db %d) | RAW %dx%d roztec %d | slot: nad radkem 0 %d r., od radku 0 %d r. | B0 %d | a1 snimku %d | FX297 PLAY bez stopu a1 %d (paka %d), a1 startu %d | PH5 X5HZ kopie %d->%d (q 0 = bez zoomu) brana %x C0F04010 %x\n",
+           (int)x5a1_wt, (int)x5a1_step, (int)x5a1_r0, (int)x5a1_rows, (int)x5_o4(x5a1_wt), (int)o4q->nb, (int)o4q->db, (int)g[2], (int)g[1], (int)g[0], (int)g[3], (int)g[4], (int)a1t_b0, (int)e3_done, (int)a1k_pn, (int)a1k_play, (int)a1a_non,
+           (int)x5z_p, (int)x5z_q, (unsigned)x5z_gate, (unsigned)shamem_read(0xC0F04010u));
+        } break;
+    default: break;
+    }
+}
 /* ═══ UK8: vstup kitu (rucne psany; vse vyse je presunuto z lvfix kitgen.py) ═══════════════════════════════════════════════════
  * lvdbg.c vola pri attach (slot 0): kontrola, ze tabulka stavu lvfix je z tehoz zdroje (hash + pocet), pak tapy presunute diagnostiky. */
 void zb2_ev(int ev, uint32_t now); void zb2_tick(uint32_t now);   /* ZB2 (lvdbg_zb2.c): sonda zoom bounce */
@@ -3458,13 +3604,15 @@ static void kit_ev(int ev, uint32_t now)   /* hooks.ev: C2 udalosti LVR/R0/O4 (l
 }
 static void kit_log(int kind, uint32_t a0, uint32_t a1, uint32_t a2)   /* FL1: hooks.log (v3) — kontext volajiciho lvfix */
 {
-    switch (kind) {
+    switch (kind & 0xFF) {   /* bity 8..15 = poddruh / zdroj (FL3: drive switch (kind) ⇒ poddruh != 0 se zahodil) */
     case LVFIX_LOG_TTLM: if (!a0) ttlm_pre(); else ttlm_post(a1, (int)a2); break;   /* FX446 (mlv_lite compress_task) */
     case LVFIX_LOG_CZ8:  cz8_stop(); break;   /* STOP list x5 (sw_stop_wait) */
     case LVFIX_LOG_SSD:  hfrr_ssd_hook((uint32_t *)a0); break;   /* ssd_hook (init LV): HFRR pasivni zachyt slotu SSDEV */
     case LVFIX_LOG_OG2: { const int k = (kind >> 8) & 0xFF; if (k == 0) og2_log_stop_k(a0, a1); else if (k == 1) og2_log_nelze_k(a0, (int)a1, (int)a2); else if (k == 2) og2_log_snelze_k(a0, a1, (int)a2); else og2_log_on_k(a0); } break;
     case LVFIX_LOG_KRYT: { const int k = (kind >> 8) & 0xFF; if (k == 0) ky_log_k((const char *)a0, a1); else if (k == 1) ky_flush_k(); else ky_cfg_log_k(a0); } break;
-    case LVFIX_LOG_MISC: { const int k = (kind >> 8) & 0xFF; if (k == 0) r1_log_k(a0); else if (k == 1) lck_log_k(a0); else fx8_eeko_log_k(a0); } break;
+    case LVFIX_LOG_MISC: { const int k = (kind >> 8) & 0xFF; if (k == 0) r1_log_k(a0); else if (k == 1) lck_log_k(a0); else if (k == 2) fx8_eeko_log_k(a0);
+                           else if (k == 3) cm_log_k(a0); else if (k == 4) a1a_snelze_k(a0, (int)a1, (int)a2); } break;
+    case LVFIX_LOG_SP: sp_log_k((kind >> 8) & 0xFF, a0, a1, a2); break;   /* souhrn sezeni prehravace (PnnSUM) */
     case LVFIX_LOG_LVG: lvg_log_k(a0, (kind >> 8) & 0xFF, a1, (const char *)a2); break;
     case LVFIX_LOG_C169: c169_log_k(a0, (const char *)a1); break;
     case LVFIX_LOG_C169H: c169h_log_k(a0, (const char *)a1); break;
