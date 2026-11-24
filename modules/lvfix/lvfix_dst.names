@@ -255,6 +255,8 @@ edo_hits
 edo_ret
 eeko_crop_n
 eeko_crop_on
+eeko_crop_was
+eeko_src_was
 eekocrop_cfg
 eng_rwin
 eng_win
@@ -578,6 +580,7 @@ ky_ziv_t
 lb_n
 lb_ph
 lcd_out
+lck_ret
 ld_fire_on
 lgr_a
 lgr_dmax
@@ -804,10 +807,15 @@ r1_bad
 r1_buf
 r1_copy
 r1_diff
+r1_logq
+r1_lost
+r1_n
+r1_pass
 r1_pool
 r1_pre
 r1_rb
 r1_red
+r1_t
 r1_try
 r2_act
 r2_fs

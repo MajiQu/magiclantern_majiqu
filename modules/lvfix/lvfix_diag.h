@@ -61,6 +61,7 @@ enum {   /* druhy hooks.log (v3) */
     LVFIX_LOG_SSD,        /* ssd_hook (init LV): a0 = regs haku — kit jen cte deskriptor SSDEV (HFRR) */
     LVFIX_LOG_OG2,        /* OG2 radky (bity 8..15: 0 STOP a1 = kill, 1 NELZE a1 cpi a2 raw, 2 START NELZE a1 k a2 kod, 3 ON) */
     LVFIX_LOG_KRYT,       /* KRYT2 (bity 8..15: 0 radek epizody a0 = duvod, a1 = cas — formatuje i z ulohy lvplay pri ustupu, 1 zapis z tiku, 2 konfig KR1) */
+    LVFIX_LOG_MISC,       /* jednotlive radky (bity 8..15: 0 R1 te2 kopie, 1 LCK1, 2 FX8 EEKO orez); a0 = cas */
     LVFIX_LOG_LVG, LVFIX_LOG_C169, LVFIX_LOG_C169H, LVFIX_LOG_LADOFF, LVFIX_LOG_FX8LAD, LVFIX_LOG_O4L, LVFIX_LOG_A1ALON, LVFIX_LOG_BSREGS, LVFIX_LOG_BSREF,
                           /* D6: radky z produktovych funkci (LVG, C169, C169-H, LAD-OFF, FX8 LAD, O4L, a1 ON, BOOTFIX BE): a0..a2 = argumenty puvodni funkce,
                            * text (const char *) = retezec v .rodata lvfix (plati, dokud je lvfix nacten); u LVG bity 8..15 druhu = zdroj LVG_* */

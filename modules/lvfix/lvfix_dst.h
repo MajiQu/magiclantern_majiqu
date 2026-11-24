@@ -3,8 +3,8 @@
  * Jen cteni stavu (kit nic produktoveho nepise); hash = kontrola, ze lvfix i kit jsou z tehoz zdroje. */
 #ifndef LVFIX_DST_H
 #define LVFIX_DST_H
-#define LVFIX_DST_HASH 0x71ed5d44u
-#define LVFIX_DST_N 1178
+#define LVFIX_DST_HASH 0xf3b64f8du
+#define LVFIX_DST_N 1186
 struct lvfix_dst {
     uint32_t (*a1a_alloc)(void);
     uint32_t (*a1a_hp);
@@ -263,6 +263,8 @@ struct lvfix_dst {
     volatile int (*edo_ret);
     volatile uint32_t (*eeko_crop_n);
     volatile int (*eeko_crop_on);
+    volatile uint32_t (*eeko_crop_was);
+    volatile uint32_t (*eeko_src_was);
     int (*eekocrop_cfg);
     volatile uint32_t (*eng_rwin);
     volatile uint32_t (*eng_win);
@@ -586,6 +588,7 @@ struct lvfix_dst {
     volatile uint32_t (*lb_n);
     volatile uint32_t (*lb_ph);
     volatile uint32_t (*lcd_out);
+    volatile int (*lck_ret);
     const uint32_t (*ld_fire_on);
     volatile uint32_t (*lgr_a);
     volatile uint32_t (*lgr_dmax)[2];
@@ -812,10 +815,15 @@ struct lvfix_dst {
     uint32_t (*r1_buf)[2045];
     volatile uint32_t (*r1_copy);
     volatile uint32_t (*r1_diff);
+    volatile uint32_t (*r1_logq);
+    volatile uint32_t (*r1_lost);
+    volatile uint32_t (*r1_n);
+    volatile uint32_t (*r1_pass);
     const uint32_t (*r1_pool)[7];
     volatile uint32_t (*r1_pre);
     volatile uint32_t (*r1_rb);
     volatile uint32_t (*r1_red);
+    volatile uint32_t (*r1_t);
     volatile uint32_t (*r1_try);
     volatile uint32_t (*r2_act);
     volatile uint32_t (*r2_fs);

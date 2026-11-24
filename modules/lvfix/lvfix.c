@@ -3868,16 +3868,7 @@ static void r1_tick(uint32_t now, int sec)   /* rl_task (wd_step 5×/s) */
 {
     if (sec && r1_red && MEM(r1_pool[5]) != r1_copy) { r1_red = 0; r1_lost++; r1_logq = 1; }   /* pool zpet (nove nahrani obrazu EEKO?) ⇒ znovu */
     r1_set(now);
-    if (!r1_logq || !fio_ok()) return;
-    r1_logq = 0;
-    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
-    const uint32_t an = MEM(0x41F2004Cu + 0x24u);
-    char nm[24] = "-"; if (an >= 0x01E00000u && an < 0x01F3FFE8u) { for (int i = 0; i < 23; i++) { nm[i] = *(volatile char *)((an + (uint32_t)i) | 0x40000000u); if (!nm[i]) break; } nm[23] = 0; }
-    char b[320]; int n = snprintf(b, sizeof(b), "t=%d R1 te2 kopie: bad %d red %d (#%d, t %d) kopie %x pooly pred %d/7 rb %d/7 diff %d pruchodu %d | ztraceno %d pokusu %d | pool 18A70 %x | EEKO assert ř. %d %s\n",
-                          (int)now, (int)r1_bad, (int)r1_red, (int)r1_n, (int)r1_t, (unsigned)r1_copy, (int)r1_pre, (int)r1_rb, (int)r1_diff, (int)r1_pass,
-                          (int)r1_lost, (int)r1_try, (unsigned)MEM(r1_pool[5]), (int)MEM(0x41F2004Cu + 0x20u), nm);
-    if (n > (int)sizeof(b) - 1) { n = (int)sizeof(b) - 1; b[n - 1] = '\n'; }
-    FIO_WriteFile(f, b, n); FIO_CloseFile(f);
+    DIAG_LOG(LVFIX_LOG_MISC | (0 << 8), now, 0, 0);   /* radek R1 (kit, po zmene stavu r1_logq) */
 }
 /* B1434 — B1433 zmenil pomer az v t≈54 s (po prujezdu x5), ale vsechny dumpy
  * byly z t=2..10 s ⇒ obrazek ukazoval stav PRED zmenou a nedal se vylozit.
@@ -6121,11 +6112,7 @@ static void ctl_apply(uint32_t now, uint32_t since)
             te2p_n++; te2p_t = now ? now : 1;
             if (te2r_row) {   /* FX6: patch az s orezem v te2 (pred initem cest) */
                 if (eekocrop_cfg) eeko_crop_patch(1);   /* FX80: prepinac v menu (A/B dioda) */
-                FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
-                if (f) { char b[200]; int n = snprintf(b, sizeof(b), "t=%d FX8 EEKO orez: slova %x/%x ⇒ %x/%x (patch %d, n %d) | te2 %x +00 %d +08 %d orez %d,%d,%d,%d | 6804 %x pomer %d lcd_out %d\n",
-                         (int)now, (unsigned)eeko_crop_was, (unsigned)eeko_src_was, (unsigned)MEM(EEKO_CROP_A), (unsigned)MEM(EEKO_SRC_A), (int)eeko_crop_on, (int)eeko_crop_n, (unsigned)te2r_row, (int)MEM(te2r_row), (int)MEM(te2r_row + 8u),
-                         (int)MEM(te2r_row + 0x20u), (int)MEM(te2r_row + 0x24u), (int)MEM(te2r_row + 0x28u), (int)MEM(te2r_row + 0x2Cu), (unsigned)shamem_read(0xC0F06804u), te2_geo, (int)lcd_out);
-                         FIO_WriteFile(f, b, n); FIO_CloseFile(f); }
+                DIAG_LOG(LVFIX_LOG_MISC | (2 << 8), now, 0, 0);   /* radek FX8 EEKO orez (kit) */
             }
             
         }
@@ -7535,8 +7522,7 @@ static void lck_step(uint32_t now)
 {
     if (lck_done || bs_active || now < LCK_MIN_MS || !fio_ok()) return;
     lck_done = 1; lck_ret = FIO_RemoveFile(MODULE_PATH "LOADING.LCK");
-    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
-    if (f) { static char b[64]; int n = snprintf(b, sizeof(b), "LCK1 LOADING.LCK ret %d v %d ms\n", lck_ret, (int)now); FIO_WriteFile(f, b, n); FIO_CloseFile(f); }
+    DIAG_LOG(LVFIX_LOG_MISC | (1 << 8), now, 0, 0);   /* radek LCK1 (kit) */
 }
 /* ═══ PLAY1 — DIAGNOSTIKA PRO PREHRAVANI MLV PRES LV DEVELOP (pasivni) ════════════════════════════════
  * Agent Ghidra 28.09.: LV develop (EEKO) necte RAW, ale pyramidu SSLT L0..L4; per-snimek zprava 0x6C pro EEKO se predava

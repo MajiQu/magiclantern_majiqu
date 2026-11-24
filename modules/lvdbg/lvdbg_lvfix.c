@@ -2188,7 +2188,7 @@ static void hp_log(uint32_t now); static void hd1_tick(uint32_t now);
 static void x5h_log(uint32_t now); static void x5z_zlog(uint32_t now); static void x5h_put(const char *b); static void hfrr_ssd_hook(uint32_t *regs);
 static void lvg_log_k(uint32_t now, int src, uint32_t why, const char *what); static void c169_log_k(uint32_t now, const char *what); static void c169h_log_k(uint32_t now, const char *what);   /* FL1 D6 */
 static void lad_off_log_k(uint32_t now, const char *what, uint32_t p); static void fx8_lad_log_k(uint32_t now, const char *what, uint32_t p); static void o4l_log_k(uint32_t now, uint32_t end);
-static void a1a_log_on_k(uint32_t now); static void bs_ref_save_k(void); static void ky_log_k(const char *why, uint32_t now); static void ky_flush_k(void); static void ky_cfg_log_k(uint32_t now);
+static void a1a_log_on_k(uint32_t now); static void bs_ref_save_k(void); static void r1_log_k(uint32_t now); static void lck_log_k(uint32_t now); static void fx8_eeko_log_k(uint32_t now); static void ky_log_k(const char *why, uint32_t now); static void ky_flush_k(void); static void ky_cfg_log_k(uint32_t now);
 static void og2_log_stop_k(uint32_t now, uint32_t kill); static void og2_log_nelze_k(uint32_t now, int cpi, int raw); static void og2_log_snelze_k(uint32_t now, uint32_t k, int r); static void og2_log_on_k(uint32_t now);
 static void dbgk_ev(int ev, uint32_t now)
 {
@@ -3420,6 +3420,32 @@ static void lvg_info(char *b, int n)   /* LVG1: ucinny rezim + citace (vpravo v 
     static const char *const e[3] = { "OFF", "Log only", "ON" };
     snprintf(b, n, "%s | det %d fix %d ok %d", e[lvg_eff()], (int)lvfix_tev[LT_LVG_DET], (int)lvg_n[LVG_WD], (int)lvfix_tev[LT_LVG_OK]);
 }
+static void r1_log_k(uint32_t now)   /* kit: radek R1 te2 kopie (r1_logq nastavuje produkt) */
+{
+    if (!r1_logq || !(*lvdbg_lvd->fio_ok)()) return;
+    r1_logq = 0;
+    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT"); if (!f) return;
+    const uint32_t an = MEM(0x41F2004Cu + 0x24u);
+    char nm[24] = "-"; if (an >= 0x01E00000u && an < 0x01F3FFE8u) { for (int i = 0; i < 23; i++) { nm[i] = *(volatile char *)((an + (uint32_t)i) | 0x40000000u); if (!nm[i]) break; } nm[23] = 0; }
+    char b[320]; int n = snprintf(b, sizeof(b), "t=%d R1 te2 kopie: bad %d red %d (#%d, t %d) kopie %x pooly pred %d/7 rb %d/7 diff %d pruchodu %d | ztraceno %d pokusu %d | pool 18A70 %x | EEKO assert ř. %d %s\n",
+                          (int)now, (int)r1_bad, (int)r1_red, (int)r1_n, (int)r1_t, (unsigned)r1_copy, (int)r1_pre, (int)r1_rb, (int)r1_diff, (int)r1_pass,
+                          (int)r1_lost, (int)r1_try, (unsigned)MEM(r1_pool[5]), (int)MEM(0x41F2004Cu + 0x20u), nm);
+    if (n > (int)sizeof(b) - 1) { n = (int)sizeof(b) - 1; b[n - 1] = '\n'; }
+    FIO_WriteFile(f, b, n); FIO_CloseFile(f);
+}
+static void fx8_eeko_log_k(uint32_t now)   /* kit: radek FX8 EEKO orez (z ctl_apply po patchi) */
+{
+    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
+    if (f) { char b[200]; int n = snprintf(b, sizeof(b), "t=%d FX8 EEKO orez: slova %x/%x ⇒ %x/%x (patch %d, n %d) | te2 %x +00 %d +08 %d orez %d,%d,%d,%d | 6804 %x pomer %d lcd_out %d\n",
+             (int)now, (unsigned)eeko_crop_was, (unsigned)eeko_src_was, (unsigned)MEM(EEKO_CROP_A), (unsigned)MEM(EEKO_SRC_A), (int)eeko_crop_on, (int)eeko_crop_n, (unsigned)te2r_row, (int)MEM(te2r_row), (int)MEM(te2r_row + 8u),
+             (int)MEM(te2r_row + 0x20u), (int)MEM(te2r_row + 0x24u), (int)MEM(te2r_row + 0x28u), (int)MEM(te2r_row + 0x2Cu), (unsigned)shamem_read(0xC0F06804u), te2_geo, (int)lcd_out);
+             FIO_WriteFile(f, b, n); FIO_CloseFile(f); }
+}
+static void lck_log_k(uint32_t now)   /* kit: radek LCK1 */
+{
+    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/BOOTFIX.TXT");
+    if (f) { static char b[64]; int n = snprintf(b, sizeof(b), "LCK1 LOADING.LCK ret %d v %d ms\n", lck_ret, (int)now); FIO_WriteFile(f, b, n); FIO_CloseFile(f); }
+}
 /* ═══ UK8: vstup kitu (rucne psany; vse vyse je presunuto z lvfix kitgen.py) ═══════════════════════════════════════════════════
  * lvdbg.c vola pri attach (slot 0): kontrola, ze tabulka stavu lvfix je z tehoz zdroje (hash + pocet), pak tapy presunute diagnostiky. */
 void zb2_ev(int ev, uint32_t now); void zb2_tick(uint32_t now);   /* ZB2 (lvdbg_zb2.c): sonda zoom bounce */
@@ -3438,6 +3464,7 @@ static void kit_log(int kind, uint32_t a0, uint32_t a1, uint32_t a2)   /* FL1: h
     case LVFIX_LOG_SSD:  hfrr_ssd_hook((uint32_t *)a0); break;   /* ssd_hook (init LV): HFRR pasivni zachyt slotu SSDEV */
     case LVFIX_LOG_OG2: { const int k = (kind >> 8) & 0xFF; if (k == 0) og2_log_stop_k(a0, a1); else if (k == 1) og2_log_nelze_k(a0, (int)a1, (int)a2); else if (k == 2) og2_log_snelze_k(a0, a1, (int)a2); else og2_log_on_k(a0); } break;
     case LVFIX_LOG_KRYT: { const int k = (kind >> 8) & 0xFF; if (k == 0) ky_log_k((const char *)a0, a1); else if (k == 1) ky_flush_k(); else ky_cfg_log_k(a0); } break;
+    case LVFIX_LOG_MISC: { const int k = (kind >> 8) & 0xFF; if (k == 0) r1_log_k(a0); else if (k == 1) lck_log_k(a0); else fx8_eeko_log_k(a0); } break;
     case LVFIX_LOG_LVG: lvg_log_k(a0, (kind >> 8) & 0xFF, a1, (const char *)a2); break;
     case LVFIX_LOG_C169: c169_log_k(a0, (const char *)a1); break;
     case LVFIX_LOG_C169H: c169h_log_k(a0, (const char *)a1); break;
