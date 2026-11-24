@@ -270,13 +270,10 @@ extern WEAK_FUNC(ret_0) uint32_t * crop_rec_sio_stats(void);
 typedef struct { uint32_t kind, fi, trig, end, tot; uint32_t dt[RG_N]; uint32_t p[RG_N][RG_CH + 1]; uint8_t a[RG_N]; } rg_t;
 #define SV_NO_CH4AB 8u   /* T3: bez abortu ch4 (raw OFF) — jen pocitat, kdyz ch4 bezi */
 #define SV_NO_870   16u  /* T1b: 38870/3887C nepsat (kopie A→B) — SER1: zkoseni 0 */
-#define SV_TA      256u  /* SER15 T-A: zdroj = pamet → ctecka 085D0 (RD 0x2A na RCon8) → prepro → Shrek IN-A (nativni LV topologie) */
-#define TA_ON() (ser_on && (ser_fl & SV_TA))
 #define SV_TB     1024u  /* SER17 TA2-1: recept S0 (DSUNPACK 08060, port 2), jen Shrek IN-B → IN-A (3801C=0x22, pad do A) */
 #define TB_ON() (ser_on && (ser_fl & SV_TB))
 #define SV_SEQ    4096u  /* SER24: zdroj = sekvence dekodovanych snimku (ser_seq[e3_done % ser_seq_n]) */
 #define SV_LIVE   8192u   /* zdroj = ML RAW buffer od r. 0 (posledni zivy snimek, skutecne barvy) — bez sachovnice */
-#define SV_TA2     512u  /* SER16 TA2: + crossbar C0F370xx foto hodnoty (37070=0x1C12, 37078=0x4181205, 3707C=0x12, 37074=0x180012) */
 #define SV_EXT_SRC  32u  /* SER2 D4: zdroj = dekodovany MLV snimek (ser_ext), ne sachovnice */
 #define SER_ALTREG(r) ((r) == 0xC0F3845Cu || (r) == 0xC0F3847Cu || (r) == 0xC0F3848Cu || (r) == 0xC0F384ACu || (r) == 0xC0F384BCu || \
                        (r) == 0xC0F384DCu || (r) == 0xC0F384ECu || (r) == 0xC0F3850Cu || (r) == 0xC0F3851Cu || (r) == 0xC0F3853Cu)
